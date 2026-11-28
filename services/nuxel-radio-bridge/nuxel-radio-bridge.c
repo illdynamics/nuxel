@@ -119,6 +119,19 @@ typedef struct {
     GMainLoop *loop;
 } Bridge;
 
+/* Forward decl so the method/property paths can lazily (re)connect. The root
+ * wayland session bus is created by nuxel-wayland a moment after its unit is
+ * "started", so the bridge can win the race and find no socket at exec time.
+ * Reconnecting on demand (and on a 2s timer) makes that self-heal instead of
+ * leaving every native app with "root session bus is not connected" until a
+ * manual restart. */
+static void connect_upstream(Bridge *b);
+static gboolean upstream_retry_cb(gpointer data);
+static void ensure_upstream(Bridge *b)
+{
+    if (!b->upstream) connect_upstream(b);
+}
+
 /* Methods that change state or disclose subscriber content.  The bridge
  * forwards them as root, so nuxel-radiod's own EUID check cannot see the real
  * caller.  The bridge therefore re-checks the caller identity itself. */
@@ -196,6 +209,7 @@ handle_method_call(GDBusConnection *connection, const char *sender,
 {
     Bridge *b = user_data;
     (void)object_path; (void)interface_name;
+    ensure_upstream(b);
     if (!b->upstream) {
         g_dbus_method_invocation_return_dbus_error(invocation,
             "nl.nuxel.Radio1.Error.UpstreamDown",
@@ -226,6 +240,7 @@ handle_get_property(GDBusConnection *connection, const char *sender,
     Bridge *b = user_data;
     (void)connection; (void)sender; (void)object_path;
     GVariant *v;
+    ensure_upstream(b);
     if (!b->upstream) {
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED,
                     "root session bus not connected");
@@ -328,11 +343,20 @@ connect_upstream(Bridge *b)
         NULL, G_DBUS_SIGNAL_FLAGS_NONE, upstream_signal, b, NULL);
 }
 
+static gboolean
+upstream_retry_cb(gpointer data)
+{
+    Bridge *b = data;
+    if (!b->upstream) connect_upstream(b);
+    return G_SOURCE_CONTINUE;
+}
+
 int
 main(void)
 {
     Bridge bridge = { 0 };
     connect_upstream(&bridge);
+    g_timeout_add_seconds(2, upstream_retry_cb, &bridge);
 
     bridge.loop = g_main_loop_new(NULL, FALSE);
     g_dbus_connection_new_for_address("unix:path=/run/dbus/system_bus_socket",
