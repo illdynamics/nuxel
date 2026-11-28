@@ -823,7 +823,7 @@ build_keypad(NuxelPhone *p)
     gtk_widget_set_halign(p->status_label, GTK_ALIGN_CENTER);
     gtk_label_set_wrap(GTK_LABEL(p->status_label), TRUE);
     gtk_label_set_justify(GTK_LABEL(p->status_label), GTK_JUSTIFY_CENTER);
-    gtk_label_set_max_lines(GTK_LABEL(p->status_label), 3);
+    gtk_label_set_lines(GTK_LABEL(p->status_label), 3);
     gtk_box_append(GTK_BOX(panel), p->status_label);
     gtk_box_append(GTK_BOX(page), panel);
 

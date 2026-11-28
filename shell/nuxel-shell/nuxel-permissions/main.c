@@ -66,7 +66,7 @@ typedef struct {
     GtkWidget *app_list_box;
     GtkWidget *detail_app_name;
     GtkWidget *detail_app_id;
-    GtkWidget *detail_permissions_group;
+    AdwPreferencesGroup *detail_permissions_group;
     GtkWidget *revoke_all_button;
     GtkWidget *toast_overlay;
     GPtrArray *apps;  /* of AppInfo* */
@@ -704,7 +704,7 @@ show_app_detail(PermissionsApp *app, AppInfo *info) {
 
     /* Set header */
     adw_preferences_group_set_title(
-        ADW_PREFERENCES_GROUP(app->detail_permissions_group),
+        app->detail_permissions_group,
         info->app_name
     );
     gtk_label_set_text(GTK_LABEL(app->detail_app_id), info->app_id);
@@ -791,7 +791,7 @@ show_app_detail(PermissionsApp *app, AppInfo *info) {
             else
                 gtk_widget_add_css_class(GTK_WIDGET(enf_row), "warning");
             gtk_preferences_group_add(
-                ADW_PREFERENCES_GROUP(app->detail_permissions_group),
+                app->detail_permissions_group,
                 GTK_WIDGET(enf_row));
         }
         {
@@ -808,7 +808,7 @@ show_app_detail(PermissionsApp *app, AppInfo *info) {
                 cap->verdict ? cap->verdict : "UNKNOWN");
             adw_action_row_set_subtitle_lines(lim_row, 4);
             gtk_preferences_group_add(
-                ADW_PREFERENCES_GROUP(app->detail_permissions_group),
+                app->detail_permissions_group,
                 GTK_WIDGET(lim_row));
         }
         {
@@ -820,7 +820,7 @@ show_app_detail(PermissionsApp *app, AppInfo *info) {
             adw_action_row_set_subtitle(status_row, lvl);
             g_free(lvl);
             gtk_preferences_group_add(
-                ADW_PREFERENCES_GROUP(app->detail_permissions_group),
+                app->detail_permissions_group,
                 GTK_WIDGET(status_row));
         }
 
@@ -836,7 +836,7 @@ show_app_detail(PermissionsApp *app, AppInfo *info) {
         }
 
         gtk_preferences_group_add(
-            ADW_PREFERENCES_GROUP(app->detail_permissions_group),
+            app->detail_permissions_group,
             GTK_WIDGET(row)
         );
     }
@@ -993,7 +993,7 @@ activate_cb(AdwApplication *app_adw, gpointer user_data) {
     /* Permissions group */
     perm_app->detail_permissions_group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
     adw_preferences_group_set_title(perm_app->detail_permissions_group, "Permissions");
-    gtk_preferences_page_add(detail_page, perm_app->detail_permissions_group);
+    gtk_preferences_page_add(detail_page, GTK_WIDGET(perm_app->detail_permissions_group));
 
     /* Revoke All button */
     GtkWidget *revoke_all_btn = gtk_button_new_with_label("Revoke All Permissions");
