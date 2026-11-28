@@ -7,7 +7,14 @@
 [Unit]
 Description=Nuxel S5000AP SIPC5/RFS radio service (event-tracker; never boots CP)
 Documentation=file:/usr/share/doc/nuxel/reports/S5000AP-05-RFS-SIPC.md
-After=dbus.service systemd-udevd.service NetworkManager.service
+After=dbus.service systemd-udevd.service NetworkManager.service nuxel-wayland.service
+# The IMS/SMS/voice Radio1 vtable is published on the Nuxel wayland SESSION bus
+# (/run/nuxel-wayland/bus), which nuxel-wayland creates. Ordering here removes
+# the cold-boot race where radiod came up before that socket existed and then
+# never registered its full interface. radiod still reconnects at runtime if
+# the bus is recreated later, so 'Wants' (not 'Requires') keeps the radio
+# service working headless too.
+Wants=nuxel-wayland.service
 Wants=NetworkManager.service
 Wants=systemd-udevd.service
 ConditionPathExists=/dev/umts_ipc0

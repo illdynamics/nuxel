@@ -52,6 +52,7 @@
 #include "ims_security.h" /* ipsec-3gpp SA install from USIM CK/IK */
 #include "call_manager.h"  /* native VoLTE call manager (dialog + RTP) */
 #include "audio_call.h"    /* native full-duplex call audio (ALSA helper) */
+#include "amr_codec.h"     /* AMR codec availability (truthful WB advertisement) */
 
 /* The UE's OWN ipsec SSAS endpoint (TS 33.203 7.1): SPIs and ports the daemon
  * binds for the ipsec-3gpp flows. These are advertised in Security-Client and
@@ -3402,6 +3403,18 @@ static bool data_session_emit(void)
 static void data_session_tick(uint64_t now)
 {
     static uint64_t bus_retry;
+    /* Re-establish the wayland session bus when it is absent (startup race) OR
+     * when the connection we were on has died because the session bus daemon
+     * was restarted / the compositor session was recreated (a live
+     * /run/nuxel-wayland/bus socket appears ~1h after boot on a cold start).
+     * Without the second case radiod's IMS/SMS/voice Radio1 vtable silently
+     * disappears while the process keeps running, and every native app then
+     * gets "connection closed". Fail closed -> retry bounded every 5s. */
+    if (g.bus && !sd_bus_is_open(g.bus)) {
+        sd_bus_unref(g.bus);
+        g.bus = NULL;
+        diag("session_bus_lost", NULL);
+    }
     if(!g.bus && now>=bus_retry) { bus_retry=now+5000; (void)setup_session_bus(); }
     if (cellular_link_poll(&g.link,now)) {
         diagf("cellular_link_complete", "\"operation\":%u,\"result\":%d,\"configured\":%s",
@@ -4644,8 +4657,12 @@ static bool volte_boot(void)
         cfg.dialog.local_port = g.sip_tr.cfg.estab_pport;
     cfg.media_ifname = "rmnet1";
     cfg.ptime = 20;
-    cfg.amr_wb = false;
+    /* AMR-WB is advertised only when the WB encoder is actually compiled in
+     * (libvo-amrwbenc). NEVER advertise a codec the media path cannot encode. */
+    cfg.amr_wb = amr_library_available(AMR_KIND_WB);
     cm_init(g.volte, &cfg, &ops);
+    diagf("voice_codecs", "\"amr_nb\":true,\"amr_wb\":%s",
+          cfg.amr_wb ? "true" : "false");
     /* The IMS public identity comes from P-Associated-URI after REGISTER. */
     cm_set_voice_capable(g.volte, true);
     g.volte_ready = true;

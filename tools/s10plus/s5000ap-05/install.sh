@@ -42,7 +42,19 @@ AMR_LIBS=()
 if echo '#include <opencore-amrnb/interf_enc.h>' | ${CC:-gcc} -E -x c - >/dev/null 2>&1 &&
    echo '#include <opencore-amrwb/dec_if.h>' | ${CC:-gcc} -E -x c - >/dev/null 2>&1; then
     AMR_LIBS=(-lopencore-amrnb -lopencore-amrwb)
-    echo "AMR: opencore NB/WB codecs enabled"
+    echo "AMR: opencore NB encoder + NB/WB decoder enabled"
+    # AMR-WB encoding: opencore ships only a WB decoder; the encoder comes from
+    # libvo-amrwbenc. When both the header and the library are present, WB
+    # encode is compiled in and WB may be advertised; otherwise WB is not
+    # advertised (NB still works) instead of faking audio.
+    if echo '#include <vo-amrwbenc/enc_if.h>' | ${CC:-gcc} -E -x c - >/dev/null 2>&1 &&
+       echo 'int main(void){return 0;}' | ${CC:-gcc} -x c - -lvo-amrwbenc -o /dev/null 2>/dev/null; then
+        CFLAGS+=(-DNUXEL_HAVE_AMRWBENC)
+        AMR_LIBS+=(-lvo-amrwbenc)
+        echo "AMR: AMR-WB encoder (vo-amrwbenc) enabled — WB advertised"
+    else
+        echo "AMR: vo-amrwbenc not available — AMR-WB will not be advertised (NB only)" >&2
+    fi
 else
     CFLAGS+=(-DNUXEL_AMR_STUB)
     echo "AMR: codec headers not found — codec fails closed" >&2

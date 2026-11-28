@@ -17,6 +17,9 @@
 #include <opencore-amrnb/interf_dec.h>
 #include <opencore-amrwb/dec_if.h>
 #endif
+#if defined(NUXEL_HAVE_AMRWBENC)
+#include <vo-amrwbenc/enc_if.h>
+#endif
 
 /* RFC 4867 4.4.1 (excluding the ToC octet). a+1 for even, a+2 for odd. */
 static const uint8_t nb_bytes[9] = { 13, 14, 16, 18, 20, 21, 27, 31, 6 };
@@ -54,7 +57,16 @@ bool amr_library_available(enum amr_kind kind)
     (void)kind;
     return false;
 #else
-    (void)kind;
+    /* NB encode+decode and WB decode always present in a non-stub build.
+     * WB encode needs libvo-amrwbenc; report it truthfully so callers never
+     * advertise AMR-WB when the encoder is absent. */
+    if (kind == AMR_KIND_WB) {
+#if defined(NUXEL_HAVE_AMRWBENC)
+        return true;
+#else
+        return false;
+#endif
+    }
     return true;
 #endif
 }
@@ -207,8 +219,13 @@ struct amr_enc *amr_enc_open(enum amr_kind kind, unsigned mode)
         e->state = Encoder_Interface_init(0);
     } else {
         /* opencore-amrwb ships a decoder only; the WB encoder is provided by
-         * libvo-amrwbenc on the device (vo_amrwbenc). Use its API lazily. */
+         * libvo-amrwbenc on the device. When the build lacks it the encoder
+         * stays closed (WB is then not advertised) rather than faking audio. */
+#if defined(NUXEL_HAVE_AMRWBENC)
+        e->state = E_IF_init();
+#else
         e->state = NULL;
+#endif
     }
     if (!e->state) { free(e); return NULL; }
 #else
@@ -223,6 +240,10 @@ void amr_enc_close(struct amr_enc *e)
 #if !defined(NUXEL_AMR_STUB)
     if (e->state && e->kind == AMR_KIND_NB)
         Encoder_Interface_exit(e->state);
+#if defined(NUXEL_HAVE_AMRWBENC)
+    if (e->state && e->kind == AMR_KIND_WB)
+        E_IF_exit(e->state);
+#endif
 #endif
     memset(e, 0, sizeof *e);
     free(e);
@@ -236,6 +257,12 @@ void amr_enc_reset(struct amr_enc *e)
         Encoder_Interface_exit(e->state);
         e->state = Encoder_Interface_init(0);
     }
+#if defined(NUXEL_HAVE_AMRWBENC)
+    if (e->kind == AMR_KIND_WB && e->state) {
+        E_IF_exit(e->state);
+        e->state = E_IF_init();
+    }
+#endif
 #endif
 }
 
@@ -271,6 +298,14 @@ bool amr_enc_frame(struct amr_enc *e, const int16_t *pcm, uint8_t *out,
         *out_len = (size_t)n;
         return true;
     }
+#if defined(NUXEL_HAVE_AMRWBENC)
+    if (e->kind == AMR_KIND_WB && e->state) {
+        int n = E_IF_encode(e->state, (int)e->mode, pcm, out, 0);
+        if (n <= 0) return false;
+        *out_len = (size_t)n;
+        return true;
+    }
+#endif
 #endif
     (void)pcm;
     return false;   /* fail closed: never emit a fake frame */
