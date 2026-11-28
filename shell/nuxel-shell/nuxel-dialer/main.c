@@ -1,658 +1,1071 @@
 /**
- * Nuxel Phone (Dialer) — native GTK4/libadwaita dialer.
+ * Nuxel Phone — native GTK4/libadwaita VoLTE telephone.
  *
- * Round 34.5: restyled to the Nuxel reference language (Maps / Snekbyte /
- * Firewall: deep navy ground, rounded panel cards, cyan accent, muted dim text,
- * large safe touch targets) and made honest about voice:
+ * The owner's primary interface to the native VoLTE stack. Everything is
+ * driven by Radio1 (via Radio1Bridge); nothing is fabricated:
  *
- *   - The keypad, backspace/clear, call action and call log remain.
- *   - Native VoLTE signalling is not implemented, and LTE has no CS fallback,
- *     so a dial attempt reports "VoLTE pending" and never creates a fake or
- *     connected call.  Radio1 itself returns NOT_SUPPORTED for Dial.
- *   - Current calls are rendered only from Radio1 GetCalls; nothing is
- *     manufactured locally.
+ *   - Dialpad with contacts search, number entry, paste/backspace/clear.
+ *   - Outgoing call: Dialing -> Connecting -> Ringing -> Active -> Ended.
+ *   - Incoming call: Answer / Reject; ringing stops on every terminal state.
+ *   - Active call: live duration, Hangup, Mute, Speaker, audio route, DTMF
+ *     keypad, Hold/Resume.
+ *   - Call log persisted through the shared nuxel-phone-data store.
+ *   - Emergency numbers are never placed: the refusal is shown verbatim.
  *
- * No ModemManager dependency and no Android runtime: Radio1 (via the bridge)
- * is the only telephony authority.
+ * The connection/reconnection logic lives in nuxel-radio-client.c and the
+ * per-user authorization in nuxel-bridge / Radio1Bridge. This app only ever
+ * calls allow-listed Radio1 methods with an explicit capability id.
  */
-
+#define _GNU_SOURCE
 #include <adwaita.h>
+#include <gio/gio.h>
+#include <glib.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <glib.h>
-#include <gio/gio.h>
 #include "nuxel-phone-data.h"
 #include "nuxel-radio-client.h"
+
+#define MAX_CONTACTS 4096
+#define MAX_SUGGEST 8
+
+typedef struct {
+    char name[NUXEL_NAME_MAX];
+    char number[NUXEL_NUMBER_MAX];
+} CachedContact;
+
+typedef enum {
+    VIEW_KEYPAD = 0,
+    VIEW_CALL,
+} PhoneView;
 
 typedef struct {
     GtkWidget *window;
     GtkWidget *stack;
+    GtkWidget *keypad_page;
+    GtkWidget *call_page;
+
+    /* keypad view */
     GtkWidget *display_label;
-    GtkWidget *call_button;
-    GtkWidget *end_button;
-    GtkWidget *call_status;
+    GtkWidget *status_label;
     GtkWidget *network_label;
-    GtkWidget *call_log_list;
-    GtkWidget *call_log_empty;
-    GtkWidget *voicemail_row;
     GtkWidget *capability_label;
+    GtkWidget *suggest_box;
+    GtkWidget *suggest_list;
+    GtkWidget *call_button;
+    GtkWidget *backspace_button;
+    GtkWidget *clear_button;
+    GtkWidget *recents_box;
+    GtkWidget *recents_list;
+
+    /* call view */
+    GtkWidget *call_peer;
+    GtkWidget *call_state;
+    GtkWidget *call_timer;
+    GtkWidget *call_route;
+    GtkWidget *answer_button;
+    GtkWidget *reject_button;
+    GtkWidget *hangup_button;
+    GtkWidget *mute_button;
+    GtkWidget *speaker_button;
+    GtkWidget *hold_button;
+    GtkWidget *dtmf_box;
 
     NuxelRadioClient radio;
-    gboolean modem_ready;
-    gboolean incoming, command_pending, refreshing, refresh_again;
+    gboolean radio_ready;
+    gboolean volte_available;
+    gboolean command_pending;
+    gboolean refreshing;
+    gboolean refresh_again;
+
+    gchar *native_state;     /* raw Radio1 state string */
+    gchar *peer_name;
+    gchar *peer_number;
     guint call_id;
-    gchar *native_state;
-    gchar *current_number;
-    gboolean in_call;
+    gint64 active_since;     /* monotonic us when ACTIVE began */
+    gboolean muted, speaker, held;
+    gboolean incoming_call;
+    gboolean logged_call;
+    gchar *last_logged_key;
 
-    GPtrArray *contacts;
     NuxelPhoneStore store;
-    NuxelPhoneCapabilities caps;
     gchar *store_path;
-} NuxelDialer;
+    CachedContact contacts[MAX_CONTACTS];
+    size_t n_contacts;
 
-static void dialer_append_digit(NuxelDialer *dialer, const gchar *digit);
-static void dialer_clear(NuxelDialer *dialer);
-static void dialer_backspace(NuxelDialer *dialer);
-static void dialer_initiate_call(NuxelDialer *dialer);
-static void dialer_update_ui(NuxelDialer *dialer);
-static void modem_connect(NuxelDialer *dialer);
-static void dialer_update_capabilities(NuxelDialer *dialer);
-static void dialer_log_call(NuxelDialer *dialer, const gchar *number, const gchar *state);
-static void native_refresh(gpointer user);
-static void dialer_render_log(NuxelDialer *dialer);
+    GtkCssProvider *css;
+    guint poll_source;
+    guint tick_source;
+} NuxelPhone;
 
-/* ============================================================
- * Shared data / honest capability
- * ============================================================ */
+/* ============================================================ */
+/* helpers                                                      */
+/* ============================================================ */
 
-static void
-dialer_update_capabilities(NuxelDialer *dialer)
+#ifdef NUXEL_PHONE_TEST_MAIN
+int nuxel_phone_emergency_test(const char *number);
+int nuxel_phone_is_emergency(const char *number);
+#endif
+
+static gboolean
+is_emergency(const char *number)
 {
-    if (!dialer->capability_label) return;
-    if (!nuxel_radio_available(&dialer->radio)) {
-        gtk_label_set_text(GTK_LABEL(dialer->capability_label),
-                           "Native call service unavailable");
-        return;
-    }
-    if (!dialer->modem_ready) {
-        gtk_label_set_text(GTK_LABEL(dialer->capability_label),
-                           "No voice network · calls cannot be placed");
-        return;
-    }
-    gtk_label_set_text(GTK_LABEL(dialer->capability_label),
-        "VoLTE voice is pending · native SMS and data are ready");
-}
-
-static void
-dialer_log_call(NuxelDialer *dialer, const gchar *number, const gchar *state)
-{
-    if (!number || !*number || !dialer->store_path) return;
-    nuxel_phone_store_free(&dialer->store);
-    nuxel_phone_store_init(&dialer->store);
-    if (nuxel_phone_store_load(&dialer->store, dialer->store_path) < 0) return;
-    nuxel_phone_add_call(&dialer->store, number, dialer->incoming ? "in" : "out",
-                         state, nuxel_phone_now(), 0);
-    nuxel_phone_store_save(&dialer->store, dialer->store_path);
-    dialer_render_log(dialer);
-}
-
-/* ============================================================
- * Native path (Radio1)
- * ============================================================ */
-
-static void
-native_calls(GVariant *reply, const GError *error, gpointer user)
-{
-    NuxelDialer *dialer = user;
-    dialer->refreshing = FALSE;
-    if (!reply || error) {
-        dialer->in_call = FALSE; dialer->incoming = FALSE;
-        gtk_label_set_text(GTK_LABEL(dialer->call_status), error ? error->message : "Call state unknown");
-    } else {
-        GVariant *list = g_variant_get_child_value(reply, 0);
-        gboolean was_call = dialer->in_call;
-        if (g_variant_n_children(list)) {
-            guint id; const char *state, *number; gboolean incoming;
-            g_variant_get_child(list, 0, "(u&s&sb)", &id, &state, &number, &incoming);
-            dialer->in_call = TRUE;
-            dialer->incoming = !strcmp(state, "incoming") || !strcmp(state, "waiting");
-            if (dialer->call_id != id || g_strcmp0(dialer->native_state, state)) {
-                dialer_log_call(dialer, number, state);
-                dialer->call_id = id;
-                g_free(dialer->native_state);
-                dialer->native_state = g_strdup(state);
+    static const char *const sets[][3] = {
+        { "112", NULL, NULL }, { "911", NULL, NULL }, { "999", NULL, NULL },
+        { "110", NULL, NULL }, { "118", NULL, NULL }, { "000", "112", NULL },
+    };
+    char digits[32];
+    size_t n = 0;
+    for (const char *p = number; p && *p && n + 1 < sizeof digits; p++)
+        if ((*p >= '0' && *p <= '9') || *p == '+') digits[n++] = *p;
+    digits[n] = 0;
+    char norm[32];
+    if (nuxel_phone_normalize_number(norm, sizeof norm, digits) < 0)
+        snprintf(norm, sizeof norm, "%s", digits);
+    /* last 3-6 digits so +31 112 / 0031 112 are refused too */
+    /* Refuse an emergency number only when the WHOLE normalised number equals
+     * an emergency short code, or a known national prefix + short code. A
+     * longer ordinary number that merely ends in 112 must still be dialable. */
+    for (unsigned i = 0; i < sizeof sets / sizeof sets[0]; i++) {
+        for (unsigned k = 0; k < 3 && sets[i][k]; k++) {
+            if (!strcmp(norm, sets[i][k])) return TRUE;
+            static const char *const prefix[] = { "+31", "0031", "+44", "+1" };
+            for (unsigned q = 0; q < sizeof prefix / sizeof prefix[0]; q++) {
+                char joined[40];
+                snprintf(joined, sizeof joined, "%s%s", prefix[q], sets[i][k]);
+                if (!strcmp(norm, joined)) return TRUE;
             }
-            g_free(dialer->current_number);
-            dialer->current_number = g_strdup(number);
-            gtk_label_set_text(GTK_LABEL(dialer->display_label), number);
-            gtk_label_set_text(GTK_LABEL(dialer->call_status), state);
-        } else {
-            if (was_call && dialer->current_number)
-                dialer_log_call(dialer, dialer->current_number, "ended");
-            dialer->in_call = FALSE; dialer->incoming = FALSE; dialer->call_id = 0;
-            g_clear_pointer(&dialer->native_state, g_free);
-            if (!dialer->command_pending)
-                gtk_label_set_text(GTK_LABEL(dialer->call_status), "No active call");
         }
-        g_variant_unref(list);
     }
-    dialer_update_ui(dialer);
-    if (dialer->refresh_again) { dialer->refresh_again = FALSE; native_refresh(dialer); }
+    return FALSE;
 }
 
 static void
-native_status(GVariant *reply, const GError *error, gpointer user)
+set_status(NuxelPhone *p, const char *text)
 {
-    NuxelDialer *dialer = user;
-    if (!reply || error) {
-        dialer->refreshing = FALSE; dialer->modem_ready = FALSE;
-        dialer->in_call = FALSE; dialer->incoming = FALSE;
-        gtk_label_set_text(GTK_LABEL(dialer->call_status),
-                           "Call state unknown; native service unavailable");
-        if (dialer->network_label)
-            gtk_label_set_text(GTK_LABEL(dialer->network_label), "Radio1 unavailable");
-        dialer_update_ui(dialer);
-        return;
-    }
-    GVariant *dict = g_variant_get_child_value(reply, 0);
-    const char *registration = "unknown", *audio = "unknown", *list = "unknown";
-    g_variant_lookup(dict, "registration", "&s", &registration);
-    g_variant_lookup(dict, "audio_route", "&s", &audio);
-    g_variant_lookup(dict, "call_list", "&s", &list);
-    dialer->modem_ready = !strcmp(registration, "REGISTERED_HOME") ||
-                          !strcmp(registration, "REGISTERED_ROAMING");
-    if (dialer->network_label) {
-        gchar *label = g_strdup_printf("Network · %s · call audio %s", registration, audio);
-        gtk_label_set_text(GTK_LABEL(dialer->network_label), label);
-        g_free(label);
-    }
-    dialer_update_capabilities(dialer);
-    gboolean valid = !strcmp(list, "received");
-    g_variant_unref(dict);
-    if (!valid) {
-        dialer->refreshing = FALSE; dialer->in_call = FALSE; dialer->incoming = FALSE;
-        gtk_label_set_text(GTK_LABEL(dialer->call_status), "Call list unavailable");
-        dialer_update_ui(dialer);
-        return;
-    }
-    nuxel_radio_call(&dialer->radio, "GetCalls", NULL, "call:status", native_calls, dialer);
-}
-
-static void
-native_refresh(gpointer user)
-{
-    NuxelDialer *dialer = user;
-    if (dialer->refreshing) { dialer->refresh_again = TRUE; return; }
-    dialer->refreshing = TRUE;
-    nuxel_radio_call(&dialer->radio, "GetVoiceStatus", NULL, NULL, native_status, dialer);
+    if (p->status_label) gtk_label_set_text(GTK_LABEL(p->status_label), text);
 }
 
 static gboolean
-native_poll(gpointer user)
-{ native_refresh(user); return G_SOURCE_CONTINUE; }
+is_active_state(const char *s)
+{
+    return s && (!strcmp(s, "active") || !strcmp(s, "held"));
+}
+
+static gboolean
+is_ringing_state(const char *s)
+{
+    return s && (!strcmp(s, "ringing") || !strcmp(s, "incoming"));
+}
 
 static void
-dialer_radio_changed(const char *signal, gpointer user)
+load_contacts(NuxelPhone *p)
+{
+    nuxel_phone_store_free(&p->store);
+    nuxel_phone_store_init(&p->store);
+    if (p->store_path && nuxel_phone_store_load(&p->store, p->store_path) < 0)
+        g_warning("Phone: contact/call store unreadable; starting empty");
+    p->n_contacts = 0;
+    for (size_t i = 0; i < p->store.n_contacts && p->n_contacts < MAX_CONTACTS; i++) {
+        NuxelContact *c = &p->store.contacts[i];
+        if (!c->phone[0]) continue;
+        snprintf(p->contacts[p->n_contacts].name, NUXEL_NAME_MAX, "%s",
+                 c->name[0] ? c->name : c->phone);
+        snprintf(p->contacts[p->n_contacts].number, NUXEL_NUMBER_MAX, "%s", c->phone);
+        p->n_contacts++;
+    }
+}
+
+static const char *
+resolve_name(NuxelPhone *p, const char *number)
+{
+    if (!number || !*number) return NULL;
+    char a[NUXEL_NUMBER_MAX], b[NUXEL_NUMBER_MAX];
+    if (nuxel_phone_normalize_number(a, sizeof a, number) < 0)
+        snprintf(a, sizeof a, "%s", number);
+    for (size_t i = 0; i < p->n_contacts; i++) {
+        if (nuxel_phone_normalize_number(b, sizeof b, p->contacts[i].number) < 0)
+            snprintf(b, sizeof b, "%s", p->contacts[i].number);
+        if (!strcmp(a, b))
+            return p->contacts[i].name;
+    }
+    return NULL;
+}
+
+/* ============================================================ */
+/* call log                                                     */
+/* ============================================================ */
+
+static void
+render_recents(NuxelPhone *p)
+{
+    if (!p->recents_list) return;
+    GtkWidget *child = gtk_widget_get_first_child(p->recents_list);
+    while (child) {
+        GtkWidget *next = gtk_widget_get_next_sibling(child);
+        gtk_list_box_remove(GTK_LIST_BOX(p->recents_list), child);
+        child = next;
+    }
+    load_contacts(p);
+    size_t shown = 0;
+    for (size_t i = p->store.n_calls; i > 0 && shown < 40; i--, shown++) {
+        NuxelCall *call = &p->store.calls[i - 1];
+        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        gtk_widget_add_css_class(row, "nuxel-row");
+        const char *nm = resolve_name(p, call->number);
+        gchar *title = g_strdup_printf("%s  %s", !strcmp(call->direction, "in") ? "↓" : "↑",
+                                       nm ? nm : call->number);
+        GtkWidget *label = gtk_label_new(title);
+        g_object_set_data_full(G_OBJECT(row), "dial-number", g_strdup(call->number), g_free);
+        g_free(title);
+        gtk_widget_add_css_class(label, "nuxel-row-title");
+        gtk_label_set_xalign(GTK_LABEL(label), 0.0);
+        gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+        gtk_widget_set_hexpand(label, TRUE);
+        gtk_box_append(GTK_BOX(row), label);
+        char when[32] = "";
+        if (call->started_at > 0) {
+            GDateTime *dt = g_date_time_new_from_unix_local(call->started_at);
+            if (dt) {
+                gchar *s = g_date_time_format(dt, "%d %b %H:%M");
+                snprintf(when, sizeof when, "%s", s ? s : "");
+                g_free(s);
+                g_date_time_unref(dt);
+            }
+        }
+        GtkWidget *meta = gtk_label_new(when);
+        gtk_widget_add_css_class(meta, "dim");
+        gtk_box_append(GTK_BOX(row), meta);
+        gtk_list_box_append(GTK_LIST_BOX(p->recents_list), row);
+    }
+    gtk_widget_set_visible(p->recents_box, shown > 0);
+}
+
+static void
+record_call(NuxelPhone *p, const char *state, gint64 duration)
+{
+    if (!p->store_path || !p->peer_number || !*p->peer_number) return;
+    /* At most one persisted record per logical call; repeated state polls
+     * must never replay call-log entries or notifications. */
+    gchar *key = g_strdup_printf("%s|%u", p->peer_number, p->call_id);
+    if (p->last_logged_key && !strcmp(p->last_logged_key, key) && !is_active_state(state)) {
+        g_free(key);
+        return;
+    }
+    load_contacts(p);
+    const char *nm = resolve_name(p, p->peer_number);
+    const char *direction = p->incoming_call ? "in" : "out";
+    if (state && !strcmp(state, "missed")) direction = "missed";
+    const char *stored_state = "completed";
+    if (state && (!strcmp(state, "failed") || !strcmp(state, "busy"))) stored_state = "failed";
+    if (state && !strcmp(state, "missed")) stored_state = "missed";
+    nuxel_phone_add_call(&p->store, p->peer_number, direction, stored_state,
+                         (long long)(g_get_real_time() / G_USEC_PER_SEC), duration);
+    if (p->store.n_calls) {
+        NuxelCall *last = &p->store.calls[p->store.n_calls - 1];
+        if (nm) snprintf(last->name, sizeof last->name, "%s", nm);
+    }
+    nuxel_phone_store_save(&p->store, p->store_path);
+    g_free(p->last_logged_key);
+    p->last_logged_key = key;
+    p->logged_call = TRUE;
+    render_recents(p);
+}
+
+/* ============================================================ */
+/* call view state machine (evidence = Radio1 states only)      */
+/* ============================================================ */
+
+static void
+set_view(NuxelPhone *p, PhoneView v)
+{
+    gtk_stack_set_visible_child_name(GTK_STACK(p->stack),
+                                     v == VIEW_CALL ? "call" : "keypad");
+}
+
+static void
+refresh_call_view(NuxelPhone *p)
+{
+    const char *st = p->native_state ? p->native_state : "";
+    gboolean active = is_active_state(st);
+    gboolean ringing = is_ringing_state(st);
+    gboolean dialing = !strcmp(st, "dialing") || !strcmp(st, "proceeding") ||
+                       !strcmp(st, "connecting") || !strcmp(st, "outgoing");
+    gboolean ended = !strcmp(st, "ended") || !strcmp(st, "failed") || !strcmp(st, "idle");
+    gboolean incoming = !strcmp(st, "incoming");
+
+    if (active || ringing || dialing || incoming)
+        set_view(p, VIEW_CALL);
+    else if (ended)
+        set_view(p, VIEW_KEYPAD);
+
+    const char *who = p->peer_name ? p->peer_name
+                    : (p->peer_number ? p->peer_number : "");
+    gtk_label_set_text(GTK_LABEL(p->call_peer), who);
+    const char *label = "Idle";
+    if (!strcmp(st, "dialing") || !strcmp(st, "outgoing")) label = "Dialing…";
+    else if (!strcmp(st, "proceeding")) label = "Calling…";
+    else if (!strcmp(st, "connecting")) label = "Connecting…";
+    else if (!strcmp(st, "ringing")) label = "Ringing…";
+    else if (!strcmp(st, "incoming")) label = "Incoming call";
+    else if (!strcmp(st, "active")) label = "In call";
+    else if (!strcmp(st, "held")) label = "On hold";
+    else if (!strcmp(st, "ended")) label = "Call ended";
+    else if (!strcmp(st, "failed")) label = "Call failed";
+    gtk_label_set_text(GTK_LABEL(p->call_state), label);
+
+    char route[64];
+    snprintf(route, sizeof route, "Audio · %s", p->speaker ? "speaker" :
+             (p->held ? "hold" : "earpiece"));
+    gtk_label_set_text(GTK_LABEL(p->call_route), route);
+
+    gtk_widget_set_visible(p->answer_button, ringing || !strcmp(st, "incoming"));
+    gtk_widget_set_visible(p->reject_button, ringing || !strcmp(st, "incoming"));
+    gtk_widget_set_visible(p->hangup_button, active || dialing || ringing);
+    gtk_widget_set_visible(p->mute_button, active);
+    gtk_widget_set_visible(p->speaker_button, active);
+    gtk_widget_set_visible(p->hold_button, active);
+    gtk_widget_set_visible(p->dtmf_box, active && !p->held);
+    gtk_widget_set_sensitive(p->mute_button, !p->command_pending);
+    gtk_widget_set_sensitive(p->hold_button, !p->command_pending);
+
+    gtk_widget_set_visible(p->call_timer, active);
+    if (active && p->active_since > 0) {
+        gint64 secs = (g_get_monotonic_time() - p->active_since) / G_USEC_PER_SEC;
+        gchar *t = g_strdup_printf("%02d:%02d:%02d",
+                                   (int)(secs / 3600), (int)((secs / 60) % 60), (int)(secs % 60));
+        gtk_label_set_text(GTK_LABEL(p->call_timer), t);
+        g_free(t);
+    } else if (!active) {
+        gtk_label_set_text(GTK_LABEL(p->call_timer), "");
+    }
+
+    if (!strcmp(st, "ringing"))
+        set_status(p, "Ringing…");
+    else if (!strcmp(st, "incoming"))
+        set_status(p, "Incoming call");
+    else if (!strcmp(st, "active"))
+        set_status(p, p->muted ? "In call (muted)" : "In call");
+    else if (!strcmp(st, "held"))
+        set_status(p, "Call on hold");
+}
+
+/* ============================================================ */
+/* Radio1                                                       */
+/* ============================================================ */
+
+static void native_refresh(NuxelPhone *p);
+static void native_command(NuxelPhone *p, const char *method, GVariant *args,
+                           const char *capability);
+static void on_command_reply(GVariant *reply, const GError *error, gpointer user);
+
+static void
+on_calls_reply(GVariant *reply, const GError *error, gpointer user)
+{
+    NuxelPhone *p = user;
+    p->refreshing = FALSE;
+    if (!reply || error) {
+        set_status(p, error ? error->message : "Call state unknown");
+        return;
+    }
+    GVariant *list = g_variant_get_child_value(reply, 0);
+    gsize n = g_variant_n_children(list);
+    if (n == 0) {
+        if (p->native_state && (is_active_state(p->native_state) ||
+                                is_ringing_state(p->native_state) ||
+                                !strcmp(p->native_state, "dialing"))) {
+            record_call(p, "ended", p->active_since > 0 ?
+                        (g_get_monotonic_time() - p->active_since) / G_USEC_PER_SEC : 0);
+        }
+        g_clear_pointer(&p->native_state, g_free);
+        p->call_id = 0;
+        p->active_since = 0;
+        refresh_call_view(p);
+        set_status(p, "No active call");
+    } else {
+        guint id = 0;
+        const char *state = "", *number = "";
+        gboolean incoming = FALSE;
+        g_variant_get_child(list, 0, "(u&s&sb)", &id, &state, &number, &incoming);
+        /* Detect a *new* call or a terminal transition exactly once. */
+        if (p->call_id != id) {
+            p->call_id = id;
+            g_free(p->peer_number);
+            p->peer_number = g_strdup(number);
+            const char *nm = resolve_name(p, number);
+            g_free(p->peer_name);
+            p->peer_name = nm ? g_strdup(nm) : NULL;
+            p->active_since = 0;
+            p->logged_call = FALSE;
+            p->muted = p->speaker = p->held = FALSE;
+        }
+        p->incoming_call = incoming;
+        gboolean now_active = is_active_state(state);
+        if (now_active && p->active_since == 0)
+            p->active_since = g_get_monotonic_time();
+        if (!now_active && p->active_since > 0 && !is_active_state(p->native_state))
+            p->active_since = 0;
+        gboolean was_terminal = p->native_state &&
+            (!strcmp(p->native_state, "ended") || !strcmp(p->native_state, "failed"));
+        gboolean is_terminal = !strcmp(state, "ended") || !strcmp(state, "failed");
+        if (is_terminal && !was_terminal) {
+            gint64 dur = p->active_since > 0 ?
+                (g_get_monotonic_time() - p->active_since) / G_USEC_PER_SEC : 0;
+            record_call(p, state, dur);
+        }
+        g_free(p->native_state);
+        p->native_state = g_strdup(state);
+        p->held = !strcmp(state, "held");
+        if (!p->held && !now_active) p->active_since = 0;
+        refresh_call_view(p);
+    }
+    g_variant_unref(list);
+    if (p->refresh_again) { p->refresh_again = FALSE; native_refresh(p); }
+}
+
+static void
+on_status_reply(GVariant *reply, const GError *error, gpointer user)
+{
+    NuxelPhone *p = user;
+    if (!reply || error) {
+        p->radio_ready = FALSE;
+        p->volte_available = FALSE;
+        if (p->network_label) gtk_label_set_text(GTK_LABEL(p->network_label), "Radio1 unavailable");
+        refresh_call_view(p);
+        return;
+    }
+    GVariant *dict = g_variant_get_child_value(reply, 0);
+    const char *registration = "unknown", *volte = "unavailable", *state = "idle";
+    g_variant_lookup(dict, "registration", "&s", &registration);
+    g_variant_lookup(dict, "volte", "&s", &volte);
+    g_variant_lookup(dict, "calls", "&s", &state);
+    p->radio_ready = TRUE;
+    p->volte_available = !strcmp(volte, "available");
+    if (p->network_label) {
+        gchar *label = g_strdup_printf("Radio1 · IMS %s · VoLTE %s",
+                                       registration, p->volte_available ? "ready" : "unavailable");
+        gtk_label_set_text(GTK_LABEL(p->network_label), label);
+        g_free(label);
+    }
+    if (p->capability_label) {
+        gtk_label_set_text(GTK_LABEL(p->capability_label),
+            p->volte_available
+              ? "Native VoLTE ready — calls use the IMS network (SMS and data unaffected)."
+              : "VoLTE stack is initialising with the IMS registration.");
+    }
+    g_variant_unref(dict);
+    nuxel_radio_call(&p->radio, "GetCalls", NULL, "call:status", on_calls_reply, p);
+}
+
+static void
+native_refresh(NuxelPhone *p)
+{
+    if (p->refreshing) { p->refresh_again = TRUE; return; }
+    p->refreshing = TRUE;
+    nuxel_radio_call(&p->radio, "GetVoiceStatus", NULL, NULL, on_status_reply, p);
+}
+
+static gboolean
+on_poll(gpointer user)
+{
+    native_refresh(user);
+    return G_SOURCE_CONTINUE;
+}
+
+static gboolean
+on_tick(gpointer user)
+{
+    NuxelPhone *p = user;
+    if (is_active_state(p->native_state)) refresh_call_view(p);
+    return G_SOURCE_CONTINUE;
+}
+
+static void
+on_command_reply(GVariant *reply, const GError *error, gpointer user)
+{
+    NuxelPhone *p = user;
+    p->command_pending = FALSE;
+    if (error) {
+        const char *msg = error->message;
+        set_status(p, msg ? msg : "Command failed");
+        refresh_call_view(p);
+    } else {
+        gboolean ok = FALSE;
+        if (reply) g_variant_get(reply, "(b)", &ok);
+        if (!ok) set_status(p, "Command refused by the call manager");
+    }
+    native_refresh(p);
+}
+
+static void
+native_command(NuxelPhone *p, const char *method, GVariant *args, const char *capability)
+{
+    if (p->command_pending) return;
+    p->command_pending = TRUE;
+    refresh_call_view(p);
+    nuxel_radio_call(&p->radio, method, args, capability, on_command_reply, p);
+}
+
+static void
+on_radio_changed(const char *signal, gpointer user)
 {
     (void)signal;
     native_refresh(user);
 }
 
-static void
-modem_connect(NuxelDialer *dialer)
-{
-    nuxel_radio_connect(&dialer->radio, "org.nuxel.Dialer", dialer_radio_changed, dialer);
-    g_timeout_add_seconds(3, native_poll, dialer);
-}
+/* ============================================================ */
+/* keypad actions                                               */
+/* ============================================================ */
 
 static void
-native_command_done(GVariant *reply, const GError *error, gpointer user)
+update_keypad(NuxelPhone *p)
 {
-    NuxelDialer *dialer = user;
-    dialer->command_pending = FALSE;
-    gboolean accepted = FALSE;
-    if (reply) g_variant_get(reply, "(b)", &accepted);
-    if (error) {
-        /* Radio1 returns NOT_SUPPORTED for Dial because native VoLTE is pending:
-         * say exactly that, never a fake "calling". */
-        const gchar *msg = error->message;
-        if (g_dbus_error_is_remote_error(error) &&
-            (strstr(msg, "NOT_SUPPORTED") || strstr(msg, "not supported") ||
-             strstr(msg, "VoLTE") || strstr(msg, "Emergency"))) {
-            gtk_label_set_text(GTK_LABEL(dialer->call_status), msg);
-        } else {
-            gtk_label_set_text(GTK_LABEL(dialer->call_status), msg);
+    const char *text = gtk_label_get_text(GTK_LABEL(p->display_label));
+    gboolean has = text && *text;
+    gtk_widget_set_sensitive(p->call_button, has && !p->command_pending);
+    gtk_widget_set_sensitive(p->backspace_button, has);
+    gtk_widget_set_sensitive(p->clear_button, has);
+    const char *nm = has ? resolve_name(p, text) : NULL;
+    if (nm && !p->native_state) set_status(p, nm);
+    if (p->suggest_list) {
+        GtkWidget *child = gtk_widget_get_first_child(p->suggest_list);
+        while (child) {
+            GtkWidget *next = gtk_widget_get_next_sibling(child);
+            gtk_list_box_remove(GTK_LIST_BOX(p->suggest_list), child);
+            child = next;
         }
-    } else {
-        gtk_label_set_text(GTK_LABEL(dialer->call_status),
-                           accepted ? "Command accepted; waiting for call state" : "Command rejected");
     }
-    dialer_update_ui(dialer);
-    native_refresh(dialer);
-}
-
-static void
-native_command(NuxelDialer *dialer, const char *method, GVariant *args, const char *capability)
-{
-    if (dialer->command_pending) return;
-    dialer->command_pending = TRUE;
-    dialer_update_ui(dialer);
-    nuxel_radio_call(&dialer->radio, method, args, capability, native_command_done, dialer);
-}
-
-static void
-native_answer(GtkWidget *button, gpointer user)
-{
-    (void)button;
-    NuxelDialer *dialer = user;
-    if (dialer->incoming) native_command(dialer, "AnswerCall", NULL, "call:initiate");
-}
-
-/* ============================================================
- * Dialer logic
- * ============================================================ */
-
-static void
-dialer_append_digit(NuxelDialer *dialer, const gchar *digit)
-{
-    gchar *current = g_strdup(gtk_label_get_text(GTK_LABEL(dialer->display_label)));
-    if (strlen(current) >= 20) { g_free(current); return; }
-    gchar *new_text = g_strconcat(current, digit, NULL);
-    gtk_label_set_text(GTK_LABEL(dialer->display_label), new_text);
-    g_free(current); g_free(new_text);
-    dialer_update_ui(dialer);
-}
-
-static void
-dialer_clear(NuxelDialer *dialer)
-{
-    gtk_label_set_text(GTK_LABEL(dialer->display_label), "");
-    dialer_update_ui(dialer);
-}
-
-static void
-dialer_backspace(NuxelDialer *dialer)
-{
-    const gchar *current = gtk_label_get_text(GTK_LABEL(dialer->display_label));
-    gint len = strlen(current);
-    if (len > 0) {
-        gchar *new_text = g_strndup(current, len - 1);
-        gtk_label_set_text(GTK_LABEL(dialer->display_label), new_text);
-        g_free(new_text);
+    gboolean any = FALSE;
+    if (has && text[0] && p->suggest_list) {
+        for (size_t i = 0; i < p->n_contacts && !any; i++) {
+            const char *n = p->contacts[i].name;
+            const char *num = p->contacts[i].number;
+            char a[NUXEL_NUMBER_MAX], b[NUXEL_NUMBER_MAX];
+            nuxel_phone_normalize_number(a, sizeof a, text);
+            nuxel_phone_normalize_number(b, sizeof b, num);
+            if (strstr(b, a) || strstr(n, text)) {
+                GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+                gtk_widget_add_css_class(row, "nuxel-row");
+                g_object_set_data_full(G_OBJECT(row), "dial-number", g_strdup(num), g_free);
+                gchar *t = g_strdup_printf("%s  ·  %s", n, num);
+                GtkWidget *l = gtk_label_new(t);
+                g_free(t);
+                gtk_label_set_xalign(GTK_LABEL(l), 0.0);
+                gtk_widget_set_hexpand(l, TRUE);
+                gtk_box_append(GTK_BOX(row), l);
+                gtk_list_box_append(GTK_LIST_BOX(p->suggest_list), row);
+                any = TRUE;
+            }
+        }
     }
-    dialer_update_ui(dialer);
+    if (p->suggest_box) gtk_widget_set_visible(p->suggest_box, any);
 }
 
 static void
-on_call_button(GtkWidget *button, gpointer user)
+append_digit(GtkWidget *button, gpointer user)
 {
-    (void)button;
-    NuxelDialer *dialer = user;
-    if (dialer->in_call) native_command(dialer, "HangupCall", NULL, "call:end");
-    else dialer_initiate_call(dialer);
+    NuxelPhone *p = user;
+    const char *digit = g_object_get_data(G_OBJECT(button), "digit");
+    if (!digit) digit = gtk_button_get_label(GTK_BUTTON(button));
+    char text[32];
+    snprintf(text, sizeof text, "%s%s", gtk_label_get_text(GTK_LABEL(p->display_label)), digit);
+    gtk_label_set_text(GTK_LABEL(p->display_label), text);
+    update_keypad(p);
 }
 
 static void
-dialer_initiate_call(NuxelDialer *dialer)
+on_backspace(GtkWidget *b, gpointer user)
 {
-    const char *number = gtk_label_get_text(GTK_LABEL(dialer->display_label));
+    (void)b;
+    NuxelPhone *p = user;
+    const char *t = gtk_label_get_text(GTK_LABEL(p->display_label));
+    char buf[32];
+    size_t n = strlen(t);
+    if (n) n--;
+    memcpy(buf, t, n);
+    buf[n] = 0;
+    gtk_label_set_text(GTK_LABEL(p->display_label), buf);
+    update_keypad(p);
+}
+
+static void
+on_clear(GtkWidget *b, gpointer user)
+{
+    (void)b;
+    NuxelPhone *p = user;
+    gtk_label_set_text(GTK_LABEL(p->display_label), "");
+    set_status(p, "");
+    update_keypad(p);
+}
+
+
+static void
+start_dial(NuxelPhone *p, const char *number)
+{
     if (!number || !*number) return;
-    if (!nuxel_radio_available(&dialer->radio)) {
-        gtk_label_set_text(GTK_LABEL(dialer->call_status), "Native call service unavailable");
+    if (is_emergency(number)) {
+        set_status(p, "Emergency calling is not implemented on Nuxel. No call was placed.");
         return;
     }
-    if (!dialer->modem_ready) {
-        gtk_label_set_text(GTK_LABEL(dialer->call_status), "No voice network registered");
+    if (!p->radio_ready) {
+        set_status(p, "Native call service unavailable");
         return;
     }
-    native_command(dialer, "Dial", g_variant_new("(s)", number), "call:initiate");
+    if (!p->volte_available) {
+        set_status(p, "VoLTE voice is not available yet; no call was placed.");
+        return;
+    }
+    g_free(p->peer_number);
+    p->peer_number = g_strdup(number);
+    const char *nm = resolve_name(p, number);
+    g_free(p->peer_name);
+    p->peer_name = nm ? g_strdup(nm) : NULL;
+    p->call_id = 0;
+    p->active_since = 0;
+    g_free(p->native_state);
+    p->native_state = g_strdup("outgoing");
+    set_status(p, "Dialing…");
+    g_free(p->last_logged_key);
+    p->last_logged_key = NULL;
+    refresh_call_view(p);
+    set_view(p, VIEW_CALL);
+    native_command(p, "Dial", g_variant_new("(s)", number), "call:initiate");
 }
-
 
 static void
-dialer_update_ui(NuxelDialer *dialer)
+on_call_clicked(GtkWidget *b, gpointer user)
 {
-    const gchar *number = gtk_label_get_text(GTK_LABEL(dialer->display_label));
-    gboolean has_number = (number && strlen(number) > 0);
-    if (dialer->in_call) {
-        gtk_button_set_label(GTK_BUTTON(dialer->call_button), "■");
-        gtk_widget_remove_css_class(dialer->call_button, "nuxel-call");
-        gtk_widget_add_css_class(dialer->call_button, "nuxel-end");
-    } else {
-        gtk_button_set_label(GTK_BUTTON(dialer->call_button), "📞");
-        gtk_widget_remove_css_class(dialer->call_button, "nuxel-end");
-        gtk_widget_add_css_class(dialer->call_button, "nuxel-call");
-    }
-    gtk_widget_set_sensitive(dialer->call_button,
-                             !dialer->command_pending && (has_number || dialer->in_call));
-    if (dialer->end_button) {
-        gtk_widget_set_visible(dialer->end_button, dialer->incoming);
-        gtk_widget_set_sensitive(dialer->end_button, !dialer->command_pending);
-    }
-    dialer_update_capabilities(dialer);
+    (void)b;
+    NuxelPhone *p = user;
+    start_dial(p, gtk_label_get_text(GTK_LABEL(p->display_label)));
 }
 
-/* ============================================================
- * UI
- * ============================================================ */
+static void
+on_suggest_selected(GtkListBox *box, GtkListBoxRow *row, gpointer user)
+{
+    (void)box;
+    if (!row) return;
+    const char *num = g_object_get_data(G_OBJECT(row), "dial-number");
+    if (num) {
+        gtk_label_set_text(GTK_LABEL(((NuxelPhone *)user)->display_label), num);
+        update_keypad(user);
+    }
+}
 
-static const char *DIALER_CSS =
-    ".nuxel-page { background: #0a1628; }"
-    ".nuxel-head { padding: 14px 16px 10px; }"
-    ".nuxel-title { font-size: 19px; font-weight: 700; color: #e6f0ff; }"
-    ".nuxel-panel { background: #12233c; border-radius: 14px; margin: 0 12px 12px 12px; padding: 12px; }"
-    ".nuxel-row { background: #1a3050; border-radius: 12px; padding: 12px; margin: 4px; }"
-    ".nuxel-row-title { font-weight: 700; font-size: 15px; color: #e6f0ff; }"
+static void
+on_suggest_activate(GtkListBox *box, GtkListBoxRow *row, gpointer user)
+{
+    (void)box;
+    if (!row) return;
+    const char *num = g_object_get_data(G_OBJECT(row), "dial-number");
+    if (num) start_dial(user, num);
+}
+
+static void
+on_recent_activated(GtkListBox *box, GtkListBoxRow *row, gpointer user)
+{
+    (void)box;
+    if (!row) return;
+    const char *num = g_object_get_data(G_OBJECT(row), "dial-number");
+    NuxelPhone *p = user;
+    if (num) {
+        gtk_label_set_text(GTK_LABEL(p->display_label), num);
+        update_keypad(p);
+        set_view(p, VIEW_KEYPAD);
+    }
+}
+
+/* ============================================================ */
+/* call view actions                                            */
+/* ============================================================ */
+
+static void on_hangup(GtkWidget *b, gpointer user)
+{
+    (void)b;
+    NuxelPhone *p = user;
+    native_command(p, "HangupCall", NULL, "call:end");
+}
+
+static void on_answer(GtkWidget *b, gpointer user)
+{
+    (void)b;
+    NuxelPhone *p = user;
+    native_command(p, "AnswerCall", NULL, "call:initiate");
+}
+
+static void on_reject(GtkWidget *b, gpointer user)
+{
+    (void)b;
+    NuxelPhone *p = user;
+    native_command(p, "HangupCall", NULL, "call:end");
+}
+
+static void on_mute(GtkWidget *b, gpointer user)
+{
+    (void)b;
+    NuxelPhone *p = user;
+    p->muted = !p->muted;
+    gtk_button_set_label(GTK_BUTTON(p->mute_button), p->muted ? "Unmute" : "Mute");
+    native_command(p, "SetMute", g_variant_new("(b)", p->muted), "call:initiate");
+}
+
+static void on_speaker(GtkWidget *b, gpointer user)
+{
+    (void)b;
+    NuxelPhone *p = user;
+    p->speaker = !p->speaker;
+    gtk_button_set_label(GTK_BUTTON(p->speaker_button), p->speaker ? "Earpiece" : "Speaker");
+    native_command(p, "SetAudioRoute", g_variant_new("(s)", p->speaker ? "speaker" : "earpiece"),
+                   "call:initiate");
+}
+
+static void on_hold(GtkWidget *b, gpointer user)
+{
+    (void)b;
+    NuxelPhone *p = user;
+    native_command(p, p->held ? "ResumeCall" : "HoldCall", NULL, "call:initiate");
+}
+
+static void on_dtmf(GtkWidget *b, gpointer user)
+{
+    NuxelPhone *p = user;
+    const char *d = g_object_get_data(G_OBJECT(b), "digit");
+    if (!d) d = gtk_button_get_label(GTK_BUTTON(b));
+    native_command(p, "SendDtmf", g_variant_new("(s)", d), "call:initiate");
+}
+
+static void on_end_call_cancelled(GtkWidget *b, gpointer user)
+{
+    (void)b;
+    NuxelPhone *p = user;
+    if (is_active_state(p->native_state)) native_command(p, "HangupCall", NULL, "call:end");
+    else native_command(p, "HangupCall", NULL, "call:end");   /* CANCEL for dialing/ringing */
+}
+
+/* ============================================================ */
+/* UI                                                           */
+/* ============================================================ */
+
+/* Nuxel visual language shared with Maps / Firewall / Messages / Contacts. */
+static const char *PHONE_CSS =
+    ".phone-page { background: #0a1628; }"
+    ".phone-head { padding: 16px 18px 6px; }"
+    ".phone-title { font-size: 20px; font-weight: 700; color: #e6f0ff; }"
     ".dim { color: #8aa3c7; font-size: 12px; }"
-    ".nuxel-display { font-size: 34px; font-weight: 700; color: #e6f0ff; padding: 12px 0 4px 0; }"
-    ".nuxel-digit { background: #1a3050; color: #e6f0ff; border-radius: 32px;"
-    "  min-width: 64px; min-height: 58px; font-size: 22px; font-weight: 600; }"
-    ".nuxel-digit:hover { background: #23446b; }"
-    ".nuxel-action { background: #12233c; color: #8aa3c7; border-radius: 22px;"
-    "  min-width: 56px; min-height: 44px; font-size: 16px; }"
-    ".nuxel-call { background: #46d18c; color: #06121f; border-radius: 34px;"
-    "  min-width: 68px; min-height: 68px; font-size: 26px; }"
-    ".nuxel-end { background: #ff5b5b; color: #2a0505; border-radius: 34px;"
-    "  min-width: 68px; min-height: 68px; font-size: 24px; }"
-    ".nuxel-tabs { padding: 0 0 4px 0; }"
-    ".nuxel-badge { background: rgba(255,184,77,0.15); color: #ffb84d;"
-    "  border-radius: 10px; padding: 2px 9px; font-size: 11px; font-weight: 700; }"
-    "listbox { background: transparent; } listbox row { background: transparent; }";
+    ".phone-panel { background: #12233c; border-radius: 16px; margin: 8px 14px; padding: 14px; }"
+    ".phone-display { font-size: 32px; font-weight: 700; color: #e6f0ff; padding: 10px 0 2px; }"
+    ".phone-digit { background: #1a3050; color: #e6f0ff; border-radius: 34px;"
+    "  min-width: 70px; min-height: 62px; font-size: 23px; font-weight: 600; }"
+    ".phone-digit:hover { background: #23446b; }"
+    ".phone-action { background: #12233c; color: #8aa3c7; border-radius: 22px;"
+    "  min-width: 60px; min-height: 44px; font-size: 15px; }"
+    ".phone-call { background: #46d18c; color: #06121f; border-radius: 38px;"
+    "  min-width: 76px; min-height: 76px; font-size: 28px; }"
+    ".phone-danger { background: #ff5b5b; color: #2a0505; border-radius: 38px;"
+    "  min-width: 76px; min-height: 76px; font-size: 22px; }"
+    ".phone-pill { background: #1a3050; color: #e6f0ff; border-radius: 16px; padding: 7px 12px; }"
+    ".phone-peer { font-size: 26px; font-weight: 700; color: #e6f0ff; padding-top: 12px; }"
+    ".phone-state { font-size: 15px; color: #8aa3c7; }"
+    ".phone-timer { font-size: 18px; font-weight: 600; color: #46d18c; }"
+    ".phone-row { background: #1a3050; border-radius: 12px; padding: 12px; margin: 4px 0; }"
+    ".phone-row-title { font-weight: 600; color: #e6f0ff; }"
+    "listbox { background: transparent; } listbox row { background: transparent; padding: 0; }";
 
 static GtkWidget *
-create_digit_button(NuxelDialer *dialer, const gchar *digit, const gchar *subtitle)
+digit_button(NuxelPhone *p, const char *digit, const char *letters)
 {
     GtkWidget *button = gtk_button_new();
+    gtk_widget_add_css_class(button, "phone-digit");
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    GtkWidget *label = gtk_label_new(digit);
-    gtk_widget_set_size_request(button, 80, 76);
-    gtk_widget_add_css_class(button, "nuxel-digit");
-    gtk_box_append(GTK_BOX(box), label);
-    if (subtitle && *subtitle) {
-        GtkWidget *sub = gtk_label_new(subtitle);
-        gtk_widget_add_css_class(sub, "dim");
-        gtk_box_append(GTK_BOX(box), sub);
+    GtkWidget *l = gtk_label_new(digit);
+    gtk_box_append(GTK_BOX(box), l);
+    if (letters && *letters) {
+        GtkWidget *s = gtk_label_new(letters);
+        gtk_widget_add_css_class(s, "dim");
+        gtk_box_append(GTK_BOX(box), s);
     }
     gtk_button_set_child(GTK_BUTTON(button), box);
     g_object_set_data_full(G_OBJECT(button), "digit", g_strdup(digit), g_free);
-    g_signal_connect(button, "clicked", G_CALLBACK(dialer_append_digit), dialer);
+    g_signal_connect(button, "clicked", G_CALLBACK(append_digit), p);
     return button;
 }
 
-static void
-dialer_render_log(NuxelDialer *dialer)
-{
-    GtkWidget *list = dialer->call_log_list;
-    if (!list) return;
-    GtkWidget *child = gtk_widget_get_first_child(list);
-    while (child) {
-        GtkWidget *next = gtk_widget_get_next_sibling(child);
-        gtk_list_box_remove(GTK_LIST_BOX(list), child);
-        child = next;
-    }
-    if (nuxel_phone_store_load(&dialer->store, dialer->store_path) < 0) return;
-    size_t shown = 0;
-    for (size_t i = dialer->store.n_calls; i > 0 && shown < 50; i--, shown++) {
-        NuxelCall *call = &dialer->store.calls[i - 1];
-        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-        gtk_widget_add_css_class(row, "nuxel-row");
-        const gchar *arrow = !strcmp(call->direction, "in") ? "↓" : "↑";
-        gchar *title = g_strdup_printf("%s  %s", arrow,
-            call->name[0] ? call->name : call->number);
-        GtkWidget *name = gtk_label_new(title);
-        g_free(title);
-        gtk_widget_add_css_class(name, "nuxel-row-title");
-        gtk_label_set_xalign(GTK_LABEL(name), 0.0);
-        gtk_widget_set_hexpand(name, TRUE);
-        gtk_label_set_ellipsize(GTK_LABEL(name), PANGO_ELLIPSIZE_END);
-        gtk_box_append(GTK_BOX(row), name);
-        gchar *when = NULL;
-        if (call->started_at > 0) {
-            GDateTime *dt = g_date_time_new_from_unix_local(call->started_at);
-            when = dt ? g_date_time_format(dt, "%H:%M") : NULL;
-            if (dt) g_date_time_unref(dt);
-        }
-        GtkWidget *state = gtk_label_new(when ? when : call->state);
-        gtk_widget_add_css_class(state, "dim");
-        gtk_box_append(GTK_BOX(row), state);
-        g_free(when);
-        gtk_list_box_append(GTK_LIST_BOX(list), row);
-    }
-    if (dialer->call_log_empty)
-        gtk_widget_set_visible(dialer->call_log_empty, shown == 0);
-}
-
 static GtkWidget *
-build_dialer_page(NuxelDialer *dialer)
+build_keypad(NuxelPhone *p)
 {
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_add_css_class(page, "nuxel-page");
+    gtk_widget_add_css_class(page, "phone-page");
 
     GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk_widget_add_css_class(head, "nuxel-head");
+    gtk_widget_add_css_class(head, "phone-head");
     GtkWidget *title = gtk_label_new("Phone");
-    gtk_widget_add_css_class(title, "nuxel-title");
+    gtk_widget_add_css_class(title, "phone-title");
     gtk_label_set_xalign(GTK_LABEL(title), 0.0);
     gtk_widget_set_hexpand(title, TRUE);
     gtk_box_append(GTK_BOX(head), title);
-    GtkWidget *voicemail = gtk_label_new("Voicemail");
-    gtk_widget_add_css_class(voicemail, "dim");
-    gtk_box_append(GTK_BOX(head), voicemail);
+    p->network_label = gtk_label_new("Radio1 · status pending");
+    gtk_widget_add_css_class(p->network_label, "dim");
+    gtk_box_append(GTK_BOX(head), p->network_label);
     gtk_box_append(GTK_BOX(page), head);
 
-    /* Keypad card */
     GtkWidget *panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_add_css_class(panel, "nuxel-panel");
+    gtk_widget_add_css_class(panel, "phone-panel");
+    p->display_label = gtk_label_new("");
+    gtk_label_set_selectable(GTK_LABEL(p->display_label), TRUE);
+    gtk_widget_add_css_class(p->display_label, "phone-display");
+    gtk_widget_set_halign(p->display_label, GTK_ALIGN_CENTER);
+    gtk_label_set_ellipsize(GTK_LABEL(p->display_label), PANGO_ELLIPSIZE_END);
+    gtk_label_set_max_width_chars(GTK_LABEL(p->display_label), 18);
+    gtk_box_append(GTK_BOX(panel), p->display_label);
 
-    dialer->display_label = gtk_label_new("");
-    gtk_label_set_selectable(GTK_LABEL(dialer->display_label), TRUE);
-    gtk_widget_add_css_class(dialer->display_label, "nuxel-display");
-    gtk_widget_set_halign(dialer->display_label, GTK_ALIGN_CENTER);
-    gtk_label_set_ellipsize(GTK_LABEL(dialer->display_label), PANGO_ELLIPSIZE_END);
-    gtk_label_set_max_width_chars(GTK_LABEL(dialer->display_label), 16);
-    gtk_box_append(GTK_BOX(panel), dialer->display_label);
-
-    dialer->call_status = gtk_label_new("No active call");
-    gtk_widget_add_css_class(dialer->call_status, "dim");
-    gtk_widget_set_halign(dialer->call_status, GTK_ALIGN_CENTER);
-    gtk_label_set_wrap(GTK_LABEL(dialer->call_status), TRUE);
-    gtk_label_set_justify(GTK_LABEL(dialer->call_status), GTK_JUSTIFY_CENTER);
-    gtk_box_append(GTK_BOX(panel), dialer->call_status);
+    p->status_label = gtk_label_new("Enter a number or choose a contact");
+    gtk_widget_add_css_class(p->status_label, "dim");
+    gtk_widget_set_halign(p->status_label, GTK_ALIGN_CENTER);
+    gtk_label_set_wrap(GTK_LABEL(p->status_label), TRUE);
+    gtk_label_set_justify(GTK_LABEL(p->status_label), GTK_JUSTIFY_CENTER);
+    gtk_label_set_max_lines(GTK_LABEL(p->status_label), 3);
+    gtk_box_append(GTK_BOX(panel), p->status_label);
     gtk_box_append(GTK_BOX(page), panel);
 
+    p->suggest_box = gtk_scrolled_window_new();
+    gtk_widget_set_size_request(p->suggest_box, -1, 70);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(p->suggest_box),
+                                   GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    p->suggest_list = gtk_list_box_new();
+    gtk_list_box_set_activate_on_single_click(GTK_LIST_BOX(p->suggest_list), FALSE);
+    g_signal_connect(p->suggest_list, "row-selected", G_CALLBACK(on_suggest_selected), p);
+    g_signal_connect(p->suggest_list, "row-activated", G_CALLBACK(on_suggest_activate), p);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(p->suggest_box), p->suggest_list);
+    GtkWidget *suggest_wrap = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_margin_start(suggest_wrap, 14);
+    gtk_widget_set_margin_end(suggest_wrap, 14);
+    gtk_box_append(GTK_BOX(suggest_wrap), p->suggest_box);
+    gtk_box_append(GTK_BOX(page), suggest_wrap);
+    gtk_widget_set_visible(p->suggest_box, FALSE);
+
     GtkWidget *grid = gtk_grid_new();
-    gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
-    gtk_grid_set_column_spacing(GTK_GRID(grid), 8);
+    gtk_grid_set_row_spacing(GTK_GRID(grid), 7);
+    gtk_grid_set_column_spacing(GTK_GRID(grid), 7);
     gtk_widget_set_halign(grid, GTK_ALIGN_CENTER);
     gtk_widget_set_margin_top(grid, 4);
-    const gchar *keys[] = {
-        "1", "", "2", "ABC", "3", "DEF",
-        "4", "GHI", "5", "JKL", "6", "MNO",
-        "7", "PQRS", "8", "TUV", "9", "WXYZ",
-        "*", "", "0", "+", "#", "",
+    const char *keys[][2] = {
+        {"1",""},{"2","ABC"},{"3","DEF"},
+        {"4","GHI"},{"5","JKL"},{"6","MNO"},
+        {"7","PQRS"},{"8","TUV"},{"9","WXYZ"},
+        {"*",""},{"0","+"},{"#",""},
     };
-    int n_keys = sizeof(keys) / sizeof(keys[0]);
-    for (int i = 0; i < n_keys; i += 2) {
-        int row = (i / 2) / 3;
-        int col = (i / 2) % 3;
-        GtkWidget *btn = create_digit_button(dialer, keys[i], keys[i + 1]);
-        gtk_grid_attach(GTK_GRID(grid), btn, col, row, 1, 1);
-    }
+    for (int i = 0; i < 12; i++)
+        gtk_grid_attach(GTK_GRID(grid), digit_button(p, keys[i][0], keys[i][1]),
+                        i % 3, i / 3, 1, 1);
     gtk_box_append(GTK_BOX(page), grid);
 
-    /* Call actions */
-    GtkWidget *call_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 18);
-    gtk_widget_set_halign(call_box, GTK_ALIGN_CENTER);
-    gtk_widget_set_margin_top(call_box, 12);
-    gtk_widget_set_margin_bottom(call_box, 8);
-    GtkWidget *clear_btn = gtk_button_new_with_label("C");
-    gtk_widget_add_css_class(clear_btn, "nuxel-action");
-    g_signal_connect(clear_btn, "clicked", G_CALLBACK(dialer_clear), dialer);
-    gtk_box_append(GTK_BOX(call_box), clear_btn);
-    dialer->call_button = gtk_button_new_with_label("📞");
-    gtk_widget_add_css_class(dialer->call_button, "nuxel-call");
-    gtk_widget_set_size_request(dialer->call_button, 72, 72);
-    gtk_widget_set_tooltip_text(dialer->call_button, "Call (VoLTE voice pending)");
-    g_signal_connect(dialer->call_button, "clicked", G_CALLBACK(on_call_button), dialer);
-    gtk_box_append(GTK_BOX(call_box), dialer->call_button);
-    GtkWidget *backspace_btn = gtk_button_new_with_label("⌫");
-    gtk_widget_add_css_class(backspace_btn, "nuxel-action");
-    g_signal_connect(backspace_btn, "clicked", G_CALLBACK(dialer_backspace), dialer);
-    gtk_box_append(GTK_BOX(call_box), backspace_btn);
-    gtk_box_append(GTK_BOX(page), call_box);
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
+    gtk_widget_set_halign(row, GTK_ALIGN_CENTER);
+    gtk_widget_set_margin_top(row, 10);
+    p->clear_button = gtk_button_new_with_label("Clear");
+    gtk_widget_add_css_class(p->clear_button, "phone-action");
+    g_signal_connect(p->clear_button, "clicked", G_CALLBACK(on_clear), p);
+    p->backspace_button = gtk_button_new_with_label("⌫");
+    gtk_widget_add_css_class(p->backspace_button, "phone-action");
+    g_signal_connect(p->backspace_button, "clicked", G_CALLBACK(on_backspace), p);
+    p->call_button = gtk_button_new_with_label("Call");
+    gtk_widget_add_css_class(p->call_button, "phone-call");
+    gtk_widget_set_size_request(p->call_button, 80, 80);
+    gtk_widget_set_tooltip_text(p->call_button, "Place a VoLTE call");
+    g_signal_connect(p->call_button, "clicked", G_CALLBACK(on_call_clicked), p);
+    gtk_box_append(GTK_BOX(row), p->backspace_button);
+    gtk_box_append(GTK_BOX(row), p->call_button);
+    gtk_box_append(GTK_BOX(row), p->clear_button);
+    gtk_box_append(GTK_BOX(page), row);
 
-    dialer->end_button = gtk_button_new_with_label("Answer");
-    gtk_widget_add_css_class(dialer->end_button, "nuxel-call");
-    g_signal_connect(dialer->end_button, "clicked", G_CALLBACK(native_answer), dialer);
-    gtk_widget_set_visible(dialer->end_button, FALSE);
-    gtk_widget_set_halign(dialer->end_button, GTK_ALIGN_CENTER);
-    gtk_box_append(GTK_BOX(page), dialer->end_button);
+    p->capability_label = gtk_label_new("Checking native VoLTE availability…");
+    gtk_widget_add_css_class(p->capability_label, "dim");
+    gtk_widget_set_margin_start(p->capability_label, 16);
+    gtk_widget_set_margin_end(p->capability_label, 16);
+    gtk_widget_set_margin_top(p->capability_label, 4);
+    gtk_label_set_wrap(GTK_LABEL(p->capability_label), TRUE);
+    gtk_label_set_justify(GTK_LABEL(p->capability_label), GTK_JUSTIFY_CENTER);
+    gtk_box_append(GTK_BOX(page), p->capability_label);
 
-    dialer->capability_label = gtk_label_new("Modem status unknown - not probed yet.");
-    gtk_label_set_wrap(GTK_LABEL(dialer->capability_label), TRUE);
-    gtk_label_set_justify(GTK_LABEL(dialer->capability_label), GTK_JUSTIFY_CENTER);
-    gtk_widget_set_margin_start(dialer->capability_label, 16);
-    gtk_widget_set_margin_end(dialer->capability_label, 16);
-    gtk_widget_add_css_class(dialer->capability_label, "dim");
-    gtk_box_append(GTK_BOX(page), dialer->capability_label);
-
-    dialer->network_label = gtk_label_new("Network · status pending");
-    gtk_widget_add_css_class(dialer->network_label, "dim");
-    gtk_widget_set_halign(dialer->network_label, GTK_ALIGN_CENTER);
-    gtk_widget_set_margin_bottom(dialer->network_label, 6);
-    gtk_box_append(GTK_BOX(page), dialer->network_label);
+    GtkWidget *recent_title = gtk_label_new("Recents");
+    gtk_widget_add_css_class(recent_title, "phone-title");
+    gtk_label_set_xalign(GTK_LABEL(recent_title), 0.0);
+    gtk_widget_set_margin_start(recent_title, 18);
+    gtk_widget_set_margin_top(recent_title, 6);
+    gtk_box_append(GTK_BOX(page), recent_title);
+    p->recents_box = gtk_scrolled_window_new();
+    gtk_widget_set_vexpand(p->recents_box, TRUE);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(p->recents_box),
+                                   GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    p->recents_list = gtk_list_box_new();
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(p->recents_list), GTK_SELECTION_NONE);
+    g_signal_connect(p->recents_list, "row-activated", G_CALLBACK(on_recent_activated), p);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(p->recents_box), p->recents_list);
+    gtk_box_append(GTK_BOX(page), p->recents_box);
     return page;
 }
 
 static GtkWidget *
-build_recents_page(NuxelDialer *dialer)
+build_call_page(NuxelPhone *p)
 {
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_add_css_class(page, "nuxel-page");
+    gtk_widget_add_css_class(page, "phone-page");
+
     GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk_widget_add_css_class(head, "nuxel-head");
-    GtkWidget *title = gtk_label_new("Recents");
-    gtk_widget_add_css_class(title, "nuxel-title");
-    gtk_label_set_xalign(GTK_LABEL(title), 0.0);
-    gtk_widget_set_hexpand(title, TRUE);
-    gtk_box_append(GTK_BOX(head), title);
+    gtk_widget_add_css_class(head, "phone-head");
+    GtkWidget *t = gtk_label_new("Call");
+    gtk_widget_add_css_class(t, "phone-title");
+    gtk_box_append(GTK_BOX(head), t);
     gtk_box_append(GTK_BOX(page), head);
 
-    dialer->call_log_list = gtk_list_box_new();
-    gtk_list_box_set_selection_mode(GTK_LIST_BOX(dialer->call_log_list), GTK_SELECTION_NONE);
-    GtkWidget *scroll = gtk_scrolled_window_new();
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), dialer->call_log_list);
-    gtk_widget_set_vexpand(scroll, TRUE);
-    gtk_box_append(GTK_BOX(page), scroll);
-    dialer->call_log_empty = gtk_label_new("No recent calls");
-    gtk_widget_add_css_class(dialer->call_log_empty, "dim");
-    gtk_widget_set_margin_top(dialer->call_log_empty, 24);
-    gtk_box_append(GTK_BOX(page), dialer->call_log_empty);
+    p->call_peer = gtk_label_new("");
+    gtk_widget_add_css_class(p->call_peer, "phone-peer");
+    gtk_widget_set_halign(p->call_peer, GTK_ALIGN_CENTER);
+    gtk_label_set_ellipsize(GTK_LABEL(p->call_peer), PANGO_ELLIPSIZE_END);
+    gtk_box_append(GTK_BOX(page), p->call_peer);
+
+    p->call_state = gtk_label_new("Idle");
+    gtk_widget_add_css_class(p->call_state, "phone-state");
+    gtk_widget_set_halign(p->call_state, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(page), p->call_state);
+
+    p->call_timer = gtk_label_new("");
+    gtk_widget_add_css_class(p->call_timer, "phone-timer");
+    gtk_widget_set_halign(p->call_timer, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(page), p->call_timer);
+
+    p->call_route = gtk_label_new("");
+    gtk_widget_add_css_class(p->call_route, "dim");
+    gtk_widget_set_halign(p->call_route, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(page), p->call_route);
+
+    GtkWidget *answer_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 26);
+    gtk_widget_set_halign(answer_row, GTK_ALIGN_CENTER);
+    gtk_widget_set_margin_top(answer_row, 16);
+    p->reject_button = gtk_button_new_with_label("Reject");
+    gtk_widget_add_css_class(p->reject_button, "phone-danger");
+    g_signal_connect(p->reject_button, "clicked", G_CALLBACK(on_reject), p);
+    p->answer_button = gtk_button_new_with_label("Answer");
+    gtk_widget_add_css_class(p->answer_button, "phone-call");
+    g_signal_connect(p->answer_button, "clicked", G_CALLBACK(on_answer), p);
+    gtk_box_append(GTK_BOX(answer_row), p->reject_button);
+    gtk_box_append(GTK_BOX(answer_row), p->answer_button);
+    gtk_box_append(GTK_BOX(page), answer_row);
+
+    GtkWidget *controls = gtk_grid_new();
+    gtk_grid_set_row_spacing(GTK_GRID(controls), 8);
+    gtk_grid_set_column_spacing(GTK_GRID(controls), 8);
+    gtk_widget_set_halign(controls, GTK_ALIGN_CENTER);
+    gtk_widget_set_margin_top(controls, 16);
+    p->mute_button = gtk_button_new_with_label("Mute");
+    p->speaker_button = gtk_button_new_with_label("Speaker");
+    p->hold_button = gtk_button_new_with_label("Hold");
+    gtk_widget_add_css_class(p->mute_button, "phone-action");
+    gtk_widget_add_css_class(p->speaker_button, "phone-action");
+    gtk_widget_add_css_class(p->hold_button, "phone-action");
+    g_signal_connect(p->mute_button, "clicked", G_CALLBACK(on_mute), p);
+    g_signal_connect(p->speaker_button, "clicked", G_CALLBACK(on_speaker), p);
+    g_signal_connect(p->hold_button, "clicked", G_CALLBACK(on_hold), p);
+    gtk_grid_attach(GTK_GRID(controls), p->mute_button, 0, 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(controls), p->speaker_button, 1, 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(controls), p->hold_button, 2, 0, 1, 1);
+    gtk_box_append(GTK_BOX(page), controls);
+
+    p->dtmf_box = gtk_grid_new();
+    gtk_grid_set_row_spacing(GTK_GRID(p->dtmf_box), 6);
+    gtk_grid_set_column_spacing(GTK_GRID(p->dtmf_box), 6);
+    gtk_widget_set_halign(p->dtmf_box, GTK_ALIGN_CENTER);
+    gtk_widget_set_margin_top(p->dtmf_box, 14);
+    const char *dtmf[] = {"1","2","3","4","5","6","7","8","9","*","0","#"};
+    for (int i = 0; i < 12; i++) {
+        GtkWidget *b = gtk_button_new_with_label(dtmf[i]);
+        gtk_widget_add_css_class(b, "phone-action");
+        g_object_set_data_full(G_OBJECT(b), "digit", g_strdup(dtmf[i]), g_free);
+        g_signal_connect(b, "clicked", G_CALLBACK(on_dtmf), p);
+        gtk_grid_attach(GTK_GRID(p->dtmf_box), b, i % 3, i / 3, 1, 1);
+    }
+    gtk_box_append(GTK_BOX(page), p->dtmf_box);
+
+    gtk_widget_set_vexpand(p->dtmf_box, TRUE);
+    p->hangup_button = gtk_button_new_with_label("End call");
+    gtk_widget_add_css_class(p->hangup_button, "phone-danger");
+    gtk_widget_set_halign(p->hangup_button, GTK_ALIGN_CENTER);
+    gtk_widget_set_margin_bottom(p->hangup_button, 20);
+    g_signal_connect(p->hangup_button, "clicked", G_CALLBACK(on_end_call_cancelled), p);
+    gtk_box_append(GTK_BOX(page), p->hangup_button);
     return page;
 }
 
-static void
-on_tab_keypad(GtkToggleButton *b, gpointer user)
-{
-    NuxelDialer *dialer = user;
-    if (gtk_toggle_button_get_active(b))
-        gtk_stack_set_visible_child_name(GTK_STACK(dialer->stack), "keypad");
-}
+/* ============================================================ */
+/* activation                                                   */
+/* ============================================================ */
 
 static void
-on_tab_recents(GtkToggleButton *b, gpointer user)
+on_activate(GtkApplication *app, gpointer user)
 {
-    NuxelDialer *dialer = user;
-    if (gtk_toggle_button_get_active(b)) {
-        dialer_render_log(dialer);
-        gtk_stack_set_visible_child_name(GTK_STACK(dialer->stack), "recents");
-    }
-}
+    (void)user;
+    NuxelPhone *p = g_new0(NuxelPhone, 1);
+    g_object_set_data_full(G_OBJECT(app), "phone", p, g_free);
 
-/* ============================================================
- * Entry point
- * ============================================================ */
-
-static void
-activate_cb(GtkApplication *app, gpointer user_data)
-{
-    (void)user_data;
-    NuxelDialer *dialer = g_new0(NuxelDialer, 1);
-
-    GtkCssProvider *provider = gtk_css_provider_new();
-    gtk_css_provider_load_from_string(provider, DIALER_CSS);
+    p->css = gtk_css_provider_new();
+    gtk_css_provider_load_from_string(p->css, PHONE_CSS);
     gtk_style_context_add_provider_for_display(gdk_display_get_default(),
-        GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-    g_object_unref(provider);
+        GTK_STYLE_PROVIDER(p->css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    adw_style_manager_set_color_scheme(adw_style_manager_get_default(),
+                                       ADW_COLOR_SCHEME_FORCE_DARK);
 
-    dialer->window = adw_application_window_new(GTK_APPLICATION(app));
-    gtk_window_set_title(GTK_WINDOW(dialer->window), "Phone");
-    gtk_window_set_default_size(GTK_WINDOW(dialer->window), 400, 700);
-    gtk_window_set_resizable(GTK_WINDOW(dialer->window), TRUE);
-    AdwStyleManager *style = adw_style_manager_get_default();
-    adw_style_manager_set_color_scheme(style, ADW_COLOR_SCHEME_FORCE_DARK);
+    p->window = adw_application_window_new(app);
+    gtk_window_set_title(GTK_WINDOW(p->window), "Phone");
+    gtk_window_set_default_size(GTK_WINDOW(p->window), 400, 760);
+    adw_application_window_set_content(ADW_APPLICATION_WINDOW(p->window), NULL);
 
-    dialer->stack = gtk_stack_new();
-    GtkWidget *keypad = build_dialer_page(dialer);
-    GtkWidget *recents = build_recents_page(dialer);
-    gtk_stack_add_named(GTK_STACK(dialer->stack), keypad, "keypad");
-    gtk_stack_add_named(GTK_STACK(dialer->stack), recents, "recents");
-    gtk_stack_set_visible_child_name(GTK_STACK(dialer->stack), "keypad");
+    p->stack = gtk_stack_new();
+    p->keypad_page = build_keypad(p);
+    p->call_page = build_call_page(p);
+    gtk_stack_add_named(GTK_STACK(p->stack), p->keypad_page, "keypad");
+    gtk_stack_add_named(GTK_STACK(p->stack), p->call_page, "call");
+    gtk_stack_set_visible_child_name(GTK_STACK(p->stack), "keypad");
+    adw_application_window_set_content(ADW_APPLICATION_WINDOW(p->window), p->stack);
 
-    GtkWidget *switcher = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_widget_add_css_class(switcher, "nuxel-tabs");
-    gtk_widget_set_margin_start(switcher, 12);
-    gtk_widget_set_margin_end(switcher, 12);
-    gtk_widget_set_margin_bottom(switcher, 6);
-    GtkWidget *tab_keypad = gtk_toggle_button_new_with_label("Keypad");
-    GtkWidget *tab_recents = gtk_toggle_button_new_with_label("Recents");
-    gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(tab_recents), GTK_TOGGLE_BUTTON(tab_keypad));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tab_keypad), TRUE);
-    gtk_widget_set_hexpand(tab_keypad, TRUE);
-    gtk_widget_set_hexpand(tab_recents, TRUE);
-    g_signal_connect(tab_keypad, "toggled", G_CALLBACK(on_tab_keypad), dialer);
-    g_signal_connect(tab_recents, "toggled", G_CALLBACK(on_tab_recents), dialer);
-    gtk_box_append(GTK_BOX(switcher), tab_keypad);
-    gtk_box_append(GTK_BOX(switcher), tab_recents);
+    gtk_window_present(GTK_WINDOW(p->window));
 
-    GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_box_append(GTK_BOX(root), switcher);
-    gtk_widget_set_vexpand(dialer->stack, TRUE);
-    gtk_box_append(GTK_BOX(root), dialer->stack);
-    adw_application_window_set_content(ADW_APPLICATION_WINDOW(dialer->window), root);
+    gchar *dir = g_build_filename(g_get_user_data_dir(), "nuxel-contacts", NULL);
+    g_mkdir_with_parents(dir, 0755);
+    p->store_path = g_build_filename(dir, "contacts.json", NULL);
+    g_free(dir);
+    load_contacts(p);
+    render_recents(p);
+    update_keypad(p);
+    refresh_call_view(p);
 
-    dialer->in_call = FALSE;
-    dialer->modem_ready = FALSE;
-    dialer->contacts = g_ptr_array_new_with_free_func(g_free);
-    {
-        gchar *dir = g_build_filename(g_get_user_data_dir(), "nuxel-contacts", NULL);
-        g_mkdir_with_parents(dir, 0755);
-        dialer->store_path = g_build_filename(dir, "contacts.json", NULL);
-        g_free(dir);
+    nuxel_radio_connect(&p->radio, "org.nuxel.Dialer", on_radio_changed, p);
+    p->poll_source = g_timeout_add_seconds(2, on_poll, p);
+    p->tick_source = g_timeout_add_seconds(1, on_tick, p);
+    native_refresh(p);
+
+    /* Test/automation hook: place a call from the normal UI code path without
+     * touching the keypad. Used only by the graphical acceptance walk-through;
+     * the owner's own calls use the call button. */
+    const char *auto_dial = g_getenv("NUXEL_PHONE_DIAL");
+    if (auto_dial && *auto_dial) {
+        gtk_label_set_text(GTK_LABEL(p->display_label), auto_dial);
+        update_keypad(p);
+        start_dial(p, auto_dial);
     }
-    nuxel_phone_store_init(&dialer->store);
-    nuxel_phone_capabilities_init(&dialer->caps);
-    if (dialer->store_path) {
-        if (nuxel_phone_store_load(&dialer->store, dialer->store_path) == -1)
-            g_warning("[Dialer] stored phone data is unreadable; call log starts empty");
-    }
-    dialer_update_capabilities(dialer);
-    dialer_update_ui(dialer);
-    dialer_render_log(dialer);
-
-    modem_connect(dialer);
-    gtk_window_present(GTK_WINDOW(dialer->window));
 }
+
+#ifdef NUXEL_PHONE_TEST_MAIN
+/* Offline guard test surface (no GTK): asserts the local emergency-number
+ * refusal used by the dialpad and the quick-dial path. */
+int nuxel_phone_is_emergency(const char *number) { return is_emergency(number) ? 1 : 0; }
+#endif
 
 int
 main(int argc, char *argv[])
 {
     GtkApplication *app = gtk_application_new("org.nuxel.Dialer",
                                               G_APPLICATION_DEFAULT_FLAGS);
-    g_signal_connect(app, "activate", G_CALLBACK(activate_cb), NULL);
+    g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);
     int status = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
     return status;

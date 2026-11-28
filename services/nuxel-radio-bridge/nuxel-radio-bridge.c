@@ -63,7 +63,21 @@ static const char *const IFACE_XML =
     "    <method name='GetSimState'><arg name='state' type='s' direction='out'/></method>"
     "    <method name='GetIpInfo'><arg name='info' type='a{ss}' direction='out'/></method>"
     "    <method name='GetVoiceStatus'><arg name='status' type='a{ss}' direction='out'/></method>"
+    "    <method name='Dial'><arg name='peer' type='s' direction='in'/>"
+    "      <arg name='ok' type='b' direction='out'/></method>"
+    "    <method name='AnswerCall'><arg name='ok' type='b' direction='out'/></method>"
     "    <method name='HangupCall'><arg name='ok' type='b' direction='out'/></method>"
+    "    <method name='RejectCall'><arg name='call' type='u' direction='in'/>"
+    "      <arg name='ok' type='b' direction='out'/></method>"
+    "    <method name='HoldCall'><arg name='ok' type='b' direction='out'/></method>"
+    "    <method name='ResumeCall'><arg name='ok' type='b' direction='out'/></method>"
+    "    <method name='SendDtmf'><arg name='digit' type='s' direction='in'/>"
+    "      <arg name='ok' type='b' direction='out'/></method>"
+    "    <method name='SetMute'><arg name='mute' type='b' direction='in'/>"
+    "      <arg name='ok' type='b' direction='out'/></method>"
+    "    <method name='SetAudioRoute'><arg name='route' type='s' direction='in'/>"
+    "      <arg name='ok' type='b' direction='out'/></method>"
+    "    <method name='GetCalls'><arg name='calls' type='a(ussb)' direction='out'/></method>"
     "    <method name='GetDiagnostics'><arg name='diag' type='a{st}' direction='out'/></method>"
     "    <method name='GetPacketStats'><arg name='rx_bytes' type='t' direction='out'/>"
     "      <arg name='tx_bytes' type='t' direction='out'/><arg name='valid' type='b' direction='out'/></method>"
@@ -80,7 +94,8 @@ static const char *const IFACE_XML =
     "    <property name='ApiRevision' type='s' access='read'/>"
     "    <signal name='SmsReceived'><arg name='id' type='u'/></signal>"
     "    <signal name='SmsStateChanged'><arg name='id' type='u'/><arg name='state' type='s'/></signal>"
-    "    <signal name='CallStateChanged'><arg name='peer' type='s'/><arg name='state' type='s'/></signal>"
+    "    <signal name='CallStateChanged'><arg name='id' type='u'/><arg name='state' type='s'/></signal>"
+    "    <signal name='IncomingCall'><arg name='id' type='u'/></signal>"
     "    <signal name='CpReset'/>"
     "  </interface>"
     "</node>";
@@ -90,7 +105,10 @@ static const char *const IFACE_XML =
 static const char *const ALLOWED_METHODS[] = {
     "SendSms", "ResolveSms", "ListSms", "GetSms", "GetSmsStatus",
     "GetImsStatus", "GetSignalInfo", "GetSimState", "GetIpInfo",
-    "GetVoiceStatus", "HangupCall", "GetDiagnostics", "GetPacketStats",
+    "GetVoiceStatus", "Dial", "AnswerCall", "HangupCall", "RejectCall",
+    "HoldCall", "ResumeCall", "SendDtmf", "SetMute", "SetAudioRoute",
+    "GetCalls",
+    "GetDiagnostics", "GetPacketStats",
     "GetPdpProfiles", "RefreshStatus",
     NULL,
 };
@@ -109,7 +127,10 @@ method_is_sensitive(const char *method)
 {
     return !strcmp(method, "SendSms") || !strcmp(method, "ResolveSms") ||
            !strcmp(method, "Dial") || !strcmp(method, "HangupCall") ||
-           !strcmp(method, "AnswerCall");
+           !strcmp(method, "AnswerCall") || !strcmp(method, "RejectCall") ||
+           !strcmp(method, "HoldCall") || !strcmp(method, "ResumeCall") ||
+           !strcmp(method, "SendDtmf") || !strcmp(method, "SetMute") ||
+           !strcmp(method, "SetAudioRoute");
 }
 
 /* Allowed caller identities (EUID).  This is the real kernel-verified bus
