@@ -248,6 +248,8 @@ static const char *msg_body(const struct peer_msg *m, size_t *len)
     return b;
 }
 
+static const char *g_pai; /* optional P-Asserted-Identity value for the next INVITE */
+
 static void build_incoming_invite(char *buf, size_t cap, uint16_t cm_port, uint16_t peer_port_v,
                                   uint16_t rtp_port, const char *call_id, const char *from_tag,
                                   const char *from_uri, const char *sdp, size_t sdp_len)
@@ -256,12 +258,15 @@ static void build_incoming_invite(char *buf, size_t cap, uint16_t cm_port, uint1
         "INVITE sip:204080000000001@127.0.0.1:%u SIP/2.0\r\n"
         "Via: SIP/2.0/UDP 127.0.0.1:%u;branch=z9hG4bK%s\r\n"
         "Max-Forwards: 70\r\nFrom: \"%s\" <%s>;tag=%s\r\n"
+        "%s"
         "To: <sip:204080000000001@ims.mnc008.mcc204.3gppnetwork.org>\r\n"
         "Call-ID: %s\r\nCSeq: 1 INVITE\r\n"
         "Contact: <sip:peer@127.0.0.1:%u>\r\n"
         "Supported: 100rel\r\n%s"
         "Content-Length: %u\r\n\r\n%.*s",
-        cm_port, peer_port_v, call_id, from_tag, from_uri, from_tag, call_id, rtp_port,
+        cm_port, peer_port_v, call_id, from_tag, from_uri, from_tag,
+        g_pai ? g_pai : "",
+        call_id, rtp_port,
         sdp ? "Content-Type: application/sdp\r\n" : "",
         (unsigned)sdp_len, (int)sdp_len, sdp ? sdp : "");
 }
@@ -792,6 +797,45 @@ static void test_incoming_reject(void)
     h_teardown(h); free(h);
 }
 
+static void test_incoming_pai_preferred(void)
+{
+    /* TS 24.229 5.4.7.4: the terminating network asserts the authorized
+     * caller in P-Asserted-Identity. A spoofable From must NOT win: the call
+     * screen must show the PAI identity (name + number), not From. */
+    struct harness *hp = calloc(1, sizeof *hp); CHECK(hp != NULL); if (!hp) return;
+    struct harness *h = hp;
+    h_setup(h, false);
+    test_reset();
+    char roffer[512];
+    int ro = snprintf(roffer, sizeof roffer,
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio %u RTP/AVP 98\r\na=rtpmap:98 AMR/8000/1\r\na=fmtp:98 octet-align=1;mode-set=0,7\r\n"
+        "a=ptime:20\r\na=sendrecv\r\n", peer_rtp_port(&h->peer));
+    char inv[4096];
+    g_pai = "P-Asserted-Identity: \"Bob\" <sip:+31622222222@ims.test>\r\n";
+    build_incoming_invite(inv, sizeof inv, h->sip_port, peer_port(&h->peer),
+                          peer_rtp_port(&h->peer), "peer-pai-1", "Alice",
+                          "sip:+31611111111@ims.test", roffer, (size_t)ro);
+    g_pai = NULL;
+    CHECK(peer_send_to(&h->peer, inv, strlen(inv), "127.0.0.1", h->sip_port));
+    struct cm_call_info info[CM_MAX_CALLS];
+    for (unsigned i = 0; i < 60 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
+        h_drain_sip(h);
+        h_step(h);
+    }
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    if (cm_list(h->cm, info, CM_MAX_CALLS) != 1) { h_teardown(h); free(h); return; }
+    TRACE("pai: number=[%s] name=[%s]\n", info[0].number, info[0].name);
+    CHECK(strstr(info[0].number, "31622222222") != NULL);   /* PAI, not From */
+    CHECK(strstr(info[0].number, "31611111111") == NULL);
+    CHECK(strstr(info[0].name, "Bob") != NULL);
+    CHECK(strstr(info[0].name, "Alice") == NULL);
+    struct peer_msg x;
+    while (h_next_sip(h, &x)) {}
+    (void)cm_reject(h->cm, info[0].id);
+    h_teardown(h); free(h);
+}
+
 static void test_outgoing_busy(void)
 {
     struct harness *hp = calloc(1, sizeof *hp); CHECK(hp != NULL); if (!hp) return;
@@ -924,6 +968,7 @@ int main(int argc, char **argv)
         { "emergency", test_emergency_refused_locally },
         { "duplicate", test_duplicate_invite_no_duplicate_call },
         { "gate",      test_voice_capable_gate },
+        { "pai",       test_incoming_pai_preferred },
     };
     if (argc > 1) {
         for (unsigned i = 0; i < sizeof tests / sizeof tests[0]; i++)

@@ -99,7 +99,7 @@ echo "=== run native VoLTE voice codec/SDP/dialog-wire tests ==="
 echo "=== run native VoLTE call manager (isolated loopback peer) ==="
 # Each scenario runs in its own process so an OS-recycled loopback port can
 # never deliver a previous scenario's late datagram into the next one.
-for scenario in outgoing multi answer established reject busy cancel emergency duplicate gate; do
+for scenario in outgoing multi answer established reject busy cancel emergency duplicate gate pai; do
     ./test_volte_call "$scenario" || { echo "FAIL test_volte_call $scenario"; exit 1; }
 done
 echo "=== run native call audio full-duplex state machine ==="
@@ -189,7 +189,7 @@ for suite in fmt_tx fmt_rx data_session rfs_nv efs_nv oes_cert fmt_sms sms_pdu s
         -o "test_${suite}_asan" "tests/test_${suite}.c" "${sources[@]}" \
         "${libs[@]:+${libs[@]}}"
     if [[ "$suite" == "volte_call" ]]; then
-        for scenario in outgoing multi answer established reject busy cancel emergency duplicate gate; do
+        for scenario in outgoing multi answer established reject busy cancel emergency duplicate gate pai; do
             "./test_${suite}_asan" "$scenario" || { echo "FAIL test_${suite}_asan $scenario"; exit 1; }
         done
     else

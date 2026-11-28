@@ -213,6 +213,8 @@ struct ims_sip_vreq {
     char    branch[IMS_SIP_BRANCH_MAX];
     uint32_t cseq;
     char    contact[IMS_SIP_ADDR_MAX];
+    char    p_asserted[IMS_SIP_ADDR_MAX]; /* first P-Asserted-Identity value, if any
+                                          * (trusted caller identity on IMS) */
     char    record_route[IMS_SIP_URI_MAX]; /* first entry, angle brackets stripped */
     char    session_expires[64];    /* verbatim Delta-Seconds value */
     char    content_type[96];

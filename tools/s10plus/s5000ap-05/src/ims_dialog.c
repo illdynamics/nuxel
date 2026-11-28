@@ -1014,14 +1014,20 @@ static bool incoming_dialog_new(struct dlg_impl *E, const struct ims_sip_vreq *r
     copy_into(d->remote_tag, sizeof d->remote_tag, req->from_tag);
     tag_make(d->local_tag, sizeof d->local_tag);
     snprintf(d->local_uri, sizeof d->local_uri, "%s", E->cfg.impu);
-    if (!ims_sip_addr_uri(req->from, d->remote_uri, sizeof d->remote_uri))
-        copy_into(d->remote_uri, sizeof d->remote_uri, req->from);
+    /* Caller identity: prefer the network-asserted P-Asserted-Identity
+     * (TS 24.229 5.4.7.4) over the originator-controlled From. The display
+     * name is taken from the same header that supplies the URI so a
+     * name/URI mismatch cannot be presented. Fall back to From when the
+     * terminating network did not assert one. */
+    const char *cid_hdr = req->p_asserted[0] ? req->p_asserted : req->from;
+    if (!ims_sip_addr_uri(cid_hdr, d->remote_uri, sizeof d->remote_uri))
+        copy_into(d->remote_uri, sizeof d->remote_uri, cid_hdr);
     /* Preserve the display name (caller name) when present. */
     {
         /* Display name: "Alice" <sip:...>  or  Alice <sip:...> */
-        const char *lt = strchr(req->from, '<');
-        if (lt && lt > req->from) {
-            const char *s = req->from;
+        const char *lt = strchr(cid_hdr, '<');
+        if (lt && lt > cid_hdr) {
+            const char *s = cid_hdr;
             const char *e = lt;
             while (s < e && (*s == ' ' || *s == '\t' || *s == '"')) s++;
             while (e > s && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '"')) e--;

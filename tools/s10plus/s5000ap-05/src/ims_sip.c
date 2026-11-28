@@ -947,6 +947,14 @@ static bool vparse(const void *msg, size_t len, struct ims_sip_vreq *o)
     (void)vhdr_copy(msg, len, "To", o->to, sizeof o->to);
     (void)vhdr_copy(msg, len, "Via", o->via, sizeof o->via);
     (void)vhdr_copy(msg, len, "Contact", o->contact, sizeof o->contact);
+    /* TS 24.229 5.4.7.4: on the terminating side the authorized (trusted)
+     * caller identity is the P-Asserted-Identity the serving network inserted;
+     * From can be edited by the originator. Keep the FIRST value only (a PAI
+     * may carry a sip: URI plus a tel: URI); bounded, verbatim. */
+    (void)vhdr_copy(msg, len, "P-Asserted-Identity", o->p_asserted, sizeof o->p_asserted);
+    {   /* first entry of a comma-separated PAI list, angle brackets kept */
+        size_t l = strcspn(o->p_asserted, ","); o->p_asserted[l] = 0;
+    }
     (void)vhdr_copy(msg, len, "Record-Route", o->record_route, sizeof o->record_route);
     (void)vhdr_copy(msg, len, "Session-Expires", o->session_expires, sizeof o->session_expires);
     (void)vhdr_copy(msg, len, "Content-Type", o->content_type, sizeof o->content_type);
