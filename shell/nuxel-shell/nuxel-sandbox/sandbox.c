@@ -919,8 +919,17 @@ static int nuxel_sandbox_remove_nft_rule(const nuxel_sandbox_config_t *config)
 
 int nuxel_sandbox_setup_network(const nuxel_sandbox_config_t *config)
 {
-    if (nuxel_sandbox_create_cgroup_internal(config) < 0)
-        return -1;
+    /* The per-app cgroup + nftables socket match need root (cgroupfs write and
+     * nft). These apps launch as the normal session user, so on this device
+     * (kernel 4.14, no delegated nuxel cgroup) the mkdir/write is EACCES. Like
+     * the UNAVAILABLE Landlock path, this is DEGRADED, not fatal: refuse only
+     * to wire the optional network layer and still launch the app. Failing
+     * here left Phone/Contacts un-launchable from the launcher. */
+    if (nuxel_sandbox_create_cgroup_internal(config) < 0) {
+        fprintf(stderr, "nuxel-sandbox: CGROUP_UNAVAILABLE: %s (continuing without per-app network layer)\n",
+                strerror(errno));
+        return 0;
+    }
 
     /* cgroupv2: nftables "socket cgroupv2 level 2" match requires the app
      * cgroup to exist (it does now). Add an ACCEPT rule only if the app has
