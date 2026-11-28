@@ -36,6 +36,10 @@ struct ims_init {
     uint64_t next_action_ms;
     uint64_t phase_deadline_ms;
     bool done;
+    /* Truthful AP IMS/VoLTE stack readiness (authoritative registration only).
+     * The modem notification must MIRROR this, never a constant. */
+    bool ap_stack_ready;
+    bool ap_ready_reported;   /* last readiness value written to the modem */
 };
 
 bool ims_init_open(struct ims_init *i, ims_init_write_fn write, void *user);
@@ -48,6 +52,12 @@ void ims_init_gen_result(struct ims_init *i, uint16_t result, uint8_t ack_seq);
 /* Report the modem's direct GetDeviceCapa response (main=10 sub=45 type=2). */
 void ims_init_capa_response(struct ims_init *i, uint8_t ack_seq);
 bool ims_init_done(const struct ims_init *i);
+/* Report the authoritative native IMS/VoLTE registration state to the modem.
+ * On a change of readiness the VoLTE-state notification is re-driven (bounded
+ * retries); a lost readiness retries immediately instead of waiting out the
+ * current step's timeout. */
+void ims_init_set_ap_stack_ready(struct ims_init *i, bool ready);
+bool ims_init_ap_stack_ready(const struct ims_init *i);
 const char *ims_init_phase_name(enum ims_init_phase p);
 
 #endif /* NUXEL_IMS_INIT_H */

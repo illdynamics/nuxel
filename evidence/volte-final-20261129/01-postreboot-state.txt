@@ -1,0 +1,15 @@
+# Post-reboot state (live, redacted) — captured 2026-11-29 ~00:50 CET
+boot_id_before = 09821e44-104a-477b-8f21-a5ecf16a557c
+boot_id_after  = 5979541f-c161-4deb-a0b4-68e8e1579edb   (normal boot, NOT TWRP; ~35s to SSH, systemd "running")
+radiod_sha256  = 153a49036d1a3c7e476ad5de5626de44228f97af2b705daa460915aa474a94e9 (installed = running)
+radio_bridge   = e499b97356fe74154f841506e24c2b0b711d18d71623ff78684f7c9ed9840686
+dialer/messages/contacts = 80ecc902 / 53870b6e / 2c523e42 (unchanged)
+boot registration sequence: secure-register-sent -> 401 -> challenged -> auth-sent -> 200 OK -> registered
+  voice_stack_ready (amr_nb=true amr_wb=true), cp_ims_reg_report registered=true wire=22/8
+  granted_s=3600 sa_lifetime_s=7200 public_impu_present=true ; refresh-sent -> 200 -> registered
+XFRM transport ESP SAs = 4
+CP = ONLINE ; LTE default IPv6 route present on rmnet0
+SMS DB integrity_check = ok, 17 messages ; Contacts = 5
+Audio: pipewire + pipewire-pulse running (PipeWire 1.4.11), sink alsa_output.hw_0_1, source alsa_input.hw_0_13
+Unprivileged (uid nuxel): GetVoiceStatus = registered / volte=available / calls=idle
+VoLTE-state NET sub=52 notifications fired at boot (not_ready) and after registration (ready) on the deployed binary.

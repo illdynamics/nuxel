@@ -7,6 +7,8 @@
 #include <assert.h>
 
 static int writes;
+static int volte_state_writes;
+static bool expect_volte_ready;
 static uint8_t last_seq;
 static bool write_capture(const struct fmt_tx_frame *f, uint8_t *seq, void *u)
 {
@@ -38,10 +40,13 @@ static bool write_capture(const struct fmt_tx_frame *f, uint8_t *seq, void *u)
         assert(f->buf[7] == FMT_TX_SDM_SMSOVERIP_ENABLE);
     } else if (f->main_cmd == 8 && f->sub_cmd == 52) {
         /* IpcTxSetVolteStateNotification: NET sub=52, 8-byte frame,
-         * payload[0]=ready=1. */
+         * payload[0] must MIRROR the authoritative AP readiness flag, never
+         * a constant. */
         assert(f->len == 8);
         assert(f->buf[4] == 8 && f->buf[5] == 52 && f->buf[6] == 3);
-        assert(f->buf[7] == FMT_TX_VOLTE_STATE_NOT_READY);
+        assert(f->buf[7] == (expect_volte_ready ? FMT_TX_VOLTE_STATE_READY
+                                                : FMT_TX_VOLTE_STATE_NOT_READY));
+        volte_state_writes++;
     }
     return true;
 }
@@ -85,11 +90,40 @@ int main(void)
 
     writes = 0;
     drive_to_done(&i);
-    /* Get, Set, SMS_FMT, SMS_OIP, truthful VoLTE not-ready. */
+    /* Get, Set, SMS_FMT, SMS_OIP, truthful VoLTE not-ready (no registration). */
     assert(writes == 5);
+    assert(volte_state_writes == 1);
+    assert(ims_init_ap_stack_ready(&i) == false);
+
+    /* D-VOLTE-STATE: once an authoritative native registration exists, the
+     * modem notification must flip to ready. */
+    ims_init_set_ap_stack_ready(&i, true);
+    assert(i.phase == IMS_INIT_SEND_VOLTE_STATE);
+    expect_volte_ready = true;
+    int before = writes;
+    assert(ims_init_tick(&i, 6, true) == IMS_INIT_WAIT_VOLTE_STATE);
+    assert(writes == before + 1);
+    assert(volte_state_writes == 2);
+    ims_init_gen_result(&i, FMT_RX_GEN_OK, last_seq);
+    assert(i.phase == IMS_INIT_DONE);
+    assert(i.ap_ready_reported == true);
+    /* No-change is a no-op (no spurious modem notification storms). */
+    ims_init_set_ap_stack_ready(&i, true);
+    assert(i.phase == IMS_INIT_DONE);
+    /* Losing registration must notify the modem promptly (no step wait). */
+    expect_volte_ready = false;
+    ims_init_set_ap_stack_ready(&i, false);
+    assert(i.phase == IMS_INIT_SEND_VOLTE_STATE);
+    assert(i.next_action_ms == 0);
+    assert(ims_init_tick(&i, 7, true) == IMS_INIT_WAIT_VOLTE_STATE);
+    assert(volte_state_writes == 3);
+    ims_init_gen_result(&i, FMT_RX_GEN_OK, last_seq);
+    assert(i.phase == IMS_INIT_DONE);
+    assert(i.ap_ready_reported == false);
 
     ims_init_close(&i);
 
+    expect_volte_ready = false;   /* i2 is a fresh object: not registered */
     /* Non-zero GEN on SET retries SET and does not arm SMS-over-IP. */
     struct ims_init i2;
     assert(ims_init_open(&i2, write_capture, NULL));

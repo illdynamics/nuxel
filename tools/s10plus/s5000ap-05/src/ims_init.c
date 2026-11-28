@@ -2,9 +2,10 @@
  *
  * ims_init.c — native IMS capability + SMS-over-IP preference initialization.
  *
- * See ims_init.h. The runtime queries/sets device preferences and reports
- * that the native AP VoLTE backend is not ready. Previously rejected SDM
- * SMS probes are retained as serializers but not repeated by this lifecycle.
+ * See ims_init.h. The runtime queries/sets device preferences, arms SMS-over-IP,
+ * and reports the TRUTHFUL AP IMS/VoLTE readiness (NET sub=52) mirrored from
+ * the authoritative native registration. Previously rejected SDM SMS probes
+ * are retained as serializers but not repeated by this lifecycle.
  */
 #include "ims_init.h"
 #include "fmt_rx.h"
@@ -32,6 +33,27 @@ bool ims_init_done(const struct ims_init *i)
      * The best-effort SMS-over-IP arming never blocks registration, even when
      * it ends in FAILED (sub=26/32 are rejected by the modem with 0x8001). */
     return i && i->done;
+}
+
+bool ims_init_ap_stack_ready(const struct ims_init *i)
+{
+    return i && i->ap_stack_ready;
+}
+
+void ims_init_set_ap_stack_ready(struct ims_init *i, bool ready)
+{
+    if (!i || i->ap_stack_ready == ready) return;
+    i->ap_stack_ready = ready;
+    /* Re-drive the modem notification on the readiness edge. Losing readiness
+     * must go out promptly (the modem should stop offering AP-handled VoLTE);
+     * gaining it retries through the normal step FSM. Re-only from DONE: a
+     * mid-arming FSM re-sends the notification as its existing next step. */
+    if (i->phase == IMS_INIT_DONE) {
+        i->attempt = 0;
+        i->phase_deadline_ms = 0;
+        if (!ready) i->next_action_ms = 0;
+        i->phase = IMS_INIT_SEND_VOLTE_STATE;
+    }
 }
 
 const char *ims_init_phase_name(enum ims_init_phase p)
@@ -169,9 +191,11 @@ enum ims_init_phase ims_init_tick(struct ims_init *i, uint64_t now_ms, bool onli
             i->attempt++;
             struct fmt_tx_frame f;
             uint8_t seq = 0;
-            /* No native SIP backend is connected. Report that truthfully;
-             * this state report cannot initiate registration. */
-            if (fmt_tx_set_volte_state_notification(&f, false) &&
+            /* TRUTHFUL readiness: 'ready' only while the native IMS/VoLTE
+             * stack is authoritatively registered (ims_init_set_ap_stack_ready).
+             * This notification tells the modem whether the AP handles VoLTE
+             * signalling; it never initiates registration itself. */
+            if (fmt_tx_set_volte_state_notification(&f, i->ap_stack_ready) &&
                 i->write(&f, &seq, i->user)) {
                 i->last_write_seq = seq;
                 i->phase_deadline_ms = now_ms + IMS_INIT_STEP_TIMEOUT_MS;
@@ -253,9 +277,11 @@ void ims_init_gen_result(struct ims_init *i, uint16_t result, uint8_t ack_seq)
         break;
     case IMS_INIT_WAIT_VOLTE_STATE:
         /* VoLTE-state notification acknowledged (or rejected) — best-effort.
-         * The registration gate (done) is already true; don't clear it. */
+         * The registration gate (done) is already true; don't clear it.
+         * Record what was actually reported so a readiness edge re-drives. */
         i->attempt = 0;
         i->phase_deadline_ms = 0;
+        i->ap_ready_reported = i->ap_stack_ready;
         i->phase = IMS_INIT_DONE;
         break;
     default:

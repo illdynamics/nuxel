@@ -2915,6 +2915,12 @@ static void sip_tr_tick(uint64_t now)
             if(reg != (g.ims.phase==IMS_REGISTERED)) {
                 ims_service_native_registered(&g.ims,reg);
                 radiod_report_ims_reg_to_cp(reg);
+                /* D-VOLTE-STATE: the modem's NET_VOLTE_STATE(52) notification
+                 * must mirror the authoritative native registration so the CP
+                 * knows the AP handles VoLTE signalling. Previously hard-coded
+                 * not_ready, which contradicted a live protected registration.
+                 * This reports readiness only; it never initiates anything. */
+                ims_init_set_ap_stack_ready(&g.ims_init, reg);
                 if (!reg) grant_logged = false;
                 /* On the transition to genuinely registered, surface the
                  * NETWORK-GRANTED registration lifetime (from the 200 OK
