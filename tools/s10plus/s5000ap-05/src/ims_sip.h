@@ -92,7 +92,7 @@ size_t ims_sip_register_build_voice(char *out, size_t cap,
                                     const char *imei, const char *cell_id,
                                     const char *home_plmn, int utran_tac,
                                     const char *pub_impu, unsigned contact_expires,
-                                    bool with_smsip);
+                                    bool with_smsip, bool require_sec_agree);
 /* Security-first initial REGISTER: adds `Require: sec-agree` +
  * `Proxy-Require: sec-agree` to a REGISTER that already carries a complete
  * ipsec-3gpp Security-Client offer. Used for P-CSCFs that reject a plaintext

@@ -197,12 +197,18 @@ size_t ims_sip_register_build_voice(char *out, size_t cap,
                                     const char *imei, const char *cell_id,
                                     const char *home_plmn, int utran_tac,
                                     const char *pub_impu, unsigned contact_expires,
-                                    bool with_smsip)
+                                    bool with_smsip, bool require_sec_agree)
 {
+    /* SECURITY REGRESSION (found in VoLTE physical endgame): the pre-voice
+     * secure_ex4 path asserted Require/Proxy-Require: sec-agree for the
+     * security-first initial REGISTER; the MMTel voice path hard-coded
+     * `false` here, silently dropping sec-agree from the first REGISTER
+     * whenever voice advertisement was live. Both the SMS-only and the
+     * MMTel registration MUST carry the identical security surface. */
     return ims_sip_register_build_core(out, cap, impu, impi, pcscf, local_ip,
                                        port, sec_offer, imei, cell_id, home_plmn,
-                                       utran_tac, false, pub_impu, contact_expires,
-                                       true, with_smsip);
+                                       utran_tac, require_sec_agree, pub_impu,
+                                       contact_expires, true, with_smsip);
 }
 
 /* Security-first initial REGISTER (TS 33.203 7.1 / TS 24.229 5.1.2A). Some

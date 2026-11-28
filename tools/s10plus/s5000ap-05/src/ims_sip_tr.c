@@ -367,7 +367,7 @@ static bool send_register_mode(struct ims_sip_tr *t, bool auth, bool repeat)
               t->cfg.impu, t->cfg.impi, t->cfg.pcscf, t->cfg.local_ip,
               lport, t->cfg.sec_offer, t->cfg.instance, t->cfg.cell_id,
               t->cfg.home_plmn, t->cfg.utran_tac, pub, cexp,
-              t->cfg.smsip);
+              t->cfg.smsip, secure_first);
     } else {
         n = (secure_first
             ? ims_sip_register_build_secure_ex4(out, sizeof out,

@@ -28,6 +28,8 @@ static bool cap_send(const void *msg, size_t len, void *user)
 
 static const char *SYN_IMPU = "sip:204080123456789@ims.mnc008.mcc204.3gppnetwork.org";
 static const char *SYN_IMPI = "204080123456789@ims.mnc008.mcc204.3gppnetwork.org";
+static const char *SEC_OFFER_SYN =
+    "ipsec-3gpp;alg=hmac-sha-1-96;ealg=aes-cbc;prot=esp;mod=trans;spi-c=1;spi-s=2;port-c=5070;port-s=5071";
 
 static void open_fsm(struct ims_sip_tr *t, bool voice)
 {
@@ -89,11 +91,25 @@ int main(void)
     char out[IMS_SIP_TR_MAX_MSG];
     size_t n = ims_sip_register_build_voice(out, sizeof out, SYN_IMPU, SYN_IMPI,
         "2001:db8::116", "2001:db8::1", 5071, NULL, "123456789012345",
-        "07b0A1B2C3", "20408", 1234, SYN_IMPU, 3600, true);
+        "07b0A1B2C3", "20408", 1234, SYN_IMPU, 3600, true, false);
     assert(n > 0);
     assert(strstr(out, "+g.3gpp.icsi-ref=") != NULL);
     assert(strstr(out, "+g.3gpp.smsip") != NULL);
-    printf("IMS voice capability REGISTER: PASS (SMS-only unchanged, MMTel gated)\n");
+    /* Regression: the MMTel voice REGISTER must carry the SAME security
+     * surface as the SMS-only one. Previously build_voice hard-coded
+     * require_sec_agree=false, so a security-first P-CSCF that demands
+     * sec-agree answered 480 instead of the AKA 401. */
+    assert(strstr(out, "Require: sec-agree") == NULL);
+    n = ims_sip_register_build_voice(out, sizeof out, SYN_IMPU, SYN_IMPI,
+        "2001:db8::116", "2001:db8::1", 5071, SEC_OFFER_SYN, "123456789012345",
+        "07b0A1B2C3", "20408", 1234, SYN_IMPU, 3600, true, true);
+    assert(n > 0);
+    assert(strstr(out, "Require: sec-agree") != NULL);
+    assert(strstr(out, "Proxy-Require: sec-agree") != NULL);
+    assert(strstr(out, "Security-Client: ipsec-3gpp") != NULL);
+    assert(strstr(out, "+g.3gpp.icsi-ref=") != NULL);
+    assert(strstr(out, "+g.3gpp.smsip") != NULL);
+    printf("IMS voice capability REGISTER: PASS (SMS-only unchanged, MMTel gated, sec-agree preserved)\n");
     (void)sms_only; (void)sms_only_len;
     return 0;
 }
