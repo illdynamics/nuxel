@@ -116,6 +116,7 @@ static const char *const ALLOWED_METHODS[] = {
 typedef struct {
     GDBusConnection *upstream;   /* root session bus: radiod lives here */
     GDBusConnection *local;      /* system bus: the bridge is published here */
+    gboolean         upstream_ready; /* radiod currently owns nl.nuxel.Radio1 */
     GMainLoop *loop;
 } Bridge;
 
@@ -126,6 +127,10 @@ typedef struct {
  * leaving every native app with "root session bus is not connected" until a
  * manual restart. */
 static void connect_upstream(Bridge *b);
+static void refresh_upstream_owner(Bridge *b);
+static void upstream_name_owner(GDBusConnection *connection, const char *sender,
+    const char *object_path, const char *interface_name, const char *signal_name,
+    GVariant *parameters, gpointer user_data);
 static gboolean upstream_retry_cb(gpointer data);
 static void ensure_upstream(Bridge *b)
 {
@@ -210,10 +215,11 @@ handle_method_call(GDBusConnection *connection, const char *sender,
     Bridge *b = user_data;
     (void)object_path; (void)interface_name;
     ensure_upstream(b);
-    if (!b->upstream) {
+    if (b->upstream && !b->upstream_ready) refresh_upstream_owner(b);
+    if (!b->upstream || !b->upstream_ready) {
         g_dbus_method_invocation_return_dbus_error(invocation,
             "nl.nuxel.Radio1.Error.UpstreamDown",
-            "The root session bus is not connected");
+            "The radio daemon does not own nl.nuxel.Radio1 yet");
         return;
     }
     if (!method_allowed(method_name)) {
@@ -341,6 +347,52 @@ connect_upstream(Bridge *b)
     g_dbus_connection_set_exit_on_close(b->upstream, FALSE);
     g_dbus_connection_signal_subscribe(b->upstream, UPSTREAM_BUS, IFACE, NULL, OBJ_PATH,
         NULL, G_DBUS_SIGNAL_FLAGS_NONE, upstream_signal, b, NULL);
+    /* D-REG-3: the root bus connection is NOT enough. After a radiod restart
+     * or boot ordering, the bus accepts calls but nl.nuxel.Radio1 is not yet
+     * owned; GDBusProxy then reports "The name ... was not provided by any
+     * .service files" (exactly the endgame reconnect failure). Track the
+     * well-known owner and answer UpstreamDown until radiod actually owns it. */
+    g_dbus_connection_signal_subscribe(b->upstream, "org.freedesktop.DBus",
+        "org.freedesktop.DBus", "NameOwnerChanged", "/org/freedesktop/DBus",
+        UPSTREAM_BUS, G_DBUS_SIGNAL_FLAGS_NONE, upstream_name_owner, b, NULL);
+    refresh_upstream_owner(b);
+}
+
+/* NameOwnerChanged on the root bus: radiod acquired/released nl.nuxel.Radio1. */
+static void
+upstream_name_owner(GDBusConnection *connection, const char *sender,
+                    const char *object_path, const char *interface_name,
+                    const char *signal_name, GVariant *parameters, gpointer user_data)
+{
+    (void)connection; (void)sender; (void)object_path; (void)interface_name;
+    (void)signal_name;
+    Bridge *b = user_data;
+    const char *name = NULL, *old_owner = NULL, *new_owner = NULL;
+    g_variant_get(parameters, "(&s&s&s)", &name, &old_owner, &new_owner);
+    if (name && !strcmp(name, UPSTREAM_BUS))
+        b->upstream_ready = (new_owner && *new_owner);
+}
+
+/* Ask the root bus whether radiod currently owns the well-known name. */
+static void
+refresh_upstream_owner(Bridge *b)
+{
+    if (!b->upstream) { b->upstream_ready = FALSE; return; }
+    GError *error = NULL;
+    GVariant *v = g_dbus_connection_call_sync(b->upstream,
+        "org.freedesktop.DBus", "/org/freedesktop/DBus",
+        "org.freedesktop.DBus", "GetNameOwner",
+        g_variant_new("(s)", UPSTREAM_BUS), G_VARIANT_TYPE("(s)"),
+        G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, NULL, &error);
+    if (v) {
+        const char *owner = NULL;
+        g_variant_get(v, "(&s)", &owner);
+        b->upstream_ready = (owner && *owner);
+        g_variant_unref(v);
+    } else {
+        b->upstream_ready = FALSE;
+        g_clear_error(&error);
+    }
 }
 
 static gboolean
@@ -348,6 +400,7 @@ upstream_retry_cb(gpointer data)
 {
     Bridge *b = data;
     if (!b->upstream) connect_upstream(b);
+    else if (!b->upstream_ready) refresh_upstream_owner(b);
     return G_SOURCE_CONTINUE;
 }
 

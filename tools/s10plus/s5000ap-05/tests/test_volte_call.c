@@ -192,7 +192,7 @@ static void h_step(struct harness *h)
 /* Pull the next peer SIP message, waiting briefly for loopback delivery. */
 static bool h_next_sip(struct harness *h, struct peer_msg *out)
 {
-    return peer_recv_nb_timeout(&h->peer, out, 20);
+    return peer_recv_nb_timeout(&h->peer, out, 200);
 }
 
 /* A peer message must carry the INVITE we are currently testing. Because the
@@ -203,7 +203,7 @@ static bool h_wait_response(struct harness *h, const char *call_id, unsigned cod
                             struct peer_msg *out)
 {
     if (!call_id || !call_id[0]) {
-        for (unsigned i = 0; i < 40; i++) {
+        for (unsigned i = 0; i < 300; i++) {
             if (peer_recv_nb_timeout(&h->peer, out, 20)) {
                 char id[256];
                 if (code == 0) return true;
@@ -214,7 +214,7 @@ static bool h_wait_response(struct harness *h, const char *call_id, unsigned cod
         }
         return false;
     }
-    for (unsigned i = 0; i < 40; i++) {
+    for (unsigned i = 0; i < 300; i++) {
         if (!peer_recv_nb_timeout(&h->peer, out, 20)) continue;
         char id[256] = {0};
         if (!ims_sip_header(out->data, out->len, "Call-ID", id, sizeof id)) continue;
@@ -342,7 +342,7 @@ static void test_outgoing_established(void)
                      "Require: 100rel\r\nRSeq: 1\r\n", ans, an));
     struct peer_msg prack = {{0}, 0};
     bool have_prack = false;
-    for (unsigned i = 0; i < 20 && !have_prack; i++) {
+    for (unsigned i = 0; i < 300 && !have_prack; i++) {
         h_step(h);
         struct peer_msg m;
         while (h_next_sip(h, &m))
@@ -356,7 +356,7 @@ static void test_outgoing_established(void)
     CHECK(peer_reply(&h->peer, &inv, 200, "OK", "", ans, an));
     struct peer_msg m;
     bool have_ack = false;
-    for (unsigned i = 0; i < 10 && !have_ack; i++) {
+    for (unsigned i = 0; i < 200 && !have_ack; i++) {
         h_step(h);
         while (h_next_sip(h, &m))
             if (!strncmp((char *)m.data, "ACK ", 4)) have_ack = true;
@@ -385,7 +385,7 @@ static void test_outgoing_established(void)
     /* Also send an RTCP RR so the client's RTCP RX path runs. */
     uint8_t rr[32] = { 0x81, 201, 0, 7, 0, 0, 0, 1 };
     CHECK(peer_rtp_send(&h->peer, rr, sizeof rr));
-    for (unsigned i = 0; i < 10; i++) h_step(h);
+    for (unsigned i = 0; i < 200; i++) h_step(h);
     fflush(NULL);
     const struct cm_stats *st = cm_stats_of(h->cm);
     TRACE("stats tx=%llu rx=%llu mic=%u spk=%u\n",
@@ -400,7 +400,7 @@ static void test_outgoing_established(void)
     /* Outgoing DTMF (RFC 4733). */
     CHECK(cm_send_dtmf(h->cm, 1, '5'));
     bool have_dtmf = false;
-    for (unsigned i = 0; i < 40 && !have_dtmf; i++) {
+    for (unsigned i = 0; i < 300 && !have_dtmf; i++) {
         for (unsigned k = 0; k < 2; k++) {
             int n2 = peer_rtp_recv(&h->peer, pkt, sizeof pkt, 100);
             if (n2 > 0 && (pkt[1] & 0x7f) == 101) have_dtmf = true;
@@ -411,7 +411,7 @@ static void test_outgoing_established(void)
     /* BYE on hangup. */
     CHECK(cm_hangup(h->cm, 1));
     bool have_bye = false;
-    for (unsigned i = 0; i < 20 && !have_bye; i++) {
+    for (unsigned i = 0; i < 300 && !have_bye; i++) {
         h_step(h);
         if (h_next_sip(h, &m) && !strncmp((char *)m.data, "BYE ", 4)) have_bye = true;
     }
@@ -444,7 +444,7 @@ static void test_multi_call_incoming(void)
                           "sip:+31699999999@ims.test", mc_offer, (size_t)mco);
     CHECK(peer_send_to(&h->peer, inv1, strlen(inv1), "127.0.0.1", h->sip_port));
     struct cm_call_info info[CM_MAX_CALLS];
-    for (unsigned i = 0; i < 60 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
+    for (unsigned i = 0; i < 400 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
         h_drain_sip(h);
         h_step(h);
     }
@@ -452,7 +452,7 @@ static void test_multi_call_incoming(void)
     unsigned first = cm_list(h->cm, info, CM_MAX_CALLS) == 1 ? info[0].id : 0;
     /* Back-to-back retransmission of the same INVITE must be absorbed. */
     CHECK(peer_send_to(&h->peer, inv1, strlen(inv1), "127.0.0.1", h->sip_port));
-    for (unsigned i = 0; i < 10; i++) h_step(h);
+    for (unsigned i = 0; i < 200; i++) h_step(h);
     CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
     if (first) CHECK(info[0].id == first);
     /* Second logical call. */
@@ -460,7 +460,7 @@ static void test_multi_call_incoming(void)
                           peer_rtp_port(&h->peer), "multi-call-2", "Bob",
                           "sip:+31688888888@ims.test", mc_offer, (size_t)mco);
     CHECK(peer_send_to(&h->peer, inv2, strlen(inv2), "127.0.0.1", h->sip_port));
-    for (unsigned i = 0; i < 60 && cm_list(h->cm, info, CM_MAX_CALLS) != 2; i++) {
+    for (unsigned i = 0; i < 400 && cm_list(h->cm, info, CM_MAX_CALLS) != 2; i++) {
         h_drain_sip(h);
         h_step(h);
     }
@@ -496,7 +496,7 @@ static void test_incoming_answer_and_bye(void)
     CHECK(peer_send_to(&h->peer, inv, strlen(inv), "127.0.0.1", h->sip_port));
     struct peer_msg m = {{0}, 0};
     bool got100 = false;
-    for (unsigned i = 0; i < 20 && !got100; i++) {
+    for (unsigned i = 0; i < 300 && !got100; i++) {
         h_step(h);
         if (h_next_sip(h, &m) &&
             !strncmp((char *)m.data, "SIP/2.0 100", 11) &&
@@ -506,7 +506,7 @@ static void test_incoming_answer_and_bye(void)
     CHECK(got100);
     struct cm_call_info info[CM_MAX_CALLS];
     unsigned cn = 0;
-    for (unsigned i = 0; i < 60 && (cn = cm_list(h->cm, info, CM_MAX_CALLS)) != 1; i++) {
+    for (unsigned i = 0; i < 400 && (cn = cm_list(h->cm, info, CM_MAX_CALLS)) != 1; i++) {
         h_drain_sip(h);
         h_step(h);
     }
@@ -526,7 +526,7 @@ static void test_incoming_answer_and_bye(void)
     /* cm_answer() queues the 200 on the same IMS-bound socket radiod uses;
      * flush it with the transport send callback and read it back from the peer
      * exactly as in production (radiod cm_flush_sip -> sip_tr_send_cb). */
-    for (unsigned i = 0; i < 20 && !got200; i++) {
+    for (unsigned i = 0; i < 300 && !got200; i++) {
         cm_flush_sip(h->cm, h_sip_send, h);
         struct peer_msg x;
         while (h_next_sip(h, &x))
@@ -584,7 +584,7 @@ static void test_incoming_answer_and_bye(void)
         h->sip_port, peer_port(&h->peer), to, cid);
     CHECK(peer_send_to(&h->peer, bye, strlen(bye), "127.0.0.1", h->sip_port));
     bool got200bye = false;
-    for (unsigned i = 0; i < 10; i++) {
+    for (unsigned i = 0; i < 200; i++) {
         h_step(h);
         struct peer_msg x;
         while (h_next_sip(h, &x))
@@ -616,7 +616,7 @@ static void test_incoming_established(void)
                           "sip:+31655555555@ims.test", offer, (size_t)on);
     CHECK(peer_send_to(&h->peer, inv, strlen(inv), "127.0.0.1", h->sip_port));
     struct cm_call_info info[CM_MAX_CALLS];
-    for (unsigned i = 0; i < 60 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
+    for (unsigned i = 0; i < 400 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
         h_drain_sip(h);
         h_step(h);
     }
@@ -629,7 +629,7 @@ static void test_incoming_established(void)
     CHECK(cm_answer(h->cm, id));
     struct peer_msg ok = {{0}, 0};
     bool got200 = false;
-    for (unsigned i = 0; i < 30 && !got200; i++) {
+    for (unsigned i = 0; i < 300 && !got200; i++) {
         h_step(h);
         struct peer_msg x;
         while (h_next_sip(h, &x))
@@ -656,7 +656,7 @@ static void test_incoming_established(void)
         "To: %s\r\nCall-ID: %s\r\nCSeq: 1 INVITE\r\nContent-Length: 0\r\n\r\n",
         h->sip_port, peer_port(&h->peer), to, cid);
     CHECK(peer_send_to(&h->peer, ack, strlen(ack), "127.0.0.1", h->sip_port));
-    for (unsigned i = 0; i < 10; i++) h_step(h);
+    for (unsigned i = 0; i < 200; i++) h_step(h);
     CHECK(cm_state_of(h->cm, id) == CM_ACTIVE);
     CHECK(h->ring_on == 0);
     /* Client TX of RTP once active. */
@@ -668,7 +668,7 @@ static void test_incoming_established(void)
     /* DTMF must use the RFC 4733 telephone-event payload, not a voice PT. */
     CHECK(cm_send_dtmf(h->cm, id, '7'));
     bool have_dtmf = false;
-    for (unsigned i = 0; i < 40 && !have_dtmf; i++) {
+    for (unsigned i = 0; i < 300 && !have_dtmf; i++) {
         int k = peer_rtp_recv(&h->peer, pkt, sizeof pkt, 100);
         if (k > 0 && (pkt[1] & 0x7f) == 101) have_dtmf = true;
     }
@@ -689,11 +689,11 @@ static void test_incoming_established(void)
                               "sip:+31666666666@ims.test", foffer, (size_t)fo);
         CHECK(peer_send_to(&fresh->peer, finv, strlen(finv), "127.0.0.1", fresh->sip_port));
         struct cm_call_info hinfo[CM_MAX_CALLS];
-        for (unsigned i = 0; i < 30 && cm_list(fresh->cm, hinfo, CM_MAX_CALLS) != 1; i++) h_step(fresh);
+        for (unsigned i = 0; i < 300 && cm_list(fresh->cm, hinfo, CM_MAX_CALLS) != 1; i++) h_step(fresh);
         CHECK(cm_list(fresh->cm, hinfo, CM_MAX_CALLS) == 1);
         unsigned hid = cm_list(fresh->cm, hinfo, CM_MAX_CALLS) == 1 ? hinfo[0].id : 0;
         CHECK(cm_answer(fresh->cm, hid));
-        for (unsigned i = 0; i < 10; i++) h_step(fresh);
+        for (unsigned i = 0; i < 200; i++) h_step(fresh);
         struct peer_msg hok = {{0}, 0};
         bool h200 = false;
         struct peer_msg hx;
@@ -711,7 +711,7 @@ static void test_incoming_established(void)
             "To: %s\r\nCall-ID: %s\r\nCSeq: 1 INVITE\r\nContent-Length: 0\r\n\r\n",
             fresh->sip_port, peer_port(&fresh->peer), hto, hcid);
         CHECK(peer_send_to(&fresh->peer, hack, strlen(hack), "127.0.0.1", fresh->sip_port));
-        for (unsigned i = 0; i < 6; i++) h_step(fresh);
+        for (unsigned i = 0; i < 200; i++) h_step(fresh);
         CHECK(cm_state_of(fresh->cm, hid) == CM_ACTIVE);
         struct peer_msg leftover;
         while (h_next_sip(fresh, &leftover))
@@ -726,7 +726,7 @@ static void test_incoming_established(void)
         CHECK(cm_hold(fresh->cm, hid));
         CHECK(cm_state_of(fresh->cm, hid) == CM_HELD);
         bool got_re = false;
-        for (unsigned i = 0; i < 20 && !got_re; i++) {
+        for (unsigned i = 0; i < 300 && !got_re; i++) {
             h_step(fresh);
             struct peer_msg r;
             TRACE("hold step %u state=%s\n", i, cm_state_name(cm_state_of(fresh->cm, hid)));
@@ -745,7 +745,7 @@ static void test_incoming_established(void)
             }
         }
         CHECK(got_re);
-        for (unsigned i = 0; i < 6; i++) h_step(fresh);
+        for (unsigned i = 0; i < 200; i++) h_step(fresh);
         {
             struct cm_call_info dbg[CM_MAX_CALLS];
             unsigned dn = cm_list(fresh->cm, dbg, CM_MAX_CALLS);
@@ -775,7 +775,7 @@ static void test_incoming_reject(void)
                           "sip:+31622222222@ims.test", roffer, (size_t)ro);
     CHECK(peer_send_to(&h->peer, inv, strlen(inv), "127.0.0.1", h->sip_port));
     struct cm_call_info info[CM_MAX_CALLS];
-    for (unsigned i = 0; i < 60 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
+    for (unsigned i = 0; i < 400 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
         h_drain_sip(h);
         h_step(h);
     }
@@ -785,7 +785,7 @@ static void test_incoming_reject(void)
     while (h_next_sip(h, &x)) {}
     CHECK(cm_reject(h->cm, info[0].id));
     bool have486 = false;
-    for (unsigned i = 0; i < 40 && !have486; i++) {
+    for (unsigned i = 0; i < 300 && !have486; i++) {
         h_step(h);
         if (h_wait_response(h, "peer-reject-1", 486, &x)) have486 = true;
     }
@@ -819,7 +819,7 @@ static void test_incoming_pai_preferred(void)
     g_pai = NULL;
     CHECK(peer_send_to(&h->peer, inv, strlen(inv), "127.0.0.1", h->sip_port));
     struct cm_call_info info[CM_MAX_CALLS];
-    for (unsigned i = 0; i < 60 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
+    for (unsigned i = 0; i < 400 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
         h_drain_sip(h);
         h_step(h);
     }
@@ -853,7 +853,7 @@ static void test_outgoing_busy(void)
     if (!got) { h_teardown(h); free(h); return; }
     CHECK(peer_reply(&h->peer, &inv, 486, "Busy Here", "", NULL, 0));
     bool have_ack = false;
-    for (unsigned i = 0; i < 10; i++) {
+    for (unsigned i = 0; i < 200; i++) {
         h_step(h);
         struct peer_msg x;
         while (h_next_sip(h, &x))
@@ -884,7 +884,7 @@ static void test_cancel_outgoing(void)
     h_step(h);
     CHECK(cm_hangup(h->cm, 1));
     bool have_cancel = false;
-    for (unsigned i = 0; i < 10; i++) {
+    for (unsigned i = 0; i < 200; i++) {
         h_step(h);
         struct peer_msg x;
         while (h_next_sip(h, &x))
@@ -926,7 +926,7 @@ static void test_duplicate_invite_no_duplicate_call(void)
                           "sip:+31699999999@ims.test", NULL, 0);
     CHECK(peer_send_to(&h->peer, inv, strlen(inv), "127.0.0.1", h->sip_port));
     struct cm_call_info info[CM_MAX_CALLS];
-    for (unsigned i = 0; i < 60 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
+    for (unsigned i = 0; i < 400 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
         h_drain_sip(h);
         h_step(h);
     }

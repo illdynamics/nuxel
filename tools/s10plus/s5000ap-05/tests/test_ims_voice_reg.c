@@ -81,6 +81,30 @@ int main(void)
     assert(c1 != NULL);
     assert(strstr(c1 + 9, "\r\nContact:") == NULL);
 
+    /* 2b. PRODUCTION-SHAPE regression (D-REG-2): radiod builds the config via
+     * a zero-initialized designated initializer and only sets .mmtel_voice.
+     * Because C zero-inits the remaining booleans, a "default true" comment
+     * on .smsip is a lie: unless the FSM normalizes it, the MMTel REGISTER
+     * drops +g.3gpp.smsip and silently un-advertises the working SMS-over-IP
+     * plane. Build the config EXACTLY as radiod does and assert SMS survives. */
+    memset(&t, 0, sizeof t);
+    struct ims_sip_tr_cfg pcfg = {
+        .impu = SYN_IMPU, .impi = SYN_IMPI,
+        .pcscf = "2001:db8::116", .local_ip = "2001:db8::1",
+        .port = 5070, .pcscf_port = 5060,
+        .sec_offer = SEC_OFFER_SYN, .security_first = true,
+        .local_port = 5070, .have_estab = true,
+        .estab_local_port = 5070, .estab_pport = 5071,
+        .cell_id = "07b0A1B2C3", .home_plmn = "20408", .utran_tac = 1234,
+        .mmtel_voice = true,   /* radiod sets ONLY this; .smsip stays 0 */
+    };
+    const struct ims_sip_tr_io pio = { .send = cap_send, .recv = NULL };
+    assert(ims_sip_tr_open(&t, &pcfg, &pio, NULL, NULL));
+    assert(ims_sip_tr_start(&t));
+    assert(strstr(last_req, "+g.3gpp.icsi-ref=") != NULL);
+    assert(strstr(last_req, "+g.3gpp.smsip") != NULL);   /* must NOT be dropped */
+    assert(strstr(last_req, "Require: sec-agree") != NULL);
+
     /* 3. Voice disabled must not change the SMS REGISTER (apart from volatile
      * Call-ID/Via/CSeq, which the comparison normalises). */
     open_fsm(&t, false);
@@ -109,7 +133,7 @@ int main(void)
     assert(strstr(out, "Security-Client: ipsec-3gpp") != NULL);
     assert(strstr(out, "+g.3gpp.icsi-ref=") != NULL);
     assert(strstr(out, "+g.3gpp.smsip") != NULL);
-    printf("IMS voice capability REGISTER: PASS (SMS-only unchanged, MMTel gated, sec-agree preserved)\n");
+    printf("IMS voice capability REGISTER: PASS (SMS-only unchanged, MMTel gated, sec-agree preserved, SMS-over-IP retained in production shape)\n");
     (void)sms_only; (void)sms_only_len;
     return 0;
 }

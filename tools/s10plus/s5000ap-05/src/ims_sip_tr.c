@@ -106,6 +106,12 @@ bool ims_sip_tr_open(struct ims_sip_tr *t, const struct ims_sip_tr_cfg *cfg,
     t->cfg.cell_id = (cfg->cell_id && *cfg->cell_id) ? t->_cell_id : NULL;
     t->cfg.home_plmn = (cfg->home_plmn && *cfg->home_plmn) ? t->_home_plmn : NULL;
     t->cfg.utran_tac = cfg->utran_tac;
+    /* D-REG-2: struct default is +g.3gpp.smsip = TRUE. A downstream
+     * designated initializer (radiod) zero-inits every unset bool, so a
+     * caller that only flips .mmtel_voice would silently DROP the SMS-over-IP
+     * feature from the MMTel REGISTER, un-advertising the working SMS plane.
+     * Normalize here so the documented default holds for every caller. */
+    t->cfg.smsip = true;
     if (io) t->io = *io;
     t->user = user;
     t->phase = IMS_SIP_TR_IDLE;

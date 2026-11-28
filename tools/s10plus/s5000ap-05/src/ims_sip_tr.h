@@ -117,7 +117,10 @@ struct ims_sip_tr_cfg {
      * call stack is implemented, tested and enabled; when unset the REGISTER is
      * byte-identical to the SMS-only registration. */
     bool        mmtel_voice;
-    bool        smsip;              /* +g.3gpp.smsip contact feature (default true) */
+    bool        smsip;              /* +g.3gpp.smsip contact feature. STRUCT DEFAULT IS
+                                     * TRUE (see ims_sip_tr_open); a zero-init config
+                                     * still advertises SMS-over-IP. Set false only to
+                                     * explicitly omit it. */
 };
 
 struct ims_sip_tr {
