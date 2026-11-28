@@ -34,6 +34,22 @@ if pkg-config --exists alsa 2>/dev/null; then
 else
     echo "ALSA: development package not found — call audio fails closed" >&2
 fi
+# PipeWire/Pulse call path: on this device PipeWire exclusively owns the ABOX
+# PCMs, so opening hw:0,1 directly returns EBUSY. When libpulse-simple is
+# available the call media plane shares audio through the PipeWire/Pulse
+# server (alsa_input.hw_0_13 capture, alsa_output.hw_0_1 playback); otherwise
+# it falls back to direct ALSA.
+PULSE_CFLAGS=()
+PULSE_LIBS=()
+if pkg-config --exists libpulse-simple 2>/dev/null &&
+   echo '#include <pulse/simple.h>' | ${CC:-gcc} -E -x c - >/dev/null 2>&1; then
+    PULSE_CFLAGS=($(pkg-config --cflags libpulse-simple))
+    PULSE_LIBS=($(pkg-config --libs libpulse-simple))
+    CFLAGS+=(-DNUXEL_HAVE_PULSE)
+    echo "PULSE: PipeWire/Pulse call path enabled ($(pkg-config --modversion libpulse-simple))"
+else
+    echo "PULSE: libpulse-simple not found — direct ALSA only" >&2
+fi
 # Native AMR codecs. Opencore provides the NB encoder/decoder and WB decoder;
 # both are present on the device. Without the headers, frame handling still
 # builds and the codec layer fails closed.
@@ -60,7 +76,7 @@ else
     echo "AMR: codec headers not found — codec fails closed" >&2
 fi
 echo "building nuxel-radiod for $(uname -m)..."
-gcc "${CFLAGS[@]}" "${ALSA_CFLAGS[@]}" -I"$HERE/src" -o "$HERE/nuxel-radiod" \
+gcc "${CFLAGS[@]}" "${ALSA_CFLAGS[@]}" "${PULSE_CFLAGS[@]}" -I"$HERE/src" -o "$HERE/nuxel-radiod" \
     "$HERE/src/radiod.c" "$HERE/src/oes_cert.c" "$HERE/src/transport.c" "$HERE/src/sipc5_fmt.c" \
     "$HERE/src/rfs_proto.c" "$HERE/src/rfs_respond.c" "$HERE/src/fmt_tx.c" \
     "$HERE/src/fmt_rx.c" "$HERE/src/data_session.c" "$HERE/src/mbim_tx.c" "$HERE/src/rfs_nv.c" "$HERE/src/efs_nv.c" "$HERE/src/nv_items.c" \
@@ -70,7 +86,7 @@ gcc "${CFLAGS[@]}" "${ALSA_CFLAGS[@]}" -I"$HERE/src" -o "$HERE/nuxel-radiod" \
     "$HERE/src/ims_iil.c" "$HERE/src/ims_iil_rx.c" "$HERE/src/iil_pdn.c" "$HERE/src/iil_auth.c" \
     "$HERE/src/ims_sdm.c" "$HERE/src/ims_msisdn.c" \
     "$HERE/src/ims_sip.c" "$HERE/src/ims_sip_tr.c" "$HERE/src/ims_security.c" "$HERE/src/ims_sms.c" \
-    -lsystemd -lsqlite3 -lm "${ALSA_LIBS[@]}" "${AMR_LIBS[@]}"
+    -lsystemd -lsqlite3 -lm "${ALSA_LIBS[@]}" "${PULSE_LIBS[@]}" "${AMR_LIBS[@]}"
 # Preserve the complete replaced userspace files before the first installation.
 backup=$(mktemp -d /var/lib/nuxel/radio-install.XXXXXX)
 paths=("$DEST_BIN/nuxel-radiod" "$DEST_BIN/nuxel-cellular-link"

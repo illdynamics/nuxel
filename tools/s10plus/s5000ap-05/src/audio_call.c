@@ -25,6 +25,10 @@
 #ifdef NUXEL_HAVE_ALSA
 #include <alsa/asoundlib.h>
 #endif
+#ifdef NUXEL_HAVE_PULSE
+#include <pulse/simple.h>
+#include <pulse/error.h>
+#endif
 
 #define CAP_FRAMES 512u
 #define PLAYQ_FRAMES 24u
@@ -43,6 +47,9 @@ struct audio_call {
     bool ring;
 #ifdef NUXEL_HAVE_ALSA
     snd_pcm_t *cap, *play;
+#endif
+#ifdef NUXEL_HAVE_PULSE
+    pa_simple *pcap, *pplay;   /* PipeWire/Pulse path (owns the hw when active) */
 #endif
     int16_t playq[PLAYQ_FRAMES][FRAME_WB];
     unsigned pq_head, pq_tail, pq_count;
@@ -69,6 +76,32 @@ struct audio_call *audio_call_open(const struct audio_call_cfg *cfg)
     a->route = RTP_ROUTE_EARPIECE;
     a->media_fd = -1;
     if (loopback_mode) { a->available = true; return a; }
+#ifdef NUXEL_HAVE_PULSE
+    /* PipeWire owns the ABOX PCMs; on this device the native call must share
+     * it through the Pulse/PipeWire server rather than open hw:0,1 directly
+     * (which returns EBUSY). Streams are non-blocking; a stall drops a frame. */
+    {
+        unsigned rate = a->codec == AUDIO_CALL_WB ? 16000u : 8000u;
+        pa_sample_spec ss = { .format = PA_SAMPLE_S16LE, .rate = rate, .channels = 1 };
+        int perr = 0;
+        const char *capname = cfg && cfg->capture_dev ? cfg->capture_dev : "alsa_input.hw_0_13";
+        const char *playname = cfg && cfg->playback_dev ? cfg->playback_dev : "alsa_output.hw_0_1";
+        pa_buffer_attr ba = { .maxlength = (uint32_t)-1,
+                              .tlength = 4u * 320u * 2u,
+                              .prebuf = (uint32_t)-1,
+                              .minreq = (uint32_t)-1,
+                              .fragsize = 320u * 2u };
+        a->pcap = pa_simple_new(NULL, "nuxel-call", PA_STREAM_RECORD, capname,
+                                "nuxel-call-capture", &ss, NULL, &ba, &perr);
+        if (a->pcap) {
+            a->pplay = pa_simple_new(NULL, "nuxel-call", PA_STREAM_PLAYBACK, playname,
+                                     "nuxel-call-playback", &ss, NULL, &ba, &perr);
+            if (a->pplay) { a->available = true; return a; }
+            pa_simple_free(a->pcap); a->pcap = NULL;
+        }
+        fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_pulse_open_failed\",\"err\":%d}\n", perr);
+    }
+#endif
 #ifdef NUXEL_HAVE_ALSA
     const char *capdev = cfg && cfg->capture_dev ? cfg->capture_dev : "hw:0,13";
     const char *playdev = cfg && cfg->playback_dev ? cfg->playback_dev : "hw:0,1";
@@ -125,6 +158,10 @@ fail:
 void audio_call_close(struct audio_call *a)
 {
     if (!a) return;
+#ifdef NUXEL_HAVE_PULSE
+    if (a->pplay) { pa_simple_drain(a->pplay, NULL); pa_simple_free(a->pplay); }
+    if (a->pcap) pa_simple_free(a->pcap);
+#endif
 #ifdef NUXEL_HAVE_ALSA
     if (a->cap) { snd_pcm_drain(a->cap); snd_pcm_close(a->cap); }
     if (a->play) { snd_pcm_drop(a->play); snd_pcm_close(a->play); }
@@ -232,6 +269,13 @@ void audio_call_cm_push_speaker(void *user, const int16_t *pcm, size_t samples)
         memcpy(out, a->playq[a->pq_head], want * sizeof out[0]);
         a->pq_head = (a->pq_head + 1) % PLAYQ_FRAMES;
         a->pq_count--;
+#ifdef NUXEL_HAVE_PULSE
+        if (a->pplay) {
+            int perr = 0;
+            if (pa_simple_write(a->pplay, out, want * sizeof out[0], &perr) < 0)
+                a->stats.playback_xruns++;
+        } else
+#endif
 #ifdef NUXEL_HAVE_ALSA
         if (a->play) {
             snd_pcm_sframes_t w = snd_pcm_writei(a->play, out, want);
@@ -266,6 +310,15 @@ bool audio_call_cm_pull_mic(void *user, int16_t *pcm, size_t samples)
         return true;
     }
     a->stats.capture_frames++;
+#ifdef NUXEL_HAVE_PULSE
+    if (a->pcap) {
+        int perr = 0;
+        if (pa_simple_read(a->pcap, pcm, want * sizeof pcm[0], &perr) < 0) {
+            a->stats.capture_xruns++;
+            memset(pcm, 0, want * sizeof pcm[0]);
+        }
+    } else
+#endif
 #ifdef NUXEL_HAVE_ALSA
     if (a->cap) {
         snd_pcm_sframes_t r = snd_pcm_readi(a->cap, pcm, want);

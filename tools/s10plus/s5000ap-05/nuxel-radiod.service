@@ -30,6 +30,10 @@ Environment=NUXEL_DBUS_ADDRESS=unix:path=/run/nuxel-wayland/bus
 # test suite; the MMTel ICSI is advertised in REGISTER only while this is set
 # AND an authoritative registration exists. Set to 0 to fall back to SMS-only.
 Environment=NUXEL_IMS_VOICE=1
+# Native call audio shares PipeWire (which exclusively owns the ABOX PCMs) via
+# the Nuxel session Pulse/PipeWire server; direct ALSA on hw:0,1 is EBUSY.
+Environment=XDG_RUNTIME_DIR=/run/nuxel-wayland
+Environment=PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native
 ExecStart=/usr/libexec/nuxel/nuxel-radiod
 RuntimeDirectory=nuxel-radio
 RuntimeDirectoryMode=0700
