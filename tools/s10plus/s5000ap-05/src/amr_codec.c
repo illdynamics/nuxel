@@ -345,9 +345,16 @@ void amr_dec_reset(struct amr_dec *d)
 {
     if (!d) return;
 #if !defined(NUXEL_AMR_STUB)
+    /* opencore exposes no decoder reset; re-create the decoder state. A fresh
+     * decoder is equivalent to a reset for the jitter buffer's purposes. */
     if (d->state) {
-        if (d->kind == AMR_KIND_NB) Decoder_Interface_reset(d->state);
-        else D_IF_reset(d->state);
+        if (d->kind == AMR_KIND_NB) {
+            Decoder_Interface_exit(d->state);
+            d->state = Decoder_Interface_init();
+        } else {
+            D_IF_exit(d->state);
+            d->state = D_IF_init();
+        }
     }
 #endif
 }

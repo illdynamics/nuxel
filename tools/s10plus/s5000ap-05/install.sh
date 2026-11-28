@@ -20,7 +20,7 @@ fi
 [[ $(id -u) -eq 0 ]] || { echo "run as root"; exit 1; }
 mkdir -p "$DEST_BIN" "$DEST_SYS" /var/lib/nuxel
 
-CFLAGS=(-O2 -Wall -Wextra -Werror -std=gnu11 -D_GNU_SOURCE)
+CFLAGS=(-O2 -Wall -Wextra -Werror -std=gnu11)
 # Native call audio uses ALSA directly. If the development headers exist the
 # full-duplex backend is compiled; otherwise audio_call.c fails closed (no
 # call can start without a verified audio path) instead of breaking the build.
