@@ -105,3 +105,38 @@ systemctl restart nuxel-radiod nuxel-radio-bridge nuxel-bridge
 
 With `NUXEL_IMS_VOICE=0`, REGISTER advertises only SMS, `GetVoiceStatus`
 reports `volte=unavailable`, and `Dial` refuses without placing anything.
+
+---
+
+## 7. PHYSICAL STATUS AS OF 2026-11-28 EVENING (read this first)
+
+The stack is now **deployed and reboot-persistent** on your device (see
+`volte-physical-endgame.md`). But **the carrier is currently refusing IMS registration**:
+the P-CSCF answers the initial REGISTER with `480 Temporarily Unavailable` for this subscription.
+Until it accepts again, `GetVoiceStatus` will report `volte=unavailable` and **Dial refuses without
+placing anything** (verified).
+
+### How to know it is ready for your first call
+Run on the device:
+```
+busctl --system call nl.nuxel.Radio1Bridge /nl/nuxel/Radio1 nl.nuxel.Radio1 GetVoiceStatus
+```
+Wait for `"volte"` = `"available"` (registration `registered`, IMS `registered/native-sip-200-ok`).
+You can watch it recover:
+```
+busctl --system call nl.nuxel.Radio1Bridge /nl/nuxel/Radio1 nl.nuxel.Radio1 GetImsStatus
+# ready when state = registered ; while blocked it shows
+#   state=retry-wait reason=pcscf-temporarily-unavailable
+```
+The daemon now retries by itself (honouring Retry-After, bounded) and survives reboots, so you do
+**not** need to restart anything; just re-check periodically.
+
+### When it shows available
+Follow sections 1–3 above exactly (open Phone, pick your contact, press Call). This is the first
+real call — **you** must place it. Do not test emergency numbers (they are refused by design).
+
+### If 480 persists for a long time
+That is a network/account-side condition for this SIM, not something the Phone can fix. If you can,
+confirm on a stock VoLTE handset with the same SIM whether IMS registration works; that tells us
+whether the carrier service is down for the account or whether there is a remaining P-CSCF nuance
+we can chase with the exact 480 response.

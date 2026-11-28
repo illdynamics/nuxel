@@ -303,3 +303,30 @@ Why `READY_FOR_OWNER_TEST_CALL = FALSE`: the implementation is complete and
 tested on the host, but this execution could not reach the device to deploy it.
 Deploying and verifying §9 steps 1–5 on the device flips this to TRUE; the
 physical acceptance itself remains owner-controlled and pending.
+
+---
+
+## 12. PHYSICAL ENDGAME UPDATE (2026-11-28 evening)
+
+See **`volte-physical-endgame.md`** for the full physical report. Summary of what changed since
+this document was first written:
+
+- **Integrated** onto the real latest tree (radio = `cs/mob-round35-stage06` + voice engine; apps =
+  `feature/sms34.5-sim-import-checked` v0.9.5). Final commit `d92bb0f1` on
+  `volte/physical-integration-20261128`.
+- **Deployed** to the physical SM-G975F. Production AArch64 build now includes **ALSA + PipeWire/
+  Pulse + AMR-NB + AMR-WB (libvo-amrwbenc encoder)**. The phone/wireless components are live on the
+  device with the timestamps/shas in the report.
+- **Fixed (physical):** session-bus race (radiod + radio-bridge self-heal), 480/503 hold re-arm
+  storm + bounded retry backstop, direct-ALSA vs PipeWire (Pulse backend), stale `GetImsStatus`,
+  launcher `.desktop` for Phone/Contacts, GTK4.20/libadwaita portability, GCC15 build.
+- **Physically demonstrated:** full-duplex ABOX audio (simultaneous mic capture + playback through
+  the production Pulse path) across three reboots; LTE + SMS(17 rows)+Contacts persistence; normal
+  reboot with self-healing services; live emergency/unauthorized-call refusal (zero placed).
+- **Remaining blocker:** the carrier P-CSCF answers the initial REGISTER with
+  `480 Temporarily Unavailable` for this subscription at present (the same device reached a genuine
+  `401→200 OK` earlier the same day). This blocks a live VoLTE call, so
+  `READY_FOR_OWNER_TEST_CALL = FALSE` until the network accepts registration again. All UE-side
+  engineering is complete and the Phone Call button is wired to the real call manager.
+
+§9 (deployment) is now superseded: the device is deployed and reboot-persistent.
