@@ -330,3 +330,39 @@ this document was first written:
   engineering is complete and the Phone Call button is wired to the real call manager.
 
 §9 (deployment) is now superseded: the device is deployed and reboot-persistent.
+
+---
+
+## 13. REGISTRATION REGRESSION RESOLVED (2026-11-28 21:23 CET)
+
+The §12 "remaining blocker (carrier 480)" is **withdrawn**: the 480 was a **local regression**
+shipped with the voice integration and is now fixed.
+
+- **Regression:** `ims_sip_register_build_voice()` hard-coded `require_sec_agree=false` in
+  `ims_sip_register_build_core()`, and `ims_sip_tr.c` routes the secure-first initial REGISTER
+  through the voice builder when `NUXEL_IMS_VOICE=1`. The MMTel REGISTER therefore lost
+  `Require:`/`Proxy-Require: sec-agree` (live: 1564-byte REGISTER, mask
+  `…Security-Client,Supported,Allow…`) and the KPN P-CSCF answered `480 Temporarily Unavailable`
+  before any challenge. The SMS-capable path (`build_secure_ex4`, 1415/1708 B, mask
+  `…Require,Proxy-Require…`) completed `401 → USIM AKA → 200 OK` on the same device/SIM.
+- **Fix:** voice builder takes `require_sec_agree`; `security_first` is passed through
+  (`ims_sip.h`, `ims_sip.c`, `ims_sip_tr.c`). SMS-only REGISTER unchanged; MMTel REGISTER now
+  carries the same security surface + ICSI/SMS tags. Regression in `test_ims_voice_reg`.
+- **Also fixed:** incoming caller identity now prefers `P-Asserted-Identity` over `From`
+  (TS 24.229 5.4.7.4); INVITE parser captures PAI (`ims_sip.h/.c`, `ims_dialog.c`), new `pai`
+  scenario.
+- **Hardening tests:** fast (~1 s-delayed) 401 still converges to exactly one protected REGISTER
+  + 200 with no retry storm; a degenerate `Security-Server: spi-s=0` is abandoned with a NEW
+  Call-ID without entering CHALLENGED (`test_ims_sip_tr`).
+- **Live result:** genuine registration re-attained repeatedly (`401 → 200`, grant 3600 s) on
+  binaries `20f9349d…` (20:59/21:01/21:02, including across a normal reboot at 21:11:57) and
+  `3def9c50…` (21:23). `GetImsStatus → registered/native-sip-200-ok`, `GetVoiceStatus →
+  volte=available`. Full-duplex NB/WB audio re-verified in the `radiod` service context.
+- **Deployed:** `nuxel-radiod` sha256 `3def9c5067b629f0e57196403103e401242527e232697734cfa4e5b02a022699`;
+  rollback `/var/lib/nuxel/radio-install.1MDaMi/rollback.sh` and
+  `/var/lib/nuxel/rollback-endgame-20261128T202313Z/rollback.sh`.
+- **Gates:** `IMS_REGISTRATION_PHYSICAL = PASS`, `IMS_VOICE_CAPABILITY_PHYSICAL = PASS`,
+  `REGISTRATION_REGRESSION_ROOT_CAUSE = IDENTIFIED`, `READY_FOR_OWNER_TEST_CALL = TRUE`.
+  Physical call acceptance remains OWNER_TEST_PENDING (agent places no calls).
+
+See `volte-final-endgame.md` for the full comparison, evidence and rollback.
