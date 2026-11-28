@@ -393,3 +393,26 @@ Deployed this run: `nuxel-radiod` `6195aaa2…` (build=installed=running),
 snapshot `/var/lib/nuxel/rollback-volte-666a818b-20261128T232000Z/`. Genuine registration
 live (4 ESP SAs), `volte=available`, physical full-duplex audio re-proven
 (`svc8000 peak=1514`, `svc16000 peak=5807`).
+
+## Final endgame run (2026-11-29) — head `131d410d`
+
+Delivered **D-VOLTE-STATE**: the modem-facing AP IMS/VoLTE readiness notification
+(`NET 8/52`) was a hard-coded `not_ready`, contradictory to a live protected REGISTER.
+
+- `ims_init` now carries `ap_stack_ready` / `ap_ready_reported`;
+  `ims_init_set_ap_stack_ready()` mirrors the authoritative flag and re-drives the
+  notification on readiness edges (loss sent immediately).
+- `radiod` feeds it from the authoritative native-registration transition
+  (`sip_tr registered && sec installed`), never from LTE/SIM presence alone.
+- `test_ims_init` extended: not_ready at boot, ready after registration,
+  ready→not_ready edge re-drives, idempotent when unchanged.
+
+Not landed: **D-REG-4** (late/duplicate-401 refresh hardening) was investigated and
+**reverted** — real hazard, no production evidence, and the fixture model ran too long
+to land safely. Listed as the next isolated item in `volte-final-endgame.md`.
+
+Deployed: `nuxel-radiod` `153a49036d1a…` (installed == running) via
+`/var/lib/nuxel/radio-install.dvolte-20261128T234440Z/rollback.sh` (restores `6195aaa2…`).
+Host suite PASS (0 failures), 12/12 ASan/UBSan. Normal reboot verified
+(`09821e44 → 5979541f`): registration, SMS (17), contacts (5), LTE, audio all restored;
+VoLTE-state sent `not_ready` at boot and `ready` after registration.

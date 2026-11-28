@@ -171,3 +171,18 @@ emergency numbers. Voice entitlement / dedicated bearer / remote audio can only 
 by that real call. Rollback if needed:
 `sudo /var/lib/nuxel/rollback-radio-bridge-20261128T215248Z/rollback.sh` and
 `sudo /var/lib/nuxel/radio-install.5qyKbC/rollback.sh`.
+
+## Status after the final endgame run (2026-11-29, head `131d410d`)
+
+Deployed radiod `153a49036d1a`. Post-reboot (boot id `5979541f`, normal boot):
+- IMS: **registered** (`401 → AKA → 200 OK`, 4 ESP SAs, 3600 s grant) and
+  `GetVoiceStatus = registered / volte=available` from the unprivileged `nuxel` uid.
+- AP VoLTE readiness bit now sent **truthfully** to the modem (was always `not_ready`).
+- LTE, SMS (17 messages, integrity ok), Contacts (5), audio backend all restored.
+- `READY_FOR_OWNER_TEST_CALL = TRUE`.
+
+**Still owner-only** (nothing claimed): open Phone → call a consenting contact →
+recipient rings → bidirectional audio → hang up → incoming call. The agent placed no
+calls, emitted no INVITE, sent no SMS. Emergency numbers remain refused locally.
+If anything fails, capture `journalctl -u nuxel-radiod` around the call (redacted diagnostics
+already emit `voice_call_state`, `sip_tr_rx`, bearer events) and report it.
