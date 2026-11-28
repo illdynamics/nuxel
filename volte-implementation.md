@@ -366,3 +366,30 @@ shipped with the voice integration and is now fixed.
   Physical call acceptance remains OWNER_TEST_PENDING (agent places no calls).
 
 See `volte-final-endgame.md` for the full comparison, evidence and rollback.
+
+---
+
+## Follow-up run (2026-11-29) — head `666a818b`
+
+Re-verified the registration fix end-to-end on the physical device, then closed two further
+reproducible defects (full detail in `volte-final-endgame.md`):
+
+- **D-REG-2 — MMTel REGISTER dropped `+g.3gpp.smsip`.** `ims_sip_tr_open()` copied the
+  caller's zero-initialised bool; the struct comment said "default true" but `radiod` (which
+  sets only `.mmtel_voice`) left `.smsip=0`, so the live voice REGISTER advertised MMTel **but
+  not SMS-over-IP**. Fixed: the FSM normalises `t->cfg.smsip = true` on open. Regression:
+  `test_ims_voice_reg` case 2b builds the exact radiod config shape and asserts the SMS tag
+  survives. Device probe: `smsip=1 icsi=1 secagree=1`.
+- **D-REG-3 — radio-bridge false readiness.** The per-user bridge treated a connected root bus
+  as sufficient upstream, so during the boot/restart race it returned "name not provided" /
+  false success to Phone. Fixed: `NameOwnerChanged` watch + truthful `UpstreamDown` + 2 s
+  self-heal (verified live: UNKNOWN while radiod down → registered/available after).
+- `test_volte_call` made load-robust (generous iteration bounds); 8/8 device runs PASS,
+  `build+test OK` incl. clang ASan/UBSan.
+
+Deployed this run: `nuxel-radiod` `6195aaa2…` (build=installed=running),
+`nuxel-radio-bridge` `e499b973…`; rollbacks `/var/lib/nuxel/radio-install.5qyKbC/`,
+`/var/lib/nuxel/rollback-radio-bridge-20261128T215248Z/`,
+snapshot `/var/lib/nuxel/rollback-volte-666a818b-20261128T232000Z/`. Genuine registration
+live (4 ESP SAs), `volte=available`, physical full-duplex audio re-proven
+(`svc8000 peak=1514`, `svc16000 peak=5807`).

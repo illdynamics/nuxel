@@ -151,3 +151,23 @@ sudo systemctl daemon-reload && sudo systemctl restart nuxel-radiod nuxel-radio-
 ```
 or, to keep the binary and only stop advertising voice:
 set `Environment=NUXEL_IMS_VOICE=0` in a radiod drop-in and restart `nuxel-radiod`.
+
+---
+
+## Update (2026-11-29) — ready for your first call
+
+The device is live now with genuine native IMS registration (`registered`,
+`volte=available`) and 4 IPsec SAs installed. Two last integration defects were fixed this
+run (the voice REGISTER now keeps the SMS feature tag, and the Phone→radio bridge no longer
+reports a false "not available" during a restart). Run before calling:
+
+```
+busctl --system call nl.nuxel.Radio1Bridge /nl/nuxel/Radio1 nl.nuxel.Radio1 GetVoiceStatus
+```
+Expect `"registration"="registered"`, `"volte"="available"`.
+
+Then open **Phone**, pick a consenting contact, press **Call**. You place the call — never
+emergency numbers. Voice entitlement / dedicated bearer / remote audio can only be confirmed
+by that real call. Rollback if needed:
+`sudo /var/lib/nuxel/rollback-radio-bridge-20261128T215248Z/rollback.sh` and
+`sudo /var/lib/nuxel/radio-install.5qyKbC/rollback.sh`.
