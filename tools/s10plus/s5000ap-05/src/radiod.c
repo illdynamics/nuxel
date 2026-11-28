@@ -4243,8 +4243,30 @@ static int method_get_ims_status(sd_bus_message *m, void *u, sd_bus_error *e)
     snprintf(cnt,sizeof cnt,"%u",g.cp_ims_report_count);
     snprintf(fail,sizeof fail,"%u",g.cp_ims_report_fail);
     snprintf(rep,sizeof rep,"%d",g.cp_ims_reported);
-    const char *vals[]={ims_phase_name(g.ims.phase),
-        g.ims.last_reason ? g.ims.last_reason : "not-started",
+    /* Report the AUTHORITATIVE state: when the native SIP transport is open it
+     * is the owner of registration, and its phase (challenged / retry-wait /
+     * registered / failed) must be surfaced instead of the observer FSM's
+     * generic WAIT_BACKEND, which otherwise shows "idle/offline" while a real
+     * REGISTER is in flight. Never upgrades unavailable->available here: the
+     * "registered" flag below still comes only from ims_service_registered(). */
+    const char *state_name = ims_phase_name(g.ims.phase);
+    const char *state_reason = g.ims.last_reason ? g.ims.last_reason : "not-started";
+    if (g.sip_tr_open && !ims_service_registered(&g.ims)) {
+        enum ims_sip_tr_phase sp = ims_sip_tr_phase(&g.sip_tr);
+        state_name = ims_sip_tr_phase_name(sp);
+        switch (sp) {
+        case IMS_SIP_TR_CHALLENGED:      state_reason = "native-sip-aka-challenge"; break;
+        case IMS_SIP_TR_AUTH_SENT:       state_reason = "native-sip-auth-sent"; break;
+        case IMS_SIP_TR_SECURE_REGISTER_SENT:
+        case IMS_SIP_TR_REGISTER_SENT:   state_reason = "native-sip-register-sent"; break;
+        case IMS_SIP_TR_REFRESH_SENT:    state_reason = "native-sip-refresh-sent"; break;
+        case IMS_SIP_TR_RETRY_WAIT:      state_reason = "pcscf-temporarily-unavailable"; break;
+        case IMS_SIP_TR_FAILED:          state_reason = "native-sip-registration-failed"; break;
+        default: break;
+        }
+    }
+    const char *vals[]={state_name,
+        state_reason,
         g.ims.identity.ready ? "true" : "false",ims_pdn_phase_name(g.ims_pdn.phase),
         g.ims_pdn.attached ? "true" : "false",g.ims_pdn.ip_ready ? "true" : "false",
         g.ims_pdn.pcscf_ready ? "true" : "false",ims_pdn_active(&g.ims_pdn) ? "true" : "false",
