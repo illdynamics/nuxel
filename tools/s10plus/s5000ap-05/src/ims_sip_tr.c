@@ -513,6 +513,21 @@ bool ims_sip_tr_start(struct ims_sip_tr *t)
     return true;
 }
 
+/* Bounded backstop: force one immediate retry from RETRY_WAIT. See header. */
+enum ims_sip_tr_phase ims_sip_tr_retry_now(struct ims_sip_tr *t)
+{
+    if (!t || t->phase != IMS_SIP_TR_RETRY_WAIT) return t ? t->phase : IMS_SIP_TR_IDLE;
+    if (t->retry_waits >= 8u) { t->phase = IMS_SIP_TR_FAILED; return t->phase; }
+    t->retry_waits++;
+    t->attempt = 0;
+    t->deadline_ms = 0;
+    t->next_action_ms = 0;
+    if (!send_register(t, false)) { t->phase = IMS_SIP_TR_FAILED; return t->phase; }
+    t->phase = (t->cfg.security_first && t->cfg.sec_offer && *t->cfg.sec_offer)
+                   ? IMS_SIP_TR_SECURE_REGISTER_SENT : IMS_SIP_TR_REGISTER_SENT;
+    return t->phase;
+}
+
 /* ---- response line + header parsing (bounded) ---- */
 static int sip_status(const uint8_t *msg, size_t len)
 {

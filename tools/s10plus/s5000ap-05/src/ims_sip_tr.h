@@ -232,6 +232,13 @@ enum ims_sip_tr_phase ims_sip_tr_tick(struct ims_sip_tr *t, uint64_t now_ms, boo
  * io.send is set). Returns true on send, false on build/bounds error. */
 bool ims_sip_tr_start(struct ims_sip_tr *t);
 
+/* Force an immediate REGISTER retry from RETRY_WAIT (clears the internal
+ * deadline/hold bookkeeping and re-sends once). Returns the new phase. Used
+ * as a bounded backstop so a network 480/503 hold can never wedge
+ * registration indefinitely. Returns the unchanged phase if not in retry. */
+enum ims_sip_tr_phase ims_sip_tr_retry_now(struct ims_sip_tr *t);
+
+
 /* Feed a received SIP response (one datagram). Updates phase on:
  *   401/407 -> CHALLENGED (records realm/nonce if AKAv1-MD5/AKAv2-MD5)
  *   200    -> REGISTERED (initial/auth) or stays REGISTERED (refresh)

@@ -2658,15 +2658,25 @@ static void sip_tr_recv(void)
          * An unchanged REGISTER must not loop; preserve this across restart.
          * The file records the earliest permitted epoch, never credentials. */
         if (g.sip_tr.phase==IMS_SIP_TR_RETRY_WAIT) {
-            int fd=open("/var/lib/nuxel-radio/ims-register.hold",O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC,0600);
-            if (fd>=0) {
-                char deadline[64];
-                int z=snprintf(deadline,sizeof deadline,"%llu\n",
-                    (unsigned long long)time(NULL)+g.sip_tr.retry_after_s);
-                if (write(fd,deadline,(size_t)z)!=z || fsync(fd)!=0)
-                    diag("ims_hold_persist_failed",NULL);
-                close(fd);
-            } else diag("ims_hold_persist_failed",NULL);
+            /* Persist the network hold EXACTLY ONCE per retry episode. Writing
+             * it on every received datagram pushed the deadline forward
+             * forever (the socket keeps delivering data), so the hold never
+             * expired and the RETRY_WAIT retry in sip_tr_tick was never
+             * reached: a single 480/503 wedged registration until restart.
+             * Only write when no hold is currently active; an expired hold is
+             * cleared by ims_register_hold_active() itself. */
+            if (!ims_register_hold_active()) {
+                int fd=open("/var/lib/nuxel-radio/ims-register.hold",O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC,0600);
+                if (fd>=0) {
+                    char deadline[64];
+                    int z=snprintf(deadline,sizeof deadline,"%llu\n",
+                        (unsigned long long)time(NULL)+g.sip_tr.retry_after_s);
+                    if (write(fd,deadline,(size_t)z)!=z || fsync(fd)!=0)
+                        diag("ims_hold_persist_failed",NULL);
+                    close(fd);
+                    diag("ims_hold_armed",NULL);
+                } else diag("ims_hold_persist_failed",NULL);
+            }
         }
         /* A state change is surfaced below in sip_tr_tick. */
     }
@@ -2787,6 +2797,26 @@ static void sip_tr_tick(uint64_t now)
             if (g.sip_tr.phase != IMS_SIP_TR_RETRY_WAIT ||
                 !ims_register_hold_active())
                 after = ims_sip_tr_tick(&g.sip_tr, now, true);
+            /* Bounded backstop: a persisted network hold (480/503 Retry-After)
+             * must never wedge registration forever. Once the hold file has
+             * actually elapsed but the FSM is still stuck in RETRY_WAIT past a
+             * 30s grace, force exactly one fresh REGISTER. A still-unavailable
+             * P-CSCF answers 480 again (re-arming the hold); this can never
+             * manufacture a false success, and ims_sip_tr_retry_now() stops
+             * after 8 bounded attempts. */
+            static uint64_t retry_stuck_since;
+            if (g.sip_tr.phase == IMS_SIP_TR_RETRY_WAIT &&
+                !ims_register_hold_active()) {
+                if (!retry_stuck_since) retry_stuck_since = now;
+                else if (now - retry_stuck_since >= 30000u) {
+                    retry_stuck_since = 0;
+                    after = ims_sip_tr_retry_now(&g.sip_tr);
+                    diagf("sip_tr_retry_forced", "\"phase\":\"%s\"",
+                          ims_sip_tr_phase_name(after));
+                }
+            } else {
+                retry_stuck_since = 0;
+            }
             if (after != before)
                 diagf("iil_sip_tr_phase", "\"phase\":\"%s\",\"sec_class\":\"%s\"",
                       ims_sip_tr_phase_name(after), g.sip_sec_class);

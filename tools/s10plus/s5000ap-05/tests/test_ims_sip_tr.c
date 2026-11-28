@@ -177,6 +177,35 @@ int main(void)
         ims_sip_tr_close(&t2);
     }
 
+    /* 7b. Bounded retry backstop: ims_sip_tr_retry_now() re-sends immediately
+     * from RETRY_WAIT (the device-side guard against a stuck hold), and stops
+     * after the bounded retry count instead of looping forever. */
+    {
+        struct ims_sip_tr t3;
+        struct ims_sip_tr_cfg cfg = {
+            .impu="sip:u@ims.mnc008.mcc204.3gppnetwork.org",
+            .impi="u@ims.mnc008.mcc204.3gppnetwork.org",
+            .pcscf="2001:db8::1", .local_ip="2001:db8::2",
+            .port=5062, .pcscf_port=5060, .sec_offer=NULL };
+        const struct ims_sip_tr_io io = { .send=fake_send, .recv=NULL };
+        assert(ims_sip_tr_open(&t3, &cfg, &io, NULL, NULL));
+        assert(ims_sip_tr_start(&t3));
+        static const char e480[] =
+            "SIP/2.0 480 Temporarily Unavailable\r\n"
+            "Via: SIP/2.0/UDP [2001:db8::2]:5062;branch=z9hG4bKx\r\n"
+            "Retry-After: 180\r\nContent-Length: 0\r\n\r\n";
+        reply(&t3, (const uint8_t *)e480, sizeof e480 - 1);
+        assert(t3.phase == IMS_SIP_TR_RETRY_WAIT);
+        reset_capture();
+        /* Backstop forces an immediate retry, ignoring the 180s hold. */
+        assert(ims_sip_tr_retry_now(&t3) == IMS_SIP_TR_REGISTER_SENT);
+        assert(send_called);
+        /* It is bounded: after the retry budget it fails closed, never loops. */
+        t3.phase = IMS_SIP_TR_RETRY_WAIT; t3.retry_waits = 8;
+        assert(ims_sip_tr_retry_now(&t3) == IMS_SIP_TR_FAILED);
+        ims_sip_tr_close(&t3);
+    }
+
 
     /* 8. Re-opening the transport (socket/bearer change) must NOT bypass a
      * registrar Retry-After: the absolute hold is carried into the new FSM. */
