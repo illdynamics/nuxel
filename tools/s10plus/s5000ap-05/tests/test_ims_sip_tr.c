@@ -342,6 +342,99 @@ int main(void)
         unsetenv("NUXEL_IMS_PROTECTED_PCSCF_PORT");
     }
 
+    /* 9b-boundary. FAST-401 CONVERGENCE. The live KPN P-CSCF sometimes
+     * answers the secure-first initial REGISTER ~1 s after it is sent (not
+     * instantly). The 401 must still produce exactly ONE protected REGISTER
+     * followed by the 200, with the final state REGISTERED and NO retry
+     * storm — the byte-for-byte retransmit must not turn a converged
+     * transaction into a new initial REGISTER. Also proves the unusable-SPI
+     * challenge is abandoned with a NEW Call-ID and never enters CHALLENGED. */
+    {
+        struct ims_sip_tr a;
+        struct ims_sip_tr_cfg cfg = {
+            .impu="sip:u@ims.mnc008.mcc204.3gppnetwork.org",
+            .impi="u@ims.mnc008.mcc204.3gppnetwork.org",
+            .pcscf="2001:db8::1", .local_ip="2001:db8::2",
+            .port=5062, .pcscf_port=5060,
+            .sec_offer="ipsec-3gpp;alg=hmac-sha-1-96;ealg=aes-cbc;prot=esp;"
+                       "mod=trans;spi-c=4096;spi-s=4097;port-c=5062;port-s=5064",
+            .security_first=true };
+        const struct ims_sip_tr_io io = { .send=fake_send, .recv=NULL };
+        assert(ims_sip_tr_open(&a, &cfg, &io, NULL, NULL));
+        reset_capture();
+        assert(ims_sip_tr_start(&a));
+        assert(a.phase == IMS_SIP_TR_SECURE_REGISTER_SENT);
+        assert(memmem(captured, captured_len, "Require: sec-agree", 18));
+        assert(memmem(captured, captured_len, "Proxy-Require: sec-agree", 24));
+        /* ~1 s later the P-CSCF challenges. */
+        static const char p401[] =
+            "SIP/2.0 401 Unauthorized\r\n"
+            "WWW-Authenticate: Digest realm=\"ims.mnc008.mcc204.3gppnetwork.org\", "
+            "nonce=\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\", "
+            "algorithm=AKAv1-MD5\r\n"
+            "Security-Server: ipsec-3gpp; q=0.1; alg=hmac-sha-1-96; "
+            "ealg=aes-cbc; spi-c=92564247; spi-s=92564246; "
+            "port-c=33471; port-s=6000\r\n"
+            "Content-Length: 0\r\n\r\n";
+        reply(&a, (const uint8_t *)p401, sizeof p401 - 1);
+        assert(a.phase == IMS_SIP_TR_CHALLENGED);
+        assert(a.sec_server_valid);
+        unsigned char res[8] = {9,8,7,6,5,4,3,2};
+        assert(ims_sip_tr_auth(&a, res, sizeof res));
+        reset_capture();
+        assert(ims_sip_tr_tick(&a, 1000, true) == IMS_SIP_TR_AUTH_SENT);
+        assert(memmem(captured, captured_len, "Authorization: Digest ", 22));
+        assert(memmem(captured, captured_len, "Security-Verify: ipsec-3gpp", 27));
+        assert(!memmem(captured, captured_len, "nonce=\"\", response=\"\"", 20));
+        static const char ok200[] =
+            "SIP/2.0 200 OK\r\n"
+            "Contact: <sip:u@[2001:db8::2]:5070>;expires=3600\r\n"
+            "Content-Length: 0\r\n\r\n";
+        reply(&a, (const uint8_t *)ok200, sizeof ok200 - 1);
+        assert(a.phase == IMS_SIP_TR_REGISTERED);
+        /* No further REGISTER before the refresh window: tick well inside the
+         * granted lifetime must be a no-op (no retry storm). */
+        reset_capture();
+        assert(ims_sip_tr_tick(&a, 1000 + 60000, true) == IMS_SIP_TR_REGISTERED);
+        assert(!send_called);
+        ims_sip_tr_close(&a);
+    }
+    {
+        /* Degenerate challenge (spi-s=0, as the live P-CSCF intermittently
+         * advertises): abandon it, do NOT enter CHALLENGED, and re-issue a
+         * fresh initial REGISTER with a NEW Call-ID. */
+        struct ims_sip_tr a;
+        struct ims_sip_tr_cfg cfg = {
+            .impu="sip:u@ims.mnc008.mcc204.3gppnetwork.org",
+            .impi="u@ims.mnc008.mcc204.3gppnetwork.org",
+            .pcscf="2001:db8::1", .local_ip="2001:db8::2",
+            .port=5062, .pcscf_port=5060,
+            .sec_offer="ipsec-3gpp;alg=hmac-sha-1-96;ealg=aes-cbc;prot=esp;"
+                       "mod=trans;spi-c=4096;spi-s=4097;port-c=5062;port-s=5064",
+            .security_first=true };
+        const struct ims_sip_tr_io io = { .send=fake_send, .recv=NULL };
+        assert(ims_sip_tr_open(&a, &cfg, &io, NULL, NULL));
+        assert(ims_sip_tr_start(&a));
+        char callid_a[128];
+        assert(ims_sip_header(a.reg_request, a.reg_request_len, "Call-ID", callid_a, sizeof callid_a));
+        static const char d401[] =
+            "SIP/2.0 401 Unauthorized\r\n"
+            "WWW-Authenticate: Digest realm=\"ims.mnc008.mcc204.3gppnetwork.org\", "
+            "nonce=\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\", "
+            "algorithm=AKAv1-MD5\r\n"
+            "Security-Server: ipsec-3gpp; q=0.1; alg=hmac-sha-1-96; "
+            "ealg=aes-cbc; spi-c=1; spi-s=0; port-c=33470; port-s=6000\r\n"
+            "Content-Length: 0\r\n\r\n";
+        reply(&a, (const uint8_t *)d401, sizeof d401 - 1);
+        assert(a.phase == IMS_SIP_TR_SECURE_REGISTER_SENT);   /* not CHALLENGED */
+        assert(!a.sec_server_valid);
+        char callid_b[128];
+        assert(ims_sip_header(a.reg_request, a.reg_request_len, "Call-ID", callid_b, sizeof callid_b));
+        assert(strcmp(callid_a, callid_b) != 0);              /* NEW Call-ID */
+        assert(memmem(captured, captured_len, "Require: sec-agree", 18));
+        ims_sip_tr_close(&a);
+    }
+
     /* 9b. POST-AKA SELF RE-OPEN (prev == t). radiod re-opens the transport
      * in place after installing the SAs; that path must carry the satisfied
      * challenge (auth_ready) so the NEXT tick still dispatches the protected
