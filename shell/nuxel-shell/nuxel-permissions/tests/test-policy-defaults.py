@@ -169,6 +169,29 @@ def test_location_read_and_control_are_independent_delegates():
     assert fresh.decide("org.nuxel.Maps", "location:manage")["decision"] == "deny"
 
 
+
+def test_first_party_telephony_defaults_only():
+    """Messages/Dialer are the source of their own SMS/call data: they are the
+    only apps allowed sms/call/contacts by default.  Every other app fails open
+    closed, and the seed is scoped so revoking it always wins."""
+    _tmp, store = make_store()
+    assert store.decide("org.nuxel.Messages", "sms")["decision"] == "allow"
+    assert store.decide("org.nuxel.Messages", "contacts")["decision"] == "allow"
+    assert store.decide("org.nuxel.Dialer", "call")["decision"] == "allow"
+    assert store.decide("org.nuxel.Dialer", "contacts")["decision"] == "allow"
+    # Registry ids are also covered so verify-permissions device mode agrees.
+    assert store.decide("nuxel-messages", "sms")["decision"] == "allow"
+    assert store.decide("nuxel-dialer", "call")["decision"] == "allow"
+    # No other app inherits the default.
+    for app_id in ("org.nuxel.Mail", "org.nuxel.Notes", "com.example.App"):
+        assert store.decide(app_id, "sms")["decision"] == "deny", app_id
+        assert store.decide(app_id, "call")["decision"] == "deny", app_id
+        assert store.decide(app_id, "contacts")["decision"] == "deny", app_id
+    # An explicit deny always overrides the first-party default.
+    store.deny("org.nuxel.Messages", "sms")
+    assert store.decide("org.nuxel.Messages", "sms")["decision"] == "deny"
+
+
 def _run_all():
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_") and callable(v)]

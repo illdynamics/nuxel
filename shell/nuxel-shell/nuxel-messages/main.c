@@ -1668,6 +1668,12 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
     gtk_widget_add_css_class(app->stack, "nuxel-root");
     adw_application_window_set_content(ADW_APPLICATION_WINDOW(app->window), app->stack);
 
+    /* Present the window FIRST so the phone maps the Messages surface
+     * immediately; the store/SIM loads below fill the list one frame later
+     * instead of holding the whole shell off the glass while the address book
+     * and SIM mirror are read and merged. */
+    gtk_window_present(GTK_WINDOW(app->window));
+
     /* The shared address book is the name source for every thread; the SIM
      * phonebook mirror is merged in (additive) before the first render. */
     load_conversations(app);
@@ -1677,7 +1683,6 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
     render_all_messages(app);
 
     modem_connect(app);
-    gtk_window_present(GTK_WINDOW(app->window));
 }
 
 int

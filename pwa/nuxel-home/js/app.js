@@ -1107,7 +1107,12 @@ class NuxelHome {
         // mapped instead; an upward swipe reveals Back/Home/Recents and then
         // auto-hides them.  Home and the lockscreen are the only exceptions.
         this._backgroundForegroundApp(true);
-        this._setNavDock(false);
+        // The core communication apps (Messages, Phone, Contacts) keep the
+        // triple buttons visible so Back/Home/Recents always work while a
+        // fullscreen native surface is foreground.  Every other native app
+        // stays immersive (bottom swipe reveals navigation).
+        const keepNav = /^(nuxel-messages|nuxel-dialer|nuxel-contacts)$/.test(String(app.id || ''));
+        this._setNavDock(keepNav);
         const generation = ++this.appGeneration;
         const target = app.nativeAppId || app.id;
         this._setAppState('LAUNCHING', app, null);
@@ -1678,6 +1683,14 @@ class NuxelHome {
                     return;
                 }
                 if (status === 'at_root') {
+                    // Single-window phone apps (Messages, Phone, Contacts) have
+                    // no history stack: Back closes the app and returns Home.
+                    // Every other native app keeps its process and shows Home.
+                    if (res && res.method === 'single-window-app') {
+                        this._inputTrace('back:native-at-root-close');
+                        this.gracefulCloseForeground('back-root');
+                        return;
+                    }
                     // Confirmed app root: preserve the process, show Home.
                     this._inputTrace('back:native-at-root-home');
                     this._returnToHome('back-native-root');

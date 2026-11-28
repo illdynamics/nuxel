@@ -144,6 +144,12 @@ resolve_app_name(const gchar *app_id) {
         {"org.nuxel.dialer",     "Dialer"},
         {"org.nuxel.messages",   "Messages"},
         {"org.nuxel.contacts",   "Contacts"},
+        {"org.nuxel.Dialer",     "Phone"},
+        {"org.nuxel.Messages",   "Messages"},
+        {"org.nuxel.Contacts",   "Contacts"},
+        {"nuxel-dialer",         "Phone"},
+        {"nuxel-messages",       "Messages"},
+        {"nuxel-contacts",       "Contacts"},
         {"org.nuxel.settings",   "Settings"},
         {"org.nuxel.calculator", "Calculator"},
         {"org.nuxel.maps",       "Maps"},
@@ -174,6 +180,12 @@ resolve_app_icon(const gchar *app_id) {
         {"org.nuxel.dialer",     "call-start-symbolic"},
         {"org.nuxel.messages",   "chat-symbolic"},
         {"org.nuxel.contacts",   "contacts-symbolic"},
+        {"org.nuxel.Dialer",     "call-start-symbolic"},
+        {"org.nuxel.Messages",   "chat-symbolic"},
+        {"org.nuxel.Contacts",   "contacts-symbolic"},
+        {"nuxel-dialer",         "call-start-symbolic"},
+        {"nuxel-messages",       "chat-symbolic"},
+        {"nuxel-contacts",       "contacts-symbolic"},
         {"org.nuxel.settings",   "preferences-system-symbolic"},
         {"org.nuxel.calculator", "accessories-calculator-symbolic"},
         {NULL, NULL}
@@ -986,8 +998,8 @@ activate_cb(AdwApplication *app_adw, gpointer user_data) {
     /* Revoke All button */
     GtkWidget *revoke_all_btn = gtk_button_new_with_label("Revoke All Permissions");
     gtk_widget_add_css_class(revoke_all_btn, "destructive-action");
-    gtk_widget_set_margin_top(12);
-    gtk_widget_set_margin_bottom(12);
+    gtk_widget_set_margin_top(revoke_all_btn, 12);
+    gtk_widget_set_margin_bottom(revoke_all_btn, 12);
     gtk_widget_set_halign(revoke_all_btn, GTK_ALIGN_CENTER);
     g_signal_connect(revoke_all_btn, "clicked", G_CALLBACK(on_revoke_all), perm_app);
     perm_app->revoke_all_button = revoke_all_btn;

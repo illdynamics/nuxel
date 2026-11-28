@@ -81,6 +81,13 @@ if gtk4_dep.found() and adwaita_dep.found()
        and json_glib_dep.found()
       deps += json_glib_dep
     endif
+    # nuxel-dialer and nuxel-messages compile nuxel-radio-client.c, which parses
+    # the bridge permission JSON replies with json-glib, so they need the same
+    # dependency (include path + link) as the two JSON-native apps above.
+    if (app_name == 'nuxel-dialer' or app_name == 'nuxel-messages') \
+       and json_glib_dep.found()
+      deps += json_glib_dep
+    endif
 
     # The three phone apps share ONE data layer (nuxel-phone-data): contacts,
     # call log, message threads, vCard import/export, the atomic store and the
