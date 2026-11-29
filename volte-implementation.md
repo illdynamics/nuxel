@@ -416,3 +416,52 @@ Deployed: `nuxel-radiod` `153a49036d1a…` (installed == running) via
 Host suite PASS (0 failures), 12/12 ASan/UBSan. Normal reboot verified
 (`09821e44 → 5979541f`): registration, SMS (17), contacts (5), LTE, audio all restored;
 VoLTE-state sent `not_ready` at boot and `ready` after registration.
+
+---
+
+## D-REG-4 — registration renewal vs. stale 401 (LANDED 2026-11-29, uncommitted)
+
+The `131d410d` report listed D-REG-4 as a *reverted* hardening item. This run
+reproduced it deterministically and fixed it.
+
+### Defect
+`radiod.c::sip_tr_recv()` drains replies **before** `ims_sip_tr_tick()` runs in the
+same iteration. A P-CSCF retransmits its 401 for the completed registration within
+the RFC 3261 17.1.2.2 timer window. If that 401 is drained while the FSM is
+`REGISTERED` and the tick then runs at/after `refresh_ms`, the pre-fix FSM:
+
+1. accepted the stale 401 into `CHALLENGED`;
+2. ran `tick(REGISTERED)`, which set `refresh_ms = 0` then called
+   `send_register(authenticated)`; with no USIM result this returned false, but the
+   timer was already gone;
+3. waited ~30 s for retransmit-exhaustion (overrunning a 3600 s grant at the 80 %
+   refresh point) before recomputing.
+
+Reproduced on pre-fix HEAD source: `phase=REFRESH_SENT, refresh_ms=0`, three
+byte-identical retransmits, recovery only at t≈30 s.
+
+### Fix
+* `ims_sip_tr.{c,h}`: `last_completed_cseq`, `late_challenge_ignored`, `refresh_due`.
+  `feed()` ignores a `REGISTERED`-phase 401/407 whose CSeq ≤ `last_completed_cseq`
+  and only flags `refresh_due` for a correlated challenge; 2xx records the completed
+  CSeq; `tick(REGISTERED)` honours `refresh_due` without clearing `refresh_ms`;
+  the floor is reset on a new Call-ID and carried across a self re-open.
+* `ims_sip.c::ims_sip_same_transaction`: numeric CSeq comparison; a reply with no
+  Via/branch (RFC 3581 §5 crossed response) correlates on Call-ID + CSeq.
+
+Untouched: REGISTER wire shape, sec-agree, USIM AKA, IPsec install, `radiod.c`.
+
+### Verification
+* `tests/test_ims_dreg4_stale401.c`: wire-faithful reproduction; asserts stale 401 is
+  ignored, `refresh_ms` unchanged, exactly one REGISTER on the next tick, then a 200
+  re-arms the period. Host (Darwin) and AArch64 (on-device gcc 15.3.1) **PASS**,
+  plus under ASan/UBSan in `build.sh`.
+* `tests/test_volte_auth.c`: `test_session_expires_echo` now converges to
+  `CM_ACTIVE` (bounded 40-step wait) — removed a pre-existing ASan flake in an
+  untouched call-path test.
+
+### Not done this run
+Installing the new radiod on the device. The deployed `153a49036d1a` remains live and
+registered; installing the D-REG-4 build requires a radiod restart and ideally a
+guarded reboot, which is left as the next focused step so an in-flight owner
+registration is never disturbed.

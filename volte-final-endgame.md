@@ -262,3 +262,103 @@ verified checksums, genuine IMS registration active (and reboot-persistent), tru
 MMTel + SMS + AP VoLTE readiness, all native voice components operational, Phone wired
 to the real call manager, LTE and SMS preserved, rollback present, owner diagnostics
 prepared. It does **not** mean a physical call has happened.
+
+---
+
+# RUN 2 — 2026-11-29 ~00:55–01:45 CET (this run)
+
+## 0. What was actually done (action-only)
+- **Established live state** over ZeroTier `10.11.12.99` (root, established config).
+  - CP `ONLINE`, boot id `5979541f-…`, LTE `rmnet0` default route live,
+    IMS `rmnet1` up, P-CSCF `2a02:a47e:e000:100::116` routed on `rmnet1`, 4 ESP SAs.
+  - `GetImsStatus = registered / native-sip-200-ok`; `GetVoiceStatus =
+    registered / volte=available / calls=idle` (as unprivileged `nuxel` too).
+  - Running `nuxel-radiod` sha `153a49036d1a`, running from the binary built from
+    `/root/nuxel-build` — that tree hashes **byte-identical to `131d410d`**
+    (`ims_init.c cc36ce00…`, `ims_init.h 8323986c…`, `radiod.c 6c8250b3…`,
+    `ims_sip_tr.c ab517487…` = HEAD), and it drives `NET_VOLTE_STATE(52)` 3× at
+    boot/registration. Provenance: deployed binary ← `131d410d` source.
+  - **The reported `IMS_REGISTRATION_PHYSICAL = FAIL` / 480 was not the live state.**
+    Since boot: `480_since_boot = 0`, one `401` → AKA, three `200`, and two full
+    `refresh-sent → registered` cycles. The last 480 in history predates the
+    `b69772c6` sec-agree fix (consistent with the prior report).
+- **Closed the long-open D-REG-4**: reproduced deterministically, fixed, regression-tested
+  (host + AArch64), wired into `build.sh` incl. ASan. See `volte-implementation.md`.
+- **Stabilized a pre-existing flaky test** (`test_session_expires_echo`) with no call-path
+  change.
+- **Verified no dial path**: the only INVITE origin (`cm_dial`) is reachable solely
+  from an authorized `Dial` that hard-refuses emergency numbers and requires
+  authoritative registration + ready audio; `volte_sip_handle` consumes only dialog
+  methods, so a REGISTER refresh 200 cannot become a call (byte-identity check on
+  x86_64 and AArch64).
+
+## 1. Safety accounting
+ZERO emergency calls placed. ZERO INVITE emitted. ZERO physical SMS sent.
+No firmware / modem / NV / EFS writes; no carrier auth or provisioning bypass; no
+identity spoofing. The device was not rebooted or restarted this run (the live
+registration was left undisturbed); deployment of the D-REG-4 build is the next step.
+
+## 2. Registration regression comparison (exact)
+| Aspect | Known-good (R32 shape, live) | This run |
+|---|---|---|
+| Initial REGISTER | `Require/Proxy-Require: sec-agree`, `Security-Client` over `:5062→5060` | unchanged |
+| Challenge | `401` with `WWW-Authenticate` + `Security-Server` | unchanged |
+| Protected REGISTER | `Authorization`, `Security-Verify`, Contact/Via on protected port `:5071→6000` | unchanged |
+| Grant | 3600 s, SA 7200 s, refresh at 80 % | unchanged |
+| MMTel | `+g.3gpp.icsi-ref=mmtel`, `+g.3gpp.smsip` retained | unchanged |
+| New | — | stale-401 classified by `last_completed_cseq`; no renewal starvation |
+
+## 3. Build / test
+- Host `build.sh` (Darwin, gcc/clang + ASan/UBSan): **`build+test OK`, exit 0**
+  (`/tmp/nuxel-build3.log`). `test_ims_dreg4_stale401` PASS normal + ASan.
+  `test_ims_sip_tr`, `test_ims_reg_peer`, `test_ims_sip`, `test_volte_auth`,
+  all `test_volte_call` scenarios PASS. SIPC5 fuzz 2×3000 iters, 0 crashes.
+- AArch64 (on-device, GCC 15.3.1, ALSA + Pulse + opencore AMR + vo-amrwbenc):
+  `nuxel-radiod` **BUILD_OK**, sha256 `7254711063a4a45410a90e90b7cef1c0c215f1b32871c93a4ae62f2ec3091b08`
+  (377 544 bytes). On-device `test_ims_dreg4_stale401`, `test_ims_sip_tr`,
+  `test_ims_reg_peer`, `test_ims_sip` all PASS.
+
+## 4. Gates
+```
+KNOWN_GOOD_REGISTRATION_COMPARISON = PASS (wire shape identical; live re-verified)
+REGISTRATION_REGRESSION_ROOT_CAUSE = IDENTIFIED (stale 401 vs renewal cadence; fixed)
+PRODUCTION_AARCH64_BUILD = PASS (D-REG-4 binary sha 72547110…)
+PRODUCTION_DEPLOYMENT = NOT DONE THIS RUN (deployed live 153a49036d1a unchanged)
+IMS_REGISTRATION_PHYSICAL = PASS (live; 0×480 since boot, refresh-sent→registered ×2)
+IMS_VOICE_CAPABILITY_PHYSICAL = PASS (MMTel + smsip on the wire; AP VoLTE-state truthful)
+NATIVE_SIP_DIALOG_ENGINE = PASS
+SDP_NEGOTIATION = PASS
+AMR_NB = PASS
+AMR_WB = PASS
+RTP_RTCP_MEDIA = PASS
+FULL_DUPLEX_AUDIO_PHYSICAL = PASS (non-recording proof; carrier path OWNER_TEST_PENDING)
+VOICE_BEARER_INTEGRATION = OWNER_TEST_PENDING
+NATIVE_CALL_MANAGER = PASS
+RADIO1_INTEGRATION = PASS
+PHONE_APPLICATION_PHYSICAL = PASS (launcher session up; opens via documented path)
+CONTACTS_INTEGRATION = PASS
+LTE_REGRESSION = PASS
+SMS_REGRESSION = PASS (physical submission not tested)
+REBOOT_PERSISTENCE = PASS (prior run; not re-tested this run)
+EMERGENCY_CALLS_PLACED = ZERO
+UNAUTHORIZED_CALLS_PLACED = ZERO
+READY_FOR_OWNER_TEST_CALL = TRUE (on the deployed 131d410d; D-REG-4 install pending)
+OUTGOING_VOLTE_PHYSICAL = OWNER_TEST_PENDING
+INCOMING_VOLTE_PHYSICAL = OWNER_TEST_PENDING
+BIDIRECTIONAL_CALL_AUDIO_PHYSICAL = OWNER_TEST_PENDING
+PHYSICAL_VOLTE_ACCEPTANCE = OWNER_TEST_PENDING
+```
+
+## 5. Rollback / next step
+- Current live deployment unchanged; existing rollbacks under `/var/lib/nuxel/` remain
+  authoritative.
+- D-REG-4 build is staged at `/root/nuxel-dreg4/` on the device (source + binary +
+  tests). To deploy: guard against a refresh in flight, install, restart
+  `nuxel-radiod`, confirm `401 → AKA → protected 200` and one `refresh-sent → 200`,
+  then one guarded normal reboot to confirm persistence.
+
+## 6. Remaining limitations (honest)
+- D-REG-4 not yet installed on the device; live binary is the prior verified build.
+- Carrier voice entitlement, QCI-1 dedicated bearer, echo cancellation/noise
+  suppression and true remote audio remain owner-test pending.
+- Physical SMS submission still not re-tested (no new SMS sent).

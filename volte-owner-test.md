@@ -186,3 +186,24 @@ recipient rings → bidirectional audio → hang up → incoming call. The agent
 calls, emitted no INVITE, sent no SMS. Emergency numbers remain refused locally.
 If anything fails, capture `journalctl -u nuxel-radiod` around the call (redacted diagnostics
 already emit `voice_call_state`, `sip_tr_rx`, bearer events) and report it.
+
+## Update — endgame run 2 (2026-11-29 ~00:55–01:45 CET, uncommitted D-REG-4 on `ba6edb4f`)
+
+**Live device unchanged in behavior, still ready.** The running radiod is the deployed
+`131d410d` binary (sha `153a49036d1a`); `GetImsStatus = registered /
+native-sip-200-ok`, `GetVoiceStatus = registered / volte=available`, 4 IPsec SAs.
+Since boot: **0** SIP 480s, 1×`401`→AKA, 3×`200`, two full `refresh-sent → registered`
+cycles (00:48 initial, 00:48 MMTel refresh, 01:48 natural refresh).
+
+**What changed this run:** a registration-lifecycle defect (**D-REG-4**) was finally
+reproduced and fixed — see `volte-final-endgame.md` §D-REG-4. It only bites when the
+P-CSCF retransmits its old 401 just before a refresh; the fix keeps the renewal
+cadence intact and ignores the stale challenge. It is built, host-tested on Darwin
+and natively on AArch64, and its regression test passes on both. It has **not** been
+installed on the device yet (deployment is deliberately left to a focused
+install-and-reboot step so an in-flight owner registration is never disturbed).
+
+**Before calling:** as above — `GetVoiceStatus` must show
+`"registration"="registered"`, `"volte"="available"`, then open **Phone**, pick a
+consenting contact, press **Call**. You place the call; never emergency numbers.
+No INVITE was emitted by the agent; emergency numbers remain refused locally.
