@@ -370,6 +370,9 @@ static bool media_open(struct cm *m, struct cm_call *c, const struct sdp_session
         }
     }
     enum rtp_media_codec ck = chosen.id == SDP_CODEC_AMR_WB ? RTP_CODEC_AMR_WB : RTP_CODEC_AMR_NB;
+    /* Match the audio backend's 20 ms frame size to the negotiated codec. */
+    if (E->ops.audio.set_codec)
+        E->ops.audio.set_codec(E->ops.audio_user, ck == RTP_CODEC_AMR_WB);
     struct rtp_media_ops rops;
     memset(&rops, 0, sizeof rops);
     rops.fd = fd;
@@ -380,6 +383,29 @@ static bool media_open(struct cm *m, struct cm_call *c, const struct sdp_session
     if (c->media) rtp_media_close(c->media);
     struct rtp_media *media = rtp_media_open(&rops, &local, &raddr, ck,
         ck == RTP_CODEC_AMR_WB ? 8u : 7u, chosen.pt, E->ops.audio_user);
+    /* Temporary diagnostic: distinguish "media opened" from "codec/socket
+     * refused" on the live call. */
+    {
+        char ra[64] = "";
+        inet_ntop(raddr.family, raddr.addr, ra, sizeof ra);
+        fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"cm_media_open\","
+                "\"ok\":%s,\"codec\":\"%s\",\"lport\":%u,\"fd\":%d,"
+                "\"raddr\":\"%s\",\"rport\":%u,\"pt\":%u}\n",
+                media ? "true" : "false",
+                ck == RTP_CODEC_AMR_WB ? "amr-wb" : "amr-nb", local.port, fd,
+                ra, raddr.port, (unsigned)chosen.pt);
+        if (getenv("NUXEL_SDP_DUMP")) {
+            char mport[16]; snprintf(mport, sizeof mport, "%u", remote->media_port);
+            const char *dn = remote->dir==SDP_SENDRECV?"sendrecv":remote->dir==SDP_SENDONLY?"sendonly":
+                             remote->dir==SDP_RECVONLY?"recvonly":remote->dir==SDP_INACTIVE?"inactive":"?";
+            fprintf(stderr, "SDPDUMP port=%s ncodecs=%u ptime=%u maxptime=%u dir=%s conn=%s/%s\n",
+                    mport, remote->ncodecs, remote->ptime, remote->maxptime, dn,
+                    remote->conn_type, remote->conn_addr);
+            for (unsigned i = 0; i < remote->ncodecs && i < 8; i++)
+                fprintf(stderr, "SDPDUMP codec[%u] pt=%u id=%d\n", i,
+                        remote->codecs[i].pt, (int)remote->codecs[i].id);
+        }
+    }
     if (!media) { close(fd); c->media_fd = -1; return false; }
     c->media = media;
     c->media_fd = fd;
@@ -444,6 +470,8 @@ static bool cm_on_sdp(void *user, unsigned handle, const char *sdp, size_t sdp_l
                     rops.fd = c->media_fd;
                     rops.pull_mic = E->ops.audio.pull_mic;
                     rops.push_speaker = E->ops.audio.push_speaker;
+                    if (E->ops.audio.set_codec)
+                        E->ops.audio.set_codec(E->ops.audio_user, ck == RTP_CODEC_AMR_WB);
                     c->media = rtp_media_open(&rops, &local, &raddr, ck, 7u,
                                               neg.chosen[0].pt, E->ops.audio_user);
                     if (!c->media) return false;

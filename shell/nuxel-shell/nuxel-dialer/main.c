@@ -26,6 +26,12 @@
 #include <string.h>
 #include "nuxel-phone-data.h"
 #include "nuxel-radio-client.h"
+#include "nuxel-topbar.h"
+
+/* Positional launch argument (see on_activate): `nuxel-dialer <number>`.
+ * Captured in main() because GtkApplication activate has no argc/argv. */
+static int g_argc;
+static char **g_argv;
 
 #define MAX_CONTACTS 4096
 #define MAX_SUGGEST 8
@@ -50,6 +56,7 @@ typedef struct {
     GtkWidget *recents_page;
     GtkWidget *contacts_page;
     GtkWidget *nav_bar;
+    NuxelTopBar *topbar;
     GtkWidget *nav_buttons[3];
     PhoneView active_tab;
     PhoneView last_tab;
@@ -628,6 +635,36 @@ refresh_call_view(NuxelPhone *p)
     else if (!strcmp(st, "ended")) label = "Call ended";
     else if (!strcmp(st, "failed")) label = "Call failed";
     gtk_label_set_text(GTK_LABEL(p->call_state), label);
+
+    /* The Home-style top bar carries the live call state next to the clock
+     * (the same pill Home draws), instead of a second in-app bar. */
+    if (p->topbar) {
+        char pill[96];
+        if (is_live_state(st)) {
+            char dur[16] = "";
+            if (active && p->active_since > 0) {
+                gint64 secs = (g_get_monotonic_time() - p->active_since) / G_USEC_PER_SEC;
+                if (secs < 0) secs = 0;
+                if (secs >= 3600)
+                    snprintf(dur, sizeof dur, " %lld:%02lld:%02lld",
+                             (long long)(secs / 3600), (long long)((secs % 3600) / 60),
+                             (long long)(secs % 60));
+                else
+                    snprintf(dur, sizeof dur, " %lld:%02lld",
+                             (long long)(secs / 60), (long long)(secs % 60));
+            }
+            const char *short_label = !strcmp(st, "active") ? "Connected"
+                                     : !strcmp(st, "held") ? "On hold"
+                                     : !strcmp(st, "ringing") ? "Ringing"
+                                     : !strcmp(st, "incoming") ? "Incoming"
+                                     : "Calling";
+            snprintf(pill, sizeof pill, "%s%s \u00b7 %s", short_label, dur,
+                     p->speaker ? "speaker" : "earpiece");
+            nuxel_topbar_set_call(p->topbar, pill, st);
+        } else {
+            nuxel_topbar_set_call(p->topbar, NULL, NULL);
+        }
+    }
 
     char route_label[64];
     if (p->held)
@@ -1370,19 +1407,22 @@ digit_button(NuxelPhone *p, const char *digit, const char *letters)
     return button;
 }
 
+/* OWNER REPORT (2026-11-29): Phone drew its own per-tab title row ("Keypad",
+ * "Recents", ...) under the system bar - the "second top bar" with other
+ * icons.  The whole app now sits under ONE Home-style bar (nuxel-topbar), so
+ * each page starts directly with its content and keeps only the small network
+ * status line (no second title). */
 static GtkWidget *
 page_head(const char *title, GtkWidget **sub_out)
 {
+    (void)title;
     GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_add_css_class(head, "phone-head");
-    GtkWidget *t = gtk_label_new(title);
-    gtk_widget_add_css_class(t, "phone-title");
-    gtk_label_set_xalign(GTK_LABEL(t), 0.0);
-    gtk_widget_set_hexpand(t, TRUE);
-    gtk_box_append(GTK_BOX(head), t);
     if (sub_out) {
         GtkWidget *sub = gtk_label_new("Radio1 \u00b7 status pending");
         gtk_widget_add_css_class(sub, "dim");
+        gtk_widget_set_margin_start(sub, 18);
+        gtk_widget_set_margin_top(sub, 4);
         gtk_box_append(GTK_BOX(head), sub);
         *sub_out = sub;
     }
@@ -1477,12 +1517,6 @@ build_keypad(NuxelPhone *p)
     gtk_label_set_justify(GTK_LABEL(p->capability_label), GTK_JUSTIFY_CENTER);
     gtk_box_append(GTK_BOX(page), p->capability_label);
 
-    GtkWidget *recent_title = gtk_label_new("Recent calls");
-    gtk_widget_add_css_class(recent_title, "phone-title");
-    gtk_label_set_xalign(GTK_LABEL(recent_title), 0.0);
-    gtk_widget_set_margin_start(recent_title, 18);
-    gtk_widget_set_margin_top(recent_title, 6);
-    gtk_box_append(GTK_BOX(page), recent_title);
     p->recents_box = gtk_scrolled_window_new();
     gtk_widget_set_vexpand(p->recents_box, TRUE);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(p->recents_box),
@@ -1600,13 +1634,8 @@ build_call_page(NuxelPhone *p)
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(page, "phone-page");
 
-    GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk_widget_add_css_class(head, "phone-head");
-    GtkWidget *t = gtk_label_new("Call");
-    gtk_widget_add_css_class(t, "phone-title");
-    gtk_box_append(GTK_BOX(head), t);
-    gtk_box_append(GTK_BOX(page), head);
-
+    /* No in-page "Call" title row: the Home top bar is the only bar, and the
+     * live call pill appears there.  The peer name is the page's heading. */
     p->call_peer = gtk_label_new("");
     gtk_widget_add_css_class(p->call_peer, "phone-peer");
     gtk_widget_set_halign(p->call_peer, GTK_ALIGN_CENTER);
@@ -1807,7 +1836,9 @@ on_activate(GtkApplication *app, gpointer user)
     g_object_set_data_full(G_OBJECT(app), "phone", p, g_free);
 
     p->css = gtk_css_provider_new();
-    gtk_css_provider_load_from_string(p->css, PHONE_CSS);
+    gchar *phone_css = g_strconcat(PHONE_CSS, "\n", nuxel_topbar_css(), NULL);
+    gtk_css_provider_load_from_string(p->css, phone_css);
+    g_free(phone_css);
     gtk_style_context_add_provider_for_display(gdk_display_get_default(),
         GTK_STYLE_PROVIDER(p->css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     adw_style_manager_set_color_scheme(adw_style_manager_get_default(),
@@ -1834,6 +1865,10 @@ on_activate(GtkApplication *app, gpointer user)
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(root, "phone-root");
     gtk_widget_set_vexpand(p->stack, TRUE);
+    /* The ONE Home-style top bar (clock + signal + Wi-Fi arcs + battery), with
+     * the live call pill; no per-tab title row beneath it. */
+    p->topbar = nuxel_topbar_new(TRUE);
+    gtk_box_append(GTK_BOX(root), p->topbar->root);
     gtk_box_append(GTK_BOX(root), p->stack);
     gtk_box_append(GTK_BOX(root), build_nav_bar(p));
     adw_application_window_set_content(ADW_APPLICATION_WINDOW(p->window), root);
@@ -1852,6 +1887,11 @@ on_activate(GtkApplication *app, gpointer user)
     select_tab_style(p);
 
     nuxel_radio_connect(&p->radio, "org.nuxel.Dialer", on_radio_changed, p);
+    /* Speaker is the device default (no working earpiece receiver); show it
+     * immediately so the top-bar pill and the call page agree before the
+     * first radio status arrives. */
+    p->speaker = TRUE;
+    present_speaker(p);
     p->poll_source = g_timeout_add_seconds(2, on_poll, p);
     /* The radio client rebuilds its proxies on its own bounded schedule; the
      * call button is therefore always usable (start_dial refuses only on a
@@ -1874,7 +1914,21 @@ on_activate(GtkApplication *app, gpointer user)
      * for the first confirmed status, exactly like an owner who just opened
      * the app would.  Still never calls an emergency number. */
     g_free(p->auto_dial);
-    p->auto_dial = g_strdup(g_getenv("NUXEL_PHONE_DIAL"));
+    /* The visible-call hook is normally requested through the environment.  A
+     * detached launcher can drop the environment (setpriv/su), so also accept
+     * the number as a positional argument: `nuxel-dialer 1200`.  Both go
+     * through auto_dial_tick -> the real Call button; emergency numbers are
+     * refused identically below. */
+    {
+        const char *argnum = NULL;
+        for (int i = 1; i < g_argc; i++) {
+            if (g_argv[i] && (g_ascii_isdigit(g_argv[i][0]) || g_argv[i][0] == '+')) {
+                argnum = g_argv[i];
+                break;
+            }
+        }
+        p->auto_dial = g_strdup(argnum && *argnum ? argnum : g_getenv("NUXEL_PHONE_DIAL"));
+    }
     if (p->auto_dial && *p->auto_dial && is_emergency(p->auto_dial)) {
         g_clear_pointer(&p->auto_dial, g_free);
     }
@@ -1896,9 +1950,24 @@ int nuxel_phone_is_emergency(const char *number) { return is_emergency(number) ?
 int nuxel_phone_ui_probe_main(int argc, char **argv);
 #endif
 
+/* Command-line: accept an optional dial number, then normal activation. */
+static int
+on_command_line(GtkApplication *app, GApplicationCommandLine *cmdline, gpointer user)
+{
+    int argc = 0;
+    char **argv = g_application_command_line_get_arguments(cmdline, &argc);
+    g_argc = argc;
+    g_argv = argv;
+    g_application_activate(G_APPLICATION(app));
+    g_strfreev(argv);
+    return 0;
+}
+
 int
 main(int argc, char *argv[])
 {
+    g_argc = argc;
+    g_argv = argv;
 #ifdef NUXEL_PHONE_UI_PROBE
     if (getenv("NUXEL_PHONE_UI_PROBE")) return nuxel_phone_ui_probe_main(argc, argv);
 #endif
@@ -1908,10 +1977,14 @@ main(int argc, char *argv[])
      * launch with the same application id now activates the existing window
      * over D-Bus; G_APPLICATION_NON_UNIQUE remains available via
      * NUXEL_PHONE_MULTI=1 for the offline UI probe. */
-    GApplicationFlags flags = g_getenv("NUXEL_PHONE_MULTI")
-        ? G_APPLICATION_NON_UNIQUE : G_APPLICATION_DEFAULT_FLAGS;
+    /* HANDLES_COMMAND_LINE: the optional positional number is an argument,
+     * NOT a file (without this GIO aborts with "application can not open
+     * files" before on_activate and the window never appears). */
+    GApplicationFlags flags = G_APPLICATION_HANDLES_COMMAND_LINE;
+    if (g_getenv("NUXEL_PHONE_MULTI")) flags |= G_APPLICATION_NON_UNIQUE;
     GtkApplication *app = gtk_application_new("org.nuxel.Dialer", flags);
     g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);
+    g_signal_connect(app, "command-line", G_CALLBACK(on_command_line), NULL);
     int status = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
     return status;

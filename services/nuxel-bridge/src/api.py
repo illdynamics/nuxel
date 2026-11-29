@@ -885,7 +885,12 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             )
             return None
 
-    def _send_storage_file(self, path):
+    _ALLOWED_MIME_HINTS = {
+        'audio/wav': 'audio/wav', 'audio/wave': 'audio/wav',
+        'audio/x-wav': 'audio/wav', 'audio/vnd.wave': 'audio/wav',
+    }
+
+    def _send_storage_file(self, path, mime_hint=None):
         """Stream a real file from the user's home with HTTP Range support.
 
         Gallery uses this for thumbnails and video playback.  It is loopback-only
@@ -896,7 +901,15 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             store = self._app_store()
             target = store.storage_media_file(path)
             size = target.stat().st_size
-            mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+            guessed = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+            mime = guessed
+            # A caller may only override a WAV alias for an actual RIFF/WAVE
+            # file (never a type for any other format): keeps the endpoint a
+            # fixed, closed set of content types.
+            hint = (mime_hint or '').strip().lower()
+            if hint in self._ALLOWED_MIME_HINTS and guessed in (
+                    'audio/vnd.wave', 'audio/x-wav', 'audio/wav', 'audio/wave'):
+                mime = self._ALLOWED_MIME_HINTS[hint]
             start, end = 0, size - 1
             status = 200
             rng = self.headers.get('Range') if hasattr(self, 'headers') else None
@@ -2911,7 +2924,12 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             # /api/v1/media/file is the stable, public-by-token URL media
             # elements use (the path is a home-relative media path resolved by
             # the same traversal-safe store used for thumbnails/Gallery).
-            self._send_storage_file(parse_qs(parsed.query).get('path', [''])[0])
+            # An explicit `mime=audio/wav` lets callers request the widely
+            # accepted audio/wav alias for RIFF/WAVE instead of the RFC 2361
+            # audio/vnd.wave, which some WebKit builds refuse in <audio>.
+            self._send_storage_file(
+                parse_qs(parsed.query).get('path', [''])[0],
+                mime_hint=parse_qs(parsed.query).get('mime', [''])[0])
 
         elif path == '/api/v1/storage/thumbnail':
             self._send_storage_thumbnail(parse_qs(parsed.query).get('path', [''])[0])

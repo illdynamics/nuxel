@@ -293,6 +293,44 @@ static bool policy(struct ims_security *s,unsigned i,bool add)
     memcpy(&t.id.daddr,f.dst,s->family==AF_INET6?16:4);memcpy(&t.saddr,f.src,s->family==AF_INET6?16:4);
     return attr(&r,XFRMA_TMPL,&t,sizeof t) && exchange(&r);
 }
+/* Drop SIP (ESP dport 6000/5060) SAs left by a previous radiod instance,
+ * leaving the P-CSCF registration SA (dport 33029) untouched.  A service
+ * restart does not tear these down, so the next install's NLM_F_EXCL add
+ * collides (EEXIST/EESIST) and registration wedges in "failed".  Uses the
+ * read-only dump from `ip -o xfrm state` (dst/spi per line). */
+int ims_security_flush_stale_sip(void);
+int ims_security_flush_stale_sip(void)
+{
+    FILE *fp = popen("ip -6 -o xfrm state 2>/dev/null", "r");
+    if (!fp) return 0;
+    char line[512];
+    int removed = 0;
+    while (fgets(line, sizeof line, fp)) {
+        if (!strstr(line, "proto esp")) continue;
+        /* Only the media/SIP-port SAs; never the registration SA (33029). */
+        char *dport = strstr(line, "dport 6000");
+        if (!dport) dport = strstr(line, "dport 5060");
+        char *sport = strstr(line, "sport 6000");
+        if (!sport) sport = strstr(line, "sport 5060");
+        if (!dport && !sport) continue;
+        if (strstr(line, "33029")) continue;
+        char *dst = strstr(line, "dst ");
+        char *spi = strstr(line, "spi ");
+        if (!dst || !spi) continue;
+        char daddr[64] = "", spi_v[32] = "";
+        sscanf(dst + 4, "%63s", daddr);
+        sscanf(spi + 4, "%31s", spi_v);
+        if (!daddr[0] || !spi_v[0]) continue;
+        char cmd[256];
+        snprintf(cmd, sizeof cmd,
+                 "ip -6 xfrm state delete dst %s proto esp spi %s >/dev/null 2>&1",
+                 daddr, spi_v);
+        if (system(cmd) == 0) removed++;
+    }
+    pclose(fp);
+    return removed;
+}
+
 void ims_security_clear(struct ims_security *s)
 {
     if(!s)return;
@@ -300,10 +338,36 @@ void ims_security_clear(struct ims_security *s)
     while(s->states)sa(s,--s->states,NULL,NULL,false);
     s->active=false;
 }
+/* Remove any user-space leftover with these identities.  A daemon restart does
+ * not tear down the SAs the previous instance installed, so the new instance's
+ * NLM_F_EXCL add hits EEXIST/EESIST and registration wedges in "failed" until
+ * someone flushes by hand.  Deleting first (ignoring "not found") makes the
+ * install idempotent across restarts. */
+static void sa_del_quiet(struct ims_security *s, unsigned i)
+{
+    struct request r={0};struct flow f=flow(s,i);size_t n=s->family==AF_INET6?16:4;
+    struct xfrm_usersa_id *v=(void *)r.data;
+    r.h.nlmsg_type=XFRM_MSG_DELSA;r.h.nlmsg_len=NLMSG_LENGTH(sizeof *v);
+    memcpy(&v->daddr,f.dst,n);v->spi=htonl(f.spi);v->family=s->family;v->proto=IPPROTO_ESP;
+    (void)exchange(&r);
+}
+static void policy_del_quiet(struct ims_security *s, unsigned i)
+{
+    struct request r={0};struct flow f=flow(s,i);
+    struct xfrm_userpolicy_id *v=(void *)r.data;
+    r.h.nlmsg_type=XFRM_MSG_DELPOLICY;r.h.nlmsg_len=NLMSG_LENGTH(sizeof *v);
+    selector(&v->sel,s,f);v->dir=f.in?XFRM_POLICY_IN:XFRM_POLICY_OUT;
+    (void)exchange(&r);
+}
 bool ims_security_install(struct ims_security *s,const uint8_t ck[16],const uint8_t ik[16])
 {
     if(!s || !ck || !ik || s->active || (s->family!=AF_INET && s->family!=AF_INET6))return false;
     if(!s->sa_lifetime_s){ ims_security_set_reg_lifetime(s,3600); }
+    /* Idempotent install: clear same-identity leftovers first (policies before
+     * states, the reverse of add), so NLM_F_EXCL never collides with a prior
+     * instance's SAs. */
+    for(unsigned i=0;i<4;i++) policy_del_quiet(s,i);
+    for(unsigned i=0;i<4;i++) sa_del_quiet(s,i);
     for(unsigned i=0;i<4;i++) { if(!sa(s,i,ck,ik,true))goto fail;s->states++; }
     for(unsigned i=0;i<4;i++) { if(!policy(s,i,true))goto fail;s->policies++; }
     s->active=true;

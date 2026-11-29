@@ -463,9 +463,24 @@
     }
     return 0;
   }
+  /* The endpoint serves WAV as audio/vnd.wave (RFC 2361).  Some WebKit builds
+   * refuse audio/vnd.wave for an <audio> element and report a generic
+   * "format not supported" (code 4) even for a valid RIFF/WAVE file; the
+   * widely accepted alias is audio/wav, which the recorder now requests
+   * explicitly.  (Owner: recordings "unable to play that format".) */
   function mediaUrl(rec) {
     var logical = rec.logicalPath || logicalLocation(rec.path || '');
-    return '/api/v1/media/file?path=' + encodeURIComponent(logical);
+    return '/api/v1/media/file?path=' + encodeURIComponent(logical) + '&mime=audio%2Fwav';
+  }
+  function recordingFormat(rec) {
+    var path = String((rec && (rec.logicalPath || rec.path || rec.fileName)) || '').toLowerCase();
+    var ext = (path.match(/\.([a-z0-9]+)(?:$|\?)/) || [])[1] || '';
+    if (ext === 'wav' || ext === 'wave') return 'wav';
+    if (ext === 'webm') return 'webm';
+    if (ext === 'ogg' || ext === 'oga' || ext === 'opus') return 'ogg';
+    if (ext === 'm4a' || ext === 'mp4' || ext === 'aac') return 'mp4';
+    if (ext === 'mp3') return 'mp3';
+    return rec && rec.mime ? String(rec.mime).split('/').pop().split(';')[0] : 'unknown';
   }
 
   function waveformFor(rec, canvas) {
@@ -499,6 +514,23 @@
     playing = null;
   }
 
+  /* A recording that failed the disk write keeps its bytes under
+   * localStorage[REC_KEY + ':data:' + id] as base64 WAV.  Render it to an
+   * object URL so it is STILL playable (owner: recordings must play). */
+  function sessionAudioUrl(rec) {
+    try {
+      var b64 = localStorage.getItem(REC_KEY + ':data:' + rec.id);
+      if (!b64) return null;
+      var bin = atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var blob = new Blob([bytes], { type: 'audio/wav' });
+      if (rec.__sessionUrl) URL.revokeObjectURL(rec.__sessionUrl);
+      rec.__sessionUrl = URL.createObjectURL(blob);
+      return rec.__sessionUrl;
+    } catch (e) { return null; }
+  }
+
   function playRecording(rec, card, wave, button, progressEl) {
     if (playing && playing.rec === rec) {
       if (playing.audio.paused) { playing.audio.play(); button.textContent = 'Pause'; }
@@ -508,7 +540,8 @@
     stopPlayback();
     var audio = new Audio();
     audio.preload = 'auto';
-    audio.src = mediaUrl(rec);
+    var sessionUrl = sessionAudioUrl(rec);
+    audio.src = sessionUrl || mediaUrl(rec);
     var raf = null;
     var tick = function () {
       var dur = audio.duration || wavDuration(rec) || 1;
@@ -520,7 +553,34 @@
     var onErr = function () {
       var code = audio.error && audio.error.code;
       var why = code === 1 ? 'playback aborted' : code === 2 ? 'network error' : code === 3 ? 'decode error' : code === 4 ? 'format not supported' : 'unknown error';
-      toast('Cannot play "' + rec.name + '": ' + why + '. The file is kept untouched.');
+      var fmt = recordingFormat(rec);
+      /* One bounded recovery: if the object-URL/session copy was tried and a
+       * valid on-disk file exists, retry the exact served WAV once by
+       * re-fetching it as a Blob (this also covers a transient stream
+       * error).  Otherwise report the real reason and the format. */
+      if (code !== 1 && !rec.__retriedBlob && !sessionUrl) {
+        rec.__retriedBlob = true;
+        fetch(mediaUrl(rec)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+          .then(function (blob) {
+            var ct = blob.type || '';
+            if (!/wav|wave|audio/.test(ct) && blob.size < 44) throw new Error('empty body');
+            var url = URL.createObjectURL(new Blob([blob], { type: 'audio/wav' }));
+            audio.src = url;
+            audio.load();
+            audio.play().catch(function () {});
+          })
+          .catch(function (e) {
+            toast('Cannot play "' + (rec.name || 'recording') + '": ' + (e && e.message || why) +
+                  ' (' + fmt + '). The file is kept untouched.');
+            stopPlayback();
+          });
+        return;
+      }
+      toast('Cannot play "' + (rec.name || 'recording') + '": ' + why +
+            ' (' + fmt + '). The file is kept untouched.');
+      if (code === 4 && fmt === 'webm') {
+        toast('This is a legacy WebM/Opus recording; WebKit on this device has no Opus decoder. Re-record it as WAV.');
+      }
       stopPlayback();
     };
     var onEnd = function () {
@@ -612,6 +672,12 @@
       controls.appendChild(rename);
       controls.appendChild(del);
 
+      var rfmt = recordingFormat(r);
+      if (rfmt === 'webm') {
+        play.disabled = true;
+        play.title = 'Legacy WebM/Opus recording - this device cannot decode it. Re-record as WAV.';
+        play.textContent = 'Unsupported';
+      }
       play.addEventListener('click', function () { playRecording(r, li, wave, play, progress); });
       rename.addEventListener('click', function () {
         var next = window.prompt('Rename recording', r.name || r.fileName || 'Recording');

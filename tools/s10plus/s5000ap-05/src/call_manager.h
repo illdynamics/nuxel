@@ -91,6 +91,10 @@ struct cm_audio_ops {
      * PCM and accept one 20 ms of speaker PCM. */
     bool (*pull_mic)(void *user, int16_t *pcm, size_t samples);
     void (*push_speaker)(void *user, const int16_t *pcm, size_t samples);
+    /* Tell the audio backend the negotiated RTP frame size: true = AMR-WB
+     * (320 samples/20 ms), false = AMR-NB (160). Without this the mic pull is
+     * rejected for a WB-negotiated call and the call carries no audio. */
+    void (*set_codec)(void *user, bool is_wb);
     /* Media transport bound to the IMS PDN. Returns fd <0 on failure. */
     int  (*open_media_fd)(void *user, const struct rtp_addr *local, const char *ifname);
 };

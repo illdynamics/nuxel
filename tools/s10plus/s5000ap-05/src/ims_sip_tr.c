@@ -515,8 +515,20 @@ static bool sip_tr_restart_fresh(struct ims_sip_tr *t)
 bool ims_sip_tr_start(struct ims_sip_tr *t)
 {
     if (!t || t->phase != IMS_SIP_TR_IDLE) return false;
-    /* A carried-over hold must still be respected: never send early. */
-    if (t->next_action_ms) return false;
+    /* A carried-over hold must still be respected: never send early.  It is an
+     * ABSOLUTE monotonic deadline, so once it has elapsed the hold is cleared
+     * here exactly as ims_sip_tr_tick() does; otherwise a hold carried into an
+     * IDLE transport (radiod's re-open path with prev==&t after the bearer
+     * returned) would refuse every REGISTER forever because only the tick
+     * (which - having failed to start - never advances the phase) cleared it. */
+    if (t->next_action_ms) {
+        if (t->now_ms && t->now_ms >= t->next_action_ms) {
+            t->next_action_ms = 0;
+            t->retry_waits = 0;
+        } else {
+            return false;
+        }
+    }
     if (!send_register(t, false)) return false;
     t->phase = (t->cfg.security_first && t->cfg.sec_offer && *t->cfg.sec_offer)
                    ? IMS_SIP_TR_SECURE_REGISTER_SENT : IMS_SIP_TR_REGISTER_SENT;
@@ -1012,7 +1024,11 @@ enum ims_sip_tr_phase ims_sip_tr_tick(struct ims_sip_tr *t, uint64_t now_ms, boo
      * deadline below, which also carries the retry counter. */
     if (t->next_action_ms && t->phase != IMS_SIP_TR_RETRY_WAIT) {
         if (now_ms < t->next_action_ms) return t->phase;
-        t->next_action_ms = 0;   /* hold elapsed: a fresh REGISTER is permitted */
+        /* Hold elapsed: a fresh REGISTER is permitted.  Clear the retry
+         * counter too, so a transport that was already at the retry budget
+         * gets a genuine attempt instead of failing closed immediately. */
+        t->next_action_ms = 0;
+        t->retry_waits = 0;
     }
     switch (t->phase) {
     case IMS_SIP_TR_IDLE:

@@ -1193,8 +1193,15 @@ class NuxelHome {
         }, 30000).then((res) => {
             if (generation !== null && generation !== this.appGeneration) return;
             if (!res || res.success !== true) {
-                const err = new Error((res && (res.error || res.detail)) || 'launch refused');
+                /* OWNER REPORT (2026-11-29): "not native or unknown" when
+                 * opening Phone/Messages.  The bridge answers the actionable
+                 * reason in `detail` (e.g. session_locked, native_binary_missing,
+                 * not_native_or_unknown); the old message used `error` first,
+                 * which is a bare machine code, and dropped `detail` when it
+                 * was present.  Show the human detail, keep the code. */
+                const err = new Error((res && (res.detail || res.error)) || 'launch refused');
                 err.detail = (res && res.detail) || null;
+                err.code = (res && res.error) || null;
                 throw err;
             }
             if (this.appSession.app && this.appSession.app.id !== app.id) return;
@@ -1207,14 +1214,43 @@ class NuxelHome {
             if (generation !== null && generation !== this.appGeneration) return;
             console.error('[Nuxel] native launch failed:', error);
             if (this.appSession.app && this.appSession.app.id !== app.id) return;
-            this._setAppState('FAILED', app, null);
-            const detail = error && (error.detail || error.message);
-            const toast = document.createElement('div');
-            toast.className = 'toast';
-            toast.textContent = detail ? `${app.name}: ${detail}` : `Could not open ${app.name}`;
-            document.body.appendChild(toast);
-            setTimeout(() => toast.remove(), 4000);
+            const code = (error && error.code) || '';
+            // A stale/closed session bus or a bridge restart is transient: the
+            // app is installed and launchable, so retry ONCE after the bridge
+            // has re-armed instead of leaving a permanent FAILED toast (the
+            // "Phone now says not native or unknown" report on a fresh boot).
+            const transient = /upstream|closed|timeout|session_locked|busy|reconnect|unavailable/i.test(code + ' ' + String((error && error.message) || ''));
+            if (transient && !(error && error.__nuxelRetried)) {
+                this._inputTrace('launch:retry app=' + app.id + ' code=' + code);
+                const retryErr = error;
+                return setTimeout(() => {
+                    if (generation !== null && generation !== this.appGeneration) return;
+                    if (this.appSession.app && this.appSession.app.id !== app.id) return;
+                    this._setAppState('LAUNCHING', app, null);
+                    this._execNativeLaunch(app, target, generation).catch((e2) => {
+                        if (e2) { e2.__nuxelRetried = true; }
+                        // Re-enter this handler once with the retried error.
+                        if (this.appSession.app && this.appSession.app.id === app.id)
+                            this._nativeLaunchFailed(app, e2 || retryErr, generation);
+                    });
+                }, 900);
+            }
+            this._nativeLaunchFailed(app, error, generation);
         });
+    }
+
+    _nativeLaunchFailed(app, error, generation) {
+        if (generation !== null && generation !== this.appGeneration) return;
+        if (this.appSession.app && this.appSession.app.id !== app.id) return;
+        this._setAppState('FAILED', app, null);
+        const detail = error && (error.detail || error.message);
+        const toast = document.createElement('div');
+        toast.className = 'toast native-launch-failed';
+        toast.textContent = detail ? `${app.name}: ${detail}` : `Could not open ${app.name}`;
+        toast.addEventListener('click', () => toast.remove());
+        document.body.appendChild(toast);
+        // Always clear: a stuck toast sat over Home until an app was launched.
+        setTimeout(() => toast.remove(), 5000);
     }
 
     _httpBridge(method, path, body, timeoutMs) {

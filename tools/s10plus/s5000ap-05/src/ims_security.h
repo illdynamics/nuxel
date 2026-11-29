@@ -46,6 +46,8 @@ bool ims_security_negotiate(struct ims_security *s,const char *client,const char
  * unset lifetime falls back to 7200s. */
 void ims_security_set_reg_lifetime(struct ims_security *s, uint32_t seconds);
 bool ims_security_install(struct ims_security *s,const uint8_t ck[16],const uint8_t ik[16]);
+/* Start-up cleanup of SIP-port ESP SAs left by a previous instance. */
+int ims_security_flush_stale_sip(void);
 void ims_security_clear(struct ims_security *s);
 /* Pure selector view (no netlink): flow 0/1 inbound, 2/3 outbound. Lets the
  * RFC 3329 / TS 33.203 endpoint model be unit-tested directly. */

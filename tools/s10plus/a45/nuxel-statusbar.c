@@ -452,20 +452,24 @@ static void draw_wifi(cairo_t *cr, double cx, double cy, int arcs) {
     arcs = 1;   /* connected but the quality measurement is unavailable */
   }
   if (arcs > 4) arcs = 4;
-  /* Four nested arcs (weakest to strongest) matching the Home arcs, with the
-   * number of bright arcs carrying the measured signal quality. */
-  const double radii[4] = {4.0, 6.4, 8.8, 11.2};
+  /* Four nested TOP arcs (the wifi fan) with the number of bright arcs
+   * carrying the measured signal quality.  The origin is at the BOTTOM of the
+   * glyph so radii fit the 16 px cell (owner report: the old radii up to 11.2
+   * anchored at cy+5 rendered as bottom arcs / a bowl and read as a second
+   * signal-bar icon, disagreeing with the Home DOM arcs). */
+  const double radii[4] = {3.4, 5.6, 7.8, 10.0};
+  const double arc_cy = cy + 4.0;
   for (int i = 3; i >= 0; i--) {
     int lit = i < arcs;
-    if (lit) cairo_set_line_width(cr, 2.2);
-    else     cairo_set_line_width(cr, 1.6);
+    if (lit) cairo_set_line_width(cr, 2.0);
+    else     cairo_set_line_width(cr, 1.5);
     if (lit) cairo_set_source_rgba(cr, 116.0 / 255.0, 230.0 / 255.0, 160.0 / 255.0, 1.0);
     else     cairo_set_source_rgba(cr, 0.93, 0.97, 1.0, 0.28);
-    cairo_arc(cr, cx, cy + 5.0, radii[i], M_PI * 1.20, M_PI * 1.80);
+    cairo_arc(cr, cx, arc_cy, radii[i], M_PI * 1.22, M_PI * 1.78);
     cairo_stroke(cr);
   }
   cairo_set_source_rgba(cr, 116.0 / 255.0, 230.0 / 255.0, 160.0 / 255.0, 1.0);
-  cairo_arc(cr, cx, cy + 5.0, 1.7, 0, 2 * M_PI);
+  cairo_arc(cr, cx, arc_cy, 1.5, 0, 2 * M_PI);
   cairo_fill(cr);
 }
 

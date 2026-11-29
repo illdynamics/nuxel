@@ -245,6 +245,43 @@ int main(void)
         ims_sip_tr_close(&a);
     }
 
+    /* 8b. REGRESSION (radiod post-reboot wedge): a hold carried into an IDLE
+     * transport whose deadline has ELAPSED must permit a fresh REGISTER.
+     * Observed live: after IMS registered, a brief bearer loss re-opened the
+     * transport (prev==&t) while a hold was carried, leaving phase==IDLE and
+     * next_action_ms set. ims_sip_tr_start() then refused every REGISTER and
+     * the tick (phase IDLE, already using start()) never sent one - VoLTE
+     * stayed "unavailable" until a manual restart. */
+    {
+        struct ims_sip_tr w;
+        struct ims_sip_tr_cfg cfg = {
+            .impu="sip:u@ims.mnc008.mcc204.3gppnetwork.org",
+            .impi="u@ims.mnc008.mcc204.3gppnetwork.org",
+            .pcscf="2001:db8::1", .local_ip="2001:db8::2",
+            .port=5062, .pcscf_port=5060, .sec_offer=NULL };
+        const struct ims_sip_tr_io io = { .send=fake_send, .recv=NULL };
+        assert(ims_sip_tr_open(&w, &cfg, &io, NULL, NULL));
+        /* Simulate the carried hold with the deadline already in the past
+         * (a monotonic value that elapsed while the bearer was down). */
+        w.next_action_ms = 5000;
+        w.retry_waits = 3;
+        assert(w.phase == IMS_SIP_TR_IDLE);
+        assert(ims_sip_tr_tick(&w, 6000, true) == IMS_SIP_TR_REGISTER_SENT);
+        assert(w.next_action_ms == 0 && w.retry_waits == 0);
+        reset_capture();
+        /* start() with an ELAPSED carried hold (now_ms set by the caller's
+         * tick - radiod re-seeds this after re-opening the transport). */
+        assert(ims_sip_tr_open(&w, &cfg, &io, NULL, &w));
+        w.next_action_ms = 5000;
+        w.retry_waits = 8;
+        w.now_ms = 6000;
+        assert(ims_sip_tr_start(&w));
+        assert(send_called);
+        assert(w.phase == IMS_SIP_TR_REGISTER_SENT);
+        assert(w.next_action_ms == 0 && w.retry_waits == 0);
+        ims_sip_tr_close(&w);
+    }
+
     /* 9. RFC 3329: a 401 carrying Security-Server must be captured and the
      * authenticated REGISTER must echo it in Security-Verify so the P-CSCF
      * can confirm the negotiated IPsec SAs. */

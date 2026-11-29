@@ -98,7 +98,9 @@ if gtk4_dep.found() and adwaita_dep.found()
     app_includes = []
     if app_name == 'nuxel-dialer' or app_name == 'nuxel-contacts' or app_name == 'nuxel-messages'
       app_sources += 'nuxel-phone-data/nuxel-phone-data.c'
+      app_sources += 'nuxel-common/nuxel-topbar.c'
       app_includes += include_directories('nuxel-phone-data')
+      app_includes += include_directories('nuxel-common')
     endif
     # Messages and Dialer reach the native SMS/voice backend through the
     # Radio1 client (nl.nuxel.Radio1 / nl.nuxel.Radio1Bridge); it is shared C11

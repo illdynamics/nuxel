@@ -330,7 +330,16 @@ static void rtp_send_packet(struct rtp_media *s, const uint8_t *amr, size_t amr_
 
 static void tx_tick(struct rtp_media *s, uint64_t now)
 {
-    if (!s->running || !s->direction_send || s->hold) return;
+    if (!s->running || !s->direction_send || s->hold) {
+        static uint64_t diag_next;
+        if (now >= diag_next) {
+            diag_next = now + 1000;
+            fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"tx_gate\","
+                    "\"running\":%d,\"send\":%d,\"hold\":%d}\n",
+                    s->running, s->direction_send, s->hold);
+        }
+        return;
+    }
     /* Emit one 20 ms frame per elapsed ptime; a late wake-up sends at most
      * four frames to catch up, then re-bases the deadline. */
     if (!s->tx_deadline_ms) s->tx_deadline_ms = now;
@@ -341,11 +350,19 @@ static void tx_tick(struct rtp_media *s, uint64_t now)
         if (s->mute || !s->ops.pull_mic) {
             memset(pcm, 0, samples * sizeof pcm[0]);
         } else if (!s->ops.pull_mic(s->user, pcm, samples)) {
+            static uint64_t d2;
+            if (now >= d2) { d2 = now + 1000;
+                fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"tx_pullmic_fail\"}\n"); }
             break;
         }
         uint8_t frame[AMR_WB_FRAME_BYTES];
         size_t flen = 0;
-        if (!amr_enc_frame(s->enc, pcm, frame, sizeof frame, &flen)) break;
+        if (!amr_enc_frame(s->enc, pcm, frame, sizeof frame, &flen)) {
+            static uint64_t d3;
+            if (now >= d3) { d3 = now + 1000;
+                fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"tx_enc_fail\",\"enc\":%d}\n", s->enc != NULL); }
+            break;
+        }
         rtp_send_packet(s, frame, flen, frames == 0);
         frames++;
         s->tx_deadline_ms += RTP_PTIME_MS;

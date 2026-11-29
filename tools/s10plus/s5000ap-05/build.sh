@@ -51,7 +51,7 @@ $CC "${CFLAGS[@]}" -Isrc -o test_ims_service tests/test_ims_service.c src/ims_se
 VOICE_CFLAGS=(-DNUXEL_AMR_STUB -D_GNU_SOURCE)
 $CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -o test_ims_voice tests/test_ims_voice.c src/ims_sip.c src/nv_items.c src/sdp.c src/amr_codec.c
 $CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_volte_call tests/test_volte_call.c tests/volte_peer.c src/call_manager.c src/ims_dialog.c src/rtp_media.c src/sdp.c src/amr_codec.c src/ims_sip.c src/nv_items.c
-$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_audio_call tests/test_audio_call.c src/audio_call.c src/rtp_media.c src/amr_codec.c
+$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -DNUXEL_AUDIO_RESAMPLE_TEST -o test_audio_call tests/test_audio_call.c src/audio_call.c src/rtp_media.c src/amr_codec.c
 $CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_volte_rx tests/test_volte_rx_main.c tests/test_volte_rx.c src/rtp_media.c src/amr_codec.c src/sdp.c
 $CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_ims_voice_reg tests/test_ims_voice_reg.c src/ims_sip_tr.c src/ims_sip.c src/ims_sms.c src/nv_items.c src/ims_security.c
 $CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_ims_concurrency tests/test_ims_concurrency.c src/ims_sip_tr.c src/ims_sip.c src/ims_sms.c src/nv_items.c src/ims_security.c src/ims_dialog.c

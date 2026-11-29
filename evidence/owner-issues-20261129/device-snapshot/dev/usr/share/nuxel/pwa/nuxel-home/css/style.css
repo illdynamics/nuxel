@@ -1,0 +1,611 @@
+/* Nuxel Home - Base Styles
+   Mobile-first PWA launcher for Nuxel Phone OS
+   Target: 1440x3120, 512dpi
+*/
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+:root {
+    /* Nuxel theme — deep navy + blue + white */
+    --bg-primary: #0a1628;
+    --bg-secondary: #0d1f3c;
+    --bg-card: #122952;
+    --bg-card-hover: #1a3466;
+    --bg-accent: rgba(18, 41, 82, 0.85);
+    --text-primary: #ffffff;
+    --text-secondary: #b8c7e0;
+    --text-accent: #60a5fa;
+    --accent: #1e40af;
+    --accent-light: #3b82f6;
+    --accent-glow: rgba(59, 130, 246, 0.35);
+    --border-subtle: rgba(59, 130, 246, 0.15);
+    --success: #4caf50;
+    --warning: #ff9800;
+    --error: #f44336;
+    --info: #2196f3;
+    
+    --status-bar-height: 36px;
+    --dock-height: 80px;
+    --system-nav-height: 62px;
+    --search-bar-height: 56px;
+    --grid-padding: 16px;
+    --app-icon-size: 64px;
+    --app-icon-radius: 16px;
+    --card-radius: 16px;
+    --button-radius: 12px;
+    
+    --font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, 
+                   Ubuntu, Cantarell, sans-serif;
+    --font-mono: 'SF Mono', 'Fira Code', monospace;
+    
+    --transition-fast: 150ms ease;
+    --transition-normal: 250ms ease;
+    --transition-slow: 400ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: var(--font-family);
+    /* PWNAGE-43000: the pre-video cover, lockscreen and app frame share this
+       base colour.  It is never white, so a destroyed mpv surface cannot expose
+       WebKit's default white page between the preloading clip and the lock. */
+    background-color: #04121f;
+    background-image: url('../assets/nuxel-background.png');
+    /* In deployed OS, the wallpaper is at /usr/share/nuxel/wallpapers/.
+       For dev testing with http.server, copy nuxel-background.png to pwa/nuxel-home/assets/ */
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    /* No background-attachment: fixed — on the software rasteriser it forced
+       a full-viewport repaint on every scroll/transition.  The Home grid owns
+       its own scroll surface, so the wallpaper does not need to be pinned. */
+    background-attachment: scroll;
+    color: var(--text-primary);
+    font-size: 16px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    /* Home owns pan/swipe; browser pinch-zoom is intentionally excluded.
+       App iframes keep their own viewport policy. */
+    touch-action: pan-x pan-y;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+    width: 1px;
+    height: 1px;
+}
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+::-webkit-scrollbar-thumb {
+    background: var(--accent-light);
+    border-radius: 2px;
+}
+
+/* Utility classes */
+.hidden {
+    display: none !important;
+}
+
+.fade-in {
+    animation: fadeIn var(--transition-normal) ease forwards;
+}
+
+.slide-up {
+    animation: slideUp var(--transition-normal) ease forwards;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes slideUp {
+    from { transform: translateY(20px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.05); }
+}
+
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+/* Loading states */
+.loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 40px;
+    color: var(--text-secondary);
+}
+
+.loading::after {
+    content: '';
+    width: 24px;
+    height: 24px;
+    border: 2px solid var(--accent-light);
+    border-top-color: var(--text-accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear 4;
+    margin-left: 12px;
+}
+
+/* Empty state */
+.empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 60px 20px;
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.empty-state .empty-icon {
+    width: 64px;
+    height: 64px;
+    margin-bottom: 16px;
+    opacity: 0.5;
+    background: var(--accent-light);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.empty-state h3 {
+    font-size: 18px;
+    margin-bottom: 8px;
+    color: var(--text-primary);
+}
+
+.empty-state p {
+    font-size: 14px;
+    max-width: 280px;
+}
+
+/* Toast notifications */
+.toast {
+    position: fixed;
+    bottom: 100px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    padding: 12px 24px;
+    border-radius: var(--button-radius);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    z-index: 1000;
+    animation: slideUp 0.3s ease;
+    font-size: 14px;
+    max-width: 90%;
+    text-align: center;
+}
+
+/* Press effects */
+.press-effect {
+    transition: transform var(--transition-fast);
+}
+.press-effect:active {
+    transform: scale(0.92);
+}
+
+/* Safe area handling */
+@supports (padding-top: env(safe-area-inset-top)) {
+    .status-bar {
+        padding-top: env(safe-area-inset-top);
+    }
+}
+
+/* Responsive adjustments for different screen sizes */
+@media (max-width: 480px) {
+    :root {
+        --app-icon-size: 56px;
+        --grid-padding: 12px;
+    }
+}
+
+@media (min-width: 768px) {
+    :root {
+        --app-icon-size: 72px;
+    }
+}
+
+/* App content starts below system status and its persistent Home/title bar. */
+.pwa-frame {
+    position: fixed !important;
+    top: var(--status-bar-height, 36px) !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: var(--system-nav-height) !important;
+    width: 100vw !important;
+    height: calc(100dvh - var(--status-bar-height, 36px) - var(--system-nav-height)) !important;
+    min-height: 0 !important;
+    border: 0 !important;
+    z-index: 60 !important;
+    background: #071426 !important;
+    display: block !important;
+}
+
+.pwa-app-bar {
+    display: none !important;
+    position: fixed;
+    top: var(--status-bar-height, 36px);
+    left: 0;
+    right: 0;
+    height: 56px;
+    z-index: 61;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 6px 12px;
+    background: #10213b;
+    color: #fff;
+}
+.pwa-app-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pwa-close-btn {
+    min-height: 44px;
+    min-width: 68px;
+    border: 1px solid #567499;
+    border-radius: 10px;
+    background: #203c60;
+    color: #fff;
+    font: 600 16px system-ui, sans-serif;
+    touch-action: manipulation;
+    cursor: pointer;
+}
+
+.nuxel-touch-keyboard {
+    /* PWNAGE-46000: Stevia is the only visible phone keyboard.  This rule is a
+       second, CSS-level guard against an old cached script or stale DOM node
+       painting the blue in-page key panel behind Stevia. */
+    display: none !important;
+    position: fixed;
+    left: 0; right: 0; bottom: var(--system-nav-height);
+    z-index: 240;
+    padding: 8px 4px max(8px, env(safe-area-inset-bottom));
+    background: #0b192d;
+    border-top: 1px solid #4d6583;
+    touch-action: manipulation;
+}
+.nuxel-touch-keyboard[hidden] { display: none; }
+.nuxel-touch-keyboard .key-row { display: flex; justify-content: center; gap: 3px; margin: 4px 0; }
+.nuxel-touch-keyboard button {
+    flex: 1; min-width: 0; min-height: 44px;
+    padding: 4px 2px; border: 0; border-radius: 6px;
+    background: #263d5c; color: #fff; font: 16px system-ui, sans-serif;
+}
+.nuxel-touch-keyboard button:active { background: #4778a6; }
+.nuxel-touch-keyboard .wide { flex: 2; }
+.touch-keyboard-open .search-overlay { bottom: 280px; }
+.touch-keyboard-open .pwa-frame {
+    bottom: calc(280px + var(--system-nav-height)) !important;
+    height: calc(100dvh - var(--status-bar-height, 36px) - 280px - var(--system-nav-height)) !important;
+}
+
+/* Persistent Android-like navigation. The supplied artwork has a black matte
+   rather than alpha, so screen blending makes that matte transparent to the
+   wallpaper while retaining the bright pixel-art geometry. Its paint-only
+   layer is full viewport width; it deliberately extends above the button row
+   instead of shrinking the supplied 3:1 art with `contain`. */
+.system-navigation {
+    position: fixed;
+    z-index: 260;
+    inset: auto 0 0;
+    height: var(--system-nav-height);
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    align-items: center;
+    padding: 5px max(14px, env(safe-area-inset-left)) calc(5px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-right));
+    background: transparent;
+    border-top: 0;
+    overflow: hidden;
+    touch-action: pan-x pan-y;
+}
+/* The source artwork is ~3:1 and its meaningful pixels occupy the middle
+ * ~56% of the image.  Keep the artwork inside this 62px strip (instead of
+ * letting a 120px layer paint upward over the shortcut dock), and crop the
+ * black matte above the artwork. */
+.system-navigation::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--system-nav-height);
+    z-index: 0;
+    pointer-events: none;
+    background-image: var(--dock-art, url('../assets/nuxel-bottom-bar2.png'));
+    background-size: 100% auto;
+    background-position: center -11.05vw;
+    background-repeat: no-repeat;
+    image-rendering: pixelated;
+}
+.system-navigation[data-background="none"]::before { display: none; }
+.system-navigation button {
+    position: relative;
+    z-index: 1;
+    height: 48px;
+    min-width: 48px;
+    padding: 4px;
+    border: 0;
+    background: transparent;
+    border-radius: 14px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+.system-navigation button:active { background: rgba(96, 165, 250, .22); transform: scale(.94); }
+.system-navigation img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.system-navigation .nav-fallback { font-size: 25px; color: #dbeafe; pointer-events: none; }
+.system-navigation button.has-image .nav-fallback { display: none; }
+.system-navigation button img[hidden] { display: none; }
+.system-navigation button:not(.has-image) { color: #dbeafe; font-size: 15px; }
+
+/* A69-02: exactly ONE nav host. On the S10+ the authoritative Back/Penguin/
+   Tabs strip is the native layer-shell client (nuxel-navdock). The DOM strip is
+   only the desktop/VM fallback; when the native dock proves it is running
+   (navigation.js adds native-nav-present) hide the DOM copy before it can be
+   seen. Never hide BOTH hosts: if the native dock is absent the DOM fallback
+   remains the one true nav surface. */
+.native-nav-present #system-navigation { display: none; }
+/* Until the first status read proves whether the native dock exists, do
+   not paint both navigation hosts.  navigation.js removes this class on
+   the first response (and keeps the DOM nav if the dock is absent). */
+.native-nav-pending #system-navigation { display: none; }
+
+/* A69-13: while an app is the foreground surface the four-icon desktop dock and
+   the app drawer are Home chrome and must not paint above app content. The dock
+   and drawer are z-index 90/80 while the PWA frame is z-index 60, so without
+   these rules an app launches BEHIND the drawer/dock. */
+body[data-app-state="ACTIVE"] #dock,
+body[data-app-state="LAUNCHING"] #dock,
+body[data-app-state="ACTIVE"] #app-grid,
+body[data-app-state="LAUNCHING"] #app-grid { display: none; }
+
+/* ── Boot animation splash ───────────────────────────────────────────────
+   Fullscreen nuxel-boot-animation.mp4 overlay shown while the home PWA
+   boots. Faded out by js/app.js (body.ready) once the app is initialized
+   and the animation has had a chance to play. */
+#boot-splash {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0a1628;
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.6s ease 0.25s, visibility 0s linear 0.9s;
+}
+#boot-splash video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+body.ready #boot-splash {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+    #boot-splash {
+        display: none;
+    }
+}
+
+/* ── PWNAGE-36000 pre-lockscreen cover ──────────────────────────────────
+   The first frame of nuxel-preloading-screen.mp4, letterboxed exactly like
+   mpv's 1080x1920 -> 720x1280 wlshm surface on the 720x1520 compositor.
+   It is visible only on the phone boot path (?boot=os).  js/app.js removes it
+   when the overlay reports state=covered; the inline 4 s timer is the hard
+   fail-open backstop. */
+#preload-cover {
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    display: none;
+    background-color: #000;
+    background-image: url("../assets/nuxel-preload-cover.jpg");
+    background-position: center center;
+    background-repeat: no-repeat;
+    background-size: contain;
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.28s ease, visibility 0s linear 0.28s;
+}
+html.nuxel-boot-os #preload-cover {
+    display: block;
+}
+body.preload-ready #preload-cover {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+    #preload-cover { transition: none; }
+}
+
+/* A43: prevent accidental zoom gestures on the launcher without disabling scrolling inside apps. */
+html:has(#app-grid), body:has(#app-grid) { overscroll-behavior: none; }
+body:not(.app-drawer-open) #app-grid { touch-action:pan-x pan-y; }
+/* PWNAGE-81000: the desktop dock is outside the drawer while it is open. */
+body.app-drawer-open #dock { display:none !important; visibility:hidden !important; pointer-events:none !important; }
+/* PERF: no persistent layer for the hidden Quick Settings panel. */
+#quick-settings { }
+#quick-settings:not(.hidden) { animation:nuxel-shade-enter var(--nx-motion-standard, .2s) var(--nx-ease-standard, cubic-bezier(.2,.8,.2,1)) both; }
+@keyframes nuxel-shade-enter { from { opacity:.7; transform:translate3d(0,-18px,0); } to {opacity:1;transform:translate3d(0,0,0);} }
+@media(prefers-reduced-motion:reduce){#quick-settings:not(.hidden){animation:none}}
+
+/* App lifecycle hiding must beat the author-level `display: block !important`
+   on .pwa-frame.  A `[hidden]` attribute alone loses to that rule, so a Back
+   press marked the session BACKGROUND but left the iframe (and the Home dock
+   that reappears for BACKGROUND) painted over the app.  Keep a backgrounded,
+   closed or failed app surface fully out of the compositing and hit-test path;
+   one of the Home chrome layers may then own the glass. */
+.pwa-frame[hidden],
+.pwa-frame[data-nuxel-backgrounded="true"],
+body[data-app-state="BACKGROUND"] .pwa-frame,
+body[data-app-state="CLOSED"] .pwa-frame,
+body[data-app-state="FAILED"] .pwa-frame {
+    display: none !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
+.pwa-app-bar[hidden],
+.pwa-app-status[hidden],
+body[data-app-state="BACKGROUND"] .pwa-app-bar,
+body[data-app-state="CLOSED"] .pwa-app-bar,
+body[data-app-state="FAILED"] .pwa-app-bar {
+    display: none !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
+/* Home chrome is only for Home.  ACTIVE/LAUNCHING were already covered, and
+   the BACKGROUND/CLOSING states above make the rule complete for every
+   lifecycle transition instead of relying on the frame hiding first. */
+body[data-app-state="CLOSING"] #dock,
+body[data-app-state="CLOSING"] #app-grid,
+body[data-app-state="FAILED"] #dock,
+body[data-app-state="FAILED"] #app-grid { display: none; }
+
+/* ── PWNAGE-76000 / v0.7.6-beta — immersive app chrome ─────────────────────
+   While an app is foreground the triple buttons are hidden.  A swipe up from
+   the bottom edge reveals them; a swipe down from the top edge reveals the top
+   bar.  Real fullscreen apps (Nuxel Doom) hide the top bar by default and use
+   the whole panel.  Home and the lockscreen are never put in this state. */
+#status-bar {
+    transition: transform var(--nx-motion-fast, .18s) var(--nx-ease-standard, ease),
+                opacity var(--nx-motion-fast, .18s) var(--nx-ease-standard, ease);
+}
+.system-navigation {
+    transition: transform var(--nx-motion-fast, .18s) var(--nx-ease-standard, ease),
+                opacity var(--nx-motion-fast, .18s) var(--nx-ease-standard, ease);
+}
+body.app-status-hidden:not(.app-status-revealed) #status-bar {
+    transform: translateY(-110%);
+    opacity: 0;
+    pointer-events: none;
+}
+body.app-status-revealed #status-bar {
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+    z-index: 300;
+}
+body.app-nav-hidden:not(.app-nav-revealed) #system-navigation {
+    transform: translateY(110%);
+    opacity: 0;
+    pointer-events: none;
+}
+body.app-nav-revealed #system-navigation {
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+    z-index: 300;
+}
+/* One bottom affordance only: the DOM pill is the fallback for a VM/desktop
+   run without the native nav dock.  When the native dock is present its thin
+   grabber is the single owner, so never paint a second stripe on top of it. */
+html:not(.native-nav-present) body.app-nav-hidden:not(.app-nav-revealed)::after {
+    content: '';
+    position: fixed;
+    left: 50%;
+    bottom: calc(4px + env(safe-area-inset-bottom));
+    width: min(96px, 24vw);
+    height: 4px;
+    margin-left: calc(min(96px, 24vw) / -2);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .34);
+    box-shadow: 0 0 8px rgba(96, 165, 250, .25);
+    pointer-events: none;
+    z-index: 255;
+}
+body.app-immersive .pwa-frame {
+    top: 0 !important;
+    bottom: 0 !important;
+    height: 100dvh !important;
+}
+body.app-immersive #status-bar {
+    background: rgba(16, 10, 9, .97);
+    border-bottom-color: rgba(255, 157, 59, .32);
+}
+body.app-immersive .pwa-app-status {
+    bottom: calc(18px + env(safe-area-inset-bottom)) !important;
+}
+/* The lockscreen's own privacy rules must always win. */
+body.lockscreen-active #status-bar,
+body.lockscreen-active #system-navigation,
+html.nuxel-boot-locked #status-bar,
+html.nuxel-boot-locked #system-navigation {
+    transform: none !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
+/* PWNAGE-81000: shell light appearance.  Portrait geometry is untouched; only
+   colour tokens change.  System default keeps the established navy shell. */
+:root[data-appearance="light"] {
+    --bg-primary: #f4f7fb;
+    --bg-secondary: #e9eff7;
+    --bg-card: #ffffff;
+    --bg-card-hover: #edf3fa;
+    --bg-accent: rgba(255, 255, 255, 0.9);
+    --text-primary: #122033;
+    --text-secondary: #4b607b;
+    --text-accent: #1f6feb;
+    --accent: #1f6feb;
+    --accent-light: #2d7ff9;
+    --accent-glow: rgba(31, 111, 235, 0.24);
+    --border-subtle: rgba(31, 111, 235, 0.22);
+}
+:root[data-appearance="light"] body { color: var(--text-primary); }
+:root[data-appearance="light"] .app-grid-header,
+:root[data-appearance="light"] .system-monitor { color: #122033; }
+
+/* PWNAGE-85000 idle guard: a blanked/locked panel must not keep WebKit's
+   compositor producing frames.  Pause every animation/transition and detach
+   the large Home layers while display-off; the panel is dark, and the layers
+   are restored synchronously when the display wakes. */
+body.display-off {
+    background: #000;
+}
+body.display-off *,
+body.display-off *::before,
+body.display-off *::after {
+    animation-play-state: paused !important;
+    transition: none !important;
+}
+/* PWNAGE-88000 zero-flash: never detach #lockscreen / its handle while the
+   panel is dark.  The panel is already off; keeping the lockscreen rendered
+   means a wake capture always has the correct pixels and the stale desktop
+   cannot be scanned out.  Only the desktop layers are detached. */
+body.display-off #app-grid,
+body.display-off #dock,
+body.display-off #status-bar,
+body.display-off .system-navigation {
+    visibility: hidden !important;
+}

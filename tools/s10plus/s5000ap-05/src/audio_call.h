@@ -54,6 +54,12 @@ enum rtp_audio_route audio_call_current_route(const struct audio_call *a);
 void audio_call_cm_set_mute(void *user, bool mute);
 void audio_call_cm_set_volume(void *user, int percent);
 void audio_call_cm_set_ring(void *user, bool on);
+/* Keep the mic/speaker frame size in step with the NEGOTIATED RTP codec.
+ * The media pacer asks for 320 samples on AMR-WB and 160 on AMR-NB; the audio
+ * layer is opened once as NB, so without this a WB-negotiated call made
+ * pull_mic reject every 320-sample request and the call carried NO audio
+ * (tx=0) while still reporting "active".  Call from the SDP dialog path. */
+void audio_call_cm_set_codec(void *user, bool is_wb);   /* true = AMR-WB */
 bool audio_call_cm_pull_mic(void *user, int16_t *pcm, size_t samples);
 void audio_call_cm_push_speaker(void *user, const int16_t *pcm, size_t samples);
 int  audio_call_cm_open_media_fd(void *user, const struct rtp_addr *local, const char *ifname);

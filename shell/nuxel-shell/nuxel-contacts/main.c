@@ -20,6 +20,7 @@
  * nuxel-contacts and nuxel-messages.  Dependency-free C11: see
  * nuxel-phone-data/README.md and nuxel-phone-data/run-tests.sh. */
 #include "nuxel-phone-data.h"
+#include "nuxel-topbar.h"
 
 /* ============================================================
  * Data structures
@@ -36,6 +37,7 @@ typedef struct {
 typedef struct {
     GtkWidget *window;
     GtkWidget *stack;
+    NuxelTopBar *topbar;
     GtkWidget *contact_list;
     GtkWidget *detail_page;
     
@@ -706,7 +708,8 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
     
     /* CSS */
     GtkCssProvider *provider = gtk_css_provider_new();
-    gtk_css_provider_load_from_string(provider, CONTACTS_CSS);
+    { gchar *all = g_strconcat(CONTACTS_CSS, "\n", nuxel_topbar_css(), NULL);
+      gtk_css_provider_load_from_string(provider, all); g_free(all); }
     gtk_style_context_add_provider_for_display(
         gdk_display_get_default(),
         GTK_STYLE_PROVIDER(provider),
@@ -723,11 +726,12 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
 
     GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_add_css_class(header, "nuxel-head");
-    GtkWidget *title = gtk_label_new("Contacts");
-    gtk_widget_add_css_class(title, "nuxel-title");
-    gtk_label_set_xalign(GTK_LABEL(title), 0.0);
-    gtk_widget_set_hexpand(title, TRUE);
-    gtk_box_append(GTK_BOX(header), title);
+    /* OWNER REPORT (2026-11-29): no in-app "Contacts" title row - the single
+     * Home-style bar above the stack is the only top bar.  The action buttons
+     * stay; this row only positions them right-aligned. */
+    GtkWidget *header_spacer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_hexpand(header_spacer, TRUE);
+    gtk_box_append(GTK_BOX(header), header_spacer);
 
     GtkWidget *import_sim_btn = gtk_button_new_with_label("Import SIM");
     gtk_widget_add_css_class(import_sim_btn, "flat");
@@ -915,7 +919,11 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
     
     gtk_widget_add_css_class(app->stack, "nuxel-root");
     gtk_widget_set_vexpand(app->stack, TRUE);
-    adw_application_window_set_content(ADW_APPLICATION_WINDOW(app->window), app->stack);
+    app->topbar = nuxel_topbar_new(FALSE);
+    GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_box_append(GTK_BOX(root), app->topbar->root);
+    gtk_box_append(GTK_BOX(root), app->stack);
+    adw_application_window_set_content(ADW_APPLICATION_WINDOW(app->window), root);
     
     /* Dark by default: these phone apps must match the dark Nuxel shell. */
     AdwStyleManager *style = adw_style_manager_get_default();

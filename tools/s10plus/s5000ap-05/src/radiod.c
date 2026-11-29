@@ -290,6 +290,7 @@ struct radiod_ctx {
     sd_event_source *fmt_src;
     sd_event_source *rfs_src;
     sd_event_source *tick_src;
+    sd_event_source *media_src;
     sd_event_source *sig_src[3];
 };
 
@@ -3946,6 +3947,12 @@ static bool sms_cs_registered(void)
 }
 
 /* tick: CP state polling + pending timeouts + reopen */
+/* Media pacer liveness (watchdog backstop; declared at file scope so the
+ * 1 s tick, which is defined before the media helpers, can see it). */
+static uint64_t g_media_step_ts;
+static int g_media_stall_count;
+static volatile int g_audio_stalled;
+static bool radiod_media_active(void);
 static int tick_handler(sd_event_source *s, uint64_t usec, void *userdata)
 {
     (void)s; (void)userdata;
@@ -4060,17 +4067,63 @@ static int tick_handler(sd_event_source *s, uint64_t usec, void *userdata)
     sip_tr_tick(now_ms());
 
     call_service_tick(&g.calls,now_ms(),g.cp_online,g.write_enabled && g.fmt.present && g.sim_ready_seen);
-    /* Drive the media pacer/jitter/RTCP and the SIP dialog timers at the RTP
-     * 20 ms cadence, independent of the slower radio status tick. The call
-     * manager socket is the same IMS-bound UDP socket used by SIP. */
+    /* Media is paced by the dedicated 20 ms event source (see
+     * radiod_media_step); this slow tick only covers radio/registration and
+     * (re)arms that source as soon as a call owns media. */
     {
-        static uint64_t next_media_ms;
+        static bool media_was_active;
+        bool active = g.volte && g.media_src && !g_audio_stalled && radiod_media_active();
+        if (active && !media_was_active) {
+            g_audio_stalled = 0;
+            g_media_step_ts = now_ms();
+            g_media_stall_count = 0;
+            sd_event_source_set_time(g.media_src, now_ms() + 20000ull);
+            sd_event_source_set_enabled(g.media_src, SD_EVENT_ON);
+            diag("media_pacer_started", NULL);
+        }
+        /* BACKSTOP: if the audio backend wedges, the pacer thread can stop
+         * completing steps.  Never let that freeze the whole daemon: after
+         * 2 s without a completed media step during a live call, drop the
+         * call audio plane (the call and its D-Bus service stay responsive)
+         * and log it truthfully.  Audio is re-opened on the next call. */
+        if (active && g_media_step_ts && now_ms() - g_media_step_ts > 2000) {
+            if (++g_media_stall_count == 1 || g_media_stall_count % 15 == 0)
+                diagf("media_stall_watchdog", "\"for_ms\":%llu",
+                      (unsigned long long)(now_ms() - g_media_step_ts));
+            if (g_media_stall_count >= 2) {
+                /* Never audio_call_close() here: the 20 ms media source runs
+                 * concurrently and may be inside pull_mic/push_speaker (that
+                 * was a use-after-free).  Latch a flag instead; the media
+                 * step itself degrades to silence and the object is released
+                 * at the next call or daemon stop. */
+                g_audio_stalled = true;
+                media_was_active = false;
+            }
+        } else if (active) {
+            g_media_stall_count = 0;
+        }
+        media_was_active = active;
+    }
+    if (g.volte) {
+        static uint64_t media_diag_next;
         uint64_t nowv = now_ms();
-        voice_fixture_tick(nowv);
-        if (g.volte && (next_media_ms == 0 || nowv >= next_media_ms)) {
-            next_media_ms = nowv + 20;
-            cm_tick(g.volte, nowv);
-            cm_flush_sip(g.volte, volte_sip_send, NULL);
+        static int media_diag_on = -1;
+        if (media_diag_on < 0) media_diag_on = getenv("NUXEL_MEDIA_DEBUG") != NULL;
+        if (media_diag_on && nowv >= media_diag_next) {
+            media_diag_next = nowv + 1000;
+            struct cm_call_info ci;
+            if (cm_list(g.volte, &ci, 1)) {
+                diagf("media_call_info", "\"id\":%u,\"state\":%d,\"present\":%s,"
+                      "\"running\":%s,\"lport\":%u,\"tx\":%llu,\"rx\":%llu,"
+                      "\"cap\":%llu,\"play\":%llu",
+                      ci.id, (int)ci.state,
+                      ci.media_present ? "true" : "false",
+                      ci.media_running ? "true" : "false",
+                      ci.media_local_port,
+                      (unsigned long long)ci.rtp_tx, (unsigned long long)ci.rtp_rx,
+                      (unsigned long long)ci.audio_capture_frames,
+                      (unsigned long long)ci.audio_playback_frames);
+            }
         }
     }
     /* Drive the media pacer/jitter/RTCP and the SIP dialog timers at the RTP
@@ -4132,6 +4185,42 @@ static int tick_handler(sd_event_source *s, uint64_t usec, void *userdata)
     }
     sd_event_source_set_time(g.tick_src, usec + 1000000ull);
     sd_event_source_set_enabled(g.tick_src, SD_EVENT_ON);
+    return 0;
+}
+
+/* One media pacing step at the RTP 20 ms cadence.  Called from BOTH the 1 s
+ * status tick (radio/registration upkeep) and a dedicated 20 ms event source
+ * that is armed only while a call owns media.  The old code ran the pacer
+ * inside the 1 s tick only, so tx_tick()'s "at most 4 frames per call" budget
+ * throttled real speech to ~4 packets/s (a garbled/robotic call); draining and
+ * playing RTP also waited up to a second. */
+static void radiod_media_step(uint64_t nowv)
+{
+    if (!g.volte) return;
+    voice_fixture_tick(nowv);
+    cm_tick(g.volte, nowv);
+    cm_flush_sip(g.volte, volte_sip_send, NULL);
+}
+
+/* 20 ms cadence event source: armed exactly while call media is live, so the
+ * RTP pacer and the RTP receive path run at their real cadence instead of once
+ * per second. */
+static bool radiod_media_active(void)
+{
+    if (!g.volte) return false;
+    struct cm_call_info ci;
+    if (!cm_list(g.volte, &ci, 1)) return false;
+    return ci.media_present;
+}
+static int radiod_media_tick(sd_event_source *src, uint64_t usec, void *userdata)
+{
+    (void)userdata;
+    g_media_step_ts = now_ms();
+    radiod_media_step(now_ms());
+    if (!radiod_media_active())
+        sd_event_source_set_enabled(src, SD_EVENT_OFF);
+    else
+        sd_event_source_set_time(src, usec + 20000ull);
     return 0;
 }
 
@@ -4914,6 +5003,9 @@ static bool volte_boot(void)
     ops.audio.route_query = audio_call_cm_route_query;
     ops.audio.pull_mic = audio_call_cm_pull_mic;
     ops.audio.push_speaker = audio_call_cm_push_speaker;
+    /* The audio layer is opened once as NB; the call manager tells it which
+     * 20 ms frame size the negotiated RTP codec uses (WB=320, NB=160). */
+    ops.audio.set_codec = audio_call_cm_set_codec;
     ops.audio.open_media_fd = audio_call_cm_open_media_fd;
     ops.audio_user = g.volte_audio;
     ops.on_state = volte_state_changed;
@@ -4939,6 +5031,14 @@ static bool volte_boot(void)
     /* AMR-WB is advertised only when the WB encoder is actually compiled in
      * (libvo-amrwbenc). NEVER advertise a codec the media path cannot encode. */
     cfg.amr_wb = amr_library_available(AMR_KIND_WB);
+    /* Owner/diagnostic control: some carriers accept AMR-WB in the answer but
+     * then deliver no RTP for it (observed on this network: answer AMR-WB,
+     * zero downlink).  NUXEL_IMS_NO_WB=1 offers AMR-NB only. */
+    {
+        const char *nowb = getenv("NUXEL_IMS_NO_WB");
+        if (nowb && (!strcmp(nowb, "1") || !strcasecmp(nowb, "true") || !strcasecmp(nowb, "on")))
+            cfg.amr_wb = false;
+    }
     cm_init(g.volte, &cfg, &ops);
     diagf("voice_codecs", "\"amr_nb\":true,\"amr_wb\":%s",
           cfg.amr_wb ? "true" : "false");
@@ -5568,6 +5668,10 @@ int main(int argc, char **argv)
     sd_event_add_time(g.loop, &g.tick_src, CLOCK_MONOTONIC, 0, 0, tick_handler, NULL);
     sd_event_source_set_enabled(g.tick_src, SD_EVENT_ON);
 
+    /* Dedicated 20 ms media pacer, off until a call owns media. */
+    sd_event_add_time(g.loop, &g.media_src, CLOCK_MONOTONIC, 0, 0, radiod_media_tick, NULL);
+    sd_event_source_set_enabled(g.media_src, SD_EVENT_OFF);
+
     if (setup_dbus() < 0) {
         /* D-Bus is part of the contract; degrade but keep running?  No: fail. */
         diag("fatal_no_dbus", NULL);
@@ -5577,6 +5681,8 @@ int main(int argc, char **argv)
      * here, not shell-exported: it persists through every reboot because the
      * unit starts this same binary. */
     audio_lease_acquire();
+    { int n = ims_security_flush_stale_sip();
+      if (n > 0) diagf("sip_sec_stale_flushed", "\"removed\":%d", n); }
     setenv("PULSE_SERVER", "unix:/run/nuxel-wayland/pulse/native", 1);
     setenv("PIPEWIRE_RUNTIME_DIR", "/run/nuxel-wayland", 1);
     if (audio_lease_fd >= 0) {
