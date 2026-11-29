@@ -70,6 +70,7 @@ bool ims_sip_tr_open(struct ims_sip_tr *t, const struct ims_sip_tr_cfg *cfg,
     char call_id_carry[64];
     uint32_t cseq_carry = sself ? prev->cseq : 0;
     if (sself) memcpy(call_id_carry, prev->call_id, sizeof call_id_carry);
+    uint32_t completed_cseq_carry = sself ? prev->last_completed_cseq : 0;
     char realm_carry[sizeof t->realm], nonce_carry[sizeof t->nonce],
          qop_carry[sizeof t->qop], alg_carry[sizeof t->alg],
          cnonce_carry[sizeof t->cnonce], res_carry[sizeof t->res_b64],
@@ -124,6 +125,9 @@ bool ims_sip_tr_open(struct ims_sip_tr *t, const struct ims_sip_tr_cfg *cfg,
     if (sself && call_id_carry[0]) {
         memcpy(t->call_id, call_id_carry, sizeof t->call_id);
         t->cseq = cseq_carry;
+        /* Same transaction identity across the re-open: the CSeq floor that
+         * rejects a retransmitted 401 remains valid. */
+        t->last_completed_cseq = completed_cseq_carry;
     } else {
         uint8_t random[16];
         if(getentropy(random,sizeof random)) return false;
@@ -496,6 +500,8 @@ static bool sip_tr_restart_fresh(struct ims_sip_tr *t)
     t->sec_server[0] = 0;
     t->sec_challenge_unusable = false;
     t->auth_ready = false;
+    t->last_completed_cseq = 0;   /* new Call-ID: new transaction identity */
+    t->refresh_due = false;
     wipe(t->res_b64, sizeof t->res_b64);
     /* A fresh initial REGISTER re-challenges; the SA installer is never
      * invoked because the FSM only reaches CHALLENGED with a usable offer. */
@@ -535,6 +541,9 @@ enum ims_sip_tr_phase ims_sip_tr_retry_now(struct ims_sip_tr *t)
 }
 
 /* ---- response line + header parsing (bounded) ---- */
+static const uint8_t *header(const uint8_t *msg, size_t len, const char *name,
+                             size_t *vlen);
+
 static int sip_status(const uint8_t *msg, size_t len)
 {
     /* "SIP/2.0 <code> <reason>\r\n" */
@@ -580,6 +589,27 @@ static const uint8_t *header(const uint8_t *msg, size_t len, const char *name,
         p = le + 1;
     }
     return NULL;
+}
+
+/* CSeq sequence number (0 when absent/non-numeric). D-REG-4 uses this to tell
+ * the P-CSCF's retransmitted challenge for a completed REGISTER apart from a
+ * genuine challenge to the refresh in flight. */
+static uint32_t sip_cseq_num(const uint8_t *msg, size_t len)
+{
+    size_t vl = 0;
+    const uint8_t *v = header(msg, len, "CSeq", &vl);
+    if (!v) return 0;
+    size_t i = 0;
+    while (i < vl && (v[i] == ' ' || v[i] == '\t')) i++;
+    if (i >= vl || v[i] < '0' || v[i] > '9') return 0;
+    uint32_t n = 0;
+    for (; i < vl && v[i] >= '0' && v[i] <= '9'; i++) {
+        if (n > 100000000u) return 0;
+        n = n * 10u + (uint32_t)(v[i] - '0');
+    }
+    /* The value is "<n> <METHOD>"; anything else is not a CSeq. */
+    if (i < vl && v[i] != ' ' && v[i] != '\t') return 0;
+    return n;
 }
 
 static bool nonce_and_realm(struct ims_sip_tr *t, const uint8_t *msg, size_t len)
@@ -736,6 +766,19 @@ void ims_sip_tr_feed(struct ims_sip_tr *t, const uint8_t *msg, size_t len)
     if (!t || !msg || len == 0 || len > IMS_SIP_TR_MAX_REPLY) return;
     int code = sip_status(msg, len);
     if (code == 0 || !ims_sip_same_transaction(t->reg_request,t->reg_request_len,msg,len)) return;
+    /* D-REG-4: a challenge can only be honoured for a genuinely outstanding
+     * REGISTER. In REGISTERED the only valid challenge is one for the
+     * upcoming refresh (CSeq+1 on the current Call-ID); the P-CSCF's
+     * retransmission of the old 401 for the completed transaction (CSeq <=
+     * last_completed_cseq) is stale and MUST NOT trigger re-authentication. */
+    if ((code == 401 || code == 407) && t->phase == IMS_SIP_TR_REGISTERED) {
+        uint32_t c = sip_cseq_num(msg, len);
+        if (t->last_completed_cseq && c && c <= t->last_completed_cseq) {
+            t->late_challenge_ignored++;
+            return;
+        }
+        t->refresh_due = true;
+    }
     switch (t->phase) {
     case IMS_SIP_TR_REGISTER_SENT:
     case IMS_SIP_TR_SECURE_REGISTER_SENT:
@@ -801,6 +844,10 @@ void ims_sip_tr_feed(struct ims_sip_tr *t, const uint8_t *msg, size_t len)
             t->refreshing = false;
             t->retry_waits = 0;
             t->next_action_ms = 0;
+            t->refresh_due = false;
+            /* D-REG-4: the transaction is complete; its CSeq is the floor
+             * for rejecting a retransmitted challenge for the same binding. */
+            t->last_completed_cseq = t->cseq;
             if (t->_public_impu[0])
                 snprintf(t->_assoc_impu,sizeof t->_assoc_impu,"%s",t->_public_impu);
         } else if (code == 480 || code == 503) {
@@ -1047,6 +1094,18 @@ enum ims_sip_tr_phase ims_sip_tr_tick(struct ims_sip_tr *t, uint64_t now_ms, boo
         }
         break;
     case IMS_SIP_TR_REGISTERED:
+        /* D-REG-4: a genuine challenge for the OPEN registration transaction
+         * arrived (auth re-required). feed() kept us in REGISTERED, so
+         * refresh_ms was NOT cleared; adopt the challenged refresh. */
+        if (t->refresh_due) {
+            t->refresh_due = false;
+            if (!send_register(t,true)) { t->phase=IMS_SIP_TR_FAILED; break; }
+            t->phase=IMS_SIP_TR_REFRESH_SENT;
+            t->refreshing=true;
+            t->deadline_ms=now_ms+SREG_TIMEOUT_MS;
+            t->attempt=0;
+            break;
+        }
         /* Long-lived: renew BEFORE the network-granted lifetime elapses
          * (refresh_ms is 80% of it). A renewal is a REGISTER for the same
          * binding; it is NOT a deregistration and MUST NOT clear REGISTERED

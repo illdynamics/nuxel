@@ -198,6 +198,18 @@ struct ims_sip_tr {
     /* Authenticated REGISTER for a refresh is in flight; its reply is still
      * correlated to a REGISTER transaction while REGISTERED remains true. */
     bool refreshing;
+    /* D-REG-4 (RFC 6026): a 401/407 that arrives for an ALREADY-ANSWERED
+     * REGISTER transaction while in REGISTERED (the P-CSCF's retransmission
+     * of its challenge within the RFC 3261 17.1.2.2 timer window) must NOT
+     * start a re-authentication. That path silently cleared refresh_ms in
+     * tick(REGISTERED) before dispatching, so the binding was never renewed.
+     * A genuine challenge to the in-flight refresh carries CSeq+1 and is
+     * still honoured. */
+    uint32_t last_completed_cseq;
+    uint64_t late_challenge_ignored;
+    /* A 401/407 for the OPEN transaction arrived while REGISTERED, before
+     * tick() dispatched the refresh: adopt it without losing the grant. */
+    bool refresh_due;
     /* Set when the USIM AKA for the CURRENT challenge was accepted; a re-open
      * must then send the established protected REGISTER, not a new initial. */
     bool auth_ready;

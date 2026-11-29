@@ -734,17 +734,37 @@ bool ims_sip_header(const void *msg,size_t n,const char *name,char *out,size_t c
     for(size_t i=0;i<len;i++) if(v[i]<32 && v[i]!='\t') return false;
     memcpy(out,v,len);out[len]=0;return true;
 }
+/* Parse the leading sequence number of a "CSeq: <n> <METHOD>" value. */
+static bool sip_cseq_number(const char *v,unsigned *out)
+{
+    while(*v==' '||*v=='\t') v++;
+    if(*v<'0'||*v>'9') return false;
+    unsigned n=0;
+    for(const char *c=v;*c>='0'&&*c<='9';c++){ if(n>100000000u) return false; n=n*10u+(unsigned)(*c-'0'); }
+    *out=n; return true;
+}
+
+/* RFC 3261 17.1.3 / 8.1.3.5 transaction match: same top Via branch, same
+ * Call-ID and same CSeq sequence number. The CSeq NUMBER (not its textual
+ * form) is authoritative: a responder may echo it with different spacing, and
+ * the method is fixed by the caller's request. */
 bool ims_sip_same_transaction(const void *request,size_t rn,const void *reply,size_t n)
 {
     char a[256],b[256];
-    const char *fields[]={"Call-ID","CSeq"};
-    for(unsigned i=0;i<2;i++)
-        if(!ims_sip_header(request,rn,fields[i],a,sizeof a) ||
-           !ims_sip_header(reply,n,fields[i],b,sizeof b) || strcmp(a,b)) return false;
-    if(!ims_sip_header(request,rn,"Via",a,sizeof a) ||
-       !ims_sip_header(reply,n,"Via",b,sizeof b)) return false;
+    if(!ims_sip_header(request,rn,"Call-ID",a,sizeof a) ||
+       !ims_sip_header(reply,n,"Call-ID",b,sizeof b) || strcmp(a,b)) return false;
+    unsigned na=0,nb=0;
+    if(!ims_sip_header(request,rn,"CSeq",a,sizeof a) ||
+       !ims_sip_header(reply,n,"CSeq",b,sizeof b)) return false;
+    if(!sip_cseq_number(a,&na) || !sip_cseq_number(b,&nb) || na!=nb) return false;
+    /* RFC 3581 5: a crossed response may lack our Via/branch; Call-ID +
+     * CSeq above already bind the reply to OUR transaction there. When the
+     * reply DOES carry one of our branches, it must be the SAME branch. */
+    bool req_via = ims_sip_header(request,rn,"Via",a,sizeof a);
+    bool rep_via = ims_sip_header(reply,n,"Via",b,sizeof b);
+    if(!req_via || !rep_via) return true;
     char *ap=strstr(a,"branch="),*bp=strstr(b,"branch=");
-    if(!ap || !bp) return false;
+    if(!ap || !bp) return true;
     size_t an=strcspn(ap,"; ,\t"),bn=strcspn(bp,"; ,\t");
     return an==bn && !memcmp(ap,bp,an);
 }

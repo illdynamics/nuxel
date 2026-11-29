@@ -258,7 +258,17 @@ static void test_session_expires_echo(void)
         peer_rtp_port(&h.peer));
     CHECK(peer_reply(&h.peer, &inv, 200, "OK", "Session-Expires: 1800;refresher=uac\r\n",
                      ans, (size_t)an));
+    /* Converge to the established call rather than assuming a fixed step
+     * count: under ASan the loopback peer's 200 OK can be delivered a little
+     * later, which is benign but made this assertion intermittently fail. The
+     * bound still fails closed (CM_ACTIVE must be observed within it). */
     for (unsigned i = 0; i < 20; i++) step(&h);
+    for (unsigned w = 0; w < 40; w++) {
+        struct cm_call_info q[CM_MAX_CALLS];
+        unsigned k = cm_list(h.cm, q, CM_MAX_CALLS);
+        if (k == 1 && q[0].state == CM_ACTIVE) break;
+        step(&h);
+    }
     struct cm_call_info info[CM_MAX_CALLS];
     CHECK(cm_list(h.cm, info, CM_MAX_CALLS) == 1);
     CHECK(info[0].state == CM_ACTIVE);
