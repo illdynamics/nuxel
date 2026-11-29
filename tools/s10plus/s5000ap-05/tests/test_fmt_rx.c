@@ -268,6 +268,48 @@ int main(void)
         assert(fmt_rx_registration(f, sizeof f, &r2) && r2.lac_tac == 0x1234);
     }
 
+    /* DISP_RSSI_INFO (7/6): live payload bytes captured from this CP.
+     * RSRP lives at [5..7]; byte 0 is an unsigned RSSI magnitude. */
+    {
+        /* int (not char) initialisers: a compiler that treats the values as
+         * plain char would narrow 0xb4/0xdc and silently change the test. */
+        /* Verified against 40 live frames on this CP.  RSRP at [6],
+         * RAT at [8]; flag at [9] is always 0xff here (it marks the optional
+         * 'strongest neighbor' slot, not the serving sample). */
+        const int r1i[] = {0x5c,0x63,0x63,0x17,0x58,0x0e,0xd2,0x00,
+                           0x0e,0xff,0x00,0xff,0,0,0,0,0,0};   /* LTE -46 */
+        const int r2i[] = {0x59,0x63,0x63,0x16,0x59,0x0b,0xbe,0x00,
+                           0x0c,0xff,0xff,0xff,0,0,0,0,0,0};   /* CS view -66 */
+        const int r3i[] = {0x5b,0x63,0x63,0x14,0x5b,0x0b,0xdc,0x00,
+                           0x0e,0xff,0x04,0xff,0,0,0,0,0,0};   /* LTE -36 */
+        uint8_t r1[18], r2[18], r3[18];
+        for (int i = 0; i < 18; i++) {
+            r1[i] = (uint8_t)r1i[i]; r2[i] = (uint8_t)r2i[i]; r3[i] = (uint8_t)r3i[i];
+        }
+        struct fmt_rx_rssi_info ri;
+        assert(fmt_rx_rssi_info(r1, sizeof r1, &ri) && ri.valid);
+        assert(ri.rsrp_primary == -46 && ri.rsrp_dbm[0] == -46 && ri.rsrp_dbm[1] == -1);
+        assert(ri.rssi_dbm == -(int)0x5c);
+        /* CS-domain views (0x0c) never report an LTE RSRP. */
+        assert(fmt_rx_rssi_info(r2, sizeof r2, &ri) && !ri.valid && ri.rsrp_primary == -1);
+        assert(fmt_rx_rssi_info(r3, sizeof r3, &ri) && ri.valid && ri.rsrp_primary == -36);
+        /* A frame with no RSRP in band and an all-0xff flag is unavailable. */
+        assert(fmt_signal_quality_from_rsrp(-44) == 100);
+        assert(fmt_signal_quality_from_rsrp(-140) == 0);
+        /* Linear dB mapping: 4-bar thresholds at 25/50/75 %. */
+        assert(fmt_signal_quality_from_rsrp(-80) == 62);
+        assert(fmt_signal_quality_from_rsrp(-88) == 54);
+        assert(fmt_signal_quality_from_rsrp(-92) == 50);
+        assert(fmt_signal_quality_from_rsrp(-104) == 37);
+        assert(fmt_signal_quality_from_rsrp(-116) == 25);
+        assert(fmt_signal_quality_from_rsrp(-141) == -1);
+        assert(fmt_signal_quality_from_rsrp(-43) == -1);
+        /* Truncated frame and an all-pending frame never fabricate a value. */
+        assert(!fmt_rx_rssi_info(r1, 6, &ri));
+        const uint8_t none[] = {0x59,0,0,0,0,0,0,0,0x0e,0xff,0x00,0xff};
+        assert(fmt_rx_rssi_info(none, sizeof none, &ri) && !ri.valid && ri.rsrp_primary == -1);
+    }
+
     puts("FMT receive bounds, result correlation, RAT, PDP and IP: PASS");
     return 0;
 }

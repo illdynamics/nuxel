@@ -154,7 +154,10 @@ static struct cm_call *alloc_call(struct cm *m)
             E->calls[i].used = true;
             E->calls[i].id = ++E->next_id;
             if (!E->calls[i].id) E->calls[i].id = ++E->next_id;
-            E->calls[i].route = RTP_ROUTE_EARPIECE;
+            /* Default to the loudspeaker: this handset has no working
+             * earpiece receiver, so a handheld call must be audible on the
+             * speaker.  The owner may still select earpiece explicitly. */
+            E->calls[i].route = RTP_ROUTE_SPEAKER;
             E->calls[i].media_fd = -1;
             return &E->calls[i];
         }
@@ -704,6 +707,18 @@ bool cm_dial(struct cm *m, const char *number, uint64_t now_ms)
     /* The media session object is created on the 200 answer; keep the fd. */
     c->state = CM_DIALING;
     if (E->ops.audio.open) E->ops.audio.open(E->ops.audio_user);
+    /* Apply the call's route to the hardware as soon as the call exists, so
+     * the FIRST received media frame is already on the requested output.  A
+     * refusal keeps the CONFIRMED previous route (never a guessed one). */
+    if (E->ops.audio.set_route) {
+        enum rtp_audio_route prev = c->route;
+        if (!E->ops.audio.set_route(E->ops.audio_user, c->route)) {
+            c->route = (prev == RTP_ROUTE_SPEAKER) ? RTP_ROUTE_EARPIECE : RTP_ROUTE_SPEAKER;
+            c->speaker = c->route == RTP_ROUTE_SPEAKER;
+            if (c->media) rtp_media_set_route(c->media, c->route);
+            (void)E->ops.audio.set_route(E->ops.audio_user, c->route);
+        }
+    }
     E->stats.dials++;
     emit_state(m, c, now_ms);
     return true;

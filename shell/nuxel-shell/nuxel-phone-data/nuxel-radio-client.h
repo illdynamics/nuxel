@@ -10,8 +10,11 @@ typedef void (*NuxelRadioChanged)(const char *signal, gpointer user);
 typedef struct {
     GDBusProxy *proxy;            /* primary: the per-user session bus */
     GDBusProxy *fallback;         /* nl.nuxel.Radio1Bridge on the system bus */
-    GDBusConnection *permissions;
+    GDBusConnection *permissions; /* SYSTEM bus: authoritative org.nuxel.Bridge */
+    GDBusConnection *perm_session;/* SESSION bus fallback (may be absent) */
     GCancellable *cancel;
+    guint reconnect_source;       /* bounded proxy re-arm when a bus was busy */
+    unsigned reconnect_attempts;
     const char *app_id;
     NuxelRadioChanged changed;
     gpointer user;

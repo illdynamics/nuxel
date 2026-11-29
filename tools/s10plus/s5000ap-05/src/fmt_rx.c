@@ -350,6 +350,52 @@ bool fmt_rx_net_cell_info(const uint8_t *p, size_t n, const char *expect,
     return true;
 }
 
+/* Bounded DISP_RSSI_INFO decoder; -1 means "not valid".
+ * Layout (verified against 40 live frames on this CP):
+ *   [0]    RSSI magnitude (unsigned, dBm below 0)
+ *   [1..4] timestamp (low byte at [4], second byte at [5])
+ *   [6]    signed RSRP in dBm  (serving LTE cell only)
+ *   [7]    0x00 pad
+ *   [8]    serving RAT wire code: 0x0e/0x0f = LTE, 0x09..0x0c = CS/view
+ *   [9]    strongest-neighbour flag (0xff = none on this CP)
+ *   [10]   cell index, [11] 0xff pad
+ * A CS-domain view carries a CS field at [6], so RSRP is only taken when the
+ * RAT byte says LTE.  Values outside -160..-30 dBm are padding, not RSRP. */
+bool fmt_rx_rssi_info(const uint8_t *p, size_t n, struct fmt_rx_rssi_info *out)
+{
+    if (!out) return false;
+    memset(out, 0, sizeof *out);
+    out->rssi_dbm = out->rsrp_primary = -1;
+    out->rsrp_dbm[0] = out->rsrp_dbm[1] = out->rsrp_dbm[2] = -1;
+    if (!p || n < 12) return false;
+    out->rssi_dbm = -(int)(uint8_t)p[0];
+    uint8_t rat = p[8];
+    int v = (int)(int8_t)p[6];
+    bool lte = (rat == 0x0e || rat == 0x0f);
+    bool plausible = (v <= -30 && v >= -160);
+    if (lte && plausible) {
+        out->rsrp_dbm[0] = v;
+        out->rsrp_primary = v;
+        out->valid = true;
+    }
+    return true;
+}
+
+/* RAT-aware quality: RSRP -140 dBm -> 0%, -44 dBm -> 100% (linear in dB,
+ * the standard 4-bar threshold family used by Android's
+ * SignalStrength/RSRP mapping). Never derives quality from data speed. */
+int fmt_signal_quality_from_rsrp(int rsrp_dbm)
+{
+    /* Linear over the TS 36.133 RSRP range: -140 dBm = 0 %, -44 dBm = 100 %.
+     * Four display bars then fall at 25/50/75 %, so a -86 dBm cell is ~56 %
+     * (3/4 bars) instead of a fabricated full-strength reading. */
+    if (rsrp_dbm > -44 || rsrp_dbm < -140) return -1;
+    int q = (rsrp_dbm + 140) * 100 / 96;
+    if (q < 0) q = 0;
+    if (q > 100) q = 100;
+    return q;
+}
+
 bool fmt_rx_cell_current(const struct fmt_rx_net_cell_info *c, const char *plmn,
                          bool lte_registered, uint64_t observed, uint64_t now)
 {

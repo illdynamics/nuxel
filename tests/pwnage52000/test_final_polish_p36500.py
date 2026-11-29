@@ -1,4 +1,4 @@
-"""Final daily-driver polish regressions (p36500).
+"""Final daily-driver polish regressions (p36502).
 
 Each test pins a defect the owner reported on the physical handset:
 
@@ -167,3 +167,69 @@ def test_phone_has_recents_keypad_contacts_tabs():
     assert "nuxel_phone_store_load" in c
     # Direction / missed / failed are distinct indicators.
     assert "call-missed" in c and "call-in" in c and "call-out" in c
+
+
+# --------------------------------------------------------------------------- #
+# p36502 — owner-reported physical regressions after the first polish run
+# --------------------------------------------------------------------------- #
+def test_cellular_bars_read_the_native_radio_not_the_legacy_mm_probe():
+    sb = _read("pwa/nuxel-home/js/status-bar.js")
+    # The legacy ModemManager block always says connected=false/quality=0 on
+    # this device; the bar must read network.mobile.telephony / network.telephony.
+    assert "_cellularReadback" in sb
+    readback = sb.split("_cellularReadback(status) {", 1)[1].split("_applyCellular(status) {", 1)[0]
+    cellular = sb.split("_applyCellular(status) {", 1)[1].split("_renderWifi()", 1)[0]
+    assert "get('signal_quality')" in readback
+    assert "modem.signal_quality" not in cellular
+
+
+def test_cellular_icon_is_published_once_with_measured_bars():
+    sb = _read("pwa/nuxel-home/js/status-bar.js")
+    model = sb.split("_publishCanonicalModel(force) {", 1)[1].split("_loadIconPreferences", 1)[0]
+    # ONE root-level cellular key (no duplicate/stale bars glyph).
+    assert model.count("mobile:") == 1
+    assert "signal:" in model and "wifi_signal:" in model
+
+
+def test_radiod_exposes_real_rsrp_signal_info():
+    rad = _read("tools/s10plus/s5000ap-05/src/radiod.c")
+    rx = _read("tools/s10plus/s5000ap-05/src/fmt_rx.c")
+    assert "fmt_rx_rssi_info" in rad and "IPC41_DISP_RSSI_INFO" in rad
+    # The old unconditional zero stub must be gone.
+    assert 'return sd_bus_reply_method_return(m, "iiib", 0, 0, 0, 0);' not in rad
+    assert "fmt_signal_quality_from_rsrp" in rx
+    # Unknown measurement never becomes "full bars".
+    assert "rsrp_primary" in rx
+
+
+def test_phone_radio_client_rearms_and_hangup_supersedes():
+    c = _read("shell/nuxel-shell/nuxel-phone-data/nuxel-radio-client.c")
+    assert "schedule_reconnect" in c and "radio_watchdog" in c
+    assert "NUXEL_RADIO_RECONNECT_MAX" in c
+    d = _read("shell/nuxel-shell/nuxel-dialer/main.c")
+    # A transient status error must not strand the capability label.
+    assert "p->last_status_ok && p->status_streak" in d
+    # Hangup is available for every non-idle state and bypasses the one-slot
+    # pending bookkeeping so it can always cancel a stuck Dial.
+    assert "|| !strcmp(st, \"held\")" in d
+    assert "p->command_pending = FALSE;\n    native_command(p, \"HangupCall\"" in d
+
+
+def test_call_audio_defaults_to_loudspeaker_when_no_earpiece():
+    audio = _read("tools/s10plus/s5000ap-05/src/audio_call.c")
+    cm = _read("tools/s10plus/s5000ap-05/src/call_manager.c")
+    # The earpiece receiver is physically absent on this unit; the call must
+    # start on the loudspeaker and apply that route to the mixer immediately.
+    assert "a->route = RTP_ROUTE_SPEAKER;" in audio
+    assert "E->calls[i].route = RTP_ROUTE_SPEAKER;" in cm
+    assert "Apply the call's route to the hardware as soon as the call exists" in cm
+
+
+def test_wifi_arcs_preserve_measured_signal_and_launcher_cache_is_bumped():
+    sb = _read("pwa/nuxel-home/js/status-bar.js")
+    assert "wifi-arcs-glyph" in sb and "_smoothWifi" in sb
+    idx = _read("pwa/nuxel-home/index.html")
+    sw = _read("pwa/nuxel-home/sw.js")
+    # The fixed status-bar.js must not be served from a stale service worker.
+    assert "v=p36502" in idx
+    assert "p36502" in sw

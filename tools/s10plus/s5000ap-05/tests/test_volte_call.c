@@ -971,18 +971,21 @@ static void test_audio_route_confirmed(void)
     CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
     if (cm_list(h->cm, info, CM_MAX_CALLS) != 1) { h_teardown(h); free(h); return; }
     CHECK(info[0].state == CM_ACTIVE);
-    CHECK(info[0].route == RTP_ROUTE_EARPIECE);
-    unsigned id = info[0].id;
-    /* Verified speaker switch. */
-    CHECK(cm_set_route(h->cm, id, RTP_ROUTE_SPEAKER));
+    /* The default route is LOUDSPEAKER: the S10+ receiver is not connected
+     * on this unit, so a handheld call must be audible. */
+    CHECK(info[0].route == RTP_ROUTE_SPEAKER);
     CHECK(route_last == RTP_ROUTE_SPEAKER);
+    unsigned id = info[0].id;
+    /* Verified switch to earpiece. */
+    CHECK(cm_set_route(h->cm, id, RTP_ROUTE_EARPIECE));
+    CHECK(route_last == RTP_ROUTE_EARPIECE);
     CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
-    CHECK(info[0].state == CM_ACTIVE && info[0].route == RTP_ROUTE_SPEAKER);
-    /* Refused switch back to earpiece: must not be reported as applied. */
+    CHECK(info[0].state == CM_ACTIVE && info[0].route == RTP_ROUTE_EARPIECE);
+    /* Refused switch back to speaker: must not be reported as applied. */
     route_refuse = true;
-    CHECK(!cm_set_route(h->cm, id, RTP_ROUTE_EARPIECE));
+    CHECK(!cm_set_route(h->cm, id, RTP_ROUTE_SPEAKER));
     CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
-    CHECK(info[0].state == CM_ACTIVE && info[0].route == RTP_ROUTE_SPEAKER);
+    CHECK(info[0].state == CM_ACTIVE && info[0].route == RTP_ROUTE_EARPIECE);
     CHECK(info[0].id == id);
     /* Backend recovers: earpiece applies and the call is still the same one. */
     route_refuse = false;

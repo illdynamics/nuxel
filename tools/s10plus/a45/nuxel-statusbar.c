@@ -268,6 +268,24 @@ static int wifi_up(void) {
   return 0;
 }
 
+/* The authoritative canonical model written by the Home status bar.  The
+ * native adapter displays the SAME values instead of re-deriving (and
+ * disagreeing with) Home's measured signal quality / mobile registration. */
+static int model_truthy(const char *key) {
+  char v[64];
+  if (!model_get(key, v, sizeof v)) return 0;
+  return !strcmp(v, "true");
+}
+static int model_number(const char *key, int *out) {
+  char v[64];
+  if (!model_get(key, v, sizeof v)) return 0;
+  char *end = NULL;
+  long n = strtol(v, &end, 10);
+  if (end == v) return 0;
+  *out = (int)n;
+  return 1;
+}
+
 static int battery_level(void) {
   char b[64];
   if (read_text("/sys/class/power_supply/battery/capacity", b, sizeof b))
@@ -302,17 +320,62 @@ static int location_enabled(void) {
   return strncmp(p, "true", 4) == 0;
 }
 
-static void draw_wifi(cairo_t *cr, double cx, double cy, int up) {
-  cairo_set_line_width(cr, 2.0);
-  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-  if (up) cairo_set_source_rgba(cr, 0.49, 0.89, 0.60, 1.0);
-  else    cairo_set_source_rgba(cr, 0.78, 0.85, 0.94, 0.90);
-  cairo_arc(cr, cx, cy + 4.0, 7.6, M_PI * 1.16, M_PI * 1.84);
-  cairo_stroke(cr);
+/* Four ascending bars - the SAME glyph geometry as the Home DOM bar's
+ * .signal-bars (4px / 7px / 10px / 13px).  ``level`` is 0..4 filled bars; -1
+ * means unknown (empty outlines only, never full bars). */
+static void draw_signal(cairo_t *cr, double x, double cy, int level, int green) {
+  const double heights[4] = {4, 7, 10, 13};
+  const double base = cy + 6.0;
+  for (int i = 0; i < 4; i++) {
+    double h = heights[i];
+    cairo_rectangle(cr, x + i * 5.0, base - h, 3.0, h);
+    if (level > i) {
+      if (green) cairo_set_source_rgba(cr, 116.0 / 255.0, 230.0 / 255.0, 160.0 / 255.0, 1.0);
+      else       cairo_set_source_rgba(cr, 0.93, 0.97, 1.0, 0.92);
+      cairo_fill(cr);
+    } else {
+      cairo_set_source_rgba(cr, 0.93, 0.97, 1.0, 0.30);
+      cairo_fill(cr);
+    }
+  }
+}
+
+/* Wi-Fi: the filled pack glyph when disconnected/connecting, four ascending
+ * arcs from the REAL measured strength when connected - matches
+ * status-bar.css .wifi-icon.wifi-arcs so the native and Home bars agree.
+ * arcs: 0 disconnected, 1..4 connected strength, -1 unknown-but-connected. */
+static void draw_wifi(cairo_t *cr, double cx, double cy, int arcs) {
   cairo_set_line_width(cr, 1.9);
-  cairo_arc(cr, cx, cy + 4.0, 4.3, M_PI * 1.16, M_PI * 1.84);
-  cairo_stroke(cr);
-  cairo_arc(cr, cx, cy + 3.2, 1.7, 0, 2 * M_PI);
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  if (arcs <= 0) {
+    if (arcs == 0) {
+      /* Pack-style Wi-Fi wedge: outer arc, middle arc, dot. */
+      cairo_set_source_rgba(cr, 0.78, 0.85, 0.94, 0.90);
+      cairo_arc(cr, cx, cy + 4.0, 7.6, M_PI * 1.16, M_PI * 1.84);
+      cairo_stroke(cr);
+      cairo_arc(cr, cx, cy + 4.0, 4.3, M_PI * 1.16, M_PI * 1.84);
+      cairo_stroke(cr);
+      cairo_arc(cr, cx, cy + 3.2, 1.7, 0, 2 * M_PI);
+      cairo_fill(cr);
+      return;
+    }
+    arcs = 1;   /* connected but the quality measurement is unavailable */
+  }
+  if (arcs > 4) arcs = 4;
+  /* Four nested arcs (weakest to strongest) matching the Home arcs, with the
+   * number of bright arcs carrying the measured signal quality. */
+  const double radii[4] = {4.0, 6.4, 8.8, 11.2};
+  for (int i = 3; i >= 0; i--) {
+    int lit = i < arcs;
+    if (lit) cairo_set_line_width(cr, 2.2);
+    else     cairo_set_line_width(cr, 1.6);
+    if (lit) cairo_set_source_rgba(cr, 116.0 / 255.0, 230.0 / 255.0, 160.0 / 255.0, 1.0);
+    else     cairo_set_source_rgba(cr, 0.93, 0.97, 1.0, 0.28);
+    cairo_arc(cr, cx, cy + 5.0, radii[i], M_PI * 1.20, M_PI * 1.80);
+    cairo_stroke(cr);
+  }
+  cairo_set_source_rgba(cr, 116.0 / 255.0, 230.0 / 255.0, 160.0 / 255.0, 1.0);
+  cairo_arc(cr, cx, cy + 5.0, 1.7, 0, 2 * M_PI);
   cairo_fill(cr);
 }
 
@@ -410,6 +473,38 @@ static void render(void) {
     if (model_get("charging", mval, sizeof mval)) chg = !strcmp(mval, "true");
     if (model_get("wifi_on", mval, sizeof mval)) wifi_on = !strcmp(mval, "true");
     if (model_get("location", mval, sizeof mval)) loc_on = !strcmp(mval, "true");
+
+    /* Mobile: four REAL signal bars (model "signal" 0..4) with the number of
+     * filled bars carrying measured quality; green only when registered.
+     * A registered radio whose ordinary data is off keeps neutral filled bars.
+     * Never derive bars from link speed or fabricate full bars. */
+    char mobile_state[48] = "unknown";
+    model_get("mobile", mobile_state, sizeof mobile_state);
+    int mobile_bars = -1;
+    int sig = 0;
+    if (model_number("signal", &sig) && sig >= 0) mobile_bars = sig > 4 ? 4 : sig;
+    int mobile_registered = !strcmp(mobile_state, "registered");
+    /* Only genuinely absent SIM / dead modem reserve no width.  A momentary
+     * "unknown"/"searching" state keeps the icon visible with hollow bars so
+     * the owner never sees the cellular indicator vanish. */
+    int mobile_present = strcmp(mobile_state, "unavailable") && strcmp(mobile_state, "unknown-absent");
+    int data_on = model_truthy("mobile_data");
+
+    /* Wi-Fi: model "wifi" is connected/connecting/disabled/...; the arcs come
+     * from the measured strength the Home bar publishes. */
+    char wifi_state[48] = "unknown";
+    model_get("wifi", wifi_state, sizeof wifi_state);
+    int wifi_connected = !strcmp(wifi_state, "connected") || !strcmp(wifi_state, "internet");
+    int wifi_arcs = 0;
+    int wq = 0;
+    if (wifi_connected) {
+      if (model_number("wifi_signal", &wq) && wq > 0)
+        wifi_arcs = (wq + 24) / 25;
+      else
+        wifi_arcs = -1;
+      if (wifi_arcs > 4) wifi_arcs = 4;
+      if (wifi_arcs < 1) wifi_arcs = 1;
+    }
     char pctbuf[16];
     snprintf(pctbuf, sizeof pctbuf, "%d%%", lvl >= 0 ? lvl : 0);
 
@@ -436,9 +531,17 @@ static void render(void) {
     double battery_x = pct_x - 34.0;
     draw_battery(cr, battery_x, BAR_HEIGHT / 2.0, lvl, chg);
     double wifi_x = battery_x - 22.0;
-    draw_wifi(cr, wifi_x, BAR_HEIGHT / 2.0, wifi_on);
+    draw_wifi(cr, wifi_x, BAR_HEIGHT / 2.0, wifi_arcs);
     double loc_x = wifi_x - 20.0;
     if (loc_on) draw_location(cr, loc_x, BAR_HEIGHT / 2.0);
+    /* ONE cellular icon, immediately left of Wi-Fi.  It stays visible while
+     * the radio is registered even with ordinary mobile data disabled. */
+    if (mobile_present) {
+      double sig_x = loc_x - 26.0;
+      draw_signal(cr, sig_x, BAR_HEIGHT / 2.0, mobile_bars,
+                  mobile_registered);
+      (void)data_on;
+    }
 
     /* Match status-bar.css border-bottom: 1px rgba(255,255,255,0.03). */
     cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.03);
@@ -585,9 +688,15 @@ static void bar_create(void) {
 }
 
 static void bar_show(void) {
-  /* Default native-foreground state is the hidden strip.  The panel is only
-   * mapped after a real downward gesture. */
-  if (bar_level <= 0) { bar_strip(); return; }
+  /* OWNER DEFECT 2026-11-29: over fullscreen native apps the Home DOM bar is
+   * CSS-hidden (body.app-status-hidden), so a "hidden strip" here means NO
+   * top bar at all - the owner saw the old gesture strip / no bar over Phone.
+   * The native adapter is the single top bar while a non-Home toplevel owns
+   * the screen: map the FULL standard bar (level 1), never the grabber strip.
+   * A downward pull still expands it (bar_set_level), and an upward pull can
+   * return it to level 1; it is not collapsed away by the gesture timer. */
+  if (bar_level <= 0) bar_level = 1;
+  if (layer_surface && bar_level == 1) { render(); return; }
   bar_create();
   audit("STATUSBAR_SHOWN level=%d", bar_level);
   publish_state(1, "native_foreground", "", 0, NULL);
@@ -806,7 +915,8 @@ int main(void) {
   char fg[256] = "";
   int shown = 0;
   if (!locked && !preloading_active() && native_foreground(fg, sizeof fg)) {
-    bar_strip();
+    bar_level = 1;
+    bar_show();
     shown = 1;
     wl_display_roundtrip(display);
     audit("STATUSBAR_READY width=%d height=%d scale=%d", width, height, scale);
@@ -857,9 +967,13 @@ int main(void) {
                       locked ? "locked" : preloading_active() ? "preload" : "home",
                       fg, locked, NULL);
       }
-      if (shown && bar_level == 1 && reveal_deadline && now_ms() >= reveal_deadline) {
-        bar_strip();
-        audit("STATUSBAR_GESTURE_AUTOHIDE");
+      /* Keep the standard bar mapped over fullscreen apps.  Only an explicit
+       * upward gesture (or the lock/Home transition) may collapse it - a
+       * timer must never turn the phone's top bar into an invisible strip. */
+      if (shown && bar_level == 0) {
+        bar_level = 1;
+        bar_show();
+        audit("STATUSBAR_REASSERT_BAR");
       }
       time_t now = time(NULL);
       if (shown && now - last >= 10) { last = now; if (bar_level > 0) render(); }

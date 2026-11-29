@@ -173,6 +173,9 @@ struct radiod_ctx {
     char ims_instance[64];
     struct fmt_rx_net_cell_info serving_cell;
     uint64_t serving_cell_ms;
+    /* DISP_RSSI_INFO (main=7 sub=6): the real serving-cell measurement. */
+    struct fmt_rx_rssi_info rssi;
+    uint64_t rssi_ms;
 
     /* NET_CELL_INFO_LIST (8/17) acquisition: a read-only IPC41 GET that yields
      * the real 28-bit serving ECI. Bounded: a few attempts at CP-online, and a
@@ -3266,6 +3269,20 @@ static ds_feedback_kind decode_gating_response(const struct nuxel_sipc_fmt *f)
         return DS_FEEDBACK_IGNORE;
     }
 
+    /* ---- DISP_RSSI_INFO (main=7 sub=6): real serving-cell RSRP ---- */
+    if (f->main_cmd == IPC41_MAIN_DISP && f->sub_cmd == IPC41_DISP_RSSI_INFO &&
+        (f->cmd_type == IPC41_TYPE_RESPONSE || f->cmd_type == IPC41_TYPE_NOTIFICATION)) {
+        struct fmt_rx_rssi_info ri;
+        if (fmt_rx_rssi_info(f->payload, f->payload_len, &ri) && ri.valid) {
+            g.rssi = ri;
+            g.rssi_ms = now_ms();
+            diagf("disp_rssi_info", "\"rssi\":%d,\"rsrp\":%d,\"rsrp2\":%d,\"rsrp3\":%d,\"quality\":%d",
+                  ri.rssi_dbm, ri.rsrp_dbm[0], ri.rsrp_dbm[1], ri.rsrp_dbm[2],
+                  fmt_signal_quality_from_rsrp(ri.rsrp_primary));
+        }
+        return DS_FEEDBACK_IGNORE;
+    }
+
     /* ---- NET_REGIST (main=8 sub=5) ---- */
     if (f->main_cmd == IPC41_MAIN_NET && f->sub_cmd == IPC41_NET_REGIST &&
         (f->cmd_type == IPC41_TYPE_RESPONSE || f->cmd_type == IPC41_TYPE_NOTIFICATION)) {
@@ -4459,8 +4476,18 @@ static int method_select_auto(sd_bus_message *m, void *u, sd_bus_error *e)
 static int method_get_signal(sd_bus_message *m, void *u, sd_bus_error *e)
 {
     (void)u;(void)e;
-    /* No FMT signal source known -> unavailable, never fabricated. */
-    return sd_bus_reply_method_return(m, "iiib", 0, 0, 0, 0);
+    /* Real serving-cell RSRP from DISP_RSSI_INFO (main=7 sub=6).  The CP
+     * pushes this report roughly every 90 s (sometimes one per ~4 min after
+     * a handover), so the freshness window matches that cadence while still
+     * refusing to freeze a stale value after the radio is gone.  Output:
+     * (rsrp_dbm, rssi_dbm, quality_0_100, valid). */
+    uint64_t now = now_ms();
+    bool fresh = g.rssi_ms && now >= g.rssi_ms && (now - g.rssi_ms) <= 360000;
+    int rsrp = fresh ? g.rssi.rsrp_primary : -1;
+    int rssi = fresh ? g.rssi.rssi_dbm : -1;
+    int q = fresh ? fmt_signal_quality_from_rsrp(rsrp) : -1;
+    bool valid = fresh && q >= 0;
+    return sd_bus_reply_method_return(m, "iiib", rsrp, rssi, q, valid);
 }
 static int method_get_operators(sd_bus_message *m, void *u, sd_bus_error *e)
 {
@@ -5156,7 +5183,9 @@ static int method_get_voice_status(sd_bus_message *m,void *u,sd_bus_error *e)
     struct cm_call_info info[CM_MAX_CALLS];
     unsigned n = g.volte ? cm_list(g.volte, info, CM_MAX_CALLS) : 0;
     const char *active = "idle";
-    enum rtp_audio_route route = RTP_ROUTE_EARPIECE;
+    /* Idle default equals the call default: the loudspeaker (no earpiece
+     * receiver on this unit).  An active call's confirmed route wins. */
+    enum rtp_audio_route route = RTP_ROUTE_SPEAKER;
     for (unsigned i = 0; i < n; i++) {
         if (info[i].state == CM_ACTIVE || info[i].state == CM_HELD ||
             info[i].state == CM_INCOMING || info[i].state == CM_RINGING) {

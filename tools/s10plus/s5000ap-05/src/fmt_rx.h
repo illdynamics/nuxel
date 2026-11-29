@@ -59,6 +59,22 @@ bool fmt_rx_net_cell_info(const uint8_t *p, size_t n, const char *plmn_expect,
 bool fmt_rx_cell_current(const struct fmt_rx_net_cell_info *c, const char *plmn,
                          bool lte_registered, uint64_t observed, uint64_t now);
 
+/* DISP_RSSI_INFO (main=7 sub=6) LTE serving-cell measurement.
+ * Live payload: RSSI(1) | timestamp(5) | signed RSRP(1) | pad | RAT(1) |
+ * neighbour flag | cell index | pad.  RSRP (-160..-30 dBm) is accepted only
+ * for the LTE RAT; any CS view or out-of-range byte stays -1.  Never clamps,
+ * never fabricates a value. */
+struct fmt_rx_rssi_info {
+    int rssi_dbm;          /* -1 when absent */
+    int rsrp_dbm[3];       /* -1 when that sample is not valid */
+    int rsrp_primary;      /* strongest valid RSRP sample, or -1 */
+    bool valid;
+};
+bool fmt_rx_rssi_info(const uint8_t *p, size_t n, struct fmt_rx_rssi_info *out);
+
+/* RAT-aware 0..100 signal-quality mapping (TS 36.133 RSRP range). */
+int fmt_signal_quality_from_rsrp(int rsrp_dbm);
+
 /* NET_REGIST's RAT is a Samsung wire enum, not the Android RadioTechnology. */
 uint8_t fmt_rx_rat(uint8_t wire);
 const char *fmt_rx_rat_name(uint8_t wire);

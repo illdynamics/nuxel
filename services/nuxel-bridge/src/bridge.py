@@ -3104,6 +3104,23 @@ class NuxelBridgeService(dbus.service.Object):
                 out['voicemail'] = str(v.get('voicemail', '')) or None
         except Exception:
             pass
+        # Real serving-cell measurement for the Home cellular bars.  radiod
+        # decodes DISP_RSSI_INFO (main=7 sub=6) and maps RSRP -> 0..100.
+        try:
+            sig = self._radio_call('GetSignalInfo')
+            if isinstance(sig, (list, tuple)) and len(sig) >= 4:
+                rsrp, rssi, quality, valid = (int(sig[0]), int(sig[1]),
+                                              int(sig[2]), bool(sig[3]))
+                out['rsrp_dbm'] = rsrp if rsrp != 0 else None
+                out['rssi_dbm'] = rssi if rssi > 0 else None
+                out['signal_quality'] = quality if valid and 0 <= quality <= 100 else None
+                out['signal_valid'] = bool(valid)
+            else:
+                out['signal_quality'] = None
+                out['signal_valid'] = False
+        except Exception:
+            out['signal_quality'] = None
+            out['signal_valid'] = False
         return out
 
     @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
