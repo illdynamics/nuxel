@@ -18,15 +18,29 @@ mkdir -p "$RUNTIME" 2>/dev/null || true
 
 # Single owner.  The lock is a pid file because /run is per-boot and a crashed
 # supervisor must not permanently prevent the next session from starting one.
+# OWNER-REPORT DEFECT 2026-11-29: the pid file lives in /run and survives a
+# compositor-only restart (owner of the old supervisor dead but pid recycled by
+# any unrelated process).  kill -0 alone then accepted a FOREIGN pid, the new
+# session's supervisor exited, and the top bar / nav dock / lock watcher were
+# never started again — the "no top bar / old second top bar" state.  Verify
+# the pid really is a shell-chrome supervisor, with a short settle window.
+owner_is_ours() {
+  pid="$1"
+  [ "$pid" -gt 1 ] || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  [ -r "/proc/$pid/cmdline" ] || return 1
+  tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "nuxel-shell-chrome"
+}
 if [ -e "$OWNER" ]; then
   old=$(cat "$OWNER" 2>/dev/null || true)
   case "$old" in
     ''|*[!0-9]*) old=0 ;;
   esac
-  if [ "$old" -gt 1 ] && kill -0 "$old" 2>/dev/null; then
+  if owner_is_ours "$old"; then
     echo "shell-chrome: already owned by pid $old" >&2
     exit 0
   fi
+  echo "shell-chrome: stale owner $old; taking over" >&2
 fi
 echo $$ > "$OWNER"
 

@@ -211,8 +211,13 @@ def test_phone_radio_client_rearms_and_hangup_supersedes():
     assert "p->last_status_ok && p->status_streak" in d
     # Hangup is available for every non-idle state and bypasses the one-slot
     # pending bookkeeping so it can always cancel a stuck Dial.
-    assert "|| !strcmp(st, \"held\")" in d
-    assert "p->command_pending = FALSE;\n    native_command(p, \"HangupCall\"" in d
+    assert '!strcmp(s, "held")' in d
+    # hangup_now() frees the slot and re-reads the confirmed route (the
+    # route-request reset was added after the run-2 test was written).
+    hangup = d.split("hangup_now(NuxelPhone *p)", 1)[1].split("native_command", 1)[0]
+    assert "p->command_pending = FALSE;" in hangup
+    assert "p->route_request = 0;" in hangup
+    assert '"HangupCall"' in d
 
 
 def test_call_audio_defaults_to_loudspeaker_when_no_earpiece():
@@ -231,5 +236,10 @@ def test_wifi_arcs_preserve_measured_signal_and_launcher_cache_is_bumped():
     idx = _read("pwa/nuxel-home/index.html")
     sw = _read("pwa/nuxel-home/sw.js")
     # The fixed status-bar.js must not be served from a stale service worker.
-    assert "v=p36502" in idx
-    assert "p36502" in sw
+    # The revision must be bumped in lockstep (index cache key == sw cache
+    # version); p36702 fixed the bridge-outage flash, p36740 re-synced the
+    # flat /usr/share/nuxel/nuxel-home copy that the launcher actually serves.
+    import re
+    m = re.search(r"status-bar\.js\?v=(p\d+)", idx)
+    assert m, "status-bar.js must carry a cache-busting revision"
+    assert m.group(1) in sw

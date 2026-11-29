@@ -1,0 +1,23 @@
+#!/bin/sh
+# Nuxel session-bus policy profile.
+# The compositor's session bus (/run/nuxel-wayland/bus) is shared by the root
+# session helpers and uid-1000 applications.  It needs a permissive local
+# policy; the phone's /etc/dbus-1/session-local.conf had over-broad <deny>
+# message-type rules that made dbus-daemon terminate the uid-1000 connection
+# on first send.  Apps then saw "The connection is closed" and Phone reported
+# "native call service unavailable" while Radio1 was in fact registered.
+#
+# Idempotent: rewrites the one file only when its bytes differ, so it is a
+# no-op on every boot that already carries the corrected policy.  Installed as
+# a systemd oneshot ordered before nuxel-wayland / the radio services, so the
+# policy is live before the session bus daemon reads it.
+set -eu
+TARGET=/etc/dbus-1/session-local.conf
+SRC=/usr/share/nuxel/etc/dbus-1/session-local.conf
+[ -r "$SRC" ] || exit 0
+mkdir -p /etc/dbus-1
+if [ ! -r "$TARGET" ] || ! cmp -s "$SRC" "$TARGET"; then
+    install -m 0644 "$SRC" "$TARGET"
+    echo "nuxel-dbus-session-profile: installed corrected session policy"
+fi
+exit 0

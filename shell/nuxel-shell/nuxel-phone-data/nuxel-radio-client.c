@@ -333,15 +333,28 @@ static gboolean radio_watchdog(gpointer user)
 {
     NuxelRadioClient *c=user;
     if(c->cancel && g_cancellable_is_cancelled(c->cancel)) return G_SOURCE_REMOVE;
-    /* If a required proxy is missing OR its well-known name has no owner for
-     * longer than the bounce window, a bounded re-arm is scheduled.  This is
-     * observable-only: it never submits a call or touches the modem. */
+    /* Probe BOTH published names, not just the local proxy objects.  The
+     * bridge and the radio daemon are separate services: after a deliberate
+     * radiod restart (deploy, crash-loop recovery) the system-bus name gets a
+     * NEW owner while the old proxy's cached name_owner still matches, so a
+     * call answered UpstreamDown and the status text stayed on "Checking…".
+     * Rebinding on every owner change is cheap (async, DO_NOT_AUTO_START)
+     * and observable-only: it never submits a call or touches the modem. */
     gboolean session_ok = c->proxy && proxy_owned(c->proxy);
     gboolean system_ok  = c->fallback && proxy_owned(c->fallback);
     if(!session_ok || !system_ok) {
         if(!c->proxy) schedule_reconnect(c);
         else if(!c->fallback) schedule_reconnect(c);
+        return G_SOURCE_CONTINUE;
     }
+    const char *now_owner = g_dbus_proxy_get_name_owner(c->fallback);
+    char *owner = now_owner ? g_strdup(now_owner) : NULL;
+    if (owner && c->last_system_owner && strcmp(owner, c->last_system_owner) != 0) {
+        /* The bridge kept the name but radiod behind it changed.  Re-arm. */
+        schedule_reconnect(c);
+    }
+    g_free(c->last_system_owner);
+    c->last_system_owner = owner;
     return G_SOURCE_CONTINUE;
 }
 static void proxy_ready(GObject *object,GAsyncResult *result,gpointer user)

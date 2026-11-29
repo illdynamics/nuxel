@@ -18,6 +18,7 @@ typedef struct {
     const char *app_id;
     NuxelRadioChanged changed;
     gpointer user;
+    char *last_system_owner;      /* last owner unique name seen for the bridge */
 } NuxelRadioClient;
 void nuxel_radio_connect(NuxelRadioClient *client, const char *app_id,
                          NuxelRadioChanged changed, gpointer user);

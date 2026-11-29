@@ -81,6 +81,7 @@ class NuxelHome {
         if (!allowed.includes(state)) throw new Error(`Invalid app lifecycle state: ${state}`);
         this.appSession = { state, app: app || null, frame: frame || null };
         document.body.dataset.appState = state;
+        this._syncLauncherForegroundClass();
         document.dispatchEvent(new CustomEvent('app:lifecycle', {
             detail: { state, appId: app && app.id ? app.id : null },
         }));
@@ -311,6 +312,17 @@ class NuxelHome {
         try {
             frame.contentWindow.postMessage({ type, reason: reason || type }, window.location.origin);
         } catch (e) { /* a cross-origin or torn-down frame is ignored */ }
+    }
+
+    /* One top bar only.  Whenever the Home/PWA document is the foreground
+     * surface its own DOM status bar is authoritative; a native adapter that
+     * paints on top is a duplicate ("old second top bar").  The native
+     * nuxel-statusbar reads this same document (/run/nuxel/foreground.state)
+     * via native=0, so both sides derive visibility from ONE truth. */
+    _syncLauncherForegroundClass() {
+        const appActive = document.body.dataset.appState === 'ACTIVE' ||
+                          document.body.dataset.appState === 'LAUNCHING';
+        document.body.classList.toggle('launcher-surface-visible', !appActive);
     }
 
     _backgroundForegroundApp(replacing = false) {

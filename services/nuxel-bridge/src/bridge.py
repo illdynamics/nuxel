@@ -3102,6 +3102,17 @@ class NuxelBridgeService(dbus.service.Object):
             if isinstance(v, dict):
                 out['registration'] = str(v.get('registration', '')) or None
                 out['voicemail'] = str(v.get('voicemail', '')) or None
+                # A dict return from _radio_call is its own failure envelope.
+                if v.get('error_code') == 'UNAVAILABLE':
+                    out['radio_error'] = 'unavailable'
+                else:
+                    out['call_manager_state'] = str(v.get('calls', 'unknown'))
+                    out['audio_route'] = str(v.get('audio_route', '')) or None
+                    out['volte'] = str(v.get('volte', '')) or None
+                    try:
+                        out['call_duration'] = int(v.get('call_duration', '0') or 0)
+                    except (TypeError, ValueError):
+                        pass
         except Exception:
             pass
         # Real serving-cell measurement for the Home cellular bars.  radiod

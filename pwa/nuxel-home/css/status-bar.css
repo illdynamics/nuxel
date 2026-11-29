@@ -217,6 +217,40 @@
 .wifi-arc.l3 { height: 10px; }
 .wifi-arc.l4 { height: 14px; }
 .status-bar .wifi-icon.wifi-arcs { opacity: 1; }
+/* Live call state (statusbar).  Green = connected; amber = ringing; blue =
+   setup.  It is a state read-out only; the call controls live in Phone. */
+.status-call {
+    margin-left: 8px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: .01em;
+    white-space: nowrap;
+    background: rgba(96, 165, 250, .16);
+    color: #bcd8ff;
+    border: 1px solid rgba(96, 165, 250, .30);
+}
+.status-call[data-call-state="active"] {
+    background: rgba(116, 230, 160, .14);
+    color: #74e6a0;
+    border-color: rgba(116, 230, 160, .32);
+}
+.status-call[data-call-state="ringing"],
+.status-call[data-call-state="incoming"] {
+    background: rgba(255, 209, 102, .14);
+    color: #ffd166;
+    border-color: rgba(255, 209, 102, .32);
+}
+.status-call[data-call-state="held"] {
+    background: rgba(200, 215, 234, .12);
+    color: #c8d7ea;
+    border-color: rgba(200, 215, 234, .26);
+}
+/* The Home/PWA document is the single top bar while it is the foreground
+   surface.  No transition here: a native app's first frame must never catch a
+   half-faded bar, and the class is only removed when an app is ACTIVE. */
+body.launcher-surface-visible #status-bar { display: grid; }
 
 /* Cellular bars: green only when REGISTERED with a measured signal.  A
    registered radio with ordinary data disabled keeps neutral (blue-white)

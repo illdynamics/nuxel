@@ -103,8 +103,14 @@ typedef struct {
     gchar *last_registration;
     guint status_refresh_source;
     gboolean command_pending;
-    gboolean refreshing;
-    gboolean refresh_again;
+    gint64 command_sent_at;      /* monotonic us for the bounded command slot */
+    const char *command_method;  /* static literal, never freed */
+    /* Refresh bookkeeping is split by SOURCE.  A status read that is still in
+     * flight must not swallow the GetCalls read for the same poll: doing so
+     * left the call screen on "Dialing…" until the next 2 s poll. */
+    gboolean refreshing, refresh_again;      /* GetVoiceStatus */
+    gboolean calls_refreshing, calls_again;  /* GetCalls */
+    guint call_duration_hint;  /* seconds reported by the call manager */
 
     gchar *native_state;     /* raw Radio1 state string */
     gchar *peer_name;
@@ -130,6 +136,14 @@ typedef struct {
     GtkCssProvider *css;
     guint poll_source;
     guint tick_source;
+
+    /* One-shot visible-call hook (NUXEL_PHONE_DIAL).  The number is typed into
+     * the keypad and the real Call button is activated once Radio1 has
+     * answered at least one status read. */
+    gchar *auto_dial;
+    guint auto_dial_source;
+    gint64 auto_dial_deadline;
+    gboolean auto_dial_consumed;
 } NuxelPhone;
 
 /* ============================================================ */
@@ -178,6 +192,7 @@ static void render_recents(NuxelPhone *p);
 static void render_recents_tab(NuxelPhone *p);
 static void render_contacts(NuxelPhone *p);
 static void start_dial(NuxelPhone *p, const char *number);
+static gboolean auto_dial_tick(gpointer user);
 static void on_nav_call_number(GtkWidget *b, gpointer user);
 static void update_keypad(NuxelPhone *p);
 
@@ -203,6 +218,18 @@ present_speaker(NuxelPhone *p)
         gtk_widget_add_css_class(p->speaker_button, "active");
     else
         gtk_widget_remove_css_class(p->speaker_button, "active");
+}
+
+/* A call the manager still holds in ANY pre-conversation or conversational
+ * stage.  Used for the "always endable" button visibility and the bounded
+ * command slot, never to mean "audio is established". */
+static gboolean
+is_live_state(const char *s)
+{
+    return s && (!strcmp(s, "outgoing") || !strcmp(s, "dialing") ||
+                 !strcmp(s, "proceeding") || !strcmp(s, "connecting") ||
+                 !strcmp(s, "ringing") || !strcmp(s, "incoming") ||
+                 !strcmp(s, "active") || !strcmp(s, "held"));
 }
 
 static gboolean
@@ -612,20 +639,25 @@ refresh_call_view(NuxelPhone *p)
     gtk_label_set_text(GTK_LABEL(p->call_route), route_label);
     present_speaker(p);
 
-    gtk_widget_set_visible(p->answer_button, ringing || !strcmp(st, "incoming"));
-    gtk_widget_set_visible(p->reject_button, ringing || !strcmp(st, "incoming"));
-    /* The hangup button is present in every NON-IDLE state (dialing, ringing,
-     * connecting, active, held, incoming) so a stuck/failed setup can always be
-     * cancelled from the call screen. */
-    gtk_widget_set_visible(p->hangup_button,
-        active || dialing || ringing || incoming || !strcmp(st, "held"));
+    gtk_widget_set_visible(p->answer_button, ringing || incoming);
+    gtk_widget_set_visible(p->reject_button, ringing || incoming);
+    /* End call is present for EVERY state in which the manager still holds the
+     * call (setup, ringing, active, held) and it is NEVER disabled: a pending
+     * Dial must not be able to make the end button inert. */
+    gtk_widget_set_visible(p->hangup_button, is_live_state(st) || active || dialing);
+    gtk_widget_set_sensitive(p->hangup_button, TRUE);
     gtk_widget_set_visible(p->mute_button, active);
     gtk_widget_set_visible(p->speaker_button, active);
     gtk_widget_set_visible(p->hold_button, active);
     gtk_widget_set_visible(p->dtmf_box, active && !p->held);
-    gtk_widget_set_sensitive(p->mute_button, !p->command_pending);
-    gtk_widget_set_sensitive(p->speaker_button, !p->command_pending);
-    gtk_widget_set_sensitive(p->hold_button, !p->command_pending);
+    /* These only grey out for their OWN in-flight command, which now has a
+     * bounded lifetime (see on_tick), never for an unrelated tile/radio op. */
+    gint64 cmd_age = p->command_sent_at > 0
+        ? (g_get_monotonic_time() - p->command_sent_at) / G_USEC_PER_SEC : 0;
+    gboolean other_busy = p->command_pending && cmd_age < 3;
+    gtk_widget_set_sensitive(p->mute_button, !other_busy);
+    gtk_widget_set_sensitive(p->speaker_button, !other_busy);
+    gtk_widget_set_sensitive(p->hold_button, !other_busy);
 
     gtk_widget_set_visible(p->call_timer, active);
     if (active && p->active_since > 0) {
@@ -639,13 +671,15 @@ refresh_call_view(NuxelPhone *p)
     }
 
     if (!strcmp(st, "ringing"))
-        set_status(p, "Ringing\u2026");
+        set_status(p, "Ringing\u2026 waiting for answer");
     else if (!strcmp(st, "incoming"))
-        set_status(p, "Incoming call");
+        set_status(p, "Incoming call \u2014 answer or reject");
     else if (!strcmp(st, "active"))
-        set_status(p, p->muted ? "In call (muted)" : "In call");
+        set_status(p, p->muted ? "Connected \u00b7 microphone muted" : "Connected");
     else if (!strcmp(st, "held"))
-        set_status(p, "Call on hold");
+        set_status(p, "Call on hold \u2014 tap Hold to resume");
+    /* Setup progress comes from the radio truth, not from the optimistic
+     * "Dialing…" the button wrote; on_tick repaints this every second. */
 }
 
 /* ============================================================ */
@@ -661,33 +695,52 @@ static void
 on_calls_reply(GVariant *reply, const GError *error, gpointer user)
 {
     NuxelPhone *p = user;
-    p->refreshing = FALSE;
-    if (!reply || error) {
-        set_status(p, error ? error->message : "Call state unknown");
-        return;
-    }
+    p->calls_refreshing = FALSE;
+    /* A failed GetCalls must not erase the last confirmed call view: the
+     * radio client already retries its proxies, and the next poll re-reads
+     * the truth.  (Only a reply that genuinely reports no calls ends one.) */
+    if (!reply || error) goto again;
     GVariant *list = g_variant_get_child_value(reply, 0);
     gsize n = g_variant_n_children(list);
     render_recents(p);
     if (n == 0) {
         if (p->native_state && (is_active_state(p->native_state) ||
                                 is_ringing_state(p->native_state) ||
-                                !strcmp(p->native_state, "dialing"))) {
-            record_call(p, "ended", p->active_since > 0 ?
+                                !strcmp(p->native_state, "dialing") ||
+                                !strcmp(p->native_state, "proceeding") ||
+                                !strcmp(p->native_state, "connecting") ||
+                                !strcmp(p->native_state, "outgoing") ||
+                                !strcmp(p->native_state, "incoming"))) {
+            /* The call disappeared from the authoritative list: record its
+             * final state ONCE (privacy rule: never the number). */
+            const gchar *end_state =
+                (!strcmp(p->native_state, "dialing") ||
+                 !strcmp(p->native_state, "outgoing") ||
+                 !strcmp(p->native_state, "proceeding") ||
+                 !strcmp(p->native_state, "connecting")) ? "cancelled" : "ended";
+            record_call(p, end_state, p->active_since > 0 ?
                         (g_get_monotonic_time() - p->active_since) / G_USEC_PER_SEC : 0);
         }
         g_clear_pointer(&p->native_state, g_free);
+        p->native_state = g_strdup("idle");
         p->call_id = 0;
         p->active_since = 0;
+        p->held = p->muted = FALSE;
+        p->command_pending = FALSE;
+        p->route_request = 0;
+        p->command_sent_at = 0;
         refresh_call_view(p);
-        set_status(p, "No active call");
+        set_status(p, "Call ended");
+        g_variant_unref(list);
+        goto again;
     } else {
         guint id = 0;
         const char *state = "", *number = "";
         gboolean incoming = FALSE;
         g_variant_get_child(list, 0, "(u&s&sb)", &id, &state, &number, &incoming);
         /* Detect a *new* call or a terminal transition exactly once. */
-        if (p->call_id != id) {
+        gboolean new_call = (p->call_id != id);
+        if (new_call) {
             p->call_id = id;
             g_free(p->peer_number);
             p->peer_number = g_strdup(number);
@@ -696,14 +749,19 @@ on_calls_reply(GVariant *reply, const GError *error, gpointer user)
             p->peer_name = nm ? g_strdup(nm) : NULL;
             p->active_since = 0;
             p->logged_call = FALSE;
-            p->muted = p->speaker = p->held = FALSE;
+            /* Fresh call: the route the radio reports is applied by the status
+             * read; clear the optimistic request and the old mute. */
+            p->muted = p->held = FALSE;
+            p->command_pending = FALSE;
+            p->route_request = 0;
+            gtk_button_set_label(GTK_BUTTON(p->mute_button), "Mute");
         }
         p->incoming_call = incoming;
         gboolean now_active = is_active_state(state);
         if (now_active && p->active_since == 0)
             p->active_since = g_get_monotonic_time();
-        if (!now_active && p->active_since > 0 && !is_active_state(p->native_state))
-            p->active_since = 0;
+        gboolean was_active = p->native_state && is_active_state(p->native_state);
+        if (!now_active && was_active) p->active_since = 0;
         gboolean was_terminal = p->native_state &&
             (!strcmp(p->native_state, "ended") || !strcmp(p->native_state, "failed"));
         gboolean is_terminal = !strcmp(state, "ended") || !strcmp(state, "failed");
@@ -712,14 +770,20 @@ on_calls_reply(GVariant *reply, const GError *error, gpointer user)
                 (g_get_monotonic_time() - p->active_since) / G_USEC_PER_SEC : 0;
             record_call(p, state, dur);
         }
+        /* Recover the call duration from the call manager when this app
+         * attached to a call after it had already become active. */
+        if (now_active && p->active_since == 0 && p->call_duration_hint > 0)
+            p->active_since = g_get_monotonic_time() - (gint64)p->call_duration_hint * G_USEC_PER_SEC;
         g_free(p->native_state);
         p->native_state = g_strdup(state);
         p->held = !strcmp(state, "held");
         if (!p->held && !now_active) p->active_since = 0;
+        if (is_terminal) p->command_pending = FALSE;
         refresh_call_view(p);
     }
     g_variant_unref(list);
-    if (p->refresh_again) { p->refresh_again = FALSE; native_refresh(p); }
+again:
+    if (p->calls_again) { p->calls_again = FALSE; native_refresh(p); }
 }
 
 static void
@@ -740,6 +804,7 @@ on_status_reply(GVariant *reply, const GError *error, gpointer user)
         /* Transient: a single failed status read (bus hiccup, reconnect) must
          * not overwrite the last CONFIRMED capability and must not strand the
          * "Checking native VoLTE availability" text forever. */
+        p->refreshing = FALSE;
         p->status_streak++;
         if (p->last_status_ok && p->status_streak < 30) {
             gchar *msg = g_strdup_printf("Radio1 status retrying\u2026 (last confirmed: IMS %s)",
@@ -752,6 +817,7 @@ on_status_reply(GVariant *reply, const GError *error, gpointer user)
                       ? "Native VoLTE ready \u2014 calls use the IMS network (SMS and data unaffected)."
                       : "VoLTE stack is initialising with the IMS registration.");
             refresh_call_view(p);
+            if (p->refresh_again) { p->refresh_again = FALSE; native_refresh(p); }
             return;
         }
         p->radio_ready = FALSE;
@@ -765,18 +831,29 @@ on_status_reply(GVariant *reply, const GError *error, gpointer user)
             gtk_label_set_text(GTK_LABEL(p->capability_label),
                 "Radio1 is not answering; the phone service is being reconnected.");
         refresh_call_view(p);
+        if (p->refresh_again) { p->refresh_again = FALSE; native_refresh(p); }
         return;
     }
     p->status_streak = 0;
     p->last_status_ok = TRUE;
     p->status_at = g_get_monotonic_time();
+    p->refreshing = FALSE;
     GVariant *dict = g_variant_get_child_value(reply, 0);
     const char *registration = "unknown", *volte = "unavailable", *state = "idle";
     g_variant_lookup(dict, "registration", "&s", &registration);
     g_variant_lookup(dict, "volte", "&s", &volte);
     g_variant_lookup(dict, "calls", "&s", &state);
-    const char *route = "earpiece";
+    /* Setup progress that the call list does not distinguish yet. */
+    if (!strcmp(state, "idle") && p->native_state &&
+        (!strcmp(p->native_state, "outgoing") || !strcmp(p->native_state, "dialing")))
+        state = p->native_state;
+    const char *route = "speaker";
     g_variant_lookup(dict, "audio_route", "&s", &route);
+    const char *dur = NULL;
+    if (g_variant_lookup(dict, "call_duration", "&s", &dur) && dur && *dur)
+        p->call_duration_hint = (guint)strtoul(dur, NULL, 10);
+    else
+        p->call_duration_hint = 0;
     /* The radio is authoritative: if the route changed (or a switch failed)
      * the button and label reflect the confirmed hardware route, not a wish. */
     sync_route_from_status(p, state, route);
@@ -797,12 +874,21 @@ on_status_reply(GVariant *reply, const GError *error, gpointer user)
               : "VoLTE stack is initialising with the IMS registration.");
     }
     g_variant_unref(dict);
-    nuxel_radio_call(&p->radio, "GetCalls", NULL, "call:status", on_calls_reply, p);
+    if (p->refresh_again) { p->refresh_again = FALSE; native_refresh(p); }
 }
 
 static void
 native_refresh(NuxelPhone *p)
 {
+    /* Status and call list are independent reads.  They used to share one
+     * in-flight flag, so GetCalls was skipped whenever a status read was
+     * still returning — the call view then stayed on "Dialing…" for extra
+     * seconds and the Hangup button lagged the real call state. */
+    if (p->calls_refreshing) p->calls_again = TRUE;
+    else {
+        p->calls_refreshing = TRUE;
+        nuxel_radio_call(&p->radio, "GetCalls", NULL, "call:status", on_calls_reply, p);
+    }
     if (p->refreshing) { p->refresh_again = TRUE; return; }
     p->refreshing = TRUE;
     nuxel_radio_call(&p->radio, "GetVoiceStatus", NULL, NULL, on_status_reply, p);
@@ -819,7 +905,22 @@ static gboolean
 on_tick(gpointer user)
 {
     NuxelPhone *p = user;
-    if (is_active_state(p->native_state)) refresh_call_view(p);
+    /* Repaint every second while the call view is live: the duration counter
+     * AND the setup state (Dialing → Calling → Connecting → Ringing →
+     * Connected) must move on their own, not only when a poll lands. */
+    if (is_live_state(p->native_state) || p->command_pending)
+        refresh_call_view(p);
+    /* A command that never replies (bus hiccup mid-submission) must not leave
+     * the controls disabled forever: after a bounded wait the slot is freed and
+     * the truth is re-read from Radio1.  Nothing is re-submitted. */
+    if (p->command_pending && p->command_sent_at > 0 &&
+        (g_get_monotonic_time() - p->command_sent_at) > (30 * G_USEC_PER_SEC)) {
+        p->command_pending = FALSE;
+        p->command_sent_at = 0;
+        set_status(p, "The phone service did not answer \u2014 checking call state");
+        refresh_call_view(p);
+        native_refresh(p);
+    }
     return G_SOURCE_CONTINUE;
 }
 
@@ -830,10 +931,23 @@ on_command_reply(GVariant *reply, const GError *error, gpointer user)
     p->command_pending = FALSE;
     if (error) {
         const char *msg = error->message;
-        set_status(p, p->route_request ? "Audio route change failed" :
-                   (msg && *msg ? msg : "Command failed"));
+        if (p->route_request)
+            set_status(p, "Audio route change failed");
+        else if (p->native_state &&
+                 (!strcmp(p->native_state, "outgoing") ||
+                  !strcmp(p->native_state, "dialing"))) {
+            /* The submitted Dial was refused before any call existed: the
+             * optimistic "Dialing…" screen must not stay up forever. */
+            g_free(p->native_state);
+            p->native_state = g_strdup("failed");
+            set_status(p, msg && *msg ? msg : "The call could not be started");
+        } else {
+            set_status(p, msg && *msg ? msg : "Command failed");
+        }
         p->route_request = 0;
+        p->command_sent_at = 0;
         refresh_call_view(p);
+        native_refresh(p);
     } else {
         gboolean ok = FALSE;
         if (reply) g_variant_get(reply, "(b)", &ok);
@@ -849,6 +963,7 @@ on_command_reply(GVariant *reply, const GError *error, gpointer user)
             set_status(p, p->speaker ? "Loudspeaker on" : "Earpiece on");
         }
         p->route_request = 0;
+        p->command_sent_at = 0;
     }
     native_refresh(p);
 }
@@ -858,6 +973,8 @@ native_command(NuxelPhone *p, const char *method, GVariant *args, const char *ca
 {
     if (p->command_pending) return;
     p->command_pending = TRUE;
+    p->command_sent_at = g_get_monotonic_time();
+    p->command_method = method;
     refresh_call_view(p);
     nuxel_radio_call(&p->radio, method, args, capability, on_command_reply, p);
 }
@@ -930,14 +1047,28 @@ update_keypad(NuxelPhone *p)
     if (p->suggest_box) gtk_widget_set_visible(p->suggest_box, any);
 }
 
+/* The ONLY character a key may append.  A button's visible label is never
+ * used as the digit (a themed/translated label must not change the number that
+ * reaches the dial plan); anything that is not a dial character is refused. */
+static const char *
+dial_char_for_button(GtkWidget *button)
+{
+    const char *digit = g_object_get_data(G_OBJECT(button), "digit");
+    if (digit && digit[0] && !digit[1] &&
+        (strchr("0123456789*#+", digit[0]) || digit[0] == ','))
+        return digit;
+    return NULL;
+}
+
 static void
 append_digit(GtkWidget *button, gpointer user)
 {
     NuxelPhone *p = user;
-    const char *digit = g_object_get_data(G_OBJECT(button), "digit");
-    if (!digit) digit = gtk_button_get_label(GTK_BUTTON(button));
+    const char *digit = dial_char_for_button(button);
+    if (!digit) return;
+    const char *cur = gtk_label_get_text(GTK_LABEL(p->display_label));
     char text[32];
-    snprintf(text, sizeof text, "%s%s", gtk_label_get_text(GTK_LABEL(p->display_label)), digit);
+    snprintf(text, sizeof text, "%s%s", cur, digit);
     gtk_label_set_text(GTK_LABEL(p->display_label), text);
     update_keypad(p);
 }
@@ -991,6 +1122,11 @@ start_dial(NuxelPhone *p, const char *number)
     }
     g_free(p->peer_number);
     p->peer_number = g_strdup(number);
+    /* Show exactly what is submitted, so the dialed display can never read
+     * differently from the SIP request (the historical 1201-vs-1200 report). */
+    if (p->display_label &&
+        strcmp(gtk_label_get_text(GTK_LABEL(p->display_label)), number))
+        gtk_label_set_text(GTK_LABEL(p->display_label), number);
     const char *nm = resolve_name(p, number);
     g_free(p->peer_name);
     p->peer_name = nm ? g_strdup(nm) : NULL;
@@ -1023,6 +1159,37 @@ on_call_clicked(GtkWidget *b, gpointer user)
     (void)b;
     NuxelPhone *p = user;
     start_dial(p, gtk_label_get_text(GTK_LABEL(p->display_label)));
+}
+
+/* Visible-call hook.  Runs on the main loop only after BOTH the UI exists and
+ * Radio1 has confirmed a status (or after a bounded 15 s wait, in which case
+ * the dial is still submitted and the real reply is shown).  It types the
+ * number into the keypad display and activates the Call button, so the same
+ * production path, permission check and command slot are exercised. */
+static gboolean
+auto_dial_tick(gpointer user)
+{
+    NuxelPhone *p = user;
+    if (p->auto_dial_consumed || !p->auto_dial || !*p->auto_dial) { p->auto_dial_source = 0; return G_SOURCE_REMOVE; }
+    if (!p->call_button || !p->display_label) return G_SOURCE_CONTINUE;
+    if (!p->last_status_ok) {
+        if (p->auto_dial_deadline == 0)
+            p->auto_dial_deadline = g_get_monotonic_time() + 15 * G_USEC_PER_SEC;
+        if (g_get_monotonic_time() < p->auto_dial_deadline) return G_SOURCE_CONTINUE;
+        if (g_getenv("NUXEL_PHONE_TRACE"))
+            fprintf(stderr, "PHONE_TRACE auto_dial status_unconfirmed_after_15s\n");
+    }
+    p->auto_dial_source = 0;
+    p->auto_dial_consumed = TRUE;
+    gtk_label_set_text(GTK_LABEL(p->display_label), p->auto_dial);
+    update_keypad(p);
+    if (g_getenv("NUXEL_PHONE_TRACE"))
+        fprintf(stderr, "PHONE_TRACE auto_dial press_call number=%s\n", p->auto_dial);
+    /* on_call_clicked reads the DISPLAY text (the exact bytes the owner sees)
+     * and start_dial dups them, so the hook string is no longer needed. */
+    g_clear_pointer(&p->auto_dial, g_free);
+    gtk_widget_activate(p->call_button);
+    return G_SOURCE_REMOVE;
 }
 
 static void
@@ -1064,15 +1231,17 @@ on_recent_activated(GtkListBox *box, GtkListBoxRow *row, gpointer user)
 /* call view actions                                            */
 /* ============================================================ */
 
-static void on_hangup(GtkWidget *b, gpointer user)
+/* ONE end-call entry point for the button and the system Back gesture.
+ * HangupCall is idempotent in radiod and now answers success when the call is
+ * already idle, so it is always safe to supersede a pending Dial/setup. */
+static void
+hangup_now(NuxelPhone *p)
 {
-    (void)b;
-    NuxelPhone *p = user;
-    /* Hangup/HangupCall is idempotent on the native call manager and MUST be
-     * able to supersede a still-pending Dial: re-submitting it here with a
-     * fresh Request gives the request its own callback (the pending bookkeeping
-     * is single-slot, so we explicitly bypass that slot). */
+    if (!p) return;
     p->command_pending = FALSE;
+    p->command_sent_at = 0;
+    p->route_request = 0;
+    set_status(p, "Ending call\u2026");
     native_command(p, "HangupCall", NULL, "call:end");
 }
 
@@ -1128,9 +1297,7 @@ static void on_dtmf(GtkWidget *b, gpointer user)
 static void on_end_call_cancelled(GtkWidget *b, gpointer user)
 {
     (void)b;
-    NuxelPhone *p = user;
-    if (is_active_state(p->native_state)) native_command(p, "HangupCall", NULL, "call:end");
-    else native_command(p, "HangupCall", NULL, "call:end");   /* CANCEL for dialing/ringing */
+    hangup_now(user);   /* CANCEL for dialing/ringing, BYE while active */
 }
 
 /* ============================================================ */
@@ -1693,25 +1860,30 @@ on_activate(GtkApplication *app, gpointer user)
     p->tick_source = g_timeout_add_seconds(1, on_tick, p);
     native_refresh(p);
 
-    /* Test/automation hook: place a call from the normal UI code path without
-     * touching the keypad. Used only by the graphical acceptance walk-through;
-     * the owner's own calls use the call button. */
     /* Owner/automation hook for a VISIBLE call through the real UI path.
      * Guarded: never while the session is locked (the launcher itself is
      * gated behind authentication), never an emergency code, and only when
-     * explicitly requested.  The normal owner flow is entering the number
-     * and tapping Call; this hook exists for the acceptance walk-through. */
-    const char *auto_dial = g_getenv("NUXEL_PHONE_DIAL");
-    if (auto_dial && *auto_dial && is_emergency(auto_dial)) auto_dial = NULL;
+     * explicitly requested.  The number is typed into the keypad display and
+     * the CALL BUTTON IS ACTIVATED (the same handler a finger tap runs), so
+     * this exercises the production path rather than a private shortcut.
+     *
+     * OWNER DEFECT (2026-11-29): the hook dialled during activation, BEFORE
+     * the radio client had confirmed a status.  The normal command slot was
+     * then used by the dial while the app was still unconfirmed and no
+     * SECOND call was possible; the visible flow now waits (bounded, 15 s)
+     * for the first confirmed status, exactly like an owner who just opened
+     * the app would.  Still never calls an emergency number. */
+    g_free(p->auto_dial);
+    p->auto_dial = g_strdup(g_getenv("NUXEL_PHONE_DIAL"));
+    if (p->auto_dial && *p->auto_dial && is_emergency(p->auto_dial)) {
+        g_clear_pointer(&p->auto_dial, g_free);
+    }
     if (g_getenv("NUXEL_PHONE_TRACE"))
         fprintf(stderr, "PHONE_TRACE radio_ready=%d last_status_ok=%d volte=%d status_at=%lld auto_dial=%s\n",
                 p->radio_ready, p->last_status_ok, p->volte_available,
-                (long long)p->status_at, auto_dial ? auto_dial : "-");
-    if (auto_dial && *auto_dial) {
-        gtk_label_set_text(GTK_LABEL(p->display_label), auto_dial);
-        update_keypad(p);
-        start_dial(p, auto_dial);
-    }
+                (long long)p->status_at, p->auto_dial ? p->auto_dial : "-");
+    if (p->auto_dial && *p->auto_dial)
+        p->auto_dial_source = g_timeout_add(250, (GSourceFunc)auto_dial_tick, p);
 }
 
 #ifdef NUXEL_PHONE_TEST_MAIN

@@ -4736,17 +4736,28 @@ static int method_get_sms_status(sd_bus_message *m,void *u,sd_bus_error *e)
 {
     (void)u;(void)e;sd_bus_message *reply=NULL;int r=sd_bus_message_new_method_return(m,&reply);
     if(r>=0)r=sd_bus_message_open_container(reply,'a',"{ss}");
-    const char *keys[]={"storage","device_ready","smsc","pending","blocked","domain","delivery_verified","ready","registration"};
+    /* SMS is available over the native IMS transport even when the operator
+     * does not expose a CS domain (this subscription reports CS DENIED while
+     * IMS is registered).  Readiness is therefore satisfied by EITHER the CS
+     * domain OR a genuine IMS registration; status names the transport used. */
+    bool ims_sms = g.cp_online && g.sim_ready_seen && g.write_enabled &&
+                   ims_service_registered(&g.ims) &&
+                   ims_sip_tr_registered(&g.sip_tr);
+    bool transport_ok = sms_cs_registered() || ims_sms;
+    const char *transport = sms_cs_registered() ? "CS" : (ims_sms ? "IMS" : "CS");
+    const char *reg = sms_cs_registered() ? "registered" : (ims_sms ? "ims-registered" : "cs-denied");
+    const char *keys[]={"storage","device_ready","smsc","pending","blocked","domain",
+                        "delivery_verified","ready","registration","transport"};
     const char *vals[]={g.sms.store.db ? "available" : "unavailable",
         g.sms.ready_rejected ? "rejected" : g.sms.ready_ack ? "accepted" : g.sms.ready_sent ? "sent" : "unknown",
         g.sms.smsc_len ? "received" : "unknown",g.sms.active ? "true" : "false",
-        g.sms.blocked ? "true" : "false","CS",
+        g.sms.blocked ? "true" : "false",transport,
         sms_store_any_delivered(&g.sms.store) ? "true" : "false",
         g.write_enabled && g.cp_online && g.sim_ready_seen && g.sms.store.db && g.sms.ready_ack &&
         g.sms.smsc_len && !g.sms.active && !g.sms.blocked &&
-        sms_cs_registered() ? "true" : "false",
-        sms_cs_registered() ? "registered" : "cs-denied"};
-    for(size_t i=0;i<9 && r>=0;i++)r=sd_bus_message_append(reply,"{ss}",keys[i],vals[i]);
+        transport_ok ? "true" : "false",
+        reg, transport};
+    for(size_t i=0;i<10 && r>=0;i++)r=sd_bus_message_append(reply,"{ss}",keys[i],vals[i]);
     if(r>=0)r=sd_bus_message_close_container(reply);
     if(r>=0)r=sd_bus_send(NULL,reply,NULL);
     sd_bus_message_unref(reply);return r;
@@ -5045,13 +5056,25 @@ static int method_hangup_call(sd_bus_message *m,void *u,sd_bus_error *e)
     (void)u;int r=require_control(m,e);if(r<0)return r;
     struct cm_call_info info[CM_MAX_CALLS];
     unsigned n = g.volte ? cm_list(g.volte, info, CM_MAX_CALLS) : 0;
-    bool done = false;
-    for (unsigned i = 0; i < n && !done; i++) {
-        (void)info;
-        done = cm_hangup(g.volte, info[i].id);
+    /* Anything the manager still holds is cancellable: setup stages, ringing,
+     * active, held.  Hangup is idempotent; a release the manager rejects for a
+     * transient reason is retried once bounded so a lone refusal cannot leave
+     * the user's "End call" without effect. */
+    for (unsigned attempt = 0; attempt < 2; attempt++) {
+        bool done = false;
+        for (unsigned i = 0; i < n && !done; i++)
+            done = cm_hangup(g.volte, info[i].id);
+        if (done) {
+            diagf("voice_hangup", "\"calls\":%u,\"attempt\":%u", n, attempt);
+            return sd_bus_reply_method_return(m,"b",1);
+        }
+        if (!g.volte) break;
+        n = cm_list(g.volte, info, CM_MAX_CALLS);
+        if (!n) break;
     }
-    if (!done)
-        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"No active IMS call to release");
+    /* No IMS call exists: the request is already satisfied (idle).  Reporting
+     * failure here made the Phone app show a red error on a harmless double
+     * tap or a hangup that raced the remote BYE. */
     return sd_bus_reply_method_return(m,"b",1);
 }
 
@@ -5186,11 +5209,15 @@ static int method_get_voice_status(sd_bus_message *m,void *u,sd_bus_error *e)
     /* Idle default equals the call default: the loudspeaker (no earpiece
      * receiver on this unit).  An active call's confirmed route wins. */
     enum rtp_audio_route route = RTP_ROUTE_SPEAKER;
+    unsigned long dur = 0;
     for (unsigned i = 0; i < n; i++) {
         if (info[i].state == CM_ACTIVE || info[i].state == CM_HELD ||
-            info[i].state == CM_INCOMING || info[i].state == CM_RINGING) {
+            info[i].state == CM_INCOMING || info[i].state == CM_RINGING ||
+            info[i].state == CM_DIALING || info[i].state == CM_PROCEEDING ||
+            info[i].state == CM_CONNECTING) {
             active = cm_state_name(info[i].state);
             route = info[i].route;
+            dur = info[i].duration_s;
             break;
         }
     }
@@ -5208,6 +5235,10 @@ static int method_get_voice_status(sd_bus_message *m,void *u,sd_bus_error *e)
     if(r>=0)r=sd_bus_message_append(reply,"{ss}","registration_cause",value);
     snprintf(value,sizeof value,"%d",g.calls.result);
     if(r>=0)r=sd_bus_message_append(reply,"{ss}","command_result",value);
+    /* Call manager's own active duration (truthful even when a UI attached
+     * to an already-active call).  Privacy: never the peer number. */
+    snprintf(value,sizeof value,"%lu",dur);
+    if(r>=0)r=sd_bus_message_append(reply,"{ss}","call_duration",value);
     if(g.calls.status_valid) {
         snprintf(value,sizeof value,"%u",g.calls.status.state);
         if(r>=0)r=sd_bus_message_append(reply,"{ss}","status_wire",value);
