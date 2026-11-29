@@ -181,6 +181,54 @@
     content: none;
 }
 
+/* Connected Wi-Fi: real signal strength drawn as four ascending arcs
+   (level 1..4 from the measured 0-100 strength).  The arc set replaces the
+   single filled mask while connected; the mask stays for the disconnected
+   states so the icon is never blank. */
+.wifi-icon.wifi-arcs {
+    background-color: transparent;
+    -webkit-mask: none;
+    mask: none;
+    width: 18px;
+    height: 16px;
+    display: inline-flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 1.5px;
+}
+.wifi-arcs-glyph {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 1.5px;
+    height: 14px;
+}
+.wifi-arc {
+    display: block;
+    width: 2.5px;
+    border-radius: 2px 2px 1px 1px;
+    background: rgba(245, 249, 255, 0.35);
+}
+.wifi-arc.on {
+    background: var(--wifi-colour, #74e6a0);
+    box-shadow: 0 0 3px rgba(116, 230, 160, 0.35);
+}
+.wifi-arc.l1 { height: 4px; }
+.wifi-arc.l2 { height: 7px; }
+.wifi-arc.l3 { height: 10px; }
+.wifi-arc.l4 { height: 14px; }
+.status-bar .wifi-icon.wifi-arcs { opacity: 1; }
+
+/* Cellular bars: green only when REGISTERED with a measured signal.  A
+   registered radio with ordinary data disabled keeps neutral (blue-white)
+   filled bars so it is not mistaken for "no signal" nor for "data on". */
+.status-right #status-signal .signal-bar.active {
+    background: #74e6a0;
+    box-shadow: 0 0 4px rgba(116, 230, 160, 0.35);
+}
+.status-right #status-signal[data-cellular-state="registered"] .signal-bar:not(.active) {
+    background: rgba(245, 249, 255, 0.40);
+}
+
 /* Bluetooth indicator: the recognisable rune silhouette.  OFF and UNKNOWN
    remain visible but muted so the owner can tell that the radio is off or the
    provider is unavailable; this is a state indicator, not a toggle. */

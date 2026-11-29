@@ -82,6 +82,10 @@ static const char *const IFACE_XML =
     "    <method name='GetPacketStats'><arg name='rx_bytes' type='t' direction='out'/>"
     "      <arg name='tx_bytes' type='t' direction='out'/><arg name='valid' type='b' direction='out'/></method>"
     "    <method name='GetPdpProfiles'><arg name='profiles' type='a(yysyy)' direction='out'/></method>"
+    "    <method name='StartDataSession'><arg name='apn' type='s' direction='in'/>"
+    "      <arg name='profile' type='u' direction='in'/><arg name='ok' type='b' direction='out'/></method>"
+    "    <method name='StopDataSession'><arg name='ok' type='b' direction='out'/></method>"
+    "    <property name='MobileDataEnabled' type='b' access='read'/>"
     "    <method name='RefreshStatus'><arg name='ok' type='b' direction='out'/></method>"
     "    <property name='CpState' type='s' access='read'/>"
     "    <property name='DaemonState' type='s' access='read'/>"
@@ -110,6 +114,11 @@ static const char *const ALLOWED_METHODS[] = {
     "GetCalls",
     "GetDiagnostics", "GetPacketStats",
     "GetPdpProfiles", "RefreshStatus",
+    /* Ordinary cellular Internet only: radiod's bounded CID1 session.  It
+     * never resets/powers the CP and never touches the IMS PDN (rmnet1),
+     * registration, SMS or VoLTE, so exposing it beside voice/SMS is safe and
+     * keeps the Mobile tile from needing a privileged path. */
+    "StartDataSession", "StopDataSession",
     NULL,
 };
 

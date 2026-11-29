@@ -44,6 +44,10 @@ import threading
 import time
 import subprocess
 import media_store
+try:
+    import cellular as cellular
+except Exception as _cellular_exc:  # pragma: no cover - VM/test hosts
+    cellular = None
 
 logging.basicConfig(
     level=logging.INFO,
@@ -669,6 +673,34 @@ class NetworkManagerConnector:
         if device_hint and device_hint in devices:
             return device_hint
         return devices[0]
+
+    def active_wifi_signal(self):
+        """Real 0-100 signal of the CONNECTED access point, or None.
+
+        Dedicated to the top-bar arcs.  A connected-but-unmeasured AP returns
+        None ("unknown"), never a fabricated 100%.  Reading the AP Strength
+        property is a plain D-Bus property read (no register access, no scan).
+        """
+        try:
+            if not self.connected and not self.connect():
+                return None
+            self._refresh_proxy()
+            for device_path in self._wifi_devices():
+                _, device_props = self._device(device_path)
+                state = int(device_props.Get(self.DEV_IFACE, 'State'))
+                if state != 100:
+                    continue
+                ap_path = str(device_props.Get(self.WIRELESS_IFACE, 'ActiveAccessPoint') or '')
+                if not ap_path or ap_path == '/':
+                    continue
+                ap = self.bus.get_object(self.NM_BUS, ap_path)
+                strength = int(dbus.Interface(ap, self.PROPS).Get(self.AP_IFACE, 'Strength'))
+                if 0 <= strength <= 100:
+                    return strength
+                return None
+            return None
+        except Exception:
+            return None
 
     # ---------------------------------------------------------- access points
 
@@ -2921,6 +2953,7 @@ class NuxelBridgeService(dbus.service.Object):
     
     # ---------- D-Bus: Telephony (native VoLTE call manager via Radio1) ----------
 
+
     # The native VoLTE call manager lives in nuxel-radiod (Radio1). These
     # methods forward through the per-user Radio1Bridge on the system bus,
     # which re-checks the caller's real EUID. Capability checks happen here on
@@ -2930,7 +2963,7 @@ class NuxelBridgeService(dbus.service.Object):
             bus = dbus.SystemBus()
             obj = bus.get_object('nl.nuxel.Radio1Bridge', '/nl/nuxel/Radio1')
             iface = dbus.Interface(obj, 'nl.nuxel.Radio1')
-            return getattr(iface, method)(*args, timeout=BRIDGE_DBUS_TIMEOUT_SECONDS)
+            return getattr(iface, method)(*args, timeout=15)
         except dbus.exceptions.DBusException as e:
             logger.warning('Radio1 %s failed: %s', method, e)
             return {'success': False, 'error': 'radio1_unavailable: %s' % e,
@@ -3043,13 +3076,71 @@ class NuxelBridgeService(dbus.service.Object):
     
     # ---------- D-Bus: Phone Status ----------
     
+    def _bridge_telephony_readback(self):
+        """Registration / IMS / SMS facts through THIS daemon's own helpers.
+
+        The Radio1Bridge answers on a private bus to root, but not to the
+        bridge's unprivileged service user; the bridge already has an
+        authorised path (_radio_call uses the same nl.nuxel.Radio1Bridge name)
+        so readback goes through it.
+        """
+        out = {}
+        try:
+            ims = self._radio_call('GetImsStatus')
+            if isinstance(ims, dict):
+                out['ims_state'] = str(ims.get('state', '')) or None
+                out['ims_registered'] = str(ims.get('registered', '')) or None
+                out['sms_transport'] = str(ims.get('sms_transport', '')) or None
+        except Exception:
+            pass
+        try:
+            out['sim_state'] = str(self._radio_call('GetSimState'))
+        except Exception:
+            out['sim_state'] = None
+        try:
+            v = self._radio_call('GetVoiceStatus')
+            if isinstance(v, dict):
+                out['registration'] = str(v.get('registration', '')) or None
+                out['voicemail'] = str(v.get('voicemail', '')) or None
+        except Exception:
+            pass
+        return out
+
     @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
     def GetPhoneStatus(self, app_id):
+        network = self.network.get_status()
+        if isinstance(network, dict):
+            network['wifi_signal'] = self.network.active_wifi_signal()
+            network['mobile'] = cellular.mobile_data_readback_status()
+            network['telephony'] = self._bridge_telephony_readback()
         result = {'modem': self.modem.get_status(),
-                   'network': self.network.get_status(),
+                   'network': network,
                    'battery': read_battery_status(),
                    'timestamp': time.time()}
         return json.dumps(result)
+
+    # ---------- D-Bus: ordinary mobile data vs IMS telephony ----------
+    # The Quick Settings Mobile tile controls ONLY ordinary cellular Internet
+    # (CID1 rmnet0 via NetworkManager).  It never touches CP power, SIM
+    # registration, the IMS PDN (rmnet1), IMS registration, SMS or VoLTE.
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def GetMobileDataStatus(self, app_id):
+        return json.dumps(cellular.mobile_data_readback())
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='sb', out_signature='s')
+    def NetworkMobileDataSetEnabled(self, app_id, enabled):
+        if not self._check_capability(app_id, 'network:manage'):
+            return json.dumps({'success': False,
+                               'error': 'Capability not granted: network:manage',
+                               'error_code': 'CAPABILITY_DENIED'})
+        try:
+            return json.dumps(cellular.set_mobile_data(bool(enabled)))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning('mobile data set failed: %s', exc)
+            return json.dumps({'success': False, 'error': 'mobile_data_failed',
+                               'detail': str(exc),
+                               'error_code': 'MOBILE_DATA_FAILED'})
 
     @dbus.service.method(INTERFACE_NAME, in_signature='sb', out_signature='s')
     def NetworkWifiSetEnabled(self, app_id, enabled):

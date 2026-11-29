@@ -551,44 +551,131 @@ class StatusBar {
     _renderSignal() {
         if (!this.elements.signal) return;
         const state = this.state.cellularState;
-        // PWNAGE-52000: unsupported/OFF is HIDDEN.  A muted zero-bar glyph
-        // was indistinguishable from a real radio with no signal; on this
-        // handset the CP transport is UNSUPPORTED, so it reserves no width.
-        const registered = state === 'registered';
-        const visible = registered;
+        // The cellular indicator is ALWAYS present while a SIM is in the phone.
+        // The old renderer hid it unless state === 'registered', so a transient
+        // registration read (I'll re-read on each poll) made the icon vanish -
+        // the owner's "mobile networking icon has disappeared".  Only a device
+        // genuinely without a modem reserves no width.
+        const labels = {
+            'no-sim': 'No SIM',
+            unavailable: 'Cellular modem unavailable',
+            searching: 'Searching for network',
+            unknown: 'Cellular signal unknown',
+            'no-service': 'No service',
+            registered: 'Registered',
+        };
+        const visible = state !== 'unavailable' && state !== 'unknown-absent';
         this._setProviderVisible(this.elements.signal, visible);
         this.elements.signal.dataset.cellularState = state;
-        this.elements.signal.classList.toggle('unavailable', !registered);
-        if (!registered) {
-            const labels = {
-                'no-sim': 'No SIM',
-                unavailable: 'Cellular adapter unavailable',
-                searching: 'Cellular network searching',
-                unknown: 'Cellular status unavailable',
-            };
-            this.elements.signal.setAttribute('aria-label', labels[state] || labels.unknown);
-            this.elements.signal.title = labels[state] || labels.unknown;
-            let muted = '<span class="signal-bars">';
-            for (let i = 0; i < 4; i++) muted += '<span class="signal-bar"></span>';
-            muted += '</span>';
-            this.elements.signal.innerHTML = muted;
-            this._applySafeZones();
-            return;
-        }
+        this.elements.signal.classList.toggle('unavailable',
+            state !== 'registered' || this.state.signalLevel === null || this.state.signalLevel === undefined);
         const barsCount = 4;
-        const activeBars = Math.max(0, Math.min(barsCount, Math.round(
-            (this.state.signalLevel / this.state.signalMax) * barsCount
-        )));
-
-        let html = '<span class="signal-bars">';
+        const lvl = this.state.signalLevel;
+        const known = typeof lvl === 'number' && this.state.signalMax > 0;
+        const activeBars = known
+            ? Math.max(0, Math.min(barsCount, Math.round((lvl / this.state.signalMax) * barsCount)))
+            : 0;
+        let html = '<span class="signal-bars ' + (state === 'registered' ? 'registered' : 'unregistered') + '">';
         for (let i = 0; i < barsCount; i++) {
-            const active = i < activeBars ? 'active' : '';
+            const active = known && i < activeBars ? 'active' : '';
             html += '<span class="signal-bar ' + active + '"></span>';
         }
         html += '</span>';
         this.elements.signal.innerHTML = html;
-        this.elements.signal.setAttribute('aria-label', 'Cellular signal ' + activeBars + ' of ' + barsCount);
+        // Keep the network technology and data state in the tooltip/details,
+        // never as LTE text in the primary indicator.
+        const bits = [];
+        if (this.state.operator) bits.push(this.state.operator);
+        const tech = this.state.networkTech;
+        if (tech) bits.push(tech.toUpperCase());
+        if (known) bits.push('signal ' + activeBars + '/' + barsCount + ' (' + Math.round(lvl) + '%)');
+        else bits.push('signal unknown');
+        if (this.state.mobileDataEnabled === true) bits.push('data on');
+        else if (this.state.mobileDataEnabled === false) bits.push('data off');
+        if (state !== 'registered') bits.push(labels[state] || labels.unknown);
+        else if (!known) bits.push('signal unknown');
+        const text = bits.join(' \u00b7 ') || labels[state] || labels.unknown;
+        this.elements.signal.setAttribute('aria-label', text);
+        this.elements.signal.title = text;
         this._applySafeZones();
+    }
+
+    _smoothWifi(value) {
+        const v = Number(value);
+        if (!Number.isFinite(v)) return null;
+        const shown = this.state.wifiSignal;
+        if (shown === null || shown === undefined) return v;
+        const step = (x) => Math.max(1, Math.min(4, Math.round(x / 25)));
+        // A change of measured level >= 6% moves the icon; below that the
+        // previous value is kept (hysteresis band around each 25% threshold).
+        if (Math.abs(v - shown) >= 6 || step(v) !== step(shown)) {
+            if (Math.abs(v - shown) >= 3) return v;
+        }
+        return shown;
+    }
+
+    _applyCellular(status) {
+        const modem = (status && status.modem) || {};
+        const net = (status && status.network) || {};
+        const tel = net.telephony || {};
+        const simAbsent = modem.sim_present === false ||
+            modem.sim === 'absent' || modem.sim_state === 'absent' ||
+            modem.state === 'no-sim' || tel.sim_state === 'absent';
+        const registered = modem.connected === true || modem.registered === true ||
+            tel.registered === 'true' || tel.registration === 'registered';
+        const searching = modem.state === 'searching' || modem.searching === true ||
+            tel.registration === 'searching';
+        const noService = tel.registration === 'no-service' || modem.state === 'no-service';
+        const hasModem = modem.available !== false && modem.state !== 'unavailable';
+        const rawQuality = Number(modem.signal_quality);
+        // Signal bars show the REAL radio even when ordinary data is off.
+        // They do NOT imply data is up; the data state is a separate tooltip/
+        // detail field.  Unknown measurement stays unknown (no full bars).
+        let quality = null;
+        if (Number.isFinite(rawQuality) && rawQuality > 0) quality = rawQuality;
+        else if (tel.signal_quality !== undefined) {
+            const q = Number(tel.signal_quality);
+            if (Number.isFinite(q)) quality = q;
+        }
+        this.state.mobileDataEnabled = typeof net.mobile_data_enabled === 'boolean'
+            ? net.mobile_data_enabled
+            : (net.mobile && typeof net.mobile.enabled === 'boolean' ? net.mobile.enabled : null);
+        this.state.networkTech = modem.radio || modem.technology || tel.rat || '';
+        if (simAbsent) {
+            this.state.signalLevel = null;
+            this.state.mobileNetwork = false;
+            this.state.cellularState = 'no-sim';
+            this.state.operator = '';
+        } else if (!hasModem) {
+            this.state.signalLevel = null;
+            this.state.mobileNetwork = false;
+            this.state.cellularState = 'unavailable';
+            this.state.operator = '';
+        } else if (registered) {
+            this.state.signalLevel = quality === null ? null
+                : Math.round((quality / 100) * this.state.signalMax);
+            this.state.mobileNetwork = true;
+            this.state.cellularState = 'registered';
+            this.state.operator = modem.operator || tel.operator || '';
+        } else if (searching) {
+            this.state.signalLevel = quality === null ? null
+                : Math.round((quality / 100) * this.state.signalMax);
+            this.state.mobileNetwork = false;
+            this.state.cellularState = 'searching';
+            this.state.operator = modem.operator || '';
+        } else if (noService) {
+            this.state.signalLevel = 0;
+            this.state.mobileNetwork = false;
+            this.state.cellularState = 'no-service';
+            this.state.operator = '';
+        } else {
+            // A modem present with an unclassified state is still registered
+            // truthfully as UNKNOWN (icon stays visible, never fabricated).
+            this.state.signalLevel = null;
+            this.state.mobileNetwork = false;
+            this.state.cellularState = 'unknown';
+            this.state.operator = modem.operator || '';
+        }
     }
 
     _renderWifi() {
@@ -628,6 +715,27 @@ class StatusBar {
         this.elements.wifi.style.setProperty(
             '--wifi-colour',
             connected ? '#7ee29a' : (connecting ? '#ffd166' : '#c8d7ea'));
+        // Connected: draw the ACTUAL signal level as filled arcs.  Unknown
+        // quality is drawn as a hollow arc set, never a fabricated full icon.
+        const strength = Number(this.state.wifiSignal);
+        const level = connected && Number.isFinite(strength)
+            ? Math.max(1, Math.min(4, Math.round(strength / 25)))
+            : 0;
+        this.elements.wifi.classList.toggle('wifi-arcs', connected);
+        this.elements.wifi.dataset.level = String(level);
+        if (connected) {
+            this.elements.wifi.title = labels[state] +
+                (Number.isFinite(strength) ? (' \u00b7 signal ' + level + '/4 (' + Math.round(strength) + '%)')
+                                           : ' \u00b7 signal unknown');
+            let arcs = '<span class="wifi-arcs-glyph" aria-hidden="true">';
+            for (let i = 1; i <= 4; i++) {
+                arcs += '<span class="wifi-arc l' + i + (i <= level ? ' on' : '') + '"></span>';
+            }
+            arcs += '</span>';
+            this.elements.wifi.innerHTML = arcs;
+        } else {
+            this.elements.wifi.replaceChildren();
+        }
     }
 
     // PWNAGE-49000: show the recognisable Bluetooth rune whenever the adapter
@@ -1043,37 +1151,7 @@ class StatusBar {
         // Modem / cellular.  Only an explicit registered/connected modem is
         // allowed to produce carrier bars.  The old network fallback made a
         // Wi-Fi or ethernet connection look like a SIM signal on this S10+.
-        const modem = status.modem;
-        const simAbsent = modem && (modem.sim_present === false ||
-            modem.sim === 'absent' || modem.sim_state === 'absent' ||
-            modem.state === 'no-sim');
-        if (modem && modem.connected && !simAbsent) {
-            const signalQuality = Number(status.modem.signal_quality || 0);
-            this.state.signalLevel = Math.round((signalQuality / 100) * this.state.signalMax);
-            this.state.mobileNetwork = true;
-            this.state.cellularState = 'registered';
-            this.state.operator = status.modem.operator || '';
-        } else if (simAbsent) {
-            this.state.signalLevel = 0;
-            this.state.mobileNetwork = false;
-            this.state.cellularState = 'no-sim';
-            this.state.operator = '';
-        } else if (modem && (modem.available === false || modem.state === 'unavailable')) {
-            this.state.signalLevel = 0;
-            this.state.mobileNetwork = false;
-            this.state.cellularState = 'unavailable';
-            this.state.operator = '';
-        } else if (modem && (modem.state === 'searching' || modem.searching === true)) {
-            this.state.signalLevel = 0;
-            this.state.mobileNetwork = false;
-            this.state.cellularState = 'searching';
-            this.state.operator = '';
-        } else {
-            this.state.signalLevel = 0;
-            this.state.mobileNetwork = false;
-            this.state.cellularState = 'unknown';
-            this.state.operator = '';
-        }
+        this._applyCellular(status);
 
         // Network / Wi-Fi. The bridge reports Wi-Fi device state separately
         // from its own D-Bus reachability and generic ethernet routes.
@@ -1086,6 +1164,14 @@ class StatusBar {
             this.state.wifiRadioOn = true;
         } else {
             this.state.wifiRadioOn = null;
+        }
+        if (typeof network.wifi_signal === 'number') {
+            // Hysteresis: 4 arcs at 25% steps; only move the displayed arcs
+            // when the real reading crosses a step by a margin.  Prevents
+            // flicker when the AP sits on a threshold.
+            this.state.wifiSignal = this._smoothWifi(network.wifi_signal);
+        } else {
+            this.state.wifiSignal = null;
         }
         if (typeof network.wifi_state === 'string') {
             this.state.wifiState = network.wifi_state;

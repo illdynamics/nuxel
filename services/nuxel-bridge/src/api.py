@@ -2907,7 +2907,10 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 result.setdefault("version", BRIDGE_HOST_VERSION)
             self._send_json(result)
 
-        elif path == '/api/v1/storage/file':
+        elif path in ('/api/v1/storage/file', '/api/v1/media/file'):
+            # /api/v1/media/file is the stable, public-by-token URL media
+            # elements use (the path is a home-relative media path resolved by
+            # the same traversal-safe store used for thumbnails/Gallery).
             self._send_storage_file(parse_qs(parsed.query).get('path', [''])[0])
 
         elif path == '/api/v1/storage/thumbnail':
@@ -3180,6 +3183,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         ("ping", "ping"): "Ping",
         ("phone", "status"): "GetPhoneStatus",
         ("network", "wifi-enabled"): "NetworkWifiSetEnabled",
+        ("network", "mobile-data"): "NetworkMobileDataSetEnabled",
+        ("network", "mobile-status"): "GetMobileDataStatus",
         ("network", "wifi-scan"): "NetworkWifiScan",
         ("network", "wifi-connect"): "NetworkWifiConnect",
         ("network", "wifi-disconnect"): "NetworkWifiDisconnect",
@@ -3243,6 +3248,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "Ping": lambda app_id, params: [params.get("message") if isinstance(params, dict) and params.get("message") is not None else app_id],
         "GetPhoneStatus": lambda app_id, params: [app_id],
         "NetworkWifiSetEnabled": lambda app_id, params: [app_id, bool(params.get("enabled", False))],
+        "NetworkMobileDataSetEnabled": lambda app_id, params: [app_id, bool(params.get("enabled", False))],
+        "GetMobileDataStatus": lambda app_id, params: [app_id],
         "NetworkWifiScan": lambda app_id, params: [app_id],
         "NetworkWifiConnect": lambda app_id, params: [app_id, params.get("ssid", ""), params.get("password", ""), params.get("security", "wpa2"), params.get("ap_path", ""), params.get("bssid", ""), params.get("device", ""), params.get("ssid_hex", "")],
         "NetworkWifiDisconnect": lambda app_id, params: [app_id],

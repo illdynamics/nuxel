@@ -172,8 +172,20 @@ void audio_call_close(struct audio_call *a)
 {
     if (!a) return;
 #ifdef NUXEL_HAVE_PULSE
-    if (a->pplay) { pa_simple_drain(a->pplay, NULL); pa_simple_free(a->pplay); }
-    if (a->pcap) pa_simple_free(a->pcap);
+    /* NEVER drain on teardown.  pa_simple_drain() waits for a 4-frame tlength
+     * buffer (160 ms) to play out; when the carrier stops sending, the pacer
+     * stops pushing and drain blocks inside the radiod event loop.  That is
+     * the measured leak: after the first hangup the call streams (and the
+     * pipewire-pulse clients behind them) outlived the daemon's teardown,
+     * were inherited by the next radiod instance on reboot, and two dead
+     * "nuxel-call" streams stayed attached to the sink.  Drop and free. */
+    if (a->pplay) {
+        pa_simple_flush(a->pplay, NULL);
+        pa_simple_free(a->pplay);
+        a->pplay = NULL;
+    }
+    if (a->pcap) { pa_simple_free(a->pcap); a->pcap = NULL; }
+    fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_call_closed\"}\n");
 #endif
 #ifdef NUXEL_HAVE_ALSA
     if (a->cap) { snd_pcm_drain(a->cap); snd_pcm_close(a->cap); }

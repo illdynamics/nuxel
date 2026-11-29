@@ -73,6 +73,7 @@
 #include <sys/socket.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <pwd.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -278,6 +279,7 @@ struct radiod_ctx {
         uint64_t rtp_tx, rtp_rx, rtcp_rx, plc_frames, rx_lost;
         uint64_t capture_frames, playback_frames, playback_xruns, capture_xruns,
                  dropped_playback, playback_written;
+        uint32_t audio_lease_pid;   /* pid marked in the shared flock file */
     } voice_diag;
 
     sd_bus         *bus;
@@ -290,6 +292,71 @@ struct radiod_ctx {
 
 static struct radiod_ctx g;
 uint64_t voice_diag_media_present, voice_diag_media_running, voice_diag_media_port;
+
+/* ---------------- telephony audio ownership lease ------------------------
+ * The nuxel-call capture/playback streams are PipeWire clients of radiod.
+ * If radiod is killed (crash, SIGKILL, reboot) the process dies and its
+ * sockets close, but pipewire-pulse can keep the server-side client around.
+ * The measured symptom was two dead "nuxel-call" streams still attached to
+ * the sink after a reboot.  This tiny flock-based lease lets a freshly
+ * started radiod evict the stale streams once it owns the lease, and the
+ * health loop in nuxel-audio-route.sh evicts them if radiod dies mid-call. */
+#define AUDIO_LEASE_PATH "/run/nuxel-radio/audio-lease"
+#define AUDIO_LEASE_LOCK AUDIO_LEASE_PATH ".lock"
+static int audio_lease_fd = -1;
+
+static bool audio_lease_acquire(void)
+{
+    audio_lease_fd = open(AUDIO_LEASE_LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (audio_lease_fd < 0) return false;
+    if (flock(audio_lease_fd, LOCK_EX | LOCK_NB) < 0) {
+        close(audio_lease_fd);
+        audio_lease_fd = -1;
+        return false;
+    }
+    char tmp[128];
+    int n = snprintf(tmp, sizeof tmp, "%u\n", (unsigned)getpid());
+    if (n > 0) {
+        int fd = open(AUDIO_LEASE_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        if (fd >= 0) { (void)!write(fd, tmp, (size_t)n); close(fd); }
+    }
+    g.voice_diag.audio_lease_pid = (uint32_t)getpid();
+    return true;
+}
+
+static void audio_lease_release(void)
+{
+    if (audio_lease_fd < 0) return;
+    unlink(AUDIO_LEASE_PATH);
+    flock(audio_lease_fd, LOCK_UN);
+    close(audio_lease_fd);
+    audio_lease_fd = -1;
+    g.voice_diag.audio_lease_pid = 0;
+}
+
+/* Evict the session-side Pulse/PipeWire clients left by a previous radiod.
+ * Uses the Pulse compatibility API only (the authoritative audio server).
+ * Returns the number of clients closed. */
+static unsigned evict_stale_call_streams(void)
+{
+    FILE *f = popen("/usr/bin/pactl list short clients 2>/dev/null", "r");
+    if (!f) return 0;
+    unsigned closed = 0;
+    char line[512];
+    while (fgets(line, sizeof line, f)) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        char *end = NULL;
+        long idx = strtol(p, &end, 10);
+        if (end == p || idx <= 0) continue;
+        if (!strstr(line, "nuxel-call")) continue;
+        char cmd[160];
+        snprintf(cmd, sizeof cmd, "/usr/bin/pactl kill-client %ld >/dev/null 2>&1", idx);
+        if (system(cmd) == 0) closed++;
+    }
+    pclose(f);
+    return closed;
+}
 static void begin_data_session(const char *apn);
 static int setup_session_bus(void);
 static void radiod_sip_param_from_pcscf(const struct iil_pdn *p);
@@ -5446,6 +5513,16 @@ int main(int argc, char **argv)
         diag("fatal_no_dbus", NULL);
         return 1;
     }
+    /* One owner of the telephony audio streams.  The environment is fixed
+     * here, not shell-exported: it persists through every reboot because the
+     * unit starts this same binary. */
+    audio_lease_acquire();
+    setenv("PULSE_SERVER", "unix:/run/nuxel-wayland/pulse/native", 1);
+    setenv("PIPEWIRE_RUNTIME_DIR", "/run/nuxel-wayland", 1);
+    if (audio_lease_fd >= 0) {
+        unsigned evicted = evict_stale_call_streams();
+        diagf("audio_lease", "\"owner\":%u,\"evicted\":%u", (unsigned)getpid(), evicted);
+    }
 
     diag("running", NULL);
     int r = sd_event_loop(g.loop);
@@ -5465,6 +5542,7 @@ int main(int argc, char **argv)
         audio_call_close(g.volte_audio);
         g.volte_audio = NULL;
     }
+    audio_lease_release();
     g.volte_ready = false;
     sip_tr_close();
     ep_close(&g.fmt);

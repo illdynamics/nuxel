@@ -1,0 +1,5 @@
+Source snapshots of the final-polish build deployed to the SM-G975F.
+Files are byte copies of the working tree at deployment time; sha256 in
+SHA256SUMS (shasum -a 256).  Deployed copies live under
+/usr/share/nuxel/pwa (PWAs), /usr/lib/nuxel/nuxel-bridge (python),
+/usr/lib/nuxel/nuxel-audio-route.sh and /usr/bin/nuxel-dialer (native).
