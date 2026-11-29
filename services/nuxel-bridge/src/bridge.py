@@ -3111,7 +3111,13 @@ class NuxelBridgeService(dbus.service.Object):
         network = self.network.get_status()
         if isinstance(network, dict):
             network['wifi_signal'] = self.network.active_wifi_signal()
-            network['mobile'] = cellular.mobile_data_readback_status()
+            mobile_doc = cellular.mobile_data_readback_status()
+            network['mobile'] = mobile_doc
+            # Explicit top-level preference field for the Quick Settings tile
+            # (the tile must never fall back to modem registration, which is
+            # not the ordinary-data state).
+            if isinstance(mobile_doc, dict) and isinstance(mobile_doc.get('enabled'), bool):
+                network['mobile_data_enabled'] = mobile_doc['enabled']
             network['telephony'] = self._bridge_telephony_readback()
         result = {'modem': self.modem.get_status(),
                    'network': network,

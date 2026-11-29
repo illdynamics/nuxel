@@ -512,3 +512,30 @@ ASan/UBSan PASS for audio/outgoing/route/auth. Device AArch64 build PASS.
 
 ### Rollback
 `/var/lib/nuxel/radio-install.route-*/rollback.sh`, `/var/lib/nuxel/phone-install.route-*/rollback.sh`.
+
+---
+
+## 2026-11-29 — FINAL DAILY-DRIVER POLISH (audio/telephony/QS/reboot)
+
+Full report: `nuxel-audio-telephony-final-polish.md`. Summary of changes that touch
+telephony:
+
+- **Telephony audio ownership:** radiod acquires a flock lease
+  (`/run/nuxel-radio/audio-lease`) and evicts stale `nuxel-call` Pulse clients on start;
+  call teardown uses `pa_simple_flush()` (drain blocked the radiod loop). PULSE_SERVER is
+  pinned in-process. No competing audio server introduced.
+- **Post-call restoration:** no stale call streams after reboot (`stale_call_streams=0`);
+  default sink/source unchanged; earpiece remains the default call route.
+- **Mobile data ≠ telephony:** ordinary CID1 `rmnet0` is now controlled separately from
+  the IMS bearer `rmnet1` (`services/nuxel-bridge/src/cellular.py`). OFF removes only the
+  ordinary bearer; IMS registration, SMS transport and VoLTE stay available (verified).
+  ON re-activates CID1 via Radio1 `StartDataSession` (Radio1Bridge now exposes it) or
+  the audited helper. Preference persists across reboot.
+- **Latent bridge defect fixed:** `_radio_call()` referenced an undefined timeout
+  constant (broke all call-status RPC and QS indicators).
+- **Phone app:** Recents/Keypad/Contacts tabs (shared Contacts store), richer Recents,
+  nav-button index bug fixed. Default earpiece; speaker route requires an active call
+  and reports the confirmed mixer value.
+- **Verification:** two guarded normal reboots (boot ids changed), IMS re-registered
+  automatically (`native-sip-200-ok`), `volte=available`, `sms_transport=available`,
+  call manager idle. Visible 1200 voicemail test prepared (owner must press Call).

@@ -239,3 +239,30 @@ Diagnostics (no secrets):
 busctl --system call nl.nuxel.Radio1Bridge /nl/nuxel/Radio1 nl.nuxel.Radio1 GetDiagnostics
 journalctl -u nuxel-radiod -n 400 | grep -E 'voice_|sip_|rtp_|audio_'
 ```
+
+---
+
+## 2026-11-29 — FINAL POLISH OWNER TEST (visible voicemail)
+
+Prepared state (boot `ef09bc2e…`, after two guarded reboots): IMS `registered /
+native-sip-200-ok`, VoLTE `available`, SMS transport `available`, SIM `ready`, call
+manager `idle`, sink at 50 %, microphone preference enabled and enforced.
+
+**Steps (you must stay at the phone):**
+1. Open Phone (already running; launcher → Phone).
+2. Keypad tab → type **1200** visibly.
+3. Tap the green **Call** button yourself.
+4. Observe: Dialing… → Calling/Connecting… → In call + live duration.
+5. Listen on the earpiece; tap **Speaker** (louder) and back (earpiece). The label shows
+   the *confirmed* route.
+6. Optional: **Mute** → greeting stops hearing you → Unmute.
+7. **End call**; Phone returns to the previous tab; Recents shows it once.
+8. Confirm system sound (volume key preview) and Recorder playback still work.
+
+Report which steps differed from the above; the logs
+(`journalctl -u nuxel-radiod -n 400 | grep -E 'voice_|sip_|rtp_|audio_'` and
+`busctl --system call nl.nuxel.Radio1Bridge /nl/nuxel/Radio1 nl.nuxel.Radio1 GetDiagnostics`)
+contain counters only (no audio/identity).
+
+For a real person-to-person call use a contact you are authorized to call; emergency
+numbers remain unsupported.
