@@ -933,6 +933,34 @@ class QuickSettings {
         });
     }
 
+    // Diagnostics for the physical acceptance walk-through: report each
+    // privacy tile's CONFIRMED state so a grey/flicker regression is visible
+    // in the host state log without tapping tiles.
+    _publishTileState(source) {
+        try {
+            const pick = (id) => {
+                const el = document.getElementById(id);
+                return el ? { enabled: el.dataset.enabled || null,
+                              supported: el.dataset.supported || null,
+                              pending: el.dataset.pending || null } : null;
+            };
+            const mic = this.privacy.microphone || {};
+            const line = 'QS_TILES src=' + source +
+                ' mobile=' + JSON.stringify(pick('qs-mobile')) +
+                ' mic=' + JSON.stringify(pick('qs-microphone')) +
+                ' fp=' + JSON.stringify(pick('qs-fingerprint')) +
+                ' nfc=' + JSON.stringify(pick('qs-nfc')) +
+                ' cam=' + JSON.stringify(pick('qs-camera')) +
+                ' mic_pref=' + String(mic.enabled === true) +
+                ' capture=' + String(mic.capture_active === true);
+            const diag = window.webkit && window.webkit.messageHandlers &&
+                window.webkit.messageHandlers.nuxelDiag;
+            if (diag) diag.postMessage(line);
+            else if (window.NuxelHost && window.NuxelHost.available && window.NuxelHost.statusRead) { /* host channel */ }
+            else if (console && console.log) console.log('[qs] ' + line);
+        } catch (e) { /* diagnostics must never break the panel */ }
+    }
+
     async _syncPrivacy() {
         if (!this.isOpen || !this.expanded) return;
         if (this._privacyInFlight) return;
@@ -949,6 +977,7 @@ class QuickSettings {
             if (!this.isOpen || !this.expanded || gen !== (this._privacyGeneration || 0)) return;
             this.privacy = { nfc, fingerprint: fp, camera: cam, microphone: mic, security: sec };
             this._renderPrivacy();
+            this._publishTileState('privacy');
         } finally {
             this._privacyInFlight = false;
         }
@@ -1794,6 +1823,7 @@ class QuickSettings {
         wifi.title = 'Wi-Fi radio: ' + radio + ' | ' + this._wifiLinkLabel()
             + '\nTap = turn the Wi-Fi radio on/off';
         this._traceWifiState();
+        this._publishTileState('radio');
     }
 }
 

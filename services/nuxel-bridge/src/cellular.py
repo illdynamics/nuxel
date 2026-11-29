@@ -349,9 +349,17 @@ def set_mobile_data(enabled: bool) -> Dict[str, Any]:
                            "detail": start if isinstance(start, str) else "StartDataSession refused",
                            "error_code": "BEARER_ABSENT", "telephony": telephony})
             return result
-        deadline = time.monotonic() + 45
+        # The CP re-activates CID1 asynchronously (measured: context active
+        # within ~35 s after StartDataSession; the carrier may reject one
+        # attempt and radiod retries once).  Bound the wait to 90 s and accept
+        # either the CP-reported address or a live global address.
+        deadline = time.monotonic() + 90
         while time.monotonic() < deadline and not bearer_supported():
-            time.sleep(1)
+            time.sleep(2)
+        if not bearer_supported():
+            info = _match_dict(_busctl("GetIpInfo"))
+            if info.get("ipv6") or info.get("ipv4"):
+                time.sleep(1)
         if not bearer_supported():
             result.update({"error": "cellular bearer did not come back in time",
                            "error_code": "BEARER_TIMEOUT", "telephony": telephony})
