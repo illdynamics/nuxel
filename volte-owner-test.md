@@ -266,3 +266,17 @@ contain counters only (no audio/identity).
 
 For a real person-to-person call use a contact you are authorized to call; emergency
 numbers remain unsupported.
+
+---
+
+## Run 4 owner test addendum (2026-11-29)
+
+Before the visible 1200 test, these were fixed live and verified by API:
+session bus no longer drops uid-1000 clients; radio bridge reconnects after a
+radiod restart; Home top bar is the single bar over native apps.
+
+Still open: an active call can vanish from the call manager a few seconds after
+connect (no BYE logged). Until that is fixed, the on-screen End call control
+cannot be accepted. The owner-visible 1200 call and the authorised girlfriend
+test (+31 6 49353067) have **not** been placed yet. Emergency calling remains
+unsupported.

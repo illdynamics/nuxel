@@ -539,3 +539,26 @@ telephony:
 - **Verification:** two guarded normal reboots (boot ids changed), IMS re-registered
   automatically (`native-sip-200-ok`), `volte=available`, `sms_transport=available`,
   call manager idle. Visible 1200 voicemail test prepared (owner must press Call).
+
+---
+
+## Run 4 addendum (2026-11-29) — session-bus policy and bridge reconnect
+
+* `session-local.conf` (session bus shared by uid 0 + uid 1000) no longer
+  contains message-type `<deny>` rules. A matching deny makes dbus-daemon
+  terminate the peer, which surfaced as `The connection is closed` and made
+  Phone report `native call service unavailable` while Radio1 was registered.
+  The allow-only policy lives in `services/nuxel-s10/dbus/session-local.conf`
+  and is installed by `nuxel-dbus-session-profile.service` before the
+  compositor/radio services start.
+* `nuxel-radio-bridge` now reconnects (not merely re-checks) its root-session
+  bus, releases/re-subscribes its signal watches, and re-registers on a
+  restarted system bus. Source promoted to `services/nuxel-radio-bridge/`.
+  Installed binary sha256: `99b902ad…b876d742`.
+* `nuxel-radio-client` watchdog re-arms on the bridge's owner unique-name
+  change (a radiod restart keeps the well-known bridge name).
+* `NUXEL_PHONE_DIAL` goes through the keypad display and the real Call button
+  after the first confirmed status read (bounded 15 s).
+* Open: **D-CALL-VANISH** — a GUI-originated call can reach `active` and then
+  disappear from `GetCalls` without the call manager logging a BYE. Not fixed;
+  blocks GUI teardown acceptance.
