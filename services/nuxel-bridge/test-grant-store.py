@@ -108,6 +108,23 @@ def main():
               'location policy is never parsed as an application grant', failures)
         check('not-an-object' not in got,
               'non-object JSON is ignored without aborting bridge startup', failures)
+    # The telephony first-party seeds must resolve to canonical capability ids
+    # and must never include a raw/hard-unsupported token.
+    seed_dir = os.environ.get('NUXEL_SEED_GRANTS_DIR',
+                              os.path.join(HERE, 'seed-grants'))
+    for fname in ('org.nuxel.Messages.json', 'org.nuxel.Dialer.json'):
+        path = os.path.join(seed_dir, fname)
+        check(os.path.isfile(path), 'telephony seed grant exists: %s' % fname, failures)
+        if os.path.isfile(path):
+            doc = json.load(open(path))
+            for cap in doc:
+                check(bridge.resolve_capability(cap) in bridge.CANONICAL_CAPABILITIES,
+                      '%s:%s resolves to a canonical capability' % (fname, cap), failures)
+    check('sms_send_raw' not in json.dumps(
+        {n: json.load(open(os.path.join(seed_dir, n)))
+         for n in os.listdir(seed_dir) if n.endswith('.json')}),
+        'no raw/unsupported token is seeded', failures)
+
     print('\n' + ('ALL PASS' if not failures else '%d FAILURES' % len(failures)))
     return 1 if failures else 0
 

@@ -1,0 +1,35 @@
+[Unit]
+# ONE long-lived, read-only consumer of the verified audio route.
+#
+# Root cause it closes: after boot the sink came back at 30% volume with every
+# stream-level check green - the owner's "system-wide sound appears to have
+# stopped working".  No timer observed that.  The route script's --health mode
+# re-checks the same predicates as --check every 10 minutes and, on drift,
+# re-applies the idempotent route and re-kicks nuxel-soundd once.  It is NOT a
+# oneshot (it is the only place allowed to re-run the apply path after boot),
+# and there is exactly one instance: Restart=on-failure with a fixed name.
+Description=Nuxel S10+ audio route health (single read-only consumer)
+After=nuxel-audio-route.service nuxel-audio-session.service
+Wants=nuxel-audio-route.service
+ConditionPathExists=/dev/snd/controlC0
+# A not-yet-booted ABOX firmware is a retry, not a failure: bounded restarts
+# every 30 s, then the unit's own 10-minute loop keeps observing.
+StartLimitIntervalSec=0
+# Keep it alive across audio-session restarts; never spin on a broken bus.
+
+[Service]
+# Not a stub/stop-success: the script must STAY in the health loop.  A plain
+# oneshot+RemainAfterExit (or Restart=always on Type=simple) made the first
+# successful apply exit and systemd report a dead/restarting unit.
+Type=exec
+ExecStart=/usr/lib/nuxel/nuxel-audio-route.sh --health
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=5
+KillMode=control-group
+SendSIGKILL=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=nuxel-wayland.service

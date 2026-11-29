@@ -181,6 +181,116 @@
     content: none;
 }
 
+/* Connected Wi-Fi: real signal strength drawn as four ascending arcs
+   (level 1..4 from the measured 0-100 strength).  The arc set replaces the
+   single filled mask while connected; the mask stays for the disconnected
+   states so the icon is never blank. */
+/* OWNER REPORT (2026-11-29): the previous "arcs" were four straight vertical
+   bars - identical geometry to the cellular .signal-bars - so the top bar read
+   as TWO signal-bar icons.  These are now REAL Wi-Fi arcs: concentric quarter
+   ring segments around the wifi dot, anchored bottom-centre (the same arc
+   geometry the native status-bar adapter draws).  Strength = number of lit
+   arcs (1..4); unlit arcs stay faint so the glyph stays recognisably Wi-Fi. */
+.wifi-icon.wifi-arcs {
+    background-color: transparent;
+    -webkit-mask: none;
+    mask: none;
+    width: 18px;
+    height: 16px;
+    display: inline-flex;
+    align-items: flex-end;
+    justify-content: center;
+}
+.wifi-arcs-glyph {
+    position: relative;
+    display: block;
+    width: 18px;
+    height: 16px;
+}
+.wifi-arc {
+    position: absolute;
+    left: 50%;
+    bottom: 1px;
+    transform: translateX(-50%);
+    box-sizing: border-box;
+    border: 2px solid rgba(245, 249, 255, 0.30);
+    border-bottom-color: transparent;
+    border-left-color: transparent;
+    border-right-color: transparent;
+    border-radius: 50%;
+    background: transparent;
+    pointer-events: none;
+}
+.wifi-arc.on {
+    border-top-color: var(--wifi-colour, #74e6a0);
+    border-right-color: var(--wifi-colour, #74e6a0);
+    border-left-color: var(--wifi-colour, #74e6a0);
+    box-shadow: 0 -1px 3px rgba(116, 230, 160, 0.35);
+}
+/* Quarter-ring diameters, smallest (closest to the dot) first. */
+.wifi-arc.l1 { width: 6px;  height: 6px;  border-width: 1.6px; }
+.wifi-arc.l2 { width: 10px; height: 10px; border-width: 1.8px; }
+.wifi-arc.l3 { width: 14px; height: 14px; border-width: 2px; }
+.wifi-arc.l4 { width: 18px; height: 18px; border-width: 2px; }
+/* The wifi dot at the arc origin (bottom-centre). */
+.wifi-arcs-glyph::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: 1px;
+    width: 3px;
+    height: 3px;
+    margin-left: -1.5px;
+    border-radius: 50%;
+    background: var(--wifi-colour, #74e6a0);
+}
+.status-bar .wifi-icon.wifi-arcs { opacity: 1; }
+/* Live call state (statusbar).  Green = connected; amber = ringing; blue =
+   setup.  It is a state read-out only; the call controls live in Phone. */
+.status-call {
+    margin-left: 8px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: .01em;
+    white-space: nowrap;
+    background: rgba(96, 165, 250, .16);
+    color: #bcd8ff;
+    border: 1px solid rgba(96, 165, 250, .30);
+}
+.status-call[data-call-state="active"] {
+    background: rgba(116, 230, 160, .14);
+    color: #74e6a0;
+    border-color: rgba(116, 230, 160, .32);
+}
+.status-call[data-call-state="ringing"],
+.status-call[data-call-state="incoming"] {
+    background: rgba(255, 209, 102, .14);
+    color: #ffd166;
+    border-color: rgba(255, 209, 102, .32);
+}
+.status-call[data-call-state="held"] {
+    background: rgba(200, 215, 234, .12);
+    color: #c8d7ea;
+    border-color: rgba(200, 215, 234, .26);
+}
+/* The Home/PWA document is the single top bar while it is the foreground
+   surface.  No transition here: a native app's first frame must never catch a
+   half-faded bar, and the class is only removed when an app is ACTIVE. */
+body.launcher-surface-visible #status-bar { display: grid; }
+
+/* Cellular bars: green only when REGISTERED with a measured signal.  A
+   registered radio with ordinary data disabled keeps neutral (blue-white)
+   filled bars so it is not mistaken for "no signal" nor for "data on". */
+.status-right #status-signal .signal-bar.active {
+    background: #74e6a0;
+    box-shadow: 0 0 4px rgba(116, 230, 160, 0.35);
+}
+.status-right #status-signal[data-cellular-state="registered"] .signal-bar:not(.active) {
+    background: rgba(245, 249, 255, 0.40);
+}
+
 /* Bluetooth indicator: the recognisable rune silhouette.  OFF and UNKNOWN
    remain visible but muted so the owner can tell that the radio is off or the
    provider is unavailable; this is a state indicator, not a toggle. */

@@ -19,13 +19,13 @@ def test_row_is_revealed_only_in_expanded_state():
     css = (ROOT / 'pwa/nuxel-home/css/status-bar.css').read_text()
     js = (ROOT / 'pwa/nuxel-home/js/qs.js').read_text()
     assert '#quick-settings:not(.expanded) #qs-privacy-row { display: none !important; }' in css
-    assert "privacy.hidden = !on" in js
+    assert "privacy.hidden = !wantPrivacy" in js
 
 
 def test_tiles_use_real_providers_and_acknowledge_before_update():
     js = (ROOT / 'pwa/nuxel-home/js/qs.js').read_text()
     for verb in ("'nfc', 'set-enabled'", "'security', 'set-biometric-unlock'",
-                 "'privacy', 'camera-set'", "'privacy', 'microphone-set'"):
+                 "'privacy', 'camera-set'", "'privacy', 'microphone-enable'"):
         assert verb in js, verb
     assert 'await this._syncPrivacy();' in js
     assert "provider did not confirm" in js

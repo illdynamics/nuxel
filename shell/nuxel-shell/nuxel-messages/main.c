@@ -33,6 +33,7 @@
 #include <gio/gio.h>
 #include "nuxel-phone-data.h"
 #include "nuxel-radio-client.h"
+#include "nuxel-topbar.h"
 
 /* ============================================================
  * Data structures
@@ -69,6 +70,7 @@ typedef struct {
     GtkWidget *contact_popover;
     GtkWidget *send_button;
     GtkWidget *thread_header;
+    NuxelTopBar *topbar;
     GtkWidget *thread_subtitle;
     GtkWidget *message_scroll;
     GtkWidget *message_container;
@@ -1422,13 +1424,16 @@ nuxel_page(const char *title)
 {
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(page, "nuxel-page");
+    /* OWNER REPORT (2026-11-29): the in-app "Messages" title row was a second
+     * top bar.  The single Home-style bar is added above the stack in
+     * activate_cb(); this per-page head now only hosts the action buttons
+     * (Import SIM / Sync / New) and reserves no title. */
+    (void)title;
     GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_add_css_class(head, "nuxel-head");
-    GtkWidget *label = gtk_label_new(title);
-    gtk_widget_add_css_class(label, "nuxel-title");
-    gtk_label_set_xalign(GTK_LABEL(label), 0.0);
-    gtk_widget_set_hexpand(label, TRUE);
-    gtk_box_append(GTK_BOX(head), label);
+    GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_hexpand(spacer, TRUE);
+    gtk_box_append(GTK_BOX(head), spacer);
     gtk_box_append(GTK_BOX(page), head);
     /* The Nuxel reference apps paint their own opaque navy ground.  libadwaita
      * gives the window a default (near-black) background, and a page box only
@@ -1562,11 +1567,9 @@ build_thread_page(NuxelMessages *app)
      * under the newest exchange, so every stored logical SMS is reachable
      * inside the conversation as well as from the All messages tab. */
     {
-        GtkWidget *all_head = gtk_label_new("All stored messages");
-        gtk_widget_add_css_class(all_head, "dim");
-        gtk_widget_set_margin_start(all_head, 14);
-        gtk_widget_set_margin_top(all_head, 6);
-        gtk_box_append(GTK_BOX(page), all_head);
+        // No secondary "All stored messages" heading: the thread already shows
+        // the complete history; a second title row under the top bar was the
+        // "other top bar" the owner reported.
         GtkWidget *all_slot = gtk_scrolled_window_new();
         gtk_widget_add_css_class(all_slot, "nuxel-list-scroll");
         gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(all_slot), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
@@ -1632,7 +1635,8 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
     (void)user_data;
     NuxelMessages *app = g_new0(NuxelMessages, 1);
     GtkCssProvider *provider = gtk_css_provider_new();
-    gtk_css_provider_load_from_string(provider, MESSAGES_CSS);
+    { gchar *all = g_strconcat(MESSAGES_CSS, "\n", nuxel_topbar_css(), NULL);
+      gtk_css_provider_load_from_string(provider, all); g_free(all); }
     gtk_style_context_add_provider_for_display(gdk_display_get_default(),
         GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(provider);
@@ -1666,7 +1670,18 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
     g_signal_connect(app->stack, "notify::visible-child-name", G_CALLBACK(on_stack_page_changed), app);
 
     gtk_widget_add_css_class(app->stack, "nuxel-root");
-    adw_application_window_set_content(ADW_APPLICATION_WINDOW(app->window), app->stack);
+    app->topbar = nuxel_topbar_new(FALSE);
+    GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_vexpand(app->stack, TRUE);
+    gtk_box_append(GTK_BOX(root), app->topbar->root);
+    gtk_box_append(GTK_BOX(root), app->stack);
+    adw_application_window_set_content(ADW_APPLICATION_WINDOW(app->window), root);
+
+    /* Present the window FIRST so the phone maps the Messages surface
+     * immediately; the store/SIM loads below fill the list one frame later
+     * instead of holding the whole shell off the glass while the address book
+     * and SIM mirror are read and merged. */
+    gtk_window_present(GTK_WINDOW(app->window));
 
     /* The shared address book is the name source for every thread; the SIM
      * phonebook mirror is merged in (additive) before the first render. */
@@ -1677,7 +1692,6 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
     render_all_messages(app);
 
     modem_connect(app);
-    gtk_window_present(GTK_WINDOW(app->window));
 }
 
 int

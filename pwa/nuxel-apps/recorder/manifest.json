@@ -1,7 +1,7 @@
 {
   "name": "Nuxel Recorder",
   "short_name": "Recorder",
-  "description": "Voice recorder: microphone provisioning, level meter, local IndexedDB clip store (no upload)",
+  "description": "Voice recorder: microphone capture, real level meter, saved WAV recordings with playback, rename and delete (no upload)",
   "start_url": "/pwa/nuxel-apps/recorder/index.html",
   "scope": "/pwa/nuxel-apps/recorder/",
   "display": "fullscreen",
@@ -73,7 +73,7 @@
     "storage": [
       "indexedDB"
     ],
-    "provisioning_only": true,
+    "provisioning_only": false,
     "facilities": [
       "microphone capture: portal type \"microphone\" + WebKitGTK getUserMedia, no bridge capability id"
     ]

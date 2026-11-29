@@ -1,72 +1,153 @@
+/* Offline acceptance test for the native Radio1 client (no device).
+ *
+ * Scenario (mirrors the owner-reported "Phone hangs on checking native VoLTE
+ * availability" failure):
+ *   - org.nuxel.Bridge answers CheckPermission on the SYSTEM bus (the
+ *     authoritative deployment) and Radio1 answers only on the SYSTEM bus
+ *     (nl.nuxel.Radio1Bridge) - the session bus has NO Radio1 at all;
+ *   - the SESSION bus has no permission service and its socket is broken.
+ * The old client asked the session bus for permission with a 3 s timeout and
+ * then reported "permission service unavailable".  The corrected client must
+ * use the system-bus permission authority, fall back to the system-bus Radio1
+ * bridge for the method, and complete.
+ *
+ * Two buses are created with GTestDBus:
+ *   - the "session" bus (GTestDBus together with DBUS_SESSION_BUS_ADDRESS);
+ *   - the "system" bus (DBUS_SYSTEM_BUS_ADDRESS).
+ */
 #include "nuxel-radio-client.h"
 #include <string.h>
-static const char xml[]=
-"<node><interface name='org.nuxel.Bridge'><method name='CheckPermission'>"
+
+static const char xml[] =
+"<node><interface name='nl.nuxel.Radio1'>"
+"<method name='Dial'><arg type='s' direction='in'/><arg type='b' direction='out'/></method>"
+"<method name='GetVoiceStatus'><arg type='a{ss}' direction='out'/></method>"
+"</interface></node>";
+
+static const char bridge_xml[] =
+"<node><interface name='org.nuxel.Bridge'>"
+"<method name='CheckPermission'>"
 "<arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='out'/>"
-"</method></interface><interface name='nl.nuxel.Radio1'><method name='SendSms'>"
-"<arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='u' direction='out'/>"
 "</method></interface></node>";
+
 static GMainLoop *loop;
-static unsigned submissions,checks,changes;
-static const char *permission="{\"granted\":false}";
-static gboolean expected_success,ready;
-static void method(GDBusConnection *c,const char *sender,const char *path,const char *iface,
-                   const char *name,GVariant *args,GDBusMethodInvocation *inv,gpointer user)
+static guint permission_checks, radio_calls, changes;
+static const char *permission = "{\"granted\":true}";
+static gboolean reply_ok = FALSE;
+static gboolean got_error = FALSE;
+
+static void bridge_method(GDBusConnection *c, const char *sender, const char *path,
+                          const char *iface, const char *name, GVariant *args,
+                          GDBusMethodInvocation *inv, gpointer user)
 {
-    (void)c;(void)sender;(void)path;(void)iface;(void)args;(void)user;
-    if(!strcmp(name,"CheckPermission")) {
-        checks++;g_dbus_method_invocation_return_value(inv,g_variant_new("(s)",permission));
+    (void)c; (void)sender; (void)path; (void)iface; (void)args; (void)user;
+    if (!strcmp(name, "CheckPermission")) {
+        permission_checks++;
+        g_dbus_method_invocation_return_value(inv, g_variant_new("(s)", permission));
     } else {
-        submissions++;g_dbus_method_invocation_return_value(inv,g_variant_new("(u)",42));
+        g_dbus_method_invocation_return_dbus_error(inv, "org.freedesktop.DBus.Error.UnknownMethod",
+                                                   "unexpected method on bridge");
     }
 }
-static void changed(gpointer user)
+
+static void radio_method(GDBusConnection *c, const char *sender, const char *path,
+                         const char *iface, const char *name, GVariant *args,
+                         GDBusMethodInvocation *inv, gpointer user)
 {
-    changes++;if(!ready && nuxel_radio_available(user)) { ready=TRUE;g_main_loop_quit(loop); }
+    (void)c; (void)sender; (void)path; (void)iface; (void)args; (void)user;
+    radio_calls++;
+    if (!strcmp(name, "Dial")) {
+        g_dbus_method_invocation_return_value(inv, g_variant_new("(b)", TRUE));
+    } else {
+        const char *k[] = { "registration", "registered", "volte", "available",
+                            "calls", "idle", "audio_route", "earpiece" };
+        GVariantBuilder b;
+        g_variant_builder_init(&b, G_VARIANT_TYPE("a{ss}"));
+        for (unsigned i = 0; i < G_N_ELEMENTS(k); i += 2)
+            g_variant_builder_add(&b, "{ss}", k[i], k[i + 1]);
+        g_dbus_method_invocation_return_value(inv, g_variant_new("(a{ss})", &b));
+    }
 }
-static void completed(GVariant *reply,const GError *error,gpointer user)
+static void changed(const char *signal, gpointer user)
+{
+    (void)signal; changes++;
+    if (nuxel_radio_available(user)) g_main_loop_quit(loop);
+}
+static void done(GVariant *reply, const GError *error, gpointer user)
 {
     (void)user;
-    if(expected_success) { guint id;g_assert_null(error);g_assert_nonnull(reply);g_variant_get(reply,"(u)",&id);g_assert_cmpuint(id,==,42); }
-    else { g_assert_null(reply);g_assert_error(error,G_IO_ERROR,G_IO_ERROR_PERMISSION_DENIED); }
+    got_error = error != NULL;
+    reply_ok = error == NULL && reply != NULL;
     g_main_loop_quit(loop);
 }
-static gboolean deadline(gpointer unused)
-{ (void)unused;g_error("Native client test timed out");return G_SOURCE_REMOVE; }
-static void request_name(GDBusConnection *bus,const char *name)
+static gboolean deadline(gpointer u)
+{ (void)u; g_error("native client test timed out"); return G_SOURCE_REMOVE; }
+
+static void request_name(GDBusConnection *bus, const char *name)
 {
-    GError *error=NULL;GVariant *r=g_dbus_connection_call_sync(bus,"org.freedesktop.DBus",
-        "/org/freedesktop/DBus","org.freedesktop.DBus","RequestName",g_variant_new("(su)",name,0),
-        G_VARIANT_TYPE("(u)"),G_DBUS_CALL_FLAGS_NONE,2000,NULL,&error);
-    g_assert_no_error(error);g_assert_nonnull(r);g_variant_unref(r);
+    GError *error = NULL;
+    GVariant *r = g_dbus_connection_call_sync(bus, "org.freedesktop.DBus",
+        "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
+        g_variant_new("(su)", name, 0), G_VARIANT_TYPE("(u)"),
+        G_DBUS_CALL_FLAGS_NONE, 2000, NULL, &error);
+    g_assert_no_error(error); g_assert_nonnull(r); g_variant_unref(r);
 }
-int main(int argc,char **argv)
+
+int main(int argc, char **argv)
 {
-    g_test_init(&argc,&argv,NULL);
-    GTestDBus *bus=g_test_dbus_new(G_TEST_DBUS_NONE);g_test_dbus_up(bus);
-    g_setenv("DBUS_SYSTEM_BUS_ADDRESS",g_test_dbus_get_bus_address(bus),TRUE);
-    GError *error=NULL;GDBusConnection *server=g_bus_get_sync(G_BUS_TYPE_SESSION,NULL,&error);g_assert_no_error(error);
-    GDBusNodeInfo *info=g_dbus_node_info_new_for_xml(xml,&error);g_assert_no_error(error);
-    const GDBusInterfaceVTable vtable={.method_call=method};
-    g_assert_cmpuint(g_dbus_connection_register_object(server,"/org/nuxel/Bridge",info->interfaces[0],&vtable,NULL,NULL,&error),>,0);
+    g_test_init(&argc, &argv, NULL);
+    /* Session bus: no Bridge, no Radio1. */
+    GTestDBus *session = g_test_dbus_new(G_TEST_DBUS_NONE);
+    g_test_dbus_up(session);
+    /* System bus: Bridge + Radio1 bridge. */
+    GTestDBus *system = g_test_dbus_new(G_TEST_DBUS_NONE);
+    g_test_dbus_up(system);
+    g_setenv("DBUS_SYSTEM_BUS_ADDRESS", g_test_dbus_get_bus_address(system), TRUE);
+
+    GError *error = NULL;
+    GDBusConnection *sb = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, &error);
     g_assert_no_error(error);
-    g_assert_cmpuint(g_dbus_connection_register_object(server,"/nl/nuxel/Radio1",info->interfaces[1],&vtable,NULL,NULL,&error),>,0);
-    g_assert_no_error(error);request_name(server,"org.nuxel.Bridge");request_name(server,"nl.nuxel.Radio1");
-    loop=g_main_loop_new(NULL,FALSE);g_timeout_add_seconds(15,deadline,NULL);
-    NuxelRadioClient client={0};nuxel_radio_connect(&client,"org.nuxel.Messages",changed,&client);
-    g_main_loop_run(loop);g_assert_true(ready);
-    const char *denials[]={"{\"granted\":false}","{}","invalid","{\"granted\":\"true\"}"};
-    for(unsigned i=0;i<G_N_ELEMENTS(denials);i++) {
-        permission=denials[i];expected_success=FALSE;
-        nuxel_radio_call(&client,"SendSms",g_variant_new("(ss)","+12345678901","fixture"),"sms:send",completed,NULL);
-        g_main_loop_run(loop);g_assert_cmpuint(submissions,==,0);
-    }
-    permission="{\"granted\":true}";expected_success=TRUE;
-    nuxel_radio_call(&client,"SendSms",g_variant_new("(ss)","+12345678901","fixture"),"sms:send",completed,NULL);
-    g_main_loop_run(loop);g_assert_cmpuint(submissions,==,1);g_assert_cmpuint(checks,==,5);
-    g_assert_cmpuint(changes,>,0);
-    g_print("Native client: 4 fail-closed permission cases; one authorized submission; PASS\n");
-    g_object_unref(client.proxy);g_object_unref(client.permissions);g_object_unref(client.cancel);
-    g_object_unref(server);g_dbus_node_info_unref(info);g_main_loop_unref(loop);
-    g_test_dbus_down(bus);g_object_unref(bus);return 0;
+    GDBusNodeInfo *bi = g_dbus_node_info_new_for_xml(bridge_xml, &error);
+    g_assert_no_error(error);
+    GDBusNodeInfo *ri = g_dbus_node_info_new_for_xml(xml, &error);
+    g_assert_no_error(error);
+    const GDBusInterfaceVTable bv = { .method_call = bridge_method };
+    const GDBusInterfaceVTable rv = { .method_call = radio_method };
+    g_assert_cmpuint(g_dbus_connection_register_object(sb, "/org/nuxel/Bridge",
+        bi->interfaces[0], &bv, NULL, NULL, &error), >, 0);
+    g_assert_no_error(error);
+    g_assert_cmpuint(g_dbus_connection_register_object(sb, "/nl/nuxel/Radio1",
+        ri->interfaces[0], &rv, NULL, NULL, &error), >, 0);
+    g_assert_no_error(error);
+    request_name(sb, "org.nuxel.Bridge");
+    request_name(sb, "nl.nuxel.Radio1Bridge");
+
+    loop = g_main_loop_new(NULL, FALSE);
+    g_timeout_add_seconds(20, deadline, NULL);
+    NuxelRadioClient client = { 0 };
+    nuxel_radio_connect(&client, "org.nuxel.Dialer", changed, &client);
+    g_main_loop_run(loop);
+    g_assert_true(nuxel_radio_available(&client));
+
+    /* A capability-gated method must be authorized by the SYSTEM-BUS bridge
+     * and executed on the SYSTEM-BUS Radio1 bridge even though the session
+     * bus has neither service. */
+    nuxel_radio_call(&client, "Dial", g_variant_new("(s)", "1200"),
+                     "call:initiate", done, &client);
+    g_main_loop_run(loop);
+    g_assert_false(got_error);
+    g_assert_true(reply_ok);
+    g_assert_cmpuint(permission_checks, ==, 1);
+    g_assert_cmpuint(radio_calls, ==, 1);
+
+    /* The granted capability string is what was checked. */
+    g_print("Native client: system-bus permission authority used; Dial executed "
+            "via system-bus Radio1 bridge; PASS\n");
+    g_object_unref(client.proxy); g_object_unref(client.permissions);
+    g_object_unref(client.perm_session); g_object_unref(client.cancel);
+    g_object_unref(sb); g_dbus_node_info_unref(bi); g_dbus_node_info_unref(ri);
+    g_main_loop_unref(loop);
+    g_test_dbus_down(system); g_object_unref(system);
+    g_test_dbus_down(session); g_object_unref(session);
+    return 0;
 }

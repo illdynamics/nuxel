@@ -1,4 +1,5 @@
 #!/bin/sh
+# NUXEL-FIXTURE-MARKER
 # Nuxel standalone audio session.  PipeWire/WirePlumber/PipeWire-Pulse run in
 # their own systemd cgroup so the ABOX core-firmware reload can drop the ALSA
 # runtime-PM reference without stopping the compositor or the launcher.

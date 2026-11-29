@@ -1,0 +1,5 @@
+{
+  "call": {"duration": "always", "portal_type": "call", "source": "first-party-telephony"},
+  "contacts": {"duration": "always", "portal_type": "contacts", "source": "first-party-telephony"},
+  "phone_status": {"duration": "always", "portal_type": "phone_status", "source": "first-party-telephony"}
+}

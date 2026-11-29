@@ -7,7 +7,7 @@
   "type": "pwa",
   "url": "/pwa/nuxel-apps/recorder/index.html",
   "manifest": "pwa/nuxel-apps/recorder/manifest.json",
-  "description": "Audio capture provisioning; reports honestly when no capture path exists",
+  "description": "Voice recorder: microphone capture, real level meter, saved WAV recordings with playback, rename and delete",
   "capabilities": [
     "storage:persistent"
   ],

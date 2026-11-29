@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Phone
 Comment=Make phone calls
-Exec=/usr/bin/nuxel-sandbox --cgroup nuxel-dialer /usr/bin/nuxel-dialer
+Exec=/usr/bin/nuxel-dialer
 Icon=dialer
 Terminal=false
 Type=Application

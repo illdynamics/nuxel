@@ -1,0 +1,6 @@
+pre-reboot snapshot at 2026-11-28T23:45:49Z
+boot_id=09821e44-104a-477b-8f21-a5ecf16a557c
+radiod=153a49036d1a (D-VOLTE-STATE deployed)
+radio-bridge=e499b97356fe
+dialer=80ecc902843d messages=53870b6e430d contacts=2c523e422c50
+sms_db integrity ok, 17 messages; contacts 5

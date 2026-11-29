@@ -84,6 +84,21 @@ def targets_for(source: str):
     if source.startswith("services/nuxel-nfc/systemd/"):
         rel = source[len("services/nuxel-nfc/systemd/"):]
         return [("/usr/lib/systemd/system/" + rel, 0o644)]
+    if source == "services/nuxel-s10/bin/nuxel-dbus-session-profile":
+        return [("/usr/libexec/nuxel/nuxel-dbus-session-profile", 0o755)]
+    if source == "services/nuxel-s10/dbus/session-local.conf":
+        # The compositor session bus is shared by uid 0 and uid 1000.  Its
+        # over-broad <deny> rules made dbus-daemon DROP the uid-1000 connection
+        # ("The connection is closed" -> Phone "native call service
+        # unavailable").  Installed both as the system policy and as the
+        # packaged copy the boot-time profile unit restores.
+        return [("/etc/dbus-1/session-local.conf", 0o644),
+                ("/usr/share/nuxel/etc/dbus-1/session-local.conf", 0o644)]
+    if source == "services/nuxel-radio-bridge/nuxel-radio-bridge.c":
+        # Source-only: the binary is built on-device (Makefile) and deployed
+        # separately; keeping the source on the phone documents the live
+        # provenance next to /root/nuxel-rb.
+        return [("/root/nuxel-rb/nuxel-radio-bridge.c", 0o644)]
     if source == "services/nuxel-s10/bin/nuxel-interface-state":
         return [("/usr/lib/nuxel/nuxel-interface-state", 0o755)]
     if source.startswith("services/nuxel-bridge/src/"):

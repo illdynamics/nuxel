@@ -81,6 +81,13 @@ if gtk4_dep.found() and adwaita_dep.found()
        and json_glib_dep.found()
       deps += json_glib_dep
     endif
+    # nuxel-dialer and nuxel-messages compile nuxel-radio-client.c, which parses
+    # the bridge permission JSON replies with json-glib, so they need the same
+    # dependency (include path + link) as the two JSON-native apps above.
+    if (app_name == 'nuxel-dialer' or app_name == 'nuxel-messages') \
+       and json_glib_dep.found()
+      deps += json_glib_dep
+    endif
 
     # The three phone apps share ONE data layer (nuxel-phone-data): contacts,
     # call log, message threads, vCard import/export, the atomic store and the
@@ -91,7 +98,9 @@ if gtk4_dep.found() and adwaita_dep.found()
     app_includes = []
     if app_name == 'nuxel-dialer' or app_name == 'nuxel-contacts' or app_name == 'nuxel-messages'
       app_sources += 'nuxel-phone-data/nuxel-phone-data.c'
+      app_sources += 'nuxel-common/nuxel-topbar.c'
       app_includes += include_directories('nuxel-phone-data')
+      app_includes += include_directories('nuxel-common')
     endif
     # Messages and Dialer reach the native SMS/voice backend through the
     # Radio1 client (nl.nuxel.Radio1 / nl.nuxel.Radio1Bridge); it is shared C11

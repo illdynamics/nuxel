@@ -130,6 +130,30 @@ MICROPHONE_ALLOWLIST = (
     "org.nuxel.Recorder",
 )
 
+# First-party communication apps are the source of their own data.  SMS,
+# call and contacts are grant-required high-risk capabilities that would
+# otherwise fail closed for the very apps the owner uses to place calls and
+# read texts.  These are the ONLY allow-by-default exceptions for telephony:
+# they are scoped to the two first-party apps and are recorded as explicit
+# seed grants (not bare declarations), so the owner can revoke them and that
+# revoke wins.  Any other app still fails closed for every capability below.
+SMS_ALLOWLIST = (
+    "org.nuxel.Messages",
+    "nuxel-messages",
+)
+
+CALL_ALLOWLIST = (
+    "org.nuxel.Dialer",
+    "nuxel-dialer",
+)
+
+CONTACTS_ALLOWLIST = (
+    "org.nuxel.Messages",
+    "org.nuxel.Dialer",
+    "nuxel-messages",
+    "nuxel-dialer",
+)
+
 DEFAULT_DENY = "deny"
 DEFAULT_ALLOW = "allow"
 
@@ -145,6 +169,12 @@ def default_decision(app_id, capability_id):
     if capability_id == "microphone" and app_id in MICROPHONE_ALLOWLIST:
         return DEFAULT_ALLOW
     if capability_id == "fullscreen" and app_id in FULLSCREEN_ALLOWLIST:
+        return DEFAULT_ALLOW
+    if capability_id == "sms" and app_id in SMS_ALLOWLIST:
+        return DEFAULT_ALLOW
+    if capability_id == "call" and app_id in CALL_ALLOWLIST:
+        return DEFAULT_ALLOW
+    if capability_id == "contacts" and app_id in CONTACTS_ALLOWLIST:
         return DEFAULT_ALLOW
     return DEFAULT_DENY
 
@@ -1472,6 +1502,16 @@ def sync(root, store, registry, apply_shipped_defaults=False, dry_run=False):
             seeds.append((app_id, "microphone"))
         for app_id in FULLSCREEN_ALLOWLIST:
             seeds.append((app_id, "fullscreen"))
+        # Telephony first-party seeds: Messages (sms + contacts for name
+        # resolution) and Dialer (call + contacts + phone status).  These are
+        # the explicit owner-authorized defaults from the same Section 2.2
+        # policy; every other app keeps the fail-closed deny.
+        for app_id in SMS_ALLOWLIST:
+            seeds.append((app_id, "sms"))
+        for app_id in CALL_ALLOWLIST:
+            seeds.append((app_id, "call"))
+        for app_id in CONTACTS_ALLOWLIST:
+            seeds.append((app_id, "contacts"))
         for app_id, cap_id in seeds:
             enf = registry.enforcement_of(cap_id)
             if enf["verdict"] in ("NOT_SUPPORTED_ON_DEVICE",):

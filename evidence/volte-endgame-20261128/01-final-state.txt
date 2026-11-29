@@ -1,0 +1,17 @@
+# Final owner-ready state — captured 2026-11-28 ~21:24 CET (live, redacted)
+boot_id            = 09821e44-104a-477b-8f21-a5ecf16a557c   (normal reboot at ~21:10, not TWRP)
+CpState            = ONLINE
+SimState           = ready
+LTE                = REGISTERED_HOME, RAT LTE (rmnet0 IPv6, NAT64 clat 192.0.0.2)
+GetImsStatus       = state=registered  reason=native-sip-200-ok  registered=true  sms_transport=available
+GetVoiceStatus     = registration=registered  volte=available  calls=idle  audio_route=earpiece
+radiod sha256      = 3def9c5067b629f0e57196403103e401242527e232697734cfa4e5b02a022699
+radio-bridge sha256= 38d20ed7cd327e2fc238eeff2883c4033ccfb6cbf4cf4439485cc62a3f18b4b6
+phone (dialer)     = 80ecc902843d26d5b30d5168a3f406f0bab482c37855568eea35a079fe6e6c91
+messages           = 53870b6e430d39bd17672cc604b62c0f00dbba37f8c07b7158abf0226733c1c4
+contacts           = 2c523e422c500e2a0ece8f049e9ad906381749b229dc8c77ade84398856001d5
+services           = nuxel-radiod, nuxel-radio-bridge, nuxel-bridge, nuxel-wayland, nuxel-wl-fb: active
+source commit      = cb0b1c62 (branch volte/physical-integration-20261128, not pushed)
+SMS DB             = integrity ok, 17 rows ; contacts = 1
+recent 480/503     = none (fixed binary only emits the secure-first REGISTER)
+emergency/calls    = 0 attempted ; 0 INVITE ; 0 MESSAGE this boot (agent placed nothing)

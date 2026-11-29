@@ -11,6 +11,10 @@
 // PWNAGE-96000: bounded, event-only diagnostics.  It emits one line per
 // open/close/provider-sync transition through the existing nuxelDiag channel;
 // there is no timer and no user data (no SSID, address, credential or path).
+// Privacy tiles are rendered exclusively by _renderPrivacy() from their own
+// provider snapshot.  The base radio-state loop must never paint them.
+const PRIVACY_TILE_IDS = ['nfc', 'fingerprint', 'camera', 'microphone'];
+
 function nuxelPerfDiag(tag, fields) {
     try {
         const line = tag + ' ' + JSON.stringify(fields || {});
@@ -850,6 +854,10 @@ class QuickSettings {
             await this._setBluetoothEnabled(!this.state.bluetooth);
             return;
         }
+        if (id === 'mobile') {
+            await this._setMobileDataEnabled(this.state.mobile !== true);
+            return;
+        }
         if (id === 'location') {
             await this._setLocationEnabled(!this.state.location);
             return;
@@ -925,6 +933,34 @@ class QuickSettings {
         });
     }
 
+    // Diagnostics for the physical acceptance walk-through: report each
+    // privacy tile's CONFIRMED state so a grey/flicker regression is visible
+    // in the host state log without tapping tiles.
+    _publishTileState(source) {
+        try {
+            const pick = (id) => {
+                const el = document.getElementById(id);
+                return el ? { enabled: el.dataset.enabled || null,
+                              supported: el.dataset.supported || null,
+                              pending: el.dataset.pending || null } : null;
+            };
+            const mic = this.privacy.microphone || {};
+            const line = 'QS_TILES src=' + source +
+                ' mobile=' + JSON.stringify(pick('qs-mobile')) +
+                ' mic=' + JSON.stringify(pick('qs-microphone')) +
+                ' fp=' + JSON.stringify(pick('qs-fingerprint')) +
+                ' nfc=' + JSON.stringify(pick('qs-nfc')) +
+                ' cam=' + JSON.stringify(pick('qs-camera')) +
+                ' mic_pref=' + String(mic.enabled === true) +
+                ' capture=' + String(mic.capture_active === true);
+            const diag = window.webkit && window.webkit.messageHandlers &&
+                window.webkit.messageHandlers.nuxelDiag;
+            if (diag) diag.postMessage(line);
+            else if (window.NuxelHost && window.NuxelHost.available && window.NuxelHost.statusRead) { /* host channel */ }
+            else if (console && console.log) console.log('[qs] ' + line);
+        } catch (e) { /* diagnostics must never break the panel */ }
+    }
+
     async _syncPrivacy() {
         if (!this.isOpen || !this.expanded) return;
         if (this._privacyInFlight) return;
@@ -941,6 +977,7 @@ class QuickSettings {
             if (!this.isOpen || !this.expanded || gen !== (this._privacyGeneration || 0)) return;
             this.privacy = { nfc, fingerprint: fp, camera: cam, microphone: mic, security: sec };
             this._renderPrivacy();
+            this._publishTileState('privacy');
         } finally {
             this._privacyInFlight = false;
         }
@@ -950,6 +987,11 @@ class QuickSettings {
         const el = document.getElementById(id);
         if (!el) return;
         el.dataset.supported = supported ? 'true' : (supported === false ? 'false' : 'unknown');
+        // While this tile's own owner action is in flight, keep its last
+        // confirmed state: unrelated refreshes must never paint it busy/grey.
+        if (el.dataset.pending === 'true' && on !== undefined) {
+            delete el.dataset.pending;
+        }
         el.dataset.enabled = on === true ? 'true' : (on === false ? 'false' : 'unknown');
         el.setAttribute('aria-disabled', supported === false ? 'true' : 'false');
         const lab = el.querySelector('.qs-label');
@@ -994,23 +1036,33 @@ class QuickSettings {
 
         const mic = this.privacy.microphone || {};
         const micSupported = mic.success !== false && mic.supported !== false;
-        const micMuted = mic.muted === true;
+        // ONE authoritative value: the owner's global preference.  Capture
+        // activity (idle vs recording) is shown in the title only; it must
+        // never flip this tile.
+        const micEnabled = mic.enabled === true || (mic.enabled === undefined && mic.muted === false);
+        this.state.microphone = micSupported ? micEnabled : null;
         this._setPrivacyTile('qs-microphone', micSupported,
-            micSupported && micMuted,
+            micSupported ? micEnabled : null,
             'Mic',
-            micSupported ? ('System capture mute: ' + (micMuted ? 'muted' : 'not muted') +
+            micSupported ? ('Microphone ' + (micEnabled ? 'enabled' : 'disabled') +
+                ' (global privacy preference)' +
+                (mic.capture_active ? ' \u00b7 capture active' : ' \u00b7 idle') +
                 '; sources=' + (mic.source_count == null ? 'unknown' : mic.source_count)) :
             ('Microphone privacy unavailable: ' + (mic.error || mic.state || 'provider unavailable')));
     }
 
     async _togglePrivacy(id) {
         const tile = document.getElementById('qs-' + id);
-        if (!tile || tile.dataset.supported === 'false') {
+        if (!tile) return;
+        if (tile.dataset.supported === 'false') {
             const provider = this.privacy && this.privacy[id === 'fingerprint' ? 'fingerprint' : id];
             this._osdNotice((provider && (provider.blocker || provider.error || provider.state)) ||
                 (id + ' is unsupported on this device'));
             return;
         }
+        // A tile's own second tap must not race its first request; it is a
+        // per-tile guard, not a panel-wide lock.
+        if (tile.dataset.pending === 'true') return;
         const now = tile.dataset.enabled === 'true';
         let res;
         if (id === 'nfc') {
@@ -1020,10 +1072,24 @@ class QuickSettings {
         } else if (id === 'camera') {
             res = await this._privacyCall('privacy', 'camera-set', { blocked: !now }, 6000);
         } else {
-            res = await this._privacyCall('privacy', 'microphone-set', { muted: !now }, 8000);
+            tile.dataset.pending = 'true';
+            try {
+                // The boolean is the GLOBAL PRIVACY PREFERENCE, not PipeWire
+                // mute state: enabled means "authorized apps may capture".
+                res = await this._privacyCall('privacy', 'microphone-enable', { enabled: !now }, 8000);
+            } finally {
+                delete tile.dataset.pending;
+            }
         }
         if (!res || res.success === false) {
             this._osdNotice(id + ' failed: ' + ((res && (res.error || res.detail || res.blocker)) || 'provider did not confirm'));
+        } else if (id === 'microphone') {
+            const enabled = res.enabled === true;
+            this.privacy.microphone = res;
+            this.state.microphone = enabled;
+            this._renderPrivacy();
+            this._osdNotice('Microphone ' + (enabled ? 'enabled' : 'disabled') + ' (saved; survives reboot)');
+            return;
         } else {
             this._osdNotice(id + ' ' + (now ? 'turned off' : 'turned on') + ' (provider confirmed)');
         }
@@ -1204,6 +1270,35 @@ class QuickSettings {
             this._osdNotice('DND unchanged: ' + (e && e.message ? e.message : 'provider unavailable'));
         } finally {
             if (tile) delete tile.dataset.pending;
+        }
+    }
+
+    // ORDINARY cellular Internet only.  This never touches modem power, SIM
+    // registration, the IMS PDN, SMS or VoLTE - the provider enforces that
+    // separation and confirms it from live NetworkManager/kernel state.
+    async _setMobileDataEnabled(enabled) {
+        const tile = document.getElementById('qs-mobile');
+        if (!tile || tile.dataset.pending === 'true') return;
+        tile.dataset.pending = 'true';
+        try {
+            const grant = await bridge.requestCapability('network:manage', 'Change mobile data');
+            if (grant === false) throw new Error('Network control permission denied');
+            const result = await bridge.call('network', 'mobile-data', { enabled: !!enabled });
+            if (!result || result.success !== true || Boolean(result.enabled) !== Boolean(enabled)) {
+                throw new Error((result && (result.error || result.detail)) || 'provider did not confirm mobile data');
+            }
+            this.state.mobile = Boolean(result.enabled);
+            this._updateUI();
+            const ims = (result.telephony || {}).ims_state;
+            this._osdNotice('Mobile data ' + (this.state.mobile ? 'on' : 'off') +
+                (ims ? (' · IMS ' + ims) : ''));
+        } catch (error) {
+            // Re-read the authoritative preference; never flip the tile to a
+            // guessed value on failure.
+            await this._syncState();
+            this._osdNotice('Mobile data unchanged: ' + (error && error.message ? error.message : 'backend unavailable'));
+        } finally {
+            delete tile.dataset.pending;
         }
     }
 
@@ -1646,8 +1741,15 @@ class QuickSettings {
                 if (!retainRadio) this.state.wifi = null;
                 if (!preserveRadio) this.wifiConnected = null;
             }
-            if (status && status.modem) {
-                this.state.mobile = status.modem.connected || false;
+            // Mobile data tile = ORDINARY cellular internet only.  It is read
+            // from the preserved owner preference, never from modem
+            // registration (which must stay up for SMS/VoLTE when data is off)
+            // and never from Wi-Fi.
+            if (status && status.network && typeof status.network.mobile_data_enabled === 'boolean') {
+                this.state.mobile = status.network.mobile_data_enabled;
+            } else if (status && status.network && status.network.mobile_data &&
+                       typeof status.network.mobile_data.enabled === 'boolean') {
+                this.state.mobile = status.network.mobile_data.enabled;
             }
         } catch (e) {
             // An unavailable bridge is UNKNOWN, not a fabricated OFF.
@@ -1695,6 +1797,13 @@ class QuickSettings {
             if (id === 'wifi') continue;
             const el = document.getElementById(`qs-${id}`);
             if (!el) continue;
+            // PRIVACY TILES ARE OWNED BY _renderPrivacy().  This loop used to
+            // overwrite them from the stale `this.state` copy on every base
+            // refresh (the 15 s _syncState and every Wi-Fi/mobile toggle),
+            // which is how the microphone tile flickered and how fingerprint /
+            // NFC / camera briefly turned grey "when interacting with other
+            // controls" while their own provider poll was in flight.
+            if (PRIVACY_TILE_IDS.includes(id)) continue;
             const next = enabled ? 'true' : 'false';
             if (el.dataset.enabled !== next) el.dataset.enabled = next;
         }
@@ -1714,6 +1823,7 @@ class QuickSettings {
         wifi.title = 'Wi-Fi radio: ' + radio + ' | ' + this._wifiLinkLabel()
             + '\nTap = turn the Wi-Fi radio on/off';
         this._traceWifiState();
+        this._publishTileState('radio');
     }
 }
 

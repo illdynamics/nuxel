@@ -1,0 +1,16 @@
+=== FINAL POST-REBOOT EVIDENCE 2026-11-29T12:11:48+01:00 ===
+boot=ef09bc2e-fff7-4ff4-82bf-2213f75cc863
+  UNIT                               LOAD   ACTIVE SUB    DESCRIPTION
+● NetworkManager-wait-online.service loaded failed failed Network Manager Wait Online
+
+sink=alsa_output.hw_0_1 vol=Volume: 0.50
+source=alsa_input.hw_0_13
+stale_call_streams=0
+a{ss} 9 "registration" "registered" "call_list" "empty" "pending" "false" "audio_route" "earpiece" "ims" "implemented" "volte" "available" "calls" "idle" "registration_cause" "0" "command_result" "-1"
+a{ss} 15 "state" "registered" "reason" "native-sip-200-ok" "usim_identity_ready" "true" "profile_phase" "active" "cid_attached" "true" "ip_ready" "true" "pcscf_ready" "true" "context_ready" "true" "init_phase" "done" "auth_pending" "false" "registered" "true" "sms_transport" "available" "cp_ims_repo
+s "ready"
+a(ussb) 0
+mobile_data_enabled True wifi internet 75 ims registered sms available
+  "enabled": true,
+  "state": "ENABLED",
+1795950674 NUXEL_INPUT QS_TILES src=radio mobile={"enabled":"true","supported":null,"pending":null} mic={"enabled":"unknown","supported":"unknown","pending":null} fp={"enabled":"unknown","supported":"unknown","pending":null} nfc={"enabled":"unknown","supported":"unknown","pending":null} cam={"enabled":"unknown","supported":"unknown","pending":null} mic_pref=false capture=false

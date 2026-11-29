@@ -1,0 +1,8 @@
+{
+  "microphone": {
+    "duration": "always",
+    "granted_at": 0,
+    "portal_type": "microphone",
+    "source": "first-party-system-grant: the Recorder is the owner-facing voice recorder; it only captures while the owner is recording, and still requires the global Microphone privacy switch"
+  }
+}

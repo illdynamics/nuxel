@@ -1,0 +1,4 @@
+{
+  "sms": {"duration": "always", "portal_type": "sms", "source": "first-party-telephony"},
+  "contacts": {"duration": "always", "portal_type": "contacts", "source": "first-party-telephony"}
+}

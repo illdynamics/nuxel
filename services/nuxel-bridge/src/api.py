@@ -885,7 +885,12 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             )
             return None
 
-    def _send_storage_file(self, path):
+    _ALLOWED_MIME_HINTS = {
+        'audio/wav': 'audio/wav', 'audio/wave': 'audio/wav',
+        'audio/x-wav': 'audio/wav', 'audio/vnd.wave': 'audio/wav',
+    }
+
+    def _send_storage_file(self, path, mime_hint=None):
         """Stream a real file from the user's home with HTTP Range support.
 
         Gallery uses this for thumbnails and video playback.  It is loopback-only
@@ -896,7 +901,15 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             store = self._app_store()
             target = store.storage_media_file(path)
             size = target.stat().st_size
-            mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+            guessed = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+            mime = guessed
+            # A caller may only override a WAV alias for an actual RIFF/WAVE
+            # file (never a type for any other format): keeps the endpoint a
+            # fixed, closed set of content types.
+            hint = (mime_hint or '').strip().lower()
+            if hint in self._ALLOWED_MIME_HINTS and guessed in (
+                    'audio/vnd.wave', 'audio/x-wav', 'audio/wav', 'audio/wave'):
+                mime = self._ALLOWED_MIME_HINTS[hint]
             start, end = 0, size - 1
             status = 200
             rng = self.headers.get('Range') if hasattr(self, 'headers') else None
@@ -2335,6 +2348,15 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                            (proc.stderr or b"").decode("utf-8", "replace")[:300])
         return proc.returncode == 0
 
+    # Core communication apps are single-window GTK surfaces with no internal
+    # history stack.  A short Back at their one-and-only screen is therefore
+    # unambiguously "at root", and the launcher closes the app (rather than
+    # leaving a fullscreen native surface that swallows the app-drawer gesture).
+    NATIVE_SINGLE_WINDOW_APPS = (
+        "nuxel-messages", "nuxel-contacts", "nuxel-dialer",
+        "org.nuxel.Messages", "org.nuxel.Contacts", "org.nuxel.Dialer",
+    )
+
     # PWNAGE-90000 Back adapter registry.
     #
     # A key injection proves delivery, not history depth: the result therefore
@@ -2418,6 +2440,16 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         logger.info("native back request app=%s request_id=%s session=%s elapsed_ms=%.1f",
                     app_id, request_id, session,
                     (time.monotonic() - t0) * 1000.0)
+
+        # Single-window first-party phone apps have no history: Back closes
+        # them.  Verified=true is honest here because the app type guarantees a
+        # single screen, unlike a browser whose history depth we cannot see.
+        if app_id in self.NATIVE_SINGLE_WINDOW_APPS:
+            return (self._back_result("at_root", app_id, at_root=True,
+                                      method="single-window-app",
+                                      detail="single-window app; Back closes it",
+                                      verified=True,
+                                      request_id=request_id, session=session), 200)
 
         shortcut = self.NATIVE_BACK_SHORTCUTS.get(app_id)
         if shortcut:
@@ -2888,8 +2920,16 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 result.setdefault("version", BRIDGE_HOST_VERSION)
             self._send_json(result)
 
-        elif path == '/api/v1/storage/file':
-            self._send_storage_file(parse_qs(parsed.query).get('path', [''])[0])
+        elif path in ('/api/v1/storage/file', '/api/v1/media/file'):
+            # /api/v1/media/file is the stable, public-by-token URL media
+            # elements use (the path is a home-relative media path resolved by
+            # the same traversal-safe store used for thumbnails/Gallery).
+            # An explicit `mime=audio/wav` lets callers request the widely
+            # accepted audio/wav alias for RIFF/WAVE instead of the RFC 2361
+            # audio/vnd.wave, which some WebKit builds refuse in <audio>.
+            self._send_storage_file(
+                parse_qs(parsed.query).get('path', [''])[0],
+                mime_hint=parse_qs(parsed.query).get('mime', [''])[0])
 
         elif path == '/api/v1/storage/thumbnail':
             self._send_storage_thumbnail(parse_qs(parsed.query).get('path', [''])[0])
@@ -3161,6 +3201,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         ("ping", "ping"): "Ping",
         ("phone", "status"): "GetPhoneStatus",
         ("network", "wifi-enabled"): "NetworkWifiSetEnabled",
+        ("network", "mobile-data"): "NetworkMobileDataSetEnabled",
+        ("network", "mobile-status"): "GetMobileDataStatus",
         ("network", "wifi-scan"): "NetworkWifiScan",
         ("network", "wifi-connect"): "NetworkWifiConnect",
         ("network", "wifi-disconnect"): "NetworkWifiDisconnect",
@@ -3189,6 +3231,15 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         ("sms", "send"): "SmsSend",
         ("notifications", "send"): "SendNotification",
         ("call", "initiate"): "CallInitiate",
+        ("call", "calls"): "CallGetCalls",
+        ("call", "status"): "CallGetStatus",
+        ("call", "answer"): "CallAnswer",
+        ("call", "reject"): "CallReject",
+        ("call", "hold"): "CallHold",
+        ("call", "resume"): "CallResume",
+        ("call", "dtmf"): "CallDtmf",
+        ("call", "mute"): "CallSetMute",
+        ("call", "audio-route"): "CallSetAudioRoute",
         ("camera", "list-captures"): "CameraListCaptures",
         ("camera", "capture"): "CameraCapture",
         ("camera", "status"): "CameraStatus",
@@ -3215,6 +3266,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "Ping": lambda app_id, params: [params.get("message") if isinstance(params, dict) and params.get("message") is not None else app_id],
         "GetPhoneStatus": lambda app_id, params: [app_id],
         "NetworkWifiSetEnabled": lambda app_id, params: [app_id, bool(params.get("enabled", False))],
+        "NetworkMobileDataSetEnabled": lambda app_id, params: [app_id, bool(params.get("enabled", False))],
+        "GetMobileDataStatus": lambda app_id, params: [app_id],
         "NetworkWifiScan": lambda app_id, params: [app_id],
         "NetworkWifiConnect": lambda app_id, params: [app_id, params.get("ssid", ""), params.get("password", ""), params.get("security", "wpa2"), params.get("ap_path", ""), params.get("bssid", ""), params.get("device", ""), params.get("ssid_hex", "")],
         "NetworkWifiDisconnect": lambda app_id, params: [app_id],
@@ -3234,6 +3287,15 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "RequestCapability": lambda app_id, params: [app_id, params.get("capability", "")],
         "RevokeCapability": lambda app_id, params: [app_id, params.get("capability", "")],
         "CallInitiate": lambda app_id, params: [app_id, params.get("number", "")],
+        "CallGetCalls": lambda app_id, params: [app_id],
+        "CallGetStatus": lambda app_id, params: [app_id],
+        "CallAnswer": lambda app_id, params: [app_id],
+        "CallReject": lambda app_id, params: [app_id, dbus.UInt32(int(params.get("call_id") or 0))],
+        "CallHold": lambda app_id, params: [app_id],
+        "CallResume": lambda app_id, params: [app_id],
+        "CallDtmf": lambda app_id, params: [app_id, str(params.get("digit") or "")],
+        "CallSetMute": lambda app_id, params: [app_id, bool(params.get("mute", False))],
+        "CallSetAudioRoute": lambda app_id, params: [app_id, str(params.get("route") or "earpiece")],
         "SmsSend": lambda app_id, params: [app_id, params.get("number", ""), params.get("text", "")],
         "SendNotification": lambda app_id, params: [app_id, params.get("title", ""), params.get("body", "")],
         "CameraStatus": lambda app_id, params: [app_id],
@@ -6963,6 +7025,37 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             call_id = body.get('call_id', '')
             result = self._call_bridge('CallEnd', app_id, call_id)
             self._send_json(result)
+
+        elif path == '/api/v1/call/calls':
+            self._send_json(self._call_bridge('CallGetCalls', app_id))
+
+        elif path == '/api/v1/call/status':
+            self._send_json(self._call_bridge('CallGetStatus', app_id))
+
+        elif path == '/api/v1/call/answer':
+            self._send_json(self._call_bridge('CallAnswer', app_id))
+
+        elif path == '/api/v1/call/reject':
+            self._send_json(self._call_bridge('CallReject', app_id,
+                                              {'call_id': body.get('call_id', 0)}))
+
+        elif path == '/api/v1/call/hold':
+            self._send_json(self._call_bridge('CallHold', app_id))
+
+        elif path == '/api/v1/call/resume':
+            self._send_json(self._call_bridge('CallResume', app_id))
+
+        elif path == '/api/v1/call/dtmf':
+            self._send_json(self._call_bridge('CallDtmf', app_id,
+                                              {'digit': body.get('digit', '')}))
+
+        elif path == '/api/v1/call/mute':
+            self._send_json(self._call_bridge('CallSetMute', app_id,
+                                              {'mute': bool(body.get('mute', False))}))
+
+        elif path == '/api/v1/call/audio-route':
+            self._send_json(self._call_bridge('CallSetAudioRoute', app_id,
+                                              {'route': body.get('route', 'earpiece')}))
 
         elif path == '/api/v1/sms/send':
             number = body.get('number', '')

@@ -1,0 +1,17 @@
+# Runs before the Wayland session bus is created (nuxel-wayland) and before
+# radiod/bridges connect.  It only ensures /etc/dbus-1/session-local.conf has
+# the corrected allow-only policy; it never restarts a bus by itself.
+[Unit]
+Description=Nuxel session-bus policy profile (uid-0 + uid-1000 shared bus)
+DefaultDependencies=no
+Before=dbus.service nuxel-wayland.service nuxel-radiod.service nuxel-radio-bridge.service
+After=local-fs.target
+ConditionPathExists=/usr/share/nuxel/etc/dbus-1/session-local.conf
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/nuxel/nuxel-dbus-session-profile
+
+[Install]
+WantedBy=multi-user.target

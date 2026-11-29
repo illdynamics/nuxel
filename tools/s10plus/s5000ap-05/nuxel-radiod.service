@@ -1,0 +1,70 @@
+# nuxel-radiod.service — native S5000AP SIPC5 radio service (production).
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# SAFETY: This unit NEVER boots/powers/resets the CP. It only OBSERVES an
+# already-kernel-ONLINE CP (or reports OFFLINE). The separate verified
+# production boot dependency is installed by nuxel-modem-install.sh.
+[Unit]
+Description=Nuxel S5000AP SIPC5/RFS radio service (event-tracker; never boots CP)
+Documentation=file:/usr/share/doc/nuxel/reports/S5000AP-05-RFS-SIPC.md
+After=dbus.service systemd-udevd.service NetworkManager.service nuxel-wayland.service
+# The IMS/SMS/voice Radio1 vtable is published on the Nuxel wayland SESSION bus
+# (/run/nuxel-wayland/bus), which nuxel-wayland creates. Ordering here removes
+# the cold-boot race where radiod came up before that socket existed and then
+# never registered its full interface. radiod still reconnects at runtime if
+# the bus is recreated later, so 'Wants' (not 'Requires') keeps the radio
+# service working headless too.
+Wants=nuxel-wayland.service
+Wants=NetworkManager.service
+Wants=systemd-udevd.service
+ConditionPathExists=/dev/umts_ipc0
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# Nuxel services use the Wayland session bus (consistent with soundd/portal).
+Environment=NUXEL_DBUS_ADDRESS=unix:path=/run/nuxel-wayland/bus
+# Native VoLTE voice plane. Enabled only because the call stack (dialog, SDP,
+# AMR, RTP/RTCP, full-duplex audio) is implemented and passes the isolated
+# test suite; the MMTel ICSI is advertised in REGISTER only while this is set
+# AND an authoritative registration exists. Set to 0 to fall back to SMS-only.
+Environment=NUXEL_IMS_VOICE=1
+# Native call audio shares PipeWire (which exclusively owns the ABOX PCMs) via
+# the Nuxel session Pulse/PipeWire server; direct ALSA on hw:0,1 is EBUSY.
+Environment=XDG_RUNTIME_DIR=/run/nuxel-wayland
+Environment=PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native
+ExecStart=/usr/libexec/nuxel/nuxel-radiod
+RuntimeDirectory=nuxel-radio
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+StateDirectory=nuxel-radio
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=3
+# Bounded, least privilege. It needs the FMT/RFS misc nodes and the boot0
+# status probe; nothing else.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+# Only the SIPC endpoints + boot status node (read) are reachable.
+DeviceAllow=/dev/umts_ipc0 rw
+DeviceAllow=/dev/umts_rfs0 rw
+DeviceAllow=/dev/umts_boot0 r
+DevicePolicy=closed
+# We must read kernel modem/sim sysfs for truthful state.
+ReadOnlyPaths=/sys/devices/platform/10000.mif_pdata
+# Protected runtime subscriber config (MSISDN), owner-only mode 0600.
+ReadOnlyPaths=/var/lib/nuxel
+
+[Install]
+WantedBy=multi-user.target

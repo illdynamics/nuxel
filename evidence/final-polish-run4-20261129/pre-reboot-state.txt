@@ -1,0 +1,25 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+b3fc8f64-a6b0-4925-b749-7ec1edddd8bd
+{
+  "locked": false,
+  "owner": "security_provider",
+  "reason": "credential-verified",
+  "schema_version": 1,
+  "updated_at": 1795961044.3198278
+}
+locked=0 native=0 app_id=
+{"schema_version":1,"time":"15:11","wifi":"connected","wifi_on":true,"battery":100,"charging":false,"bluetooth":false,"bluetooth_state":"off","mobile":"registered","signal":4,"home_bar_visible":true,"locked":false,"mobile_data":true,"call_state":"idle","call_duration":0,"call_route":"speaker","wifi_signal":62,"tech":"","location":false,"location_state":"disabled","sound":"normal","notifications":0,"active_notifications":0,"usb":""}
+9482cc9ad82e467e91099d1280889538  /usr/bin/nuxel-dialer
+38c5ce9429b9a6c134a50b8478bbdd48  /usr/lib/nuxel/nuxel-statusbar
+ce4d1cb2f3161748cd3944540f0d13fa  /usr/libexec/nuxel/nuxel-radio-bridge
+a2425a408da9901185d9ec8b54b4903d  /usr/libexec/nuxel/nuxel-radiod
+({'registration': 'registered', 'call_list': 'empty', 'pending': 'false', 'audio_route': 'speaker', 'ims': 'implemented', 'volte': 'available', 'calls': 'idle', 'registration_cause': '0', 'command_result': '-1', 'call_duration': '0'},)
+(-1, -1, -1, false)
