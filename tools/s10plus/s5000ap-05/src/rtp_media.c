@@ -46,6 +46,7 @@ struct rtp_media {
     bool     have_rx_ssrc;
 
     bool running, mute, hold, direction_send, direction_recv, hold_recv_ok;
+    bool tx_err_logged;
     bool     direction_auto_hold;
     enum rtp_audio_route route;
     int      volume;
@@ -198,6 +199,13 @@ void rtp_media_set_direction(struct rtp_media *s, bool send, bool recv)
 }
 void rtp_media_set_route(struct rtp_media *s, enum rtp_audio_route route) { if (s) s->route = route; }
 enum rtp_audio_route rtp_media_route(const struct rtp_media *s) { return s ? s->route : RTP_ROUTE_EARPIECE; }
+uint16_t rtp_media_local_port(const struct rtp_media *s) { return s ? s->local.port : 0; }
+struct rtp_addr rtp_media_remote(const struct rtp_media *s)
+{
+    struct rtp_addr z;
+    memset(&z, 0, sizeof z);
+    return s ? s->remote : z;
+}
 void rtp_media_set_volume(struct rtp_media *s, int percent)
 {
     if (!s) return;
@@ -308,6 +316,10 @@ static void rtp_send_packet(struct rtp_media *s, const uint8_t *amr, size_t amr_
     struct sockaddr_storage ss; socklen_t sl;
     if (!sockaddr_from(&s->remote, &ss, &sl)) return;
     ssize_t sent = sendto(s->ops.fd, pkt, n, 0, (void *)&ss, sl);
+    if (sent < 0 && !s->tx_err_logged) {
+        s->tx_err_logged = true;
+        fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"rtp_tx_err\",\"err\":%d}\n", errno);
+    }
     if (sent == (ssize_t)n) {
         s->st.tx_packets++;
         s->st.tx_bytes += n;

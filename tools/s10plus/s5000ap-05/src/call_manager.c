@@ -55,7 +55,9 @@ static struct cm_impl *impl(struct cm *m) { return (struct cm_impl *)m->opaque; 
 static const struct cm_impl *cimpl(const struct cm *m) { return (const struct cm_impl *)m->opaque; }
 static const struct cm_impl *chold(const struct cm *m) { return (const struct cm_impl *)m->opaque; }
 
-static void info_of(const struct cm_call *c, struct cm_call_info *o, uint64_t now)
+static struct cm_impl *impl(struct cm *m);
+static void info_of(const struct cm_call *c, struct cm_call_info *o, uint64_t now,
+                    const struct cm_impl *E)
 {
     memset(o, 0, sizeof *o);
     if (!c) return;
@@ -73,13 +75,34 @@ static void info_of(const struct cm_call *c, struct cm_call_info *o, uint64_t no
     snprintf(o->reason, sizeof o->reason, "%s", c->reason);
     if ((c->state == CM_ACTIVE || c->state == CM_HELD) && c->connected_ms && now > c->connected_ms)
         o->duration_s = (uint32_t)((now - c->connected_ms) / 1000u);
+    /* Read-only media/audio sample for diagnostics. */
+    if (c->media) {
+        const struct rtp_stats *rs = rtp_media_stats(c->media);
+        struct rtp_addr ra = rtp_media_remote(c->media);
+        if (!inet_ntop(ra.family, ra.addr, o->media_remote, sizeof o->media_remote) ||
+            (ra.family == AF_INET && ra.addr[0] == 0))
+            o->media_remote[0] = 0;
+        o->media_present = true;
+        o->media_running = rtp_media_running(c->media);
+        o->media_local_port = rtp_media_local_port(c->media);
+        if (rs) {
+            o->rtp_tx = rs->tx_packets; o->rtp_rx = rs->rx_packets;
+            o->rtcp_rx = rs->rx_rtcp; o->rtp_rx_lost = rs->rx_lost;
+            o->rtp_plc = rs->plc_frames;
+        }
+    }
+    if (E && E->ops.audio.stats)
+        E->ops.audio.stats(E->ops.audio_user, &o->audio_capture_frames,
+                           &o->audio_playback_frames, &o->audio_playback_xruns,
+                           &o->audio_capture_xruns, &o->audio_dropped,
+                           &o->audio_playback_written);
 }
 
 static void emit_state(struct cm *m, struct cm_call *c, uint64_t now)
 {
     struct cm_impl *E = impl(m);
     struct cm_call_info info;
-    info_of(c, &info, now);
+    info_of(c, &info, now, E);
     if (E->ops.on_state) E->ops.on_state(E->ops.state_user, &info);
     if (E->ops.log.event) E->ops.log.event(E->ops.log_user, c->id, cm_state_name(c->state));
 }
@@ -167,7 +190,7 @@ static void call_end(struct cm *m, struct cm_call *c, enum cm_state st, int code
     c->ended_ms = now;
     if (st == CM_FAILED && c->direction == CM_DIR_OUTGOING) E->stats.failures++;
     struct cm_call_info info;
-    info_of(c, &info, now);
+    info_of(c, &info, now, E);
     E->last_ended = info;
     E->have_last_ended = true;
     if (E->ops.log.record) E->ops.log.record(E->ops.log_user, &info, missed);
@@ -257,8 +280,38 @@ static size_t build_local_sdp(struct cm *m, bool ipv6, const char *addr, uint16_
 static const char *local_media_addr(struct cm *m, bool *ipv6)
 {
     struct cm_impl *E = impl(m);
+    /* A v4 literal while the IMS interface has no v4 address cannot be bound
+     * and would make the kernel source media from whatever default route
+     * exists (in practice WLAN). Bind wildcard on the IMS interface instead:
+     * the socket is SO_BINDTODEVICE'd, so the source address is the IMS
+     * bearer's own (IPv6 or CLAT) and the SDP carries it. */
     *ipv6 = strchr(E->cfg.dialog.local_ip, ':') != NULL;
-    return E->cfg.dialog.local_ip;
+    /* Bind wildcard, then adopt getsockname()'s address. With
+     * SO_BINDTODEVICE this is the IMS bearer's address, never another route. */
+    return E->cfg.dialog.local_ip && *E->cfg.dialog.local_ip ?
+           E->cfg.dialog.local_ip : "0.0.0.0";
+}
+
+/* The real local address after a wildcard bind: getsockname() on the media
+ * socket is what the offer must advertise. Returns false if the interface has
+ * no usable address of that family. */
+static bool media_local_addr(int fd, int family, char *out, size_t cap,
+                             uint16_t *port)
+{
+    struct sockaddr_storage ss;
+    socklen_t sl = sizeof ss;
+    if (getsockname(fd, (void *)&ss, &sl) != 0 || ss.ss_family != family) return false;
+    if (family == AF_INET) {
+        struct sockaddr_in *s = (void *)&ss;
+        *port = ntohs(s->sin_port);
+        if (s->sin_addr.s_addr == htonl(INADDR_ANY)) return false;
+        return inet_ntop(AF_INET, &s->sin_addr, out, (socklen_t)cap) != NULL;
+    } else {
+        struct sockaddr_in6 *s = (void *)&ss;
+        *port = ntohs(s->sin6_port);
+        if (IN6_IS_ADDR_UNSPECIFIED(&s->sin6_addr)) return false;
+        return inet_ntop(AF_INET6, &s->sin6_addr, out, (socklen_t)cap) != NULL;
+    }
 }
 
 static uint16_t pick_media_port(void)
@@ -299,6 +352,20 @@ static bool media_open(struct cm *m, struct cm_call *c, const struct sdp_session
         local.port = (uint16_t)((local.port >> 8) | (local.port << 8));
     }
     if (local.port == 0) local.port = saved_port;
+    /* The bound socket is authoritative for the local RTP endpoint (it may
+     * have been wildcard-bound and resolved to the IMS interface address). */
+    {
+        struct sockaddr_storage ss;
+        socklen_t sl = sizeof ss;
+        if (getsockname(fd, (void *)&ss, &sl) == 0 && ss.ss_family == local.family) {
+            char got[64] = {0};
+            uint16_t p = 0;
+            if (media_local_addr(fd, local.family, got, sizeof got, &p) && p) {
+                local.port = p;
+                if (inet_pton(local.family, got, local.addr) != 1) return false;
+            }
+        }
+    }
     enum rtp_media_codec ck = chosen.id == SDP_CODEC_AMR_WB ? RTP_CODEC_AMR_WB : RTP_CODEC_AMR_NB;
     struct rtp_media_ops rops;
     memset(&rops, 0, sizeof rops);
@@ -348,24 +415,24 @@ static bool cm_on_sdp(void *user, unsigned handle, const char *sdp, size_t sdp_l
             if (!media_open(m, c, &s, neg.chosen[0], 0, 0)) return false;
             rtp_media_set_payload_type(c->media, neg.chosen[0].pt);
             rtp_media_set_route(c->media, c->route);
-            rtp_media_set_running(c->media, true);
+            /* Do NOT start here: an SDP answer arrives on 183/PRACK/200, i.e.
+             * before the ACK confirms the dialog. The pacer starts on ACK. */
+            rtp_media_set_running(c->media, false);
         } else {
             /* Reuse the already-bound socket from the offer. */
             if (!c->media && c->media_fd >= 0) {
                 struct rtp_addr local, raddr;
                 memset(&local, 0, sizeof local);
-                bool ipv6 = false;
-                const char *la = local_media_addr(m, &ipv6);
-                local.family = ipv6 ? AF_INET6 : AF_INET;
-                if (inet_pton(local.family, la, local.addr) != 1) return false;
                 struct sockaddr_storage ss;
                 socklen_t sl = sizeof ss;
-                if (getsockname(c->media_fd, (void *)&ss, &sl) == 0) {
-                    uint16_t p = ss.ss_family == AF_INET
-                               ? ((struct sockaddr_in *)(void *)&ss)->sin_port
-                               : ((struct sockaddr_in6 *)(void *)&ss)->sin6_port;
-                    local.port = (uint16_t)((p >> 8) | (p << 8));
-                }
+                if (getsockname(c->media_fd, (void *)&ss, &sl) != 0) return false;
+                local.family = ss.ss_family;
+                char got[64] = {0};
+                uint16_t p = 0;
+                if (!media_local_addr(c->media_fd, local.family, got, sizeof got, &p) || !p)
+                    return false;
+                local.port = p;
+                if (inet_pton(local.family, got, local.addr) != 1) return false;
                 if (sdp_remote_addr(&s, &raddr)) {
                     enum rtp_media_codec ck = neg.chosen[0].id == SDP_CODEC_AMR_WB
                                             ? RTP_CODEC_AMR_WB : RTP_CODEC_AMR_NB;
@@ -567,21 +634,46 @@ bool cm_dial(struct cm *m, const char *number, uint64_t now_ms)
     /* Open the media fd first so the offer carries its real port. */
     struct rtp_addr local;
     memset(&local, 0, sizeof local);
+    /* Wildcard bind; getsockname() supplies the real IMS-bearer source
+     * address for the offer and the RTP session. When the signalled family
+     * has no address on the IMS interface the other family is retried. */
     local.family = ipv6 ? AF_INET6 : AF_INET;
-    if (inet_pton(local.family, addr, local.addr) != 1) { c->used = false; return false; }
+    {
+        /* Prefer the configured literal (signalling address); wildcard is the
+         * fallback so getsockname() can pick the interface source address. */
+        const char *wild = ipv6 ? "::" : "0.0.0.0";
+        if (inet_pton(local.family, addr, local.addr) != 1 &&
+            inet_pton(local.family, wild, local.addr) != 1) {
+            c->used = false; return false;
+        }
+    }
     int fd = -1;
     if (E->ops.audio.open_media_fd)
         fd = E->ops.audio.open_media_fd(E->ops.audio_user, &local, E->cfg.media_ifname);
     if (fd < 0) { c->used = false; return false; }
+    /* Offer exactly the address the bound interface will source from. */
+    char real[64];
     uint16_t lport = 0;
-    {
-        struct sockaddr_storage ss;
-        socklen_t sl = sizeof ss;
-        if (getsockname(fd, (void *)&ss, &sl) != 0) { close(fd); c->used = false; return false; }
-        if (ss.ss_family == AF_INET) lport = ((struct sockaddr_in *)(void *)&ss)->sin_port;
-        else lport = ((struct sockaddr_in6 *)(void *)&ss)->sin6_port;
-        lport = (uint16_t)((lport >> 8) | (lport << 8));
+    if (!media_local_addr(fd, local.family, real, sizeof real, &lport)) {
+        /* No address of the signalled family on the IMS interface: retry the
+         * other family on the same interface instead of sourcing media from
+         * the default route. */
+        close(fd);
+        int fam = local.family == AF_INET ? AF_INET6 : AF_INET;
+        struct rtp_addr alt;
+        memset(&alt, 0, sizeof alt);
+        alt.family = fam;
+        const char *wild = fam == AF_INET6 ? "::" : "0.0.0.0";
+        if (inet_pton(fam, wild, alt.addr) != 1) { c->used = false; return false; }
+        fd = E->ops.audio.open_media_fd(E->ops.audio_user, &alt, E->cfg.media_ifname);
+        if (fd < 0) { c->used = false; return false; }
+        if (!media_local_addr(fd, fam, real, sizeof real, &lport)) {
+            close(fd); c->used = false; return false;
+        }
+        ipv6 = fam == AF_INET6;
+        local.family = fam;
     }
+    addr = real;
     char offer[1024];
     size_t on = build_local_sdp(m, ipv6, addr, lport, true, NULL, offer, sizeof offer);
     if (!on) { close(fd); c->used = false; return false; }
@@ -815,10 +907,19 @@ bool cm_set_route(struct cm *m, unsigned id, enum rtp_audio_route route)
 
     struct cm_impl *E = impl(m);    struct cm_call *c = resolve_call(m, id);
     if (!c) return false;
+    enum rtp_audio_route prev = c->route;
     c->route = route;
     c->speaker = route == RTP_ROUTE_SPEAKER;
     if (c->media) rtp_media_set_route(c->media, route);
-    if (E->ops.audio.set_route) E->ops.audio.set_route(E->ops.audio_user, route);
+    /* Apply to hardware first: if it refuses, report the failure and keep the
+     * confirmed route instead of telling the UI the speaker is live. */
+    if (E->ops.audio.set_route && !E->ops.audio.set_route(E->ops.audio_user, route)) {
+        c->route = prev;
+        c->speaker = prev == RTP_ROUTE_SPEAKER;
+        if (c->media) rtp_media_set_route(c->media, prev);
+        emit_state(m, c, 0);
+        return false;
+    }
     emit_state(m, c, 0);
     return true;
 }
@@ -829,7 +930,7 @@ unsigned cm_list(const struct cm *m, struct cm_call_info *out, unsigned cap)
     const struct cm_impl *E = cimpl(m);    unsigned n = 0;
     for (unsigned i = 0; i < CM_MAX_CALLS && n < cap; i++) {
         if (!E->calls[i].used) continue;
-        info_of(&E->calls[i], &out[n++], 0);
+        info_of(&E->calls[i], &out[n++], 0, E);
     }
     return n;
 }
@@ -838,7 +939,7 @@ bool cm_get(const struct cm *m, unsigned id, struct cm_call_info *out)
 {
 
     const struct cm_impl *E = cimpl(m);    for (unsigned i = 0; i < CM_MAX_CALLS; i++)
-        if (E->calls[i].used && E->calls[i].id == id) { info_of(&E->calls[i], out, 0); return true; }
+        if (E->calls[i].used && E->calls[i].id == id) { info_of(&E->calls[i], out, 0, E); return true; }
     return false;
 }
 

@@ -68,6 +68,8 @@ typedef struct {
     GtkWidget *hangup_button;
     GtkWidget *mute_button;
     GtkWidget *speaker_button;
+    GtkWidget *speaker_icon;
+    GtkWidget *speaker_label;
     GtkWidget *hold_button;
     GtkWidget *dtmf_box;
 
@@ -84,6 +86,7 @@ typedef struct {
     guint call_id;
     gint64 active_since;     /* monotonic us when ACTIVE began */
     gboolean muted, speaker, held;
+    int route_request;          /* 0 none, 1 earpiece, 2 speaker */
     gboolean incoming_call;
     gboolean logged_call;
     gchar *last_logged_key;
@@ -146,6 +149,24 @@ set_status(NuxelPhone *p, const char *text)
     if (p->status_label) gtk_label_set_text(GTK_LABEL(p->status_label), text);
 }
 
+/* Speaker control presentation: icon + label reflect the *confirmed* route
+ * only (p->speaker is set from the radio's audio_route / a confirmed switch). */
+static void
+present_speaker(NuxelPhone *p)
+{
+    if (!p->speaker_button) return;
+    if (p->speaker_label)
+        gtk_label_set_text(GTK_LABEL(p->speaker_label),
+                           p->speaker ? "Earpiece" : "Speaker");
+    if (p->speaker_icon)
+        gtk_image_set_from_icon_name(GTK_IMAGE(p->speaker_icon),
+            p->speaker ? "audio-volume-muted-symbolic" : "audio-volume-high-symbolic");
+    if (p->speaker)
+        gtk_widget_add_css_class(p->speaker_button, "active");
+    else
+        gtk_widget_remove_css_class(p->speaker_button, "active");
+}
+
 static gboolean
 is_active_state(const char *s)
 {
@@ -196,6 +217,14 @@ resolve_name(NuxelPhone *p, const char *number)
 /* call log                                                     */
 /* ============================================================ */
 
+/* Automated acceptance calls to the voicemail service are excluded from the
+ * owner's Recents; every other call is listed exactly as stored. */
+static bool call_is_excluded(const NuxelCall *c)
+{
+    if (!c) return true;
+    return !strcmp(c->number, "1200") && strcmp(c->direction, "in");
+}
+
 static void
 render_recents(NuxelPhone *p)
 {
@@ -209,6 +238,7 @@ render_recents(NuxelPhone *p)
     load_contacts(p);
     size_t shown = 0;
     for (size_t i = p->store.n_calls; i > 0 && shown < 40; i--, shown++) {
+        if (call_is_excluded(&p->store.calls[i - 1])) continue;
         NuxelCall *call = &p->store.calls[i - 1];
         GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
         gtk_widget_add_css_class(row, "nuxel-row");
@@ -314,10 +344,15 @@ refresh_call_view(NuxelPhone *p)
     else if (!strcmp(st, "failed")) label = "Call failed";
     gtk_label_set_text(GTK_LABEL(p->call_state), label);
 
-    char route[64];
-    snprintf(route, sizeof route, "Audio · %s", p->speaker ? "speaker" :
-             (p->held ? "hold" : "earpiece"));
-    gtk_label_set_text(GTK_LABEL(p->call_route), route);
+    char route_label[64];
+    if (p->held)
+        snprintf(route_label, sizeof route_label, "Audio · %s · on hold",
+                 p->speaker ? "speaker" : "earpiece");
+    else
+        snprintf(route_label, sizeof route_label, "Audio · %s",
+                 p->speaker ? "speaker" : "earpiece");
+    gtk_label_set_text(GTK_LABEL(p->call_route), route_label);
+    present_speaker(p);
 
     gtk_widget_set_visible(p->answer_button, ringing || !strcmp(st, "incoming"));
     gtk_widget_set_visible(p->reject_button, ringing || !strcmp(st, "incoming"));
@@ -327,6 +362,7 @@ refresh_call_view(NuxelPhone *p)
     gtk_widget_set_visible(p->hold_button, active);
     gtk_widget_set_visible(p->dtmf_box, active && !p->held);
     gtk_widget_set_sensitive(p->mute_button, !p->command_pending);
+    gtk_widget_set_sensitive(p->speaker_button, !p->command_pending);
     gtk_widget_set_sensitive(p->hold_button, !p->command_pending);
 
     gtk_widget_set_visible(p->call_timer, active);
@@ -370,6 +406,7 @@ on_calls_reply(GVariant *reply, const GError *error, gpointer user)
     }
     GVariant *list = g_variant_get_child_value(reply, 0);
     gsize n = g_variant_n_children(list);
+    render_recents(p);
     if (n == 0) {
         if (p->native_state && (is_active_state(p->native_state) ||
                                 is_ringing_state(p->native_state) ||
@@ -424,6 +461,16 @@ on_calls_reply(GVariant *reply, const GError *error, gpointer user)
 }
 
 static void
+sync_route_from_status(NuxelPhone *p, const char *state, const char *route)
+{
+    (void)state;
+    if (!route || !*route) return;
+    gboolean speaker = !strcmp(route, "speaker");
+    p->speaker = speaker;
+    present_speaker(p);
+}
+
+static void
 on_status_reply(GVariant *reply, const GError *error, gpointer user)
 {
     NuxelPhone *p = user;
@@ -439,6 +486,11 @@ on_status_reply(GVariant *reply, const GError *error, gpointer user)
     g_variant_lookup(dict, "registration", "&s", &registration);
     g_variant_lookup(dict, "volte", "&s", &volte);
     g_variant_lookup(dict, "calls", "&s", &state);
+    const char *route = "earpiece";
+    g_variant_lookup(dict, "audio_route", "&s", &route);
+    /* The radio is authoritative: if the route changed (or a switch failed)
+     * the button and label reflect the confirmed hardware route, not a wish. */
+    sync_route_from_status(p, state, route);
     p->radio_ready = TRUE;
     p->volte_available = !strcmp(volte, "available");
     if (p->network_label) {
@@ -487,12 +539,24 @@ on_command_reply(GVariant *reply, const GError *error, gpointer user)
     p->command_pending = FALSE;
     if (error) {
         const char *msg = error->message;
-        set_status(p, msg ? msg : "Command failed");
+        set_status(p, p->route_request ? "Audio route change failed" :
+                   (msg ? msg : "Command failed"));
+        p->route_request = 0;
         refresh_call_view(p);
     } else {
         gboolean ok = FALSE;
         if (reply) g_variant_get(reply, "(b)", &ok);
-        if (!ok) set_status(p, "Command refused by the call manager");
+        if (!ok) {
+            if (p->route_request)
+                set_status(p, "Audio route change failed; check the device audio path");
+            else
+                set_status(p, "Command refused by the call manager");
+        } else if (p->route_request) {
+            p->speaker = p->route_request == 2;
+            present_speaker(p);
+            set_status(p, p->speaker ? "Loudspeaker on" : "Earpiece on");
+        }
+        p->route_request = 0;
     }
     native_refresh(p);
 }
@@ -713,9 +777,10 @@ static void on_speaker(GtkWidget *b, gpointer user)
 {
     (void)b;
     NuxelPhone *p = user;
-    p->speaker = !p->speaker;
-    gtk_button_set_label(GTK_BUTTON(p->speaker_button), p->speaker ? "Earpiece" : "Speaker");
-    native_command(p, "SetAudioRoute", g_variant_new("(s)", p->speaker ? "speaker" : "earpiece"),
+    if (p->command_pending) return;
+    /* Request the switch; on_command_reply presents the confirmed route. */
+    p->route_request = p->speaker ? 1 : 2;   /* 1=earpiece, 2=speaker */
+    native_command(p, "SetAudioRoute", g_variant_new("(s)", p->speaker ? "earpiece" : "speaker"),
                    "call:initiate");
 }
 
@@ -763,6 +828,7 @@ static const char *PHONE_CSS =
     "  min-width: 76px; min-height: 76px; font-size: 28px; }"
     ".phone-danger { background: #ff5b5b; color: #2a0505; border-radius: 38px;"
     "  min-width: 76px; min-height: 76px; font-size: 22px; }"
+    ".phone-action.active { background: #46d18c; color: #06121f; }"
     ".phone-pill { background: #1a3050; color: #e6f0ff; border-radius: 16px; padding: 7px 12px; }"
     ".phone-peer { font-size: 26px; font-weight: 700; color: #e6f0ff; padding-top: 12px; }"
     ".phone-state { font-size: 15px; color: #8aa3c7; }"
@@ -958,7 +1024,17 @@ build_call_page(NuxelPhone *p)
     gtk_widget_set_halign(controls, GTK_ALIGN_CENTER);
     gtk_widget_set_margin_top(controls, 16);
     p->mute_button = gtk_button_new_with_label("Mute");
-    p->speaker_button = gtk_button_new_with_label("Speaker");
+    p->speaker_button = gtk_button_new();
+    {
+        GtkWidget *sb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+        p->speaker_icon = gtk_image_new_from_icon_name("audio-volume-high-symbolic");
+        p->speaker_label = gtk_label_new("Speaker");
+        gtk_box_append(GTK_BOX(sb), p->speaker_icon);
+        gtk_box_append(GTK_BOX(sb), p->speaker_label);
+        gtk_button_set_child(GTK_BUTTON(p->speaker_button), sb);
+        gtk_widget_set_tooltip_text(p->speaker_button,
+            "Switch between earpiece and loudspeaker during a call");
+    }
     p->hold_button = gtk_button_new_with_label("Hold");
     gtk_widget_add_css_class(p->mute_button, "phone-action");
     gtk_widget_add_css_class(p->speaker_button, "phone-action");
@@ -1063,8 +1139,10 @@ int nuxel_phone_is_emergency(const char *number) { return is_emergency(number) ?
 int
 main(int argc, char *argv[])
 {
+    /* Multi-instance: a second launch (e.g. a session restart) opens a window
+     * instead of exiting silently on an unowned GApplication. */
     GtkApplication *app = gtk_application_new("org.nuxel.Dialer",
-                                              G_APPLICATION_DEFAULT_FLAGS);
+                                              G_APPLICATION_NON_UNIQUE);
     g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);
     int status = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);

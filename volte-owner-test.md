@@ -207,3 +207,35 @@ install-and-reboot step so an in-flight owner registration is never disturbed).
 `"registration"="registered"`, `"volte"="available"`, then open **Phone**, pick a
 consenting contact, press **Call**. You place the call; never emergency numbers.
 No INVITE was emitted by the agent; emergency numbers remain refused locally.
+
+---
+
+## 8. UPDATE — 2026-11-29 ~10:35 CET (FIRST PHYSICAL CALL COMPLETED)
+
+The first physical outgoing VoLTE call to **1200** (voicemail, owner-authorized) was placed
+through the production stack and succeeded end-to-end:
+
+- INVITE on the protected IMS port, `100 Trying`, **`200 OK` with SDP**.
+- **AMR-NB** negotiated; **RTP TX and RX both advancing**, `VoiceRxLost 0`.
+- Decoded AMR written to the real `nuxel-call-playback` PipeWire stream, **0 xruns**.
+- **Mute** froze TX and resumed it; **hangup** ended the call (BYE), state back to `idle`.
+- Re-verified **after a normal reboot** (boot `2fc12e6b`).
+
+So the stack now *places a real carrier call with two-way RTP and decoded playback*.
+What still needs you (the agent cannot hear the phone):
+
+1. **Audibility** — call 1200 again (or your father). Do you hear the greeting/voice?
+2. **Speakerphone** — tap **Speaker**; do you hear it from the loudspeaker? Tap **Earpiece**.
+   If the audio stays quiet or in the wrong place, note it — the route button will only
+   light up when the mixer readback confirms it, and it will show a failure message if not.
+3. **Two-way** — with your father: does he hear you, do you hear him?
+4. **Incoming** — ask someone to call you; check the incoming screen, caller id, ring.
+
+The in-app **Speaker** button is icon + label, turns green only when the confirmed route is
+loudspeaker, and reports "Audio route change failed" when it is not.
+
+Diagnostics (no secrets):
+```
+busctl --system call nl.nuxel.Radio1Bridge /nl/nuxel/Radio1 nl.nuxel.Radio1 GetDiagnostics
+journalctl -u nuxel-radiod -n 400 | grep -E 'voice_|sip_|rtp_|audio_'
+```

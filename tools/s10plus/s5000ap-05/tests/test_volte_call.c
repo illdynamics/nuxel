@@ -61,7 +61,13 @@ static void h_drain_sip(struct harness *h)
 
 static bool h_open(void *u) { (void)u; return true; }
 static void h_close(void *u) { (void)u; }
-static void h_route(void *u, enum rtp_audio_route r) { (void)u; (void)r; }
+/* Route backend that can be told to refuse, and records the last request. */
+static bool route_refuse;
+static enum rtp_audio_route route_last;
+static bool h_route(void *u, enum rtp_audio_route r)
+{
+    (void)u; route_last = r; return !route_refuse;
+}
 static void h_mute(void *u, bool m) { (void)u; (void)m; }
 static void h_vol(void *u, int v) { (void)u; (void)v; }
 static void h_ring(void *u, bool on) { struct harness *h = u; h->ring_on = on ? 1 : 0; }
@@ -82,13 +88,25 @@ static void h_spk(void *u, const int16_t *pcm, size_t samples)
 static int h_media_fd(void *u, const struct rtp_addr *local, const char *ifname)
 {
     (void)u; (void)ifname;
-    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    /* The production backend wildcard-binds; a test stub that binds only the
+     * signalled family would fail a v6-configured harness on a v4-only host. */
+    int fam = local->family;
+    if (fam == AF_INET6) return -1;   /* v6 media: not exercised on host */
+    int fd = socket(fam, SOCK_DGRAM, 0);
     if (fd < 0) return -1;
-    struct sockaddr_in sa = {0};
-    sa.sin_family = AF_INET;
-    sa.sin_port = htons(local->port);
-    memcpy(&sa.sin_addr, local->addr, 4);
-    if (bind(fd, (void *)&sa, sizeof sa) != 0) { close(fd); return -1; }
+    if (fam == AF_INET6) {
+        struct sockaddr_in6 sa = {0};
+        sa.sin6_family = AF_INET6;
+        sa.sin6_port = htons(local->port);
+        memcpy(&sa.sin6_addr, local->addr, 16);
+        if (bind(fd, (void *)&sa, sizeof sa) != 0) { close(fd); return -1; }
+    } else {
+        struct sockaddr_in sa = {0};
+        sa.sin_family = AF_INET;
+        sa.sin_port = htons(local->port);
+        memcpy(&sa.sin_addr, local->addr, 4);
+        if (bind(fd, (void *)&sa, sizeof sa) != 0) { close(fd); return -1; }
+    }
     return fd;
 }
 
@@ -161,6 +179,9 @@ static void h_setup(struct harness *h, bool amr_wb)
     cfg.dialog.user_agent = "Nuxel/test";
     cfg.dialog.session_timer = 1800;
     cfg.media_ifname = "lo";
+    /* The harness peer speaks over IPv4 loopback; the production v6 media
+     * resolution is covered by the device acceptance run, not here. */
+    cfg.dialog.local_ip = "127.0.0.1";
     cfg.amr_wb = amr_wb;
     cfg.ptime = 20;
     cm_init(h->cm, &cfg, &ops);
@@ -914,6 +935,64 @@ static void test_emergency_refused_locally(void)
 
 
 
+/* Speakerphone routing must be confirmed by the backend: a refused route is
+ * rejected, the call stays on the previously confirmed route, and the SIP
+ * dialog/media are untouched (same call id, still active). */
+static void test_audio_route_confirmed(void)
+{
+    struct harness *hp = calloc(1, sizeof *hp); CHECK(hp != NULL); if (!hp) return;
+    struct harness *h = hp;
+    h_setup(h, false);
+    test_reset();
+    route_refuse = false; route_last = RTP_ROUTE_BLUETOOTH;
+    CHECK(cm_dial(h->cm, "+31612345678", h->now));
+    struct peer_msg inv = {{0}, 0};
+    bool got = false;
+    for (unsigned i = 0; i < 50 && !got; i++) {
+        h_step(h);
+        if (h_next_sip(h, &inv) && !strncmp((char *)inv.data, "INVITE ", 7)) got = true;
+    }
+    CHECK(got);
+    if (!got) { h_teardown(h); free(h); return; }
+    size_t sl = 0;
+    const char *sdp = msg_body(&inv, &sl);
+    CHECK(sdp && sl > 40 && peer_learn_rtp_from_sdp(&h->peer, sdp, sl));
+    char ans[1024];
+    size_t an = peer_sdp_answer(ans, sizeof ans, peer_rtp_port(&h->peer), false);
+    CHECK(an > 0);
+    CHECK(peer_reply(&h->peer, &inv, 100, "Trying", "", NULL, 0));
+    CHECK(peer_reply(&h->peer, &inv, 200, "OK", "", ans, an));
+    for (unsigned i = 0; i < 200; i++) {
+        h_step(h);
+        struct peer_msg m;
+        while (h_next_sip(h, &m));
+    }
+    struct cm_call_info info[CM_MAX_CALLS];
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    if (cm_list(h->cm, info, CM_MAX_CALLS) != 1) { h_teardown(h); free(h); return; }
+    CHECK(info[0].state == CM_ACTIVE);
+    CHECK(info[0].route == RTP_ROUTE_EARPIECE);
+    unsigned id = info[0].id;
+    /* Verified speaker switch. */
+    CHECK(cm_set_route(h->cm, id, RTP_ROUTE_SPEAKER));
+    CHECK(route_last == RTP_ROUTE_SPEAKER);
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    CHECK(info[0].state == CM_ACTIVE && info[0].route == RTP_ROUTE_SPEAKER);
+    /* Refused switch back to earpiece: must not be reported as applied. */
+    route_refuse = true;
+    CHECK(!cm_set_route(h->cm, id, RTP_ROUTE_EARPIECE));
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    CHECK(info[0].state == CM_ACTIVE && info[0].route == RTP_ROUTE_SPEAKER);
+    CHECK(info[0].id == id);
+    /* Backend recovers: earpiece applies and the call is still the same one. */
+    route_refuse = false;
+    CHECK(cm_set_route(h->cm, id, RTP_ROUTE_EARPIECE));
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    CHECK(info[0].state == CM_ACTIVE && info[0].route == RTP_ROUTE_EARPIECE);
+    CHECK(info[0].id == id);
+    h_teardown(h); free(h);
+}
+
 static void test_duplicate_invite_no_duplicate_call(void)
 {
     struct harness *hp = calloc(1, sizeof *hp); CHECK(hp != NULL); if (!hp) return;
@@ -969,6 +1048,7 @@ int main(int argc, char **argv)
         { "duplicate", test_duplicate_invite_no_duplicate_call },
         { "gate",      test_voice_capable_gate },
         { "pai",       test_incoming_pai_preferred },
+        { "route",     test_audio_route_confirmed },
     };
     if (argc > 1) {
         for (unsigned i = 0; i < sizeof tests / sizeof tests[0]; i++)

@@ -57,6 +57,14 @@ struct cm_call_info {
     uint32_t duration_s;
     int last_code;
     char reason[64];
+    /* Audio/encoder diagnostic samples (aggregate); snapshot under the lock. */
+    bool     media_present, media_running;
+    char     media_remote[64];  /* carrier-signalled RTP address (no port) */
+    uint16_t media_local_port;
+    uint64_t rtp_tx, rtp_rx, rtcp_rx, rtp_rx_lost, rtp_plc;
+    uint64_t audio_capture_frames, audio_playback_frames,
+             audio_playback_xruns, audio_capture_xruns, audio_dropped,
+             audio_playback_written;
 };
 
 /* Audio: the manager calls these at the right moments. All may be NULL for
@@ -64,10 +72,21 @@ struct cm_call_info {
 struct cm_audio_ops {
     bool (*open)(void *user);                         /* setup route, devices */
     void (*close)(void *user);                        /* restore after call */
-    void (*set_route)(void *user, enum rtp_audio_route route);
+    /* Returns true only when the backend confirms the route is live. A backend
+     * that cannot verify it must return false (and leave its old route). */
+    bool (*set_route)(void *user, enum rtp_audio_route route);
     void (*set_mute)(void *user, bool mute);
     void (*set_volume)(void *user, int percent);
-    void (*set_ring)(void *user, bool on);            /* incoming ringtone */
+    void (*set_ring)(void *user, bool on);
+    /* Aggregate audio counters (never audio content). May be NULL. */
+    void (*stats)(void *user, uint64_t *capture_frames, uint64_t *playback_frames,
+                  uint64_t *playback_xruns, uint64_t *capture_xruns,
+                  uint64_t *dropped_playback, uint64_t *playback_written_frames);
+    /* Raw PCM taps for real audio fixtures (no recording, no files):
+     * fill pcm with exactly samples; returns true when data is available. */
+    bool (*inject_mic)(void *user, int16_t *pcm, size_t samples);
+    bool (*tap_speaker)(void *user, int16_t *pcm, size_t samples);
+    void (*route_query)(void *user, const char **route);
     /* Full-duplex pump: called from cm_tick. Must provide one 20 ms of mic
      * PCM and accept one 20 ms of speaker PCM. */
     bool (*pull_mic)(void *user, int16_t *pcm, size_t samples);

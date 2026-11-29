@@ -49,9 +49,13 @@ int main(void)
     for (unsigned i = 0; i < 8; i++) audio_call_cm_push_speaker(a, spk, 160);
     audio_call_cm_set_volume(a, 150);   /* clamped */
     CHECK(audio_call_stats(a)->playback_frames > 0);
-    /* Route changes and ring are inert state machine ops. */
-    audio_call_cm_set_route(a, RTP_ROUTE_SPEAKER);
-    audio_call_cm_set_route(a, RTP_ROUTE_EARPIECE);
+    /* Route API rejects anything other than earpiece/loudspeaker and never
+     * reports a route the loopback cannot confirm as applied. */
+    CHECK(audio_call_cm_set_route(a, RTP_ROUTE_BLUETOOTH) == false);
+    CHECK(audio_call_cm_set_route(a, RTP_ROUTE_HEADSET) == false);
+    CHECK(audio_call_current_route(a) == RTP_ROUTE_EARPIECE);
+    CHECK(audio_call_cm_set_route(a, RTP_ROUTE_EARPIECE) == true);
+    CHECK(audio_call_current_route(a) == RTP_ROUTE_EARPIECE);
     audio_call_cm_set_ring(a, true);
     audio_call_cm_set_ring(a, false);
     const struct audio_call_stats *st = audio_call_stats(a);

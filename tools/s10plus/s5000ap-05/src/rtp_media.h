@@ -89,6 +89,8 @@ int  rtp_media_volume(const struct rtp_media *s);
 /* Start/stop media: `running` false stops TX/RX/RTCP but keeps state. */
 void rtp_media_set_running(struct rtp_media *s, bool running);
 bool rtp_media_running(const struct rtp_media *s);
+uint16_t rtp_media_local_port(const struct rtp_media *s);
+struct rtp_addr rtp_media_remote(const struct rtp_media *s);
 /* Send one digit with default duration (200 ms on, 100 ms between). */
 bool rtp_media_send_dtmf(struct rtp_media *s, char digit);
 bool rtp_media_send_dtmf_at(struct rtp_media *s, char digit, uint64_t now_ms);

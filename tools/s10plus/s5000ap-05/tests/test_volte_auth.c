@@ -44,13 +44,21 @@ static bool send_cb(const void *m, size_t n, void *u)
 static int media_fd_cb(void *u, const struct rtp_addr *local, const char *ifname)
 {
     (void)u; (void)ifname;
-    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    int fd = socket(local->family, SOCK_DGRAM, 0);
     if (fd < 0) return -1;
-    struct sockaddr_in a = {0};
-    a.sin_family = AF_INET;
-    a.sin_port = htons(local->port);
-    memcpy(&a.sin_addr, local->addr, 4);
-    if (bind(fd, (void *)&a, sizeof a) != 0) { close(fd); return -1; }
+    if (local->family == AF_INET6) {
+        struct sockaddr_in6 a = {0};
+        a.sin6_family = AF_INET6;
+        a.sin6_port = htons(local->port);
+        memcpy(&a.sin6_addr, local->addr, 16);
+        if (bind(fd, (void *)&a, sizeof a) != 0) { close(fd); return -1; }
+    } else {
+        struct sockaddr_in a = {0};
+        a.sin_family = AF_INET;
+        a.sin_port = htons(local->port);
+        memcpy(&a.sin_addr, local->addr, 4);
+        if (bind(fd, (void *)&a, sizeof a) != 0) { close(fd); return -1; }
+    }
     return fd;
 }
 

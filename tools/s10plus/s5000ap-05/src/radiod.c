@@ -273,6 +273,12 @@ struct radiod_ctx {
     sd_event_source *volte_child_src;
     pid_t           volte_child;
     uint64_t        volte_last_tick_ms;
+    uint64_t        active_call_since;   /* monotonic, for honest duration */
+    struct {
+        uint64_t rtp_tx, rtp_rx, rtcp_rx, plc_frames, rx_lost;
+        uint64_t capture_frames, playback_frames, playback_xruns, capture_xruns,
+                 dropped_playback, playback_written;
+    } voice_diag;
 
     sd_bus         *bus;
     sd_event       *loop;
@@ -283,10 +289,14 @@ struct radiod_ctx {
 };
 
 static struct radiod_ctx g;
+uint64_t voice_diag_media_present, voice_diag_media_running, voice_diag_media_port;
 static void begin_data_session(const char *apn);
 static int setup_session_bus(void);
 static void radiod_sip_param_from_pcscf(const struct iil_pdn *p);
 static void radiod_ims_iface_apply(const char *ims_ip, const char *pcscf);
+static void ims_media_route_apply(const char *remote);
+static bool volte_boot(void);
+static void voice_fixture_tick(uint64_t now);
 static bool radiod_report_ims_reg_to_cp(bool registered);
 /* Opt-in security-first initial REGISTER (TS 33.203 7.1). Off by default: the
  * Round-18 probe on this P-CSCF answered 400 to Require+Proxy-Require sec-agree,
@@ -1937,6 +1947,34 @@ static int run_ip(char *const argv[])
     return (WIFEXITED(st) && WEXITSTATUS(st) == 0) ? 0 : (WIFEXITED(st) ? WEXITSTATUS(st) : -1);
 }
 
+/* Carrier media-subnet routes for the IMS bearer, from REAL SDP answers.
+ * The bearer address is not on-link on this P-GW: SDP answers carry media in
+ * the operator's IPv6 service range, which the WLAN RA default otherwise
+ * captures (RTP sendto -> ENETUNREACH). Only addresses actually signalled by
+ * the carrier are installed; nothing is guessed. */
+static void ims_media_route_apply(const char *remote)
+{
+    if (!remote || !strchr(remote, ':')) return;
+    char addr[96], rt[100];
+    snprintf(addr, sizeof addr, "%s", remote);
+    char *slash = strchr(addr, '/');
+    if (slash) *slash = 0;
+    struct in6_addr a;
+    if (inet_pton(AF_INET6, addr, &a) != 1) return;
+    if (IN6_IS_ADDR_LINKLOCAL(&a) || IN6_IS_ADDR_LOOPBACK(&a) ||
+        IN6_IS_ADDR_UNSPECIFIED(&a) || IN6_IS_ADDR_MULTICAST(&a)) return;
+    snprintf(rt, sizeof rt, "%s/128", addr);
+    static char applied[8][100];
+    static unsigned napplied;
+    for (unsigned i = 0; i < napplied && i < 8; i++)
+        if (!strcmp(applied[i], rt)) return;
+    char *q[] = { "ip", "-6", "route", "replace", rt, "dev", "rmnet1", NULL };
+    int rc = run_ip(q);
+    diagf("ims_media_route", "\"rc\":%d", rc);
+    if (rc == 0 && napplied < 8)
+        snprintf(applied[napplied++], sizeof applied[0], "%s", rt);
+}
+
 /* Apply the IMS bearer address to rmnet1 and route P-CSCF over it. Called
  * only when a CID-2 GPRS_IP_CONFIGURATION carries an IPv6 + P-CSCF, and only
  * when not already applied (so we don't spam `ip`). Not secret: the IMS IPv6
@@ -2625,7 +2663,20 @@ static void sip_tr_recv(void)
          * responses) belongs to the native VoLTE call manager. It must see the
          * datagram before the SMS and REGISTER paths so their transaction
          * state is never disturbed. */
-        if (volte_sip_handle(buf, (size_t)n, now_ms())) continue;
+        if (volte_sip_handle(buf, (size_t)n, now_ms())) {
+            /* Dialog response/request seen on the protected IMS transport:
+             * code + method only, never identities or payload. */
+            if (n >= 12 && !memcmp(buf, "SIP/2.0 ", 8) && buf[8] >= '1' && buf[8] <= '6') {
+                int vc = (buf[8]-'0')*100 + (buf[9]-'0')*10 + (buf[10]-'0');
+                diagf("voice_sip_rx", "\"code\":%d", vc);
+            } else {
+                char m[12]; size_t k = 0;
+                while (k < 11 && k < (size_t)n && buf[k] != ' ') { m[k] = (char)buf[k]; k++; }
+                m[k] = 0;
+                diagf("voice_sip_rx", "\"method\":\"%s\"", m);
+            }
+            continue;
+        }
         if(sip_sms_request(buf,(size_t)n,read_fd,&peer,peerlen)) continue;
         /* Surface the SIP status code + header NAMES only (never values). */
         sip_rx_diag(buf, (size_t)n);
@@ -3931,6 +3982,7 @@ static int tick_handler(sd_event_source *s, uint64_t usec, void *userdata)
     {
         static uint64_t next_media_ms;
         uint64_t nowv = now_ms();
+        voice_fixture_tick(nowv);
         if (g.volte && (next_media_ms == 0 || nowv >= next_media_ms)) {
             next_media_ms = nowv + 20;
             cm_tick(g.volte, nowv);
@@ -3939,16 +3991,6 @@ static int tick_handler(sd_event_source *s, uint64_t usec, void *userdata)
     }
     /* Drive the media pacer/jitter/RTCP and the SIP dialog timers at the RTP
      * 20 ms cadence, independent of the slower radio status tick. */
-    {
-        static uint64_t next_media_ms;
-        uint64_t now = now_ms();
-        if (g.volte && (next_media_ms == 0 || now >= next_media_ms)) {
-            next_media_ms = now + 20;
-            cm_tick(g.volte, now);
-            cm_flush_sip(g.volte, volte_sip_send, NULL);
-        }
-    }
-
     /* Read-only status refresh uses the same serialized transport, only while
      * the data transaction is idle/terminal so query replies cannot satisfy a
      * different transaction's registration gate. */
@@ -4639,9 +4681,16 @@ static void volte_state_changed(void *user, const struct cm_call_info *info)
 {
     (void)user;
     if (!info) return;
+    if (info->state == CM_ACTIVE && !g.active_call_since) g.active_call_since = now_ms();
+    if (info->state != CM_ACTIVE && info->state != CM_HELD) g.active_call_since = 0;
     diagf("voice_call_state", "\"id\":%u,\"state\":\"%s\",\"dir\":\"%s\",\"code\":%d",
           info->id, cm_state_name(info->state),
           info->direction == CM_DIR_INCOMING ? "in" : "out", info->last_code);
+    /* Route only the carrier's signalled media address over the IMS bearer. */
+    if (info->media_remote[0] &&
+        (info->state == CM_ACTIVE || info->state == CM_CONNECTING ||
+         info->state == CM_RINGING || info->state == CM_INCOMING))
+        ims_media_route_apply(info->media_remote);
     if (!g.bus) return;
     char peer[96];
     if (info->name[0]) snprintf(peer, sizeof peer, "%s", info->name);
@@ -4656,13 +4705,76 @@ static void volte_state_changed(void *user, const struct cm_call_info *info)
                            (uint32_t)info->id);
 }
 
+/* Local-only audio fixture (NUXEL_VOICE_FIXTURE=loopback|tone): exercises the
+ * real capture/playback/mixer route without any SIP or network activity. It
+ * never originates a call and is inert unless the env var is exactly set.
+ * The fixture opens the call audio directly (independent of IMS registration). */
+static void voice_fixture_tick(uint64_t now)
+{
+    static int installed, stage;
+    static uint64_t t0, last_log;
+    if (!installed) {
+        installed = 1;
+        const char *v = getenv("NUXEL_VOICE_FIXTURE");
+        if (!v) return;
+        if (!strcmp(v, "loopback")) { audio_call_install_loopback(); stage = 1; }
+        else if (!strcmp(v, "tone")) { audio_call_install_test_tone(); stage = 1; }
+        {
+            struct audio_call_cfg fc;
+            memset(&fc, 0, sizeof fc);
+            fc.codec = AUDIO_CALL_NB;
+            g.volte_audio = audio_call_open(&fc);
+            if (!g.volte_audio) { diag("voice_fixture_audio_unavailable", NULL); stage = 0; }
+            else if (!audio_call_cm_set_route(g.volte_audio, RTP_ROUTE_EARPIECE)) {
+                diag("voice_fixture_earpiece_route_failed", NULL);
+            }
+        }
+        t0 = now;
+        diagf("voice_fixture_start", "\"mode\":\"%s\"", v);
+    }
+    if (stage != 1 || !g.volte_audio) return;
+    if (now - t0 > 4000 && now - t0 < 4004) {
+        bool ok = audio_call_cm_set_route(g.volte_audio, RTP_ROUTE_SPEAKER);
+        const char *r = NULL;
+        audio_call_cm_route_query(g.volte_audio, &r);
+        diagf("voice_fixture_route", "\"requested\":\"speaker\",\"applied\":%s,\"confirmed\":\"%s\"",
+              ok ? "true" : "false", r ? r : "?");
+    }
+    if (now - t0 > 8000 && now - t0 < 8004) {
+        bool ok = audio_call_cm_set_route(g.volte_audio, RTP_ROUTE_EARPIECE);
+        const char *r = NULL;
+        audio_call_cm_route_query(g.volte_audio, &r);
+        diagf("voice_fixture_route", "\"requested\":\"earpiece\",\"applied\":%s,\"confirmed\":\"%s\"",
+              ok ? "true" : "false", r ? r : "?");
+    }
+    if (now - last_log < 1000) return;
+    last_log = now;
+    int16_t pcm[320];
+    bool mic = audio_call_cm_pull_mic(g.volte_audio, pcm, 160);
+    for (unsigned i = 0; i < 12; i++) audio_call_cm_push_speaker(g.volte_audio, pcm, 160);
+    const struct audio_call_stats *as = audio_call_stats(g.volte_audio);
+    const char *r = NULL;
+    audio_call_cm_route_query(g.volte_audio, &r);
+    diagf("voice_fixture_stats", "\"mic\":%s,\"capture\":%llu,\"playback\":%llu,\"written\":%llu,\"xruns\":%llu,\"dropped\":%llu,\"route\":\"%s\"",
+          mic ? "true" : "false",
+          (unsigned long long)(as ? as->capture_frames : 0),
+          (unsigned long long)(as ? as->playback_frames : 0),
+          (unsigned long long)(as ? as->playback_written_frames : 0),
+          (unsigned long long)(as ? as->playback_xruns : 0),
+          (unsigned long long)(as ? as->dropped_playback : 0), r ? r : "?");
+    if (stage == 1 && now - t0 > 12000) stage = 2;
+}
+
 static void volte_call_log(void *user, const struct cm_call_info *info, bool missed)
 {
     (void)user;
     if (!info) return;
-    diagf("voice_call_ended", "\"id\":%u,\"state\":\"%s\",\"reason\":\"%s\",\"missed\":%s,\"duration_s\":%u",
+    uint64_t wall_s = g.active_call_since && now_ms() > g.active_call_since
+                      ? (now_ms() - g.active_call_since) / 1000u : 0;
+    diagf("voice_call_ended", "\"id\":%u,\"state\":\"%s\",\"reason\":\"%s\",\"missed\":%s,\"duration_s\":%u,\"wall_duration_s\":%llu",
           info->id, cm_state_name(info->state), info->reason,
-          missed ? "true" : "false", info->duration_s);
+          missed ? "true" : "false", info->duration_s, (unsigned long long)wall_s);
+    g.active_call_since = 0;
     /* The persistent call log belongs to the session Phone store
      * (nuxel-phone-data); radiod never writes application state. */
 }
@@ -4691,6 +4803,10 @@ static bool volte_boot(void)
     ops.audio.set_mute = audio_call_cm_set_mute;
     ops.audio.set_volume = audio_call_cm_set_volume;
     ops.audio.set_ring = audio_call_cm_set_ring;
+    ops.audio.stats = audio_call_cm_stats;
+    ops.audio.inject_mic = audio_call_cm_inject_mic;
+    ops.audio.tap_speaker = audio_call_cm_tap_speaker;
+    ops.audio.route_query = audio_call_cm_route_query;
     ops.audio.pull_mic = audio_call_cm_pull_mic;
     ops.audio.push_speaker = audio_call_cm_push_speaker;
     ops.audio.open_media_fd = audio_call_cm_open_media_fd;
@@ -4794,10 +4910,21 @@ static int method_dial(sd_bus_message *m,void *u,sd_bus_error *e)
         return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Call transport unavailable");
     if (!ims_sip_tr_registered(&g.sip_tr))
         return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"IMS registration is not authoritative; no call was placed");
-    if (!volte_boot())
+    if (!volte_boot()) {
+        diag("dial_reject", "\"stage\":\"audio\"");
         return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Native full-duplex call audio is unavailable; no call was placed");
-    if (!cm_dial(g.volte, number, now_ms()))
+    }
+    if (!cm_dial(g.volte, number, now_ms())) {
+        /* Stage-only refusal diagnostics: no number, no payload. */
+        const char *dom = g.sip_tr.cfg.impu ? strchr(g.sip_tr.cfg.impu, '@') : NULL;
+        diagf("dial_reject", "\"stage\":\"cm_dial\",\"local_ip\":\"%s\",\"localfam\":\"%s\",\"home_domain\":%s,\"pcscf\":%s,\"service_route\":%s",
+              g.sip_tr.cfg.local_ip[0] ? "set" : "empty",
+              strchr(g.sip_tr.cfg.local_ip, ':') ? "v6" : "v4",
+              dom ? "true" : "false",
+              g.sip_tr.cfg.pcscf && g.sip_tr.cfg.pcscf[0] ? "true" : "false",
+              g.sip_tr._service_route[0] ? "true" : "false");
         return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Native VoLTE call setup failed; no call was placed");
+    }
     return sd_bus_reply_method_return(m,"b",1);
 }
 
@@ -4905,6 +5032,9 @@ static int method_set_mute(sd_bus_message *m,void *u,sd_bus_error *e)
     return sd_bus_reply_method_return(m,"b",1);
 }
 
+/* SetAudioRoute("earpiece"|"speaker") -> (b applied). True only when the
+ * production audio backend confirmed the hardware route; on failure the
+ * confirmed route is unchanged and the caller must not show the new route. */
 static int method_set_audio_route(sd_bus_message *m,void *u,sd_bus_error *e)
 {
     (void)u;int r=require_control(m,e);if(r<0)return r;
@@ -4914,15 +5044,21 @@ static int method_set_audio_route(sd_bus_message *m,void *u,sd_bus_error *e)
     enum rtp_audio_route route;
     if (!cm_route_parse(name, &route))
         return sd_bus_error_set(e,SD_BUS_ERROR_INVALID_ARGS,"unknown audio route");
+    if (route != RTP_ROUTE_EARPIECE && route != RTP_ROUTE_SPEAKER)
+        return sd_bus_error_set(e,SD_BUS_ERROR_NOT_SUPPORTED,"audio route not supported");
     struct cm_call_info info[CM_MAX_CALLS];
     unsigned n = g.volte ? cm_list(g.volte, info, CM_MAX_CALLS) : 0;
-    bool ok = false;
-    for (unsigned i = 0; i < n && !ok; i++)
-        if (info[i].state == CM_ACTIVE || info[i].state == CM_HELD)
-            ok = cm_set_route(g.volte, info[i].id, route);
-    if (!ok)
+    bool applied = false, had_call = false;
+    for (unsigned i = 0; i < n; i++) {
+        if (info[i].state != CM_ACTIVE && info[i].state != CM_HELD) continue;
+        had_call = true;
+        if (cm_set_route(g.volte, info[i].id, route)) applied = true;
+    }
+    if (!had_call)
         return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"No IMS call to route");
-    return sd_bus_reply_method_return(m,"b",1);
+    fprintf(stderr,"{\"svc\":\"nuxel-radiod\",\"event\":\"voice_audio_route\",\"route\":\"%s\",\"applied\":%s}\n",
+            cm_route_name(route), applied ? "true" : "false");
+    return sd_bus_reply_method_return(m,"b",applied ? 1 : 0);
 }
 
 static int method_get_calls(sd_bus_message *m,void *u,sd_bus_error *e)
@@ -4991,6 +5127,36 @@ static int method_get_voice_status(sd_bus_message *m,void *u,sd_bus_error *e)
 static int method_get_diagnostics(sd_bus_message *m, void *u, sd_bus_error *e)
 {
     (void)u; (void)e;
+    /* Snapshot the live call's media/audio counters (aggregate only). */
+    {
+        struct cm_call_info ci[CM_MAX_CALLS];
+        unsigned n = g.volte ? cm_list(g.volte, ci, CM_MAX_CALLS) : 0;
+            voice_diag_media_present = voice_diag_media_running = voice_diag_media_port = 0;
+        if (!n) {
+            g.voice_diag.rtp_tx = g.voice_diag.rtp_rx = g.voice_diag.rtcp_rx = 0;
+            g.voice_diag.plc_frames = g.voice_diag.rx_lost = 0;
+            g.voice_diag.capture_frames = g.voice_diag.playback_frames = 0;
+            g.voice_diag.playback_xruns = g.voice_diag.capture_xruns = 0;
+            g.voice_diag.dropped_playback = g.voice_diag.playback_written = 0;
+        }
+        for (unsigned i = 0; i < n; i++) {
+            g.voice_diag.rtp_tx = ci[i].rtp_tx;
+            g.voice_diag.rtp_rx = ci[i].rtp_rx;
+            g.voice_diag.rtcp_rx = ci[i].rtcp_rx;
+            g.voice_diag.plc_frames = ci[i].rtp_plc;
+            g.voice_diag.rx_lost = ci[i].rtp_rx_lost;
+            g.voice_diag.capture_frames = ci[i].audio_capture_frames;
+            g.voice_diag.playback_frames = ci[i].audio_playback_frames;
+            g.voice_diag.playback_xruns = ci[i].audio_playback_xruns;
+            g.voice_diag.capture_xruns = ci[i].audio_capture_xruns;
+            g.voice_diag.dropped_playback = ci[i].audio_dropped;
+            g.voice_diag.playback_written = ci[i].audio_playback_written;
+            voice_diag_media_present = ci[i].media_present ? 1 : 0;
+            voice_diag_media_running = ci[i].media_running ? 1 : 0;
+            voice_diag_media_port = ci[i].media_local_port;
+            break;
+        }
+    }
     sd_bus_message *reply = NULL;
     int r = sd_bus_message_new_method_return(m, &reply);
     if (r < 0) return r;
@@ -5022,6 +5188,22 @@ static int method_get_diagnostics(sd_bus_message *m, void *u, sd_bus_error *e)
         {"SmsUnmatched",   g.sms.unmatched},
         {"CallParseErrors",g.calls.parse_errors},
         {"CallUnmatched",  g.calls.unmatched},
+        /* Live voice media/audio counters (aggregate only; no audio content).
+         * Diagnostics never originate a call: these paths are read-only. */
+        {"VoiceRtpTx",     (uint64_t)g.voice_diag.rtp_tx},
+        {"VoiceRtpRx",     (uint64_t)g.voice_diag.rtp_rx},
+        {"VoiceRtcpRx",    (uint64_t)g.voice_diag.rtcp_rx},
+        {"VoicePlc",       (uint64_t)g.voice_diag.plc_frames},
+        {"VoiceRxLost",    (uint64_t)g.voice_diag.rx_lost},
+        {"VoiceMediaPresent", (uint64_t)voice_diag_media_present},
+        {"VoiceMediaRunning", (uint64_t)voice_diag_media_running},
+        {"VoiceMediaLocalPort", (uint64_t)voice_diag_media_port},
+        {"AudioCaptureFrames", (uint64_t)g.voice_diag.capture_frames},
+        {"AudioPlaybackFrames",(uint64_t)g.voice_diag.playback_frames},
+        {"AudioPlaybackXruns", (uint64_t)g.voice_diag.playback_xruns},
+        {"AudioCaptureXruns",  (uint64_t)g.voice_diag.capture_xruns},
+        {"AudioDroppedPlayback",(uint64_t)g.voice_diag.dropped_playback},
+        {"AudioPlaybackWritten",(uint64_t)g.voice_diag.playback_written},
     };
     for (unsigned i = 0; i < sizeof(kv)/sizeof(kv[0]); i++) {
         r = sd_bus_message_append(reply, "{st}", kv[i].k, kv[i].v);

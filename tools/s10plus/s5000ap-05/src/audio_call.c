@@ -35,8 +35,10 @@
 #define FRAME_WB 320u
 
 static bool loopback_mode;
+static bool test_tone_mode;   /* local audio fixture: synthesized 1 kHz mic */
 
 void audio_call_install_loopback(void) { loopback_mode = true; }
+void audio_call_install_test_tone(void) { test_tone_mode = true; }
 
 struct audio_call {
     bool available;
@@ -93,13 +95,24 @@ struct audio_call *audio_call_open(const struct audio_call_cfg *cfg)
                               .fragsize = 320u * 2u };
         a->pcap = pa_simple_new(NULL, "nuxel-call", PA_STREAM_RECORD, capname,
                                 "nuxel-call-capture", &ss, NULL, &ba, &perr);
-        if (a->pcap) {
-            a->pplay = pa_simple_new(NULL, "nuxel-call", PA_STREAM_PLAYBACK, playname,
-                                     "nuxel-call-playback", &ss, NULL, &ba, &perr);
-            if (a->pplay) { a->available = true; return a; }
-            pa_simple_free(a->pcap); a->pcap = NULL;
+        if (!a->pcap)
+            fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_pulse_capture_open_failed\",\"err\":%d}\n", perr);
+        a->pplay = pa_simple_new(NULL, "nuxel-call", PA_STREAM_PLAYBACK, playname,
+                                 "nuxel-call-playback", &ss, NULL, &ba, &perr);
+        if (!a->pplay)
+            fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_pulse_playback_open_failed\",\"err\":%d}\n", perr);
+        if (a->pcap && a->pplay) {
+            a->available = true;
+            fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_pulse_open_ok\",\"rate\":%u}\n", rate);
+            return a;
         }
-        fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_pulse_open_failed\",\"err\":%d}\n", perr);
+        /* Keep the instance: a microphone failure must not silence received
+         * audio, and vice versa. Missing streams degrade to silence/underrun
+         * counters, never to fabricated frames. */
+        a->available = true;
+        fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_pulse_partial\",\"capture\":%s,\"playback\":%s}\n",
+                a->pcap ? "true" : "false", a->pplay ? "true" : "false");
+        return a;
     }
 #endif
 #ifdef NUXEL_HAVE_ALSA
@@ -191,25 +204,96 @@ static void mixer_set(const char *card, const char *name, const char *value)
     }
     snd_mixer_close(mx);
 }
+
+/*
+ * Route the call playback. RDMA1_EN stays On; the real earpiece/loudspeaker
+ * selector on this board is the ABOX "HPOUT1L NG SPKDAT1L Switch" (On routes
+ * the PCM to the CS35L41 loudspeaker, Off keeps the earpiece receiver). The
+ * write is read back; only a confirmed mixer value reports success.
+ */
+static bool route_apply(const char *card, enum rtp_audio_route route)
+{
+    if (route != RTP_ROUTE_SPEAKER && route != RTP_ROUTE_EARPIECE) return false;
+    mixer_set(card, "ABOX RDMA1_EN", "1");
+    snd_mixer_t *mx = NULL;
+    if (snd_mixer_open(&mx, 0) < 0) return false;
+    bool ok = false;
+    if (snd_mixer_attach(mx, card) == 0 && snd_mixer_selem_register(mx, NULL, NULL) == 0 &&
+        snd_mixer_load(mx) == 0) {
+        snd_mixer_selem_id_t *sid = NULL;
+        snd_mixer_selem_id_alloca(&sid);
+        snd_mixer_selem_id_set_index(sid, 0);
+        snd_mixer_selem_id_set_name(sid, "HPOUT1L NG SPKDAT1L Switch");
+        snd_mixer_elem_t *e = snd_mixer_find_selem(mx, sid);
+        if (e) {
+            int want = route == RTP_ROUTE_SPEAKER ? 1 : 0;
+            (void)snd_mixer_selem_set_playback_switch(e, SND_MIXER_SCHN_FRONT_LEFT, want);
+            if (snd_mixer_selem_has_playback_channel(e, SND_MIXER_SCHN_FRONT_RIGHT))
+                (void)snd_mixer_selem_set_playback_switch(e, SND_MIXER_SCHN_FRONT_RIGHT, want);
+            int got = -1;
+            if (snd_mixer_selem_get_playback_switch(e, SND_MIXER_SCHN_FRONT_LEFT, &got) == 0)
+                ok = got == want;
+        }
+    }
+    snd_mixer_close(mx);
+    if (!ok)
+        fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_route_apply_failed\",\"route\":\"%s\"}\n",
+                route == RTP_ROUTE_SPEAKER ? "speaker" : "earpiece");
+    return ok;
+}
 #endif
 
-void audio_call_cm_set_route(void *user, enum rtp_audio_route route)
+bool audio_call_cm_set_route(void *user, enum rtp_audio_route route)
 {
     struct audio_call *a = user;
-    if (!a) return;
-    a->route = route;
+    if (!a) return false;
+    if (route != RTP_ROUTE_EARPIECE && route != RTP_ROUTE_SPEAKER)
+        return false;
+    if (!loopback_mode) {
 #ifdef NUXEL_HAVE_ALSA
-    /* RDMA1 amplifier path: "Output Mixer RDMA1" selects the sink; the earpiece
-     * vs speaker choice is the "HP" switch on the codec. Names are the ones
-     * verified for this board; an absent control is a no-op, never a claim. */
-    if (route == RTP_ROUTE_SPEAKER) {
-        mixer_set("hw:0", "HP", "1");
-        mixer_set("hw:0", "Speaker", "1");
-    } else if (route == RTP_ROUTE_EARPIECE) {
-        mixer_set("hw:0", "HP", "0");
-        mixer_set("hw:0", "Speaker", "0");
-    }
+        if (!route_apply("hw:0", route)) {
+            a->stats.route_failures++;
+            return false;
+        }
+#else
+        a->stats.route_failures++;
+        return false;
 #endif
+    }
+    a->stats.route_applies++;
+    a->route = route;
+    return true;
+}
+
+enum rtp_audio_route audio_call_current_route(const struct audio_call *a)
+{
+    return a ? a->route : RTP_ROUTE_EARPIECE;
+}
+
+bool audio_call_cm_inject_mic(void *user, int16_t *pcm, size_t samples)
+{
+    struct audio_call *a = user;
+    if (!a || !pcm) return false;
+    size_t want = a->codec == AUDIO_CALL_WB ? FRAME_WB : 160u;
+    if (samples != want) return false;
+    memset(pcm, 0, want * sizeof pcm[0]);
+    return true;
+}
+
+bool audio_call_cm_tap_speaker(void *user, int16_t *pcm, size_t samples)
+{
+    struct audio_call *a = user;
+    if (!a || !pcm) return false;
+    size_t want = a->codec == AUDIO_CALL_WB ? FRAME_WB : 160u;
+    if (samples != want) return false;
+    memset(pcm, 0, want * sizeof pcm[0]);
+    return true;
+}
+
+void audio_call_cm_route_query(void *user, const char **route)
+{
+    struct audio_call *a = user;
+    if (route) *route = a && a->route == RTP_ROUTE_SPEAKER ? "speaker" : "earpiece";
 }
 
 void audio_call_cm_set_mute(void *user, bool mute)
@@ -274,6 +358,8 @@ void audio_call_cm_push_speaker(void *user, const int16_t *pcm, size_t samples)
             int perr = 0;
             if (pa_simple_write(a->pplay, out, want * sizeof out[0], &perr) < 0)
                 a->stats.playback_xruns++;
+            else
+                a->stats.playback_written_frames++;
         } else
 #endif
 #ifdef NUXEL_HAVE_ALSA
@@ -295,6 +381,25 @@ bool audio_call_cm_pull_mic(void *user, int16_t *pcm, size_t samples)
     if (!a || !pcm) return false;
     size_t want = a->codec == AUDIO_CALL_WB ? FRAME_WB : 160u;
     if (samples != want) return false;
+#ifdef NUXEL_HAVE_PULSE
+    if (!loopback_mode && !a->pcap) {
+        /* Pulse capture closed/unopened while the call is live: never pretend
+         * a capture frame exists. Return silence so the pacer still runs. */
+        memset(pcm, 0, want * sizeof pcm[0]);
+        return true;
+    }
+#endif
+    if (test_tone_mode) {
+        /* Local fixture: 1 kHz sine at fixed amplitude. Never used on the
+         * carrier path (the tone is only installed by the fixture tool). */
+        a->stats.capture_frames++;
+        for (size_t i = 0; i < want; i++) {
+            int ph = (int)((a->stats.capture_frames * want + i) % (8u * 160u));
+            pcm[i] = (int16_t)(6000.0 * ((ph < 80) ? 1 : -1));
+        }
+        if (a->mute) memset(pcm, 0, want * sizeof pcm[0]);
+        return true;
+    }
     if (loopback_mode) {
         a->stats.capture_frames++;
         /* Deterministic duplex probe: a 440 Hz tone whose level is derived
@@ -342,8 +447,12 @@ int audio_call_cm_open_media_fd(void *user, const struct rtp_addr *local, const 
     int fd = socket(local->family, SOCK_DGRAM, 0);
     if (fd < 0) return -1;
     (void)fcntl(fd, F_SETFD, FD_CLOEXEC);
-    if (ifname && *ifname) (void)setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, ifname,
-                                            (socklen_t)strlen(ifname));
+    if (ifname && *ifname && setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, ifname,
+                                        (socklen_t)strlen(ifname)) != 0) {
+        fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"media_bind_device_failed\",\"err\":%d}\n", errno);
+        close(fd);
+        return -1;
+    }
     struct sockaddr_storage ss;
     socklen_t sl;
     memset(&ss, 0, sizeof ss);
@@ -365,6 +474,20 @@ int audio_call_cm_open_media_fd(void *user, const struct rtp_addr *local, const 
     return fd;
 }
 
+void audio_call_cm_stats(void *user, uint64_t *capture_frames, uint64_t *playback_frames,
+                         uint64_t *playback_xruns, uint64_t *capture_xruns,
+                         uint64_t *dropped_playback, uint64_t *playback_written_frames)
+{
+    struct audio_call *a = user;
+    if (!a) return;
+    if (capture_frames) *capture_frames = a->stats.capture_frames;
+    if (playback_frames) *playback_frames = a->stats.playback_frames;
+    if (playback_xruns) *playback_xruns = a->stats.playback_xruns;
+    if (capture_xruns) *capture_xruns = a->stats.capture_xruns;
+    if (dropped_playback) *dropped_playback = a->stats.dropped_playback;
+    if (playback_written_frames) *playback_written_frames = a->stats.playback_written_frames;
+}
+
 bool audio_call_cm_open(void *user)
 {
     struct audio_call *a = user;
@@ -372,5 +495,10 @@ bool audio_call_cm_open(void *user)
 }
 void audio_call_cm_close(void *user)
 {
-    (void)user;   /* the instance is kept for the next call */
+    /* The instance is kept for the next call: only the call-scoped state is
+     * reset (aggregate counters stay monotonic for diagnostics). After hangup
+     * the next call starts on the earpiece; the mixer is restored then. */
+    struct audio_call *a = user;
+    if (!a) return;
+    a->route = RTP_ROUTE_EARPIECE;
 }

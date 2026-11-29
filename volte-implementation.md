@@ -465,3 +465,50 @@ Installing the new radiod on the device. The deployed `153a49036d1a` remains liv
 registered; installing the D-REG-4 build requires a radiod restart and ideally a
 guarded reboot, which is left as the next focused step so an in-flight owner
 registration is never disturbed.
+
+---
+
+# RUN 3 — 2026-11-29 09:12–10:35 CET — FIRST PHYSICAL CALL DEFECTS FIXED + DEPLOYED
+
+Deployed AArch64 `nuxel-radiod` sha256 `95c3fc06362777cda5c9ce4e02c8dbf4332619c1fefcde403f4bc73d244481d6`
+(built from `/root/nuxel-build/final`, installed = running), `nuxel-dialer`
+`51eae0e760945e8828cf1c21116d82eb09a8369746dba86f04c4c5ccc2938ba2`.
+The deployed sources now include D-REG-4 (`a8037062`). Full evidence:
+`volte-voicemail-endgame.md`.
+
+### Source changes
+* `call_manager.c`
+  - wildcard-bind media socket + `getsockname()` supplies the SDP/RTP source address;
+    family retry on the IMS interface (never falls back to the default route).
+  - pacer starts only on `IMS_EV_OUTGOING_CONNECTING` (2xx + ACK), not on the offer/
+    provisional/200-SDP body.
+  - `cm_set_route` applies to the backend first; a failed backend write keeps the
+    confirmed route and returns false.
+  - `info_of` snapshots media/audio counters and the signalled media address.
+  - monotonic connection time.
+* `audio_call.c/.h`
+  - route backend writes and verifies `HPOUT1L NG SPKDAT1L Switch` (loudspeaker On /
+    earpiece Off) + `ABOX RDMA1_EN On`; returns bool.
+  - Pulse capture/playback open independently; missing stream = silence + honest
+    counters (`audio_pulse_partial`); `playback_written_frames` counted.
+  - `audio_call_cm_stats`, raw PCM taps, `install_test_tone` for isolated fixtures.
+* `rtp_media.c/.h` — `rtp_media_remote`, tx errno logged once, `tx_err_logged`.
+* `radiod.c`
+  - `ims_media_route_apply()` — `/128` route over `rmnet1` for the carrier-signalled
+    media address from SDP (`ims_media_route rc=`).
+  - `voice_sip_rx` (code/method), `dial_reject` stages, `voice_audio_route`,
+    `audio_pulse_*`, extended `GetDiagnostics` voice/audio block.
+  - single media tick (duplicate removed); monotonic `wall_duration_s`.
+  - `NUXEL_VOICE_FIXTURE=loopback|tone` local audio fixture (inert unless set, never
+    originates a call).
+* `nuxel-dialer/main.c` — confirmed-state speaker button (icon + label + active style,
+  failure feedback), Recents refresh from Radio1 polls, voicemail acceptance calls
+  filtered from Recents, `G_APPLICATION_NON_UNIQUE`.
+
+### Tests
+`test_volte_call` 12/12 scenarios (incl. new `route`; `outgoing` asserts no RTP before
+ACK); `test_audio_call` (unsupported routes refused); `test_volte_auth` PASS;
+ASan/UBSan PASS for audio/outgoing/route/auth. Device AArch64 build PASS.
+
+### Rollback
+`/var/lib/nuxel/radio-install.route-*/rollback.sh`, `/var/lib/nuxel/phone-install.route-*/rollback.sh`.

@@ -47,22 +47,36 @@ bool audio_call_available(const struct audio_call *a);
 /* Call-manager glue (fills struct cm_audio_ops fields). */
 bool audio_call_cm_open(void *user);
 void audio_call_cm_close(void *user);
-void audio_call_cm_set_route(void *user, enum rtp_audio_route route);
+bool audio_call_cm_set_route(void *user, enum rtp_audio_route route);
+/* Sink actually selected for the running call (earpiece unless a verified
+ * loudspeaker route was applied). */
+enum rtp_audio_route audio_call_current_route(const struct audio_call *a);
 void audio_call_cm_set_mute(void *user, bool mute);
 void audio_call_cm_set_volume(void *user, int percent);
 void audio_call_cm_set_ring(void *user, bool on);
 bool audio_call_cm_pull_mic(void *user, int16_t *pcm, size_t samples);
 void audio_call_cm_push_speaker(void *user, const int16_t *pcm, size_t samples);
 int  audio_call_cm_open_media_fd(void *user, const struct rtp_addr *local, const char *ifname);
+/* Aggregate audio counters for diagnostics (never audio content). */
+void audio_call_cm_stats(void *user, uint64_t *capture_frames, uint64_t *playback_frames,
+                         uint64_t *playback_xruns, uint64_t *capture_xruns,
+                         uint64_t *dropped_playback, uint64_t *playback_written_frames);
 
 /* Diagnostics: nothing here records audio content. */
 struct audio_call_stats {
     uint64_t capture_frames, playback_frames, capture_xruns, playback_xruns,
-             dropped_playback, silence_frames;
+             dropped_playback, silence_frames, route_applies, route_failures,
+             playback_written_frames;
     unsigned queued_playback_frames;
     unsigned err;
 };
 const struct audio_call_stats *audio_call_stats(const struct audio_call *a);
 /* Test-only: install an in-memory duplex loopback instead of ALSA. */
 void audio_call_install_loopback(void);
+/* Test-only: synthesize a 1 kHz mic tone (local audio fixture). */
+void audio_call_install_test_tone(void);
+/* Raw PCM taps (used by isolated local fixtures; no recording). */
+bool audio_call_cm_inject_mic(void *user, int16_t *pcm, size_t samples);
+bool audio_call_cm_tap_speaker(void *user, int16_t *pcm, size_t samples);
+void audio_call_cm_route_query(void *user, const char **route);
 #endif
