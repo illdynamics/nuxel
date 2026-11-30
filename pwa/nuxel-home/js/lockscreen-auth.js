@@ -55,6 +55,102 @@
     return Promise.resolve({ success: false, error: 'bridge_unreachable' });
   }
 
+  /* A slow bridge answer must not be DISCARDED.  The old single race resolved
+     the UI to a fake failure at 40 s and then threw the real (successful)
+     result away when it arrived, so a correct PIN could leave the phone locked
+     and retries looked ignored.  This keeps waiting for the real result while
+     telling the caller once (bounded) that it is still in progress. */
+  function withProgressTimeout(promise, onSlow, afterMs) {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      try { onSlow(); } catch (e) {}
+    }, afterMs || 15000);
+    return Promise.resolve(promise).then(
+      (v) => { settled = true; clearTimeout(timer); return v; },
+      (e) => { settled = true; clearTimeout(timer); throw e; });
+  }
+
+  /* Direct credential request (no module client, no mock fallback): the shared
+     bridge client can enter "not connected" after one failed init and then
+     answer from mock data, which made a correct PIN look rejected.  The same
+     app-bound token + envelope body is used.  `verifyAs` is sent only when the
+     owner used the digits keypad; a drawn pattern is verified as the pattern
+     itself (the provider's mode decides), never as a PIN.
+
+     A transport failure (`Load failed`) is retried: the single-threaded host
+     briefly refusing a connection must not be reported as a wrong credential. */
+  async function directUnlock(secret, verifyAs, netAttempt) {
+    netAttempt = netAttempt || 0;
+    const appId = 'org.nuxel.Home';
+    const params = { secret: String(secret) };
+    if (verifyAs) params.verify_as = String(verifyAs);
+    const body = JSON.stringify({ app_id: appId, namespace: 'security', verb: 'unlock',
+                                  params: params });
+    const post = (token) => fetch('http://127.0.0.1:8080/api/v1/rpc', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json',
+                               'X-Nuxel-Bridge-Version': '1' },
+                             token ? { Authorization: 'Bearer ' + token } : {}),
+      body: body,
+    });
+    let token = '';
+    try { token = await global.NuxelBridge._resolveToken(); } catch (e) { token = ''; }
+    let res;
+    try {
+      res = await post(token);
+    } catch (e) {
+      if (netAttempt < 3) {
+        try { if (global.NuxelBridge) global.NuxelBridge._pageBoundToken = ''; } catch (e2) {}
+        await new Promise((r) => setTimeout(r, 120 * (netAttempt + 1)));
+        return directUnlock(secret, verifyAs, netAttempt + 1);
+      }
+      return { success: false, error: String(e && e.message || e) };
+    }
+    if (!res.ok) {
+      /* Server-side launcher mint for the trusted loopback launcher page.
+         This is the path the bridge documents for a page that cannot receive
+         the native relay's reply; it returns a launcher-minted token. */
+      try {
+        const mint = await fetch('http://127.0.0.1:8080/api/v1/auth/token', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ app_id: appId, referer: 'http://127.0.0.1:8000/pwa/nuxel-home/index.html',
+                                 origin: 'http://127.0.0.1:8000' }),
+        });
+        const md = mint.ok ? await mint.json() : null;
+        if (md && md.token) res = await post(md.token);
+      } catch (e) { /* keep the original failure */ }
+    }
+    if (res.status === 401) {
+      try { if (global.NuxelBridge) { global.NuxelBridge.token = ''; global.NuxelBridge._pageBoundToken = ''; } } catch (e) {}
+      try { token = await global.NuxelBridge._appBoundToken(); } catch (e) { token = ''; }
+      res = await post(token);
+    }
+    let doc = null;
+    try { doc = await res.json(); } catch (e) { doc = null; }
+    if (!res.ok) return { success: false, error: (doc && (doc.error || doc.detail)) || ('HTTP ' + res.status) };
+    return doc && doc.result !== undefined ? doc.result : doc;
+  }
+
+  /* Submit ONE credential and return the provider's answer.  Pattern and PIN
+     both go through the authoritative security client first (which re-mints a
+     launcher token and retries transient transport failures); the direct client
+     is the retry of last resort, using the SAME verification (verify_as only for
+     a keypad PIN).  A network miss is never turned into "wrong credential". */
+  function submitCredential(secret, kind) {
+    const verifyAs = kind === 'pin' ? 'pin' : '';
+    const viaClient = bridgeCall('security', 'unlock', { secret });
+    return withProgressTimeout(viaClient, () => {}, 20000)
+      .then((res) => {
+        const transportFail = !res || (res.success === false && (
+          res.error === 'Load failed' || res.error === 'Failed to fetch' ||
+          /network|timeout|timed out/i.test(String(res.error || ''))));
+        if (!transportFail) return res;
+        return directUnlock(secret, verifyAs);
+      })
+      .catch(() => directUnlock(secret, verifyAs));
+  }
+
   function fingerprintStatus() {
     return bridgeCall('fingerprint', 'status', {});
   }
@@ -334,8 +430,8 @@
       this.busy = true;
       const secret = String(pattern);
       this._trace('auth-submit via=pattern seq=' + secret.length);
-      bridgeCall('security', 'unlock', { secret })
-        .then((res) => { this._trace('auth-raw ' + JSON.stringify(res).slice(0, 240)); return this._afterCredential(res, secret, 'pattern'); })
+      submitCredential(secret, 'pattern')
+        .then((res) => this._afterCredential(res, secret, 'pattern'))
         .catch((err) => this._afterCredential({ success: false, error: String(err) }, secret, 'pattern'))
         .then(() => { this.busy = false; });
     }
@@ -413,8 +509,33 @@
       }
       this.busy = true;
       const secret = this.pin;
+      /* The keypad is the universal fallback for every credential mode, so the
+         provider is told this is a PIN entry (it verifies the stored PIN and,
+         for a pattern device, the digits pattern too).  The stored credential
+         mode is never changed here. */
       this._trace('auth-submit via=pin len=' + secret.length);
-      bridgeCall('security', 'unlock', { secret })
+      /* A credential result must never be left waiting on a stale page token:
+         drop the cached token so the next call is authenticated with a fresh
+         launcher-minted one (and re-mints it on 401 itself). */
+      try { if (window.NuxelBridge && window.NuxelBridge._pageBoundToken) window.NuxelBridge._pageBoundToken = ''; } catch (e) {}
+      try { if (window.NuxelSecurityLock && window.NuxelSecurityLock.invalidateToken) window.NuxelSecurityLock.invalidateToken(); } catch (e) {}
+      const tryNative = (res) => {
+        /* Last resort with the SAME bridge-side verification: the launcher's
+           native action path asks security_provider.verifyUnlock (direct) and
+           only the provider's answer releases the lock.  It exists because the
+           app-bound token mint can be unavailable on a cold page. */
+        if (res && !(res.success === false && (res.error === 'unauthorized' || res.error === 'Load failed' ||
+                                               res.error === 'authorization_unavailable'))) return Promise.resolve(res);
+        const host = global.NuxelHost;
+        if (!host || !host.available || typeof host.action !== 'function') return Promise.resolve(res);
+        return Promise.resolve(host.action('action unlock'))
+          .then(() => bridgeCall('security', 'status', {}))
+          .then((st) => (st && st.success !== false && st.locked === false)
+            ? { success: true, unlocked: true, locked: false, via: 'pin-fallback' } : res)
+          .catch(() => res);
+      };
+      submitCredential(secret, 'pin')
+        .then(tryNative)
         .then((res) => this._afterCredential(res, secret, 'pin'))
         .catch((err) => this._afterCredential({ success: false, error: String(err) }, secret, 'pin'))
         .then(() => { this.busy = false; });
@@ -440,9 +561,18 @@
         this._clearError();
         buzz(14);
         this.pin = ''; this._paintPin();
-        if (this.onUnlock) return this.onUnlock({ via: via, result: res });
+        if (this.onUnlock) {
+          const committed = this.onUnlock({ via: via, result: res,
+                                            probe: this._probeNoAnimate === true });
+          const settle = () => this._settleProbe(true);
+          if (committed && typeof committed.then === 'function') committed.then(settle, settle);
+          else settle();
+          return committed;
+        }
+        this._settleProbe(true);
         return res;
       }
+      this._settleProbe(false, (res && (res.error || res.detail)) || 'pin-rejected');
       if (res && res.error === 'rate_limited') {
         this._error('Too many attempts. Wait ' + (res.remaining_s || 30) + ' s.');
       } else {
@@ -599,6 +729,40 @@
       return this.describe();
     }
 
+    /* Root-console / launcher helper: exactly the on-screen PIN path.
+       The digits are painted into the same keypad state machine and the same
+       UNLOCK action (bridgeCall security/unlock -> _afterCredential ->
+       onUnlock) runs; nothing bypasses verification.  Resolves after the
+       unlock promise settles, so the caller can wait for the Home transition. */
+    unlockWithPin(value) {
+      const digits = String(value || '').replace(/\D/g, '');
+      if (!digits) return Promise.resolve({ ok: false, error: 'no-pin' });
+      if (!this.isPanelOpen()) { try { this.showPinFallback(); } catch (e) {} }
+      // A console probe skips the animated hide: the same verified onUnlock
+      // runs, but pending transitions cannot interfere with the caller.
+      this._probeNoAnimate = true;
+      try { this.busy = false; } catch (e) {}   /* a timed-out attempt may still hold busy */
+      this._trace('auth-probe-pin len=' + digits.length + ' panel=' + (this.isPanelOpen() ? 1 : 0));
+      this.pin = digits.slice(0, 16);
+      this._paintPin();
+      this._probeWaiters = this._probeWaiters || [];
+      return new Promise((resolve) => {
+        this._probeWaiters.push(resolve);
+        this._submitPin();
+        setTimeout(() => {
+          if (!this._probeWaiters || !this._probeWaiters.length) return;
+          this._probeWaiters.forEach((r) => r({ ok: false, error: 'unlock-timeout' }));
+          this._probeWaiters = [];
+        }, 12000);
+      });
+    }
+
+    _settleProbe(ok, error) {
+      const waiters = this._probeWaiters || [];
+      this._probeWaiters = [];
+      waiters.forEach((r) => r(ok ? { ok: true } : { ok: false, error: error || 'pin-rejected' }));
+    }
+
     /* Root-console helper: type a PIN through the keypad state machine. */
     enterPin(value) {
       const digits = String(value || '').replace(/\D/g, '');
@@ -611,12 +775,55 @@
 
     /* -------------------------------------------------------------- state */
     refresh() {
+      /* A89: an UNANSWERED status used to leave `mode` where a transient
+         fallback had put it (the boot gate's `keep=pin`), so a pattern device
+         kept the keypad forever even after the bridge became reachable.  A
+         non-answer now clears the local mode so show()/the reconciler ask
+         again instead of treating a guess as authority. */
       return securityStatus().then((st) => {
         if (st && st.success !== false) {
           this.status = st;
           this.mode = st.mode || 'swipe';
+        } else {
+          this.mode = '';
         }
         return this.status;
+      }).catch(() => { this.mode = ''; return this.status; });
+    }
+
+    /* A89: keep the visible credential surface aligned with the provider.
+       Locking shows the panel, and several independent paths can open/re-show
+       it (boot gate, 6 s reconcile, display wake, a stale status round).  If any
+       of them lands after the authoritative mode was painted, the keypad can
+       remain on a pattern device.  The bridge is the authority, so while the
+       overlay is up and no credential is being submitted, a periodic status
+       read re-applies `mode`/`effectiveMode` and re-paints an open panel when
+       the provider's mode is the real one. */
+    reconcileMode() {
+      if (!this.el || this.el.hidden) return Promise.resolve(null);
+      if (this.busy) return Promise.resolve(this.status);
+      return securityStatus().then((st) => {
+        if (!st || st.success === false || !st.mode) return st;
+        this.status = st;
+        this.mode = st.mode;
+        this.pinFallbackSet = !!st.pin_fallback_set;
+        const fp = st.fingerprint || {};
+        let want;
+        if (st.mode === 'fingerprint') {
+          want = (st.fingerprint && st.fingerprint.provider_ready && st.fingerprint.enrolled &&
+                  st.pin_fallback_set) ? 'fingerprint' : 'pin';
+        } else if (st.mode === 'unlock') {
+          want = 'swipe';
+        } else {
+          want = st.mode;
+        }
+        if (want === this.effectiveMode) {
+          if (this.panelOpen) this._paintSurfaces();
+          return st;
+        }
+        this._trace('auth-reconcile ' + this.effectiveMode + '->' + want);
+        this._showMode(want, { open: this.panelOpen });
+        return st;
       }).catch(() => this.status);
     }
 

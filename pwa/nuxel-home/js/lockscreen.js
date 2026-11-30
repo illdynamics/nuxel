@@ -244,6 +244,9 @@
       this._trace('PANEL-CALL ' + open + ' ' + mode);
       this.mode = mode || this.mode;
       this.panelOpen = !!open;
+      /* Keep the painted surface aligned with the provider while it is open;
+         stop the moment it closes so a fresh open reads the mode again. */
+      if (this.panelOpen) this._startModeReconcile(); else this._stopModeReconcile();
       this._trace('panel=' + (this.panelOpen ? 'open' : 'closed') + ' mode=' + this.mode + ' was=' + this.panelOpen);
       /* evidence only: what the panel-owner sees after this callback */
       this._trace('panel-check open=' + this.panelOpen);
@@ -330,6 +333,29 @@
       if (this.indicators) {
         try { this.indicators.stop(); } catch (err) { this._trace('indicators-stop-failed ' + (err && err.message ? err.message : err)); }
       }
+    }
+
+    /* A89: while the credential panel is on the glass its mode is the
+       provider's.  A periodic status read re-applies it, so a path that opened
+       the panel with a transient mode (boot `keep=pin`) cannot leave the keypad
+       up on a pattern/PIN device.  The auth surface skips this while a
+       credential is in flight, so a submission is never repainted underneath
+       the owner.  Mirrors refreshIndicators(): owned here, one interval only. */
+    _startModeReconcile() {
+      if (this._modeReconcileTimer) return;
+      const tick = () => {
+        if (!this.locked || !this.auth || typeof this.auth.reconcileMode !== 'function') return;
+        if (!this.auth.isPanelOpen || !this.auth.isPanelOpen()) return;
+        Promise.resolve(this.auth.reconcileMode()).catch(() => {});
+      };
+      this._modeReconcileTick = tick;
+      this._modeReconcileTimer = global.setInterval(tick, 3000);
+      tick();
+    }
+
+    _stopModeReconcile() {
+      if (this._modeReconcileTimer) { global.clearInterval(this._modeReconcileTimer); this._modeReconcileTimer = null; }
+      this._modeReconcileTick = null;
     }
 
     /* Wake is an event: refresh immediately without waiting for the safety
@@ -811,6 +837,19 @@
 
     show(reason) {
       if (!this.el) return;
+      /* A bare reason string is presentation only.  A re-show requested right
+         after a verified unlock (boot gate answers arriving late, a display
+         sample, a controller refresh) must not undo the unlock; genuine locks
+         call _lock()/security first, which flips the flag before this. */
+      /* Suppress only redraw/show reasons (boot gate answers, display sample,
+         controller refresh).  A genuine lock always has the provider's
+         locked:true; security-lock.status() feeds that as its reason.  */
+      if (global.__nuxelUnlockCommittedAt && Date.now() - global.__nuxelUnlockCommittedAt < 6000 &&
+          (global.__nuxelUnlockConfirmedAt || 0) >= (global.__nuxelUnlockCommittedAt - 1000) &&
+          reason !== 'boot' && reason !== 'lock' && reason !== 'credential') {
+        this._trace('show-suppressed reason=' + (reason || 'unknown') + ' after-unlock');
+        return;
+      }
       if (this._returnTimer) { global.clearTimeout(this._returnTimer); this._returnTimer = null; }
       if (this._dismissTimer) { global.clearTimeout(this._dismissTimer); this._dismissTimer = null; }
       this.el.hidden = false;
@@ -872,6 +911,7 @@
       this.handle.style.transform = '';
       this.handle.style.opacity = '';
       this._stopIndicators();
+      this._stopModeReconcile();
       if (this.auth) { try { this.auth.hide(); } catch (e) {} }
       this._setSwipeAffordance(true);
       if (this.touchWarningEl) {
@@ -885,6 +925,23 @@
     }
 
     isLocked() { return this.locked; }
+    /* The ONLY way to release the visible overlay: the app controller, after
+       the root provider verified the credential, calls this.  (Presentation
+       state; authority remains /run/nuxel/security/lock-state.json.) */
+    unlockCommit() {
+        this.locked = false;
+        try { if (this.auth) this.auth.busy = false; } catch (e) {}
+        return this.hide();
+    }
+
+    /* Console/lock-helper evidence: the exact visible/login state. */
+    __state() {
+        return { locked: this.locked, visible: !!(this.el && !this.el.hidden),
+                 state: this.state, mode: this.mode,
+                 panelOpen: this.panelOpen === true,
+                 authEffective: (this.auth && this.auth.effectiveMode) || null,
+                 busy: !!(this.auth && this.auth.busy) };
+    }
 
     /* Called when Settings changes the lock mode while the session is locked
        (or immediately after the credential is stored). */
