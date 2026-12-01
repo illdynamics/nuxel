@@ -113,3 +113,33 @@ def test_wrong_pin_stays_locked_on_a_pattern_device(tmp_path):
     assert res["success"] is False
     assert res["error"] == "invalid_credential"
     assert p.status()["locked"] is True
+
+
+def test_keypad_as_pin_matches_normal_unlock_on_pattern_device(tmp_path):
+    # The keypad (verify_as="pin") and a normal unlock must agree for every
+    # secret on a pattern device: PIN fallback, the digits pattern, and wrong
+    # values.  This is what "3838 does not work even" regressed.
+    p = _locked(_pattern_device(tmp_path))
+    for secret in (PIN, "9999", "0-1-2-3", "0123", "1-2-4-8"):
+        p._write_state(True, "test")
+        via_pin = p.unlock(secret, verify_as="pin")
+        p._write_state(True, "test")
+        plain = p.unlock(secret)
+        assert via_pin["success"] == plain["success"], (secret, via_pin, plain)
+
+
+def test_resaving_pattern_drops_a_stale_pending_verifier(tmp_path):
+    import secrets
+
+    p = _fresh(tmp_path)
+    mod = _load_provider()
+    assert p.set_pin(PIN, PIN)["success"]
+    # Simulate an interrupted setup that left a provisional verifier behind.
+    doc = p._credentials()
+    doc["pending_fallback_pin_salt"] = secrets.token_hex(16)
+    doc["pending_fallback_pin_verifier"] = mod._derive("0000", doc["pending_fallback_pin_salt"])
+    p._save_credentials(doc)
+    assert p.set_pattern(PATTERN, PATTERN)["success"]
+    assert "pending_fallback_pin_verifier" not in p._credentials()
+    _locked(p)
+    assert p.unlock("0000", verify_as="pin")["success"] is False

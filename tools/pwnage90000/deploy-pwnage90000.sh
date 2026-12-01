@@ -25,7 +25,6 @@ tar czf "$TMP/py.tar.gz" -C "$ROOT" \
 
 "${SSH[@]}" 'rm -rf /root/p90/src /root/p90/gen /root/p90/out /tmp/p90stage; mkdir -p /root/p90/src /root/p90/gen /root/p90/out /tmp/p90stage'
 "${SCP[@]}" "$ROOT/tools/s10plus/a45/nuxel-navdock.c" \
-  "$ROOT/tools/s10plus/a45/nuxel-statusbar.c" \
   "$ROOT/tools/s10plus/a45/nuxel-pwa-host.c" \
   "$ROOT/tools/s10plus/a45/navdock-art.h" \
   "$ROOT/tools/s10plus/a45/wlr-layer-shell-unstable-v1.xml" \
@@ -42,7 +41,6 @@ wayland-scanner client-header src/xdg-shell.xml gen/xdg-shell-client-protocol.h
 wayland-scanner private-code  src/xdg-shell.xml gen/xdg-shell-protocol.c
 CF="-O2 -Wall -Wextra -Wno-unused-parameter -Igen -Isrc"
 gcc $CF -o out/nuxel-navdock src/nuxel-navdock.c gen/wlr-layer-shell-unstable-v1-protocol.c gen/xdg-shell-protocol.c $(pkg-config --cflags --libs wayland-client) -lm
-gcc $CF -o out/nuxel-statusbar src/nuxel-statusbar.c gen/wlr-layer-shell-unstable-v1-protocol.c gen/xdg-shell-protocol.c $(pkg-config --cflags --libs wayland-client pangocairo cairo) -lm
 gcc -O2 -Wall -Wextra -o out/nuxel-foreign-toplevel src/nuxel-foreign-toplevel.c -ldl
 gcc $CF -o out/nuxel-pwa-host src/nuxel-pwa-host.c $(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1) -lutil -lz
 cd /tmp/p90stage; tar xzf /tmp/pwa.tar.gz; tar xzf /tmp/py.tar.gz
@@ -63,7 +61,7 @@ for base in /usr/share/nuxel/pwa /usr/share/nuxel; do
 done
 backup /usr/lib/nuxel/nuxel-bridge/api.py; install -m 0644 /tmp/p90stage/services/nuxel-bridge/src/api.py /usr/lib/nuxel/nuxel-bridge/api.py
 backup /usr/lib/nuxel/nuxel-preload-cinema; install -m 0755 /tmp/p90stage/services/nuxel-preload-cinema/nuxel-preload-cinema /usr/lib/nuxel/nuxel-preload-cinema
-for b in nuxel-navdock nuxel-statusbar nuxel-foreign-toplevel nuxel-pwa-host; do
+for b in nuxel-navdock nuxel-foreign-toplevel nuxel-pwa-host; do
   backup "/usr/lib/nuxel/$b"; install -m 0755 "/root/p90/out/$b" "/usr/lib/nuxel/$b"
 done
 python3 -m py_compile /usr/lib/nuxel/nuxel-bridge/api.py /usr/lib/nuxel/nuxel-preload-cinema

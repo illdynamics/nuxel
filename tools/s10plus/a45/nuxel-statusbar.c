@@ -202,6 +202,19 @@ static int session_locked(void) {
  * activated and show the overlay only when it is a non-Home app.  The helper
  * is the same trusted foreign-toplevel tool used by Back/Home; it is a short
  * bounded child, not a poller inside the render path. */
+/* The launcher is a WebKitGTK toplevel whose app_id is the host process name
+ * and whose title is the loaded page ("Nuxel", "Nuxel Home").  Treating the
+ * launcher as an ordinary native app made this overlay bar (a DIFFERENT bar
+ * from the desktop/Home bar) map over Home and inside the launcher's own
+ * pages.  One bar: the launcher's DOM bar. */
+static int is_launcher_id(const char *id) {
+  if (!id || !*id) return 0;
+  if (!strcmp(id, "nuxel-pwa-host") || !strcmp(id, "Nuxel") ||
+      !strcmp(id, "nuxel-home"))
+    return 1;
+  return 0;
+}
+
 static int foreground_from_watcher(char *app_id, size_t app_n) {
   struct stat st;
   if (stat(FG_STATE, &st) != 0) return -1;
@@ -218,7 +231,8 @@ static int foreground_from_watcher(char *app_id, size_t app_n) {
   size_t i = 0;
   while (*p && *p != '\n' && *p != ' ' && i + 1 < app_n) app_id[i++] = *p++;
   app_id[i] = 0;
-  return *app_id ? 1 : -1;
+  if (!*app_id || is_launcher_id(app_id)) return -1;
+  return 1;
 }
 
 static int native_foreground(char *app_id, size_t app_n) {
@@ -236,6 +250,7 @@ static int native_foreground(char *app_id, size_t app_n) {
     if (!strstr(line, " act=1 ")) continue;
     if (strstr(line, "app_id=nuxel-pwa-host")) continue;
     if (strstr(line, "title=Nuxel")) continue;
+    if (strstr(line, "title=Nuxel Home")) continue;
     if (app_id && app_n) {
       const char *a = strstr(line, "app_id=");
       if (a) {
@@ -266,6 +281,29 @@ static int wifi_up(void) {
   if (read_text("/sys/class/net/wlan0/operstate", b, sizeof b))
     return !strcmp(b, "up");
   return 0;
+}
+
+/* Link quality in three coarse steps for the Wi-Fi arc meter.  The driver
+ * exports the station RSSI in dBm via nl80211 (`iw dev wlan0 link`); on this
+ * image it is only readable through the helper, so this is called at most
+ * once per render (1 Hz render loop) and never per-pixel.  A missing/unreadable
+ * value is the weak step, not a false "strong". */
+static int wifi_link_quality(void) {
+  FILE *p = popen("/usr/sbin/iw dev wlan0 link 2>/dev/null", "r");
+  if (!p) return 1;
+  char line[256];
+  int quality = 1;
+  while (fgets(line, sizeof line, p)) {
+    const char *q = strstr(line, "signal:");
+    if (!q) continue;
+    int dbm = atoi(q + 7);
+    /* 1..4 quality steps for the four-arc meter (owner asks the arc COUNT to
+     * represent signal quality): -50 or better = 4, -60 = 3, -72 = 2, else 1. */
+    quality = dbm >= -50 ? 4 : dbm >= -60 ? 3 : dbm >= -72 ? 2 : 1;
+    break;
+  }
+  pclose(p);
+  return quality;
 }
 
 static int battery_level(void) {
@@ -302,18 +340,111 @@ static int location_enabled(void) {
   return strncmp(p, "true", 4) == 0;
 }
 
-static void draw_wifi(cairo_t *cr, double cx, double cy, int up) {
-  cairo_set_line_width(cr, 2.0);
+/* ---- status-bar link glyphs (PWNAGE-110001) --------------------------------
+ *
+ * Restored to the pre-regression geometry: the Wi-Fi meter is the familiar
+ * three nested ARCS + dot fan (not the rotated single-border "quarter circle"
+ * that the previous change produced), and cellular is a four-bar meter.
+ *
+ * Owner contract:
+ *   not connected / off / unavailable -> WHITE glyph + RED diagonal cross
+ *   connected                          -> GREEN glyph, no cross
+ *   connection quality                 -> number of green arcs/bars/steps
+ *
+ * A quality step lights ONE more element green; elements above the current
+ * step stay white, so every state is readable on its own.  The glyph is drawn
+ * with plain Cairo paths, so it cannot disappear when an asset is missing or
+ * when font/Pango metrics differ.
+ */
+#define NUXEL_GREEN_R 0.49
+#define NUXEL_GREEN_G 0.89
+#define NUXEL_GREEN_B 0.60
+#define NUXEL_FG_R    1.0
+#define NUXEL_FG_G    1.0
+#define NUXEL_FG_B    1.0
+
+static void set_green(cairo_t *cr, double alpha) {
+  cairo_set_source_rgba(cr, NUXEL_GREEN_R, NUXEL_GREEN_G, NUXEL_GREEN_B, alpha);
+}
+
+static void set_white(cairo_t *cr, double alpha) {
+  cairo_set_source_rgba(cr, NUXEL_FG_R, NUXEL_FG_G, NUXEL_FG_B, alpha);
+}
+
+/* Red diagonal cross over a glyph: "no link".  Sized to the 16 px icon box. */
+static void draw_nolink_cross(cairo_t *cr, double cx, double cy) {
+  cairo_save(cr);
+  cairo_set_source_rgba(cr, 1.0, 0.30, 0.30, 1.0);
+  cairo_set_line_width(cr, 2.2);
   cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-  if (up) cairo_set_source_rgba(cr, 0.49, 0.89, 0.60, 1.0);
-  else    cairo_set_source_rgba(cr, 0.78, 0.85, 0.94, 0.90);
-  cairo_arc(cr, cx, cy + 4.0, 7.6, M_PI * 1.16, M_PI * 1.84);
+  cairo_move_to(cr, cx - 7.2, cy + 7.2);
+  cairo_line_to(cr, cx + 7.2, cy - 7.2);
   cairo_stroke(cr);
-  cairo_set_line_width(cr, 1.9);
-  cairo_arc(cr, cx, cy + 4.0, 4.3, M_PI * 1.16, M_PI * 1.84);
+  cairo_restore(cr);
+}
+
+/* One upward-opening arc centred on (cx, base) with the given radius. */
+static void arc_fan(cairo_t *cr, double cx, double base, double radius) {
+  cairo_arc(cr, cx, base, radius, M_PI * 1.20, M_PI * 1.80);
   cairo_stroke(cr);
-  cairo_arc(cr, cx, cy + 3.2, 1.7, 0, 2 * M_PI);
+}
+
+/* Wi-Fi: three arcs + dot, FOUR quality states (same model as the cellular
+ * 1..4 bars; tel09):
+ * up == 0 / state 1 -> white glyph + red cross (disconnected / radio off)
+ * state 1 -> green dot only, all arcs white
+ * state 2 -> green dot + inner arc
+ * state 3 -> green dot + inner + middle arcs
+ * state 4 -> green dot + all three arcs (full)
+ * A connected-but-unknown quality is drawn as state 1 (weakest), never as a
+ * false full fan.                                                           */
+static void draw_wifi(cairo_t *cr, double cx, double cy, int up, int quality) {
+  int steps = 0;
+  if (up) {
+    steps = quality < 1 ? 1 : (quality > 4 ? 4 : quality);
+  }
+  const double base_y = cy + 5.2;   /* the dot sits near the bottom */
+  /* Four nested arcs (owner contract: number of GREEN arcs == quality).  The
+   * outermost arc lights at level 4, the innermost at level 1, plus the dot
+   * which is always green on a link. */
+  const double radii[4] = { 8.0, 6.3, 4.6, 2.9 };
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  for (int i = 0; i < 4; i++) {
+    /* i == 0 is the outermost arc; it lights only at the top step.
+     * State 1 = dot only, state 2 lights the innermost arc, ... state 4 the
+     * outermost.  (steps - 1) arcs are green. */
+    int lit = up && steps >= (i + 2);
+    cairo_set_line_width(cr, i == 0 ? 2.0 : (i == 1 ? 1.85 : (i == 2 ? 1.7 : 1.55)));
+    if (lit) set_green(cr, 1.0);
+    else     set_white(cr, up ? 0.80 : 1.0);
+    arc_fan(cr, cx, base_y, radii[i]);
+  }
+  /* Dot is the innermost element: green whenever there is a link. */
+  if (up) set_green(cr, 1.0);
+  else    set_white(cr, 1.0);
+  cairo_arc(cr, cx, base_y - 0.4, 1.35, 0, 2 * M_PI);
   cairo_fill(cr);
+  if (!up) draw_nolink_cross(cr, cx, cy);
+}
+
+/* Cellular: four ascending bars.
+ * registered == 0 -> white bars + red cross
+ * registered == 1 -> `level` bars green (1..4); the rest stay white         */
+static void draw_cellular(cairo_t *cr, double cx, double cy, int registered, int level) {
+  const double slot = 4.3;                 /* bar pitch */
+  const double x0 = cx - (slot * 4.0 - 1.1) / 2.0;
+  const double base = cy + 6.2;
+  if (level < 1) level = 1;
+  if (level > 4) level = 4;
+  for (int i = 0; i < 4; i++) {
+    double h = 4.0 + i * 3.0;
+    int lit = registered && i < level;
+    if (lit) set_green(cr, 1.0);
+    else     set_white(cr, registered ? 0.80 : 1.0);
+    cairo_rectangle(cr, x0 + i * slot, base - h, 3.0, h);
+    cairo_fill(cr);
+  }
+  if (!registered) draw_nolink_cross(cr, cx, cy);
 }
 
 static void draw_location(cairo_t *cr, double cx, double cy) {
@@ -435,9 +566,46 @@ static void render(void) {
     pango_font_description_free(desc);
     double battery_x = pct_x - 34.0;
     draw_battery(cr, battery_x, BAR_HEIGHT / 2.0, lvl, chg);
-    double wifi_x = battery_x - 22.0;
-    draw_wifi(cr, wifi_x, BAR_HEIGHT / 2.0, wifi_on);
-    double loc_x = wifi_x - 20.0;
+    double wifi_x = battery_x - 24.0;
+    /* Wi-Fi: link quality drives the number of GREEN arcs.  `wifi_on` from the
+     * model is the radio/link state; `wifi` is the richer DOM state.  When the
+     * model carries link quality (0-100) it selects the step; otherwise the
+     * link quality is read from the station RSSI so the meter still moves. */
+    {
+      char wstate[48] = "";
+      char wq[32] = "";
+      model_get("wifi", wstate, sizeof wstate);
+      model_get("wifi_quality", wq, sizeof wq);
+      /* PWNAGE-110001: the Home model is the richer source when it is being
+       * published (unlocked Home).  A model that names a link state wins over
+       * the bare wlan0 operstate, so both bars agree.  An old/absent model
+       * (over a native app, or a stale file) falls back to operstate + RSSI. */
+      int connected;
+      if (wstate[0] && strcmp(wstate, "unknown"))
+        connected = !strcmp(wstate, "connected") || !strcmp(wstate, "internet");
+      else
+        connected = wifi_on;
+      int quality = 4;
+      if (wq[0]) { int qv = atoi(wq); quality = qv >= 85 ? 4 : qv >= 60 ? 3 : qv >= 35 ? 2 : 1; }
+      else quality = wifi_link_quality();
+      draw_wifi(cr, wifi_x, BAR_HEIGHT / 2.0, connected, quality);
+    }
+    /* Cellular is ALWAYS drawn: registered -> green bars for the signal level,
+     * otherwise white bars + red cross. */
+    {
+      char mobile[48] = "unknown";
+      char mob_signal[32] = "0";
+      int registered = 0, level = 0;
+      model_get("mobile", mobile, sizeof mobile);
+      model_get("signal", mob_signal, sizeof mob_signal);
+      registered = (!strcmp(mobile, "connected") || !strcmp(mobile, "registered") ||
+                    !strcmp(mobile, "home") || !strcmp(mobile, "roaming"));
+      { int q = atoi(mob_signal); level = q >= 75 ? 4 : q >= 50 ? 3 : q >= 25 ? 2 : 1; }
+      /* Registered with a genuinely low reading keeps the weakest visible step;
+       * unregistered always crosses out regardless of the numeric field. */
+      draw_cellular(cr, wifi_x - 24.0, BAR_HEIGHT / 2.0, registered, level);
+    }
+    double loc_x = wifi_x - 44.0;
     if (loc_on) draw_location(cr, loc_x, BAR_HEIGHT / 2.0);
 
     /* Match status-bar.css border-bottom: 1px rgba(255,255,255,0.03). */
@@ -572,10 +740,11 @@ static void bar_create(void) {
       ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
       ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
   zwlr_layer_surface_v1_set_size(layer_surface, 0, (uint32_t)h);
-  /* PWNAGE-94000: never reserve layout space.  The app stays exactly as it
-   * was; the panel is a temporary overlay and the Home CSS owns the only
-   * desktop inset calculation.  This removes the double-inset geometry class. */
-  zwlr_layer_surface_v1_set_exclusive_zone(layer_surface, 0);
+  /* The standard bar reserves its own height so a fullscreen native app starts
+   * BELOW it instead of painting under it.  The strip and the expanded panels
+   * still reserve nothing (Home CSS owns the desktop inset there). */
+  zwlr_layer_surface_v1_set_exclusive_zone(layer_surface,
+      bar_level == 1 ? BAR_HEIGHT : 0);
   zwlr_layer_surface_v1_set_keyboard_interactivity(layer_surface,
       ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
   height = h;

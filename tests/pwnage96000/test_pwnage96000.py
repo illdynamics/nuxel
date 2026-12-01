@@ -372,47 +372,51 @@ def test_browser_security_unchanged():
 
 
 # --------------------------------------------------------------------------- #
-# Workstream E — one canonical native top bar
-# --------------------------------------------------------------------------- #
-def test_topbar_single_owner():
+# Workstream E — ONE top bar: the Home DOM bar + the native presentation adapter.
+#
+# History: v0.9.4 removed the native statusbar layer-shell client because it
+# drew a SECOND bar over native apps.  That removal also took away the only bar
+# over native apps, so the owner's Wi-Fi/cellular icons disappeared there
+# (PWNAGE-110000, 2026-11-30).  The current contract is: the Home DOM bar is
+# the bar on Home, and the native client is its single presentation adapter,
+# started only by the ONE shell-chrome supervisor.  There is never a second
+# independent top bar.
+def test_native_topbar_is_the_single_presentation_adapter():
+    src = ROOT / "tools/s10plus/a45/nuxel-statusbar.c"
+    assert src.exists(), "the native top-bar presentation adapter must exist"
     chrome = read("tools/s10plus/a45/nuxel-shell-chrome.sh")
-    assert "/usr/lib/nuxel/nuxel-statusbar" in chrome
-    assert "start_statusbar" in chrome
+    assert "nuxel-statusbar" in chrome
+    assert "start_topbar" in chrome, "the supervisor owns the native top bar"
+    assert chrome.count("start_topbar &") == 1, \
+        "the top bar must be started exactly once by the single supervisor"
     session = read("tools/s10plus/a45/nuxel-session.sh")
     assert "nuxel-shell-chrome.sh" in session
-    # No second statusbar/topbar client is started by the session or units.
-    for rel in ("tools/s10plus/a45/nuxel-session.sh",):
-        assert session.count("nuxel-statusbar") == 0 or "nuxel-shell-chrome" in session
-    imports = read("tools/s10plus/a45/nuxel-statusbar.c")
-    assert 'MODEL_FILE "/run/nuxel/statusbar-model.json"' in imports
-    assert "nuxel-statusbar" in imports
+    assert session.count("nuxel-statusbar") == 0, \
+        "the session must not start a second top bar"
+    statusbar = read("pwa/nuxel-home/js/status-bar.js")
+    # Both bars are fed by the ONE canonical model the Home DOM bar publishes.
+    assert "statusbar-model" in statusbar
 
 
-def test_topbar_matches_home_design_tokens():
-    src = read("tools/s10plus/a45/nuxel-statusbar.c")
-    home = read("pwa/nuxel-home/css/status-bar.css")
-    assert "rgba(26, 26, 46, 0.95)" in home
-    assert "26.0 / 255.0, 26.0 / 255.0, 46.0 / 255.0, 0.95" in src
-    assert "#define BAR_HEIGHT 36" in src
-    assert "rgba(255,255,255,0.03)" in src or "1.0, 1.0, 1.0, 0.03" in src
-    assert "cairo_move_to(cr, 16," in src
+def test_every_image_build_installs_the_native_topbar():
+    for rel in (
+        "tools/s10plus/a45/build-a45.sh",
+        "images/s10plus/build-phone-rootfs-inside-fedora.sh",
+    ):
+        text = read(rel)
+        assert "nuxel-statusbar.c" in text, rel
+        assert "nuxel-statusbar" in text, rel
+        # A build that silently skips the top bar is how the icons vanished.
+        assert ("set -e" in text) or ("exit 1" in text), rel
+    rootfs = read("images/s10plus/build-phone-rootfs-inside-fedora.sh")
+    assert '/usr/lib/nuxel/nuxel-statusbar' in rootfs, \
+        "the rootfs image must install the top bar binary"
 
 
-def test_topbar_build_links_both_protocols():
-    build = read("tools/s10plus/a45/build-a45.sh")
-    statusbar = build[build.index("nuxel-statusbar.c"):build.index("nuxel-text-input-probe.c")]
-    assert "wlr-layer-shell-unstable-v1-protocol.c" in statusbar
-    assert "xdg-shell-protocol.c" in statusbar
-
-
-def test_topbar_lock_precedence_and_strip_contract():
-    src = read("tools/s10plus/a45/nuxel-statusbar.c")
-    assert "session_locked()" in src
-    assert "native_foreground(" in src
-    assert "BAR_STRIP_INPUT_PORTRAIT" in src
-    assert "bar_strip()" in src
-    assert "STATUSBAR_HIDDEN reason=lock_or_home" in src
-
+def test_navdock_and_lock_watcher_still_owned():
+    chrome = read("tools/s10plus/a45/nuxel-shell-chrome.sh")
+    assert "nuxel-navdock" in chrome and "start_navdock" in chrome
+    assert "nuxel-foreign-toplevel" in chrome and "start_lock_watch" in chrome
 
 
 

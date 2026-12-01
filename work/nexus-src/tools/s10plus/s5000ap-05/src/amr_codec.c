@@ -1,0 +1,402 @@
+/* SPDX-License-Identifier: GPL-2.0-only
+ *
+ * amr_codec.c — AMR-NB/AMR-WB codec layer. See amr_codec.h.
+ *
+ * The opencore libraries are runtime dependencies on the device
+ * (libopencore-amrnb.so.0 / libopencore-amrwb.so.0). On the build host the
+ * production object is compiled with NUXEL_AMR_STUB when the development
+ * headers are absent, which keeps the exact framing/negotiation logic under
+ * test but makes encode/decode fail closed.
+ */
+#include "amr_codec.h"
+#include <stdlib.h>
+#include <string.h>
+
+#if !defined(NUXEL_AMR_STUB)
+#include <opencore-amrnb/interf_enc.h>
+#include <opencore-amrnb/interf_dec.h>
+#include <opencore-amrwb/dec_if.h>
+#endif
+#if defined(NUXEL_HAVE_AMRWBENC)
+#include <vo-amrwbenc/enc_if.h>
+#endif
+
+/* RFC 4867 4.4.1 (excluding the ToC octet). a+1 for even, a+2 for odd. */
+static const uint8_t nb_bytes[9] = { 13, 14, 16, 18, 20, 21, 27, 31, 6 };
+static const uint16_t nb_bits[9] = { 99, 103, 118, 134, 148, 159, 204, 244, 39 };
+static const uint8_t wb_octet[10] = { 18, 24, 33, 37, 41, 47, 51, 59, 61, 6 };
+static const uint8_t wb_bytes[10] = { 18, 24, 33, 37, 41, 47, 51, 59, 61, 6 };
+
+static bool test_codec_on;
+void nuxel_amr_install_test_codec(void) { test_codec_on = true; }
+bool nuxel_amr_test_codec_active(void) { return test_codec_on; }
+
+struct amr_enc {
+    enum amr_kind kind;
+#if !defined(NUXEL_AMR_STUB)
+    void *state;
+#endif
+    unsigned mode;
+};
+
+struct amr_dec {
+    enum amr_kind kind;
+#if !defined(NUXEL_AMR_STUB)
+    void *state;
+#endif
+};
+
+const char *amr_kind_name(enum amr_kind k)
+{
+    return k == AMR_KIND_WB ? "AMR-WB" : "AMR-NB";
+}
+
+bool amr_library_available(enum amr_kind kind)
+{
+#if defined(NUXEL_AMR_STUB)
+    (void)kind;
+    return false;
+#else
+    /* NB encode+decode and WB decode always present in a non-stub build.
+     * WB encode needs libvo-amrwbenc; report it truthfully so callers never
+     * advertise AMR-WB when the encoder is absent. */
+    if (kind == AMR_KIND_WB) {
+#if defined(NUXEL_HAVE_AMRWBENC)
+        return true;
+#else
+        return false;
+#endif
+    }
+    return true;
+#endif
+}
+
+size_t amr_enc_speech_bytes(enum amr_kind kind, unsigned mode)
+{
+    if (kind == AMR_KIND_NB) return mode <= AMR_NB_MODE_SID ? nb_bytes[mode] : 0;
+    return mode <= AMR_WB_MODE_SID ? wb_bytes[mode] : 0;
+}
+
+size_t amr_rfc4867_speech_octets(enum amr_kind kind, unsigned mode)
+{
+    /* Table 1 of RFC 4867 (octets, excluding the ToC octet). */
+    if (kind == AMR_KIND_NB) {
+        if (mode > AMR_NB_MODE_SID) return 0;
+        return mode == AMR_NB_MODE_SID ? nb_bytes[8] : (size_t)(nb_bits[mode] + 7u) / 8u;
+    }
+    return mode <= AMR_WB_MODE_SID ? wb_octet[mode] : 0;
+}
+
+uint8_t amr_rfc4867_toc(enum amr_kind kind, unsigned mode, bool quality)
+{
+    unsigned ft = mode;
+    unsigned p = 0;
+    if (kind == AMR_KIND_NB) {
+        if (mode > AMR_NB_MODE_SID) ft = 15;
+        p = (ft == AMR_NB_MODE_SID) ? 0 : 2;
+    } else {
+        if (mode > AMR_WB_MODE_SID) ft = 14;
+        p = (ft == AMR_WB_MODE_SID) ? 0 : (ft >= 7 ? 2 : 1);
+    }
+    return (uint8_t)((ft << 3) | (quality ? 0x04 : 0) | (p & 0x03));
+}
+
+bool amr_rfc4867_toc_parse(enum amr_kind kind, uint8_t toc, unsigned *mode,
+                           bool *quality, bool *have_quality)
+{
+    if (toc & 0x80) return false;            /* F bit must be 0 for a single ToC */
+    unsigned ft = (toc >> 3) & 0x0f;
+    if (quality) *quality = (toc & 0x04) != 0;
+    if (have_quality) *have_quality = true;
+    if (kind == AMR_KIND_NB) {
+        if (ft > AMR_NB_MODE_SID) return false;
+    } else {
+        if (ft > AMR_WB_MODE_SID) return false;
+    }
+    if (mode) *mode = ft;
+    return true;
+}
+
+bool amr_frame_to_payload(enum amr_kind kind, unsigned mode,
+                          const uint8_t *lib_frame, size_t lib_len,
+                          uint8_t *out, size_t cap, size_t *out_len)
+{
+    size_t need = amr_enc_speech_bytes(kind, mode);
+    size_t oct = amr_rfc4867_speech_octets(kind, mode);
+    if (!lib_frame || !out || !out_len || !need || !oct || lib_len < need || cap < oct) return false;
+    /* The codec libraries store the speech payload MSB-first (the first stored
+     * byte holds the 4-bit AMR header followed by the speech bits), which is
+     * exactly the RFC 4867 octet-aligned layout of one frame. The only
+     * difference is the length: storage is a+1/a+2 octets (4 padding bits),
+     * RFC 4867 is ceil((8*(a+1)-4)/8) octets. Copy the bytes and zero the
+     * padding bits of the final octet. */
+    /* opencore stores speech octet-aligned with the final octet's low bits
+     * zeroed; RFC 4867 pads with zero bits. A straight copy is exact. */
+    memset(out, 0, oct);
+    memcpy(out, lib_frame, oct < need ? oct : need);
+    *out_len = oct;
+    return true;
+}
+
+bool amr_payload_to_frame(enum amr_kind kind, unsigned mode,
+                          const uint8_t *payload, size_t payload_len,
+                          uint8_t *lib_frame, size_t cap, size_t *lib_len)
+{
+    size_t need = amr_enc_speech_bytes(kind, mode);
+    size_t oct = amr_rfc4867_speech_octets(kind, mode);
+    if (!payload || !lib_frame || !lib_len || !need || !oct || payload_len < oct || cap < need) return false;
+    memset(lib_frame, 0, need);
+    memcpy(lib_frame, payload, oct);
+    *lib_len = need;
+    return true;
+}
+
+bool amr_rtp_payload_build(enum amr_kind kind, unsigned mode,
+                           const uint8_t *const *frames, const uint16_t *lens,
+                           unsigned nframes, uint8_t cmr,
+                           uint8_t *out, size_t cap, size_t *out_len)
+{
+    if (!frames || !lens || !out || !out_len || nframes == 0 || nframes > AMR_MAX_FRAMES) return false;
+    if (mode > (kind == AMR_KIND_NB ? AMR_NB_MODE_SID : AMR_WB_MODE_SID)) return false;
+    size_t need = 1;
+    for (unsigned i = 0; i < nframes; i++) need += 1 + lens[i];
+    if (need > cap) return false;
+    size_t n = 0;
+    out[n++] = (uint8_t)(cmr & 0x0f);
+    for (unsigned i = 0; i < nframes; i++) {
+        uint8_t toc = amr_rfc4867_toc(kind, mode, true);
+        if (i + 1 < nframes) toc |= 0x80;          /* F=1: more frames follow */
+        out[n++] = toc;
+        memcpy(out + n, frames[i], lens[i]);
+        n += lens[i];
+    }
+    *out_len = n;
+    return true;
+}
+
+/* Parsing walks the same MSB-first ToC chain and validates each frame's length
+ * against its own FT. */
+bool amr_rtp_payload_parse(enum amr_kind kind,
+                           const uint8_t *payload, size_t len,
+                           struct amr_rtp_payload *p)
+{
+    if (!payload || !p || len < 1) return false;
+    memset(p, 0, sizeof *p);
+    size_t i = 0;
+    p->cmr = (uint8_t)(payload[i++] & 0x0f);
+    bool more = false;
+    do {
+        if (i >= len) return false;
+        uint8_t toc = payload[i++];
+        more = (toc & 0x80) != 0;
+        unsigned mode = 0;
+        if (!amr_rfc4867_toc_parse(kind, (uint8_t)(toc & 0x7f), &mode, NULL, NULL)) return false;
+        size_t oct = amr_rfc4867_speech_octets(kind, mode);
+        if (!oct || i + oct > len) return false;
+        if (p->frame_count >= AMR_MAX_FRAMES) return false;
+        p->toc[p->frame_count] = (uint8_t)(toc & 0x7f);
+        p->frame_mode[p->frame_count] = mode;
+        p->frame_len[p->frame_count] = (uint16_t)oct;
+        if (p->data_len + oct > sizeof p->data) return false;
+        memcpy(p->data + p->data_len, payload + i, oct);
+        p->data_len += oct;
+        p->frame_count++;
+        i += oct;
+    } while (more);
+    return p->frame_count > 0;
+}
+
+struct amr_enc *amr_enc_open(enum amr_kind kind, unsigned mode)
+{
+    unsigned max = kind == AMR_KIND_NB ? AMR_NB_MODE_SID : AMR_WB_MODE_SID;
+    if (mode > max) return NULL;
+    struct amr_enc *e = calloc(1, sizeof *e);
+    if (!e) return NULL;
+    e->kind = kind;
+    e->mode = mode;
+#if !defined(NUXEL_AMR_STUB)
+    if (kind == AMR_KIND_NB) {
+        e->state = Encoder_Interface_init(0);
+    } else {
+        /* opencore-amrwb ships a decoder only; the WB encoder is provided by
+         * libvo-amrwbenc on the device. When the build lacks it the encoder
+         * stays closed (WB is then not advertised) rather than faking audio. */
+#if defined(NUXEL_HAVE_AMRWBENC)
+        e->state = E_IF_init();
+#else
+        e->state = NULL;
+#endif
+    }
+    if (!e->state) { free(e); return NULL; }
+#else
+    if (!nuxel_amr_test_codec_active()) { free(e); return NULL; }
+#endif
+    return e;
+}
+
+void amr_enc_close(struct amr_enc *e)
+{
+    if (!e) return;
+#if !defined(NUXEL_AMR_STUB)
+    if (e->state && e->kind == AMR_KIND_NB)
+        Encoder_Interface_exit(e->state);
+#if defined(NUXEL_HAVE_AMRWBENC)
+    if (e->state && e->kind == AMR_KIND_WB)
+        E_IF_exit(e->state);
+#endif
+#endif
+    memset(e, 0, sizeof *e);
+    free(e);
+}
+
+void amr_enc_reset(struct amr_enc *e)
+{
+    if (!e) return;
+#if !defined(NUXEL_AMR_STUB)
+    if (e->kind == AMR_KIND_NB && e->state) {
+        Encoder_Interface_exit(e->state);
+        e->state = Encoder_Interface_init(0);
+    }
+#if defined(NUXEL_HAVE_AMRWBENC)
+    if (e->kind == AMR_KIND_WB && e->state) {
+        E_IF_exit(e->state);
+        e->state = E_IF_init();
+    }
+#endif
+#endif
+}
+
+unsigned amr_enc_mode(const struct amr_enc *e)
+{
+    return e ? e->mode : 0;
+}
+
+bool amr_enc_frame(struct amr_enc *e, const int16_t *pcm, uint8_t *out,
+                   size_t cap, size_t *out_len)
+{
+    if (!e || !pcm || !out || !out_len) return false;
+    size_t need = amr_enc_speech_bytes(e->kind, e->mode);
+    if (!need || cap < need) return false;
+    extern bool nuxel_amr_test_codec_active(void);
+    if (nuxel_amr_test_codec_active()) {
+        /* Transport-shape probe only: deterministic 20 ms signature. */
+        unsigned h = 0x811c9dc5u;
+        for (size_t i = 0; i < (e->kind == AMR_KIND_WB ? AMR_WB_SAMPLES : AMR_NB_SAMPLES); i++)
+            h = (h ^ (uint16_t)pcm[i]) * 16777619u;
+        memset(out, 0, need);
+        out[0] = (uint8_t)(h & 0xff);
+        out[1] = (uint8_t)((h >> 8) & 0xff);
+        out[2] = (uint8_t)((h >> 16) & 0xff);
+        for (size_t i = 3; i < need; i++) out[i] = (uint8_t)(h >> ((i % 4) * 8));
+        *out_len = need;
+        return true;
+    }
+#if !defined(NUXEL_AMR_STUB)
+    if (e->kind == AMR_KIND_NB && e->state) {
+        int n = Encoder_Interface_Encode(e->state, (enum Mode)e->mode, pcm, out, 0);
+        if (n <= 0) return false;
+        *out_len = (size_t)n;
+        return true;
+    }
+#if defined(NUXEL_HAVE_AMRWBENC)
+    if (e->kind == AMR_KIND_WB && e->state) {
+        int n = E_IF_encode(e->state, (int)e->mode, pcm, out, 0);
+        if (n <= 0) return false;
+        *out_len = (size_t)n;
+        return true;
+    }
+#endif
+#endif
+    (void)pcm;
+    return false;   /* fail closed: never emit a fake frame */
+}
+
+struct amr_dec *amr_dec_open(enum amr_kind kind)
+{
+    struct amr_dec *d = calloc(1, sizeof *d);
+    if (!d) return NULL;
+    d->kind = kind;
+#if !defined(NUXEL_AMR_STUB)
+    if (kind == AMR_KIND_NB)
+        d->state = Decoder_Interface_init();
+    else
+        d->state = D_IF_init();
+    if (!d->state) { free(d); return NULL; }
+#else
+    if (!nuxel_amr_test_codec_active()) { free(d); return NULL; }
+#endif
+    return d;
+}
+
+void amr_dec_close(struct amr_dec *d)
+{
+    if (!d) return;
+#if !defined(NUXEL_AMR_STUB)
+    if (d->state) {
+        if (d->kind == AMR_KIND_NB) Decoder_Interface_exit(d->state);
+        else D_IF_exit(d->state);
+    }
+#endif
+    memset(d, 0, sizeof *d);
+    free(d);
+}
+
+void amr_dec_reset(struct amr_dec *d)
+{
+    if (!d) return;
+#if !defined(NUXEL_AMR_STUB)
+    /* opencore exposes no decoder reset; re-create the decoder state. A fresh
+     * decoder is equivalent to a reset for the jitter buffer's purposes. */
+    if (d->state) {
+        if (d->kind == AMR_KIND_NB) {
+            Decoder_Interface_exit(d->state);
+            d->state = Decoder_Interface_init();
+        } else {
+            D_IF_exit(d->state);
+            d->state = D_IF_init();
+        }
+    }
+#endif
+}
+
+bool amr_dec_frame(struct amr_dec *d, const uint8_t *frame, size_t len,
+                   int16_t *pcm, size_t *samples)
+{
+    if (!d || !frame || !pcm || !samples) return false;
+    extern bool nuxel_amr_test_codec_active(void);
+    if (nuxel_amr_test_codec_active()) {
+        size_t want = d->kind == AMR_KIND_WB ? AMR_WB_SAMPLES : AMR_NB_SAMPLES;
+        unsigned h = (unsigned)frame[0];
+        if (len > 1) h |= (unsigned)frame[1] << 8;
+        if (len > 2) h |= (unsigned)frame[2] << 16;
+        for (size_t i = 0; i < want; i++)
+            pcm[i] = (int16_t)(((h >> (i & 3)) & 0xff) * 16 - 2048);
+        *samples = want;
+        return true;
+    }
+#if !defined(NUXEL_AMR_STUB)
+    size_t want = d->kind == AMR_KIND_NB ? AMR_NB_SAMPLES : AMR_WB_SAMPLES;
+    if (d->state) {
+        if (d->kind == AMR_KIND_NB)
+            Decoder_Interface_Decode(d->state, frame, pcm, 0);
+        else
+            D_IF_decode(d->state, frame, pcm, 0);
+        *samples = want;
+        return true;
+    }
+#endif
+    (void)len;
+    return false;
+}
+
+/* ---------------------------------------------------------------------------
+ * Host test codec hook.
+ *
+ * The production device links the native Opencore AMR libraries. On a build
+ * host without them (NUXEL_AMR_STUB) encode/decode fail closed so no test can
+ * mistake the stub for working audio. Tests that need a deterministic media
+ * path install this PCM-preserving test codec: it produces a legal RFC 4867
+ * AMR-NB 12.2 kbit/s-shaped frame from the input samples and reconstructs a
+ * tone from the frame, exercising every byte of the RTP path without claiming
+ * speech codec quality.
+ * ------------------------------------------------------------------------- */

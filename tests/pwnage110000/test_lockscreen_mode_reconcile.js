@@ -270,3 +270,46 @@ test('cold-boot status miss does not leave a pattern device on the PIN keypad', 
     'after the bridge answers, the keypad must yield to the pattern matrix');
   dom.window.close();
 });
+
+test('show() resolves the authoritative status (not undefined -> "mode=-")', async () => {
+  const dom = makeDom();
+  const w = dom.window;
+  const state = { locked: true, mode: 'pattern' };
+  installBridge(w, makeProvider(state));
+  loadScripts(w);
+
+  const auth = new w.NuxelLockscreenAuth({});
+  const st = await auth.show();
+  assert.ok(st && typeof st === 'object', 'show() must resolve a status object');
+  assert.strictEqual(st.mode, 'pattern');
+  assert.strictEqual(st.success, true);
+  dom.window.close();
+});
+
+test('a boot with NO revealed credential surface is repaired by the reconciler', async () => {
+  const dom = makeDom();
+  const w = dom.window;
+  const state = { locked: true, mode: 'pattern' };
+  installBridge(w, makeProvider(state));
+  loadScripts(w);
+
+  const ls = new w.NuxelLockscreen();
+  ls.show('boot');
+  await sleep(200);
+  // Reproduce the live dead-surface state: the lock is up, the provider says
+  // pattern, but nothing valid is revealed and a tap would not open the pad.
+  assert.strictEqual(ls.auth.effectiveMode, 'pattern', 'precondition: pattern painted');
+  ls.auth.effectiveMode = '';
+
+  // Tap-to-open must still reach the keypad/pattern (not silently do nothing).
+  const opened = ls.auth.openPanel();
+  assert.strictEqual(opened, true, 'openPanel must open the provider surface');
+  assert.strictEqual(ls.auth.effectiveMode, 'pattern');
+
+  // And if the mode is lost again, the reconciler re-arms the real surface.
+  ls.auth.effectiveMode = '';
+  await ls.auth.reconcileMode();
+  assert.strictEqual(ls.auth.effectiveMode, 'pattern',
+    'reconciler must re-arm the provider mode when no surface is revealed');
+  dom.window.close();
+});

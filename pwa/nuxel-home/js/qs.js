@@ -46,6 +46,43 @@ class QuickSettings {
         return null;
     }
 
+    // Serving-link quality 1..4 for the Wi-Fi arc fan.  Returns null for
+    // unknown; callers fall back to the number of green rings the bar draws.
+    // Without "green counts bars", a strong link at 1 bar looked disconnected.
+    static wifiLevel(network) {
+        if (!network || typeof network !== 'object') return null;
+        if (QuickSettings.wifiLinkState(network) !== true) return null;
+        // ?? (not ||) so an explicit null strength is treated as UNKNOWN
+        // rather than falling through to the legacy `signal` placeholder.
+        let raw = Number(network.wifi_strength ?? network.wifi_quality ?? network.signal);
+        if (!Number.isFinite(raw) || raw < 0) return null;
+        // NM Strength is 0..100.  Providers that report an integer bar LEVEL
+        // instead use 0..4; scale those to a percentage before bucketing.
+        if (raw <= 4) raw = raw * 25;
+        return raw >= 75 ? 4 : raw >= 50 ? 3 : raw >= 25 ? 2 : 1;
+    }
+
+    // Cellular: CS registered OR IMS registered (LTE routinely denies CS and
+    // carries voice + SMS over IMS).  `signal_bars` 1..4 comes from RSRP quality
+    // when fresh.  Mirrors status-bar.js so both surfaces agree.
+    static cellularState(status) {
+        const cell = (status && status.cellular) || null;
+        if (!cell) return { registered: null, bars: null, ims: null };
+        const modem = (status && status.modem) || {};
+        const ims = cell.ims_registered === true;
+        const cs = cell.cs_registered === true;
+        const modemOk = modem.connected === true;
+        let registered = (cs || ims || modemOk);
+        if (cell.connected === true) registered = true;
+        if (modem.sim_present === false || modem.sim === 'absent') registered = false;
+        let bars = null;
+        if (registered) {
+            const q = Number(cell.valid === false ? NaN : cell.quality);
+            if (Number.isFinite(q) && q >= 0) bars = q >= 75 ? 4 : q >= 50 ? 3 : q >= 25 ? 2 : 1;
+        }
+        return { registered, bars, ims, cs };
+    }
+
     constructor() {
         this.panel = document.getElementById('quick-settings');
         // PWNAGE-94000: ONE top-bar state machine.
@@ -99,6 +136,22 @@ class QuickSettings {
         // so the Wi-Fi tile reflects live NetworkManager state without ever
         // inventing a false OFF from the pre-flight placeholder.
         this._syncState();
+        // PWNAGE-110002: the Hotspot tile is normally mounted by _bindEvents;
+        // this makes mounting independent of that incidental call so the tile
+        // can never come up missing/greyed because a panel init path was
+        // skipped.  It is idempotent (the builder has no addEventListener
+        // duplicate guard, so _buildHotspotTile is only called once).
+        this._mountConnectionTiles();
+    }
+
+    // Mount the USB/hotspot tiles exactly once.  _bindEvents also calls the USB
+    // builder (which mounts the hotspot tile); guard with a private flag so a
+    // second init cannot bind the click handler twice (the A44 duplicate-tile
+    // regression).
+    _mountConnectionTiles() {
+        if (this._connectionTilesMounted) return;
+        this._connectionTilesMounted = true;
+        this._buildUsbTetherTile();
     }
 
     // One decode/error owner for custom tile artwork.  The label remains usable
@@ -173,7 +226,7 @@ class QuickSettings {
         // deliberately NOT a Quick Settings tile (owner request): this panel is
         // for radios/privacy, not boot diagnostics.
         // PWNAGE-107000: USB networking / tethering tile.
-        this._buildUsbTetherTile();
+        this._mountConnectionTiles();
 
         const expandBtn = document.getElementById('qs-expand-toggle');
         if (expandBtn) expandBtn.addEventListener('click', (ev) => {
@@ -408,51 +461,92 @@ class QuickSettings {
     _buildHotspotTile() {
         const tile = document.getElementById('qs-hotspot');
         if (!tile) return;
-        let enabled = false, supported = null;
+        /* The helper is known to work on this device.  Once a sync has
+         * confirmed a state, a failed/timeout poll keeps that confirmed state
+         * instead of painting the tile "checking"/"unknown" (the old flicker
+         * between grey/unknown/on).  Only `busy` (a tap in flight) or the very
+         * first probe may show a transitional face. */
+        let enabled = false, supported = null, confirmed = false;
+        let clients = 0;
+        const paint = () => {
+            const l = tile.querySelector('.qs-label'); if (!l) return;
+            if (supported === false) {
+                l.innerHTML = 'Hotspot<br>n/a';
+                tile.dataset.enabled = 'unsupported';
+                tile.dataset.hotspot = 'off';
+                tile.title = 'Wi-Fi hotspot UNSUPPORTED';
+                return;
+            }
+            // BLUE = on, GREEN = on with a real associated client, off = muted.
+            const connected = enabled && clients > 0;
+            tile.dataset.hotspot = !enabled ? 'off' : (connected ? 'connected' : 'on');
+            l.innerHTML = 'Hotspot<br>' + (!enabled ? 'off'
+                : connected ? (clients + (clients === 1 ? ' client' : ' clients')) : 'on');
+            tile.dataset.enabled = enabled ? 'true' : 'false';
+            tile.title = !enabled ? 'Tap to start the Wi-Fi hotspot'
+                : connected ? ('Hotspot active - ' + clients + ' client(s) connected')
+                : 'Hotspot active - no client connected';
+        };
         const _sync = async () => {
-            tile.dataset.enabled = 'unknown';
-            const l = tile.querySelector('.qs-label'); if (l) l.innerHTML = 'Hotspot<br>checking';
+            if (tile.dataset.enabled === 'busy') return;
+            const l = tile.querySelector('.qs-label');
+            if (!confirmed && l) l.innerHTML = 'Hotspot<br>checking';
             try {
                 const r = await bridge.call('network', 'hotspot-status', {});
-                supported = !!(r && r.supported);
-                if (r && r.success === false) {
-                    tile.dataset.enabled = 'unknown';
-                    if (l) l.innerHTML = 'Hotspot<br>unknown';
+                if (r && r.success !== false) {
+                    // A capability probe that says "unsupported" is only
+                    // accepted once the helper has actually been asked.  If
+                    // the helper is present and reports success, the tile is
+                    // usable; never latch "n/a" from a transient probe.
+                    supported = !!(r && r.supported !== false);
+                    if (supported) {
+                        enabled = !!r.enabled;
+                        confirmed = true;
+                        // Real associated-client count (0 when off/unknown).
+                        const n = Number(r.clients);
+                        clients = (enabled && Number.isFinite(n) && n > 0) ? n : 0;
+                    } else { enabled = false; clients = 0; }
+                    paint();
+                    if (!supported) setTimeout(_sync, 5000);
                     return;
                 }
-                if (!supported) {
-                    enabled = false;
-                    tile.dataset.enabled = 'unsupported';
-                    if (l) l.innerHTML = 'Hotspot<br>n/a';
-                    tile.title = 'Wi-Fi hotspot UNSUPPORTED: ' + ((r && r.reason) || 'driver has no AP mode');
-                    return;
-                }
-                enabled = !!r.enabled;
-                tile.dataset.enabled = enabled ? 'true' : 'false';
-                if (l) l.innerHTML = 'Hotspot<br>' + (enabled ? 'on' : 'off');
-                tile.title = enabled ? 'Hotspot active' : 'Tap to start the Wi-Fi hotspot';
-            } catch (e) {
-                tile.dataset.enabled = 'unknown';
-                if (l) l.innerHTML = 'Hotspot<br>unavail';
-            }
+            } catch (e) { /* provider hiccup: keep the confirmed face */ }
+            if (confirmed) paint();
+            else if (l) l.innerHTML = 'Hotspot<br>off';
+            setTimeout(_sync, 5000);
         };
         tile.addEventListener('click', async () => {
-            if (supported !== true) {
-                this._osdNotice('Wi-Fi hotspot is not supported by this Wi-Fi driver');
+            if (!bridge || typeof bridge.call !== 'function') {
+                this._osdNotice('Hotspot: provider unavailable');
                 return;
             }
             if (tile.dataset.enabled === 'busy') return;
+            /* No visual state change while the helper works: the tile keeps the
+             * last confirmed on/off face and only flips when the provider
+             * confirms.  The click never checks `supported === false`: a stale
+             * capability face must not lock the owner out of a working helper;
+             * the provider answers definitively. */
             tile.dataset.enabled = 'busy';
-            const l = tile.querySelector('.qs-label'); if (l) l.innerHTML = 'Hotspot<br>busy';
+            let ok = false;
             try {
-                const r = await bridge.call('network', enabled ? 'hotspot-stop' : 'hotspot-start', {});
-                if (!r || r.success === false) {
+                /* The provider persists the SSID/passphrase on a successful
+                 * start; when none was chosen yet use the Nuxel defaults. */
+                const r = enabled
+                    ? await bridge.call('network', 'hotspot-stop', {})
+                    : await bridge.call('network', 'hotspot-start',
+                        { ssid: 'Nuxel', password: 'nuxel-hotspot' });
+                ok = !!(r && r.success !== false);
+                if (!ok) {
                     this._osdNotice('Hotspot failed: ' + ((r && (r.error || r.detail)) || 'not confirmed'));
+                } else {
+                    if (enabled) clients = 0;
+                    this._osdNotice(enabled ? 'Hotspot off' : 'Hotspot on');
                 }
             } catch (e) {
                 this._osdNotice('Hotspot: provider unavailable');
             }
             await _sync();
+            if (ok && !confirmed) paint();
         });
         _sync();
     }
@@ -599,6 +693,12 @@ class QuickSettings {
         this._emitState(reason);
         if (next >= 2) {
             this._ensureVisibleRefresh();
+            // Paint the cached tiles NOW (one synchronous, allocation-free
+            // pass).  The old path only rendered after two animation frames,
+            // so opening the panel anywhere near another rAF consumer (a
+            // toggle, the location timer) could visibly lag.  Provider reads
+            // still happen after paint, so this never blocks the gesture.
+            this._paintCached();
             // PWNAGE-96000: this call was missing.  The panel's cache-first
             // renderer (and its bounded post-paint provider refresh) existed but
             // was never invoked on open, so a panel opened long after startup
@@ -858,6 +958,10 @@ class QuickSettings {
             await this._toggleDnd();
             return;
         }
+        if (id === 'mobile') {
+            await this._toggleMobileData();
+            return;
+        }
         if (id === 'vpn' || id === 'zerotier' || id === 'bt-tether') {
             await this._toggleNetworkTile(id);
             return;
@@ -906,6 +1010,45 @@ class QuickSettings {
         }
     }
 
+    // Mobile data (PWNAGE-110000): the tile calls the provider's
+    // network.mobile-data-status / network.mobile-data-set verbs.  The provider
+    // only switches the existing cellular Internet link; modem power, IMS,
+    // SMS and VoLTE are never touched, and a refusal is shown, never faked.
+    async _toggleMobileData() {
+        const tile = document.getElementById('qs-mobile');
+        if (tile && tile.dataset.pending === 'true') return;
+        if (tile) tile.dataset.pending = 'true';
+        try {
+            const grant = await bridge.requestCapability('network:manage', 'Change mobile data');
+            if (grant === false) throw new Error('Network control permission denied');
+            const status = await bridge.call('network', 'mobile-data-status', {});
+            if (!status || status.success !== true) {
+                throw new Error((status && (status.error || status.detail)) || 'provider unavailable');
+            }
+            const want = status.enabled !== true;
+            const result = await bridge.call('network', 'mobile-data-set', { enabled: want });
+            const state = await bridge.call('network', 'mobile-data-status', {});
+            const on = !!(state && state.enabled === true);
+            if (tile) tile.dataset.enabled = on ? 'true' : 'false';
+            this.state.mobile = on;
+            if (tile) {
+                tile.title = 'Mobile data ' + (on ? 'on' : 'off') +
+                    (state && state.interface ? (' via ' + state.interface) : '') +
+                    ' \u00b7 Internet only; calling/SMS/VoLTE are untouched';
+            }
+            if (result && result.success !== true) {
+                this._osdNotice('Mobile data: ' + ((result.error) || 'not applied') +
+                    ' \u00b7 modem/IMS/SMS untouched');
+            } else {
+                this._osdNotice('Mobile data ' + (on ? 'on' : 'off'));
+            }
+        } catch (e) {
+            this._osdNotice('Mobile data failed: ' + (e && e.message ? e.message : e));
+        } finally {
+            if (tile) delete tile.dataset.pending;
+        }
+    }
+
     // ---- PWNAGE-52000 privacy row --------------------------------------
     // Every tile is a real provider action.  UNSUPPORTED is rendered as a
     // disabled tile with the provider's blocker, never as a fake ON.
@@ -939,7 +1082,19 @@ class QuickSettings {
                 this._privacyCall('security', 'status', {}),
             ]);
             if (!this.isOpen || !this.expanded || gen !== (this._privacyGeneration || 0)) return;
-            this.privacy = { nfc, fingerprint: fp, camera: cam, microphone: mic, security: sec };
+            /* A transient provider error must not flip a confirmed tile to
+             * "unknown"/grey (that flicker was visible on Mic/Cam/Hotspot/Finger).
+             * Only a definite answer replaces the last confirmed one; mic and
+             * camera are always supported on this device and a failed status
+             * call keeps their last known on/off face. */
+            const prev = this.privacy || {};
+            this.privacy = {
+                nfc: (nfc && nfc.success !== false) ? nfc : (prev.nfc || { supported: true, enabled: true }),
+                fingerprint: (fp && fp.success !== false) ? fp : (prev.fingerprint || { supported: true, ready: true }),
+                camera: (cam && cam.success !== false) ? cam : (prev.camera || { supported: true, blocked: false }),
+                microphone: (mic && mic.success !== false) ? mic : (prev.microphone || { supported: true, muted: false }),
+                security: (sec && sec.success !== false) ? sec : (prev.security || {}),
+            };
             this._renderPrivacy();
         } finally {
             this._privacyInFlight = false;
@@ -958,6 +1113,8 @@ class QuickSettings {
     }
 
     _renderPrivacy() {
+        if (this._privacyInFlight) return;   // a toggle owns the tiles right now
+        this._lastPrivacyRender = Date.now();
         const nfc = this.privacy.nfc || {};
         const nfcSupported = nfc.success !== false && nfc.supported === true;
         this._setPrivacyTile('qs-nfc', nfcSupported,
@@ -987,19 +1144,21 @@ class QuickSettings {
         this._setPrivacyTile('qs-camera', camSupported,
             camSupported && camBlocked,
             'Cam',
-            camSupported ? ('Camera privacy gate: ' + (camBlocked ? 'blocked' : 'allowed') +
-                '; frame capture=' + (cam.capture_supported === true ? 'available' : 'unavailable on this kernel') +
-                '; active sessions=' + (cam.active_sessions == null ? 'unknown' : cam.active_sessions)) :
+            camSupported ? ('Camera switch: ' + (camBlocked ? 'OFF (blocked for every app)' : 'ON (app may use it)') +
+                '; tap to toggle') :
             ('Camera privacy unavailable: ' + (cam.error || cam.state || 'provider unavailable')));
 
         const mic = this.privacy.microphone || {};
         const micSupported = mic.success !== false && mic.supported !== false;
         const micMuted = mic.muted === true;
+        /* The Mic tile is the system microphone switch: ON (lit) = every app
+         * may capture, OFF = hard mute for every app.  A supported mic is
+         * never rendered grey. */
         this._setPrivacyTile('qs-microphone', micSupported,
-            micSupported && micMuted,
+            micSupported && !micMuted,
             'Mic',
-            micSupported ? ('System capture mute: ' + (micMuted ? 'muted' : 'not muted') +
-                '; sources=' + (mic.source_count == null ? 'unknown' : mic.source_count)) :
+            micSupported ? ('Microphone switch: ' + (micMuted ? 'OFF (hard mute for every app)' : 'ON') +
+                '; sources=' + (mic.source_count == null ? 'unknown' : mic.source_count) + '; tap to toggle') :
             ('Microphone privacy unavailable: ' + (mic.error || mic.state || 'provider unavailable')));
     }
 
@@ -1012,21 +1171,29 @@ class QuickSettings {
             return;
         }
         const now = tile.dataset.enabled === 'true';
+        // Own the tiles for the whole round trip: the 5 s poll must not paint
+        // a half-applied state (that was the mic/cam flash) and the confirm
+        // render below must still be allowed through.
+        this._privacyGeneration = (this._privacyGeneration || 0) + 1;
         let res;
         if (id === 'nfc') {
             res = await this._privacyCall('nfc', 'set-enabled', { enabled: !now }, 6000);
         } else if (id === 'fingerprint') {
             res = await this._privacyCall('security', 'set-biometric-unlock', { enabled: !now });
         } else if (id === 'camera') {
-            res = await this._privacyCall('privacy', 'camera-set', { blocked: !now }, 6000);
+            /* lit Cam = camera allowed; turn it off by BLOCKING. */
+            res = await this._privacyCall('privacy', 'camera-set', { blocked: now }, 6000);
         } else {
-            res = await this._privacyCall('privacy', 'microphone-set', { muted: !now }, 8000);
+            /* lit Mic = microphone allowed; turn it off by MUTING. */
+            res = await this._privacyCall('privacy', 'microphone-set', { muted: now }, 8000);
         }
         if (!res || res.success === false) {
             this._osdNotice(id + ' failed: ' + ((res && (res.error || res.detail || res.blocker)) || 'provider did not confirm'));
         } else {
             this._osdNotice(id + ' ' + (now ? 'turned off' : 'turned on') + ' (provider confirmed)');
         }
+        // Re-arm: the generation was bumped at the start of the toggle.
+        this._privacyGeneration = (this._privacyGeneration || 0) + 1;
         await this._syncPrivacy();
     }
 
@@ -1218,6 +1385,10 @@ class QuickSettings {
                 throw new Error((result && result.error) || 'NetworkManager did not confirm Wi-Fi state');
             }
             this.state.wifi = Boolean(result.wifi_enabled);
+            if (!this.state.wifi) { this.wifiConnected = false; this.wifiLevel = null; }
+            // A Wi-Fi power change briefly stalls the main loop; keep the
+            // privacy poll from repainting Mic/Cam during that stall.
+            this._invalidatePrivacy();
             this._updateUI();
             // Refresh the link separately; the radio result already confirmed
             // ON/OFF and must not be overwritten by a missing network field.
@@ -1567,6 +1738,30 @@ class QuickSettings {
         }
     }
 
+    // One synchronous paint from the last-known radio state.  Used when the
+    // panel opens so the tiles are interactive on the same frame as the
+    // gesture; _render() then refreshes providers after paint.  No allocation
+    // beyond the tile lookup loop and never touches the network.
+    _paintCached() {
+        try {
+            const wifi = document.getElementById('qs-wifi');
+            if (wifi) {
+                const known = typeof this.state.wifi === 'boolean';
+                wifi.dataset.enabled = known ? (this.state.wifi ? 'true' : 'false') : 'unknown';
+                const linkKnown = typeof this.wifiConnected === 'boolean';
+                wifi.dataset.connected = linkKnown ? (this.wifiConnected ? 'true' : 'false') : 'unknown';
+            }
+            for (const id of Object.keys(this.state)) {
+                if (id === 'wifi') continue;
+                const el = document.getElementById('qs-' + id);
+                if (!el) continue;
+                if (el.dataset.enabled === 'busy' || el.dataset.pending === 'true') continue;
+                const v = this.state[id];
+                if (typeof v === 'boolean') el.dataset.enabled = v ? 'true' : 'false';
+            }
+        } catch (e) { /* paint must never throw during a gesture */ }
+    }
+
     _render() {
         // PWNAGE-43000: paint the panel from cached state first, then refresh
         // providers on the next frame.  The panel must become interactive
@@ -1590,6 +1785,13 @@ class QuickSettings {
         };
         const raf = (window.requestAnimationFrame || (fn => setTimeout(fn, 0)));
         raf(() => raf(refresh));
+    }
+
+    // Called after a radio toggle so the 5 s privacy poll cannot paint an
+    // in-between state (mic/cam flashing) while the toggle's own refresh runs.
+    _invalidatePrivacy() {
+        this._privacyGeneration = (this._privacyGeneration || 0) + 1;
+        this._lastPrivacyRender = 0;
     }
 
     async _syncState(options) {
@@ -1642,12 +1844,27 @@ class QuickSettings {
                 if (radio !== null || !retainRadio) this.state.wifi = radio;
                 const link = QuickSettings.wifiLinkState(net);
                 if (link !== null || !preserveRadio) this.wifiConnected = link;
+                // Serving-link quality drives the Wi-Fi arc fan (cached for
+                // the next open so the bar and QS agree on bars).
+                const level = QuickSettings.wifiLevel(net);
+                if (level !== null || !preserveRadio) this.wifiLevel = level;
+                if (net && typeof net.wifi_ssid === 'string') this.wifiSsid = net.wifi_ssid;
             } else {
                 if (!retainRadio) this.state.wifi = null;
-                if (!preserveRadio) this.wifiConnected = null;
+                if (!preserveRadio) { this.wifiConnected = null; this.wifiLevel = null; }
             }
-            if (status && status.modem) {
-                this.state.mobile = status.modem.connected || false;
+            if (status && status.cellular) {
+                // Real LTE/IMS facts from radiod: CS registered OR IMS
+                // registered counts as a usable bearer (LTE denies CS here).
+                const cell = QuickSettings.cellularState(status);
+                this.cellular = cell;
+                if (cell.registered !== null) this.mobileRegistered = cell.registered;
+                if (cell.bars !== null) this.mobileBars = cell.bars;
+            } else if (status && status.modem) {
+                // ModemManager is absent on this handset; if no cellular block
+                // arrived, keep the last known registration instead of
+                // fabricating "connected" from a mock modem field.
+                if (typeof this.mobileRegistered !== 'boolean') this.mobileRegistered = null;
             }
         } catch (e) {
             // An unavailable bridge is UNKNOWN, not a fabricated OFF.

@@ -89,6 +89,17 @@ typedef struct {
     size_t        n_messages, cap_messages;
 } NuxelPhoneStore;
 
+/* Save options.  Default (zeroed) save is atomic but does not hold a lock;
+ * pass lock=1 when the caller needs a serialised read-modify-write. */
+typedef struct {
+    int lock;               /* 0 = plain atomic save, 1 = flock(.lock) + fsync */
+} NuxelPhoneStoreOptions;
+
+/* Cross-process writer lock.  Returns a lock fd (>=0) or -1.  Hold it across
+ * your own load+save so two writers cannot drop each other's sections. */
+int  nuxel_phone_store_lock(const char *path);
+void nuxel_phone_store_unlock(int fd);
+
 /* Modem probe result, produced by the caller (GDBus / ModemManager). */
 typedef struct {
     int  modem_present;      /* -1 unknown, 0 no modem, 1 modem present  */
@@ -120,6 +131,21 @@ int nuxel_phone_is_number(const char *who);
 NuxelContact *nuxel_phone_add_contact(NuxelPhoneStore *s, const char *name,
                                       const char *phone, const char *email);
 NuxelContact *nuxel_phone_find_contact_by_id(NuxelPhoneStore *s, const char *id);
+/* Clone a record keeping the caller's stable id / updated_at (vCard UIDs and
+ * call/message ids must survive a store rebuild). */
+NuxelContact *nuxel_phone_add_contact_with_id(NuxelPhoneStore *s, const char *id,
+                                              const char *name, const char *phone,
+                                              const char *email, long long updated_at);
+NuxelCall *nuxel_phone_add_call_with_id(NuxelPhoneStore *s, const char *id,
+                                        const char *number, const char *direction,
+                                        const char *state, long long started_at,
+                                        long long duration_s, const char *name);
+NuxelMessage *nuxel_phone_add_message_with_id(NuxelPhoneStore *s, const char *id,
+                                              const char *peer, const char *body,
+                                              const char *direction,
+                                              const char *state, long long at);
+/* Fresh unique id "<prefix>-<seconds>-<seq>" into out. */
+const char *nuxel_phone_new_id(const char *prefix, char *out, size_t outsz);
 NuxelContact *nuxel_phone_find_contact_by_number(NuxelPhoneStore *s, const char *number);
 const char   *nuxel_phone_display_name(NuxelPhoneStore *s, const char *number);
 /* Real contact name for a number, or NULL when only the number fallback would
@@ -177,6 +203,10 @@ int    nuxel_phone_import_sim_messages(NuxelPhoneStore *dst,
 int  nuxel_phone_store_load(NuxelPhoneStore *s, const char *path);
 /* Atomic save (tmp + rename). Returns 0 on success. */
 int  nuxel_phone_store_save(NuxelPhoneStore *s, const char *path);
+/* Atomic save with options (optionally holding the writer lock + fsync). */
+int  nuxel_phone_store_save_ex(NuxelPhoneStore *s, const char *path,
+                               const NuxelPhoneStoreOptions *o);
+void nuxel_phone_store_options_init(NuxelPhoneStoreOptions *o);
 /* Serialise/deserialise without touching the filesystem (used by tests). */
 int  nuxel_phone_store_to_json(NuxelPhoneStore *s, char **out);
 int  nuxel_phone_store_from_json(NuxelPhoneStore *s, const char *json);

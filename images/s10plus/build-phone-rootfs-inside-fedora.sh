@@ -233,16 +233,24 @@ gcc $CFLAGS_COMMON -I "$B/a45" $(pkg-config --cflags wayland-client) \
     -o "$B/nuxel-navdock" "$B/a45/nuxel-navdock.c" \
     "$B/wlr-layer-shell-unstable-v1-protocol.c" "$B/xdg-shell-protocol.c" \
     $(pkg-config --libs wayland-client)
-gcc $CFLAGS_COMMON $(pkg-config --cflags wayland-client cairo pangocairo) \
-    -o "$B/nuxel-statusbar" /nuxel/tools/s10plus/a45/nuxel-statusbar.c \
-    "$B/wlr-layer-shell-unstable-v1-protocol.c" "$B/xdg-shell-protocol.c" \
-    $(pkg-config --libs wayland-client cairo pangocairo)
 # Native OSD survives a fullscreen native toplevel.  Reads the same
 # /usr/share/nuxel/runtime/osd.json the PWA OSD used.
 gcc $CFLAGS_COMMON $(pkg-config --cflags wayland-client cairo pangocairo) \
     -o "$B/nuxel-osd" /nuxel/tools/s10plus/a45/nuxel-osd.c \
     "$B/wlr-layer-shell-unstable-v1-protocol.c" "$B/xdg-shell-protocol.c" \
     $(pkg-config --libs wayland-client cairo pangocairo)
+# PWNAGE-110001: persistent native TOP BAR (clock + Wi-Fi arcs + cellular bars
+# + battery).  It is the only top surface over native apps and is installed by
+# every image build, never silently skipped (a missing statusbar binary was how
+# the top-bar icons disappeared).
+gcc $CFLAGS_COMMON -I "$B/a45" $(pkg-config --cflags wayland-client cairo pangocairo pango) \
+    -o "$B/nuxel-statusbar" "$B/a45/nuxel-statusbar.c" \
+    "$B/wlr-layer-shell-unstable-v1-protocol.c" "$B/xdg-shell-protocol.c" \
+    $(pkg-config --libs wayland-client cairo pangocairo pango) -lm
+if [ ! -x "$B/nuxel-statusbar" ]; then
+  echo "ERROR: nuxel-statusbar (top bar) failed to build" >&2
+  exit 1
+fi
 gcc $CFLAGS_COMMON -o "$B/nuxel-foreign-toplevel" /nuxel/tools/s10plus/a59/nuxel-foreign-toplevel.c -ldl
 
 # PWNAGE-50000 graphics probes.  They are diagnostics only and are built when
@@ -300,14 +308,14 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror -o "$B/nuxel-metricsd" \
 
 for _b in nuxel-wl-fb nuxel-wl-snapshot nuxel-screenshot nuxel-pwa-host \
           nuxel-button-manager nuxel-soundctl libnuxel-libinput-path.so \
-          nuxel-metricsd nuxel-navdock nuxel-statusbar nuxel-osd \
+          nuxel-metricsd nuxel-navdock nuxel-osd \
           nuxel-foreign-toplevel; do
   file "$B/$_b" | grep -q 'ARM aarch64' || { echo "ERROR: $_b is not aarch64" >&2; exit 1; }
 done
 sha256sum "$B"/nuxel-wl-fb "$B"/nuxel-wl-snapshot "$B"/nuxel-screenshot "$B"/nuxel-pwa-host \
           "$B"/nuxel-button-manager "$B"/nuxel-soundctl \
           "$B"/libnuxel-libinput-path.so "$B"/nuxel-metricsd "$B"/nuxel-navdock \
-          "$B"/nuxel-statusbar "$B"/nuxel-osd "$B"/nuxel-foreign-toplevel \
+          "$B"/nuxel-osd "$B"/nuxel-foreign-toplevel \
   | tee /tmp/nuxel-current-userspace.sha256
 
 # Keep Nuxel's native phone-specific bits; do not import the G7 Power staging.
@@ -753,11 +761,8 @@ for _desk in org.mozilla.firefox org.videolan.VLC org.signal.Signal com.stremio.
   install -m 0644 "/nuxel/shell/config/$_desk.desktop" "$STAGE/usr/share/applications/$_desk.desktop"
 done
 install -m 0755 "$B/nuxel-navdock"            "$STAGE/usr/lib/nuxel/nuxel-navdock"
-# PWNAGE-62000: the native top bar is now part of the real shell.  It hides on
-# Home and while locked, and is shown only over a non-Home native/Flatpak
-# toplevel, so it never duplicates Home's DOM bar.
-install -m 0755 "$B/nuxel-statusbar"          "$STAGE/usr/lib/nuxel/nuxel-statusbar"
 install -m 0755 "$B/nuxel-osd"                "$STAGE/usr/lib/nuxel/nuxel-osd"
+install -m 0755 "$B/nuxel-statusbar"          "$STAGE/usr/lib/nuxel/nuxel-statusbar"
 install -m 0755 "$B/nuxel-foreign-toplevel"   "$STAGE/usr/lib/nuxel/nuxel-foreign-toplevel"
 install -m 0755 /nuxel/tools/s10plus/a45/nuxel-shell-chrome.sh "$STAGE/usr/lib/nuxel/nuxel-shell-chrome.sh"
 install -m 0755 /nuxel/tools/s10plus/a45/nuxel-security-lock-rpc "$STAGE/usr/lib/nuxel/nuxel-security-lock-rpc"

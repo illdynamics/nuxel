@@ -16,6 +16,8 @@
 #include <time.h>
 #include <glib.h>
 #include <gio/gio.h>
+#include <fcntl.h>
+#include <unistd.h>
 /* Shared phone data model (contacts/call log/messages) used by nuxel-dialer,
  * nuxel-contacts and nuxel-messages.  Dependency-free C11: see
  * nuxel-phone-data/README.md and nuxel-phone-data/run-tests.sh. */
@@ -76,6 +78,7 @@ typedef struct {
 
 static void save_contacts(NuxelContacts *app);
 static void load_contacts(NuxelContacts *app);
+static NuxelPhoneStore app_disk_snapshot;   /* disk copy from the last load/save */
 static void on_vcard_chosen(GObject *source, GAsyncResult *res, gpointer user_data);
 static void on_import_vcard_clicked(GtkWidget *btn, gpointer user_data);
 static void on_export_vcard_clicked(GtkWidget *btn, gpointer user_data);
@@ -123,6 +126,19 @@ contact_free(gpointer data)
 }
 
 /* ============================================================
+ * GtkRevealer shells
+ * ============================================================ */
+/* ============================================================
+ * ONE top bar
+ *
+ * The device has exactly ONE top bar: the desktop / Home shell bar (the DOM
+ * status bar and its native layer-shell presentation over fullscreen apps).
+ * A native app must never paint a second clock/Wi-Fi/cellular strip of its
+ * own -- the owner explicitly does not want that duplicate.  This app only
+ * renders its page header (title + actions); the shell owns the chrome.
+ * ============================================================ */
+
+/* ============================================================
  * Data persistence
  * ============================================================ */
 
@@ -131,7 +147,10 @@ contacts_status(NuxelContacts *app, const gchar *text)
 {
     if (app->status_label)
         gtk_label_set_text(GTK_LABEL(app->status_label), text ? text : "");
-    g_message("[Contacts] %s", text ? text : "");
+    /* Status text is shown in the UI; mirroring every change to the journal
+     * was debug tracing (one line per store refresh).  Opt in to keep it. */
+    if (getenv("NUXEL_CONTACTS_TRACE"))
+        g_message("[Contacts] %s", text ? text : "");
 }
 
 /* load_contacts() reads the shared store into the UI model.  It does NOT clear
@@ -149,10 +168,24 @@ contacts_model_reset(NuxelContacts *app)
 
 /* Copy the UI model into the shared store and flush it atomically.
  *
- * This is the fix for the A32 defect where save_contacts() built a JSON tree and
- * never wrote it to the file: contacts were silently lost on exit.  The write now
- * goes through nuxel_phone_store_save(), which writes <path>.tmp and renames, so
- * a crash cannot leave a half-written address book. */
+ * The shared store also holds the Dialer's call log and Messages' SIM mirror;
+ * rebuilding it from the contact list alone silently dropped those sections
+ * (and any update another app wrote in the meantime).  This is now a locked,
+ * conservative read-modify-write:
+ *   - calls/messages are ALWAYS preserved verbatim;
+ *   - a record is removed only when its id was deleted from the model in THIS
+ *     session; a record another app added concurrently is kept;
+ *   - ids, updated_at and avatar colours survive an ordinary save;
+ *   - each edit bumps updated_at so a concurrent writer's stale copy of that
+ *     record cannot win. */
+static gboolean
+contact_in_id_list(const gchar *const *ids, guint n_ids, const gchar *id)
+{
+    for (guint i = 0; i < n_ids; i++)
+        if (g_strcmp0(ids[i], id) == 0) return TRUE;
+    return FALSE;
+}
+
 static void
 save_contacts(NuxelContacts *app)
 {
@@ -161,23 +194,89 @@ save_contacts(NuxelContacts *app)
         return;
     }
 
+    int lockfd = nuxel_phone_store_lock(app->store_path);
+    if (lockfd < 0) {
+        contacts_status(app, "Address book is busy; nothing was written. Try again.");
+        return;
+    }
+
+    GHashTable *deleted = (GHashTable *)g_object_get_data(G_OBJECT(app->window),
+                                                           "deleted-contact-ids");
+    NuxelPhoneStore disk;
+    nuxel_phone_store_init(&disk);
+    if (nuxel_phone_store_load(&disk, app->store_path) < 0) {
+        /* Unparseable store: do not overwrite it with a lossy rebuild. */
+        nuxel_phone_store_free(&disk);
+        nuxel_phone_store_unlock(lockfd);
+        contacts_status(app, "The stored address book could not be parsed; refusing to overwrite it.");
+        return;
+    }
+
     nuxel_phone_store_free(&app->store);
     nuxel_phone_store_init(&app->store);
 
-    for (guint i = 0; i < app->contacts->len; i++) {
-        Contact *c = g_ptr_array_index(app->contacts, i);
-        NuxelContact *stored = nuxel_phone_add_contact(&app->store, c->name, c->phone, c->email);
-        if (stored) {
-            /* keep the shared id so vCard UIDs stay stable across edits */
-            g_strlcpy(stored->id, c->id ? c->id : stored->id, sizeof stored->id);
-            if (c->avatar_color)
-                g_strlcpy(stored->avatar_color, c->avatar_color, sizeof stored->avatar_color);
-        }
+    guint n_ids = app->contacts->len;
+    const gchar **model_ids = g_new0(const gchar *, n_ids + 1);
+    for (guint i = 0; i < n_ids; i++) {
+        Contact *c = (Contact *)g_ptr_array_index(app->contacts, i);
+        model_ids[i] = c->id;
+        /* "changed" is judged against what is ON DISK now, not against the
+         * on-screen model: a migration or SIM sync populates the model from
+         * disk and must not look like a local edit (which would block remote
+         * updates of that record).  updated_at is preserved whenever the
+         * stored values are unchanged. */
+        NuxelContact *prior = nuxel_phone_find_contact_by_id(&disk, c->id);
+        int changed = !prior || g_strcmp0(prior->name, c->name) != 0 ||
+                      g_strcmp0(prior->phone, c->phone) != 0 ||
+                      g_strcmp0(prior->email, c->email) != 0;
+        long long updated = changed ? (long long)nuxel_phone_now()
+                                    : (prior->updated_at > 0 ? prior->updated_at
+                                                             : (long long)nuxel_phone_now());
+        NuxelContact *stored = nuxel_phone_add_contact_with_id(
+            &app->store, c->id, c->name, c->phone, c->email, updated);
+        if (stored && c->avatar_color)
+            g_strlcpy(stored->avatar_color, c->avatar_color, sizeof stored->avatar_color);
     }
 
-    if (nuxel_phone_store_save(&app->store, app->store_path) == 0) {
-        gchar *msg = g_strdup_printf("Saved %u contact(s) to %s",
-                                     app->contacts->len, app->store_path);
+    /* Keep records that exist on disk but are not in the model, unless this
+     * session deleted them.  Concurrent additions from other apps survive. */
+    for (size_t i = 0; i < disk.n_contacts; i++) {
+        NuxelContact *d = &disk.contacts[i];
+        if (contact_in_id_list(model_ids, n_ids, d->id)) continue;
+        if (deleted && g_hash_table_contains(deleted, d->id)) continue;
+        NuxelContact *keep = nuxel_phone_add_contact_with_id(
+            &app->store, d->id, d->name, d->phone, d->email, d->updated_at);
+        if (keep) g_strlcpy(keep->avatar_color, d->avatar_color, sizeof keep->avatar_color);
+    }
+    g_free(model_ids);
+
+    for (size_t i = 0; i < disk.n_calls; i++) {
+        NuxelCall *c = &disk.calls[i];
+        nuxel_phone_add_call_with_id(&app->store, c->id, c->number, c->direction,
+                                     c->state, c->started_at, c->duration_s, c->name);
+    }
+    for (size_t i = 0; i < disk.n_messages; i++) {
+        NuxelMessage *m = &disk.messages[i];
+        nuxel_phone_add_message_with_id(&app->store, m->id, m->peer, m->body,
+                                        m->direction, m->state, m->at);
+    }
+    size_t calls = app->store.n_calls, messages = app->store.n_messages;
+    nuxel_phone_store_free(&disk);
+    if (deleted) g_hash_table_remove_all(deleted);
+
+    /* The writer lock is already held across load+save; the plain atomic save
+     * must not try to take it again (flock on a new fd would block). */
+    int rc = nuxel_phone_store_save(&app->store, app->store_path);
+    nuxel_phone_store_unlock(lockfd);
+    if (rc == 0) {
+        nuxel_phone_store_free(&app_disk_snapshot);
+        nuxel_phone_store_init(&app_disk_snapshot);
+        if (nuxel_phone_store_load(&app_disk_snapshot, app->store_path) < 0) {
+            nuxel_phone_store_free(&app_disk_snapshot);
+            nuxel_phone_store_init(&app_disk_snapshot);
+        }
+        gchar *msg = g_strdup_printf("Saved %u contact(s) to %s (call log %zu, messages %zu kept)",
+                                     app->contacts->len, app->store_path, calls, messages);
         contacts_status(app, msg);
         g_free(msg);
     } else {
@@ -203,6 +302,14 @@ load_contacts(NuxelContacts *app)
     nuxel_phone_store_init(&app->store);
 
     int rc = nuxel_phone_store_load(&app->store, app->store_path);
+    nuxel_phone_store_free(&app_disk_snapshot);
+    nuxel_phone_store_init(&app_disk_snapshot);
+    if (rc == 0 || rc == 1) {
+        if (nuxel_phone_store_load(&app_disk_snapshot, app->store_path) < 0) {
+            nuxel_phone_store_free(&app_disk_snapshot);
+            nuxel_phone_store_init(&app_disk_snapshot);
+        }
+    }
     if (rc == -1)
         contacts_status(app, "The stored address book could not be parsed; starting empty (the file was left in place).");
     else if (rc == -2)
@@ -312,13 +419,31 @@ on_vcard_chosen(GObject *source, GAsyncResult *res, gpointer user_data)
     }
 
     int imported = 0;
+    int lockfd = nuxel_phone_store_lock(app->store_path);
+    if (lockfd < 0) {
+        contacts_status(app, "Address book is busy; the import was not written.");
+        g_free(text); g_free(path); g_object_unref(file);
+        return;
+    }
+    /* Re-read under the lock so the import merges into what is on disk, not a
+     * copy that another app may have changed since it was loaded. */
+    nuxel_phone_store_free(&app->store);
+    nuxel_phone_store_init(&app->store);
+    if (nuxel_phone_store_load(&app->store, app->store_path) < 0) {
+        nuxel_phone_store_unlock(lockfd);
+        contacts_status(app, "The stored address book could not be parsed; nothing was imported.");
+        g_free(text); g_free(path); g_object_unref(file);
+        return;
+    }
     if (nuxel_phone_import_vcard(&app->store, text, len, &imported) != 0) {
         contacts_status(app, "Import failed: that file is not a vCard stream we can read.");
+        nuxel_phone_store_unlock(lockfd);
     } else {
         /* Rebuild the UI model from the store so the imported people appear. */
         g_ptr_array_set_size(app->contacts, 0);
         g_hash_table_remove_all(app->contacts_by_id);
         nuxel_phone_store_save(&app->store, app->store_path);
+        nuxel_phone_store_unlock(lockfd);
         for (size_t i = 0; i < app->store.n_contacts; i++) {
             NuxelContact *sc = &app->store.contacts[i];
             Contact *c = contact_new(sc->name, sc->phone, sc->email);
@@ -375,7 +500,10 @@ static void
 sim_save(NuxelContacts *app)
 {
     if (!app->sim_path) return;
+    int lockfd = nuxel_phone_store_lock(app->sim_path);
+    if (lockfd < 0) return;
     nuxel_phone_store_save(&app->sim_store, app->sim_path);
+    nuxel_phone_store_unlock(lockfd);
 }
 
 static void
@@ -598,6 +726,14 @@ on_delete_clicked(GtkWidget *btn, gpointer user_data)
     /* g_ptr_array_remove() invokes contact_free(), so the id must be copied
      * before the hash lookup.  The old order was a use-after-free. */
     gchar *id = g_strdup(app->active_contact->id);
+    GHashTable *deleted = (GHashTable *)g_object_get_data(G_OBJECT(app->window),
+                                                          "deleted-contact-ids");
+    if (!deleted) {
+        deleted = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+        g_object_set_data_full(G_OBJECT(app->window), "deleted-contact-ids",
+                               deleted, (GDestroyNotify)g_hash_table_unref);
+    }
+    g_hash_table_add(deleted, g_strdup(id));
     g_hash_table_remove(app->contacts_by_id, id);
     g_ptr_array_remove(app->contacts, app->active_contact);
     g_free(id);
@@ -618,6 +754,8 @@ on_back_to_list_clicked(GtkWidget *btn, gpointer user_data)
  * ============================================================ */
 
 static const char *CONTACTS_CSS =
+    ".link-up { color: #74e6a0; }"
+    ".link-down { color: #ff4d4d; }"
     "window, .nuxel-root, .nuxel-page, .nuxel-list-scroll, scrolledwindow { background: #0a1628; }"
     ".nuxel-head { padding: 14px 16px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }"
     ".nuxel-title { font-size: 19px; font-weight: 700; color: #e6f0ff; }"
@@ -700,7 +838,13 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
     app->contacts_by_id = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     
     /* Create window */
-    app->window = adw_application_window_new(gtk_app);
+    /* Plain toplevel, NOT adw_application_window_new(): libadwaita's header
+     * bar was the extra second top bar over the app.  The shell owns chrome. */
+    app->window = gtk_application_window_new(gtk_app);
+    /* No server-side title strip: the shell's Home top bar is the only top
+     * bar.  Phoc renders SSD for plain xdg_toplevels; this removes it at the
+     * source so no theme/decoration setting can bring a second bar back. */
+    gtk_window_set_decorated(GTK_WINDOW(app->window), FALSE);
     gtk_window_set_title(GTK_WINDOW(app->window), "Contacts");
     gtk_window_set_default_size(GTK_WINDOW(app->window), 400, 700);
     
@@ -915,7 +1059,7 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
     
     gtk_widget_add_css_class(app->stack, "nuxel-root");
     gtk_widget_set_vexpand(app->stack, TRUE);
-    adw_application_window_set_content(ADW_APPLICATION_WINDOW(app->window), app->stack);
+    gtk_window_set_child(GTK_WINDOW(app->window), app->stack);
     
     /* Dark by default: these phone apps must match the dark Nuxel shell. */
     AdwStyleManager *style = adw_style_manager_get_default();

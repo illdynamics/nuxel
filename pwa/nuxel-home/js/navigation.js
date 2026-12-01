@@ -61,6 +61,10 @@
       // copy before first paint and keep it hidden once the native dock proves
       // it is running. If the native dock is absent, the DOM fallback returns.
       const host = global.NuxelHost;
+      /* The native host IS the handset shell; its dock (nuxel-navdock) is
+         started by the session supervisor.  Do not paint a DOM triple-button
+         row merely because a status read has not answered yet. */
+      try { document.documentElement.classList.add('native-nav-present', 'nav-fallback-safe'); } catch (e) {}
       if (!host || !host.available || typeof host.statusRead !== 'function') return;
       try { document.documentElement.classList.add('native-nav-pending'); } catch (e) {}
       const sync = () => {

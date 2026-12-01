@@ -133,7 +133,10 @@ def _phy_supports_ap(iface: str) -> tuple[bool, str]:
     if not out:
         info = pathlib_read(phy + "/index")
         return False, "iw list unavailable (phy index %s)" % info
-    if "* AP" in out and "valid interface combinations" in out:
+    # Accept either the per-phy mode list ("* AP") or the combination line
+    # ("#{ AP } ...").  Some vendor builds print one but not the other; the
+    # old BOTH-required test made a working AP report unsupported.
+    if ("* AP" in out and "valid interface combinations" in out) or "#{ AP }" in out:
         return True, ""
     return False, "nl80211 does not advertise AP mode"
 
@@ -328,6 +331,52 @@ def stop(quiet: bool = False) -> dict:
     return {"success": True, "enabled": False, "state": "off"}
 
 
+def _hostapd_ctrl_socket(iface: str) -> str:
+    # hostapd (ctrl_interface=<RUN>/ctrl, no ctrl_interface_group) exposes one
+    # unix datagram socket per interface at <ctrl_interface>/<iface>.
+    return RUN + "/ctrl/" + (iface or "ap")
+
+
+def _count_stations(iface: str) -> int:
+    """Number of Wi-Fi clients currently associated to the AP.
+
+    Authoritative source is hostapd's control socket (``STATUS`` reports
+    ``num_sta``).  When that is unavailable, fall back to ARP neighbours that
+    resolve inside the AP subnet.  Returns 0 when the hotspot is off or no
+    client is associated; never a guess.
+    """
+    if not iface:
+        return 0
+    ctrl = _hostapd_ctrl_socket(iface)
+    try:
+        import socket as _socket
+        sock = _socket.socket(_socket.AF_UNIX, _socket.SOCK_DGRAM)
+        try:
+            sock.settimeout(2.0)
+            sock.connect(ctrl)
+            sock.send(b"STATUS")
+            data = sock.recv(8192).decode("utf-8", "replace")
+            for line in data.splitlines():
+                if line.startswith("num_sta="):
+                    return max(0, int(line.split("=", 1)[1]))
+        finally:
+            sock.close()
+    except (OSError, ValueError):
+        pass
+    # Fallback: one ARP-reachable host other than the AP itself.
+    prefix = AP_ADDRESS.rsplit(".", 1)[0] + "."
+    res = run(["/usr/sbin/ip", "-4", "neigh", "show", "dev", iface], timeout=3)
+    seen = set()
+    for line in (res.stdout or "").splitlines():
+        parts = line.split()
+        if not parts:
+            continue
+        ip = parts[0]
+        if ip.startswith(prefix) and ip != AP_ADDRESS and "FAILED" not in line:
+            seen.add(ip)
+    return len(seen)
+
+
 def status() -> dict:
     ap_pid = _read_pid(RUN + "/hostapd.pid")
     dhcp_pid = _read_pid(RUN + "/dnsmasq.pid")
@@ -348,6 +397,10 @@ def status() -> dict:
     doc["state"] = "on" if doc["enabled"] else "off"
     doc["ip_forward"] = (run(["/usr/sbin/sysctl", "-n",
                               "net.ipv4.ip_forward"]).stdout.strip() == "1")
+    # Real associated-client count (hostapd control socket, ARP fallback).
+    clients = _count_stations(doc.get("interface", "")) if doc["enabled"] else 0
+    doc["clients"] = clients
+    doc["client_connected"] = clients > 0
     return doc
 
 

@@ -33,6 +33,12 @@ class StatusBar {
             wifiState: 'unavailable',
             // Radio power is distinct from link state.  null = unknown.
             wifiRadioOn: null,
+            // Connection-quality step for the Wi-Fi arc fan (1..3).  It is
+            // derived from the 1..5 bar level / link quality the provider
+            // reports, so a weak link lights fewer green rings than a strong one.
+            wifiQualityBars: 0,
+            // 1..4 green arcs (NM Strength buckets), or null when unknown.
+            wifiLinkLevel: null,
             // Bluetooth is a real radio fact, independent of Wi-Fi.  null is
             // UNKNOWN: the indicator stays hidden until a hardware-backed
             // reading says the adapter is powered.
@@ -117,7 +123,12 @@ class StatusBar {
        config channel; /run is the only destination and no app data is sent. */
     _publishCanonicalModel(force) {
         const now = Date.now();
+        /* Force means "something changed"; still coalesce, otherwise the 5 s
+         * notification poll forced a host config write every 5 s forever and
+         * flooded the launcher state/journal with STATUSBAR_OVERLAP_CHECK +
+         * HOST_CONFIG_SET. */
         if (!force && now - (this._modelAt || 0) < 5000) return;
+        if (force && now - (this._modelAt || 0) < 2000) return;
         const st = this.state || {};
         const counts = st.notificationCounts || this._countNotifications(st.notifications);
         const model = {
@@ -125,6 +136,18 @@ class StatusBar {
             time: this.elements.time ? String(this.elements.time.textContent || '') : '',
             wifi: st.wifiConnected === true ? 'connected' : String(st.wifiState || 'unknown'),
             wifi_on: st.wifiRadioOn === true,
+            // 1..100 quality so the native overlay can draw the same green
+            // arc count (only meaningful while connected).  Uses the real
+            // strength-derived 1..4 level when present, else the legacy 1..3
+            // stages, so a strong link never renders as a weak single arc.
+            wifi_quality: st.wifiConnected === true
+                ? (Number(st.wifiLinkLevel) >= 4 ? 92
+                    : Number(st.wifiLinkLevel) === 3 ? 72
+                    : Number(st.wifiLinkLevel) === 2 ? 48
+                    : Number(st.wifiLinkLevel) === 1 ? 22
+                    : Number(st.wifiQualityBars) >= 3 ? 90
+                    : Number(st.wifiQualityBars) === 2 ? 55 : 25)
+                : 0,
             battery: Number.isFinite(st.batteryLevel) ? st.batteryLevel : null,
             charging: st.batteryCharging === true,
             bluetooth: st.bluetoothOn === true,
@@ -485,6 +508,8 @@ class StatusBar {
     // cell and report any intersecting pair.  This is the same geometry the
     // physical panel renders; a PASS means no two indicators share pixels.
     _assertNoOverlap() {
+        /* Report only on change, not on every status repaint (that produced a
+         * steady launcher-state line + a CPU tick every poll). */
         const ids = ['status-signal', 'status-wifi', 'status-location', 'status-bluetooth',
                      'status-nfc', 'status-sound', 'status-usb', 'status-battery', 'status-battery-pct'];
         const boxes = [];
@@ -506,12 +531,14 @@ class StatusBar {
         }
         const line = 'STATUSBAR_OVERLAP_CHECK cells=' + boxes.length +
                      ' overlaps=' + (overlaps.length ? overlaps.join(',') : 'none');
-        try { console.log('[status-bar] ' + line); } catch (e) {}
-        try {
-            if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.nuxelDiag) {
-                window.webkit.messageHandlers.nuxelDiag.postMessage(line);
-            }
-        } catch (e) {}
+        if (line !== this._overlapLine || overlaps.length) {
+            this._overlapLine = line;
+            try {
+                if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.nuxelDiag) {
+                    window.webkit.messageHandlers.nuxelDiag.postMessage(line);
+                }
+            } catch (e) {}
+        }
         this._overlapReport = { cells: boxes.map(b => b.id), overlaps };
         return overlaps;
     }
@@ -551,11 +578,11 @@ class StatusBar {
     _renderSignal() {
         if (!this.elements.signal) return;
         const state = this.state.cellularState;
-        // PWNAGE-52000: unsupported/OFF is HIDDEN.  A muted zero-bar glyph
-        // was indistinguishable from a real radio with no signal; on this
-        // handset the CP transport is UNSUPPORTED, so it reserves no width.
+        // PWNAGE-110000: the cellular slot is always present.  When the radio
+        // is not registered (no service / no SIM / searching / unknown) it is a
+        // white glyph with a CSS red cross; registered draws real bars.
         const registered = state === 'registered';
-        const visible = registered;
+        const visible = true;
         this._setProviderVisible(this.elements.signal, visible);
         this.elements.signal.dataset.cellularState = state;
         this.elements.signal.classList.toggle('unavailable', !registered);
@@ -580,6 +607,9 @@ class StatusBar {
             (this.state.signalLevel / this.state.signalMax) * barsCount
         )));
 
+        // Registered: the first `activeBars` bars are GREEN (connection
+        // quality), the remaining bars stay WHITE.  Unregistered is handled
+        // above as white bars + red cross.
         let html = '<span class="signal-bars">';
         for (let i = 0; i < barsCount; i++) {
             const active = i < activeBars ? 'active' : '';
@@ -587,6 +617,7 @@ class StatusBar {
         }
         html += '</span>';
         this.elements.signal.innerHTML = html;
+        this.elements.signal.dataset.signalBars = String(Math.max(1, activeBars));
         this.elements.signal.setAttribute('aria-label', 'Cellular signal ' + activeBars + ' of ' + barsCount);
         this._applySafeZones();
     }
@@ -608,26 +639,46 @@ class StatusBar {
             connected: 'Wi-Fi connected without verified internet',
             internet: 'Wi-Fi internet verified',
         };
-        // PWNAGE-52000: radio OFF / unsupported hides the icon completely.
-        // ON-but-disconnected remains visible with a neutral glyph.  Unknown
-        // never becomes a confident connection.
+        // PWNAGE-110000: the Wi-Fi slot is ALWAYS present.  The owner asked for
+        // a stable glyph that shows a red cross when there is no connection, so
+        // radio-off / unavailable / connecting / disconnected all stay visible
+        // with a white glyph plus the CSS red cross; only a verified connection
+        // turns the glyph green with no cross.
         const radioOn = this.state.wifiRadioOn;
         const knownOff = radioOn === false || ['disabled', 'unavailable', 'unmanaged'].includes(state);
-        const visible = radioOn === true && !knownOff;
+        const visible = true;
         this._setProviderVisible(this.elements.wifi, visible);
         this.elements.wifi.dataset.wifiState = state;
-        this.elements.wifi.setAttribute('aria-label', labels[state] || labels.unavailable);
-        if (!visible) {
-            this.elements.wifi.title = knownOff ? 'Wi-Fi radio off / unavailable' : 'Wi-Fi state unknown';
-            this._applySafeZones();
-            return;
+        // PWNAGE-110001: the fan is WHITE + a red cross unless the link is
+        // really up.  When up, `data-wifi-bars` (1..3) selects how many rings
+        // are GREEN and how many stay white — the connection-quality stages.
+        // The radio being on is not a connection; "connecting" is crossed too.
+        const noLink = !connected;
+        // Prefer the 1..4 green-arc count from real Strength; fall back to the
+        // legacy 1..3 quality stages when strength is unavailable.  A strong
+        // link must never look like one lonely green ring.
+        let bars = 0;
+        if (connected) {
+            const lvl4 = Number(this.state.wifiLinkLevel);
+            if (Number.isFinite(lvl4) && lvl4 >= 1) bars = Math.max(1, Math.min(4, Math.round(lvl4)));
+            else bars = Math.max(1, Math.min(3, Number(this.state.wifiQualityBars) || 1));
         }
+        this.elements.wifi.classList.toggle('no-link', noLink);
+        this.elements.wifi.classList.toggle('wifi-linked', connected);
+        this.elements.wifi.classList.toggle('connecting', connecting);
+        this.elements.wifi.dataset.wifiBars = String(bars);
+        this.elements.wifi.setAttribute('aria-label', labels[state] || labels.unavailable);
+        this.elements.wifi.title = connected
+            ? labels[state]
+            : (connecting ? labels.connecting
+                          : (knownOff ? 'Wi-Fi off — no connection' : 'Wi-Fi not connected'));
         // PWNAGE-42000: disconnected/unknown Wi-Fi must remain legible.  The
         // old #666 at 0.4 opacity disappeared into the navy status strip.
-        this.elements.wifi.style.opacity = connected ? '1' : (connecting ? '0.95' : '0.9');
+        this.elements.wifi.style.opacity = '1';
         this.elements.wifi.style.setProperty(
             '--wifi-colour',
-            connected ? '#7ee29a' : (connecting ? '#ffd166' : '#c8d7ea'));
+            connected ? '#74e6a0' : '#ffffff');
+        this.elements.wifi.style.color = connected ? '#74e6a0' : '#ffffff';
     }
 
     // PWNAGE-49000: show the recognisable Bluetooth rune whenever the adapter
@@ -1044,6 +1095,48 @@ class StatusBar {
         // allowed to produce carrier bars.  The old network fallback made a
         // Wi-Fi or ethernet connection look like a SIM signal on this S10+.
         const modem = status.modem;
+        // radiod's real LTE/IMS facts (CS is routinely DENIED on LTE and
+        // voice/SMS ride IMS).  Consume them when present, ModemManager absent.
+        const cell = status.cellular || null;
+        if (cell) {
+            const simAbsentCell = modem && (modem.sim_present === false ||
+                modem.sim === 'absent' || modem.state === 'no-sim');
+            const registered = !simAbsentCell &&
+                (cell.ims_registered === true || cell.cs_registered === true ||
+                 cell.connected === true);
+            if (registered) {
+                const q = (cell.valid === false) ? NaN : Number(cell.quality);
+                this.state.mobileNetwork = true;
+                this.state.cellularState = 'registered';
+                // Bars from serving-cell quality.  The RSSI block arrives in
+                // bursts, so a briefly invalid sample must not blank an
+                // IMS-registered icon: keep the last measured level in that
+                // gap, and only show full bars until the first measurement.
+                if (Number.isFinite(q) && q >= 0) {
+                    this.state.signalLevel = Math.max(1, Math.min(this.state.signalMax,
+                        Math.round((q / 100) * this.state.signalMax)));
+                    this._cellLevel = this.state.signalLevel;
+                } else if (typeof this._cellLevel === 'number' && this._cellLevel > 0) {
+                    this.state.signalLevel = this._cellLevel;
+                } else {
+                    this.state.signalLevel = this.state.signalMax;
+                }
+            } else {
+                // A present-but-unregistered cellular report is authoritative:
+                // never fall through to a mock modem that would fake bars.
+                this._cellLevel = 0;
+                this.state.signalLevel = 0;
+                this.state.mobileNetwork = false;
+                this.state.cellularState = simAbsentCell ? 'no-sim' : 'unavailable';
+            }
+            this._renderSignal();
+            this._applyWifiState(status.network || {});
+            this._renderWifi();
+            this._renderBattery();
+            this._applySafeZones();
+            this._assertNoOverlap();
+            return;
+        }
         const simAbsent = modem && (modem.sim_present === false ||
             modem.sim === 'absent' || modem.sim_state === 'absent' ||
             modem.state === 'no-sim');
@@ -1078,6 +1171,21 @@ class StatusBar {
         // Network / Wi-Fi. The bridge reports Wi-Fi device state separately
         // from its own D-Bus reachability and generic ethernet routes.
         const network = status.network || {};
+        this._applyWifiState(network);
+
+        this._renderSignal();
+        this._renderWifi();
+        this._renderBattery();
+        this._applySafeZones();
+        this._assertNoOverlap();
+    }
+
+    // Store Wi-Fi radio/link state from a NetworkManager status object.
+    // Shared by the normal path and the IMS/cellular short-circuit so the
+    // published model and the drawn fan never disagree (the model reported
+    // "unavailable" while the fan drew a green link).
+    _applyWifiState(network) {
+        network = network || {};
         if (typeof network.wifi_enabled === 'boolean') {
             this.state.wifiRadioOn = network.wifi_enabled;
         } else if (['disabled', 'unavailable', 'unmanaged'].includes(network.wifi_state)) {
@@ -1100,12 +1208,30 @@ class StatusBar {
             this.state.wifiState = 'unavailable';
             this.state.wifiConnected = false;
         }
+        this._renderWifiFromNetwork(network);
+    }
 
-        this._renderSignal();
-        this._renderWifi();
-        this._renderBattery();
-        this._applySafeZones();
-        this._assertNoOverlap();
+    // Map a NetworkManager status object to the Wi-Fi fan.  Real serving-AP
+    // Strength (0..100) buckets to 1..4 GREEN arcs; with no strength reading
+    // the fan stays fully green (connected is not "no bars").
+    _renderWifiFromNetwork(network) {
+        network = network || {};
+        if (this.state.wifiConnected) {
+            let lvl = Number(network.wifi_strength);
+            if (!Number.isFinite(lvl)) lvl = Number(network.wifi_quality);
+            if (!Number.isFinite(lvl)) lvl = Number(network.signal);
+            if (!Number.isFinite(lvl) || lvl < 0) {
+                this.state.wifiQualityBars = 3;
+                this.state.wifiLinkLevel = null;
+            } else {
+                if (lvl <= 4) lvl = lvl * 25;            // 0..4 bar levels
+                this.state.wifiLinkLevel = lvl >= 75 ? 4 : lvl >= 50 ? 3 : lvl >= 25 ? 2 : 1;
+                this.state.wifiQualityBars = lvl >= 66 ? 3 : lvl >= 33 ? 2 : 1;
+            }
+        } else {
+            this.state.wifiQualityBars = 0;
+            this.state.wifiLinkLevel = null;
+        }
     }
 
     // ---- Notifications: authoritative daemon store -----------------------

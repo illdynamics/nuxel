@@ -31,6 +31,8 @@
 #include <stdbool.h>
 #include <glib.h>
 #include <gio/gio.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include "nuxel-phone-data.h"
 #include "nuxel-radio-client.h"
 
@@ -65,11 +67,15 @@ typedef struct {
     GtkWidget *all_empty;
     GtkWidget *message_entry;
     GtkWidget *recipient_entry;
-    GtkWidget *contact_entry;
+    GtkWidget *recipient_row;      /* shown for a new message: open the contact picker */
+    gchar   *picked_recipient;     /* the ONE recipient a new message is addressed to */
     GtkWidget *contact_popover;
     GtkWidget *send_button;
+    gboolean recipient_chosen;   /* picked from contacts or the open thread */
     GtkWidget *thread_header;
     GtkWidget *thread_subtitle;
+    GtkWidget *empty_state_box;
+    GtkWidget *all_thread_box;
     GtkWidget *message_scroll;
     GtkWidget *message_container;
     GtkWidget *capability_label;
@@ -81,7 +87,11 @@ typedef struct {
     GArray *native_ids;
     guint native_index;
     gboolean refreshing, refresh_again, sending;
+    gboolean rebuilding;      /* conversations model is being rebuilt */
+    gboolean list_dirty;      /* a list render was deferred during a rebuild */
+    gboolean thread_dirty;    /* a thread render was deferred during a rebuild */
 
+    guint home_watch;
     gchar *status_detail;
     gchar *list_detail;
     gchar *ims_state;
@@ -111,7 +121,6 @@ typedef struct {
 static void load_conversations(NuxelMessages *app);
 static void render_conversations(NuxelMessages *app);
 static GtkWidget *render_all_messages(NuxelMessages *app);
-static void place_all_messages(NuxelMessages *app, gboolean in_thread);
 static void open_conversation(NuxelMessages *app, Conversation *conv);
 static void send_message(NuxelMessages *app);
 static void modem_connect(NuxelMessages *app);
@@ -124,11 +133,19 @@ static void on_import_sim_clicked(GtkWidget *btn, gpointer user_data);
 static void on_sync_sim_clicked(GtkWidget *btn, gpointer user_data);
 static void on_contact_search_changed(GtkEditable *editable, gpointer user_data);
 static void on_contact_row_picked(GtkListBox *box, GtkListBoxRow *row, gpointer user_data);
+static void on_recipient_pick_clicked(GtkWidget *button, gpointer user_data);
+static void show_recipient_picker(NuxelMessages *app);
+static void messages_update_send_sensitive(NuxelMessages *app);
+static void on_back_clicked(GtkWidget *button, gpointer user_data);
+static const gchar *resolve_recipient(NuxelMessages *app, const gchar *typed);
+static gboolean recipient_is_valid(const gchar *peer);
+static void on_compose_changed(GtkEditable *editable, gpointer user_data);
 static void native_refresh(gpointer user);
 static gboolean messages_poll_tick(gpointer user);
 static void messages_refresh_banner(NuxelMessages *app);
 static void messages_probe_ims(NuxelMessages *app);
 static void refresh_thread_if_open(NuxelMessages *app);
+static void finish_rebuild(NuxelMessages *app);
 static void messages_sort_thread(GPtrArray *msgs);
 static void build_model(NuxelMessages *app);
 static const gchar *conversation_title(NuxelMessages *app, Conversation *conv);
@@ -301,7 +318,11 @@ native_list_done(NuxelMessages *app)
     render_conversations(app);
     render_all_messages(app);
     refresh_thread_if_open(app);
+    finish_rebuild(app);
     messages_refresh_banner(app);
+    /* An open thread keeps its recipient; the button follows the new
+     * transport/registration state instead of staying in the old one. */
+    messages_update_send_sensitive(app);
     if (app->refresh_again) { app->refresh_again = FALSE; native_refresh(app); }
 }
 
@@ -382,6 +403,12 @@ messages_update_capabilities(NuxelMessages *app)
              sizeof app->caps.detail);
 }
 
+static gboolean
+stride_smsc_ok(const char *smsc)
+{
+    return !strcmp(smsc, "received") || !strcmp(smsc, "unknown");
+}
+
 static void
 native_status(GVariant *reply, const GError *error, gpointer user)
 {
@@ -393,30 +420,41 @@ native_status(GVariant *reply, const GError *error, gpointer user)
         app->status_detail = g_strdup(error ? error->message : "no status reply");
         messages_update_capabilities(app);
         messages_refresh_banner(app);
-        gtk_widget_set_sensitive(app->send_button, FALSE);
+        messages_update_send_sensitive(app);
         nuxel_radio_call(&app->radio, "ListSms", NULL, "sms:receive", native_list, app);
         return;
     }
     GVariant *dict = g_variant_get_child_value(reply, 0);
     const char *storage = "unknown", *ready = "unknown", *smsc = "unknown";
     const char *pending = "unknown", *blocked = "unknown", *native_ready = "false",
-               *registration = "unavailable";
+               *registration = "unavailable", *transport = "";
     g_variant_lookup(dict, "storage", "&s", &storage);
     g_variant_lookup(dict, "smsc", "&s", &smsc);
     g_variant_lookup(dict, "pending", "&s", &pending);
     g_variant_lookup(dict, "blocked", "&s", &blocked);
     g_variant_lookup(dict, "ready", "&s", &native_ready);
     g_variant_lookup(dict, "registration", "&s", &registration);
+    /* Radio1 now names the active transport ("CS" or "IMS").  SMS-over-IMS is
+     * the normal path on an LTE-only subscription: the CS domain reports
+     * "cs-denied" while IMS registers, and the historical check treated that
+     * as "not ready" and left Send grey forever. */
+    g_variant_lookup(dict, "transport", "&s", &transport);
+    const char *device_ready = "";
+    g_variant_lookup(dict, "device_ready", "&s", &device_ready);
     g_free(app->sms_transport);
-    app->sms_transport = g_strdup(ready);
-    gboolean registered = !strcmp(registration, "registered");
+    app->sms_transport = g_strdup(transport && *transport ? transport : ready);
+    gboolean registered = !strcmp(registration, "registered") ||
+                          !strcmp(registration, "ims-registered");
+    gboolean ipc_ready = !strcmp(device_ready, "accepted") ||
+                         !strcmp(device_ready, "sent");
     app->modem_ready = !strcmp(native_ready, "true") && !strcmp(storage, "available") &&
-                       !strcmp(smsc, "received") && !strcmp(pending, "false") &&
-                       !strcmp(blocked, "false") && registered;
+                       stride_smsc_ok(smsc) && !strcmp(pending, "false") &&
+                       !strcmp(blocked, "false") &&
+                       (registered || (!*registration && ipc_ready));
     g_variant_unref(dict);
     messages_update_capabilities(app);
     messages_refresh_banner(app);
-    gtk_widget_set_sensitive(app->send_button, app->modem_ready && !app->sending);
+    messages_update_send_sensitive(app);
     nuxel_radio_call(&app->radio, "ListSms", NULL, "sms:receive", native_list, app);
 }
 
@@ -444,7 +482,7 @@ native_sent(GVariant *reply, const GError *error, gpointer user)
 {
     NuxelMessages *app = user;
     app->sending = FALSE;
-    gtk_widget_set_sensitive(app->send_button, app->modem_ready);
+    messages_update_send_sensitive(app);
     if (!reply || error) {
         gboolean denied = error && g_error_matches(error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED);
         g_free(app->status_detail);
@@ -456,8 +494,9 @@ native_sent(GVariant *reply, const GError *error, gpointer user)
         return;
     }
     gtk_editable_set_text(GTK_EDITABLE(app->message_entry), "");
-    if (!app->active_conversation && app->recipient_entry) {
-        const gchar *peer = gtk_editable_get_text(GTK_EDITABLE(app->recipient_entry));
+    app->recipient_chosen = FALSE;
+    if (!app->active_conversation && app->picked_recipient) {
+        const gchar *peer = app->picked_recipient;
         if (peer && *peer) {
             char key[NUXEL_NUMBER_MAX];
             canonical_peer(key, sizeof key, peer);
@@ -650,6 +689,7 @@ on_import_sim_clicked(GtkWidget *btn, gpointer user_data)
     render_conversations(app);
     render_all_messages(app);
     refresh_thread_if_open(app);
+    finish_rebuild(app);
     messages_refresh_banner(app);
 }
 
@@ -704,6 +744,22 @@ on_sync_sim_clicked(GtkWidget *btn, gpointer user_data)
     messages_refresh_banner(app);
 }
 
+/* Finish a model rebuild: clear the guard, then run the one render each
+ * deferred consumer asked for.  Idempotent. */
+static void
+finish_rebuild(NuxelMessages *app)
+{
+    app->rebuilding = FALSE;
+    if (app->list_dirty) {
+        app->list_dirty = FALSE;
+        render_conversations(app);
+    }
+    if (app->thread_dirty) {
+        app->thread_dirty = FALSE;
+        refresh_thread_if_open(app);
+    }
+}
+
 static void
 load_conversations(NuxelMessages *app)
 {
@@ -714,6 +770,7 @@ load_conversations(NuxelMessages *app)
         nuxel_phone_store_load(&app->store, app->store_path);
     }
     render_conversations(app);
+    finish_rebuild(app);
 }
 
 /* ============================================================
@@ -875,6 +932,7 @@ render_conversations(NuxelMessages *app)
 {
     GtkWidget *list = app->conversation_list;
     if (!list) return;
+    if (app->rebuilding) { app->list_dirty = TRUE; return; }
     GtkWidget *child = gtk_widget_get_first_child(list);
     while (child) {
         GtkWidget *next = gtk_widget_get_next_sibling(child);
@@ -946,6 +1004,12 @@ render_conversations(NuxelMessages *app)
 static GtkWidget *
 render_all_messages(NuxelMessages *app)
 {
+    /* The All messages tab is a compact chronological index over every stored
+     * logical SMS.  It is NEVER reparented any more: the old
+     * place_all_messages(TRUE) moved this one list into the open thread and hid
+     * the conversation bubbles (a thread opened onto a cramped duplicate list
+     * instead of its messages, and the composer was pushed off screen).  The
+     * thread page renders its own bubbles; this list stays in the tab. */
     GtkWidget *list = app->all_messages_list;
     if (!list) return NULL;
     GtkWidget *child = gtk_widget_get_first_child(list);
@@ -954,8 +1018,6 @@ render_all_messages(NuxelMessages *app)
         gtk_list_box_remove(GTK_LIST_BOX(list), child);
         child = next;
     }
-    /* Assemble every logical row (native + SIM mirror) in one chronological
-     * list; each native id appears exactly once. */
     GPtrArray *rows = g_ptr_array_new();   /* of Message, borrowed from convs */
     for (guint c = 0; c < app->conversations->len; c++) {
         Conversation *conv = g_ptr_array_index(app->conversations, c);
@@ -975,24 +1037,27 @@ render_all_messages(NuxelMessages *app)
     for (guint i = 0; i < rows->len; i++) {
         Message *msg = g_ptr_array_index(rows, i);
         gchar *peer = NULL;
+        gchar *body = NULL;
         if (msg->native_id) {
-            if (!app->native) continue;
-            GVariant *dict = g_hash_table_lookup(app->native, GUINT_TO_POINTER(msg->native_id));
+            GVariant *dict = app->native
+                ? g_hash_table_lookup(app->native, GUINT_TO_POINTER(msg->native_id)) : NULL;
             if (!dict) continue;
             peer = variant_str(dict, "peer");
+            body = variant_str(dict, "text");
         } else {
-            continue;
+            peer = g_strdup("");
+            body = g_strdup(msg->mirror_body ? msg->mirror_body : "");
         }
         char keybuf[NUXEL_NUMBER_MAX]; canonical_peer(keybuf, sizeof keybuf, peer);
-        if (!keybuf[0]) { g_free(peer); continue; }
-        const gchar *cname = nuxel_phone_contact_name(&app->store, keybuf);
+        const gchar *cname = keybuf[0] ? nuxel_phone_contact_name(&app->store, keybuf) : NULL;
         const gchar *shown_name = cname && *cname ? cname : keybuf;
 
         GtkWidget *row = gtk_list_box_row_new();
-        GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+        GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
         gtk_widget_add_css_class(card, "nuxel-row");
         GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        gchar *who = g_strdup_printf("%s  %s  #%u", msg->incoming ? "↓" : "↑", shown_name, msg->native_id);
+        gchar *who = g_strdup_printf("%s  %s", msg->incoming ? "↓" : "↑",
+                                     *shown_name ? shown_name : "unknown");
         GtkWidget *who_label = gtk_label_new(who);
         g_free(who);
         gtk_widget_add_css_class(who_label, "nuxel-row-title");
@@ -1006,54 +1071,30 @@ render_all_messages(NuxelMessages *app)
             gtk_box_append(GTK_BOX(top), ts);
         }
         gtk_box_append(GTK_BOX(card), top);
-        gchar *body = NULL;
-        if (!native_lookup(app, msg->native_id, &body, NULL)) body = g_strdup("");
         GtkWidget *body_label = gtk_label_new(body && *body ? body : "(no text)");
-        g_free(body);
         gtk_label_set_wrap(GTK_LABEL(body_label), TRUE);
+        gtk_label_set_lines(GTK_LABEL(body_label), 2);
+        gtk_label_set_ellipsize(GTK_LABEL(body_label), PANGO_ELLIPSIZE_END);
         gtk_label_set_xalign(GTK_LABEL(body_label), 0.0);
         gtk_widget_add_css_class(body_label, "nuxel-row-body");
         gtk_box_append(GTK_BOX(card), body_label);
-        gchar *meta = g_strdup_printf("%s · %s", msg->incoming ? "incoming" : "outgoing",
-                                      state_label(msg->state));
-        GtkWidget *state_w = gtk_label_new(meta);
-        g_free(meta);
-        gtk_widget_add_css_class(state_w, "dim");
-        gtk_label_set_xalign(GTK_LABEL(state_w), 0.0);
-        gtk_box_append(GTK_BOX(card), state_w);
+        const char *st = state_label(msg->state);
+        if (st && *st) {
+            GtkWidget *state_w = gtk_label_new(st);
+            gtk_widget_add_css_class(state_w, "dim");
+            gtk_label_set_xalign(GTK_LABEL(state_w), 0.0);
+            gtk_box_append(GTK_BOX(card), state_w);
+        }
         gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), card);
         g_object_set_data(G_OBJECT(row), "conversation", NULL);
         gtk_list_box_append(GTK_LIST_BOX(list), row);
         g_free(peer);
+        g_free(body);
         shown++;
     }
     g_ptr_array_unref(rows);
     if (app->all_empty) gtk_widget_set_visible(app->all_empty, shown == 0);
     return list;
-}
-
-/* The "All messages" list is reparented (one widget, two placements) rather
- * than duplicated: the All messages tab owns it until a conversation is
- * opened, and the conversation screen shows the same list. */
-static void
-place_all_messages(NuxelMessages *app, gboolean in_thread)
-{
-    GtkWidget *list = render_all_messages(app);
-    if (!list) return;
-    GtkWidget *wrapper_thread = g_object_get_data(G_OBJECT(app->list_page), "all_thread_slot");
-    GtkWidget *wrapper_tab = g_object_get_data(G_OBJECT(app->list_page), "all_tab_slot");
-    if (!wrapper_thread || !wrapper_tab) return;
-    GtkWidget *parent = gtk_widget_get_parent(list);
-    GtkWidget *target = in_thread ? wrapper_thread : wrapper_tab;
-    if (parent == target) return;
-    /* Setting the child on the other scroller re-parents the list inside the
-     * toolkit; no widget is created or destroyed here. */
-    if (parent) gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(parent), NULL);
-    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(target), list);
-    if (app->all_empty) {
-        GtkWidget *parent_box = gtk_widget_get_parent(target);
-        if (parent_box) gtk_widget_set_visible(app->all_empty, FALSE);
-    }
 }
 
 static GtkWidget *
@@ -1100,11 +1141,11 @@ open_conversation(NuxelMessages *app, Conversation *conv)
         gtk_label_set_text(GTK_LABEL(app->thread_subtitle), sub);
         g_free(sub);
     }
-    place_all_messages(app, TRUE);
     gtk_stack_set_visible_child_name(GTK_STACK(app->stack), "thread");
     gtk_widget_set_visible(app->recipient_entry, FALSE);
-    if (app->contact_entry) gtk_widget_set_visible(app->contact_entry, FALSE);
+    app->recipient_chosen = TRUE;
     refresh_thread_if_open(app);
+    messages_update_send_sensitive(app);
     gtk_widget_grab_focus(app->message_entry);
 }
 
@@ -1112,6 +1153,7 @@ static void
 refresh_thread_if_open(NuxelMessages *app)
 {
     Conversation *conv = app->active_conversation;
+    if (app->rebuilding) { app->thread_dirty = TRUE; return; }
     if (!conv || !app->message_container) return;
     if (!app->refreshing) {
         gtk_label_set_text(GTK_LABEL(app->thread_header), conversation_title(app, conv));
@@ -1124,6 +1166,12 @@ refresh_thread_if_open(NuxelMessages *app)
         gtk_box_remove(GTK_BOX(app->message_container), child);
         child = next;
     }
+    /* A conversation with no stored rows still shows its thread header and the
+     * composer: the recipient is the open conversation, so Send must work. */
+    if (app->empty_state_box)
+        gtk_widget_set_visible(app->empty_state_box, conv->messages->len == 0);
+    if (app->all_thread_box)
+        gtk_widget_set_visible(app->all_thread_box, conv->messages->len > 0);
     for (guint i = 0; i < conv->messages->len; i++) {
         Message *msg = g_ptr_array_index(conv->messages, i);
         gchar *body = NULL;
@@ -1147,6 +1195,79 @@ refresh_thread_if_open(NuxelMessages *app)
  * Core logic
  * ============================================================ */
 
+/* One recipient field accepts either a number or a contact name.  Resolve a
+ * unique exact contact name to its stored number.  The value is owned by the
+ * caller when the contact is returned (it frees it). */
+static const gchar *
+resolve_recipient(NuxelMessages *app, const gchar *typed)
+{
+    if (!typed || !*typed) return typed;
+    if (nuxel_phone_is_number(typed)) return typed;
+    NuxelContact *hits[8];
+    size_t n = nuxel_phone_search_contacts(&app->store, typed, hits, G_N_ELEMENTS(hits));
+    for (size_t i = 0; i < n; i++) {
+        if (g_ascii_strcasecmp(hits[i]->name, typed) == 0 && hits[i]->phone[0])
+            return hits[i]->phone;
+    }
+    return typed;
+}
+
+/* Send is enabled exactly when a send can succeed: a valid recipient, a
+ * non-empty body and a ready SMS transport.  It used to be wired only to the
+ * modem status reply, so an open conversation (no status re-query) left it
+ * grey forever and nothing recomputed it while the user typed. */
+static gboolean
+messages_test_probe(gpointer user)
+{
+    NuxelMessages *app = user;
+    if (!app->thread_header) return G_SOURCE_CONTINUE;
+    gchar *hdr = g_strdup(gtk_label_get_text(GTK_LABEL(app->thread_header)));
+    gboolean sens = app->send_button && gtk_widget_get_sensitive(app->send_button);
+    gboolean recip_vis = app->recipient_entry && gtk_widget_get_visible(app->recipient_entry);
+    g_message("[MessagesProbe] header=%s send_sensitive=%d recipient_visible=%d modem_ready=%d active=%s",
+              hdr, sens ? 1 : 0, recip_vis ? 1 : 0, app->modem_ready ? 1 : 0,
+              app->active_conversation && app->active_conversation->number ?
+              app->active_conversation->number : "none");
+    g_free(hdr);
+    return G_SOURCE_CONTINUE;
+}
+
+static void
+messages_update_send_sensitive(NuxelMessages *app)
+{
+    if (!app->send_button) return;
+    const gchar *text = app->message_entry
+        ? gtk_editable_get_text(GTK_EDITABLE(app->message_entry)) : "";
+    /* ONE recipient source per state: an open conversation, or the contact
+     * chosen for a new message.  Send is never tied to a hidden/free-text
+     * field, which was why it could stay grey with a valid conversation. */
+    const gchar *peer = NULL;
+    if (app->active_conversation)
+        peer = app->active_conversation->number;
+    else
+        peer = resolve_recipient(app, app->picked_recipient ? app->picked_recipient : "");
+    /* Send is enabled exactly when a send can be ATTEMPTED: a valid recipient
+     * and a non-empty body, while not already submitting.  The transport check
+     * lives in send_message(), which refuses truthfully (and says why) instead
+     * of silently greying the button - the owner reported being unable to press
+     * Send at all.  If pressing Send cannot proceed, the banner explains it. */
+    gboolean ready = !app->sending && text && *text && peer && *peer &&
+                     recipient_is_valid(peer);
+    gtk_widget_set_sensitive(app->send_button, ready);
+    if (!app->modem_ready)
+        gtk_widget_set_tooltip_text(app->send_button,
+            "Send message (SMS transport not ready - pressing explains why)");
+    else
+        gtk_widget_set_tooltip_text(app->send_button, "Send message");
+}
+
+static void
+on_compose_changed(GtkEditable *editable, gpointer user_data)
+{
+    (void)editable;
+    messages_update_send_sensitive((NuxelMessages *)user_data);
+}
+
 /* Typing a bare number into the recipient field is validated before send:
  * digits/leading '+'/separators only, at least three digits. */
 static gboolean
@@ -1169,10 +1290,13 @@ send_message(NuxelMessages *app)
     const gchar *text = gtk_editable_get_text(GTK_EDITABLE(app->message_entry));
     if (!text || strlen(text) == 0) return;
     const gchar *number;
-    if (app->active_conversation)
+    if (app->active_conversation) {
         number = app->active_conversation->number;
-    else
-        number = gtk_editable_get_text(GTK_EDITABLE(app->recipient_entry));
+    } else {
+        /* The contact chosen in the picker owns the recipient (its stored
+         * number); nothing is typed twice. */
+        number = resolve_recipient(app, app->picked_recipient ? app->picked_recipient : "");
+    }
     gchar *normalized = NULL;
     if (number && *number) {
         char buf[NUXEL_NUMBER_MAX];
@@ -1200,7 +1324,7 @@ send_message(NuxelMessages *app)
         return;
     }
     app->sending = TRUE;
-    gtk_widget_set_sensitive(app->send_button, FALSE);
+    messages_update_send_sensitive(app);
     nuxel_radio_call(&app->radio, "SendSms", g_variant_new("(ss)", normalized, text),
                      "sms:send", native_sent, app);
     g_free(normalized);
@@ -1250,10 +1374,10 @@ on_back_clicked(GtkWidget *button, gpointer user_data)
     app->active_conversation = NULL;
     gtk_stack_set_visible_child_name(GTK_STACK(app->stack), "list");
     gtk_widget_set_visible(app->recipient_entry, FALSE);
-    if (app->contact_entry) gtk_widget_set_visible(app->contact_entry, FALSE);
+    if (app->recipient_row) gtk_widget_set_visible(app->recipient_row, FALSE);
     if (app->contact_popover) gtk_popover_popdown(GTK_POPOVER(app->contact_popover));
-    place_all_messages(app, FALSE);
     render_conversations(app);
+    messages_update_send_sensitive(app);
 }
 
 static void
@@ -1271,14 +1395,18 @@ on_new_message_clicked(GtkWidget *button, gpointer user_data)
         gtk_box_remove(GTK_BOX(app->message_container), child);
         child = next;
     }
-    gtk_widget_set_visible(app->recipient_entry, TRUE);
-    gtk_editable_set_text(GTK_EDITABLE(app->recipient_entry), "");
-    if (app->contact_entry) {
-        gtk_editable_set_text(GTK_EDITABLE(app->contact_entry), "");
-        gtk_widget_set_visible(app->contact_entry, TRUE);
+    g_free(app->picked_recipient);
+    app->picked_recipient = NULL;
+    if (app->recipient_row) {
+        gtk_widget_set_visible(app->recipient_row, TRUE);
+        GtkWidget *lab = g_object_get_data(G_OBJECT(app->recipient_row), "label");
+        if (lab) gtk_label_set_text(GTK_LABEL(lab), "Choose a contact or number");
     }
+    gtk_widget_set_visible(app->recipient_entry, FALSE);
+    app->recipient_chosen = FALSE;
     gtk_stack_set_visible_child_name(GTK_STACK(app->stack), "thread");
-    gtk_widget_grab_focus(app->recipient_entry);
+    show_recipient_picker(app);
+    messages_update_send_sensitive(app);
 }
 
 static void
@@ -1288,7 +1416,7 @@ on_stack_page_changed(GtkStack *stack, GParamSpec *pspec, gpointer user_data)
     NuxelMessages *app = user_data;
     if (g_strcmp0(gtk_stack_get_visible_child_name(stack), "list") == 0) {
         gtk_widget_set_visible(app->recipient_entry, FALSE);
-        if (app->contact_entry) gtk_widget_set_visible(app->contact_entry, FALSE);
+        if (app->recipient_row) gtk_widget_set_visible(app->recipient_row, FALSE);
         if (app->contact_popover) gtk_popover_popdown(GTK_POPOVER(app->contact_popover));
     }
 }
@@ -1299,20 +1427,57 @@ on_contact_row_picked(GtkListBox *box, GtkListBoxRow *row, gpointer user_data)
     (void)box;
     NuxelMessages *app = user_data;
     const gchar *number = g_object_get_data(G_OBJECT(row), "number");
-    if (!number || !app->recipient_entry) return;
-    gtk_editable_set_text(GTK_EDITABLE(app->recipient_entry), number);
-    gtk_widget_set_visible(app->recipient_entry, TRUE);
+    const gchar *name = g_object_get_data(G_OBJECT(row), "name");
+    if (!number || !*number) return;
+    /* The picked contact IS the recipient: no second field to retype. */
+    g_free(app->picked_recipient);
+    app->picked_recipient = g_strdup(number);
+    app->recipient_chosen = TRUE;
+    if (app->recipient_row) {
+        GtkWidget *lab = g_object_get_data(G_OBJECT(app->recipient_row), "label");
+        if (lab) {
+            gchar *txt = g_strdup_printf("%s · %s",
+                (name && *name) ? name : number, number);
+            gtk_label_set_text(GTK_LABEL(lab), txt);
+            g_free(txt);
+        }
+    }
     if (app->contact_popover) gtk_popover_popdown(GTK_POPOVER(app->contact_popover));
-    if (app->contact_entry) gtk_editable_set_text(GTK_EDITABLE(app->contact_entry), "");
-    gtk_widget_grab_focus(app->message_entry);
+    if (app->message_entry) gtk_widget_grab_focus(app->message_entry);
+    messages_update_send_sensitive(app);
 }
 
-static void
-on_contact_search_changed(GtkEditable *editable, gpointer user_data)
+/* /run/nuxel-phone-home.cmd: the launcher's Home action asks the phone apps to
+ * be at their root page before Home is raised, so reopening them never lands on
+ * a stale thread/detail page.  "back" = leave the thread, "root" = both. */
+static gboolean
+messages_home_watch(gpointer user)
 {
-    NuxelMessages *app = user_data;
-    if (!app->contact_popover || !app->contact_entry) return;
-    const gchar *query = gtk_editable_get_text(editable);
+    NuxelMessages *app = user;
+    FILE *f = fopen("/run/nuxel-phone-home.cmd", "r");
+    if (!f) return G_SOURCE_CONTINUE;
+    gboolean leave_thread = FALSE;
+    char b[16];
+    while (fgets(b, sizeof b, f)) {
+        if (!strncmp(b, "back", 4) || !strncmp(b, "root", 4)) leave_thread = TRUE;
+    }
+    if (fseek(f, 0, SEEK_END) == 0) { if (ftruncate(fileno(f), 0) != 0) { /* best effort */ } }
+    fclose(f);
+    if (leave_thread && app->active_conversation) {
+        on_back_clicked(NULL, app);
+        GtkWidget *inner = g_object_get_data(G_OBJECT(app->list_page), "inner_stack");
+        if (inner) gtk_stack_set_visible_child_name(GTK_STACK(inner), "conversations");
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+/* Populate the picker with the owner's contacts first, then a "type a
+ * number" affordance.  One tap addresses the message; the recipient is never
+ * entered twice. */
+static void
+show_recipient_picker(NuxelMessages *app)
+{
+    if (!app->contact_popover || !app->recipient_entry) return;
     GtkWidget *list = g_object_get_data(G_OBJECT(app->contact_popover), "list");
     if (!list) return;
     GtkWidget *child = gtk_widget_get_first_child(list);
@@ -1321,12 +1486,10 @@ on_contact_search_changed(GtkEditable *editable, gpointer user_data)
         gtk_list_box_remove(GTK_LIST_BOX(list), child);
         child = next;
     }
-    if (!query || !*query) {
-        gtk_popover_popdown(GTK_POPOVER(app->contact_popover));
-        return;
-    }
-    NuxelContact *hits[8];
-    size_t n = nuxel_phone_search_contacts(&app->store, query, hits, G_N_ELEMENTS(hits));
+    const gchar *query = gtk_editable_get_text(GTK_EDITABLE(app->recipient_entry));
+    NuxelContact *hits[40];
+    size_t n = nuxel_phone_search_contacts(&app->store, (query && *query) ? query : "",
+                                           hits, G_N_ELEMENTS(hits));
     for (size_t i = 0; i < n && i < G_N_ELEMENTS(hits); i++) {
         NuxelContact *ct = hits[i];
         if (!ct->phone[0]) continue;
@@ -1348,12 +1511,62 @@ on_contact_search_changed(GtkEditable *editable, gpointer user_data)
         gtk_box_append(GTK_BOX(box), ph);
         gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
         g_object_set_data_full(G_OBJECT(row), "number", g_strdup(ct->phone), g_free);
+        g_object_set_data_full(G_OBJECT(row), "name", g_strdup(ct->name), g_free);
         gtk_list_box_append(GTK_LIST_BOX(list), row);
+    }
+    /* A digit string typed here is itself a valid number: one tap uses it. */
+    {
+        char norm[NUXEL_NUMBER_MAX];
+        if (query && *query &&
+            nuxel_phone_normalize_number(norm, sizeof norm, query) == 0 && norm[0] &&
+            recipient_is_valid(norm)) {
+            GtkWidget *row = gtk_list_box_row_new();
+            GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+            gtk_widget_set_margin_start(box, 12);
+            gtk_widget_set_margin_end(box, 12);
+            gtk_widget_set_margin_top(box, 8);
+            gtk_widget_set_margin_bottom(box, 8);
+            GtkWidget *nm = gtk_label_new("Send to this number");
+            gtk_widget_add_css_class(nm, "nuxel-row-title");
+            gtk_label_set_xalign(GTK_LABEL(nm), 0.0);
+            GtkWidget *ph = gtk_label_new(norm);
+            gtk_widget_add_css_class(ph, "dim");
+            gtk_label_set_xalign(GTK_LABEL(ph), 0.0);
+            gtk_box_append(GTK_BOX(box), nm);
+            gtk_box_append(GTK_BOX(box), ph);
+            gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
+            g_object_set_data_full(G_OBJECT(row), "number", g_strdup(norm), g_free);
+            g_object_set_data_full(G_OBJECT(row), "name", g_strdup(""), g_free);
+            gtk_list_box_prepend(GTK_LIST_BOX(list), row);
+        }
     }
     if (gtk_widget_get_first_child(list))
         gtk_popover_popup(GTK_POPOVER(app->contact_popover));
     else
         gtk_popover_popdown(GTK_POPOVER(app->contact_popover));
+}
+
+/* The contact search entry feeds the picker; it is hidden from the composer
+ * and always lives inside the picker popover. */
+static void
+on_contact_search_changed(GtkEditable *editable, gpointer user_data)
+{
+    (void)editable;
+    show_recipient_picker((NuxelMessages *)user_data);
+}
+
+static void
+on_recipient_pick_clicked(GtkWidget *button, gpointer user_data)
+{
+    (void)button;
+    NuxelMessages *app = user_data;
+    if (app->recipient_entry) {
+        /* Start from the already-picked number so re-picking is easy, but a
+         * fresh pick always replaces it. */
+        gtk_editable_set_text(GTK_EDITABLE(app->recipient_entry), "");
+        gtk_widget_grab_focus(app->recipient_entry);
+    }
+    show_recipient_picker(app);
 }
 
 static void
@@ -1386,7 +1599,17 @@ static void on_tab_all(GtkWidget *b, gpointer u)
  * UI construction
  * ============================================================ */
 
+/* ============================================================
+ * ONE top bar
+ *
+ * The device has exactly ONE top bar: the desktop / Home shell bar (the DOM
+ * status bar and its native layer-shell presentation over fullscreen apps).
+ * Messages must not paint a second clock/Wi-Fi/cellular strip of its own; the
+ * page below is only the app header (title + actions) and the conversation.
+ * ============================================================ */
+
 static const char *MESSAGES_CSS =
+    ".link-up { color: #74e6a0; } .link-down { color: #ff4d4d; }"
     "window, .nuxel-root, .nuxel-page { background: #0a1628; background-color: #0a1628; }"
     ".nuxel-head { padding: 14px 16px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }"
     ".nuxel-title { font-size: 19px; font-weight: 700; color: #e6f0ff; }"
@@ -1418,8 +1641,9 @@ static const char *MESSAGES_CSS =
     "popover > contents { background: #12233c; border-radius: 12px; }";
 
 static GtkWidget *
-nuxel_page(const char *title)
+nuxel_page(NuxelMessages *app, const char *title)
 {
+    (void)app;
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(page, "nuxel-page");
     GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
@@ -1441,7 +1665,7 @@ nuxel_page(const char *title)
 static GtkWidget *
 build_list_page(NuxelMessages *app)
 {
-    GtkWidget *page = nuxel_page("Messages");
+    GtkWidget *page = nuxel_page(app, "Messages");
     GtkWidget *head = gtk_widget_get_first_child(page);
     GtkWidget *import_sim = gtk_button_new_with_label("Import SIM");
     gtk_widget_add_css_class(import_sim, "flat");
@@ -1558,49 +1782,75 @@ build_thread_page(NuxelMessages *app)
     gtk_widget_set_margin_bottom(app->message_container, 4);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(app->message_scroll), app->message_container);
     gtk_box_append(GTK_BOX(page), app->message_scroll);
-    /* Complete history: the same All messages list, scrolled independently
-     * under the newest exchange, so every stored logical SMS is reachable
-     * inside the conversation as well as from the All messages tab. */
-    {
-        GtkWidget *all_head = gtk_label_new("All stored messages");
-        gtk_widget_add_css_class(all_head, "dim");
-        gtk_widget_set_margin_start(all_head, 14);
-        gtk_widget_set_margin_top(all_head, 6);
-        gtk_box_append(GTK_BOX(page), all_head);
-        GtkWidget *all_slot = gtk_scrolled_window_new();
-        gtk_widget_add_css_class(all_slot, "nuxel-list-scroll");
-        gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(all_slot), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-        gtk_widget_set_size_request(all_slot, -1, 230);
-        g_object_set_data(G_OBJECT(app->list_page), "all_thread_slot", all_slot);
-        gtk_box_append(GTK_BOX(page), all_slot);
-    }
+    /* ONE conversation view: the messages of the open thread.  The previous
+     * stacked "All stored messages" section duplicated the thread (and pushed
+     * the composer off-screen), so it is gone.  The All messages tab still
+     * lists everything. A short "no messages yet" lane keeps an empty thread
+     * (e.g. a new message to a contact) understandable without replacing the
+     * composer. */
+    app->empty_state_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    GtkWidget *empty_note = gtk_label_new("No messages yet — type below and press Send.");
+    gtk_widget_add_css_class(empty_note, "dim");
+    gtk_widget_set_margin_start(empty_note, 14);
+    gtk_widget_set_margin_top(empty_note, 8);
+    gtk_box_append(GTK_BOX(app->empty_state_box), empty_note);
+    gtk_widget_set_visible(app->empty_state_box, FALSE);
+    gtk_box_append(GTK_BOX(page), app->empty_state_box);
 
     GtkWidget *compose_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_widget_add_css_class(compose_box, "nuxel-composer");
+    /* ONE recipient, chosen from contacts (or a typed number).  The picker
+     * row is the only visible recipient control for a new message; the
+     * free-text search lives inside the popover and is never shown in the
+     * composer.  The old second "Contact name or number" entry forced every
+     * message to be addressed twice and is gone. */
+    app->recipient_row = gtk_button_new_with_label("Choose a contact or number");
+    gtk_widget_add_css_class(app->recipient_row, "flat");
+    gtk_widget_set_halign(app->recipient_row, GTK_ALIGN_FILL);
+    g_object_set_data(G_OBJECT(app->recipient_row), "label",
+                      gtk_button_get_child(GTK_BUTTON(app->recipient_row))
+                        ? gtk_button_get_child(GTK_BUTTON(app->recipient_row))
+                        : gtk_label_new(""));
+    /* A button's child is the label GTK made for a text label; keep a handle
+     * to it so the picked contact can be shown in place. */
+    {
+        GtkWidget *child = gtk_button_get_child(GTK_BUTTON(app->recipient_row));
+        if (GTK_IS_LABEL(child))
+            g_object_set_data(G_OBJECT(app->recipient_row), "label", child);
+    }
+    gtk_widget_set_visible(app->recipient_row, FALSE);
+    g_signal_connect(app->recipient_row, "clicked", G_CALLBACK(on_recipient_pick_clicked), app);
+    gtk_box_append(GTK_BOX(compose_box), app->recipient_row);
+    /* Search entry: lives only inside the picker popover. */
     app->recipient_entry = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->recipient_entry),
-                                   "Recipient number (e.g. +31612345678)");
+                                   "Search contacts or type a number");
     gtk_entry_set_input_purpose(GTK_ENTRY(app->recipient_entry), GTK_INPUT_PURPOSE_PHONE);
-    gtk_widget_set_visible(app->recipient_entry, FALSE);
-    gtk_box_append(GTK_BOX(compose_box), app->recipient_entry);
-    app->contact_entry = gtk_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(app->contact_entry), "Contact name or number");
-    gtk_widget_set_visible(app->contact_entry, FALSE);
-    gtk_box_append(GTK_BOX(compose_box), app->contact_entry);
+    gtk_widget_set_visible(app->recipient_entry, TRUE);
     {
         app->contact_popover = gtk_popover_new();
+        GtkWidget *pick_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+        GtkWidget *scroll = gtk_scrolled_window_new();
+        gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
+                                       GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+        gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll), 260);
         GtkWidget *pick_list = gtk_list_box_new();
         gtk_list_box_set_selection_mode(GTK_LIST_BOX(pick_list), GTK_SELECTION_NONE);
+        gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), pick_list);
+        gtk_box_append(GTK_BOX(pick_box), app->recipient_entry);
+        gtk_box_append(GTK_BOX(pick_box), scroll);
         g_object_set_data(G_OBJECT(app->contact_popover), "list", pick_list);
-        gtk_popover_set_child(GTK_POPOVER(app->contact_popover), pick_list);
+        gtk_popover_set_child(GTK_POPOVER(app->contact_popover), pick_box);
+        gtk_popover_set_autohide(GTK_POPOVER(app->contact_popover), TRUE);
         gtk_widget_set_parent(GTK_WIDGET(app->contact_popover), compose_box);
-        g_signal_connect(app->contact_entry, "changed", G_CALLBACK(on_contact_search_changed), app);
+        g_signal_connect(app->recipient_entry, "changed", G_CALLBACK(on_contact_search_changed), app);
         g_signal_connect(pick_list, "row-activated", G_CALLBACK(on_contact_row_picked), app);
     }
     GtkWidget *input_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     app->message_entry = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->message_entry), "Message");
     gtk_widget_set_hexpand(app->message_entry, TRUE);
+    g_signal_connect(app->message_entry, "changed", G_CALLBACK(on_compose_changed), app);
     gtk_box_append(GTK_BOX(input_box), app->message_entry);
     app->send_button = gtk_button_new_with_label("Send");
     gtk_widget_add_css_class(app->send_button, "suggested-action");
@@ -1620,7 +1870,7 @@ build_thread_page(NuxelMessages *app)
 static void
 modem_connect(NuxelMessages *app)
 {
-    gtk_widget_set_sensitive(app->send_button, FALSE);
+    messages_update_send_sensitive(app);
     nuxel_radio_connect(&app->radio, "org.nuxel.Messages", native_changed, app);
     app->poll_source = g_timeout_add_seconds(20, messages_poll_tick, app);
     native_refresh(app);
@@ -1637,7 +1887,14 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
         GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(provider);
 
-    app->window = adw_application_window_new(gtk_app);
+    /* Plain toplevel, NOT adw_application_window_new(): libadwaita adds a
+     * GtkHeaderBar title strip above our own Nuxel header.  The phone apps
+     * own their layout; the only top bar on the device is the shell's. */
+    app->window = gtk_application_window_new(gtk_app);
+    /* No server-side title strip: the shell's Home top bar is the only top
+     * bar.  Phoc renders SSD for plain xdg_toplevels; this removes it at the
+     * source so no theme/decoration setting can bring a second bar back. */
+    gtk_window_set_decorated(GTK_WINDOW(app->window), FALSE);
     gtk_window_set_title(GTK_WINDOW(app->window), "Messages");
     gtk_window_set_default_size(GTK_WINDOW(app->window), 400, 700);
     AdwStyleManager *style = adw_style_manager_get_default();
@@ -1666,7 +1923,7 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
     g_signal_connect(app->stack, "notify::visible-child-name", G_CALLBACK(on_stack_page_changed), app);
 
     gtk_widget_add_css_class(app->stack, "nuxel-root");
-    adw_application_window_set_content(ADW_APPLICATION_WINDOW(app->window), app->stack);
+    gtk_window_set_child(GTK_WINDOW(app->window), app->stack);
 
     /* The shared address book is the name source for every thread; the SIM
      * phonebook mirror is merged in (additive) before the first render. */
@@ -1676,6 +1933,8 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
     render_conversations(app);
     render_all_messages(app);
 
+    app->home_watch = g_timeout_add(500, messages_home_watch, app);
+    if (g_getenv("NUXEL_MESSAGES_PROBE")) g_timeout_add(2000, messages_test_probe, app);
     modem_connect(app);
     gtk_window_present(GTK_WINDOW(app->window));
 }

@@ -375,6 +375,13 @@ html, body {
    not paint both navigation hosts.  navigation.js removes this class on
    the first response (and keeps the DOM nav if the dock is absent). */
 .native-nav-pending #system-navigation { display: none; }
+/* The handset session always has the native dock (nuxel-navdock starts with
+   the shell chrome).  On that surface the DOM strip must never be the nav
+   owner, even if a status read is briefly unavailable: its buttons are not
+   bound on every path and a visible triple-button row that does nothing is
+   worse than the native strip's thin grabber. */
+body.native-osk #system-navigation { display: none; }
+html:not(.native-nav-present) body.native-osk::after { content: none; }
 
 /* A69-13: while an app is the foreground surface the four-icon desktop dock and
    the app drawer are Home chrome and must not paint above app content. The dock

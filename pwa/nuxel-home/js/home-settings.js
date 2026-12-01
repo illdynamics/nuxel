@@ -110,13 +110,23 @@
             document.body.appendChild(panel);
         }
         const launcher = global.launcher;
-        const settings = launcher ? launcher.settings : { gridColumns: 4, gridRows: 5, drawerColumns: 3, dockColumns: 5 };
+        const settings = launcher ? launcher.settings : { gridColumns: 4, gridRows: 5, drawerColumns: 3, dockColumns: 4 };
+        const registry = global.appRegistry;
+        const dockApps = registry ? registry.dockPins() : [];
+        const dockOn = registry ? registry.dockEnabled() : true;
         const appearance = read();
         // PWNAGE-43000: this panel is static once built.  Rebuilding it on
         // every open re-decoded the dock artwork and reparsed every control,
         // which made Home Settings feel sluggish.  Hydrate the existing
         // controls instead; the expensive preview images stay decoded.
-        if (panel.dataset.nuxelBuilt === '1' && panel.firstElementChild) {
+        /* Rebuild when the app/dock model changed: the slot and app selects
+         * are populated at build time, so reuse alone showed stale lists. */
+        const dockSig = registry
+            ? registry.dockPins().join(',') + '|' + (registry.dockEnabled() ? '1' : '0') + '|' +
+              registry.getAllApps().map(a => a.id).join(',')
+            : '';
+        if (panel.dataset.nuxelBuilt === '1' && panel.firstElementChild &&
+            panel.dataset.nuxelDockSig === dockSig) {
             const setVal = (sel, val) => { const e = panel.querySelector(sel); if (e) e.value = String(val); };
             const setChk = (sel, val) => { const e = panel.querySelector(sel); if (e) e.checked = !!val; };
             setVal('[data-grid-columns]', settings.gridColumns);
@@ -131,6 +141,16 @@
             var nameInput = panel.querySelector('[data-desktop-name]');
             if (nameInput) nameInput.value = (settings.desktopNames || {})[String((launcher ? launcher.currentPage : 0) + 1)] || '';
             setChk('[data-home-locked]', settings.homeLocked === true);
+            {
+                const rep = panel.querySelector('[data-dock-replace]');
+                const on = panel.querySelector('[data-dock-enabled]');
+                if (on) on.checked = dockOn;
+                if (rep && registry) {
+                    rep.innerHTML = dockApps.length
+                        ? dockApps.map((id, i) => '<option value="' + id + '">Slot ' + (i + 1) + ' · ' + (registry.getApp(id) || {name:id}).name + '</option>').join('')
+                        : '<option value="">No apps pinned</option>';
+                }
+            }
             setVal('[data-battery-style]', appearance.batteryStyle || 'inside');
             setChk('[data-system-monitor-enabled]', appearance.systemMonitorEnabled !== false);
             setVal('[data-system-monitor-interval]', Number(appearance.systemMonitorInterval || 3));
@@ -171,6 +191,14 @@
             '<p class="home-setting-hint">Default: 4 columns × 5 rows. Home keeps this count in portrait and landscape.</p>' +
             '<h3>Apps drawer</h3><div class="home-setting-row"><label>Columns <select data-drawer-columns>' + options(3, 6, settings.drawerColumns || 3) + '</select></label></div>' +
             '<p class="home-setting-hint">Independent from the Home grid. Default: 4 columns.</p>' +
+            '<h3>Dock</h3>' +
+            '<div class="home-setting-row"><label>Show dock <input type="checkbox" data-dock-enabled' + (dockOn ? ' checked' : '') + '></label></div>' +
+            '<div class="home-setting-row"><label>Replace slot <select data-dock-replace></select></label></div>' +
+            '<div class="home-setting-row"><label>With app <select data-dock-app>' +
+            (registry ? registry.getAllApps().map(a => '<option value="' + a.id + '">' + String(a.name).replace(/</g,'&lt;') + '</option>').join('') : '') +
+            '</select></label><button type="button" data-dock-assign>Pin here</button></div>' +
+            '<div class="home-setting-row"><button type="button" data-dock-unpin>Unpin selected slot</button></div>' +
+            '<p class="home-setting-hint">The dock is only a shortcut row: pinned apps remain ordinary apps in Home and the apps drawer, and any app can be pinned here.</p>' +
             '<h3>Home layout</h3>' +
             '<div class="home-setting-row"><label>Lock icon layout <input type="checkbox" data-home-locked' + (settings.homeLocked ? ' checked' : '') + '></label>' +
             '<label>Desktops <select data-desktop-count>' + options(1, 8, settings.desktopCount || 2) + '</select></label></div>' +
@@ -209,6 +237,7 @@
             '<p class="home-setting-hint">Immediately is the secure default. A delay keeps the session briefly while the panel is off.</p>' +
             '<footer><button type="button" data-home-restore>Restore hidden apps</button><button type="button" class="reset-home" data-home-reset>Reset launcher layout</button></footer></div>';
         panel.dataset.nuxelBuilt = '1';
+        panel.dataset.nuxelDockSig = dockSig;
         panel.hidden = false;
         try { document.dispatchEvent(new CustomEvent('nuxel:overlay-changed')); } catch (e) {}
         panel.querySelector('[data-home-close]').onclick = close;
@@ -227,6 +256,34 @@
             save(data); applyDock(data);
             panel.querySelectorAll('[data-dock-choice]').forEach(el => el.setAttribute('aria-pressed', String(el === button)));
         });
+        {
+            const on = panel.querySelector('[data-dock-enabled]');
+            if (on) on.onchange = () => {
+                if (registry) registry.setDockEnabled(on.checked);
+                if (global.launcher && global.launcher._renderAll) global.launcher._renderAll();
+            };
+            const assign = panel.querySelector('[data-dock-assign]');
+            const unpin = panel.querySelector('[data-dock-unpin]');
+            if (assign) assign.onclick = () => {
+                const slot = panel.querySelector('[data-dock-replace]').value;
+                const app = panel.querySelector('[data-dock-app]').value;
+                if (registry && app) {
+                    const pins = registry.dockPins().slice();
+                    const at = pins.indexOf(slot);
+                    if (at >= 0) pins[at] = app;
+                    else pins.push(app);
+                    registry.setDockPins(pins);
+                }
+                if (global.launcher && global.launcher._renderAll) global.launcher._renderAll();
+                close(); open();
+            };
+            if (unpin) unpin.onclick = () => {
+                const slot = panel.querySelector('[data-dock-replace]').value;
+                if (registry && slot) registry.unpinFromDock(slot);
+                if (global.launcher && global.launcher._renderAll) global.launcher._renderAll();
+                close(); open();
+            };
+        }
         panel.querySelector('[data-battery-style]').onchange = event => {
             const data = read(); data.batteryStyle = event.target.value; save(data); apply();
         };

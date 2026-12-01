@@ -1,0 +1,26 @@
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0a1628;color:#e8f1ff;font:15px/1.5 system-ui,sans-serif}
+.hdr{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #1e3a5f;position:sticky;top:0;background:#0a1628}
+h1{font-size:19px;margin:0}.grow{flex:1}.badge{font-size:11px;padding:3px 7px;border-radius:9px;background:#173356;color:#9fc5ff}
+button.ghost{background:transparent;color:#cfe3ff;border:1px solid #365b84;border-radius:9px;padding:7px 11px;min-height:40px}
+main{padding:14px;max-width:760px;margin:0 auto}.card{background:#0e1f36;border:1px solid #213f63;border-radius:12px;padding:12px;margin:0 0 12px}
+.card h2{font-size:16px;margin:0 0 8px}.row{display:grid;grid-template-columns:1fr auto;gap:8px;padding:6px 0;border-bottom:1px solid #17304e;font-size:14px}
+.row:last-child{border-bottom:0}.state-tag{font-weight:600}.ok{color:#7ee29a}.blocked{color:#ffb36b}.fallback{color:#8fd4ff}.unsupported{color:#ff9a9a}
+.hint{color:#9fb7d4;font-size:13px}.state{color:#9fb7d4;font-size:13px}code{color:#bfe0ff}
+
+/* PWNAGE-88000 spoof panel */
+.sect{font-size:16px;margin:14px 0 8px}
+.field{display:flex;flex-direction:column;gap:4px;font-size:13px;margin:8px 0;color:#cfe3ff}
+.field input,.field textarea{background:#0a1628;border:1px solid #2c4a72;border-radius:8px;color:#e8f1ff;padding:8px;font:13px/1.4 ui-monospace,Menlo,monospace;min-height:40px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.row button,.grid2 .field{margin:0}
+button{background:#173356;color:#e8f1ff;border:1px solid #365b84;border-radius:9px;padding:8px 12px;min-height:40px}
+button.primary{background:#0e7c66;border-color:#16a085}
+button.danger{background:#5b1f24;border-color:#a03a3a;color:#ffd7d7}
+b{word-break:break-all}
+
+/* PWNAGE-91000: global/per-app scope selector and app picker */
+.scope-row{display:flex;flex-wrap:wrap;gap:16px;margin:12px 0 4px;font-size:14px}
+.scope-row label{display:flex;align-items:center;gap:7px;min-height:40px}
+.scope-row input{width:18px;height:18px;margin:0}
+select{background:#0a1628;border:1px solid #2c4a72;border-radius:8px;color:#e8f1ff;padding:8px;font:13px/1.4 ui-monospace,Menlo,monospace;min-height:40px;width:100%}
+.warn{color:#ffb36b}

@@ -1,0 +1,1117 @@
+/* SPDX-License-Identifier: GPL-2.0-only
+ *
+ * call_manager.c — native VoLTE call manager. See call_manager.h.
+ */
+#include "call_manager.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+
+struct cm_call {
+    bool     used;
+    unsigned id;
+    enum cm_state state;
+    enum cm_dir direction;
+    char     number[CM_NUMBER_MAX];
+    char     name[CM_NAME_MAX];
+    char     remote_uri[IMS_DLG_URI_MAX];
+    unsigned handle;                  /* dialog handle, 0 when none */
+    struct rtp_media *media;
+    int      media_fd;
+    bool     muted, hold, speaker;
+    enum rtp_audio_route route;
+    uint64_t connected_ms;
+    uint64_t ended_ms;
+    uint64_t ringing_ms;
+    int      last_code;
+    char     reason[64];
+    bool     media_owns_fd;
+    bool     answered_here;
+    bool     media_started;
+    bool     missed;
+    char     sdp_answer[1024];
+    size_t   sdp_answer_len;
+};
+
+struct cm_impl {
+    struct cm_cfg cfg;
+    struct cm_ops ops;
+    struct ims_dialog_engine dialog;
+    struct cm_call calls[CM_MAX_CALLS];
+    unsigned next_id;
+    bool voice_capable;
+    struct cm_call_info last_ended;
+    bool have_last_ended;
+    struct cm_stats stats;
+    uint64_t mute_backup_volume;
+};
+
+static struct cm_impl *impl(struct cm *m) { return (struct cm_impl *)m->opaque; }
+static const struct cm_impl *cimpl(const struct cm *m) { return (const struct cm_impl *)m->opaque; }
+static const struct cm_impl *chold(const struct cm *m) { return (const struct cm_impl *)m->opaque; }
+
+static struct cm_impl *impl(struct cm *m);
+static void info_of(const struct cm_call *c, struct cm_call_info *o, uint64_t now,
+                    const struct cm_impl *E)
+{
+    memset(o, 0, sizeof *o);
+    if (!c) return;
+    o->id = c->id;
+    o->state = c->state;
+    o->direction = c->direction;
+    snprintf(o->number, sizeof o->number, "%s", c->number);
+    snprintf(o->name, sizeof o->name, "%s", c->name);
+    snprintf(o->remote_uri, sizeof o->remote_uri, "%s", c->remote_uri);
+    o->muted = c->muted;
+    o->on_hold = c->hold;
+    o->speaker = c->speaker;
+    o->route = c->route;
+    o->last_code = c->last_code;
+    snprintf(o->reason, sizeof o->reason, "%s", c->reason);
+    if ((c->state == CM_ACTIVE || c->state == CM_HELD) && c->connected_ms && now > c->connected_ms)
+        o->duration_s = (uint32_t)((now - c->connected_ms) / 1000u);
+    /* Read-only media/audio sample for diagnostics. */
+    if (c->media) {
+        const struct rtp_stats *rs = rtp_media_stats(c->media);
+        struct rtp_addr ra = rtp_media_remote(c->media);
+        if (!inet_ntop(ra.family, ra.addr, o->media_remote, sizeof o->media_remote) ||
+            (ra.family == AF_INET && ra.addr[0] == 0))
+            o->media_remote[0] = 0;
+        o->media_present = true;
+        o->media_running = rtp_media_running(c->media);
+        o->media_local_port = rtp_media_local_port(c->media);
+        if (rs) {
+            o->rtp_tx = rs->tx_packets; o->rtp_rx = rs->rx_packets;
+            o->rtcp_rx = rs->rx_rtcp; o->rtp_rx_lost = rs->rx_lost;
+            o->rtp_plc = rs->plc_frames;
+        }
+    }
+    if (E && E->ops.audio.stats)
+        E->ops.audio.stats(E->ops.audio_user, &o->audio_capture_frames,
+                           &o->audio_playback_frames, &o->audio_playback_xruns,
+                           &o->audio_capture_xruns, &o->audio_dropped,
+                           &o->audio_playback_written);
+}
+
+static void emit_state(struct cm *m, struct cm_call *c, uint64_t now)
+{
+    struct cm_impl *E = impl(m);
+    struct cm_call_info info;
+    info_of(c, &info, now, E);
+    if (E->ops.on_state) E->ops.on_state(E->ops.state_user, &info);
+    if (E->ops.log.event) E->ops.log.event(E->ops.log_user, c->id, cm_state_name(c->state));
+}
+
+static struct cm_call *find(struct cm *m, unsigned id)
+{
+    struct cm_impl *E = impl(m);
+    for (unsigned i = 0; i < CM_MAX_CALLS; i++)
+        if (E->calls[i].used && E->calls[i].id == id) return &E->calls[i];
+    return NULL;
+}
+
+static struct cm_call *find_by_handle(struct cm *m, unsigned handle)
+{
+    if (!handle) return NULL;
+    for (unsigned i = 0; i < CM_MAX_CALLS; i++)
+        if (impl(m)->calls[i].used && impl(m)->calls[i].handle == handle) return &impl(m)->calls[i];
+    return NULL;
+}
+
+/* Last dialed / most recently created call: used only to bind early
+ * provisional events that arrive before the event carries a handle in older
+ * paths. */
+static struct cm_call *find_unbound_outgoing(struct cm *m)
+{
+    struct cm_impl *E = impl(m);
+    for (unsigned i = 0; i < CM_MAX_CALLS; i++)
+        if (E->calls[i].used && E->calls[i].direction == CM_DIR_OUTGOING &&
+            !E->calls[i].handle)
+            return &E->calls[i];
+    return NULL;
+}
+
+static struct cm_call *resolve_call(struct cm *m, unsigned id)
+{
+    struct cm_call *c = find(m, id);
+    if (c) return c;
+    /* Applications (and the RTP/RTCP event path) may address a call by its
+     * dialog handle; accept that as the same logical call. */
+    return find_by_handle(m, id);
+}
+
+static struct cm_call *alloc_call(struct cm *m)
+{
+    struct cm_impl *E = impl(m);
+    for (unsigned i = 0; i < CM_MAX_CALLS; i++) {
+        if (!E->calls[i].used) {
+            memset(&E->calls[i], 0, sizeof E->calls[i]);
+            E->calls[i].used = true;
+            E->calls[i].id = ++E->next_id;
+            if (!E->calls[i].id) E->calls[i].id = ++E->next_id;
+            /* Default to the loudspeaker: this handset has no working
+             * earpiece receiver, so a handheld call must be audible on the
+             * speaker.  The owner may still select earpiece explicitly. */
+            E->calls[i].route = RTP_ROUTE_SPEAKER;
+            E->calls[i].media_fd = -1;
+            return &E->calls[i];
+        }
+    }
+    return NULL;
+}
+
+static void media_stop(struct cm *m, struct cm_call *c)
+{
+    struct cm_impl *E = impl(m);
+    if (!c) return;
+    rtp_media_close(c->media);
+    c->media = NULL;
+    if (c->media_fd >= 0) {
+        if (c->media_fd > 2) close(c->media_fd);
+        c->media_fd = -1;
+    }
+    c->media_started = false;
+    if (E->ops.audio.close) E->ops.audio.close(E->ops.audio_user);
+}
+
+static void call_end(struct cm *m, struct cm_call *c, enum cm_state st, int code,
+                     const char *reason, uint64_t now)
+{
+    struct cm_impl *E = impl(m);
+    if (!c || !c->used) return;
+    media_stop(m, c);
+    bool missed = c->direction == CM_DIR_INCOMING && !c->answered_here;
+    c->missed = missed;
+    c->state = st;
+    c->last_code = code;
+    snprintf(c->reason, sizeof c->reason, "%s", reason ? reason : "");
+    c->ended_ms = now;
+    if (st == CM_FAILED && c->direction == CM_DIR_OUTGOING) E->stats.failures++;
+    struct cm_call_info info;
+    info_of(c, &info, now, E);
+    E->last_ended = info;
+    E->have_last_ended = true;
+    if (E->ops.log.record) E->ops.log.record(E->ops.log_user, &info, missed);
+    emit_state(m, c, now);
+    c->used = false;   /* the record survives in last_ended / the log */
+}
+
+/* ---------- SDP helpers ---------- */
+
+static char *strip_uri(const char *uri, char *out, size_t cap)
+{
+    if (!uri) return NULL;
+    const char *p = uri;
+    if (!strncasecmp(p, "sip:", 4)) p += 4;
+    else if (!strncasecmp(p, "sips:", 5)) p += 5;
+    else if (!strncasecmp(p, "tel:", 4)) p += 4;
+    size_t n = strcspn(p, ";@> \t\r\n");
+    if (!n || n >= cap) return NULL;
+    memcpy(out, p, n);
+    out[n] = 0;
+    /* tel: URIs may be "tel:+31...;phone-context=..." already handled by ';'. */
+    return out;
+}
+
+/* The SDP negotiation uses the remote m= port and connection address. */
+static bool parse_remote_sdp(const char *sdp, size_t len, struct sdp_session *out)
+{
+    return sdp_parse(sdp, len, out);
+}
+
+static bool sdp_remote_addr(const struct sdp_session *s, struct rtp_addr *a)
+{
+    if (!s || !s->conn_addr[0] || !s->media_port) return false;
+    memset(a, 0, sizeof *a);
+    if (!strcmp(s->conn_type, "IP6")) {
+        a->family = AF_INET6;
+        uint8_t tmp[16];
+        if (inet_pton(AF_INET6, s->conn_addr, tmp) != 1) return false;
+        memcpy(a->addr, tmp, 16);
+    } else {
+        a->family = AF_INET;
+        uint8_t tmp[4];
+        if (inet_pton(AF_INET, s->conn_addr, tmp) != 1) return false;
+        memcpy(a->addr, tmp, 4);
+    }
+    a->port = s->media_port;
+    return true;
+}
+
+/* Create an SDP offer (or answer) using the local media address. */
+static size_t build_local_sdp(struct cm *m, bool ipv6, const char *addr, uint16_t port,
+                              bool offer, const struct sdp_neg_result *neg,
+                              char *out, size_t cap)
+{
+    struct cm_impl *E = impl(m);
+    if (offer) {
+        struct sdp_offer_cfg o;
+        memset(&o, 0, sizeof o);
+        o.addr = addr;
+        o.port = port;
+        o.ipv6 = ipv6;
+        o.amr_nb = true;
+        o.amr_wb = E->cfg.amr_wb;
+        o.ptime = E->cfg.ptime ? E->cfg.ptime : 20;
+        o.dir = SDP_SENDRECV;
+        o.origin_user = "nuxel";
+        o.session_id = 0x4e55584cu ^ E->next_id;
+        return sdp_build_offer(&o, out, cap);
+    }
+    struct sdp_answer_cfg a;
+    memset(&a, 0, sizeof a);
+    a.addr = addr;
+    a.port = port;
+    a.ipv6 = ipv6;
+    a.ptime = neg ? neg->ptime : 20;
+    a.dir = SDP_SENDRECV;
+    a.origin_user = "nuxel";
+    a.session_id = 0x4e55584du ^ E->next_id;
+    unsigned n = 0;
+    if (neg) for (unsigned i = 0; i < neg->nchosen && n < SDP_MAX_CODECS; i++)
+        a.accept[n++] = neg->chosen[i];
+    a.naccept = n;
+    return sdp_build_answer(&a, out, cap);
+}
+
+/* Local media address = the IMS bearer's source address (same as signalling). */
+static const char *local_media_addr(struct cm *m, bool *ipv6)
+{
+    struct cm_impl *E = impl(m);
+    /* A v4 literal while the IMS interface has no v4 address cannot be bound
+     * and would make the kernel source media from whatever default route
+     * exists (in practice WLAN). Bind wildcard on the IMS interface instead:
+     * the socket is SO_BINDTODEVICE'd, so the source address is the IMS
+     * bearer's own (IPv6 or CLAT) and the SDP carries it. */
+    *ipv6 = strchr(E->cfg.dialog.local_ip, ':') != NULL;
+    /* Bind wildcard, then adopt getsockname()'s address. With
+     * SO_BINDTODEVICE this is the IMS bearer's address, never another route. */
+    return E->cfg.dialog.local_ip && *E->cfg.dialog.local_ip ?
+           E->cfg.dialog.local_ip : "0.0.0.0";
+}
+
+/* The real local address after a wildcard bind: getsockname() on the media
+ * socket is what the offer must advertise. Returns false if the interface has
+ * no usable address of that family. */
+static bool media_local_addr(int fd, int family, char *out, size_t cap,
+                             uint16_t *port)
+{
+    struct sockaddr_storage ss;
+    socklen_t sl = sizeof ss;
+    if (getsockname(fd, (void *)&ss, &sl) != 0 || ss.ss_family != family) return false;
+    if (family == AF_INET) {
+        struct sockaddr_in *s = (void *)&ss;
+        *port = ntohs(s->sin_port);
+        if (s->sin_addr.s_addr == htonl(INADDR_ANY)) return false;
+        return inet_ntop(AF_INET, &s->sin_addr, out, (socklen_t)cap) != NULL;
+    } else {
+        struct sockaddr_in6 *s = (void *)&ss;
+        *port = ntohs(s->sin6_port);
+        if (IN6_IS_ADDR_UNSPECIFIED(&s->sin6_addr)) return false;
+        return inet_ntop(AF_INET6, &s->sin6_addr, out, (socklen_t)cap) != NULL;
+    }
+}
+
+static uint16_t pick_media_port(void)
+{
+    /* The local port is allocated by the bind inside open_media_fd; the SDP
+     * must advertise the actual bound port. We bind in open_media_fd and then
+     * rewrite the SDP, so this path is used only for offer construction after
+     * the bind. */
+    return 0;
+}
+
+static bool media_open(struct cm *m, struct cm_call *c, const struct sdp_session *remote,
+                       struct sdp_codec chosen, uint16_t local_port, uint64_t now)
+{
+    struct cm_impl *E = impl(m);
+    uint16_t saved_port = local_port;
+    if (!remote || !chosen.clock) return false;
+    struct rtp_addr local, raddr;
+    memset(&local, 0, sizeof local);
+    bool ipv6 = false;
+    const char *la = local_media_addr(m, &ipv6);
+    local.family = ipv6 ? AF_INET6 : AF_INET;
+    if (inet_pton(local.family, la, local.addr) != 1) return false;
+    local.port = local_port;
+    if (!sdp_remote_addr(remote, &raddr)) return false;
+    int fd = c->media_fd;
+    if (fd < 0 && E->ops.audio.open_media_fd)
+        fd = E->ops.audio.open_media_fd(E->ops.audio_user, &local, E->cfg.media_ifname);
+    if (fd < 0) return false;
+    /* Discover the port if the caller bound to 0. */
+    if (local.port == 0) {
+        struct sockaddr_storage ss;
+        socklen_t sl = sizeof ss;
+        if (getsockname(fd, (void *)&ss, &sl) != 0) { close(fd); return false; }
+        if (ss.ss_family == AF_INET) local.port = ((struct sockaddr_in *)(void *)&ss)->sin_port;
+        else local.port = ((struct sockaddr_in6 *)(void *)&ss)->sin6_port;
+        /* network order -> host */
+        local.port = (uint16_t)((local.port >> 8) | (local.port << 8));
+    }
+    if (local.port == 0) local.port = saved_port;
+    /* The bound socket is authoritative for the local RTP endpoint (it may
+     * have been wildcard-bound and resolved to the IMS interface address). */
+    {
+        struct sockaddr_storage ss;
+        socklen_t sl = sizeof ss;
+        if (getsockname(fd, (void *)&ss, &sl) == 0 && ss.ss_family == local.family) {
+            char got[64] = {0};
+            uint16_t p = 0;
+            if (media_local_addr(fd, local.family, got, sizeof got, &p) && p) {
+                local.port = p;
+                if (inet_pton(local.family, got, local.addr) != 1) return false;
+            }
+        }
+    }
+    enum rtp_media_codec ck = chosen.id == SDP_CODEC_AMR_WB ? RTP_CODEC_AMR_WB : RTP_CODEC_AMR_NB;
+    struct rtp_media_ops rops;
+    memset(&rops, 0, sizeof rops);
+    rops.fd = fd;
+    rops.pull_mic = E->ops.audio.pull_mic;
+    rops.push_speaker = E->ops.audio.push_speaker;
+    rops.on_dtmf = NULL;
+    rops.on_event = NULL;
+    if (c->media) rtp_media_close(c->media);
+    struct rtp_media *media = rtp_media_open(&rops, &local, &raddr, ck,
+        ck == RTP_CODEC_AMR_WB ? 8u : 7u, chosen.pt, E->ops.audio_user);
+    /* Temporary diagnostic: distinguish "media opened" from "codec/socket
+     * refused" on the live call. */
+    fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"cm_media_open\","
+            "\"ok\":%s,\"codec\":\"%s\",\"lport\":%u,\"fd\":%d}\n",
+            media ? "true" : "false",
+            ck == RTP_CODEC_AMR_WB ? "amr-wb" : "amr-nb", local.port, fd);
+    if (!media) { close(fd); c->media_fd = -1; return false; }
+    c->media = media;
+    c->media_fd = fd;
+    c->media_started = true;
+    (void)now;
+    return true;
+}
+
+/* ---------- dialog SDP callbacks ---------- */
+
+struct cm_sdp_ctx {
+    struct cm *m;
+    struct cm_call *c;
+};
+
+static bool cm_on_sdp(void *user, unsigned handle, const char *sdp, size_t sdp_len,
+                      int is_answer, int provisional,
+                      char *out_body, size_t out_cap, size_t *out_body_len)
+{
+    struct cm *m = user;
+    struct cm_impl *E = impl(m);
+    struct cm_call *c = find_by_handle(m, handle);
+    if (!c) return false;
+    struct sdp_session s;
+    if (!parse_remote_sdp(sdp, sdp_len, &s)) return false;
+    bool ipv6 = false;
+    const char *addr = local_media_addr(m, &ipv6);
+    if (is_answer) {
+        /* Outgoing: the answer selects the codec. Media opens on 200 so its
+         * port matches what we advertised; on a provisional we learn the peer
+         * RTP address in case early media starts before the answer. */
+        struct sdp_answer_cfg acfg;
+        struct sdp_neg_result neg;
+        if (!sdp_negotiate_outgoing(&s, &acfg, &neg)) return false;
+        if (!provisional) {
+            if (!media_open(m, c, &s, neg.chosen[0], 0, 0)) return false;
+            rtp_media_set_payload_type(c->media, neg.chosen[0].pt);
+            rtp_media_set_route(c->media, c->route);
+            /* Do NOT start here: an SDP answer arrives on 183/PRACK/200, i.e.
+             * before the ACK confirms the dialog. The pacer starts on ACK. */
+            rtp_media_set_running(c->media, false);
+        } else {
+            /* Reuse the already-bound socket from the offer. */
+            if (!c->media && c->media_fd >= 0) {
+                struct rtp_addr local, raddr;
+                memset(&local, 0, sizeof local);
+                struct sockaddr_storage ss;
+                socklen_t sl = sizeof ss;
+                if (getsockname(c->media_fd, (void *)&ss, &sl) != 0) return false;
+                local.family = ss.ss_family;
+                char got[64] = {0};
+                uint16_t p = 0;
+                if (!media_local_addr(c->media_fd, local.family, got, sizeof got, &p) || !p)
+                    return false;
+                local.port = p;
+                if (inet_pton(local.family, got, local.addr) != 1) return false;
+                if (sdp_remote_addr(&s, &raddr)) {
+                    enum rtp_media_codec ck = neg.chosen[0].id == SDP_CODEC_AMR_WB
+                                            ? RTP_CODEC_AMR_WB : RTP_CODEC_AMR_NB;
+                    struct rtp_media_ops rops;
+                    memset(&rops, 0, sizeof rops);
+                    rops.fd = c->media_fd;
+                    rops.pull_mic = E->ops.audio.pull_mic;
+                    rops.push_speaker = E->ops.audio.push_speaker;
+                    c->media = rtp_media_open(&rops, &local, &raddr, ck, 7u,
+                                              neg.chosen[0].pt, E->ops.audio_user);
+                    if (!c->media) return false;
+                }
+            }
+        }
+        (void)addr; (void)ipv6; (void)out_body; (void)out_cap; (void)out_body_len;
+        return true;
+    }
+    /* Incoming offer: we answer with the intersection. */
+    struct sdp_offer_cfg caps;
+    memset(&caps, 0, sizeof caps);
+    caps.addr = addr;
+    caps.port = 0;
+    caps.ipv6 = ipv6;
+    caps.amr_nb = true;
+    caps.amr_wb = E->cfg.amr_wb;
+    caps.ptime = E->cfg.ptime ? E->cfg.ptime : 20;
+    struct sdp_answer_cfg acfg;
+    struct sdp_neg_result neg;
+    if (!sdp_negotiate_incoming(&s, &caps, &acfg, &neg)) return false;
+    /* The local port is not known until bind; open the media fd now (binding
+     * an ephemeral port) and build the answer with that port. */
+    if (!media_open(m, c, &s, neg.chosen[0], 0, 0)) return false;
+    uint16_t lport = 0;
+    {
+        struct sockaddr_storage ss;
+        socklen_t sl = sizeof ss;
+        if (getsockname(c->media_fd, (void *)&ss, &sl) == 0) {
+            if (ss.ss_family == AF_INET) lport = ((struct sockaddr_in *)(void *)&ss)->sin_port;
+            else if (ss.ss_family == AF_INET6) lport = ((struct sockaddr_in6 *)(void *)&ss)->sin6_port;
+            lport = (uint16_t)((lport >> 8) | (lport << 8));
+        }
+    }
+    size_t n = build_local_sdp(m, ipv6, addr, lport, false, &neg, out_body, out_cap);
+    if (!n) return false;
+    if (n >= sizeof c->sdp_answer) return false;
+    memcpy(c->sdp_answer, out_body, n);
+    c->sdp_answer_len = n;
+    *out_body_len = n;
+    /* Don't start the media pacer until 200 OK/ACK. */
+    rtp_media_set_running(c->media, false);
+    return true;
+}
+
+static void cm_on_teardown(void *user, unsigned handle, int reason_code)
+{
+    struct cm *m = user;
+    struct cm_call *c = find_by_handle(m, handle);
+    if (!c) return;
+    media_stop(m, c);
+    if (c->state != CM_ENDED && c->state != CM_FAILED) {
+        c->state = c->answered_here ? CM_ENDED : CM_FAILED;
+        c->last_code = reason_code;
+    }
+}
+
+static bool cm_on_refresh(void *user, unsigned handle, char *out_body, size_t out_cap,
+                          size_t *out_body_len)
+{
+    struct cm *m = user;
+    struct cm_call *c = find_by_handle(m, handle);
+    if (!c || !c->media) return false;
+    bool ipv6 = false;
+    const char *addr = local_media_addr(m, &ipv6);
+    struct sdp_neg_result neg;
+    memset(&neg, 0, sizeof neg);
+    size_t n = build_local_sdp(m, ipv6, addr, 0 /* keepalive UPDATE without SDP */,
+                               false, &neg, out_body, out_cap);
+    (void)n;
+    (void)out_body_len;
+    return false;   /* send a session-timer UPDATE without SDP */
+}
+
+/* ---------- public API ---------- */
+
+void cm_init(struct cm *m, const struct cm_cfg *cfg, const struct cm_ops *ops)
+{
+
+    struct cm_impl *E = impl(m);    if (!m) return;
+    memset(m, 0, sizeof *m);
+    if (cfg) E->cfg = *cfg;
+    if (ops) E->ops = *ops;
+    struct ims_dialog_media_ops dm;
+    memset(&dm, 0, sizeof dm);
+    dm.on_sdp = cm_on_sdp;
+    dm.on_teardown = cm_on_teardown;
+    dm.on_refresh = cm_on_refresh;
+    struct ims_dialog_cfg dc;
+    if (cfg) dc = cfg->dialog; else memset(&dc, 0, sizeof dc);
+    if (!dc.p_preferred) dc.p_preferred = dc.impu;
+    ims_dialog_init(&E->dialog, &dc, &dm, m);
+}
+
+void cm_shutdown(struct cm *m)
+{
+
+    struct cm_impl *E = impl(m);    if (!m) return;
+    for (unsigned i = 0; i < CM_MAX_CALLS; i++)
+        if (E->calls[i].used) media_stop(m, &E->calls[i]);
+    ims_dialog_shutdown(&E->dialog);
+    memset(m, 0, sizeof *m);
+}
+
+void cm_set_dialog_routes(struct cm *m, const char *service_route, const char *pcscf)
+{
+    (void)m; (void)service_route; (void)pcscf;
+    /* ims_dialog reads its cfg at init; re-open would drop live calls. Routes
+     * are re-read by rebuilding the engine only when idle (caller decision). */
+}
+
+void cm_set_voice_capable(struct cm *m, bool capable)
+{
+
+    struct cm_impl *E = impl(m);    if (m) E->voice_capable = capable;
+}
+bool cm_voice_capable(const struct cm *m) { return m && chold(m)->voice_capable; }
+const struct cm_stats *cm_stats_of(const struct cm *m) { return m ? &chold(m)->stats : NULL; }
+const struct cm_call_info *cm_last_ended(const struct cm *m)
+{
+
+    const struct cm_impl *E = cimpl(m);    return m && E->have_last_ended ? &E->last_ended : NULL;
+}
+
+const char *cm_state_name(enum cm_state s)
+{
+    switch (s) {
+    case CM_IDLE: return "idle";
+    case CM_DIALING: return "dialing";
+    case CM_PROCEEDING: return "proceeding";
+    case CM_RINGING: return "ringing";
+    case CM_CONNECTING: return "connecting";
+    case CM_ACTIVE: return "active";
+    case CM_HELD: return "held";
+    case CM_DISCONNECTING: return "disconnecting";
+    case CM_ENDED: return "ended";
+    case CM_INCOMING: return "incoming";
+    case CM_FAILED: return "failed";
+    }
+    return "idle";
+}
+
+const char *cm_route_name(enum rtp_audio_route r)
+{
+    switch (r) {
+    case RTP_ROUTE_SPEAKER: return "speaker";
+    case RTP_ROUTE_HEADSET: return "headset";
+    case RTP_ROUTE_BLUETOOTH: return "bluetooth";
+    case RTP_ROUTE_EARPIECE: default: return "earpiece";
+    }
+}
+bool cm_route_parse(const char *s, enum rtp_audio_route *out)
+{
+    if (!s || !out) return false;
+    if (!strcmp(s, "earpiece")) { *out = RTP_ROUTE_EARPIECE; return true; }
+    if (!strcmp(s, "speaker")) { *out = RTP_ROUTE_SPEAKER; return true; }
+    if (!strcmp(s, "headset")) { *out = RTP_ROUTE_HEADSET; return true; }
+    if (!strcmp(s, "bluetooth")) { *out = RTP_ROUTE_BLUETOOTH; return true; }
+    return false;
+}
+
+bool cm_dial(struct cm *m, const char *number, uint64_t now_ms)
+{
+
+    struct cm_impl *E = impl(m);    if (!m || !number || !E->voice_capable) return false;
+    char digits[CM_NUMBER_MAX];
+    size_t n = 0;
+    for (const char *p = number; *p && n + 1 < sizeof digits; p++) {
+        if ((*p >= '0' && *p <= '9') || *p == '+' || *p == '*' || *p == '#')
+            digits[n++] = *p;
+    }
+    digits[n] = 0;
+    if (!n) return false;
+    /* Emergency services are a separate, safety-critical workstream and are
+     * NOT implemented. Refuse locally (no message is ever constructed). */
+    {
+        static const char *const emerg[] = { "112", "911", "999", "110", "118",
+                                             "102", "101", "000", "111" };
+        for (unsigned k = 0; k < sizeof emerg / sizeof emerg[0]; k++)
+            if (!strcmp(digits, emerg[k])) return false;
+    }
+    struct cm_call *c = alloc_call(m);
+    if (!c) return false;
+    c->direction = CM_DIR_OUTGOING;
+    snprintf(c->number, sizeof c->number, "%s", digits);
+    /* SDP offer needs the local media port; bind media now and include it. */
+    bool ipv6 = false;
+    const char *addr = local_media_addr(m, &ipv6);
+    struct sockaddr_storage dummy;
+    (void)dummy;
+    /* Open the media fd first so the offer carries its real port. */
+    struct rtp_addr local;
+    memset(&local, 0, sizeof local);
+    /* Wildcard bind; getsockname() supplies the real IMS-bearer source
+     * address for the offer and the RTP session. When the signalled family
+     * has no address on the IMS interface the other family is retried. */
+    local.family = ipv6 ? AF_INET6 : AF_INET;
+    {
+        /* Prefer the configured literal (signalling address); wildcard is the
+         * fallback so getsockname() can pick the interface source address. */
+        const char *wild = ipv6 ? "::" : "0.0.0.0";
+        if (inet_pton(local.family, addr, local.addr) != 1 &&
+            inet_pton(local.family, wild, local.addr) != 1) {
+            c->used = false; return false;
+        }
+    }
+    int fd = -1;
+    if (E->ops.audio.open_media_fd)
+        fd = E->ops.audio.open_media_fd(E->ops.audio_user, &local, E->cfg.media_ifname);
+    if (fd < 0) { c->used = false; return false; }
+    /* Offer exactly the address the bound interface will source from. */
+    char real[64];
+    uint16_t lport = 0;
+    if (!media_local_addr(fd, local.family, real, sizeof real, &lport)) {
+        /* No address of the signalled family on the IMS interface: retry the
+         * other family on the same interface instead of sourcing media from
+         * the default route. */
+        close(fd);
+        int fam = local.family == AF_INET ? AF_INET6 : AF_INET;
+        struct rtp_addr alt;
+        memset(&alt, 0, sizeof alt);
+        alt.family = fam;
+        const char *wild = fam == AF_INET6 ? "::" : "0.0.0.0";
+        if (inet_pton(fam, wild, alt.addr) != 1) { c->used = false; return false; }
+        fd = E->ops.audio.open_media_fd(E->ops.audio_user, &alt, E->cfg.media_ifname);
+        if (fd < 0) { c->used = false; return false; }
+        if (!media_local_addr(fd, fam, real, sizeof real, &lport)) {
+            close(fd); c->used = false; return false;
+        }
+        ipv6 = fam == AF_INET6;
+        local.family = fam;
+    }
+    addr = real;
+    char offer[1024];
+    size_t on = build_local_sdp(m, ipv6, addr, lport, true, NULL, offer, sizeof offer);
+    if (!on) { close(fd); c->used = false; return false; }
+    unsigned handle = ims_dialog_invite(&E->dialog, digits, offer, on, now_ms);
+    if (!handle) { close(fd); c->used = false; return false; }
+    c->handle = handle;
+    c->media_fd = fd;
+    /* Bind the media session to the offer's fd now so the first answer can
+     * start the pacer even if the provisional SDP carried no RTP address. */
+    {
+        struct rtp_addr la, dummy;
+        memset(&la, 0, sizeof la);
+        memset(&dummy, 0, sizeof dummy);
+        la.family = local.family;
+        memcpy(la.addr, local.addr, sizeof la.addr);
+        la.port = lport;
+        dummy = la;
+        dummy.port = 9;
+        struct rtp_media_ops rops;
+        memset(&rops, 0, sizeof rops);
+        rops.fd = fd;
+        rops.pull_mic = E->ops.audio.pull_mic;
+        rops.push_speaker = E->ops.audio.push_speaker;
+        c->media = rtp_media_open(&rops, &la, &dummy, RTP_CODEC_AMR_NB, 7u, 98,
+                                  E->ops.audio_user);
+        if (c->media) rtp_media_set_running(c->media, false);
+    }
+    /* The media session object is created on the 200 answer; keep the fd. */
+    c->state = CM_DIALING;
+    if (E->ops.audio.open) E->ops.audio.open(E->ops.audio_user);
+    /* Apply the call's route to the hardware as soon as the call exists, so
+     * the FIRST received media frame is already on the requested output.  A
+     * refusal keeps the CONFIRMED previous route (never a guessed one). */
+    if (E->ops.audio.set_route) {
+        enum rtp_audio_route prev = c->route;
+        if (!E->ops.audio.set_route(E->ops.audio_user, c->route)) {
+            c->route = (prev == RTP_ROUTE_SPEAKER) ? RTP_ROUTE_EARPIECE : RTP_ROUTE_SPEAKER;
+            c->speaker = c->route == RTP_ROUTE_SPEAKER;
+            if (c->media) rtp_media_set_route(c->media, c->route);
+            (void)E->ops.audio.set_route(E->ops.audio_user, c->route);
+        }
+    }
+    E->stats.dials++;
+    emit_state(m, c, now_ms);
+    return true;
+}
+
+static size_t local_answer_sdp(struct cm_impl *E, void *cm_ptr, struct cm_call *c, char *out, size_t cap)
+{
+    bool ipv6 = false;
+    const char *addr = local_media_addr((struct cm *)cm_ptr, &ipv6);
+    uint16_t lport = 0;
+    if (c->media_fd >= 0) {
+        struct sockaddr_storage ss;
+        socklen_t sl = sizeof ss;
+        if (getsockname(c->media_fd, (void *)&ss, &sl) == 0) {
+            if (ss.ss_family == AF_INET) lport = ((struct sockaddr_in *)(void *)&ss)->sin_port;
+            else lport = ((struct sockaddr_in6 *)(void *)&ss)->sin6_port;
+            lport = (uint16_t)((lport >> 8) | (lport << 8));
+        }
+    }
+    struct sdp_answer_cfg a;
+    memset(&a, 0, sizeof a);
+    a.addr = addr;
+    a.port = lport;
+    a.ipv6 = ipv6;
+    a.ptime = E->cfg.ptime ? E->cfg.ptime : 20;
+    a.dir = SDP_SENDRECV;
+    a.origin_user = "nuxel";
+    a.session_id = 0x4e55584du ^ c->id;
+    a.accept[0].id = SDP_CODEC_AMR_NB;
+    a.accept[0].pt = 98;
+    a.accept[0].clock = 8000;
+    a.naccept = 1;
+    if (E->cfg.amr_wb && c->media) {
+        a.accept[1].id = SDP_CODEC_AMR_WB;
+        a.accept[1].pt = 99;
+        a.accept[1].clock = 16000;
+        a.naccept = 2;
+    }
+    return sdp_build_answer(&a, out, cap);
+}
+
+bool cm_answer(struct cm *m, unsigned id)
+{
+
+    struct cm_impl *E = impl(m);    struct cm_call *c = resolve_call(m, id);
+    if (!c || c->direction != CM_DIR_INCOMING) return false;
+    if (c->state != CM_INCOMING && c->state != CM_RINGING) return false;
+    /* The answer SDP was prepared in cm_on_sdp and stored on the dialog side;
+     * the dialog engine rebuilds it via media.on_sdp when answering? Simpler:
+     * ask the dialog engine to answer with the stored body. */
+    char body[1024];
+    size_t bl = c->sdp_answer_len ? c->sdp_answer_len : local_answer_sdp(E, m, c, body, sizeof body);
+    if (!bl) return false;
+    const char *bp = c->sdp_answer_len ? c->sdp_answer : body;
+    if (!ims_dialog_answer(&E->dialog, c->handle, bp, bl)) return false;
+    if (c->media) rtp_media_set_running(c->media, true);
+    c->answered_here = true;
+    c->state = CM_CONNECTING;
+    E->stats.answered++;
+    emit_state(m, c, 0);
+    return true;
+}
+
+static void ring_off(struct cm_impl *E)
+{
+    if (E->ops.audio.set_ring) E->ops.audio.set_ring(E->ops.audio_user, false);
+}
+
+bool cm_reject(struct cm *m, unsigned id)
+{
+
+    struct cm_impl *E = impl(m);    struct cm_call *c = resolve_call(m, id);
+    if (!c || c->direction != CM_DIR_INCOMING) return false;
+    if (c->state != CM_INCOMING && c->state != CM_RINGING) return false;
+    ring_off(E);
+    /* Stop the ringtone before the signalling reply: the reply can be
+     * accepted by the bridge immediately. */
+    if (!ims_dialog_reject(&E->dialog, c->handle, 486)) return false;
+    E->stats.rejected++;
+    call_end(m, c, CM_ENDED, 486, "rejected", 0);
+    return true;
+}
+
+bool cm_hangup(struct cm *m, unsigned id)
+{
+
+    struct cm_impl *E = impl(m);    struct cm_call *c = resolve_call(m, id);
+    if (!c) return false;
+    if (c->state == CM_ACTIVE || c->state == CM_HELD) {
+        (void)ims_dialog_bye(&E->dialog, c->handle);
+        E->stats.hangups++;
+        call_end(m, c, CM_ENDED, 200, "hangup", 0);
+        return true;
+    }
+    if (c->state == CM_DIALING || c->state == CM_PROCEEDING || c->state == CM_RINGING ||
+        c->state == CM_CONNECTING) {
+        (void)ims_dialog_cancel(&E->dialog, c->handle);
+        call_end(m, c, CM_ENDED, 0, "cancelled", 0);
+        return true;
+    }
+    return false;
+}
+
+static const struct sdp_neg_result *neg_of(struct cm *m, unsigned handle)
+{
+    (void)m; (void)handle;
+    return NULL;
+}
+
+bool cm_hold(struct cm *m, unsigned id)
+{
+
+    struct cm_impl *E = impl(m);    struct cm_call *c = resolve_call(m, id);
+    if (!c || c->state != CM_ACTIVE || !c->media) return false;
+    char body[1024];
+    bool ipv6 = false;
+    const char *addr = local_media_addr(m, &ipv6);
+    struct sdp_answer_cfg a;
+    memset(&a, 0, sizeof a);
+    a.addr = addr;
+    a.port = 0;
+    a.ipv6 = ipv6;
+    a.dir = SDP_SENDRECV;
+    a.hold = true;
+    a.accept[0].id = SDP_CODEC_AMR_NB;
+    a.accept[0].pt = 98;
+    a.accept[0].clock = 8000;
+    a.naccept = 1;
+    size_t n = sdp_build_reoffer(&a, body, sizeof body);
+    if (!n) return false;
+    if (!ims_dialog_hold(&E->dialog, c->handle, body, n)) return false;
+    /* Hold: stop sending media (sendonly in SDP). Keep RX running so remote
+     * comfort noise/announcements are not lost while the call is held. */
+    rtp_media_set_hold(c->media, true);
+    c->hold = true;
+    c->state = CM_HELD;
+    emit_state(m, c, 0);
+    return true;
+}
+
+bool cm_resume(struct cm *m, unsigned id)
+{
+
+    struct cm_impl *E = impl(m);    struct cm_call *c = resolve_call(m, id);
+    if (!c || c->state != CM_HELD) return false;
+    /* Resume with a re-offer (sendrecv) so the peer's direction and the RTP
+     * target are re-established, not just an empty UPDATE. */
+    char body[1024];
+    bool ipv6 = false;
+    const char *addr = local_media_addr(m, &ipv6);
+    struct sdp_answer_cfg a;
+    memset(&a, 0, sizeof a);
+    a.addr = addr;
+    a.port = 0;
+    a.ipv6 = ipv6;
+    a.dir = SDP_SENDRECV;
+    a.accept[0].id = SDP_CODEC_AMR_NB;
+    a.accept[0].pt = 98;
+    a.accept[0].clock = 8000;
+    a.naccept = 1;
+    size_t n = sdp_build_reoffer(&a, body, sizeof body);
+    if (!n || !ims_dialog_hold(&E->dialog, c->handle, body, n)) {
+        if (!ims_dialog_refresh_update(&E->dialog, c->handle)) return false;
+    }
+    if (c->media) rtp_media_set_hold(c->media, false);
+    c->hold = false;
+    c->state = CM_ACTIVE;
+    emit_state(m, c, 0);
+    return true;
+}
+
+bool cm_set_mute(struct cm *m, unsigned id, bool mute)
+{
+
+    struct cm_impl *E = impl(m);    struct cm_call *c = resolve_call(m, id);
+    if (!c || (c->state != CM_ACTIVE && c->state != CM_HELD)) return false;
+    c->muted = mute;
+    if (c->media) rtp_media_set_mute(c->media, mute);
+    if (E->ops.audio.set_mute) E->ops.audio.set_mute(E->ops.audio_user, mute);
+    emit_state(m, c, 0);
+    return true;
+}
+
+bool cm_send_dtmf(struct cm *m, unsigned id, char digit)
+{
+
+    struct cm_impl *E = impl(m);    struct cm_call *c = resolve_call(m, id);
+    if (!c || c->state != CM_ACTIVE) return false;
+    bool ok = false;
+    if (c->media) ok = rtp_media_send_dtmf_at(c->media, digit, 0);
+    if (!ok) {
+        char d[2] = { digit, 0 };
+        ok = ims_dialog_send_dtmf(&E->dialog, c->handle, d);
+    }
+    return ok;
+}
+
+
+bool cm_set_route(struct cm *m, unsigned id, enum rtp_audio_route route)
+{
+
+    struct cm_impl *E = impl(m);    struct cm_call *c = resolve_call(m, id);
+    if (!c) return false;
+    enum rtp_audio_route prev = c->route;
+    c->route = route;
+    c->speaker = route == RTP_ROUTE_SPEAKER;
+    if (c->media) rtp_media_set_route(c->media, route);
+    /* Apply to hardware first: if it refuses, report the failure and keep the
+     * confirmed route instead of telling the UI the speaker is live. */
+    if (E->ops.audio.set_route && !E->ops.audio.set_route(E->ops.audio_user, route)) {
+        c->route = prev;
+        c->speaker = prev == RTP_ROUTE_SPEAKER;
+        if (c->media) rtp_media_set_route(c->media, prev);
+        emit_state(m, c, 0);
+        return false;
+    }
+    emit_state(m, c, 0);
+    return true;
+}
+
+unsigned cm_list(const struct cm *m, struct cm_call_info *out, unsigned cap)
+{
+
+    const struct cm_impl *E = cimpl(m);    unsigned n = 0;
+    for (unsigned i = 0; i < CM_MAX_CALLS && n < cap; i++) {
+        if (!E->calls[i].used) continue;
+        info_of(&E->calls[i], &out[n++], 0, E);
+    }
+    return n;
+}
+
+bool cm_get(const struct cm *m, unsigned id, struct cm_call_info *out)
+{
+
+    const struct cm_impl *E = cimpl(m);    for (unsigned i = 0; i < CM_MAX_CALLS; i++)
+        if (E->calls[i].used && E->calls[i].id == id) { info_of(&E->calls[i], out, 0, E); return true; }
+    return false;
+}
+
+enum cm_state cm_state_of(const struct cm *m, unsigned id)
+{
+
+    const struct cm_impl *E = cimpl(m);    for (unsigned i = 0; i < CM_MAX_CALLS; i++)
+        if (E->calls[i].used && E->calls[i].id == id) return E->calls[i].state;
+    return CM_IDLE;
+}
+
+/* ---------- engine glue ---------- */
+
+void cm_feed_sip(struct cm *m, const void *msg, size_t len, uint64_t now_ms)
+{
+
+    struct cm_impl *E = impl(m);    if (!m) return;
+    (void)ims_dialog_feed(&E->dialog, msg, len, now_ms);
+    struct ims_dialog_event ev;
+    while (ims_dialog_next_event(&E->dialog, &ev)) {
+        struct cm_call *c = find_by_handle(m, ev.handle);
+        if (!c && ev.handle && ev.ev != IMS_EV_INCOMING_INVITE) {
+            struct cm_call *u = find_unbound_outgoing(m);
+            if (u) { u->handle = ev.handle; c = u; }
+        }
+        /* A late event for a dialog whose call already ended must not affect
+         * a different live call that happens to reuse slot numbering. */
+        if (!c && ev.ev != IMS_EV_INCOMING_INVITE) continue;
+        switch (ev.ev) {
+        case IMS_EV_INCOMING_INVITE: {
+            /* Never create a second call for one dialog: duplicate INVITE
+             * retransmissions and event re-delivery must not re-arm ring. */
+            struct cm_call *nc = find_by_handle(m, ev.handle);
+            if (nc) break;   /* duplicate INVITE retransmission: absorbed */
+            nc = alloc_call(m);
+            if (!nc) { (void)ims_dialog_reject(&E->dialog, ev.handle, 486); break; }
+            nc->handle = ev.handle;
+            nc->direction = CM_DIR_INCOMING;
+            nc->state = CM_INCOMING;
+            nc->ringing_ms = now_ms;
+            char num[CM_NUMBER_MAX];
+            if (strip_uri(ev.peer, num, sizeof num))
+                snprintf(nc->number, sizeof nc->number, "%s", num);
+            snprintf(nc->remote_uri, sizeof nc->remote_uri, "%s", ev.peer);
+            /* The SDP answer for this dialog is produced by on_sdp(); the CM
+             * must open the media socket before the answer is 200-oped. */
+            if (ev.has_sdp && ev.sdp_len) {
+                char ab[1024];
+                size_t abl = 0;
+                (void)cm_on_sdp(m, ev.handle, ev.sdp, ev.sdp_len, 0, 0,
+                                ab, sizeof ab, &abl);
+            }
+            snprintf(nc->name, sizeof nc->name, "%s",
+                     ims_dialog_remote_display(&E->dialog, ev.handle));
+            if (E->ops.audio.set_ring) E->ops.audio.set_ring(E->ops.audio_user, true);
+            if (E->ops.audio.open) E->ops.audio.open(E->ops.audio_user);
+            emit_state(m, nc, now_ms);
+            break;
+        }
+        case IMS_EV_OUTGOING_EARLY:
+            if (c) {
+                if (ev.code == 180 && (c->state == CM_DIALING || c->state == CM_PROCEEDING ||
+                                       c->state == CM_RINGING)) {
+                    if (c->state != CM_RINGING) {
+                        c->state = CM_RINGING;
+                        emit_state(m, c, now_ms);
+                    }
+                } else if (c->state == CM_DIALING) {
+                    c->state = CM_PROCEEDING;
+                    emit_state(m, c, now_ms);
+                }
+            }
+            break;
+        case IMS_EV_OUTGOING_CONNECTING:
+            if (c) {
+                if (c->state == CM_CONNECTING) break;  /* already */
+                if (c->media) {
+                    rtp_media_set_running(c->media, true);
+                    rtp_media_set_route(c->media, c->route);
+                }
+                c->state = CM_ACTIVE;
+                c->connected_ms = now_ms;
+                emit_state(m, c, now_ms);
+                if (E->ops.audio.set_ring) E->ops.audio.set_ring(E->ops.audio_user, false);
+            }
+            break;
+        case IMS_EV_OUTGOING_FAILED:
+            if (c) {
+                c->state = CM_FAILED;
+                call_end(m, c, CM_FAILED, ev.code, ev.reason, now_ms);
+            }
+            break;
+        case IMS_EV_OUTGOING_CANCELLED:
+            if (c) call_end(m, c, CM_ENDED, ev.code, "cancelled", now_ms);
+            break;
+        case IMS_EV_INCOMING_CANCELLED:
+        case IMS_EV_BYE:
+            if (c && c->direction == CM_DIR_INCOMING) ring_off(E);
+            if (c) call_end(m, c, CM_ENDED, ev.code, "remote-bye", now_ms);
+            break;
+        case IMS_EV_SESSION_EXPIRED:
+            if (c) call_end(m, c, CM_FAILED, 408, "session-expired", now_ms);
+            break;
+        case IMS_EV_ANSWERED:
+            if (c) {
+                if (E->ops.audio.set_ring) E->ops.audio.set_ring(E->ops.audio_user, false);
+                if (c->media) rtp_media_set_running(c->media, true);
+                if (c->state == CM_CONNECTING || c->state == CM_INCOMING ||
+                    c->state == CM_RINGING) {
+                    c->state = CM_ACTIVE;
+                    c->connected_ms = now_ms;
+                    emit_state(m, c, now_ms);
+                }
+            }
+            break;
+        case IMS_EV_INCOMING_PRACK:
+        case IMS_EV_SESSION_REFRESH:
+        case IMS_EV_REMOTE_REINVITE:
+        case IMS_EV_REMOTE_UPDATE:
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+void cm_flush_sip(struct cm *m, cm_send_sip_fn send, void *user)
+{
+
+    struct cm_impl *E = impl(m);    if (!m || !send) return;
+    struct ims_dialog_out o;
+    while (ims_dialog_take_out(&E->dialog, &o)) {
+        if (!send(o.data, o.len, user)) return;
+    }
+}
+
+void cm_tick(struct cm *m, uint64_t now_ms)
+{
+
+    struct cm_impl *E = impl(m);    if (!m) return;
+    ims_dialog_tick(&E->dialog, now_ms);
+    for (unsigned i = 0; i < CM_MAX_CALLS; i++) {
+        struct cm_call *c = &E->calls[i];
+        if (!c->used || !c->media) continue;
+        for (unsigned k = 0; k < 2; k++) {
+            rtp_media_rx(c->media, now_ms);
+            rtp_media_tick(c->media, now_ms);
+        }
+        E->stats.media_tx_packets += rtp_media_delta_tx(c->media);
+        E->stats.media_rx_packets += rtp_media_delta_rx(c->media);
+    }
+    (void)neg_of;
+    (void)pick_media_port;
+}

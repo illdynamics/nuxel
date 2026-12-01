@@ -28,7 +28,7 @@
 (function (global) {
   'use strict';
 
-  const VERSION = 'v0.9.5-beta';
+  const VERSION = 'v0.9.7-beta';
   const DOTS = 9;
   const PATTERN_DOT = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({
     x: 50 + (i % 3) * 100, y: 50 + Math.floor(i / 3) * 100,
@@ -138,8 +138,15 @@
      is the retry of last resort, using the SAME verification (verify_as only for
      a keypad PIN).  A network miss is never turned into "wrong credential". */
   function submitCredential(secret, kind) {
+    /* The keypad is the universal digits fallback, so a keypad entry must be
+       VERIFIED AS A PIN on EVERY attempt, not only in the transport-failure
+       retry.  Sending the bare secret let a pattern device verify the digits
+       as a *pattern* (none matches a 4-digit PIN) and answer invalid_credential
+       even though the stored fallback PIN was correct: the "3838 does not
+       work" report.  A drawn pattern is never sent as a PIN. */
     const verifyAs = kind === 'pin' ? 'pin' : '';
-    const viaClient = bridgeCall('security', 'unlock', { secret });
+    const params = verifyAs ? { secret, verify_as: verifyAs } : { secret };
+    const viaClient = bridgeCall('security', 'unlock', params);
     return withProgressTimeout(viaClient, () => {}, 20000)
       .then((res) => {
         const transportFail = !res || (res.success === false && (
@@ -154,8 +161,21 @@
   function fingerprintStatus() {
     return bridgeCall('fingerprint', 'status', {});
   }
-  function securityStatus() {
-    return bridgeCall('security', 'status', {});
+  /* A status answer is the authority for the lock MODE (pattern vs PIN), so a
+     single transient non-answer must not be reported as "no status": the
+     surface then fell back to a guess and either kept the keypad on a pattern
+     device or (before the fail-closed show()) revealed a swipeable lockhead.
+     Retry a few times with a short backoff; only real answers (success!==false
+     with a mode) are returned, so the caller can tell "answered" from "missed".
+     A genuinely unreachable bridge still ends in a non-answer (honest). */
+  async function securityStatus(attempt) {
+    attempt = attempt || 0;
+    let res = null;
+    try { res = await bridgeCall('security', 'status', {}); } catch (e) { res = null; }
+    const answered = !!(res && res.success !== false && res.mode);
+    if (answered || attempt >= 3) return res;
+    await new Promise((r) => setTimeout(r, 150 * (attempt + 1)));
+    return securityStatus(attempt + 1);
   }
 
   function buzz(ms) {
@@ -546,6 +566,11 @@
         const handler = global.webkit && global.webkit.messageHandlers.nuxelDiag;
         if (handler) handler.postMessage('LOCKS[a81] ' + msg);
       } catch (e) { /* observation only */ }
+      /* The PWA host appends every nuxelDiag line to /run/nuxel-home.state.
+         When the system webkit.messageHandlers bridge is absent (or the host
+         binary predates a probe), a credential failure left NO record.  Mirror
+         the line onto the window as a last-resort observation channel. */
+      try { (global.__nuxelLockscreenTrace = global.__nuxelLockscreenTrace || []).push(String(msg)); } catch (e) {}
     }
 
     _afterCredential(res, secret, via) {
@@ -817,6 +842,16 @@
         } else {
           want = st.mode;
         }
+        /* The lock is up but no valid credential surface is revealed yet: the
+           boot render fell back to a guessed mode (or its status answer was
+           lost).  A credential device must never stay on the glass without its
+           pattern/PIN surface; let show() paint the provider's real mode. */
+        const noSurface = !this.effectiveMode ||
+          (this.effectiveMode === 'swipe' && want !== 'swipe');
+        if (noSurface) {
+          this._trace('auth-reconcile arm=' + (this.effectiveMode || '-') + '->' + want);
+          return this.show();
+        }
         if (want === this.effectiveMode) {
           if (this.panelOpen) this._paintSurfaces();
           return st;
@@ -828,7 +863,7 @@
     }
 
     show() {
-      if (!this.el) return;
+      if (!this.el) return Promise.resolve(null);
       this._positionScanner();
       this.panelOpen = false;
       return this.refresh().then(() => {
@@ -881,6 +916,11 @@
             : (!enrolled ? 'No fingerprint registered — use PIN or set one up in Settings'
                : 'Touch the scanner to unlock'));
         }
+        /* Return the authoritative status this render was based on.  It used
+           to resolve `undefined`, so callers (the lockhead's _syncAuthMode)
+           logged `mode=-` and re-derived the launch mode from a guess instead
+           of the provider's answer. */
+        return this.status;
       });
     }
 
@@ -973,9 +1013,30 @@
     }
 
     /* The lockhead was swiped/tapped in a credential mode: open the panel. */
+    /* The mode actually painted for the credential panel.  Normally
+       effectiveMode; if a boot render never got a valid surface (effective
+       mode empty) fall back to the provider-confirmed mode so a tap can still
+       open the keypad/pattern instead of doing nothing. */
+    _surfaceMode() {
+      if (this.effectiveMode === 'swipe' || this.effectiveMode === 'pin' ||
+          this.effectiveMode === 'pattern' || this.effectiveMode === 'fingerprint') {
+        return this.effectiveMode;
+      }
+      const m = this.mode || (this.status && this.status.mode) || '';
+      if (m === 'unlock') return 'swipe';
+      if (m === 'pin' || m === 'pattern') return m;
+      if (m === 'fingerprint') {
+        const fp = (this.status && this.status.fingerprint) || {};
+        return (fp.provider_ready && fp.enrolled) ? 'fingerprint' : 'pin';
+      }
+      return 'swipe';
+    }
+
     openPanel() {
       if (!this.el) return false;
-      if (this.effectiveMode === 'swipe') return false;
+      if (this._surfaceMode() === 'swipe') return false;
+      /* Reveal the provider's real surface if the boot render left none. */
+      if (this.effectiveMode !== this._surfaceMode()) this.effectiveMode = this._surfaceMode();
       if (this.effectiveMode === 'fingerprint') {
         /* A84: the fingerprint button / underside scanner press takes the
            owner to the PIN screen when the scanner cannot match.  With a
@@ -992,7 +1053,7 @@
       return true;
     }
 
-    closePanel() { if (this.effectiveMode !== 'swipe') this._setPanelOpen(false); }
+    closePanel() { if (this._surfaceMode() !== 'swipe') this._setPanelOpen(false); }
 
     _wireFallback() {
       const cancel = el('lockscreen-auth-cancel');

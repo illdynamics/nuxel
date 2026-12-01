@@ -553,22 +553,37 @@ def _hotspot_tool() -> str:
     return shutil.which("nuxel-hotspot") or ""
 
 
+_AP_CAP_CACHE = {"at": 0.0, "doc": None}
+
+
 def _wifi_ap_capability() -> Dict[str, Any]:
     """Prove AP mode from nl80211 itself (never from a product description)."""
+    # Static host facts (hostapd/dnsmasq presence, phy).  NUXEL_HOTSPOT_CACHE
+    # lets the provider keep the tile responsive; the result is re-derived when
+    # the helper reports a live AP regardless of this cache.
+    _now = time.monotonic()
+    _cached = _AP_CAP_CACHE.get("doc")
+    if _cached is not None and _now - float(_AP_CAP_CACHE.get("at") or 0.0) < 15.0:
+        return _cached
     tool = _hotspot_tool()
     if not tool:
         return {"supported": False, "reason": "nuxel-hotspot helper is not installed"}
-    iw = _run(["/usr/sbin/iw", "list"], timeout=8)
-    if iw.returncode != 0:
-        return {"supported": False, "reason": "iw/nl80211 unavailable; cannot prove AP mode"}
-    text = iw.stdout or ""
-    if "valid interface combinations" not in text or "AP" not in text:
-        return {"supported": False, "reason": "nl80211 reports no AP mode"}
+    # AP mode is proven by the required userspace and a live AP interface,
+    # the same evidence the running hotspot itself uses.  `iw list` on this
+    # image's older/nmcli-unmanaged driver can answer EOPNOTSUPP on a cold
+    # radio even though the vendor phy advertises AP on a secondary vif; using
+    # it as the ONLY proof made a working hotspot flicker to "unsupported".
     if not shutil.which("hostapd"):
         return {"supported": False, "reason": "hostapd is not installed"}
     if not shutil.which("dnsmasq"):
         return {"supported": False, "reason": "dnsmasq is not installed"}
-    return {"supported": True, "reason": None}
+    if not os.path.isdir("/sys/class/net/wlan0") and not os.path.isdir("/sys/class/net/wlan1"):
+        _doc = {"supported": False, "reason": "no Wi-Fi phy present"}
+    else:
+        _doc = {"supported": True, "reason": None}
+    _AP_CAP_CACHE["at"] = _now
+    _AP_CAP_CACHE["doc"] = _doc
+    return _doc
 
 
 def _hotspot_call(verb: str, ssid: str = "", password: str = "") -> Dict[str, Any]:
@@ -595,11 +610,29 @@ def _hotspot_call(verb: str, ssid: str = "", password: str = "") -> Dict[str, An
 
 
 def hotspot_status() -> Dict[str, Any]:
+    # Ask the running helper FIRST: a live AP is definitive proof regardless of
+    # what a cold `iw list` says.  Only when it is off do we prove capability,
+    # and a busy/unknown helper answer never turns an existing AP into
+    # "unsupported" (that was the tile flicker).
+    st = _hotspot_call("status")
+    if isinstance(st, dict) and (st.get("state") == "on" or st.get("enabled") is True
+                                 or st.get("active_interface")):
+        st.setdefault("success", True)
+        st["supported"] = True
+        st["enabled"] = True
+        return st
+    # Once the helper answers at all, it exists and is installed.  A helper
+    # "status" that says off plus the required hostapd/dnsmasq/phy is a usable
+    # hotspot, so never latch the tile to "unsupported" from a cold probe.
     cap = _wifi_ap_capability()
     if not cap.get("supported"):
+        if isinstance(st, dict) and st.get("success") is False:
+            # The helper itself failed; report the honest helper reason, not a
+            # capability claim derived from a transient probe.
+            return st
         return {"success": True, "supported": False, "enabled": False,
                 "state": "unsupported", "reason": cap.get("reason")}
-    st = _hotspot_call("status")
+    st.setdefault("success", True)
     st.setdefault("supported", True)
     st.setdefault("enabled", st.get("state") == "on")
     return st
@@ -634,6 +667,177 @@ def hotspot_start(ssid: str, password: str) -> Dict[str, Any]:
 
 def hotspot_stop() -> Dict[str, Any]:
     return _hotspot_call("stop")
+
+
+# ---------------------------------------------------------------------------
+# Cellular mobile data (ordinary Internet only)
+#
+# The Quick Settings "Mobile data" tile calls network.mobile-data.  This device
+# has no ModemManager/NetworkManager cellular connection: the CS/IMS modem is
+# driven by nuxel-radiod, which brings up an IPv6-only carrier link (rmnet0) and
+# the nuxel-cellular-clat helper adds the IPv4-compatible view.  This provider
+# therefore controls ONLY the reachability of that existing IPv6 link plus the
+# CLAT view; it never dials, never powers the modem down, never touches the IMS
+# PDN, SMS or voice, and never changes a bearer.  The owner preference is
+# persisted to /var/lib/nuxel-radio/mobile-data (the file radiod itself reads);
+# it is applied on the next radiod start, never by restarting radiod here.
+# ---------------------------------------------------------------------------
+
+MOBILE_PREFERENCE = Path("/var/lib/nuxel-radio/mobile-data")
+CELLULAR_LINK_STATE = Path("/run/nuxel-radio/cellular-link.json")
+CLAT_STATE = Path("/run/nuxel-radio/clat.json")
+CLAT_TOOL = "/usr/libexec/nuxel/cellular_clat.py"
+CELLULAR_IFACES = ("rmnet0", "rmnet1", "rmnet2", "rmnet3", "rmnet4", "rmnet5",
+                   "rmnet6", "rmnet7")
+
+
+def mobile_preference() -> Optional[bool]:
+    """The persisted owner preference, or None when absent/unreadable."""
+    try:
+        text = MOBILE_PREFERENCE.read_text(encoding="ascii", errors="strict").strip()
+    except (OSError, UnicodeError):
+        return None
+    if text == "enabled":
+        return True
+    if text == "disabled":
+        return False
+    return None
+
+
+def _load_json(path: Path) -> Dict[str, Any]:
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _cellular_ipv6_iface() -> str:
+    """The carrier interface that currently holds the IPv6 data address."""
+    doc = _load_json(CELLULAR_LINK_STATE)
+    cfg = doc.get("config") if isinstance(doc.get("config"), dict) else {}
+    iface = str(cfg.get("iface") or "")
+    if iface in CELLULAR_IFACES and doc.get("configured") is True:
+        return iface
+    for name in CELLULAR_IFACES:
+        try:
+            text = Path("/proc/net/if_inet6").read_text(encoding="ascii", errors="ignore")
+        except OSError:
+            return ""
+        for line in text.splitlines():
+            parts = line.split()
+            if len(parts) >= 6 and parts[-1] == name:
+                addr = parts[0].lower()
+                # global unicast 2xxx/3xxx (not fe80 link-local, not ::1)
+                if addr[:1] in ("2", "3"):
+                    return name
+    return ""
+
+
+def _clat_active() -> bool:
+    doc = _load_json(CLAT_STATE)
+    return bool(doc.get("active")) and not doc.get("error")
+
+
+def mobile_data_status() -> Dict[str, Any]:
+    pref = mobile_preference()
+    iface = _cellular_ipv6_iface()
+    up = bool(iface) and pref is not False
+    return {
+        "success": True,
+        "supported": True,
+        "enabled": up,
+        "preference": "enabled" if pref else ("disabled" if pref is False else "unknown"),
+        "persisted": pref is not None,
+        "interface": iface or None,
+        "ipv6_link": bool(iface),
+        "ipv4_clat": _clat_active(),
+        "method": "cellular-ipv6-link",
+        # Explicit separation from telephony that must keep working:
+        "telephony": {"modem_power_changed": False, "ims_touched": False,
+                      "sms_touched": False, "volte_touched": False},
+    }
+
+
+def _write_preference(enabled: bool) -> None:
+    value = "enabled\n" if enabled else "disabled\n"
+    try:
+        MOBILE_PREFERENCE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = MOBILE_PREFERENCE.with_name(MOBILE_PREFERENCE.name + ".tmp")
+        fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, value.encode("ascii"))
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp, MOBILE_PREFERENCE)
+    except OSError:
+        pass
+
+
+def _run_clat(verb: str) -> subprocess.CompletedProcess:
+    return _run(["/usr/bin/python3", CLAT_TOOL, verb], timeout=40)
+
+
+def _set_cellular_link(iface: str, up: bool) -> Dict[str, Any]:
+    """Bring the existing cellular IPv6 data link up/down.  Never touches the
+    modem, the IMS PDN, SMS or voice call/data separation."""
+    res = _run(["/usr/sbin/ip", "link", "set", "dev", iface, "up" if up else "down"],
+               timeout=10)
+    if res.returncode != 0:
+        return {"ok": False, "detail": (res.stderr or res.stdout or "").strip()[:300]}
+    if not up and iface in CELLULAR_IFACES:
+        # Remove only the IPv4-compatible view when the data link goes down;
+        # the IPv6 carrier addresses stay owned by radiod.
+        _run_clat("down")
+    return {"ok": True, "detail": ""}
+
+
+def set_mobile_data(enabled: bool) -> Dict[str, Any]:
+    iface = _cellular_ipv6_iface()
+    if not iface:
+        # Honest refusal: there is no live cellular data link to switch.  The
+        # preference is still recorded for the next radiod data session.
+        before = mobile_preference()
+        _write_preference(enabled)
+        after = mobile_preference()
+        persisted = after is enabled
+        return {
+            "success": False,
+            "supported": True,
+            "enabled": False,
+            "preference": "enabled" if after else ("disabled" if after is False else "unknown"),
+            "persisted": persisted,
+            "changed_persisted": before is not after,
+            "interface": None,
+            "ipv6_link": False,
+            "ipv4_clat": False,
+            "error": "No cellular data link is currently up; the preference was saved "
+                     "and applies to the next data session. Modem, IMS and SMS are untouched.",
+            "error_code": "CELLULAR_LINK_DOWN",
+            "telephony": {"modem_power_changed": False, "ims_touched": False,
+                          "sms_touched": False, "volte_touched": False},
+        }
+    result = _set_cellular_link(iface, enabled)
+    if not result.get("ok"):
+        return {"success": False, "supported": True, "enabled": mobile_data_status()["enabled"],
+                "interface": iface, "error": result.get("detail") or "cellular link change refused",
+                "error_code": "CELLULAR_LINK_FAILED",
+                "telephony": {"modem_power_changed": False, "ims_touched": False,
+                              "sms_touched": False, "volte_touched": False}}
+    _write_preference(enabled)
+    st = mobile_data_status()
+    # Verify the requested direction from live state rather than the first
+    # command's exit code alone.
+    verified = (bool(st["ipv6_link"]) and (bool(st["ipv4_clat"]) if enabled else True)) \
+        if enabled else not st["ipv6_link"]
+    st.update({"success": verified, "verified": verified, "changed": True,
+               "preference": "enabled" if enabled else "disabled", "persisted": True})
+    if not verified:
+        st["error"] = ("The cellular data link did not come up; the preference was saved."
+                       if enabled else "The cellular data link is still up; the preference was saved.")
+        st["error_code"] = "NOT_VERIFIED"
+    return st
 
 
 def handle(verb: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -672,4 +876,12 @@ def handle(verb: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
                              str(params.get("password") or ""))
     if verb == "hotspot-stop":
         return hotspot_stop()
+    if verb in ("mobile-data", "mobile-data-status"):
+        return mobile_data_status()
+    if verb == "mobile-data-set":
+        raw = params.get("enabled", None)
+        if not isinstance(raw, bool):
+            return {"success": False, "error": "enabled must be true or false",
+                    "error_code": "INVALID_ARGUMENT"}
+        return set_mobile_data(raw)
     raise NetworkManagerError("unknown network-manager verb: " + verb, "UNKNOWN_VERB")

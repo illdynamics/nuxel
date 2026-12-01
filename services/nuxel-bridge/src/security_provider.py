@@ -510,6 +510,11 @@ class SecurityProvider:
             doc["stored_pattern_salt"] = secrets.token_hex(16)
             doc["stored_pattern_verifier"] = _derive(first, doc["stored_pattern_salt"])
             doc["mode"] = "pattern"
+            # A freshly saved pattern supersedes any provisional verifier that
+            # an interrupted setup may have left behind, so the keypad/unlock
+            # path can never accept a stale credential.
+            for stale in ("pending_fallback_pin_salt", "pending_fallback_pin_verifier"):
+                doc.pop(stale, None)
             return dict(self._save_credentials(doc), pattern_confirmations=2)
 
     def set_pin(self, pin: str, pin_confirm: Optional[str] = None,
@@ -601,15 +606,13 @@ class SecurityProvider:
                 ok = self._verify_locked(cred, secret or "")
                 via = "pin-fallback"
             elif mode == "pattern" and verify_as == "pin":
-                # Keypad entry while a pattern is configured: verify BOTH the
-                # stored PIN fallback and the pattern itself.  The fallback is
-                # independent (its own salted verifier), and the pattern is
-                # proof of ownership too - so a 4+ digit pattern unlocks here
-                # exactly as it does in pattern mode instead of being refused
-                # ("Auth failure") just because the keypad surface was shown.
-                ok = (self._verify_doc(cred, normalize_pin(secret or ""), "fallback_pin") or
-                      self._verify_doc(cred, normalize_pin(secret or ""), "pending_fallback_pin") or
-                      self._verify_doc(cred, normalize_pattern(secret or ""), ""))
+                # Keypad entry while a pattern is configured.  This is the
+                # SAME ownership check as a normal unlock (PIN fallback, the
+                # digits pattern, or a leftover pending verifier), so a correct
+                # PIN on the universal keypad can never be refused just because
+                # the keypad surface was shown ("3838 does not work").  A wrong
+                # secret is still refused; the checks are all constant-time.
+                ok = self._verify_locked(cred, secret or "")
                 via = "pin-fallback"
             else:
                 ok = self._verify_locked(cred, secret or "")

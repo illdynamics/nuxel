@@ -578,6 +578,43 @@ class NetworkManagerConnector:
         except Exception:
             return None
 
+    def _wifi_active_link(self, device_path):
+        """Real serving-AP facts for an activated Wi-Fi device.
+
+        Strength is NM's AccessPoint.Strength (0..100).  It is read from the
+        device's ActiveAccessPoint so the status bar can render honest bars
+        instead of a placeholder.  Unknown stays None, never a guessed 100.
+        """
+        out = {"strength": None, "frequency": None, "bssid": "", "ssid": ""}
+        try:
+            _, device_props = self._device(device_path)
+            ap_path = str(device_props.Get(self.WIRELESS_IFACE, 'ActiveAccessPoint') or '')
+            if not ap_path or ap_path == '/':
+                return out
+            ap = self.bus.get_object(self.NM_BUS, ap_path)
+            ap_props = dbus.Interface(ap, self.PROPS)
+            try:
+                strength = int(ap_props.Get(self.AP_IFACE, 'Strength'))
+                if 0 <= strength <= 100:
+                    out["strength"] = strength
+            except Exception:
+                pass
+            try:
+                out["frequency"] = int(ap_props.Get(self.AP_IFACE, 'Frequency'))
+            except Exception:
+                pass
+            try:
+                out["bssid"] = str(ap_props.Get(self.AP_IFACE, 'HwAddress') or '')
+            except Exception:
+                pass
+            try:
+                out["ssid"] = self._display_ssid(bytes(ap_props.Get(self.AP_IFACE, 'Ssid')))
+            except Exception:
+                pass
+        except Exception:
+            pass
+        return out
+
     def _wifi_devices(self):
         """All type-2 (Wi-Fi) device object paths owned by NM, in NM order."""
         self._refresh_proxy()
@@ -855,6 +892,9 @@ class NetworkManagerConnector:
                 })
             active = [row for row in wifi_devices if row['state'] == 100]
             highest_state = max((row['state'] for row in wifi_devices), default=None)
+            # Serving-AP signal for the status icon (real Strength, 0..100).
+            active_link = self._wifi_active_link(active[0]['path']) if active else {
+                'strength': None, 'frequency': None, 'bssid': '', 'ssid': ''}
             # Device state -> honest lifecycle stage (NM DeviceState values).
             # 30 disconnected, 40 prepare, 50 config, 60 need-auth,
             # 70 ip-config, 80 ip-check, 90 secondaries, 100 activated.
@@ -889,6 +929,12 @@ class NetworkManagerConnector:
                 'wifi_connected': bool(active),
                 'wifi_state': wifi_state,
                 'wifi_stage': wifi_stage,
+                # Serving link quality (0..100) so the bar can show bars/arcs.
+                # None = unknown (not connected / AP strength unreadable).
+                'wifi_strength': active_link.get('strength'),
+                'wifi_frequency': active_link.get('frequency'),
+                'wifi_bssid': active_link.get('bssid', ''),
+                'wifi_ssid': active_link.get('ssid', ''),
                 'wifi_devices': wifi_devices,
                 'active_connection': next((d.get('active_connection') for d in wifi_devices
                                            if d.get('active_connection')), ''),
@@ -2840,12 +2886,86 @@ class NuxelBridgeService(dbus.service.Object):
                                'error_code': 'CAPABILITY_DENIED'})
         return json.dumps(self.modem.end_call(call_id if call_id else None))
     
+    # ---------- D-Bus: native VoLTE call manager (Radio1) ----------
+    #
+    # The native VoLTE call manager lives in nuxel-radiod (Radio1).  The
+    # per-user radio bridge (nl.nuxel.Radio1Bridge / nl.nuxel.Radio1Control on
+    # the system bus) forwards these as root and re-checks the caller's real
+    # EUID.  These methods are the channel the Dialer actually uses for its
+    # call list, call state, mute and earpiece/speaker route.
+    def _radio_call(self, method, *args):
+        try:
+            bus = dbus.SystemBus()
+            obj = bus.get_object('nl.nuxel.Radio1Control', '/nl/nuxel/Radio1')
+            iface = dbus.Interface(obj, 'nl.nuxel.Radio1')
+            return getattr(iface, method)(*args, timeout=15)
+        except dbus.exceptions.DBusException as e:
+            logger.warning('Radio1 control %s failed: %s', method, e)
+            return {'success': False, 'error': 'radio1_unavailable: %s' % e,
+                    'error_code': 'UNAVAILABLE'}
+
     @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
     def CallGetStatus(self, app_id):
         if not self._check_capability(app_id, 'call:status'):
             return json.dumps({'success': False, 'error': 'Capability not granted: call:status',
                                'error_code': 'CAPABILITY_DENIED'})
-        return json.dumps(self.modem.get_status())
+        try:
+            status = self._radio_call('GetVoiceStatus')
+        except Exception as e:
+            return json.dumps({'success': False, 'error': str(e)})
+        if not isinstance(status, dict) or status.get('error'):
+            return json.dumps({'success': False,
+                               'error': str((status or {}).get('error') or 'radio unavailable')})
+        return json.dumps({'success': True, 'status': {str(k): str(v) for k, v in status.items()}})
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def CallGetCalls(self, app_id):
+        if not self._check_capability(app_id, 'call:status'):
+            return json.dumps({'success': False, 'error': 'Capability not granted: call:status',
+                               'error_code': 'CAPABILITY_DENIED'})
+        try:
+            calls = self._radio_call('GetCalls')
+        except Exception as e:
+            return json.dumps({'success': False, 'error': str(e)})
+        # A dict here is the bridge's ERROR reply (radio unavailable), not a
+        # list of rows: iterating it raised "too many values to unpack" and the
+        # dialer showed "Call list unavailable" even with a healthy radio.
+        if isinstance(calls, dict):
+            return json.dumps({'success': False,
+                               'error': str(calls.get('error') or 'radio unavailable')})
+        out = []
+        for row in calls or []:
+            cid, state, who, incoming = row
+            out.append({'id': int(cid), 'state': str(state), 'peer': str(who),
+                        'direction': 'incoming' if incoming else 'outgoing'})
+        return json.dumps({'success': True, 'calls': out})
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def CallAnswer(self, app_id):
+        if not self._check_capability(app_id, 'call:initiate'):
+            return json.dumps({'success': False, 'error': 'Capability not granted: call:initiate',
+                               'error_code': 'CAPABILITY_DENIED'})
+        r = self._radio_call('AnswerCall')
+        return json.dumps({'success': bool(r), 'answer': bool(r)})
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='sb', out_signature='s')
+    def CallSetMute(self, app_id, muted):
+        if not self._check_capability(app_id, 'call:status'):
+            return json.dumps({'success': False, 'error': 'Capability not granted: call:status',
+                               'error_code': 'CAPABILITY_DENIED'})
+        r = self._radio_call('SetMute', bool(muted))
+        return json.dumps({'success': bool(r), 'muted': bool(muted)})
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
+    def CallSetAudioRoute(self, app_id, route):
+        if not self._check_capability(app_id, 'call:status'):
+            return json.dumps({'success': False, 'error': 'Capability not granted: call:status',
+                               'error_code': 'CAPABILITY_DENIED'})
+        route = str(route or 'earpiece')
+        if route not in ('earpiece', 'speaker'):
+            return json.dumps({'success': False, 'error': 'invalid route'})
+        r = self._radio_call('SetAudioRoute', route)
+        return json.dumps({'success': bool(r), 'route': route})
     
     # ---------- D-Bus: SMS ----------
     
@@ -2865,11 +2985,82 @@ class NuxelBridgeService(dbus.service.Object):
     
     # ---------- D-Bus: Phone Status ----------
     
+    # Radio1 lives on the root compositor session bus (radiod's
+    # NUXEL_DBUS_ADDRESS).  The HTTP bridge is the only process that may read
+    # it on behalf of the launcher, so the status bar's cellular icon gets real
+    # signal/registration facts here instead of the (absent) ModemManager.
+    RADIO_BUS = "unix:path=/run/nuxel-wayland/bus"
+    RADIO_NAME = "nl.nuxel.Radio1"
+    RADIO_PATH = "/nl/nuxel/Radio1"
+
+    @staticmethod
+    def _radio_value(doc, key):
+        """Extract one string value from a D-Bus a{ss} reply (dbus types)."""
+        try:
+            return str(doc.get(key)) if key in doc else ""
+        except Exception:
+            return ""
+
+    def _cellular_status(self):
+        """Real LTE/IMS facts from radiod (never fabricated).
+
+        Returns dict(connected, ims_registered, cs_registered, reject_cause,
+        rsrp, rssi, quality, valid, operator/plmn, volte).  `connected` means
+        a voice/data bearer is genuinely usable: CS registered OR IMS
+        registered (LTE networks routinely deny CS and carry voice/SMS over
+        IMS, which is exactly this handset's state).
+        """
+        out = {'connected': False, 'ims_registered': False,
+               'cs_registered': False, 'cs_state': 'unknown',
+               'reject_cause': None, 'rsrp': None, 'rssi': None,
+               'quality': None, 'valid': False, 'volte': False}
+        try:
+            bus = dbus.bus.BusConnection(self.RADIO_BUS)
+            try:
+                obj = bus.get_object(self.RADIO_NAME, self.RADIO_PATH)
+                iface = dbus.Interface(obj, self.RADIO_NAME)
+                # Voice status: CS registration state + VoLTE availability.
+                try:
+                    voice = iface.GetVoiceStatus()
+                    out['cs_state'] = self._radio_value(voice, 'registration')
+                    cause = self._radio_value(voice, 'registration_cause')
+                    if cause and cause != 'unknown':
+                        out['reject_cause'] = int(cause)
+                    out['volte'] = self._radio_value(voice, 'volte') == 'available'
+                except Exception:
+                    pass
+                out['cs_registered'] = out['cs_state'] == 'registered'
+                # IMS status: authoritative native (SIP 200 OK) registration.
+                try:
+                    ims = iface.GetImsStatus()
+                    out['ims_registered'] = (self._radio_value(ims, 'registered') == 'true'
+                                             or self._radio_value(ims, 'state') == 'registered')
+                except Exception:
+                    pass
+                # Serving-cell RSRP (valid only while the measurement is fresh).
+                try:
+                    rsrp, rssi, quality, valid = iface.GetSignalInfo()
+                    out['rsrp'] = int(rsrp)
+                    out['rssi'] = int(rssi)
+                    out['quality'] = int(quality)
+                    out['valid'] = bool(valid)
+                except Exception:
+                    pass
+                out['connected'] = bool(out['cs_registered'] or out['ims_registered'])
+                return out
+            finally:
+                bus.close()
+        except Exception as exc:
+            out['error'] = str(exc)
+            return out
+
     @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
     def GetPhoneStatus(self, app_id):
+        cellular = self._cellular_status()
         result = {'modem': self.modem.get_status(),
                    'network': self.network.get_status(),
                    'battery': read_battery_status(),
+                   'cellular': cellular,
                    'timestamp': time.time()}
         return json.dumps(result)
 

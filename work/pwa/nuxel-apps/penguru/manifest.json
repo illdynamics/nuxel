@@ -1,0 +1,30 @@
+{
+  "name": "PenGuru Squad",
+  "short_name": "PenGuru",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1422",
+  "theme_color": "#101b2c",
+  "icons": [
+    {
+      "src": "icons/penguru-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/penguru-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "nuxel": {
+    "app_id": "org.nuxel.PenGuru",
+    "bridge_version": "1",
+    "capabilities": [
+      "system:inspect",
+      "microphone"
+    ],
+    "pwa_version": "0.8.9-beta"
+  }
+}

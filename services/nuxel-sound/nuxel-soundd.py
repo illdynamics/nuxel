@@ -28,6 +28,7 @@ import os
 import re
 import shutil
 import signal
+import select
 import socket
 import subprocess
 import sys
@@ -310,6 +311,8 @@ class SoundPlayer:
         # _heal_route() with this attribute unset and kill the player
         # thread with AttributeError.
         self._last_route_heal = 0.0
+        # Serialises pipe writes vs. a stale-stream kill (see _write).
+        self._write_lock = threading.Lock()
         # The ABOX/CS35L41 route gate is a speaker-path requirement.  HDMI,
         # Bluetooth and USB outputs do not need the speaker DSP chain.
         self.require_speaker_route = True
@@ -550,6 +553,22 @@ class SoundPlayer:
                 logging.error("pw-cat start failed (backoff %.1fs): %s", self._start_backoff, exc)
                 return False
 
+    def _kill_stream(self, reason: str) -> None:
+        """Kill a pw-cat that is alive but no longer consuming PCM.
+
+        The writer thread may be blocked in os.write(); killing the child turns
+        that write into EPIPE so the normal broken-pipe repair/restart path
+        runs instead of hanging the only player thread.
+        """
+        proc = self.proc
+        logging.warning("killing stale pw-cat stream pid=%s (%s)",
+                        getattr(proc, "pid", "?"), reason)
+        try:
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+        except OSError:
+            pass
+
     def _proc_dead(self) -> bool:
         """poll() without tripping over a not-yet-popen'd stream."""
         if self.proc is None:
@@ -571,7 +590,10 @@ class SoundPlayer:
         except OSError:
             pass
         self.proc = None
-        self._start_backoff = min(5.0, max(0.5, self._start_backoff * 2 or 0.5))
+        # After a stall/kill the owner just acted (volume key, cue); start the
+        # replacement stream immediately, there is nothing for a backoff to
+        # protect here.  The backoff stays for repeated start failures.
+        self._start_backoff = 0.0
         self._last_start_attempt = time.monotonic()
         self._last_route_heal = 0.0
         self._start_stream()
@@ -645,35 +667,53 @@ class SoundPlayer:
                 # missing sink cannot turn this loop into a busy spawn storm.
                 time.sleep(min(0.5, max(0.02, self._start_backoff)))
                 return
-        try:
-            view = memoryview(data)
-            fd = self.proc.stdin.fileno()
-            while view:
-                # This blocks when the bounded pipe is full.  pw-cat drains it
-                # in real time, so the pipe is the clock.  Do not add sleep().
-                n = os.write(fd, view)
-                if n <= 0:
-                    raise BrokenPipeError("pw-cat accepted no PCM")
-                view = view[n:]
-        except (BrokenPipeError, OSError) as exc:
-            self.last_error = str(exc)
-            logging.warning("pw-cat stream write failed: %s", exc)
-            # Never restart from inside the start window: the outer
-            # _start_stream() call is still finishing its own start attempt
-            # (and owns the backoff).  Outside it, restart once.
-            if not self._starting:
-                # A88: a broken pipe right after start is the signature of a
-                # PipeWire sink wedged by a too-early cold-boot open.  Repair
-                # the route first, then restart the stream once.
-                try:
-                    if self._heal_route("pw-cat broken pipe"):
-                        self._start_backoff = 0.0
-                except Exception:  # noqa: BLE001 - a repair must never kill the loop
-                    logging.exception("audio route repair crashed; restarting stream")
-                try:
-                    self._restart_stream()
-                except Exception:  # noqa: BLE001
-                    logging.exception("stream restart failed; retrying on next cue")
+        with self._write_lock:
+            try:
+                view = memoryview(data)
+                fd = self.proc.stdin.fileno()
+                # PWNAGE-110003: a pw-cat child that stays connected but stops
+                # draining its stdin used to wedge this thread FOREVER inside a
+                # blocking pipe_write() (strace: pipe_wait), so every volume/UI
+                # cue stayed "pending" and the phone went silent until a reboot.
+                # Pace with select() on the write end: a full pipe with no drain
+                # progress for STALL_GRACE means the stream is stale -> restart.
+                STALL_GRACE = 1.5
+                stalled_since = None
+                while view:
+                    if self.proc is None or self.proc.poll() is not None:
+                        raise BrokenPipeError("pw-cat child exited")
+                    _, wready, _ = select.select([], [fd], [], 0.25)
+                    if not wready:
+                        if stalled_since is None:
+                            stalled_since = time.monotonic()
+                        elif time.monotonic() - stalled_since >= STALL_GRACE:
+                            self._kill_stream("pw-cat stopped draining its pipe")
+                            raise BrokenPipeError("pw-cat stalled")
+                        continue
+                    stalled_since = None
+                    n = os.write(fd, view)
+                    if n <= 0:
+                        raise BrokenPipeError("pw-cat accepted no PCM")
+                    view = view[n:]
+            except (BrokenPipeError, OSError) as exc:
+                self.last_error = str(exc)
+                logging.warning("pw-cat stream write failed: %s", exc)
+                # Never restart from inside the start window: the outer
+                # _start_stream() call is still finishing its own start attempt
+                # (and owns the backoff).  Outside it, restart once.
+                if not self._starting:
+                    # A88: a broken pipe/stall is the signature of a PipeWire
+                    # sink or pw-cat that wedged.  Repair the route first, then
+                    # restart the stream once.
+                    try:
+                        if self._heal_route("pw-cat broken pipe"):
+                            self._start_backoff = 0.0
+                    except Exception:  # noqa: BLE001 - a repair must never kill the loop
+                        logging.exception("audio route repair crashed; restarting stream")
+                    try:
+                        self._restart_stream()
+                    except Exception:  # noqa: BLE001
+                        logging.exception("stream restart failed; retrying on next cue")
 
     def _loop(self) -> None:
         # Control-plane readiness is independent of this worker.  Wait for the

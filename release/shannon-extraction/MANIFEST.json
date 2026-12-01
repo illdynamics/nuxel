@@ -1,0 +1,58 @@
+{
+  "mission": "nuxel-shannon extraction",
+  "phase": 7,
+  "status": "staging-complete-release-hold",
+  "generated_utc": "2026-11-30T04:40:00Z",
+  "staged_repo": {
+    "path": "/Users/wicked/x/nuxel-shannon",
+    "head": "e70cad814d793292f6472746988da5fd9cb742d1",
+    "remote": null,
+    "published": false,
+    "version": "0.1.0-preview"
+  },
+  "source": {
+    "repo": "/Users/wicked/x/nuxel",
+    "head": "6ea9806af8bb590dc22773f03e6e1f687e3841a3",
+    "branch": "main",
+    "authoritative_commit": "4062289a",
+    "authoritative_branch": "volte/physical-integration-20261128",
+    "path": "tools/s10plus/s5000ap-05"
+  },
+  "archive": {
+    "path": "dist/nuxel-shannon-0.1.0-preview.tar.gz",
+    "sha256": "e860b925feae6c78062665da4fb23960b15a689d0de9ed516342cfc8f99ed367",
+    "entries": 324
+  },
+  "tests": {
+    "offline_pass": 57,
+    "offline_fail": 0,
+    "host": "Darwin arm64 / clang",
+    "linux": "NOT RUN",
+    "radiod_compile": "NOT RUN"
+  },
+  "gates": {
+    "extract_matches": "PASS",
+    "portable_build": "PASS-HOST",
+    "license_privacy": "PASS-WITH-EXCLUSIONS",
+    "voice_acceptance": "BLOCKED",
+    "device_source_mapping": "UNRESOLVED",
+    "android_userspace": "PARTIAL",
+    "publish_ready": false
+  },
+  "excluded": [
+    "vendor golden vectors",
+    "DTK9 libsec-ril executors",
+    "firmware/EFS/NV",
+    "private logs",
+    "carrier literals (remapped)",
+    "nuxel-cpbootd-production (device only)"
+  ],
+  "reports": [
+    "reports/03-license-inventory.json",
+    "reports/04-build-test-record.md",
+    "reports/02-provenance-raw.json",
+    "reports/01-discovery.md",
+    "reports/01-module-map.md"
+  ],
+  "next_exact_step": "Owner review of RELEASE_REVIEW.md; resolve RTP RX gate and deployed-binary mapping before any push/tag."
+}

@@ -1,0 +1,496 @@
+/* SPDX-License-Identifier: GPL-2.0-only
+ *
+ * sdp.c — bounded SDP offer/answer for MTSI AMR-NB/WB voice. See sdp.h.
+ */
+#include "sdp.h"
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define SDP_AMR_NB_PT 98u
+#define SDP_AMR_WB_PT 99u
+#define SDP_AMR_NB_CLOCK 8000u
+#define SDP_AMR_WB_CLOCK 16000u
+
+const char *sdp_dir_name(enum sdp_dir d)
+{
+    switch (d) {
+    case SDP_SENDONLY: return "sendonly";
+    case SDP_RECVONLY: return "recvonly";
+    case SDP_INACTIVE: return "inactive";
+    case SDP_SENDRECV:
+    default: return "sendrecv";
+    }
+}
+
+uint8_t sdp_codec_default_pt(enum sdp_codec_id id)
+{
+    return id == SDP_CODEC_AMR_WB ? (uint8_t)SDP_AMR_WB_PT : (uint8_t)SDP_AMR_NB_PT;
+}
+
+const char *sdp_codec_name(enum sdp_codec_id id)
+{
+    return id == SDP_CODEC_AMR_WB ? "AMR-WB" : "AMR-NB";
+}
+
+static enum sdp_dir parse_dir(const char *v)
+{
+    if (!strcmp(v, "sendonly")) return SDP_SENDONLY;
+    if (!strcmp(v, "recvonly")) return SDP_RECVONLY;
+    if (!strcmp(v, "inactive")) return SDP_INACTIVE;
+    return SDP_SENDRECV;
+}
+
+static bool copy_str(char *dst, size_t cap, const char *src, size_t len)
+{
+    if (len == 0 || len >= cap) return false;
+    memcpy(dst, src, len);
+    dst[len] = 0;
+    return true;
+}
+
+/* Split "a=fmtp:98 mode-set=0,1,2;octet-align=1" -> pt + params. */
+static bool parse_fmtp_pt(const char *v, unsigned *pt, const char **params)
+{
+    char *end = NULL;
+    unsigned long p = strtoul(v, &end, 10);
+    if (end == v || p > 127) return false;
+    *pt = (unsigned)p;
+    *params = (*end == ' ') ? end + 1 : end;
+    return true;
+}
+
+static bool fmtp_has_octet_align(const char *params)
+{
+    const char *p = params;
+    while (p && *p) {
+        const char *eq = strchr(p, '=');
+        const char *semi = strchr(p, ';');
+        if (!eq) break;
+        size_t kl = (size_t)(eq - p);
+        const char *ve = semi ? semi : eq + strlen(eq);
+        size_t vl = (size_t)(ve - eq - 1);
+        if (kl == 11 && !strncasecmp(p, "octet-align", 11)) {
+            return vl == 1 && eq[1] == '1';
+        }
+        p = semi ? semi + 1 : NULL;
+    }
+    return false;
+}
+
+static unsigned fmtp_max_red(const char *params)
+{
+    if (!params) return 0;
+    const char *p = params;
+    while (*p) {
+        const char *semi = strchr(p, ';');
+        if (!strncmp(p, "max-red=", 8)) {
+            unsigned long v = strtoul(p + 8, NULL, 10);
+            return v > 16 ? 16u : (unsigned)v;
+        }
+        p = semi ? semi + 1 : p + strlen(p);
+    }
+    return 0;
+}
+
+bool sdp_parse(const char *buf, size_t len, struct sdp_session *out)
+{
+    if (!buf || !out || len == 0) return false;
+    memset(out, 0, sizeof *out);
+    out->dir = SDP_SENDRECV;
+    size_t i = 0;
+    bool line1 = false;
+    int amr_nb_idx = -1, amr_wb_idx = -1;
+    while (i < len) {
+        size_t e = i;
+        while (e < len && buf[e] != '\n' && buf[e] != '\r') e++;
+        size_t llen = e - i;
+        if (e < len && buf[e] == '\r' && e + 1 < len && buf[e + 1] == '\n') e++;
+        const char *l = buf + i;
+        i = e + 1;
+        if (llen < 2 || l[1] != '=') {
+            if (llen == 0) continue;
+            return false;
+        }
+        char type = l[0];
+        const char *v = l + 2;
+        size_t vl = llen - 2;
+        if (!line1) {
+            if (type != 'v' || vl < 1 || v[0] != '0') return false;
+            line1 = true;
+            continue;
+        }
+        switch (type) {
+        case 'o': {
+            char tmp[256];
+            if (!copy_str(tmp, sizeof tmp, v, vl)) return false;
+            char *sp = strchr(tmp, ' ');
+            if (!sp) return false;
+            if (!copy_str(out->origin_user, sizeof out->origin_user, tmp, (size_t)(sp - tmp))) return false;
+            char *p = sp + 1; /* sess-id */
+            out->session_id = (uint32_t)strtoul(p, NULL, 10);
+            p = strchr(p, ' ');
+            if (!p) return false;
+            out->session_version = (uint32_t)strtoul(p + 1, NULL, 10);
+            break;
+        }
+        case 's':
+            break;
+        case 'c': {
+            char tmp[128];
+            if (!copy_str(tmp, sizeof tmp, v, vl)) return false;
+            /* RFC 4566: c=<nettype> <addrtype> <connection-address>
+             * Be permissive about nettype/addrtype order: the address is the
+             * token that is not IP4/IP6/IN. */
+            char *tok = strtok(tmp, " ");
+            char *addr = NULL;
+            while (tok) {
+                if (strcmp(tok, "IN") && strcmp(tok, "IP4") && strcmp(tok, "IP6")) {
+                    addr = tok;
+                    break;
+                }
+                if (!strncmp(tok, "IP4", 3) || !strncmp(tok, "IP6", 3)) {
+                    if (!copy_str(out->conn_type, sizeof out->conn_type, tok, 3)) return false;
+                }
+                tok = strtok(NULL, " ");
+            }
+            if (!addr || !addr[0]) return false;
+            /* Drop a /ttl suffix on multicast addresses. */
+            char *slash = strchr(addr, '/');
+            if (slash) *slash = 0;
+            if (!copy_str(out->conn_addr, sizeof out->conn_addr, addr, strlen(addr))) return false;
+            /* The RFC 4566 address type can appear after the address too
+             * ("IN 1.2.3.4 IP4"); take it from the address's own suffix. */
+            if (!out->conn_type[0]) return false;
+            break;
+        }
+        case 'm': {
+            if (out->have_media) break;   /* only the first media section matters */
+            char tmp[256];
+            if (!copy_str(tmp, sizeof tmp, v, vl)) return false;
+            char *sp = strchr(tmp, ' ');
+            if (!sp) return false;
+            if (!copy_str(out->media_type, sizeof out->media_type, tmp, (size_t)(sp - tmp))) return false;
+            char *port = sp + 1;
+            char *pe = strchr(port, ' ');
+            if (!pe) return false;
+            *pe = 0;
+            char *slash = strchr(port, '/');
+            if (slash) *slash = 0;
+            out->media_port = (uint16_t)strtoul(port, NULL, 10);
+            char *proto = pe + 1;
+            char *pv = strchr(proto, ' ');
+            if (!pv) return false;
+            *pv = 0;
+            if (!copy_str(out->media_proto, sizeof out->media_proto, proto, strlen(proto))) return false;
+            if (strcmp(out->media_type, "audio") != 0) return false;
+            if (strcmp(out->media_proto, "RTP/AVP") != 0) return false;
+            out->have_media = true;
+            /* payload types list: dynamic ones are configured by rtpmap/fmtp */
+            char *pt = pv + 1;
+            while (*pt) {
+                while (*pt == ' ') pt++;
+                if (!*pt) break;
+                unsigned p = (unsigned)strtoul(pt, &pt, 10);
+                if (p <= 95) continue;   /* static PTs (PCMU etc.) unsupported */
+                if (out->ncodecs >= SDP_MAX_CODECS) continue;
+                if (p == SDP_AMR_NB_PT) {
+                    struct sdp_codec *c = &out->codecs[out->ncodecs];
+                    memset(c, 0, sizeof *c);
+                    c->id = SDP_CODEC_AMR_NB; c->pt = (uint8_t)p; c->clock = SDP_AMR_NB_CLOCK;
+                    amr_nb_idx = (int)out->ncodecs++;
+                } else if (p == SDP_AMR_WB_PT) {
+                    struct sdp_codec *c = &out->codecs[out->ncodecs];
+                    memset(c, 0, sizeof *c);
+                    c->id = SDP_CODEC_AMR_WB; c->pt = (uint8_t)p; c->clock = SDP_AMR_WB_CLOCK;
+                    amr_wb_idx = (int)out->ncodecs++;
+                }
+            }
+            break;
+        }
+        case 'a': {
+            char tmp[320];
+            if (!copy_str(tmp, sizeof tmp, v, vl)) return false;
+            if (!strcmp(tmp, "sendrecv") || !strcmp(tmp, "sendonly") ||
+                !strcmp(tmp, "recvonly") || !strcmp(tmp, "inactive")) {
+                out->dir = parse_dir(tmp);
+            } else if (!strncmp(tmp, "rtpmap:", 7)) {
+                /* "pt name/clock[/params]" */
+                char *p = tmp + 7;
+                char *end = NULL;
+                unsigned long pt = strtoul(p, &end, 10);
+                if (end && *end == ' ' && pt <= 127) {
+                    p = end + 1;
+                    char *slash = strchr(p, '/');
+                    if (slash) {
+                        *slash = 0;
+                        unsigned long clk = strtoul(slash + 1, NULL, 10);
+                        bool ok = false;
+                        if (pt == SDP_AMR_NB_PT && !strcasecmp(p, "AMR") && clk == SDP_AMR_NB_CLOCK)
+                            ok = true;
+                        else if (pt == SDP_AMR_WB_PT && !strcasecmp(p, "AMR-WB") && clk == SDP_AMR_WB_CLOCK)
+                            ok = true;
+                        /* Mismatched payload type <-> codec name/clock means the
+                         * peer redefines a PT; reject rather than mis-decode. */
+                        if (!ok) {
+                            int idx2 = (pt == SDP_AMR_NB_PT) ? amr_nb_idx :
+                                       (pt == SDP_AMR_WB_PT) ? amr_wb_idx : -1;
+                            if (idx2 >= 0) out->codecs[idx2].pt = 0;
+                        }
+                    }
+                }
+            } else if (!strncmp(tmp, "fmtp:", 5)) {
+                unsigned pt = 0; const char *params = NULL;
+                char tmp2[320];
+                snprintf(tmp2, sizeof tmp2, "%s", tmp + 5);
+                if (!parse_fmtp_pt(tmp2, &pt, &params)) return false;
+                int idx = -1;
+                if (pt == SDP_AMR_NB_PT) idx = amr_nb_idx;
+                else if (pt == SDP_AMR_WB_PT) idx = amr_wb_idx;
+                if (idx >= 0) {
+                    if (!copy_str(out->codecs[idx].fmtp, sizeof out->codecs[idx].fmtp,
+                                  params, strlen(params))) return false;
+                    if (!fmtp_has_octet_align(params)) {
+                        /* Only octet-aligned payloads are implemented. */
+                        out->codecs[idx].pt = 0;
+                    }
+                    unsigned red = fmtp_max_red(params);
+                    if (out->codecs[idx].id == SDP_CODEC_AMR_NB) {
+                        out->amr_nb_red = red;
+                        out->n_amr_nb_frames = red ? red : 0;
+                    }
+                }
+            } else if (!strncmp(tmp, "rtcp:", 5)) {
+                /* a=rtcp:<port> [nettype addrtype addr] — the peer's RTCP
+                 * endpoint for OUR stream.  The carrier platform sends RRs
+                 * there and withholds downlink RTP until it hears back. */
+                out->rtcp_port = (uint16_t)strtoul(tmp + 5, NULL, 10);
+            } else if (!strncmp(tmp, "ptime:", 6)) {
+                out->ptime = (unsigned)strtoul(tmp + 6, NULL, 10);
+            } else if (!strncmp(tmp, "maxptime:", 9)) {
+                out->maxptime = (unsigned)strtoul(tmp + 9, NULL, 10);
+            }
+            break;
+        }
+        default:
+            /* Unknown types are ignored (RFC 4566 requires tolerance). */
+            break;
+        }
+    }
+    if (!line1 || !out->have_media || !out->conn_addr[0]) return false;
+    /* m=audio 0 means the stream is disabled (hold/disabled media, RFC 3264
+     * 8.4). That is legal on an offer/answer and must not be rejected here. */
+    /* Drop codecs not positively octet-aligned / correctly framed. */
+    unsigned w = 0;
+    for (unsigned r = 0; r < out->ncodecs; r++) {
+        if (out->codecs[r].pt == 0) continue;
+        if (out->codecs[r].clock != (out->codecs[r].id == SDP_CODEC_AMR_WB ? SDP_AMR_WB_CLOCK : SDP_AMR_NB_CLOCK)) continue;
+        out->codecs[w++] = out->codecs[r];
+    }
+    out->ncodecs = w;
+    if (!out->ncodecs) return false;
+    if (out->ptime == 0) out->ptime = 20;
+    return true;
+}
+
+static uint32_t session_counter = 1;
+
+static bool append_fmtp(char *out, size_t cap, size_t *n, const struct sdp_codec *c,
+                        unsigned ptime)
+{
+    char fm[256];
+    snprintf(fm, sizeof fm, "a=fmtp:%u mode-set=0,1,2,3,4,5,6,7;octet-align=1;mode-change-capability=2;max-red=0\r\n",
+             (unsigned)c->pt);
+    (void)ptime;
+    int k = snprintf(out + *n, cap - *n, "%s", fm);
+    if (k < 0 || (size_t)k >= cap - *n) return false;
+    *n += (size_t)k;
+    return true;
+}
+
+static bool append_rtpmap(char *out, size_t cap, size_t *n, const struct sdp_codec *c)
+{
+    int k = snprintf(out + *n, cap - *n, "a=rtpmap:%u %s/%u/1\r\n", (unsigned)c->pt,
+                     c->id == SDP_CODEC_AMR_WB ? "AMR-WB" : "AMR",
+                     (unsigned)c->clock);
+    if (k < 0 || (size_t)k >= cap - *n) return false;
+    *n += (size_t)k;
+    return true;
+}
+
+static size_t build_common(const char *addr, uint16_t port, bool ipv6,
+                           uint32_t session_id, const char *user,
+                           enum sdp_dir dir, bool hold,
+                           const struct sdp_codec *codecs, unsigned ncodecs,
+                           unsigned ptime, char *out, size_t cap)
+{
+    if (!addr || !addr[0] || !out || !cap) return 0;
+    size_t n = 0;
+    enum sdp_dir d = dir;
+    if (hold) {
+        if (dir == SDP_SENDRECV) d = SDP_SENDONLY;
+        else if (dir == SDP_SENDONLY || dir == SDP_RECVONLY) d = SDP_INACTIVE;
+    }
+    int k = snprintf(out, cap,
+        "v=0\r\n"
+        "o=%s %u %u IN %s %s\r\n"
+        "s=-\r\n"
+        "t=0 0\r\n"
+        "c=IN %s %s\r\n",
+        user ? user : "nuxel", (unsigned)session_id,
+        (unsigned)(session_counter++ & 0x7fffffff),
+        ipv6 ? "IP6" : "IP4", addr, ipv6 ? "IP6" : "IP4", addr);
+    if (k < 0 || (size_t)k >= cap) return 0;
+    n = (size_t)k;
+    n += (size_t)snprintf(out + n, cap - n, "m=audio %u RTP/AVP", (unsigned)port);
+    for (unsigned i = 0; i < ncodecs; i++)
+        n += (size_t)snprintf(out + n, cap - n, " %u", (unsigned)codecs[i].pt);
+    n += (size_t)snprintf(out + n, cap - n, "\r\na=%s\r\n", sdp_dir_name(d));
+    for (unsigned i = 0; i < ncodecs; i++) {
+        if (!append_rtpmap(out, cap, &n, &codecs[i])) return 0;
+        if (!append_fmtp(out, cap, &n, &codecs[i], ptime)) return 0;
+    }
+    n += (size_t)snprintf(out + n, cap - n, "a=ptime:%u\r\n", ptime ? ptime : 20);
+    return n < cap ? n : 0;
+}
+
+size_t sdp_build_offer(const struct sdp_offer_cfg *cfg, char *out, size_t cap)
+{
+    if (!cfg) return 0;
+    struct sdp_codec c[2];
+    unsigned n = 0;
+    if (cfg->amr_nb) {
+        memset(&c[n], 0, sizeof c[n]);
+        c[n].id = SDP_CODEC_AMR_NB; c[n].pt = (uint8_t)SDP_AMR_NB_PT; c[n].clock = SDP_AMR_NB_CLOCK;
+        n++;
+    }
+    if (cfg->amr_wb) {
+        memset(&c[n], 0, sizeof c[n]);
+        c[n].id = SDP_CODEC_AMR_WB; c[n].pt = (uint8_t)SDP_AMR_WB_PT; c[n].clock = SDP_AMR_WB_CLOCK;
+        n++;
+    }
+    if (!n) return 0;
+    return build_common(cfg->addr, cfg->port, cfg->ipv6,
+                        cfg->session_id ? cfg->session_id : 0x4e55584cu,
+                        cfg->origin_user, cfg->dir, cfg->hold, c, n,
+                        cfg->ptime ? cfg->ptime : 20, out, cap);
+}
+
+size_t sdp_build_answer(const struct sdp_answer_cfg *cfg, char *out, size_t cap)
+{
+    if (!cfg || !cfg->naccept) return 0;
+    unsigned n = cfg->naccept > SDP_MAX_CODECS ? SDP_MAX_CODECS : cfg->naccept;
+    return build_common(cfg->addr, cfg->port, cfg->ipv6,
+                        cfg->session_id ? cfg->session_id : 0x4e55584du,
+                        cfg->origin_user, cfg->dir, cfg->hold, cfg->accept, n,
+                        cfg->ptime ? cfg->ptime : 20, out, cap);
+}
+
+size_t sdp_build_reoffer(const struct sdp_answer_cfg *cfg, char *out, size_t cap)
+{
+    return sdp_build_answer(cfg, out, cap);
+}
+
+void sdp_neg_result_free(struct sdp_neg_result *r)
+{
+    if (r) memset(r, 0, sizeof *r);
+}
+
+static bool pick_codecs(const struct sdp_session *s,
+                        bool want_nb, bool want_wb,
+                        struct sdp_answer_cfg *acfg,
+                        struct sdp_neg_result *res)
+{
+    bool have_nb = false, have_wb = false;
+    for (unsigned i = 0; i < s->ncodecs; i++) {
+        if (s->codecs[i].id == SDP_CODEC_AMR_NB && want_nb && !have_nb) {
+            acfg->accept[acfg->naccept++] = s->codecs[i];
+            res->chosen[res->nchosen++] = s->codecs[i];
+            res->amr_nb_frames = s->n_amr_nb_frames;
+            res->remote_amr_nb_red = s->amr_nb_red;
+            have_nb = true;
+        } else if (s->codecs[i].id == SDP_CODEC_AMR_WB && want_wb && !have_wb) {
+            acfg->accept[acfg->naccept++] = s->codecs[i];
+            res->chosen[res->nchosen++] = s->codecs[i];
+            have_wb = true;
+        }
+        if (acfg->naccept >= SDP_MAX_CODECS) break;
+    }
+    return have_nb || have_wb;
+}
+
+static void dirs_from_session(const struct sdp_session *s, enum sdp_dir local_pref,
+                              struct sdp_neg_result *res)
+{
+    res->remote_dir = s->dir;
+    /* For an answerer: remote sendonly -> we recvonly (etc.), then intersect
+     * with our own preference (always sendrecv in normal calls). */
+    enum sdp_dir mirror = SDP_SENDRECV;
+    switch (s->dir) {
+    case SDP_SENDONLY: mirror = SDP_RECVONLY; break;
+    case SDP_RECVONLY: mirror = SDP_SENDONLY; break;
+    case SDP_INACTIVE: mirror = SDP_INACTIVE; break;
+    default: mirror = SDP_SENDRECV; break;
+    }
+    if (local_pref == SDP_SENDRECV) res->local_dir = mirror;
+    else if (local_pref == SDP_INACTIVE || mirror == SDP_INACTIVE) res->local_dir = SDP_INACTIVE;
+    else if (local_pref == mirror) res->local_dir = mirror;
+    else res->local_dir = SDP_SENDONLY; /* conservative: still can send */
+}
+
+bool sdp_negotiate_incoming(const struct sdp_session *offer,
+                            const struct sdp_offer_cfg *caps,
+                            struct sdp_answer_cfg *acfg,
+                            struct sdp_neg_result *res)
+{
+    if (!offer || !caps || !acfg || !res) return false;
+    memset(acfg, 0, sizeof *acfg);
+    memset(res, 0, sizeof *res);
+    if (!pick_codecs(offer, caps->amr_nb, caps->amr_wb, acfg, res)) return false;
+    acfg->addr = caps->addr;
+    acfg->port = caps->port;
+    acfg->ipv6 = caps->ipv6;
+    acfg->ptime = offer->ptime ? offer->ptime : (caps->ptime ? caps->ptime : 20);
+    if (acfg->ptime < 10 || acfg->ptime > 60) acfg->ptime = 20;
+    res->ptime = acfg->ptime;
+    dirs_from_session(offer, caps->dir, res);
+    acfg->dir = res->local_dir;
+    acfg->hold = caps->hold;
+    acfg->session_id = caps->session_id;
+    acfg->origin_user = caps->origin_user;
+    res->accepted = true;
+    res->remote_port = offer->media_port;
+    return true;
+}
+
+bool sdp_negotiate_outgoing(const struct sdp_session *answer,
+                            struct sdp_answer_cfg *acfg,
+                            struct sdp_neg_result *res)
+{
+    if (!answer || !acfg || !res) return false;
+    memset(acfg, 0, sizeof *acfg);
+    memset(res, 0, sizeof *res);
+    /* The answer must select exactly what we offered; accept only AMR-NB/WB
+     * with octet-align already validated by the parser. */
+    for (unsigned i = 0; i < answer->ncodecs; i++) {
+        if (answer->codecs[i].id != SDP_CODEC_AMR_NB && answer->codecs[i].id != SDP_CODEC_AMR_WB)
+            continue;
+        acfg->accept[acfg->naccept++] = answer->codecs[i];
+        res->chosen[res->nchosen++] = answer->codecs[i];
+        if (acfg->naccept >= SDP_MAX_CODECS) break;
+    }
+    if (!acfg->naccept) return false;
+    acfg->ptime = answer->ptime ? answer->ptime : 20;
+    res->ptime = acfg->ptime;
+    dirs_from_session(answer, SDP_SENDRECV, res);
+    if (answer->n_amr_nb_frames) {
+        res->amr_nb_frames = answer->n_amr_nb_frames;
+        res->remote_amr_nb_red = answer->amr_nb_red;
+    }
+    acfg->dir = res->local_dir;
+    acfg->hold = false;
+    res->accepted = true;
+    res->remote_port = answer->media_port;
+    return true;
+}

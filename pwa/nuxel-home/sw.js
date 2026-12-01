@@ -63,7 +63,9 @@
 // setup sheet (Settings -> Security only), and no top-centre title/instructions
 // on the credential surface.  Without this bump the launcher kept serving the
 // previous JS from the v101 cache after a live deploy.
-const CACHE_VERSION = 'v095-sms-sim-import';
+// v103-icons: Wi-Fi 4-arc green from real NM Strength, cellular bars from
+// radiod IMS/CS registration, QS fast cached open + hotspot blue/green.
+const CACHE_VERSION = 'v105-dock-penguru-wifi4';
 const CACHE_NAME = 'nuxel-home-' + CACHE_VERSION;   // version marker sent to clients
 const STATIC_CACHE = 'nuxel-static-' + CACHE_VERSION;
 const DYNAMIC_CACHE = 'nuxel-dynamic-' + CACHE_VERSION;

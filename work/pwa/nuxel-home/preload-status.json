@@ -1,0 +1,9 @@
+{
+  "boot_id": "7dcd2e9a-33ae-494c-8e03-2084c29cc614",
+  "milestone": "PWNAGE-31000",
+  "pid": 6538,
+  "reason": "exited-before-first-frame",
+  "schema_version": 1,
+  "state": "fallback",
+  "updated_at": "2026-11-30T00:31:22+0100"
+}

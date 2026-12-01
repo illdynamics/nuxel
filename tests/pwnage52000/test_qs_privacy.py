@@ -19,7 +19,9 @@ def test_row_is_revealed_only_in_expanded_state():
     css = (ROOT / 'pwa/nuxel-home/css/status-bar.css').read_text()
     js = (ROOT / 'pwa/nuxel-home/js/qs.js').read_text()
     assert '#quick-settings:not(.expanded) #qs-privacy-row { display: none !important; }' in css
-    assert "privacy.hidden = !on" in js
+    # The row is revealed only at level >= 2 ("expanded"); see _setExpandedUI.
+    assert 'const wantPrivacy = level >= 2;' in js
+    assert 'if (privacy) privacy.hidden = !wantPrivacy;' in js
 
 
 def test_tiles_use_real_providers_and_acknowledge_before_update():

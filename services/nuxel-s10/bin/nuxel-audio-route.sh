@@ -34,22 +34,66 @@ DEFAULT_VOLUME=${NUXEL_AUDIO_DEFAULT_VOLUME:-0.50}
 VOLUME_INIT=/run/nuxel-audio-default-volume-applied
 STATE=/run/nuxel-audio-route.state
 READY=/run/nuxel-audio-route.ready
+HEALTH=/run/nuxel-audio-route.health
+# The sink is never suspended (50-nuxel-s10-alsa.conf), so this does not power
+# down the DAPM speaker path.  A volume of 0 is a SILENT system that still looks
+# healthy to every stream-level check.
+VOLUME_FLOOR=${NUXEL_AUDIO_VOLUME_FLOOR:-0.05}
+VOLUME_RESTORE_AT=${NUXEL_AUDIO_VOLUME_RESTORE_AT:-0.50}
+HEALTH_INTERVAL=${NUXEL_AUDIO_HEALTH_INTERVAL:-600}
 ABOX=/sys/devices/platform/18c50000.abox
 VERSION="$ABOX/calliope_version"
 CHECK_ONLY=0
 WAIT_SECONDS=0
+HEALTH_LOOP=0
 case "${1:-}" in
     --check) CHECK_ONLY=1 ;;
     --wait)  CHECK_ONLY=1; WAIT_SECONDS=${2:-120} ;;
+    # Long-lived, read-only consumer of the readiness receipt.  It turns the
+    # receipt into an event: if ordinary system audio goes silent (volume at 0,
+    # default sink changed, route unprogrammed) without any owner action, the
+    # verified route is re-applied once and the sound worker is re-kicked.
+    # Timers alone never observed a volume collapse, which is exactly how the
+    # system went silent after boot.
+    # PWNAGE-110004: the health consumer is a READ-ONLY observer.  It used to
+    # run the full apply path first and on every repair, which rewrites the
+    # route receipt to state=pending / removes the ready receipt mid-flight.
+    # nuxel-soundd gates its cue stream on state=applied, so the consumer
+    # itself turned sound off right after each apply ("sound gone again").
+    # The one-shot nuxel-audio-route.service owns the apply; this loop only
+    # observes and, when the route controls drifted, re-runs that one-shot
+    # unit (never in-process).
+    --health) CHECK_ONLY=1; HEALTH_LOOP=1 ;;
 esac
 
 say() { echo "$(date -u +%FT%TZ) nuxel-audio-route: $*"; }
 fail_state() {
     reason=$1
     say "NOT READY: $reason"
+    # The health consumer never writes the route receipt (see --health above);
+    # the one-shot unit is the only writer.  In health mode this is fatal, so
+    # systemd's Restart=on-failure backs off and retries the observer.
+    [ "$HEALTH_LOOP" -eq 1 ] && exit 1
     [ "$CHECK_ONLY" -eq 1 ] && exit 1
     rm -f "$READY" 2>/dev/null || true
     printf 'state=deferred\ncard=%s\nreason=%s\nat=%s\n' "${C:-?}" "$reason" "$(date -u +%FT%TZ)" >"$STATE" 2>/dev/null || true
+    # The long-lived health consumer retries a not-yet-ready boot instead of
+    # exiting (measured after reboot: the ABOX core blob is still loading at
+    # nuxel-wayland start, so a one-shot apply exits and the consumer died).
+    if [ "${HEALTH_LOOP:-0}" -eq 1 ]; then
+        r=0
+        while [ "$r" -lt 120 ]; do
+            r=$((r + 1))
+            sleep 5
+            calliope_ready && dsp_ready && break
+        done
+        if calliope_ready && dsp_ready; then
+            say "health consumer: audio firmware became ready; applying route"
+            exec "$0" --health
+        fi
+        say "health consumer: audio firmware still not ready; retrying via the route timer"
+        exit 1
+    fi
     exit 0
 }
 check_fail() { say "readiness failed: $*"; exit 1; }
@@ -236,14 +280,31 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
         [ -z "$reason" ] && { volume_at_cap || reason="PipeWire sink volume is above ${VOLUME_CAP}"; }
         [ -z "$reason" ] && break
         if [ "$WAIT_SECONDS" -le 0 ] || [ "$(date +%s)" -ge "$deadline" ]; then
+            if [ "${HEALTH_LOOP:-0}" -eq 1 ]; then
+                # Read-only observer: keep running and repair via the one-shot
+                # unit instead of the apply path (see the health loop below).
+                say "HEALTH not ready yet: $reason"
+                break
+            fi
             check_fail "$reason"
         fi
         say "waiting for readiness: $reason"
         sleep 1
     done
-    say "READY: calliope=MUB0 dsp1=2/2 route=verified sink=$SINK rate=48000 default=verified volume<=${VOLUME_CAP}"
-    exit 0
+    if [ "${HEALTH_LOOP:-0}" -eq 1 ]; then
+        # Fall through into the observer loop below; never run the apply path.
+        :
+    else
+        say "READY: calliope=MUB0 dsp1=2/2 route=verified sink=$SINK rate=48000 default=verified volume<=${VOLUME_CAP}"
+        exit 0
+    fi
 fi
+# PWNAGE-110004: the apply section below runs only for the one-shot unit.  An
+# observer must never fall through into it: that rewrote the receipt to
+# pending (the old --health mode did exactly that and silenced cues).
+if [ "${HEALTH_LOOP:-0}" -eq 1 ]; then
+    :
+else
 
 rm -f "$READY" 2>/dev/null || true
 printf 'state=pending\ncard=%s\nat=%s\n' "$C" "$(date -u +%FT%TZ)" >"$STATE" 2>/dev/null || true
@@ -342,10 +403,10 @@ sink_rate_ok || fail_state 'static PipeWire sink is not running at 48000 Hz'
 pipewire_connectable || fail_state 'PipeWire native socket is not accepting connections'
 current_volume=$(sink_volume)
 [ -n "$current_volume" ] || fail_state 'PipeWire sink volume is unreadable'
-# First successful route application after boot restores the owner default
-# (50%).  Later timer runs leave a deliberately chosen user level alone, except
-# for the 100% ceiling.
 if [ ! -e "$VOLUME_INIT" ]; then
+    # First successful route application after boot restores the owner default
+    # (50%).  Later runs leave a deliberately chosen user level alone except
+    # for the floor and the 100% ceiling.
     pw_env timeout 4 wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
     if pw_env timeout 4 wpctl set-volume @DEFAULT_AUDIO_SINK@ "$DEFAULT_VOLUME" >/dev/null 2>&1; then
         : >"$VOLUME_INIT" 2>/dev/null || true
@@ -353,6 +414,29 @@ if [ ! -e "$VOLUME_INIT" ]; then
         current_volume=$(sink_volume)
     else
         say "default sink volume could not be set to $DEFAULT_VOLUME"
+    fi
+elif awk -v v="$current_volume" -v r="$VOLUME_RESTORE_AT" -v cap="$VOLUME_CAP" \
+        'BEGIN { exit !(v + 0 < r + 0.0001 && r + 0 > cap + 0) }'; then
+    # Soft restore: after boot the level came back at 30% (below the 50%
+    # default) with every stream check green - "system-wide sound appears to
+    # have stopped working".  Restore the owner default only below it, never
+    # force a level up over an intentional quieter choice above it, never touch
+    # what the owner set at/above it.
+    if pw_env timeout 4 wpctl set-volume @DEFAULT_AUDIO_SINK@ "$DEFAULT_VOLUME" >/dev/null 2>&1; then
+        say "default sink volume restored to $DEFAULT_VOLUME (was $current_volume)"
+        current_volume=$(sink_volume)
+    fi
+fi
+# A sink at/near zero volume is indistinguishable from "sound is broken" and no
+# stream check can see it.  This is never a legitimate steady state here: the
+# owner has an explicit mute control, and mute is reported separately.
+if awk -v v="${current_volume:-0}" -v f="$VOLUME_FLOOR" 'BEGIN { exit !(v + 0 < f + 0.0001) }'; then
+    muted_now=$(pw_env timeout 4 wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | grep -c MUTED || true)
+    if [ "${muted_now:-0}" -eq 0 ]; then
+        if pw_env timeout 4 wpctl set-volume @DEFAULT_AUDIO_SINK@ "$DEFAULT_VOLUME" >/dev/null 2>&1; then
+            say "sink volume was ${current_volume:-0} with no mute; restored to $DEFAULT_VOLUME"
+            current_volume=$(sink_volume)
+        fi
     fi
 fi
 # Only lower a level that is ABOVE the safety ceiling.  The retry timer must
@@ -364,7 +448,7 @@ if awk -v v="$current_volume" -v cap="$VOLUME_CAP" 'BEGIN { exit !(v + 0 > cap +
         fail_state 'PipeWire sink volume could not be capped'
     fi
 else
-    say "sink volume $current_volume already within cap $VOLUME_CAP (left unchanged)"
+    say "sink volume $current_volume within $VOLUME_FLOOR..$VOLUME_CAP (left unchanged)"
 fi
 volume_at_cap || fail_state 'PipeWire sink volume readback exceeds cap'
 default_sink_ok || fail_state 'PipeWire default sink changed during volume update'
@@ -378,4 +462,85 @@ ready_tmp="$READY.tmp.$$"
 printf 'ready=1\ncard=%s\nsink=%s\nat=%s\n' "$C" "$SINK" "$(date -u +%FT%TZ)" >"$ready_tmp" 2>/dev/null \
     && mv -f "$ready_tmp" "$READY" 2>/dev/null || rm -f "$ready_tmp" 2>/dev/null || true
 say "route applied and verified"
+# The health consumer is READ-ONLY and never reaches this apply path (it is a
+# --check run).  Only the one-shot unit applies and writes the receipts.
+if [ "$HEALTH_LOOP" -eq 1 ]; then exit 0; fi
 exit 0
+
+fi
+
+# ---- health loop (read-only observer) -------------------------------------
+# The loop body is the only code below this marker.  It never re-runs the
+# apply path itself except through one bounded repair (see below).
+# Every HEALTH_INTERVAL the live route / sink / default / volume are re-checked
+# with the same read-only predicates as --check.  The moment one regresses
+# without the owner pressing anything, this loop (which is NOT a systemd oneshot
+# and therefore may re-run the apply path) heals it once:
+#   1. re-apply the idempotent mixer route in this same process, then
+#   2. ask nuxel-soundd to restart its persistent stream so the next cue is not
+#      written into a stream PipeWire abandoned.
+# Repair what the apply path above could not: the receipt is written by the
+# apply path, but a HEALTH state file means the last check found drift.
+rm -f "$HEALTH" 2>/dev/null || true
+while :; do
+    sleep "$HEALTH_INTERVAL"
+    reason=
+    calliope_ready || reason="calliope not MUB0"
+    [ -z "$reason" ] && { dsp_ready || reason="DSP1 not running"; }
+    [ -z "$reason" ] && { route_controls_ready || reason="route controls drifted"; }
+    [ -z "$reason" ] && { sink_present || reason="sink absent"; }
+    [ -z "$reason" ] && { sink_rate_ok || reason="sink not 48k"; }
+    [ -z "$reason" ] && { default_sink_ok || reason="default sink changed"; }
+    [ -z "$reason" ] && { pipewire_connectable || reason="pipewire socket dead"; }
+    [ -z "$reason" ] && { volume_at_cap || reason="volume above cap"; }
+    v=$(sink_volume)
+    [ -z "$reason" ] && { [ -n "$v" ] || reason="volume unreadable"; }
+    [ -z "$reason" ] && awk -v x="$v" -v f="$VOLUME_FLOOR" 'BEGIN { exit !(x + 0 < f + 0.0001) }' \
+        && reason="volume collapsed to $v"
+    if [ -n "$reason" ]; then
+        printf 'state=degraded\nreason=%s\nat=%s\n' "$reason" "$(date -u +%FT%TZ)" >"$HEALTH" 2>/dev/null || true
+        say "HEALTH degraded: $reason - re-applying route"
+        # The volume collapse (the owner's "sound stopped") must be repaired by
+        # the volume logic itself: the apply path is idempotent and restores the
+        # floor/default.  Run the VOLUME portion directly when the route itself
+        # is intact but the level collapsed, so no mixer rewrite is needed.
+        case "$reason" in
+        volume*)
+            pw_env timeout 4 wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
+            pw_env timeout 4 wpctl set-volume @DEFAULT_AUDIO_SINK@ "$DEFAULT_VOLUME" >/dev/null 2>&1 || true
+            say "HEALTH volume repaired to $DEFAULT_VOLUME"
+            ;;
+        esac
+        # Re-run the ONE-SHOT unit (the only writer of the route receipts).
+        # Never run the apply path in this process: that is what made the
+        # receipt read "pending" while the cue stream was live.
+        case "$reason" in
+        volume*) ;;
+        *) systemctl start nuxel-audio-route.service >/dev/null 2>&1 \
+               || say "HEALTH repair (audio-route.service) failed" ;;
+        esac
+        if [ -S "$PW_RUNTIME/pipewire-0" ]; then
+            pw_env timeout 5 wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
+        fi
+        # Re-kick the sound worker only when the persistent cue stream itself
+        # is unhealthy.  try-restart silently no-ops on a healthy unit and a
+        # hard restart would interrupt a cue the owner is hearing.
+        if ! systemctl is-active --quiet nuxel-soundd.service; then
+            systemctl restart nuxel-soundd.service >/dev/null 2>&1 || true
+        fi
+        sleep 2
+        reason=
+        sink_present && sink_rate_ok && default_sink_ok && pipewire_connectable || reason="still degraded"
+        v=$(sink_volume)
+        [ -z "$reason" ] && awk -v x="$v" -v f="$VOLUME_FLOOR" 'BEGIN { exit !(x + 0 < f + 0.0001) }' \
+            && reason="still collapsed ($v)"
+        if [ -z "$reason" ]; then
+            rm -f "$HEALTH" 2>/dev/null || true
+            printf 'ready=1\ncard=%s\nsink=%s\nat=%s\n' "$C" "$SINK" "$(date -u +%FT%TZ)" >"$READY.tmp.$$" 2>/dev/null \
+                && mv -f "$READY.tmp.$$" "$READY" 2>/dev/null || true
+            say "HEALTH recovered"
+        else
+            say "HEALTH still degraded: $reason"
+        fi
+    fi
+done

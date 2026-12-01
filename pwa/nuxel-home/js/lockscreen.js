@@ -268,7 +268,11 @@
        Returns a promise so callers can order it after the lock state write. */
     _syncAuthMode() {
       if (!this.auth) return Promise.resolve(null);
-      return Promise.resolve(this.auth.show()).then((st) => {
+      return Promise.resolve(this.auth.show()).then((shown) => {
+        /* show() now returns its authoritative status; if an older surface
+           still resolves nothing, fall back to the status it just confirmed on
+           the instance (never to a guess). */
+        const st = shown || this.auth.status || null;
         this._trace('auth-sync mode=' + ((st && st.mode) || '-') +
                     ' effective=' + (this.auth.effectiveMode || '-') +
                     ' visible=' + (this.auth.isVisible ? (this.auth.isVisible() ? 1 : 0) : 'n/a'));
@@ -345,7 +349,12 @@
       if (this._modeReconcileTimer) return;
       const tick = () => {
         if (!this.locked || !this.auth || typeof this.auth.reconcileMode !== 'function') return;
-        if (!this.auth.isPanelOpen || !this.auth.isPanelOpen()) return;
+        /* Run on every locked tick, not only when a panel is already open:
+           a boot render whose status answer was lost can leave the device with
+           NO credential surface at all ("not even a pattern lock").  The auth
+           reconciler skips in-flight submissions and asks show() to paint the
+           provider's real mode for a revealed credential device. */
+        if (this.auth.busy === true) return;
         Promise.resolve(this.auth.reconcileMode()).catch(() => {});
       };
       this._modeReconcileTick = tick;

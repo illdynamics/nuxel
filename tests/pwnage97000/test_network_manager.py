@@ -71,3 +71,60 @@ def test_no_shell_true_or_host_filesystem_flags_in_provider():
     assert "os.system" not in src
     for forbidden in ("--filesystem=host", "--device=all", "--no-sandbox"):
         assert forbidden not in src
+
+
+def test_mobile_data_status_is_truthful_without_a_link(monkeypatch):
+    monkeypatch.setattr(nm, "_cellular_ipv6_iface", lambda: "")
+    monkeypatch.setattr(nm, "_clat_active", lambda: False)
+    st = nm.handle("mobile-data-status", {})
+    assert st["success"] is True and st["enabled"] is False
+    # Telephony must be provably untouched by a data toggle.
+    assert st["telephony"] == {"modem_power_changed": False, "ims_touched": False,
+                               "sms_touched": False, "volte_touched": False}
+
+
+def test_mobile_data_set_refuses_without_a_link_but_persists(monkeypatch, tmp_path):
+    pref = tmp_path / "mobile-data"
+    monkeypatch.setattr(nm, "MOBILE_PREFERENCE", pref)
+    monkeypatch.setattr(nm, "_cellular_ipv6_iface", lambda: "")
+    res = nm.handle("mobile-data-set", {"enabled": True})
+    assert res["success"] is False and res["error_code"] == "CELLULAR_LINK_DOWN"
+    assert pref.read_text() == "enabled\n"
+    assert nm.mobile_preference() is True
+    assert res["telephony"]["modem_power_changed"] is False
+
+
+def test_mobile_data_set_rejects_non_boolean(monkeypatch):
+    res = nm.handle("mobile-data-set", {"enabled": "yes"})
+    assert res["success"] is False and res["error_code"] == "INVALID_ARGUMENT"
+
+
+def test_mobile_data_set_verifies_direction(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(nm, "MOBILE_PREFERENCE", tmp_path / "mobile-data")
+    monkeypatch.setattr(nm, "_cellular_ipv6_iface", lambda: "rmnet0")
+    monkeypatch.setattr(nm, "_clat_active", lambda: True)
+    state = {"up": False}
+
+    def fake_link(iface, up):
+        calls.append((iface, up))
+        state["up"] = up
+        return {"ok": True, "detail": ""}
+
+    def fake_status():
+        return {"success": True, "enabled": bool(state["up"]), "interface": "rmnet0",
+                "ipv6_link": bool(state["up"]), "ipv4_clat": bool(state["up"]),
+                "preference": "enabled" if state["up"] else "disabled"}
+
+    monkeypatch.setattr(nm, "_set_cellular_link", fake_link)
+    monkeypatch.setattr(nm, "mobile_data_status", fake_status)
+    res = nm.handle("mobile-data-set", {"enabled": True})
+    assert calls == [("rmnet0", True)]
+    assert res["success"] is True and res["verified"] is True
+    assert (tmp_path / "mobile-data").read_text() == "enabled\n"
+
+
+def test_bridge_routes_mobile_data_verbs():
+    src = (ROOT / "services/nuxel-bridge/src/api.py").read_text()
+    for verb in ("mobile-data", "mobile-data-status", "mobile-data-set"):
+        assert '"%s"' % verb in src, verb
