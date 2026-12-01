@@ -65,7 +65,7 @@
 // previous JS from the v101 cache after a live deploy.
 // v103-icons: Wi-Fi 4-arc green from real NM Strength, cellular bars from
 // radiod IMS/CS registration, QS fast cached open + hotspot blue/green.
-const CACHE_VERSION = 'v105-dock-penguru-wifi4';
+const CACHE_VERSION = 'v108-topbar-grey-wifi-arcs';
 const CACHE_NAME = 'nuxel-home-' + CACHE_VERSION;   // version marker sent to clients
 const STATIC_CACHE = 'nuxel-static-' + CACHE_VERSION;
 const DYNAMIC_CACHE = 'nuxel-dynamic-' + CACHE_VERSION;

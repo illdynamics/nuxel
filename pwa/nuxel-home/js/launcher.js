@@ -91,7 +91,19 @@ class Launcher {
         try {
             const saved = JSON.parse(localStorage.getItem('nuxel.launcherLayout') || '{}');
             this.settings = Object.assign(this.settings, saved.settings || {});
-            this.hiddenAppIds = new Set(Array.isArray(saved.hiddenAppIds) ? saved.hiddenAppIds : []);
+            /* MIGRATION (2026-12-01): `hiddenAppIds` used to mean "removed"
+             * and filtered BOTH Home and the All Apps drawer, so a tidied Home
+             * left apps like Files, Maps, Firewall, Browser, ... undiscoverable.
+             * The owner reported "a LOT of apps missing".  Home-remove is now
+             * only a Home hide (the drawer always lists everything), so any
+             * ids persisted by the old behaviour are restored once.  A marker
+             * keeps the restore from undoing future deliberate hides. */
+            const restoredIds = Array.isArray(saved.hiddenAppIds) ? saved.hiddenAppIds.slice() : [];
+            this.hiddenAppIds = new Set(restoredIds);
+            if (restoredIds.length && !localStorage.getItem('nuxel.hidden-restore-migrated')) {
+                this.hiddenAppIds.clear();
+                try { localStorage.setItem('nuxel.hidden-restore-migrated', '1'); } catch (e) {}
+            }
             this.appSizes = saved.appSizes && typeof saved.appSizes === 'object' ? saved.appSizes : {};
             this.savedEntries = saved.entries || null;
             this.pageAssignments = saved.pageAssignments && typeof saved.pageAssignments === 'object' ? saved.pageAssignments : {};
@@ -674,7 +686,12 @@ class Launcher {
         const renderT0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
         const list = this._drawerContainer();
         if (!list) return;
-        const apps = appRegistry.getAllApps().filter((app) => !this.hiddenAppIds.has(app.id));
+        /* The drawer is the authoritative ALL-apps list.  A Home edit-mode
+         * "Remove" only takes the app off a Home page; it must never make the
+         * app vanish from All Apps (that made Files, Maps, Firewall, ... look
+         * uninstalled after the owner tidied their Home screen).  Only apps the
+         * registry itself hides via `hidden: true` are excluded here. */
+        const apps = appRegistry.getAllApps().filter((app) => app.hidden !== true);
         // Rebuild only when the registry output actually changes (install,
         // rename, icon/colour edit).  Normal opens are a class/hidden toggle.
         const signature = apps.map((app) =>
