@@ -221,15 +221,15 @@
 }
 /* State 3: dot + inner + middle arcs green, outer arc white. */
 #status-wifi[data-wifi-bars="3"]::before {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke-linecap='round'%3E%3Ccircle cx='8' cy='13' r='1' fill='%2374e6a0' stroke='none'/%3E%3Cpath d='M1.5 6.6a9.2 9.2 0 0 1 13 0' stroke='%23ffffff' stroke-width='1.6'/%3E%3Cpath d='M3.8 9a6 6 0 0 1 8.4 0' stroke='%2374e6a0' stroke-width='1.5'/%3E%3Cpath d='M5.8 11a3.2 3.2 0 0 1 4.4 0' stroke='%2374e6a0' stroke-width='1.4'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke-linecap='round'%3E%3Ccircle cx='8' cy='13' r='1' fill='%2374e6a0' stroke='none'/%3E%3Cpath d='M1.5 6.6a9.2 9.2 0 0 1 13 0' stroke='%23b8c7e0' stroke-width='1.6'/%3E%3Cpath d='M3.8 9a6 6 0 0 1 8.4 0' stroke='%2374e6a0' stroke-width='1.5'/%3E%3Cpath d='M5.8 11a3.2 3.2 0 0 1 4.4 0' stroke='%2374e6a0' stroke-width='1.4'/%3E%3C/svg%3E");
 }
 /* State 2: dot + inner arc green, the two outer arcs white. */
 #status-wifi[data-wifi-bars="2"]::before {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke-linecap='round'%3E%3Ccircle cx='8' cy='13' r='1' fill='%2374e6a0' stroke='none'/%3E%3Cpath d='M1.5 6.6a9.2 9.2 0 0 1 13 0' stroke='%23ffffff' stroke-width='1.6'/%3E%3Cpath d='M3.8 9a6 6 0 0 1 8.4 0' stroke='%23ffffff' stroke-width='1.5'/%3E%3Cpath d='M5.8 11a3.2 3.2 0 0 1 4.4 0' stroke='%2374e6a0' stroke-width='1.4'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke-linecap='round'%3E%3Ccircle cx='8' cy='13' r='1' fill='%2374e6a0' stroke='none'/%3E%3Cpath d='M1.5 6.6a9.2 9.2 0 0 1 13 0' stroke='%23b8c7e0' stroke-width='1.6'/%3E%3Cpath d='M3.8 9a6 6 0 0 1 8.4 0' stroke='%23b8c7e0' stroke-width='1.5'/%3E%3Cpath d='M5.8 11a3.2 3.2 0 0 1 4.4 0' stroke='%2374e6a0' stroke-width='1.4'/%3E%3C/svg%3E");
 }
 /* State 1: only the centre dot is green, every arc white. */
 #status-wifi[data-wifi-bars="1"]::before {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke-linecap='round'%3E%3Ccircle cx='8' cy='13' r='1' fill='%2374e6a0' stroke='none'/%3E%3Cpath d='M1.5 6.6a9.2 9.2 0 0 1 13 0' stroke='%23ffffff' stroke-width='1.6'/%3E%3Cpath d='M3.8 9a6 6 0 0 1 8.4 0' stroke='%23ffffff' stroke-width='1.5'/%3E%3Cpath d='M5.8 11a3.2 3.2 0 0 1 4.4 0' stroke='%23ffffff' stroke-width='1.4'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke-linecap='round'%3E%3Ccircle cx='8' cy='13' r='1' fill='%2374e6a0' stroke='none'/%3E%3Cpath d='M1.5 6.6a9.2 9.2 0 0 1 13 0' stroke='%23b8c7e0' stroke-width='1.6'/%3E%3Cpath d='M3.8 9a6 6 0 0 1 8.4 0' stroke='%23b8c7e0' stroke-width='1.5'/%3E%3Cpath d='M5.8 11a3.2 3.2 0 0 1 4.4 0' stroke='%23b8c7e0' stroke-width='1.4'/%3E%3C/svg%3E");
 }
 
 /* Bluetooth indicator: the recognisable rune silhouette.  OFF and UNKNOWN

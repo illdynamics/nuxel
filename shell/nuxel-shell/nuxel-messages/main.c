@@ -1646,14 +1646,14 @@ nuxel_page(NuxelMessages *app, const char *title)
     (void)app;
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(page, "nuxel-page");
+    /* NO app title row: the owner's single top bar is the shell bar that is
+     * shown on the desktop (nuxel-statusbar).  The old "Messages"/"Contacts"
+     * title row under it read as a second, wrong top bar.  The page keeps an
+     * action row only (Import SIM / Sync / New, or Add / import / export). */
     GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_add_css_class(head, "nuxel-head");
-    GtkWidget *label = gtk_label_new(title);
-    gtk_widget_add_css_class(label, "nuxel-title");
-    gtk_label_set_xalign(GTK_LABEL(label), 0.0);
-    gtk_widget_set_hexpand(label, TRUE);
-    gtk_box_append(GTK_BOX(head), label);
     gtk_box_append(GTK_BOX(page), head);
+    gtk_widget_set_visible(head, FALSE);
     /* The Nuxel reference apps paint their own opaque navy ground.  libadwaita
      * gives the window a default (near-black) background, and a page box only
      * paints behind its children, so set the page's own background too. */
@@ -1863,6 +1863,15 @@ build_thread_page(NuxelMessages *app)
     return page;
 }
 
+/* Shell chrome safe area (ONE top bar + triple-button dock): the mapped
+ * desktop top bar sits ABOVE this page and the three-button dock BELOW it, so
+ * the app's own title row must clear both bands.  No second bar is drawn. */
+static void nuxel_safe_area_reserve(GtkWidget *w)
+{
+    gtk_widget_set_margin_top(w, 44);
+    gtk_widget_set_margin_bottom(w, 68);
+}
+
 /* ============================================================
  * Application entry point
  * ============================================================ */
@@ -1896,6 +1905,13 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
      * source so no theme/decoration setting can bring a second bar back. */
     gtk_window_set_decorated(GTK_WINDOW(app->window), FALSE);
     gtk_window_set_title(GTK_WINDOW(app->window), "Messages");
+    /* FULLSCREEN toplevel: the app's content begins at the very top of the
+     * glass, under the shell's single top bar, exactly like Home.  A plain
+     * maximised window let the compositor place the content below the bar
+     * band, which read as a second/foreign top bar over the app.  The shell
+     * bar (nuxel-statusbar) is mapped for the whole unlocked session and a
+     * swipe down from the top opens the SAME panel as on the desktop. */
+    gtk_window_fullscreen(GTK_WINDOW(app->window));
     gtk_window_set_default_size(GTK_WINDOW(app->window), 400, 700);
     AdwStyleManager *style = adw_style_manager_get_default();
     adw_style_manager_set_color_scheme(style, ADW_COLOR_SCHEME_FORCE_DARK);
@@ -1923,7 +1939,13 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
     g_signal_connect(app->stack, "notify::visible-child-name", G_CALLBACK(on_stack_page_changed), app);
 
     gtk_widget_add_css_class(app->stack, "nuxel-root");
-    gtk_window_set_child(GTK_WINDOW(app->window), app->stack);
+    /* Reserve the shell chrome bands once, around the whole stack: the mapped
+     * desktop top bar (clock/Wi-Fi/battery) sits ABOVE the app and the
+     * three-button dock BELOW it, exactly like Home. */
+    GtkWidget *nuxel_shell_wrap = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    nuxel_safe_area_reserve(nuxel_shell_wrap);
+    gtk_box_append(GTK_BOX(nuxel_shell_wrap), app->stack);
+    gtk_window_set_child(GTK_WINDOW(app->window), nuxel_shell_wrap);
 
     /* The shared address book is the name source for every thread; the SIM
      * phonebook mirror is merged in (additive) before the first render. */

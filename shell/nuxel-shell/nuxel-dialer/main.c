@@ -62,6 +62,10 @@ typedef struct {
     gboolean muted;
     gboolean audio_sync;   /* programmatic button sync, not a user action */
     gchar *route;          /* confirmed radiod audio route: earpiece|speaker */
+    gchar *route_pending;  /* requested route not yet confirmed by provider */
+    guint audio_op_gen;    /* incremented per in-call audio operation; stale
+                              asynchronous replies carry the older generation. */
+    guint route_req_gen;   /* incremented per route request; guards rollback. */
 
     /* In-call duration: monotonic time the active call became connected, and
      * the 1 Hz timer that repaints mm:ss while a call is up. */
@@ -476,9 +480,10 @@ native_answer(GtkWidget *button, gpointer user)
  * the previous state back instead of pretending it switched. */
 typedef struct {
     NuxelDialer *dialer;
-    gboolean muted;
-    gboolean set_mute;
-    gchar *route;     /* route requested by this operation (owned) */
+    guint gen;        /* generation identifier captured at request time */
+    enum { AUDIO_OP_ROUTE, AUDIO_OP_MUTE } kind;
+    gchar *route;     /* route requested (owned, AUDIO_OP_ROUTE only) */
+    gboolean muted;   /* mute state requested (AUDIO_OP_MUTE only) */
 } DialerAudioOp;
 
 static void
@@ -488,41 +493,75 @@ dialer_audio_done(GVariant *reply, const GError *error, gpointer user)
     NuxelDialer *dialer = op->dialer;
     gboolean ok = FALSE;
     if (reply) g_variant_get(reply, "(b)", &ok);
+
+    /* Discard a reply that belongs to a previous call or a previous operation
+     * generation: the route/mute state has moved on since this was issued. */
+    if (op->gen != dialer->audio_op_gen) {
+        g_free(op->route);
+        g_free(op);
+        return;
+    }
+
     if (error || !ok) {
-        /* Radiod refused: show its reason and put the control back on the
-         * route/mute state that is actually still in force. */
+        /* Provider refused or failed.  For a route request, restore the last
+         * CONFIRMED route (rollback), never leave the unconfirmed pending one;
+         * for a mute request, restore the last confirmed mute. */
         if (error) gtk_label_set_text(GTK_LABEL(dialer->call_status), error->message);
         else gtk_label_set_text(GTK_LABEL(dialer->call_status),
                                 "The call audio route was not changed");
+        g_free(dialer->route_pending);
+        dialer->route_pending = NULL;
+        dialer_refresh_audio_controls(dialer);
+        g_free(op->route);
+        g_free(op);
+        return;
     }
-    if (!error && ok && op->route) {
-        /* The provider confirmed the route: it is the speaker button truth
-         * until the next GetVoiceStatus read replaces it. */
+
+    if (op->kind == AUDIO_OP_ROUTE && op->route) {
+        /* Provider confirmed the route: promote pending -> confirmed. */
         g_free(dialer->route);
         dialer->route = g_strdup(op->route);
+        g_free(dialer->route_pending);
+        dialer->route_pending = NULL;
+    } else if (op->kind == AUDIO_OP_MUTE) {
+        /* Provider confirmed the mute.  Mute is independent of route. */
+        dialer->muted = op->muted;
     }
+
     g_free(op->route);
     g_free(op);
     dialer_refresh_audio_controls(dialer);
 }
 
 static void
-dialer_send_audio(NuxelDialer *dialer, const char *route, gboolean muted)
+dialer_send_route(NuxelDialer *dialer, const char *route)
 {
+    guint gen = ++dialer->audio_op_gen;
     DialerAudioOp *op = g_new0(DialerAudioOp, 1);
     op->dialer = dialer;
+    op->gen = gen;
+    op->kind = AUDIO_OP_ROUTE;
+    op->route = g_strdup(route);
+    /* Record the pending (requested) route; it is only promoted to confirmed
+     * once the provider acknowledges. */
+    g_free(dialer->route_pending);
+    dialer->route_pending = g_strdup(route);
+    dialer->route_req_gen = gen;
+    nuxel_radio_call(&dialer->radio, "SetAudioRoute", g_variant_new("(s)", route),
+                     "call:audio", dialer_audio_done, op);
+}
+
+static void
+dialer_send_mute(NuxelDialer *dialer, gboolean muted)
+{
+    guint gen = ++dialer->audio_op_gen;
+    DialerAudioOp *op = g_new0(DialerAudioOp, 1);
+    op->dialer = dialer;
+    op->gen = gen;
+    op->kind = AUDIO_OP_MUTE;
     op->muted = muted;
-    /* A route change and a mute change are separate provider calls.  When the
-     * speaker is toggled while the call is muted, re-assert the mute too so
-     * unmuting later never leaves the old route behind. */
-    if (route) {
-        op->route = g_strdup(route);
-        nuxel_radio_call(&dialer->radio, "SetAudioRoute", g_variant_new("(s)", route),
-                         "call:audio", dialer_audio_done, op);
-    } else {
-        nuxel_radio_call(&dialer->radio, "SetMute", g_variant_new("(b)", muted ? TRUE : FALSE),
-                         "call:audio", dialer_audio_done, op);
-    }
+    nuxel_radio_call(&dialer->radio, "SetMute", g_variant_new("(b)", muted ? TRUE : FALSE),
+                     "call:audio", dialer_audio_done, op);
 }
 
 static void
@@ -550,15 +589,10 @@ on_mute_toggled(GtkToggleButton *b, gpointer user)
     }
     if (dialer->audio_sync) return;
     dialer->muted = gtk_toggle_button_get_active(b);
-    if (dialer->muted)
-        dialer_send_audio(dialer, NULL, TRUE);
-    else {
-        /* Unmuting re-asserts the visible route as well, so audio comes back
-         * on the earpiece/speaker the button shows. */
-        GtkToggleButton *spk = GTK_TOGGLE_BUTTON(dialer->speaker_button);
-        if (spk && gtk_toggle_button_get_active(spk)) dialer_send_audio(dialer, "speaker", FALSE);
-        else dialer_send_audio(dialer, "earpiece", FALSE);
-    }
+    /* Mute is independent of speaker selection.  Unmuting explicitly clears
+     * the microphone mute and never re-requests an audio route: the confirmed
+     * route stays exactly where it was. */
+    dialer_send_mute(dialer, dialer->muted);
 }
 
 static void
@@ -573,14 +607,11 @@ on_speaker_toggled(GtkToggleButton *b, gpointer user)
     }
     if (dialer->audio_sync) return;
     gboolean speaker = gtk_toggle_button_get_active(b);
-    /* Toggle straight between the handset earpiece and the loudspeaker; the
-     * button visibly follows the press, and rollback shows the real route if
-     * radiod rejects the change. */
-    dialer->audio_sync = TRUE;
-    g_free(dialer->route);
-    dialer->route = g_strdup(speaker ? "speaker" : "earpiece");
-    dialer->audio_sync = FALSE;
-    dialer_send_audio(dialer, speaker ? "speaker" : "earpiece", dialer->muted);
+    /* Request the new route WITHOUT optimistic overwrite: the button reflects
+     * what the user asked for only as "pending"; the confirmed route only
+     * changes when the provider acknowledges, and a rejection rolls back to
+     * the last confirmed route.  Route and mute are independent. */
+    dialer_send_route(dialer, speaker ? "speaker" : "earpiece");
 }
 
 /* ---- call recording (Record / Stop) ------------------------------------ */
@@ -746,36 +777,45 @@ static void
 dialer_append_digit(NuxelDialer *dialer, const gchar *digit)
 {
     if (!dialer_ready(dialer) || !digit || !*digit) return;
-    const gchar *current = gtk_label_get_text(GTK_LABEL(dialer->display_label));
-    if (!current) return;
+    /* current_number is the single source of truth for the pre-call number.
+     * The display label is recomputed from it on every refresh, so appending
+     * must update the field too -- otherwise the periodic GetCalls/autodial
+     * refresh (every ~2-3 s) wipes the digits the owner just typed. */
+    const gchar *current = dialer->current_number ? dialer->current_number : "";
     gsize len = strlen(current);
     if (len >= 20) return;
     gchar *new_text = g_strconcat(current, digit, NULL);
-    gtk_label_set_text(GTK_LABEL(dialer->display_label), new_text);
-    g_free(new_text);
-    dialer_sync_call_button(dialer);
+    g_free(dialer->current_number);
+    dialer->current_number = new_text;
+    dialer_refresh_display(dialer);
 }
 
 static void
 dialer_clear(NuxelDialer *dialer)
 {
     if (!dialer_ready(dialer)) return;
-    gtk_label_set_text(GTK_LABEL(dialer->display_label), "");
-    dialer_sync_call_button(dialer);
+    /* Clear the authoritative number (not just the label) so the next
+     * periodic refresh does not resurrect the erased digits.  In-call, this
+     * clears only the pre-call number and the DTMF trail is emptied. */
+    g_free(dialer->current_number);
+    dialer->current_number = NULL;
+    g_free(dialer->dtmf_digits);
+    dialer->dtmf_digits = NULL;
+    dialer_refresh_display(dialer);
 }
 
 static void
 dialer_backspace(NuxelDialer *dialer)
 {
     if (!dialer_ready(dialer)) return;
-    const gchar *current = gtk_label_get_text(GTK_LABEL(dialer->display_label));
-    gint len = current ? strlen(current) : 0;
+    const gchar *current = dialer->current_number ? dialer->current_number : "";
+    gint len = strlen(current);
     if (len > 0) {
         gchar *new_text = g_strndup(current, len - 1);
-        gtk_label_set_text(GTK_LABEL(dialer->display_label), new_text);
-        g_free(new_text);
+        g_free(dialer->current_number);
+        dialer->current_number = new_text;
     }
-    dialer_sync_call_button(dialer);
+    dialer_refresh_display(dialer);
 }
 
 /* Recompute the dial display as number + in-call DTMF digits.  Out of a call
@@ -1162,14 +1202,10 @@ build_recents_page(NuxelDialer *dialer)
 {
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(page, "nuxel-page");
-    GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk_widget_add_css_class(head, "nuxel-head");
-    GtkWidget *title = gtk_label_new("Recents");
-    gtk_widget_add_css_class(title, "nuxel-title");
-    gtk_label_set_xalign(GTK_LABEL(title), 0.0);
-    gtk_widget_set_hexpand(title, TRUE);
-    gtk_box_append(GTK_BOX(head), title);
-    gtk_box_append(GTK_BOX(page), head);
+    /* NO app title row on the Recents page either: the owner's single top bar
+     * is the shell bar (nuxel-statusbar) shown on the desktop.  The old
+     * "Recents" title row under it read as a second/wrong top bar.  The page
+     * starts directly with the call log. */
 
     dialer->call_log_list = gtk_list_box_new();
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(dialer->call_log_list), GTK_SELECTION_NONE);
@@ -1204,6 +1240,27 @@ on_tab_recents(GtkToggleButton *b, gpointer user)
 }
 
 /* ============================================================
+ * Shell chrome safe area (ONE top bar + triple-button dock)
+ * ============================================================
+ * The shell's nuxel-statusbar (top) and nuxel-navdock (bottom) are OVERLAY
+ * layer-shell surfaces mapped for the whole unlocked session.  Phone is a
+ * fullscreen toplevel, so its first/last row must stay clear of both bands:
+ *   * top   = the native bar height + a small breathing gap.  The app has NO
+ *             header of its own (the owner: "REMOVE that top bar"; the shell
+ *             bar is the only top bar, and it is the same bar as on Home).
+ *   * bottom = the full three-button dock so the buttons are never covered.
+ * Reserving insets is presentation only: no second bar is drawn here.
+ */
+#define NUXEL_SHELL_BAR_INSET 44
+#define NUXEL_SHELL_DOCK_INSET 68
+
+static void nuxel_safe_area_reserve(GtkWidget *w)
+{
+    gtk_widget_set_margin_top(w, NUXEL_SHELL_BAR_INSET);
+    gtk_widget_set_margin_bottom(w, NUXEL_SHELL_DOCK_INSET);
+}
+
+/* ============================================================
  * Entry point
  * ============================================================ */
 
@@ -1227,6 +1284,13 @@ activate_cb(GtkApplication *app, gpointer user_data)
      * source so no theme/decoration setting can bring a second bar back. */
     gtk_window_set_decorated(GTK_WINDOW(dialer->window), FALSE);
     gtk_window_set_title(GTK_WINDOW(dialer->window), "Phone");
+    /* FULLSCREEN toplevel: the app's content begins at the very top of the
+     * glass, under the shell's single top bar, exactly like Home.  A plain
+     * maximised window let the compositor place the content below the bar
+     * band, which read as a second/foreign top bar over the app.  The shell
+     * bar (nuxel-statusbar) is mapped for the whole unlocked session and a
+     * swipe down from the top opens the SAME panel as on the desktop. */
+    gtk_window_fullscreen(GTK_WINDOW(dialer->window));
     gtk_window_set_default_size(GTK_WINDOW(dialer->window), 400, 700);
     gtk_window_set_resizable(GTK_WINDOW(dialer->window), TRUE);
     AdwStyleManager *style = adw_style_manager_get_default();
@@ -1257,6 +1321,11 @@ activate_cb(GtkApplication *app, gpointer user_data)
     gtk_box_append(GTK_BOX(switcher), tab_recents);
 
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    /* Reserve the shell chrome bands: the mapped desktop top bar (clock/Wi-Fi/
+     * battery) sits ABOVE this row and the three-button dock BELOW the app.
+     * Without the reserves the app painted under the bar, which read as a
+     * second/foreign top bar and hid the triple buttons. */
+    nuxel_safe_area_reserve(root);
     gtk_box_append(GTK_BOX(root), switcher);
     gtk_widget_set_vexpand(dialer->stack, TRUE);
     gtk_box_append(GTK_BOX(root), dialer->stack);

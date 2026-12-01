@@ -134,9 +134,20 @@ contact_free(gpointer data)
  * The device has exactly ONE top bar: the desktop / Home shell bar (the DOM
  * status bar and its native layer-shell presentation over fullscreen apps).
  * A native app must never paint a second clock/Wi-Fi/cellular strip of its
- * own -- the owner explicitly does not want that duplicate.  This app only
- * renders its page header (title + actions); the shell owns the chrome.
+ * own -- the owner explicitly does not want that duplicate.  The page title
+ * row is gone too (it sat right under the shell bar and read as a second,
+ * wrong top bar); only the list's action row remains.  The shell owns the
+ * chrome and the app reserves the bar/dock bands (nuxel_safe_area_reserve).
  * ============================================================ */
+
+/* Shell chrome safe area (ONE top bar + triple-button dock): the mapped
+ * desktop top bar sits ABOVE this page and the three-button dock BELOW it, so
+ * the app content must clear both bands.  No second bar is drawn. */
+static void nuxel_safe_area_reserve(GtkWidget *w)
+{
+    gtk_widget_set_margin_top(w, 44);
+    gtk_widget_set_margin_bottom(w, 68);
+}
 
 /* ============================================================
  * Data persistence
@@ -846,6 +857,13 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
      * source so no theme/decoration setting can bring a second bar back. */
     gtk_window_set_decorated(GTK_WINDOW(app->window), FALSE);
     gtk_window_set_title(GTK_WINDOW(app->window), "Contacts");
+    /* FULLSCREEN toplevel: the app's content begins at the very top of the
+     * glass, under the shell's single top bar, exactly like Home.  A plain
+     * maximised window let the compositor place the content below the bar
+     * band, which read as a second/foreign top bar over the app.  The shell
+     * bar (nuxel-statusbar) is mapped for the whole unlocked session and a
+     * swipe down from the top opens the SAME panel as on the desktop. */
+    gtk_window_fullscreen(GTK_WINDOW(app->window));
     gtk_window_set_default_size(GTK_WINDOW(app->window), 400, 700);
     
     /* CSS */
@@ -865,9 +883,13 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
     GtkWidget *list_page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(list_page, "nuxel-page");
 
+    /* NO app title row: the owner's single top bar is the shell bar shown on
+     * the desktop.  The old "Contacts" title row under it read as a second,
+     * wrong top bar.  Only the action buttons stay. */
     GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_add_css_class(header, "nuxel-head");
-    GtkWidget *title = gtk_label_new("Contacts");
+    GtkWidget *title = gtk_label_new("");
+    gtk_widget_set_visible(title, FALSE);
     gtk_widget_add_css_class(title, "nuxel-title");
     gtk_label_set_xalign(GTK_LABEL(title), 0.0);
     gtk_widget_set_hexpand(title, TRUE);
@@ -1059,7 +1081,13 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
     
     gtk_widget_add_css_class(app->stack, "nuxel-root");
     gtk_widget_set_vexpand(app->stack, TRUE);
-    gtk_window_set_child(GTK_WINDOW(app->window), app->stack);
+    /* Reserve the shell chrome bands once, around the whole stack: the mapped
+     * desktop top bar (clock/Wi-Fi/battery) sits ABOVE the app and the
+     * three-button dock BELOW it, exactly like Home. */
+    GtkWidget *nuxel_shell_wrap = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    nuxel_safe_area_reserve(nuxel_shell_wrap);
+    gtk_box_append(GTK_BOX(nuxel_shell_wrap), app->stack);
+    gtk_window_set_child(GTK_WINDOW(app->window), nuxel_shell_wrap);
     
     /* Dark by default: these phone apps must match the dark Nuxel shell. */
     AdwStyleManager *style = adw_style_manager_get_default();
