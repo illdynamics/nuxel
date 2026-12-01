@@ -27,3 +27,22 @@ Added **"Tone on speaker"** toggle in the Phone app: ring/ringback/call-waiting 
 
 - Offline no-answer tone: not added (carrier usually sends in-band busy/announcements once the call is cut; keep honest if not verified live).
 - Call waiting voice path: the offered leg is presented and can be answered, but switching the active media leg to the newly answered call when an older call is still ACTIVE is not verified live.
+
+## Incoming calls while the Phone app is closed (added same round)
+
+The owner reported an incoming call never rang when the Phone app was not open. Nothing
+consumed `IncomingCall` in that case, and radiod's ring tone plays on the call sink, which is
+only up during an IMS dialog.
+
+- New `nuxel-incoming-call-watch` (`services/nuxel-incoming-call-watch.c`, installed at
+  `/usr/libexec/nuxel/nuxel-incoming-call-watch`, unit `nuxel-incoming-call-watch.service`,
+  enabled): listens to `IncomingCall`/`CallStateChanged` on the system bus via the radio bridge,
+  rings a 425 Hz 1 s/3 s cadence on the loudspeaker PCM (`alsa_output.hw_0_1`), posts a
+  freedesktop notification, and starts `nuxel-phone-launch.service`.
+- `services/nuxel-phone-launch.sh` (installed at `/usr/libexec/nuxel/`, unit
+  `nuxel-phone-launch.service`): launches the Phone app as uid 1000 in the Nuxel session.
+- Verified on device: self-test ring opens the sink and stops cleanly (`ring_audio_open` →
+  `ring_stop`); daemon active after a DBus reload.
+- Note: this device's system-bus policy refuses well-known-name ownership for new services even
+  as root (probed with a minimal RequestName), so the Ring/Stop control methods are not exposed
+  as a bus service; behaviour is driven by radio signals only.

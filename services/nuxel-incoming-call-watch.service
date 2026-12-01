@@ -1,0 +1,20 @@
+[Unit]
+Description=Nuxel incoming-call ring/notification watcher
+Documentation=https://github.com/nuxel/nuxel/telfixes.md
+After=nuxel-wayland.service nuxel-radiod.service dbus.service nuxel-radio-bridge.service
+Wants=nuxel-wayland.service nuxel-radio-bridge.service
+StartLimitBurst=10
+StartLimitIntervalSec=60
+
+[Service]
+Type=simple
+# Root is required to join the root compositor/PipeWire session (the call
+# audio sink lives at /run/nuxel-wayland/pulse/native).  It never touches
+# SIP/RTP and never answers a call on its own.
+Environment=PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native
+ExecStart=/usr/libexec/nuxel/nuxel-incoming-call-watch
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
