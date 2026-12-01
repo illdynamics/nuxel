@@ -553,10 +553,28 @@ static void dock_tick(void) {
         audit("NAV_DOCK_HOME_RESTORE home-foreground");
       }
     } else {
-      if (!surface || dock_visible || !strip_mode) {
+      /* App (native or PWA) owns the foreground: the dock is the thin gesture
+       * strip.  A gesture-revealed dock (dock_desired=0, visible, not strip)
+       * is the owner's deliberate state and MUST survive this 500 ms
+       * reconciliation tick.  Collapsing it here was the measured SHOW/STRIP
+       * oscillation: the buttons flashed and vanished before Back/Home/Recents
+       * could be tapped, so no app could be quit.  Only transition the dock to
+       * the strip when it is still in the "Home full dock" pose (dock_desired)
+       * or when no surface exists yet. */
+      int revealed = dock_visible && !strip_mode && !dock_desired;
+      if (!revealed && (!surface || dock_desired)) {
         dock_desired = 0;
         dock_hide();
         audit("NAV_DOCK_APP_STRIP app-foreground");
+      }
+      /* Auto-retract: after a tap on the revealed dock over an app, the
+       * 1.2 s deadline set by forward() collapses it back to the strip so the
+       * revealed buttons never permanently cover app content.  A gesture
+       * reveal leaves the deadline at 0 (stay until swiped up again). */
+      if (revealed && reveal_deadline > 0 && now_ms() >= reveal_deadline && !touch_down) {
+        reveal_deadline = 0;
+        dock_hide();
+        audit("NAV_DOCK_REVEAL_RETRACT app-foreground");
       }
     }
   }

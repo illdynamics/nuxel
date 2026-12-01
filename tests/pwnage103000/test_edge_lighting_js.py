@@ -33,6 +33,9 @@ for (const e of api.EFFECTS) {
 out.unknownSpec = api.sceneSpec('fractal', {});
 out.rgba = api.rgba('#63f0bd', 0.5);
 out.noDomRoot = (typeof document === 'undefined') ? -1 : document.querySelectorAll('#nuxel-edge-lighting').length;
+out.notifyEnabledDefault = api.normaliseSettings({}).notify_enabled;
+out.notifyEnabledOff = api.normaliseSettings({ notify_enabled: false }).notify_enabled;
+out.notifyLegacyDoc = api.normaliseSettings({ enabled: true }).notify_enabled;
 console.log(JSON.stringify(out));
 """)
 
@@ -64,6 +67,9 @@ check('particle budget stays small (<= 10 per frame)',
       all((s['particles'] + s['elements']) <= 12 for s in res['specs'].values()), res['specs'])
 check('unknown effect has no scene', res['unknownSpec'] is None)
 check('rgba helper produces a colour with alpha', res['rgba'].startswith('rgba(99,240,189,'), res['rgba'])
+check('Edge FX on notifications defaults to ON', res['notifyEnabledDefault'] is True)
+check('notify_enabled OFF survives normalisation (never force-ON)', res['notifyEnabledOff'] is False)
+check('legacy document without notify_enabled resolves to ON', res['notifyLegacyDoc'] is True)
 check('loading the module in a DOM-less harness adds no overlay', res['noDomRoot'] == -1)
 
 # CSS: every effect has an animation rule and no animated blur/box-shadow.

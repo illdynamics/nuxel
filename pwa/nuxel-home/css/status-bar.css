@@ -851,6 +851,47 @@
 #status-usb[data-state="term"] .usb-label { color: #fde68a; }
 #status-usb[data-state="chrg"] .usb-label { color: #86efac; }
 
+
+/* Sharing-link top-bar glyphs (owner request 2026-12-01): hotspot, USB
+   tether, Bluetooth tether.  Each is a filled 16px silhouette drawn as a
+   plain SVG data-URI colour mask.  data-sharing drives the colour:
+     off        -> hidden (muted, no width reserved)
+     on         -> BLUE  (#5cb6ff)  service running, no client yet
+     connected  -> GREEN (#74e6a0)  a client/peer is actually linked           */
+.status-right #status-hotspot {
+    width: 16px; height: 16px;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2016%2016%27%20fill%3D%27none%27%20stroke%3D%27%23fff%27%20stroke-width%3D%271.5%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M2.2%203.5%20Q-0.6%208%202.2%2012.5%27%2F%3E%3Cpath%20d%3D%27M4.0%205.0%20Q2.0%208%204.0%2011.0%27%2F%3E%3Cpath%20d%3D%27M5.8%206.3%20Q4.6%208%205.8%209.7%27%2F%3E%3Cpath%20d%3D%27M13.8%203.5%20Q16.6%208%2013.8%2012.5%27%2F%3E%3Cpath%20d%3D%27M12.0%205.0%20Q14.0%208%2012.0%2011.0%27%2F%3E%3Cpath%20d%3D%27M10.2%206.3%20Q11.4%208%2010.2%209.7%27%2F%3E%3Ccircle%20cx%3D%278%27%20cy%3D%278%27%20r%3D%271.4%27%20fill%3D%27%23fff%27%20stroke%3D%27none%27%2F%3E%3C%2Fsvg%3E") center / 16px 16px no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2016%2016%27%20fill%3D%27none%27%20stroke%3D%27%23fff%27%20stroke-width%3D%271.5%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M2.2%203.5%20Q-0.6%208%202.2%2012.5%27%2F%3E%3Cpath%20d%3D%27M4.0%205.0%20Q2.0%208%204.0%2011.0%27%2F%3E%3Cpath%20d%3D%27M5.8%206.3%20Q4.6%208%205.8%209.7%27%2F%3E%3Cpath%20d%3D%27M13.8%203.5%20Q16.6%208%2013.8%2012.5%27%2F%3E%3Cpath%20d%3D%27M12.0%205.0%20Q14.0%208%2012.0%2011.0%27%2F%3E%3Cpath%20d%3D%27M10.2%206.3%20Q11.4%208%2010.2%209.7%27%2F%3E%3Ccircle%20cx%3D%278%27%20cy%3D%278%27%20r%3D%271.4%27%20fill%3D%27%23fff%27%20stroke%3D%27none%27%2F%3E%3C%2Fsvg%3E") center / 16px 16px no-repeat;
+    background-color: #5cb6ff;
+}
+.status-right #status-usb-tether {
+    width: 16px; height: 16px;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 4.2h7v3.1a3.5 3.5 0 0 1-3.5 3.5 3.5 3.5 0 0 1-3.5-3.5z'/%3E%3Cpath d='M6.8 2.2h2.4l-.4 2.8H7.2z'/%3E%3Ccircle cx='8' cy='10.8' r='1.1'/%3E%3Cpath d='M8 11.9V15'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 4.2h7v3.1a3.5 3.5 0 0 1-3.5 3.5 3.5 3.5 0 0 1-3.5-3.5z'/%3E%3Cpath d='M6.8 2.2h2.4l-.4 2.8H7.2z'/%3E%3Ccircle cx='8' cy='10.8' r='1.1'/%3E%3Cpath d='M8 11.9V15'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+    background-color: #5cb6ff;
+}
+.status-right #status-bt-tether {
+    width: 16px; height: 16px;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 13.6L4 8.6l4-5 4 5z'/%3E%3Cpath d='M4.6 8h6.8'/%3E%3Ccircle cx='8' cy='3' r='1'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 13.6L4 8.6l4-5 4 5z'/%3E%3Cpath d='M4.6 8h6.8'/%3E%3Ccircle cx='8' cy='3' r='1'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+    background-color: #5cb6ff;
+}
+.status-right #status-hotspot[data-sharing="connected"],
+.status-right #status-usb-tether[data-sharing="connected"],
+.status-right #status-bt-tether[data-sharing="connected"] {
+    background-color: #74e6a0;
+}
+.status-right #status-hotspot[data-sharing="on"],
+.status-right #status-usb-tether[data-sharing="on"],
+.status-right #status-bt-tether[data-sharing="on"] {
+    filter: drop-shadow(0 0 3px rgba(56, 160, 255, 0.55));
+}
+.status-right #status-hotspot[data-sharing="connected"],
+.status-right #status-usb-tether[data-sharing="connected"],
+.status-right #status-bt-tether[data-sharing="connected"] {
+    filter: drop-shadow(0 0 3px rgba(126, 226, 154, 0.65));
+}
+
 /* Lightning bolt only while the canonical provider says ACTIVE charging.
    'Full' is externally powered, not charging, and never lights this. */
 .battery-icon.charging::after,
@@ -1118,6 +1159,48 @@ body.lockscreen-active #status-bar {
     background: rgba(40, 120, 210, 0.28);
 }
 #quick-settings .qs-item#qs-hotspot[data-hotspot="connected"] .qs-label {
+    color: #74e6a0;
+}
+
+/* USB tether + Bluetooth tether: same BLUE (serving, no client) / GREEN
+   (client linked) / muted (off) contract as the hotspot tile, carried on the
+   data-tether attribute written by qs.js.  Like the hotspot tile, keep the
+   neutral artwork by default so the generic data-enabled green tint cannot
+   clobber the state colour while "busy". */
+#quick-settings .qs-item#qs-usb-tether img.qs-icon,
+#quick-settings .qs-item#qs-bt-tether img.qs-icon {
+    filter: brightness(1.45) saturate(1.08) drop-shadow(0 0 2px rgba(154, 205, 255, 0.35));
+    opacity: 1;
+}
+#quick-settings .qs-item#qs-usb-tether[data-tether="off"] img.qs-icon,
+#quick-settings .qs-item#qs-bt-tether[data-tether="off"] img.qs-icon {
+    filter: grayscale(1) brightness(0.85);
+    opacity: 0.7;
+}
+#quick-settings .qs-item#qs-usb-tether[data-tether="on"] img.qs-icon,
+#quick-settings .qs-item#qs-bt-tether[data-tether="on"] img.qs-icon {
+    filter: brightness(0) saturate(100%) invert(52%) sepia(95%) saturate(1352%)
+            hue-rotate(190deg) brightness(102%) contrast(101%)
+            drop-shadow(0 0 3px rgba(56, 160, 255, 0.55));
+    opacity: 1;
+}
+#quick-settings .qs-item#qs-usb-tether[data-tether="connected"] img.qs-icon,
+#quick-settings .qs-item#qs-bt-tether[data-tether="connected"] img.qs-icon {
+    filter: brightness(0) saturate(100%) invert(66%) sepia(48%) saturate(560%)
+            hue-rotate(88deg) brightness(98%) contrast(96%)
+            drop-shadow(0 0 3px rgba(126, 226, 154, 0.65));
+    opacity: 1;
+}
+#quick-settings .qs-item#qs-usb-tether[data-tether="on"],
+#quick-settings .qs-item#qs-bt-tether[data-tether="on"] {
+    background: rgba(40, 120, 210, 0.28);
+}
+#quick-settings .qs-item#qs-usb-tether[data-tether="connected"],
+#quick-settings .qs-item#qs-bt-tether[data-tether="connected"] {
+    background: rgba(46, 160, 90, 0.30);
+}
+#quick-settings .qs-item#qs-usb-tether[data-tether="connected"] .qs-label,
+#quick-settings .qs-item#qs-bt-tether[data-tether="connected"] .qs-label {
     color: #74e6a0;
 }
 

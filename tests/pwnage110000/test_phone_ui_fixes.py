@@ -185,6 +185,21 @@ def test_navdock_derives_buttons_from_real_foreground():
     assert "st_mtime > 4" in src
 
 
+def test_navdock_gesture_reveal_survives_reconciliation_tick():
+    # A gesture-revealed dock over an app (dock_desired=0, visible, not strip)
+    # must NOT be collapsed by the 500 ms authoritative-state tick.  The old
+    # `else { if (!surface || dock_visible || !strip_mode) dock_hide(); }`
+    # re-hid the buttons the instant the user tapped the grabber, so the triple
+    # buttons flashed and vanished before Back/Home/Recents could be tapped.
+    src = read("tools/s10plus/a45/nuxel-navdock.c")
+    seg = src[src.index("int want_full = home_foreground();"):]
+    seg = seg[:seg.index("cmd_read_pending();")]
+    assert "int revealed = dock_visible && !strip_mode && !dock_desired;" in seg
+    assert "if (!revealed && (!surface || dock_desired))" in seg
+    # Auto-retract after a tap over an app still collapses the revealed dock.
+    assert "reveal_deadline > 0" in seg and "NAV_DOCK_REVEAL_RETRACT" in seg
+
+
 def test_audio_health_consumer_never_rewrites_the_route_receipt():
     src = read("services/nuxel-s10/bin/nuxel-audio-route.sh")
     # The observer must be a read-only --check run: the old --health mode ran

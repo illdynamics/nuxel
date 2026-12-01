@@ -29,6 +29,9 @@
     { id: 'nfc',          element: 'status-nfc',         label: 'NFC',                  core: false },
     { id: 'sound',        element: 'status-sound',       label: 'Sound mode',           core: false },
     { id: 'usb',          element: 'status-usb',         label: 'USB connection',       core: false },
+    { id: 'hotspot',      element: 'status-hotspot',     label: 'Wi-Fi hotspot',        core: false },
+    { id: 'usb_tether',  element: 'status-usb-tether',  label: 'USB tethering',        core: false },
+    { id: 'bt_tether',   element: 'status-bt-tether',   label: 'Bluetooth tethering',  core: false },
     { id: 'remote',       element: 'status-remote',      label: 'Remote desktop',       core: false },
     { id: 'battery',      element: 'status-battery',     label: 'Battery icon',         core: true },
     { id: 'battery_pct',  element: 'status-battery-pct', label: 'Battery percentage',   core: true }

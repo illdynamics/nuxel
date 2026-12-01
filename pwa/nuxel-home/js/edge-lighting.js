@@ -41,7 +41,7 @@
     heart: 'Heart', fireworks: 'Fireworks', eclipse: 'Eclipse', echo: 'Echo'
   };
   var DEFAULTS = {
-    enabled: true, effect: 'wave', color_mode: 'theme', color: null,
+    enabled: true, notify_enabled: true, effect: 'wave', color_mode: 'theme', color: null,
     width: 'medium', transparency: 'medium', duration_ms: 1800,
     screen_mode: 'screen_on', respect_dnd: true, respect_reduced_motion: true,
     reduced_motion_style: 'static', source_mode: 'all', allowed_apps: [], blocked_apps: [],
@@ -94,6 +94,10 @@
     if (['all', 'allowlist'].indexOf(out.source_mode) < 0) out.source_mode = 'all';
     if (!Array.isArray(out.allowed_apps)) out.allowed_apps = [];
     out.enabled = out.enabled !== false;
+    // Edge FX on notifications: an independent switch from the master enabled
+    // flag and from the lifecycle toggles.  Default ON so a real notification
+    // still lights the edge on a clean profile / legacy document.
+    out.notify_enabled = out.notify_enabled !== false;
     // Lifecycle toggles: strict booleans; a legacy document means all OFF.
     var lcIn = (raw && typeof raw === 'object' && raw.lifecycle && typeof raw.lifecycle === 'object')
       ? raw.lifecycle : {};
@@ -272,6 +276,14 @@
       return settings.enabled !== false && !isSleeping();
     }
 
+    /* Notification edge effects are gated by BOTH the master enabled switch
+       and the dedicated "Edge FX on notifications" toggle.  Lifecycle and
+       preview deliberately stay out of this gate: they are independent owner
+       choices and must not be silenced by a notification-only OFF. */
+    function notificationsWanted() {
+      return settings.enabled !== false && settings.notify_enabled !== false && !isSleeping();
+    }
+
     /* Lifecycle effects are explicit owner opt-ins and are independent of the
        notification master switch: turning edge lighting off for notifications
        must not silently disable a screen-on pulse the owner asked for. */
@@ -368,7 +380,12 @@
         }
       }
       var motion = api.reducedMotionState();
-      if (settings.respect_reduced_motion !== false && motion === 'off') {
+      // A preview is an explicit owner request to SEE the effect.  Reduced
+      // motion must never swallow it (the reported "reduced motion
+      // suppressed" defect): the preview still renders, and because it is a
+      // bounded one-shot it animates normally instead of hiding.  Only real
+      // notification/lifecycle events honour the motion='off' suppress.
+      if (!isPreview && settings.respect_reduced_motion !== false && motion === 'off') {
         diag('EDGE_LIGHTING_SUPPRESSED reason=motion_off');
         return null;
       }
@@ -377,7 +394,7 @@
         root.classList.add('edge-preview-requested');
         root.style.zIndex = '1000';
       }
-      var staticOnly = settings.respect_reduced_motion !== false && motion !== 'full';
+      var staticOnly = !isPreview && settings.respect_reduced_motion !== false && motion !== 'full';
       var duration = api.normaliseDuration(opts.duration_ms);
       if (staticOnly) duration = Math.min(duration, 900);
       var spec = buildScene(effect, color, {
@@ -432,7 +449,7 @@
     }
 
     function poll() {
-      if (polling || !visibleNow()) return;
+      if (polling || !notificationsWanted()) return;
       polling = true;
       var cursor = lastSeq;
       apiFetch('/edge-lighting/events?since=' + cursor).then(function (res) {
@@ -475,6 +492,14 @@
     }
 
     function applyEvent(ev) {
+      // A notification effect is suppressed when the owner turned off the
+      // dedicated notifications toggle, even while the master and lifecycle
+      // are on.  The journal cursor still advances so the event is never
+      // replayed.
+      if (settings.notify_enabled === false) {
+        diag('EDGE_LIGHTING_NOTIFICATION_OFF seq=' + (ev && ev.seq));
+        return null;
+      }
       var effective = api.normaliseSettings({
         enabled: settings.enabled, effect: ev.effect, color_mode: ev.color_mode,
         color: ev.color, width: ev.width, transparency: ev.transparency,

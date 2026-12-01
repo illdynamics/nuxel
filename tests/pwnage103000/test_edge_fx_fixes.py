@@ -76,7 +76,7 @@ check('Source summary is visible', 'id="sources-summary"' in html and "$('source
 check('All-apps state visibly clears the list', 'id="sources-empty"' in html and 'cb.checked = !allowAll' in js)
 check('Unchecking from All keeps the other apps, checking selects only one',
       'current = cb.checked' in js and "? [app.id]" in js and "id !== app.id" in js)
-check('Asset cache-busting version bumped', 'edge-fx.js?v=p103000c' in html and 'edge-fx.css?v=p103000c' in html)
+check('Asset cache-busting version bumped', 'edge-fx.js?v=p103000d' in html and 'edge-fx.css?v=p103000c' in html)
 
 print()
 if fails:

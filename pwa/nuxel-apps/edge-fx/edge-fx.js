@@ -320,12 +320,13 @@
   function fill(s) {
     // A fixture page (/index.html?fixture=1) only proves the UI; it must never
     // write the real persisted document.
-    if (fixtureMode) s = Object.assign({}, s, { enabled: true, effect: DEFAULTS().effect,
+    if (fixtureMode) s = Object.assign({}, s, { enabled: true, notify_enabled: true, effect: DEFAULTS().effect,
       color_mode: 'theme', color: null, width: 'medium', transparency: 'medium',
       duration_ms: 1800, respect_dnd: true, respect_reduced_motion: true,
       source_mode: 'all', allowed_apps: [], blocked_apps: [] });
     settings = s;
     if ($('enabled')) $('enabled').checked = !!s.enabled;
+    if ($('notify-enabled')) $('notify-enabled').checked = s.notify_enabled !== false;
     if ($('color-mode')) $('color-mode').value = s.color_mode || 'theme';
     if ($('width')) $('width').value = s.width || 'medium';
     if ($('transparency')) $('transparency').value = s.transparency || 'medium';
@@ -474,6 +475,11 @@
     });
     $('enabled').addEventListener('change', function () {
       save({ enabled: $('enabled').checked }).then(function (ok) { if (ok) say('Edge lighting ' + ($('enabled').checked ? 'on' : 'off')); });
+    });
+    $('notify-enabled').addEventListener('change', function () {
+      save({ notify_enabled: $('notify-enabled').checked }).then(function (ok) {
+        if (ok) say('Edge FX on notifications ' + ($('notify-enabled').checked ? 'on' : 'off'));
+      });
     });
     $('color-mode').addEventListener('change', function () {
       var mode = $('color-mode').value;

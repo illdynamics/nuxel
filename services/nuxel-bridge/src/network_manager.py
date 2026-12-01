@@ -691,6 +691,130 @@ def hotspot_stop() -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Bluetooth tethering (PAN/NAP) - owner surface shared with the Quick Settings
+# BT Tether tile.  This image's BlueZ (5.87) advertises the NetworkServer1
+# (PAN/NAP) D-Bus API, but a functional BNEP link also needs the `bnep` kernel
+# driver and a `pand`/`bnep` bridge.  The provider probes both honestly: it
+# never paints "on" from a partial stack, and it reports the exact blocker when
+# the stack cannot tether.
+#
+# State shape matches the hotspot contract used by both the QS tile and the
+# top-bar icon: { success, supported, enabled, clients, reason }.
+#   enabled   -> the BNEP/pand bridge is running (BLUE face)
+#   clients   -> number of PAN clients on the bridge (adds the GREEN face)
+# ---------------------------------------------------------------------------
+
+BT_TETHER_STATE = Path("/run/nuxel-bt-tether/state.json")
+BT_TETHER_DIR = BT_TETHER_STATE.parent
+
+
+def _bt_driver_present() -> bool:
+    """A real BNEP link needs the kernel driver.  bnep0 is created on demand, so
+    prove the driver from /proc/modules (bluetooth stack built-in paths export
+    a bnep alias) and, when that is absent, any pre-existing bnep* interface."""
+    for line in Path("/proc/modules").read_text(errors="ignore").splitlines():
+        tok = line.split(None, 1)
+        if tok and tok[0] == "bnep":
+            return True
+    return any(p.name.startswith("bnep") for p in Path("/sys/class/net").iterdir())
+
+
+def _pand_binary() -> str:
+    return shutil.which("pand") or shutil.which("bnep") or ""
+
+
+def _bt_tether_supported() -> Dict[str, Any]:
+    """Prove the full PAN stack (adapter + bnep + pand/bnep tooling)."""
+    if not shutil.which("bluetoothctl"):
+        return {"supported": False, "reason": "bluetoothctl is not installed"}
+    if not _bt_driver_present():
+        return {"supported": False, "reason": "bnep kernel driver is not available"}
+    if not _pand_binary():
+        return {"supported": False, "reason": "pand/bnep bridge tooling is not installed"}
+    if not any(Path("/sys/class/bluetooth").glob("hci*")):
+        return {"supported": False, "reason": "no Bluetooth adapter present"}
+    return {"supported": True, "reason": None}
+
+
+def _bt_tether_clients() -> int:
+    """Count clients on the PAN bridge.  With no bnep0 interface the count is 0."""
+    n = 0
+    try:
+        for p in Path("/sys/class/net").iterdir():
+            if p.name.startswith("bnep"):
+                n += 1
+    except OSError:
+        pass
+    return n
+
+
+def bluetooth_tether_status() -> Dict[str, Any]:
+    cap = _bt_tether_supported()
+    if not cap.get("supported"):
+        # Read the persisted helper state first so a previously-started bridge
+        # (if it exists on another build) is never reported as "supported off".
+        if BT_TETHER_STATE.exists():
+            try:
+                doc = json.loads(BT_TETHER_STATE.read_text(encoding="utf-8"))
+                if isinstance(doc, dict) and doc.get("enabled"):
+                    doc.update({"success": True, "supported": True,
+                                "clients": doc.get("clients", _bt_tether_clients())})
+                    return doc
+            except (OSError, ValueError):
+                pass
+        return {"success": True, "supported": False, "enabled": False,
+                "state": "unsupported", "reason": cap.get("reason"), "clients": 0}
+    # Driver + tooling present: derive state from the live bnep0 interface and
+    # the persisted helper marker.  A present bnep0 is definitive proof.
+    enabled = _bt_tether_clients() > 0 or BT_TETHER_STATE.exists()
+    try:
+        doc = json.loads(BT_TETHER_STATE.read_text(encoding="utf-8"))
+        if isinstance(doc, dict) and "enabled" in doc:
+            enabled = bool(doc.get("enabled")) or enabled
+    except (OSError, ValueError):
+        pass
+    return {"success": True, "supported": True, "enabled": enabled,
+            "state": "on" if enabled else "off", "clients": _bt_tether_clients()}
+
+
+def bluetooth_tether_start() -> Dict[str, Any]:
+    cap = _bt_tether_supported()
+    if not cap.get("supported"):
+        return {"success": False, "error": "Bluetooth tethering unsupported",
+                "error_code": "UNSUPPORTED", "detail": cap.get("reason")}
+    pand = _pand_binary()
+    try:
+        BT_TETHER_DIR.mkdir(parents=True, exist_ok=True)
+        proc = _run([pand, "--listen", "--role", "NAP", "--persist"], timeout=15.0)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"success": False, "error": "pand failed to start",
+                "error_code": "PAND_FAILED", "detail": str(exc)}
+    if proc.returncode != 0:
+        return {"success": False, "error": "pand refused to start",
+                "error_code": "PAND_FAILED",
+                "detail": (proc.stderr or proc.stdout or "").strip()[-400:]}
+    BT_TETHER_STATE.write_text(json.dumps({"enabled": True, "started_at": time.time()}),
+                              encoding="utf-8")
+    return {"success": True, "supported": True, "enabled": True,
+            "state": "on", "clients": _bt_tether_clients()}
+
+
+def bluetooth_tether_stop() -> Dict[str, Any]:
+    pand = _pand_binary() or ""
+    if pand:
+        try:
+            _run([pand, "--killall"], timeout=10.0)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    try:
+        BT_TETHER_STATE.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return {"success": True, "supported": True, "enabled": False,
+            "state": "off", "clients": 0}
+
+
+# ---------------------------------------------------------------------------
 # Cellular mobile data (ordinary Internet only)
 #
 # The Quick Settings "Mobile data" tile calls network.mobile-data.  This device
@@ -897,6 +1021,12 @@ def handle(verb: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
                              str(params.get("password") or ""))
     if verb == "hotspot-stop":
         return hotspot_stop()
+    if verb == "bluetooth-tether-status":
+        return bluetooth_tether_status()
+    if verb == "bluetooth-tether-start":
+        return bluetooth_tether_start()
+    if verb == "bluetooth-tether-stop":
+        return bluetooth_tether_stop()
     if verb in ("mobile-data", "mobile-data-status"):
         return mobile_data_status()
     if verb == "mobile-data-set":

@@ -6048,6 +6048,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                              "vpn-delete", "zerotier-status", "zerotier-join",
                              "zerotier-leave", "zerotier-enabled",
                              "hotspot-status", "hotspot-start", "hotspot-stop",
+                             "bluetooth-tether-status", "bluetooth-tether-start", "bluetooth-tether-stop",
                              "mobile-data", "mobile-data-status", "mobile-data-set"}
 
     def _network_manager_rpc(self, app_id, verb, params):

@@ -468,6 +468,101 @@ static void draw_bolt(cairo_t *cr, double x, double y, double w, double h) {
   cairo_fill(cr);
 }
 
+/* ---- sharing-link glyphs (owner request 2026-12-01) ----------------------
+ * Hotspot / USB tether / Bluetooth tether appear in the native overlay top bar
+ * only while a service is running (they are owner-started, unlike the always
+ * visible Wi-Fi / cellular radios).  Each follows the same colour contract:
+ *   "on"        -> BLUE  (service running, no client/peer linked yet)
+ *   "connected" -> GREEN (a client is actually associated / host verified)
+ * The state arrives in the canonical model as hotspot/usb_tether/bt_tether
+ * string fields ("off" | "on" | "connected"), exactly as the DOM bar renders
+ * them, so the two bars never disagree. */
+#define NUXEL_BLUE_R 0.36
+#define NUXEL_BLUE_G 0.71
+#define NUXEL_BLUE_B 1.0
+
+static int sharing_face(const char *v) {
+  if (!v || !*v) return 0;               /* absent/empty -> hidden */
+  if (!strcmp(v, "connected")) return 2; /* green */
+  if (!strcmp(v, "on")) return 1;        /* blue */
+  return 0;                              /* "off" or unknown -> hidden */
+}
+
+static void set_blue(cairo_t *cr, double alpha) {
+  cairo_set_source_rgba(cr, NUXEL_BLUE_R, NUXEL_BLUE_G, NUXEL_BLUE_B, alpha);
+}
+
+static void sharing_colour(cairo_t *cr, int face, double alpha) {
+  if (face >= 2) { set_green(cr, alpha); return; }
+  set_blue(cr, alpha);
+}
+
+/* Hotspot: a real broadcast beacon — a centred access-point dot with three
+ * widening arcs on the LEFT and three on the RIGHT (owner: "a dot with arcs
+ * to both left and right", NOT the Wi-Fi fan).  The colour contract is
+ * unchanged: BLUE while serving with no client, GREEN once a client links. */
+static void draw_hotspot(cairo_t *cr, double cx, double cy, int face) {
+  static const double radii[3] = { 2.4, 4.2, 6.0 };
+  int i;
+  sharing_colour(cr, face, 1.0);
+  cairo_set_line_width(cr, 1.7);
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  /* Left half-arcs: from down (pi/2) through left (pi) to up (3pi/2), so the
+   * curve bulges LEFT.  Right half-arcs: up (-pi/2) through right (0) to down
+   * (pi/2), bulging RIGHT.  Both sets share the dot's centre. */
+  for (i = 0; i < 3; i++) {
+    cairo_arc(cr, cx, cy, radii[i], M_PI / 2.0, 3.0 * M_PI / 2.0);
+    cairo_stroke(cr);
+    cairo_arc(cr, cx, cy, radii[i], -M_PI / 2.0, M_PI / 2.0);
+    cairo_stroke(cr);
+  }
+  /* Access-point dot at the centre of the beacon. */
+  cairo_arc(cr, cx, cy, 1.3, 0, 2 * M_PI);
+  cairo_fill(cr);
+}
+
+/* USB tether: a compact USB-A trident facing up (cable into the host). */
+static void draw_usb_tether(cairo_t *cr, double cx, double cy, int face) {
+  sharing_colour(cr, face, 1.0);
+  /* Cable block. */
+  cairo_rectangle(cr, cx - 3.2, cy - 5.2, 6.4, 4.2);
+  cairo_fill(cr);
+  /* Trident prongs. */
+  cairo_set_line_width(cr, 1.6);
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  cairo_move_to(cr, cx - 1.6, cy + 0.6);
+  cairo_line_to(cr, cx - 1.6, cy - 1.4);
+  cairo_move_to(cr, cx, cy + 0.6);
+  cairo_line_to(cr, cx, cy - 2.0);
+  cairo_move_to(cr, cx + 1.6, cy + 0.6);
+  cairo_line_to(cr, cx + 1.6, cy - 1.4);
+  cairo_stroke(cr);
+}
+
+/* Bluetooth tether: the recognisable rune with a small node dot. */
+static void draw_bt_tether(cairo_t *cr, double cx, double cy, int face) {
+  sharing_colour(cr, face, 1.0);
+  cairo_set_line_width(cr, 1.6);
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  /* Vertical stem. */
+  cairo_move_to(cr, cx + 1.6, cy - 5.4);
+  cairo_line_to(cr, cx + 1.6, cy + 6.0);
+  cairo_stroke(cr);
+  /* Upper wedge. */
+  cairo_move_to(cr, cx + 1.6, cy - 5.4);
+  cairo_line_to(cr, cx - 4.2, cy + 0.2);
+  cairo_line_to(cr, cx + 1.6, cy + 0.2);
+  cairo_stroke(cr);
+  /* Lower wedge. */
+  cairo_move_to(cr, cx + 1.6, cy + 6.0);
+  cairo_line_to(cr, cx - 4.2, cy + 0.2);
+  cairo_line_to(cr, cx + 1.6, cy + 0.2);
+  cairo_stroke(cr);
+  /* Node dot. */
+  cairo_arc(cr, cx + 1.6, cy + 0.2, 1.1, 0, 2 * M_PI);
+  cairo_fill(cr);
+}
+
 static void draw_battery(cairo_t *cr, double x, double cy, int level, int chg) {
   const double w = 27.0, h = 13.0;
   double top = cy - h / 2.0;
@@ -607,6 +702,27 @@ static void render(void) {
     }
     double loc_x = wifi_x - 44.0;
     if (loc_on) draw_location(cr, loc_x, BAR_HEIGHT / 2.0);
+
+    /* Sharing-link glyphs (hotspot / USB tether / BT tether).  They reserve
+     * width only while a service is running: "on" paints BLUE, "connected"
+     * paints GREEN, and "off"/absent hides the glyph entirely.  Laid out to
+     * the left of location/cellular, so the clock at the far left stays clear. */
+    {
+      char face[32];
+      double tx = loc_x - 22.0;
+      if (model_get("hotspot", face, sizeof face)) {
+        int f = sharing_face(face);
+        if (f > 0) { draw_hotspot(cr, tx, BAR_HEIGHT / 2.0, f); tx -= 22.0; }
+      }
+      if (model_get("usb_tether", face, sizeof face)) {
+        int f = sharing_face(face);
+        if (f > 0) { draw_usb_tether(cr, tx, BAR_HEIGHT / 2.0, f); tx -= 22.0; }
+      }
+      if (model_get("bt_tether", face, sizeof face)) {
+        int f = sharing_face(face);
+        if (f > 0) { draw_bt_tether(cr, tx, BAR_HEIGHT / 2.0, f); tx -= 22.0; }
+      }
+    }
 
     /* Match status-bar.css border-bottom: 1px rgba(255,255,255,0.03). */
     cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.03);

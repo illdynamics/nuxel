@@ -63,6 +63,12 @@ class StatusBar {
             // lockscreen consumes).  null means UNKNOWN, never a guessed OFF.
             indicators: null,
             usbLabel: '',
+            // Serving-link (hotspot / USB / BT tether) state for the top bar.
+            // Each is 'off' | 'on' | 'connected' — 'on' paints BLUE (serving,
+            // no client) and 'connected' paints GREEN (a client is actually linked).
+            hotspot: 'off',
+            usbTether: 'off',
+            btTether: 'off',
         };
         /* The same 100% -> 0% guard the lockscreen uses.  A one-sample gauge
            reset must not replace a known-good reading. */
@@ -80,6 +86,9 @@ class StatusBar {
             location: document.getElementById('status-location'),
             sound: document.getElementById('status-sound'),
             usb: document.getElementById('status-usb'),
+            hotspot: document.getElementById('status-hotspot'),
+            usbTether: document.getElementById('status-usb-tether'),
+            btTether: document.getElementById('status-bt-tether'),
             remote: document.getElementById('status-remote'),
             battery: document.getElementById('status-battery'),
             batteryPct: document.getElementById('status-battery-pct'),
@@ -160,6 +169,11 @@ class StatusBar {
             notifications: counts.unread || 0,
             active_notifications: counts.active || 0,
             usb: String(st.usbLabel || ''),
+            // Sharing-link faces for the native overlay top bar
+            // ('off' | 'on' | 'connected').
+            hotspot: String(st.hotspot || 'off'),
+            usb_tether: String(st.usbTether || 'off'),
+            bt_tether: String(st.btTether || 'off'),
         };
         const text = JSON.stringify(model);
         if (!force && text === this._modelKey) return;
@@ -279,6 +293,15 @@ class StatusBar {
             if (!this._statusInactive()) this._pollSystemIndicators();
         }, 15000);
 
+        // Hotspot / USB tether / BT tether sharing-link state.  These are slow
+        // provider reads (hostapd client count, USB gadget/NAT, Bluetooth PAN)
+        // polled on the same cadence as other radio facts so the top-bar icons
+        // flip blue -> green the moment a client associates.
+        this._pollSharingLinks();
+        this._sharingPollTimer = setInterval(() => {
+            if (!this._statusInactive()) this._pollSharingLinks();
+        }, 15000);
+
         // Poll notifications from the same JSON source (canonical
         // /var/lib/nuxel/notifications.json surfaced via the bridge).
         this._pollNotifications();
@@ -296,6 +319,7 @@ class StatusBar {
             this._pollBluetooth();
             this._pollLocation();
             this._pollSystemIndicators();
+            this._pollSharingLinks();
             this._pollNotifications();
             this._pollNfc();
         });
@@ -310,6 +334,7 @@ class StatusBar {
             this._pollBluetooth();
             this._pollLocation();
             this._pollSystemIndicators();
+            this._pollSharingLinks();
             this._pollNotifications();
         });
 
@@ -739,6 +764,81 @@ class StatusBar {
             this.state.bluetoothDiscovering = false;
             this._renderBluetooth();
         }
+    }
+
+    // ---- Sharing-link top-bar icons (hotspot / USB tether / BT tether) ----
+    // Owner contract 2026-12-01: each glyph is BLUE while the service is
+    // running but no client is linked, and GREEN once a client/peer is really
+    // connected.  'off' hides the glyph entirely (these are services the owner
+    // started, unlike the always-visible Wi-Fi/cellular radios).
+    _renderSharingLink(element, state, onLabel, connectedLabel) {
+        if (!element) return;
+        const visible = state === 'on' || state === 'connected';
+        this._setProviderVisible(element, visible);
+        if (!visible) {
+            element.dataset.sharing = 'off';
+            element.setAttribute('aria-label', onLabel + ' off');
+            element.title = onLabel + ' off';
+            return;
+        }
+        element.dataset.sharing = state;
+        if (state === 'connected') {
+            element.setAttribute('aria-label', connectedLabel);
+            element.title = connectedLabel;
+        } else {
+            element.setAttribute('aria-label', onLabel + ' (no client)');
+            element.title = onLabel + ' (no client)';
+        }
+        this._applySafeZones();
+    }
+
+    // 'enabled' (serving) + 'connected' (a client is linked) -> one of the
+    // three stable faces used by both the DOM bar and status-bar.css.
+    static _sharingFace(enabled, connected) {
+        if (!enabled) return 'off';
+        return connected ? 'connected' : 'on';
+    }
+
+    async _pollSharingLinks() {
+        if (this._statusInactive()) return;
+        if (typeof bridge === 'undefined' || !bridge.call) return;
+        // Each read is independently bounded/guarded so one slow provider
+        // never blocks the other two icons.
+        const read = (ns, verb) => bridge.call(ns, verb, {}).catch(() => null);
+
+        // Hotspot: enabled + real associated-client count.
+        try {
+            const r = await read('network', 'hotspot-status');
+            const enabled = !!(r && r.success !== false && r.enabled);
+            const n = Number(r && r.clients);
+            const connected = enabled && Number.isFinite(n) && n > 0;
+            this.state.hotspot = StatusBar._sharingFace(enabled, connected);
+            this._renderSharingLink(this.elements.hotspot, this.state.hotspot,
+                'Wi-Fi hotspot', 'Wi-Fi hotspot: client(s) connected');
+        } catch (e) { this.state.hotspot = 'off'; this._renderSharingLink(this.elements.hotspot, 'off', 'Wi-Fi hotspot', ''); }
+
+        // USB Internet tethering: enabled + host internet verified.
+        try {
+            const r = await read('usb-tether', 'status');
+            const enabled = !!(r && r.success !== false && r.enabled);
+            const connected = enabled && r.internet_verified === true;
+            this.state.usbTether = StatusBar._sharingFace(enabled, connected);
+            this._renderSharingLink(this.elements.usbTether, this.state.usbTether,
+                'USB tethering', 'USB tethering: host connected');
+        } catch (e) { this.state.usbTether = 'off'; this._renderSharingLink(this.elements.usbTether, 'off', 'USB tethering', ''); }
+
+        // Bluetooth tethering: enabled + a client on the PAN link.
+        try {
+            const r = await read('network', 'bluetooth-tether-status');
+            const enabled = !!(r && r.success !== false && r.enabled);
+            const n = Number(r && r.clients);
+            const connected = enabled && Number.isFinite(n) && n > 0;
+            this.state.btTether = StatusBar._sharingFace(enabled, connected);
+            this._renderSharingLink(this.elements.btTether, this.state.btTether,
+                'Bluetooth tethering', 'Bluetooth tethering: client connected');
+        } catch (e) { this.state.btTether = 'off'; this._renderSharingLink(this.elements.btTether, 'off', 'Bluetooth tethering', ''); }
+
+        this._publishCanonicalModel();
     }
 
     // Location indicator: the glyph reflects real provider state, not the
