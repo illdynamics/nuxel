@@ -13,7 +13,7 @@ Deployed 2026-12-01 ~15:15 CET on nuxel-s10 (S10+ aarch64, KPN VoLTE via native 
 | No double beep when someone calls during a call | No call-waiting tone. | `notify_waiting` -> two 425 Hz beeps (200 ms on / 200 ms off) over the running call; fired only for an offer while another call is ACTIVE/HELD. |
 | Incoming caller name never shown | `cm` wrote display name then overwrote `name` with the parsed number. | Name kept, number parsed into `number` only. |
 
-Added **"Tone on speaker"** toggle in the Phone app: ring/ringback/call-waiting tones play on the call sink, and the toggle re-routes that sink (confirmed by radiod before the button latches).
+Removed the oversized **"Tone on speaker"** toggle that had been added to the Phone app; it was not requested and the in-call **Spkr** button is the single, confirmed earpiece/speaker control (ring/ringback/call-waiting tones follow that route).
 
 ## Deployment / rollback
 
