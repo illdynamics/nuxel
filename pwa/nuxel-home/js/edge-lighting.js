@@ -870,13 +870,19 @@
         // The launcher only knows the panel woke after its status sample; keep
         // the pre-wake body class from suppressing the effect.
         var b = global.document.body;
-        if (b && b.classList) { b.classList.remove('screen-off', 'screen-sleep'); }
+        if (b && b.classList) { b.classList.remove('screen-off', 'display-off', 'screen-sleep'); }
         if (lifecycleWanted('screen_on')) playLifecycle('screen_on');
       });
       global.document.addEventListener('nuxel:lockscreen-shown', function () {
         if (lifecycleWanted('lock')) playLifecycle('lock');
       });
       global.document.addEventListener('nuxel:lockscreen-hidden', function () {
+        // Unlock is only reachable while the panel is awake; drop every stale
+        // sleep/display class the pre-unlock sample may still be holding so the
+        // unlock effect is never swallowed by a display-off lag right after the
+        // lockscreen commits.  Then play the owner's unlock pulse immediately.
+        var b = global.document.body;
+        if (b && b.classList) { b.classList.remove('screen-off', 'display-off', 'screen-sleep'); }
         if (lifecycleWanted('unlock')) playLifecycle('unlock');
       });
       global.document.addEventListener('keydown', function (ev) {

@@ -673,7 +673,6 @@ on_speaker_toggled(GtkToggleButton *b, gpointer user)
         return;
     }
     if (dialer->audio_sync) return;
-    dialer_refresh_audio_controls(dialer);
     gboolean speaker = gtk_toggle_button_get_active(b);
     /* Request the new route WITHOUT optimistic overwrite: the button reflects
      * what the user asked for only as "pending"; the confirmed route only
