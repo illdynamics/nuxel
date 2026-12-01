@@ -34,6 +34,7 @@ The same logic is callable from the bridge through network_manager.hotspot_*.
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import re
@@ -242,15 +243,34 @@ def _ensure_wifi_unblocked() -> tuple[bool, str]:
     are touched (Bluetooth/NFC are left exactly as they were).
     """
     rfkill = shutil.which("rfkill") or "/usr/sbin/rfkill"
-    if not os.path.exists(rfkill):
-        return True, "rfkill unavailable; assuming radio is on"
-    out = run([rfkill, "list"]).stdout
-    wlan_blocked = any(
-        "Wireless LAN" in line and "Soft blocked: yes" in line
-        for line in out.splitlines())
-    if wlan_blocked:
-        run([rfkill, "unblock", "wifi"])
-        log("unblocked WLAN rfkill soft block")
+    unblocked_any = False
+    # Belt-and-suspenders: `rfkill unblock wifi` can be silently re-armed by
+    # NetworkManager's own radio policy a moment later (its station state is
+    # "disabled by state file" while the hotspot must still own the shared
+    # phy).  Write each WLAN soft-block directly through sysfs so the radio is
+    # unblocked at the exact kernel switch that decides whether hostapd can
+    # bring the AP vif up; only touch type=wlan (Bluetooth/NFC are untouched).
+    for dev in glob.glob("/sys/class/rfkill/rfkill*"):
+        try:
+            with open(dev + "/type") as f:
+                typ = f.read().strip()
+            if typ != "wlan":
+                continue
+            with open(dev + "/soft", "w") as f:
+                f.write("0\n")
+            unblocked_any = True
+        except OSError:
+            pass
+    if os.path.exists(rfkill):
+        out = run([rfkill, "list"]).stdout
+        wlan_blocked = any(
+            "Wireless LAN" in line and "Soft blocked: yes" in line
+            for line in out.splitlines())
+        if wlan_blocked:
+            run([rfkill, "unblock", "wifi"])
+            log("unblocked WLAN rfkill soft block")
+    if unblocked_any:
+        log("cleared WLAN rfkill soft block via sysfs")
     # Confirm against the kernel, not the previous listing.
     still = [line.strip() for line in run([rfkill, "list"]).stdout.splitlines()
              if "Wireless LAN" in line and "Soft blocked: yes" in line]
@@ -804,6 +824,12 @@ def start(ssid: str, password: str, interface: str | None = None) -> dict:
     rf_ok, rf_why = _ensure_wifi_unblocked()
     if not rf_ok:
         return {"success": False, "error": rf_why, "error_code": "RFKILL_BLOCKED"}
+    # Idempotency cleanup (kills stray daemons, clears NAT, deletes a stale AP
+    # vif) BEFORE we resolve/create the AP vif: stop() runs `iw dev wlan1 del`,
+    # and doing that AFTER _ap_capable_interface() would delete the very vif
+    # hostapd is about to bring up, leaving the AP with no interface (the
+    # non-deterministic "did not become operational" failure).
+    stop(quiet=True, persist=False)
     # Never take the owner's connected station interface away.
     ap, reason = _ap_capable_interface(interface)
     if not ap:
@@ -815,7 +841,6 @@ def start(ssid: str, password: str, interface: str | None = None) -> dict:
     ok, why = _phy_supports_ap(ap)
     if not ok:
         return {"success": False, "error": why, "error_code": "AP_UNSUPPORTED"}
-    stop(quiet=True, persist=False)
     # Without forwarding+dnsmasq there is no "sharing", only an AP island.
     run(["/usr/sbin/sysctl", "-qw", "net.ipv4.ip_forward=1"])
     os.makedirs(RUN, mode=0o755, exist_ok=True)
