@@ -2554,6 +2554,14 @@ static void sip_tr_close(void)
     g.sip_auth_pending = false;
     g.sip_auth_last_seq = 0;
     if (g.sip_sec_installed) { ims_security_clear(&g.sip_sec); g.sip_sec_installed = false; }
+    /* D-VOLTE-RE-REG: mark the transport CLOSED so sip_tr_tick() re-opens it
+     * on the next usable bearer. Previously g.sip_tr_open was only ever set
+     * true (never false), so after a boot-time IMS PDN transition
+     * (define->activate->active) or P-CSCF failover closed the socket, the
+     * `if (!g.sip_tr_open)` re-open guard in sip_tr_tick() was left false and
+     * the native SIP REGISTER never re-attempted. VoLTE stayed permanently
+     * unregistered until a full radiod restart. Closing must mirror open. */
+    g.sip_tr_open = false;
 }
 
 /* Drain any queued SIP response datagram(s) off the IMS bearer socket and
