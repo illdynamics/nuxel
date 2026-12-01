@@ -65,7 +65,11 @@
 // previous JS from the v101 cache after a live deploy.
 // v103-icons: Wi-Fi 4-arc green from real NM Strength, cellular bars from
 // radiod IMS/CS registration, QS fast cached open + hotspot blue/green.
-const CACHE_VERSION = 'v108-topbar-grey-wifi-arcs';
+// v109-hotspot-boot: qs.js stays bound after a tap, repaints BLUE on / GREEN
+// with a client / muted off, and the hotspot helper now survives a reboot
+// (durable ON marker + watchdog).  Without the bump the launcher kept serving
+// the old qs.js and the hotspot tile/icon never changed.
+const CACHE_VERSION = 'v110-hotspot-boot';
 const CACHE_NAME = 'nuxel-home-' + CACHE_VERSION;   // version marker sent to clients
 const STATIC_CACHE = 'nuxel-static-' + CACHE_VERSION;
 const DYNAMIC_CACHE = 'nuxel-dynamic-' + CACHE_VERSION;

@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -554,6 +555,10 @@ def _hotspot_tool() -> str:
 
 
 _AP_CAP_CACHE = {"at": 0.0, "doc": None}
+# The HTTP API is a ThreadingHTTPServer: several Quick Settings polls/taps can
+# run _wifi_ap_capability concurrently.  Serialise the probe so no thread ever
+# observes/publishes a half-built cache document.
+_AP_CAP_LOCK = threading.Lock()
 
 
 def _wifi_ap_capability() -> Dict[str, Any]:
@@ -561,29 +566,30 @@ def _wifi_ap_capability() -> Dict[str, Any]:
     # Static host facts (hostapd/dnsmasq presence, phy).  NUXEL_HOTSPOT_CACHE
     # lets the provider keep the tile responsive; the result is re-derived when
     # the helper reports a live AP regardless of this cache.
-    _now = time.monotonic()
-    _cached = _AP_CAP_CACHE.get("doc")
-    if _cached is not None and _now - float(_AP_CAP_CACHE.get("at") or 0.0) < 15.0:
-        return _cached
-    tool = _hotspot_tool()
-    if not tool:
-        return {"supported": False, "reason": "nuxel-hotspot helper is not installed"}
-    # AP mode is proven by the required userspace and a live AP interface,
-    # the same evidence the running hotspot itself uses.  `iw list` on this
-    # image's older/nmcli-unmanaged driver can answer EOPNOTSUPP on a cold
-    # radio even though the vendor phy advertises AP on a secondary vif; using
-    # it as the ONLY proof made a working hotspot flicker to "unsupported".
-    if not shutil.which("hostapd"):
-        return {"supported": False, "reason": "hostapd is not installed"}
-    if not shutil.which("dnsmasq"):
-        return {"supported": False, "reason": "dnsmasq is not installed"}
-    if not os.path.isdir("/sys/class/net/wlan0") and not os.path.isdir("/sys/class/net/wlan1"):
-        _doc = {"supported": False, "reason": "no Wi-Fi phy present"}
-    else:
-        _doc = {"supported": True, "reason": None}
-    _AP_CAP_CACHE["at"] = _now
-    _AP_CAP_CACHE["doc"] = _doc
-    return _doc
+    with _AP_CAP_LOCK:
+        _now = time.monotonic()
+        _cached = _AP_CAP_CACHE.get("doc")
+        if _cached is not None and _now - float(_AP_CAP_CACHE.get("at") or 0.0) < 15.0:
+            return _cached
+        tool = _hotspot_tool()
+        if not tool:
+            return {"supported": False, "reason": "nuxel-hotspot helper is not installed"}
+        # AP mode is proven by the required userspace and a live AP interface,
+        # the same evidence the running hotspot itself uses.  `iw list` on this
+        # image's older/nmcli-unmanaged driver can answer EOPNOTSUPP on a cold
+        # radio even though the vendor phy advertises AP on a secondary vif; using
+        # it as the ONLY proof made a working hotspot flicker to "unsupported".
+        if not shutil.which("hostapd"):
+            return {"supported": False, "reason": "hostapd is not installed"}
+        if not shutil.which("dnsmasq"):
+            return {"supported": False, "reason": "dnsmasq is not installed"}
+        if not os.path.isdir("/sys/class/net/wlan0") and not os.path.isdir("/sys/class/net/wlan1"):
+            _doc = {"supported": False, "reason": "no Wi-Fi phy present"}
+        else:
+            _doc = {"supported": True, "reason": None}
+        _AP_CAP_CACHE["at"] = _now
+        _AP_CAP_CACHE["doc"] = _doc
+        return _doc
 
 
 def _hotspot_call(verb: str, ssid: str = "", password: str = "") -> Dict[str, Any]:
@@ -594,13 +600,22 @@ def _hotspot_call(verb: str, ssid: str = "", password: str = "") -> Dict[str, An
     argv = [tool, verb]
     if verb == "start":
         argv += ["--ssid", ssid, "--password", password]
-    proc = _run(argv, timeout=45)
+    # The helper polls for the uplink (up to ~30 s) and waits out slow daemon
+    # starts at boot; the Quick Settings tile bounds its own call below this.
+    proc = _run(argv, timeout=90)
     try:
         doc = json.loads(proc.stdout or "{}")
     except ValueError:
         doc = {}
     if not isinstance(doc, dict):
         doc = {}
+    if proc.returncode == 124:
+        # The helper did not answer in time: report UNKNOWN, never a negative
+        # capability claim (the tile must keep its last confirmed face).
+        doc.update({"success": False, "error": "nuxel-hotspot %s timed out" % verb,
+                    "error_code": "HOTSPOT_%s_UNKNOWN" % verb.upper(),
+                    "detail": (proc.stderr or "").strip()[:400]})
+        return doc
     if proc.returncode != 0 and "success" not in doc:
         doc.update({"success": False, "error": "nuxel-hotspot %s failed" % verb,
                     "error_code": "HOTSPOT_FAILED",
@@ -635,6 +650,12 @@ def hotspot_status() -> Dict[str, Any]:
     st.setdefault("success", True)
     st.setdefault("supported", True)
     st.setdefault("enabled", st.get("state") == "on")
+    # A status probe that could not read the helper (timeout/exception) is not
+    # evidence that the hotspot is unsupported; only a definitive answer is.
+    if st.get("error_code") == "HOTSPOT_STATUS_UNKNOWN":
+        st["supported"] = True
+        st["enabled"] = False
+        st["state"] = "unknown"
     return st
 
 

@@ -72,8 +72,8 @@
       "note": "Wi-Fi station interface; app traffic still requires a classid ACCEPT rule"
     },
     "rmnet0": {
-      "policy": "disabled",
-      "note": "cellular data; no modem bring-up on the S10+ yet, so it is explicitly disabled rather than silently assumed"
+      "policy": "client",
+      "note": "cellular data bearer (LTE); app traffic still requires a classid ACCEPT rule"
     },
     "tun0": {
       "policy": "vpn",

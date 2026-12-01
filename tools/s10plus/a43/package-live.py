@@ -46,6 +46,14 @@ for base in ('pwa/nuxel-home', 'pwa/nuxel-apps/settings',
         if '__pycache__' in path.parts or '.pytest_cache' in path.parts:
             continue
         items.add(path.relative_to(root).as_posix())
+# Quick Settings artwork used by nuxel-home (index.html references these by
+# /assets/nuxel-quicksettings-icon-pack/<name>.png).  They were absent from the
+# payload, so a live deploy updated qs.js/css but left the OLD hotspot PNG on
+# disk.  Ship the whole pack so icon fixes reach the device.  (The duplicate
+# branding copy under pwa/nuxel-home/assets is already covered by its base.)
+for _icon in (root / 'assets/nuxel-quicksettings-icon-pack').rglob('*'):
+    if _icon.is_file() and not _icon.is_symlink():
+        items.add(_icon.relative_to(root).as_posix())
 items.update({
     'assets/nuxel-penguru-squad.png',
     'services/nuxel-bridge/src/penguru_api.py',
@@ -184,6 +192,8 @@ items.update({
     'services/nuxel-s10/bin/nuxel-flatpak-signal',
     'services/nuxel-network/nuxel-hotspot.py',
     'services/nuxel-network/nuxel-hotspot.service',
+    'services/nuxel-network/nuxel-hotspot-watchdog.service',
+    'services/nuxel-network/nuxel-hotspot-watchdog.timer',
     'configs/nuxel/sysctl/90-nuxel-tether.conf',
     # v0.8.5: ECM owner link for SSH over the plugged-in USB cable.
     'services/nuxel-s10/bin/nuxel-usb-net-up.sh',

@@ -1,0 +1,13 @@
+[Unit]
+Description=Nuxel hotspot watchdog timer (self-heal AP after phy reset)
+
+[Timer]
+# First check shortly after boot, then keep watching.  No Persistent= because
+# a missed tick while suspended is irrelevant for an always-on AP.
+OnBootSec=45s
+OnUnitActiveSec=30s
+AccuracySec=5s
+Unit=nuxel-hotspot-watchdog.service
+
+[Install]
+WantedBy=timers.target

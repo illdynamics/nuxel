@@ -45,6 +45,12 @@ ALLOWED_PREFIXES = (
     "/usr/libexec/nuxel/",
     "/usr/bin/nuxel-",
     "/etc/nuxel/",
+    # Forwarding/rp_filter tunables shared by USB tethering and the hotspot.
+    # The deploy mapper has always produced /etc/sysctl.d/90-nuxel-tether.conf
+    # as a target; without this prefix the whole deploy was refused on the
+    # phone even though every other hash had verified.  Declarative sysctl
+    # only - no block-device path and nothing loaded from it here.
+    "/etc/sysctl.d/",
     # v0.8.5: the firewall rulesets + unit.  /etc/nftables contains only
     # declarative rules (no block device path; the tool refuses those).
     "/etc/nftables/",
@@ -327,6 +333,38 @@ def main(argv=None) -> int:
                 print("WARN nuxel-firewall.service is not active", file=sys.stderr)
             else:
                 print("FIREWALL_OK")
+
+        # Hotspot self-heal: the Broadcom driver resets the shared phy during
+        # late boot, which kills hostapd/dnsmasq started moments earlier.  The
+        # watchdog timer must be enabled so every boot (and any later phy
+        # reset) re-arms the AP from its persisted state.
+        hs_timer = os.path.join(root, "etc/systemd/system/nuxel-hotspot-watchdog.timer")
+        if os.path.exists(hs_timer):
+            systemctl("daemon-reload")
+            systemctl("enable", "nuxel-hotspot-watchdog.timer")
+            systemctl("reset-failed", "nuxel-hotspot-watchdog.service")
+            systemctl("reset-failed", "nuxel-hotspot-watchdog.timer")
+            systemctl("start", "nuxel-hotspot-watchdog.timer")
+            # An active timer sits in "waiting", so is-active must succeed.
+            # The hotspot is owner-controlled: never force-enable its boot unit
+            # here.  An ON was already persisted by nuxel-hotspot start; a
+            # deploy of a disabled hotspot must not turn it on at next boot.
+            if systemctl("is-active", "--quiet", "nuxel-hotspot-watchdog.timer") != 0:
+                print("WARN nuxel-hotspot-watchdog.timer is not active", file=sys.stderr)
+            elif systemctl("is-enabled", "--quiet", "nuxel-hotspot.service") != 0:
+                print("WARN nuxel-hotspot.service is not enabled for boot", file=sys.stderr)
+            elif not os.path.exists(os.path.join(root, "etc/nuxel/hotspot/enabled")):
+                # Owner choice is OFF (no durable ON marker): leave it off.
+                print("HOTSPOT_OFF_BY_OWNER")
+            elif systemctl("is-active", "--quiet", "nuxel-hotspot.service") != 0:
+                systemctl("reset-failed", "nuxel-hotspot.service")
+                if systemctl("restart", "nuxel-hotspot.service") != 0:
+                    print("WARN nuxel-hotspot.service did not restart",
+                          file=sys.stderr)
+                else:
+                    print("HOTSPOT_REARMED")
+            else:
+                print("HOTSPOT_WATCHDOG_OK")
 
         # The firewall provider is imported by the bridge; prove the installed
         # layout resolves before declaring the deploy complete.

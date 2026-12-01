@@ -461,13 +461,25 @@ class QuickSettings {
     _buildHotspotTile() {
         const tile = document.getElementById('qs-hotspot');
         if (!tile) return;
-        /* The helper is known to work on this device.  Once a sync has
-         * confirmed a state, a failed/timeout poll keeps that confirmed state
-         * instead of painting the tile "checking"/"unknown" (the old flicker
-         * between grey/unknown/on).  Only `busy` (a tap in flight) or the very
-         * first probe may show a transitional face. */
+        /* Owner request 2026-12-01: the tile is BLUE while the AP is on and
+         * GREEN only while a client is really associated.  data-hotspot is the
+         * icon contract read by status-bar.css; "off" is the honest initial
+         * face so the muted icon is painted before the first provider answer.
+         *
+         * This tile used to wedge forever on data-enabled="busy": a single
+         * tap set busy and only the awaited provider call could clear it, so a
+         * slow/hung RPC (or a stuck WebKit JS main loop) left a "busy" tile
+         * that every later click and sync refused to touch.  Every provider
+         * call is now bounded, the busy flag is always cleared in `finally`,
+         * and the periodic sync may recover a stale busy marker on its own. */
+        const BUSY_STALE_MS = 25000;
+        // The helper's own status call is sub-second; 12 s only ever covered a
+        // wedged bridge.  4 s keeps the first paint after opening Quick
+        // Settings honest (an AP started at boot shows BLUE, not "checking").
+        const CALL_TIMEOUT_MS = 4000;
         let enabled = false, supported = null, confirmed = false;
         let clients = 0;
+        let busySince = 0, tapInFlight = false;
         const paint = () => {
             const l = tile.querySelector('.qs-label'); if (!l) return;
             if (supported === false) {
@@ -487,68 +499,124 @@ class QuickSettings {
                 : connected ? ('Hotspot active - ' + clients + ' client(s) connected')
                 : 'Hotspot active - no client connected';
         };
-        const _sync = async () => {
-            if (tile.dataset.enabled === 'busy') return;
+        /* Bound every provider call.  A bridge/helper that never answers must
+         * degrade to "last confirmed face" (off on first boot), never to a
+         * permanently busy tile. */
+        const timed = (promise, ms) => new Promise((resolve) => {
+            let done = false;
+            const timer = setTimeout(() => {
+                if (done) return;
+                done = true;
+                resolve({ success: false, error: 'hotspot provider timeout', error_code: 'TIMEOUT' });
+            }, ms || CALL_TIMEOUT_MS);
+            Promise.resolve(promise).then((v) => {
+                if (done) return;
+                done = true; clearTimeout(timer); resolve(v);
+            }, (e) => {
+                if (done) return;
+                done = true; clearTimeout(timer);
+                resolve({ success: false, error: String((e && e.message) || e),
+                          error_code: 'PROVIDER_ERROR' });
+            });
+        });
+        const _sync = async (opts) => {
+            opts = opts || {};
+            const stale = tile.dataset.enabled === 'busy' && busySince &&
+                (Date.now() - busySince) > BUSY_STALE_MS;
+            // A tap in flight owns the face; a STALE busy marker does not.
+            if (tapInFlight || (tile.dataset.enabled === 'busy' && !stale)) return;
             const l = tile.querySelector('.qs-label');
             if (!confirmed && l) l.innerHTML = 'Hotspot<br>checking';
-            try {
-                const r = await bridge.call('network', 'hotspot-status', {});
-                if (r && r.success !== false) {
-                    // A capability probe that says "unsupported" is only
-                    // accepted once the helper has actually been asked.  If
-                    // the helper is present and reports success, the tile is
-                    // usable; never latch "n/a" from a transient probe.
-                    supported = !!(r && r.supported !== false);
-                    if (supported) {
-                        enabled = !!r.enabled;
-                        confirmed = true;
-                        // Real associated-client count (0 when off/unknown).
-                        const n = Number(r.clients);
-                        clients = (enabled && Number.isFinite(n) && n > 0) ? n : 0;
-                    } else { enabled = false; clients = 0; }
-                    paint();
-                    if (!supported) setTimeout(_sync, 5000);
-                    return;
-                }
-            } catch (e) { /* provider hiccup: keep the confirmed face */ }
+            const r = await timed(bridge.call('network', 'hotspot-status', {}));
+            if (r && r.success !== false) {
+                // A capability probe that says "unsupported" is only accepted
+                // once the helper has actually been asked; never latch "n/a"
+                // from a transient probe.
+                supported = !!(r && r.supported !== false);
+                if (supported) {
+                    enabled = !!r.enabled;
+                    confirmed = true;
+                    // Real associated-client count (0 when off/unknown).
+                    const n = Number(r.clients);
+                    clients = (enabled && Number.isFinite(n) && n > 0) ? n : 0;
+                } else { enabled = false; clients = 0; }
+                paint();
+                return;
+            }
+            // Provider hiccup/timeout: keep the last confirmed face.
             if (confirmed) paint();
             else if (l) l.innerHTML = 'Hotspot<br>off';
-            setTimeout(_sync, 5000);
         };
         tile.addEventListener('click', async () => {
             if (!bridge || typeof bridge.call !== 'function') {
                 this._osdNotice('Hotspot: provider unavailable');
                 return;
             }
-            if (tile.dataset.enabled === 'busy') return;
+            if (tapInFlight) return;
             /* No visual state change while the helper works: the tile keeps the
              * last confirmed on/off face and only flips when the provider
              * confirms.  The click never checks `supported === false`: a stale
              * capability face must not lock the owner out of a working helper;
              * the provider answers definitively. */
+            tapInFlight = true;
+            busySince = Date.now();
             tile.dataset.enabled = 'busy';
-            let ok = false;
+            let res = null;
             try {
                 /* The provider persists the SSID/passphrase on a successful
-                 * start; when none was chosen yet use the Nuxel defaults. */
-                const r = enabled
-                    ? await bridge.call('network', 'hotspot-stop', {})
-                    : await bridge.call('network', 'hotspot-start',
-                        { ssid: 'Nuxel', password: 'nuxel-hotspot' });
-                ok = !!(r && r.success !== false);
+                 * start.  The defaults are the same values nuxel-hotspot and
+                 * the boot unit use (hostapd WPA2 needs at least 8 chars). */
+                res = enabled
+                    ? await timed(bridge.call('network', 'hotspot-stop', {}))
+                    : await timed(bridge.call('network', 'hotspot-start',
+                        { ssid: 'NuxNet', password: 'Bamischijf666!' }));
+                const ok = !!(res && res.success !== false);
                 if (!ok) {
-                    this._osdNotice('Hotspot failed: ' + ((r && (r.error || r.detail)) || 'not confirmed'));
+                    this._osdNotice('Hotspot failed: ' + ((res && (res.error || res.detail)) || 'not confirmed'));
                 } else {
                     if (enabled) clients = 0;
                     this._osdNotice(enabled ? 'Hotspot off' : 'Hotspot on');
                 }
             } catch (e) {
                 this._osdNotice('Hotspot: provider unavailable');
+            } finally {
+                tapInFlight = false;
+                busySince = 0;
+                // Repaint a confirmed face even if the follow-up status call
+                // is slow; the sync below then corrects the client count.
+                if (confirmed) paint();
+                else if (res && res.success !== false) {
+                    const wasOn = enabled;
+                    enabled = wasOn ? false : true;
+                    clients = 0;
+                    supported = true;
+                    confirmed = true;
+                    paint();
+                }
+                tile.dataset.enabled = confirmed ? (enabled ? 'true' : 'false') : 'unknown';
             }
             await _sync();
-            if (ok && !confirmed) paint();
         });
+        /* Keep the tile live (a client can associate at any moment and must
+         * turn the icon green without a re-open).  The loop is BOUNDED and
+         * idles to 30 s once Quick Settings is closed, and a not-yet-supported
+         * probe retries at 5 s.  Every call inside _sync is timeout-bounded,
+         * so this loop can never wedge the tile on "busy". */
+        const loop = () => {
+            _sync().then(() => {
+                const ms = (supported === false) ? 5000
+                    : (this.isOpen ? 5000 : 30000);
+                setTimeout(loop, ms);
+            });
+        };
+        // Not-yet-supported probes retry faster; the tile keeps polling even
+        // if a provider call times out (the loop's promise always resolves).
         _sync();
+        setTimeout(_sync, 5000);
+        setTimeout(loop, 1500);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) _sync();
+        });
     }
 
     // A long press that cannot double-fire, cannot fire on a scroll and cannot
