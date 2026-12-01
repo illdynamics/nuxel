@@ -53,6 +53,7 @@
 #define LOCK_STATE "/run/nuxel/security/lock-state.json"
 #define LAUNCHER_READY "/run/nuxel-launcher-ready"
 #define FOREGROUND_STATE "/run/nuxel/foreground.state"
+#define LAUNCHER_STATE "/run/nuxel/launcher-app.json"
 
 static struct wl_display *display;
 static struct wl_registry *registry;
@@ -164,11 +165,47 @@ static int home_ready(void) {
   return access(LAUNCHER_READY, F_OK) == 0;
 }
 
-/* Is the launcher itself the activated toplevel?  We could not ask Home to keep
- * the dock mapped (a lost "show" command left the three buttons gone), so the
- * dock restores itself whenever Home is in front.  Over a native app the
- * foreground file names that app (or Home reports non-native), so this returns
- * 0 and the thin gesture strip stays.  Read-only, tiny file, 500 ms tick. */
+/* Is the launcher itself (Home desktop, not a PWA app iframe) the activated
+ * toplevel?  We could not ask Home to keep the dock mapped (a lost "show"
+ * command left the three buttons gone), so the dock restores itself whenever
+ * Home is actually in front.  Over a native app the foreground file names that
+ * app (or Home reports non-native), so this returns 0 and the thin gesture
+ * strip stays.
+ *
+ * A PWA app is an iframe INSIDE the same nuxel-pwa-host toplevel as Home, so
+ * foreground.state still says native=0 for it.  If we trusted that alone, the
+ * dock would keep forcing the full three-button row over a PWA app while
+ * immersive.js asks for the gesture strip, and the two owners would fight
+ * every 500 ms (the measured SHOW/STRIP oscillation).  The launcher-app.json
+ * document published by Home tells us when a PWA app is foreground: in that
+ * case the dock must be the gesture strip too, exactly like a native app.
+ * Read-only, tiny files, 500 ms tick. */
+static int pwa_app_foreground(void) {
+  /* launcher-app.json is a per-boot (/run = tmpfs) document that Home rewrites
+   * only on lifecycle TRANSITIONS.  Its state field stays "ACTIVE" for as long
+   * as the PWA app owns the glass (seconds or minutes), so a file-mtime staleness
+   * check here would wrongly revert the dock to full-mode after 6 s and re-open
+   * the SHOW/STRIP fight.  State is authoritative, not freshness. */
+  int fd = open(LAUNCHER_STATE, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return 0;
+  char b[512];
+  ssize_t n = read(fd, b, sizeof b - 1);
+  close(fd);
+  if (n <= 0) return 0;
+  b[n] = 0;
+  const char *s = strstr(b, "\"state\"");
+  if (!s) return 0;
+  const char *colon = strchr(s, ':');
+  if (!colon) return 0;
+  const char *v = colon + 1;
+  while (*v == ' ' || *v == '\t') v++;
+  if (*v == '"') v++;   /* skip the JSON string's opening quote */
+  if (!strncmp(v, "ACTIVE", 6) || !strncmp(v, "LAUNCHING", 9) ||
+      !strncmp(v, "CLOSING", 7))
+    return 1;
+  return 0;
+}
+
 static int home_foreground(void) {
   /* The compositor lock watcher rewrites this file at least every 2 s.  A
    * stale document must not pin the buttons over a native app (or hide them
@@ -185,7 +222,11 @@ static int home_foreground(void) {
   b[n] = 0;
   /* Locked / unknown state is never "Home in front". */
   if (!strstr(b, "locked=0")) return 0;
-  return strstr(b, "native=0") != NULL;
+  if (strstr(b, "native=1")) return 0;   /* a native app owns the toplevel */
+  /* A PWA app iframe shares the Home toplevel (native=0); the launcher state
+   * is the only signal that the desktop itself is not what is being shown. */
+  if (pwa_app_foreground()) return 0;
+  return 1;
 }
 
 /* PWNAGE-81000: a downward swipe on the visible navigation dock dismisses the

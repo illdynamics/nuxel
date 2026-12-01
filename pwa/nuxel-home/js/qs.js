@@ -201,7 +201,7 @@ class QuickSettings {
 
         // Individual toggle clicks
         const toggles = ['wifi', 'bluetooth', 'mobile', 'location', 'dnd', 'flashlight', 'rotate',
-                         'nfc', 'fingerprint', 'camera', 'microphone', 'bt-tether', 'vpn', 'zerotier', 'penguru',
+                         'nfc', 'fingerprint', 'camera', 'microphone', 'vpn', 'zerotier', 'penguru',
                          'tor', 'paranoid'];
         toggles.forEach(id => {
             const el = document.getElementById(`qs-${id}`);
@@ -325,6 +325,7 @@ class QuickSettings {
         this._buildUsbNetTile();
         this._buildUsbSharingTile();
         this._buildHotspotTile();
+        this._buildBtTetherTile();
     }
 
     _usbTileDefaults(tile, checkingText) {
@@ -409,26 +410,34 @@ class QuickSettings {
         const tile = document.getElementById('qs-usb-tether');
         if (!tile) return;
         let enabled = false;
+        // Owner request 2026-12-01: USB tether is BLUE while sharing with no
+        // verified host, GREEN once the host Internet link is verified, and
+        // muted when off — the same contract as the hotspot tile.
         const _sync = async () => {
             tile.dataset.enabled = 'unknown';
+            tile.dataset.tether = 'off';
             const l = tile.querySelector('.qs-label'); if (l) l.innerHTML = 'Tether<br>checking';
             try {
                 const r = await bridge.call('usb-tether', 'status', {});
                 if (!r || r.success === false) {
                     tile.dataset.enabled = 'unsupported';
+                    tile.dataset.tether = 'off';
                     if (l) l.innerHTML = 'Tether<br>unknown';
                     tile.title = 'USB tether status unavailable: ' + ((r && (r.error || r.detail)) || 'provider error');
                     return;
                 }
                 enabled = !!r.enabled;
                 tile.dataset.enabled = enabled ? 'true' : 'false';
-                if (l) l.innerHTML = 'Tether<br>' + (enabled ? 'on' : 'off');
+                const connected = enabled && r.internet_verified === true;
+                tile.dataset.tether = !enabled ? 'off' : (connected ? 'connected' : 'on');
+                if (l) l.innerHTML = 'Tether<br>' + (!enabled ? 'off' : (connected ? 'linked' : 'on'));
                 tile.title = enabled
                     ? 'Sharing ' + (r.upstream || '?') + ' over USB. Host Internet verified: ' +
                       (r.internet_verified ? 'yes' : 'no') + '. Tap = stop.'
                     : 'USB Internet tethering off. Tap = share the first usable upstream.';
             } catch (e) {
                 tile.dataset.enabled = 'unknown';
+                tile.dataset.tether = 'off';
                 if (l) l.innerHTML = 'Tether<br>unavail';
             }
         };
@@ -456,6 +465,99 @@ class QuickSettings {
             await _sync();
         });
         _sync();
+    }
+
+    _buildBtTetherTile() {
+        const tile = document.getElementById('qs-bt-tether');
+        if (!tile) return;
+        /* Owner request 2026-12-01: Bluetooth tether follows the same BLUE
+         * (serving, no client) / GREEN (a peer is linked) contract as the
+         * hotspot and USB tether tiles.  data-tether drives the colour. */
+        let enabled = false, supported = null, confirmed = false, clients = 0;
+        let tapInFlight = false, busySince = 0;
+        const BUSY_STALE_MS = 25000, CALL_TIMEOUT_MS = 4000;
+        const timed = (promise, ms) => new Promise((resolve) => {
+            let done = false;
+            const timer = setTimeout(() => { if (done) return; done = true;
+                resolve({ success: false, error: 'bt-tether provider timeout', error_code: 'TIMEOUT' }); }, ms || CALL_TIMEOUT_MS);
+            Promise.resolve(promise).then((v) => { if (done) return; done = true; clearTimeout(timer); resolve(v); },
+                (e) => { if (done) return; done = true; clearTimeout(timer);
+                    resolve({ success: false, error: String((e && e.message) || e), error_code: 'PROVIDER_ERROR' }); });
+        });
+        const paint = () => {
+            const l = tile.querySelector('.qs-label'); if (!l) return;
+            if (supported === false) {
+                l.innerHTML = 'BT Tether<br>n/a';
+                tile.dataset.enabled = 'unsupported';
+                tile.dataset.tether = 'off';
+                tile.title = 'Bluetooth tethering UNSUPPORTED';
+                return;
+            }
+            const connected = enabled && clients > 0;
+            tile.dataset.tether = !enabled ? 'off' : (connected ? 'connected' : 'on');
+            l.innerHTML = 'BT Tether<br>' + (!enabled ? 'off'
+                : connected ? (clients + (clients === 1 ? ' client' : ' clients')) : 'on');
+            tile.dataset.enabled = enabled ? 'true' : 'false';
+            tile.title = !enabled ? 'Tap to start Bluetooth tethering'
+                : connected ? ('Bluetooth tethering active - ' + clients + ' client(s)')
+                : 'Bluetooth tethering active - no client connected';
+        };
+        const _sync = async () => {
+            const stale = tile.dataset.enabled === 'busy' && busySince && (Date.now() - busySince) > BUSY_STALE_MS;
+            if (tapInFlight || (tile.dataset.enabled === 'busy' && !stale)) return;
+            const l = tile.querySelector('.qs-label');
+            if (!confirmed && l) l.innerHTML = 'BT Tether<br>checking';
+            const r = await timed(bridge.call('network', 'bluetooth-tether-status', {}));
+            if (r && r.success !== false) {
+                supported = !!(r.supported !== false);
+                if (supported) {
+                    enabled = !!r.enabled;
+                    confirmed = true;
+                    const n = Number(r.clients);
+                    clients = (enabled && Number.isFinite(n) && n > 0) ? n : 0;
+                } else { enabled = false; clients = 0; }
+                paint();
+                return;
+            }
+            if (confirmed) paint();
+            else if (l) l.innerHTML = 'BT Tether<br>off';
+        };
+        tile.addEventListener('click', async () => {
+            if (!bridge || typeof bridge.call !== 'function') { this._osdNotice('BT tether: provider unavailable'); return; }
+            if (tapInFlight) return;
+            tapInFlight = true;
+            busySince = Date.now();
+            tile.dataset.enabled = 'busy';
+            try {
+                const res = enabled
+                    ? await timed(bridge.call('network', 'bluetooth-tether-stop', {}))
+                    : await timed(bridge.call('network', 'bluetooth-tether-start', {}));
+                if (!res || res.success === false) {
+                    this._osdNotice('BT tether failed: ' + ((res && (res.error || res.detail)) || 'provider refused'));
+                } else {
+                    if (enabled) clients = 0;
+                    this._osdNotice(enabled ? 'BT tethering off' : 'BT tethering on');
+                }
+            } catch (e) {
+                this._osdNotice('BT tether: provider unavailable');
+            } finally {
+                tapInFlight = false;
+                busySince = 0;
+                if (confirmed) paint();
+                tile.dataset.enabled = confirmed ? (enabled ? 'true' : 'false') : 'unknown';
+            }
+            await _sync();
+        });
+        const loop = () => {
+            _sync().then(() => {
+                const ms = (supported === false) ? 5000 : (this.isOpen ? 5000 : 30000);
+                setTimeout(loop, ms);
+            });
+        };
+        _sync();
+        setTimeout(_sync, 5000);
+        setTimeout(loop, 1500);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) _sync(); });
     }
 
     _buildHotspotTile() {
@@ -1030,7 +1132,7 @@ class QuickSettings {
             await this._toggleMobileData();
             return;
         }
-        if (id === 'vpn' || id === 'zerotier' || id === 'bt-tether') {
+        if (id === 'vpn' || id === 'zerotier') {
             await this._toggleNetworkTile(id);
             return;
         }
@@ -1065,9 +1167,7 @@ class QuickSettings {
         const on = tile && tile.dataset.enabled === 'true';
         const request = id === 'vpn'
             ? (on ? ['vpn-down', {}] : ['vpn-up', {}])
-            : id === 'zerotier'
-                ? ['zerotier-enabled', { enabled: !on }]
-                : [on ? 'bluetooth-tether-stop' : 'bluetooth-tether-start', {}];
+            : ['zerotier-enabled', { enabled: !on }];
         try {
             const result = await bridge.call('network', request[0], request[1]);
             if (!result || result.success === false) throw new Error((result && (result.error || result.detail)) || 'provider refused');
@@ -1114,6 +1214,56 @@ class QuickSettings {
             this._osdNotice('Mobile data failed: ' + (e && e.message ? e.message : e));
         } finally {
             if (tile) delete tile.dataset.pending;
+        }
+    }
+
+    // ---- Mobile data (ordinary cellular Internet) ---------------------
+    // Hydrate the Mobile tile from the real network.mobile-data-status
+    // provider on every state sync, not only after a tap.  The provider is the
+    // single truth: it reports `enabled` from the live cellular IPv6 link
+    // (rmnet0 + CLAT) plus the persisted preference, so an LTE session that is
+    // carrying real Internet shows the tile ON even before the owner ever
+    // touches Quick Settings.  The previous code left this.state.mobile at its
+    // constructor default (false), so an active LTE data link painted as OFF
+    // until the tile was tapped (observer-reported 2026-12-01).
+    async _syncMobileData() {
+        const tile = document.getElementById('qs-mobile');
+        if (!tile) return;
+        try {
+            const st = await bridge.call('network', 'mobile-data-status', {});
+            if (!st || st.success === false) {
+                // A provider failure is UNKNOWN, never a fabricated OFF.
+                this.state.mobile = null;
+                tile.dataset.enabled = 'unknown';
+                tile.dataset.state = 'unavailable';
+                const label = tile.querySelector('.qs-label');
+                if (label) label.innerHTML = 'Mobile<br>unknown';
+                tile.title = 'Mobile data status unavailable' +
+                    (st && st.error ? (': ' + st.error) : '');
+                return;
+            }
+            const on = st.enabled === true;
+            this.state.mobile = on;
+            tile.dataset.enabled = on ? 'true' : 'false';
+            tile.dataset.state = st.preference ? st.preference : 'unknown';
+            if (st.interface) tile.dataset.interface = st.interface;
+            const label = tile.querySelector('.qs-label');
+            if (label) {
+                label.innerHTML = 'Mobile<br>' + (on ? 'on' : 'off');
+            }
+            tile.title = 'Mobile data ' + (on ? 'on' : 'off') +
+                (st.interface ? (' via ' + st.interface) : '') +
+                ' \u00b7 ' + (st.ipv4_clat ? 'IPv4+IPv6' : (st.ipv6_link ? 'IPv6' : 'no link')) +
+                ' \u00b7 Internet only; calling/SMS/VoLTE are untouched';
+        } catch (e) {
+            // Never turn a failed status read into OFF.
+            this.state.mobile = null;
+            tile.dataset.enabled = 'unknown';
+            tile.dataset.state = 'error';
+            const label = tile.querySelector('.qs-label');
+            if (label) label.innerHTML = 'Mobile<br>unknown';
+            tile.title = 'Mobile data status read failed: ' +
+                (e && e.message ? e.message : 'bridge error');
         }
     }
 
@@ -1896,7 +2046,8 @@ class QuickSettings {
         const secondary = [timed('bluetooth', this._syncBluetooth()),
                            timed('location', this._syncLocation()),
                            timed('dnd', this._syncDnd()),
-                           timed('flashlight', this._syncFlashlight())];
+                           timed('flashlight', this._syncFlashlight()),
+                           timed('mobile-data', this._syncMobileData())];
         const phoneT0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
         try {
             const status = await bridge.getPhoneStatus();
