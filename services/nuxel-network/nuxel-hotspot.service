@@ -26,7 +26,7 @@ ExecStartPre=/bin/touch /run/nuxel-hotspot-watchdog.main
 # different password than the one the owner chose.
 ExecStart=/usr/libexec/nuxel/nuxel-hotspot start
 ExecStartPost=/bin/rm -f /run/nuxel-hotspot-watchdog.main
-ExecStop=/usr/libexec/nuxel/nuxel-hotspot stop
+ExecStop=/usr/libexec/nuxel/nuxel-hotspot stop --transient
 # ALWAYS release the watchdog overlap marker, including after a FAILED start
 # (ExecStartPost only runs on success).  A stale marker left by a start that
 # returned exit 2 kept the watchdog's `! test -e` precondition failing for the

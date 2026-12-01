@@ -1040,6 +1040,11 @@ def main(argv) -> int:
     ap = argparse.ArgumentParser(prog="nuxel-hotspot")
     ap.add_argument("verb", choices=("start", "stop", "status", "ensure"))
     ap.add_argument("--ssid", default=DEFAULT_SSID)
+    # --transient makes `stop` release the AP without persisting "off" for
+    # boot.  systemd's ExecStop uses it so a shutdown/reboot never disables
+    # the unit that reflects the owner's last ON choice (the reported
+    # "hotspot does not survive reboot" defect).
+    ap.add_argument("--transient", action="store_true")
     # No argparse default: an empty/absent passphrase must be filled from the
     # persisted owner choice first (see ensure()), never from a launcher value.
     ap.add_argument("--password", default="")
@@ -1055,7 +1060,7 @@ def main(argv) -> int:
     if ns.verb == "start":
         res = start(ns.ssid, ns.password, ns.interface)
     elif ns.verb == "stop":
-        res = stop()
+        res = stop(persist=not ns.transient)
     elif ns.verb == "ensure":
         res = ensure(ns.ssid, ns.password, ns.interface)
     else:
