@@ -45,6 +45,8 @@ typedef struct {
     GtkWidget *speaker_button;
     GtkWidget *keypad_button;      /* in-call DTMF keypad toggle */
     GtkWidget *record_button;      /* in-call Record / Stop recording toggle */
+    GtkWidget *tone_speaker_button;/* call tones (ring/ringback/waiting) on speaker */
+    gboolean tone_sync;            /* programmatic tone-button sync */
     GtkWidget *in_call_keypad;     /* 3x4 DTMF pad shown over the call UI */
     GtkWidget *in_call_digits;     /* digits sent during the call */
     GtkWidget *duration_label;     /* live mm:ss call duration in-call */
@@ -63,6 +65,8 @@ typedef struct {
     gboolean audio_sync;   /* programmatic button sync, not a user action */
     gchar *route;          /* confirmed radiod audio route: earpiece|speaker */
     gchar *route_pending;  /* requested route not yet confirmed by provider */
+    gchar *tone_route;     /* confirmed route used for call tones */
+    gchar *tone_route_pending; /* tone route request awaiting confirmation */
     guint audio_op_gen;    /* incremented per in-call audio operation; stale
                               asynchronous replies carry the older generation. */
     guint route_req_gen;   /* incremented per route request; guards rollback. */
@@ -81,6 +85,8 @@ typedef struct {
 static void dialer_append_digit(NuxelDialer *dialer, const gchar *digit);
 static void dialer_clear(NuxelDialer *dialer);
 static void dialer_backspace(NuxelDialer *dialer);
+static void on_clear_clicked(GtkButton *button, gpointer user);
+static void on_backspace_clicked(GtkButton *button, gpointer user);
 static void dialer_initiate_call(NuxelDialer *dialer);
 static void dialer_update_ui(NuxelDialer *dialer);
 static void modem_connect(NuxelDialer *dialer);
@@ -96,6 +102,8 @@ static void on_mute_toggled(GtkToggleButton *b, gpointer user);
 static void on_speaker_toggled(GtkToggleButton *b, gpointer user);
 static void on_keypad_toggled(GtkToggleButton *b, gpointer user);
 static void on_record_toggled(GtkToggleButton *b, gpointer user);
+static void on_tone_speaker_toggled(GtkToggleButton *b, gpointer user);
+static void dialer_send_tone_route(NuxelDialer *dialer, const char *route);
 static gboolean dialer_duration_tick(gpointer user);
 static void dialer_stop_duration(NuxelDialer *dialer);
 static void dialer_start_duration(NuxelDialer *dialer);
@@ -495,8 +503,8 @@ native_answer(GtkWidget *button, gpointer user)
 typedef struct {
     NuxelDialer *dialer;
     guint gen;        /* generation identifier captured at request time */
-    enum { AUDIO_OP_ROUTE, AUDIO_OP_MUTE } kind;
-    gchar *route;     /* route requested (owned, AUDIO_OP_ROUTE only) */
+    enum { AUDIO_OP_ROUTE, AUDIO_OP_MUTE, AUDIO_OP_TONE } kind;
+    gchar *route;     /* route requested (owned, AUDIO_OP_ROUTE/AUDIO_OP_TONE) */
     gboolean muted;   /* mute state requested (AUDIO_OP_MUTE only) */
 } DialerAudioOp;
 
@@ -525,13 +533,25 @@ dialer_audio_done(GVariant *reply, const GError *error, gpointer user)
                                 "The call audio route was not changed");
         g_free(dialer->route_pending);
         dialer->route_pending = NULL;
+        if (op->kind == AUDIO_OP_TONE) {
+            g_free(dialer->tone_route_pending);
+            dialer->tone_route_pending = NULL;
+        }
         dialer_refresh_audio_controls(dialer);
         g_free(op->route);
         g_free(op);
         return;
     }
 
-    if (op->kind == AUDIO_OP_ROUTE && op->route) {
+    if (op->kind == AUDIO_OP_TONE && op->route) {
+        /* Speaker preference for call tones (ring/ringback/call waiting):
+         * only promote once radiod confirmed the route, so the "Tone on
+         * speaker" preference never shows a route that was not applied. */
+        g_free(dialer->tone_route);
+        dialer->tone_route = g_strdup(op->route);
+        g_free(dialer->tone_route_pending);
+        dialer->tone_route_pending = NULL;
+    } else if (op->kind == AUDIO_OP_ROUTE && op->route) {
         /* Provider confirmed the route: promote pending -> confirmed. */
         g_free(dialer->route);
         dialer->route = g_strdup(op->route);
@@ -565,6 +585,34 @@ dialer_send_route(NuxelDialer *dialer, const char *route)
                      "call:audio", dialer_audio_done, op);
 }
 
+/* Call tones (ring, ringback, call waiting) are generated in radiod's call
+ * audio plane, i.e. on the same sink as the call.  The owner's "Tone on
+ * speaker" choice re-routes that sink while a call is accepted; the next call
+ * then starts on the chosen route. */
+static void
+dialer_send_tone_route(NuxelDialer *dialer, const char *route)
+{
+    guint gen = ++dialer->audio_op_gen;
+    DialerAudioOp *op = g_new0(DialerAudioOp, 1);
+    op->dialer = dialer;
+    op->gen = gen;
+    op->kind = AUDIO_OP_TONE;
+    op->route = g_strdup(route);
+    g_free(dialer->tone_route_pending);
+    dialer->tone_route_pending = g_strdup(route);
+    nuxel_radio_call(&dialer->radio, "SetAudioRoute", g_variant_new("(s)", route),
+                     "call:audio", dialer_audio_done, op);
+}
+
+static void
+on_tone_speaker_toggled(GtkToggleButton *b, gpointer user)
+{
+    NuxelDialer *dialer = user;
+    if (!dialer || dialer->tone_sync) return;
+    gboolean speaker = gtk_toggle_button_get_active(b);
+    dialer_send_tone_route(dialer, speaker ? "speaker" : "earpiece");
+}
+
 static void
 dialer_send_mute(NuxelDialer *dialer, gboolean muted)
 {
@@ -591,6 +639,12 @@ dialer_refresh_audio_controls(NuxelDialer *dialer)
                                      g_strcmp0(dialer->route, "speaker") == 0);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(dialer->mute_button), dialer->muted);
     dialer->audio_sync = FALSE;
+    if (dialer->tone_speaker_button) {
+        dialer->tone_sync = TRUE;
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(dialer->tone_speaker_button),
+                                     g_strcmp0(dialer->tone_route, "speaker") == 0);
+        dialer->tone_sync = FALSE;
+    }
 }
 
 static void
@@ -620,6 +674,7 @@ on_speaker_toggled(GtkToggleButton *b, gpointer user)
         return;
     }
     if (dialer->audio_sync) return;
+    dialer_refresh_audio_controls(dialer);
     gboolean speaker = gtk_toggle_button_get_active(b);
     /* Request the new route WITHOUT optimistic overwrite: the button reflects
      * what the user asked for only as "pending"; the confirmed route only
@@ -774,7 +829,8 @@ dialer_set_in_call_layout(NuxelDialer *dialer, gboolean in_call)
 static gboolean
 dialer_ready(NuxelDialer *dialer)
 {
-    return dialer && dialer->display_label && GTK_IS_LABEL(dialer->display_label);
+    return dialer && dialer->display_label && GTK_IS_LABEL(dialer->display_label) &&
+           dialer->window && GTK_IS_WINDOW(dialer->window);
 }
 
 static void
@@ -802,6 +858,22 @@ dialer_append_digit(NuxelDialer *dialer, const gchar *digit)
     g_free(dialer->current_number);
     dialer->current_number = new_text;
     dialer_refresh_display(dialer);
+}
+
+/* GTK "clicked" callbacks: first argument is the button, the dialer is the
+ * user data.  Never pass the button through as the dialer. */
+static void
+on_clear_clicked(GtkButton *button, gpointer user)
+{
+    (void)button;
+    if (user) dialer_clear(user);
+}
+
+static void
+on_backspace_clicked(GtkButton *button, gpointer user)
+{
+    (void)button;
+    if (user) dialer_backspace(user);
 }
 
 static void
@@ -1127,7 +1199,10 @@ build_dialer_page(NuxelDialer *dialer)
     gtk_widget_set_margin_bottom(call_box, 8);
     GtkWidget *clear_btn = gtk_button_new_with_label("Clear");
     gtk_widget_add_css_class(clear_btn, "nuxel-action");
-    g_signal_connect(clear_btn, "clicked", G_CALLBACK(dialer_clear), dialer);
+    /* GTK hands the BUTTON as the first argument; wiring dialer_clear() (which
+     * takes the dialer) straight to "clicked" made the button pointer the
+     * dialer and SEGV'd the whole app on every Clear tap. */
+    g_signal_connect(clear_btn, "clicked", G_CALLBACK(on_clear_clicked), dialer);
     gtk_box_append(GTK_BOX(call_box), clear_btn);
     dialer->call_button = gtk_button_new_with_label("📞");
     gtk_widget_add_css_class(dialer->call_button, "nuxel-call");
@@ -1138,7 +1213,8 @@ build_dialer_page(NuxelDialer *dialer)
     dialer->call_action_box = call_box;
     GtkWidget *backspace_btn = gtk_button_new_with_label("←");
     gtk_widget_add_css_class(backspace_btn, "nuxel-action");
-    g_signal_connect(backspace_btn, "clicked", G_CALLBACK(dialer_backspace), dialer);
+    /* Same callback-contract fix as Clear above: backspace tapped the app. */
+    g_signal_connect(backspace_btn, "clicked", G_CALLBACK(on_backspace_clicked), dialer);
     gtk_box_append(GTK_BOX(call_box), backspace_btn);
     gtk_box_append(GTK_BOX(page), call_box);
 
@@ -1168,6 +1244,17 @@ build_dialer_page(NuxelDialer *dialer)
     g_signal_connect(dialer->record_button, "toggled", G_CALLBACK(on_record_toggled), dialer);
     gtk_box_append(GTK_BOX(dialer->in_call_box), dialer->record_button);
     gtk_widget_set_visible(dialer->in_call_box, FALSE);
+
+    /* Tone speaker: the ring/ringback/call-waiting tones play on the call
+     * sink.  A speaker toggle beside them lets the owner hear the phone ring
+     * (and the waiting beep) from across the room.  Default: earpiece. */
+    dialer->tone_speaker_button = gtk_toggle_button_new_with_label("Tone on speaker");
+    gtk_widget_add_css_class(dialer->tone_speaker_button, "nuxel-action");
+    gtk_widget_set_tooltip_text(dialer->tone_speaker_button,
+                                "Play ring, ringback and call-waiting tones on the loudspeaker");
+    g_signal_connect(dialer->tone_speaker_button, "toggled",
+                     G_CALLBACK(on_tone_speaker_toggled), dialer);
+    gtk_box_append(GTK_BOX(page), dialer->tone_speaker_button);
     gtk_box_append(GTK_BOX(page), dialer->in_call_box);
 
     /* In-call DTMF pad + the digits sent so far; hidden until Keypad is on. */
