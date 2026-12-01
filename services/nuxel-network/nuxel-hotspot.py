@@ -608,7 +608,7 @@ def _kill_strays(marker: str, exe: str) -> None:
                 pass
 
 
-def stop(quiet: bool = False) -> dict:
+def stop(quiet: bool = False, persist: bool = True) -> dict:
     _kill_pid(RUN + "/hostapd.pid")
     _kill_pid(RUN + "/dnsmasq.pid")
     _kill_strays(RUN + "/dnsmasq.conf", DNSMASQ)
@@ -631,10 +631,14 @@ def stop(quiet: bool = False) -> dict:
         pass
     if not quiet:
         log("stopped")
-    # Operator stop is a persisted choice: do not bring it back at boot.
-    write_boot_preference(False)
-    set_boot_enabled(False)
-    return {"success": True, "enabled": False, "state": "off"}
+    # Operator stop is a persisted choice: do not bring it back at boot.  The
+    # idempotency stop inside start() passes persist=False so it never calls
+    # systemctl enable/disable on the unit that is currently starting (that
+    # self-referential systemctl call deadlocked the unit in "activating").
+    if persist:
+        write_boot_preference(False)
+        set_boot_enabled(False)
+    return {"success": True, "enabled": not persist, "state": "off"}
 
 
 def _hostapd_ctrl_socket(iface: str) -> str:
@@ -811,7 +815,7 @@ def start(ssid: str, password: str, interface: str | None = None) -> dict:
     ok, why = _phy_supports_ap(ap)
     if not ok:
         return {"success": False, "error": why, "error_code": "AP_UNSUPPORTED"}
-    stop(quiet=True)
+    stop(quiet=True, persist=False)
     # Without forwarding+dnsmasq there is no "sharing", only an AP island.
     run(["/usr/sbin/sysctl", "-qw", "net.ipv4.ip_forward=1"])
     os.makedirs(RUN, mode=0o755, exist_ok=True)
