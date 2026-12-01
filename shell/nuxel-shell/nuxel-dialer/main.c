@@ -255,16 +255,30 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
         } else {
             if (was_call && dialer->current_number)
                 dialer_log_call(dialer, dialer->current_number, "ended");
+            /* A call that just ended clears the number; a plain idle poll must
+             * NOT wipe digits the owner is entering.  The old code freed
+             * current_number and called dialer_clear() unconditionally here,
+             * so every ~3 s GetCalls refresh (while idle) erased the number
+             * the owner had typed -- the "number disappears every couple of
+             * seconds" bug that also made Clear/backspace look broken (the
+             * periodic refresh resurrected/erased their result). */
             dialer->in_call = FALSE; dialer->incoming = FALSE; dialer->call_id = 0;
             g_clear_pointer(&dialer->native_state, g_free);
             dialer_stop_duration(dialer);
             g_clear_pointer(&dialer->dtmf_digits, g_free);
-            g_free(dialer->current_number);
-            dialer->current_number = NULL;
+            if (was_call || dialer->command_pending) {
+                g_free(dialer->current_number);
+                dialer->current_number = NULL;
+            }
             if (!dialer->command_pending)
                 gtk_label_set_text(GTK_LABEL(dialer->call_status), "No active call");
             dialer_set_in_call_layout(dialer, FALSE);
-            dialer_clear(dialer);
+            /* Preserve any owner-typed number; only clear when a call truly
+             * ended or a command is in flight. */
+            if (was_call || dialer->command_pending)
+                dialer_clear(dialer);
+            else
+                dialer_refresh_display(dialer);
         }
         g_variant_unref(list);
     }
