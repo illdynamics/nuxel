@@ -367,3 +367,36 @@ multimedia route enables both amps and the owner could not disambiguate
 3. Jitter buffer too shallow (64 slots/1200 ms) -> 96 slots/1600 ms, floor 1 s.
 4. jb_find_slot(ts) duplicate check -> jb_find_slot(seq).
 5. Fixed 20 ms playout outpaces slow carrier -> adaptive play_period_ms.
+
+## UPDATE 2026-12-01 ~13:45 CET (VoLTE re-registration fix — user priority)
+
+### Root cause (confirmed): VoLTE stuck unregistered after boot/PDN flap
+The owner reported "sometimes VoLTE is unavailable / SIP doesn't re-register".
+Ground truth on live device after a normal reboot:
+
+  13:24:51 ims_state=wait-backend (early boot, before IMS PDN)
+  13:25:02 fmt_sip_tr_open (native SIP opened on a STALE/partial PDN)
+  13:25:03 ims_state=registered (200 OK on the early transport)
+  13:25:07 ims_state=idle/offline, sip_tr_close x40 (IMS PDN define->activate flap)
+  13:25:39 ims_pdn_active + ims_iface_up + fmt_sip_param (proper CID-2 bearer + 2 P-CSCF)
+  ...then NOTHING. No fmt_sip_tr_open, no SIP REGISTER, ims_state stuck wait-backend.
+  VoLTE stayed unregistered until a full radiod restart.
+
+Definitive bug (in tools/s10plus/s5000ap-05/src/radiod.c):
+  g.sip_tr_open was ONLY ever set true (in the two open functions), NEVER false.
+  sip_tr_close() closed the fds + cleared SAs but left g.sip_tr_open=true.
+  The re-open guard in sip_tr_tick() is `if (!g.sip_tr_open)`, so after the
+  boot-time PDN flap / P-CSCF failover tore down the transport, the guard was
+  permanently false and the native SIP REGISTER never re-attempted.
+
+### Fix deployed (binary c6b6d9a890ab8cc235ddcc5d44517608776240f4d6003b029956d6657f636cad)
+  sip_tr_close() now sets g.sip_tr_open=false (close mirrors open).
+  Commit df861997 on cs/telephony-audio.
+
+### Verified on-device (guarded reboot, new boot id cdcdc425)
+  After reboot the IMS PDN flapped exactly as before (registered 13:40:37 -->
+  idle/offline + sip_tr_close 13:40:41), but the fix auto-recovered:
+    13:41:13 ims_pdn_active -> fmt_sip_tr_open (re-open FIRED, previously never did)
+    13:41:14 SIP 401 -> AKA -> 200 OK -> ims_state=registered (no manual restart)
+  Held stable: CpState=ONLINE, Registered=true, no further offline/dereg.
+  VoLTE re-registration is now self-healing; no manual radiod restart required.
