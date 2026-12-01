@@ -2988,7 +2988,13 @@ static void sip_tr_tick(uint64_t now)
             }
             if (mmtel_enabled_cached)
                 g.sip_tr.cfg.mmtel_voice = true;
-            if (ims_sip_tr_registered(&g.sip_tr) && !g.volte_ready) {
+            /* Boot the voice stack once, on the first genuine registration.
+             * Do NOT use this as the re-arm path: volte_boot() short-circuits
+             * once g.volte is allocated, so it cannot re-arm volte_ready after
+             * a mid-run deregistration (the PDN-flap VoLTE-loss bug). The
+             * authoritative re-arm lives below where `reg` (transport AND
+             * security installed) is known. */
+            if (ims_sip_tr_registered(&g.sip_tr) && !g.volte) {
                 if (volte_boot()) {
                     g.sip_tr.refresh_ms = now + 50;
                 }
@@ -3067,6 +3073,18 @@ static void sip_tr_tick(uint64_t now)
                 }
             }
             bool reg=ims_sip_tr_registered(&g.sip_tr) && g.sip_sec_installed;
+            /* VoLTE re-registration fix (2/2): when authority returns to REGISTERED
+             * after a mid-run deregistration (IMS PDN flap / P-CSCF failover), the
+             * voice stack object g.volte still exists but volte_ready was cleared by
+             * the voice_stack_deregistered path. volte_boot() cannot re-arm it
+             * (it short-circuits on g.volte != NULL), so re-arm directly and
+             * re-advertise voice capability. This is the "VoLTE unavailable after
+             * SIP re-register" stuck state the owner reported. */
+            if (reg && g.volte && !g.volte_ready) {
+                cm_set_voice_capable(g.volte, true);
+                g.volte_ready = true;
+                diag("voice_stack_rearmed", NULL);
+            }
             static bool grant_logged = false;
             if(reg != (g.ims.phase==IMS_REGISTERED)) {
                 ims_service_native_registered(&g.ims,reg);
