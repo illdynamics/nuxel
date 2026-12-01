@@ -400,3 +400,62 @@ Definitive bug (in tools/s10plus/s5000ap-05/src/radiod.c):
     13:41:14 SIP 401 -> AKA -> 200 OK -> ims_state=registered (no manual restart)
   Held stable: CpState=ONLINE, Registered=true, no further offline/dereg.
   VoLTE re-registration is now self-healing; no manual radiod restart required.
+
+## UPDATE 2026-12-01 ~14:15 CET (owner: Clear/backspace + ABOX health check)
+
+### OWNER INSTRUCTION (this run)
+Double-check that the Phone Clear button and backspace work and that the typed
+number is NOT cleared after ~2 s. Also suspected: an ABOX health service that
+runs periodically may relate to the ~2 s glitch.
+
+### FINDING 1 — Dialer fix existed in HOST worktree but was NEVER DEPLOYED
+- Host canonical source shell/nuxel-shell/nuxel-dialer/main.c (sha 9fd7c0fc)
+  contained the fix (the `was_call || command_pending` guard around the idle
+  GetCalls refresh), but it was UNCOMMITTED (working-tree only) and the live
+  device still ran the OLD buggy source/code.
+- Device /work/nexus/shell/nuxel-shell/nuxel-dialer/main.c (sha 56791a0a) was
+  STALE: the idle branch did `g_free(current_number); current_number = NULL;
+  dialer_clear()` UNCONDITIONALLY on every ~2-3 s Radio1 GetCalls refresh.
+  That is exactly the owner's "number disappears every 2 s" bug, and it also
+  clobbered Clear/backspace (they work momentarily, then the refresh
+  resurrects/erases their result).
+- The fixed binary 32fead0d existed at /root/dialer-fix-v2/nuxel-dialer but was
+  stranded there; the deployed /usr/bin/nuxel-dialer was 330562b2 (different,
+  buggy).
+
+### FIX 1 (DONE — synced, rebuilt, deployed, committed)
+- Synced host main.c (9fd7c0fc) to device canonical source.
+- Reconfigured + rebuilt on-device (meson build-phonefix) -> 4940ae94 (237504 B).
+- Deployed to /usr/bin/nuxel-dialer (old binary backed up .bak-tel14).
+- Committed as feb674ec on cs/telephony-audio.
+
+### FINDING 2 — stray OnUnitInactiveSec=25s on deployed ABOX reload timer
+- Deployed /etc/systemd/system/nuxel-abox-firmware-reload.timer had a stray
+  `OnUnitInactiveSec=25s` that is NOT in the canonical source
+  (services/nuxel-s10/systemd/nuxel-abox-firmware-reload.timer has only
+  OnBootSec=20s + AccuracySec=1s).
+- Effect: systemd re-triggered nuxel-abox-firmware-reload.service every ~25 s
+  (observed 14:09:32 -> 14:09:58 -> 14:10:25 -> 14:10:50 -> 14:11:17). Each run
+  spawned a shell + touched /sys/.../calliope_version even though it exited
+  immediately ("already loaded"). This is a periodic ABOX sysfs access during
+  normal operation — exactly the class of "ABOX health service" the owner
+  suspected, though at ~25 s (not 1-2 s).
+
+### FIX 2 (DONE — device timer restored to canonical)
+- Rewrote /etc/systemd/system/nuxel-abox-firmware-reload.timer to match the
+  canonical source (removed OnUnitInactiveSec=25s). Backed up old timer.
+- daemon-reload + restart timer. Verified NEXT=-(no re-trigger), greeting=0.
+
+### OTHER SERVICES AUDITED (no 1-2 s periodicity found)
+- nuxel-audio-route-health.service: read-only health loop, HEALTH_INTERVAL=600s.
+- nuxel-abox-keepawake.service: one-shot (pins ABOX data-path blocks "on").
+- nuxel-audio-route.timer: OnUnitActiveSec=600s (10 min), defers during call.
+- nuxel-soundd: persistent pw-cat silence stream, 40ms latency, no timer pacing.
+
+### STATUS
+- Dialer Clear/backspace/number-wipe: FIXED + DEPLOYED + COMMITTED. Ready for
+  owner to verify interactively (open Phone, type digits, tap Clear, backspace,
+  wait >3 s; digits persist correctly).
+- ABOX 25 s periodic reload: ELIMINATED.
+- The actual 1-2 s audio glitch during calls remains a SEPARATE RTP/pacing
+  investigation (Round 2). Diagnostics are zeroed and ready for a live 1200 call.
