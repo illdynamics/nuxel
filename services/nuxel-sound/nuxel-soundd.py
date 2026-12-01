@@ -79,6 +79,9 @@ PROBE_CACHE_FILE = Path(os.environ.get("NUXEL_SOUND_PROBE_CACHE", "/var/lib/nuxe
 QUEUE_FILE = Path(os.environ.get("NUXEL_SOUND_QUEUE", "/var/lib/nuxel/sound/durable-queue.json"))
 SOCKET_PATH = Path(os.environ.get("NUXEL_SOUNDD_SOCKET", "/run/nuxel/soundd.sock"))
 ROUTE_STATE = Path(os.environ.get("NUXEL_AUDIO_ROUTE_STATE", "/run/nuxel-audio-route.state"))
+# Live telephony call owns the amp gates + ABOX crossbar (written by
+# nuxel-radiod audio_call.c route_apply).  Multimedia must not clobber it.
+CALL_STATE = Path("/run/nuxel-call-audio.state")
 RUNTIME = Path(os.environ.get("NUXEL_RUNTIME", "/run/nuxel"))
 PW_RUNTIME = os.environ.get("NUXEL_PW_RUNTIME", "/run/nuxel-wayland")
 WARMUP = "/usr/lib/nuxel/nuxel-audio-warmup"
@@ -598,6 +601,28 @@ class SoundPlayer:
         self._last_route_heal = 0.0
         self._start_stream()
 
+    def _call_active(self) -> bool:
+        """True when a telephony call currently owns the audio hardware.
+
+        A marker whose owner PID is gone (radiod crashed) is stale and treated
+        as inactive so multimedia can recover; a fresh owner defers repair.
+        """
+        try:
+            txt = CALL_STATE.read_text()
+        except OSError:
+            return False
+        if "active=1" not in txt:
+            return False
+        import re as _re
+        m = _re.search(r"^pid=(\d+)$", txt, _re.M)
+        if not m:
+            return True  # no owner recorded: be safe, treat as active
+        try:
+            os.kill(int(m.group(1)), 0)
+        except OSError:
+            return False
+        return True
+
     def _heal_route(self, reason: str) -> bool:
         """Re-assert the ABOX speaker route after a wedged PipeWire sink.
 
@@ -617,6 +642,12 @@ class SoundPlayer:
             return False
         self._last_route_heal = now
         if not (Path(ROUTE_APPLY).is_file() and os.access(ROUTE_APPLY, os.X_OK)):
+            return False
+        # A live call owns the hardware: re-asserting the speaker route here
+        # would re-enable the loudspeaker during receiver mode and leak private
+        # call audio.  Defer (the call route script also defers internally).
+        if self._call_active():
+            logging.info("telephony call active; deferring multimedia route repair (%s)", reason)
             return False
         logging.warning("audio route repair (%s); re-applying ABOX speaker route", reason)
         try:

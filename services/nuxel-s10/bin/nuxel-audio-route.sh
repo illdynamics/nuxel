@@ -35,6 +35,12 @@ VOLUME_INIT=/run/nuxel-audio-default-volume-applied
 STATE=/run/nuxel-audio-route.state
 READY=/run/nuxel-audio-route.ready
 HEALTH=/run/nuxel-audio-route.health
+# A live telephony call owns the CS35L41 amp gates and the ABOX crossbar.  The
+# radio daemon (nuxel-radiod) writes this marker on a confirmed route apply and
+# clears it on teardown.  Multimedia route application MUST NOT clobber an
+# active call route (that would re-enable the loudspeaker during receiver mode
+# and leak private call audio).  See audio_call.c call_audio_state_mark().
+CALL_STATE=/run/nuxel-call-audio.state
 # The sink is never suspended (50-nuxel-s10-alsa.conf), so this does not power
 # down the DAPM speaker path.  A volume of 0 is a SILENT system that still looks
 # healthy to every stream-level check.
@@ -125,6 +131,17 @@ if [ "$CHECK_ONLY" -eq 0 ]; then
 fi
 
 calliope_ready() { timeout 2 grep -aq 'MUB0' "$VERSION" 2>/dev/null; }
+
+# True when a telephony call currently owns the audio hardware.  A marker whose
+# owning PID is gone (radiod crashed) is stale and treated as inactive so the
+# multimedia route can safely recover; a fresh marker defers multimedia work.
+call_active() {
+    [ -f "$CALL_STATE" ] || return 1
+    grep -q '^active=1$' "$CALL_STATE" 2>/dev/null || return 1
+    pid=$(sed -n 's/^pid=\([0-9][0-9]*\)$/\1/p' "$CALL_STATE" 2>/dev/null | head -1)
+    [ -n "$pid" ] || return 0    # no owner recorded: treat as active (be safe)
+    kill -0 "$pid" 2>/dev/null
+}
 
 dsp_ready() {
     n=0; good=1
@@ -308,6 +325,17 @@ else
 
 rm -f "$READY" 2>/dev/null || true
 printf 'state=pending\ncard=%s\nat=%s\n' "$C" "$(date -u +%FT%TZ)" >"$STATE" 2>/dev/null || true
+
+# A live telephony call owns the amp gates + ABOX crossbar.  Defer multimedia
+# route application instead of clobbering an earpiece (receiver) route and
+# leaking private call audio onto the loudspeaker.  The call owner clears the
+# marker at hangup and the next timer/health pass applies the multimedia route.
+if call_active; then
+    say "telephony call active; deferring multimedia route application"
+    printf 'state=deferred\ncard=%s\nreason=call_active\nat=%s\n' "$C" "$(date -u +%FT%TZ)" >"$STATE" 2>/dev/null || true
+    exit 0
+fi
+
 calliope_ready || fail_state "Calliope core firmware is not MUB0"
 
 # Probe one real ABOX control before writing anything.  Early boot can leave an
@@ -484,6 +512,16 @@ fi
 rm -f "$HEALTH" 2>/dev/null || true
 while :; do
     sleep "$HEALTH_INTERVAL"
+    # A live telephony call owns the amplifier gates and the ABOX crossbar, so
+    # their state legitimately differs from the multimedia speaker baseline
+    # (e.g. receiver-only enables the left amp and gates the right).  Do NOT
+    # treat that as drift and do NOT repair it: re-asserting the speaker route
+    # mid-call would leak private audio onto the loudspeaker.  The next pass
+    # after hangup sees the marker cleared and resumes normal health checks.
+    if call_active; then
+        say "telephony call active; deferring multimedia health repair"
+        continue
+    fi
     reason=
     calliope_ready || reason="calliope not MUB0"
     [ -z "$reason" ] && { dsp_ready || reason="DSP1 not running"; }

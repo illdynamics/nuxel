@@ -92,6 +92,12 @@ static const char *const IFACE_XML =
     "    <method name='StartCallRecording'><arg name='ok' type='b' direction='out'/></method>"
     "    <method name='StopCallRecording'><arg name='path' type='s' direction='out'/></method>"
     "    <method name='GetCallRecording'><arg name='recording' type='b' direction='out'/></method>"
+    "    <method name='AcceptanceBegin'><arg name='round' type='u' direction='in'/>"
+    "      <arg name='call_id' type='u' direction='in'/>"
+    "      <arg name='route' type='s' direction='in'/>"
+    "      <arg name='candidate' type='s' direction='in'/>"
+    "      <arg name='ok' type='b' direction='out'/></method>"
+    "    <method name='AcceptanceEnd'><arg name='ok' type='b' direction='out'/></method>"
     "    <property name='CpState' type='s' access='read'/>"
     "    <property name='DaemonState' type='s' access='read'/>"
     "    <property name='DevicePresent' type='b' access='read'/>"
@@ -130,6 +136,7 @@ static const char *const CONTROL_METHODS[] = {
     "Dial", "AnswerCall", "HangupCall", "RejectCall", "SetMute", "SetAudioRoute",
     "HoldCall", "ResumeCall", "SendDtmf",
     "StartCallRecording", "StopCallRecording", "GetCallRecording",
+    "AcceptanceBegin", "AcceptanceEnd",
     NULL,
 };
 
@@ -175,7 +182,8 @@ method_is_sensitive(const char *method)
 {
     return !strcmp(method, "SendSms") || !strcmp(method, "ResolveSms") ||
            !strcmp(method, "Dial") || !strcmp(method, "HangupCall") ||
-           !strcmp(method, "AnswerCall");
+           !strcmp(method, "AnswerCall") ||
+           !strcmp(method, "AcceptanceBegin") || !strcmp(method, "AcceptanceEnd");
 }
 
 /* Allowed caller identities (EUID).  This is the real kernel-verified bus

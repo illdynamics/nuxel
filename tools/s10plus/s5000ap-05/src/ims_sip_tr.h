@@ -180,21 +180,6 @@ struct ims_sip_tr {
     /* Consecutive fresh-retries forced by an unusable challenge; bounded so a
      * P-CSCF that always returns degenerate SPIs cannot loop the FSM. */
     uint8_t unusable_retries;
-    /* Diagnostics: late/duplicate 401 for an already-completed registration
-     * transaction, dropped instead of orphaning the confirmed registration. */
-    uint16_t stale_401_dropped;
-    /* The last 401 challenge accepted for a REGISTER transaction (verbatim),
-     * used to recognise its late/duplicate retransmissions. Carries across a
-     * self re-open (same transport epoch). */
-    unsigned char last_401[IMS_SIP_TR_MAX_REPLY];
-    uint16_t last_401_len;
-    /* Call-ID of the registration transaction whose 200 was processed. Every
-     * 401 for that same registration-acquisition Call-ID is either a
-     * retransmission/duplicate or a stale branch of a transaction already
-     * completed; it must never re-open or orphan the confirmed registration
-     * (D-REG-4). A fresh registration (new epoch) mints a new Call-ID. */
-    char last_401_call_id[64];
-    char last_401_cseq[48];
     uint32_t cseq, nonce_count;
     char call_id[64];
     uint64_t now_ms, refresh_ms;
@@ -213,6 +198,18 @@ struct ims_sip_tr {
     /* Authenticated REGISTER for a refresh is in flight; its reply is still
      * correlated to a REGISTER transaction while REGISTERED remains true. */
     bool refreshing;
+    /* D-REG-4 (RFC 6026): a 401/407 that arrives for an ALREADY-ANSWERED
+     * REGISTER transaction while in REGISTERED (the P-CSCF's retransmission
+     * of its challenge within the RFC 3261 17.1.2.2 timer window) must NOT
+     * start a re-authentication. That path silently cleared refresh_ms in
+     * tick(REGISTERED) before dispatching, so the binding was never renewed.
+     * A genuine challenge to the in-flight refresh carries CSeq+1 and is
+     * still honoured. */
+    uint32_t last_completed_cseq;
+    uint64_t late_challenge_ignored;
+    /* A 401/407 for the OPEN transaction arrived while REGISTERED, before
+     * tick() dispatched the refresh: adopt it without losing the grant. */
+    bool refresh_due;
     /* Set when the USIM AKA for the CURRENT challenge was accepted; a re-open
      * must then send the established protected REGISTER, not a new initial. */
     bool auth_ready;

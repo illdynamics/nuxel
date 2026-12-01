@@ -22,6 +22,7 @@
 #define SREG_REFRESH_MS   3600000u   /* > 600s Registration expiry: refresh well inside */
 #define SREG_ATTEMPT_LIMIT 4u
 #define SREG_RETRY_MS      8000u
+#define SREG_FAILED_RETRY_MS 30000u
 
 /* ---- helper: explicit wipe of secret material ---- */
 static void wipe(void *p, size_t n)
@@ -70,6 +71,7 @@ bool ims_sip_tr_open(struct ims_sip_tr *t, const struct ims_sip_tr_cfg *cfg,
     char call_id_carry[64];
     uint32_t cseq_carry = sself ? prev->cseq : 0;
     if (sself) memcpy(call_id_carry, prev->call_id, sizeof call_id_carry);
+    uint32_t completed_cseq_carry = sself ? prev->last_completed_cseq : 0;
     char realm_carry[sizeof t->realm], nonce_carry[sizeof t->nonce],
          qop_carry[sizeof t->qop], alg_carry[sizeof t->alg],
          cnonce_carry[sizeof t->cnonce], res_carry[sizeof t->res_b64],
@@ -124,6 +126,9 @@ bool ims_sip_tr_open(struct ims_sip_tr *t, const struct ims_sip_tr_cfg *cfg,
     if (sself && call_id_carry[0]) {
         memcpy(t->call_id, call_id_carry, sizeof t->call_id);
         t->cseq = cseq_carry;
+        /* Same transaction identity across the re-open: the CSeq floor that
+         * rejects a retransmitted 401 remains valid. */
+        t->last_completed_cseq = completed_cseq_carry;
     } else {
         uint8_t random[16];
         if(getentropy(random,sizeof random)) return false;
@@ -496,6 +501,8 @@ static bool sip_tr_restart_fresh(struct ims_sip_tr *t)
     t->sec_server[0] = 0;
     t->sec_challenge_unusable = false;
     t->auth_ready = false;
+    t->last_completed_cseq = 0;   /* new Call-ID: new transaction identity */
+    t->refresh_due = false;
     wipe(t->res_b64, sizeof t->res_b64);
     /* A fresh initial REGISTER re-challenges; the SA installer is never
      * invoked because the FSM only reaches CHALLENGED with a usable offer. */
@@ -535,6 +542,9 @@ enum ims_sip_tr_phase ims_sip_tr_retry_now(struct ims_sip_tr *t)
 }
 
 /* ---- response line + header parsing (bounded) ---- */
+static const uint8_t *header(const uint8_t *msg, size_t len, const char *name,
+                             size_t *vlen);
+
 static int sip_status(const uint8_t *msg, size_t len)
 {
     /* "SIP/2.0 <code> <reason>\r\n" */
@@ -580,6 +590,27 @@ static const uint8_t *header(const uint8_t *msg, size_t len, const char *name,
         p = le + 1;
     }
     return NULL;
+}
+
+/* CSeq sequence number (0 when absent/non-numeric). D-REG-4 uses this to tell
+ * the P-CSCF's retransmitted challenge for a completed REGISTER apart from a
+ * genuine challenge to the refresh in flight. */
+static uint32_t sip_cseq_num(const uint8_t *msg, size_t len)
+{
+    size_t vl = 0;
+    const uint8_t *v = header(msg, len, "CSeq", &vl);
+    if (!v) return 0;
+    size_t i = 0;
+    while (i < vl && (v[i] == ' ' || v[i] == '\t')) i++;
+    if (i >= vl || v[i] < '0' || v[i] > '9') return 0;
+    uint32_t n = 0;
+    for (; i < vl && v[i] >= '0' && v[i] <= '9'; i++) {
+        if (n > 100000000u) return 0;
+        n = n * 10u + (uint32_t)(v[i] - '0');
+    }
+    /* The value is "<n> <METHOD>"; anything else is not a CSeq. */
+    if (i < vl && v[i] != ' ' && v[i] != '\t') return 0;
+    return n;
 }
 
 static bool nonce_and_realm(struct ims_sip_tr *t, const uint8_t *msg, size_t len)
@@ -731,110 +762,23 @@ void ims_sip_tr_auth_timeout(struct ims_sip_tr *t, uint64_t now_ms)
     t->phase = IMS_SIP_TR_FAILED;
 }
 
-/* D-REG-4: is this 401 a challenge for the registration-acquisition Call-ID
- * whose 200 we have already processed? The initial 401 is answered by the
- * authenticated REGISTER (same Call-ID, CSeq+1); the 200 completes that
- * registration. ANY 401 carrying that Call-ID (replayed, duplicate, stale
- * branch, or an over-eager re-challenge) must not re-open the registration.
- * A genuine refresh uses the SAME Call-ID but is only accepted while the FSM
- * is REFRESH_SENT (a transaction WE started and are awaiting). At REGISTERED
- * an unsolicited 401 is by definition not a response to anything in flight. */
-static bool stale_registration_challenge(const struct ims_sip_tr *t,
-                                         const uint8_t *msg, size_t len)
-{
-    if (!t->last_401_call_id[0]) return false;
-    char cid[64] = {0};
-    if (!ims_sip_header(msg, len, "Call-ID", cid, sizeof cid)) return false;
-    return strcmp(cid, t->last_401_call_id) == 0;
-}
-
 void ims_sip_tr_feed(struct ims_sip_tr *t, const uint8_t *msg, size_t len)
 {
-    if (!t || !msg || len == 0) return;
+    if (!t || !msg || len == 0 || len > IMS_SIP_TR_MAX_REPLY) return;
     int code = sip_status(msg, len);
-    if (code == 0) return;
-    /* D-REG-4: a byte-identical duplicate of the FINAL 401 that answered a
-     * registration we already hold (REGISTERED) is an old retransmission from
-     * before the 200 completed the transaction. Dropping it is mandatory: in
-     * production this 401 sits queued behind the 200, the next tick sends a
-     * new REGISTER (overwriting reg_request), and the drain would otherwise
-     * reprocess it as a fresh challenge (new branch, refresh_ms=0) -> the
-     * confirmed registration was orphaned and silently lapsed at grant
-     * expiry. A byte-identical REGISTER re-auth challenge cannot occur: every
-     * genuine challenge answers a NEW transaction (different branch). */
-    if (getenv("NUXEL_TR_DBG") && code == 401) {
-        char c1[128]={0},c2[128]={0};
-        ims_sip_header(t->last_401,t->last_401_len,"CSeq",c1,sizeof c1);
-        ims_sip_header(msg,len,"CSeq",c2,sizeof c2);
-        fprintf(stderr,"ENTER ph=%d l401=%u same_last=%d L=[%s] M=[%s]\n",(int)t->phase,(unsigned)t->last_401_len,
-            t->last_401_len?(int)ims_sip_same_transaction(t->last_401,t->last_401_len,msg,len):-1,c1,c2);
-    }
-    if ((code == 401 || code == 407) && t->phase == IMS_SIP_TR_REGISTERED &&
-        stale_registration_challenge(t, msg, len)) {
-        /* Same Call-ID/CSeq/Via-branch as the challenge that was answered by
-         * the 200 we hold: an old retransmission, not a new challenge. The
-         * 200 had already completed it, so it MUST NOT be reprocessed. */
-        t->stale_401_dropped++;
-        return;
-    }
-    /* Retain the challenge header block verbatim (bounded to end-of-headers)
-     * so its duplicate can be recognised later. Done before the size guard:
-     * a challenge carrying a long unprotected Authentication-Info or padding
-     * tail can exceed MAX_REPLY while its header block still fits. */
-    if ((code == 401 || code == 407) &&
-        (t->phase == IMS_SIP_TR_REGISTER_SENT ||
-         t->phase == IMS_SIP_TR_SECURE_REGISTER_SENT ||
-         t->phase == IMS_SIP_TR_AUTH_SENT ||
-         t->phase == IMS_SIP_TR_REFRESH_SENT)) {
-        size_t keep = len;
-        for (size_t i = 0; i + 4 <= len; i++) {
-            if (msg[i] == '\r' && msg[i+1] == '\n' &&
-                msg[i+2] == '\r' && msg[i+3] == '\n') {
-                keep = i + 4;
-                break;
-            }
-        }
-        if (keep <= sizeof t->last_401) {
-            memcpy(t->last_401, msg, keep);
-            t->last_401_len = (uint16_t)keep;
-            (void)ims_sip_header(t->reg_request, t->reg_request_len, "Call-ID",
-                                 t->last_401_call_id, sizeof t->last_401_call_id);
-            (void)ims_sip_header(t->reg_request, t->reg_request_len, "CSeq",
-                                 t->last_401_cseq, sizeof t->last_401_cseq);
-        } else {
-            t->last_401_len = 0;
-        }
-    }
-    if (len > IMS_SIP_TR_MAX_REPLY) return;
-    bool same = ims_sip_same_transaction(t->reg_request,t->reg_request_len,msg,len);
-    if (!same) {
-        /* D-REG-4 (live drain-order defect): replies are read a tick later.
-         * When sip_tr_recv() drains after the tick has already sent the next
-         * period's REGISTER, a 401 that answered the COMPLETED (200-processed)
-         * challenge carries a stale branch/CSeq and no longer matches
-         * reg_request. Reprocessing it set REFRESH_SENT + refresh_ms=0 and
-         * orphaned the confirmed registration (next refresh from IDLE was
-         * never restarted -> silent lapse at grant expiry). It matches the
-         * retained challenge transaction, so it is the same 401 replay the
-         * REGISTERED-only guard above handles. */
-        if ((code == 401 || code == 407) &&
-            t->phase == IMS_SIP_TR_REGISTERED &&
-            stale_registration_challenge(t, msg, len)) {
-            t->stale_401_dropped++;
+    if (code == 0 || !ims_sip_same_transaction(t->reg_request,t->reg_request_len,msg,len)) return;
+    /* D-REG-4: a challenge can only be honoured for a genuinely outstanding
+     * REGISTER. In REGISTERED the only valid challenge is one for the
+     * upcoming refresh (CSeq+1 on the current Call-ID); the P-CSCF's
+     * retransmission of the old 401 for the completed transaction (CSeq <=
+     * last_completed_cseq) is stale and MUST NOT trigger re-authentication. */
+    if ((code == 401 || code == 407) && t->phase == IMS_SIP_TR_REGISTERED) {
+        uint32_t c = sip_cseq_num(msg, len);
+        if (t->last_completed_cseq && c && c <= t->last_completed_cseq) {
+            t->late_challenge_ignored++;
             return;
         }
-        /* D-REG-5: an unmatched 401 is a challenge to a transaction this FSM
-         * does not own (already answered, or an SMS MESSAGE). Ignoring it is
-         * correct and safe. */
-        return;
-    }
-    /* D-REG-4 matched-path guard: a replayed 401 for the challenge this
-     * transaction already completed (200 processed) must never re-open the
-     * registration; REGISTERED (and a granted refresh) is final for it. */
-    if (t->phase == IMS_SIP_TR_REGISTERED &&
-        (code == 401 || code == 407) && stale_registration_challenge(t, msg, len)) {
-        t->stale_401_dropped++;
-        return;
+        t->refresh_due = true;
     }
     switch (t->phase) {
     case IMS_SIP_TR_REGISTER_SENT:
@@ -901,6 +845,10 @@ void ims_sip_tr_feed(struct ims_sip_tr *t, const uint8_t *msg, size_t len)
             t->refreshing = false;
             t->retry_waits = 0;
             t->next_action_ms = 0;
+            t->refresh_due = false;
+            /* D-REG-4: the transaction is complete; its CSeq is the floor
+             * for rejecting a retransmitted challenge for the same binding. */
+            t->last_completed_cseq = t->cseq;
             if (t->_public_impu[0])
                 snprintf(t->_assoc_impu,sizeof t->_assoc_impu,"%s",t->_public_impu);
         } else if (code == 480 || code == 503) {
@@ -1147,6 +1095,18 @@ enum ims_sip_tr_phase ims_sip_tr_tick(struct ims_sip_tr *t, uint64_t now_ms, boo
         }
         break;
     case IMS_SIP_TR_REGISTERED:
+        /* D-REG-4: a genuine challenge for the OPEN registration transaction
+         * arrived (auth re-required). feed() kept us in REGISTERED, so
+         * refresh_ms was NOT cleared; adopt the challenged refresh. */
+        if (t->refresh_due) {
+            t->refresh_due = false;
+            if (!send_register(t,true)) { t->phase=IMS_SIP_TR_FAILED; break; }
+            t->phase=IMS_SIP_TR_REFRESH_SENT;
+            t->refreshing=true;
+            t->deadline_ms=now_ms+SREG_TIMEOUT_MS;
+            t->attempt=0;
+            break;
+        }
         /* Long-lived: renew BEFORE the network-granted lifetime elapses
          * (refresh_ms is 80% of it). A renewal is a REGISTER for the same
          * binding; it is NOT a deregistration and MUST NOT clear REGISTERED
@@ -1160,6 +1120,33 @@ enum ims_sip_tr_phase ims_sip_tr_tick(struct ims_sip_tr *t, uint64_t now_ms, boo
             t->refreshing=true;
             t->deadline_ms=now_ms+SREG_TIMEOUT_MS;
             t->attempt=0;
+        }
+        break;
+    case IMS_SIP_TR_FAILED:
+        /* A FAILED registration is NOT terminal: a transient 401/403/timeout,
+         * a bad IPsec challenge, or an exhausted attempt budget must not wedge
+         * the handset off the IMS until reboot.  After a bounded backoff,
+         * reset the attempt counter and re-initiate a fresh REGISTER.  The
+         * absolute hold (next_action_ms) is still honoured so a registrar
+         * Retry-After can never be bypassed. */
+        if (!t->deadline_ms) t->deadline_ms = now_ms + SREG_FAILED_RETRY_MS;
+        if (now_ms >= t->deadline_ms) {
+            /* Carry-over absolute hold beats the local backoff. */
+            uint64_t when = t->next_action_ms > now_ms ? t->next_action_ms : now_ms;
+            if (now_ms < when) { t->deadline_ms = when; break; }
+            t->deadline_ms = 0;
+            t->attempt = 0;
+            if (t->retry_waits < 8u) t->retry_waits = 0;
+            /* Wipe any stale challenge/RES so a fresh initial REGISTER starts
+             * a clean, correlated AKA. */
+            wipe(t->res_b64, sizeof t->res_b64);
+            t->auth_deadline_ms = 0;
+            t->auth_ready = false;
+            t->auth_ready_reopened = false;
+            t->refresh_due = false;
+            t->refreshing = false;
+            t->phase = IMS_SIP_TR_IDLE;
+            /* Fall through to IDLE handling on the next tick (or proceed now). */
         }
         break;
     default:
