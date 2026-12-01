@@ -26,7 +26,13 @@ Added **"Tone on speaker"** toggle in the Phone app: ring/ringback/call-waiting 
 ## Not done / open
 
 - Offline no-answer tone: not added (carrier usually sends in-band busy/announcements once the call is cut; keep honest if not verified live).
-- Call waiting voice path: the offered leg is presented and can be answered, but switching the active media leg to the newly answered call when an older call is still ACTIVE is not verified live.
+- Call waiting voice path: the offered leg is presented; the Phone app shows an explicit
+  **"Answer waiting"** button in the in-call row (AnswerCall targets the offered leg; the running
+  call stays up).  Switching the live media leg to the newly answered call while an older call is
+  still ACTIVE is not verified on-air yet.
+- GetCalls now picks the leg the UI acts on by state rank (active/held → outgoing in-progress →
+  offered) instead of blindly the first entry, so Speaker/Mute/Hangup follow the connected call and
+  the status no longer flips between "incoming" and "active".
 
 ## Incoming calls while the Phone app is closed (added same round)
 

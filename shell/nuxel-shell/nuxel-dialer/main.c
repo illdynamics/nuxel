@@ -46,7 +46,9 @@ typedef struct {
     GtkWidget *keypad_button;      /* in-call DTMF keypad toggle */
     GtkWidget *record_button;      /* in-call Record / Stop recording toggle */
     GtkWidget *tone_speaker_button;/* call tones (ring/ringback/waiting) on speaker */
+    GtkWidget *answer_offer_button;/* "Answer waiting call" in-call (which call) */
     gboolean tone_sync;            /* programmatic tone-button sync */
+    gboolean offer_answered;       /* "Answer waiting" accepted; don't repeat */
     GtkWidget *in_call_keypad;     /* 3x4 DTMF pad shown over the call UI */
     GtkWidget *in_call_digits;     /* digits sent during the call */
     GtkWidget *duration_label;     /* live mm:ss call duration in-call */
@@ -103,6 +105,7 @@ static void on_speaker_toggled(GtkToggleButton *b, gpointer user);
 static void on_keypad_toggled(GtkToggleButton *b, gpointer user);
 static void on_record_toggled(GtkToggleButton *b, gpointer user);
 static void on_tone_speaker_toggled(GtkToggleButton *b, gpointer user);
+static void on_answer_offer(GtkButton *b, gpointer user);
 static void dialer_send_tone_route(NuxelDialer *dialer, const char *route);
 static gboolean dialer_duration_tick(gpointer user);
 static void dialer_stop_duration(NuxelDialer *dialer);
@@ -240,7 +243,23 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
         gboolean was_call = dialer->in_call;
         if (g_variant_n_children(list)) {
             guint id; const char *state, *number; gboolean incoming;
-            g_variant_get_child(list, 0, "(u&s&sb)", &id, &state, &number, &incoming);
+            /* Pick the leg the call controls act on: a connected call first
+             * (so answering a waiting call no longer hijacks the running
+             * one), then an outgoing call in progress, then an offered call.
+             * The first entry used to win blindly, and the offered leg could
+             * even insert itself, so Speaker acted on the wrong call and the
+             * status flipped between "incoming" and "active". */
+            int pick = 0, pick_rank = -1;
+            for (gsize k = 0; k < g_variant_n_children(list); k++) {
+                guint kid; const char *ks, *kn; gboolean kin;
+                g_variant_get_child(list, k, "(u&s&sb)", &kid, &ks, &kn, &kin);
+                int rank = (!strcmp(ks, "active") || !strcmp(ks, "held")) ? 3
+                         : (!strcmp(ks, "dialing") || !strcmp(ks, "proceeding") ||
+                            !strcmp(ks, "ringing") || !strcmp(ks, "connecting")) ? 2
+                         : (!strcmp(ks, "incoming") || !strcmp(ks, "waiting")) ? 1 : 0;
+                if (rank > pick_rank) { pick = (int)k; pick_rank = rank; }
+            }
+            g_variant_get_child(list, (gsize)pick, "(u&s&sb)", &id, &state, &number, &incoming);
             dialer->in_call = TRUE;
             dialer->incoming = !strcmp(state, "incoming") || !strcmp(state, "waiting");
             if (dialer->call_id != id || g_strcmp0(dialer->native_state, state)) {
@@ -260,9 +279,25 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
             gtk_label_set_text(GTK_LABEL(dialer->call_status), state);
             dialer_set_in_call_layout(dialer, TRUE);
             dialer_refresh_audio_controls(dialer);
+            if (dialer->answer_offer_button) {
+                /* An offered leg exists next to a different, connected/out
+                 * leg: that is the call-waiting case the button is for. */
+                gboolean have_offer = FALSE, have_other = FALSE;
+                for (gsize k = 0; k < g_variant_n_children(list); k++) {
+                    guint kid; const char *ks, *kn; gboolean kin;
+                    g_variant_get_child(list, k, "(u&s&sb)", &kid, &ks, &kn, &kin);
+                    if (!strcmp(ks, "incoming") || !strcmp(ks, "waiting")) have_offer = TRUE;
+                    else if (kid != id) have_other = TRUE;
+                }
+                gtk_widget_set_visible(dialer->answer_offer_button,
+                                       have_offer && have_other && !dialer->offer_answered);
+            }
         } else {
             if (was_call && dialer->current_number)
                 dialer_log_call(dialer, dialer->current_number, "ended");
+            dialer->offer_answered = FALSE;
+            if (dialer->answer_offer_button)
+                gtk_widget_set_visible(dialer->answer_offer_button, FALSE);
             /* A call that just ended clears the number; a plain idle poll must
              * NOT wipe digits the owner is entering.  The old code freed
              * current_number and called dialer_clear() unconditionally here,
@@ -589,6 +624,22 @@ dialer_send_route(NuxelDialer *dialer, const char *route)
  * audio plane, i.e. on the same sink as the call.  The owner's "Tone on
  * speaker" choice re-routes that sink while a call is accepted; the next call
  * then starts on the chosen route. */
+static void
+on_answer_offer(GtkButton *b, gpointer user)
+{
+    (void)b;
+    NuxelDialer *dialer = user;
+    if (!dialer) return;
+    if (!nuxel_radio_available(&dialer->radio)) return;
+    /* AnswerCall in radiod picks the offered leg; the running call stays up
+     * until the owner ends it, so the speaker toggle keeps acting on it.
+     * Hide the button for this offer so a refresh cannot re-present it. */
+    dialer->offer_answered = TRUE;
+    if (dialer->answer_offer_button)
+        gtk_widget_set_visible(dialer->answer_offer_button, FALSE);
+    native_command(dialer, "AnswerCall", NULL, "call:initiate");
+}
+
 static void
 dialer_send_tone_route(NuxelDialer *dialer, const char *route)
 {
@@ -1243,6 +1294,15 @@ build_dialer_page(NuxelDialer *dialer)
     gtk_widget_set_tooltip_text(dialer->record_button, "Record both call sides to a WAV file");
     g_signal_connect(dialer->record_button, "toggled", G_CALLBACK(on_record_toggled), dialer);
     gtk_box_append(GTK_BOX(dialer->in_call_box), dialer->record_button);
+    /* Which call the call controls act on.  Answering no longer silently
+     * jumps to the newest (offered) leg: the owner picks the waiting call. */
+    dialer->answer_offer_button = gtk_button_new_with_label("Answer waiting");
+    gtk_widget_add_css_class(dialer->answer_offer_button, "nuxel-action");
+    gtk_widget_set_tooltip_text(dialer->answer_offer_button,
+                                "Accept the call that is waiting while this call is up");
+    g_signal_connect(dialer->answer_offer_button, "clicked", G_CALLBACK(on_answer_offer), dialer);
+    gtk_box_append(GTK_BOX(dialer->in_call_box), dialer->answer_offer_button);
+    gtk_widget_set_visible(dialer->answer_offer_button, FALSE);
     gtk_widget_set_visible(dialer->in_call_box, FALSE);
 
     /* Tone speaker: the ring/ringback/call-waiting tones play on the call
