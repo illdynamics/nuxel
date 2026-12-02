@@ -48,6 +48,10 @@ ALLOWED_PREFIXES = (
     # v0.8.5: the firewall rulesets + unit.  /etc/nftables contains only
     # declarative rules (no block device path; the tool refuses those).
     "/etc/nftables/",
+    # v0.8.5: kernel tethering sysctls are declarative parameter files (no
+    # block device, firmware or modem write); the payload ships
+    # configs/nuxel/sysctl/90-nuxel-tether.conf here.
+    "/etc/sysctl.d/",
     "/etc/profile.d/",
     "/etc/xrdp/",
     "/etc/pam.d/",

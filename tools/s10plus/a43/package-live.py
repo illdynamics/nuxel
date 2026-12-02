@@ -46,6 +46,14 @@ for base in ('pwa/nuxel-home', 'pwa/nuxel-apps/settings',
         if '__pycache__' in path.parts or '.pytest_cache' in path.parts:
             continue
         items.add(path.relative_to(root).as_posix())
+# Quick Settings artwork referenced by nuxel-home at
+# /assets/nuxel-quicksettings-icon-pack/<name>.(png|svg).  They were absent from
+# the payload, so a live deploy updated qs.js/css but left the old blue/green
+# PNG glyphs on disk.  Ship the whole pack so the monochrome SVG tile icons
+# (BT tether / USB tether / Hotspot colour parity) reach the device.
+for _icon in (root / 'assets/nuxel-quicksettings-icon-pack').rglob('*'):
+    if _icon.is_file() and not _icon.is_symlink():
+        items.add(_icon.relative_to(root).as_posix())
 items.update({
     'assets/nuxel-penguru-squad.png',
     'services/nuxel-bridge/src/penguru_api.py',

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Wi-Fi hotspot: arcs above a centre dot.  Monochrome so the Quick
+       Settings tile can apply the shared theme-accent/muted colour contract
+       (matching every other QS glyph); the blue/green/white treatment belongs
+       only to the top status-bar icons. -->
+  <path d="M2.5 8.5a15 15 0 0 1 19 0"/>
+  <path d="M5.5 12a10.5 10.5 0 0 1 13 0"/>
+  <path d="M8.7 15.4a6 6 0 0 1 6.6 0"/>
+  <circle cx="12" cy="19" r="1.4" fill="#ffffff" stroke="none"/>
+</svg>
