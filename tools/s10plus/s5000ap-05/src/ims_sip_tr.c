@@ -22,6 +22,7 @@
 #define SREG_REFRESH_MS   3600000u   /* > 600s Registration expiry: refresh well inside */
 #define SREG_ATTEMPT_LIMIT 4u
 #define SREG_RETRY_MS      8000u
+#define SREG_FAILED_RETRY_MS 30000u
 
 /* ---- helper: explicit wipe of secret material ---- */
 static void wipe(void *p, size_t n)
@@ -515,20 +516,8 @@ static bool sip_tr_restart_fresh(struct ims_sip_tr *t)
 bool ims_sip_tr_start(struct ims_sip_tr *t)
 {
     if (!t || t->phase != IMS_SIP_TR_IDLE) return false;
-    /* A carried-over hold must still be respected: never send early.  It is an
-     * ABSOLUTE monotonic deadline, so once it has elapsed the hold is cleared
-     * here exactly as ims_sip_tr_tick() does; otherwise a hold carried into an
-     * IDLE transport (radiod's re-open path with prev==&t after the bearer
-     * returned) would refuse every REGISTER forever because only the tick
-     * (which - having failed to start - never advances the phase) cleared it. */
-    if (t->next_action_ms) {
-        if (t->now_ms && t->now_ms >= t->next_action_ms) {
-            t->next_action_ms = 0;
-            t->retry_waits = 0;
-        } else {
-            return false;
-        }
-    }
+    /* A carried-over hold must still be respected: never send early. */
+    if (t->next_action_ms) return false;
     if (!send_register(t, false)) return false;
     t->phase = (t->cfg.security_first && t->cfg.sec_offer && *t->cfg.sec_offer)
                    ? IMS_SIP_TR_SECURE_REGISTER_SENT : IMS_SIP_TR_REGISTER_SENT;
@@ -1024,11 +1013,7 @@ enum ims_sip_tr_phase ims_sip_tr_tick(struct ims_sip_tr *t, uint64_t now_ms, boo
      * deadline below, which also carries the retry counter. */
     if (t->next_action_ms && t->phase != IMS_SIP_TR_RETRY_WAIT) {
         if (now_ms < t->next_action_ms) return t->phase;
-        /* Hold elapsed: a fresh REGISTER is permitted.  Clear the retry
-         * counter too, so a transport that was already at the retry budget
-         * gets a genuine attempt instead of failing closed immediately. */
-        t->next_action_ms = 0;
-        t->retry_waits = 0;
+        t->next_action_ms = 0;   /* hold elapsed: a fresh REGISTER is permitted */
     }
     switch (t->phase) {
     case IMS_SIP_TR_IDLE:
@@ -1135,6 +1120,33 @@ enum ims_sip_tr_phase ims_sip_tr_tick(struct ims_sip_tr *t, uint64_t now_ms, boo
             t->refreshing=true;
             t->deadline_ms=now_ms+SREG_TIMEOUT_MS;
             t->attempt=0;
+        }
+        break;
+    case IMS_SIP_TR_FAILED:
+        /* A FAILED registration is NOT terminal: a transient 401/403/timeout,
+         * a bad IPsec challenge, or an exhausted attempt budget must not wedge
+         * the handset off the IMS until reboot.  After a bounded backoff,
+         * reset the attempt counter and re-initiate a fresh REGISTER.  The
+         * absolute hold (next_action_ms) is still honoured so a registrar
+         * Retry-After can never be bypassed. */
+        if (!t->deadline_ms) t->deadline_ms = now_ms + SREG_FAILED_RETRY_MS;
+        if (now_ms >= t->deadline_ms) {
+            /* Carry-over absolute hold beats the local backoff. */
+            uint64_t when = t->next_action_ms > now_ms ? t->next_action_ms : now_ms;
+            if (now_ms < when) { t->deadline_ms = when; break; }
+            t->deadline_ms = 0;
+            t->attempt = 0;
+            if (t->retry_waits < 8u) t->retry_waits = 0;
+            /* Wipe any stale challenge/RES so a fresh initial REGISTER starts
+             * a clean, correlated AKA. */
+            wipe(t->res_b64, sizeof t->res_b64);
+            t->auth_deadline_ms = 0;
+            t->auth_ready = false;
+            t->auth_ready_reopened = false;
+            t->refresh_due = false;
+            t->refreshing = false;
+            t->phase = IMS_SIP_TR_IDLE;
+            /* Fall through to IDLE handling on the next tick (or proceed now). */
         }
         break;
     default:

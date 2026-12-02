@@ -56,6 +56,11 @@ struct rtp_media {
     uint64_t rtcp_deadline_ms;
     uint64_t last_rx_ms;
 
+    /* RTCP plane (see rtp_media_set_rtcp) */
+    int      rtcp_fd;
+    uint16_t local_rtcp_port;
+    uint16_t remote_rtcp_port;
+
     /* jitter buffer: playout cursor */
     struct jb_slot jb[RTP_JITTER_SLOTS];
     uint32_t play_seq;
@@ -65,6 +70,17 @@ struct rtp_media {
     uint32_t jb_start_ms;
     uint32_t playout_target_ms;
     unsigned jb_count;
+    /* Adaptive playout (smoothness): the lock target grows when the carrier's
+     * burst pattern starves a previously locked playout, and shrinks back to
+     * the floor during a stable stretch.  Monotonic seconds of the last lock. */
+    uint32_t target_lock_ms;
+    unsigned target_stable_ms;
+    /* PLC: last decoded PCM (160/320 samples) to repeat on an underrun so a
+     * missing frame is concealed as a sustained tone instead of a hard digital
+     * silence gap (the audible "stutter" the owner hears on the downlink). */
+    int16_t  plc_pcm[AMR_WB_SAMPLES];
+    unsigned plc_samples;
+    bool     plc_valid;
 
     uint32_t rx_packets_prev, rx_lost_est;
     unsigned frames_per_pkt;       /* AMR redundancy (we send 1) */
@@ -80,6 +96,26 @@ struct rtp_media {
     uint32_t last_rcv_ts;
     uint64_t last_rcv_ms;
     int64_t  jitter_units;
+    /* Adaptive playout pacing (Round 2): the carrier's RTP timestamp clock can
+     * run slower than the local CLOCK_MONOTONIC wall clock (measured ~45 of the
+     * nominal 50 ptime frames/s). Playing one slot every fixed 20 ms of wall
+     * clock then drains the jitter buffer to zero mid-call -- the periodic
+     * "glitch then gap".  Track the observed RTP-timestamp rate and lengthen
+     * the playout period to match it so the buffer stays centred. */
+    uint32_t rate_last_ts;      /* RTP timestamp of the previous arrival */
+    uint32_t rate_last_ms;      /* wall-clock ms of the previous arrival */
+    uint32_t play_period_ms;    /* measured playout period (default RTP_PTIME_MS) */
+    /* ---- audio-smoothness instrumentation (Round 2/3) -------------------
+     * Low-overhead counters that make the periodic glitch measurable instead
+     * of guessed: buffer occupancy at playout, late arrivals (a slot that was
+     * already concealed before its packet showed up), clock re-bases, and the
+     * longest run of consecutive PLC frames. */
+    unsigned jb_occupancy_min, jb_occupancy_max;
+    uint64_t jb_late_packets;      /* arrived after its playout slot passed */
+    uint64_t jb_rebases;           /* playout clock re-based (buffer starved) */
+    unsigned plc_run;              /* current consecutive PLC frames */
+    unsigned plc_run_max;          /* longest consecutive PLC run in the call */
+
 };
 
 static void jb_reset(struct rtp_media *s);
@@ -161,11 +197,22 @@ struct rtp_media *rtp_media_open(const struct rtp_media_ops *ops,
     s->seq = (uint16_t)(now_random_u32() & 0xffff);
     s->ts = now_random_u32();
     s->route = RTP_ROUTE_EARPIECE;
+    s->rtcp_fd = -1;
+    s->local_rtcp_port = (uint16_t)(local->port ? local->port + 1u : 0);
+    s->remote_rtcp_port = (uint16_t)(remote->port ? remote->port + 1u : 0);
     s->volume = 100;
     s->direction_send = true;
     s->direction_recv = true;
     s->frames_per_pkt = 1;
-    s->playout_target_ms = 60;      /* 3 packets of playout delay */
+    /* 80 packets (1600 ms) of playout prime.  A starved buffer is the audible
+     * glitch (PLC frames every time the carrier bursts late / drops a burst);
+     * the deeper prime absorbs the carrier's periodic ~2-3 s loss bursts at the
+     * cost of ~1.6 s one-time latency.  RTP_JITTER_SLOTS is 96, so 80 leaves
+     * reorder headroom.  The carrier delivered ~44-46 of the expected 50 ptime
+     * frames/s and the 1.2 s prime still drained to 0 mid-call; 1.6 s gives
+     * the adaptive floor room to keep audio continuous through the burst gap. */
+    s->playout_target_ms = 1600;
+    s->play_period_ms = RTP_PTIME_MS;
     s->enc = amr_enc_open(codec == RTP_CODEC_AMR_WB ? AMR_KIND_WB : AMR_KIND_NB, mode);
     s->dec = amr_dec_open(codec == RTP_CODEC_AMR_WB ? AMR_KIND_WB : AMR_KIND_NB);
     if (!s->enc || !s->dec) { rtp_media_close(s); return NULL; }
@@ -200,6 +247,11 @@ void rtp_media_set_direction(struct rtp_media *s, bool send, bool recv)
 void rtp_media_set_route(struct rtp_media *s, enum rtp_audio_route route) { if (s) s->route = route; }
 enum rtp_audio_route rtp_media_route(const struct rtp_media *s) { return s ? s->route : RTP_ROUTE_EARPIECE; }
 uint16_t rtp_media_local_port(const struct rtp_media *s) { return s ? s->local.port : 0; }
+void rtp_media_ports(const struct rtp_media *s, uint16_t *local, uint16_t *remote)
+{
+    if (local) *local = s ? s->local.port : 0;
+    if (remote) *remote = s ? s->remote.port : 0;
+}
 struct rtp_addr rtp_media_remote(const struct rtp_media *s)
 {
     struct rtp_addr z;
@@ -214,6 +266,15 @@ void rtp_media_set_volume(struct rtp_media *s, int percent)
     s->volume = percent;
 }
 int rtp_media_volume(const struct rtp_media *s) { return s ? s->volume : 0; }
+void rtp_media_set_rtcp(struct rtp_media *s, int rtcp_fd, uint16_t local_rtcp_port,
+                        uint16_t remote_rtcp_port)
+{
+    if (!s) return;
+    /* Never close a socket here: the call manager owns every media fd. */
+    s->rtcp_fd = rtcp_fd >= 0 ? rtcp_fd : s->ops.fd;
+    if (local_rtcp_port) s->local_rtcp_port = local_rtcp_port;
+    if (remote_rtcp_port) s->remote_rtcp_port = remote_rtcp_port;
+}
 void rtp_media_set_running(struct rtp_media *s, bool running)
 {
     if (!s) return;
@@ -330,16 +391,7 @@ static void rtp_send_packet(struct rtp_media *s, const uint8_t *amr, size_t amr_
 
 static void tx_tick(struct rtp_media *s, uint64_t now)
 {
-    if (!s->running || !s->direction_send || s->hold) {
-        static uint64_t diag_next;
-        if (now >= diag_next) {
-            diag_next = now + 1000;
-            fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"tx_gate\","
-                    "\"running\":%d,\"send\":%d,\"hold\":%d}\n",
-                    s->running, s->direction_send, s->hold);
-        }
-        return;
-    }
+    if (!s->running || !s->direction_send || s->hold) return;
     /* Emit one 20 ms frame per elapsed ptime; a late wake-up sends at most
      * four frames to catch up, then re-bases the deadline. */
     if (!s->tx_deadline_ms) s->tx_deadline_ms = now;
@@ -350,19 +402,11 @@ static void tx_tick(struct rtp_media *s, uint64_t now)
         if (s->mute || !s->ops.pull_mic) {
             memset(pcm, 0, samples * sizeof pcm[0]);
         } else if (!s->ops.pull_mic(s->user, pcm, samples)) {
-            static uint64_t d2;
-            if (now >= d2) { d2 = now + 1000;
-                fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"tx_pullmic_fail\"}\n"); }
             break;
         }
         uint8_t frame[AMR_WB_FRAME_BYTES];
         size_t flen = 0;
-        if (!amr_enc_frame(s->enc, pcm, frame, sizeof frame, &flen)) {
-            static uint64_t d3;
-            if (now >= d3) { d3 = now + 1000;
-                fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"tx_enc_fail\",\"enc\":%d}\n", s->enc != NULL); }
-            break;
-        }
+        if (!amr_enc_frame(s->enc, pcm, frame, sizeof frame, &flen)) break;
         rtp_send_packet(s, frame, flen, frames == 0);
         frames++;
         s->tx_deadline_ms += RTP_PTIME_MS;
@@ -374,58 +418,98 @@ static void tx_tick(struct rtp_media *s, uint64_t now)
 
 static void rtcp_sr_or_rr(struct rtp_media *s, uint64_t now)
 {
-    uint8_t buf[128];
+    uint8_t buf[256];
     size_t n = 0;
     uint32_t ssrc = s->ssrc;
-    /* If we received anything, emit an SR-like compound (SR + SDES CNAME). */
     bool have_rx = s->have_rx_ssrc;
-    /* RR packet (PT=201) length 1, RC=1: one report block. */
-    uint32_t rssrc = have_rx ? s->rx_ssrc : 0;
-    unsigned lost = s->st.rx_lost > 0xffffff ? 0xffffff : (unsigned)s->st.rx_lost;
-    buf[n++] = 0x81;
-    buf[n++] = 201;
-    buf[n++] = 0; buf[n++] = 1;
+
+    /* We actively SEND RTP (uplink), so per RFC 3550 6.4 we must emit a
+     * Sender Report (SR, PT=200), not a Receiver Report (RR, PT=201).  The
+     * previous build only ever sent RR (201) with a malformed LSR; a real
+     * media gateway that gates downlink on a valid SR times out (this is the
+     * "downlink RTP stops ~30 s into the call" owner symptom) and stops
+     * sending audio while the SIP session stays up. */
+    uint32_t ntp_hi, ntp_lo;
+    {
+        struct timespec tv;
+        clock_gettime(CLOCK_REALTIME, &tv);
+        /* NTP seconds since 1900-01-01 = UNIX seconds + 2208988800 (0x83AA7E80). */
+        uint64_t ntp_sec = (uint64_t)tv.tv_sec + 2208988800ull;
+        uint32_t frac = (uint32_t)(((uint64_t)tv.tv_nsec << 32) / 1000000000ull);
+        ntp_hi = (uint32_t)ntp_sec;
+        ntp_lo = frac;
+    }
+
+    /* SR frame: V=2,P=0,RC=1, PT=200, length=12 (header 1 word + sender info
+     * 5 words + one report block 6 words = 12 words of payload). */
+    buf[n++] = 0x81;  /* V=2, P=0, RC=1 */
+    buf[n++] = 200;   /* PT = SR */
+    buf[n++] = 0; buf[n++] = 12;   /* length = 12 (32-bit words minus 1) */
     buf[n++] = (uint8_t)(ssrc >> 24); buf[n++] = (uint8_t)(ssrc >> 16);
     buf[n++] = (uint8_t)(ssrc >> 8);  buf[n++] = (uint8_t)ssrc;
+    /* Sender info */
+    buf[n++] = (uint8_t)(ntp_hi >> 24); buf[n++] = (uint8_t)(ntp_hi >> 16);
+    buf[n++] = (uint8_t)(ntp_hi >> 8);  buf[n++] = (uint8_t)ntp_hi;
+    buf[n++] = (uint8_t)(ntp_lo >> 24); buf[n++] = (uint8_t)(ntp_lo >> 16);
+    buf[n++] = (uint8_t)(ntp_lo >> 8);  buf[n++] = (uint8_t)ntp_lo;
+    uint32_t rtp_ts = s->ts;
+    uint32_t tx_pkts = s->st.tx_packets > 0xffffffffu ? 0xffffffffu : (uint32_t)s->st.tx_packets;
+    uint32_t tx_octs = s->st.tx_bytes > 0xffffffffu ? 0xffffffffu : (uint32_t)s->st.tx_bytes;
+    buf[n++] = (uint8_t)(rtp_ts >> 24); buf[n++] = (uint8_t)(rtp_ts >> 16);
+    buf[n++] = (uint8_t)(rtp_ts >> 8);  buf[n++] = (uint8_t)rtp_ts;
+    buf[n++] = (uint8_t)(tx_pkts >> 24); buf[n++] = (uint8_t)(tx_pkts >> 16);
+    buf[n++] = (uint8_t)(tx_pkts >> 8);  buf[n++] = (uint8_t)tx_pkts;
+    buf[n++] = (uint8_t)(tx_octs >> 24); buf[n++] = (uint8_t)(tx_octs >> 16);
+    buf[n++] = (uint8_t)(tx_octs >> 8);  buf[n++] = (uint8_t)tx_octs;
+    /* One report block (RC=1) about the received stream. */
+    uint32_t rssrc = have_rx ? s->rx_ssrc : 0;
+    unsigned lost = s->st.rx_lost > 0xffffff ? 0xffffff : (unsigned)s->st.rx_lost;
     buf[n++] = (uint8_t)(rssrc >> 24); buf[n++] = (uint8_t)(rssrc >> 16);
     buf[n++] = (uint8_t)(rssrc >> 8);  buf[n++] = (uint8_t)rssrc;
     buf[n++] = (uint8_t)(lost >> 16); buf[n++] = (uint8_t)(lost >> 8); buf[n++] = (uint8_t)lost;
-    buf[n++] = (uint8_t)(s->st.last_rx_seq >> 24);
-    buf[n++] = (uint8_t)(s->st.last_rx_seq >> 16);
-    buf[n++] = (uint8_t)(s->st.last_rx_seq >> 8);
-    buf[n++] = (uint8_t)s->st.last_rx_seq;
+    uint32_t esn = s->st.last_rx_seq;
+    buf[n++] = (uint8_t)(esn >> 24); buf[n++] = (uint8_t)(esn >> 16);
+    buf[n++] = (uint8_t)(esn >> 8);  buf[n++] = (uint8_t)esn;
     int64_t jit = s->jitter_units;
     if (jit < 0) jit = 0;
     uint32_t j = (uint32_t)((jit >> 4) & 0xffffffffu);
     buf[n++] = (uint8_t)(j >> 24); buf[n++] = (uint8_t)(j >> 16);
     buf[n++] = (uint8_t)(j >> 8);  buf[n++] = (uint8_t)j;
-    uint32_t lsr = 0;
-    /* LSR: middle 32 bits of the NTP timestamp of the last SR received. */
-    lsr = (uint32_t)(now & 0xffffffffu);
-    buf[n++] = (uint8_t)(lsr >> 24); buf[n++] = (uint8_t)(lsr >> 16);
-    buf[n++] = (uint8_t)(lsr >> 8);  buf[n++] = (uint8_t)lsr;
-    uint32_t dlsr = s->st.last_rtcp_rx_ms ? (uint32_t)(now - s->st.last_rtcp_rx_ms) : 0;
+    /* LSR: middle 32 bits of the NTP timestamp of the last SR we received.
+     * We do not yet record the peer's NTP timestamp, so 0 (RFC 3550 6.4.1). */
+    buf[n++] = 0; buf[n++] = 0; buf[n++] = 0; buf[n++] = 0;
+    /* DLSR: delay since last SR received, in 1/65536 s units. */
+    uint32_t dlsr = s->st.last_rtcp_rx_ms
+                        ? (uint32_t)((now - s->st.last_rtcp_rx_ms) * 65536u / 1000u)
+                        : 0;
     buf[n++] = (uint8_t)(dlsr >> 24); buf[n++] = (uint8_t)(dlsr >> 16);
     buf[n++] = (uint8_t)(dlsr >> 8);  buf[n++] = (uint8_t)dlsr;
-    /* SDES CNAME */
+
+    /* SDES CNAME (RTCP compound second packet).  RFC 3550 6.5:
+     *   byte0 = 0x81 (V=2, SC=1), byte1 = 202 (SDES), byte2..3 = length. */
     const char cname[] = "nuxel@nuxel";
-    uint8_t *lenp = &buf[n + 1];
+    size_t sdes_start = n;
     buf[n++] = 0x81;
     buf[n++] = 202;
-    buf[n] = 0;
     size_t lenpos = n;
     n += 2;
     buf[n++] = (uint8_t)(ssrc >> 24); buf[n++] = (uint8_t)(ssrc >> 16);
     buf[n++] = (uint8_t)(ssrc >> 8);  buf[n++] = (uint8_t)ssrc;
-    buf[n++] = 1;                          /* CNAME */
-    buf[n++] = (uint8_t)(sizeof cname - 1);
+    buf[n++] = 1;                          /* CNAME item type */
+    buf[n++] = (uint8_t)(sizeof cname - 1);/* CNAME length */
     memcpy(buf + n, cname, sizeof cname - 1);
     n += sizeof cname - 1;
-    while (n % 4) buf[n++] = 0;
-    *lenp = (uint8_t)((n - lenpos) / 4 - 1);
+    while ((n - sdes_start) % 4) buf[n++] = 0;
+    uint16_t sdlen = (uint16_t)(((n - sdes_start) / 4u) - 1u);
+    buf[lenpos]     = (uint8_t)(sdlen >> 8);
+    buf[lenpos + 1] = (uint8_t)(sdlen & 0xff);
+
     struct sockaddr_storage ss; socklen_t sl;
-    if (!sockaddr_from(&s->remote, &ss, &sl)) return;
-    if (sendto(s->ops.fd, buf, n, 0, (void *)&ss, sl) == (ssize_t)n) {
+    struct rtp_addr rtcp_peer = s->remote;
+    if (s->remote_rtcp_port) rtcp_peer.port = s->remote_rtcp_port;
+    if (!sockaddr_from(&rtcp_peer, &ss, &sl)) return;
+    int fd = s->rtcp_fd >= 0 ? s->rtcp_fd : s->ops.fd;
+    if (sendto(fd, buf, n, 0, (void *)&ss, sl) == (ssize_t)n) {
         s->st.tx_rtcp++;
         s->st.last_tx_rtcp_ms = (uint32_t)(now & 0xffffffffu);
     }
@@ -446,6 +530,8 @@ static void jb_reset(struct rtp_media *s)
     s->jb_count = 0;
     s->play_valid = false;
     s->have_rx_seq = false;
+    s->plc_valid = false;
+    s->plc_samples = 0;
 }
 
 static int jb_find_slot(struct rtp_media *s, uint32_t seq)
@@ -510,24 +596,51 @@ static void rx_packet(struct rtp_media *s, const uint8_t *pkt, size_t n, uint64_
         if (d <= 0) {
             if (d == 0) s->st.rx_dup++;
             else s->st.rx_reordered++;
-            if (jb_find_slot(s, ts) >= 0) return;
+            /* De-duplicate by SEQUENCE (a replayed/duplicate datagram).  The old
+             * code compared jb slots against the RTP TIMESTAMP (`ts`), which
+             * increments by 160/320 per frame and therefore never matched a
+             * stored sequence -- duplicates were re-queued instead of dropped. */
+            if (jb_find_slot(s, seq) >= 0) return;
         } else if (d > 1) {
             s->st.rx_lost += (uint64_t)(d - 1);
         }
     }
     s->st.last_rx_seq = seq;
     s->have_rx_seq = true;
+    /* (Adaptive RTP-timestamp-rate pacing REMOVED 2026-12-01.)  Playing one
+     * slot per fixed 20 ms keeps consumption matched to the nominal codec
+     * frame rate.  The measured-rate variant made the playout period drift and
+     * drained the deeper jitter buffer to zero mid-call (the "audio gone after
+     * a few seconds" symptom), which was worse than the fixed clock. */
     /* Place a slot; need the sequence in the slot for playout ordering. */
+    /* A packet whose playout slot has already passed arrived late: it will be
+     * discarded when its turn comes and the listener heard concealment
+     * instead.  Counted so a carrier burst pattern shows in diagnostics. */
+    {
+        int16_t behind = (int16_t)((uint16_t)s->play_seq - seq);
+        if (s->play_valid && s->jb_start_ms && behind > 0) {
+            /* The carrier's stream is AHEAD of our cursor (it has already
+             * sent packets newer than the one due to play).  Late = the slot's
+             * play time has passed: play_seq is strictly beyond seq. */
+            s->jb_late_packets++;
+        }
+    }
     int slot = jb_free_slot(s);
     if (slot < 0) {
+        /* GLITCH FIX (2026-12-01): a full jitter buffer used to OVERWRITE the
+         * OLDEST queued packet ("victim").  Never discard a packet that is
+         * still due for playout: that is a guaranteed audible gap/hole in
+         * the speech.  Add playout latency (raise the lock target, one ptime
+         * at a time, bounded) and drop only the incoming packet that cannot
+         * be held.  The next packets of the burst then fit. */
         s->st.rx_jitter_buf_overrun++;
-        unsigned victim = 0;
-        for (unsigned k = 1; k < RTP_JITTER_SLOTS; k++)
-            if ((int32_t)(s->jb[k].seq - (uint32_t)s->jb[victim].seq) < 0) victim = k;
-        slot = (int)victim;
-    } else {
-        s->jb_count++;
+        if (s->playout_target_ms + RTP_PTIME_MS <= 3200u)
+            s->playout_target_ms += RTP_PTIME_MS;
+        if (s->jb_start_ms) s->target_lock_ms = s->jb_start_ms;
+        s->target_stable_ms = 0;
+        return;
     }
+    s->jb_count++;
     struct jb_slot *j = &s->jb[slot];
     memset(j, 0, sizeof *j);
     j->used = true;
@@ -551,6 +664,9 @@ static void rx_packet(struct rtp_media *s, const uint8_t *pkt, size_t n, uint64_
         if (j->len > sizeof j->frame) j->len = sizeof j->frame;
         memcpy(j->frame, pp.data, j->len);
     }
+    /* A packet whose slot in the playout timeline has already passed arrived
+     * late: it will be discarded at playout and the listener heard concealment
+     * instead.  Count it so a carrier burst pattern is visible in diagnostics. */
     if (!s->play_valid) { s->play_seq = seq; s->play_valid = true; s->jb_start_ms = 0; }
     else if (!s->jb_count || s->jb_count == 1) {
         /* First packet after a quiet spell: re-align playout so audio starts
@@ -561,24 +677,46 @@ static void rx_packet(struct rtp_media *s, const uint8_t *pkt, size_t n, uint64_
     if (s->ops.on_event && s->st.rx_packets == 1) s->ops.on_event(s->user, "media-rx", 1);
 }
 
+void rtp_media_smooth_stats(const struct rtp_media *s, struct rtp_smooth_stats *out)
+{
+    if (!out) return;
+    memset(out, 0, sizeof *out);
+    if (!s) return;
+    out->jb_occupancy_min = s->jb_occupancy_min;
+    out->jb_occupancy_max = s->jb_occupancy_max;
+    out->jb_late_packets = s->jb_late_packets;
+    out->jb_rebases = s->jb_rebases;
+    out->plc_run_max = s->plc_run_max;
+}
+
 bool rtp_media_rx(struct rtp_media *s, uint64_t now)
 {
     if (!s || !s->running) return false;
     uint8_t buf[RTP_MAX_PACKET + 1];
     bool got = false;
-    for (unsigned i = 0; i < 8; i++) {
-        struct sockaddr_storage ss; socklen_t sl = sizeof ss;
-        ssize_t n = recvfrom(s->ops.fd, buf, sizeof buf, MSG_DONTWAIT, (void *)&ss, &sl);
-        if (n < 0) break;
-        if (n < 2) continue;
-        bool rtcp = ((buf[1] >= 192 && buf[1] <= 223) && ((buf[0] >> 6) == 2));
-        if (rtcp) {
-            s->st.rx_rtcp++;
-            s->st.last_rtcp_rx_ms = (uint32_t)(now & 0xffffffffu);
-            continue;
+    /* Drain the RTP socket AND any dedicated RTCP socket.  Some IMS gateways
+     * send RTCP SR on a separate a=rtcp endpoint (bound via open_rtcp_fd).
+     * If that socket is never read, the SRs are lost and the far end never
+     * sees our RRs -- the exact "downlink RTP dries up mid-call" symptom. */
+    for (unsigned f = 0; f < 2; f++) {
+        int fd = (f == 0) ? s->ops.fd : s->rtcp_fd;
+        if (fd < 0 || (f == 1 && fd == s->ops.fd)) continue;
+        for (unsigned i = 0; i < 8; i++) {
+            struct sockaddr_storage ss; socklen_t sl = sizeof ss;
+            ssize_t n = recvfrom(fd, buf, sizeof buf, MSG_DONTWAIT, (void *)&ss, &sl);
+            if (n < 0) break;
+            if (n < 2) continue;
+            bool rtcp = ((buf[1] >= 192 && buf[1] <= 223) && ((buf[0] >> 6) == 2));
+            if (rtcp) {
+                s->st.rx_rtcp++;
+                s->st.last_rtcp_rx_ms = (uint32_t)(now & 0xffffffffu);
+                continue;
+            }
+            /* RTP payloads arrive on the RTP socket; if a stray RTP datagram
+             * lands on the RTCP socket, still decode it (harmless safety). */
+            rx_packet(s, buf, (size_t)n, now);
+            got = true;
         }
-        rx_packet(s, buf, (size_t)n, now);
-        got = true;
     }
     return got;
 }
@@ -588,15 +726,60 @@ bool rtp_media_rx(struct rtp_media *s, uint64_t now)
 static void jb_play(struct rtp_media *s, uint64_t now)
 {
     if (!s->running || !s->direction_recv || s->hold) return;
-    /* Playout clock: one slot per 20 ms, started when the first packet
-     * arrives. For streams that arrive later than the first tick, re-base the
-     * clock whenever every received sequence has been consumed. */
+    /* Playout clock: one slot per 20 ms.  Prime the buffer first: gather
+     * `playout_target_ms` of audio (3 frames with the default 60 ms target)
+     * before starting the playout clock, so normal arrival jitter does not
+     * drain the buffer to an underrun on every other frame.  Playing the
+     * first frame immediately was what made every few-ms of jitter fall into
+     * the PLC (AMR NO_DATA) path and produced the garbled / "robotic" call
+     * audio the owner heard. */
     if (!s->play_valid) return;
-    if (!s->jb_start_ms || (s->jb_count == 0 && now > (uint64_t)s->jb_start_ms + 100u))
+    /* Smoothness (2026-12-01): shed extra latency during a STABLE stretch
+     * (no starvation for 5 s) instead of playing 800 ms behind forever.  One
+     * ptime per 5 s until the floor, so the clock never jolts. */
+    if (s->jb_start_ms && now > (uint64_t)s->target_lock_ms + 5000u) {
+        if (s->playout_target_ms > 1000u) s->playout_target_ms -= RTP_PTIME_MS;
+        s->target_lock_ms = (uint32_t)now;
+    }
+    if (!s->jb_start_ms) {
+        unsigned target_frames = s->playout_target_ms
+            ? (s->playout_target_ms + RTP_PTIME_MS - 1) / RTP_PTIME_MS
+            : 3;
+        if (s->jb_count < target_frames) {
+            /* Still priming.  Re-base when the stream is silent for a while so
+             * a late-joining stream still starts promptly. */
+            return;
+        }
         s->jb_start_ms = (uint32_t)now;
+        s->target_lock_ms = (uint32_t)now;
+        s->target_stable_ms = 0;
+        s->plc_run = 0;
+        s->jb_occupancy_min = s->jb_occupancy_max = s->jb_count;
+    }
+    /* Re-base the clock whenever the buffer has been fully drained and stayed
+     * empty past its short grace period (a network quiet spell), so the next
+     * burst starts playing immediately instead of emitting a long PLC run.
+     * A STARVED locked playout (packets arrived late) raises the target for
+     * the next prime so the same burst pattern cannot repeat the glitch. */
+    if (s->jb_count == 0 && now > (uint64_t)s->jb_start_ms + 100u) {
+        s->jb_start_ms = (uint32_t)now;
+        s->jb_rebases++;
+        if (s->plc_run) {
+            if (s->playout_target_ms + RTP_PTIME_MS <= 3200u)
+                s->playout_target_ms += RTP_PTIME_MS;
+            s->plc_run = 0;
+        }
+        s->target_lock_ms = (uint32_t)now;
+        s->target_stable_ms = 0;
+    }
     if (now < (uint64_t)s->jb_start_ms) return;
-    while ((uint32_t)now - s->jb_start_ms >= RTP_PTIME_MS) {
-        s->jb_start_ms += RTP_PTIME_MS;
+    /* Play ONE slot per fixed 20 ms (nominal codec frame rate).  A deeper
+     * jitter buffer (RTP_JITTER_SLOTS = 96) absorbs the carrier's burst jitter;
+     * the fixed clock cannot over-run the buffer the way the measured-rate
+     * variant did. */
+    const uint32_t period = RTP_PTIME_MS;
+    while ((uint32_t)now - s->jb_start_ms >= period) {
+        s->jb_start_ms += period;
         int idx = -1;
         for (unsigned i = 0; i < RTP_JITTER_SLOTS; i++) {
             if (!s->jb[i].used) continue;
@@ -604,32 +787,70 @@ static void jb_play(struct rtp_media *s, uint64_t now)
             if (d == 0) { idx = (int)i; break; }
             if ((int16_t)d < 0) { s->jb[i].used = false; if (s->jb_count) s->jb_count--; }
         }
+        if (s->jb_count < s->jb_occupancy_min) s->jb_occupancy_min = s->jb_count;
+        if (s->jb_count > s->jb_occupancy_max) s->jb_occupancy_max = s->jb_count;
         if (idx >= 0) {
             struct jb_slot *j = &s->jb[idx];
             uint8_t frame[AMR_WB_FRAME_BYTES];
             size_t flen = 0;
             int16_t pcm[AMR_WB_SAMPLES];
             size_t samples = s->codec == RTP_CODEC_AMR_WB ? AMR_WB_SAMPLES : AMR_NB_SAMPLES;
-            if (amr_payload_to_frame(s->codec == RTP_CODEC_AMR_WB ? AMR_KIND_WB : AMR_KIND_NB,
+            /* SID/DTX (comfort-noise) frames are NOT speech. Decoding them with
+             * the Opencore AMR decoder synthesises a repeated comfort-noise
+             * pattern that is heard as a buzzy "TRRRR" loop (the exact robotic
+             * noise the owner reported during IVR silence gaps). Emit TRUE
+             * digital silence for SID frames so the far-end quiet period stays
+             * silent instead of looping. No_Data (FT>valid) frames never reach
+             * here: amr_rfc4867_toc_parse already rejects them. */
+            bool is_sid = s->codec == RTP_CODEC_AMR_WB
+                              ? (j->mode == AMR_WB_MODE_SID)
+                              : (j->mode == AMR_NB_MODE_SID);
+            if (!is_sid &&
+                amr_payload_to_frame(s->codec == RTP_CODEC_AMR_WB ? AMR_KIND_WB : AMR_KIND_NB,
                                      j->mode, j->frame, j->len, frame, sizeof frame, &flen) &&
                 amr_dec_frame(s->dec, frame, flen, pcm, &samples) && s->ops.push_speaker) {
                 if (s->volume >= 0 && s->volume < 100)
                     for (size_t k = 0; k < samples; k++)
                         pcm[k] = (int16_t)((int32_t)pcm[k] * s->volume / 100);
                 s->ops.push_speaker(s->user, pcm, samples);
+                /* Keep the decoded frame as the PLC reference. */
+                s->plc_samples = (unsigned)samples;
+                memcpy(s->plc_pcm, pcm, s->plc_samples * sizeof pcm[0]);
+                s->plc_valid = true;
+                s->plc_run = 0;
+            } else if (is_sid && s->ops.push_speaker) {
+                memset(pcm, 0, samples * sizeof pcm[0]);
+                s->ops.push_speaker(s->user, pcm, samples);
+                /* SID is a quiet marker: reset the PLC reference so underruns
+                 * after silence do not repeat stale speech. */
+                s->plc_valid = false;
+                s->plc_run = 0;
             }
             j->used = false;
             if (s->jb_count) s->jb_count--;
         } else if (s->have_rx_seq && s->st.rx_packets > 0) {
-            /* Underrun: emit one concealment frame so the speaker timeline does
-             * not stall (AMR NO_DATA frame type 15). */
-            static const uint8_t nodata[1] = { 0x7c };
+            /* Underrun (PLC): conceal with the last decoded frame instead of a
+             * hard digital-silence gap.  A silence gap is what the owner hears
+             * as the choppy "cut ... cut ... cut" stutter; repeating the prior
+             * frame holds the speech envelope so a transient downlink gap is
+             * inaudible.  Fade the repeat so a long outage decays to quiet
+             * rather than looping (NO_DATA comfort noise is the "TRRRR" buzz,
+             * and exact full-level repeats can also ring, so decay each step). */
+            size_t samples = s->codec == RTP_CODEC_AMR_WB ? AMR_WB_SAMPLES : AMR_NB_SAMPLES;
             int16_t pcm[AMR_WB_SAMPLES];
-            size_t samples = 0;
-            if (amr_dec_frame(s->dec, nodata, 1, pcm, &samples)) {
-                s->st.plc_frames++;
-                if (s->ops.push_speaker) s->ops.push_speaker(s->user, pcm, samples);
+            if (s->plc_valid && s->plc_samples == (unsigned)samples) {
+                memcpy(pcm, s->plc_pcm, samples * sizeof pcm[0]);
+                /* Fade 25% toward silence per repeated frame. */
+                for (size_t k = 0; k < samples; k++)
+                    pcm[k] = (int16_t)((int32_t)pcm[k] * 3 / 4);
+                memcpy(s->plc_pcm, pcm, samples * sizeof pcm[0]);
+            } else {
+                memset(pcm, 0, samples * sizeof pcm[0]);
+                s->plc_valid = false;
             }
+            s->st.plc_frames++;
+            if (++s->plc_run > s->plc_run_max) s->plc_run_max = s->plc_run;
+            if (s->ops.push_speaker) s->ops.push_speaker(s->user, pcm, samples);
         }
         s->play_seq++;
     }

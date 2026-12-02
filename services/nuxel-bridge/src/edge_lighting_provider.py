@@ -82,6 +82,11 @@ MAX_PENDING = 8
 DEFAULTS: Dict[str, Any] = {
     "schema_version": SCHEMA_VERSION,
     "enabled": True,
+    # Edge FX on notifications.  Independent of the master "enabled" switch and
+    # of the lifecycle toggles: the owner can keep the Wake/Unlock pulses while
+    # the notification edge effect is off (or vice-versa).  Default ON so a
+    # real notification always lights the edge on a clean profile.
+    "notify_enabled": True,
     "effect": "wave",
     "color_mode": "theme",
     "color": None,
@@ -230,6 +235,7 @@ class EdgeLightingProvider:
                                              DURATION_DEFAULT_MS, DURATION_MIN_MS, DURATION_MAX_MS)
         merged["screen_mode"] = "screen_on"
         merged["enabled"] = bool(merged.get("enabled", True))
+        merged["notify_enabled"] = bool(merged.get("notify_enabled", True))
         merged["respect_dnd"] = bool(merged.get("respect_dnd", True))
         merged["respect_reduced_motion"] = bool(merged.get("respect_reduced_motion", True))
         rm = str(merged.get("reduced_motion_style") or "static").lower()
@@ -387,6 +393,8 @@ class EdgeLightingProvider:
         """Pure policy gate for a real notification record (no side effects)."""
         if not self._config.get("enabled", True):
             return False, "disabled"
+        if not self._config.get("notify_enabled", True):
+            return False, "notifications_disabled"
         app_id = _safe_str(doc.get("app_id"), 128)
         allowed, why = self._app_allowed(app_id)
         if not allowed:
@@ -566,7 +574,8 @@ class EdgeLightingProvider:
         params = params or {}
         with self._lock:
             patch = {}
-            for key in ("enabled", "effect", "color_mode", "color", "width",
+            for key in ("enabled", "notify_enabled", "effect", "color_mode",
+                        "color", "width",
                         "transparency", "duration_ms", "respect_dnd",
                         "respect_reduced_motion", "reduced_motion_style",
                         "source_mode", "allowed_apps", "blocked_apps",

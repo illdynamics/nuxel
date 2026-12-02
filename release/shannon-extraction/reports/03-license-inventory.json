@@ -1,0 +1,852 @@
+[
+  {
+    "path": "packaging/scripts/build-pjsip.sh",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "packaging/scripts/build.sh",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "packaging/scripts/install-native-data.sh",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "packaging/scripts/install.sh",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "packaging/scripts/network/cellular_clat.py",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "packaging/scripts/network/cellular_link.py",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "packaging/scripts/network/cellular_nm.py",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "packaging/scripts/network/migrate_settings_network_grant.py",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "packaging/scripts/nuxel-cellular",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "packaging/scripts/receipt.sh",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "tests/quarantine/vendor_call_vectors.h",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "tests/quarantine/vendor_data_vectors.h",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "tests/quarantine/vendor_rx_vectors.h",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "tests/unit/check_vendor_usim.py",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/fuzz_driver.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/fuzz_sipc5.py",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "tests/unit/netns/ipsec_roundtrip.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/probe_msisdn.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/probe_simapps.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/probe_uicc.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_audio_call.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_call_service.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_data_session.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_efs_nv.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_fmt_call.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_fmt_rx.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_fmt_sms.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_fmt_tx.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_iil_auth.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_iil_pdn.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_concurrency.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_dreg4_stale401.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_iil.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_iil_rx.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_init.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_msisdn.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_pdn.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_reg_peer.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_sdm.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_security.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_security_kernel.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_service.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_sip.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_sip_tr.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_sms.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_voice.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ims_voice_reg.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ipc41_cmdmap.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_ipc41_recovery.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_live_frame.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_mbim_tx.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_mobile_data.c",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "tests/unit/test_nv_items.c",
+    "license": "GPL-2.0-only",
+    "evidence": "text-mention-only (needs SPDX header added by owner)"
+  },
+  {
+    "path": "tests/unit/test_oes_cert.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_qbr_items.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_rfs_nv.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_rfs_policy.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_rfs_proto.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_rfs_respond.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_sipc5_differential.py",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_sipc5_fmt.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_sms_pdu.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_sms_service.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_sms_store.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_socket_compat.c",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "tests/unit/test_volte_auth.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_volte_call.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_volte_rx.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_volte_rx.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/test_volte_rx_main.c",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "tests/unit/vendor_call_vectors.h",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "tests/unit/vendor_data_vectors.h",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "tests/unit/vendor_rx_vectors.h",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "tests/unit/vendor_sms_vectors.h",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "tests/unit/volte_peer.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tests/unit/volte_peer.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tools/gen-provenance.py",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tools/recover_cp_apn_metadata.py",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "tools/recover_vendor_vectors.py",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tools/resolve_ipc41_vocab.py",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "tools/verify_cell_vendor.py",
+    "license": "UNKNOWN",
+    "evidence": "missing (quarantine candidates)"
+  },
+  {
+    "path": "userspace/ims/iil_auth.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/iil_auth.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/iil_pdn.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/iil_pdn.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_dialog.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_dialog.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_dialog_internal.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_iil.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_iil.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_iil_rx.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_iil_rx.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_init.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_init.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_msisdn.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_msisdn.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_pdn.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_pdn.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_sdm.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_sdm.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_security.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_security.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_service.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_service.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_sip.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_sip.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_sip_tr.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_sip_tr.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_sms.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/ims/ims_sms.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/media/amr_codec.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/media/amr_codec.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/media/audio_call.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/media/audio_call.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/media/call_manager.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/media/call_manager.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/media/rtp_media.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/media/rtp_media.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/media/sdp.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/media/sdp.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/call_service.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/call_service.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/cellular_link.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/cellular_link.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/data_session.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/data_session.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/fmt_call.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/fmt_call.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/fmt_rx.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/fmt_rx.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/fmt_sms.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/fmt_sms.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/fmt_tx.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/fmt_tx.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/ipc41_cmdmap.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/mbim_tx.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/mbim_tx.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/mobile_data.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/mobile_data.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/oes_cert.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/oes_cert.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/qbr_items.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/qbr_items.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/radio_status.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/radiod.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/radiod.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/sms_pdu.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/sms_pdu.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/sms_service.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/sms_service.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/sms_store.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/sms_store.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/radio/socket_compat.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/rfs/efs_nv.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/rfs/efs_nv.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/rfs/nv_items.c",
+    "license": "GPL-2.0-only",
+    "evidence": "text-mention-only (needs SPDX header added by owner)"
+  },
+  {
+    "path": "userspace/rfs/nv_items.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/rfs/rfs_nv.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/rfs/rfs_nv.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/rfs/rfs_policy.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/rfs/rfs_policy.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/rfs/rfs_proto.c",
+    "license": "GPL-2.0-only",
+    "evidence": "text-mention-only (needs SPDX header added by owner)"
+  },
+  {
+    "path": "userspace/rfs/rfs_proto.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/rfs/rfs_respond.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/rfs/rfs_respond.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/transport/sipc5_fmt.c",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/transport/sipc5_fmt.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/transport/sipc5_proto_table.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  },
+  {
+    "path": "userspace/transport/transport.c",
+    "license": "GPL-2.0-only",
+    "evidence": "text-mention-only (needs SPDX header added by owner)"
+  },
+  {
+    "path": "userspace/transport/transport.h",
+    "license": "GPL-2.0-only",
+    "evidence": "inline-spdx"
+  }
+]

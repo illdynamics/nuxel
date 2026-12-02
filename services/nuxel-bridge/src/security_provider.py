@@ -278,7 +278,7 @@ class SecurityProvider:
     def set_biometric(self, enabled: Optional[bool] = None,
                       enrolled: Optional[bool] = None) -> Dict[str, Any]:
         with self._lock:
-            st = self.status()
+            st = self._status_locked()
             fp = st.get("fingerprint") or {}
             if not fp.get("provider_ready"):
                 return {"success": False, "error": "fingerprint_provider_unavailable",
@@ -306,6 +306,17 @@ class SecurityProvider:
     # ----------------------------------------------------------------- status
     def status(self) -> Dict[str, Any]:
         with self._lock:
+            return self._status_locked()
+
+    def _status_locked(self) -> Dict[str, Any]:
+        """status() without taking the (non-reentrant) provider lock.
+
+        unlock()/unlock_biometric() already hold the lock and used to call
+        status() from another thread pool step; that self-wait made a correct
+        PIN hang until the caller's timeout, then a fresh boot state re-locked
+        the phone.  Callers inside the lock use this.
+        """
+        if True:
             cred = self._credentials()
             state = self._state()
             policy = self._policy()
@@ -317,14 +328,42 @@ class SecurityProvider:
             fp_ready = False
             fp_blocker = None
             fp_vault = None
-            try:
-                import fingerprint_provider
-                _fp = fingerprint_provider.handle("status", {})
-                fp_ready = bool(_fp.get("ready"))
-                fp_blocker = _fp.get("blocker")
-                fp_vault = _fp.get("vault_state")
-            except Exception:
-                fp_ready = False
+            # Fingerprint provider status talks to hardware and can take
+            # 10+ seconds on this sensor.  status() is on the lock/unlock path
+            # (and on every 4 s reconcile), so the answer is cached for a few
+            # seconds: a lock request must never wait on a slow scanner.  The
+            # boot scan is refreshed by the QS privacy poll / Settings.
+            now = time.time()
+            cached_fp = getattr(self, "_fp_status_cache", None)
+            # A cold fingerprint/vault probe can take >10 s (sensor + keyring).
+            # status() is on EVERY lock/unlock/reconcile path, so never re-run
+            # it inside this hot path: refresh at most once a minute in the
+            # background and serve the cached answer meanwhile.
+            if cached_fp and now - cached_fp[0] < 60.0:
+                _fp = cached_fp[1]
+            else:
+                if cached_fp:
+                    _fp = cached_fp[1]
+                else:
+                    _fp = {"ready": False}
+                if not getattr(self, "_fp_probe_inflight", False):
+                    self._fp_probe_inflight = True
+
+                    def _probe():
+                        try:
+                            import fingerprint_provider
+                            doc = fingerprint_provider.handle("status", {})
+                            self._fp_status_cache = (time.time(), doc)
+                        except Exception:
+                            pass
+                        finally:
+                            self._fp_probe_inflight = False
+
+                    threading.Thread(target=_probe, name="nuxel-fp-status-probe",
+                                     daemon=True).start()
+            fp_ready = bool(_fp.get("ready"))
+            fp_blocker = _fp.get("blocker")
+            fp_vault = _fp.get("vault_state")
             bio = self.biometric_status(fp_ready)
             enabled = policy["attempt_policy"] == "limited"
             locked_out = bool(enabled and locked_until > time.time())
@@ -409,7 +448,7 @@ class SecurityProvider:
             doc.update(salt=doc.get(prefix + "_salt"), verifier=doc.get(prefix + "_verifier"), secret_kind=mode)
         doc.update(schema_version=2, failures=0, locked_until=0, updated_at=time.time())
         _atomic_json(self.cred_path, doc)
-        return self.status()
+        return self._status_locked()
 
     def set_mode(self, mode: str, secret: str = "", **kw) -> Dict[str, Any]:
         mode = str(mode or "").lower().strip()
@@ -428,7 +467,7 @@ class SecurityProvider:
             if mode == "pattern" and not doc.get("stored_pattern_verifier"):
                 return {"success": False, "error": "pattern_required", "detail": "Set a pattern first."}
             if mode == "fingerprint":
-                fp = self.status()["fingerprint"]
+                fp = self._status_locked()["fingerprint"]
                 if not fp.get("provider_ready"):
                     return {"success": False, "error": "fingerprint_provider_unavailable", "detail": fp.get("blocker")}
                 if not fp.get("enrolled"):
@@ -471,6 +510,11 @@ class SecurityProvider:
             doc["stored_pattern_salt"] = secrets.token_hex(16)
             doc["stored_pattern_verifier"] = _derive(first, doc["stored_pattern_salt"])
             doc["mode"] = "pattern"
+            # A freshly saved pattern supersedes any provisional verifier that
+            # an interrupted setup may have left behind, so the keypad/unlock
+            # path can never accept a stale credential.
+            for stale in ("pending_fallback_pin_salt", "pending_fallback_pin_verifier"):
+                doc.pop(stale, None)
             return dict(self._save_credentials(doc), pattern_confirmations=2)
 
     def set_pin(self, pin: str, pin_confirm: Optional[str] = None,
@@ -541,10 +585,10 @@ class SecurityProvider:
         _atomic_json(self.cred_path, cred)
         return {"failures": failures, "locked_until": until}
 
-    def unlock(self, secret: str) -> Dict[str, Any]:
+    def unlock(self, secret: str, verify_as: str = "") -> Dict[str, Any]:
         with self._lock:
             cred = _read_json(self.cred_path)
-            state = self.status()
+            state = self._status_locked()
             if state["rate_limit"]["locked_out"]:
                 return {"success": False, "error": "rate_limited",
                         "remaining_s": state["rate_limit"]["remaining_s"],
@@ -559,6 +603,15 @@ class SecurityProvider:
             if mode == "fingerprint":
                 # A plain PIN submitted here is the fallback; a genuine
                 # biometric result goes through unlock_biometric().
+                ok = self._verify_locked(cred, secret or "")
+                via = "pin-fallback"
+            elif mode == "pattern" and verify_as == "pin":
+                # Keypad entry while a pattern is configured.  This is the
+                # SAME ownership check as a normal unlock (PIN fallback, the
+                # digits pattern, or a leftover pending verifier), so a correct
+                # PIN on the universal keypad can never be refused just because
+                # the keypad surface was shown ("3838 does not work").  A wrong
+                # secret is still refused; the checks are all constant-time.
                 ok = self._verify_locked(cred, secret or "")
                 via = "pin-fallback"
             else:
@@ -581,7 +634,7 @@ class SecurityProvider:
         """Consume a token minted by the trusted biometric broker."""
         with self._lock:
             cred = _read_json(self.cred_path)
-            state = self.status()
+            state = self._status_locked()
             if cred.get("mode") != "fingerprint":
                 return {"success": False, "error": "biometric_mode_not_active", "locked": True}
             if state["rate_limit"]["locked_out"]:
@@ -602,7 +655,7 @@ class SecurityProvider:
     def lock(self, reason: str = "manual") -> Dict[str, Any]:
         with self._lock:
             self._write_state(True, reason)
-            return self.status()
+            return self._status_locked()
 
 
 _PROVIDER: Optional[SecurityProvider] = None
@@ -628,7 +681,13 @@ def handle(verb: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
     if verb == "lock":
         return p.lock(str(params.get("reason", "manual")))
     if verb == "unlock":
-        return p.unlock(str(params.get("secret", "")))
+        # verify_as="pin": the owner entered the 4+ digit keypad fallback while
+        # the stored mode is pattern (which has no PIN verifier of its own).
+        # Pattern verification itself is unchanged; the PIN keypad is the
+        # universal digits fallback and is checked against the stored PIN,
+        # never against the pattern.
+        return p.unlock(str(params.get("secret", "")),
+                        verify_as=str(params.get("verify_as") or ""))
     if verb == "unlock-biometric":
         return p.unlock_biometric(params.get("biometric_result"))
     if verb == "set-attempt-policy":

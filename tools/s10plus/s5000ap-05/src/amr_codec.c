@@ -21,11 +21,15 @@
 #include <vo-amrwbenc/enc_if.h>
 #endif
 
-/* RFC 4867 4.4.1 (excluding the ToC octet). a+1 for even, a+2 for odd. */
-static const uint8_t nb_bytes[9] = { 13, 14, 16, 18, 20, 21, 27, 31, 6 };
-static const uint16_t nb_bits[9] = { 99, 103, 118, 134, 148, 159, 204, 244, 39 };
-static const uint8_t wb_octet[10] = { 18, 24, 33, 37, 41, 47, 51, 59, 61, 6 };
-static const uint8_t wb_bytes[10] = { 18, 24, 33, 37, 41, 47, 51, 59, 61, 6 };
+/* RFC 4867 octet-aligned ("MIME"/WMF) speech-payload size in octets,
+ * EXCLUDING the ToC octet.  These are exactly the byte counts the opencore
+ * decoders consume for their MIME_IETF input format (NB: WmfDecBytesPerFrame,
+ * WB: packed_size in mime_io.cpp).  The opencore decoder performs the
+ * TS 26.101 / RFC 4867 bit-reordering internally (wmf_to_ets / mime_unsorting),
+ * so the wire format and the library input format are byte-identical apart from
+ * the leading frame-type octet. */
+static const uint8_t nb_mime_octets[9]  = { 12, 13, 15, 17, 19, 20, 26, 31, 5 };
+static const uint8_t wb_mime_octets[10] = { 17, 23, 32, 36, 40, 46, 50, 58, 60, 5 };
 
 static bool test_codec_on;
 void nuxel_amr_install_test_codec(void) { test_codec_on = true; }
@@ -73,18 +77,18 @@ bool amr_library_available(enum amr_kind kind)
 
 size_t amr_enc_speech_bytes(enum amr_kind kind, unsigned mode)
 {
-    if (kind == AMR_KIND_NB) return mode <= AMR_NB_MODE_SID ? nb_bytes[mode] : 0;
-    return mode <= AMR_WB_MODE_SID ? wb_bytes[mode] : 0;
+    /* The opencore encoder (AMR_TX_IETF) emits a leading 3GPP frame-type octet
+     * followed by the octet-aligned speech payload: octets = mime + 1. */
+    size_t oct = amr_rfc4867_speech_octets(kind, mode);
+    return oct ? oct + 1 : 0;
 }
 
 size_t amr_rfc4867_speech_octets(enum amr_kind kind, unsigned mode)
 {
-    /* Table 1 of RFC 4867 (octets, excluding the ToC octet). */
-    if (kind == AMR_KIND_NB) {
-        if (mode > AMR_NB_MODE_SID) return 0;
-        return mode == AMR_NB_MODE_SID ? nb_bytes[8] : (size_t)(nb_bits[mode] + 7u) / 8u;
-    }
-    return mode <= AMR_WB_MODE_SID ? wb_octet[mode] : 0;
+    /* Table 1 of RFC 4867 octet-aligned mode (octets, excluding the ToC). */
+    if (kind == AMR_KIND_NB)
+        return mode <= AMR_NB_MODE_SID ? nb_mime_octets[mode] : 0;
+    return mode <= AMR_WB_MODE_SID ? wb_mime_octets[mode] : 0;
 }
 
 uint8_t amr_rfc4867_toc(enum amr_kind kind, unsigned mode, bool quality)
@@ -121,19 +125,13 @@ bool amr_frame_to_payload(enum amr_kind kind, unsigned mode,
                           const uint8_t *lib_frame, size_t lib_len,
                           uint8_t *out, size_t cap, size_t *out_len)
 {
-    size_t need = amr_enc_speech_bytes(kind, mode);
+    /* Encoder frame layout ([3GPP frame type octet][octet-aligned speech]).
+     * The RFC 4867 payload carries only the speech octets; the ToC (frame type)
+     * travels separately in the RTP header chain, so drop the leading type octet. */
     size_t oct = amr_rfc4867_speech_octets(kind, mode);
-    if (!lib_frame || !out || !out_len || !need || !oct || lib_len < need || cap < oct) return false;
-    /* The codec libraries store the speech payload MSB-first (the first stored
-     * byte holds the 4-bit AMR header followed by the speech bits), which is
-     * exactly the RFC 4867 octet-aligned layout of one frame. The only
-     * difference is the length: storage is a+1/a+2 octets (4 padding bits),
-     * RFC 4867 is ceil((8*(a+1)-4)/8) octets. Copy the bytes and zero the
-     * padding bits of the final octet. */
-    /* opencore stores speech octet-aligned with the final octet's low bits
-     * zeroed; RFC 4867 pads with zero bits. A straight copy is exact. */
-    memset(out, 0, oct);
-    memcpy(out, lib_frame, oct < need ? oct : need);
+    if (!lib_frame || !out || !out_len || !oct || lib_len < oct + 1 || cap < oct)
+        return false;
+    memcpy(out, lib_frame + 1, oct);
     *out_len = oct;
     return true;
 }
@@ -142,12 +140,17 @@ bool amr_payload_to_frame(enum amr_kind kind, unsigned mode,
                           const uint8_t *payload, size_t payload_len,
                           uint8_t *lib_frame, size_t cap, size_t *lib_len)
 {
-    size_t need = amr_enc_speech_bytes(kind, mode);
+    /* Decoder frame layout: a leading ToC octet (frame type in bits [6:3], as
+     * opencore's Decoder_Interface_Decode / D_IF_decode read via in[0]>>3)
+     * followed by the RFC 4867 octet-aligned speech octets.  opencore performs
+     * the TS 26.101 bit-reordering internally, so the speech octets are copied
+     * verbatim. */
     size_t oct = amr_rfc4867_speech_octets(kind, mode);
-    if (!payload || !lib_frame || !lib_len || !need || !oct || payload_len < oct || cap < need) return false;
-    memset(lib_frame, 0, need);
-    memcpy(lib_frame, payload, oct);
-    *lib_len = need;
+    if (!payload || !lib_frame || !lib_len || !oct || payload_len < oct || cap < oct + 1)
+        return false;
+    lib_frame[0] = amr_rfc4867_toc(kind, mode, true);
+    memcpy(lib_frame + 1, payload, oct);
+    *lib_len = oct + 1;
     return true;
 }
 

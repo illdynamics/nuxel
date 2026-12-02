@@ -1,0 +1,158 @@
+"""Regression tests for the 2026-12-01 hotspot fixes.
+
+Live symptoms the owner saw and the code contract that prevents them:
+
+* "IP configuration failure" after associating: the driver was advertising an
+  SSID with no usable BSSID (a managed vif re-purposed as AP, or a random
+  station MAC on the AP vif).  The helper must own a dedicated ``__ap`` vif
+  with a locally-administered MAC derived from the phy.
+* DHCP that "worked 15 min ago": dnsmasq must answer over the air (broadcast)
+  and must not hand out an address that still answers to someone else.
+* Hotspot must survive a reboot and re-point its NAT when the uplink moves.
+* The helper must never flip NetworkManager's Wi-Fi power (hotspot is a
+  substitute for Wi-Fi, not a trigger for it).
+* Quick Settings: BLUE while on, GREEN only with a client, muted off.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+HELPER = ROOT / "services/nuxel-network/nuxel-hotspot.py"
+
+
+def read(rel: str) -> str:
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+def _load(tmp_path: Path):
+    src = HELPER.read_text(encoding="utf-8")
+    mod = tmp_path / "nuxel_hotspot_under_test.py"
+    mod.write_text(src, encoding="utf-8")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("nh", mod)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_syntax():
+    subprocess.run(["python3", "-m", "py_compile", str(HELPER)], check=True)
+
+
+def test_ap_vif_is_a_dedicated_ap_with_its_own_mac(tmp_path):
+    m = _load(tmp_path)
+    src = HELPER.read_text(encoding="utf-8")
+    start = src.index("def _ap_capable_interface(")
+    body = src[start:src.index("def _ensure_wifi_unblocked(")]
+    # brcmfmac on the 4.14 S10+ cannot create an AP-typed vif; the helper
+    # re-uses the existing secondary vif (wlan1) and pins a locally-administered
+    # MAC on it, letting hostapd perform the managed->AP transition.
+    assert '"address", mac' in body
+    # Must refuse to use the station itself as the AP.
+    assert 'return "", "AP interface must be a secondary vif"' in body
+    mac = m._mac_variant("66:11:f5:aa:24:09", 1)
+    octets = [int(x, 16) for x in mac.split(":")]
+    assert len(octets) == 6
+    assert octets[0] & 0x02, "AP MAC must be locally administered"
+    assert not octets[0] & 0x01, "AP MAC must be unicast"
+    assert mac != "66:11:f5:aa:24:09"
+
+
+def test_dhcp_is_broadcast_and_probes_offered_addresses(tmp_path):
+    m = _load(tmp_path)
+    m.RUN = str(tmp_path / "run")
+    os.makedirs(m.RUN, exist_ok=True)
+    conf = Path(m.write_dnsmasq_conf("wlan1")).read_text(encoding="utf-8")
+    assert "dhcp-range=10.42.0.10,10.42.0.200" in conf
+    assert "dhcp-option=option:router,10.42.0.1" in conf
+    assert "dhcp-authoritative" in conf
+    assert "dhcp-broadcast" in conf
+
+
+def test_helper_never_flips_nm_wifi_power():
+    src = HELPER.read_text(encoding="utf-8")
+    assert 'run(["nmcli", "radio", "wifi", "on"]' not in src
+    assert 'run(["nmcli", "radio", "wifi", "off"]' not in src
+
+
+def test_watchdog_repoints_nat_when_uplink_changes():
+    src = HELPER.read_text(encoding="utf-8")
+    seg = src[src.index("def ensure("):]
+    assert "current = _default_uplink()" in seg
+    assert "current != st.get(\"uplink\")" in seg
+    assert "apply_nat(ap, current)" in seg
+    assert "update_state(uplink=current)" in seg
+
+
+def test_stop_releases_the_ap_vif():
+    src = HELPER.read_text(encoding="utf-8")
+    seg = src[src.index("def stop("):src.index("def _hostapd_ctrl_socket(")]
+    assert '"/usr/sbin/iw", "dev", "wlan1", "del"' in seg
+
+
+def test_boot_and_watchdog_units_installed():
+    unit = read("services/nuxel-network/nuxel-hotspot.service")
+    assert "Restart=on-failure" in unit
+    assert "ExecStart=/usr/libexec/nuxel/nuxel-hotspot start" in unit
+    timer = read("services/nuxel-network/nuxel-hotspot-watchdog.timer")
+    assert "WantedBy=timers.target" in timer
+    deploy = read("scripts/nuxel-deploy-live.py")
+    assert "nuxel-hotspot-watchdog.timer" in deploy
+    assert "nuxel-hotspot-watchdog.service" in deploy
+
+
+def test_firewall_allows_hotspot_clients_to_broker_and_dhcp():
+    for rel in ("configs/nftables/nuxel-app-firewall.nft",
+                "configs/nftables/nuxel-app-firewall-cgroupv2.nft"):
+        src = read(rel)
+        assert 'iifname "wlan1" ip saddr 10.42.0.0/24 tcp dport { 2022, 22 } accept' in src
+        assert 'iifname "wlan1" udp dport { 53, 67 } accept' in src
+
+
+def test_qs_hotspot_icon_contract_blue_on_green_connected():
+    js = read("pwa/nuxel-home/js/qs.js")
+    assert "data-hotspot" in js
+    assert "data-hotspot = " in js or "dataset.hotspot = " in js
+    assert "'connected'" in js
+    css = read("pwa/nuxel-home/css/status-bar.css")
+    # Blue for "on", green for "connected", muted for "off".
+    assert '[data-hotspot="on"] img.qs-icon' in css
+    assert '[data-hotspot="connected"] img.qs-icon' in css
+    assert '[data-hotspot="off"] img.qs-icon' in css
+
+
+def test_qs_tile_cannot_wedge_on_busy():
+    js = read("pwa/nuxel-home/js/qs.js")
+    seg = js[js.index("_buildHotspotTile()"):]
+    seg = seg[:seg.index("\n    }\n", seg.index("visibilitychange"))]
+    assert "tapInFlight = false;" in seg  # cleared in finally
+    assert "BUSY_STALE_MS" in seg
+    assert "timed(" in seg
+
+
+def test_firewall_allows_ims_volte_on_rmnet1():
+    """2026-12-01 regression: the app-firewall input chain (policy drop) dropped
+    the IMS SIP signaling from the P-CSCF (UDP 33150->5071 on rmnet1), so the
+    authenticated REGISTER never got its 200 OK and the phone stayed "LTE
+    denied" (IMS state secure-register-sent -> failed loop).  The IMS PDN
+    (rmnet1) is a dedicated carrier APN, so its inbound UDP must be admitted.
+    """
+    for rel in ("configs/nftables/nuxel-app-firewall.nft",
+                "configs/nftables/nuxel-app-firewall-cgroupv2.nft"):
+        src = read(rel)
+        assert 'iifname "rmnet1" udp dport { 5070, 5071 } accept' in src
+        assert 'iifname "rmnet1" udp dport 1024-65535 accept' in src
+
+
+def test_hotspot_service_releases_watchdog_marker_on_failure():
+    """A start that returns exit 2 (daemons died from a boot phy reset) must not
+    leave /run/nuxel-hotspot-watchdog.main behind: ExecStartPost only runs on
+    success, so an ExecStopPost is what guarantees the watchdog can recover."""
+    unit = read("services/nuxel-network/nuxel-hotspot.service")
+    assert "ExecStopPost=/bin/rm -f /run/nuxel-hotspot-watchdog.main" in unit
+    assert "StartLimitIntervalSec=0" in unit

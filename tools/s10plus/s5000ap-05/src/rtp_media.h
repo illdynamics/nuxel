@@ -26,7 +26,7 @@
 #include "amr_codec.h"
 
 #define RTP_MAX_PACKET        1200u
-#define RTP_JITTER_SLOTS      32u
+#define RTP_JITTER_SLOTS      96u
 #define RTP_PTIME_MS          20u
 #define RTP_TELEPHONE_EVENT_PT 101u
 #define RTP_RTCP_INTERVAL_MS  5000u
@@ -86,10 +86,18 @@ void rtp_media_set_route(struct rtp_media *s, enum rtp_audio_route route);
 enum rtp_audio_route rtp_media_route(const struct rtp_media *s);
 void rtp_media_set_volume(struct rtp_media *s, int percent);
 int  rtp_media_volume(const struct rtp_media *s);
+/* RTCP endpoint: RTP lives on the even local port N, RTCP on N+1 (RFC 3550)
+ * and is sent to remote.port+1.  `rtcp_fd` is the socket bound to N+1. */
+void rtp_media_set_rtcp(struct rtp_media *s, int rtcp_fd, uint16_t local_rtcp_port,
+                        uint16_t remote_rtcp_port);
 /* Start/stop media: `running` false stops TX/RX/RTCP but keeps state. */
 void rtp_media_set_running(struct rtp_media *s, bool running);
 bool rtp_media_running(const struct rtp_media *s);
 uint16_t rtp_media_local_port(const struct rtp_media *s);
+/* Diagnostic: the local (bound) and remote (signalled) UDP ports, so the
+ * receive path can be attributed to the right port on a live call (RTP is
+ * expected on the even local port; RTCP on local+1). */
+void rtp_media_ports(const struct rtp_media *s, uint16_t *local, uint16_t *remote);
 struct rtp_addr rtp_media_remote(const struct rtp_media *s);
 /* Send one digit with default duration (200 ms on, 100 ms between). */
 bool rtp_media_send_dtmf(struct rtp_media *s, char digit);
@@ -101,6 +109,14 @@ void rtp_media_tick(struct rtp_media *s, uint64_t now_ms);
 /* Force one RTCP SR/RR right now (tests). */
 bool rtp_media_send_rtcp(struct rtp_media *s, uint64_t now_ms);
 const struct rtp_stats *rtp_media_stats(const struct rtp_media *s);
+/* Audio-smoothness snapshot (jitter-buffer occupancy, late arrivals, clock
+ * re-bases and the longest PLC run).  Read-only diagnostics. */
+struct rtp_smooth_stats {
+    unsigned jb_occupancy_min, jb_occupancy_max;
+    uint64_t jb_late_packets, jb_rebases;
+    unsigned plc_run_max;
+};
+void rtp_media_smooth_stats(const struct rtp_media *s, struct rtp_smooth_stats *out);
 /* Packets sent/received since the previous call (session-cumulative deltas). */
 uint64_t rtp_media_delta_tx(struct rtp_media *s);
 uint64_t rtp_media_delta_rx(struct rtp_media *s);

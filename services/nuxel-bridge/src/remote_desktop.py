@@ -884,14 +884,33 @@ def get_status(service: Optional[str] = None) -> Dict[str, Any]:
     }
 
 
+_PRIVACY_CACHE = {"at": 0.0, "doc": None}
+_PRIVACY_TTL_S = 3.0
+
+
 def privacy_summary() -> Dict[str, Any]:
+    """Small, cheap status-indicator projection of the remote-desktop services.
+
+    ``get_status()`` shells out to several tools (ss, systemctl, ps, adb) and
+    takes ~0.5 s.  The status bar reads this on every phone-status/QS refresh,
+    so an uncached call made the whole top bar (and Quick Settings) hitch.  The
+    indicator state changes only on an explicit user action, so a short TTL
+    cache is truthful and keeps the hot path fast.
+    """
+    now = time.monotonic()
+    cached = _PRIVACY_CACHE.get("doc")
+    if cached is not None and now - float(_PRIVACY_CACHE.get("at") or 0.0) < _PRIVACY_TTL_S:
+        return cached
     doc = get_status()
-    return {"active": bool(doc.get("privacy", {}).get("active")),
-            "services": {k: {"state": v.get("state"),
-                             "active": bool(v.get("listener_verified")),
-                             "clients": v.get("authenticated_clients", 0)}
-                         for k, v in doc.get("services", {}).items()},
-            "indicator": doc.get("privacy", {}).get("indicator", "off")}
+    summary = {"active": bool(doc.get("privacy", {}).get("active")),
+               "services": {k: {"state": v.get("state"),
+                                "active": bool(v.get("listener_verified")),
+                                "clients": v.get("authenticated_clients", 0)}
+                            for k, v in doc.get("services", {}).items()},
+               "indicator": doc.get("privacy", {}).get("indicator", "off")}
+    _PRIVACY_CACHE["at"] = now
+    _PRIVACY_CACHE["doc"] = summary
+    return summary
 
 
 def _helper(action: str, service: Optional[str] = None) -> Dict[str, Any]:

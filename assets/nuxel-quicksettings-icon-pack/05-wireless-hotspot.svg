@@ -1,10 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-  <!-- Wi-Fi hotspot: arcs above a centre dot.  Monochrome so the Quick
-       Settings tile can apply the shared theme-accent/muted colour contract
-       (matching every other QS glyph); the blue/green/white treatment belongs
-       only to the top status-bar icons. -->
+  <!-- Wi-Fi arcs + device, with a yin-yang "sharing" badge.  Monochrome so the
+       Quick Settings data-hotspot rules can tint it blue (AP on) / green
+       (client associated) / muted (off); the badge is a knockout so the tile
+       background shows through. -->
   <path d="M2.5 8.5a15 15 0 0 1 19 0"/>
   <path d="M5.5 12a10.5 10.5 0 0 1 13 0"/>
   <path d="M8.7 15.4a6 6 0 0 1 6.6 0"/>
-  <circle cx="12" cy="19" r="1.4" fill="#ffffff" stroke="none"/>
+  <circle cx="12" cy="19" r="1.6" fill="#ffffff" stroke="none"/>
+  <circle cx="18.5" cy="18.7" r="3.2"/>
+  <path d="M18.5 15.5a1.6 1.6 0 0 0 0 3.2a1.6 1.6 0 0 1 0 3.2" stroke-width="1.3"/>
+  <circle cx="18.5" cy="17.1" r="0.55" fill="#ffffff" stroke="none"/>
+  <circle cx="18.5" cy="20.3" r="0.55" fill="#ffffff" stroke="none"/>
 </svg>

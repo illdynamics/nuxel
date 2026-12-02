@@ -742,7 +742,14 @@ do_console_verify() {
     # (whose conntrack state on this 4.14 kernel marks LAN echo-replies invalid)
     # from dropping SSH/ICMP before the input hook.  It must be live too, or a
     # "console guard present" verdict is only half true.
-    printf '%s' "$live" | grep -q 'type filter hook prerouting priority -300' || rc=1
+    # The kernel's nft normalises the numeric raw priority (-300) to its
+    # named form `priority raw` in `nft list ruleset` output (measured on
+    # the 4.14.253 S10+ kernel).  Accept either spelling so a correctly
+    # loaded prerouting guard is not mistaken for a missing one, which
+    # previously forced every apply to roll itself back.
+    if ! printf '%s' "$live" | grep -q 'type filter hook prerouting priority -300'; then
+        printf '%s' "$live" | grep -q 'type filter hook prerouting priority raw' || rc=1
+    fi
     printf '%s' "$live" | grep -q 'tcp dport { 22, 2022 } accept' || rc=1
     if [ "$quiet" != "1" ]; then
         if [ "$rc" = "0" ]; then

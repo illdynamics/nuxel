@@ -52,17 +52,13 @@ bool audio_call_cm_set_route(void *user, enum rtp_audio_route route);
  * loudspeaker route was applied). */
 enum rtp_audio_route audio_call_current_route(const struct audio_call *a);
 void audio_call_cm_set_mute(void *user, bool mute);
+void audio_call_cm_set_codec(void *user, int wb);
 void audio_call_cm_set_volume(void *user, int percent);
 void audio_call_cm_set_ring(void *user, bool on);
-/* Keep the mic/speaker frame size in step with the NEGOTIATED RTP codec.
- * The media pacer asks for 320 samples on AMR-WB and 160 on AMR-NB; the audio
- * layer is opened once as NB, so without this a WB-negotiated call made
- * pull_mic reject every 320-sample request and the call carried NO audio
- * (tx=0) while still reporting "active".  Call from the SDP dialog path. */
-void audio_call_cm_set_codec(void *user, bool is_wb);   /* true = AMR-WB */
 bool audio_call_cm_pull_mic(void *user, int16_t *pcm, size_t samples);
 void audio_call_cm_push_speaker(void *user, const int16_t *pcm, size_t samples);
 int  audio_call_cm_open_media_fd(void *user, const struct rtp_addr *local, const char *ifname);
+int  audio_call_cm_open_rtcp_fd(void *user, uint16_t port, const char *ifname);
 /* Aggregate audio counters for diagnostics (never audio content). */
 void audio_call_cm_stats(void *user, uint64_t *capture_frames, uint64_t *playback_frames,
                          uint64_t *playback_xruns, uint64_t *capture_xruns,
@@ -73,10 +69,15 @@ struct audio_call_stats {
     uint64_t capture_frames, playback_frames, capture_xruns, playback_xruns,
              dropped_playback, silence_frames, route_applies, route_failures,
              playback_written_frames;
+    /* Audio-smoothness diagnostics (no audio path change). */
+    uint64_t pcm_discontinuities;   /* hidden gaps in the handed-off PCM */
+    uint64_t pcm_first_frame_drops; /* frame's start != last handed-off sample */
     unsigned queued_playback_frames;
     unsigned err;
 };
 const struct audio_call_stats *audio_call_stats(const struct audio_call *a);
+/* cm_audio_ops.metrics: hidden PCM discontinuities (smoothness diagnostic). */
+uint64_t audio_call_cm_metrics(void *user);
 /* Test-only: install an in-memory duplex loopback instead of ALSA. */
 void audio_call_install_loopback(void);
 /* Test-only: synthesize a 1 kHz mic tone (local audio fixture). */
@@ -85,4 +86,10 @@ void audio_call_install_test_tone(void);
 bool audio_call_cm_inject_mic(void *user, int16_t *pcm, size_t samples);
 bool audio_call_cm_tap_speaker(void *user, int16_t *pcm, size_t samples);
 void audio_call_cm_route_query(void *user, const char **route);
+/* Call recording (both directions -> stereo s16 48 kHz WAV on /run/nuxel). */
+void audio_call_cm_start_record(void *user);
+void audio_call_cm_stop_record(void *user);
+/* Returns the path of the last completed recording ("" if none). */
+const char *audio_call_cm_record_path(void *user);
+bool audio_call_cm_recording(void *user);
 #endif

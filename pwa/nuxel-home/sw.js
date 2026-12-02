@@ -63,7 +63,13 @@
 // setup sheet (Settings -> Security only), and no top-centre title/instructions
 // on the credential surface.  Without this bump the launcher kept serving the
 // previous JS from the v101 cache after a live deploy.
-const CACHE_VERSION = 'v097-unlock-edge-pulse';
+// v103-icons: Wi-Fi 4-arc green from real NM Strength, cellular bars from
+// radiod IMS/CS registration, QS fast cached open + hotspot blue/green.
+// v109-hotspot-boot: qs.js stays bound after a tap, repaints BLUE on / GREEN
+// with a client / muted off, and the hotspot helper now survives a reboot
+// (durable ON marker + watchdog).  Without the bump the launcher kept serving
+// the old qs.js and the hotspot tile/icon never changed.
+const CACHE_VERSION = 'v115-unlock-pulse-tether-colors';
 const CACHE_NAME = 'nuxel-home-' + CACHE_VERSION;   // version marker sent to clients
 const STATIC_CACHE = 'nuxel-static-' + CACHE_VERSION;
 const DYNAMIC_CACHE = 'nuxel-dynamic-' + CACHE_VERSION;

@@ -20,7 +20,7 @@
     <link rel="stylesheet" href="css/style.css?v=p85000">
     <link rel="stylesheet" href="css/launcher.css?v=0.8.7-beta">
     <link rel="stylesheet" href="css/search.css">
-    <link rel="stylesheet" href="css/status-bar.css?v=p36741">
+    <link rel="stylesheet" href="css/status-bar.css?v=tether1201">
     <link rel="stylesheet" href="css/home-settings.css?v=p80000">
     <link rel="stylesheet" href="css/widgets.css?v=p82000">
     <link rel="stylesheet" href="css/lockscreen.css?v=0.8.7-beta">
@@ -91,10 +91,6 @@
     <div id="status-bar" class="status-bar">
         <div class="status-left">
             <span id="status-time">00:00</span>
-            <!-- Live native VoLTE call state (Dialing/Ringing/Connected + duration
-                 + route).  Hidden unless the call manager reports a live call. -->
-            <span id="status-call" class="status-call" hidden
-                  role="status" aria-live="polite"></span>
         </div>
         <div class="status-right">
             <span id="status-signal" class="status-icon signal-icon"></span>
@@ -123,6 +119,12 @@
             </span>
             <span id="status-usb" class="status-icon usb-icon" data-state="unknown" hidden
                   role="img" aria-label="USB not connected"><span class="usb-label"></span></span>
+            <span id="status-hotspot" class="status-icon hotspot-icon" data-sharing="off" hidden
+                  role="img" aria-label="Wi-Fi hotspot off" title="Wi-Fi hotspot off"></span>
+            <span id="status-usb-tether" class="status-icon usb-tether-icon" data-sharing="off" hidden
+                  role="img" aria-label="USB tethering off" title="USB tethering off"></span>
+            <span id="status-bt-tether" class="status-icon bt-tether-icon" data-sharing="off" hidden
+                  role="img" aria-label="Bluetooth tethering off" title="Bluetooth tethering off"></span>
             <span id="status-remote" class="status-icon remote-icon" hidden
                   role="img" aria-label="Remote desktop off"><span class="remote-label"></span></span>
             <span id="status-battery" class="status-icon battery-icon"></span>
@@ -180,15 +182,15 @@
                 <span class="qs-label">Mobile</span>
             </div>
             <div class="qs-item" id="qs-usb-tether" data-enabled="unknown" title="USB tether: share the phone's Internet with the attached computer">
-                <img class="qs-icon" src="/assets/nuxel-quicksettings-icon-pack/05-wireless-hotspot.svg?v=p097beta" alt="" onerror="this.hidden=true">
+                <img class="qs-icon" src="/assets/nuxel-quicksettings-icon-pack/05-wireless-hotspot.png?v=usbnet2601" alt="" onerror="this.hidden=true">
                 <span class="qs-label">Tether<br>checking</span>
             </div>
             <div class="qs-item" id="qs-bt-tether" data-enabled="false" title="Bluetooth tethering">
-                <img class="qs-icon" src="/assets/nuxel-quicksettings-icon-pack/04-bluetooth.svg?v=p097beta" alt="" onerror="this.hidden=true">
+                <img class="qs-icon" src="/assets/nuxel-quicksettings-icon-pack/04-bluetooth.png?v=p110000" alt="" onerror="this.hidden=true">
                 <span class="qs-label">BT Tether</span>
             </div>
-            <div class="qs-item" id="qs-hotspot" data-enabled="unknown" title="Wi-Fi hotspot (only when the driver supports AP mode)">
-                <img class="qs-icon" src="/assets/nuxel-quicksettings-icon-pack/05-wireless-hotspot.svg?v=p097beta" alt="" onerror="this.hidden=true">
+            <div class="qs-item" id="qs-hotspot" data-enabled="unknown" data-hotspot="off" title="Wi-Fi hotspot (only when the driver supports AP mode)">
+                <img class="qs-icon" src="/assets/nuxel-quicksettings-icon-pack/05-wireless-hotspot.png?v=hsicon2612" alt="" onerror="this.hidden=true">
                 <span class="qs-label">Hotspot<br>checking</span>
             </div>
             <div class="qs-item" id="qs-location" data-enabled="false">
@@ -308,15 +310,6 @@
             <div class="lockscreen-time" id="lockscreen-time">--:--</div>
             <div class="lockscreen-date" id="lockscreen-date"></div>
             <div class="lockscreen-battery" id="lockscreen-battery">—%</div>
-        </div>
-        <div id="lockscreen-controls" role="group" aria-label="Locked media and call controls" hidden>
-            <div id="lockscreen-amp" hidden><span>Nuxel Amp</span>
-                <button type="button" id="lockscreen-play">Play</button>
-                <button type="button" id="lockscreen-pause">Pause</button></div>
-            <div id="lockscreen-call" hidden><span id="lockscreen-call-state">Call</span>
-                <button type="button" id="lockscreen-answer">Answer</button>
-                <button type="button" id="lockscreen-hangup">End call</button></div>
-            <span id="lockscreen-control-error" role="status"></span>
         </div>
         <div class="lockscreen-handle-wrap" id="lockscreen-handle-wrap">
             <!-- The outer container owns pointer capture and the drag transform.
@@ -522,18 +515,18 @@
     <script src="js/edge-lighting.js?v=a85"></script>
     <script src="../nuxel-common/haptics.js?v=a81"></script>
     <script src="../nuxel-common/geolocation.js?v=p80000"></script>
-    <script src="js/apps.js?v=p36700"></script>
+    <script src="js/apps.js?v=p85100"></script>
     <script src="js/layout-model.js"></script>
     <script src="js/desktop-layout.js?v=p84000"></script>
-    <script src="js/launcher.js?v=p85000"></script>
-    <script src="../nuxel-common/statusbar-icons.js?v=p80000"></script>
-    <script src="js/status-bar.js?v=p36741"></script>
+    <script src="js/launcher.js?v=p85100"></script>
+    <script src="../nuxel-common/statusbar-icons.js?v=tether1201"></script>
+    <script src="js/status-bar.js?v=tether1201"></script>
     <script src="js/search.js"></script>
     <script type="module" src="../nuxel-common/bridge.js"></script>
     <script src="js/bridge.js?v=a63"></script>
     <script src="js/recents.js?v=p80000"></script>
     <script src="js/topbar-machine.js?v=p94000"></script>
-    <script src="js/qs.js?v=p36502"></script>
+    <script src="js/qs.js?v=mobile1201"></script>
 <script src="js/qs-firewall.js?v=1"></script>
     <!-- A32: host backend (settings/buttons/terminal) + status-bar safe zones.
          Both are inert without a host, so the VM/desktop launcher is unchanged. -->
@@ -545,20 +538,19 @@
     <script src="js/osd.js?v=p80000"></script>
     <script src="js/bootlog.js?v=p80000"></script>
     <script src="js/touch-keyboard.js?v=p80000"></script>
-    <script src="js/security-lock.js?v=a85"></script>
+    <script src="js/security-lock.js?v=lockfix1200"></script>
     <script src="js/lockscreen-indicators.js?v=p85000"></script>
     <script src="js/lockscreen-clock.js?v=p91000"></script>
-    <script src="js/lockscreen-auth.js?v=0.8.7-beta"></script>
-    <script src="js/lockscreen.js?v=0.8.7-beta"></script>
-    <script src="js/lockscreen-controls.js?v=usbc-1"></script>
+    <script src="js/lockscreen-auth.js?v=lockfix1200"></script>
+    <script src="js/lockscreen.js?v=lockfix1200"></script>
     <script src="js/navigation.js?v=p80000"></script>
     <script src="js/gestures.js?v=p80000"></script>
     <script src="js/widgets.js?v=p91000"></script>
-    <script src="js/home-settings.js?v=p82000"></script>
+    <script src="js/home-settings.js?v=p85100"></script>
     <script src="js/system-monitor.js?v=p82000"></script>
     <script src="js/scroll-indicators.js"></script>
     <script src="js/immersive.js?v=p94000"></script>
     <!-- A44: one-shot in-engine icon/WebKit/cache health report to nuxelDiag. -->
-    <script src="js/app.js?v=p36700"></script>
+    <script src="js/app.js?v=phonefix1130"></script>
 </body>
 </html>

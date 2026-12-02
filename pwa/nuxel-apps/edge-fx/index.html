@@ -30,6 +30,18 @@
         <span>Enabled</span>
       </label>
     </div>
+    <div class="row between">
+      <div>
+        <h3>Notifications</h3>
+        <p class="hint">Play the edge effect whenever an incoming notification
+          arrives. Independent of the master switch above and the lifecycle
+          pulses below.</p>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="notify-enabled" aria-label="Edge FX on notifications">
+        <span>Edge FX on notifications</span>
+      </label>
+    </div>
     <p id="state" class="state" role="status" aria-live="polite">Loading…</p>
     <p id="capability" class="hint">—</p>
   </section>
@@ -133,6 +145,6 @@
 
 <script type="module" src="../../nuxel-common/bridge.js?v=a63"></script>
 <script src="../../nuxel-common/theme.js?v=p85000"></script>
-<script src="edge-fx.js?v=p103000c"></script>
+<script src="edge-fx.js?v=p103000d"></script>
 </body>
 </html>

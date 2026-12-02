@@ -22,7 +22,7 @@ import time
 import os
 import sys
 import logging
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import HTTPServer, ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
 import dbus
@@ -583,7 +583,9 @@ def _toplevel_listing_text():
             ["/usr/lib/nuxel/nuxel-foreign-toplevel", "list"],
             env=env, capture_output=True, timeout=5, text=True)
         return proc.stdout or ""
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired, RuntimeError):
+        # RuntimeError is CPython's "can't start new thread": on this image a
+        # thread-storming helper must degrade to "no listing", never escape.
         return ""
 
 
@@ -714,7 +716,7 @@ _REGISTRY_APP_ID_CACHE = {"path": None, "ids": set()}
 
 # RPC namespaces that can expose credentials or grant/approve authority.
 # These require a launcher-minted token, never a self-bootstrapped claim.
-AUTHORITY_RPC_NAMESPACES = {'keyring', 'permissions', 'penguru', 'auth', 'lock-controls'}
+AUTHORITY_RPC_NAMESPACES = {'keyring', 'permissions', 'penguru', 'auth'}
 AUTHORITY_RPC_VERBS = {'requestcapability', 'revokeall', 'grant', 'decideapproval',
                        'rollbackaction', 'setenabled', 'setmode'}
 
@@ -845,6 +847,12 @@ def _nfc_store_grants(app_id, verb):
     return bool(isinstance(verdict, dict) and verdict.get("allowed"))
 
 
+class _ThreadingHTTPServer(ThreadingHTTPServer):
+    # Bounded keep-alive; daemon threads so a stuck request cannot block exit.
+    daemon_threads = True
+    allow_reuse_address = True
+
+
 class BridgeAPIHandler(BaseHTTPRequestHandler):
     """HTTP handler for the bridge API."""
 
@@ -885,12 +893,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             )
             return None
 
-    _ALLOWED_MIME_HINTS = {
-        'audio/wav': 'audio/wav', 'audio/wave': 'audio/wav',
-        'audio/x-wav': 'audio/wav', 'audio/vnd.wave': 'audio/wav',
-    }
-
-    def _send_storage_file(self, path, mime_hint=None):
+    def _send_storage_file(self, path):
         """Stream a real file from the user's home with HTTP Range support.
 
         Gallery uses this for thumbnails and video playback.  It is loopback-only
@@ -901,15 +904,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             store = self._app_store()
             target = store.storage_media_file(path)
             size = target.stat().st_size
-            guessed = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-            mime = guessed
-            # A caller may only override a WAV alias for an actual RIFF/WAVE
-            # file (never a type for any other format): keeps the endpoint a
-            # fixed, closed set of content types.
-            hint = (mime_hint or '').strip().lower()
-            if hint in self._ALLOWED_MIME_HINTS and guessed in (
-                    'audio/vnd.wave', 'audio/x-wav', 'audio/wav', 'audio/wave'):
-                mime = self._ALLOWED_MIME_HINTS[hint]
+            mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
             start, end = 0, size - 1
             status = 200
             rng = self.headers.get('Range') if hasattr(self, 'headers') else None
@@ -1529,6 +1524,14 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "org.mozilla.firefox": "org.mozilla.firefox",
         "org.videolan.VLC": "mpv",
         "org.nuxel.MediaPlayer": "mpv",
+        # The launcher's registry ids for the phone apps differ from the GTK
+        # application ids they publish to the compositor.  /apps/exec resolved
+        # the launcher id, refused it as not_native_or_unknown, and the phone
+        # apps could not be opened from Home.  Exec AND close/activate now use
+        # the surface id.
+        "nuxel-messages": "org.nuxel.Messages",
+        "nuxel-dialer": "org.nuxel.Dialer",
+        "nuxel-contacts": "org.nuxel.Contacts",
     }
 
     # Apps that must write user-owned data (contacts, call log, message store)
@@ -1660,18 +1663,29 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         match = re.search(r"app_id=" + re.escape(app_id) + r"(?:\s|$)", listing)
         return app_id if match else None
 
+    def _app_unit_prefixes(self, app_id):
+        """Transient-unit name prefixes for this app's launcher id + aliases.
+
+        _exec_native_app() names the unit from the launcher id
+        (nuxel-app-messages-<ms>), while the surface id is org.nuxel.Messages;
+        close/force-stop/activation must look for both.
+        """
+        aliases = [app_id]
+        for rid, sid in self.NATIVE_SURFACE_ID.items():
+            if sid == app_id or rid == app_id:
+                aliases += [rid, sid]
+        return sorted({"nuxel-app-%s-" % a.rsplit(".", 1)[-1].lower() for a in aliases})
+
     def _active_app_units(self, app_id):
         """Return this app's active/activating transient nuxel-app-* units."""
         if not isinstance(app_id, str) or not APP_ID_RE.match(app_id):
             return []
         # A85: the transient unit is named from the launcher suffix exactly as
         # _exec_native_app() builds it ("nuxel-app-" + rsplit.last.lower()).
-        # org.gnome.FileRoller launches as ...-fileroller-<ms>, but this probe
-        # derived ...-fileroller- and never matched its own unit, so a second
-        # tap on Archive Manager (or any camelCase id) spawned a DUPLICATE
-        # instance instead of resuming the first one.
-        suffix = app_id.rsplit(".", 1)[-1].lower()
-        prefix = "nuxel-app-%s-" % suffix
+        # Match every alias this app is launched by (launcher id and the
+        # surface id), so a tap on a running phone app resumes it instead of
+        # spawning a duplicate.
+        prefixes = self._app_unit_prefixes(app_id)
         try:
             out = subprocess.run(
                 ["/usr/bin/systemctl", "list-units", "--all", "--plain",
@@ -1683,7 +1697,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         now_ms = int(time.time() * 1000)
         for line in out.splitlines():
             parts = line.split()
-            if len(parts) < 3 or not parts[0].startswith(prefix):
+            if len(parts) < 3 or not any(parts[0].startswith(p) for p in prefixes):
                 continue
             if parts[2] not in ("active", "activating"):
                 continue
@@ -1746,6 +1760,10 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         focused_surface = self._focus_existing_surface(surface_id)
         t_focus_probe = time.monotonic()
         if focused_surface:
+            # "exists" is not "visible": a Home-minimized window stays mapped
+            # inactive (phoc has no minimize).  The focus helper already
+            # activates the window; that activation re-raises it after a Home
+            # minimize, so this is complete on its own.
             logger.info("app already visible id=%s surface=%s", target_id, focused_surface)
             self._apply_app_default_orientation(target_id)
             return ({"success": True, "launched": False, "already_running": True,
@@ -1850,9 +1868,31 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         # Resolve the registry entry ONCE.  The previous path loaded the
         # registry twice (before and after argv resolution), paying the Flatpak
         # inventory cost twice on a cold tap.
-        _reg_app, _info = self._lookup_registry_app(target_id) if plan is None else (plan.get('reg_app'), {})
+        # Resolve the registry entry with the launcher's id first; the surface
+        # id (e.g. org.nuxel.Messages) is for the compositor, while the keyed
+        # native_binary/status entries are stored under the launcher id.
+        _lookup = self._lookup_registry_app(target_id)
+        if plan is None:
+            _reg_app, _info = _lookup if isinstance(_lookup, tuple) and len(_lookup) == 2 else (_lookup, {})
+        else:
+            _reg_app, _info = plan.get('reg_app'), {}
+        if plan is None and not _reg_app:
+            # _load_app_registry() returns an INFO DICT ({"apps": [...]}), not
+            # a list; iterating it unpacked dict keys and crashed the handler.
+            for _app in (self._load_app_registry().get("apps") or []):
+                if self.NATIVE_SURFACE_ID.get(_app.get("id")) == target_id:
+                    _reg_app = _app
+                    break
         t_probe = time.monotonic()
-        argv = list(flatpak_argv) if flatpak_argv else self.NATIVE_LAUNCH.get(target_id)
+        argv = list(flatpak_argv) if flatpak_argv else None
+        if not argv:
+            argv = self.NATIVE_LAUNCH.get(target_id)
+        if not argv:
+            # Launcher id -> surface id fallback for the registry-backed apps.
+            for _rid, _sid in self.NATIVE_SURFACE_ID.items():
+                if _sid == target_id and self.NATIVE_LAUNCH.get(_rid):
+                    argv = self.NATIVE_LAUNCH.get(_rid)
+                    break
         if argv and extra_args:
             if target_id not in ("org.videolan.VLC", "org.nuxel.MediaPlayer", "io.mpv.Mpv") or len(extra_args) != 1:
                 return ({"success": False, "error": "extra_args_denied",
@@ -2136,6 +2176,33 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             windows.append(item)
         return windows, None
 
+    def _phone_app_roots(self):
+        """Arrange foreground phone apps for Home: the three phone apps return
+        to their list/root page (their own well-defined Home position) instead
+        of staying on a thread/detail page behind the launcher."""
+        env = dict(os.environ)
+        env.update({"XDG_RUNTIME_DIR": "/run/nuxel-wayland",
+                    "WAYLAND_DISPLAY": "wayland-0"})
+        try:
+            proc = subprocess.run(["/usr/lib/nuxel/nuxel-foreign-toplevel", "list"],
+                                  env=env, capture_output=True, timeout=5, text=True)
+        except (OSError, subprocess.TimeoutExpired, RuntimeError):
+            return
+        active = [ln for ln in (proc.stdout or "").splitlines()
+                  if ln.startswith("WIN ") and " act=1 " in ln]
+        for line in active:
+            m = re.search(r"app_id=(\S+)", line)
+            if not m or m.group(1) not in self.PHONE_NATIVE_ROOT_APPS:
+                continue
+            try:
+                fd = os.open("/run/nuxel-phone-home.cmd", os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+                try:
+                    os.write(fd, ("back\n" if m.group(1) == "org.nuxel.Messages" else "root\n").encode())
+                finally:
+                    os.close(fd)
+            except OSError:
+                pass
+
     def _home_action(self):
         """Return to Home and prove that no invisible app surface remains.
 
@@ -2147,6 +2214,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         """
         if self._keyboard_visible():
             self._hide_keyboard_native()
+        self._phone_app_roots()
         env = dict(os.environ)
         env.update({"XDG_RUNTIME_DIR": "/run/nuxel-wayland",
                     "WAYLAND_DISPLAY": "wayland-0"})
@@ -2302,8 +2370,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         """
         if not isinstance(app_id, str) or not APP_ID_RE.match(app_id):
             return []
-        suffix = app_id.rsplit(".", 1)[-1].lower()
-        prefix = "nuxel-app-%s-" % suffix
+        prefixes = self._app_unit_prefixes(app_id)
         try:
             units = subprocess.run(
                 ["/usr/bin/systemctl", "list-units", "--all", "--no-legend",
@@ -2314,7 +2381,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         stopped = []
         for line in units.splitlines():
             parts = line.split()
-            if not parts or not parts[0].startswith(prefix):
+            if not parts or not any(parts[0].startswith(p) for p in prefixes):
                 continue
             unit = parts[0]
             try:
@@ -2348,15 +2415,6 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                            (proc.stderr or b"").decode("utf-8", "replace")[:300])
         return proc.returncode == 0
 
-    # Core communication apps are single-window GTK surfaces with no internal
-    # history stack.  A short Back at their one-and-only screen is therefore
-    # unambiguously "at root", and the launcher closes the app (rather than
-    # leaving a fullscreen native surface that swallows the app-drawer gesture).
-    NATIVE_SINGLE_WINDOW_APPS = (
-        "nuxel-messages", "nuxel-contacts", "nuxel-dialer",
-        "org.nuxel.Messages", "org.nuxel.Contacts", "org.nuxel.Dialer",
-    )
-
     # PWNAGE-90000 Back adapter registry.
     #
     # A key injection proves delivery, not history depth: the result therefore
@@ -2373,6 +2431,17 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "org.gnome.Papers": ("alt-left", "explicit-shortcut"),
         "org.videolan.VLC": ("escape", "explicit-shortcut"),
         "vlc": ("escape", "explicit-shortcut"),
+        # The three Nuxel phone apps publish their own navigation stack (the
+        # inbox list + thread) over org.nuxel.Back; a compositor-level Back key
+        # is never needed for them.
+    }
+
+    # The native phone apps implement the org.nuxel.Back contract on their
+    # own only if they register it.  Until then their verified in-app state is
+    # simple and authoritative: they always land on their root list on launch,
+    # so Back is `at_root` and the launcher returns Home (minimize, not kill).
+    PHONE_NATIVE_ROOT_APPS = {
+        "org.nuxel.Messages", "org.nuxel.Contacts", "org.nuxel.Dialer",
     }
 
     @staticmethod
@@ -2441,14 +2510,11 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                     app_id, request_id, session,
                     (time.monotonic() - t0) * 1000.0)
 
-        # Single-window first-party phone apps have no history: Back closes
-        # them.  Verified=true is honest here because the app type guarantees a
-        # single screen, unlike a browser whose history depth we cannot see.
-        if app_id in self.NATIVE_SINGLE_WINDOW_APPS:
+        if app_id in self.PHONE_NATIVE_ROOT_APPS:
+            # Back from a phone app returns Home without killing the app; the
+            # process stays resident so reopening it is instant.
             return (self._back_result("at_root", app_id, at_root=True,
-                                      method="single-window-app",
-                                      detail="single-window app; Back closes it",
-                                      verified=True,
+                                      method="phone-app-root", verified=True,
                                       request_id=request_id, session=session), 200)
 
         shortcut = self.NATIVE_BACK_SHORTCUTS.get(app_id)
@@ -2644,6 +2710,172 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             logger.error("Unexpected error in D-Bus call %s: %s", method, e)
             return {"success": False, "error": str(e), "vm_mode": True}
 
+    RADIO_BUS_ADDR = "unix:path=/run/nuxel-wayland/bus"
+    RADIO_NAME = "nl.nuxel.Radio1"
+    RADIO_PATH = "/nl/nuxel/Radio1"
+
+    @staticmethod
+    def _dict_str(doc, key):
+        try:
+            return str(doc.get(key)) if key in doc else ""
+        except Exception:
+            return ""
+
+    def _wifi_signal_from_nm(self):
+        """Serving-AP Strength (0..100), frequency and SSID from NetworkManager.
+
+        The status bar needs a real strength to draw green signal arcs.  Reads
+        only the active AP of an activated Wi-Fi device; returns {} when the
+        link is down or the property is unavailable (never a fabricated 100).
+        """
+        try:
+            bus = dbus.SystemBus()
+            nm = bus.get_object('org.freedesktop.NetworkManager',
+                                '/org/freedesktop/NetworkManager')
+            mgr = dbus.Interface(nm, 'org.freedesktop.NetworkManager')
+            for dev_path in mgr.GetDevices():
+                dev = bus.get_object('org.freedesktop.NetworkManager', dev_path)
+                dp = dbus.Interface(dev, 'org.freedesktop.DBus.Properties')
+                if int(dp.Get('org.freedesktop.NetworkManager.Device', 'DeviceType')) != 2:
+                    continue
+                ap_path = str(dp.Get('org.freedesktop.NetworkManager.Device.Wireless',
+                                     'ActiveAccessPoint') or '')
+                if not ap_path or ap_path == '/':
+                    continue
+                ap = bus.get_object('org.freedesktop.NetworkManager', ap_path)
+                ap_props = dbus.Interface(ap, 'org.freedesktop.DBus.Properties')
+                get = lambda k: ap_props.Get('org.freedesktop.NetworkManager.AccessPoint', k)
+                try:
+                    strength = int(get('Strength'))
+                except Exception:
+                    strength = None
+                try:
+                    freq = int(get('Frequency'))
+                except Exception:
+                    freq = None
+                try:
+                    ssid = bytes(get('Ssid')).decode('utf-8', 'replace')
+                except Exception:
+                    ssid = ''
+                try:
+                    bssid = str(get('HwAddress') or '')
+                except Exception:
+                    bssid = ''
+                return {'wifi_strength': strength, 'wifi_frequency': freq,
+                        'wifi_ssid': ssid, 'wifi_bssid': bssid}
+        except Exception:
+            pass
+        return {}
+
+    def _cellular_from_radiod(self):
+        """Real LTE/IMS facts from radiod (root session bus).
+
+        `connected` is true when a bearer is genuinely usable: CS registered OR
+        IMS registered (LTE routinely DENIES CS and carries voice/SMS over IMS).
+        `quality`/`valid` come from the live serving-cell RSRP measurement; the
+        status bar keeps the last green count across the unmeasured gaps.
+        """
+        out = {'connected': False, 'ims_registered': False,
+               'cs_registered': False, 'cs_state': 'unknown',
+               'reject_cause': None, 'rsrp': None, 'rssi': None,
+               'quality': None, 'valid': False, 'volte': False}
+        try:
+            bus = dbus.bus.BusConnection(self.RADIO_BUS_ADDR)
+            try:
+                obj = bus.get_object(self.RADIO_NAME, self.RADIO_PATH)
+                iface = dbus.Interface(obj, self.RADIO_NAME)
+                try:
+                    voice = iface.GetVoiceStatus()
+                    out['cs_state'] = self._dict_str(voice, 'registration')
+                    cause = self._dict_str(voice, 'registration_cause')
+                    if cause and cause != 'unknown':
+                        try:
+                            out['reject_cause'] = int(cause)
+                        except ValueError:
+                            pass
+                    out['volte'] = self._dict_str(voice, 'volte') == 'available'
+                except Exception:
+                    pass
+                out['cs_registered'] = out['cs_state'] == 'registered'
+                try:
+                    ims = iface.GetImsStatus()
+                    out['ims_registered'] = (self._dict_str(ims, 'registered') == 'true'
+                                             or self._dict_str(ims, 'state') == 'registered')
+                except Exception:
+                    pass
+                try:
+                    rsrp, rssi, quality, valid = iface.GetSignalInfo()
+                    out['rsrp'] = int(rsrp)
+                    out['rssi'] = int(rssi)
+                    out['quality'] = int(quality)
+                    out['valid'] = bool(valid)
+                except Exception:
+                    pass
+                out['connected'] = bool(out['cs_registered'] or out['ims_registered'])
+                return out
+            finally:
+                bus.close()
+        except Exception as exc:
+            out['error'] = str(exc)
+            return out
+
+    def _radio_mobile_data_state(self):
+        """Authoritative mobile-data (LTE internet) state from radiod.
+
+        radiod owns the EPS bearer and the rmnet0 data link: its
+        GetDataSessionState `mobile_data_enabled` is the real "is LTE internet
+        up" fact.  This is preferred over the bridge-side file/interface
+        heuristic, which has no knowledge of whether the CP bearer is actually
+        attached (a stale preference or a boot race could otherwise paint the
+        Quick Settings tile OFF while LTE is demonstrably carrying traffic).
+        Returns None when radiod is unreachable so callers fall back.
+        """
+        try:
+            bus = dbus.bus.BusConnection(self.RADIO_BUS_ADDR)
+            try:
+                obj = bus.get_object(self.RADIO_NAME, self.RADIO_PATH)
+                iface = dbus.Interface(obj, self.RADIO_NAME)
+                doc = iface.GetDataSessionState()
+                if not isinstance(doc, dict):
+                    return None
+                enabled = self._dict_str(doc, 'mobile_data_enabled') == 'true'
+                connection = self._dict_str(doc, 'connection_state') or 'unknown'
+                return {'enabled': enabled, 'connection_state': connection,
+                        'source': 'radiod:GetDataSessionState', 'raw': dict(doc)}
+            finally:
+                bus.close()
+        except Exception as exc:
+            logger.warning('radiod GetDataSessionState failed: %s', exc)
+            return None
+
+    def _radio_mobile_data_set(self, enabled):
+        """Start/stop the real LTE data session via radiod.
+
+        `ip link set rmnet0 down` is not a disconnect: radiod's 30 s link
+        watchdog re-applies the bearer and re-raises rmnet0, so the owner's
+        tap never stuck.  StopDataSession releases the CP PDP context (and
+        persists the preference); StartDataSession attaches the default EPS
+        bearer again.  Returns None on failure so callers fall back.
+        """
+        try:
+            bus = dbus.bus.BusConnection(self.RADIO_BUS_ADDR)
+            try:
+                obj = bus.get_object(self.RADIO_NAME, self.RADIO_PATH)
+                iface = dbus.Interface(obj, self.RADIO_NAME)
+                if enabled:
+                    ok = bool(iface.StartDataSession('internet', 1))
+                else:
+                    ok = bool(iface.StopDataSession())
+                return {'success': ok, 'source': 'radiod',
+                        'verb': 'StartDataSession' if enabled else 'StopDataSession',
+                        'enabled_requested': enabled}
+            finally:
+                bus.close()
+        except Exception as exc:
+            logger.warning('radiod mobile data %s failed: %s',
+                           'start' if enabled else 'stop', exc)
+            return None
+
     def _get_system_phone_status(self, app_id):
         """Read real system state for phone status endpoint."""
         import subprocess, os as _os, time as _time
@@ -2800,11 +3032,25 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         except Exception:
             pass
 
+        # Real serving-AP strength/SSID for the Wi-Fi icon arcs (NM D-Bus).
+        if net_info.get("wifi_enabled"):
+            net_info.update(self._wifi_signal_from_nm())
+        # Real LTE/IMS registration + serving-cell quality for the cellular icon
+        # (ModemManager is absent on this handset; radiod owns the modem).
+        cellular = self._cellular_from_radiod()
+        if cellular.get("connected") and modem_info.get("connected") is not True:
+            # The status bar reads modem.connected first; radiod's registered
+            # IMS bearer is the authoritative "network available" fact here.
+            modem_info["connected"] = True
+            modem_info["registration"] = "ims" if cellular.get("ims_registered") else "cs"
+            modem_info["operator"] = modem_info.get("operator", "")
+
         return {
             "success": True,
             "app_id": app_id,
             "network": net_info,
             "modem": modem_info,
+            "cellular": cellular,
             "battery": bat_info,
             "time": now,
             "vm_mode": modem_source == "mock",  # honest: system-side data is real
@@ -2920,16 +3166,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 result.setdefault("version", BRIDGE_HOST_VERSION)
             self._send_json(result)
 
-        elif path in ('/api/v1/storage/file', '/api/v1/media/file'):
-            # /api/v1/media/file is the stable, public-by-token URL media
-            # elements use (the path is a home-relative media path resolved by
-            # the same traversal-safe store used for thumbnails/Gallery).
-            # An explicit `mime=audio/wav` lets callers request the widely
-            # accepted audio/wav alias for RIFF/WAVE instead of the RFC 2361
-            # audio/vnd.wave, which some WebKit builds refuse in <audio>.
-            self._send_storage_file(
-                parse_qs(parsed.query).get('path', [''])[0],
-                mime_hint=parse_qs(parsed.query).get('mime', [''])[0])
+        elif path == '/api/v1/storage/file':
+            self._send_storage_file(parse_qs(parsed.query).get('path', [''])[0])
 
         elif path == '/api/v1/storage/thumbnail':
             self._send_storage_thumbnail(parse_qs(parsed.query).get('path', [''])[0])
@@ -3020,6 +3258,18 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         elif path == '/api/v1/phone/status':
             app_id = parse_qs(parsed.query).get('app_id', ['unknown'])[0]
             result = self._call_bridge('GetPhoneStatus', app_id)
+            if isinstance(result, dict) and 'cellular' not in result:
+                # Older D-Bus bridge build: compose the real cellular/IMS and
+                # Wi-Fi signal fields here rather than ship an icon with no
+                # bars.  (Updated bridge.py already provides them directly.)
+                try:
+                    cell = self._cellular_from_radiod()
+                    result['cellular'] = cell
+                    net = result.get('network')
+                    if isinstance(net, dict) and net.get('wifi_enabled'):
+                        net.update(self._wifi_signal_from_nm())
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning('phone status enrichment failed: %s', exc)
             self._send_json(result)
 
         elif path in ('/api/v1/system/usb-mode', '/api/v1/usb-mode/status'):
@@ -3201,8 +3451,6 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         ("ping", "ping"): "Ping",
         ("phone", "status"): "GetPhoneStatus",
         ("network", "wifi-enabled"): "NetworkWifiSetEnabled",
-        ("network", "mobile-data"): "NetworkMobileDataSetEnabled",
-        ("network", "mobile-status"): "GetMobileDataStatus",
         ("network", "wifi-scan"): "NetworkWifiScan",
         ("network", "wifi-connect"): "NetworkWifiConnect",
         ("network", "wifi-disconnect"): "NetworkWifiDisconnect",
@@ -3231,15 +3479,6 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         ("sms", "send"): "SmsSend",
         ("notifications", "send"): "SendNotification",
         ("call", "initiate"): "CallInitiate",
-        ("call", "calls"): "CallGetCalls",
-        ("call", "status"): "CallGetStatus",
-        ("call", "answer"): "CallAnswer",
-        ("call", "reject"): "CallReject",
-        ("call", "hold"): "CallHold",
-        ("call", "resume"): "CallResume",
-        ("call", "dtmf"): "CallDtmf",
-        ("call", "mute"): "CallSetMute",
-        ("call", "audio-route"): "CallSetAudioRoute",
         ("camera", "list-captures"): "CameraListCaptures",
         ("camera", "capture"): "CameraCapture",
         ("camera", "status"): "CameraStatus",
@@ -3266,8 +3505,6 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "Ping": lambda app_id, params: [params.get("message") if isinstance(params, dict) and params.get("message") is not None else app_id],
         "GetPhoneStatus": lambda app_id, params: [app_id],
         "NetworkWifiSetEnabled": lambda app_id, params: [app_id, bool(params.get("enabled", False))],
-        "NetworkMobileDataSetEnabled": lambda app_id, params: [app_id, bool(params.get("enabled", False))],
-        "GetMobileDataStatus": lambda app_id, params: [app_id],
         "NetworkWifiScan": lambda app_id, params: [app_id],
         "NetworkWifiConnect": lambda app_id, params: [app_id, params.get("ssid", ""), params.get("password", ""), params.get("security", "wpa2"), params.get("ap_path", ""), params.get("bssid", ""), params.get("device", ""), params.get("ssid_hex", "")],
         "NetworkWifiDisconnect": lambda app_id, params: [app_id],
@@ -3287,15 +3524,14 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "RequestCapability": lambda app_id, params: [app_id, params.get("capability", "")],
         "RevokeCapability": lambda app_id, params: [app_id, params.get("capability", "")],
         "CallInitiate": lambda app_id, params: [app_id, params.get("number", "")],
-        "CallGetCalls": lambda app_id, params: [app_id],
+        # The dialer reads its voice state through the D-Bus bridge (Radio1):
+        # CallGetCalls / CallGetStatus are the native channel now in use.  A
+        # missing entry made the HTTP RPC answer "Unknown RPC: call.status",
+        # which is exactly the "native service unavailable" the dialer shows.
         "CallGetStatus": lambda app_id, params: [app_id],
-        "CallAnswer": lambda app_id, params: [app_id],
-        "CallReject": lambda app_id, params: [app_id, dbus.UInt32(int(params.get("call_id") or 0))],
-        "CallHold": lambda app_id, params: [app_id],
-        "CallResume": lambda app_id, params: [app_id],
-        "CallDtmf": lambda app_id, params: [app_id, str(params.get("digit") or "")],
-        "CallSetMute": lambda app_id, params: [app_id, bool(params.get("mute", False))],
-        "CallSetAudioRoute": lambda app_id, params: [app_id, str(params.get("route") or "earpiece")],
+        "CallGetCalls": lambda app_id, params: [app_id],
+        "CallSetMute": lambda app_id, params: [app_id, bool((params or {}).get("muted", False))],
+        "CallSetAudioRoute": lambda app_id, params: [app_id, str((params or {}).get("route", "earpiece"))],
         "SmsSend": lambda app_id, params: [app_id, params.get("number", ""), params.get("text", "")],
         "SendNotification": lambda app_id, params: [app_id, params.get("title", ""), params.get("body", "")],
         "CameraStatus": lambda app_id, params: [app_id],
@@ -5868,7 +6104,9 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                              "vpn-status", "vpn-import", "vpn-up", "vpn-down",
                              "vpn-delete", "zerotier-status", "zerotier-join",
                              "zerotier-leave", "zerotier-enabled",
-                             "hotspot-status", "hotspot-start", "hotspot-stop"}
+                             "hotspot-status", "hotspot-start", "hotspot-stop",
+                             "bluetooth-tether-status", "bluetooth-tether-start", "bluetooth-tether-stop",
+                             "mobile-data", "mobile-data-status", "mobile-data-set"}
 
     def _network_manager_rpc(self, app_id, verb, params):
         if network_manager is None:
@@ -5880,6 +6118,42 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 return {'success': False, 'error': 'capability_denied',
                         'error_code': 'PERMISSION_DENIED',
                         'detail': 'network:manage is required'}
+
+        # Mobile data (ordinary LTE internet) is owned by nuxel-radiod: its
+        # GetDataSessionState/StartDataSession/StopDataSession methods are the
+        # only truthful connect/disconnect surface.  The bridge-side
+        # file/interface heuristic stays as the offline/VM fallback, but on the
+        # handset the radiod answer wins so the Quick Settings tile reflects the
+        # real LTE bearer (off when disconnected, on when carrying traffic).
+        if verb in ('mobile-data', 'mobile-data-status'):
+            state = self._radio_mobile_data_state()
+            if state is not None:
+                st = network_manager.mobile_data_status() if network_manager else {}
+                st = dict(st) if isinstance(st, dict) else {}
+                st['success'] = True
+                st['supported'] = True
+                st['enabled'] = bool(state.get('enabled'))
+                st['connection_state'] = state.get('connection_state')
+                st['source'] = state.get('source')
+                return st
+        if verb == 'mobile-data-set':
+            want = params.get('enabled') if isinstance(params, dict) else None
+            if isinstance(want, bool):
+                res = self._radio_mobile_data_set(want)
+                if res is not None and res.get('success'):
+                    state = self._radio_mobile_data_state()
+                    st = network_manager.mobile_data_status() if network_manager else {}
+                    st = dict(st) if isinstance(st, dict) else {}
+                    st['success'] = True
+                    st['supported'] = True
+                    st['enabled'] = bool(state.get('enabled')) if state else want
+                    st['changed'] = True
+                    st['connection_state'] = state.get('connection_state') if state else None
+                    st['source'] = res.get('source')
+                    return st
+                if res is not None and not res.get('success'):
+                    return {'success': False, 'error': 'radio mobile-data did not confirm',
+                            'error_code': 'RADIO_MOBILE_DATA_FAILED', 'verb': verb}
         try:
             return network_manager.handle(verb, params)
         except network_manager.NetworkManagerError as exc:
@@ -5896,9 +6170,6 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         namespace = body.get('namespace', '')
         verb = body.get('verb', '')
         params = body.get('params', {}) or {}
-        if namespace == 'lock-controls':
-            import lock_controls
-            return lock_controls.handle(app_id, verb, params)
         if namespace == 'penguru':
             import penguru_api
             return penguru_api.handle(app_id, self._session_token(), verb, params)
@@ -7029,37 +7300,6 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             result = self._call_bridge('CallEnd', app_id, call_id)
             self._send_json(result)
 
-        elif path == '/api/v1/call/calls':
-            self._send_json(self._call_bridge('CallGetCalls', app_id))
-
-        elif path == '/api/v1/call/status':
-            self._send_json(self._call_bridge('CallGetStatus', app_id))
-
-        elif path == '/api/v1/call/answer':
-            self._send_json(self._call_bridge('CallAnswer', app_id))
-
-        elif path == '/api/v1/call/reject':
-            self._send_json(self._call_bridge('CallReject', app_id,
-                                              {'call_id': body.get('call_id', 0)}))
-
-        elif path == '/api/v1/call/hold':
-            self._send_json(self._call_bridge('CallHold', app_id))
-
-        elif path == '/api/v1/call/resume':
-            self._send_json(self._call_bridge('CallResume', app_id))
-
-        elif path == '/api/v1/call/dtmf':
-            self._send_json(self._call_bridge('CallDtmf', app_id,
-                                              {'digit': body.get('digit', '')}))
-
-        elif path == '/api/v1/call/mute':
-            self._send_json(self._call_bridge('CallSetMute', app_id,
-                                              {'mute': bool(body.get('mute', False))}))
-
-        elif path == '/api/v1/call/audio-route':
-            self._send_json(self._call_bridge('CallSetAudioRoute', app_id,
-                                              {'route': body.get('route', 'earpiece')}))
-
         elif path == '/api/v1/sms/send':
             number = body.get('number', '')
             text = body.get('text', '')
@@ -7292,7 +7532,13 @@ def start_api_server(host=None, port=None, token=None):
 
     BridgeAPIHandler.server_token = token
 
-    server = HTTPServer((host, port), BridgeAPIHandler)
+    # Concurrent server: the phone UI fans out many small provider reads in
+    # parallel.  A single-threaded HTTPServer serialised them, so one slow
+    # provider (remote-desktop subprocesses, a cold indicator read) blocked
+    # every other Quick Settings call and the top bar.  Per-request threads
+    # remove that head-of-line stall.  Each handler keeps its own instance
+    # state; shared registries are process-wide read-mostly structures.
+    server = _ThreadingHTTPServer((host, port), BridgeAPIHandler)
     # Keep every foreground native app on its configured launch rotation, even
     # when it was started outside /apps/exec (desktop entry, Flatpak export).
     start_orientation_focus_watch()
@@ -7327,3 +7573,4 @@ if __name__ == '__main__':
     except KeyboardInterrupt:
         print("\nShutting down API server...")
         server.shutdown()
+
