@@ -75,6 +75,10 @@
       "policy": "client",
       "note": "cellular data bearer (rmnet0 = LTE data, CID 1); modem is up on S10+, app traffic still requires a classid ACCEPT rule"
     },
+    "rmnet1": {
+      "policy": "client",
+      "note": "IMS signalling PDN (CID52) owned by nuxel-radiod; VoLTE/VoWiFi SIP + media must flow bidirectionally or telephony registration stays DENIED"
+    },
     "tun0": {
       "policy": "vpn",
       "note": "VPN tunnel; only used with the kill switch armed"
