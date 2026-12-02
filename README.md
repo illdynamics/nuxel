@@ -2,6 +2,12 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+**v0.9.7-beta** — unlock edge pulse and Quick Settings colour parity. The
+wake/unlock edge lighting pulses play again (legacy settings no longer wipe the
+unlock default), and the BT/USB tether + Hotspot Quick Settings tiles use the
+same accent/muted colour contract as every other toggle. See
+[`docs/releases/v0.9.7-beta.md`](docs/releases/v0.9.7-beta.md).
+
 **v0.9.5-beta** — SMS final acceptance. Messages shows every stored logical SMS
 (conversations, per-thread history, All messages), with add-only SIM import/sync
 for messages and contacts and contact-name resolution throughout; Contacts is
