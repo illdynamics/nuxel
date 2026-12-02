@@ -1,0 +1,66 @@
+# Changelog
+
+## 0.2.7 — 2026-12-02
+- Add Windows C++/WinRT SMTC and macOS Objective-C++ Now Playing bridge sources.
+- Add native sleep prevention and per-user desktop data lock.
+- Add native Actions matrix, installed-bundle probes and gated draft releases.
+- Preserve Linux engine, Nuxel integration and all 14 Studio presets.
+- Native compilation, signing, installer creation and hardware testing remain unverified.
+
+## 0.2.6 — 2026-12-02
+- Add Windows and macOS desktop portability boundary and frozen app entry point.
+- Handle Windows drive letters, local file URIs and Unicode playlists.
+- Preserve Linux chrome, MPRIS, lock-screen companion, DSP and all 14 Studio presets.
+- Add native desktop window controls, focused media-key handling and data directories.
+- Add PyInstaller, Inno Setup, WiX MSI, macOS DMG/PKG build recipes and runtime probe.
+- Add cross-platform tests and a CI implementation prompt. Native desktop builds,
+  signing, global media controls and physical testing remain pending.
+
+## 0.2.5 — 2026-12-02
+- Add six original fullscreen Studio presets: Event Horizon, Cyber Grid,
+  Quantum Bloom, Gravity Well, Acid Kaleidoscope and Pulse Nebula.
+- Keep all eight previous Studio presets and five compact modes, preserving IDs.
+- Extend the optional lock-screen renderer and host allowlist to all 14 presets.
+- Add a v0.2.4-to-v0.2.5 OS companion upgrade patch, geometry regression tests,
+  reproducible rendered previews and updated RPM/AppStream metadata.
+- No changes to authentication, audio routing, playback engine or suspend policy.
+
+## 0.2.4 — 2026-12-02
+- Dedicated fullscreen Visualizer button and F11/Escape navigation.
+- Eight original FFT/PCM-reactive presets and bounded waveform history.
+- Auto-hiding playback/seek controls, persistent preset and settings.
+- Optional lock-screen visualization via session-bus frame lease, updated
+  Nuxel Home companion and no automatic OS changes from RPM.
+- Extended runtime smoke tests; release metadata and packaging updated.
+- Based on available 0.2.2 source; no independent 0.2.3 changes merged.
+
+## 0.2.2 — 2026-12-02
+
+- Add five real-spectrum visualizers, Off, a larger VIS panel, and mode persistence.
+- Keep playback alive while hidden; improve MPRIS status and control updates.
+- Configurable playback-only suspend inhibition; no idle or lock inhibitor.
+- Add optional Nuxel Home lock-screen play/pause companion patch, not automatically installed.
+- Add seven unit tests and a Fedora GTK/GStreamer/MPRIS runtime smoke gate.
+- Preserve the undecorated main window and existing library.
+- Bump RPM, application, AppStream and native-manifest metadata.
+
+The on-device lock screen, suspend behavior and graphical runtime still need verification.
+
+## 0.2.1 — 2026-12-02
+
+### Fixed
+- Removed GTK/compositor decorations from the main application window.
+- Removed the redundant internal player title strip and its minimize/hide buttons, leaving more vertical room for playback controls and playlists.
+- Kept the Equalizer and Playlist headers and the existing bottom navigation safe area.
+
+### Packaging
+- Updated all active release version metadata to 0.2.1.
+- Retained the Fedora 43 GitHub Actions RPM/SRPM build workflow.
+- Added two source-level window-decoration regression tests.
+
+No playback, media library, configuration format or application ID changes.
+Use MENU → Quit Nuxel Amp or Ctrl+Q to exit. Actual screen fit remains subject to device/window-manager verification.
+
+## 0.2.0
+
+Adaptive mobile and desktop player, seven-segment clock, virtualized 20,000-track playlist, SQLite FTS5, metadata scanning and optional call-state observer. See README.md and BUILD-REPORT.md for details and limitations.

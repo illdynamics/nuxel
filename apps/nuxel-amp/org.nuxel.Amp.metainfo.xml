@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.nuxel.Amp</id>
+  <name>Nuxel Amp</name>
+  <summary>Classic cyan native music player</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description><p>Native GTK music player with a ten-band equalizer, spectrum analyzer, playlists and local media library.</p></description>
+  <launchable type="desktop-id">org.nuxel.Amp.desktop</launchable>
+  <provides><binary>nuxel-amp</binary></provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.2.7" date="2026-12-02"><description><p>Native desktop media control bridges and multiplatform build and release workflows.</p></description></release>
+    <release version="0.2.6" date="2026-12-02"><description><p>Desktop portability groundwork for Windows and macOS, with shared GTK4 and GStreamer core.</p></description></release>
+    <release version="0.2.5" date="2026-12-02"><description><p>Six additional fullscreen audio-reactive presets, bringing Visualizer Studio to fourteen, with updated optional lock-screen rendering.</p></description></release>
+    <release version="0.2.4" date="2026-12-02"><description><p>Fullscreen Visualizer with eight PCM and FFT presets, auto-hiding transport, and optional lock-screen visualizations.</p></description></release>
+    <release version="0.2.2" date="2026-12-02"><description><p>Classic audio-reactive visualizations and improved background playback and MPRIS controls.</p></description></release>
+    <release version="0.2.1" date="2026-12-02">
+      <description><p>Remove the redundant main window title bar and player title strip to reclaim vertical space.</p></description>
+    </release>
+    <release version="0.2.0" date="2026-12-02"/>
+  </releases>
+</component>

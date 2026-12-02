@@ -1,0 +1,25 @@
+--- a/pwa/nuxel-home/index.html
++++ b/pwa/nuxel-home/index.html
+@@ -531,7 +531,7 @@
+     <!-- A32: host backend (settings/buttons/terminal) + status-bar safe zones.
+          Both are inert without a host, so the VM/desktop launcher is unchanged. -->
+     <script src="js/host-bridge.js"></script>
+-    <script src="js/amp-lockscreen.js?v=024" defer></script>
++    <script src="js/amp-lockscreen.js?v=025" defer></script>
+     <!-- A33: the durable settings document store (verbose boot, handoff config)
+          and the verbose-boot log overlay.  Both are inert without a host. -->
+     <script src="js/settings-store.js"></script>
+--- a/tools/s10plus/a45/nuxel-pwa-host.c
++++ b/tools/s10plus/a45/nuxel-pwa-host.c
+@@ -2299,9 +2299,9 @@
+     const guint8 *levels = g_variant_get_fixed_array(lv, &nl, sizeof(guint8));
+     const guint8 *wave = g_variant_get_fixed_array(wv, &nw, sizeof(guint8));
+     /* Never interpolate arbitrary strings into the host JS reply. */
+-    const char *names[] = {"Neon Vortex", "Plasma Tunnel", "Electric Oscilloscope", "Spectrum City", "Bass Reactor", "Laser Lissajous", "Aurora Trails", "Retro Waterfall"};
++    const char *names[] = {"Neon Vortex", "Plasma Tunnel", "Electric Oscilloscope", "Spectrum City", "Bass Reactor", "Laser Lissajous", "Aurora Trails", "Retro Waterfall", "Event Horizon", "Cyber Grid", "Quantum Bloom", "Gravity Well", "Acid Kaleidoscope", "Pulse Nebula"};
+     int idx = -1;
+-    for (int i = 0; i < 8; i++) if (!g_strcmp0(preset, names[i])) idx = i;
++    for (int i = 0; i < (int)G_N_ELEMENTS(names); i++) if (!g_strcmp0(preset, names[i])) idx = i;
+     GString *json = g_string_new("{\"available\":false}");
+     if (available && idx >= 0 && nl == 24 && nw == 128) {
+       g_string_printf(json, "{\"available\":true,\"preset\":%d,\"levels\":[", idx);
