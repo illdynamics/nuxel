@@ -7,7 +7,7 @@
 // REGISTRY_VERSION that the launcher publishes on its evidence channel and that
 // tools/s10plus/a33/tests/launcher-registry-test.js asserts ("org.nuxel.Terminal"
 // and "nuxel-settings" present, every PWA served under /pwa/nuxel-apps/).
-const NUXEL_REGISTRY_VERSION = 20;
+const NUXEL_REGISTRY_VERSION = 21;
 
 const NUXEL_APPS = {
     // Native shell apps
@@ -424,6 +424,13 @@ const NUXEL_APPS = {
         description: 'Local audio/video playback through PipeWire/ALSA',
         capabilities: ['audio:playback', 'media:library'], docked: false,
     },
+    'org.nuxel.Amp': {
+        id: 'org.nuxel.Amp', name: 'Nuxel Amp', icon: '🎧', color: '#00DFF7',
+        category: 'media', type: 'native', url: 'org.nuxel.Amp://',
+        native_binary: '/usr/bin/nuxel-amp', desktop_entry: 'org.nuxel.Amp.desktop',
+        description: 'Classic cyan native GTK4 music player with Winamp-style visualizations',
+        capabilities: ['audio:playback', 'media:library'], docked: false,
+    },
     'org.nuxel.Downloader': {
         id: 'org.nuxel.Downloader', name: 'Media Downloader', icon: '⬇️', color: '#4a90e2',
         category: 'media', type: 'pwa', url: '/pwa/nuxel-apps/downloader/index.html',
@@ -506,6 +513,7 @@ const NUXEL_APP_ICON_ASSETS = {
     'org.gnome.Papers': '/assets/native-app-icons/org.gnome.Papers.svg?v=p50000',
     'org.gnome.SystemMonitor': '/assets/native-app-icons/org.gnome.SystemMonitor.svg?v=p50000',
     'org.nuxel.Media': '/assets/nuxel-applications-icon-pack/03-04_video-player.png',
+    'org.nuxel.Amp': '/assets/nuxel-applications-icon-pack/03-04_video-player.png',
     'org.nuxel.Downloader': '/assets/nuxel-applications-icon-pack/06-04_casting-screen.png',
     'org.nuxel.Authenticator': '/assets/nuxel-applications-icon-pack/01-06_pixel-envelope.png',
     'org.nuxel.Cleanup': '/assets/nuxel-applications-icon-pack/02-05_folders.png',

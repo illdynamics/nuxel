@@ -918,6 +918,26 @@
       "bridge_version": "1",
       "docked": false,
       "status": "implemented"
+    },
+    {
+      "id": "org.nuxel.Amp",
+      "name": "Nuxel Amp",
+      "icon": "\ud83c\udfa7",
+      "icon_asset": "/assets/native-app-icons/org.nuxel.Amp.png",
+      "color": "#00DFF7",
+      "category": "media",
+      "type": "native",
+      "url": "org.nuxel.Amp://",
+      "native_binary": "/usr/bin/nuxel-amp",
+      "desktop_entry": "org.nuxel.Amp.desktop",
+      "description": "Classic cyan native GTK4 music player with Winamp-style visualizations",
+      "capabilities": [
+        "audio:playback",
+        "media:library"
+      ],
+      "bridge_version": "1",
+      "docked": false,
+      "status": "implemented"
     }
   ],
   "tree_apps": [
