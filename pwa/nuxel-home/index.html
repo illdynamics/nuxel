@@ -310,9 +310,18 @@
             <div class="lockscreen-battery" id="lockscreen-battery">—%</div>
         </div>
         <div id="lockscreen-controls" role="group" aria-label="Locked media and call controls" hidden>
-            <div id="lockscreen-amp" hidden><span>Nuxel Amp</span>
-                <button type="button" id="lockscreen-play">Play</button>
-                <button type="button" id="lockscreen-pause">Pause</button></div>
+            <div id="lockscreen-amp" hidden>
+                <div class="lockscreen-viz" id="lockscreen-viz-canvas"></div>
+                <div class="lockscreen-track" id="lockscreen-track-meta">
+                    <div class="lockscreen-track-title" id="lockscreen-track-title">Nuxel Amp</div>
+                    <div class="lockscreen-track-artist" id="lockscreen-track-artist"></div>
+                </div>
+                <div class="lockscreen-controls-row">
+                    <button type="button" id="lockscreen-play" class="lockscreen-ctl">Play</button>
+                    <button type="button" id="lockscreen-pause" class="lockscreen-ctl">Pause</button>
+                    <button type="button" id="lockscreen-viz-toggle" class="lockscreen-ctl lockscreen-ctl-ghost" aria-pressed="true">Viz</button>
+                </div>
+            </div>
             <div id="lockscreen-call" hidden><span id="lockscreen-call-state">Call</span>
                 <button type="button" id="lockscreen-answer">Answer</button>
                 <button type="button" id="lockscreen-hangup">End call</button></div>

@@ -1,0 +1,30 @@
+{
+  "app_id": "org.nuxel.Amp",
+  "version": "0.2.3",
+  "release_date": "2026-12-02",
+  "maintainer": {
+    "name": "Nuxel Amp maintainers",
+    "key_fingerprint": "REPLACE_WITH_OWNER_KEY_FINGERPRINT"
+  },
+  "source": "REPLACE_WITH_PUBLISHED_SOURCE_URL",
+  "homepage": "https://nuxel.dev",
+  "license": "MIT",
+  "description": "Native GTK4 classic cyan music player; offline by default",
+  "categories": [
+    "AudioVideo",
+    "Audio",
+    "Player"
+  ],
+  "permissions": {},
+  "sandbox": {
+    "network": false,
+    "home_dir": false,
+    "devices": [],
+    "session_bus": [
+      "org.freedesktop.DBus"
+    ],
+    "system_bus": []
+  },
+  "signed_with": "REPLACE_WITH_OWNER_KEY_ID",
+  "signature": "REPLACE_WITH_OWNER_SIGNATURE"
+}

@@ -18,6 +18,7 @@ RADIO_BUS = 'unix:path=/run/nuxel-wayland/bus'
 USER_BUS = 'unix:path=/run/user/1000/bus'
 AMP = 'org.mpris.MediaPlayer2.NuxelAmp'
 PLAYER = 'org.mpris.MediaPlayer2.Player'
+VISUALIZER = 'org.nuxel.Amp.Visualizer'
 PROPS = 'org.freedesktop.DBus.Properties'
 RADIO = 'nl.nuxel.Radio1'
 RADIO_PATH = '/nl/nuxel/Radio1'
@@ -38,7 +39,7 @@ def _calls(radio_bus):
 def handle(app_id, verb, params):
     if app_id != 'org.nuxel.Home':
         return {'success': False, 'error': 'capability_denied'}
-    if verb not in ('status', 'play', 'pause', 'answer', 'hangup'):
+    if verb not in ('status', 'play', 'pause', 'answer', 'hangup', 'set-visualization'):
         return {'success': False, 'error': 'unsupported_control'}
 
     radio_bus = dbus.bus.BusConnection(RADIO_BUS)
@@ -76,6 +77,16 @@ def handle(app_id, verb, params):
             amp = None
         player = dbus.Interface(amp, PLAYER) if amp is not None else None
         props = dbus.Interface(amp, PROPS) if amp is not None else None
+        visualizer = dbus.Interface(amp, VISUALIZER) if amp is not None else None
+
+        if verb == 'set-visualization':
+            if visualizer is None:
+                return {'success': False, 'error': 'player_unavailable'}
+            try:
+                visualizer.SetVisible(bool(params.get('on', False)), timeout=2)
+            except dbus.DBusException:
+                return {'success': False, 'error': 'player_unavailable'}
+            return {'success': True}
 
         if verb == 'play':
             if calls:
@@ -89,12 +100,29 @@ def handle(app_id, verb, params):
             player.Pause(timeout=2)
 
         status = 'Unavailable'
+        metadata = {}
         if props is not None:
             try:
                 status = str(props.Get(PLAYER, 'PlaybackStatus', timeout=2))
             except dbus.DBusException:
                 status = 'Unavailable'
-        return {'success': True, 'playback': status, 'calls': calls}
+            try:
+                raw = props.Get(PLAYER, 'Metadata', timeout=2)
+                metadata = {
+                    'title': str(raw.get('xesam:title', '')),
+                    'artist': ', '.join(str(x) for x in raw.get('xesam:artist', [])),
+                    'album': str(raw.get('xesam:album', '')),
+                }
+            except dbus.DBusException:
+                metadata = {}
+        spectrum = []
+        if visualizer is not None and status == 'Playing':
+            try:
+                spectrum = [round(float(x), 6) for x in visualizer.GetLevels(timeout=2)]
+            except (dbus.DBusException, TypeError, ValueError):
+                spectrum = []
+        return {'success': True, 'playback': status, 'calls': calls,
+                'metadata': metadata, 'spectrum': spectrum}
     except dbus.DBusException:
         return {'success': False, 'error': 'provider_unavailable'}
     finally:

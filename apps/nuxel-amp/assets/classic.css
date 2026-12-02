@@ -1,0 +1,29 @@
+window.amp { background: #070a0d; color: #d6f7fa; font-family: monospace; font-size: 12px; }
+.amp .panel { background: linear-gradient(180deg,#26313c,#131a22 30%,#10171d); border: 2px solid #536370; border-radius: 5px; padding: 5px; box-shadow: inset 0 0 0 1px #05080b; }
+.amp .chrome { background: linear-gradient(180deg,#374552,#10151c 48%,#070b10); border: 1px solid #637483; border-radius: 3px; padding: 2px 3px; }
+.amp .heading { color: #e8faff; font-family: sans-serif; font-size: 16px; font-weight: 900; font-style: italic; }
+.amp .slashes { color: #00e9fa; font-size: 24px; font-weight: 900; font-style: italic; }
+.amp .display, .amp .playlist { background: #030607; border: 1px solid #475b67; border-radius: 3px; padding: 5px; color: #d7f8fa; }
+.amp .digits { color: #00e6f5; font-size: 34px; font-weight: bold; letter-spacing: 2px; }
+.amp .song { color: #67eff9; font-size: 13px; font-weight: bold; }
+.amp .muted { color: #8eafb7; font-size: 11px; }
+.amp .tiny { color: #c5d6db; font-size: 9px; }
+.amp button, .amp dropdown button { color: #d9e8ef; background: linear-gradient(180deg,#3b4754,#1b242e 45%,#10151b); border: 1px solid #637480; border-radius: 3px; min-height: 32px; min-width: 20px; padding: 3px 6px; box-shadow: inset 0 1px #788995; font-weight: bold; }
+.amp button:hover, .amp button:checked, .amp button:active { color: #00e9fa; border-color: #00e9fa; }
+.amp button:focus-visible { outline: 2px solid #00e9fa; outline-offset: -3px; }
+.amp .transport { font-size: 17px; min-height: 38px; padding: 2px; }
+.amp .chrome button { min-height: 26px; padding: 2px 5px; }
+.amp scale { padding: 5px 3px; min-width: 0; min-height: 0; }
+.amp scale trough { background: #04070b; border: 1px solid #536571; border-radius: 2px; min-height: 6px; min-width: 5px; }
+.amp scale highlight { background: #00dfef; border-radius: 1px; }
+.amp scale slider { background: linear-gradient(180deg,#e1edf0,#71818c); border: 1px solid #c1cbd2; border-radius: 2px; min-height: 13px; min-width: 10px; }
+.amp scale.vertical { padding: 2px; }
+.amp row { min-height: 36px; border-bottom: 1px solid #111d22; }
+.amp row:selected { background: #00dfea; color: #031116; }
+.amp row:hover { background: #12363e; }
+.amp row:selected:hover { background: #00c8d8; }
+
+.amp.touch button { min-height: 40px; padding: 2px 3px; }
+.amp.touch .chrome button { min-height: 40px; }
+.amp.touch row { min-height: 44px; }
+.amp .playlist row { padding: 4px; }

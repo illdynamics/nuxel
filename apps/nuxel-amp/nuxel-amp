@@ -1,0 +1,6 @@
+#!/bin/sh
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH=/usr/share/nuxel-amp
+export PYTHONNOUSERSITE=1
+export NUXEL_AMP_ASSETS=/usr/share/nuxel-amp/assets
+exec /usr/bin/python3 -m nuxelamp.app "$@"

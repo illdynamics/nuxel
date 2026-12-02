@@ -95,7 +95,32 @@ class Launcher {
             this.appSizes = saved.appSizes && typeof saved.appSizes === 'object' ? saved.appSizes : {};
             this.savedEntries = saved.entries || null;
             this.pageAssignments = saved.pageAssignments && typeof saved.pageAssignments === 'object' ? saved.pageAssignments : {};
+            // PWNAGE-ATOMIC: core Nuxel apps are never user-hideable.  A prior
+            // migration (or an accidental edit-mode bulk remove) pushed every
+            // app id into hiddenAppIds, which emptied the Home grid/drawer and
+            // made applications "disappear".  Self-heal on load: drop any
+            // Nuxel-owned id from the hidden set so the owner's apps return
+            // without wiping genuinely hidden third-party/Flatpak entries.
+            this._sanitizeHiddenApps();
         } catch (e) { /* first launch or an old, invalid layout */ }
+    }
+
+    /* Remove core Nuxel applications from the hidden set.  Application id that
+       belongs to the shipped system surface (nuxel-* or org.nuxel.* without a
+       Flatpak source) is never allowed to stay hidden; only genuinely
+       third-party/Flatpak installs may be hidden by the owner. */
+    _sanitizeHiddenApps() {
+        if (!this.hiddenAppIds || !this.hiddenAppIds.size) return;
+        let changed = false;
+        for (const id of Array.from(this.hiddenAppIds)) {
+            if (/^nuxel-/.test(id) || /^org\.nuxel\./.test(id)) {
+                this.hiddenAppIds.delete(id);
+                changed = true;
+            }
+        }
+        if (changed) {
+            try { this._saveLayout(); } catch (e) { /* never fatal */ }
+        }
     }
 
     _saveLayout() {
