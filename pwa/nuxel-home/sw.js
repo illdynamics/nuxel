@@ -69,7 +69,7 @@
 // with a client / muted off, and the hotspot helper now survives a reboot
 // (durable ON marker + watchdog).  Without the bump the launcher kept serving
 // the old qs.js and the hotspot tile/icon never changed.
-const CACHE_VERSION = 'v115-unlock-pulse-tether-colors';
+const CACHE_VERSION = 'v098-known-good-jack-hotspot';
 const CACHE_NAME = 'nuxel-home-' + CACHE_VERSION;   // version marker sent to clients
 const STATIC_CACHE = 'nuxel-static-' + CACHE_VERSION;
 const DYNAMIC_CACHE = 'nuxel-dynamic-' + CACHE_VERSION;

@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-12-02 — v0.9.8-beta: known-good checkpoint (jack audio, hotspot, Amp 0.2.7, telephony reconcile)
+
+- **Stable checkpoint restored to `main`.** `restore/known-good-20261202` (a
+  three-way merge of the working 3.5 mm jack-audio base `63aede16` with the full
+  PR #62 telephony/hotspot/icon history through `3aa3defc`) is now merged into
+  `main`. The live S10+ handset runs this exact revision.
+- **Jack audio preserved.** The CS47L93 `madera-extcon` analogue-headphone route
+  (HPOUT2 on insert, speaker restore on remove) and the retained internal mic are
+  carried from the jack-audio base with no USB-C experimentation.
+- **Hotspot restored in full.** hostapd + dnsmasq on a second vif, DHCP/DNS/
+  forward, reboot persistence, and the self-heal watchdog timer.
+- **Telephony reconcile.** `radiod` is a strict superset of the live
+  speaker-route-during-ringing improvement plus the media-pacer liveness
+  watchdog; icons/UI/telephony recovered from PR #62.
+- **Nuxel Amp v0.2.7.** Native GTK4/GStreamer player source (22 modules incl.
+  Visualizer Studio, native media bridges, lock-screen visualizer) captured from
+  the live device and committed under `apps/nuxel-amp/` so the release build is
+  reproducible from the running handset.
+- **Dock PenGuru Squad.** `org.nuxel.PenGuru` occupies the 4th launcher slot
+  (replacing Terminal), matching the live device.
+- Whole-repo version lockstep to `0.9.8-beta`; Home service-worker cache bumped.
+
 ## 2026-12-02 — v0.9.7-beta: unlock edge pulse + Quick Settings tether/hotspot colour parity
 
 - **Unlock edge pulse plays again.** A legacy or missing `lifecycle` document
