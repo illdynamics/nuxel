@@ -1422,3 +1422,20 @@ body.lockscreen-active #status-bar {
     text-align: right;
     padding: 4px 2px 0;
 }
+
+/* Persistent Quick Settings "Now playing" media card (APP-AMP-MULTIMEDIA-05).
+   Distinct from .qs-notification-card so swipe/archive/Clear-All never touch it. */
+#qs-media[hidden] { display: none !important; }
+#qs-media { display: block; margin-bottom: 10px; }
+.qs-media-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
+  border-radius: 14px; background: rgba(0,18,26,.90); border: 1px solid rgba(84,220,233,.35);
+  color: #eaf4ff; box-shadow: 0 4px 18px rgba(0,0,0,.4); }
+.qs-media-head { display: flex; flex-direction: column; gap: 2px; }
+.qs-media-id { font-size: 11px; letter-spacing: .08em; color: #14efff; font-weight: 700; text-transform: uppercase; }
+.qs-media-title { font-size: 14px; opacity: .95; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qs-media-card canvas { display: block; margin: 4px auto 0; width: 100%; height: auto; }
+.qs-media-controls { display: flex; justify-content: center; gap: 6px; }
+.qs-media-controls button { min-height: 44px; padding: 6px 14px; border: 1px solid #54dce9;
+  border-radius: 10px; background: #10333b; color: #fff; font-size: 15px; }
+.qs-media-controls button:disabled { opacity: .35; }
+.qs-media-controls .qs-media-vis { font-size: 11px; opacity: .85; }

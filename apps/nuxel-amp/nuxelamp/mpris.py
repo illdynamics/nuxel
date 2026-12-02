@@ -3,6 +3,7 @@ ROOT="org.mpris.MediaPlayer2"
 PLAYER=ROOT+".Player"
 PATH="/org/mpris/MediaPlayer2"
 VISUAL="org.nuxel.Amp.Visualizer1"
+MEDIA="org.nuxel.Amp.Media1"
 XML="""<node>
 <interface name="org.mpris.MediaPlayer2">
 <method name="Raise"/><method name="Quit"/>
@@ -27,6 +28,10 @@ XML="""<node>
 <property name="CanControl" type="b" access="read"/>
 </interface><interface name="org.nuxel.Amp.Visualizer1">
 <method name="GetFrame"><arg type="b" direction="out"/><arg type="s" direction="out"/><arg type="ay" direction="out"/><arg type="ay" direction="out"/></method>
+</interface><interface name="org.nuxel.Amp.Media1">
+<property name="ShowQuickSettingsPlayer" type="b" access="read"/>
+<property name="ExtendedVolumeEnabled" type="b" access="read"/>
+<property name="ExtendedVolume" type="d" access="read"/>
 </interface></node>"""
 V=GLib.Variant
 class Mpris:
@@ -44,7 +49,7 @@ class Mpris:
             self.ids.append(bus.register_object(PATH,iface,self.method,self.get,self.set))
     def name_acquired(self,bus,name):
         if self.closed:return
-        self.owned=True;self.last={};self.changed()
+        self.owned=True;self.last={};self.last_media={};self.changed()
     def name_lost(self,bus,name):
         self.owned=False;self.last={}
     def close(self):
@@ -56,6 +61,11 @@ class Mpris:
         return PATH+"/track/t"+str(self.a.generation) if self.a.q.current else PATH+"/TrackList/NoTrack"
     def props(self,iface):
         a=self.a; q=a.q
+        if iface==MEDIA:
+            return {k:V(t,v) for k,t,v in [
+                ("ShowQuickSettingsPlayer","b",bool(getattr(a,"show_quick_settings_player",True))),
+                ("ExtendedVolumeEnabled","b",bool(getattr(a,"extended_volume_enabled",False))),
+                ("ExtendedVolume","d",float(getattr(a,"extended_volume",0.0)))]}
         if iface==ROOT:
             return {k:V(t,v) for k,t,v in [
                 ("CanQuit","b",True),("CanRaise","b",True),("HasTrackList","b",False),
@@ -73,7 +83,7 @@ class Mpris:
     def get(self,c,s,p,i,n): return self.props(i).get(n)
     def set(self,c,s,p,i,n,v):
         x=v.unpack(); a=self.a
-        if n=="Volume": a.vol.set_value(max(0,min(1,x)))
+        if n=="Volume": a.vol.set_value(max(0,min(1,x))); a.change_volume(a.vol)
         elif n=="Shuffle": a.shuffle.set_active(x)
         elif n=="LoopStatus" and x in ("None","Track","Playlist"): a.set_repeat(x)
         elif n=="Rate" and x==1.0: pass
@@ -104,5 +114,10 @@ class Mpris:
             delta={k:v for k,v in props.items() if k not in self.last or not v.equal(self.last[k])}
             self.last=props
             if delta:self.bus.emit_signal(None,PATH,"org.freedesktop.DBus.Properties","PropertiesChanged",V("(sa{sv}as)",(PLAYER,delta,[])))
+        if self.bus and self.owned:
+            m=self.props(MEDIA)
+            mdelta={k:v for k,v in m.items() if k not in getattr(self,"last_media",{}) or not v.equal(getattr(self,"last_media",{})[k])}
+            self.last_media=m
+            if mdelta:self.bus.emit_signal(None,PATH,"org.freedesktop.DBus.Properties","PropertiesChanged",V("(sa{sv}as)",(MEDIA,mdelta,[])))
     def seeked(self,seconds):
         if self.bus and self.owned: self.bus.emit_signal(None,PATH,PLAYER,"Seeked",V("(x)",(int(seconds*1e6),)))

@@ -1063,3 +1063,21 @@ body.nuxel-boot-locked #nuxel-power-menu {
 #lockscreen-controls button { min-height:48px; margin:4px; padding:8px 18px;
   border:1px solid #54dce9; border-radius:10px; background:#10333b; color:white; }
 #lockscreen-control-error { display:block; font-size:12px; }
+
+/* Nuxel Amp lockscreen media card (APP-AMP-MULTIMEDIA-05).  Compact, cyan
+   identity, non-interfering with the swipe handle or credential panel. */
+#amp-lock-media { position:relative; z-index:11; margin:14px auto 0; width:min(320px,86%);
+  padding:10px 12px; border-radius:14px; text-align:center;
+  background:rgba(0,18,26,.90); color:#eaf4ff; border:1px solid rgba(84,220,233,.35);
+  box-shadow:0 4px 18px rgba(0,0,0,.45); pointer-events:auto; }
+#amp-lock-media[hidden] { display:none !important; }
+#amp-lock-media .amp-lock-head { display:flex; flex-direction:column; gap:2px; }
+#amp-lock-media .amp-lock-title { font-size:12px; letter-spacing:.08em; color:#14efff; font-weight:600; }
+#amp-lock-media .amp-lock-track { font-size:14px; opacity:.95; overflow:hidden;
+  text-overflow:ellipsis; white-space:nowrap; }
+#amp-lock-media canvas { display:block; margin:8px auto 2px; width:100%; height:auto; }
+#amp-lock-media .amp-lock-controls { display:flex; justify-content:center; gap:6px; margin-top:6px; }
+#amp-lock-media .amp-lock-controls button { min-height:44px; padding:6px 14px;
+  border:1px solid #54dce9; border-radius:10px; background:#10333b; color:#fff; font-size:15px; }
+#amp-lock-media .amp-lock-controls button:disabled { opacity:.35; }
+#amp-lock-media .amp-lock-controls .amp-lock-mode { font-size:11px; opacity:.85; }

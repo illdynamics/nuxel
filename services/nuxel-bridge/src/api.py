@@ -226,6 +226,16 @@ except Exception as _e:  # pragma: no cover - optional module
     mic_provider = None
     logger.warning('mic_provider unavailable: %s', _e)
 
+# Lockscreen media controls + visualization frames.  The module talks to MPRIS
+# (Nuxel Amp) on the per-user session bus /run/user/1000/bus and radio call
+# state on the compositor bus /run/nuxel-wayland/bus.  Read-only status plus
+# the three fixed transport verbs; no app launch, metadata or unlock API.
+try:
+    import lock_controls
+except Exception as _e:  # pragma: no cover - optional module
+    lock_controls = None
+    logger.warning('lock_controls unavailable: %s', _e)
+
 # Nuxel Vault / Authenticator keyring.  The provider is a narrow Secret Service
 # client; the module is optional so a missing python3-dbus / GNOME Keyring never
 # blocks the rest of the bridge.  Keyring calls fail closed in that case.
@@ -6272,6 +6282,14 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 return {"success": False, "error": "microphone control not permitted for this app",
                         "error_code": "PERMISSION_DENIED"}
             return mic_provider.rpc(app_id, verb, params)
+        if namespace == 'lock-controls':
+            if lock_controls is None:
+                return {'success': False, 'error': 'lock-controls provider unavailable',
+                        'error_code': 'PROVIDER_UNAVAILABLE'}
+            # Only the Home surface (the lockscreen/QS host) may drive these.
+            if app_id not in ('org.nuxel.Home', 'org.nuxel.Settings', 'nuxel-settings'):
+                return {'success': False, 'error': 'capability_denied'}
+            return lock_controls.handle(app_id, verb, params)
         # Nuxel Vault / Authenticator: the only secret-bearing namespace.  It
         # has its own identity check and never falls back to mock success.
         if namespace == 'keyring':

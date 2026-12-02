@@ -111,6 +111,8 @@ items.update({
     'services/nuxel-bridge/src/fingerprint_provider.py',
     'services/nuxel-bridge/src/secret_service.py',
     'services/nuxel-bridge/src/keyring_api.py',
+    # APP-AMP-MULTIMEDIA-05: lockscreen media controls + visualization frames.
+    'services/nuxel-bridge/src/lock_controls.py',
     'services/nuxel-zsh/nuxel-banner.sh',
     'services/nuxel-zsh/nuxel.zsh',
     'services/nuxel-remote-desktop/bin/nuxel-vnc-x11',
@@ -215,6 +217,9 @@ items.update({
     'services/nuxel-sound/nuxel-soundd.py',
     'services/nuxel-sound/nuxel_audio_outputs.py',
     'services/nuxel-sound/nuxel-soundctl',
+    'services/nuxel-sound/nuxel_analogue_audio.py',
+    # APP-AMP-MULTIMEDIA-05: 0-200%% volume consent policy.
+    'services/nuxel-sound/nuxel_volume_policy.py',
     # PWNAGE-CAM (2026-11-14): camera userspace + FIMC-IS capture client.
     'shell/nuxel-camera-native/nuxel_camera_native.py',
     'shell/nuxel-camera-native/org.nuxel.CameraNative.desktop',

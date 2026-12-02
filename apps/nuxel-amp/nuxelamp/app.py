@@ -4,7 +4,7 @@ import gi
 gi.require_version("Gtk","4.0")
 gi.require_version("Gst","1.0")
 from gi.repository import Gtk, Gdk, Gio, GLib, Gst, Pango
-from .model import Queue, Library, local_path, uri, label, playlist_read, playlist_write, scan, atomic_write
+from .model import Queue, Library, EXTENSIONS, local_path, uri, label, playlist_read, playlist_write, scan, atomic_write
 from .engine import Engine, FREQS
 from .mpris import Mpris
 from .interruption import Interruption
@@ -43,7 +43,7 @@ def scale(lo,hi,step,value,vertical=False):
 class Amp(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="org.nuxel.Amp",flags=Gio.ApplicationFlags.HANDLES_OPEN | (Gio.ApplicationFlags.FLAGS_NONE if LINUX else Gio.ApplicationFlags.NON_UNIQUE))
-        self.q=Queue(); self.win=None; self.engine=None; self.mpris=None; self.timer=0
+        self.q=Queue(); self.win=None; self.engine=None; self.mpris=None; self.timer=0; self.visual_timer=0
         self.status="Stopped"; self.title="No track loaded"; self.artist=""; self.album=""; self.duration=0; self.generation=0
         self.volume=.8; self.sync=False; self.scan_busy=False
         self.visual_state=VisualState(); self.visual_mode=MODES[0]; self.session_lock=None
@@ -52,6 +52,7 @@ class Amp(Gtk.Application):
         self.studio_state=StudioState(); self.studio=None; self.studio_preset=STUDIO_PRESETS[0]; self.studio_autohide=True; self.lock_visual_enabled=False; self.lock_visual=LockVisual(); self.lock_timer=0; self.pcm_active=False
         self.scan_stop=threading.Event()
         self.native_media=None; self.native_attempted=False; self.callwatch=None; self.interruption=Interruption(); self.wants_play=False; self.mobile=None
+        self.show_quick_settings_player=True; self.extended_volume_enabled=False; self.extended_volume=0.0; self.max_media_volume=200
     def do_startup(self):
         Gtk.Application.do_startup(self)
         HOME.mkdir(parents=True,exist_ok=True); self.lib=Library(HOME/"library.sqlite")
@@ -65,6 +66,13 @@ class Amp(Gtk.Application):
         self.studio_preset=self.cfg.get("studio_preset",STUDIO_PRESETS[0])
         if self.studio_preset not in STUDIO_PRESETS:self.studio_preset=STUDIO_PRESETS[0]
         self.studio_autohide=bool(self.cfg.get("studio_autohide",True));self.lock_visual_enabled=bool(self.cfg.get("lock_visual_enabled",False))
+        self.show_quick_settings_player=bool(self.cfg.get("show_quick_settings_player",True))
+        self.extended_volume_enabled=bool(self.cfg.get("extended_volume_enabled",False))
+        try:self.max_media_volume=int(self.cfg.get("max_media_volume",200))
+        except (ValueError,TypeError):self.max_media_volume=200
+        self.max_media_volume=max(100,min(200,self.max_media_volume))
+        try:self.extended_volume=max(0.0,min(1.0,float(self.cfg.get("extended_volume",0.0))))
+        except (ValueError,TypeError):self.extended_volume=0.0
         for u in (self.cfg.get("queue",[]) if isinstance(self.cfg.get("queue",[]),list) else [])[:QUEUE_LIMIT]:
             try:
                 if local_path(u).is_file(): self.q.items.append(uri(u))
@@ -72,11 +80,12 @@ class Amp(Gtk.Application):
         self.q.shuffle=bool(self.cfg.get("shuffle",False))
         self.q.repeat=self.cfg.get("repeat","None")
         if self.q.repeat not in ("None","Track","Playlist"): self.q.repeat="None"
-        try:self.volume=max(0,min(1,float(self.cfg.get("volume",.8))))
+        try:self.volume=max(0.0,min(2.0,float(self.cfg.get("volume",.8))))
         except (ValueError,TypeError):self.volume=.8
+        if not self.extended_volume_enabled:self.volume=min(self.volume,1.0)
         provider=Gtk.CssProvider(); provider.load_from_path(str(ASSETS/"classic.css"))
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(),provider,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        for name,fn,keys in [("toggle",self.toggle,["space"]),("open",lambda:self.chooser("files"),["<Control>o"]),("quit",self.quit,["<Control>q"]),("eq",self.toggle_eq,["<Control>e"]),("visual",self.toggle_visual,["<Control>v"]),("studio",self.toggle_studio,["F11"]),("exit-studio",self.exit_studio,["Escape"]),("next",self.next,["<Control>Right"]),("previous",self.previous,["<Control>Left"])]:
+        for name,fn,keys in [("toggle",self.toggle,["space"]),("open",lambda:self.chooser("files"),["<Control>o"]),("quit",self.quit,["<Control>q"]),("eq",self.toggle_eq,["<Control>e"]),("visual",self.toggle_visual,["<Control>v"]),("studio",self.toggle_studio,["<Control>F11"]),("fullscreen",self.toggle_fullscreen,["F11"]),("exit-studio",self.escape_view,["Escape"]),("next",self.next,["<Control>Right"]),("previous",self.previous,["<Control>Left"])]:
             action=Gio.SimpleAction.new(name,None); action.connect("activate",lambda a,p,f=fn:f()); self.add_action(action); self.set_accels_for_action("app."+name,keys)
     def do_activate(self):
         if not self.win:
@@ -110,6 +119,7 @@ class Amp(Gtk.Application):
         self.release_suspend()
         if self.playback_hold:self.release(); self.playback_hold=False
         if self.timer: GLib.source_remove(self.timer)
+        if self.visual_timer: GLib.source_remove(self.visual_timer); self.visual_timer=0
         if self.callwatch: self.callwatch.close()
         if self.native_media:self.native_media.close();self.native_media=None
         if self.mpris: self.mpris.close()
@@ -133,7 +143,7 @@ class Amp(Gtk.Application):
             keys=Gtk.EventControllerKey.new(); keys.connect("key-pressed", self.desktop_key); self.win.add_controller(keys)
         self.win.connect("close-request",self.close_window); self.win.connect("notify::visible",lambda *_:self.visibility())
         self.win.connect("notify::is-active",lambda *_:self.visibility())
-        self.win.connect("map",lambda *_:self.visibility()); self.win.connect("unmap",lambda *_:self.visibility())
+        self.win.connect("map",self.on_window_map); self.win.connect("unmap",lambda *_:self.visibility())
         root=box(True,6); root.set_margin_top(5); root.set_margin_start(5); root.set_margin_end(5); root.set_margin_bottom(28)
         self.root=root
         # Keep the player body without a redundant title/close strip.
@@ -146,7 +156,7 @@ class Amp(Gtk.Application):
         self.song=text(self.title,"song"); self.song.set_ellipsize(Pango.EllipsizeMode.END); self.song.set_xalign(0); display.append(self.song)
         self.info=text("LOCAL AUDIO  •  READY","muted"); self.info.set_xalign(0); display.append(self.info)
         self.seekbar=scale(0,1,.1,0); self.seekbar.set_tooltip_text("Seek"); self.seekbar.connect("change-value",self.user_seek); p.append(self.seekbar)
-        volume=box(); volume.append(text("VOL","muted")); self.vol=scale(0,1,.01,self.volume); self.vol.connect("value-changed",self.change_volume); volume.append(self.vol)
+        volume=box(); volume.append(text("VOL","muted")); self.vol=scale(0,2.0,.02,self.volume); self.vol.set_range(0,2.0 if self.extended_volume_enabled else 1.0); self.vol.set_value(min(self.volume,2.0 if self.extended_volume_enabled else 1.0)); self.vol.connect("value-changed",self.change_volume); volume.append(self.vol)
         volume.append(text("BAL","muted")); self.balance=scale(-1,1,.05,float(self.cfg.get("balance",0))); self.balance.connect("value-changed",lambda s:self.engine and self.engine.balance(s.get_value())); volume.append(self.balance); p.append(volume)
         controls=Gtk.Grid(column_homogeneous=True,column_spacing=3,row_spacing=3)
         for i,(s,f,t) in enumerate([("⏮",self.previous,"Previous"),("▶",self.play,"Play"),("Ⅱ",self.pause,"Pause"),("■",self.stop,"Stop"),("⏭",self.next,"Next"),("⏏",lambda:self.chooser("files"),"Open files")]):
@@ -157,7 +167,9 @@ class Amp(Gtk.Application):
         opts.append(button("MENU",self.options,"Options")); p.append(opts)
         opts.append(button("VIS",self.toggle_visual,"Large visualizer (Ctrl+V)"))
         self.tabs=box(); self.tabs.append(button("PLAYLIST",lambda:self.switch_pane("playlist"))); self.tabs.append(button("EQUALIZER",lambda:self.switch_pane("eq"))); self.tabs.append(button("LIBRARY",self.library)); root.append(self.tabs)
-        launch=button("Visualizer",self.toggle_studio,"Fullscreen audio-reactive visualizer (F11)");root.append(launch)
+        views=box(); launch=button("Visualizer",self.toggle_studio,"Audio-reactive studio (Ctrl+F11)");launch.set_hexpand(True);views.append(launch)
+        self.fullscreen_button=button("Fullscreen",self.toggle_fullscreen,"Toggle fullscreen (F11)");views.append(self.fullscreen_button);root.append(views)
+        self.win.connect("notify::fullscreened",lambda *_:self.fullscreen_button.set_label("Exit fullscreen" if self.win.is_fullscreen() else "Fullscreen"))
         lower=Gtk.ScrolledWindow(vexpand=True); lower.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
         self.panels=box(True,6); lower.set_child(self.panels); root.append(lower)
         self.vispanel,h=self.panel("Visualizations"); self.panels.append(self.vispanel)
@@ -191,6 +203,9 @@ class Amp(Gtk.Application):
         tools=box(); tools.append(button("ADD",lambda:self.chooser("files"),"Add audio files")); tools.append(button("REM",self.remove,"Remove selected track")); tools.append(button("CLEAR",self.clear,"Clear queue")); tools.append(button("SAVE",lambda:self.chooser("save"),"Export M3U8")); p.append(tools)
         tools=box(); tools.append(button("FOLDER",lambda:self.chooser("folder"),"Scan music folder")); tools.append(button("M3U",lambda:self.chooser("playlist"),"Import playlist")); tools.append(button("LIBRARY",self.library,"Search library")); p.append(tools)
         self.count=text("0 tracks","muted"); p.append(self.count)
+        p.append(text("Drop local music files here to play","muted"))
+        self.file_drop=Gtk.DropTarget.new(Gdk.FileList.__gtype__,Gdk.DragAction.COPY)
+        self.file_drop.connect("drop",self.drop_files);p.add_controller(self.file_drop)
         self.feedback=text("Ready • local playback","muted"); self.feedback.set_wrap(True); root.append(self.feedback)
         self.refresh()
         self.switch_pane("playlist"); self.studio=StudioView(self); GLib.idle_add(self.adapt)
@@ -229,6 +244,23 @@ class Amp(Gtk.Application):
             self.vis_expanded=True; self.vispanel.set_visible(True)
             self.eqpanel.set_visible(False); self.playlistpanel.set_visible(False)
         self.visibility()
+    def drop_files(self,target,files,x=0,y=0):
+        if not isinstance(files,Gdk.FileList):return False
+        paths=[]
+        for f in files.get_files():
+            path=f.get_path()
+            if path and Path(path).suffix.lower() in EXTENSIONS | {".m3u",".m3u8"}:
+                paths.append(path)
+        before=len(self.q.items)
+        if paths:self.add_paths(paths,True)
+        return len(self.q.items)>before
+    def toggle_fullscreen(self):
+        if not self.win:return
+        if self.win.is_fullscreen():self.win.unfullscreen()
+        else:self.win.fullscreen()
+    def escape_view(self):
+        if self.studio and self.studio.opened:self.exit_studio()
+        elif self.win and self.win.is_fullscreen():self.win.unfullscreen()
     def toggle_studio(self):
         if self.studio:self.studio.close() if self.studio.opened else self.studio.show()
     def exit_studio(self):
@@ -262,7 +294,8 @@ class Amp(Gtk.Application):
         awake.connect("toggled",awake_changed);
         b.append(awake)
         b.append(button("Visualizations (Ctrl+V)",lambda:(w.close(),self.toggle_visual())))
-        b.append(button("Fullscreen Visualizer (F11)",lambda:(w.close(),self.toggle_studio())))
+        b.append(button("Visualizer Studio (Ctrl+F11)",lambda:(w.close(),self.toggle_studio())))
+        b.append(button("Toggle fullscreen (F11)",lambda:(w.close(),self.toggle_fullscreen())))
         for label_,attr in [("Auto-hide fullscreen controls", "studio_autohide"),("Lock-screen visualizer (Nuxel OS patch)","lock_visual_enabled")]:
             if attr=="lock_visual_enabled" and not LINUX:continue
             opt=Gtk.CheckButton(label=label_);opt.set_active(getattr(self,attr))
@@ -272,6 +305,37 @@ class Amp(Gtk.Application):
                 self.visibility();self.save()
             opt.connect("toggled",setting);b.append(opt)
         if LINUX:
+            b.append(text("Media integration","muted"))
+            qscard=Gtk.CheckButton(label="Show persistent Quick Settings player")
+            qscard.set_active(self.show_quick_settings_player)
+            def qscard_changed(c):
+                self.show_quick_settings_player=c.get_active();self.save();self.changed()
+            qscard.connect("toggled",qscard_changed)
+            b.append(qscard)
+            lockmedia=Gtk.CheckButton(label="Show lockscreen media controls")
+            lockmedia.set_active(self.lock_visual_enabled)
+            def lockmedia_changed(c):
+                self.lock_visual_enabled=c.get_active();self.save();self.visibility();self.changed()
+            lockmedia.connect("toggled",lockmedia_changed)
+            b.append(lockmedia)
+            b.append(text("Audio","muted"))
+            extvol=Gtk.CheckButton(label="Extended volume (0-200% media boost)")
+            extvol.set_active(self.extended_volume_enabled)
+            def extvol_changed(c):
+                self.extended_volume_enabled=c.get_active()
+                if not c.get_active():
+                    if self.volume>1.0:self.volume=1.0
+                    self.extended_volume=0.0
+                    if self.engine:self.engine.volume(self.volume)
+                else:
+                    self.extended_volume=0.0
+                try:self.vol.set_range(0,2.0 if self.extended_volume_enabled else 1.0)
+                except Exception:pass
+                try:self.vol.set_value(min(self.volume,2.0 if self.extended_volume_enabled else 1.0))
+                except Exception:pass
+                self.save();self.changed();self.notice("Extended volume "+("enabled" if c.get_active() else "revoked"))
+            extvol.connect("toggled",extvol_changed)
+            b.append(extvol)
             b.append(button("Hide player (keep music playing)",lambda:(w.close(),self.close_window(self.win))))
             status=text("Call provider: "+("configured (device test required)" if self.callwatch else "not configured"));status.set_wrap(True);b.append(status)
         else:
@@ -323,21 +387,45 @@ class Amp(Gtk.Application):
                 if not self.suspend_cookie:self.notice("Suspend inhibitor unavailable; screen-off playback depends on OS policy")
         else:self.release_suspend()
         if self.native_media:self.native_media.inhibit(playing and self.keep_awake)
+    def on_window_map(self,*_):
+        surface=self.win.get_surface()
+        if surface and isinstance(surface,Gdk.Toplevel) and surface is not getattr(self,'_visual_surface',None):
+            self._visual_surface=surface
+            surface.connect('notify::state',lambda *_:self.visibility())
+        self.visibility()
     def visibility(self):
         if not self.win or not self.engine: return
-        on=self.win.get_visible() and self.win.get_mapped() and self.win.is_active() and not self.session_locked and self.status=="Playing" and self.wants_play
+        on=self.win.get_visible() and self.win.get_mapped() and (self.win.is_active() or not LINUX) and not self.session_locked and self.status=="Playing" and self.wants_play
+        surface=self.win.get_surface()
+        if surface and isinstance(surface,Gdk.Toplevel) and surface.get_state() & Gdk.ToplevelState.MINIMIZED:on=False
         fullscreen=bool(self.studio and self.studio.opened)
         lease=LINUX and self.lock_visual.active(self.lock_visual_enabled,self.status=="Playing" and self.wants_play)
-        pcm=bool((on and fullscreen) or lease)
-        visual=bool((on and self.visual_mode!="Off") or pcm)
+        visual=bool((on and (fullscreen or self.visual_mode!="Off")) or lease)
+        pcm=visual
         if (visual,pcm)!=(self.visual_active,self.pcm_active):
             self.visual_active=visual; self.pcm_active=pcm; self.engine.visual(visual,pcm)
             if not visual:self.visual_state.reset();self.spectrum.queue_draw();self.bigvisual.queue_draw()
             if not pcm:self.studio_state.reset()
             if self.studio:self.studio.canvas.queue_draw()
+        if visual and not self.visual_timer:self.visual_timer=GLib.timeout_add(50,self.visual_tick)
+        if not visual and self.visual_timer:GLib.source_remove(self.visual_timer);self.visual_timer=0
         if on and not self.timer: self.timer=GLib.timeout_add(250,self.tick)
         if not on and self.timer: GLib.source_remove(self.timer); self.timer=0
         self.update_background()
+    def visual_tick(self):
+        if not self.visual_active or not self.engine:
+            self.visual_timer=0;return False
+        frame=self.engine.analysis_frame()
+        if frame is None:return True
+        levels,wave=frame
+        if self.visual_state.update(levels):
+            self.studio_state.update(self.visual_state.levels,wave)
+            if self.win.get_mapped() and not self.session_locked:
+                if self.studio and self.studio.opened:self.studio.canvas.queue_draw()
+                else:
+                    self.spectrum.queue_draw()
+                    if self.vis_expanded:self.bigvisual.queue_draw()
+        return True
     def draw(self,w,cr,width,height):
         draw_visual(cr,width,height,self.visual_state,self.visual_mode)
     def draw_eq(self,w,cr,width,height):
@@ -363,7 +451,7 @@ class Amp(Gtk.Application):
         if self.native_media:self.native_media.changed()
         if self.studio:self.studio.update()
     def save(self):
-        data={**self.cfg,"queue":self.q.items,"visual_mode":self.visual_mode,"studio_preset":self.studio_preset,"studio_autohide":self.studio_autohide,"lock_visual_enabled":self.lock_visual_enabled,"keep_awake_playing":self.keep_awake,"volume":self.volume,"shuffle":self.q.shuffle,"repeat":self.q.repeat,"balance":self.balance.get_value(),"eq_on":self.eq_on.get_active(),"preamp":self.eqsliders[0].get_value(),"gains":[s.get_value() for s in self.eqsliders[1:]]}
+        data={**self.cfg,"queue":self.q.items,"visual_mode":self.visual_mode,"studio_preset":self.studio_preset,"studio_autohide":self.studio_autohide,"lock_visual_enabled":self.lock_visual_enabled,"show_quick_settings_player":self.show_quick_settings_player,"extended_volume_enabled":self.extended_volume_enabled,"extended_volume":self.extended_volume,"max_media_volume":self.max_media_volume,"keep_awake_playing":self.keep_awake,"volume":self.volume,"shuffle":self.q.shuffle,"repeat":self.q.repeat,"balance":self.balance.get_value(),"eq_on":self.eq_on.get_active(),"preamp":self.eqsliders[0].get_value(),"gains":[s.get_value() for s in self.eqsliders[1:]]}
         try: atomic_write(HOME/"state.json",json.dumps(data,ensure_ascii=False))
         except OSError as e:self.notice(str(e))
     def refresh(self):
@@ -467,17 +555,14 @@ class Amp(Gtk.Application):
             self.info.set_text(str(value.get("audio-codec","AUDIO"))+("  •  "+str(int(value["bitrate"])//1000)+" kbps" if value.get("bitrate") else ""))
             if self.q.current:self.lib.metadata(self.q.current,self.title,self.artist,self.album,int(self.duration))
             self.refresh();self.changed()
-        elif kind=="spectrum" and self.visual_active and self.visual_state.update(value):
-            if self.studio and self.studio.opened and self.win.get_mapped() and self.win.is_active() and not self.session_locked:
-                self.studio.canvas.queue_draw()
-            elif self.win.get_mapped() and self.win.is_active() and not self.session_locked:
-                self.spectrum.queue_draw()
-                if self.vis_expanded:self.bigvisual.queue_draw()
-            if self.pcm_active:
-                wave=self.engine.waveform()
-                self.studio_state.update(self.visual_state.levels,wave if wave is not None else self.studio_state.wave)
     def change_volume(self,w):
-        self.volume=w.get_value()
+        self.volume=float(w.get_value())
+        if self.volume>1.0 and not self.extended_volume_enabled:
+            self.volume=1.0
+            try: w.set_value(1.0)
+            except Exception: pass
+            self.notice("Extended volume not enabled")
+        self.extended_volume=max(0.0,self.volume-1.0) if self.volume>1.0 else 0.0
         if self.engine:self.engine.volume(self.volume)
         self.changed()
     def change_shuffle(self,w):self.q.shuffle=w.get_active();self.changed()

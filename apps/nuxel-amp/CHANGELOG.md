@@ -1,11 +1,36 @@
 # Changelog
 
+## 0.2.9 — 2026-12-03
+- APP-AMP-MULTIMEDIA-05: lockscreen audio-reactive visualizations (compact
+  spectrum/oscilloscope/off) via the shared 24-band PCM FFT + 128-sample waveform.
+- System-wide 0-200%% controlled media volume with one-time persistent consent,
+  route safety and a soft-knee `audiodynamic` limiter (F32 gain 1..2, ratio 20,
+  threshold 0.85).  No double amplification: sink stays 0..100%%.
+- Persistent, non-dismissible Quick Settings media card with a permanent
+  enable/disable preference (MPRIS org.nuxel.Amp.Media1.ShowQuickSettingsPlayer).
+- App icon from the owner-provided nuxel-amp-appicon.png (hicolor 512px + sizes).
+- Wire lock-controls bridge namespace (status/play/pause/next/previous/frame) and
+  ship the lockscreen companion into the Nuxel Home PWA.
+
+
+## 0.2.8 — 2026-12-02
+- Fix frozen visualizers with a real PCM FFT and independent 20 Hz update timer on all platforms.
+- Native local file drag/drop on playlist; fullscreen button, F11, Ctrl+F11 Studio and Escape.
+- Normalize macOS app and PKG payload permissions, resolve copied GStreamer dylib dependencies.
+- Unified CI and immutable v0.2.8 draft release gate; native builds pending.
+- Add optional Windows signing and binary trust evidence. Trusted signing requires owner credentials.
+
+
 ## 0.2.7 — 2026-12-02
 - Add Windows C++/WinRT SMTC and macOS Objective-C++ Now Playing bridge sources.
 - Add native sleep prevention and per-user desktop data lock.
 - Add native Actions matrix, installed-bundle probes and gated draft releases.
 - Preserve Linux engine, Nuxel integration and all 14 Studio presets.
-- Native compilation, signing, installer creation and hardware testing remain unverified.
+- Fedora and Windows native CI passed on 5743714. Intel DMG verified; PKG install destination failed; ARM64 cancelled on that run.
+- Disable macOS PKG relocation, check real installation destination and receipt, capture installer diagnostics, and create the v0.2.7 draft from a green main build without replacing tags.
+- Consolidate Fedora, Windows x64 and both macOS architectures into one Actions run; tag-only draft assembly remains gated.
+- Fix desktop smoke playback pacing and PCM sampling; retain real waveform assertion and installer gates.
+- Developer ID/Authenticode signing and physical hardware testing remain pending.
 
 ## 0.2.6 — 2026-12-02
 - Add Windows and macOS desktop portability boundary and frozen app entry point.

@@ -229,6 +229,8 @@ def targets_for(source: str):
             return [("/usr/lib/nuxel/nuxel_audio_outputs.py", 0o644)]
         if source == "services/nuxel-sound/nuxel_analogue_audio.py":
             return [("/usr/lib/nuxel/nuxel_analogue_audio.py", 0o644)]
+        if source == "services/nuxel-sound/nuxel_volume_policy.py":
+            return [("/usr/lib/nuxel/nuxel_volume_policy.py", 0o644)]
         if source == "services/nuxel-sound/nuxel-soundctl":
             return [("/usr/bin/nuxel-audio-ctl", 0o755)]
         if name.endswith(".py"):
