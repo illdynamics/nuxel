@@ -278,7 +278,7 @@
         "shell:local-pty"
       ],
       "bridge_version": "1",
-      "docked": true
+      "docked": false
     },
     {
       "id": "org.nuxel.LiveConsole",
@@ -916,7 +916,7 @@
         "microphone"
       ],
       "bridge_version": "1",
-      "docked": false,
+      "docked": true,
       "status": "implemented"
     }
   ],

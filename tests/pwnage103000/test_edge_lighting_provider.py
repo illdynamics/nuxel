@@ -158,6 +158,22 @@ res = p.update({'enabled': False, 'allowed_apps': [], 'blocked_apps': []})
 time.sleep(1.6)
 check('disabled edge lighting suppresses events',
       p.handle_event({'id': 700, 'app_id': 'org.nuxel.Mail'})['reason'] == 'disabled')
+# --- notify_enabled (Edge FX on notifications) ----------------------------
+p = provider()
+p.update({'enabled': True, 'notify_enabled': True, 'allowed_apps': [], 'blocked_apps': []})
+time.sleep(1.6)
+check('notify_enabled default is ON (a clean profile lights the edge)', p.status()['config']['notify_enabled'] is True)
+check('notification effect accepted when notify_enabled is on',
+      p.handle_event({'id': 702, 'app_id': 'org.nuxel.Mail'})['accepted'] is True)
+p.update({'notify_enabled': False})
+time.sleep(1.6)
+check('notification effect suppressed when notify_enabled is off',
+      p.handle_event({'id': 703, 'app_id': 'org.nuxel.Mail'})['reason'] == 'notifications_disabled')
+check('preview still allowed while notify_enabled is off (independent switch)',
+      p.preview('wave')['success'] is True)
+p.update({'notify_enabled': True, 'enabled': False, 'allowed_apps': [], 'blocked_apps': []})
+time.sleep(1.6)
+
 pv = p.preview('fireworks')
 check('preview returns a presentation-only event', pv['success'] and pv['kind'] == 'preview'
       and pv['notification_state_changed'] is False and pv['effect'] == 'fireworks')

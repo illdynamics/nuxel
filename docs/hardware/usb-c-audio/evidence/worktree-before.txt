@@ -1,0 +1,12 @@
+?? "Ill Dynamics - Explode [WIP 1.04].mp3"
+?? "Ill Dynamics - Explode [WIP 1.04].wav"
+?? Nuxel-Amp-v0.2.0-Report.md
+?? Nuxel-Amp-v0.2.0-SHA256SUMS.txt
+?? docs/hardware/usb-c-audio/
+?? glitch.md
+?? hotspot.md
+?? lol.md
+?? nuxel-amp-0.2.0-1.noarch.rpm
+?? nuxel-amp.md
+?? usbc.md
+?? work/

@@ -317,6 +317,110 @@ static void test_sim_import(void)
     nuxel_phone_store_free(&sim);
 }
 
+/* Regression tests for the 2026-11 crash/data-loss audit. */
+static void test_regressions(const char *dir)
+{
+    /* 1) A body made of control characters expands to six bytes per byte in
+     *    JSON; the old writer escaped into a 2*NUXEL_BODY_MAX stack buffer and
+     *    overflowed.  A full buffer of 0x01 must round-trip safely. */
+    {
+        NuxelPhoneStore s;
+        nuxel_phone_store_init(&s);
+        char body[NUXEL_BODY_MAX];
+        for (size_t i = 0; i + 1 < sizeof body; i++) body[i] = (char)0x01;
+        body[sizeof body - 1] = 0;
+        nuxel_phone_add_message(&s, "+15550100", body, "in", "stored");
+        char *json = NULL;
+        int rc = nuxel_phone_store_to_json(&s, &json);
+        check("json: control-byte body serialises without overflow", rc == 0 && json &&
+              strstr(json, "\\u0001\\u0001\\u0001") != NULL, NULL);
+        NuxelPhoneStore back;
+        nuxel_phone_store_init(&back);
+        rc = json ? nuxel_phone_store_from_json(&back, json) : -1;
+        check("json: control-byte body round-trips", rc == 0 && back.n_messages == 1 &&
+              strcmp(back.messages[0].body, body) == 0, NULL);
+        free(json);
+        nuxel_phone_store_free(&s);
+        nuxel_phone_store_free(&back);
+    }
+    /* 2) Invalid UTF-8 must never produce unparseable JSON. */
+    {
+        NuxelPhoneStore s;
+        nuxel_phone_store_init(&s);
+        nuxel_phone_add_contact(&s, "Br\xffoken", "0612345678", "");
+        char *json = NULL;
+        int rc = nuxel_phone_store_to_json(&s, &json);
+        NuxelPhoneStore back;
+        nuxel_phone_store_init(&back);
+        int rc2 = json ? nuxel_phone_store_from_json(&back, json) : -1;
+        check("json: invalid UTF-8 in a name still parses", rc == 0 && rc2 == 0 &&
+              back.n_contacts == 1, NULL);
+        free(json);
+        nuxel_phone_store_free(&s);
+        nuxel_phone_store_free(&back);
+    }
+    /* 3) Two reads of the same store must not create colliding ids (the old
+     *    id = prefix + array length scheme did, and an edit could hit the
+     *    wrong record). */
+    {
+        char path[1024];
+        snprintf(path, sizeof path, "%s/ids.json", dir);
+        NuxelPhoneStore s;
+        nuxel_phone_store_init(&s);
+        nuxel_phone_add_contact(&s, "A", "0611111111", "");
+        nuxel_phone_add_contact(&s, "B", "0622222222", "");
+        check("save: writes store", nuxel_phone_store_save(&s, path) == 0, NULL);
+        nuxel_phone_store_free(&s);
+        NuxelPhoneStore a, b;
+        nuxel_phone_store_init(&a);
+        nuxel_phone_store_init(&b);
+        nuxel_phone_store_load(&a, path);
+        nuxel_phone_store_load(&b, path);
+        check("load: two readers keep distinct ids",
+              strcmp(a.contacts[0].id, b.contacts[0].id) == 0 &&
+              strcmp(a.contacts[0].id, a.contacts[1].id) != 0 &&
+              strcmp(b.contacts[0].id, b.contacts[1].id) != 0, NULL);
+        NuxelContact *fresh = nuxel_phone_add_contact(&a, "C", "0633333333", "");
+        check("load: a new record never reuses a loaded id",
+              fresh && strcmp(fresh->id, a.contacts[0].id) != 0 &&
+              strcmp(fresh->id, a.contacts[1].id) != 0, NULL);
+        nuxel_phone_store_free(&a);
+        nuxel_phone_store_free(&b);
+    }
+    /* 4) Rebuilding a store from a model keeps ids and order; a call-log writer
+     *    that does this cannot silently drop its own history. */
+    {
+        NuxelPhoneStore s;
+        nuxel_phone_store_init(&s);
+        nuxel_phone_add_contact_with_id(&s, "keep-contact-1", "Zed", "0612345678", "", 111);
+        nuxel_phone_add_contact_with_id(&s, "keep-contact-2", "Yan", "", "", 222);
+        check("rebuild: keeps ids and order",
+              strcmp(s.contacts[0].id, "keep-contact-1") == 0 &&
+              strcmp(s.contacts[1].id, "keep-contact-2") == 0 &&
+              strcmp(s.contacts[1].name, "Yan") == 0, NULL);
+        nuxel_phone_store_free(&s);
+    }
+    /* 5) The explicit writer lock serialises a save without corrupting data. */
+    {
+        char path[1024];
+        snprintf(path, sizeof path, "%s/locked.json", dir);
+        NuxelPhoneStore s;
+        nuxel_phone_store_init(&s);
+        nuxel_phone_add_contact(&s, "Locked", "0644444444", "");
+        NuxelPhoneStoreOptions o;
+        nuxel_phone_store_options_init(&o);
+        o.lock = 1;
+        check("save_ex: lock + fsync save succeeds",
+              nuxel_phone_store_save_ex(&s, path, &o) == 0, NULL);
+        NuxelPhoneStore back;
+        nuxel_phone_store_init(&back);
+        check("save_ex: locked store reloads",
+              nuxel_phone_store_load(&back, path) == 0 && back.n_contacts == 1, NULL);
+        nuxel_phone_store_free(&s);
+        nuxel_phone_store_free(&back);
+    }
+}
+
 int main(void)
 {
     char dir[] = "/tmp/nuxel-phone-data-test-XXXXXX";
@@ -330,6 +434,7 @@ int main(void)
     test_json_store(dir);
     test_capabilities();
     test_sim_import();
+    test_regressions(dir);
 
     printf("\n%d checks, %d failure(s)\n", checks, failures);
     rmdir(dir);

@@ -16,11 +16,12 @@ def read(rel):
 
 def test_radio_icons_use_single_local_mask_artwork():
     css = read("pwa/nuxel-home/css/status-bar.css")
-    assert "01-wifi.png" in css and "04-bluetooth.png" in css
-    wifi = re.search(r"\.wifi-icon\s*\{(.*?)\}", css, re.S).group(1)
+    # Wi-Fi is the owner-approved inline SVG four-arc fan (per-arc green, so
+    # the arc COUNT tracks signal quality); Bluetooth stays a mask silhouette.
+    assert "data:image/svg+xml" in css and "%2374e6a0" in css
+    assert "04-bluetooth.png" in css
     bt = re.search(r"\.bluetooth-icon\s*\{(.*?)\}", css, re.S).group(1)
-    assert "mask" in wifi and "mask" in bt
-    assert "content: none" in css
+    assert "mask" in bt
     # The old CSS pseudo-art must not return.
     assert "border-bottom-color: transparent" not in css
     assert "skew(-8deg" not in css
@@ -51,12 +52,15 @@ def test_dom_top_bar_is_hidden_while_locked():
     assert "if (this._displayOff() || this._coveredByLock()) return;" in js
 
 
-def test_native_statusbar_only_over_foreign_foreground():
+def test_native_topbar_renders_single_source_model():
+    # The native OVERLAY top bar (nuxel-statusbar) is the single visible bar and
+    # renders the canonical /run/nuxel/statusbar-model.json the Home page
+    # publishes; there is no second, competing top bar.
+    import os
+    assert os.path.exists("tools/s10plus/a45/nuxel-statusbar.c")
     c = read("tools/s10plus/a45/nuxel-statusbar.c")
-    assert "native_foreground" in c
-    assert "app_id=nuxel-pwa-host" in c
-    assert "if (shown) bar_show(); else bar_hide();" in c
-    assert "STATUSBAR_HIDDEN reason=lock_or_home" in c
+    assert '"/run/nuxel/statusbar-model.json"' in c
+    assert "draw_wifi(" in c and "draw_cellular(" in c
 
 
 def test_navdock_long_back_uses_distinct_one_shot_haptic():
@@ -111,10 +115,14 @@ def test_cache_version_bumped():
     assert cache and cache != "v62000-pw62000"
     assert cache in sw
     assert cache in manifest_text
+    # The ?v= cache-buster is intentionally bumped on every UI deploy; the
+    # durable invariant is that sw.js and manifest.json agree (above).
     html = read("pwa/nuxel-home/index.html")
-    assert "status-bar.css?v=p106000" in html
-    assert "status-bar.js?v=p106000" in html
-    assert "app.js?v=p106000" in html
+    assert "status-bar.css?v=" in html
+    assert "status-bar.js?v=" in html
+    # The JS entrypoint is cache-busted too (any revision string is fine).
+    import re as _re
+    assert _re.search(r"app\.js\?v=[0-9a-z]", html)
 
 
 if __name__ == "__main__":

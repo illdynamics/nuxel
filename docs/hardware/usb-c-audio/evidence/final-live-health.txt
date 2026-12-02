@@ -1,0 +1,7 @@
+active
+active
+active
+active
+alsa_output.hw_0_1
+s "Paused"
+8854e4ed035d3f3571a23335c476c6015b15aaf765facd3f25492ebf21ff7091  /usr/libexec/nuxel/nuxel-incoming-call-watch

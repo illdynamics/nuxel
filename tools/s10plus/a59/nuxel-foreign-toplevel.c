@@ -194,6 +194,7 @@ static void on_title(void *d, void *h, const char *t) { (void)d; struct window *
 static void on_appid(void *d, void *h, const char *t) { (void)d; struct window *w=find_win(h); if(w) snprintf(w->app_id,sizeof w->app_id,"%s",t?t:""); }
 static void on_out_e(void *d, void *h, void *o) { (void)d;(void)h;(void)o; }
 static void on_out_l(void *d, void *h, void *o) { (void)d;(void)h;(void)o; }
+static int nuxel_is_home(const struct window *w);
 static int is_preload_window(const struct window *w) {
     if (!w) return 0;
     return !strcmp(w->app_id, "mpv") ||
@@ -211,7 +212,7 @@ static void on_state(void *d, void *h, struct wl_array *a) {
     for (size_t i=0;i<n;i++){ switch(p[i]){ case 0: w->maximized=1; break; case 1: w->minimized=1; break; case 2: w->activated=1; break; case 3: w->fullscreen=1; break; } }
     /* Only a change that could cover the lockscreen needs re-enforcement.
        The preload player is a trusted Nuxel overlay and is exempt. */
-    if (!is_preload_window(w) && strcmp(w->app_id, "nuxel-pwa-host") &&
+    if (!is_preload_window(w) && !nuxel_is_home(w) &&
         ((w->maximized && !was_max) || (w->fullscreen && !was_fs) ||
          (w->activated && !was_act))) {
         g_state_dirty = 1;
@@ -296,8 +297,20 @@ static uint32_t handle_version(void *h) {
     return _get_version ? _get_version(h) : 3;
 }
 
-static int is_home(const struct window *w) {
-    return !strcmp(w->app_id, "nuxel-pwa-host") || !strcmp(w->title, "Nuxel");
+/* The launcher is a WebKitGTK window: its Wayland app_id is the process name
+ * ("nuxel-pwa-host", sometimes "Nuxel") while the title is the loaded page
+ * title ("Nuxel Home", "Nuxel").  Matching the exact title "Nuxel" only made
+ * HOME look like an ordinary native app: the full top bar/dock collapsed to
+ * the gesture strip, and the native overlay bar (a second, different bar) was
+ * mapped over the launcher.  Match the launcher identity, not one title. */
+static int nuxel_is_home(const struct window *w) {
+    if (!w) return 0;
+    if (!strcmp(w->app_id, "nuxel-pwa-host") || !strcmp(w->app_id, "Nuxel") ||
+        !strcmp(w->app_id, "nuxel-home"))
+        return 1;
+    if (strstr(w->title, "Nuxel Home") || strstr(w->title, "Nuxel Launcher"))
+        return 1;
+    return !strcmp(w->title, "Nuxel");
 }
 
 static void json_id(char *dst, size_t n, const char *src) {
@@ -370,7 +383,7 @@ static void enforce_locked(int locked) {
         return;
     }
     for (struct window *w = windows; w; w = w->next) {
-        if (is_home(w)) continue;
+        if (nuxel_is_home(w)) continue;
         if (w->activated) active = w->app_id;
         /* phoc 0.54 does not implement request_minimize, but unsetting
            fullscreen/maximise is honoured and is enough to move the app out
@@ -383,7 +396,7 @@ static void enforce_locked(int locked) {
         hidden++;
     }
     for (struct window *w = windows; w; w = w->next) {
-        if (!is_home(w)) continue;
+        if (!nuxel_is_home(w)) continue;
         if (w->minimized) _marshal(w->handle, 3, NULL, handle_version(w->handle), 0);
         if (w->fullscreen) _marshal(w->handle, 9, NULL, handle_version(w->handle), 0);
         if (!w->maximized) _marshal(w->handle, 0, NULL, handle_version(w->handle), 0);
@@ -404,7 +417,7 @@ static int watch_lock(void *dpy) {
         time_t now = time(NULL);
         int nonhome_active = 0;
         for (struct window *w = windows; w; w = w->next)
-            if (!is_home(w) && w->activated && !is_preload_window(w)) { nonhome_active = 1; break; }
+            if (!nuxel_is_home(w) && w->activated && !is_preload_window(w)) { nonhome_active = 1; break; }
         /* Fail closed: unknown is treated exactly like locked.  Enforcement is
            edge-triggered (lock transition, a late non-Home activation, or a
            meaningful state change).  A level-triggered 1 s re-enforce raised
@@ -421,7 +434,7 @@ static int watch_lock(void *dpy) {
             int native = 0;
             const char *active = "";
             for (struct window *w = windows; w; w = w->next) {
-                if (is_home(w)) continue;
+                if (nuxel_is_home(w)) continue;
                 if (w->activated) { native = 1; active = w->app_id; break; }
             }
             if (locked != last_locked || now - last_receipt >= 2) {
@@ -456,8 +469,7 @@ static int watch_lock(void *dpy) {
 static int home_state_ok(void) {
     int home_active = 0, bad = 0;
     for (struct window *w = windows; w; w = w->next) {
-        int is_home = !strcmp(w->app_id, "nuxel-pwa-host") ||
-                      !strcmp(w->title, "Nuxel");
+        int is_home = nuxel_is_home(w);
         if (is_home) {
             if (w->activated && !w->minimized) home_active = 1;
             continue;
@@ -514,7 +526,7 @@ int main(int argc, char **argv) {
          * actually set, and repeated Home actions are safe. */
         int minimized=0, raised=0, fullscreen_cleared=0, maximized_cleared=0;
         for (struct window *w=windows;w;w=w->next) {
-            int is_home = !strcmp(w->app_id, "nuxel-pwa-host") || !strcmp(w->title, "Nuxel");
+            int is_home = nuxel_is_home(w);
             if (is_home) continue;
             if (w->fullscreen) {
                 _marshal(w->handle, 9, NULL, handle_version(w->handle), 0);  /* unset_fullscreen */
@@ -535,7 +547,7 @@ int main(int argc, char **argv) {
          * a busy device and racy on a fast one. */
         settle_compositor(400);
         for (struct window *w=windows;w;w=w->next) {
-            int is_home = !strcmp(w->app_id, "nuxel-pwa-host") || !strcmp(w->title, "Nuxel");
+            int is_home = nuxel_is_home(w);
             if (!is_home) continue;
             /* Re-assert the single canonical Home geometry: unminimized,
              * maximized, activated.  Fullscreen is cleared because the layer
@@ -553,7 +565,7 @@ int main(int argc, char **argv) {
         _roundtrip(g_display);
         int left_active = 0, left_fullscreen = 0, left_unminimized = 0, home_active = 0;
         for (struct window *w=windows;w;w=w->next) {
-            int is_home = !strcmp(w->app_id, "nuxel-pwa-host") || !strcmp(w->title, "Nuxel");
+            int is_home = nuxel_is_home(w);
             if (is_home) {
                 if (w->activated && !w->minimized) home_active = 1;
                 continue;
@@ -576,7 +588,7 @@ int main(int argc, char **argv) {
         const char *want = (argc > 2) ? argv[2] : NULL;
         int focused=0, minimized=0;
         for (struct window *w=windows;w;w=w->next) {
-            int is_home = !strcmp(w->app_id, "nuxel-pwa-host") || !strcmp(w->title, "Nuxel");
+            int is_home = nuxel_is_home(w);
             if (is_home) {
                 /* A fullscreen Home is the reason set_minimized looked
                    ineffective.  Leave fullscreen first, then minimize. */
@@ -603,8 +615,7 @@ int main(int argc, char **argv) {
         int closed = 0;
         if (want && *want) {
             for (struct window *w = windows; w; w = w->next) {
-                int is_home = !strcmp(w->app_id, "nuxel-pwa-host") ||
-                              !strcmp(w->title, "Nuxel");
+                int is_home = nuxel_is_home(w);
                 if (is_home) continue;
                 if (strcmp(w->app_id, want) && strcmp(w->title, want)) continue;
                 _marshal(w->handle, 5, NULL, handle_version(w->handle), 0);  /* close */
@@ -630,14 +641,14 @@ int main(int argc, char **argv) {
          * (Stevia hides), then the same toplevel is re-activated. */
         struct window *prev = NULL;
         for (struct window *w = windows; w; w = w->next) {
-            int is_home = !strcmp(w->app_id, "nuxel-pwa-host") || !strcmp(w->title, "Nuxel");
+            int is_home = nuxel_is_home(w);
             if (!is_home && w->activated) { prev = w; break; }
         }
         if (!prev) {
             printf("HIDE_KEYBOARD no-foreground\n");
         } else {
             for (struct window *w = windows; w; w = w->next) {
-                int is_home = !strcmp(w->app_id, "nuxel-pwa-host") || !strcmp(w->title, "Nuxel");
+                int is_home = nuxel_is_home(w);
                 if (is_home) { _marshal(w->handle, 4, NULL, handle_version(w->handle), 0, g_seat); break; }
             }
             _roundtrip(g_display);
@@ -650,8 +661,7 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "close-foreground")) {
         int closed = 0, skipped_home = 0;
         for (struct window *w = windows; w; w = w->next) {
-            int is_home = !strcmp(w->app_id, "nuxel-pwa-host") ||
-                          !strcmp(w->title, "Nuxel");
+            int is_home = nuxel_is_home(w);
             if (is_home) { skipped_home++; continue; }
             if (!w->activated) continue;
             _marshal(w->handle, 5, NULL, handle_version(w->handle), 0);  /* close */

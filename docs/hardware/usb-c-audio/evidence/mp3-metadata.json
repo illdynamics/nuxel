@@ -1,0 +1,13 @@
+{
+    "streams": [
+        {
+            "codec_name": "mp3",
+            "sample_rate": "44100",
+            "channels": 2
+        }
+    ],
+    "format": {
+        "duration": "131.657143",
+        "size": "5272472"
+    }
+}

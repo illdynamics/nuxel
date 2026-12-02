@@ -297,6 +297,21 @@ export class NuxelBridgeClient {
         // version_mismatch instead of silently serving a skewed contract.
         options.headers['X-Nuxel-Bridge-Version'] = NUXEL_BRIDGE_VERSION;
         if (method === 'POST') options.body = JSON.stringify(data || {});
+        /* Acting routes: never send an anonymous request.  Retry the mint a
+           couple of times (the native relay answer can lose a race with this
+           page's own init), then use the classic 401 re-mint. */
+        if (authority && !tok) {
+            for (let i = 0; i < 3 && !tok; i++) {
+                await new Promise((r) => setTimeout(r, 400));
+                tok = await this._appBoundToken();
+            }
+            if (!tok) {
+                const e = new Error('bridge authorization unavailable: no app-bound token');
+                e.status = 401; e.code = 'authorization_unavailable';
+                throw e;
+            }
+            options.headers['Authorization'] = 'Bearer ' + tok;
+        }
         const res = await fetch(url, options);
         if (res.status === 401 && !retried) {
             this.token = ''; this._pageBoundToken = ''; this._keyringToken = '';
@@ -453,15 +468,52 @@ export class NuxelBridgeClient {
      */
     async _pageToken() {
         try {
-            const t = await this._keyringLauncherToken();
+            const t = await this._appBoundToken();
             if (t) return t;
         } catch (e) { /* fall through to the shared host token */ }
         try { return await this._resolveToken(); } catch (e) { return null; }
     }
 
+    /** Exchange this device's launcher secret for a short-lived token bound to
+     *  this page's app id.  Uses exactly the relay message the native host
+     *  answers; resolves '' when the reply is denied or lost. */
+    async _mintPageToken() {
+        if (typeof window === 'undefined' || !window.postMessage) return '';
+        const bytes = new Uint8Array(16);
+        const c = window.crypto;
+        if (!c || typeof c.getRandomValues !== 'function') return '';
+        c.getRandomValues(bytes);
+        const nonce = Array.prototype.map.call(bytes, (b) => ('0' + b.toString(16)).slice(-2)).join('');
+        return new Promise((resolve) => {
+            let done = false;
+            const finish = (v) => { if (done) return; done = true; window.removeEventListener('message', onMessage); resolve(String(v || '')); };
+            function onMessage(event) {
+                if (event.source !== window || event.origin !== window.location.origin) return;
+                const data = event.data || {};
+                if (data.type !== 'nuxel-keyring-token' || data.nonce !== nonce) return;
+                finish(data.token || '');
+            }
+            window.addEventListener('message', onMessage);
+            setTimeout(() => finish(''), 4000);
+            try {
+                window.postMessage({ type: 'nuxel-keyring-mint', app_id: (this.appId || 'org.nuxel.Home'), nonce: nonce }, window.location.origin);
+            } catch (e) { finish(''); }
+        });
+    }
+
     /** Return a cached app-bound session token, minted via the launcher relay. */
     async _appBoundToken() {
         if (this._pageBoundToken && Date.now() < (this._pageBoundExpiry || 0)) return this._pageBoundToken;
+        /* Launcher top frame: the injected native relay mints for this same
+           window.  An iframe-only path would wait forever and time out, which
+           made every authority RPC (apps/exec, security) fail on a cold page. */
+        const topFrame = (typeof window !== 'undefined') && window.top === window;
+        if (topFrame) {
+            try {
+                const t = await this._mintPageToken();
+                if (t) { this._pageBoundToken = t; this._pageBoundExpiry = Date.now() + 3000 * 1000; return t; }
+            } catch (e) { /* fall through */ }
+        }
         try {
             const t = await this._keyringLauncherToken();
             this._pageBoundToken = t || '';

@@ -1055,3 +1055,11 @@ body.nuxel-boot-locked #nuxel-power-menu {
     animation: nuxel-fp-accepted 1s ease both;
 }
 @keyframes nuxel-fp-accepted { 0% { transform: scale(1); } 60%, 100% { transform: scale(1.24); } }
+
+/* Restricted controls stay inside the lock overlay and never launch a surface. */
+#lockscreen-controls { position:absolute; top:27%; left:8%; right:8%; z-index:12;
+  padding:12px; border-radius:14px; background:rgba(0,20,28,.88); color:white; }
+#lockscreen-controls [hidden], #lockscreen-controls[hidden] { display:none !important; }
+#lockscreen-controls button { min-height:48px; margin:4px; padding:8px 18px;
+  border:1px solid #54dce9; border-radius:10px; background:#10333b; color:white; }
+#lockscreen-control-error { display:block; font-size:12px; }

@@ -1,0 +1,7 @@
+{
+  "verdict": "PASS",
+  "config": "work/usbc-artifacts/kernel-candidate.config",
+  "required": 54,
+  "failures": []
+}
+kernel config: PASS — matches the live S10+ capability set

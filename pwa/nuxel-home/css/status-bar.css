@@ -157,7 +157,7 @@
 }
 
 .signal-bar.active {
-    background: var(--success);
+    background: #74e6a0;
 }
 
 .signal-bar:nth-child(1) { height: 4px; }
@@ -169,16 +169,67 @@
    partial ring (read as a radar/eye) and Bluetooth was two skewed CSS borders.
    Both now use the owner-supplied Nuxel icon pack as a colour mask: a single
    filled silhouette per cell, no pseudo-element artwork layered underneath. */
+/* PWNAGE-110001 / tel09: the Wi-Fi glyph is a FOUR-state fan, matching the
+   cellular 1..4 bar model: one ring = the centre dot, then three arcs (the
+   outermost is the one added in tel09 so the fan is slightly bigger, the same
+   optical height as the mobile bars).
+   - not connected / radio off / unavailable -> all-white fan + red cross
+   - connected                               -> data-wifi-bars 1..4:
+       1 = centre dot green only
+       2 = dot + inner arc green
+       3 = dot + inner + middle arcs green
+       4 = dot + all three arcs green (full)                               */
 .wifi-icon {
     width: 16px;
     height: 16px;
-    background-color: var(--wifi-colour, var(--text-primary));
-    -webkit-mask: url('/assets/nuxel-quicksettings-icon-pack/01-wifi.png') center / 15px 15px no-repeat;
-    mask: url('/assets/nuxel-quicksettings-icon-pack/01-wifi.png') center / 15px 15px no-repeat;
+    background-color: transparent;
+    position: relative;
+    overflow: visible;
 }
-.wifi-icon::before,
+.wifi-icon::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 16px 16px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='8' cy='13' r='8' stroke-dasharray='0 100'/%3E%3Cpath d='M1.5 6.6a9.2 9.2 0 0 1 13 0'/%3E%3Cpath d='M3.8 9a6 6 0 0 1 8.4 0'/%3E%3Cpath d='M5.8 11a3.2 3.2 0 0 1 4.4 0'/%3E%3C/svg%3E");
+}
+/* Cross overlay (no link). */
 .wifi-icon::after {
-    content: none;
+    content: "";
+    display: none;
+    position: absolute;
+    left: 0;
+    top: 7px;
+    width: 16px;
+    height: 2.2px;
+    border-radius: 1px;
+    background: #ff4d4d;
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.7);
+    transform: rotate(-45deg);
+    transform-origin: center;
+    pointer-events: none;
+}
+#status-wifi:not(.wifi-linked)::after {
+    display: block;
+}
+/* Connected fan, full strength (state 4): dot + every arc green. */
+#status-wifi.wifi-linked::before,
+#status-wifi[data-wifi-bars="4"]::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke-linecap='round'%3E%3Ccircle cx='8' cy='13' r='1' fill='%2374e6a0' stroke='none'/%3E%3Cpath d='M1.5 6.6a9.2 9.2 0 0 1 13 0' stroke='%2374e6a0' stroke-width='1.6'/%3E%3Cpath d='M3.8 9a6 6 0 0 1 8.4 0' stroke='%2374e6a0' stroke-width='1.5'/%3E%3Cpath d='M5.8 11a3.2 3.2 0 0 1 4.4 0' stroke='%2374e6a0' stroke-width='1.4'/%3E%3C/svg%3E");
+}
+/* State 3: dot + inner + middle arcs green, outer arc white. */
+#status-wifi[data-wifi-bars="3"]::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke-linecap='round'%3E%3Ccircle cx='8' cy='13' r='1' fill='%2374e6a0' stroke='none'/%3E%3Cpath d='M1.5 6.6a9.2 9.2 0 0 1 13 0' stroke='%23b8c7e0' stroke-width='1.6'/%3E%3Cpath d='M3.8 9a6 6 0 0 1 8.4 0' stroke='%2374e6a0' stroke-width='1.5'/%3E%3Cpath d='M5.8 11a3.2 3.2 0 0 1 4.4 0' stroke='%2374e6a0' stroke-width='1.4'/%3E%3C/svg%3E");
+}
+/* State 2: dot + inner arc green, the two outer arcs white. */
+#status-wifi[data-wifi-bars="2"]::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke-linecap='round'%3E%3Ccircle cx='8' cy='13' r='1' fill='%2374e6a0' stroke='none'/%3E%3Cpath d='M1.5 6.6a9.2 9.2 0 0 1 13 0' stroke='%23b8c7e0' stroke-width='1.6'/%3E%3Cpath d='M3.8 9a6 6 0 0 1 8.4 0' stroke='%23b8c7e0' stroke-width='1.5'/%3E%3Cpath d='M5.8 11a3.2 3.2 0 0 1 4.4 0' stroke='%2374e6a0' stroke-width='1.4'/%3E%3C/svg%3E");
+}
+/* State 1: only the centre dot is green, every arc white. */
+#status-wifi[data-wifi-bars="1"]::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke-linecap='round'%3E%3Ccircle cx='8' cy='13' r='1' fill='%2374e6a0' stroke='none'/%3E%3Cpath d='M1.5 6.6a9.2 9.2 0 0 1 13 0' stroke='%23b8c7e0' stroke-width='1.6'/%3E%3Cpath d='M3.8 9a6 6 0 0 1 8.4 0' stroke='%23b8c7e0' stroke-width='1.5'/%3E%3Cpath d='M5.8 11a3.2 3.2 0 0 1 4.4 0' stroke='%23b8c7e0' stroke-width='1.4'/%3E%3C/svg%3E");
 }
 
 /* Connected Wi-Fi: real signal strength drawn as four ascending arcs
@@ -485,15 +536,22 @@ body.launcher-surface-visible #status-bar { display: grid; }
     color: var(--text-accent);
 }
 
+/* Hotspot / BT / USB tether tiles use the SAME generic data-enabled colour
+   contract as every other Quick Settings toggle (theme accent ON, muted OFF).
+   The special blue/green/white treatment is reserved for the top status-bar
+   glyphs only, and is intentionally NOT applied to these QS tiles. */
 /* Unknown is not OFF: keep the checking state visually neutral until a
    hardware-backed radio reading arrives. */
+/* A confirmed device switch (Mic/Cam/NFC/Finger/Hotspot) is never painted
+   grey while a provider probe is in flight or briefly fails.  "unknown" is
+   only a first-boot face; a failed poll keeps the last confirmed on/off. */
 .qs-item[data-enabled="unknown"] {
     background: var(--bg-accent);
-    opacity: 0.72;
+    opacity: 1;
 }
 
 .qs-item[data-enabled="unknown"] .qs-label {
-    font-style: italic;
+    font-style: normal;
 }
 
 /* Unsupported (e.g. no Wi-Fi AP mode) and in-flight transitions are never
@@ -882,6 +940,47 @@ body.launcher-surface-visible #status-bar { display: grid; }
 #status-usb[data-state="term"] .usb-label { color: #fde68a; }
 #status-usb[data-state="chrg"] .usb-label { color: #86efac; }
 
+
+/* Sharing-link top-bar glyphs (owner request 2026-12-01): hotspot, USB
+   tether, Bluetooth tether.  Each is a filled 16px silhouette drawn as a
+   plain SVG data-URI colour mask.  data-sharing drives the colour:
+     off        -> hidden (muted, no width reserved)
+     on         -> BLUE  (#5cb6ff)  service running, no client yet
+     connected  -> GREEN (#74e6a0)  a client/peer is actually linked           */
+.status-right #status-hotspot {
+    width: 16px; height: 16px;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2016%2016%27%20fill%3D%27none%27%20stroke%3D%27%23fff%27%20stroke-width%3D%271.5%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M2.2%203.5%20Q-0.6%208%202.2%2012.5%27%2F%3E%3Cpath%20d%3D%27M4.0%205.0%20Q2.0%208%204.0%2011.0%27%2F%3E%3Cpath%20d%3D%27M5.8%206.3%20Q4.6%208%205.8%209.7%27%2F%3E%3Cpath%20d%3D%27M13.8%203.5%20Q16.6%208%2013.8%2012.5%27%2F%3E%3Cpath%20d%3D%27M12.0%205.0%20Q14.0%208%2012.0%2011.0%27%2F%3E%3Cpath%20d%3D%27M10.2%206.3%20Q11.4%208%2010.2%209.7%27%2F%3E%3Ccircle%20cx%3D%278%27%20cy%3D%278%27%20r%3D%271.4%27%20fill%3D%27%23fff%27%20stroke%3D%27none%27%2F%3E%3C%2Fsvg%3E") center / 16px 16px no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2016%2016%27%20fill%3D%27none%27%20stroke%3D%27%23fff%27%20stroke-width%3D%271.5%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M2.2%203.5%20Q-0.6%208%202.2%2012.5%27%2F%3E%3Cpath%20d%3D%27M4.0%205.0%20Q2.0%208%204.0%2011.0%27%2F%3E%3Cpath%20d%3D%27M5.8%206.3%20Q4.6%208%205.8%209.7%27%2F%3E%3Cpath%20d%3D%27M13.8%203.5%20Q16.6%208%2013.8%2012.5%27%2F%3E%3Cpath%20d%3D%27M12.0%205.0%20Q14.0%208%2012.0%2011.0%27%2F%3E%3Cpath%20d%3D%27M10.2%206.3%20Q11.4%208%2010.2%209.7%27%2F%3E%3Ccircle%20cx%3D%278%27%20cy%3D%278%27%20r%3D%271.4%27%20fill%3D%27%23fff%27%20stroke%3D%27none%27%2F%3E%3C%2Fsvg%3E") center / 16px 16px no-repeat;
+    background-color: #5cb6ff;
+}
+.status-right #status-usb-tether {
+    width: 16px; height: 16px;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 4.2h7v3.1a3.5 3.5 0 0 1-3.5 3.5 3.5 3.5 0 0 1-3.5-3.5z'/%3E%3Cpath d='M6.8 2.2h2.4l-.4 2.8H7.2z'/%3E%3Ccircle cx='8' cy='10.8' r='1.1'/%3E%3Cpath d='M8 11.9V15'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 4.2h7v3.1a3.5 3.5 0 0 1-3.5 3.5 3.5 3.5 0 0 1-3.5-3.5z'/%3E%3Cpath d='M6.8 2.2h2.4l-.4 2.8H7.2z'/%3E%3Ccircle cx='8' cy='10.8' r='1.1'/%3E%3Cpath d='M8 11.9V15'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+    background-color: #5cb6ff;
+}
+.status-right #status-bt-tether {
+    width: 16px; height: 16px;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 13.6L4 8.6l4-5 4 5z'/%3E%3Cpath d='M4.6 8h6.8'/%3E%3Ccircle cx='8' cy='3' r='1'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 13.6L4 8.6l4-5 4 5z'/%3E%3Cpath d='M4.6 8h6.8'/%3E%3Ccircle cx='8' cy='3' r='1'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+    background-color: #5cb6ff;
+}
+.status-right #status-hotspot[data-sharing="connected"],
+.status-right #status-usb-tether[data-sharing="connected"],
+.status-right #status-bt-tether[data-sharing="connected"] {
+    background-color: #74e6a0;
+}
+.status-right #status-hotspot[data-sharing="on"],
+.status-right #status-usb-tether[data-sharing="on"],
+.status-right #status-bt-tether[data-sharing="on"] {
+    filter: drop-shadow(0 0 3px rgba(56, 160, 255, 0.55));
+}
+.status-right #status-hotspot[data-sharing="connected"],
+.status-right #status-usb-tether[data-sharing="connected"],
+.status-right #status-bt-tether[data-sharing="connected"] {
+    filter: drop-shadow(0 0 3px rgba(126, 226, 154, 0.65));
+}
+
 /* Lightning bolt only while the canonical provider says ACTIVE charging.
    'Full' is externally powered, not charging, and never lights this. */
 .battery-icon.charging::after,
@@ -1024,11 +1123,10 @@ body.lockscreen-active #status-bar {
     opacity: 1;
 }
 .signal-bar.active {
-    background: #74e6a0;
-    box-shadow: 0 0 4px rgba(116, 230, 160, 0.35);
+    background: var(--nuxel-status-fg, #ffffff);
+    box-shadow: 0 0 4px rgba(255, 255, 255, 0.25);
 }
 .wifi-icon {
-    background-color: var(--wifi-colour, var(--nuxel-status-fg));
     opacity: 1;
 }
 .bluetooth-icon {
@@ -1118,14 +1216,44 @@ body.lockscreen-active #status-bar {
 
 /* PWNAGE-50000: keep every indicator slot present.  Unavailable is a muted,
    labelled glyph, not a hidden slot and never a green "working" state. */
+/* PWNAGE-110000: an unregistered / no-SIM cellular radio is a white glyph
+   with a red cross, not an invisible slot. */
 .status-right .status-icon.unavailable,
 .status-right #status-signal.unavailable {
-    opacity: 0.38 !important;
-    filter: grayscale(1);
+    opacity: 1 !important;
+    filter: none;
 }
 .status-right #status-signal.unavailable .signal-bar {
-    background: currentColor;
-    opacity: 0.35;
+    background: #ffffff;
+    opacity: 1;
+}
+/* Registered signal: the first `--signal-bars` bars are green (connection
+   quality), the remaining bars stay white.  JS sets data-signal-bars 1..4. */
+#status-signal:not(.unavailable) .signal-bar.active {
+    background: #74e6a0;
+    box-shadow: 0 0 4px rgba(116, 230, 160, 0.35);
+}
+#status-signal {
+    position: relative;
+    overflow: visible;
+}
+#status-signal::after {
+    content: "";
+    display: none;
+    position: absolute;
+    left: 0;
+    top: 6px;
+    width: 16px;
+    height: 2.2px;
+    border-radius: 1px;
+    background: #ff4d4d;
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.7);
+    transform: rotate(-45deg);
+    transform-origin: center;
+    pointer-events: none;
+}
+#status-signal.unavailable::after {
+    display: block;
 }
 
 /* PWNAGE-54000: a selected-but-blocked Auto mode must never look green. */

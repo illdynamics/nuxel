@@ -1,0 +1,26 @@
+{
+  "source": "/Users/wicked/x/nuxel/evidence/dtbo-analysis/boot-device.img",
+  "source_sha256": "1be1ded89f9e04a6a2ca0d32d9273bd363c2e200f478ab10213ea3927674a599",
+  "header": {
+    "kernel_size": 45848584,
+    "kernel_addr": "0x10008000",
+    "ramdisk_size": 2424832,
+    "ramdisk_addr": "0x11000000",
+    "tags_addr": "0x10000100",
+    "page_size": 2048,
+    "header_field40": 1,
+    "os_version": "0x18000171"
+  },
+  "offsets": {
+    "kernel": 2048,
+    "ramdisk": 45852672,
+    "dtb": 48277504
+  },
+  "ramdisk_container": "lzma-alone",
+  "ramdisk_uncompressed_size": 8791372,
+  "dtb_size": 9394176,
+  "kernel_sha256": "90265d386683b86519a46326082accb02555995ca8e1ea9a24e0fdcf91fb9ccd",
+  "initramfs_cpio_sha256": "f19b369303ede99e7e4a8360c3a83a66abb690b2df6c0854bf6897862f8ef215",
+  "appended_dtb_sha256": "a46939acd9aa3fceca6c07100658dee9e2f5886af896be30958db21a3e5bf517",
+  "cpio_records": 84
+}

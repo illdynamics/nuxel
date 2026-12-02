@@ -203,3 +203,13 @@ pwn/camera-tables-src/
 pwn/camera-tables-out/
 pwn/s5k-firmware-out/
 tools/s10plus/fimc-capture/nuxel-fimc-capture3
+
+work/**
+work
+
+# --- Nuxel Amp local media + built RPM artifacts (source-only repo) ---------
+# Supplied acceptance-test music (do not commit the music file).
+/Ill Dynamics - Explode \[WIP 1.04\].mp3
+/Ill Dynamics - Explode \[WIP 1.04\].wav
+# Built noarch RPMs (regenerable from apps/nuxel-amp/ + spec on Fedora).
+/nuxel-amp-*.rpm

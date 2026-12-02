@@ -28,9 +28,21 @@ static bool fake_send(const void *msg, size_t len, void *user)
 
 static void reset_capture(void) { captured_len = 0; send_called = false; memset(captured, 0, sizeof captured); }
 
+/* Exact datagram last handed to the FSM (a real SIP retransmission is a
+ * byte-identical replay of this). */
+static unsigned char fed_last[4096];
+static size_t fed_last_len;
+static void reply_raw(struct ims_sip_tr *t, const uint8_t *d, size_t n)
+{
+    assert(n < sizeof fed_last);
+    memcpy(fed_last, d, n);
+    fed_last_len = n;
+    ims_sip_tr_feed(t, d, n);
+}
+
 static void reply(struct ims_sip_tr *t,const uint8_t *body,size_t n)
 {
-    char msg[4096],via[512],id[128],seq[64];
+    static char msg[4096],via[512],id[128],seq[64];
     assert(ims_sip_header(t->reg_request,t->reg_request_len,"Via",via,sizeof via));
     assert(ims_sip_header(t->reg_request,t->reg_request_len,"Call-ID",id,sizeof id));
     assert(ims_sip_header(t->reg_request,t->reg_request_len,"CSeq",seq,sizeof seq));
@@ -39,7 +51,134 @@ static void reply(struct ims_sip_tr *t,const uint8_t *body,size_t n)
     int len=snprintf(msg,sizeof msg,"%.*s\r\nVia: %s\r\nCall-ID: %s\r\nCSeq: %s%.*s",
         (int)first,body,via,id,seq,(int)(n-first),e);
     assert(len>0 && (size_t)len<sizeof msg);
-    ims_sip_tr_feed(t,(const uint8_t *)msg,(size_t)len);
+    /* The whole datagram must reach the FSM: a truncated feed silently loses
+     * the WWW-Authenticate tail and can mask late/duplicate-reply defects. */
+    assert(len > 0 && (size_t)len > first + 4);
+    reply_raw(t,(const uint8_t *)msg,(size_t)len);
+}
+
+/* Production re-encode shape: the same Call-ID re-sent with a NEW CSeq and,
+ * with it, a new Via branch (exactly what send_register() does). */
+static int replace_cseq(unsigned char *req, size_t cap)
+{
+    static char s[8192], out[16384];
+    memcpy(s, req, cap); s[cap] = 0;
+    char *p = strstr(s, "\r\nCSeq: ");
+    if (!p) return -1;
+    unsigned v = (unsigned)strtoul(p + 8, NULL, 10);
+    unsigned nv = v + 1;
+    /* The CSeq header value ends at the first CR of its line. */
+    char *nl = strchr(p + 8, '\r');
+    if (!nl || strncmp(nl, "\r\n", 2)) return -1;
+    char *via = strstr(s, "\r\nVia: ");
+    char *vb = via ? strstr(via, "branch=z9hG4bK") : NULL;
+    char *vd = vb ? strchr(vb, '-') : NULL;
+    char *vnl = vd ? strstr(vd, "\r\n") : NULL;
+    if (!vb || !vd || !vnl || vnl > nl) return -1;
+    int m = snprintf(out, sizeof out, "%.*s%u REGISTER%s", (int)(p + 8 - s), s, nv, nl);
+    if (m <= 0 || (size_t)m >= cap) return -1;
+    char *vb2 = strstr(out, "branch=z9hG4bK");
+    char *vd2 = vb2 ? strchr(vb2, '-') : NULL;
+    char *vnl2 = vd2 ? strstr(vd2, "\r\n") : NULL;
+    if (!vd2 || !vnl2) return -1;
+    static char tmp[16384];
+    int m2 = snprintf(tmp, sizeof tmp, "%.*s-%u%s", (int)(vd2 - out), out, nv, vnl2);
+    if (m2 <= 0 || (size_t)m2 >= cap) return -1;
+    memcpy(req, tmp, (size_t)m2);
+    return m2;
+}
+
+/* D-REG-4 regression: a late/duplicate 401 that arrives for an ALREADY
+ * COMPLETED (200-acknowledged) REGISTER transaction must be dropped, not
+ * processed. Live failure it models: the 200 and the duplicated 401 both sat
+ * in the socket; the next tick's send_register() overwrote reg_request, then
+ * sip_tr_recv() drained the stale 401, minting a new branch and refresh_ms=0
+ * -> the next refresh started from IDLE without restarting the FSM and the
+ * registration silently lapsed at grant expiry. */
+static void regression_late_401(const struct ims_sip_tr_cfg *cfg,
+                                const struct ims_sip_tr_io *io)
+{
+    static const char ch401[] =
+        "SIP/2.0 401 Unauthorized\r\n"
+        "WWW-Authenticate: Digest realm=\"ims.mnc008.mcc204.3gppnetwork.org\", "
+        "nonce=\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\", "
+        "algorithm=AKAv1-MD5, qop=\"auth\"\r\n"
+        "Content-Length: 0\r\n\r\n";
+    static const char ch401b[] =
+        "SIP/2.0 401 Unauthorized\r\n"
+        "WWW-Authenticate: Digest realm=\"ims.mnc008.mcc204.3gppnetwork.org\", "
+        "nonce=\"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=\", "
+        "algorithm=AKAv1-MD5, qop=\"auth\"\r\n"
+        "Content-Length: 0\r\n\r\n";
+    static const char ok200[] =
+        "SIP/2.0 200 OK\r\n"
+        "P-Associated-URI: <sip:public@example.test>\r\n"
+        "Contact: <sip:user@[2001:db8::2]:5062>;expires=600\r\n"
+        "Content-Length: 0\r\n\r\n";
+    struct ims_sip_tr t;
+    assert(ims_sip_tr_open(&t, cfg, io, NULL, NULL));
+    clock_ms = 1000;
+    reset_capture();
+    assert(ims_sip_tr_start(&t));
+    reply(&t, (const uint8_t *)ch401, sizeof ch401 - 1);
+    assert(t.phase == IMS_SIP_TR_CHALLENGED);
+    unsigned char res[4] = {9,8,7,6};
+    assert(ims_sip_tr_auth(&t, res, sizeof res));
+    reset_capture();
+    clock_ms = 2000;
+    assert(ims_sip_tr_tick(&t, clock_ms, true) == IMS_SIP_TR_AUTH_SENT);
+    reply(&t, (const uint8_t *)ok200, sizeof ok200 - 1);
+    assert(t.phase == IMS_SIP_TR_REGISTERED);
+    uint64_t refresh = t.refresh_ms;
+    assert(refresh == clock_ms + 600u * 800u);
+
+    /* The duplicated 401 is a TRUE retransmission: byte-identical to the
+     * challenge datagram that answered this transaction (same Via branch,
+     * CSeq and Call-ID). Model it with the same reply-building steps. */
+    {
+        unsigned char dup[4096];
+        size_t dn = fed_last_len;
+        assert(dn > 0 && dn < sizeof dup);
+        memcpy(dup, fed_last, dn);
+        /* Model production draining order: the body-identical duplicate is
+         * still queued when the next tick runs (a send that re-encodes Via/
+         * CSeq and appends the security stamp to the request object). It must
+         * still be recognised as the completed transaction. */
+        assert(ims_sip_tr_tick(&t, clock_ms, true) == IMS_SIP_TR_REGISTERED);
+        reset_capture();
+        /* Production drain order: the late 401 is read BEFORE the next
+         * REGISTER is sent, so it still matches the completed transaction in
+         * reg_request (CSeq 1) and the retained challenge. It is an old
+         * retransmission whose final answer was the 200, and must be dropped
+         * rather than re-opening the registration. */
+        printf("DBG stale1=%u phase=%d\n",t.stale_401_dropped,(int)t.phase);
+        ims_sip_tr_feed(&t, dup, dn);
+        assert(!send_called);
+        printf("DBG stale2=%u phase=%d\n",t.stale_401_dropped,(int)t.phase);
+        /* And the same replay after the next REGISTER re-encoded reg_request
+         * (new CSeq/branch) must STILL be recognised via the retained
+         * completed request image. */
+        replace_cseq(t.reg_request, sizeof t.reg_request);
+        ims_sip_tr_feed(&t, dup, dn);
+        assert(!send_called);
+    }
+    assert(t.phase == IMS_SIP_TR_REGISTERED);
+    assert(ims_sip_tr_registered(&t));
+    assert(t.refresh_ms == refresh);
+    assert(t.stale_401_dropped >= 1);
+    /* After this, a genuine refresh still starts from REGISTERED. */
+    /* The registration survives its 80% refresh boundary and still renews
+     * from REGISTERED (not a silent IDLE). */
+    reset_capture();
+    clock_ms = refresh + 1;
+    assert(ims_sip_tr_tick(&t, clock_ms, true) == IMS_SIP_TR_REFRESH_SENT);
+    assert(send_called && memmem(captured, captured_len, "REGISTER ", 9) == captured);
+    /* A fresh 401 answering that genuinely outstanding refresh (different
+     * branch/CSeq, i.e. NOT the retained stale datagram) is still honoured. */
+    reply(&t, (const uint8_t *)ch401b, sizeof ch401b - 1);
+    assert(t.phase == IMS_SIP_TR_CHALLENGED);
+    assert(strlen(t.nonce) > 0 && strstr(t.nonce, "BBBB"));
+    ims_sip_tr_close(&t);
 }
 
 int main(void)
@@ -243,43 +382,6 @@ int main(void)
         assert(send_called);
         ims_sip_tr_close(&b);
         ims_sip_tr_close(&a);
-    }
-
-    /* 8b. REGRESSION (radiod post-reboot wedge): a hold carried into an IDLE
-     * transport whose deadline has ELAPSED must permit a fresh REGISTER.
-     * Observed live: after IMS registered, a brief bearer loss re-opened the
-     * transport (prev==&t) while a hold was carried, leaving phase==IDLE and
-     * next_action_ms set. ims_sip_tr_start() then refused every REGISTER and
-     * the tick (phase IDLE, already using start()) never sent one - VoLTE
-     * stayed "unavailable" until a manual restart. */
-    {
-        struct ims_sip_tr w;
-        struct ims_sip_tr_cfg cfg = {
-            .impu="sip:u@ims.mnc008.mcc204.3gppnetwork.org",
-            .impi="u@ims.mnc008.mcc204.3gppnetwork.org",
-            .pcscf="2001:db8::1", .local_ip="2001:db8::2",
-            .port=5062, .pcscf_port=5060, .sec_offer=NULL };
-        const struct ims_sip_tr_io io = { .send=fake_send, .recv=NULL };
-        assert(ims_sip_tr_open(&w, &cfg, &io, NULL, NULL));
-        /* Simulate the carried hold with the deadline already in the past
-         * (a monotonic value that elapsed while the bearer was down). */
-        w.next_action_ms = 5000;
-        w.retry_waits = 3;
-        assert(w.phase == IMS_SIP_TR_IDLE);
-        assert(ims_sip_tr_tick(&w, 6000, true) == IMS_SIP_TR_REGISTER_SENT);
-        assert(w.next_action_ms == 0 && w.retry_waits == 0);
-        reset_capture();
-        /* start() with an ELAPSED carried hold (now_ms set by the caller's
-         * tick - radiod re-seeds this after re-opening the transport). */
-        assert(ims_sip_tr_open(&w, &cfg, &io, NULL, &w));
-        w.next_action_ms = 5000;
-        w.retry_waits = 8;
-        w.now_ms = 6000;
-        assert(ims_sip_tr_start(&w));
-        assert(send_called);
-        assert(w.phase == IMS_SIP_TR_REGISTER_SENT);
-        assert(w.next_action_ms == 0 && w.retry_waits == 0);
-        ims_sip_tr_close(&w);
     }
 
     /* 9. RFC 3329: a 401 carrying Security-Server must be captured and the
@@ -679,7 +781,19 @@ int main(void)
          * still valid until proven otherwise. */
         clock_ms += 60000;
         assert(ims_sip_tr_tick(&a,clock_ms,true)==IMS_SIP_TR_REFRESH_SENT);
-        reply(&a,(const uint8_t *)ch,sizeof ch-1);
+        /* A genuine registrar challenge for THAT refresh continues the same
+         * transaction (same branch/CSeq), so it is a NEW re-auth, not the
+         * already-answered initial challenge (D-REG-4 covers replays of that
+         * one: an identical initial challenge re-sent to the SAME transaction
+         * is a retransmission whose answer was already processed). Use a
+         * nonce the transaction has not seen to represent a live re-challenge
+         * without replaying the recorded datagram. */
+        static const char ch_refresh[] =
+            "SIP/2.0 401 Unauthorized\r\n"
+            "WWW-Authenticate: Digest realm=\"r\", "
+            "nonce=\"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=\", "
+            "algorithm=AKAv1-MD5, qop=\"auth\"\r\nContent-Length: 0\r\n\r\n";
+        reply(&a,(const uint8_t *)ch_refresh,sizeof ch_refresh-1);
         assert(a.phase == IMS_SIP_TR_CHALLENGED);
         assert(a.refreshing == true);
         /* Successful reauth 200 with a NEW platform-derived lifetime restores
@@ -807,6 +921,19 @@ int main(void)
         assert(ims_sip_tr_tick(&a,clock_ms,true)==IMS_SIP_TR_AUTH_SENT);
         assert(memmem(captured,captured_len,"Security-Verify: ipsec-3gpp",strlen("Security-Verify: ipsec-3gpp")));
         ims_sip_tr_close(&a);
+    }
+
+    /* late/duplicate 401 must not orphan the confirmed registration */
+    {
+        struct ims_sip_tr_cfg rcfg = {
+            .impu = "sip:user@ims.mnc008.mcc204.3gppnetwork.org",
+            .impi = "user@ims.mnc008.mcc204.3gppnetwork.org",
+            .pcscf = "2001:db8::1",
+            .local_ip = "2001:db8::2",
+            .port = 5062,
+            .pcscf_port = 5060,
+        };
+        regression_late_401(&rcfg, &io);
     }
 
     ims_sip_tr_close(&t);

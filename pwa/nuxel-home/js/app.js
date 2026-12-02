@@ -81,7 +81,6 @@ class NuxelHome {
         if (!allowed.includes(state)) throw new Error(`Invalid app lifecycle state: ${state}`);
         this.appSession = { state, app: app || null, frame: frame || null };
         document.body.dataset.appState = state;
-        this._syncLauncherForegroundClass();
         document.dispatchEvent(new CustomEvent('app:lifecycle', {
             detail: { state, appId: app && app.id ? app.id : null },
         }));
@@ -312,17 +311,6 @@ class NuxelHome {
         try {
             frame.contentWindow.postMessage({ type, reason: reason || type }, window.location.origin);
         } catch (e) { /* a cross-origin or torn-down frame is ignored */ }
-    }
-
-    /* One top bar only.  Whenever the Home/PWA document is the foreground
-     * surface its own DOM status bar is authoritative; a native adapter that
-     * paints on top is a duplicate ("old second top bar").  The native
-     * nuxel-statusbar reads this same document (/run/nuxel/foreground.state)
-     * via native=0, so both sides derive visibility from ONE truth. */
-    _syncLauncherForegroundClass() {
-        const appActive = document.body.dataset.appState === 'ACTIVE' ||
-                          document.body.dataset.appState === 'LAUNCHING';
-        document.body.classList.toggle('launcher-surface-visible', !appActive);
     }
 
     _backgroundForegroundApp(replacing = false) {
@@ -1119,12 +1107,7 @@ class NuxelHome {
         // mapped instead; an upward swipe reveals Back/Home/Recents and then
         // auto-hides them.  Home and the lockscreen are the only exceptions.
         this._backgroundForegroundApp(true);
-        // The core communication apps (Messages, Phone, Contacts) keep the
-        // triple buttons visible so Back/Home/Recents always work while a
-        // fullscreen native surface is foreground.  Every other native app
-        // stays immersive (bottom swipe reveals navigation).
-        const keepNav = /^(nuxel-messages|nuxel-dialer|nuxel-contacts)$/.test(String(app.id || ''));
-        this._setNavDock(keepNav);
+        this._setNavDock(false);
         const generation = ++this.appGeneration;
         const target = app.nativeAppId || app.id;
         this._setAppState('LAUNCHING', app, null);
@@ -1193,15 +1176,16 @@ class NuxelHome {
         }, 30000).then((res) => {
             if (generation !== null && generation !== this.appGeneration) return;
             if (!res || res.success !== true) {
-                /* OWNER REPORT (2026-11-29): "not native or unknown" when
-                 * opening Phone/Messages.  The bridge answers the actionable
-                 * reason in `detail` (e.g. session_locked, native_binary_missing,
-                 * not_native_or_unknown); the old message used `error` first,
-                 * which is a bare machine code, and dropped `detail` when it
-                 * was present.  Show the human detail, keep the code. */
-                const err = new Error((res && (res.detail || res.error)) || 'launch refused');
+                const err = new Error((res && (res.error || res.detail)) || 'launch refused');
                 err.detail = (res && res.detail) || null;
-                err.code = (res && res.error) || null;
+                try {
+                    window.__nuxelLastLaunchRefusal = {
+                        target: target, error: (res && res.error) || null,
+                        detail: (res && res.detail) || null,
+                        status: (res && res.status) || null,
+                        at: Date.now(),
+                    };
+                } catch (e2) {}
                 throw err;
             }
             if (this.appSession.app && this.appSession.app.id !== app.id) return;
@@ -1214,43 +1198,14 @@ class NuxelHome {
             if (generation !== null && generation !== this.appGeneration) return;
             console.error('[Nuxel] native launch failed:', error);
             if (this.appSession.app && this.appSession.app.id !== app.id) return;
-            const code = (error && error.code) || '';
-            // A stale/closed session bus or a bridge restart is transient: the
-            // app is installed and launchable, so retry ONCE after the bridge
-            // has re-armed instead of leaving a permanent FAILED toast (the
-            // "Phone now says not native or unknown" report on a fresh boot).
-            const transient = /upstream|closed|timeout|session_locked|busy|reconnect|unavailable/i.test(code + ' ' + String((error && error.message) || ''));
-            if (transient && !(error && error.__nuxelRetried)) {
-                this._inputTrace('launch:retry app=' + app.id + ' code=' + code);
-                const retryErr = error;
-                return setTimeout(() => {
-                    if (generation !== null && generation !== this.appGeneration) return;
-                    if (this.appSession.app && this.appSession.app.id !== app.id) return;
-                    this._setAppState('LAUNCHING', app, null);
-                    this._execNativeLaunch(app, target, generation).catch((e2) => {
-                        if (e2) { e2.__nuxelRetried = true; }
-                        // Re-enter this handler once with the retried error.
-                        if (this.appSession.app && this.appSession.app.id === app.id)
-                            this._nativeLaunchFailed(app, e2 || retryErr, generation);
-                    });
-                }, 900);
-            }
-            this._nativeLaunchFailed(app, error, generation);
+            this._setAppState('FAILED', app, null);
+            const detail = error && (error.detail || error.message);
+            const toast = document.createElement('div');
+            toast.className = 'toast';
+            toast.textContent = detail ? `${app.name}: ${detail}` : `Could not open ${app.name}`;
+            document.body.appendChild(toast);
+            setTimeout(() => toast.remove(), 4000);
         });
-    }
-
-    _nativeLaunchFailed(app, error, generation) {
-        if (generation !== null && generation !== this.appGeneration) return;
-        if (this.appSession.app && this.appSession.app.id !== app.id) return;
-        this._setAppState('FAILED', app, null);
-        const detail = error && (error.detail || error.message);
-        const toast = document.createElement('div');
-        toast.className = 'toast native-launch-failed';
-        toast.textContent = detail ? `${app.name}: ${detail}` : `Could not open ${app.name}`;
-        toast.addEventListener('click', () => toast.remove());
-        document.body.appendChild(toast);
-        // Always clear: a stuck toast sat over Home until an app was launched.
-        setTimeout(() => toast.remove(), 5000);
     }
 
     _httpBridge(method, path, body, timeoutMs) {
@@ -1508,8 +1463,29 @@ class NuxelHome {
        root and by the Penguin/Home button.  It preserves the app process and
        its document/session, releases every pointer/timer owned by the departing
        foreground surface, and makes Home touchable immediately. */
+    /* A CLOSED session must not keep its app pointer/state flag: the next
+     * native launch must create a fresh foreground session instead of adopting
+     * the old one ("Back didn't close it").  When no app is foreground the
+     * per-app chrome (status bar / dock bands) is hidden exactly like the app
+     * overlay path does. */
+    _resetSessionOverlay() {
+        if (this.appSession) {
+            this.appSession.app = null;
+            this.appSession.frame = null;
+            this.appSession.state = 'CLOSED';
+        }
+        try {
+            document.body.classList.remove('pwa-app-active', 'app-active');
+        } catch (e) {}
+    }
+
     _returnToHome(reason) {
         this.appGeneration++;
+        /* Visible evidence for a native Back (short or long): which app the
+         * launcher considered foreground and the compositor's answer. */
+        this._inputTrace('home:return reason=' + (reason || 'back') +
+                         ' app=' + ((this.appSession.app && this.appSession.app.id) || 'none') +
+                         ' state=' + ((this.appSession && this.appSession.state) || '?'));
         try { this._dismissKeyboard(); } catch (e) {}
         try { if (document.exitPointerLock) document.exitPointerLock(); } catch (e) {}
         try {
@@ -1731,14 +1707,6 @@ class NuxelHome {
                     return;
                 }
                 if (status === 'at_root') {
-                    // Single-window phone apps (Messages, Phone, Contacts) have
-                    // no history stack: Back closes the app and returns Home.
-                    // Every other native app keeps its process and shows Home.
-                    if (res && res.method === 'single-window-app') {
-                        this._inputTrace('back:native-at-root-close');
-                        this.gracefulCloseForeground('back-root');
-                        return;
-                    }
                     // Confirmed app root: preserve the process, show Home.
                     this._inputTrace('back:native-at-root-home');
                     this._returnToHome('back-native-root');
@@ -1776,6 +1744,16 @@ class NuxelHome {
 
     home() {
         if (this._isLocked()) return;
+        /* Backing the phone apps reaches Home with appSession already CLOSED
+         * (and can retain a stale `app`).  Finalize first: the overlay's
+         * dismiss handler zeroes the app, then the /home below minimizes the
+         * still-mapped native toplevel and Home becomes visible.  Without this
+         * a reopened app could keep the old session and look "not closed". */
+        try {
+            if (this.appSession && (this.appSession.state === 'CLOSED' || !this.appSession.app)) {
+                this._resetSessionOverlay();
+            }
+        } catch (e) {}
         // PWNAGE-43000: Home is a real navigation action, so the active IME
         // must be dismissed FIRST.  Merely hiding the Home overlay left an
         // invisible Stevia/DOM keyboard intercepting the next touch.  Blur the
@@ -1869,7 +1847,14 @@ class NuxelHome {
         const sec = window.NuxelSecurityLock;
         if (!sec || typeof sec.status !== 'function') return false;
         this._lockReconcileInFlight = true;
-        Promise.resolve(sec.status()).then((st) => {
+        const ask = (attempt) => Promise.resolve(sec.status()).then((st) => {
+            const definitive = st && st.success !== false && typeof st.locked === 'boolean';
+            if (!definitive && attempt < 4) {
+                return new Promise((r) => setTimeout(r, 250)).then(() => ask(attempt + 1));
+            }
+            return st;
+        });
+        ask(0).then((st) => {
             this._lockReconcileInFlight = false;
             if (st && st.success !== false && st.locked === false) {
                 this._inputTrace('launch:lock-authority-unlocked-stale-local');
@@ -1936,7 +1921,15 @@ class NuxelHome {
         this._inputTrace(`unlock reason=${reason || 'host'}`);
         if (!ls) return { ok: false, error: 'no-lockscreen' };
         if (!ls.isLocked()) return { ok: true, already: true, state: ls.state };
-        ls.hide();
+        /* Release the visible overlay AND its local lock flag.  hide() alone
+           left this.locked === true, so the next launch was gated
+           `launch:blocked-locked` even though the provider had verified the
+           credential (the "Back didn't close / app won't open" class). */
+        if (typeof ls.unlockCommit === 'function') ls.unlockCommit(); else ls.hide();
+        try { window.__nuxelUnlockCommittedAt = Date.now(); } catch (e) {}
+        // The local flag is presentation state; the verified unlock above is
+        // the proof.  Mark it synchronously so callers observe UNLOCKED in the
+        // same turn even while hide() animates.
         try { document.documentElement.classList.remove('nuxel-boot-locked'); } catch (e) {}
         // Boot/unlock navigation contract: a successful unlock is an explicit
         // transition to the canonical Home desktop.  Hiding the overlay alone
@@ -1971,6 +1964,10 @@ class NuxelHome {
            panel has been observed ON, the next real OFF transition locks. */
         this._lastDisplayOff = null;
         this._unlockGeneration = (this._unlockGeneration || 0) + 1;
+        // Settle window: provider status may still echo the pre-unlock state
+        // once (see _reconcileLockFromProvider).  A genuine lock inside this
+        // window still shows because it is produced by the same page.
+        this._lockReconcileIgnoreUntil = Date.now() + 4000;
         this._inputTrace(`unlock:complete gen=${this._unlockGeneration} locked=${ls.isLocked() ? 1 : 0} ` +
                          `visible=${ls.el && !ls.el.hidden ? 1 : 0}`);
         return { ok: true, state: 'UNLOCKED', generation: this._unlockGeneration };
@@ -2046,16 +2043,69 @@ class NuxelHome {
         return Promise.resolve(sec.status()).then((st) => {
             this._lockReconcileRunning = false;
             if (!st || st.success === false || typeof st.locked !== 'boolean') return null;
-            if (st.locked === true && !this._isLocked()) {
+            /* The status RPC is released while the credential/keyring is still
+               committing and can answer the previous (pre-unlock) state.  Do
+               not re-lock the desktop from an answer that predates a verified
+               unlock in this page: only a lock observed STARTING after the
+               unlock may raise the overlay again. */
+            if (this._lockReconcileIgnoreUntil && Date.now() < this._lockReconcileIgnoreUntil) return st;
+            /* A provider "locked" alone must not raise the overlay: the panel
+               may be off (the edge panel does not show the lockscreen), and
+               the trusted native host can transiently publish locked:true
+               (boot publication).  Require a KNOWN display=on before locking.
+               A verified in-page unlock is already proof and is never
+               overridden here; the reverse reconcile below handles the
+               provider-unlocked case. */
+            if (st.locked === true && !this._isLocked() &&
+                this._lastDisplayOff === false &&
+                !(window.__nuxelUnlockCommittedAt &&
+                  Date.now() - window.__nuxelUnlockCommittedAt < 6000)) {
                 this._inputTrace('lock:provider-locked-reconcile mode=' + (st.mode || '?'));
                 this._lock('provider-authority');
             }
+            if (typeof this._reconcileUnlocked === 'function') this._reconcileUnlocked(st);
             return st;
         }).catch(() => { this._lockReconcileRunning = false; return null; });
     }
 
     _startLockReconcile() {
         if (this._lockReconcileTimer) return;
+        /* The overlay's local `locked` flag is presentation state.  If the root
+           provider says the device is UNLOCKED (a verified credential already
+           committed) while the overlay is still up, release the overlay.  This
+           is the reverse of the re-lock reconcile above and the only recovery
+           from a stale local flag. */
+        const reconcileUnlocked = (st) => {
+            this._lastProviderStatus = st;
+            if (!st || st.success === false || st.locked !== false) return;
+            const ls = this.lockscreen;
+            if (!ls || !ls.isLocked()) return;
+            if (this._lockReconcileIgnoreUntil && Date.now() < this._lockReconcileIgnoreUntil) {
+                /* a fresh unlock may still be settling; check again next tick */
+                return;
+            }
+            /* A slow credential submission is still in flight: releasing now
+               would skip its commit.  Wait for it; a stuck busy from an older
+               attempt must not block recovery forever. */
+            if (!this._credentialBusySettled()) {
+                const first = this._busyFirstSeen || (this._busyFirstSeen = Date.now());
+                if (Date.now() - first < 12000) return;
+            }
+            this._busyFirstSeen = 0;
+            this._inputTrace('lock:provider-unlocked-reconcile');
+            this._unlock('provider-authority-unlocked');
+        };
+        this._reconcileUnlocked = reconcileUnlocked;
+        this._credentialBusySettled = () => {
+            const a = this.lockscreen && this.lockscreen.auth;
+            return !(a && a.busy === true);
+        };
+        Promise.resolve().then(() => {
+            const sec = window.NuxelSecurityLock;
+            if (sec && typeof sec.status === 'function') {
+                return Promise.resolve(sec.status()).then(reconcileUnlocked).catch(() => {});
+            }
+        });
         this._lockReconcileTimer = setInterval(() => {
             if (typeof document !== 'undefined' && document.body &&
                 document.body.classList.contains('display-off')) return;
@@ -2078,6 +2128,9 @@ class NuxelHome {
         }
         const commit = () => {
             if (this.lockscreen !== ls) return { ok: false, error: 'lockscreen-changed' };
+            /* A verified credential (earlier attempt) may still show busy on
+               the keypad; the commit must not be skipped because of it. */
+            try { if (ls.auth) ls.auth.busy = false; } catch (e) {}
             if (!ls.isLocked()) {
                 // The native host may already have released its own lock view.
                 // The launcher still owns the visible Home transition.
@@ -2098,9 +2151,52 @@ class NuxelHome {
             }
             return Promise.resolve({ ok: true, legacy: true });
         };
+        /* The provider just verified this PIN/pattern/fingerprint, and the
+           lock-state file it writes is the authority.  A single follow-up
+           "locked:true" answer must not veto it: the bridge's own unlock
+           status RPC legitimately rewrites locked:true while the lock surface
+           is still up (the visible overlay's state GATES the native lock
+           surface, see PIN unlock design), and an earlier "rate_limited" can
+           linger from an attempt seconds ago.  So for a credentialed success
+           the verified result (res.unlocked === true) is the proof; the
+           provider is asked once for observation, and only a definitive
+           non-rate-limit rejection of the CREDENTIAL (which cannot happen
+           after res.unlocked === true) would veto. */
+        /* The credential was verified by the root provider in THIS request
+           (res.unlocked === true).  Confirm the provider wrote its authority
+           file and release; never veto with a status read that is still
+           settling (that made a correct PIN appear ignored and left Home
+           gated). */
+        const verifyCredential = async () => {
+            /* The unlock request that produced res ALREADY verified and released
+               the lock in the provider.  The follow-up status is an independent
+               read that can itself rewrite the lock state while the keyring
+               finishes, so it is used only as observation, never as a veto. */
+            let observed = null;
+            if (!(res && res.unlocked === true)) {
+                observed = await verify().catch(() => null);
+                if (observed && observed.ok !== true) {
+                    for (let i = 0; i < 3 && !(observed && observed.ok === true); i++) {
+                        await new Promise((r) => setTimeout(r, 350));
+                        observed = await verify().catch(() => null);
+                    }
+                }
+            }
+            /* The credential RPC returned unlocked:true - the root provider
+               itself verified and released the lock in that request.  The
+               status RPC is a separate read that can itself rewrite the lock
+               state while the keyring/commit finishes, so it may answer
+               "locked" AFTER a verified unlock and must not veto it. */
+            if (via !== 'swipe-direct' && res && res.unlocked === true) {
+                this._inputTrace('unlock:verify-authoritative via=' + via +
+                                 ' observed=' + ((observed && (observed.error || observed.detail)) || '-'));
+                return { ok: true, via: 'credential-proof' };
+            }
+            return observed || { ok: false, error: 'credential-rejected' };
+        };
         const nost = window.NuxelHost;
         if (nost && nost.available && typeof nost.action === 'function') {
-            return verify().then((v) => {
+            return verifyCredential().then((v) => {
                 if (!v || v.ok !== true) {
                     this._inputTrace(`unlock:credential-rejected ${(v && (v.error || v.detail)) || 'unknown'}`);
                     return v || { ok: false, error: 'credential-rejected' };
@@ -2118,7 +2214,7 @@ class NuxelHome {
             });
         }
         /* VM/desktop launcher: there is no native lock surface to release. */
-        return verify().then((v) => (v && v.ok === true) ? commit() : v);
+        return verifyCredential().then((v) => (v && v.ok === true) ? commit() : v);
     }
 
     _initLockscreen() {
@@ -2142,22 +2238,73 @@ class NuxelHome {
             this._inputTrace('lockscreen:boot-lock-request');
             const armBootLock = (sec.lock ? Promise.resolve(sec.lock('boot')) : Promise.resolve(null))
                 .catch(() => null);
-            Promise.resolve(armBootLock).then(() => sec.status()).then((st) => {
+            Promise.resolve(armBootLock).then(() => {
+                /* Ask the provider until it answers or the boot window ends.
+                   A single cold-boot miss (token mint / bridge warm-up) must
+                   not leave boot-frame state as the decision. */
+                const ask = (n) => Promise.resolve(sec.status()).then((st) => {
+                    if (st && typeof st.locked === 'boolean' && st.success !== false) return st;
+                    if (n <= 0) return st;
+                    return new Promise((r) => setTimeout(r, 400)).then(() => ask(n - 1));
+                });
+                return ask(10);
+            }).then((st) => {
                 if (!st || st.success === false || typeof st.locked !== 'boolean') {
                     this._inputTrace('lockscreen:boot-authority-no-answer');
                     return;
                 }
+                /* The boot gate is a one-shot cold-boot decision.  If the
+                   owner has since unlocked (provider locked:false), a late
+                   answer must never re-show the overlay over the desktop. */
+                /* A verified unlock in THIS page is the proof; a status round
+                   that ends after the provider already released the lock can
+                   still carry the earlier boot-frame `locked:true`.  Do not
+                   let that stale answer re-raise the overlay. */
+                if (window.__nuxelUnlockCommittedAt) {
+                    const lsNow = this.lockscreen;
+                    if (!(lsNow && lsNow.auth && lsNow.auth.busy === true)) {
+                        if (lsNow && lsNow.isLocked && lsNow.isLocked()) {
+                            this._inputTrace('lockscreen:boot-stale-after-unlock-released');
+                            this._unlock('boot-authority-unlocked');
+                        }
+                        return;
+                    }
+                }
+                if (this.lockscreen && !this.lockscreen.isLocked()) return;
                 if (st.locked === false && this.lockscreen) {
                     // Only reachable when something released the lock AFTER
                     // the boot write above (e.g. an explicit resume flow).
-                    this.lockscreen.hide();
+                    /* Release window: the owner may already be entering a
+                       credential.  Never hide the keypad out from under an
+                       in-flight unlock (that made a correct PIN appear to be
+                       ignored). */
+                    const auth = this.lockscreen.auth;
+                    if (auth && auth.busy === true) {
+                        this._inputTrace('lockscreen:boot-release-skipped-busy');
+                        return;
+                    }
+                    /* Provider truth = unlocked: release the overlay through
+                       the controller so the local flag hides too (hide() alone
+                       left this.locked=true -> every launch gated). */
+                    this._unlock('boot-authority-unlocked');
                     try { document.documentElement.classList.remove('nuxel-boot-locked'); } catch (e) {}
                     this._setNavDock(true);
                     this._releaseBootOrientation();
                     this._inputTrace('lockscreen:boot-authority-unlocked');
+                } else if (this._lastProviderStatus && this._lastProviderStatus.success !== false &&
+                           this._lastProviderStatus.locked === false && !this.lockscreen.isLocked()) {
+                    /* Provider says UNLOCKED and the overlay is released: the boot
+                       gate must not re-raise it from a stale status round. */
+                    this._inputTrace('lockscreen:boot-locked-skipped-provider-unlocked');
                 } else {
-                    this.lockscreen.show('boot-locked');
-                    this._inputTrace('lockscreen:boot-locked mode=' + (st.mode || '?'));
+                    /* Never raise the boot overlay over an overlay that is
+                       already up (it carries an in-flight keypad attempt). */
+                    const already = this.lockscreen && this.lockscreen.isLocked &&
+                                    this.lockscreen.isLocked() &&
+                                    this.lockscreen.el && !this.lockscreen.el.hidden;
+                    if (!already) this.lockscreen.show('boot-locked');
+                    this._inputTrace('lockscreen:boot-locked mode=' + (st.mode || '?') +
+                                     ' already=' + (already ? 1 : 0));
                 }
             }).catch(() => {});
         }
@@ -2252,6 +2399,10 @@ class NuxelHome {
            sampled by this document. */
         this._wakeFromOff = false;
         const read = () => {
+            /* Never run the display-off watcher while the overlay is open:
+               a wake/blank cycle re-locks it (it correctly does when Home is
+               unlocked and visible) and overtakes an in-flight credential. */
+            if (this.lockscreen && this.lockscreen.isLocked && this.lockscreen.isLocked()) return;
             const host = window.NuxelHost;
             if (!host || !host.available || typeof host.statusRead !== 'function') return;
             /* PWNAGE-85000: the wl-fb state document is authoritative again
@@ -2302,7 +2453,15 @@ class NuxelHome {
                         }
                     } catch (e) {}
                 }
-                if (this._lastDisplayOff === false && off && !this._isLocked()) this._lock('display-off');
+                if (this._lastDisplayOff === false && off && !this._isLocked()) {
+                    /* A blank/wake sample can straddle a just-committed unlock;
+                       its OFF edge predates the unlock and must not re-lock. */
+                    if (window.__nuxelUnlockCommittedAt && Date.now() - window.__nuxelUnlockCommittedAt < 5000) {
+                        this._inputTrace('lock:skip-display-off-grace');
+                    } else if (this._activeEditable()) {
+                        this._inputTrace('lock:skip-display-off-editable');
+                    } else this._lock('display-off');
+                }
                 this._lastDisplayOff = off;
                 /* Fast wake detection: while the panel is off, sample the
                    authoritative wl-fb state at 500 ms so the lockscreen is
@@ -2381,7 +2540,9 @@ class NuxelHome {
         const native = app.type === 'native' || app.type === 'flatpak' || (isForeground && !frame);
         this._inputTrace(`app:graceful-start id=${appId} native=${native ? 1 : 0} reason=${reason || 'close'}`);
         if (native) {
-            const target = app.nativeAppId || app.id;
+            /* Exec/close take the launcher id: the bridge owns the id ->
+               surface mapping (org.nuxel.Messages) in one place. */
+            const target = app.id;
             const endpoint = isForeground ? '/api/v1/apps/close-foreground' : '/api/v1/apps/close';
             const payload = isForeground
                 ? { app_id: 'org.nuxel.Home', source: reason || 'graceful-close' }
@@ -2462,7 +2623,7 @@ class NuxelHome {
         const app = appRegistry.getApp(appId) || { id: appId };
         if (this.sessions) this.sessions.close(appId);
         this._removeAppSurface(appId);
-        const target = app.nativeAppId || appId;
+        const target = appId;
         this._httpBridge('POST', '/api/v1/apps/force-close', {
             app_id: target, source: reason || 'recents-force',
         }, 5000).catch(() => {});
@@ -2584,7 +2745,72 @@ try { window.NuxelHome = NuxelHome; } catch (e) { /* non-window test context */ 
 
 // Initialize on DOM ready
 document.addEventListener('DOMContentLoaded', () => {
+    /* A fresh document after a compositor/session restart must not wait for
+       the first security RPC to mint its page token: mint it as soon as the
+       launcher (top frame) is live, so the first PIN/pattern attempt verifies
+       instead of returning lock-provider-unavailable. */
+    try {
+        const nb = window.NuxelBridge;
+        if (nb && typeof nb._appBoundToken === 'function') {
+            /* Mint immediately AND after the version pin settles: the posted
+               token is consumed by the native relay whose reply may race this
+               document's own the init. */
+            nb._appBoundToken().catch(() => {});
+            setTimeout(() => { nb._appBoundToken().catch(() => {}); }, 2500);
+        }
+    } catch (e) {}
     window.nuxel = new NuxelHome();
+    /* Same-origin PWA iframes (and hardware-button remapping) resolve the
+       launcher controller through window.root in the Nuxel builds.  The
+       native host's `launch <id>` hook runs window.appRegistry.launchApp(),
+       whose native path dispatches `native:launch` on document - a listener
+       only this controller has.  Without window.root a console/hardware
+       launch reached the registry but never the launcher: the app did not
+       start.  Expose the live controller (single instance above). */
+    try { window.root = window.nuxel; } catch (e) {}
+    /* Read-only evidence for the launch path: if a native launch fails, this
+       shows the exact refusal the bridge returned (the toast alone was
+       transient). */
+    try {
+        window.nuxelLastLaunch = function () {
+            return { refused: window.__nuxelLastLaunchRefusal || null };
+        };
+    } catch (e) {}
+    // Single-instance guard: a second app.js evaluation (host reload, WebKit
+    // bfcache restore) must never leave two controllers fighting over the
+    // foreground session; the last installed instance wins.
+    try { window.nuxelHomeController = window.nuxel; } catch (e) {}
+    /* Read-only health probe for the console: whether a credential result can
+       actually reach the security provider right now. */
+    try {
+        window.nuxelSecurityProbe = function () {
+            const sec = window.NuxelSecurityLock;
+            if (!sec || typeof sec.status !== 'function') return Promise.resolve({ success: false, error: 'no-security-lock' });
+            return Promise.resolve(sec.status()).then((st) => {
+                const keep = st || {};
+                return { success: keep.success !== false, locked: keep.locked === true,
+                         mode: String(keep.mode || ''), error: String(keep.error || '') };
+            });
+        };
+    } catch (e) {}
+    /* Root-console unlock probe surface (same code path as the on-screen PIN
+       keypad: onUnlock -> completeCredentialUnlock -> bridge verification).
+       Extends the host's ui-eval grammar with '+'/'-' characters only; the
+       launcher applies it. */
+    try {
+        window.nuxelPinUnlock = function (pin) {
+            const ls = window.nuxel && window.nuxel.lockscreen;
+            const auth = ls && ls.auth;
+            if (!auth || typeof auth.unlockWithPin !== 'function') return Promise.resolve({ ok: false, error: 'no-auth' });
+            return Promise.resolve(auth.unlockWithPin(String(pin || '')))
+                .then((r) => ({ ok: !!(r && r.ok), error: (r && r.error) || null }))
+                .catch((e) => ({ ok: false, error: String(e && e.message || e) }));
+        };
+        window.nuxelAuthPanelOpen = function () {
+            const ls = window.nuxel && window.nuxel.lockscreen;
+            return !!(ls && ls.auth && ls.auth.isPanelOpen && ls.auth.isPanelOpen());
+        };
+    } catch (e) {}
     // Geometry is restored on the event that proves Home is ready, not after
     // a guessed delay.  Orientation/resize are also first-class events because
     // WebKit can cache 100dvh across a rotation.

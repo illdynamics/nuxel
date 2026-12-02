@@ -66,10 +66,12 @@ uint8_t amr_rfc4867_toc(enum amr_kind kind, unsigned mode, bool quality);
  * invalid/forbidden FT for the kind. */
 bool amr_rfc4867_toc_parse(enum amr_kind kind, uint8_t toc, unsigned *mode,
                            bool *quality, bool *have_quality);
-/* Convert a library frame (NB: 13+mode tables; WB: 17+mode tables, both raw
- * speech bits byte-stored in opencore layout) to/from RFC 4867 octet-aligned
- * ordering (both are MSB-first bit-streams, so the conversion is a copy for
- * the supported modes; this function validates lengths and wipes the tail). */
+/* Convert between the opencore library frame and an RFC 4867 octet-aligned
+ * payload.  The library consumes/produces a leading frame-type octet plus the
+ * octet-aligned speech bits (the TS 26.101 bit-reordering is done internally by
+ * opencore's wmf_to_ets / mime_unsorting), so the conversion is a verbatim copy
+ * of the speech octets with the frame-type octet added (on decode) or dropped
+ * (on encode). */
 bool amr_frame_to_payload(enum amr_kind kind, unsigned mode,
                           const uint8_t *lib_frame, size_t lib_len,
                           uint8_t *out, size_t cap, size_t *out_len);

@@ -24,7 +24,22 @@
     return '1';
   }
 
-  async function direct(ns, verb, params, retried) {
+  /* A89: a fetch that never reaches the bridge (the single-threaded host
+     briefly refusing a connection, the WebKit network process restarting)
+     throws `TypeError: Load failed` / `network error`.  That is NOT a credential
+     verdict: treating it as one showed "Try again" for a correct PIN and left
+     the owner stuck.  Ask again a few times with a little backoff; if every
+     attempt fails the caller still gets an honest error (never a fake success). */
+  function transientFetchError(e) {
+    var m = String((e && (e.message || e.name)) || e || '').toLowerCase();
+    return m.indexOf('load failed') >= 0 || m.indexOf('network') >= 0 ||
+           m.indexOf('timed out') >= 0 || m.indexOf('timeout') >= 0 ||
+           m.indexOf('fetch') >= 0;
+  }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  async function direct(ns, verb, params, retried, netAttempt) {
+    netAttempt = netAttempt || 0;
     try {
       /* Identity is still required after the G0 boundary: Home's app-bound
          session token is fetched from the launcher relay.  The direct fetch is
@@ -34,8 +49,17 @@
         try {
           // The Home page is the top frame, so ask the injected launcher
           // relay directly (the app-bound token is delivered as a message).
-          token = await global.NuxelBridge._appBoundToken();
-          _cachedToken = token || '';
+          var bound = await global.NuxelBridge._appBoundToken();
+          if (bound) {
+            token = bound;
+            _cachedToken = token || '';
+          } else if (global.NuxelBridge && typeof global.NuxelBridge._resolveToken === 'function') {
+            // A page token mint can legitimately miss (reply lost).  Never send
+            // a lock/unlock RPC without identity: resolve (and persist) the
+            // page token once instead of answering "provider unavailable".
+            token = (await global.NuxelBridge._resolveToken()) || '';
+            _cachedToken = token || '';
+          }
         } catch (e) { token = ''; }
       }
       var headers = { 'Content-Type': 'application/json',
@@ -52,6 +76,21 @@
         if (global.NuxelBridge) global.NuxelBridge._pageBoundToken = '';
         return direct(ns, verb, params, true);
       }
+      if (!res.ok) {
+        /* The shared client's classic 401 route is still allowed (the bridge
+           mints launcher tokens server-side for the trusted loopback page). */
+        var alt = await global.NuxelBridge.bridgeFetch('/rpc', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ app_id: 'org.nuxel.Home', namespace: ns, verb: verb,
+                                 params: params || {} })
+        }).catch(function () { return null; });
+        if (alt) {
+          var adoc = null;
+          try { adoc = await alt.json(); } catch (e) { adoc = null; }
+          if (alt.ok) return adoc && adoc.result !== undefined ? adoc.result : adoc;
+        }
+      }
       var doc = null;
       try { doc = await res.json(); } catch (e) { doc = null; }
       if (!res.ok) {
@@ -60,9 +99,19 @@
                  detail: (doc && (doc.detail || doc.error)) || null };
       }
       return doc && doc.result !== undefined ? doc.result : doc;
-    } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+    } catch (e) {
+      if (netAttempt < 3 && transientFetchError(e)) {
+        _cachedToken = '';
+        await wait(120 * (netAttempt + 1));
+        return direct(ns, verb, params, retried, netAttempt + 1);
+      }
+      return { success: false, error: String(e && e.message || e) };
+    }
   }
   function call(ns, verb, params) { return direct(ns, verb, params); }
+  /* A lock unlock must not reuse a page token minted for a replaced/expired
+     page: forget it so direct() re-mints through the launcher relay. */
+  function invalidateToken() { _cachedToken = ''; }
 
   /* The legacy text-input sheet ("Enter PIN", "Enter pattern", "PIN fallback")
      is GONE for good (A82).  Every credential is entered on the lock screen
@@ -75,7 +124,15 @@
 
   async function status() {
     var st = await call('security', 'status', {});
-    if (st && st.success !== false) cache = st;
+    if (st && st.success !== false) {
+      cache = st;
+      /* A status is also the one place a verified in-page unlock can be
+         confirmed: never let a re-show or a boot gate paint the overlay over
+         a credential the provider already released. */
+      if (st.locked === false && global.__nuxelUnlockCommittedAt) {
+        global.__nuxelUnlockConfirmedAt = Date.now();
+      }
+    }
     return st;
   }
 
@@ -134,6 +191,16 @@
   async function verifyUnlock(opts) {
     opts = opts || {};
     var st = await status();
+    /* A follow-up status can echo the pre-commit lock state for a moment
+       (the credential RPC returned unlocked:true before this call).  Ask once
+       more before turning a just-verified credential into a rejection. */
+    if (!(st && st.locked === false) && !opts.direct) {
+      for (var i = 0; i < 3 && !(st && st.locked === false); i++) {
+        await new Promise(function (r) { setTimeout(r, 500); });
+        var again = await status();
+        if (again && again.success !== false) st = again;
+      }
+    }
     /* Observation only: the exact status object the unlock gate decided on. */
     try {
       var diag = global.webkit && global.webkit.messageHandlers && global.webkit.messageHandlers.nuxelDiag;
@@ -203,6 +270,7 @@
     lock: lock,
     setMode: setMode,
     call: call,
+    invalidateToken: invalidateToken,
     promptSecret: promptSecret
   };
 })(window);

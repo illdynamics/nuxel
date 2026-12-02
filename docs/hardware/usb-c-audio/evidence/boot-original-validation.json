@@ -1,0 +1,68 @@
+[
+  {
+    "path": "work/usbc-artifacts/boot-original.img",
+    "size": 57671680,
+    "sha256": "da02faee926fd2fa721de841244e192290c94589502937fe554c570ae313d920",
+    "kernel_size": 45848584,
+    "kernel_addr": "0x10008000",
+    "ramdisk_size": 2424832,
+    "ramdisk_addr": "0x11000000",
+    "second_size": 0,
+    "tags_addr": "0x10000100",
+    "name": "nuxel-s10plus",
+    "cmdline": "buildvariant=userdebug nuxel.device=s10plus root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw",
+    "header_field40": 1,
+    "os_version": "0x18000171",
+    "recovery_dtbo_size": 0,
+    "recovery_dtbo_offset": 0,
+    "header_size": 1648,
+    "kernel_sha256": "90265d386683b86519a46326082accb02555995ca8e1ea9a24e0fdcf91fb9ccd",
+    "kernel_headers": {
+      "text_offset": "0x80000",
+      "image_size": "0x3391000",
+      "flags": "0xa"
+    },
+    "kernel_offset": 2048,
+    "ramdisk_offset": 45852672,
+    "ramdisk_offset_hex": "0x2bba800",
+    "ramdisk_sha256": "79d78712fceb9a825fe0299dd5b4ee5adc908abe4bbcc9fc56020cad5e9377f8",
+    "ramdisk_format": "lzma-alone/eos-marker/dict=0x800000",
+    "ramdisk_uncompressed_size": 8856908,
+    "cpio": {
+      "records": 84,
+      "trailer_offset": 8725712,
+      "logical_end": 8725836,
+      "init": {
+        "mode": "0o100755",
+        "size": 77545,
+        "interpreter": "/bin/sh"
+      }
+    },
+    "appended_dtb_count": 1,
+    "appended_dtb_entries": [
+      {
+        "offset": 48277504,
+        "size": 376101,
+        "sha256": "6974a57c39d351c2e20a35f54094f315968d6c5e0e619116f09ef1e2c6db8abd"
+      }
+    ],
+    "selected_appended_dtb_index": 0,
+    "dtb_offset": 48277504,
+    "dtb_size": 376101,
+    "dtb_sha256": "6974a57c39d351c2e20a35f54094f315968d6c5e0e619116f09ef1e2c6db8abd",
+    "partition_bytes": 57671680,
+    "partition_slack": 0,
+    "failures": [],
+    "warnings": [
+      "appended FDT has bootloader-initialized linux,initrd-start; validate merged tree",
+      "appended FDT has bootloader-initialized linux,initrd-end; validate merged tree"
+    ],
+    "notes": [
+      "arm64 Image image_size 0x3391000 exceeds the 45848584-byte payload (BSS is not stored in the file) \u2014 expected",
+      "arm64 Image flags=0xa (bit0 endian, bit1 page size, bit2/3 placement)",
+      "ramdisk: /bin/sh -> toybox",
+      "appended DTB: sec-nfc@27 present at I2C 0x27 with ven/firm/irq GPIOs"
+    ],
+    "result": "PASS"
+  }
+]

@@ -11,6 +11,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <unistd.h>
+#include <time.h>
 
 struct cm_call {
     bool     used;
@@ -85,17 +86,28 @@ static void info_of(const struct cm_call *c, struct cm_call_info *o, uint64_t no
         o->media_present = true;
         o->media_running = rtp_media_running(c->media);
         o->media_local_port = rtp_media_local_port(c->media);
+        { uint16_t _lp = 0, _rp = 0; rtp_media_ports(c->media, &_lp, &_rp); o->media_remote_port = _rp; }
         if (rs) {
             o->rtp_tx = rs->tx_packets; o->rtp_rx = rs->rx_packets;
             o->rtcp_rx = rs->rx_rtcp; o->rtp_rx_lost = rs->rx_lost;
             o->rtp_plc = rs->plc_frames;
         }
+        struct rtp_smooth_stats sm;
+        rtp_media_smooth_stats(c->media, &sm);
+        o->jb_occupancy_min = sm.jb_occupancy_min;
+        o->jb_occupancy_max = sm.jb_occupancy_max;
+        o->jb_late_packets = sm.jb_late_packets;
+        o->jb_rebases = sm.jb_rebases;
+        o->plc_run_max = sm.plc_run_max;
     }
-    if (E && E->ops.audio.stats)
+    if (E && E->ops.audio.stats) {
         E->ops.audio.stats(E->ops.audio_user, &o->audio_capture_frames,
                            &o->audio_playback_frames, &o->audio_playback_xruns,
                            &o->audio_capture_xruns, &o->audio_dropped,
                            &o->audio_playback_written);
+        if (E->ops.audio.metrics)
+            o->pcm_discontinuities = E->ops.audio.metrics(E->ops.audio_user);
+    }
 }
 
 static void emit_state(struct cm *m, struct cm_call *c, uint64_t now)
@@ -154,10 +166,12 @@ static struct cm_call *alloc_call(struct cm *m)
             E->calls[i].used = true;
             E->calls[i].id = ++E->next_id;
             if (!E->calls[i].id) E->calls[i].id = ++E->next_id;
-            /* Default to the loudspeaker: this handset has no working
-             * earpiece receiver, so a handheld call must be audible on the
-             * speaker.  The owner may still select earpiece explicitly. */
-            E->calls[i].route = RTP_ROUTE_SPEAKER;
+            /* Default the call to the handset EARPIECE receiver (the normal
+             * phone path).  audio_call.c opens with the same earpiece default
+             * and applies it to the mixer; the call manager must agree, or the
+             * route churns earpiece->speaker on every call activation.  The
+             * owner can still switch to Speaker with SetAudioRoute. */
+            E->calls[i].route = RTP_ROUTE_EARPIECE;
             E->calls[i].media_fd = -1;
             return &E->calls[i];
         }
@@ -317,13 +331,94 @@ static bool media_local_addr(int fd, int family, char *out, size_t cap,
     }
 }
 
-static uint16_t pick_media_port(void)
+/* RTP media port pair (RFC 3550): RTP on the EVEN port N, RTCP on N+1.
+ * The carrier for this IMS network sends audio to the m= port (N) only; our
+ * stack previously advertised/bound N+1 and heard nothing (VoiceRtpRx=0).
+ * We now bind N (even) explicitly.  Ports are probed here by binding a
+ * temporary UDP socket of the SAME family and interface, so the even port we
+ * advertise is the one the caller will actually be able to bind. */
+static uint16_t media_port_in_use(int family, const char *ifname, uint16_t port)
 {
-    /* The local port is allocated by the bind inside open_media_fd; the SDP
-     * must advertise the actual bound port. We bind in open_media_fd and then
-     * rewrite the SDP, so this path is used only for offer construction after
-     * the bind. */
-    return 0;
+    int fd = socket(family, SOCK_DGRAM, 0);
+    if (fd < 0) return 0;   /* cannot probe: let the real bind decide */
+    int one = 1;
+    (void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    if (ifname && *ifname)
+        (void)setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, ifname, (socklen_t)strlen(ifname));
+    struct sockaddr_storage ss;
+    socklen_t sl;
+    memset(&ss, 0, sizeof ss);
+    if (family == AF_INET) {
+        struct sockaddr_in *s4 = (void *)&ss;
+        s4->sin_family = AF_INET;
+        s4->sin_port = htons(port);
+        s4->sin_addr.s_addr = htonl(INADDR_ANY);
+        sl = sizeof *s4;
+    } else {
+        struct sockaddr_in6 *s6 = (void *)&ss;
+        s6->sin6_family = AF_INET6;
+        s6->sin6_port = htons(port);
+        s6->sin6_addr = in6addr_any;
+        sl = sizeof *s6;
+    }
+    uint16_t chosen = 0;
+    if (bind(fd, (void *)&ss, sl) == 0) {
+        struct sockaddr_storage got; socklen_t gl = sizeof got;
+        if (getsockname(fd, (void *)&got, &gl) == 0) {
+            uint16_t gp = got.ss_family == AF_INET
+                ? ((struct sockaddr_in *)(void *)&got)->sin_port
+                : ((struct sockaddr_in6 *)(void *)&got)->sin6_port;
+            gp = (uint16_t)((gp >> 8) | (gp << 8));
+            /* SO_REUSEADDR can let an ephemeral request (port 0) succeed on a
+             * busy port; only trust the result when it equals what we asked. */
+            if (gp == port) chosen = gp;
+        }
+    }
+    close(fd);
+    return chosen;
+}
+
+static uint32_t cm_rand32(void)
+{
+    /* Local xorshift; only callers that need a port/SSRC spread use it. */
+    static uint32_t st;
+    if (!st) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        st = (uint32_t)ts.tv_nsec ^ (uint32_t)ts.tv_sec ^ 0x9e3779b9u;
+        if (!st) st = 0x1234567u;
+    }
+    st ^= st << 13; st ^= st >> 17; st ^= st << 5;
+    return st;
+}
+
+static uint16_t pick_media_port(int family, const char *ifname, bool require_even)
+{
+    /* Prefer the IANA-style dynamic range and an even RTP port so RTCP is the
+     * odd neighbour.  A random start spreads concurrent calls. */
+    static uint16_t cursor;
+    /* MUST stay EVEN: RFC 3550 wants RTP on even N. The old seeding used
+     * 20000 + (rand % 20000) and the wrap reset 10000 + (rand % 8), both of
+     * which can be ODD; then `cursor + 2` stayed odd forever, so every probe
+     * was skipped by the require_even check and 0 even ports were ever tried
+     * (measured media_port_probe_exhausted ok:0 fail:0 -> odd ephemeral
+     * RTP port -> the carrier's RTP landed on the unbound even neighbour ->
+     * zero inbound audio). Force the cursor even on seed and on wrap. */
+    if (!cursor) cursor = (uint16_t)(20000u + (cm_rand32() % 20000u));
+    cursor &= ~1u;
+    if (cursor < 10000u || cursor > 40000u) cursor = 20000u;
+    unsigned probe_ok = 0, probe_fail = 0;
+    for (unsigned tries = 0; tries < 2000; tries++) {
+        uint16_t p = cursor;
+        cursor = (uint16_t)(cursor + 2u);
+        if (cursor > 40000u) { cursor = 10000u + (uint16_t)(cm_rand32() % 8u); cursor &= ~1u; }
+        if (require_even && (p & 1u)) continue;
+        if (media_port_in_use(family, ifname, p)) { probe_ok++; return p; }
+        probe_fail++;
+    }
+    fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"media_port_probe_exhausted\",\"family\":%d,\"ok\":%u,\"fail\":%u}\n",
+            (int)family, probe_ok, probe_fail);
+    return 0;   /* caller falls back to an ephemeral bind */
 }
 
 static bool media_open(struct cm *m, struct cm_call *c, const struct sdp_session *remote,
@@ -341,8 +436,33 @@ static bool media_open(struct cm *m, struct cm_call *c, const struct sdp_session
     local.port = local_port;
     if (!sdp_remote_addr(remote, &raddr)) return false;
     int fd = c->media_fd;
-    if (fd < 0 && E->ops.audio.open_media_fd)
-        fd = E->ops.audio.open_media_fd(E->ops.audio_user, &local, E->cfg.media_ifname);
+    /* Bind the RFC 3550 media pair explicitly: RTP on the EVEN port N (the
+     * port the carrier sends to), RTCP on N+1.  Without this the OS bound an
+     * ephemeral port (usually odd) and the answer advertised a port that
+     * received only RTCP while all RTP landed on the unmatched port -> the
+     * measured inbound-audio VoiceRtpRx=0.  A caller-supplied local_port (an
+     * already-advertised offer port) is honoured; otherwise pick an even pair
+     * that is actually free on the IMS interface. */
+    if (fd < 0 && E->ops.audio.open_media_fd) {
+        /* Even-port pair only when the backend binds to a specific media
+         * interface (the IMS bearer).  An empty media_ifname means the caller
+         * (host tests) wants a plain ephemeral bind. */
+        if (local.port == 0 && E->cfg.media_ifname && *E->cfg.media_ifname) {
+            uint16_t even = pick_media_port(local.family, E->cfg.media_ifname, true);
+            if (even) {
+                local.port = even;
+                fd = E->ops.audio.open_media_fd(E->ops.audio_user, &local, E->cfg.media_ifname);
+            }
+        } else {
+            fd = E->ops.audio.open_media_fd(E->ops.audio_user, &local, E->cfg.media_ifname);
+        }
+        /* No free even pair found (or bind failed): fall back to an ephemeral
+         * bind so the call still connects; discovered below via getsockname. */
+        if (fd < 0 && local.port != 0) {
+            local.port = 0;
+            fd = E->ops.audio.open_media_fd(E->ops.audio_user, &local, E->cfg.media_ifname);
+        }
+    }
     if (fd < 0) return false;
     /* Discover the port if the caller bound to 0. */
     if (local.port == 0) {
@@ -370,9 +490,6 @@ static bool media_open(struct cm *m, struct cm_call *c, const struct sdp_session
         }
     }
     enum rtp_media_codec ck = chosen.id == SDP_CODEC_AMR_WB ? RTP_CODEC_AMR_WB : RTP_CODEC_AMR_NB;
-    /* Match the audio backend's 20 ms frame size to the negotiated codec. */
-    if (E->ops.audio.set_codec)
-        E->ops.audio.set_codec(E->ops.audio_user, ck == RTP_CODEC_AMR_WB);
     struct rtp_media_ops rops;
     memset(&rops, 0, sizeof rops);
     rops.fd = fd;
@@ -383,30 +500,20 @@ static bool media_open(struct cm *m, struct cm_call *c, const struct sdp_session
     if (c->media) rtp_media_close(c->media);
     struct rtp_media *media = rtp_media_open(&rops, &local, &raddr, ck,
         ck == RTP_CODEC_AMR_WB ? 8u : 7u, chosen.pt, E->ops.audio_user);
-    /* Temporary diagnostic: distinguish "media opened" from "codec/socket
-     * refused" on the live call. */
-    {
-        char ra[64] = "";
-        inet_ntop(raddr.family, raddr.addr, ra, sizeof ra);
-        fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"cm_media_open\","
-                "\"ok\":%s,\"codec\":\"%s\",\"lport\":%u,\"fd\":%d,"
-                "\"raddr\":\"%s\",\"rport\":%u,\"pt\":%u}\n",
-                media ? "true" : "false",
-                ck == RTP_CODEC_AMR_WB ? "amr-wb" : "amr-nb", local.port, fd,
-                ra, raddr.port, (unsigned)chosen.pt);
-        if (getenv("NUXEL_SDP_DUMP")) {
-            char mport[16]; snprintf(mport, sizeof mport, "%u", remote->media_port);
-            const char *dn = remote->dir==SDP_SENDRECV?"sendrecv":remote->dir==SDP_SENDONLY?"sendonly":
-                             remote->dir==SDP_RECVONLY?"recvonly":remote->dir==SDP_INACTIVE?"inactive":"?";
-            fprintf(stderr, "SDPDUMP port=%s ncodecs=%u ptime=%u maxptime=%u dir=%s conn=%s/%s\n",
-                    mport, remote->ncodecs, remote->ptime, remote->maxptime, dn,
-                    remote->conn_type, remote->conn_addr);
-            for (unsigned i = 0; i < remote->ncodecs && i < 8; i++)
-                fprintf(stderr, "SDPDUMP codec[%u] pt=%u id=%d\n", i,
-                        remote->codecs[i].pt, (int)remote->codecs[i].id);
-        }
-    }
     if (!media) { close(fd); c->media_fd = -1; return false; }
+    rtp_media_set_rtcp(media, fd, local.port ? (uint16_t)(local.port + 1u) : 0, 0);
+    /* a=rtcp:<port> from the answer/offer: the port the peer sends its RRs to
+     * and expects our RRs from.  Measured: the carrier sends RTCP to this
+     * endpoint and withholds downlink RTP until it arrives. */
+    if (remote->rtcp_port && E->ops.audio.open_rtcp_fd) {
+        int rtfd = E->ops.audio.open_rtcp_fd(E->ops.audio_user, remote->rtcp_port,
+                                             E->cfg.media_ifname);
+        if (rtfd >= 0)
+            rtp_media_set_rtcp(media, rtfd, remote->rtcp_port,
+                               (uint16_t)(raddr.port + 1u));
+    } else if (remote->rtcp_port) {
+        rtp_media_set_rtcp(media, -1, remote->rtcp_port, (uint16_t)(raddr.port + 1u));
+    }
     c->media = media;
     c->media_fd = fd;
     c->media_started = true;
@@ -470,11 +577,18 @@ static bool cm_on_sdp(void *user, unsigned handle, const char *sdp, size_t sdp_l
                     rops.fd = c->media_fd;
                     rops.pull_mic = E->ops.audio.pull_mic;
                     rops.push_speaker = E->ops.audio.push_speaker;
-                    if (E->ops.audio.set_codec)
-                        E->ops.audio.set_codec(E->ops.audio_user, ck == RTP_CODEC_AMR_WB);
                     c->media = rtp_media_open(&rops, &local, &raddr, ck, 7u,
                                               neg.chosen[0].pt, E->ops.audio_user);
                     if (!c->media) return false;
+                    rtp_media_set_rtcp(c->media, c->media_fd,
+                                       local.port ? (uint16_t)(local.port + 1u) : 0, 0);
+                    if (s.rtcp_port) {
+                        int rtfd = E->ops.audio.open_rtcp_fd
+                            ? E->ops.audio.open_rtcp_fd(E->ops.audio_user, s.rtcp_port,
+                                                        E->cfg.media_ifname) : -1;
+                        rtp_media_set_rtcp(c->media, rtfd, s.rtcp_port,
+                                           (uint16_t)(raddr.port + 1u));
+                    }
                 }
             }
         }
@@ -679,8 +793,20 @@ bool cm_dial(struct cm *m, const char *number, uint64_t now_ms)
         }
     }
     int fd = -1;
+    /* tel10: bind an EVEN RTP port (RFC 3550: RTP=N even, RTCP on N+1). The
+     * carrier delivers RTP to the even port and multiplexes RTCP onto the same
+     * port; the old wildcard bind here yielded an ODD ephemeral port, so the
+     * carrier RTP landed on the unbound even neighbour and only RTCP was
+     * received (measured inbound VoiceRtpRx=0). Only force an even port when a
+     * real media interface is configured; host tests use wildcard. */
+    if (E->cfg.media_ifname && *E->cfg.media_ifname)
+        local.port = pick_media_port(local.family, E->cfg.media_ifname, true);
+    fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"media_port_picked\",\"family\":%d,\"port\":%u,\"ifname\":\"%s\"}\n",
+            (int)local.family, (unsigned)local.port, E->cfg.media_ifname ? E->cfg.media_ifname : "");
     if (E->ops.audio.open_media_fd)
         fd = E->ops.audio.open_media_fd(E->ops.audio_user, &local, E->cfg.media_ifname);
+    fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"media_fd_open\",\"fd\":%d,\"port\":%u}\n",
+            fd, (unsigned)local.port);
     if (fd < 0) { c->used = false; return false; }
     /* Offer exactly the address the bound interface will source from. */
     char real[64];
@@ -1127,13 +1253,17 @@ void cm_tick(struct cm *m, uint64_t now_ms)
     for (unsigned i = 0; i < CM_MAX_CALLS; i++) {
         struct cm_call *c = &E->calls[i];
         if (!c->used || !c->media) continue;
-        for (unsigned k = 0; k < 2; k++) {
-            rtp_media_rx(c->media, now_ms);
-            rtp_media_tick(c->media, now_ms);
-        }
+        /* ONE tick per 20 ms slot.  This loop used to run rx+tick TWICE per
+         * slot, which doubled the RTP cadence: tx_tick's catch-up loop then
+         * emitted two 20 ms frames every period (2x audio, underruns on the
+         * receiver) and, combined with the playout clock, starved received
+         * audio.  rdiod's main loop already calls cm_tick() on the 20 ms
+         * SD_EVENT clock, so a single pass here is exactly RTP ptime. */
+        rtp_media_rx(c->media, now_ms);
+        rtp_media_tick(c->media, now_ms);
         E->stats.media_tx_packets += rtp_media_delta_tx(c->media);
         E->stats.media_rx_packets += rtp_media_delta_rx(c->media);
     }
     (void)neg_of;
-    (void)pick_media_port;
+
 }

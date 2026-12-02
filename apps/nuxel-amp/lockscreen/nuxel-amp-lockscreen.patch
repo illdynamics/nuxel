@@ -1,0 +1,149 @@
+--- a/pwa/nuxel-home/css/lockscreen.css
++++ b/pwa/nuxel-home/css/lockscreen.css
+@@ -1055,3 +1055,19 @@
+     animation: nuxel-fp-accepted 1s ease both;
+ }
+ @keyframes nuxel-fp-accepted { 0% { transform: scale(1); } 60%, 100% { transform: scale(1.24); } }
++
++
++/* Nuxel Amp: compact, non-authentication media controls under the clock. */
++#amp-lock-media { position:relative; z-index:3; display:flex; align-items:center;
++    justify-content:center; gap:12px; margin:8px 0; padding:4px 12px;
++    color:#eafaff; background:#0b1720; border:1px solid #00dfea;
++    border-radius:6px; touch-action:manipulation; }
++#amp-lock-media[hidden], #lockscreen.lockscreen-panel-open #amp-lock-media,
++body.display-off #amp-lock-media { display:none !important; }
++#amp-lock-media button { min-width:72px; min-height:44px; color:#00e9fa;
++    background:#14232b; border:1px solid #46717b; border-radius:4px;
++    font-weight:bold; touch-action:manipulation; }
++
++#amp-lock-media { flex-wrap:wrap; width:min(80vw,420px); box-sizing:border-box; }
++#amp-lock-media canvas { display:block; width:100%; height:clamp(72px,15vh,150px); background:#020510; border-radius:4px; pointer-events:none; }
++#amp-lock-media canvas[hidden] { display:none !important; }
+--- a/pwa/nuxel-home/index.html
++++ b/pwa/nuxel-home/index.html
+@@ -531,6 +531,7 @@
+     <!-- A32: host backend (settings/buttons/terminal) + status-bar safe zones.
+          Both are inert without a host, so the VM/desktop launcher is unchanged. -->
+     <script src="js/host-bridge.js"></script>
++    <script src="js/amp-lockscreen.js?v=025" defer></script>
+     <!-- A33: the durable settings document store (verbose boot, handoff config)
+          and the verbose-boot log overlay.  Both are inert without a host. -->
+     <script src="js/settings-store.js"></script>
+--- a/pwa/nuxel-home/js/host-bridge.js
++++ b/pwa/nuxel-home/js/host-bridge.js
+@@ -73,6 +73,7 @@
+   // and receives {nuxel:'reply', id, res}.
+   global.addEventListener('message', function (ev) {
+     if (!ev.data || ev.data.nuxel !== 'call' || !ev.source) return;
++    if (typeof ev.data.method === 'string' && ev.data.method.indexOf('amp-lock.') === 0) return;
+     call(ev.data.method, ev.data.params || {}).then(function (res) {
+       try { ev.source.postMessage({ nuxel: 'reply', id: ev.data.id, res: res }, '*'); } catch (e) {}
+     });
+--- a/pwa/nuxel-home/js/lockscreen.js
++++ b/pwa/nuxel-home/js/lockscreen.js
+@@ -513,7 +513,7 @@
+          unlock gesture and not accidentally dismiss the lockscreen. */
+       if (e && e.target && typeof e.target.closest === 'function') {
+         try {
+-          if (e.target.closest('#lockscreen-connection-mode, #connection-mode-overlay')) return;
++          if (e.target.closest('#lockscreen-connection-mode, #connection-mode-overlay, #amp-lock-media')) return;
+           /* A84/A83: a touch that starts on the credential panel is a key/dot
+              press, never a swipe on the lockhead underneath the glass. */
+           if (this.panelOpen && e.target.closest('#lockscreen-auth')) return;
+--- a/tools/s10plus/a45/nuxel-pwa-host.c
++++ b/tools/s10plus/a45/nuxel-pwa-host.c
+@@ -2273,6 +2273,80 @@
+ 
+ static gint64 g_mic_grant_until_us;
+ 
++/* Nuxel Amp lock-screen transport: fixed session-bus service, no auto-start,
++ * no arbitrary commands, paths, metadata or unlock operations. Async + bounded. */
++#define AMP_BUS "org.mpris.MediaPlayer2.NuxelAmp"
++#define AMP_PATH "/org/mpris/MediaPlayer2"
++#define AMP_IFACE "org.mpris.MediaPlayer2.Player"
++typedef struct {
++  WebKitWebView *view;
++  char *id;
++  const char *verb;
++} AmpLockRequest;
++static void amp_lock_finish(AmpLockRequest *r, int ok, const char *json) {
++  host_reply(r->view, r->id, ok, json);
++  g_object_unref(r->view); g_free(r->id); g_free(r);
++}
++static void amp_lock_result(GObject *source, GAsyncResult *res, gpointer data) {
++  AmpLockRequest *r = data;
++  GError *error = NULL;
++  GVariant *reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), res, &error);
++  if (!reply) { g_clear_error(&error); amp_lock_finish(r, 0, "{\"available\":false}"); return; }
++  if (!strcmp(r->verb, "GetFrame")) {
++    gboolean available = FALSE; const gchar *preset = NULL; GVariant *lv = NULL, *wv = NULL;
++    g_variant_get(reply, "(b&s@ay@ay)", &available, &preset, &lv, &wv);
++    gsize nl = 0, nw = 0;
++    const guint8 *levels = g_variant_get_fixed_array(lv, &nl, sizeof(guint8));
++    const guint8 *wave = g_variant_get_fixed_array(wv, &nw, sizeof(guint8));
++    /* Never interpolate arbitrary strings into the host JS reply. */
++    const char *names[] = {"Neon Vortex", "Plasma Tunnel", "Electric Oscilloscope", "Spectrum City", "Bass Reactor", "Laser Lissajous", "Aurora Trails", "Retro Waterfall", "Event Horizon", "Cyber Grid", "Quantum Bloom", "Gravity Well", "Acid Kaleidoscope", "Pulse Nebula"};
++    int idx = -1;
++    for (int i = 0; i < (int)G_N_ELEMENTS(names); i++) if (!g_strcmp0(preset, names[i])) idx = i;
++    GString *json = g_string_new("{\"available\":false}");
++    if (available && idx >= 0 && nl == 24 && nw == 128) {
++      g_string_printf(json, "{\"available\":true,\"preset\":%d,\"levels\":[", idx);
++      for (gsize i = 0; i < nl; i++) g_string_append_printf(json, "%s%u", i ? "," : "", (unsigned)levels[i]);
++      g_string_append(json, "],\"wave\":[");
++      for (gsize i = 0; i < nw; i++) g_string_append_printf(json, "%s%u", i ? "," : "", (unsigned)wave[i]);
++      g_string_append(json, "]}");
++    }
++    g_variant_unref(lv); g_variant_unref(wv); g_variant_unref(reply);
++    amp_lock_finish(r, 1, json->str); g_string_free(json, TRUE);
++  } else if (!strcmp(r->verb, "Get")) {
++    GVariant *v = NULL;
++    g_variant_get(reply, "(v)", &v);
++    const char *status = g_variant_is_of_type(v, G_VARIANT_TYPE_STRING) ? g_variant_get_string(v, NULL) : "";
++    const char *json = "{\"available\":false}";
++    if (!strcmp(status, "Playing")) json = "{\"available\":true,\"playing\":true}";
++    else if (!strcmp(status, "Paused")) json = "{\"available\":true,\"playing\":false}";
++    g_variant_unref(v); g_variant_unref(reply); amp_lock_finish(r, 1, json);
++  } else {
++    g_variant_unref(reply); amp_lock_finish(r, 1, "{}");
++  }
++}
++static void amp_lock_bus(GObject *source, GAsyncResult *res, gpointer data) {
++  (void)source;
++  AmpLockRequest *r = data;
++  GError *error = NULL;
++  GDBusConnection *bus = g_bus_get_finish(res, &error);
++  if (!bus) { g_clear_error(&error); amp_lock_finish(r, 0, "{\"available\":false}"); return; }
++  gboolean read = !strcmp(r->verb, "Get");
++  gboolean frame = !strcmp(r->verb, "GetFrame");
++  g_dbus_connection_call(bus, AMP_BUS, AMP_PATH,
++      read ? "org.freedesktop.DBus.Properties" : (frame ? "org.nuxel.Amp.Visualizer1" : AMP_IFACE), r->verb,
++      read ? g_variant_new("(ss)", AMP_IFACE, "PlaybackStatus") : NULL,
++      read ? G_VARIANT_TYPE("(v)") : (frame ? G_VARIANT_TYPE("(bsayay)") : G_VARIANT_TYPE("()")),
++      G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, NULL, amp_lock_result, r);
++  g_object_unref(bus);
++}
++static void amp_lock_request(WebKitWebView *v, const char *id, const char *verb) {
++  /* host_reply embeds the request id as JS; only numeric top-level host ids. */
++  if (!id || !*id || strlen(id) > 15 || strspn(id, "0123456789") != strlen(id)) return;
++  AmpLockRequest *r = g_new0(AmpLockRequest, 1);
++  r->view = g_object_ref(v); r->id = g_strdup(id); r->verb = verb;
++  g_bus_get(G_BUS_TYPE_SESSION, NULL, amp_lock_bus, r);
++}
++
+ static void on_host_message(WebKitUserContentManager *m, WebKitJavascriptResult *r, gpointer d) {
+   (void)m;
+   WebKitWebView *v = WEBKIT_WEB_VIEW(d);
+@@ -2284,6 +2358,12 @@
+   json_str(js, "method", method, sizeof method);
+   json_str(js, "name", name, sizeof name);
+   json_str(js, "action", action, sizeof action);
++
++  if (!strcmp(method, "amp-lock.status") || !strcmp(method, "amp-lock.pause") || !strcmp(method, "amp-lock.play") || !strcmp(method, "amp-lock.frame")) {
++    amp_lock_request(v, id, !strcmp(method, "amp-lock.status") ? "Get" : !strcmp(method, "amp-lock.frame") ? "GetFrame" :
++        (!strcmp(method, "amp-lock.pause") ? "Pause" : "Play"));
++    g_free(js); return;
++  }
+ 
+   if (!strcmp(method, "config.get") || !strcmp(method, "status.read")) {
+     int wr = 0;

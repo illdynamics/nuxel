@@ -44,12 +44,17 @@ KIND_SPEAKER = "speaker"
 KIND_HDMI = "hdmi"
 KIND_BLUETOOTH = "bluetooth"
 KIND_USB = "usb"
+KIND_ANALOGUE = "analogue"
 KIND_OTHER = "other"
 
 SPEAKER_SINK = "alsa_output.hw_0_1"
 HDMI_SINK = "alsa_output.nuxel_hdmi"
 SPEAKER_ID = "alsa:beyond-madera:rdma1"
 HDMI_ID = "alsa:beyond-madera:dp-audio"
+# Analogue headphones share the internal codec sink (alsa_output.hw_0_1); the
+# jack only changes the codec DAPM route, not the PipeWire sink identity.
+ANALOGUE_ID = "alsa:beyond-madera:headphone"
+ANALOGUE_EXTCON_NAME = "madera-extcon"
 DEFAULT_POLICY_PATH = "/var/lib/nuxel/audio/output-policy.json"
 DEFAULT_STATE_PATH = "/run/nuxel/audio-outputs.json"
 DEFAULT_RUNTIME = "/run/nuxel-wayland"
@@ -154,6 +159,84 @@ def dp_link_ready(secdp: Optional[str], extcon: Optional[str]) -> bool:
     return bool(sec and _DP_EXTCON.search(str(extcon or "")))
 
 
+_JACK_FLAG = {"0": False, "1": True}
+
+
+def parse_jack_state(raw: Optional[str]) -> Dict[str, Any]:
+    """Decode ``madera-extcon`` state into accessory classification.
+
+    The S10+ CS47L93 (Madera) codec publishes the 4-pole jack through
+    ``/sys/class/extcon/<node>/state`` with the lines::
+
+        MECHANICAL=1      # connector physically present
+        MICROPHONE=0      # TRRS microphone ring grounded => no headset mic
+        HEADPHONE=1       # left/right audio present
+
+    A microphone-free headphone set yields
+    ``(mechanical=True, mic=False, hp=True)``; a TRRS headset yields
+    ``mic=True``.  Accessory classification is capability-aware so a jack
+    insertion never implies an external microphone exists.
+    """
+    result: Dict[str, Any] = {
+        "provider": None,
+        "jack_inserted": None,
+        "mechanical": None,
+        "headphone_available": None,
+        "headset_microphone_available": None,
+        "accessory_type": "unknown",
+        "available": False,
+    }
+    if raw is None:
+        result["reason"] = "jack state is unavailable"
+        return result
+    values: Dict[str, str] = {}
+    for line in str(raw).splitlines():
+        if "=" in line:
+            key, _, val = line.partition("=")
+            values[key.strip()] = val.strip()
+    mechanical = _JACK_FLAG.get(values.get("MECHANICAL"))
+    mic = _JACK_FLAG.get(values.get("MICROPHONE"))
+    hp = _JACK_FLAG.get(values.get("HEADPHONE"))
+    result["mechanical"] = mechanical
+    result["headphone_available"] = hp
+    result["headset_microphone_available"] = mic
+    result["jack_inserted"] = mechanical
+    if hp is True:
+        result["accessory_type"] = ("headset_with_microphone" if mic is True
+                                    else "headphones_without_microphone")
+    elif mechanical is False and hp is False:
+        result["accessory_type"] = "none"
+    else:
+        result["accessory_type"] = "unknown"
+    result["available"] = bool(hp is True and mechanical is True)
+    if hp is True and mic is True:
+        result["reason"] = "TRRS headset with microphone detected"
+    elif hp is True:
+        result["reason"] = "headphones without microphone detected"
+    else:
+        result["reason"] = "no headphone output available"
+    return result
+
+
+def _read_extcon_jack(extcon_dir: str = "/sys/class/extcon") -> Dict[str, Any]:
+    """Read the live madera-extcon node (first matching node wins)."""
+    base = Path(extcon_dir)
+    for node in base.glob("*") if base.is_dir() else []:
+        try:
+            if (node / "name").read_text(encoding="utf-8").strip() != ANALOGUE_EXTCON_NAME:
+                continue
+            state = (node / "state").read_text(encoding="utf-8").strip()
+            doc = parse_jack_state(state)
+            doc["provider"] = str(node)
+            doc["path"] = str(node / "state")
+            return doc
+        except (OSError, ValueError):
+            continue
+    return parse_jack_state(None)
+
+
+
+
 def _valid_id(value: Any) -> Optional[str]:
     text = str(value or "").strip()
     return text if _VALID_ID.match(text) else None
@@ -178,11 +261,13 @@ def _sink_name(sink: Dict[str, Any]) -> str:
     return str(sink.get("name") or (sink.get("properties") or {}).get("node.name") or "").strip()
 
 
-def classify_sink(sink: Dict[str, Any]) -> str:
+def classify_sink(sink: Dict[str, Any], headphones_plugged: bool = False) -> str:
     name = _sink_name(sink).lower()
     props = sink.get("properties") if isinstance(sink.get("properties"), dict) else {}
     if _sink_name(sink) == SPEAKER_SINK or name.endswith("nuxel_speaker"):
-        return KIND_SPEAKER
+        # Analogue headphones share the internal codec sink; the jack only
+        # changes the codec route, so surface them as the analogue endpoint.
+        return KIND_ANALOGUE if headphones_plugged else KIND_SPEAKER
     if _sink_name(sink) == HDMI_SINK or name.endswith("nuxel_hdmi"):
         return KIND_HDMI
     if name.startswith("bluez_output.") or props.get("device.api") == "bluez":
@@ -209,8 +294,10 @@ def is_real_output(sink: Dict[str, Any]) -> bool:
     return True
 
 
-def stable_id_for(sink: Dict[str, Any]) -> str:
-    kind = classify_sink(sink)
+def stable_id_for(sink: Dict[str, Any], headphones_plugged: bool = False) -> str:
+    kind = classify_sink(sink, headphones_plugged)
+    if kind == KIND_ANALOGUE:
+        return ANALOGUE_ID
     if kind == KIND_SPEAKER:
         return SPEAKER_ID
     if kind == KIND_HDMI:
@@ -219,18 +306,25 @@ def stable_id_for(sink: Dict[str, Any]) -> str:
 
 
 def endpoint_from_sink(sink: Dict[str, Any], default_name: Optional[str],
-                       hdmi_status: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+                       hdmi_status: Optional[Dict[str, Any]] = None,
+                       headphones_plugged: bool = False,
+                       jack_accessory: Optional[str] = None) -> Optional[Dict[str, Any]]:
     if not is_real_output(sink):
         return None
     name = _sink_name(sink)
-    kind = classify_sink(sink)
+    kind = classify_sink(sink, headphones_plugged)
     props = sink.get("properties") if isinstance(sink.get("properties"), dict) else {}
     state = str(sink.get("state") or props.get("node.state") or "unknown").lower()
     if state in ("error", "removed", "unlinked"):
         return None
-    stable = stable_id_for(sink)
+    stable = stable_id_for(sink, headphones_plugged)
     description = str(sink.get("description") or props.get("node.description") or name)
-    if kind == KIND_SPEAKER:
+    if kind == KIND_ANALOGUE:
+        # A TRRS headset still routes output through the same HPOUT path; the
+        # label reflects the microphone capability rather than the output.
+        description = ("3.5 mm headset" if jack_accessory == "headset_with_microphone"
+                       else "3.5 mm headphones")
+    elif kind == KIND_SPEAKER:
         description = "Phone speaker"
     elif kind == KIND_HDMI:
         # Keep the stable role name.  The vendor's monitor_info is advisory
@@ -272,8 +366,9 @@ def choose_output(endpoints: Iterable[Dict[str, Any]], mode: str,
     """Choose a route without side effects.
 
     Priority:
-      * Automatic: verified HDMI, then last valid non-HDMI, then current
-        non-HDMI, then speaker, then the normal Nuxel default (BT/USB/other).
+      * Automatic: USB headset, then analogue headphones, then verified HDMI,
+        then Bluetooth, then the existing fallback / internal speaker.
+        Explicit manual selections always take precedence.
       * Manual: the explicit stable id while available; otherwise the same
         safe fallback order, while the preference stays pending.
     """
@@ -288,6 +383,7 @@ def choose_output(endpoints: Iterable[Dict[str, Any]], mode: str,
         return None
 
     speaker = next((e for e in available.values() if e.get("kind") == KIND_SPEAKER), None)
+    analogue = next((e for e in available.values() if e.get("kind") == KIND_ANALOGUE), None)
     hdmi = next((e for e in available.values() if e.get("kind") == KIND_HDMI), None)
 
     if mode == ROUTING_MANUAL:
@@ -313,6 +409,18 @@ def choose_output(endpoints: Iterable[Dict[str, Any]], mode: str,
                 "reason": "manual: preferred output unavailable and no fallback exists",
                 "fallback": True}
 
+    usb = sorted((e for e in available.values() if e.get("kind") == KIND_USB),
+                 key=lambda e: str(e.get("stable_id") or e.get("id")))
+    if usb:
+        target = next((e for e in usb if e.get("stable_id") == current_id), usb[0])
+        return {"target": target, "reason_code": "automatic-usb",
+                "reason": "automatic: connected USB-C earphones",
+                "fallback": False}
+    if analogue is not None:
+        return {"target": analogue, "reason_code": "automatic-analogue",
+                "reason": "automatic: 3.5 mm headphones connected; selected %s"
+                          % analogue.get("description"),
+                "fallback": False}
     if hdmi is not None:
         return {"target": hdmi, "reason_code": "automatic-hdmi",
                 "reason": "automatic: verified HDMI audio endpoint became available; selected %s"
@@ -545,6 +653,8 @@ class AudioOutputManager:
                  backend: Optional[PactlBackend] = None,
                  on_route: Optional[Callable[[Optional[Dict[str, Any]]], None]] = None,
                  hdmi_reader: Optional[Callable[[], Dict[str, Any]]] = None,
+                 jack_reader: Optional[Callable[[], Dict[str, Any]]] = None,
+                 on_jack: Optional[Callable[[Dict[str, Any]], None]] = None,
                  reconcile_interval: float = 2.0):
         self.root = root
         self.runtime = runtime
@@ -552,7 +662,11 @@ class AudioOutputManager:
         self.prefs = Preferences(policy_path)
         self.state_path = Path(state_path)
         self.on_route = on_route
+        self.on_jack = on_jack
         self.hdmi_reader = hdmi_reader
+        # Default live reader only when running against the real rootfs.
+        self.jack_reader = jack_reader or (
+            (_read_extcon_jack if root == "/" else (lambda: parse_jack_state(None))))
         self.reconcile_interval = max(0.5, float(reconcile_interval))
         self.lock = threading.RLock()
         self._wake = threading.Event()
@@ -563,6 +677,8 @@ class AudioOutputManager:
         self._endpoints: List[Dict[str, Any]] = []
         self._default_name: Optional[str] = None
         self._hdmi_status: Dict[str, Any] = {}
+        self._jack_status: Dict[str, Any] = parse_jack_state(None)
+        self._last_jack_accessory: Optional[str] = None
         self._last_decision: Dict[str, Any] = {}
         self._last_route: Dict[str, Any] = {}
         self._last_error: Optional[str] = None
@@ -639,11 +755,16 @@ class AudioOutputManager:
     # ---- endpoint model --------------------------------------------------
     def _build_endpoints(self, sinks: List[Dict[str, Any]],
                          default_name: Optional[str],
-                         hdmi: Dict[str, Any]) -> List[Dict[str, Any]]:
+                         hdmi: Dict[str, Any],
+                         jack: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+        jack = jack or parse_jack_state(None)
+        headphones_plugged = bool(jack.get("available"))
+        accessory = jack.get("accessory_type")
         out: List[Dict[str, Any]] = []
         seen = set()
         for sink in sinks:
-            endpoint = endpoint_from_sink(sink, default_name, hdmi)
+            endpoint = endpoint_from_sink(sink, default_name, hdmi,
+                                          headphones_plugged, accessory)
             if endpoint is None:
                 continue
             if endpoint["kind"] == KIND_HDMI and not hdmi.get("available"):
@@ -653,8 +774,8 @@ class AudioOutputManager:
                 continue
             seen.add(sid)
             out.append(endpoint)
-        priority = {KIND_SPEAKER: 10, KIND_HDMI: 20, KIND_BLUETOOTH: 30,
-                    KIND_USB: 40, KIND_OTHER: 50}
+        priority = {KIND_ANALOGUE: 5, KIND_SPEAKER: 10, KIND_HDMI: 20,
+                    KIND_BLUETOOTH: 30, KIND_USB: 40, KIND_OTHER: 50}
         out.sort(key=lambda e: (priority.get(e.get("kind"), 99),
                                 str(e.get("description") or "").lower()))
         return out
@@ -686,6 +807,10 @@ class AudioOutputManager:
         if old is None:
             return notes
         old_vol = _volume_percent(old)
+        # A speaker listening level is not a safe initial headset level.
+        # Preserve subsequent headset adjustments; cap only a transition in.
+        if old_vol is not None and target.get("kind") == KIND_USB:
+            old_vol = min(old_vol, target.get("volume_percent") or 20, 20)
         old_mute = bool(old.get("mute", False))
         if old_vol is not None:
             if self.backend.set_volume(target_name, old_vol):
@@ -753,6 +878,16 @@ class AudioOutputManager:
         self._backend_available = bool(self.backend.available())
         hdmi = (self.hdmi_reader or self.read_hdmi_status)()
         self._hdmi_status = hdmi
+        jack = self.jack_reader() if callable(self.jack_reader) else parse_jack_state(None)
+        self._jack_status = jack
+        jack_accessory = jack.get("accessory_type")
+        if jack_accessory != self._last_jack_accessory:
+            self._last_jack_accessory = jack_accessory
+            if self.on_jack is not None:
+                try:
+                    self.on_jack(jack)
+                except Exception as exc:  # noqa: BLE001 - a jack hook must not kill audio
+                    self._last_error = "jack callback failed: %s" % exc
         if not self._backend_available:
             self._endpoints = []
             self._default_name = None
@@ -789,7 +924,7 @@ class AudioOutputManager:
         self._last_sinks = sinks
         default_name = self.backend.default_sink()
         self._default_name = default_name
-        endpoints = self._build_endpoints(sinks, default_name, hdmi)
+        endpoints = self._build_endpoints(sinks, default_name, hdmi, self._jack_status)
         self._endpoints = endpoints
         if not self.prefs.fallback_id:
             speaker = self._find_endpoint(endpoints, stable_id=SPEAKER_ID)
@@ -826,7 +961,7 @@ class AudioOutputManager:
                     self._last_error = "HDMI sink cleanup failed: %s" % err
                 self._last_sinks = [s for s in self._last_sinks
                                     if _sink_name(s) != HDMI_SINK]
-                self._endpoints = self._build_endpoints(self._last_sinks, after_default, hdmi)
+                self._endpoints = self._build_endpoints(self._last_sinks, after_default, hdmi, self._jack_status)
             self._default_name = after_default
         else:
             self._default_name = self.backend.default_sink() or self._default_name
@@ -901,6 +1036,11 @@ class AudioOutputManager:
                 "endpoints": endpoints,
                 "outputs": endpoints,
                 "hdmi": hdmi_doc,
+                "jack": dict(self._jack_status),
+                "analogue_jack_connected": bool(self._jack_status.get("jack_inserted")),
+                "accessory_type": self._jack_status.get("accessory_type"),
+                "headphone_available": self._jack_status.get("headphone_available"),
+                "headset_microphone_available": self._jack_status.get("headset_microphone_available"),
                 "last_decision": self._last_decision,
                 "last_route": self._last_route,
                 "last_error": self._last_error,
@@ -996,7 +1136,7 @@ class AudioOutputManager:
             for sink in self._last_sinks:
                 if _sink_name(sink) == name:
                     break
-            self._endpoints = self._build_endpoints(self._last_sinks, name, self._hdmi_status)
+            self._endpoints = self._build_endpoints(self._last_sinks, name, self._hdmi_status, self._jack_status)
             self._publish_locked()
             return {"success": True, "volume_percent": value, "sink": name}
 
@@ -1010,7 +1150,7 @@ class AudioOutputManager:
                 return {"success": False, "error": "MUTE_SET_FAILED",
                         "detail": self.backend.last_error}
             self._last_sinks = self.backend.list_sinks()
-            self._endpoints = self._build_endpoints(self._last_sinks, name, self._hdmi_status)
+            self._endpoints = self._build_endpoints(self._last_sinks, name, self._hdmi_status, self._jack_status)
             self._publish_locked()
             return {"success": True, "muted": value, "sink": name}
 
@@ -1058,7 +1198,8 @@ class AudioOutputManager:
                 sock.settimeout(1.0)
                 markers = ("SUBSYSTEM=extcon", "SUBSYSTEM=switch", "SUBSYSTEM=typec",
                            "SUBSYSTEM=usb", "SUBSYSTEM=drm", "SUBSYSTEM=sound",
-                           "ch_hdmi_audio", "secdp", "displayport", "hdmi")
+                           "ch_hdmi_audio", "secdp", "displayport", "hdmi",
+                           "madera", "jack", "headphone", "headset")
                 while not self._stop.is_set():
                     try:
                         data = sock.recv(8192)

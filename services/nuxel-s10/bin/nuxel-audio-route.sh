@@ -1,10 +1,6 @@
 #!/bin/sh
-# NUXEL-FIXTURE-MARKER
 # Nuxel S10+ ABOX playback route (RDMA1 -> SPUS -> SIFS1 -> UAIF1 -> CS35L41).
 #
-# Fixture-verification marker: when this repository is copied onto the live
-# handset the deployed files under /usr/lib/nuxel must NOT carry it, so tests
-# never mistake the device copy for the checked-in source.
 # The live unit has TWO unrelated firmware layers that both have to be ready:
 #   * Samsung ABOX Calliope core firmware, exposed as calliope_version=MUB0
 #     under /sys/devices/platform/18c50000.abox;
@@ -39,6 +35,12 @@ VOLUME_INIT=/run/nuxel-audio-default-volume-applied
 STATE=/run/nuxel-audio-route.state
 READY=/run/nuxel-audio-route.ready
 HEALTH=/run/nuxel-audio-route.health
+# A live telephony call owns the CS35L41 amp gates and the ABOX crossbar.  The
+# radio daemon (nuxel-radiod) writes this marker on a confirmed route apply and
+# clears it on teardown.  Multimedia route application MUST NOT clobber an
+# active call route (that would re-enable the loudspeaker during receiver mode
+# and leak private call audio).  See audio_call.c call_audio_state_mark().
+CALL_STATE=/run/nuxel-call-audio.state
 # The sink is never suspended (50-nuxel-s10-alsa.conf), so this does not power
 # down the DAPM speaker path.  A volume of 0 is a SILENT system that still looks
 # healthy to every stream-level check.
@@ -59,13 +61,25 @@ case "${1:-}" in
     # verified route is re-applied once and the sound worker is re-kicked.
     # Timers alone never observed a volume collapse, which is exactly how the
     # system went silent after boot.
-    --health) CHECK_ONLY=0; HEALTH_LOOP=1 ;;
+    # PWNAGE-110004: the health consumer is a READ-ONLY observer.  It used to
+    # run the full apply path first and on every repair, which rewrites the
+    # route receipt to state=pending / removes the ready receipt mid-flight.
+    # nuxel-soundd gates its cue stream on state=applied, so the consumer
+    # itself turned sound off right after each apply ("sound gone again").
+    # The one-shot nuxel-audio-route.service owns the apply; this loop only
+    # observes and, when the route controls drifted, re-runs that one-shot
+    # unit (never in-process).
+    --health) CHECK_ONLY=1; HEALTH_LOOP=1 ;;
 esac
 
 say() { echo "$(date -u +%FT%TZ) nuxel-audio-route: $*"; }
 fail_state() {
     reason=$1
     say "NOT READY: $reason"
+    # The health consumer never writes the route receipt (see --health above);
+    # the one-shot unit is the only writer.  In health mode this is fatal, so
+    # systemd's Restart=on-failure backs off and retries the observer.
+    [ "$HEALTH_LOOP" -eq 1 ] && exit 1
     [ "$CHECK_ONLY" -eq 1 ] && exit 1
     rm -f "$READY" 2>/dev/null || true
     printf 'state=deferred\ncard=%s\nreason=%s\nat=%s\n' "${C:-?}" "$reason" "$(date -u +%FT%TZ)" >"$STATE" 2>/dev/null || true
@@ -117,6 +131,30 @@ if [ "$CHECK_ONLY" -eq 0 ]; then
 fi
 
 calliope_ready() { timeout 2 grep -aq 'MUB0' "$VERSION" 2>/dev/null; }
+
+# True when a telephony call currently owns the audio hardware.  A marker whose
+# owning PID is gone (radiod crashed) is stale and treated as inactive so the
+# multimedia route can safely recover; a fresh marker defers multimedia work.
+call_active() {
+    [ -f "$CALL_STATE" ] || return 1
+    grep -q '^active=1$' "$CALL_STATE" 2>/dev/null || return 1
+    pid=$(sed -n 's/^pid=\([0-9][0-9]*\)$/\1/p' "$CALL_STATE" 2>/dev/null | head -1)
+    [ -n "$pid" ] || return 0    # no owner recorded: treat as active (be safe)
+    kill -0 "$pid" 2>/dev/null
+}
+
+# True when a 3.5 mm headphone set is physically inserted.  The Madera codec's
+# extcon publishes HEADPHONE=1 with a mechanical jack state; a mic-free set has
+# MICROPHONE=0, a TRRS headset has MICROPHONE=1.  Either way the speaker
+# amplifier route must not be re-applied over the headphone HPOUT path.
+headphone_active() {
+    for node in /sys/class/extcon/*; do
+        [ "$(cat "$node/name" 2>/dev/null)" = "madera-extcon" ] || continue
+        state=$(cat "$node/state" 2>/dev/null)
+        printf '%s\n' "$state" | grep -q '^HEADPHONE=1$' && return 0
+    done
+    return 1
+}
 
 dsp_ready() {
     n=0; good=1
@@ -272,17 +310,55 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
         [ -z "$reason" ] && { volume_at_cap || reason="PipeWire sink volume is above ${VOLUME_CAP}"; }
         [ -z "$reason" ] && break
         if [ "$WAIT_SECONDS" -le 0 ] || [ "$(date +%s)" -ge "$deadline" ]; then
+            if [ "${HEALTH_LOOP:-0}" -eq 1 ]; then
+                # Read-only observer: keep running and repair via the one-shot
+                # unit instead of the apply path (see the health loop below).
+                say "HEALTH not ready yet: $reason"
+                break
+            fi
             check_fail "$reason"
         fi
         say "waiting for readiness: $reason"
         sleep 1
     done
-    say "READY: calliope=MUB0 dsp1=2/2 route=verified sink=$SINK rate=48000 default=verified volume<=${VOLUME_CAP}"
-    exit 0
+    if [ "${HEALTH_LOOP:-0}" -eq 1 ]; then
+        # Fall through into the observer loop below; never run the apply path.
+        :
+    else
+        say "READY: calliope=MUB0 dsp1=2/2 route=verified sink=$SINK rate=48000 default=verified volume<=${VOLUME_CAP}"
+        exit 0
+    fi
 fi
+# PWNAGE-110004: the apply section below runs only for the one-shot unit.  An
+# observer must never fall through into it: that rewrote the receipt to
+# pending (the old --health mode did exactly that and silenced cues).
+if [ "${HEALTH_LOOP:-0}" -eq 1 ]; then
+    :
+else
 
 rm -f "$READY" 2>/dev/null || true
 printf 'state=pending\ncard=%s\nat=%s\n' "$C" "$(date -u +%FT%TZ)" >"$STATE" 2>/dev/null || true
+
+# A live telephony call owns the amp gates + ABOX crossbar.  Defer multimedia
+# route application instead of clobbering an earpiece (receiver) route and
+# leaking private call audio onto the loudspeaker.  The call owner clears the
+# marker at hangup and the next timer/health pass applies the multimedia route.
+if call_active; then
+    say "telephony call active; deferring multimedia route application"
+    printf 'state=deferred\ncard=%s\nreason=call_active\nat=%s\n' "$C" "$(date -u +%FT%TZ)" >"$STATE" 2>/dev/null || true
+    exit 0
+fi
+
+# A plugged 3.5 mm headphone set owns the HPOUT path; the speaker amplifier
+# route must not overwrite it (that would leak private media onto the speaker).
+# nuxel-soundd's analogue codec adapter (nuxel_analogue_audio.CodecRoute) owns
+# the HPOUT vs speaker toggle on jack events; this script must only defer.
+if headphone_active; then
+    say "3.5 mm headphones connected; deferring multimedia speaker route"
+    printf 'state=deferred\ncard=%s\nreason=headphone_active\nat=%s\n' "$C" "$(date -u +%FT%TZ)" >"$STATE" 2>/dev/null || true
+    exit 0
+fi
+
 calliope_ready || fail_state "Calliope core firmware is not MUB0"
 
 # Probe one real ABOX control before writing anything.  Early boot can leave an
@@ -433,16 +509,16 @@ printf 'state=applied\ncard=%s\ncalliope=MUB0\ndsp1=2/2\nroute=verified\nsink=%s
     "$C" "$SINK" "$SINK" "$VOLUME_CAP" "$(date -u +%FT%TZ)" >"$STATE"
 # Atomic readiness receipt for event-driven consumers (microphone route, boot
 # cue).  It is created only after every route/DSP/sink check above passed.
-if [ "$HEALTH_LOOP" -eq 0 ]; then
-    ready_tmp="$READY.tmp.$$"
-    printf 'ready=1\ncard=%s\nsink=%s\nat=%s\n' "$C" "$SINK" "$(date -u +%FT%TZ)" >"$ready_tmp" 2>/dev/null \
-        && mv -f "$ready_tmp" "$READY" 2>/dev/null || rm -f "$ready_tmp" 2>/dev/null || true
-fi
+ready_tmp="$READY.tmp.$$"
+printf 'ready=1\ncard=%s\nsink=%s\nat=%s\n' "$C" "$SINK" "$(date -u +%FT%TZ)" >"$ready_tmp" 2>/dev/null \
+    && mv -f "$ready_tmp" "$READY" 2>/dev/null || rm -f "$ready_tmp" 2>/dev/null || true
 say "route applied and verified"
-# The --health consumer runs the SAME idempotent apply first (so a degraded
-# boot is repaired immediately), then STAYS in the loop.  Every other mode
-# exits here.
-if [ "$HEALTH_LOOP" -ne 1 ]; then exit 0; fi
+# The health consumer is READ-ONLY and never reaches this apply path (it is a
+# --check run).  Only the one-shot unit applies and writes the receipts.
+if [ "$HEALTH_LOOP" -eq 1 ]; then exit 0; fi
+exit 0
+
+fi
 
 # ---- health loop (read-only observer) -------------------------------------
 # The loop body is the only code below this marker.  It never re-runs the
@@ -459,6 +535,20 @@ if [ "$HEALTH_LOOP" -ne 1 ]; then exit 0; fi
 rm -f "$HEALTH" 2>/dev/null || true
 while :; do
     sleep "$HEALTH_INTERVAL"
+    # A live telephony call owns the amplifier gates and the ABOX crossbar, so
+    # their state legitimately differs from the multimedia speaker baseline
+    # (e.g. receiver-only enables the left amp and gates the right).  Do NOT
+    # treat that as drift and do NOT repair it: re-asserting the speaker route
+    # mid-call would leak private audio onto the loudspeaker.  The next pass
+    # after hangup sees the marker cleared and resumes normal health checks.
+    if call_active; then
+        say "telephony call active; deferring multimedia health repair"
+        continue
+    fi
+    if headphone_active; then
+        say "3.5 mm headphones connected; deferring speaker route health repair"
+        continue
+    fi
     reason=
     calliope_ready || reason="calliope not MUB0"
     [ -z "$reason" ] && { dsp_ready || reason="DSP1 not running"; }
@@ -486,8 +576,14 @@ while :; do
             say "HEALTH volume repaired to $DEFAULT_VOLUME"
             ;;
         esac
-        # Exec this same script once (non-health) to use the full apply path.
-        NUXEL_AUDIO_HEALTH_REPAIR=1 "$0" || say "HEALTH repair apply failed"
+        # Re-run the ONE-SHOT unit (the only writer of the route receipts).
+        # Never run the apply path in this process: that is what made the
+        # receipt read "pending" while the cue stream was live.
+        case "$reason" in
+        volume*) ;;
+        *) systemctl start nuxel-audio-route.service >/dev/null 2>&1 \
+               || say "HEALTH repair (audio-route.service) failed" ;;
+        esac
         if [ -S "$PW_RUNTIME/pipewire-0" ]; then
             pw_env timeout 5 wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
         fi

@@ -13,6 +13,9 @@
     "usb": true,
     "remote": true,
     "battery": true,
-    "battery_pct": true
+    "battery_pct": true,
+    "hotspot": true,
+    "usb_tether": true,
+    "bt_tether": true
   }
 }

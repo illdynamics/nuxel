@@ -265,6 +265,9 @@ bool sdp_parse(const char *buf, size_t len, struct sdp_session *out)
                 out->ptime = (unsigned)strtoul(tmp + 6, NULL, 10);
             } else if (!strncmp(tmp, "maxptime:", 9)) {
                 out->maxptime = (unsigned)strtoul(tmp + 9, NULL, 10);
+            } else if (!strncmp(tmp, "rtcp:", 5)) {
+                /* a=rtcp:<port> [IN IP4 addr] — peer RTCP (RR) endpoint. */
+                out->rtcp_port = (uint16_t)strtoul(tmp + 5, NULL, 10);
             }
             break;
         }

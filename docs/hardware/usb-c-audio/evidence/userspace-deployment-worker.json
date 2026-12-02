@@ -1,0 +1,84 @@
+{"backup": "/var/lib/nuxel/rollback/usbc-20261202T123935Z", "files": 13, "verified": true}
+{
+  "backup": "/var/lib/nuxel/rollback/usbc-20261202T123935Z",
+  "manifest": [
+    {
+      "source": "0",
+      "target": "/usr/lib/nuxel/nuxel-audio-status.py",
+      "sha256": "7e65f23dab5bc6acf50bfc4088eeaf3b72944d20787f9284be849265c3e8232f",
+      "mode": 420
+    },
+    {
+      "source": "1",
+      "target": "/usr/bin/nuxel-audio-status",
+      "sha256": "d1ca09c60efa4b7b473c386df3e94855907d1eb8ef5bbc2e607c869a75f6bf8b",
+      "mode": 493
+    },
+    {
+      "source": "2",
+      "target": "/usr/lib/nuxel/nuxel-bridge/api.py",
+      "sha256": "e82c24ecd4a6cc1507c8ac6040284796dfa07393410cd59e1e460c12cdc04e64",
+      "mode": 420
+    },
+    {
+      "source": "3",
+      "target": "/usr/lib/nuxel/nuxel-bridge/lock_controls.py",
+      "sha256": "643d3bdf756cee41fb357c9644e21715c4f8289c846103936ddd6acca4e7be0c",
+      "mode": 420
+    },
+    {
+      "source": "4",
+      "target": "/usr/lib/nuxel/nuxel_audio_outputs.py",
+      "sha256": "acb4ba3a9162f9a820142115d6b0f9ec6fed0b970f57640398086fa53247253d",
+      "mode": 420
+    },
+    {
+      "source": "5",
+      "target": "/usr/libexec/nuxel/nuxel-usb-audio",
+      "sha256": "71c2372460e26da8f87aa4cbcea197466c6aafe656cbb207f059bb1070302cdf",
+      "mode": 493
+    },
+    {
+      "source": "6",
+      "target": "/etc/systemd/system/nuxel-incoming-call-watch.service",
+      "sha256": "31aa715739711530a0772637cc2078d78d0b91089a2becdb7d6840571bb15abf",
+      "mode": 420
+    },
+    {
+      "source": "7",
+      "target": "/usr/share/nuxel/pwa/nuxel-home/index.html",
+      "sha256": "6e6db3cbd9e86aaab0cdd960cb639050468e3665b5267c8f8bfaab9d30f57636",
+      "mode": 420
+    },
+    {
+      "source": "8",
+      "target": "/usr/share/nuxel/pwa/nuxel-home/js/lockscreen.js",
+      "sha256": "98ff9083a17e25bfb2952e6f1f140be74cc22ebbf39f81d993b6d50af0364b1b",
+      "mode": 420
+    },
+    {
+      "source": "9",
+      "target": "/usr/share/nuxel/pwa/nuxel-home/js/lockscreen-controls.js",
+      "sha256": "5bb7be15e94034756eddc5e4216c334b1ba66e7ee1b638cf72467d66fac586c1",
+      "mode": 420
+    },
+    {
+      "source": "10",
+      "target": "/usr/share/nuxel/pwa/nuxel-home/css/lockscreen.css",
+      "sha256": "3c7bc613b56aadf66189fcb1758a4215ff784e9204efe1791abce513ae2d7e6b",
+      "mode": 420
+    },
+    {
+      "source": "11",
+      "target": "/usr/local/bin/nuxel-audio-status",
+      "sha256": "d1ca09c60efa4b7b473c386df3e94855907d1eb8ef5bbc2e607c869a75f6bf8b",
+      "mode": 493
+    },
+    {
+      "source": "12",
+      "target": "/usr/libexec/nuxel/nuxel-incoming-call-watch",
+      "sha256": "8854e4ed035d3f3571a23335c476c6015b15aaf765facd3f25492ebf21ff7091",
+      "mode": 493
+    }
+  ]
+}

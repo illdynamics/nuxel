@@ -1,0 +1,14 @@
+[Unit]
+Description=Nuxel incoming call ringtone and media interruption
+After=nuxel-wayland.service nuxel-radiod.service nuxel-audio-session.service
+Wants=nuxel-wayland.service
+[Service]
+ExecStart=/usr/libexec/nuxel/nuxel-incoming-call-watch
+Environment=PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+[Install]
+WantedBy=multi-user.target

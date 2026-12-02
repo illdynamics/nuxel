@@ -64,9 +64,17 @@ void sms_service_tick(struct sms_service *s,uint64_t now,bool online,bool sim_re
     if (!online || !sim_ready) {
         uncertain(s);s->ready_sent=false;s->ready_ack=false;s->ready_rejected=false;
         s->smsc_len=0;s->setup_attempts=0;s->next_setup_ms=0;s->online=false;
-        s->ims_await_ack=false;s->ims_deadline_ms=0;return;
+        s->ims_await_ack=false;s->ims_deadline_ms=0;
+        /* Offline is not a registered IMS bearer: a later reconnect must be a
+         * fresh observation, not continuity carried over the gap. */
+        if(s->ims_prev_registered) *s->ims_prev_registered=false;
+        return;
     }
     s->online=true;
+    /* Registration observation every online tick (multiple samples per second
+     * in practice) so a reconnect re-arms readiness on the very next tick. */
+    s->ims_registered = ims_registered;
+    if (s->ims_prev_registered) *s->ims_prev_registered = ims_registered;
     if (s->active && now>=s->deadline_ms) { uncertain(s);s->ims_await_ack=false;s->ims_deadline_ms=0; }
     /* An SMS-over-IMS MESSAGE whose SIP transaction result never arrived by
      * the send deadline is uncertain: fail it closed (never resend blindly). */
@@ -89,7 +97,6 @@ void sms_service_tick(struct sms_service *s,uint64_t now,bool online,bool sim_re
         if (fmt_sms_get_smsc(&f)) (void)s->write(&f,&sequence,s->user);
         return;
     }
-    s->ims_registered = ims_registered;
     /* Transport selection, transport-independent and truthful:
      *   - CS domain (wire 0 == ConvertDomainToIPC(GetDomain=2)) is the legacy
      *     path; it requires the CP's CS registration AND the FMT writer.
@@ -157,6 +164,26 @@ void sms_service_tick(struct sms_service *s,uint64_t now,bool online,bool sim_re
         }
         notify(s,s->job.id,false);
     }
+}
+
+/* Truthful transport readiness, independent of which transport is used for
+ * an actual MESSAGE.  `ready` previously hard-required CS registration, so an
+ * IMS-registered LTE bearer (CS denied, SMS-over-IMS available) flipped to
+ * false on every 1 Hz refresh even though Send worked.  Here:
+ *   CS ready   = CS registered AND the CP DeviceReady handshake accepted;
+ *   IMS ready  = an authoritative native registration that is CONTINUOUS
+ *                since the previous tick (so the single refresh right after
+ *                IMS comes up cannot bounce it back to false).
+ * Returns false for `unknown` only before either bearer is usable. */
+bool sms_service_ready(const struct sms_service *s,bool cs_registered,bool ims_registered)
+{
+    if (!s || !s->online || !s->store.db) return false;
+    /* DeviceReady is queried before transport selection on every tick, so a
+     * real CS bearer always has ready_ack by the time we are asked. */
+    bool cs_ready = cs_registered && s->ready_ack && !s->ready_rejected;
+    bool ims_stable = ims_registered && s->ims_registered_native &&
+                      s->ims_prev_registered && *s->ims_prev_registered;
+    return cs_ready || ims_stable;
 }
 
 void sms_service_receive(struct sms_service *s,const struct nuxel_sipc_fmt *f)
