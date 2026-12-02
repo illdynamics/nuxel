@@ -320,12 +320,13 @@
   function fill(s) {
     // A fixture page (/index.html?fixture=1) only proves the UI; it must never
     // write the real persisted document.
-    if (fixtureMode) s = Object.assign({}, s, { enabled: true, effect: DEFAULTS().effect,
+    if (fixtureMode) s = Object.assign({}, s, { enabled: true, notify_enabled: true, effect: DEFAULTS().effect,
       color_mode: 'theme', color: null, width: 'medium', transparency: 'medium',
       duration_ms: 1800, respect_dnd: true, respect_reduced_motion: true,
       source_mode: 'all', allowed_apps: [], blocked_apps: [] });
     settings = s;
     if ($('enabled')) $('enabled').checked = !!s.enabled;
+    if ($('notify-enabled')) $('notify-enabled').checked = s.notify_enabled !== false;
     if ($('color-mode')) $('color-mode').value = s.color_mode || 'theme';
     if ($('width')) $('width').value = s.width || 'medium';
     if ($('transparency')) $('transparency').value = s.transparency || 'medium';
@@ -334,12 +335,18 @@
     if ($('dnd')) $('dnd').checked = s.respect_dnd !== false;
     if ($('rm')) $('rm').checked = s.respect_reduced_motion !== false;
     if ($('screen-mode')) $('screen-mode').value = 'screen_on';
-    // Lifecycle toggles: a missing/legacy document means all four OFF (the
-    // pre-PWNAGE-SSP behaviour), never "on because the key was absent".
+    // Lifecycle toggles: only an explicit lifecycle object overrides the
+    // engine's configured defaults (screen_on + unlock are ON).  A legacy or
+    // missing document must keep those defaults, not silently paint all four
+    // OFF — otherwise merely opening Edge FX would flip the owner's unlock
+    // pulse to unchecked and a later save would persist it OFF.
+    var defLc = (DEFAULTS() && DEFAULTS().lifecycle) ? DEFAULTS().lifecycle
+        : { screen_on: true, screen_off: false, lock: false, unlock: true };
     var lc = (s.lifecycle && typeof s.lifecycle === 'object') ? s.lifecycle : {};
     [['lc-screen-on', 'screen_on'], ['lc-screen-off', 'screen_off'],
      ['lc-lock', 'lock'], ['lc-unlock', 'unlock']].forEach(function (pair) {
-      if ($(pair[0])) $(pair[0]).checked = lc[pair[1]] === true;
+      var val = lc[pair[1]];
+      if ($(pair[0])) $(pair[0]).checked = (typeof val === 'boolean') ? val : (defLc[pair[1]] === true);
     });
     if ($('custom-color') && s.color) $('custom-color').value = s.color;
     $('swatches').hidden = s.color_mode !== 'preset';
@@ -475,6 +482,11 @@
     $('enabled').addEventListener('change', function () {
       save({ enabled: $('enabled').checked }).then(function (ok) { if (ok) say('Edge lighting ' + ($('enabled').checked ? 'on' : 'off')); });
     });
+    $('notify-enabled').addEventListener('change', function () {
+      save({ notify_enabled: $('notify-enabled').checked }).then(function (ok) {
+        if (ok) say('Edge FX on notifications ' + ($('notify-enabled').checked ? 'on' : 'off'));
+      });
+    });
     $('color-mode').addEventListener('change', function () {
       var mode = $('color-mode').value;
       $('swatches').hidden = mode !== 'preset';
@@ -588,7 +600,7 @@
     });
     $('reinstall').addEventListener('click', function () {
       call('apps', 'register', {
-        app_id: APP_ID, name: 'Edge FX', start_url: START_URL, version: '0.9.5-beta'
+        app_id: APP_ID, name: 'Edge FX', start_url: START_URL, version: '0.9.7-beta'
       }).then(function (res) {
         if (res && res.success) { $('install-state').textContent = 'Installed (state: ' + (res.state || 'installed') + ').'; loadRegistry(); }
         else $('install-state').textContent = 'Install refused: ' + ((res && (res.error || res.detail)) || 'unknown');

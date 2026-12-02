@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.9.7-beta — unlock edge pulse + Quick Settings colour parity (2026-12-02)
+
+- **Unlock edge pulse plays again.** A legacy or missing `lifecycle` document no
+  longer silently wipes the configured `unlock` (and `screen_on`) defaults to
+  OFF: `normaliseSettings` resolves absent keys to the engine defaults before
+  merging, and the Edge FX settings panel mirrors that behaviour. Wake/unlock/
+  screen-off lifecycle listeners are registered on `document` (where the
+  non-bubbling `CustomEvent`s are actually dispatched) instead of `window`, so
+  the pulses are never dropped.
+- **Quick Settings colour parity.** The BT tether, USB tether and Hotspot tiles
+  use the same generic `data-enabled` theme-accent/muted colour contract as every
+  other Quick Settings toggle; the blue/green/white glyph treatment stays only
+  for the top status-bar icons.
+- **Version bump** across the whole repo to v0.9.7-beta; service-worker cache
+  bumped; release notes added.
+
 ## v0.9.5-beta — SMS final acceptance: SIM import/sync, contact-name resolution, honest VoLTE audit (2026-11-28)
 
 - **Messages**: conversations open the complete thread; an "All stored messages"
