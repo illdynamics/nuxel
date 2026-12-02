@@ -5433,7 +5433,18 @@ static int method_set_audio_route(sd_bus_message *m,void *u,sd_bus_error *e)
     unsigned n = g.volte ? cm_list(g.volte, info, CM_MAX_CALLS) : 0;
     bool applied = false, had_call = false;
     for (unsigned i = 0; i < n; i++) {
-        if (info[i].state != CM_ACTIVE && info[i].state != CM_HELD) continue;
+        /* Accept every live call phase, including dialing/proceeding/ringing/
+         * connecting, so the owner can select speaker while the callee's phone
+         * is still ringing.  cm_set_route stores the route on the call and it
+         * is re-applied to the media plane on connect, so an early selection is
+         * never lost; only a genuinely absent call is a failure. */
+        switch (info[i].state) {
+        case CM_DIALING: case CM_PROCEEDING: case CM_RINGING:
+        case CM_CONNECTING: case CM_ACTIVE: case CM_HELD:
+            break;
+        default:
+            continue;
+        }
         had_call = true;
         if (cm_set_route(g.volte, info[i].id, route)) applied = true;
     }
