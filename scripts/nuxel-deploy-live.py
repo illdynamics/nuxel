@@ -99,6 +99,15 @@ def targets_for(source: str):
         # separately; keeping the source on the phone documents the live
         # provenance next to /root/nuxel-rb.
         return [("/root/nuxel-rb/nuxel-radio-bridge.c", 0o644)]
+    if source.startswith("services/nuxel-penguru/"):
+        # PenGuru backend is installed by its own tools/install-device.py
+        # (which performs non-copy merges of the app registry, Settings tab and
+        # bridge RPC dispatch), so it has no file-copy target in the generic
+        # live-deploy.  The payload still ships these sources (verify-live.py
+        # requires them); stage them read-only under /usr/share/doc for live
+        # provenance instead of failing the deploy on "no install mapping".
+        rel = source[len("services/nuxel-penguru/"):]
+        return [("/usr/share/doc/nuxel/penguru-src/" + rel, 0o644)]
     if source == "services/nuxel-s10/bin/nuxel-interface-state":
         return [("/usr/lib/nuxel/nuxel-interface-state", 0o755)]
     if source.startswith("services/nuxel-bridge/src/"):
