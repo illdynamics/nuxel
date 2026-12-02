@@ -18,7 +18,7 @@ tar czf "$TMP/src.tar.gz" -C "$ROOT" \
   pwa/nuxel-apps/doom/index.html pwa/nuxel-apps/doom/js/doom.js \
   services/nuxel-bridge/src/api.py \
   tools/s10plus/a45/nuxel-session.sh tools/s10plus/a45/nuxel-pwa-host.c \
-  tools/s10plus/a45/nuxel-statusbar.c tools/s10plus/a45/nuxel-navdock.c \
+  tools/s10plus/a45/nuxel-navdock.c \
   tools/s10plus/a45/navdock-art.h tools/s10plus/a45/wlr-layer-shell-unstable-v1.xml \
   tools/s10plus/a45/xdg-shell.xml \
   tools/s10plus/a59/nuxel-foreign-toplevel.c \
@@ -46,10 +46,6 @@ gcc -O2 -Wall -Wextra -o /root/p94/out/nuxel-foreign-toplevel \
 gcc -O2 -Wall -Wextra -Wno-unused-parameter -I/root/p94/gen -I"$ST/tools/s10plus/a45" \
   -o /root/p94/out/nuxel-navdock "$ST/tools/s10plus/a45/nuxel-navdock.c" \
   /root/p94/gen/wlr-layer-shell-unstable-v1-protocol.c /root/p94/gen/xdg-shell-protocol.c -lwayland-client
-gcc -O2 -Wall -Wextra -Wno-unused-parameter -I/root/p94/gen \
-  -o /root/p94/out/nuxel-statusbar "$ST/tools/s10plus/a45/nuxel-statusbar.c" \
-  /root/p94/gen/wlr-layer-shell-unstable-v1-protocol.c /root/p94/gen/xdg-shell-protocol.c \
-  $(pkg-config --cflags --libs pangocairo cairo wayland-client)
 gcc -O2 -Wall -Wextra -Wno-unused-parameter -I/root/p94/gen \
   -o /root/p94/out/nuxel-pwa-host "$ST/tools/s10plus/a45/nuxel-pwa-host.c" \
   $(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1) -lutil -lz
@@ -97,7 +93,6 @@ install_file "$ST/services/nuxel-bridge/src/api.py" /usr/lib/nuxel/nuxel-bridge/
 install_file "$ST/tools/s10plus/a45/nuxel-session.sh" /usr/lib/nuxel/nuxel-session.sh 0755
 install_file /root/p94/out/nuxel-foreign-toplevel /usr/lib/nuxel/nuxel-foreign-toplevel 0755
 install_file /root/p94/out/nuxel-navdock /usr/lib/nuxel/nuxel-navdock 0755
-install_file /root/p94/out/nuxel-statusbar /usr/lib/nuxel/nuxel-statusbar 0755
 install_file /root/p94/out/nuxel-pwa-host /usr/lib/nuxel/nuxel-pwa-host 0755
 install_file "$ST/tools/s10plus/a33/doom-engines/nuxel-doom-engine" /usr/lib/nuxel/nuxel-doom-engine 0755
 install_file "$ST/tools/s10plus/a33/nuxel-crispy-doom" /usr/lib/nuxel/nuxel-crispy-doom 0755

@@ -2663,7 +2663,7 @@ static gboolean ui_eval_ok(const char *expr) {
         c == '[' || c == ']' || c == '"' || c == '\'' || c == ' ' || c == ',' ||
         c == '{' || c == '}' || c == ':' || c == '+' || c == '*' || c == '?' ||
         c == '!' || c == '|' || c == '&' || c == '<' || c == '>' || c == '%' ||
-        c == '/' || c == '#') continue;
+        c == '/' || c == '#' || c == '+' || c == '-') continue;
     return FALSE;
   }
   return TRUE;
@@ -2672,6 +2672,10 @@ static gboolean ui_eval_ok(const char *expr) {
 static char *ui_eval_nonce;
 static GMainLoop *ui_eval_loop;
 static gboolean ui_eval_done_flag;
+/* Async mode: callbacks from the launcher's DOM (e.g. the PIN unlock promise)
+ * are evaluated after the request, because their result is not available in
+ * the same JS turn. */
+
 
 static gboolean ui_eval_timeout(gpointer d) {
   (void)d;

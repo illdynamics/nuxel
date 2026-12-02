@@ -1,0 +1,320 @@
+./include/linux/etherdevice.h:347:20: note: in a call to function 'ether_addr_equal_64bits'
+  347 | static inline bool ether_addr_equal_64bits(const u8 addr1[6+2],
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~
+build_rc=0
+-rwxr-xr-x. 1 root root 447704 Dec  2 13:36 nuxel-radiod.new
+{
+  "usb_c_connected": true,
+  "accessory_type": "usb_audio_class",
+  "cards": [
+    {
+      "card": "card3",
+      "id": "Earphones",
+      "usb_id": "04e8:a05e",
+      "driver": "/sys/bus/usb/drivers/snd-usb-audio",
+      "pcms": [
+        {
+          "path": "/proc/asound/card3/pcm0c/sub0/status",
+          "status": {},
+          "hw_params": "closed"
+        },
+        {
+          "path": "/proc/asound/card3/pcm0p/sub0/status",
+          "status": {
+            "state": "RUNNING",
+            "owner_pid": "9561",
+            "trigger_time": "9077.641543699",
+            "tstamp": "0.000000000",
+            "delay": "2560",
+            "avail": "30208",
+            "avail_max": "0",
+            "hw_ptr": "0",
+            "appl_ptr": "2560"
+          },
+          "hw_params": "access: MMAP_INTERLEAVED\nformat: S32_LE\nsubformat: STD\nchannels: 2\nrate: 48000 (48000/1)\nperiod_size: 512\nbuffer_size: 32768"
+        }
+      ]
+    }
+  ],
+  "default_output": "alsa_output.usb-Earphones-0",
+  "default_input": "alsa_input.usb-Earphones-0",
+  "streams": [
+    {
+      "direction": "playback",
+      "index": 10572,
+      "application": "python3",
+      "stream": "Playback Stream",
+      "endpoint": "alsa_output.usb-Earphones-0",
+      "corked": true
+    },
+    {
+      "direction": "playback",
+      "index": 13644,
+      "application": "pw-cat",
+      "stream": "-",
+      "endpoint": "alsa_output.usb-Earphones-0",
+      "corked": false
+    }
+  ],
+  "policy": {
+    "backend": "pipewire",
+    "backend_available": true,
+    "current": {
+      "available": true,
+      "default": true,
+      "description": "USB",
+      "display_name": null,
+      "hardware_path": "plughw:Earphones,0",
+      "id": "pipewire:alsa_output.usb-Earphones-0",
+      "kind": "usb",
+      "muted": false,
+      "node_name": "alsa_output.usb-Earphones-0",
+      "object_id": 8872,
+      "properties_source": "pipewire",
+      "reason": null,
+      "stable_id": "pipewire:alsa_output.usb-Earphones-0",
+      "state": "running",
+      "volume_percent": 50
+    },
+    "current_id": "pipewire:alsa_output.usb-Earphones-0",
+    "current_output": {
+      "available": true,
+      "default": true,
+      "description": "USB",
+      "display_name": null,
+      "hardware_path": "plughw:Earphones,0",
+      "id": "pipewire:alsa_output.usb-Earphones-0",
+      "kind": "usb",
+      "muted": false,
+      "node_name": "alsa_output.usb-Earphones-0",
+      "object_id": 8872,
+      "properties_source": "pipewire",
+      "reason": null,
+      "stable_id": "pipewire:alsa_output.usb-Earphones-0",
+      "state": "running",
+      "volume_percent": 50
+    },
+    "endpoint_state": "ACTIVE",
+    "endpoints": [
+      {
+        "available": true,
+        "default": false,
+        "description": "Phone speaker",
+        "display_name": null,
+        "hardware_path": "hw:0,1",
+        "id": "alsa:beyond-madera:rdma1",
+        "kind": "speaker",
+        "muted": false,
+        "node_name": "alsa_output.hw_0_1",
+        "object_id": 31,
+        "properties_source": "pipewire",
+        "reason": null,
+        "stable_id": "alsa:beyond-madera:rdma1",
+        "state": "idle",
+        "volume_percent": 50
+      },
+      {
+        "available": true,
+        "default": true,
+        "description": "USB",
+        "display_name": null,
+        "hardware_path": "plughw:Earphones,0",
+        "id": "pipewire:alsa_output.usb-Earphones-0",
+        "kind": "usb",
+        "muted": false,
+        "node_name": "alsa_output.usb-Earphones-0",
+        "object_id": 8872,
+        "properties_source": "pipewire",
+        "reason": null,
+        "stable_id": "pipewire:alsa_output.usb-Earphones-0",
+        "state": "running",
+        "volume_percent": 50
+      }
+    ],
+    "fallback": {
+      "available": true,
+      "default": true,
+      "description": "USB",
+      "display_name": null,
+      "hardware_path": "plughw:Earphones,0",
+      "id": "pipewire:alsa_output.usb-Earphones-0",
+      "kind": "usb",
+      "muted": false,
+      "node_name": "alsa_output.usb-Earphones-0",
+      "object_id": 8872,
+      "properties_source": "pipewire",
+      "reason": null,
+      "stable_id": "pipewire:alsa_output.usb-Earphones-0",
+      "state": "running",
+      "volume_percent": 50
+    },
+    "fallback_active": false,
+    "fallback_id": "pipewire:alsa_output.usb-Earphones-0",
+    "hdmi": {
+      "audio_info": {
+        "available": false,
+        "bit_rate_flags": 0,
+        "channel_mask": 0,
+        "channels": 0,
+        "dp_link": false,
+        "is_dp": false,
+        "pcm_present": true,
+        "raw": 0,
+        "reason": "EDID audio block advertises zero LPCM channels",
+        "sample_rate_flags": 0,
+        "speaker_allocation": 0,
+        "valid": false,
+        "value_hex": "0x00000000"
+      },
+      "available": false,
+      "blocker": "DisplayPort link is not ready (secdp=0, extcon=DP=0); EDID audio block advertises zero LPCM channels",
+      "blockers": [
+        "DisplayPort link is not ready (secdp=0, extcon=DP=0)",
+        "EDID audio block advertises zero LPCM channels"
+      ],
+      "ch_hdmi_audio": 0,
+      "ch_hdmi_audio_hex": "0x00000000",
+      "display_name": null,
+      "display_state": "PARTNER_NO_PD",
+      "dp_link": false,
+      "extcon": "DP=0",
+      "pcm": {
+        "card": 0,
+        "device": 22,
+        "hw_path": "hw:0,22",
+        "line": "00-22: DP Audio snd-soc-dummy-dai-22 :  : playback 1"
+      },
+      "pcm_present": true,
+      "secdp": "0",
+      "sink_name": "alsa_output.nuxel_hdmi",
+      "state": "ABSENT"
+    },
+    "last_decision": {
+      "at": 1796215028.5866404,
+      "reason": "automatic: connected USB-C earphones",
+      "reason_code": "automatic-usb",
+      "target_id": "pipewire:alsa_output.usb-Earphones-0",
+      "target_sink": "alsa_output.usb-Earphones-0"
+    },
+    "last_error": null,
+    "last_event": null,
+    "last_event_at": 0.0,
+    "last_route": {
+      "changed": false,
+      "moved_streams": 0,
+      "sink": "alsa_output.usb-Earphones-0",
+      "success": true,
+      "volume_notes": []
+    },
+    "manual_override": false,
+    "mode": "automatic",
+    "mute_supported": true,
+    "muted": false,
+    "outputs": [
+      {
+        "available": true,
+        "default": false,
+        "description": "Phone speaker",
+        "display_name": null,
+        "hardware_path": "hw:0,1",
+        "id": "alsa:beyond-madera:rdma1",
+        "kind": "speaker",
+        "muted": false,
+        "node_name": "alsa_output.hw_0_1",
+        "object_id": 31,
+        "properties_source": "pipewire",
+        "reason": null,
+        "stable_id": "alsa:beyond-madera:rdma1",
+        "state": "idle",
+        "volume_percent": 50
+      },
+      {
+        "available": true,
+        "default": true,
+        "description": "USB",
+        "display_name": null,
+        "hardware_path": "plughw:Earphones,0",
+        "id": "pipewire:alsa_output.usb-Earphones-0",
+        "kind": "usb",
+        "muted": false,
+        "node_name": "alsa_output.usb-Earphones-0",
+        "object_id": 8872,
+        "properties_source": "pipewire",
+        "reason": null,
+        "stable_id": "pipewire:alsa_output.usb-Earphones-0",
+        "state": "running",
+        "volume_percent": 50
+      }
+    ],
+    "preferred": {
+      "available": true,
+      "default": false,
+      "description": "Phone speaker",
+      "display_name": null,
+      "hardware_path": "hw:0,1",
+      "id": "alsa:beyond-madera:rdma1",
+      "kind": "speaker",
+      "muted": false,
+      "node_name": "alsa_output.hw_0_1",
+      "object_id": 31,
+      "properties_source": "pipewire",
+      "reason": null,
+      "stable_id": "alsa:beyond-madera:rdma1",
+      "state": "idle",
+      "volume_percent": 50
+    },
+    "preferred_available": true,
+    "preferred_id": "alsa:beyond-madera:rdma1",
+    "preferred_name": "Phone speaker",
+    "routing_mode": "automatic",
+    "schema": "nuxel.audio-outputs/1",
+    "selected_output": {
+      "available": true,
+      "default": true,
+      "description": "USB",
+      "display_name": null,
+      "hardware_path": "plughw:Earphones,0",
+      "id": "pipewire:alsa_output.usb-Earphones-0",
+      "kind": "usb",
+      "muted": false,
+      "node_name": "alsa_output.usb-Earphones-0",
+      "object_id": 8872,
+      "properties_source": "pipewire",
+      "reason": null,
+      "stable_id": "pipewire:alsa_output.usb-Earphones-0",
+      "state": "running",
+      "volume_percent": 50
+    },
+    "sound_server": "pipewire",
+    "success": true,
+    "updated": 1796215028.6195438,
+    "volume_percent": 50,
+    "volume_supported": true
+  },
+  "discovery": {
+    "devices": {
+      "alsa_input.usb-Earphones-0": {
+        "channels": 2,
+        "kind": "source",
+        "device": "plughw:Earphones,0",
+        "card": 3,
+        "usb_id": "04e8:a05e",
+        "id": "Earphones"
+      },
+      "alsa_output.usb-Earphones-0": {
+        "channels": 2,
+        "kind": "sink",
+        "device": "plughw:Earphones,0",
+        "card": 3,
+        "usb_id": "04e8:a05e",
+        "id": "Earphones"
+      }
+    },
+    "errors": [],
+    "updated_at": 1796215019.429312
+  },
+  "call_codec_route": null,
+  "underrun_count": null,
+  "overrun_count": null,
+  "counter_note": "PCM hw_ptr/appl_ptr are positions, not lifetime frame or xrun totals; RUNNING does not prove progress."
+}

@@ -1,0 +1,1064 @@
+[
+  {
+    "path": "packaging/systemd/nuxel-cellular-clat.service",
+    "status": "VERIFIED",
+    "sha256": "3358c8133b5f029b8883ed9e468b47d0aad6b11d0635b59db16514fb6c897d82",
+    "origin": "tools/s10plus/s5000ap-05/nuxel-cellular-clat.service"
+  },
+  {
+    "path": "packaging/systemd/nuxel-cellular-compat.service",
+    "status": "VERIFIED",
+    "sha256": "b3dac0eb260ff5662c171a3d917d387df162082c0a0c695bb8f205d71ef1fc0c",
+    "origin": "tools/s10plus/s5000ap-05/nuxel-cellular-compat.service"
+  },
+  {
+    "path": "packaging/systemd/nuxel-cellular-lock.service",
+    "status": "VERIFIED",
+    "sha256": "b02a1c6c893dee8ea2d89cffdc05f41549b2931cca2bd0561a4c53eacd75193c",
+    "origin": "tools/s10plus/s5000ap-05/nuxel-cellular-lock.service"
+  },
+  {
+    "path": "packaging/systemd/nuxel-radiod.service",
+    "status": "VERIFIED",
+    "sha256": "1b59a2271b2dccb5613e0c5b2285b596c422af2f9b410e87d92c4819e84b65ef",
+    "origin": "tools/s10plus/s5000ap-05/nuxel-radiod.service"
+  },
+  {
+    "path": "packaging/dbus/nl.nuxel.Radio1.conf",
+    "status": "VERIFIED",
+    "sha256": "c62fe4b2b762e01eed861a7577203c13f6bc92e48bdfa663ddec717d13b97d6d",
+    "origin": "tools/s10plus/s5000ap-05/nl.nuxel.Radio1.conf"
+  },
+  {
+    "path": "packaging/dbus/nl.nuxel.radiod.conf",
+    "status": "MISSING",
+    "sha256": null,
+    "origin": "tools/s10plus/s5000ap-05/nl.nuxel.radiod.conf"
+  },
+  {
+    "path": "packaging/dbus/nl.nuxel.radiod.policy",
+    "status": "MISSING",
+    "sha256": null,
+    "origin": "tools/s10plus/s5000ap-05/nl.nuxel.radiod.policy"
+  },
+  {
+    "path": "packaging/scripts/build-pjsip.sh",
+    "status": "VERIFIED",
+    "sha256": "cef5f4abe81964cf8711ead742bc2e3eb065ebde05840e8ce397a46689e4e166",
+    "origin": "tools/s10plus/s5000ap-05/scripts/build-pjsip.sh"
+  },
+  {
+    "path": "packaging/scripts/build.sh",
+    "status": "VERIFIED",
+    "sha256": "5bf1919a9afe9dfcbe908002bb8001785a4bbad813b61f8f1e6c5ac98e30b8b1",
+    "origin": "tools/s10plus/s5000ap-05/build.sh"
+  },
+  {
+    "path": "packaging/scripts/install-native-data.sh",
+    "status": "VERIFIED",
+    "sha256": "4110367bfbb907ac791c5590bfc676da1a5295ca30d7fde94b0fd78ed9d828cc",
+    "origin": "tools/s10plus/s5000ap-05/install-native-data.sh"
+  },
+  {
+    "path": "packaging/scripts/install.sh",
+    "status": "VERIFIED",
+    "sha256": "e2b4b35cb4c02c44ea34794f4aa5eb145a38b48177e89265c1aa8190f9497014",
+    "origin": "tools/s10plus/s5000ap-05/install.sh"
+  },
+  {
+    "path": "packaging/scripts/nuxel-cellular",
+    "status": "VERIFIED",
+    "sha256": "b9d6be081f702e718f36f1c94eecfe0620e26cb8eb6cbcdb3e746fabbad44bc7",
+    "origin": "tools/s10plus/s5000ap-05/scripts/nuxel-cellular"
+  },
+  {
+    "path": "packaging/scripts/receipt.sh",
+    "status": "VERIFIED",
+    "sha256": "f072871faa480110b029e6a540c6a08bbf39a06900f40c4cbc50bb16cc9b412b",
+    "origin": "tools/s10plus/s5000ap-05/receipt.sh"
+  },
+  {
+    "path": "packaging/scripts/network/cellular_clat.py",
+    "status": "VERIFIED",
+    "sha256": "0f65f641389bfbdb0fe8f2308d5b2bb52379c10edcf80d413690e74ed8d21b48",
+    "origin": "tools/s10plus/s5000ap-05/scripts/cellular_clat.py"
+  },
+  {
+    "path": "packaging/scripts/network/cellular_link.py",
+    "status": "VERIFIED",
+    "sha256": "6d3923f0aa6cb5a8b96a44abc1b83522d9694010b9b4f45dff6edd0c236bb3f4",
+    "origin": "tools/s10plus/s5000ap-05/scripts/cellular_link.py"
+  },
+  {
+    "path": "packaging/scripts/network/cellular_nm.py",
+    "status": "VERIFIED",
+    "sha256": "e1b961f17af91170788041c141857b7c20d92d14c53d3f8d6eeda76b0b3e51b2",
+    "origin": "tools/s10plus/s5000ap-05/scripts/cellular_nm.py"
+  },
+  {
+    "path": "packaging/scripts/network/migrate_settings_network_grant.py",
+    "status": "VERIFIED",
+    "sha256": "ded26685e8bf42cc9b3885b7549b428c384d944e6ca7290de6ffe043a10fa27b",
+    "origin": "tools/s10plus/s5000ap-05/scripts/migrate_settings_network_grant.py"
+  },
+  {
+    "path": "tools/recover_cp_apn_metadata.py",
+    "status": "VERIFIED",
+    "sha256": "693279715df9c98f991596a700e28fec6ff7d9f2dbc51d60161099f13b423f17",
+    "origin": "tools/s10plus/s5000ap-05/scripts/recover_cp_apn_metadata.py"
+  },
+  {
+    "path": "tools/recover_vendor_vectors.py",
+    "status": "VERIFIED",
+    "sha256": "ed7c53fca3e3ea4cd2a997b7ca4b3b31d925109ab3553ea12799d63e3dff0d28",
+    "origin": "tools/s10plus/s5000ap-05/scripts/recover_vendor_vectors.py"
+  },
+  {
+    "path": "tools/resolve_ipc41_vocab.py",
+    "status": "VERIFIED",
+    "sha256": "ed0935a249a568bbebb2f1c587533d52ccadfb8d6fc53b4e322ea49ef1face54",
+    "origin": "tools/s10plus/s5000ap-05/scripts/resolve_ipc41_vocab.py"
+  },
+  {
+    "path": "tools/verify_cell_vendor.py",
+    "status": "VERIFIED",
+    "sha256": "a3a142033a98ac56a5ae130212444a84fad96084a633870dbd924a9018c2fd9d",
+    "origin": "tools/s10plus/s5000ap-05/analysis/verify_cell_vendor.py"
+  },
+  {
+    "path": "include/dbus/nl.nuxel.Radio1.xml",
+    "status": "VERIFIED",
+    "sha256": "54ae7a3c05a0e743eccc52486329621de40b9b8d4371b99ee9c6d31f765fae92",
+    "origin": "tools/s10plus/s5000ap-05/dbus/nl.nuxel.Radio1.xml"
+  },
+  {
+    "path": "tests/quarantine/vendor_call_vectors.h",
+    "status": "VERIFIED",
+    "sha256": "68a088aa4de8d77d2edb95f545ab8697a92757e997c8c30acdc0718372d51ef5",
+    "origin": "tools/s10plus/s5000ap-05/tests/vendor_call_vectors.h"
+  },
+  {
+    "path": "tests/quarantine/vendor_data_vectors.h",
+    "status": "VERIFIED",
+    "sha256": "66b8f4f31aa6b6a84821d85dd833c28678d444c6b6104be36a09e8ea7839c0da",
+    "origin": "tools/s10plus/s5000ap-05/tests/vendor_data_vectors.h"
+  },
+  {
+    "path": "tests/quarantine/vendor_rx_vectors.h",
+    "status": "VERIFIED",
+    "sha256": "79f7c510b36953b25a5a36e246150e4c8b7c6cc9b0f3a48e8a04f9313a45f872",
+    "origin": "tools/s10plus/s5000ap-05/tests/vendor_rx_vectors.h"
+  },
+  {
+    "path": "tests/unit/check_vendor_usim.py",
+    "status": "VERIFIED",
+    "sha256": "f1061b403ede154d0ce5c15268f492b96152f4b40ae591e9dcf48564f9602c17",
+    "origin": "tools/s10plus/s5000ap-05/tests/check_vendor_usim.py"
+  },
+  {
+    "path": "tests/unit/fuzz_driver.c",
+    "status": "VERIFIED",
+    "sha256": "5179fd9639d0bcf12f7257563385a0b5a63db2fce319839bbaf25cae15ebe836",
+    "origin": "tools/s10plus/s5000ap-05/tests/fuzz_driver.c"
+  },
+  {
+    "path": "tests/unit/fuzz_sipc5.py",
+    "status": "VERIFIED",
+    "sha256": "ef99cbec0561fd4dfa1b281468714d216cb24344ef102674d6aa1ab05f42ea97",
+    "origin": "tools/s10plus/s5000ap-05/tests/fuzz_sipc5.py"
+  },
+  {
+    "path": "tests/unit/probe_msisdn.c",
+    "status": "VERIFIED",
+    "sha256": "46cdc021bcc417b5bff337ae8cfcc10af10c571864f6dfdbcf185007f3de9884",
+    "origin": "tools/s10plus/s5000ap-05/tests/probe_msisdn.c"
+  },
+  {
+    "path": "tests/unit/probe_simapps.c",
+    "status": "VERIFIED",
+    "sha256": "d208a4a0d2b715382bd5916efba0b6b8bd4eddd1736c529e8057a5921bbbdc84",
+    "origin": "tools/s10plus/s5000ap-05/tests/probe_simapps.c"
+  },
+  {
+    "path": "tests/unit/probe_uicc.c",
+    "status": "VERIFIED",
+    "sha256": "98f2471cffa69b435368a428e7fd0009d809982a908e8232dd60006be2541896",
+    "origin": "tools/s10plus/s5000ap-05/tests/probe_uicc.c"
+  },
+  {
+    "path": "tests/unit/test_audio_call.c",
+    "status": "VERIFIED",
+    "sha256": "f038e97ab56f9683c0d95a4c2a8b99fd2f7d2bb95801867aff1ee7eb6f6b235e",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_audio_call.c"
+  },
+  {
+    "path": "tests/unit/test_call_service.c",
+    "status": "VERIFIED",
+    "sha256": "4d9ef5a5c697ffc83ba8368e3430e6ba83623e23a35166b3dd000506982bfbea",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_call_service.c"
+  },
+  {
+    "path": "tests/unit/test_data_session.c",
+    "status": "VERIFIED",
+    "sha256": "ee81e4ad31c3a1a68be2e1eff7a17b8283ad8bd26b4e9551cb71b2adc96b9387",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_data_session.c"
+  },
+  {
+    "path": "tests/unit/test_efs_nv.c",
+    "status": "VERIFIED",
+    "sha256": "3195d81748911e0bfd6268ccf68980f17e17dd8f9fc30c4ce9edfc0f2f7ccd17",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_efs_nv.c"
+  },
+  {
+    "path": "tests/unit/test_fmt_call.c",
+    "status": "VERIFIED",
+    "sha256": "346b49ee9d09d3a05b5a1af790a97ea12650d29b90f386af2739857f53ac944b",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_fmt_call.c"
+  },
+  {
+    "path": "tests/unit/test_fmt_rx.c",
+    "status": "VERIFIED",
+    "sha256": "069e2e84dfa1fd6a63d47032791009fc253a434898de196b21a8a24f931bbe0c",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_fmt_rx.c"
+  },
+  {
+    "path": "tests/unit/test_fmt_sms.c",
+    "status": "VERIFIED",
+    "sha256": "3d90488bceccbe1782532ca08521fd05955c181d0f61c84b634dc47dd4d50eaf",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_fmt_sms.c"
+  },
+  {
+    "path": "tests/unit/test_fmt_tx.c",
+    "status": "VERIFIED",
+    "sha256": "00c9f05f4ecb9f082c358d0e5b3f91ab81bb443f1f6ecf76af478d7c64c2d52f",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_fmt_tx.c"
+  },
+  {
+    "path": "tests/unit/test_iil_auth.c",
+    "status": "VERIFIED",
+    "sha256": "268ac49cde80953a2ac7f8fe0ae6691699f3e875812f21d712cc272cb027436b",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_iil_auth.c"
+  },
+  {
+    "path": "tests/unit/test_iil_pdn.c",
+    "status": "VERIFIED",
+    "sha256": "15613e40e8aedef6d8579299d539d403869c3d11fbbfeb3efaaa2130f2632a12",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_iil_pdn.c"
+  },
+  {
+    "path": "tests/unit/test_ims_concurrency.c",
+    "status": "VERIFIED",
+    "sha256": "ff11aba0143c400273f8ec6a0aa79da4789570ae5c6eb9cbe7cc392491b2cfd6",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_concurrency.c"
+  },
+  {
+    "path": "tests/unit/test_ims_dreg4_stale401.c",
+    "status": "VERIFIED",
+    "sha256": "482b2ec29c30ccb1aa5c9b5627b4f80f045ac291c2845db2c2880d6cd507f413",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_dreg4_stale401.c"
+  },
+  {
+    "path": "tests/unit/test_ims_iil.c",
+    "status": "VERIFIED",
+    "sha256": "a1f3008107772b20c53f5020985e3ee21b19d6a5dcb127819433cae2f585d7c5",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_iil.c"
+  },
+  {
+    "path": "tests/unit/test_ims_iil_rx.c",
+    "status": "VERIFIED",
+    "sha256": "24284a49823e47ed622c0a70bb94acd87fa32e26a05950d612075963498eb38c",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_iil_rx.c"
+  },
+  {
+    "path": "tests/unit/test_ims_init.c",
+    "status": "VERIFIED",
+    "sha256": "e2ef32d257a7db2af18bf4a5207d1ac4dea7f3692d0ea45a50938d4ab6a74f35",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_init.c"
+  },
+  {
+    "path": "tests/unit/test_ims_msisdn.c",
+    "status": "VERIFIED",
+    "sha256": "ddafd44829870bed6fb8114838772328514c231108f888771eb635aaa5f6abb7",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_msisdn.c"
+  },
+  {
+    "path": "tests/unit/test_ims_pdn.c",
+    "status": "VERIFIED",
+    "sha256": "8930849eac16b41f706ad45ad7673e7aa4225936178407b12bea34e1225fa5ab",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_pdn.c"
+  },
+  {
+    "path": "tests/unit/test_ims_reg_peer.c",
+    "status": "VERIFIED",
+    "sha256": "15b62c184c6c5ec551c4453451389f3a2a444681ce88d35714d668edf7b507fa",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_reg_peer.c"
+  },
+  {
+    "path": "tests/unit/test_ims_sdm.c",
+    "status": "VERIFIED",
+    "sha256": "4b7b81e7da2d3d9d1f18fd6501ba8d6c4a2825845e3d611a06a024dd9eb99f9e",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_sdm.c"
+  },
+  {
+    "path": "tests/unit/test_ims_security.c",
+    "status": "VERIFIED",
+    "sha256": "d18a8f9d6ce63818fb720a95f15203d5fb469871424dc6bbf30362038ef30d98",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_security.c"
+  },
+  {
+    "path": "tests/unit/test_ims_security_kernel.c",
+    "status": "VERIFIED",
+    "sha256": "e6e654d6a2b01a856dbd93d83f42288cd83a9bee32157b530f6e6254afbb32da",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_security_kernel.c"
+  },
+  {
+    "path": "tests/unit/test_ims_service.c",
+    "status": "VERIFIED",
+    "sha256": "8c45284338f868bac0d6d52c34a9a141057f0f6d9f0743dfdc0c6d3310e0948e",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_service.c"
+  },
+  {
+    "path": "tests/unit/test_ims_sip.c",
+    "status": "VERIFIED",
+    "sha256": "7241563515ca1f4ff2e44819f9eaa509c0598da158b1ba4a121c38f66c7f3866",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_sip.c"
+  },
+  {
+    "path": "tests/unit/test_ims_sip_tr.c",
+    "status": "VERIFIED",
+    "sha256": "017d12f5a33c9ee6424203fbc87d09731f636f15fe34ca7d20ff7f0b18e8c107",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_sip_tr.c"
+  },
+  {
+    "path": "tests/unit/test_ims_sms.c",
+    "status": "VERIFIED",
+    "sha256": "11fdecae4137b722d7497abe9eae88b40a90dbaf640f2136609e86da01a35e18",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_sms.c"
+  },
+  {
+    "path": "tests/unit/test_ims_voice.c",
+    "status": "VERIFIED",
+    "sha256": "58832fe3e331c3b6d753897672526658c0c835b3dbfb2fa8cdb99a42d090f5ec",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_voice.c"
+  },
+  {
+    "path": "tests/unit/test_ims_voice_reg.c",
+    "status": "VERIFIED",
+    "sha256": "a6fe449654c2545d067c6239123c7012a80cf0dbfaebe1ff5cdc798a9f9f6a42",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ims_voice_reg.c"
+  },
+  {
+    "path": "tests/unit/test_ipc41_cmdmap.c",
+    "status": "VERIFIED",
+    "sha256": "096a3fe9181125bc0b96f76f42e2c1b4ce0dd77a544c645ee2b9957c6ea2e7be",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ipc41_cmdmap.c"
+  },
+  {
+    "path": "tests/unit/test_ipc41_recovery.c",
+    "status": "VERIFIED",
+    "sha256": "eb3fb4ab10990483464e91ab3aa4c7092a1e4f363b82d6d109e614eb90816bbd",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_ipc41_recovery.c"
+  },
+  {
+    "path": "tests/unit/test_live_frame.c",
+    "status": "VERIFIED",
+    "sha256": "e0c6e6bb1e6576cb973f4c519d042fa24857694f810e12b408ab2c64691a95a1",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_live_frame.c"
+  },
+  {
+    "path": "tests/unit/test_mbim_tx.c",
+    "status": "VERIFIED",
+    "sha256": "a621fb3b7e5848149534d454e30cf74fe4affc550f77db34dabaae046da5f08c",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_mbim_tx.c"
+  },
+  {
+    "path": "tests/unit/test_mobile_data.c",
+    "status": "VERIFIED",
+    "sha256": "9a4ea119f0eb2fa1dc0b2e3bfdcdeeff3708c47024fbe92b5357c78f26537157",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_mobile_data.c"
+  },
+  {
+    "path": "tests/unit/test_nv_items.c",
+    "status": "VERIFIED",
+    "sha256": "6c1dd9ccba050e7cdce285249b5895f27acb5750d10c3536b7dd1446862e695c",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_nv_items.c"
+  },
+  {
+    "path": "tests/unit/test_oes_cert.c",
+    "status": "VERIFIED",
+    "sha256": "9a5bdaace0b15e2959a86520fef03f87b73423820b1b4b715b1b2ab718087cdb",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_oes_cert.c"
+  },
+  {
+    "path": "tests/unit/test_qbr_items.c",
+    "status": "VERIFIED",
+    "sha256": "204196fbdc52813956ff43393d125e59adc3b987233dde4289d2d5adfa8ad5a9",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_qbr_items.c"
+  },
+  {
+    "path": "tests/unit/test_rfs_nv.c",
+    "status": "VERIFIED",
+    "sha256": "11b0df38e789d2b11b2869259a949de7251d0ad437edec768037c0ab0e1cfc4c",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_rfs_nv.c"
+  },
+  {
+    "path": "tests/unit/test_rfs_policy.c",
+    "status": "VERIFIED",
+    "sha256": "acaceabed93df8c5f3d145a8bf704d962bc7e8bebbd461e957232599eaa14d6c",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_rfs_policy.c"
+  },
+  {
+    "path": "tests/unit/test_rfs_proto.c",
+    "status": "VERIFIED",
+    "sha256": "261ab22996c1999914fed70637b3f05fa3c70423d9f3b319a5f4ee0866507537",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_rfs_proto.c"
+  },
+  {
+    "path": "tests/unit/test_rfs_respond.c",
+    "status": "VERIFIED",
+    "sha256": "23d89c546153003cd2b53edb5f19e0124f801115fa1b82416111d042db5834d6",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_rfs_respond.c"
+  },
+  {
+    "path": "tests/unit/test_sipc5_differential.py",
+    "status": "VERIFIED",
+    "sha256": "72f409c65802b131ddcfa3e208b6ad22c9d20a86bef403f14178d16cd65867e1",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_sipc5_differential.py"
+  },
+  {
+    "path": "tests/unit/test_sipc5_fmt.c",
+    "status": "VERIFIED",
+    "sha256": "5bae86721684696402446d203680a0a49354945b755df3dbe41054c000c0b976",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_sipc5_fmt.c"
+  },
+  {
+    "path": "tests/unit/test_sms_pdu.c",
+    "status": "VERIFIED",
+    "sha256": "c5e4aba202ad96fb283ed7a95916d44027d9b3df97a8ec5d461feeebf76b2dfa",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_sms_pdu.c"
+  },
+  {
+    "path": "tests/unit/test_sms_service.c",
+    "status": "VERIFIED",
+    "sha256": "fd8909f5f1ef54da7178e8c9b542a922a0fd29bf4cf639291b55599f18d8af04",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_sms_service.c"
+  },
+  {
+    "path": "tests/unit/test_sms_store.c",
+    "status": "VERIFIED",
+    "sha256": "2ff4045aba77ccadd4e0172b1ed08c5f0a61ee29f6bed208195fa00a04b646fd",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_sms_store.c"
+  },
+  {
+    "path": "tests/unit/test_socket_compat.c",
+    "status": "VERIFIED",
+    "sha256": "b815ed95115773b12106e2f620c9f26d244a756b7188452dbad20fcd5d31c1db",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_socket_compat.c"
+  },
+  {
+    "path": "tests/unit/test_volte_auth.c",
+    "status": "VERIFIED",
+    "sha256": "26987e82efbfc113e2ab71098190c2ce5fae79aca570bef73f8d16ed57f2f2d0",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_volte_auth.c"
+  },
+  {
+    "path": "tests/unit/test_volte_call.c",
+    "status": "VERIFIED",
+    "sha256": "e19d2a9888a14810a1d90c77056d7934f3d8f9fbf359ccb5429b550adbae4226",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_volte_call.c"
+  },
+  {
+    "path": "tests/unit/test_volte_rx.c",
+    "status": "VERIFIED",
+    "sha256": "134456d797d8e5c55c42fec07fbe7042cdb99648e50bc1b4477c799b0ef058f2",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_volte_rx.c"
+  },
+  {
+    "path": "tests/unit/test_volte_rx.h",
+    "status": "VERIFIED",
+    "sha256": "7e55226d95028e778ce7997267b7867b8b5bbc2142e2ca6d339ed460a5619c69",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_volte_rx.h"
+  },
+  {
+    "path": "tests/unit/test_volte_rx_main.c",
+    "status": "VERIFIED",
+    "sha256": "eb1f8dc9632f670b500352244de5ef28ff18eb1a01a0ca9582c89bc6f38ffbfa",
+    "origin": "tools/s10plus/s5000ap-05/tests/test_volte_rx_main.c"
+  },
+  {
+    "path": "tests/unit/vendor_call_vectors.h",
+    "status": "VERIFIED",
+    "sha256": "68a088aa4de8d77d2edb95f545ab8697a92757e997c8c30acdc0718372d51ef5",
+    "origin": "tools/s10plus/s5000ap-05/tests/vendor_call_vectors.h"
+  },
+  {
+    "path": "tests/unit/vendor_data_vectors.h",
+    "status": "VERIFIED",
+    "sha256": "66b8f4f31aa6b6a84821d85dd833c28678d444c6b6104be36a09e8ea7839c0da",
+    "origin": "tools/s10plus/s5000ap-05/tests/vendor_data_vectors.h"
+  },
+  {
+    "path": "tests/unit/vendor_rx_vectors.h",
+    "status": "VERIFIED",
+    "sha256": "79f7c510b36953b25a5a36e246150e4c8b7c6cc9b0f3a48e8a04f9313a45f872",
+    "origin": "tools/s10plus/s5000ap-05/tests/vendor_rx_vectors.h"
+  },
+  {
+    "path": "tests/unit/vendor_sms_vectors.h",
+    "status": "VERIFIED",
+    "sha256": "e891adbaa278a043dea2d736167772b799dd4361c756788d322358323f66c65e",
+    "origin": "tools/s10plus/s5000ap-05/tests/vendor_sms_vectors.h"
+  },
+  {
+    "path": "tests/unit/volte_peer.c",
+    "status": "VERIFIED",
+    "sha256": "a56a0d58e22c35c5e635c8f794e969b6d5fade6a3ef6e8aa2cb99793ecd9078c",
+    "origin": "tools/s10plus/s5000ap-05/tests/volte_peer.c"
+  },
+  {
+    "path": "tests/unit/volte_peer.h",
+    "status": "VERIFIED",
+    "sha256": "f7b6ad5700a7b693c66560f2baec20b8eb3b52024d7415b3fa1630173ab598c8",
+    "origin": "tools/s10plus/s5000ap-05/tests/volte_peer.h"
+  },
+  {
+    "path": "tests/unit/netns/ipsec_roundtrip.c",
+    "status": "VERIFIED",
+    "sha256": "b183b01a45d8022fc5504aa7a07b63dced602a48a2cba41b8192a3d3f20ddff4",
+    "origin": "tools/s10plus/s5000ap-05/tests/netns/ipsec_roundtrip.c"
+  },
+  {
+    "path": "userspace/rfs/efs_nv.c",
+    "status": "VERIFIED",
+    "sha256": "78f6426741e889f9e55672206c8b728f209b9abc8fec7367a425e97b83fbca13",
+    "origin": "tools/s10plus/s5000ap-05/src/efs_nv.c"
+  },
+  {
+    "path": "userspace/rfs/efs_nv.h",
+    "status": "VERIFIED",
+    "sha256": "7bf6fc63770d853322f9e022b120b146648149c2d47e2d3dec8742c1325877fc",
+    "origin": "tools/s10plus/s5000ap-05/src/efs_nv.h"
+  },
+  {
+    "path": "userspace/rfs/nv_items.c",
+    "status": "VERIFIED",
+    "sha256": "ededc2edf071a8f16517e1f3be68201c1807e22881d155382fdf784f166a0ece",
+    "origin": "tools/s10plus/s5000ap-05/src/nv_items.c"
+  },
+  {
+    "path": "userspace/rfs/nv_items.h",
+    "status": "VERIFIED",
+    "sha256": "1ef21195f8c18f54e6d4784cffc1b0f296f14783d2e3d59154229f50f7fe28ed",
+    "origin": "tools/s10plus/s5000ap-05/src/nv_items.h"
+  },
+  {
+    "path": "userspace/rfs/rfs_nv.c",
+    "status": "VERIFIED",
+    "sha256": "08be9b9504eb038a4ebfa500b546761946d29e3c7b7fe5153bfb787d4d6150f4",
+    "origin": "tools/s10plus/s5000ap-05/src/rfs_nv.c"
+  },
+  {
+    "path": "userspace/rfs/rfs_nv.h",
+    "status": "VERIFIED",
+    "sha256": "75b199a920af12ffdb00d184b3ab4fa5497be50952a8921c4e1bf83df5028b24",
+    "origin": "tools/s10plus/s5000ap-05/src/rfs_nv.h"
+  },
+  {
+    "path": "userspace/rfs/rfs_policy.c",
+    "status": "VERIFIED",
+    "sha256": "9d964f8349538a0b82cbb0251c8dc4b4c782efabe30e50ba052ba0311f72a779",
+    "origin": "tools/s10plus/s5000ap-05/src/rfs_policy.c"
+  },
+  {
+    "path": "userspace/rfs/rfs_policy.h",
+    "status": "VERIFIED",
+    "sha256": "9a9f3766a1655bd2e7f41002684ecfd53b259ac34ee668d1335bd355404750ae",
+    "origin": "tools/s10plus/s5000ap-05/src/rfs_policy.h"
+  },
+  {
+    "path": "userspace/rfs/rfs_proto.c",
+    "status": "VERIFIED",
+    "sha256": "f03b5b32c221e0a63b824ffef31c3c4cdc9c0d9004ec6e64c83a59db42bc9c69",
+    "origin": "tools/s10plus/s5000ap-05/src/rfs_proto.c"
+  },
+  {
+    "path": "userspace/rfs/rfs_proto.h",
+    "status": "VERIFIED",
+    "sha256": "4164d7ee1b799f0f68b45e9b38a133dd179dad974f24a4339af12574e5329a6c",
+    "origin": "tools/s10plus/s5000ap-05/src/rfs_proto.h"
+  },
+  {
+    "path": "userspace/rfs/rfs_respond.c",
+    "status": "VERIFIED",
+    "sha256": "7fb8d86bcafcf04ecba19a234475cb6c80131701463ef51eab6ca3245644b247",
+    "origin": "tools/s10plus/s5000ap-05/src/rfs_respond.c"
+  },
+  {
+    "path": "userspace/rfs/rfs_respond.h",
+    "status": "VERIFIED",
+    "sha256": "11f511e483a2e26e539736273dc91ba04cb9aa71cae0b845777c54ea992313ac",
+    "origin": "tools/s10plus/s5000ap-05/src/rfs_respond.h"
+  },
+  {
+    "path": "userspace/radio/call_service.c",
+    "status": "VERIFIED",
+    "sha256": "09d02c9367f0fe8c631cf3a64b1f106023504375c762bf9dbb90e7af98c18920",
+    "origin": "tools/s10plus/s5000ap-05/src/call_service.c"
+  },
+  {
+    "path": "userspace/radio/call_service.h",
+    "status": "VERIFIED",
+    "sha256": "3093f26d71a653e9d54b88f47edc37785e9e22a0a58fefec70beaf265f95cf2e",
+    "origin": "tools/s10plus/s5000ap-05/src/call_service.h"
+  },
+  {
+    "path": "userspace/radio/cellular_link.c",
+    "status": "VERIFIED",
+    "sha256": "bd645dad3e5c2b1e0e380b7e4acc882845b9a36175eb1978181ad316f8f2589e",
+    "origin": "tools/s10plus/s5000ap-05/src/cellular_link.c"
+  },
+  {
+    "path": "userspace/radio/cellular_link.h",
+    "status": "VERIFIED",
+    "sha256": "325adbd5753337b045277d35f61d4e810077e746fc3aad811cd2b259904c7ba3",
+    "origin": "tools/s10plus/s5000ap-05/src/cellular_link.h"
+  },
+  {
+    "path": "userspace/radio/data_session.c",
+    "status": "VERIFIED",
+    "sha256": "d7391829672052280bc08c411e046bf1313b4a786bb6032033cc7d31b41e3dcb",
+    "origin": "tools/s10plus/s5000ap-05/src/data_session.c"
+  },
+  {
+    "path": "userspace/radio/data_session.h",
+    "status": "VERIFIED",
+    "sha256": "f4d14e4a47e5655f697091eed23dbcd34c4db6b4115bc58bff70724bc5052d70",
+    "origin": "tools/s10plus/s5000ap-05/src/data_session.h"
+  },
+  {
+    "path": "userspace/radio/fmt_call.c",
+    "status": "VERIFIED",
+    "sha256": "e2a388807020b608598d90622ec0359e2e0c7c6e947536677c956975b80ab13b",
+    "origin": "tools/s10plus/s5000ap-05/src/fmt_call.c"
+  },
+  {
+    "path": "userspace/radio/fmt_call.h",
+    "status": "VERIFIED",
+    "sha256": "9d59ba4d6e99da1635bd2017d4ed64a1bfe375035a2cd7f0a21b822252567046",
+    "origin": "tools/s10plus/s5000ap-05/src/fmt_call.h"
+  },
+  {
+    "path": "userspace/radio/fmt_rx.c",
+    "status": "VERIFIED",
+    "sha256": "b3c01d9a6721c2373b4921dfaf6288e4c5d1bf353186de85ee9a1eff17b13e5a",
+    "origin": "tools/s10plus/s5000ap-05/src/fmt_rx.c"
+  },
+  {
+    "path": "userspace/radio/fmt_rx.h",
+    "status": "VERIFIED",
+    "sha256": "8101844a622e946101f884fb11a81e966552e2b68a53194f1721a6ae8cadfe31",
+    "origin": "tools/s10plus/s5000ap-05/src/fmt_rx.h"
+  },
+  {
+    "path": "userspace/radio/fmt_sms.c",
+    "status": "VERIFIED",
+    "sha256": "1d2db8789bd5ed6479dc889f663a16b04ad656f96bef1142d771a04159e6ba5d",
+    "origin": "tools/s10plus/s5000ap-05/src/fmt_sms.c"
+  },
+  {
+    "path": "userspace/radio/fmt_sms.h",
+    "status": "VERIFIED",
+    "sha256": "f81c986e07faaf0eca205729e3268f5d5d638a1c91f03d13a559ee2bf685a9ff",
+    "origin": "tools/s10plus/s5000ap-05/src/fmt_sms.h"
+  },
+  {
+    "path": "userspace/radio/fmt_tx.c",
+    "status": "VERIFIED",
+    "sha256": "3d0ca47e46633da7e23557165d57ec302d58fa6c8d15d9fe772c19615cea32fd",
+    "origin": "tools/s10plus/s5000ap-05/src/fmt_tx.c"
+  },
+  {
+    "path": "userspace/radio/fmt_tx.h",
+    "status": "VERIFIED",
+    "sha256": "2f53ac982f3101db1e2c6d63bc0cdb382df79d9ecfec842dd26208e8c162bb15",
+    "origin": "tools/s10plus/s5000ap-05/src/fmt_tx.h"
+  },
+  {
+    "path": "userspace/radio/ipc41_cmdmap.h",
+    "status": "VERIFIED",
+    "sha256": "039a5a801b3b551a199f5cad3505f1142cc84d46ed22aa616bb7c315aa5993fe",
+    "origin": "tools/s10plus/s5000ap-05/src/ipc41_cmdmap.h"
+  },
+  {
+    "path": "userspace/radio/mbim_tx.c",
+    "status": "VERIFIED",
+    "sha256": "796f9d232b0c07fe03f81dd91841bca6fa052eab3924a64b1ab81d87b66743a1",
+    "origin": "tools/s10plus/s5000ap-05/src/mbim_tx.c"
+  },
+  {
+    "path": "userspace/radio/mbim_tx.h",
+    "status": "VERIFIED",
+    "sha256": "e0fb4416044ad6bd7cca87f60addc80e4b810155950ec9c9e4b79b6f4d31023e",
+    "origin": "tools/s10plus/s5000ap-05/src/mbim_tx.h"
+  },
+  {
+    "path": "userspace/radio/mobile_data.c",
+    "status": "VERIFIED",
+    "sha256": "c98fddf0cf202cd3eebd5b062b5db54f4fbe6412ed9826dca92faecccbf6ed78",
+    "origin": "tools/s10plus/s5000ap-05/src/mobile_data.c"
+  },
+  {
+    "path": "userspace/radio/mobile_data.h",
+    "status": "VERIFIED",
+    "sha256": "d1f1a3503ebdbe8ff9a4a135b4d2bf2e73cb2da482ed33d837907bd8fd80fcef",
+    "origin": "tools/s10plus/s5000ap-05/src/mobile_data.h"
+  },
+  {
+    "path": "userspace/radio/oes_cert.c",
+    "status": "VERIFIED",
+    "sha256": "2007ff3adeb4966cfddae65996e9a0b4689830242246bfada07dc47b3adfb1f4",
+    "origin": "tools/s10plus/s5000ap-05/src/oes_cert.c"
+  },
+  {
+    "path": "userspace/radio/oes_cert.h",
+    "status": "VERIFIED",
+    "sha256": "ba536f987084f012eb6e71092b709cfb8b76383e3ae1dd6902bd36f9bb622196",
+    "origin": "tools/s10plus/s5000ap-05/src/oes_cert.h"
+  },
+  {
+    "path": "userspace/radio/qbr_items.c",
+    "status": "VERIFIED",
+    "sha256": "981d3cc9d7c21f68b19070685eddd7bf9a4d5bfb5422076ff099e4e8109e25a7",
+    "origin": "tools/s10plus/s5000ap-05/src/qbr_items.c"
+  },
+  {
+    "path": "userspace/radio/qbr_items.h",
+    "status": "VERIFIED",
+    "sha256": "158ddf409403b73c6f8c52262616c5456ca84f1842aa15bcb806345e290d38b8",
+    "origin": "tools/s10plus/s5000ap-05/src/qbr_items.h"
+  },
+  {
+    "path": "userspace/radio/radio_status.c",
+    "status": "VERIFIED",
+    "sha256": "4f850fa96b8476b4680f2d38005e4f1d70f45a35379c1c533157a5f3d137a30c",
+    "origin": "tools/s10plus/s5000ap-05/src/radio_status.c"
+  },
+  {
+    "path": "userspace/radio/radiod.c",
+    "status": "VERIFIED",
+    "sha256": "e02ed24a12ea9a6f0b5615751e7d00f3aceb9447d8c8d0ee10377fc143307448",
+    "origin": "tools/s10plus/s5000ap-05/src/radiod.c"
+  },
+  {
+    "path": "userspace/radio/radiod.h",
+    "status": "VERIFIED",
+    "sha256": "048e0e2246bfb4a76d1bdbe9f3ac8c9dc83c619fa61586281b86255a5a36736a",
+    "origin": "tools/s10plus/s5000ap-05/src/radiod.h"
+  },
+  {
+    "path": "userspace/radio/sms_pdu.c",
+    "status": "VERIFIED",
+    "sha256": "3fc2f7331682c66e6916d00ed04f2f9329a71aa533122feaab5a6c35f373e4b3",
+    "origin": "tools/s10plus/s5000ap-05/src/sms_pdu.c"
+  },
+  {
+    "path": "userspace/radio/sms_pdu.h",
+    "status": "VERIFIED",
+    "sha256": "6b993fe285b992cb574b640a9d3b7f450ff85c726fef6c5e325c14dab9cf3e05",
+    "origin": "tools/s10plus/s5000ap-05/src/sms_pdu.h"
+  },
+  {
+    "path": "userspace/radio/sms_service.c",
+    "status": "VERIFIED",
+    "sha256": "7b59ab0648a92a518c4aaab1dc140bf9e3c4ed748c6f48ded618fc97d8aba487",
+    "origin": "tools/s10plus/s5000ap-05/src/sms_service.c"
+  },
+  {
+    "path": "userspace/radio/sms_service.h",
+    "status": "VERIFIED",
+    "sha256": "6c6ccf697873d9ddda09c1468d089c7dd3221d8d8a6f566039721f9bb7cdfbf7",
+    "origin": "tools/s10plus/s5000ap-05/src/sms_service.h"
+  },
+  {
+    "path": "userspace/radio/sms_store.c",
+    "status": "VERIFIED",
+    "sha256": "dfbcb575168cf9b43e798df4b55f22aa6a77b92d12d383b575f44606ee915038",
+    "origin": "tools/s10plus/s5000ap-05/src/sms_store.c"
+  },
+  {
+    "path": "userspace/radio/sms_store.h",
+    "status": "VERIFIED",
+    "sha256": "9627d7dcf3d5133a4b4a5d0cc6d798fcf66909b0eb827051d5842d8a10ca8355",
+    "origin": "tools/s10plus/s5000ap-05/src/sms_store.h"
+  },
+  {
+    "path": "userspace/radio/socket_compat.c",
+    "status": "VERIFIED",
+    "sha256": "698de52b1303a351a71894791a207f2f3683223c39a4731d1a069233f8b0a7cf",
+    "origin": "tools/s10plus/s5000ap-05/src/socket_compat.c"
+  },
+  {
+    "path": "userspace/transport/sipc5_fmt.c",
+    "status": "VERIFIED",
+    "sha256": "38ce7eddc7ac06f6146989d579eb87749cfdd9919d9332e511be0e33a08cc10a",
+    "origin": "tools/s10plus/s5000ap-05/src/sipc5_fmt.c"
+  },
+  {
+    "path": "userspace/transport/sipc5_fmt.h",
+    "status": "VERIFIED",
+    "sha256": "e5b56bf3d9fc23709a09e7661bc9e2c6ef4b0345ddb6d2866d63e2079952f80a",
+    "origin": "tools/s10plus/s5000ap-05/src/sipc5_fmt.h"
+  },
+  {
+    "path": "userspace/transport/sipc5_proto_table.h",
+    "status": "VERIFIED",
+    "sha256": "cdeecc9963b9352642fb5507b4e0afa3a5dee9bbb7efa153d3a123e3c23bd9ab",
+    "origin": "tools/s10plus/s5000ap-05/src/sipc5_proto_table.h"
+  },
+  {
+    "path": "userspace/transport/transport.c",
+    "status": "VERIFIED",
+    "sha256": "78c33255574b1b91ec678312c73965c7e7437be5a4f0ab947ea0327d86c80ccf",
+    "origin": "tools/s10plus/s5000ap-05/src/transport.c"
+  },
+  {
+    "path": "userspace/transport/transport.h",
+    "status": "VERIFIED",
+    "sha256": "b2fc63075caa66e3b9a52020de72ab0c23ef257ea6d933a603f9f42b5c490d1f",
+    "origin": "tools/s10plus/s5000ap-05/src/transport.h"
+  },
+  {
+    "path": "userspace/ims/iil_auth.c",
+    "status": "VERIFIED",
+    "sha256": "eae06163e131073fb16d6fc4ffb5faee772e873a7289748a4160fb41b01a5586",
+    "origin": "tools/s10plus/s5000ap-05/src/iil_auth.c"
+  },
+  {
+    "path": "userspace/ims/iil_auth.h",
+    "status": "VERIFIED",
+    "sha256": "70db86e8d6abcbf3a2d4df120cd33bbc5192a25db9eeee2562b2ad8570d763f1",
+    "origin": "tools/s10plus/s5000ap-05/src/iil_auth.h"
+  },
+  {
+    "path": "userspace/ims/iil_pdn.c",
+    "status": "VERIFIED",
+    "sha256": "19ee68762841b118511f7c8aeaa9e7ef61d74ad4b24c3185fd9124eb3dbaa3e5",
+    "origin": "tools/s10plus/s5000ap-05/src/iil_pdn.c"
+  },
+  {
+    "path": "userspace/ims/iil_pdn.h",
+    "status": "VERIFIED",
+    "sha256": "49f2982c794b76f4f29e5b174a54480f8bca0252fc0128846d4d3148c5afa493",
+    "origin": "tools/s10plus/s5000ap-05/src/iil_pdn.h"
+  },
+  {
+    "path": "userspace/ims/ims_dialog.c",
+    "status": "VERIFIED",
+    "sha256": "d7683cec7022a8c0f6c4cd7d63ac6331f58c9830e2eb0afe452aa60ad732a7ba",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_dialog.c"
+  },
+  {
+    "path": "userspace/ims/ims_dialog.h",
+    "status": "VERIFIED",
+    "sha256": "3147a366309dd40bcd768441076810ab41f51c04c9df0e58c1bf90b83d2b80be",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_dialog.h"
+  },
+  {
+    "path": "userspace/ims/ims_dialog_internal.h",
+    "status": "VERIFIED",
+    "sha256": "7540fa17da6eab914b159a182935f9fd82eecf130084ca52e0e229db0d71053d",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_dialog_internal.h"
+  },
+  {
+    "path": "userspace/ims/ims_iil.c",
+    "status": "VERIFIED",
+    "sha256": "625b3b4a444a29d0052a8ced7fd446e5f2299b82a4b0f8c86bcbe7aded1dd783",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_iil.c"
+  },
+  {
+    "path": "userspace/ims/ims_iil.h",
+    "status": "VERIFIED",
+    "sha256": "f52bb927123d2e10697db10b15d290d80551609ac0cb0c7bedb3bdb2e830c844",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_iil.h"
+  },
+  {
+    "path": "userspace/ims/ims_iil_rx.c",
+    "status": "VERIFIED",
+    "sha256": "1c651a4f49f49f827674cd1ef6c475bd4f7c53e77dd8451fa3eebecc5bf245ec",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_iil_rx.c"
+  },
+  {
+    "path": "userspace/ims/ims_iil_rx.h",
+    "status": "VERIFIED",
+    "sha256": "12ef9911a6e4e9c432bf829111896f15feb0d9551c9b3343f58ebd06116237a5",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_iil_rx.h"
+  },
+  {
+    "path": "userspace/ims/ims_init.c",
+    "status": "VERIFIED",
+    "sha256": "cc36ce0058a55d192d0d6565244ff44f3e7d0ea611b631d1eaa450c507eb8084",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_init.c"
+  },
+  {
+    "path": "userspace/ims/ims_init.h",
+    "status": "VERIFIED",
+    "sha256": "8323986c57f7a25871e0d2b1ba0026825f3cdcc2929709e64898222badb33b93",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_init.h"
+  },
+  {
+    "path": "userspace/ims/ims_msisdn.c",
+    "status": "VERIFIED",
+    "sha256": "e143ece39f6cd879b65ac9c50f77b11baa6cf3cb8c43bf6e8a19c56f012bd9e3",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_msisdn.c"
+  },
+  {
+    "path": "userspace/ims/ims_msisdn.h",
+    "status": "VERIFIED",
+    "sha256": "2282970a0a43d06fa4a2e3ff41500f60328d34c3ce8aedfeb84cdca8ecaa777f",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_msisdn.h"
+  },
+  {
+    "path": "userspace/ims/ims_pdn.c",
+    "status": "VERIFIED",
+    "sha256": "247da1e25f0c528b031db4f89829235699212f3db3c2d05087ae6502aa11a7bc",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_pdn.c"
+  },
+  {
+    "path": "userspace/ims/ims_pdn.h",
+    "status": "VERIFIED",
+    "sha256": "873a97c1e7c0a1fddccef0bc35ffb2583f1a839c264bb61d8bd2ca45f9c6d77a",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_pdn.h"
+  },
+  {
+    "path": "userspace/ims/ims_sdm.c",
+    "status": "VERIFIED",
+    "sha256": "0351d257e8b79486ce2e26a470398051a4ddaf3a9fc1145982a17cddd18cca34",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_sdm.c"
+  },
+  {
+    "path": "userspace/ims/ims_sdm.h",
+    "status": "VERIFIED",
+    "sha256": "c15daa388015f11ff3a9697ce83a1c23e15444b97590ea144aa387780f4e232a",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_sdm.h"
+  },
+  {
+    "path": "userspace/ims/ims_security.c",
+    "status": "VERIFIED",
+    "sha256": "f62e9bf216466e6b2b6761aed307fa91445adb7832db353df8880f3ed5f08f1a",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_security.c"
+  },
+  {
+    "path": "userspace/ims/ims_security.h",
+    "status": "VERIFIED",
+    "sha256": "3b7469dbc829b9c851c38dfe267d803135368f495b28581ff9c96476905a6f2f",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_security.h"
+  },
+  {
+    "path": "userspace/ims/ims_service.c",
+    "status": "VERIFIED",
+    "sha256": "7d0417be1bf0c15e16bb5222b3b2e4a9b0d65a00647c46c1484487b50cfbf856",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_service.c"
+  },
+  {
+    "path": "userspace/ims/ims_service.h",
+    "status": "VERIFIED",
+    "sha256": "e9711d3a0c8ae1defd779d3e043329f840d681e8cca9a86c778e775307704cc3",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_service.h"
+  },
+  {
+    "path": "userspace/ims/ims_sip.c",
+    "status": "VERIFIED",
+    "sha256": "c613c0f1623d0f0bfa8bda7c8ba354cee2388efab7177fe9615e1b2f374f61a4",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_sip.c"
+  },
+  {
+    "path": "userspace/ims/ims_sip.h",
+    "status": "VERIFIED",
+    "sha256": "7e1027f85f4fce6bca4dd4fb34ce56bbea5538091b2853e955edce90c7fb3640",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_sip.h"
+  },
+  {
+    "path": "userspace/ims/ims_sip_tr.c",
+    "status": "VERIFIED",
+    "sha256": "5442b07610a0db19b1cf7aaf4ad52fa3ab75507ef9e368863c16b7ad55b17f73",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_sip_tr.c"
+  },
+  {
+    "path": "userspace/ims/ims_sip_tr.h",
+    "status": "VERIFIED",
+    "sha256": "97976744207bc05fd65979cdd0f94897a59bd8c0ab08ba597fff7710904f1c42",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_sip_tr.h"
+  },
+  {
+    "path": "userspace/ims/ims_sms.c",
+    "status": "VERIFIED",
+    "sha256": "3a0d8ee5630bc8d0e32bd3e337eb760c87a28b52c417ce3689a78be4aaebe09f",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_sms.c"
+  },
+  {
+    "path": "userspace/ims/ims_sms.h",
+    "status": "VERIFIED",
+    "sha256": "c2c74200622a5da8b401fcec4614a884045e503171d2d4499bfb51cafc29e02b",
+    "origin": "tools/s10plus/s5000ap-05/src/ims_sms.h"
+  },
+  {
+    "path": "userspace/media/amr_codec.c",
+    "status": "VERIFIED",
+    "sha256": "e13a4c2aaac64c5520b8f6de5e85c3d7065db5ef2ad0cad1412e9ded554b4f19",
+    "origin": "tools/s10plus/s5000ap-05/src/amr_codec.c"
+  },
+  {
+    "path": "userspace/media/amr_codec.h",
+    "status": "VERIFIED",
+    "sha256": "ffb86d0c7eb5439305e05f0571dc9b6c9f116d2a57d876cf425f64fe9097536c",
+    "origin": "tools/s10plus/s5000ap-05/src/amr_codec.h"
+  },
+  {
+    "path": "userspace/media/audio_call.c",
+    "status": "VERIFIED",
+    "sha256": "53381a732172cfacb1e8729181751319d63e0fe1951e78ac912cd1fa54ad3d03",
+    "origin": "tools/s10plus/s5000ap-05/src/audio_call.c"
+  },
+  {
+    "path": "userspace/media/audio_call.h",
+    "status": "VERIFIED",
+    "sha256": "bf226ea79e8ea11d87f3cce08892bcb5b599eb2bc90d558e175a6c17d9569456",
+    "origin": "tools/s10plus/s5000ap-05/src/audio_call.h"
+  },
+  {
+    "path": "userspace/media/call_manager.c",
+    "status": "VERIFIED",
+    "sha256": "f35624ca58e2cf37bb1fea334c32e8e4f11be6e960f22418841f6fe835979855",
+    "origin": "tools/s10plus/s5000ap-05/src/call_manager.c"
+  },
+  {
+    "path": "userspace/media/call_manager.h",
+    "status": "VERIFIED",
+    "sha256": "38ab40a3f53c6b9b5be2046bca0b4640f8e42bffe130abf32c203f1e259df37d",
+    "origin": "tools/s10plus/s5000ap-05/src/call_manager.h"
+  },
+  {
+    "path": "userspace/media/rtp_media.c",
+    "status": "VERIFIED",
+    "sha256": "077d92866893450cf2b28056099f81d8dafacfeb357f871ca4e41450dba9e3da",
+    "origin": "tools/s10plus/s5000ap-05/src/rtp_media.c"
+  },
+  {
+    "path": "userspace/media/rtp_media.h",
+    "status": "VERIFIED",
+    "sha256": "1307bd3308ade4f49525c04edef078ec2130b9a1ae352fd893d20b53a8fe7749",
+    "origin": "tools/s10plus/s5000ap-05/src/rtp_media.h"
+  },
+  {
+    "path": "userspace/media/sdp.c",
+    "status": "VERIFIED",
+    "sha256": "23b5f974d9dae87000da2c27d42886c0ff710d6f68208688194822ad01a84b46",
+    "origin": "tools/s10plus/s5000ap-05/src/sdp.c"
+  },
+  {
+    "path": "userspace/media/sdp.h",
+    "status": "VERIFIED",
+    "sha256": "762bf0bad210ac3579efc2512566373b33479bf0deecc78ab832dab7816aec1d",
+    "origin": "tools/s10plus/s5000ap-05/src/sdp.h"
+  }
+]

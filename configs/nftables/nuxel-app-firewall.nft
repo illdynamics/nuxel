@@ -42,6 +42,22 @@ table inet nuxel_app_firewall {
         iif lo accept
         iifname "zt*" ip daddr 10.11.12.99 tcp dport { 22, 3389, 5900 } accept
         iifname "usb0" ip saddr 10.100.10.0/24 ip daddr 10.100.10.1 tcp dport 2022 accept
+        # Hotspot clients (10.42.0.0/24) may reach the broker's 2022 listener
+        # and SSH: the broker is what lets a saved client auto-reconnect to
+        # the AP without a captive portal (see nuxel-hotspot.py header).
+        iifname "wlan1" ip saddr 10.42.0.0/24 tcp dport { 2022, 22 } accept
+        iifname "wlan1" udp dport { 53, 67 } accept
+        # -------------------------------------------------------- VoLTE / IMS --
+        # The IMS PDN (rmnet1, APN ims.*) is a DEDICATED, carrier-provisioned
+        # bearer for VoLTE/VoWiFi SIP signaling and RTP media.  Its inbound UDP
+        # must be admitted or IMS registration loops forever (no 200 OK ->
+        # "LTE denied") and no call or SMS-over-IMS can reach the phone.  ESP
+        # is decapsulated by xfrm BEFORE this hook, so what arrives here is the
+        # inner SIP (UDP 5070/5071, and the P-CSCF's ephemeral media ports).
+        # rmnet1 is NOT the internet bearer (rmnet0 is), so this does not widen
+        # general app access - it only restores the cellular voice path.
+        iifname "rmnet1" udp dport { 5070, 5071 } accept
+        iifname "rmnet1" udp dport 1024-65535 accept
         udp dport 9993 accept
 
         # Rate-limited ICMP: enough for path-MTU discovery and liveness, not

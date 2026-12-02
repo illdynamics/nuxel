@@ -1,0 +1,52 @@
+/* Only explicit transport/call actions. Never hide the lock or raise an app. */
+(function () {
+  'use strict';
+  const root = document.getElementById('lockscreen-controls');
+  if (!root) return;
+  let busy = false, callId = null;
+  const el = id => document.getElementById('lockscreen-' + id);
+  const visible = () => {
+    const lock = document.getElementById('lockscreen');
+    return lock && !lock.hidden && getComputedStyle(lock).display !== 'none';
+  };
+  async function rpc(verb, params) {
+    if (!window.bridge) return { success: false };
+    return window.bridge.call('lock-controls', verb, params || {});
+  }
+  async function refresh() {
+    if (busy || !visible()) return;
+    busy = true;
+    try {
+      const s = await rpc('status');
+      if (!s || !s.success) { root.hidden = true; return; }
+      const calls = s.calls || [], call = calls[0];
+      callId = call ? call.id : null;
+      el('amp').hidden = !['Playing', 'Paused'].includes(s.playback);
+      el('play').disabled = !!call || s.playback === 'Playing';
+      el('pause').disabled = s.playback !== 'Playing';
+      el('call').hidden = !call;
+      el('answer').hidden = !call || !['incoming', 'ringing'].includes(call.state);
+      el('call-state').textContent = call ? 'Call · ' + call.state : '';
+      root.hidden = el('amp').hidden && el('call').hidden;
+    } catch (_) { root.hidden = true; }
+    finally { busy = false; }
+  }
+  ['pointerdown', 'pointerup', 'touchstart', 'touchend'].forEach(type =>
+    root.addEventListener(type, ev => ev.stopPropagation()));
+  ['play', 'pause', 'answer', 'hangup'].forEach(verb => {
+    el(verb).addEventListener('click', async ev => {
+      ev.stopPropagation();
+      if (!ev.isTrusted || busy) return;
+      busy = true;
+      try {
+        const r = await rpc(verb, { call_id: callId });
+        el('control-error').textContent = r && r.success ? '' : 'Control unavailable. Try again.';
+      } catch (_) { el('control-error').textContent = 'Control unavailable.'; }
+      finally { busy = false; refresh(); }
+    });
+  });
+  new MutationObserver(refresh).observe(document.getElementById('lockscreen'),
+    { attributes: true, attributeFilter: ['hidden', 'class'] });
+  setInterval(refresh, 2000);
+  refresh();
+})();

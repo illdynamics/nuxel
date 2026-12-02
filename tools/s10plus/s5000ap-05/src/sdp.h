@@ -41,6 +41,7 @@ struct sdp_session {
     char     media_type[8];     /* "audio" */
     uint16_t media_port;
     char     media_proto[32];   /* "RTP/AVP" */
+    uint16_t rtcp_port;         /* a=rtcp:<port> (0 when absent) */
     enum sdp_dir dir;
     unsigned ptime;             /* 0 when absent */
     unsigned maxptime;

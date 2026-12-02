@@ -13,8 +13,6 @@
 #define _GNU_SOURCE
 #include <cairo/cairo.h>
 #include <pango/pangocairo.h>
-#include "wlr-layer-shell-unstable-v1-client-protocol.h"
-
 #include <errno.h>
 #include <math.h>
 #include <stdarg.h>
@@ -58,11 +56,6 @@
 #define LOCATION_POLICY "/var/lib/nuxel/permissions/location-policy.json"
 #define FT_BIN "/usr/lib/nuxel/nuxel-foreign-toplevel"
 #define HOST_FIFO "/run/nuxel-pwa-host.cmd"
-/* Home's own DOM status bar owns the top strip whenever the Home/PWA surface
- * is the foreground window.  The native adapter must NEVER paint at the same
- * time: doing so produced the owner's "old second top bar" with duplicated /
- * stale glyphs over fullscreen apps.  The lock watcher's foreground document
- * (written every <=2 s) says native=0 while the Home/PWA surface is in front. */
 
 static struct wl_display *display;
 static struct wl_registry *registry;
@@ -74,15 +67,6 @@ static struct wl_seat *seat;
 static struct wl_touch *touch;
 static struct wl_surface *surface;
 static struct zwlr_layer_surface_v1 *layer_surface;
-/* One persistent surface with a null-backend layer surface attached.  It paints
- * nothing (the renderer is the shared wl_shm surface below) but it keeps an
- * overlay layer mapped with a bounded input region, so the compositor keeps
- * clipping / insetting native fullscreen apps below the bar height and the
- * downward swipe over the bar reaches THIS process instead of the app. */
-static struct wl_surface *bar_keepalive_surface;
-static struct zwlr_layer_surface_v1 *bar_keepalive_layer;
-static int keepalive_h = -1;
-static struct wl_buffer *bar_keepalive_buffer;
 static int32_t width = 360, height = BAR_HEIGHT, scale = 2;
 static int configured = 0;
 static int bar_level = 0;        /* 0 strip, 1 standard, 2 expanded, 3 extended */
@@ -218,14 +202,25 @@ static int session_locked(void) {
  * activated and show the overlay only when it is a non-Home app.  The helper
  * is the same trusted foreign-toplevel tool used by Back/Home; it is a short
  * bounded child, not a poller inside the render path. */
+/* The launcher is a WebKitGTK toplevel whose app_id is the host process name
+ * and whose title is the loaded page ("Nuxel", "Nuxel Home").  Treating the
+ * launcher as an ordinary native app made this overlay bar (a DIFFERENT bar
+ * from the desktop/Home bar) map over Home and inside the launcher's own
+ * pages.  One bar: the launcher's DOM bar. */
+static int is_launcher_id(const char *id) {
+  if (!id || !*id) return 0;
+  if (!strcmp(id, "nuxel-pwa-host") || !strcmp(id, "Nuxel") ||
+      !strcmp(id, "nuxel-home"))
+    return 1;
+  return 0;
+}
+
 static int foreground_from_watcher(char *app_id, size_t app_n) {
   struct stat st;
   if (stat(FG_STATE, &st) != 0) return -1;
   /* The lock watcher rewrites this at least every 2 s while running.  A stale
-   * file (session restarted, watcher died, window closed without a final
-   * write) must NEVER pin the bar over Home: it would draw a second top bar
-   * over a screen that has no native window.  Two seconds = one missed write. */
-  if (time(NULL) - st.st_mtime > 2) return -1;
+     file must not pin chrome over Home. */
+  if (time(NULL) - st.st_mtime > 3) return -1;
   char b[512];
   if (!read_text(FG_STATE, b, sizeof b)) return -1;
   if (!strstr(b, "locked=0")) return -1;
@@ -236,7 +231,8 @@ static int foreground_from_watcher(char *app_id, size_t app_n) {
   size_t i = 0;
   while (*p && *p != '\n' && *p != ' ' && i + 1 < app_n) app_id[i++] = *p++;
   app_id[i] = 0;
-  return *app_id ? 1 : -1;
+  if (!*app_id || is_launcher_id(app_id)) return -1;
+  return 1;
 }
 
 static int native_foreground(char *app_id, size_t app_n) {
@@ -254,6 +250,7 @@ static int native_foreground(char *app_id, size_t app_n) {
     if (!strstr(line, " act=1 ")) continue;
     if (strstr(line, "app_id=nuxel-pwa-host")) continue;
     if (strstr(line, "title=Nuxel")) continue;
+    if (strstr(line, "title=Nuxel Home")) continue;
     if (app_id && app_n) {
       const char *a = strstr(line, "app_id=");
       if (a) {
@@ -286,93 +283,27 @@ static int wifi_up(void) {
   return 0;
 }
 
-/* The Home DOM bar is the canonical top bar.  "active" in the launcher's
- * foreground document means the Home/PWA surface owns the screen: the native
- * adapter stays hidden then.  Missing/unreadable document = not visible, so
- * the native bar still covers a launcher that cannot answer. */
-static int home_bar_visible(void) {
-  /* Home publishes its own visibility in the canonical model on every
-   * navigation/lock change.  That is the primary truth; the foreground
-   * document (native=0) is the fallback for a launcher that cannot answer. */
-  char v[32];
-  if (model_get("home_bar_visible", v, sizeof v))
-    return !strcmp(v, "true");
-  if (model_get("locked", v, sizeof v) && !strcmp(v, "true")) return 1;
-  /* A model with a cellular state but no home_bar_visible key predates this
-   * contract (stale cached bundle).  Deriving "Home visible" from it would
-   * blank the bar over a native app, so the foreground document decides. */
-  if (model_get("mobile", v, sizeof v)) { /* fall through to FG_STATE */ }
-  char b[512];
-  if (!read_text("/run/nuxel/foreground.state", b, sizeof b)) return 0;
-  return strstr(b, "native=0") != NULL;
-}
-
-/* Measured 0..100 of the connected AP, published by Home from NetworkManager
- * (AP Strength) in statusbar-model.json.  Used only when a sample exists; a
- * connected AP with no measurement stays "" (unknown), never a fabricated
- * full-strength icon. */
-static int model_wifi_signal_cached(void) {
-  char v[64];
-  if (!model_get("wifi_signal", v, sizeof v)) return -1;
-  char *end = NULL;
-  long n = strtol(v, &end, 10);
-  if (end == v || n < 0 || n > 100) return -1;
-  return (int)n;
-}
-
-/* Last measured AP strength from the authoritative backend (NetworkManager
- * AccessPoint.Strength) for the active Wi-Fi device.  Read-only property
- * queries; no scan, no register access.  Cached for 10 s so the glyph is
- * stable and the D-Bus cost is negligible.  Returns -1 when no measurement
- * exists. */
-static int nm_wifi_strength(void) {
-  static int cached = -1;
-  static int64_t cached_at = 0;
-  int64_t now = now_ms();
-  if (cached_at && now - cached_at < 10000) return cached;
-  cached_at = now;
-  cached = -1;
-  FILE *p = popen(
-      "for d in /sys/class/net/wlan0/wireless; do "
-      "  ifc=wlan0; "
-      "  [ \"$(cat /sys/class/net/$ifc/operstate 2>/dev/null)\" = up ] || continue; "
-      "  ap=$(busctl --system get-property org.freedesktop.NetworkManager "
-      "      /org/freedesktop/NetworkManager/Devices/2 "
-      "      org.freedesktop.NetworkManager.Device.Wireless ActiveAccessPoint 2>/dev/null "
-      "      | grep -oE '/org/freedesktop/NetworkManager/AccessPoint/[0-9]+'); "
-      "  [ -n \"$ap\" ] || continue; "
-      "  busctl --system get-property org.freedesktop.NetworkManager $ap "
-      "      org.freedesktop.NetworkManager.AccessPoint Strength 2>/dev/null; "
-      "done 2>/dev/null", "r");
-  if (!p) return cached;
+/* Link quality in three coarse steps for the Wi-Fi arc meter.  The driver
+ * exports the station RSSI in dBm via nl80211 (`iw dev wlan0 link`); on this
+ * image it is only readable through the helper, so this is called at most
+ * once per render (1 Hz render loop) and never per-pixel.  A missing/unreadable
+ * value is the weak step, not a false "strong". */
+static int wifi_link_quality(void) {
+  FILE *p = popen("/usr/sbin/iw dev wlan0 link 2>/dev/null", "r");
+  if (!p) return 1;
   char line[256];
+  int quality = 1;
   while (fgets(line, sizeof line, p)) {
-    char *sp = strrchr(line, ' ');
-    const char *num = sp ? sp + 1 : line;
-    char *end = NULL;
-    long n = strtol(num, &end, 10);
-    if (end != num && n >= 0 && n <= 100) { cached = (int)n; break; }
+    const char *q = strstr(line, "signal:");
+    if (!q) continue;
+    int dbm = atoi(q + 7);
+    /* 1..4 quality steps for the four-arc meter (owner asks the arc COUNT to
+     * represent signal quality): -50 or better = 4, -60 = 3, -72 = 2, else 1. */
+    quality = dbm >= -50 ? 4 : dbm >= -60 ? 3 : dbm >= -72 ? 2 : 1;
+    break;
   }
   pclose(p);
-  return cached;
-}
-
-/* The authoritative canonical model written by the Home status bar.  The
- * native adapter displays the SAME values instead of re-deriving (and
- * disagreeing with) Home's measured signal quality / mobile registration. */
-static int model_truthy(const char *key) {
-  char v[64];
-  if (!model_get(key, v, sizeof v)) return 0;
-  return !strcmp(v, "true");
-}
-static int model_number(const char *key, int *out) {
-  char v[64];
-  if (!model_get(key, v, sizeof v)) return 0;
-  char *end = NULL;
-  long n = strtol(v, &end, 10);
-  if (end == v) return 0;
-  *out = (int)n;
-  return 1;
+  return quality;
 }
 
 static int battery_level(void) {
@@ -409,116 +340,111 @@ static int location_enabled(void) {
   return strncmp(p, "true", 4) == 0;
 }
 
-/* Four ascending bars - the SAME glyph geometry as the Home DOM bar's
- * .signal-bars (4px / 7px / 10px / 13px).  ``level`` is 0..4 filled bars; -1
- * means unknown (empty outlines only, never full bars). */
-static void draw_signal(cairo_t *cr, double x, double cy, int level, int green) {
-  const double heights[4] = {4, 7, 10, 13};
-  const double base = cy + 6.0;
-  for (int i = 0; i < 4; i++) {
-    double h = heights[i];
-    cairo_rectangle(cr, x + i * 5.0, base - h, 3.0, h);
-    if (level > i) {
-      if (green) cairo_set_source_rgba(cr, 116.0 / 255.0, 230.0 / 255.0, 160.0 / 255.0, 1.0);
-      else       cairo_set_source_rgba(cr, 0.93, 0.97, 1.0, 0.92);
-      cairo_fill(cr);
-    } else {
-      cairo_set_source_rgba(cr, 0.93, 0.97, 1.0, 0.30);
-      cairo_fill(cr);
-    }
-  }
+/* ---- status-bar link glyphs (PWNAGE-110001) --------------------------------
+ *
+ * Restored to the pre-regression geometry: the Wi-Fi meter is the familiar
+ * three nested ARCS + dot fan (not the rotated single-border "quarter circle"
+ * that the previous change produced), and cellular is a four-bar meter.
+ *
+ * Owner contract:
+ *   not connected / off / unavailable -> WHITE glyph + RED diagonal cross
+ *   connected                          -> GREEN glyph, no cross
+ *   connection quality                 -> number of green arcs/bars/steps
+ *
+ * A quality step lights ONE more element green; elements above the current
+ * step stay white, so every state is readable on its own.  The glyph is drawn
+ * with plain Cairo paths, so it cannot disappear when an asset is missing or
+ * when font/Pango metrics differ.
+ */
+#define NUXEL_GREEN_R 0.49
+#define NUXEL_GREEN_G 0.89
+#define NUXEL_GREEN_B 0.60
+#define NUXEL_FG_R    1.0
+#define NUXEL_FG_G    1.0
+#define NUXEL_FG_B    1.0
+
+static void set_green(cairo_t *cr, double alpha) {
+  cairo_set_source_rgba(cr, NUXEL_GREEN_R, NUXEL_GREEN_G, NUXEL_GREEN_B, alpha);
 }
 
-/* Wi-Fi: the filled pack glyph when disconnected/connecting, four ascending
- * arcs from the REAL measured strength when connected - matches
- * status-bar.css .wifi-icon.wifi-arcs so the native and Home bars agree.
- * arcs: 0 disconnected, 1..4 connected strength, -1 unknown-but-connected. */
-static void draw_wifi(cairo_t *cr, double cx, double cy, int arcs) {
-  cairo_set_line_width(cr, 1.9);
+static void set_white(cairo_t *cr, double alpha) {
+  cairo_set_source_rgba(cr, NUXEL_FG_R, NUXEL_FG_G, NUXEL_FG_B, alpha);
+}
+
+/* Red diagonal cross over a glyph: "no link".  Sized to the 16 px icon box. */
+static void draw_nolink_cross(cairo_t *cr, double cx, double cy) {
+  cairo_save(cr);
+  cairo_set_source_rgba(cr, 1.0, 0.30, 0.30, 1.0);
+  cairo_set_line_width(cr, 2.2);
   cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-  if (arcs <= 0) {
-    if (arcs == 0) {
-      /* Enabled but disconnected: the familiar Wi-Fi wedge in a muted tone.
-       * A connected radio NEVER renders this glyph. */
-      cairo_set_source_rgba(cr, 0.78, 0.85, 0.94, 0.62);
-      cairo_arc(cr, cx, cy + 4.0, 7.6, M_PI * 1.16, M_PI * 1.84);
-      cairo_stroke(cr);
-      cairo_arc(cr, cx, cy + 4.0, 4.3, M_PI * 1.16, M_PI * 1.84);
-      cairo_stroke(cr);
-      cairo_arc(cr, cx, cy + 3.2, 1.7, 0, 2 * M_PI);
-      cairo_fill(cr);
-      return;
-    }
-    arcs = 1;   /* connected but the quality measurement is unavailable */
-  }
-  if (arcs > 4) arcs = 4;
-  /* Four nested TOP arcs (the wifi fan) with the number of bright arcs
-   * carrying the measured signal quality.  The origin is at the BOTTOM of the
-   * glyph so radii fit the 16 px cell (owner report: the old radii up to 11.2
-   * anchored at cy+5 rendered as bottom arcs / a bowl and read as a second
-   * signal-bar icon, disagreeing with the Home DOM arcs). */
-  const double radii[4] = {3.4, 5.6, 7.8, 10.0};
-  const double arc_cy = cy + 4.0;
-  for (int i = 3; i >= 0; i--) {
-    int lit = i < arcs;
-    if (lit) cairo_set_line_width(cr, 2.0);
-    else     cairo_set_line_width(cr, 1.5);
-    if (lit) cairo_set_source_rgba(cr, 116.0 / 255.0, 230.0 / 255.0, 160.0 / 255.0, 1.0);
-    else     cairo_set_source_rgba(cr, 0.93, 0.97, 1.0, 0.28);
-    cairo_arc(cr, cx, arc_cy, radii[i], M_PI * 1.22, M_PI * 1.78);
-    cairo_stroke(cr);
-  }
-  cairo_set_source_rgba(cr, 116.0 / 255.0, 230.0 / 255.0, 160.0 / 255.0, 1.0);
-  cairo_arc(cr, cx, arc_cy, 1.5, 0, 2 * M_PI);
-  cairo_fill(cr);
+  cairo_move_to(cr, cx - 7.2, cy + 7.2);
+  cairo_line_to(cr, cx + 7.2, cy - 7.2);
+  cairo_stroke(cr);
+  cairo_restore(cr);
 }
 
-/* Live native call state: a compact pill left of the clock text's right edge is
- * not possible (clock is left-anchored), so it is centred-right of the clock
- * in the free middle of the strip.  Connected = green, ringing = amber,
- * setup = blue, hold = neutral.  Duration comes from the call manager. */
-static void draw_call_badge(cairo_t *cr, double x, double cy, const char *state,
-                            int duration_s) {
-  if (!state || !*state || !strcmp(state, "idle")) return;
-  const char *label = "Calling";
-  double r = 0.38, g = 0.65, b = 1.0;
-  if (!strcmp(state, "dialing") || !strcmp(state, "outgoing")) label = "Dialing";
-  else if (!strcmp(state, "proceeding")) label = "Calling";
-  else if (!strcmp(state, "connecting")) label = "Connecting";
-  else if (!strcmp(state, "ringing")) { label = "Ringing"; r = 1.0; g = 0.82; b = 0.40; }
-  else if (!strcmp(state, "incoming")) { label = "Incoming"; r = 1.0; g = 0.82; b = 0.40; }
-  else if (!strcmp(state, "active")) { label = "Connected"; r = 0.45; g = 0.90; b = 0.60; }
-  else if (!strcmp(state, "held")) { label = "On hold"; r = 0.78; g = 0.84; b = 0.91; }
-  else return;
-  char text[64];
-  if ((!strcmp(state, "active") || !strcmp(state, "held")) && duration_s > 0) {
-    if (duration_s >= 3600)
-      snprintf(text, sizeof text, "%s %d:%02d:%02d", label, duration_s / 3600,
-               (duration_s / 60) % 60, duration_s % 60);
-    else
-      snprintf(text, sizeof text, "%s %d:%02d", label, duration_s / 60, duration_s % 60);
-  } else {
-    snprintf(text, sizeof text, "%s", label);
-  }
-  PangoLayout *l = pango_cairo_create_layout(cr);
-  PangoFontDescription *d = pango_font_description_from_string("Nuxel Sans 11");
-  pango_font_description_set_weight(d, PANGO_WEIGHT_SEMIBOLD);
-  pango_layout_set_font_description(l, d);
-  pango_layout_set_text(l, text, -1);
-  int tw = 0, th = 0;
-  pango_layout_get_pixel_size(l, &tw, &th);
-  double pad = 6.0, h = 16.0;
-  cairo_set_source_rgba(cr, r, g, b, 0.16);
-  cairo_rectangle(cr, x, cy - h / 2.0, tw + pad * 2, h);
-  cairo_fill(cr);
-  cairo_set_source_rgba(cr, r, g, b, 0.95);
-  cairo_set_line_width(cr, 1.0);
-  cairo_rectangle(cr, x + 0.5, cy - h / 2.0 + 0.5, tw + pad * 2 - 1.0, h - 1.0);
+/* One upward-opening arc centred on (cx, base) with the given radius. */
+static void arc_fan(cairo_t *cr, double cx, double base, double radius) {
+  cairo_arc(cr, cx, base, radius, M_PI * 1.20, M_PI * 1.80);
   cairo_stroke(cr);
-  cairo_move_to(cr, x + pad, cy - th / 2.0);
-  pango_cairo_show_layout(cr, l);
-  pango_font_description_free(d);
-  g_object_unref(l);
+}
+
+/* Wi-Fi: three arcs + dot, FOUR quality states (same model as the cellular
+ * 1..4 bars; tel09):
+ * up == 0 / state 1 -> white glyph + red cross (disconnected / radio off)
+ * state 1 -> green dot only, all arcs white
+ * state 2 -> green dot + inner arc
+ * state 3 -> green dot + inner + middle arcs
+ * state 4 -> green dot + all three arcs (full)
+ * A connected-but-unknown quality is drawn as state 1 (weakest), never as a
+ * false full fan.                                                           */
+static void draw_wifi(cairo_t *cr, double cx, double cy, int up, int quality) {
+  int steps = 0;
+  if (up) {
+    steps = quality < 1 ? 1 : (quality > 4 ? 4 : quality);
+  }
+  const double base_y = cy + 5.2;   /* the dot sits near the bottom */
+  /* Four nested arcs (owner contract: number of GREEN arcs == quality).  The
+   * outermost arc lights at level 4, the innermost at level 1, plus the dot
+   * which is always green on a link. */
+  const double radii[4] = { 8.0, 6.3, 4.6, 2.9 };
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  for (int i = 0; i < 4; i++) {
+    /* i == 0 is the outermost arc; it lights only at the top step.
+     * State 1 = dot only, state 2 lights the innermost arc, ... state 4 the
+     * outermost.  (steps - 1) arcs are green. */
+    int lit = up && steps >= (i + 2);
+    cairo_set_line_width(cr, i == 0 ? 2.0 : (i == 1 ? 1.85 : (i == 2 ? 1.7 : 1.55)));
+    if (lit) set_green(cr, 1.0);
+    else     set_white(cr, up ? 0.80 : 1.0);
+    arc_fan(cr, cx, base_y, radii[i]);
+  }
+  /* Dot is the innermost element: green whenever there is a link. */
+  if (up) set_green(cr, 1.0);
+  else    set_white(cr, 1.0);
+  cairo_arc(cr, cx, base_y - 0.4, 1.35, 0, 2 * M_PI);
+  cairo_fill(cr);
+  if (!up) draw_nolink_cross(cr, cx, cy);
+}
+
+/* Cellular: four ascending bars.
+ * registered == 0 -> white bars + red cross
+ * registered == 1 -> `level` bars green (1..4); the rest stay white         */
+static void draw_cellular(cairo_t *cr, double cx, double cy, int registered, int level) {
+  const double slot = 4.3;                 /* bar pitch */
+  const double x0 = cx - (slot * 4.0 - 1.1) / 2.0;
+  const double base = cy + 6.2;
+  if (level < 1) level = 1;
+  if (level > 4) level = 4;
+  for (int i = 0; i < 4; i++) {
+    double h = 4.0 + i * 3.0;
+    int lit = registered && i < level;
+    if (lit) set_green(cr, 1.0);
+    else     set_white(cr, registered ? 0.80 : 1.0);
+    cairo_rectangle(cr, x0 + i * slot, base - h, 3.0, h);
+    cairo_fill(cr);
+  }
+  if (!registered) draw_nolink_cross(cr, cx, cy);
 }
 
 static void draw_location(cairo_t *cr, double cx, double cy) {
@@ -539,6 +465,101 @@ static void draw_bolt(cairo_t *cr, double x, double y, double w, double h) {
   cairo_line_to(cr, x + w * 0.54, y + h * 0.42);
   cairo_line_to(cr, x + w * 0.72, y);
   cairo_close_path(cr);
+  cairo_fill(cr);
+}
+
+/* ---- sharing-link glyphs (owner request 2026-12-01) ----------------------
+ * Hotspot / USB tether / Bluetooth tether appear in the native overlay top bar
+ * only while a service is running (they are owner-started, unlike the always
+ * visible Wi-Fi / cellular radios).  Each follows the same colour contract:
+ *   "on"        -> BLUE  (service running, no client/peer linked yet)
+ *   "connected" -> GREEN (a client is actually associated / host verified)
+ * The state arrives in the canonical model as hotspot/usb_tether/bt_tether
+ * string fields ("off" | "on" | "connected"), exactly as the DOM bar renders
+ * them, so the two bars never disagree. */
+#define NUXEL_BLUE_R 0.36
+#define NUXEL_BLUE_G 0.71
+#define NUXEL_BLUE_B 1.0
+
+static int sharing_face(const char *v) {
+  if (!v || !*v) return 0;               /* absent/empty -> hidden */
+  if (!strcmp(v, "connected")) return 2; /* green */
+  if (!strcmp(v, "on")) return 1;        /* blue */
+  return 0;                              /* "off" or unknown -> hidden */
+}
+
+static void set_blue(cairo_t *cr, double alpha) {
+  cairo_set_source_rgba(cr, NUXEL_BLUE_R, NUXEL_BLUE_G, NUXEL_BLUE_B, alpha);
+}
+
+static void sharing_colour(cairo_t *cr, int face, double alpha) {
+  if (face >= 2) { set_green(cr, alpha); return; }
+  set_blue(cr, alpha);
+}
+
+/* Hotspot: a real broadcast beacon — a centred access-point dot with three
+ * widening arcs on the LEFT and three on the RIGHT (owner: "a dot with arcs
+ * to both left and right", NOT the Wi-Fi fan).  The colour contract is
+ * unchanged: BLUE while serving with no client, GREEN once a client links. */
+static void draw_hotspot(cairo_t *cr, double cx, double cy, int face) {
+  static const double radii[3] = { 2.4, 4.2, 6.0 };
+  int i;
+  sharing_colour(cr, face, 1.0);
+  cairo_set_line_width(cr, 1.7);
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  /* Left half-arcs: from down (pi/2) through left (pi) to up (3pi/2), so the
+   * curve bulges LEFT.  Right half-arcs: up (-pi/2) through right (0) to down
+   * (pi/2), bulging RIGHT.  Both sets share the dot's centre. */
+  for (i = 0; i < 3; i++) {
+    cairo_arc(cr, cx, cy, radii[i], M_PI / 2.0, 3.0 * M_PI / 2.0);
+    cairo_stroke(cr);
+    cairo_arc(cr, cx, cy, radii[i], -M_PI / 2.0, M_PI / 2.0);
+    cairo_stroke(cr);
+  }
+  /* Access-point dot at the centre of the beacon. */
+  cairo_arc(cr, cx, cy, 1.3, 0, 2 * M_PI);
+  cairo_fill(cr);
+}
+
+/* USB tether: a compact USB-A trident facing up (cable into the host). */
+static void draw_usb_tether(cairo_t *cr, double cx, double cy, int face) {
+  sharing_colour(cr, face, 1.0);
+  /* Cable block. */
+  cairo_rectangle(cr, cx - 3.2, cy - 5.2, 6.4, 4.2);
+  cairo_fill(cr);
+  /* Trident prongs. */
+  cairo_set_line_width(cr, 1.6);
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  cairo_move_to(cr, cx - 1.6, cy + 0.6);
+  cairo_line_to(cr, cx - 1.6, cy - 1.4);
+  cairo_move_to(cr, cx, cy + 0.6);
+  cairo_line_to(cr, cx, cy - 2.0);
+  cairo_move_to(cr, cx + 1.6, cy + 0.6);
+  cairo_line_to(cr, cx + 1.6, cy - 1.4);
+  cairo_stroke(cr);
+}
+
+/* Bluetooth tether: the recognisable rune with a small node dot. */
+static void draw_bt_tether(cairo_t *cr, double cx, double cy, int face) {
+  sharing_colour(cr, face, 1.0);
+  cairo_set_line_width(cr, 1.6);
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  /* Vertical stem. */
+  cairo_move_to(cr, cx + 1.6, cy - 5.4);
+  cairo_line_to(cr, cx + 1.6, cy + 6.0);
+  cairo_stroke(cr);
+  /* Upper wedge. */
+  cairo_move_to(cr, cx + 1.6, cy - 5.4);
+  cairo_line_to(cr, cx - 4.2, cy + 0.2);
+  cairo_line_to(cr, cx + 1.6, cy + 0.2);
+  cairo_stroke(cr);
+  /* Lower wedge. */
+  cairo_move_to(cr, cx + 1.6, cy + 6.0);
+  cairo_line_to(cr, cx - 4.2, cy + 0.2);
+  cairo_line_to(cr, cx + 1.6, cy + 0.2);
+  cairo_stroke(cr);
+  /* Node dot. */
+  cairo_arc(cr, cx + 1.6, cy + 0.2, 1.1, 0, 2 * M_PI);
   cairo_fill(cr);
 }
 
@@ -573,21 +594,8 @@ static int create_shm(size_t size) {
   return fd;
 }
 
-static void bar_keepalive_sync(int strip);
-
 static void render(void) {
-  /* The visible bar renders on the shared wl_shm surface.  The keepalive null
-   * layer surface carries no pixels of its own (it only establishes the
-   * overlay layer + input/anchor geometry). */
   if (!configured || !surface || !shm) return;
-  /* One top bar only.  Home's DOM bar is visible over its own surface; the
-   * native adapter is authoritative only over a native app window. */
-  int hide_for_home = home_bar_visible();
-  /* Always maintain the overlay keepalive at the CURRENT level first: it is
-   * what reserves the bar inset for native fullscreen apps and catches the
-   * pull-down gesture.  Doing it before any early return means a resize or a
-   * temporarily unconfigured visible surface can never leave it at 12 px. */
-  bar_keepalive_sync(bar_level == 0);
   int bw = width * scale, bh = height * scale;
   size_t stride = (size_t)bw * 4, size = stride * (size_t)bh;
   int fd = create_shm(size);
@@ -598,20 +606,17 @@ static void render(void) {
   cairo_t *cr = cairo_create(cs);
   cairo_scale(cr, scale, scale);
 
-  if (bar_level == 0 || hide_for_home) {
-    /* Hidden state: a transparent top-edge gesture band.  No top bar pixels;
-     * the keepalive input region is reduced to the band. */
+  if (bar_level == 0) {
+    /* Hidden state: transparent edge band with a small grabber.  No top bar
+     * pixels and no permanently visible input surface. */
     cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-    bar_keepalive_sync(bar_level == 0 && !hide_for_home);
     double gw = is_landscape() ? 64.0 : 46.0, gh = 3.0;
-    int strip_only = (bar_level == 0 && !hide_for_home);
-    cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, strip_only ? 0.38 : 0.16);
+    cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.38);
     cairo_rectangle(cr, (width - gw) / 2.0, 3.0, gw, gh);
     cairo_fill(cr);
   } else {
-    bar_keepalive_sync(0);
     /* PWNAGE-96000: exact Home DOM design token
      * (status-bar.css: rgba(26, 26, 46, 0.95)), not the older #0b121f. */
     cairo_set_source_rgba(cr, 26.0 / 255.0, 26.0 / 255.0, 46.0 / 255.0, 0.95);
@@ -631,39 +636,6 @@ static void render(void) {
     if (model_get("charging", mval, sizeof mval)) chg = !strcmp(mval, "true");
     if (model_get("wifi_on", mval, sizeof mval)) wifi_on = !strcmp(mval, "true");
     if (model_get("location", mval, sizeof mval)) loc_on = !strcmp(mval, "true");
-
-    /* Mobile: four REAL signal bars (model "signal" 0..4) with the number of
-     * filled bars carrying measured quality; green only when registered.
-     * A registered radio whose ordinary data is off keeps neutral filled bars.
-     * Never derive bars from link speed or fabricate full bars. */
-    char mobile_state[48] = "unknown";
-    model_get("mobile", mobile_state, sizeof mobile_state);
-    int mobile_bars = -1;
-    int sig = 0;
-    if (model_number("signal", &sig) && sig >= 0) mobile_bars = sig > 4 ? 4 : sig;
-    int mobile_registered = !strcmp(mobile_state, "registered");
-    /* Only genuinely absent SIM / dead modem reserve no width.  A momentary
-     * "unknown"/"searching" state keeps the icon visible with hollow bars so
-     * the owner never sees the cellular indicator vanish. */
-    int mobile_present = strcmp(mobile_state, "unavailable") && strcmp(mobile_state, "unknown-absent");
-    int data_on = model_truthy("mobile_data");
-
-    /* Wi-Fi: model "wifi" is connected/connecting/disabled/...; the arcs come
-     * from the measured strength the Home bar publishes. */
-    char wifi_state[48] = "unknown";
-    model_get("wifi", wifi_state, sizeof wifi_state);
-    int wifi_connected = !strcmp(wifi_state, "connected") || !strcmp(wifi_state, "internet");
-    int wifi_arcs = 0;
-    int wq = model_wifi_signal_cached();
-    if (wifi_connected && wq <= 0) wq = nm_wifi_strength();
-    if (wifi_connected) {
-      if (wq > 0) wifi_arcs = (wq + 24) / 25;
-      else        wifi_arcs = -1;    /* connected, measurement unknown */
-      if (wifi_arcs > 4) wifi_arcs = 4;
-      if (wifi_arcs < 1) wifi_arcs = 1;
-    } else {
-      wifi_arcs = wifi_on ? 0 : -1;  /* 0 = enabled/disconnected, -1 hidden */
-    }
     char pctbuf[16];
     snprintf(pctbuf, sizeof pctbuf, "%d%%", lvl >= 0 ? lvl : 0);
 
@@ -677,16 +649,6 @@ static void render(void) {
     int tw = 0, th = 0; pango_layout_get_pixel_size(layout, &tw, &th);
     cairo_move_to(cr, 16, (BAR_HEIGHT - th) / 2.0 - 1);
     pango_cairo_show_layout(cr, layout);
-    /* Live call pill: only over a native foreground app (this adapter is
-     * hidden entirely while the Home bar is the visible top bar). */
-    {
-      char cs[32];
-      int dur = 0;
-      if (model_get("call_state", cs, sizeof cs) && strcmp(cs, "idle")) {
-        if (!model_number("call_duration", &dur)) dur = 0;
-        draw_call_badge(cr, 16.0 + tw + 10.0, BAR_HEIGHT / 2.0, cs, dur);
-      }
-    }
 
     PangoFontDescription *pct_desc = pango_font_description_from_string("Nuxel Sans 12");
     pango_layout_set_font_description(layout, pct_desc);
@@ -699,17 +661,67 @@ static void render(void) {
     pango_font_description_free(desc);
     double battery_x = pct_x - 34.0;
     draw_battery(cr, battery_x, BAR_HEIGHT / 2.0, lvl, chg);
-    double wifi_x = battery_x - 22.0;
-    draw_wifi(cr, wifi_x, BAR_HEIGHT / 2.0, wifi_arcs);
-    double loc_x = wifi_x - 20.0;
+    double wifi_x = battery_x - 24.0;
+    /* Wi-Fi: link quality drives the number of GREEN arcs.  `wifi_on` from the
+     * model is the radio/link state; `wifi` is the richer DOM state.  When the
+     * model carries link quality (0-100) it selects the step; otherwise the
+     * link quality is read from the station RSSI so the meter still moves. */
+    {
+      char wstate[48] = "";
+      char wq[32] = "";
+      model_get("wifi", wstate, sizeof wstate);
+      model_get("wifi_quality", wq, sizeof wq);
+      /* PWNAGE-110001: the Home model is the richer source when it is being
+       * published (unlocked Home).  A model that names a link state wins over
+       * the bare wlan0 operstate, so both bars agree.  An old/absent model
+       * (over a native app, or a stale file) falls back to operstate + RSSI. */
+      int connected;
+      if (wstate[0] && strcmp(wstate, "unknown"))
+        connected = !strcmp(wstate, "connected") || !strcmp(wstate, "internet");
+      else
+        connected = wifi_on;
+      int quality = 4;
+      if (wq[0]) { int qv = atoi(wq); quality = qv >= 85 ? 4 : qv >= 60 ? 3 : qv >= 35 ? 2 : 1; }
+      else quality = wifi_link_quality();
+      draw_wifi(cr, wifi_x, BAR_HEIGHT / 2.0, connected, quality);
+    }
+    /* Cellular is ALWAYS drawn: registered -> green bars for the signal level,
+     * otherwise white bars + red cross. */
+    {
+      char mobile[48] = "unknown";
+      char mob_signal[32] = "0";
+      int registered = 0, level = 0;
+      model_get("mobile", mobile, sizeof mobile);
+      model_get("signal", mob_signal, sizeof mob_signal);
+      registered = (!strcmp(mobile, "connected") || !strcmp(mobile, "registered") ||
+                    !strcmp(mobile, "home") || !strcmp(mobile, "roaming"));
+      { int q = atoi(mob_signal); level = q >= 75 ? 4 : q >= 50 ? 3 : q >= 25 ? 2 : 1; }
+      /* Registered with a genuinely low reading keeps the weakest visible step;
+       * unregistered always crosses out regardless of the numeric field. */
+      draw_cellular(cr, wifi_x - 24.0, BAR_HEIGHT / 2.0, registered, level);
+    }
+    double loc_x = wifi_x - 44.0;
     if (loc_on) draw_location(cr, loc_x, BAR_HEIGHT / 2.0);
-    /* ONE cellular icon, immediately left of Wi-Fi.  It stays visible while
-     * the radio is registered even with ordinary mobile data disabled. */
-    if (mobile_present) {
-      double sig_x = loc_x - 26.0;
-      draw_signal(cr, sig_x, BAR_HEIGHT / 2.0, mobile_bars,
-                  mobile_registered);
-      (void)data_on;
+
+    /* Sharing-link glyphs (hotspot / USB tether / BT tether).  They reserve
+     * width only while a service is running: "on" paints BLUE, "connected"
+     * paints GREEN, and "off"/absent hides the glyph entirely.  Laid out to
+     * the left of location/cellular, so the clock at the far left stays clear. */
+    {
+      char face[32];
+      double tx = loc_x - 22.0;
+      if (model_get("hotspot", face, sizeof face)) {
+        int f = sharing_face(face);
+        if (f > 0) { draw_hotspot(cr, tx, BAR_HEIGHT / 2.0, f); tx -= 22.0; }
+      }
+      if (model_get("usb_tether", face, sizeof face)) {
+        int f = sharing_face(face);
+        if (f > 0) { draw_usb_tether(cr, tx, BAR_HEIGHT / 2.0, f); tx -= 22.0; }
+      }
+      if (model_get("bt_tether", face, sizeof face)) {
+        int f = sharing_face(face);
+        if (f > 0) { draw_bt_tether(cr, tx, BAR_HEIGHT / 2.0, f); tx -= 22.0; }
+      }
     }
 
     /* Match status-bar.css border-bottom: 1px rgba(255,255,255,0.03). */
@@ -815,12 +827,7 @@ static void render(void) {
 
 static const struct zwlr_layer_surface_v1_listener layer_listener;
 
-static void bar_keepalive_sync(int strip);
-
 static void bar_hide(void) {
-  /* The keepalive overlay stays mapped at strip height so the top bar keeps
-   * its layout inset and swipe target; only the pixels/input strip collapse. */
-  bar_keepalive_sync(1);
   if (!layer_surface) return;
   zwlr_layer_surface_v1_destroy(layer_surface);
   layer_surface = NULL;
@@ -849,117 +856,23 @@ static void bar_create(void) {
       ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
       ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
   zwlr_layer_surface_v1_set_size(layer_surface, 0, (uint32_t)h);
-  /* PWNAGE-94000: never reserve layout space.  The app stays exactly as it
-   * was; the panel is a temporary overlay and the Home CSS owns the only
-   * desktop inset calculation.  This removes the double-inset geometry class. */
-  zwlr_layer_surface_v1_set_exclusive_zone(layer_surface, 0);
+  /* The standard bar reserves its own height so a fullscreen native app starts
+   * BELOW it instead of painting under it.  The strip and the expanded panels
+   * still reserve nothing (Home CSS owns the desktop inset there). */
+  zwlr_layer_surface_v1_set_exclusive_zone(layer_surface,
+      bar_level == 1 ? BAR_HEIGHT : 0);
   zwlr_layer_surface_v1_set_keyboard_interactivity(layer_surface,
       ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
   height = h;
   zwlr_layer_surface_v1_add_listener(layer_surface, &layer_listener, NULL);
-  /* This layer surface is committed only after its configure; the pixels
-   * come from `surface` and the keepalive surface owns layout/inset. */
+  wl_surface_commit(surface);
   configured = 0;
 }
 
-/* ---- keepalive null-layer geometry ------------------------------------- *
- * The visible bar pixels live on the shared wl_shm surface, which carries no
- * layer-shell role.  phoc (wlroots) sizes a fullscreen native toplevel to the
- * layout area of the overlay layer's exclusive size; without a mapped layer
- * surface in that layer the app is drawn UNDER the bar and the bar's own input
- * surface only captures while a strip is "revealed".  A null-backend layer
- * surface keeps one overlay surface mapped for the lifetime of the process:
- *   - visible bar:  full bar height, sized width, input region = 1px (the bar's
- *                   own wl_shm surface receives taps),
- *   - hidden strip: strip height, input region = 1px at the top edge.
- * Nothing is painted by it and it never gets keyboard focus. */
-static void bar_keepalive_configure(void *d, struct zwlr_layer_surface_v1 *ls,
-                                    uint32_t serial, uint32_t w, uint32_t h) {
-  (void)d; (void)w; (void)h;
-  zwlr_layer_surface_v1_ack_configure(ls, serial);
-}
-static void bar_keepalive_closed(void *d, struct zwlr_layer_surface_v1 *ls) {
-  (void)d;
-  if (ls == bar_keepalive_layer) {
-    bar_keepalive_layer = NULL;
-    if (bar_keepalive_surface) { wl_surface_destroy(bar_keepalive_surface); bar_keepalive_surface = NULL; }
-  }
-  audit("KEEPALIVE_CLOSED");
-}
-static const struct zwlr_layer_surface_v1_listener bar_keepalive_listener = {
-  .configure = bar_keepalive_configure, .closed = bar_keepalive_closed,
-};
-static void bar_keepalive_sync(int strip) {
-  if (!compositor || !layer_shell || !output) return;
-  int32_t want_h = strip ? BAR_STRIP_HEIGHT : BAR_HEIGHT;
-  if (!bar_keepalive_surface)
-    bar_keepalive_surface = wl_compositor_create_surface(compositor);
-  if (!bar_keepalive_surface) return;
-  if (!bar_keepalive_layer) {
-    bar_keepalive_layer = zwlr_layer_shell_v1_get_layer_surface(
-        layer_shell, bar_keepalive_surface, output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY,
-        "nuxel-statusbar-keepalive");
-    if (!bar_keepalive_layer) return;
-    zwlr_layer_surface_v1_set_anchor(bar_keepalive_layer,
-        ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
-        ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
-    zwlr_layer_surface_v1_set_size(bar_keepalive_layer, 0, (uint32_t)want_h);
-    /* Reserve the bar height in layout so fullscreen native apps are inset
-     * below the bar instead of being painted underneath it. */
-    zwlr_layer_surface_v1_set_exclusive_zone(bar_keepalive_layer, want_h);
-    zwlr_layer_surface_v1_set_keyboard_interactivity(bar_keepalive_layer,
-        ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
-    zwlr_layer_surface_v1_add_listener(bar_keepalive_layer, &bar_keepalive_listener, NULL);
-    /* Rendered fully transparent: this surface exists for layout inset +
-     * input capture only.  All top-bar pixels come from the shared wl_shm
-     * surface, so nothing is drawn twice. */
-    if (!bar_keepalive_buffer) {
-      int32_t bw = 8, bh = BAR_HEIGHT;
-      size_t stride = (size_t)bw * 4;
-      int fd = memfd_create("nuxel-bar-keepalive", MFD_CLOEXEC);
-      if (fd >= 0 && ftruncate(fd, (off_t)(stride * (size_t)bh)) == 0) {
-        void *px = mmap(NULL, stride * (size_t)bh, PROT_READ | PROT_WRITE,
-                        MAP_SHARED, fd, 0);
-        if (px != MAP_FAILED) {
-          memset(px, 0, stride * (size_t)bh);
-          struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, (int32_t)(stride * (size_t)bh));
-          if (pool) {
-            bar_keepalive_buffer = wl_shm_pool_create_buffer(pool, 0, bw, bh,
-                (int32_t)stride, WL_SHM_FORMAT_ARGB8888);
-            wl_shm_pool_destroy(pool);
-          }
-          munmap(px, stride * (size_t)bh);
-        }
-      }
-      if (fd >= 0) close(fd);
-    }
-    if (bar_keepalive_buffer) {
-      wl_surface_attach(bar_keepalive_surface, bar_keepalive_buffer, 0, 0);
-      wl_surface_damage_buffer(bar_keepalive_surface, 0, 0, 8, BAR_HEIGHT);
-    }
-    wl_surface_commit(bar_keepalive_surface);
-    audit("KEEPALIVE_SYNC h=%d strip=%d", want_h, strip);
-    return;
-  }
-  if (keepalive_h != want_h) {
-    keepalive_h = want_h;
-    zwlr_layer_surface_v1_set_size(bar_keepalive_layer, 0, (uint32_t)want_h);
-    zwlr_layer_surface_v1_set_exclusive_zone(bar_keepalive_layer, want_h);
-    wl_surface_commit(bar_keepalive_surface);
-    audit("KEEPALIVE_SYNC h=%d strip=%d", want_h, strip);
-  }
-}
-
 static void bar_show(void) {
-  /* OWNER DEFECT 2026-11-29: over fullscreen native apps the Home DOM bar is
-   * CSS-hidden (body.app-status-hidden), so a "hidden strip" here means NO
-   * top bar at all - the owner saw the old gesture strip / no bar over Phone.
-   * The native adapter is the single top bar while a non-Home toplevel owns
-   * the screen: map the FULL standard bar (level 1), never the grabber strip.
-   * A downward pull still expands it (bar_set_level), and an upward pull can
-   * return it to level 1; it is not collapsed away by the gesture timer. */
-  if (bar_level <= 0) bar_level = 1;
-  if (layer_surface && bar_level == 1) { render(); return; }
+  /* Default native-foreground state is the hidden strip.  The panel is only
+   * mapped after a real downward gesture. */
+  if (bar_level <= 0) { bar_strip(); return; }
   bar_create();
   audit("STATUSBAR_SHOWN level=%d", bar_level);
   publish_state(1, "native_foreground", "", 0, NULL);
@@ -1165,13 +1078,8 @@ int main(void) {
   if (mkfifo(CMD_FIFO, 0600) == 0) {
     /* PWNAGE-94000: open the control FIFO read/write.  A read-only FIFO with
      * no writer is permanently readable with POLLHUP, which turned the main
-     * loop into a 100%-CPU busy spin after the last test writer exited.  A
-     * command writer therefore must use O_WRONLY|O_NONBLOCK (it must fail
-     * fast with ENXIO instead of hanging when this adapter is not running). */
+     * loop into a 100%-CPU busy spin after the last test writer exited. */
     cmd_fd = open(CMD_FIFO, O_RDWR | O_NONBLOCK | O_CLOEXEC);
-    /* The supervisor restarts this adapter (replace), so the FIFO must stay
-     * writable by the session user that drives the top bar, not root-only. */
-    if (cmd_fd >= 0) { chmod(CMD_FIFO, 0666); chown(CMD_FIFO, 0, 1000); }
   }
   audit("STATUSBAR_CMD_FIFO %s", cmd_fd >= 0 ? "ready" : "absent");
 
@@ -1183,8 +1091,7 @@ int main(void) {
   char fg[256] = "";
   int shown = 0;
   if (!locked && !preloading_active() && native_foreground(fg, sizeof fg)) {
-    bar_level = 1;
-    bar_show();
+    bar_strip();
     shown = 1;
     wl_display_roundtrip(display);
     audit("STATUSBAR_READY width=%d height=%d scale=%d", width, height, scale);
@@ -1211,16 +1118,7 @@ int main(void) {
       int now_locked = session_locked();
       int want = 0;
       char fg[256] = "";
-      /* The visible bar's share of the shared wl_shm surface can disappear
-       * (LAYER_CLOSED / compositor restart) without the process exiting: any
-       * native app then gets NO top bar.  Re-assert it exactly like the
-       * standard-bar path below; never leave the phone without a bar. */
-      if (shown && !layer_surface) { bar_level = 1; bar_show(); }
-      {
-        char tmpfg[256] = "";
-        if (!shown && !now_locked && !preloading_active() && native_foreground(tmpfg, sizeof tmpfg))
-          shown = 1;   /* focused native surface needs its standard bar */
-      }
+      if (shown && !layer_surface) shown = 0;   /* recreate after LAYER_CLOSED */
       if (!now_locked && !preloading_active()) {
         /* The persistent watcher is the normal source; the bounded popen
            fallback is rate-limited to once every 2 s. */
@@ -1244,16 +1142,12 @@ int main(void) {
                       locked ? "locked" : preloading_active() ? "preload" : "home",
                       fg, locked, NULL);
       }
-      /* Keep the standard bar mapped over fullscreen apps.  Only an explicit
-       * upward gesture (or the lock/Home transition) may collapse it - a
-       * timer must never turn the phone's top bar into an invisible strip. */
-      if (shown && bar_level == 0) {
-        bar_level = 1;
-        bar_show();
-        audit("STATUSBAR_REASSERT_BAR");
+      if (shown && bar_level == 1 && reveal_deadline && now_ms() >= reveal_deadline) {
+        bar_strip();
+        audit("STATUSBAR_GESTURE_AUTOHIDE");
       }
       time_t now = time(NULL);
-      if (shown && now - last >= 2) { last = now; if (bar_level > 0) render(); }
+      if (shown && now - last >= 10) { last = now; if (bar_level > 0) render(); }
       continue;
     }
     if (pf[0].revents & POLLIN) {

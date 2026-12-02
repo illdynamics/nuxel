@@ -61,10 +61,14 @@ struct cm_call_info {
     bool     media_present, media_running;
     char     media_remote[64];  /* carrier-signalled RTP address (no port) */
     uint16_t media_local_port;
+    uint16_t media_remote_port;   /* signalled m=audio port (diagnostic) */
     uint64_t rtp_tx, rtp_rx, rtcp_rx, rtp_rx_lost, rtp_plc;
     uint64_t audio_capture_frames, audio_playback_frames,
              audio_playback_xruns, audio_capture_xruns, audio_dropped,
              audio_playback_written;
+    /* Audio-smoothness diagnostics (jitter buffer + hidden PCM gaps). */
+    unsigned jb_occupancy_min, jb_occupancy_max, plc_run_max;
+    uint64_t jb_late_packets, jb_rebases, pcm_discontinuities;
 };
 
 /* Audio: the manager calls these at the right moments. All may be NULL for
@@ -82,6 +86,8 @@ struct cm_audio_ops {
     void (*stats)(void *user, uint64_t *capture_frames, uint64_t *playback_frames,
                   uint64_t *playback_xruns, uint64_t *capture_xruns,
                   uint64_t *dropped_playback, uint64_t *playback_written_frames);
+    /* Audio-smoothness scalar (hidden PCM discontinuities). May be NULL. */
+    uint64_t (*metrics)(void *user);
     /* Raw PCM taps for real audio fixtures (no recording, no files):
      * fill pcm with exactly samples; returns true when data is available. */
     bool (*inject_mic)(void *user, int16_t *pcm, size_t samples);
@@ -91,12 +97,10 @@ struct cm_audio_ops {
      * PCM and accept one 20 ms of speaker PCM. */
     bool (*pull_mic)(void *user, int16_t *pcm, size_t samples);
     void (*push_speaker)(void *user, const int16_t *pcm, size_t samples);
-    /* Tell the audio backend the negotiated RTP frame size: true = AMR-WB
-     * (320 samples/20 ms), false = AMR-NB (160). Without this the mic pull is
-     * rejected for a WB-negotiated call and the call carries no audio. */
-    void (*set_codec)(void *user, bool is_wb);
     /* Media transport bound to the IMS PDN. Returns fd <0 on failure. */
     int  (*open_media_fd)(void *user, const struct rtp_addr *local, const char *ifname);
+    /* RTCP control channel toward the peer's a=rtcp endpoint (may be NULL). */
+    int  (*open_rtcp_fd)(void *user, uint16_t port, const char *ifname);
 };
 
 struct cm_log_ops {

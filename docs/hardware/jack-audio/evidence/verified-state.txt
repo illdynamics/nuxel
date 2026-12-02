@@ -1,0 +1,26 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+=== jack-audio verified state 2026-12-02T14:17:28Z ===
+extcon:
+MECHANICAL=1
+MICROPHONE=0
+HEADPHONE=1
+DAPM:
+HEADPHONE: HEADPHONE: On  in 2 out 1
+SPEAKER: SPEAKER: Off  in 0 out 1
+RECEIVER: RECEIVER: Off  in 0 out 1
+HEADSETMIC: HEADSETMIC: Off  in 1 out 0
+SPKAMP_EN: 
+UAIF1 SPK: 
+UAIF0 SPK: 
+HPOUT2 Digital Switch:   : values=on,on
+default sink: alsa_output.hw_0_1
+default source: alsa_input.hw_0_13
+PCM: state: RUNNING

@@ -1,20 +1,155 @@
 # Changelog
 
-## v0.9.7-beta — unlock edge pulse + Quick Settings colour parity (2026-12-02)
+## 2026-12-02 — v0.9.7-beta: unlock edge pulse + Quick Settings tether/hotspot colour parity
 
-- **Unlock edge pulse plays again.** A legacy or missing `lifecycle` document no
-  longer silently wipes the configured `unlock` (and `screen_on`) defaults to
-  OFF: `normaliseSettings` resolves absent keys to the engine defaults before
-  merging, and the Edge FX settings panel mirrors that behaviour. Wake/unlock/
-  screen-off lifecycle listeners are registered on `document` (where the
-  non-bubbling `CustomEvent`s are actually dispatched) instead of `window`, so
-  the pulses are never dropped.
-- **Quick Settings colour parity.** The BT tether, USB tether and Hotspot tiles
-  use the same generic `data-enabled` theme-accent/muted colour contract as every
-  other Quick Settings toggle; the blue/green/white glyph treatment stays only
-  for the top status-bar icons.
-- **Version bump** across the whole repo to v0.9.7-beta; service-worker cache
-  bumped; release notes added.
+- **Unlock edge pulse plays again.** A legacy or missing `lifecycle` document
+  no longer silently wipes the configured `unlock` (and `screen_on`) defaults
+  to OFF. `normaliseSettings` now resolves absent lifecycle keys to the engine
+  defaults before merging, and the Edge FX settings panel mirrors the same
+  behaviour instead of painting a legacy document as all-OFF. The lifecycle
+  event listeners are registered on `document` (where `nuxel:display-on`,
+  `nuxel:screen-off` and the lockscreen events are actually dispatched) instead
+  of `window`, so the wake/unlock pulses are never dropped.
+- **BT tether / USB tether / Hotspot Quick Settings colour parity.** Removed the
+  special blue/green/white treatment these three tiles carried; they now use the
+  same generic `data-enabled` accent/muted colour contract as every other Quick
+  Settings toggle. The blue/green/white glyph treatment remains only for the
+  top status-bar icons.
+- **Mobile data tile reflects the live LTE link** (radiod `GetDataSessionState`)
+  rather than a stale persisted preference, and the tether/hotspot tiles keep
+  their verified provider read-back. Home service-worker cache bumped.
+
+
+## 2026-11-30 (fourth pass) — SMS/voice actually send, honest green signal icons, fast Quick Settings
+
+- **SMS could not send (root cause):** the SMS4.5 safety hold file
+  `/var/lib/nuxel/sms-submit.hold` was never removed, so every `SendSms` stayed
+  `queued` forever. Removing it made the queued messages flush over
+  SMS-over-IMS (TS 24.341): a real self-test to +31 6 48444066 went
+  `sending → submitted` (SIP MESSAGE → SC) and the returned copy arrived as an
+  inbound SMS. Nothing else was needed in the daemon.
+- **Phone "D-Bus error" on dial (root cause):** `nuxel-radio-bridge` owned the
+  `nl.nuxel.Radio1Control` name but only exported an object at
+  `/nl/nuxel/Radio1`, so every `Dial`/`Hangup`/`Answer`/`SetMute`/
+  `SetAudioRoute` from the session-user Dialer failed with *"Object does not
+  exist"*. The bridge now registers the same vtable at
+  `/nl/nuxel/Radio1Control`, and relays `CallStateChanged` with the correct
+  `(u,s)` signature (it was declared `(s,s)`, so the app dropped call-state
+  updates). Verified with the real Dialer dialing 1200 (SIP 100 → 200 → active).
+- **Wi-Fi / mobile still white with a red cross:** the bridge never reported
+  Wi-Fi strength, and the cellular block came from ModemManager (absent on this
+  handset). `phone/status` now carries the real serving-AP `wifi_strength`
+  (NM `AccessPoint.Strength`) and a `cellular` block from radiod
+  (`GetSignalInfo`/`GetImsStatus`/`GetVoiceStatus`). The status bar draws 1–4
+  green Wi-Fi arcs from real strength and 1–4 green cellular bars whenever CS
+  **or IMS** is registered (LTE denies CS and carries voice/SMS over IMS), with
+  the red cross only when truly unregistered. The native overlay top bar draws
+  four Wi-Fi arcs keyed to the same level.
+- **Hotspot icon colours:** blue while the AP is on, green while a client is
+  actually associated (the `nuxel-hotspot` helper now reports a real
+  `clients`/`client_connected` from hostapd's control socket), muted when off.
+- **Quick Settings slow / mic-cam flashing:** `system.indicators` took ~540 ms
+  because every read re-ran remote-desktop probes (`ss`/`systemctl`/`ps`/`adb`)
+  through an uncached `privacy_summary()`; it is now TTL-cached (~25 ms). The
+  HTTP bridge is a `ThreadingHTTPServer` so one slow provider can no longer
+  stall the whole panel, opening the panel paints cached tiles on the same
+  frame, and the 5 s privacy poll can no longer overwrite a Wi-Fi toggle's
+  in-flight state (the mic/cam flash).
+- **Triple buttons in Messages/Phone/Contacts:** the in-app bottom gesture strip
+  only revealed the dock after an 18 px horizontal drag, which scrollable app
+  lists consumed. A touch on the grabber now reveals the buttons immediately
+  (the same touch selects if it stays put; an upward drag within 300 ms still
+  scrolls the app).
+
+## 2026-11-30 (third pass) — lock screen after reboot (pattern + PIN 3838) and the duplicate top bar
+
+- **PIN 3838 not unlocking (root cause)**: the keypad submitted the digits with
+  no `verify_as`, so on a `mode=pattern` device they were verified as a
+  *pattern* (no match) and refused as `invalid_credential`; only the
+  transport-retry path added `verify_as=pin`. `submitCredential()` now sends
+  `verify_as=pin` on the **first** keypad attempt. The provider's
+  `mode=pattern && verify_as=pin` branch now uses the exact same ownership check
+  as a normal unlock, and saving a new pattern drops any stale
+  `pending_fallback_pin` verifier.
+- **"No pattern lock" after reboot**: the boot render's `show()` resolved
+  `undefined` (so the lockhead logged `auth-sync mode=-` and re-derived the
+  launch mode from a guess), and the mode reconciler only ran once a panel was
+  already open, so a boot with no revealed surface never healed. `show()` now
+  returns its authoritative status, `_syncAuthMode` uses it, the reconciler runs
+  on every locked tick and re-arms the provider's surface when none is
+  revealed, `openPanel()`/`closePanel()` fall back to the provider mode, and a
+  transient `security/status` miss is retried before it is treated as "no
+  status". Verified on the handset across a real reboot: `mode-rearmed
+  swipe->pattern`, `auth-sync mode=pattern`, `boot-locked mode=pattern`, and
+  3838 unlocks.
+- **Only ONE top bar**: Messages, Phone and Contacts each painted their own
+  clock/Wi-Fi/cellular strip (a *second* top bar with different icons). Those
+  per-app shell bars are deleted completely (widgets, refresh/tick timers, tap
+  handlers, `.shellbar` CSS and struct fields); the only top bar is the
+  desktop/Home shell bar and its native layer-shell presentation. Verified by
+  source test, on-device build (no `shellbar` symbols) and the native app tests.
+- Deploy: `tools/s10plus/a45/deploy-lockfix-20261130.sh` (userspace only,
+  timestamped backup + rollback; installed files persist across reboot).
+
+## 2026-11-30 (second pass) — borked top-bar icons, missing triple buttons, silent sound, grey hotspot
+
+- **Top bar Wi-Fi restored to the proper arced fan**: the previous change drew
+  a single rotated CSS border, which rendered as a lone quarter circle. The
+  Wi-Fi meter is again the familiar three nested arcs + dot (native Cairo and
+  Home CSS). A disconnected/off radio is a WHITE glyph with a RED cross; a live
+  link is GREEN with 3 quality stages (2/3..1/3 green arcs, rest white).
+- **Cellular** keeps its four bars: WHITE + red cross when unregistered, GREEN
+  for the first *level* bars (quality) with the rest white when registered.
+- **Triple buttons (Back / Penguin Home / Tabs)** were gone because the dock
+  binary had lost its exec bit (`rc=126 Permission denied`, restart loop) and
+  the startup only mapped the 14 px strip. The supervisor now repairs the mode,
+  respawns after a replaced binary, and the dock derives its own state: Home in
+  front → full buttons, a native app in front → gesture strip, locked → hidden.
+- **Sound gone again**: the audio health consumer re-ran the route apply on
+  every cycle, flipping `/run/nuxel-audio-route.state` to `pending`, which
+  gates and silences `nuxel-soundd`; and a stalled `pw-cat` wedged the only
+  player thread in `pipe_write` forever. The health consumer is now read-only,
+  the apply is owned by the one-shot unit, and the player detects a non-draining
+  `pw-cat` and restarts it (verified cue completion + `stream_alive` on device).
+- **Hotspot greyed out**: the capability probe required both `iw` markers and
+  the tile latched `n/a` from one failed poll; it now accepts either AP proof,
+  mounts from init, retries, and never blocks the click on a stale face.
+
+## v0.9.6-beta — phone crash/Send fixes, single top bar with connected/disconnected icons, mobile-data toggle (2026-11-30)
+
+- **Dialer**: fixed the crash on the first keypad digit. `GtkButton "clicked"`
+  was wired straight to `dialer_append_digit()`, so the button was passed as the
+  digit string and the dialer struct as the target (garbage `g_strconcat` →
+  SIGSEGV). A dedicated `on_digit_clicked` reads the button's `digit` data, the
+  display has a label guard, and a keypad tap no longer runs the radio-driven
+  full repaint. On-target regression: `tests/native-apps/test_dialer_keypad.c`.
+- **Messages**: Send is enabled whenever a valid recipient and a non-empty body
+  exist; the transport check moved into `send_message()` (which refuses
+  truthfully). Thread/list re-renders are deferred while the conversation model
+  is rebuilt, removing the mid-refresh walk of freed conversations and the
+  GtkViewport cast assertion. Regression: `tests/native-apps/test_messages_send_gate.c`.
+- **Contacts / shared store**: `save_contacts()` is now a locked
+  read-modify-write that keeps the Dialer call log, Messages SIM mirror, ids and
+  `updated_at`; only records deleted in this session are removed; `updated_at`
+  is bumped only when a value differs from disk. Regression:
+  `tests/native-apps/test_contacts_save.c`.
+- **nuxel-phone-data**: control-byte JSON overflow (2× stack buffer vs 6×
+  expansion) fixed with streamed escaping; invalid UTF-8 sanitised to U+FFFD;
+  id de-duplication on load and process-unique ids; optional `flock` + `fsync`
+  save (`nuxel_phone_store_save_ex`). 99/99 checks.
+- **Top bar**: one native `nuxel-statusbar` (Cairo/Pango, layer-shell) owned by
+  the shell-chrome supervisor (single instance). Wi-Fi and cellular are white
+  glyphs with a **red cross when not connected** (never hidden), green only for
+  a verified link; the per-app "second top bar" header is removed. The Home DOM
+  bar gained the same red-cross rules and a CSS-drawn Wi-Fi glyph that needs no
+  external asset.
+- **Quick Settings mobile data**: new provider verbs `network.mobile-data`,
+  `network.mobile-data-status`, `network.mobile-data-set` (preference-gated
+  cellular IPv6 link + CLAT; never touches modem power, IMS, SMS or VoLTE) and
+  the Home tile wired to them, replacing the "unknown RPC network.mobile-data"
+  error.
+- Deployment: userspace-only `tools/s10plus/a45/deploy-phonefix-20261130.sh`
+  (backup + install + service restart; no partitions, no flashing).
 
 ## v0.9.5-beta — SMS final acceptance: SIM import/sync, contact-name resolution, honest VoLTE audit (2026-11-28)
 

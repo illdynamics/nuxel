@@ -7,7 +7,7 @@
 // REGISTRY_VERSION that the launcher publishes on its evidence channel and that
 // tools/s10plus/a33/tests/launcher-registry-test.js asserts ("org.nuxel.Terminal"
 // and "nuxel-settings" present, every PWA served under /pwa/nuxel-apps/).
-const NUXEL_REGISTRY_VERSION = 20;
+const NUXEL_REGISTRY_VERSION = 21;
 
 const NUXEL_APPS = {
     // Native shell apps
@@ -51,7 +51,7 @@ const NUXEL_APPS = {
         native_binary: '/usr/bin/nuxel-contacts',
         description: 'Manage your contacts',
         capabilities: ['contacts:read', 'contacts:write'],
-        docked: false,
+        docked: true,
     },
 
     // PWA apps
@@ -155,7 +155,7 @@ const NUXEL_APPS = {
         url: '/pwa/nuxel-apps/settings/index.html',
         description: 'System settings',
         capabilities: [],
-        docked: true,
+        docked: false,
     },
     // PWNAGE-103000: Edge FX is the installable control surface for Edge
     // Lighting (eight effects, Wave default) and the Edge panel entry.  It is
@@ -460,6 +460,13 @@ const NUXEL_APPS = {
         description: 'Validated per-device compatibility profiles',
         capabilities: ['system:inspect'], docked: false,
     },
+    'org.nuxel.PenGuru': {
+        id: 'org.nuxel.PenGuru', name: 'PenGuru Squad', icon: '🐧', color: '#236e69',
+        category: 'productivity', type: 'pwa', url: '/pwa/nuxel-apps/penguru/index.html',
+        iconAsset: '/assets/nuxel-penguru-squad.png',
+        description: 'Local ChatBird, CodeBird and Squad assistants',
+        capabilities: ['system:inspect'], docked: false,
+    },
     'org.gnome.Software': {
         id: 'org.gnome.Software', name: 'Software', icon: '🛍️', color: '#2ec27e',
         category: 'system', type: 'native', url: 'org.gnome.Software://',
@@ -478,6 +485,7 @@ const NUXEL_APP_ICON_ASSETS = {
     'nuxel-contacts': '/assets/nuxel-applications-icon-pack/02-02_contacts.png?v=a37',
     'nuxel-settings': '/assets/nuxel-applications-icon-pack/01-11_settings.png?v=a37',
     'org.nuxel.Terminal': '/assets/nuxel-applications-icon-pack/01-01_terminal.png?v=a37',
+    'org.nuxel.PenGuru': '/assets/nuxel-penguru-squad.png?v=a37',
     'org.nuxel.LiveConsole': '/assets/nuxel-applications-icon-pack/05-05_live-console.png?v=a80',
     'org.nuxel.USBSSHConsole': '/assets/nuxel-applications-icon-pack/06-05_usb-connection.png?v=a80',
     'org.nuxel.WiFiSSHConsole': '/assets/nuxel-quicksettings-icon-pack/01-wifi.png?v=a80',
@@ -760,8 +768,60 @@ class AppRegistry {
         // apps are never removed by a registry refresh.
         this.canonicalDynamicIds = new Set();
         this.lastRegistryDelta = { added: 0, removed: 0 };
+        /* Home's dock is ONLY a pin list.  The four default pins are the
+         * launcher's own choice; every docked app remains a completely normal
+         * app (same drawer entry, same grid behaviour, same launch path). */
+        /* Default 4th pin is the PenGuru Squad app.  Contacts is NOT an
+         * automatic pin; it appears in the drawer/Home like any other app and
+         * can be pinned from Home Settings -> Dock (or unpinned again). */
+        this.dockDefaults = ['nuxel-dialer', 'nuxel-messages', 'org.nuxel.Terminal', 'org.nuxel.PenGuru'];
         this._loadState();
     }
+
+    /* ---- dock pins (Home setting; not an app property) --------------------
+     * dockIds is the ordered list of pinned apps, or null for "defaults".
+     * The list is independent of the app registry, so any app can be pinned,
+     * unpinned, reordered, or the whole dock turned off. */
+    dockEnabled() { return this.dockEnabledFlag !== false; }
+    setDockEnabled(on) {
+        this.dockEnabledFlag = on !== false;
+        this._saveState();
+        try { document.dispatchEvent(new CustomEvent('nuxel:app-registry-changed', { detail: { dock: true } })); } catch (e) {}
+    }
+    dockPins() {
+        const ids = Array.isArray(this.dockIds) ? this.dockIds : this.dockDefaults;
+        const out = [];
+        for (const id of ids) {
+            const app = this.getApp(id);
+            if (app) out.push(id);
+        }
+        return out;
+    }
+    setDockPins(ids) {
+        const seen = new Set();
+        this.dockIds = (Array.isArray(ids) ? ids : [])
+            .filter(id => typeof id === 'string' && id && !seen.has(id) && (seen.add(id), true))
+            .slice(0, 5);
+        this._saveState();
+        try { document.dispatchEvent(new CustomEvent('nuxel:app-registry-changed', { detail: { dock: true } })); } catch (e) {}
+    }
+    pinToDock(id) {
+        if (!this.getApp(id)) return false;
+        const pins = this.dockPins().filter(x => x !== id);
+        if (pins.length >= 5) pins.shift();
+        pins.push(id);
+        this.dockIds = pins;
+        this._saveState();
+        try { document.dispatchEvent(new CustomEvent('nuxel:app-registry-changed', { detail: { dock: true } })); } catch (e) {}
+        return true;
+    }
+    unpinFromDock(id) {
+        this.dockIds = (Array.isArray(this.dockIds) ? this.dockIds : this.dockDefaults).filter(x => x !== id);
+        this._saveState();
+        try { document.dispatchEvent(new CustomEvent('nuxel:app-registry-changed', { detail: { dock: true } })); } catch (e) {}
+        return true;
+    }
+    isDocked(id) { return this.dockPins().includes(id); }
 
     /* PWNAGE-45000: merge the canonical Bridge/registry file into Home.
        Static entries remain the offline baseline; the registry is authoritative
@@ -785,6 +845,10 @@ class AppRegistry {
             const prev = this.apps.get(id) || {};
             const merged = Object.assign({}, prev, raw, { id });
             if (!merged.name) merged.name = id;
+            /* The registry doc uses icon_asset; the launcher renderer reads
+             * iconAsset.  Carry both so a launcher-added icon survives the
+             * registry refresh (e.g. the PenGuru Squad artwork). */
+            if (!merged.iconAsset && merged.icon_asset) merged.iconAsset = merged.icon_asset;
             if (!merged.type) merged.type = 'pwa';
             if (!merged.url && merged.native_binary) merged.url = id + '://';
             this.apps.set(id, merged);
@@ -873,6 +937,8 @@ class AppRegistry {
     }
 
     getAllApps() {
+        /* App records keep their static `docked` metadata only as the
+         * registry's default hint; the dock itself is the Home pin list. */
         const apps = [...this.apps.values()];
         // Merge user-installed apps
         for (const app of this.userApps.values()) {
@@ -882,7 +948,8 @@ class AppRegistry {
     }
 
     getDockedApps() {
-        return this.getAllApps().filter(app => app.docked);
+        if (!this.dockEnabled()) return [];
+        return this.dockPins().map(id => this.getApp(id)).filter(Boolean);
     }
 
     getAppsByCategory(category) {
@@ -1048,6 +1115,8 @@ class AppRegistry {
             const state = {
                 recentApps: this.recentApps,
                 userApps: [...this.userApps.entries()],
+                dockIds: Array.isArray(this.dockIds) ? this.dockIds : null,
+                dockEnabled: this.dockEnabledFlag !== false,
             };
             localStorage.setItem('nuxel-app-registry', JSON.stringify(state));
         } catch (e) {
@@ -1065,6 +1134,8 @@ class AppRegistry {
                 this.recentApps = (state.recentApps || [])
                     .map(id => id === 'org.nuxel.Snekbyte' ? 'org.nuxel.SnekByte' : id)
                     .filter((id, index, ids) => ids.indexOf(id) === index);
+                if (Array.isArray(state.dockIds)) this.dockIds = state.dockIds.slice();
+                if (state.dockEnabled === false) this.dockEnabledFlag = false;
                 if (state.userApps) {
                     this.userApps = new Map(state.userApps);
                     if (this.userApps.has('org.nuxel.Snekbyte')) {

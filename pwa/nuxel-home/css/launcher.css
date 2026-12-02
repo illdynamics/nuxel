@@ -264,6 +264,8 @@
 .app-category-system .app-icon { background: linear-gradient(135deg, #fa709a, #fee140); }
 
 /* Dock */
+.dock[hidden] { display: none !important; }
+
 .dock {
     position: absolute;
     bottom: var(--system-nav-height);

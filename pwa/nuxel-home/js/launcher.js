@@ -91,7 +91,19 @@ class Launcher {
         try {
             const saved = JSON.parse(localStorage.getItem('nuxel.launcherLayout') || '{}');
             this.settings = Object.assign(this.settings, saved.settings || {});
-            this.hiddenAppIds = new Set(Array.isArray(saved.hiddenAppIds) ? saved.hiddenAppIds : []);
+            /* MIGRATION (2026-12-01): `hiddenAppIds` used to mean "removed"
+             * and filtered BOTH Home and the All Apps drawer, so a tidied Home
+             * left apps like Files, Maps, Firewall, Browser, ... undiscoverable.
+             * The owner reported "a LOT of apps missing".  Home-remove is now
+             * only a Home hide (the drawer always lists everything), so any
+             * ids persisted by the old behaviour are restored once.  A marker
+             * keeps the restore from undoing future deliberate hides. */
+            const restoredIds = Array.isArray(saved.hiddenAppIds) ? saved.hiddenAppIds.slice() : [];
+            this.hiddenAppIds = new Set(restoredIds);
+            if (restoredIds.length && !localStorage.getItem('nuxel.hidden-restore-migrated')) {
+                this.hiddenAppIds.clear();
+                try { localStorage.setItem('nuxel.hidden-restore-migrated', '1'); } catch (e) {}
+            }
             this.appSizes = saved.appSizes && typeof saved.appSizes === 'object' ? saved.appSizes : {};
             this.savedEntries = saved.entries || null;
             this.pageAssignments = saved.pageAssignments && typeof saved.pageAssignments === 'object' ? saved.pageAssignments : {};
@@ -304,9 +316,10 @@ class Launcher {
     }
 
     _getOrderedApps() {
+        /* The dock is a pin shortcut, not an app category: pinned apps stay in
+         * the grid/drawer exactly like every other app. */
         const all = appRegistry.getAllApps();
-        const docked = new Set(appRegistry.getDockedApps().map(a => a.id));
-        const gridApps = all.filter(a => !docked.has(a.id) && !this.hiddenAppIds.has(a.id));
+        const gridApps = all.filter(a => !this.hiddenAppIds.has(a.id));
 
         if (this.appOrder && this.appOrder.length) {
             const orderMap = new Map();
@@ -468,6 +481,15 @@ class Launcher {
         // row flicker.  Reuse each app's node and only move/update what really
         // changed.
         if (!this.dockItems) return;
+        /* Turning the dock off is a Home setting: the row disappears, the
+         * apps remain ordinary drawer/grid entries. */
+        const dock = document.getElementById('dock');
+        if (dock) dock.hidden = !appRegistry.dockEnabled();
+        if (!appRegistry.dockEnabled()) {
+            this._dockSignature = '';
+            for (const el of Array.from(this.dockItems.children)) el.remove();
+            return;
+        }
         const docked = appRegistry.getDockedApps().filter(app => !this.hiddenAppIds.has(app.id));
         const sig = docked.map(app => [app.id, app.name, app.icon, app.color, app.category].join(':')).join('|');
         const children = Array.from(this.dockItems.children);
@@ -657,27 +679,19 @@ class Launcher {
         return el;
     }
 
-    _dockAppIds() {
-        // The four pinned desktop shortcuts are Home chrome, never drawer
-        // entries.  The static IDs are a fail-safe for a stale canonical
-        // registry that has not published docked=true yet; the registry set is
-        // authoritative for any future dock change.
-        const ids = new Set(appRegistry.getDockedApps().map((app) => app.id));
-        ['nuxel-dialer', 'nuxel-messages', 'nuxel-settings', 'org.nuxel.Terminal']
-            .forEach((id) => ids.add(id));
-        return ids;
-    }
-
     _renderDrawerApps(force) {
-        // Drawer is the authoritative ALL-apps list, EXCEPT the four pinned
-        // dock shortcuts.  The previous implementation rendered every app and
-        // therefore duplicated the dock inside the drawer.  Hidden shortcuts
-        // remain discoverable and may be restored.
+        /* The drawer is the authoritative ALL-apps list.  Docked apps appear
+         * here like any other app (the dock is only a shortcut row).  Hidden
+         * shortcuts remain discoverable and may be restored. */
         const renderT0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
         const list = this._drawerContainer();
         if (!list) return;
-        const dockedIds = this._dockAppIds();
-        const apps = appRegistry.getAllApps().filter((app) => !dockedIds.has(app.id));
+        /* The drawer is the authoritative ALL-apps list.  A Home edit-mode
+         * "Remove" only takes the app off a Home page; it must never make the
+         * app vanish from All Apps (that made Files, Maps, Firewall, ... look
+         * uninstalled after the owner tidied their Home screen).  Only apps the
+         * registry itself hides via `hidden: true` are excluded here. */
+        const apps = appRegistry.getAllApps().filter((app) => app.hidden !== true);
         // Rebuild only when the registry output actually changes (install,
         // rename, icon/colour edit).  Normal opens are a class/hidden toggle.
         const signature = apps.map((app) =>
@@ -704,9 +718,7 @@ class Launcher {
         if (this.isHomeLocked()) { this._lockedNotice(); return false; }
         const app = appRegistry.getApp(appId);
         if (!app) return false;
-        if (app.docked) { // Already visible in the four-icon dock.
-            this.closeDrawer(); return true;
-        }
+
         this.hiddenAppIds.delete(appId);
         this._ensureLayout();
         this.pageAssignments[appId] = this.currentPage;

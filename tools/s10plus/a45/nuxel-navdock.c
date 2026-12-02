@@ -52,6 +52,8 @@
 #define STATE_JSON "/run/nuxel-navdock.json"
 #define LOCK_STATE "/run/nuxel/security/lock-state.json"
 #define LAUNCHER_READY "/run/nuxel-launcher-ready"
+#define FOREGROUND_STATE "/run/nuxel/foreground.state"
+#define LAUNCHER_STATE "/run/nuxel/launcher-app.json"
 
 static struct wl_display *display;
 static struct wl_registry *registry;
@@ -70,6 +72,8 @@ static int dock_visible = 0;   /* full three-button dock is shown */
 static int dock_desired = 0;   /* Home requested the full dock */
 static int strip_mode = 0;     /* mapped as the bottom gesture strip */
 static int64_t reveal_deadline = 0;  /* auto-hide after a swipe reveal */
+static int reveal_grace = 0;       /* 1 while a strip touch may retract the dock */
+static int64_t reveal_grace_ms = 0;
 static int touch_down = 0;
 static int long_fired = 0;              /* one action per gesture */
 static const struct zwlr_layer_surface_v1_listener layer_listener;
@@ -79,6 +83,7 @@ static int32_t width = 720, height = NAV_HEIGHT;
 
 static int lock_state_read(void);
 static int home_ready(void);
+static int home_foreground(void);
 static int64_t now_ms(void);
 static void dock_gesture_reveal(void);
 static void audit(const char *fmt, ...) {
@@ -153,9 +158,75 @@ static const char *lock_state_name(int st) {
 
 static void dock_show(void);
 static void dock_hide(void);
+static void dock_create(void);
+static void dock_destroy(void);
 
 static int home_ready(void) {
   return access(LAUNCHER_READY, F_OK) == 0;
+}
+
+/* Is the launcher itself (Home desktop, not a PWA app iframe) the activated
+ * toplevel?  We could not ask Home to keep the dock mapped (a lost "show"
+ * command left the three buttons gone), so the dock restores itself whenever
+ * Home is actually in front.  Over a native app the foreground file names that
+ * app (or Home reports non-native), so this returns 0 and the thin gesture
+ * strip stays.
+ *
+ * A PWA app is an iframe INSIDE the same nuxel-pwa-host toplevel as Home, so
+ * foreground.state still says native=0 for it.  If we trusted that alone, the
+ * dock would keep forcing the full three-button row over a PWA app while
+ * immersive.js asks for the gesture strip, and the two owners would fight
+ * every 500 ms (the measured SHOW/STRIP oscillation).  The launcher-app.json
+ * document published by Home tells us when a PWA app is foreground: in that
+ * case the dock must be the gesture strip too, exactly like a native app.
+ * Read-only, tiny files, 500 ms tick. */
+static int pwa_app_foreground(void) {
+  /* launcher-app.json is a per-boot (/run = tmpfs) document that Home rewrites
+   * only on lifecycle TRANSITIONS.  Its state field stays "ACTIVE" for as long
+   * as the PWA app owns the glass (seconds or minutes), so a file-mtime staleness
+   * check here would wrongly revert the dock to full-mode after 6 s and re-open
+   * the SHOW/STRIP fight.  State is authoritative, not freshness. */
+  int fd = open(LAUNCHER_STATE, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return 0;
+  char b[512];
+  ssize_t n = read(fd, b, sizeof b - 1);
+  close(fd);
+  if (n <= 0) return 0;
+  b[n] = 0;
+  const char *s = strstr(b, "\"state\"");
+  if (!s) return 0;
+  const char *colon = strchr(s, ':');
+  if (!colon) return 0;
+  const char *v = colon + 1;
+  while (*v == ' ' || *v == '\t') v++;
+  if (*v == '"') v++;   /* skip the JSON string's opening quote */
+  if (!strncmp(v, "ACTIVE", 6) || !strncmp(v, "LAUNCHING", 9) ||
+      !strncmp(v, "CLOSING", 7))
+    return 1;
+  return 0;
+}
+
+static int home_foreground(void) {
+  /* The compositor lock watcher rewrites this file at least every 2 s.  A
+   * stale document must not pin the buttons over a native app (or hide them
+   * on Home), so an old file is treated as "not Home". */
+  struct stat fb;
+  if (stat(FOREGROUND_STATE, &fb) != 0) return 0;
+  if (time(NULL) - fb.st_mtime > 4) return 0;
+  int fd = open(FOREGROUND_STATE, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return 0;
+  char b[256];
+  ssize_t n = read(fd, b, sizeof b - 1);
+  close(fd);
+  if (n <= 0) return 0;
+  b[n] = 0;
+  /* Locked / unknown state is never "Home in front". */
+  if (!strstr(b, "locked=0")) return 0;
+  if (strstr(b, "native=1")) return 0;   /* a native app owns the toplevel */
+  /* A PWA app iframe shares the Home toplevel (native=0); the launcher state
+   * is the only signal that the desktop itself is not what is being shown. */
+  if (pwa_app_foreground()) return 0;
+  return 1;
 }
 
 /* PWNAGE-81000: a downward swipe on the visible navigation dock dismisses the
@@ -176,15 +247,28 @@ static int keyboard_visible(void) {
 
 static void dock_resolve_startup(void) {
   int st = lock_state_read();
-  if (st == 2 && home_ready()) {
-    dock_show();
-    audit("NAV_DOCK_START visible=1 lock=unlocked home=ready");
-  } else {
-    dock_hide();
-    audit("NAV_DOCK_START visible=0 strip=%d lock=%s home=%s",
-          strip_mode, st == 2 ? "unlocked" : st == 1 ? "locked" : "unknown",
-          home_ready() ? "ready" : "not-ready");
+  if (st != 2) {
+    /* Locked / unknown: never map any dock surface (fail closed). */
+    strip_mode = 0;
+    dock_visible = 0;
+    dock_desired = 0;
+    if (surface) dock_destroy();
+    audit("NAV_DOCK_START visible=0 lock=%s", st == 1 ? "locked" : "unknown");
+    return;
   }
+  /* PWNAGE-110002: unlocked -> the THREE BUTTONS are mapped immediately.
+   * The previous change mapped only the 14 px gesture strip at startup and
+   * waited for Home to send "show"; when that command never arrived the Back /
+   * Penguin Home / Tabs buttons were simply invisible.  The owner expects the
+   * triple buttons on the bottom bar, so the full dock is the unlocked default;
+   * dock_hide() still collapses it to the gesture strip only when Home
+   * explicitly requests it for an app. */
+  strip_mode = 0;
+  dock_visible = 1;
+  dock_desired = 1;
+  dock_create();
+  audit("NAV_DOCK_START visible=1 lock=unlocked home=%s",
+        home_ready() ? "ready" : "not-ready");
 }
 
 /* ---- shared-memory buffer (single wl_shm pool per frame) ---------------- */
@@ -306,6 +390,7 @@ static void dock_create(void) {
 static void dock_destroy(void) {
   touch_down = 0;
   reveal_deadline = 0;
+  reveal_grace = 0;
   if (buffer) { wl_buffer_destroy(buffer); buffer = NULL; }
   if (layer_surface) { zwlr_layer_surface_v1_destroy(layer_surface); layer_surface = NULL; }
   if (surface) { wl_surface_destroy(surface); surface = NULL; }
@@ -427,6 +512,7 @@ static void dock_tick(void) {
   int st = lock_state_read();
   int home = home_ready();
   int kb = keyboard_visible();
+  if (reveal_grace && now_ms() - reveal_grace_ms > 700) reveal_grace = 0;
   /* PWNAGE-90000 OSK: the compositor's OSK is itself an overlay layer.  When
    * it appears while the app owns the glass, re-map the thin gesture strip so
    * it is the last-mapped overlay and remains reachable at the physical bottom
@@ -451,17 +537,46 @@ static void dock_tick(void) {
       dock_destroy();
       audit("NAV_DOCK_LOCK_HIDE lock=%s", lock_state_name(st));
     }
-  } else if (dock_desired) {
-    if (!dock_visible || strip_mode || !surface) {
-      dock_show();
-      audit("NAV_DOCK_LOCK_RESTORE lock=unlocked home=ready");
+  } else {
+    /* PWNAGE-110002: the dock derives its own state from what is actually in
+     * front instead of trusting a "show"/"hide" command that can be lost or
+     * stale.  That lost command is exactly how the three buttons disappeared:
+     *   Home in front (foreground.state native=0) -> full Back/Penguin/Tabs
+     *   a native app in front                     -> thin gesture strip
+     * Both transitions are idempotent; explicit nav-show/nav-hide from Home
+     * only adjust `dock_desired` and never fight this.  Lock still hides all. */
+    int want_full = home_foreground();
+    if (want_full) {
+      if (!dock_visible || strip_mode || !surface) {
+        dock_desired = 1;
+        dock_show();
+        audit("NAV_DOCK_HOME_RESTORE home-foreground");
+      }
+    } else {
+      /* App (native or PWA) owns the foreground: the dock is the thin gesture
+       * strip.  A gesture-revealed dock (dock_desired=0, visible, not strip)
+       * is the owner's deliberate state and MUST survive this 500 ms
+       * reconciliation tick.  Collapsing it here was the measured SHOW/STRIP
+       * oscillation: the buttons flashed and vanished before Back/Home/Recents
+       * could be tapped, so no app could be quit.  Only transition the dock to
+       * the strip when it is still in the "Home full dock" pose (dock_desired)
+       * or when no surface exists yet. */
+      int revealed = dock_visible && !strip_mode && !dock_desired;
+      if (!revealed && (!surface || dock_desired)) {
+        dock_desired = 0;
+        dock_hide();
+        audit("NAV_DOCK_APP_STRIP app-foreground");
+      }
+      /* Auto-retract: after a tap on the revealed dock over an app, the
+       * 1.2 s deadline set by forward() collapses it back to the strip so the
+       * revealed buttons never permanently cover app content.  A gesture
+       * reveal leaves the deadline at 0 (stay until swiped up again). */
+      if (revealed && reveal_deadline > 0 && now_ms() >= reveal_deadline && !touch_down) {
+        reveal_deadline = 0;
+        dock_hide();
+        audit("NAV_DOCK_REVEAL_RETRACT app-foreground");
+      }
     }
-  } else if (!surface) {
-    dock_hide();
-    audit("NAV_DOCK_STRIP_RESTORE");
-  } else if (dock_visible && reveal_deadline && now_ms() >= reveal_deadline) {
-    dock_hide();
-    audit("NAV_DOCK_GESTURE_AUTOHIDE");
   }
   cmd_read_pending();
 }
@@ -531,11 +646,27 @@ static void touch_down_cb(void *d, struct wl_touch *t, uint32_t serial,
   (void)d; (void)t; (void)serial; (void)time; (void)surf; (void)id;
   if (!surface || (!dock_visible && !strip_mode)) return;
   if (!touch_down) {
+    /* APP STRIP: reveal on TOUCH-DOWN, not after an 18 px horizontal drag.
+     * Scrolling apps (Messages/Phone/Contacts have scrollable lists whose
+     * bottom row sits in the edge band) consumed the swipe before the dock's
+     * drag threshold was reached, so the triple buttons "could not be swiped
+     * open".  A simple touch-and-lift on the grabber now reveals them; an
+     * upward DRAG within the grace window still retracts them, so swiping
+     * inside an app list from the very bottom edge keeps working. */
+    /* Any touch on the bottom band reveals the full dock.  Previously a
+     * 700 ms grace window turned a short touch-and-lift on an app into
+     * "retract again", so inside Messages/Phone/Contacts the buttons appeared
+     * and vanished instantly.  The dock now stays exactly like Home until the
+     * user acts (Back/Home/Recents) or swipes UP on the revealed dock. */
     touch_down = 1;
     long_fired = 0;
     down_ms = now_ms();
     down_x = last_x = wl_fixed_to_int(x);
     down_y = last_y = wl_fixed_to_int(y);
+    if (strip_mode && lock_state_read() == 2) {
+      reveal_grace = 0;
+      dock_gesture_reveal();
+    }
   }
 }
 static void touch_up_cb(void *d, struct wl_touch *t, uint32_t serial,
@@ -562,11 +693,11 @@ static void touch_motion_cb(void *d, struct wl_touch *t, uint32_t time, int32_t 
   (void)d; (void)t; (void)time; (void)id;
   last_x = wl_fixed_to_int(x);
   last_y = wl_fixed_to_int(y);
-  if (strip_mode && touch_down && (down_y - last_y) >= NAV_REVEAL_DISTANCE) {
-    touch_down = 0;
-    dock_gesture_reveal();
-  } else if (!strip_mode && !dock_desired && touch_down &&
-             (last_y - down_y) >= NAV_REVEAL_DISTANCE) {
+  /* Swipe UP on the revealed dock retracts it to the gesture strip (and the
+   * touch is consumed, so it never scrolls the app underneath at the same
+   * time).  Swipe DOWN keeps it; taps select a button on release. */
+  if (!strip_mode && !dock_desired && touch_down &&
+      (last_y - down_y) >= NAV_REVEAL_DISTANCE) {
     touch_down = 0;
     dock_hide();
   }

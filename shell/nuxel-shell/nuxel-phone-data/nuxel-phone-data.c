@@ -7,7 +7,19 @@
  * vCard codec are all implemented here so the data layer can be unit tested
  * offline on any machine (./run-tests.sh), independent of glib/GTK/ModemManager.
  */
+#define _GNU_SOURCE
+#ifndef _DARWIN_C_SOURCE
+#define _DARWIN_C_SOURCE 1
+#endif
 #include "nuxel-phone-data.h"
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <errno.h>
+#include <stdint.h>
+#include <stdarg.h>
+#include <time.h>
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -63,9 +75,41 @@ int nuxel_phone_escape_json(const char *in, char *out, size_t outsz)
                 int n = snprintf(out + w, outsz - w, "\\u%04x", c);
                 if (n < 0) { out[w] = '\0'; return -1; }
                 w += (size_t)n;
-            } else {
+            } else if (c < 0x80) {
                 if (w + 1 >= outsz) { out[w] = '\0'; return -1; }
                 out[w++] = (char)c;
+            } else {
+                /* Multi-byte UTF-8: copy the full well-formed sequence so a
+                 * whole code point is never cut mid-way.  Invalid or truncated
+                 * sequences become U+FFFD so the encoder can never emit bytes
+                 * that make the writer's output unparseable. */
+                size_t need = 0;
+                uint32_t cp = 0;
+                if ((c & 0xE0) == 0xC0) { need = 1; cp = c & 0x1F; }
+                else if ((c & 0xF0) == 0xE0) { need = 2; cp = c & 0x0F; }
+                else if ((c & 0xF8) == 0xF0) { need = 3; cp = c & 0x07; }
+                int ok = need > 0;
+                for (size_t i = 1; ok && i <= need; i++) {
+                    unsigned char cc = (unsigned char)p[i];
+                    if ((cc & 0xC0) != 0x80) { ok = 0; break; }
+                    cp = (cp << 6) | (cc & 0x3F);
+                }
+                if (ok) {
+                    /* Reject overlongs, surrogates and out-of-range values. */
+                    if ((need == 1 && cp < 0x80) || (need == 2 && cp < 0x800) ||
+                        (need == 3 && cp < 0x10000) || cp > 0x10FFFF ||
+                        (cp >= 0xD800 && cp <= 0xDFFF)) ok = 0;
+                }
+                if (ok) {
+                    size_t total = need + 1;
+                    if (w + total >= outsz) { out[w] = '\0'; return -1; }
+                    memcpy(out + w, p, total);
+                    w += total; p += need;
+                } else {
+                    static const char repl[] = "\xEF\xBF\xBD";
+                    if (w + 3 >= outsz) { out[w] = '\0'; return -1; }
+                    memcpy(out + w, repl, 3); w += 3;
+                }
             }
         }
     }
@@ -497,10 +541,30 @@ static void derive_avatar_color(const char *seed, char *out, size_t outsz)
     copy_str(out, outsz, colors[h % (sizeof colors / sizeof colors[0])]);
 }
 
+/* Ids are "<prefix>-<seconds>-<seq>".  The sequence starts at a per-process
+ * random-ish offset and wraps, so a record created in this session never
+ * collides with one loaded from disk that used the same second, and two apps
+ * writing the same second are unlikely to collide.  Loaded stores additionally
+ * go through a de-duplication pass (store_from_json). */
 static void make_id(char *dst, size_t dstsz, const char *prefix)
 {
     static unsigned counter = 0;
-    snprintf(dst, dstsz, "%s-%lld-%u", prefix, (long long)nuxel_phone_now(), ++counter);
+    if (counter == 0) {
+        static unsigned seed;
+        if (!seed) {
+            struct timespec ts;
+            seed = (unsigned)(clock_gettime(CLOCK_MONOTONIC, &ts) == 0
+                              ? (unsigned)ts.tv_nsec ^ (unsigned)getpid() : (unsigned)getpid());
+            if (!seed) seed = 1;
+        }
+        counter = seed;
+    }
+    counter++;
+    if (snprintf(dst, dstsz, "%s-%lld-%u", prefix, (long long)nuxel_phone_now(),
+                 counter % 1000000000u) >= (int)dstsz && dstsz > 0) {
+        /* Extremely defensive: never leave a partially written id. */
+        copy_str(dst, dstsz, prefix);
+    }
 }
 
 /* Add a contact preserving an alphabetic "phone" field verbatim (SIM phonebook
@@ -557,6 +621,57 @@ NuxelContact *nuxel_phone_add_contact(NuxelPhoneStore *s, const char *name,
     c->updated_at = nuxel_phone_now();
     s->n_contacts++;
     return c;
+}
+
+/* Options for nuxel_phone_store_save_ex(). */
+void nuxel_phone_store_options_init(NuxelPhoneStoreOptions *o)
+{
+    if (o) memset(o, 0, sizeof *o);
+}
+
+const char *nuxel_phone_new_id(const char *prefix, char *out, size_t outsz)
+{
+    if (!out || outsz == 0) return NULL;
+    make_id(out, outsz, prefix ? prefix : "id");
+    return out;
+}
+
+/* Clone one record while keeping the caller's id and updated_at verbatim.
+ * Used when a store is rebuilt from a model (Contacts save, SIM sync) so that
+ * vCard UIDs and call/message ids stay stable, and when a freshly created
+ * record needs to be kept in display order.  The record is still normalised
+ * through the public add function, so numbers keep the same normalisation. */
+NuxelContact *nuxel_phone_add_contact_with_id(NuxelPhoneStore *s, const char *id,
+                                              const char *name, const char *phone,
+                                              const char *email, long long updated_at)
+{
+    NuxelContact *c = nuxel_phone_add_contact(s, name, phone, email);
+    if (c && id && *id) copy_str(c->id, sizeof c->id, id);
+    if (c && updated_at > 0) c->updated_at = updated_at;
+    return c;
+}
+
+NuxelCall *nuxel_phone_add_call_with_id(NuxelPhoneStore *s, const char *id,
+                                        const char *number, const char *direction,
+                                        const char *state, long long started_at,
+                                        long long duration_s, const char *name)
+{
+    NuxelCall *c = nuxel_phone_add_call(s, number, direction, state, started_at, duration_s);
+    if (c && id && *id) copy_str(c->id, sizeof c->id, id);
+    if (c && name) copy_str(c->name, sizeof c->name, name);
+    if (c && started_at > 0) c->started_at = started_at;
+    return c;
+}
+
+NuxelMessage *nuxel_phone_add_message_with_id(NuxelPhoneStore *s, const char *id,
+                                              const char *peer, const char *body,
+                                              const char *direction, const char *state,
+                                              long long at)
+{
+    NuxelMessage *m = nuxel_phone_add_message(s, peer, body, direction, state);
+    if (m && id && *id) copy_str(m->id, sizeof m->id, id);
+    if (m && at > 0) m->at = at;
+    return m;
 }
 
 NuxelContact *nuxel_phone_find_contact_by_id(NuxelPhoneStore *s, const char *id)
@@ -803,16 +918,74 @@ size_t nuxel_phone_thread_count_all(NuxelPhoneStore *s)
 /* JSON store                                                             */
 /* ====================================================================== */
 
-static void json_echo(sbuf *b, const char *s)
+/* Encode one JSON string value directly into a growable buffer.  The old
+ * implementation escaped into a 2*NUXEL_BODY_MAX stack buffer, but a control
+ * byte expands to six bytes (\u00XX), so a body of control characters could
+ * write past the end of that buffer.  Escaping is now streamed into the output
+ * buffer, which is bounded only by the caller's field size. */
+static int json_echo(sbuf *b, const char *s)
 {
-    char tmp[NUXEL_BODY_MAX * 2];
-    if (nuxel_phone_escape_json(s ? s : "", tmp, sizeof tmp) < 0) {
-        /* Value too long for the escape buffer: truncate rather than emit broken JSON. */
-        copy_str(tmp, sizeof tmp, s ? s : "");
+    if (!b) return -1;
+    const char *p = s ? s : "";
+    if (sb_putc(b, '"')) return -1;
+    while (*p) {
+        const char *esc = NULL;
+        size_t esc_len = 2;
+        unsigned char c = (unsigned char)*p;
+        switch (c) {
+            case '"':  esc = "\\\""; break;
+            case '\\': esc = "\\\\"; break;
+            case '\n': esc = "\\n";  break;
+            case '\r': esc = "\\r";  break;
+            case '\t': esc = "\\t";  break;
+            default: break;
+        }
+        if (esc) {
+            if (sb_reserve(b, esc_len)) return -1;
+            memcpy(b->p + b->n, esc, esc_len); b->n += esc_len; b->p[b->n] = '\0';
+            p++;
+            continue;
+        }
+        if (c < 0x20) {
+            char u[8];
+            int n = snprintf(u, sizeof u, "\\u%04x", c);
+            if (n < 0) return -1;
+            if (sb_puts(b, u)) return -1;
+            p++;
+            continue;
+        }
+        if (c < 0x80) {
+            if (sb_putc(b, (char)c)) return -1;
+            p++;
+            continue;
+        }
+        /* Copy ONE whole well-formed UTF-8 sequence.  A truncated/invalid
+         * sequence becomes U+FFFD (3 bytes) so the UTF-8 output is always
+         * parseable and a code point is never split. */
+        char u8[5];
+        size_t need = (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 :
+                      (c & 0xF8) == 0xF0 ? 3 : 0;
+        int ok = need > 0;
+        uint32_t cp = need == 1 ? (c & 0x1F) : need == 2 ? (c & 0x0F) : (c & 0x07);
+        for (size_t i = 1; ok && i <= need; i++) {
+            unsigned char cc = (unsigned char)p[i];
+            if ((cc & 0xC0) != 0x80) { ok = 0; break; }
+            cp = (cp << 6) | (cc & 0x3F);
+        }
+        if (ok && ((need == 1 && cp < 0x80) || (need == 2 && cp < 0x800) ||
+                   (need == 3 && cp < 0x10000) || cp > 0x10FFFF ||
+                   (cp >= 0xD800 && cp <= 0xDFFF))) ok = 0;
+        if (ok) {
+            size_t total = need + 1;
+            memcpy(u8, p, total); u8[total] = '\0';
+            if (sb_puts(b, u8)) return -1;
+            p += total;
+        } else {
+            if (sb_puts(b, "\xEF\xBF\xBD")) return -1;
+            p++;
+        }
     }
-    sb_putc(b, '"');
-    sb_puts(b, tmp);
-    sb_putc(b, '"');
+    return sb_putc(b, '"');
 }
 
 int nuxel_phone_store_to_json(NuxelPhoneStore *s, char **out)
@@ -864,6 +1037,40 @@ int nuxel_phone_store_to_json(NuxelPhoneStore *s, char **out)
 
     *out = sb_take(&b);
     return *out ? 0 : -1;
+}
+
+/* After parsing, guarantee every id is present and unique.  A store that was
+ * written by two writers (or by an older build that derived ids from the array
+ * length) can contain the same id twice; duplicate ids make lookups ambiguous
+ * and let an edit silently hit the wrong record.  Missing ids get a fresh one.
+ * Order is preserved so call order (newest last for calls/messages) is stable. */
+static void store_ensure_unique_ids(NuxelPhoneStore *s)
+{
+    if (!s) return;
+    for (size_t i = 0; i < s->n_contacts; i++) {
+        NuxelContact *c = &s->contacts[i];
+        if (!c->id[0]) make_id(c->id, sizeof c->id, "contact");
+        int dup = 0;
+        for (size_t j = 0; j < i; j++)
+            if (strcmp(s->contacts[j].id, c->id) == 0) { dup = 1; break; }
+        if (dup) make_id(c->id, sizeof c->id, "contact");
+    }
+    for (size_t i = 0; i < s->n_calls; i++) {
+        NuxelCall *c = &s->calls[i];
+        if (!c->id[0]) make_id(c->id, sizeof c->id, "call");
+        int dup = 0;
+        for (size_t j = 0; j < i; j++)
+            if (strcmp(s->calls[j].id, c->id) == 0) { dup = 1; break; }
+        if (dup) make_id(c->id, sizeof c->id, "call");
+    }
+    for (size_t i = 0; i < s->n_messages; i++) {
+        NuxelMessage *m = &s->messages[i];
+        if (!m->id[0]) make_id(m->id, sizeof m->id, "msg");
+        int dup = 0;
+        for (size_t j = 0; j < i; j++)
+            if (strcmp(s->messages[j].id, m->id) == 0) { dup = 1; break; }
+        if (dup) make_id(m->id, sizeof m->id, "msg");
+    }
 }
 
 int nuxel_phone_store_from_json(NuxelPhoneStore *s, const char *json)
@@ -928,31 +1135,82 @@ int nuxel_phone_store_from_json(NuxelPhoneStore *s, const char *json)
         }
     }
     json_free(root);
+    store_ensure_unique_ids(s);
     return 0;
 }
 
-static int write_file_atomic(const char *path, const char *data, size_t len)
+/* Serialise writers when the caller asks for it.  Atomic rename alone does not
+ * isolate two processes that each read-modify-write the whole file: one can
+ * overwrite the other's section.  Callers that need read-modify-write
+ * consistency hold the lock across their own load+save (see nuxel-phone-lock). */
+int nuxel_phone_store_lock(const char *path)
+{
+    if (!path) return -1;
+    char lock[4096];
+    if (snprintf(lock, sizeof lock, "%s.lock", path) >= (int)sizeof lock) return -1;
+    int fd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) return -1;
+    while (flock(fd, LOCK_EX) != 0) {
+        if (errno == EINTR) continue;
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+void nuxel_phone_store_unlock(int fd)
+{
+    if (fd < 0) return;
+    (void)flock(fd, LOCK_UN);
+    close(fd);
+}
+
+static int write_file_atomic_opts(const char *path, const char *data, size_t len, int do_lock)
 {
     char tmp[4096];
+    int lockfd = -1;
     if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) return -1;
+    if (do_lock > 0) {
+        lockfd = nuxel_phone_store_lock(path);
+        if (lockfd < 0) return -1;
+    }
     FILE *f = fopen(tmp, "wb");
-    if (!f) return -1;
+    if (!f) { if (lockfd >= 0) nuxel_phone_store_unlock(lockfd); return -1; }
     size_t w = fwrite(data, 1, len, f);
-    if (fflush(f) != 0) { fclose(f); remove(tmp); return -1; }
-    fclose(f);
-    if (w != len) { remove(tmp); return -1; }
-    if (rename(tmp, path) != 0) { remove(tmp); return -1; }
-    return 0;
+    int ok = (w == len);
+    if (ok && fflush(f) != 0) ok = 0;
+    if (ok && fsync(fileno(f)) != 0) ok = 0;
+    if (fclose(f) != 0) ok = 0;
+    if (ok && rename(tmp, path) != 0) ok = 0;
+    if (ok) {
+        /* fsync the parent directory so the rename is durable across power loss. */
+        char dir[4096];
+        copy_str(dir, sizeof dir, path);
+        char *slash = strrchr(dir, '/');
+        int dfd;
+        if (slash) { if (slash == dir) slash[1] = '\0'; else *slash = '\0'; dfd = open(*dir ? dir : "/", O_RDONLY | O_DIRECTORY | O_CLOEXEC); }
+        else dfd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (dfd >= 0) { (void)fsync(dfd); close(dfd); }
+    }
+    if (!ok) remove(tmp);
+    if (lockfd >= 0) nuxel_phone_store_unlock(lockfd);
+    return ok ? 0 : -1;
 }
 
-int nuxel_phone_store_save(NuxelPhoneStore *s, const char *path)
+int nuxel_phone_store_save_ex(NuxelPhoneStore *s, const char *path,
+                              const NuxelPhoneStoreOptions *o)
 {
     if (!s || !path) return -1;
     char *json = NULL;
     if (nuxel_phone_store_to_json(s, &json) != 0) return -1;
-    int rc = write_file_atomic(path, json, strlen(json));
+    int rc = write_file_atomic_opts(path, json, strlen(json), (o && o->lock) ? 1 : 0);
     free(json);
     return rc;
+}
+
+int nuxel_phone_store_save(NuxelPhoneStore *s, const char *path)
+{
+    return nuxel_phone_store_save_ex(s, path, NULL);
 }
 
 int nuxel_phone_store_load(NuxelPhoneStore *s, const char *path)

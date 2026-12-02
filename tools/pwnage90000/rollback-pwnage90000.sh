@@ -20,7 +20,7 @@ restore() {
     echo "NO_BACKUP $target"
   fi
 }
-for b in nuxel-navdock nuxel-statusbar nuxel-foreign-toplevel nuxel-pwa-host; do
+for b in nuxel-navdock nuxel-foreign-toplevel nuxel-pwa-host; do
   restore "/usr/lib/nuxel/$b"
 done
 restore /usr/lib/nuxel/nuxel-preload-cinema

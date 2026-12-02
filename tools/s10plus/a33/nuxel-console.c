@@ -1004,7 +1004,23 @@ static int run_mux(int tty, const char *newroot, int timeout_ms, int with_shell)
                         (void)last_shell;
                 }
         }
-        if (shell > 0) { kill(shell, SIGHUP); (void)waitpid(shell, NULL, WNOHANG); }
+        if (shell > 0) {
+                /* Reap the mux's own shell deterministically.  A WNOHANG here
+                 * left one zombie per mux teardown, and the supervisor loop
+                 * re-entered the mux every 15 s: ~700 zombies per hour, each
+                 * one a supervisor slot (the session became unresponsive and
+                 * journald logged the loop).  SIGKILL the whole pty shell group
+                 * and wait for it before returning. */
+                (void)kill(-shell, SIGKILL);
+                (void)kill(shell, SIGKILL);
+                long shell_deadline = now_ms() + 1000;
+                while (now_ms() < shell_deadline) {
+                        int st = 0;
+                        pid_t w = waitpid(shell, &st, WNOHANG);
+                        if (w == shell || (w < 0 && errno == ECHILD)) break;
+                        msleep(10);
+                }
+        }
         close(ptyfd);
         return 0;
 }
@@ -1404,6 +1420,15 @@ int main(int argc, char **argv) {
 
         g_kmsg = open(KMSG, O_WRONLY | O_CLOEXEC);
         if (use_gadget) (void)bring_up_gadget();
+
+        /* Reap ANY orphaned child (mux shell, fallback shell, pump) at every
+         * loop turn.  SIGCHLD is blocked so no wakeup races the waitpid; the
+         * bounded fork/exec paths use blocking waits unaffected by SIG_IGN. */
+        sigset_t chld_set;
+        sigemptyset(&chld_set);
+        sigaddset(&chld_set, SIGCHLD);
+        (void)sigprocmask(SIG_BLOCK, &chld_set, NULL);
+        (void)signal(SIGCHLD, SIG_IGN);
 
         for (;;) {
                 if (ensure_tty_node() != 0) {

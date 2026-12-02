@@ -1,0 +1,23 @@
+{
+  "action": "backup",
+  "boot_backup_sha256": "1be1ded89f9e04a6a2ca0d32d9273bd363c2e200f478ab10213ea3927674a599",
+  "boot_only": true,
+  "date_utc": "2026-11-24T10:23:41.867234+00:00",
+  "device": {
+    "bootmode": "unknown",
+    "device": "beyond2lte",
+    "model": "Galaxy S10+",
+    "serial": "R58M75KDB2X",
+    "slot_suffix": "",
+    "twrp": "3.7.0_9-2"
+  },
+  "images": {},
+  "partitions": {
+    "boot": {
+      "capacity": 57671680,
+      "device": "/dev/block/sda14",
+      "name": "boot"
+    }
+  },
+  "state": "BACKUPS_COMPLETE"
+}

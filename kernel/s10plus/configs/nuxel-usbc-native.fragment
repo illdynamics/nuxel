@@ -1,0 +1,5 @@
+# HW-USBC-AUDIO-01 candidate, NOT approved for live kernel deployment.
+# Retain snd-usb-audio and the existing host/controller configuration.
+# Samsung offload bypasses native configure_endpoint/start_endpoints and the
+# observed handset PCM does not advance. Use the native USB isochronous path.
+# CONFIG_SND_EXYNOS_USB_AUDIO is not set

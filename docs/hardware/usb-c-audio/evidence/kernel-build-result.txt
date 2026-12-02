@@ -1,0 +1,10 @@
+619f197af0193497cb249b0b4e1bce1df830671825f833afe490223db7db4282  arch/arm64/boot/Image
+fe9cba9cd3e521a7183942ea456e57b9870091eecce0faa43039e1acdbbfc597  .config
+                 U snd_usb_endpoint_deactivate
+                 U snd_usb_endpoint_implicit_feedback_sink
+                 U snd_usb_endpoint_next_packet_size
+                 U snd_usb_endpoint_set_params
+                 U snd_usb_endpoint_start
+                 U snd_usb_endpoint_stop
+                 U snd_usb_endpoint_sync_pending_stop
+ SND_EXYNOS_USB_AUDIO y -> n

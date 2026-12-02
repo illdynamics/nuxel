@@ -1,0 +1,5 @@
+---
+triple:          'arm64-apple-darwin'
+binary-path:     test_ims_voice_reg_asan
+relocations:     []
+...
