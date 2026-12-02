@@ -2,6 +2,9 @@
 # Read-only audio status.  Never opens an ALSA PCM or mixer control: on this
 # unit open() can block in rpm_resume.  Reads procfs and the session files.
 set -u
+if [ "${1:-}" = --json ]; then
+    exec python3 /usr/lib/nuxel/nuxel-audio-status.py --json
+fi
 echo "cards:"; sed -n '1,40p' /proc/asound/cards 2>/dev/null || echo "  /proc/asound/cards unavailable"
 echo "pcms:"; grep -E '^[[:space:]]*[0-9]+-' /proc/asound/pcm 2>/dev/null | head -20
 echo "route: $(cat /run/nuxel-audio-route.state 2>/dev/null || echo unavailable)"

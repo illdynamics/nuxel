@@ -1,0 +1,20 @@
+--- a/src/audio_call.c
++++ b/src/audio_call.c
+@@ -451,7 +451,7 @@
+         a->pcap = pa_stream_new(a->ctx, "nuxel-call-capture", &ss, NULL);
+         if (!a->pcap) { pa_threaded_mainloop_unlock(a->ml); return false; }
+         pa_stream_set_state_callback(a->pcap, stream_state_cb, a);
+-        if (pa_stream_connect_record(a->pcap, "alsa_input.hw_0_13", NULL,
++        if (pa_stream_connect_record(a->pcap, NULL, NULL,
+                                      PA_STREAM_ADJUST_LATENCY) < 0) {
+             pa_threaded_mainloop_unlock(a->ml); return false;
+         }
+@@ -467,7 +467,7 @@
+         a->pplay = pa_stream_new(a->ctx, "nuxel-call-playback", &playback_ss, &playback_map);
+         if (!a->pplay) { pa_threaded_mainloop_unlock(a->ml); return false; }
+         pa_stream_set_state_callback(a->pplay, stream_state_cb, a);
+-        if (pa_stream_connect_playback(a->pplay, "alsa_output.hw_0_1", NULL,
++        if (pa_stream_connect_playback(a->pplay, NULL, NULL,
+                                        PA_STREAM_ADJUST_LATENCY, NULL, NULL) < 0) {
+             pa_threaded_mainloop_unlock(a->ml); return false;
+         }

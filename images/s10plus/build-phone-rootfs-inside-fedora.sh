@@ -370,6 +370,19 @@ install -Dm0755 /nuxel/services/nuxel-sound/nuxel-soundd.py \
     "$STAGE/usr/libexec/nuxel/nuxel-soundd"
 install -Dm0644 /nuxel/services/nuxel-sound/nuxel_audio_outputs.py \
     "$STAGE/usr/lib/nuxel/nuxel_audio_outputs.py"
+install -Dm0644 /nuxel/tools/hardware/usb-c-audio/audio-status.py "$STAGE/usr/lib/nuxel/nuxel-audio-status.py"
+install -Dm0755 /nuxel/services/nuxel-s10/bin/nuxel-audio-status "$STAGE/usr/bin/nuxel-audio-status"
+# USB-C discovery and call interruption share the existing PipeWire session.
+install -Dm0755 /nuxel/services/nuxel-sound/nuxel-usb-audio "$STAGE/usr/libexec/nuxel/nuxel-usb-audio"
+install -Dm0644 /nuxel/services/nuxel-sound/nuxel-usb-audio.service "$STAGE/etc/systemd/system/nuxel-usb-audio.service"
+cc -O2 -Wall -Wextra -Werror $(pkg-config --cflags gio-2.0 libpulse-simple) \
+    /nuxel/services/nuxel-incoming-call/incoming-call-watch.c \
+    -o "$B/nuxel-incoming-call-watch" $(pkg-config --libs gio-2.0 libpulse-simple) -lm
+install -Dm0755 "$B/nuxel-incoming-call-watch" "$STAGE/usr/libexec/nuxel/nuxel-incoming-call-watch"
+install -Dm0644 /nuxel/services/nuxel-incoming-call/nuxel-incoming-call-watch.service "$STAGE/etc/systemd/system/nuxel-incoming-call-watch.service"
+ln -sf ../nuxel-usb-audio.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-usb-audio.service"
+ln -sf ../nuxel-incoming-call-watch.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-incoming-call-watch.service"
+
 install -Dm0755 "$B/nuxel-soundctl" "$STAGE/usr/libexec/nuxel/nuxel-soundctl"
 install -Dm0755 /nuxel/services/nuxel-sound/nuxel-soundctl \
     "$STAGE/usr/bin/nuxel-audio-ctl"

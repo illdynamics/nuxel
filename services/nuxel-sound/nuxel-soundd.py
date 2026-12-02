@@ -49,6 +49,10 @@ except ImportError:  # pragma: no cover - startup reports the real error
     KIND_SPEAKER = "speaker"
     ROUTING_AUTOMATIC = "automatic"
     ROUTING_MANUAL = "manual"
+try:
+    from nuxel_analogue_audio import CodecRoute
+except ImportError:  # pragma: no cover - analogue route adapter optional
+    CodecRoute = None  # type: ignore
 
 ACTIONS = ["volume", "boot", "alarm", "timer", "message", "notification", "other"]
 ACTION_LABELS = {
@@ -783,8 +787,10 @@ class SoundManager:
         self.durable = self._load_durable_queue()
         self.player.on_finished = self._cue_finished
         self.audio = None
+        self.analogue_codec = CodecRoute() if CodecRoute is not None else None
         if AudioOutputManager is not None:
-            self.audio = AudioOutputManager(on_route=self._audio_route_changed)
+            self.audio = AudioOutputManager(on_route=self._audio_route_changed,
+                                            on_jack=self._jack_changed)
         # Do not block daemon startup on 70+ ffprobe forks.  The socket is the
         # latency-critical interface; a background scan fills the library while
         # the first ordinary state request can still use cached metadata.
@@ -795,6 +801,21 @@ class SoundManager:
         """Keep the cue stream's speaker gate aligned with the active route."""
         kind = (endpoint or {}).get("kind")
         self.player.require_speaker_route = (kind == KIND_SPEAKER)
+
+    def _jack_changed(self, jack) -> None:
+        """Apply the internal codec route when the 3.5 mm jack state changes.
+
+        Output and input routing are independent: a mic-free headphone set
+        enables the HPOUT playback widget but never touches microphone
+        selection, so the phone's internal microphone remains active.
+        """
+        if self.analogue_codec is None:
+            return
+        headphones = bool((jack or {}).get("available"))
+        try:
+            self.analogue_codec.apply(headphones)
+        except Exception as exc:  # noqa: BLE001 - codec route must not kill soundd
+            logging.warning("analogue codec route failed: %s", exc)
 
     def audio_status(self) -> dict:
         if self.audio is None:

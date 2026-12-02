@@ -1,0 +1,65 @@
+Linux WIN-CLIENT 4.14.253-gf7194c1d15ed-dirty #1 SMP PREEMPT Mon Nov 23 00:43:30 CET 2026 aarch64 GNU/Linux
+ 0 [beyondmadera   ]: beyond-madera - beyond-madera
+                      beyond-madera
+ 1 [aboxvdma       ]: abox_vdma - abox_vdma
+                      abox_vdma
+ 2 [aboxdump       ]: abox_dump - abox_dump
+                      abox_dump
+ 3 [Earphones      ]: USB-Audio - Samsung USB C Earphones
+                      Samsung Samsung USB C Earphones at usb-xhci-hcd.10.auto-1, full speed
+Samsung Samsung USB C Earphones at usb-xhci-hcd.10.auto-1, full speed : USB Audio
+
+Playback:
+  Status: Stop
+  Interface 2
+    Altset 1
+    Format: S16_LE
+    Channels: 2
+    Endpoint: 3 OUT (SYNC)
+    Rates: 48000, 96000
+  Interface 2
+    Altset 2
+    Format: S24_3LE
+    Channels: 2
+    Endpoint: 3 OUT (SYNC)
+    Rates: 48000, 96000
+  Interface 2
+    Altset 3
+    Format: S32_LE
+    Channels: 2
+    Endpoint: 3 OUT (SYNC)
+    Rates: 48000, 96000
+
+Capture:
+  Status: Stop
+  Interface 1
+    Altset 1
+    Format: S16_LE
+    Channels: 2
+    Endpoint: 3 IN (SYNC)
+    Rates: 48000
+04e8:a05e
+Server String: unix:/run/nuxel-wayland/pulse/native
+Library Protocol Version: 35
+Server Protocol Version: 35
+Is Local: yes
+Client Index: 10389
+Tile Size: 65472
+User Name: root
+Host Name: WIN-CLIENT
+Server Name: PulseAudio (on PipeWire 1.4.11)
+Server Version: 15.0.0
+Default Sample Specification: float32le 2ch 48000Hz
+Default Channel Map: front-left,front-right
+Default Sink: alsa_output.hw_0_1
+Default Source: alsa_input.usb-Earphones-0
+Cookie: 708b:1417
+31	alsa_output.hw_0_1	PipeWire	s16le 2ch 48000Hz	RUNNING
+8872	alsa_output.usb-Earphones-0	PipeWire	s32le 2ch 48000Hz	SUSPENDED
+31	alsa_output.hw_0_1.monitor	PipeWire	s16le 2ch 48000Hz	RUNNING
+32	alsa_input.hw_0_13	PipeWire	s16le 2ch 48000Hz	SUSPENDED
+8867	alsa_input.usb-Earphones-0	PipeWire	s16le 2ch 48000Hz	SUSPENDED
+8872	alsa_output.usb-Earphones-0.monitor	PipeWire	s32le 2ch 48000Hz	SUSPENDED
+7ed5ee709a867a152e3c8d3701e270c069daac0e11f8408e79963c5c27706ec6  /usr/libexec/nuxel/nuxel-usb-audio
+e3f1cb4047a0f070aa24ffbe6ef9ffc023db17668654fdf9127f9f34c267cfff  /root/fix-20261201/nuxel-radiod.new
+e3f1cb4047a0f070aa24ffbe6ef9ffc023db17668654fdf9127f9f34c267cfff  /usr/libexec/nuxel/nuxel-radiod

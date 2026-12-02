@@ -1,0 +1,31 @@
+ M CHANGELOG.md
+ M images/s10plus/build-phone-rootfs-inside-fedora.sh
+ M pwa/nuxel-home/css/lockscreen.css
+ M pwa/nuxel-home/index.html
+ M pwa/nuxel-home/js/lockscreen.js
+ M scripts/nuxel-deploy-live.py
+ M services/nuxel-bridge/src/api.py
+ M services/nuxel-s10/bin/nuxel-audio-status
+ M services/nuxel-sound/nuxel-usb-audio
+ M services/nuxel-sound/nuxel_audio_outputs.py
+?? "Ill Dynamics - Explode [WIP 1.04].mp3"
+?? "Ill Dynamics - Explode [WIP 1.04].wav"
+?? Nuxel-Amp-v0.2.0-Report.md
+?? Nuxel-Amp-v0.2.0-SHA256SUMS.txt
+?? calls.md
+?? docs/hardware/jack-audio/
+?? docs/hardware/usb-c-audio/
+?? glitch.md
+?? hotspot.md
+?? jack.md
+?? kernel/s10plus/configs/nuxel-usbc-native.fragment
+?? lol.md
+?? nuxel-amp-0.2.0-1.noarch.rpm
+?? nuxel-amp.md
+?? pwa/nuxel-home/js/lockscreen-controls.js
+?? services/nuxel-bridge/src/lock_controls.py
+?? services/nuxel-incoming-call/
+?? tests/hardware/
+?? tools/hardware/
+?? usbc.md
+?? work/

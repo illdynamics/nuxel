@@ -478,7 +478,7 @@
          unlock gesture and not accidentally dismiss the lockscreen. */
       if (e && e.target && typeof e.target.closest === 'function') {
         try {
-          if (e.target.closest('#lockscreen-connection-mode, #connection-mode-overlay')) return;
+          if (e.target.closest('#lockscreen-connection-mode, #connection-mode-overlay, #lockscreen-controls')) return;
           /* A84/A83: a touch that starts on the credential panel is a key/dot
              press, never a swipe on the lockhead underneath the glass. */
           if (this.panelOpen && e.target.closest('#lockscreen-auth')) return;

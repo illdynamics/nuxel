@@ -714,7 +714,7 @@ _REGISTRY_APP_ID_CACHE = {"path": None, "ids": set()}
 
 # RPC namespaces that can expose credentials or grant/approve authority.
 # These require a launcher-minted token, never a self-bootstrapped claim.
-AUTHORITY_RPC_NAMESPACES = {'keyring', 'permissions', 'penguru', 'auth'}
+AUTHORITY_RPC_NAMESPACES = {'keyring', 'permissions', 'penguru', 'auth', 'lock-controls'}
 AUTHORITY_RPC_VERBS = {'requestcapability', 'revokeall', 'grant', 'decideapproval',
                        'rollbackaction', 'setenabled', 'setmode'}
 
@@ -5896,6 +5896,9 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         namespace = body.get('namespace', '')
         verb = body.get('verb', '')
         params = body.get('params', {}) or {}
+        if namespace == 'lock-controls':
+            import lock_controls
+            return lock_controls.handle(app_id, verb, params)
         if namespace == 'penguru':
             import penguru_api
             return penguru_api.handle(app_id, self._session_token(), verb, params)
@@ -7324,4 +7327,3 @@ if __name__ == '__main__':
     except KeyboardInterrupt:
         print("\nShutting down API server...")
         server.shutdown()
-

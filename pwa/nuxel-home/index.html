@@ -309,6 +309,15 @@
             <div class="lockscreen-date" id="lockscreen-date"></div>
             <div class="lockscreen-battery" id="lockscreen-battery">—%</div>
         </div>
+        <div id="lockscreen-controls" role="group" aria-label="Locked media and call controls" hidden>
+            <div id="lockscreen-amp" hidden><span>Nuxel Amp</span>
+                <button type="button" id="lockscreen-play">Play</button>
+                <button type="button" id="lockscreen-pause">Pause</button></div>
+            <div id="lockscreen-call" hidden><span id="lockscreen-call-state">Call</span>
+                <button type="button" id="lockscreen-answer">Answer</button>
+                <button type="button" id="lockscreen-hangup">End call</button></div>
+            <span id="lockscreen-control-error" role="status"></span>
+        </div>
         <div class="lockscreen-handle-wrap" id="lockscreen-handle-wrap">
             <!-- The outer container owns pointer capture and the drag transform.
                  The inner image carries only the decorative idle wiggle, so the
@@ -541,6 +550,7 @@
     <script src="js/lockscreen-clock.js?v=p91000"></script>
     <script src="js/lockscreen-auth.js?v=0.8.7-beta"></script>
     <script src="js/lockscreen.js?v=0.8.7-beta"></script>
+    <script src="js/lockscreen-controls.js?v=usbc-1"></script>
     <script src="js/navigation.js?v=p80000"></script>
     <script src="js/gestures.js?v=p80000"></script>
     <script src="js/widgets.js?v=p91000"></script>

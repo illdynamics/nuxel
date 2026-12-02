@@ -1,0 +1,50 @@
+ SND_EXYNOS_USB_AUDIO y -> n
+73727632c8637ddd5027598e78dc0472e2dd27d7
+ Makefile                                           | 16 +++++------
+ arch/alpha/lib/Makefile                            |  2 +-
+ arch/alpha/mm/Makefile                             |  2 +-
+ arch/alpha/oprofile/Makefile                       |  2 +-
+ arch/metag/oprofile/Makefile                       |  2 +-
+ arch/mips/Kbuild                                   |  4 +--
+ arch/powerpc/kernel/Makefile                       |  2 +-
+ arch/powerpc/kernel/trace/Makefile                 |  2 +-
+ arch/powerpc/kvm/Makefile                          |  2 +-
+ arch/powerpc/lib/Makefile                          |  2 +-
+ arch/powerpc/mm/Makefile                           |  2 +-
+ arch/powerpc/oprofile/Makefile                     |  2 +-
+ arch/powerpc/perf/Makefile                         |  2 +-
+ arch/powerpc/platforms/Makefile                    |  2 +-
+ arch/powerpc/sysdev/Makefile                       |  4 +--
+ arch/powerpc/sysdev/xics/Makefile                  |  2 +-
+ arch/powerpc/sysdev/xive/Makefile                  |  2 +-
+ arch/powerpc/xmon/Makefile                         |  2 +-
+ arch/sh/cchips/hd6446x/Makefile                    |  2 +-
+ arch/sh/kernel/Makefile                            |  2 +-
+ arch/sh/lib/Makefile                               |  2 +-
+ arch/sh/mm/Makefile                                |  2 +-
+ arch/sparc/kernel/Makefile                         |  2 +-
+ arch/sparc/lib/Makefile                            |  2 +-
+ arch/sparc/mm/Makefile                             |  2 +-
+ arch/sparc/prom/Makefile                           |  2 +-
+ drivers/gpu/drm/i915/Makefile                      |  2 +-
+ drivers/gpu/drm/tilcdc/Makefile                    |  2 +-
+ drivers/misc/cxl/Makefile                          |  2 +-
+ .../net/wireless/broadcom/bcmdhd_101_16/Makefile   |  2 +-
+ drivers/regulator/core.c                           | 32 ++++++++++++++++++++++
+ drivers/scsi/aic7xxx/Makefile                      |  2 +-
+ drivers/scsi/lpfc/Makefile                         |  2 +-
+ drivers/sensorhub/brcm/ssp_bbd.c                   |  4 +--
+ drivers/sensorhub/brcm/ssp_sysfs.c                 |  2 +-
+ drivers/staging/fsl-mc/bus/dpio/Makefile           |  2 +-
+ include/linux/regulator/consumer.h                 |  6 ++++
+ tools/build/feature/Makefile                       |  8 +++---
+ tools/lib/api/Makefile                             |  2 +-
+ tools/lib/bpf/Makefile                             |  2 +-
+ tools/lib/subcmd/Makefile                          |  2 +-
+ tools/objtool/Makefile                             |  2 +-
+ tools/testing/selftests/nsfs/Makefile              |  2 +-
+ tools/testing/selftests/powerpc/Makefile           |  2 +-
+ tools/virtio/Makefile                              |  2 +-
+ 45 files changed, 94 insertions(+), 56 deletions(-)
+  595 |         pr_info("SCI_ErrAddr : %016lx (NS:%d, ERR_INJ:%d)\n", sci_reg_addr, sci_err_inj);
+      |         ^~~~~~~

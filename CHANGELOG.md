@@ -1,3 +1,22 @@
+## Unreleased — HW-JACK-AUDIO-02
+
+- Detect the 3.5 mm analogue jack via the CS47L93 `madera-extcon` node and classify mic-free headphones vs TRRS headsets capability-aware.
+- Reclassify the internal codec sink as the `analogue` endpoint when a jack is present and prefer it (after USB, before HDMI/BT) in automatic routing.
+- Apply the HPOUT2 headphone codec route on jack insertion and restore the speaker route on removal; fail closed so a codec error never enables the loudspeaker.
+- Extend `nuxel-audio-route.sh` with a `headphone_active()` deferral so its speaker health loop does not re-assert the loudspeaker over a plugged headphone set.
+- Fix stale USB-C microphone source selection (module index from `pactl list modules short`) so the internal `alsa_input.hw_0_13` microphone is retained.
+- Add jack-audio docs, deployment/rollback tools, Notes feedback helper, and offline unit tests (33 pass with no USB-C regression).
+- Physical owner `yes` (MP3/WAV) and telephony DTMF `*` acceptance are NOT yet received; the software audio path is verified but the mission is not FULLY_COMPLETE.
+
+## Unreleased — HW-USBC-AUDIO-01
+
+- Prefer connected USB-C audio in automatic routing; retain manual selections and cap initial headset gain.
+- Subscribe existing USB discovery to kernel/Pulse events; discover capture channel count and migrate capture streams.
+- Add restricted lockscreen Amp play/pause and current-call Answer/End controls.
+- Route the incoming ringtone through the system default, pause Amp on native Radio1 call events, and avoid launching Phone above the lockscreen.
+- Add scoped deployment/rollback, isolated Notes feedback, and hardware/security tests.
+- USB PCM transport remains blocked by Samsung kernel offload; kernel candidate and physical acceptance are pending. No completed USB audio support is claimed.
+
 # Changelog
 
 ## v0.9.7-beta — unlock edge pulse + Quick Settings colour parity (2026-12-02)

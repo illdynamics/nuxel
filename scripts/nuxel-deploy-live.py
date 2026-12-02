@@ -219,10 +219,16 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-firewall/nuxel_firewall/" + rel, 0o644)]
     if source == "services/nuxel-firewall/bin/nuxel-firewall":
         return [("/usr/bin/nuxel-firewall", 0o755)]
+    if source == "services/nuxel-sound/nuxel-usb-audio":
+        return [("/usr/libexec/nuxel/nuxel-usb-audio", 0o755)]
+    if source == "services/nuxel-incoming-call/nuxel-incoming-call-watch.service":
+        return [("/etc/systemd/system/nuxel-incoming-call-watch.service", 0o644)]
     if source.startswith("services/nuxel-sound/"):
         name = os.path.basename(source)
         if source == "services/nuxel-sound/nuxel_audio_outputs.py":
             return [("/usr/lib/nuxel/nuxel_audio_outputs.py", 0o644)]
+        if source == "services/nuxel-sound/nuxel_analogue_audio.py":
+            return [("/usr/lib/nuxel/nuxel_analogue_audio.py", 0o644)]
         if source == "services/nuxel-sound/nuxel-soundctl":
             return [("/usr/bin/nuxel-audio-ctl", 0o755)]
         if name.endswith(".py"):
