@@ -98,11 +98,17 @@
     // flag and from the lifecycle toggles.  Default ON so a real notification
     // still lights the edge on a clean profile / legacy document.
     out.notify_enabled = out.notify_enabled !== false;
-    // Lifecycle toggles: strict booleans; a legacy document means all OFF.
+    // Lifecycle toggles: owner opt-ins for wake/unlock edge effects.
+    // DEFAULTS already enable screen_on + unlock (the configured Nuxel
+    // behaviour); a legacy document that omits the lifecycle object must KEEP
+    // those defaults, not silently drop them to all-OFF.  Only an explicit
+    // lifecycle object overrides per-key.  (The previous "legacy = all OFF"
+    // mapping wiped the owner's unlock pulse whenever the persisted document
+    // lacked the field — the reported "no edge fx on unlock" defect.)
     var lcIn = (raw && typeof raw === 'object' && raw.lifecycle && typeof raw.lifecycle === 'object')
-      ? raw.lifecycle : {};
-    var lc = {};
-    LIFECYCLE_KEYS.forEach(function (k) { lc[k] = lcIn[k] === true; });
+      ? raw.lifecycle : null;
+    var lc = clone(DEFAULTS.lifecycle);
+    if (lcIn) LIFECYCLE_KEYS.forEach(function (k) { lc[k] = lcIn[k] === true; });
     out.lifecycle = lc;
     return out;
   }
@@ -858,15 +864,15 @@
         stop('orientation');
       });
       global.addEventListener('blur', function () { closePanel('blur'); });
-      global.addEventListener('nuxel:display-sleep', function () { closePanel('sleep'); stop('sleep'); });
-      global.addEventListener('nuxel:screen-off', function () {
+      global.document.addEventListener('nuxel:display-sleep', function () { closePanel('sleep'); stop('sleep'); });
+      global.document.addEventListener('nuxel:screen-off', function () {
         closePanel('screen-off');
         // The display is about to blank: a lifecycle pulse gets the one
         // frame-duration window the renderer still has, then stop() runs.
         if (lifecycleWanted('screen_off')) playLifecycle('screen_off');
         stop('screen-off');
       });
-      global.addEventListener('nuxel:display-on', function () {
+      global.document.addEventListener('nuxel:display-on', function () {
         // The launcher only knows the panel woke after its status sample; keep
         // the pre-wake body class from suppressing the effect.
         var b = global.document.body;

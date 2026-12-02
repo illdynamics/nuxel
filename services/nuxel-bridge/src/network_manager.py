@@ -887,7 +887,13 @@ def _clat_active() -> bool:
 def mobile_data_status() -> Dict[str, Any]:
     pref = mobile_preference()
     iface = _cellular_ipv6_iface()
-    up = bool(iface) and pref is not False
+    # The Quick Settings tile reflects the LIVE data link, not the persisted
+    # preference.  radiod's bearer can be attached and rmnet0 carrying a
+    # carrier address while the preference file was written by a previous
+    # session (or is simply missing on a fresh boot); that is LTE WORKING and
+    # must paint ON.  A "disabled" preference is only a request for the next
+    # data session, never evidence the current link is down.
+    up = bool(iface)
     return {
         "success": True,
         "supported": True,

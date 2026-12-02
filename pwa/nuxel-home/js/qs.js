@@ -410,9 +410,9 @@ class QuickSettings {
         const tile = document.getElementById('qs-usb-tether');
         if (!tile) return;
         let enabled = false;
-        // Owner request 2026-12-01: USB tether is BLUE while sharing with no
-        // verified host, GREEN once the host Internet link is verified, and
-        // muted when off — the same contract as the hotspot tile.
+        // USB tether follows the SAME generic data-enabled colour contract as
+        // every other Quick Settings toggle (theme accent ON, muted OFF).  The
+        // blue/green treatment is reserved for the top status-bar glyph only.
         const _sync = async () => {
             tile.dataset.enabled = 'unknown';
             tile.dataset.tether = 'off';
@@ -470,9 +470,10 @@ class QuickSettings {
     _buildBtTetherTile() {
         const tile = document.getElementById('qs-bt-tether');
         if (!tile) return;
-        /* Owner request 2026-12-01: Bluetooth tether follows the same BLUE
-         * (serving, no client) / GREEN (a peer is linked) contract as the
-         * hotspot and USB tether tiles.  data-tether drives the colour. */
+        /* Bluetooth tether follows the SAME generic data-enabled colour
+         * contract as every other Quick Settings toggle (theme accent ON,
+         * muted OFF).  The blue/green treatment is reserved for the top
+         * status-bar glyph only. */
         let enabled = false, supported = null, confirmed = false, clients = 0;
         let tapInFlight = false, busySince = 0;
         const BUSY_STALE_MS = 25000, CALL_TIMEOUT_MS = 4000;
@@ -563,10 +564,11 @@ class QuickSettings {
     _buildHotspotTile() {
         const tile = document.getElementById('qs-hotspot');
         if (!tile) return;
-        /* Owner request 2026-12-01: the tile is BLUE while the AP is on and
-         * GREEN only while a client is really associated.  data-hotspot is the
-         * icon contract read by status-bar.css; "off" is the honest initial
-         * face so the muted icon is painted before the first provider answer.
+        /* The tile uses the SAME generic data-enabled colour contract as
+         * every other Quick Settings toggle (theme accent ON, muted OFF).
+         * data-enabled is the icon contract read by status-bar.css; "off" is
+         * the honest initial face so the muted icon is painted before the
+         * first provider answer.
          *
          * This tile used to wedge forever on data-enabled="busy": a single
          * tap set busy and only the awaited provider call could clear it, so a
@@ -577,7 +579,8 @@ class QuickSettings {
         const BUSY_STALE_MS = 25000;
         // The helper's own status call is sub-second; 12 s only ever covered a
         // wedged bridge.  4 s keeps the first paint after opening Quick
-        // Settings honest (an AP started at boot shows BLUE, not "checking").
+        // Settings honest (an AP started at boot shows the theme-accent ON
+        // face, not "checking").
         const CALL_TIMEOUT_MS = 4000;
         let enabled = false, supported = null, confirmed = false;
         let clients = 0;
@@ -591,7 +594,7 @@ class QuickSettings {
                 tile.title = 'Wi-Fi hotspot UNSUPPORTED';
                 return;
             }
-            // BLUE = on, GREEN = on with a real associated client, off = muted.
+            // theme-accent = on (with a real associated client), off = muted.
             const connected = enabled && clients > 0;
             tile.dataset.hotspot = !enabled ? 'off' : (connected ? 'connected' : 'on');
             l.innerHTML = 'Hotspot<br>' + (!enabled ? 'off'
@@ -700,7 +703,8 @@ class QuickSettings {
             await _sync();
         });
         /* Keep the tile live (a client can associate at any moment and must
-         * turn the icon green without a re-open).  The loop is BOUNDED and
+         * turn the icon to the theme-accent ON face without a re-open).  The
+         * loop is BOUNDED and
          * idles to 30 s once Quick Settings is closed, and a not-yet-supported
          * probe retries at 5 s.  Every call inside _sync is timeout-bounded,
          * so this loop can never wedge the tile on "busy". */

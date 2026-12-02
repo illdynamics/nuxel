@@ -257,7 +257,7 @@ DEV_LOOPBACK_BYPASS = (
 # downgrade. NUXEL_BRIDGE_VERSION is the host IMPLEMENTATION version and is
 # allowed to move independently.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.5-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.7-beta')
 
 # Canonical launcher registry, shared with the PWA (pwa/nuxel-common/app-registry.json)
 # and the native shell. The rootfs installs it at /etc/nuxel/app-registry/.
@@ -2818,6 +2818,63 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             out['error'] = str(exc)
             return out
+
+    def _radio_mobile_data_state(self):
+        """Authoritative mobile-data (LTE internet) state from radiod.
+
+        radiod owns the EPS bearer and the rmnet0 data link: its
+        GetDataSessionState `mobile_data_enabled` is the real "is LTE internet
+        up" fact.  This is preferred over the bridge-side file/interface
+        heuristic, which has no knowledge of whether the CP bearer is actually
+        attached (a stale preference or a boot race could otherwise paint the
+        Quick Settings tile OFF while LTE is demonstrably carrying traffic).
+        Returns None when radiod is unreachable so callers fall back.
+        """
+        try:
+            bus = dbus.bus.BusConnection(self.RADIO_BUS_ADDR)
+            try:
+                obj = bus.get_object(self.RADIO_NAME, self.RADIO_PATH)
+                iface = dbus.Interface(obj, self.RADIO_NAME)
+                doc = iface.GetDataSessionState()
+                if not isinstance(doc, dict):
+                    return None
+                enabled = self._dict_str(doc, 'mobile_data_enabled') == 'true'
+                connection = self._dict_str(doc, 'connection_state') or 'unknown'
+                return {'enabled': enabled, 'connection_state': connection,
+                        'source': 'radiod:GetDataSessionState', 'raw': dict(doc)}
+            finally:
+                bus.close()
+        except Exception as exc:
+            logger.warning('radiod GetDataSessionState failed: %s', exc)
+            return None
+
+    def _radio_mobile_data_set(self, enabled):
+        """Start/stop the real LTE data session via radiod.
+
+        `ip link set rmnet0 down` is not a disconnect: radiod's 30 s link
+        watchdog re-applies the bearer and re-raises rmnet0, so the owner's
+        tap never stuck.  StopDataSession releases the CP PDP context (and
+        persists the preference); StartDataSession attaches the default EPS
+        bearer again.  Returns None on failure so callers fall back.
+        """
+        try:
+            bus = dbus.bus.BusConnection(self.RADIO_BUS_ADDR)
+            try:
+                obj = bus.get_object(self.RADIO_NAME, self.RADIO_PATH)
+                iface = dbus.Interface(obj, self.RADIO_NAME)
+                if enabled:
+                    ok = bool(iface.StartDataSession('internet', 1))
+                else:
+                    ok = bool(iface.StopDataSession())
+                return {'success': ok, 'source': 'radiod',
+                        'verb': 'StartDataSession' if enabled else 'StopDataSession',
+                        'enabled_requested': enabled}
+            finally:
+                bus.close()
+        except Exception as exc:
+            logger.warning('radiod mobile data %s failed: %s',
+                           'start' if enabled else 'stop', exc)
+            return None
 
     def _get_system_phone_status(self, app_id):
         """Read real system state for phone status endpoint."""
@@ -6061,6 +6118,42 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 return {'success': False, 'error': 'capability_denied',
                         'error_code': 'PERMISSION_DENIED',
                         'detail': 'network:manage is required'}
+
+        # Mobile data (ordinary LTE internet) is owned by nuxel-radiod: its
+        # GetDataSessionState/StartDataSession/StopDataSession methods are the
+        # only truthful connect/disconnect surface.  The bridge-side
+        # file/interface heuristic stays as the offline/VM fallback, but on the
+        # handset the radiod answer wins so the Quick Settings tile reflects the
+        # real LTE bearer (off when disconnected, on when carrying traffic).
+        if verb in ('mobile-data', 'mobile-data-status'):
+            state = self._radio_mobile_data_state()
+            if state is not None:
+                st = network_manager.mobile_data_status() if network_manager else {}
+                st = dict(st) if isinstance(st, dict) else {}
+                st['success'] = True
+                st['supported'] = True
+                st['enabled'] = bool(state.get('enabled'))
+                st['connection_state'] = state.get('connection_state')
+                st['source'] = state.get('source')
+                return st
+        if verb == 'mobile-data-set':
+            want = params.get('enabled') if isinstance(params, dict) else None
+            if isinstance(want, bool):
+                res = self._radio_mobile_data_set(want)
+                if res is not None and res.get('success'):
+                    state = self._radio_mobile_data_state()
+                    st = network_manager.mobile_data_status() if network_manager else {}
+                    st = dict(st) if isinstance(st, dict) else {}
+                    st['success'] = True
+                    st['supported'] = True
+                    st['enabled'] = bool(state.get('enabled')) if state else want
+                    st['changed'] = True
+                    st['connection_state'] = state.get('connection_state') if state else None
+                    st['source'] = res.get('source')
+                    return st
+                if res is not None and not res.get('success'):
+                    return {'success': False, 'error': 'radio mobile-data did not confirm',
+                            'error_code': 'RADIO_MOBILE_DATA_FAILED', 'verb': verb}
         try:
             return network_manager.handle(verb, params)
         except network_manager.NetworkManagerError as exc:

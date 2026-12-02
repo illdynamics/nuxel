@@ -426,31 +426,10 @@
     color: var(--text-accent);
 }
 
-/* Hotspot: OWNER REQUEST 2026-11-30.  The icon is BLUE while the access point
-   is on, GREEN while at least one client is actually associated, and stays
-   muted/grey (no blue, no green) when the hotspot is off.  data-hotspot is
-   written by qs.js from the provider's enabled + client_connected fields. */
-#quick-settings .qs-item#qs-hotspot[data-hotspot="on"] img.qs-icon {
-    filter: brightness(0) saturate(100%) invert(52%) sepia(95%) saturate(1352%)
-            hue-rotate(190deg) brightness(102%) contrast(101%)
-            drop-shadow(0 0 3px rgba(56, 160, 255, 0.55));
-}
-#quick-settings .qs-item#qs-hotspot[data-hotspot="connected"] {
-    background: rgba(46, 160, 90, 0.30);
-}
-#quick-settings .qs-item#qs-hotspot[data-hotspot="connected"] img.qs-icon {
-    filter: brightness(0) saturate(100%) invert(66%) sepia(48%) saturate(560%)
-            hue-rotate(88deg) brightness(98%) contrast(96%)
-            drop-shadow(0 0 3px rgba(126, 226, 154, 0.65));
-}
-#quick-settings .qs-item#qs-hotspot[data-hotspot="off"] img.qs-icon {
-    filter: grayscale(1) brightness(0.85);
-    opacity: 0.7;
-}
-#quick-settings .qs-item#qs-hotspot[data-hotspot="connected"] .qs-label::after {
-    content: "";
-}
-
+/* Hotspot / BT / USB tether tiles use the SAME generic data-enabled colour
+   contract as every other Quick Settings toggle (theme accent ON, muted OFF).
+   The special blue/green/white treatment is reserved for the top status-bar
+   glyphs only, and is intentionally NOT applied to these QS tiles. */
 /* Unknown is not OFF: keep the checking state visually neutral until a
    hardware-backed radio reading arrives. */
 /* A confirmed device switch (Mic/Cam/NFC/Finger/Hotspot) is never painted
@@ -1123,85 +1102,6 @@ body.lockscreen-active #status-bar {
 #quick-settings .qs-item[data-enabled="true"] img.qs-icon {
     filter: brightness(1.25) saturate(1.15) drop-shadow(0 0 3px rgba(126, 226, 154, 0.45));
     opacity: 1;
-}
-/* Owner request 2026-12-01: the hotspot tile is the ONE exception.  Its icon
-   colour is the data-hotspot contract below (BLUE = AP on, GREEN = a client is
-   associated, muted = off).  These generic data-enabled rules would otherwise
-   also match the tile while "busy" and repaint the icon green/grey on top of
-   the blue on-face; keep the neutral artwork instead and let the state rule
-   own the colour. */
-#quick-settings .qs-item#qs-hotspot img.qs-icon {
-    filter: brightness(1.45) saturate(1.08) drop-shadow(0 0 2px rgba(154, 205, 255, 0.35));
-    opacity: 1;
-}
-/* Off/unknown stays muted even when the generic "data-enabled=true" rule
-   would match a transitional face (busy): no blue, no green. */
-#quick-settings .qs-item#qs-hotspot[data-hotspot="off"] .qs-label {
-    color: var(--text-secondary, rgba(255, 255, 255, 0.75));
-}
-#quick-settings .qs-item#qs-hotspot[data-hotspot="on"] .qs-label {
-    color: #5cb6ff;
-}
-#quick-settings .qs-item#qs-hotspot[data-hotspot="off"] img.qs-icon { filter: grayscale(1) brightness(0.85); opacity: 0.7; }
-#quick-settings .qs-item#qs-hotspot[data-hotspot="on"] img.qs-icon {
-    filter: brightness(0) saturate(100%) invert(52%) sepia(95%) saturate(1352%)
-            hue-rotate(190deg) brightness(102%) contrast(101%)
-            drop-shadow(0 0 3px rgba(56, 160, 255, 0.55));
-    opacity: 1;
-}
-#quick-settings .qs-item#qs-hotspot[data-hotspot="connected"] img.qs-icon {
-    filter: brightness(0) saturate(100%) invert(66%) sepia(48%) saturate(560%)
-            hue-rotate(88deg) brightness(98%) contrast(96%)
-            drop-shadow(0 0 3px rgba(126, 226, 154, 0.65));
-    opacity: 1;
-}
-#quick-settings .qs-item#qs-hotspot[data-hotspot="on"] {
-    background: rgba(40, 120, 210, 0.28);
-}
-#quick-settings .qs-item#qs-hotspot[data-hotspot="connected"] .qs-label {
-    color: #74e6a0;
-}
-
-/* USB tether + Bluetooth tether: same BLUE (serving, no client) / GREEN
-   (client linked) / muted (off) contract as the hotspot tile, carried on the
-   data-tether attribute written by qs.js.  Like the hotspot tile, keep the
-   neutral artwork by default so the generic data-enabled green tint cannot
-   clobber the state colour while "busy". */
-#quick-settings .qs-item#qs-usb-tether img.qs-icon,
-#quick-settings .qs-item#qs-bt-tether img.qs-icon {
-    filter: brightness(1.45) saturate(1.08) drop-shadow(0 0 2px rgba(154, 205, 255, 0.35));
-    opacity: 1;
-}
-#quick-settings .qs-item#qs-usb-tether[data-tether="off"] img.qs-icon,
-#quick-settings .qs-item#qs-bt-tether[data-tether="off"] img.qs-icon {
-    filter: grayscale(1) brightness(0.85);
-    opacity: 0.7;
-}
-#quick-settings .qs-item#qs-usb-tether[data-tether="on"] img.qs-icon,
-#quick-settings .qs-item#qs-bt-tether[data-tether="on"] img.qs-icon {
-    filter: brightness(0) saturate(100%) invert(52%) sepia(95%) saturate(1352%)
-            hue-rotate(190deg) brightness(102%) contrast(101%)
-            drop-shadow(0 0 3px rgba(56, 160, 255, 0.55));
-    opacity: 1;
-}
-#quick-settings .qs-item#qs-usb-tether[data-tether="connected"] img.qs-icon,
-#quick-settings .qs-item#qs-bt-tether[data-tether="connected"] img.qs-icon {
-    filter: brightness(0) saturate(100%) invert(66%) sepia(48%) saturate(560%)
-            hue-rotate(88deg) brightness(98%) contrast(96%)
-            drop-shadow(0 0 3px rgba(126, 226, 154, 0.65));
-    opacity: 1;
-}
-#quick-settings .qs-item#qs-usb-tether[data-tether="on"],
-#quick-settings .qs-item#qs-bt-tether[data-tether="on"] {
-    background: rgba(40, 120, 210, 0.28);
-}
-#quick-settings .qs-item#qs-usb-tether[data-tether="connected"],
-#quick-settings .qs-item#qs-bt-tether[data-tether="connected"] {
-    background: rgba(46, 160, 90, 0.30);
-}
-#quick-settings .qs-item#qs-usb-tether[data-tether="connected"] .qs-label,
-#quick-settings .qs-item#qs-bt-tether[data-tether="connected"] .qs-label {
-    color: #74e6a0;
 }
 
 /* PWNAGE-50000: keep every indicator slot present.  Unavailable is a muted,

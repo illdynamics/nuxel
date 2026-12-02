@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-02 — v0.9.7-beta: unlock edge pulse + Quick Settings tether/hotspot colour parity
+
+- **Unlock edge pulse plays again.** A legacy or missing `lifecycle` document
+  no longer silently wipes the configured `unlock` (and `screen_on`) defaults
+  to OFF. `normaliseSettings` now resolves absent lifecycle keys to the engine
+  defaults before merging, and the Edge FX settings panel mirrors the same
+  behaviour instead of painting a legacy document as all-OFF. The lifecycle
+  event listeners are registered on `document` (where `nuxel:display-on`,
+  `nuxel:screen-off` and the lockscreen events are actually dispatched) instead
+  of `window`, so the wake/unlock pulses are never dropped.
+- **BT tether / USB tether / Hotspot Quick Settings colour parity.** Removed the
+  special blue/green/white treatment these three tiles carried; they now use the
+  same generic `data-enabled` accent/muted colour contract as every other Quick
+  Settings toggle. The blue/green/white glyph treatment remains only for the
+  top status-bar icons.
+- **Mobile data tile reflects the live LTE link** (radiod `GetDataSessionState`)
+  rather than a stale persisted preference, and the tether/hotspot tiles keep
+  their verified provider read-back. Home service-worker cache bumped.
+
+
 ## 2026-11-30 (fourth pass) — SMS/voice actually send, honest green signal icons, fast Quick Settings
 
 - **SMS could not send (root cause):** the SMS4.5 safety hold file
