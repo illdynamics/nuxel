@@ -19,6 +19,33 @@
 
 # Changelog
 
+## Unreleased — hotfix: LTE + ZeroTier recoverability, PWA cache, Amp 0.2.4 (2026-12-02)
+
+- **LTE data restored.** `rmnet0` (CID 1 LTE bearer) was rendered `disabled` in
+  the interface firewall ("no modem bring-up yet" — stale), so the S10+'s live
+  LTE link was dropped at the interface table. It is now `client` like `wlan0`;
+  verified `https://ipv6.google.com` = 200 over the LTE bearer after reboot.
+- **ZeroTier direct paths restored.** The ZT tap (`ztly5zthnf`) had no interface
+  policy, so L2/ARP frames were dropped and the peer fell back to RELAY. New
+  `overlay` interface policy is applied (exact-name accept both directions);
+  the Mac<->phone ZT peer is DIRECT again and `ssh root@10.11.12.99` works.
+- **`nuxel-firewall.sh` idempotent apply.** This nft build merges a repeated
+  table declaration instead of erroring, so each apply duplicated every chain
+  (hundreds of copies) and made the post-apply console verify flaky. `apply`
+  now deletes only our own `nuxel_*` tables first. Also accept `priority raw`
+  where nft prints `-300` symbolically, and dedupe rendered interface rules.
+- **Deploy the corrected renderer to every copy the boot unit uses**
+  (`/usr/bin/nuxel-firewall.sh` is the unit's target; `/usr/local/bin` alias was
+  previously the only updated copy). Both are now identical, so the fix
+  survives reboot.
+- **Home PWA cache bump** (`v103-amp-lockscreen` -> `v104-usbc-audio-amp024`)
+  so the correct status-bar Wi-Fi glyph (unchanged in source) is reloaded
+  instead of a stale cached copy.
+- **Nuxel Amp 0.2.4** installed (`rpm -q nuxel-amp` = 0.2.4-1); MPRIS name
+  unchanged so lockscreen play/pause and incoming-call pause integration keep
+  working.
+
+
 ## v0.9.7-beta — unlock edge pulse + Quick Settings colour parity (2026-12-02)
 
 - **Unlock edge pulse plays again.** A legacy or missing `lifecycle` document no

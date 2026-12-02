@@ -236,6 +236,12 @@ render_ruleset() {
     local mode outfile base
     mode="$(kernel_mode)"
     outfile="$1"
+    # NUXEL-20261202: `nft -f` on some devices (observed on the S10+ with this
+    # nft build) MERGES a repeated table declaration instead of erroring, which
+    # duplicated every chain on each apply (thousands of repeated rules) and
+    # made the post-apply console verify flaky.  Deleting only OUR tables first
+    # makes a render idempotent without a global `flush ruleset` (which would
+    # also wipe tables we do not own).
     {
         if [ "$mode" = "v2" ]; then
             base="$CGROUPV2_RULESET"
@@ -368,6 +374,14 @@ for name in sorted(ifaces):
     elif policy == "client":
         in_client.append((name, policy, note))
         out_accept.append((name, policy, note))
+    elif policy == "overlay":
+        # ZeroTier-style L2 overlay: the L2 frames (ARP + tunneled IP) must flow
+        # BOTH ways, otherwise peer-to-peer paths silently fall back to RELAY and
+        # the overlay address becomes unreachable even though ZT reports ONLINE.
+        # Rendered as exact `iifname`/`oifname` matches (not wildcards) so this
+        # cannot accidentally accept unrelated interfaces.
+        in_accept.append((name, policy, note))
+        out_accept.append((name, policy, note))
     elif policy == "vpn":
         in_client.append((name, policy, note))
         out_accept.append((name, policy, note))
@@ -378,6 +392,16 @@ for name in sorted(ifaces):
         # Unknown policy: fail closed and say so.
         in_drop.append((name, "unknown->drop", note))
         out_drop.append((name, "unknown->drop", note))
+
+def _dedupe(seq):
+    seen, out = set(), []
+    for row in seq:
+        if row[0] in seen:
+            continue
+        seen.add(row[0]); out.append(row)
+    return out
+in_accept, in_client, in_drop = _dedupe(in_accept), _dedupe(in_client), _dedupe(in_drop)
+out_accept, out_drop = _dedupe(out_accept), _dedupe(out_drop)
 
 print("table inet nuxel_ifaces {")
 print("    chain input {")
@@ -622,6 +646,16 @@ do_apply() {
         die "refusing to apply: check failed (previous ruleset left untouched)"
     fi
 
+    # The rendered file declares our tables at top level. Some nft builds
+    # merge a repeated table declaration (no error) instead of replacing it, so
+    # applying twice duplicated every chain and the post-apply guard verify
+    # became flaky. Delete only OUR tables first (never a global flush).
+    local _t
+    for _t in nuxel_app_firewall nuxel_raw nuxel_system nuxel_log \
+              nuxel_vpn_egress nuxel_ifaces nuxel_console_guard \
+              nuxel_natprobe nuxel_vpn_killswitch; do
+        nft_run delete table inet "$_t" >/dev/null 2>&1 || true
+    done
     if ! nft_run -f "$file"; then
         log "nft -f FAILED; restoring snapshot $snap"
         nft_run -f "$snap" || log "snapshot restore also failed - device may be without app rules (console path unaffected)"
@@ -742,7 +776,11 @@ do_console_verify() {
     # (whose conntrack state on this 4.14 kernel marks LAN echo-replies invalid)
     # from dropping SSH/ICMP before the input hook.  It must be live too, or a
     # "console guard present" verdict is only half true.
-    printf '%s' "$live" | grep -q 'type filter hook prerouting priority -300' || rc=1
+    # `nft` prints a symbolic alias for well-known priorities: -300 comes back as
+    # `raw`, 100 as `security`, etc. Accept either spelling; matching only the
+    # numeric form made every apply falsely "roll back" on devices whose nft
+    # resolves priorities to names (measured 2026-12-02 on the S10+).
+    printf '%s' "$live" | grep -Eq 'type filter hook prerouting priority (-300|raw)' || rc=1
     printf '%s' "$live" | grep -q 'tcp dport { 22, 2022 } accept' || rc=1
     if [ "$quiet" != "1" ]; then
         if [ "$rc" = "0" ]; then

@@ -1,17 +1,49 @@
-# Observed architecture
+# HW-USBC-AUDIO-01 architecture (verified)
 
-Samsung DWC3 dual-role controller -> xhci-hcd.10.auto -> USB Audio Class
-04e8:a05e -> built-in snd-usb-audio -> ALSA Earphones PCM 0 -> existing
-USB helper -> PipeWire sink/source -> soundd output policy -> GStreamer Amp.
+## Hardware path
 
-Playback supports stereo S16_LE/S24_3LE/S32_LE at 48/96 kHz. Capture supports
-stereo S16_LE at 48 kHz; ALSA plug converts the existing mono server source.
-Stable PCM name: plughw:Earphones,0 (current card 3, not a production constant).
+```
+Samsung USB C Earphones (UAC, 04e8:a05e)
+  -> USB-C receptacle (CCIC/role switch -> host)
+  -> xhci-hcd.10.auto (DWC3 DUAL_ROLE)
+  -> snd-usb-audio (card 3, id Earphones)
+  -> ALSA pcm 3-00 (pcmC3D0p capture+playback, duplex)
+```
 
-The full Radio1 API is on the compositor session bus. System-bus Radio1
-introspection currently exposes only data methods. Installed incoming watcher
-listens on the system bus, hardcodes internal ringtone playback. Telephony
-source in owner work/fix-20261201 is newer than tracked audio_call.c and
-contains the async Pulse implementation and buffering fixes. Live provenance
-must be resolved before changing native call code. Do not replace it with
-the older tracked version.
+## Audio server
+
+PipeWire 1.4.11 session at `/run/nuxel-wayland` (runtime dir). WirePlumber owns
+device enumeration and profiles. Nodes:
+- `alsa_output.hw_0_1` (S10+ speaker RDMA1)
+- `alsa_input.hw_0_13` (S10+ microphone WDMA1)
+- `alsa_output.usb-Earphones-0` (USB-C earphones)
+- `alsa_input.usb-Earphones-0`  (USB-C headset microphone)
+
+Configured default sink `alsa_output.hw_0_1`, default source
+`alsa_input.usb-Earphones-0`.
+
+## Routing policy
+
+`services/nuxel-sound/nuxel_audio_outputs.py` + `nuxel-soundd` own output
+authority. `services/nuxel-sound/nuxel-usb-audio` (event helper) discovers USB
+ALSA endpoints via uevents + Pulse subscriptions. Preference: USB-C headset >
+other external > internal speaker (media) / earpiece (call). Manual override
+persists.
+
+## Telephony
+
+Native IMS/VoLTE (`nuxel-radiod` + Radio1 D-Bus signals), not circuit-switched.
+Downlink/uplink traverse PipeWire pulse. `nuxel-incoming-call-watch` (native C)
+pauses Amp via MPRIS and plays ringtone on the selected sink.
+
+## Nuxel Amp
+
+Python GTK4 + GStreamer `playbin3`, no fixed sink; MPRIS exposed on per-user
+session bus; lockscreen controls (play/pause/answer/end) via
+`services/nuxel-bridge/src/lock_controls.py` + `pwa/nuxel-home` JS.
+
+## Boot/deploy
+
+Kernel+initramfs in v1 `ANDROID!` boot.img on UFS `boot` (`/dev/sda14`), flashed
+by TWRP `dd`/heimdall. Kernel is raw arm64 `Image` (S-Boot does not decompress).
+Corrected kernel repacks the proven ramdisk with a swapped `Image`.
