@@ -1,0 +1,63 @@
+{
+  "amp_integrity": {
+    "returncode": 0,
+    "status": "PASS",
+    "stderr": "",
+    "stdout": ""
+  },
+  "amp_package": {
+    "returncode": 0,
+    "status": "PASS",
+    "stderr": "",
+    "stdout": "nuxel-amp-0.2.7-1.noarch"
+  },
+  "architecture": "aarch64",
+  "cgroups": {
+    "returncode": 0,
+    "status": "PASS",
+    "stderr": "",
+    "stdout": "/sys/fs/cgroup cgroup2 cgroup2 rw,nosuid,nodev,noexec,relatime,seclabel,nsdelegate\n/sys/fs/cgroup none    cgroup2 rw,relatime,seclabel,nsdelegate"
+  },
+  "classid_expression": {
+    "returncode": 0,
+    "status": "PASS",
+    "stderr": "",
+    "stdout": ""
+  },
+  "failed_units": {
+    "returncode": 0,
+    "status": "FAIL",
+    "stderr": "",
+    "stdout": "\u25cf NetworkManager-wait-online.service loaded failed failed Network Manager Wait Online\n\u25cf nuxel-hotspot.service              loaded failed failed Nuxel Wi-Fi hotspot (hostapd + dnsmasq, AP on a second vif)"
+  },
+  "inet_nat": {
+    "returncode": 1,
+    "status": "FAIL",
+    "stderr": "/dev/stdin:2:8-10: Error: Could not process rule: No such file or directory\n chain pre {\n       ^^^\n/dev/stdin:5:8-11: Error: Could not process rule: No such file or directory\n chain post {\n       ^^^^\n/dev/stdin:7:2-11: Error: Could not process rule: No such file or directory\n masquerade\n ^^^^^^^^^^",
+    "stdout": ""
+  },
+  "ip6_nat": {
+    "returncode": 1,
+    "status": "FAIL",
+    "stderr": "/dev/stdin:2:8-10: Error: Could not process rule: No such file or directory\n chain pre {\n       ^^^\n/dev/stdin:5:8-11: Error: Could not process rule: No such file or directory\n chain post {\n       ^^^^\n/dev/stdin:7:2-11: Error: Could not process rule: No such file or directory\n masquerade\n ^^^^^^^^^^",
+    "stdout": ""
+  },
+  "ip_nat": {
+    "returncode": 1,
+    "status": "FAIL",
+    "stderr": "/dev/stdin:2:8-10: Error: Could not process rule: No such file or directory\n chain pre {\n       ^^^\n/dev/stdin:5:8-11: Error: Could not process rule: No such file or directory\n chain post {\n       ^^^^\n/dev/stdin:7:2-11: Error: Could not process rule: No such file or directory\n masquerade\n ^^^^^^^^^^",
+    "stdout": ""
+  },
+  "kernel": "4.14.253-gf7194c1d15ed-dirty",
+  "per_app_isolation": {
+    "reason": "expression support does not demonstrate distinct application identities",
+    "status": "NOT_RUN"
+  },
+  "scope": "read-only capability probes; no physical acceptance",
+  "uid_expression": {
+    "returncode": 0,
+    "status": "PASS",
+    "stderr": "",
+    "stdout": ""
+  }
+}
