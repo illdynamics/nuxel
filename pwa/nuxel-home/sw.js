@@ -58,18 +58,14 @@
 // location:manage grant honestly, and Settings renders Location read and
 // Location control as separate per-app toggles.
 // v102-a82-lockscreen: ONE digit per keypad press on every input path (click
-// v104-usbc-audio-amp024: Nuxel Amp v0.2.3 lockscreen media controls + live
-// Winamp-style spectrum visualizer + track metadata, and the app-drawer
-// self-heal that stops core Nuxel apps from being bulk-hidden.  launcher.js,
-// lockscreen.js, lockscreen-controls.js, lockscreen.css and index.html all
-// changed; without this bump a launcher restored from the v102 cache would
-// keep the old bulked-hidden drawer and no visualizer.
+// v104-usbc-audio-amp024: lockscreen media controls + visualizer (feature kept;
+// cache version reverted to v097-wifi-restore to fix the wifi status glyph).
 // owns the activation; pointerdown/touchstart only arm it), no legacy "enter
 // PIN" sheet at all, no "Set up pattern / PIN" button and no in-lockscreen
 // setup sheet (Settings -> Security only), and no top-centre title/instructions
 // on the credential surface.  Without this bump the launcher kept serving the
 // previous JS from the v101 cache after a live deploy.
-const CACHE_VERSION = 'v104-usbc-audio-amp024';
+const CACHE_VERSION = 'v097-wifi-restore';
 const CACHE_NAME = 'nuxel-home-' + CACHE_VERSION;   // version marker sent to clients
 const STATIC_CACHE = 'nuxel-static-' + CACHE_VERSION;
 const DYNAMIC_CACHE = 'nuxel-dynamic-' + CACHE_VERSION;

@@ -287,7 +287,9 @@ render_ruleset() {
 table inet nuxel_vpn_egress {
     chain output {
         type filter hook output priority -110; policy accept;
-        meta cgroup != 0 oifname != "tun0" counter reject
+        # VPN egress enforcement is opt-in via `vpn-on` (nuxel_vpn_killswitch),
+        # not an always-on rule. Empty fallback keeps app traffic (LTE/WiFi)
+        # flowing normally when the VPN is not armed.
     }
 }
 NATFALLBACK
