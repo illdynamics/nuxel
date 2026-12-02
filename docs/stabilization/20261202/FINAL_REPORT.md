@@ -1,68 +1,68 @@
-# NUXEL-STABILIZATION-01 — diagnostic checkpoint
+# NUXEL-STABILIZATION-01 — deployed partial recovery
 
-Final mission status: **BLOCKED**.
+Final mission status: **REGRESSION_RECOVERY_INCOMPLETE**.
 
-This revision records investigation, a private rollback checkpoint and a read-only on-device probe. It does not contain production repairs. Mandatory stabilization has not been achieved.
+This continuation contains actual on-device build/deployment and live checks. It is not a stable baseline certification. The final reboot was NOT_RUN: mandatory pre-reboot physical checks, hotspot, tethering and per-app gates remain unsatisfied. No owner confirmation was fabricated.
 
-The running kernel lacks nftables NAT hooks for IPv4 and IPv6; corrected actual-device nft -c probes fail with ENOENT. Existing LTE CLAT uses legacy IPv6 SNAT. The mission forbids kernel changes and a legacy-based replacement. A narrowly scoped exception for existing NAT was asked about, but no approval was received. Preserve the current path; do not silently substitute iptables or claim all-nftables operation.
+## Recovery matrix
 
-## Recovery table
+Reference commits below are source-history candidates, not fresh physical proof. Every post-reboot item is NOT_RUN.
 
-Candidate commits identify relevant history, not fresh physical proof. “Not changed” under build/deploy means no production work was attempted; these are not PASS results.
-
-| Issue | Finding | Reference | Fixed | Built on device | Live deployed | Post-reboot verified |
+| Issue | Root cause/finding | Reference | Fixed | Built/validated on device | Live deployed | Post-reboot |
 |---|---|---|---|---|---|---|
-| Pattern lock PIN-first flicker | Unknown-provider branch substitutes PIN; delay cause pending | 8a863049 candidate; fallback introduced 8a8e5bbb | No | Not changed | Not changed | NOT_RUN |
-| Edge FX unlock animation | Unknown; morning handler still deployed | 8a863049 / 8914cb07 candidates | No | Not changed | Not changed | NOT_RUN |
-| Phone not_native_or_unknown | Suspected preferred ID / trusted registry mismatch | Exact working revision unproven | No | Not changed | Not changed | NOT_RUN |
-| Nuxel Amp initial lockscreen | Installed version correct; full integration unverified | 0a90b4a1 session-bus repair | No | Not changed | Not changed | NOT_RUN |
-| Nuxel Amp visualization | Physical visibility unverified | 8cc47a4b widget introduction | No | Not changed | Not changed | NOT_RUN |
-| Media hidden during authentication | Visibility predicate omits auth/display state | 8cc47a4b introduced widget | No | Not changed | Not changed | NOT_RUN |
-| Mobile networking icon | Model unknown while mobile_data true; renderer requires registered | 08f5e001 candidate | No | Not changed | Not changed | NOT_RUN |
-| Hotspot functionality | Boot NO_UPLINK; nft NAT kernel unsupported | 2e58d941 / c4de7fcc candidates | No | Not changed | Not changed | NOT_RUN |
-| Hotspot blue/green icon | No live AP/client acceptance | e59eb572 candidate | No | Not changed | Not changed | NOT_RUN |
-| Hotspot reboot persistence | Enabled but startup failed before uplink | 1cfe1736 candidate | No | Not changed | Not changed | NOT_RUN |
-| Wi-Fi four-arc icon | Signal available; visual cause unproven | 82ba17dd candidate | No | Not changed | Not changed | NOT_RUN |
-| nftables firewall | Conflicting hooks; non-atomic loader; NAT kernel absent | Recent repair commits not verified good | No | Not changed | Not changed | NOT_RUN |
-| SSH | ZeroTier fresh sessions pass; USB listener present | Existing production | No | Not changed | Not changed | NOT_RUN |
-| ZeroTier | Membership works; full trusted traffic not allowed | Existing production | No | Not changed | Not changed | NOT_RUN |
-| USB tethering | No physical client test; nft NAT blocker | Unproven | No | Not changed | Not changed | NOT_RUN |
-| Bluetooth tethering | No physical client test; nft NAT blocker | Unproven | No | Not changed | Not changed | NOT_RUN |
-| Per-application firewall | Expression exists; effective distinct identities unproven | Unproven | No | Not changed | Not changed | NOT_RUN |
-| Analogue headphone preservation | No production audio changed; listening unverified | 63aede16 / owner baseline | No | Not changed | Not changed | NOT_RUN |
+| Pattern lock PIN-first flicker | Unknown-provider branch rendered PIN | 8a8e5bbb introducing fallback; no fresh known-good proof | Targeted fix; physical pending | GJS validated | Yes | NOT_RUN |
+| Edge FX unlock animation | Cause not established; live enabled/wave/unlock | 8a863049 candidate | No | Unchanged | Unchanged | NOT_RUN |
+| Phone not_native_or_unknown | Preferred ID differed from trusted launcher key | Working reference unproven | Launch path passes | GJS validated | Yes | NOT_RUN |
+| Amp initial lockscreen | Full player acceptance pending | 0a90b4a1 session-bus repair | Partial | GJS validated | Yes | NOT_RUN |
+| Amp visualization | Physical visibility unverified | 8cc47a4b | Unverified | GJS validated | Yes | NOT_RUN |
+| Media hidden during authentication | Predicate omitted auth/display; late responses repainted | 8cc47a4b | DOM tests pass | GJS validated | Yes | NOT_RUN |
+| Mobile icon | CS/PS conflation; absent status method; quoted keys; missing valid signal | 08f5e001 candidate | Registration fixed; strength unresolved | Native make + Python/GJS | Yes | NOT_RUN |
+| Hotspot functionality | Boot NO_UPLINK; nft NAT hooks unavailable | 2e58d941 candidate | No | Unchanged | Unchanged | NOT_RUN |
+| Hotspot blue/green icon | No actual AP/client verification | e59eb572 candidate | Unverified | Unchanged | Unchanged | NOT_RUN |
+| Hotspot persistence | Boot starts before usable upstream | 1cfe1736 candidate | No | Unchanged | Unchanged | NOT_RUN |
+| Wi-Fi four arcs | Actual quality available; visual failure unproven | 82ba17dd candidate | Unverified | Unchanged | Unchanged | NOT_RUN |
+| nftables firewall | Delete/load gap; merged rollback; missing trust | 4705305a partial introducing loader defect | Atomic reload/trust fixed; NAT unresolved | bash -n / nft -c | Yes | NOT_RUN |
+| SSH | Management preserved | Existing production | Fresh connections pass | As above | Yes | NOT_RUN |
+| ZeroTier | Later chains narrowed earlier acceptance | Existing production | Authorized input/output TCP/UDP pass | Python compiled | Yes | NOT_RUN |
+| USB tethering | No physical client; NAT constraint | Unproven | No | Unchanged | Unchanged | NOT_RUN |
+| Bluetooth tethering | No PAN client; NAT constraint | Unproven | No | Unchanged | Unchanged | NOT_RUN |
+| Per-app firewall | No verified distinct identities; deny removes accepts with accept policy | Unproven | No | Unchanged | Unchanged | NOT_RUN |
+| Analogue headphone preservation | No audio changed; headphones absent | 63aede16 / owner baseline | Physical blocked | Audio unchanged | Audio unchanged | NOT_RUN |
 
 ## Final observed device state
 
 ```text
 Nuxel version: repository v0.9.7-beta; aggregate installed version unverified
-Kernel version: 4.14.253-gf7194c1d15ed-dirty
-Nuxel Amp version: 0.2.7-1.noarch; RPM integrity PASS
-Authentication primary method: pattern (persisted configuration)
-PIN fallback: NOT_RUN
-Edge FX: NOT_RUN
-Native Phone: reported failure; identity mismatch identified, launch NOT_RUN
-LTE: interface-bound IPv6 HTTPS PASS; registration acceptance NOT_RUN
-SMS: NOT_RUN; no modem/SMS code changed
-Telephony: NOT_RUN; no modem/bridge code changed
-Wi-Fi: connected; interface-bound HTTPS PASS
-Hotspot: enabled but failed at boot, NO_UPLINK
-USB tethering: interface/SSH listener present; actual client NOT_RUN
-Bluetooth tethering: NOT_RUN
-SSH: repeated fresh ZeroTier connections PASS
-ZeroTier: authorized private membership OK; unrestricted traffic policy FAIL
-Firewall backend: active nftables filtering; legacy IPv6 CLAT SNAT remains
-Per-application firewall: distinct-identity enforcement NOT_RUN
-Analogue headphone audio: routes captured, unchanged; physical confirmation NOT_RUN
-Initial lockscreen media player: NOT_RUN
-Initial lockscreen visualization: NOT_RUN
+Kernel version: 4.14.253-gf7194c1d15ed-dirty (unchanged)
+Nuxel Amp version: 0.2.7-1.noarch (preserved)
+Authentication primary method: pattern, observed in loaded Home
+PIN fallback: simulated tests PASS; physical NOT_RUN
+Edge FX: enabled/wave/unlock=true; physical NOT_RUN
+Native Phone: corrected normal launcher path starts native process
+LTE: PS REGISTERED_HOME; interface-bound IPv6 HTTPS 200
+SMS: physical NOT_RUN; implementation unchanged
+Telephony: no active calls at bridge restart; physical NOT_RUN
+Wi-Fi: connected/internet; HTTPS 200; measured strength available
+Hotspot: enabled but failed with NO_UPLINK
+USB tethering: physical client NOT_RUN
+Bluetooth tethering: physical client NOT_RUN
+SSH: repeated new ZeroTier connections PASS
+ZeroTier: authorized interface TCP/UDP echo PASS; persistence NOT_RUN
+Firewall backend: nftables filtering; pre-existing legacy LTE NAT preserved
+Per-application firewall: unresolved; no enforcement PASS
+Analogue headphone audio: hardware reports absent; physical BLOCKED
+Initial lockscreen media player: visibility DOM tests PASS; physical NOT_RUN
+Initial lockscreen visualization: hidden rendering guarded; physical NOT_RUN
 Final reboot: NOT_RUN; pre-reboot gate not satisfied
 ```
 
-## Validation and deployment
+## Build and verification
 
-54 existing host unit tests passed (firewall, jack routing and lockscreen controls). Actual-device read-only probes verify expression support and Amp package integrity, and expose unsupported NAT. No production code was changed, compiled, deployed, reloaded or restarted. Probe execution on the handset is not a production build. No boot/partition writes, credential changes, media deletion or audio adjustments occurred.
+Native Radio1 bridge compiled on handset with -Wall -Wextra -Werror. Built/installed/running binary hashes match. Python and JavaScript validated on handset before installation; 11 source/artifact comparisons match in DEPLOYED_HASHES.json. Corrected Home is loaded. Final real-device firewall reload test passes invalid-transaction preservation, repeated identical policy, CLAT retention and unrelated table retention. Fresh SSH and LTE/Wi-Fi HTTPS pass after changes. ZeroTier actual TCP/UDP echo on non-management ports passes.
 
-All R01–R45 post-reboot tests are NOT_RUN, recorded individually in POST_REBOOT_TESTS.md. No owner confirmation was received or reused. No physical call/client/music test is claimed. No final reboot was attempted against the failed pre-reboot gate.
+Host tests: 32 firewall, 12 jack, 10 lock-controls, four new Python tests, new authentication/media DOM test, network-state test and existing v086 lockscreen test pass. Ten DOM cycles are simulated, not ten physical unlocks. Initial test invocation errors and corrected runs are recorded in PRE_REBOOT_TESTS.md. All R01–R45 remain NOT_RUN after reboot because no final reboot occurred.
+
+Physical attempt auth-a1: dedicated note created; empty for the 30-second response window, UNCONFIRMED. No unrelated Notes read. Headphones were requested because the provider reports them absent. No call placed or audio test falsely certified. No kernel, firmware, boot partition, modem startup or audio routing changes.
 
 ## Git state
 
@@ -70,39 +70,37 @@ All R01–R45 post-reboot tests are NOT_RUN, recorded individually in POST_REBOO
 Repository: https://github.com/illdynamics/nuxel.git
 Branch: feature/usb-c-audio
 Remote: origin
-Previous commit: f52296857b17ce0519d5ffe7eb5b4a260ee5ab4a
-Final commit: identify this checkpoint with git log -1 -- docs/stabilization/20261202/FINAL_REPORT.md
-Push result: pending at report creation; final response records actual outcome
-Remote verification: pending at report creation
-Working-tree exclusions: pre-existing amp2.md and restore.md retained untracked
+Previous commit: 4b6c72f4fd15601b5d5a5e835b157998d76d52ac
+Final commit: this report's commit (git log -1 -- docs/stabilization/20261202/FINAL_REPORT.md)
+Push result: recorded by final execution response
+Remote verification: recorded by final execution response
+Excluded owner files: amp2.md, restore.md, assets/nuxel-amp-applogo.png
 ```
-
-The checkpoint does not represent a new deployed source revision. Pushing this branch also publishes existing ancestor commits f31d332b and f5229685, which were already present locally at mission start. Their production correctness is not newly certified.
 
 ## Evidence-based WoNQ sQore
 
-Scores express completion confidence for this mission, not a claim that untested features are broken: 0 = no accepted recovery evidence; 25 = measured baseline only; 100 would require full repair, physical acceptance, reboot and Git completion. No recovery category reaches 100.
+These measure mission acceptance evidence, not estimated probability that a feature works. No unverified category is 100%.
 
 ```text
-Authentication stability: 0%
-Edge FX restoration: 0%
-Native Phone recovery: 0%
-Nuxel Amp integration: 25%
-Mobile networking icon: 0%
-Wi-Fi icon: 0%
+Authentication stability: 50%
+Edge FX restoration: 10%
+Native Phone recovery: 60%
+Nuxel Amp integration: 35%
+Mobile networking icon: 35%
+Wi-Fi icon: 25%
 Hotspot functionality: 0%
 Hotspot persistence: 0%
-nftables correctness: 0%
+nftables correctness: 50%
 Per-application firewall: 0%
-SSH reliability: 25%
-ZeroTier reliability: 25%
+SSH reliability: 70%
+ZeroTier reliability: 65%
 Tethering functionality: 0%
 Audio regression protection: 25%
-Build and deployment: 0%
+Build and deployment: 90%
 Post-reboot verification: 0%
-Overall stabilization confidence: 0%
+Overall stabilization confidence: 25%
 ```
 
-## Remaining work
+## Remaining blockers and work
 
-Resolve the explicit NAT/kernel constraint before claiming the requested firewall/tethering architecture. Repair atomic scoped firewall transactions, dynamic rule ownership, trusted-interface policy and verified app identities. Preserve live helper changes absent from Git. Complete authentication, Edge FX, trusted Phone identity, statusbar model and media state-machine repairs with on-device build/deployment and artifact verification. Exercise all physical tests with fresh owner/client participation, satisfy pre-reboot gate, reboot normally, repeat R01–R45, then commit/push the actual deployed repair revision. The current diagnostic checkpoint is not a substitute for any of those steps.
+The running kernel has no nftables IPv4/IPv6 NAT hooks. No kernel changes are authorized, and no scoped exception to the strict NAT requirement was received. Preserve working LTE translation; do not silently substitute a legacy tethering architecture. Repair remaining hotspot timing/client behavior, reliable application identity/deny enforcement, real signal readback and any demonstrated Edge FX visual defect. Complete actual headphone, media, unlock and tethering-client tests. Satisfy the pre-reboot gate, reboot normally into Nuxel, repeat all applicable R01–R45 tests, and commit/push subsequent repairs. This partial deployment does not satisfy the final reboot directive.

@@ -24,3 +24,7 @@ Mission NUXEL-STABILIZATION-01. Captured 2026-12-02, approximately 20:12–20:18
 - PipeWire 1.4.11, default sink alsa_output.hw_0_1; source alsa_input.hw_0_13. Physical sound unconfirmed.
 
 Package inventory, full services, routes, sockets, rules, audio inventory and unit definitions are in a mode-0600 private host baseline, not Git. See ROLLBACK.md for the protected on-device checkpoint. Diagnostic commands were read-only except creating that checkpoint. No production configuration changed.
+
+## Continuation evidence, 2026-12-02 evening
+
+Continuation started at HEAD 4b6c72f4fd15601b5d5a5e835b157998d76d52ac, branch feature/usb-c-audio. Fresh SSH, Amp 0.2.7 and the same two failed services reconfirmed. Boot ID 78863ad3-d934-42bf-a844-6a1103720c0e. Initial untracked amp2.md and restore.md preserved; assets/nuxel-amp-applogo.png appeared during work and is excluded as unrelated owner work.

@@ -1,0 +1,16 @@
+const fs = require('fs');
+const vm = require('vm');
+const assert = require('assert');
+const path = require('path');
+const ctx = vm.createContext({document: {addEventListener(){}}, window:{}, console});
+vm.runInContext(fs.readFileSync(path.resolve(__dirname,'../../../pwa/nuxel-home/js/status-bar.js'),'utf8')+'\nthis.readback = StatusBar.prototype._cellularReadback;',ctx);
+const status = {network:{telephony:{registration:'DENIED',signal_quality:null},mobile:{cp_data_session:{registration:'REGISTERED_HOME'}}}};
+assert.equal(ctx.readback(status).registered,true);
+assert.equal(ctx.readback(status).quality,null);
+status.network.mobile.cp_data_session.registration='SEARCHING';
+assert.equal(ctx.readback(status).registered,false);
+status.network.mobile.cp_data_session.registration='REGISTERED_ROAMING';
+status.network.telephony.signal_quality=37;
+assert.equal(ctx.readback(status).registered,true);
+assert.equal(ctx.readback(status).quality,37);
+console.log('PASS: packet registration independent of CS voice; unavailable signal not invented');

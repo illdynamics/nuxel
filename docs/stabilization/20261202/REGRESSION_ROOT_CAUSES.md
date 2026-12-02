@@ -14,3 +14,7 @@ Confirmed by actual kernel/configuration:
 10. Mobile canonical model has mobile=unknown, mobile_data=true and signal=1; the native topbar regards only mobile=registered as connected. Do not invent a signal value.
 
 Edge FX and Wi-Fi visual failure causes are not established. No evidence that nftables filters D-Bus or Unix sockets. No production fix was applied in this checkpoint.
+
+## Continuation evidence, 2026-12-02 evening
+
+Confirmed and repaired in this continuation: unknown-auth fallback to PIN; media predicate missing auth/display state and asynchronous recheck; Phone preferred-ID mismatch; non-atomic firewall delete/load and unsafe snapshot merge; incomplete authorized ZeroTier trust; missing read-only PS-status forwarding and quoted busctl keys; CS/PS registration conflation. Initial CLAT preservation reversed ordering on reload; corrected and retested. Auth provider latency, missing valid LTE signal, Edge FX visibility, hotspot client/persistence and per-app isolation remain unresolved.

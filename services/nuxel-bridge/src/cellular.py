@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import time
 from pathlib import Path
@@ -99,12 +100,13 @@ def _match_dict(out: Optional[str]) -> Dict[str, str]:
     """Parse `busctl call` a{ss} output into a plain dict."""
     if not out:
         return {}
-    parts = out.split()
+    try:
+        parts = shlex.split(out)
+    except ValueError:
+        return {}
     if len(parts) < 2 or not parts[0].startswith("a{ss}"):
         return {}
-    # `busctl call` prints string members quoted; strip only the quoting.
-    fields = [f[1:-1] if len(f) >= 2 and f.startswith('"') and f.endswith('"') else f
-              for f in parts[2:]]
+    fields = parts[2:]
     return {fields[i]: fields[i + 1] for i in range(0, len(fields) - 1, 2)}
 
 
@@ -288,11 +290,7 @@ def _cp_data_state() -> Dict[str, str]:
                  "GetDataSessionState"])
     if not proc or proc.returncode != 0:
         return out
-    fields = (proc.stdout or "").split()
-    if len(fields) < 2 or not fields[0].startswith("a{ss}"):
-        return out
-    body = fields[2:]
-    return {body[i]: body[i + 1] for i in range(0, len(body) - 1, 2)}
+    return _match_dict(proc.stdout)
 
 
 BUNDLED_HELPER = Path(__file__).with_name("cellular_link.py")

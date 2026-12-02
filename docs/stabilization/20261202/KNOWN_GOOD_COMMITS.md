@@ -15,3 +15,7 @@ These are historical candidates, not newly physically verified revisions. Inspec
 | Jack audio | 63aede16 and owner baseline | No new regression established | Preserve deployed audio; require fresh listening test |
 
 Merged/squashed histories and deployment drift prevent assigning a single regression commit to every issue. Repository history alone is insufficient to identify the runtime transition that exposed older defects.
+
+## Continuation causality
+
+No entire historical file was restored. Exact Phone registry mismatch and media/auth state defects were patched locally. The December 1–2 filtered history was inspected; several defects predate that period, so recent firewall work is not assigned causality for them. The 4705305a loader change introduced separate table deletes before replacement. Read-only Radio1 status forwarding and parsing repairs address independently reproduced runtime failures. See FINAL_REPORT.md for verified actions and unresolved candidates.

@@ -287,7 +287,9 @@ render_ruleset() {
 table inet nuxel_vpn_egress {
     chain output {
         type filter hook output priority -110; policy accept;
-        meta cgroup != 0 oifname != "tun0" counter reject
+        # VPN egress enforcement is opt-in via `vpn-on` (nuxel_vpn_killswitch),
+        # not an always-on rule. Empty fallback keeps app traffic (LTE/WiFi)
+        # flowing normally when the VPN is not armed.
     }
 }
 NATFALLBACK
@@ -624,6 +626,8 @@ do_apply() {
     done
     require_root
     ensure_dirs
+    exec 9>"$STATE_DIR/apply.lock"
+    flock -w 10 9 || die "another firewall transaction is in progress"
     if [ -z "$file" ]; then
         file="$STATE_DIR/rendered.nft"
         render_ruleset "$file"
@@ -632,40 +636,62 @@ do_apply() {
     assert_safe_ruleset "$file"
     assert_guard_present "$file"
 
-    # Snapshot the current ruleset BEFORE touching anything (baseline discipline).
-    local snap
+    # Replace only tables declared by this renderer, in one netlink batch.
+    # add/delete makes both the candidate and rollback idempotent when a table
+    # is absent (first boot) or present. Never delete the independent VPN table.
+    local snap transaction rollback tables family table
     snap="$(snapshot_dir)/$(timestamp).nft"
-    if nft_read list ruleset > "$snap" 2>/dev/null && [ -s "$snap" ]; then
-        ok "snapshot of the live ruleset: $snap"
-    else
-        : > "$snap"
-        log "no live ruleset to snapshot (first apply or nft unavailable) - wrote empty $snap"
+    transaction="$STATE_DIR/transaction.nft"
+    rollback="$snap.rollback"
+    tables="$(sed -nE 's/^table (inet) (nuxel_[a-z_]+) \{.*/\1 \2/p' "$file")"
+    [ -n "$tables" ] || die "candidate declares no owned tables"
+    umask 077
+    : > "$snap"
+    : > "$transaction"
+    : > "$rollback"
+    while read -r family table; do
+        case "$table" in
+            nuxel_app_firewall|nuxel_raw|nuxel_system|nuxel_log|nuxel_vpn_egress|nuxel_ifaces|nuxel_console_guard) ;;
+            *) die "refusing replacement of unmanaged table $table" ;;
+        esac
+        nft_read list table "$family" "$table" >> "$snap" || true
+        printf 'add table %s %s\ndelete table %s %s\n' "$family" "$table" "$family" "$table" >> "$transaction"
+        printf 'add table %s %s\ndelete table %s %s\n' "$family" "$table" "$family" "$table" >> "$rollback"
+    done <<< "$tables"
+    cat "$snap" >> "$rollback"
+    cat "$file" >> "$transaction"
+    # The cellular provider owns these dynamic CLAT forward exceptions. Keep
+    # its actual live addresses; a firewall reload must not destroy LTE.
+    nft_read list chain inet nuxel_app_firewall forward |
+        sed -n '/comment "nuxel-cellular-clat"/s/^[[:space:]]*/insert rule inet nuxel_app_firewall forward /p' | tac >> "$transaction" || true
+    local app_id cls cid
+    while read -r app_id cls cid; do
+        [ -n "$app_id" ] && [ "$cls" = public ] || continue
+        APP_RULE_MATCH=()
+        app_rule_spec "$app_id"
+        if [ "$(kernel_mode)" = v2 ]; then
+            printf 'insert rule inet nuxel_app_firewall output socket cgroupv2 level 2 "%s" accept\n' "${APP_RULE_MATCH[4]}" >> "$transaction"
+        else
+            printf 'insert rule inet nuxel_app_firewall output %s accept\n' "${APP_RULE_MATCH[*]}" >> "$transaction"
+        fi
+    done < <(cfg_apps)
+    nft_run -c -f "$transaction" || die "candidate rejected; live policy unchanged"
+    nft_run -c -f "$rollback" || die "rollback rejected; live policy unchanged"
+    # Arm BEFORE changing the live policy. Fresh management connections are
+    # required before the operator confirms this transaction.
+    if [ "$rollback_after" != 0 ]; then
+        arm_rollback_timer "$rollback_after" "$rollback"
     fi
-
-    if ! do_check --ruleset "$file"; then
-        die "refusing to apply: check failed (previous ruleset left untouched)"
-    fi
-
-    # The rendered file declares our tables at top level. Some nft builds
-    # merge a repeated table declaration (no error) instead of replacing it, so
-    # applying twice duplicated every chain and the post-apply guard verify
-    # became flaky. Delete only OUR tables first (never a global flush).
-    local _t
-    for _t in nuxel_app_firewall nuxel_raw nuxel_system nuxel_log \
-              nuxel_vpn_egress nuxel_ifaces nuxel_console_guard \
-              nuxel_natprobe nuxel_vpn_killswitch; do
-        nft_run delete table inet "$_t" >/dev/null 2>&1 || true
-    done
-    if ! nft_run -f "$file"; then
-        log "nft -f FAILED; restoring snapshot $snap"
-        nft_run -f "$snap" || log "snapshot restore also failed - device may be without app rules (console path unaffected)"
+    if ! nft_run -f "$transaction"; then
+        log "atomic apply failed; previous policy remains installed"
         return 1
     fi
-    ok "ruleset applied from $file"
-
-    # Inject the per-app ACCEPT rules from the config (idempotent: the base
-    # ruleset just flushed everything).
-    apply_config_app_rules
+    ok "ruleset atomically applied from $transaction"
+    # Refresh the same owner's exact authorized-interface exceptions after
+    # replacing its tables. The timer also handles interfaces appearing later.
+    if [ -f /usr/libexec/nuxel/nuxel-zerotier-trust.py ]; then
+        python3 /usr/libexec/nuxel/nuxel-zerotier-trust.py || log "ZeroTier membership refresh unavailable; timer will retry"
+    fi
 
     # The one thing that must never fail silently.
     if ! do_console_verify --quiet; then
@@ -675,7 +701,7 @@ do_apply() {
         # itself is never the reason the owner loses SSH.
         [ -f "$GUARD_FILE" ] && nft_run -f "$GUARD_FILE" >/dev/null 2>&1 && \
             log "accept-only console guard reloaded before rollback"
-        nft_run -f "$snap" || log "rollback failed - inspect with '$0 show'"
+        nft_run -f "$rollback" || log "rollback failed - inspect with '$0 show'"
         record_audit "apply-rollback" "console guard missing after apply"
         if do_console_verify --quiet; then
             log "rollback restored the console guard (verify with '$0 console-verify')"
@@ -688,7 +714,6 @@ do_apply() {
 
     local deadline=""
     if [ "$rollback_after" != "0" ]; then
-        arm_rollback_timer "$rollback_after" "$snap"
         deadline="$(date -u -v+${rollback_after}S +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "+${rollback_after} seconds" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
         printf '\nAPPLY IS UNCONFIRMED. Run "%s confirm" within %ss or the previous ruleset is restored.\n\n' "$0" "$rollback_after"
     fi
@@ -706,6 +731,7 @@ arm_rollback_timer() {
     local secs="$1" snap="$2" pidfile="$STATE_DIR/rollback.timer"
     [ -f "$STATE_DIR/confirm.token" ] && rm -f "$STATE_DIR/confirm.token"
     (
+        exec 9>&-
         sleep "$secs"
         if [ -f "$STATE_DIR/confirm.token" ]; then
             exit 0
@@ -734,9 +760,11 @@ do_rollback() {
     require_root
     ensure_dirs
     if [ -z "$snap" ]; then
-        snap="$(ls -1t "$(snapshot_dir)"/*.nft 2>/dev/null | sed -n 1p || true)"
+        snap="$(ls -1t "$(snapshot_dir)"/*.nft.rollback 2>/dev/null | sed -n 1p || true)"
     fi
     [ -n "$snap" ] && [ -f "$snap" ] || die "no snapshot to roll back to (looked in $(snapshot_dir))"
+    case "$snap" in *.nft.rollback) ;; *) die "use a scoped .nft.rollback transaction, not a raw ruleset snapshot" ;; esac
+    nft_run -c -f "$snap" || die "rollback validation failed"
     nft_run -f "$snap" || die "rollback load failed"
     ok "rolled back to $snap"
     record_audit "rollback" "ruleset=$snap"

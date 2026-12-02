@@ -1,0 +1,11 @@
+[Unit]
+Description=Reconcile authorized ZeroTier firewall interfaces
+
+[Timer]
+OnBootSec=20s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+Unit=nuxel-zerotier-trust.service
+
+[Install]
+WantedBy=timers.target

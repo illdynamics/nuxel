@@ -11,9 +11,13 @@
   let vizOn = false;
   let bars = null, barNodes = [];
   const el = id => document.getElementById('lockscreen-' + id);
+  let displayOn = true;
   const visible = () => {
     const lock = document.getElementById('lockscreen');
-    return lock && !lock.hidden && getComputedStyle(lock).display !== 'none';
+    return displayOn && !(window.nuxel && window.nuxel.isDisplayOff && window.nuxel.isDisplayOff()) &&
+      lock && !lock.hidden &&
+      !lock.classList.contains('lockscreen-panel-open') &&
+      getComputedStyle(lock).display !== 'none';
   };
   async function rpc(verb, params) {
     if (!window.bridge) return { success: false };
@@ -68,10 +72,12 @@
   }
 
   async function refresh() {
-    if (busy || !visible()) return;
+    if (!visible()) { root.hidden = true; return; }
+    if (busy) return;
     busy = true;
     try {
       const s = await rpc('status');
+      if (!visible()) { root.hidden = true; return; }
       if (!s || !s.success) { root.hidden = true; return; }
       const calls = s.calls || [], call = calls[0];
       callId = call ? call.id : null;
@@ -101,7 +107,7 @@
   ['play', 'pause', 'answer', 'hangup'].forEach(verb => {
     el(verb).addEventListener('click', async ev => {
       ev.stopPropagation();
-      if (!ev.isTrusted || busy) return;
+      if (!ev.isTrusted || busy || !visible()) return;
       busy = true;
       try {
         const r = await rpc(verb, { call_id: callId });
@@ -113,7 +119,7 @@
   const vizToggle = el('viz-toggle');
   if (vizToggle) vizToggle.addEventListener('click', ev => {
     ev.stopPropagation();
-    if (!ev.isTrusted || busy) return;
+    if (!ev.isTrusted || busy || !visible()) return;
     setViz(!vizOn);
     refresh();
   });
@@ -127,6 +133,10 @@
 
   new MutationObserver(refresh).observe(document.getElementById('lockscreen'),
     { attributes: true, attributeFilter: ['hidden', 'class'] });
+  document.addEventListener('visibilitychange', refresh);
+  ['nuxel:display-sleep', 'nuxel:screen-off'].forEach(name =>
+    document.addEventListener(name, () => { displayOn = false; refresh(); }));
+  document.addEventListener('nuxel:display-on', () => { displayOn = true; refresh(); });
   setInterval(refresh, 350);
   refresh();
 })();

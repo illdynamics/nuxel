@@ -9,3 +9,7 @@ Additional private files: ruleset.nft, iptables.txt, ip6tables.txt, packages.txt
 No production changes to roll back. Never blindly extract the entire archive onto a running system. Restore only affected files after recording their current state, preserve metadata, validate before targeted reload. nft ruleset snapshot is evidence, not an idempotent replacement transaction. Build a scoped delete/recreate batch and timed rollback before any future firewall application.
 
 Working management: fresh ZeroTier SSH; USB listener present; host serial device visible but console access not verified. Do not assume an independent recovery path is tested. No boot/partition writes made.
+
+## Continuation evidence, 2026-12-02 evening
+
+Additional private checkpoints: /var/lib/nuxel/rollback/stabilization-20261202-ui contains original changed UI/provider files and radio bridge binary; /var/lib/nuxel/rollback/stabilization-20261202-firewall contains original loader and scoped rollback.nft. Loader snapshots now include .nft.rollback transactions. Timed independent systemd rollbacks were armed before firewall tests and stopped only after fresh management checks. One earlier timer expired while the turn was interrupted and successfully restored policy; later tests reapplied and verified final policy. Restore only affected artifacts. To undo ZeroTier repair also stop/disable nuxel-zerotier-trust.timer and restore affected policy under a fresh rollback timer. No kernel/partition/boot writes.

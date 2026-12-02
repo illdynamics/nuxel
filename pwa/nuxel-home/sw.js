@@ -59,13 +59,13 @@
 // Location control as separate per-app toggles.
 // v102-a82-lockscreen: ONE digit per keypad press on every input path (click
 // v104-usbc-audio-amp024: lockscreen media controls + visualizer (feature kept;
-// cache version reverted to v097-wifi-restore to fix the wifi status glyph).
+// integration retained; stabilization changes invalidate only Home asset caches).
 // owns the activation; pointerdown/touchstart only arm it), no legacy "enter
 // PIN" sheet at all, no "Set up pattern / PIN" button and no in-lockscreen
 // setup sheet (Settings -> Security only), and no top-centre title/instructions
 // on the credential surface.  Without this bump the launcher kept serving the
 // previous JS from the v101 cache after a live deploy.
-const CACHE_VERSION = 'v097-wifi-restore';
+const CACHE_VERSION = 'v097-stabilization-20261202b';
 const CACHE_NAME = 'nuxel-home-' + CACHE_VERSION;   // version marker sent to clients
 const STATIC_CACHE = 'nuxel-static-' + CACHE_VERSION;
 const DYNAMIC_CACHE = 'nuxel-dynamic-' + CACHE_VERSION;

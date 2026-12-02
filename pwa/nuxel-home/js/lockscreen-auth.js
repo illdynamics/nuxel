@@ -113,8 +113,8 @@
          exists, so the lock screen states that plainly and the PIN below is
          the working path -- it never paints a scanner that cannot read. */
       this.preview = false;
-      this.mode = 'swipe';
-      this.effectiveMode = 'swipe';
+      this.mode = 'loading';
+      this.effectiveMode = 'loading';
       this.status = null;
       this.pin = '';
       this.sequence = [];
@@ -130,6 +130,8 @@
       this._wirePin();
       this._wireFingerprint();
       this._wireFallback();
+      // Prefetch only public method metadata while the initial lock is shown.
+      this.refresh();
     }
 
     /* ------------------------------------------------------------- pattern */
@@ -612,9 +614,10 @@
     /* -------------------------------------------------------------- state */
     refresh() {
       return securityStatus().then((st) => {
-        if (st && st.success !== false) {
+        if (st && st.success === true &&
+            ['swipe', 'unlock', 'pin', 'pattern', 'fingerprint'].includes(st.mode)) {
           this.status = st;
-          this.mode = st.mode || 'swipe';
+          this.mode = st.mode;
         }
         return this.status;
       }).catch(() => this.status);
@@ -622,28 +625,18 @@
 
     show() {
       if (!this.el) return;
+      const generation = this._showGeneration = (this._showGeneration || 0) + 1;
+      global.clearTimeout(this._statusRetry);
       this._positionScanner();
       this.panelOpen = false;
+      if (!this.status) this._showMode('loading');
       return this.refresh().then(() => {
+        if (generation !== this._showGeneration) return;
+        const requestedOpen = this.panelOpen;
         const st = this.status || {};
-        /* A83: the server is the authority, but a transient non-answer (bridge
-           still warming, mock fallback, 5xx) must never silently downgrade a
-           credentialed device to the swipe penguin: that is exactly the state
-           where the owner sees a lockhead instead of the keypad.  When the lock
-           mode is unknown, keep the last confirmed credential mode; only a
-           fresh, successful status may say "swipe". */
-        const answered = !!(st.success !== false && (st.mode || st.locked !== undefined));
-        let mode = st.mode || '';
-        if (!answered) {
-          /* A86: fail CLOSED.  An unanswered status must never paint the
-             swipe-only glass (that presented a swipeable lockhead on a device
-             whose stored mode could be PIN/pattern).  Keep the last confirmed
-             credential mode, otherwise the PIN keypad -- the universal
-             fallback -- until the bridge answers. */
-          const last = this.mode && this.mode !== 'swipe' ? this.mode : '';
-          mode = last || 'pin';
-          this._trace('auth-status-fallback keep=' + mode);
-        }
+        // A missing provider answer is not a PIN configuration. Keep all
+        // credential controls hidden until an authoritative mode is known.
+        const mode = st.mode || 'loading';
         this.mode = mode;
         this.pinFallbackSet = !!st.pin_fallback_set;
         this.swipeDirect = (mode === 'swipe' || mode === 'unlock');
@@ -665,7 +658,16 @@
         /* A lock never opens with a panel and a swipe never opens with one:
            both start on the lockhead alone. */
         this.panelOpen = false;
-        this._showMode(this.effectiveMode);
+        this._showMode(this.effectiveMode, { open: requestedOpen });
+        if (mode === 'loading') {
+          this._statusRetry = global.setTimeout(() => {
+            if (generation !== this._showGeneration) return;
+            const open = this.panelOpen;
+            const pending = this.show();
+            if (open) this.openPanel();
+            return pending;
+          }, 500);
+        }
         if (this.effectiveMode === 'fingerprint') {
           const enrolled = !!fp.enrolled;
           const ready = !!fp.provider_ready;
@@ -701,7 +703,7 @@
       this.patternEl.hidden = mode !== 'pattern';
       this.pinpad.hidden = mode !== 'pin';
       this.fpEl.hidden = mode !== 'fingerprint';
-      this.pinFallback.hidden = mode === 'pin';
+      this.pinFallback.hidden = mode === 'pin' || mode === 'loading';
       if (mode === 'pattern') this.pinFallback.hidden = false;
       if (mode === 'fingerprint') this.pinFallback.hidden = false;
       /* The head (title/hint) is never painted on the lock screen: the owner
@@ -850,6 +852,8 @@
     /* Called by Home after a successful unlock so stale state never carries
        a typed PATTERN/PIN to the next lock. */
     hide() {
+      this._showGeneration = (this._showGeneration || 0) + 1;
+      global.clearTimeout(this._statusRetry);
       this._setPanelOpen(false);
       if (this.el) this.el.hidden = true;
       this.pin = ''; this._paintPin();

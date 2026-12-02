@@ -1,19 +1,22 @@
 # Pre-reboot gate — NOT SATISFIED
 
-| Check | Result | Evidence |
+| Check | Status | Evidence |
 |---|---|---|
-| Fresh ZeroTier SSH | PASS | Repeated independent SSH invocations execute |
-| Authorized ZeroTier membership | PASS | status OK, PRIVATE, exact virtual interface |
-| All ZeroTier traffic allowed | FAIL | Restrictive final input chain narrows traffic |
-| nftables filter expressions | PASS | Actual nft -c probes |
-| nftables NAT | FAIL | ip/ip6/inet probes ENOENT; kernel flags absent |
-| LTE internet | PASS | curl bound rmnet0 IPv6 returns HTTP 200 |
-| Wi-Fi internet | PASS | curl bound wlan0 returns HTTP 200 |
-| Amp 0.2.7 package/integrity | PASS | rpm query and verification |
-| No failed critical services | FAIL | Hotspot and NM wait-online failed |
-| Host unit tests | PASS | 54 passed, 0.80 seconds |
-| Physical UI/audio/client tests | NOT_RUN | No fresh owner evidence |
-| Repaired production deployment | NOT_RUN | No repairs deployed |
-| Final reboot | NOT_RUN | Gate failed; no reboot requested |
+| Fresh SSH over ZeroTier | PASS | Repeated independent connections after firewall changes |
+| ZeroTier TCP and UDP | PASS | Actual host echo tests on ports 45678/45679 bound only to authorized overlay |
+| nft atomic reload | PASS | Real-device rejected transaction, duplicate-free reload, unrelated table and CLAT preservation |
+| LTE/Wi-Fi Internet | PASS | Interface-bound HTTPS returns 200 |
+| Amp version | PASS | RPM 0.2.7-1.noarch |
+| Phone launcher path | PASS | Correct nativeAppId and running native dialer |
+| Configured pattern in loaded Home | PASS | Live mode=pattern; no physical acceptance implied |
+| Authentication/media DOM tests | PASS | Delayed status, ten simulated fallback cycles, visibility/race checks |
+| Mobile registration propagation | PASS | Live mobile=registered after PS readback repair |
+| Real mobile signal bars | BLOCKED | No valid signal from modem |
+| Hotspot | FAIL | Existing NO_UPLINK failed service; strict nft NAT unsupported |
+| Per-app isolation | BLOCKED | Distinct identity enforcement not demonstrated; deny semantics unresolved |
+| Tethered clients | NOT_RUN | No physical client participation |
+| Owner auth/Edge FX/media/audio | BLOCKED | auth-a1 empty; no headphones reported |
+| New critical service failure | PASS | Only the two pre-existing failed units remain |
+| Final reboot | NOT_RUN | User-required gate has unresolved failures/physical checks |
 
-Host command: python3 -m pytest -q services/nuxel-firewall/tests tests/hardware/jack-audio tests/hardware/usb-c-audio/test_lock_controls.py. Mocked/unit tests cannot override failed live capability checks.
+Host suites: 32 firewall tests, 12 jack tests, 10 lock-controls tests; four new Python tests; new network/lockscreen DOM tests and existing v086 lockscreen test PASS. First unittest jack invocation discovered zero tests; corrected pytest invocation ran 12. First firewall unittest invocation lacked PYTHONPATH; corrected invocation passed 32. Tests do not certify physical audio, call, client or display behavior.

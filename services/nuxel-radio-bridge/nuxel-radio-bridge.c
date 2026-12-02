@@ -57,6 +57,7 @@ static const char *const IFACE_XML =
     "      <arg name='sms' type='a{ss}' direction='out'/></method>"
     "    <method name='GetSmsStatus'><arg name='status' type='a{ss}' direction='out'/></method>"
     "    <method name='GetImsStatus'><arg name='status' type='a{ss}' direction='out'/></method>"
+    "    <method name='GetDataSessionState'><arg name='status' type='a{ss}' direction='out'/></method>"
     "    <method name='GetSignalInfo'><arg name='rsrp' type='i' direction='out'/>"
     "      <arg name='rsrq' type='i' direction='out'/><arg name='sinr' type='i' direction='out'/>"
     "      <arg name='valid' type='b' direction='out'/></method>"
@@ -104,7 +105,7 @@ static const char *const IFACE_XML =
  * network selection, NV writes) stays on the root bus only. */
 static const char *const ALLOWED_METHODS[] = {
     "SendSms", "ResolveSms", "ListSms", "GetSms", "GetSmsStatus",
-    "GetImsStatus", "GetSignalInfo", "GetSimState", "GetIpInfo",
+    "GetImsStatus", "GetDataSessionState", "GetSignalInfo", "GetSimState", "GetIpInfo",
     "GetVoiceStatus", "Dial", "AnswerCall", "HangupCall", "RejectCall",
     "HoldCall", "ResumeCall", "SendDtmf", "SetMute", "SetAudioRoute",
     "GetCalls",

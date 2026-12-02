@@ -19,7 +19,7 @@ const NUXEL_APPS = {
         category: 'communication',
         type: 'native',
         url: 'nuxel-dialer://',
-        nativeAppId: 'org.nuxel.Dialer',
+        nativeAppId: 'nuxel-dialer',
         native_binary: '/usr/bin/nuxel-dialer',
         description: 'Make phone calls',
         capabilities: ['call:initiate', 'call:end', 'call:status', 'contacts:read'],

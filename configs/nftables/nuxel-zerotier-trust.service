@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh Nuxel firewall trust from authorized ZeroTier memberships
+After=nuxel-firewall.service zerotier-one.service
+ConditionPathExists=/usr/libexec/nuxel/nuxel-zerotier-trust.py
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock -w 10 /var/lib/nuxel/firewall/apply.lock /usr/bin/python3 /usr/libexec/nuxel/nuxel-zerotier-trust.py
+TimeoutStartSec=45

@@ -1,0 +1,68 @@
+[
+  {
+    "source": "pwa/nuxel-home/js/apps.js",
+    "device": "/usr/share/nuxel/pwa/nuxel-home/js/apps.js",
+    "sha256": "b255513b2e7997ff143a32d94e4cf857ccb904a42a2c3bd93d2cd263a1c8d93b",
+    "match": true
+  },
+  {
+    "source": "pwa/nuxel-home/js/lockscreen-auth.js",
+    "device": "/usr/share/nuxel/pwa/nuxel-home/js/lockscreen-auth.js",
+    "sha256": "5ba9fdce064b898841e91cc11b75e35bad9a7cb66c822d7b37f42c672df15b8d",
+    "match": true
+  },
+  {
+    "source": "pwa/nuxel-home/js/lockscreen-controls.js",
+    "device": "/usr/share/nuxel/pwa/nuxel-home/js/lockscreen-controls.js",
+    "sha256": "284baf5cc373f9012776f49af1c93f36ef67cf8f1b5e7152e4cfe45eb9273c40",
+    "match": true
+  },
+  {
+    "source": "pwa/nuxel-home/js/status-bar.js",
+    "device": "/usr/share/nuxel/pwa/nuxel-home/js/status-bar.js",
+    "sha256": "bd07520b7a1d78cfc77793390c6235bac1b64637428634f7615bfd4281a8a17e",
+    "match": true
+  },
+  {
+    "source": "pwa/nuxel-home/sw.js",
+    "device": "/usr/share/nuxel/pwa/nuxel-home/sw.js",
+    "sha256": "a2d7eaf5cac06b2e0c4bd3d649d5dab4426db4ae8becd89e3e644551583f6e03",
+    "match": true
+  },
+  {
+    "source": "services/nuxel-bridge/src/cellular.py",
+    "device": "/usr/lib/nuxel/nuxel-bridge/cellular.py",
+    "sha256": "cb544592a022c7b083c0b28185005fd92da70a7d8faa4b0ae5486451b5f830c2",
+    "match": true
+  },
+  {
+    "source": "configs/nftables/nuxel-firewall.sh",
+    "device": "/usr/bin/nuxel-firewall.sh",
+    "sha256": "ed1fde681d01e93d12ac77d23b5965c3dd7e79f004d22e01c99cda0ffd6e71ab",
+    "match": true
+  },
+  {
+    "source": "configs/nftables/nuxel-zerotier-trust.py",
+    "device": "/usr/libexec/nuxel/nuxel-zerotier-trust.py",
+    "sha256": "a3a2089da89e12a8f19cbdb31b6367b53dda5121fc13d9c9c3a4b8a853ddd8fb",
+    "match": true
+  },
+  {
+    "source": "configs/nftables/nuxel-zerotier-trust.service",
+    "device": "/etc/systemd/system/nuxel-zerotier-trust.service",
+    "sha256": "d54a55b3b754ccb6303cb892a17d19f756d1776a3d5f3e93361fdbf19a0eae62",
+    "match": true
+  },
+  {
+    "source": "configs/nftables/nuxel-zerotier-trust.timer",
+    "device": "/etc/systemd/system/nuxel-zerotier-trust.timer",
+    "sha256": "70fd66605accbcade41e5c4785557790aee293113b8d80147c96c68255592d69",
+    "match": true
+  },
+  {
+    "source": "services/nuxel-radio-bridge/nuxel-radio-bridge.c",
+    "device": "/var/tmp/nuxel-stabilization-ui/nuxel-radio-bridge.c",
+    "sha256": "d6b1d65e5f2e9bbf1c49d8977e45ca4805644e0c6317df58761513b7de709bd2",
+    "match": true
+  }
+]

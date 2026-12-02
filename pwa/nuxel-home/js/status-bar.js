@@ -702,6 +702,10 @@ class StatusBar {
         const unavailable = status && (status.unavailable === true || status.success === false);
         const net = (status && status.network) || {};
         const tel = net.telephony || {};
+        // Packet registration is separate from circuit-switched voice. LTE
+        // data can be registered while the legacy CS domain is denied.
+        const data = (net.mobile && net.mobile.cp_data_session) || {};
+        const packetRegistered = ['REGISTERED_HOME', 'REGISTERED_ROAMING'].includes(data.registration);
         const mob = (net.mobile && net.mobile.telephony) ? net.mobile.telephony : (net.mobile || {});
         const get = (k) => {
             if (tel[k] !== undefined && tel[k] !== null && tel[k] !== '') return tel[k];
@@ -721,7 +725,7 @@ class StatusBar {
             cpState: get('cp_state'),
             unavailable,
             radioError: get('radio_error') || null,
-            registered: truth(get('registered')) || truth(get('ims_registered')) ||
+            registered: packetRegistered || truth(get('registered')) || truth(get('ims_registered')) ||
                         get('registration') === 'registered' ||
                         (modem.connected === true && modem.state !== 'no-service'),
             searching: get('registration') === 'searching' || modem.state === 'searching' ||
