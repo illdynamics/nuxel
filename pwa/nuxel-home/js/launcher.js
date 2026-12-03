@@ -769,8 +769,8 @@ class Launcher {
             // a short settle window after ANY real scroll event.
             this.suppressClickUntil = Date.now() + 650;
         };
-        const gridEl = document.getElementById('app-grid');
-        if (gridEl) gridEl.addEventListener('scroll', markScroll, { passive: true, capture: true });
+        // Document capture already sees scrolls on the grid and its descendants.
+        // A second grid capture listener processed the same native event twice.
         document.addEventListener('scroll', markScroll, { passive: true, capture: true });
         // Some WebKitGTK builds report touch scrolling before the scroll event
         // itself.  Track finger travel directly as a second, independent guard.
@@ -1135,7 +1135,7 @@ class Launcher {
             } else {
                 this.folderHover = null;
                 document.querySelectorAll('.folder-target').forEach(el => el.classList.remove('folder-target'));
-                this._insertAtTarget(targetItem, e.clientX, e.clientY);
+                this._insertAtTarget(targetItem, e.clientX, e.clientY, rect);
             }
         } else if (under && under.closest('#app-grid')) {
             // Empty area of the current desktop: append at the end. This gives
@@ -1144,13 +1144,15 @@ class Launcher {
         }
     }
 
-    _insertAtTarget(target, x, y) {
+    _insertAtTarget(target, x, y, rect) {
         const id = this.dragData && this.dragData.id, targetId = target.dataset.appId;
         if (!id || !targetId || id === targetId) return;
         const entries = this._entries();
         const targetIndex = entries.findIndex(entry => entry && entry.id === targetId);
         if (targetIndex < 0) return;
-        const rect = target.getBoundingClientRect();
+        // Reuse the live bounds from this same pointer event. Folder-target
+        // styling is paint-only; clearing it does not change tile geometry.
+        rect = rect || target.getBoundingClientRect();
         const insertIndex = targetIndex + (y > rect.top + rect.height / 2 ? 1 : 0);
         if (this._positionedThisDrag && this._dropIndex === insertIndex) return;
         this.pageAssignments[id] = this.currentPage;
