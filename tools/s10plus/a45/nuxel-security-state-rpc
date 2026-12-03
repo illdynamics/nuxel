@@ -9,8 +9,9 @@ overlay (the phone came up already unlocked).
 
 This bounded helper asks the root bridge for the idempotent `security/
 ensure-state` verb.  The provider -- the single lock authority -- writes the
-state from the STORED credential mode (swipe -> locked:false, pin/pattern/
-fingerprint -> locked:true).  It never invents or reveals a credential.
+state only when missing or invalid (all modes cold-boot locked). A valid
+live state is preserved across session and renderer restarts. It never
+invents or reveals a credential.
 
 Usage: nuxel-security-state-rpc [timeout_seconds]   (default 20)
 Exit 0 only when the provider confirms the state file now has a boolean lock.
@@ -69,7 +70,7 @@ def main() -> int:
     while time.monotonic() < deadline:
         try:
             res = _post("ensure-state", {}, 2.0)
-            if isinstance(res, dict) and res.get("success") is not False \
+            if isinstance(res, dict) and res.get("success") is True \
                     and isinstance(res.get("locked"), bool):
                 sys.stdout.write("security-state published locked=%s mode=%s\n"
                                  % (str(res.get("locked")).lower(), res.get("mode")))
