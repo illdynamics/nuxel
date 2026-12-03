@@ -169,11 +169,11 @@
       ['swipe', 'unlock', 'pin', 'pattern', 'fingerprint'].includes(st.mode));
   }
 
-  async function securityStatus() {
+  async function securityStatus(signal) {
     const client = global.NuxelSecurityLock;
     if (!client || typeof client.call !== 'function') return null;
     try {
-      const st = await client.call('security', 'status', {});
+      const st = await client.call('security', 'status', {}, { signal });
       return validSecurityStatus(st) ? st : null;
     } catch (e) { return null; }
   }
@@ -246,6 +246,7 @@
       this._active = false;
       this._modeEpoch = 0;
       this._modeFlight = null;
+      this._cancelModeRead = null;
       this._openRequested = false;
       this._explicitPinFallback = false;
       this.pin = '';
@@ -826,7 +827,19 @@
       }
       if (this._modeFlight) return this._modeFlight;
       const epoch = this._modeEpoch;
-      const request = securityStatus().then((st) => {
+      const controller = typeof global.AbortController === 'function' ? new global.AbortController() : null;
+      let finish;
+      const cancelled = new Promise(resolve => { finish = resolve; });
+      const cancel = () => {
+        if (controller) controller.abort();
+        finish(null);
+      };
+      this._cancelModeRead = cancel;
+      // Bound the complete read (including token mint). A lost reply must
+      // not monopolize the mode observer indefinitely. No credential RPC
+      // is subject to this deadline.
+      const timer = global.setTimeout(cancel, 12000);
+      const request = Promise.race([securityStatus(controller && controller.signal), cancelled]).then((st) => {
         if (!this._active || epoch !== this._modeEpoch ||
             this.busy || this.drawing || this._fpInFlight || !validSecurityStatus(st)) return null;
         const previous = this.mode;
@@ -847,7 +860,11 @@
         }
         return st;
       }).finally(() => {
-        if (this._modeFlight === request) this._modeFlight = null;
+        global.clearTimeout(timer);
+        if (this._modeFlight === request) {
+          this._modeFlight = null;
+          this._cancelModeRead = null;
+        }
       });
       this._modeFlight = request;
       return request;
@@ -1051,7 +1068,6 @@
       const mode = validSecurityStatus(this.status) ? primarySurface(this.status)
         : (['pin', 'pattern', 'fingerprint', 'swipe'].includes(this.mode) ? this.mode : 'unknown');
       this._showMode(mode);
-    
     }
 
     _shake(surface) {
@@ -1071,6 +1087,8 @@
     hide() {
       this._active = false;
       this._modeEpoch++;
+      if (this._cancelModeRead) this._cancelModeRead();
+      this._cancelModeRead = null;
       this._modeFlight = null;
       this._openRequested = false;
       this._explicitPinFallback = false;

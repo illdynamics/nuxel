@@ -325,6 +325,7 @@
            reconciler skips in-flight submissions and asks show() to paint the
            provider's real mode for a revealed credential device. */
         if (this.auth.busy === true) return;
+        if (this.auth.effectiveMode !== 'unknown' && this._displayOff()) return;
         Promise.resolve(this.auth.reconcileMode()).catch(() => {});
       };
       this._modeReconcileTick = tick;
