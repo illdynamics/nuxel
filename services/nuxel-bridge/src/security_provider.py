@@ -166,52 +166,40 @@ class SecurityProvider:
         self._lock = threading.RLock()
 
     # ------------------------------------------------------------ state files
+    def _published_state(self) -> Dict[str, Any]:
+        """Accept only the state document owned and written by this provider."""
+        st = _read_json(self.state_path)
+        if (st.get("schema_version") == 1
+                and st.get("owner") == "security_provider"
+                and isinstance(st.get("locked"), bool)):
+            return st
+        return {}
+
     def ensure_state(self) -> Dict[str, Any]:
-        """A85: publish the lock state once, deterministically.
+        """Initialize a missing/invalid per-boot state; never relock a live session.
 
-        /run is a tmpfs: after every reboot there is NO lock-state.json until
-        something calls security/lock.  Measured 2026-11-14: at boot the file
-        was absent, so nuxel-navdock and the status bar read `unknown` (the
-        native dock then refused to map: the swipe-up triple buttons did not
-        work in Settings or the VNC screen) and the launcher's boot gate
-        released the overlay, i.e. the phone came up UNLOCKED.
-
-        The stored mode decides the boot value and it is written exactly as the
-        provider will report it:
-
-          * swipe / unlock -> locked:false.  The lockhead still covers the
-            glass; one upward swipe releases it (security/unlock).  Reporting
-            locked:true here made every swipe-mode boot impossible (the A84
-            dead-lock); reporting locked:false keeps the native dock usable.
-          * pin / pattern / fingerprint -> locked:true.
+        /run is tmpfs. A real cold boot has no state and every mode starts
+        locked. Session/chrome restart and navdock respawn call this same
+        helper; a valid provider state (including unlocked) must survive them.
+        Explicit lock requests still use lock(), never ensure_state().
         """
         with self._lock:
+            st = self._published_state()
+            if st:
+                return st
             cred = _read_json(self.cred_path)
             mode = cred.get("mode", "swipe")
             if mode not in VALID_MODES:
                 mode = "swipe"
-            # A88: EVERY mode boots LOCKED.  The credential modes always did.
-            # Swipe used to publish locked:false, and the launcher's boot gate
-            # then released the overlay on an early answer: the phone came up
-            # on the desktop with no lockhead.  Swipe has no secret, so a
-            # `locked` flag costs nothing; the direct lockhead swipe releases
-            # it through security/unlock (see unlock()).
-            self._write_state(True, "boot:swipe" if mode in ("swipe", "unlock")
+            self._write_state(True, "boot:swipe" if mode == "swipe"
                               else "boot:credential")
             return self._state()
 
     def _state(self) -> Dict[str, Any]:
-        st = _read_json(self.state_path)
+        st = self._published_state()
         if not st:
-            # FAIL CLOSED, except for a swipe lock: that mode has no secret to
-            # verify, and the launcher's lock overlay is up anyway, so the
-            # owner's single swipe is the unlock.  (Before A84 a missing state -
-            # which happened on EVERY reboot because /run is a tmpfs - made a
-            # swipe-mode phone impossible to unlock: the provider reported
-            # locked and the launcher rejected even the direct swipe.)
-            cred = _read_json(self.cred_path)
-            if cred.get("mode", "swipe") == "swipe":
-                return {"locked": False, "reason": "no-state: swipe mode"}
+            # Missing or malformed state is never proof of an unlock, even
+            # in swipe mode. The normal direct swipe RPC releases it.
             return {"locked": True, "reason": "no-state: fail locked",
                     "owner": "security_provider"}
         return st
@@ -659,13 +647,15 @@ class SecurityProvider:
 
 
 _PROVIDER: Optional[SecurityProvider] = None
+_PROVIDER_INIT_LOCK = threading.Lock()
 
 
 def get_provider() -> SecurityProvider:
     global _PROVIDER
-    if _PROVIDER is None:
-        _PROVIDER = SecurityProvider()
-    return _PROVIDER
+    with _PROVIDER_INIT_LOCK:
+        if _PROVIDER is None:
+            _PROVIDER = SecurityProvider()
+        return _PROVIDER
 
 
 def handle(verb: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

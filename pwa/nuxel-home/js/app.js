@@ -1843,10 +1843,11 @@ class NuxelHome {
        once and retry the exact launch; a genuinely locked session stays
        blocked.  Never clears the gate without a success from the provider. */
     _reconcileLockThenRetry(retry) {
-        if (this._lockReconcileInFlight) return true;
+        if (this._lockReconcileInFlight || this._lockWritePending) return true;
         const sec = window.NuxelSecurityLock;
         if (!sec || typeof sec.status !== 'function') return false;
         this._lockReconcileInFlight = true;
+        const epoch = this._lockStateEpoch || 0;
         const ask = (attempt) => Promise.resolve(sec.status()).then((st) => {
             const definitive = st && st.success !== false && typeof st.locked === 'boolean';
             if (!definitive && attempt < 4) {
@@ -1856,7 +1857,8 @@ class NuxelHome {
         });
         ask(0).then((st) => {
             this._lockReconcileInFlight = false;
-            if (st && st.success !== false && st.locked === false) {
+            if (epoch !== (this._lockStateEpoch || 0) || this._lockWritePending) return;
+            if (st && st.success === true && st.locked === false) {
                 this._inputTrace('launch:lock-authority-unlocked-stale-local');
                 this._unlock('lock-authority-refresh');
                 try { retry(); } catch (e) {}
@@ -1868,6 +1870,11 @@ class NuxelHome {
     }
 
     _lock(reason) {
+        this._lockStateEpoch = (this._lockStateEpoch || 0) + 1;
+        // An explicit new lock is not a stale post-unlock redraw.
+        window.__nuxelUnlockCommittedAt = 0;
+        window.__nuxelUnlockConfirmedAt = 0;
+        this._lockReconcileIgnoreUntil = 0;
         this._inputTrace(`lock reason=${reason}`);
         // PWNAGE-52000 order is deliberate: hide every chrome layer (top bar,
         // DOM nav, Home content) AND unmap the native layer-shell dock BEFORE
@@ -1889,7 +1896,13 @@ class NuxelHome {
         // overlay is only the presentation of that decision.
         try {
             if (window.NuxelSecurityLock && window.NuxelSecurityLock.lock) {
-                window.NuxelSecurityLock.lock(reason || 'screen-lock');
+                const epoch = this._lockStateEpoch;
+                this._lockWritePending = true;
+                Promise.resolve(window.NuxelSecurityLock.lock(reason || 'screen-lock')).then((st) => {
+                    if (epoch === this._lockStateEpoch && st && st.success === true && st.locked === true) {
+                        this._lockWritePending = false;
+                    }
+                }).catch(() => {});
             }
         } catch (e) { /* fail closed: the overlay remains */ }
         // A83: show only after the lock is persisted.  Showing first started an
@@ -1921,6 +1934,8 @@ class NuxelHome {
         this._inputTrace(`unlock reason=${reason || 'host'}`);
         if (!ls) return { ok: false, error: 'no-lockscreen' };
         if (!ls.isLocked()) return { ok: true, already: true, state: ls.state };
+        this._lockStateEpoch = (this._lockStateEpoch || 0) + 1;
+        this._lockWritePending = false;
         /* Release the visible overlay AND its local lock flag.  hide() alone
            left this.locked === true, so the next launch was gated
            `launch:blocked-locked` even though the provider had verified the
@@ -2033,8 +2048,9 @@ class NuxelHome {
        disagreed: the provider said locked while Home kept showing the desktop,
        and the next swipe was judged by a lock screen that was not up. */
     _reconcileLockFromProvider() {
-        if (!this.lockscreen || this._lockReconcileRunning) return Promise.resolve(null);
+        if (!this.lockscreen || this._lockReconcileRunning || this._lockWritePending) return Promise.resolve(null);
         this._lockReconcileRunning = true;
+        const epoch = this._lockStateEpoch || 0;
         const sec = window.NuxelSecurityLock;
         if (!sec || typeof sec.status !== 'function') {
             this._lockReconcileRunning = false;
@@ -2042,7 +2058,8 @@ class NuxelHome {
         }
         return Promise.resolve(sec.status()).then((st) => {
             this._lockReconcileRunning = false;
-            if (!st || st.success === false || typeof st.locked !== 'boolean') return null;
+            if (epoch !== (this._lockStateEpoch || 0) || this._lockWritePending) return null;
+            if (!st || st.success !== true || typeof st.locked !== 'boolean') return null;
             /* The status RPC is released while the credential/keyring is still
                committing and can answer the previous (pre-unlock) state.  Do
                not re-lock the desktop from an answer that predates a verified
@@ -2077,7 +2094,7 @@ class NuxelHome {
            from a stale local flag. */
         const reconcileUnlocked = (st) => {
             this._lastProviderStatus = st;
-            if (!st || st.success === false || st.locked !== false) return;
+            if (!st || st.success !== true || st.locked !== false || this._lockWritePending) return;
             const ls = this.lockscreen;
             if (!ls || !ls.isLocked()) return;
             if (this._lockReconcileIgnoreUntil && Date.now() < this._lockReconcileIgnoreUntil) {
@@ -2100,12 +2117,6 @@ class NuxelHome {
             const a = this.lockscreen && this.lockscreen.auth;
             return !(a && a.busy === true);
         };
-        Promise.resolve().then(() => {
-            const sec = window.NuxelSecurityLock;
-            if (sec && typeof sec.status === 'function') {
-                return Promise.resolve(sec.status()).then(reconcileUnlocked).catch(() => {});
-            }
-        });
         this._lockReconcileTimer = setInterval(() => {
             if (typeof document !== 'undefined' && document.body &&
                 document.body.classList.contains('display-off')) return;
@@ -2224,88 +2235,39 @@ class NuxelHome {
         if (this.lockscreen && this.lockscreen.el && !this.lockscreen.el.hidden) {
             this.lockscreen.show('boot');
         }
-        // The boot HTML gate is not authority.  If the root security provider
-        // already reports unlocked (e.g. the session was resumed WITHOUT a
-        // reboot) the overlay may be stale -- but a COLD BOOT must always
-        // start behind the lockhead.  A85: the 2026-11-14 boot evidence showed
-        // `lockscreen:boot-authority-unlocked` at boot and the phone came up
-        // straight into the unlocked desktop.  /run is a tmpfs, so a missing
-        // lock state is a fresh boot: the launcher writes the lock FIRST
-        // (security/lock, reason 'boot'), and only a `locked:false` answer
-        // that survives that write may release the overlay.
+        // The provider initializes missing state on cold boot. A warm
+        // WebView reload must not issue an explicit security/lock and undo a
+        // previously authenticated session.
         const sec = window.NuxelSecurityLock;
-        if (sec && typeof sec.status === 'function') {
-            this._inputTrace('lockscreen:boot-lock-request');
-            const armBootLock = (sec.lock ? Promise.resolve(sec.lock('boot')) : Promise.resolve(null))
-                .catch(() => null);
-            Promise.resolve(armBootLock).then(() => {
-                /* Ask the provider until it answers or the boot window ends.
-                   A single cold-boot miss (token mint / bridge warm-up) must
-                   not leave boot-frame state as the decision. */
-                const ask = (n) => Promise.resolve(sec.status()).then((st) => {
-                    if (st && typeof st.locked === 'boolean' && st.success !== false) return st;
-                    if (n <= 0) return st;
-                    return new Promise((r) => setTimeout(r, 400)).then(() => ask(n - 1));
-                });
-                return ask(10);
-            }).then((st) => {
-                if (!st || st.success === false || typeof st.locked !== 'boolean') {
+        const bootEpoch = this._lockStateEpoch || 0;
+        if (sec && typeof sec.call === 'function') {
+            this._inputTrace('lockscreen:boot-ensure-state');
+            const ask = (n) => Promise.resolve(sec.call('security', 'ensure-state', {})).then((st) => {
+                if (st && st.success === true && typeof st.locked === 'boolean') return st;
+                if (n <= 0 || bootEpoch !== (this._lockStateEpoch || 0)) return null;
+                return new Promise((r) => setTimeout(r, 400)).then(() => ask(n - 1));
+            });
+            ask(10).then((st) => {
+                if (bootEpoch !== (this._lockStateEpoch || 0)) return;
+                if (!st || st.success !== true || typeof st.locked !== 'boolean') {
                     this._inputTrace('lockscreen:boot-authority-no-answer');
                     return;
                 }
-                /* The boot gate is a one-shot cold-boot decision.  If the
-                   owner has since unlocked (provider locked:false), a late
-                   answer must never re-show the overlay over the desktop. */
-                /* A verified unlock in THIS page is the proof; a status round
-                   that ends after the provider already released the lock can
-                   still carry the earlier boot-frame `locked:true`.  Do not
-                   let that stale answer re-raise the overlay. */
-                if (window.__nuxelUnlockCommittedAt) {
-                    const lsNow = this.lockscreen;
-                    if (!(lsNow && lsNow.auth && lsNow.auth.busy === true)) {
-                        if (lsNow && lsNow.isLocked && lsNow.isLocked()) {
-                            this._inputTrace('lockscreen:boot-stale-after-unlock-released');
-                            this._unlock('boot-authority-unlocked');
-                        }
-                        return;
+                const ls = this.lockscreen;
+                if (!ls) return;
+                if (st.locked === false) {
+                    if (ls.isLocked() && !(ls.auth && ls.auth.busy === true)) {
+                        this._unlock('boot-authority-unlocked');
+                        this._inputTrace('lockscreen:boot-authority-unlocked');
                     }
+                    return;
                 }
-                if (this.lockscreen && !this.lockscreen.isLocked()) return;
-                if (st.locked === false && this.lockscreen) {
-                    // Only reachable when something released the lock AFTER
-                    // the boot write above (e.g. an explicit resume flow).
-                    /* Release window: the owner may already be entering a
-                       credential.  Never hide the keypad out from under an
-                       in-flight unlock (that made a correct PIN appear to be
-                       ignored). */
-                    const auth = this.lockscreen.auth;
-                    if (auth && auth.busy === true) {
-                        this._inputTrace('lockscreen:boot-release-skipped-busy');
-                        return;
-                    }
-                    /* Provider truth = unlocked: release the overlay through
-                       the controller so the local flag hides too (hide() alone
-                       left this.locked=true -> every launch gated). */
-                    this._unlock('boot-authority-unlocked');
-                    try { document.documentElement.classList.remove('nuxel-boot-locked'); } catch (e) {}
-                    this._setNavDock(true);
-                    this._releaseBootOrientation();
-                    this._inputTrace('lockscreen:boot-authority-unlocked');
-                } else if (this._lastProviderStatus && this._lastProviderStatus.success !== false &&
-                           this._lastProviderStatus.locked === false && !this.lockscreen.isLocked()) {
-                    /* Provider says UNLOCKED and the overlay is released: the boot
-                       gate must not re-raise it from a stale status round. */
-                    this._inputTrace('lockscreen:boot-locked-skipped-provider-unlocked');
-                } else {
-                    /* Never raise the boot overlay over an overlay that is
-                       already up (it carries an in-flight keypad attempt). */
-                    const already = this.lockscreen && this.lockscreen.isLocked &&
-                                    this.lockscreen.isLocked() &&
-                                    this.lockscreen.el && !this.lockscreen.el.hidden;
-                    if (!already) this.lockscreen.show('boot-locked');
-                    this._inputTrace('lockscreen:boot-locked mode=' + (st.mode || '?') +
-                                     ' already=' + (already ? 1 : 0));
+                if (!ls.isLocked()) {
+                    // Show provider truth without issuing another lock write.
+                    this._setNavDock(false);
+                    ls.show('boot-locked');
                 }
+                this._inputTrace('lockscreen:boot-locked mode=' + (st.mode || '?'));
             }).catch(() => {});
         }
         this._inputTrace(`lockscreen-controller version=a45.1 device=${window.NuxelHost && window.NuxelHost.available ? 'phone' : 'local'}`);
