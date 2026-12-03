@@ -199,8 +199,8 @@ install_native_apps() {
     
     # Try to compile native apps, fall back to prebuilt or source install
     # Official app-icon name per native app (nuxel-<name>-appicon.png). The
-    # Phone master (nuxel-phone-appicon.png) is not yet supplied; the mapping
-    # stays wired so it activates automatically when the asset arrives.
+    # Phone master (nuxel-phone-appicon.png) is supplied and mapped in the
+    # launcher's NUXEL_APP_ICON_ASSETS table.
     for app in dialer messages contacts settings permissions; do
         case "$app" in
             dialer)      app_icon_name="phone" ;;
