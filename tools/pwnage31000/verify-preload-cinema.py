@@ -236,8 +236,15 @@ def main(argv: list[str] | None = None) -> int:
     check("phone builder verifies the configured asset hash",
           "asset_sha256" in phone_text and "!= \"$_preload_want\"" in phone_text)
     check("phone builder packages mpv", re.search(r"\bmpv\b", phone_text) is not None)
-    check("phone builder enables the controller only on launcher images",
-          "multi-user.target.wants/nuxel-preload-cinema.service" in phone_text)
+    check("phone builder provisions the manual unit without a second boot trigger",
+          RUNTIME_UNIT in phone_text
+          and "multi-user.target.wants/nuxel-preload-cinema.service" not in phone_text)
+    check("live manifest does not re-enable the duplicate boot controller",
+          all("systemctl enable" not in str(g.get("declared_reload") or "")
+              for g in groups))
+    check("live manifest checks for the session owner and absent stale boot link",
+          "nuxel-preload-cinema --early" in health
+          and "test ! -L /etc/systemd/system/multi-user.target.wants/nuxel-preload-cinema.service" in health)
     check("VM builder installs the asset and verifies its hash",
           "nuxel-preloading-screen.mp4" in vm_text and "asset_sha256" in vm_text)
     check("rootfs verifier requires /usr/bin/mpv", "'/usr/bin/mpv'" in rootfs_verifier_text)
