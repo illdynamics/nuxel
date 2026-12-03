@@ -11,5 +11,7 @@ StandardError=journal
 RemainAfterExit=yes
 TimeoutStartSec=20
 
-[Install]
-WantedBy=multi-user.target
+# PERF-07: manual diagnostic only. The initramfs owns first light and
+# already unlinks the old boot activation. Do not enable this framebuffer
+# writer beside the normal launcher or fallback; use only with exclusive
+# panel ownership during maintenance.

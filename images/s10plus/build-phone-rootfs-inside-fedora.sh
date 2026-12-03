@@ -1015,10 +1015,13 @@ install -m 0644 /nuxel/services/nuxel-console/systemd/nuxel-console.service \
 install -m 0755 /nuxel/services/nuxel-console/bin/nuxel-console-free \
     "$STAGE/usr/lib/nuxel/nuxel-console-free"
 # NOT ENABLED ON PURPOSE - see above. No `ln -sf ../nuxel-console.service`.
-# nuxel-animation may only become the panel owner on an image WITHOUT the launcher
-# bridge (ConditionPathExists=!/usr/lib/nuxel/nuxel-wl-fb + the claim helper), so
-# enabling it cannot regress the A32 single framebuffer owner invariant.
-ln -sf ../nuxel-animation.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-animation.service"
+# PERF-07: do not schedule the old framebuffer animation on launcher images.
+# Its negative bridge condition always skips there, but its Conflicts= can
+# still participate in the transaction. Preserve legacy non-launcher
+# enablement and the unit's existing hardware/ownership guards.
+if [ "${NUXEL_ENABLE_LAUNCHER:-1}" != "1" ]; then
+  ln -sf ../nuxel-animation.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-animation.service"
+fi
 # The A27 fbdev UI unit must never be a second /dev/fb0 owner on this image:
 # /init re-enables it every boot and the initramfs postboot supervisor restarts
 # it every 30 s (measured: it took the panel back 9 s after `systemctl stop`).
@@ -1267,9 +1270,9 @@ ln -sf ../nuxel-remote-vnc.service  "$STAGE/etc/systemd/system/multi-user.target
 ln -sf ../nuxel-web.service           "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-web.service"
 install -Dm0644 /nuxel/images/s10plus/nuxel-firstlight.service \
     "$STAGE/etc/systemd/system/nuxel-firstlight.service"
-# Diagnostic can run only when the framebuffer node exists; enabling here
-# does not enable a graphical Phosh session. It is safe to fail silently.
-ln -s ../nuxel-firstlight.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-firstlight.service"
+# PERF-07: initramfs already retires this legacy diagnostic painter before
+# switch_root (FIRSTLIGHT_PAINTER_RETIRED). Keep it available for explicit
+# maintenance only; never recreate the obsolete boot link in a fresh image.
 # Fedora systemd is a real OS boot, but needs compatible kernel cgroups,
 # SELinux settings, devtmpfs, GPU and input drivers. Do not force Phosh
 # autostart when on-device DRM/session support hasn't been established.

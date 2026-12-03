@@ -139,6 +139,9 @@ VM_ONLY_UNITS = {
 # does NOT enable it, and the unit file itself states why - so a future
 # contributor cannot turn the exception into a silent hole by deleting a comment.
 PROVISIONED_NOT_ENABLED = {
+    "nuxel-firstlight.service":
+        "initramfs owns first light and explicitly retires the rootfs diagnostic "
+        "painter before switch_root; keep the unit for exclusive maintenance only",
     "nuxel-preload-cinema.service":
         "PWNAGE-36000: the phone session launches the early controller; "
         "the system unit is a manual fallback, not a second boot owner",

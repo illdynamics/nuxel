@@ -43,7 +43,7 @@ and the VM-only `shell/nuxel-camera-portal/systemd/nuxel-camera-portal.service`)
  nuxel-animation.service: Conflicts=nuxel-wl-fb.service
                           ConditionPathExists=!/usr/lib/nuxel/nuxel-wl-fb
                           ExecCondition=/usr/lib/nuxel/nuxel-animation-claim
- nuxel-firstlight.service: ConditionPathExists=/dev/fb0 (diagnostic; self-skipping)
+ nuxel-firstlight.service: manual diagnostic only (never boot-enabled)
 ```
 
 ## 2. Startup order (declared, cycle-free)
@@ -67,8 +67,11 @@ and the VM-only `shell/nuxel-camera-portal/systemd/nuxel-camera-portal.service`)
     ModemManager.service from nuxel-bridge.service, and the reference is optional (Wants)
 ```
 
-`nuxel-animation.service` is enabled but **skipped on every launcher image** by its
-two guards; it is the animation owner only on `NUXEL_ENABLE_LAUNCHER=0` images.
+`nuxel-animation.service` is provisioned but **not boot-enabled on launcher images**.
+The builder preserves legacy non-launcher enablement (`NUXEL_ENABLE_LAUNCHER=0`);
+its original negative bridge condition and ownership guard still decide whether
+it can run. `nuxel-firstlight.service` is provisioned for exclusive manual diagnostics
+only; initramfs first light and the normal framebuffer fallback are unchanged.
 
 ## 3. Dependency matrix
 
@@ -85,7 +88,7 @@ two guards; it is the animation owner only on `NUXEL_ENABLE_LAUNCHER=0` images.
 | `nuxel-wl-fb` | `nuxel-wayland` | `/dev/fb0` | the single display owner |
 | `nuxel-button-manager` | `nuxel-wayland`, `nuxel-wl-fb` | key handling for `gpio_keys` | power / volume / assistant |
 | `nuxel-animation` | `systemd-udev-settle` | `/dev/fb0` **only** without the bridge | `Conflicts=nuxel-wl-fb` + condition + claim helper |
-| `nuxel-firstlight` | — | diagnostic draw | condition-gated on `/dev/fb0` |
+| `nuxel-firstlight` | — | diagnostic draw | manual maintenance only; never boot-enabled |
 
 ## 4. 4.14 containment (A26, applied by the builder to the staging tree)
 
