@@ -2,18 +2,16 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.15-beta** — PERF-05 bounds the initial SIM-readiness status-sweep
-delay. During the first 60 s of a fresh radio daemon started with write
-permission and an already-authorized armed mobile-data session, at most three
-completed sweep-wrap delays are shortened from 60 s to 5 s while the SIM is not
-yet genuinely ready. The existing query order, write gates, failure backoff and
-mobile-stop/idle-or-unready guards are preserved; the fast budget disarms
-permanently on genuine SIM readiness, disable or expiry. No systemd/kernel/
-firmware/APN/firewall/GUI change. On this hardware the measured difference is
-nil (SIM readiness and the ABOX keepawake critical path outpace the conditional
-fast path). See
-[`docs/performance/05-earlier-mobile-networking/FINAL_REPORT.md`](docs/performance/05-earlier-mobile-networking/FINAL_REPORT.md)
-and [`docs/releases/v0.9.15-beta.md`](docs/releases/v0.9.15-beta.md).
+**v0.9.17-beta** — PERF-06 parallelizes radio/telephony readiness against the
+ABOX audio-DSP pin (CP ONLINE/LTE/IMS reachable ~51 s earlier) and PERF-07
+retires two redundant framebuffer boot-activation paths (firstlight boot link
+and legacy animation enablement on launcher images), reconciling them live as
+already-inert. Also includes a configurable lock-after-screen-off delay and
+audio/amp volume, jack and hotspot fixes. No kernel/firmware/APN/firewall/
+security change. The ABOX core pin (~53.9 s) remains the dominant critical path,
+unchanged. See
+[`docs/performance/07-identify-redundant-services/FINAL_REPORT.md`](docs/performance/07-identify-redundant-services/FINAL_REPORT.md)
+and [`docs/releases/v0.9.17-beta.md`](docs/releases/v0.9.17-beta.md).
 
 **v0.9.5-beta** — SMS final acceptance. Messages shows every stored logical SMS
 (conversations, per-thread history, All messages), with add-only SIM import/sync
