@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -1056,6 +1057,19 @@ static void process_cmd(const char *q) {
 }
 
 int main(void) {
+  /* Own the renderer before touching logs, FIFOs or Wayland surfaces.
+   * Keep this descriptor open for the process lifetime, never unlink the
+   * inode, and do not pass ownership into any exec'ed helper. */
+  int owner_fd = open("/run/nuxel-statusbar.lock", O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+  if (owner_fd < 0) { perror("nuxel-statusbar ownership open"); return 1; }
+  if (flock(owner_fd, LOCK_EX | LOCK_NB) < 0) {
+    int lock_error = errno;
+    close(owner_fd);
+    if (lock_error == EWOULDBLOCK) return 0;
+    errno = lock_error;
+    perror("nuxel-statusbar ownership lock");
+    return 1;
+  }
   unlink(LOG_FILE);
   display = wl_display_connect(NULL);
   if (!display) { audit("DISPLAY_CONNECT_FAIL"); return 1; }
