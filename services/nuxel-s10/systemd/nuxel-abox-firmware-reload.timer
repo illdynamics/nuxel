@@ -1,7 +1,9 @@
 [Unit]
 Description=Deferred Nuxel S10+ ABOX core-firmware reload after Home
 Documentation=https://nuxel.local/docs/pwnage-38000.md
-After=nuxel-wayland.service nuxel-wl-fb.service
+# PERF-04: timers.target precedes basic.target. Ordering this timer after
+# normal graphical services creates a boot cycle when enabled. The triggered
+# service owns the display ordering; the existing timer schedule is unchanged.
 
 [Timer]
 OnBootSec=20s

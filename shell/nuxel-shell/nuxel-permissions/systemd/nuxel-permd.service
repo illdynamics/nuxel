@@ -16,7 +16,10 @@
 [Unit]
 Description=Nuxel permission daemon (grant store + enforcement review)
 Documentation=file:/usr/share/doc/nuxel/security/PERMISSIONS.md
-After=dbus.service nuxel-bridge.service
+# PERF-04: permd starts its local grant-store HTTP listener without the
+# bridge. Portal must precede bridge; keep permd before portal and preserve
+# the existing bridge pull-in, but remove the reverse ordering edge.
+After=dbus.service
 Before=nuxel-portal.service
 Wants=nuxel-bridge.service
 
