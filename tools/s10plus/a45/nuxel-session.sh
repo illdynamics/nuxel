@@ -258,11 +258,15 @@ else
   say "security boot state helper missing"
 fi
 say "starting supervised shell chrome (navdock + statusbar + lock enforcement)"
+# PERF-01 RC05: exactly one authoritative chrome startup path.  The supervisor
+# is mandatory on the production handset; do NOT fall back to an unsupervised
+# direct navdock start (a stray renderer could later map alongside the
+# supervised one and duplicate navigation).  Fail closed and report loudly so
+# a missing component is fixed in packaging rather than silently degrading.
 if [ -x /usr/lib/nuxel/nuxel-shell-chrome.sh ]; then
   nohup /usr/lib/nuxel/nuxel-shell-chrome.sh </dev/null >/run/nuxel-shell-chrome.out 2>&1 &
 else
-  say "shell-chrome supervisor missing; starting navdock only (degraded)"
-  nohup /usr/lib/nuxel/nuxel-navdock </dev/null >/run/nuxel-navdock.out 2>&1 &
+  say "FATAL: shell-chrome supervisor missing; handset navigation is NOT started (fail-closed)"
 fi
 # The native OSD is a separate, transparent overlay used only for volume and
 # power-menu feedback; it is not part of the top bar contract.

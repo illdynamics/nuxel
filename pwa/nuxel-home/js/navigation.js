@@ -46,62 +46,23 @@
       this.el = document.getElementById('system-navigation');
       this.holdMs = 700; this.timer = null; this.held = false;
       this.activePointer = null;
-      this.nativeDock = false;
+      // This is a fixed host capability, not a renderer visibility signal.
+      this.nativeDock = !!(global.webkit && global.webkit.messageHandlers &&
+                           global.webkit.messageHandlers.nuxelHost) ||
+                        !!(global.NuxelHost && global.NuxelHost.available);
+      if (this.nativeDock) {
+        document.documentElement.classList.add('native-nav-present');
+        // Defensive cleanup for an older cached index.html; the current HTML
+        // never instantiates its browser-only template on the handset.
+        if (this.el) this.el.remove();
+        this.el = null;
+        return;
+      }
       if (!this.el) return;
       this.el.querySelectorAll('button[data-nav]').forEach(button => {
         this._bindImage(button);
         this.bind(button);
       });
-      this._resolveNativeDock();
-    }
-    _resolveNativeDock() {
-      // On the S10+ the authoritative dock is the native layer-shell client
-      // nuxel-navdock. The DOM strip is only the desktop/VM fallback; if both
-      // exist the owner sees two Back and two Recents controls. Hide the DOM
-      // copy before first paint and keep it hidden once the native dock proves
-      // it is running. If the native dock is absent, the DOM fallback returns.
-      const host = global.NuxelHost;
-      /* The native host IS the handset shell; its dock (nuxel-navdock) is
-         started by the session supervisor.  Do not paint a DOM triple-button
-         row merely because a status read has not answered yet. */
-      try { document.documentElement.classList.add('native-nav-present', 'nav-fallback-safe'); } catch (e) {}
-      if (!host || !host.available || typeof host.statusRead !== 'function') return;
-      try { document.documentElement.classList.add('native-nav-pending'); } catch (e) {}
-      const sync = () => {
-        Promise.resolve(host.statusRead('navdock-state')).then((res) => {
-          const text = (res && (res.text || res.value)) || '';
-          const ready = /NAV_DOCK_READY/.test(text);
-          // READY only proves the dock mapped once.  It can be hidden while the
-          // lockscreen is up; the LAST visibility event is the truth.  If it is
-          // hidden or the client is gone, show the DOM fallback so navigation is
-          // never missing, and never leave both hosts hidden.
-          const last = text.trim().split(/\n/).filter(Boolean).pop() || '';
-          const visible = ready && !/NAV_DOCK_HIDE/.test(last);
-          const changed = this.nativeDock !== visible || this._navSyncInit !== true;
-          this.nativeDock = visible;
-          this._navSyncInit = true;
-          if (changed) {
-            try {
-              document.documentElement.classList.toggle('native-nav-present', visible);
-              document.documentElement.classList.toggle('native-nav-pending', false);
-              document.documentElement.classList.add('nav-fallback-safe');
-            } catch (e) {}
-            this._traceNs('native-dock=' + (visible ? 'present' : 'hidden/absent'));
-          }
-        }).catch(() => {
-          // statusRead unavailable: the DOM strip is the only host; leave it up.
-          try { document.documentElement.classList.remove('native-nav-present', 'native-nav-pending'); } catch (e) {}
-        });
-      };
-      sync();
-      /* State changes are rare; 2 s statusRead polling was pure idle churn. */
-      if (!this._navSyncTimer) this._navSyncTimer = setInterval(sync, 10000);
-    }
-    _traceNs(message) {
-      try {
-        const diag = global.webkit && global.webkit.messageHandlers && global.webkit.messageHandlers.nuxelDiag;
-        if (diag) diag.postMessage('NAVOWNER ' + message);
-      } catch (e) {}
     }
     _bindImage(button) {
       const image = button.querySelector('img');

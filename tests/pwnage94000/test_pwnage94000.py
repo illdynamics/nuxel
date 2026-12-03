@@ -94,7 +94,9 @@ check("landscape top/bottom bands are wider than portrait",
 check("old two-value fullscreen bar state is gone", "bar_revealed" not in read("tools/s10plus/a45/nuxel-statusbar.c"))
 statusbar = read("tools/s10plus/a45/nuxel-statusbar.c")
 check("native adapter renders levels 0..3", "bar_set_level" in statusbar and "PANEL_EXTENDED" in statusbar)
-check("native adapter never reserves app viewport space", "set_exclusive_zone(layer_surface, 0)" in statusbar)
+# PERF-01 RC08: the adapter reserves exactly its own height only in standard
+# mode, and zero otherwise (no double inset, no over-reservation).
+check("native adapter reserves only its standard-bar height", "bar_level == 1 ? BAR_HEIGHT : 0" in statusbar)
 check("native adapter is a presentation adapter over the canonical model",
       "statusbar-model.json" in statusbar and "model_get(\"wifi\"" in statusbar)
 check("native adapter has a bounded level control FIFO for evidence",
@@ -201,8 +203,8 @@ check("geometry report measures bar, dock, nav and grid",
       "geometryReport()" in appjs and "statusBar: rect('status-bar')" in appjs)
 check("resize while an app owns the glass does not reset Home",
       "geometry:skip state=" in appjs)
-check("native status bar does not create a second inset",
-      "set_exclusive_zone(layer_surface, 0)" in statusbar)
+check("native status bar creates no second inset (exclusive only in standard mode)",
+      "bar_level == 1 ? BAR_HEIGHT : 0" in statusbar)
 check("desktop CSS keeps one inset variable per band",
       "--status-bar-height: 36px" in read("pwa/nuxel-home/css/style.css")
       and "--system-nav-height: 62px" in read("pwa/nuxel-home/css/style.css"))

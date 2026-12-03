@@ -17,7 +17,7 @@
     <title>Nuxel</title>
     <link rel="stylesheet" href="../nuxel-common/theme.css?v=p85000">
     <link rel="stylesheet" href="css/edge-lighting.css?v=p103000">
-    <link rel="stylesheet" href="css/style.css?v=p85000">
+    <link rel="stylesheet" href="css/style.css?v=perf01-nav">
     <link rel="stylesheet" href="css/launcher.css?v=0.8.7-beta">
     <link rel="stylesheet" href="css/search.css">
     <link rel="stylesheet" href="css/status-bar.css?v=tether1201">
@@ -295,11 +295,28 @@
     <!-- Android-style system navigation: Back / Home / Recents.  The image
          files live at the repository asset root so the deployed static root and
          local launcher use the same artwork. -->
+    <template id="browser-system-navigation">
     <nav id="system-navigation" class="system-navigation" aria-label="System navigation">
         <button type="button" id="nav-back" data-nav="back" aria-label="Back"><img src="assets/button-left.png?v=p80000" alt=""><span class="nav-fallback" aria-hidden="true">‹</span></button>
         <button type="button" id="nav-home" data-nav="home" aria-label="Home"><img src="assets/button-middle.png?v=p80000" alt=""><span class="nav-fallback" aria-hidden="true">●</span></button>
         <button type="button" id="nav-recents" data-nav="recents" aria-label="Recent apps"><img src="assets/button-right.png?v=p80000" alt=""><span class="nav-fallback" aria-hidden="true">▢</span></button>
     </nav>
+    </template>
+    <script>
+    // The native host channel is installed before page parsing. Ownership does
+    // not depend on renderer readiness, lock state, keyboard or user agent.
+    (function () {
+        var template = document.getElementById("browser-system-navigation");
+        var nativeHost = !!(window.webkit && window.webkit.messageHandlers &&
+                            window.webkit.messageHandlers.nuxelHost);
+        if (nativeHost) {
+            document.documentElement.classList.add("native-nav-present");
+        } else {
+            template.parentNode.insertBefore(template.content.cloneNode(true), template);
+        }
+        template.remove();
+    })();
+    </script>
 
     <!-- A45 Penguin Lockscreen — full-screen swipe-to-unlock.  Uses the exact
          owner artwork /assets/nuxel-lockscreen.jpg (wallpaper) and
@@ -543,7 +560,7 @@
     <script src="js/lockscreen-clock.js?v=p91000"></script>
     <script src="js/lockscreen-auth.js?v=lockfix1200"></script>
     <script src="js/lockscreen.js?v=lockfix1200"></script>
-    <script src="js/navigation.js?v=p80000"></script>
+    <script src="js/navigation.js?v=perf01-nav"></script>
     <script src="js/gestures.js?v=p80000"></script>
     <script src="js/widgets.js?v=p91000"></script>
     <script src="js/home-settings.js?v=p85100"></script>

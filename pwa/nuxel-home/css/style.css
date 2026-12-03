@@ -364,24 +364,11 @@ html, body {
 .system-navigation button img[hidden] { display: none; }
 .system-navigation button:not(.has-image) { color: #dbeafe; font-size: 15px; }
 
-/* A69-02: exactly ONE nav host. On the S10+ the authoritative Back/Penguin/
-   Tabs strip is the native layer-shell client (nuxel-navdock). The DOM strip is
-   only the desktop/VM fallback; when the native dock proves it is running
-   (navigation.js adds native-nav-present) hide the DOM copy before it can be
-   seen. Never hide BOTH hosts: if the native dock is absent the DOM fallback
-   remains the one true nav surface. */
+/* PERF-01: handset navigation is native for the entire session. The current
+   HTML does not instantiate the browser navigation template on the handset.
+   Keep the class selector only as a guard for cached pre-PERF-01 HTML and the
+   browser-only immersive affordance. It is not a readiness/visibility flag. */
 .native-nav-present #system-navigation { display: none; }
-/* Until the first status read proves whether the native dock exists, do
-   not paint both navigation hosts.  navigation.js removes this class on
-   the first response (and keeps the DOM nav if the dock is absent). */
-.native-nav-pending #system-navigation { display: none; }
-/* The handset session always has the native dock (nuxel-navdock starts with
-   the shell chrome).  On that surface the DOM strip must never be the nav
-   owner, even if a status read is briefly unavailable: its buttons are not
-   bound on every path and a visible triple-button row that does nothing is
-   worse than the native strip's thin grabber. */
-body.native-osk #system-navigation { display: none; }
-html:not(.native-nav-present) body.native-osk::after { content: none; }
 
 /* A69-13: while an app is the foreground surface the four-icon desktop dock and
    the app drawer are Home chrome and must not paint above app content. The dock

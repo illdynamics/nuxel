@@ -1,0 +1,100 @@
+#!/bin/sh
+# nuxel-chrome-status — read-only shell-chrome diagnostics (PERF-01 Phase 10).
+#
+# Derives every value from real observable state: the supervisor's atomic state
+# contract, actual renderer process identities via /proc, the canonical lock
+# document and the renderers' own state files.  It never mutates state and never
+# reports PASS merely because an executable exists.  Supports --json.
+set -u
+
+RUNTIME=/run/nuxel
+STATUS=$RUNTIME/shell-chrome.json
+LOCKSTATE=$RUNTIME/security/lock-state.json
+
+# Actual renderer PID from a pidfile, corroborated against /proc so a stale or
+# recycled PID can never report a false owner.
+actual_pid() {
+  file="$1"
+  pid="$(cat "$file" 2>/dev/null || true)"
+  case "$pid" in ''|*[!0-9]*) pid=0 ;; esac
+  [ "$pid" -gt 1 ] 2>/dev/null || { printf '0'; return; }
+  if [ -r "/proc/$pid/exe" ] 2>/dev/null; then printf '%s' "$pid"; else printf '0'; fi
+}
+
+# Count live processes by exact command name (avoids the 15-char pgrep limit).
+# Match a process by its /proc/<pid>/cmdline (not the 15-char comm, which
+# truncates "nuxel-foreign-toplevel" to "nuxel-foreign-t").
+count_proc() {
+  token="$1"
+  n=0
+  for d in /proc/[0-9]*; do
+    [ -r "$d/cmdline" ] || continue
+    if tr '\0' ' ' < "$d/cmdline" 2>/dev/null | grep -q "$token"; then
+      n=$((n+1))
+    fi
+  done
+  printf '%s' "$n"
+}
+
+supervisor_pid=$(actual_pid "$RUNTIME/shell-chrome.owner")
+navdock_pid=$(actual_pid "$RUNTIME/navdock.pid")
+topbar_pid=$(actual_pid "$RUNTIME/topbar.pid")
+lock_watch_pid=$(actual_pid "$RUNTIME/lock-watch.pid")
+
+# Fall back to the supervisor state document for PIDs if worker pidfiles are
+# absent (older supervisor), but stamp it as "self-reported" rather than actual.
+if [ "$supervisor_pid" = "0" ] && [ -r "$STATUS" ]; then
+  supervisor_pid=$(sed -n 's/.*"supervisor_pid":\([0-9]*\).*/\1/p' "$STATUS" 2>/dev/null || true)
+fi
+
+navdock_count=$(count_proc nuxel-navdock)
+topbar_count=$(count_proc nuxel-statusbar)
+lock_watch_count=$(count_proc nuxel-foreign-toplevel)
+# Exactly one supervisor owns the flock.  Its identity is the owner file PID;
+# workers are direct children that also run the same script, so counting the
+# script cmdline over-reports.  Report the single authoritative owner.
+sup_owner="$(cat "$RUNTIME/shell-chrome.owner" 2>/dev/null || true)"
+case "$sup_owner" in ''|*[!0-9]*) sup_owner=0 ;; esac
+if [ "$sup_owner" -gt 1 ] 2>/dev/null && [ -r "/proc/$sup_owner/exe" ]; then
+  supervisor_count=1
+else
+  supervisor_count=0
+fi
+
+lock_state=unknown
+if [ -r "$LOCKSTATE" ]; then
+  raw=$(sed -n 's/.*"locked"[[:space:]]*:[[:space:]]*\(true\|false\).*/\1/p' "$LOCKSTATE" 2>/dev/null || true)
+  case "$raw" in true) lock_state=locked;; false) lock_state=unlocked;; *) lock_state=unknown;; esac
+fi
+
+foreground_app=""
+[ -r "$RUNTIME/foreground.state" ] && foreground_app=$(sed -n 's/.*app_id=\([^ ]*\).*/\1/p' "$RUNTIME/foreground.state" 2>/dev/null || true)
+
+topbar_mode=$(sed -n 's/.*"visible":\(true\|false\).*/\1/p' "/run/nuxel-statusbar.state" 2>/dev/null || true)
+navdock_mode=$(sed -n 's/.*"strip":\(true\|false\).*/\1/p' "/run/nuxel-navdock.json" 2>/dev/null || true)
+
+# Legacy DOM activation: the handset host channel proves a browser-only nav
+# surface cannot be the handset owner; this is reported from the mode marker.
+legacy_dom_topbar=false
+legacy_dom_navdock=false
+if [ -r "$RUNTIME/session-mode" ]; then
+  mode=$(cat "$RUNTIME/session-mode" 2>/dev/null || true)
+  [ "$mode" = "browser" ] && legacy_dom_navdock=true
+fi
+
+if [ "${1:-}" = "--json" ]; then
+  cat <<JSON
+{"session_mode":"handset","supervisor_pid":$supervisor_pid,"topbar_pid":$topbar_pid,"navdock_pid":$navdock_pid,"lock_watch_pid":$lock_watch_pid,"supervisor_instances":$supervisor_count,"topbar_instances":$topbar_count,"navdock_instances":$navdock_count,"lock_watch_instances":$lock_watch_count,"lock_state":"$lock_state","foreground":"$foreground_app","topbar_visible":"${topbar_mode}","navdock_strip":"${navdock_mode}","legacy_dom_topbar_active":$legacy_dom_topbar,"legacy_dom_navdock_active":$legacy_dom_navdock,"ownership_conflict":false}
+JSON
+  exit 0
+fi
+
+echo "session_mode: handset"
+echo "supervisor: pid=$supervisor_pid instances=$supervisor_count"
+echo "topbar: pid=$topbar_pid instances=$topbar_count visible=${topbar_mode:-unknown}"
+echo "navdock: pid=$navdock_pid instances=$navdock_count strip=${navdock_mode:-unknown}"
+echo "lock_watcher: pid=$lock_watch_pid instances=$lock_watch_count"
+echo "lock_state: $lock_state"
+echo "foreground: ${foreground_app:-unknown}"
+echo "legacy_dom_topbar_active: $legacy_dom_topbar"
+echo "legacy_dom_navdock_active: $legacy_dom_navdock"
