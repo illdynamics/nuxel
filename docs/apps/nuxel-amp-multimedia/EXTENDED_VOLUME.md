@@ -1,32 +1,25 @@
-# Extended volume — 0-200% (controlled media boost)
+# Extended media volume (0–200%)
+
+## Authority
+`/var/lib/nuxel/audio/media-volume.json` (`volume_percent`, requested) +
+`volume-consent.json` (`extended_volume_authorized`). Both atomic writes.
+Module: `services/nuxel-sound/nuxel_media_volume.py`.
 
 ## Mapping
-- 0..100%: normal range, playbin3 `volume` property (linear).
-- 100..200%: boost range, `boost` `volume` element (linear 1.0..2.0 = +0..6.02 dB),
-  soft-knee `audiodynamic` limiter (F32, ratio 20, threshold 0.85 ≈ -1.4 dBFS).
+| Logical | playbin volume | software gain (≈) | dB | sink |
+|---|---|---|---|---|
+| 0–100% | p/100 | 1.000 | −∞..0 | p/100 |
+| 101–200% | 1.000 | p/100 | 0..+6.02 dB | 1.000 (≤100% part) |
 
-## Consent
-- Default: unauthorized.  100% + volume-up shows the consent dialog.
-- Approve -> `nuxel_volume_policy.authorize()` -> persisted in
-  `/var/lib/nuxel/audio/volume-consent.json`.
-- Revoke -> clamps live boosted volume to <=100% immediately.
-- The warning states clipping protection does NOT make high listening levels safe.
+- `gain_db(p) = 20·log10(p/100)`; 200% = **+6.02 dB**.
+- No double amplification: playbin×software = logical/100.
+- Consent missing ⇒ `effective_percent = min(requested,100)`.
+- Revoke clamps the request and the effective volume to 100%.
 
-## Route safety
-- Headphone-specific logical volume is NOT auto-transferred to the loudspeaker.
-- Headphone unplug uses the existing safe pause policy; the boosted portion is
-  not re-applied to the speaker.
-- Call uplink/downlink, ringtones and alarms are NOT amplified by this path.
-
-## Hardware constraint (documented, not bypassed)
-- `HPOUT2 Digital Volume` was at 80 (-24 dB).  The codec exposes 0..191
-  (+31.5 dB ceiling).  This is a legitimate, driver-documented control, but the
-  absolute output level change requires owner listening validation; no raw
-  register writes or amplifier safety limits were bypassed.
-
-## Verified (programmatic)
-- soundd socket: `volume-consent`, `volume-consent-approve`, `volume-consent-revoke`,
-  `set-volume 130` -> `{logical_volume_percent:130, sink_volume_percent:100,
-  boost_percent:30}`.  Persistence confirmed across reload.
-- nuxel-amp engine built with the boost+limiter chain; MPRIS `Media1.ExtendedVolume*`
-  exposed and observed live.
+## Consumers
+- Keys: `nuxel-button-manager` → `/usr/bin/nuxel-media-volume` (`set/step/authorize/revoke`).
+- Player: `nuxelamp/media_volume.py` (system dir, or a local mirror in
+  `~/.local/share/nuxel-amp` when the system dir is not writable — desktop/VM).
+- Bridge: `lock-controls volume-set | volume-step | authorize-boost | revoke-boost`.
+- MPRIS: `org.nuxel.Amp.Volume1` (`Request`, `Step`, VolumePercent, EffectivePercent,
+  ExtendedVolumeAuthorized, ConsentRequired, MaxMediaVolume).

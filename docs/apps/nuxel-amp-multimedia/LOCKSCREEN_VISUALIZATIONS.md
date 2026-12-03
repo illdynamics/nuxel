@@ -1,30 +1,28 @@
 # Lockscreen visualizations
 
-## Modes (compact, lockscreen)
-- Spectrum (classic segmented cyan bars)
-- Oscilloscope (waveform)
-- Off
+## What ships
 
-The full 14 Studio presets remain selectable inside Nuxel Amp; the lockscreen
-uses the compact, low-CPU renderer driven by the shared 24-band FFT + 128-sample
-waveform.
+- Source: `pwa/nuxel-home/js/amp-lockscreen.js` (+ `#amp-lock-media` in
+  `css/lockscreen.css`). Mounted into `#lockscreen .lockscreen-meta`, never over
+  `#lockscreen-auth`.
+- Card always renders while an MPRIS session exists: artwork, title, artist ·
+  album, BOOST badge, progress + times, prev/play-pause/next, mode button and a
+  viz on/off button.
+- Modes: **Spectrum**, **Peak** (amber peak caps), **Mirror**, **Oscilloscope**,
+  **Off**. Preference persisted in `localStorage["nuxel.amp.lockscreen.viz"]`.
+- Frames: `org.nuxel.Amp.Visualizer1.GetFrame -> (available, preset, levels[24], wave[128])`
+  read through the restricted `lock-controls` `frame` verb (lease-gated).
+- Rendering stops when display-off / lock hidden / auth overlay / document
+  hidden; the card calls `lock-controls release-display` so the player only
+  analyses while a renderer holds the 1.5 s lease. Resume on wake never restarts
+  playback.
 
-## Enablement
-- Amp MENU -> Options -> "Lock-screen visualizer (Nuxel OS patch)" (opt-in).
-- Default off; persists in `~/.local/share/nuxel-amp/state.json` as
-  `lock_visual_enabled`.
+## Verification status (2026-12-03)
 
-## Behavior
-- Appears automatically when Amp has an active session, device is locked, display
-  on, and the preset is not "Off".
-- Settles/stops on pause; resumes on play.
-- No rendering while display-off; resumes on wake without restarting playback.
-- The card is placed below the clock (`.lockscreen-meta`), does NOT overlap the
-  PIN/pattern/emergency controls, and does not consume an unlock gesture.
-
-## Verified (programmatic)
-- MPRIS `org.nuxel.Amp.Visualizer1.GetFrame` returned `available=True`, 24 levels,
-  128 waveform samples while playing the supplied MP3 (live device).
-- `lock_controls.frame` returns the validated payload to the bridge.
-- Physical "owner sees the visuals on a locked screen" confirmation is PENDING
-  (needs the 30-second owner feedback window).
+- MPRIS `GetFrame` returns `available=True, preset=mode:spectrum, levels=24,
+  wave=128` once `lock_visual_enabled` is on (verified on the device with
+  `ampctl frame`).
+- The PCM analysis tap was still delivering silent buffers under playbin3 on
+  this GStreamer build at the time of writing; **owner-visible audio-reactive
+  lockscreen bars are NOT yet confirmed** (see FINAL_REPORT). This is the
+  remaining blocker for a `FULLY_COMPLETE` claim.

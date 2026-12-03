@@ -393,6 +393,9 @@ jobs:
           # framework/theme/haptics clients, and the static PWA DOM wiring.
           python3 -m pytest tests/pwnage30000 -q
           python3 tools/s10plus/a33/tests/test-core-apps.py --no-runtime
+          # APP-AMP-MULTIMEDIA-05: volume authority, consent, limiter DSP,
+          # lock-controls security and shell wiring (offline, no phone).
+          python3 -m pytest tests/apps/nuxel-amp-multimedia -q
 
       - name: v0.8.0-beta real WAD engine + immersive chrome acceptance
         if: matrix.device == 's10plus'

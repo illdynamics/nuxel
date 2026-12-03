@@ -1,12 +1,14 @@
-# Route-aware volume safety
+# Route safety
 
-- Headphone / USB-C / Bluetooth / speaker / earpiece remain separate routes in
-  `nuxel_audio_outputs.py::AudioOutputManager`.
-- The 0..200% logical volume is media-only and route-scoped in practice because
-  the boost (100..200%) is applied ONLY by the media player's per-stream DSP.
-- Call uplink/downlink, ringtones, alarms, EMERGENCY audio are not routed through
-  the boost limiter and are therefore never amplified by default.
-- Headphone unplug: existing safe media-pause policy is preserved; the boosted
-  gain is not transferred to the loudspeaker.  Reconnect applies gain smoothly
-  (volume starts from the stored normal range).
-- Internal microphone remains selected (mic-free headset never touches capture).
+- Extended gain is applied in the player only; the PipeWire sink stays at the
+  ≤100% part, so a switch to the internal speaker never inherits a +6 dB
+  software boost.
+- `nuxel-amp` polls `madera-extcon HEADPHONE` once per second. If boosted media
+  was playing and the jack disappears: pause + clamp the request/effective
+  volume to 100% and notify. (`route_guard`)
+- Mic, call uplink/downlink, ringtone/alarm streams are untouched: gain is a
+  media-player DSP stage, never a server-wide or codec-register change.
+- Bluetooth / USB-C / speaker paths and the existing telephony improvements are
+  unchanged.
+- Headphones were NOT detected plugged at test time (`HEADPHONE=0`), so the
+  unplug/reconnect physical sequence is **NOT_RUN**.

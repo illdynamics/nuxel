@@ -1,16 +1,16 @@
 # Persistent Quick Settings media card
 
-- New `#qs-media` section in `pwa/nuxel-home/index.html`, driven by
-  `pwa/nuxel-home/js/qs-media.js`.
-- It is a dedicated element, NOT a `.qs-notification-card`, so:
-  - swipe left/right (archive/read) handler ignores it,
-  - any global Clear All ignores it,
-  - closing/reopening QS re-renders from MPRIS state (no reposting loop).
-- Shows Nuxel Amp identity, track title, play/pause, next/prev, compact spectrum.
-- Controlled by Amp preference `show_quick_settings_player` -> MPRIS
-  `org.nuxel.Amp.Media1.ShowQuickSettingsPlayer` -> `lock-controls/status`
-  `persistent_card_enabled`.
-- Disabling the preference hides the card immediately and persistently; it is not
-  recreated on QS reopen, playback resume, app restart, or reboot.
-- Debug logs: no polling loop while QS is closed; render only when the QS
-  expanded panel shows the section.
+- Implemented in `pwa/nuxel-home/js/qs-media.js` + `qs-media-lock.js` +
+  `css/qs-media.css` inside the canonical `#qs-media` section of the existing
+  QS panel (`qs.js`). It is **not** an ordinary `.qs-notification-card`.
+- Content: Nuxel Amp identity, artwork (embedded APIC only), title, artist ·
+  album, BOOST badge, progress + times, prev/play-pause/next (capability-aware),
+  volume, optional compact visualization.
+- Swipe: pointer events on the card are stopped; a swipe animation shows the
+  refusal. Clear All: the guard re-asserts the media section; ordinary
+  notifications keep their dismissal.
+- Preference: Nuxel Amp → MENU → "Show persistent Quick Settings player",
+  saved atomically in `~/.local/share/nuxel-amp/state.json`; the bridge reads it
+  (`_qs_disabled`) and `status.persistent_card_enabled=false` makes the card hide
+  and stay hidden after reopen / pause / restart.
+- Lifecycle: card hides when the player disappears (`PlaybackStatus=Unavailable`).

@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.9.9-beta (2026-12-03) — APP-AMP-MULTIMEDIA-05
+
+- Nuxel Amp v0.9.9-beta RPM (owner icon, lockscreen card, 0-200% volume,
+  persistent QS media card). See `docs/apps/nuxel-amp-multimedia/FINAL_REPORT.md`.
+- Single media-volume authority (`nuxel_media_volume`), consent + BOOST OSD,
+  hardware keys integrated with the same authority.
+- Shell: QS media card + guard, lockscreen card rewrite, OSD consent surface,
+  Amp moved onto the visible desktop, CI Fedora deps confirmed.
+- Status: OFFLINE_COMPLETE_DEVICE_VERIFICATION_PENDING (lockscreen live bars).
+
+
 ## 2026-12-03 — v0.9.9-beta: Nuxel Amp Multimedia — lockscreen visualizations, 0-200% volume, persistent media card
 
 - **Nuxel Amp v0.2.9 desktop visibility fixed.** `org.nuxel.Amp` is now registered

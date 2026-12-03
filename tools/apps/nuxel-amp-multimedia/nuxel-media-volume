@@ -1,0 +1,14 @@
+#!/bin/sh
+# nuxel-media-volume — canonical media volume CLI (0-200%).
+#
+# Root (the hardware volume-key manager) and uid 1000 (Nuxel Amp, the bridge)
+# both call this one program, which execs the authoritative stdlib module
+# services/nuxel-sound/nuxel_media_volume.py.  There is no second volume state.
+set -eu
+MOD="${NUXEL_MEDIA_VOLUME_MODULE:-/usr/lib/nuxel/nuxel-sound/nuxel_media_volume.py}"
+if [ ! -r "$MOD" ]; then
+  SELF_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+  MOD="$SELF_DIR/../../../services/nuxel-sound/nuxel_media_volume.py"
+fi
+export PYTHONDONTWRITEBYTECODE=1
+exec /usr/bin/python3 "$MOD" "$@"

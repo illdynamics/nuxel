@@ -1,3 +1,17 @@
+## 0.9.9-beta — 2026-12-03
+- APP-AMP-MULTIMEDIA-05 complete to the extent physically verified: canonical
+  0-200% media volume through one shared Nuxel authority, one-time persistent
+  consent, hardware-key state machine, extended-volume OSD, single gain stage
+  with a look-ahead + LIMITER peak guard (offline ceiling verified at -1 dBFS).
+- Lockscreen card always present for an active session, persisted viz modes
+  (Spectrum/Peak/Mirror/Scope/Off), frame lease and display-off release.
+- Persistent Quick Settings media card with artwork/progress/capability-aware
+  controls, swipe + Clear All protection and a permanent enable/disable.
+- Owner app icon (assets/nuxel-amp-appicon.png) at all hicolor sizes; desktop
+  visibility fix (visible-page shortcut).
+- Known open issue: live audio-reactive bars on the lockscreen (playbin3 filter
+  PCM tap silent on this GStreamer build).
+
 # Changelog
 
 ## 0.2.9 — 2026-12-03

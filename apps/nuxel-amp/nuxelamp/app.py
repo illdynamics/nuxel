@@ -17,6 +17,8 @@ from .studio_ui import StudioView
 from .lockvisual import LockVisual, encode
 from .metadata import discover
 from .platforms import LINUX, assets_directory, data_directory
+from .media_volume import MediaVolumeState
+from .artwork import extract as extract_artwork
 ASSETS=assets_directory()
 HOME=data_directory(GLib.get_user_data_dir())
 QUEUE_LIMIT=20000
@@ -42,6 +44,7 @@ def scale(lo,hi,step,value,vertical=False):
     return w
 class Amp(Gtk.Application):
     def __init__(self):
+        self._record_run=""; self._record_inst="init"
         super().__init__(application_id="org.nuxel.Amp",flags=Gio.ApplicationFlags.HANDLES_OPEN | (Gio.ApplicationFlags.FLAGS_NONE if LINUX else Gio.ApplicationFlags.NON_UNIQUE))
         self.q=Queue(); self.win=None; self.engine=None; self.mpris=None; self.timer=0; self.visual_timer=0
         self.status="Stopped"; self.title="No track loaded"; self.artist=""; self.album=""; self.duration=0; self.generation=0
@@ -53,6 +56,10 @@ class Amp(Gtk.Application):
         self.scan_stop=threading.Event()
         self.native_media=None; self.native_attempted=False; self.callwatch=None; self.interruption=Interruption(); self.wants_play=False; self.mobile=None
         self.show_quick_settings_player=True; self.extended_volume_enabled=False; self.extended_volume=0.0; self.max_media_volume=200
+        self.media_volume=MediaVolumeState(data_dir=HOME if LINUX else None)
+        self._artwork_uri=None; self._volume_sync=0; self._system_volume=None; self._consent_prompted=False; self._revoking=False
+        self._lock_thumb=None; self._lock_thumb_armed=False
+        self.headphones_guard_armed=True; self._hp_seen=None
     def do_startup(self):
         Gtk.Application.do_startup(self)
         HOME.mkdir(parents=True,exist_ok=True); self.lib=Library(HOME/"library.sqlite")
@@ -80,9 +87,21 @@ class Amp(Gtk.Application):
         self.q.shuffle=bool(self.cfg.get("shuffle",False))
         self.q.repeat=self.cfg.get("repeat","None")
         if self.q.repeat not in ("None","Track","Playlist"): self.q.repeat="None"
-        try:self.volume=max(0.0,min(2.0,float(self.cfg.get("volume",.8))))
-        except (ValueError,TypeError):self.volume=.8
-        if not self.extended_volume_enabled:self.volume=min(self.volume,1.0)
+        # APP-AMP-MULTIMEDIA-05: the authoritative media volume is the shared
+        # Nuxel state (0-200%), not a player-local value.  Normalise the legacy
+        # per-app config once so old installs keep their level.
+        try:self._legacy_volume=float(self.cfg.get("volume",.8))
+        except (ValueError,TypeError):self._legacy_volume=.8
+        self._legacy_volume=max(0.0,min(2.0,self._legacy_volume))
+        seeded=self.media_volume.requested()
+        if not self.media_volume.path.exists() and not (self.media_volume.local_path and self.media_volume.local_path.exists()):
+            seeded=int(round(self._legacy_volume*100))
+            self.media_volume.set_requested(seeded)
+        snap=self.media_volume.snapshot()
+        self.extended_volume_enabled=bool(snap["extended_volume_authorized"])
+        self.max_media_volume=int(snap["max_media_volume"])
+        self.volume=snap["effective_percent"]/100.0
+        self._sync_consent_cfg(snap)
         provider=Gtk.CssProvider(); provider.load_from_path(str(ASSETS/"classic.css"))
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(),provider,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         for name,fn,keys in [("toggle",self.toggle,["space"]),("open",lambda:self.chooser("files"),["<Control>o"]),("quit",self.quit,["<Control>q"]),("eq",self.toggle_eq,["<Control>e"]),("visual",self.toggle_visual,["<Control>v"]),("studio",self.toggle_studio,["<Control>F11"]),("fullscreen",self.toggle_fullscreen,["F11"]),("exit-studio",self.escape_view,["Escape"]),("next",self.next,["<Control>Right"]),("previous",self.previous,["<Control>Left"])]:
@@ -91,7 +110,7 @@ class Amp(Gtk.Application):
         if not self.win:
             self.build()
             try:
-                self.engine=Engine(self.event); self.engine.volume(self.volume); self.update_eq(); self.engine.balance(self.balance.get_value())
+                self.engine=Engine(self.event); self.engine.logical_volume(self.media_volume.effective()); self.update_eq(); self.engine.balance(self.balance.get_value())
                 if LINUX:
                     self.mpris=Mpris(self)
                     self.session_lock=SessionLock(self.on_session_lock)
@@ -156,7 +175,7 @@ class Amp(Gtk.Application):
         self.song=text(self.title,"song"); self.song.set_ellipsize(Pango.EllipsizeMode.END); self.song.set_xalign(0); display.append(self.song)
         self.info=text("LOCAL AUDIO  •  READY","muted"); self.info.set_xalign(0); display.append(self.info)
         self.seekbar=scale(0,1,.1,0); self.seekbar.set_tooltip_text("Seek"); self.seekbar.connect("change-value",self.user_seek); p.append(self.seekbar)
-        volume=box(); volume.append(text("VOL","muted")); self.vol=scale(0,2.0,.02,self.volume); self.vol.set_range(0,2.0 if self.extended_volume_enabled else 1.0); self.vol.set_value(min(self.volume,2.0 if self.extended_volume_enabled else 1.0)); self.vol.connect("value-changed",self.change_volume); volume.append(self.vol)
+        volume=box(); volume.append(text("VOL","muted")); self.vol=scale(0,200,1,self.media_volume.requested()); self._vol_label=text("%d%%"%self.media_volume.requested(),"muted"); self._apply_volume_range(); self.vol.connect("value-changed",self.change_volume); volume.append(self.vol); volume.append(self._vol_label)
         volume.append(text("BAL","muted")); self.balance=scale(-1,1,.05,float(self.cfg.get("balance",0))); self.balance.connect("value-changed",lambda s:self.engine and self.engine.balance(s.get_value())); volume.append(self.balance); p.append(volume)
         controls=Gtk.Grid(column_homogeneous=True,column_spacing=3,row_spacing=3)
         for i,(s,f,t) in enumerate([("⏮",self.previous,"Previous"),("▶",self.play,"Play"),("Ⅱ",self.pause,"Pause"),("■",self.stop,"Stop"),("⏭",self.next,"Next"),("⏏",lambda:self.chooser("files"),"Open files")]):
@@ -266,12 +285,67 @@ class Amp(Gtk.Application):
     def exit_studio(self):
         if self.studio:self.studio.close()
     def lock_frame(self):
+        """One bounded visualization frame for the lockscreen/QS renderer.
+
+        Preset names carry the requested compact mode (``mode:<m>``) so the
+        shell can honour Spectrum / Oscilloscope / Peak / Mirror / Off without
+        a second analysis pipeline.  Analysis runs ONLY while a renderer holds
+        a fresh one-second lease (request() renews it), i.e. while the
+        lockscreen/QS is visible and Amp is actually playing.
+        """
         if not self.lock_visual.request(self.lock_visual_enabled,self.status=="Playing" and self.wants_play):
-            return (False,self.studio_preset,[],[])
+            return (False,"mode:off",[],[])
         if not self.lock_timer:self.lock_timer=GLib.timeout_add(250,self.lock_tick)
+        if not self._lock_thumb_armed:
+            self._lock_thumb_armed=True
+            GLib.timeout_add_seconds(1,self._lock_thumb_tick)
         self.visibility()
+        # Request a fresh inline-spectrum measurement now (the message posts on
+        # the next interval) so a quiet/absent frontend still gets live data.
+        try:
+            if self.engine:self.engine.request_spectrum()
+        except Exception:pass
         levels,wave=encode(self.visual_state.levels,self.studio_state.wave)
-        return (True,self.studio_preset,levels,wave)
+        return (True,"mode:"+self._lock_mode_name(),levels,wave)
+
+    def _lock_mode_name(self):
+        return {"Classic bars":"spectrum","Peak hold":"peak","Mirror":"mirror",
+                "Waterfall":"waterfall","Radial":"radial","Off":"off"}.get(self.visual_mode,"spectrum")
+
+    def _lock_thumb_tick(self):
+        self._lock_thumb_armed=False
+        try:
+            self._lock_thumb=extract_artwork(self.q.current, HOME/"artwork") if self.q.current else None
+        except Exception:
+            self._lock_thumb=None
+        return False
+
+    def artwork_uri(self):
+        return self._lock_thumb or getattr(self,"_artwork_uri",None)
+
+    def playback_info(self):
+        """Bounded, secret-free playback truth for diagnostics."""
+        """Safe scalar playback details for the lock/QS cards (no file paths
+        beyond the already-public MPRIS metadata)."""
+        pos,dur=0.0,0.0
+        try:
+            if self.engine:pos,dur=self.engine.timing()
+        except Exception:pass
+        return {"position":round(pos,3),"duration":round(float(self.duration or dur),3),
+                "playing":self.status=="Playing" and self.wants_play,
+                "can_next":bool(self.q.items and (self.q.index+1<len(self.q.items) or self.q.repeat=="Playlist" or self.q.shuffle)),
+                "can_previous":bool(self.q.items and (self.q.index>0 or pos>3)),
+                "embedded_art":bool(self.artwork_uri()),
+                "volume_percent":int(self.media_volume.requested()),
+                "effective_percent":int(self.media_volume.effective()),
+                "wants_play":bool(self.wants_play),"loaded":bool(self.loaded),
+                "interruption":bool(self.interruption.active),
+                "last_error":getattr(self,"_last_error",""),
+                "pcm_active":bool(getattr(self,"pcm_active",False)),
+                "analysis_runs":int(getattr(self,"_analysis_runs",0)),
+                "levels_peak":round(max(self.visual_state.levels or [0]),3),
+                "wave_peak":round(max((abs(x) for x in self.studio_state.wave),default=0),3),
+                "raw_peak":round(getattr(self.engine,"_latest_peak",0.0) if self.engine else 0.0,4)}
     def lock_tick(self):
         if self.lock_visual.active(self.lock_visual_enabled,self.status=="Playing" and self.wants_play):return True
         self.lock_timer=0;self.visibility();return False
@@ -319,23 +393,28 @@ class Amp(Gtk.Application):
             lockmedia.connect("toggled",lockmedia_changed)
             b.append(lockmedia)
             b.append(text("Audio","muted"))
-            extvol=Gtk.CheckButton(label="Extended volume (0-200% media boost)")
-            extvol.set_active(self.extended_volume_enabled)
-            def extvol_changed(c):
-                self.extended_volume_enabled=c.get_active()
-                if not c.get_active():
-                    if self.volume>1.0:self.volume=1.0
-                    self.extended_volume=0.0
-                    if self.engine:self.engine.volume(self.volume)
-                else:
-                    self.extended_volume=0.0
-                try:self.vol.set_range(0,2.0 if self.extended_volume_enabled else 1.0)
-                except Exception:pass
-                try:self.vol.set_value(min(self.volume,2.0 if self.extended_volume_enabled else 1.0))
-                except Exception:pass
-                self.save();self.changed();self.notice("Extended volume "+("enabled" if c.get_active() else "revoked"))
-            extvol.connect("toggled",extvol_changed)
-            b.append(extvol)
+            # Extended volume is a SYSTEM permission minted through the shared
+            # consent policy.  This dialog never toggles a private range: the
+            # Enable action opens the identical one-time consent prompt.
+            snap=self.media_volume.snapshot()
+            state=text(("Extended volume: Enabled" if snap["extended_volume_authorized"]
+                        else "Extended volume: Not enabled")+f"   (current {snap['effective_percent']}%, max {snap['max_media_volume']}%)")
+            state.set_wrap(True); b.append(state)
+            def do_enable():
+                self.offer_consent(on_failure=lambda ok:self.notice("Extended volume "+("enabled" if ok else "unchanged")))
+            def do_revoke():
+                self.revoke_consent()
+            b.append(button("Enable extended volume (up to 200%)",do_enable))
+            b.append(button("Revoke extended-volume permission",do_revoke))
+            b.append(text("Visualizations","muted"))
+            lviz=Gtk.CheckButton(label="Show lockscreen visualizations"); lviz.set_active(self.lock_visual_enabled)
+            def lviz_changed(c):
+                self.lock_visual_enabled=c.get_active()
+                if not c.get_active():self.lock_visual.clear()
+                self.save();self.visibility();self.changed()
+            lviz.connect("toggled",lviz_changed); b.append(lviz)
+            b.append(text("Lockscreen album artwork is shown only when the "
+                          "embedded cover decodes; otherwise the track text is shown.","tiny"))
             b.append(button("Hide player (keep music playing)",lambda:(w.close(),self.close_window(self.win))))
             status=text("Call provider: "+("configured (device test required)" if self.callwatch else "not configured"));status.set_wrap(True);b.append(status)
         else:
@@ -407,6 +486,8 @@ class Amp(Gtk.Application):
             if not visual:self.visual_state.reset();self.spectrum.queue_draw();self.bigvisual.queue_draw()
             if not pcm:self.studio_state.reset()
             if self.studio:self.studio.canvas.queue_draw()
+        if not self._volume_sync:
+            self._volume_sync=GLib.timeout_add_seconds(1,self.poll_system_volume)
         if visual and not self.visual_timer:self.visual_timer=GLib.timeout_add(50,self.visual_tick)
         if not visual and self.visual_timer:GLib.source_remove(self.visual_timer);self.visual_timer=0
         if on and not self.timer: self.timer=GLib.timeout_add(250,self.tick)
@@ -418,6 +499,7 @@ class Amp(Gtk.Application):
         frame=self.engine.analysis_frame()
         if frame is None:return True
         levels,wave=frame
+        self._analysis_runs=getattr(self,"_analysis_runs",0)+1
         if self.visual_state.update(levels):
             self.studio_state.update(self.visual_state.levels,wave)
             if self.win.get_mapped() and not self.session_locked:
@@ -451,7 +533,7 @@ class Amp(Gtk.Application):
         if self.native_media:self.native_media.changed()
         if self.studio:self.studio.update()
     def save(self):
-        data={**self.cfg,"queue":self.q.items,"visual_mode":self.visual_mode,"studio_preset":self.studio_preset,"studio_autohide":self.studio_autohide,"lock_visual_enabled":self.lock_visual_enabled,"show_quick_settings_player":self.show_quick_settings_player,"extended_volume_enabled":self.extended_volume_enabled,"extended_volume":self.extended_volume,"max_media_volume":self.max_media_volume,"keep_awake_playing":self.keep_awake,"volume":self.volume,"shuffle":self.q.shuffle,"repeat":self.q.repeat,"balance":self.balance.get_value(),"eq_on":self.eq_on.get_active(),"preamp":self.eqsliders[0].get_value(),"gains":[s.get_value() for s in self.eqsliders[1:]]}
+        data={**self.cfg,"queue":self.q.items,"visual_mode":self.visual_mode,"studio_preset":self.studio_preset,"studio_autohide":self.studio_autohide,"lock_visual_enabled":self.lock_visual_enabled,"show_quick_settings_player":self.show_quick_settings_player,"extended_volume_enabled":self.extended_volume_enabled,"extended_volume":self.extended_volume,"max_media_volume":self.max_media_volume,"media_volume_percent":int(self.media_volume.requested()),"keep_awake_playing":self.keep_awake,"volume":self.volume,"shuffle":self.q.shuffle,"repeat":self.q.repeat,"balance":self.balance.get_value(),"eq_on":self.eq_on.get_active(),"preamp":self.eqsliders[0].get_value(),"gains":[s.get_value() for s in self.eqsliders[1:]]}
         try: atomic_write(HOME/"state.json",json.dumps(data,ensure_ascii=False))
         except OSError as e:self.notice(str(e))
     def refresh(self):
@@ -484,6 +566,7 @@ class Amp(Gtk.Application):
         self.loaded=True;self.generation+=1;self.visual_state.reset();self.studio_state.reset();self.title=label(u);self.artist=self.album="";self.duration=0
         self.song.set_text(self.title);self.info.set_text("LOCAL AUDIO • LOADING");self.refresh();self.engine.load(u);self.visibility();self.changed()
     def play(self):
+        if self.engine and self.headphones_plugged():self.headphones_guard_armed=True
         if not self.engine:return
         if self.interruption.active:self.notice("Playback unavailable during call");return
         if self.loaded:
@@ -528,7 +611,8 @@ class Amp(Gtk.Application):
             self.refresh();self.changed()
         return True
     def event(self,kind,value):
-        if kind=="error":self.stop();self.notice("Playback error: "+value)
+        self._record_run="%s:%s"%(kind,value)
+        if kind=="error":self._last_error=str(value);self.stop();self.notice("Playback error: "+value)
         elif kind=="eos":
             if not self.interruption.active:self.next(True)
         elif kind=="state":
@@ -555,16 +639,161 @@ class Amp(Gtk.Application):
             self.info.set_text(str(value.get("audio-codec","AUDIO"))+("  •  "+str(int(value["bitrate"])//1000)+" kbps" if value.get("bitrate") else ""))
             if self.q.current:self.lib.metadata(self.q.current,self.title,self.artist,self.album,int(self.duration))
             self.refresh();self.changed()
+    # ---- authoritative media volume (0-200%), APP-AMP-MULTIMEDIA-05 ----
+    def _apply_volume_range(self):
+        if not hasattr(self,"vol"):return
+        ceiling=200 if self.media_volume.authorized() else 100
+        self.vol.set_range(0,ceiling)
+        self.vol.set_value(min(self.media_volume.requested(),ceiling))
+
+    def _sync_consent_cfg(self,snap):
+        self.extended_volume_enabled=bool(snap.get("extended_volume_authorized",False))
+        self.max_media_volume=int(snap.get("max_media_volume",100))
+        self.extended_volume=max(0.0,self.media_volume.effective()/100.0-1.0)
+
+    def _apply_volume_snapshot(self,snap):
+        """Reconcile UI + audio from one shared snapshot (any surface)."""
+        if not snap:return
+        self._sync_consent_cfg(snap)
+        self.volume=self.media_volume.effective()/100.0
+        if self.engine:self.engine.logical_volume(self.media_volume.effective())
+        if hasattr(self,"vol"):
+            ceiling=200 if snap.get("extended_volume_authorized") else 100
+            if self.vol.get_adjustment().get_upper()!=ceiling:self.vol.set_range(0,ceiling)
+            target=min(int(snap.get("volume_percent",0)),ceiling)
+            if abs(self.vol.get_value()-target)>0.5:
+                self.vol.handler_block_by_func(self.change_volume); self.vol.set_value(target); self.vol.handler_unblock_by_func(self.change_volume)
+            if hasattr(self,"_vol_label"):
+                eff=int(snap.get("effective_percent",0))
+                self._vol_label.set_text(("%d%%"%eff)+("  BOOST" if eff>100 else ""))
+
+    def media_volume_snapshot(self):
+        return self.media_volume.snapshot()
+
+    def set_system_volume(self,percent):
+        """Absolute volume request from any external surface (MPRIS/bridge)."""
+        snap=self.media_volume.set_requested(percent)
+        out=self.media_volume.snapshot()
+        self._apply_volume_snapshot(out)
+        if out.get("consent_required") and not self._consent_prompted:
+            self.offer_consent()
+        if self.mpris:self.mpris.changed()
+        self.changed(); return out
+
+    def media_volume_request(self,percent):
+        return self.set_system_volume(percent)
+
+    def media_volume_step(self,direction):
+        return self.set_system_volume(self.clamp_step(direction))
+
+    def clamp_step(self,direction,step=5):
+        cur=self.media_volume.requested()
+        nxt=cur+(step if direction>=0 else -step)
+        return max(0,min(200,nxt))
+
+    def headphones_plugged(self):
+        """Current 3.5 mm analogue state (madera-extcon), None when unknown."""
+        try:
+            for node in Path("/sys/class/extcon").glob("*"):
+                if (node/"name").read_text().strip()!="madera-extcon":continue
+                hp=None
+                for line in (node/"state").read_text().splitlines():
+                    if line.startswith("HEADPHONE="):hp=line.split("=",1)[1].strip()=="1"
+                return hp
+        except OSError:pass
+        return None
+
+    def route_guard(self):
+        """Route-aware safety: if boosted media was playing through the 3.5 mm
+        jack and the headphones are removed, pause and restore a safe level
+        before the output can move to the loudspeaker."""
+        if not self.headphones_guard_armed:return True
+        hp=self.headphones_plugged()
+        if hp is False:
+            self.headphones_guard_armed=False
+            boosted=self.media_volume.effective()>100
+            was_playing=self.wants_play or self.status=="Playing"
+            if was_playing:
+                self.pause()
+                self.notice("Headphones disconnected; playback paused and volume made safe")
+            if boosted:
+                self.media_volume.set_requested(100)
+                self._apply_volume_snapshot(self.media_volume.snapshot())
+                self.changed()
+            return False
+        if hp is True:self.headphones_guard_armed=True
+        return True
+
+    def poll_system_volume(self):
+        """Pull changes made by the volume keys / other surfaces (event-ish
+        small poll; never on an animation frame)."""
+        try:
+            if not self.route_guard():return True
+            snap=self.media_volume.snapshot()
+        except Exception:return True
+        if snap.get("volume_percent")!=self._system_volume or snap.get("extended_volume_authorized")!=self.extended_volume_enabled:
+            self._system_volume=snap.get("volume_percent")
+            self._apply_volume_snapshot(snap)
+            if self.mpris:self.mpris.changed()
+            self.changed()
+        return True
+
     def change_volume(self,w):
-        self.volume=float(w.get_value())
-        if self.volume>1.0 and not self.extended_volume_enabled:
-            self.volume=1.0
-            try: w.set_value(1.0)
-            except Exception: pass
-            self.notice("Extended volume not enabled")
-        self.extended_volume=max(0.0,self.volume-1.0) if self.volume>1.0 else 0.0
-        if self.engine:self.engine.volume(self.volume)
+        requested=int(round(w.get_value()))
+        snap=self.media_volume.set_requested(requested)
+        out=self.media_volume.snapshot()
+        if out.get("consent_required") and not self._consent_prompted:
+            self.offer_consent()
+        self._apply_volume_snapshot(out)
+        self._system_volume=out.get("volume_percent")
         self.changed()
+
+    def offer_consent(self,on_failure=None):
+        """One-time extended-volume consent.  Never expands the range without
+        an explicit Enable tap; Cancel leaves everything at <=100%."""
+        if self.media_volume.authorized():
+            if on_failure:on_failure(True)
+            return
+        if self._consent_prompted:return
+        self._consent_prompted=True
+        d=Gtk.Window(title="Enable extended volume?",transient_for=self.win,modal=True); d.set_default_size(330,260)
+        b=box(True,10); b.set_margin_top(14); b.set_margin_bottom(14); b.set_margin_start(16); b.set_margin_end(16); d.set_child(b)
+        b.append(text("Enable extended volume?","heading"))
+        body=text("Extended volume allows media playback above 100%, up to 200%.\n\n"
+                  "Higher volume may cause hearing damage or distortion and may not "
+                  "increase loudness if the headphone amplifier has reached its physical "
+                  "limits.\n\nNuxel uses clipping protection to reduce digital distortion.","")
+        body.set_wrap(True); body.set_xalign(0); b.append(body)
+        row=box(True,6)
+        def finish(enable):
+            self._consent_prompted=False
+            if enable:
+                ok=self.media_volume.authorize()
+                snap=self.media_volume.snapshot()
+                if ok:
+                    # + one normal step, never an instant jump to 200%.
+                    self.media_volume.set_requested(self.clamp_step(1))
+                    snap=self.media_volume.snapshot()
+                self._apply_volume_snapshot(snap); self._system_volume=snap.get("volume_percent")
+                self.save(); self.changed()
+                if on_failure:on_failure(bool(ok))
+            else:
+                snap=self.media_volume.snapshot()
+                self._system_volume=snap.get("volume_percent")
+                self._apply_volume_snapshot(snap); self.changed()
+                if on_failure:on_failure(False)
+            d.destroy()
+        row.append(button("Cancel",lambda:finish(False)))
+        row.append(button("Enable volume boost",lambda:finish(True)))
+        b.append(row); b.append(button("Not now",lambda:finish(False)))
+        d.connect("close-request",lambda *_: (finish(False),False)[1])
+        d.present()
+
+    def revoke_consent(self):
+        self.media_volume.revoke()
+        snap=self.media_volume.snapshot()
+        self._apply_volume_snapshot(snap); self._system_volume=snap.get("volume_percent")
+        self.save(); self.changed(); self.notice("Extended volume revoked; clamped to 100%")
     def change_shuffle(self,w):self.q.shuffle=w.get_active();self.changed()
     def set_repeat(self,v):self.q.repeat=v;self.rep.set_label({"None":"REPEAT","Track":"REP 1","Playlist":"REP ALL"}[v]);self.changed()
     def cycle_repeat(self):

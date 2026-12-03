@@ -1,18 +1,15 @@
 # Rollback
 
-## Nuxel Amp
-- `dnf downgrade nuxel-amp` (0.2.9 -> 0.2.8) or `dnf install ./nuxel-amp-0.2.8-1.fc43.noarch.rpm`.
+The feature deploy backs up every replaced file:
+`/var/backups/nuxel/amp-multimedia-<UTC-stamp>/` (path recorded in
+`/run/nuxel-amp-backup-dir`).
 
-## Shell/bridge/sound (this userspace delta)
-- The live deploy keeps timestamped rollback copies under
-  `/var/lib/nuxel/live-deploy/rollback-*`.  Restore the prior tree with the
-  existing `scripts/rollback-restore-nuxel.sh` / `nuxel-live-install.py --rollback`.
-- Key files to restore manually if needed:
-  `/usr/share/nuxel/pwa/nuxel-home/js/{amp-lockscreen.js,qs-media.js,lock...}`,
-  `/usr/lib/nuxel/nuxel-bridge/{api.py,lock_controls.py}`,
-  `/usr/lib/nuxel/nuxel_volume_policy.py`.
+```
+tools/apps/nuxel-amp-multimedia/deploy-feature.sh --rollback=<stamp> root@10.11.12.99
+```
+restores the files, restarts `nuxel-bridge nuxel-http-bridge
+nuxel-button-manager` and restarts the OSD.
 
-## Consent state
-- Delete `/var/lib/nuxel/audio/volume-consent.json` to reset to unauthorized.
-
-## No kernel/boot/DTB partition changes were made.
+RPM rollback: `rpm -U nuxel-amp-0.2.9-1.fc43.noarch.rpm` (previous package kept
+in the repo root). Media volume state is plain JSON and can be deleted to revert
+to the safe 80%/100% defaults.

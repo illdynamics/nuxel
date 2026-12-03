@@ -1,9 +1,13 @@
+import json
+import os
 from gi.repository import Gio, GLib
 ROOT="org.mpris.MediaPlayer2"
 PLAYER=ROOT+".Player"
 PATH="/org/mpris/MediaPlayer2"
 VISUAL="org.nuxel.Amp.Visualizer1"
 MEDIA="org.nuxel.Amp.Media1"
+VOLUME="org.nuxel.Amp.Volume1"
+HOOKS="org.nuxel.Amp.Hooks1"
 XML="""<node>
 <interface name="org.mpris.MediaPlayer2">
 <method name="Raise"/><method name="Quit"/>
@@ -32,8 +36,33 @@ XML="""<node>
 <property name="ShowQuickSettingsPlayer" type="b" access="read"/>
 <property name="ExtendedVolumeEnabled" type="b" access="read"/>
 <property name="ExtendedVolume" type="d" access="read"/>
+</interface><interface name="org.nuxel.Amp.Volume1">
+<method name="Step"><arg type="i" direction="in"/><arg type="a{sv}" direction="out"/></method>
+<method name="Request"><arg type="d" direction="in"/><arg type="a{sv}" direction="out"/></method>
+<property name="VolumePercent" type="i" access="read"/>
+<property name="EffectivePercent" type="i" access="read"/>
+<property name="ExtendedVolumeAuthorized" type="b" access="read"/>
+<property name="ConsentRequired" type="b" access="read"/>
+<property name="MaxMediaVolume" type="i" access="read"/>
+</interface><interface name="org.nuxel.Amp.Hooks1">
+<method name="PlayFile"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+<method name="ShowVisualizations"><arg type="b" direction="out"/></method>
+<property name="PlayerPid" type="i" access="read"/>
+<property name="HeadphonesPlugged" type="b" access="read"/>
+<property name="LockVisualizationEnabled" type="b" access="read"/>
+<property name="LockVisualizationActive" type="b" access="read"/>
+<property name="GainBudget" type="s" access="read"/>
+<property name="PlaybackInfo" type="s" access="read"/>
+<property name="RecordState" type="s" access="read"/>
 </interface></node>"""
 V=GLib.Variant
+def _vt(v):
+    if isinstance(v,bool):return "b"
+    if isinstance(v,int):return "i"
+    if isinstance(v,float):return "d"
+    return "s"
+
+
 class Mpris:
     def __init__(self,a):
         self.a=a; self.bus=None; self.ids=[]; self.owned=False; self.last={}; self.closed=False
@@ -49,7 +78,7 @@ class Mpris:
             self.ids.append(bus.register_object(PATH,iface,self.method,self.get,self.set))
     def name_acquired(self,bus,name):
         if self.closed:return
-        self.owned=True;self.last={};self.last_media={};self.changed()
+        self.owned=True;self.last={};self.last_media={};self.last_vol={};self.changed()
     def name_lost(self,bus,name):
         self.owned=False;self.last={}
     def close(self):
@@ -61,11 +90,30 @@ class Mpris:
         return PATH+"/track/t"+str(self.a.generation) if self.a.q.current else PATH+"/TrackList/NoTrack"
     def props(self,iface):
         a=self.a; q=a.q
+        if iface==HOOKS:
+            try: budget=json.dumps(a.engine.gains(),sort_keys=True) if a.engine else "{}"
+            except Exception: budget="{}"
+            return {k:V(t,v) for k,t,v in [
+                ("PlayerPid","i",int(os.getpid())),
+                ("HeadphonesPlugged","b",bool(a.headphones_plugged())),
+                ("LockVisualizationEnabled","b",bool(getattr(a,"lock_visual_enabled",False))),
+                ("LockVisualizationActive","b",bool(a.lock_visual.active(a.lock_visual_enabled,a.status=="Playing" and a.wants_play))),
+                ("GainBudget","s",budget),
+                ("PlaybackInfo","s",json.dumps(a.playback_info(),sort_keys=True)),
+                ("RecordState","s",json.dumps({"run":getattr(a,"_record_run",""),"inst":getattr(a,"_record_inst","")},sort_keys=True))]}
         if iface==MEDIA:
             return {k:V(t,v) for k,t,v in [
                 ("ShowQuickSettingsPlayer","b",bool(getattr(a,"show_quick_settings_player",True))),
                 ("ExtendedVolumeEnabled","b",bool(getattr(a,"extended_volume_enabled",False))),
                 ("ExtendedVolume","d",float(getattr(a,"extended_volume",0.0)))]}
+        if iface==VOLUME:
+            snap=a.media_volume_snapshot() if hasattr(a,"media_volume_snapshot") else {}
+            return {k:V(t,v) for k,t,v in [
+                ("VolumePercent","i",int(snap.get("volume_percent",80))),
+                ("EffectivePercent","i",int(snap.get("effective_percent",80))),
+                ("ExtendedVolumeAuthorized","b",bool(snap.get("extended_volume_authorized",False))),
+                ("ConsentRequired","b",bool(snap.get("consent_required",False))),
+                ("MaxMediaVolume","i",int(snap.get("max_media_volume",100)))]}
         if iface==ROOT:
             return {k:V(t,v) for k,t,v in [
                 ("CanQuit","b",True),("CanRaise","b",True),("HasTrackList","b",False),
@@ -74,6 +122,8 @@ class Mpris:
         meta={"mpris:trackid":V("o",self.trackid())}
         if q.current:
             meta.update({"xesam:title":V("s",a.title),"xesam:artist":V("as",[a.artist] if a.artist else []),"xesam:album":V("s",a.album),"xesam:url":V("s",q.current),"mpris:length":V("x",int(a.duration*1e6))})
+            art=(a.artwork_uri() if callable(getattr(a,"artwork_uri",None)) else None)
+            if art: meta["mpris:artUrl"]=V("s",str(art))
         return {k:V(t,v) for k,t,v in [
             ("PlaybackStatus","s",a.status),("LoopStatus","s",q.repeat),("Rate","d",1.0),("Shuffle","b",q.shuffle),
             ("Metadata","a{sv}",meta),("Volume","d",a.volume),("Position","x",int(a.engine.timing()[0]*1e6) if a.status!="Stopped" and a.engine else 0),
@@ -94,6 +144,22 @@ class Mpris:
         try:
             if i==VISUAL and n=="GetFrame":
                 inv.return_value(V("(bsayay)",a.lock_frame()));return
+            if i==HOOKS and n=="PlayFile":
+                # Local audio only; the file must exist and be a regular file.
+                from .model import local_path
+                p=local_path(str(args[0])) if args else None
+                if not p or not p.is_file(): inv.return_value(V("(b)",(False,)));return
+                a.add_paths([str(args[0])],True); inv.return_value(V("(b)",(True,)));return
+            if i==HOOKS and n=="ShowVisualizations":
+                a.lock_visual_enabled=True; a.save(); a.visibility(); a.changed()
+                inv.return_value(V("(b)",(True,)));return
+            if i==VOLUME and n in ("Step","Request"):
+                if n=="Step":
+                    snap=a.media_volume_step(int(args[0]) if args else 1)
+                else:
+                    snap=a.media_volume_request(float(args[0]) if args else 0.0)
+                out={k:V(_vt(v),v) for k,v in snap.items() if not isinstance(v,(dict,list))}
+                inv.return_value(V("(a{sv})",(out,)));return
             if i==ROOT:
                 if n=="Raise": a.activate()
                 elif n=="Quit": a.quit()
@@ -119,5 +185,12 @@ class Mpris:
             mdelta={k:v for k,v in m.items() if k not in getattr(self,"last_media",{}) or not v.equal(getattr(self,"last_media",{})[k])}
             self.last_media=m
             if mdelta:self.bus.emit_signal(None,PATH,"org.freedesktop.DBus.Properties","PropertiesChanged",V("(sa{sv}as)",(MEDIA,mdelta,[])))
+        if self.bus and self.owned:
+            try:
+                v=self.props(VOLUME)
+                vd={k:x for k,x in v.items() if k not in getattr(self,"last_vol",{}) or not x.equal(getattr(self,"last_vol",{})[k])}
+                self.last_vol=v
+                if vd:self.bus.emit_signal(None,PATH,"org.freedesktop.DBus.Properties","PropertiesChanged",V("(sa{sv}as)",(VOLUME,vd,[])))
+            except Exception: pass
     def seeked(self,seconds):
         if self.bus and self.owned: self.bus.emit_signal(None,PATH,PLAYER,"Seeked",V("(x)",(int(seconds*1e6),)))
