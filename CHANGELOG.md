@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — PERF-01 (partial; not merge-ready)
+
+- Isolate browser system navigation from handset rendering; remove native readiness fallback polling and version changed Home assets.
+- Add atomic supervisor and native renderer lifetime ownership locks and graceful direct-child shutdown.
+- Native topbar parity, complete startup/deployment consolidation, target compilation and device acceptance remain pending.
+
 ## 2026-12-02 — v0.9.8-beta: known-good checkpoint (jack audio, hotspot, Amp 0.2.7, telephony reconcile)
 
 - **Stable checkpoint restored to `main`.** `restore/known-good-20261202` (a

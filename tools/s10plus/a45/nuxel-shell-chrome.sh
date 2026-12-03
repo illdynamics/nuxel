@@ -21,10 +21,13 @@ mkdir -p "$RUNTIME" 2>/dev/null || true
 # Workers close descriptor 9 before launching anything so that an exited
 # supervisor cannot leave the lock held by a renderer or a sleep process.
 exec 9>"$RUNTIME/shell-chrome.lock" || exit 1
-if ! flock -n 9; then
-  echo "shell-chrome: another supervisor owns the lock" >&2
-  exit 0
-fi
+flock -n -E 75 9
+lock_rc=$?
+case "$lock_rc" in
+  0) ;;
+  75) echo "shell-chrome: another supervisor owns the lock" >&2; exit 0 ;;
+  *) echo "shell-chrome: ownership lock failed (rc=$lock_rc)" >&2; exit 1 ;;
+esac
 printf '%s\n' "$$" > "$OWNER" || exit 1
 
 log() { echo "$(date -u +%FT%TZ) $*" >> /run/nuxel-shell-chrome.log; }
@@ -179,7 +182,7 @@ start_lock_watch() {
 # state (this supervisor is backgrounded right after that step), so its first
 # ticks read a missing file and refuse to map.  Publish it here too, bounded and
 # idempotent: the provider decides the value from the stored credential mode.
-/usr/lib/nuxel/nuxel-security-state-rpc 40 >>/run/nuxel-lock-enforcement.log 2>&1 \
+/usr/lib/nuxel/nuxel-security-state-rpc 40 >>/run/nuxel-lock-enforcement.log 2>&1 9>&- \
   || log "security boot state not published yet (provider warming); dock stays fail-closed"
 
 start_topbar 9>&- & topbar_pid=$!

@@ -1,0 +1,3 @@
+# Physical verification — NOT_RUN
+
+Do not deploy the partial branch as a completed mission. Before deployment, complete native topbar appearance/indicator/QS parity and lifecycle/packaging changes, run full tests, and establish coherent backup/rollback. Capture Home, Phone, Messages, Contacts, Quick Settings and lockscreen baseline screenshots, then compare the same states after candidate install. Check Wi-Fi, LTE, hotspot, tethering, SMS, calls and audio routes. Verify 100 app transitions, 20 authenticated lock/unlock cycles, renderer crash and duplicate start, approved normal reboot (unexpected TWRP is failure), and resource measurements. No lock-state fabrication, user data deletion or partition writes.
