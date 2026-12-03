@@ -2,14 +2,18 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.14-beta** — PERF-04 removes the permission-daemon reverse
-ordering cycle. `nuxel-permd.service` no longer declares
-`After=nuxel-bridge.service`, breaking the portal → bridge → permd → portal
-cycle that made systemd drop `nuxel-portal.service/start` at every boot. The
-portal now starts from its boot transaction; permission/consent endpoints remain
-fail-closed. See
-[`docs/performance/04-systemd-dep-graph/FINAL_REPORT.md`](docs/performance/04-systemd-dep-graph/FINAL_REPORT.md)
-and [`docs/releases/v0.9.14-beta.md`](docs/releases/v0.9.14-beta.md).
+**v0.9.15-beta** — PERF-05 bounds the initial SIM-readiness status-sweep
+delay. During the first 60 s of a fresh radio daemon started with write
+permission and an already-authorized armed mobile-data session, at most three
+completed sweep-wrap delays are shortened from 60 s to 5 s while the SIM is not
+yet genuinely ready. The existing query order, write gates, failure backoff and
+mobile-stop/idle-or-unready guards are preserved; the fast budget disarms
+permanently on genuine SIM readiness, disable or expiry. No systemd/kernel/
+firmware/APN/firewall/GUI change. On this hardware the measured difference is
+nil (SIM readiness and the ABOX keepawake critical path outpace the conditional
+fast path). See
+[`docs/performance/05-earlier-mobile-networking/FINAL_REPORT.md`](docs/performance/05-earlier-mobile-networking/FINAL_REPORT.md)
+and [`docs/releases/v0.9.15-beta.md`](docs/releases/v0.9.15-beta.md).
 
 **v0.9.5-beta** — SMS final acceptance. Messages shows every stored logical SMS
 (conversations, per-thread history, All messages), with add-only SIM import/sync
