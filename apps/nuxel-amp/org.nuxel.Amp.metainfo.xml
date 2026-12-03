@@ -10,7 +10,7 @@
   <provides><binary>nuxel-amp</binary></provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.9.9-beta" date="2026-12-03"><description><p>APP-AMP-MULTIMEDIA-05: live audio-reactive lockscreen visualizations, canonical 0-200% media volume with one-time consent and a stereo-linked look-ahead limiter, and a persistent, non-dismissible Quick Settings media card with a permanent enable/disable preference.</p></description></release>
+    <release version="0.2.7" date="2026-12-02"><description><p>Native desktop media control bridges and multiplatform build and release workflows.</p></description></release>
     <release version="0.2.6" date="2026-12-02"><description><p>Desktop portability groundwork for Windows and macOS, with shared GTK4 and GStreamer core.</p></description></release>
     <release version="0.2.5" date="2026-12-02"><description><p>Six additional fullscreen audio-reactive presets, bringing Visualizer Studio to fourteen, with updated optional lock-screen rendering.</p></description></release>
     <release version="0.2.4" date="2026-12-02"><description><p>Fullscreen Visualizer with eight PCM and FFT presets, auto-hiding transport, and optional lock-screen visualizations.</p></description></release>

@@ -229,15 +229,6 @@ def targets_for(source: str):
             return [("/usr/lib/nuxel/nuxel_audio_outputs.py", 0o644)]
         if source == "services/nuxel-sound/nuxel_analogue_audio.py":
             return [("/usr/lib/nuxel/nuxel_analogue_audio.py", 0o644)]
-        if source == "services/nuxel-sound/nuxel_volume_policy.py":
-            return [("/usr/lib/nuxel/nuxel_volume_policy.py", 0o644)]
-        if source == "services/nuxel-sound/nuxel_media_volume.py":
-            # Canonical 0-200%% authority.  Three import sites: the package dir
-            # next to nuxel-soundd, the bridge dir (lock_controls imports
-            # `nuxel_media_volume`), and the CLI's /usr/lib/nuxel/nuxel-sound.
-            return [("/usr/libexec/nuxel/nuxel_media_volume.py", 0o644),
-                    ("/usr/lib/nuxel/nuxel-sound/nuxel_media_volume.py", 0o644),
-                    ("/usr/lib/nuxel/nuxel-bridge/nuxel_media_volume.py", 0o644)]
         if source == "services/nuxel-sound/nuxel-soundctl":
             return [("/usr/bin/nuxel-audio-ctl", 0o755)]
         if name.endswith(".py"):
@@ -351,16 +342,6 @@ def targets_for(source: str):
         return [("/usr/local/bin/nuxel-camera-diag.sh", 0o755)]
     if source == "tools/s10plus/a33/nuxel-sound-cue.py":
         return [("/usr/libexec/nuxel/nuxel-sound-cue", 0o755)]
-    if source == "tools/apps/nuxel-amp-multimedia/nuxel-media-volume":
-        return [("/usr/bin/nuxel-media-volume", 0o755)]
-    # C sources for on-device rebuilds stay with the live provenance; the
-    # binaries are built and installed by the feature deploy script.
-    if source in ("tools/s10plus/a45/nuxel-button-manager.c",
-                  "tools/s10plus/a45/nuxel-osd.c",
-                  "tools/s10plus/a34/nuxel-button-fsm.h"):
-        return [("/root/nuxel-feature-src/" + os.path.basename(source), 0o644)]
-    if source.startswith("assets/nuxel-amp-icons/"):
-        return [("/usr/share/nuxel/" + source, 0o644)]
     if source == "tools/s10plus/a33/doom-engines/nuxel-doom-engine":
         return [("/usr/lib/nuxel/nuxel-doom-engine", 0o755)]
     return []

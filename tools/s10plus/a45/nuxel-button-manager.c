@@ -58,8 +58,6 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/wait.h>
-#include <sys/socket.h>
-#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -80,11 +78,6 @@
  * file can never be created, and the old value made every write fail. */
 #define GATE_STATE_DIR "/var/lib/nuxel/reboot"
 #define AUDIO_JSON   "/etc/nuxel/audio/audio.json"
-/* APP-AMP-MULTIMEDIA-05: canonical media-volume CLI (0-200%, consent state). */
-#define MEDIA_VOLUME_BIN "/usr/bin/nuxel-media-volume"
-#define MEDIA_VOLUME_ALT "/usr/lib/nuxel/nuxel-sound/nuxel_media_volume.py"
-#define CONSENT_OSD_FILE "/usr/share/nuxel/runtime/osd-consent.json"
-#define CONSENT_CMD_FILE "/run/nuxel/nuxel-volume-consent.cmd"
 #define BRINGUP_FLAG "/var/lib/nuxel/audio/bringup-incomplete"
 #define CTRL_FIFO    "/run/nuxel-buttons.cmd"
 #define WLFB_FIFO    "/run/nuxel-wl-fb.cmd"
@@ -381,201 +374,6 @@ static void osd_publish(const char *kind, const char *text, int value, int level
   rename(tmp, OSD_FILE);
 }
 
-/* Extended-volume OSD: normal range cyan, boosted region amber, BOOST label.
- * The launcher/native OSD present `value` against `max` (the authorised ceiling
- * while that is 100%, the full 0-200% scale once boost is authorised) and light
- * the amber region from .boost_threshold upward. */
-static void osd_publish_volume(int value, int max, int boost_threshold, const char *text) {
-  mkdir(OSD_DIR, 0755);
-  char tmp[256];
-  snprintf(tmp, sizeof tmp, "%s.tmp", OSD_FILE);
-  FILE *f = fopen(tmp, "w");
-  if (!f) return;
-  fprintf(f, "{\"schema_version\":1,\"kind\":\"volume\",\"text\":\"%s\",\"value\":%d,\"max\":%d,"
-             "\"boost_threshold\":%d,\"ts\":%ld}\n",
-          text, value, max, boost_threshold, (long)time(NULL));
-  fclose(f);
-  rename(tmp, OSD_FILE);
-}
-
-/* ---- canonical media volume (0-200%) ---- */
-static int media_volume_cmd(const char *fmt, ...) {
-  char cmd[512];
-  va_list ap; va_start(ap, fmt); vsnprintf(cmd, sizeof cmd, fmt, ap); va_end(ap);
-  char full[640];
-  const char *bin = access(MEDIA_VOLUME_BIN, X_OK) == 0 ?
-      MEDIA_VOLUME_BIN : NULL;
-  if (bin)
-    snprintf(full, sizeof full, "%s %s", bin, cmd);
-  else if (access(MEDIA_VOLUME_ALT, R_OK) == 0)
-    snprintf(full, sizeof full, "/usr/bin/python3 %s %s", MEDIA_VOLUME_ALT, cmd);
-  else
-    return 0;
-  FILE *f = popen(full, "r");
-  if (!f) return 0;
-  static char line[2048];
-  line[0] = 0;
-  if (!fgets(line, sizeof line, f)) { pclose(f); return 0; }
-  pclose(f);
-  return 1;
-}
-
-/* Minimal, bounded JSON scanner for the flat snapshot the CLI returns. */
-static int json_int_field(const char *s, const char *key, int dflt) {
-  if (!s) return dflt;
-  char pat[64];
-  snprintf(pat, sizeof pat, "\"%s\"", key);
-  const char *p = strstr(s, pat);
-  if (!p) return dflt;
-  p += strlen(pat);
-  while (*p && (*p == ' ' || *p == ':')) p++;
-  if (!*p) return dflt;
-  return atoi(p);
-}
-static int json_bool_field(const char *s, const char *key, int dflt) {
-  if (!s) return dflt;
-  char pat[64];
-  snprintf(pat, sizeof pat, "\"%s\"", key);
-  const char *p = strstr(s, pat);
-  if (!p) return dflt;
-  p += strlen(pat);
-  while (*p && (*p == ' ' || *p == ':')) p++;
-  if (!strncmp(p, "true", 4)) return 1;
-  if (!strncmp(p, "false", 5)) return 0;
-  return dflt;
-}
-
-static void consent_cmd_write(const char *cmd) {
-  int fd = open(CONSENT_CMD_FILE, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-  if (fd < 0) return;
-  dprintf(fd, "%s\n", cmd);
-  close(fd);
-}
-
-static void consent_osd_show(void) {
-  mkdir(OSD_DIR, 0755);
-  char tmp[256];
-  snprintf(tmp, sizeof tmp, "%s.tmp", CONSENT_OSD_FILE);
-  FILE *f = fopen(tmp, "w");
-  if (!f) return;
-  fprintf(f, "{\"schema_version\":1,\"kind\":\"volume-consent\",\"ts\":%ld,"
-             "\"title\":\"Enable extended volume?\","
-             "\"body\":\"Extended volume allows media playback above 100%%, up to 200%%. "
-             "Higher volume may cause hearing damage or distortion and may not increase loudness "
-             "if the headphone amplifier has reached its physical limits. Nuxel uses clipping "
-             "protection to reduce digital distortion.\","
-             "\"cancel\":\"Cancel\",\"enable\":\"Enable volume boost\","
-             "\"locked_hint\":\"Unlock first to grant a permanent volume permission.\"}\n",
-          (long)time(NULL));
-  fclose(f);
-  rename(tmp, CONSENT_OSD_FILE);
-  consent_cmd_write("show");
-}
-
-static void consent_osd_hide(void) {
-  unlink(CONSENT_OSD_FILE);
-  consent_cmd_write("hide");
-}
-
-static void cue_volume_preview(int pct);
-static int vol_step_path = -1;       /* -1 none, 0 ALSA, 1 PipeWire, 2 canonical media */
-static int vol_step_before_media = -1;
-static char media_line[2048];
-
-/* Decide whether extended range is authorised (fresh read; the CLI is the
- * authority, this process only mirrors it). */
-static int media_volume_auth(int *percent, int *maxp, int *consent_required) {
-  if (!media_volume_cmd("get")) return 0;
-  int auth = json_bool_field(media_line, "extended_volume_authorized", 0);
-  if (percent) *percent = json_int_field(media_line, "effective_percent", 100);
-  if (consent_required) *consent_required = json_bool_field(media_line, "consent_required", 0);
-  if (maxp) *maxp = json_int_field(media_line, "max_media_volume", auth ? 200 : 100);
-  return 1;
-}
-
-/* Ask the restricted bridge namespace for the lock state.  This is the only
- * lock input the key manager consumes; it never touches credentials and never
- * unlocks.  If the bridge is unreachable we fail closed (treat as locked) so a
- * locked handset can never mint a permanent volume permission. */
-static int bridge_lock_controls(const char *line_in, char *out, size_t outn) {
-  int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-  if (fd < 0) return 0;
-  struct sockaddr_un a; memset(&a, 0, sizeof a); a.sun_family = AF_UNIX;
-  strncpy(a.sun_path, "/run/nuxel/bridge-rpc.sock", sizeof a.sun_path - 1);
-  if (connect(fd, (struct sockaddr *)&a, sizeof a) != 0) { close(fd); return 0; }
-  struct timeval tv = { 2, 0 }; setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-  setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
-  if (write(fd, line_in, strlen(line_in)) < 0) { close(fd); return 0; }
-  ssize_t n = read(fd, out, outn - 1);
-  close(fd);
-  if (n <= 0) return 0;
-  out[n] = 0;
-  return 1;
-}
-
-static int screen_locked_now(void) {
-  char reply[2048];
-  if (!bridge_lock_controls("{\"namespace\":\"lock-controls\",\"app_id\":\"org.nuxel.Home\","
-                            "\"verb\":\"status\",\"params\":{}}\n", reply, sizeof reply))
-    return 1;
-  const char *p = strstr(reply, "\"lock\"");
-  if (!p) return 1;
-  p = strchr(p, ':');
-  if (!p) return 1;
-  p++;
-  while (*p == ' ') p++;
-  if (!strncmp(p, "true", 4)) return 1;
-  if (!strncmp(p, "false", 5)) return 0;
-  return 1;
-}
-
-/* ===== canonical 0-200% volume-key state machine =====
- *  <100%  : +step
- *  ==100% : refused at 100% and a consent request is raised; never >100%
- *           before approval.
- *  >100%  : normal +/- steps up to the authorised ceiling (200%).
- *  With consent already granted, >100% keeps working while locked.
- */
-static int media_volume_step(int dir) {
-  int before = 100, maxp = 100, need = 0;
-  if (!media_volume_auth(&before, &maxp, &need)) return 0;
-  int auth = maxp > 100;
-  int requested = before + (dir > 0 ? 5 : -5);
-  vol_step_path = 2;
-  vol_step_before_media = before;
-
-  if (dir > 0 && requested > 100 && !auth) {
-    /* First attempt above 100%: keep the effective volume at 100%. */
-    media_volume_cmd("set 100");
-    const char *note = screen_locked_now() ?
-        "Extended volume needs unlock" : "Press again to enable extended volume";
-    osd_publish_volume(100, 100, 101, note);
-    publish("VOLUME_CONSENT_REQUEST before=%d requested=%d locked=%d", before, requested,
-            screen_locked_now());
-    if (screen_locked_now()) {
-      /* A locked handset may adjust existing volume but may NOT mint a new
-       * permanent high-volume permission. */
-      osd_publish_volume(100, 100, 101, note);
-    } else {
-      consent_osd_show();
-    }
-    return 1;
-  }
-  if (requested < 0) requested = 0;
-  if (requested > maxp) requested = maxp;
-  if (!media_volume_cmd("set %d", requested)) return 0;
-  int pct = requested, m2 = maxp, need2 = 0;
-  media_volume_auth(&pct, &m2, &need2);
-  char txt[64];
-  if (pct > 100) snprintf(txt, sizeof txt, "%d%% BOOST", pct);
-  else snprintf(txt, sizeof txt, "%d%%", pct);
-  osd_publish_volume(pct, m2 > 100 ? 200 : 100, 101, txt);
-  publish("VOLUME_STEP_PIPEWIRE dir=%d percent=%d max=%d boost=%d", dir, pct, m2, pct > 100);
-  audit("VOLUME_STEP_MEDIA dir=%d percent=%d max=%d", dir, pct, m2);
-  cue_volume_preview(pct);
-  return 1;
-}
-
 static void osd_menu(int open, int index) {
   if (!open) {
     /* Remove the OSD publication immediately.  Publishing an empty
@@ -737,6 +535,7 @@ static int pwctl_volume_get(int *out_pct) {
 /* Remember what the mixer looked like before the press.  A Power+Volume chord
  * that was recognised after the volume key already fired uses this to undo the
  * plain step, so a combo never changes volume as a side effect. */
+static int vol_step_path = -1;       /* 1 = PipeWire, 0 = ALSA, -1 = none */
 static int vol_step_before_pw = -1;
 static long vol_step_before_alsa = -1;
 
@@ -802,7 +601,6 @@ static void volume_step(int dir) {
    * take 100-150 ms on this phone; waiting for it put the cue well outside the
    * 100 ms target even though the cue itself is a 12-17 ms socket write. */
   cue_volume_preview(100);
-  if (media_volume_step(dir)) return;
   if (pwctl_volume_step(dir)) return;
   if (mixer_open_dev() < 0 || !selem) { osd_volume(); return; }
   long step = nuxel_fsm_volume_step(vol_min, vol_max);   /* same formula as A32 */
@@ -820,19 +618,7 @@ static void volume_step(int dir) {
 
 static void volume_restore(void) {
   /* Silent undo: no OSD and no cue.  The owner never wanted a volume change;
-   * the chord outranks the single-key class.  The canonical media-volume
-   * store is the undo source when the key step used it. */
-  if (vol_step_path == 2 && vol_step_before_media >= 0) {
-    if (media_volume_cmd("set %d", vol_step_before_media)) {
-      int pct = vol_step_before_media, maxp = 100, need = 0;
-      media_volume_auth(&pct, &maxp, &need);
-      osd_publish_volume(pct, maxp > 100 ? 200 : 100, 101, "Volume");
-      audit("VOLUME_RESTORE source=media value=%d reason=power-volume-chord", vol_step_before_media);
-      publish("VOLUME_RESTORE source=media value=%d", vol_step_before_media);
-      vol_step_path = -1;
-      return;
-    }
-  }
+   * the chord outranks the single-key class. */
   if (vol_step_path == 1 && vol_step_before_pw >= 0) {
     int target = vol_step_before_pw;
     if (pwctl_volume_set(target)) {
@@ -1096,36 +882,6 @@ static void perform(const char *action, const char *source) {
   if (!strcmp(action, "volume-up") || !strcmp(action, "volume-up-autorepeat")) { volume_step(+1); return; }
   if (!strcmp(action, "volume-down") || !strcmp(action, "volume-down-autorepeat")) { volume_step(-1); return; }
   if (!strcmp(action, "volume-restore")) { volume_restore(); return; }
-  if (!strcmp(action, "volume-consent-approve")) {
-    /* Only an authenticated owner may grant this: a locked handset is refused
-     * and shown the unlock hint instead of a way to bypass the PIN. */
-    if (screen_locked_now()) {
-      osd_publish_volume(100, 100, 101, "Unlock first to enable extended volume");
-      publish("VOLUME_CONSENT_DENIED reason=locked");
-    } else if (media_volume_cmd("authorize")) {
-      consent_osd_hide();
-      int pct = 100, maxp = 200, need = 0;
-      media_volume_auth(&pct, &maxp, &need);
-      /* Approval unlocks the range and applies exactly one normal step; it
-       * never jumps to 200%. */
-      int next = pct + 5; if (next > maxp) next = maxp;
-      media_volume_cmd("set %d", next);
-      osd_publish_volume(next, 200, 101, "Extended volume enabled");
-      publish("VOLUME_CONSENT_GRANTED next=%d", next);
-      audit("VOLUME_CONSENT_GRANTED next=%d", next);
-    } else {
-      publish("VOLUME_CONSENT_FAILED");
-    }
-    return;
-  }
-  if (!strcmp(action, "volume-consent-cancel")) {
-    consent_osd_hide();
-    int pct = 100, maxp = 100, need = 0;
-    media_volume_auth(&pct, &maxp, &need);
-    osd_publish_volume(pct > 100 ? 100 : pct, maxp > 100 ? 200 : 100, 101, "Extended volume cancelled");
-    publish("VOLUME_CONSENT_CANCELLED volume=%d", pct);
-    return;
-  }
   if (!strcmp(action, "volume-mute")) { volume_mute_toggle(); return; }
   if (!strcmp(action, "sound-mode-cycle")) { sound_mode_cycle(); return; }
   if (!strcmp(action, "flashlight")) { flashlight_request(); return; }

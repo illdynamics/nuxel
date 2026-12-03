@@ -26,7 +26,6 @@
       this.columns = clampInt(options.columns, 3, 6, 4);
       this.rows = clampInt(options.rows, 4, 7, 5);
       this.desktopCount = clampInt(options.desktopCount, 1, MAX_DESKTOPS, 2);
-      this.currentDesktop = clampInt(options.currentDesktop, 0, MAX_DESKTOPS - 1, 0);
       this.migration = {};
       this.widgetsEnabled = !saved || saved.widgets_enabled !== false;
       this.entities = this._migrate(saved, options);
@@ -242,27 +241,6 @@
         return e.type !== 'app' || (wanted.has(String(e.ref)) && !hidden.has(String(e.ref)));
       });
       var self = this;
-      // APP-AMP-099: an app whose only shortcut ended up on a desktop other
-      // than the current one looked "missing" after a legacy migration (Amp
-      // was on page 2 while Home opened page 1).  Keep the owner's layout, but
-      // make sure the CURRENT desktop shows a reachable shortcut by moving one
-      // existing app into a free slot on it.
-      var current = clampInt(this.currentDesktop, 0, this.desktopCount - 1, 0);
-      // A saved desktop count smaller than the grid needs must not push an app
-      // off the visible desktops either.
-      appIds.forEach(function (appId) {
-        var e = self.entity(appId);
-        if (e && e.type === 'app' && e.desktop >= self.desktopCount) {
-          var free = self.findFree(self.desktopCount - 1, 1, 1, e.id);
-          if (free) { e.desktop = self.desktopCount - 1; e.x = free.x; e.y = free.y; }
-        }
-      });
-      var here = this.entities.filter(function (e) { return e.type === 'app' && e.desktop === current; }).length;
-      if (appIds.length && here === 0 && this.entities.some(function (e) { return e.type === 'app'; })) {
-        var slot = this.findFree(current, 1, 1, null);
-        var victim = this.entities.find(function (e) { return e.type === 'app' && e.desktop !== current; });
-        if (slot && victim) { victim.desktop = current; victim.x = slot.x; victim.y = slot.y; }
-      }
       appIds.forEach(function (appId, index) {
         if (hidden.has(appId)) return;
         var e = self.entity(appId);

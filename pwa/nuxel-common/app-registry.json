@@ -1,6 +1,6 @@
 {
   "schema": "nuxel.app-registry/1",
-  "registry_version": 22,
+  "registry_version": 21,
   "bridge_version": "1",
   "bridge_version_pin": "pwa/nuxel-common/bridge-version.json",
   "url_base": "http://127.0.0.1:8000",
@@ -599,30 +599,6 @@
       "icon_origin": "flatpak"
     },
     {
-      "id": "org.nuxel.Amp",
-      "name": "Nuxel Amp",
-      "icon": "\ud83c\udfa7",
-      "iconAsset": "/assets/nuxel-amp-appicon.png",
-      "color": "#00DFF7",
-      "category": "media",
-      "type": "native",
-      "url": "org.nuxel.Amp://",
-      "native_binary": "/usr/bin/nuxel-amp",
-      "desktop_entry": "shell/config/org.nuxel.Amp.desktop",
-      "description": "Classic cyan native GTK4 music player with Winamp-style visualizations",
-      "capabilities": [
-        "audio:playback",
-        "media:library"
-      ],
-      "bridge_version": "1",
-      "docked": false,
-      "status": "installed",
-      "runtime_state": "GTK4 native; MPRIS + lockscreen visualization + persistent Quick Settings media card",
-      "install_source": "/usr/bin/nuxel-amp",
-      "package": "nuxel-amp",
-      "icon_origin": "gtk"
-    },
-    {
       "id": "org.signal.Signal",
       "name": "Signal",
       "icon": "\ud83d\udcac",
@@ -929,13 +905,11 @@
       "id": "org.nuxel.PenGuru",
       "name": "PenGuru Squad",
       "icon": "\ud83d\udc27",
-      "iconAsset": "/assets/nuxel-penguru-squad.png",
+      "icon_asset": "/assets/nuxel-penguru-squad.png",
       "color": "#236e69",
       "category": "productivity",
       "type": "pwa",
       "url": "/pwa/nuxel-apps/penguru/index.html",
-      "entry": "pwa/nuxel-apps/penguru/index.html",
-      "manifest": "pwa/nuxel-apps/penguru/manifest.json",
       "description": "Local ChatBird, CodeBird and Squad assistants",
       "capabilities": [
         "system:inspect",
@@ -1153,16 +1127,6 @@
       "bridge_enum_equivalent": null,
       "owner_group": "bg-04-media",
       "note": "VLC and the Media PWA play audio through the native PWA host and PipeWire, not through a bridge capability. v0.7.4-beta removed the bogus audio:output declaration from the org.videolan.VLC registry entry; no bridge enum entry is needed."
-    },
-    {
-      "capability": "microphone",
-      "declared_by": [
-        "pwa/nuxel-apps/penguru/manifest.json"
-      ],
-      "status": "not-in-capabilities.py-enum",
-      "bridge_enum_equivalent": null,
-      "owner_group": "bg-04-media",
-      "note": "PenGuru declares a raw 'microphone' capability. The bridge has no microphone/audio-input enum entry (capture is handled by the native PWA host and PipeWire, not by a bridge capability); recorded so the gap is visible instead of implied."
     }
   ],
   "launcher_manifest_notes": [],

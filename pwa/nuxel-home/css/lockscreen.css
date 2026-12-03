@@ -1063,33 +1063,3 @@ body.nuxel-boot-locked #nuxel-power-menu {
 #lockscreen-controls button { min-height:48px; margin:4px; padding:8px 18px;
   border:1px solid #54dce9; border-radius:10px; background:#10333b; color:white; }
 #lockscreen-control-error { display:block; font-size:12px; }
-
-/* Nuxel Amp lockscreen media card (APP-AMP-MULTIMEDIA-05).  Compact, cyan
-   identity, non-interfering with the swipe handle or credential panel. */
-#amp-lock-media { position:relative; z-index:11; margin:14px auto 0; width:min(320px,86%);
-  padding:10px 12px; border-radius:14px; text-align:center;
-  background:rgba(0,18,26,.90); color:#eaf4ff; border:1px solid rgba(84,220,233,.35);
-  box-shadow:0 4px 18px rgba(0,0,0,.45); pointer-events:auto; }
-#amp-lock-media[hidden] { display:none !important; }
-#amp-lock-media .amp-lock-head { display:flex; flex-direction:row; align-items:center; gap:10px; text-align:left; }
-#amp-lock-media .amp-lock-art { flex:0 0 44px; width:44px; height:44px; border-radius:8px;
-  background:linear-gradient(135deg,#02101a,#0a2a3a) center/cover no-repeat;
-  border:1px solid rgba(20,239,255,.25); }
-#amp-lock-media .amp-lock-art:not(.has-art)::after { content:"♪"; display:block; text-align:center; line-height:42px; color:rgba(20,239,255,.7); font-size:20px; }
-#amp-lock-media .amp-lock-titles { display:flex; flex-direction:column; gap:1px; min-width:0; flex:1; }
-#amp-lock-media .amp-lock-sub { font-size:11px; color:#8fb6c6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-#amp-lock-media .amp-lock-badge { flex:0 0 auto; font-size:10px; font-weight:700; padding:1px 6px;
-  border-radius:999px; color:#1a1200; background:#ffc440; }
-#amp-lock-media .amp-lock-progress { height:3px; margin-top:8px; border-radius:2px; background:rgba(20,239,255,.15); overflow:hidden; }
-#amp-lock-media .amp-lock-progress-fill { height:100%; width:0; background:#14efff; transition:width .25s linear; }
-#amp-lock-media .amp-lock-times { display:block; font-size:10px; color:#7fa8b8; margin-top:2px; }
-#amp-lock-media .amp-lock-title { font-size:12px; letter-spacing:.08em; color:#14efff; font-weight:600; }
-#amp-lock-media .amp-lock-track { font-size:14px; opacity:.95; overflow:hidden;
-  text-overflow:ellipsis; white-space:nowrap; }
-#amp-lock-media canvas { display:block; margin:8px auto 2px; width:100%; height:auto; }
-#amp-lock-media .amp-lock-controls { display:flex; justify-content:center; gap:6px; margin-top:6px; }
-#amp-lock-media .amp-lock-controls button { min-height:44px; padding:6px 14px;
-  border:1px solid #54dce9; border-radius:10px; background:#10333b; color:#fff; font-size:15px; }
-#amp-lock-media .amp-lock-controls button:disabled { opacity:.35; }
-#amp-lock-media .amp-lock-controls .amp-lock-mode { font-size:11px; opacity:.9; min-width:64px; }
-#amp-lock-media .amp-lock-controls { flex-wrap:wrap; }
