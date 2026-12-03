@@ -29,6 +29,7 @@
 #include "fmt_tx.h"
 #include "fmt_rx.h"
 #include "data_session.h"
+#include "status_boot_poll.h"
 #include "mbim_tx.h"
 #include "rfs_nv.h"
 #include "efs_nv.h"
@@ -166,6 +167,7 @@ struct radiod_ctx {
     bool service_domain_valid;
     uint64_t status_next_ms;
     unsigned status_query;
+    struct status_boot_poll status_boot;
     uint8_t sim_lock_type, sim_lock_key;
     bool sim_lock_valid;
     char home_plmn[6];
@@ -1449,6 +1451,8 @@ static void dispatch_fmt(uint8_t ch, const struct nuxel_sipc_fmt *f)
         g.sim_lock_type = f->payload[0]; g.sim_lock_key = f->payload[1];
         g.sim_lock_valid = true;
         g.sim_ready_seen = fmt_rx_sim_ready(f->payload, f->payload_len);
+        status_boot_poll_observe(&g.status_boot, now_ms(), g.mobile_enabled,
+                                 g.sim_ready_seen);
         refresh_sim_state();
         if(!g.sim_ready_seen && g.dsc.phase==DS_ACTIVE) {
             g.data_path_armed=false;g.dsc.ip_configured=false;g.ip_received=false;
@@ -4224,6 +4228,8 @@ static int tick_handler(sd_event_source *s, uint64_t usec, void *userdata)
     /* Media pacer now lives on its own 20 ms timer (media_handler); it must not
      * run here too or each 20 ms slot would be processed twice. */
     voice_fixture_tick(now_ms());
+    status_boot_poll_observe(&g.status_boot, now_ms(), g.mobile_enabled,
+                             g.sim_ready_seen);
     /* Read-only status refresh uses the same serialized transport, only while
      * the data transaction is idle/terminal so query replies cannot satisfy a
      * different transaction's registration gate. */
@@ -4247,7 +4253,15 @@ static int tick_handler(sd_event_source *s, uint64_t usec, void *userdata)
         }
         if (built && radiod_write_fmt(&q)) {
             g.status_query = (g.status_query + 1) % 11;
-            g.status_next_ms = now_ms() + (g.status_query ? 1000 : 60000);
+            /* Keep the same query order, TX gates and failure backoff.
+             * During initial mobile restore, a late SIM must not wait an
+             * entire idle minute before the next status sweep. */
+            uint64_t status_now = now_ms();
+            unsigned delay = status_boot_poll_delay(&g.status_boot, status_now,
+                                                     g.status_query);
+            g.status_next_ms = status_now + delay;
+            if (delay == STATUS_BOOT_WRAP_DELAY_MS)
+                diag("startup_sim_recheck_scheduled", NULL);
         } else g.status_next_ms = now_ms() + 5000;
     }
 
@@ -5846,6 +5860,8 @@ int main(int argc, char **argv)
         g.data_path_armed=false;g.dsc.phase=DS_IDLE;
         if(g.write_enabled)mobile_stop_begin(&g.mobile_stop);
     }
+    status_boot_poll_init(&g.status_boot, now_ms(),
+                          g.write_enabled && g.mobile_enabled && g.data_path_armed);
     g.link_down_requested=g.write_enabled; /* reconcile a previous helper journal */
     g.fmt.dev.fd = -1;
     g.rfs.dev.fd = -1;
