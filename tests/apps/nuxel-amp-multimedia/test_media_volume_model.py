@@ -1,10 +1,10 @@
 """APP-AMP-MULTIMEDIA-07: the >100% gain model must be safe and non-distorting.
 
-Pinned properties:
-  * one gain stage only (never sink AND software at once),
+Pinned properties (rev 2 - sink-volume boost):
+  * one gain stage only (the PipeWire sink volume carries 0-250%),
   * <=100% is the codec path with software gain exactly 1.0 (bit-transparent),
-  * >100% is the digital path: sink at unity, software gain percent/100 <= 2.0,
-  * the limiter is mandatory for the digital path,
+  * >100% is the digital path: sink volume = percent/100 (up to 2.5),
+  * no separate software/DSP gain, so nothing is ever amplified twice,
   * the codec's proven unity value is never pushed past by this feature.
 """
 import math
@@ -18,7 +18,7 @@ import media_volume_model as m  # noqa: E402
 
 
 def test_limits_and_steps():
-    assert m.MAX_VOLUME == 200 and m.NORMAL_MAX == 100 and m.STEP == 5
+    assert m.MAX_VOLUME == 250 and m.NORMAL_MAX == 100 and m.STEP == 5
 
 
 def test_normalise_rejects_junk_and_clamps():
@@ -29,7 +29,7 @@ def test_normalise_rejects_junk_and_clamps():
     assert m.normalize(float("inf")) is None
     assert m.normalize("loud") is None
     assert m.normalize(-5) == 0
-    assert m.normalize(10_000) == 200
+    assert m.normalize(10_000) == 250
 
 
 def test_codec_path_is_bit_transparent():
@@ -42,26 +42,26 @@ def test_codec_path_is_bit_transparent():
 
 
 def test_digital_path_is_single_stage_and_limited():
-    for pct in (105, 110, 150, 195, 200):
+    for pct in (105, 110, 150, 195, 200, 250):
         s = m.split(pct, authorized=True)
         assert s["class"] == "digital", s
-        assert s["sink_gain"] == 1.0, s          # never also below unity
-        assert s["app_gain"] == pct / 100.0, s
+        assert s["sink_gain"] == pct / 100.0, s   # the sink carries the whole boost
+        assert s["app_gain"] == 1.0, s            # no separate software gain
         assert s["total_gain"] == s["sink_gain"] * s["app_gain"]
         assert abs(s["total_gain"] - pct / 100.0) < 1e-12
-        assert s["limiter"] is True, s
+        assert s["limiter"] is False, s           # sink volume needs no limiter
 
 
 def test_no_double_amplification_anywhere():
-    for pct in range(0, 201, 5):
+    for pct in range(0, 251, 5):
         s = m.split(pct, authorized=True)
         assert math.isclose(s["sink_gain"] * s["app_gain"], pct / 100.0, rel_tol=1e-12)
 
 
-def test_boost_is_capped_at_plus_6_db():
-    s = m.split(200, True)
-    assert abs(s["gain_db"] - 20 * math.log10(2.0)) < 1e-9
-    assert 6.02 <= s["gain_db"] <= 6.03
+def test_boost_is_capped_at_plus_8_db():
+    s = m.split(250, True)
+    assert abs(s["gain_db"] - 20 * math.log10(2.5)) < 1e-9
+    assert 7.95 <= s["gain_db"] <= 7.96
 
 
 def test_consent_gates_the_band():

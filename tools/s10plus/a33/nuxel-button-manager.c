@@ -94,7 +94,7 @@
 #define REBOOT_DIAG_FLAG "/var/lib/nuxel/boot/diag-once"
 #define REBOOT_DEBUG_FLAG "/var/lib/nuxel/boot/debug-once"
 #define LIVE_CONSOLE_STATE "/run/nuxel/live-console"
-/* APP-AMP-MULTIMEDIA-07: one media-volume authority (0-200%, persist + consent).
+/* APP-AMP-MULTIMEDIA-07: one media-volume authority (0-250%, persist + consent).
  * The volume keys step it through this CLI; it also drives the ALSA sink
  * (<=100%) and the DSP master (>100%).  Nothing here writes a second volume. */
 #define MEDIA_VOLUME_BIN "/usr/bin/nuxel-media-volume"
@@ -618,7 +618,7 @@ static void osd_volume_media(void) {
   if (eff < 0) return;
   char txt[64];
   snprintf(txt, sizeof txt, "%d%%%s", eff, boost ? "  BOOST" : "");
-  osd_publish("volume", txt, eff, 200);
+  osd_publish("volume", txt, eff, 250);
   cue_volume_preview(eff);
 }
 
@@ -647,7 +647,7 @@ static void volume_step(int dir) {
   }
   char txt[64];
   snprintf(txt, sizeof txt, "%d%%%s", eff, boost ? "  BOOST" : "");
-  osd_publish("volume", txt, eff, 200);
+  osd_publish("volume", txt, eff, 250);
   cue_volume_preview(eff);
 }
 

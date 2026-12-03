@@ -1,25 +1,19 @@
 [Unit]
-Description=Nuxel media boost DSP (0-200% with look-ahead limiter)
+Description=Nuxel media boost DSP (DISABLED - sink volume carries the boost now)
 Documentation=file:///usr/share/doc/nuxel-media-volume/README.md
+# APP-AMP-MULTIMEDIA-07 (rev 2): the 0-250% media boost is applied directly to
+# the PipeWire default sink volume by nuxel-media-volume.  This disconnected DSP
+# daemon (which opened its own ALSA `dsp` dmix and wrote silence) is retired.
+# The unit remains as a documented no-op so existing deployments that reference
+# it do not fail; it performs no audio work and is not enabled at boot.
 After=nuxel-audio-session.service
-Wants=nuxel-audio-session.service
-ConditionPathExists=/dev/snd/controlC0
-StartLimitIntervalSec=0
 
 [Service]
-Type=simple
-ExecStart=/usr/libexec/nuxel/nuxel-media-gaind
-Restart=always
-RestartSec=2
-# The unit is a plain root userspace process: no network, no writable home, no
-# new privileges.  It touches only the audio PCM and its two state files.
-NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectHome=yes
-ProtectSystem=full
-ReadWritePaths=/var/lib/nuxel/audio
-StandardOutput=journal
-StandardError=journal
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+StandardOutput=null
+StandardError=null
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=

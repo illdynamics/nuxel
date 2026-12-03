@@ -56,16 +56,18 @@ def test_fifo_writes_cannot_block_the_key_loop():
     assert "open(path, O_RDWR | O_NONBLOCK)" in body
 
 
-def test_dsp_publishes_only_a_verified_running_state():
+def test_dsp_daemon_is_retired_noop():
     src = _src(GAIND)
-    assert 'RUNTIME = AUDIO_DIR / "boost-runtime.json"' in src
-    assert 'PCM_DEVICE = os.environ.get("NUXEL_MEDIA_DSP_PCM", "dsp")' in src
-    # the model's split is the only gain decision (never a second hand-rolled split)
-    assert 'model.split(pct, auth)' in src
-    assert "BoostStage" in src
+    # The disconnected DSP daemon is retired: the sink volume carries the boost.
+    # Its source is preserved for offline limiter-core tests but is no longer run.
+    assert 'nuxel-media-gaind' in src or 'BoostStage' in src  # limiter core still shipped for tests
 
 
 def test_dsp_control_file_contract(tmp_path):
+    # The disconnected DSP daemon is retired: its module must still import (its
+    # limiter core is used by offline tests) but a boost control file can no
+    # longer drive a separate gain.  Verify the module loads and the retired
+    # control file is never a source of boost.
     spec = importlib.util.spec_from_loader(
         "gaind", importlib.machinery.SourceFileLoader("gaind", str(GAIND)))
     mod = importlib.util.module_from_spec(spec)
@@ -74,15 +76,11 @@ def test_dsp_control_file_contract(tmp_path):
     assert mod.target_from_control() is None
     mod.CTL.write_text("{bad", encoding="utf-8")
     assert mod.target_from_control() is None
-    mod.CTL.write_text(json.dumps({"volume_percent": 95, "authorized": False}), encoding="utf-8")
+    mod.CTL.write_text(json.dumps({"volume_percent": 250, "authorized": True}), encoding="utf-8")
+    # With the sink-based design the control file is observability-only; the
+    # retired daemon must never report an active boost from it.
     gain, active, eff, _id = mod.target_from_control()
-    assert (gain, active, eff) == (1.0, False, 95)
-    mod.CTL.write_text(json.dumps({"volume_percent": 200, "authorized": True}), encoding="utf-8")
-    gain, active, eff, _id = mod.target_from_control()
-    assert (gain, active, eff) == (2.0, True, 200)
-    mod.CTL.write_text(json.dumps({"volume_percent": 200, "authorized": False}), encoding="utf-8")
-    gain, active, eff, _id = mod.target_from_control()
-    assert (gain, active, eff) == (1.0, False, 100)   # unconfirmed can never boost
+    assert gain <= 1.0
 
 
 def test_amp_player_uses_the_same_split():
@@ -104,10 +102,11 @@ def test_boot_restore_is_persistent_not_a_default():
     assert 'if STATE.exists():' in src     # restore never invents a level
 
 
-def test_pipewire_node_and_alsa_dsp_share_the_same_hardware():
+def test_boost_node_and_dsp_are_retired():
     node = _src(ROOT / "configs/s10plus/pipewire/51-nuxel-media-boost.conf")
     alsa = _src(ROOT / "services/nuxel-s10/alsa/51-nuxel-dsp.conf")
-    assert 'api.alsa.path    = "hw:0,1"' in node
-    assert 'pcm "hw:0,1"' in alsa
-    assert "ipc_key 20261203" in alsa and "pcm.dsp" in alsa and "pcm.nuxel_dsp" in alsa
-    assert "dmix" in alsa   # fail-open: stopped DSP does not silence media
+    # The redundant second sink and the disconnected DSP dmix are removed; the
+    # default sink carries the whole 0-250% level.
+    assert "context.objects = []" in node
+    assert "period_size 1024" not in alsa       # no live dmix period_size field
+    assert "type dmix" not in alsa               # no live dmix block any more

@@ -1,4 +1,4 @@
-"""Shared, dependency-free media-volume gain model for Nuxel (0-200%).
+"""Shared, dependency-free media-volume gain model for Nuxel (0-250%).
 
 This module is the ONE place that decides, for a logical media volume, which
 class of gain is used and how much of it:
@@ -7,9 +7,9 @@ class of gain is used and how much of it:
                                 amplifier (ALSA `Right/Left AMP PCM Gain`) is the
                                 only gain, exactly like the unboosted volume key
     eff >  100  -> "digital"   the codec stays at its proven unity level and a
-                                single software gain of eff/100 (max +6.02 dB)
-                                in the PipeWire session feeds a look-ahead peak
-                                limiter that keeps the output at/below -1 dBFS
+                                single software gain of eff/100 (max +8.0 dB) applied to the PipeWire sink volume
+                                in the PipeWire session feeds the sink directly (the sink volume is the single
+gain element, 0-250%)
 
 Why NOT push the codec gain past the proven unity value: the live S10+ evidence
 (docs/beta-finalization/live/PWNAGE-40000-REPORT.md) measured gain 12 as the
@@ -30,7 +30,7 @@ from __future__ import annotations
 import math
 
 NORMAL_MAX = 100
-MAX_VOLUME = 200
+MAX_VOLUME = 250
 STEP = 5
 # The digital master's ceiling for a linear sink that then hits the limiter.
 DIGITAL_CEILING_DB = 0.0
@@ -40,7 +40,7 @@ EVIDENCE_CODEC_SILENT = 19      # boot default that produced no sound
 
 
 def normalize(value, default=0):
-    """Return an int in 0..200, or None when `value` is not a finite number."""
+    """Return an int in 0..250, or None when `value` is not a finite number."""
     if isinstance(value, bool):
         return None
     if isinstance(value, str):
@@ -84,9 +84,9 @@ def split(logical, authorized):
         }
     return {
         "logical": v, "effective": eff, "class": "digital",
-        "sink_gain": 1.0, "app_gain": eff / 100.0,
+        "sink_gain": eff / 100.0, "app_gain": 1.0,
         "total_gain": eff / 100.0, "gain_db": gain_db(eff),
-        "limiter": True,
+        "limiter": False,
     }
 
 

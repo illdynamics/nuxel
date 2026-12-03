@@ -27,7 +27,7 @@ class Engine:
             band=Gst.ChildProxy.get_child_by_index(self.eq,i); band.set_property("freq",float(f))
             band.set_property("bandwidth",float(max(60,f*.7)))
         self.pan=self.make("audiopanorama")
-        # ONE software gain stage for the 100..200% band.  `volume-transition`
+        # Software gain stage kept at unity (the sink carries the 0..250% level).  `volume-transition`
         # smoothers click-free step changes; at <=100% it is exactly 1.0 so
         # normal listening stays bit-transparent.
         self.boost=self.make("volume")
@@ -89,21 +89,26 @@ class Engine:
         return (max(0,p)/Gst.SECOND if a else 0,max(0,d)/Gst.SECOND if b else 0)
     @staticmethod
     def split(percent):
-        """Logical 0..200 -> (playbin volume 0..1, software gain 1..2)."""
-        v=float(max(0.0,min(200.0,float(percent))))
-        if v<=100.0: return v/100.0, 1.0
-        return 1.0, v/100.0
-    def logical_volume(self,percent):
-        """Apply a logical media volume 0..200 ONCE (no double amplification).
+        """Logical 0..250 -> (playbin volume 0..1, software gain always 1.0).
 
-        <=100%: playbin volume only, software gain is exactly 1.0
-                (bit-transparent normal listening).
-        >100% : playbin volume stays 1.0, software gain = percent/100,
-                followed by the limiter's peak ceiling.
+        The PipeWire default sink is the single gain element for the whole
+        0..250% range (see nuxel-media-volume), so the player never double
+        amplifies: it saturates playbin at 100% and leaves the software
+        `boost` stage at unity.  The limiter stays in the chain as best-effort
+        clipping protection for material that is already near 0 dBFS.
+        """
+        v=float(max(0.0,min(250.0,float(percent))))
+        return min(v,100.0)/100.0, 1.0
+    def logical_volume(self,percent):
+        """Apply a logical media volume 0..250 ONCE (no double amplification).
+
+        <=100%: playbin volume only (bit-transparent normal listening).
+        >100% : playbin volume saturates at 1.0; the sink carries the boost,
+                so the player gain stays exactly 1.0 (no stack with the sink).
         """
         try: pct=int(round(float(percent)))
         except (TypeError,ValueError): pct=80
-        pct=max(0,min(200,pct))
+        pct=max(0,min(250,pct))
         normal,boost=self.split(pct)
         self._logical=pct
         if abs(normal-self._normal)>1e-6:

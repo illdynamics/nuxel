@@ -5,7 +5,7 @@ no-op `pactl`, so every assertion is about the shipped code, not a mock of it.
 
 Pinned behaviour (owner request):
   * at 100% a Volume-Up press asks ONE confirmation (Cancel / Enable),
-  * confirmed: +5% steps up to 200%,
+  * confirmed: +5% steps up to 250%,
   * down steps work freely, 5% each, below 100% too,
   * the confirmation is remembered: below 100% and back up never asks again,
   * Cancel keeps normal 100% and does not change the stored level,
@@ -109,17 +109,17 @@ def test_cancel_keeps_100_and_asks_again_next_press(tmp_path):
     assert a.run("up")[0] == 3                    # a new ask, once
 
 
-def test_confirm_enables_steps_to_200(tmp_path):
+def test_confirm_enables_steps_to_250(tmp_path):
     a = Authority(tmp_path, volume=100)
     a.run("up")
     rc, snap = a.run("prompt-answer", "yes")
     assert rc == 0 and snap["volume_percent"] == 105 and snap["boost"] is True
     seen = []
-    for _ in range(30):
+    for _ in range(50):
         seen.append(a.run("up")[1]["volume_percent"])
     assert seen[:3] == [110, 115, 120]
-    assert max(seen) == 200 and seen[-1] == 200   # saturates, never overshoots
-    assert a.read("media-volume.json")["volume_percent"] == 200
+    assert max(seen) == 250 and seen[-1] == 250   # saturates, never overshoots
+    assert a.read("media-volume.json")["volume_percent"] == 250
 
 
 def test_down_steps_cross_100_and_never_restore_a_default(tmp_path):
@@ -141,11 +141,11 @@ def test_consent_is_remembered_across_the_boundary(tmp_path):
         a.run("down")
     assert a.pct() == 0
     up = []
-    for _ in range(40):
+    for _ in range(60):
         rc, snap = a.run("up")
         assert rc == 0, snap
         up.append(snap["volume_percent"])
-    assert up[-1] == 200                          # never asked again
+    assert up[-1] == 250                          # never asked again
     assert "pending" not in (a.prompt().get("state") or "")
 
 
@@ -190,7 +190,7 @@ def test_corrupt_state_and_invalid_requests_are_safe(tmp_path):
     assert a.run("set", "nope")[0] == 2
     assert a.run("set", "10000")[1]["volume_percent"] == 100   # no consent
     assert a.run("authorize")[0] == 0
-    assert a.run("set", "10000")[1]["volume_percent"] == 200
+    assert a.run("set", "10000")[1]["volume_percent"] == 250
 
 
 def test_snapshot_reports_the_single_gain_path(tmp_path):
@@ -198,8 +198,8 @@ def test_snapshot_reports_the_single_gain_path(tmp_path):
     a.run("authorize")
     snap = a.run("get")[1]
     assert snap["effective_percent"] == 150 and snap["class"] == "digital"
-    assert snap["sink_gain"] == 1.0 and snap["app_gain"] == 1.5
-    assert snap["limiter"] is True
+    assert snap["sink_gain"] == 1.5 and snap["app_gain"] == 1.0
+    assert snap["limiter"] is False
     a.run("set", "80")
     snap = a.run("get")[1]
     assert snap["class"] == "codec" and snap["app_gain"] == 1.0 and snap["limiter"] is False

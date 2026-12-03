@@ -9,10 +9,10 @@ StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-# Re-apply the level the owner heard last boot: <=100 is the plain sink value,
-# >100 is unity on the sink plus the DSP master, so nothing is ever reset to a
-# 30%/50% default.  The CLI retries a not-yet-ready PipeWire session and never
-# changes the stored value on a failed sink write.
+# Re-apply the level the owner heard last boot.  The PipeWire sink volume is the
+# single gain element for the whole 0-250% range (see nuxel-media-volume), so
+# nothing is ever reset to a 30%/50% default.  The CLI retries a not-yet-ready
+# PipeWire session and never changes the stored value on a failed sink write.
 ExecStart=/usr/bin/nuxel-media-volume restore
 TimeoutStartSec=40
 

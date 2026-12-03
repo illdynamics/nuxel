@@ -160,7 +160,7 @@ class BoostStage:
         self._ramp_left = 0
 
     def set_gain(self, gain, active=None):
-        g = 1.0 if not math.isfinite(gain) else max(0.0, min(2.0, float(gain)))
+        g = 1.0 if not math.isfinite(gain) else max(0.0, min(2.5, float(gain)))
         self._ramp_left = self._ramp
         self.target = g
         want = bool(active) if active is not None else g > 1.0 + 1e-9

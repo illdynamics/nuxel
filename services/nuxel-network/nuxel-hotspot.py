@@ -279,6 +279,32 @@ def _ensure_wifi_unblocked() -> tuple[bool, str]:
     return True, ""
 
 
+def _disable_powersave(iface: str) -> None:
+    """Disable Wi-Fi power-save on the AP vif.
+
+    brcmfmac keeps the vif in power-save mode by default.  When the screen
+    locks the interface is told to sleep, the AP stops beaconing and clients
+    silently drop.  Disabling power-save (and re-asserting it every time the
+    vif is (re)configured) keeps the hotspot alive during lock.  Best effort:
+    a driver that does not expose the power_save sysfs knob cannot fail the
+    hotspot start.
+    """
+    for cmd in (
+        ["/usr/sbin/iw", "dev", iface, "set", "power_save", "off"],
+    ):
+        try:
+            subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    # Also write the direct sysfs switch when present (the same knob `iw` uses).
+    psmode = "/sys/class/net/%s/power/control" % iface
+    try:
+        with open(psmode, "w") as f:
+            f.write("on\n")
+    except OSError:
+        pass
+
+
 def _phy_supports_ap(iface: str) -> tuple[bool, str]:
     phy = os.path.realpath("/sys/class/net/%s/phy80211" % iface)
     try:
@@ -857,6 +883,8 @@ def start(ssid: str, password: str, interface: str | None = None) -> dict:
     # will not mkdir /run/net itself, and without it brcmfmac registers the AP
     # vif but the AP never becomes operational (served no DHCP).
     run(["/usr/sbin/ip", "link", "set", ap, "up"])
+    # Keep the AP radio out of power-save so screen-lock never drops clients.
+    _disable_powersave(ap)
     proc = subprocess.run(["/usr/sbin/hostapd", "-B", "-P", RUN + "/hostapd.pid", conf],
                           capture_output=True, text=True, timeout=25)
     if proc.returncode != 0:
@@ -966,6 +994,11 @@ def ensure(ssid: str, password: str, interface: str | None = None) -> dict:
                 return out
             log("uplink changed %s -> %s; NAT re-point failed: %s"
                 % (st.get("uplink") or "?", current, why))
+        # Re-assert power-save=off on the AP vif every watchdog tick so the radio
+        # never drifts back to power-save after a screen lock / phy reset.
+        ap = st.get("interface", "")
+        if ap:
+            _disable_powersave(ap)
         return {"success": True, "state": "on", "action": "noop"}
     # Never invent an AP the owner did not ask for (and never undo a stop).
     if not boot_requested():

@@ -1,4 +1,4 @@
-"""Nuxel-system media-volume client for Nuxel Amp (0-200% logical).
+"""Nuxel-system media-volume client for Nuxel Amp (0-250% logical).
 
 The authoritative state lives in /var/lib/nuxel/audio/media-volume.json and is
 owned by services/nuxel-sound/nuxel_media_volume.py.  This client never keeps
@@ -6,10 +6,10 @@ its own volume authority: it reads the shared snapshot, writes through the
 shared state (single canonical PipeWire sink value), and applies the software
 gain ONCE in the audio pipeline.
 
-Gain staging: the sink gets the 0..100% part, the player's F32 `volume` element
-gets the 100..200% part (1.0..2.0) followed by the soft-knee limiter.  At
-100% and below the player gain is exactly 1.0, so normal listening is
-bit-transparent.
+Gain staging (single source of truth): the PipeWire default sink carries the
+full 0..250% logical level (sink volume = pct%).  There is no separate player
+gain; the player follows the sink, so music, notification cues and pow sounds
+all obey the same level and never double-amplify.
 
 The state directory is writable by the session user on the handset
 (/var/lib/nuxel/audio is group-writable to nuxel-notifications, of which the
@@ -32,7 +32,7 @@ CONSENT = SYSTEM_DIR / "volume-consent.json"
 PROMPT = SYSTEM_DIR / "boost-prompt.json"
 CONTROL = SYSTEM_DIR / "media-gain.ctl"
 NORMAL_MAX = 100
-MAX_VOLUME = 200
+MAX_VOLUME = 250
 STEP = 5
 
 # The same validation the authoritative module and the bridge apply.  Kept in

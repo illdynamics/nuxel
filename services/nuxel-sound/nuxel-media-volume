@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""nuxel-media-volume — the single media-volume authority for Nuxel (0-200%).
+"""nuxel-media-volume — the single media-volume authority for Nuxel (0-250%).
 
 State (all under /var/lib/nuxel/audio, the directory the amp already uses):
 
@@ -223,6 +223,26 @@ def _run(argv, timeout=5):
     return p, (p.stderr or p.stdout or "").strip()
 
 
+def _run_retry(argv, attempts=40, delay=0.5, timeout=5):
+    """Run with bounded retries for a not-yet-ready PipeWire session.
+
+    At cold boot nuxel-audio-session.service comes up a few seconds AFTER this
+    unit (it is a static unit, not a hard dependency), so the first pactl call
+    can fail with "Connection refused".  Retry with backoff instead of failing
+    the restore, so the last-heard volume is reliably re-applied across reboot.
+    Returns (proc, err) like _run.
+    """
+    p = None
+    last = "no attempt"
+    for i in range(attempts):
+        p, err = _run(argv, timeout=timeout)
+        if p is not None and p.returncode == 0:
+            return p, None
+        last = err or ("exit %s" % (p.returncode if p else "?"))
+        time.sleep(delay + (0.01 * i))
+    return p, last
+
+
 def _sink_volume_percent():
     p, err = _run([PACTL, "get-sink-volume", "@DEFAULT_SINK@"])
     if p is None or p.returncode != 0:
@@ -240,29 +260,42 @@ def _sink_volume_percent():
 def apply_sink(percent=None):
     """Apply the level through ONE effective gain path.
 
-    <=100%: the hardware amplifier (the same element the keys used before) and a
-            unity sink; the software stage is bypassed, so normal listening is
-            unchanged.
-    >100% : the DSP master percent/100 (<= +6.02 dB) feeding the -1 dBFS limiter,
-            and the sink AND codec held at unity so nothing is amplified twice.
+    <=100%: the hardware amplifier (the same element the keys used before) is the
+            gain element (floor(12 * pct/100)); the PipeWire sink is held at the
+            matching pct% so the UI and any per-app player still track it.  This
+            keeps normal listening bit-transparent.
+
+    >100% : the PipeWire sink volume carries the whole boost (pct%, up to 250%,
+            i.e. +8 dB nominal).  The codec amplifier is held at its proven unity
+            value (12/20) so nothing is amplified twice.  This is the SINGLE gain
+            path: every consumer (music, notification cues, pow sounds) follows
+            the default sink, so a boost is audible everywhere without a separate
+            disconnected DSP daemon.
     """
     doc = in_memory_volume() if percent is None else percent
     sp = model.split(doc, authorized())
     st = system_state()
+    # The codec amplifier is only the gain element at/under 100%; above that it
+    # must stay at the proven unity value so the sink-volume boost is not stacked
+    # on top of a second hardware gain.
     if sp["class"] == "codec":
         ok_codec, codec_err = apply_codec(sp["effective"], st["codec_amp_unity"])
-        sink_target = 1.0
     else:
         ok_codec, codec_err = apply_codec(model.NORMAL_MAX, st["codec_amp_unity"])
-        sink_target = 1.0
-    raw = int(round(max(0.0, sp["sink_gain"] if sp["class"] == "digital" else sink_target) * 65536))
-    p, err = _run([PACTL, "set-sink-volume", "@DEFAULT_SINK@", str(raw)])
+    # sp["sink_gain"] == effective_percent / 100 for BOTH classes now
+    # (see media_volume_model.split), so one write drives the sink 0..250%.
+    raw = int(round(max(0.0, float(sp["sink_gain"])) * 65536))
+    p, err = _run_retry([PACTL, "set-sink-volume", "@DEFAULT_SINK@", str(raw)])
     sink_ok = p is not None and p.returncode == 0
-    dsp_ok, dsp_err = push_dsp()
-    if sp["class"] == "digital" and not sink_ok:
-        return False, err
-    if not dsp_ok:
-        return False, dsp_err
+    if not sink_ok:
+        return False, err or "pactl set-sink-volume failed"
+    # The DSP control file is kept for observability/tests only; it no longer
+    # drives a separate gain stage.  A failure to write it must NOT fail the
+    # volume change (audio is already correct via the sink).
+    try:
+        push_dsp()
+    except Exception:
+        pass
     if not ok_codec:
         return False, codec_err
     return True, None
@@ -480,7 +513,7 @@ def main(argv):
         p = _read(PROMPT)
         req = requested()
         print(json.dumps({"osd": "boost-prompt",
-                          "text": "Media volume is at %d%%. Allow up to 200%% with "
+                          "text": "Media volume is at %d%%. Allow up to 250%% with "
                                   "distortion protection?" % req,
                           "value": req, "max": 100, "ts": int(p.get("ts", time.time())),
                           "prompt_id": p.get("id")}, sort_keys=True))

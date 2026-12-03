@@ -248,6 +248,12 @@ sink_volume() {
         | awk '/Volume:/ {print $2; exit}'
 }
 volume_at_cap() {
+    # When nuxel-media-volume owns the 0-250% sink level, the legacy 100% cap
+    # no longer applies; report "within cap" unconditionally so the health loop
+    # never flags a deliberate boost as degradation or tries to clamp it.
+    if [ -e /var/lib/nuxel/audio/media-volume.json ]; then
+        return 0
+    fi
     v=$(sink_volume)
     [ -n "$v" ] || return 1
     awk -v v="$v" -v cap="$VOLUME_CAP" 'BEGIN { exit !(v + 0 <= cap + 0.0001) }'
@@ -449,12 +455,24 @@ route_controls_ready || fail_state 'route control readback mismatch'
 # PipeWire owns hw:0,1.  This script only selects its static sink; playback is
 # done by pw-play.  The owner-approved ceiling is 100% (low-volume-only retired
 # 2026-10-30); the first route application after boot restores the 50% default.
+MEDIA_VOLUME_STATE=/var/lib/nuxel/audio/media-volume.json
+if [ -e "$MEDIA_VOLUME_STATE" ]; then
+    # APP-AMP-MULTIMEDIA-07 (rev 2): nuxel-media-volume owns the 0-250% sink
+    # volume.  Do not re-apply the legacy 50% default or clamp the 250% boost
+    # back to 100% (that is what silenced playback/cues above 100%).
+    say "media-volume authority present; sink volume delegated to nuxel-media-volume"
+    skip_volume=true
+else
+    skip_volume=false
+fi
 ensure_default_sink || fail_state 'PipeWire default sink not established'
 sink_rate_ok || fail_state 'static PipeWire sink is not running at 48000 Hz'
 pipewire_connectable || fail_state 'PipeWire native socket is not accepting connections'
 current_volume=$(sink_volume)
 [ -n "$current_volume" ] || fail_state 'PipeWire sink volume is unreadable'
-if [ ! -e "$VOLUME_INIT" ]; then
+if [ "$skip_volume" = true ]; then
+    say "sink volume $current_volume (authority-owned; this script leaves it unchanged)"
+elif [ ! -e "$VOLUME_INIT" ]; then
     # First successful route application after boot restores the owner default
     # (50%).  Later runs leave a deliberately chosen user level alone except
     # for the floor and the 100% ceiling.
@@ -481,7 +499,7 @@ fi
 # A sink at/near zero volume is indistinguishable from "sound is broken" and no
 # stream check can see it.  This is never a legitimate steady state here: the
 # owner has an explicit mute control, and mute is reported separately.
-if awk -v v="${current_volume:-0}" -v f="$VOLUME_FLOOR" 'BEGIN { exit !(v + 0 < f + 0.0001) }'; then
+if [ "$skip_volume" != true ] && awk -v v="${current_volume:-0}" -v f="$VOLUME_FLOOR" 'BEGIN { exit !(v + 0 < f + 0.0001) }'; then
     muted_now=$(pw_env timeout 4 wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | grep -c MUTED || true)
     if [ "${muted_now:-0}" -eq 0 ]; then
         if pw_env timeout 4 wpctl set-volume @DEFAULT_AUDIO_SINK@ "$DEFAULT_VOLUME" >/dev/null 2>&1; then
@@ -492,7 +510,7 @@ if awk -v v="${current_volume:-0}" -v f="$VOLUME_FLOOR" 'BEGIN { exit !(v + 0 < 
 fi
 # Only lower a level that is ABOVE the safety ceiling.  The retry timer must
 # not silently override a user who deliberately chose a quieter level.
-if awk -v v="$current_volume" -v cap="$VOLUME_CAP" 'BEGIN { exit !(v + 0 > cap + 0.0001) }'; then
+if [ "$skip_volume" != true ] && awk -v v="$current_volume" -v cap="$VOLUME_CAP" 'BEGIN { exit !(v + 0 > cap + 0.0001) }'; then
     if pw_env timeout 4 wpctl set-volume @DEFAULT_AUDIO_SINK@ "$VOLUME_CAP" >/dev/null 2>&1; then
         say "sink volume lowered to cap $VOLUME_CAP (was $current_volume)"
     else
@@ -501,7 +519,9 @@ if awk -v v="$current_volume" -v cap="$VOLUME_CAP" 'BEGIN { exit !(v + 0 > cap +
 else
     say "sink volume $current_volume within $VOLUME_FLOOR..$VOLUME_CAP (left unchanged)"
 fi
-volume_at_cap || fail_state 'PipeWire sink volume readback exceeds cap'
+if [ "$skip_volume" != true ]; then
+    volume_at_cap || fail_state 'PipeWire sink volume readback exceeds cap'
+fi
 default_sink_ok || fail_state 'PipeWire default sink changed during volume update'
 sink_rate_ok || fail_state 'static PipeWire sink stopped running at 48000 Hz'
 

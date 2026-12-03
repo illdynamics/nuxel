@@ -9,6 +9,7 @@ from .engine import Engine, FREQS
 from .mpris import Mpris
 from .interruption import Interruption
 from .callwatch import CallWatch
+from .jackwatch import JackWatch
 from .widgets import Clock
 from .visuals import VisualState, MODES, draw as draw_visual
 from .session import SessionLock
@@ -52,11 +53,11 @@ class Amp(Gtk.Application):
         self.keep_awake=True; self.vis_expanded=False; self.loaded=False
         self.studio_state=StudioState(); self.studio=None; self.studio_preset=STUDIO_PRESETS[0]; self.studio_autohide=True; self.lock_visual_enabled=False; self.lock_visual=LockVisual(); self.lock_timer=0; self.pcm_active=False
         self.scan_stop=threading.Event()
-        self.native_media=None; self.native_attempted=False; self.callwatch=None; self.interruption=Interruption(); self.wants_play=False; self.mobile=None
-        # APP-AMP-MULTIMEDIA-05: authoritative 0-200% media volume backed by
+        self.native_media=None; self.native_attempted=False; self.callwatch=None; self.interruption=Interruption(); self.wants_play=False; self.mobile=None; self.jackwatch=None; self._jack_plugged=None; self._jack_was_playing=False
+        # APP-AMP-MULTIMEDIA-05: authoritative 0-250% media volume backed by
         # the shared Nuxel volume authority (one-time consent + persistence).
         self.media_volume=MediaVolumeState(data_dir=HOME if LINUX else None)
-        self.extended_volume_enabled=False; self.extended_volume=0.0; self.max_media_volume=200
+        self.extended_volume_enabled=False; self.extended_volume=0.0; self.max_media_volume=250
         self._consent_prompted=False; self._volume_sync=0; self._system_volume=None
     def do_startup(self):
         Gtk.Application.do_startup(self)
@@ -80,7 +81,7 @@ class Amp(Gtk.Application):
         if self.q.repeat not in ("None","Track","Playlist"): self.q.repeat="None"
         # APP-AMP-MULTIMEDIA-05: seed the shared volume authority from the
         # legacy per-app config once (old installs keep their level), then
-        # read the authoritative 0-200% value.  Consent gates the >100%
+        # read the authoritative 0-250% value.  Consent gates the >100%
         # band and persists across reboots.
         try:self._legacy_volume=float(self.cfg.get("volume",.8))
         except (ValueError,TypeError):self._legacy_volume=.8
@@ -103,6 +104,7 @@ class Amp(Gtk.Application):
                 if LINUX:
                     self.mpris=Mpris(self)
                     self.session_lock=SessionLock(self.on_session_lock)
+                    self.jackwatch=JackWatch(self.jack_state)
                 if LINUX and isinstance(self.cfg.get("call_source"),dict):
                     try:self.callwatch=CallWatch(self.cfg["call_source"],self.call_state)
                     except Exception as e:self.notice("Call integration unavailable: "+str(e))
@@ -128,6 +130,7 @@ class Amp(Gtk.Application):
         if self.playback_hold:self.release(); self.playback_hold=False
         if self.timer: GLib.source_remove(self.timer)
         if self.callwatch: self.callwatch.close()
+        if self.jackwatch: self.jackwatch.close()
         if self.native_media:self.native_media.close();self.native_media=None
         if self.mpris: self.mpris.close()
         if self.engine: self.engine.close()
@@ -163,7 +166,7 @@ class Amp(Gtk.Application):
         self.song=text(self.title,"song"); self.song.set_ellipsize(Pango.EllipsizeMode.END); self.song.set_xalign(0); display.append(self.song)
         self.info=text("LOCAL AUDIO  •  READY","muted"); self.info.set_xalign(0); display.append(self.info)
         self.seekbar=scale(0,1,.1,0); self.seekbar.set_tooltip_text("Seek"); self.seekbar.connect("change-value",self.user_seek); p.append(self.seekbar)
-        volume=box(); volume.append(text("VOL","muted")); self.vol=scale(0,200,5,self.media_volume.requested()); self._vol_label=text("%d%%"%self.media_volume.requested(),"muted"); self._apply_volume_range(); self.vol.connect("value-changed",self.change_volume); volume.append(self.vol); volume.append(self._vol_label)
+        volume=box(); volume.append(text("VOL","muted")); self.vol=scale(0,250,5,self.media_volume.requested()); self._vol_label=text("%d%%"%self.media_volume.requested(),"muted"); self._apply_volume_range(); self.vol.connect("value-changed",self.change_volume); volume.append(self.vol); volume.append(self._vol_label)
         volume.append(text("BAL","muted")); self.balance=scale(-1,1,.05,float(self.cfg.get("balance",0))); self.balance.connect("value-changed",lambda s:self.engine and self.engine.balance(s.get_value())); volume.append(self.balance); p.append(volume)
         controls=Gtk.Grid(column_homogeneous=True,column_spacing=3,row_spacing=3)
         for i,(s,f,t) in enumerate([("⏮",self.previous,"Previous"),("▶",self.play,"Play"),("Ⅱ",self.pause,"Pause"),("■",self.stop,"Stop"),("⏭",self.next,"Next"),("⏏",lambda:self.chooser("files"),"Open files")]):
@@ -309,6 +312,41 @@ class Amp(Gtk.Application):
             self.wants_play=True;self.engine.play();self.update_background();self.notice("Music resumed after call")
         elif active is None:self.notice("Call state unavailable; automatic resumption cancelled")
         self.changed()
+    def jack_state(self, plugged):
+        """Pause on headphone-jack removal, resume on re-insertion.
+
+        Only reacts when playback is actually running and the Amp engine is
+        loaded.  Unplugging while playing pauses and remembers that it was
+        paused-by-jack; re-plugging resumes only when the pause was caused by
+        the jack (a deliberate user pause or a call pause is never overridden).
+        """
+        if plugged is None:
+            return
+        plugged = bool(plugged)
+        prev = self._jack_plugged
+        self._jack_plugged = plugged
+        if plugged == prev:
+            return
+        is_playing = self.wants_play or self.status == "Playing"
+        if not plugged:
+            # Unplug: pause if music is currently playing.
+            if is_playing and not self.interruption.active:
+                self._jack_was_playing = True
+                self.wants_play = False
+                if self.engine: self.engine.pause()
+                self.visibility(); self.changed()
+                self.notice("Headphones unplugged; music paused")
+            else:
+                self._jack_was_playing = False
+        else:
+            # Re-plug: resume only if the jack removal is what paused us.
+            if self._jack_was_playing and not self.interruption.active and self.engine and self.q.current:
+                self._jack_was_playing = False
+                self.wants_play = True
+                self.engine.play()
+                self.update_background()
+                self.visibility(); self.changed()
+                self.notice("Headphones reconnected; music resumed")
     def desktop_key(self, controller, keyval, keycode, state):
         for name, callback in (("AudioPlay",self.toggle),("AudioPause",self.pause),("AudioStop",self.stop),("AudioNext",self.next),("AudioPrev",self.previous)):
             code=getattr(Gdk,"KEY_"+name,None)
@@ -493,10 +531,10 @@ class Amp(Gtk.Application):
             if self.pcm_active:
                 wave=self.engine.waveform()
                 self.studio_state.update(self.visual_state.levels,wave if wave is not None else self.studio_state.wave)
-    # ---- authoritative media volume (0-200%), APP-AMP-MULTIMEDIA-05 ----
+    # ---- authoritative media volume (0-250%), APP-AMP-MULTIMEDIA-05 ----
     def _apply_volume_range(self):
         if not hasattr(self,"vol"):return
-        ceiling=200 if self.media_volume.authorized() else 100
+        ceiling=250 if self.media_volume.authorized() else 100
         self.vol.set_range(0,ceiling)
         self.vol.set_value(min(self.media_volume.requested(),ceiling))
     def _sync_consent_cfg(self,snap):
@@ -509,7 +547,7 @@ class Amp(Gtk.Application):
         self.volume=self.media_volume.effective()/100.0
         if self.engine:self.engine.logical_volume(self.media_volume.effective())
         if hasattr(self,"vol"):
-            ceiling=200 if snap.get("extended_volume_authorized") else 100
+            ceiling=250 if snap.get("extended_volume_authorized") else 100
             if self.vol.get_adjustment().get_upper()!=ceiling:self.vol.set_range(0,ceiling)
             target=min(int(snap.get("volume_percent",0)),ceiling)
             if abs(self.vol.get_value()-target)>0.5:
@@ -527,7 +565,7 @@ class Amp(Gtk.Application):
     def clamp_step(self,direction,step=5):
         cur=self.media_volume.requested()
         nxt=cur+(step if direction>=0 else -step)
-        return max(0,min(200,nxt))
+        return max(0,min(250,nxt))
     def change_volume(self,w):
         requested=int(round(w.get_value()))
         self.media_volume.set_requested(requested)
@@ -546,7 +584,7 @@ class Amp(Gtk.Application):
         d=Gtk.Window(title="Enable extended volume?",transient_for=self.win,modal=True); d.set_default_size(330,260)
         b=box(True,10); b.set_margin_top(14); b.set_margin_bottom(14); b.set_margin_start(16); b.set_margin_end(16); d.set_child(b)
         b.append(text("Enable extended volume?","heading"))
-        body=text("Extended volume allows media playback above 100%, up to 200%.\n\n"
+        body=text("Extended volume allows media playback above 100%, up to 250%.\n\n"
                   "Higher volume may cause hearing damage and may not increase loudness if the headphone amplifier has reached its physical limits.\n\n"
                   "Nuxel uses clipping protection (a look-ahead limiter) to reduce digital distortion for high-impedance headphones.","")
         body.set_wrap(True); body.set_xalign(0); b.append(body)

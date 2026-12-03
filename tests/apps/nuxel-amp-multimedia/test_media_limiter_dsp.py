@@ -92,7 +92,7 @@ def test_bypass_is_identity_and_transitions_drain():
 def test_gain_is_clamped_to_the_supported_range():
     stage = BoostStage(48000, 2)
     stage.set_gain(50.0, True)
-    assert stage.target == 2.0
+    assert stage.target == 2.5
     stage.set_gain(float("nan"), True)
     assert stage.target == 1.0
     stage.set_gain(-3.0, True)
