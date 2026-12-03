@@ -24,7 +24,7 @@ dnf -y install e2fsprogs findutils coreutils file rpm shadow-utils acl python3 p
     gcc gcc-c++ cmake make pkgconf-pkg-config kernel-headers \
     wayland-devel wayland-protocols-devel \
     gtk3-devel webkit2gtk4.1-devel alsa-lib-devel git openssl \
-    gtk4-devel libadwaita-devel json-glib-devel
+    gtk4-devel libadwaita-devel json-glib-devel glib2-devel pulseaudio-libs-devel
 # --- BOTH Fedora 43 aarch64 repositories are REQUIRED (briq-04a) --------------
 # The GA "Everything" repo alone is NOT enough and the failure is not cosmetic:
 #   * `stevia` / `stevia-phosh-osk-provider` (the phosh on-screen keyboard) do

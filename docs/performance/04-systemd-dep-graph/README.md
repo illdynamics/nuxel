@@ -22,4 +22,22 @@ The initial source scan suspected that the ABOX timer's display ordering might c
 
 Only one runtime unit changes in final diff. No service activation policy, timer schedule, dependencies for Wi-Fi/LTE/ModemManager/radiod, display/input, boot fallback, security settings, authentication, audio commands, kernel or firmware changed. Do not mask units or use a drop-in attempting to reset ordering lists. App prewarm, wait-online, fallback timeout and other slow-looking units require installed-graph/timing evidence before editing; the modem and parallel-boot changes belong to later stages.
 
-Source discovery found 139 unit/drop-in-like paths, including historical/VM units. The new test is a scoped model, not an exhaustive audit of the effective installed graph; it does not resolve all package dependencies, mount/device jobs, generator outputs, aliases, conditional units, or live drop-ins. The actual device systemd version and graph must be checked. Capture systemctl cat/show, list-unit-files, systemd-analyze verify and critical-chain on the handset. Compare three comparable baseline/candidate boots, service health, functional regression and rollback. No measured boot acceleration or physical verification claimed; leave PR draft until owner acceptance. If permd is absent or not boot-enabled, do not introduce new enablement; report that the fix has no demonstrated boot impact on that image.
+Source discovery found 139 unit/drop-in-like paths, including historical/VM units. The new test is a scoped model, not an exhaustive audit of the effective installed graph; it does not resolve all package dependencies, mount/device jobs, generator outputs, aliases, conditional units, or live drop-ins.
+
+## Live device verification (complete)
+
+Verified on the owner's S10+ (Fedora 43, systemd 258.11-1.fc43, kernel
+4.14.253). Baseline `systemd-analyze verify` on permd/portal/bridge returned
+rc=1 with an unfixable ordering cycle, and the boot journal showed
+`nuxel-portal.service/start` being deleted every boot to break the cycle, leaving
+the portal `inactive (dead)`. After deploying only the unit remove of
+`After=nuxel-bridge.service`, verify returns rc=0, `multi-user.target` verify is
+cycle-free, and two consecutive candidate boots show no ordering-cycle
+diagnostics. `nuxel-portal.service` now reaches `active (running)` from its boot
+transaction instead of being dropped from it. permd (listener 127.0.0.1:8765,
+fail-closed read/Grant API), consent agent and HTTP bridge remain functional;
+`systemctl --failed` stays 0 and `is-system-running` stays `running`. Boot time
+is unchanged (`1min 14.8s` baseline vs `1min 14.3s`/`1min 14.8s` candidate; the
+critical chain is dominated by the unrelated `nuxel-abox-keepawake.service`).
+The only benefit is functional (portal no longer dropped), not boot speed. See
+`FINAL_REPORT.md` for the full table and hashes.
