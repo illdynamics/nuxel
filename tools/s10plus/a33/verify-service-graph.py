@@ -139,6 +139,9 @@ VM_ONLY_UNITS = {
 # does NOT enable it, and the unit file itself states why - so a future
 # contributor cannot turn the exception into a silent hole by deleting a comment.
 PROVISIONED_NOT_ENABLED = {
+    "nuxel-preload-cinema.service":
+        "PWNAGE-36000: the phone session launches the early controller; "
+        "the system unit is a manual fallback, not a second boot owner",
     "nuxel-console.service":
         "the live console has exactly ONE owner: the initramfs-started "
         "/opt/nuxel/nuxel-console already holds /run/nuxel-console.lock before "

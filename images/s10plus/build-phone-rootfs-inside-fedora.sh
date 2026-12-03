@@ -1042,9 +1042,9 @@ if [ "${NUXEL_ENABLE_LAUNCHER:-1}" = "1" ]; then
   ln -sf ../nuxel-wl-fb.service          "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-wl-fb.service"
   ln -sf ../nuxel-fallback.service       "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-fallback.service"
   ln -sf ../nuxel-button-manager.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-button-manager.service"
-  # PWNAGE-31000: bounded, fail-open pre-lockscreen video.  This unit is enabled
-  # only on launcher images; it observes nuxel-wayland + nuxel-wl-fb and never
-  # owns the framebuffer or starts an application service.
+  # PWNAGE-36000 / PERF-06: the phone session owns the early boot cinema.
+  # Provision the manual fallback unit, controller and assets, but do not
+  # schedule a second controller in the boot transaction.
   install -d "$STAGE/etc/nuxel/boot"
   install -m 0755 /nuxel/services/nuxel-preload-cinema/nuxel-preload-cinema \
     "$STAGE/usr/lib/nuxel/nuxel-preload-cinema"
@@ -1054,8 +1054,6 @@ if [ "${NUXEL_ENABLE_LAUNCHER:-1}" = "1" ]; then
     "$STAGE/etc/systemd/system/nuxel-preload-cinema.service"
   install -Dm0644 /nuxel/docs/pwnage-31000/IMPLEMENTATION.md \
     "$STAGE/usr/share/nuxel/doc/PWNAGE-31000.md"
-  ln -sf ../nuxel-preload-cinema.service \
-    "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-preload-cinema.service"
 fi
 
 # A28: the launcher's port record (nuxel-ui.service Documentation= points here)

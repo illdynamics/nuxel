@@ -1,0 +1,17 @@
+[Unit]
+Description=Nuxel ABox keep-awake (prevents DSP runtime-suspend audio wedge)
+# PERF-06: radiod (radio/SIPC/CP/LTE/IMS) does not depend on the ABOX audio DSP
+# being pinned awake; removing the redundant Before=nuxel-radiod.service lets the
+# radio daemon reach CP ONLINE / LTE / IMS in parallel with the audio-stack pin.
+# The audio stack itself still requires the pin, so Before=nuxel-audio-session.service
+# (and multi-user.target via WantedBy) is retained unchanged.
+Before=nuxel-audio-session.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/nuxel/nuxel-abox-keepawake.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
