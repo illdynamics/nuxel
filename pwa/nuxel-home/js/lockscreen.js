@@ -29,7 +29,7 @@
 (function (global) {
   'use strict';
 
-  const VERSION = 'v0.9.12-beta';
+  const VERSION = 'v0.9.13-beta';
   const WALLPAPER = { w: 768, h: 1376 };
   /* The illustrated penguin's approximate opaque bounds in wallpaper pixels,
      measured from the shipped asset.  Only the vertical extent matters here:
@@ -197,24 +197,26 @@
          band; open -> the bottom dock below the credential panel. */
       this._positionHandle();
       if (this.hint) {
-        const text = panel ? '' : (this.mode === 'swipe'
+        const text = panel ? '' : (this.mode === 'unknown'
+          ? 'Checking unlock method…' : (this.mode === 'swipe'
           ? 'swipe up to unlock'
-          : 'tap the lockhead to open ' + modeLabel(this.mode));
+          : 'tap the lockhead to open ' + modeLabel(this.mode)));
         this.hint.hidden = !text;
         this.hint.textContent = text;
       }
       try {
         this.handle.setAttribute('aria-label', panel
           ? 'Credential panel open'
-          : (this.mode === 'swipe' ? 'Drag the penguin upward to unlock'
-                                   : 'Tap/put your finger on the penguin to open ' + modeLabel(this.mode)));
+          : (this.mode === 'unknown' ? 'Checking unlock method'
+            : (this.mode === 'swipe' ? 'Drag the penguin upward to unlock'
+                                   : 'Tap/put your finger on the penguin to open ' + modeLabel(this.mode))));
       } catch (e) { /* older engines */ }
       try { this._previewPanelOverlap(); } catch (e) { /* observation only */ }
     }
 
     _onModeChange(mode) {
       const previous = this.mode;
-      this.mode = mode || 'swipe';
+      this.mode = mode || 'unknown';
       /* The panel owner's own onPanelMode callback carries the authoritative
          panel state; reading isPanelOpen() here raced it (a new panel reported
          "closed" because this ran before the surface was painted). */
@@ -224,29 +226,15 @@
       this._applyHandleDock();
       /* A credential panel that just closed/changed could have a stale gesture
          in flight; never carry one across a mode change. */
-      if (this.gesture) this._cancelGesture('mode-change');
-      /* A88: when the panel is closed and the OWNER changes the method (e.g.
-         Settings -> swipe only / PIN), the live lock must be re-armed in that
-         method right away.  Without this the lock provider stayed unlocked
-         from before the switch, so only the next 4 s reconcile or a reboot
-         brought the lockhead back. */
-      if (!this.panelOpen && previous && previous !== this.mode && this.locked) {
-        try {
-          if (this.auth && typeof this.auth.refresh === 'function') {
-            Promise.resolve(this.auth.refresh()).catch(() => null);
-          }
-        } catch (e) { /* observation only */ }
-        this._trace('mode-rearmed ' + previous + '->' + this.mode);
-      }
+      if (this.gesture && previous !== this.mode) this._cancelGesture('mode-change');
     }
 
     _onPanelMode(open, mode) {
       this._trace('PANEL-CALL ' + open + ' ' + mode);
       this.mode = mode || this.mode;
       this.panelOpen = !!open;
-      /* Keep the painted surface aligned with the provider while it is open;
-         stop the moment it closes so a fresh open reads the mode again. */
-      if (this.panelOpen) this._startModeReconcile(); else this._stopModeReconcile();
+      // Reconciliation belongs to the locked lifecycle, not panel visibility.
+      // An unknown/closed surface must also recover when the bridge returns.
       this._trace('panel=' + (this.panelOpen ? 'open' : 'closed') + ' mode=' + this.mode + ' was=' + this.panelOpen);
       /* evidence only: what the panel-owner sees after this callback */
       this._trace('panel-check open=' + this.panelOpen);
@@ -268,27 +256,9 @@
        Returns a promise so callers can order it after the lock state write. */
     _syncAuthMode() {
       if (!this.auth) return Promise.resolve(null);
-      return Promise.resolve(this.auth.show()).then((shown) => {
-        /* show() now returns its authoritative status; if an older surface
-           still resolves nothing, fall back to the status it just confirmed on
-           the instance (never to a guess). */
-        const st = shown || this.auth.status || null;
-        this._trace('auth-sync mode=' + ((st && st.mode) || '-') +
-                    ' effective=' + (this.auth.effectiveMode || '-') +
-                    ' visible=' + (this.auth.isVisible ? (this.auth.isVisible() ? 1 : 0) : 'n/a'));
-        /* A83: the auth surface's effective mode (the one actually painted) is
-           decided inside auth.show(); never re-derive it from a status object
-           that may be a non-answer, or the caller would reveal the swipe handle
-           over a live keypad. */
-        const answeredMode = (st && st.success !== false && st.mode) ? st.mode : '';
-        const mode = this.auth.effectiveMode || answeredMode || (st && st.mode) ||
-          (this.mode && this.mode !== 'swipe' ? this.mode : 'pin');
-        this.mode = mode;
-        if (this.auth) this.panelOpen = !!(this.auth.isPanelOpen && this.auth.isPanelOpen());
-        this._setSwipeAffordance(true);
-        this._applyHandleDock();
-        return st;
-      });
+      // The auth reducer owns mode and panel state; its callbacks update this
+      // lockhead. Do not independently reinterpret late status responses.
+      return Promise.resolve(this.auth.show());
     }
 
     /* Lock-screen credential setup was removed: a pattern/PIN may only be set
@@ -355,11 +325,11 @@
            reconciler skips in-flight submissions and asks show() to paint the
            provider's real mode for a revealed credential device. */
         if (this.auth.busy === true) return;
+        if (this.auth.effectiveMode !== 'unknown' && this._displayOff()) return;
         Promise.resolve(this.auth.reconcileMode()).catch(() => {});
       };
       this._modeReconcileTick = tick;
       this._modeReconcileTimer = global.setInterval(tick, 3000);
-      tick();
     }
 
     _stopModeReconcile() {
@@ -881,18 +851,13 @@
       this._updateBattery();
       this._updateTouchWarning();
       this._startIndicators();
-      /* A80: the authoritative lock mode decides whether the penguin gesture
-         or a credential surface is presented.  Fail closed: if the bridge
-         cannot answer, keep the swipe handle (it still re-verifies). */
-      Promise.resolve(this._syncAuthMode()).catch(() => {
-        /* A86: a failed sync keeps the last confirmed credential mode (or PIN);
-           showing the swipe penguin here unlocked a credential-mode phone. */
-        if (this.mode !== 'swipe') this.mode = this.mode || 'pin';
-        else this.mode = 'pin';
-        this.panelOpen = false;
-        this._setSwipeAffordance(true);
-        this._applyHandleDock();
-      });
+      // The auth surface synchronously enters neutral unknown state on a new
+      // lock, then paints only after provider confirmation. Wake/re-show uses
+      // the same reducer without closing an already selected fallback.
+      if (this.auth) {
+        Promise.resolve(this._syncAuthMode()).catch(() => {});
+        this._startModeReconcile();
+      }
       this._wiggleOnce(this._displayOff() ? 2500 : 900);
       try { document.dispatchEvent(new CustomEvent('nuxel:lockscreen-shown')); } catch (e) {}
       this._trace('show version=' + VERSION + ' reason=' + (reason || 'unknown') +

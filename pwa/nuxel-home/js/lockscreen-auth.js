@@ -28,7 +28,7 @@
 (function (global) {
   'use strict';
 
-  const VERSION = 'v0.9.12-beta';
+  const VERSION = 'v0.9.13-beta';
   const DOTS = 9;
   const PATTERN_DOT = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({
     x: 50 + (i % 3) * 100, y: 50 + Math.floor(i / 3) * 100,
@@ -161,21 +161,32 @@
   function fingerprintStatus() {
     return bridgeCall('fingerprint', 'status', {});
   }
-  /* A status answer is the authority for the lock MODE (pattern vs PIN), so a
-     single transient non-answer must not be reported as "no status": the
-     surface then fell back to a guess and either kept the keypad on a pattern
-     device or (before the fail-closed show()) revealed a swipeable lockhead.
-     Retry a few times with a short backoff; only real answers (success!==false
-     with a mode) are returned, so the caller can tell "answered" from "missed".
-     A genuinely unreachable bridge still ends in a non-answer (honest). */
-  async function securityStatus(attempt) {
-    attempt = attempt || 0;
-    let res = null;
-    try { res = await bridgeCall('security', 'status', {}); } catch (e) { res = null; }
-    const answered = !!(res && res.success !== false && res.mode);
-    if (answered || attempt >= 3) return res;
-    await new Promise((r) => setTimeout(r, 150 * (attempt + 1)));
-    return securityStatus(attempt + 1);
+  // Never obtain authentication mode through the generic/mock bridge client.
+  // Only an explicit successful status with a real mode and boolean lock flag
+  // is a usable observation. Failed reads do not manufacture a PIN or swipe.
+  function validSecurityStatus(st) {
+    return !!(st && st.success === true && typeof st.locked === 'boolean' &&
+      ['swipe', 'unlock', 'pin', 'pattern', 'fingerprint'].includes(st.mode));
+  }
+
+  async function securityStatus(signal) {
+    const client = global.NuxelSecurityLock;
+    if (!client || typeof client.call !== 'function') return null;
+    try {
+      const st = await client.call('security', 'status', {}, { signal });
+      return validSecurityStatus(st) ? st : null;
+    } catch (e) { return null; }
+  }
+
+  function primarySurface(st) {
+    if (!validSecurityStatus(st)) return 'unknown';
+    if (st.mode === 'unlock') return 'swipe';
+    if (st.mode === 'fingerprint') {
+      const fp = st.fingerprint || {};
+      return fp.provider_ready && fp.enrolled && st.pin_fallback_set
+        ? 'fingerprint' : 'pin';
+    }
+    return st.mode;
   }
 
   function buzz(ms) {
@@ -229,9 +240,15 @@
          exists, so the lock screen states that plainly and the PIN below is
          the working path -- it never paints a scanner that cannot read. */
       this.preview = false;
-      this.mode = 'swipe';
-      this.effectiveMode = 'swipe';
+      this.mode = 'unknown';
+      this.effectiveMode = 'unknown';
       this.status = null;
+      this._active = false;
+      this._modeEpoch = 0;
+      this._modeFlight = null;
+      this._cancelModeRead = null;
+      this._openRequested = false;
+      this._explicitPinFallback = false;
       this.pin = '';
       this.sequence = [];
       this.drawing = false;
@@ -799,129 +816,74 @@
     }
 
     /* -------------------------------------------------------------- state */
-    refresh() {
-      /* A89: an UNANSWERED status used to leave `mode` where a transient
-         fallback had put it (the boot gate's `keep=pin`), so a pattern device
-         kept the keypad forever even after the bridge became reachable.  A
-         non-answer now clears the local mode so show()/the reconciler ask
-         again instead of treating a guess as authority. */
-      return securityStatus().then((st) => {
-        if (st && st.success !== false) {
-          this.status = st;
-          this.mode = st.mode || 'swipe';
-        } else {
-          this.mode = '';
-        }
-        return this.status;
-      }).catch(() => { this.mode = ''; return this.status; });
-    }
+    refresh() { return this.reconcileMode(); }
 
-    /* A89: keep the visible credential surface aligned with the provider.
-       Locking shows the panel, and several independent paths can open/re-show
-       it (boot gate, 6 s reconcile, display wake, a stale status round).  If any
-       of them lands after the authoritative mode was painted, the keypad can
-       remain on a pattern device.  The bridge is the authority, so while the
-       overlay is up and no credential is being submitted, a periodic status
-       read re-applies `mode`/`effectiveMode` and re-paints an open panel when
-       the provider's mode is the real one. */
+    // One status request per active lockscreen. The same reducer serves boot,
+    // a queued open, wake, Settings refresh and periodic reconciliation.
+    // Late responses from an earlier lockscreen cannot reopen its panel.
     reconcileMode() {
-      if (!this.el || this.el.hidden) return Promise.resolve(null);
-      if (this.busy) return Promise.resolve(this.status);
-      return securityStatus().then((st) => {
-        if (!st || st.success === false || !st.mode) return st;
+      if (!this.el || !this._active || this.busy || this.drawing || this._fpInFlight) {
+        return Promise.resolve(null);
+      }
+      if (this._modeFlight) return this._modeFlight;
+      const epoch = this._modeEpoch;
+      const controller = typeof global.AbortController === 'function' ? new global.AbortController() : null;
+      let finish;
+      const cancelled = new Promise(resolve => { finish = resolve; });
+      const cancel = () => {
+        if (controller) controller.abort();
+        finish(null);
+      };
+      this._cancelModeRead = cancel;
+      // Bound the complete read (including token mint). A lost reply must
+      // not monopolize the mode observer indefinitely. No credential RPC
+      // is subject to this deadline.
+      const timer = global.setTimeout(cancel, 12000);
+      const request = Promise.race([securityStatus(controller && controller.signal), cancelled]).then((st) => {
+        if (!this._active || epoch !== this._modeEpoch ||
+            this.busy || this.drawing || this._fpInFlight || !validSecurityStatus(st)) return null;
+        const previous = this.mode;
         this.status = st;
-        this.mode = st.mode;
+        this.mode = st.mode === 'unlock' ? 'swipe' : st.mode;
         this.pinFallbackSet = !!st.pin_fallback_set;
-        const fp = st.fingerprint || {};
-        let want;
-        if (st.mode === 'fingerprint') {
-          want = (st.fingerprint && st.fingerprint.provider_ready && st.fingerprint.enrolled &&
-                  st.pin_fallback_set) ? 'fingerprint' : 'pin';
-        } else if (st.mode === 'unlock') {
-          want = 'swipe';
-        } else {
-          want = st.mode;
+        if (previous !== this.mode || !this.pinFallbackSet) this._explicitPinFallback = false;
+        const primary = primarySurface(st);
+        const want = this._explicitPinFallback ? 'pin' : primary;
+        const open = want !== 'swipe' && (this.panelOpen || this._openRequested);
+        this._openRequested = false;
+        if (want !== this.effectiveMode || open !== this.panelOpen) {
+          this._trace('auth-mode ' + this.effectiveMode + '->' + want);
+          this._showMode(want, { open });
+        } else if (open) {
+          // A same-mode poll must not clear digits, a drawn pattern, or errors.
+          this._paintSurfaces();
         }
-        /* The lock is up but no valid credential surface is revealed yet: the
-           boot render fell back to a guessed mode (or its status answer was
-           lost).  A credential device must never stay on the glass without its
-           pattern/PIN surface; let show() paint the provider's real mode. */
-        const noSurface = !this.effectiveMode ||
-          (this.effectiveMode === 'swipe' && want !== 'swipe');
-        if (noSurface) {
-          this._trace('auth-reconcile arm=' + (this.effectiveMode || '-') + '->' + want);
-          return this.show();
-        }
-        if (want === this.effectiveMode) {
-          if (this.panelOpen) this._paintSurfaces();
-          return st;
-        }
-        this._trace('auth-reconcile ' + this.effectiveMode + '->' + want);
-        this._showMode(want, { open: this.panelOpen });
         return st;
-      }).catch(() => this.status);
+      }).finally(() => {
+        global.clearTimeout(timer);
+        if (this._modeFlight === request) {
+          this._modeFlight = null;
+          this._cancelModeRead = null;
+        }
+      });
+      this._modeFlight = request;
+      return request;
     }
 
     show() {
       if (!this.el) return Promise.resolve(null);
       this._positionScanner();
-      this.panelOpen = false;
-      return this.refresh().then(() => {
-        const st = this.status || {};
-        /* A83: the server is the authority, but a transient non-answer (bridge
-           still warming, mock fallback, 5xx) must never silently downgrade a
-           credentialed device to the swipe penguin: that is exactly the state
-           where the owner sees a lockhead instead of the keypad.  When the lock
-           mode is unknown, keep the last confirmed credential mode; only a
-           fresh, successful status may say "swipe". */
-        const answered = !!(st.success !== false && (st.mode || st.locked !== undefined));
-        let mode = st.mode || '';
-        if (!answered) {
-          /* A86: fail CLOSED.  An unanswered status must never paint the
-             swipe-only glass (that presented a swipeable lockhead on a device
-             whose stored mode could be PIN/pattern).  Keep the last confirmed
-             credential mode, otherwise the PIN keypad -- the universal
-             fallback -- until the bridge answers. */
-          const last = this.mode && this.mode !== 'swipe' ? this.mode : '';
-          mode = last || 'pin';
-          this._trace('auth-status-fallback keep=' + mode);
-        }
-        this.mode = mode;
-        this.pinFallbackSet = !!st.pin_fallback_set;
-        this.swipeDirect = (mode === 'swipe' || mode === 'unlock');
-        const fp = st.fingerprint || {};
-        if (mode === 'fingerprint') {
-          /* A84: WITH a usable matcher the scanner surface is what the owner
-             needs.  WITHOUT one (the current S10+ build: no TEEGris TA) a
-             docked lockhead that opens a dead scanner is pointless - it opens
-             the PIN screen straight away, which is the only way in.  The mode
-             itself stays 'fingerprint' (the stored fallback PIN verifies). */
-          const usable = !!(st.fingerprint && st.fingerprint.provider_ready &&
-                            st.fingerprint.enrolled && st.pin_fallback_set);
-          this.effectiveMode = usable ? 'fingerprint' : 'pin';
-        } else if (mode === 'unlock') {
-          this.effectiveMode = 'swipe';
-        } else {
-          this.effectiveMode = mode;
-        }
-        /* A lock never opens with a panel and a swipe never opens with one:
-           both start on the lockhead alone. */
-        this.panelOpen = false;
-        this._showMode(this.effectiveMode);
-        if (this.effectiveMode === 'fingerprint') {
-          const enrolled = !!fp.enrolled;
-          const ready = !!fp.provider_ready;
-          this._fpMessage(!ready
-            ? 'Fingerprint scanner unavailable on this build (' + (fp.blocker || 'no secure provider') + ') — use PIN'
-            : (!enrolled ? 'No fingerprint registered — use PIN or set one up in Settings'
-               : 'Touch the scanner to unlock'));
-        }
-        /* Return the authoritative status this render was based on.  It used
-           to resolve `undefined`, so callers (the lockhead's _syncAuthMode)
-           logged `mode=-` and re-derived the launch mode from a guess instead
-           of the provider's answer. */
-        return this.status;
-      });
+      if (!this._active) {
+        this._active = true;
+        this._modeEpoch++;
+        this.status = null;
+        this.mode = 'unknown';
+        this.pinFallbackSet = false;
+        this._openRequested = false;
+        this._explicitPinFallback = false;
+        this._showMode('unknown');
+      }
+      return this.reconcileMode();
     }
 
     _showMode(mode, opts) {
@@ -935,10 +897,10 @@
          FIRST (onModeChange), so the handle knows which mode it is docking for
          before any panel callback runs. */
       this._notifyMode(previous);
-      if (mode === 'swipe') {
+      if (mode === 'swipe' || mode === 'unknown') {
+        this._setPanelOpen(false);
         this.el.hidden = true;
-        this.panelOpen = false;
-        this.swipeDirect = true;
+        this.swipeDirect = mode === 'swipe';
         return;
       }
       this.el.hidden = false;
@@ -1001,7 +963,7 @@
 
     _paintSurfaces() {
       const mode = this.effectiveMode;
-      const open = mode !== 'swipe' && this.panelOpen;
+      const open = (mode === 'pin' || mode === 'pattern' || mode === 'fingerprint') && this.panelOpen;
       /* A88: a closed panel shows no stale error text either; an error only
          lives while its panel is on the glass. */
       if (!open && this.errorEl) this.errorEl.textContent = '';
@@ -1018,23 +980,22 @@
        mode empty) fall back to the provider-confirmed mode so a tap can still
        open the keypad/pattern instead of doing nothing. */
     _surfaceMode() {
-      if (this.effectiveMode === 'swipe' || this.effectiveMode === 'pin' ||
-          this.effectiveMode === 'pattern' || this.effectiveMode === 'fingerprint') {
+      if (['swipe', 'pin', 'pattern', 'fingerprint'].includes(this.effectiveMode)) {
         return this.effectiveMode;
       }
-      const m = this.mode || (this.status && this.status.mode) || '';
-      if (m === 'unlock') return 'swipe';
-      if (m === 'pin' || m === 'pattern') return m;
-      if (m === 'fingerprint') {
-        const fp = (this.status && this.status.fingerprint) || {};
-        return (fp.provider_ready && fp.enrolled) ? 'fingerprint' : 'pin';
-      }
-      return 'swipe';
+      return primarySurface(this.status);
     }
 
     openPanel() {
       if (!this.el) return false;
       if (this._surfaceMode() === 'swipe') return false;
+      if (this._surfaceMode() === 'unknown') {
+        // Preserve the gesture, not a guessed credential type. In swipe mode
+        // a fresh gesture is required after confirmation; never auto-unlock.
+        this._openRequested = true;
+        this.reconcileMode().catch(() => {});
+        return false;
+      }
       /* Reveal the provider's real surface if the boot render left none. */
       if (this.effectiveMode !== this._surfaceMode()) this.effectiveMode = this._surfaceMode();
       if (this.effectiveMode === 'fingerprint') {
@@ -1053,7 +1014,11 @@
       return true;
     }
 
-    closePanel() { if (this._surfaceMode() !== 'swipe') this._setPanelOpen(false); }
+    closePanel() {
+      this._openRequested = false;
+      if (this._explicitPinFallback) this.cancelToLockhead();
+      else if (this._surfaceMode() !== 'swipe') this._setPanelOpen(false);
+    }
 
     _wireFallback() {
       const cancel = el('lockscreen-auth-cancel');
@@ -1086,6 +1051,7 @@
         this._error('No PIN set yet. Set one in Settings \u2192 Security.');
         return;
       }
+      this._explicitPinFallback = true;
       this._showMode('pin', { open: true });
     }
 
@@ -1097,10 +1063,11 @@
       this.pin = ''; this._paintPin();
       this._resetPattern();
       // Restore the selected method after leaving its PIN fallback.
-      const fp = (this.status && this.status.fingerprint) || {};
-      const mode = this.mode === 'fingerprint' && !(fp.provider_ready && fp.enrolled) ? 'pin' : this.mode;
-      this._showMode(mode === 'unlock' ? 'swipe' : mode);
-      this._setPanelOpen(false);
+      this._explicitPinFallback = false;
+      this._openRequested = false;
+      const mode = validSecurityStatus(this.status) ? primarySurface(this.status)
+        : (['pin', 'pattern', 'fingerprint', 'swipe'].includes(this.mode) ? this.mode : 'unknown');
+      this._showMode(mode);
     }
 
     _shake(surface) {
@@ -1118,6 +1085,13 @@
     /* Called by Home after a successful unlock so stale state never carries
        a typed PATTERN/PIN to the next lock. */
     hide() {
+      this._active = false;
+      this._modeEpoch++;
+      if (this._cancelModeRead) this._cancelModeRead();
+      this._cancelModeRead = null;
+      this._modeFlight = null;
+      this._openRequested = false;
+      this._explicitPinFallback = false;
       this._setPanelOpen(false);
       if (this.el) this.el.hidden = true;
       this.pin = ''; this._paintPin();

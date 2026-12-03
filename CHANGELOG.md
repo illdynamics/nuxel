@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — v0.9.13-beta: PERF-03 eliminate guessed PIN-to-pattern boot transition
+
+- **No transient PIN keypad before the provider confirms the mode.** Unknown mode is now a neutral existing lockhead (no credential panel, no direct-swipe). Only an explicit successful security status with a real mode and boolean lock flag paints a surface; an early tap/swipe queues a panel open and the confirmed pattern opens on its own once the provider answers. Late replies from older lockscreen lifecycles are ignored, same-mode refresh preserves input, an explicit PIN fallback persists, and hide cancels the read-only observation.
+- **Cancellation is scoped to the read-only `security/status` call** (12-second deadline, abort on hide). Credential submission, lock, unlock, enrollment and policy writes are untouched. Polling is skipped with display off once the mode is known.
+- **Configured pattern + PIN fallback remain the active method**; PIN-only, swipe and fingerprint (where supported) routes stay functional. No credential provider, hash, salt, store, lock policy, biometric enrollment, keyring or chrome change.
+- Whole-repo version lockstep `0.9.12-beta -> 0.9.13-beta`. PERF-03 runtime cache marker stays `v0912-perf03` (script suffix `perf03-mode`), independent of this release metadata bump.
+
 ## 2026-12-03 — v0.9.12-beta: PERF-02 authoritative lock-state propagation
 
 - **A warm reload never re-locks an authenticated session.** `security_provider.ensure_state()` is now idempotent: it validates and retains the provider-owned schema-1 lock state (`/run/nuxel/security/lock-state.json`) instead of unconditionally rewriting `locked: true`. Home startup requests `security/ensure-state` once and reconciles against the provider rather than issuing an explicit boot `security/lock`. The provider, native navdock/statusbar, the bridge launch gate and Home all read the same authority; none of them may release the lock from a stale or unknown answer.

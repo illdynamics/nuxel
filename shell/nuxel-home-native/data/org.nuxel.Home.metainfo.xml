@@ -47,6 +47,17 @@
   </screenshots>
 
   <releases>
+    <release version="0.9.13-beta" date="2026-12-03">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.13-beta</url>
+      <description>
+        <p>Nuxel Home v0.9.13-beta — eliminate the guessed PIN-to-pattern boot transition (PERF-03).</p>
+        <ul>
+          <li>Cold boot shows a neutral lockhead until the provider confirms the mode; no transient PIN keypad before the configured pattern</li>
+          <li>Explicit PIN fallback, PIN-only, swipe and supported fingerprint routes stay functional</li>
+          <li>Read-only mode observation is time-bounded and aborted on hide; credential submission is never cancelled</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.9.12-beta" date="2026-12-03">
       <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.12-beta</url>
       <description>

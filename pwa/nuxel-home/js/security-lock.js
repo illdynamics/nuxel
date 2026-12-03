@@ -38,8 +38,9 @@
   }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
-  async function direct(ns, verb, params, retried, netAttempt) {
+  async function direct(ns, verb, params, retried, netAttempt, signal) {
     netAttempt = netAttempt || 0;
+    if (signal && signal.aborted) return { success: false, error: 'status_cancelled' };
     try {
       /* Identity is still required after the G0 boundary: Home's app-bound
          session token is fetched from the launcher relay.  The direct fetch is
@@ -62,19 +63,21 @@
           }
         } catch (e) { token = ''; }
       }
+      if (signal && signal.aborted) return { success: false, error: 'status_cancelled' };
       var headers = { 'Content-Type': 'application/json',
                       'X-Nuxel-Bridge-Version': bridgeVersion() };
       if (token) headers.Authorization = 'Bearer ' + token;
       var res = await fetch(RPC_URL, {
         method: 'POST',
         headers: headers,
+        signal: signal || undefined,
         body: JSON.stringify({ app_id: 'org.nuxel.Home', namespace: ns, verb: verb,
                                params: params || {} })
       });
       if (res.status === 401 && !retried) {
         _cachedToken = '';
         if (global.NuxelBridge) global.NuxelBridge._pageBoundToken = '';
-        return direct(ns, verb, params, true);
+        return direct(ns, verb, params, true, undefined, signal);
       }
       if (!res.ok) {
         /* The shared client's classic 401 route is still allowed (the bridge
@@ -82,6 +85,7 @@
         var alt = await global.NuxelBridge.bridgeFetch('/rpc', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: signal || undefined,
           body: JSON.stringify({ app_id: 'org.nuxel.Home', namespace: ns, verb: verb,
                                  params: params || {} })
         }).catch(function () { return null; });
@@ -100,15 +104,21 @@
       }
       return doc && doc.result !== undefined ? doc.result : doc;
     } catch (e) {
+      if (signal && signal.aborted) return { success: false, error: 'status_cancelled' };
       if (netAttempt < 3 && transientFetchError(e)) {
         _cachedToken = '';
         await wait(120 * (netAttempt + 1));
-        return direct(ns, verb, params, retried, netAttempt + 1);
+        return direct(ns, verb, params, retried, netAttempt + 1, signal);
       }
       return { success: false, error: String(e && e.message || e) };
     }
   }
-  function call(ns, verb, params) { return direct(ns, verb, params); }
+  function call(ns, verb, params, options) {
+    // PERF-03: cancellation applies only to read-only mode observation, never
+    // to credential submission, lock, unlock, enrollment or policy writes.
+    const signal = ns === 'security' && verb === 'status' && options && options.signal;
+    return direct(ns, verb, params, undefined, undefined, signal);
+  }
   /* A lock unlock must not reuse a page token minted for a replaced/expired
      page: forget it so direct() re-mints through the launcher relay. */
   function invalidateToken() { _cachedToken = ''; }

@@ -1,5 +1,5 @@
 project('nuxel-home-native',
-    version: '0.9.12-beta',
+    version: '0.9.13-beta',
     meson_version: '>= 0.53.0',
 )
 
