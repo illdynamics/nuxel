@@ -2,13 +2,13 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.8-beta** — known-good checkpoint. The live S10+ handset state is now
+**v0.9.10-beta** — known-good checkpoint. The live S10+ handset state is now
 merged to `main`: working 3.5 mm jack audio, complete hotspot + DHCP/DNS/
 forward with reboot-persistence and self-heal watchdog, reconciled telephony
 (radiod superset of live speaker-route + media-pacer watchdog), correct
 status-bar/nav-dock icons, PenGuru Squad in the dock, and Nuxel Amp v0.2.7
 (reproducible native GTK4/GStreamer source committed under `apps/nuxel-amp/`).
-See [`docs/releases/v0.9.8-beta.md`](docs/releases/v0.9.8-beta.md).
+See [`docs/releases/v0.9.10-beta.md`](docs/releases/v0.9.10-beta.md).
 
 **v0.9.5-beta** — SMS final acceptance. Messages shows every stored logical SMS
 (conversations, per-thread history, All messages), with add-only SIM import/sync

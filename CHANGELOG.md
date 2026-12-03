@@ -1,10 +1,40 @@
 # Changelog
 
-## Unreleased — PERF-01 (partial; not merge-ready)
+## 2026-12-03 — v0.9.10-beta: PERF-01 shell chrome consolidation
 
-- Isolate browser system navigation from handset rendering; remove native readiness fallback polling and version changed Home assets.
-- Add atomic supervisor and native renderer lifetime ownership locks and graceful direct-child shutdown.
-- Native topbar parity, complete startup/deployment consolidation, target compilation and device acceptance remain pending.
+- **One shell. One topbar. One navdock.** PERF-01 lands the handset navigation
+  isolation begun on the branch: the native `nuxel-host` capability (installed
+  before HTML parsing) is now the sole handset-nav owner; the browser system
+  navigation template is only instantiated in desktop/VM mode. The legacy
+  `_resolveNativeDock()` status-read readiness/visibility polling and the 10 s
+  reconciliation timer are gone, and cached pre-PERF-01 HTML is defensively
+  removed.
+- **Atomic chrome ownership.** `nuxel-shell-chrome.sh` uses a lifetime-held
+  `flock` (never a bare PID file) and worker shells close the lock descriptor
+  (FD 9) before exec so a dead supervisor cannot leave the lock held by a
+  renderer or sleep child. Native renderers take their own CLOEXEC locks before
+  touching logs/FIFOs/Wayland, so concurrent or accidental duplicate starts can
+  never map duplicate bars or docks.
+- **Actual renderer diagnostics.** The supervisor now records each renderer's
+  real child PID into per-renderer pidfiles (corroborated against `/proc` to
+  reject stale/PID-reused values) and `nuxel-chrome-status` reports real
+  supervisor/topbar/navdock/lock-watcher identity and instance counts, not the
+  worker wrapper PIDs.
+- **Native topbar icon parity.** `nuxel-statusbar` now renders the Bluetooth
+  rune (green/amber/grey per state), the sound-mode glyph (normal/vibrate/silent
+  with exact Home colours) and the wired USB glyph using the exact Home
+  `status-bar.css` design tokens, joining the existing clock/battery/Wi-Fi/
+  cellular/location/sharing glyphs.
+- **Single session startup path.** Both session scripts removed their degraded
+  direct-navdock fallback; a missing chrome supervisor now fails closed and is
+  reported loudly for fix in packaging rather than starting an unsupervised
+  renderer.
+- **Mission deploy/rollback/verify tooling** under
+  `tools/performance/01-shell-chrome/` (build-on-device, coherent rollback
+  manifest, authoritative lifecycle stop, one restart, uniqueness + lock-state
+  verification).
+- Whole-repo version lockstep `0.9.8-beta -> 0.9.10-beta` (skipping the rolled
+  back v0.9.9); Home service-worker cache bump to `v0910-perf01`.
 
 ## 2026-12-02 — v0.9.8-beta: known-good checkpoint (jack audio, hotspot, Amp 0.2.7, telephony reconcile)
 

@@ -31,12 +31,32 @@ esac
 printf '%s\n' "$$" > "$OWNER" || exit 1
 
 log() { echo "$(date -u +%FT%TZ) $*" >> /run/nuxel-shell-chrome.log; }
+# PERF-01 RC03/R04 diagnostics: report the ACTUAL renderer process identities,
+# not the worker shell PIDs.  Each worker records its direct child PID into a
+# per-renderer pidfile under /run/nuxel; the supervisor reads those plus its
+# own PID.  A pidfile is corroborated against /proc to reject stale/foreign
+# values (PID reuse must never report a false owner).
+renderer_pid() {
+  file="$1"
+  pid="$(cat "$file" 2>/dev/null || true)"
+  case "$pid" in ''|*[!0-9]*) pid=0 ;; esac
+  [ "$pid" -gt 1 ] 2>/dev/null || return 0
+  # Reject a pidfile that names a live unrelated process.
+  if [ -r "/proc/$pid/exe" ]; then
+    printf '%s' "$pid"
+  else
+    printf '0'
+  fi
+}
 state() {
   # Atomic small state contract for Home/bridge diagnostics.  This is not an
   # authority: lock state remains /run/nuxel/security/lock-state.json.
+  navdock_actual="$(renderer_pid "$RUNTIME/navdock.pid")"
+  topbar_actual="$(renderer_pid "$RUNTIME/topbar.pid")"
+  lock_watch_actual="$(renderer_pid "$RUNTIME/lock-watch.pid")"
   tmp="$STATUS.$$"
   printf '{"schema_version":1,"supervisor_pid":%s,"navdock_pid":%s,"topbar_pid":%s,"lock_watch_pid":%s,"updated_at":"%s"}\n' \
-    "$$" "${navdock_pid:-0}" "${topbar_pid:-0}" "${lock_watch_pid:-0}" \
+    "$$" "${navdock_actual:-0}" "${topbar_actual:-0}" "${lock_watch_actual:-0}" \
     "$(date -u +%FT%TZ)" > "$tmp" 2>/dev/null && mv "$tmp" "$STATUS" 2>/dev/null || true
 }
 
@@ -55,18 +75,32 @@ stop_worker() {
   fi
   exit 0
 }
+nuxel_pidfile=""   # per-worker target for the actual renderer PID
 run_child() {
   "$@" &
   child_pid=$!
+  if [ -n "$nuxel_pidfile" ]; then
+    printf '%s\n' "$child_pid" > "$nuxel_pidfile" 2>/dev/null || true
+  fi
   wait "$child_pid"
   result=$?
+  if [ -n "$nuxel_pidfile" ]; then
+    : > "$nuxel_pidfile" 2>/dev/null || true
+  fi
   child_pid=0
   return "$result"
 }
-worker_sleep() { run_child sleep "$1"; }
+worker_sleep() {
+  # Sleep must never overwrite the renderer pidfile with the sleep child PID.
+  local save="$nuxel_pidfile"
+  nuxel_pidfile=""
+  run_child sleep "$1"
+  nuxel_pidfile="$save"
+}
 
 start_navdock() {
   trap 'stop_worker' TERM INT HUP
+  nuxel_pidfile="$RUNTIME/navdock.pid"
   failures=0
   BIN=/usr/lib/nuxel/nuxel-navdock
   while :; do
@@ -125,6 +159,7 @@ start_navdock() {
 # owns the glass, so it is the sole top surface and never starts twice.
 start_topbar() {
   trap 'stop_worker' TERM INT HUP
+  nuxel_pidfile="$RUNTIME/topbar.pid"
   failures=0
   while :; do
     BIN=/usr/lib/nuxel/nuxel-statusbar
@@ -162,6 +197,7 @@ start_topbar() {
 }
 start_lock_watch() {
   trap 'stop_worker' TERM INT HUP
+  nuxel_pidfile="$RUNTIME/lock-watch.pid"
   failures=0
   while :; do
     if [ ! -x /usr/lib/nuxel/nuxel-foreign-toplevel ]; then

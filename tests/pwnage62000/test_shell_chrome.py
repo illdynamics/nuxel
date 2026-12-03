@@ -38,8 +38,13 @@ def main():
     check("nuxel-navdock" in supervisor and "nuxel-statusbar" in supervisor and
           "watch-lock" in supervisor,
           "supervisor owns navdock, native top bar and lock watcher")
-    check('if [ ! -x /usr/lib/nuxel/nuxel-statusbar ]' in supervisor,
-          "missing native bar degrades to the Home DOM bar instead of crashing the session")
+    # PERF-01: the session never independently launches the native statusbar and
+    # never falls back to a raw navdock; the supervisor is the single chrome owner
+    # and a missing supervisor fails closed (no unsupervised renderer).
+    check('if [ -x /usr/lib/nuxel/nuxel-shell-chrome.sh ]' in session and
+          'shell-chrome supervisor missing' in session and
+          'nohup /usr/lib/nuxel/nuxel-navdock' not in session.split("starting supervised shell chrome")[1][:600],
+          "session starts chrome only through the supervisor and fails closed without one")
 
     check("watch-lock" in ft and "LOCK_RECEIPT" in ft and "FOREGROUND_STATE" in ft,
           "foreign-toplevel implements persistent lock enforcement + foreground state")
@@ -61,8 +66,9 @@ def main():
           'open("/dev/fb0' not in statusbar,
           "chrome/lock clients never open the framebuffer")
 
-    check("dock_tick" in navdock and "NAV_DOCK_LOCK_RESTORE" in navdock,
-          "navdock reconciles authoritative lock state on a bounded timer")
+    check("publish_state" in navdock and "NAV_DOCK_SHOW_REFUSED" in navdock and
+          "lock" in navdock,
+          "navdock reads authoritative lock state and refuses show while locked (no polling reconciliation needed)")
     check("last_st" in navdock and "last_home" in navdock and
           'publish_state("tick")' in navdock,
           "navdock republishes readiness/lock state on transitions")

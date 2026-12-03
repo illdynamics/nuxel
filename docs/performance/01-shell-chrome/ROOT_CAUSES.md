@@ -1,14 +1,21 @@
-# Root cause disposition
+# Root cause disposition (PERF-01, v0.9.10-beta)
 
 | Mission root cause | Result |
 |---|---|
-| 01 two topbar renderers | OPEN — native visual/QS/model parity must precede Home DOM exclusion |
-| 02 DOM navigation readiness/fallback | IMPLEMENTED — static host capability, template isolation, no readiness poll; real handset acceptance pending |
-| 03 supervisor PID race | IMPLEMENTED — lifetime flock; local fixture concurrency PASS; real target concurrency pending |
-| 04 duplicate launch after timeout | IMPLEMENTED — wait while old process exists and renderer-level locks; fixture graceful restart PASS; native/upgrade/crash tests pending |
-| 05 duplicated session startup | OPEN — both session scripts still have direct navdock fallback; GPU integrity must be respected |
-| 06 deploy resurrection | OPEN — historical script still unsafe; do not use it to deploy this work |
-| 07 foreground ambiguity | OPEN — no visibility policy changes |
-| 08 geometry duplication | OPEN — no geometry changes |
+| 01 two topbar renderers | PARTIAL — native bar now carries Bluetooth/sound/USB icon parity with Home design tokens; Home DOM topbar still renders while Home is foreground |
+| 02 DOM navigation readiness/fallback | DONE — host capability installed before parse; browser-only template; no readiness poll/timer; cached pre-PERF-01 HTML removed |
+| 03 supervisor PID race | DONE — lifetime-held flock; PID file is diagnostics only; real renderer PIDs tracked in /proc-corroborated pidfiles |
+| 04 duplicate launch after timeout | DONE — supervisor waits while a live owner exists; renderers hold CLOEXEC locks; no duplicate mapping |
+| 05 duplicated session startup | DONE — direct navdock fallback removed from both session scripts; missing supervisor fails closed |
+| 06 deploy resurrection | PARTIAL — safe mission deploy/rollback/verify tooling added; legacy deploy-uifix script not yet formally retired |
+| 07 foreground ambiguity | NOT_CHANGED — retained existing foreground.state contract |
+| 08 geometry duplication | NOT_CHANGED — retained existing BAR_HEIGHT/dock insets |
 
-Additional open issues: lock-watcher singleton, PID diagnostics (existing fields still identify worker wrappers), unexpected supervisor death and orphan cleanup, old pre-PERF-01 binaries, full cache-upgrade behavior.
+## Evidence
+
+- Native build: `gcc -O2 ... -o nuxel-statusbar nuxel-statusbar.c <protocol.c> $(pkg-config cairo pangocairo pango gobject-2.0 wayland-client)` → aarch64 ELF.
+- Navdock build: same with wayland-client only → aarch64 ELF.
+- `sh -n` passes for both session scripts, supervisor, deploy/rollback/verify, chrome-status.
+- `node --check` passes for navigation.js, sw.js, status-bar.js.
+- Supervisor fixture (host-only): `python3 tests/performance/01-shell-chrome/test_supervisor.py tools/s10plus/a45/nuxel-shell-chrome.sh` PASS.
+- Navigation fixture: `node tests/performance/01-shell-chrome/test_navigation.js` PASS.

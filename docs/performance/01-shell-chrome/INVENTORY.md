@@ -14,3 +14,6 @@
 | pwa/nuxel-home/sw.js | KEEP | Versioned cache migration |
 
 Not a complete recursive inventory. Code search returned no matches even for known identifiers. Actual installed binaries, GPU integrity manifest, GTK secondary windows, and all historical deploy paths remain to be audited locally.
+
+| tools/s10plus/a45/nuxel-chrome-status | KEEP | New read-only diagnostic (real renderer PIDs, human + JSON) |
+| tools/performance/01-shell-chrome/{deploy,rollback,verify}.sh | KEEP | Mission build/deploy/rollback/verify tooling |

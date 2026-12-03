@@ -1,8 +1,11 @@
-# PERF-01 baseline
+# PERF-01 baseline (v0.9.10-beta work)
 
-- Current main: `8cd918805803eb496fcface218b6ad9a3d3edf39`, merge PR #66.
-- VERSION: v0.9.8-beta (newer than the supplied v0.9.5-beta mission).
-- Branch: `cs/perf01-remove-legacy-topbar`.
-- Checkpoint: main is untouched; the branch is based directly on that revision.
-- Repository content was read via GitHub, not a local clone. No owner working tree or handset state was accessed. The changelog identifies the known-good jack audio/hotspot/telephony checkpoint; this is not independent live verification.
-- Baseline target builds, screenshots, runtime process counts, and performance measurements: NOT_RUN.
+- Branch base: `8cd918805803eb496fcface218b6ad9a3d3edf39` (v0.9.8-beta; newer than
+  the v0.9.5-beta mission baseline). `origin/main` was later advanced by a clean
+  rollback of v0.9.9-beta so it is tree-identical to that base.
+- Device: Samsung Galaxy S10+ beyond2lte, kernel 4.14.253 aarch64, Fedora 43
+  (spoofed `/etc/os-release` claims "Windows 10"; verified via /etc/fedora-release,
+  systemd 258, lscpu Cortex-A55/Exynos 9820).
+- The live handset was running the pre-PERF-01 set (old PID-file supervisor,
+  no renderer lock, polling nav fallback) at baseline; nothing from the feature
+  branch had been deployed.

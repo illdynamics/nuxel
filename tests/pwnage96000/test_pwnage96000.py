@@ -387,7 +387,9 @@ def test_native_topbar_is_the_single_presentation_adapter():
     chrome = read("tools/s10plus/a45/nuxel-shell-chrome.sh")
     assert "nuxel-statusbar" in chrome
     assert "start_topbar" in chrome, "the supervisor owns the native top bar"
-    assert chrome.count("start_topbar &") == 1, \
+    # PERF-01: workers close the lock FD (9>&-) before exec.  The single
+    # background invocation (not the function definition) must occur exactly once.
+    assert chrome.count("start_topbar 9>&- &") == 1, \
         "the top bar must be started exactly once by the single supervisor"
     session = read("tools/s10plus/a45/nuxel-session.sh")
     assert "nuxel-shell-chrome.sh" in session

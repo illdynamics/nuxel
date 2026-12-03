@@ -493,6 +493,30 @@ static void set_blue(cairo_t *cr, double alpha) {
   cairo_set_source_rgba(cr, NUXEL_BLUE_R, NUXEL_BLUE_G, NUXEL_BLUE_B, alpha);
 }
 
+/* PERF-01 RC01: exact Home DOM status-bar design tokens (status-bar.css), so the
+ * native bar is the identical visual reference rather than a simplified copy. */
+#define DOM_NFC_GREEN_R 0.494
+#define DOM_NFC_GREEN_G 0.886
+#define DOM_NFC_GREEN_B 0.604        /* #7ee29a */
+#define DOM_BT_GREEN_R  0.298
+#define DOM_BT_GREEN_G  0.812
+#define DOM_BT_GREEN_B  0.353         /* #4CAF50 */
+#define DOM_BT_GREY_R   0.682
+#define DOM_BT_GREY_G   0.741
+#define DOM_BT_GREY_B   0.824         /* #aebdd2 */
+#define DOM_BT_AMBER_R  1.0
+#define DOM_BT_AMBER_G  0.820
+#define DOM_BT_AMBER_B  0.400         /* #ffd166 */
+#define DOM_AMBER_R     1.0
+#define DOM_AMBER_G     0.812
+#define DOM_AMBER_B     0.360         /* #ffcf5c */
+#define DOM_RED_R       1.0
+#define DOM_RED_G       0.302
+#define DOM_RED_B       0.302         /* #ff4d4d */
+#define DOM_FG_R        0.859
+#define DOM_FG_G        0.918
+#define DOM_FG_B        1.0            /* #dbeafe */
+
 static void sharing_colour(cairo_t *cr, int face, double alpha) {
   if (face >= 2) { set_green(cr, alpha); return; }
   set_blue(cr, alpha);
@@ -561,6 +585,99 @@ static void draw_bt_tether(cairo_t *cr, double cx, double cy, int face) {
   cairo_stroke(cr);
   /* Node dot. */
   cairo_arc(cr, cx + 1.6, cy + 0.2, 1.1, 0, 2 * M_PI);
+  cairo_fill(cr);
+}
+
+/* Bluetooth rune (Runic B, rotated).  Exact Home contract: green when on,
+ * grey when off/unknown, amber while discovering.  Drawn with plain Cairo
+ * lines so it cannot disappear with a missing asset. */
+static void draw_bluetooth(cairo_t *cr, double cx, double cy, int state) {
+  /* state: 2 = discovering (amber), 1 = on (green), 0 = off/unknown (grey) */
+  double r=0,g=0,b=0;
+  if (state >= 2) { r=DOM_BT_AMBER_R; g=DOM_BT_AMBER_G; b=DOM_BT_AMBER_B; }
+  else if (state == 1) { r=DOM_BT_GREEN_R; g=DOM_BT_GREEN_G; b=DOM_BT_GREEN_B; }
+  else { r=DOM_BT_GREY_R; g=DOM_BT_GREY_G; b=DOM_BT_GREY_B; }
+  cairo_set_source_rgb(cr, r, g, b);
+  cairo_set_line_width(cr, 1.6);
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+  /* Vertical stem + two wedges, the classic Bluetooth rune. */
+  cairo_move_to(cr, cx + 1.8, cy - 6.0);
+  cairo_line_to(cr, cx + 1.8, cy + 6.0);
+  cairo_stroke(cr);
+  cairo_move_to(cr, cx + 1.8, cy - 6.0);
+  cairo_line_to(cr, cx - 4.0, cy + 0.2);
+  cairo_line_to(cr, cx + 1.8, cy + 0.2);
+  cairo_close_path(cr);
+  cairo_stroke(cr);
+  cairo_move_to(cr, cx + 1.8, cy + 6.0);
+  cairo_line_to(cr, cx - 4.0, cy + 0.2);
+  cairo_line_to(cr, cx + 1.8, cy + 0.2);
+  cairo_close_path(cr);
+  cairo_stroke(cr);
+}
+
+/* Sound-mode glyph (speaker + waves / vibrate stripes / silent cross), matching
+ * the Home SVG exactly. mode: 0 normal, 1 vibrate, 2 silent. */
+static void draw_sound(cairo_t *cr, double cx, double cy, int mode) {
+  /* Speaker body always in the mode colour (#7ee29a normal, #dbeafe otherwise). */
+  double body_r = mode == 0 ? DOM_NFC_GREEN_R : DOM_FG_R;
+  double body_g = mode == 0 ? DOM_NFC_GREEN_G : DOM_FG_G;
+  double body_b = mode == 0 ? DOM_NFC_GREEN_B : DOM_FG_B;
+  cairo_set_source_rgb(cr, body_r, body_g, body_b);
+  cairo_move_to(cr, cx - 7.0, cy - 3.8);
+  cairo_line_to(cr, cx - 3.4, cy - 3.8);
+  cairo_line_to(cr, cx + 1.2, cy - 7.6);
+  cairo_line_to(cr, cx + 1.2, cy + 7.6);
+  cairo_line_to(cr, cx - 3.4, cy + 3.8);
+  cairo_line_to(cr, cx - 7.0, cy + 3.8);
+  cairo_close_path(cr);
+  cairo_fill(cr);
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+  if (mode == 0) {
+    /* Normal: two arcs. */
+    cairo_set_source_rgb(cr, DOM_NFC_GREEN_R, DOM_NFC_GREEN_G, DOM_NFC_GREEN_B);
+    cairo_set_line_width(cr, 1.8);
+    cairo_arc(cr, cx + 1.2, cy, 4.2, -0.7, 0.7);
+    cairo_stroke(cr);
+    cairo_arc(cr, cx + 1.2, cy, 7.2, -0.7, 0.7);
+    cairo_stroke(cr);
+  } else if (mode == 1) {
+    /* Vibrate: amber stripes + red forbidden line. */
+    cairo_set_line_width(cr, 1.8);
+    cairo_set_source_rgb(cr, DOM_AMBER_R, DOM_AMBER_G, DOM_AMBER_B);
+    cairo_move_to(cr, cx + 2.2, cy - 6.0); cairo_line_to(cr, cx + 2.2, cy - 2.0);
+    cairo_move_to(cr, cx + 2.2, cy + 2.0); cairo_line_to(cr, cx + 2.2, cy + 6.0);
+    cairo_stroke(cr);
+    cairo_set_line_width(cr, 2.5);
+    cairo_set_source_rgb(cr, DOM_RED_R, DOM_RED_G, DOM_RED_B);
+    cairo_move_to(cr, cx - 8.0, cy - 8.0); cairo_line_to(cr, cx + 8.0, cy + 8.0);
+    cairo_stroke(cr);
+  } else {
+    /* Silent: forbidden line + cross. */
+    cairo_set_line_width(cr, 2.5);
+    cairo_set_source_rgb(cr, DOM_RED_R, DOM_RED_G, DOM_RED_B);
+    cairo_move_to(cr, cx - 8.0, cy - 8.0); cairo_line_to(cr, cx + 8.0, cy + 8.0);
+    cairo_stroke(cr);
+    cairo_set_line_width(cr, 2.2);
+    cairo_move_to(cr, cx + 3.0, cy - 4.0); cairo_line_to(cr, cx + 8.0, cy + 1.0);
+    cairo_move_to(cr, cx + 8.0, cy - 4.0); cairo_line_to(cr, cx + 3.0, cy + 1.0);
+    cairo_stroke(cr);
+  }
+}
+
+/* Compact USB glyph (trident) with optional label driven by the USB state. */
+static void draw_usb(cairo_t *cr, double cx, double cy, int state) {
+  /* state: 0 absent (hidden by caller), 1 connected */
+  cairo_set_source_rgb(cr, DOM_FG_R, DOM_FG_G, DOM_FG_B);
+  cairo_set_line_width(cr, 1.6);
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  cairo_move_to(cr, cx - 1.6, cy + 5.0); cairo_line_to(cr, cx - 1.6, cy - 3.0);
+  cairo_move_to(cr, cx, cy + 5.0); cairo_line_to(cr, cx, cy - 4.0);
+  cairo_move_to(cr, cx + 1.6, cy + 5.0); cairo_line_to(cr, cx + 1.6, cy - 3.0);
+  cairo_stroke(cr);
+  cairo_rectangle(cr, cx - 3.2, cy - 7.0, 6.4, 4.0);
   cairo_fill(cr);
 }
 
@@ -703,6 +820,45 @@ static void render(void) {
     }
     double loc_x = wifi_x - 44.0;
     if (loc_on) draw_location(cr, loc_x, BAR_HEIGHT / 2.0);
+
+    /* PERF-01 RC01: Bluetooth / sound / USB icons now render in the main bar
+     * with the exact Home DOM design tokens, so the native bar has full parity
+     * (not a simplified subset).  Bluetooth state: discovering->amber, on->green,
+     * off/unknown->grey and hidden only when truly unknown/unsupported.  Sound
+     * mode: normal/vibrate/silent (unknown is hidden).  USB shows only while a
+     * cable state is present. */
+    {
+      char bton[32] = "false";
+      char bts[48] = "unknown";
+      char sound[32] = "unknown";
+      char usb[48] = "";
+      model_get("bluetooth", bton, sizeof bton);
+      model_get("bluetooth_state", bts, sizeof bts);
+      model_get("sound", sound, sizeof sound);
+      model_get("usb", usb, sizeof usb);
+      double bx = loc_x - 22.0;
+      /* Bluetooth parity: Home shows the rune ONLY while the radio is powered
+       * (bluetoothOn === true) and the state is not unknown/error.  OFF is
+       * hidden (reserves no width), exactly like status-bar.js _renderBluetooth,
+       * so the native bar never invents a false ON/OFF glyph. */
+      int bt_on = !strcmp(bton, "true");
+      int bt_unknown = !strcmp(bts, "unknown") || !strcmp(bts, "error") ||
+                       !strcmp(bts, "unsupported") || !strcmp(bts, "unavailable");
+      if (bt_on && !bt_unknown) {
+        int bt_state = 1;
+        if (!strcmp(bts, "discovering")) bt_state = 2;
+        draw_bluetooth(cr, bx, BAR_HEIGHT / 2.0, bt_state);
+        bx -= 22.0;
+      }
+      /* Sound: normal/vibrate/silent draw; unknown is hidden (Home hides it). */
+      int mode = -1;
+      if (!strcmp(sound, "normal")) mode = 0;
+      else if (!strcmp(sound, "vibrate")) mode = 1;
+      else if (!strcmp(sound, "silent") || !strcmp(sound, "mute")) mode = 2;
+      if (mode >= 0) { draw_sound(cr, bx, BAR_HEIGHT / 2.0, mode); bx -= 22.0; }
+      /* USB: only when a label/state is present (cable connected). */
+      if (usb[0]) { draw_usb(cr, bx, BAR_HEIGHT / 2.0, 1); bx -= 22.0; }
+    }
 
     /* Sharing-link glyphs (hotspot / USB tether / BT tether).  They reserve
      * width only while a service is running: "on" paints BLUE, "connected"

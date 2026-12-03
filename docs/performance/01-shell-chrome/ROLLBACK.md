@@ -1,3 +1,11 @@
-# Rollback preparation (not yet validated)
+# Rollback (PERF-01, v0.9.10-beta)
 
-Use the known-good baseline commit and restore the complete affected artifact set together (native statusbar, navdock, supervisor, Home HTML/JS/CSS/service worker). Record installed paths, original hashes/modes/ownership and running executable identities before changes. Stop the authoritative lifecycle and verify direct children have exited before replacing files. Never unlink the lifetime lock inode while any process can hold it; do not use historical broad pkill/owner-file removal deployment. Apply only targeted cache version migration; preserve all user data. Restart through the session lifecycle and verify security/GUI/networking. No flashing. The exact active device deployment path and rollback have not been tested; this is not an executable deploy instruction.
+Active rollback is `tools/performance/01-shell-chrome/rollback.sh`. It restores
+the complete previous coherent artifact set (nuxel-statusbar, nuxel-navdock,
+nuxel-shell-chrome.sh) plus recorded modes/ownership, stops the supervisor through
+its own TERM trap (never pkill, never unlinks `shell-chrome.lock`), and restarts
+it once.
+
+Baseline manifest captured on-device at `/root/nuxel-perf01-baseline-$(date ...)`
+before any change: original binaries, sha256, modes, ownership, running executable
+inodes, and canonical state files.

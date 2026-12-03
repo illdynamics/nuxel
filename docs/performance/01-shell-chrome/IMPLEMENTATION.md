@@ -1,13 +1,36 @@
-# Implementation (partial)
+# Implementation (PERF-01, v0.9.10-beta)
 
-Initial code commit: `e381abd6316c4899789c8a63aedecb71b01c329d`.
+Completed on `cs/perf01-remove-legacy-topbar` beyond the original partial slice.
 
-- Home index uses an inert browser navigation template, cloned only without the native host message handler.
-- navigation.js no longer polls navdock-state or interprets NAV_DOCK_READY/HIDE; native-mode code removes cached DOM navigation and binds no buttons.
-- CSS no longer has pending ownership and native-OSK-based navigation suppression rules. A stable native ownership selector remains for stale HTML protection and browser-only immersive affordance.
-- Service worker namespace and changed CSS/JS URLs are versioned.
-- Supervisor uses flock instead of PID-file check; workers close descriptor 9, wait on actual children and forward graceful TERM; bounded pgrep waits no longer authorize duplicate launches.
-- Native renderers take exclusive nonblocking CLOEXEC locks before unlinking logs/FIFOs or connecting Wayland.
-- No edits to status icon artwork, Quick Settings policy, networking, telephony/audio, app business logic, lock enforcement, kernel, partitions or recovery.
+## Native shell
 
-Not a complete implementation; no claim that code compiles on target or that native topbar parity has been achieved.
+- `tools/s10plus/a45/nuxel-shell-chrome.sh` — lifetime-held `flock` singleton
+  (never a bare PID file), workers close FD 9 before exec, and each worker now
+  records its actual renderer child PID into `/run/nuxel/{navdock,topbar,lock-watch}.pid`
+  (corroborated against `/proc`). `state()` reports real renderer PIDs.
+- `tools/s10plus/a45/nuxel-statusbar.c` — added Bluetooth rune, sound-mode glyph
+  and wired-USB glyph using the exact Home `status-bar.css` design tokens
+  (green #4CAF50/amber #ffd166/grey #aebdd2 for BT; #7ee29a/#dbeafe/#ffcf5c/#ff4d4d
+  for sound). Build: aarch64, gcc 15.3.1, `-O2 -Wall -Wextra`.
+- `tools/s10plus/a45/nuxel-navdock.c` — renderer CLOEXEC lock (branch) retained;
+  artwork/behavior unchanged.
+- `tools/s10plus/a45/nuxel-session.sh` + `release/s10plus/gpu/nuxel-session.sh` —
+  removed the degraded direct-navdock fallback; missing supervisor now fails
+  closed.
+- `tools/s10plus/a45/nuxel-chrome-status` — read-only diagnostic (human + --json)
+  reporting real supervisor/topbar/navdock/lock-watcher PIDs and instance counts.
+
+## Home presentation
+
+- `pwa/nuxel-home/js/navigation.js` — handset mode established by the static
+  host capability (installed before HTML parsing), browser template isolated,
+  cached old HTML defensively removed; no readiness poll/timer.
+- `pwa/nuxel-home/index.html` + `css/style.css` + `sw.js` — versioned asset
+  contract (`?v=perf01-nav`, cache `v0910-perf01`).
+
+## Deployment
+
+- `tools/performance/01-shell-chrome/deploy.sh`, `rollback.sh`, `verify.sh` —
+  build-on-device, coherent rollback manifest, authoritative TERM lifecycle stop
+  (never pkill, never unlink the lock inode), one restart, uniqueness + fail-closed
+  lock-state verification.
