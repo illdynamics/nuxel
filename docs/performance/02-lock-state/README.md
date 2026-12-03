@@ -23,3 +23,21 @@ Base: main 0b875f0a19b27e3fb96844959d204df051c3b44f (v0.9.10-beta, PERF-01 merge
 
 ## Device gate
 Still requires actual native Home, screen off/on, pattern + fallback, swipe/PIN if safely testable, biometric only if genuinely supported, dock and bridge restart, foreground native apps, radio, audio and GUI regression tests. No real device or compositor exercised in chat. Do not mark the PR ready until physical verification. For a failed lock RPC with no authoritative locked confirmation, the local pending gate remains fail-closed; diagnose the native helper and transport instead of clearing it or fabricating an unlock. Existing native lock helper authentication and display grace logic must be verified on device; no changes to those paths here. Never remove credentials or reset the lock method to make a test pass.
+
+## Native lock helper authentication (device-verified)
+
+`nuxel-security-lock-rpc` (invoked by `nuxel-pwa-host.c` when a GTK/Flatpak
+window covers Home) previously posted `security/lock` with no bearer token. On
+the shipped image (`HTTP_MODE != dev`) the bridge's `_verify_auth()` answers
+`401 unauthorized` for every token-less RPC, so the authoritative lock was
+silently dropped and the provider stayed unlocked while a native window hid
+Home. Confirmed live on the S10+ (`HTTP_STATUS=401`).
+
+The helper now mints a Home-scoped token through the device launcher secret
+(`POST /api/v1/auth/app-token` with `X-Nuxel-Launcher-Secret`, then
+`Authorization: Bearer`), the identical authenticated path already used by
+`nuxel-security-state-rpc`. A loopback origin is never treated as identity; a
+mint failure leaves the request unauthenticated and the helper reports the lock
+as not persisted rather than inventing one. The success check is tightened to
+`success is True and locked is True` (the provider `lock()` answer), never
+`success is not False`. Covered by `tests/perf02/test_lock_rpc_auth.py`.

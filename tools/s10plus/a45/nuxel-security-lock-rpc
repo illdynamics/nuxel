@@ -5,10 +5,22 @@ PWNAGE-62000: the native host uses this fixed helper when a lock is requested
 while a GTK/Flatpak window covers Home.  It never writes lock-state.json itself;
 security_provider.py remains the single lock authority.  Loopback-only, fixed
 namespace/verb, bounded timeout, no secret material.
+
+PERF-02: the bridge binds app_id to an app-bound session token (G0).  This
+root-owned helper must mint a Home-scoped token via the device launcher secret
+before it can persist a lock, exactly like nuxel-security-state-rpc.  A
+localhost origin is not proof of identity: without the token the bridge answers
+401 and the lock was silently dropped while a GTK/Flatpak window covered Home.
+Any mint failure leaves the request unauthenticated, which the bridge refuses,
+and the helper then reports the lock as not persisted instead of inventing one.
 """
 import json
 import sys
 import urllib.request
+
+RPC = "http://127.0.0.1:8080/api/v1/rpc"
+TOKEN_URL = "http://127.0.0.1:8080/api/v1/auth/app-token"
+LAUNCHER_SECRET = "/etc/nuxel/keyring-launcher.secret"
 
 reason = (sys.argv[1] if len(sys.argv) > 1 else "host")[:64]
 body = json.dumps({
@@ -17,15 +29,33 @@ body = json.dumps({
     "verb": "lock",
     "params": {"reason": reason},
 }).encode()
-req = urllib.request.Request(
-    "http://127.0.0.1:8080/api/v1/rpc", data=body,
-    headers={"Content-Type": "application/json"}, method="POST")
+headers = {"Content-Type": "application/json"}
+try:
+    with open(LAUNCHER_SECRET) as fh:
+        secret = fh.read(256).strip()
+    if len(secret) == 64 and all(c in "0123456789abcdefABCDEF" for c in secret):
+        mint = json.dumps({"app_id": "org.nuxel.Home"}).encode()
+        mreq = urllib.request.Request(
+            TOKEN_URL, data=mint,
+            headers={"Content-Type": "application/json",
+                     "X-Nuxel-Launcher-Secret": secret}, method="POST")
+        with urllib.request.urlopen(mreq, timeout=2) as mresp:
+            token = json.loads(mresp.read(65536) or b"{}").get("token")
+        if token:
+            headers["Authorization"] = "Bearer " + token
+except Exception:  # noqa: BLE001 - reported as not-persisted below
+    pass
+
+req = urllib.request.Request(RPC, data=body, headers=headers, method="POST")
 try:
     with urllib.request.urlopen(req, timeout=2) as resp:
         doc = json.loads(resp.read(4096) or b"{}")
     result = doc.get("result", doc)
-    if not (isinstance(result, dict) and result.get("success") is not False):
+    if not (isinstance(result, dict) and result.get("success") is True
+            and result.get("locked") is True):
         raise SystemExit(2)
+except SystemExit:
+    raise
 except Exception as exc:  # noqa: BLE001 - host JS path still locks fail-closed
     sys.stderr.write("nuxel-security-lock-rpc: %s\n" % exc)
     raise SystemExit(1)
