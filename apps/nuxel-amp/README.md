@@ -2,7 +2,7 @@
   <img src="assets/org.nuxel.Amp.png" alt="Nuxel Amp logo" width="192">
 </p>
 
-# Nuxel Amp v0.2.8 — Cross-platform developer preview
+# Nuxel Amp v0.2.9 — Cross-platform developer preview
 
 Native GTK4 classic-cyan audio player for Nuxel and Fedora, with Windows and macOS port sources. This preview
 retains Python/PyGObject with native GTK/GStreamer; Rust migration is
@@ -11,7 +11,7 @@ There is no PWA/browser runtime or Android userspace dependency.
 
 ## Install / upgrade
 ```
-sudo dnf install ./nuxel-amp-0.2.8-1.noarch.rpm
+sudo dnf install ./nuxel-amp-0.2.9-1.noarch.rpm
 nuxel-amp
 ```
 Unsigned, architecture-independent development RPM. Fedora's normal
@@ -177,7 +177,7 @@ python3 -m unittest discover -s tests -v
 Build conventional unsigned RPM on Fedora using the included spec:
 ```
 mkdir -p ~/rpmbuild/{SOURCES,SPECS}
-cp nuxel-amp-0.2.8.tar.gz ~/rpmbuild/SOURCES/
+cp nuxel-amp-0.2.9.tar.gz ~/rpmbuild/SOURCES/
 cp packaging/nuxel-amp.spec ~/rpmbuild/SPECS/
 rpmbuild -ba ~/rpmbuild/SPECS/nuxel-amp.spec
 ```

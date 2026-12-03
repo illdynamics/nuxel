@@ -7,7 +7,7 @@
 // REGISTRY_VERSION that the launcher publishes on its evidence channel and that
 // tools/s10plus/a33/tests/launcher-registry-test.js asserts ("org.nuxel.Terminal"
 // and "nuxel-settings" present, every PWA served under /pwa/nuxel-apps/).
-const NUXEL_REGISTRY_VERSION = 21;
+const NUXEL_REGISTRY_VERSION = 22;
 
 const NUXEL_APPS = {
     // Native shell apps
@@ -369,6 +369,16 @@ const NUXEL_APPS = {
         description: 'VLC (Flatpak aarch64; KDE runtime)',
         capabilities: ['storage:persistent', 'audio:output'], docked: false,
     },
+    'org.nuxel.Amp': {
+        id: 'org.nuxel.Amp', name: 'Nuxel Amp', icon: '🎧', color: '#00DFF7',
+        category: 'media', type: 'native',
+        url: 'org.nuxel.Amp://',
+        nativeAppId: 'org.nuxel.Amp',
+        native_binary: '/usr/bin/nuxel-amp',
+        iconAsset: '/assets/nuxel-amp-appicon.png',
+        description: 'Classic cyan native GTK4 music player with Winamp-style visualizations',
+        capabilities: ['audio:playback', 'media:library'], docked: false,
+    },
     'org.signal.Signal': {
         id: 'org.signal.Signal', name: 'Signal', icon: '💬', color: '#3a76f0',
         category: 'communication', type: 'native',
@@ -507,6 +517,7 @@ const NUXEL_APP_ICON_ASSETS = {
     'org.nuxel.Browser': '/assets/nuxel-applications-icon-pack/01-09_browser-swirl.png?v=p33000',
     'org.mozilla.firefox': '/assets/native-app-icons/firefox.png?v=p50000',
     'org.videolan.VLC': '/assets/native-app-icons/vlc.png?v=p50000',
+    'org.nuxel.Amp': '/assets/nuxel-amp-appicon.png?v=a63',
     'org.signal.Signal': '/assets/nuxel-applications-icon-pack/01-06_pixel-envelope.png',
     'com.stremio.Stremio': '/assets/native-app-icons/stremio.svg?v=p50000',
     'org.gnome.FileRoller': '/assets/native-app-icons/org.gnome.FileRoller.svg?v=p50000',

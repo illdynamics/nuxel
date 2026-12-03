@@ -267,7 +267,7 @@ DEV_LOOPBACK_BYPASS = (
 # downgrade. NUXEL_BRIDGE_VERSION is the host IMPLEMENTATION version and is
 # allowed to move independently.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.8-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.9-beta')
 
 # Canonical launcher registry, shared with the PWA (pwa/nuxel-common/app-registry.json)
 # and the native shell. The rootfs installs it at /etc/nuxel/app-registry/.
@@ -1524,6 +1524,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         # Doom itself runs Chocolate Doom in WebAssembly inside the PWA; the
         # native Chocolate Doom card runs the distro engine fullscreen.  The
         # UZDoom and Crispy comparison paths were removed by owner request.
+        "org.nuxel.Amp": ["/usr/bin/nuxel-amp"],
         "org.nuxel.Doom.Chocolate": ["/usr/lib/nuxel/nuxel-doom-engine", "chocolate"],
     }
 
@@ -1531,6 +1532,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     # registry id).
     NATIVE_SURFACE_ID = {
         "org.gnome.Software": "nuxel-software",
+        "org.nuxel.Amp": "org.nuxel.Amp",
         "org.mozilla.firefox": "org.mozilla.firefox",
         "org.videolan.VLC": "mpv",
         "org.nuxel.MediaPlayer": "mpv",
@@ -1559,6 +1561,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "org.gnome.Papers", "org.gnome.SystemMonitor",
         "org.gnome.Software",
         "org.nuxel.Doom.Chocolate",
+        "org.nuxel.Amp",
     }
 
     def _ensure_xwayland(self):

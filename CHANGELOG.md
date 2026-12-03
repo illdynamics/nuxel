@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-03 — v0.9.9-beta: Nuxel Amp Multimedia — lockscreen visualizations, 0-200% volume, persistent media card
+
+- **Nuxel Amp v0.2.9 desktop visibility fixed.** `org.nuxel.Amp` is now registered
+  in the canonical app registry (`pwa/nuxel-common/app-registry.json`) and the
+  Home launcher manifest (`pwa/nuxel-home/js/apps.js`), with the owner-provided
+  `nuxel-amp-appicon.png` as its launcher icon. The bridge `NATIVE_LAUNCH`
+  allowlist maps `org.nuxel.Amp` to `/usr/bin/nuxel-amp` so the app both appears
+  and launches from the desktop.
+- **Live lockscreen visualizations.** Shared 24-band PCM FFT + 128-sample
+  waveform (`analysis_pcm.py`) feeds both the Amp UI and the Home lockscreen card
+  (`amp-lockscreen.js`) through a narrow `org.nuxel.Amp.Visualizer1` D-Bus scope.
+  Compact spectrum / oscilloscope / off modes; rendering suspends when the
+  display is off and resumes on wake.
+- **System-wide 0-200% media volume.** `nuxel_volume_policy.py` + `nuxel-soundd`
+  provide one authoritative provider: 0-100% normal, 101-200% extended with
+  one-time persistent consent, route-aware safety and F32 soft-knee limiting in
+  the player (no double amplification; sink stays 0-100%).
+- **Persistent Quick Settings media card.** Non-dismissible (swipe + Clear All
+  protected) MPRIS-driven card (`qs-media.js`) with track metadata, progress,
+  play/pause and prev/next, gated by a persistent
+  `ShowQuickSettingsPlayer` preference inside Nuxel Amp.
+- **CI repair carried from `main`.** Fedora arm64 rootfs now installs
+  `json-glib-devel` so the GTK4/libadwaita phone apps (contacts/messages/dialer)
+  resolve `json-glib-1.0` and compile (`fix/v0.9.8-release-json-glib-deps`).
+- Whole-repo version lockstep to `0.9.9-beta`.
+- Documentation under `docs/apps/nuxel-amp-multimedia/` and regression tests under
+  `tests/apps/nuxel-amp-multimedia/`.
+
 ## 2026-12-02 — v0.9.8-beta: known-good checkpoint (jack audio, hotspot, Amp 0.2.7, telephony reconcile)
 
 - **Stable checkpoint restored to `main`.** `restore/known-good-20261202` (a
