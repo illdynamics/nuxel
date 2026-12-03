@@ -198,7 +198,18 @@ install_native_apps() {
     mkdir -p "${ROOTFS_DIR}/usr/bin"
     
     # Try to compile native apps, fall back to prebuilt or source install
+    # Official app-icon name per native app (nuxel-<name>-appicon.png). The
+    # Phone master (nuxel-phone-appicon.png) is not yet supplied; the mapping
+    # stays wired so it activates automatically when the asset arrives.
     for app in dialer messages contacts settings permissions; do
+        case "$app" in
+            dialer)      app_icon_name="phone" ;;
+            messages)    app_icon_name="messages" ;;
+            contacts)    app_icon_name="contacts" ;;
+            settings)    app_icon_name="settings" ;;
+            permissions) app_icon_name="permissions" ;;
+            *)           app_icon_name="$app" ;;
+        esac
         app_binary="nuxel-${app}"
         app_src="${NUXEL_ROOT}/shell/nuxel-shell/nuxel-${app}/main.c"
         prebuilt_bin="${app_build_dir}/${app_binary}"
@@ -233,10 +244,21 @@ install_native_apps() {
             install -Dm644 "$desktop_src"                 "${ROOTFS_DIR}/usr/share/applications/nuxel-${app}.desktop"
         fi
         
-        # Install icon (always)
+        # Install icon (always): the desktop entry's Icon=<app> resolves to a
+        # hicolor icon named <app> (not nuxel-<app>). Officially-migrated apps
+        # get a real PNG identity; fall back to the legacy SVG otherwise.
+        icon_png="${NUXEL_ROOT}/assets/app-icons/512/nuxel-${app_icon_name}-appicon.png"
         icon_src="${NUXEL_ROOT}/shell/config/icons/${app}.svg"
-        if [ -f "$icon_src" ]; then
-            install -Dm644 "$icon_src"                 "${ROOTFS_DIR}/usr/share/icons/hicolor/scalable/apps/nuxel-${app}.svg"
+        if [ -f "$icon_png" ]; then
+            install -Dm644 "$icon_png" "${ROOTFS_DIR}/usr/share/icons/hicolor/512x512/apps/${app}.png"
+            for _s in 16 24 32 48 64 96 128 192 256; do
+                _v="${NUXEL_ROOT}/assets/app-icons/${_s}/nuxel-${app_icon_name}-appicon.png"
+                if [ -f "$_v" ]; then
+                    install -Dm644 "$_v" "${ROOTFS_DIR}/usr/share/icons/hicolor/${_s}x${_s}/apps/${app}.png"
+                fi
+            done
+        elif [ -f "$icon_src" ]; then
+            install -Dm644 "$icon_src" "${ROOTFS_DIR}/usr/share/icons/hicolor/scalable/apps/${app}.svg"
         fi
     done
     

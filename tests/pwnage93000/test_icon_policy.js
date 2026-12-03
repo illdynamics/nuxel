@@ -69,6 +69,6 @@ if (typeof window.NuxelAppIcon === 'function') {
   if (html.includes('/nuxel-applications-icon-pack/')) throw new Error('GTK app received Nuxel icon pack');
   if ((html.match(/<img/g) || []).length !== 1) throw new Error('icon renderer must create exactly one image');
   const native = window.NuxelAppIcon({ id: 'nuxel-dialer', type: 'native' });
-  if (!native.includes('/nuxel-applications-icon-pack/')) throw new Error('native Nuxel icon lost its custom artwork');
+  if (!native.includes('/assets/app-icons/')) throw new Error('native Nuxel icon lost its custom artwork');
 }
 console.log('icon policy OK');
