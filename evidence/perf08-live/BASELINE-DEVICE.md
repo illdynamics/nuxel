@@ -63,3 +63,13 @@ Captured at device uptime 4 min (device recently rebooted).
 - Phone icon: apps.js nuxel-dialer -> /assets/app-icons/nuxel-phone-appicon.png (already deployed)
 - Bootmode: CHARGER_LPM (wired charger connected), touch-arm ARMED_OK sec_touchscreen event2, touch points captured
 - Drawer-cycle CPU (ticks/100s over 5 cycles): baseline WebKit 585, candidate 628 (~7% within noise; touch-scroll hotpath not exercised by FIFO toggle)
+
+## Final released state (post-reboot + post-merge)
+- PR #81 MERGED into main (merge commit 8e011959)
+- Version: v0.9.18-beta (repo + device manifest pwa_version)
+- Cache epoch: v0917-perf08-touch01 (repo + device)
+- Device: BOOTMODE=NORMAL, touch registered, 0 failed units, lock=true (normal boot), SIM ready
+- nuxel-amp 0.3.0-1.fc43.noarch installed
+- Deployed launcher.js hash 9b0df679... matches main
+- Offline: PERF08 hotpath/drawer/lock/auth/edge/drag/desktop tests all PASS
+- Pre-existing (NOT PERF08): boot-surface-contract 3 failures (apps.js registry_version 21 vs 18, penguru 192/512 icons missing) — reproduce on baseline 2f1facf3
