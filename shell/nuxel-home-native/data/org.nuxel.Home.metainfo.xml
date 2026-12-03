@@ -47,10 +47,10 @@
   </screenshots>
 
   <releases>
-    <release version="0.9.15-beta" date="2026-12-03">
-      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.15-beta</url>
+    <release version="0.9.17-beta" date="2026-12-03">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.17-beta</url>
       <description>
-        <p>Nuxel Home v0.9.15-beta — bound the initial SIM-readiness status-sweep delay (PERF-05).</p>
+        <p>Nuxel Home v0.9.17-beta — bound the initial SIM-readiness status-sweep delay (PERF-05).</p>
         <ul>
           <li>Shortens at most three completed sweep-wrap delays from 60 s to 5 s during the first 60 s of a fresh armed daemon while the SIM is still not ready</li>
           <li>Preserves the existing query order, write gates, failure backoff and mobile-stop/idle-or-unready guards; disarms permanently on readiness, disable or expiry</li>

@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-12-03 — v0.9.17-beta: PERF-06 radio/ABOX parallel boot + PERF-07 redundant boot-service retirement
+
+- **PERF-07:** two redundant framebuffer boot-activation paths are retired at the
+  source and reconciled live. The rootfs builder no longer creates the
+  `multi-user.target.wants/nuxel-firstlight.service` link and only enables the
+  legacy animation link when `NUXEL_ENABLE_LAUNCHER != 1`; the firstlight unit
+  drops `[Install] WantedBy=multi-user.target` and becomes static/manual. On the
+  handset the firstlight/animation boot links were already absent (ALREADY_CORRECT)
+  and the firstlight unit was reconciled from the known base to the candidate
+  (SHA `8b43fbeb…` → `212c3d59…`, metadata/SELinux preserved). Zero additional
+  services qualified for removal. Three guarded candidate boots show no regression
+  and no measurable boot-speed change (the retired paths were already inert), which
+  is reported exactly as such. Full redacted report in
+  `docs/performance/07-identify-redundant-services/FINAL_REPORT.md`.
+- **PERF-06:** one redundant ordering edge (`nuxel-abox-keepawake.service →
+  nuxel-radiod.service`) removed so radio/telephony readiness proceeds in parallel
+  with the audio-DSP pin; CP ONLINE/LTE/IMS now reachable ~51 s earlier. Audio
+  barrier and ABOX pin policy preserved verbatim. Full report in
+  `docs/performance/06-parallel-boot/FINAL_REPORT.md`.
+- **Lockscreen:** configurable lock-after-screen-off delay (5 s default). Audio/amp
+  volume, jack pause/resume, phone app icon, and hotspot lock fixes from follow-up
+  PRs are included in this release.
+- Whole-repo version lockstep `0.9.15-beta -> 0.9.17-beta`.
+
+
 ## 2026-12-03 — v0.9.15-beta: PERF-05 bound initial SIM-readiness status-sweep delay
 
 - **One scoped userspace change in the native radio daemon.** The serialized read-only status sweep previously waited 60 s between successful sweeps, so a late SIM could defer the next SIM status query until ~70 s. PERF-05 shortens at most three completed sweep-wrap delays from 60 s to 5 s during the first 60 s of a fresh daemon started with write permission and an authorized armed mobile-data session, only while the SIM is not yet genuinely ready.
