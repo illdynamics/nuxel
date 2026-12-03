@@ -2048,7 +2048,7 @@ class NuxelHome {
        disagreed: the provider said locked while Home kept showing the desktop,
        and the next swipe was judged by a lock screen that was not up. */
     _reconcileLockFromProvider() {
-        if (!this.lockscreen || this._lockReconcileRunning || this._lockWritePending) return Promise.resolve(null);
+        if (!this.lockscreen || this._lockReconcileRunning) return Promise.resolve(null);
         this._lockReconcileRunning = true;
         const epoch = this._lockStateEpoch || 0;
         const sec = window.NuxelSecurityLock;
@@ -2058,8 +2058,15 @@ class NuxelHome {
         }
         return Promise.resolve(sec.status()).then((st) => {
             this._lockReconcileRunning = false;
-            if (epoch !== (this._lockStateEpoch || 0) || this._lockWritePending) return null;
+            if (epoch !== (this._lockStateEpoch || 0)) return null;
             if (!st || st.success !== true || typeof st.locked !== 'boolean') return null;
+            // A native lock helper can commit even if the Home RPC reply is
+            // lost. A confirmed locked observation settles the pending write;
+            // an unlocked observation never cancels a requested local lock.
+            if (this._lockWritePending) {
+                if (st.locked === true) this._lockWritePending = false;
+                return st;
+            }
             /* The status RPC is released while the credential/keyring is still
                committing and can answer the previous (pre-unlock) state.  Do
                not re-lock the desktop from an answer that predates a verified
