@@ -4517,6 +4517,1502 @@
         {
           "source": "pwa/nuxel-home/js/lockscreen-indicators.js",
           "target": "/home/nuxel/nuxel/pwa/nuxel-home/js/lockscreen-indicators.js"
+        },
+        {
+          "source": "assets/app-icons/nuxel-authenticator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-authenticator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-browser-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-browser-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-calculator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-calculator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-calendar-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-calendar-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-camera-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-camera-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-clipper-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-clipper-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-clock-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-clock-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-contacts-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-contacts-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-device-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-device-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-doom-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-doom-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-edge-fx-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-edge-fx-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-files-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-files-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-firewall-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-firewall-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-gallery-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-gallery-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-mail-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-mail-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-maps-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-maps-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-media-player-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-media-player-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-messages-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-messages-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-network-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-network-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-notes-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-notes-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-nuxtore-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-nuxtore-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-performance-center-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-performance-center-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-permissions-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-recorder-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-recorder-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-safe-cleanup-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-safe-cleanup-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-serial-console-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-serial-console-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-settings-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-settings-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-terminal-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-terminal-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-usb-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-usb-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-vault-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-vault-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-vnc-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-vnc-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-weather-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-weather-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-wifi-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-wifi-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/nuxel-xrdp-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-xrdp-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-authenticator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-authenticator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-browser-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-browser-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-calculator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-calculator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-calendar-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-calendar-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-camera-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-camera-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-clipper-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-clipper-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-clock-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-clock-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-contacts-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-contacts-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-device-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-device-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-doom-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-doom-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-edge-fx-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-edge-fx-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-files-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-files-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-firewall-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-firewall-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-gallery-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-gallery-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-mail-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-mail-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-maps-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-maps-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-media-player-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-media-player-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-messages-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-messages-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-network-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-network-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-notes-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-notes-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-nuxtore-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-nuxtore-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-performance-center-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-performance-center-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-permissions-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-recorder-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-recorder-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-safe-cleanup-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-safe-cleanup-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-serial-console-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-serial-console-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-settings-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-settings-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-terminal-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-terminal-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-usb-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-usb-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-vault-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-vault-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-vnc-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-vnc-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-weather-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-weather-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-wifi-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-wifi-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-xrdp-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-xrdp-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-authenticator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-authenticator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-browser-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-browser-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-calculator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-calculator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-calendar-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-calendar-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-camera-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-camera-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-clipper-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-clipper-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-clock-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-clock-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-contacts-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-contacts-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-device-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-device-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-doom-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-doom-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-edge-fx-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-edge-fx-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-files-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-files-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-firewall-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-firewall-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-gallery-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-gallery-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-mail-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-mail-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-maps-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-maps-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-media-player-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-media-player-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-messages-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-messages-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-network-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-network-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-notes-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-notes-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-nuxtore-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-nuxtore-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-performance-center-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-performance-center-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-permissions-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-recorder-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-recorder-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-safe-cleanup-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-safe-cleanup-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-serial-console-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-serial-console-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-settings-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-settings-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-terminal-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-terminal-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-usb-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-usb-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-vault-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-vault-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-vnc-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-vnc-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-weather-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-weather-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-wifi-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-wifi-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/192/nuxel-xrdp-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-xrdp-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-authenticator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-authenticator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-browser-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-browser-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-calculator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-calculator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-calendar-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-calendar-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-camera-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-camera-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-clipper-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-clipper-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-clock-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-clock-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-contacts-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-contacts-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-device-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-device-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-doom-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-doom-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-edge-fx-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-edge-fx-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-files-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-files-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-firewall-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-firewall-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-gallery-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-gallery-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-mail-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-mail-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-maps-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-maps-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-media-player-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-media-player-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-messages-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-messages-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-network-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-network-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-notes-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-notes-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-nuxtore-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-nuxtore-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-performance-center-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-performance-center-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-permissions-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-recorder-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-recorder-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-safe-cleanup-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-safe-cleanup-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-serial-console-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-serial-console-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-settings-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-settings-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-terminal-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-terminal-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-usb-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-usb-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-vault-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-vault-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-vnc-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-vnc-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-weather-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-weather-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-wifi-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-wifi-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-xrdp-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-xrdp-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-authenticator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-authenticator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-browser-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-browser-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-calculator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-calculator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-calendar-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-calendar-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-camera-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-camera-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-clipper-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-clipper-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-clock-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-clock-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-contacts-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-contacts-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-device-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-device-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-doom-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-doom-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-edge-fx-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-edge-fx-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-files-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-files-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-firewall-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-firewall-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-gallery-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-gallery-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-mail-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-mail-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-maps-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-maps-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-media-player-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-media-player-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-messages-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-messages-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-network-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-network-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-notes-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-notes-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-nuxtore-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-nuxtore-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-performance-center-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-performance-center-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-permissions-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-recorder-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-recorder-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-safe-cleanup-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-safe-cleanup-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-serial-console-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-serial-console-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-settings-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-settings-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-terminal-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-terminal-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-usb-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-usb-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-vault-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-vault-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-vnc-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-vnc-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-weather-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-weather-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-wifi-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-wifi-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/16/nuxel-xrdp-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-xrdp-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-authenticator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-authenticator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-browser-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-browser-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-calculator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-calculator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-calendar-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-calendar-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-camera-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-camera-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-clipper-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-clipper-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-clock-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-clock-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-contacts-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-contacts-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-device-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-device-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-doom-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-doom-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-edge-fx-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-edge-fx-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-files-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-files-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-firewall-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-firewall-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-gallery-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-gallery-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-mail-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-mail-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-maps-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-maps-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-media-player-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-media-player-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-messages-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-messages-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-network-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-network-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-notes-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-notes-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-nuxtore-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-nuxtore-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-performance-center-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-performance-center-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-permissions-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-recorder-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-recorder-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-safe-cleanup-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-safe-cleanup-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-serial-console-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-serial-console-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-settings-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-settings-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-terminal-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-terminal-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-usb-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-usb-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-vault-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-vault-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-vnc-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-vnc-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-weather-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-weather-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-wifi-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-wifi-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-xrdp-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-xrdp-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-authenticator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-authenticator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-browser-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-browser-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-calculator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-calculator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-calendar-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-calendar-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-camera-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-camera-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-clipper-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-clipper-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-clock-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-clock-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-contacts-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-contacts-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-device-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-device-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-doom-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-doom-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-edge-fx-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-edge-fx-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-files-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-files-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-firewall-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-firewall-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-gallery-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-gallery-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-mail-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-mail-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-maps-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-maps-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-media-player-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-media-player-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-messages-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-messages-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-network-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-network-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-notes-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-notes-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-nuxtore-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-nuxtore-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-performance-center-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-performance-center-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-permissions-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-recorder-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-recorder-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-safe-cleanup-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-safe-cleanup-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-serial-console-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-serial-console-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-settings-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-settings-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-terminal-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-terminal-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-usb-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-usb-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-vault-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-vault-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-vnc-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-vnc-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-weather-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-weather-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-wifi-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-wifi-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/96/nuxel-xrdp-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-xrdp-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-authenticator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-authenticator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-browser-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-browser-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-calculator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-calculator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-calendar-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-calendar-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-camera-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-camera-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-clipper-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-clipper-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-clock-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-clock-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-contacts-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-contacts-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-device-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-device-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-doom-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-doom-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-edge-fx-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-edge-fx-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-files-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-files-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-firewall-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-firewall-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-gallery-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-gallery-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-mail-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-mail-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-maps-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-maps-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-media-player-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-media-player-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-messages-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-messages-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-network-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-network-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-notes-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-notes-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-nuxtore-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-nuxtore-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-performance-center-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-performance-center-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-permissions-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-recorder-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-recorder-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-safe-cleanup-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-safe-cleanup-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-serial-console-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-serial-console-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-settings-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-settings-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-terminal-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-terminal-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-usb-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-usb-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-vault-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-vault-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-vnc-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-vnc-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-weather-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-weather-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-wifi-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-wifi-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-xrdp-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-xrdp-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-authenticator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-authenticator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-browser-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-browser-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-calculator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-calculator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-calendar-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-calendar-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-camera-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-camera-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-clipper-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-clipper-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-clock-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-clock-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-contacts-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-contacts-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-device-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-device-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-doom-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-doom-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-edge-fx-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-edge-fx-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-files-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-files-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-firewall-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-firewall-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-gallery-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-gallery-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-mail-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-mail-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-maps-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-maps-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-media-player-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-media-player-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-messages-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-messages-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-network-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-network-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-notes-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-notes-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-nuxtore-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-nuxtore-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-performance-center-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-performance-center-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-permissions-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-recorder-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-recorder-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-safe-cleanup-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-safe-cleanup-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-serial-console-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-serial-console-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-settings-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-settings-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-terminal-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-terminal-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-usb-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-usb-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-vault-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-vault-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-vnc-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-vnc-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-weather-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-weather-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-wifi-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-wifi-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/48/nuxel-xrdp-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-xrdp-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-authenticator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-authenticator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-browser-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-browser-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-calculator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-calculator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-calendar-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-calendar-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-camera-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-camera-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-clipper-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-clipper-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-clock-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-clock-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-contacts-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-contacts-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-device-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-device-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-doom-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-doom-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-edge-fx-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-edge-fx-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-files-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-files-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-firewall-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-firewall-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-gallery-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-gallery-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-mail-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-mail-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-maps-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-maps-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-media-player-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-media-player-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-messages-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-messages-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-network-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-network-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-notes-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-notes-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-nuxtore-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-nuxtore-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-performance-center-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-performance-center-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-permissions-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-recorder-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-recorder-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-safe-cleanup-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-safe-cleanup-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-serial-console-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-serial-console-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-settings-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-settings-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-terminal-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-terminal-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-usb-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-usb-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-vault-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-vault-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-vnc-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-vnc-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-weather-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-weather-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-wifi-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-wifi-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/24/nuxel-xrdp-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-xrdp-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-authenticator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-authenticator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-browser-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-browser-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-calculator-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-calculator-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-calendar-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-calendar-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-camera-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-camera-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-clipper-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-clipper-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-clock-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-clock-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-contacts-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-contacts-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-device-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-device-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-doom-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-doom-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-edge-fx-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-edge-fx-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-files-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-files-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-firewall-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-firewall-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-gallery-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-gallery-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-mail-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-mail-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-maps-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-maps-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-media-player-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-media-player-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-messages-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-messages-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-network-manager-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-network-manager-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-notes-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-notes-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-nuxtore-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-nuxtore-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-performance-center-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-performance-center-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-permissions-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-recorder-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-recorder-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-safe-cleanup-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-safe-cleanup-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-serial-console-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-serial-console-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-settings-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-settings-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-terminal-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-terminal-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-usb-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-usb-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-vault-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-vault-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-vnc-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-vnc-remote-gui-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-weather-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-weather-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-wifi-ssh-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-wifi-ssh-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-xrdp-remote-gui-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-xrdp-remote-gui-appicon.png"
         }
       ]
     }
