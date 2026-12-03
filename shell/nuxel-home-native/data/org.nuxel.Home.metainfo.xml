@@ -47,6 +47,17 @@
   </screenshots>
 
   <releases>
+    <release version="0.9.14-beta" date="2026-12-03">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.14-beta</url>
+      <description>
+        <p>Nuxel Home v0.9.14-beta — remove the permission-daemon reverse ordering cycle (PERF-04).</p>
+        <ul>
+          <li>The portal now starts from its boot transaction instead of being dropped by the portal/bridge/permd ordering cycle</li>
+          <li>Permission and consent endpoints remain fail-closed; no credential, lock policy or audio change</li>
+          <li>No measured boot-speed change; the fix is functional only</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.9.13-beta" date="2026-12-03">
       <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.13-beta</url>
       <description>
