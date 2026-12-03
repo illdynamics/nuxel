@@ -47,14 +47,14 @@
   </screenshots>
 
   <releases>
-    <release version="0.9.17-beta" date="2026-12-03">
-      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.17-beta</url>
+    <release version="0.9.18-beta" date="2026-12-03">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.18-beta</url>
       <description>
-        <p>Nuxel Home v0.9.17-beta — bound the initial SIM-readiness status-sweep delay (PERF-05).</p>
+        <p>Nuxel Home v0.9.18-beta — remove redundant touch/scroll/drag layout work (PERF-08).</p>
         <ul>
-          <li>Shortens at most three completed sweep-wrap delays from 60 s to 5 s during the first 60 s of a fresh armed daemon while the SIM is still not ready</li>
-          <li>Preserves the existing query order, write gates, failure backoff and mobile-stop/idle-or-unready guards; disarms permanently on readiness, disable or expiry</li>
-          <li>No measured boot-speed change on this hardware; SIM readiness and the ABOX keepawake critical path already outpace the conditional fast path</li>
+          <li>Deduplicate the grid scroll guard (document capture already covers grid descendants) and reuse the live pointer bounds within one drag event</li>
+          <li>Coalesce scroll-indicator geometry reads and skip unchanged style/visibility mutations; expired indicators cannot reappear without a new scroll</li>
+          <li>Bump the launcher service-worker cache epoch to v0917-perf08-touch01; ship the canonical Phone master icon</li>
         </ul>
       </description>
     </release>

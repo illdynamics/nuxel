@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-12-03 — v0.9.18-beta: PERF-08 remove redundant touch/scroll/drag layout work
+
+- **PERF-08:** the Home launcher's hot path is made cheaper without changing
+  behavior. The identical document-and-grid scroll guard is collapsed to the
+  document capture listener (a native grid scroll no longer fires the same handler
+  twice), and the drag reorder reuses the live tile bounds it has already read
+  instead of re-reading them. Scroll indicators coalesce one animation frame of
+  geometry reads and skip unchanged style/visibility mutations, and an expired
+  indicator cannot be resurrected by a delayed frame or resize without a new
+  scroll. Existing thresholds, 650 ms click suppression, 1400 ms hide, drag
+  rejection, app launch, swipe and lock decisions are unchanged; the dual
+  pointer/touch fallback is retained. Launcher service-worker cache epoch advances
+  to `v0917-perf08-touch01`. No kernel, boot, modem, governor, FPS or power-policy
+  change. Deployed and regression-validated on the S10+ (GUI, lock, LTE, Wi-Fi,
+  reboot) — see `docs/performance/08-touch-cpu-spike/FINAL_REPORT.md`. Physical
+  touch-scroll CPU A/B and credential/SMS/voice owner gates remain NOT_TESTED.
+- **Phone icon:** dialer artwork now uses the canonical master
+  `assets/app-icons/nuxel-phone-appicon.png` (merged via PR #82).
+- **Screen-lock delay:** configurable lock-after-screen-off with a 5 s secure
+  default (PR #79), verified present on the deployed device.
+- Whole-repo version lockstep `0.9.17-beta -> 0.9.18-beta`.
+
 ## 2026-12-03 — v0.9.17-beta: PERF-06 radio/ABOX parallel boot + PERF-07 redundant boot-service retirement
 
 - **PERF-07:** two redundant framebuffer boot-activation paths are retired at the
