@@ -47,10 +47,10 @@
   </screenshots>
 
   <releases>
-    <release version="0.9.9-beta" date="2026-12-02">
-      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.9-beta</url>
+    <release version="0.9.8-beta" date="2026-12-02">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.8-beta</url>
       <description>
-        <p>Nuxel Home v0.9.9-beta — unlock edge pulse and Quick Settings tether/hotspot colour parity.</p>
+        <p>Nuxel Home v0.9.8-beta — unlock edge pulse and Quick Settings tether/hotspot colour parity.</p>
         <ul>
           <li>Unlock edge pulse plays again (legacy settings no longer wipe the unlock default)</li>
           <li>BT/USB tether and Hotspot Quick Settings tiles share the generic toggle colour contract</li>

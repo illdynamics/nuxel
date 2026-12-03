@@ -23,7 +23,7 @@
     }
   ],
   "nuxel": {
-    "bridge_version": "1", "pwa_version": "0.9.9-beta",
+    "bridge_version": "1", "pwa_version": "0.9.8-beta",
     "capabilities": [
       "location:read",
       "location:manage"

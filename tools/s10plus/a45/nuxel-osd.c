@@ -22,7 +22,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
@@ -173,15 +172,6 @@ static void draw_text(cairo_t *cr, const char *text, double x, double y,
   g_object_unref(l);
 }
 
-static double consent_x, consent_y, consent_w, consent_h, consent_space, consent_btn_y;
-static int consent_present, consent_age = -1;
-static int consent_age_stale(void) { return consent_age < 0 || consent_age > 900; }
-#define OSD_CONSENT_FILE "/usr/share/nuxel/runtime/osd-consent.json"
-static int consent_file_present(void) {
-  struct stat st2;
-  return stat(OSD_CONSENT_FILE, &st2) == 0;
-}
-
 static void draw_osd(const char *json) {
   if (!configured || !surface || !shm) return;
   int bw = width * scale, bh = height * scale;
@@ -200,13 +190,11 @@ static void draw_osd(const char *json) {
   cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 
   char kind[64] = "", text[512] = "";
-  double ts = 0, value = 0, maxv = 0, idx = 0, boost_threshold = 0;
+  double ts = 0, value = 0, maxv = 0, idx = 0;
   jstr(json, "kind", kind, sizeof kind);
   jstr(json, "text", text, sizeof text);
   jnum(json, "ts", &ts); jnum(json, "value", &value);
   jnum(json, "max", &maxv); jnum(json, "index", &idx);
-  /* boost_threshold marks the start of the amber 100..200% region. */
-  jnum(json, "boost_threshold", &boost_threshold);
 
   int power = !strcmp(kind, "power-menu");
   char labs[MAX_ENTRIES][96];
@@ -264,36 +252,6 @@ static void draw_osd(const char *json) {
     cairo_rectangle(cr, x, y, cardw, cardh);
     cairo_fill(cr);
     draw_text(cr, text, x + 14, y + 12, cardw - 28, "Nuxel Sans 13", .92, .96, 1.0, 1);
-  } else if (!strcmp(kind, "volume-consent") && consent_file_present()) {
-    /* APP-AMP-MULTIMEDIA-05 one-time extended-volume consent.  Buttons are
-     * fixed verb names only; touch is hit-tested in the input region. */
-    char title[256] = "", body[900] = "", cancel[64] = "", enable[64] = "", locked[256] = "";
-    jstr(json, "title", title, sizeof title);
-    jstr(json, "body", body, sizeof body);
-    jstr(json, "cancel", cancel, sizeof cancel);
-    jstr(json, "enable", enable, sizeof enable);
-    jstr(json, "locked_hint", locked, sizeof locked);
-    double cardw = fmin(width - 32.0, 360.0), cardh = fmin(height - 40.0, 330.0);
-    double x = (width - cardw) / 2.0, y = (height - cardh) / 2.0;
-    cairo_set_source_rgba(cr, 0, 0, 0, 0.55); cairo_paint(cr);
-    cairo_set_source_rgba(cr, 0.016, 0.078, 0.118, 0.99);
-    cairo_rectangle(cr, x, y, cardw, cardh); cairo_fill(cr);
-    cairo_set_source_rgba(cr, 0.078, 0.937, 1.0, 0.55); cairo_set_line_width(cr, 1.0);
-    cairo_rectangle(cr, x + .5, y + .5, cardw - 1, cardh - 1); cairo_stroke(cr);
-    draw_text(cr, title, x + 18, y + 16, cardw - 36, "Nuxel Sans Bold 17", .85, .99, 1.0, 0);
-    draw_text(cr, body, x + 18, y + 48, cardw - 36, "Nuxel Sans 12", .82, .90, .96, 1);
-    consent_btn_y = y + cardh - 108;
-    double bw = (cardw - 54) / 2.0;
-    cairo_set_source_rgba(cr, 0.10, 0.20, 0.25, 1.0);
-    cairo_rectangle(cr, x + 18, consent_btn_y, bw, 42); cairo_fill(cr);
-    cairo_set_source_rgba(cr, 1.0, 0.769, 0.251, 1.0);
-    cairo_rectangle(cr, x + 36 + bw, consent_btn_y, bw, 42); cairo_fill(cr);
-    draw_text(cr, cancel, x + 18, consent_btn_y + 12, bw, "Nuxel Sans Bold 12", .85, .95, 1.0, 1);
-    draw_text(cr, enable, x + 36 + bw, consent_btn_y + 12, bw, "Nuxel Sans Bold 12", .10, .07, 0, 1);
-    draw_text(cr, locked, x + 18, y + cardh - 52, cardw - 36, "Nuxel Sans 10", .62, .78, .88, 1);
-    consent_x = x + 18; consent_y = consent_btn_y; consent_w = bw; consent_h = 42;
-    consent_space = x + 36 + bw;
-    menu_present = 0; consent_present = 1;
   } else if ((!strcmp(kind, "volume") || !strcmp(kind, "sound") || !strcmp(kind, "flashlight") ||
               !strcmp(kind, "power") || !strcmp(kind, "toast") || !strcmp(kind, "brightness")) &&
              age < 3.2 && *text) {
@@ -316,8 +274,6 @@ static void draw_osd(const char *json) {
   }
 
   if (!(power && n > 0)) { menu_present = 0; menu_rows = 0; }
-  if (consent_present && !consent_age_stale()) { /* keep card interactive */ }
-  else consent_present = 0;
   cairo_destroy(cr);
   cairo_surface_flush(cs);
   struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
@@ -332,9 +288,6 @@ static void draw_osd(const char *json) {
   wl_buffer_destroy(buf);
   close(fd);
 }
-
-static double consent_x, consent_y, consent_w, consent_h, consent_space, consent_btn_y;
-
 
 static const struct zwlr_layer_surface_v1_listener layer_listener;
 static void layer_configure(void *d, struct zwlr_layer_surface_v1 *ls,
@@ -369,23 +322,7 @@ static int menu_row_at(double x, double y) {
   int i = c * menu_rows_per_col + r;
   return i < menu_rows ? i : -1;
 }
-static void consent_activate(double x, double y) {
-  if (!consent_present) return;
-  int inside_y = y >= consent_y && y <= consent_y + consent_h;
-  if (inside_y && x >= consent_x && x < consent_x + consent_w) {
-    button_line("volume-consent-cancel");
-    haptic_line("navigation");
-    consent_present = 0; osd_input_region(0);
-    fprintf(stderr, "OSD_CONSENT_TAP action=cancel x=%.1f y=%.1f\n", x, y);
-  } else if (inside_y && x >= consent_space && x <= consent_space + consent_w) {
-    button_line("volume-consent-approve");
-    haptic_line("navigation");
-    consent_present = 0; osd_input_region(0);
-    fprintf(stderr, "OSD_CONSENT_TAP action=approve x=%.1f y=%.1f\n", x, y);
-  }
-}
 static void menu_activate(double x, double y) {
-  if (consent_present) { consent_activate(x, y); return; }
   int row = menu_row_at(x, y);
   if (row >= 0) {
     char line[64];
@@ -424,8 +361,7 @@ static void pointer_motion_cb(void *d, struct wl_pointer *p, uint32_t time,
 static void pointer_button_cb(void *d, struct wl_pointer *p, uint32_t serial,
                               uint32_t time, uint32_t button, uint32_t state) {
   (void)d; (void)p; (void)serial; (void)time;
-  if (button != 0x110 || state != WL_POINTER_BUTTON_STATE_RELEASED) return;
-  if (!menu_present && !consent_present) return;
+  if (button != 0x110 || state != WL_POINTER_BUTTON_STATE_RELEASED || !menu_present) return;
   menu_activate(touch_x, touch_y);
 }
 static void pointer_axis_cb(void *d, struct wl_pointer *p, uint32_t time,
@@ -453,7 +389,7 @@ static void touch_down_cb(void *d, struct wl_touch *t, uint32_t serial,
                           uint32_t time, struct wl_surface *surf, int32_t id,
                           wl_fixed_t x, wl_fixed_t y) {
   (void)d; (void)t; (void)serial; (void)time; (void)surf; (void)id;
-  if (!menu_present && !consent_present) return;
+  if (!menu_present) return;
   touch_active = 1;
   touch_x = wl_fixed_to_double(x);
   touch_y = wl_fixed_to_double(y);
@@ -572,13 +508,11 @@ int main(void) {
       char kind[64] = ""; double ts = 0, idx = 0;
       jstr(json, "kind", kind, sizeof kind);
       jnum(json, "ts", &ts); jnum(json, "index", &idx);
-      consent_age = !strcmp(kind, "volume-consent") ? (time(NULL) - ts) : -1;
       char labs[MAX_ENTRIES][96];
       int n = !strcmp(kind, "power-menu") ? labels(json, labs) : 0;
       double age = time(NULL) - ts;
       int visible;
       if (!strcmp(kind, "power-menu")) visible = n > 0 || age < 7.0;
-      else if (!strcmp(kind, "volume-consent")) visible = consent_age >= 0;
       else visible = strstr(json, "\"text\"") != NULL && age < 3.2;
       double now = (double)time(NULL);
       int changed = strcmp(json, last_draw) != 0;
@@ -594,19 +528,12 @@ int main(void) {
                       (!last_visible || !strcmp(kind, "power-menu"))) ||
           (!visible && last_visible)) {
         draw_osd(json);
-        if ((menu_present || consent_present) != last_interactive) {
-          osd_input_region(menu_present || consent_present);
-          last_interactive = menu_present || consent_present;
+        if (menu_present != last_interactive) {
+          osd_input_region(menu_present);
+          last_interactive = menu_present;
           fprintf(stderr, "OSD_INPUT interactive=%d rows=%d row_h=%.1f cols=%d rows_per_col=%d\n", menu_present, menu_rows, menu_row_h, menu_cols, menu_rows_per_col);
         }
         last_visible = visible;
-      } else if (consent_file_present()) {
-        /* The button manager removed/replaced the card: redraw the empty
-         * state and release the modal input region. */
-        strncpy(json, "{\"kind\":\"volume-consent\",\"ts\":0}", sizeof json - 1);
-        draw_osd(json);
-        if (last_interactive) { osd_input_region(0); last_interactive = 0; }
-        last_visible = 0;
       } else if (visible && !strcmp(kind, "power-menu") && n > 0) {
         /* Keep the selected row current while hardware volume keys move it. */
         static double last_idx = -1;

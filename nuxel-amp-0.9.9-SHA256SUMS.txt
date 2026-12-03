@@ -1,2 +1,0 @@
-86e4f5b58bcc1335bbe81f79cf77d56db340f02370a91a7221f4709fa251242d  /Users/wicked/x/nuxel/nuxel-amp-0.9.9-1.fc43.noarch.rpm
-5b30eef4a977f9fb7cbb8f5374f8f4c3cafb7999ef41e4e6cbd3bc87312588e3  /Users/wicked/x/nuxel/nuxel-amp-0.9.9-src.tar.gz

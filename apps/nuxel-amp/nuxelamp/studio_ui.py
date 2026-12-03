@@ -9,7 +9,7 @@ class StudioView:
         self.overlay=Gtk.Overlay();self.stack.add_named(self.overlay,'studio');a.win.set_child(self.stack)
         self.canvas=Gtk.DrawingArea(hexpand=True,vexpand=True);self.canvas.set_draw_func(self.render);self.overlay.set_child(self.canvas)
         self.top=Gtk.Box(spacing=6,halign=Gtk.Align.FILL,valign=Gtk.Align.START);self.top.add_css_class('studio-controls');self.top.set_margin_top(12);self.top.set_margin_start(10);self.top.set_margin_end(10)
-        self.top.append(self.button('Back',self.close));self.top.append(self.button('Fullscreen',a.toggle_fullscreen));self.picker=Gtk.DropDown.new_from_strings(list(PRESETS));self.picker.set_hexpand(True);self.picker.set_selected(PRESETS.index(a.studio_preset));self.picker.connect('notify::selected',self.select);self.top.append(self.picker);self.overlay.add_overlay(self.top)
+        self.top.append(self.button('Back',self.close));self.picker=Gtk.DropDown.new_from_strings(list(PRESETS));self.picker.set_hexpand(True);self.picker.set_selected(PRESETS.index(a.studio_preset));self.picker.connect('notify::selected',self.select);self.top.append(self.picker);self.overlay.add_overlay(self.top)
         self.bottom=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6,halign=Gtk.Align.FILL,valign=Gtk.Align.END);self.bottom.add_css_class('studio-controls');self.bottom.set_margin_bottom(32);self.bottom.set_margin_start(10);self.bottom.set_margin_end(10)
         self.title=Gtk.Label();self.title.set_ellipsize(Pango.EllipsizeMode.END);self.bottom.append(self.title)
         self.seek=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,0,1,.1);self.seek.set_draw_value(False);self.seek.set_hexpand(True);self.seek.connect('change-value',a.user_seek);self.bottom.append(self.seek)
@@ -34,8 +34,7 @@ class StudioView:
     def close(self):
         if not self.opened:return
         self.opened=False;self.cancel();self.stack.set_visible_child_name('player')
-        if self.was_fullscreen:self.a.win.fullscreen()
-        else:self.a.win.unfullscreen()
+        if not self.was_fullscreen:self.a.win.unfullscreen()
         self.a.visibility()
     def cancel(self):
         if self.timeout:GLib.source_remove(self.timeout);self.timeout=0

@@ -52,7 +52,6 @@ except ImportError:  # pragma: no cover - startup reports the real error
     ROUTING_MANUAL = "manual"
 try:
     from nuxel_analogue_audio import CodecRoute
-    from nuxel_volume_policy import VolumePolicy
 except ImportError:  # pragma: no cover - analogue route adapter optional
     CodecRoute = None  # type: ignore
 
@@ -860,7 +859,6 @@ class SoundManager:
         self.player.on_finished = self._cue_finished
         self.audio = None
         self.analogue_codec = CodecRoute() if CodecRoute is not None else None
-        self.volume_policy = VolumePolicy()
         if AudioOutputManager is not None:
             self.audio = AudioOutputManager(on_route=self._audio_route_changed,
                                             on_jack=self._jack_changed)
@@ -915,31 +913,6 @@ class SoundManager:
         if self.audio is None:
             return {"success": False, "error": "audio-output-manager-unavailable"}
         return self.audio.set_volume(percent)
-
-    def set_output_volume_clamped(self, percent) -> dict:
-        """Logical 0..200% media volume with consent + no double amplification.
-
-        The PipeWire sink stays 0..100% (normalised).  The 100..200% portion is
-        the *logical* boost that the media player applies as its F32 gain +
-        soft-knee limiter (see nuxel-amp engine.py).  soundd never sets the sink
-        above 100%, so there is exactly one boost stage and no compounded gain.
-        """
-        if self.audio is None:
-            return {"success": False, "error": "audio-output-manager-unavailable"}
-        try:
-            requested = int(round(float(percent)))
-        except (TypeError, ValueError):
-            return {"success": False, "error": "INVALID_VOLUME"}
-        clamped = self.volume_policy.clamp(requested)
-        sink_pct = max(0, min(100, clamped))
-        res = self.audio.set_volume(sink_pct)
-        if not res.get("success"):
-            return res
-        res["logical_volume_percent"] = clamped
-        res["extended_volume_authorized"] = self.volume_policy.is_authorized()
-        res["sink_volume_percent"] = sink_pct
-        res["boost_percent"] = max(0, clamped - 100)
-        return res
 
     def set_output_muted(self, muted) -> dict:
         if self.audio is None:
@@ -1476,22 +1449,8 @@ def handle(req: dict) -> dict:
         return MANAGER.set_routing_mode(req.get("mode"), req.get("preferred_id"))
     if cmd in ("select-output", "set-output"):
         return MANAGER.select_output(req.get("id") or req.get("stable_id"))
-    if cmd in ("volume-consent", "volume-consent-status"):
-        return MANAGER.volume_policy.as_dict()
-    if cmd == "volume-consent-approve":
-        return MANAGER.volume_policy.authorize()
-    if cmd == "volume-consent-revoke":
-        r = MANAGER.volume_policy.revoke()
-        # Revoking clamps the live sink back to <=100%.
-        if r.get("success"):
-            try:
-                MANAGER.set_output_volume(100)
-            except Exception:
-                pass
-        return r
     if cmd in ("set-volume", "set-output-volume"):
-        pct = req.get("percent", req.get("volume"))
-        return MANAGER.set_output_volume_clamped(pct)
+        return MANAGER.set_output_volume(req.get("percent", req.get("volume")))
     if cmd in ("set-muted", "set-output-muted"):
         return MANAGER.set_output_muted(req.get("muted", False))
     if cmd == "test-output":

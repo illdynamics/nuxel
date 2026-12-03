@@ -59,22 +59,18 @@
     return el;
   }
 
-  function show(kind, text, value, max, holdMs, boostAt) {
+  function show(kind, text, value, max, holdMs) {
     // One-argument form is the host toast contract (screenshot acknowledgement,
     // refusals): treat the single string as the message, not as a kind.
     if (text === undefined && holdMs === undefined) { text = kind; kind = 'toast'; }
     if (locked()) { hideAll(); return; }
     var e = ensure();
     var label = kind === 'volume' ? 'Volume' : (kind === 'power' ? 'Power' : kind);
-    boostAt = Number(boostAt) || 0;
     e.innerHTML = '<div style="font-size:11px;letter-spacing:.06em;text-transform:uppercase;' +
                   'color:#9fd0ff">' + esc(label) + '</div>' +
                   '<div style="font-size:20px;font-weight:700">' + esc(text) + '</div>' +
-                  (max ? ('<div style="position:relative;height:4px;border-radius:2px;background:rgba(255,255,255,.15);margin-top:7px">' +
-                          (boostAt > 0 && boostAt < max ? ('<div style="position:absolute;top:0;bottom:0;left:' +
-                            Math.round((boostAt / max) * 100) + '%;right:0;background:rgba(255,196,64,.35);border-radius:2px"></div>') : '') +
-                          '<div style="position:absolute;top:0;bottom:0;left:0;border-radius:2px;background:' +
-                          (value > 100 ? '#ffc440' : '#3b82f6') + ';width:' +
+                  (max ? ('<div style="height:4px;border-radius:2px;background:rgba(255,255,255,.15);margin-top:7px">' +
+                          '<div style="height:4px;border-radius:2px;background:#3b82f6;width:' +
                           Math.max(0, Math.min(100, Math.round((value / max) * 100))) + '%"></div></div>') : '');
     e.style.opacity = '1';
     clearTimeout(hideTimer);
@@ -192,35 +188,6 @@
     }
   }
 
-  var consentEl = null;
-  function hideConsent() { if (consentEl) { consentEl.remove(); consentEl = null; } }
-  function renderConsent() {
-    if (consentEl && consentEl.isConnected) return;
-    fetch('/runtime/osd-consent.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (c) {
-        if (!c || consentEl) return;
-        hideConsent();
-        consentEl = document.createElement('div');
-        consentEl.id = 'nuxel-volume-consent';
-        consentEl.style.cssText = 'position:fixed;inset:0;z-index:100002;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55)';
-        var box = document.createElement('div');
-        box.style.cssText = 'width:min(88vw,360px);padding:16px;border-radius:16px;background:#04141e;border:1px solid rgba(20,239,255,.4);color:#e8fbff;font:14px/1.4 system-ui,sans-serif';
-        var h = document.createElement('div'); h.textContent = c.title || 'Enable extended volume?'; h.style.cssText = 'font-weight:700;font-size:16px;margin-bottom:8px';
-        var b = document.createElement('div'); b.textContent = c.body || ''; b.style.cssText = 'color:#b8d8e2;font-size:12px;margin-bottom:14px';
-        var row = document.createElement('div'); row.style.cssText = 'display:flex;gap:10px';
-        var cancel = document.createElement('button'); cancel.textContent = c.cancel || 'Cancel';
-        cancel.style.cssText = 'flex:1;min-height:44px;border-radius:10px;border:1px solid #54dce9;background:#10333b;color:#fff';
-        var enable = document.createElement('button'); enable.textContent = c.enable || 'Enable volume boost';
-        enable.style.cssText = 'flex:1;min-height:44px;border-radius:10px;border:1px solid #ffc440;background:#ffc440;color:#1a1200;font-weight:700';
-        var hint = document.createElement('div'); hint.textContent = c.locked_hint || ''; hint.style.cssText = 'color:#7fa8b8;font-size:11px;margin-top:10px';
-        cancel.onclick = function () { hostAction('volume-consent-cancel'); hideConsent(); };
-        enable.onclick = function () { hostAction('volume-consent-approve'); };
-        row.appendChild(cancel); row.appendChild(enable);
-        box.appendChild(h); box.appendChild(b); box.appendChild(row); box.appendChild(hint);
-        consentEl.appendChild(box); document.body.appendChild(consentEl);
-      }).catch(function () {});
-  }
-
   function schedule() { clearTimeout(timer); timer = setTimeout(poll, interval); }
   function poll() {
     fetch('/runtime/osd.json', { cache: 'no-store' })
@@ -250,15 +217,10 @@
           }
           return;
         }
-        if (j.kind === 'volume-consent') {
-          if (nativeOsdActive()) { hideConsent(); lastTs = j.ts; return; }
-          renderConsent();
-          lastTs = j.ts; return;
-        }
-        hideMenu(); hideConsent();
+        hideMenu();
         if (j.ts === lastTs) return;
         lastTs = j.ts;
-        show(j.kind || 'osd', j.text || '', j.value || 0, j.max || 0, 0, j.boost_threshold || 0);
+        show(j.kind || 'osd', j.text || '', j.value || 0, j.max || 0);
       })
       .catch(function () { /* stay silent */ })
       .then(function () {
@@ -270,5 +232,5 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', schedule);
   else schedule();
-  global.NuxelOSD = { show: show, poll: poll, hideMenu: hideMenu, hideAll: hideAll, hideConsent: hideConsent };
+  global.NuxelOSD = { show: show, poll: poll, hideMenu: hideMenu, hideAll: hideAll };
 })(window);

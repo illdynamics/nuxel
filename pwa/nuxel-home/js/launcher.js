@@ -368,12 +368,10 @@ class Launcher {
                 apps: apps,
                 appOrder: apps,
                 pageAssignments: this.pageAssignments,
-                legacyWidgets: legacyWidgets,
-                currentDesktop: this.currentPage
+                legacyWidgets: legacyWidgets
             });
         }
         this.desktopLayout.setGeometry(this.settings.gridColumns, this.settings.gridRows, this.settings.desktopCount);
-        this.desktopLayout.currentDesktop = this.currentPage;
         this.desktopLayout.ensureApps(apps, this.pageAssignments, Array.from(this.hiddenAppIds));
         this._ensureLayout();
         const folderEntries = this.layout ? this.layout.entries.filter(e => e && e.type === 'folder') : [];

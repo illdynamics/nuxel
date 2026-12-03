@@ -4,7 +4,7 @@ Run only after installing Nuxel Amp; does not change security registry.
 """
 import argparse,json,os,stat,tempfile,shutil
 from pathlib import Path
-ENTRY={"id":"org.nuxel.Amp","name":"Nuxel Amp","icon":"🎧","iconAsset":"/assets/nuxel-amp-appicon.png","color":"#00DFF7","category":"media","type":"native","url":"org.nuxel.Amp://","native_binary":"/usr/bin/nuxel-amp","desktop_entry":"org.nuxel.Amp.desktop","description":"Classic cyan native GTK4 music player with Winamp-style visualizations","capabilities":["audio:playback","media:library"],"bridge_version":"1","docked":False,"status":"installed","runtime_state":"GTK4 native; MPRIS + lockscreen visualization + persistent Quick Settings media card","install_source":"/usr/bin/nuxel-amp","package":"nuxel-amp","icon_origin":"gtk"}
+ENTRY={"id":"org.nuxel.Amp","name":"Nuxel Amp","icon":"🎧","iconAsset":"/api/v1/apps/icon/org.nuxel.Amp","color":"#00DFF7","category":"media","type":"native","url":"org.nuxel.Amp://","native_binary":"/usr/bin/nuxel-amp","desktop_entry":"org.nuxel.Amp.desktop","description":"Classic cyan native GTK4 music player","capabilities":[],"bridge_version":"1","docked":False,"status":"installed","runtime_state":"Native GTK4 RPM; device verification pending","install_source":"/usr/bin/nuxel-amp","package":"nuxel-amp","icon_origin":"gtk"}
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--registry",type=Path,default=Path("/etc/nuxel/app-registry/app_registry.json"))
