@@ -40,6 +40,8 @@ const sandbox = {
 };
 let qsOpened = 0;
 sandbox.window = {
+  // The current gesture owner also registers window blur/resize listeners.
+  addEventListener() {},
   launcher: { drawerOpen: false, opened: 0, openDrawer() { this.opened++; this.drawerOpen = true; } },
   qs: { open() { qsOpened++; } },
   nuxel: { appSession: { state: 'CLOSED' } },
