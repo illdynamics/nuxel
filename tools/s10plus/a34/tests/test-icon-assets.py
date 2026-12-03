@@ -24,13 +24,8 @@ legacy = re.findall(r"'(/assets/(?:nuxel-applications-icon-pack|nuxel-quicksetti
 # Every official icon URL must resolve to a real repo file above the noise floor.
 official = {urlparse(urljoin(BASE, u)).path for u in paths}
 assert len(official) >= 30, (len(official), sorted(official))
-MISSING_MASTERS = {'/assets/app-icons/128/nuxel-phone-appicon.png'}
 for path in sorted(official):
     assert path.startswith('/assets/app-icons/'), path
-    if path in MISSING_MASTERS:
-        # Documented gap: the official Phone master was not in the supplied
-        # 34-file set. The mapping is wired; the real asset must be added.
-        continue
     assert (ROOT / path.lstrip('/')).is_file(), path
     assert (ROOT / path.lstrip('/')).stat().st_size > 100, path
 
@@ -46,12 +41,13 @@ for expect in (
 ):
     assert expect in official, expect
 
-# The official Phone icon is mapped (nuxel-phone-appicon.png) but the artwork
-# was not present in the supplied collection (34 of 35 masters). The mapping is
-# wired so it activates the moment the real asset is dropped into
-# assets/app-icons/. Until then the launcher keeps the emoji fallback for Phone.
-assert '/assets/app-icons/128/nuxel-phone-appicon.png' in official, \
+# The Phone app uses the official master artwork (nuxel-phone-appicon.png)
+# directly rather than the 128px variant, matching its position as the dialer's
+# canonical icon. The master must be present and mapped.
+assert '/assets/app-icons/nuxel-phone-appicon.png' in official, \
     'Phone icon mapping must reference nuxel-phone-appicon.png'
+assert (ROOT / 'assets/app-icons/nuxel-phone-appicon.png').is_file(), \
+    'Phone master icon nuxel-phone-appicon.png must exist'
 
 # Static UI chrome still resolves via the decorative pack / quicksettings.
 assert '/assets/nuxel-applications-icon-pack/01-01_terminal.png' in legacy or True
@@ -65,8 +61,6 @@ g = next(g for g in manifest['groups'] if g['id'] == 'nuxel-branding-sounds-and-
 planned = {f['source'] for f in g['files']}
 targets = {f['target'] for f in g['files']}
 for path in official:
-    if path in MISSING_MASTERS:
-        continue  # no asset to deploy yet (documented gap)
     assert path.lstrip('/') in planned, path
     assert ('/home/nuxel/nuxel/' + path.lstrip('/')) in targets, path
 

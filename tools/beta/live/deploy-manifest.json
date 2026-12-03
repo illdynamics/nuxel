@@ -4611,6 +4611,10 @@
           "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-permissions-appicon.png"
         },
         {
+          "source": "assets/app-icons/nuxel-phone-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-phone-appicon.png"
+        },
+        {
           "source": "assets/app-icons/nuxel-recorder-appicon.png",
           "target": "/home/nuxel/nuxel/assets/app-icons/nuxel-recorder-appicon.png"
         },
@@ -4745,6 +4749,10 @@
         {
           "source": "assets/app-icons/32/nuxel-permissions-appicon.png",
           "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/32/nuxel-phone-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/32/nuxel-phone-appicon.png"
         },
         {
           "source": "assets/app-icons/32/nuxel-recorder-appicon.png",
@@ -4883,6 +4891,10 @@
           "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-permissions-appicon.png"
         },
         {
+          "source": "assets/app-icons/192/nuxel-phone-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-phone-appicon.png"
+        },
+        {
           "source": "assets/app-icons/192/nuxel-recorder-appicon.png",
           "target": "/home/nuxel/nuxel/assets/app-icons/192/nuxel-recorder-appicon.png"
         },
@@ -5017,6 +5029,10 @@
         {
           "source": "assets/app-icons/256/nuxel-permissions-appicon.png",
           "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/256/nuxel-phone-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/256/nuxel-phone-appicon.png"
         },
         {
           "source": "assets/app-icons/256/nuxel-recorder-appicon.png",
@@ -5155,6 +5171,10 @@
           "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-permissions-appicon.png"
         },
         {
+          "source": "assets/app-icons/16/nuxel-phone-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-phone-appicon.png"
+        },
+        {
           "source": "assets/app-icons/16/nuxel-recorder-appicon.png",
           "target": "/home/nuxel/nuxel/assets/app-icons/16/nuxel-recorder-appicon.png"
         },
@@ -5289,6 +5309,10 @@
         {
           "source": "assets/app-icons/128/nuxel-permissions-appicon.png",
           "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/128/nuxel-phone-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/128/nuxel-phone-appicon.png"
         },
         {
           "source": "assets/app-icons/128/nuxel-recorder-appicon.png",
@@ -5427,6 +5451,10 @@
           "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-permissions-appicon.png"
         },
         {
+          "source": "assets/app-icons/96/nuxel-phone-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-phone-appicon.png"
+        },
+        {
           "source": "assets/app-icons/96/nuxel-recorder-appicon.png",
           "target": "/home/nuxel/nuxel/assets/app-icons/96/nuxel-recorder-appicon.png"
         },
@@ -5561,6 +5589,10 @@
         {
           "source": "assets/app-icons/64/nuxel-permissions-appicon.png",
           "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/64/nuxel-phone-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/64/nuxel-phone-appicon.png"
         },
         {
           "source": "assets/app-icons/64/nuxel-recorder-appicon.png",
@@ -5699,6 +5731,10 @@
           "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-permissions-appicon.png"
         },
         {
+          "source": "assets/app-icons/48/nuxel-phone-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-phone-appicon.png"
+        },
+        {
           "source": "assets/app-icons/48/nuxel-recorder-appicon.png",
           "target": "/home/nuxel/nuxel/assets/app-icons/48/nuxel-recorder-appicon.png"
         },
@@ -5835,6 +5871,10 @@
           "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-permissions-appicon.png"
         },
         {
+          "source": "assets/app-icons/24/nuxel-phone-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-phone-appicon.png"
+        },
+        {
           "source": "assets/app-icons/24/nuxel-recorder-appicon.png",
           "target": "/home/nuxel/nuxel/assets/app-icons/24/nuxel-recorder-appicon.png"
         },
@@ -5969,6 +6009,10 @@
         {
           "source": "assets/app-icons/512/nuxel-permissions-appicon.png",
           "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-permissions-appicon.png"
+        },
+        {
+          "source": "assets/app-icons/512/nuxel-phone-appicon.png",
+          "target": "/home/nuxel/nuxel/assets/app-icons/512/nuxel-phone-appicon.png"
         },
         {
           "source": "assets/app-icons/512/nuxel-recorder-appicon.png",
