@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — v0.9.14-beta: PERF-04 remove permission-daemon reverse ordering cycle
+
+- **Remove only `nuxel-bridge.service` from `nuxel-permd.service`'s `After=`.** The portal → bridge → permd → portal ordering cycle made systemd delete `nuxel-portal.service/start` on every boot, leaving the portal `inactive (dead)`. permd's local grant-store listener needs no bridge dependency; `After=dbus.service`, `Before=nuxel-portal.service` and `Wants=nuxel-bridge.service` are preserved. Verified natively on the handset (systemd 258.11/Fedora 43): baseline verify rc=1 unfixable cycle, candidate rc=0 cycle-free, and the portal now reaches `active (running)` from its boot transaction.
+- **No measured boot-speed change.** The cycle was already broken at runtime by systemd; the critical chain remains dominated by `nuxel-abox-keepawake.service`. The benefit is purely functional (portal no longer dropped), documented in `docs/performance/04-systemd-dep-graph/FINAL_REPORT.md`.
+- **Fix the release CI build.** Added `glib2-devel` and `pulseaudio-libs-devel` to the Fedora host `dnf install` so `nuxel-incoming-call-watch.c` finds `gio/gio.h` and `libpulse-simple.pc`.
+- Whole-repo version lockstep `0.9.13-beta -> 0.9.14-beta`.
+
+
 ## 2026-12-03 — v0.9.13-beta: PERF-03 eliminate guessed PIN-to-pattern boot transition
 
 - **No transient PIN keypad before the provider confirms the mode.** Unknown mode is now a neutral existing lockhead (no credential panel, no direct-swipe). Only an explicit successful security status with a real mode and boolean lock flag paints a surface; an early tap/swipe queues a panel open and the confirmed pattern opens on its own once the provider answers. Late replies from older lockscreen lifecycles are ignored, same-mode refresh preserves input, an explicit PIN fallback persists, and hide cancels the read-only observation.

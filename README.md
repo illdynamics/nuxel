@@ -2,13 +2,14 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.13-beta** — PERF-03 eliminates the guessed PIN-to-pattern boot
-transition. Cold boot now shows a neutral lockhead until the security provider
-confirms the mode, and the first credential panel is the configured nine-dot
-pattern (never a transient PIN keypad). The configured PIN fallback, PIN-only,
-swipe, and supported fingerprint routes stay functional, and no provider,
-credential store, or lock policy changed.
-See [`docs/releases/v0.9.13-beta.md`](docs/releases/v0.9.13-beta.md).
+**v0.9.14-beta** — PERF-04 removes the permission-daemon reverse
+ordering cycle. `nuxel-permd.service` no longer declares
+`After=nuxel-bridge.service`, breaking the portal → bridge → permd → portal
+cycle that made systemd drop `nuxel-portal.service/start` at every boot. The
+portal now starts from its boot transaction; permission/consent endpoints remain
+fail-closed. See
+[`docs/performance/04-systemd-dep-graph/FINAL_REPORT.md`](docs/performance/04-systemd-dep-graph/FINAL_REPORT.md)
+and [`docs/releases/v0.9.14-beta.md`](docs/releases/v0.9.14-beta.md).
 
 **v0.9.5-beta** — SMS final acceptance. Messages shows every stored logical SMS
 (conversations, per-thread history, All messages), with add-only SIM import/sync
