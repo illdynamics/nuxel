@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -34,6 +35,14 @@ CONTROL = SYSTEM_DIR / "media-gain.ctl"
 NORMAL_MAX = 100
 MAX_VOLUME = 250
 STEP = 5
+
+# The single authoritative volume authority on the handset.  It owns the
+# PipeWire default sink volume (the 0..250% gain element) in the same way the
+# hardware volume keys do.  The Amp UI must call it whenever the requested
+# level changes, otherwise the state file and the GStreamer pipeline move but
+# the actual sink volume stays where it was (the exact regression that made
+# >100% playback silent).  Absent in a desktop/VM checkout: silently no-op.
+MEDIA_VOLUME_BIN = "/usr/bin/nuxel-media-volume"
 
 # The same validation the authoritative module and the bridge apply.  Kept in
 # sync by tests/apps/nuxel-amp-multimedia/test_media_volume.py.
@@ -203,6 +212,31 @@ class MediaVolumeState:
             "route": route,
         }
 
+    # ---- apply the real sink through the shared authority ------------
+    def apply_system(self):
+        """Drive the PipeWire sink from the stored level.
+
+        The Amp UI's volume slider previously only wrote media-volume.json and
+        moved the GStreamer pipeline, while nuxel-media-volume (invoked by the
+        hardware keys and the boot restore) is the only thing that actually
+        writes the default sink volume.  That split made every above-100% boost
+        from the slider inaudible: playbin saturates at 1.0 and the sink never
+        left its last level.  Delegating to the same CLI keeps one canonical
+        apply path (codec + sink 0..250%), so music, notification cues and pow
+        sounds all follow one gain.  Best-effort: never fail a UI interaction
+        because the authority is absent on a non-handset checkout.
+        """
+        if not os.path.exists(MEDIA_VOLUME_BIN):
+            return False
+        try:
+            proc = subprocess.run(
+                [MEDIA_VOLUME_BIN, "set", str(self.effective())],
+                capture_output=True, text=True, timeout=5,
+            )
+            return proc.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
     # ---- writes --------------------------------------------------------
     def set_requested(self, percent):
         v = normalize(percent)
@@ -212,9 +246,10 @@ class MediaVolumeState:
             _atomic_write(self._state_target(),
                           {"schema": "nuxel.media-volume/1",
                            "volume_percent": v, "updated": time.time()})
-            return True
         except OSError:
             return False
+        self.apply_system()
+        return True
 
     def step(self, direction, step=STEP):
         """One 5% step with the SAME consent machine as the hardware keys: at
@@ -259,9 +294,10 @@ class MediaVolumeState:
             _atomic_write(self._consent_target(),
                           {"extended_volume_authorized": True,
                            "max_media_volume": MAX_VOLUME})
-            return True
         except OSError:
             return False
+        self.apply_system()
+        return True
 
     def revoke(self):
         try:
@@ -273,6 +309,8 @@ class MediaVolumeState:
         cur = self.requested()
         if cur > NORMAL_MAX:
             self.set_requested(NORMAL_MAX)
+        else:
+            self.apply_system()
         return True
 
 
