@@ -1,0 +1,25 @@
+[Unit]
+Description=Nuxel media boost DSP (0-200% with look-ahead limiter)
+Documentation=file:///usr/share/doc/nuxel-media-volume/README.md
+After=nuxel-audio-session.service
+Wants=nuxel-audio-session.service
+ConditionPathExists=/dev/snd/controlC0
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/nuxel/nuxel-media-gaind
+Restart=always
+RestartSec=2
+# The unit is a plain root userspace process: no network, no writable home, no
+# new privileges.  It touches only the audio PCM and its two state files.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+ReadWritePaths=/var/lib/nuxel/audio
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

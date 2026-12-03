@@ -18,6 +18,7 @@ import json
 import os
 import re
 import select
+import shutil
 import subprocess
 import sys
 import threading
@@ -768,7 +769,15 @@ class AudioProvider:
             percent = int(percent)
         except (TypeError, ValueError):
             return {"success": False, "error": "invalid volume value"}
+        # APP-AMP-MULTIMEDIA-07: one authority owns 0..200%.  A request above
+        # the normal ceiling is only honoured when the owner already confirmed
+        # the boost band (the CLI refuses and asks once otherwise); a client can
+        # never mint that permission from here.
+        if percent > self.volume_cap:
+            return self._set_volume_via_authority(percent)
         percent = max(0, min(self.volume_cap, percent))
+        if self._media_volume_authority():
+            return self._set_volume_via_authority(percent)
 
         if self._pipewire_available():
             if not self._ensure_default_sink():
@@ -816,6 +825,53 @@ class AudioProvider:
             "volume_percent": read["percent"] if read else None,
             "requested_percent": percent,
             "error": rerr,
+        }
+
+    def _media_volume_authority(self):
+        # The presence probe is cached; an explicit override (tests) is honoured.
+        self.__dict__.setdefault("_media_authority_path", None)
+        if self._media_authority_path is None:
+            self._media_authority_path = shutil.which("nuxel-media-volume") or ""
+            if not self._media_authority_path and os.path.exists(
+                    "/usr/bin/nuxel-media-volume"):
+                self._media_authority_path = "/usr/bin/nuxel-media-volume"
+        return bool(self._media_authority_path)
+
+    def _set_volume_via_authority(self, percent):
+        """Set/report the shared media volume and keep the stored level equal.
+
+        The response keeps this provider's historical shape (volume_percent,
+        requested_percent, control) and adds the authority's snapshot fields.
+        """
+        if not self._media_volume_authority():
+            return {"success": False,
+                    "error": "media volume above %d%% needs the nuxel-media-volume "
+                             "authority (not installed)" % self.volume_cap,
+                    "error_code": "AUTHORITY_MISSING"}
+        path = self.__dict__.get("_media_authority_path") or "nuxel-media-volume"
+        percent = max(0, min(200, int(percent)))
+        proc, err = self._run_bounded([path, "set", str(percent)])
+        if err or proc is None or proc.returncode != 0:
+            return {"success": False,
+                    "error": err or (proc.stderr or "").strip() or "nuxel-media-volume set failed",
+                    "control": "nuxel-media-volume"}
+        snap = {}
+        try:
+            snap = json.loads((proc.stdout or "").strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            pass
+        if not snap.get("volume_percent") and not snap.get("effective_percent"):
+            return {"success": False, "error": "unparsable media-volume reply",
+                    "control": "nuxel-media-volume"}
+        return {
+            "success": True,
+            "control": "nuxel-media-volume",
+            "volume_percent": snap.get("effective_percent"),
+            "requested_percent": snap.get("volume_percent", percent),
+            "extended_volume_authorized": bool(snap.get("extended_volume_authorized")),
+            "consent_required": bool(snap.get("consent_required")),
+            "boost": bool(snap.get("boost")),
+            "muted": None,
         }
 
     def set_muted(self, muted):

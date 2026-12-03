@@ -1,0 +1,20 @@
+[Unit]
+Description=Nuxel media-volume restore (persist the last media level across reboot)
+Documentation=file:///usr/share/doc/nuxel-media-volume/README.md
+After=nuxel-audio-session.service
+Wants=nuxel-audio-session.service
+ConditionPathExists=/var/lib/nuxel/audio/media-volume.json
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Re-apply the level the owner heard last boot: <=100 is the plain sink value,
+# >100 is unity on the sink plus the DSP master, so nothing is ever reset to a
+# 30%/50% default.  The CLI retries a not-yet-ready PipeWire session and never
+# changes the stored value on a failed sink write.
+ExecStart=/usr/bin/nuxel-media-volume restore
+TimeoutStartSec=40
+
+[Install]
+WantedBy=multi-user.target

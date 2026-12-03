@@ -27,6 +27,17 @@
 #include <wayland-client.h>
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 
+/* The OSD never creates an xdg popup; the generated layer-shell table only
+ * references this symbol for its unused `set_popup` request.  A weak, inert
+ * definition keeps the link self-contained on images with no xdg-shell library
+ * (the live handset), and a real one still wins if the image provides it. */
+#ifdef NUXEL_OSD_XDG_POPUP_STUB
+__attribute__((weak))
+const struct wl_interface xdg_popup_interface = {
+  "xdg_popup", 0, 0, NULL, 0, NULL
+};
+#endif
+
 #define OSD_FILE "/usr/share/nuxel/runtime/osd.json"
 #define MAX_ENTRIES 24
 
@@ -47,6 +58,10 @@ static double shown_at = 0;
  * exact card geometry from the last frame; the input region and the touch
  * mapping use the same numbers, so a visible row and a tappable row cannot
  * disagree. */
+static int prompt_present = 0;     /* the two-row volume-boost confirmation  */
+static int prompt_index = 0;      /* 0 = Cancel, 1 = Enable                  */
+static double prompt_x = 0, prompt_y = 0, prompt_w = 0, prompt_h = 0;
+static double prompt_row_h = 52.0;
 static int menu_present = 0;
 static int menu_rows = 0;
 static int menu_index = 0;
@@ -174,6 +189,9 @@ static void draw_text(cairo_t *cr, const char *text, double x, double y,
 
 static void draw_osd(const char *json) {
   if (!configured || !surface || !shm) return;
+  /* Fresh frame: a card is present only if THIS frame draws it. */
+  prompt_present = 0;
+  menu_present = 0;
   int bw = width * scale, bh = height * scale;
   size_t stride = (size_t)bw * 4, size = stride * (size_t)bh;
   int fd = memfd_create("nuxel-osd", MFD_CLOEXEC);
@@ -197,11 +215,49 @@ static void draw_osd(const char *json) {
   jnum(json, "max", &maxv); jnum(json, "index", &idx);
 
   int power = !strcmp(kind, "power-menu");
+  int boost_prompt = !strcmp(kind, "boost-prompt");
   char labs[MAX_ENTRIES][96];
   int n = power ? labels(json, labs) : 0;
   double age = time(NULL) - ts;
 
-  if (power && n > 0) {
+  if (boost_prompt) {
+    /* APP-AMP-MULTIMEDIA-07: one-time confirmation to allow >100% volume.
+     * Two rows, no scrolling, geometry shared with the tap hit-test below. */
+    cairo_set_source_rgba(cr, 0.008, 0.024, 0.055, 0.62);
+    cairo_paint(cr);
+    double cardw = fmin(width - 36.0, 360.0);
+    double cardh = fmin(height - 40.0, 236.0);
+    double x = (width - cardw) / 2.0, y = (height - cardh) / 2.0;
+    prompt_present = 1;
+    prompt_x = x; prompt_y = y; prompt_w = cardw; prompt_h = cardh;
+    prompt_index = idx > 0 ? 1 : 0;
+    prompt_row_h = 52.0;
+    cairo_set_source_rgba(cr, 0.047, 0.086, 0.149, 0.98);
+    cairo_rectangle(cr, x, y, cardw, cardh);
+    cairo_fill(cr);
+    cairo_set_source_rgba(cr, 0.98, 0.75, 0.25, 0.75);
+    cairo_set_line_width(cr, 1.0);
+    cairo_rectangle(cr, x + .5, y + .5, cardw - 1, cardh - 1);
+    cairo_stroke(cr);
+    draw_text(cr, "EXTENDED VOLUME", x + 16, y + 14, cardw - 32, "Nuxel Sans Bold 11",
+              1.0, 0.82, 0.36, 0);
+    draw_text(cr, text, x + 16, y + 38, cardw - 32, "Nuxel Sans 13", .92, .96, 1.0, 1);
+    double ry = y + cardh - 30.0 - 2 * prompt_row_h;
+    static const char *rows[2] = { "Cancel  (Volume Down)",
+                                   "Enable boost  (Volume Up)" };
+    for (int i = 0; i < 2; i++) {
+      double yy = ry + i * prompt_row_h;
+      if (i == prompt_index) {
+        cairo_set_source_rgba(cr, 0.114, 0.306, 0.847, 1.0);
+        cairo_rectangle(cr, x + 10, yy, cardw - 20, prompt_row_h - 6);
+        cairo_fill(cr);
+      }
+      draw_text(cr, rows[i], x + 22, yy + (prompt_row_h - 18) / 2, cardw - 44,
+                "Nuxel Sans 14", .92, .96, 1.0, 0);
+    }
+    draw_text(cr, "Power to confirm  ·  tap a row", x + 16, y + cardh - 24,
+              cardw - 32, "Nuxel Sans 10", .58, .66, .78, 1);
+  } else if (power && n > 0) {
     cairo_set_source_rgba(cr, 0.008, 0.024, 0.055, 0.68);
     cairo_paint(cr);
     /* The landscape layer-shell height can be as little as 600 logical px
@@ -274,6 +330,7 @@ static void draw_osd(const char *json) {
   }
 
   if (!(power && n > 0)) { menu_present = 0; menu_rows = 0; }
+  if (!boost_prompt) prompt_present = 0;
   cairo_destroy(cr);
   cairo_surface_flush(cs);
   struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
@@ -322,7 +379,27 @@ static int menu_row_at(double x, double y) {
   int i = c * menu_rows_per_col + r;
   return i < menu_rows ? i : -1;
 }
+static void prompt_activate(double x, double y) {
+  if (!prompt_present) return;
+  int outside = (x < prompt_x || x > prompt_x + prompt_w ||
+                 y < prompt_y || y > prompt_y + prompt_h);
+  if (outside) { button_line("boost-cancel"); prompt_present = 0; osd_input_region(0);
+                 fprintf(stderr, "OSD_BOOST_DISMISS outside\n"); return; }
+  double top = prompt_y + prompt_h - 30.0 - 2 * prompt_row_h;
+  int row = (int)((y - top) / prompt_row_h);
+  if (y < top || row < 0 || row > 1) return;
+  haptic_line("navigation");
+  /* One tap = one decision: the manager asks nuxel-media-volume directly
+   * (boost-approve / boost-cancel).  A menu-select line would re-use the power
+   * menu index space, which this two-row card does not belong to. */
+  button_line(row == 1 ? "boost-approve" : "boost-cancel");
+  prompt_present = 0;
+  osd_input_region(0);
+  fprintf(stderr, "OSD_BOOST_TAP row=%d x=%.1f y=%.1f\n", row, x, y);
+}
+
 static void menu_activate(double x, double y) {
+  if (prompt_present) { prompt_activate(x, y); return; }
   int row = menu_row_at(x, y);
   if (row >= 0) {
     char line[64];
@@ -513,6 +590,7 @@ int main(void) {
       double age = time(NULL) - ts;
       int visible;
       if (!strcmp(kind, "power-menu")) visible = n > 0 || age < 7.0;
+      else if (!strcmp(kind, "boost-prompt")) visible = 1;   /* until answered */
       else visible = strstr(json, "\"text\"") != NULL && age < 3.2;
       double now = (double)time(NULL);
       int changed = strcmp(json, last_draw) != 0;
@@ -528,17 +606,23 @@ int main(void) {
                       (!last_visible || !strcmp(kind, "power-menu"))) ||
           (!visible && last_visible)) {
         draw_osd(json);
-        if (menu_present != last_interactive) {
-          osd_input_region(menu_present);
-          last_interactive = menu_present;
-          fprintf(stderr, "OSD_INPUT interactive=%d rows=%d row_h=%.1f cols=%d rows_per_col=%d\n", menu_present, menu_rows, menu_row_h, menu_cols, menu_rows_per_col);
+        {
+          int interactive = menu_present || prompt_present;
+          if (interactive != last_interactive) {
+            osd_input_region(interactive);
+            last_interactive = interactive;
+            fprintf(stderr, "OSD_INPUT interactive=%d prompt=%d rows=%d row_h=%.1f cols=%d rows_per_col=%d\n", interactive, prompt_present, menu_rows, menu_row_h, menu_cols, menu_rows_per_col);
+          }
         }
         last_visible = visible;
-      } else if (visible && !strcmp(kind, "power-menu") && n > 0) {
-        /* Keep the selected row current while hardware volume keys move it. */
+      } else if (visible && (!strcmp(kind, "power-menu") || !strcmp(kind, "boost-prompt")) &&
+                 (n > 0 || !strcmp(kind, "boost-prompt"))) {
+        /* Keep the selected row current while hardware volume keys move it
+         * (power menu and the two-row boost confirmation alike). */
         static double last_idx = -1;
         if (idx != last_idx) { last_idx = idx; draw_osd(json);
-          if (menu_present != last_interactive) { osd_input_region(menu_present); last_interactive = menu_present; } }
+          int interactive = menu_present || prompt_present;
+          if (interactive != last_interactive) { osd_input_region(interactive); last_interactive = interactive; } }
       }
     } else if (pf.revents & POLLIN) {
       if (wl_display_read_events(display) < 0) return 0;

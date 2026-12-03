@@ -73,7 +73,10 @@ class Mpris:
     def get(self,c,s,p,i,n): return self.props(i).get(n)
     def set(self,c,s,p,i,n,v):
         x=v.unpack(); a=self.a
-        if n=="Volume": a.vol.set_value(max(0,min(1,x)))
+        # MPRIS Volume is 0.0..1.0.  APP-AMP-MULTIMEDIA-07: a client cannot
+        # mint the >100% permission by asking for a large value; the boost band
+        # is only reachable after the one-time confirmation.
+        if n=="Volume": a.set_system_volume(max(0.0,min(1.0,x))*100.0)
         elif n=="Shuffle": a.shuffle.set_active(x)
         elif n=="LoopStatus" and x in ("None","Track","Playlist"): a.set_repeat(x)
         elif n=="Rate" and x==1.0: pass

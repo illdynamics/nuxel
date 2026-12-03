@@ -459,7 +459,15 @@ static int nuxel_fsm_feed(nuxel_fsm *f, const nuxel_fsm_cfg *c,
     else if (e->code == NUXEL_FSM_KEY_VOLUMEUP || e->code == NUXEL_FSM_KEY_VOLUMEDOWN) {
       int dir = (e->code == NUXEL_FSM_KEY_VOLUMEUP) ? +1 : -1;
       if (e->value == 1) {
-        if (f->menu_open && !f->power_down) {
+        /* APP-AMP-MULTIMEDIA-07: a boost-confirmation menu (index 0 = Cancel,
+         * index 1 = Enable; the two-row prompt card) is answered with the
+         * volume keys: Up selects Enable, Down selects Cancel, Power confirms.
+         * No volume step is emitted while it is open. */
+        if (f->menu_open && !f->power_down && f->menu_index == 0) {
+          f->menu_index = dir > 0 ? 1 : 0;
+          f->menu_last_activity_ms = e->t_ms;
+          EMIT(dir > 0 ? "menu-move-up" : "menu-move-down");
+        } else if (f->menu_open && !f->power_down) {
           f->menu_index = (f->menu_index + (dir > 0 ? -1 : 1) + nuxel_fsm_menu_count) % nuxel_fsm_menu_count;
           f->menu_last_activity_ms = e->t_ms;
           EMIT(dir > 0 ? "menu-move-up" : "menu-move-down");
