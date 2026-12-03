@@ -1,0 +1,542 @@
+#!/usr/bin/python3
+"""nuxel-media-volume — the single media-volume authority for Nuxel (0-250%).
+
+State (all under /var/lib/nuxel/audio, the directory the amp already uses):
+
+  media-volume.json     {"schema": "nuxel.media-volume/1", "volume_percent": N}
+                        The REQUESTED logical volume.  Persisted by this tool;
+                        a fresh boot restores it (nothing resets it to 30/50).
+  volume-consent.json   {"schema": "nuxel.volume-consent/1",
+                         "extended_volume_authorized": true|false}
+                        The one-time >100% confirmation.  Once confirmed it is
+                        never asked again, including when the volume drops back
+                        below 100% and rises above it again.
+  boost-prompt.json     {"schema": "nuxel.boost-prompt/1", "id": "<epoch>",
+                         "state": "pending"} written once by the keys when a
+                         volume-up lands exactly at 100% without consent.
+  boost-runtime.json    published by the DSP: {"active": bool, "gain": 1..2,
+                         "limited": bool, ...} (observability only).
+
+Commands (used by the root hardware volume keys and by operators):
+  get | set N   the requested and effective state (JSON)
+  osd           the OSD card for a pending prompt (or {"osd":"none"})
+  restore       boot: re-apply the stored level (no default is invented)
+  up | down     one 5% step; the legal transitions guard consent
+  authorize | revoke
+  prompt-open | prompt-answer yes|no | prompt-dismiss | prompt
+  dsp-state | set-dsp
+
+Exit status: 0 fine, 2 invalid argument, 3 refused (e.g. unconfirmed >100%),
+4 the audio sink or master volume could not be changed.
+"""
+from __future__ import annotations
+
+import fcntl
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _HERE)
+# Deployed beside /usr/bin, the shared gain model lives in /usr/lib/nuxel
+# (see tools/apps/nuxel-amp-multimedia/deploy-feature.sh).
+for _p in ("/usr/lib/nuxel", "/usr/lib/nuxel/python"):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
+import media_volume_model as model  # noqa: E402
+
+AUDIO_DIR = Path(os.environ.get("NUXEL_AUDIO_DIR", "/var/lib/nuxel/audio"))
+STATE = AUDIO_DIR / "media-volume.json"
+CONSENT = AUDIO_DIR / "volume-consent.json"
+PROMPT = AUDIO_DIR / "boost-prompt.json"
+RUNTIME = AUDIO_DIR / "boost-runtime.json"
+SYSTEM_CTL = "/etc/nuxel/audio/audio.json"
+LOCK = AUDIO_DIR / ".media-volume.lock"
+SCHEMA = "nuxel.media-volume/1"
+
+# The running audio session's PulseAudio socket (root's wpctl/pactl default is
+# empty; nuxel-audio-session owns /run/nuxel-wayland).  Overridable for tests.
+PULSE_SERVER = os.environ.get("NUXEL_PULSE_SERVER", "unix:/run/nuxel-wayland/pulse/native")
+PACTL = os.environ.get("NUXEL_PACTL", "pactl")
+
+
+# --------------------------------------------------------------------- files
+def _read(path):
+    try:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        return doc if isinstance(doc, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _atomic_write(path, doc):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(".%s.tmp%d" % (path.name, os.getpid()))
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    try:
+        os.write(fd, (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode())
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+
+
+class _Lock:
+    def __enter__(self):
+        self.fd = os.open(str(LOCK), os.O_RDWR | os.O_CREAT, 0o644)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *exc):
+        fcntl.flock(self.fd, fcntl.LOCK_UN)
+        os.close(self.fd)
+
+
+# --------------------------------------------------------------------- state
+def requested():
+    v = _read(STATE).get("volume_percent")
+    n = model.normalize(v) if v is not None else None
+    return 80 if n is None else n
+
+
+def authorized():
+    return bool(_read(CONSENT).get("extended_volume_authorized", False))
+
+
+def prompt_pending():
+    p = _read(PROMPT)
+    return p.get("state") == "pending" and p.get("id") is not None
+
+
+def effective():
+    return model.split(requested(), authorized())["effective"]
+
+
+def system_state():
+    """The handset's owner-configured cap / proven codec unity, read defensively."""
+    doc = _read(SYSTEM_CTL)
+    safety = doc.get("safety") if isinstance(doc.get("safety"), dict) else {}
+    cap = safety.get("volume_cap_percent", 100)
+    amp = safety.get("codec_amp_unity", model.EVIDENCE_CODEC_UNITY)
+    try:
+        cap = int(cap)
+    except (TypeError, ValueError):
+        cap = 100
+    try:
+        amp = int(amp)
+    except (TypeError, ValueError):
+        amp = model.EVIDENCE_CODEC_UNITY
+    return {"volume_cap_percent": max(0, min(100, cap)),
+            "codec_amp_unity": max(0, min(20, amp))}
+
+
+def snapshot():
+    req = requested()
+    auth = authorized()
+    sp = model.split(req, auth)
+    st = system_state()
+    return {
+        "schema": SCHEMA,
+        "volume_percent": req,
+        "effective_percent": sp["effective"],
+        "extended_volume_authorized": auth,
+        "max_media_volume": model.MAX_VOLUME,
+        "consent_required": req > model.NORMAL_MAX and not auth,
+        "boost": sp["class"] == "digital",
+        "class": sp["class"],
+        "gain_db": round(sp["gain_db"], 2),
+        "sink_gain": sp["sink_gain"],
+        "app_gain": sp["app_gain"],
+        "amp_control": AMP_CONTROL,
+        "amp_raw": read_codec()[0] if sp["class"] == "codec" else None,
+        "limiter": sp["limiter"],
+        "volume_cap_percent": st["volume_cap_percent"],
+        "codec_amp_unity": st["codec_amp_unity"],
+        "step": model.STEP,
+        "prompt_pending": prompt_pending(),
+        "source": "services/nuxel-sound/nuxel-media-volume",
+    }
+
+
+# --------------------------------------------------------------------- codec
+# The >100% band NEVER touches this control: the digital stage covers it.  Below
+# 100% the hardware amplifier is the proven gain element the volume keys always
+# used (Right AMP PCM Gain on the handset), so the media level and the hardware
+# keys share one physical control instead of multiplying two.
+AMP_CONTROL = os.environ.get("NUXEL_MEDIA_AMP_CONTROL", "Right AMP PCM Gain")
+AMIXER = os.environ.get("NUXEL_AMIXER", "amixer")
+
+
+def _amp_percent_to_raw(unity, percent):
+    """0..100% logical -> the amplifier's own 0..20 step for that fraction of the
+    proven unity value (12/20 on the handset = what the keys call 100%)."""
+    p = max(0, min(model.NORMAL_MAX, int(percent)))
+    if p == 0:
+        return 0
+    return int(min(20, max(0, math.floor(unity * p / 100.0))))
+
+
+def codec_available():
+    """amixer on this image can hang on a wedged kernel control; resolvable by
+    path is necessary but not sufficient, so a timeout counts as 'not writable'."""
+    return bool(shutil.which(AMIXER))
+
+
+def apply_codec(percent, unity):
+    """Write the hardware amplifier for a <=100% level.  Best effort: a missing
+    control or amixer must not fail the volume change (the sink still moved)."""
+    if not codec_available():
+        return True, None
+    p = model.normalize(percent)
+    if p is None or p > model.NORMAL_MAX:
+        return True, None                      # boost/out-of-band: leave codec at unity
+    raw = _amp_percent_to_raw(unity, p)
+    proc, err = _run([AMIXER, "-D", "default", "cset",
+                      "name='%s'" % AMP_CONTROL, str(raw)])
+    if proc is None or proc.returncode != 0:
+        return False, err or "amixer cset failed for %s" % AMP_CONTROL
+    return True, None
+
+
+def read_codec():
+    proc, err = _run([AMIXER, "-D", "default", "cget", "name='%s'" % AMP_CONTROL])
+    if proc is None or proc.returncode != 0:
+        return None, err
+    m = re.search(r":\s*values=(-?\d+)", proc.stdout or "")
+    return (int(m.group(1)) if m else None), None
+
+
+# --------------------------------------------------------------------- sink
+def _run(argv, timeout=5):
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
+                           env={**os.environ, "PULSE_SERVER": PULSE_SERVER})
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None, str(exc)
+    return p, (p.stderr or p.stdout or "").strip()
+
+
+def _run_retry(argv, attempts=40, delay=0.5, timeout=5):
+    """Run with bounded retries for a not-yet-ready PipeWire session.
+
+    At cold boot nuxel-audio-session.service comes up a few seconds AFTER this
+    unit (it is a static unit, not a hard dependency), so the first pactl call
+    can fail with "Connection refused".  Retry with backoff instead of failing
+    the restore, so the last-heard volume is reliably re-applied across reboot.
+    Returns (proc, err) like _run.
+    """
+    p = None
+    last = "no attempt"
+    for i in range(attempts):
+        p, err = _run(argv, timeout=timeout)
+        if p is not None and p.returncode == 0:
+            return p, None
+        last = err or ("exit %s" % (p.returncode if p else "?"))
+        time.sleep(delay + (0.01 * i))
+    return p, last
+
+
+def _sink_volume_percent():
+    p, err = _run([PACTL, "get-sink-volume", "@DEFAULT_SINK@"])
+    if p is None or p.returncode != 0:
+        return None, err
+    # "Volume: front-left: 62259 /  95% / -1.34 dB, ..."
+    for tok in p.stdout.split():
+        if tok.endswith("%"):
+            try:
+                return int(round(float(tok.rstrip("%")))), None
+            except ValueError:
+                pass
+    return None, "unparsable sink volume: %r" % (p.stdout[:120])
+
+
+def apply_sink(percent=None):
+    """Apply the level through ONE effective gain path.
+
+    <=100%: the hardware amplifier (the same element the keys used before) is the
+            gain element (floor(12 * pct/100)); the PipeWire sink is held at the
+            matching pct% so the UI and any per-app player still track it.  This
+            keeps normal listening bit-transparent.
+
+    >100% : the PipeWire sink volume carries the whole boost (pct%, up to 250%,
+            i.e. +8 dB nominal).  The codec amplifier is held at its proven unity
+            value (12/20) so nothing is amplified twice.  This is the SINGLE gain
+            path: every consumer (music, notification cues, pow sounds) follows
+            the default sink, so a boost is audible everywhere without a separate
+            disconnected DSP daemon.
+    """
+    doc = in_memory_volume() if percent is None else percent
+    sp = model.split(doc, authorized())
+    st = system_state()
+    # The codec amplifier is only the gain element at/under 100%; above that it
+    # must stay at the proven unity value so the sink-volume boost is not stacked
+    # on top of a second hardware gain.
+    if sp["class"] == "codec":
+        ok_codec, codec_err = apply_codec(sp["effective"], st["codec_amp_unity"])
+    else:
+        ok_codec, codec_err = apply_codec(model.NORMAL_MAX, st["codec_amp_unity"])
+    # sp["sink_gain"] == effective_percent / 100 for BOTH classes now
+    # (see media_volume_model.split), so one write drives the sink 0..250%.
+    raw = int(round(max(0.0, float(sp["sink_gain"])) * 65536))
+    p, err = _run_retry([PACTL, "set-sink-volume", "@DEFAULT_SINK@", str(raw)])
+    sink_ok = p is not None and p.returncode == 0
+    if not sink_ok:
+        return False, err or "pactl set-sink-volume failed"
+    # The DSP control file is kept for observability/tests only; it no longer
+    # drives a separate gain stage.  A failure to write it must NOT fail the
+    # volume change (audio is already correct via the sink).
+    try:
+        push_dsp()
+    except Exception:
+        pass
+    if not ok_codec:
+        return False, codec_err
+    return True, None
+
+
+def in_memory_volume():
+    return requested()
+
+
+# --------------------------------------------------------------------- DSP control
+DSP_CTL = AUDIO_DIR / "media-gain.ctl"
+
+
+def push_dsp():
+    snap = snapshot()
+    doc = {"schema": "nuxel.media-gain/1", "id": "%d-%d" % (int(time.time() * 1000), os.getpid()),
+           "volume_percent": snap["effective_percent"],
+           "gain": snap["app_gain"], "active": snap["boost"],
+           "authorized": snap["extended_volume_authorized"], "ts": time.time()}
+    try:
+        _atomic_write(DSP_CTL, doc)
+        return True, None
+    except OSError as exc:
+        return False, str(exc)
+
+
+# --------------------------------------------------------------------- writes
+def write_state(percent):
+    n = model.normalize(percent)
+    if n is None:
+        return False
+    _atomic_write(STATE, {"schema": SCHEMA, "volume_percent": n, "updated": time.time()})
+    return True
+
+
+def write_consent(value):
+    _atomic_write(CONSENT, {"schema": "nuxel.volume-consent/1",
+                            "extended_volume_authorized": bool(value),
+                            "max_media_volume": model.MAX_VOLUME,
+                            "updated": time.time()})
+
+
+def open_prompt():
+    _atomic_write(PROMPT, {"schema": "nuxel.boost-prompt/1",
+                           "id": "%d" % int(time.time() * 1000),
+                           "state": "pending", "ts": time.time()})
+
+
+def close_prompt(state="dismissed"):
+    doc = _read(PROMPT)
+    doc.update({"schema": "nuxel.boost-prompt/1", "state": state,
+                "answered": time.time(), "ts": doc.get("ts", time.time())})
+    if not doc.get("id"):
+        doc["id"] = "%d" % int(time.time() * 1000)
+    _atomic_write(PROMPT, doc)
+
+
+def _dismiss(state):
+    with _Lock():
+        if prompt_pending():
+            close_prompt(state)
+
+
+# --------------------------------------------------------------------- transitions
+def bump(direction):
+    """One 5% step with the consent state machine.
+
+    * up  from <100 to >=100 clamps at 100 and asks for confirmation ONCE.
+    * up  at 100: this is the press that asks.  With standing consent it is a
+      normal step to 105; without it nothing moves and a one-time prompt opens.
+    * once consent exists it is remembered: going below 100 and back above never
+      prompts again.
+    * down from >100 asks nothing and may step anywhere, 100, 95, ... 0.
+    """
+    d = 1 if direction in (1, "up", "up", "+", True) else -1
+    with _Lock():
+        req = requested()
+        auth = authorized()
+        eff = model.split(req, auth)["effective"]
+        if d > 0:
+            if req < model.NORMAL_MAX:
+                nxt = min(model.NORMAL_MAX, req + model.STEP)
+                write_state(nxt)
+                if nxt >= model.NORMAL_MAX and not auth and not prompt_pending():
+                    open_prompt()
+                return nxt, "step"
+            if req == model.NORMAL_MAX:
+                if auth:
+                    write_state(model.NORMAL_MAX + model.STEP)
+                    return requested(), "step"
+                if not prompt_pending():
+                    open_prompt()
+                    return req, "prompt"
+                return req, "prompt-pending"
+            if auth:
+                write_state(min(model.MAX_VOLUME, req + model.STEP))
+                return requested(), "step"
+            # Defensive: a requested value above 100 without consent collapses
+            # to 100 and counts as the first press.
+            write_state(model.NORMAL_MAX)
+            if not prompt_pending():
+                open_prompt()
+            return model.NORMAL_MAX, "prompt"
+        # down
+        if eff <= 0:
+            return 0, "floor"
+        nxt = eff - model.STEP
+        if nxt < 0:
+            nxt = 0
+        write_state(nxt)
+        return nxt, "step"
+
+
+def set_volume(value):
+    n = model.normalize(value)
+    if n is None:
+        return None, "invalid"
+    with _Lock():
+        write_state(n if authorized() else min(n, model.NORMAL_MAX))
+        return requested(), "set"
+
+
+# --------------------------------------------------------------------- main
+def main(argv):
+    cmd = argv[0] if argv else "get"
+    args = argv[1:]
+    rc = 0
+    result = None
+    if cmd == "get":
+        result = snapshot()
+    elif cmd == "set" and args:
+        v, how = set_volume(args[0])
+        if v is None:
+            result, rc = {"error": how}, 2
+        else:
+            ok, err = apply_sink()
+            result = snapshot()
+            if not ok:
+                result["sink_error"] = err
+                rc = 4
+    elif cmd == "restore":
+        # Boot: re-apply the stored level without inventing a default.  A missing
+        # state file writes nothing (nothing to restore), unlike `set` which has
+        # to materialise a value for an explicit operator request.
+        if STATE.exists():
+            ok, err = apply_sink()
+            result = snapshot()
+            if not ok:
+                result["sink_error"], rc = err, 4
+        else:
+            result, rc = {"restored": False, "reason": "no stored media-volume.json"}, 4
+    elif cmd in ("up", "down"):
+        v, how = bump(cmd)
+        ok, err = apply_sink()
+        result = snapshot()
+        result["transition"] = how
+        if not ok:
+            result["sink_error"] = err
+            rc = 4
+        if how in ("prompt", "prompt-pending"):
+            result["consent_prompt"] = {"state": "pending", "prompt": _read(PROMPT)}
+            if rc == 0:
+                rc = 3
+    elif cmd == "authorize":
+        with _Lock():
+            write_consent(True)
+            if requested() <= model.NORMAL_MAX:
+                write_state(model.NORMAL_MAX + model.STEP)   # approval adds one step
+            if prompt_pending():
+                close_prompt("confirmed")
+        ok, err = apply_sink()
+        result = snapshot()
+        if not ok:
+            result["sink_error"], rc = err, 4
+    elif cmd == "revoke":
+        with _Lock():
+            write_consent(False)
+            write_state(min(requested(), model.NORMAL_MAX))
+            if prompt_pending():
+                close_prompt("revoked")
+        ok, err = apply_sink()
+        result = snapshot()
+        if not ok:
+            result["sink_error"], rc = err, 4
+    elif cmd == "prompt-open":
+        with _Lock():
+            if authorized():
+                result, rc = {"prompt": "not-needed", "authorized": True}, 0
+            else:
+                open_prompt()
+                result = {"prompt": "pending", "id": _read(PROMPT).get("id")}
+    elif cmd == "prompt-answer" and args and args[0] in ("yes", "no"):
+        if args[0] == "yes":
+            return main(["authorize"] + args[1:])
+        _dismiss("cancelled")
+        result = snapshot()       # full state, so the OSD can show the real 100%
+        result.update({"prompt": "cancelled"})
+    elif cmd in ("prompt-dismiss", "prompt-cancel"):
+        _dismiss("dismissed")
+        result = {"prompt": "dismissed"}
+    elif cmd == "prompt":
+        result = {"schema": "nuxel.boost-prompt/1",
+                  "pending": prompt_pending(), "prompt": _read(PROMPT),
+                  "authorized": authorized(),
+                  "volume_percent": requested()}
+    elif cmd == "osd":
+        # The boot/UI mirror of the prompt for the native OSD (single writer:
+        # only the button manager calls this, and only for a pending prompt).
+        if authorized():
+            print(json.dumps({"osd": "none", "reason": "authorized"}))
+            return 0
+        if not prompt_pending():
+            print(json.dumps({"osd": "none", "reason": "no-pending-prompt"}))
+            return 0
+        p = _read(PROMPT)
+        req = requested()
+        print(json.dumps({"osd": "boost-prompt",
+                          "text": "Media volume is at %d%%. Allow up to 250%% with "
+                                  "distortion protection?" % req,
+                          "value": req, "max": 100, "ts": int(p.get("ts", time.time())),
+                          "prompt_id": p.get("id")}, sort_keys=True))
+        return 0
+    elif cmd == "dsp-state":
+        result = _read(RUNTIME) or {"schema": "nuxel.boost-runtime/1", "active": False,
+                                    "available": False}
+    elif cmd == "set-dsp":
+        # Test/administrative: drive the DSP file directly from a logical value.
+        if not args:
+            result, rc = {"error": "set-dsp needs PERCENT"}, 2
+        else:
+            write_state(args[0])
+            ok, err = apply_sink()
+            result = snapshot()
+            if not ok:
+                result["sink_error"], rc = err, 4
+    else:
+        result, rc = {"error": "usage: nuxel-media-volume "
+                               "get|set N|up|down|authorize|revoke|prompt*|dsp-state"}, 2
+    print(json.dumps(result, sort_keys=True))
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

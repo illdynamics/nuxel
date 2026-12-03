@@ -94,6 +94,10 @@
 #define REBOOT_DIAG_FLAG "/var/lib/nuxel/boot/diag-once"
 #define REBOOT_DEBUG_FLAG "/var/lib/nuxel/boot/debug-once"
 #define LIVE_CONSOLE_STATE "/run/nuxel/live-console"
+/* APP-AMP-MULTIMEDIA-07: one media-volume authority (0-250%, persist + consent).
+ * The volume keys step it through this CLI; it also drives the ALSA sink
+ * (<=100%) and the DSP master (>100%).  Nothing here writes a second volume. */
+#define MEDIA_VOLUME_BIN "/usr/bin/nuxel-media-volume"
 
 static int verbose = 1;
 static void st(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -322,9 +326,16 @@ static void gate_load(void) {
 /* =============================== dispatch ================================ */
 
 static int osd_menu_index = -1;   /* index currently rendered into the OSD file */
+static void volume_prompt_refresh(int force);   /* boost prompt <-> OSD mirror */
+static void osd_publish_json(const char *doc);  /* full OSD doc from the CLI  */
+static void legacy_mixer_step(int dir);         /* fallback/preview only        */
 
 static void fifo_send(const char *path, const char *line) {
-  int fd = open(path, O_WRONLY | O_NONBLOCK);
+  /* O_RDWR, not O_WRONLY: the key loop holds this FIFO open read/write for its
+   * lifetime.  A write-only open on a FIFO with a reader blocks until that reader
+   * drains, which would stall the whole button loop. */
+  int fd = open(path, O_RDWR | O_NONBLOCK);
+  if (fd < 0) fd = open(path, O_WRONLY | O_NONBLOCK);
   if (fd < 0) { audit("ACTION_FAIL path=%s errno=%d", path, errno); return; }
   if (write(fd, line, strlen(line)) < 0) { /* best effort */ }
   close(fd);
@@ -338,6 +349,29 @@ static void osd_publish(const char *kind, const char *text, int value, int level
   if (!f) return;
   fprintf(f, "{\"schema_version\":1,\"kind\":\"%s\",\"text\":\"%s\",\"value\":%d,\"max\":%d,\"ts\":%ld}\n",
           kind, text, value, level_max, (long)time(NULL));
+  fclose(f);
+  rename(tmp, OSD_FILE);
+}
+
+/* Publish a complete OSD document produced by the CLI (kind/text/value/max/ts).
+ * The document is validated as "the JSON object we asked for": it must start
+ * with '{', end with '}' and carry a kind. */
+static void osd_publish_json(const char *doc) {
+  if (!doc) return;
+  while (*doc == ' ' || *doc == '\n') doc++;
+  size_t n = strlen(doc);
+  while (n && (doc[n - 1] == '\n' || doc[n - 1] == ' ' || doc[n - 1] == '\r')) n--;
+  if (n < 2 || doc[0] != '{' || doc[n - 1] != '}' || !strstr(doc, "\"kind\"")) {
+    audit("OSD_JSON_REJECTED (not a kind-bearing object)");
+    return;
+  }
+  mkdir(OSD_DIR, 0755);
+  char tmp[256];
+  snprintf(tmp, sizeof tmp, "%s.tmp", OSD_FILE);
+  FILE *f = fopen(tmp, "w");
+  if (!f) return;
+  fwrite(doc, 1, n, f);
+  fputc('\n', f);
   fclose(f);
   rename(tmp, OSD_FILE);
 }
@@ -369,6 +403,18 @@ static snd_mixer_t *mixer;
 static snd_mixer_elem_t *selem;
 static long vol_min, vol_max, vol_cur;
 static int mixer_ready, mixer_capped;
+
+/* APP-AMP-MULTIMEDIA-07: the configured hardware amplifier control.  The media
+ * authority needs it for the <=100% band; on the phone it is the proven
+ * Right AMP PCM Gain (hardware keys and the sink share this one control). */
+static void cfg_amp_control(char *out, size_t outn) {
+  /* DEFAULT first: slurp() returns a static buffer, not an allocation, and
+   * json_str() copies the default only when source and destination differ. */
+  snprintf(out, outn, "%s", "Right AMP PCM Gain");
+  char *a = slurp(AUDIO_JSON, 0);
+  if (!a) return;
+  json_str(a, "amp_control", out, outn, out);
+}
 
 static int mixer_open_dev(void) {
   if (mixer_ready) return mixer ? 0 : -1;
@@ -461,7 +507,155 @@ static void cue_volume_preview(int pct) {
   while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
 }
 
+/* ---- APP-AMP-MULTIMEDIA-07: media volume above 100% ----------------------- *
+ * Every step goes through /usr/bin/nuxel-media-volume.  <=100% is the proven
+ * sink/amplifier path (unchanged); >100% is a guarded one-time confirmation and
+ * then a digital master + limiter in nuxel-media-gaind.  The consent is stored
+ * once and remembered, so dropping below 100% and back up never asks again. */
+#define PROMPT_JSON "/var/lib/nuxel/audio/boost-prompt.json"
+
+static int media_volume_run(char *out, size_t outn, const char *const *argv, int *status) {
+  int pfd[2];
+  if (pipe(pfd) < 0) { if (status) *status = -1; return 0; }
+  pid_t pid = fork();
+  if (pid < 0) { close(pfd[0]); close(pfd[1]); if (status) *status = -1; return 0; }
+  if (pid == 0) {
+    dup2(pfd[1], STDOUT_FILENO);
+    int devnull = open("/dev/null", O_WRONLY);
+    if (devnull >= 0) dup2(devnull, STDERR_FILENO);
+    close(pfd[0]); close(pfd[1]);
+    /* The CLI must never write the owner's sink on a half-written state: it
+     * takes its own flock.  The helper is bounded by an alarm so a wedged audio
+     * stack can never block the key loop. */
+    char amp[64];
+    cfg_amp_control(amp, sizeof amp);
+    setenv("NUXEL_MEDIA_AMP_CONTROL", amp, 1);
+    alarm(4);
+    execv(MEDIA_VOLUME_BIN, (char *const *)argv);
+    _exit(127);
+  }
+  close(pfd[1]);
+  size_t used = 0;
+  if (out && outn) out[0] = 0;
+  for (;;) {
+    char buf[512];
+    ssize_t n = read(pfd[0], buf, sizeof buf);
+    if (n <= 0) break;
+    if (out && used + (size_t)n + 1 < outn) {
+      memcpy(out + used, buf, (size_t)n);
+      used += (size_t)n;
+      out[used] = 0;
+    }
+  }
+  close(pfd[0]);
+  int st = 0;
+  while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+  int rc = WIFEXITED(st) ? WEXITSTATUS(st) : 128;
+  if (status) *status = WIFEXITED(st) ? rc : -1;
+  return rc;
+}
+
+/* Read one integer field out of the CLI's JSON (the authority owns the schema). */
+static int media_volume_field(const char *json, const char *key, int dflt) {
+  char pat[48];
+  snprintf(pat, sizeof pat, "\"%s\"", key);
+  const char *p = json ? strstr(json, pat) : NULL;
+  if (!p) return dflt;
+  p += strlen(pat);
+  while (*p == ' ' || *p == ':' || *p == '\t') p++;
+  if (*p == 't') return 1;
+  if (*p == 'f') return 0;
+  return atoi(p);
+}
+
+static void media_volume_simple(const char *cmd) {
+  const char *argv[] = { MEDIA_VOLUME_BIN, cmd, NULL };
+  int st = 0;
+  media_volume_run(NULL, 0, argv, &st);
+  if (st != 0 && st != 3) audit("MEDIA_VOLUME_%s rc=%d (see journal for nuxel-media-volume)", cmd, st);
+}
+
+static int media_volume_snapshot(char *out, size_t outn) {
+  const char *argv[] = { MEDIA_VOLUME_BIN, "get", NULL };
+  int st = 0;
+  media_volume_run(out, outn, argv, &st);
+  return st == 0;
+}
+
+/* Publish the prompt card.  A boost prompt is a modal OSD card with two rows,
+ * answered with the volume keys (Up = Enable, Down = Cancel), Power, or a tap.
+ * The pending prompt itself lives in boost-prompt.json (written once by the
+ * CLI); this only mirrors it to the glass. */
+static void volume_prompt_refresh(int force) {
+  static int shown = 0;
+  static char last[1024];
+  /* Re-publishing the same ts every tick would make the OSD redraw forever;
+   * the prompt's own ts is monotonic per pending question. */
+  const char *argv[] = { MEDIA_VOLUME_BIN, "osd", NULL };
+  char out[1024];
+  int st = 0;
+  media_volume_run(out, sizeof out, argv, &st);
+  if (st == 0 && strstr(out, "boost-prompt")) {
+    if (strcmp(out, last) != 0) {
+      snprintf(last, sizeof last, "%s", out);
+      osd_publish_json(out);
+      shown = 1;
+    }
+    return;
+  }
+  if (shown || force) {
+    osd_publish("volume", "", 0, 0);     /* clears only a card we put there */
+    last[0] = 0;
+    shown = 0;
+  }
+}
+
+static void osd_volume_media(void) {
+  char snap[1400];
+  if (!media_volume_snapshot(snap, sizeof snap)) return;
+  int eff = media_volume_field(snap, "effective_percent", -1);
+  int boost = media_volume_field(snap, "boost", 0);
+  if (eff < 0) return;
+  char txt[64];
+  snprintf(txt, sizeof txt, "%d%%%s", eff, boost ? "  BOOST" : "");
+  osd_publish("volume", txt, eff, 250);
+  cue_volume_preview(eff);
+}
+
 static void volume_step(int dir) {
+  const char *argv[] = { MEDIA_VOLUME_BIN, dir > 0 ? "up" : "down", NULL };
+  char out[1400];
+  int st = 0;
+  media_volume_run(out, sizeof out, argv, &st);
+  if (st == 127) {
+    audit("MEDIA_VOLUME_MISSING %s (falling back to the legacy mixer step)", MEDIA_VOLUME_BIN);
+    publish("VOLUME_SERVICE_MISSING");
+    legacy_mixer_step(dir);
+    return;
+  }
+  int pct = media_volume_field(out, "volume_percent", -1);
+  int eff = media_volume_field(out, "effective_percent", pct);
+  int boost = media_volume_field(out, "boost", 0);
+  int prompt = media_volume_field(out, "prompt_pending", 0);
+  audit("MEDIA_VOLUME_STEP dir=%d rc=%d requested=%d effective=%d boost=%d prompt=%d",
+        dir, st, pct, eff, boost, prompt);
+  publish("VOLUME pct=%d requested=%d boost=%d", eff, pct, boost);
+  if (st == 3 || prompt) {
+    volume_prompt_refresh(0);
+    cue_volume_preview(eff);
+    return;
+  }
+  char txt[64];
+  snprintf(txt, sizeof txt, "%d%%%s", eff, boost ? "  BOOST" : "");
+  osd_publish("volume", txt, eff, 250);
+  cue_volume_preview(eff);
+}
+
+/* The A32 mixer step is kept ONLY as the audible preview (older builds called
+ * it cue_volume_preview) and as the explicit fallback when the media-volume
+ * service is not installed.  The volume keys themselves never write the mixer
+ * directly any more: one authority owns the level. */
+static void legacy_mixer_step(int dir) {
   if (mixer_open_dev() < 0 || !selem) { osd_volume(); return; }
   long step = nuxel_fsm_volume_step(vol_min, vol_max);   /* same formula as A32 */
   long ceiling = vol_cap_ceiling();
@@ -673,6 +867,18 @@ static void perform(const char *action, const char *source) {
      * overlay.  Keep this here so choosing Cancel is not logged as UNKNOWN. */
     return;
   }
+  if (!strcmp(action, "volume-boost-approve")) {
+    media_volume_simple("authorize");
+    volume_prompt_refresh(1);
+    osd_volume_media();
+    return;
+  }
+  if (!strcmp(action, "volume-boost-cancel")) {
+    media_volume_simple("prompt-answer-no");
+    volume_prompt_refresh(1);
+    osd_volume_media();
+    return;
+  }
   if (!strcmp(action, "live-console-toggle")) { live_console_toggle(); return; }
   if (!strcmp(action, "open-terminal")) { fifo_send(HOST_FIFO, "open-terminal\n"); return; }
   if (!strcmp(action, "back") || !strcmp(action, "forward") || !strcmp(action, "stop") ||
@@ -720,6 +926,14 @@ static void menu_select(nuxel_fsm *f, int64_t t) {
 }
 
 static void handle_action(nuxel_fsm *f, const char *a, const char *src) {
+  /* APP-AMP-MULTIMEDIA-07: the boost answer arrived OUTSIDE the two-row state
+   * machine (the OSD tap, a control-FIFO line).  Open the prompt at row 0/1
+   * and go through the same menu bookkeeping as every other selection, so the
+   * overlay and the decision can never disagree. */
+  if (!strcmp(a, "menu-open-approved")) { f->menu_open = 1; f->menu_index = 1;
+    f->menu_last_activity_ms = (int64_t)time(NULL) * 1000; osd_menu(1, 1); return; }
+  if (!strcmp(a, "menu-open-cancelled")) { f->menu_open = 1; f->menu_index = 0;
+    f->menu_last_activity_ms = (int64_t)time(NULL) * 1000; osd_menu(1, 0); return; }
   if (!strcmp(a, "menu-open")) {
     audit("MENU_OPEN index=%d id=%s", f->menu_index, nuxel_fsm_menu[f->menu_index].id);
     osd_menu(1, f->menu_index);
@@ -1151,6 +1365,11 @@ int main(int argc, char **argv) {
 
     time_t now = time(NULL);
     if (now != last_cfg_poll) { last_cfg_poll = now; cfg_load_actions(); }
+    /* A pending boost confirmation must stay on the glass until answered even
+     * if another publisher wrote the OSD in between (e.g. a cue).  A HOLD of a
+     * volume key is not a step, so defer the check until it is released to keep
+     * the tick path free of a proxy fork. */
+    if (!fsm.vol_held && !fsm.power_down) volume_prompt_refresh(0);
 
     /* The poll timeout IS the tick source: a hold produces no event, so without
      * ticks a long press could never be classified. */
@@ -1195,6 +1414,8 @@ int main(int argc, char **argv) {
               audit("MENU_NAV menu-up index=%d id=%s", fsm.menu_index, nuxel_fsm_menu[fsm.menu_index].id);
             }
           }
+          else if (!strcmp(q, "boost-approve")) { media_volume_simple("prompt-answer-yes"); volume_prompt_refresh(1); osd_volume_media(); }
+          else if (!strcmp(q, "boost-cancel")) { media_volume_simple("prompt-answer-no"); volume_prompt_refresh(1); osd_volume_media(); }
           else if (!strcmp(q, "menu-select") || !strncmp(q, "menu-select ", 12)) {
             if (fsm.menu_open) {
               if (q[11] == ' ') {

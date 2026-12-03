@@ -88,9 +88,20 @@ def test_audio_volume_discovery_and_clamp():
     check(st["volume_supported"] is True, "volume is supported when a real control exists")
     check(st["volume_percent"] == 60, "current volume percent read from mixer")
 
+    # APP-AMP-MULTIMEDIA-07: above the cap the ONE media-volume authority owns
+    # the request (and asks the owner once); it can never be clamped silently to
+    # a different value and reported as that value.
+    ap._media_volume_authority = lambda: False
     r = ap.set_volume(100)
-    check(r["requested_percent"] == 25, "volume request clamped to the low-volume cap")
-    check(r["control"] == "HPOUT1 Digital", "set targets the discovered control")
+    check(r.get("success") is False and r.get("error_code") == "AUTHORITY_MISSING",
+          "an above-cap request without the authority is refused, never silently clamped")
+    ap._media_volume_authority = lambda: True
+    ap._run_bounded = lambda argv, timeout=None, env=None: (
+        type("P", (), {"returncode": 0,
+                       "stdout": '{"volume_percent": 25, "effective_percent": 25}\n'})(), None)
+    r = ap.set_volume(50)
+    check(r["requested_percent"] == 25 and r["control"] == "nuxel-media-volume",
+          "below-cap requests inside the capped profile go through the authority")
 
 
 def test_audio_scontrols_discovers_real_madera_name():
