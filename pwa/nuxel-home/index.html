@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="css/launcher.css?v=0.8.7-beta">
     <link rel="stylesheet" href="css/search.css">
     <link rel="stylesheet" href="css/status-bar.css?v=tether1201">
+    <link rel="stylesheet" href="css/qs-media.css?v=amp099">
     <link rel="stylesheet" href="css/home-settings.css?v=p80000">
     <link rel="stylesheet" href="css/widgets.css?v=p82000">
     <link rel="stylesheet" href="css/lockscreen.css?v=0.8.7-beta">
@@ -271,6 +272,7 @@
             </div>
         </section>
         <section id="qs-notifications" class="qs-notifications" hidden aria-label="Notifications">
+            <section id="qs-media" class="qs-media" hidden aria-label="Now playing"></section>
             <div class="qs-notifications-head">
                 <span class="qs-notifications-title">Notifications</span>
                 <span class="qs-notifications-count" id="qs-notifications-count" aria-live="polite"></span>
@@ -528,6 +530,8 @@
     <script src="js/topbar-machine.js?v=p94000"></script>
     <script src="js/qs.js?v=mobile1201"></script>
 <script src="js/qs-firewall.js?v=1"></script>
+    <script src="js/qs-media.js?v=amp099"></script>
+    <script src="js/qs-media-lock.js?v=amp099"></script>
     <!-- A32: host backend (settings/buttons/terminal) + status-bar safe zones.
          Both are inert without a host, so the VM/desktop launcher is unchanged. -->
     <script src="js/host-bridge.js"></script>
@@ -543,6 +547,7 @@
     <script src="js/lockscreen-clock.js?v=p91000"></script>
     <script src="js/lockscreen-auth.js?v=lockfix1200"></script>
     <script src="js/lockscreen.js?v=lockfix1200"></script>
+    <script src="js/amp-lockscreen.js?v=amp099"></script>
     <script src="js/navigation.js?v=p80000"></script>
     <script src="js/gestures.js?v=p80000"></script>
     <script src="js/widgets.js?v=p91000"></script>

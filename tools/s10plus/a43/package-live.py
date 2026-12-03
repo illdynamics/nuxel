@@ -56,6 +56,9 @@ for _icon in (root / 'assets/nuxel-quicksettings-icon-pack').rglob('*'):
         items.add(_icon.relative_to(root).as_posix())
 items.update({
     'assets/nuxel-penguru-squad.png',
+    # APP-AMP-099: the owner-provided app icon plus every hicolor size, so the
+    # live Home payload resolves the same icon as the RPM/desktop entry.
+    'assets/nuxel-amp-appicon.png',
     'services/nuxel-bridge/src/penguru_api.py',
     # PWNAGE-CAM: native camera app, private org.nuxel.Camera broker, capture
     # client + diagnostic. The aarch64 nuxel-fimc-capture binary is built by
@@ -111,6 +114,8 @@ items.update({
     'services/nuxel-bridge/src/fingerprint_provider.py',
     'services/nuxel-bridge/src/secret_service.py',
     'services/nuxel-bridge/src/keyring_api.py',
+    # APP-AMP-MULTIMEDIA-05: lockscreen media controls + visualization frames.
+    'services/nuxel-bridge/src/lock_controls.py',
     'services/nuxel-zsh/nuxel-banner.sh',
     'services/nuxel-zsh/nuxel.zsh',
     'services/nuxel-remote-desktop/bin/nuxel-vnc-x11',
@@ -213,8 +218,18 @@ items.update({
     # missing from the live payload, so a clean payload failed verification.
     'assets/nuxel-boot-audio.mp3',
     'services/nuxel-sound/nuxel-soundd.py',
+    # APP-AMP-MULTIMEDIA-05: hardware volume keys -> consent state machine.
+    'tools/s10plus/a45/nuxel-button-manager.c',
+    'tools/s10plus/a34/nuxel-button-fsm.h',
     'services/nuxel-sound/nuxel_audio_outputs.py',
     'services/nuxel-sound/nuxel-soundctl',
+    'services/nuxel-sound/nuxel_analogue_audio.py',
+    # APP-AMP-MULTIMEDIA-05: 0-200%% volume consent policy + the single
+    # authoritative media-volume state both the key manager and the bridge use.
+    'services/nuxel-sound/nuxel_volume_policy.py',
+    'services/nuxel-sound/nuxel_media_volume.py',
+    'tools/apps/nuxel-amp-multimedia/nuxel-media-volume',
+    'tools/s10plus/a45/nuxel-osd.c',
     # PWNAGE-CAM (2026-11-14): camera userspace + FIMC-IS capture client.
     'shell/nuxel-camera-native/nuxel_camera_native.py',
     'shell/nuxel-camera-native/org.nuxel.CameraNative.desktop',
@@ -229,6 +244,12 @@ items.update({
     'tools/s10plus/fimc-capture/nuxel-fimc-capture',
     'configs/nuxel/camera/camera.json',
 })
+# APP-AMP-099: Nuxel Amp's own source/icon sizes travel with the live payload so
+# the launcher icon, drawer icon and app switcher always match the owner asset.
+for _amp in (root / 'assets/nuxel-amp-icons').rglob('*'):
+    if _amp.is_file() and not _amp.is_symlink():
+        items.add(_amp.relative_to(root).as_posix())
+
 # The metrics daemon is compiled into the phone rootfs by the image builder.
 # A developer-only build/a40 binary is deliberately NOT packaged: CI does not
 # have it, so including it would make the live payload differ from the release.

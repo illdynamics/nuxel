@@ -1,7 +1,7 @@
 {
   "app_id": "org.nuxel.Amp",
-  "version": "0.2.7",
-  "release_date": "2026-12-02",
+  "version": "0.9.9-beta",
+  "release_date": "2026-12-03",
   "maintainer": {
     "name": "Nuxel Amp maintainers",
     "key_fingerprint": "REPLACE_WITH_OWNER_KEY_FINGERPRINT"
@@ -9,7 +9,7 @@
   "source": "REPLACE_WITH_PUBLISHED_SOURCE_URL",
   "homepage": "https://nuxel.dev",
   "license": "MIT",
-  "description": "Native GTK4 classic cyan music player; offline by default",
+  "description": "Native GTK4 classic cyan player: lockscreen visualizations, canonical 0-200% media volume, persistent Quick Settings media card",
   "categories": [
     "AudioVideo",
     "Audio",

@@ -226,6 +226,16 @@ except Exception as _e:  # pragma: no cover - optional module
     mic_provider = None
     logger.warning('mic_provider unavailable: %s', _e)
 
+# Lockscreen media controls + visualization frames.  The module talks to MPRIS
+# (Nuxel Amp) on the per-user session bus /run/user/1000/bus and radio call
+# state on the compositor bus /run/nuxel-wayland/bus.  Read-only status plus
+# the three fixed transport verbs; no app launch, metadata or unlock API.
+try:
+    import lock_controls
+except Exception as _e:  # pragma: no cover - optional module
+    lock_controls = None
+    logger.warning('lock_controls unavailable: %s', _e)
+
 # Nuxel Vault / Authenticator keyring.  The provider is a narrow Secret Service
 # client; the module is optional so a missing python3-dbus / GNOME Keyring never
 # blocks the rest of the bridge.  Keyring calls fail closed in that case.
@@ -257,7 +267,7 @@ DEV_LOOPBACK_BYPASS = (
 # downgrade. NUXEL_BRIDGE_VERSION is the host IMPLEMENTATION version and is
 # allowed to move independently.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.8-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.9-beta')
 
 # Canonical launcher registry, shared with the PWA (pwa/nuxel-common/app-registry.json)
 # and the native shell. The rootfs installs it at /etc/nuxel/app-registry/.
@@ -1514,6 +1524,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         # Doom itself runs Chocolate Doom in WebAssembly inside the PWA; the
         # native Chocolate Doom card runs the distro engine fullscreen.  The
         # UZDoom and Crispy comparison paths were removed by owner request.
+        "org.nuxel.Amp": ["/usr/bin/nuxel-amp"],
         "org.nuxel.Doom.Chocolate": ["/usr/lib/nuxel/nuxel-doom-engine", "chocolate"],
     }
 
@@ -1521,6 +1532,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     # registry id).
     NATIVE_SURFACE_ID = {
         "org.gnome.Software": "nuxel-software",
+        "org.nuxel.Amp": "org.nuxel.Amp",
         "org.mozilla.firefox": "org.mozilla.firefox",
         "org.videolan.VLC": "mpv",
         "org.nuxel.MediaPlayer": "mpv",
@@ -1549,6 +1561,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "org.gnome.Papers", "org.gnome.SystemMonitor",
         "org.gnome.Software",
         "org.nuxel.Doom.Chocolate",
+        "org.nuxel.Amp",
     }
 
     def _ensure_xwayland(self):
@@ -6272,6 +6285,14 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 return {"success": False, "error": "microphone control not permitted for this app",
                         "error_code": "PERMISSION_DENIED"}
             return mic_provider.rpc(app_id, verb, params)
+        if namespace == 'lock-controls':
+            if lock_controls is None:
+                return {'success': False, 'error': 'lock-controls provider unavailable',
+                        'error_code': 'PROVIDER_UNAVAILABLE'}
+            # Only the Home surface (the lockscreen/QS host) may drive these.
+            if app_id not in ('org.nuxel.Home', 'org.nuxel.Settings', 'nuxel-settings'):
+                return {'success': False, 'error': 'capability_denied'}
+            return lock_controls.handle(app_id, verb, params)
         # Nuxel Vault / Authenticator: the only secret-bearing namespace.  It
         # has its own identity check and never falls back to mock success.
         if namespace == 'keyring':

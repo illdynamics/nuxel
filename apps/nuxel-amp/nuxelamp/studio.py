@@ -1,5 +1,5 @@
 """Original, bounded CPU-rendered presets. No shaders, assets or third-party presets.
-Waveform is decoded PCM; levels are the live GStreamer FFT. Time only moves on frames.
+Waveform is decoded PCM; levels are the live PCM FFT. Time only moves on frames.
 """
 import math
 from collections import deque
