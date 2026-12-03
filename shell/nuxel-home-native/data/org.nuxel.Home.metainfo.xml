@@ -47,13 +47,14 @@
   </screenshots>
 
   <releases>
-    <release version="0.9.10-beta" date="2026-12-02">
-      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.10-beta</url>
+    <release version="0.9.12-beta" date="2026-12-03">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.12-beta</url>
       <description>
-        <p>Nuxel Home v0.9.10-beta — unlock edge pulse and Quick Settings tether/hotspot colour parity.</p>
+        <p>Nuxel Home v0.9.12-beta — authoritative lock-state propagation (PERF-02).</p>
         <ul>
-          <li>Unlock edge pulse plays again (legacy settings no longer wipe the unlock default)</li>
-          <li>BT/USB tether and Hotspot Quick Settings tiles share the generic toggle colour contract</li>
+          <li>A warm Home/WebView reload and navdock recovery no longer re-lock an authenticated session</li>
+          <li>The native lock helper authenticates at the G0 app-token boundary instead of silently dropping a lock</li>
+          <li>Cold boot still starts locked in every mode; real locks always require the configured credential</li>
         </ul>
       </description>
     </release>

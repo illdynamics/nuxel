@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — v0.9.12-beta: PERF-02 authoritative lock-state propagation
+
+- **A warm reload never re-locks an authenticated session.** `security_provider.ensure_state()` is now idempotent: it validates and retains the provider-owned schema-1 lock state (`/run/nuxel/security/lock-state.json`) instead of unconditionally rewriting `locked: true`. Home startup requests `security/ensure-state` once and reconciles against the provider rather than issuing an explicit boot `security/lock`. The provider, native navdock/statusbar, the bridge launch gate and Home all read the same authority; none of them may release the lock from a stale or unknown answer.
+- **Native lock helper authenticates at the G0 token boundary.** `nuxel-security-lock-rpc` (used by the native host when a GTK/Flatpak window covers Home) previously posted `security/lock` with no bearer token and was refused `401` on the production image, silently dropping the authoritative lock. It now mints a Home-scoped token via the device launcher secret (`POST /api/v1/auth/app-token`, `X-Nuxel-Launcher-Secret`) and sends `Authorization: Bearer`, the same authenticated path as `nuxel-security-state-rpc`. A loopback origin is never identity; a refused answer is reported, not invented.
+- **Stale responses cannot cancel a newer lock or unlock.** Home tracks a local lock-state epoch and a pending-lock flag; a pre-unlock status reply is discarded, a confirmed `locked: true` settles a pending write, and an unlocked observation never cancels a requested local lock.
+- Whole-repo version lockstep `0.9.10-beta -> 0.9.12-beta`; Home service-worker cache bump to `v0910-perf02` and `app.js?v=perf02-lockstate`.
+
+
 ## 2026-12-03 — v0.9.10-beta: PERF-01 shell chrome consolidation
 
 - **One shell. One topbar. One navdock.** PERF-01 lands the handset navigation

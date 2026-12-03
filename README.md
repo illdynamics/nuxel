@@ -2,13 +2,12 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.10-beta** — known-good checkpoint. The live S10+ handset state is now
-merged to `main`: working 3.5 mm jack audio, complete hotspot + DHCP/DNS/
-forward with reboot-persistence and self-heal watchdog, reconciled telephony
-(radiod superset of live speaker-route + media-pacer watchdog), correct
-status-bar/nav-dock icons, PenGuru Squad in the dock, and Nuxel Amp v0.2.7
-(reproducible native GTK4/GStreamer source committed under `apps/nuxel-amp/`).
-See [`docs/releases/v0.9.10-beta.md`](docs/releases/v0.9.10-beta.md).
+**v0.9.12-beta** — PERF-02 authoritative lock-state propagation. A genuinely
+authenticated session now stays unlocked across ordinary launcher/chrome
+recovery, and every real lock still requires the configured pattern/PIN (or
+supported method). The native lock helper authenticates at the G0 app-token
+boundary instead of silently dropping a lock, and cold boot still starts locked.
+See [`docs/releases/v0.9.12-beta.md`](docs/releases/v0.9.12-beta.md).
 
 **v0.9.5-beta** — SMS final acceptance. Messages shows every stored logical SMS
 (conversations, per-thread history, All messages), with add-only SIM import/sync
