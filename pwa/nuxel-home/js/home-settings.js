@@ -165,7 +165,7 @@
                 host.configGet('display-timeout').then((r) => {
                     try {
                         const doc = JSON.parse((r && r.text) || '{}');
-                        const v = String(doc.lock_after_off_ms == null ? 0 : doc.lock_after_off_ms);
+                        const v = String(doc.lock_after_off_ms == null ? 5000 : doc.lock_after_off_ms);
                         if ([...lockSel.options].some(o => o.value === v)) lockSel.value = v;
                     } catch (e) {}
                 }).catch(() => {});
@@ -232,9 +232,9 @@
             '<div class="row"><button type="button" data-add-notes-widget' + (widgetNotes.length ? '' : ' disabled') + '>' + (widgetNotes.length ? 'Add Notes widget' : 'Add Notes widget (no notes yet)') + '</button></div>' +
             '<p class="home-setting-hint">The Notes widget shows a chosen note on the selected desktop and opens the full editor when tapped.</p>' +
             '<h3>Lock &amp; display</h3><div class="home-setting-row"><label>Lock after screen turns off <select data-lock-after-off>' +
-            [['0','Immediately'],['5000','After 5 seconds'],['15000','After 15 seconds'],['30000','After 30 seconds'],['60000','After 1 minute'],['300000','After 5 minutes']].map(v => '<option value="' + v[0] + '">' + v[1] + '</option>').join('') +
+            [['5000','After 5 seconds'],['0','Immediately'],['15000','After 15 seconds'],['30000','After 30 seconds'],['60000','After 1 minute'],['300000','After 5 minutes']].map(v => '<option value="' + v[0] + '">' + v[1] + '</option>').join('') +
             '</select></label></div>' +
-            '<p class="home-setting-hint">Immediately is the secure default. A delay keeps the session briefly while the panel is off.</p>' +
+            '<p class="home-setting-hint">After 5 seconds is the secure default: the screen sleeps first and the phone locks 5 seconds later unless it wakes. Choose Immediately to lock the instant the panel goes off.</p>' +
             '<footer><button type="button" data-home-restore>Restore hidden apps</button><button type="button" class="reset-home" data-home-reset>Reset launcher layout</button></footer></div>';
         panel.dataset.nuxelBuilt = '1';
         panel.dataset.nuxelDockSig = dockSig;
@@ -362,7 +362,7 @@
                 host.configGet('display-timeout').then((r) => {
                     try {
                         const doc = JSON.parse((r && r.text) || '{}');
-                        const v = String(doc.lock_after_off_ms == null ? 0 : doc.lock_after_off_ms);
+                        const v = String(doc.lock_after_off_ms == null ? 5000 : doc.lock_after_off_ms);
                         if ([...lockSel.options].some(o => o.value === v)) lockSel.value = v;
                     } catch (e) {}
                 }).catch(() => {});

@@ -2360,6 +2360,53 @@ class NuxelHome {
     /* Re-lock when the display actually powers down (idle timeout or Power),
        so waking always shows the lockscreen.  The ON->OFF transition locks;
        an unknown/stale OFF sample never does. */
+    /* Owner-configurable "Lock after screen turns off" delay.  The canonical
+       value lives in the display-timeout config document (lock_after_off_ms),
+       the SAME document the Home Settings selector writes.  The secure default
+       is 5 seconds: when the panel powers off it locks after this delay unless
+       it wakes first.  Absent/unparseable config falls back to 5000 ms. */
+    _scheduleDisplayOffLock() {
+        this._clearDisplayOffLock();
+        const apply = (ms) => {
+            if (this._isLocked()) return;
+            const delay = (typeof ms === 'number' && isFinite(ms) && ms >= 0) ? ms : 5000;
+            if (delay <= 0) { this._lock('display-off'); return; }
+            this._inputTrace('lock:display-off-scheduled delay=' + delay);
+            this._displayOffLockTimer = setTimeout(() => {
+                this._displayOffLockTimer = null;
+                if (this._isLocked()) return;
+                this._lock('display-off');
+            }, delay);
+        };
+        const host = window.NuxelHost;
+        if (host && host.available && typeof host.configGet === 'function') {
+            let settled = false;
+            const fallback = () => { if (!settled) { settled = true; apply(5000); } };
+            Promise.resolve(host.configGet('display-timeout')).then((r) => {
+                if (settled) return;
+                try {
+                    const doc = JSON.parse((r && (r.text || r.value)) || '{}');
+                    const v = Number(doc.lock_after_off_ms);
+                    settled = true;
+                    apply((typeof v === 'number' && isFinite(v) && v >= 0) ? v : 5000);
+                } catch (e) { fallback(); }
+            }).catch(fallback);
+            /* Bound the config read so a stalled RPC can never leave the panel
+               unlocked forever.  The provider lock is still the fallback
+               authority, but without this the presentation never moves. */
+            setTimeout(fallback, 1500);
+        } else {
+            apply(5000);
+        }
+    }
+
+    _clearDisplayOffLock() {
+        if (this._displayOffLockTimer) {
+            clearTimeout(this._displayOffLockTimer);
+            this._displayOffLockTimer = null;
+        }
+    }
+
     _watchDisplayForLock() {
         this._lastDisplayOff = null;
         let watchTimer = null;
@@ -2429,8 +2476,19 @@ class NuxelHome {
                         this._inputTrace('lock:skip-display-off-grace');
                     } else if (this._activeEditable()) {
                         this._inputTrace('lock:skip-display-off-editable');
-                    } else this._lock('display-off');
+                    } else {
+                        /* The screen-off lock is delayed by the owner-configurable
+                           "Lock after screen turns off" timeout (default 5 s).
+                           A wake before the delay elapses cancels the pending
+                           lock, so a quick power tap never needs a credential. */
+                        this._scheduleDisplayOffLock();
+                    }
                 }
+                /* A panel that is ON now (off === false) cancels any pending
+                   delayed display-off lock.  This covers a wake that raced the
+                   5 s timer as well as a wake observed without a prior OFF
+                   sample in this document. */
+                if (!off) this._clearDisplayOffLock();
                 this._lastDisplayOff = off;
                 /* Fast wake detection: while the panel is off, sample the
                    authoritative wl-fb state at 500 ms so the lockscreen is
