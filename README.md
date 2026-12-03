@@ -2,12 +2,13 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.12-beta** — PERF-02 authoritative lock-state propagation. A genuinely
-authenticated session now stays unlocked across ordinary launcher/chrome
-recovery, and every real lock still requires the configured pattern/PIN (or
-supported method). The native lock helper authenticates at the G0 app-token
-boundary instead of silently dropping a lock, and cold boot still starts locked.
-See [`docs/releases/v0.9.12-beta.md`](docs/releases/v0.9.12-beta.md).
+**v0.9.13-beta** — PERF-03 eliminates the guessed PIN-to-pattern boot
+transition. Cold boot now shows a neutral lockhead until the security provider
+confirms the mode, and the first credential panel is the configured nine-dot
+pattern (never a transient PIN keypad). The configured PIN fallback, PIN-only,
+swipe, and supported fingerprint routes stay functional, and no provider,
+credential store, or lock policy changed.
+See [`docs/releases/v0.9.13-beta.md`](docs/releases/v0.9.13-beta.md).
 
 **v0.9.5-beta** — SMS final acceptance. Messages shows every stored logical SMS
 (conversations, per-thread history, All messages), with add-only SIM import/sync
