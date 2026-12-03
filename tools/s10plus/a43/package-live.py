@@ -206,6 +206,7 @@ items.update({
     # A85: publishes the boot lock state before the nav dock/launcher start.
     'tools/s10plus/a45/nuxel-security-state-rpc',
     'configs/nuxel/portals.conf',
+    'configs/nuxel/display/screen-timeout.json',
     'services/nuxel-metrics/nuxel-metrics.service',
     'services/nuxel-metrics/nuxel-metrics.socket',
     'services/nuxel-session/systemd/nuxel-boot-sound.service',
