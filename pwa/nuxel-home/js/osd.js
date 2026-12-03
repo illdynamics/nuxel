@@ -80,6 +80,7 @@
   function hideMenu() {
     if (menu) menu.style.display = 'none';
     menuKey = '';
+    boostPromptKey = '';
     interval = 1500;
   }
 
@@ -188,6 +189,41 @@
     }
   }
 
+  var boostPromptKey = '';
+  function renderBoostPrompt(j) {
+    var m = ensureMenu();
+    var idx = (typeof j.index === 'number' && j.index > 0) ? 1 : 0;
+    var key = j.ts + ':' + idx + ':' + (j.text || '');
+    if (key === boostPromptKey) { m.style.display = 'block'; return; }
+    boostPromptKey = key;
+    var rows = ['Cancel', 'Enable boost'];
+    var html = '<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);' +
+      'width:min(340px,86vw);background:rgba(12,22,38,0.98);border:1px solid rgba(250,190,64,.55);' +
+      'border-radius:18px;box-shadow:0 2px 4px rgba(0,0,0,.6);overflow:hidden">' +
+      '<div style="padding:14px 16px 6px;font-size:12px;letter-spacing:.08em;' +
+      'text-transform:uppercase;color:#fbbf24">Extended volume</div>' +
+      '<div style="padding:0 16px 12px;font-size:13px;color:#dbeafe">' + esc(j.text || '') + '</div>';
+    for (var i = 0; i < rows.length; i++) {
+      html += '<div data-boost="' + i + '" role="button" style="margin:2px 10px 6px;padding:11px 12px;' +
+        'border-radius:11px;cursor:pointer;' + (i === idx ? 'background:#1d4ed8;color:#fff;' :
+        'background:rgba(255,255,255,.04);color:#dbeafe;') + '">' + rows[i] + '</div>';
+    }
+    html += '<div style="padding:0 14px 12px;font-size:11px;color:#93a7c4">' +
+      'Volume Up = Enable · Volume Down = Cancel · Power confirms</div></div>';
+    m.innerHTML = html;
+    m.style.display = 'block';
+    interval = 500;
+    var els = m.querySelectorAll('[data-boost]');
+    for (var k = 0; k < els.length; k++) {
+      (function (ix, el) {
+        el.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          hostAction(ix === 1 ? 'boost-approve' : 'boost-cancel');
+        });
+      })(parseInt(els[k].getAttribute('data-boost'), 10), els[k]);
+    }
+  }
+
   function schedule() { clearTimeout(timer); timer = setTimeout(poll, interval); }
   function poll() {
     fetch('/runtime/osd.json', { cache: 'no-store' })
@@ -197,6 +233,15 @@
       })
       .then(function (j) {
         if (!j || !j.ts) return;
+        /* APP-AMP-MULTIMEDIA-07: the >100% confirmation.  The native OSD owns
+         * it on the phone; without a host (VM/desktop) Home renders it and
+         * answers through the same button FIFO actions. */
+        if (j.kind === 'boost-prompt') {
+          lastTs = j.ts;
+          if (nativeOsdActive()) { hideMenu(); return; }
+          renderBoostPrompt(j);
+          return;
+        }
         if (j.kind === 'power-menu') {
           if (nativeOsdActive()) {
             // Native nuxel-osd owns the single power-menu instance on the phone.

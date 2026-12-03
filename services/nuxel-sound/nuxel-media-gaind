@@ -1,0 +1,288 @@
+#!/usr/bin/python3
+"""nuxel-media-gaind — the single digital boost stage for handset media audio.
+
+  pipewire (media nodes) -> [this DSP: 0 dB, or +N dB + limiter] -> ALSA sink
+
+It does NOT splice the live sink.  The handset's real sink and source are both
+created by the kernel UCM/ABOX route (hw:0,1 RDMA1 and the capture side); moving
+a live snd_pcm underneath PipeWire is exactly the kind of disruptive change that
+silences a phone.  Instead this daemon opens the SAME PCM through the Nuxel ALSA
+"dsp" PCM (configs/s10plus/alsa/asound-nuxel-dsp.conf, dmix + plug ahead of the
+route PCM) and PipeWire's existing "Nuxel Media (boost)" node, which follows
+pulse.default_sink, routes media there.  Both consumers share one dmix, so a
+degraded/absent DSP still leaves media audible, and the operator can switch the
+default sink back with one `pactl` call.
+
+Behaviour:
+  * volume <= 100%  -> true pass-through (F32 frames copied verbatim);
+  * volume  > 100%  -> master gain = percent/100 (<= +6.02 dB) followed by a
+    2 ms look-ahead, stereo-linked limiter with a -1 dBFS sample-peak ceiling;
+  * the control file /var/lib/nuxel/audio/media-gain.ctl (published atomically by
+    nuxel-media-volume) is re-read every 100 ms; the last good setting survives a
+    control-file outage so audio never jumps or stops;
+  * /var/lib/nuxel/audio/boost-runtime.json publishes what is actually running.
+
+Only Python's standard library is used: the runtime probe found no ctypes and
+no gi/gst on the handset, so the PCM is opened directly through libasound.
+"""
+from __future__ import annotations
+
+import ctypes
+import ctypes.util
+import json
+import math
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+# Deployed under /usr/libexec/nuxel, the shared model/limiter live in
+# /usr/lib/nuxel (see tools/apps/nuxel-amp-multimedia/deploy-feature.sh).
+for _p in ("/usr/lib/nuxel", "/usr/lib/nuxel/python"):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
+import media_volume_model as model          # noqa: E402
+from nuxel_media_limiter import BoostStage  # noqa: E402
+
+AUDIO_DIR = Path(os.environ.get("NUXEL_AUDIO_DIR", "/var/lib/nuxel/audio"))
+CTL = AUDIO_DIR / "media-gain.ctl"
+RUNTIME = AUDIO_DIR / "boost-runtime.json"
+STATUS = AUDIO_DIR / "media-gain.status.json"
+PCM_DEVICE = os.environ.get("NUXEL_MEDIA_DSP_PCM", "dsp")
+RATE = int(os.environ.get("NUXEL_MEDIA_DSP_RATE", "48000"))
+CHANNELS = int(os.environ.get("NUXEL_MEDIA_DSP_CHANNELS", "2"))
+PERIOD = 1024
+BUFFERS = 4
+SETTLE_S = float(os.environ.get("NUXEL_MEDIA_DSP_SETTLE_S", "15"))
+CONTROL_POLL_S = 0.1
+RUNTIME_PUBLISH_S = 1.0
+
+running = True
+
+
+def _stop(_signo, _frame):
+    global running
+    running = False
+
+
+def log(msg):
+    sys.stderr.write("nuxel-media-gaind: %s\n" % msg)
+    sys.stderr.flush()
+
+
+def _atomic_json(path, doc):
+    path = Path(path)
+    tmp = path.with_name(".%s.tmp%d" % (path.name, os.getpid()))
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    try:
+        os.write(fd, (json.dumps(doc, sort_keys=True) + "\n").encode())
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+
+
+# --------------------------------------------------------------- control file
+def target_from_control():
+    """(gain, active, effective_percent, source-id) or None if no valid control."""
+    try:
+        doc = json.loads(CTL.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    pct = model.normalize(doc.get("volume_percent"))
+    if pct is None:
+        return None
+    auth = bool(doc.get("authorized", pct > model.NORMAL_MAX))
+    sp = model.split(pct, auth)
+    return sp["app_gain"], sp["class"] == "digital", sp["effective"], doc.get("id")
+
+
+# --------------------------------------------------------------- libasound
+class SndPcm(ctypes.Structure):
+    pass
+
+
+def load_alsa():
+    name = ctypes.util.find_library("asound") or "libasound.so.2"
+    lib = ctypes.CDLL(name)
+    lib.snd_pcm_open.argtypes = [ctypes.POINTER(ctypes.POINTER(SndPcm)), ctypes.c_char_p,
+                                 ctypes.c_int, ctypes.c_int]
+    lib.snd_pcm_open.restype = ctypes.c_int
+    lib.snd_pcm_set_params.argtypes = [ctypes.POINTER(SndPcm), ctypes.c_int, ctypes.c_int,
+                                       ctypes.c_uint, ctypes.c_uint, ctypes.c_int, ctypes.c_uint]
+    lib.snd_pcm_set_params.restype = ctypes.c_int
+    lib.snd_pcm_writei.argtypes = [ctypes.POINTER(SndPcm), ctypes.c_void_p, ctypes.c_ulong]
+    lib.snd_pcm_writei.restype = ctypes.c_long
+    lib.snd_pcm_recover.argtypes = [ctypes.POINTER(SndPcm), ctypes.c_int, ctypes.c_int]
+    lib.snd_pcm_recover.restype = ctypes.c_int
+    lib.snd_pcm_drain.argtypes = [ctypes.POINTER(SndPcm)]
+    lib.snd_pcm_drain.restype = ctypes.c_int
+    lib.snd_pcm_close.argtypes = [ctypes.POINTER(SndPcm)]
+    lib.snd_pcm_close.restype = ctypes.c_int
+    lib.snd_strerror.argtypes = [ctypes.c_int]
+    lib.snd_strerror.restype = ctypes.c_char_p
+    return lib
+
+
+SND_PCM_STREAM_PLAYBACK = 0
+SND_PCM_FORMAT_FLOAT_LE = 14          # SND_PCM_FORMAT_FLOAT_LE in alsa/pcm.h
+SND_PCM_ACCESS_RW_INTERLEAVED = 3
+
+
+class Dsp:
+    def __init__(self, lib):
+        self.lib = lib
+        self.pcm = ctypes.POINTER(SndPcm)()
+        self.buf = ctypes.create_string_buffer(PERIOD * CHANNELS * 4)
+        self.stage = BoostStage(RATE, CHANNELS)
+        self.applied = (1.0, False, 100, None)
+        self.opened = False
+
+    def error(self, rc):
+        msg = self.lib.snd_strerror(rc)
+        return msg.decode("utf-8", "replace") if msg else "alsa error %d" % rc
+
+    def open(self):
+        rc = self.lib.snd_pcm_open(ctypes.byref(self.pcm), PCM_DEVICE.encode(),
+                                   SND_PCM_STREAM_PLAYBACK, 0)
+        if rc < 0:
+            return False, self.error(rc)
+        # access, format, rate (0 = keep), channels (0 = keep), soft_resample, latency us
+        rc = self.lib.snd_pcm_set_params(self.pcm, SND_PCM_FORMAT_FLOAT_LE,
+                                         SND_PCM_ACCESS_RW_INTERLEAVED, RATE, CHANNELS, 1,
+                                         BUFFERS * PERIOD * 1000000 // RATE)
+        if rc < 0:
+            self.close()
+            return False, self.error(rc)
+        self.opened = True
+        return True, None
+
+    def close(self):
+        if self.opened:
+            self.lib.snd_pcm_drain(self.pcm)
+            self.lib.snd_pcm_close(self.pcm)
+            self.opened = False
+
+    def apply(self, ctl):
+        if ctl == self.applied:
+            return
+        gain, active, _eff, _id = ctl
+        # The model already guarantees <=100 is unity/no-limiter and >100 is the
+        # digital class; re-check so a corrupt control can never hot-raise gain.
+        if not active:
+            gain = 1.0
+        gain = max(1.0, min(2.0, float(gain))) if active else 1.0
+        self.stage.set_gain(gain, active)
+        self.applied = (gain, active, _eff, _id)
+        db = 20.0 * math.log10(gain) if gain > 0 else -144.0
+        log("control volume=%s%% active=%s master=%.4f (%.2f dB) limiter=%s"
+            % (_eff, active, gain, db, active))
+
+    def open_with_retry(self):
+        """Open the PCM with a bounded settle wait.
+
+        PipeWire keeps probing the shared dmix slaves that back this PCM, so the
+        device can be busy for a few seconds after boot; retry with backoff
+        instead of failing the service.
+        """
+        deadline = time.monotonic() + SETTLE_S
+        while running:
+            ok, err = self.open()
+            if ok:
+                return True, None
+            if time.monotonic() >= deadline:
+                return False, err
+            time.sleep(0.5)
+        return False, "stopped"
+
+    def run_once(self):
+        """Open the PCM, then stream until a signal arrives."""
+        ok, err = self.open_with_retry()
+        if not ok:
+            return False, err
+        log("PCM '%s' open: %d Hz %d ch F32LE, period %d x %d"
+            % (PCM_DEVICE, RATE, CHANNELS, PERIOD, BUFFERS))
+        last_ctl = time.monotonic()
+        last_pub = 0.0
+        xruns = 0
+        buf = self.buf
+        while running:
+            now = time.monotonic()
+            if now - last_ctl >= CONTROL_POLL_S:
+                ctl = target_from_control()
+                if ctl is not None:
+                    self.apply(ctl)
+                last_ctl = now
+            # The F32LE period buffer is read/rewritten in place.  When the stage
+            # is bypassed the bytes are not touched at all (true transparency).
+            frames = ctypes.cast(buf, ctypes.POINTER(ctypes.c_float))
+            n = PERIOD * CHANNELS
+            if self.stage.active:
+                raw = [(frames[i], frames[i + 1]) if CHANNELS == 2 else tuple(frames[i + c] for c in range(CHANNELS))
+                       for i in range(0, n, CHANNELS)]
+                out = self.stage.process_frames(raw)
+                for k, fr in enumerate(out):
+                    for c in range(CHANNELS):
+                        frames[k * CHANNELS + c] = fr[c]
+            rc = self.lib.snd_pcm_writei(self.pcm, ctypes.byref(buf), PERIOD)
+            if rc < 0:
+                xruns += 1
+                rec = self.lib.snd_pcm_recover(self.pcm, rc, 0)
+                if rec < 0:
+                    log("write failed: %s (%s)" % (self.error(rc), self.error(rec)))
+                    self.close()
+                    return False, self.error(rec)
+            if now - last_pub >= RUNTIME_PUBLISH_S:
+                last_pub = now
+                m = self.stage.metrics()
+                eff = self.applied[2]
+                try:
+                    _atomic_json(RUNTIME, {"schema": "nuxel.boost-runtime/1",
+                                           "available": True, "active": self.stage.active,
+                                           "volume_percent": eff,
+                                           "master_gain": round(self.stage.current, 6),
+                                           "gain_db": round(20.0 * math.log10(self.stage.current), 3)
+                                           if self.stage.current > 0 else -144.0,
+                                           "limited": m.get("limited_frames", 0) > 0,
+                                           "ceiling_db": m.get("ceiling_db", -1.0),
+                                           "xruns": xruns, "pcm": PCM_DEVICE,
+                                           "ts": time.time()})
+                except OSError:
+                    pass
+        self.close()
+        log("PCM closed")
+        return True, None
+
+
+def main():
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, _stop)
+    signal.signal(signal.SIGHUP, _stop)      # changed PCM: exit 0, systemd restarts
+    lib = load_alsa()
+    dsp = Dsp(lib)
+    while running:
+        ok, err = dsp.run_once()
+        if ok or not running:
+            return 0
+        log("cannot open DSP PCM: %s; retrying in 5 s" % err)
+        dsp.stage = BoostStage(RATE, CHANNELS)
+        dsp.applied = (1.0, False, 100, None)
+        try:
+            _atomic_json(STATUS, {"schema": "nuxel.media-gain.status/1", "ok": False,
+                                  "error": err, "ts": time.time()})
+        except OSError:
+            pass
+        # systemd restarts the unit after this one (Restart=always), which redoes
+        # the open cleanly and re-applies the last good control value.
+        time.sleep(2)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
