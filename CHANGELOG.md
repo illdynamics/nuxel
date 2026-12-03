@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — v0.9.15-beta: PERF-05 bound initial SIM-readiness status-sweep delay
+
+- **One scoped userspace change in the native radio daemon.** The serialized read-only status sweep previously waited 60 s between successful sweeps, so a late SIM could defer the next SIM status query until ~70 s. PERF-05 shortens at most three completed sweep-wrap delays from 60 s to 5 s during the first 60 s of a fresh daemon started with write permission and an authorized armed mobile-data session, only while the SIM is not yet genuinely ready.
+- **Everything else is preserved.** Query order, successful-write requirement, 1 s intra-sweep spacing, 5 s failed-write retry, and the outer TX/CP/FMT/idle-or-unready/mobile-stop gates are unchanged. The fast budget permanently disarms on genuine SIM readiness, mobile-data disable, expiry or exhaustion and never re-arms on CP flap or user action. The `startup_sim_recheck_scheduled` event is a timing marker only.
+- **No measured boot-speed change.** On the handset the SIM became readable within ~1.7 s of the startup marker, so the fast path never fired (zero fast markers) and the ABOX keepawake (~53.8 s) remains the dominant critical path. Verified natively: two clean candidate boots, 0 failed units, `NRestarts=0`, functional LTE/IMS/Wi-Fi/SMS store. Full redacted report in `docs/performance/05-earlier-mobile-networking/FINAL_REPORT.md`.
+- Whole-repo version lockstep `0.9.14-beta -> 0.9.15-beta`.
+
 ## 2026-12-03 — v0.9.14-beta: PERF-04 remove permission-daemon reverse ordering cycle
 
 - **Remove only `nuxel-bridge.service` from `nuxel-permd.service`'s `After=`.** The portal → bridge → permd → portal ordering cycle made systemd delete `nuxel-portal.service/start` on every boot, leaving the portal `inactive (dead)`. permd's local grant-store listener needs no bridge dependency; `After=dbus.service`, `Before=nuxel-portal.service` and `Wants=nuxel-bridge.service` are preserved. Verified natively on the handset (systemd 258.11/Fedora 43): baseline verify rc=1 unfixable cycle, candidate rc=0 cycle-free, and the portal now reaches `active (running)` from its boot transaction.

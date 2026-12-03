@@ -47,14 +47,14 @@
   </screenshots>
 
   <releases>
-    <release version="0.9.14-beta" date="2026-12-03">
-      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.14-beta</url>
+    <release version="0.9.15-beta" date="2026-12-03">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.15-beta</url>
       <description>
-        <p>Nuxel Home v0.9.14-beta — remove the permission-daemon reverse ordering cycle (PERF-04).</p>
+        <p>Nuxel Home v0.9.15-beta — bound the initial SIM-readiness status-sweep delay (PERF-05).</p>
         <ul>
-          <li>The portal now starts from its boot transaction instead of being dropped by the portal/bridge/permd ordering cycle</li>
-          <li>Permission and consent endpoints remain fail-closed; no credential, lock policy or audio change</li>
-          <li>No measured boot-speed change; the fix is functional only</li>
+          <li>Shortens at most three completed sweep-wrap delays from 60 s to 5 s during the first 60 s of a fresh armed daemon while the SIM is still not ready</li>
+          <li>Preserves the existing query order, write gates, failure backoff and mobile-stop/idle-or-unready guards; disarms permanently on readiness, disable or expiry</li>
+          <li>No measured boot-speed change on this hardware; SIM readiness and the ABOX keepawake critical path already outpace the conditional fast path</li>
         </ul>
       </description>
     </release>
