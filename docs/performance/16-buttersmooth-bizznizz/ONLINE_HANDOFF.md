@@ -2,6 +2,28 @@
 
 Base: 0a00060b7043d42853026c583f712ec052b6c6ea (v0.9.26-beta); PR #74 already merged. Target v0.9.27-beta after live acceptance. This is an experimental source candidate, not an accepted handset fix.
 
+## Live investigation checkpoint
+
+Read [FINAL_REPORT.md](FINAL_REPORT.md) before deploying. The current handset
+still spends 53.611 s in keepawake, but the matching kernel and boot journal
+challenge the historical **core-write** attribution: RDMA can synchronously
+resume its parent and wait on an earlier firmware request. Core exclusion alone
+is not a proven latency fix. Individual-write timing is still required.
+
+No runtime change or reboot was performed in this checkpoint: independent
+recovery confirmation and physical owner participation are pending. Protected
+backups and a scoped restore procedure are prepared. The live reload script/unit
+also differ from canonical source, and installed version declarations disagree.
+Do not overwrite those differences with a broad deployment.
+
+Host regressions pass except the byte-identical pre-existing graph findings.
+New sysfs behavior, deployment-preview and capture/parity tests pass. Release
+capture/verification now rejects inconsistent installed versions, corrupt or
+stale inventory/BOOT evidence, and (in CI) live-payload contents differing from
+source or the installed inventory. Existing release artifacts fail these gates;
+they have not been relabeled. Repository version remains v0.9.26-beta, and the
+PR must remain draft until the full mission is accepted.
+
 ## Changes
 - Exclude only the two abox-core glob matches from the keepawake loop. Keep RDMA/effect, radio ordering, firmware reload and audio unit ordering unchanged. Log actual pin failures while preserving legacy best-effort exit behavior.
 - Reconcile missing Fedora rootfs and live-payload wiring for canonical keepawake script and unit; image enablement mirrors previously reported live multi-user.target.wants link. Verify live enablement before deployment; live deploy does not create that link automatically.
