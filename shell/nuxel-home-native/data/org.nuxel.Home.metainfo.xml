@@ -47,10 +47,10 @@
   </screenshots>
 
   <releases>
-    <release version="0.9.18-beta" date="2026-12-03">
-      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.18-beta</url>
+    <release version="0.9.19-beta" date="2026-12-03">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.19-beta</url>
       <description>
-        <p>Nuxel Home v0.9.18-beta — remove redundant touch/scroll/drag layout work (PERF-08).</p>
+        <p>Nuxel Home v0.9.19-beta — remove redundant touch/scroll/drag layout work (PERF-08).</p>
         <ul>
           <li>Deduplicate the grid scroll guard (document capture already covers grid descendants) and reuse the live pointer bounds within one drag event</li>
           <li>Coalesce scroll-indicator geometry reads and skip unchanged style/visibility mutations; expired indicators cannot reappear without a new scroll</li>
