@@ -96,7 +96,7 @@ trap 'rm -rf "$tmp"' EXIT
 for r in $roots; do
   [ -e "$r" ] || continue
   find "$r" -type f -print0 | sort -z | while IFS= read -r -d '' f; do
-    hash=$(sha256sum "$f" | cut -d' ' -f1)
+    hash=$(sha256sum < "$f" | cut -d' ' -f1)  # stdin: no filename-escape of backslash/newline paths
     size=$(stat -c %s "$f")
     printf 'F %s %s %s\n' "$hash" "$size" "$f"
   done
@@ -106,7 +106,7 @@ for r in $roots; do
   [ -d "$r" ] || continue
   find "$r" -type l -print0 | sort -z | while IFS= read -r -d '' f; do
     if [ -f "$f" ]; then
-      h="$(sha256sum "$f" | cut -d' ' -f1)"
+      h="$(sha256sum < "$f" | cut -d' ' -f1)"  # stdin: no filename-escape of backslash/newline paths
     else
       target=$(readlink "$f")
       h="$(printf '%s' "$target" | sha256sum | cut -d' ' -f1)"
