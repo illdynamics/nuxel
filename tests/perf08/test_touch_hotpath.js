@@ -68,5 +68,5 @@ const tile={dataset:{appId:'b'},getBoundingClientRect:()=>{rectReads++; return {
 obj._insertAtTarget(tile,0,25,{top:10,height:20});
 assert.equal(inserted,1); assert.equal(rectReads,0);
 assert.match(launcher, /_insertAtTarget\(targetItem, e\.clientX, e\.clientY, rect\)/);
-assert.match(read(dir+'sw.js'),/CACHE_VERSION = 'v0917-perf08-touch01'/);
+assert.match(read(dir+'sw.js'),/CACHE_VERSION = 'v0918-perf09-jsgtk01'/);
 console.log('PASS PERF08: frame coalescing, geometry, mutation deduplication, hide race, scroll capture, drag bounds and cache epoch');

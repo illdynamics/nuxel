@@ -2,18 +2,20 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.18-beta** — PERF-08 removes redundant touch/scroll/drag layout work in
-the Home launcher: a duplicate grid scroll guard, a duplicated drag-bounds read,
-and scroll-indicator style/visibility rewrites are eliminated without changing
-behavior; the dual pointer/touch fallback, thresholds and lock decisions are
-unchanged. The launcher service-worker cache epoch advances to
-`v0917-perf08-touch01`. Also ships the canonical Phone master icon
-(`assets/app-icons/nuxel-phone-appicon.png`) and a configurable
+**v0.9.19-beta** — PERF-09 removes redundant JavaScript / native GTK rendering
+work without behavior change: Home no longer double-renders widgets on the normal
+grid path, grid placement compares coordinates before writing, app search scans
+the registry/user maps once and reuses a single escaped highlight regex, and the
+native Messages recipient picker is rebuilt exactly once after a programmatic
+clear (recipient validation and SMS transport are byte-identical). The launcher
+service-worker and manifest cache epochs advance together to
+`v0918-perf09-jsgtk01`. Also ships the canonical Phone master icon
+(`assets/app-icons/nuxel-phone-appicon.png`, owner re-export) and a configurable
 lock-after-screen-off delay (5 s secure default). No kernel/firmware/modem/
 governor/FPS/power-policy change. The software compositor/capture/scanout path
 remains the dominant hot-path cost, deferred to a dedicated renderer mission. See
-[`docs/performance/08-touch-cpu-spike/FINAL_REPORT.md`](docs/performance/08-touch-cpu-spike/FINAL_REPORT.md)
-and [`docs/releases/v0.9.18-beta.md`](docs/releases/v0.9.18-beta.md).
+[`docs/performance/09-js-gtk-optimize/FINAL_REPORT.md`](docs/performance/09-js-gtk-optimize/FINAL_REPORT.md)
+and [`docs/releases/v0.9.19-beta.md`](docs/releases/v0.9.19-beta.md).
 
 **v0.9.5-beta** — SMS final acceptance. Messages shows every stored logical SMS
 (conversations, per-thread history, All messages), with add-only SIM import/sync

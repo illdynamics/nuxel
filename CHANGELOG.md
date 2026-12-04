@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-04 — v0.9.19-beta: PERF-09 JavaScript / GTK rendering efficiency
+
+- **PERF-09:** removes genuinely redundant rendering work without behavior
+  change. Home no longer double-renders widgets on the normal grid path (reset,
+  full refresh, drag-edge transition) while retaining the missing-grid/open-drawer
+  fallback; grid placement compares coordinates before writing; app search scans
+  the registry/user maps once in insertion order, sorts matches once, and reuses
+  a single escaped global highlight regex. Native GTK Messages blocks only its
+  own recipient-picker changed callback during a programmatic clear and refreshes
+  exactly once; recipient validation and SMS transport are byte-identical.
+  Launcher service-worker and manifest cache epochs advance together to
+  `v0918-perf09-jsgtk01` (`pwa_version` -> `0.9.19-beta`). No kernel, boot, modem,
+  governor, FPS or power-policy change. Deployed and regression-validated on the
+  S10+ (GUI, lock, LTE + Wi-Fi, controlled normal reboot) — see
+  `docs/performance/09-js-gtk-optimize/FINAL_REPORT.md`. Physical credential/SMS/voice
+  owner gates remain NOT_TESTED.
+- **Phone icon:** dialer artwork re-exported to the canonical master
+  `assets/app-icons/nuxel-phone-appicon.png` (owner RGB export).
+- Whole-repo version lockstep `0.9.18-beta -> 0.9.19-beta`.
+
 ## 2026-12-03 — v0.9.18-beta: PERF-08 remove redundant touch/scroll/drag layout work
 
 - **PERF-08:** the Home launcher's hot path is made cheaper without changing

@@ -7,7 +7,8 @@ Baseline: 5f120dd7faf204a3fa009c42d13b71556fa8dd46 (main, PERF08 release evidenc
 - Grid placement: compare each inline grid coordinate before writing it. No geometry, drag threshold, style policy or layout model changes.
 - App search: scan the same two maps in insertion order, sort only matches once (same relevance/name ordering; stable equal-name ties), reuse the name match; compile a single escaped global highlight expression per nonempty result render.
 - GTK Messages: suppress only the picker-render callback during programmatic clear, then explicitly refresh once. Typing still triggers the existing changed signal. No recipient normalization, SMS transport, send permission, D-Bus, poll cadence, or modem changes.
-- Service worker and manifest cache epochs are identical; no release version bump.
+- Service worker and manifest cache epochs are identical (`v0918-perf09-jsgtk01`).
+- Release: deployed and validated on the physical S10+, whole-repo version lockstep to `v0.9.19-beta` (see FINAL_REPORT.md).
 
 ## Audit decisions
 The latest PERF08 report documents a software compositor/capture bottleneck and no proven touch-scroll improvement from discrete drawer toggles. Do not equate operation-count reductions with measured CPU improvement. Existing native GTK common topbar has unconditional draws but is not instantiated by current single-chrome phone apps; do not resurrect or optimize obsolete surfaces. GTK host focus/repaint/zoom/watchdog sequencing is correctness-sensitive; retained. Native statusbar/navdock, lock/auth, networking status/event paths, app launch permissions, systemd, radio/audio, kernel, DTB, GPU and Nuxel Amp unchanged. Polling policy deferred to PERF10. No aggressive compositor or frame-rate changes.
