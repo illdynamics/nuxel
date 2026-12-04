@@ -1,5 +1,89 @@
 # Changelog
 
+## 2026-12-04 — v0.9.22-beta: PERF-12 Clock presentation polling
+
+- **PERF-12:** the Clock PWA no longer renders the face/world clocks twice per
+  second (duplicate same-second renders, including city-list rebuild, are
+  skipped while the 500 ms check is retained). The timer UI's duplicate periodic
+  paint path is removed (single 250 ms paint while running, immediate paint on
+  state application, idle stopwatch/timer periodic paints skipped). Both
+  presentation intervals pause on document hide and are recreated exactly once
+  on visibility restore; the one-second scheduler status poll is deliberately
+  unchanged (alarms/timers/snooze/audio/RTC remain `nuxel-clockd`-owned). Clock
+  script URL and cache advance to `p84000-perf12` /
+  `nuxel-clock-v2-p84000-perf12`, and worker activation removes only obsolete
+  `nuxel-clock-*` caches. No kernel/boot/modem/governor/FPS/power-policy/systemd
+  change.
+- **Live-deploy gap:** `pwa/nuxel-apps/clock/` was only installed by the full
+  rootfs image and was absent from the live-deploy payload; it is now part of
+  `package-live.py`, so Clock PWA fixes ship over the live path.
+- Verified: `tests/perf12/test_clock_presentation.js` (14 assertions) and
+  `tests/pwnage84000/test_clock_scheduler.py` (10) pass; live S10+ deploy to
+  `0.9.22-beta` with byte-identical Clock files, all core services active,
+  empty `--failed`, HTTP 200, and a clean controlled reboot. See
+  `docs/releases/v0.9.22-beta.md`.
+- Whole-repo version lockstep `0.9.21-beta -> 0.9.22-beta`.
+
+## 2026-12-04 — v0.9.21-beta: PERF-11 Recorder memory-leak fixes + sampler + Amp icon
+
+- **PERF-11:** Recorder playback resources are released deterministically per
+  playback. Session fallback and late-recovery Blob URLs have single ownership
+  and teardown; waveform click and audio event listeners are detached; the
+  session is invalidated before unload; animation callbacks are cancelled; late
+  recovery is aborted with `AbortController`; `pagehide` stops playback. The
+  service-worker cache advances to `nuxel-recorder-v4-perf11` and its `activate`
+  deletes only `nuxel-recorder-*` caches (previously every origin cache). A new
+  `test-playback-lifetime.js` runs a 100-cycle play/stop/recovery/pagehide
+  regression. No RadioD/modem/Wi-Fi/telephony/lock/kernel change.
+- **Diagnostics:** add opt-in read-only `scripts/nuxel-memory-sample.py`
+  (RSS/Anon/File/Swap + PSS + FD + threads + meminfo/slab to JSON-lines; no
+  daemon, no timer/unit).
+- **Nuxel Amp v0.3.0 icon:** the launcher app-drawer icon for `org.nuxel.Amp` now
+  uses the owner `assets/app-icons/nuxel-amp-applogo.png` artwork at hicolor
+  sizes (application code unchanged).
+- Whole-repo version lockstep `0.9.20-beta -> 0.9.21-beta`.
+
+
+## 2026-12-04 — v0.9.20-beta: PERF-10 redundant polling
+
+- **PERF-10:** eliminates redundant Home metrics and PenGuru model-download
+  polling without behavior change. Home lifecycle notifications no longer
+  restart the metrics loop, hide/disable cancels scheduled work and aborts the
+  active fetch (serial fencing still rejects late completions), and graphics
+  status is single-flight with a 60 s freshness window. PenGuru model downloads
+  start status polling only when a job is accepted, keep the 1.5 s cadence after
+  each status pass, and stop on terminal jobs or a disabled library. The actual
+  downloader/service is unchanged. Launcher service-worker and manifest cache
+  epochs advance together to `v0919-perf10-poll01` (`pwa_version` ->
+  `0.9.20-beta`). No kernel, boot, modem, systemd, lock/auth, radio, Wi-Fi,
+  telephony, audio, hotspot or bridge-provider change. Deployed and
+  regression-validated on the S10+ — see
+  `docs/performance/10-jredundant-polling/FINAL_REPORT.md`. Physical
+  credential/SMS/voice owner gates remain NOT_TESTED.
+- **Nuxel Amp:** registered `org.nuxel.Amp` in the launcher app registry so the
+  native GTK music player (v0.3.0) is visible in the app drawer.
+- Whole-repo version lockstep `0.9.19-beta -> 0.9.20-beta`.
+
+## 2026-12-04 — v0.9.19-beta: PERF-09 JavaScript / GTK rendering efficiency
+
+- **PERF-09:** removes genuinely redundant rendering work without behavior
+  change. Home no longer double-renders widgets on the normal grid path (reset,
+  full refresh, drag-edge transition) while retaining the missing-grid/open-drawer
+  fallback; grid placement compares coordinates before writing; app search scans
+  the registry/user maps once in insertion order, sorts matches once, and reuses
+  a single escaped global highlight regex. Native GTK Messages blocks only its
+  own recipient-picker changed callback during a programmatic clear and refreshes
+  exactly once; recipient validation and SMS transport are byte-identical.
+  Launcher service-worker and manifest cache epochs advance together to
+  `v0918-perf09-jsgtk01` (`pwa_version` -> `0.9.19-beta`). No kernel, boot, modem,
+  governor, FPS or power-policy change. Deployed and regression-validated on the
+  S10+ (GUI, lock, LTE + Wi-Fi, controlled normal reboot) — see
+  `docs/performance/09-js-gtk-optimize/FINAL_REPORT.md`. Physical credential/SMS/voice
+  owner gates remain NOT_TESTED.
+- **Phone icon:** dialer artwork re-exported to the canonical master
+  `assets/app-icons/nuxel-phone-appicon.png` (owner RGB export).
+- Whole-repo version lockstep `0.9.18-beta -> 0.9.19-beta`.
+
 ## 2026-12-03 — v0.9.18-beta: PERF-08 remove redundant touch/scroll/drag layout work
 
 - **PERF-08:** the Home launcher's hot path is made cheaper without changing

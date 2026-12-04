@@ -1,6 +1,13 @@
 export function modelLibrary(container, call) {
   const jobs = new Map();
-  let polling = false;
+  let polling = false, pollTimer = null;
+  function schedulePoll() {
+    if (!jobs.size || polling || pollTimer !== null) return;
+    pollTimer = setTimeout(pollJobs, 1500);
+  }
+  function cancelIdlePoll() {
+    if (!jobs.size && pollTimer !== null) { clearTimeout(pollTimer); pollTimer = null; }
+  }
   function node(tag, text) {
     const result = document.createElement(tag);
     result.textContent = text;
@@ -9,6 +16,7 @@ export function modelLibrary(container, call) {
   function render(cards, enabled, perModel = {}) {
     if (enabled && jobs.size) return;
     jobs.clear();
+    cancelIdlePoll();
     container.replaceChildren();
     if (!enabled) {
       container.textContent = 'Enable PenGuru to inspect and download packages. No model downloads run while OFF.';
@@ -72,6 +80,7 @@ export function modelLibrary(container, call) {
               }
               updateDownload();
             }});
+            schedulePoll();
             cancel.onclick = () => call('cancel_download', {job_id: result.job_id}).catch(error => { status.textContent = error.message; });
           } catch (error) {
             status.textContent = error.message;
@@ -109,12 +118,14 @@ export function modelLibrary(container, call) {
       container.append(article);
     }
   }
-  setInterval(async () => {
+  async function pollJobs() {
+    pollTimer = null;
     if (polling || !jobs.size) return;
     polling = true;
     try {
       for (const [id, view] of jobs) {
         const job = (await call('download_status', {job_id: id})).job;
+        if (jobs.get(id) !== view) continue;
         view.progress.value = job.progress;
         view.status.textContent = `${job.state} · ${Math.round(job.progress * 100)}% · ${job.detail || ''}`;
         if (['ready', 'error', 'quarantined', 'cancelled'].includes(job.state)) {
@@ -125,7 +136,7 @@ export function modelLibrary(container, call) {
       }
     } catch (error) {
       for (const view of jobs.values()) view.status.textContent = error.message;
-    } finally { polling = false; }
-  }, 1500);
+    } finally { polling = false; schedulePoll(); }
+  }
   return {render};
 }

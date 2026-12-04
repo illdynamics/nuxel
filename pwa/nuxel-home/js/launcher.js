@@ -305,7 +305,8 @@ class Launcher {
         const grid = document.getElementById('app-grid');
         if (grid) grid.scrollTop = 0;
         this._renderAppGrid();
-        if (window.NuxelWidgets) window.NuxelWidgets.renderPage(this.currentPage);
+        // The visible grid already renders widgets; only the early-return paths need this fallback.
+        if ((!this.appList || this.drawerOpen) && window.NuxelWidgets) window.NuxelWidgets.renderPage(this.currentPage);
     }
 
     _saveOrder() {
@@ -397,8 +398,10 @@ class Launcher {
         if (!this.desktopLayout) return;
         const e = this.desktopLayout.entity(id);
         if (!e) return;
-        node.style.gridColumn = (e.x + 1) + ' / span ' + e.w;
-        node.style.gridRow = (e.y + 1) + ' / span ' + e.h;
+        const column = (e.x + 1) + ' / span ' + e.w;
+        const row = (e.y + 1) + ' / span ' + e.h;
+        if (node.style.gridColumn !== column) node.style.gridColumn = column;
+        if (node.style.gridRow !== row) node.style.gridRow = row;
     }
 
     _dropGridCoordinates(clientX, clientY) {
@@ -453,7 +456,8 @@ class Launcher {
     _renderAll() {
         this._renderDock();
         this._renderAppGrid();
-        if (window.NuxelWidgets) window.NuxelWidgets.renderPage(this.currentPage);
+        // The visible grid already renders widgets; only the early-return paths need this fallback.
+        if ((!this.appList || this.drawerOpen) && window.NuxelWidgets) window.NuxelWidgets.renderPage(this.currentPage);
         this._settleIcons();
     }
 
@@ -1111,7 +1115,7 @@ class Launcher {
                 const next = this.currentPage + edge;
                 if (next >= 0 && next < this._pageCount()) {
                     this.currentPage = next; this._renderAppGrid();
-                    if (window.NuxelWidgets) window.NuxelWidgets.renderPage(this.currentPage);
+                    if ((!this.appList || this.drawerOpen) && window.NuxelWidgets) window.NuxelWidgets.renderPage(this.currentPage);
                     this.folderHover = null; this._positionedThisDrag = false;
                     this._dropIndex = -1;
                 }

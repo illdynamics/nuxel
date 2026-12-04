@@ -88,6 +88,7 @@ class SearchManager {
         }
 
         const sections = this._categorizeResults(results);
+        const highlightRegex = new RegExp(`(${escapeRegex(query)})`, 'gi');
         let html = '';
 
         for (const [category, apps] of Object.entries(sections)) {
@@ -98,8 +99,8 @@ class SearchManager {
                 <div class="search-section">
                     <div class="search-section-header">${categoryLabel}</div>
                     ${apps.map(app => {
-                        const highlightedName = this._highlightMatch(app.name, query);
-                        const highlightedDesc = this._highlightMatch(app.description, query);
+                        const highlightedName = this._highlightMatch(app.name, highlightRegex);
+                        const highlightedDesc = this._highlightMatch(app.description, highlightRegex);
                         return `
                             <div class="search-result-item press-effect" 
                                  data-app-id="${app.id}" tabindex="0">
@@ -142,8 +143,7 @@ class SearchManager {
         return categories;
     }
 
-    _highlightMatch(text, query) {
-        const regex = new RegExp(`(${escapeRegex(query)})`, 'gi');
+    _highlightMatch(text, regex) {
         return text.replace(regex, '<span class="highlight-match">$1</span>');
     }
 

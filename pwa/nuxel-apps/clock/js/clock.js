@@ -127,13 +127,22 @@
   });
 
   /* ---------- clock source / face ---------- */
-  function tick() {
+  var lastFaceKey = null;
+  function paintFace(force) {
     var d = new Date();
+    // The face and world clocks display whole seconds, not sub-second data.
+    var key = Math.floor(d.getTime() / 1000) + ':' + d.getTimezoneOffset();
+    if (!force && key === lastFaceKey) return;
+    lastFaceKey = key;
     if (el.fracTime) el.fracTime.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
     if (el.fracDate) el.fracDate.textContent = d.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
     if (el.epoch) el.epoch.textContent = String(Math.floor(d.getTime() / 1000));
     if (el.offset) el.offset.textContent = fmtOffset(-d.getTimezoneOffset());
     renderCities(d);
+  }
+  function tick() {
+    // Retain the immediate refresh contract of the public compatibility hook.
+    paintFace(true);
     paintStopwatch();
     paintTimer();
   }
@@ -505,12 +514,37 @@
     } catch (e) {}
   }
 
-  tick();
+  // Presentation only: the daemon owns alarms and timers, and the scheduler
+  // status poll below is deliberately independent of page visibility.
+  var faceInterval = null, timerInterval = null;
+  function syncPresentation() {
+    if (document.hidden) {
+      if (faceInterval !== null) clearInterval(faceInterval);
+      if (timerInterval !== null) clearInterval(timerInterval);
+      faceInterval = timerInterval = null;
+      return;
+    }
+    if (faceInterval !== null) return;
+    tick();
+    faceInterval = setInterval(function () {
+      paintFace(false);
+      if (sw.swRunning) paintStopwatch();
+    }, 500);
+    // Single periodic timer paint path; mutations still paint immediately.
+    timerInterval = setInterval(function () {
+      if (scheduler.timer && scheduler.timer.state === 'running') paintTimer();
+    }, 250);
+  }
+  if (document.hidden) tick();
+  syncPresentation();
   paintLaps();
   consumeAlarmDraft();
   refreshScheduler();
   refreshSource();
-  setInterval(tick, 500);
-  setInterval(paintTimer, 250);
+  document.addEventListener('visibilitychange', function () {
+    var wasStopped = faceInterval === null;
+    syncPresentation();
+    if (wasStopped && !document.hidden) refreshScheduler();
+  });
   setInterval(refreshScheduler, 1000);
 })();
