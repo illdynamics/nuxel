@@ -996,6 +996,17 @@ install -m 0644 /nuxel/services/nuxel-session/systemd/nuxel-wl-fb.service       
 install -d -m 0755 "$STAGE/etc/systemd/system/nuxel-wayland.service.d"
 install -m 0644 /nuxel/services/nuxel-session/systemd/nuxel-wayland.service.d/50-kbase-egl.conf \
     "$STAGE/etc/systemd/system/nuxel-wayland.service.d/50-kbase-egl.conf"
+# PERF18: fail-closed runtime EGL symlink guardian.  Repairs a drifted glvnd
+# link (mesa-libEGL reinstall resets it to the stock llvmpipe backup) before any
+# unvested EGL consumer can silently pick software rendering.  Ordered before the
+# Wayland session; the script never invents a GPU path and fails closed on a
+# corrupt/unpinned kbase library.
+install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-egl-guard.sh \
+    "$STAGE/usr/lib/nuxel/nuxel-egl-guard.sh"
+install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-egl-guard.service \
+    "$STAGE/etc/systemd/system/nuxel-egl-guard.service"
+ln -sf ../nuxel-egl-guard.service \
+    "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-egl-guard.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-wayland.service.d/30-fast-stop.conf \
     "$STAGE/etc/systemd/system/nuxel-wayland.service.d/30-fast-stop.conf"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-wayland.service.d/40-bounded-stop.conf \

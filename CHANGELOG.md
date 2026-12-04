@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-04 — v0.9.38-beta: PERF18 graphics presentation optimization
+
+- **Repaired glvnd symlink drift** (PERF17 finding): `libEGL_mesa.so.0` was
+  silently re-pointed at the stock llvmpipe `.nuxel-bak` by a mesa-libEGL
+  reinstall; restored to the pinned kbase build with a fail-closed runtime
+  guardian (`nuxel-egl-guard`) that repairs recurrence and never fakes a GPU path.
+- **Reconciled `target_fps` source-of-truth**: installed `graphics-profile.json`
+  `target_fps` back to `20` (the measured-safe PWNAGE-96000 target) to match runtime
+  `NUXEL_TARGET_FPS=20`.
+- Added off-device guardian regression tests (repair / no-op / fail-closed /
+  backup-preservation / fps-drift).
+- Hardware zero-copy DMA-BUF scanout remains **BLOCKED** on kernel 4.14.253 (no
+  `/dev/dri`); documented in the PERF18 report with the precise next experiment.
+- Version lockstep to v0.9.38-beta; Nuxel Amp remains independently versioned.
+
 ## 2026-12-04 — v0.9.37-beta: PERF17 graphics acceleration re-audit
 
 - **Read-only graphics audit** (no renderer/kernel/profile mutation) with live evidence.

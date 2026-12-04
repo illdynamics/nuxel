@@ -2,13 +2,13 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.37-beta — PERF17 graphics acceleration re-audit (read-only).** Confirms
-the presentation path is CPU-only into `/dev/fb0` (no `/dev/dri` DRM/KMS node),
-while Phoc and WebKit render on Mali but present via SHM + CPU copy/scale.
-Records (does not repair) a glvnd symlink drift to the stock llvmpipe backup and
-a `target_fps` source-of-truth drift, and ships a ranked PERF18 plan.
-See [`docs/releases/v0.9.37-beta.md`](docs/releases/v0.9.37-beta.md) and
-[`docs/performance/17-graphics-acceleration-audit/FINAL_REPORT.md`](docs/performance/17-graphics-acceleration-audit/FINAL_REPORT.md).
+**v0.9.38-beta — PERF18 graphics presentation optimization.** Repairs the
+glvnd symlink drift to the stock llvmpipe backup with a fail-closed runtime
+guardian (`nuxel-egl-guard`), reconciles `target_fps` back to the measured-safe
+20, and adds off-device regression tests. Hardware zero-copy DMA-BUF scanout
+remains BLOCKED on kernel 4.14.253 (no `/dev/dri`).
+See [`docs/releases/v0.9.38-beta.md`](docs/releases/v0.9.38-beta.md) and
+[`docs/performance/18-graphics-presentation/FINAL_REPORT.md`](docs/performance/18-graphics-presentation/FINAL_REPORT.md).
 
 **v0.9.26-beta** — reconciles the `release/s10plus/gpu` SHA-256 checksums and
 manifest for the current `nuxel-wayland-gpu-wrapper.sh` / `nuxel-session.sh`
