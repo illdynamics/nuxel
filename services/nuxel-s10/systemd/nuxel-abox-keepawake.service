@@ -10,6 +10,8 @@ After=local-fs.target
 
 [Service]
 Type=oneshot
+# Complete pre-rootfs firmware requests before the synchronous parent resume.
+ExecStartPre=/usr/lib/nuxel/nuxel-abox-firmware-pending.py
 ExecStart=/usr/lib/nuxel/nuxel-abox-keepawake.sh
 RemainAfterExit=yes
 

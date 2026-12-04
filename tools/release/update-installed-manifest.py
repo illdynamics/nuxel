@@ -12,7 +12,7 @@ Usage:
       --boot-sha256 ... --boot-bytes ... \
       --inv-gz ... --inv-gz-sha256 ... --inv-gz-bytes ... \
       --inv-sha256 ... --inv-bytes ... --inv-entries N --inv-files N --inv-links N \
-      --device-identity "model=... serial=... kernel=... uptime=..."
+      --device-identity "model=...\nkernel=...\ninstalled_version=..." --boot-partition /dev/DEVICE
 """
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import struct
+import subprocess
 from datetime import datetime, timezone
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -48,6 +49,7 @@ def main(argv=None) -> int:
     ap.add_argument("--inv-files", type=int, required=True)
     ap.add_argument("--inv-links", type=int, required=True)
     ap.add_argument("--device-identity", default="")
+    ap.add_argument("--boot-partition", required=True)
     ap.add_argument("--captured-at", default="")
     args = ap.parse_args(argv)
 
@@ -59,6 +61,8 @@ def main(argv=None) -> int:
         raise SystemExit("captured image sha256 does not match the supplied value")
     if len(image) != args.boot_bytes:
         raise SystemExit("captured image length does not match the supplied value")
+    if len(image) < 2048 or image[:8] != b"ANDROID!" or u32(image, 36) != 2048 or u32(image, 40) != 1:
+        raise SystemExit("unsupported captured BOOT header")
 
     kernel_bytes = u32(image, 8)
     kernel_addr = u32(image, 12)
@@ -84,6 +88,13 @@ def main(argv=None) -> int:
         if "=" in token:
             k, v = token.split("=", 1)
             identity[k.strip()] = v.strip()
+    if "BEYOND2LTE" not in identity.get("model", "") or "EXYNOS9820" not in identity.get("model", ""):
+        raise SystemExit("missing or unexpected measured board identity")
+    if not identity.get("kernel") or identity.get("installed_version") != version:
+        raise SystemExit("measured installed version must match repository VERSION")
+
+    def git(*args):
+        return subprocess.check_output(["git", "-C", ROOT, *args], text=True).strip()
 
     captured_at = args.captured_at or datetime.now(timezone.utc).astimezone().replace(microsecond=0).isoformat()
     inv_name = os.path.basename(args.inv_gz)
@@ -94,17 +105,20 @@ def main(argv=None) -> int:
         "device": {
             "model": "Samsung Galaxy S10+ (SM-G975F)",
             "codename": "beyond2lte",
-            "serial": identity.get("serial", "R58M75KDB2X"),
+            "device_tree_model": identity["model"],
         },
         "source": {
             "captured_from": "BOOT partition %s (live device readback) and the running userspace"
-                             % "/dev/sda14",
+                             % args.boot_partition,
             "captured_at": captured_at,
             "captured_kernel": identity.get("kernel", ""),
-            "repository_head": "the commit named by the annotated %s tag "
-                               "(created by the release workflow from the merged main commit)" % version,
-            "branch": "main",
+            "repository_head": git("rev-parse", "HEAD"),
+            "repository_tree": git("rev-parse", "HEAD^{tree}"),
+            "working_tree_dirty": bool(git("status", "--porcelain", "--untracked-files=no")),
+            "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
             "repository_version": version,
+            "installed_version": identity["installed_version"],
+            "runtime_provenance_note": "Repository identity at capture time; this alone does not prove deployment. Compare the installed userspace inventory against the accepted payload before release.",
         },
         "installed_boot_image": {
             "file": boot_name,
@@ -112,8 +126,8 @@ def main(argv=None) -> int:
             "gz_bytes": args.boot_gz_bytes,
             "bytes": args.boot_bytes,
             "sha256": args.boot_sha256,
-            "content": "the complete live BOOT partition read back from /dev/sda14 on the phone; "
-                       "a complete, flashable boot image",
+            "content": "the complete live BOOT partition read back from %s on the phone; "
+                       "a complete, flashable boot image" % args.boot_partition,
             "note": "captured from the running handset; the full partition and the shipped image "
                     "are the same bytes",
         },
@@ -161,9 +175,9 @@ def main(argv=None) -> int:
                     "installed BOOT image and a hash inventory of the installed userspace files instead.",
         },
         "provenance": {
-            "boot_partition_read": "dd if=/dev/sda14 bs=1M status=none | gzip -9 -n on the device; "
+            "boot_partition_read": "dd if=%s bs=1M status=none | gzip -9 -n on the device; "
                                    "decompressed sha256 %s for the complete %d-byte partition"
-                                   % (args.boot_sha256, args.boot_bytes),
+                                   % (args.boot_partition, args.boot_sha256, args.boot_bytes),
             "trimmed_image_read": "not applicable: the shipped image is the complete BOOT partition",
             "workflow_note": "The CI image builder produces a source rebuild for the current repository; "
                              "the release workflow also publishes the captured installed image and labels "

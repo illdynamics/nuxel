@@ -141,6 +141,8 @@ def main(argv=None) -> int:
     ap.add_argument("--root", default="/")
     ap.add_argument("--restart", default="nuxel-bridge,nuxel-http-bridge,nuxel-soundd,nuxel-clockd")
     ap.add_argument("--no-restart", action="store_true")
+    ap.add_argument("--files-only", action="store_true",
+                    help="Install plan and reload units only; no service activation or legacy cleanup")
     ap.add_argument("--health-timeout", type=float, default=25.0)
     args = ap.parse_args(argv)
 
@@ -193,6 +195,9 @@ def main(argv=None) -> int:
             seen[key] = got
         print("VALIDATED %d file(s), %d target(s)" % (len(plan), len(seen)))
 
+        backup_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(backup_root, 0o700)
+
         # Back up and install.
         for entry in plan:
             source, target, mode = entry["source"], entry["target"], int(entry["mode"])
@@ -222,7 +227,7 @@ def main(argv=None) -> int:
             got = sha256_file(dest)
             if got != entry["sha256"]:
                 raise SystemExit("installed hash mismatch for %s: %s != %s" % (target, got, entry["sha256"]))
-        for target in LEGACY_REMOVE:
+        for target in (() if args.files_only else LEGACY_REMOVE):
             if target in seen:
                 continue
             dest = under_root(root, target)
@@ -244,7 +249,11 @@ def main(argv=None) -> int:
             print("DEPLOY_COMPLETE stamp=%s targets=%d" % (args.stamp, len(changed)))
             return 0
 
-        systemctl("daemon-reload")
+        systemctl("daemon-reload", check=True)
+        if args.files_only:
+            (backup_root / "COMMITTED").write_text(args.stamp + "\n")
+            print("DEPLOY_COMPLETE stamp=%s targets=%d activation=deferred" % (args.stamp, len(changed)))
+            return 0
         # Restart the system bus after policy files change (session.d /
         # system.d); without this a new bus name policy only applies at the
         # next boot (measured with org.nuxel.PhoshAgent).

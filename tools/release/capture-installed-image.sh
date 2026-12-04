@@ -12,33 +12,61 @@
 # It is read-only: it never writes a device partition.
 #
 # Usage:
-#   tools/release/capture-installed-image.sh [root@host]
+#   SSH_KEY=/path/to/key tools/release/capture-installed-image.sh user@host
 #
-# Env: SSH_KEY (default ~/.ssh/wicked_wqn_id_rsa), OUT_DIR (default release/s10plus)
+# Env: SSH_KEY (required), OUT_DIR (default release/s10plus)
 # Exit: 0 ok, 1 capture/verification failure, 2 usage/prerequisite error.
 # =============================================================================
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-HOST="${1:-root@192.168.178.167}"
-KEY="${SSH_KEY:-$HOME/.ssh/wicked_wqn_id_rsa}"
+HOST="${1:?usage: capture-installed-image.sh user@host (set SSH_KEY)}"
+KEY="${SSH_KEY:?set SSH_KEY to the authorized identity file}"
 OUT="${OUT_DIR:-$ROOT/release/s10plus}"
 BOOT_PART="${BOOT_PART:-/dev/sda14}"
 EXPECT_BYTES="${EXPECT_BYTES:-57671680}"
-SSH=(ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$HOST")
+SSH=(ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes "$HOST")
 
 say() { printf '[capture] %s\n' "$*"; }
 die() { printf '[capture][error] %s\n' "$*" >&2; exit 1; }
 
 [ -r "$KEY" ] || die "SSH key not readable: $KEY"
 mkdir -p "$OUT"
+# Do not overwrite any accepted artifact until the complete capture verifies.
+DEST="$OUT"
+OUT="$(mktemp -d "$DEST/.capture.XXXXXX")"
+trap 'rm -rf "$OUT"' EXIT
+[[ "$BOOT_PART" =~ ^/dev/[a-zA-Z0-9]+$ ]] || die "invalid BOOT device path"
+[[ "$EXPECT_BYTES" =~ ^[0-9]+$ ]] || die "invalid expected BOOT size"
 
 say "reading device identity"
-IDENT="$("${SSH[@]}" 'echo model=$(cat /sys/firmware/devicetree/base/model 2>/dev/null | tr -d "\0" || true); echo serial=$(cat /sys/class/android_usb/android0/iSerial 2>/dev/null || getprop ro.serialno 2>/dev/null || echo R58M75KDB2X); echo kernel=$(uname -r); echo uptime=$(cut -d" " -f1 /proc/uptime)')" \
-    || die "cannot reach $HOST"
-printf '%s\n' "$IDENT"
+if ! "${SSH[@]}" 'bash -se' > "$OUT/identity.txt" <<'IDENTITY'
+set -euo pipefail
+model=$(tr -d '\0' < /sys/firmware/devicetree/base/model)
+case "$model" in *BEYOND2LTE*EXYNOS9820*) ;; *) echo "unexpected board" >&2; exit 1;; esac
+printf 'model=%s\nkernel=%s\n' "$model" "$(uname -r)"
+python3 - <<'PY'
+import json
+from pathlib import Path
+bridge = 'v' + json.loads(Path('/etc/nuxel/bridge-version.json').read_text())['host_version'].removeprefix('v')
+installed = Path('/usr/share/nuxel/VERSION').read_text().strip()
+if installed != bridge:
+    raise SystemExit('installed version declarations disagree')
+print('installed_version=' + installed)
+PY
+IDENTITY
+then
+    die "device identity/version verification failed"
+fi
+IDENT="$(cat "$OUT/identity.txt")"
+"${SSH[@]}" "bash -se" <<PARTITION
+set -euo pipefail
+test -b '$BOOT_PART'
+grep -qx 'PARTNAME=boot' '/sys/class/block/${BOOT_PART##*/}/uevent'
+test "\$(blockdev --getsize64 '$BOOT_PART')" = '$EXPECT_BYTES'
+PARTITION
 
 say "capturing $BOOT_PART (read-only) -> $OUT/nuxel-installed-s10plus-boot.img.gz"
-"${SSH[@]}" "dd if=$BOOT_PART bs=1M status=none | gzip -9 -n" > "$OUT/nuxel-installed-s10plus-boot.img.gz"
+"${SSH[@]}" "bash -o pipefail -c 'dd if=$BOOT_PART bs=1M status=none | gzip -9 -n'" > "$OUT/nuxel-installed-s10plus-boot.img.gz"
 GZ_BYTES="$(wc -c < "$OUT/nuxel-installed-s10plus-boot.img.gz" | tr -d ' ')"
 IMG_BYTES="$(gunzip -c "$OUT/nuxel-installed-s10plus-boot.img.gz" | wc -c | tr -d ' ')"
 [ "$IMG_BYTES" = "$EXPECT_BYTES" ] || die "decompressed boot capture is $IMG_BYTES bytes, expected $EXPECT_BYTES"
@@ -48,29 +76,40 @@ say "boot partition: $IMG_BYTES bytes sha256 $IMG_SHA"
 say "gzip stream   : $GZ_BYTES bytes sha256 $GZ_SHA"
 
 say "capturing installed userspace inventory"
-INV_TMP="$(mktemp)"
+INV_TMP="$OUT/inventory.txt"
 "${SSH[@]}" 'bash -s' > "$INV_TMP" <<'REMOTE'
-set -uo pipefail
+set -euo pipefail
 roots="/usr/lib/nuxel /usr/libexec/nuxel /usr/bin /usr/local/bin /usr/share/nuxel \
-       /opt/nuxel-penguru /opt/nuxel-llama /usr/share/nuxel-penguru /usr/share/applications /etc/nuxel /etc/systemd/system /etc/dbus-1 /etc/polkit-1"
+       /opt/nuxel-penguru /opt/nuxel-llama /usr/share/nuxel-penguru /usr/share/applications \
+       /etc/nuxel/bridge-version.json /etc/nuxel/app-registry /etc/nuxel/browser/firefox.json \
+       /etc/nuxel/camera/camera.json /etc/nuxel/display/screen-timeout.json \
+       /etc/nuxel/firewall/policy.json /etc/nuxel/firewall/policy.schema.json \
+       /etc/nuxel/portals.conf /etc/nuxel/remote-desktop/vnc/wayvnc.conf.example \
+       /etc/systemd/system /etc/dbus-1 /etc/polkit-1 /etc/nftables \
+       /etc/pam.d/wayvnc /etc/pam.d/xrdp-sesman /etc/profile.d/nuxel-banner.sh \
+       /etc/sysctl.d/90-nuxel-tether.conf /etc/xdg-desktop-portal/portals.conf /etc/xrdp \
+       /usr/lib/systemd /usr/lib/udev/rules.d/90-nuxel-nfc.rules /usr/local/libexec/nuxel \
+       /usr/share/dbus-1/services /usr/share/doc/nuxel /usr/share/xdg-desktop-portal/portals"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 # regular files: content hash + size
 for r in $roots; do
-  [ -d "$r" ] || continue
-  find "$r" -type f -print0 2>/dev/null | sort -z | while IFS= read -r -d '' f; do
-    printf 'F %s %s %s\n' "$(sha256sum "$f" | cut -d' ' -f1)" "$(stat -c %s "$f")" "$f"
+  [ -e "$r" ] || continue
+  find "$r" -type f -print0 | sort -z | while IFS= read -r -d '' f; do
+    hash=$(sha256sum < "$f" | cut -d' ' -f1)  # stdin: no filename-escape of backslash/newline paths
+    size=$(stat -c %s "$f")
+    printf 'F %s %s %s\n' "$hash" "$size" "$f"
   done
 done > "$tmp/files"
 # symlinks: hash of the resolved target's bytes (or of the link text if broken)
 for r in $roots; do
   [ -d "$r" ] || continue
-  find "$r" -type l -print0 2>/dev/null | sort -z | while IFS= read -r -d '' f; do
-    tgt="$(readlink -f "$f" 2>/dev/null || true)"
-    if [ -n "$tgt" ] && [ -f "$tgt" ]; then
-      h="$(sha256sum "$tgt" | cut -d' ' -f1)"
+  find "$r" -type l -print0 | sort -z | while IFS= read -r -d '' f; do
+    if [ -f "$f" ]; then
+      h="$(sha256sum < "$f" | cut -d' ' -f1)"  # stdin: no filename-escape of backslash/newline paths
     else
-      h="$(printf '%s' "$(readlink "$f")" | sha256sum | cut -d' ' -f1)"
+      target=$(readlink "$f")
+      h="$(printf '%s' "$target" | sha256sum | cut -d' ' -f1)"
     fi
     printf 'L %s %s\n' "$h" "$f"
   done
@@ -98,8 +137,12 @@ python3 "$ROOT/tools/release/update-installed-manifest.py" \
   --inv-gz-sha256 "$INV_GZ_SHA" --inv-gz-bytes "$INV_GZ_BYTES" \
   --inv-sha256 "$INV_SHA" --inv-bytes "$INV_BYTES" \
   --inv-entries "$INV_ENTRIES" --inv-files "$INV_FILES" --inv-links "$INV_LINKS" \
-  --device-identity "$IDENT"
+  --device-identity "$IDENT" --boot-partition "$BOOT_PART"
 
 say "verifying the capture fail-closed"
-python3 "$ROOT/tools/release/verify-installed-image.py" --json >/dev/null
-say "CAPTURE_OK $OUT"
+python3 "$ROOT/tools/release/verify-installed-image.py" --asset-dir "$OUT" --json >/dev/null
+# Publish manifest last; an interrupted publish is rejected by checksum checks.
+for asset in nuxel-installed-s10plus-boot.img.gz nuxel-installed-s10plus-userspace-files.txt.gz INSTALLED-IMAGES.json; do
+    mv "$OUT/$asset" "$DEST/$asset"
+done
+say "CAPTURE_OK $DEST"

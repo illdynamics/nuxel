@@ -24,10 +24,13 @@ from __future__ import annotations
 import argparse
 import gzip
 import hashlib
+import importlib.util
 import json
 import os
+import re
 import struct
 import sys
+import tarfile
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 DEFAULT_DIR = os.path.join(ROOT, "release", "s10plus")
@@ -43,11 +46,81 @@ def fail(msg: str) -> int:
     return 1
 
 
+def verify_inventory(asset_dir, rec):
+    """Validate both compressed bytes and every inventory record, fail closed."""
+    name = rec.get("file", "")
+    if not name or os.path.basename(name) != name:
+        raise ValueError("invalid inventory filename")
+    with open(os.path.join(asset_dir, name), "rb") as stream:
+        compressed = stream.read()
+    data = gzip.decompress(compressed)
+    for label, actual in (("gz_sha256", sha256(compressed)),
+                          ("gz_bytes", len(compressed)),
+                          ("sha256", sha256(data)), ("bytes", len(data))):
+        if actual != rec.get(label):
+            raise ValueError("inventory " + label + " mismatch")
+    lines = data.decode("utf-8").splitlines()
+    paths, counts = {}, {"files": 0, "symlinks": 0}
+    for line in lines:
+        match = re.fullmatch(r"F ([0-9a-f]{64}) ([0-9]+) (/[^\r\n]+)|L ([0-9a-f]{64}) (/[^\r\n]+)", line)
+        if not match:
+            raise ValueError("malformed inventory record")
+        path = match[3] or match[5]
+        if path in paths or os.path.normpath(path) != path:
+            raise ValueError("duplicate or noncanonical inventory path")
+        paths[path] = (match[1], int(match[2])) if match[3] else (match[4], None)
+        counts["files" if match[3] else "symlinks"] += 1
+    if not lines or len(lines) != rec.get("lines") or counts != rec.get("entries"):
+        raise ValueError("inventory entry counts mismatch")
+    return paths
+
+
+def verify_runtime_payload(payload, inventory, version):
+    """Compare checkout bytes -> CI payload -> installed inventory by target.
+
+    Content equality survives a merge commit and gzip/tar metadata differences.
+    This covers the canonical live payload, not the whole rebuilt rootfs.
+    """
+    spec = importlib.util.spec_from_file_location("nuxel_deploy_mapping",
+            os.path.join(ROOT, "scripts", "nuxel-deploy-live.py"))
+    deploy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(deploy)
+    with tarfile.open(payload, "r:gz") as archive:
+        manifest = json.load(archive.extractfile("manifest.json"))
+        if manifest.get("version") != version or not manifest.get("files"):
+            raise ValueError("invalid runtime payload version/files")
+        seen = set()
+        for entry in manifest["files"]:
+            source = entry["source"]
+            if source.startswith("/") or ".." in source.split("/") or source in seen:
+                raise ValueError("unsafe/duplicate runtime source")
+            seen.add(source)
+            member = archive.getmember("files/" + source)
+            if not member.isfile():
+                raise ValueError("runtime member is not a regular file")
+            data = archive.extractfile(member).read()
+            actual = (sha256(data), len(data))
+            if actual != (entry["sha256"], entry["bytes"]):
+                raise ValueError("runtime payload checksum mismatch: " + source)
+            with open(os.path.join(ROOT, source), "rb") as stream:
+                if stream.read() != data:
+                    raise ValueError("runtime payload differs from checkout: " + source)
+            targets = deploy.targets_for(source)
+            if not targets:
+                raise ValueError("runtime source has no installation mapping: " + source)
+            for target, _mode in targets:
+                if inventory.get(target) != actual:
+                    raise ValueError("installed runtime differs or is absent: " + target)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="verify-installed-image.py")
     ap.add_argument("--asset-dir", default=DEFAULT_DIR)
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--expected-version", default=None,
+                    help="defaults to this checkout's VERSION; historical audits must specify their version")
+    ap.add_argument("--runtime-payload", help="verify CI payload against checkout and captured installed inventory")
     args = ap.parse_args(argv)
 
     manifest_path = os.path.join(args.asset_dir, "INSTALLED-IMAGES.json")
@@ -60,9 +133,28 @@ def main(argv=None) -> int:
         print("cannot read manifest: %s" % exc, file=sys.stderr)
         return 2
 
+    expected = args.expected_version
+    if expected is None:
+        with open(os.path.join(ROOT, "VERSION"), encoding="utf-8") as stream:
+            expected = stream.read().strip()
+    expected = expected if expected.startswith("v") else "v" + expected
+    if (manifest.get("source", {}).get("repository_version") != expected or
+            manifest.get("ci_built_image", {}).get("release") != expected or
+            manifest.get("ci_built_image", {}).get("asset") != "nuxel-%s-s10plus.tar.gz" % expected):
+        return fail("capture/rebuilt-image version differs from " + expected)
+    source = manifest.get("source", {})
+    if (args.expected_version is None or "installed_version" in source) and source.get("installed_version") != expected:
+        return fail("measured installed version is missing or differs from " + expected)
+    try:
+        inventory = verify_inventory(args.asset_dir, manifest.get("installed_userspace_manifest") or {})
+        if args.runtime_payload:
+            verify_runtime_payload(args.runtime_payload, inventory, expected)
+    except (OSError, EOFError, ValueError, KeyError, tarfile.TarError) as exc:
+        return fail("userspace inventory: " + str(exc))
+
     rec = manifest.get("installed_boot_image") or {}
     name = rec.get("file")
-    if not name:
+    if not name or os.path.basename(name) != name:
         return fail("manifest has no installed_boot_image.file")
     path = os.path.join(args.asset_dir, name)
     if not os.path.isfile(path):
@@ -84,6 +176,7 @@ def main(argv=None) -> int:
         return bool(ok)
 
     ok = True
+    ok &= check("userspace inventory integrity and release version", True, expected)
     ok &= check("decompressed SHA-256 matches the manifest",
                 sha256(image) == rec.get("sha256"),
                 "%s" % sha256(image))
@@ -91,6 +184,7 @@ def main(argv=None) -> int:
                 len(image) == rec.get("bytes"), "%d bytes" % len(image))
     ok &= check("gzip file SHA-256 matches the manifest",
                 sha256(gz) == rec.get("gz_sha256"), sha256(gz))
+    ok &= check("gzip byte count matches the manifest", len(gz) == rec.get("gz_bytes"))
 
     if len(image) < 2048:
         return fail("image is shorter than one page")
@@ -102,6 +196,8 @@ def main(argv=None) -> int:
     ok &= check("page size is 2048", page_size == 2048, str(page_size))
     ok &= check("header version is 1 (S-Boot v1 container)", header_version == 1, str(header_version))
     ok &= check("header size is 1648", header_size == 1648, str(header_size))
+    if page_size != 2048 or header_version != 1 or header_size != 1648:
+        return fail("unsupported boot header layout")
     ok &= check("kernel size matches the manifest", kernel_bytes == hdr.get("kernel_bytes"),
                 "%d vs %s" % (kernel_bytes, hdr.get("kernel_bytes")))
     ok &= check("ramdisk size matches the manifest", ramdisk_bytes == hdr.get("ramdisk_bytes"),
@@ -124,14 +220,14 @@ def main(argv=None) -> int:
     ok &= check("ramdisk SHA-256 matches the manifest",
                 sha256(ramdisk) == payloads.get("ramdisk_sha256"), sha256(ramdisk))
     ok &= check("declared image end fits the released bytes",
-                payloads.get("declared_image_end", 0) <= len(image), str(len(image)))
+                payloads.get("declared_image_end") == ramdisk_off + ramdisk_bytes
+                and ramdisk_off + ramdisk_bytes <= len(image), str(len(image)))
 
-    # The full-partition capture consists of these exact bytes followed only by
-    # stale bytes from older candidates.  Record the relationship explicitly.
+    # A full-partition claim requires equality, including any trailing bytes.
     part = manifest.get("installed_boot_partition") or {}
-    ok &= check("full BOOT partition is at least this image",
-                part.get("bytes", 0) >= len(image),
-                "%s >= %d" % (part.get("bytes"), len(image)))
+    ok &= check("full BOOT partition equals the shipped image",
+                part.get("bytes") == len(image) and part.get("sha256") == sha256(image)
+                and part.get("captured") is True and part.get("shipped") is True)
 
     if args.json or not args.quiet:
         print(json.dumps({
@@ -149,7 +245,7 @@ def main(argv=None) -> int:
     if not ok:
         print("installed-image: FAIL", file=sys.stderr)
         return 1
-    print("installed-image: PASS — release asset is the exact image installed on the phone")
+    print("installed-image: PASS — BOOT and userspace inventory match recorded capture; live provenance requires device verification")
     return 0
 
 

@@ -363,6 +363,9 @@ jobs:
           payload="$PWD/build/out/s10plus/nuxel-${{ needs.prepare.outputs.tag }}-live-userspace.tar.gz"
           python3 tools/s10plus/a43/package-live.py "$payload"
           python3 tools/s10plus/a43/verify-live.py "$payload"
+          # PERF-16: source, CI payload and installed userspace must agree.
+          # A merge SHA may differ; compare production bytes, not commit names.
+          python3 tools/release/verify-installed-image.py --runtime-payload "$payload" --json
           python3 tools/s10plus/a43/test-a43-source.py
 
       - name: Run current S10+ userspace regression tests

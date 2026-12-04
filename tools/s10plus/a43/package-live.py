@@ -149,7 +149,15 @@ items.update({
     # A88: the ABOX post-boot firmware reload must restart the Flatpak Pulse
     # relay it stops (PartOf=nuxel-audio-session.service), otherwise Flatpak
     # apps lose the microphone/Pulse socket after every boot.
+    'VERSION',
+    'services/nuxel-s10/bin/nuxel-abox-keepawake.sh',
+    'services/nuxel-s10/bin/nuxel-abox-firmware-pending.py',
+    'services/nuxel-s10/systemd/nuxel-abox-keepawake.service',
     'services/nuxel-s10/bin/nuxel-abox-firmware-reload-boot.sh',
+    'services/nuxel-s10/bin/nuxel-abox-firmware-reload.sh',
+    'services/nuxel-s10/systemd/nuxel-abox-firmware-reload.service',
+    'services/nuxel-s10/systemd/nuxel-abox-firmware-reload.timer',
+    'services/nuxel-s10/systemd/nuxel-abox-firmware-reload.service.d/10-boot-priority.conf',
     'services/nuxel-remote-desktop/config/launcher.html',
     'services/nuxel-remote-desktop/systemd/nuxel-remote-vnc.service',
     'services/nuxel-remote-desktop/systemd/nuxel-remote-vnc-loopback.service',

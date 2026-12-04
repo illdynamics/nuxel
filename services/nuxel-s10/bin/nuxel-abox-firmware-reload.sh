@@ -14,13 +14,27 @@
 # is not set, that resume is a cold-boot path and re-downloads the four core
 # blobs.  This is the same resume path a normal device PM transition would use;
 # it does not write mixer/register values and does not touch firmware partitions.
-set -euo pipefail
+#
+# 2026-11-30 MEASURED FIX: `echo auto > power/control` used to be SILENTLY
+# REJECTED (control stayed "on") because (a) this ABOX is a wakeup source
+# (power/wakeup=enabled) and is therefore NEVER runtime-idle, and (b) the
+# nuxel-abox-keepawake children (18c51500.abox-rdma, 18d2e000.abox-effect) were
+# pinned "on", which also blocks the parent.  Result: the suspend never
+# happened, calliope_version never reached MUB0, and BOTH media sound and
+# in-call VoLTE audio were dead with `Invalid calliope state: 0`.  The cycle
+# now disables the ABOX wakeup source, puts the pin-only children to "auto"
+# for the duration of the cycle, verifies the device actually SUSPENDED, and
+# restores the children ("on") and the wakeup flag afterwards.
+set -uo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 ABOX=/sys/devices/platform/18c50000.abox
 CONTROL="${ABOX}/power/control"
 STATUS="${ABOX}/power/runtime_status"
 VERSION="${ABOX}/calliope_version"
+WAKEUP="${ABOX}/power/wakeup"
+# Children that only pin the parent (no data path): their "on" keeps ABOX active.
+PIN_CHILDREN=(18c51500.abox-rdma 18d2e000.abox-effect)
 FW_NAMES=(
     calliope_sram.bin
     calliope_sram_2.bin
@@ -41,10 +55,12 @@ wait_for_status() {  # wait_for_status <desired> <tenths>
     return 1
 }
 
+calliope_ready() { timeout 2 grep -aq 'MUB0' "$VERSION" 2>/dev/null; }
+
 [ -d "$ABOX" ] || { log "ABOX sysfs node absent: $ABOX"; exit 1; }
 [ -w "$CONTROL" ] || { log "ABOX power/control not writable"; exit 1; }
 
-if timeout 2 grep -aq 'MUB0' "$VERSION" 2>/dev/null; then
+if calliope_ready; then
     log "Calliope core firmware already loaded"
     exit 0
 fi
@@ -60,14 +76,38 @@ done
 
 orig="$(cat "$CONTROL" 2>/dev/null || true)"
 [ -n "$orig" ] || orig=on
-log "forcing ABOX runtime suspend/resume to reload core firmware (control was '$orig')"
+orig_wakeup="$(cat "$WAKEUP" 2>/dev/null || true)"
 
-echo auto > "$CONTROL"
+restore_children() {
+    local d p
+    for d in "${PIN_CHILDREN[@]}"; do
+        p="/sys/bus/platform/devices/$d/power/control"
+        [ -w "$p" ] && printf 'on\n' > "$p" 2>/dev/null || true
+    done
+}
+restore_wakeup() {
+    [ -n "${orig_wakeup:-}" ] && [ -w "$WAKEUP" ] && \
+        printf '%s\n' "$orig_wakeup" > "$WAKEUP" 2>/dev/null || true
+}
+
+log "forcing ABOX runtime suspend/resume to reload core firmware (control was '$orig', wakeup was '${orig_wakeup:-?}')"
+
+# A wakeup-enabled device is never runtime-idle, and a pinned child keeps the
+# parent active: clear both so the automatic runtime-suspend policy can act.
+[ -w "$WAKEUP" ] && printf 'disabled\n' > "$WAKEUP" 2>/dev/null || true
+for d in "${PIN_CHILDREN[@]}"; do
+    p="/sys/bus/platform/devices/$d/power/control"
+    [ -w "$p" ] && printf 'auto\n' > "$p" 2>/dev/null || true
+done
+
+printf 'auto\n' > "$CONTROL" 2>/dev/null || true
 if wait_for_status suspended 150; then
     log "ABOX runtime-suspended; resuming to reload core firmware"
 else
     log "ABOX did not runtime-suspend within 15s (status=$(cat "$STATUS" 2>/dev/null || true))"
     printf '%s\n' "$orig" > "$CONTROL" || true
+    restore_children
+    restore_wakeup
     exit 1
 fi
 
@@ -86,12 +126,15 @@ wait_for_status active 50 || \
 if [ "$orig" != on ]; then
     printf '%s\n' "$orig" > "$CONTROL" || true
 fi
+# Re-pin the ABOX-RDMA/effect blocks (on) and restore the wakeup source.
+restore_children
+restore_wakeup
 
 # Firmware download + BOOT_DONE IPC are asynchronous after resume, but on this
 # hardware they complete in well under a second once the ABOX resumes.  Give it
 # a short settle time, then probe without ever blocking boot forever.
 sleep 3
-if timeout 3 grep -aq 'MUB0' "$VERSION" 2>/dev/null; then
+if calliope_ready; then
     log "Calliope core firmware loaded after PM cycle"
 else
     log "PM cycle complete; calliope readiness not yet confirmed (audio route/test-audio will validate)"

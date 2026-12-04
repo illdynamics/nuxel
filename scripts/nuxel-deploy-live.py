@@ -46,6 +46,8 @@ def sha256_file(path: Path) -> str:
 
 def targets_for(source: str):
     """Return [(absolute target, mode)] for a payload source path."""
+    if source == "VERSION":
+        return [("/usr/share/nuxel/VERSION", 0o644)]
     if source == "services/nuxel-bridge/src/mic_provider.py":
         return [("/usr/lib/nuxel/nuxel-bridge/mic_provider.py", 0o644)]
     if source.startswith("pwa/"):
@@ -285,6 +287,12 @@ def targets_for(source: str):
         return [("/usr/share/applications/" + os.path.basename(source), 0o644)]
     if source == "services/nuxel-s10/bin/nuxel-flatpak-firefox":
         return [("/usr/lib/nuxel/nuxel-flatpak-firefox", 0o755)]
+    if source == "services/nuxel-s10/bin/nuxel-abox-firmware-pending.py":
+        return [("/usr/lib/nuxel/nuxel-abox-firmware-pending.py", 0o755)]
+    if source == "services/nuxel-s10/bin/nuxel-abox-keepawake.sh":
+        return [("/usr/lib/nuxel/nuxel-abox-keepawake.sh", 0o755)]
+    if source == "services/nuxel-s10/bin/nuxel-abox-firmware-reload.sh":
+        return [("/usr/lib/nuxel/nuxel-abox-firmware-reload.sh", 0o755)]
     if source == "services/nuxel-s10/bin/nuxel-abox-firmware-reload-boot.sh":
         return [("/usr/lib/nuxel/nuxel-abox-firmware-reload-boot.sh", 0o755)]
     if source == "services/nuxel-s10/bin/nuxel-audio-perms.sh":
@@ -510,8 +518,15 @@ def main(argv=None) -> int:
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--no-restart", action="store_true")
+    ap.add_argument("--only-source", action="append", default=[],
+                    help="Deploy only this exact payload source (repeatable); requires --no-restart")
     ap.add_argument("--restart", default="nuxel-bridge,nuxel-http-bridge,nuxel-soundd,nuxel-clockd")
     args = ap.parse_args(argv)
+    if args.apply and args.dry_run:
+        ap.error("--apply and --dry-run are mutually exclusive")
+
+    if args.only_source and not args.no_restart:
+        ap.error("--only-source requires --no-restart; activate scoped changes separately")
 
     if not args.payload:
         version = (ROOT / "VERSION").read_text().strip()
@@ -523,19 +538,30 @@ def main(argv=None) -> int:
         subprocess.run([sys.executable, str(VERIFY_TOOL), str(payload)], check=True)
 
     manifest, plan = load_payload(payload)
+    if args.only_source:
+        selected = set(args.only_source)
+        missing = selected - {item["source"] for item in plan}
+        if missing:
+            ap.error("unmapped payload source: " + ", ".join(sorted(missing)))
+        plan = [item for item in plan if item["source"] in selected]
     print("PAYLOAD %s" % payload)
     print("VERSION %s  files=%d  targets=%d" % (manifest["version"], len(manifest["files"]), len(plan)))
     for item in plan:
         print("  %-64s -> %s (%04o)" % (item["source"], item["target"], item["mode"]))
 
-    permission_gid = permission_store_gid(args, args.host)
+    permission_gid = (permission_store_gid(args, args.host)
+                      if not args.only_source or any(
+                          p["target"].startswith("/usr/share/nuxel/permissions/") for p in plan)
+                      else None)
     print("PERMISSION_STORE_GID %s" % (permission_gid if permission_gid is not None else "unresolved"))
-    ensure_permd_state_acl(args, args.host)
     staged = stage(payload, manifest, plan, permission_gid)
     print("STAGED %s (%d bytes, sha256 %s)" % (staged, staged.stat().st_size, sha256_file(staged)))
     if not args.apply:
         print("DRY_RUN complete; pass --apply to deploy to %s@%s" % (args.user, args.host))
         return 0
+
+    if not args.only_source:
+        ensure_permd_state_acl(args, args.host)
 
     stamp = subprocess.run(["date", "-u", "+%Y%m%dT%H%M%SZ"], capture_output=True, text=True, check=True).stdout.strip()
     remote_path = "/tmp/nuxel-live-%s.tar.gz" % manifest["version"].lstrip("v")
@@ -545,6 +571,8 @@ def main(argv=None) -> int:
     print("UPLOAD payload (%d bytes) -> %s" % (staged.stat().st_size, remote_path))
     remote(args, args.host, "cat > %s" % remote_path, staged.read_bytes())
     flags = " --no-restart" if args.no_restart else " --restart %s" % shlex.quote(args.restart)
+    if args.only_source:
+        flags += " --files-only"
     cmd = "sudo -n python3 %s --payload %s --stamp %s%s" % (
         installer_path, remote_path, shlex.quote(stamp), flags)
     print("RUN", cmd)
@@ -552,6 +580,10 @@ def main(argv=None) -> int:
     if result.returncode != 0:
         print("DEPLOY FAILED rc=%d" % result.returncode, file=sys.stderr)
         return result.returncode
+
+    if args.only_source:
+        print("SCOPED_DEPLOY_COMPLETE: installed hashes verified; activation deferred")
+        return 0
 
     check = (
         'set -eu; '
