@@ -47,14 +47,14 @@
   </screenshots>
 
   <releases>
-    <release version="0.9.22-beta" date="2026-12-04">
-      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.22-beta</url>
+        <release version="0.9.23-beta" date="2026-12-04">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.23-beta</url>
       <description>
-        <p>Nuxel Home v0.9.22-beta — remove redundant Clock presentation polling (PERF-12).</p>
+        <p>Nuxel Home v0.9.23-beta — on-demand runtime performance diagnostics (PERF-13).</p>
         <ul>
-          <li>Clock face/world clocks skip duplicate same-second renders; timer UI drops its duplicate periodic paint path; presentation pauses when hidden and resumes once</li>
-          <li>Clock script URL and cache advance to p84000-perf12 / nuxel-clock-v2-p84000-perf12; worker activation evicts only obsolete Clock caches</li>
-          <li>Clock PWA added to the live-deploy payload (previously installed only by the full image)</li>
+          <li>New opt-in nuxel-perf-sample diagnostic utility: bounded, JSON-only CPU/memory/network/disk sampling with optional systemd and thermal probes</li>
+          <li>No production path changed; no daemon, timer or service added; zero idle overhead by design</li>
+          <li>Regression tests (tests/perf13) plus PERF02–PERF08 suites green; service-graph verifier baseline failures unchanged</li>
         </ul>
       </description>
     </release>

@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-04 — v0.9.23-beta: PERF-13 on-demand performance diagnostics
+
+- **PERF-13:** add opt-in `tools/diagnostics/nuxel-perf-sample.py` (installed as
+  `/usr/local/bin/nuxel-perf-sample`) — a bounded, JSON-only sampler of aggregate
+  CPU, per-process CPU (one-core normalized, PID+start-ticks identity), memory,
+  per-interface network byte/packet/error/drop deltas, per-device disk counters,
+  and optional `--systemd`/`--thermal` probes. Standard-library-only Python 3,
+  no daemon/timer/service/socket/listener/tracing/root requirement or persistent
+  state; sleep budget capped at 300 s; missing/counter-reset values reported
+  `null`, never fabricated zeros. No kernel/boot/modem/governor/FPS/power-policy/
+  lockscreen/audio/network/systemd production path changed.
+- **Regression:** add `tests/perf13/test_perf_sample.py` (9 cases) covering CPU
+  guest-tick exclusion, missing-vs-zero memory, process-name parsing, PID reuse/
+  counter-reset, network/disk mapping, fixture snapshot and CLI bound rejection.
+  PERF02/03/04/06/07/08 suites all remain green; service-graph verifier failures
+  are the unchanged pre-existing baseline (live-console single-owner guards and
+  VM-only dev paths).
+- **Live validation:** deployed script SHA-256
+  `617b45794fa897d46e74179118c93b3e7f5afa608d9ec2ea1653d3e21eb17fda` (byte-
+  identical), `-rwxr-xr-x root root`; both prescribed smoke invocations exit 0
+  with valid JSON; collector max RSS ≈1.6 MiB, no residual process; systemd
+  `running` with empty `--failed` before/after; internet HTTP 200 (Wi-Fi +
+  mobile data); phoc/WebKit/PWA host healthy. 80 s memory watch shows no leak.
+  Documented (not fixed) boot critical-path bottleneck: `nuxel-abox-keepawake.
+  service` ≈54 s. See `docs/releases/v0.9.23-beta.md` and
+  `docs/performance/13-performance-diagnostic-tooling/FINAL_REPORT.md`.
+- Whole-repo version lockstep `0.9.22-beta -> 0.9.23-beta`.
+
 ## 2026-12-04 — v0.9.22-beta: PERF-12 Clock presentation polling
 
 - **PERF-12:** the Clock PWA no longer renders the face/world clocks twice per
