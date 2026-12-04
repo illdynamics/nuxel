@@ -764,6 +764,10 @@ elif [ "$GPU_REQUIRED" = 1 ]; then
 else
   echo "WARNING: kbase GPU userspace absent at $KBASE_GPU; image will use software GL" >&2
 fi
+# PERF15: native on-demand monitor, no service or boot dependency.
+install -Dm0755 /nuxel/apps/nuxel-performance-center/nuxel-performance-center "$STAGE/usr/bin/nuxel-performance-center"
+install -Dm0644 /nuxel/shell/config/org.nuxel.PerformanceCenter.desktop "$STAGE/usr/share/applications/org.nuxel.PerformanceCenter.desktop"
+install -Dm0644 /nuxel/assets/app-icons/128/nuxel-performance-center-appicon.png "$STAGE/usr/share/icons/hicolor/128x128/apps/org.nuxel.PerformanceCenter.png"
 # Desktop entries for the installed native applications.  pwa/nuxel-common/
 # app-registry.json names these files, so a launcher entry can never point at a
 # desktop file that the image does not ship.

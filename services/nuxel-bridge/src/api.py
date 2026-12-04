@@ -1508,6 +1508,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "org.gnome.Loupe": ["/usr/bin/loupe"],
         "org.gnome.Papers": ["/usr/bin/papers"],
         "org.gnome.SystemMonitor": ["/usr/bin/gnome-system-monitor"],
+        "org.nuxel.PerformanceCenter": ["/usr/bin/nuxel-performance-center"],
         # PWNAGE-45000 native Software center (GTK3 + PackageKit/polkit).
         "org.gnome.Software": ["/usr/lib/nuxel/nuxel-software"],
         # v0.7.7-beta: the only native Doom path is Chocolate Doom.  Nuxel
@@ -1547,6 +1548,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "org.signal.Signal", "com.stremio.Stremio",
         "org.gnome.FileRoller", "org.gnome.Loupe",
         "org.gnome.Papers", "org.gnome.SystemMonitor",
+        "org.nuxel.PerformanceCenter",
         "org.gnome.Software",
         "org.nuxel.Doom.Chocolate",
     }
