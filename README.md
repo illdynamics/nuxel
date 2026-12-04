@@ -2,18 +2,19 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.18-beta** — PERF-08 removes redundant touch/scroll/drag layout work in
-the Home launcher: a duplicate grid scroll guard, a duplicated drag-bounds read,
-and scroll-indicator style/visibility rewrites are eliminated without changing
-behavior; the dual pointer/touch fallback, thresholds and lock decisions are
-unchanged. The launcher service-worker cache epoch advances to
-`v0917-perf08-touch01`. Also ships the canonical Phone master icon
-(`assets/app-icons/nuxel-phone-appicon.png`) and a configurable
-lock-after-screen-off delay (5 s secure default). No kernel/firmware/modem/
-governor/FPS/power-policy change. The software compositor/capture/scanout path
-remains the dominant hot-path cost, deferred to a dedicated renderer mission. See
-[`docs/performance/08-touch-cpu-spike/FINAL_REPORT.md`](docs/performance/08-touch-cpu-spike/FINAL_REPORT.md)
-and [`docs/releases/v0.9.18-beta.md`](docs/releases/v0.9.18-beta.md).
+**v0.9.22-beta** — PERF-12 removes redundant presentation polling in the Clock
+PWA: the face and world clocks skip duplicate same-second renders (retaining the
+500 ms check), the timer UI drops its duplicate periodic paint path (single
+250 ms paint while running, immediate paint on state application), and both
+presentation intervals pause when the page is hidden and are recreated exactly
+once on restore. The one-second scheduler status poll, alarm/timer/snooze/audio
+ownership (`nuxel-clockd`), RTC and daemon behavior are unchanged. Clock script
+URL/cache advance to `p84000-perf12` / `nuxel-clock-v2-p84000-perf12`, and worker
+activation now evicts only obsolete `nuxel-clock-*` caches. The Clock PWA is also
+added to the live-deploy payload (previously image-only). No
+kernel/firmware/modem/governor/FPS/power-policy/systemd change. See
+[`docs/releases/v0.9.22-beta.md`](docs/releases/v0.9.22-beta.md). Prior release
+[`docs/releases/v0.9.18-beta.md`](docs/releases/v0.9.18-beta.md) (PERF-08).
 
 **v0.9.5-beta** — SMS final acceptance. Messages shows every stored logical SMS
 (conversations, per-thread history, All messages), with add-only SIM import/sync
