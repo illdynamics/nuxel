@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-04 — v0.9.24-beta: PERF-14 documentation & regression acceptance
+
+- **PERF-14:** add `tests/perf14/run.py` (explicitly selected 21-job offline
+  fixture gate) and `tests/perf14/test_runner.py` (5 harness contract tests),
+  plus `docs/performance/14-docs-regression-tests/` (README, physical
+  DEVICE-ACCEPTANCE worksheet, FINAL_REPORT). Documentation and host-only test
+  infrastructure only — no runtime code, service, daemon, timer, boot dependency,
+  firmware, kernel, radio or lock-policy change, and zero runtime overhead.
+- **Fixtures:** modernize two stale host test fixtures so their assertions match
+  the current (already merged) product contract without weakening the invariant:
+  `pwa/nuxel-home/tests/test-qs-wifi-state.js` (QuickSettings `document.querySelector`/
+  `nuxelPerfDiag` sandbox, static Wi-Fi label, class-based StatusBar mock) and
+  `tests/pwnage110002/test_hotspot_dhcp_and_boot.py` (hotspot tri-state via
+  `dataset.hotspot` + generic `data-enabled` QS color + top status-bar `data-sharing`
+  glyph). Both failed identically on the baseline, confirming pre-existing stale
+  expectations rather than regressions.
+- **Release:** whole-repo version lockstep `0.9.23-beta -> 0.9.24-beta`.
+
 ## 2026-12-04 — v0.9.23-beta: PERF-13 on-demand performance diagnostics
 
 - **PERF-13:** add opt-in `tools/diagnostics/nuxel-perf-sample.py` (installed as
