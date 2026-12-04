@@ -30,8 +30,8 @@ find "$WORK/nuxel-amp-$VERSION" -name '__pycache__' -type d -prune -exec rm -rf 
 tar czf "$WORK/nuxel-amp-$VERSION.tar.gz" -C "$WORK" "nuxel-amp-$VERSION"
 SHA=$(sha256sum "$WORK/nuxel-amp-$VERSION.tar.gz" | cut -d' ' -f1)
 mkdir -p "$WORK/icons"
-if [ -f "$ROOT/assets/nuxel-amp-appicon.png" ]; then
-  cp "$ROOT/assets/nuxel-amp-appicon.png" "$WORK/icons/org.nuxel.Amp.png"
+if [ -f "$ROOT/assets/nuxel-amp-applogo.png" ]; then
+  cp "$ROOT/assets/nuxel-amp-applogo.png" "$WORK/icons/org.nuxel.Amp.png"
 else
   cp "$APPS/assets/mascot.png" "$WORK/icons/org.nuxel.Amp.png"
 fi

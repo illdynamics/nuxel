@@ -46,7 +46,7 @@ install -m 644 org.nuxel.Amp.desktop %{buildroot}%{_datadir}/applications/
 install -d %{buildroot}%{_datadir}/metainfo
 install -m 644 org.nuxel.Amp.metainfo.xml %{buildroot}%{_datadir}/metainfo/
 
-# App icon: the owner-provided ./assets/nuxel-amp-appicon.png, installed at the
+# App icon: the owner-provided ./assets/nuxel-amp-applogo.png, installed at the
 # canonical hicolor sizes so the desktop, drawer and app switcher all use it.
 install -d %{buildroot}%{_datadir}/icons/hicolor/512x512/apps
 cp %{SOURCE1} %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/org.nuxel.Amp.png

@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-04 — v0.9.25-beta: PERF-15 read-only Nuxel Performance Center
+
+- **PERF-15:** add the native GTK4 `Nuxel Performance Center`
+  (`/usr/bin/nuxel-performance-center`) — an on-demand, read-only sampler of
+  aggregate CPU (guest ticks not double-counted), memory (MemAvailable), per-
+  interface network counter deltas, GPU, thermal and storage snapshots. No
+  periodic polling, daemon, boot dependency, network requests, privileged
+  actions, settings writes or process control; inactive/unmapped windows cancel
+  pending timers. Installed via the launcher registry (`org.nuxel.PerformanceCenter`),
+  desktop entry and bridge session-user allowlist.
+- **Icons:** refresh app artwork so the PenGuru Squad, PenguInterface and
+  Nuxel Amp launchers use the owner-provided `nuxel-{pengurusquad,penguinterface,
+  amp}-applogo.png` icons; fix the Amp RPM build to source `nuxel-amp-applogo.png`
+  for `org.nuxel.Amp.png` (previously fell back to the mascot when the appicon
+  name was absent).
+- **Release:** whole-repo version lockstep `0.9.24-beta -> 0.9.25-beta`.
+
 ## 2026-12-04 — v0.9.24-beta: PERF-14 documentation & regression acceptance
 
 - **PERF-14:** add `tests/perf14/run.py` (explicitly selected 21-job offline

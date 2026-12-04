@@ -2,6 +2,15 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+**v0.9.25-beta** — PERF-15 adds the read-only native Nuxel Performance Center
+(`/usr/bin/nuxel-performance-center`): on-demand aggregate CPU, memory, network,
+GPU, thermal and storage snapshots with no polling, daemon, boot dependency or
+privileged action. Also refreshes the PenGuru Squad, PenguInterface and Nuxel Amp
+launcher artwork to the owner `nuxel-*-applogo.png` icons and fixes the Amp RPM
+build to source its `org.nuxel.Amp.png` from `nuxel-amp-applogo.png`. See
+[`docs/releases/v0.9.25-beta.md`](docs/releases/v0.9.25-beta.md). Prior release
+[`docs/releases/v0.9.24-beta.md`](docs/releases/v0.9.24-beta.md) (PERF-14).
+
 **v0.9.24-beta** — PERF-14 adds a reusable, trustworthy regression-testing
 framework (`tests/perf14`) and physical acceptance documentation
 (`docs/performance/14-docs-regression-tests`) that protect every existing

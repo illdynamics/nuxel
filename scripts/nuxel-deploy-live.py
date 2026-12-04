@@ -58,6 +58,14 @@ def targets_for(source: str):
     if source.startswith("pwa/nuxel-apps/vault/"):
         return [("/usr/share/nuxel/pwa/" + source, 0o644),
                 ("/usr/share/nuxel/" + source, 0o644)]
+    # PERF15: native Performance Center executable and its Home launcher icon.
+    # The hicolor desktop-icon variant is image-only (installed by the rootfs
+    # build); the live installer allowlists only /usr/share/nuxel/ for assets,
+    # so the Home-launcher PNG is the single live target here.
+    if source == "apps/nuxel-performance-center/nuxel-performance-center":
+        return [("/usr/bin/nuxel-performance-center", 0o755)]
+    if source == "assets/app-icons/128/nuxel-performance-center-appicon.png":
+        return [("/usr/share/nuxel/assets/app-icons/128/nuxel-performance-center-appicon.png", 0o644)]
     if source.startswith("assets/"):
         return [("/usr/share/nuxel/" + source, 0o644)]
     if source == "services/nuxel-bridge/src/nfc_provider.py":
