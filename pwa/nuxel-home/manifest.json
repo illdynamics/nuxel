@@ -168,7 +168,7 @@
       "safe_zones": 10,
       "safe_zone_profile": "s10plus"
     },
-    "host_version": "0.9.19-beta"
+    "host_version": "0.9.20-beta"
   },
   "id": "/pwa/nuxel-home/",
   "display_override": [
