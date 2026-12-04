@@ -1,5 +1,5 @@
 // Nuxel Calculator service worker - cache-first (the app is fully offline).
-const CACHE_NAME = 'nuxel-clock-v2-p54000';
+const CACHE_NAME = 'nuxel-clock-v2-p84000-perf12';
 const ASSETS = [
   './',
   './index.html',
@@ -31,7 +31,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys => Promise.all(
-      keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))
+      keys.filter(k => k.startsWith('nuxel-clock-') && k !== CACHE_NAME).map(k => caches.delete(k))
     ))
   );
   self.clients.claim();
