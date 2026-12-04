@@ -122,7 +122,7 @@
       },
       {
         "id": "restart",
-        "label": "Restart",
+        "label": "Reboot",
         "action": "systemctl-reboot",
         "dispatch": "userspace",
         "trigger_allowed": true,

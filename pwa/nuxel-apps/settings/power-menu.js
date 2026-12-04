@@ -48,7 +48,7 @@
       { id: 'lock', label: 'Lock screen', action: 'lock', trigger_allowed: true,
         requires_owner_confirmation: false,
         note: 'Locks the launcher and blanks the panel. Reversible with a short POWER press.' },
-      { id: 'restart', label: 'Restart', action: 'restart', trigger_allowed: true,
+      { id: 'restart', label: 'Reboot', action: 'restart', trigger_allowed: true,
         requires_owner_confirmation: false,
         refusal_reason: 'refused by reboot-gate.json (disabled, not allowed, cooldown or hourly cap)' },
       { id: 'power-off', label: 'Power off', action: 'poweroff', trigger_allowed: true,

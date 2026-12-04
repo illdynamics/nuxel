@@ -814,7 +814,7 @@ static int gated_system_action_pre(const char *what, void (*pre_exec)(void *), v
     if (accepted) {
       audit("REBOOT_ACCEPTED action=%s pid=%d at_ms=%lld", what, (int)pid, (long long)now_ms());
       publish("REBOOT_ACCEPTED action=%s", what);
-      osd_publish("power", is_poweroff ? "Power-off accepted" : "Restart accepted", 100, 100);
+      osd_publish("power", is_poweroff ? "Power-off accepted" : "Reboot accepted", 100, 100);
     } else {
       audit("REBOOT_ACCEPT_UNCONFIRMED action=%s pid=%d at_ms=%lld", what, (int)pid, (long long)now_ms());
     }

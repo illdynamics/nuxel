@@ -263,7 +263,7 @@ static const nuxel_fsm_menu_entry nuxel_fsm_menu[] = {
   { "cancel",        "Cancel",            "menu-close",            1, NULL },
   { "lock-screen",   "Lock screen",       "lock",                  1, NULL },
   { "screenshot",    "Take screenshot",   "screenshot",            1, NULL },
-  { "restart",       "Restart",           "systemctl-reboot",      1, "reboot-gate-refused" },
+  { "restart",       "Reboot",            "systemctl-reboot",      1, "reboot-gate-refused" },
   { "power-off",     "Power off",         "systemctl-poweroff",    1, "reboot-gate-refused" },
   { "suspend",       "Suspend",           "systemctl-suspend",     1, NULL },
   { "reboot-verbose","Reboot Verbose",    "reboot-verbose",        1, "reboot-gate-refused" },

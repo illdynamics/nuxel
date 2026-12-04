@@ -942,7 +942,7 @@
       "id": "org.nuxel.Amp",
       "name": "Nuxel Amp",
       "icon": "\ud83c\udfa7",
-      "iconAsset": "/api/v1/apps/icon/org.nuxel.Amp",
+      "iconAsset": "/assets/app-icons/nuxel-amp-applogo.png?v=appicons01",
       "color": "#00DFF7",
       "category": "media",
       "type": "native",

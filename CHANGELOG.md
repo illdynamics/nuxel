@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-04 — v0.9.28-beta: power menu, volume cue, Amp launch icon
+
+- **Power menu:** restore the primary reboot entry label as **Reboot** (was
+  "Restart") across the FSM header, `button-fsm.json`, `power-menu.json` and
+  the Settings power surface, and render **"Reboot accepted"** on the native OSD.
+- **Power off:** the native OSD no longer leaves an empty `power-menu` record on
+  the glass after Cancel/Lock/Power off (the "empty blue rectangle"); the OSD
+  document is removed on menu close.
+- **Volume cue:** `nuxel-pow.mp3` plays at the current PipeWire sink level
+  (0–250 % media band) via the pre-warmed soundd stream.
+- **Amp icon:** point the launcher `org.nuxel.Amp` entry at the owner
+  `assets/app-icons/nuxel-amp-applogo.png` master instead of the GTK placeholder.
+- Version lockstep to v0.9.28-beta; Nuxel Amp remains independently versioned.
+
 ## 2026-12-04 — v0.9.27-beta candidate: PERF-16 ABOX firmware readiness
 
 - Complete pending pre-rootfs Calliope firmware requests before synchronous
