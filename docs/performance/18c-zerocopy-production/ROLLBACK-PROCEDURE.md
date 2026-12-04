@@ -1,28 +1,29 @@
 # ROLLBACK-PROCEDURE (PERF18C)
 
-The production default is already the CPU bridge. The zero-copy path is
-opt-in. To return to the safe default after a bounded zero-copy test:
+## On-device (SSH, no TWRP)
 
 ```sh
-# On the phone (SSH):
-rm -f /run/nuxel-zero-copy-opt-in /run/nuxel-present-fallback
-systemctl disable --now nuxel-present.service
-ln -sf /etc/systemd/system/nuxel-wl-fb.service \
-  /etc/systemd/system/multi-user.target.wants/nuxel-wl-fb.service
-systemctl restart nuxel-wl-fb.service
+# Restore the known-good CPU bridge and stop the experimental presenter.
+sh /usr/local/bin/nuxel-perf18c-rollback.sh
 ```
 
-If the phone was left in a boot-loop (session dropped), from TWRP:
+The script:
+1. stops `nuxel-present` and kills any `nuxel-zc-present*` process;
+2. restores the backed-up `nuxel-wl-fb` binary from
+   `/root/nuxel-perf18c-backup-*/`;
+3. disables `nuxel-present.service` and enables `nuxel-wl-fb.service`;
+4. reloads systemd and restarts `nuxel-wl-fb`; verifies the fb owner.
 
-```sh
-# ADB in TWRP; mount the Nuxel rootfs (userdata partition sda31):
-mount /dev/block/platform/13d60000.ufs/by-name/userdata /data_nuxel
-rm -f /data_nuxel/etc/systemd/system/multi-user.target.wants/nuxel-present.service
-ln -sf /etc/systemd/system/nuxel-wl-fb.service \
-  /data_nuxel/etc/systemd/system/multi-user.target.wants/nuxel-wl-fb.service
-sync
-umount -l /data_nuxel
-reboot
-```
+Backups: `/root/nuxel-perf18c-backup-20261204T195203` with
+`/root/nuxel-perf18c-backup-manifest.txt` (sha256 of every backed-up component).
 
-This is exactly the fix applied on 2026-12-04 to break the boot-loop.
+## Failure containment
+
+During risky live transitions, the presenter itself restarts on failure
+(`Restart=on-failure`, bounded `StartLimit*`) and the backend selector falls
+back to the CPU bridge on init failure (rc 2..9), publishing
+`/run/nuxel-present-fallback` so diagnostics never mislabel fallback as
+zero-copy.
+
+The CPU bridge is selected by the `multi-user.target.wants` symlink set on the
+persistent ext4 rootfs, so the recovery survives reboot without TWRP.

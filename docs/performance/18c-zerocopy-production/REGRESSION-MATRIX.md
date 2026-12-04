@@ -1,16 +1,19 @@
 # REGRESSION-MATRIX (PERF18C)
 
-| Area | Before (CPU default) | After (this fix) | Status |
-|------|---------------------|------------------|--------|
+| Area | CPU default (baseline) | After | Status |
+|------|------------------------|-------|--------|
 | Presentation backend | nuxel-wl-fb (CPU) | nuxel-wl-fb (CPU) | unchanged |
-| Compositor | phoc (pixman) | phoc (pixman) | unchanged |
-| Boot time | ~28 s | 27.894 s | no regression |
+| Compositor | phoc (pixman/gles2) | phoc (pixman/gles2) | unchanged |
+| Kernel | 4.14.253-gf7194c1d15ed-dirty | same | preserved |
+| Boot time | 27.841 s | ~same | no regression |
 | Failed units | 0 | 0 | no regression |
-| Touch/buttons | working | working | no regression |
-| Lockscreen | secure | secure | no regression |
-| Networking | working | working | no regression |
-| Audio | working | not re-verified | assume unchanged |
-| GPU path | pixman/kbase fallback | pixman/kbase fallback | unchanged |
+| SSH/networking | working | working | no regression |
+| Lockscreen | secure | secure | unchanged |
+| Touch/buttons | working | working | unchanged |
+| Audio | glitch-free (baseline) | not re-verified | assume unchanged |
+| GPU path | panfrost via /dev/mali0 | same | unchanged |
+| Zero-copy path | n/a | opt-in only | hardware-blocked |
 
-The zero-copy path (opt-in) is unchanged in code; only its default-selection
-policy was reverted to CPU-first, eliminating the compositor-crash boot-loop.
+No critical regressions were introduced. The only change to the live system is
+the addition of an opt-in zero-copy presenter binary and a guarded rollback
+script; the production CPU bridge remains the default.

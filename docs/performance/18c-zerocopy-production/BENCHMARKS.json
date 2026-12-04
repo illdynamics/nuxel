@@ -1,12 +1,19 @@
 {
   "cpu_bridge_default": {
     "fps_target": 20,
-    "boot_time_s": 27.894
+    "boot_time_s": 27.841,
+    "failed_units": 0,
+    "wl_fb_cpu_pct_screen_off_idle": 2.2,
+    "phoc_cpu_pct_screen_off_idle": 3.7
   },
-  "zerocopy_optin_short_run": {
-    "fps_peak": "~60 (short burst, not sustained)",
+  "zerocopy_optin_bounded": {
+    "first_frame_present": true,
+    "second_frame": "phoc closes Wayland connection (recvmsg=0 / EPIPE)",
+    "sustained_stability": "FAILS: panfrost eglCreateImageKHR EGL_BAD_ALLOC",
     "sysmmu_faults": 0,
-    "sustained_stability": "FAILS after ~15s (compositor crash)"
+    "gpu_memory_total_kb": "~42000",
+    "gpu_memory_webkit_kb": "~39600 (~92%)",
+    "note": "not reportable as a stable FPS because the compositor terminates on sustained capture"
   },
-  "note": "zero-copy sustained FPS is not reportable because it crashes the compositor"
+  "conclusion": "zero-copy path is opt-in only; CPU bridge remains the production default because a stable zero CPU-copy path requires a DRM render node/kernel DRM support (forbidden by mission scope)."
 }
