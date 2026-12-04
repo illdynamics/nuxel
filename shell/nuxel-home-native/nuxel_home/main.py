@@ -436,7 +436,7 @@ def main():
     args = parse_args()
     setup_logging(debug=args.debug)
 
-    logger.info("Starting Nuxel Home v0.9.23-beta")
+    logger.info("Starting Nuxel Home v0.9.24-beta")
     if args.debug:
         logger.info("Debug logging enabled")
     if args.reset_layout:

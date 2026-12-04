@@ -47,14 +47,14 @@
   </screenshots>
 
   <releases>
-        <release version="0.9.23-beta" date="2026-12-04">
-      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.23-beta</url>
+        <release version="0.9.24-beta" date="2026-12-04">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.24-beta</url>
       <description>
-        <p>Nuxel Home v0.9.23-beta — on-demand runtime performance diagnostics (PERF-13).</p>
+        <p>Nuxel Home v0.9.24-beta — documentation & regression-testing framework (PERF-14).</p>
         <ul>
-          <li>New opt-in nuxel-perf-sample diagnostic utility: bounded, JSON-only CPU/memory/network/disk sampling with optional systemd and thermal probes</li>
+          <li>Reusable offline regression gate (tests/perf14) protecting existing performance gains</li>
+          <li>Physical device acceptance documentation and final report</li>
           <li>No production path changed; no daemon, timer or service added; zero idle overhead by design</li>
-          <li>Regression tests (tests/perf13) plus PERF02–PERF08 suites green; service-graph verifier baseline failures unchanged</li>
         </ul>
       </description>
     </release>
