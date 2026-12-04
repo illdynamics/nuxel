@@ -15,6 +15,12 @@ Status log (latest first). Each stage maps to the mission's numbered stages.
 - Stage 03 (evidence): confirmed WebKit kbase context grows unboundedly
   (32k->46k pages idle); bounded-cache fix needed.
 
+## DONE
+- Stage 07 (kernel build): BUILT on-device (EXIT 0, 4.14.253-g73727632c863-dirty #3).
+  VGEM=y + SND_EXYNOS_USB_AUDIO=y restored (tree was missing it vs running).
+  Config diff vs running = exactly CONFIG_DRM_VGEM=y. BOOT candidate packed + verified.
+  -> KERNEL-BUILD-CHECKPOINT.md
+
 ## IN PROGRESS
 - Stage 07 kernel build: on-device native kernel tree exists at
   /root/usbc-kernel-candidate (git HEAD 73727632, pinned f7194c1d15ed is an
