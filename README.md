@@ -2,6 +2,15 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+**v0.9.26-beta** — reconciles the `release/s10plus/gpu` SHA-256 checksums and
+manifest for the current `nuxel-wayland-gpu-wrapper.sh` / `nuxel-session.sh`
+bytes, clearing the stale v0.7.6 hash mismatch that was failing the rootfs GPU
+asset verification. Confirms Nuxel Amp v0.3.0 stays installed and visible in the
+app drawer, and that the PenGuru Squad, PenguInterface and Nuxel Amp launchers
+keep resolving their owner `nuxel-*-applogo.png` artwork. See
+[`docs/releases/v0.9.26-beta.md`](docs/releases/v0.9.26-beta.md). Prior release
+[`docs/releases/v0.9.25-beta.md`](docs/releases/v0.9.25-beta.md) (PERF-15).
+
 **v0.9.25-beta** — PERF-15 adds the read-only native Nuxel Performance Center
 (`/usr/bin/nuxel-performance-center`): on-demand aggregate CPU, memory, network,
 GPU, thermal and storage snapshots with no polling, daemon, boot dependency or

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-04 — v0.9.26-beta: GPU release asset checksum reconcile
+
+- **Release asset integrity:** regenerate `release/s10plus/gpu/SHA256SUMS` and
+  `release/s10plus/gpu/gpu-manifest.json` so the two session scripts
+  (`nuxel-wayland-gpu-wrapper.sh`, `nuxel-session.sh`) pin their current bytes
+  instead of the stale v0.7.6 hashes. This clears the SHA-256 verification
+  failure in the rootfs build (`ERROR: release GPU assets failed SHA-256
+  verification in /nuxel/release/s10plus/gpu`) that blocked the release.
+- **Launcher artwork:** confirm the PenGuru Squad (`nuxel-pengurusquad-applogo.png`),
+  PenguInterface (`nuxel-penguinterface-applogo.png`) and Nuxel Amp
+  (`nuxel-amp-applogo.png`) app-drawer icons resolve from their owner masters,
+  and that Nuxel Amp v0.3.0 remains installed and visible in the app drawer.
+- **Release:** whole-repo version lockstep `0.9.25-beta -> 0.9.26-beta`.
+
 ## 2026-12-04 — v0.9.25-beta: PERF-15 read-only Nuxel Performance Center
 
 - **PERF-15:** add the native GTK4 `Nuxel Performance Center`
