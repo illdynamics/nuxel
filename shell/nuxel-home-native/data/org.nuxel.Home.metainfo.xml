@@ -58,6 +58,40 @@
         </ul>
       </description>
     </release>
+    <release version="0.9.21-beta" date="2026-12-04">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.21-beta</url>
+      <description>
+        <p>Nuxel Home v0.9.21-beta — Recorder playback lifetime fixes and opt-in memory sampler (PERF-11).</p>
+        <ul>
+          <li>Recorder releases session/recovery Blob URLs, waveform/audio listeners, and animation callbacks per playback; scoped service-worker cache epoch nuxel-recorder-v4-perf11</li>
+          <li>Add read-only nuxel-memory-sample.py memory/FD sampler (no daemon or unit)</li>
+          <li>Nuxel Amp v0.3.0 app-drawer icon now uses the owner nuxel-amp-applogo.png artwork</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.9.20-beta" date="2026-12-04">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.20-beta</url>
+      <description>
+        <p>Nuxel Home v0.9.20-beta — eliminate redundant polling (PERF-10).</p>
+        <ul>
+          <li>Home lifecycle notifications no longer restart the metrics loop; hide/disable cancels scheduled work and aborts the active fetch</li>
+          <li>Graphics status is single-flight with a 60 s freshness window</li>
+          <li>PenGuru model-download polling starts only when a job is accepted and stops on terminal jobs</li>
+          <li>Bump the launcher service-worker cache epoch to v0919-perf10-poll01 and register Nuxel Amp in the app registry</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.9.19-beta" date="2026-12-03">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.19-beta</url>
+      <description>
+        <p>Nuxel Home v0.9.19-beta — remove redundant touch/scroll/drag layout work (PERF-08).</p>
+        <ul>
+          <li>Deduplicate the grid scroll guard (document capture already covers grid descendants) and reuse the live pointer bounds within one drag event</li>
+          <li>Coalesce scroll-indicator geometry reads and skip unchanged style/visibility mutations; expired indicators cannot reappear without a new scroll</li>
+          <li>Bump the launcher service-worker cache epoch to v0917-perf08-touch01; ship the canonical Phone master icon</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.9.13-beta" date="2026-12-03">
       <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.13-beta</url>
       <description>

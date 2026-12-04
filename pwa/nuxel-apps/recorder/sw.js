@@ -1,10 +1,10 @@
 // Nuxel Calculator service worker - cache-first (the app is fully offline).
-const CACHE_NAME = 'nuxel-recorder-v3-p36502';
+const CACHE_NAME = 'nuxel-recorder-v4-perf11';
 const ASSETS = [
   './',
   './index.html',
   './css/recorder.css?v=p36502',
-  './js/recorder.js?v=p36502',
+  './js/recorder.js?v=perf11',
   './manifest.json',
   '../../nuxel-common/bridge.js',
   './js/recorder-wav.js',
@@ -34,7 +34,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys => Promise.all(
-      keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))
+      keys.filter(k => k.startsWith('nuxel-recorder-') && k !== CACHE_NAME).map(k => caches.delete(k))
     ))
   );
   self.clients.claim();
@@ -43,7 +43,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then(cached => {
+    caches.open(CACHE_NAME).then(cache => cache.match(event.request, { ignoreSearch: true })).then(cached => {
       if (cached) return cached;
       return fetch(event.request).then(response => {
         if (response && response.status === 200 && response.type === 'basic') {

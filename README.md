@@ -14,7 +14,45 @@ activation now evicts only obsolete `nuxel-clock-*` caches. The Clock PWA is als
 added to the live-deploy payload (previously image-only). No
 kernel/firmware/modem/governor/FPS/power-policy/systemd change. See
 [`docs/releases/v0.9.22-beta.md`](docs/releases/v0.9.22-beta.md). Prior release
-[`docs/releases/v0.9.18-beta.md`](docs/releases/v0.9.18-beta.md) (PERF-08).
+[`docs/releases/v0.9.21-beta.md`](docs/releases/v0.9.21-beta.md) (PERF-11).
+
+**v0.9.21-beta** — PERF-11 fixes Recorder playback lifetime: session and
+recovery Blob URLs, waveform/audio listeners, and animation-frame callbacks are
+now released per playback with deterministic teardown, and the Recorder
+service-worker cache cleanup is scoped to `nuxel-recorder-*` (epoch
+`nuxel-recorder-v4-perf11`) so other PWAs keep their caches. Adds an opt-in
+read-only memory/FD sampler (`scripts/nuxel-memory-sample.py`; no daemon). Nuxel
+Amp v0.3.0 remains installed and its app-drawer icon now uses the owner
+`nuxel-amp-applogo.png` artwork. No kernel/firmware/modem/lock/auth/Amp-code
+change. See
+[`docs/performance/11-memory-leak-investigation/FINAL_REPORT.md`](docs/performance/11-memory-leak-investigation/FINAL_REPORT.md)
+and [`docs/releases/v0.9.21-beta.md`](docs/releases/v0.9.21-beta.md).
+
+**v0.9.20-beta** — PERF-10 eliminates redundant polling without behavior
+change: Home lifecycle notifications no longer restart the metrics loop, hide/
+disable cancels scheduled work, and graphics status is single-flight with a
+60 s freshness window; PenGuru model-download polling starts only when a job is
+accepted and stops on terminal jobs. The launcher service-worker and manifest
+cache epochs advance together to `v0919-perf10-poll01`. Nuxel Amp (v0.3.0) is
+now registered in the launcher app registry so it appears in the app drawer. No
+kernel/firmware/modem/governor/FPS/power-policy change. See
+[`docs/performance/10-jredundant-polling/FINAL_REPORT.md`](docs/performance/10-jredundant-polling/FINAL_REPORT.md)
+and [`docs/releases/v0.9.20-beta.md`](docs/releases/v0.9.20-beta.md).
+
+**v0.9.19-beta** — PERF-09 removes redundant JavaScript / native GTK rendering
+work without behavior change: Home no longer double-renders widgets on the normal
+grid path, grid placement compares coordinates before writing, app search scans
+the registry/user maps once and reuses a single escaped highlight regex, and the
+native Messages recipient picker is rebuilt exactly once after a programmatic
+clear (recipient validation and SMS transport are byte-identical). The launcher
+service-worker and manifest cache epochs advance together to
+`v0918-perf09-jsgtk01`. Also ships the canonical Phone master icon
+(`assets/app-icons/nuxel-phone-appicon.png`, owner re-export) and a configurable
+lock-after-screen-off delay (5 s secure default). No kernel/firmware/modem/
+governor/FPS/power-policy change. The software compositor/capture/scanout path
+remains the dominant hot-path cost, deferred to a dedicated renderer mission. See
+[`docs/performance/09-js-gtk-optimize/FINAL_REPORT.md`](docs/performance/09-js-gtk-optimize/FINAL_REPORT.md)
+and [`docs/releases/v0.9.19-beta.md`](docs/releases/v0.9.19-beta.md).
 
 **v0.9.5-beta** — SMS final acceptance. Messages shows every stored logical SMS
 (conversations, per-thread history, All messages), with add-only SIM import/sync

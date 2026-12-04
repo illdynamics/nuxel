@@ -482,7 +482,7 @@ const NUXEL_APPS = {
 const NUXEL_APP_ICON_ASSETS = {
     'nuxel-camera': '/assets/app-icons/128/nuxel-camera-appicon.png?v=appicons01',
     'nuxel-contacts': '/assets/app-icons/128/nuxel-contacts-appicon.png?v=appicons01',
-    'nuxel-dialer': '/assets/app-icons/nuxel-phone-appicon.png?v=appicons01',
+    'nuxel-dialer': '/assets/app-icons/nuxel-phone-appicon.png?v=appicons02',
     'nuxel-edge-fx': '/assets/app-icons/128/nuxel-edge-fx-appicon.png?v=appicons01',
     'nuxel-messages': '/assets/app-icons/128/nuxel-messages-appicon.png?v=appicons01',
     'nuxel-settings': '/assets/app-icons/128/nuxel-settings-appicon.png?v=appicons01',
@@ -990,13 +990,15 @@ class AppRegistry {
         if (!q) return [];
 
         const results = [];
-        for (const app of this.getAllApps()) {
-            if (app.name.toLowerCase().includes(q) ||
-                app.description.toLowerCase().includes(q) ||
+        // Results are sorted below by relevance then name; sorting the entire
+        // registry first is redundant (equal-name ties keep insertion order).
+        for (const app of [...this.apps.values(), ...this.userApps.values()]) {
+            const nameMatches = app.name.toLowerCase().includes(q);
+            if (nameMatches || app.description.toLowerCase().includes(q) ||
                 app.category.toLowerCase().includes(q)) {
                 results.push({
                     ...app,
-                    matchType: app.name.toLowerCase().includes(q) ? 'name' : 'description',
+                    matchType: nameMatches ? 'name' : 'description',
                 });
             }
         }

@@ -1563,7 +1563,14 @@ on_recipient_pick_clicked(GtkWidget *button, gpointer user_data)
     if (app->recipient_entry) {
         /* Start from the already-picked number so re-picking is easy, but a
          * fresh pick always replaces it. */
+        /* Clearing a nonempty entry emits changed synchronously; that handler
+         * would rebuild the picker before the explicit refresh below. Block
+         * only our own rendering callback, not GTK or other observers. */
+        g_signal_handlers_block_by_func(app->recipient_entry,
+                                        G_CALLBACK(on_contact_search_changed), app);
         gtk_editable_set_text(GTK_EDITABLE(app->recipient_entry), "");
+        g_signal_handlers_unblock_by_func(app->recipient_entry,
+                                          G_CALLBACK(on_contact_search_changed), app);
         gtk_widget_grab_focus(app->recipient_entry);
     }
     show_recipient_picker(app);
