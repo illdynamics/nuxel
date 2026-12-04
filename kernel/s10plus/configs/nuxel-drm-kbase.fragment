@@ -16,6 +16,13 @@ CONFIG_DRM_MIPI_DSI=y
 CONFIG_DRM_EXYNOS=n
 CONFIG_DRM_PANEL=y
 CONFIG_DRM_BRIDGE=y
+# VGEM is NOT a real GPU render driver.  It only registers a dummy DRM render
+# node (/dev/dri/renderD128) so wlroots/WebKitGTK 2.54 drmMainDevice()
+# enumeration sees a DRM device and can attempt hardware DMA-BUF transport.
+# It owns no display and never touches the EXYNOS_DPU20 panel.  This is the
+# minimal Stage-05 render-node prerequisite; Panfrost DRM backport (Stage 06)
+# remains the fuller option if kbase-only import proves insufficient.
+CONFIG_DRM_VGEM=y
 
 # Buffer sharing: Mesa panfrost <-> kbase <-> wlroots udmabuf allocator.
 CONFIG_DMA_SHARED_BUFFER=y
