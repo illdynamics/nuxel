@@ -1,0 +1,12 @@
+{
+  "cpu_bridge_default": {
+    "fps_target": 20,
+    "boot_time_s": 27.894
+  },
+  "zerocopy_optin_short_run": {
+    "fps_peak": "~60 (short burst, not sustained)",
+    "sysmmu_faults": 0,
+    "sustained_stability": "FAILS after ~15s (compositor crash)"
+  },
+  "note": "zero-copy sustained FPS is not reportable because it crashes the compositor"
+}
