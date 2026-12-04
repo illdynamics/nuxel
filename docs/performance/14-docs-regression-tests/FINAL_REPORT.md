@@ -120,13 +120,13 @@ because CP is ONLINE.
 
 | Gate | Result |
 |---|---|
-| Normal boot (no TWRP) | PASS (device operational; no recovery boot observed) |
+| Normal boot (no TWRP) | PASS (owner-authorized reboot; fresh boot_id, multi-user.target) |
 | systemd health | PASS (0 failed, 0 jobs) |
 | Lock authority | NOT_TESTED (owner credential entry required) |
 | Pattern / PIN / other unlock | NOT_TESTED |
 | GUI / app launch | PASS (compositor + launcher + daemons running, read-only) |
 | Physical touch / drag / long-press | NOT_TESTED |
-| CP / LTE bearer | PASS (read-only; CP ONLINE, rmnet IPv6 + CLAT present) |
+| CP / LTE bearer | PASS (CP ONLINE; rmnet IPv6 + CLAT present, pre- and post-reboot) |
 | Wi-Fi association / DNS / HTTPS | NOT_TESTED (active-state check not performed) |
 | IMS / SMS / voice / two-way audio | NOT_TESTED |
 | Hotspot client DHCP / NAT | NOT_TESTED |
@@ -134,6 +134,32 @@ because CP is ONLINE.
 | Radio policy toggle/persistence | NOT_TESTED |
 | Other sensors / NFC / camera / GNSS / fingerprint | NOT_TESTED (NFC daemon present) |
 | Performance (boot/GUI/CPU/RAM/thermal/soak) | NOT_TESTED |
+
+## Post-merge reboot (owner-authorized)
+
+A controlled reboot (`systemctl reboot`) was performed after the merge to confirm
+the integrated release candidate boots cleanly and that no service regressed.
+
+- Pre-reboot boot_id `25288615-...`, post-reboot boot_id `4f9e9b6b-...` (fresh boot confirmed).
+- Boot target `multi-user.target` (normal Linux boot, NOT TWRP — success).
+- Boot duration: 4.640s kernel + 1min 22.641s userspace (1min 27.281s total),
+  comparable to the pre-reboot 1min 14.565s baseline.
+- `systemctl --failed`: 0 failed units after boot (a transient
+  `nuxel-audio-route-retry.service` timeout self-healed via its retry timer once
+  the ABOX Calliope DSP firmware loaded; the retry then reported "route applied
+  and verified").
+- CP: **ONLINE** (state_code 4, `/dev/umts_boot0`).
+- LTE bearer intact: `rmnet0`/`rmnet1` IPv6 + `nuxclat` 192.0.0.2/32 CLAT default.
+- Wi-Fi `wlan0` UP (192.168.178.167), hotspot `wlan1` UP, USB `usb0` UP, ZeroTier
+  `ztly5zthnf` UP.
+- GUI healthy: phoc + nuxel-pwa-host + nuxel-soundd + nuxel-displayd running.
+- Audio: ABOX ALSA card 0 present (22 PCM nodes); BIG core 42°C.
+
+No network, telephony, lock, GUI or audio regression was observed. The version
+markers on the running device remain `v0.9.23-beta` (the v0.9.24-beta bump is a
+git release declaration; deploying cosmetic version markers and restarting
+production services is deferred per the PERF14 deploy policy, which forbids the
+broad live installer for a docs/test-only branch).
 
 ## Release readiness
 
