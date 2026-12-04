@@ -1,0 +1,13 @@
+
+                  Mobile Linux for Control Freaks
+boot_id=9c3069eb-494c-4789-a65f-7b07e5b50ea9
+VERSION=v0.9.38-beta
+symlink=libEGL_mesa.so.0.0.0
+target_fps="target_fps":20,
+profile_sha=447bb4e2dc5f5c87ed8922e5f0f5650499a0bac39698f9e8cbbf2da674c26dd3
+guard_active=active enabled=enabled
+guard_state=2026-12-04T17:09:58Z action=ok kbase_sha=eba18f340e519bbd04765c0744bb7f554df99ca328f3dd7921698600d3477b0f
+failed_units=0
+wayland=active wlfb=active
+stock_backup_selected=stock backup selected: False
+decon_pan_failed_present=decon_pan_failed=0

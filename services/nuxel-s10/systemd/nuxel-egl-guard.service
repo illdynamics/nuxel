@@ -1,0 +1,24 @@
+[Unit]
+Description=Nuxel fail-closed kbase EGL symlink guardian (PERF18)
+Documentation=file:/usr/share/doc/nuxel/graphics-presentation.md
+# Run before the compositor so a drifted glvnd link is repaired (fail-closed)
+# before any unvested EGL consumer can silently pick the software path.  The
+# session itself is vested via __EGL_VENDOR_LIBRARY_FILENAMES, so this ordering
+# is a guard for everything else, not a serialization of the GPU boot path.
+After=local-fs.target
+Before=nuxel-wayland.service
+ConditionPathExists=/usr/lib64/libEGL_mesa.so.0.0.0
+
+[Service]
+Type=oneshot
+# Never invent a GPU path: the script only re-points the link when the pinned
+# kbase build hash matches the release manifest.  Failure is loud but does not
+# block the vested session (the session would still render correctly).
+ExecStart=/usr/lib/nuxel/nuxel-egl-guard.sh
+RemainAfterExit=yes
+TimeoutStartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

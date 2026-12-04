@@ -71,6 +71,7 @@ UNIT_SOURCES = [
     "services/nuxel-session/systemd/nuxel-touch-arm.service",
     "services/nuxel-session/systemd/nuxel-wayland.service",
     "services/nuxel-session/systemd/nuxel-wl-fb.service",
+    "services/nuxel-s10/systemd/nuxel-egl-guard.service",
     "services/nuxel-session/systemd/nuxel-fallback.service",
     "services/nuxel-session/systemd/nuxel-button-manager.service",
     "services/nuxel-animation/systemd/nuxel-animation.service",
