@@ -150,12 +150,12 @@
     if (cancelSample) { cancelSample(); cancelSample = null; }
   }
   function schedule() {
-    if (!shouldPoll()) return;
+    if (!shouldPoll()) { stop(); return; }
     timer = global.setTimeout(poll, config.interval * 1000);
   }
   function poll() {
     timer = null;
-    if (!shouldPoll()) return;
+    if (!shouldPoll()) { stop(); return; }
     var request = ++serial;
     activeRequest = request;
 

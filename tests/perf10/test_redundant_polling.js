@@ -39,6 +39,9 @@ async function monitor() {
   events['app:lifecycle']();assert.equal(c.count(10000),1);
   w.NuxelSystemMonitor.configure({systemMonitorInterval:5});assert.equal(c.count(10000),0);
   assert.equal(samples.length,3);samples[2].resolve(ok);await flush();assert.equal(c.count(5000),1);
+  // A missed hide notification must not leave the loop marked running.
+  document.visibilityState='hidden';c.fire(5000);assert.equal(c.pending.size,0);
+  document.visibilityState='visible';events.visibilitychange();assert.equal(samples.length,4);
   w.NuxelSystemMonitor.configure({systemMonitorEnabled:false});assert.equal(c.pending.size,0);
 }
 async function models() {
