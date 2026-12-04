@@ -24,6 +24,26 @@ class PreviewTests(TestCase):
             acl.assert_not_called()
             remote.assert_not_called()
 
+    def test_scoped_plan_excludes_other_targets_and_permission_io(self):
+        wanted = {"source": "keep.sh", "target": "/usr/lib/nuxel/keep.sh", "mode": 493}
+        other = {"source": "other.sh", "target": "/usr/lib/nuxel/other.sh", "mode": 493}
+        with mock.patch.object(deploy.subprocess, "run"), \
+             mock.patch.object(deploy, "load_payload", return_value=({"version": "v-test", "files": []}, [wanted, other])), \
+             mock.patch.object(deploy, "permission_store_gid") as gid, \
+             mock.patch.object(deploy, "stage", return_value=Path(__file__)) as stage, \
+             mock.patch.object(deploy, "remote") as remote, redirect_stdout(io.StringIO()):
+            self.assertEqual(deploy.main(["--host", "invalid", "--payload", "fixture",
+                                         "--only-source", "keep.sh", "--no-restart"]), 0)
+            self.assertEqual(stage.call_args.args[2], [wanted])
+            gid.assert_not_called()
+            remote.assert_not_called()
+
+    def test_scoped_activation_rejected_before_io(self):
+        with mock.patch.object(deploy, "build_payload") as build, \
+             redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            deploy.main(["--host", "invalid", "--only-source", "keep.sh", "--apply"])
+        build.assert_not_called()
+
     def test_conflicting_flags_rejected_before_io(self):
         with mock.patch.object(deploy, "build_payload") as build, \
              mock.patch.object(deploy, "ensure_permd_state_acl") as acl, \
