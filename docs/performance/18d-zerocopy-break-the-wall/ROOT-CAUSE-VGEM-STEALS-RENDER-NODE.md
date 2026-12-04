@@ -78,3 +78,28 @@ Rebuild the Experimental Wayland-WSI Mesa via build-mesa-kbase-wayland.sh
 libgallium/libEGL that phoc loads (or point the GPU wrapper at it), and verify
 /dev/mali0 is opened and kbase GET_GPUPROPS succeeds. This is a userspace Mesa
 rebuild in the aarch64 podman container, NOT a kernel change.
+
+## Correction of the "surfaceless build" sub-hypothesis
+Both /usr/lib64/libEGL_mesa.so and /usr/local/lib/nuxel-gpu/libEGL_mesa.so
+DO advertise EGL_EXT_platform_wayland / EGL_KHR_platform_wayland (verified via
+strings), so the Wayland platform IS compiled in. The patched
+wayland_kbase_probe() is present in both.
+
+The reason mali0 is never opened is thus not a missing Wayland platform: phoc
+with WLR_BACKENDS=headless + WLR_RENDERER=gles2 drives wlroots' GLES2 renderer
+through the SURFACELESS EGL platform (wlr_egl uses EGL_PLATFORM_SURFACELESS_MESA
+on headless), which does NOT go through dri2_initialize_wayland_drm /
+wayland_kbase_probe at all. The surfaceless EGL kbase detection path — which
+worked before VGEM existed (no /dev/dri) — now discovers /dev/dri/renderD128 and
+favours it over MESA_KBASE_NODE=/dev/mali0, then issues the kbase 0x80 ioctls
+against the VGEM node (ENOTTY).
+
+The standalone nuxel-kbase-egl-probe also uses the surfaceless platform but
+succeeds: it passes MESA_KBASE_NODE and does not hit the render-node-enumeration
+that wlroots' EGL device selection triggers.
+
+## Precise fix target
+Make the surfaceless (and/or wlr_egl) kbase detection honour MESA_KBASE_NODE and
+NEVER fall through to DRM render-node enumeration when that env is set, so
+/dev/mali0 wins over /dev/dri/renderD128. This is a Mesa (loader/surfaceless
+device selection) patch + rebuild, not a kernel change.
