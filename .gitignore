@@ -216,3 +216,8 @@ work
 
 # --- PERF13 local diagnostic evidence (host-local, mode-700, never committed) ---
 .perf13-evidence/
+
+# PERF18B recovery backups (private device images, must never be committed)
+.recovery/
+.perf16-evidence/
+.perf14-evidence/
