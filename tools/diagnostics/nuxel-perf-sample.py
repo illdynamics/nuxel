@@ -79,7 +79,7 @@ def network(raw):
         name, sep, values = line.rpartition(":")
         fields = ints(values)
         if sep and fields and len(fields) == 16 and min(fields) >= 0:
-            result[name.strip()] = [fields[i] for i in (0, 3, 9, 8, 11, 12)]
+            result[name.strip()] = [fields[i] for i in (0, 1, 2, 3, 8, 9, 10, 11)]
     return result
 
 
@@ -115,6 +115,7 @@ def snapshot(proc=Path("/proc")):
     net = network(read(proc / "net/dev"))
     disk = disks(read(proc / "diskstats"))
     processes = {}
+    page_size = os.sysconf("SC_PAGE_SIZE")
     seen = skipped = 0
     truncated = False
     process_error = False
@@ -129,7 +130,7 @@ def snapshot(proc=Path("/proc")):
                 seen += 1
                 pid = int(entry.name)
                 row = process_stat(read(proc / entry.name / "stat"), pid,
-                                   os.sysconf("SC_PAGE_SIZE"))
+                                   page_size)
                 if row is None:
                     skipped += 1
                 else:
@@ -172,7 +173,7 @@ def interval(before, after, hz, top):
             "top_rss": sorted(rows, key=lambda r: (-r["rss_kib"], r["pid"]))[:top],
             "top_rss_growth": sorted(growth, key=lambda r: (-r["rss_delta_kib"], r["pid"]))[:top],
             "network_delta": delta_map(before["network"], after["network"],
-                ("rx_bytes", "rx_drops", "tx_packets", "tx_bytes", "tx_errors", "tx_drops")),
+                ("rx_bytes", "rx_packets", "rx_errors", "rx_drops", "tx_bytes", "tx_packets", "tx_errors", "tx_drops")),
             "disk_delta": delta_map(before["disks"], after["disks"],
                 ("reads", "sectors_read", "writes", "sectors_written", "io_ms"))}
 

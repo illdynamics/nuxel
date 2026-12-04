@@ -66,7 +66,7 @@ class PerfTests(unittest.TestCase):
 
     def test_network_and_disk_fields(self):
         raw = "header\nheader\nrmnet0: " + " ".join(map(str, range(16)))
-        self.assertEqual(perf.network(raw)["rmnet0"], [0, 3, 9, 8, 11, 12])
+        self.assertEqual(perf.network(raw)["rmnet0"], [0, 1, 2, 3, 8, 9, 10, 11])
         raw = "8 0 sda " + " ".join(map(str, range(11)))
         self.assertEqual(perf.disks(raw)["8:0:sda"], [0, 2, 4, 6, 9])
 
