@@ -2,6 +2,18 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+**v0.9.21-beta** — PERF-11 fixes Recorder playback lifetime: session and
+recovery Blob URLs, waveform/audio listeners, and animation-frame callbacks are
+now released per playback with deterministic teardown, and the Recorder
+service-worker cache cleanup is scoped to `nuxel-recorder-*` (epoch
+`nuxel-recorder-v4-perf11`) so other PWAs keep their caches. Adds an opt-in
+read-only memory/FD sampler (`scripts/nuxel-memory-sample.py`; no daemon). Nuxel
+Amp v0.3.0 remains installed and its app-drawer icon now uses the owner
+`nuxel-amp-applogo.png` artwork. No kernel/firmware/modem/lock/auth/Amp-code
+change. See
+[`docs/performance/11-memory-leak-investigation/FINAL_REPORT.md`](docs/performance/11-memory-leak-investigation/FINAL_REPORT.md)
+and [`docs/releases/v0.9.21-beta.md`](docs/releases/v0.9.21-beta.md).
+
 **v0.9.20-beta** — PERF-10 eliminates redundant polling without behavior
 change: Home lifecycle notifications no longer restart the metrics loop, hide/
 disable cancels scheduled work, and graphics status is single-flight with a
