@@ -47,6 +47,18 @@
   </screenshots>
 
   <releases>
+    <release version="0.9.20-beta" date="2026-12-04">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.20-beta</url>
+      <description>
+        <p>Nuxel Home v0.9.20-beta — eliminate redundant polling (PERF-10).</p>
+        <ul>
+          <li>Home lifecycle notifications no longer restart the metrics loop; hide/disable cancels scheduled work and aborts the active fetch</li>
+          <li>Graphics status is single-flight with a 60 s freshness window</li>
+          <li>PenGuru model-download polling starts only when a job is accepted and stops on terminal jobs</li>
+          <li>Bump the launcher service-worker cache epoch to v0919-perf10-poll01 and register Nuxel Amp in the app registry</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.9.19-beta" date="2026-12-03">
       <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.19-beta</url>
       <description>

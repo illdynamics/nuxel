@@ -7,6 +7,7 @@
   var DEFAULT_INTERVAL = 10;
   var ALLOWED_INTERVALS = [1, 2, 3, 5, 10];
   var timer = null, serial = 0, activeRequest = 0;
+  var running = false, cancelSample = null;
   var config = { enabled: true, interval: DEFAULT_INTERVAL, detailed: true, gpuMemoryDisplay: 'amount-percent' };
   var widget;
 
@@ -101,7 +102,7 @@
   // PWNAGE-52000: the GPU meter label must not imply whole-GUI acceleration.
   // We ask the authoritative graphics provider (bounded, low frequency) and
   // only append (ACC) when every measured interactive layer is accelerated.
-  var gpuLabelTimer = null, gpuLabelState = 'unknown', gpuLabelChecked = 0;
+  var gpuLabelState = 'unknown', gpuLabelChecked = null, gpuLabelPending = false;
   function setGpuLabel(state) {
     gpuLabelState = state;
     var el = widget && widget.querySelector('[data-meter="gpu"] .system-meter-label');
@@ -122,30 +123,39 @@
     if (!b || typeof b.call !== 'function') return Promise.reject(new Error('bridge unavailable'));
     return Promise.resolve(b.call(ns, verb, params || {}));
   }
-  function refreshGpuLabel(force) {
-    if (!shouldPoll()) return;
+  function refreshGpuLabel() {
+    if (!shouldPoll() || gpuLabelPending) return;
     var now = Date.now();
-    if (!force && now - gpuLabelChecked < 60000) return;
+    if (gpuLabelChecked !== null && now - gpuLabelChecked < 60000) return;
     gpuLabelChecked = now;
-    var timer;
-    var timeout = new Promise(function (resolve) { timer = setTimeout(function () { resolve(null); }, 2500); });
-    Promise.race([bridgeCall('graphics', 'status', {}), timeout]).then(function (st) {
-      if (timer) clearTimeout(timer);
-      if (!st || st.success === false) { setGpuLabel('unknown'); return; }
-      setGpuLabel(st.verdict || 'unknown');
-    }).catch(function () { if (timer) clearTimeout(timer); setGpuLabel('unknown'); });
+    gpuLabelPending = true;
+    var timeoutId;
+    var timeout = new Promise(function (resolve) {
+      timeoutId = global.setTimeout(function () { resolve(null); }, 2500);
+    });
+    function finish(st) {
+      global.clearTimeout(timeoutId);
+      gpuLabelPending = false;
+      if (!shouldPoll()) { gpuLabelChecked = null; return; }
+      setGpuLabel(st && st.success !== false ? (st.verdict || 'unknown') : 'unknown');
+    }
+    Promise.race([Promise.resolve().then(function () {
+      return bridgeCall('graphics', 'status', {});
+    }), timeout]).then(finish, function () { finish(null); });
   }
   function stop() {
+    running = false;
     if (timer !== null) { global.clearTimeout(timer); timer = null; }
     activeRequest = ++serial;
+    if (cancelSample) { cancelSample(); cancelSample = null; }
   }
   function schedule() {
-    if (!shouldPoll()) return;
+    if (!shouldPoll()) { stop(); return; }
     timer = global.setTimeout(poll, config.interval * 1000);
   }
   function poll() {
     timer = null;
-    if (!shouldPoll()) return;
+    if (!shouldPoll()) { stop(); return; }
     var request = ++serial;
     activeRequest = request;
 
@@ -158,6 +168,7 @@
     function finished() {
       if (abortTimer !== null) { global.clearTimeout(abortTimer); abortTimer = null; }
     }
+    cancelSample = function () { finished(); if (controller) controller.abort(); };
     global.fetch(url, {
       cache: 'no-store',
       credentials: 'omit',
@@ -170,23 +181,31 @@
       .then(function (data) { finished(); if (request === activeRequest && shouldPoll()) render(data); })
       .catch(function () { finished(); if (request === activeRequest && shouldPoll()) render({}); })
       .then(function () {
-        if (request === activeRequest) { refreshGpuLabel(false); schedule(); }
+        if (request === activeRequest) { cancelSample = null; refreshGpuLabel(); schedule(); }
       });
   }
+  function reconcile() {
+    if (!shouldPoll()) { if (running) stop(); return; }
+    if (running) return;
+    running = true;
+    poll();
+    refreshGpuLabel();
+  }
   function configure(input) {
-    config = normalize(input || appearance());
-    if (gpuLabelTimer !== null) { global.clearTimeout(gpuLabelTimer); gpuLabelTimer = null; }
+    var next = normalize(input || appearance());
+    var changed = Object.keys(next).some(function (key) { return next[key] !== config[key]; });
+    config = next;
     if (widget) { widget.hidden = !config.enabled; widget.dataset.detailed = config.detailed ? 'true' : 'false'; widget.dataset.gpuMemoryDisplay = config.gpuMemoryDisplay; }
-    stop();
-    if (shouldPoll()) { poll(); refreshGpuLabel(true); }
+    if (changed && running) stop();
+    reconcile();
   }
   function init() {
     widget = document.getElementById('system-monitor');
     if (!widget) return;
     widget.dataset.reducedMotion = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'true' : 'false';
-    document.addEventListener('visibilitychange', function () { configure(config); });
-    document.addEventListener('app:lifecycle', function () { configure(config); });
-    document.addEventListener('nuxel:overlay-changed', function () { configure(config); });
+    document.addEventListener('visibilitychange', reconcile);
+    document.addEventListener('app:lifecycle', reconcile);
+    document.addEventListener('nuxel:overlay-changed', reconcile);
     configure(appearance());
   }
   global.NuxelSystemMonitor = { configure: configure, stop: stop, _normalize: normalize, _shouldPoll: shouldPoll,

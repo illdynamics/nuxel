@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-04 — v0.9.20-beta: PERF-10 redundant polling
+
+- **PERF-10:** eliminates redundant Home metrics and PenGuru model-download
+  polling without behavior change. Home lifecycle notifications no longer
+  restart the metrics loop, hide/disable cancels scheduled work and aborts the
+  active fetch (serial fencing still rejects late completions), and graphics
+  status is single-flight with a 60 s freshness window. PenGuru model downloads
+  start status polling only when a job is accepted, keep the 1.5 s cadence after
+  each status pass, and stop on terminal jobs or a disabled library. The actual
+  downloader/service is unchanged. Launcher service-worker and manifest cache
+  epochs advance together to `v0919-perf10-poll01` (`pwa_version` ->
+  `0.9.20-beta`). No kernel, boot, modem, systemd, lock/auth, radio, Wi-Fi,
+  telephony, audio, hotspot or bridge-provider change. Deployed and
+  regression-validated on the S10+ — see
+  `docs/performance/10-jredundant-polling/FINAL_REPORT.md`. Physical
+  credential/SMS/voice owner gates remain NOT_TESTED.
+- **Nuxel Amp:** registered `org.nuxel.Amp` in the launcher app registry so the
+  native GTK music player (v0.3.0) is visible in the app drawer.
+- Whole-repo version lockstep `0.9.19-beta -> 0.9.20-beta`.
+
 ## 2026-12-04 — v0.9.19-beta: PERF-09 JavaScript / GTK rendering efficiency
 
 - **PERF-09:** removes genuinely redundant rendering work without behavior

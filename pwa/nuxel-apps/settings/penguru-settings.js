@@ -1,6 +1,6 @@
 import {mountBeak} from "./penguru-beak.js";
 import {bridge} from '../../nuxel-common/bridge.js';
-import {modelLibrary} from './penguru-models.js';
+import {modelLibrary} from './penguru-models.js?v=perf10-poll01';
 const $=id=>document.getElementById('penguru-'+id);let enabled=false;
 async function call(op,params={}){const r=await bridge.call('penguru',op,params);if(!r?.ok)throw Error(r?.detail||r?.error||'Unavailable');return r;}
 const library = modelLibrary($('models'), call);

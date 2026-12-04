@@ -2,6 +2,17 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+**v0.9.20-beta** — PERF-10 eliminates redundant polling without behavior
+change: Home lifecycle notifications no longer restart the metrics loop, hide/
+disable cancels scheduled work, and graphics status is single-flight with a
+60 s freshness window; PenGuru model-download polling starts only when a job is
+accepted and stops on terminal jobs. The launcher service-worker and manifest
+cache epochs advance together to `v0919-perf10-poll01`. Nuxel Amp (v0.3.0) is
+now registered in the launcher app registry so it appears in the app drawer. No
+kernel/firmware/modem/governor/FPS/power-policy change. See
+[`docs/performance/10-jredundant-polling/FINAL_REPORT.md`](docs/performance/10-jredundant-polling/FINAL_REPORT.md)
+and [`docs/releases/v0.9.20-beta.md`](docs/releases/v0.9.20-beta.md).
+
 **v0.9.19-beta** — PERF-09 removes redundant JavaScript / native GTK rendering
 work without behavior change: Home no longer double-renders widgets on the normal
 grid path, grid placement compares coordinates before writing, app search scans
