@@ -50,3 +50,31 @@ kbase path immune to the newly-present render node.
 Kernel #5, phoc pixman + nuxel-wl-fb (CPU bridge), 0 failed units. Recovery
 verified. No further kernel flash required for this fix (it is a Mesa userspace
 change).
+
+## Conclusive strace detail (kernel #5, headless phoc gles2)
+```
+openat("/dev/dri/renderD128") = 7 / 8     (VGEM render node)
+openat("/dev/dri/card0")      = 8          (VGEM primary)
+ioctl(10, DRM_IOCTL_VERSION)  = 0          (VGEM answers DRM ioctl)
+ioctl(10, kbase VERSION_CHECK 0x80/0) = ENOTTY
+ioctl(10, kbase GET_GPUPROPS 0x80/3)  = ENOTTY
+```
+`/dev/mali0` is NEVER opened (grep 'mali' == 0) even with MESA_KBASE_NODE=/dev/mali0
+set. The kbase handshake ioctls are issued against the VGEM DRM node (fd 10),
+which implements DRM_IOCTL_VERSION but NOT the kbase 0x80 ioctls, so they fail
+ENOTTY and panfrost screen init aborts.
+
+The "nuxel: kbase=..." _eglLog emitted by the patched wayland_kbase_probe() is
+ABSENT from stderr, i.e. the patched kbase Wayland WSI path in
+dri2_initialize_wayland_drm() is not being taken by this build at all. The
+deployed EGL library is very likely the SURFACELESS build (-Dplatforms=,
+build-mesa-kbase.sh), which lacks the Wayland platform registration, so
+wlroots' GLES2 renderer falls through to ordinary DRM render-node discovery and
+picks the VGEM node.
+
+## Corrected remediation (concrete)
+Rebuild the Experimental Wayland-WSI Mesa via build-mesa-kbase-wayland.sh
+(-Dplatforms=wayland + mesa-kbase-wayland-wsi.patch), deploy it as the driver
+libgallium/libEGL that phoc loads (or point the GPU wrapper at it), and verify
+/dev/mali0 is opened and kbase GET_GPUPROPS succeeds. This is a userspace Mesa
+rebuild in the aarch64 podman container, NOT a kernel change.
