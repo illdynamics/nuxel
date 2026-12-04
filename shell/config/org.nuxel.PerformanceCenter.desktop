@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Nuxel Performance Center
+Comment=Read-only system performance snapshots
+Exec=/usr/bin/nuxel-performance-center
+Icon=org.nuxel.PerformanceCenter
+Terminal=false
+Categories=System;Monitor;
+StartupNotify=true

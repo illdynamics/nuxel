@@ -7,7 +7,7 @@
 // REGISTRY_VERSION that the launcher publishes on its evidence channel and that
 // tools/s10plus/a33/tests/launcher-registry-test.js asserts ("org.nuxel.Terminal"
 // and "nuxel-settings" present, every PWA served under /pwa/nuxel-apps/).
-const NUXEL_REGISTRY_VERSION = 21;
+const NUXEL_REGISTRY_VERSION = 22;
 
 const NUXEL_APPS = {
     // Native shell apps
@@ -409,6 +409,16 @@ const NUXEL_APPS = {
         description: 'GNOME Papers PDF/document viewer (Fedora aarch64 RPM)',
         capabilities: ['storage:persistent'], docked: false,
     },
+    'org.nuxel.PerformanceCenter': {
+        id: 'org.nuxel.PerformanceCenter',
+        name: 'Nuxel Performance Center', icon: '📊', color: '#58e3f5',
+        category: 'system',
+        type: 'native',
+        url: 'org.nuxel.PerformanceCenter://',
+        native_binary: '/usr/bin/nuxel-performance-center',
+        description: 'Read-only on-demand performance snapshots',
+        capabilities: [], docked: false,
+    },
     'org.gnome.SystemMonitor': {
         id: 'org.gnome.SystemMonitor', name: 'System Monitor', icon: '📈', color: '#4caf50',
         category: 'system', type: 'native',
@@ -480,6 +490,7 @@ const NUXEL_APPS = {
 // native consumers still receive their stable textual icon field while Home
 // renders the supplied PNG pack everywhere an app is shown.
 const NUXEL_APP_ICON_ASSETS = {
+    'org.nuxel.PerformanceCenter': '/assets/app-icons/128/nuxel-performance-center-appicon.png?v=appicons01',
     'nuxel-camera': '/assets/app-icons/128/nuxel-camera-appicon.png?v=appicons01',
     'nuxel-contacts': '/assets/app-icons/128/nuxel-contacts-appicon.png?v=appicons01',
     'nuxel-dialer': '/assets/app-icons/nuxel-phone-appicon.png?v=appicons02',

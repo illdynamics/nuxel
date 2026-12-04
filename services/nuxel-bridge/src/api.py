@@ -257,7 +257,7 @@ DEV_LOOPBACK_BYPASS = (
 # downgrade. NUXEL_BRIDGE_VERSION is the host IMPLEMENTATION version and is
 # allowed to move independently.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.24-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.25-beta')
 
 # Canonical launcher registry, shared with the PWA (pwa/nuxel-common/app-registry.json)
 # and the native shell. The rootfs installs it at /etc/nuxel/app-registry/.
@@ -1508,6 +1508,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "org.gnome.Loupe": ["/usr/bin/loupe"],
         "org.gnome.Papers": ["/usr/bin/papers"],
         "org.gnome.SystemMonitor": ["/usr/bin/gnome-system-monitor"],
+        "org.nuxel.PerformanceCenter": ["/usr/bin/nuxel-performance-center"],
         # PWNAGE-45000 native Software center (GTK3 + PackageKit/polkit).
         "org.gnome.Software": ["/usr/lib/nuxel/nuxel-software"],
         # v0.7.7-beta: the only native Doom path is Chocolate Doom.  Nuxel
@@ -1547,6 +1548,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "org.signal.Signal", "com.stremio.Stremio",
         "org.gnome.FileRoller", "org.gnome.Loupe",
         "org.gnome.Papers", "org.gnome.SystemMonitor",
+        "org.nuxel.PerformanceCenter",
         "org.gnome.Software",
         "org.nuxel.Doom.Chocolate",
     }

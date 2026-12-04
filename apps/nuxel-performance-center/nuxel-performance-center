@@ -1,0 +1,274 @@
+#!/usr/bin/python3
+"""Nuxel Performance Center: foreground-only, read-only kernel snapshots."""
+import os
+import time
+from pathlib import Path
+
+APP_ID = "org.nuxel.PerformanceCenter"
+MAX_READ = 65536
+
+
+def read_text(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as stream:
+            return stream.read(MAX_READ)
+    except OSError:
+        return ""
+
+
+def cpu_ticks(text):
+    try:
+        fields = text.splitlines()[0].split()
+        if fields[0] != "cpu" or len(fields) < 5:
+            return None
+        values = [int(x) for x in fields[1:9]]
+        if min(values) < 0:
+            return None
+        return sum(values), values[3] + (values[4] if len(values) > 4 else 0)
+    except (ValueError, IndexError):
+        return None
+
+
+def cpu_percent(before, after):
+    if before is None or after is None:
+        return None
+    total, idle = after[0] - before[0], after[1] - before[1]
+    if total <= 0 or idle < 0 or idle > total:
+        return None
+    return 100 * (total - idle) / total
+
+
+def memory(text):
+    fields = {}
+    for line in text.splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
+            try:
+                fields[key] = int(value.split()[0])
+            except (ValueError, IndexError):
+                continue
+    def pair(total, free):
+        a, b = fields.get(total), fields.get(free)
+        return (a - b, a) if a is not None and b is not None and 0 <= b <= a else None
+    return pair("MemTotal", "MemAvailable"), pair("SwapTotal", "SwapFree")
+
+
+def net_counters(text):
+    result = {}
+    for line in text.splitlines()[2:]:
+        name, sep, values = line.partition(":")
+        name = name.strip()
+        if not sep or not name or name == "lo":
+            continue
+        try:
+            fields = values.split()
+            rx, tx = int(fields[0]), int(fields[8])
+            if min(rx, tx) >= 0:
+                result[name] = (rx, tx)
+        except (ValueError, IndexError):
+            continue
+    return result
+
+
+def net_rates(before, after, elapsed):
+    if elapsed <= 0:
+        return {}
+    result = {}
+    for name in sorted(after.keys() & before.keys()):
+        rx, tx = (a - b for a, b in zip(after[name], before[name]))
+        if min(rx, tx) >= 0:
+            result[name] = (rx / elapsed, tx / elapsed)
+    return result
+
+
+def thermal():
+    result = []
+    try:
+        zones = sorted(Path("/sys/class/thermal").glob("thermal_zone*"))[:64]
+    except OSError:
+        return result
+    for zone in zones:
+        try:
+            value = int(read_text(zone / "temp").strip()) / 1000
+            name = read_text(zone / "type").strip()[:64] or zone.name
+            if -40 <= value <= 150:
+                result.append((name, value))
+        except ValueError:
+            continue
+    return result
+
+
+def gpu_percent():
+    # The existing metrics daemon uses the Mali utilization node. Do not
+    # wake that daemon, open a GPU device, or infer utilization from frequency.
+    raw = read_text("/sys/devices/platform/18500000.mali/utilization").strip()
+    try:
+        value = float(raw.rstrip("%"))
+        return value if 0 <= value <= 100 else None
+    except ValueError:
+        return None
+
+
+def storage():
+    try:
+        st = os.statvfs("/")
+        total = st.f_blocks * st.f_frsize
+        available = st.f_bavail * st.f_frsize
+        return (total - st.f_bfree * st.f_frsize, total, available)
+    except OSError:
+        return None
+
+
+def snapshot():
+    return (time.monotonic(), cpu_ticks(read_text("/proc/stat")),
+            net_counters(read_text("/proc/net/dev")))
+
+
+def run():
+    import gi
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk, GLib, Gdk, Gio
+
+    class Center(Gtk.Application):
+        def __init__(self):
+            super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+            self.win = None
+            self.timer = 0
+            self.first = None
+
+        def do_activate(self):
+            if self.win is not None:
+                self.win.present()
+                return
+            self.win = Gtk.ApplicationWindow(application=self, title="Nuxel Performance Center")
+            self.win.set_default_size(360, 640)
+            css = Gtk.CssProvider()
+            css.load_from_data(b"""
+                .perf-center { background: #10191e; color: #e6f4f6; }
+                .perf-card { background: #1b2a32; border-radius: 12px; padding: 12px; }
+                .perf-title { color: #58e3f5; font-weight: bold; font-size: 15px; }
+                .perf-value { color: #e6f4f6; }
+            """)
+            Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+                                                      Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            self.win.add_css_class("perf-center")
+            outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            for setter in (outer.set_margin_start, outer.set_margin_end,
+                           outer.set_margin_top, outer.set_margin_bottom):
+                setter(12)
+            self.win.set_child(outer)
+            header = Gtk.Label(label="NUXEL  /  PERFORMANCE CENTER", xalign=0)
+            header.add_css_class("perf-title")
+            header.set_wrap(True)
+            outer.append(header)
+            self.status = Gtk.Label(label="Read-only • on-demand • no tuning", xalign=0)
+            self.status.set_wrap(True)
+            outer.append(self.status)
+            self.button = Gtk.Button(label="Refresh snapshot")
+            self.button.connect("clicked", self.refresh)
+            outer.append(self.button)
+            scroll = Gtk.ScrolledWindow(vexpand=True)
+            scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            outer.append(scroll)
+            cards = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            scroll.set_child(cards)
+            self.labels = {}
+            for key, title in (
+                ("cpu", "CPU utilization"), ("ram", "RAM / swap"),
+                ("gpu", "GPU utilization"), ("thermal", "Thermal sensors"),
+                ("storage", "Root filesystem"), ("net", "Network throughput"),
+                ("uptime", "Uptime / load average")
+            ):
+                card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+                card.add_css_class("perf-card")
+                heading = Gtk.Label(label=title, xalign=0)
+                heading.add_css_class("perf-title")
+                card.append(heading)
+                value = Gtk.Label(label="Not sampled", xalign=0, wrap=True,
+                                  selectable=True)
+                value.add_css_class("perf-value")
+                card.append(value)
+                cards.append(card)
+                self.labels[key] = value
+            self.win.connect("close-request", self.close)
+            self.win.connect("notify::is-active", self.active_changed)
+            self.win.connect("unmap", lambda *_: self.cancel())
+            self.win.present()
+
+        def cancel(self):
+            if self.timer:
+                GLib.source_remove(self.timer)
+                self.timer = 0
+                self.first = None
+                self.status.set_text("Snapshot cancelled; refresh when visible.")
+                self.button.set_sensitive(True)
+
+        def close(self, *_):
+            self.cancel()
+            self.win = None
+            return False
+
+        def active_changed(self, window, *_):
+            if not window.is_active():
+                self.cancel()
+
+        def refresh(self, *_):
+            if self.timer or not self.win or not self.win.is_active():
+                return
+            self.button.set_sensitive(False)
+            self.status.set_text("Sampling for one second…")
+            self.first = snapshot()
+            self.timer = GLib.timeout_add(1000, self.finish)
+
+        def finish(self):
+            self.timer = 0
+            if not self.win or not self.win.is_active() or not self.first:
+                self.first = None
+                if self.win:
+                    self.button.set_sensitive(True)
+                    self.status.set_text("Snapshot cancelled; refresh when visible.")
+                return GLib.SOURCE_REMOVE
+            second = snapshot()
+            first, self.first = self.first, None
+            unavailable = "Unavailable"
+            def show(key, value):
+                self.labels[key].set_text(value)
+            def memfmt(pair):
+                if pair is None:
+                    return unavailable
+                used, total = pair
+                if total == 0:
+                    return "Not configured"
+                return f"{used / 1048576:.2f} / {total / 1048576:.2f} GiB ({100 * used / total:.1f}%)"
+            cpu = cpu_percent(first[1], second[1])
+            show("cpu", unavailable if cpu is None else f"{cpu:.1f}%")
+            ram, swap = memory(read_text("/proc/meminfo"))
+            show("ram", "RAM: " + memfmt(ram) + "\nSwap: " + memfmt(swap))
+            gpu = gpu_percent()
+            show("gpu", unavailable if gpu is None else f"{gpu:.1f}%")
+            temperatures = thermal()
+            show("thermal", "\n".join(f"{n}: {t:.1f} °C" for n, t in temperatures) or unavailable)
+            disk = storage()
+            show("storage", unavailable if disk is None else
+                 f"{disk[0] / 2**30:.1f} / {disk[1] / 2**30:.1f} GiB used\n"
+                 f"{disk[2] / 2**30:.1f} GiB available")
+            rates = net_rates(first[2], second[2], second[0] - first[0])
+            show("net", "\n".join(f"{n}: ↓ {rx / 1024:.1f} ↑ {tx / 1024:.1f} KiB/s"
+                                  for n, (rx, tx) in rates.items()) or unavailable)
+            try:
+                uptime = float(read_text("/proc/uptime").split()[0])
+                hours, minutes = divmod(int(uptime // 60), 60)
+                load = " / ".join(read_text("/proc/loadavg").split()[:3])
+                show("uptime", f"{hours}h {minutes}m\nLoad: {load or unavailable}")
+            except (ValueError, IndexError, OverflowError):
+                show("uptime", unavailable)
+            self.status.set_text("Snapshot complete • " + time.strftime("%H:%M:%S") +
+                                 " • no background sampling")
+            self.button.set_sensitive(True)
+            return GLib.SOURCE_REMOVE
+
+    return Center().run(None)
+
+
+if __name__ == "__main__":
+    raise SystemExit(run())

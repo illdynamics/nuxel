@@ -57,6 +57,18 @@ for _icon in (root / 'assets/nuxel-quicksettings-icon-pack').rglob('*'):
         items.add(_icon.relative_to(root).as_posix())
 items.update({
     'assets/nuxel-penguru-squad.png',
+    # PERF15: native Performance Center executable, desktop entry, and its
+    # launcher icon (installed to hicolor on-device via deploy-live targets).
+    'apps/nuxel-performance-center/nuxel-performance-center',
+    'shell/config/org.nuxel.PerformanceCenter.desktop',
+    'assets/app-icons/128/nuxel-performance-center-appicon.png',
+    # Launcher artwork the Home drawer resolves by /assets/*: keep the
+    # PenguInterface master icon and the three owner applogo masters in the
+    # delta so live deploys refresh them (previously image-only).
+    'assets/nuxel-app-penguinterface.png',
+    'assets/app-icons/nuxel-amp-applogo.png',
+    'assets/app-icons/nuxel-penguinterface-applogo.png',
+    'assets/app-icons/nuxel-pengurusquad-applogo.png',
     'services/nuxel-bridge/src/penguru_api.py',
     # PWNAGE-CAM: native camera app, private org.nuxel.Camera broker, capture
     # client + diagnostic. The aarch64 nuxel-fimc-capture binary is built by
