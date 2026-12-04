@@ -514,6 +514,8 @@ def main(argv=None) -> int:
     ap.add_argument("--no-restart", action="store_true")
     ap.add_argument("--restart", default="nuxel-bridge,nuxel-http-bridge,nuxel-soundd,nuxel-clockd")
     args = ap.parse_args(argv)
+    if args.apply and args.dry_run:
+        ap.error("--apply and --dry-run are mutually exclusive")
 
     if not args.payload:
         version = (ROOT / "VERSION").read_text().strip()
@@ -532,12 +534,13 @@ def main(argv=None) -> int:
 
     permission_gid = permission_store_gid(args, args.host)
     print("PERMISSION_STORE_GID %s" % (permission_gid if permission_gid is not None else "unresolved"))
-    ensure_permd_state_acl(args, args.host)
     staged = stage(payload, manifest, plan, permission_gid)
     print("STAGED %s (%d bytes, sha256 %s)" % (staged, staged.stat().st_size, sha256_file(staged)))
     if not args.apply:
         print("DRY_RUN complete; pass --apply to deploy to %s@%s" % (args.user, args.host))
         return 0
+
+    ensure_permd_state_acl(args, args.host)
 
     stamp = subprocess.run(["date", "-u", "+%Y%m%dT%H%M%SZ"], capture_output=True, text=True, check=True).stdout.strip()
     remote_path = "/tmp/nuxel-live-%s.tar.gz" % manifest["version"].lstrip("v")
