@@ -1,0 +1,24 @@
+[Unit]
+Description=Nuxel CPU presentation fallback (only when zero-copy init fails)
+Documentation=file:/usr/share/doc/nuxel/PERF18C-ZERO-COPY.md
+After=nuxel-wayland.service
+Wants=nuxel-wayland.service
+
+[Service]
+Type=simple
+Environment=XDG_RUNTIME_DIR=/run/nuxel-wayland
+Environment=XDG_SESSION_TYPE=wayland
+Environment=WAYLAND_DISPLAY=wayland-0
+Environment=NUXEL_TARGET_FPS=20
+# Publish an explicit fallback marker so diagnostics never mislabel CPU
+# presentation as zero-copy.
+ExecStartPre=/bin/sh -c ': > /run/nuxel-present-fallback'
+ExecStart=/usr/lib/nuxel/nuxel-wl-fb
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=5
+KillMode=control-group
+SendSIGKILL=yes
+
+[Install]
+WantedBy=multi-user.target
