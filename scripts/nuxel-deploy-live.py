@@ -285,6 +285,8 @@ def targets_for(source: str):
         return [("/usr/share/applications/" + os.path.basename(source), 0o644)]
     if source == "services/nuxel-s10/bin/nuxel-flatpak-firefox":
         return [("/usr/lib/nuxel/nuxel-flatpak-firefox", 0o755)]
+    if source == "services/nuxel-s10/bin/nuxel-abox-keepawake.sh":
+        return [("/usr/lib/nuxel/nuxel-abox-keepawake.sh", 0o755)]
     if source == "services/nuxel-s10/bin/nuxel-abox-firmware-reload-boot.sh":
         return [("/usr/lib/nuxel/nuxel-abox-firmware-reload-boot.sh", 0o755)]
     if source == "services/nuxel-s10/bin/nuxel-audio-perms.sh":

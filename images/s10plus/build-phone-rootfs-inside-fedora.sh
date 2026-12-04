@@ -798,6 +798,7 @@ install -m 0644 /nuxel/services/nuxel-session/systemd/nuxel-boot-sound.service.d
     "$STAGE/etc/systemd/system/nuxel-boot-sound.service.d/20-warmup-keepalive.conf"
 # PWNAGE-43000 standalone audio + ABOX reload + Wi-Fi/charger policy
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-audio-session.sh "$STAGE/usr/lib/nuxel/nuxel-audio-session.sh"
+install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-abox-keepawake.sh "$STAGE/usr/lib/nuxel/nuxel-abox-keepawake.sh"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-abox-firmware-reload.sh "$STAGE/usr/lib/nuxel/nuxel-abox-firmware-reload.sh"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-abox-firmware-reload-boot.sh "$STAGE/usr/lib/nuxel/nuxel-abox-firmware-reload-boot.sh"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-audio-route.sh "$STAGE/usr/lib/nuxel/nuxel-audio-route.sh"
@@ -856,6 +857,9 @@ install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-audio-session.service "$
 install -d -m 0755 "$STAGE/etc/systemd/system/nuxel-audio-session.service.d"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-audio-session.service.d/10-stop-bound.conf "$STAGE/etc/systemd/system/nuxel-audio-session.service.d/10-stop-bound.conf"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-audio-stop.sh "$STAGE/usr/lib/nuxel/nuxel-audio-stop.sh"
+install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-abox-keepawake.service "$STAGE/etc/systemd/system/nuxel-abox-keepawake.service"
+# Mirror the existing handset enablement; do not restore the radiod ordering edge.
+ln -sf ../nuxel-abox-keepawake.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-abox-keepawake.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-abox-firmware-reload.service "$STAGE/etc/systemd/system/nuxel-abox-firmware-reload.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-audio-route.service "$STAGE/etc/systemd/system/nuxel-audio-route.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-audio-route-retry.service "$STAGE/etc/systemd/system/nuxel-audio-route-retry.service"
