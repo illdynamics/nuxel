@@ -131,6 +131,7 @@ static struct zwlr_screencopy_manager_v1 *scm;
 static struct zwp_linux_dmabuf_v1 *dmabuf_global;
 
 static volatile sig_atomic_t running = 1;
+static volatile int wl_lost = 0;
 
 /* screencopy per-frame state */
 static int have_dmabuf_info, have_ready, have_failed;
@@ -465,7 +466,7 @@ static int capture_frame(struct captured_buf *cb) {
   zwlr_screencopy_frame_v1_add_listener(frame, &sc_listener, NULL);
 
   while (running && !have_dmabuf_info && !have_failed) {
-    if (wl_display_dispatch(dpy) < 0) { running = 0; zwlr_screencopy_frame_v1_destroy(frame); return -1; }
+    if (wl_display_dispatch(dpy) < 0) { wl_lost = 1; running = 0; zwlr_screencopy_frame_v1_destroy(frame); return -1; }
   }
   if (have_failed) { zwlr_screencopy_frame_v1_destroy(frame); return -2; }
   if (!have_dmabuf_info) { zwlr_screencopy_frame_v1_destroy(frame); return -1; }
@@ -487,7 +488,7 @@ static int capture_frame(struct captured_buf *cb) {
   wl_buffer_destroy(wb);
 
   while (running && !have_ready && !have_failed) {
-    if (wl_display_dispatch(dpy) < 0) { running = 0; break; }
+    if (wl_display_dispatch(dpy) < 0) { wl_lost = 1; running = 0; break; }
   }
   zwlr_screencopy_frame_v1_destroy(frame);
   if (have_failed) { close(cfd); failed++; return -2; }
@@ -648,10 +649,13 @@ int main(void) {
     }
   }
 
-  st("EXIT presented=%llu failed=%llu frames=%llu", (unsigned long long)presented,
-    (unsigned long long)failed, (unsigned long long)frames_total);
+  st("EXIT presented=%llu failed=%llu frames=%llu wl_lost=%d", (unsigned long long)presented,
+    (unsigned long long)failed, (unsigned long long)frames_total, wl_lost);
   close(fbfd);
   owner_lock_release();
   wl_display_disconnect(dpy);
-  return 0;
+  /* rc=5 on a lost Wayland connection tells systemd Restart=on-failure to
+   * reconnect and re-own the panel; the backend selector must NOT treat this
+   * as a hard init failure (it is a transient compositor restart). */
+  return wl_lost ? 5 : 0;
 }
