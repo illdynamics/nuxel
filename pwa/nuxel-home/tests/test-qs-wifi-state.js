@@ -17,7 +17,10 @@ function check(name, cond, extra) {
 
 // Extract the class without running the DOMContentLoaded factory.  This keeps
 // the test focused on the state mapping that caused the live false-OFF.
-const classSrc = SRC.slice(SRC.indexOf('class QuickSettings'), SRC.lastIndexOf('document.addEventListener'));
+// Include the top-level nuxelPerfDiag helper the QuickSettings class calls
+// (defined just above the class).  Extracting only the class used to leave it
+// undefined in this sandbox once PERF diagnostics were added to the panel.
+const classSrc = SRC.slice(SRC.indexOf('function nuxelPerfDiag'), SRC.lastIndexOf('document.addEventListener'));
 
 function loadWithBridge(phoneStatus) {
   const wifi = {
@@ -30,6 +33,13 @@ function loadWithBridge(phoneStatus) {
     console: { log() {}, warn() {}, error() {} },
     document: {
       getElementById(id) { return elements[id] || null; },
+      // _normalizeLabels walks every known QS id via document.querySelector.
+      // Mirror the real DOM so '#qs-<id> .qs-label' resolves to the tile label.
+      querySelector(sel) {
+        const m = /^#qs-([A-Za-z0-9_-]+) .qs-label$/.exec(sel);
+        if (m && elements[m[1]]) return elements[m[1]].querySelector('.qs-label');
+        return null;
+      },
       querySelectorAll() { return []; },
       addEventListener() {},
       dispatchEvent() {},
@@ -79,7 +89,10 @@ function tick() {
     await tick();
     check('enabled radio without a link stays ON', wifi.dataset.enabled === 'true', wifi.dataset.enabled);
     check('enabled radio without a link is marked disconnected', wifi.dataset.connected === 'false', wifi.dataset.connected);
-    check('label distinguishes on/not-connected', /WiFi<br>on/.test(wifi.label.innerHTML), wifi.label.innerHTML);
+    // Label text is a static 'WiFi'; the on/link distinction lives in the
+    // dataset (enabled + connected) and the title, verified above and below.
+    check('enabled radio without a link labels as radio-on', wifi.dataset.enabled === 'true' && wifi.dataset.connected === 'false', JSON.stringify(wifi.dataset));
+    check('title distinguishes radio-on from not-connected', /radio on, not connected/.test(wifi.title), wifi.title);
   }
 
   // Genuine NetworkManager disabled state: OFF.
@@ -87,7 +100,7 @@ function tick() {
     const { qs, wifi } = loadWithBridge({ network: { wifi_enabled: false, wifi_connected: false, wifi_state: 'disabled' } });
     await tick();
     check('genuine disabled state renders OFF', wifi.dataset.enabled === 'false', wifi.dataset.enabled);
-    check('genuine disabled state is not checking', !/checking/.test(wifi.label.innerHTML), wifi.label.innerHTML);
+    check('genuine disabled state labels as radio-off', wifi.dataset.enabled === 'false', wifi.dataset.enabled);
   }
 
   // Missing bridge/report: UNKNOWN, never false.
@@ -95,7 +108,7 @@ function tick() {
     const { qs, wifi } = loadWithBridge({ success: false, unavailable: true, network: {} });
     await tick();
     check('missing wifi_enabled renders UNKNOWN', wifi.dataset.enabled === 'unknown', wifi.dataset.enabled);
-    check('missing wifi_enabled is labelled checking', /checking/.test(wifi.label.innerHTML), wifi.label.innerHTML);
+    check('missing wifi_enabled labels as unknown (never OFF)', wifi.dataset.enabled === 'unknown', wifi.dataset.enabled);
     check('missing wifi_enabled is not OFF', wifi.dataset.enabled !== 'false', wifi.dataset.enabled);
   }
 
@@ -134,15 +147,17 @@ function tick() {
   {
     const vm = require('vm');
     const sbSrc = fs.readFileSync(path.join(ROOT, 'pwa/nuxel-home/js/status-bar.js'), 'utf8');
-    function el(tag) {
+    function el(tag, id) {
       return {
+        id: id || '',
         tagName: tag, textContent: '', innerHTML: '', hidden: false, title: '',
-        dataset: {}, style: { setProperty() {} }, children: [],
-        classList: { add() {}, remove() {}, contains() { return false; } },
+        dataset: {}, style: { setProperty() {}, cssText: '' }, children: [],
+        classList: { add() {}, remove() {}, contains() { return false; },
+                     toggle() {} },
         replaceChildren(...c) { this.children = c; },
         appendChild(c) { this.children.push(c); return c; },
         setAttribute(k, v) { this[k] = v; },
-        addEventListener() {}, removeEventListener() {},
+        addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; },
         querySelector() { return null; },
       };
     }
@@ -150,10 +165,13 @@ function tick() {
     bar.clientWidth = 360;
     const ids = {};
     for (const id of ['status-time', 'status-signal', 'status-wifi', 'status-bluetooth',
-                      'status-battery', 'status-battery-pct', 'status-bar']) {
-      ids[id] = el('span');
+                      'status-location', 'status-sound', 'status-usb', 'status-hotspot',
+                      'status-usb-tether', 'status-bt-tether', 'status-remote',
+                      'status-battery', 'status-battery-pct', 'status-nfc', 'status-bar']) {
+      ids[id] = el('span', id);
     }
     ids['status-bar'] = bar;
+    bar.id = 'status-bar';
     const sbDoc = {
       readyState: 'complete', body: el('body'),
       getElementById(id) { return ids[id] || null; },

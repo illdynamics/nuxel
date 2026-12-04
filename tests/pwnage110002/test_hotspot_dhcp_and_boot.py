@@ -116,14 +116,28 @@ def test_firewall_allows_hotspot_clients_to_broker_and_dhcp():
 
 def test_qs_hotspot_icon_contract_blue_on_green_connected():
     js = read("pwa/nuxel-home/js/qs.js")
-    assert "data-hotspot" in js
-    assert "data-hotspot = " in js or "dataset.hotspot = " in js
+    # The QS hotspot tile carries a semantic tri-state (off/on/connected) via
+    # dataset.hotspot, while its on/off colour uses the SAME generic
+    # data-enabled contract as every other QS toggle.  The blue/green/off
+    # treatment was intentionally moved to the top status-bar sharing glyphs
+    # (data-sharing) and is NOT applied to the QS tile itself.
+    assert "dataset.hotspot" in js
+    assert "dataset.hotspot = " in js or "dataset.hotspot=" in js
     assert "'connected'" in js
+    # The tile must still distinguish all three states so a client/peer link is
+    # never painted exactly like a service with no client, and never falsely
+    # greyed while active.
+    assert "!enabled ? 'off' : (connected ? 'connected' : 'on')" in js
+
     css = read("pwa/nuxel-home/css/status-bar.css")
-    # Blue for "on", green for "connected", muted for "off".
-    assert '[data-hotspot="on"] img.qs-icon' in css
-    assert '[data-hotspot="connected"] img.qs-icon' in css
-    assert '[data-hotspot="off"] img.qs-icon' in css
+    # Generic QS icon colour: ON is theme accent, muted otherwise.
+    assert '.qs-item[data-enabled="true"] .qs-icon' in css
+    # Top status-bar sharing glyph keeps the owner-approved blue (on) and
+    # green (connected) faces; muted/off stays hidden.
+    assert '#status-hotspot[data-sharing="on"]' in css
+    assert '#status-hotspot[data-sharing="connected"]' in css
+    assert "background-color: #5cb6ff" in css   # blue  = on
+    assert "background-color: #74e6a0" in css   # green = connected
 
 
 def test_qs_tile_cannot_wedge_on_busy():
