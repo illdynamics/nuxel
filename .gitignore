@@ -213,3 +213,6 @@ work
 /Ill Dynamics - Explode \[WIP 1.04\].wav
 # Built noarch RPMs (regenerable from apps/nuxel-amp/ + spec on Fedora).
 /nuxel-amp-*.rpm
+
+# --- PERF13 local diagnostic evidence (host-local, mode-700, never committed) ---
+.perf13-evidence/
