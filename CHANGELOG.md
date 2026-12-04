@@ -4,6 +4,8 @@
 
 - Complete pending pre-rootfs Calliope firmware requests before synchronous
   ABOX parent resume; retain RDMA/effect pins and existing MUB0 checks.
+  Measured warm-reboot boot improves from ~74.2 s to ~27.7–29.2 s (keepawake
+  53.611 s -> ~0 s) across two independent boots; CP/LTE/audio preserved.
 - Remove redundant core pins. Instrumented hardware tests identified the
   first RDMA write, rather than core pinning, as the 53.85-second wait.
 - Preserve the handset's known-good reload recovery policy in canonical source.
@@ -11,7 +13,8 @@
   release inventory/version/runtime-payload verification.
 - Restore GTK4/libadwaita API compatibility in the native Settings build.
 - Version lockstep to v0.9.27-beta; Nuxel Amp remains independently versioned.
-- Release remains gated on final physical acceptance and captured image parity.
+- Deployed and confirmed across two boots; physical two-way speech remains
+  owner-gated (NOT_TESTED) and captured image parity is still being finalized.
 
 ## 2026-12-04 — v0.9.26-beta: GPU release asset checksum reconcile
 

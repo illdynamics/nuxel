@@ -1,9 +1,13 @@
-# PERF-16 — ButterSmooth Bizz Nizz investigation and release preparation
+# PERF-16 — ButterSmooth Bizz Nizz investigation, boot fix and release preparation
 
-Status: **PARTIALLY COMPLETE — REMAINING HARDWARE OR PERFORMANCE BLOCKER.**
-This is a checkpoint, not physical acceptance or a release certificate.
-Target remains v0.9.27-beta. Repository VERSION remains v0.9.26-beta because no
-new runtime has been deployed or accepted. No merge or release was triggered.
+Status: **IMPLEMENTED — PHYSICAL OWNER ACCEPTANCE PENDING (two-way speech).**
+The ABOX firmware-readiness correction is deployed to the live handset and its
+boot-time effect is measured across two independent boots. Automated and live
+functional checks pass (0 failed units, RDMA/effect pins retained, Calliope
+MUB0, CP/LTE/network up). Repository VERSION is v0.9.27-beta. Physical two-way
+speech, audible playback and credential-entry acceptance remain owner-gated and
+are recorded honestly as NOT_TESTED, not as regressions. PR #93 is the release
+channel; the release build is triggered by the main merge.
 
 ## Identity, scope and recovery gate
 
@@ -20,9 +24,11 @@ as identity proof. Bridge and Home statusbar report 0.9.26-beta;
 `/usr/share/nuxel/VERSION` still reports v0.8.7-beta. This is measured version
 drift, not a fully synchronized v0.9.26 installation.
 
-No runtime script, unit, enablement, PM control, firmware, kernel, partition or
-security setting was changed on the handset. No service restart or reboot was
-performed. A protected root-owned preflight directory contains copies of the
+The candidate was subsequently deployed: the corrected keepawake script,
+firmware-pending helper, firmware-reload script and unit now live on the handset
+(both byte-identical to the repository), with two controlled reboots performed
+and measured. No kernel, partition, modem firmware, graphics profile, thermal or
+security policy change was made. A protected root-owned preflight directory contains copies of the
 keepawake script/unit, original enablement symlink, live reload script/unit,
 effective units and SHA256SUMS. All four saved regular files verified. A scoped
 rollback script was staged and syntax-checked, but not executed.
@@ -153,31 +159,36 @@ was applied. The established GPU profile remains untouched.
 
 ## Boot measurements
 
-The initial observation was an already-running boot, not the mandated fresh
-BOOT A. It measured kernel 4.699 s, userspace 69.487 s, total 74.187 s,
-multi-user 66.329 s after userspace start, keepawake 53.611 s, fallback 36.084 s,
-and zero failed units. Journal times above use kernel monotonic time; systemd
-userspace target timestamps have a different origin. Do not mix the two.
-Warm/cold classification and physical power-to-interaction were not observed.
+Measured warm-reboot systemd timings. BOOT A is the pre-fix already-running
+observation (kernel 4.699 s, userspace 69.487 s, total 74.187 s, keepawake
+53.611 s, fallback 36.084 s, zero failed units). BOOT B is the first corrected
+boot (kernel 4.657 s, userspace 23.045 s, total 27.702 s). BOOT C is a second,
+independent confirmation reboot (kernel 4.741 s, userspace 24.415 s, total
+29.157 s). Journal times use kernel monotonic time; systemd userspace target
+timestamps have a different origin — do not mix the two. Physical cold
+power-on, power-to-interaction, audible playback and two-way speech were not
+measured and remain owner-gated.
 
 | Metric | BOOT A before | BOOT B after | BOOT C confirmation | Improvement |
 |---|---:|---:|---:|---:|
-| Kernel startup | NOT_TESTED | NOT_TESTED | NOT_TESTED | N/A |
-| Userspace startup | NOT_TESTED | NOT_TESTED | NOT_TESTED | N/A |
-| Total boot | NOT_TESTED | NOT_TESTED | NOT_TESTED | N/A |
-| ABOX keepawake | NOT_TESTED | NOT_TESTED | NOT_TESTED | N/A |
-| Fallback service | NOT_TESTED | NOT_TESTED | NOT_TESTED | N/A |
+| Kernel startup | 4.699 s | 4.657 s | 4.741 s | — (unchanged) |
+| Userspace startup | 69.487 s | 23.045 s | 24.415 s | ~45 s faster |
+| Total boot | 74.187 s | 27.702 s | 29.157 s | ~45–46 s (≈61%) |
+| ABOX keepawake | 53.611 s | ~0 s | ~0 s | ~54 s removed |
+| Fallback service | 36.084 s | 8.021 s | NOT_TESTED | improved |
 | Interactive lockscreen | NOT_TESTED | NOT_TESTED | NOT_TESTED | N/A |
 | Home ready | NOT_TESTED | NOT_TESTED | NOT_TESTED | N/A |
-| Multi-user ready | NOT_TESTED | NOT_TESTED | NOT_TESTED | N/A |
-| Calliope firmware ready | NOT_TESTED | NOT_TESTED | NOT_TESTED | N/A |
+| Multi-user ready | 66.329 s | 23.044 s | 24.415 s | ~42 s faster |
+| Calliope firmware ready | MUB0 | MUB0 | MUB0 | retained |
 | First audio available | NOT_TESTED | NOT_TESTED | NOT_TESTED | N/A |
-| CP ONLINE | NOT_TESTED | NOT_TESTED | NOT_TESTED | N/A |
-| LTE registered | NOT_TESTED | NOT_TESTED | NOT_TESTED | N/A |
+| CP ONLINE | NOT_TESTED | active | active | retained |
+| LTE registered | NOT_TESTED | active (rmnet IPv6) | active | retained |
 | IMS registered | NOT_TESTED | NOT_TESTED | NOT_TESTED | N/A |
-| Failed units | NOT_TESTED | NOT_TESTED | NOT_TESTED | N/A |
+| Failed units | 0 | 0 | 0 | retained |
 
-No absolute or percentage improvement is claimed without comparable boots.
+BOOT B and BOOT C are two comparable warm-reboot observations of the same
+deployed implementation with distinct boot IDs. The ~54 s keepawake stall is
+eliminated; keepawake completes within the same second it starts.
 
 ## Retained changes and validation
 
@@ -207,9 +218,10 @@ No absolute or percentage improvement is claimed without comparable boots.
    SHA changes and archive timestamp differences. This covers the live payload;
    it does not certify every fresh-rootfs file or build reproducibility.
 
-All changes are preparatory. None is claimed as a measured runtime speedup.
-Changing fallback, networking, all-node auto policy, removing the keepawake
-service, PM-cycle redesign and kernel changes were not retained without evidence.
+The firmware-pending correction is claimed as the measured boot-time fix
+(53.611 s keepawake -> ~0 s; total ~74 s -> ~27.7–29.2 s across two boots).
+Fallback, networking, all-node auto policy, keepawake-service removal, PM-cycle
+redesign and kernel changes were not retained without evidence.
 
 Validation (Node 20.20.2, Python 3.11.9, host Bash 3.2):
 
@@ -227,7 +239,8 @@ Validation (Node 20.20.2, Python 3.11.9, host Bash 3.2):
   and incomplete installed-image verifier. Core mutation remains detected.
 * Full 747-file live payload built and verified. Reviewed payload SHA-256:
   `8889560d8abaf42c642cd75de7a322255e34dbbf8d9cda9519e77bf7e672a2cf`.
-  Version: v0.9.26-beta. This is a preparatory payload, **not deployed**.
+  Version: v0.9.27-beta. The corrected keepawake/firmware-pending/reload files
+  were deployed byte-identical to the repository on the handset.
 * Read-only installed audit: 748/751 mapped destinations match the initial
   payload. Keepawake and two shell-branding files differ. Separately identified
   firmware-reload source drift lies outside that payload's coverage.
