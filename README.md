@@ -2,12 +2,12 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.27-beta — release candidate, physical acceptance pending.** PERF-16
-resolves an ABOX firmware-request wait before audio power pinning. An initial
-measured warm boot fell from 88.108 s to 27.702 s; this is systemd timing,
-not a physical interaction or speech acceptance claim. See
-[`docs/releases/v0.9.27-beta.md`](docs/releases/v0.9.27-beta.md) and the
-[PERF-16 report](docs/performance/16-buttersmooth-bizznizz/FINAL_REPORT.md).
+**v0.9.28-beta — release candidate, physical acceptance pending.** Restores
+the Reboot power-menu entry and its accepted OSD message, removes the leftover
+empty "blue rectangle" after power actions, keeps the `nuxel-pow.mp3` volume
+cue at the live PipeWire sink level (0-250%), and points the Nuxel Amp
+launcher icon at the owner `assets/app-icons/nuxel-amp-applogo.png` master.
+See [`docs/releases/v0.9.28-beta.md`](docs/releases/v0.9.28-beta.md).
 
 **v0.9.26-beta** — reconciles the `release/s10plus/gpu` SHA-256 checksums and
 manifest for the current `nuxel-wayland-gpu-wrapper.sh` / `nuxel-session.sh`

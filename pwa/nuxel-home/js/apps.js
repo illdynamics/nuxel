@@ -497,6 +497,7 @@ const NUXEL_APP_ICON_ASSETS = {
     'nuxel-edge-fx': '/assets/app-icons/128/nuxel-edge-fx-appicon.png?v=appicons01',
     'nuxel-messages': '/assets/app-icons/128/nuxel-messages-appicon.png?v=appicons01',
     'nuxel-settings': '/assets/app-icons/128/nuxel-settings-appicon.png?v=appicons01',
+    'org.nuxel.Amp': '/assets/app-icons/nuxel-amp-applogo.png?v=appicons01',
     'org.nuxel.Authenticator': '/assets/app-icons/128/nuxel-authenticator-appicon.png?v=appicons01',
     'org.nuxel.Browser': '/assets/app-icons/128/nuxel-browser-appicon.png?v=appicons01',
     'org.nuxel.Calculator': '/assets/app-icons/128/nuxel-calculator-appicon.png?v=appicons01',

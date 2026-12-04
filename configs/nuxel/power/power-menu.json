@@ -37,7 +37,7 @@
     },
     {
       "id": "restart",
-      "label": "Restart",
+      "label": "Reboot",
       "icon": "restart",
       "action": "systemctl-reboot",
       "dispatch": "userspace",
