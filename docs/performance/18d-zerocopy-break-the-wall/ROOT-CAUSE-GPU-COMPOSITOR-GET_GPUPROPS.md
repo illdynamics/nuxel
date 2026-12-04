@@ -55,3 +55,36 @@ create → pan_kmod gpuprops query), NOT the surfaceless path.
 - Kernel #5 active, 0 failed units, phoc pixman + nuxel-wl-fb CPU bridge
   (known-good recovery state). Recovery verified (known-good da02faee..., host
   + on-device).
+
+## Mesa-level root cause (pinned source inspected: mesa-unified-drivers @ a5010bb447)
+
+kbase_kmod.c kbase_kmod_query_props() first queries GET_GPUPROPS with
+{size=0}, expecting the ioctl RETURN VALUE to be the stream byte count. The
+live error "GET_GPUPROPS size query failed (ret=-1, err=25)" is errno ENOTTY
+from the raw ioctl(fd, KBASE_IOCTL_GET_GPUPROPS, &{0}) failing.
+
+Two distinct Mesa builds exist and they are NOT interchangeable:
+- build-mesa-kbase.sh        -> -Dplatforms=      (surfaceless only)
+  = /usr/lib64/libgallium_dri.so (Nov 3). This is what nuxel-kbase-egl-probe
+    uses and it WORKS (kbase handshake + GET_GPUPROPS succeed).
+- build-mesa-kbase-wayland.sh -> -Dplatforms=wayland (Wayland WSI)
+  staging build (Nov 1, /usr/local/lib/nuxel-gpu). This ALSO errors GET_GPUPROPS
+  ENOTTY (seen in nuxel-wsi-canary), and so does the wrapper's GPU attempt.
+
+The phoc GPU wrapper (nuxel-wayland-gpu-wrapper.sh) points LIBGL_DRIVERS_PATH
+at /usr/lib64/dri (the SURFACELESS build, no wayland platform). phoc
+--no-xwayland with WLR_RENDERER=gles2 therefore runs dri2_initialize_wayland_drm
+against a library whose wayland WSI path cannot complete the kbase handshake
+(and/or the per-open VERSION_CHECK/SET_FLAGS handshake is re-run on a dup'd fd
+and refused), so GET_GPUPROPS returns ENOTTY and EGL init fails.
+
+## Immediate remediation
+Deploy a REAL Wayland-WSI Mesa build (build-mesa-kbase-wayland.sh output,
+-Dplatforms=wayland, patched with mesa-kbase-wayland-wsi.patch) AS THE SYSTEM
+driver, or point the GPU wrapper at the correct wayland-WSI staging lib. The
+surfaceless build was never able to drive phoc gles2.
+
+This requires the aarch64 podman build container (llvm/clang + meson) — not
+present on the phone. The pinned commit + patch are already in-repo
+(tools/s10plus/a67/). Rebuild, redeploy, then re-verify phoc gles2 boots before
+returning to EGL_BAD_ALLOC (§6) / watchdog (§7) / native DECON (§9).
