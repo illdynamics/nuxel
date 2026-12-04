@@ -1,0 +1,215 @@
+Panic#2 Part1
+<6>[   21.579654]  [4:nuxel-zc-presen: 6452]     9101 28000000 28000000      21559738109 S(1)   5  ffffff80082b7850       7f9eb0886c  ffffffc9235ee300       ReceiveQueue [do_sys_poll]
+<6>[   21.579659]  [4:nuxel-zc-presen: 6452]     9311        0        0      21376490764 S(1)   6  ffffff80082b7850       7f9eb0886c  ffffffc923755280    cheStorageCache [do_sys_poll]
+<6>[   21.579665]  [4:nuxel-zc-presen: 6452]     9060 792000000 96000000      21559963686 S(1)   7  ffffff80082b7850       7f9c49886c  ffffffc92372b180 *  WebKitWebProces [do_sys_poll]
+<6>[   21.579670]  [4:nuxel-zc-presen: 6452]     9091        0        0      21522191340 S(1)   4  ffffff800818c7ac       7f9c49886c  ffffffc923731080    WebKitWebProces [futex_wait_queue_me]
+<6>[   21.579675]  [4:nuxel-zc-presen: 6452]     9093        0        0      20122619884 S(1)   7  ffffff80082b7850       7f9c49886c  ffffffc939a2c200    EventDispatcher [do_sys_poll]
+<6>[   21.579680]  [4:nuxel-zc-presen: 6452]     9094        0        0      20117370730 S(1)   7  ffffff80082b7850       7f9c49886c  ffffffc92372c200    rruptDispatcher [do_sys_poll]
+<6>[   21.579686]  [4:nuxel-zc-presen: 6452]     9095 36000000 12000000      21527730301 S(1)   7  ffffff80082b7850       7f9c49886c  ffffffc9235ed280       ReceiveQueue [do_sys_poll]
+<6>[   21.579691]  [4:nuxel-zc-presen: 6452]     9102 24000000 24000000      21559874455 S(1)   0  ffffff80082b7850       7f9c49886c  ffffffc9235ea100       ReceiveQueue [do_sys_poll]
+<6>[   21.579696]  [4:nuxel-zc-presen: 6452]     9104        0        0      20139396230 S(1)   0  ffffff800818c7ac       7f9c4f78e8  ffffffc9235e8000       pool-spawner [futex_wait_queue_me]
+<6>[   21.579702]  [4:nuxel-zc-presen: 6452]     9105        0        0      20153338191 S(1)   6  ffffff80082b7850       7f9c49886c  ffffffc92349a100              gmain [do_sys_poll]
+<6>[   21.579708]  [4:nuxel-zc-presen: 6452]     9106        0        0      20717320458 S(1)   6  ffffff800818c7ac       7f9c4f78e8  ffffffc932613180             pool-0 [futex_wait_queue_me]
+<6>[   21.579713]  [4:nuxel-zc-presen: 6452]     9107  8000000        0      20498650190 S(1)   7  ffffff80082b7850       7f9c49886c  ffffffc92349b180              gdbus [do_sys_poll]
+<6>[   21.579719]  [4:nuxel-zc-presen: 6452]     9122        0        0      20273143152 S(1)   6  ffffff800818c7ac       7f9c49886c  ffffffc92349e300     WebKitW:disk$0 [futex_wait_queue_me]
+<6>[   21.579724]  [4:nuxel-zc-presen: 6452]     9123 160000000 76000000      21455386186 S(1)   2  ffffff80082b7850       7f9c49886c  ffffffc923730000    eadedCompositor [do_sys_poll]
+<6>[   21.579729]  [4:nuxel-zc-presen: 6452]     9124        0        0      20283922960 S(1)   6  ffffff800818c7ac       7f9c49886c  ffffffc923498000    eadedCompositor [futex_wait_queue_me]
+<6>[   21.579734]  [4:nuxel-zc-presen: 6452]     9125        0        0      20284241345 S(1)   4  ffffff800818c7ac       7f9c49886c  ffffffc92349c200    eadedCompositor [futex_wait_queue_me]
+<6>[   21.579740]  [4:nuxel-zc-presen: 6452]     9126        0        0      20296885575 S(1)   5  ffffff800818c7ac       7f9c49886c  ffffffc92349d280    WebKitWebProces [futex_wait_queue_me]
+<6>[   21.579745]  [4:nuxel-zc-presen: 6452]     9127        0        0      20296757152 S(1)   4  ffffff800818c7ac       7f9c49886c  ffffffc939a33180    WebKitWebProces [futex_wait_queue_me]
+<6>[   21.579751]  [4:nuxel-zc-presen: 6452]     9132        0        0      21339398341 S(1)   4  ffffff80082b7850       7f9c49886c  ffffffc939ce5280    Core: Scrolling [do_sys_poll]
+<6>[   21.579756]  [4:nuxel-zc-presen: 6452]     9133  4000000        0      21412400571 S(1)   4  ffffff800818c7ac       7f9c49886c  ffffffc93661a100      SkiaCPUWorker [futex_wait_queue_me]
+<6>[   21.579762]  [4:nuxel-zc-presen: 6452]     9134  4000000        0      21412416033 S(1)   4  ffffff800818c7ac       7f9c49886c  ffffffc93661e300      SkiaCPUWorker [futex_wait_queue_me]
+<6>[   21.579767]  [4:nuxel-zc-presen: 6452]     9135        0        0      21322858225 S(1)   2  ffffff800818c7ac       7f9c49886c  ffffffc93a674200      SkiaCPUWorker [futex_wait_queue_me]
+<6>[   21.579772]  [4:nuxel-zc-presen: 6452]     9136        0        0      21322877379 S(1)   3  ffffff800818c7ac       7f9c49886c  ffffffc9315bc200      SkiaCPUWorker [futex_wait_queue_me]
+<6>[   21.579778]  [4:nuxel-zc-presen: 6452]     9138        0  4000000      21520136609 S(1)   7  ffffff80082b7850       7f9c49886c  ffffffc939a34200    eadedCompositor [do_sys_poll]
+<6>[   21.579783]  [4:nuxel-zc-presen: 6452]     9157 12000000        0      21475928071 S(1)   4  ffffff800818c7ac       7f9c49886c  ffffffc8fe9ea100          JITWorker [futex_wait_queue_me]
+<6>[   21.579788]  [4:nuxel-zc-presen: 6452]     9158        0        0      21476106302 S(1)   7  ffffff800818c7ac       7f9c49886c  ffffffc8fe9eb180          JITWorker [futex_wait_queue_me]
+<6>[   21.579794]  [4:nuxel-zc-presen: 6452]     9159        0        0      21101493457 S(1)   1  ffffff800818c7ac       7f9c49886c  ffffffc8fe9cb180          JITWorker [futex_wait_queue_me]
+<6>[   21.579799]  [4:nuxel-zc-presen: 6452]     9161        0        0      20966479650 S(1)   4  ffffff80082b7850       7f9c49886c  ffffffc8fe9cd280        CryptoQueue [do_sys_poll]
+<6>[   21.579805]  [4:nuxel-zc-presen: 6452]     9302        0        0      21392531840 S(1)   6  ffffff80082b7850       7f9c49886c  ffffffc939c06300    onnection queue [do_sys_poll]
+<6>[   21.579810]  [4:nuxel-zc-presen: 6452]     9317        0        0      21393030725 S(1)   4  ffffff80082b7850       7f9c49886c  ffffffc8f8278000    s Signal Sender [do_sys_poll]
+<6>[   21.579816]  [4:nuxel-zc-presen: 6452]     9340        0  4000000      21490100148 S(1)   6  ffffff800818c7ac       7f9c49886c  ffffffc8fe9ed280         HeapHelper [futex_wait_queue_me]
+<6>[   21.579821]  [4:nuxel-zc-presen: 6452]     9341        0        0      21490118494 S(1)   2  ffffff800818c7ac       7f9c49886c  ffffffc8fe9ee300         HeapHelper [futex_wait_queue_me]
+<6>[   21.579827]  [4:nuxel-zc-presen: 6452]     9342        0  4000000      21490102994 S(1)   5  ffffff800818c7ac       7f9c49886c  ffffffc8fe9ec200         HeapHelper [futex_wait_queue_me]
+<6>[   21.579832]  [4:nuxel-zc-presen: 6452]     9343        0        0      21490112994 S(1)   6  ffffff800818c7ac       7f9c49886c  ffffffc8fe9e9080         HeapHelper [futex_wait_queue_me]
+<6>[   21.579838]  [4:nuxel-zc-presen: 6452]     9344        0        0      21490126648 S(1)   6  ffffff800818c7ac       7f9c49886c  ffffffc8f8279080         HeapHelper [futex_wait_queue_me]
+<6>[   21.579843]  [4:nuxel-zc-presen: 6452]     9345  4000000        0      21490096340 S(1)   4  ffffff800818c7ac       7f9c49886c  ffffffc8fe9e8000         HeapHelper [futex_wait_queue_me]
+<6>[   21.579848]  [4:nuxel-zc-presen: 6452]     9346        0        0      21490107379 S(1)   6  ffffff800818c7ac       7f9c49886c  ffffffc8f6d40000         HeapHelper [futex_wait_queue_me]
+<6>[   21.579853]  [4:nuxel-zc-presen: 6452]     9348        0        0      21487794186 S(1)   7  ffffff800818c7ac       7f9c49886c  ffffffc923752100    ollector Thread [futex_wait_queue_me]
+<6>[   21.579859]  [4:nuxel-zc-presen: 6452]     9065  8000000  4000000      20416152806 S(1)   6  ffffff80082b7850       7fb49a886c  ffffffc938cd5280 *  at-spi2-registr [do_sys_poll]
+<6>[   21.579864]  [4:nuxel-zc-presen: 6452]     9068        0        0      20056767269 S(1)   2  ffffff800818c7ac       7fb4a078e8  ffffffc931724200       pool-spawner [futex_wait_queue_me]
+<6>[   21.579869]  [4:nuxel-zc-presen: 6452]     9069        0        0      20056957769 S(1)   3  ffffff80082b7850       7fb49a886c  ffffffc931721080              gmain [do_sys_poll]
+<6>[   21.579875]  [4:nuxel-zc-presen: 6452]     9070        0        0      20069630692 S(1)   4  ffffff80082b7850       7fb49a886c  ffffffc923750000              gdbus [do_sys_poll]
+<6>[   21.579881]  [4:nuxel-zc-presen: 6452]     9120        0  4000000      20211756422 S(1)   4  ffffff800817add8       7f976ab1a0  ffffffc92fd18000 *            sleep [hrtimer_nanosleep]
+<6>[   21.579886]  [4:nuxel-zc-presen: 6452]     9121        0        0      20272076152 I(1026)   6  ffffff8008103540                0  ffffffc94b888000 *      kbase_event [rescuer_thread]
+<6>[   21.579892]  [4:nuxel-zc-presen: 6452]     9156        0        0      20610291113 S(1)   6  ffffff800817add8       7fba8eb1a0  ffffffc8fe9cc200 *            sleep [hrtimer_nanosleep]
+<6>[   21.579898]  [4:nuxel-zc-presen: 6452]     9160        0        0      20938544765 S(1)   7  ffffff800817add8       7fba17b1a0  ffffffc90bb79080 *            sleep [hrtimer_nanosleep]
+<6>[   21.579904]  [4:nuxel-zc-presen: 6452]     9190 56000000 16000000      21550214340 S(1)   7  ffffff80082b6fc8       7fb4de886c  ffffffc936632100 *     zerotier-one [do_select]
+<6>[   21.579910]  [4:nuxel-zc-presen: 6452]     9196        0        0      21559188686 S(1)   7  ffffff800817add8       7fb4de886c  ffffffc94bc1c200       zerotier-one [hrtimer_nanosleep]
+<6>[   21.579915]  [4:nuxel-zc-presen: 6452]     9217        0  4000000      21215272033 S(1)   2  ffffff80082b7850       7fb4de886c  ffffffc8f81b0000       zerotier-one [do_sys_poll]
+<6>[   21.579921]  [4:nuxel-zc-presen: 6452]     9218        0        0      21204976264 S(1)   4  ffffff800817add8       7fb4de886c  ffffffc8f81b1080       zerotier-one [hrtimer_nanosleep]
+<6>[   21.579926]  [4:nuxel-zc-presen: 6452]     9219        0        0      21215405149 S(1)   6  ffffff800817add8       7fb4de886c  ffffffc8f81b2100       zerotier-one [hrtimer_nanosleep]
+<6>[   21.579933]  [4:nuxel-zc-presen: 6452]     9225        0        0      21240023110 S(1)   0  ffffff8008f79fac       7fb4de886c  ffffffc8f8350000       zerotier-one [inet_csk_accept]
+<6>[   21.579939]  [4:nuxel-zc-presen: 6452]     9226        0        0      21229494226 S(1)   7  ffffff8008f79fac       7fb4de886c  ffffffc8f8351080       zerotier-one [inet_csk_accept]
+<6>[   21.579944]  [4:nuxel-zc-presen: 6452]     9227        0        0      21240767033 S(1)   3  ffffff800818c7ac       7fb4de886c  ffffffc8f8368000       zerotier-one [futex_wait_queue_me]
+<6>[   21.579950]  [4:nuxel-zc-presen: 6452]     9228        0        0      21210338764 S(1)   3  ffffff800818c7ac       7fb4de886c  ffffffc8f8352100       zerotier-one [futex_wait_queue_me]
+<6>[   21.579955]  [4:nuxel-zc-presen: 6452]     9229        0        0      21210398303 S(1)   1  ffffff800818c7ac       7fb4de886c  ffffffc8f8353180       zerotier-one [futex_wait_queue_me]
+<6>[   21.579961]  [4:nuxel-zc-presen: 6452]     9230        0        0      21210435803 S(1)   1  ffffff800818c7ac       7fb4de886c  ffffffc8f8354200       zerotier-one [futex_wait_queue_me]
+<6>[   21.579966]  [4:nuxel-zc-presen: 6452]     9231        0        0      21210459187 S(1)   1  ffffff800818c7ac       7fb4de886c  ffffffc8f8355280       zerotier-one [futex_wait_queue_me]
+<6>[   21.579971]  [4:nuxel-zc-presen: 6452]     9232        0        0      21210522303 S(1)   3  ffffff800818c7ac       7fb4de886c  ffffffc8f8356300       zerotier-one [futex_wait_queue_me]
+<6>[   21.579977]  [4:nuxel-zc-presen: 6452]     9233        0        0      21210605533 S(1)   3  ffffff800818c7ac       7fb4de886c  ffffffc8f8390000       zerotier-one [futex_wait_queue_me]
+<6>[   21.579982]  [4:nuxel-zc-presen: 6452]     9234        0        0      21210657380 S(1)   5  ffffff800818c7ac       7fb4de886c  ffffffc8f8391080       zerotier-one [futex_wait_queue_me]
+<6>[   21.579989]  [4:nuxel-zc-presen: 6452]     9237        0        0      21420756610 S(1)   1  ffffff8008ebdbd4       7fb4de886c  ffffffc8f83b0000       zerotier-one [__skb_wait_for_more_packets]
+<6>[   21.579995]  [4:nuxel-zc-presen: 6452]     9242        0        0      21474912302 S(1)   7  ffffff80082b6fc8       7fb4de886c  ffffffc8f8392100       zerotier-one [do_select]
+<6>[   21.580000]  [4:nuxel-zc-presen: 6452]     9247        0        0      21229343380 S(1)   6  ffffff800818c7ac       7fb4de886c  ffffffc8f6ca8000       zerotier-one [futex_wait_queue_me]
+<6>[   21.580005]  [4:nuxel-zc-presen: 6452]     9248        0        0      21229391726 S(1)   0  ffffff800818c7ac       7fb4de886c  ffffffc8f6ca9080       zerotier-one [futex_wait_queue_me]
+<6>[   21.580010]  [4:nuxel-zc-presen: 6452]     9249        0        0      21229383956 S(1)   6  ffffff800818c7ac       7fb4de886c  ffffffc8f6caa100       zerotier-one [futex_wait_queue_me]
+<6>[   21.580016]  [4:nuxel-zc-presen: 6452]     9250        0        0      21229418649 S(1)   6  ffffff800818c7ac       7fb4de886c  ffffffc8f6cab180       zerotier-one [futex_wait_queue_me]
+<6>[   21.580021]  [4:nuxel-zc-presen: 6452]     9251        0        0      21229447303 S(1)   0  ffffff800818c7ac       7fb4de886c  ffffffc8f6cac200       zerotier-one [futex_wait_queue_me]
+<6>[   21.580026]  [4:nuxel-zc-presen: 6452]     9252        0        0      21229451687 S(1)   6  ffffff800818c7ac       7fb4de886c  ffffffc8f6cad280       zerotier-one [futex_wait_queue_me]
+<6>[   21.580031]  [4:nuxel-zc-presen: 6452]     9253        0        0      21229470187 S(1)   6  ffffff800818c7ac       7fb4de886c  ffffffc8f6cae300       zerotier-one [futex_wait_queue_me]
+<6>[   21.580036]  [4:nuxel-zc-presen: 6452]     9254        0        0      21229492764 S(1)   6  ffffff800818c7ac       7fb4de886c  ffffffc8f6cb0000       zerotier-one [futex_wait_queue_me]
+<6>[   21.580042]  [4:nuxel-zc-presen: 6452]     9194 28000000 16000000      21189678110 S(1)   1  ffffff800817add8       7fac92b1a0  ffffffc93f43a100 *  nuxel-wait-zero [hrtimer_nanosleep]
+<6>[   21.580048]  [4:nuxel-zc-presen: 6452]     9224        0        0      21210125380 I(1026)   5  ffffff80081036e0                0  ffffffc94cbdc200 *    kworker/u18:2 [worker_thread]
+<6>[   21.580053]  [4:nuxel-zc-presen: 6452]     9286        0        0      21421062071 S(1)   4  ffffff80082b6fc8       7f85c9b1a0  ffffffc93a574200 *          hostapd [do_select]
+<6>[   21.580060]  [4:nuxel-zc-presen: 6452]     9339        0        0      21485349609 S(1)   5  ffffff800817add8       7fa98ab1a0  ffffffc939bdc200 *            sleep [hrtimer_nanosleep]
+<6>[   21.580066]  [4:nuxel-zc-presen: 6452]     9349        0  4000000      21491299955 S(1)   7  ffffff800817add8       7f880eb1a0  ffffffc8efb60000 *            sleep [hrtimer_nanosleep]
+<6>[   21.580071]  [4:nuxel-zc-presen: 6452]     9356        0        0      21519671455 S(1)   7  ffffff800817add8           468b30  ffffffc93a4d8000 *             init [hrtimer_nanosleep]
+<6>[   21.580075]  [4:nuxel-zc-presen: 6452]  ----------------------------------------------------------------------------------------------------------------------------
+<0>[   21.580079]  [4:nuxel-zc-presen: 6452] linux_banner: Linux version 4.14.253-gf7194c1d15ed-dirty (wicked@infranux) (gcc version 15.2.0 (GCC)) #1 SMP PREEMPT Mon Nov 23 00:43:30 CET 2026
+<0>[   21.580079]  [4:nuxel-zc-presen: 6452] 
+<0>[   21.580084]  [4:nuxel-zc-presen: 6452] sec_debug: sec_debug_panic_handler
+<0>[   21.580095]  [4:nuxel-zc-presen: 6452] sec_debug: set magic code (0x66262564)
+<0>[   21.580101]  [4:nuxel-zc-presen: 6452] sec_debug: set upload cause (0xc8)
+<6>[   21.580107]  [4:nuxel-zc-presen: 6452] 
+<6>[   21.580112]  [4:nuxel-zc-presen: 6452] cpu   user:2532 	nice:10 	system:1900 	idle:12219 	iowait:303 	irq:0 	softirq:90 	 0 0 0
+<6>[   21.580115]  [4:nuxel-zc-presen: 6452] -------------------------------------------------------------------------------------------------------------
+<6>[   21.580120]  [4:nuxel-zc-presen: 6452] cpu0  user:178 	nice:1 	system:230 	idle:1678 	iowait:19 	irq:0 	softirq:50 	 0 0 0
+<6>[   21.580124]  [4:nuxel-zc-presen: 6452] cpu1  user:148 	nice:0 	system:178 	idle:1790 	iowait:14 	irq:0 	softirq:12 	 0 0 0
+<6>[   21.580129]  [4:nuxel-zc-presen: 6452] cpu2  user:142 	nice:0 	system:111 	idle:1864 	iowait:15 	irq:0 	softirq:8 	 0 0 0
+<6>[   21.580132]  [4:nuxel-zc-presen: 6452] cpu3  user:125 	nice:2 	system:104 	idle:1894 	iowait:6 	irq:0 	softirq:4 	 0 0 0
+<6>[   21.580136]  [4:nuxel-zc-presen: 6452] cpu4  user:376 	nice:0 	system:204 	idle:1494 	iowait:23 	irq:0 	softirq:0 	 0 0 0
+<6>[   21.580140]  [4:nuxel-zc-presen: 6452] cpu5  user:270 	nice:2 	system:204 	idle:1602 	iowait:49 	irq:0 	softirq:0 	 0 0 0
+<6>[   21.580144]  [4:nuxel-zc-presen: 6452] cpu6  user:679 	nice:1 	system:528 	idle:836 	iowait:74 	irq:0 	softirq:6 	 0 0 0
+<6>[   21.580147]  [4:nuxel-zc-presen: 6452] cpu7  user:610 	nice:2 	system:338 	idle:1059 	iowait:100 	irq:0 	softirq:9 	 0 0 0
+<6>[   21.580150]  [4:nuxel-zc-presen: 6452] -------------------------------------------------------------------------------------------------------------
+<6>[   21.580153]  [4:nuxel-zc-presen: 6452] 
+<6>[   21.580156]  [4:nuxel-zc-presen: 6452] irq : 230709
+<6>[   21.580158]  [4:nuxel-zc-presen: 6452] -------------------------------------------------------------------------------------------------------------
+<6>[   21.580165]  [4:nuxel-zc-presen: 6452] irq-7    :     4042 mct_tick0
+<6>[   21.580169]  [4:nuxel-zc-presen: 6452] irq-8    :     3265 mct_tick1
+<6>[   21.580172]  [4:nuxel-zc-presen: 6452] irq-9    :     3338 mct_tick2
+<6>[   21.580175]  [4:nuxel-zc-presen: 6452] irq-10   :     3274 mct_tick3
+<6>[   21.580179]  [4:nuxel-zc-presen: 6452] irq-11   :     4281 mct_tick4
+<6>[   21.580182]  [4:nuxel-zc-presen: 6452] irq-12   :     4397 mct_tick5
+<6>[   21.580185]  [4:nuxel-zc-presen: 6452] irq-13   :     5240 mct_tick6
+<6>[   21.580188]  [4:nuxel-zc-presen: 6452] irq-14   :     4764 mct_tick7
+<6>[   21.580200]  [4:nuxel-zc-presen: 6452] irq-83   :        1 10430000.pinctrl
+<6>[   21.580203]  [4:nuxel-zc-presen: 6452] irq-84   :      972 10830000.pinctrl
+<6>[   21.580213]  [4:nuxel-zc-presen: 6452] irq-141  :        2 158d0000.exynos-adv_tracer
+<6>[   21.580220]  [4:nuxel-zc-presen: 6452] irq-169  :      242 18500000.mali
+<6>[   21.580223]  [4:nuxel-zc-presen: 6452] irq-171  :      207 18500000.mali
+<6>[   21.580227]  [4:nuxel-zc-presen: 6452] irq-172  :      706 arm-pmu
+<6>[   21.580230]  [4:nuxel-zc-presen: 6452] irq-173  :      518 arm-pmu
+<6>[   21.580233]  [4:nuxel-zc-presen: 6452] irq-174  :      426 arm-pmu
+<6>[   21.580237]  [4:nuxel-zc-presen: 6452] irq-175  :      411 arm-pmu
+<6>[   21.580240]  [4:nuxel-zc-presen: 6452] irq-176  :     2736 arm-pmu
+<6>[   21.580243]  [4:nuxel-zc-presen: 6452] irq-177  :     2010 arm-pmu
+<6>[   21.580246]  [4:nuxel-zc-presen: 6452] irq-178  :     6828 arm-pmu
+<6>[   21.580248]  [4:nuxel-zc-presen: 6452] irq-179  :     5884 arm-pmu
+<6>[   21.580252]  [4:nuxel-zc-presen: 6452] irq-182  :        2 tzdev_iwi_event
+<6>[   21.580255]  [4:nuxel-zc-presen: 6452] irq-184  :    15965 ufshcd
+<6>[   21.580258]  [4:nuxel-zc-presen: 6452] irq-185  :      214 18cf1000.abox-gic
+<6>[   21.580261]  [4:nuxel-zc-presen: 6452] irq-186  :      345 19071000.dpp
+<6>[   21.580264]  [4:nuxel-zc-presen: 6452] irq-187  :      345 19071000.dpp
+<6>[   21.580268]  [4:nuxel-zc-presen: 6452] irq-198  :    28977 19080000.dsim
+<6>[   21.580271]  [4:nuxel-zc-presen: 6452] irq-200  :      344 19030000.decon_f
+<6>[   21.580274]  [4:nuxel-zc-presen: 6452] irq-201  :      344 19030000.decon_f
+<6>[   21.580277]  [4:nuxel-zc-presen: 6452] irq-206  :        2 15900000.acpm_ipc
+<6>[   21.580280]  [4:nuxel-zc-presen: 6452] irq-212  :      831 104b0000.hsi2c
+<6>[   21.580283]  [4:nuxel-zc-presen: 6452] irq-213  :      700 104f0000.hsi2c
+<6>[   21.580286]  [4:nuxel-zc-presen: 6452] irq-215  :       50 108e0000.hsi2c
+<6>[   21.580289]  [4:nuxel-zc-presen: 6452] irq-217  :      249 10920000.hsi2c
+<6>[   21.580293]  [4:nuxel-zc-presen: 6452] irq-219  :     2912 109a0000.hsi2c
+<6>[   21.580296]  [4:nuxel-zc-presen: 6452] irq-220  :       66 15d30000.hsi2c
+<6>[   21.580299]  [4:nuxel-zc-presen: 6452] irq-221  :       91 15d50000.hsi2c
+<6>[   21.580302]  [4:nuxel-zc-presen: 6452] irq-222  :     2524 15d60000.hsi2c
+<6>[   21.580306]  [4:nuxel-zc-presen: 6452] irq-223  :       42 15d70000.hsi2c
+<6>[   21.580309]  [4:nuxel-zc-presen: 6452] irq-234  :      529 exynos-pcie
+<6>[   21.580312]  [4:nuxel-zc-presen: 6452] irq-239  :       60 15c40000.adc
+<6>[   21.580315]  [4:nuxel-zc-presen: 6452] irq-240  :       50 dw-mci
+<6>[   21.580319]  [4:nuxel-zc-presen: 6452] irq-252  :      134 10090000.BIG
+<6>[   21.580323]  [4:nuxel-zc-presen: 6452] irq-254  :        9 seclog
+<6>[   21.580326]  [4:nuxel-zc-presen: 6452] irq-256  :        8 ufs-srpmb
+<6>[   21.580331]  [4:nuxel-zc-presen: 6452] irq-274  :       77 15920000.mailbox_cp
+<6>[   21.580336]  [4:nuxel-zc-presen: 6452] irq-285  :        2 wpc-int
+<6>[   21.580339]  [4:nuxel-zc-presen: 6452] irq-289  :        6 usbc-apcmd-irq
+<6>[   21.580346]  [4:nuxel-zc-presen: 6452] irq-318  :        8 max77705-irq
+<6>[   21.580362]  [4:nuxel-zc-presen: 6452] irq-420  :        1 panel0:conn-det
+<6>[   21.580366]  [4:nuxel-zc-presen: 6452] irq-422  :       10 madera IRQ
+<6>[   21.580369]  [4:nuxel-zc-presen: 6452] irq-423  :        1 BOOT_DONE
+<6>[   21.580372]  [4:nuxel-zc-presen: 6452] irq-424  :        3 s3fwrn5_i2c
+<6>[   21.580376]  [4:nuxel-zc-presen: 6452] irq-425  :      263 dwc3
+<6>[   21.580380]  [4:nuxel-zc-presen: 6452] irq-427  :        1 gpio-keys: KEY_VOLUMEDOWN
+<6>[   21.580384]  [4:nuxel-zc-presen: 6452] irq-429  :        1 gpio-keys: KEY_POWER
+<6>[   21.580387]  [4:nuxel-zc-presen: 6452] irq-430  :        8 sec_ts
+<6>[   21.580391]  [4:nuxel-zc-presen: 6452] irq-432  :        1 bt_host_wake
+<6>[   21.580394]  [4:nuxel-zc-presen: 6452] irq-433  :        1 tflash_det
+<6>[   21.580397]  [4:nuxel-zc-presen: 6452] irq-436  :        1 wpd-det-irq
+<6>[   21.580400]  [4:nuxel-zc-presen: 6452] irq-437  :        2 wpc-irq
+<6>[   21.580404]  [4:nuxel-zc-presen: 6452] irq-438  :        1 qbt_finger_detect
+<6>[   21.580407]  [4:nuxel-zc-presen: 6452] irq-439  :        1 qbt_ipc
+<6>[   21.580410]  [4:nuxel-zc-presen: 6452] irq-443  :        1 ssp-shub-int
+<6>[   21.580415]  [4:nuxel-zc-presen: 6452] irq-457  :      969 19030000.decon_f
+<6>[   21.580418]  [4:nuxel-zc-presen: 6452] irq-459  :        1 HPDET
+<6>[   21.580421]  [4:nuxel-zc-presen: 6452] irq-460  :        1 JACKDET rise
+<6>[   21.580425]  [4:nuxel-zc-presen: 6452] irq-465  :        1 dhdpcie_host_wake
+<6>[   21.580430]  [4:nuxel-zc-presen: 6452] -------------------------------------------------------------------------------------------------------------
+<6>[   21.580433]  [4:nuxel-zc-presen: 6452] 
+<6>[   21.580435]  [4:nuxel-zc-presen: 6452] softirq : 128230
+<6>[   21.580437]  [4:nuxel-zc-presen: 6452] -------------------------------------------------------------------------------------------------------------
+<6>[   21.580442]  [4:nuxel-zc-presen: 6452] softirq-1 :    22843 TIMER
+<6>[   21.580445]  [4:nuxel-zc-presen: 6452] softirq-2 :       47 NET_TX
+<6>[   21.580448]  [4:nuxel-zc-presen: 6452] softirq-3 :     1521 NET_RX
+<6>[   21.580451]  [4:nuxel-zc-presen: 6452] softirq-4 :    16209 BLOCK
+<6>[   21.580454]  [4:nuxel-zc-presen: 6452] softirq-6 :      616 TASKLET
+<6>[   21.580456]  [4:nuxel-zc-presen: 6452] softirq-7 :    21020 SCHED
+<6>[   21.580459]  [4:nuxel-zc-presen: 6452] softirq-9 :    65974 RCU
+<6>[   21.580462]  [4:nuxel-zc-presen: 6452] -------------------------------------------------------------------------------------------------------------
+<6>[   21.580469]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> dbg_snapshot_panic_handler call -
+<6>[   21.580473]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> hung_task_panic call +
+<6>[   21.580477]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> hung_task_panic call -
+<6>[   21.580482]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> s3c2410wdt_panic_handler call +
+<6>[   21.580492]  [4:nuxel-zc-presen: 6452] s3c2410-wdt 10050000.watchdog_cl0: Watchdog cluster 0 keepalive!, wtcnt = fff5
+<6>[   21.580497]  [4:nuxel-zc-presen: 6452] Watchdog: s3c2410wdt_keepalive RTC 2026-12-04 18:27:50 UTC
+<6>[   21.580503]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> s3c2410wdt_panic_handler call -
+<6>[   21.580507]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> dump_kernel_offset call +
+<0>[   21.580511]  [4:nuxel-zc-presen: 6452] Kernel Offset: 0x38000 from 0xffffff8008000000
+<6>[   21.580515]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> dump_kernel_offset call -
+<6>[   21.580519]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> dump_cpu_hwcaps call +
+<0>[   21.580522]  [4:nuxel-zc-presen: 6452] CPU features: 0x1802230
+<6>[   21.580527]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> dump_cpu_hwcaps call -
+<6>[   21.580531]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> dump_mem_limit call +
+<0>[   21.580534]  [4:nuxel-zc-presen: 6452] Memory Limit: none
+<6>[   21.580538]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> dump_mem_limit call -
+<6>[   21.580544]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> itmon_logging_panic_handler call +
+<6>[   21.580550]  [4:nuxel-zc-presen: 6452] No found error in itmon_logging_panic_handler
+<6>[   21.580554]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> itmon_logging_panic_handler call -
+<6>[   21.580559]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> fimc_is_panic_handler call +
+<7>[   21.580563]  [4:nuxel-zc-presen: 6452] [@]### fimc_is_resource_dump dump start ###
+<7>[   21.580566]  [4:nuxel-zc-presen: 6452] [@]### fimc_is_resource_dump dump end ###
+<6>[   21.580570]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> fimc_is_panic_handler call -
+<6>[   21.580574]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> vts_panic_handler call +
+<6>[   21.580578]  [4:nuxel-zc-presen: 6452] vts_is_on : 0
+<6>[   21.580582]  [4:nuxel-zc-presen: 6452] samsung-vts 15510000.vts: exynos_vts_panic_handler: dump is skipped due to no power
+<6>[   21.580586]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> vts_panic_handler call -
+<6>[   21.580592]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> abox_panic_handler call +
+<6>[   21.580619]  [4:nuxel-zc-presen: 6452] samsung-abox 18c50000.abox: abox_core_enable(0)
+<6>[   21.580625]  [4:nuxel-zc-presen: 6452] samsung-abox 18c50000.abox: abox_core_power(0)
+<6>[   21.580630]  [4:nuxel-zc-presen: 6452] samsung-abox 18c50000.abox: abox_core_power(1)
+<6>[   21.974751]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> abox_panic_handler call -
+<6>[   21.974757]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> beyond_madera_panic_cb call +
+<6>[   21.974761]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> beyond_madera_panic_cb call -
+<6>[   21.974766]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> exynos_ehld_panic_handler call +
+<6>[   21.974770]  [4:nuxel-zc-presen: 6452] debug-snapshot: panic_notifier_list -> exynos_ehld_panic_handler call -
