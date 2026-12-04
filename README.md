@@ -2,6 +2,13 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+**v0.9.27-beta — release candidate, physical acceptance pending.** PERF-16
+resolves an ABOX firmware-request wait before audio power pinning. An initial
+measured warm boot fell from 88.108 s to 27.702 s; this is systemd timing,
+not a physical interaction or speech acceptance claim. See
+[`docs/releases/v0.9.27-beta.md`](docs/releases/v0.9.27-beta.md) and the
+[PERF-16 report](docs/performance/16-buttersmooth-bizznizz/FINAL_REPORT.md).
+
 **v0.9.26-beta** — reconciles the `release/s10plus/gpu` SHA-256 checksums and
 manifest for the current `nuxel-wayland-gpu-wrapper.sh` / `nuxel-session.sh`
 bytes, clearing the stale v0.7.6 hash mismatch that was failing the rootfs GPU

@@ -57,7 +57,10 @@ create_sidebar_row(const gchar *icon, const gchar *label, const gchar *page_name
 {
     GtkWidget *row = gtk_list_box_row_new();
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
-    gtk_widget_set_margin(box, 8);
+    gtk_widget_set_margin_top(box, 8);
+    gtk_widget_set_margin_bottom(box, 8);
+    gtk_widget_set_margin_start(box, 8);
+    gtk_widget_set_margin_end(box, 8);
     
     GtkWidget *icon_label = gtk_label_new(icon);
     gtk_widget_set_size_request(icon_label, 32, 32);
@@ -85,7 +88,7 @@ static GtkWidget *
 create_action_row(const gchar *title, const gchar *subtitle, GtkWidget *widget)
 {
     GtkWidget *row = adw_action_row_new();
-    adw_action_row_set_title(ADW_ACTION_ROW(row), title);
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), title);
     if (subtitle) {
         adw_action_row_set_subtitle(ADW_ACTION_ROW(row), subtitle);
     }
@@ -172,7 +175,7 @@ render_wifi_aps(NuxelSettings *app, const gchar **ssids, int *strengths, int cou
         GtkWidget *row = gtk_list_box_row_new();
         gchar *subtitle = g_strdup_printf("Signal strength: %d%%", strengths[i]);
         GtkWidget *action = adw_action_row_new();
-        adw_action_row_set_title(ADW_ACTION_ROW(action), ssids[i] ? ssids[i] : "(hidden)");
+        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(action), ssids[i] ? ssids[i] : "(hidden)");
         adw_action_row_set_subtitle(ADW_ACTION_ROW(action), subtitle);
         g_free(subtitle);
 
@@ -238,7 +241,7 @@ create_wifi_page(NuxelSettings *app)
     GtkWidget *page = adw_preferences_page_new();
     
     GtkWidget *group = create_settings_group("Wi-Fi Networks");
-    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), group);
+    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(group));
     
     GtkWidget *toggle = gtk_switch_new();
     adw_preferences_group_add(ADW_PREFERENCES_GROUP(group),
@@ -246,21 +249,24 @@ create_wifi_page(NuxelSettings *app)
     
     /* Access-point list: SSID + signal strength, with connect button. */
     app->wifi_ap_list = gtk_list_box_new();
-    gtk_widget_set_margin(app->wifi_ap_list, 12);
+    gtk_widget_set_margin_top(app->wifi_ap_list, 12);
+    gtk_widget_set_margin_bottom(app->wifi_ap_list, 12);
+    gtk_widget_set_margin_start(app->wifi_ap_list, 12);
+    gtk_widget_set_margin_end(app->wifi_ap_list, 12);
     GtkWidget *ap_row = adw_action_row_new();
-    adw_action_row_set_title(ADW_ACTION_ROW(ap_row), "Available networks");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ap_row), "Available networks");
     adw_action_row_add_suffix(ADW_ACTION_ROW(ap_row), app->wifi_ap_list);
     adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), ap_row);
     
     GtkWidget *scan_row = adw_action_row_new();
-    adw_action_row_set_title(ADW_ACTION_ROW(scan_row), "Scan for networks...");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(scan_row), "Scan for networks...");
     adw_action_row_set_activatable_widget(ADW_ACTION_ROW(scan_row), NULL);
     g_signal_connect_swapped(scan_row, "activate",
                              G_CALLBACK(scan_wifi), app);
     adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), scan_row);
     
     GtkWidget *group2 = create_settings_group("Known Networks");
-    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), group2);
+    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(group2));
     
     /* Populate on construction (VM mock or real NM). */
     scan_wifi(app);
@@ -275,7 +281,7 @@ create_display_page(NuxelSettings *app)
     
     /* Brightness */
     GtkWidget *brightness_group = create_settings_group("Brightness");
-    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), brightness_group);
+    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(brightness_group));
     
     app->brightness_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 5);
     gtk_range_set_value(GTK_RANGE(app->brightness_scale), 80);
@@ -290,7 +296,7 @@ create_display_page(NuxelSettings *app)
     
     /* Display */
     GtkWidget *display_group = create_settings_group("Display");
-    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), display_group);
+    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(display_group));
     
     app->font_size_spin = gtk_spin_button_new_with_range(10, 24, 1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->font_size_spin), 16);
@@ -311,9 +317,9 @@ create_about_page(NuxelSettings *app)
     GtkWidget *page = adw_preferences_page_new();
     
     GtkWidget *about_group = create_settings_group("About");
-    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), about_group);
+    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(about_group));
     
-    app->about_version = gtk_label_new("Nuxel OS v0.9.26-beta");
+    app->about_version = gtk_label_new("Nuxel OS v0.9.27-beta");
     adw_preferences_group_add(ADW_PREFERENCES_GROUP(about_group),
         create_action_row("OS Version", "", app->about_version));
     
@@ -326,7 +332,7 @@ create_about_page(NuxelSettings *app)
         create_action_row("Kernel", "", app->about_kernel));
     
     GtkWidget *legal_group = create_settings_group("Legal");
-    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), legal_group);
+    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(legal_group));
     
     adw_preferences_group_add(ADW_PREFERENCES_GROUP(legal_group),
         create_action_row("Open Source Licenses", "MIT License", NULL));
@@ -385,7 +391,10 @@ activate_cb(GtkApplication *gtk_app, gpointer user_data)
     pango_attr_list_insert(hattrs, pango_attr_weight_new(PANGO_WEIGHT_BOLD));
     gtk_label_set_attributes(GTK_LABEL(sidebar_header), hattrs);
     pango_attr_list_unref(hattrs);
-    gtk_widget_set_margin(sidebar_header, 12);
+    gtk_widget_set_margin_top(sidebar_header, 12);
+    gtk_widget_set_margin_bottom(sidebar_header, 12);
+    gtk_widget_set_margin_start(sidebar_header, 12);
+    gtk_widget_set_margin_end(sidebar_header, 12);
     gtk_box_append(GTK_BOX(sidebar_box), sidebar_header);
     
     app->sidebar = gtk_list_box_new();

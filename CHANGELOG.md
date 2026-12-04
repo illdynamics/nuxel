@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-04 — v0.9.27-beta candidate: PERF-16 ABOX firmware readiness
+
+- Complete pending pre-rootfs Calliope firmware requests before synchronous
+  ABOX parent resume; retain RDMA/effect pins and existing MUB0 checks.
+- Remove redundant core pins. Instrumented hardware tests identified the
+  first RDMA write, rather than core pinning, as the 53.85-second wait.
+- Preserve the handset's known-good reload recovery policy in canonical source.
+- Add scoped live deployment, protected backups, VERSION installation, and
+  release inventory/version/runtime-payload verification.
+- Restore GTK4/libadwaita API compatibility in the native Settings build.
+- Version lockstep to v0.9.27-beta; Nuxel Amp remains independently versioned.
+- Release remains gated on final physical acceptance and captured image parity.
+
 ## 2026-12-04 — v0.9.26-beta: GPU release asset checksum reconcile
 
 - **Release asset integrity:** regenerate `release/s10plus/gpu/SHA256SUMS` and
