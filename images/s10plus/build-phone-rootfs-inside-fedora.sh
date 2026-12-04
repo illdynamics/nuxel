@@ -1082,9 +1082,59 @@ for service in nuxel-bridge nuxel-portal nuxel-notifications; do
   done
 done
 # Isolated Python inference dependencies; system cryptography remains available.
+#
+# CI hardening: the v0.9.26/v0.9.27 release builds failed here with
+#   ERROR: Could not find a version that satisfies the requirement onnxruntime==1.32.0
+# which was NOT a bad pin.  DNF had just used the container's DNS/network to
+# resolve the Fedora repos, but the pip run inside `chroot "$STAGE"` read a
+# stage /etc/resolv.conf that did not line up with the live container resolver
+# and died with `Temporary failure in name resolution`, so pip reported every
+# pinned package as "no matching distribution".
+#   * freeze the container's working resolver into the stage before chrooting;
+#   * use the same PyPI index/env the (already-working) Fedora install used, if
+#     any, so mirror-only builders and CI don't diverge (NUXEL_PIP_INDEX_URL
+#     is honoured as an explicit override);
+#   * longer connect/read timeouts and in-pip retries for a flaky qemu network;
+#   * fail with an explicit network diagnostic instead of a misleading resolve
+#     error, and fall back once to the default PyPI index.
 chroot "$STAGE" python3 -m venv --system-site-packages /opt/nuxel-penguru-venv
-chroot "$STAGE" /opt/nuxel-penguru-venv/bin/pip install \
-    onnxruntime==1.32.0 tokenizers==0.22.2 numpy==2.5.5
+if [ -s /etc/resolv.conf ]; then
+  install -Dm0644 /etc/resolv.conf "$STAGE/etc/resolv.conf"
+elif [ -e "$STAGE/etc/resolv.conf" ] && ! [ -s "$STAGE/etc/resolv.conf" ]; then
+  # Some host resolvers are not plain files (e.g. bind-mounted sockets).  Keep
+  # a sane public resolver rather than an empty file that breaks name lookups.
+  printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "$STAGE/etc/resolv.conf"
+fi
+PIP_INDEX="${NUXEL_PIP_INDEX_URL:-${PIP_INDEX_URL:-}}"
+if [ -z "$PIP_INDEX" ]; then
+  for cand in "${PIP_INDEX_URL:-}" "${UV_INDEX_URL:-}" "${PIP_DEFAULT_INDEX_URL:-}"; do
+    [ -n "$cand" ] && { PIP_INDEX="$cand"; break; }
+  done
+fi
+install_penguru_python_deps() {
+  # PIP_INDEX_URL is inherited through `env` except when explicitly cleared.
+  chroot "$STAGE" env \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_DEFAULT_TIMEOUT=120 \
+    PIP_RETRIES=10 \
+    PIP_PREFER_BINARY=1 \
+    /opt/nuxel-penguru-venv/bin/pip install \
+      onnxruntime==1.32.0 tokenizers==0.22.2 numpy==2.5.5
+}
+PIP_INDEX_URL="$PIP_INDEX"
+export PIP_INDEX_URL
+if ! install_penguru_python_deps; then
+  echo "[nuxel-rootfs] first pip install attempt failed; if this is name resolution the qemu network is unavailable" >&2
+  chroot "$STAGE" getent hosts pypi.org >/dev/null 2>&1 \
+    || echo "[nuxel-rootfs] WARNING: pypi.org does not resolve inside the stage; check container DNS" >&2
+  if [ -n "$PIP_INDEX" ]; then
+    echo "[nuxel-rootfs] retrying pip install against default PyPI (ignoring $PIP_INDEX)" >&2
+    PIP_INDEX="" PIP_INDEX_URL="" install_penguru_python_deps
+  else
+    echo 'ERROR: pip could not install the pinned PenGuru inference wheels (network/timeouts?) - not a bad pin' >&2
+    exit 1
+  fi
+fi
 # PenGuru CPU runtime, service and public download trust. No model weights or
 # private keys are included. The static services remain OFF until owner opt-in.
 bash /nuxel/services/nuxel-penguru/tools/build-speech.sh "$STAGE/opt/nuxel-speech" /tmp/penguru-whisper-source

@@ -124,6 +124,12 @@ jobs:
           git ls-files --error-unmatch docs/interface-state.md
           test -s docs/interface-state.md
           python3 tests/pwnage90000/test_release_assets.py
+          # v0.9.26/v0.9.27 died AFTER the expensive Fedora rootfs build on a
+          # pip DNS failure inside the stage chroot that looked like a bad
+          # onnxruntime pin.  Keep the builder's network/resolver hardening
+          # gated here, in the cheap job, so a regression fails in a minute.
+          python3 -m pytest -q tests/ci/test_rootfs_pip_network.py
+          command -v bash >/dev/null && bash -n images/s10plus/build-phone-rootfs-inside-fedora.sh
 
       - name: Resolve tag and device list
         id: v
