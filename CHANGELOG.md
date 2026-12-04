@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-04 — v0.9.37-beta: PERF17 graphics acceleration re-audit
+
+- **Read-only graphics audit** (no renderer/kernel/profile mutation) with live evidence.
+- Confirmed final scanout is CPU-only into `/dev/fb0` (no `/dev/dri` DRM/KMS node).
+- Confirmed Phoc + WebKit render on Mali (`libgallium_dri.so` + `libEGL_mesa.so.0.0.0`,
+  3× `/dev/mali0`, 0 llvmpipe threads) but present via SHM + CPU copy/scale.
+- Recorded (not repaired) two drifts: glvnd symlink pointing at the stock llvmpipe
+  `.nuxel-bak`, and installed `graphics-profile.json` `target_fps:30` vs runtime
+  `NUXEL_TARGET_FPS=20`.
+- Added `docs/performance/17-graphics-acceleration-audit/FINAL_REPORT.md` with a ranked PERF18 plan.
+- Version lockstep to v0.9.37-beta; Nuxel Amp remains independently versioned.
+
 ## 2026-12-04 — v0.9.28-beta: power menu, volume cue, Amp launch icon
 
 - **Power menu:** restore the primary reboot entry label as **Reboot** (was
