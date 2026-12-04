@@ -6,5 +6,8 @@ Base: `5f120dd7faf204a3fa009c42d13b71556fa8dd46`. Scope is deliberately limited 
 - Model downloads: no perpetual idle timer. Start status polling when a job is accepted, keep the 1.5 s cadence after completion of each status pass, and stop on terminal jobs or disabled library. Do not change the actual downloader or service.
 - Deferred intentionally: foreground watchdog, lock reconciliation, screen wake, lockscreen indicators, topbar radio/notification safety reads, tether and hotspot status, clock/alarm timing, device settings visibility poll and native service loops. These require additional provider/lifecycle evidence before removal.
 
+## Deployment cache
+Home worker and manifest advance together to `v0917-perf10-poll01`, and changed script/module URLs are versioned. No profile or authentication storage reset. Deploy changed runtime assets together and verify loaded bytes before measurements.
+
 ## Verification
 Added `node tests/perf10/test_redundant_polling.js` (fake clock, fetch and model job). Run it on a checkout; connector-only environment cannot execute Node against repository checkout. Also run PERF02/03/08 and existing shell/indicator/clock/network tests. No physical performance measurements or regression results claimed. Do not deploy or merge as validated until tests and physical gate pass.
