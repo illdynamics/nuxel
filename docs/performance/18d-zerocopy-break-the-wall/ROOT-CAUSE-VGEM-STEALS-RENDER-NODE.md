@@ -103,3 +103,23 @@ Make the surfaceless (and/or wlr_egl) kbase detection honour MESA_KBASE_NODE and
 NEVER fall through to DRM render-node enumeration when that env is set, so
 /dev/mali0 wins over /dev/dri/renderD128. This is a Mesa (loader/surfaceless
 device selection) patch + rebuild, not a kernel change.
+
+## Final refinement: the fix is in wlroots device selection, not (only) Mesa
+
+dri2_initialize_surfaceless() DOES call surfaceless_probe_kbase_node(disp)
+FIRST (platform_surfaceless.c:284), honouring MESA_KBASE_NODE, and that is why
+nuxel-kbase-egl-probe opens /dev/mali0 and succeeds. But phoc on the headless
+backend does NOT take that path: wlroots 0.19 wlr_egl uses
+wlr_egl_create_with_drm_fd(), passing a DRM fd that wlroots itself opened by
+enumerating /dev/dri and picking the (now-present) VGEM renderD128. EGL then
+runs panfrost against that VGEM fd (kbase 0x80 ioctls -> ENOTTY).
+
+So the concrete defect to fix is wlroots: when WLR_RENDERER=gles2 + kbase
+(MESA_KBASE_NODE set) on headless, wlr_renderer_autocreate / wlr_egl must use
+/dev/mali0 (surfaceless kbase), NOT auto-discover the VGEM render node.
+Relevant patches: tools/s10plus/a67/wlroots-kbase-surfaceless.patch /
+wlroots-kbase-dmabuf.patch / wlroots-kbase-linear-dmabuf.patch. This keeps VGEM
+for WebKitGTK drmMainDevice while making phoc's GPU renderer use mali0.
+
+Both a wlroots device-selection fix AND the already-pinned Mesa Wayland-WSI are
+on the critical path; neither is a kernel change.
