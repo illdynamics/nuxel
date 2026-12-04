@@ -104,9 +104,21 @@ permD, notifications, console, haptics, displayd, orientationd, nfcd, etc.
 
 ## 9. Reboot verification
 
-Pending controlled reboot (see deploy log). After reboot: compositor presenting,
-deployed Recorder assets + hicolor Amp icon persisted, `0` new failed units,
-LTE/Wi-Fi re-established, cache epoch served.
+Controlled reboot performed (boot id `191c3b6a…`, previous baseline boot
+`149bb661…`). After reboot: compositor presenting, deployed Recorder assets +
+hicolor Amp icon persisted, served version `0.9.21-beta`, cache epoch
+`nuxel-recorder-v4-perf11`, LTE (rmnet0/nuxclat) + Wi-Fi re-established. 10/10
+critical services active (audio-session, soundd, radiod, radio-bridge, web,
+bridge, http-bridge, wayland, wl-fb, button-manager).
+
+One transient boot-time unit, `nuxel-media-volume.service`, raced PipeWire
+startup on this boot (`pa_context_connect() failed: Connection refused` at
+12:01:19) and failed; it succeeded on the previous boot and its manual re-run
+succeeds once PipeWire is up (PipeWire/pipewire-pulse/wireplumber all running,
+persisted level 80%). This is a pre-existing Amp media-volume boot-ordering race
+(service file mtime 2026-12-03, unchanged by this work), not a PERF11 regression,
+and the audio stack itself is healthy. It is reported honestly and left unfixed
+as out of scope (Nuxel Amp media-volume infrastructure).
 
 ## 10. Rollback procedure
 
