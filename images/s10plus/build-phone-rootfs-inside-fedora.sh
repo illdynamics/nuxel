@@ -799,6 +799,7 @@ install -m 0644 /nuxel/services/nuxel-session/systemd/nuxel-boot-sound.service.d
 # PWNAGE-43000 standalone audio + ABOX reload + Wi-Fi/charger policy
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-audio-session.sh "$STAGE/usr/lib/nuxel/nuxel-audio-session.sh"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-abox-keepawake.sh "$STAGE/usr/lib/nuxel/nuxel-abox-keepawake.sh"
+install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-abox-firmware-pending.py "$STAGE/usr/lib/nuxel/nuxel-abox-firmware-pending.py"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-abox-firmware-reload.sh "$STAGE/usr/lib/nuxel/nuxel-abox-firmware-reload.sh"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-abox-firmware-reload-boot.sh "$STAGE/usr/lib/nuxel/nuxel-abox-firmware-reload-boot.sh"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-audio-route.sh "$STAGE/usr/lib/nuxel/nuxel-audio-route.sh"
@@ -1242,6 +1243,8 @@ done
 install -d "$STAGE/etc/nuxel/app-registry"
 install -m 0644 /nuxel/pwa/nuxel-common/app-registry.json \
     "$STAGE/etc/nuxel/app-registry/app_registry.json"
+install -d "$STAGE/usr/share/nuxel"
+install -m 0644 /nuxel/VERSION "$STAGE/usr/share/nuxel/VERSION"
 install -m 0644 /nuxel/pwa/nuxel-common/bridge-version.json \
     "$STAGE/etc/nuxel/bridge-version.json"
 # Virtual keyboard contract: Stevia is installed above, while this applier and

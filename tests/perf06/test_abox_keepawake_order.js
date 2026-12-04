@@ -67,13 +67,13 @@ assert.ok(mutErrors.some(e => /radiod/.test(e)),
   'mutation reintroducing Before=nuxel-radiod.service must be detected');
 console.log('PASS: mutation guard detects reintroduced redundant radio ordering edge');
 
-// Negative mutation: restore the core glob which blocked the boot transaction.
+// Negative mutation: restore the redundant core glob (the measured stall was RDMA).
 assert.ok(check(keepawakeUnit, keepawakeScript + '\n/sys/bus/platform/devices/18c550*.abox-core/power/control\n', radiodUnit).some(e => /abox-core/.test(e)));
 // Both the image and the live payload must deliver the same canonical files.
 const builder = fs.readFileSync(path.join(root, 'images/s10plus/build-phone-rootfs-inside-fedora.sh'), 'utf8');
 const pack = fs.readFileSync(path.join(root, 'tools/s10plus/a43/package-live.py'), 'utf8');
 const deploy = fs.readFileSync(path.join(root, 'scripts/nuxel-deploy-live.py'), 'utf8');
-for (const rel of ['services/nuxel-s10/bin/nuxel-abox-keepawake.sh', 'services/nuxel-s10/systemd/nuxel-abox-keepawake.service']) {
+for (const rel of ['services/nuxel-s10/bin/nuxel-abox-keepawake.sh', 'services/nuxel-s10/bin/nuxel-abox-firmware-pending.py', 'services/nuxel-s10/systemd/nuxel-abox-keepawake.service']) {
   assert.ok(builder.includes('/nuxel/' + rel), 'builder installs ' + rel);
   assert.ok(pack.includes("'" + rel + "'"), 'live payload includes ' + rel);
 }
@@ -81,3 +81,5 @@ assert.ok(builder.includes('multi-user.target.wants/nuxel-abox-keepawake.service
 assert.ok(deploy.includes('return [("/usr/lib/nuxel/nuxel-abox-keepawake.sh", 0o755)]'));
 assert.ok(deploy.includes('source.startswith("services/nuxel-s10/systemd/")'));
 console.log('PASS: core pin exclusion mutation and canonical packaging wiring');
+
+assert.ok(keepawakeUnit.includes("ExecStartPre=/usr/lib/nuxel/nuxel-abox-firmware-pending.py"));
