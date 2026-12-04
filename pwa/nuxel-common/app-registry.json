@@ -1,6 +1,6 @@
 {
   "schema": "nuxel.app-registry/1",
-  "registry_version": 21,
+  "registry_version": 22,
   "bridge_version": "1",
   "bridge_version_pin": "pwa/nuxel-common/bridge-version.json",
   "url_base": "http://127.0.0.1:8000",
@@ -918,6 +918,27 @@
       "bridge_version": "1",
       "docked": true,
       "status": "implemented"
+    },
+    {
+      "id": "org.nuxel.Amp",
+      "name": "Nuxel Amp",
+      "icon": "\ud83c\udfa7",
+      "iconAsset": "/api/v1/apps/icon/org.nuxel.Amp",
+      "color": "#00DFF7",
+      "category": "media",
+      "type": "native",
+      "url": "org.nuxel.Amp://",
+      "native_binary": "/usr/bin/nuxel-amp",
+      "desktop_entry": "org.nuxel.Amp.desktop",
+      "description": "Classic cyan native GTK4 music player",
+      "capabilities": [],
+      "bridge_version": "1",
+      "docked": false,
+      "status": "installed",
+      "runtime_state": "Native GTK4 RPM; device verification pending",
+      "install_source": "/usr/bin/nuxel-amp",
+      "package": "nuxel-amp",
+      "icon_origin": "gtk"
     }
   ],
   "tree_apps": [

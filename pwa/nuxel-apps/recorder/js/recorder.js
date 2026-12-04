@@ -502,16 +502,17 @@
 
   function stopPlayback() {
     if (!playing) return;
+    var old = playing;
+    playing = null; // invalidate asynchronous callbacks before unloading
+    try { old.audio.__cleanup(); } catch (e) {}
     try {
-      playing.audio.pause();
-      playing.audio.removeAttribute('src');
-      playing.audio.load();
+      old.audio.pause();
+      old.audio.removeAttribute('src');
+      old.audio.load();
     } catch (e) {}
-    try { playing.audio.__cleanup(); } catch (e) {}
-    drawWave(playing.wave, playing.rec.waveform && playing.rec.waveform.peak || [], playing.rec.waveform && playing.rec.waveform.rms || [], null);
-    playing.button.textContent = 'Play';
-    playing.button.classList.remove('playing');
-    playing = null;
+    drawWave(old.wave, old.rec.waveform && old.rec.waveform.peak || [], old.rec.waveform && old.rec.waveform.rms || [], null);
+    old.button.textContent = 'Play';
+    old.button.classList.remove('playing');
   }
 
   /* A recording that failed the disk write keeps its bytes under
@@ -525,9 +526,7 @@
       var bytes = new Uint8Array(bin.length);
       for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       var blob = new Blob([bytes], { type: 'audio/wav' });
-      if (rec.__sessionUrl) URL.revokeObjectURL(rec.__sessionUrl);
-      rec.__sessionUrl = URL.createObjectURL(blob);
-      return rec.__sessionUrl;
+      return URL.createObjectURL(blob);
     } catch (e) { return null; }
   }
 
@@ -543,7 +542,17 @@
     var sessionUrl = sessionAudioUrl(rec);
     audio.src = sessionUrl || mediaUrl(rec);
     var raf = null;
+    var ownedUrl = sessionUrl;
+    var retriedBlob = false;
+    var recovery = null;
+    var active = function () { return playing && playing.audio === audio; };
+    var cancelTick = function () {
+      if (raf !== null) cancelAnimationFrame(raf);
+      raf = null;
+    };
     var tick = function () {
+      raf = null;
+      if (!active()) return;
       var dur = audio.duration || wavDuration(rec) || 1;
       var p = dur ? (audio.currentTime / dur) : 0;
       drawWave(wave, (rec.waveform && rec.waveform.peak) || [], (rec.waveform && rec.waveform.rms) || [], p);
@@ -551,6 +560,7 @@
       if (!audio.paused && !audio.ended) raf = requestAnimationFrame(tick);
     };
     var onErr = function () {
+      if (!active()) return;
       var code = audio.error && audio.error.code;
       var why = code === 1 ? 'playback aborted' : code === 2 ? 'network error' : code === 3 ? 'decode error' : code === 4 ? 'format not supported' : 'unknown error';
       var fmt = recordingFormat(rec);
@@ -558,18 +568,22 @@
        * valid on-disk file exists, retry the exact served WAV once by
        * re-fetching it as a Blob (this also covers a transient stream
        * error).  Otherwise report the real reason and the format. */
-      if (code !== 1 && !rec.__retriedBlob && !sessionUrl) {
-        rec.__retriedBlob = true;
-        fetch(mediaUrl(rec)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+      if (code !== 1 && !retriedBlob && !sessionUrl) {
+        retriedBlob = true;
+        recovery = typeof AbortController === 'function' ? new AbortController() : null;
+        fetch(mediaUrl(rec), recovery ? { signal: recovery.signal } : undefined)
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
           .then(function (blob) {
+            if (!active()) return;
             var ct = blob.type || '';
             if (!/wav|wave|audio/.test(ct) && blob.size < 44) throw new Error('empty body');
-            var url = URL.createObjectURL(new Blob([blob], { type: 'audio/wav' }));
-            audio.src = url;
+            ownedUrl = URL.createObjectURL(new Blob([blob], { type: 'audio/wav' }));
+            audio.src = ownedUrl;
             audio.load();
             audio.play().catch(function () {});
           })
           .catch(function (e) {
+            if (!active()) return;
             toast('Cannot play "' + (rec.name || 'recording') + '": ' + (e && e.message || why) +
                   ' (' + fmt + '). The file is kept untouched.');
             stopPlayback();
@@ -584,40 +598,59 @@
       stopPlayback();
     };
     var onEnd = function () {
+      if (!active()) return;
       drawWave(wave, (rec.waveform && rec.waveform.peak) || [], (rec.waveform && rec.waveform.rms) || [], 1);
       if (progressEl) progressEl.textContent = fmtClock(wavDuration(rec) * 1000) + ' / ' + fmtClock(wavDuration(rec) * 1000);
-      if (playing) { playing.button.textContent = 'Play'; playing.button.classList.remove('playing'); }
-      if (raf) cancelAnimationFrame(raf);
+      button.textContent = 'Play';
+      button.classList.remove('playing');
+      cancelTick();
     };
-    audio.__cleanup = function () { if (raf) cancelAnimationFrame(raf); raf = null; };
-    audio.addEventListener('timeupdate', function () {
+    var onTime = function () {
+      if (!active()) return;
       var dur = audio.duration || wavDuration(rec) || 1;
       if (progressEl) progressEl.textContent = fmtClock(audio.currentTime * 1000) + ' / ' + fmtClock(dur * 1000);
-    });
-    audio.addEventListener('ended', onEnd);
-    audio.addEventListener('error', onErr);
-    audio.addEventListener('play', function () {
+    };
+    var onPlay = function () {
+      if (!active()) return;
       button.textContent = 'Pause';
       button.classList.add('playing');
-      if (!raf) tick();
-    });
-    audio.addEventListener('pause', function () {
+      if (raf === null) tick();
+    };
+    var onPause = function () {
+      if (!active()) return;
       button.textContent = 'Play';
-      if (raf) { cancelAnimationFrame(raf); raf = null; }
-    });
+      cancelTick();
+    };
+    var onSeek = function (ev) {
+      if (!active()) return;
+      var rect = wave.getBoundingClientRect();
+      var pct = rect.width ? Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width)) : 0;
+      var dur = audio.duration || wavDuration(rec);
+      if (dur > 0 && isFinite(dur)) { try { audio.currentTime = pct * dur; } catch (e) {} }
+    };
+    audio.__cleanup = function () {
+      cancelTick();
+      if (recovery) { recovery.abort(); recovery = null; }
+      wave.removeEventListener('click', onSeek);
+      audio.removeEventListener('timeupdate', onTime);
+      audio.removeEventListener('ended', onEnd);
+      audio.removeEventListener('error', onErr);
+      audio.removeEventListener('play', onPlay);
+      audio.removeEventListener('pause', onPause);
+      if (ownedUrl) { URL.revokeObjectURL(ownedUrl); ownedUrl = null; }
+    };
+    audio.addEventListener('timeupdate', onTime);
+    audio.addEventListener('ended', onEnd);
+    audio.addEventListener('error', onErr);
+    audio.addEventListener('play', onPlay);
+    audio.addEventListener('pause', onPause);
+    wave.addEventListener('click', onSeek);
     playing = { rec: rec, audio: audio, button: button, wave: wave };
     var pr = audio.play();
     if (pr && pr.catch) pr.catch(function () { /* error event also fires */ });
-    // Seeking on the waveform.
-    wave.addEventListener('click', function (ev) {
-      if (playing && playing.rec === rec) {
-        var rect = wave.getBoundingClientRect();
-        var pct = rect.width ? Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width)) : 0;
-        var dur = audio.duration || wavDuration(rec);
-        if (dur > 0 && isFinite(dur)) { try { audio.currentTime = pct * dur; } catch (e) {} }
-      }
-    });
   }
+
+  window.addEventListener('pagehide', stopPlayback);
 
   function renderList() {
     if (!el.list) return;

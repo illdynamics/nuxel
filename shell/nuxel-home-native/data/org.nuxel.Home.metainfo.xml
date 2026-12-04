@@ -47,6 +47,17 @@
   </screenshots>
 
   <releases>
+    <release version="0.9.21-beta" date="2026-12-04">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.21-beta</url>
+      <description>
+        <p>Nuxel Home v0.9.21-beta — Recorder playback lifetime fixes and opt-in memory sampler (PERF-11).</p>
+        <ul>
+          <li>Recorder releases session/recovery Blob URLs, waveform/audio listeners, and animation callbacks per playback; scoped service-worker cache epoch nuxel-recorder-v4-perf11</li>
+          <li>Add read-only nuxel-memory-sample.py memory/FD sampler (no daemon or unit)</li>
+          <li>Nuxel Amp v0.3.0 app-drawer icon now uses the owner nuxel-amp-applogo.png artwork</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.9.20-beta" date="2026-12-04">
       <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.20-beta</url>
       <description>

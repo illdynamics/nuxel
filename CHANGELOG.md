@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-04 — v0.9.21-beta: PERF-11 Recorder memory-leak fixes + sampler + Amp icon
+
+- **PERF-11:** Recorder playback resources are released deterministically per
+  playback. Session fallback and late-recovery Blob URLs have single ownership
+  and teardown; waveform click and audio event listeners are detached; the
+  session is invalidated before unload; animation callbacks are cancelled; late
+  recovery is aborted with `AbortController`; `pagehide` stops playback. The
+  service-worker cache advances to `nuxel-recorder-v4-perf11` and its `activate`
+  deletes only `nuxel-recorder-*` caches (previously every origin cache). A new
+  `test-playback-lifetime.js` runs a 100-cycle play/stop/recovery/pagehide
+  regression. No RadioD/modem/Wi-Fi/telephony/lock/kernel change.
+- **Diagnostics:** add opt-in read-only `scripts/nuxel-memory-sample.py`
+  (RSS/Anon/File/Swap + PSS + FD + threads + meminfo/slab to JSON-lines; no
+  daemon, no timer/unit).
+- **Nuxel Amp v0.3.0 icon:** the launcher app-drawer icon for `org.nuxel.Amp` now
+  uses the owner `assets/app-icons/nuxel-amp-applogo.png` artwork at hicolor
+  sizes (application code unchanged).
+- Whole-repo version lockstep `0.9.20-beta -> 0.9.21-beta`.
+
+
 ## 2026-12-04 — v0.9.20-beta: PERF-10 redundant polling
 
 - **PERF-10:** eliminates redundant Home metrics and PenGuru model-download
