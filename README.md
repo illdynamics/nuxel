@@ -2,6 +2,18 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+**v0.9.23-beta** — PERF-13 adds on-demand runtime performance diagnostics:
+`tools/diagnostics/nuxel-perf-sample.py` (installed as
+`/usr/local/bin/nuxel-perf-sample`) is a bounded, JSON-only sampler of aggregate
+CPU, per-process CPU (one-core normalized, PID+start-ticks identity), memory,
+per-interface network byte/packet/error/drop deltas, per-device disk counters,
+and optional `--systemd`/`--thermal` probes — standard-library-only Python 3,
+no daemon/timer/service/socket/listener/root requirement or persistent state.
+Missing or counter-reset values are reported `null`, never fabricated zeros.
+No production path changes; zero idle overhead by design. See
+[`docs/releases/v0.9.23-beta.md`](docs/releases/v0.9.23-beta.md). Prior release
+[`docs/releases/v0.9.22-beta.md`](docs/releases/v0.9.22-beta.md) (PERF-12).
+
 **v0.9.22-beta** — PERF-12 removes redundant presentation polling in the Clock
 PWA: the face and world clocks skip duplicate same-second renders (retaining the
 500 ms check), the timer UI drops its duplicate periodic paint path (single
