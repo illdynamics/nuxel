@@ -23,6 +23,7 @@ out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (
 
 items = set()
 for base in ('pwa/nuxel-home', 'pwa/nuxel-apps/settings',
+             'pwa/nuxel-apps/clock',
              'pwa/nuxel-apps/console', 'pwa/nuxel-apps/console-usb',
              'pwa/nuxel-apps/console-wifi', 'pwa/nuxel-apps/maps',
              'pwa/nuxel-apps/doom', 'pwa/nuxel-apps/firewall',

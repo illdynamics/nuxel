@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-04 — v0.9.22-beta: PERF-12 Clock presentation polling
+
+- **PERF-12:** the Clock PWA no longer renders the face/world clocks twice per
+  second (duplicate same-second renders, including city-list rebuild, are
+  skipped while the 500 ms check is retained). The timer UI's duplicate periodic
+  paint path is removed (single 250 ms paint while running, immediate paint on
+  state application, idle stopwatch/timer periodic paints skipped). Both
+  presentation intervals pause on document hide and are recreated exactly once
+  on visibility restore; the one-second scheduler status poll is deliberately
+  unchanged (alarms/timers/snooze/audio/RTC remain `nuxel-clockd`-owned). Clock
+  script URL and cache advance to `p84000-perf12` /
+  `nuxel-clock-v2-p84000-perf12`, and worker activation removes only obsolete
+  `nuxel-clock-*` caches. No kernel/boot/modem/governor/FPS/power-policy/systemd
+  change.
+- **Live-deploy gap:** `pwa/nuxel-apps/clock/` was only installed by the full
+  rootfs image and was absent from the live-deploy payload; it is now part of
+  `package-live.py`, so Clock PWA fixes ship over the live path.
+- Verified: `tests/perf12/test_clock_presentation.js` (14 assertions) and
+  `tests/pwnage84000/test_clock_scheduler.py` (10) pass; live S10+ deploy to
+  `0.9.22-beta` with byte-identical Clock files, all core services active,
+  empty `--failed`, HTTP 200, and a clean controlled reboot. See
+  `docs/releases/v0.9.22-beta.md`.
+- Whole-repo version lockstep `0.9.21-beta -> 0.9.22-beta`.
+
 ## 2026-12-04 — v0.9.21-beta: PERF-11 Recorder memory-leak fixes + sampler + Amp icon
 
 - **PERF-11:** Recorder playback resources are released deterministically per

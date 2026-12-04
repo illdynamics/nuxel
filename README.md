@@ -2,6 +2,20 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+**v0.9.22-beta** — PERF-12 removes redundant presentation polling in the Clock
+PWA: the face and world clocks skip duplicate same-second renders (retaining the
+500 ms check), the timer UI drops its duplicate periodic paint path (single
+250 ms paint while running, immediate paint on state application), and both
+presentation intervals pause when the page is hidden and are recreated exactly
+once on restore. The one-second scheduler status poll, alarm/timer/snooze/audio
+ownership (`nuxel-clockd`), RTC and daemon behavior are unchanged. Clock script
+URL/cache advance to `p84000-perf12` / `nuxel-clock-v2-p84000-perf12`, and worker
+activation now evicts only obsolete `nuxel-clock-*` caches. The Clock PWA is also
+added to the live-deploy payload (previously image-only). No
+kernel/firmware/modem/governor/FPS/power-policy/systemd change. See
+[`docs/releases/v0.9.22-beta.md`](docs/releases/v0.9.22-beta.md). Prior release
+[`docs/releases/v0.9.21-beta.md`](docs/releases/v0.9.21-beta.md) (PERF-11).
+
 **v0.9.21-beta** — PERF-11 fixes Recorder playback lifetime: session and
 recovery Blob URLs, waveform/audio listeners, and animation-frame callbacks are
 now released per playback with deterministic teardown, and the Recorder
