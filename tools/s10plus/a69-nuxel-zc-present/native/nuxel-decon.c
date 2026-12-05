@@ -209,16 +209,19 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
          * pipeline (kernel dpp_drv rejects scaling on non-VGF DPPs). Use
          * IDMA_VGF1 for the 720->1440 upscale. */
         c->idma_type = IDMA_VGF1;
-        /* Map each DRM fourcc to the matching Samsung DECON format directly.
-         * DRM memory byte order (little-endian): XRGB= B,G,R,X; ARGB= B,G,R,A;
-         * XBGR= R,G,B,X; ABGR= R,G,B,A. Samsung enum names describe that same
-         * register channel ordering, so use the identical-name enum, NOT a
-         * collapsed default (the old ARGB fallback swapped XRGB red/blue). */
+        /* SAMPLED FROM THE KNOWN-GOOD A32+ nuxel-wl-fb BRIDGE (golden-bytes
+         * test tools/s10plus/a33/tests/test-colour-order.py). On the S10+ the
+         * DECON register format DECON_PIXEL_FORMAT_ABGR_8888 means R in the LOW
+         * byte: memory word A[31:24] B[23:16] G[15:8] R[7:0]. DRM XRGB8888 is
+         * B,G,R,X in little-endian memory, so XRGB/ARGB MUST map to the DECON
+         * ABGR_8888 enum (R/G/B byte lanes line up) and XBGR/ABGR (R,G,B,A in
+         * memory) map to DECON ARGB_8888. "Matching by enum name" is WRONG on
+         * this hardware: it swaps red/blue and tints the whole frame red. */
         switch (a.format) {
-        case DRM_FORMAT_XRGB8888: c->format = DECON_PIXEL_FORMAT_XRGB_8888; break;
-        case DRM_FORMAT_ARGB8888: c->format = DECON_PIXEL_FORMAT_ARGB_8888; break;
-        case DRM_FORMAT_XBGR8888: c->format = DECON_PIXEL_FORMAT_XBGR_8888; break;
-        case DRM_FORMAT_ABGR8888: c->format = DECON_PIXEL_FORMAT_ABGR_8888; break;
+        case DRM_FORMAT_XRGB8888: c->format = DECON_PIXEL_FORMAT_ABGR_8888; break;
+        case DRM_FORMAT_ARGB8888: c->format = DECON_PIXEL_FORMAT_ABGR_8888; break;
+        case DRM_FORMAT_XBGR8888: c->format = DECON_PIXEL_FORMAT_ARGB_8888; break;
+        case DRM_FORMAT_ABGR8888: c->format = DECON_PIXEL_FORMAT_ARGB_8888; break;
         default: return false;
         }
         /* DPP parameters the known-good presenter sets and the kernel's VGF
@@ -246,9 +249,21 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
      * skip path (synthetic fence, no scanout) and must fail. A COLOR (black)
      * window does not queue a buffer update, so remained_frames is legitimately
      * zero there; the hardware applies the color window directly. */
-    if (rc < 0 || b->retire < 0 ||
-        (buffer && wd.extra.remained_frames == 0)) {
+    if (rc < 0 || b->retire < 0) {
         fail(b, "submission failed/skipped or missing retire fence"); return false;
+    }
+    /* remained_frames==0 on a BUFFER update is the kernel's OFF/bypass/TUI skip
+     * path (synthetic fence, no scanout). It is a transient power/idle state,
+     * NOT a permanent backend fault; failing the whole backend here used to
+     * leave the compositor permanently unable to present (the 'unresponsive for
+     * the rest' defect). Decline this one commit and let the kick timer re-assert
+     * scanout and retry the next composed frame instead. */
+    if (buffer && wd.extra.remained_frames == 0) {
+        wlr_log(WLR_INFO, "DECON transient OFF/bypass skip (remained_frames=0); retry next frame");
+        if (wd.retire_fence >= 0) close(wd.retire_fence);
+        b->retire = -1;
+        wl_event_source_timer_update(b->kick, 4);
+        return false;
     }
     b->active = true; b->black_pending = !buffer; b->commit_seq = seq;
     b->pending_generation = b->generation; b->pending_wake = b->wake;
