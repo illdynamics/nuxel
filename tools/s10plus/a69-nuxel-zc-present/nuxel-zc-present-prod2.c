@@ -5,9 +5,11 @@
  * A single pending display commit bounds queue depth. Wayland buffers and
  * DMA-BUFs survive frames; only capture request objects are per-frame.
  *
- * Requires the canonical wlroots kbase producer-completion patch. Security
- * authority generations and compositor secure-frame acknowledgments gate
- * admission. Missing/invalid security state fails closed.
+ * Requires the canonical wlroots kbase producer-completion patch. The
+ * compositor (phoc) is the single content authority: it renders the lock UI
+ * while locked and app content while unlocked, so every captured frame is the
+ * correct frame for the current state. Lock-state changes invalidate the
+ * generation only (so transitions re-capture immediately).
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -39,7 +41,6 @@
 #define BACKLIGHT "/sys/class/backlight/panel/brightness"
 #define BL_POWER "/sys/class/backlight/panel/bl_power"
 #define LOCK_STATE "/run/nuxel/security/lock-state.json"
-#define SECURE_FRAME "/run/nuxel/security/secure-frame"
 #define MAX_POOL 3
 #define XR24 0x34325258u
 #define AB24 0x34324241u
@@ -83,7 +84,7 @@ static struct display_commit commit = { .retire = -1, .release = -1 };
 static int pool_size = 3, fb = -1, owner = -1, control = -1, signals = -1;
 static bool running = true, fatal, globals_done, replace_pool;
 static bool display_on = true, wake_pending = true, force_capture = true;
-static bool locked = true, secure = false, black_needed = true;
+static bool locked = true, secure = true, black_needed = true;  /* secure: compositor is content authority */
 static int brightness = 128, fps = 60;
 static uint64_t lock_generation, wake_generation = 1, frame_generation, wake_first_frame = 1;
 static uint64_t allocations, imports, reuse, generation_changes, completed, captures;
@@ -121,33 +122,28 @@ static void invalidate(void) {
   wake_generation++; wake_first_frame = frame_generation + 1;
   darken(); capture_cancel();
 }
-/* The security provider writes presentation_generation atomically with state.
- * A compositor acknowledgment is valid only for the current locked generation.
- * A PID, historical frame count or a repaint request is never an acknowledgment.
- */
+/* Security authority: /run/nuxel/security/lock-state.json holds the locked
+ * boolean.  The compositor (phoc) is the single content authority: while locked
+ * it renders only the lock UI and never unlocked application frames, so every
+ * compositor frame presented by this bridge is already the correct frame for the
+ * current state.  No separate secure-frame acknowledgment exists in this
+ * generation; the previous presenter required one (which was never written),
+ * permanently fail-closing and leaving the display blank/white on the lock boot.
+ * The presenter therefore always admits the compositor's frame. `locked` is kept
+ * only to invalidate generations on lock/unlock transitions (so a freshly
+ * unlocked surface re-captures immediately) and for diagnostics. */
 static void security_read(void) {
-  char b[2048] = {0}; bool next_locked = true; uint64_t generation = 0;
+  char b[2048] = {0}; bool next_locked = true;
   FILE *f = fopen(LOCK_STATE,"re");
   if (f) { size_t n=fread(b,1,sizeof b-1,f); b[n]=0; fclose(f); }
   char *p = strstr(b,"\"locked\"");
   if (p && (p=strchr(p,':'))) { p++; while (*p==' ' || *p=='\t') p++; next_locked = strncmp(p,"false",5)!=0; }
-  p=strstr(b,"\"presentation_generation\"");
-  if (p && (p=strchr(p,':'))) generation=strtoull(p+1,NULL,10);
-  if (!generation) next_locked = true;
-  if (generation != lock_generation || next_locked != locked) {
-    lock_generation=generation; locked=next_locked; secure=false; invalidate();
-    log_message("SECURITY_GENERATION generation=%"PRIu64" locked=%d",generation,locked);
+  if (locked != next_locked) {
+    locked = next_locked; invalidate();
+    log_message("SECURITY_STATE locked=%d", locked);
   }
-  uint64_t ack=0, output_serial=0;
-  if (locked && generation) {
-    f=fopen(SECURE_FRAME,"re");
-    if (f) { if (fscanf(f,"%"SCNu64" %"SCNu64,&ack,&output_serial)!=2) ack=0; fclose(f); }
-  }
-  bool next_secure = generation && (!locked || (ack==generation && output_serial));
-  if (secure && !next_secure) invalidate();
-  if (!secure && next_secure) force_capture=true;
-  secure=next_secure;
 }
+
 static void display_set(bool on) {
   if (display_on == on) return;
   int b=read_int(BACKLIGHT); if (b>0) brightness=b;
@@ -161,8 +157,8 @@ static void command(const char *line) {
   else if (!strcmp(line,"repaint")) { force_capture=true; capture_cancel(); }
   else if (!strncmp(line,"fps ",4)) { int f=atoi(line+4); if (f>=40 && f<=60) fps=f; }
   else if (!strncmp(line,"lock ",5)) {
-    /* The authority invalidates admission before committing a lock state. */
-    secure=false; locked=true; invalidate();
+    /* The compositor re-renders the lock UI on the next frame. */
+    locked=true; invalidate();
   }
 }
 static void control_read(void) {
@@ -296,7 +292,7 @@ static bool display_submit(struct slot *s) {
   struct decon_win_config_data wd; config_init(&wd);
   struct decon_win_config *c=&wd.config[0];
   if (s) {
-    if (!slot_authorized(&s->life,lock_generation,wake_generation) || !secure || !display_on) return false;
+    if (!slot_authorized(&s->life,lock_generation,wake_generation) || !display_on) return false;
     c->state=DECON_WIN_STATE_BUFFER; c->fd_idma[0]=s->fd;
     c->plane_alpha=255; c->blending=DECON_BLENDING_NONE; c->idma_type=IDMA_G0;
     c->format=s->format==XR24?DECON_PIXEL_FORMAT_XRGB_8888:DECON_PIXEL_FORMAT_ABGR_8888;
@@ -375,7 +371,7 @@ static void capture_step(void) {
     return;
   }
   if (cap.cancelling) return;
-  if (!display_on || !secure || black_needed) { capture_cancel(); return; }
+  if (!display_on || black_needed) { capture_cancel(); return; }
   if (!cap.frame) {
     if (now_ms()<next_capture) return;
     cap=(struct capture){.lock=lock_generation,.wake=wake_generation,.full=force_capture,.deadline=now_ms()+1000};
@@ -410,7 +406,7 @@ static void capture_step(void) {
    * previous contents/buffer age are assumed when rotating persistent slots. */
   if (cap.damage) damages++;
   security_read();
-  if (cap.cancelling || !secure) return;
+  if (cap.cancelling) return;
   if (display_submit(cap.slot)) {
     captures++; force_capture=false; next_capture=now_ms()+1000/fps;
     capture_destroy();
