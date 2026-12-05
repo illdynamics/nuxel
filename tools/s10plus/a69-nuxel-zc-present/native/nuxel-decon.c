@@ -157,8 +157,13 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
     } else { c->state = DECON_WIN_STATE_COLOR; c->color = 0; }
     int rc = ioctl(b->fb, S3CFB_WIN_CONFIG, &wd);
     b->retire = wd.retire_fence; b->release = buffer?c->rel_fence:-1;
-    if (rc < 0 || b->retire < 0 || wd.extra.remained_frames < 1 || (buffer && b->release < 0)) {
-        fail(b, "submission failed/skipped or missing fence"); return false;
+    /* The Samsung command-mode panel legitimately returns retire_fence>=0 with
+     * rel_fence=-1 (no release fence) and remained_frames=0 (empty queue-depth
+     * telemetry). Only a failed ioctl (rc<0) or missing retire fence indicate a
+     * failed/skipped submission. rel_fence and remained_frames are informational.
+     * See the live-correction e68cb762 and decon_core.c:decon_set_win_config(). */
+    if (rc < 0 || b->retire < 0) {
+        fail(b, "submission failed/skipped or missing retire fence"); return false;
     }
     b->active = true; b->black_pending = !buffer; b->commit_seq = seq;
     b->pending_generation = b->generation; b->pending_wake = b->wake;

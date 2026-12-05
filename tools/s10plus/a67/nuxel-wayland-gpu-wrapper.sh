@@ -25,8 +25,12 @@ export XDG_RUNTIME_DIR=/run/nuxel-wayland
 export XDG_SESSION_TYPE=wayland
 export XCURSOR_THEME=nuxel
 export XCURSOR_SIZE=32
-export WLR_BACKENDS=headless,libinput
-export WLR_HEADLESS_OUTPUTS=1
+# Nuxel native Level 4: when the GPU path is active and no software-safe
+# latch/fallback is armed, use the native DECON backend so Phoc owns the
+# physical AMOLED directly (no external screencopy, no CPU bridge). The
+# headless/Pixman path remains the diagnostic/recovery fallback.
+export WLR_BACKENDS=nuxel-decon,libinput
+export WLR_HEADLESS_OUTPUTS=0
 export LIBSEAT_BACKEND=noop
 export WLR_LIBINPUT_NO_DEVICES=1
 export LD_PRELOAD=/usr/lib/nuxel/libnuxel-libinput-path.so
@@ -41,7 +45,9 @@ done
 if [ -e "$FALLBACK" ]; then
   export NUXEL_GPU=0
   export WLR_RENDERER=pixman
-  echo "nuxel-wayland: GPU fallback marker present; using pixman" >&2
+  export WLR_BACKENDS=headless,libinput
+  export WLR_HEADLESS_OUTPUTS=1
+  echo "nuxel-wayland: GPU fallback marker present; using pixman headless" >&2
 else
   export NUXEL_GPU=1
   export WLR_RENDERER=gles2
@@ -67,7 +73,9 @@ else
       : > "$FALLBACK"
       export NUXEL_GPU=0
       export WLR_RENDERER=pixman
-      echo "nuxel-wayland: kbase EGL boot probe failed; using pixman" >&2
+      export WLR_BACKENDS=headless,libinput
+      export WLR_HEADLESS_OUTPUTS=1
+      echo "nuxel-wayland: kbase EGL boot probe failed; using pixman headless" >&2
     fi
   fi
 fi
