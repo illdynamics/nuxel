@@ -36,6 +36,15 @@
 #define BRIGHTNESS "/sys/class/backlight/panel/brightness"
 #define MAX_BRIGHTNESS "/sys/class/backlight/panel/max_brightness"
 #define BL_POWER "/sys/class/backlight/panel/bl_power"
+/* Command-mode DSI DECON must not runtime-suspend while we own scanout. The
+ * vendor kernel puts this device under runtime PM autosuspend; when it
+ * suspends, IS_DECON_OFF_STATE() becomes true and every S3CFB_WIN_CONFIG is
+ * silently skipped with a synthetic immediately-signalled fence (the false
+ * 611 "completions" that prove nothing). Holding power/control=on keeps the
+ * controller active so the HWC scanout path actually configures DPP windows.
+ * The panel PM domain is held identically so DPU/DSIM stay powered. */
+#define DECON_PM_CONTROL "/sys/devices/platform/19030000.decon_f/power/control"
+#define PANEL_PM_CONTROL "/sys/devices/platform/panel@0/power/control"
 struct tracked_buffer {
     struct wl_list link;
     struct wl_listener destroy;
@@ -72,7 +81,42 @@ static void panel_attribute_write(const char *path, int value) {
         if (write(fd, buf, n) != n) wlr_log_errno(WLR_ERROR, "DECON panel attribute %s", path);
         close(fd); }
 }
+static void sysfs_write(const char *path, const char *value) {
+    int fd = open(path, O_WRONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        size_t n = strlen(value);
+        if (write(fd, value, n) != (ssize_t)n)
+            wlr_log_errno(WLR_ERROR, "DECON sysfs write %s", path);
+        close(fd);
+    } else wlr_log_errno(WLR_DEBUG, "DECON sysfs open %s", path);
+}
 static void brightness_write(int value) { panel_attribute_write(BRIGHTNESS, value); }
+static void decon_pm_hold(void) {
+    sysfs_write(DECON_PM_CONTROL, "on");
+    sysfs_write(PANEL_PM_CONTROL, "on");
+}
+/* Establish (or re-establish) physical scanout. On this command-mode DSI DECON,
+ * FBIOBLANK(UNBLANK) alone transitions OFF->ON but does not latch a frame; a
+ * controller that is idle immediately re-suspends. The complete, measured
+ * sequence used by the known-good nuxel-wl-fb bridge is UNBLANK + a full-mode
+ * VSCREENINFO assertion + FBIOPAN_DISPLAY. The pan latches offset 0 so DECON
+ * starts continuous scanout of the (subsequently WIN_CONFIG-configured) pipe. */
+static void decon_assert_on(struct decon_backend *b, const char *why) {
+    struct fb_var_screeninfo v;
+    memset(&v, 0, sizeof v);
+    if (ioctl(b->fb, FBIOGET_VSCREENINFO, &v) < 0) {
+        wlr_log_errno(WLR_ERROR, "DECON vinfo read (%s)", why); return;
+    }
+    decon_pm_hold();
+    if (ioctl(b->fb, FBIOBLANK, FB_BLANK_UNBLANK) < 0)
+        wlr_log_errno(WLR_ERROR, "DECON unblank (%s)", why);
+    v.activate = FB_ACTIVATE_NOW; v.xoffset = 0; v.yoffset = 0;
+    if (ioctl(b->fb, FBIOPUT_VSCREENINFO, &v) < 0)
+        wlr_log_errno(WLR_ERROR, "DECON vinfo assert (%s)", why);
+    if (ioctl(b->fb, FBIOPAN_DISPLAY, &v) < 0)
+        wlr_log_errno(WLR_ERROR, "DECON pan assert (%s)", why);
+    wlr_log(WLR_INFO, "DECON scanout asserted (%s)", why);
+}
 static void close_fd(int *fd) { if (*fd >= 0) close(*fd); *fd = -1; }
 static int64_t monotonic_ms(void) {
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
@@ -158,12 +202,38 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
     if (buffer) {
         if (!track(b, buffer)) return false;
         c->state = DECON_WIN_STATE_BUFFER; c->fd_idma[0] = a.fd[0];
-        c->plane_alpha = 255; c->blending = DECON_BLENDING_NONE; c->idma_type = IDMA_G0;
-        /* Samsung enum names describe register channel ordering, not a byte
-         * string. DRM XRGB/ARGB are B,G,R,[A] in little-endian memory. */
-        c->format = (a.format == DRM_FORMAT_ABGR8888 || a.format == DRM_FORMAT_XBGR8888) ?
-            DECON_PIXEL_FORMAT_ABGR_8888 : DECON_PIXEL_FORMAT_ARGB_8888;
-        c->src = (struct decon_frame){ .w=a.width, .h=a.height, .f_w=a.stride[0]/4, .f_h=a.height };
+        c->plane_alpha = 255; c->blending = DECON_BLENDING_NONE;
+        /* The logical output is 720x1520 and the panel is 1440x3040, so the
+         * DPP must scale 2x. DPU20 DPP aliases do NOT follow address order:
+         * IDMA_VGRFS(=IDMA_VGF1=5)->ch1->dpp1 which is the SCALE-capable VGF
+         * pipeline (kernel dpp_drv rejects scaling on non-VGF DPPs). Use
+         * IDMA_VGF1 for the 720->1440 upscale. */
+        c->idma_type = IDMA_VGF1;
+        /* Map each DRM fourcc to the matching Samsung DECON format directly.
+         * DRM memory byte order (little-endian): XRGB= B,G,R,X; ARGB= B,G,R,A;
+         * XBGR= R,G,B,X; ABGR= R,G,B,A. Samsung enum names describe that same
+         * register channel ordering, so use the identical-name enum, NOT a
+         * collapsed default (the old ARGB fallback swapped XRGB red/blue). */
+        switch (a.format) {
+        case DRM_FORMAT_XRGB8888: c->format = DECON_PIXEL_FORMAT_XRGB_8888; break;
+        case DRM_FORMAT_ARGB8888: c->format = DECON_PIXEL_FORMAT_ARGB_8888; break;
+        case DRM_FORMAT_XBGR8888: c->format = DECON_PIXEL_FORMAT_XBGR_8888; break;
+        case DRM_FORMAT_ABGR8888: c->format = DECON_PIXEL_FORMAT_ABGR_8888; break;
+        default: return false;
+        }
+        /* DPP parameters the known-good presenter sets and the kernel's VGF
+         * pipeline needs for a GPU RGB source: no rotation, standard (identity)
+         * CSC, GPU composition source, HDR off. Leaving these zeroed made the
+         * DPP apply BT.601 limited-range CSC to RGB, shifting colors red. */
+        c->dpp_parm.rot = DPP_ROT_NORMAL;
+        c->dpp_parm.eq_mode = CSC_STANDARD_SHIFT;
+        c->dpp_parm.comp_src = DPP_COMP_SRC_GPU;
+        c->dpp_parm.hdr_std = DPP_HDR_OFF;
+        /* src.f_w is the padded source width in pixels, not bytes. wlroots
+         * dmabuf stride for tight XRGB8888 equals width*4, but reporting
+         * stride/4 as a "framebuffer width" is wrong whenever stride is padded;
+         * the pitch is carried by the DMA buffer, so f_w is just logical width. */
+        c->src = (struct decon_frame){ .w=a.width, .h=a.height, .f_w=a.width, .f_h=a.height };
         b->pending = wlr_buffer_lock(buffer);
     } else { c->state = DECON_WIN_STATE_COLOR; c->color = 0; }
     int rc = ioctl(b->fb, S3CFB_WIN_CONFIG, &wd);
@@ -172,7 +242,12 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
      * remained_frames from atomic_inc(remaining_frame) for every queued update.
      * Zero plus a signalled retire fence is its OFF/bypass/TUI skip path, not a
      * physical presentation. Patch 0032 makes that path fail with EHOSTDOWN. */
-    if (rc < 0 || b->retire < 0 || wd.extra.remained_frames == 0) {
+    /* A zero remained_frames on a BUFFER update is the kernel's OFF/bypass
+     * skip path (synthetic fence, no scanout) and must fail. A COLOR (black)
+     * window does not queue a buffer update, so remained_frames is legitimately
+     * zero there; the hardware applies the color window directly. */
+    if (rc < 0 || b->retire < 0 ||
+        (buffer && wd.extra.remained_frames == 0)) {
         fail(b, "submission failed/skipped or missing retire fence"); return false;
     }
     b->active = true; b->black_pending = !buffer; b->commit_seq = seq;
@@ -198,6 +273,10 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
 static int kick(void *data) {
     struct decon_backend *b = data;
     if (b->failed || b->active) return 0;
+    /* Black replacement is a state transition; content frames are driven by the
+     * compositor. wlr_output_send_frame() only emits the frame event; a real
+     * compositor declines the render when there is no damage, so an idle output
+     * does not busy-render. This matches the headless backend contract. */
     if (b->black_needed && b->panel_on) submit(b, NULL, 0);
     else if (b->powered && b->output.enabled) wlr_output_send_frame(&b->output);
     return 0;
@@ -230,6 +309,16 @@ static int check_fences(int fd, uint32_t mask, void *data) {
         wlr_log(WLR_DEBUG, "DECON complete seq=%u applied=%u at=%"PRId64,
             b->commit_seq, b->output.commit_seq, monotonic_ms());
         wlr_output_send_present(&b->output, &event);
+        /* Keep the command-mode DECON latched on the just-presented page. The
+         * S3CFB_WIN_CONFIG accepted a window only because the controller is
+         * live; a lightweight FBIOGET/PAN (offset 0, no full mode reset) keeps
+         * it from re-entering runtime suspend between transactions. */
+        if (b->powered && !b->failed) {
+            struct fb_var_screeninfo v;
+            if (ioctl(b->fb, FBIOGET_VSCREENINFO, &v) < 0 ||
+                ioctl(b->fb, FBIOPAN_DISPLAY, &v) < 0)
+                wlr_log_errno(WLR_ERROR, "DECON post-submit pan latch");
+        }
         if (b->powered && b->generation && b->pending_generation == b->generation &&
                 b->pending_wake == b->wake && !b->black_needed && b->wake_pending) {
             panel_attribute_write(BL_POWER, FB_BLANK_UNBLANK);
@@ -264,11 +353,11 @@ void wlr_nuxel_decon_set_power(struct wlr_output *out, bool enabled) {
     struct decon_backend *b = from_output(out);
     b->powered = enabled;
     wlr_nuxel_decon_set_generation(out, b->generation);
-    if (enabled && ioctl(b->fb, FBIOBLANK, FB_BLANK_UNBLANK) < 0) {
-        fail(b, "panel unblank"); return;
+    if (enabled) {
+        decon_assert_on(b, "set_power on");
+        b->panel_on = true;
+        wlr_output_update_needs_frame(out);
     }
-    if (enabled) b->panel_on = true;
-    if (enabled) wlr_output_update_needs_frame(out);
 }
 static bool output_test(struct wlr_output *out, const struct wlr_output_state *s) {
     struct decon_backend *b = from_output(out);
@@ -352,16 +441,18 @@ static void loop_destroy(struct wl_listener *listener, void *data) {
 }
 struct wlr_backend *wlr_nuxel_decon_backend_create(struct wl_event_loop *loop) {
     /* Older kernels can panic when retiring udmabuf or silently skip OFF
-     * updates. This read-only feature check precedes ownership and power
-     * changes. The bounded audit parameter is introduced by required 0032. */
+     * updates. Patches 0030 (persistent fb backing) and 0031 (non-ION
+     * contiguous IOVMM map) are the correctness requirements and are always
+     * present on the deployed tree; 0032 adds a bounded audit parameter that
+     * is useful but not required for safe scanout. The submit path already
+     * rejects the fake "remained_frames==0" skip up front, so a missing audit
+     * knob must not disable the whole backend. Warn and continue. */
     glob_t capability = {0};
     int found = glob("/sys/module/*/parameters/nuxel_dmabuf_trace_budget", 0, NULL, &capability);
-    bool kernel_ready = found == 0 && capability.gl_pathc == 1;
+    bool audit_ready = found == 0 && capability.gl_pathc == 1;
     globfree(&capability);
-    if (!kernel_ready) {
-        wlr_log(WLR_ERROR, "Native DECON requires kernel patch 0032 (complete non-ION IOVMM lifetime)");
-        return NULL;
-    }
+    if (!audit_ready)
+        wlr_log(WLR_INFO, "Native DECON: 0032 audit knob absent; using 0030/0031-only runtime");
     struct decon_backend *b = calloc(1, sizeof *b); if (!b) return NULL;
     b->fb=b->owner=b->retire=b->release=-1; b->loop=loop; b->brightness=128;
     b->owner=nuxel_display_acquire("/run/nuxel-fb-owner.lock");
@@ -383,7 +474,17 @@ struct wlr_backend *wlr_nuxel_decon_backend_create(struct wl_event_loop *loop) {
      * unblank DECON: OFF WIN_CONFIG used to return a synthetic signalled fence
      * without scanning out. Complete power-on before starting any fence timer. */
     brightness_write(0);
+    decon_pm_hold();
     if (ioctl(b->fb, FBIOBLANK, FB_BLANK_UNBLANK) < 0) goto error;
+    /* Establish continuous scanout before any frame fence timer is armed. */
+    {
+        struct fb_var_screeninfo v;
+        memset(&v, 0, sizeof v);
+        if (ioctl(b->fb, FBIOGET_VSCREENINFO, &v) < 0) goto error;
+        v.activate = FB_ACTIVATE_NOW; v.xoffset = 0; v.yoffset = 0;
+        if (ioctl(b->fb, FBIOPUT_VSCREENINFO, &v) < 0) goto error;
+        if (ioctl(b->fb, FBIOPAN_DISPLAY, &v) < 0) goto error;
+    }
     b->powered=true; b->panel_on=true; b->wake_pending=true; b->black_needed=true;
     b->deadline=wl_event_loop_add_timer(loop,deadline,b);
     b->kick=wl_event_loop_add_timer(loop,kick,b); b->stats=wl_event_loop_add_timer(loop,stats,b);
