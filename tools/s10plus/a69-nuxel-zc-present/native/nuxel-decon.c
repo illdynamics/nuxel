@@ -371,11 +371,14 @@ struct wlr_backend *wlr_nuxel_decon_backend_create(struct wl_event_loop *loop) {
     struct fb_var_screeninfo v;
     if (ioctl(b->fb, FBIOGET_VSCREENINFO, &v) < 0 || v.xres != PANEL_W || v.yres != PANEL_H) goto error;
     /* Samsung's scale is 0..48600, not 0..255. An off outgoing owner must
-     * not make wake restore 128 (nearly dark on this panel). */
+     * not make wake restore 128 (nearly dark on this panel). Default to half
+     * the panel max, then only adopt the current brightness if it is a
+     * plausible Samsung-panel value (>255: a 0..255-scale leftover like 128
+     * is near-black on this panel and must never be trusted). */
     FILE *f=fopen(MAX_BRIGHTNESS,"re");
     if (f) { int n; if (fscanf(f,"%d",&n)==1 && n>1) b->brightness=n/2; fclose(f); }
     f=fopen(BRIGHTNESS,"re");
-    if (f) { int n; if (fscanf(f,"%d",&n)==1 && n>0) b->brightness=n; fclose(f); }
+    if (f) { int n; if (fscanf(f,"%d",&n)==1 && n>255) b->brightness=n; fclose(f); }
     /* The outgoing fbdev owner may power the panel down. Brightness does not
      * unblank DECON: OFF WIN_CONFIG used to return a synthetic signalled fence
      * without scanning out. Complete power-on before starting any fence timer. */

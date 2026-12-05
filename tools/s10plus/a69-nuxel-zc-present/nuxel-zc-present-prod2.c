@@ -40,6 +40,7 @@
 #define OWNER_LOCK "/run/nuxel-fb-owner.lock"
 #define BACKLIGHT "/sys/class/backlight/panel/brightness"
 #define BL_POWER "/sys/class/backlight/panel/bl_power"
+#define BL_MAX "/sys/class/backlight/panel/max_brightness"
 #define LOCK_STATE "/run/nuxel/security/lock-state.json"
 #define MAX_POOL 3
 #define XR24 0x34325258u
@@ -153,7 +154,8 @@ static void security_read(void) {
 
 static void display_set(bool on) {
   if (display_on == on) return;
-  int b=read_int(BACKLIGHT); if (b>0) brightness=b;
+  int b=read_int(BACKLIGHT), m=read_int(BL_MAX);
+  if (b>255) brightness=b; else if (m>1) brightness=m/2;
   display_on=on;
   if (!on) {
     /* Explicit screen-off: this is the only state allowed to power the panel
@@ -458,7 +460,8 @@ int main(void) {
   signals=signalfd(-1,&mask,SFD_CLOEXEC|SFD_NONBLOCK);
   owner=nuxel_display_acquire(OWNER_LOCK);
   if (owner<0) { log_message("DISPLAY_OWNER_BUSY errno=%d",errno); return 9; }
-  int b=read_int(BACKLIGHT); if (b>0) brightness=b;
+  int b=read_int(BACKLIGHT), m=read_int(BL_MAX);
+  if (b>255) brightness=b; else if (m>1) brightness=m/2;
   darken();
   fb=open("/dev/fb0",O_RDWR|O_CLOEXEC);
   if (fb<0 || signals<0) { fail("open display/signals"); goto cleanup; }
