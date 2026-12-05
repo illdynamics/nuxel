@@ -65,3 +65,41 @@ The hardware path is proven working but NOT yet the live default. To promote:
   release/s10plus/nuxel-installed-s10plus-boot.img.gz.
 - TWRP recovery agreement: a planned recovery entry is intentional; an
   unexpected return to TWRP after requesting normal boot = candidate FAILED.
+
+## 2026-12-05 (FULL SEND session — major progress, white screen remains)
+
+### Completed and verified live
+- Kernel patches 0030 (fbdev backing) + 0031 (udmabuf iovmm) built on Apple
+  Silicon host (aarch64-linux-gnu-gcc 15.2), packaged into BOOT candidate via
+  boot/s10plus/build-candidate.sh, and flashed to /dev/sda14 (BOOT).
+  - 0031 got a required compile fix: extern declaration for ion_dma_buf_ops
+    (a global in ion.c exported by no header).
+  - live-required.config corrected: CONFIG_DRM_VGEM=y (was stale 'n'; the live
+    kernel #5 has VGEM providing /dev/dri/renderD128 for WebKit enumeration).
+  - New kernel boots clean: boot_id 26ded4a9-dd3b-..., 4.14.253-gf7194c1d15ed-dirty #2.
+  - Known-good kernel #5 boot (36b42411...) backed up on-device + host.
+- Native DECON backend activation (kernel #2 + cleared graphics-safe latch):
+  - WLR_BACKENDS=nuxel-decon,libinput, WLR_RENDERER=gles2, MESA_KBASE_NODE=/dev/mali0.
+  - native-decon stats: submitted>0, completed>0, display_owned=1,
+    secure_authorized=true, lock_generation=1, fatal=false, buffer reuse.
+  - Fixed TWO live defects (commit e3afa9ca):
+    a) synchronous retire-fence probe (command-mode panel returns an
+       already-signalled retire fence for COLOR/black frames → the 250ms
+       deadline spuriously failed the backend).
+    b) Phoc now calls wlr_nuxel_decon_set_generation() at output init so
+       b->generation is non-zero and authorize() succeeds.
+  - Rebuilt libwlroots (ninja) + phoc 0.54 (meson+ninja) on-device.
+- DEFECT Q partial: removed un-gated GSK_RENDERER=cairo + LIBGL_ALWAYS_SOFTWARE=1
+  from nuxel-session.sh (commit 0a8c1e14). PWA host now runs GSK_RENDERER=gl,
+  GDK_GL=gles, no software forcing.
+
+### REMAINING BLOCKER (DEFECT Q — white compositor content)
+Native DECON transport is CORRECT (frames submit+complete, HW scaling, reuse,
+secure generation), but the composite OUTPUT is uniformly white and freezes
+after ~8 frames. WebKitWebProcess runs at ~56% CPU (actively rendering) with
+kbase/panfrost EGL up; phoc has /dev/mali0 open and no llvmpipe/softpipe.
+The white is either (a) a pixel-format/byte-order mismatch in the native
+backend's DECON format mapping, or (b) Home/WebKit not committing real surface
+content (white clear color + no damage). This is the documented white-screen
+failure signature. NOT yet root-caused. Do NOT reboot — the white screen would
+be treated as a failed candidate.
