@@ -304,7 +304,7 @@ static bool display_submit(struct slot *s) {
     c->src=(struct decon_frame){ .w=s->width,.h=s->height,.f_w=s->pitch/4,.f_h=s->height };
   } else { c->state=DECON_WIN_STATE_COLOR; c->color=0; }
   int rc=ioctl(fb,S3CFB_WIN_CONFIG,&wd);
-  if (rc<0 || wd.retire_fence<0 || wd.extra.remained_frames<1 || (s && c->rel_fence<0)) {
+  if (rc<0 || wd.retire_fence<0) {
     failed_commits++;
     if (s) s->life.state=SLOT_QUARANTINED;
     /* Only these two descriptors are returned for our single buffer window. */
