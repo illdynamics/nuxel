@@ -114,7 +114,14 @@ static void write_int(const char *path, int value) {
     if (write(fd,b,n) != n) log_message("CONTROL_WRITE_FAIL path=%s",path);
     close(fd); }
 }
-static void darken(void) { write_int(BACKLIGHT, 0); write_int(BL_POWER, 4); }
+/* Soft-darken: drop the backlight only.  NEVER power the panel down here.
+ * On this Samsung command-mode DECON panel, BL_POWER=4 (FB_BLANK_POWERDOWN)
+ * runs a full decon_disable / panel power-down sequence which, during early
+ * boot (concurrent CP modem init), triggered a boot crash-loop.  The DECON
+ * COLOR (black) frame latches a true black screen; explicit screen-off is
+ * the ONLY state that may power the panel down. */
+static void darken(void) { write_int(BACKLIGHT, 0); }
+static void panel_off(void) { write_int(BACKLIGHT, 0); write_int(BL_POWER, 4); }
 static void close_fd(int *fd) { if (*fd >= 0) { close(*fd); *fd = -1; } }
 static void capture_cancel(void);
 static void invalidate(void) {
@@ -147,7 +154,16 @@ static void security_read(void) {
 static void display_set(bool on) {
   if (display_on == on) return;
   int b=read_int(BACKLIGHT); if (b>0) brightness=b;
-  display_on=on; invalidate();
+  display_on=on;
+  if (!on) {
+    /* Explicit screen-off: this is the only state allowed to power the panel
+     * down.  Invalidate (which latches a black frame + repaint generation) and
+     * then power down the panel. */
+    invalidate();
+    panel_off();
+  } else {
+    invalidate();
+  }
   log_message("DISPLAY_REQUEST on=%d wake=%"PRIu64,on,wake_generation);
 }
 static void command(const char *line) {
