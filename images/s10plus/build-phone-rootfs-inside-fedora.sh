@@ -748,6 +748,10 @@ if [ -f "$KBASE_GPU/libEGL_mesa.so.0.0.0" ] && \
   install -m 0644 "$KBASE_GPU/libEGL_mesa.so.0.0.0" "$STAGE/usr/lib64/libEGL_mesa.so.0.0.0"
   install -m 0755 "$KBASE_GPU/libgallium_dri.so"   "$STAGE/usr/lib64/libgallium_dri.so"
   install -m 0644 "$KBASE_GPU/libwlroots-0.19.so"   "$STAGE/usr/lib64/libwlroots-0.19.so"
+  # Native output authorization is a Phoc integration, not just a wlroots
+  # symbol. Never leave the distribution compositor paired with this backend.
+  test -x "$KBASE_GPU/phoc" || { echo "ERROR: pinned native Phoc missing" >&2; exit 1; }
+  install -m 0755 "$KBASE_GPU/phoc" "$STAGE/usr/sbin/phoc"
   # glvnd vendor file: the canonical dir carries the phone's 50_mesa.json
   # content; the developer tree keeps it one level up.  Never ship a missing
   # file silently - glvnd would then pick the stock (llvmpipe) library.

@@ -28,6 +28,7 @@ restore_one() { # backup basename, destination, mode
 restore_one libEGL_mesa.so.0.0.0 /usr/lib64/libEGL_mesa.so.0.0.0 0644
 restore_one libgallium_dri.so /usr/lib64/libgallium_dri.so 0755
 restore_one libwlroots-0.19.so /usr/lib64/libwlroots-0.19.so 0644
+restore_one phoc /usr/sbin/phoc 0755
 restore_one nuxel-wl-fb /usr/lib/nuxel/nuxel-wl-fb 0755
 restore_one nuxel-graphics-profile /usr/lib/nuxel/nuxel-graphics-profile 0755
 restore_one nuxel-kbase-egl-probe /usr/lib/nuxel/nuxel-kbase-egl-probe 0755

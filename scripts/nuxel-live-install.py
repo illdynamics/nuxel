@@ -36,6 +36,7 @@ from pathlib import Path
 
 # Exact compatible graphics assets; do not allow arbitrary system libraries.
 GPU_TARGETS = {
+    "/usr/sbin/phoc",
     "/usr/lib64/libwlroots-0.19.so", "/usr/lib64/libEGL_mesa.so.0.0.0",
     "/usr/lib64/libgallium_dri.so", "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
 }

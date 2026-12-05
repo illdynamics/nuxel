@@ -24,6 +24,7 @@ FILES = [
      "elf-shared-library", None, True),
     ("libwlroots-0.19.so", "/usr/lib64/libwlroots-0.19.so", "0644",
      "elf-shared-library", "libwlroots-0.19.so", True),
+    ("phoc", "/usr/sbin/phoc", "0755", "elf-executable", None, True),
     ("nuxel-graphics-profile", "/usr/lib/nuxel/nuxel-graphics-profile", "0755",
      "python-helper", None, True),
     ("graphics-profile.json", "/etc/nuxel/graphics/graphics-profile.json", "0644",
@@ -112,7 +113,7 @@ def main():
         }
         if soname:
             entry["soname"] = soname
-        if kind == "elf-shared-library":
+        if kind in ("elf-shared-library", "elf-executable"):
             entry["arch"] = "aarch64"
             entry["build_id"] = build_id(path)
         files.append(entry)
@@ -132,6 +133,21 @@ def main():
             "fedora_release": pins.get("FEDORA_RELEASE"),
         },
         "build": {
+            "phoc": {
+                "version": pins["PHOC_VERSION"],
+                "archive": pins["PHOC_URL"],
+                "archive_sha256": pins["PHOC_ARCHIVE_SHA256"],
+                "builder": "tools/s10plus/a67/build-phoc-native.sh",
+                "patches": [
+                    {"path": path, "sha256": sha256(ROOT / path)}
+                    for path in (
+                        "tools/s10plus/a76/phoc-text-input-v1.patch",
+                        "tools/s10plus/a77/phoc-input-auto-hide.patch",
+                        "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-native-decon.diff",
+                    )
+                ],
+                "configure": ["embed-wlroots=disabled", "xwayland=disabled"],
+            },
             "mesa": {
                 "repo": pins.get("MESA_REPO"),
                 "commit": pins.get("MESA_COMMIT"),

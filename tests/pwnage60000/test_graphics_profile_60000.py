@@ -84,6 +84,15 @@ def test_shipped_default_is_gpu_shm_with_software_fallback(tmp_path):
     assert "WEBKIT_FORCE_COMPOSITING_MODE" not in env
     assert "WEBKIT_DISABLE_COMPOSITING_MODE" not in env
     assert env["NUXEL_KBASE_WSI"] == "1"
+    assert env["WEBKIT_DMABUF_RENDERER_DISABLE_GBM"] == "1"
+    assert env["WEBKIT_WEBGL_DISABLE_GBM"] == "1"
+    assert "LIBGL_ALWAYS_SOFTWARE" not in env
+
+
+def test_native_gtk_gets_exportable_wayland_buffers(tmp_path):
+    env = parse(run(None, tmp_path, "gtk3", fake_gpu(tmp_path)).stdout)
+    assert env["NUXEL_KBASE_WSI"] == "1"
+    assert env["MESA_LOADER_DRIVER_OVERRIDE"] == "panfrost"
     assert "LIBGL_ALWAYS_SOFTWARE" not in env
 
 
@@ -169,7 +178,8 @@ def test_gtk3_and_gtk4_do_not_leak_webkit_vars(tmp_path):
         env = parse(run(None, tmp_path, target, fake_gpu(tmp_path)).stdout)
         assert "WEBKIT_DISABLE_COMPOSITING_MODE" not in env
         assert "WEBKIT_FORCE_COMPOSITING_MODE" not in env
-        assert "NUXEL_KBASE_WSI" not in env
+        assert "WEBKIT_DMABUF_RENDERER_DISABLE_GBM" not in env
+        assert "WEBKIT_WEBGL_DISABLE_GBM" not in env
 
 
 def test_invalid_modes_and_injections_are_quoted(tmp_path):

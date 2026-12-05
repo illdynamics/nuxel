@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdlib.h>
 #include <sys/wait.h>
+#include <sys/stat.h>
 #include <string.h>
 #include "../../tools/s10plus/a69-nuxel-zc-present/present-state.h"
 #include "../../tools/s10plus/common/nuxel-display-owner.h"
@@ -52,6 +53,7 @@ static void ownership(void) {
   char path[]="/tmp/nuxel-owner-test-XXXXXX";
   int tmp=mkstemp(path); assert(tmp>=0); close(tmp);
   int fd=nuxel_display_acquire(path); assert(fd>=0);
+  struct stat before, after; assert(fstat(fd,&before)==0);
   pid_t child=fork(); assert(child>=0);
   if (!child) {
     close(fd); /* Child must not keep an inherited reference to the lock. */
@@ -61,6 +63,15 @@ static void ownership(void) {
   nuxel_display_release(&fd); assert(fd==-1);
   assert(access(path,F_OK)==0); /* Never unlink the shared lock inode. */
   fd=nuxel_display_acquire(path); assert(fd>=0);
+  assert(fstat(fd,&after)==0 && before.st_ino==after.st_ino);
+  nuxel_display_release(&fd);
+  /* Metadata naming a live parent does not block the child once flock is
+   * released. Its exit also releases ownership without unlinking the inode. */
+  child=fork(); assert(child>=0);
+  if (!child) { assert(nuxel_display_acquire(path)>=0); _exit(0); }
+  assert(waitpid(child,&status,0)==child && status==0);
+  fd=nuxel_display_acquire(path); assert(fd>=0);
+  assert(fstat(fd,&after)==0 && before.st_ino==after.st_ino);
   nuxel_display_release(&fd); unlink(path);
 }
 int main(void) { lifecycle(); ownership(); puts("PASS persistent lifecycle, generations, cancellation, ownership"); }

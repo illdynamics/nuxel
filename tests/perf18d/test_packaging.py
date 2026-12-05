@@ -35,3 +35,22 @@ def test_all_wlroots_entrypoints_use_canonical_pin():
     assert 'wlroots-kbase-surfaceless.patch' not in script
     pins=(ROOT/'tools/s10plus/a67/gpu-build-pins.env').read_text()
     assert 'WLROOTS_PATCH="tools/s10plus/a67/wlroots-kbase-linear-dmabuf.patch"' in pins
+
+
+def test_native_phoc_is_a_required_built_release_asset():
+    import hashlib
+    manifest=json.loads((ROOT/'release/s10plus/gpu/gpu-manifest.json').read_text())
+    item=next(f for f in manifest['files'] if f['source']=='phoc')
+    assert item['required'] and item['install']=='/usr/sbin/phoc'
+    assert hashlib.sha256((ROOT/'release/s10plus/gpu/phoc').read_bytes()).hexdigest()==item['sha256']
+    assert b'wlr_nuxel_decon_authorize' in (ROOT/'release/s10plus/gpu/phoc').read_bytes()
+    for patch in manifest['build']['phoc']['patches']:
+        assert hashlib.sha256((ROOT/patch['path']).read_bytes()).hexdigest()==patch['sha256']
+    for source in manifest['build']['wlroots']['native_sources']:
+        assert hashlib.sha256((ROOT/source['path']).read_bytes()).hexdigest()==source['sha256']
+
+
+def test_wrapper_release_does_not_override_native_backend_with_stale_copy():
+    source=(ROOT/'tools/s10plus/a67/nuxel-wayland-gpu-wrapper.sh').read_bytes()
+    assert source==(ROOT/'release/s10plus/gpu/nuxel-wayland-gpu-wrapper.sh').read_bytes()
+    assert b'WLR_BACKENDS=nuxel-decon,libinput' in source

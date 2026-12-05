@@ -9,6 +9,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <glob.h>
 #include <inttypes.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -33,6 +34,8 @@
 #define PANEL_H 3040
 #define DEADLINE_MS 250
 #define BRIGHTNESS "/sys/class/backlight/panel/brightness"
+#define MAX_BRIGHTNESS "/sys/class/backlight/panel/max_brightness"
+#define BL_POWER "/sys/class/backlight/panel/bl_power"
 struct tracked_buffer {
     struct wl_list link;
     struct wl_listener destroy;
@@ -43,7 +46,7 @@ struct decon_backend {
     struct wlr_output output;
     struct wl_event_loop *loop;
     struct wl_listener loop_destroy;
-    struct wl_event_source *retire_event, *release_event, *deadline, *kick, *stats;
+    struct wl_event_source *retire_event, *release_event, *deadline, *kick, *stats, *completion_idle;
     struct wlr_drm_format_set formats;
     struct wlr_buffer *front, *pending, *authorized;
     struct wl_list tracked;
@@ -51,7 +54,7 @@ struct decon_backend {
     uint32_t commit_seq;
     uint64_t generation, pending_generation, wake, pending_wake;
     uint64_t submitted, completed, buffers_seen, reuse, timeouts, failures;
-    bool active, black_pending, black_needed, powered, wake_pending, failed, started;
+    bool active, black_pending, black_needed, powered, panel_on, wake_pending, failed, started;
 };
 static const struct wlr_output_impl output_impl;
 static const struct wlr_backend_impl backend_impl;
@@ -63,12 +66,13 @@ static struct decon_backend *from_output(struct wlr_output *out) {
 bool wlr_output_is_nuxel_decon(struct wlr_output *out) {
     return out && out->impl == &output_impl;
 }
-static void brightness_write(int value) {
-    int fd = open(BRIGHTNESS, O_WRONLY | O_CLOEXEC);
+static void panel_attribute_write(const char *path, int value) {
+    int fd = open(path, O_WRONLY | O_CLOEXEC);
     if (fd >= 0) { char buf[24]; int n = snprintf(buf, sizeof buf, "%d\n", value);
-        if (write(fd, buf, n) != n) wlr_log_errno(WLR_ERROR, "DECON brightness");
+        if (write(fd, buf, n) != n) wlr_log_errno(WLR_ERROR, "DECON panel attribute %s", path);
         close(fd); }
 }
+static void brightness_write(int value) { panel_attribute_write(BRIGHTNESS, value); }
 static void close_fd(int *fd) { if (*fd >= 0) close(*fd); *fd = -1; }
 static int64_t monotonic_ms(void) {
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
@@ -93,6 +97,8 @@ static int stats(void *data) {
     return 0;
 }
 static void fence_events_clear(struct decon_backend *b) {
+    if (b->completion_idle) wl_event_source_remove(b->completion_idle);
+    b->completion_idle = NULL;
     if (b->retire_event) wl_event_source_remove(b->retire_event);
     if (b->release_event) wl_event_source_remove(b->release_event);
     b->retire_event = b->release_event = NULL;
@@ -133,6 +139,11 @@ static bool track(struct decon_backend *b, struct wlr_buffer *buffer) {
     return true;
 }
 static int check_fences(int fd, uint32_t mask, void *data);
+static void check_fences_idle(void *data) {
+    struct decon_backend *b = data;
+    b->completion_idle = NULL;
+    check_fences(b->retire, 0, b);
+}
 static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t seq) {
     if (b->active || b->failed) return false;
     struct wlr_dmabuf_attributes a;
@@ -157,12 +168,11 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
     } else { c->state = DECON_WIN_STATE_COLOR; c->color = 0; }
     int rc = ioctl(b->fb, S3CFB_WIN_CONFIG, &wd);
     b->retire = wd.retire_fence; b->release = buffer?c->rel_fence:-1;
-    /* The Samsung command-mode panel legitimately returns retire_fence>=0 with
-     * rel_fence=-1 (no release fence) and remained_frames=0 (empty queue-depth
-     * telemetry). Only a failed ioctl (rc<0) or missing retire fence indicate a
-     * failed/skipped submission. rel_fence and remained_frames are informational.
-     * See the live-correction e68cb762 and decon_core.c:decon_set_win_config(). */
-    if (rc < 0 || b->retire < 0) {
+    /* A release fence is optional. However, the pinned kernel sets its returned
+     * remained_frames from atomic_inc(remaining_frame) for every queued update.
+     * Zero plus a signalled retire fence is its OFF/bypass/TUI skip path, not a
+     * physical presentation. Patch 0032 makes that path fail with EHOSTDOWN. */
+    if (rc < 0 || b->retire < 0 || wd.extra.remained_frames == 0) {
         fail(b, "submission failed/skipped or missing retire fence"); return false;
     }
     b->active = true; b->black_pending = !buffer; b->commit_seq = seq;
@@ -175,20 +185,20 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
     }
     wl_event_source_timer_update(b->deadline, DEADLINE_MS);
     if (buffer) b->submitted++;
-    /* The Samsung command-mode panel retires a COLOR (black) frame
-     * synchronously: S3CFB_WIN_CONFIG returns an already-signalled retire
-     * fence (verified live: fence_status==1 immediately after the ioctl).
-     * wl_event_loop_add_fd() will therefore never fire for that first frame,
-     * and the 250ms deadline would spuriously fail the backend. Probe the
-     * fence right now so an already-completed commit completes immediately;
-     * check_fences() is idempotent for still-pending fences. */
-    check_fences(b->retire, WL_EVENT_READABLE, b);
+    /* wlroots applies commit_seq/frame_pending and emits its commit event
+     * AFTER impl->commit returns. Even an already-ready fence must complete
+     * from the event loop, never inside this transaction. The idle probe also
+     * handles vendor fences which report ready without readable poll state. */
+    b->completion_idle = wl_event_loop_add_idle(b->loop, check_fences_idle, b);
+    if (!b->completion_idle) { fail(b, "completion event allocation"); return false; }
+    wlr_log(WLR_DEBUG, "DECON submit seq=%u at=%"PRId64" queued=%u buffer=%p",
+        seq, monotonic_ms(), wd.extra.remained_frames, (void *)buffer);
     return true;
 }
 static int kick(void *data) {
     struct decon_backend *b = data;
     if (b->failed || b->active) return 0;
-    if (b->black_needed) submit(b, NULL, 0);
+    if (b->black_needed && b->panel_on) submit(b, NULL, 0);
     else if (b->powered && b->output.enabled) wlr_output_send_frame(&b->output);
     return 0;
 }
@@ -206,16 +216,23 @@ static int check_fences(int fd, uint32_t mask, void *data) {
     if (b->front) wlr_buffer_unlock(b->front);
     b->front = b->pending; b->pending = NULL;
     if (b->black_pending) {
-        b->black_needed = false;
+        b->black_needed = b->pending_generation != b->generation || b->pending_wake != b->wake;
+        if (!b->powered && ioctl(b->fb, FBIOBLANK, FB_BLANK_POWERDOWN) < 0) {
+            fail(b, "panel powerdown"); return 0;
+        }
+        if (!b->powered) { b->panel_on = false; panel_attribute_write(BL_POWER, FB_BLANK_POWERDOWN); }
     } else {
         b->completed++;
         struct timespec when; clock_gettime(CLOCK_MONOTONIC, &when);
         struct wlr_output_event_present event = { .commit_seq=b->commit_seq,
             .presented=true, .when=when, .seq=b->completed, .refresh=16666667,
-            .flags=WLR_OUTPUT_PRESENT_VSYNC | WLR_OUTPUT_PRESENT_HW_COMPLETION };
+            .flags=WLR_OUTPUT_PRESENT_HW_COMPLETION };
+        wlr_log(WLR_DEBUG, "DECON complete seq=%u applied=%u at=%"PRId64,
+            b->commit_seq, b->output.commit_seq, monotonic_ms());
         wlr_output_send_present(&b->output, &event);
         if (b->powered && b->generation && b->pending_generation == b->generation &&
                 b->pending_wake == b->wake && !b->black_needed && b->wake_pending) {
+            panel_attribute_write(BL_POWER, FB_BLANK_UNBLANK);
             brightness_write(b->brightness); b->wake_pending = false;
         }
     }
@@ -247,6 +264,10 @@ void wlr_nuxel_decon_set_power(struct wlr_output *out, bool enabled) {
     struct decon_backend *b = from_output(out);
     b->powered = enabled;
     wlr_nuxel_decon_set_generation(out, b->generation);
+    if (enabled && ioctl(b->fb, FBIOBLANK, FB_BLANK_UNBLANK) < 0) {
+        fail(b, "panel unblank"); return;
+    }
+    if (enabled) b->panel_on = true;
     if (enabled) wlr_output_update_needs_frame(out);
 }
 static bool output_test(struct wlr_output *out, const struct wlr_output_state *s) {
@@ -271,6 +292,8 @@ static bool output_commit(struct wlr_output *out, const struct wlr_output_state 
      * compositor authorization and is never scanned out: commit hardware black
      * instead, then request the first explicitly authorized composition. */
     if (!out->enabled && (s->committed & WLR_OUTPUT_STATE_ENABLED) && s->enabled) {
+        if (!b->panel_on) wlr_nuxel_decon_set_power(out, true);
+        if (b->failed) return false;
         b->powered = true; b->black_needed = true; b->authorized = NULL;
         return submit(b, NULL, out->commit_seq + 1);
     }
@@ -291,6 +314,11 @@ static const struct wlr_drm_format_set *formats(struct wlr_output *out, uint32_t
 static void output_destroy(struct wlr_output *out) {
     struct decon_backend *b = from_output(out);
     brightness_write(0); fence_events_clear(b);
+    /* Stop scanout before releasing the swapchain and physical ownership.
+     * Samsung's disable flushes the update worker and retires its DMA-BUFs. */
+    if (b->panel_on && ioctl(b->fb, FBIOBLANK, FB_BLANK_POWERDOWN) < 0)
+        wlr_log_errno(WLR_ERROR, "DECON teardown powerdown");
+    panel_attribute_write(BL_POWER, FB_BLANK_POWERDOWN);
     if (b->front) wlr_buffer_unlock(b->front);
     if (b->pending) wlr_buffer_unlock(b->pending);
     b->front = b->pending = NULL;
@@ -323,6 +351,17 @@ static void loop_destroy(struct wl_listener *listener, void *data) {
     destroy(&b->base);
 }
 struct wlr_backend *wlr_nuxel_decon_backend_create(struct wl_event_loop *loop) {
+    /* Older kernels can panic when retiring udmabuf or silently skip OFF
+     * updates. This read-only feature check precedes ownership and power
+     * changes. The bounded audit parameter is introduced by required 0032. */
+    glob_t capability = {0};
+    int found = glob("/sys/module/*/parameters/nuxel_dmabuf_trace_budget", 0, NULL, &capability);
+    bool kernel_ready = found == 0 && capability.gl_pathc == 1;
+    globfree(&capability);
+    if (!kernel_ready) {
+        wlr_log(WLR_ERROR, "Native DECON requires kernel patch 0032 (complete non-ION IOVMM lifetime)");
+        return NULL;
+    }
     struct decon_backend *b = calloc(1, sizeof *b); if (!b) return NULL;
     b->fb=b->owner=b->retire=b->release=-1; b->loop=loop; b->brightness=128;
     b->owner=nuxel_display_acquire("/run/nuxel-fb-owner.lock");
@@ -331,16 +370,18 @@ struct wlr_backend *wlr_nuxel_decon_backend_create(struct wl_event_loop *loop) {
     if (b->fb < 0) goto error;
     struct fb_var_screeninfo v;
     if (ioctl(b->fb, FBIOGET_VSCREENINFO, &v) < 0 || v.xres != PANEL_W || v.yres != PANEL_H) goto error;
-    FILE *f=fopen(BRIGHTNESS,"re");
+    /* Samsung's scale is 0..48600, not 0..255. An off outgoing owner must
+     * not make wake restore 128 (nearly dark on this panel). */
+    FILE *f=fopen(MAX_BRIGHTNESS,"re");
+    if (f) { int n; if (fscanf(f,"%d",&n)==1 && n>1) b->brightness=n/2; fclose(f); }
+    f=fopen(BRIGHTNESS,"re");
     if (f) { int n; if (fscanf(f,"%d",&n)==1 && n>0) b->brightness=n; fclose(f); }
-    /* Soft-darken only (backlight off, panel power untouched), matching the
-     * proven external presenter and the 6acba824 "backlight-only darken" fix.
-     * Do NOT issue FBIOBLANK UNBLANK here: on the command-mode panel it triggers
-     * a full panel power-on sequence that can outlive the first commit's fence
-     * deadline and permanently fail the backend. The boot splash / prior display
-     * owner already holds the panel unblanked; the first real frame restores it. */
+    /* The outgoing fbdev owner may power the panel down. Brightness does not
+     * unblank DECON: OFF WIN_CONFIG used to return a synthetic signalled fence
+     * without scanning out. Complete power-on before starting any fence timer. */
     brightness_write(0);
-    b->powered=true; b->wake_pending=true; b->black_needed=true;
+    if (ioctl(b->fb, FBIOBLANK, FB_BLANK_UNBLANK) < 0) goto error;
+    b->powered=true; b->panel_on=true; b->wake_pending=true; b->black_needed=true;
     b->deadline=wl_event_loop_add_timer(loop,deadline,b);
     b->kick=wl_event_loop_add_timer(loop,kick,b); b->stats=wl_event_loop_add_timer(loop,stats,b);
     if (!b->deadline || !b->kick || !b->stats) goto error;

@@ -1,0 +1,196 @@
+diff --git a/drivers/dma-buf/udmabuf.c b/drivers/dma-buf/udmabuf.c
+index 0c4f8a5..4c63695 100644
+--- a/drivers/dma-buf/udmabuf.c
++++ b/drivers/dma-buf/udmabuf.c
+@@ -72,10 +72,12 @@ static struct sg_table *map_udmabuf(struct dma_buf_attachment *at,
+ 					GFP_KERNEL);
+ 	if (ret < 0)
+ 		goto err;
+-	if (!dma_map_sg(at->dev, sg->sgl, sg->nents, direction)) {
++	ret = dma_map_sg(at->dev, sg->sgl, sg->orig_nents, direction);
++	if (!ret) {
+ 		ret = -EINVAL;
+ 		goto err;
+ 	}
++	sg->nents = ret;
+ 	return sg;
+ 
+ err:
+@@ -88,6 +90,7 @@ static void unmap_udmabuf(struct dma_buf_attachment *at,
+ 			  struct sg_table *sg,
+ 			  enum dma_data_direction direction)
+ {
++	dma_unmap_sg(at->dev, sg->sgl, sg->orig_nents, direction);
+ 	sg_free_table(sg);
+ 	kfree(sg);
+ }
+diff --git a/drivers/video/fbdev/exynos/dpu20/decon_core.c b/drivers/video/fbdev/exynos/dpu20/decon_core.c
+index 5c54f3b..df4aaa5 100644
+--- a/drivers/video/fbdev/exynos/dpu20/decon_core.c
++++ b/drivers/video/fbdev/exynos/dpu20/decon_core.c
+@@ -370,6 +370,24 @@ void decon_dpp_stop(struct decon_device *decon, bool do_reset)
+ 	}
+ }
+ 
++/* Bounded opt-in SG/domain audit; never reads or copies display pixels. */
++static unsigned int nuxel_dmabuf_trace_budget;
++module_param(nuxel_dmabuf_trace_budget, uint, 0600);
++
++static void decon_unmap_iova(struct decon_device *decon,
++                            struct decon_dma_buf_data *dma)
++{
++	if (!dma->dma_addr || IS_ERR_VALUE(dma->dma_addr) ||
++	    IS_ERR_OR_NULL(dma->attachment))
++		return;
++	if (dma->dma_buf->ops == &ion_dma_buf_ops)
++		ion_iovmm_unmap(dma->attachment, dma->dma_addr);
++	else
++		iovmm_unmap(dma->attachment->dev, dma->dma_addr);
++	dpu_memmap_dec(decon, dma->dma_addr);
++	dma->dma_addr = 0;
++}
++
+ static void decon_free_unused_buf(struct decon_device *decon,
+ 		struct decon_reg_data *regs, int win, int plane)
+ {
+@@ -377,10 +395,7 @@ static void decon_free_unused_buf(struct decon_device *decon,
+ 
+ 	decon_info("%s, win[%d]plane[%d]\n", __func__, win, plane);
+ 
+-	if (!IS_ERR_OR_NULL(dma->attachment) && !IS_ERR_VALUE(dma->dma_addr)) {
+-		ion_iovmm_unmap(dma->attachment, dma->dma_addr);
+-		dpu_memmap_dec(decon, dma->dma_addr);
+-	}
++	decon_unmap_iova(decon, dma);
+ 	if (!IS_ERR_OR_NULL(dma->attachment) && !IS_ERR_OR_NULL(dma->sg_table))
+ 		dma_buf_unmap_attachment(dma->attachment,
+ 				dma->sg_table, DMA_TO_DEVICE);
+@@ -405,8 +420,6 @@ static void decon_free_dma_buf(struct decon_device *decon,
+ 		return;
+ 	}
+ 
+-	if (!dma->dma_addr)
+-		return;
+ 
+ 	if (dma->fence) {
+ #if defined(CONFIG_SUPPORT_LEGACY_FENCE)
+@@ -416,10 +429,7 @@ static void decon_free_dma_buf(struct decon_device *decon,
+ 		dma->fence = NULL;
+ #endif
+ 	}
+-	if (!IS_ERR_OR_NULL(dma->attachment) && !IS_ERR_VALUE(dma->dma_addr)) {
+-		ion_iovmm_unmap(dma->attachment, dma->dma_addr);
+-		dpu_memmap_dec(decon, dma->dma_addr);
+-	}
++	decon_unmap_iova(decon, dma);
+ 	if (!IS_ERR_OR_NULL(dma->attachment) && !IS_ERR_OR_NULL(dma->sg_table))
+ 		dma_buf_unmap_attachment(dma->attachment, dma->sg_table,
+ 				DMA_TO_DEVICE);
+@@ -1551,28 +1561,46 @@ static unsigned int decon_map_ion_handle(struct decon_device *decon,
+ 		goto err_buf_map_attachment;
+ 	}
+ 
+-	/*
+-	 * This is DVA (Device Virtual Address) for the DPP base-address SFR.
+-	 * ion_iovmm_map() asserts BUG_ON(dmabuf->ops != &ion_dma_buf_ops), so it
+-	 * is only valid for buffers allocated by the Samsung ION heaps. The Nuxel
+-	 * zero-copy path presents udmabuf (memfd-backed) DMA-BUFs: their
+-	 * dma_buf_map_attachment() already established the device IOVA in the
+-	 * returned scatter-gather table. Use that IOVA for non-ION buffers so a
+-	 * udmabuf import does not panic. (Captured panic: nuxel-native-de ->
+-	 * decon_ioctl -> decon_import_buffer -> decon_map_ion_handle ->
+-	 * ion_iovmm_map -> __ion_iovmm_map BUG_ON.)
+-	 */
++	/* ION caches its own mappings. Other exporters do not own an ION
++	 * private object. Map their complete page SG into the SAME Samsung
++	 * IOVMM domain as ION; DMA API addresses alone need not belong to it.
++	 * iovmm_map verifies full coverage and unwinds partial mappings. */
+ 	if (dma->dma_buf->ops == &ion_dma_buf_ops) {
+ 		dma->dma_addr = ion_iovmm_map(dma->attachment, 0,
+-					      dma->dma_buf->size, DMA_TO_DEVICE, 0);
+-	} else if (dma->sg_table && dma->sg_table->sgl) {
+-		dma->dma_addr = sg_dma_address(dma->sg_table->sgl);
++				dma->dma_buf->size, DMA_TO_DEVICE, 0);
+ 	} else {
+-		decon_err("no IOVA for non-ION DMA-BUF\n");
+-		goto err_iovmm_map;
++		struct scatterlist *sg;
++		size_t coverage = 0;
++		unsigned int i;
++		bool trace = nuxel_dmabuf_trace_budget != 0;
++
++		if (trace) {
++			nuxel_dmabuf_trace_budget--;
++			dev_info(dev, "NUXEL import exporter=%s domain=%p size=%zu orig=%u mapped=%u dir=%d\n",
++				dma->dma_buf->exp_name, get_domain_from_dev(dev),
++				dma->dma_buf->size, dma->sg_table->orig_nents,
++				dma->sg_table->nents, DMA_TO_DEVICE);
++		}
++		for_each_sg(dma->sg_table->sgl, sg, dma->sg_table->orig_nents, i) {
++			if (sg->length > SIZE_MAX - coverage)
++				goto err_iovmm_map;
++			coverage += sg->length;
++			if (trace) {
++				phys_addr_t phys = sg_phys(sg);
++				dev_info(dev, "NUXEL sg[%u] phys=%pa len=%u dma=%pad dma_len=%u\n",
++					i, &phys, sg->length, &sg_dma_address(sg), sg_dma_len(sg));
++			}
++		}
++		if (coverage < dma->dma_buf->size)
++			goto err_iovmm_map;
++		dma->dma_addr = iovmm_map(dev, dma->sg_table->sgl, 0,
++				dma->dma_buf->size, DMA_TO_DEVICE, 0);
++		if (trace && !IS_ERR_VALUE(dma->dma_addr))
++			dev_info(dev, "NUXEL IOVMM base=%pad size=%zu full_coverage=%zu\n",
++				&dma->dma_addr, dma->dma_buf->size, coverage);
+ 	}
+ 	if (IS_ERR_VALUE(dma->dma_addr)) {
+-		decon_err("ion_iovmm_map() failed: %pa\n", &dma->dma_addr);
++		decon_err("IOVMM map failed: %pa\n", &dma->dma_addr);
+ 		goto err_iovmm_map;
+ 	}
+ 	dpu_memmap_inc(decon, dma->dma_addr);
+@@ -1584,8 +1612,13 @@ static unsigned int decon_map_ion_handle(struct decon_device *decon,
+ 	return dma->dma_buf->size;
+ 
+ err_iovmm_map:
++	dma_buf_unmap_attachment(dma->attachment, dma->sg_table, DMA_TO_DEVICE);
+ err_buf_map_attachment:
++	dma_buf_detach(dma->dma_buf, dma->attachment);
+ err_buf_map_attach:
++	/* Caller retains the dma_buf reference on failure. Clear partial state
++	 * so WIN_CONFIG's common unwind cannot detach or put it again. */
++	memset(dma, 0, sizeof(*dma));
+ 	return 0;
+ }
+ 
+@@ -1650,6 +1683,10 @@ static int decon_import_buffer(struct decon_device *decon, int idx,
+ #endif
+ 		if (!buf_size) {
+ 			decon_err("failed to map buffer\n");
++			dma_buf_put(buf);
++#if defined(CONFIG_SUPPORT_LEGACY_ION)
++			ion_free(decon->ion_client, handle);
++#endif
+ 			return -ENOMEM;
+ 		}
+ 
+@@ -2985,15 +3022,9 @@ static int decon_set_win_config(struct decon_device *decon,
+ 		decon_warn("decon-%d skip win_config(state:%s)\n",
+ 				decon->id, decon_state_names[decon->state]);
+ #endif
+-		win_data->retire_fence = decon_create_fence(decon, &sync_file);
+-		if (win_data->retire_fence < 0)
+-			goto err;
+-		fd_install(win_data->retire_fence, sync_file->file);
+-#if defined(CONFIG_SUPPORT_LEGACY_FENCE)
+-		decon_signal_fence(decon);
+-#else
+-		decon_signal_fence(decon, sync_file->fence);
+-#endif
++		/* No hardware transaction occurred. A signalled synthetic fence
++		 * previously made the native backend report nonexistent presents. */
++		ret = -EHOSTDOWN;
+ 		goto err;
+ 	}
+ 

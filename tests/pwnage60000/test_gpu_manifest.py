@@ -87,7 +87,7 @@ def test_release_copies_match_canonical_sources():
 
 def test_sha256sums_file_is_complete():
     lines = [l for l in (GPU / "SHA256SUMS").read_text().splitlines() if l.strip()]
-    assert len(lines) == 10
+    assert len(lines) == len(json.loads(MANIFEST.read_text())["files"])
     for line in lines:
         digest, name = line.split(None, 1)
         assert sha(GPU / name.strip()) == digest
