@@ -48,6 +48,6 @@ echo "nuxel-present: zero-copy presenter exited rc=$rc" >&2
 # rc=0 is a clean stop (SIGTERM from systemd) — do NOT fall back in that case.
 case "$rc" in
   0) exit 0 ;;                       # clean stop; systemd decides restart
-  2|3|4|9) run_cpu ;;                # init failure -> CPU bridge
-  *) exit "$rc" ;;                    # other (signal/panic) -> let systemd restart
+  2|3|4|5|9) run_cpu ;;              # init failure (incl. no Wayland v3 globals) -> CPU bridge
+  *) exit "$rc" ;;                   # other (signal/panic) -> let systemd restart
 esac

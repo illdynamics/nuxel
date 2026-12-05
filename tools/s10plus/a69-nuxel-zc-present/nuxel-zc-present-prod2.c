@@ -454,9 +454,22 @@ int main(void) {
   struct wl_registry *registry=wl_display_get_registry(dpy);
   wl_registry_add_listener(registry,&registry_listener,NULL);
   struct wl_callback *sync=wl_display_sync(dpy); wl_callback_add_listener(sync,&sync_listener,NULL);
-  int64_t deadline=now_ms()+2000;
+  /* phoc GLES2 exposes linux-dmabuf v3 + screencopy manager v3 only after its
+   * renderer initializes, which can lag several seconds behind the Wayland
+   * socket becoming ready during boot.  Re-issue round-trips and wait a
+   * bounded 15 s so the presenter never races the compositor and gives up
+   * with a false "no globals" that then leaves the display with no owner. */
+  int64_t deadline=now_ms()+15000;
   while (running && !globals_done && now_ms()<deadline) pump(50);
-  if (!globals_done || !scm || !dmabuf || !output) { fail("required Wayland v3 globals"); goto cleanup; }
+  while (running && (!scm || !dmabuf || !output) && now_ms()<deadline) {
+    /* globals_done came on an earlier round-trip; issue another to catch
+     * globals that appeared after the first dispatch round. */
+    struct wl_callback *resync=wl_display_sync(dpy);
+    wl_callback_add_listener(resync,&sync_listener,NULL);
+    globals_done=false;
+    while (running && !globals_done && now_ms()<deadline) pump(50);
+  }
+  if (!scm || !dmabuf || !output) { fail("required Wayland v3 globals"); goto cleanup; }
   while (running) {
     security_read();
     if (black_needed && !commit.active) display_submit(NULL);
