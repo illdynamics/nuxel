@@ -46,6 +46,26 @@ def sha256_file(path: Path) -> str:
 
 def targets_for(source: str):
     """Return [(absolute target, mode)] for a payload source path."""
+    if source.startswith("tools/s10plus/a69-nuxel-zc-present/"):
+        rel = source.removeprefix("tools/s10plus/a69-nuxel-zc-present/")
+        return [("/usr/lib/nuxel/perf18c/src/" + rel, 0o755 if rel.endswith('.sh') else 0o644)]
+    if source.startswith("tools/s10plus/common/"):
+        return [("/usr/lib/nuxel/perf18c/common/" + source.rsplit('/',1)[1], 0o644)]
+    if source.startswith("services/nuxel-present/"):
+        rel = source.removeprefix("services/nuxel-present/")
+        if rel.startswith("bin/"):
+            return [("/usr/lib/nuxel/perf18c/" + rel[4:], 0o755)]
+        if rel.startswith("systemd/"):
+            return [("/usr/lib/nuxel/perf18c/" + rel, 0o644)]
+    if source.startswith("release/s10plus/gpu/"):
+        name = source.rsplit('/',1)[1]
+        if name in ("gpu-manifest.json", "SHA256SUMS"):
+            return [("/usr/share/nuxel/" + name, 0o644)]
+        manifest = json.loads((ROOT / "release/s10plus/gpu/gpu-manifest.json").read_text())
+        for entry in manifest['files']:
+            if entry['source'] == name:
+                return [(entry['install'], int(entry['mode'],8))]
+        return []
     if source == "VERSION":
         return [("/usr/share/nuxel/VERSION", 0o644)]
     if source == "services/nuxel-bridge/src/mic_provider.py":

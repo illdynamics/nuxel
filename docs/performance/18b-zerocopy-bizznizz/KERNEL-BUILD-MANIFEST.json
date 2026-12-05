@@ -1,0 +1,13 @@
+{
+  "mission": "PERF18B",
+  "kernel_build_required": false,
+  "reason": "Existing 4.14.253 kernel already provides the DECON DMA-BUF import path (S3CFB_WIN_CONFIG); no config/build/flash was needed.",
+  "running_kernel": "4.14.253-gf7194c1d15ed-dirty #1 SMP PREEMPT aarch64",
+  "kernel_source": "https://github.com/Linux4/android_kernel_samsung_exynos9820 @ f7194c1d15eded1c2a1a4dc63825b26103435cc0",
+  "defconfig": "exynos9820-beyond2lte_defconfig",
+  "fragment": "kernel/s10plus/configs/nuxel-drm-kbase.fragment",
+  "candidates_tested": 0,
+  "flashed_boot_images": 0,
+  "boot_partition": "/dev/block/sda14",
+  "boot_backup_sha256": "da02faee926fd2fa721de841244e192290c94589502937fe554c570ae313d920"
+}

@@ -169,6 +169,11 @@ gcc $CFLAGS_COMMON $(pkg-config --cflags wayland-client) \
     "$B/wlr-screencopy-unstable-v1-protocol.c" \
     $(pkg-config --libs wayland-client)
 
+# PERF18D: use the same canonical source and protocol generation as native
+# builds/deployment. Backend promotion is gated separately by runtime policy.
+BUILD_DIR="$B/zc-protocols" \
+    /nuxel/tools/s10plus/a69-nuxel-zc-present/build-zc-prod2.sh "$B/nuxel-zc-present"
+
 # A34 screencopy diagnostic (deployed as /usr/local/bin/nuxel-wl-snapshot).
 gcc $CFLAGS_COMMON $(pkg-config --cflags wayland-client) \
     -o "$B/nuxel-wl-snapshot" /nuxel/tools/s10plus/a34/nuxel-wl-snapshot.c \
@@ -309,13 +314,13 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror -o "$B/nuxel-metricsd" \
 for _b in nuxel-wl-fb nuxel-wl-snapshot nuxel-screenshot nuxel-pwa-host \
           nuxel-button-manager nuxel-soundctl libnuxel-libinput-path.so \
           nuxel-metricsd nuxel-navdock nuxel-osd \
-          nuxel-foreign-toplevel; do
+          nuxel-foreign-toplevel nuxel-zc-present; do
   file "$B/$_b" | grep -q 'ARM aarch64' || { echo "ERROR: $_b is not aarch64" >&2; exit 1; }
 done
 sha256sum "$B"/nuxel-wl-fb "$B"/nuxel-wl-snapshot "$B"/nuxel-screenshot "$B"/nuxel-pwa-host \
           "$B"/nuxel-button-manager "$B"/nuxel-soundctl \
           "$B"/libnuxel-libinput-path.so "$B"/nuxel-metricsd "$B"/nuxel-navdock \
-          "$B"/nuxel-osd "$B"/nuxel-foreign-toplevel \
+          "$B"/nuxel-osd "$B"/nuxel-foreign-toplevel "$B"/nuxel-zc-present \
   | tee /tmp/nuxel-current-userspace.sha256
 
 # Keep Nuxel's native phone-specific bits; do not import the G7 Power staging.
@@ -492,6 +497,21 @@ install -m 0755 /nuxel/tools/s10plus/a29/nuxel-touch-arm "$STAGE/usr/lib/nuxel/n
 # the current PWA host (terminal surface close + host action fixes).  All were
 # built from repository sources above, not copied from a developer's build tree.
 install -m 0755 "$B/nuxel-wl-fb"               "$STAGE/usr/lib/nuxel/nuxel-wl-fb"
+install -m 0755 "$B/nuxel-zc-present"          "$STAGE/usr/lib/nuxel/nuxel-zc-present"
+# Native rebuild inputs match the live payload's layout, including shared headers.
+install -d "$STAGE/usr/lib/nuxel/perf18c/src/gen" "$STAGE/usr/lib/nuxel/perf18c/common"
+for _zc_src in nuxel-zc-present-prod2.c decon-uapi.h dmabuf-alloc.h present-state.h present-fence.h; do
+  install -m 0644 "/nuxel/tools/s10plus/a69-nuxel-zc-present/$_zc_src" "$STAGE/usr/lib/nuxel/perf18c/src/"
+done
+install -m 0755 /nuxel/tools/s10plus/a69-nuxel-zc-present/build-zc-prod2.sh "$STAGE/usr/lib/nuxel/perf18c/src/"
+install -m 0644 /nuxel/tools/s10plus/common/nuxel-display-owner.h "$STAGE/usr/lib/nuxel/perf18c/common/"
+for _protocol in linux-dmabuf-unstable-v1 wlr-screencopy-unstable-v1; do
+  install -m 0644 "/nuxel/tools/s10plus/a69-nuxel-zc-present/gen/$_protocol.xml" "$STAGE/usr/lib/nuxel/perf18c/src/gen/"
+done
+install -d "$STAGE/usr/lib/nuxel/perf18c/systemd"
+install -m 0755 /nuxel/services/nuxel-present/bin/*.sh "$STAGE/usr/lib/nuxel/perf18c/"
+install -m 0644 /nuxel/services/nuxel-present/systemd/*.service "$STAGE/usr/lib/nuxel/perf18c/systemd/"
+
 install -m 0755 "$B/nuxel-pwa-host"            "$STAGE/usr/lib/nuxel/nuxel-pwa-host"
 for _app in nuxel-contacts nuxel-messages nuxel-dialer; do
   install -m 0755 "$B/native-apps/$_app" "$STAGE/usr/bin/$_app"
@@ -728,6 +748,10 @@ if [ -f "$KBASE_GPU/libEGL_mesa.so.0.0.0" ] && \
   install -m 0644 "$KBASE_GPU/libEGL_mesa.so.0.0.0" "$STAGE/usr/lib64/libEGL_mesa.so.0.0.0"
   install -m 0755 "$KBASE_GPU/libgallium_dri.so"   "$STAGE/usr/lib64/libgallium_dri.so"
   install -m 0644 "$KBASE_GPU/libwlroots-0.19.so"   "$STAGE/usr/lib64/libwlroots-0.19.so"
+  # Native output authorization is a Phoc integration, not just a wlroots
+  # symbol. Never leave the distribution compositor paired with this backend.
+  test -x "$KBASE_GPU/phoc" || { echo "ERROR: pinned native Phoc missing" >&2; exit 1; }
+  install -m 0755 "$KBASE_GPU/phoc" "$STAGE/usr/sbin/phoc"
   # glvnd vendor file: the canonical dir carries the phone's 50_mesa.json
   # content; the developer tree keeps it one level up.  Never ship a missing
   # file silently - glvnd would then pick the stock (llvmpipe) library.
@@ -993,6 +1017,9 @@ install -m 0644 /nuxel/services/nuxel-session/systemd/seatd.service             
 install -m 0644 /nuxel/services/nuxel-session/systemd/nuxel-touch-arm.service      "$STAGE/etc/systemd/system/nuxel-touch-arm.service"
 install -m 0644 /nuxel/services/nuxel-session/systemd/nuxel-wayland.service        "$STAGE/etc/systemd/system/nuxel-wayland.service"
 install -m 0644 /nuxel/services/nuxel-session/systemd/nuxel-wl-fb.service          "$STAGE/etc/systemd/system/nuxel-wl-fb.service"
+install -m 0644 /nuxel/services/nuxel-present/systemd/nuxel-present.service         "$STAGE/etc/systemd/system/nuxel-present.service"
+install -m 0644 /nuxel/services/nuxel-present/systemd/nuxel-present-fallback.service "$STAGE/etc/systemd/system/nuxel-present-fallback.service"
+install -m 0755 /nuxel/services/nuxel-present/bin/nuxel-present-select.sh             "$STAGE/usr/lib/nuxel/nuxel-present-select.sh"
 install -d -m 0755 "$STAGE/etc/systemd/system/nuxel-wayland.service.d"
 install -m 0644 /nuxel/services/nuxel-session/systemd/nuxel-wayland.service.d/50-kbase-egl.conf \
     "$STAGE/etc/systemd/system/nuxel-wayland.service.d/50-kbase-egl.conf"
@@ -1062,7 +1089,9 @@ if [ "${NUXEL_ENABLE_LAUNCHER:-1}" = "1" ]; then
   ln -sf ../seatd.service                "$STAGE/etc/systemd/system/multi-user.target.wants/seatd.service"
   ln -sf ../nuxel-orientationd.service   "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-orientationd.service"
   ln -sf ../nuxel-wayland.service        "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-wayland.service"
-  ln -sf ../nuxel-wl-fb.service          "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-wl-fb.service"
+  # PERF18C: zero-copy is the default; the CPU bridge is installed but only as
+  # an explicitly-selected recovery fallback (never auto-enabled).
+  ln -sf ../nuxel-present.service       "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-present.service"
   ln -sf ../nuxel-fallback.service       "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-fallback.service"
   ln -sf ../nuxel-button-manager.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-button-manager.service"
   # PWNAGE-36000 / PERF-06: the phone session owns the early boot cinema.

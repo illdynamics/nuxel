@@ -895,7 +895,13 @@ static const char *receipt_write(const char *owner, const char *stage, int termi
    believed.  Only a live Nuxel framebuffer writer blocks us - an unrelated
    process that happens to hold the pid is treated as a stale lock. */
 static const char *FB_OWNER_NAMES[] = {
-  "nuxel-wl-fb", "nuxel-anim", "nuxel-fb-phone", "nuxel-verbose", NULL
+  "nuxel-wl-fb", "nuxel-anim", "nuxel-fb-phone", "nuxel-verbose",
+  /* PERF18D: Phoc with the native nuxel-decon backend is the legitimate
+   * /dev/fb0 owner (it presents via DECON directly). The CPU screencopy
+   * bridge must refuse to be a second writer when the native compositor
+   * holds the panel. */
+  "phoc",
+  NULL
 };
 
 static int fb_owner_is_nuxel(long pid) {

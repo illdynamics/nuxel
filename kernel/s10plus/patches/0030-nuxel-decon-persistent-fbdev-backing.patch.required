@@ -1,0 +1,4 @@
+Required for safe return to fbdev after S3CFB_WIN_CONFIG.
+Kernel #5 reproduced an ion_mmap NULL dereference when the CPU presenter
+remapped a retired scanout buffer. Retain the initial framebuffer allocation
+and IOVMM mapping until framebuffer teardown, independently of window commits.

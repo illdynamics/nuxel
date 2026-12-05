@@ -102,8 +102,12 @@ GPU_BASE_ENV = {
     "__EGL_VENDOR_LIBRARY_FILENAMES": EGL_VENDOR,
 }
 GPU_WEBKIT_ENV = {
-    "WEBKIT_DISABLE_COMPOSITING_MODE": "0",
-    "WEBKIT_FORCE_COMPOSITING_MODE": "1",
+    # Nuxel: gpu-rendered-shm-presented renders via kbase EGL but presents via
+    # SHM.  Do NOT force WEBKIT_FORCE_COMPOSITING_MODE=1: WebKit 2.54.1 would
+    # enter accelerated-compositing mode and construct an AcceleratedSurface,
+    # which requires drmMainDevice()/GBM and crashes (WTFCrashWithInfo) against
+    # VGEM (/dev/dri/renderD128) which is not a rendering device.  Let WebKit
+    # auto-select its transport; SHM presentation is the measured stable path.
     "NUXEL_KBASE_WSI": "1",
 }
 SOFTWARE_ENV = {

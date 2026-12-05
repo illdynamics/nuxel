@@ -1,0 +1,73 @@
+diff --git a/drivers/video/fbdev/exynos/dpu20/decon.h b/drivers/video/fbdev/exynos/dpu20/decon.h
+index d7a71fa..9079546 100644
+--- a/drivers/video/fbdev/exynos/dpu20/decon.h
++++ b/drivers/video/fbdev/exynos/dpu20/decon.h
+@@ -1207,6 +1207,9 @@ struct decon_device {
+ 	struct device *dev;
+ 	struct decon_dt_info dt;
+ 	struct decon_win *win[MAX_DECON_WIN];
++	/* fbdev owns the boot allocation independently of the replaceable windows.
++	 * Its IOVMM mapping also backs fix.smem_start for FBIOPAN_DISPLAY. */
++	struct decon_dma_buf_data fb_backing;
+ 	struct decon_resources res;
+ 	struct decon_debug d;
+ 	struct decon_update_regs up;
+diff --git a/drivers/video/fbdev/exynos/dpu20/decon_core.c b/drivers/video/fbdev/exynos/dpu20/decon_core.c
+index 6538a6c..d56bb2e 100644
+--- a/drivers/video/fbdev/exynos/dpu20/decon_core.c
++++ b/drivers/video/fbdev/exynos/dpu20/decon_core.c
+@@ -392,6 +392,16 @@ static void decon_free_unused_buf(struct decon_device *decon,
+ static void decon_free_dma_buf(struct decon_device *decon,
+ 		struct decon_dma_buf_data *dma)
+ {
++	/* The initial window borrows fbdev's mapping. A WIN_CONFIG retirement
++	 * must not destroy the allocation used by later fbdev mmap/pan calls.
++	 * Compare attachment identity, not only dma_buf identity: an independent
++	 * import of the same allocation still owns its own attachment/reference. */
++	if (dma != &decon->fb_backing && decon->fb_backing.attachment &&
++			dma->attachment == decon->fb_backing.attachment) {
++		memset(dma, 0, sizeof(*dma));
++		return;
++	}
++
+ 	if (!dma->dma_addr)
+ 		return;
+ 
+@@ -3829,6 +3839,10 @@ static void decon_unregister_subdevs(struct decon_device *decon)
+ 
+ static void decon_release_windows(struct decon_win *win)
+ {
++	if (!win)
++		return;
++	if (win->idx == win->decon->dt.dft_win)
++		decon_free_dma_buf(win->decon, &win->decon->fb_backing);
+ 	if (win->fbinfo)
+ 		framebuffer_release(win->fbinfo);
+ }
+@@ -3926,6 +3940,9 @@ static int decon_fb_alloc_memory(struct decon_device *decon, struct decon_win *w
+ 	if (!ret)
+ 		goto err_map;
+ 	map_dma = win->dma_buf_data[0].dma_addr;
++	/* Transfer ownership to fbdev; dma_buf_data[0] is a borrowed initial
++	 * scanout reference, excluded from retirement by decon_free_dma_buf. */
++	decon->fb_backing = win->dma_buf_data[0];
+ 
+ 	dev_info(decon->dev, "alloated memory\n");
+ 
+diff --git a/drivers/video/fbdev/exynos/dpu20/decon_dsi.c b/drivers/video/fbdev/exynos/dpu20/decon_dsi.c
+index e0cfd52..2731706 100644
+--- a/drivers/video/fbdev/exynos/dpu20/decon_dsi.c
++++ b/drivers/video/fbdev/exynos/dpu20/decon_dsi.c
+@@ -1297,7 +1297,11 @@ int decon_mmap(struct fb_info *info, struct vm_area_struct *vma)
+ #if defined(CONFIG_FB_TEST)
+ 	ret = dma_buf_mmap(win->fb_buf_data.dma_buf, vma, 0);
+ #else
+-	ret = dma_buf_mmap(win->dma_buf_data[0].dma_buf, vma, 0);
++	/* WIN_CONFIG replaces dma_buf_data and retires its previous allocation.
++	 * fbdev always maps the persistent boot allocation instead. */
++	if (IS_ERR_OR_NULL(win->decon->fb_backing.dma_buf))
++		return -ENODEV;
++	ret = dma_buf_mmap(win->decon->fb_backing.dma_buf, vma, 0);
+ #endif
+ 
+ 	return ret;

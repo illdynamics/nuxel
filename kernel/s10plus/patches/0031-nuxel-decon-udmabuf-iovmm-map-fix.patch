@@ -1,0 +1,70 @@
+diff --git a/drivers/video/fbdev/exynos/dpu20/decon.h b/drivers/video/fbdev/exynos/dpu20/decon.h
+index d7a71fa26f36..b0a0a249360f 100644
+--- a/drivers/video/fbdev/exynos/dpu20/decon.h
++++ b/drivers/video/fbdev/exynos/dpu20/decon.h
+@@ -415,6 +415,7 @@ struct decon_dma_buf_data {
+ 	struct dma_buf_attachment	*attachment;
+ 	struct sg_table			*sg_table;
+ 	dma_addr_t			dma_addr;
++	bool				iovmm_mapped; /* non-ION iovmm_map() DVA */
+ #if defined(CONFIG_SUPPORT_LEGACY_FENCE)
+ 	struct sync_file                *fence;
+ #else
+diff --git a/drivers/video/fbdev/exynos/dpu20/decon_core.c b/drivers/video/fbdev/exynos/dpu20/decon_core.c
+index 29045342570f..8b9a88e7f2c0 100644
+--- a/drivers/video/fbdev/exynos/dpu20/decon_core.c
++++ b/drivers/video/fbdev/exynos/dpu20/decon_core.c
+@@ -21,6 +21,9 @@
+ #include <linux/clk-provider.h>
+ #include <linux/console.h>
+ #include <linux/dma-buf.h>
++/* ion_dma_buf_ops is a non-static global in ion.c but exported by no header;
++ * declare it so the non-ION (udmabuf) import path can compare ops. */
++extern const struct dma_buf_ops ion_dma_buf_ops;
+ #if defined(CONFIG_SUPPORT_LEGACY_ION)
+ #include <linux/exynos_ion.h>
+ #include <linux/ion.h>
+@@ -375,8 +378,12 @@ static void decon_free_unused_buf(struct decon_device *decon,
+ 
+ 	if (!IS_ERR_OR_NULL(dma->attachment) && !IS_ERR_VALUE(dma->dma_addr)) {
+-		ion_iovmm_unmap(dma->attachment, dma->dma_addr);
++		if (dma->iovmm_mapped)
++			iovmm_unmap(decon->dev, dma->dma_addr);
++		else
++			ion_iovmm_unmap(dma->attachment, dma->dma_addr);
+ 		dpu_memmap_dec(decon, dma->dma_addr);
++		dma->iovmm_mapped = false;
+ 	}
+@@ -404,8 +421,12 @@ static void decon_free_dma_buf(struct decon_device *decon,
+ 	}
+ 	if (!IS_ERR_OR_NULL(dma->attachment) && !IS_ERR_VALUE(dma->dma_addr)) {
+-		ion_iovmm_unmap(dma->attachment, dma->dma_addr);
++		if (dma->iovmm_mapped)
++			iovmm_unmap(decon->dev, dma->dma_addr);
++		else
++			ion_iovmm_unmap(dma->attachment, dma->dma_addr);
+ 		dpu_memmap_dec(decon, dma->dma_addr);
++		dma->iovmm_mapped = false;
+ 	}
+@@ -1538,9 +1559,33 @@ static unsigned int decon_map_ion_handle(struct decon_device *decon,
+ 	if (dma->dma_buf->ops == &ion_dma_buf_ops) {
+ 		dma->dma_addr = ion_iovmm_map(dma->attachment, 0,
+ 					      dma->dma_buf->size, DMA_TO_DEVICE, 0);
++		dma->iovmm_mapped = false;
++	} else if (dma->sg_table && dma->sg_table->sgl) {
++		/* Non-ION (udmabuf/memfd): dma_buf_map_attachment() returns a
++		 * per-page scatterlist; sg_dma_address(sgl) would hand DPP only
++		 * the first segment and produce garbage after it (the observed
++		 * white screen). Map the whole buffer into one contiguous device
++		 * IOVA via the Samsung IOVMM API, as ion_buffer_iova_create()
++		 * does for ION heaps. iovmm_unmap() must tear this down. */
++		dma->dma_addr = iovmm_map(decon->dev, dma->sg_table->sgl, 0,
++					  dma->dma_buf->size, DMA_TO_DEVICE, IOMMU_CACHE);
++		dma->iovmm_mapped = true;
+ 	} else {
+-		dma->dma_addr = sg_dma_address(dma->sg_table->sgl);
++		decon_err("no IOVA for non-ION DMA-BUF\n");
++		goto err_iovmm_map;
+ 	}
+ 	if (IS_ERR_VALUE(dma->dma_addr)) {
+ 		decon_err("ion_iovmm_map() failed: %pa\n", &dma->dma_addr);

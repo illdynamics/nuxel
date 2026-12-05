@@ -9,7 +9,7 @@
 # these keys, so there is no duplicated handling with logind/phoc.
 Description=Nuxel hardware button manager (power, volume, assistant key)
 Documentation=file:/usr/share/doc/nuxel/BETA-HARDWARE-FINALIZER/06-POWER-BUTTON.md
-After=nuxel-wayland.service nuxel-wl-fb.service
+After=nuxel-wayland.service nuxel-present.service
 Wants=nuxel-wayland.service
 StartLimitIntervalSec=60
 StartLimitBurst=5
