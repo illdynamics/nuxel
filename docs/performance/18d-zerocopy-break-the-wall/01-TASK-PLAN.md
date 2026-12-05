@@ -103,3 +103,46 @@ backend's DECON format mapping, or (b) Home/WebKit not committing real surface
 content (white clear color + no damage). This is the documented white-screen
 failure signature. NOT yet root-caused. Do NOT reboot — the white screen would
 be treated as a failed candidate.
+
+## 2026-12-05 (FINISH HIM session — WHITE SCREEN RESOLVED, Level 4 active)
+
+### Root causes of the white screen (BOTH fixed)
+1. **Kernel non-ION IOVA mapping (patch 0031).** udmabuf's dma_buf_map_attachment()
+   yields a per-page (~4KB) scatterlist (~1100 entries for 720x1520x4).
+   sg_dma_address(sgl) passed DECON only the FIRST segment; it scanned out garbage
+   after that page (uniform white) while submit/complete counters kept working.
+   Fix: iovmm_map() maps the whole buffer to one contiguous device IOVA (same API
+   ion's ion_buffer_iova_create uses). Rebuilt + flashed as kernel #3
+   (4.14.253-gf7194c1d15ed-dirty #3, boot 666b4347). A complete 0032 patch
+   (udmabuf dma_map_sg(orig_nents)+dma_unmap_sg symmetry, full-SG coverage audit,
+   -EHOSTDOWN instead of a fake fence on the off-state skip, full error cleanup)
+   is committed.
+
+2. **Stale deployed nuxel-graphics-profile.** Missing
+   WEBKIT_DMABUF_RENDERER_DISABLE_GBM=1 and WEBKIT_WEBGL_DISABLE_GBM=1, so
+   WebKitGTK 2.54 bound VGEM (/dev/dri/renderD128) instead of Mali kbase,
+   constructed AcceleratedSurface (needs drmMainDevice()/GBM), painted white and
+   spun ~56% CPU while the compositor saw no damage (white Home + ~8-frame stall).
+   Deployed the canonical profile. Also deployed the native wrapper
+   (WLR_BACKENDS=nuxel-decon,libinput) that was still the stale headless copy.
+
+### Verified live (kernel #3)
+- WLR_BACKENDS=nuxel-decon,libinput; WLR_RENDERER=gles2; MESA_KBASE_NODE=/dev/mali0.
+- native-decon: buffers_seen=2, reuse=72+, display_owned=1, secure_authorized=true,
+  lock_generation=1, fence_timeouts=0, failed_commits=0, fatal=false.
+- Home renders 14k+ distinct colors (dark navy theme), no white, 0 failed units.
+- GTK GLArea: GL_RENDERER=Mali-G76 MC12 (Panfrost), OpenGL ES 3.2, kbase udmabuf
+  export path works. (GLArea's DMA-BUF client transport then hits the documented
+  kbase re-import limit: eglCreateImageKHR EGL_BAD_ALLOC "invalid dmabuf size".)
+
+### Architecture (shipped)
+GTK/WebKit (Mali EGL render, SHM client transport) -> Phoc gles2/panfrost ->
+persistent udmabuf DMA-BUF swapchain -> native nuxel-decon -> S3CFB_WIN_CONFIG
+(fd_idma, zero CPU copy) -> DPP scale 720x1520->1440x3040 -> AMOLED.
+Compositor->panel is zero-copy. Client->compositor is SHM (kbase re-import limit).
+
+### Remaining (not FULL_SUCCESS)
+Sustained animated workload + endurance (60s/10m/30m/60m), full regression
+(connectivity/audio/security), 3 consecutive healthy reboots with native default,
+Stremio acceptance, and explicit lock/unlock generation producers (initial
+generation wired; secure lockscreen producers/transitions still to verify).
