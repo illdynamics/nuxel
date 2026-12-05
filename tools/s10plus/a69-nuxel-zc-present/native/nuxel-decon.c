@@ -272,6 +272,15 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
 }
 static int kick(void *data) {
     struct decon_backend *b = data;
+    /* Keep the kick alive while the backend is powered and not actively awaiting
+     * a fence. The fence-completion path re-arms this timer after each present,
+     * but a failed/cancelled commit returns from output_commit() without ever
+     * creating a fence, so nothing re-arms kick and the frame loop silently
+     * halts (the 0.5 FPS animation stall). Re-arming here makes the loop robust
+     * to a commit that declined to submit. */
+    if (!b->failed && b->powered) {
+        wl_event_source_timer_update(b->kick, 4);
+    }
     if (b->failed || b->active) return 0;
     /* Black replacement is a state transition; content frames are driven by the
      * compositor. wlr_output_send_frame() only emits the frame event; a real
