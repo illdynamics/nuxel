@@ -193,7 +193,14 @@ index fa7b684..72257ce 100644
 +   struct kbase_kmod_bo *kbase_bo = container_of(bo, struct kbase_kmod_bo, base);
 +   if (kbase_bo->export_fd < 0)
 +      return -1;
-+   return fcntl(kbase_bo->export_fd, F_DUPFD_CLOEXEC, 0);
++   /* F_DUPFD_CLOEXEC's third argument is the *minimum* fd value.  Using 0
++    * here lets the duplicate land on fd 0/1/2 when the client closed a stdio
++    * fd, and the compositor then imports "dma-buf fd 0" (stdin) which is not
++    * a dma-buf: createImageFromDmaBufs fails with "invalid dmabuf size", the
++    * surface texture upload fails, and the client flashes and stalls (the
++    * PERF18D red-flash defect).  Duplicate to >=3 so the exported fd is always
++    * a real file descriptor. */
++   return fcntl(kbase_bo->export_fd, F_DUPFD_CLOEXEC, 3);
 +}
 +
 +
