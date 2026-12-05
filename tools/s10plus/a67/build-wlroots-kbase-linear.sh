@@ -48,6 +48,14 @@ PATCH="$ROOT/$WLROOTS_PATCH"
 git -C "$SRC" apply --check "$PATCH"
 git -C "$SRC" apply "$PATCH"
 echo "wlroots pinned: tag=$WLROOTS_TAG commit=$WLROOTS_COMMIT patch=$PATCH"
+# Canonical native output sources and shared, kernel-verified ABI.
+NATIVE="$ROOT/tools/s10plus/a69-nuxel-zc-present"
+install -m 0644 "$NATIVE/native/nuxel-decon.c" "$SRC/backend/nuxel-decon.c"
+install -m 0644 "$NATIVE/native/nuxel-decon.h" "$SRC/include/wlr/backend/nuxel_decon.h"
+mkdir -p "$SRC/backend/nuxel"
+install -m 0644 "$NATIVE/decon-uapi.h" "$NATIVE/present-fence.h" \
+  "$ROOT/tools/s10plus/common/nuxel-display-owner.h" "$SRC/backend/nuxel/"
+
 
 meson setup "$SRC/build" "$SRC" -Dbuildtype=release -Db_ndebug=true -Dwerror=false \
   -Drenderers=gles2 -Dbackends=drm,libinput -Dallocators=gbm,udmabuf \

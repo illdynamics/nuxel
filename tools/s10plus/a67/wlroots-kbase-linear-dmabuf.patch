@@ -1,3 +1,34 @@
+diff --git a/backend/backend.c b/backend/backend.c
+index 3d84aa6..eb4e650 100644
+--- a/backend/backend.c
++++ b/backend/backend.c
+@@ -5,6 +5,7 @@
+ #include <wayland-server-core.h>
+ 
+ #include <wlr/backend/headless.h>
++#include <wlr/backend/nuxel_decon.h>
+ #include <wlr/backend/interface.h>
+ #include <wlr/backend/multi.h>
+ #include <wlr/backend/wayland.h>
+@@ -295,6 +296,8 @@ static bool attempt_backend_by_name(struct wl_event_loop *loop,
+ 		backend = attempt_wl_backend(loop);
+ 	} else if (strcmp(name, "x11") == 0) {
+ 		backend = attempt_x11_backend(loop, NULL);
++	} else if (strcmp(name, "nuxel-decon") == 0) {
++		backend = wlr_nuxel_decon_backend_create(loop);
+ 	} else if (strcmp(name, "headless") == 0) {
+ 		backend = attempt_headless_backend(loop);
+ 	} else if (strcmp(name, "drm") == 0 || strcmp(name, "libinput") == 0) {
+diff --git a/backend/meson.build b/backend/meson.build
+index ed977d3..ab43896 100644
+--- a/backend/meson.build
++++ b/backend/meson.build
+@@ -1,4 +1,4 @@
+-wlr_files += files('backend.c')
++wlr_files += files('backend.c', 'nuxel-decon.c')
+ 
+ all_backends = ['drm', 'libinput', 'x11']
+ backends = get_option('backends')
 diff --git a/include/wlr/types/wlr_linux_dmabuf_v1.h b/include/wlr/types/wlr_linux_dmabuf_v1.h
 index 2193f91..2ee1b85 100644
 --- a/include/wlr/types/wlr_linux_dmabuf_v1.h
@@ -69,8 +100,45 @@ index 6f3e9c8..286d3f5 100644
  	if (egl->exts.KHR_platform_gbm && drm_fd >= 0) {
  		int gbm_fd = open_render_node(drm_fd);
  		if (gbm_fd < 0) {
+diff --git a/render/gles2/pass.c b/render/gles2/pass.c
+index b10ac04..b9a558d 100644
+--- a/render/gles2/pass.c
++++ b/render/gles2/pass.c
+@@ -5,6 +5,7 @@
+ #include <unistd.h>
+ #include <wlr/render/drm_syncobj.h>
+ #include <wlr/util/transform.h>
++#include <wlr/util/log.h>
+ #include "render/egl.h"
+ #include "render/gles2.h"
+ #include "util/matrix.h"
+@@ -56,6 +57,24 @@ static bool render_pass_submit(struct wlr_render_pass *wlr_pass) {
+ 		if (!ok) {
+ 			goto out;
+ 		}
++	} else if (getenv("MESA_KBASE_NODE") != NULL) {
++		/* kbase/udmabuf does not supply a DRM implicit-sync contract.
++		 * Complete producer work before buffer unlock / screencopy ready.
++		 * A finite EGL wait fails the pass rather than publishing unfinished
++		 * pixels. The native DECON output consumes the same completed buffers.
++		 * EGL 1.5 fence sync is provided by the pinned kbase Mesa. */
++		EGLSync sync = eglCreateSync(renderer->egl->display, EGL_SYNC_FENCE, NULL);
++		if (sync == EGL_NO_SYNC) {
++			wlr_log(WLR_ERROR, "kbase producer fence creation failed");
++			goto out;
++		}
++		EGLint status = eglClientWaitSync(renderer->egl->display, sync,
++			EGL_SYNC_FLUSH_COMMANDS_BIT, 200000000);
++		eglDestroySync(renderer->egl->display, sync);
++		if (status != EGL_CONDITION_SATISFIED) {
++			wlr_log(WLR_ERROR, "kbase producer fence timed out or failed: 0x%x", status);
++			goto out;
++		}
+ 	} else {
+ 		glFlush();
+ 	}
 diff --git a/render/wlr_renderer.c b/render/wlr_renderer.c
-index e65314c..e28cca4 100644
+index e65314c..21d315c 100644
 --- a/render/wlr_renderer.c
 +++ b/render/wlr_renderer.c
 @@ -84,10 +84,19 @@ bool wlr_renderer_init_wl_display(struct wlr_renderer *r,
@@ -212,39 +280,3 @@ index 3165e88..d1d0177 100644
  		return NULL;
  	}
  	struct wlr_linux_dmabuf_v1 *linux_dmabuf =
-diff --git a/render/gles2/pass.c b/render/gles2/pass.c
---- a/render/gles2/pass.c
-+++ b/render/gles2/pass.c
-@@ -5,6 +5,7 @@
- #include <unistd.h>
- #include <wlr/render/drm_syncobj.h>
- #include <wlr/util/transform.h>
-+#include <wlr/util/log.h>
- #include "render/egl.h"
- #include "render/gles2.h"
- #include "util/matrix.h"
-@@ -54,6 +55,24 @@
- 		ok = wlr_drm_syncobj_timeline_import_sync_file(pass->signal_timeline, pass->signal_point, sync_file_fd);
- 		close(sync_file_fd);
- 		if (!ok) {
-+			goto out;
-+		}
-+	} else if (getenv("MESA_KBASE_NODE") != NULL) {
-+		/* kbase/udmabuf does not supply a DRM implicit-sync contract.
-+		 * Complete producer work before buffer unlock / screencopy ready.
-+		 * A finite EGL wait fails the pass rather than publishing unfinished
-+		 * pixels. The native DECON output consumes the same completed buffers.
-+		 * EGL 1.5 fence sync is provided by the pinned kbase Mesa. */
-+		EGLSync sync = eglCreateSync(renderer->egl->display, EGL_SYNC_FENCE, NULL);
-+		if (sync == EGL_NO_SYNC) {
-+			wlr_log(WLR_ERROR, "kbase producer fence creation failed");
-+			goto out;
-+		}
-+		EGLint status = eglClientWaitSync(renderer->egl->display, sync,
-+			EGL_SYNC_FLUSH_COMMANDS_BIT, 200000000);
-+		eglDestroySync(renderer->egl->display, sync);
-+		if (status != EGL_CONDITION_SATISFIED) {
-+			wlr_log(WLR_ERROR, "kbase producer fence timed out or failed: 0x%x", status);
- 			goto out;
- 		}
- 	} else {

@@ -149,6 +149,16 @@ def main():
             "wlroots": {
                 "repo": pins.get("WLROOTS_REPO"),
                 "tag": pins.get("WLROOTS_TAG"),
+                "native_sources": [
+                    {"path": path, "sha256": sha256(ROOT / path)}
+                    for path in (
+                        "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.c",
+                        "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.h",
+                        "tools/s10plus/a69-nuxel-zc-present/decon-uapi.h",
+                        "tools/s10plus/a69-nuxel-zc-present/present-fence.h",
+                        "tools/s10plus/common/nuxel-display-owner.h",
+                    )
+                ],
                 "commit": pins.get("WLROOTS_COMMIT"),
                 "patch": {
                     "path": pins.get("WLROOTS_PATCH"),
