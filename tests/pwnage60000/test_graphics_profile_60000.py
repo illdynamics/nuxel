@@ -81,8 +81,8 @@ def test_shipped_default_is_gpu_shm_with_software_fallback(tmp_path):
     assert env["NUXEL_GRAPHICS_PROFILE_REQUESTED"] == "gpu-rendered-shm-presented"
     assert env["NUXEL_GRAPHICS_PROFILE_ACTIVE"] == "gpu-rendered-shm-presented"
     assert "NUXEL_GRAPHICS_FALLBACK_REASON" not in env
-    assert env["WEBKIT_FORCE_COMPOSITING_MODE"] == "1"
-    assert env["WEBKIT_DISABLE_COMPOSITING_MODE"] == "0"
+    assert "WEBKIT_FORCE_COMPOSITING_MODE" not in env
+    assert "WEBKIT_DISABLE_COMPOSITING_MODE" not in env
     assert env["NUXEL_KBASE_WSI"] == "1"
     assert "LIBGL_ALWAYS_SOFTWARE" not in env
 

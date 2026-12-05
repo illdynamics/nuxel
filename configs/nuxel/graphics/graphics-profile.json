@@ -22,18 +22,18 @@
       "note": "Production default after PWNAGE-60000 live revalidation. Mali EGL in the web/UI process, KBASE_IOCTL_JOB_SUBMIT observed, 0 udmabuf/dmabuf fds in WebKit (Hardware transport still gated on drmMainDevice). Final panel output is the CPU framebuffer bridge, not zero-copy."
     },
     "gpu-rendered-dmabuf-presented": {
-      "available": true,
-      "measured": true,
+      "available": false,
+      "measured": false,
       "webkitgtk": "gpu-rendered-shm-presented",
       "gtk3": "enabled",
-      "note": "Compositor renders with Mali EGL and nuxel-zc-present presents the composed DMA-BUF to DECON (DPP hardware scale). WebKit still uses SHM transport internally (drmMainDevice gate); the final scanout is DMA-BUF."
+      "reason": "PERF18D qualification pending: persistent DECON presentation, secure generations and sustained workloads have not passed production acceptance."
     },
     "fully-accelerated": {
-      "available": true,
-      "measured": true,
+      "available": false,
+      "measured": false,
       "webkitgtk": "software",
       "gtk3": "software",
-      "note": "Compositor output DMA-BUF presentation is active (zero CPU copy of the final framebuffer). Individual app Hardware transport (WebKit drmMainDevice) remains unavailable on this kernel; that is a per-app concern, not the presentation path."
+      "reason": "PERF18D qualification pending: persistent DECON presentation, secure generations and sustained workloads have not passed production acceptance."
     }
   },
   "webkitgtk": {
@@ -57,13 +57,13 @@
     "compositor_fallback_marker": "/run/nuxel-gpu-fallback"
   },
   "presentation": {
-    "mode": "gpu-rendered-dmabuf-presented",
-    "target_fps": 60,
-    "allow_dma_path": true,
+    "mode": "current-wl-fb",
+    "target_fps": 20,
+    "allow_dma_path": false,
     "idle_capture_fps": 1,
     "zero_copy_scanout": false,
-    "backend": "nuxel-zc-present",
-    "evidence": "PERF18C: compositor GPU-blits into a client DMA-BUF (zwlr_screencopy linux_dmabuf) and nuxel-zc-present imports it into DECON via S3CFB_WIN_CONFIG with DPP hardware 2x scale. No CPU copy/scale in the final presentation path. ~62 FPS sustained under active input."
+    "backend": "nuxel-wl-fb",
+    "evidence": "PERF18D 2026-12-05 baseline: Mali GLES2 compositor restored; CPU presenter remains active during implementation. Production DMA-BUF promotion requires hardware and security acceptance."
   },
   "apps": {
     "pwnage53000-diagnostic": {

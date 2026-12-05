@@ -16,20 +16,13 @@ set -eu
 SRC=/usr/lib/nuxel/perf18c/src
 GEN="$SRC/gen"
 ZCBIN=/usr/lib/nuxel/nuxel-zc-present
-ZCBIN2=/usr/lib/nuxel/nuxel-zc-present-prod2
 
 log() { echo "[perf18c] $(date -u +%FT%TZ) $*"; }
 
 build() {
   log "building nuxel-zc-present-prod2 (aarch64) from $SRC"
-  cd "$SRC"
-  cc -O2 -Wall -Wextra -I"$GEN" -o "$ZCBIN2" \
-    nuxel-zc-present-prod2.c \
-    "$GEN/wlr-screencopy-unstable-v1-protocol.c" \
-    "$GEN/linux-dmabuf-unstable-v1-protocol.c" \
-    -lwayland-client
-  chmod 0755 "$ZCBIN2"
-  log "built $ZCBIN2"
+  sh "$SRC/build-zc-prod2.sh" "$ZCBIN"
+  log "built canonical $ZCBIN"
 }
 
 install_units() {
@@ -37,7 +30,6 @@ install_units() {
   install -m 0755 /usr/lib/nuxel/perf18c/nuxel-present-select.sh /usr/lib/nuxel/nuxel-present-select.sh
   install -m 0644 /usr/lib/nuxel/perf18c/systemd/nuxel-present.service /etc/systemd/system/nuxel-present.service
   install -m 0644 /usr/lib/nuxel/perf18c/systemd/nuxel-present-fallback.service /etc/systemd/system/nuxel-present-fallback.service
-  install -m 0755 /usr/lib/nuxel/perf18c/nuxel-perf18c-rollback.sh /usr/local/bin/nuxel-perf18c-rollback.sh
   systemctl daemon-reload
 }
 

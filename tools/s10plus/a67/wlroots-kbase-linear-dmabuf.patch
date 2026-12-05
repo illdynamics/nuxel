@@ -97,17 +97,24 @@ index e65314c..e28cca4 100644
  	}
  
  	return true;
-@@ -232,9 +241,13 @@ static struct wlr_renderer *renderer_autocreate(struct wlr_backend *backend, int
+@@ -232,9 +241,20 @@ static struct wlr_renderer *renderer_autocreate(struct wlr_backend *backend, int
  	bool own_drm_fd = false;
  
  	if ((is_auto && WLR_HAS_GLES2_RENDERER) || strcmp(renderer_name, "gles2") == 0) {
 -		if (!open_preferred_drm_fd(backend, &drm_fd, &own_drm_fd)) {
 +		bool kbase = getenv("MESA_KBASE_NODE") != NULL;
-+		if (!open_preferred_drm_fd(backend, &drm_fd, &own_drm_fd) && !kbase) {
++		if (kbase) {
++			/* A kbase fd is not a DRM fd. Skip discovery (including VGEM),
++			 * leave backend-owned fds alone, and let surfaceless Mesa open
++			 * MESA_KBASE_NODE itself. Keep the ordinary DRM path unchanged. */
++			drm_fd = -1;
++			wlr_log(WLR_INFO, "kbase node in use; skipping DRM render-node discovery");
++		}
++		if (!kbase && !open_preferred_drm_fd(backend, &drm_fd, &own_drm_fd)) {
  			log_creation_failure(is_auto, "Cannot create GLES2 renderer: no DRM FD available");
  		} else {
-+			if (kbase && drm_fd < 0) {
-+				wlr_log(WLR_INFO, "No DRM FD; using Mesa kbase surfaceless GLES2");
++			if (kbase) {
++				wlr_log(WLR_INFO, "Using Mesa kbase surfaceless GLES2");
 +			}
  #if WLR_HAS_GLES2_RENDERER
  			renderer = wlr_gles2_renderer_create_with_drm_fd(drm_fd);
@@ -205,3 +212,39 @@ index 3165e88..d1d0177 100644
  		return NULL;
  	}
  	struct wlr_linux_dmabuf_v1 *linux_dmabuf =
+diff --git a/render/gles2/pass.c b/render/gles2/pass.c
+--- a/render/gles2/pass.c
++++ b/render/gles2/pass.c
+@@ -5,6 +5,7 @@
+ #include <unistd.h>
+ #include <wlr/render/drm_syncobj.h>
+ #include <wlr/util/transform.h>
++#include <wlr/util/log.h>
+ #include "render/egl.h"
+ #include "render/gles2.h"
+ #include "util/matrix.h"
+@@ -54,6 +55,24 @@
+ 		ok = wlr_drm_syncobj_timeline_import_sync_file(pass->signal_timeline, pass->signal_point, sync_file_fd);
+ 		close(sync_file_fd);
+ 		if (!ok) {
++			goto out;
++		}
++	} else if (getenv("MESA_KBASE_NODE") != NULL) {
++		/* kbase/udmabuf does not supply a DRM implicit-sync contract.
++		 * Complete producer work before buffer unlock / screencopy ready.
++		 * A finite EGL wait fails the pass rather than publishing unfinished
++		 * pixels. The native DECON output consumes the same completed buffers.
++		 * EGL 1.5 fence sync is provided by the pinned kbase Mesa. */
++		EGLSync sync = eglCreateSync(renderer->egl->display, EGL_SYNC_FENCE, NULL);
++		if (sync == EGL_NO_SYNC) {
++			wlr_log(WLR_ERROR, "kbase producer fence creation failed");
++			goto out;
++		}
++		EGLint status = eglClientWaitSync(renderer->egl->display, sync,
++			EGL_SYNC_FLUSH_COMMANDS_BIT, 200000000);
++		eglDestroySync(renderer->egl->display, sync);
++		if (status != EGL_CONDITION_SATISFIED) {
++			wlr_log(WLR_ERROR, "kbase producer fence timed out or failed: 0x%x", status);
+ 			goto out;
+ 		}
+ 	} else {

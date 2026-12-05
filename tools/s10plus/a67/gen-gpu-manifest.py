@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import struct
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -56,13 +57,28 @@ def sha256(path):
 
 
 def build_id(path):
-    try:
-        out = subprocess.run(["readelf", "-n", str(path)], capture_output=True,
-                             text=True, check=True).stdout
-        m = re.search(r"Build ID:\s*([0-9a-fA-F]+)", out)
-        return m.group(1).lower() if m else None
-    except Exception:
-        return None
+    """Read GNU build-id notes on macOS too, without a host readelf dependency."""
+    data = path.read_bytes()
+    if data[:6] != b"\x7fELF\x02\x01":
+        raise ValueError("expected 64-bit little-endian ELF: %s" % path)
+    shoff = struct.unpack_from("<Q", data, 40)[0]
+    entsize, count = struct.unpack_from("<HH", data, 58)
+    for i in range(count):
+        section = shoff + i * entsize
+        if struct.unpack_from("<I", data, section + 4)[0] != 7:  # SHT_NOTE
+            continue
+        start, size = struct.unpack_from("<QQ", data, section + 24)
+        end = start + size
+        while start + 12 <= end:
+            namesz, descsz, kind = struct.unpack_from("<III", data, start)
+            name = data[start + 12:start + 12 + namesz]
+            desc = start + 12 + ((namesz + 3) & ~3)
+            if desc + descsz > end:
+                raise ValueError("truncated ELF note: %s" % path)
+            if kind == 3 and name.rstrip(b"\0") == b"GNU":
+                return data[desc:desc + descsz].hex()
+            start = desc + ((descsz + 3) & ~3)
+    return None
 
 
 def parse_pins():
@@ -78,6 +94,7 @@ def parse_pins():
 
 def main():
     pins = parse_pins()
+    policy = json.loads((GPU / "graphics-profile.json").read_text())
     files = []
     sums = []
     for source, install, mode, kind, soname, required in FILES:
@@ -103,7 +120,7 @@ def main():
 
     manifest = {
         "schema": "nuxel.gpu-manifest/1",
-        "mission": "PWNAGE-60000",
+        "mission": "PERF18D",
         "generated_by": "tools/s10plus/a67/gen-gpu-manifest.py",
         "target": {
             "device": "Samsung Galaxy S10+ SM-G975F",
@@ -153,9 +170,9 @@ def main():
         },
         "profile": {
             "path": "/etc/nuxel/graphics/graphics-profile.json",
-            "default_profile": "gpu-rendered-shm-presented",
+            "default_profile": policy["default_profile"],
             "fallback": "software-safe",
-            "unavailable": ["gpu-rendered-dmabuf-presented", "fully-accelerated"],
+            "unavailable": [name for name, value in policy["profiles"].items() if not value.get("available")],
         },
         "probe": {
             "source": "tools/s10plus/a67/nuxel-kbase-egl-probe.c",

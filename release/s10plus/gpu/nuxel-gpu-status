@@ -108,9 +108,16 @@ def proc_comm(pid):
     return read("/proc/%d/comm" % pid, 256).strip()
 
 
+def proc_entries():
+    try:
+        return os.listdir("/proc")
+    except OSError:
+        return []
+
+
 def pids_matching(pattern):
     out = []
-    for entry in os.listdir("/proc"):
+    for entry in proc_entries():
         if not entry.isdigit():
             continue
         pid = int(entry)
@@ -273,7 +280,7 @@ def phoc_status(deep):
         "fd_scan": "ok" if ferr is None else "denied",
         "fd_scan_error": str(ferr) if ferr else None,
         "accelerated": bool(gallium) and gpu_env and
-                       (mali > 0 if mali is not None else True),
+                       (mali is not None and mali > 0),
         "job_submit_proxy": {"method": "open /dev/mali0 fd count", "count": mali,
                              "note": "kbase does not expose a portable job counter"},
     }
@@ -381,7 +388,7 @@ def webkit_status(deep):
                      "WEBKIT_WEB_RENDER_DEVICE_FILE"):
                 env[k] = v
     gpu = bool(gallium) and env.get("WEBKIT_DISABLE_COMPOSITING_MODE") != "1" and \
-        (mali > 0 if mali is not None else True)
+        (mali is not None and mali > 0)
     doc = {
         "running": True,
         "pid": pid,
@@ -444,7 +451,7 @@ def fb_status():
     state = parse_kv_state(text)
     writers = []
     fd_scan_denied = False
-    for entry in os.listdir("/proc"):
+    for entry in proc_entries():
         if not entry.isdigit():
             continue
         pid = int(entry)
@@ -462,9 +469,12 @@ def fb_status():
         geom[key] = read(path, 256).strip()
     bridge_procs = pids_matching(r"^nuxel-wl-fb$")
     owner = state.get("owner")
-    one_writer = (len(writers) == 1) if not fd_scan_denied else (
-        len(bridge_procs) == 1 and owner == "nuxel-wl-fb")
-    return {
+    one_writer = len({w["pid"] for w in writers}) == 1 and not fd_scan_denied
+    try:
+        telemetry = json.loads(read("/run/nuxel-zc-present.json", 8192))
+    except ValueError:
+        telemetry = {}
+    result = {
         "state": text.strip(),
         "parsed": state,
         "writers": writers,
@@ -477,6 +487,48 @@ def fb_status():
         "decon_pan_failed": int(state.get("decon_pan_failed", -1))
         if str(state.get("decon_pan_failed", "")).isdigit() else None,
     }
+    result.update(presentation_evidence(writers, bridge_procs, telemetry,
+                                        time.monotonic() * 1000, display_lock_owner()))
+    return result
+
+
+def display_lock_owner():
+    try:
+        stat = os.stat("/run/nuxel-fb-owner.lock")
+        for line in read("/proc/locks").splitlines():
+            fields = line.split()
+            if len(fields) < 6 or fields[1] != "FLOCK" or fields[3] != "WRITE":
+                continue
+            major, minor, inode = fields[5].split(":")
+            if (int(inode) == stat.st_ino and int(major, 16) == os.major(stat.st_dev)
+                    and int(minor, 16) == os.minor(stat.st_dev)):
+                return int(fields[4])
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def presentation_evidence(writers, cpu_pids, telemetry, monotonic_ms, lock_owner):
+    """Live evidence only: policy availability cannot activate this capability."""
+    pid = telemetry.get("pid")
+    owners = {w["pid"] for w in writers}
+    backend = telemetry.get("backend")
+    age = monotonic_ms - telemetry.get("monotonic_ms", -100000)
+    expected_comm = "phoc" if backend == "decon-native" else "nuxel-zc-presen"
+    identity = any(w["pid"] == pid and w["comm"].startswith(expected_comm) for w in writers)
+    valid = (backend in ("dmabuf-screencopy-decon", "decon-native") and identity
+             and owners == {pid} and lock_owner == pid and not cpu_pids and 0 <= age < 2500
+             and telemetry.get("completed", 0) > 0 and not telemetry.get("fatal", True)
+             and telemetry.get("secure_authorized", False)
+             and not telemetry.get("wake_pending", True))
+    active = bool(valid and telemetry.get("display_on", False))
+    return {"backend": backend if valid else ("cpu-framebuffer-bridge" if cpu_pids else "unknown"),
+            "cpu_fallback_active": bool(cpu_pids), "dma_buf_active": active,
+            "zero_cpu_copy": active, "direct_compositor_output": active and backend == "decon-native",
+            "extra_gpu_blit": active and backend == "dmabuf-screencopy-decon",
+            "completed_presentations": telemetry.get("completed", 0) if valid else 0,
+            "display_lock_owner": lock_owner, "telemetry": telemetry,
+            "telemetry_verified": bool(valid)}
 
 
 def video_status():
@@ -609,7 +661,8 @@ def capabilities(doc):
         caps["webkit_dmabuf_presentation"] = "PARTIAL (fds observed; cross-process proof missing)"
     else:
         caps["webkit_dmabuf_presentation"] = "BLOCKED"
-    caps["zero_copy_scanout"] = "NOT AVAILABLE"
+    caps["zero_cpu_copy_presentation"] = "PASS" if fb.get("zero_cpu_copy") else "INACTIVE"
+    caps["zero_copy_scanout"] = "PASS" if fb.get("direct_compositor_output") else "INACTIVE"
     caps["framebuffer_bridge"] = (
         "PASS" if fb.get("frames_ok") and fb.get("one_writer") else "PARTIAL")
     caps["exynos_mfc_decode"] = doc["video"].get("status", "NOT TESTED")
@@ -649,8 +702,11 @@ def collect(deep):
         "gl_version": (doc["egl"].get("probe") or {}).get("gl_version"),
         "egl_version": (doc["egl"].get("probe") or {}).get("egl_version"),
         "webkit_transport": doc["webkit"].get("transport"),
-        "final_panel_presenter": "cpu-framebuffer-bridge",
-        "zero_copy_scanout": False,
+        "final_panel_presenter": doc["final_output"].get("backend", "unknown"),
+        "zero_copy_scanout": doc["final_output"].get("direct_compositor_output", False),
+        "zero_cpu_copy_presentation": doc["final_output"].get("zero_cpu_copy", False),
+        "runtime_graphics_level": (4 if doc["phoc"].get("accelerated") and doc["final_output"].get("zero_cpu_copy")
+                                   else 2 if doc["phoc"].get("accelerated") else 1),
     }
     return doc
 

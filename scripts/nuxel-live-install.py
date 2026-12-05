@@ -34,6 +34,11 @@ import tempfile
 import time
 from pathlib import Path
 
+# Exact compatible graphics assets; do not allow arbitrary system libraries.
+GPU_TARGETS = {
+    "/usr/lib64/libwlroots-0.19.so", "/usr/lib64/libEGL_mesa.so.0.0.0",
+    "/usr/lib64/libgallium_dri.so", "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+}
 ALLOWED_PREFIXES = (
     "/usr/share/nuxel/",
     "/usr/share/doc/nuxel/",
@@ -100,7 +105,7 @@ def sha256_file(path: Path) -> str:
 def safe_target(target: str) -> bool:
     if not target.startswith("/") or ".." in target.split("/"):
         return False
-    if not any(target.startswith(prefix) for prefix in ALLOWED_PREFIXES):
+    if target not in GPU_TARGETS and not any(target.startswith(prefix) for prefix in ALLOWED_PREFIXES):
         return False
     if any(part in target for part in FORBIDDEN_PARTS):
         return False
