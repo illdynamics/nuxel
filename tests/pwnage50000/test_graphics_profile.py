@@ -69,12 +69,17 @@ def test_software_webkit_is_explicit_and_never_forced_accelerated(tmp_path):
 
 
 def test_accelerated_webkit_does_not_leak_software(tmp_path):
+    # 69dcd7ae: WebKit 2.54.1 must NOT be forced into accelerated-compositing
+    # mode (WEBKIT_FORCE_COMPOSITING_MODE=1) because drmMainDevice() resolves
+    # VGEM and crashes with WTFCrashWithInfo.  Accelerated mode still uses the
+    # kbase EGL renderer (NUXEL_KBASE_WSI=1) but lets WebKit auto-select its
+    # SHM presentation transport.  No software fallback env var may leak.
     doc = base()
     doc["webkitgtk"]["mode"] = "accelerated"
     out = run(tmp_path, doc, gpu=True)
-    assert "WEBKIT_DISABLE_COMPOSITING_MODE=0" in out
-    assert "WEBKIT_FORCE_COMPOSITING_MODE=1" in out
     assert "LIBGL_ALWAYS_SOFTWARE" not in out
+    assert "WEBKIT_DISABLE_COMPOSITING_MODE" not in out
+    assert "WEBKIT_FORCE_COMPOSITING_MODE" not in out
     assert "NUXEL_KBASE_WSI=1" in out
 
 

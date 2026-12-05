@@ -13,10 +13,16 @@
 # permanently downgraded.
 set -u
 FALLBACK=/run/nuxel-gpu-fallback
+# PERF18D recovery: honor a persistent software-safe latch so a bad GPU path
+# does not re-crash on every boot.  Present during recovery, removed after
+# the hardware renderer is proven stable.
+PERSISTENT_SAFE=/var/lib/nuxel/graphics-safe
+if [ -e "$PERSISTENT_SAFE" ]; then
+  : > "$FALLBACK"
+fi
 
 export XDG_RUNTIME_DIR=/run/nuxel-wayland
 export XDG_SESSION_TYPE=wayland
-# Nuxel cyan cursor theme (installed under /usr/share/icons/nuxel).
 export XCURSOR_THEME=nuxel
 export XCURSOR_SIZE=32
 export WLR_BACKENDS=headless,libinput
@@ -42,9 +48,15 @@ else
   export MESA_LOADER_DRIVER_OVERRIDE=panfrost
   export MESA_KBASE_NODE=/dev/mali0
   export LIBGL_DRIVERS_PATH=/usr/lib64/dri
-  # panfrost shader cache is optional; keep the renderer deterministic so a
-  # stale cache cannot take the UI down before the fallback is armed.
-  export MESA_SHADER_CACHE_DISABLE=1
+  # Mesa shader cache: enabled, but pinned to a dedicated directory so it can
+  # never pick up a stale or unwritable location (that was the reason it used
+  # to be disabled).  Recompiling every panfrost shader on every launch -- the
+  # PWA host, WebKit, every GTK/Flatpak app -- is the dominant first-paint
+  # cost on this GPU.  A missing/unwritable dir simply falls back to no cache.
+  export MESA_SHADER_CACHE_DISABLE=0
+  export MESA_SHADER_CACHE_DIR=/var/cache/nuxel-shader
+  mkdir -p "$MESA_SHADER_CACHE_DIR" 2>/dev/null || true
+  chmod 1777 "$MESA_SHADER_CACHE_DIR" 2>/dev/null || true
   # PWNAGE-60000: prove the kbase EGL path BEFORE handing the panel session to
   # phoc.  The helper runs the bounded probe and records a per-boot cache.  A
   # failure arms the same marker the old crash path used, so this boot runs the

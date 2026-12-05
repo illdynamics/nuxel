@@ -34,9 +34,31 @@
         "backends=drm,libinput",
         "allocators=gbm,udmabuf"
       ],
+      "native_sources": [
+        {
+          "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.c",
+          "sha256": "40faf38cafe67bba28af8b0dad33522191903611341878a5f2c4cce4ef8a0b79"
+        },
+        {
+          "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.h",
+          "sha256": "ae97b1d0ce9888349d359844999130c0274cd9631114de58cde5c3ff285f57c0"
+        },
+        {
+          "path": "tools/s10plus/a69-nuxel-zc-present/decon-uapi.h",
+          "sha256": "3e3684a15132ac9546d164dc67bcfa159e6e5f7fc94e3c89fe649e997ce02a29"
+        },
+        {
+          "path": "tools/s10plus/a69-nuxel-zc-present/present-fence.h",
+          "sha256": "a132ba36b26aa2daad3f7651f5c5956228b0abce191cfac2b909359ca2027c20"
+        },
+        {
+          "path": "tools/s10plus/common/nuxel-display-owner.h",
+          "sha256": "098da744dc7bd604e309f2a7ae54ec65c95261066f815f6c4865533657c4fc58"
+        }
+      ],
       "patch": {
         "path": "tools/s10plus/a67/wlroots-kbase-linear-dmabuf.patch",
-        "sha256": "220a7befb2c6a7b84699406b0ffb673b71e5f24539a4842b1590ac147ff34782"
+        "sha256": "865d30ff8cb14a61d1b4bc1a7c5ec85041514309923d1f6e3d593deb11ff6e65"
       },
       "repo": "https://gitlab.freedesktop.org/wlroots/wlroots.git",
       "tag": "0.19.3"
@@ -120,7 +142,7 @@
       "kind": "session-script",
       "mode": "0755",
       "required": true,
-      "sha256": "f1cd50b1558fafe4a33bb0c5a213bd5497fab75a1a42c299b71d860c6edbdab5",
+      "sha256": "c10db63c850c8a46b929dd2a525f18dabad11ba7c31f2ef4c95bfb321b02e407",
       "source": "nuxel-wayland-gpu-wrapper.sh"
     },
     {
