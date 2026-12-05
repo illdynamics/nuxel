@@ -175,6 +175,14 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
     }
     wl_event_source_timer_update(b->deadline, DEADLINE_MS);
     if (buffer) b->submitted++;
+    /* The Samsung command-mode panel retires a COLOR (black) frame
+     * synchronously: S3CFB_WIN_CONFIG returns an already-signalled retire
+     * fence (verified live: fence_status==1 immediately after the ioctl).
+     * wl_event_loop_add_fd() will therefore never fire for that first frame,
+     * and the 250ms deadline would spuriously fail the backend. Probe the
+     * fence right now so an already-completed commit completes immediately;
+     * check_fences() is idempotent for still-pending fences. */
+    check_fences(b->retire, WL_EVENT_READABLE, b);
     return true;
 }
 static int kick(void *data) {
@@ -325,8 +333,13 @@ struct wlr_backend *wlr_nuxel_decon_backend_create(struct wl_event_loop *loop) {
     if (ioctl(b->fb, FBIOGET_VSCREENINFO, &v) < 0 || v.xres != PANEL_W || v.yres != PANEL_H) goto error;
     FILE *f=fopen(BRIGHTNESS,"re");
     if (f) { int n; if (fscanf(f,"%d",&n)==1 && n>0) b->brightness=n; fclose(f); }
+    /* Soft-darken only (backlight off, panel power untouched), matching the
+     * proven external presenter and the 6acba824 "backlight-only darken" fix.
+     * Do NOT issue FBIOBLANK UNBLANK here: on the command-mode panel it triggers
+     * a full panel power-on sequence that can outlive the first commit's fence
+     * deadline and permanently fail the backend. The boot splash / prior display
+     * owner already holds the panel unblanked; the first real frame restores it. */
     brightness_write(0);
-    if (ioctl(b->fb, FBIOBLANK, FB_BLANK_UNBLANK) < 0) goto error;
     b->powered=true; b->wake_pending=true; b->black_needed=true;
     b->deadline=wl_event_loop_add_timer(loop,deadline,b);
     b->kick=wl_event_loop_add_timer(loop,kick,b); b->stats=wl_event_loop_add_timer(loop,stats,b);

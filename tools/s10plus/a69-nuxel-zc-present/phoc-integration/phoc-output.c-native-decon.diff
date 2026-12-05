@@ -35,9 +35,13 @@ diff --git a/src/output.c b/src/output.c
    self->wlr_output->data = self;
    wl_list_insert (&self->desktop->outputs, &self->link);
  
-+  /* Nuxel native DECON: generation must be non-zero or authorization fails closed. */
-+  if (wlr_output_is_nuxel_decon (self->wlr_output))
++  /* Nuxel native DECON: generation must be non-zero or authorization fails closed.
++   * Propagate the initial generation to the backend so the first authorize()
++   * succeeds; otherwise b->generation stays 0 and every frame is rejected. */
++  if (wlr_output_is_nuxel_decon (self->wlr_output)) {
 +    priv->generation = 1;
++    wlr_nuxel_decon_set_generation (self->wlr_output, priv->generation);
++  }
 +
    if (!wlr_output_init_render (self->wlr_output,
                                 phoc_renderer_get_wlr_allocator (renderer),
