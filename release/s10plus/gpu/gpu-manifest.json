@@ -21,6 +21,30 @@
       "repo": "https://github.com/JimVulkan/mesa-unified-drivers.git",
       "version": "26.3.0-devel (git-a5010bb447)"
     },
+    "phoc": {
+      "archive": "https://gitlab.gnome.org/World/Phosh/phoc/-/archive/v0.54.0/phoc-v0.54.0.tar.gz",
+      "archive_sha256": "dc4aa5269c9e3e53be6cc3f25d5db0ab2f507afbb8a33342bea68afefea82948",
+      "builder": "tools/s10plus/a67/build-phoc-native.sh",
+      "configure": [
+        "embed-wlroots=disabled",
+        "xwayland=disabled"
+      ],
+      "patches": [
+        {
+          "path": "tools/s10plus/a76/phoc-text-input-v1.patch",
+          "sha256": "a5db3b1181ef60a21d7c212c76d761d3efd796748c198c31e8bd1d42c8713b1e"
+        },
+        {
+          "path": "tools/s10plus/a77/phoc-input-auto-hide.patch",
+          "sha256": "8267ab451b5a8cb4ccd15df571179afdc8554b5349fc321d6da607116053e410"
+        },
+        {
+          "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-native-decon.diff",
+          "sha256": "08d9fe36aafb51a33bc19e778ff9ec65864ddd822c714d07b2e3bc97a515b8b4"
+        }
+      ],
+      "version": "0.54.0"
+    },
     "toolchain": {
       "gcc": "15.3.1 20260722 (Red Hat 15.3.1-1)",
       "libc": "glibc 2.42",
@@ -37,7 +61,7 @@
       "native_sources": [
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.c",
-          "sha256": "40faf38cafe67bba28af8b0dad33522191903611341878a5f2c4cce4ef8a0b79"
+          "sha256": "99cc5d499f0c47fd6ef34b3ed669c8500fab8b9d283e8f5614651eafbc0d9946"
         },
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.h",
@@ -53,7 +77,7 @@
         },
         {
           "path": "tools/s10plus/common/nuxel-display-owner.h",
-          "sha256": "098da744dc7bd604e309f2a7ae54ec65c95261066f815f6c4865533657c4fc58"
+          "sha256": "4367ef015d6a2954ea85fbbaeabe8de8c0d6b5dbe08bf6f453b2d00a9731fe47"
         }
       ],
       "patch": {
@@ -88,21 +112,31 @@
     },
     {
       "arch": "aarch64",
-      "build_id": "c5a3a2ce354ca977a74f28a68d3df884af25be2d",
+      "build_id": "a81c28b71cbfbb0e257b8371112afc4e0b593562",
       "install": "/usr/lib64/libwlroots-0.19.so",
       "kind": "elf-shared-library",
       "mode": "0644",
       "required": true,
-      "sha256": "b494a1bad1e185bf7058ec71304b8dfb1c3da8ac1c9a7af06bba71fd549d362d",
+      "sha256": "2b5b222044c298d4f5bed055512123a88cf60974d4207ae0053227e18322b725",
       "soname": "libwlroots-0.19.so",
       "source": "libwlroots-0.19.so"
+    },
+    {
+      "arch": "aarch64",
+      "build_id": "107eb7c462379641e7afd41e2d43388561d4f1d8",
+      "install": "/usr/sbin/phoc",
+      "kind": "elf-executable",
+      "mode": "0755",
+      "required": true,
+      "sha256": "5415e74d72889a22f3823e2290013b8b016709180901a05333b361cfe92159db",
+      "source": "phoc"
     },
     {
       "install": "/usr/lib/nuxel/nuxel-graphics-profile",
       "kind": "python-helper",
       "mode": "0755",
       "required": true,
-      "sha256": "6dab39c5f69cbf50b9c865001d08bfbe71c4f99c5d2ad60ea72176acc0859192",
+      "sha256": "129d774c62dc4b5298a0abd596eb97b8d92c93ddbf322fa120f412af0609e049",
       "source": "nuxel-graphics-profile"
     },
     {
@@ -142,7 +176,7 @@
       "kind": "session-script",
       "mode": "0755",
       "required": true,
-      "sha256": "c10db63c850c8a46b929dd2a525f18dabad11ba7c31f2ef4c95bfb321b02e407",
+      "sha256": "252250c2a1318555ea2f73cc2a5a68877d2b1d5c0bba5d166c3ce86442f3d593",
       "source": "nuxel-wayland-gpu-wrapper.sh"
     },
     {
