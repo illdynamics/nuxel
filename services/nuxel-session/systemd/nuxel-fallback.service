@@ -1,8 +1,8 @@
 [Unit]
 Description=Nuxel fallback framebuffer UI (only when the launcher fails)
 Documentation=file:/usr/share/doc/nuxel/UTM-LAUNCHER-PORT.md
-After=nuxel-wl-fb.service
-Wants=nuxel-wayland.service nuxel-wl-fb.service
+After=nuxel-present.service
+Wants=nuxel-wayland.service nuxel-present.service
 
 [Service]
 Type=simple

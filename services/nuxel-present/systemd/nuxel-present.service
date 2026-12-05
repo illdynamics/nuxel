@@ -1,0 +1,31 @@
+[Unit]
+Description=Nuxel display presentation (zero-copy DMA-BUF -> DECON AMOLED)
+Documentation=file:/usr/share/doc/nuxel/PERF18C-ZERO-COPY.md
+# Bounded restarts: never spin into a process storm.
+StartLimitIntervalSec=120
+StartLimitBurst=6
+After=nuxel-wayland.service
+Wants=nuxel-wayland.service
+Before=nuxel-fallback.service nuxel-button-manager.service
+# The real fallback owner still exists for recovery; this unit is the default.
+Conflicts=nuxel-wl-fb.service
+
+[Service]
+Type=simple
+Environment=XDG_RUNTIME_DIR=/run/nuxel-wayland
+Environment=XDG_SESSION_TYPE=wayland
+Environment=WAYLAND_DISPLAY=wayland-0
+# PERF18C: the adaptive target. The presenter's idle backoff still drops to
+# lower cadence when the screen is static; 60 fps only while the UI is active.
+Environment=NUXEL_TARGET_FPS=60
+ExecStartPre=/usr/lib/nuxel/nuxel-wait-wayland /run/nuxel-wayland 30
+ExecStart=/usr/lib/nuxel/nuxel-present-select.sh
+Restart=on-failure
+RestartSec=5
+# Match the known-good bridge stop behaviour (reboot hold + fast stop).
+TimeoutStopSec=5
+KillMode=control-group
+SendSIGKILL=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,45 @@
+{
+  "mission": "PERF18B",
+  "captured_utc": "2026-12-04T18:55:00Z",
+  "boot_id": "4c2d1993-3c75-4029-9aa6-b8ff346422c9",
+  "labels": {
+    "MEASURED": "physically measured on device",
+    "NOT_TESTED": "not yet measured (path not production-installed)"
+  },
+  "boot": {
+    "systemd_analyze_seconds": 28.908,
+    "kernel_seconds": 4.638,
+    "userspace_seconds": 24.270,
+    "status": "MEASURED",
+    "note": "unchanged baseline; no boot change made"
+  },
+  "zero_copy_presentation": {
+    "frames_presented": 225,
+    "frames_failed": 0,
+    "sustained_fps_approx": 37,
+    "format": "DRM_FORMAT_XRGB8888 (0x34325258)",
+    "resolution": "720x1520 -> 1440x3040 (DPP hardware 2x)",
+    "sysmmu_faults": 0,
+    "status": "MEASURED"
+  },
+  "cpu_bridge_baseline": {
+    "target_fps": 20,
+    "path": "nuxel-wl-fb (SHM screencopy + NEON scale + FBIOPAN_DISPLAY)",
+    "status": "MEASURED (PERF17/18 baseline)"
+  },
+  "frame_pacing_p95_p99": {
+    "status": "NOT_TESTED",
+    "note": "requires production integration + instrumentation"
+  },
+  "touch_latency": { "status": "NOT_TESTED" },
+  "gpu_utilization": { "status": "NOT_TESTED" },
+  "thermal": {
+    "zones_celsius": [45, 42, 42, 40, 40, 34.9, 32.1],
+    "status": "MEASURED (idle baseline)"
+  },
+  "power_battery": {
+    "status": "NOT_TESTED",
+    "note": "phone on USB/charging; unplugged measurement not performed"
+  },
+  "memory_pss_uss": { "status": "NOT_TESTED" }
+}
