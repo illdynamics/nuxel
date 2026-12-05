@@ -1,0 +1,7 @@
+Required for native DECON DMA-BUF presentation without a kernel panic.
+The native nuxel-decon backend presents wlroots udmabuf (memfd-backed, non-ION)
+DMA-BUFs via S3CFB_WIN_CONFIG. decon_map_ion_handle() called ion_iovmm_map(),
+whose __ion_iovmm_map() asserts BUG_ON(dmabuf->ops != &ion_dma_buf_ops) and
+panics on any non-ION buffer. This patch routes non-ION buffers to the IOVA
+already established by dma_buf_map_attachment(), and declares the
+non-header-exported ion_dma_buf_ops symbol so the branch compiles.

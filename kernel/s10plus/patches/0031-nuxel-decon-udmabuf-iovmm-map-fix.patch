@@ -1,0 +1,44 @@
+diff --git a/drivers/video/fbdev/exynos/dpu20/decon_core.c b/drivers/video/fbdev/exynos/dpu20/decon_core.c
+index 29045342570f..4c05ae3c00f2 100644
+--- a/drivers/video/fbdev/exynos/dpu20/decon_core.c
++++ b/drivers/video/fbdev/exynos/dpu20/decon_core.c
+@@ -21,6 +21,9 @@
+ #include <linux/clk-provider.h>
+ #include <linux/console.h>
+ #include <linux/dma-buf.h>
++/* ion_dma_buf_ops is a non-static global in ion.c but exported by no header;
++ * declare it so the non-ION (udmabuf) import path can compare ops. */
++extern const struct dma_buf_ops ion_dma_buf_ops;
+ #if defined(CONFIG_SUPPORT_LEGACY_ION)
+ #include <linux/exynos_ion.h>
+ #include <linux/ion.h>
+@@ -1538,9 +1541,26 @@ static unsigned int decon_map_ion_handle(struct decon_device *decon,
+ 		goto err_buf_map_attachment;
+ 	}
+ 
+-	/* This is DVA(Device Virtual Address) for setting base address SFR */
+-	dma->dma_addr = ion_iovmm_map(dma->attachment, 0, dma->dma_buf->size,
+-				      DMA_TO_DEVICE, 0);
++	/*
++	 * This is DVA (Device Virtual Address) for the DPP base-address SFR.
++	 * ion_iovmm_map() asserts BUG_ON(dmabuf->ops != &ion_dma_buf_ops), so it
++	 * is only valid for buffers allocated by the Samsung ION heaps. The Nuxel
++	 * zero-copy path presents udmabuf (memfd-backed) DMA-BUFs: their
++	 * dma_buf_map_attachment() already established the device IOVA in the
++	 * returned scatter-gather table. Use that IOVA for non-ION buffers so a
++	 * udmabuf import does not panic. (Captured panic: nuxel-native-de ->
++	 * decon_ioctl -> decon_import_buffer -> decon_map_ion_handle ->
++	 * ion_iovmm_map -> __ion_iovmm_map BUG_ON.)
++	 */
++	if (dma->dma_buf->ops == &ion_dma_buf_ops) {
++		dma->dma_addr = ion_iovmm_map(dma->attachment, 0,
++					      dma->dma_buf->size, DMA_TO_DEVICE, 0);
++	} else if (dma->sg_table && dma->sg_table->sgl) {
++		dma->dma_addr = sg_dma_address(dma->sg_table->sgl);
++	} else {
++		decon_err("no IOVA for non-ION DMA-BUF\n");
++		goto err_iovmm_map;
++	}
+ 	if (IS_ERR_VALUE(dma->dma_addr)) {
+ 		decon_err("ion_iovmm_map() failed: %pa\n", &dma->dma_addr);
+ 		goto err_iovmm_map;
