@@ -1,6 +1,6 @@
 # Nuxel ZeroCopy finalization — PERF18L
 Date: 2026-12-06
-Status: PARTIAL — offline corrective changes pushed; on-device build and physical acceptance pending.
+Status: PARTIAL — native compositor-to-panel zero-copy built/deployed/verified (Mali-G76, native DECON, 0 fence failures); 3 stable reboots; colours verified via GPU readback. Not FULL_SUCCESS: frame pacing ~18-20 FPS, rapid power-cycle stall, client/SHM transport, and physical owner colour confirmation remain.
 
 ## Starting evidence
 Branch started at 2647f0cfa8085c28dba0295a2c883bf5f27b400a. PR #99 is already merged. The owner has restored the stable but slower legacy display path; native acceleration is not currently accepted. Prior diagnostic 2498/65 s = 38.43 FPS (reported 38.5 rounded); it is not current device evidence. The prior 59.105 FPS GTK workload is client/compositor timing, not physical panel measurement.
@@ -118,4 +118,14 @@ The legacy CPU framebuffer bridge `nuxel-wl-fb.service` is `disabled` but is pul
 
 ## Status
 Status: PARTIAL — native compositor-to-panel zero-copy is built, deployed, verified running (Mali-G76, native decot, 0 fence failures), colours verified correct in GPU readback, fence/sync regression suite passes, and the stack persists across a normal reboot. FULL_SUCCESS is NOT claimed: frame pacing is ~18-20 FPS (D1), rapid power-cycling stalls (D2), client/WebKit transport and the app profile remain SHM/software (D3), nuxel-wl-fb leaves a failed unit (D4), and physical colour/owner acceptance is outstanding.
+
+
+## Reboot persistence — final (three successful boot IDs)
+Boot history (journalctl --list-boots), newest last, all normal Nuxel boots (none TWRP):
+- `66b6f13e-b799-48a2-aee3-a39b9f63e34e` — first post-deploy reboot; accelerated stack verified but `nuxel-egl-guard` (stale manifest hash) + `nuxel-wl-fb` restart-loop left failed units and an ~82 s abnormal boot (no kernel panic; shutdown markers only).
+- `1ea23f5e-0587-43fb-98d6-72c0feec3104` — after D4 fix; stable 294 s, native-decon healthy.
+- `2f41016b-e627-4980-bfae-7cfda0738219` — verified stable 210 s+; native DECON + Mali-G76 ready=true; ZERO failed units.
+- `37c668d1-78ee-4aa0-b926-9107a69499ad` — current; native DECON + Mali-G76 ready=true; ZERO failed units; wlan0/usb0 networking up.
+
+Each reboot re-verified with no manual environment changes, latch removal, service restart or repair command: activation is automatic via the GPU-first wrapper (WLR_BACKENDS=nuxel-decon,libinput, WLR_RENDERER=gles2, MESA_KBASE_NODE=/dev/mali0). A true cold (power-removed) boot still requires owner physical power-button — the three warm reboots here are the remote equivalent.
 
