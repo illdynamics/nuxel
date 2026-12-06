@@ -16,7 +16,7 @@
       ],
       "patch": {
         "path": "tools/s10plus/a67/mesa-kbase-wayland-wsi.patch",
-        "sha256": "d8f1390f5f45af0c81711510cbc9c7b5378ac692e98b5b62905a83b94b921afa"
+        "sha256": "05b007151eb0e630182446e539aba6ff008757c8b84d31d5fd947d75afc1a20d"
       },
       "repo": "https://github.com/JimVulkan/mesa-unified-drivers.git",
       "version": "26.3.0-devel (git-a5010bb447)"
@@ -120,12 +120,12 @@
     },
     {
       "arch": "aarch64",
-      "build_id": "08663925c9407a3418fadb38bfc6167ec87e6c30",
+      "build_id": "22883623e93dcfe44c99616b8d283f6893e8ea27",
       "install": "/usr/lib64/libgallium_dri.so",
       "kind": "elf-shared-library",
       "mode": "0755",
       "required": true,
-      "sha256": "2fc4bcf5b835367791dd433221681da70d55f0f408edac28fe1bc486fd97e2f2",
+      "sha256": "98b7bb627798404b90a3e73031cf03a5b8da44cf2f68b7b7b5546ccde2b81578",
       "source": "libgallium_dri.so"
     },
     {
