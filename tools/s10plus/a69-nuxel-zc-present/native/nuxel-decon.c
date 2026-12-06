@@ -365,6 +365,16 @@ static int check_fences(int fd, uint32_t mask, void *data) {
     if (r < 0 || s < 0 || (mask & (WL_EVENT_ERROR | WL_EVENT_HANGUP))) {
         fail(b, "fence error"); return 0;
     }
+    /* A signalled sync_file stays readable. Disarm each completed watcher
+     * while waiting for the other fence; retain both fds and buffer locks. */
+    if (r == 1 && b->retire_event) {
+        wl_event_source_remove(b->retire_event);
+        b->retire_event = NULL;
+    }
+    if (s == 1 && b->release_event) {
+        wl_event_source_remove(b->release_event);
+        b->release_event = NULL;
+    }
     if (r != 1 || s != 1) return 0;
     fence_events_clear(b); b->active = false;
     if (b->front) wlr_buffer_unlock(b->front);
@@ -401,7 +411,14 @@ static int check_fences(int fd, uint32_t mask, void *data) {
 }
 static int deadline(void *data) {
     struct decon_backend *b = data;
-    b->timeouts++; fail(b, "fence deadline"); return 0;
+    /* The timer and fence may be ready in the same dispatch cycle. */
+    if (!b->active || b->failed) return 0;
+    check_fences(b->retire, 0, b);
+    if (b->active && !b->failed) {
+        b->timeouts++;
+        fail(b, "fence deadline");
+    }
+    return 0;
 }
 void wlr_nuxel_decon_set_generation(struct wlr_output *out, uint64_t generation) {
     if (!wlr_output_is_nuxel_decon(out)) return;
