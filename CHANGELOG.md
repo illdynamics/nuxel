@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-06 — v0.9.40-beta: PERF18O zero-copy ultrasmooth, persistent
+
+- **Persistent accelerated desktop**: the `native-decon` wlroots backend now
+  owns /dev/fb0 (lifetime flock, sole writer) and presents a zero-copy
+  compositor-to-panel swapchain. Telemetry: 0 failed commits, 0 fence timeouts,
+  frames completed without a CPU bridge.
+- **Boot-time downgrades eliminated**: `apply-pwnage36000.sh` is now
+  restore-only; stale staged assets with newer mtimes can no longer overwrite a
+  qualified live graphics generation. Updates flow only through explicit
+  deployment/install transactions.
+- **EGL guardian fail-closed on provenance**: a missing or invalid pinned EGL
+  hash in the runtime manifest now fails closed instead of silently accepting an
+  unverified library.
+- **Truthful GPU status**: `nuxel-gpu-status` fixed a backend-name mismatch
+  (`native-decon` vs `decon-native`) that left the verified zero-copy path
+  reported as unknown/INACTIVE. `frames_ok` now derives from live telemetry.
+- **Production profile promoted**: presentation block now reflects
+  `native-decon` zero-copy scanout (target_fps 60, allow_dma_path/zero_copy
+  enabled) with GPU DMA-BUF profiles gated on `measured==true`.
+- **Stremio hardware acceleration (D3)**: Stremio Flatpak promoted off llvmpipe
+  to the host kbase panfrost build through a staged GPU EGL set
+  (`/var/lib/nuxel/gpu-egl`), verified live (Mali-G76 MC12, 3x /dev/mali0 +
+  2x /dev/udmabuf, 0 llvmpipe threads).
+- **Version lockstep** to v0.9.40-beta; Nuxel Amp remains independently
+  versioned.
+
 ## 2026-12-04 — v0.9.38-beta: PERF18 graphics presentation optimization
 
 - **Repaired glvnd symlink drift** (PERF17 finding): `libEGL_mesa.so.0` was

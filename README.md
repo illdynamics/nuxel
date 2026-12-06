@@ -2,13 +2,23 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.38-beta — PERF18 graphics presentation optimization.** Repairs the
-glvnd symlink drift to the stock llvmpipe backup with a fail-closed runtime
-guardian (`nuxel-egl-guard`), reconciles `target_fps` back to the measured-safe
-20, and adds off-device regression tests. Hardware zero-copy DMA-BUF scanout
-remains BLOCKED on kernel 4.14.253 (no `/dev/dri`).
-See [`docs/releases/v0.9.38-beta.md`](docs/releases/v0.9.38-beta.md) and
-[`docs/performance/18-graphics-presentation/FINAL_REPORT.md`](docs/performance/18-graphics-presentation/FINAL_REPORT.md).
+**v0.9.40-beta — PERF18O zero-copy ultrasmooth, persistent.** The compositor
+now presents through the built-in `native-decon` wlroots backend: Phoc owns
+the physical AMOLED directly and completes frames with a zero-copy
+compositor-to-panel swapchain (0 failed commits, 0 fence timeouts). The boot
+bootstrap is now restore-only so a cold boot can never silently downgrade a
+qualified graphics generation, and the EGL guardian fails closed on a missing
+or invalid manifest hash. `nuxel-gpu-status` truthfully reports `native-decon`
+zero-copy scanout, and Stremio's Flatpak is promoted off llvmpipe to the host
+kbase panfrost build (Mali-G76) through a staged GPU EGL set.
+See [`zc-report.md`](zc-report.md) and
+[`docs/performance/18d-zerocopy-break-the-wall/`](docs/performance/18d-zerocopy-break-the-wall/).
+
+**v0.9.38-beta (historical)** — repaired the glvnd symlink drift with a
+fail-closed runtime guardian and reconciled `target_fps`. Superseded by
+v0.9.40-beta, which enables the native-decon zero-copy path that was previously
+blocked on `dev/dri`. See
+[`docs/releases/v0.9.38-beta.md`](docs/releases/v0.9.38-beta.md).
 
 **v0.9.26-beta** — reconciles the `release/s10plus/gpu` SHA-256 checksums and
 manifest for the current `nuxel-wayland-gpu-wrapper.sh` / `nuxel-session.sh`

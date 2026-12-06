@@ -47,10 +47,10 @@
   </screenshots>
 
   <releases>
-        <release version="0.9.38-beta" date="2026-12-04">
-      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.38-beta</url>
+        <release version="0.9.40-beta" date="2026-12-04">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.40-beta</url>
       <description>
-        <p>Nuxel Home v0.9.38-beta — graphics acceleration re-audit (PERF-17).</p>
+        <p>Nuxel Home v0.9.40-beta — graphics acceleration re-audit (PERF-17).</p>
         <ul>
           <li>Reusable offline regression gate (tests/perf14) protecting existing performance gains</li>
           <li>Physical device acceptance documentation and final report</li>
