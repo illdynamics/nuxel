@@ -398,7 +398,36 @@ diff --git a/src/gallium/drivers/panfrost/pan_screen.c b/src/gallium/drivers/pan
 +    * PAN_BO_SHAREABLE with NUXEL_KBASE_WSI=1; ordinary allocations are unaffected. */
     if (pan_kmod_dev_is_kbase(dev->kmod.dev))
 -      caps->dmabuf = DRM_PRIME_CAP_IMPORT;
-+      caps->dmabuf = DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT;
++      /* Only advertise export when the native Wayland WSI udmabuf bridge is
++       * enabled (NUXEL_KBASE_WSI). Unconditionally advertising export made
++       * eglExportDMABUFImageMESA claim success paths for ordinary private BOs
++       * that can never produce a dma-buf fd (PERF18R white-screen regression). */
++      caps->dmabuf = DRM_PRIME_CAP_IMPORT |
++         (getenv("NUXEL_KBASE_WSI") ? DRM_PRIME_CAP_EXPORT : 0);
  
     /* Our GL 3.x implementation is WIP */
     /* On kbase (Android phones) the GL 3.3 work is the point: turn it on there. */
+
+diff --git a/src/gallium/drivers/panfrost/pan_resource.c b/src/gallium/drivers/panfrost/pan_resource.c
+--- a/src/gallium/drivers/panfrost/pan_resource.c
++++ b/src/gallium/drivers/panfrost/pan_resource.c
+@@ -34,6 +34,7 @@
+ #include "pan_bo.h"
+ #include "pan_context.h"
+ #include "pan_resource.h"
+ #include "pan_screen.h"
++#include "kmod/kbase_kmod.h"
+ #include "pan_tiling.h"
+ #include "pan_trace.h"
+ #include "pan_util.h"
+@@ -1122,7 +1123,9 @@ panfrost_resource_create_with_modifier(struct pipe_screen *screen,
+       uint32_t flags = PAN_BO_DELAY_MMAP;
+ 
+       /* If the resource is never exported, we can make the BO private. */
+-      if (template->bind & PIPE_BIND_SHARED)
++      if ((template->bind & PIPE_BIND_SHARED) ||
++          (pan_kmod_dev_is_kbase(dev->kmod.dev) && getenv("NUXEL_KBASE_WSI") &&
++           (template->bind & PIPE_BIND_RENDER_TARGET)))
+          flags |= PAN_BO_SHAREABLE;
+ 
+       char *res_label =
