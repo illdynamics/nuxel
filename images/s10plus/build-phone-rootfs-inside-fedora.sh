@@ -169,21 +169,10 @@ gcc $CFLAGS_COMMON $(pkg-config --cflags wayland-client) \
     "$B/wlr-screencopy-unstable-v1-protocol.c" \
     $(pkg-config --libs wayland-client)
 
-# PERF18C: zero-copy DMA-BUF presentation backend (production default).
-# Presents the compositor's GPU-rendered output as a DMA-BUF into the vendor
-# DECON via S3CFB_WIN_CONFIG (no CPU copy/scale).  The protocol headers are
-# generated reproducibly from the checked-in XML; the binary is aarch64-native.
-wayland-scanner client-header \
-    /nuxel/tools/s10plus/a69-nuxel-zc-present/gen/linux-dmabuf-unstable-v1.xml \
-    "$B/linux-dmabuf-unstable-v1-client-protocol.h"
-wayland-scanner private-code \
-    /nuxel/tools/s10plus/a69-nuxel-zc-present/gen/linux-dmabuf-unstable-v1.xml \
-    "$B/linux-dmabuf-unstable-v1-protocol.c"
-gcc $CFLAGS_COMMON -I/nuxel/tools/s10plus/a69-nuxel-zc-present/gen $(pkg-config --cflags wayland-client) \
-    -o "$B/nuxel-zc-present" /nuxel/tools/s10plus/a69-nuxel-zc-present/nuxel-zc-present-prod.c \
-    "$B/wlr-screencopy-unstable-v1-protocol.c" \
-    "$B/linux-dmabuf-unstable-v1-protocol.c" \
-    $(pkg-config --libs wayland-client)
+# PERF18D: use the same canonical source and protocol generation as native
+# builds/deployment. Backend promotion is gated separately by runtime policy.
+BUILD_DIR="$B/zc-protocols" \
+    /nuxel/tools/s10plus/a69-nuxel-zc-present/build-zc-prod2.sh "$B/nuxel-zc-present"
 
 # A34 screencopy diagnostic (deployed as /usr/local/bin/nuxel-wl-snapshot).
 gcc $CFLAGS_COMMON $(pkg-config --cflags wayland-client) \
@@ -509,6 +498,20 @@ install -m 0755 /nuxel/tools/s10plus/a29/nuxel-touch-arm "$STAGE/usr/lib/nuxel/n
 # built from repository sources above, not copied from a developer's build tree.
 install -m 0755 "$B/nuxel-wl-fb"               "$STAGE/usr/lib/nuxel/nuxel-wl-fb"
 install -m 0755 "$B/nuxel-zc-present"          "$STAGE/usr/lib/nuxel/nuxel-zc-present"
+# Native rebuild inputs match the live payload's layout, including shared headers.
+install -d "$STAGE/usr/lib/nuxel/perf18c/src/gen" "$STAGE/usr/lib/nuxel/perf18c/common"
+for _zc_src in nuxel-zc-present-prod2.c decon-uapi.h dmabuf-alloc.h present-state.h present-fence.h; do
+  install -m 0644 "/nuxel/tools/s10plus/a69-nuxel-zc-present/$_zc_src" "$STAGE/usr/lib/nuxel/perf18c/src/"
+done
+install -m 0755 /nuxel/tools/s10plus/a69-nuxel-zc-present/build-zc-prod2.sh "$STAGE/usr/lib/nuxel/perf18c/src/"
+install -m 0644 /nuxel/tools/s10plus/common/nuxel-display-owner.h "$STAGE/usr/lib/nuxel/perf18c/common/"
+for _protocol in linux-dmabuf-unstable-v1 wlr-screencopy-unstable-v1; do
+  install -m 0644 "/nuxel/tools/s10plus/a69-nuxel-zc-present/gen/$_protocol.xml" "$STAGE/usr/lib/nuxel/perf18c/src/gen/"
+done
+install -d "$STAGE/usr/lib/nuxel/perf18c/systemd"
+install -m 0755 /nuxel/services/nuxel-present/bin/*.sh "$STAGE/usr/lib/nuxel/perf18c/"
+install -m 0644 /nuxel/services/nuxel-present/systemd/*.service "$STAGE/usr/lib/nuxel/perf18c/systemd/"
+
 install -m 0755 "$B/nuxel-pwa-host"            "$STAGE/usr/lib/nuxel/nuxel-pwa-host"
 for _app in nuxel-contacts nuxel-messages nuxel-dialer; do
   install -m 0755 "$B/native-apps/$_app" "$STAGE/usr/bin/$_app"
@@ -745,6 +748,10 @@ if [ -f "$KBASE_GPU/libEGL_mesa.so.0.0.0" ] && \
   install -m 0644 "$KBASE_GPU/libEGL_mesa.so.0.0.0" "$STAGE/usr/lib64/libEGL_mesa.so.0.0.0"
   install -m 0755 "$KBASE_GPU/libgallium_dri.so"   "$STAGE/usr/lib64/libgallium_dri.so"
   install -m 0644 "$KBASE_GPU/libwlroots-0.19.so"   "$STAGE/usr/lib64/libwlroots-0.19.so"
+  # Native output authorization is a Phoc integration, not just a wlroots
+  # symbol. Never leave the distribution compositor paired with this backend.
+  test -x "$KBASE_GPU/phoc" || { echo "ERROR: pinned native Phoc missing" >&2; exit 1; }
+  install -m 0755 "$KBASE_GPU/phoc" "$STAGE/usr/sbin/phoc"
   # glvnd vendor file: the canonical dir carries the phone's 50_mesa.json
   # content; the developer tree keeps it one level up.  Never ship a missing
   # file silently - glvnd would then pick the stock (llvmpipe) library.

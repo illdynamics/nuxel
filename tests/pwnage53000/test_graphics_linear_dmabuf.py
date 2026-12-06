@@ -101,7 +101,7 @@ def test_software_profile_keeps_software_fallback(tmp_path):
 
 def test_gpu_shm_profile_is_not_mislabelled_as_dmabuf(tmp_path):
     env = _profile_env(tmp_path, "profile:gpu-rendered-shm-presented")
-    assert env["WEBKIT_FORCE_COMPOSITING_MODE"] == "1"
+    assert "WEBKIT_FORCE_COMPOSITING_MODE" not in env
     assert env["NUXEL_KBASE_WSI"] == "1"
     assert "LIBGL_ALWAYS_SOFTWARE" not in env
 

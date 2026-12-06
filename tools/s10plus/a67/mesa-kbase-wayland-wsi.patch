@@ -174,6 +174,25 @@ index fa7b684..72257ce 100644
 +   }
 +   close(udmabuf);
 +   close(memfd);
++
++   /* The systemd-launched compositor and its Wayland clients run with fd 0/1/2
++    * closed or redirected, so dma_buf_fd() inside UDMABUF_CREATE can hand back
++    * fd 0 (stdin), 1 or 2.  A dma-buf fd must never sit on a stdio slot: the
++    * peer imports "dma-buf fd 0" (a pipe/tty, size 0), createImageFromDmaBufs
++    * fails with "invalid dmabuf size", and the surface upload fails (the
++    * PERF18D red-flash defect).  Bump any fd < 3 up to a real slot. */
++   if (dmabuf_fd < 3) {
++      int fixed = fcntl(dmabuf_fd, F_DUPFD_CLOEXEC, 3);
++      int saved = errno;
++      close(dmabuf_fd);
++      if (fixed < 0) {
++         errno = saved;
++         mesa_loge("kbase: fixing low dmabuf fd failed (err=%d)", errno);
++         return -1;
++      }
++      mesa_logw("kbase: bumped export dmabuf fd %d -> %d", dmabuf_fd, fixed);
++      dmabuf_fd = fixed;
++   }
 +   return dmabuf_fd;
 +}
 +
@@ -193,7 +212,14 @@ index fa7b684..72257ce 100644
 +   struct kbase_kmod_bo *kbase_bo = container_of(bo, struct kbase_kmod_bo, base);
 +   if (kbase_bo->export_fd < 0)
 +      return -1;
-+   return fcntl(kbase_bo->export_fd, F_DUPFD_CLOEXEC, 0);
++   /* F_DUPFD_CLOEXEC's third argument is the *minimum* fd value.  Using 0
++    * here lets the duplicate land on fd 0/1/2 when the client closed a stdio
++    * fd, and the compositor then imports "dma-buf fd 0" (stdin) which is not
++    * a dma-buf: createImageFromDmaBufs fails with "invalid dmabuf size", the
++    * surface texture upload fails, and the client flashes and stalls (the
++    * PERF18D red-flash defect).  Duplicate to >=3 so the exported fd is always
++    * a real file descriptor. */
++   return fcntl(kbase_bo->export_fd, F_DUPFD_CLOEXEC, 3);
 +}
 +
 +

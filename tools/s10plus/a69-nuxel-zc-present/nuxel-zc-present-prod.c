@@ -1,3 +1,5 @@
+/* RETIRED historical PERF18C prototype. Never build/package for production.
+ * Canonical implementation: nuxel-zc-present-prod2.c via build-zc-prod2.sh. */
 /* nuxel-zc-present-prod — PERF18C production zero-CPU-copy DMA-BUF presentation backend.
  *
  * Copyright (c) 2026 Nuxel. Released under the Nuxel project license.

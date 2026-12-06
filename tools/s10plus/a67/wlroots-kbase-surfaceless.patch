@@ -1,11 +1,12 @@
 diff --git a/render/egl.c b/render/egl.c
-index 6f3e9c8..a27569e 100644
+index 6f3e9c8..286d3f5 100644
 --- a/render/egl.c
 +++ b/render/egl.c
-@@ -301,16 +301,21 @@ static bool egl_init_display(struct wlr_egl *egl, EGLDisplay display,
+@@ -300,17 +300,23 @@ static bool egl_init_display(struct wlr_egl *egl, EGLDisplay display,
+ 	if (egl->exts.EXT_device_query) {
  		EGLAttrib device_attrib;
  		if (!egl->procs.eglQueryDisplayAttribEXT(egl->display,
- 				EGL_DEVICE_EXT, &device_attrib)) {
+-				EGL_DEVICE_EXT, &device_attrib)) {
 -			wlr_log(WLR_ERROR, "eglQueryDisplayAttribEXT(EGL_DEVICE_EXT) failed");
 -			return false;
 -		}
@@ -16,6 +17,8 @@ index 6f3e9c8..a27569e 100644
 -		if (device_exts_str == NULL) {
 -			wlr_log(WLR_ERROR, "eglQueryDeviceStringEXT(EGL_EXTENSIONS) failed");
 -			return false;
++				EGL_DEVICE_EXT, &device_attrib) ||
++				(EGLDeviceEXT)device_attrib == EGL_NO_DEVICE_EXT) {
 +			if (getenv("MESA_KBASE_NODE") == NULL) {
 +				wlr_log(WLR_ERROR, "eglQueryDisplayAttribEXT(EGL_DEVICE_EXT) failed");
 +				return false;
@@ -34,7 +37,7 @@ index 6f3e9c8..a27569e 100644
  		}
  
  #ifdef EGL_DRIVER_NAME_EXT
-@@ -582,6 +587,15 @@ struct wlr_egl *wlr_egl_create_with_drm_fd(int drm_fd) {
+@@ -582,6 +588,15 @@ struct wlr_egl *wlr_egl_create_with_drm_fd(int drm_fd) {
  		wlr_log(WLR_DEBUG, "EXT_platform_device not supported");
  	}
  
@@ -51,21 +54,55 @@ index 6f3e9c8..a27569e 100644
  		int gbm_fd = open_render_node(drm_fd);
  		if (gbm_fd < 0) {
 diff --git a/render/wlr_renderer.c b/render/wlr_renderer.c
-index e65314c..16da161 100644
+index e65314c..5481bc9 100644
 --- a/render/wlr_renderer.c
 +++ b/render/wlr_renderer.c
-@@ -232,9 +232,13 @@ static struct wlr_renderer *renderer_autocreate(struct wlr_backend *backend, int
+@@ -84,10 +84,19 @@ bool wlr_renderer_init_wl_display(struct wlr_renderer *r,
+ 		return false;
+ 	}
+ 
+-	if (wlr_renderer_get_texture_formats(r, WLR_BUFFER_CAP_DMABUF) != NULL &&
+-			wlr_renderer_get_drm_fd(r) >= 0 &&
+-			wlr_linux_dmabuf_v1_create_with_renderer(wl_display, 4, r) == NULL) {
+-		return false;
++	const struct wlr_drm_format_set *dmabuf_formats =
++		wlr_renderer_get_texture_formats(r, WLR_BUFFER_CAP_DMABUF);
++	int drm_fd = wlr_renderer_get_drm_fd(r);
++	if (dmabuf_formats != NULL && getenv("MESA_KBASE_NODE") != NULL) {
++		if (wlr_linux_dmabuf_v1_create_with_formats(wl_display, 3,
++				dmabuf_formats) == NULL) {
++			return false;
++		}
++		wlr_log(WLR_INFO, "kbase Wayland linux-dmabuf global ready");
++	} else if (dmabuf_formats != NULL && drm_fd >= 0) {
++		if (wlr_linux_dmabuf_v1_create_with_renderer(wl_display, 4, r) == NULL) {
++			return false;
++		}
+ 	}
+ 
+ 	return true;
+@@ -232,7 +241,23 @@ static struct wlr_renderer *renderer_autocreate(struct wlr_backend *backend, int
  	bool own_drm_fd = false;
  
  	if ((is_auto && WLR_HAS_GLES2_RENDERER) || strcmp(renderer_name, "gles2") == 0) {
 -		if (!open_preferred_drm_fd(backend, &drm_fd, &own_drm_fd)) {
 +		bool kbase = getenv("MESA_KBASE_NODE") != NULL;
-+		if (!open_preferred_drm_fd(backend, &drm_fd, &own_drm_fd) && !kbase) {
++		if (kbase) {
++			/* Nuxel: a kbase device (/dev/mali0) is NOT a DRM render node.
++			 * Never let wlroots resolve a DRM render node (VGEM /dev/dri/renderD128
++			 * shadows the real GPU in /dev/dri) and then route kbase ioctls to it.
++			 * Force drm_fd = -1 so wlr_egl_create_with_drm_fd() takes the
++			 * EGL_PLATFORM_SURFACELESS_MESA path and Mesa opens /dev/mali0 itself. */
++			drm_fd = -1;
++			own_drm_fd = false;
++			wlr_log(WLR_INFO, "kbase node in use; skipping DRM render-node discovery");
++			renderer = wlr_gles2_renderer_create_with_drm_fd(drm_fd);
++			if (renderer) {
++				goto out;
++			} else {
++				log_creation_failure(is_auto, "Failed to create a GLES2 renderer");
++			}
++		} else if (!open_preferred_drm_fd(backend, &drm_fd, &own_drm_fd)) {
  			log_creation_failure(is_auto, "Cannot create GLES2 renderer: no DRM FD available");
  		} else {
-+			if (kbase && drm_fd < 0) {
-+				wlr_log(WLR_INFO, "No DRM FD; using Mesa kbase surfaceless GLES2");
-+			}
  #if WLR_HAS_GLES2_RENDERER
- 			renderer = wlr_gles2_renderer_create_with_drm_fd(drm_fd);
- #else

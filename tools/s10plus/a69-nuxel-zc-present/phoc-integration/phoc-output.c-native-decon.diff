@@ -1,0 +1,60 @@
+diff --git a/src/output.c b/src/output.c
+--- a/src/output.c
++++ b/src/output.c
+@@ -26,6 +26,7 @@
+ #include <stdlib.h>
+ #include <time.h>
+ #include <wlr/backend/drm.h>
++#include <wlr/backend/nuxel_decon.h>
+ #include <wlr/config.h>
+ #include <wlr/render/swapchain.h>
+ #include <wlr/types/wlr_compositor.h>
+@@ -52,6 +53,7 @@
+ 
+ typedef struct _PhocOutputPrivate {
+   PhocOutputShield *shield;
++  guint64 generation; /* compositor-authorized native output generation */
+ 
+   GSList *frame_callbacks; /* (element-type: PhocOutputFrameCallbackInfo) */
+   gint    frame_callback_next_id;
+@@ -632,8 +634,16 @@
+   wlr_output_state_set_buffer (&pending, buffer);
+   wlr_buffer_unlock (buffer);
+ 
+-  if (!wlr_output_commit_state (wlr_output, &pending))
++  if (wlr_output_is_nuxel_decon (wlr_output) &&
++      !wlr_nuxel_decon_authorize (wlr_output, buffer, priv->generation)) {
++    phoc_output_damage_whole (self);
+     goto out;
++  }
++  if (!wlr_output_commit_state (wlr_output, &pending)) {
++    /* A rejected transaction did not consume the rotated damage. */
++    phoc_output_damage_whole (self);
++    goto out;
++  }
+ 
+  out:
+   wlr_output_state_finish (&pending);
+@@ -1027,6 +1037,10 @@
+   PhocOutputConfig *output_config;
+   struct wlr_output_state pending;
+ 
++  if (wlr_output_is_nuxel_decon (self->wlr_output)) {
++    priv->generation = 1;
++    wlr_nuxel_decon_set_generation (self->wlr_output, priv->generation);
++  }
+   self->wlr_output->data = self;
+   wl_list_insert (&self->desktop->outputs, &self->link);
+ 
+@@ -2112,6 +2126,11 @@
+   current = self->wlr_output->enabled;
+   if (enable == current)
+     return;
++
++  if (wlr_output_is_nuxel_decon (self->wlr_output)) {
++    PhocOutputPrivate *priv = phoc_output_get_instance_private (self);
++    wlr_nuxel_decon_set_generation (self->wlr_output, ++priv->generation);
++  }
+ 
+   wlr_output_state_init (&pending);
+   wlr_output_state_set_enabled (&pending, enable);

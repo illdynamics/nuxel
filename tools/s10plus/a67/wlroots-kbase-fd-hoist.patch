@@ -1,0 +1,34 @@
+diff --git a/types/wlr_linux_dmabuf_v1.c b/types/wlr_linux_dmabuf_v1.c
+--- a/types/wlr_linux_dmabuf_v1.c
++++ b/types/wlr_linux_dmabuf_v1.c
+@@ -156,6 +156,30 @@ static void params_add(struct wl_client *client,
+ 	params->attributes.modifier = modifier;
+ 	params->has_modifier = true;
+ 
++	/* Nuxel: a dma-buf received from a client via SCM_RIGHTS can land on
++	 * fd 0/1/2 when the compositor's stdio is closed (systemd services leave
++	 * 0/1/2 closed).  Hoist it to a real slot (>2) as soon as it arrives so no
++	 * later close(0/1/2) or lseek can fail with "invalid dmabuf size"/"dma-buf
++	 * fd 0" (the PERF18D red-flash defect).  The hoisted descriptor replaces
++	 * the received one in params; ownership stays with the buffer. */
++	if (fd >= 0 && fd < 3) {
++		int hoisted = fcntl(fd, F_DUPFD_CLOEXEC, 3);
++		int saved_errno = 0;
++		if (hoisted < 0) {
++			saved_errno = errno;
++		}
++		close(fd);
++		if (hoisted < 0) {
++			errno = saved_errno;
++			wl_resource_post_error(params_resource,
++				ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_INVALID_WL_BUFFER,
++				"could not hoist dma-buf fd %d above 2: %s",
++				fd, strerror(errno));
++			return;
++		}
++		fd = hoisted;
++	}
++
+ 	params->attributes.fd[plane_idx] = fd;
+ 	params->attributes.offset[plane_idx] = offset;
+ 	params->attributes.stride[plane_idx] = stride;

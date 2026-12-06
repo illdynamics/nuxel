@@ -23,15 +23,17 @@
     },
     "gpu-rendered-dmabuf-presented": {
       "available": false,
-      "reason": "WebKit 2.54.1 requires drmMainDevice() for RendererBufferTransportMode::Hardware; CONFIG_DRM_VGEM is unset and /dev/dri is absent. Phoc can import LINEAR DMA-BUF; WebKit cannot allocate/export one.",
-      "webkitgtk": "software",
-      "gtk3": "software"
+      "measured": false,
+      "webkitgtk": "gpu-rendered-shm-presented",
+      "gtk3": "enabled",
+      "reason": "PERF18D qualification pending: persistent DECON presentation, secure generations and sustained workloads have not passed production acceptance."
     },
     "fully-accelerated": {
       "available": false,
-      "reason": "DMA-BUF presentation blocked as above; nuxel-wl-fb still CPU-copies/scales 720x1520 -> 1440x3040 into /dev/fb0.",
+      "measured": false,
       "webkitgtk": "software",
-      "gtk3": "software"
+      "gtk3": "software",
+      "reason": "PERF18D qualification pending: persistent DECON presentation, secure generations and sustained workloads have not passed production acceptance."
     }
   },
   "webkitgtk": {
@@ -59,7 +61,9 @@
     "target_fps": 20,
     "allow_dma_path": false,
     "idle_capture_fps": 1,
-    "zero_copy_scanout": false
+    "zero_copy_scanout": false,
+    "backend": "nuxel-wl-fb",
+    "evidence": "PERF18D 2026-12-05 baseline: Mali GLES2 compositor restored; CPU presenter remains active during implementation. Production DMA-BUF promotion requires hardware and security acceptance."
   },
   "apps": {
     "pwnage53000-diagnostic": {

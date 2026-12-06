@@ -58,12 +58,16 @@ echo "== stage sources =="
   "$ROOT/release/s10plus/gpu/libEGL_mesa.so.0.0.0" \
   "$ROOT/release/s10plus/gpu/libgallium_dri.so" \
   "$ROOT/release/s10plus/gpu/libwlroots-0.19.so" \
+  "$ROOT/release/s10plus/gpu/phoc" \
   "$ROOT/release/s10plus/gpu/egl-kbase.json" \
   "$ROOT/release/s10plus/gpu/50_mesa.json" \
   "$ROOT/tools/s10plus/a67/nuxel-gpu-image-verify.sh" \
   "$ROOT/services/nuxel-bridge/src/api.py" \
   "$ROOT/services/nuxel-s10/bin/nuxel-apply-pwnage36000.sh" \
   "$HOST:$R/" >/dev/null
+
+"${SSH[@]}" "mkdir -p '$R/../common'"
+"${SCP[@]}" "$ROOT/tools/s10plus/common/nuxel-display-owner.h" "$HOST:$R/../common/"
 
 echo "== build, backup, install and health-check on target =="
 set +e
@@ -76,7 +80,7 @@ say "== backup =="
 : > "$B/existing.list"; : > "$B/missing.list"
 for f in \
   /usr/lib64/libEGL_mesa.so.0.0.0 /usr/lib64/libgallium_dri.so \
-  /usr/lib64/libwlroots-0.19.so /usr/lib/nuxel/nuxel-wl-fb \
+  /usr/lib64/libwlroots-0.19.so /usr/sbin/phoc /usr/lib/nuxel/nuxel-wl-fb \
   /usr/lib/nuxel/nuxel-graphics-profile /usr/lib/nuxel/nuxel-kbase-egl-probe \
   /usr/lib/nuxel/nuxel-gpu-status /usr/lib/nuxel/nuxel-wayland-gpu-wrapper.sh \
   /usr/lib/nuxel/nuxel-session.sh \
@@ -135,6 +139,7 @@ put() { # src dst mode
   mv -f "$tmp" "$dst"
   command -v restorecon >/dev/null 2>&1 && restorecon -F "$dst" 2>/dev/null || true
 }
+put "$R/phoc" /usr/sbin/phoc 0755
 put "$R/nuxel-wl-fb" /usr/lib/nuxel/nuxel-wl-fb 0755
 put "$R/nuxel-kbase-egl-probe" /usr/lib/nuxel/nuxel-kbase-egl-probe 0755
 put "$R/nuxel-graphics-profile" /usr/lib/nuxel/nuxel-graphics-profile 0755

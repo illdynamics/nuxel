@@ -255,6 +255,24 @@ items.update({
 # A developer-only build/a40 binary is deliberately NOT packaged: CI does not
 # have it, so including it would make the live payload differ from the release.
 
+# PERF18D: ship the complete canonical native-build inputs and service sources.
+# Runtime policy promotion remains separate from installing source files.
+for base in ('services/nuxel-present', 'tools/s10plus/common'):
+    for path in (root / base).rglob('*'):
+        if path.is_file() and path.suffix in ('.sh', '.h', '.service'):
+            items.add(path.relative_to(root).as_posix())
+zc = 'tools/s10plus/a69-nuxel-zc-present/'
+for name in ('nuxel-zc-present-prod2.c', 'build-zc-prod2.sh', 'decon-uapi.h',
+             'dmabuf-alloc.h', 'present-state.h', 'present-fence.h',
+             'gen/linux-dmabuf-unstable-v1.xml', 'gen/wlr-screencopy-unstable-v1.xml'):
+    items.add(zc + name)
+# The release manifest is the allowlist for already-built compatible GPU assets.
+gpu_manifest = json.loads((root / 'release/s10plus/gpu/gpu-manifest.json').read_text())
+items.add('release/s10plus/gpu/gpu-manifest.json')
+items.add('release/s10plus/gpu/SHA256SUMS')
+for asset in gpu_manifest['files']:
+    items.add('release/s10plus/gpu/' + asset['source'])
+
 manifest = []
 out.parent.mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory(prefix='nuxel-live-') as temp:

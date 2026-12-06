@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nuxel <nuxel@localhost>
+Subject: [PATCH] drm/vgem: advertise DRIVER_RENDER so a render node registers
+
+The vendor 4.14 tree's vgem driver only sets DRIVER_GEM | DRIVER_PRIME,
+so drm_dev_register(dev, 0) creates /dev/dri/card0 (primary) but NOT
+/dev/dri/renderD128. WebKitGTK 2.54's drmMainDevice() enumeration needs a
+render node for RendererBufferTransportMode::Hardware. Add DRIVER_RENDER
+(same as upstream vgem) so drm_dev_register() allocates DRM_MINOR_RENDER.
+
+VGEM remains a resource-sharing node, NOT a Mali render driver; Mesa/WebKit
+still render through kbase /dev/mali0 (Panfrost).
+
+diff --git a/drivers/gpu/drm/vgem/vgem_drv.c b/drivers/gpu/drm/vgem/vgem_drv.c
+index 67037eb9a80e..f4bb459528a4 100644
+--- a/drivers/gpu/drm/vgem/vgem_drv.c
++++ b/drivers/gpu/drm/vgem/vgem_drv.c
+@@ -402,7 +402,7 @@ static void vgem_release(struct drm_device *dev)
+ }
+ 
+ static struct drm_driver vgem_driver = {
+-	.driver_features		= DRIVER_GEM | DRIVER_PRIME,
++	.driver_features		= DRIVER_GEM | DRIVER_PRIME | DRIVER_RENDER,
+ 	.release			= vgem_release,
+ 	.open				= vgem_open,
+ 	.postclose			= vgem_postclose,

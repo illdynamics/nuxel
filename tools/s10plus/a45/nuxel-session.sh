@@ -96,8 +96,10 @@ fi
 # on the known-good cairo renderer.  GTK 4.20.4 rejects the literal "auto".
 if [ "${NUXEL_GRAPHICS_PROFILE_ACTIVE:-software-safe}" = "software-safe" ]; then
   export GSK_RENDERER="${GSK_RENDERER:-cairo}"
+  export NUXEL_SOFTWARE_GL=1
 else
   export GSK_RENDERER="${GSK_RENDERER:-gl}"
+  unset NUXEL_SOFTWARE_GL
 fi
 LOG=/run/nuxel-session.log
 # Native GUI applications run as the real nuxel user (uid 1000) so Firefox,
@@ -402,7 +404,7 @@ fi
 # Flatpak/Electron apps that inherit the session environment can enumerate the
 # S10+ microphone.  Without it, Chromium-based voice notes see no capture
 # device even though the PipeWire source exists (Ferdium, Teams, ZapZap, Signal).
-PORTAL_ENVV="XDG_RUNTIME_DIR=$USER_RUNTIME DBUS_SESSION_BUS_ADDRESS=unix:path=$USER_BUS XDG_CURRENT_DESKTOP=Nuxel XDG_DATA_DIRS=/var/lib/flatpak/exports/share:/usr/local/share:/usr/share WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} GDK_BACKEND=wayland GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native HOME=/home/nuxel"
+PORTAL_ENVV="XDG_RUNTIME_DIR=$USER_RUNTIME DBUS_SESSION_BUS_ADDRESS=unix:path=$USER_BUS XDG_CURRENT_DESKTOP=Nuxel XDG_DATA_DIRS=/var/lib/flatpak/exports/share:/usr/local/share:/usr/share WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} GDK_BACKEND=wayland GSK_RENDERER=${GSK_RENDERER}${NUXEL_SOFTWARE_GL:+ LIBGL_ALWAYS_SOFTWARE=1} PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native HOME=/home/nuxel"
 if [ -S "$USER_BUS" ] && [ -x /usr/libexec/xdg-desktop-portal-gtk ]; then
   if [ -x /usr/libexec/flatpak-portal ] && ! pgrep -u nuxel -x flatpak-portal >/dev/null 2>&1; then
     nohup runuser -u nuxel -- env $PORTAL_ENVV /usr/libexec/flatpak-portal \
@@ -561,7 +563,7 @@ if [ -n "$POLKIT_AGENT" ] && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
     nohup runuser -u nuxel -- env \
       XDG_RUNTIME_DIR=/run/nuxel-wayland WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}" \
       DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
-      GDK_BACKEND=wayland GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 \
+      GDK_BACKEND=wayland GSK_RENDERER=${GSK_RENDERER}${NUXEL_SOFTWARE_GL:+ LIBGL_ALWAYS_SOFTWARE=1} \
       HOME=/home/nuxel "$POLKIT_AGENT" \
       </dev/null >/run/nuxel-polkit-agent.out 2>&1 &
     say "polkit graphical agent started ($POLKIT_AGENT uid=nuxel pid=$!)"

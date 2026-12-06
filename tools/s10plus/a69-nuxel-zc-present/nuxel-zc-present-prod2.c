@@ -1,613 +1,518 @@
-/* nuxel-zc-present-prod2 — PERF18C production zero-CPU-copy DMA-BUF presenter.
+/* PERF18D canonical external presenter. GPU screencopy -> persistent LINEAR
+ * DMA-BUF -> Samsung DPU20. No CPU pixel mapping, copying or scaling.
  *
- * Copyright (c) 2026 Nuxel. Released under the Nuxel project license.
+ * A commit fence releases the PREVIOUS front, not the submitted buffer.
+ * A single pending display commit bounds queue depth. Wayland buffers and
+ * DMA-BUFs survive frames; only capture request objects are per-frame.
  *
- * REWRITE RATIONALE (PERF18C full-throttle):
- *   The previous nuxel-zc-present-prod.c allocated a FRESH memfd+udmabuf DMA-BUF
- *   on every captured frame. On the S10+ (Exynos 9820, Mali-G76 panfrost driver
- *   speaking to /dev/mali0, no DRM render node) each fresh allocation forces a
- *   new kbase BO import + SysMMU/IOMMU mapping. Under sustained load this
- *   exhausts the bounded SysMMU import pool and panfrost's eglCreateImageKHR
- *   fails with EGL_BAD_ALLOC ("createImageFromDmaBufs failed"), crashing phoc.
- *
- *   THE FIX: a bounded, reusable DMA-BUF pool (double/triple buffering). The
- *   pool buffers are allocated exactly ONCE and cycled strictly on the
- *   DECON retire fence, so the kernel/panfrost import cache is reused instead
- *   of churned. This is the production synchronization + lifecycle model the
- *   mission requires, not "arbitrary sleeps".
- *
- * PRESENTATION PATH (verified live):
- *
- *   Phoc/wlroots (Mali GPU render, 720x1520 XRGB8888 via udmabuf allocator)
- *     -> zwlr_screencopy v3 linux_dmabuf "copy_with_damage"
- *        (compositor GPU-blits into a POOLED client LINEAR DMA-BUF; NO CPU copy)
- *       -> S3CFB_WIN_CONFIG (DECON DPU20 DMA-BUF import + DPP hardware 2x scale)
- *         -> AMOLED 1440x3040
- *
- *   The old nuxel-wl-fb CPU SHM copy + NEON 2x scale + XRGB->ABGR swap are
- *   ELIMINATED. DPP scales in hardware; DECON enumerates XRGB8888 natively.
- *
- * ACQUIRE/RELEASE + RETIRE FENCE:
- *   - acquire fence: the compositor's "ready" event (copy complete) IS the
- *     producer-completion signal. The wl_buffer is consumed only after ready.
- *   - release: present_to_decon() hands the DMA-BUF fd to DECON; the kernel
- *     import path takes its own dma_buf ref (fd_idma). We close our fd after
- *     submit; the buffer remains alive via the kernel ref.
- *   - retire fence: S3CFB_WIN_CONFIG returns win_data.retire_fence (sync_file,
- *     signaled when DECON has scanned the frame out). We MUST NOT reuse the
- *     buffer until this fence fires. We poll the fence with a bounded timeout
- *     and only return the slot to the free pool after it is signalled.
- *
- * DAMAGE TRACKING:
- *   copy_with_damage() only fires "ready" when the compositor actually damaged
- *   the output since the prior capture, so a static screen produces ~0 new
- *   frames (no identical-frame churn). The current whole-frame capture still
- *   uses the pooled buffer; damage events are coalescing/telemetry.
- *
- * ADAPTIVE PACING:
- *   full NUXEL_TARGET_FPS (default 60) while interactive; backoff on idle.
- *
- * SCREEN POWER:
- *   backlight + bl_power + DECON_WIN_STATE_COLOR blank; two-phase wake.
- *
- * LOCKSCREEN SAFETY:
- *   on repaint/lock transitions the presenter drains in-flight frames and
- *   forces a fresh full capture so no stale pre-lock buffer is ever presented
- *   after the lock is established. The compositor always composites the
- *   lockscreen overlay, so the captured frame reflects the secure state.
- *
- * Build on device: see build-zc-prod2.sh
+ * Requires the canonical wlroots kbase producer-completion patch. The
+ * compositor (phoc) is the single content authority: it renders the lock UI
+ * while locked and app content while unlocked, so every captured frame is the
+ * correct frame for the current state. Lock-state changes invalidate the
+ * generation only (so transitions re-capture immediately).
  */
 #define _GNU_SOURCE
-#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
-#include <stdint.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/ioctl.h>
-#include <sys/mman.h>
+#include <sys/signalfd.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
-#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
-
-#include <linux/fb.h>
-#include <linux/ioctl.h>
-#include <linux/sync_file.h>
-
 #include "linux-dmabuf-unstable-v1-client-protocol.h"
 #include "wlr-screencopy-unstable-v1-client-protocol.h"
+#include "decon-uapi.h"
+#include "dmabuf-alloc.h"
+#include "present-fence.h"
+#include "present-state.h"
+#include "../common/nuxel-display-owner.h"
 
-/* ============================ DECON UAPI (dpu20) =========================== */
-#define MAX_DECON_WIN 6
-#define MAX_PLANE_CNT 3
-enum dpp_rotate { DPP_ROT_NORMAL = 0 };
-enum dpp_csc_eq { CSC_STANDARD_SHIFT = 0 };
-enum dpp_comp_src { DPP_COMP_SRC_NONE = 0, DPP_COMP_SRC_G2D, DPP_COMP_SRC_GPU };
-enum dpp_hdr_standard { DPP_HDR_OFF = 0 };
-struct dpp_params { uint64_t addr[MAX_PLANE_CNT]; int rot, eq_mode, comp_src, hdr_std; uint32_t min_luminance, max_luminance; };
-struct decon_frame { int x, y; uint32_t w, h, f_w, f_h; };
-struct decon_win_rect { int x, y; uint32_t w, h; };
-enum decon_idma_type { IDMA_G0 = 0, IDMA_G1, IDMA_VG0, IDMA_VG1, IDMA_VGF0, IDMA_VGF1, ODMA_WB };
-enum decon_blending { DECON_BLENDING_NONE = 0, DECON_BLENDING_PREMULT = 1, DECON_BLENDING_COVERAGE = 2 };
-enum decon_pixel_format { DECON_PIXEL_FORMAT_ARGB_8888 = 0, DECON_PIXEL_FORMAT_ABGR_8888, DECON_PIXEL_FORMAT_RGBA_8888, DECON_PIXEL_FORMAT_BGRA_8888, DECON_PIXEL_FORMAT_XRGB_8888, DECON_PIXEL_FORMAT_XBGR_8888, DECON_PIXEL_FORMAT_RGBX_8888, DECON_PIXEL_FORMAT_BGRX_8888 };
-enum decon_win_state { DECON_WIN_STATE_DISABLED = 0, DECON_WIN_STATE_COLOR, DECON_WIN_STATE_BUFFER, DECON_WIN_STATE_UPDATE, DECON_WIN_STATE_CURSOR };
-struct decon_win_config {
-  int state;
-  union { uint32_t color; struct { int fd_idma[3]; int acq_fence, rel_fence, plane_alpha; int blending, idma_type, format; struct dpp_params dpp_parm; struct decon_win_rect block_area, transparent_area, opaque_area; struct decon_frame src; } buf; };
-  struct decon_frame dst;
-  int protection, compression;
-};
-struct decon_win_config_extra { int remained_frames; uint32_t reserved[7]; };
-struct decon_win_config_data { int retire_fence; int fd_odma; struct decon_win_config config[MAX_DECON_WIN + 1]; struct decon_win_config_extra extra; };
-#define S3CFB_WIN_CONFIG _IOW('F', 209, struct decon_win_config_data)
-
+#define STATE_FILE "/run/nuxel-zc-present.json"
+#define CTRL_FIFO "/run/nuxel-wl-fb.cmd"
+#define OWNER_LOCK "/run/nuxel-fb-owner.lock"
+#define BACKLIGHT "/sys/class/backlight/panel/brightness"
+#define BL_POWER "/sys/class/backlight/panel/bl_power"
+#define BL_MAX "/sys/class/backlight/panel/max_brightness"
+#define LOCK_STATE "/run/nuxel/security/lock-state.json"
+#define MAX_POOL 3
+#define XR24 0x34325258u
+#define AB24 0x34324241u
 #define PANEL_W 1440
 #define PANEL_H 3040
-#define DRM_FMT_XRGB8888 0x34325258u  /* 'XR24' */
-#define DRM_FMT_ABGR8888 0x34324241u  /* 'AB24' */
+#define COMMIT_TIMEOUT_MS 250
+#define CAPTURE_TIMEOUT_MS 30000
 
-/* ============================ UDMABUF UAPI ================================ */
-#ifndef UDMABUF_FLAGS_CLOEXEC
-#define UDMABUF_FLAGS_CLOEXEC 0x01
-struct udmabuf_create { __u32 memfd; __u32 flags; __u64 offset; __u64 size; };
-#define UDMABUF_CREATE _IOW('u', 0x42, struct udmabuf_create)
-#endif
-
-/* ============================ File paths =================================== */
-#define STATE_FILE     "/run/nuxel-wl-fb.state"
-#define CTRL_FIFO      "/run/nuxel-wl-fb.cmd"
-#define DISP_STATE     "/var/lib/nuxel/display"
-#define FB_OWNER_LOCK  "/run/nuxel-fb-owner.lock"
-#define FB_OWNER_DUR   "/var/lib/nuxel/fb-owner"
-#define BACKLIGHT      "/sys/class/backlight/panel/brightness"
-#define BL_MAX         "/sys/class/backlight/panel/max_brightness"
-#define BL_POWER       "/sys/class/backlight/panel/bl_power"
-#define BL_ACTUAL      "/sys/class/backlight/panel/actual_brightness"
-#define LAUNCHER_READY "/run/nuxel-launcher-ready"
-
-/* ============================ Tunables ==================================== */
-#define POOL_SIZE_DEFAULT 3
-#define RETIRE_FENCE_TIMEOUT_MS 200
-
-/* ============================ Globals ===================================== */
+struct slot {
+  struct slot_lifecycle life;
+  int fd;
+  uint64_t identity, modifier, buffer_generation;
+  uint32_t width, height, pitch, format;
+  size_t size;
+  struct wl_buffer *buffer;
+  struct zwp_linux_buffer_params_v1 *params;
+};
+struct capture {
+  struct zwlr_screencopy_frame_v1 *frame;
+  struct wl_callback *cancel_barrier;
+  struct slot *slot;
+  uint32_t width, height, format;
+  uint64_t lock, wake;
+  int64_t deadline;
+  bool dimensions, ready, failed, damage, full, cancelling;
+};
+struct display_commit {
+  struct slot *next;
+  int retire, release;
+  int64_t deadline;
+  bool active, black;
+};
 static struct wl_display *dpy;
 static struct wl_output *output;
 static struct zwlr_screencopy_manager_v1 *scm;
-static struct zwp_linux_dmabuf_v1 *dmabuf_global;
+static struct zwp_linux_dmabuf_v1 *dmabuf;
+static struct slot pool[MAX_POOL];
+static struct slot *front;
+static struct capture cap;
+static struct display_commit commit = { .retire = -1, .release = -1 };
+static int pool_size = 3, fb = -1, owner = -1, control = -1, signals = -1;
+static bool running = true, fatal, globals_done, replace_pool;
+static bool display_on = true, wake_pending = true, force_capture = true;
+static bool locked = true, secure = true, black_needed = true;  /* secure: compositor is content authority */
+static int brightness = 128, fps = 60;
+static uint64_t lock_generation, wake_generation = 1, frame_generation, wake_first_frame = 1;
+static uint64_t allocations, imports, reuse, generation_changes, completed, captures;
+static uint64_t fence_timeouts, failed_imports, failed_commits, cancellations, damages;
+static int64_t next_capture, last_report, last_complete, interval_total;
+static uint64_t interval_count;
+static uint32_t intervals[1001];
 
-static volatile sig_atomic_t running = 1;
-static volatile int wl_lost = 0;
-
-static int have_ready, have_failed;
-static uint32_t sc_format, sc_w, sc_h;
-
-static int ctrl_fd = -1;
-static int display_on = 1;
-static int wake_pending = 0;
-static int saved_brightness = -1;
-static int max_brightness = -1;
-static int force_present = 1;
-static int fps_target = 60;
-
-static int fbfd = -1;
-
-/* metrics */
-static uint64_t presented = 0, failed = 0, present_skipped = 0;
-static uint64_t frames_captured = 0;
-static int64_t last_change_ms = 0;
-static int64_t last_present_ns = 0;
-static uint32_t present_hist[200];
-static uint32_t present_hist_n = 0;
-
-
-/* ============================ Helpers ===================================== */
-static int64_t mono_ms(void) {
-  struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+static int64_t now_ms(void) {
+  struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+  return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
-static int64_t mono_ns(void) {
-  struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+static void log_message(const char *fmt, ...) {
+  va_list ap; va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap); fputc('\n', stderr);
 }
-
-static void st(const char *fmt, ...) {
-  FILE *f = fopen(STATE_FILE, "a");
-  char line[512];
-  va_list ap; va_start(ap, fmt); vsnprintf(line, sizeof line, fmt, ap); va_end(ap);
-  fprintf(stderr, "%s\n", line);
-  time_t t = time(NULL);
-  struct tm tm; gmtime_r(&t, &tm);
-  char ts[32]; strftime(ts, sizeof ts, "%FT%TZ", &tm);
-  if (f) { fprintf(f, "%s %s\n", ts, line); fclose(f); }
+static void fail(const char *why) {
+  log_message("FAIL reason=%s errno=%d", why, errno);
+  fatal = true; running = false;
 }
-
-static int read_int_file(const char *path) {
-  char b[64]; int fd = open(path, O_RDONLY);
-  if (fd < 0) return -1;
-  ssize_t n = read(fd, b, sizeof b - 1); close(fd);
-  if (n <= 0) return -1;
-  b[n] = 0; return atoi(b);
+static int read_int(const char *path) {
+  FILE *f = fopen(path, "re"); int v = -1;
+  if (f) { if (fscanf(f, "%d", &v) != 1) v = -1; fclose(f); } return v;
 }
-
-static void backlight_write(int v) {
-  int fd = open(BACKLIGHT, O_WRONLY); if (fd < 0) return;
-  char b[32]; int n = snprintf(b, sizeof b, "%d\n", v);
-  if (write(fd, b, n) < 0) {}
-  close(fd);
+static void write_int(const char *path, int value) {
+  int fd = open(path, O_WRONLY | O_CLOEXEC);
+  if (fd >= 0) { char b[32]; int n = snprintf(b,sizeof b,"%d\n",value);
+    if (write(fd,b,n) != n) log_message("CONTROL_WRITE_FAIL path=%s",path);
+    close(fd); }
 }
-static void bl_power_write(int v) {
-  int fd = open(BL_POWER, O_WRONLY); if (fd < 0) return;
-  char b[16]; int n = snprintf(b, sizeof b, "%d\n", v);
-  if (write(fd, b, n) < 0) {}
-  close(fd);
+/* Soft-darken: drop the backlight only.  NEVER power the panel down here.
+ * On this Samsung command-mode DECON panel, BL_POWER=4 (FB_BLANK_POWERDOWN)
+ * runs a full decon_disable / panel power-down sequence which, during early
+ * boot (concurrent CP modem init), triggered a boot crash-loop.  The DECON
+ * COLOR (black) frame latches a true black screen; explicit screen-off is
+ * the ONLY state that may power the panel down. */
+static void darken(void) { write_int(BACKLIGHT, 0); }
+static void panel_off(void) { write_int(BACKLIGHT, 0); write_int(BL_POWER, 4); }
+static void close_fd(int *fd) { if (*fd >= 0) { close(*fd); *fd = -1; } }
+static void capture_cancel(void);
+static void invalidate(void) {
+  force_capture = true; black_needed = true; wake_pending = display_on;
+  wake_generation++; wake_first_frame = frame_generation + 1;
+  darken(); capture_cancel();
 }
-static void display_publish(void) {
-  char b[256];
-  snprintf(b, sizeof b,
-    "DISPLAY_%s\nbrightness=%d\nactual_brightness=%d\nbl_power=%d\nsaved_brightness=%d\nmax_brightness=%d\nowner=nuxel-zc-present\n",
-    display_on ? "ON" : "OFF", read_int_file(BACKLIGHT),
-    read_int_file(BL_ACTUAL), read_int_file(BL_POWER), saved_brightness, max_brightness);
-  int fd = open(DISP_STATE, O_WRONLY|O_CREAT|O_TRUNC, 0644);
-  if (fd >= 0) { if (write(fd, b, strlen(b)) < 0) {} close(fd); }
+/* Security authority: /run/nuxel/security/lock-state.json holds the locked
+ * boolean.  The compositor (phoc) is the single content authority: while locked
+ * it renders only the lock UI and never unlocked application frames, so every
+ * compositor frame presented by this bridge is already the correct frame for the
+ * current state.  No separate secure-frame acknowledgment exists in this
+ * generation; the previous presenter required one (which was never written),
+ * permanently fail-closing and leaving the display blank/white on the lock boot.
+ * The presenter therefore always admits the compositor's frame. `locked` is kept
+ * only to invalidate generations on lock/unlock transitions (so a freshly
+ * unlocked surface re-captures immediately) and for diagnostics. */
+static void security_read(void) {
+  char b[2048] = {0}; bool next_locked = true;
+  FILE *f = fopen(LOCK_STATE,"re");
+  if (f) { size_t n=fread(b,1,sizeof b-1,f); b[n]=0; fclose(f); }
+  char *p = strstr(b,"\"locked\"");
+  if (p && (p=strchr(p,':'))) { p++; while (*p==' ' || *p=='\t') p++; next_locked = strncmp(p,"false",5)!=0; }
+  if (locked != next_locked) {
+    locked = next_locked; invalidate();
+    log_message("SECURITY_STATE locked=%d", locked);
+  }
 }
 
-/* ============================ Single-owner lock =========================== */
-static int proc_comm_is(const char *pidstr, const char *comm) {
-  char path[64], buf[64]; snprintf(path, sizeof path, "/proc/%s/comm", pidstr);
-  int fd = open(path, O_RDONLY); if (fd < 0) return 0;
-  ssize_t n = read(fd, buf, sizeof buf - 1); close(fd);
-  if (n <= 0) return 0;
-  buf[n] = 0;
-  char *nl = strchr(buf, '\n'); if (nl) *nl = 0;
-  return strcmp(buf, comm) == 0;
+static void display_set(bool on) {
+  if (display_on == on) return;
+  int b=read_int(BACKLIGHT), m=read_int(BL_MAX);
+  if (b>255) brightness=b; else if (m>1) brightness=m/2;
+  display_on=on;
+  if (!on) {
+    /* Explicit screen-off: this is the only state allowed to power the panel
+     * down.  Invalidate (which latches a black frame + repaint generation) and
+     * then power down the panel. */
+    invalidate();
+    panel_off();
+  } else {
+    invalidate();
+  }
+  log_message("DISPLAY_REQUEST on=%d wake=%"PRIu64,on,wake_generation);
 }
-static int owner_lock_acquire(void) {
-  char buf[64]; int fd = open(FB_OWNER_LOCK, O_RDONLY);
-  if (fd >= 0) {
-    ssize_t n = read(fd, buf, sizeof buf - 1); close(fd);
-    if (n > 0) {
-      buf[n] = 0; char *nl = strchr(buf, '\n'); if (nl) *nl = 0;
-      int pid = atoi(buf);
-      if (pid > 0) {
-        if (proc_comm_is(buf, "nuxel-wl-fb") || proc_comm_is(buf, "nuxel-zc-present")) {
-          st("FB_OWNER_BUSY pid=%d (live Nuxel writer) - refusing", pid);
-          return -1;
-        }
-        st("FB_OWNER_STALE pid=%d - reclaiming", pid);
-      }
+static void command(const char *line) {
+  if (!strcmp(line,"screen-off")) display_set(false);
+  else if (!strcmp(line,"screen-on")) display_set(true);
+  else if (!strcmp(line,"screen-toggle")) display_set(!display_on);
+  else if (!strcmp(line,"repaint")) { force_capture=true; capture_cancel(); }
+  else if (!strncmp(line,"fps ",4)) { int f=atoi(line+4); if (f>=40 && f<=60) fps=f; }
+  else if (!strncmp(line,"lock ",5)) {
+    /* The compositor re-renders the lock UI on the next frame. */
+    locked=true; invalidate();
+  }
+}
+static void control_read(void) {
+  static char line[256]; static size_t used; static bool overflow;
+  char b[1024]; ssize_t n;
+  for (int batch=0;batch<16 && (n=read(control,b,sizeof b))>0;batch++) {
+    for (ssize_t i=0;i<n;i++) {
+      if (b[i]=='\n') { if (!overflow) { line[used]=0; command(line); } used=0; overflow=false; }
+      else if (used+1<sizeof line && !overflow) line[used++]=b[i];
+      else overflow=true;
     }
   }
-  fd = open(FB_OWNER_LOCK, O_WRONLY|O_CREAT|O_TRUNC, 0644);
-  if (fd < 0) { st("FB_OWNER_LOCK_FAIL errno=%d", errno); return -1; }
-  char b[32]; int n = snprintf(b, sizeof b, "%d\n", (int)getpid());
-  if (write(fd, b, n) < 0) {} close(fd);
-  st("FB_OWNER_LOCK_ACQUIRED pid=%d", (int)getpid());
-  int d = open(FB_OWNER_DUR, O_WRONLY|O_CREAT|O_TRUNC, 0644);
-  if (d >= 0) {
-    char r[512];
-    snprintf(r, sizeof r,
-      "schema_version=1\nowner=nuxel-zc-present\npid=%d\nstage=LAUNCHER_DISPLAY_OWNER\nui_writer=1\nreason=single_owner_takeover_perf18c_prod2\nlock=%s\n", (int)getpid(), FB_OWNER_LOCK);
-    if (write(d, r, strlen(r)) < 0) {} close(d);
+}
+static void buffer_release(void *data, struct wl_buffer *buffer) {
+  (void)buffer; struct slot *s=data; slot_release(&s->life);
+}
+static const struct wl_buffer_listener buffer_listener = { .release=buffer_release };
+static void import_created(void *data, struct zwp_linux_buffer_params_v1 *params, struct wl_buffer *buffer) {
+  struct slot *s=data; s->buffer=buffer; imports++;
+  wl_buffer_add_listener(buffer,&buffer_listener,s);
+  zwp_linux_buffer_params_v1_destroy(params); s->params=NULL;
+}
+static void import_failed(void *data, struct zwp_linux_buffer_params_v1 *params) {
+  struct slot *s=data; s->params=NULL; s->life.state=SLOT_QUARANTINED;
+  zwp_linux_buffer_params_v1_destroy(params); failed_imports++; fail("dmabuf import");
+}
+static const struct zwp_linux_buffer_params_v1_listener import_listener={import_created,import_failed};
+static bool pool_create(uint32_t w,uint32_t h,uint32_t format) {
+  generation_changes++;
+  for (int i=0;i<pool_size;i++) {
+    struct slot *s=&pool[i];
+    s->fd=nuxel_dmabuf_alloc(w,h,&s->pitch,&s->size);
+    if (s->fd<0) { fail("pool allocation"); return false; }
+    allocations++; s->identity=allocations; s->buffer_generation=generation_changes;
+    s->width=w; s->height=h; s->format=format; s->modifier=0;
+    s->params=zwp_linux_dmabuf_v1_create_params(dmabuf);
+    zwp_linux_buffer_params_v1_add_listener(s->params,&import_listener,s);
+    /* libwayland duplicates fd arguments; the caller retains its descriptor. */
+    zwp_linux_buffer_params_v1_add(s->params,s->fd,0,0,s->pitch,0,0);
+    zwp_linux_buffer_params_v1_create(s->params,w,h,format,0);
   }
-  return 0;
+  return true;
 }
-static void owner_lock_release(void) {
-  unlink(FB_OWNER_LOCK);
+static void pool_destroy(void) {
+  for (int i=0;i<pool_size;i++) {
+    if (pool[i].buffer) wl_buffer_destroy(pool[i].buffer);
+    if (pool[i].params) zwp_linux_buffer_params_v1_destroy(pool[i].params);
+    close_fd(&pool[i].fd); pool[i]=(struct slot){.fd=-1};
+  }
 }
-
-/* ============================ DMA-BUF pool ================================ */
-static int alloc_udmabuf(unsigned w, unsigned h, unsigned *out_stride, size_t *out_len) {
-  unsigned stride = (w * 4 + 4095) & ~4095u;
-  size_t len = (size_t)stride * h;
-  int mfd = syscall(SYS_memfd_create, "nuxel-zc", MFD_CLOEXEC | MFD_ALLOW_SEALING);
-  if (mfd < 0) { perror("memfd_create"); return -1; }
-  if (ftruncate(mfd, (off_t)len) != 0) { perror("ftruncate"); close(mfd); return -1; }
-  fcntl(mfd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL);
-  int ub = open("/dev/udmabuf", O_RDWR | O_CLOEXEC);
-  if (ub < 0) { perror("open /dev/udmabuf"); close(mfd); return -1; }
-  struct udmabuf_create req = { .memfd = (__u32)mfd, .flags = 0, .offset = 0, .size = (__u64)len };
-  int fd = ioctl(ub, UDMABUF_CREATE, &req);
-  int e = errno; close(ub); close(mfd);
-  if (fd < 0) { errno = e; perror("UDMABUF_CREATE"); return -1; }
-  *out_stride = stride; *out_len = len;
-  return fd;
+static void capture_destroy(void) {
+  if (cap.frame) zwlr_screencopy_frame_v1_destroy(cap.frame);
+  cap=(struct capture){0};
 }
-
-/* ============================ Wayland listeners =========================== */
-static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
-  (void)d;
-  if (!strcmp(iface, wl_output_interface.name)) output = wl_registry_bind(r, name, &wl_output_interface, 3);
-  else if (!strcmp(iface, zwlr_screencopy_manager_v1_interface.name)) scm = wl_registry_bind(r, name, &zwlr_screencopy_manager_v1_interface, ver < 3 ? ver : 3);
-  else if (!strcmp(iface, zwp_linux_dmabuf_v1_interface.name)) dmabuf_global = wl_registry_bind(r, name, &zwp_linux_dmabuf_v1_interface, 3);
+static void cancelled(void *data, struct wl_callback *cb, uint32_t serial) {
+  (void)data;(void)serial;
+  wl_callback_destroy(cb);
+  /* Retain the proxy/listener until this ordered barrier: a terminal producer
+   * failure queued before cancellation must not disappear as a discarded event.
+   * The server has handled the destructor before acknowledging the barrier. */
+  if (cap.slot) {
+    if (cap.failed) cap.slot->life.state=SLOT_QUARANTINED;
+    else slot_cancel_done(&cap.slot->life);
+  }
+  wl_proxy_destroy((struct wl_proxy *)cap.frame);
+  cap=(struct capture){0};
 }
-static void reg_remove(void *d, struct wl_registry *r, uint32_t n) { (void)d;(void)r;(void)n; }
-static const struct wl_registry_listener reg_listener = { reg_global, reg_remove };
-
-static void sc_buffer(void *d, struct zwlr_screencopy_frame_v1 *f, uint32_t fmt, uint32_t w, uint32_t h, uint32_t stride) {
-  (void)d;(void)f;(void)fmt;(void)w;(void)h;(void)stride;
+static const struct wl_callback_listener cancel_listener={cancelled};
+static void capture_cancel(void) {
+  if (!cap.frame || cap.cancelling) return;
+  cap.cancelling=true; cancellations++;
+  if (cap.slot) slot_cancel(&cap.slot->life);
+  /* Marshal the destructor, but retain the local proxy through the barrier. */
+  wl_proxy_marshal_flags((struct wl_proxy *)cap.frame, ZWLR_SCREENCOPY_FRAME_V1_DESTROY,
+    NULL,wl_proxy_get_version((struct wl_proxy *)cap.frame),0);
+  cap.cancel_barrier=wl_display_sync(dpy);
+  wl_callback_add_listener(cap.cancel_barrier,&cancel_listener,NULL);
+  cap.deadline=now_ms()+1000;
 }
-static void sc_flags(void *d, struct zwlr_screencopy_frame_v1 *f, uint32_t fl) { (void)d;(void)f;(void)fl; }
-static void sc_ready(void *d, struct zwlr_screencopy_frame_v1 *f, uint32_t hi, uint32_t lo, uint32_t ns) {
-  (void)d;(void)f;(void)hi;(void)lo;(void)ns; have_ready = 1;
+static void sc_buffer(void *d,struct zwlr_screencopy_frame_v1 *f,uint32_t fmt,uint32_t w,uint32_t h,uint32_t pitch) {
+  (void)d;(void)f;(void)fmt;(void)w;(void)h;(void)pitch;
 }
-static void sc_failed(void *d, struct zwlr_screencopy_frame_v1 *f) { (void)d;(void)f; have_failed = 1; }
-static void sc_damage(void *d, struct zwlr_screencopy_frame_v1 *f, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
-  (void)d;(void)f;(void)x;(void)y;(void)w;(void)h;
-  /* damage coalescing telemetry; copy_with_damage already gates the ready */
+static void sc_flags(void *d,struct zwlr_screencopy_frame_v1 *f,uint32_t flags) {
+  (void)d;(void)f; if (flags) { cap.failed=true; fail("unsupported capture orientation"); }
 }
-static void sc_linux_dmabuf(void *d, struct zwlr_screencopy_frame_v1 *f, uint32_t fmt, uint32_t w, uint32_t h) {
-  (void)d;(void)f; sc_format = fmt; sc_w = w; sc_h = h;
+static void sc_ready(void *d,struct zwlr_screencopy_frame_v1 *f,uint32_t hi,uint32_t lo,uint32_t ns) {
+  (void)d;(void)f;(void)hi;(void)lo;(void)ns; cap.ready=true;
+  if (!cap.cancelling && cap.slot) slot_produced(&cap.slot->life);
 }
-static void sc_buffer_done(void *d, struct zwlr_screencopy_frame_v1 *f) { (void)d;(void)f; }
-static const struct zwlr_screencopy_frame_v1_listener sc_listener = {
-  sc_buffer, sc_flags, sc_ready, sc_failed, sc_damage, sc_linux_dmabuf, sc_buffer_done,
+static void sc_failed(void *d,struct zwlr_screencopy_frame_v1 *f) {
+  (void)d;(void)f; cap.failed=true;
+  if (cap.slot) cap.slot->life.state=SLOT_QUARANTINED;
+  fail("capture or producer completion failed");
+}
+static void sc_damage(void *d,struct zwlr_screencopy_frame_v1 *f,uint32_t x,uint32_t y,uint32_t w,uint32_t h) {
+  (void)d;(void)f;(void)x;(void)y; if (w && h) cap.damage=true;
+}
+static void sc_dmabuf(void *d,struct zwlr_screencopy_frame_v1 *f,uint32_t fmt,uint32_t w,uint32_t h) {
+  (void)d;(void)f; cap.format=fmt; cap.width=w; cap.height=h;
+}
+static void sc_done(void *d,struct zwlr_screencopy_frame_v1 *f) { (void)d;(void)f; cap.dimensions=true; }
+static const struct zwlr_screencopy_frame_v1_listener sc_listener={
+  sc_buffer,sc_flags,sc_ready,sc_failed,sc_damage,sc_dmabuf,sc_done
 };
+static void global(void *d,struct wl_registry *r,uint32_t id,const char *name,uint32_t version) {
+  (void)d;
+  if (!strcmp(name,wl_output_interface.name) && !output)
+    output=wl_registry_bind(r,id,&wl_output_interface,version<3?version:3);
+  if (!strcmp(name,zwlr_screencopy_manager_v1_interface.name) && version>=3)
+    scm=wl_registry_bind(r,id,&zwlr_screencopy_manager_v1_interface,3);
+  if (!strcmp(name,zwp_linux_dmabuf_v1_interface.name) && version>=3)
+    dmabuf=wl_registry_bind(r,id,&zwp_linux_dmabuf_v1_interface,3);
+}
+static void global_remove(void *d,struct wl_registry *r,uint32_t id) { (void)d;(void)r;(void)id; }
+static const struct wl_registry_listener registry_listener={global,global_remove};
+static void sync_done(void *d,struct wl_callback *cb,uint32_t serial) {
+  (void)d;(void)serial; globals_done=true; wl_callback_destroy(cb);
+}
+static const struct wl_callback_listener sync_listener={sync_done};
 
-/* ============================ Present to DECON ============================ */
-static int present_to_decon(int dmabuf_fd, uint32_t w, uint32_t h, uint32_t fmt,
-                            int *out_retire_fd, int *out_remained) {
-  int decon_fmt;
-  if (fmt == DRM_FMT_XRGB8888) decon_fmt = DECON_PIXEL_FORMAT_XRGB_8888;
-  else if (fmt == DRM_FMT_ABGR8888) decon_fmt = DECON_PIXEL_FORMAT_ABGR_8888;
-  else { st("UNSUPPORTED_FOURCC fmt=0x%08x", fmt); return -1; }
-
-  struct decon_win_config_data wd; memset(&wd, 0, sizeof wd);
-  wd.retire_fence = -1; wd.fd_odma = -1;
-  wd.config[0].state = DECON_WIN_STATE_BUFFER;
-  wd.config[0].buf.fd_idma[0] = dmabuf_fd;
-  wd.config[0].buf.fd_idma[1] = -1; wd.config[0].buf.fd_idma[2] = -1;
-  wd.config[0].buf.acq_fence = -1; wd.config[0].buf.rel_fence = -1;
-  wd.config[0].buf.plane_alpha = 0xFF;
-  wd.config[0].buf.blending = DECON_BLENDING_NONE;
-  wd.config[0].buf.idma_type = IDMA_G0;
-  wd.config[0].buf.format = decon_fmt;
-  wd.config[0].buf.dpp_parm.rot = DPP_ROT_NORMAL;
-  wd.config[0].buf.dpp_parm.eq_mode = CSC_STANDARD_SHIFT;
-  wd.config[0].buf.dpp_parm.comp_src = DPP_COMP_SRC_GPU;
-  wd.config[0].buf.dpp_parm.hdr_std = DPP_HDR_OFF;
-  wd.config[0].buf.src.x = 0; wd.config[0].buf.src.y = 0;
-  wd.config[0].buf.src.w = w; wd.config[0].buf.src.h = h;
-  wd.config[0].buf.src.f_w = w; wd.config[0].buf.src.f_h = h;
-  wd.config[0].dst.x = 0; wd.config[0].dst.y = 0;
-  wd.config[0].dst.w = PANEL_W; wd.config[0].dst.h = PANEL_H;
-  wd.config[0].dst.f_w = PANEL_W; wd.config[0].dst.f_h = PANEL_H;
-
-  int r = ioctl(fbfd, S3CFB_WIN_CONFIG, &wd);
-  if (r < 0) {
-    int e = errno;
-    if (wd.retire_fence >= 0) close(wd.retire_fence);
-    *out_retire_fd = -1; *out_remained = wd.extra.remained_frames;
-    errno = e;
-    return -1;
+static void config_init(struct decon_win_config_data *wd) {
+  memset(wd,0,sizeof *wd); wd->retire_fence=-1; wd->fd_odma=-1;
+  for (int i=0;i<=MAX_DECON_WIN;i++) {
+    wd->config[i].acq_fence=-1; wd->config[i].rel_fence=-1;
+    for (int p=0;p<3;p++) wd->config[i].fd_idma[p]=-1;
   }
-  *out_retire_fd = wd.retire_fence;
-  *out_remained = wd.extra.remained_frames;
-  return 0;
+  wd->config[0].dst=(struct decon_frame){ .w=PANEL_W,.h=PANEL_H,.f_w=PANEL_W,.f_h=PANEL_H };
 }
-
-/* ============================ Display control ============================= */
-static void panel_black_and_off(void) {
-  struct decon_win_config_data wd; memset(&wd, 0, sizeof wd);
-  wd.retire_fence = -1; wd.fd_odma = -1;
-  wd.config[0].state = DECON_WIN_STATE_COLOR;
-  wd.config[0].color = 0x00000000;
-  wd.config[0].dst.x = 0; wd.config[0].dst.y = 0;
-  wd.config[0].dst.w = PANEL_W; wd.config[0].dst.h = PANEL_H;
-  wd.config[0].dst.f_w = PANEL_W; wd.config[0].dst.f_h = PANEL_H;
-  int r = ioctl(fbfd, S3CFB_WIN_CONFIG, &wd);
-  if (wd.retire_fence >= 0) close(wd.retire_fence);
-  st("PANEL_BLACK_COLOR rc=%d", r);
+static bool display_submit(struct slot *s) {
+  if (commit.active) return false;
+  struct decon_win_config_data wd; config_init(&wd);
+  struct decon_win_config *c=&wd.config[0];
+  if (s) {
+    if (!slot_authorized(&s->life,lock_generation,wake_generation) || !display_on) return false;
+    c->state=DECON_WIN_STATE_BUFFER; c->fd_idma[0]=s->fd;
+    c->plane_alpha=255; c->blending=DECON_BLENDING_NONE; c->idma_type=IDMA_G0;
+    c->format=s->format==XR24?DECON_PIXEL_FORMAT_XRGB_8888:DECON_PIXEL_FORMAT_ABGR_8888;
+    c->dpp_parm.comp_src=DPP_COMP_SRC_NONE;
+    c->src=(struct decon_frame){ .w=s->width,.h=s->height,.f_w=s->pitch/4,.f_h=s->height };
+  } else { c->state=DECON_WIN_STATE_COLOR; c->color=0; }
+  int rc=ioctl(fb,S3CFB_WIN_CONFIG,&wd);
+  if (rc<0 || wd.retire_fence<0) {
+    failed_commits++;
+    if (s) s->life.state=SLOT_QUARANTINED;
+    /* Only these two descriptors are returned for our single buffer window. */
+    close_fd(&wd.retire_fence);
+    if (s) close_fd(&c->rel_fence);
+    fail("DECON submission failed/skipped/missing fence"); return false;
+  }
+  if (s && !slot_submit(&s->life,lock_generation,wake_generation)) { fail("ownership transition"); return false; }
+  commit=(struct display_commit){ .active=true,.black=!s,.next=s,
+    .retire=wd.retire_fence,.release=s?c->rel_fence:-1,.deadline=now_ms()+COMMIT_TIMEOUT_MS };
+  return true;
 }
-static void display_set(int on, const char *why) {
-  if (on && !display_on) {
-    display_on = 1;
-    force_present = 1;
-    wake_pending = 1;
-    st("DISPLAY_WAKE_PREPARE why=%s", why);
-    display_publish();
+static void display_completion(void) {
+  if (!commit.active) return;
+  int status=nuxel_fence_status(commit.retire);
+  int release=commit.release<0?1:nuxel_fence_status(commit.release);
+  if (status<0 || release<0 || now_ms()>=commit.deadline) {
+    if (!status || !release) fence_timeouts++;
+    if (front) front->life.state=SLOT_QUARANTINED;
+    if (commit.next) commit.next->life.state=SLOT_QUARANTINED;
+    fail("DECON fence timeout/error"); return;
+  }
+  if (status!=1 || release!=1) return;
+  if (!slot_retire(commit.next?&commit.next->life:NULL,front?&front->life:NULL,1)) { fail("retire ownership"); return; }
+  front=commit.next;
+  close_fd(&commit.retire); close_fd(&commit.release); commit.active=false;
+  if (commit.black) { black_needed=false; return; }
+  completed++;
+  int64_t now=now_ms();
+  if (last_complete) { int64_t dt=now-last_complete; intervals[dt>1000?1000:dt]++; interval_total+=dt; interval_count++; }
+  last_complete=now;
+  if (wake_pending && secure && display_on &&
+      slot_wake_confirmed(&front->life,lock_generation,wake_generation,wake_first_frame)) {
+    write_int(BL_POWER,0); write_int(BACKLIGHT,brightness); wake_pending=false;
+    log_message("WAKE_COMPLETED generation=%"PRIu64" frame=%"PRIu64,wake_generation,front->life.frame);
+  }
+}
+/* One prepared Wayland read per poll. Every exit reads or cancels that read.
+ * Controls/signals run before callbacks can admit captured frames. */
+static void pump(int timeout) {
+  while (wl_display_prepare_read(dpy)!=0) {
+    if (wl_display_dispatch_pending(dpy)<0) goto lost;
+  }
+  int flushed=wl_display_flush(dpy);
+  if (flushed<0 && errno!=EAGAIN) { wl_display_cancel_read(dpy); goto lost; }
+  struct pollfd fds[5]={
+    {.fd=wl_display_get_fd(dpy),.events=POLLIN | (flushed<0?POLLOUT:0)},
+    {.fd=control,.events=POLLIN}, {.fd=signals,.events=POLLIN},
+    {.fd=commit.retire,.events=POLLIN}, {.fd=commit.release,.events=POLLIN}
+  };
+  int rc=poll(fds,5,timeout);
+  if (rc<0) { wl_display_cancel_read(dpy); if (errno!=EINTR) fail("event poll"); return; }
+  if (fds[0].revents&POLLIN) { if (wl_display_read_events(dpy)<0) goto lost; }
+  else wl_display_cancel_read(dpy);
+  if (fds[0].revents&(POLLERR|POLLHUP|POLLNVAL)) goto lost;
+  if (fds[2].revents&POLLIN) { struct signalfd_siginfo sig; if (read(signals,&sig,sizeof sig)>0) running=false; }
+  if (fds[1].revents&POLLIN) control_read();
+  security_read();
+  if (wl_display_dispatch_pending(dpy)<0) goto lost;
+  display_completion(); return;
+lost:
+  fail("Wayland disconnected");
+}
+static void capture_step(void) {
+  if (cap.frame && now_ms()>=cap.deadline) {
+    if (cap.cancelling || !cap.slot || cap.full) fail("capture deadline");
+    else capture_cancel();
     return;
-  } else if (!on && display_on) {
-    int cur = read_int_file(BACKLIGHT);
-    if (cur > 0) saved_brightness = cur;
-    panel_black_and_off();
-    backlight_write(0);
-    bl_power_write(4);
-    display_on = 0;
-    st("DISPLAY_OFF why=%s saved_brightness=%d bl_power=%d", why, saved_brightness, read_int_file(BL_POWER));
   }
-  display_publish();
-}
-
-static void ctrl_pump(void) {
-  char buf[1024];
-  if (ctrl_fd < 0) return;
-  for (int i = 0; i < 32; i++) {
-    ssize_t n = read(ctrl_fd, buf, sizeof buf - 1);
-    if (n <= 0) break;
-    buf[n] = 0;
-    for (char *q = buf; q && *q; ) {
-      char *nl = strchr(q, '\n'); if (nl) *nl = 0;
-      if (!strncmp(q, "screen-off", 10)) { if (display_on) display_set(0, "control-fifo"); }
-      else if (!strncmp(q, "screen-on", 9)) { if (!display_on) display_set(1, "control-fifo"); }
-      else if (!strncmp(q, "screen-toggle", 13)) { display_set(!display_on, "control-fifo"); }
-      else if (!strncmp(q, "repaint", 7)) { force_present = 1; st("REPAINT_REQUEST"); }
-      else if (!strncmp(q, "status", 6)) {
-        int bb = read_int_file(BACKLIGHT);
-        if (bb > 0 && saved_brightness < 0) saved_brightness = bb;
-        display_publish();
-      } else if (!strncmp(q, "fps ", 4)) {
-        int v = atoi(q + 4);
-        if (v >= 1 && v <= 120) { fps_target = v; st("FPS_TARGET %d", v); }
-      }
-      q = nl ? nl + 1 : NULL;
+  if (cap.cancelling) return;
+  if (!display_on || black_needed) { capture_cancel(); return; }
+  if (!cap.frame) {
+    if (now_ms()<next_capture) return;
+    cap=(struct capture){.lock=lock_generation,.wake=wake_generation,.full=force_capture,.deadline=now_ms()+1000};
+    cap.frame=zwlr_screencopy_manager_v1_capture_output(scm,0,output);
+    if (!cap.frame) { fail("capture allocation"); return; }
+    zwlr_screencopy_frame_v1_add_listener(cap.frame,&sc_listener,NULL);
+    return;
+  }
+  if (cap.lock!=lock_generation || cap.wake!=wake_generation) { capture_cancel(); return; }
+  if (!cap.dimensions) return;
+  if (!cap.width || !cap.height || (cap.format!=XR24 && cap.format!=AB24)) { fail("unsupported capture layout"); return; }
+  if (pool[0].fd<0) { if (!pool_create(cap.width,cap.height,cap.format)) return; }
+  if (pool[0].width!=cap.width || pool[0].height!=cap.height || pool[0].format!=cap.format) {
+    /* Drain the existing generation before replacing its allocations. */
+    replace_pool=true; invalidate(); return;
+  }
+  if (!cap.slot) {
+    for (int i=0;i<pool_size;i++) {
+      struct slot *s=&pool[i];
+      if (!s->buffer || s->life.state!=SLOT_FREE) continue;
+      if (s->life.frame) reuse++;
+      if (!slot_begin(&s->life,++frame_generation,cap.lock,cap.wake)) { fail("capture ownership"); return; }
+      cap.slot=s; cap.deadline=now_ms()+(cap.full?1000:CAPTURE_TIMEOUT_MS);
+      if (cap.full) zwlr_screencopy_frame_v1_copy(cap.frame,s->buffer);
+      else zwlr_screencopy_frame_v1_copy_with_damage(cap.frame,s->buffer);
+      return;
     }
+    return;
+  }
+  if (!cap.ready || commit.active) return;
+  /* wlroots copies the ENTIRE frame on each damage-triggered request, so no
+   * previous contents/buffer age are assumed when rotating persistent slots. */
+  if (cap.damage) damages++;
+  security_read();
+  if (cap.cancelling) return;
+  if (display_submit(cap.slot)) {
+    captures++; force_capture=false; next_capture=now_ms()+1000/fps;
+    capture_destroy();
   }
 }
-static void ctrl_open(void) {
-  unlink(CTRL_FIFO);
-  if (mkfifo(CTRL_FIFO, 0600) < 0 && errno != EEXIST) { st("CTRL_FIFO_FAIL errno=%d", errno); return; }
-  ctrl_fd = open(CTRL_FIFO, O_RDWR | O_NONBLOCK | O_CLOEXEC);
-  if (ctrl_fd < 0) { st("CTRL_FIFO_OPEN_FAIL errno=%d", errno); return; }
-  st("CTRL_FIFO_READY %s", CTRL_FIFO);
-}
-
-/* ============================ Signal handler ============================== */
-static void on_sig(int s) { (void)s; running = 0; }
-
-/* ============================ Main loop =================================== */
-
-/* Capture ONE composited frame into a POOLED DMA-BUF slot.  The slot fd is
- * handed to the compositor via create_immed + copy_with_damage.  After ready
- * we present the SAME fd to DECON. */
-/* Capture ONE composited frame into a FRESH client DMA-BUF (the proven PERF18B
- * flow: fresh memfd+udmabuf per frame avoids compositor-side dmabuf-reuse
- * rejection). The fd must be kept alive until the DECON retire fence fires. */
-static int capture_frame(int *out_fd, unsigned *out_stride) {
-  have_ready = have_failed = 0;
-
-  struct zwlr_screencopy_frame_v1 *frame = zwlr_screencopy_manager_v1_capture_output(scm, 0, output);
-  if (!frame) { st("CAPTURE_OUTPUT_FAIL"); return -1; }
-  zwlr_screencopy_frame_v1_add_listener(frame, &sc_listener, NULL);
-
-  int have_dims = 0;
-  while (running && !have_dims && !have_failed) {
-    int r = wl_display_dispatch(dpy);
-    if (r < 0) { int e = wl_display_get_error(dpy); st("WL_DISPATCH_DIMS_ERR err=%d", e); wl_lost = 1; running = 0; zwlr_screencopy_frame_v1_destroy(frame); return -1; }
-    have_dims = (sc_format != 0 && sc_w != 0 && sc_h != 0);
+static void report(void) {
+  int64_t now=now_ms(); if (now-last_report<1000) return; last_report=now;
+  unsigned gpu=0,display=0;
+  for (int i=0;i<pool_size;i++) {
+    gpu+=pool[i].life.state==SLOT_GPU_WRITING || pool[i].life.state==SLOT_CANCELLED;
+    display+=pool[i].life.state==SLOT_DISPLAY_OWNED || pool[i].life.state==SLOT_QUEUED;
   }
-  if (have_failed) { zwlr_screencopy_frame_v1_destroy(frame); return -2; }
-  if (!have_dims) { zwlr_screencopy_frame_v1_destroy(frame); return -1; }
-
-  unsigned stride; size_t len;
-  int cfd = alloc_udmabuf(sc_w, sc_h, &stride, &len);
-  if (cfd < 0) { zwlr_screencopy_frame_v1_destroy(frame); failed++; return -1; }
-
-  int wlfd = dup(cfd);
-  if (wlfd < 0) { close(cfd); zwlr_screencopy_frame_v1_destroy(frame); return -1; }
-  struct zwp_linux_buffer_params_v1 *params = zwp_linux_dmabuf_v1_create_params(dmabuf_global);
-  zwp_linux_buffer_params_v1_add(params, wlfd, 0, 0, stride, 0, 0);
-  struct wl_buffer *wb = zwp_linux_buffer_params_v1_create_immed(params, (int)sc_w, (int)sc_h, sc_format, 0);
-  zwp_linux_buffer_params_v1_destroy(params);
-  if (!wb) { st("CREATE_IMMED_FAIL"); close(cfd); zwlr_screencopy_frame_v1_destroy(frame); return -1; }
-
-  zwlr_screencopy_frame_v1_copy(frame, wb);
-
-  while (running && !have_ready && !have_failed) {
-    int r = wl_display_dispatch(dpy);
-    if (r < 0) { int e = wl_display_get_error(dpy); st("WL_DISPATCH_READY_ERR err=%d", e); wl_lost = 1; running = 0; break; }
-  }
-  zwlr_screencopy_frame_v1_destroy(frame);
-  wl_buffer_destroy(wb);
-  if (have_failed) { close(cfd); failed++; return -2; }
-  if (!have_ready) { close(cfd); return -1; }
-
-  *out_fd = cfd;
-  *out_stride = stride;
-  frames_captured++;
-  return 0;
+  FILE *f=fopen(STATE_FILE ".tmp","we");
+  if (!f) return;
+  fprintf(f,"{\"pid\":%ld,\"backend\":\"dmabuf-screencopy-decon\",\"monotonic_ms\":%"PRId64
+    ",\"allocations\":%"PRIu64",\"imports\":%"PRIu64",\"reuse\":%"PRIu64
+    ",\"buffer_generations\":%"PRIu64",\"completed\":%"PRIu64",\"captures\":%"PRIu64
+    ",\"gpu_owned\":%u,\"display_owned\":%u,\"fence_timeouts\":%"PRIu64
+    ",\"failed_imports\":%"PRIu64",\"failed_commits\":%"PRIu64",\"cancellations\":%"PRIu64
+    ",\"damage_frames\":%"PRIu64",\"lock_generation\":%"PRIu64",\"wake_generation\":%"PRIu64
+    ",\"display_on\":%s,\"secure_authorized\":%s,\"wake_pending\":%s,\"fatal\":%s}\n",
+    (long)getpid(),now,allocations,imports,reuse,generation_changes,completed,captures,gpu,display,
+    fence_timeouts,failed_imports,failed_commits,cancellations,damages,lock_generation,wake_generation,
+    display_on?"true":"false",secure?"true":"false",wake_pending?"true":"false",fatal?"true":"false");
+  fclose(f); rename(STATE_FILE ".tmp",STATE_FILE);
 }
-
 int main(void) {
-  signal(SIGINT, on_sig); signal(SIGTERM, on_sig);
-  dpy = wl_display_connect(NULL);
-  if (!dpy) { st("WL_CONNECT_FAIL errno=%d", errno); return 2; }
-  struct wl_registry *reg = wl_display_get_registry(dpy);
-  wl_registry_add_listener(reg, &reg_listener, NULL);
-  wl_display_roundtrip(dpy);
-  if (!scm || !dmabuf_global || !output) { st("WL_MISSING_GLOBAL"); return 3; }
-
-  if (owner_lock_acquire() < 0) return 9;
-
-  fbfd = open("/dev/fb0", O_RDWR);
-  if (fbfd < 0) { perror("open /dev/fb0"); owner_lock_release(); return 4; }
-
-  st("LAUNCHER_STARTING waiting for %s", LAUNCHER_READY);
-  for (int i = 0; i < 1200; i++) {
-    if (access(LAUNCHER_READY, F_OK) == 0) break;
-    usleep(100000);
+  for (int i=0;i<MAX_POOL;i++) pool[i].fd=-1;
+  const char *env=getenv("NUXEL_POOL_SIZE"); if (env && atoi(env)==2) pool_size=2;
+  env=getenv("NUXEL_TARGET_FPS"); if (env && atoi(env)>=40 && atoi(env)<=60) fps=atoi(env);
+  sigset_t mask; sigemptyset(&mask); sigaddset(&mask,SIGINT); sigaddset(&mask,SIGTERM);
+  if (sigprocmask(SIG_BLOCK,&mask,NULL)<0) return 2;
+  signals=signalfd(-1,&mask,SFD_CLOEXEC|SFD_NONBLOCK);
+  owner=nuxel_display_acquire(OWNER_LOCK);
+  if (owner<0) { log_message("DISPLAY_OWNER_BUSY errno=%d",errno); return 9; }
+  int b=read_int(BACKLIGHT), m=read_int(BL_MAX);
+  if (b>255) brightness=b; else if (m>1) brightness=m/2;
+  darken();
+  fb=open("/dev/fb0",O_RDWR|O_CLOEXEC);
+  if (fb<0 || signals<0) { fail("open display/signals"); goto cleanup; }
+  struct stat fs;
+  if (lstat(CTRL_FIFO,&fs)==0 && !S_ISFIFO(fs.st_mode)) { fail("invalid control FIFO"); goto cleanup; }
+  if (mkfifo(CTRL_FIFO,0600)<0 && errno!=EEXIST) { fail("create FIFO"); goto cleanup; }
+  chmod(CTRL_FIFO,0600); control=open(CTRL_FIFO,O_RDWR|O_NONBLOCK|O_CLOEXEC|O_NOFOLLOW);
+  dpy=wl_display_connect(NULL); if (!dpy || control<0) { fail("Wayland/FIFO connect"); goto cleanup; }
+  struct wl_registry *registry=wl_display_get_registry(dpy);
+  wl_registry_add_listener(registry,&registry_listener,NULL);
+  struct wl_callback *sync=wl_display_sync(dpy); wl_callback_add_listener(sync,&sync_listener,NULL);
+  /* phoc GLES2 exposes linux-dmabuf v3 + screencopy manager v3 only after its
+   * renderer initializes, which can lag several seconds behind the Wayland
+   * socket becoming ready during boot.  Re-issue round-trips and wait a
+   * bounded 15 s so the presenter never races the compositor and gives up
+   * with a false "no globals" that then leaves the display with no owner. */
+  int64_t deadline=now_ms()+15000;
+  while (running && !globals_done && now_ms()<deadline) pump(50);
+  while (running && (!scm || !dmabuf || !output) && now_ms()<deadline) {
+    /* globals_done came on an earlier round-trip; issue another to catch
+     * globals that appeared after the first dispatch round. */
+    struct wl_callback *resync=wl_display_sync(dpy);
+    wl_callback_add_listener(resync,&sync_listener,NULL);
+    globals_done=false;
+    while (running && !globals_done && now_ms()<deadline) pump(50);
   }
-  st("LAUNCHER_READY acquired");
-
-  ctrl_open();
-  max_brightness = read_int_file(BL_MAX);
-  saved_brightness = read_int_file(BACKLIGHT);
-  if (saved_brightness < 0) saved_brightness = max_brightness > 0 ? max_brightness / 2 : 128;
-  display_on = 1;
-  display_publish();
-
-  const char *fpsenv = getenv("NUXEL_TARGET_FPS");
-  if (fpsenv) { int v = atoi(fpsenv); if (v >= 1 && v <= 120) fps_target = v; }
-  const char *poo = getenv("NUXEL_POOL_SIZE");
-  int psize = poo ? atoi(poo) : POOL_SIZE_DEFAULT;
-  if (psize < 2) psize = POOL_SIZE_DEFAULT;
-  if (psize > 6) psize = 6;
-
-  last_change_ms = mono_ms();
-  int consec_fail = 0;
-
+  if (!scm || !dmabuf || !output) { fail("required Wayland v3 globals"); goto cleanup; }
   while (running) {
-    while (!display_on && running) {
-      struct pollfd cp = { .fd = ctrl_fd, .events = POLLIN, .revents = 0 };
-      int pr = ctrl_fd >= 0 ? poll(&cp, 1, 1000) : (usleep(1000000), 0);
-      if (ctrl_fd >= 0 && pr >= 0) ctrl_pump();
+    security_read();
+    if (black_needed && !commit.active) display_submit(NULL);
+    if (replace_pool && !black_needed && !front && !cap.frame && !commit.active) {
+      pool_destroy(); replace_pool=false;
     }
-    ctrl_pump();
-
-    int64_t t_start = mono_ns();
-
-    int cfd = -1; unsigned cstride = 0;
-    int rc = capture_frame(&cfd, &cstride);
-    if (rc == -1) { if (wl_lost) { st("WL_LOST_MAIN"); break; } running = 0; break; }
-    if (rc == -2) { consec_fail++; if (consec_fail >= 30) { st("CAPTURE_FAIL_STORM"); running = 0; break; } continue; }
-    consec_fail = 0;
-
-    if (!display_on) {
-      close(cfd);
-    } else {
-      force_present = 0;
-      last_change_ms = mono_ms();
-      int retire_fd = -1; int remained = 0;
-      if (present_to_decon(cfd, sc_w, sc_h, sc_format, &retire_fd, &remained) == 0) {
-        presented++;
-        int64_t ns = mono_ns();
-        if (last_present_ns > 0) {
-          long ms = (long)((ns - last_present_ns) / 1000000LL);
-          if (ms < 0) ms = 0;
-          if (ms >= 200) ms = 199;
-          present_hist[ms]++; present_hist_n++;
-        }
-        last_present_ns = ns;
-        /* Correct synchronization: wait for the DECON retire fence before we
-         * drop our userspace fd. The kernel holds its own dma_buf ref, but the
-         * retire fence proves display completion; not waiting lets the
-         * compositor-side EGLImage churn. */
-        if (retire_fd >= 0) {
-          struct pollfd rp = { .fd = retire_fd, .events = POLLIN, .revents = 0 };
-          poll(&rp, 1, RETIRE_FENCE_TIMEOUT_MS);
-          close(retire_fd);
-        }
-        close(cfd);  /* our fd; kernel keeps its own ref until retire */
-      } else {
-        failed++;
-        if (retire_fd >= 0) close(retire_fd);
-        close(cfd);
-      }
+    capture_step(); report();
+    int timeout=100;
+    int64_t now=now_ms();
+    if (display_on && secure && !cap.frame && !black_needed) {
+      int64_t wait=next_capture-now; if (wait<1) wait=1; if (wait<timeout) timeout=wait;
     }
-
-    if (wake_pending) {
-      if (presented > 0) {
-        int wb = saved_brightness;
-        backlight_write(wb);
-        bl_power_write(0);
-        wake_pending = 0;
-        display_publish();
-        st("DISPLAY_WAKE_COMMIT brightness=%d", wb);
-      }
-    }
-
-    static int64_t last_report = 0;
-    int64_t now = mono_ms();
-    if (now - last_report >= 1000) {
-      last_report = now;
-      st("FRAMES_OK total=%llu presented=%llu failed=%llu skipped=%llu fps=%d frame=%ux%u panel=%ux%u owner=nuxel-zc-present display=%s",
-        (unsigned long long)frames_captured, (unsigned long long)presented,
-        (unsigned long long)failed, (unsigned long long)present_skipped,
-        fps_target, sc_w, sc_h, PANEL_W, PANEL_H, display_on ? "on" : "off");
-      memset(present_hist, 0, sizeof present_hist);
-      present_hist_n = 0;
-      last_present_ns = 0;
-    }
-
-    int64_t used_ns = mono_ns() - t_start;
-    int64_t idle = mono_ms() - last_change_ms;
-    int pace = fps_target;
-    if (idle > 500) pace = fps_target > 30 ? 15 : 8;
-    if (idle > 2000) pace = fps_target > 30 ? 8 : 3;
-    if (idle > 6000) pace = 1;
-    if (wake_pending) pace = fps_target;
-    int64_t pace_ns = 1000000000LL / (pace > 0 ? pace : 1);
-    int64_t rest_ns = pace_ns - used_ns;
-    if (rest_ns > 0) {
-      struct pollfd wp = { .fd = wl_display_get_fd(dpy), .events = POLLIN, .revents = 0 };
-      int ms = (int)(rest_ns / 1000000L);
-      if (ms < 1) ms = 1;
-      if (wp.fd >= 0) poll(&wp, 1, ms);
-      else usleep((int)(rest_ns / 1000));
-    }
+    if (commit.active && commit.deadline-now<timeout) timeout=commit.deadline>now?commit.deadline-now:0;
+    pump(timeout);
   }
-
-  st("EXIT presented=%llu failed=%llu frames=%llu wl_lost=%d", (unsigned long long)presented,
-    (unsigned long long)failed, (unsigned long long)frames_captured, wl_lost);
-  close(fbfd);
-  owner_lock_release();
-  wl_display_disconnect(dpy);
-  return wl_lost ? 5 : 0;
+cleanup:
+  darken();
+  /* Closing our descriptors cannot free memory still held by DECON/GPU.
+   * Never overwrite or recycle quarantined storage on an error path. */
+  close_fd(&commit.retire); close_fd(&commit.release);
+  if (dpy) {
+    pool_destroy(); wl_display_disconnect(dpy);
+  }
+  close_fd(&fb); close_fd(&control); close_fd(&signals);
+  nuxel_display_release(&owner); last_report=0; report();
+  return fatal?5:0;
 }
