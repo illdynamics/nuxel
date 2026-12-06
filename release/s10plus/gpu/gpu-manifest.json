@@ -79,7 +79,7 @@
       "native_sources": [
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.c",
-          "sha256": "558b4e53e84b83847c635335332cde861d9c40e8bb26fc84d6786bc4ad9b33e4"
+          "sha256": "2fbedf6f9365559c4256c9a07b235dd365e2d50e58b05588e90a6ddb96a5557e"
         },
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.h",
