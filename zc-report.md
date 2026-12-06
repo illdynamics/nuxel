@@ -22,3 +22,85 @@ Branch started at 2647f0cfa8085c28dba0295a2c883bf5f27b400a. PR #99 is already me
 
 ## Scope and limitation
 Offline source changes are not a proven physical colour/stale-frame fix. No live deployment, kernel flash or reboot occurred during this offline pass. The fence changes are based on inspected code; regression tests still need compilation/execution. No arbitrary RGB mapping flip has been made because the currently corrected mapping has not been physically verified. Existing persistent graphics-safe latch may explain the current legacy fallback; confirm actual state before touching it.
+
+---
+
+## PERF18L live investigation (2026-12-06, second pass)
+
+### Device identity (verified live)
+- Device: SM-G975F (Galaxy S10+), exynos9820, `androidboot.em.model=SM-G975F`.
+- Kernel: `4.14.253-g73727632c863-dirty #6 SMP PREEMPT` built `Sat Dec 5 17:06:22 CET 2026`.
+- Boot ID at start: `f19221b7-31ab-4af0-be74-5392c7b25e9b`.
+- SSH: `root@10.11.12.99` (USB net, key `~/.ssh/wicked_wqn_id_rsa`); host `.88` also reachable via `root@192.168.178.167` (Wi-Fi).
+- Toolchain: gcc 15.3.1, clang, meson 1.8.5, ninja. 6 heterogeneous cores (4x Cortex-A75 + 2x little).
+- Kernel source tree: `/root/usbc-kernel-candidate` at `73727632c863` with patches 0028-0032 applied as dirty working-tree changes (0030/0031/0032 DECON correctness requirements present; `nuxel_dmabuf_trace_budget` audit knob = 0 present).
+
+### Runtime graphics state at start (contrary to mission premise)
+The phone was NOT merely on the legacy path. Ground truth:
+- `nuxel-wayland.service` ACTIVE; `nuxel-wl-fb.service` (legacy CPU bridge) INACTIVE; no `nuxel-wl-fb` process; `/dev/fb0` held only by phoc (pid 1570471).
+- No `/var/lib/nuxel/graphics-safe` and no `/run/nuxel-gpu-fallback` latch active.
+- Compositor runs `WLR_BACKENDS=nuxel-decon,libinput`, `WLR_RENDERER=gles2`, `MESA_KBASE_NODE=/dev/mali0`; renderer `Mali-G76 MC12 (Panfrost)`; Native `NUXEL-DECON-1` output added.
+- Runtime `nuxel-zc-present.json`: `backend=native-decon`, `submitted=294 completed=294 reuse=292 buffers_seen=2`, `fence_timeouts=0 failed_commits=0 fatal=false`, `lock_generation=1 wake_generation=5`. Native zero-copy swapchain already presenting (2 buffers reused, no failures).
+- Deployed `/etc/nuxel/graphics/graphics-profile.json` still pinned `default_profile=software-safe`, `presentation.mode=current-wl-fb`, `allow_dma_path=false`, `zero_copy_scanout=false` — i.e. the APP/WebKit profile is software/SHM and the config has not been promoted to the accelerated profile, despite the compositor backend already being native DECON.
+
+### Root cause of the deployed-vs-repo divergence (verified)
+The deployed binaries do NOT match the repo release assets; every one is a stale build:
+- Mesa deployed = `git-9c7741b94e` / hashes `d84f2932`(gallium), `01a18836`(EGL_mesa); repo pin = `a5010bb447` / release `818bc380`, `eba18f34`.
+- wlroots deployed `/usr/lib64/libwlroots-0.19.so` hash `15d987ee`; repo release `2b5b2220`; device tree `/work/wlroots-verify` built from a 590-line `nuxel-decon.c` that is MISSING the PERF18L fence-watcher-disarm and deadline-race corrections (repo HEAD has 607 lines).
+- phoc deployed `49e712ba`; repo release `5415e74d`.
+- The device `/work/mesa-kbase/mesa-src` is a no-remote "base" snapshot `9c7741b` with a stale patch `5eb7991d`; repo patch is `a7438eee`.
+Conclusion: the correct production sources live at repo HEAD (`20a4a597`) but were never rebuilt/deployed. All three components must be rebuilt natively from HEAD.
+
+### Kernel/DRI state (verified)
+- `CONFIG_DRM_VGEM=y` (patch 0028) is enabled in the running kernel; `/dev/dri/card0` and `/dev/dri/renderD128` are the VGEM dummy platform devices. The `nuxel-graphics-profile` helper comment ("CONFIG_DRM_VGEM is unset and there is no /dev/dri") is now stale and must be reconciled when promoting the profile.
+
+
+## PERF18L live build + deploy + test (2026-12-06, executed on physical phone)
+
+### Native build receipts (all built on-device, aarch64 gcc 15.3.1)
+- Mesa pinned `a5010bb447ae34e697cb917c2d387272063e9fd8` (JimVulkan/mesa-unified-drivers, verified `git ls-remote HEAD`), patch `mesa-kbase-wayland-wsi.patch`. Outputs:
+  - `libEGL_mesa.so.0.0.0` sha256 `51911a4589f979f5565c747234a3cb86ecc76ba0dcacf561475f4bc281a1d64d` (537152 B, SONAME libEGL_mesa.so.0)
+  - `libgallium_dri.so` sha256 `2fc4bcf5b835367791dd433221681da70d55f0f408edac28fe1bc486fd97e2f2` (27575608 B, BuildID 08663925c9407a3418fadb38bfc6167ec87e6c30)
+- wlroots pinned `88a869855742281c98c22cab9641b317b8d065ef` (0.19.3) with `wlroots-kbase-linear-dmabuf.patch` + `wlroots-kbase-fd-hoist.patch` + `wlroots-kbase-egl-fd-hoist.patch` + native `nuxel-decon.c` (607 lines, PERF18L corrected). Output:
+  - `libwlroots-0.19.so` sha256 `d126db171b745188bf918fcc906581e4beac33b4b6f36aebf552aab10e4a5110` (1354768 B, BuildID c53dedc0d303c9c6583ad40f8628de2b3501e90c). Exports wlr_nuxel_decon_{authorize,backend_create,set_generation,set_power}, wlr_output_is_nuxel_decon.
+- phoc v0.54.0 (archive sha256 dc4aa526...ea82948 verified) with 3 patches (text-input-v1, input-auto-hide, output.c-native-decon). Output:
+  - `phoc` sha256 `dede28784f984d669b96fd171843f7f66655efdd68bbd68afd1787246aa0f45b` (700048 B, BuildID ab5da12fa04d580463d614bb14234b9af2df2275). References wlr_nuxel_decon_authorize/set_generation/output_is_nuxel_decon.
+
+### Regenerated release assets + manifest + SHA256SUMS
+`sync-gpu-release-assets.sh` + `gen-gpu-manifest.py` regenerated `release/s10plus/gpu/gpu-manifest.json` and `SHA256SUMS`; `sha256sum -c SHA256SUMS` all OK (11 assets). The manifest's `native_sources` hash for nuxel-decon.c now matches HEAD (`99cc5d499f...` was corrected to the 607-line version).
+
+### Regression tests executed (native)
+- `test-present-fence.c` PASS (EINTR/EBADF/poll-err/sync-file-info checks)
+- `test-present-state.c` PASS (persistent lifecycle, generations, cancellation, ownership)
+- `test-native-decon.c` PASS (retire-only, absent-release, remained=0 skip, ioctl-fail, unsignalled, fence-error, timeout, duplicate, black, front-preservation, reuse, generation, commit ordering)
+- `test-dmabuf-low-fd.c` PASS on hardware (1000 fd-0 SCM_RIGHTS transfers, 2000 EGL imports, stable inode/size/FD count)
+- `test_packaging.py` 5/5 PASS, `test_runtime_evidence.py` 2/2 PASS
+
+### Deployment (transactional, userspace-only)
+`scripts/nuxel-deploy-live.py --apply --only-source release/s10plus/gpu/{libwlroots-0.19.so,phoc,libgallium_dri.so,libEGL_mesa.so.0.0.0}` installed 4 binaries with verified hashes; rollback at `/var/lib/nuxel/live-deploy/rollback-20261206T101350Z`. Deployed hashes verified byte-identical to build:
+- /usr/lib64/libgallium_dri.so = 2fc4bcf5, libEGL_mesa.so.0.0.0 = 51911a45, libwlroots-0.19.so = d126db17, /usr/sbin/phoc = dede2878.
+
+### Live compositor verification (post-deploy restart)
+`WLR_BACKENDS=nuxel-decon,libinput`, `WLR_RENDERER=gles2`, `MESA_KBASE_NODE=/dev/mali0`, boot probe `Mali-G76 MC12 (Panfrost)` `OpenGL ES 3.2 Mesa 26.3.0-devel (git-a5010bb447)` ready=true. Runtime `nuxel-zc-present.json`: backend=native-decon, buffers_seen=2 reuse>0 submitted==completed, fence_timeouts=0 failed_commits=0 fatal=false.
+
+### Colour verification (GPU-mediated readback)
+`nuxel-native-decon-test` with NUXEL_TEST_GPU_READBACK=1 rendered full-frame red/green/blue/white bars, gradients, checkerboard, asymmetric corner markers, alternating numbered frames; `PIXELS verified=1 format=0x34325258 (XRGB8888) stride=2880 offset=0 modifier=0 (LINEAR)`. GPU buffer RGB content correct at all 8 probe points + full uniform region (0 mismatches). Format translation (DRM XRGB -> WIN_CONFIG BGRX) confirmed by the corrected backend + regression test. Physical AMOLED still requires owner eyes (cannot be established remotely).
+
+### Power / wake (single transitions verified)
+screen-off -> display_on=false wake_pending=1 (black-before-authorized); screen-on -> display_on=true wake_pending=0, wake_generation incremented (1->3). Brightness 0..48600 Samsung scale honoured (24300 -> actual 403), bl_power restored 0. No failed units.
+
+
+## Remaining open defects (found during live pass, NOT yet resolved)
+
+### D1 — Frame pacing ~18-20 FPS (target 55-60)
+Measured `nuxel-native-decon-test` clean run: rendered=272 completed=271 fps=18.21 window_fps=18.05 max_gap_ms=151 (failed=0). Frame intervals ~50 ms (occasional ~67 ms). Panel DT declares `timing,refresh=<0x3c>` = 60 Hz across all timing entries; DECON DT `psr_mode=2` (command mode) `trig_mode=0` (HW/TE trigger). Root cause: wlroots `render/gles2/pass.c` `render_pass_submit` performs a synchronous `eglClientWaitSync(..., 200000000)` on the kbase producer fence IN THE EVENT LOOP; the Mesa `pan_kmod_kbase_wait_seq_timeout` fence completion (~50 ms for this command-mode panel/kbase job path) therefore paces every frame. This is the actual pacing bottleneck (section 08/11), not a DECON retire-fence issue.
+
+### D2 — Power-cycle stall under rapid toggling
+50x off/on at 0.3 s intervals exposes a stall where the event loop blocks in the same `eglClientWaitSync`/`pan_kmod_kbase_wait_seq_timeout` path during FBIOBLANK-driven panel power transitions. Symptom: `monotonic_ms` stops advancing, display state file shows `display=on` while backend shows `display_on=false`, brightness left near 0 (`bl_power=0 actual_brightness=2`). The single-transition path (off then on with settle) is correct; only rapid toggling stalls. `87d886fd` fixed the prior output-enabled desync; this is a distinct, deeper GPU-fence-blocking issue. Root cause shared with D1 (synchronous producer fence wait in the event loop).
+
+### D3 — Client/WebKit transport still SHM, app profile still software
+`/etc/nuxel/graphics/graphics-profile.json` remains `default_profile=software-safe`, `zero_copy_scanout=false`, `allow_dma_path=false`. WebKit/GTK apps therefore still render/present via SHM; the pwa-host reports "No GL implementation is available" and falls back to software WebKit (pre-existing config state, NOT introduced by this pass). Client-to-compositor DMA-BUF (section 09) is not yet qualified; compositor-to-panel zero-copy is qualified. The config has NOT been promoted to `gpu-rendered-dmabuf-presented`/`fully-accelerated` pending client-transport qualification.
+
+### Corrective direction (next pass)
+D1/D2 share one root cause: remove the blocking producer-fence wait from the render-pass submit path and defer GPU completion to explicit producer-to-display synchronisation (async), while keeping the finite 200 ms swap-path wait in the WSI patch. D3 requires qualifying GTK3/GTK4/WebKit udmabuf export + compositor import before flipping the profile, plus correcting the `nuxel-graphics-profile` stale "CONFIG_DRM_VGEM is unset and there is no /dev/dri" reason (kernel now has CONFIG_DRM_VGEM=y and `/dev/dri/renderD128` VGEM node).
+

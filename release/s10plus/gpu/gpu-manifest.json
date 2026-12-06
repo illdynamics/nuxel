@@ -16,7 +16,7 @@
       ],
       "patch": {
         "path": "tools/s10plus/a67/mesa-kbase-wayland-wsi.patch",
-        "sha256": "89b89f2b88104ee4b57e078d632f645873a9c5e8a4ce9360bcdffcd04402bc83"
+        "sha256": "a7438eee8c63165f541f4f584b6da4b71440bf0dfe06c3cb5f8b7705182896b7"
       },
       "repo": "https://github.com/JimVulkan/mesa-unified-drivers.git",
       "version": "26.3.0-devel (git-a5010bb447)"
@@ -52,6 +52,16 @@
       "note": "Recorded from the live Fedora 43 aarch64 builder; byte-identical rebuilds require the same toolchain."
     },
     "wlroots": {
+      "additional_patches": [
+        {
+          "path": "tools/s10plus/a67/wlroots-kbase-fd-hoist.patch",
+          "sha256": "1aa2845ed8692179c3d9c810331ae81e7213ceebbad199021673827e5a60411b"
+        },
+        {
+          "path": "tools/s10plus/a67/wlroots-kbase-egl-fd-hoist.patch",
+          "sha256": "be1d71e890e3592a29ed4eab2008be840150341cd397535cb78af410fab7ae0a"
+        }
+      ],
       "commit": "88a869855742281c98c22cab9641b317b8d065ef",
       "configure": [
         "renderers=gles2",
@@ -61,7 +71,7 @@
       "native_sources": [
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.c",
-          "sha256": "99cc5d499f0c47fd6ef34b3ed669c8500fab8b9d283e8f5614651eafbc0d9946"
+          "sha256": "bc8d1d15e876a04ef03fe2a99249255d40e7f4cf71dafb9c603896b3b9ef2ed3"
         },
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.h",
@@ -91,44 +101,44 @@
   "files": [
     {
       "arch": "aarch64",
-      "build_id": "d1a3a0a58aa0b86246526a32d4f54184979e16ab",
+      "build_id": "f1bec7d63e3c07a033197ba3aae60a1fc4d123c1",
       "install": "/usr/lib64/libEGL_mesa.so.0.0.0",
       "kind": "elf-shared-library",
       "mode": "0644",
       "required": true,
-      "sha256": "eba18f340e519bbd04765c0744bb7f554df99ca328f3dd7921698600d3477b0f",
+      "sha256": "51911a4589f979f5565c747234a3cb86ecc76ba0dcacf561475f4bc281a1d64d",
       "soname": "libEGL_mesa.so.0",
       "source": "libEGL_mesa.so.0.0.0"
     },
     {
       "arch": "aarch64",
-      "build_id": "0924f8d37dab71b26cdc0b295794b8d24e1ac086",
+      "build_id": "08663925c9407a3418fadb38bfc6167ec87e6c30",
       "install": "/usr/lib64/libgallium_dri.so",
       "kind": "elf-shared-library",
       "mode": "0755",
       "required": true,
-      "sha256": "818bc380242006c158455241099b3b5185dfc70630f6f4c9cda5602a9196b800",
+      "sha256": "2fc4bcf5b835367791dd433221681da70d55f0f408edac28fe1bc486fd97e2f2",
       "source": "libgallium_dri.so"
     },
     {
       "arch": "aarch64",
-      "build_id": "a81c28b71cbfbb0e257b8371112afc4e0b593562",
+      "build_id": "c53dedc0d303c9c6583ad40f8628de2b3501e90c",
       "install": "/usr/lib64/libwlroots-0.19.so",
       "kind": "elf-shared-library",
       "mode": "0644",
       "required": true,
-      "sha256": "2b5b222044c298d4f5bed055512123a88cf60974d4207ae0053227e18322b725",
+      "sha256": "d126db171b745188bf918fcc906581e4beac33b4b6f36aebf552aab10e4a5110",
       "soname": "libwlroots-0.19.so",
       "source": "libwlroots-0.19.so"
     },
     {
       "arch": "aarch64",
-      "build_id": "107eb7c462379641e7afd41e2d43388561d4f1d8",
+      "build_id": "ab5da12fa04d580463d614bb14234b9af2df2275",
       "install": "/usr/sbin/phoc",
       "kind": "elf-executable",
       "mode": "0755",
       "required": true,
-      "sha256": "5415e74d72889a22f3823e2290013b8b016709180901a05333b361cfe92159db",
+      "sha256": "dede28784f984d669b96fd171843f7f66655efdd68bbd68afd1787246aa0f45b",
       "source": "phoc"
     },
     {
