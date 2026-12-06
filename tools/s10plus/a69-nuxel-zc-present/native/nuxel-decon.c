@@ -73,6 +73,12 @@ struct decon_backend {
     uint64_t generation, pending_generation, wake, pending_wake;
     uint64_t submitted, completed, buffers_seen, reuse, timeouts, failures;
     uint64_t acquire_fences, synchronous_producers;
+    /* Bounded rolling presentation pacing (section 14). Timestamps of the last
+     * N completed presentations, plus the most recent inter-frame gap, so the
+     * stats emitter can report real cadence rather than only counters. */
+    int64_t present_ts[256];
+    unsigned present_head, present_count;
+    int64_t last_present_ms, max_gap_ms;
     unsigned skipped;
     bool recover_needed;
     bool active, black_pending, black_needed, powered, panel_on, wake_pending, failed, started;
@@ -170,6 +176,48 @@ void wlr_nuxel_decon_buffer_ready(struct wlr_buffer *buffer, int fd) {
 static int64_t monotonic_ms(void) {
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
     return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+/* Record one completed presentation timestamp and maintain the rolling gap. */
+static void pace_record(struct decon_backend *b, int64_t now_ms) {
+    if (b->last_present_ms > 0 && now_ms >= b->last_present_ms) {
+        int64_t gap = now_ms - b->last_present_ms;
+        if (gap > b->max_gap_ms) b->max_gap_ms = gap;
+    }
+    b->last_present_ms = now_ms;
+    b->present_ts[b->present_head] = now_ms;
+    b->present_head = (b->present_head + 1) % 256;
+    if (b->present_count < 256) b->present_count++;
+}
+
+static int cmp_i64(const void *a, const void *b) {
+    int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
+    return (x > y) - (x < y);
+}
+
+/* Compute rolling cadence over the active ring window (now_ms .. now_ms-win).
+ * Returns frame-time p50/p95/p99 in milliseconds via the out params and the
+ * number of completed presentations inside the window. Idle gaps are excluded
+ * by only counting intra-window adjacent pairs (no fake idle frames). */
+static unsigned pace_measure(struct decon_backend *b, int64_t now_ms,
+        unsigned win_ms, int64_t *p50_ms, int64_t *p95_ms, int64_t *p99_ms) {
+    int64_t gaps[256];
+    unsigned n = 0;
+    int64_t prev = -1;
+    /* Iterate the ring in chronological order. */
+    for (unsigned i = 0; i < b->present_count; i++) {
+        unsigned idx = (b->present_head + 256u - b->present_count + i) % 256;
+        int64_t ts = b->present_ts[idx];
+        if (ts < now_ms - (int64_t)win_ms) continue;
+        if (prev >= 0) gaps[n++] = ts - prev;
+        prev = ts;
+    }
+    if (n == 0) { *p50_ms = *p95_ms = *p99_ms = 0; return 0; }
+    qsort(gaps, n, sizeof(gaps[0]), cmp_i64);
+    *p50_ms = gaps[n/2];
+    *p95_ms = gaps[(unsigned)(n * 0.95)];
+    *p99_ms = gaps[(unsigned)(n * 0.99)];
+    return n;
 }
 /* The initramfs player predates the shared flock and keeps issuing
  * PAN_DISPLAY until anim-stop exists. The legacy bridge used to perform this
@@ -301,15 +349,27 @@ static int stats(void *data) {
     struct decon_backend *b = data;
     FILE *f = fopen("/run/nuxel-zc-present.json.tmp", "we");
     if (f) {
+        int64_t now_ms = monotonic_ms();
+        /* Actual presentation cadence over the active window. Rolling 1s and
+         * 5s completed-presentation FPS plus frame-time p50/p95/p99 in
+         * milliseconds, and the largest inter-frame gap since the last reset
+         * (never fabricate idle frames to inflate the count). */
+        int64_t p50_5, p95_5, p99_5;
+        unsigned n1 = pace_measure(b, now_ms, 1000, &p50_5, &p95_5, &p99_5);
+        unsigned n5 = pace_measure(b, now_ms, 5000, &p50_5, &p95_5, &p99_5);
         fprintf(f, "{\"pid\":%d,\"backend\":\"native-decon\",\"monotonic_ms\":%"PRId64
             ",\"buffers_seen\":%"PRIu64",\"reuse\":%"PRIu64",\"submitted\":%"PRIu64
             ",\"completed\":%"PRIu64",\"display_owned\":%d,\"fence_timeouts\":%"PRIu64
             ",\"failed_commits\":%"PRIu64",\"lock_generation\":%"PRIu64",\"wake_generation\":%"PRIu64
             ",\"acquire_fences\":%"PRIu64",\"synchronous_producers\":%"PRIu64
+            ",\"fps_1s\":%u,\"fps_5s\":%u,\"ft_ms_p50_5s\":%"PRId64",\"ft_ms_p95_5s\":%"PRId64",\"ft_ms_p99_5s\":%"PRId64
+            ",\"max_gap_ms\":%"PRId64
             ",\"display_on\":%s,\"secure_authorized\":%s,\"wake_pending\":%s,\"fatal\":%s}\n",
-            getpid(), monotonic_ms(), b->buffers_seen, b->reuse, b->submitted, b->completed,
+            getpid(), now_ms, b->buffers_seen, b->reuse, b->submitted, b->completed,
             !!b->front + !!b->pending, b->timeouts, b->failures, b->generation, b->wake,
             b->acquire_fences, b->synchronous_producers,
+            n1, n5 / 5, p50_5, p95_5, p99_5,
+            b->max_gap_ms,
             b->powered?"true":"false", b->generation && !b->failed?"true":"false",
             b->wake_pending?"true":"false", b->failed?"true":"false");
         fclose(f); rename("/run/nuxel-zc-present.json.tmp", "/run/nuxel-zc-present.json");
@@ -586,6 +646,7 @@ static int check_fences(int fd, uint32_t mask, void *data) {
     } else {
         b->completed++;
         struct timespec when; clock_gettime(CLOCK_MONOTONIC, &when);
+        pace_record(b, (int64_t)when.tv_sec * 1000 + when.tv_nsec / 1000000);
         struct wlr_output_event_present event = { .commit_seq=b->commit_seq,
             .presented=true, .when=when, .seq=b->completed, .refresh=16666667,
             .flags=WLR_OUTPUT_PRESENT_HW_COMPLETION };

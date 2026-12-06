@@ -479,7 +479,28 @@ int main(void){
       wl_list_remove(&pc.link);wl_list_remove(&pp.link);
       output_destroy(&b.output);wlr_buffer_drop(a);wlr_buffer_drop(c); }
 
+    /* Pacing instrumentation: a steady 60 Hz stream must yield ~60 FPS with
+     * ~16-17 ms frame times and no fabricated frames during idle gaps. */
+    { struct decon_backend b; setup(&b,loop); reset();
+      int64_t base=1000000, p50=0, p95=0, p99=0;
+      /* 60 Hz for one second: adjacent inter-frame gaps of ~17 ms. */
+      for(int i=0;i<60;i++) pace_record(&b, base + i*17);
+      unsigned n1=pace_measure(&b, base+60*17, 1000, &p50,&p95,&p99);
+      assert(n1>=56 && n1<=59);      /* ~59 adjacent gaps in the window */
+      assert(p50>=16 && p50<=18);    /* ~17 ms */
+      assert(p95>=16 && p95<=18);
+      assert(p99>=16 && p99<=18);
+      assert(b.max_gap_ms==17);
+      /* Idle gap is a real gap, not a dropped frame count. */
+      pace_record(&b, base+59*17+10000);
+      assert(b.max_gap_ms==10000);
+      /* A window containing only the idle-trailing single frame has no
+       * intra-window gap pair -> 0 measured frames, never a fake gap. */
+      assert(pace_measure(&b, base+59*17+10001, 5000, &p50,&p95,&p99)==0);
+      output_destroy(&b.output);
+    }
+
     wl_event_loop_destroy(loop);
     puts("native backend: retire-only, absent-release, remained=0, ioctl-fail, unsignalled, "
-         "fence-error, timeout, duplicate, black, front-preservation, reuse, generation, commit ordering PASS");
+         "fence-error, timeout, duplicate, black, front-preservation, reuse, generation, commit ordering, pacing PASS");
 }
