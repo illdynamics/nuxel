@@ -144,6 +144,7 @@ def main():
                         "tools/s10plus/a76/phoc-text-input-v1.patch",
                         "tools/s10plus/a77/phoc-input-auto-hide.patch",
                         "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-native-decon.diff",
+                        "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-producer.diff",
                     )
                 ],
                 "configure": ["embed-wlroots=disabled", "xwayland=disabled"],
@@ -170,6 +171,7 @@ def main():
                     for path in (
                         "tools/s10plus/a67/wlroots-kbase-fd-hoist.patch",
                         "tools/s10plus/a67/wlroots-kbase-egl-fd-hoist.patch",
+                        "tools/s10plus/a67/wlroots-kbase-native-producer.patch",
                     )
                 ],
                 "native_sources": [

@@ -31,6 +31,17 @@ static unsigned commits;
 static unsigned test_stride=2944;
 static uint32_t test_format;
 static int signal_fd=-1;
+static int expected_acquire_fd=-1;
+static unsigned acquire_closes;
+static int tracked_acquire_fd=-1;
+static int producer_test_status=1;
+static int test_close(int fd) {
+    if(fd==tracked_acquire_fd && fd>=0) {
+        acquire_closes++;
+        tracked_acquire_fd=-1; /* later opens may reuse this integer */
+    }
+    return close(fd);
+}
 
 static int test_ioctl(int fd, unsigned long request, ...);
 static int test_open(const char *path,int flags,...){(void)path;(void)flags;return open("/dev/null",O_WRONLY|O_CLOEXEC);}
@@ -38,10 +49,12 @@ static FILE *test_fopen(const char *path,const char *mode){(void)path;(void)mode
 #define open test_open
 #define fopen test_fopen
 #define ioctl test_ioctl
+#define close test_close
 #include "../../tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.c"
 #undef open
 #undef fopen
 #undef ioctl
+#undef close
 
 /* Running DPU20 helper.c translates ioctl byte names into register word
  * names. Model that boundary rather than equating UAPI enum with fourcc. */
@@ -61,10 +74,15 @@ static int test_ioctl(int fd,unsigned long request,...){
         mock_panel_on=mode==FB_BLANK_UNBLANK;return 0;
     }
     va_list ap;va_start(ap,request);void *arg=va_arg(ap,void*);va_end(ap);
-    if(request==SYNC_IOC_FILE_INFO){((struct sync_file_info*)arg)->status=fence_status;return 0;}
+    if(request==SYNC_IOC_FILE_INFO){
+        ((struct sync_file_info*)arg)->status=fd==expected_acquire_fd?producer_test_status:fence_status;
+        return 0;
+    }
     assert(request==S3CFB_WIN_CONFIG);
     assert(mock_panel_on); /* OFF accepts no real display transaction. */
     struct decon_win_config_data *wd=arg;commits++;
+    assert(wd->config[0].acq_fence==expected_acquire_fd);
+    if(expected_acquire_fd>=0) assert(fcntl(expected_acquire_fd,F_GETFD)>=0);
     if(inject_failure){errno=inject_failure;return -1;}
     assert(wd->config[0].dst.w==1440);
     if(wd->config[0].state==DECON_WIN_STATE_BUFFER){
@@ -116,7 +134,7 @@ static struct wlr_buffer *buffer_new(void){
     wlr_buffer_init(buffer,&buffer_impl,720,1520);return buffer;
 }
 static void setup(struct decon_backend *b,struct wl_event_loop *loop){
-    *b=(struct decon_backend){.loop=loop,.control=-1,.fb=-1,.owner=-1,.retire=-1,.release=-1,
+    *b=(struct decon_backend){.loop=loop,.control=-1,.fb=-1,.owner=-1,.retire=-1,.release=-1,.producer=-1,
         .powered=true,.panel_on=true,.wake_pending=true,.generation=1,.wake=1};
     wl_list_init(&b->tracked);wlr_backend_init(&b->base,&backend_impl);
     b->base.buffer_caps=WLR_BUFFER_CAP_DMABUF;
@@ -143,6 +161,10 @@ static void reset(void){
     if(mock_rel_fd>=0){close(mock_rel_fd);mock_rel_fd=-1;}
     commits=0;fence_status=1;inject_failure=0;mock_remained_frames=1;provide_release=1;signal_immediately=0;
     mock_panel_on=1;test_stride=2944;test_format=DRM_FORMAT_XRGB8888;
+    expected_acquire_fd=-1;
+    acquire_closes=0;
+    tracked_acquire_fd=-1;
+    producer_test_status=1;
 }
 static void requested_state(struct wl_listener *listener,void *data){
     (void)listener;
@@ -157,6 +179,52 @@ static unsigned fd_count(void){
 }
 int main(void){
     struct wl_event_loop *loop=wl_event_loop_create();
+
+    /* Prepared output work cannot be committed before the producer supplies
+     * a fence. WIN_CONFIG borrows the fd; userspace closes it exactly once
+     * after the ioctl, including a confirmed nonqueued rejection. */
+    for(int skipped=0;skipped<2;skipped++) {
+      struct decon_backend b;setup(&b,loop);reset();
+      struct wlr_buffer *a=buffer_new();
+      assert(wlr_nuxel_decon_prepare_buffer(&b.output,a));
+      assert(!commit_buffer(&b,a,1) && commits==0);
+      int producer=eventfd(0,EFD_CLOEXEC|EFD_NONBLOCK);
+      assert(producer>=0);expected_acquire_fd=producer;
+      tracked_acquire_fd=producer;
+      wlr_nuxel_decon_buffer_ready(a,producer);
+      mock_remained_frames=skipped?0:1;
+      assert(commit_buffer(&b,a,1)==!skipped);
+      assert(acquire_closes==(unsigned)skipped && producer_get(a)->fd==-1);
+      if(!skipped) assert(b.producer==producer && fcntl(producer,F_GETFD)>=0);
+      assert(!wlr_nuxel_decon_buffer_prepared(a));
+      if(!skipped) {
+        assert(b.acquire_fences==1 && b.synchronous_producers==0);
+        assert(b.pending==a && a->n_locks==1 && !b.completed);
+        uint64_t one=1;assert(write(producer,&one,sizeof one)==sizeof one);
+        finish_fence(&b);assert(b.front==a && b.completed==1);
+        assert(acquire_closes==1 && b.producer==-1);
+      } else assert(!b.pending && a->n_locks==0 && !b.acquire_fences);
+      expected_acquire_fd=-1;
+      output_destroy(&b.output);wlr_buffer_drop(a);
+    }
+
+    /* Vendor retire fences also signal on a producer error/skip. Never report
+     * those as displayed or release the old front based on retire alone. */
+    for(int status=-1;status<=0;status++) {
+      struct decon_backend b;setup(&b,loop);reset();
+      struct wlr_buffer *a=buffer_new(),*c=buffer_new();
+      assert(commit_buffer(&b,a,1));finish_fence(&b);
+      assert(wlr_nuxel_decon_prepare_buffer(&b.output,c));
+      int producer=eventfd(0,EFD_CLOEXEC|EFD_NONBLOCK);
+      assert(producer>=0);expected_acquire_fd=tracked_acquire_fd=producer;
+      wlr_nuxel_decon_buffer_ready(c,producer);
+      assert(commit_buffer(&b,c,1));producer_test_status=status;
+      finish_fence(&b);
+      assert(b.failed && b.completed==1 && b.front==a && b.pending==c);
+      assert(a->n_locks==1 && c->n_locks==1 && acquire_closes==1);
+      expected_acquire_fd=-1;
+      output_destroy(&b.output);wlr_buffer_drop(a);wlr_buffer_drop(c);
+    }
 
     /* Case 1: retire-only success, no release fence, actual queued update */
     { struct decon_backend b; setup(&b,loop); reset(); provide_release=0;

@@ -294,6 +294,7 @@ gcc $CFLAGS_COMMON -o "$B/nuxel-foreign-toplevel" /nuxel/tools/s10plus/a59/nuxel
 if pkg-config --exists egl glesv2 wayland-client wayland-egl; then
   gcc $CFLAGS_COMMON -o "$B/nuxel-wayland-egl-probe" \
       /nuxel/tools/s10plus/a67/nuxel-wayland-egl-probe.c \
+      "$B/xdg-shell-protocol.c" \
       $(pkg-config --cflags --libs egl glesv2 wayland-client wayland-egl) || true
 fi
 if ! gcc $CFLAGS_COMMON -o "$B/nuxel-kbase-egl-probe" \

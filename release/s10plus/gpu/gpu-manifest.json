@@ -41,6 +41,10 @@
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-native-decon.diff",
           "sha256": "08d9fe36aafb51a33bc19e778ff9ec65864ddd822c714d07b2e3bc97a515b8b4"
+        },
+        {
+          "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-producer.diff",
+          "sha256": "d311c3f5edae76a2961fd1aa9caf9cadd9f5fa7a0256cf55bed7ebabd5aed3b8"
         }
       ],
       "version": "0.54.0"
@@ -60,6 +64,10 @@
         {
           "path": "tools/s10plus/a67/wlroots-kbase-egl-fd-hoist.patch",
           "sha256": "be1d71e890e3592a29ed4eab2008be840150341cd397535cb78af410fab7ae0a"
+        },
+        {
+          "path": "tools/s10plus/a67/wlroots-kbase-native-producer.patch",
+          "sha256": "3dc45e83c96eb79f814656ae2494eac38ae945b84bbd1662052fc3f14bda4c93"
         }
       ],
       "commit": "88a869855742281c98c22cab9641b317b8d065ef",
@@ -71,11 +79,11 @@
       "native_sources": [
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.c",
-          "sha256": "bc4a44ddb14af497f7261cc358e68aad6e92e92d608a62c9487ef1aa874b5839"
+          "sha256": "fa404d3e61924b67eec07e46f78bb31149617c5074d9565179dbe68ed543779f"
         },
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.h",
-          "sha256": "ae97b1d0ce9888349d359844999130c0274cd9631114de58cde5c3ff285f57c0"
+          "sha256": "a981c9b313a64d0772e58ac277ee32cc50226c09371b26f4e28497d6d3528f65"
         },
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/decon-uapi.h",
@@ -122,23 +130,23 @@
     },
     {
       "arch": "aarch64",
-      "build_id": "e80169c9a8b6f11a4e3386340d68e30e292e1622",
+      "build_id": "33b40360f57260e39ff36c6d735afc1439a3a1bb",
       "install": "/usr/lib64/libwlroots-0.19.so",
       "kind": "elf-shared-library",
       "mode": "0644",
       "required": true,
-      "sha256": "8e77e2bd67f66249965510cc7705918a0d58e2866ae7712b62e9693aa03203be",
+      "sha256": "463ea401169dd7b56fdad664f1476683bbc88928885f896d202126eb1eb0e802",
       "soname": "libwlroots-0.19.so",
       "source": "libwlroots-0.19.so"
     },
     {
       "arch": "aarch64",
-      "build_id": "ab5da12fa04d580463d614bb14234b9af2df2275",
+      "build_id": "677f95412ef40791899b9e6a554d93d684029ed3",
       "install": "/usr/sbin/phoc",
       "kind": "elf-executable",
       "mode": "0755",
       "required": true,
-      "sha256": "dede28784f984d669b96fd171843f7f66655efdd68bbd68afd1787246aa0f45b",
+      "sha256": "ebf06fa78975791ce7a675f1d85daf7270b8b9786dfb68f0ce2b768e939da93f",
       "source": "phoc"
     },
     {

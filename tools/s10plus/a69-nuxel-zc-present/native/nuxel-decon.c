@@ -27,6 +27,7 @@
 #include <wlr/render/dmabuf.h>
 #include <wlr/render/drm_format_set.h>
 #include <wlr/util/log.h>
+#include <wlr/util/addon.h>
 #include "types/wlr_output.h"
 #include "nuxel/decon-uapi.h"
 #include "nuxel/present-fence.h"
@@ -67,10 +68,11 @@ struct decon_backend {
     struct wlr_drm_format_set formats;
     struct wlr_buffer *front, *pending, *authorized;
     struct wl_list tracked;
-    int fb, owner, retire, release, brightness;
+    int fb, owner, retire, release, producer, brightness;
     uint32_t commit_seq;
     uint64_t generation, pending_generation, wake, pending_wake;
     uint64_t submitted, completed, buffers_seen, reuse, timeouts, failures;
+    uint64_t acquire_fences, synchronous_producers;
     unsigned skipped;
     bool recover_needed;
     bool active, black_pending, black_needed, powered, panel_on, wake_pending, failed, started;
@@ -116,6 +118,55 @@ static bool decon_assert_on(struct decon_backend *b, const char *why) {
     return true;
 }
 static void close_fd(int *fd) { if (*fd >= 0) close(*fd); *fd = -1; }
+/* Fence ownership follows the buffer, never the renderer's last submission.
+ * One prepared pass produces one acquire fence. A rejected commit retains it
+ * until the next render or destruction; a submitted ioctl borrows it only. */
+struct producer_sync {
+    struct wlr_addon addon;
+    int fd;
+    bool prepared, ready;
+};
+static void producer_destroy(struct wlr_addon *addon) {
+    struct producer_sync *p = wl_container_of(addon, p, addon);
+    close_fd(&p->fd);
+    wlr_addon_finish(addon);
+    free(p);
+}
+static const struct wlr_addon_interface producer_impl = {
+    .name = "nuxel-decon-producer", .destroy = producer_destroy,
+};
+static struct producer_sync *producer_get(struct wlr_buffer *buffer) {
+    struct wlr_addon *addon = wlr_addon_find(&buffer->addons, NULL, &producer_impl);
+    if (!addon) return NULL;
+    struct producer_sync *p = wl_container_of(addon, p, addon);
+    return p;
+}
+bool wlr_nuxel_decon_prepare_buffer(struct wlr_output *out, struct wlr_buffer *buffer) {
+    if (!wlr_output_is_nuxel_decon(out) || !buffer) return false;
+    struct decon_backend *b = from_output(out);
+    if (b->failed || b->active || buffer == b->front) return false;
+    struct producer_sync *p = producer_get(buffer);
+    if (!p) {
+        p = calloc(1, sizeof *p);
+        if (!p) return false;
+        p->fd = -1;
+        wlr_addon_init(&p->addon, &buffer->addons, NULL, &producer_impl);
+    }
+    close_fd(&p->fd);
+    p->prepared = true;
+    p->ready = false;
+    return true;
+}
+bool wlr_nuxel_decon_buffer_prepared(struct wlr_buffer *buffer) {
+    struct producer_sync *p = producer_get(buffer);
+    return p && p->prepared && !p->ready;
+}
+void wlr_nuxel_decon_buffer_ready(struct wlr_buffer *buffer, int fd) {
+    struct producer_sync *p = producer_get(buffer);
+    assert(p && p->prepared && !p->ready);
+    p->fd = fd;
+    p->ready = true;
+}
 static int64_t monotonic_ms(void) {
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
     return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
@@ -254,9 +305,11 @@ static int stats(void *data) {
             ",\"buffers_seen\":%"PRIu64",\"reuse\":%"PRIu64",\"submitted\":%"PRIu64
             ",\"completed\":%"PRIu64",\"display_owned\":%d,\"fence_timeouts\":%"PRIu64
             ",\"failed_commits\":%"PRIu64",\"lock_generation\":%"PRIu64",\"wake_generation\":%"PRIu64
+            ",\"acquire_fences\":%"PRIu64",\"synchronous_producers\":%"PRIu64
             ",\"display_on\":%s,\"secure_authorized\":%s,\"wake_pending\":%s,\"fatal\":%s}\n",
             getpid(), monotonic_ms(), b->buffers_seen, b->reuse, b->submitted, b->completed,
             !!b->front + !!b->pending, b->timeouts, b->failures, b->generation, b->wake,
+            b->acquire_fences, b->synchronous_producers,
             b->powered?"true":"false", b->generation && !b->failed?"true":"false",
             b->wake_pending?"true":"false", b->failed?"true":"false");
         fclose(f); rename("/run/nuxel-zc-present.json.tmp", "/run/nuxel-zc-present.json");
@@ -272,6 +325,7 @@ static void fence_events_clear(struct decon_backend *b) {
     b->retire_event = b->release_event = NULL;
     wl_event_source_timer_update(b->deadline, 0);
     close_fd(&b->retire); close_fd(&b->release);
+    close_fd(&b->producer);
 }
 static void fail(struct decon_backend *b, const char *why) {
     wlr_log(WLR_ERROR, "DECON stopped: %s", why);
@@ -316,6 +370,8 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
     if (b->active || b->failed) return false;
     struct wlr_dmabuf_attributes a;
     if (buffer && !layout(buffer, &a)) return false;
+    struct producer_sync *producer = buffer ? producer_get(buffer) : NULL;
+    if (producer && (!producer->prepared || !producer->ready)) return false;
     struct decon_win_config_data wd = { .retire_fence = -1, .fd_odma = -1 };
     for (int i = 0; i <= MAX_DECON_WIN; i++) {
         wd.config[i].acq_fence = wd.config[i].rel_fence = -1;
@@ -359,9 +415,22 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
         c->src = (struct decon_frame){ .w=a.width, .h=a.height,
             .f_w=a.stride[0]/4, .f_h=a.height };
         b->pending = wlr_buffer_lock(buffer);
+        if (producer) c->acq_fence = producer->fd;
     } else { c->state = DECON_WIN_STATE_COLOR; c->color = 0; }
     int rc = ioctl(b->fb, S3CFB_WIN_CONFIG, &wd);
     int submit_errno = errno;
+    if (rc == 0 && buffer && wd.extra.remained_frames != 0) {
+        if (producer && producer->fd >= 0) b->acquire_fences++;
+        else b->synchronous_producers++;
+    }
+    /* WIN_CONFIG imports its own fence reference before returning. */
+    if (producer) {
+        /* Retain our reference until completion so producer errors cannot be
+         * hidden by the vendor kernel's successful retire fence on skip. */
+        b->producer = producer->fd;
+        producer->fd = -1;
+        producer->prepared = producer->ready = false;
+    }
     b->retire = wd.retire_fence; b->release = buffer?c->rel_fence:-1;
     /* 0032 returns EHOSTDOWN before allocating/queuing anything. Older
      * kernels return a synthetic fence with remained_frames=0. COLOR updates
@@ -489,7 +558,8 @@ static int check_fences(int fd, uint32_t mask, void *data) {
     if (!b->active || b->failed) return 0;
     int r = nuxel_fence_status(b->retire);
     int s = b->release < 0 ? 1 : nuxel_fence_status(b->release);
-    if (r < 0 || s < 0 || (mask & (WL_EVENT_ERROR | WL_EVENT_HANGUP))) {
+    int p = b->producer < 0 ? 1 : nuxel_fence_status(b->producer);
+    if (r < 0 || s < 0 || p < 0 || (mask & (WL_EVENT_ERROR | WL_EVENT_HANGUP))) {
         fail(b, "fence error"); return 0;
     }
     /* A signalled sync_file stays readable. Disarm each completed watcher
@@ -503,6 +573,7 @@ static int check_fences(int fd, uint32_t mask, void *data) {
         b->release_event = NULL;
     }
     if (r != 1 || s != 1) return 0;
+    if (p != 1) { fail(b, "display retired before producer completion"); return 0; }
     fence_events_clear(b); b->active = false;
     if (b->front) wlr_buffer_unlock(b->front);
     b->front = b->pending; b->pending = NULL;
@@ -671,7 +742,7 @@ struct wlr_backend *wlr_nuxel_decon_backend_create(struct wl_event_loop *loop) {
     if (!audit_ready)
         wlr_log(WLR_INFO, "Native DECON: 0032 audit knob absent; using 0030/0031-only runtime");
     struct decon_backend *b = calloc(1, sizeof *b); if (!b) return NULL;
-    b->fb=b->owner=b->retire=b->release=b->control=-1; b->loop=loop; b->brightness=128;
+    b->fb=b->owner=b->retire=b->release=b->producer=b->control=-1; b->loop=loop; b->brightness=128;
     b->owner=nuxel_display_acquire("/run/nuxel-fb-owner.lock");
     if (b->owner < 0) goto error;
     if (!boot_panel_handoff()) goto error;

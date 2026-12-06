@@ -1,0 +1,43 @@
+--- a/render/gles2/pass.c
++++ b/render/gles2/pass.c
+@@ -6,6 +6,7 @@
+ #include <wlr/render/drm_syncobj.h>
+ #include <wlr/util/transform.h>
+ #include <wlr/util/log.h>
++#include <wlr/backend/nuxel_decon.h>
+ #include "render/egl.h"
+ #include "render/gles2.h"
+ #include "util/matrix.h"
+@@ -57,6 +58,32 @@
+ 		if (!ok) {
+ 			goto out;
+ 		}
++	} else if (getenv("MESA_KBASE_NODE") != NULL &&
++			wlr_nuxel_decon_buffer_prepared(pass->buffer->buffer)) {
++		/* Only the native output contract accepts unfinished GPU work.
++		 * Keep the fence on this buffer, not on a renderer-global slot. */
++		EGLSyncKHR sync = wlr_egl_create_sync(renderer->egl, -1);
++		int fd = -1;
++		if (sync != EGL_NO_SYNC_KHR) {
++			fd = wlr_egl_dup_fence_fd(renderer->egl, sync);
++			wlr_egl_destroy_sync(renderer->egl, sync);
++		}
++		if (fd < 0) {
++			/* No exported fence is not proof of completion. */
++			EGLSync fallback = eglCreateSync(renderer->egl->display, EGL_SYNC_FENCE, NULL);
++			if (fallback == EGL_NO_SYNC) {
++				goto out;
++			}
++			EGLint status = eglClientWaitSync(renderer->egl->display, fallback,
++				EGL_SYNC_FLUSH_COMMANDS_BIT, 200000000);
++			eglDestroySync(renderer->egl->display, fallback);
++			if (status != EGL_CONDITION_SATISFIED) {
++				wlr_log(WLR_ERROR, "native producer fallback failed: 0x%x", status);
++				goto out;
++			}
++			wlr_log(WLR_DEBUG, "native producer completed synchronously");
++		}
++		wlr_nuxel_decon_buffer_ready(pass->buffer->buffer, fd);
+ 	} else if (getenv("MESA_KBASE_NODE") != NULL) {
+ 		/* kbase/udmabuf does not supply a DRM implicit-sync contract.
+ 		 * Complete producer work before buffer unlock / screencopy ready.
