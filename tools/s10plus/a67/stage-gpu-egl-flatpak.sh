@@ -58,12 +58,16 @@ for name in ("libgallium_dri.so", "libEGL_mesa.so.0.0.0"):
 }, indent=2) + "\n")
 PY
 for file in "$stage"/lib*; do
-  mv -fT -- "$file" "$DEST/lib/${file##*/}"
+  # install(1) writes to a temporary target and rename(2)s it into place, so it
+  # atomically replaces the destination file without truncating a mapped inode.
+  # It is also portable (BSD/GNU) unlike `mv -T`, and never treats DEST as a
+  # directory. Keep the staged generation coherent across the pair.
+  install -m 0644 "$file" "$DEST/lib/${file##*/}"
 done
 for dep in libxml2.so.2 libedit.so.0 libSPIRV-Tools.so; do
   [ -f "$LICENSE_BIN/$dep" ] || rm -f -- "$DEST/lib/$dep"
 done
 ln -sfn ../libgallium_dri.so "$DEST/lib/dri/panfrost_dri.so"
-mv -fT -- "$stage/egl-kbase.json" "$DEST/egl-kbase.json"
+install -m 0644 "$stage/egl-kbase.json" "$DEST/egl-kbase.json"
 sha256sum "$DEST/lib/libgallium_dri.so" "$DEST/lib/libEGL_mesa.so.0.0.0"
 echo "staged manifest-qualified Flatpak kbase EGL set in $DEST"
