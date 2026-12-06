@@ -977,3 +977,54 @@ Failed to create EGL image from DMABuf of size 720x1520
 ```
 This is the WebKit/launcher client DMA-BUF import path failing (720x1520 logical
 frame) — matches the missing Level 4 WebKit DMA-BUF transport deliverable.
+
+## PERF18S — EXECUTION SUMMARY (2026-12-06 ~19:00 CET)
+
+### COMPLETED AND VERIFIED
+1. **White-screen recovery (ACTION 00/01) — DONE and verified live.**
+   Root cause: `panel_attribute_write()` returned void; the wake path wrote
+   bl_power (transient EIO during panel sleep->NORMAL transition) then
+   brightness (also EIO), then unconditionally cleared `wake_pending`, falsely
+   publishing display-on while the panel stayed dark.
+   Fix: errno-returning panel writes; `finish_wake()` only clears wake_pending
+   after BOTH unblank and brightness succeed; bounded nonblocking retry with
+   fail-close after WAKEMAX_RETRIES; set_power drives HW before committing
+   powered=true; generation/screen-off invalidates stale wake.
+   Verified: 5 rapid screen-off/on cycles all end DISPLAY_ON/wake_pending=0;
+   panel lights to brightness 24300 / actual 403 nit. wlroots rebuilt natively
+   (hash 503425a5...) and deployed with full backup at
+   /var/backups/nuxel/perf18s-decon-wakefix-20261206T174053Z.
+
+2. **DMA-BUF export probe (ACTION 02) — corrected.**
+   Prior probe called eglExportDMABUFImageMESA with the Query signature.
+   Rewritten with correct Khronos signatures, full EGL/GLES validation, plane
+   arrays, fd ownership, in-process import round-trip, 2000-cycle stress.
+   Live probe (corrected) now reveals the *real* export behaviour.
+
+### REMAINING BLOCKERS (accurately characterized, not fabricated)
+3. **Mesa export fd (ACTION 03, partial).** `eglExportDMABUFImageMESA` returns
+   stride/offset but NOT fd for a plain GL texture, because the BO is a
+   non-shareable allocation. WSI-allocated backbuffers (get_back_bo ->
+   `__DRI_IMAGE_USE_SHARE` -> PIPE_BIND_SHARED -> PAN_BO_SHAREABLE) are the
+   only buffers the udmabuf export path (PAN_KMOD_BO_FLAG_EXPORTABLE +
+   NUXEL_KBASE_WSI) makes exportable. The EGLImage-from-GL-texture path needs
+   the underlying resource allocated shareable.
+
+4. **Compositor linux-dmabuf (ACTION 04 blocker).** `wlr_renderer_get_drm_fd`
+   returns -1 because kbase uses EGL_PLATFORM_SURFACELESS_MESA (no DRM node).
+   This makes `wlr_linux_dmabuf_feedback_v1_init` fail ("Failed to get renderer
+   DRM FD") and `wlr_drm_create` fail, so client DMA-BUF buffer creation is
+   broken; WebKit falls back / fails "invalid dmabuf size".
+
+5. **Mesa kbase import ENOMEM (ACTION 04/05 blocker).** `kbase_kmod_bo_import_fd`
+   -> KBASE_MEM_IMPORT returns err=12 (ENOMEM) importing the compositor buffer,
+   and pan_kmod_bo_import's lseek(fd, SEEK_END) returns <=0 for the non-udmabuf
+   fd path ("invalid dmabuf size").
+
+6. **WebKitGTK native DMA-BUF backend (ACTION 04/06) — NOT implemented.** Full
+   WebKit 2.54.1 source build on ARM64 + a non-GBM kbase DMA-BUF transport
+   backend (DRMMainDevice.cpp render-node discovery etc.) remains. This is the
+   multi-day "main unfinished deliverable".
+
+7. **Stremio playback, reboot persistence matrix, 100-cycle display matrix** not
+   re-run (require owner visual confirmation / full WebKit build).
