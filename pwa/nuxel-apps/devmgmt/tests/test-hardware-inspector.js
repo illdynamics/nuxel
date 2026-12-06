@@ -9,7 +9,7 @@ assert.strictEqual(h.usage(a,b,'cpu0'),20);
 assert.strictEqual(h.memory('MemTotal: 1024 kB\nMemAvailable: 512 kB').MemAvailable,524288);
 assert.strictEqual(h.cpuinfo('processor : 0\nCPU part : 0xd05\n\nprocessor : 1').length,2);
 assert.strictEqual(h.esc('<script>'),'&lt;script&gt;');
-const base={success:true,schema:'nuxel.graphics-status/2',layers:{schema:'nuxel.gpu-status/2',timestamp:100,final_output:{backend:'native-decon',telemetry_verified:true,zero_cpu_copy:true,direct_compositor_output:true,cpu_fallback_active:false,telemetry:{display_on:true,secure_authorized:true,wake_pending:false,fatal:false}}}};
+const base={success:true,schema:'nuxel.graphics-status/2',source:'nuxel-bridge:devmgmt-passive-layers',layers:{schema:'nuxel.gpu-status/2',timestamp:100,final_output:{backend:'native-decon',telemetry_verified:true,zero_cpu_copy:true,direct_compositor_output:true,cpu_fallback_active:false,telemetry:{display_on:true,secure_authorized:true,wake_pending:false,fatal:false}}}};
 assert(h.graphicsFacts(base,101).direct);
 assert(!h.graphicsFacts(base,111).valid);
 base.layers.final_output.telemetry.wake_pending=true;

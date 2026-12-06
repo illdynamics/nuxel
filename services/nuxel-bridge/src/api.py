@@ -58,6 +58,33 @@ _LAUNCH_PLAN_LOCK = threading.Lock()
 
 
 
+_DEVMGMT_GFX_LOCK = threading.Lock()
+_DEVMGMT_GFX_CACHE = (0.0, None)
+
+
+def devmgmt_graphics_snapshot():
+    """Only the existing passive layered collector; never legacy/deep probes."""
+    global _DEVMGMT_GFX_CACHE
+    with _DEVMGMT_GFX_LOCK:
+        stamp, cached = _DEVMGMT_GFX_CACHE
+        if cached is not None and time.monotonic() - stamp < 5:
+            return cached
+        tool = "/usr/lib/nuxel/nuxel-gpu-status"
+        try:
+            proc = subprocess.run([tool, "--json", "--no-probe"],
+                                  capture_output=True, text=True, timeout=3)
+            layers = json.loads(proc.stdout) if proc.returncode == 0 else None
+            if not isinstance(layers, dict) or layers.get("schema") != "nuxel.gpu-status/2":
+                return {"success": False, "error": "layer_provider_unavailable"}
+            doc = {"success": True, "schema": "nuxel.graphics-status/2",
+                   "source": "nuxel-bridge:devmgmt-passive-layers",
+                   "layers": layers}
+            _DEVMGMT_GFX_CACHE = (time.monotonic(), doc)
+            return doc
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return {"success": False, "error": "layer_provider_unavailable"}
+
+
 def devmgmt_hardware_snapshot(section):
     """Fixed, bounded, read-only hardware inventory. No caller-supplied paths."""
     import glob
@@ -73,7 +100,7 @@ def devmgmt_hardware_snapshot(section):
             if len(raw) > limit:
                 fields[path] = {"state": "truncated", "text": None}
             else:
-                value = raw.decode("utf-8", errors="replace").replace("\\x00", " ").strip()
+                value = raw.decode("utf-8", errors="replace").replace("\x00", " ").strip()
                 fields[path] = {"state": "live" if value else "empty", "text": value or None}
         except PermissionError:
             fields[path] = {"state": "denied", "text": None}
@@ -121,6 +148,29 @@ def devmgmt_hardware_snapshot(section):
                      "/sys/class/misc/mali0/device/gpu_memory",
                      "/sys/class/misc/mali0/device/mem_usage"):
             read(path, 4096)
+        # Exynos vendor kernels may expose clocks/utilisation on the Mali
+        # platform device rather than through devfreq. Read only named attributes.
+        platform = os.path.realpath("/sys/class/misc/mali0/device")
+        if platform.startswith("/sys/devices/") and os.path.isdir(platform):
+            attrs(platform, ("gpuinfo", "gpu_model", "gpu_clock", "clock",
+                             "gpu_busy", "gpu_utilization", "utilization",
+                             "gpu_memory", "mem_usage", "temperature"))
+        # kbase debugfs inventory is optional and may be denied. Do not mount
+        # debugfs, change permissions, or return context/PID/pointer records.
+        for path in ("/sys/kernel/debug/mali0/gpu_memory",
+                     "/sys/kernel/debug/mali/gpu_memory"):
+            try:
+                with open(path, "rb") as handle:
+                    line = handle.readline(256)
+                value = line.decode("utf-8", errors="replace").strip()
+                fields[path] = {"state": "live" if value else "empty",
+                                "text": value if re.fullmatch(r"mali[0-9]*\s+[0-9]+", value) else None}
+            except PermissionError:
+                fields[path] = {"state": "denied", "text": None}
+            except FileNotFoundError:
+                fields[path] = {"state": "unavailable", "text": None}
+            except OSError:
+                fields[path] = {"state": "error", "text": None}
         for directory in sorted(glob.glob("/sys/class/devfreq/*"))[:32]:
             identity = (directory + " " + os.path.realpath(directory)).lower()
             if "mali" in identity or "gpu" in identity or "g3d" in identity:
@@ -6373,12 +6423,17 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         # read-only allowlisted tools; the bridge never accepts a path or a
         # command from the caller.  JSON status is passed through verbatim so
         # the UI can show the real first failing stage.
-        if namespace == 'devmgmt' and verb == 'hardware':
+        if namespace == 'devmgmt':
             if app_id != 'org.nuxel.DevMgmt':
                 return {'success': False, 'error': 'capability_denied'}
-            if not isinstance(params, dict) or set(params) != {'section'}:
-                return {'success': False, 'error': 'invalid_parameters'}
-            return devmgmt_hardware_snapshot(params['section'])
+            check = self._call_bridge('CheckPermission', app_id, 'system:inspect')
+            if not isinstance(check, dict) or not check.get('granted'):
+                return {'success': False, 'error': 'capability_denied'}
+            if verb == 'graphics' and params == {}:
+                return devmgmt_graphics_snapshot()
+            if verb == 'hardware' and isinstance(params, dict) and set(params) == {'section'}:
+                return devmgmt_hardware_snapshot(params['section'])
+            return {'success': False, 'error': 'invalid_parameters'}
         if namespace == 'graphics' and verb in ('status', 'get'):
             return self._graphics_status()
         if namespace == 'graphics' and verb == 'test':

@@ -1,6 +1,6 @@
 # DevMgmt hardware inspector (1.1.0 candidate)
 
-Based on PERF18O 41cc6c0646ba8c54df991960dd5c55be66b74538. Existing app identity and permissions preserved. No new daemon or hardware write path. CPU/GPU RPC is a fixed inventory restricted to DevMgmt. Values are not populated from sample snapshots; missing permissions and unknown fields remain unknown. Graphics dashboard uses the layered provider, not the legacy bridge verdict that assumes a CPU framebuffer copy. Direct scanout and zero CPU copy require verified presenter telemetry, current layer timestamp, authorized powered display and no fallback. WebKit transport is separate. Idle FPS may be zero.
+Based on PERF18O 41cc6c0646ba8c54df991960dd5c55be66b74538. Existing app identity and permissions preserved. No new daemon or hardware write path. CPU/GPU RPC is a fixed inventory restricted to DevMgmt and its existing system:inspect grant. Values are not populated from sample snapshots; missing permissions and unknown fields remain unknown. Graphics dashboard uses a DevMgmt-only passive RPC backed by the layered provider, not the legacy bridge verdict that assumes a CPU framebuffer copy. Direct scanout and zero CPU copy require verified presenter telemetry, current layer timestamp, authorized powered display and no fallback. WebKit transport is separate. Idle FPS may be zero.
 
 ## Remaining live integration gates
 
