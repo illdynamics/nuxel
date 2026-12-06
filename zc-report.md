@@ -1,6 +1,6 @@
-# Nuxel ZeroCopy finalization — PERF18L
+# Nuxel ZeroCopy finalization — PERF18M (KILL THE GHOST FRAME)
 Date: 2026-12-06
-Status: PARTIAL — native compositor-to-panel zero-copy built/deployed/verified (Mali-G76, native DECON, 0 fence failures); 3 stable reboots; colours verified via GPU readback. Not FULL_SUCCESS: frame pacing ~18-20 FPS, rapid power-cycle stall, client/SHM transport, and physical owner colour confirmation remain.
+Status: GHOST FRAME ELIMINATED — live ioctl trace (strace -p) PROVED the initramfs nuxel-anim-play painter (PID 3541) was issuing FBIOPAN_DISPLAY against /dev/fb0 every ~24 fps, competing with native DECON WIN_CONFIG. Identity-verified stop-marker handoff terminated it; three consecutive boots show the corrected native DECON backend creates anim-stop/fb-hold-stop, the painter exits cleanly, and phoc is the sole /dev/fb0 owner (native-decon, Mali-G76, display_on=true, 0 failed units). NOT FULL_SUCCESS: D1 (frame pacing re-benchmark after competing-writer removal + async producer sync), D2 (rapid power-cycle stall), D3 (client transport still SHM; profile not promoted), and physical owner color/visual acceptance remain.
 
 ## Starting evidence
 Branch started at 2647f0cfa8085c28dba0295a2c883bf5f27b400a. PR #99 is already merged. The owner has restored the stable but slower legacy display path; native acceleration is not currently accepted. Prior diagnostic 2498/65 s = 38.43 FPS (reported 38.5 rounded); it is not current device evidence. The prior 59.105 FPS GTK workload is client/compositor timing, not physical panel measurement.
