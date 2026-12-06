@@ -40,6 +40,17 @@ cmake -S "$SRC" -B "$BUILD" -GNinja -DPORT=GTK \
 nice -n 10 ninja -C "$BUILD" -j "$JOBS"
 # Stage only after the complete build succeeds. WebKit and JavaScriptCore come
 # from this same build; never install a partly built library into the session.
-DESTDIR="$WORK/stage-gtk3" cmake --install "$BUILD"
+# Never mix an earlier partial install with a freshly built generation.
+STAGE=$(mktemp -d "$WORK/stage-gtk3.new.XXXXXX")
+DESTDIR="$STAGE" cmake --install "$BUILD"
+test -n "$(find "$STAGE" -type f -name 'libwebkit2gtk-4.1.so*' -print -quit)"
+test -n "$(find "$STAGE" -type f -name 'libjavascriptcoregtk-4.1.so*' -print -quit)"
+if [[ -e "$WORK/stage-gtk3" ]]; then
+    PREVIOUS=$(mktemp -d "$WORK/stage-gtk3.previous.XXXXXX")
+    rmdir "$PREVIOUS"
+    mv "$WORK/stage-gtk3" "$PREVIOUS"
+fi
+mv "$STAGE" "$WORK/stage-gtk3"
 find "$WORK/stage-gtk3" -type f -print0 | sort -z | xargs -0 sha256sum > "$WORK/stage-gtk3.SHA256SUMS"
+sha256sum --check "$WORK/stage-gtk3.SHA256SUMS"
 printf 'Native staging complete. Runtime qualification and packaging required.\n'

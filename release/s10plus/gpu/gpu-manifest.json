@@ -154,7 +154,7 @@
       "kind": "python-helper",
       "mode": "0755",
       "required": true,
-      "sha256": "29137065905464a07447b4d5aaa5f355f9ad7850264e0d1939b5c6f23b0807ee",
+      "sha256": "1ed7415d38ef1ba8fc8b2a9cb84c63fad2b52f2d4c8e4825ab64ceb9056bdd71",
       "source": "nuxel-graphics-profile"
     },
     {

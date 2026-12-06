@@ -73,6 +73,9 @@ GPU_EGL_LIB = GPU_EGL_DIR + "/lib"
 RENDERER_ENV_HARDWARE_KBASE = (
     "MESA_LOADER_DRIVER_OVERRIDE=panfrost",
     "MESA_KBASE_NODE=/dev/mali0",
+    # Same exportable allocation contract as native GTK/Wayland clients.
+    "NUXEL_KBASE_WSI=1",
+    "GDK_GL=gles",
     "__EGL_VENDOR_LIBRARY_FILENAMES=" + GPU_EGL_ICD,
     "LIBGL_DRIVERS_PATH=" + GPU_EGL_LIB + "/dri",
     "LD_LIBRARY_PATH=" + GPU_EGL_LIB,
@@ -354,11 +357,19 @@ def renderer_policy(app_id: str) -> Dict[str, Any]:
             env = [e for e in env if not e.startswith(key + "=")]
             env.append(str(item))
         policy["env"] = env
-        policy["filesystem"] = [GPU_EGL_DIR] + list(policy.get("filesystem") or [])
+        policy["filesystem"] = [GPU_EGL_DIR + ":ro"] + list(policy.get("filesystem") or [])
     else:
         policy["env"] = list(policy.get("env") or [])
         policy["filesystem"] = list(policy.get("filesystem") or [])
     return policy
+
+
+def renderer_options(app_id):
+    """Canonical graphics options for bridge and direct desktop launches."""
+    policy = renderer_policy(app_id)
+    return [item if item.startswith("--") else "--filesystem=" + item
+            for item in policy.get("filesystem", [])] + [
+                "--env=" + item for item in policy.get("env", [])]
 
 
 
@@ -774,8 +785,9 @@ class FlatpakProvider:
         for scope in ("system", "user"):
             r = self._installed_scope(scope)
             if not r.get("success"):
-                if scope == "system":
-                    errors.append(r)
+                # A failed user inventory is just as incomplete as a failed
+                # system inventory; it cannot establish that apps were removed.
+                errors.append(dict(r, scope=scope))
                 continue
             for app in r.get("apps", []):
                 aid = app["id"]
@@ -787,6 +799,7 @@ class FlatpakProvider:
         doc = {"success": True,
                "apps": sorted(merged.values(), key=lambda a: a["name"].lower()),
                "errors": errors,
+               "complete": not errors,
                "cached_at": time.time()}
         with self._installed_lock:
             # A failed inventory is retried sooner than a clean one.
@@ -1229,17 +1242,13 @@ class FlatpakProvider:
         # fallback; an app is only switched to ``auto`` after an on-device
         # render/input check.  GPU acceleration is never claimed from a
         # renderer string alone.
-        policy = renderer_policy(aid)
         argv = [FLATPAK, "run"]
         for item in (extra_fs or []):
             argv.append(item if item.startswith("--") else "--filesystem=" + item)
         # Renderer policy may request filesystem bind-mounts (the hardware-kbase
         # mode mounts the staged GPU EGL set into the sandbox).  These come as
         # plain host paths, never client input.
-        for item in (policy.get("filesystem") or []):
-            argv.append(item if item.startswith("--") else "--filesystem=" + item)
-        for item in policy.get("env", []):
-            argv.append("--env=" + item)
+        argv.extend(renderer_options(aid))
         # Flatpak defaults /tmp to a read-only mount on this image.  Electron's
         # wrapper already redirects TMPDIR, but QtWebEngine (ZapZap) uses /tmp
         # directly and dies with "Read-only file system" while creating its

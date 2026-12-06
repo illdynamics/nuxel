@@ -237,3 +237,13 @@ def test_status_reports_requested_active_and_gpu_separately(tmp_path):
     assert out["gpu"]["ready"] is True
     assert out["profiles"]["gpu-rendered-dmabuf-presented"]["available"] is False
     assert out["profiles"]["fully-accelerated"]["available"] is False
+
+def test_gtk4_failed_probe_cannot_reenable_gl(tmp_path):
+    extra = fake_gpu(tmp_path)
+    marker = tmp_path / "gpu-fallback"
+    marker.write_text("")
+    extra["NUXEL_GPU_FALLBACK_MARKER"] = str(marker)
+    env = parse(run(None, tmp_path, "gtk4", extra).stdout)
+    assert env["NUXEL_GRAPHICS_PROFILE_ACTIVE"] == "software-safe"
+    assert env["GSK_RENDERER"] == "cairo"
+    assert env["LIBGL_ALWAYS_SOFTWARE"] == "1"

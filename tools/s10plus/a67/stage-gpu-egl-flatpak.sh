@@ -1,59 +1,65 @@
 #!/usr/bin/env bash
-# Stage the pinned Nuxel kbase EGL set for Flatpak sandboxes (PERF18O).
-#
-# Flatpak reserves /usr and /etc, so a sandbox cannot bind-mount the host
-# /usr/lib64 Mesa.  This stage copies the pinned kbase EGL set (and the few
-# shared deps that overlap with the GNOME runtime) into a non-reserved path
-# that the flatpak_provider renders with --filesystem + __EGL_VENDOR_LIBRARY_
-# FILENAMES.  It is derived from the ALREADY-BUILT/qualified host Mesa, never
-# from an unrelated source tree, so the Flatpak GL path cannot silently drift
-# from the compositor's GPU generation.
-#
-# The host Mesa is the single provenance authority: copy from the build output
-# if it exists, otherwise from the installed qualified /usr/lib64 build.
+# Stage the manifest-qualified installed Kbase Mesa for Flatpak.
+# Run as root during a controlled graphics deployment, with consuming apps stopped.
 set -euo pipefail
 
 DEST="${1:-/var/lib/nuxel/gpu-egl}"
-MESA_OUT="${MESA_OUT:-/work/mesa-wayland-out}"
 LICENSE_BIN="${LICENSE_BIN:-/usr/lib64}"
+MANIFEST="${NUXEL_GPU_MANIFEST:-/usr/share/nuxel/gpu-manifest.json}"
+# Only an explicitly selected build directory is allowed, and its two assets
+# must match the qualified manifest. Never prefer an incidental stale build.
+SOURCE="${MESA_OUT:-$LICENSE_BIN}"
 
-mkdir -p "$DEST/lib/dri"
-
-# Provenance: prefer the native build output; fall back to the qualified install.
-if [ -f "$MESA_OUT/libgallium_dri.so" ]; then
-  GALLIUM_SRC="$MESA_OUT/libgallium_dri.so"
-  EGL_SRC="$MESA_OUT/libEGL_mesa.so.0.0.0"
-else
-  GALLIUM_SRC="$LICENSE_BIN/libgallium_dri.so"
-  EGL_SRC="$LICENSE_BIN/libEGL_mesa.so.0.0.0"
-fi
-
-for src in "$GALLIUM_SRC" "$EGL_SRC"; do
-  [ -f "$src" ] || { echo "missing qualified Mesa artifact: $src" >&2; exit 1; }
-done
-
-install -m 0644 "$GALLIUM_SRC" "$DEST/lib/libgallium_dri.so"
-install -m 0644 "$EGL_SRC" "$DEST/lib/libEGL_mesa.so.0.0.0"
-
-# Dependencies that can collide with the GNOME runtime's older copies. These are
-# verbatim from the qualified host lib64 and are only picked up while the
-# custom Mesa is loaded, so they stay generation-consistent with it.
-for dep in libxml2.so.2 libedit.so.0 libSPIRV-Tools.so; do
-  if [ -f "$LICENSE_BIN/$dep" ]; then
-    install -m 0644 "$LICENSE_BIN/$dep" "$DEST/lib/$dep"
-  fi
-done
-
-ln -sfn ../libgallium_dri.so "$DEST/lib/dri/panfrost_dri.so"
-
-python3 - "$DEST/egl-kbase.json" <<'PY'
-import json, sys
-cfg = {
-    "file_format_version": "1.0.0",
-    "ICD": {"library_path": sys.argv[1].rsplit("/", 1)[0] + "/lib/libEGL_mesa.so.0.0.0"},
-}
-json.dump(cfg, open(sys.argv[1], "w"), indent=2)
+python3 - "$MANIFEST" "$SOURCE" <<'PY'
+import hashlib, json, pathlib, sys
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text())
+source = pathlib.Path(sys.argv[2])
+for name in ("libgallium_dri.so", "libEGL_mesa.so.0.0.0"):
+    matches = [item for item in manifest["files"] if item["source"] == name]
+    if len(matches) != 1:
+        raise SystemExit("missing or duplicate qualified manifest asset: " + name)
+    with (source / name).open("rb") as stream:
+        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    if actual != matches[0]["sha256"]:
+        raise SystemExit("refusing unqualified Flatpak Mesa artifact: " + name)
 PY
 
+mkdir -p "$DEST/lib/dri"
+# Replace files atomically, never truncate an inode that an existing process
+# may still have mapped. The deployment must stop consumers for generation
+# consistency across the pair.
+stage=$(mktemp -d "$DEST/.stage.XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+install -m 0644 "$SOURCE/libgallium_dri.so" "$stage/libgallium_dri.so"
+install -m 0644 "$SOURCE/libEGL_mesa.so.0.0.0" "$stage/libEGL_mesa.so.0.0.0"
+for dep in libxml2.so.2 libedit.so.0 libSPIRV-Tools.so; do
+  if [ -f "$LICENSE_BIN/$dep" ]; then
+    install -m 0644 "$LICENSE_BIN/$dep" "$stage/$dep"
+  fi
+done
+# Revalidate the actual copied bytes before publication.
+python3 - "$MANIFEST" "$stage" "$DEST" <<'PY'
+import hashlib, json, pathlib, sys
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text())
+stage = pathlib.Path(sys.argv[2])
+for name in ("libgallium_dri.so", "libEGL_mesa.so.0.0.0"):
+    expected = next(item["sha256"] for item in manifest["files"] if item["source"] == name)
+    with (stage / name).open("rb") as stream:
+        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    if actual != expected:
+        raise SystemExit("staged artifact mismatch: " + name)
+(stage / "egl-kbase.json").write_text(json.dumps({
+    "file_format_version": "1.0.0",
+    "ICD": {"library_path": str(pathlib.Path(sys.argv[3]).absolute() / "lib/libEGL_mesa.so.0.0.0")},
+}, indent=2) + "\n")
+PY
+for file in "$stage"/lib*; do
+  mv -fT -- "$file" "$DEST/lib/${file##*/}"
+done
+for dep in libxml2.so.2 libedit.so.0 libSPIRV-Tools.so; do
+  [ -f "$LICENSE_BIN/$dep" ] || rm -f -- "$DEST/lib/$dep"
+done
+ln -sfn ../libgallium_dri.so "$DEST/lib/dri/panfrost_dri.so"
+mv -fT -- "$stage/egl-kbase.json" "$DEST/egl-kbase.json"
 sha256sum "$DEST/lib/libgallium_dri.so" "$DEST/lib/libEGL_mesa.so.0.0.0"
-echo "staged Flatpak kbase EGL set in $DEST"
+echo "staged manifest-qualified Flatpak kbase EGL set in $DEST"

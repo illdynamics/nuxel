@@ -1184,7 +1184,10 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         try:
             now = time.monotonic()
             cached = _FLATPAK_LIST_CACHE.get('installed')
-            if cached is None or (now - float(_FLATPAK_LIST_CACHE.get('at') or 0.0)) >= _FLATPAK_LIST_TTL_S:
+            ttl = min(5.0, _FLATPAK_LIST_TTL_S) if cached and (
+                cached.get("complete") is False or cached.get("errors") or
+                not cached.get("success")) else _FLATPAK_LIST_TTL_S
+            if cached is None or (now - float(_FLATPAK_LIST_CACHE.get('at') or 0.0)) >= ttl:
                 installed = flatpak_provider.get_provider().list_installed()
                 _FLATPAK_LIST_CACHE['installed'] = installed
                 _FLATPAK_LIST_CACHE['at'] = now
@@ -1236,8 +1239,12 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 "install_source": "flatpak:" + scope,
             }
         self._merge_flatpak_entries(info, dynamic)
+        # Return usable rows, but tell Home that absence in an incomplete
+        # inventory is not evidence of an uninstall.
+        complete = installed.get("complete") is not False and not installed.get("errors")
         info["flatpak"] = {
-            "available": True,
+            "available": complete,
+            "complete": complete,
             "installed": len(dynamic),
             "source": "flatpak_provider",
             "scopes": sorted({a.get("flatpak_scope") for a in dynamic.values()}),
