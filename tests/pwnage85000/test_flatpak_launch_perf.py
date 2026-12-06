@@ -119,3 +119,20 @@ def test_launch_reports_policy_without_extra_inventory(monkeypatch):
     assert out["success"] is True
     assert out["renderer"]["mode"] == "auto"
     assert calls == {"system": 1, "user": 1}
+
+
+def test_stremio_hardware_kbase_policy(monkeypatch):
+    # PERF18O: Stremio is promoted off llvmpipe to the host kbase panfrost
+    # build exposed through the staged GPU EGL set. It must not silently regress
+    # to LIBGL_ALWAYS_SOFTWARE / GSK_RENDERER=cairo.
+    p = fp.renderer_policy("com.stremio.Stremio")
+    assert p["mode"] == "hardware-kbase"
+    env = p["env"]
+    assert "MESA_LOADER_DRIVER_OVERRIDE=panfrost" in env
+    assert "MESA_KBASE_NODE=/dev/mali0" in env
+    assert any(e.startswith("__EGL_VENDOR_LIBRARY_FILENAMES=") for e in env)
+    assert any(e.startswith("LD_LIBRARY_PATH=") for e in env)
+    assert "LIBGL_ALWAYS_SOFTWARE=1" not in env
+    assert "GSK_RENDERER=cairo" not in env
+    assert "GSK_RENDERER=gl" in env
+    assert "/var/lib/nuxel/gpu-egl" in p["filesystem"]

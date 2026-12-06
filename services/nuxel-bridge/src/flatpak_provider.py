@@ -60,6 +60,24 @@ RENDERER_ENV_SOFTWARE = (
     "MESA_LOADER_DRIVER_OVERRIDE=llvmpipe",
     "GSK_RENDERER=cairo",
 )
+# PERF18O: the host Nuxel Mesa is a kbase panfrost build that renders through
+# /dev/mali0 (no DRM render node needed).  Flatpak reserves /usr and /etc, so
+# the pinned GPU EGL set is staged under /var/lib/nuxel (not /usr) and exposed
+# to a sandbox via --filesystem + __EGL_VENDOR_LIBRARY_FILENAMES.  The ICD json
+# there points at the staged libEGL_mesa; LIBGL_DRIVERS_PATH points at the
+# staged libgallium/dri.  Verified live: Mali-G76 MC12 (Panfrost) renders a
+# frame inside the Stremio sandbox with these exact variables.
+GPU_EGL_DIR = "/var/lib/nuxel/gpu-egl"
+GPU_EGL_ICD = GPU_EGL_DIR + "/egl-kbase.json"
+GPU_EGL_LIB = GPU_EGL_DIR + "/lib"
+RENDERER_ENV_HARDWARE_KBASE = (
+    "MESA_LOADER_DRIVER_OVERRIDE=panfrost",
+    "MESA_KBASE_NODE=/dev/mali0",
+    "__EGL_VENDOR_LIBRARY_FILENAMES=" + GPU_EGL_ICD,
+    "LIBGL_DRIVERS_PATH=" + GPU_EGL_LIB + "/dri",
+    "LD_LIBRARY_PATH=" + GPU_EGL_LIB,
+    "GSK_RENDERER=gl",
+)
 DEFAULT_RENDERER_POLICY = {
     "mode": "software-fallback",
     "reason": "conservative default: verified software path on the 4.14 kbase stack",
@@ -87,13 +105,14 @@ RENDERER_POLICIES = {
     },
     # Stremio's Linux shell is a Rust GTK4 + WebKitGTK app (its video surface
     # is libmpv), NOT Electron.  It must not receive Chromium/Electron env or
-    # argv (it rejects them with "Unknown option").  It renders through the
-    # runtime's own Mesa; WEBKIT_DISABLE_DMABUF_RENDERER=1 keeps WebKit from
-    # asking for a DMA-BUF transport this kernel cannot provide.
+    # argv (it rejects them with "Unknown option").  PERF18O: the host kbase
+    # panfrost build now renders through /dev/mali0 inside the sandbox (verified
+    # live: Mali-G76 MC12 Panfrost frame rendered in the Stremio sandbox), so it
+    # is promoted off the llvmpipe fallback.  The GTK4 shell uses gl; libmpv
+    # inherits the same EGL stack for its video surface.
     "com.stremio.Stremio": {
-        "mode": "software-fallback",
-        "reason": "GTK4/WebKitGTK shell; runtime llvmpipe, DMABUF renderer disabled",
-        "env": ["WEBKIT_DISABLE_DMABUF_RENDERER=1"],
+        "mode": "hardware-kbase",
+        "reason": "Gtk4/WebKitGTK shell; host kbase panfrost verified in-sandbox (Mali-G76 MC12)",
     },
     # Signal Desktop is Qt (QtWebEngine-era Electron fork), not Chromium-branded
     # Electron: it takes no Chromium argv switches.
@@ -322,8 +341,20 @@ def renderer_policy(app_id: str) -> Dict[str, Any]:
             env = [e for e in env if not e.startswith(key + "=")]
             env.append(str(item))
         policy["env"] = env
+        policy["filesystem"] = list(policy.get("filesystem") or [])
+    elif policy.get("mode") == "hardware-kbase":
+        # Hardware kbase panfrost via /dev/mali0.  The staged EGL set is
+        # bind-mounted into the sandbox and selected via the vendor ICD.
+        env = list(RENDERER_ENV_HARDWARE_KBASE)
+        for item in (policy.get("env") or []):
+            key = str(item).split("=", 1)[0]
+            env = [e for e in env if not e.startswith(key + "=")]
+            env.append(str(item))
+        policy["env"] = env
+        policy["filesystem"] = [GPU_EGL_DIR] + list(policy.get("filesystem") or [])
     else:
         policy["env"] = list(policy.get("env") or [])
+        policy["filesystem"] = list(policy.get("filesystem") or [])
     return policy
 
 
@@ -1198,6 +1229,11 @@ class FlatpakProvider:
         policy = renderer_policy(aid)
         argv = [FLATPAK, "run"]
         for item in (extra_fs or []):
+            argv.append(item if item.startswith("--") else "--filesystem=" + item)
+        # Renderer policy may request filesystem bind-mounts (the hardware-kbase
+        # mode mounts the staged GPU EGL set into the sandbox).  These come as
+        # plain host paths, never client input.
+        for item in (policy.get("filesystem") or []):
             argv.append(item if item.startswith("--") else "--filesystem=" + item)
         for item in policy.get("env", []):
             argv.append("--env=" + item)
