@@ -166,6 +166,13 @@ class Launcher {
         this._orientationWired = true;
         let pending = null;
         let suppressResize = false;
+        const viewportKey = () => {
+            const v = window.visualViewport;
+            return [window.innerWidth, window.innerHeight, window.devicePixelRatio,
+                v ? Math.round(v.width) : 0, v ? Math.round(v.height) : 0,
+                v ? v.scale : 1].join(':');
+        };
+        let lastViewport = viewportKey();
         const reflow = () => {
             /* The synthetic resize below is a notification to other widgets,
                not a request to run this reflow again.  Without this guard the
@@ -175,13 +182,18 @@ class Launcher {
             if (pending !== null) clearTimeout(pending);
             pending = setTimeout(() => {
                 pending = null;
+                // WebKit can emit resize notifications without a new viewport.
+                // Do not reset zoom, replace the drawer, or reset scroll then.
+                const currentViewport = viewportKey();
+                if (currentViewport === lastViewport) return;
+                lastViewport = currentViewport;
                 const before = this.effectiveGridColumns;
                 const drawerBefore = this.settings.drawerColumns;
                 this._applyLayout();
                 // A rotation can leave WebKit page scale, cached layout or the
                 // drawer's intrinsic size from the previous viewport.  Reset the
-                // central zoom policy, rebuild the cached drawer, and force the
-                // grid to a fresh layout even when the column count is unchanged.
+                // central zoom policy on a genuine viewport change. The existing
+                // keyed drawer nodes can be laid out by CSS without replacement.
                 try {
                     if (window.NuxelZoomPolicy && window.NuxelZoomPolicy.reset) window.NuxelZoomPolicy.reset(window);
                     const host = window.NuxelHost;
@@ -189,11 +201,10 @@ class Launcher {
                         Promise.resolve(host.action('reset-zoom')).catch(() => {});
                     }
                 } catch (e) {}
-                if (this.drawerOpen || this.drawerList) this._renderDrawerApps(true);
+                if (this.drawerOpen || this.drawerList) this._renderDrawerApps();
                 if (this.drawerList) {
                     this.drawerList.style.gridTemplateColumns = 'repeat(' + this.settings.drawerColumns + ', minmax(0, 1fr))';
                     this.drawerList.scrollTop = 0;
-                    try { void this.drawerList.offsetHeight; } catch (e) {}
                 }
                 try { document.documentElement.style.setProperty('--viewport-width', window.innerWidth + 'px'); } catch (e) {}
                 if (this.effectiveGridColumns !== before || drawerBefore !== this.settings.drawerColumns) this._renderAll();
@@ -754,7 +765,7 @@ class Launcher {
         for (let i = 0; i < total; i++) {
             html += '<span class="dot' + (i === this.currentPage ? ' active' : '') + '"></span>';
         }
-        el.innerHTML = html;
+        if (el.innerHTML !== html) el.innerHTML = html;
     }
 
     // ── Pointer Events (mouse + touch, unified) ────────────────────
