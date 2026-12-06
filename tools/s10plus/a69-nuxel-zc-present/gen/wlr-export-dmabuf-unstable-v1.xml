@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="wlr_export_dmabuf_unstable_v1">
+  <copyright><![CDATA[SPDX-License-Identifier: MIT (wlroots wlr-protocols)]]></copyright>
+
+  <interface name="zwlr_export_dmabuf_manager_v1" version="1">
+    <description summary="manager to export the output image as dmabufs"/>
+    <request name="capture_output">
+      <description summary="capture the next frame of an output"/>
+      <arg name="output" type="object" interface="wl_output" summary="output to capture"/>
+      <arg name="overlay_cursor" type="int" summary="include cursor in the frame"/>
+      <arg name="frame" type="new_id" interface="zwlr_export_dmabuf_frame_v1"/>
+    </request>
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager"/>
+    </request>
+  </interface>
+
+  <interface name="zwlr_export_dmabuf_frame_v1" version="1">
+    <description summary="a dmabuf frame"/>
+    <enum name="flags" bitfield="true">
+      <entry name="transient" value="1" summary="the frame is transient"/>
+    </enum>
+    <enum name="cancel_reason">
+      <entry name="temporary" value="0" summary="temporary failure"/>
+      <entry name="permanent" value="1" summary="permanent failure"/>
+      <entry name="resizing" value="2" summary="output is resizing"/>
+    </enum>
+    <event name="frame">
+      <description summary="the frame is now available"/>
+      <arg name="width" type="uint" summary="frame width"/>
+      <arg name="height" type="uint" summary="frame height"/>
+      <arg name="offset_x" type="uint" summary="offset from the output's top-left"/>
+      <arg name="offset_y" type="uint"/>
+      <arg name="buffer_flags" type="uint" summary="flags from the enum above"/>
+      <arg name="format" type="uint" summary="DRM_FORMAT fourcc"/>
+      <arg name="mod_high" type="uint" summary="modifier high 32 bits"/>
+      <arg name="mod_low" type="uint" summary="modifier low 32 bits"/>
+      <arg name="num_objects" type="uint" summary="number of dmabuf objects"/>
+    </event>
+    <event name="object">
+      <description summary="a dmabuf object (one plane)"/>
+      <arg name="index" type="uint" summary="plane index"/>
+      <arg name="fd" type="fd" summary="dmabuf file descriptor"/>
+      <arg name="size" type="uint" summary="size in bytes"/>
+      <arg name="offset" type="uint" summary="offset from the start"/>
+      <arg name="stride" type="uint" summary="stride in bytes"/>
+      <arg name="plane_index" type="uint" summary="index of the plane for this object"/>
+    </event>
+    <event name="ready">
+      <description summary="all objects sent, the frame is ready"/>
+      <arg name="tv_sec_hi" type="uint"/>
+      <arg name="tv_sec_lo" type="uint"/>
+      <arg name="tv_nsec" type="uint"/>
+    </event>
+    <event name="cancel">
+      <description summary="the frame capture was cancelled"/>
+      <arg name="reason" type="uint" summary="reason from the enum above"/>
+    </event>
+    <request name="destroy" type="destructor"/>
+  </interface>
+</protocol>

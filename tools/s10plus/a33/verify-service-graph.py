@@ -71,6 +71,8 @@ UNIT_SOURCES = [
     "services/nuxel-session/systemd/nuxel-touch-arm.service",
     "services/nuxel-session/systemd/nuxel-wayland.service",
     "services/nuxel-session/systemd/nuxel-wl-fb.service",
+    "services/nuxel-present/systemd/nuxel-present.service",
+    "services/nuxel-present/systemd/nuxel-present-fallback.service",
     "services/nuxel-s10/systemd/nuxel-egl-guard.service",
     "services/nuxel-session/systemd/nuxel-fallback.service",
     "services/nuxel-session/systemd/nuxel-button-manager.service",
@@ -140,6 +142,13 @@ VM_ONLY_UNITS = {
 # does NOT enable it, and the unit file itself states why - so a future
 # contributor cannot turn the exception into a silent hole by deleting a comment.
 PROVISIONED_NOT_ENABLED = {
+    "nuxel-wl-fb.service":
+        "PERF18C: retired to an explicitly-selected recovery fallback only; "
+        "nuxel-present.service (zero-copy DMA-BUF) is the production default",
+    "nuxel-present-fallback.service":
+        "PERF18C: the backend selector (nuxel-present-select.sh) already runs "
+        "the CPU bridge inline on init failure; this unit stays as a documented "
+        "manual recovery path, not a second boot owner",
     "nuxel-firstlight.service":
         "initramfs owns first light and explicitly retires the rootfs diagnostic "
         "painter before switch_root; keep the unit for exclusive maintenance only",
