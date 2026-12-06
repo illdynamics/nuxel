@@ -215,13 +215,13 @@
       "version": "1.0.0"
     },
     {
-      "bundle": "bundles/org.nuxel.DevMgmt-1.0.0.bundle.json",
+      "bundle": "bundles/org.nuxel.DevMgmt-1.1.0.bundle.json",
       "capabilities": [
         "system:inspect"
       ],
       "category": "tools",
-      "description": "Shows what /sys and /proc actually report (USB, DRM/panel, touch, block, thermal, kernel). Read-only by default; privileged actions are labelled as privileged and require the Root & Sudo surface.",
-      "file_count": 18,
+      "description": "Read-only CPU topology, clocks, caches, RAM, GPU memory and verified graphics presentation evidence. Reports unknown or unavailable data without fabricated hardware state.",
+      "file_count": 20,
       "id": "org.nuxel.DevMgmt",
       "install": {
         "app_id": "org.nuxel.DevMgmt",
@@ -234,21 +234,21 @@
       "requires": [
         "sysfs:read"
       ],
-      "sha256": "fba289c8c07957b82619b4fc61c471fee43f8a3baf8b44f33b29966733940876",
+      "sha256": "89bcafeaca7410525303941dc5eb4741c88835f6da6d333fa938c1d115bad2fa",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "QOrIhxJRBxdZcw5SG4Msh7RhK2+OIFy1agY8TtxD+icUs1zVZYEbN088eRTL4zj5LUH+OS9t9vrjRupJMoo+Cg=="
+        "value": "6+X3atYAW6jOk4bvP+w0pf3yqxFZQIeeCCEwuyevIH0kdvJmr0JbS/P2V/wkUBKyeuyKKVvtDR+ykArb1VLvDw=="
       },
-      "size_bytes": 135604,
+      "size_bytes": 150768,
       "source": {
         "provenance": "Nuxel repository, beta finalization A33",
         "type": "local-bundle",
         "uri": "pwa/nuxel-apps/devmgmt"
       },
       "state_hint": "available",
-      "summary": "Read-only device and peripheral inspection",
-      "version": "1.0.0"
+      "summary": "CPU, RAM, GPU and live graphics pipeline inspection",
+      "version": "1.1.0"
     },
     {
       "bundle": "bundles/org.nuxel.SnekByte-1.0.0.bundle.json",
