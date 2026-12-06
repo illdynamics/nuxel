@@ -167,6 +167,7 @@ items.update({
     'services/nuxel-preload-cinema/nuxel-preload-cinema',
     'services/nuxel-s10/bin/nuxel-apply-pwnage36000.sh',
     'services/nuxel-s10/bin/nuxel-egl-guard.sh',
+    'tools/s10plus/a67/stage-gpu-egl-flatpak.sh',
     'services/nuxel-s10/systemd/nuxel-egl-guard.service',
     'services/nuxel-s10/systemd/nuxel-wl-fb.service.d/30-native-decon-clean-skip.conf',
     'services/nuxel-session/systemd/nuxel-wayland.service',

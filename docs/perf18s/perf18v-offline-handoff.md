@@ -24,3 +24,7 @@ native DECON output are proven. Run source regressions and physical endurance,
 100-cycle lock/wake and cold/reboot qualification before v0.9.41-beta main merge.
 Version bump and release manifest regeneration belong to the qualified native
 generation, not this offline commit.
+
+The release rootfs now stages the qualified pair into the Flatpak-visible path,
+with the ICD referencing the runtime path. Live payload ships the stage helper;
+rerun it explicitly after a coherent Mesa deployment with consumers stopped.

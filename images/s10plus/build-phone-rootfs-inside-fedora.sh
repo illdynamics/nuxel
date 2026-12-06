@@ -812,6 +812,13 @@ if [ -f "$KBASE_GPU/libEGL_mesa.so.0.0.0" ] && \
   if [ -f "$GPU_MANIFEST" ]; then
     install -Dm0644 "$GPU_MANIFEST" "$STAGE/usr/share/nuxel/gpu-manifest.json"
     install -Dm0644 "$(dirname "$GPU_MANIFEST")/SHA256SUMS" "$STAGE/usr/share/nuxel/gpu-SHA256SUMS"
+    # Ship the same qualified vendor into the Flatpak-visible tree. The ICD
+    # must contain the handset path, never the temporary image staging path.
+    if [ "$GPU_REQUIRED" = 1 ]; then
+      NUXEL_GPU_MANIFEST="$GPU_MANIFEST" LICENSE_BIN="$STAGE/usr/lib64" \
+        MESA_OUT="$STAGE/usr/lib64" NUXEL_GPU_EGL_RUNTIME_DEST=/var/lib/nuxel/gpu-egl \
+        /nuxel/tools/s10plus/a67/stage-gpu-egl-flatpak.sh "$STAGE/var/lib/nuxel/gpu-egl"
+    fi
   fi
   echo "[nuxel-rootfs] kbase GPU userspace installed (Mali-G76 / Panfrost)"
 elif [ "$GPU_REQUIRED" = 1 ]; then
@@ -1062,6 +1069,8 @@ install -m 0644 /nuxel/services/nuxel-session/systemd/nuxel-wayland.service.d/50
 # corrupt/unpinned kbase library.
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-egl-guard.sh \
     "$STAGE/usr/lib/nuxel/nuxel-egl-guard.sh"
+install -m 0755 /nuxel/tools/s10plus/a67/stage-gpu-egl-flatpak.sh \
+    "$STAGE/usr/lib/nuxel/stage-gpu-egl-flatpak.sh"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-egl-guard.service \
     "$STAGE/etc/systemd/system/nuxel-egl-guard.service"
 ln -sf ../nuxel-egl-guard.service \

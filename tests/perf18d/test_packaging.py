@@ -61,6 +61,7 @@ def test_persistent_graphics_boot_files_have_exact_live_targets():
     install = module('install', 'scripts/nuxel-live-install.py')
     expected = {
         'services/nuxel-s10/bin/nuxel-apply-pwnage36000.sh': ('/usr/lib/nuxel/stage36000/apply-pwnage36000.sh', 0o755),
+        'tools/s10plus/a67/stage-gpu-egl-flatpak.sh': ('/usr/lib/nuxel/stage-gpu-egl-flatpak.sh', 0o755),
         'services/nuxel-s10/bin/nuxel-egl-guard.sh': ('/usr/lib/nuxel/nuxel-egl-guard.sh', 0o755),
         'services/nuxel-s10/systemd/nuxel-egl-guard.service': ('/etc/systemd/system/nuxel-egl-guard.service', 0o644),
         'services/nuxel-s10/systemd/nuxel-wl-fb.service.d/30-native-decon-clean-skip.conf': ('/etc/systemd/system/nuxel-wl-fb.service.d/30-native-decon-clean-skip.conf', 0o644),

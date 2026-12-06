@@ -69,6 +69,8 @@ def targets_for(source: str):
     # PERF18O: update the actual staged boot entrypoint, not an unused copy.
     if source == "services/nuxel-s10/bin/nuxel-apply-pwnage36000.sh":
         return [("/usr/lib/nuxel/stage36000/apply-pwnage36000.sh", 0o755)]
+    if source == "tools/s10plus/a67/stage-gpu-egl-flatpak.sh":
+        return [("/usr/lib/nuxel/stage-gpu-egl-flatpak.sh", 0o755)]
     if source == "services/nuxel-s10/bin/nuxel-egl-guard.sh":
         return [("/usr/lib/nuxel/nuxel-egl-guard.sh", 0o755)]
     if source == "services/nuxel-session/systemd/nuxel-wayland.service.d/50-kbase-egl.conf":

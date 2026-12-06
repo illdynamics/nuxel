@@ -9,6 +9,7 @@ MANIFEST="${NUXEL_GPU_MANIFEST:-/usr/share/nuxel/gpu-manifest.json}"
 # Only an explicitly selected build directory is allowed, and its two assets
 # must match the qualified manifest. Never prefer an incidental stale build.
 SOURCE="${MESA_OUT:-$LICENSE_BIN}"
+RUNTIME_DEST="${NUXEL_GPU_EGL_RUNTIME_DEST:-$DEST}"
 
 python3 - "$MANIFEST" "$SOURCE" <<'PY'
 import hashlib, json, pathlib, sys
@@ -38,7 +39,7 @@ for dep in libxml2.so.2 libedit.so.0 libSPIRV-Tools.so; do
   fi
 done
 # Revalidate the actual copied bytes before publication.
-python3 - "$MANIFEST" "$stage" "$DEST" <<'PY'
+python3 - "$MANIFEST" "$stage" "$RUNTIME_DEST" <<'PY'
 import hashlib, json, pathlib, sys
 manifest = json.loads(pathlib.Path(sys.argv[1]).read_text())
 stage = pathlib.Path(sys.argv[2])
