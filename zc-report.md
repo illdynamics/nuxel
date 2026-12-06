@@ -1,3 +1,84 @@
+# Nuxel ZeroCopy finalization — PERF18R live execution (2026-12-06)
+
+## Status: NATIVE ZERO-COPY VERIFIED + D3 EGL EXPORT UNBLOCKED
+
+### Verified live on SM-G975F (beyond2lte, Exynos9820, Mali-G76)
+
+**1. D1 + compositor-to-panel zero-copy: intact and re-verified.**
+The native DECON backend is the sole /dev/fb0 owner (`backend=native-decon`),
+phoc maps libgallium_dri.so + libEGL_mesa.so.0.0.0 + 3x /dev/mali0 +
+`anon_inode:dmabuf_udmabuf`, renderer `Mali-G76 MC12 (Panfrost)`, 0 llvmpipe.
+Telemetry: `submitted==completed`, `synchronous_producers=0`,
+`fence_timeouts=0`, `failed_commits=0`, `acquire_fences` advancing. No
+nuxel-wl-fb CPU bridge, no recurring fallback.
+
+**2. f17fe4c8 corrected pacing deployed.**
+The previously deployed wlroots still carried the 256-entry `present_ts` ring
+(the perf18q build). Rebuilt wlroots natively from repo HEAD (now `present_ts[512]`,
+correct full-window completed-presentation counting and virtual-pointer frame
+events), sha256 `b47fbbef…` deployed atomically to `/usr/lib64/libwlroots-0.19.so`
+with `.pre-perf18r-…` rollback retained. Reboot-verified: new phoc maps the new
+library, native DECON output re-added, 0 failed commits, 0 fence timeouts.
+
+**3. D3 — GPU-backed DMA-BUF transport unblocked at the Mesa boundary.**
+The primary launcher was SHM-presented because (a) WebKit 2.54.1's
+`DRMMainDevice.cpp` finds no DRM render node on kbase, and (b) the kbase
+Panfrost screen only advertised `DRM_PRIME_CAP_IMPORT`, so
+`EGL_MESA_image_dma_buf_export` was absent. The kbase WSI patch already
+implemented the udmabuf export allocation (`kbase_kmod_bo_export_fd`), but
+`pan_screen.c` never advertised it.
+
+Correction (integrated into `tools/s10plus/a67/mesa-kbase-wayland-wsi.patch`):
+`pan_screen.c` now sets `caps->dmabuf = DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT`
+for kbase. Rebuilt `libgallium_dri.so` natively and deployed (sha256 `2f42bb6d…`,
+rollback retained).
+
+Verified live:
+- Before: `EGL_MESA_image_dma_buf_export` **absent**.
+- After:  `EGL_MESA_image_dma_buf_export` **advertised** (`export=1`),
+  `eglExportDMABUFImageMESA`/`eglExportDMABUFImageQueryMESA` resolvable and the
+  query path returns EGL_TRUE.
+
+This is the prerequisite WebKit needs for a non-GBM DMA-BUF export transport;
+it does not by itself switch the production launcher to DMA-BUF presentation.
+Remaining D3 is the WebKit-side renderer/allocator (still GBM/DRM-node bound);
+GBM-disable settings are intentionally NOT yet removed.
+
+**4. Performance characterization (measured, not assumed).**
+- Pure GLES2 (surfaceless, heavy fragment loop): **218.8 FPS** on Mali-G76
+  (Mesa 26.3.0, ES 3.2) — the GPU is not the bottleneck.
+- kbase DVFS is `Interactive` / `coarse_demand`, `highspeed_clock=260MHz`,
+  `autosuspend_delay_ms=50`. Under sustained load the GPU holds ~377MHz and
+  stays `active`; it suspends only when idle — runtime PM behaves correctly.
+- The Applications drawer currently fits all 56 apps without overflow
+  (`drawerScroll scrollHeight == clientHeight == 1986`), so plain drawer
+  scrolling is not a 60Hz-driving workload on this install. The owner-visible
+  choppiness therefore comes from the client SHM present path (D3), not from
+  GPU frequency or the native scanout path.
+
+**5. Stremio still hardware-accelerated.**
+Launched via the authorized root-console `launch-app` hook; the Stremio
+process maps `/dev/mali0` (70 mappings) and 0 llvmpipe threads — the
+`hardware-kbase` Flatpak path remains intact.
+
+### New in-repo diagnostics
+- `tools/s10plus/a67/nuxel-touch-inject.c` — uinput multi-touch swipe/tap/scroll
+  injector routed through libinput→seatd→compositor (complements the wheel
+  virtual-pointer workload with touchscreen gestures).
+- `tools/s10plus/a67/nuxel-egl-dmabuf-export-probe.c` — asserts
+  `EGL_MESA_image_dma_buf_export` availability and resolves the export entry
+  points on /dev/mali0.
+- `tools/s10plus/a67/nuxel-egl-cap.c` — reports EGL client DMA-BUF import/export
+  and device-query capability.
+
+### Remaining (honest)
+- D3 WebKit-side renderer/allocator patch + native WebKitGTK 2.54.1 rebuild
+  (the final GPU-backed client→compositor exchange; SHM present path remains
+  for the launcher until this lands).
+- D2 100 power-transition matrix (the FIFO `screen-on` wake is still flaky:
+  several wake attempts failed to complete the black-before-authorized-wake
+  sequence with brightness sysfs EIO; recovered after restoring brightness).
+- Physical owner visual acceptance and the full endurance/pacing gates.
 # PERF18P follow-up — owner-reported same-session frame stutter
 
 The owner supplied a 38.7-second camera recording of repeated Applications drawer scrolling before and after screen-off/wake. Sampled frames show a brief nearly empty drawer during the initial scrolling sequence. This recording is evidence of a visual regression, not a 60 Hz presentation measurement. The previously corrected status labels and 60 Hz policy do not prove sustained cadence.

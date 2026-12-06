@@ -382,3 +382,23 @@ index 8a3ad16..f93ed86 100644
     p_atomic_set(&bo->refcnt, 1);
  }
  
+
+diff --git a/src/gallium/drivers/panfrost/pan_screen.c b/src/gallium/drivers/panfrost/pan_screen.c
+--- a/src/gallium/drivers/panfrost/pan_screen.c
++++ b/src/gallium/drivers/panfrost/pan_screen.c
+@@ -703,9 +703,13 @@
+    struct panfrost_device *dev = &screen->dev;
+ 
+    /* kbase is not DRM, so DRM_CAP_PRIME above came back empty or failed. Its memory can import a
+-    * dma-buf (window buffers from gralloc) but not export one. */
++    * dma-buf and, with the native Wayland WSI udmabuf bridge, can also EXPORT one
++    * (kbase_kmod_bo_export_fd). Advertise both so EGL_MESA_image_dma_buf_export is
++    * available to clients that need a GPU-backed DMA-BUF transport (D3). The
++    * exportable allocation (memfd+udmabuf) is only created for buffers flagged
++    * PAN_BO_SHAREABLE with NUXEL_KBASE_WSI=1; ordinary allocations are unaffected. */
+    if (pan_kmod_dev_is_kbase(dev->kmod.dev))
+-      caps->dmabuf = DRM_PRIME_CAP_IMPORT;
++      caps->dmabuf = DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT;
+ 
+    /* Our GL 3.x implementation is WIP */
+    /* On kbase (Android phones) the GL 3.3 work is the point: turn it on there. */
