@@ -1,16 +1,20 @@
 diff --git a/types/wlr_linux_dmabuf_v1.c b/types/wlr_linux_dmabuf_v1.c
 --- a/types/wlr_linux_dmabuf_v1.c
 +++ b/types/wlr_linux_dmabuf_v1.c
-@@ -156,6 +156,30 @@ static void params_add(struct wl_client *client,
+@@ -1,4 +1,5 @@
+ #include <assert.h>
++#include <errno.h>
+ #include <drm_fourcc.h>
+ #include <fcntl.h>
+ #include <stdlib.h>
+@@ -156,6 +156,28 @@ static void params_add(struct wl_client *client,
  	params->attributes.modifier = modifier;
  	params->has_modifier = true;
  
-+	/* Nuxel: a dma-buf received from a client via SCM_RIGHTS can land on
-+	 * fd 0/1/2 when the compositor's stdio is closed (systemd services leave
-+	 * 0/1/2 closed).  Hoist it to a real slot (>2) as soon as it arrives so no
-+	 * later close(0/1/2) or lseek can fail with "invalid dmabuf size"/"dma-buf
-+	 * fd 0" (the PERF18D red-flash defect).  The hoisted descriptor replaces
-+	 * the received one in params; ownership stays with the buffer. */
++	/* A valid DMA-BUF may occupy fd 0/1/2. Hoist received descriptors
++	 * before storing ownership to avoid later stdio rebinding collisions.
++	 * Duplication preserves the same backing object; it does not repair
++	 * an invalid fd or prove why an earlier import failed. */
 +	if (fd >= 0 && fd < 3) {
 +		int hoisted = fcntl(fd, F_DUPFD_CLOEXEC, 3);
 +		int saved_errno = 0;

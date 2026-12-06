@@ -11,6 +11,9 @@
 #include <string.h>
 #include <time.h>
 #include <drm_fourcc.h>
+#include <GLES3/gl3.h>
+#include <wlr/render/gles2.h>
+#include <wlr/render/egl.h>
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
 #include <wlr/backend/nuxel_decon.h>
@@ -28,6 +31,8 @@ static struct wlr_output *output;
 static struct wl_listener new_output, frame, present, output_destroy;
 static int width=720,height=1520,failed;
 static uint64_t rendered,completed,target=600;
+static bool alternating;
+static int duration_s;
 static int64_t start,last;
 static int64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (int64_t)t.tv_sec*1000000000+t.tv_nsec; }
 static void rect(struct wlr_render_pass *pass, int x,int y,int w,int h,float r,float g,float b) {
@@ -48,6 +53,32 @@ static void counter(struct wlr_render_pass *pass, uint64_t value) {
 /* Diagnostic only: this copy never participates in presentation. Verify the
  * actual GPU buffer which will be handed to DECON, including all four corners.
  * Save PPM pixels for visual comparison, not merely a screenshot pathname. */
+/* Separate diagnostic for imported CPU mapping coherency: GPU-copy into a
+ * private Mesa allocation before reading. This never feeds scanout. */
+static bool read_via_gpu(struct wlr_buffer *buffer, uint8_t *pixels) {
+    struct wlr_egl *egl=wlr_gles2_renderer_get_egl(renderer);
+    EGLDisplay d=wlr_egl_get_display(egl), old_d=eglGetCurrentDisplay();
+    EGLContext old_c=eglGetCurrentContext();
+    EGLSurface old_r=eglGetCurrentSurface(EGL_READ),old_w=eglGetCurrentSurface(EGL_DRAW);
+    GLuint source=wlr_gles2_renderer_get_buffer_fbo(renderer,buffer),texture=0,fbo=0;
+    if(!source || !eglMakeCurrent(d,EGL_NO_SURFACE,EGL_NO_SURFACE,wlr_egl_get_context(egl))) return false;
+    while(glGetError()!=GL_NO_ERROR) {}
+    GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST); glDisable(GL_SCISSOR_TEST);
+    glGenTextures(1,&texture);glBindTexture(GL_TEXTURE_2D,texture);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+    glGenFramebuffers(1,&fbo);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fbo);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
+    bool ok=glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,source);
+    glBlitFramebuffer(0,0,width,height,0,0,width,height,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER,fbo);glFinish();
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+    ok=ok && glGetError()==GL_NO_ERROR;
+    glBindFramebuffer(GL_FRAMEBUFFER,0);glDeleteFramebuffers(1,&fbo);glDeleteTextures(1,&texture);
+    if(scissor)glEnable(GL_SCISSOR_TEST);
+    eglMakeCurrent(old_d==EGL_NO_DISPLAY?d:old_d,old_w,old_r,old_c);
+    return ok;
+}
 static bool verify_pixels(struct wlr_buffer *buffer) {
     struct wlr_texture *texture=wlr_texture_from_buffer(renderer,buffer);
     uint8_t *pixels=calloc((size_t)width*height,4);
@@ -55,15 +86,39 @@ static bool verify_pixels(struct wlr_buffer *buffer) {
     bool ok=wlr_texture_read_pixels(texture,&(struct wlr_texture_read_pixels_options){
         .data=pixels,.format=DRM_FORMAT_ABGR8888,.stride=width*4});
     wlr_texture_destroy(texture);
+    if(getenv("NUXEL_TEST_GPU_READBACK")) ok=read_via_gpu(buffer,pixels);
     const int xy[8][2]={{16,16},{width-16,16},{16,height-16},{width-16,height-16},
         {width/10,height/6},{3*width/10,height/6},{5*width/10,height/6},{7*width/10,height/6}};
     const uint8_t rgb[8][3]={{255,0,0},{0,255,0},{0,0,255},{255,255,255},
         {255,0,0},{0,255,0},{0,0,255},{255,255,255}};
-    for(int i=0;i<8;i++) {
+    for(int i=0;i<(alternating?4:8);i++) {
         uint8_t *p=pixels+4*((size_t)xy[i][1]*width+xy[i][0]);
         if (memcmp(p,rgb[i],3)) {
             fprintf(stderr,"PIXEL_FAIL frame=%"PRIu64" x=%d y=%d rgb=%u,%u,%u expected=%u,%u,%u\n",
                 rendered,xy[i][0],xy[i][1],p[0],p[1],p[2],rgb[i][0],rgb[i][1],rgb[i][2]); ok=false;
+        }
+    }
+    /* Check every pixel in a uniform region: isolated probe points can miss
+     * cache-line corruption even when all corners happen to be correct. */
+    size_t mismatches=0;
+    for (int y=48;y<height/3;y++) for (int x=0;x<width;x++) {
+        uint8_t expected[3]={0};
+        if (alternating) expected[rendered%3]=255;
+        else if (x/(width/5)<3) expected[x/(width/5)]=255;
+        else if (x/(width/5)==3) memset(expected,255,3);
+        uint8_t *p=pixels+4*((size_t)y*width+x);
+        if(memcmp(p,expected,3)) mismatches++;
+    }
+    if(mismatches) {
+        fprintf(stderr,"REGION_FAIL frame=%"PRIu64" mismatched_pixels=%zu\n",rendered,mismatches);
+        ok=false;
+    }
+    if (alternating) {
+        uint8_t expected[3]={0};expected[rendered%3]=255;
+        uint8_t *p=pixels+4*((size_t)(height/4)*width+width/2);
+        if(memcmp(p,expected,3)) {
+            fprintf(stderr,"BACKGROUND_FAIL frame=%"PRIu64" rgb=%u,%u,%u\n",rendered,p[0],p[1],p[2]);
+            ok=false;
         }
     }
     char name[96];snprintf(name,sizeof name,"/tmp/nuxel-native-pattern-%"PRIu64".ppm",rendered);
@@ -99,7 +154,13 @@ static void on_frame(struct wl_listener *listener,void *data) {
         if (((x/32+y/32)&1)==0) rect(pass,x,y,32,32,1,1,1);
     rect(pass,0,0,48,48,1,0,0); rect(pass,width-48,0,48,48,0,1,0);
     rect(pass,0,height-48,48,48,0,0,1);rect(pass,width-48,height-48,48,48,1,1,1);
-    rect(pass,(rendered*3)%(width-64),height/2,64,64,1,0,0);
+    if (alternating) {
+        rect(pass,0,0,width,height,rendered%3==0,rendered%3==1,rendered%3==2);
+        rect(pass,0,0,48,48,1,0,0);rect(pass,width-48,0,48,48,0,1,0);
+        rect(pass,0,height-48,48,48,0,0,1);rect(pass,width-48,height-48,48,48,1,1,1);
+    }
+    float block=alternating?(rendered%3==0):1;
+    rect(pass,(rendered*3)%(width-64),height/2,64,64,block,alternating?block:0,alternating?block:0);
     counter(pass,rendered);
     if (!wlr_render_pass_submit(pass)) { failed=1; wlr_buffer_unlock(buffer); goto done; }
     if ((rendered<3 || rendered+1==target) && !verify_pixels(buffer)) {
@@ -149,7 +210,10 @@ int main(int argc,char **argv) {
     if (argc>2) width=atoi(argv[2]);
     if (argc>3) height=atoi(argv[3]);
     if (!target || target>1000000) return 2;
-    wlr_log_init(WLR_DEBUG,NULL);setvbuf(stdout,NULL,_IOLBF,0);
+    alternating = getenv("NUXEL_TEST_ALTERNATING") != NULL;
+    const char *duration=getenv("NUXEL_TEST_SECONDS");
+    if (duration) { duration_s=atoi(duration); if(duration_s<1 || duration_s>3600)return 2; target=1000000; }
+    wlr_log_init(getenv("NUXEL_TEST_DEBUG")?WLR_DEBUG:WLR_INFO,NULL);setvbuf(stdout,NULL,_IOLBF,0);
     struct wl_display *display=wl_display_create();
     struct wl_event_loop *loop=wl_display_get_event_loop(display);
     struct wlr_backend *backend=wlr_nuxel_decon_backend_create(loop);
@@ -158,11 +222,12 @@ int main(int argc,char **argv) {
     allocator=wlr_allocator_autocreate(backend,renderer);if (!allocator) return 4;
     new_output.notify=on_output;wl_signal_add(&backend->events.new_output,&new_output);
     if (!wlr_backend_start(backend)) return 5;
-    int64_t deadline=now_ns()+((int64_t)target*100+10000)*1000000;
+    int64_t deadline=now_ns()+(duration_s?(int64_t)duration_s*1000000000:
+        ((int64_t)target*100+10000)*1000000);
     while (!failed && completed<target && now_ns()<deadline) {
         if (wl_event_loop_dispatch(loop,50)<0) failed=1;
     }
-    if (completed<target) failed=1;
+    if ((!duration_s && completed<target) || (duration_s && completed<2)) failed=1;
     printf("RESULT rendered=%"PRIu64" completed=%"PRIu64" fps=%.3f failed=%d\n",
         rendered,completed,completed>1?(completed-1)*1e9/(last-start):0,failed);
     /* Permit final periodic telemetry before teardown. */

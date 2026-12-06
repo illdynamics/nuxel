@@ -3,6 +3,9 @@
 # Build wlroots with build-wlroots-kbase-linear.sh first, then supply its build
 # directory as WLROOTS_BUILD. Preserve existing trees rather than resetting them.
 set -euo pipefail
+[ "$(uname -m)" = aarch64 ] && [ -c /dev/mali0 ] || {
+  echo "Native Nuxel phone with /dev/mali0 required" >&2; exit 1;
+}
 ROOT=${ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}
 . "$ROOT/tools/s10plus/a67/gpu-build-pins.env"
 WORK=${WORK:?set WORK to a new Phoc build directory}

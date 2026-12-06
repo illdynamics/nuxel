@@ -2,6 +2,30 @@ diff --git a/src/egl/drivers/dri2/platform_wayland.c b/src/egl/drivers/dri2/plat
 index cdc790b..f439999 100644
 --- a/src/egl/drivers/dri2/platform_wayland.c
 +++ b/src/egl/drivers/dri2/platform_wayland.c
+@@ -1849,6 +1849,23 @@ dri2_wl_swap_buffers_with_damage(_EGLDisplay *disp, _EGLSurface *draw,
+     *     and glthread causes troubles (see #7624 and #8136)
+     */
+    dri2_flush_drawable_for_swapbuffers(disp, draw);
++   if (getenv("MESA_KBASE_NODE")) {
++      /* udmabuf carries no implicit kbase producer fence and this Wayland
++       * path has no explicit-sync attachment. Flush alone only queues GPU
++       * work. Complete it before publishing the buffer to another context.
++       * Use the real driver fence with a finite wait; never attach on error.
++       * No CPU pixel mapping or copying participates in presentation. */
++      struct dri2_egl_context *current = dri2_egl_context(_eglGetCurrentContext());
++      void *fence = dri_create_fence(current->dri_context);
++      if (!fence)
++         return _eglError(EGL_BAD_ALLOC, "kbase Wayland producer fence");
++      bool ready = dri_client_wait_sync(current->dri_context, fence,
++                                       __DRI2_FENCE_FLAG_FLUSH_COMMANDS,
++                                       UINT64_C(200000000));
++      dri_destroy_fence(dri2_dpy->dri_screen_render_gpu, fence);
++      if (!ready)
++         return _eglError(EGL_BAD_ACCESS, "kbase Wayland producer timeout");
++   }
+    dri_invalidate_drawable(dri2_surf->dri_drawable);
+ 
+    if (dri2_surf->throttle_callback && throttle(dri2_dpy, dri2_surf) == -1)
 @@ -2671,6 +2671,42 @@ dri2_initialize_wayland_drm_extensions(struct dri2_egl_display *dri2_dpy)
     return true;
  }
@@ -110,7 +134,7 @@ diff --git a/src/panfrost/lib/kmod/kbase_kmod.c b/src/panfrost/lib/kmod/kbase_km
 index fa7b684..72257ce 100644
 --- a/src/panfrost/lib/kmod/kbase_kmod.c
 +++ b/src/panfrost/lib/kmod/kbase_kmod.c
-@@ -137,6 +137,69 @@ union kbase_ioctl_mem_import {
+@@ -137,6 +137,85 @@ union kbase_ioctl_mem_import {
  #define KBASE_MEM_FLAGS_RW   (0x204full | BASE_MEM_COHERENT_LOCAL)
  #define KBASE_MEM_FLAGS_EXEC 0x17ull
  
@@ -175,12 +199,9 @@ index fa7b684..72257ce 100644
 +   close(udmabuf);
 +   close(memfd);
 +
-+   /* The systemd-launched compositor and its Wayland clients run with fd 0/1/2
-+    * closed or redirected, so dma_buf_fd() inside UDMABUF_CREATE can hand back
-+    * fd 0 (stdin), 1 or 2.  A dma-buf fd must never sit on a stdio slot: the
-+    * peer imports "dma-buf fd 0" (a pipe/tty, size 0), createImageFromDmaBufs
-+    * fails with "invalid dmabuf size", and the surface upload fails (the
-+    * PERF18D red-flash defect).  Bump any fd < 3 up to a real slot. */
++   /* Low descriptors are valid DMA-BUFs. Keep newly owned exports out of
++    * stdio slots as defensive hygiene; this does not repair ownership bugs.
++    * Imported BOs must independently initialize export_fd to -1. */
 +   if (dmabuf_fd < 3) {
 +      int fixed = fcntl(dmabuf_fd, F_DUPFD_CLOEXEC, 3);
 +      int saved = errno;
@@ -199,7 +220,7 @@ index fa7b684..72257ce 100644
  /* Bit 11, which the vendor also passes (its other captured shape is 0x380f). Without it the
   * GPU's own units are not coherent with one another on this memory: the tiler did not see what
   * an earlier tiler job left in the shared tiler context, so of several draws in one render pass
-@@ -254,8 +317,19 @@ struct kbase_kmod_bo {
+@@ -254,8 +317,21 @@ struct kbase_kmod_bo {
      * the allocation's. NULL for an executable one, whose address comes from the kernel. */
     void *anchor;
     bool exec;
@@ -212,13 +233,8 @@ index fa7b684..72257ce 100644
 +   struct kbase_kmod_bo *kbase_bo = container_of(bo, struct kbase_kmod_bo, base);
 +   if (kbase_bo->export_fd < 0)
 +      return -1;
-+   /* F_DUPFD_CLOEXEC's third argument is the *minimum* fd value.  Using 0
-+    * here lets the duplicate land on fd 0/1/2 when the client closed a stdio
-+    * fd, and the compositor then imports "dma-buf fd 0" (stdin) which is not
-+    * a dma-buf: createImageFromDmaBufs fails with "invalid dmabuf size", the
-+    * surface texture upload fails, and the client flashes and stalls (the
-+    * PERF18D red-flash defect).  Duplicate to >=3 so the exported fd is always
-+    * a real file descriptor. */
++   /* Return a newly owned descriptor outside the stdio slots. The caller
++    * owns this duplicate; importing it does not transfer descriptor ownership. */
 +   return fcntl(kbase_bo->export_fd, F_DUPFD_CLOEXEC, 3);
 +}
 +
@@ -236,7 +252,7 @@ index fa7b684..72257ce 100644
  static struct pan_kmod_bo *
  kbase_kmod_bo_alloc(struct pan_kmod_dev *dev, struct pan_kmod_vm *exclusive_vm, uint64_t size,
                      uint32_t flags)
-@@ -533,11 +610,27 @@ kbase_kmod_bo_alloc(struct pan_kmod_dev *dev, struct pan_kmod_vm *exclusive_vm,
+@@ -533,11 +610,26 @@ kbase_kmod_bo_alloc(struct pan_kmod_dev *dev, struct pan_kmod_vm *exclusive_vm,
        return NULL;
  
     const bool exec = flags & PAN_KMOD_BO_FLAG_EXECUTABLE;
@@ -260,7 +276,6 @@ index fa7b684..72257ce 100644
     if (!bo)
        return NULL;
 +   bo->export_fd = -1;
-+   bo->export_fd = -1;
  
     const uint64_t pages = DIV_ROUND_UP(size, 4096);
     union kbase_ioctl_mem_alloc req = {
@@ -274,6 +289,17 @@ index fa7b684..72257ce 100644
     if (kbase_bo->exec) {
        struct kbase_ioctl_mem_free req = {.gpu_addr = kbase_bo->gpu_va};
        if (pan_kmod_ioctl(bo->dev->fd, KBASE_IOCTL_MEM_FREE, &req))
+@@ -635,6 +731,10 @@ kbase_kmod_bo_import_fd(struct pan_kmod_dev *dev, int fd, uint64_t size)
+    struct kbase_kmod_bo *bo = pan_kmod_dev_alloc(dev, sizeof(*bo));
+    if (!bo)
+       return NULL;
++   /* Import borrows fd. A zero-initialized export_fd made bo_free close
++    * stdin (or an unrelated DMA-BUF newly received on fd 0). Only locally
++    * allocated exportable BOs acquire an owned export descriptor. */
++   bo->export_fd = -1;
+ 
+    /* CPU and GPU read/write, SAME_VA. Not COHERENT_LOCAL: that is a property of memory kbase
+     * allocates, and an import is the exporter's. */
 @@ -1602,6 +1698,7 @@ const struct pan_kmod_ops kbase_kmod_ops = {
     .bo_free = kbase_kmod_bo_free,
     .bo_import = kbase_kmod_bo_import,

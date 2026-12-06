@@ -1,0 +1,44 @@
+diff --git a/render/egl.c b/render/egl.c
+--- a/render/egl.c
++++ b/render/egl.c
+@@ -804,9 +804,29 @@
+ 		}
+ 	};
+ 
++	/* Low descriptor numbers are valid. Keep borrowed plane descriptors
++	 * intact and use private duplicates during EGL import, protecting this
++	 * call from stdio rebinding. Duplicating cannot repair invalid backing.
++	 * Every temporary descriptor is closed on success or error. */
++	int dup_fds[WLR_DMABUF_MAX_PLANES] = {-1, -1, -1, -1};
++	for (int i = 0; i < attributes->n_planes; i++) {
++		if (attributes->fd[i] < 3) {
++			dup_fds[i] = fcntl(attributes->fd[i], F_DUPFD_CLOEXEC, 3);
++			if (dup_fds[i] < 0) {
++				wlr_log_errno(WLR_ERROR, "failed to hoist low dma-buf fd %d",
++					attributes->fd[i]);
++				for (int j = 0; j < i; j++) {
++					if (dup_fds[j] >= 0) close(dup_fds[j]);
++				}
++				return NULL;
++			}
++		} else {
++			dup_fds[i] = -1;
++		}
++	}
+ 	for (int i = 0; i < attributes->n_planes; i++) {
+ 		attribs[atti++] = attr_names[i].fd;
+-		attribs[atti++] = attributes->fd[i];
++		attribs[atti++] = dup_fds[i] >= 0 ? dup_fds[i] : attributes->fd[i];
+ 		attribs[atti++] = attr_names[i].offset;
+ 		attribs[atti++] = attributes->offset[i];
+ 		attribs[atti++] = attr_names[i].pitch;
+@@ -829,6 +849,9 @@
+ 
+ 	EGLImageKHR image = egl->procs.eglCreateImageKHR(egl->display, EGL_NO_CONTEXT,
+ 		EGL_LINUX_DMA_BUF_EXT, NULL, attribs);
++	for (int i = 0; i < attributes->n_planes; i++) {
++		if (dup_fds[i] >= 0) close(dup_fds[i]);
++	}
+ 	if (image == EGL_NO_IMAGE_KHR) {
+ 		wlr_log(WLR_ERROR, "eglCreateImageKHR failed");
+ 		return EGL_NO_IMAGE_KHR;

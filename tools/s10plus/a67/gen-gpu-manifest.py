@@ -165,6 +165,13 @@ def main():
             "wlroots": {
                 "repo": pins.get("WLROOTS_REPO"),
                 "tag": pins.get("WLROOTS_TAG"),
+                "additional_patches": [
+                    {"path": path, "sha256": sha256(ROOT / path)}
+                    for path in (
+                        "tools/s10plus/a67/wlroots-kbase-fd-hoist.patch",
+                        "tools/s10plus/a67/wlroots-kbase-egl-fd-hoist.patch",
+                    )
+                ],
                 "native_sources": [
                     {"path": path, "sha256": sha256(ROOT / path)}
                     for path in (
