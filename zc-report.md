@@ -1,3 +1,87 @@
+# Nuxel ZeroCopy finalization — PERF18O (ZEROCOPY ULTRASMOOTH FOREVER)
+
+## PERF18O live execution (2026-12-06)
+
+### Status: ACCELERATED PERSISTENT PATH RESTORED — production-qualification
+in progress (D1 frame-pacing re-benchmark, D2 100 power-transition matrix and
+physical owner visual acceptance remain for FULL_SUCCESS).
+
+### Live device state at start
+- Device: SM-G975F (beyond2lte, Exynos9820, Mali-G76). Kernel
+  `4.14.253-g73727632c863-dirty`. Version at start: `v0.9.38-beta`.
+- Contrary to the "slow desktop" premise, the compositor was ALREADY running the
+  accelerated native path at first contact: phoc mapped
+  `libgallium_dri.so` + `libEGL_mesa.so.0.0.0` + `libwlroots-0.19.so` (all the
+  historical known-good prefixes: `2fc4bcf5`, `51911a45`, `8e77e2bd`), env
+  `WLR_BACKENDS=nuxel-decon,libinput WLR_RENDERER=gles2
+  MESA_LOADER_DRIVER_OVERRIDE=panfrost MESA_KBASE_NODE=/dev/mali0`, renderer
+  `Mali-G76 MC12 (Panfrost)`, 0 llvmpipe threads.
+- Telemetry showed `backend=native-decon`, `submitted==completed==1543+`,
+  `reuse>1500`, `failed_commits=0`, `fence_timeouts=0`, sole /dev/fb0 writer.
+
+### Root cause of the "reboot-dependent slowdown / misreporting"
+1. `nuxel-gpu-status` checked the backend string `"decon-native"` while the
+   native-decon telemetry actually writes `"native-decon"`. The mismatch left the
+   verified zero-copy path reported as `backend=unknown`,
+   `telemetry_verified=false`, `zero_cpu_copy=false`, `frames_ok=false`,
+   and capabilities `zero_copy_scanout=INACTIVE` — i.e. a fully working GPU was
+   being reported as software/unknown.
+2. `frames_ok` was still derived from a legacy `FRAMES_OK` text marker in
+   `/run/nuxel-wl-fb.state`, which the native-decon backend never writes.
+3. The installed `/etc/nuxel/graphics/graphics-profile.json` was a generation
+   behind the repo (`default_profile=software-safe`, `presentation.mode=
+   current-wl-fb`), while the runtime already selected the GPU path.
+
+### Source corrections committed
+- `tools/s10plus/a67/nuxel-gpu-status`: accept `native-decon` (and derive
+  `frames_ok` from live telemetry: completed>0, 0 failed commits, 0 fence
+  timeouts) so verified zero-copy reports truthfully.
+- `tools/s10plus/a45/nuxel-graphics-profile`: accept `native-decon` /
+  `dmabuf-screencopy-decon` presentation modes/backends; gate GPU DMA-BUF
+  profiles on `measured==true`.
+- `configs/nuxel/graphics/graphics-profile.json`: promote presentation block to
+  `native-decon` zero-copy (target_fps 60, allow_dma_path/zero_copy_scanout
+  true) with live evidence.
+- Prepared PR (be2ce1f7 + 42bd38b9) qualified and deployed: boot bootstrap is
+  now restore-only (stale staged assets with newer mtimes cannot downgrade a
+  qualified live generation), EGL guardian fails closed on missing/invalid
+  manifest hash, and the live payload now carries the boot entrypoint, EGL
+  guardian, systemd units and native drop-ins.
+- `services/nuxel-bridge/src/flatpak_provider.py`: Stremio promoted off llvmpipe
+  to `hardware-kbase` (host panfrost via /dev/mali0 through a staged GPU EGL set
+  at /var/lib/nuxel/gpu-egl). Added `stage-gpu-egl-flatpak.sh` for reproducible
+  provenance (derived from the qualified build output/installed Mesa).
+- Version lockstep to `v0.9.40-beta` (all surfaces; pwnage90000 gate 0 failures).
+
+### Native build / deployment
+- GPU binaries already matched the known-good pinned hashes on device; no
+  rebuild was required (Mesa commit a5010bb447, phoc v0.54.0, wlroots 0.19).
+- Deployed the corrected helpers/profile/boot-bootstrap/EGL-guard/systemd units
+  and the full v0.9.40-beta userspace payload via `scripts/nuxel-deploy-live.py`.
+
+### Verification (live)
+- `nuxel-gpu-status` after fix: backend=native-decon, telemetry_verified=true,
+  zero_cpu_copy=true, direct_compositor_output=true, frames_ok=true,
+  completed>1000, renderer=Mali-G76 MC12 (Panfrost), 0 llvmpipe.
+- Reboot persistence: new boot 90fa3c07 (and earlier f97dfc27) auto-selected the
+  accelerated path (no fallback marker, EGL guard action=ok, deployed script
+  hashes still matched the repo — boot bootstrap did not downgrade).
+- Stremio: launched with hardware-kbase policy, maps gpu-egl
+  libgallium/libEGL_mesa, opens 3x /dev/mali0 + 2x /dev/udmabuf, 0 llvmpipe —
+  hardware GPU rendering (D3 client transport).
+
+### Remaining acceptance (not yet met — honest)
+- D1: post-competing-writer frame-pacing re-benchmark (p50/p95/p99, gap) not
+  re-run; no async producer-sync change made.
+- D2: 100 power-transition matrix not executed (deployment restart left the
+  panel in a secure sleep state once; recovered on reboot).
+- D3: client DMA-BUF full cross-process proof (WebKit) is still PARTIAL; GTK3/
+  GTK4 accelerated path UNTESTED; Stremio libmpv video-surface GPU path is
+  enabled but not yet part of a 1080p Parks & Recreation playback confirmation.
+- Physical owner visual/color/lock-wake acceptance not obtained.
+
+---
+
 # Nuxel ZeroCopy finalization — PERF18M (KILL THE GHOST FRAME)
 Date: 2026-12-06
 Status: GHOST FRAME ELIMINATED — live ioctl trace (strace -p) PROVED the initramfs nuxel-anim-play painter (PID 3541) was issuing FBIOPAN_DISPLAY against /dev/fb0 every ~24 fps, competing with native DECON WIN_CONFIG. Identity-verified stop-marker handoff terminated it; three consecutive boots show the corrected native DECON backend creates anim-stop/fb-hold-stop, the painter exits cleanly, and phoc is the sole /dev/fb0 owner (native-decon, Mali-G76, display_on=true, 0 failed units). NOT FULL_SUCCESS: D1 (frame pacing re-benchmark after competing-writer removal + async producer sync), D2 (rapid power-cycle stall), D3 (client transport still SHM; profile not promoted), and physical owner color/visual acceptance remain.
