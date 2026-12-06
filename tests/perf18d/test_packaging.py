@@ -54,3 +54,24 @@ def test_wrapper_release_does_not_override_native_backend_with_stale_copy():
     source=(ROOT/'tools/s10plus/a67/nuxel-wayland-gpu-wrapper.sh').read_bytes()
     assert source==(ROOT/'release/s10plus/gpu/nuxel-wayland-gpu-wrapper.sh').read_bytes()
     assert b'WLR_BACKENDS=nuxel-decon,libinput' in source
+
+
+def test_persistent_graphics_boot_files_have_exact_live_targets():
+    deploy = module('deploy', 'scripts/nuxel-deploy-live.py')
+    install = module('install', 'scripts/nuxel-live-install.py')
+    expected = {
+        'services/nuxel-s10/bin/nuxel-apply-pwnage36000.sh': ('/usr/lib/nuxel/stage36000/apply-pwnage36000.sh', 0o755),
+        'services/nuxel-s10/bin/nuxel-egl-guard.sh': ('/usr/lib/nuxel/nuxel-egl-guard.sh', 0o755),
+        'services/nuxel-s10/systemd/nuxel-egl-guard.service': ('/etc/systemd/system/nuxel-egl-guard.service', 0o644),
+        'services/nuxel-s10/systemd/nuxel-wl-fb.service.d/30-native-decon-clean-skip.conf': ('/etc/systemd/system/nuxel-wl-fb.service.d/30-native-decon-clean-skip.conf', 0o644),
+        'services/nuxel-session/systemd/nuxel-wayland.service': ('/etc/systemd/system/nuxel-wayland.service', 0o644),
+        'services/nuxel-session/systemd/nuxel-wayland.service.d/50-kbase-egl.conf': ('/etc/systemd/system/nuxel-wayland.service.d/50-kbase-egl.conf', 0o644),
+    }
+    package = (ROOT / 'tools/s10plus/a43/package-live.py').read_text()
+    verify = (ROOT / 'tools/s10plus/a43/verify-live.py').read_text()
+    for source, target in expected.items():
+        assert (ROOT / source).is_file()
+        assert deploy.targets_for(source) == [target]
+        assert install.safe_target(target[0])
+        assert repr(source) in package
+        assert repr(source) in verify

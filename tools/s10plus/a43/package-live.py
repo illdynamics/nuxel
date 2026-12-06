@@ -164,6 +164,12 @@ items.update({
     'services/nuxel-s10/systemd/avahi-daemon.service.d/10-nuxel-boot-order.conf',
     'services/nuxel-s10/systemd/zerotier-one.service.d/10-nuxel-tun.conf',
     'services/nuxel-preload-cinema/nuxel-preload-cinema',
+    'services/nuxel-s10/bin/nuxel-apply-pwnage36000.sh',
+    'services/nuxel-s10/bin/nuxel-egl-guard.sh',
+    'services/nuxel-s10/systemd/nuxel-egl-guard.service',
+    'services/nuxel-s10/systemd/nuxel-wl-fb.service.d/30-native-decon-clean-skip.conf',
+    'services/nuxel-session/systemd/nuxel-wayland.service',
+    'services/nuxel-session/systemd/nuxel-wayland.service.d/50-kbase-egl.conf',
     # A83 wake: the canonical boot cue (started just before the preloading
     # video releases the glass) and the Edge FX provider defaults (wake and
     # unlock play the configured effect).  Both were missing from the payload,
