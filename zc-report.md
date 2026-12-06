@@ -1,0 +1,24 @@
+# Nuxel ZeroCopy finalization — PERF18L
+Date: 2026-12-06
+Status: PARTIAL — offline corrective changes pushed; on-device build and physical acceptance pending.
+
+## Starting evidence
+Branch started at 2647f0cfa8085c28dba0295a2c883bf5f27b400a. PR #99 is already merged. The owner has restored the stable but slower legacy display path; native acceleration is not currently accepted. Prior diagnostic 2498/65 s = 38.43 FPS (reported 38.5 rounded); it is not current device evidence. The prior 59.105 FPS GTK workload is client/compositor timing, not physical panel measurement.
+
+## Changes committed offline
+- 43f5a4ac513bc2dcd2ae0eae01face9f6644dbd5: native DECON disarms completed fence watchers while retaining both descriptors and front/pending locks; deadline samples actual fence readiness before declaring failure.
+- 372dab1bcfcafc9c044db80f7a4bc565c25e80e0: regression cases for both split-fence orders and a ready fence at deadline.
+- e57bf0bc308236f6cc5085b41f18607213651e4a: GPU diagnostic readback no longer first invokes known-corrupt direct mapping; optional NUXEL_TEST_VERIFY_EVERY, NUXEL_TEST_MIN_FPS, NUXEL_TEST_MAX_GAP_MS; full-window FPS and max-gap reporting including trailing stalls; no extra submissions after measurement ends.
+
+## Remaining implementation/acceptance
+1. Build pinned Mesa, wlroots and Phoc natively on the phone using tools/s10plus/a67/build-mesa-kbase-wayland.sh, build-wlroots-kbase-linear.sh and build-phoc-native.sh. Run all native and packaging tests, regenerate release assets/manifest/SHA256SUMS with canonical scripts; verify deployed executable and loaded library hashes. No tests were executed in this offline environment (no phone/toolchain/dependencies or GitHub network clone).
+2. Preserve verified recovery images and stable userspace backup. Integrate with current main only after reviewing divergence; no force push or merge to main. Use scripts/nuxel-deploy-live.py and scripts/nuxel-live-install.py with transactional backup and exclusive display ownership. Keep safe fallback available, but not active for acceptance.
+3. Physical RGB primary/white/black and alternating numbered frame tests; distinguish GPU buffer data from panel scanout. Kernel trace must verify actual WIN_CONFIG byte-to-register mapping, padded pitch, full IOVA coverage, hardware latch/retire, absence of native-path PAN_DISPLAY and other owners. If red/blue swapped, fix one canonical mapping boundary based on physical and register evidence. Do not mask glitches with CPU copying or colour filters.
+4. Verify full-scene and partial-damage correctness, opacity, buffer age, producer completion and consumer release. Confirm real lock/unlock lifecycle with Phoc security generation and black-before-authorized-wake; generation telemetry alone is insufficient. Verify power button, brightness, repeated suspend/wake and all unlock modes.
+5. Native compositor-to-panel DMA-BUF zero-copy is distinct from client-to-compositor DMA-BUF. Fix and test import allocation sizing/layout, fd lifetime, cache/synchronization and actual GTK/WebKit transport; do not claim client zero-copy where SHM remains. Hardware video decode is a distinct capability; record what is supported and tested.
+6. Run physical animated tests and equivalent baseline/candidate workload, 60s/10m/30m/60m gates, actual presentation cadence and frame time distribution, GPU/CPU/RAM/power/thermal metrics. Use configurable diagnostic gates, e.g. NUXEL_TEST_GPU_READBACK=1 NUXEL_TEST_SECONDS=60 NUXEL_TEST_MIN_FPS=50 NUXEL_TEST_MAX_GAP_MS=100 (initial engineering target, not achieved evidence). Diagnostic GPU readback is not production rendering.
+7. Test networking, modem state, audio, boot services, input, screen lock, app drawer, scrolling, Stremio 1080p and existing device capabilities against baseline. Reboot normally at least three times including cold boot, verify native backend, correct physical display and no fallback each time. TWRP means failed normal boot: save crash logs, recover verified known-good artifacts, patch and rebuild; flash only verified correct target with explicit recovery prerequisites. Do not overwrite recovery or unrelated partitions.
+8. Update this report with commit, hashes, raw logs, measured performance, failures/fixes, physical owner confirmations and reboot IDs. Mark FULL_SUCCESS only after all defined acceptance gates pass. Keep follow-up PR open; owner merges later.
+
+## Scope and limitation
+Offline source changes are not a proven physical colour/stale-frame fix. No live deployment, kernel flash or reboot occurred during this offline pass. The fence changes are based on inspected code; regression tests still need compilation/execution. No arbitrary RGB mapping flip has been made because the currently corrected mapping has not been physically verified. Existing persistent graphics-safe latch may explain the current legacy fallback; confirm actual state before touching it.
