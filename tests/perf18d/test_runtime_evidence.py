@@ -61,3 +61,22 @@ def test_native_decon_stale_or_failed_frame_invalidates():
     # fatal=False but presents-zero: telemetry stays verified in the evidence
     # helper (fatal is the gate), while fb_status() derives frames_ok from
     # completed/failed_commits/fence_timeouts separately.
+
+
+def test_stale_proof_file_cannot_certify_client_transport(tmp_path, monkeypatch):
+    proof = tmp_path / 'old-proof.json'
+    proof.write_text('{"passed": true}')
+    monkeypatch.setattr(status, 'WEBKIT_DMABUF_PROOF', str(proof))
+    doc = {key: {} for key in ('phoc', 'webkit', 'gtk3', 'gtk4', 'final_output',
+                               'video', 'external_display', 'casting')}
+    assert status.capabilities(doc)['webkit_dmabuf_presentation'] == 'NOT VERIFIED'
+
+
+def test_render_node_is_not_a_transport_buffer(monkeypatch):
+    monkeypatch.setattr(status, 'pids_matching', lambda _: [42])
+    monkeypatch.setattr(status, 'fd_links', lambda _: ([(3, '/dev/dri/renderD128')], None))
+    monkeypatch.setattr(status, 'mapping_paths', lambda *args: [])
+    monkeypatch.setattr(status, 'read', lambda *args: '')
+    result = status.webkit_status(False)
+    assert result['transport'] == 'unknown'
+    assert result['transport_fds'] == []

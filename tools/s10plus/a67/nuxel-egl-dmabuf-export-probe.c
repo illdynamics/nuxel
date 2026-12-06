@@ -1,24 +1,9 @@
 /* SPDX-License-Identifier: MIT
- * Nuxel DMA-BUF export probe (PERF18S, corrected).
- *
- * The previous revision declared eglExportDMABUFImageMESA with the Query
- * function's argument list and called the export entry point with it.  The
- * Khronos EGL_MESA_image_dma_buf_export specification defines two distinct
- * entry points with incompatible signatures:
- *
- *   EGLBoolean eglExportDMABUFImageQueryMESA(EGLDisplay, EGLImageKHR,
- *       int *fourcc, int *num_planes, EGLuint64KHR *modifiers);
- *
- *   EGLBoolean eglExportDMABUFImageMESA(EGLDisplay, EGLImageKHR,
- *       int *fds, EGLint *strides, EGLint *offsets);
- *
- * This probe does all of: EGL init, config/context/surface/current-context
- * selection, FBO completeness, EGLImage creation, query, export, validation
- * of every returned plane (fd/stride/offset/format/modifier), a separate
- * in-process consumer import to prove the transported pixels, and a bounded
- * allocation/import/reuse cycle loop.  A nonzero exit reports the first
- * failing stage so "extension advertised" can never be mistaken for "export
- * works".
+ * Native two-process EGL export/import pixel qualification. No display writer.
+ * Build: cc probe.c $(pkg-config --cflags --libs egl glesv2) -o probe
+ * Run with EGL_PLATFORM=surfaceless. Arguments: cycles width height.
+ * Producer completion is glFinish; consumer ACK follows read completion. This
+ * intentionally tests storage correctness, not asynchronous fence performance.
  */
 #define _GNU_SOURCE
 #include <EGL/egl.h>
@@ -26,190 +11,171 @@
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
-#ifndef EGL_LINUX_DRM_FOURCC_EXT
-#define EGL_LINUX_DRM_FOURCC_EXT 0x3271
-#endif
-#ifndef EGL_DMA_BUF_PLANE0_FD_EXT
-#define EGL_DMA_BUF_PLANE0_FD_EXT 0x3272
-#define EGL_DMA_BUF_PLANE0_OFFSET_EXT 0x3273
-#define EGL_DMA_BUF_PLANE0_PITCH_EXT 0x3274
-#define EGL_DMA_BUF_PLANE1_FD_EXT 0x3275
-#define EGL_DMA_BUF_PLANE1_OFFSET_EXT 0x3276
-#define EGL_DMA_BUF_PLANE1_PITCH_EXT 0x3277
-#define EGL_DMA_BUF_PLANE2_FD_EXT 0x3278
-#define EGL_DMA_BUF_PLANE2_OFFSET_EXT 0x3279
-#define EGL_DMA_BUF_PLANE2_PITCH_EXT 0x327A
-#define EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT 0x3443
-#define EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT 0x3444
-#endif
+#define REQUIRE(x) do { if (!(x)) { fprintf(stderr,"pid=%d line=%d %s errno=%d EGL=%x GL=%x\n",getpid(),__LINE__,#x,errno,eglGetError(),glGetError()); exit(1); } } while(0)
+struct metadata { int width,height,fourcc,planes,stride,offset,sequence; uint64_t modifier; };
+struct egl_state { EGLDisplay d; EGLContext c; EGLSurface s; };
+static PFNEGLCREATEIMAGEKHRPROC create_image;
+static PFNEGLDESTROYIMAGEKHRPROC destroy_image;
+static PFNEGLEXPORTDMABUFIMAGEQUERYMESAPROC query_image;
+static PFNEGLEXPORTDMABUFIMAGEMESAPROC export_image;
+static PFNGLEGLIMAGETARGETTEXTURE2DOESPROC bind_image;
 
-typedef EGLBoolean (*PFNEGLEXPORTDMABUFIMAGEQUERYMESA)(EGLDisplay, EGLImageKHR,
-        int*, int*, EGLuint64KHR*);
-typedef EGLBoolean (*PFNEGLEXPORTDMABUFIMAGEMESA)(EGLDisplay, EGLImageKHR,
-        int*, EGLint*, EGLint*);
-typedef EGLImageKHR (*PFNEGLCREATEIMAGEKHR)(EGLDisplay, EGLContext, EGLenum,
-        EGLClientBuffer, const EGLint*);
-typedef EGLint (*PFNEGLGETERROR)(void);
-
-#define MAX_PLANES 4
-#define CHECK(cond, code) do { if (!(cond)) { \
-    fprintf(stderr, "FAIL %s (line %d): %s\n", #code, __LINE__, #cond); \
-    return code; } } while (0)
-
-enum {
-    ERR_NOEXT = 101, ERR_QUERYFN = 102, ERR_EXPORTFN = 103, ERR_BINDAPI = 104,
-    ERR_CFG = 105, ERR_CTX = 106, ERR_SURF = 107, ERR_CUR = 108, ERR_FBO = 109,
-    ERR_IMG = 110, ERR_QUERY = 111, ERR_EXPORT = 112, ERR_FDS = 113,
-    ERR_FOURCC = 114, ERR_VALIDATE = 115, ERR_IMPORT = 116, ERR_PIXELS = 117,
-    ERR_CYCLES = 118,
-};
-
-/* One shared command stream: "import" writes the just-exported buffer's fd
- * into a pipe so the parent (or a consumer) can map/validate it. */
-static int g_f0 = -1, g_f1 = -1, g_f2 = -1, g_f3 = -1;
-
-static EGLuint64KHR make_mod(uint32_t lo, uint32_t hi) {
-    return ((EGLuint64KHR)hi << 32) | lo;
+static struct egl_state initialize(void) {
+    struct egl_state e = { .d=eglGetDisplay(EGL_DEFAULT_DISPLAY) };
+    EGLint major,minor,count;
+    REQUIRE(e.d!=EGL_NO_DISPLAY && eglInitialize(e.d,&major,&minor));
+    REQUIRE(eglBindAPI(EGL_OPENGL_ES_API));
+    EGLint attrs[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES2_BIT,EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,EGL_NONE};
+    EGLConfig cfg; REQUIRE(eglChooseConfig(e.d,attrs,&cfg,1,&count) && count==1);
+    EGLint ca[]={EGL_CONTEXT_CLIENT_VERSION,2,EGL_NONE};
+    EGLint sa[]={EGL_WIDTH,1,EGL_HEIGHT,1,EGL_NONE};
+    e.c=eglCreateContext(e.d,cfg,EGL_NO_CONTEXT,ca); REQUIRE(e.c!=EGL_NO_CONTEXT);
+    e.s=eglCreatePbufferSurface(e.d,cfg,sa); REQUIRE(e.s!=EGL_NO_SURFACE);
+    REQUIRE(eglMakeCurrent(e.d,e.s,e.s,e.c));
+    create_image=(PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
+    destroy_image=(PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
+    query_image=(PFNEGLEXPORTDMABUFIMAGEQUERYMESAPROC)eglGetProcAddress("eglExportDMABUFImageQueryMESA");
+    export_image=(PFNEGLEXPORTDMABUFIMAGEMESAPROC)eglGetProcAddress("eglExportDMABUFImageMESA");
+    bind_image=(PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)eglGetProcAddress("glEGLImageTargetTexture2DOES");
+    REQUIRE(create_image && destroy_image && query_image && export_image && bind_image);
+    printf("pid=%d renderer=%s\n",getpid(),glGetString(GL_RENDERER)); fflush(stdout);
+    return e;
 }
-
-int main(void) {
-    int rc = 0;
-    EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    EGLint maj = 0, min = 0;
-    CHECK(eglInitialize(d, &maj, &min) == EGL_TRUE, ERR_CFG);
-
-    const char *ext = eglQueryString(d, EGL_EXTENSIONS);
-    int has_exp = ext && strstr(ext, "EGL_MESA_image_dma_buf_export");
-    int has_imp = ext && strstr(ext, "EGL_EXT_image_dma_buf_import");
-    printf("egl=%d.%d vendor=%s\n", maj, min, eglQueryString(d, EGL_VENDOR));
-    printf("ext_export=%d ext_import=%d\n", has_exp != 0, has_imp != 0);
-    if (!has_exp) { fprintf(stderr, "export extension not advertised\n"); return ERR_NOEXT; }
-
-    PFNEGLEXPORTDMABUFIMAGEQUERYMESA qfn =
-        (PFNEGLEXPORTDMABUFIMAGEQUERYMESA)eglGetProcAddress("eglExportDMABUFImageQueryMESA");
-    PFNEGLEXPORTDMABUFIMAGEMESA efn =
-        (PFNEGLEXPORTDMABUFIMAGEMESA)eglGetProcAddress("eglExportDMABUFImageMESA");
-    PFNEGLCREATEIMAGEKHR cfn =
-        (PFNEGLCREATEIMAGEKHR)eglGetProcAddress("eglCreateImageKHR");
-    printf("query_fn=%d export_fn=%d createimg_fn=%d\n", qfn != 0, efn != 0, cfn != 0);
-    CHECK(qfn, ERR_QUERYFN); CHECK(efn, ERR_EXPORTFN); CHECK(cfn, ERR_IMG);
-
-    CHECK(eglBindAPI(EGL_OPENGL_ES_API) == EGL_TRUE, ERR_BINDAPI);
-
-    EGLint cfgattr[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
-                         EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
-                         EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8,
-                         EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE };
-    EGLConfig cfg; EGLint ncfg = 0;
-    CHECK(eglChooseConfig(d, cfgattr, &cfg, 1, &ncfg) == EGL_TRUE && ncfg > 0, ERR_CFG);
-
-    EGLint ctxattr[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
-    EGLContext ctx = eglCreateContext(d, cfg, EGL_NO_CONTEXT, ctxattr);
-    CHECK(ctx != EGL_NO_CONTEXT, ERR_CTX);
-
-    /* Cover multiple sizes: tiny, launcher-relevant 720x1520-compatible, and a
-     * small test.  The launcher surfaces are 720x1520 @ 2x => 1440x3040. */
-    const int W = 256, H = 256;
-
-    EGLint pbattr[] = { EGL_WIDTH, W, EGL_HEIGHT, H, EGL_NONE };
-    EGLSurface surf = eglCreatePbufferSurface(d, cfg, pbattr);
-    CHECK(surf != EGL_NO_SURFACE, ERR_SURF);
-    CHECK(eglMakeCurrent(d, surf, surf, ctx) == EGL_TRUE, ERR_CUR);
-
-    GLuint fbo = 0, tex = 0;
-    glGenFramebuffers(1, &fbo); glGenTextures(1, &tex);
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
-    CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE, ERR_FBO);
-
-    /* Deterministic test pattern: RGB primaries + white/black + gradient. */
-    GLubyte *pix = malloc((size_t)W * H * 4);
-    CHECK(pix, ERR_FBO);
-    for (int y = 0; y < H; y++) {
-        for (int x = 0; x < W; x++) {
-            GLubyte *p = pix + (size_t)(y * W + x) * 4;
-            if (x < 64)      { p[0]=255; p[1]=0;   p[2]=0;   p[3]=255; } /* red */
-            else if (x < 128){ p[0]=0;   p[1]=255; p[2]=0;   p[3]=255; } /* green */
-            else if (x < 192){ p[0]=0;   p[1]=0;   p[2]=255; p[3]=255; } /* blue */
-            else             { p[0]=(GLubyte)x; p[1]=(GLubyte)y; p[2]=255-(GLubyte)x; p[3]=255; } /* gradient */
+static void terminate(struct egl_state e) {
+    REQUIRE(eglMakeCurrent(e.d,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT));
+    REQUIRE(eglDestroySurface(e.d,e.s)); REQUIRE(eglDestroyContext(e.d,e.c));
+    REQUIRE(eglTerminate(e.d)); eglReleaseThread();
+}
+static void color(int x,int width,int frame,unsigned char out[4]) {
+    static const unsigned char colors[5][3]={{255,0,0},{0,255,0},{0,0,255},{255,255,255},{0,0,0}};
+    int band=getenv("NUXEL_PROBE_SOLID") ? 0 : x*8/width;
+    out[3]=255;
+    if(band<5) memcpy(out,colors[(band+frame)%5],3);
+    else {out[0]=(x+frame)&255;out[1]=(frame>>8)&255;out[2]=(255-x+frame)&255;}
+}
+static void pattern(int width,int height,int frame) {
+    if (getenv("NUXEL_PROBE_SOLID")) {
+        unsigned char c[4];color(0,width,frame,c);
+        glClearColor(c[0]/255.f,c[1]/255.f,c[2]/255.f,1);
+        glClear(GL_COLOR_BUFFER_BIT);glFinish();REQUIRE(glGetError()==GL_NO_ERROR);
+        return;
+    }
+    glEnable(GL_SCISSOR_TEST);
+    for(int x=0;x<width;x++) {
+        unsigned char c[4];color(x,width,frame,c);
+        glScissor(x,0,1,height);glClearColor(c[0]/255.f,c[1]/255.f,c[2]/255.f,1);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+    glDisable(GL_SCISSOR_TEST);glFinish();REQUIRE(glGetError()==GL_NO_ERROR);
+}
+static void transfer(int socket,struct metadata *m,int *fd,int sending) {
+    union { struct cmsghdr align; unsigned char bytes[CMSG_SPACE(sizeof(int))]; } control={0};
+    struct iovec io={m,sizeof *m};
+    struct msghdr msg={.msg_iov=&io,.msg_iovlen=1,.msg_control=control.bytes,.msg_controllen=sizeof control};
+    if(sending) {
+        struct cmsghdr *c=CMSG_FIRSTHDR(&msg);c->cmsg_level=SOL_SOCKET;c->cmsg_type=SCM_RIGHTS;c->cmsg_len=CMSG_LEN(sizeof(int));
+        memcpy(CMSG_DATA(c),fd,sizeof *fd);
+        REQUIRE(sendmsg(socket,&msg,MSG_NOSIGNAL)==sizeof *m);
+    } else {
+        REQUIRE(recvmsg(socket,&msg,MSG_CMSG_CLOEXEC)==sizeof *m);
+        REQUIRE(!(msg.msg_flags&(MSG_TRUNC|MSG_CTRUNC)));
+        struct cmsghdr *c=CMSG_FIRSTHDR(&msg);
+        REQUIRE(c && c->cmsg_level==SOL_SOCKET && c->cmsg_type==SCM_RIGHTS && c->cmsg_len==CMSG_LEN(sizeof(int)));
+        memcpy(fd,CMSG_DATA(c),sizeof *fd); REQUIRE(*fd>=0);
+    }
+}
+static void consumer(int socket,int cycles,int width,int height) {
+    struct egl_state e=initialize();
+    unsigned char *pixels=malloc((size_t)width*height*4);REQUIRE(pixels);
+    for(int n=0;n<cycles;n++) {
+        struct metadata m;int fd=-1;transfer(socket,&m,&fd,0);
+        REQUIRE(m.width==width && m.height==height && m.sequence==n && m.planes==1);
+        REQUIRE(m.stride>=width*4 && m.offset>=0 && m.modifier==0);
+        off_t size=lseek(fd,0,SEEK_END);
+        REQUIRE(size>0 && (uint64_t)m.offset+(uint64_t)m.stride*(height-1)+(uint64_t)width*4<=(uint64_t)size);
+        EGLint attrs[]={EGL_WIDTH,width,EGL_HEIGHT,height,EGL_LINUX_DRM_FOURCC_EXT,m.fourcc,
+            EGL_DMA_BUF_PLANE0_FD_EXT,fd,EGL_DMA_BUF_PLANE0_OFFSET_EXT,m.offset,EGL_DMA_BUF_PLANE0_PITCH_EXT,m.stride,
+            EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT,0,EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT,0,EGL_NONE};
+        EGLImageKHR image=create_image(e.d,EGL_NO_CONTEXT,EGL_LINUX_DMA_BUF_EXT,NULL,attrs);REQUIRE(image!=EGL_NO_IMAGE_KHR);
+        GLuint tex,fbo;glGenTextures(1,&tex);glBindTexture(GL_TEXTURE_2D,tex);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        bind_image(GL_TEXTURE_2D,image);REQUIRE(glGetError()==GL_NO_ERROR);
+        glGenFramebuffers(1,&fbo);glBindFramebuffer(GL_FRAMEBUFFER,fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,tex,0);
+        REQUIRE(glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,pixels);REQUIRE(glGetError()==GL_NO_ERROR);
+        for(int y=0;y<height;y++) for(int x=0;x<width;x++) {
+            unsigned char expected[4];color(x,width,n,expected);
+            if(memcmp(expected,pixels+((size_t)y*width+x)*4,4)) {
+                fprintf(stderr,"pixel mismatch frame=%d x=%d y=%d expected=%u,%u,%u,%u got=%u,%u,%u,%u\n",n,x,y,expected[0],expected[1],expected[2],expected[3],pixels[((size_t)y*width+x)*4],pixels[((size_t)y*width+x)*4+1],pixels[((size_t)y*width+x)*4+2],pixels[((size_t)y*width+x)*4+3]);exit(2);
+            }
         }
+        glDeleteFramebuffers(1,&fbo);glDeleteTextures(1,&tex);REQUIRE(destroy_image(e.d,image));close(fd);
+        REQUIRE(send(socket,&n,sizeof n,MSG_NOSIGNAL)==sizeof n);
     }
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, pix);
-    glFinish();
-    free(pix);
-
-    EGLImageKHR img = cfn(d, ctx, EGL_GL_TEXTURE_2D, (EGLClientBuffer)(uintptr_t)tex, NULL);
-    CHECK(img != EGL_NO_IMAGE_KHR, ERR_IMG);
-
-    /* ----- query ----- */
-    int fourcc = 0, num_planes = 0; EGLuint64KHR mods[MAX_PLANES] = {0};
-    EGLBoolean qr = qfn(d, img, &fourcc, &num_planes, mods);
-    printf("query_result=%d fourcc=0x%08x planes=%d mod0=%llu\n",
-           qr, fourcc, num_planes, (unsigned long long)mods[0]);
-    CHECK(qr == EGL_TRUE, ERR_QUERY);
-    CHECK(num_planes >= 1 && num_planes <= MAX_PLANES, ERR_QUERY);
-    CHECK(fourcc != 0, ERR_FOURCC);
-
-    /* ----- export ----- */
-    int fds[MAX_PLANES] = {-1,-1,-1,-1};
-    EGLint strides[MAX_PLANES] = {0};
-    EGLint offsets[MAX_PLANES] = {0};
-    EGLBoolean er = efn(d, img, fds, strides, offsets);
-    printf("export_result=%d\n", er);
-    CHECK(er == EGL_TRUE, ERR_EXPORT);
-
-    for (int p = 0; p < num_planes; p++) {
-        CHECK(fds[p] >= 0, ERR_FDS);
-        CHECK(strides[p] > 0, ERR_VALIDATE);
-        CHECK(offsets[p] >= 0, ERR_VALIDATE);
-        printf("plane%d fd=%d stride=%d offset=%d\n", p, fds[p], strides[p], offsets[p]);
+    free(pixels);terminate(e);close(socket);
+}
+int main(int argc,char **argv) {
+    int cycles=argc>1?atoi(argv[1]):2000,width=argc>2?atoi(argv[2]):64,height=argc>3?atoi(argv[3]):64;
+    REQUIRE(cycles>0 && cycles<=100000 && width>=8 && width<=4096 && height>0 && height<=4096);
+    int sockets[2];REQUIRE(socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC,0,sockets)==0);
+    struct timeval limit={.tv_sec=30};
+    for(int i=0;i<2;i++) { REQUIRE(!setsockopt(sockets[i],SOL_SOCKET,SO_RCVTIMEO,&limit,sizeof limit));REQUIRE(!setsockopt(sockets[i],SOL_SOCKET,SO_SNDTIMEO,&limit,sizeof limit)); }
+    pid_t pid=fork();REQUIRE(pid>=0);
+    if(!pid) {close(sockets[0]);consumer(sockets[1],cycles,width,height);return 0;}
+    close(sockets[1]);struct egl_state e=initialize();
+    GLuint tex=0,fbo=0;EGLImageKHR image=EGL_NO_IMAGE_KHR;
+    for(int n=0;n<cycles;n++) {
+        /* Four uses per allocation: ACK is the consumer release contract. */
+        if(n%4==0) {
+            if(image!=EGL_NO_IMAGE_KHR) {REQUIRE(destroy_image(e.d,image));glDeleteFramebuffers(1,&fbo);glDeleteTextures(1,&tex);}
+            glGenTextures(1,&tex);glBindTexture(GL_TEXTURE_2D,tex);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+            glGenFramebuffers(1,&fbo);glBindFramebuffer(GL_FRAMEBUFFER,fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,tex,0);
+            REQUIRE(glGetError()==GL_NO_ERROR && glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);
+            image=create_image(e.d,e.c,EGL_GL_TEXTURE_2D_KHR,(EGLClientBuffer)(uintptr_t)tex,NULL);REQUIRE(image!=EGL_NO_IMAGE_KHR);
+        }
+        pattern(width,height,n);
+        /* Local reference isolates rendering faults from cross-process import. */
+        if (getenv("NUXEL_PROBE_LOCAL_REFERENCE")) {
+            unsigned char *reference=malloc((size_t)width*height*4);REQUIRE(reference);
+            glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,reference);
+            REQUIRE(glGetError()==GL_NO_ERROR);
+            for(int y=0;y<height;y++) for(int x=0;x<width;x++) {
+                unsigned char expected[4];color(x,width,n,expected);
+                if(memcmp(expected,reference+((size_t)y*width+x)*4,4)) {
+                    unsigned char *p=reference+((size_t)y*width+x)*4;
+                    fprintf(stderr,"PRODUCER mismatch frame=%d x=%d y=%d expected=%u,%u,%u,%u got=%u,%u,%u,%u\n",n,x,y,expected[0],expected[1],expected[2],expected[3],p[0],p[1],p[2],p[3]);exit(3);
+                }
+            }
+            free(reference);
+        }
+        struct metadata m={.width=width,.height=height,.sequence=n};
+        EGLuint64KHR modifiers[4]={0};
+        REQUIRE(query_image(e.d,image,&m.fourcc,&m.planes,modifiers));
+        if(n==0) fprintf(stderr,"query planes=%d fourcc=%08x modifier=%llx\n",m.planes,m.fourcc,(unsigned long long)modifiers[0]);
+        REQUIRE(m.planes==1 && modifiers[0]==0);m.modifier=modifiers[0];
+        int fds[4]={-1,-1,-1,-1};EGLint strides[4]={0},offsets[4]={0};
+        REQUIRE(export_image(e.d,image,fds,strides,offsets));REQUIRE(fds[0]>=0);
+        m.stride=strides[0];m.offset=offsets[0];
+        transfer(sockets[0],&m,&fds[0],1);close(fds[0]);
+        int ack=-1;REQUIRE(recv(sockets[0],&ack,sizeof ack,0)==sizeof ack && ack==n);
+        if(n==0) {printf("fourcc=%08x modifier=%llu stride=%d offset=%d\n",m.fourcc,(unsigned long long)m.modifier,m.stride,m.offset);fflush(stdout);}
     }
-    g_f0 = fds[0]; g_f1 = fds[1]; g_f2 = fds[2]; g_f3 = fds[3];
-
-    /* ----- in-process consumer import (prove transport) ----- */
-    if (has_imp) {
-        EGLint attrs[64]; int a = 0;
-        attrs[a++] = EGL_WIDTH; attrs[a++] = W;
-        attrs[a++] = EGL_HEIGHT; attrs[a++] = H;
-        attrs[a++] = EGL_LINUX_DRM_FOURCC_EXT; attrs[a++] = fourcc;
-        attrs[a++] = EGL_DMA_BUF_PLANE0_FD_EXT; attrs[a++] = fds[0];
-        attrs[a++] = EGL_DMA_BUF_PLANE0_OFFSET_EXT; attrs[a++] = offsets[0];
-        attrs[a++] = EGL_DMA_BUF_PLANE0_PITCH_EXT; attrs[a++] = strides[0];
-        attrs[a++] = EGL_NONE;
-        EGLImageKHR imp = cfn(d, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT,
-                              (EGLClientBuffer)NULL, attrs);
-        CHECK(imp != EGL_NO_IMAGE_KHR, ERR_IMPORT);
-        /* Re-export the imported image to confirm a genuine round-trip. */
-        int fourcc2 = 0, np2 = 0; EGLuint64KHR mods2[MAX_PLANES] = {0};
-        EGLBoolean qr2 = qfn(d, imp, &fourcc2, &np2, mods2);
-        printf("import_reimport_result=%d\n", qr2);
-        CHECK(qr2 == EGL_TRUE, ERR_IMPORT);
-        eglDestroyImage(d, imp);
-    }
-
-    /* ----- bounded allocation/import/reuse cycles ----- */
-    const int CYCLES = 2000;
-    for (int i = 0; i < CYCLES; i++) {
-        EGLImageKHR ci = cfn(d, ctx, EGL_GL_TEXTURE_2D, (EGLClientBuffer)(uintptr_t)tex, NULL);
-        CHECK(ci != EGL_NO_IMAGE_KHR, ERR_CYCLES);
-        int cf = 0, cp = 0; EGLuint64KHR cm[MAX_PLANES] = {0};
-        EGLBoolean cq = qfn(d, ci, &cf, &cp, cm);
-        CHECK(cq == EGL_TRUE, ERR_CYCLES);
-        int cfds[MAX_PLANES]; EGLint cst[MAX_PLANES], coff[MAX_PLANES];
-        EGLBoolean ce = efn(d, ci, cfds, cst, coff);
-        CHECK(ce == EGL_TRUE, ERR_CYCLES);
-        for (int p = 0; p < cp; p++) { if (cfds[p] >= 0) close(cfds[p]); }
-        eglDestroyImage(d, ci);
-    }
-    printf("cycles=%d ok\n", CYCLES);
-    printf("PROBE_OK\n");
+    REQUIRE(destroy_image(e.d,image));glDeleteFramebuffers(1,&fbo);glDeleteTextures(1,&tex);terminate(e);close(sockets[0]);
+    int status;REQUIRE(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==0);
+    printf("PASS cross-process pixels cycles=%d allocations=%d reuse=%d dimensions=%dx%d\n",cycles,(cycles+3)/4,cycles-(cycles+3)/4,width,height);
     return 0;
 }

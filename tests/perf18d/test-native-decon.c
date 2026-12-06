@@ -17,6 +17,8 @@
 #include <fcntl.h>
 #include <dirent.h>
 #include <unistd.h>
+#include <errno.h>
+#include <string.h>
 #include <wlr/interfaces/wlr_buffer.h>
 
 static int mock_signal_fd=-1;
@@ -27,6 +29,7 @@ static int mock_remained_frames=1;
 static int provide_release=1;
 static int signal_immediately;
 static int mock_panel_on=1;
+static int unblank_error, panel_error, brightness_error;
 static unsigned commits;
 static unsigned test_stride=2944;
 static uint32_t test_format;
@@ -44,7 +47,13 @@ static int test_close(int fd) {
 }
 
 static int test_ioctl(int fd, unsigned long request, ...);
-static int test_open(const char *path,int flags,...){(void)path;(void)flags;return open("/dev/null",O_WRONLY|O_CLOEXEC);}
+static int test_open(const char *path,int flags,...){
+    (void)flags;
+    int error = strstr(path,"bl_power") ? panel_error :
+        strstr(path,"/brightness") ? brightness_error : 0;
+    if(error){errno=error;return -1;}
+    return open("/dev/null",O_WRONLY|O_CLOEXEC);
+}
 static FILE *test_fopen(const char *path,const char *mode){(void)path;(void)mode;return NULL;}
 #define open test_open
 #define fopen test_fopen
@@ -71,6 +80,7 @@ static int test_ioctl(int fd,unsigned long request,...){
     (void)fd;
     if(request==FBIOBLANK){
         va_list ap;va_start(ap,request);int mode=va_arg(ap,int);va_end(ap);
+        if(mode==FB_BLANK_UNBLANK && unblank_error){errno=unblank_error;return -1;}
         mock_panel_on=mode==FB_BLANK_UNBLANK;return 0;
     }
     va_list ap;va_start(ap,request);void *arg=va_arg(ap,void*);va_end(ap);
@@ -160,6 +170,7 @@ static void reset(void){
     if(signal_fd>=0){close(signal_fd);signal_fd=-1;}
     if(mock_rel_fd>=0){close(mock_rel_fd);mock_rel_fd=-1;}
     commits=0;fence_status=1;inject_failure=0;mock_remained_frames=1;provide_release=1;signal_immediately=0;
+    unblank_error=panel_error=brightness_error=0;
     mock_panel_on=1;test_stride=2944;test_format=DRM_FORMAT_XRGB8888;
     expected_acquire_fd=-1;
     acquire_closes=0;
@@ -179,6 +190,40 @@ static unsigned fd_count(void){
 }
 int main(void){
     struct wl_event_loop *loop=wl_event_loop_create();
+
+    /* Exercise the production wake code, not a second model of it. */
+    for(int permanent=0; permanent<2; permanent++) {
+      struct decon_backend b;setup(&b,loop);reset();
+      struct wlr_buffer *a=buffer_new();brightness_error=EIO;
+      assert(commit_buffer(&b,a,1));finish_fence(&b);
+      assert(b.wake_pending && b.panel_attr_errno==-EIO && b.wake_retries==1);
+      if(permanent) {
+        for(int i=0;i<10;i++) kick(&b);
+        assert(b.failed && b.wake_pending && b.wake_retries==WAKEMAX_RETRIES);
+      } else {
+        brightness_error=0;kick(&b);
+        assert(!b.wake_pending && !b.failed);
+      }
+      output_destroy(&b.output);wlr_buffer_drop(a);
+    }
+    { struct decon_backend b;setup(&b,loop);reset();
+      b.black_needed=true;assert(submit(&b,NULL,0));finish_fence(&b);
+      kick(&b);assert(b.wake_pending && !b.wake_frame_ready);
+      struct wlr_buffer *a=buffer_new();panel_error=EIO;
+      assert(commit_buffer(&b,a,1));finish_fence(&b);
+      assert(b.wake_pending && b.panel_attr_errno==-EIO);
+      control_command(&b,"screen-off");kick(&b);
+      assert(!b.powered && b.active && b.panel_on);
+      panel_error=0;finish_fence(&b);
+      assert(!b.panel_on && !mock_panel_on && !b.wake_pending);
+      unblank_error=EIO;control_command(&b,"screen-on");kick(&b);
+      assert(b.power_requested && !b.powered && !b.output.enabled);
+      unblank_error=0;kick(&b);assert(b.powered && b.output.enabled);
+      if(!b.active)kick(&b);
+      finish_fence(&b);assert(b.wake_pending);
+      assert(commit_buffer(&b,a,1));finish_fence(&b);assert(!b.wake_pending);
+      output_destroy(&b.output);wlr_buffer_drop(a);
+    }
 
     /* Prepared output work cannot be committed before the producer supplies
      * a fence. WIN_CONFIG borrows the fd; userspace closes it exactly once

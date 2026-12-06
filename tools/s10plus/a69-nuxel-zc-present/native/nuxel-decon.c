@@ -90,6 +90,7 @@ struct decon_backend {
      * brightness value is written only once the panel is genuinely unblanked,
      * and wake_pending is never cleared until every required operation has
      * truly completed. */
+    bool wake_frame_ready; /* authorized completion in current generation */
     bool controller_on, panel_blanked;      /* actual hardware state */
     int wake_retries, panel_attr_errno;      /* bounded nonblocking recovery */
 };
@@ -116,18 +117,14 @@ static int panel_attribute_write(const char *path, int value) {
     char buf[24];
     int n = snprintf(buf, sizeof buf, "%d\n", value);
     if (n <= 0 || n >= (int)sizeof buf) { close(fd); return -EINVAL; }
-    ssize_t off = 0;
-    while (off < n) {
-        ssize_t w = write(fd, buf + off, (size_t)(n - off));
-        if (w < 0) {
-            if (errno == EINTR) continue;
-            int e = -errno;
-            wlr_log_errno(WLR_ERROR, "DECON panel attribute write %s", path);
-            close(fd);
-            return e;
-        }
-        if (w == 0) { close(fd); return -EIO; }
-        off += w;
+    /* A sysfs store is one transaction: never submit a short-write suffix
+     * as a second attribute value. Retry only an interrupted transaction. */
+    ssize_t written;
+    do { written = write(fd, buf, (size_t)n); } while (written < 0 && errno == EINTR);
+    int error = written < 0 ? -errno : written != n ? -EIO : 0;
+    if (error) {
+        close(fd);
+        return error;
     }
     close(fd);
     return 0;
@@ -151,7 +148,10 @@ static void decon_pm_hold(void) {
 static bool decon_assert_on(struct decon_backend *b, const char *why) {
     decon_pm_hold();
     if (ioctl(b->fb, FBIOBLANK, FB_BLANK_UNBLANK) < 0) {
+        int error = errno;
+        b->panel_attr_errno = -error;
         wlr_log_errno(WLR_ERROR, "DECON unblank (%s)", why);
+        errno = error;
         return false;
     }
     return true;
@@ -407,7 +407,7 @@ static int stats(void *data) {
             b->acquire_fences, b->synchronous_producers,
             n1, n5 / 5, p50_5, p95_5, p99_5,
             b->max_gap_ms,
-            b->powered?"true":"false", b->generation && !b->failed?"true":"false",
+            b->powered && !b->wake_pending && !b->failed?"true":"false", b->generation && !b->failed?"true":"false",
             b->wake_pending?"true":"false", b->failed?"true":"false");
         fclose(f); rename("/run/nuxel-zc-present.json.tmp", "/run/nuxel-zc-present.json");
     }
@@ -583,7 +583,8 @@ static void publish_power(struct decon_backend *b) {
         FILE *f = fopen(tmp, "we");
         if (!f) continue;
         fprintf(f, "DISPLAY_%s\ndisplay=%s\nowner=native-decon\nwake_pending=%d\n",
-            b->powered ? "ON" : "OFF", b->powered ? "on" : "off", b->wake_pending);
+            b->powered && !b->wake_pending && !b->failed ? "ON" : "OFF",
+            b->powered && !b->wake_pending && !b->failed ? "on" : "off", b->wake_pending);
         fclose(f); rename(tmp, paths[i]);
     }
 }
@@ -633,8 +634,10 @@ static int kick(void *data) {
          * black/wake transaction directly, then we align out->enabled. */
         if (b->powered != b->requested_power) {
             wlr_nuxel_decon_set_power(&b->output, b->requested_power);
-            b->output.enabled = b->requested_power;
+            b->output.enabled = b->powered;
             if (b->failed) return 0;
+            /* Preserve a failed controller-on request for the timer retry. */
+            if (b->powered != b->requested_power) return 0;
         }
         b->power_requested=false;
         wl_event_source_timer_update(b->kick, 1);
@@ -651,7 +654,7 @@ static int kick(void *data) {
     /* A previously interrupted wake: retry the hardware panel operations now
      * that no fence is outstanding, without busy-waiting. */
     if (b->powered && b->wake_pending && b->panel_on && !b->black_needed &&
-            b->generation && b->pending_generation == b->generation &&
+            b->wake_frame_ready && b->generation && b->pending_generation == b->generation &&
             b->pending_wake == b->wake) {
         if (!b->active) {
             if (finish_wake(b)) publish_power(b);
@@ -674,7 +677,8 @@ static int kick(void *data) {
  * a new screen-off request, or a repeated permanent failure makes this decline
  * rather than ever declaring a failed wake as complete. */
 static bool finish_wake(struct decon_backend *b) {
-    if (!b->powered || b->failed) return false;
+    if (!b->powered || b->failed || !b->wake_frame_ready ||
+            (b->power_requested && !b->requested_power)) return false;
     /* A new screen-off or security generation invalidates this wake work. */
     if (b->wake_pending == false) return false;
     if (!b->generation || b->pending_generation != b->generation ||
@@ -758,7 +762,14 @@ static int check_fences(int fd, uint32_t mask, void *data) {
         if (!b->powered && ioctl(b->fb, FBIOBLANK, FB_BLANK_POWERDOWN) < 0) {
             fail(b, "panel powerdown"); return 0;
         }
-        if (!b->powered) { b->panel_on = false; panel_attribute_write(BL_POWER, FB_BLANK_POWERDOWN); }
+        if (!b->powered) {
+            b->panel_on = b->controller_on = false;
+            int error = panel_attribute_write(BL_POWER, FB_BLANK_POWERDOWN);
+            b->panel_attr_errno = error;
+            b->panel_blanked = error == 0;
+            b->wake_pending = false;
+            publish_power(b);
+        }
     } else {
         b->completed++;
         struct timespec when; clock_gettime(CLOCK_MONOTONIC, &when);
@@ -778,9 +789,11 @@ static int check_fences(int fd, uint32_t mask, void *data) {
              * panel is actually unblanked AND brightness restored. A failed
              * write leaves the panel in its previous (blank) state and the
              * wake retried on the next safe completion. */
+            b->wake_frame_ready = true;
             if (finish_wake(b)) {
                 publish_power(b);
-            } else if (b->failed) {
+            } else {
+                /* Keep the retry timer's bounded backoff intact. */
                 return 0;
             }
         }
@@ -805,6 +818,7 @@ void wlr_nuxel_decon_set_generation(struct wlr_output *out, uint64_t generation)
     if (!wlr_output_is_nuxel_decon(out)) return;
     struct decon_backend *b = from_output(out);
     b->generation = generation; b->authorized = NULL;
+    b->wake_frame_ready = false; b->wake_retries = 0;
     b->wake++; b->wake_pending = true; b->black_needed = true;
     brightness_write(0); wl_event_source_timer_update(b->kick, 1);
 }
@@ -827,10 +841,10 @@ void wlr_nuxel_decon_set_power(struct wlr_output *out, bool enabled) {
             /* Bounded, generation-aware, nonblocking recovery for legitimate
              * transient errors (e.g. panel readiness during suspend/resume). */
             wlr_log_errno(WLR_ERROR, "DECON wake unblank failed; scheduling recovery");
-            b->wake_retries++;
-            b->recover_needed = true;
+            b->power_requested = true;
+            b->requested_power = true;
             b->powered = false;
-            wl_event_source_timer_update(b->kick, 64);
+            schedule_wake_retry(b);
             return;
         }
         b->powered = true;
@@ -841,9 +855,8 @@ void wlr_nuxel_decon_set_power(struct wlr_output *out, bool enabled) {
     } else {
         b->powered = false;
         wlr_nuxel_decon_set_generation(out, b->generation);
-        b->controller_on = false;
-        b->panel_on = false;
-        b->panel_blanked = true;
+        /* Keep the actual controller/panel state until black has retired.
+         * Clearing panel_on here prevents kick() from submitting black. */
     }
     b->wake_retries = 0;
     publish_power(b);
@@ -872,7 +885,8 @@ static bool output_commit(struct wlr_output *out, const struct wlr_output_state 
     if (!out->enabled && (s->committed & WLR_OUTPUT_STATE_ENABLED) && s->enabled) {
         if (!b->panel_on) wlr_nuxel_decon_set_power(out, true);
         if (b->failed) return false;
-        b->powered = true; b->black_needed = true; b->authorized = NULL;
+        if (!b->powered || !b->panel_on) return false;
+        b->black_needed = true; b->authorized = NULL;
         return submit(b, NULL, out->commit_seq + 1);
     }
     if ((s->committed & WLR_OUTPUT_STATE_ENABLED) && s->enabled != b->powered)

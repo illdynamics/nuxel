@@ -374,7 +374,7 @@ def webkit_status(deep):
     links, ferr = fd_links(pid)
     mali = sum(1 for _, t in links if t == "/dev/mali0") if ferr is None else None
     transport_fds = [{"fd": n, "target": t} for n, t in links
-                     if "udmabuf" in t or "dmabuf" in t or "/dev/dri" in t]
+                     if "udmabuf" in t or "dmabuf" in t]
     gallium = mapping_paths(pid, "libgallium")
     env = {}
     raw = read("/proc/%d/environ" % pid, 131072)
@@ -396,18 +396,20 @@ def webkit_status(deep):
         "gallium_library": mapping_paths(pid, "libgallium"),
         "mali_fds": mali,
         "transport_fds": transport_fds,
-        "transport": "shm" if not transport_fds else "dmabuf-candidate",
+        # A sampled FD table cannot establish which buffers were committed,
+        # nor does absence of an FD prove SHM (export FDs can be short-lived).
+        "transport": "unknown" if not transport_fds else "dmabuf-candidate",
         "gpu_rendering": gpu,
         "fd_scan": "ok" if ferr is None else "denied",
         "fd_scan_error": str(ferr) if ferr else None,
         "env": env,
         "webkit_2_54_1_gate": {
-            "requires_drmMainDevice": True,
-            "drm_main_device_null": not os.path.exists("/dev/dri"),
+            "requires_drmMainDevice": "depends on installed WebKit backend",
+            "drm_main_device_null": None,
             "web_render_device_file": env.get("WEBKIT_WEB_RENDER_DEVICE_FILE",
                                               "unset"),
-            "hardware_transport_available": bool(transport_fds),
-            "note": "SHM is honest; DMA-BUF requires a real DRM/GBM device.",
+            "hardware_transport_available": None,
+            "note": "DRM nodes and open buffers do not prove client presentation. Require producer, UI consumer and compositor commit evidence.",
         },
     }
     if deep and shutil.which("strace"):
@@ -672,12 +674,11 @@ def capabilities(doc):
     caps["webkit_shm_presentation"] = (
         "PASS" if wk.get("transport") == "shm" and wk.get("gpu_rendering") else
         ("FALLBACK" if wk.get("transport") == "shm" else "NOT TESTED"))
-    if os.path.isfile(WEBKIT_DMABUF_PROOF):
-        caps["webkit_dmabuf_presentation"] = "PASS (proof file present)"
-    elif wk.get("transport") == "dmabuf-candidate":
+    # A leftover proof file is not evidence for the current process generation.
+    if wk.get("transport") == "dmabuf-candidate":
         caps["webkit_dmabuf_presentation"] = "PARTIAL (fds observed; cross-process proof missing)"
     else:
-        caps["webkit_dmabuf_presentation"] = "BLOCKED"
+        caps["webkit_dmabuf_presentation"] = "NOT VERIFIED"
     caps["zero_cpu_copy_presentation"] = "PASS" if fb.get("zero_cpu_copy") else "INACTIVE"
     caps["zero_copy_scanout"] = "PASS" if fb.get("direct_compositor_output") else "INACTIVE"
     caps["framebuffer_bridge"] = (

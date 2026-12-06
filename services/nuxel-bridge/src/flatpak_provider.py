@@ -113,6 +113,9 @@ RENDERER_POLICIES = {
     "com.stremio.Stremio": {
         "mode": "hardware-kbase",
         "reason": "Gtk4/WebKitGTK shell; host kbase panfrost verified in-sandbox (Mali-G76 MC12)",
+        # VGEM is not the Mali device. Use the same native surfaceless EGL
+        # path as Home; opening VGEM inside WebKit's sandbox aborts EGL init.
+        "env": ["WEBKIT_DMABUF_RENDERER_DISABLE_GBM=1", "WEBKIT_WEBGL_DISABLE_GBM=1"],
     },
     # Signal Desktop is Qt (QtWebEngine-era Electron fork), not Chromium-branded
     # Electron: it takes no Chromium argv switches.
