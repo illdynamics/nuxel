@@ -37,6 +37,8 @@
 #define PANEL_W 1440
 #define PANEL_H 3040
 #define DEADLINE_MS 250
+/* Bounded wake retries before hard failure (PERF18S). */
+#define WAKEMAX_RETRIES 5
 #define BRIGHTNESS "/sys/class/backlight/panel/brightness"
 #define MAX_BRIGHTNESS "/sys/class/backlight/panel/max_brightness"
 #define BL_POWER "/sys/class/backlight/panel/bl_power"
@@ -82,6 +84,14 @@ struct decon_backend {
     unsigned skipped;
     bool recover_needed;
     bool active, black_pending, black_needed, powered, panel_on, wake_pending, failed, started;
+    /* Wake-state correctness (PERF18S). `powered`/`panel_on` reflect the
+     * *requested* logical intent; the controller/panel only become genuinely
+     * on after the corresponding hardware operations succeed. The pending
+     * brightness value is written only once the panel is genuinely unblanked,
+     * and wake_pending is never cleared until every required operation has
+     * truly completed. */
+    bool controller_on, panel_blanked;      /* actual hardware state */
+    int wake_retries, panel_attr_errno;      /* bounded nonblocking recovery */
 };
 static const struct wlr_output_impl output_impl;
 static const struct wlr_backend_impl backend_impl;
@@ -93,11 +103,34 @@ static struct decon_backend *from_output(struct wlr_output *out) {
 bool wlr_output_is_nuxel_decon(struct wlr_output *out) {
     return out && out->impl == &output_impl;
 }
-static void panel_attribute_write(const char *path, int value) {
+/* Returns 0 on success, or the negative errno of the failed operation.
+ * Handles failed open and short/interrupted write and preserves the actual
+ * error so callers can make real wake-completion decisions. */
+static int panel_attribute_write(const char *path, int value) {
     int fd = open(path, O_WRONLY | O_CLOEXEC);
-    if (fd >= 0) { char buf[24]; int n = snprintf(buf, sizeof buf, "%d\n", value);
-        if (write(fd, buf, n) != n) wlr_log_errno(WLR_ERROR, "DECON panel attribute %s", path);
-        close(fd); }
+    if (fd < 0) {
+        int e = -errno;
+        wlr_log_errno(WLR_ERROR, "DECON panel attribute open %s", path);
+        return e;
+    }
+    char buf[24];
+    int n = snprintf(buf, sizeof buf, "%d\n", value);
+    if (n <= 0 || n >= (int)sizeof buf) { close(fd); return -EINVAL; }
+    ssize_t off = 0;
+    while (off < n) {
+        ssize_t w = write(fd, buf + off, (size_t)(n - off));
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            int e = -errno;
+            wlr_log_errno(WLR_ERROR, "DECON panel attribute write %s", path);
+            close(fd);
+            return e;
+        }
+        if (w == 0) { close(fd); return -EIO; }
+        off += w;
+    }
+    close(fd);
+    return 0;
 }
 static void sysfs_write(const char *path, const char *value) {
     int fd = open(path, O_WRONLY | O_CLOEXEC);
@@ -108,7 +141,7 @@ static void sysfs_write(const char *path, const char *value) {
         close(fd);
     } else wlr_log_errno(WLR_DEBUG, "DECON sysfs open %s", path);
 }
-static void brightness_write(int value) { panel_attribute_write(BRIGHTNESS, value); }
+static int brightness_write(int value) { return panel_attribute_write(BRIGHTNESS, value); }
 static void decon_pm_hold(void) {
     sysfs_write(DECON_PM_CONTROL, "on");
     sysfs_write(PANEL_PM_CONTROL, "on");
@@ -425,6 +458,8 @@ static bool track(struct decon_backend *b, struct wlr_buffer *buffer) {
     return true;
 }
 static int check_fences(int fd, uint32_t mask, void *data);
+static bool finish_wake(struct decon_backend *b);
+static void schedule_wake_retry(struct decon_backend *b);
 static void check_fences_idle(void *data) {
     struct decon_backend *b = data;
     b->completion_idle = NULL;
@@ -611,11 +646,88 @@ static int kick(void *data) {
             return 0;
         }
         b->recover_needed = false;
+        b->controller_on = true;
+    }
+    /* A previously interrupted wake: retry the hardware panel operations now
+     * that no fence is outstanding, without busy-waiting. */
+    if (b->powered && b->wake_pending && b->panel_on && !b->black_needed &&
+            b->generation && b->pending_generation == b->generation &&
+            b->pending_wake == b->wake) {
+        if (!b->active) {
+            if (finish_wake(b)) publish_power(b);
+        } else {
+            wl_event_source_timer_update(b->kick, 32);
+        }
+        return 0;
     }
     if (b->black_needed && b->panel_on) submit(b, NULL, 0);
     else if (b->powered && b->output.enabled) wlr_output_send_frame(&b->output);
     return 0;
 }
+/* Genuine panel wake completion (PERF18S).
+ *
+ * Returns true only when every required hardware operation has truly
+ * succeeded: the panel is unblanked (BL_POWER -> FB_BLANK_UNBLANK) and the
+ * brightness is restored. On any failure the actual errno is preserved in
+ * b->panel_attr_errno, wake_pending stays set, and a bounded nonblocking
+ * retry is scheduled via the kick timer. A stale security/wake generation,
+ * a new screen-off request, or a repeated permanent failure makes this decline
+ * rather than ever declaring a failed wake as complete. */
+static bool finish_wake(struct decon_backend *b) {
+    if (!b->powered || b->failed) return false;
+    /* A new screen-off or security generation invalidates this wake work. */
+    if (b->wake_pending == false) return false;
+    if (!b->generation || b->pending_generation != b->generation ||
+            b->pending_wake != b->wake || b->black_needed) {
+        return false;
+    }
+    int r = panel_attribute_write(BL_POWER, FB_BLANK_UNBLANK);
+    if (r < 0) {
+        b->panel_attr_errno = r;
+        wlr_log(WLR_ERROR, "DECON wake unblank failed (%d); retry %u",
+            r, b->wake_retries);
+        schedule_wake_retry(b);
+        return false;
+    }
+    /* Only restore brightness once the panel is genuinely unblanked. */
+    r = brightness_write(b->brightness);
+    if (r < 0) {
+        b->panel_attr_errno = r;
+        wlr_log(WLR_ERROR, "DECON wake brightness restore failed (%d); retry %u",
+            r, b->wake_retries);
+        schedule_wake_retry(b);
+        return false;
+    }
+    /* Fully completed physical wake. */
+    b->controller_on = true;
+    b->panel_on = true;
+    b->panel_blanked = false;
+    b->wake_pending = false;
+    b->wake_retries = 0;
+    b->panel_attr_errno = 0;
+    wlr_log(WLR_INFO, "DECON wake complete (generation=%"PRIu64" wake=%"PRIu64")",
+        b->generation, b->wake);
+    return true;
+}
+
+/* Bounded, generation-aware, nonblocking wake recovery. Never busy-waits and
+ * never creates an endless retry loop: after WAKEMAX_RETRIES the backend
+ * declares a genuine hardware failure instead of silently continuing. */
+static void schedule_wake_retry(struct decon_backend *b) {
+    if (b->failed) return;
+    b->wake_retries++;
+    if (b->wake_retries >= WAKEMAX_RETRIES) {
+        wlr_log(WLR_ERROR,
+            "DECON panel wake failed permanently (errno=%d) after %u attempts",
+            b->panel_attr_errno, b->wake_retries);
+        fail(b, "panel wake permanent failure");
+        return;
+    }
+    /* Exponential backoff capped at 256 ms; nonblocking. */
+    unsigned delay = (b->wake_retries >= 6) ? 256 : (16u << b->wake_retries);
+    wl_event_source_timer_update(b->kick, (int)delay);
+}
+
 static int check_fences(int fd, uint32_t mask, void *data) {
     (void)fd;
     struct decon_backend *b = data;
@@ -662,9 +774,15 @@ static int check_fences(int fd, uint32_t mask, void *data) {
          * legacy fbdev allocation), undoing this native presentation. */
         if (b->powered && b->generation && b->pending_generation == b->generation &&
                 b->pending_wake == b->wake && !b->black_needed && b->wake_pending) {
-            panel_attribute_write(BL_POWER, FB_BLANK_UNBLANK);
-            brightness_write(b->brightness); b->wake_pending = false;
-            publish_power(b);
+            /* Genuine wake completion: never clear wake_pending until the
+             * panel is actually unblanked AND brightness restored. A failed
+             * write leaves the panel in its previous (blank) state and the
+             * wake retried on the next safe completion. */
+            if (finish_wake(b)) {
+                publish_power(b);
+            } else if (b->failed) {
+                return 0;
+            }
         }
     }
     /* Commit fences pace normal rendering. Idle compositors decline frames
@@ -701,13 +819,33 @@ void wlr_nuxel_decon_set_power(struct wlr_output *out, bool enabled) {
     if (!wlr_output_is_nuxel_decon(out)) return;
     struct decon_backend *b = from_output(out);
     if (b->powered == enabled) return;
-    b->powered = enabled;
-    wlr_nuxel_decon_set_generation(out, b->generation);
     if (enabled) {
-        if (!decon_assert_on(b, "set_power on")) { fail(b, "wake unblank"); return; }
+        /* Drive the controller on first. Do NOT advertise display-on until
+         * the unblank genuinely succeeded; a failed ioctl leaves `powered`
+         * false so the compositor retries via the bounded kick path. */
+        if (!decon_assert_on(b, "set_power on")) {
+            /* Bounded, generation-aware, nonblocking recovery for legitimate
+             * transient errors (e.g. panel readiness during suspend/resume). */
+            wlr_log_errno(WLR_ERROR, "DECON wake unblank failed; scheduling recovery");
+            b->wake_retries++;
+            b->recover_needed = true;
+            b->powered = false;
+            wl_event_source_timer_update(b->kick, 64);
+            return;
+        }
+        b->powered = true;
+        b->controller_on = true;
         b->panel_on = true;
+        wlr_nuxel_decon_set_generation(out, b->generation);
         wlr_output_update_needs_frame(out);
+    } else {
+        b->powered = false;
+        wlr_nuxel_decon_set_generation(out, b->generation);
+        b->controller_on = false;
+        b->panel_on = false;
+        b->panel_blanked = true;
     }
+    b->wake_retries = 0;
     publish_power(b);
 }
 static bool output_test(struct wlr_output *out, const struct wlr_output_state *s) {
