@@ -31,3 +31,25 @@ Timestamp: 2026-12-07 (CET)
 
 ## Rollback manifest (capture BEFORE any production binary change)
 - To be captured in next step before deployment.
+
+## Session progress (resume, 2026-12-07 CET)
+
+### Done this session
+- Reconcile: HEAD == task commit; +1 new commit (stage-gpu-egl-flatpak.sh portable
+  atomic install fix). Origin/main is 3 merge commits ahead (PR #98/#99/#100),
+  merge-base 3dcb953f already in main => merge will be clean.
+- Rollback manifest captured: /var/lib/nuxel/perf18v-rollback-manifest/pre-*.sha256
+  (libgallium 98b7bb62, libEGL 51911a45, phoc ebf06fa7, wlroots 95e039a7,
+  webkit 15e6dc25, jsc c0af9802 — all stock/prior generation).
+- Regression: fixed stage-gpu-egl-flatpak.sh GNU-only `mv -T` (used portable
+  install(1)). 33 perf18d + 26 pwnage + 4 JS regressions ALL PASS.
+- Bridge: nuxel-http-bridge active (MainPID 7244), nuxel-display-lockd thread
+  (SPID 7554) running. phoc PID 6055. nuxel-bridge inactive (correct).
+- Truthful GPU baseline: profile gpu-rendered-shm-presented, linux-dmabuf=None,
+  WebKit transport=dmabuf-candidate (NOT active), Mali-G76 rendering PASS.
+- App inventory enumerated (11 Flatpak + full native/PWA matrix).
+
+### Remaining (gated on WebKit build)
+- WebKit build at [232/1043] when paused; 2x clang++ workers active, thermal 69-79C.
+- Next: finish build -> stage -> rebuild wlroots(5-patch)+Phoc(kbase-dmabuf) ->
+  deploy -> verify linux-dmabuf != None -> activate profile -> qualify.
