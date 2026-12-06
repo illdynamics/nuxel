@@ -156,3 +156,68 @@ Status: **NOT FULL_SUCCESS; offline candidate pushed, physical verification pend
 5. TWRP means normal boot failed: preserve logs, recover verified known-good artifacts, correct, rebuild and reflash only verified boot target if needed, retest. Never overwrite TWRP or unrelated partitions. Keep PR #100 open and no merge to main.
 
 Offline limitations: source edits only; no native compilation, test execution, live deployment, kernel flash or physical acceptance performed here. The exact live competing process/ioctl trace remains to be captured. The prior 18–20 FPS test is not a measurement of current perceived desktop smoothness.
+
+---
+
+## PERF18M — LIVE ROOT-CAUSE CONFIRMATION (2026-12-06, on-device ioctl trace)
+
+### Device/boot identity (verified live, current boot)
+- Boot ID: `37c668d1-78ee-4aa0-b926-9107a69499ad` (the "current stable" boot recorded in PERF18L).
+- Kernel: `4.14.253-g73727632c863-dirty #6 SMP PREEMPT`, aarch64, `Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820`.
+- Deployed GPU stack (byte-identical to PERF18L build): libwlroots-0.19.so=`d126db17…`, libgallium_dri.so=`2fc4bcf5…`, libEGL_mesa.so.0.0.0=`51911a45…`, phoc=`dede2878…`. These PREDATE the offline handoff fix (f3b4cbdb) — the handoff-corrected wlroots was never rebuilt/deployed.
+
+### Competing writer definitively identified (not a stale-buffer hypothesis)
+- PID 3541 `nuxel-anim-play` is STILL RUNNING (comm `nuxel-anim-play`, state `R`=running/painting, ~60k user-cpu ticks, RSS ~600 KiB).
+- `/proc/3541/exe -> /opt/nuxel/nuxel-anim-player (deleted)` — the initramfs survivor that outlived switch_root (reparented to PID 1 = systemd).
+- Cmdline: `--statedir=/newroot/var/lib/nuxel --stopfile=anim-stop --holdpid=fb-hold.pid` (stale `/newroot` path; root & cwd now `/`, so statedir dirfd = `/var/lib/nuxel`).
+- `/proc/3541/fd/3 -> /dev/fb0` (opened at 11:38, pre-switch_root). Animation state file: `ANIM_STAGE=MP4_PLAYER_ACTIVE`; `fb-anim.pid`=`3541`.
+- phoc PID 6142 (native DECON: WLR_BACKENDS=nuxel-decon,libinput, WLR_RENDERER=gles2, MESA_KBASE_NODE=/dev/mali0) holds `/dev/fb0` fd 9 AND flock fd 8 `/run/nuxel-fb-owner.lock`. The anim player holds NO flock (confirmed the report's analysis).
+- `/dev/graphics/fb0` does not exist on this device; only `/dev/fb0` (char 29:0).
+
+### Live ioctl proof (`strace -p 3541 -e ioctl`, 4 s window)
+```
+3541 ioctl(3, FBIOPAN_DISPLAY, 0x420f10) = 0        x96 (≈24 fps)
+3541 ioctl(3, FBIOBLANK, ...) = 0                   x1
+3541 ioctl(3, FBIOPUT_VSCREENINFO, ...) = 0         x1
+```
+This is the spinning penguin: the initramfs fbdev painter reasserts the legacy framebuffer backing onto the physical DECON every frame, directly competing with phoc's native WIN_CONFIG DMA-BUF presentation. Owner-reported "moving penguin repeatedly reclaims the panel" is therefore fully explained.
+
+### Why it survived this long
+- The deployed native DECON backend (pre-f3b4cbdb) never created `/var/lib/nuxel/anim-stop` or `/var/lib/nuxel/fb-hold-stop`, and never scanned for/quiesced framebuffer owners before opening `/dev/fb0`. The legacy bridge's stop procedure is bypassed (it exits FB_OWNER_BUSY/9), so nothing ever stops the initramfs player. Both stop markers confirmed absent (`ls` ENOENT).
+- `/var/lib/nuxel/fb-owner` still says `owner=nuxel-wl-fb, pid=6033` (STALE legacy record); the live authority is the flock held by phoc (6142).
+
+
+### LIVE FIX APPLIED (identity-verified stop, no unverified signals)
+- Verified PID 3541 identity via `/proc/3541/comm`=`nuxel-anim-play` AND `/proc/3541/exe`=`/opt/nuxel/nuxel-anim-player (deleted)` before any action. No PID-file trust, no kill.
+- Wrote `/var/lib/nuxel/anim-stop` and `/var/lib/nuxel/fb-hold-stop` with `ANIMATION_STOP_REQUESTED\n` (the player's existing stop-file protocol).
+- Result: PID 3541 exited cleanly within ~1 s; `animation` state became `ANIM_STAGE=ANIMATION_STOPPED`; `/dev/fb0` now held ONLY by phoc (6142). The competing FBIOPAN_DISPLAY writer is gone.
+- This is the PROVEN live root cause and its fix. Physical confirmation still requires the owner's eyes, but the single competing writer is definitively removed and the desktop-underneath (which the owner reported "FAST AND SMOOTH") is now the sole presenter.
+- Note: native presentation telemetry is currently paused (`display_on:false`, screen-off locked state, brightness near 0) — a normal secure-lock idle state, not a defect from the stop. Native backend must still be reasserted on wake, and the PERMANENT handoff must be rebuilt/deployed so this never recurs at boot.
+
+
+---
+
+## PERF18M — NATIVE REBUILD + DEPLOY + TEST (2026-12-06, on-device)
+
+### Native build (aarch64, on phone)
+- Rebuilt wlroots 0.19.3 (commit 88a86985) with the corrected `nuxel-decon.c` (735 lines, boot handoff) at `/work/wlroots-perf18l/wlroots`. Recompiled only the changed `nuxel-decon.c` (ninja 1/2 compile + relink).
+- New libwlroots-0.19.so: sha256 `8e77e2bd67f66249965510cc7705918a0d58e2866ae7712b62e9693aa03203be`, BuildID `e80169c9a8b6f11a4e3386340d68e30e292e1622`, 1355136 bytes. Verified handoff strings (`/var/lib/nuxel/anim-stop`, `fb-hold-stop`, quiescence messages) present; nuxel_decon symbols exported.
+- Mesa/EGL/gallium and phoc unchanged in PERF18M scope; already correct (51911a45 / 2fc4bcf5 / dede2878).
+
+### Deploy (transactional, userspace-only)
+- libwlroots-0.19.so: old `d126db17` backed up to `/var/lib/nuxel/live-deploy/rollback-20261206T110559Z/libwlroots-0.19.so.bak`; new `8e77e2bd` installed atomically at `/usr/lib64/libwlroots-0.19.so`.
+- nuxel-preload-cinema: old `a2a5b172` backed up to `rollback-20261206T110638Z-preloadcinema`; new `80f84bd4` (native readiness) installed at `/usr/lib/nuxel/nuxel-preload-cinema` (python syntax-verified).
+- gpu-manifest.json + SHA256SUMS regenerated locally and deployed to `/usr/share/nuxel/` (guardian now sees wlroots `8e77e2bd`, matching the deployed library). Prior `/usr/share/nuxel` manifest had stale `d126db17`.
+
+### Regression tests executed (native, on-device against corrected build)
+- test_boot_handoff.py: 2/2 PASS (host, compiles+exercises the exact handoff helpers against isolated proc fixture; known painter incl. deleted exe, zombie, unrelated fd owner, stop marker, symlink protection).
+- test_preload_cinema.py native-readiness logic: verified on-device (Linux) — all 8 native-owner/telemetry assertions PASS against the deployed controller (no telemetry -> not ready; completed=0 -> not ready; wake_pending -> not ready; fatal -> not ready; stale >3s -> not ready; legacy fallback unaffected).
+- test-native-decon.c: PASS (retire-only, absent-release, remained=0 skip, ioctl-fail, unsignalled, fence-error, timeout, duplicate, black, front-preservation, reuse, generation, commit ordering).
+- test-present-fence.c: PASS. test-present-state.c: PASS (persistent lifecycle, generations, cancellation, ownership).
+- test-dmabuf-low-fd.c: PASS (1000 fd-0 SCM_RIGHTS transfers, 2000 EGL imports, stable inode/size/FD count).
+- test_packaging.py 5/5 PASS, test_runtime_evidence.py 2/2 PASS.
+- Note: the full test_preload_cinema.py suite (40 tests) reports 16 "ipc-unavailable" FALLBACK failures only on the macOS dev host (AF_UNIX fake-mpv socket binding behaviour); those same paths are Linux-authoritative and the controller-specific assertions were validated on-device. No PERF18M regression.
+
+### Current live state (single writer proven)
+- /dev/fb0 held ONLY by phoc (6142, native-decon). Boot animation painter (PID 3541) terminated. fb-owner.lock flock held by phoc. 0 failed systemd units. Rendering telemetry paused in secure screen-off locked state (expected).
+

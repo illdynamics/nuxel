@@ -71,7 +71,7 @@
       "native_sources": [
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.c",
-          "sha256": "bc8d1d15e876a04ef03fe2a99249255d40e7f4cf71dafb9c603896b3b9ef2ed3"
+          "sha256": "bc4a44ddb14af497f7261cc358e68aad6e92e92d608a62c9487ef1aa874b5839"
         },
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.h",
@@ -122,12 +122,12 @@
     },
     {
       "arch": "aarch64",
-      "build_id": "c53dedc0d303c9c6583ad40f8628de2b3501e90c",
+      "build_id": "e80169c9a8b6f11a4e3386340d68e30e292e1622",
       "install": "/usr/lib64/libwlroots-0.19.so",
       "kind": "elf-shared-library",
       "mode": "0644",
       "required": true,
-      "sha256": "d126db171b745188bf918fcc906581e4beac33b4b6f36aebf552aab10e4a5110",
+      "sha256": "8e77e2bd67f66249965510cc7705918a0d58e2866ae7712b62e9693aa03203be",
       "soname": "libwlroots-0.19.so",
       "source": "libwlroots-0.19.so"
     },
