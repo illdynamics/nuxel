@@ -19,7 +19,7 @@
       "measured": true,
       "webkitgtk": "gpu-rendered-shm-presented",
       "gtk3": "enabled",
-      "note": "Production default after PWNAGE-60000 live revalidation. Mali EGL in the web/UI process, KBASE_IOCTL_JOB_SUBMIT observed, 0 udmabuf/dmabuf fds in WebKit (Hardware transport still gated on drmMainDevice). Final panel output is the CPU framebuffer bridge, not zero-copy."
+      "note": "GPU rendering in web/UI process; client transport remains SHM until cross-process DMA-BUF is proven. Compositor final panel output is now native-decon zero-copy (see presentation block), not the CPU framebuffer bridge."
     },
     "gpu-rendered-dmabuf-presented": {
       "available": false,
@@ -57,13 +57,13 @@
     "compositor_fallback_marker": "/run/nuxel-gpu-fallback"
   },
   "presentation": {
-    "mode": "current-wl-fb",
-    "target_fps": 20,
-    "allow_dma_path": false,
+    "mode": "native-decon",
+    "target_fps": 60,
+    "allow_dma_path": true,
     "idle_capture_fps": 1,
-    "zero_copy_scanout": false,
-    "backend": "nuxel-wl-fb",
-    "evidence": "PERF18D 2026-12-05 baseline: Mali GLES2 compositor restored; CPU presenter remains active during implementation. Production DMA-BUF promotion requires hardware and security acceptance."
+    "zero_copy_scanout": true,
+    "backend": "native-decon",
+    "evidence": "PERF18O 2026-12-06 live: native-decon backend owns /dev/fb0 (sole writer, lifetime flock), telemetry backend=native-decon with completed>1500, 0 failed commits, 0 fence timeouts; compositor-to-panel is zero-copy DECON scanout (no nuxel-wl-fb CPU bridge)."
   },
   "apps": {
     "pwnage53000-diagnostic": {

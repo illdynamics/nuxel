@@ -146,7 +146,7 @@
       "kind": "python-helper",
       "mode": "0755",
       "required": true,
-      "sha256": "129d774c62dc4b5298a0abd596eb97b8d92c93ddbf322fa120f412af0609e049",
+      "sha256": "29137065905464a07447b4d5aaa5f355f9ad7850264e0d1939b5c6f23b0807ee",
       "source": "nuxel-graphics-profile"
     },
     {
@@ -154,7 +154,7 @@
       "kind": "json-policy",
       "mode": "0644",
       "required": true,
-      "sha256": "79d7fad6f8ade3a1555c13ded66ebd89f0c746f893361e9a80077c377dc8469e",
+      "sha256": "c075a26dd396b28410a751e55965f4735fbbd2a943d0869df46b3ba8866e4d50",
       "source": "graphics-profile.json"
     },
     {
@@ -178,7 +178,7 @@
       "kind": "diagnostic-helper",
       "mode": "0755",
       "required": true,
-      "sha256": "016ea41cd7f163ea12e87f33517459e370ab02e7e07b671bdd43f1edca0a0ada",
+      "sha256": "83f23c904e3a2041ae140d571e2ed5eaf3d6e94471b37e8ccf0a5c2fb5c33b08",
       "source": "nuxel-gpu-status"
     },
     {

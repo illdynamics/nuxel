@@ -474,6 +474,24 @@ def fb_status():
         telemetry = json.loads(read("/run/nuxel-zc-present.json", 8192))
     except ValueError:
         telemetry = {}
+    evidence = presentation_evidence(writers, bridge_procs, telemetry,
+                                     time.monotonic() * 1000, display_lock_owner())
+    # Legacy FRAMES_OK text marker is retained for the CPU framebuffer bridge,
+    # but native-decon / dmabuf-screencopy-decon report frame health through
+    # /run/nuxel-zc-present.json telemetry.  Truthful frames_ok means the
+    # presenter is verified, active, powered on and actually completing frames
+    # with zero fence/commit failures.
+    frames_ok = bool(state.get("_frames_ok"))
+    if evidence.get("telemetry"):
+        t = evidence["telemetry"]
+        frames_ok = (
+            evidence.get("telemetry_verified")
+            and t.get("display_on")
+            and t.get("completed", 0) > 0
+            and t.get("failed_commits", 1) == 0
+            and t.get("fence_timeouts", 1) == 0
+            and not t.get("fatal", True)
+        )
     result = {
         "state": text.strip(),
         "parsed": state,
@@ -483,12 +501,11 @@ def fb_status():
         "one_writer": one_writer,
         "geometry": geom,
         "fallback_marker": os.path.exists(FB_FALLBACK),
-        "frames_ok": bool(state.get("_frames_ok")),
+        "frames_ok": bool(frames_ok),
         "decon_pan_failed": int(state.get("decon_pan_failed", -1))
         if str(state.get("decon_pan_failed", "")).isdigit() else None,
     }
-    result.update(presentation_evidence(writers, bridge_procs, telemetry,
-                                        time.monotonic() * 1000, display_lock_owner()))
+    result.update(evidence)
     return result
 
 
@@ -514,9 +531,9 @@ def presentation_evidence(writers, cpu_pids, telemetry, monotonic_ms, lock_owner
     owners = {w["pid"] for w in writers}
     backend = telemetry.get("backend")
     age = monotonic_ms - telemetry.get("monotonic_ms", -100000)
-    expected_comm = "phoc" if backend == "decon-native" else "nuxel-zc-presen"
+    expected_comm = "phoc" if backend == "native-decon" else "nuxel-zc-presen"
     identity = any(w["pid"] == pid and w["comm"].startswith(expected_comm) for w in writers)
-    valid = (backend in ("dmabuf-screencopy-decon", "decon-native") and identity
+    valid = (backend in ("dmabuf-screencopy-decon", "native-decon") and identity
              and owners == {pid} and lock_owner == pid and not cpu_pids and 0 <= age < 2500
              and telemetry.get("completed", 0) > 0 and not telemetry.get("fatal", True)
              and telemetry.get("secure_authorized", False)
@@ -524,7 +541,7 @@ def presentation_evidence(writers, cpu_pids, telemetry, monotonic_ms, lock_owner
     active = bool(valid and telemetry.get("display_on", False))
     return {"backend": backend if valid else ("cpu-framebuffer-bridge" if cpu_pids else "unknown"),
             "cpu_fallback_active": bool(cpu_pids), "dma_buf_active": active,
-            "zero_cpu_copy": active, "direct_compositor_output": active and backend == "decon-native",
+            "zero_cpu_copy": active, "direct_compositor_output": active and backend == "native-decon",
             "extra_gpu_blit": active and backend == "dmabuf-screencopy-decon",
             "completed_presentations": telemetry.get("completed", 0) if valid else 0,
             "display_lock_owner": lock_owner, "telemetry": telemetry,

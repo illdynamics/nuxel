@@ -82,13 +82,13 @@ SAFE_DEFAULT = {
             "webkitgtk": "software", "gtk3": "software"},
         "fully-accelerated": {
             "available": False,
-            "reason": "DMA-BUF presentation is blocked; nuxel-wl-fb still CPU-copies/scales into /dev/fb0.",
+            "reason": "Client DMA-BUF transport still requires cross-process proof; compositor-to-panel native-decon zero-copy is tracked separately in the presentation block.",
             "webkitgtk": "software", "gtk3": "software"},
     },
     "webkitgtk": {"profile": "software-safe", "fallback": "software-safe"},
     "gtk3": {"profile": "software-safe", "fallback": "software-safe"},
     "gtk4": {"mode": "auto", "renderer": "auto", "fallback": "cairo"},
-    "presentation": {"mode": "current-wl-fb", "target_fps": 20,
+    "presentation": {"mode": "current-wl-fb", "target_fps": 60,
                      "allow_dma_path": False, "idle_capture_fps": 1},
     "apps": {},
 }
@@ -493,6 +493,13 @@ def validate_doc(doc):
         for key in ("webkitgtk", "gtk3"):
             if key in prof and prof[key] not in (VALID_WEBKIT if key == "webkitgtk" else VALID_GTK3):
                 errors.append("profile %r.%s has invalid value %r" % (name, key, prof[key]))
+    # GPU DMA-BUF profiles are named for measured facts, not aspirations.  They
+    # cannot be advertised available until measured==true AND the required
+    # scanout/client-transport evidence is present.
+    for accel in ("gpu-rendered-dmabuf-presented", "fully-accelerated"):
+        prof = profs.get(accel, {})
+        if prof.get("available") and not prof.get("measured"):
+            errors.append("%s cannot be available before it is measured" % accel)
     if profs.get("fully-accelerated", {}).get("available"):
         presentation = doc.get("presentation") or {}
         if not (presentation.get("allow_dma_path") and presentation.get("zero_copy_scanout")):
@@ -514,14 +521,22 @@ def validate_doc(doc):
     if gtk4.get("renderer", "auto") not in VALID_GTK4:
         errors.append("gtk4.renderer is invalid")
     presentation = doc.get("presentation") or {}
-    if presentation.get("mode") not in (None, "current-wl-fb"):
-        errors.append("presentation.mode must be current-wl-fb")
+    # PERF18O: native-decon (built-in zero-copy DECON scanout) and
+    # dmabuf-screencopy-decon (external screencopy->DECON) supersede the
+    # legacy current-wl-fb CPU framebuffer bridge.
+    VALID_PRESENT_MODES = ("current-wl-fb", "native-decon", "dmabuf-screencopy-decon")
+    if presentation.get("mode") not in (None, *VALID_PRESENT_MODES):
+        errors.append("presentation.mode must be one of " + ", ".join(VALID_PRESENT_MODES))
+    if presentation.get("backend") not in (None, *VALID_PRESENT_MODES):
+        errors.append("presentation.backend must be one of " + ", ".join(VALID_PRESENT_MODES))
     for key in ("target_fps", "idle_capture_fps"):
         if key in presentation and (not isinstance(presentation[key], int) or
                                     not 0 <= presentation[key] <= 120):
             errors.append("presentation.%s must be an integer 0..120" % key)
-    if presentation.get("allow_dma_path") and not profs.get("gpu-rendered-dmabuf-presented", {}).get("available"):
-        errors.append("presentation.allow_dma_path is true while DMA-BUF profile is unavailable")
+    zero_copy_backend = presentation.get("backend") in ("native-decon", "dmabuf-screencopy-decon")
+    if (presentation.get("allow_dma_path") and not zero_copy_backend
+            and not profs.get("gpu-rendered-dmabuf-presented", {}).get("available")):
+        errors.append("presentation.allow_dma_path is true while DMA-BUF transport is unavailable")
     apps = doc.get("apps") or {}
     if not isinstance(apps, dict):
         errors.append("apps must be an object")

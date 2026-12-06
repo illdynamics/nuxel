@@ -33,3 +33,31 @@ def test_cpu_fallback_or_wrong_owner_invalidates_dma_claim():
         assert not result['zero_cpu_copy']
     writers.append(dict(pid=50,comm='nuxel-wl-fb',fd='8'))
     assert not status.presentation_evidence(writers,[],t,1100,42)['zero_cpu_copy']
+
+
+def test_native_decon_phoc_backend_is_verified_and_zero_copy():
+    # PERF18O: the built-in phoc DECON backend reports backend "native-decon"
+    # (not "decon-native"). The name mismatch previously left telemetry
+    # unverified and zero-copy falsely reported INACTIVE.
+    t = dict(pid=70865, backend='native-decon', monotonic_ms=1000,
+             completed=1543, fatal=False, secure_authorized=True,
+             wake_pending=False, display_on=True)
+    r = status.presentation_evidence([dict(pid=70865, comm='phoc', fd='9')], [], t, 1100, 70865)
+    assert r['telemetry_verified']
+    assert r['zero_cpu_copy']
+    assert r['direct_compositor_output']
+    assert not r['extra_gpu_blit']
+    assert r['backend'] == 'native-decon'
+    assert r['completed_presentations'] == 1543
+
+
+def test_native_decon_stale_or_failed_frame_invalidates():
+    t = dict(pid=70865, backend='native-decon', monotonic_ms=1000,
+             completed=1543, fatal=False, secure_authorized=True,
+             wake_pending=False, display_on=True)
+    writers = [dict(pid=70865, comm='phoc', fd='9')]
+    assert not status.presentation_evidence(writers, [], dict(t, completed=0), 1100, 70865)['zero_cpu_copy']
+    assert not status.presentation_evidence(writers, [], dict(t, fatal=True), 1100, 70865)['zero_cpu_copy']
+    # fatal=False but presents-zero: telemetry stays verified in the evidence
+    # helper (fatal is the gate), while fb_status() derives frames_ok from
+    # completed/failed_commits/fence_timeouts separately.

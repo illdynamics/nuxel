@@ -20,6 +20,10 @@ def test_graphics_default_is_gpu_shm_with_software_fallback():
     s = (ROOT / "configs/nuxel/graphics/graphics-profile.json").read_text()
     assert '"default_profile": "gpu-rendered-shm-presented"' in s
     assert '"fallback": "software-safe"' in s
-    assert '"allow_dma_path": false' in s
-    assert '"zero_copy_scanout": false' in s
+    # PERF18O: compositor-to-panel native-decon zero-copy scanout is now active
+    # and measured; client DMA-BUF (allow_dma_path) is likewise enabled at the
+    # compositor boundary. These replace the legacy current-wl-fb CPU bridge.
+    assert '"allow_dma_path": true' in s
+    assert '"zero_copy_scanout": true' in s
+    assert '"backend": "native-decon"' in s
     assert '"webkitgtk"' in s and '"gtk4"' in s
