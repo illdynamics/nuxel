@@ -246,3 +246,24 @@ This is the spinning penguin: the initramfs fbdev painter reasserts the legacy f
 ### Persistence conclusion
 Three consecutive normal warm boots (boot IDs `1411ddde`, `6830ab1e`, `920c4879`) all show the corrected boot handoff running automatically: initramfs animation plays, native DECON backend requests stop (anim-stop + fb-hold-stop), player exits cleanly, phoc is the sole `/dev/fb0` owner, and native DECON is the active healthy backend. No manual stop-file/latch/repair required after any of the three boots. A true cold (power-removed) boot still requires the owner's physical power-button press and subsequent visual confirmation that the penguin has permanently disappeared and the desktop remains stable/smooth.
 
+
+---
+
+## PERF18M — D1/D2/D3 STATUS ASSESSMENT (post ghost-frame fix)
+
+### Compositor-to-panel zero-copy: VERIFIED active (not blocked)
+- phoc (native-decon) holds 2 dmabuf fds + 3 /dev/mali0 fds and presents via native DECON WIN_CONFIG (no legacy fbdev bridge). Runtime `nuxel-zc-present.json` shows `backend=native-decon`, `buffers_seen=2 reuse>0 submitted==completed`, 0 fence timeouts / 0 failed commits across 3 boots.
+
+### D3 — client-to-compositor DMA-BUF still SHM (config + transport not promoted)
+- `graphics-profile.json` is still `default_profile=software-safe`, `presentation.mode=current-wl-fb`, `backend=nuxel-wl-fb`, `allow_dma_path=false`, `zero_copy_scanout=false`. Runtime backend is actually native-decon, so the profile document is now stale relative to the live compositor.
+- PWNAGE-60000 evidence: WebKitWebProcess `dmabuf_fds=0` (SHM presentation) with `mali_fds=3` (GPU rendering active) — i.e. client rendering is hardware-accelerated, client presentation transport is still SHM. phoc itself has `dmabuf_fds=2` (compositor output is DMA-BUF).
+- The `nuxel-wayland-egl-probe` reports `eglSwapBuffers failed: 0x3003 (EGL_BAD_ALLOC)` on a bare wl_surface WITHOUT an xdg_toplevel role — an artifact of the minimal probe (no committed/configured surface), NOT evidence of a compositor DMA-BUF import failure. Real GTK3/GTK4/WebKit qualification requires the role-having probes (nuxel-gtk3-gl-probe, nuxel-gtk4-gsk-probe, nuxel-webkit-probe) plus a full app run; not yet executed this pass.
+- Promoting `gpu-rendered-dmabuf-presented` / `fully-accelerated` remains gated on real client-transport qualification and physical acceptance, per section 11. Do not fabricate SHM as zero-copy.
+
+### D1 — frame pacing: prior 18-20 FPS was measured WITH the now-removed ghost writer
+- The 18-20 FPS `nuxel-native-decon-test` result was a synthetic full-redraw diagnostic running while the initramfs painter was con every frame competing for DECON. Section 09 requires repeating the benchmark AFTER eliminating the competing writer (done this pass). Idle lockscreen now shows 0.0% phoc CPU (stable, not thrashing); a clean sustained-cadence benchmark still needs to be run against the corrected single-writer stack.
+- The synchronous `eglClientWaitSync(…,200ms)` producer-fence wait in `render/gles2/pass.c` remains the D1 target if a clean re-benchmark still shows a pacing bottleneck. No unsafe sync removal has been attempted this pass.
+
+### D2 — power transitions: not re-driven this pass
+- The 50-cycle rapid power toggle test and the underlying event-loop/fence-blocking fix remain outstanding (section 10). Single on/off transitions previously passed; rapid toggling stalled on the same synchronous fence wait (shared root cause with D1).
+
