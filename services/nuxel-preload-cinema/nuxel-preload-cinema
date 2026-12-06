@@ -486,7 +486,7 @@ def _display_signals(cfg: Config) -> tuple[bool, bool, dict[str, Any]]:
     # published even before the first frame. Require fresh native completion
     # telemetry rather than declaring the boot video ready on display=on alone.
     native_owner = ("owner=native-decon" in wl_state or
-                    (disp_fresh and "owner=native-decon" in disp_state))
+                    (not wl_owner and disp_fresh and "owner=native-decon" in disp_state))
     if native_owner:
         bridge_ready = False
         display_on = False
