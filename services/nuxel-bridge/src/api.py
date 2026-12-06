@@ -57,6 +57,90 @@ _LAUNCH_PLAN_TTL_S = float(os.environ.get('NUXEL_LAUNCH_PLAN_TTL_S', '30'))
 _LAUNCH_PLAN_LOCK = threading.Lock()
 
 
+
+def devmgmt_hardware_snapshot(section):
+    """Fixed, bounded, read-only hardware inventory. No caller-supplied paths."""
+    import glob
+    if section not in ("cpu", "gpu"):
+        return {"success": False, "error": "invalid_section"}
+    fields = {}
+
+    def read(path, limit=65536):
+        try:
+            # Only fixed kernel-exported attributes below; never open /dev nodes.
+            with open(path, "rb") as handle:
+                raw = handle.read(limit + 1)
+            if len(raw) > limit:
+                fields[path] = {"state": "truncated", "text": None}
+            else:
+                value = raw.decode("utf-8", errors="replace").replace("\\x00", " ").strip()
+                fields[path] = {"state": "live" if value else "empty", "text": value or None}
+        except PermissionError:
+            fields[path] = {"state": "denied", "text": None}
+        except FileNotFoundError:
+            fields[path] = {"state": "unavailable", "text": None}
+        except OSError:
+            fields[path] = {"state": "error", "text": None}
+
+    def attrs(directory, names):
+        for name in names:
+            read(os.path.join(directory, name), 4096)
+
+    if section == "cpu":
+        for path in ("/proc/cpuinfo", "/proc/stat", "/proc/meminfo",
+                     "/proc/swaps", "/sys/devices/system/cpu/online",
+                     "/sys/devices/system/cpu/present", "/sys/devices/system/cpu/possible",
+                     "/sys/firmware/devicetree/base/model",
+                     "/sys/firmware/devicetree/base/compatible",
+                     "/sys/devices/soc0/soc_id", "/sys/devices/soc0/family",
+                     "/sys/devices/soc0/revision", "/sys/devices/soc0/machine"):
+            read(path)
+        cores = [p for p in glob.glob("/sys/devices/system/cpu/cpu[0-9]*")
+                 if re.fullmatch(r"cpu[0-9]+", os.path.basename(p))]
+        for core in sorted(cores, key=lambda p: int(os.path.basename(p)[3:]))[:32]:
+            attrs(core, ("online", "cpu_capacity"))
+            attrs(core + "/topology", ("core_id", "physical_package_id",
+                                       "cluster_id", "thread_siblings_list"))
+            attrs(core + "/cpufreq", ("scaling_cur_freq", "cpuinfo_cur_freq",
+                                     "scaling_min_freq", "scaling_max_freq",
+                                     "cpuinfo_min_freq", "cpuinfo_max_freq",
+                                     "scaling_governor", "scaling_driver"))
+            caches = [p for p in glob.glob(core + "/cache/index[0-9]*")
+                      if re.fullmatch(r"index[0-9]+", os.path.basename(p))]
+            for cache in sorted(caches)[:8]:
+                attrs(cache, ("level", "type", "size", "coherency_line_size",
+                              "ways_of_associativity", "shared_cpu_list"))
+        for zone in sorted(glob.glob("/sys/class/thermal/thermal_zone[0-9]*"))[:32]:
+            attrs(zone, ("type", "temp"))
+        for zram in sorted(glob.glob("/sys/block/zram[0-9]*"))[:8]:
+            attrs(zram, ("disksize", "mm_stat"))
+    else:
+        for path in ("/sys/module/mali/version", "/sys/module/mali_kbase/version",
+                     "/sys/class/misc/mali0/version", "/sys/class/misc/mali0/device/version",
+                     "/sys/class/misc/mali0/device/gpuinfo",
+                     "/sys/class/misc/mali0/device/gpu_memory",
+                     "/sys/class/misc/mali0/device/mem_usage"):
+            read(path, 4096)
+        for directory in sorted(glob.glob("/sys/class/devfreq/*"))[:32]:
+            identity = (directory + " " + os.path.realpath(directory)).lower()
+            if "mali" in identity or "gpu" in identity or "g3d" in identity:
+                attrs(directory, ("name", "cur_freq", "min_freq", "max_freq",
+                                  "available_frequencies", "governor", "load"))
+        for card in sorted(glob.glob("/sys/class/drm/card[0-9]*"))[:64]:
+            if not re.fullmatch(r"card[0-9]+", os.path.basename(card)):
+                continue
+            attrs(card + "/device", ("vendor", "device", "uevent",
+                                     "mem_info_vram_total", "mem_info_vram_used",
+                                     "mem_info_gtt_total", "mem_info_gtt_used",
+                                     "gpu_busy_percent"))
+        for path in ("/sys/class/graphics/fb0/name", "/sys/class/graphics/fb0/virtual_size",
+                     "/sys/class/graphics/fb0/bits_per_pixel"):
+            read(path, 4096)
+    return {"success": True, "schema": "nuxel.devmgmt-hardware/1",
+            "source": "nuxel-bridge:fixed-kernel-reads", "section": section,
+            "timestamp": time.time(), "fields": fields}
+
+
 def _norm_app_key(value):
     return re.sub(r'[^a-z0-9]', '', str(value or '').lower())
 
@@ -6289,6 +6373,12 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         # read-only allowlisted tools; the bridge never accepts a path or a
         # command from the caller.  JSON status is passed through verbatim so
         # the UI can show the real first failing stage.
+        if namespace == 'devmgmt' and verb == 'hardware':
+            if app_id != 'org.nuxel.DevMgmt':
+                return {'success': False, 'error': 'capability_denied'}
+            if not isinstance(params, dict) or set(params) != {'section'}:
+                return {'success': False, 'error': 'invalid_parameters'}
+            return devmgmt_hardware_snapshot(params['section'])
         if namespace == 'graphics' and verb in ('status', 'get'):
             return self._graphics_status()
         if namespace == 'graphics' and verb == 'test':
