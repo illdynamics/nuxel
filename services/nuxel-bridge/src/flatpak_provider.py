@@ -367,9 +367,15 @@ def renderer_policy(app_id: str) -> Dict[str, Any]:
 def renderer_options(app_id):
     """Canonical graphics options for bridge and direct desktop launches."""
     policy = renderer_policy(app_id)
-    return [item if item.startswith("--") else "--filesystem=" + item
-            for item in policy.get("filesystem", [])] + [
-                "--env=" + item for item in policy.get("env", [])]
+    options = [item if item.startswith("--") else "--filesystem=" + item
+               for item in policy.get("filesystem", [])]
+    if policy.get("mode") == "hardware-kbase":
+        # Do not let an inherited software override or stale VGEM selection
+        # defeat the explicit Kbase policy in either launch entrypoint.
+        options.extend("--unset-env=" + key for key in (
+            "LIBGL_ALWAYS_SOFTWARE", "GALLIUM_DRIVER",
+            "WEBKIT_DISABLE_COMPOSITING_MODE", "WEBKIT_WEB_RENDER_DEVICE_FILE"))
+    return options + ["--env=" + item for item in policy.get("env", [])]
 
 
 

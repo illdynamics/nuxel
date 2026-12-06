@@ -1,0 +1,54 @@
+diff --git a/src/server.c b/src/server.c
+--- a/src/server.c
++++ b/src/server.c
+@@ -398,14 +398,26 @@
+   wlr_renderer = phoc_renderer_get_wlr_renderer (self->renderer);
+   wlr_renderer_init_wl_shm (wlr_renderer, self->wl_display);
+ 
+-  if (wlr_renderer_get_texture_formats (wlr_renderer, WLR_BUFFER_CAP_DMABUF)) {
+-    wlr_drm_create (self->wl_display, wlr_renderer);
+-    self->linux_dmabuf_v1 = wlr_linux_dmabuf_v1_create_with_renderer (self->wl_display,
+-                                                                      PHOC_LINUX_DMABUF_VERSION,
+-                                                                      wlr_renderer);
+-  } else {
+-    g_message ("Linux dmabuf support unavailable");
+-  }
++  const struct wlr_drm_format_set *formats =
++    wlr_renderer_get_texture_formats (wlr_renderer, WLR_BUFFER_CAP_DMABUF);
++  if (formats && g_getenv ("MESA_KBASE_NODE") &&
++      wlr_renderer_get_drm_fd (wlr_renderer) < 0) {
++    /* Kbase has EGL import formats, but no DRM feedback device. Never
++     * advertise VGEM as the GPU. Use wlroots' explicit LINEAR v3 path. */
++    self->linux_dmabuf_v1 =
++      wlr_linux_dmabuf_v1_create_with_formats (self->wl_display, 3, formats);
++    if (!self->linux_dmabuf_v1)
++      g_warning ("Kbase linux-dmabuf v3 initialization failed");
++    else
++      g_message ("Kbase linux-dmabuf v3 initialized");
++  } else if (formats) {
++    wlr_drm_create (self->wl_display, wlr_renderer);
++    self->linux_dmabuf_v1 = wlr_linux_dmabuf_v1_create_with_renderer (self->wl_display,
++                                                                      PHOC_LINUX_DMABUF_VERSION,
++                                                                      wlr_renderer);
++  } else {
++    g_message ("Linux dmabuf support unavailable");
++  }
+ 
+   self->data_device_manager = wlr_data_device_manager_create (self->wl_display);
+ 
+@@ -946,8 +958,13 @@
+   g_assert (PHOC_IS_SERVER (self));
+   g_assert (PHOC_IS_VIEW (view));
+ 
+-  if (!self->linux_dmabuf_v1 || !view->wlr_surface)
+-    return;
++  if (!self->linux_dmabuf_v1 || !view->wlr_surface)
++    return;
++
++  /* The Kbase v3 global has no per-surface v4 DRM feedback. */
++  if (g_getenv ("MESA_KBASE_NODE") &&
++      wlr_renderer_get_drm_fd (phoc_renderer_get_wlr_renderer (self->renderer)) < 0)
++    return;
+ 
+   g_assert ((enable && output && output->wlr_output) || (!enable && !output));
+ 

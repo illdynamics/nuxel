@@ -145,6 +145,7 @@ def main():
                         "tools/s10plus/a77/phoc-input-auto-hide.patch",
                         "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-native-decon.diff",
                         "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-producer.diff",
+                        "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-server.c-kbase-dmabuf.diff",
                     )
                 ],
                 "configure": ["embed-wlroots=disabled", "xwayland=disabled"],

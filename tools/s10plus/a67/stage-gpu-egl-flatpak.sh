@@ -10,6 +10,7 @@ MANIFEST="${NUXEL_GPU_MANIFEST:-/usr/share/nuxel/gpu-manifest.json}"
 # must match the qualified manifest. Never prefer an incidental stale build.
 SOURCE="${MESA_OUT:-$LICENSE_BIN}"
 RUNTIME_DEST="${NUXEL_GPU_EGL_RUNTIME_DEST:-$DEST}"
+[[ "$DEST" = /* && "$RUNTIME_DEST" = /* && "$DEST" != / && ! -L "$DEST" ]] || exit 1
 
 python3 - "$MANIFEST" "$SOURCE" <<'PY'
 import hashlib, json, pathlib, sys
@@ -26,6 +27,8 @@ for name in ("libgallium_dri.so", "libEGL_mesa.so.0.0.0"):
 PY
 
 mkdir -p "$DEST/lib/dri"
+exec 9>"$DEST/.stage.lock"
+flock -n 9 || { echo "GPU vendor staging already active" >&2; exit 1; }
 # Replace files atomically, never truncate an inode that an existing process
 # may still have mapped. The deployment must stop consumers for generation
 # consistency across the pair.

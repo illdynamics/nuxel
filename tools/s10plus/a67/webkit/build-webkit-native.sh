@@ -8,6 +8,10 @@ SOURCE_RPM=webkitgtk-2.54.1-1.fc43.src.rpm
 SOURCE_SHA=a4a39bc93a8200ef09bc336fc28ca68da6a91254eb01e37b876df049b144a756
 mkdir -p "$WORK"
 cd "$WORK"
+# Serializes canonical builds. Before using this script on a legacy/manual
+# build tree, independently confirm its previously started Ninja has exited.
+exec 9>"$WORK/.webkit-native-build.lock"
+flock -n 9 || { echo "WebKit build already active" >&2; exit 1; }
 if [[ ! -f $SOURCE_RPM ]]; then
     curl --fail --location "https://kojipkgs.fedoraproject.org/packages/webkitgtk/2.54.1/1.fc43/src/$SOURCE_RPM" -o "$SOURCE_RPM.part"
     mv "$SOURCE_RPM.part" "$SOURCE_RPM"
@@ -42,6 +46,7 @@ nice -n 10 ninja -C "$BUILD" -j "$JOBS"
 # from this same build; never install a partly built library into the session.
 # Never mix an earlier partial install with a freshly built generation.
 STAGE=$(mktemp -d "$WORK/stage-gtk3.new.XXXXXX")
+trap 'rm -rf -- "$STAGE"' EXIT
 DESTDIR="$STAGE" cmake --install "$BUILD"
 test -n "$(find "$STAGE" -type f -name 'libwebkit2gtk-4.1.so*' -print -quit)"
 test -n "$(find "$STAGE" -type f -name 'libjavascriptcoregtk-4.1.so*' -print -quit)"
@@ -50,7 +55,9 @@ if [[ -e "$WORK/stage-gtk3" ]]; then
     rmdir "$PREVIOUS"
     mv "$WORK/stage-gtk3" "$PREVIOUS"
 fi
+cp "$WORK/build-receipt.txt" "$STAGE/build-receipt.txt"
+( cd "$STAGE" && find . -type f -print0 | sort -z | xargs -0 sha256sum ) > "$WORK/stage-gtk3.SHA256SUMS.new"
+( cd "$STAGE" && sha256sum --check "$WORK/stage-gtk3.SHA256SUMS.new" )
 mv "$STAGE" "$WORK/stage-gtk3"
-find "$WORK/stage-gtk3" -type f -print0 | sort -z | xargs -0 sha256sum > "$WORK/stage-gtk3.SHA256SUMS"
-sha256sum --check "$WORK/stage-gtk3.SHA256SUMS"
+mv "$WORK/stage-gtk3.SHA256SUMS.new" "$WORK/stage-gtk3.SHA256SUMS"
 printf 'Native staging complete. Runtime qualification and packaging required.\n'

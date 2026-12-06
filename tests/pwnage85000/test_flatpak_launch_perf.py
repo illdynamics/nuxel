@@ -138,7 +138,12 @@ def test_stremio_hardware_kbase_policy(monkeypatch):
     assert "/var/lib/nuxel/gpu-egl:ro" in p["filesystem"]
     assert "NUXEL_KBASE_WSI=1" in env
     assert "GDK_GL=gles" in env
-    assert "--filesystem=/var/lib/nuxel/gpu-egl:ro" in fp.renderer_options("com.stremio.Stremio")
+    options = fp.renderer_options("com.stremio.Stremio")
+    assert "--filesystem=/var/lib/nuxel/gpu-egl:ro" in options
+    assert "--unset-env=LIBGL_ALWAYS_SOFTWARE" in options
+    assert "--unset-env=WEBKIT_WEB_RENDER_DEVICE_FILE" in options
+    assert "--unset-env=WEBKIT_DISABLE_COMPOSITING_MODE" in options
+    assert "--unset-env=GALLIUM_DRIVER" in options
 
 def test_partial_inventory_is_not_authoritative(monkeypatch):
     p, _calls = _provider(monkeypatch)

@@ -76,3 +76,18 @@ def test_persistent_graphics_boot_files_have_exact_live_targets():
         assert install.safe_target(target[0])
         assert repr(source) in package
         assert repr(source) in verify
+
+
+def test_native_phoc_builder_uses_drm_independent_protocol_patch():
+    patch = 'tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-server.c-kbase-dmabuf.diff'
+    builder = (ROOT / 'tools/s10plus/a67/build-phoc-native.sh').read_text()
+    generator = (ROOT / 'tools/s10plus/a67/gen-gpu-manifest.py').read_text()
+    assert patch in builder and patch in generator
+    assert 'U wlr_linux_dmabuf_v1_create_with_formats' in builder
+    assert 'wlr_linux_dmabuf_v1_create_with_formats (self->wl_display, 3, formats)' in (ROOT / patch).read_text()
+
+
+def test_native_watchdog_required_in_package_and_verify():
+    source = 'services/nuxel-bridge/src/display_lockd.py'
+    for script in ('package-live.py', 'verify-live.py'):
+        assert repr(source) in (ROOT / 'tools/s10plus/a43' / script).read_text()
