@@ -385,3 +385,62 @@ Three consecutive normal warm boots (boot IDs `1411ddde`, `6830ab1e`, `920c4879`
 - Branch `cs/perf18d-zerocopy-break-the-wall` pushed (HEAD 767e2113). PR #100 open, no merge to main.
 - Commits: 9f89cb40 (rebuild+deploy+report), ff75c534 (three-boot persistence), bb725285 (D1/D2/D3 status), 767e2113 (report header).
 
+
+---
+
+# Nuxel ZeroCopy finalization — PERF18Q (ZEROCOPY ULTRASMOOTH FOREVER)
+Date: 2026-12-06
+Status: D1 async producer sync IMPLEMENTED AND LIVE; rolling presentation-pacing telemetry ADDED.
+        D3 primary WebKit client transport still SHM; Stremio 1080p and the
+        endurance/power matrices remain for physical owner qualification.
+
+## D1 — asynchronous GPU producer synchronization (completed this mission)
+
+The previous D1 open item ("no async producer-sync change made", the 200 ms
+synchronous eglClientWaitSync in render_pass_submit) is now resolved. The
+kbase/Panfrost Mesa exposes EGL_ANDROID_native_fence_sync (verified live on
+/dev/mali0), so the compositor no longer blocks its event loop on a producer
+wait.
+
+Architecture:
+- `render/gles2/pass.c` (wlroots-kbase-native-producer.patch): for a buffer the
+  native DECON output prepared, export the producer fence as a native-fence
+  sync_file and attach it to that buffer (buffer-local addon, never a
+  renderer-global slot that could race a re-render). If fence export is
+  unavailable, the bounded synchronous wait remains as a correctness fallback
+  (never publish unfinished pixels).
+- `nuxel-decon.c`: `wlr_nuxel_decon_prepare_buffer` opens the contract before
+  the render pass; `wlr_nuxel_decon_buffer_ready(buffer, fd)` seals it; the
+  WIN_CONFIG ioctl consumes the fd as the DECON `acq_fence` so the display
+  controller waits on GPU completion before scanout. Completion verifies the
+  producer fence and treats "retire without producer completion" as a fatal
+  (never present unfinished work, never unlock early).
+- `phoc` (phoc-output.c-producer.diff): prepares the output buffer before
+  `wlr_renderer_begin_buffer_pass`.
+- Telemetry: `acquire_fences` (async) vs `synchronous_producers` (fallback).
+
+Live result: 624/624 frames async, 0 fence timeouts, 0 failed commits,
+0 occurrences of "display retired before producer completion".
+
+## Presentation pacing telemetry (new)
+
+Added a bounded 256-slot presentation timestamp ring to the native DECON
+backend. `/run/nuxel-zc-present.json` now reports `fps_1s`, `fps_5s`,
+frame-time `ft_ms_p50/p95/p99_5s` and `max_gap_ms`, so the submission counter
+can no longer be mistaken for cadence. Idle periods are never padded with
+fabricated frames. Rebuilt natively on-device (libwlroots build 00ec8927,
+sha256 65b9c163) and deployed live.
+
+## Remaining (honest, not yet met)
+
+- D3: the primary WebKit launcher is still SHM-presented
+  (`WEBKIT_DMABUF_RENDERER_DISABLE_GBM=1`; kbase has no GBM/DRM node). The
+  compositor-to-panel path is proven zero-copy native-decon; client-to-compositor
+  DMA-BUF for WebKitGTK remains the unqualified gap. Stremio runs GTK4/hardware-kbase
+  (Mali-G76, no llvmpipe) but a 1080p Parks & Recreation playback confirmation
+  requires physical GUI navigation and was not completed this session.
+- D2: the 100 power-transition matrix and endurance runs (60s/10m/30m/60m,
+  15 warm + 3 cold reboots) remain for physical/automated qualification.
+- Physical owner visual/color/lock-wake acceptance remains outstanding.
+
+No FULL_SUCCESS claim.
