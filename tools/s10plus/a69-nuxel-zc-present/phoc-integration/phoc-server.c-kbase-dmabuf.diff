@@ -1,7 +1,56 @@
 diff --git a/src/server.c b/src/server.c
 --- a/src/server.c
 +++ b/src/server.c
-@@ -398,14 +398,26 @@
+@@ -22,7 +22,10 @@
+ 
+ #include <glib-unix.h>
+ 
+-#include <wlr/types/wlr_drm.h>
++#include <drm_fourcc.h>
++#include <wlr/render/drm_format_set.h>
++#include <wlr/render/wlr_texture.h>
++#include <wlr/types/wlr_drm.h>
+ #include <wlr/types/wlr_linux_dmabuf_v1.h>
+ #include <wlr/types/wlr_security_context_v1.h>
+ #include <wlr/xwayland.h>
+@@ -365,8 +368,34 @@
+ }
+ 
+ 
+-static gboolean
+-phoc_server_initable_init (GInitable    *initable,
++/* No DRM device is available to perform the normal PRIME sanity check.
++ * Validate the advertised format and import using the real renderer before
++ * the protocol accepts a buffer. This creates a temporary texture only at
++ * buffer creation, not for each surface commit, and does not read pixels. */
++static bool
++check_kbase_dmabuf (struct wlr_dmabuf_attributes *attribs, void *data)
++{
++  PhocServer *self = data;
++  struct wlr_renderer *renderer = phoc_renderer_get_wlr_renderer (self->renderer);
++  const struct wlr_drm_format_set *formats =
++    wlr_renderer_get_texture_formats (renderer, WLR_BUFFER_CAP_DMABUF);
++  struct wlr_texture *texture;
++
++  if (!formats || attribs->modifier != DRM_FORMAT_MOD_LINEAR ||
++      !wlr_drm_format_set_has (formats, attribs->format, attribs->modifier))
++    return false;
++
++  texture = wlr_texture_from_dmabuf (renderer, attribs);
++  if (!texture)
++    return false;
++
++  wlr_texture_destroy (texture);
++  return true;
++}
++
++
++static gboolean
++phoc_server_initable_init (GInitable    *initable,
+                            GCancellable *cancellable,
+                            GError      **error)
+ {
+@@ -398,14 +427,29 @@
    wlr_renderer = phoc_renderer_get_wlr_renderer (self->renderer);
    wlr_renderer_init_wl_shm (wlr_renderer, self->wl_display);
  
@@ -23,8 +72,11 @@ diff --git a/src/server.c b/src/server.c
 +      wlr_linux_dmabuf_v1_create_with_formats (self->wl_display, 3, formats);
 +    if (!self->linux_dmabuf_v1)
 +      g_warning ("Kbase linux-dmabuf v3 initialization failed");
-+    else
++    else {
++      wlr_linux_dmabuf_v1_set_check_dmabuf_callback (self->linux_dmabuf_v1,
++                                                    check_kbase_dmabuf, self);
 +      g_message ("Kbase linux-dmabuf v3 initialized");
++    }
 +  } else if (formats) {
 +    wlr_drm_create (self->wl_display, wlr_renderer);
 +    self->linux_dmabuf_v1 = wlr_linux_dmabuf_v1_create_with_renderer (self->wl_display,
@@ -36,7 +88,7 @@ diff --git a/src/server.c b/src/server.c
  
    self->data_device_manager = wlr_data_device_manager_create (self->wl_display);
  
-@@ -946,8 +958,13 @@
+@@ -946,8 +990,13 @@
    g_assert (PHOC_IS_SERVER (self));
    g_assert (PHOC_IS_VIEW (view));
  

@@ -84,7 +84,12 @@ def test_native_phoc_builder_uses_drm_independent_protocol_patch():
     generator = (ROOT / 'tools/s10plus/a67/gen-gpu-manifest.py').read_text()
     assert patch in builder and patch in generator
     assert 'U wlr_linux_dmabuf_v1_create_with_formats' in builder
-    assert 'wlr_linux_dmabuf_v1_create_with_formats (self->wl_display, 3, formats)' in (ROOT / patch).read_text()
+    source = (ROOT / patch).read_text()
+    assert 'wlr_linux_dmabuf_v1_create_with_formats (self->wl_display, 3, formats)' in source
+    assert 'check_kbase_dmabuf, self' in source
+    assert 'attribs->modifier != DRM_FORMAT_MOD_LINEAR' in source
+    assert 'wlr_texture_from_dmabuf (renderer, attribs)' in source
+    assert 'wlr_texture_destroy (texture)' in source
 
 
 def test_native_watchdog_required_in_package_and_verify():
