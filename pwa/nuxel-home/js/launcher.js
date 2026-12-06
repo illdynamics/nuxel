@@ -698,9 +698,11 @@ class Launcher {
         const apps = appRegistry.getAllApps().filter((app) => app.hidden !== true);
         // Rebuild only when the registry output actually changes (install,
         // rename, icon/colour edit).  Normal opens are a class/hidden toggle.
-        const signature = apps.map((app) =>
-            [app.id, app.name, app.icon, app.color, app.category, app.type, app.docked ? '1' : '0'].join(':')
-        ).join('|');
+        // Dock membership does not affect an All Apps tile. A dock-only
+        // registry refresh must not replace the active scrolling DOM.
+        const signature = JSON.stringify(apps.map((app) =>
+            [app.id, app.name, app.icon, app.color, app.category, app.type]
+        ));
         if (!force && signature === this._drawerSignature && list.childElementCount) {
             this._drawerLastRender = { ms: 0, rebuilt: false, nodes: list.childElementCount };
             return;
@@ -781,27 +783,22 @@ class Launcher {
         document.addEventListener('touchstart', (e) => {
             const t = e.target && e.target.closest && e.target.closest('#app-grid,.drawer-list,.app-list');
             const p = e.touches && e.touches[0];
+            // A fresh gesture must never inherit the opening swipe's guard.
+            this._clearDrawerOpenGuard();
             this._touchGuard = t && p ? { x: p.clientX, y: p.clientY } : null;
         }, { passive: true, capture: true });
-        // Drawer-opening settle guard: the swipe that opened the drawer must not
-        // move its scroll position.  Only a fresh touch sequence may scroll.
+        // Ordinary scrolling must not wait on a cancelable document-level
+        // touchmove handler. The short opening guard has its own lifetime.
         document.addEventListener('touchmove', (e) => {
             const p = e.touches && e.touches[0];
             if (!p) return;
-            if (Date.now() < (this._drawerOpenGuardUntil || 0)) {
-                if (e.cancelable) e.preventDefault();
-                if (this.drawerList) this.drawerList.scrollTop = 0;
-                const grid = document.getElementById('app-grid');
-                if (grid) grid.scrollTop = 0;
-                return;
-            }
             if (!this._touchGuard) return;
             if (Math.abs(p.clientX - this._touchGuard.x) > 12 ||
                 Math.abs(p.clientY - this._touchGuard.y) > 12) {
                 this._scrollDirty = true;
                 this.suppressClickUntil = Date.now() + 650;
             }
-        }, { passive: false, capture: true });
+        }, { passive: true, capture: true });
         document.addEventListener('pointercancel', (e) => this._cancelPointer(e && e.pointerId));
         document.addEventListener('lostpointercapture', (e) => {
             // Capture can be lost without a pointercancel (window switch,
@@ -1405,6 +1402,33 @@ class Launcher {
         render(); document.body.appendChild(sheet);
     }
 
+    _clearDrawerOpenGuard() {
+        if (this._drawerGuardTimer != null) clearTimeout(this._drawerGuardTimer);
+        this._drawerGuardTimer = null;
+        if (this._drawerGuardMove) {
+            document.removeEventListener('touchmove', this._drawerGuardMove, true);
+            this._drawerGuardMove = null;
+        }
+        this._drawerOpenGuardUntil = 0;
+    }
+
+    _armDrawerOpenGuard() {
+        this._clearDrawerOpenGuard();
+        this._drawerOpenGuardUntil = Date.now() + 250;
+        this._drawerGuardMove = (e) => {
+            if (!this.drawerOpen || Date.now() >= this._drawerOpenGuardUntil) {
+                this._clearDrawerOpenGuard();
+                return;
+            }
+            if (e.cancelable) e.preventDefault();
+            if (this.drawerList) this.drawerList.scrollTop = 0;
+            const grid = document.getElementById('app-grid');
+            if (grid) grid.scrollTop = 0;
+        };
+        document.addEventListener('touchmove', this._drawerGuardMove, { passive: false, capture: true });
+        this._drawerGuardTimer = setTimeout(() => this._clearDrawerOpenGuard(), 250);
+    }
+
     openDrawer() {
         if (this.drawerOpen) return;
         const openT0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -1419,7 +1443,7 @@ class Launcher {
             // scroller.  A 250 ms settle window absorbs WebKit's residual
             // touch/kinetic deltas; a fresh pointer sequence scrolls normally.
             this.drawerList.scrollTop = 0;
-            this._drawerOpenGuardUntil = Date.now() + 250;
+            this._armDrawerOpenGuard();
         }
         if (this.appList) this.appList.hidden = true;
         this._updatePageDots(this._pageCount());
@@ -1445,6 +1469,7 @@ class Launcher {
         const closeT0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
         const wasOpen = this.drawerOpen;
         this.drawerOpen = false;
+        this._clearDrawerOpenGuard();
         document.body.classList.remove('app-drawer-open');
         const menu = document.getElementById('nuxel-drawer-context'); if (menu) menu.remove();
         if (this.drawerList) this.drawerList.hidden = true;

@@ -477,78 +477,42 @@ class NuxelHome {
         this._warmLauncherChrome();
     }
 
-    /* PWNAGE-37000B: move the first-open DOM/decode cost of the drawer and
-       Home Settings off the owner's tap.  This runs once, in an idle slice
-       after the launcher is interactive, and never delays first paint. */
+    /* Optional launcher prewarm must never steal a frame from real input.
+       Build the hidden drawer once, decode one image per genuine idle slice,
+       and never force synchronous layout or reveal hidden surfaces. */
     _warmLauncherChrome() {
-        const warm = () => {
-            // PWNAGE-90000: the visible desktop and dock must be decoded before
-            // the hidden drawer.  They are already in the DOM; decode them in a
-            // bounded idle pass and never refetch immutable icons.
-            const decodeVisible = () => {
-                const roots = [document.getElementById('app-list'), document.getElementById('dock')];
-                let budget = 24;
-                roots.forEach((root) => {
-                    if (!root || !root.querySelectorAll) return;
-                    root.querySelectorAll('img').forEach((img) => {
-                        if (budget <= 0 || !img || !img.decode) return;
-                        budget--;
-                        try {
-                            const p = img.decode();
-                            if (p && p.catch) p.catch(() => {});
-                        } catch (e) {}
-                    });
-                });
-            };
-            decodeVisible();
-            try {
-                if (window.launcher && window.launcher._renderDrawerApps) {
-                    // Build the cached drawer markup without showing it.
-                    window.launcher._renderDrawerApps();
-                }
-            } catch (e) { /* optional warm-up */ }
-            try {
-                if (window.NuxelHomeSettings && window.NuxelHomeSettings.prime) {
-                    window.NuxelHomeSettings.prime();
-                }
-            } catch (e) { /* optional warm-up */ }
-            // Decode the warmed hidden images now.  Building the DOM alone did
-            // not pay the first-open decode cost (measured 168 ms); the second
-            // open was 3 ms because the bitmaps were then resident.
-            const decodeAll = (root) => {
-                if (!root || !root.querySelectorAll) return;
-                root.querySelectorAll('img').forEach((img) => {
-                    if (!img || !img.decode) return;
-                    try {
-                        const p = img.decode();
-                        if (p && p.catch) p.catch(() => {});
-                    } catch (e) { /* decode is best-effort */ }
-                });
-            };
-            decodeAll(document.getElementById('drawer-list'));
-            decodeAll(document.getElementById('home-settings'));
-            // Force the one-time grid/sheet layout while both are invisible.
-            // No frame can paint inside this task, and the owner's first tap
-            // then only toggles visibility (the layout cache is warm).
-            const drawer = document.getElementById('drawer-list');
-            if (drawer && drawer.hidden) {
-                drawer.hidden = false;
-                void drawer.offsetHeight;
-                drawer.hidden = true;
-            }
-            const sheet = document.getElementById('home-settings');
-            if (sheet && sheet.hidden) {
-                sheet.hidden = false;
-                void sheet.offsetHeight;
-                sheet.hidden = true;
-            }
+        if (typeof window.requestIdleCallback !== 'function') return;
+        const interacting = () => {
+            const launcher = window.launcher;
+            return !launcher || launcher.drawerOpen || launcher.isDragging ||
+                launcher.pressedPointer != null ||
+                document.body.classList.contains('lockscreen-active') ||
+                document.body.classList.contains('display-off') ||
+                document.visibilityState !== 'visible' ||
+                (this.appSession && ['ACTIVE', 'LAUNCHING', 'CLOSING'].includes(this.appSession.state));
         };
-        const schedule = window.requestIdleCallback
-            ? () => window.requestIdleCallback(warm, { timeout: 4000 })
-            : () => setTimeout(warm, 2200);
-        // Give the lockscreen/boot handoff a settled first frame before doing
-        // optional work.
-        setTimeout(schedule, 1800);
+        // No idle timeout: a forced deadline turns optional work into jank.
+        window.requestIdleCallback((deadline) => {
+            if (interacting() || deadline.timeRemaining() < 5) return;
+            const launcher = window.launcher;
+            if (launcher._renderDrawerApps) launcher._renderDrawerApps();
+            const roots = ['app-list', 'dock', 'drawer-list'].map(id => document.getElementById(id));
+            const images = roots.flatMap(root => root ? Array.from(root.querySelectorAll('img')) : []);
+            const next = (idle) => {
+                if (interacting()) return;
+                if (idle.timeRemaining() < 5) {
+                    window.requestIdleCallback(next);
+                    return;
+                }
+                const img = images.shift();
+                if (!img) return;
+                const schedule = () => window.requestIdleCallback(next);
+                if (!img.isConnected || typeof img.decode !== 'function') { schedule(); return; }
+                try { Promise.resolve(img.decode()).then(schedule, schedule); }
+                catch (_) { schedule(); }
+            };
+            window.requestIdleCallback(next);
+        });
     }
 
     _finishBootSplash() {

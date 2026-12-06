@@ -69,5 +69,7 @@ obj._insertAtTarget(tile,0,25,{top:10,height:20});
 assert.equal(inserted,1); assert.equal(rectReads,0);
 assert.match(launcher, /_insertAtTarget\(targetItem, e\.clientX, e\.clientY, rect\)/);
 // PERF10 supersedes PERF08's cache namespace; retain the explicit epoch assertion.
-assert.match(read(dir+'sw.js'),/CACHE_VERSION = 'v0919-perf10-poll01'/);
+const cacheVersion = JSON.parse(read(dir+'manifest.json')).nuxel.cache_version;
+assert.ok(cacheVersion && cacheVersion !== 'v0919-perf10-poll01');
+assert.ok(read(dir+'sw.js').includes("const CACHE_VERSION = '" + cacheVersion + "'"));
 console.log('PASS PERF08: frame coalescing, geometry, mutation deduplication, hide race, scroll capture, drag bounds and cache epoch');
