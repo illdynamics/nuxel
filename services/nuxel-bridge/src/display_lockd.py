@@ -30,8 +30,9 @@ unparsable sample.
 from __future__ import annotations
 
 import json
+import logging
+import math
 import os
-import select
 import signal
 import sys
 import time
@@ -102,9 +103,9 @@ def read_lock_after_off_ms(default: int = LOCK_AFTER_OFF_DEFAULT) -> int:
         ms = doc.get("lock_after_off_ms")
         if isinstance(ms, bool):
             return default
-        if isinstance(ms, (int, float)) and ms >= 0 and ms == ms:
+        if isinstance(ms, (int, float)) and ms >= 0 and math.isfinite(ms):
             return int(ms)
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, OverflowError, AttributeError):
         pass
     return default
 
@@ -129,8 +130,8 @@ class DisplayLockWatchdog:
     def transition(self, sample: Dict[str, Any], now: float) -> Optional[str]:
         """Apply one confirmed sample. Returns 'scheduled', 'cancelled',
         'locked', or None. Only confirmed native-decon samples advance state."""
-        off = bool(sample.get("off")) if sample.get("off") is not None else None
-        if off is None:
+        off = sample.get("off") if sample.get("owner") == "native-decon" else None
+        if not isinstance(off, bool):
             # Unknown/ambiguous sample: no transition, keep the last state.
             return None
         previous = self._last_off
@@ -150,9 +151,16 @@ class DisplayLockWatchdog:
         if self._last_off is not True:
             self._timer_started = None
             return "cancelled"
-        self._timer_started = None
-        if self._lock_cb is not None:
+        # Consume the deadline only after a successful authority write.
+        # A transient provider error must not kill the watcher or lose the lock.
+        try:
+            if self._lock_cb is None:
+                raise RuntimeError("display lock callback unavailable")
             self._lock_cb()
+        except Exception:
+            logging.getLogger(__name__).exception("display-off lock failed; retrying")
+            return "retry"
+        self._timer_started = None
         return "locked"
 
     def _schedule(self, now: float) -> str:
@@ -170,24 +178,38 @@ class DisplayLockWatchdog:
         return self._timer_started is not None
 
 
+def _lock_provider():
+    # The same zero-argument callback is used by both production entrypoints
+    # and the deadline state machine. Never issue a second lock in the loop.
+    import security_provider
+    result = security_provider.handle("lock", {"reason": "display-off-timeout"})
+    if not isinstance(result, dict) or result.get("success") is not True or result.get("locked") is not True:
+        raise RuntimeError("security provider did not confirm locked state")
+
+
+def _poll_once(watchdog):
+    try:
+        with open(DISPLAY_STATE) as fh:
+            raw = fh.read()
+    except OSError:
+        raw = None
+    sample = parse_display_state(raw)
+    now = _now()
+    if sample is not None:
+        watchdog.transition(sample, now)
+    # Retain the last confirmed state on read failure (fail closed after OFF).
+    watchdog._config_ms = read_lock_after_off_ms()
+    return watchdog.deadline(now)
+
+
+def _run(watchdog):
+    while watchdog._running:
+        _poll_once(watchdog)
+        time.sleep(POLL_OFF_S if watchdog._last_off is True else POLL_ON_S)
+
+
 def _main() -> int:
-    config_ms = read_lock_after_off_ms()
-    watchdog = DisplayLockWatchdog(None, config_ms=config_ms)
-
-    # Import the canonical provider lazily so a missing store never blocks the
-    # watchdog; it only matters at the moment we actually lock.
-    provider = None
-    src_dir = os.path.dirname(os.path.abspath(__file__))
-
-    def do_lock(reason: str) -> None:
-        nonlocal provider
-        if provider is None:
-            sys.path.insert(0, src_dir)
-            import security_provider
-            provider = security_provider
-        provider.handle("lock", {"reason": reason})
-
-    watchdog._lock_cb = do_lock
+    watchdog = DisplayLockWatchdog(_lock_provider)
 
     def stop(signum, _frame):
         watchdog.stop()
@@ -195,69 +217,17 @@ def _main() -> int:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-
-    # Serial inotify-free observation. Poll fast only while off.
-    while watchdog._running:
-        try:
-            with open(DISPLAY_STATE) as fh:
-                raw = fh.read()
-        except OSError:
-            raw = None
-        sample = parse_display_state(raw)
-        now = _now()
-        if sample is not None:
-            watchdog.transition(sample, now)
-        result = watchdog.deadline(now)
-        if result == "locked":
-            do_lock("display-off-timeout")
-        interval = POLL_OFF_S if watchdog._last_off is True else POLL_ON_S
-        # Re-check config only occasionally (cheap, keeps settings live).
-        watchdog._config_ms = read_lock_after_off_ms()
-        time.sleep(interval)
+    _run(watchdog)
     return 0
+
+
+def start_display_off_lock_watch():
+    """Start the native lock deadline in the bridge process."""
+    import threading
+    watchdog = DisplayLockWatchdog(_lock_provider)
+    threading.Thread(target=_run, args=(watchdog,), name="nuxel-display-lockd", daemon=True).start()
+    return watchdog
 
 
 if __name__ == "__main__":
     raise SystemExit(_main())
-
-
-def start_display_off_lock_watch():
-    """Start the native display-off lock deadline as a bridge daemon thread.
-
-    The security_provider is imported lazily on first lock so a store that is
-    not yet ready never blocks bridge startup. Returns the watchdog handle.
-    """
-    import threading
-
-    config_ms = read_lock_after_off_ms()
-    watchdog = DisplayLockWatchdog(None, config_ms=config_ms)
-    src_dir = os.path.dirname(os.path.abspath(__file__))
-    provider = [None]
-
-    def do_lock(reason: str) -> None:
-        if provider[0] is None:
-            sys.path.insert(0, src_dir)
-            import security_provider
-            provider[0] = security_provider
-        provider[0].handle("lock", {"reason": reason})
-
-    watchdog._lock_cb = do_lock
-
-    def _loop() -> None:
-        while watchdog._running:
-            try:
-                with open(DISPLAY_STATE) as fh:
-                    raw = fh.read()
-            except OSError:
-                raw = None
-            sample = parse_display_state(raw)
-            now = _now()
-            if sample is not None:
-                watchdog.transition(sample, now)
-            if watchdog.deadline(now) == "locked":
-                do_lock("display-off-timeout")
-            watchdog._config_ms = read_lock_after_off_ms()
-            time.sleep(POLL_OFF_S if watchdog._last_off is True else POLL_ON_S)
-
-    threading.Thread(target=_loop, name="nuxel-display-lockd", daemon=True).start()
-    return watchdog

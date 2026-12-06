@@ -850,7 +850,14 @@ class AppRegistry {
         const aliases = { 'org.nuxel.NuxTore': 'org.nuxel.Nuxtore',
                           'org.nuxel.Snekbyte': 'org.nuxel.SnekByte' };
         const canonical = (id) => aliases[id] || id;
-        const incoming = Array.isArray(doc && doc.apps) ? doc.apps : [];
+        // A transport/provider error is not an authoritative uninstall snapshot.
+        if (!doc || doc.available === false || !Array.isArray(doc.apps) ||
+            doc.apps.some(raw => !raw || typeof raw.id !== 'string' || !raw.id.trim())) {
+            this.lastRegistryDelta = { added: 0, removed: 0, updated: 0, changed: false };
+            return 0;
+        }
+        const incoming = doc.apps;
+        const flatpakIncomplete = doc.flatpak && doc.flatpak.available === false;
         let changed = false;
         let added = 0, removed = 0, updated = 0;
         const incomingIds = new Set();
@@ -882,6 +889,12 @@ class AppRegistry {
         // catalogue-installed entries that are no longer present, while never
         // touching the offline static baseline.
         for (const id of Array.from(this.canonicalDynamicIds)) {
+            const previous = this.apps.get(id);
+            if (flatpakIncomplete && previous && (previous.flatpak_id ||
+                String(previous.install_source || '').startsWith('flatpak:'))) {
+                incomingIds.add(id);
+                continue;
+            }
             if (!incomingIds.has(id) && !Object.prototype.hasOwnProperty.call(NUXEL_APPS, id)) {
                 if (this.apps.delete(id)) { changed = true; removed++; }
             }

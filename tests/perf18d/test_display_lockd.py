@@ -144,6 +144,34 @@ def test_read_lock_after_off_ms_defaults():
     assert d == 5000
 
 
+def test_production_callback_invoked_once_and_retries():
+    from unittest.mock import patch
+    from types import SimpleNamespace
+    calls = []
+    def handle(verb, params):
+        calls.append((verb, params))
+        if len(calls) == 1:
+            return {"success": False}
+        return {"success": True, "locked": True}
+    with patch.dict(sys.modules, {"security_provider": SimpleNamespace(handle=handle)}):
+        w = mod.DisplayLockWatchdog(mod._lock_provider, config_ms=5000)
+        w.transition(_off(w), 0.0)
+        assert w.deadline(5.0) == "retry"
+        assert w.armed
+        assert w.deadline(5.25) == "locked"
+        assert not w.armed
+        assert w.deadline(6.0) is None
+        assert calls == [("lock", {"reason": "display-off-timeout"})] * 2
+
+
+def test_reject_unconfirmed_owner_and_non_boolean_off():
+    w, locks = _mk()
+    assert w.transition({"off": True, "owner": "other"}, 0.0) is None
+    assert w.transition({"off": "false", "owner": "native-decon"}, 1.0) is None
+    assert not w.armed
+    assert locks == []
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted(globals().items()):

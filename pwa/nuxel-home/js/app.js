@@ -1834,6 +1834,7 @@ class NuxelHome {
     }
 
     _lock(reason) {
+        const authorityAlreadyLocked = reason === 'provider-authority';
         this._clearDisplayOffLock();
         this._lockStateEpoch = (this._lockStateEpoch || 0) + 1;
         // An explicit new lock is not a stale post-unlock redraw.
@@ -1860,7 +1861,7 @@ class NuxelHome {
         // Persist the authoritative locked state in the root bridge; the JS
         // overlay is only the presentation of that decision.
         try {
-            if (window.NuxelSecurityLock && window.NuxelSecurityLock.lock) {
+            if (!authorityAlreadyLocked && window.NuxelSecurityLock && window.NuxelSecurityLock.lock) {
                 const epoch = this._lockStateEpoch;
                 this._lockWritePending = true;
                 Promise.resolve(window.NuxelSecurityLock.lock(reason || 'screen-lock')).then((st) => {
@@ -1890,7 +1891,9 @@ class NuxelHome {
         const host = window.NuxelHost;
         if (host && host.available && typeof host.action === 'function') {
             Promise.resolve(host.action('force-redraw')).catch(() => {});
-            Promise.resolve(host.action('screen-off')).catch(() => {});
+            // A provider-authority observation is presentation only. The
+            // panel may have just woken to show authentication; do not blank it.
+            if (!authorityAlreadyLocked) Promise.resolve(host.action('screen-off')).catch(() => {});
         }
     }
 

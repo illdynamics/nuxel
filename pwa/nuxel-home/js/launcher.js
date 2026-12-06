@@ -506,7 +506,7 @@ class Launcher {
             return;
         }
         const docked = appRegistry.getDockedApps().filter(app => !this.hiddenAppIds.has(app.id));
-        const sig = docked.map(app => [app.id, app.name, app.icon, app.color, app.category].join(':')).join('|');
+        const sig = docked.map(app => JSON.stringify([app.id, app.name, app.icon, app.color, app.category, app.iconAsset, app.icon_asset, app.flatpak_id, app.install_source])).join('|');
         const children = Array.from(this.dockItems.children);
         const order = children.map(el => el.dataset.appId).filter(Boolean);
         const wanted = docked.map(app => app.id);
@@ -530,7 +530,7 @@ class Launcher {
             node.setAttribute('aria-label', app.name);
             const icon = node.__nuxelIcon || node.querySelector('.app-icon');
             if (icon) {
-                const itemSig = [app.name, app.icon, app.color, app.category].join(':');
+                const itemSig = JSON.stringify([app.name, app.icon, app.color, app.category, app.iconAsset, app.icon_asset, app.flatpak_id, app.install_source]);
                 if (icon.dataset.signature !== itemSig) {
                     icon.className = 'app-icon app-category-' + app.category;
                     icon.style.background = app.color + '33';
