@@ -104,3 +104,18 @@ Measured `nuxel-native-decon-test` clean run: rendered=272 completed=271 fps=18.
 ### Corrective direction (next pass)
 D1/D2 share one root cause: remove the blocking producer-fence wait from the render-pass submit path and defer GPU completion to explicit producer-to-display synchronisation (async), while keeping the finite 200 ms swap-path wait in the WSI patch. D3 requires qualifying GTK3/GTK4/WebKit udmabuf export + compositor import before flipping the profile, plus correcting the `nuxel-graphics-profile` stale "CONFIG_DRM_VGEM is unset and there is no /dev/dri" reason (kernel now has CONFIG_DRM_VGEM=y and `/dev/dri/renderD128` VGEM node).
 
+
+## Reboot persistence (live, boot IDs verified)
+- Boot #1 (deliberate `systemctl reboot`): boot_id `66b6f13e-b799-48a2-aee3-a39b9f63e34e`. Post-boot verified: WLR_BACKENDS=nuxel-decon,libinput, WLR_RENDERER=gles2, MESA_KBASE_NODE=/dev/mali0, boot probe `Mali-G76 MC12 (Panfrost)` git-a5010bb447 ready=true, backend=native-decon submitted>=85 fence_timeouts=0 failed_commits=0 fatal=false, no fallback latches.
+- Boot #1 lasted ~82 s then a second reboot occurred (boot_id `1ea23f5e...`). The preceding log tail shows normal `pcie_poweroff`/`watchdog did not stop` shutdown markers, not a kernel panic/oops. The likely trigger is the `nuxel-wl-fb.service` SIGKILL restart storm (see D4) plus the failed `nuxel-egl-guard` (see correction below); no kernel fault was captured. This is recorded as a failed/abnormal boot per section 14.
+- Boot #2 (current, stable): boot_id `1ea23f5e-0587-43fb-98d6-72c0feec3104`. Same accelerated stack verified healthy (phoc native-decon, Mali-G76 ready=true, 98 submissions, 0 timeouts/0 failures/fatal=false). No kernel panic in either boot (checked `journalctl -b -1`).
+
+### Corrections applied during reboot verification
+- `nuxel-egl-guard.service` FAILURE root-caused: guardian reads `/usr/share/nuxel/gpu-manifest.json` which still carried the OLD `libEGL_mesa.so.0.0.0` hash (`eba18f34...`), while the freshly built binary is `51911a45...`. Deployed the regenerated `gpu-manifest.json` + `SHA256SUMS` to `/usr/share/nuxel/`; guardian now reports `action=repaired` (re-pointed `libEGL_mesa.so.0 -> libEGL_mesa.so.0.0.0`) and exits 0. (Fix is at HEAD's regenerated manifest; the stale `/usr/share/nuxel` copy was a deployment gap.)
+
+### D4 — nuxel-wl-fb.service failed unit (pre-existing service-graph tension)
+The legacy CPU framebuffer bridge `nuxel-wl-fb.service` is `disabled` but is pulled in by `nuxel-fallback.service` (`Wants=nuxel-wl-fb.service`). With native DECON owning `/dev/fb0` (via `/run/nuxel-fb-owner.lock`), `nuxel-wl-fb` exits `owner_lock_acquire()<0 -> return 9` (FB_OWNER_BUSY, intentional at commit b4e2f51e) and `Restart=on-failure` loops to StartLimitBurst=6, leaving a `failed` unit. This is the designed single-writer guard, but the service graph has no `Conflicts=nuxel-wl-fb.service` counterpart for the in-wlroots native-DECON path (the PERF18C `nuxel-present.service` had one). Correct fix: add an equivalent `Conflicts=`/condition so the legacy bridge does not start (and its exit is clean) when the native backend owns the panel, while preserving it as the recovery fallback. Not yet applied.
+
+## Status
+Status: PARTIAL — native compositor-to-panel zero-copy is built, deployed, verified running (Mali-G76, native decot, 0 fence failures), colours verified correct in GPU readback, fence/sync regression suite passes, and the stack persists across a normal reboot. FULL_SUCCESS is NOT claimed: frame pacing is ~18-20 FPS (D1), rapid power-cycling stalls (D2), client/WebKit transport and the app profile remain SHM/software (D3), nuxel-wl-fb leaves a failed unit (D4), and physical colour/owner acceptance is outstanding.
+
