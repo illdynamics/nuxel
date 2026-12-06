@@ -53,3 +53,42 @@ Timestamp: 2026-12-07 (CET)
 - WebKit build at [232/1043] when paused; 2x clang++ workers active, thermal 69-79C.
 - Next: finish build -> stage -> rebuild wlroots(5-patch)+Phoc(kbase-dmabuf) ->
   deploy -> verify linux-dmabuf != None -> activate profile -> qualify.
+
+## Session resume (2026-12-07 ~01:00 CET) — PERF18V final boss
+
+### Reconciliation
+- HEAD edf9f1cc ("record session resume checkpoint") == cs/perf18v-butter-smooth-final,
+  ahead of origin by 2 local commits (rollback manifest + session checkpoint). No forced
+  push; lineage clean on top of f0f80791 (perf18u).
+- VERSION truth verified: repo VERSION = v0.9.40-beta (confirmed latest tag is
+  v0.9.9-beta which LAGS host_version numbering — host_version continued 0.9.38 -> 0.9.40
+  while git tags stopped at 0.9.9). Next release = v0.9.41-beta (correct increment).
+  Do NOT bump prematurely: version/release-manifest belong to qualified native generation.
+
+### Live device (verified against hardware tree)
+- Samsung BEYOND2LTE EUR OPEN 26 / EXYNOS9820; kernel 4.14.253-g73727632c863-dirty.
+- WebKit native build HEALTHY: ninja -j2 (nice -10), PID 5641 (parent sh 5534 -> init).
+  Restarted fresh at [0/685] because source tree changed; progress [28/685] at 01:01.
+  Historical log errors (JSC link code=1 + PCH OOM code=137) are STALE, pre-restart.
+  Durable watcher started (watch-webkit-completion.sh 5641) -> webkit-completion-state.txt.
+- Thermal: BIG 71-78C, MID 70C, G3D 62C, battery 40-41C (all within limits, no throttle).
+- Battery: Charging/Fast, capacity 75-76%, current ~484-705mA positive (charging), 4.13V.
+  Charger = MAX77705 (PMIC) + MFC wireless; ac online=1, usb online=0 (wall/AC path active).
+- GPU IDLE (gpu_clock 0, busy 0%) during compile — heat source is 2x clang++ workers.
+
+### wlroots/Phoc state (ready for post-WebKit sequence)
+- wlroots tree at pinned 88a86985 (0.19.3) with all 5 patches APPLIED (git status shows
+  backend.c, linux_dmabuf_v1.h/c, egl.c, pass.c, wlr_renderer.c modified + nuxel-decon native
+  files). libwlroots-0.19.so built 2026-12-06 22:14 at /work/perf18s/wlroots-canonical/build/
+  AND /work/perf18s/wlroots-stage/. MUST re-run build-wlroots-kbase-linear.sh to guarantee the
+  fd-hoist stack is in the final .so (current .so predates some patch finalization).
+- Phoc build script ready (build-phoc-native.sh) with 5 patches incl. phoc-server.c-kbase-dmabuf.diff.
+- Build pins: wlroots 0.19.3@88a86985, phoc 0.54.0, mesa a5010bb4.
+
+### NEXT (strict order, gated on WebKit build)
+1. WebKit build completes (monitor webkit-completion-state.txt).
+2. Stage WebKit cleanly via build-webkit-native.sh (flock free after ninja exits).
+3. rebuild wlroots (5-patch fd-hoist) + Phoc (kbase-dmabuf) natively.
+4. Deploy coherent generation; verify linux-dmabuf != None; activate profile.
+5. Qualify DMA-BUF transport, Stremio, endurance, 100-cycle, reboot persistence.
+6. Version v0.9.41-beta; commit/push; PR #104; main merge; release.
