@@ -134,7 +134,8 @@ except Exception as _e:  # pragma: no cover - optional module
 for _modname in ('dnd_provider', 'nfc_provider', 'fingerprint_provider',
                  'security_provider', 'led_notification_provider', 'app_manager',
                  'software_provider', 'privacy_provider', 'flatpak_provider',
-                 'doom_assets', 'firewall_provider', 'edge_lighting_provider'):
+                 'doom_assets', 'firewall_provider', 'edge_lighting_provider',
+                 'display_lockd'):
     try:
         globals()[_modname] = __import__(_modname)
     except Exception as _e:  # pragma: no cover - optional module
@@ -7545,6 +7546,11 @@ def start_api_server(host=None, port=None, token=None):
     # when it was started outside /apps/exec (desktop entry, Flatpak export).
     start_orientation_focus_watch()
     start_edge_lighting_watch()
+    if display_lockd is not None:
+        try:
+            display_lockd.start_display_off_lock_watch()
+        except Exception as _e:  # pragma: no cover - display-state lock is best-effort
+            logger.warning("display-off lock watchdog unavailable: %s", _e)
     logger.info("Nuxel Bridge API running on http://%s:%s", host, port)
     # Never print the shared token: it is an authentication secret.
     logger.info("API token: %s", "configured" if BridgeAPIHandler.server_token else "not configured")
