@@ -119,6 +119,123 @@ static int64_t monotonic_ms(void) {
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
     return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
+/* The initramfs player predates the shared flock and keeps issuing
+ * PAN_DISPLAY until anim-stop exists. The legacy bridge used to perform this
+ * handoff, but exits FB_OWNER_BUSY under native ownership. Stop both early
+ * painters and verify their exit before opening fb0 (even opening/closing it
+ * can perturb Samsung DECON). No PID-file trust, signals or framebuffer I/O.
+ * Run only during backend creation, never in the render event loop. */
+static bool boot_stop_marker(const char *path) {
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0) {
+        struct stat st;
+        return errno == EEXIST && lstat(path, &st) == 0 && S_ISREG(st.st_mode);
+    }
+    const char message[] = "NATIVE_DECON_HANDOFF_REQUESTED\n";
+    bool ok = write(fd, message, sizeof message - 1) == sizeof message - 1;
+    int saved = errno;
+    close(fd);
+    if (!ok) { errno = saved; return false; }
+    return true;
+}
+
+/* Linux comm is truncated at 15 bytes. Do not rely on stale PID files;
+ * include the executable basename (which can end in " (deleted)" after
+ * switch_root). No process is signalled by this scan. */
+static bool boot_painter_name(const char *name) {
+    static const char *names[] = {
+        "nuxel-anim-player", "nuxel-anim-play", "nuxel-anim", "nuxel-fb-phone"
+    };
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        size_t n = strlen(names[i]);
+        if (!strncmp(name, names[i], n) &&
+                (!name[n] || !strcmp(name+n, " (deleted)"))) return true;
+    }
+    return false;
+}
+
+/* Inspect live proc entries and fd device identities, not path spelling.
+ * An unknown owner is a refusal, not permission to kill that process.
+ * Return -1 on a failed scan, 0 when quiescent, 1 when busy. */
+static int boot_panel_busy(const char *proc_root, const struct stat *panel) {
+    char pattern[512];
+    glob_t entries = {0};
+    if (snprintf(pattern, sizeof pattern, "%s/[0-9]*/comm", proc_root) >= (int)sizeof pattern)
+        return -1;
+    int rc = glob(pattern, GLOB_ERR, NULL, &entries);
+    if (rc != 0) { globfree(&entries); return -1; }
+    int busy = 0;
+    for (size_t i = 0; i < entries.gl_pathc && !busy; i++) {
+        const char *comm_path = entries.gl_pathv[i];
+        char name[256] = {0}, exe[512], fd_pattern[512];
+        FILE *f = fopen(comm_path, "re");
+        if (f) {
+            if (fgets(name, sizeof name, f)) name[strcspn(name, "\n")] = 0;
+            fclose(f);
+        } else if (errno != ENOENT && errno != ESRCH) { busy = -1; break; }
+        size_t base = strlen(comm_path) - strlen("comm");
+        if (base + sizeof "fd/[0-9]*" >= sizeof fd_pattern) { busy = -1; break; }
+        snprintf(fd_pattern, sizeof fd_pattern, "%.*sexe", (int)base, comm_path);
+        ssize_t n = readlink(fd_pattern, exe, sizeof exe - 1);
+        int exe_errno = errno;
+        bool painter = boot_painter_name(name);
+        if (n > 0) {
+            exe[n] = 0;
+            const char *slash = strrchr(exe, '/');
+            painter = painter || boot_painter_name(slash ? slash+1 : exe);
+        }
+        /* Zombies may retain comm but have no executable or open fds. */
+        if (painter && n > 0) { busy = 1; break; }
+        if (painter && exe_errno != ENOENT && exe_errno != ESRCH) { busy = -1; break; }
+        snprintf(fd_pattern, sizeof fd_pattern, "%.*sfd/[0-9]*", (int)base, comm_path);
+        glob_t fds = {0};
+        int fr = glob(fd_pattern, 0, NULL, &fds);
+        if (fr != 0 && fr != GLOB_NOMATCH) busy = -1;
+        for (size_t j = 0; j < fds.gl_pathc && !busy; j++) {
+            struct stat st;
+            if (stat(fds.gl_pathv[j], &st) == 0) {
+                if (S_ISCHR(st.st_mode) && st.st_rdev == panel->st_rdev) busy = 1;
+            } else if (errno != ENOENT && errno != ESRCH && errno != ENOTDIR) {
+                busy = -1;
+            }
+        }
+        globfree(&fds);
+    }
+    globfree(&entries);
+    return busy;
+}
+
+static bool boot_panel_handoff(void) {
+    struct stat panel;
+    if (stat("/dev/fb0", &panel) < 0 || !S_ISCHR(panel.st_mode)) return false;
+    if (!boot_stop_marker("/var/lib/nuxel/anim-stop") ||
+            !boot_stop_marker("/var/lib/nuxel/fb-hold-stop")) {
+        wlr_log_errno(WLR_ERROR, "DECON boot painter stop request");
+        return false;
+    }
+    int64_t until = monotonic_ms() + 4000;
+    unsigned quiet = 0;
+    do {
+        int busy = boot_panel_busy("/proc", &panel);
+        if (busy < 0) {
+            wlr_log(WLR_ERROR, "DECON boot handoff: cannot inspect framebuffer owners");
+            return false;
+        }
+        /* Require consecutive quiet scans to cover process exit/fd teardown. */
+        if (!busy) {
+            if (++quiet == 2) {
+                wlr_log(WLR_INFO, "DECON boot handoff: early painters stopped, fb0 quiescent");
+                return true;
+            }
+        } else quiet = 0;
+        struct timespec delay = { .tv_nsec = 50000000 };
+        nanosleep(&delay, NULL);
+    } while (monotonic_ms() < until);
+    wlr_log(WLR_ERROR, "DECON boot handoff refused: framebuffer still busy");
+    errno = EBUSY;
+    return false;
+}
+
 static int stats(void *data) {
     struct decon_backend *b = data;
     FILE *f = fopen("/run/nuxel-zc-present.json.tmp", "we");
@@ -547,6 +664,7 @@ struct wlr_backend *wlr_nuxel_decon_backend_create(struct wl_event_loop *loop) {
     b->fb=b->owner=b->retire=b->release=b->control=-1; b->loop=loop; b->brightness=128;
     b->owner=nuxel_display_acquire("/run/nuxel-fb-owner.lock");
     if (b->owner < 0) goto error;
+    if (!boot_panel_handoff()) goto error;
     b->fb=open("/dev/fb0", O_RDWR | O_CLOEXEC);
     if (b->fb < 0) goto error;
     struct fb_var_screeninfo v;
