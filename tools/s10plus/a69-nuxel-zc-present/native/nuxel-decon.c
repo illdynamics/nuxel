@@ -8,6 +8,7 @@
 #define _GNU_SOURCE
 #include <assert.h>
 #include <errno.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <glob.h>
 #include <inttypes.h>
@@ -162,7 +163,7 @@ static int boot_panel_busy(const char *proc_root, const struct stat *panel) {
     glob_t entries = {0};
     if (snprintf(pattern, sizeof pattern, "%s/[0-9]*/comm", proc_root) >= (int)sizeof pattern)
         return -1;
-    int rc = glob(pattern, GLOB_ERR, NULL, &entries);
+    int rc = glob(pattern, 0, NULL, &entries);
     if (rc != 0) { globfree(&entries); return -1; }
     int busy = 0;
     for (size_t i = 0; i < entries.gl_pathc && !busy; i++) {
@@ -187,19 +188,28 @@ static int boot_panel_busy(const char *proc_root, const struct stat *panel) {
         /* Zombies may retain comm but have no executable or open fds. */
         if (painter && n > 0) { busy = 1; break; }
         if (painter && exe_errno != ENOENT && exe_errno != ESRCH) { busy = -1; break; }
-        snprintf(fd_pattern, sizeof fd_pattern, "%.*sfd/[0-9]*", (int)base, comm_path);
-        glob_t fds = {0};
-        int fr = glob(fd_pattern, 0, NULL, &fds);
-        if (fr != 0 && fr != GLOB_NOMATCH) busy = -1;
-        for (size_t j = 0; j < fds.gl_pathc && !busy; j++) {
+        snprintf(fd_pattern, sizeof fd_pattern, "%.*sfd", (int)base, comm_path);
+        DIR *fds = opendir(fd_pattern);
+        if (!fds) {
+            if (errno != ENOENT && errno != ESRCH && errno != ENOTDIR) busy = -1;
+            continue;
+        }
+        while (!busy) {
+            errno = 0;
+            struct dirent *entry = readdir(fds);
+            if (!entry) {
+                if (errno) busy = -1;
+                break;
+            }
+            if (entry->d_name[0] == '.') continue;
             struct stat st;
-            if (stat(fds.gl_pathv[j], &st) == 0) {
+            if (fstatat(dirfd(fds), entry->d_name, &st, 0) == 0) {
                 if (S_ISCHR(st.st_mode) && st.st_rdev == panel->st_rdev) busy = 1;
             } else if (errno != ENOENT && errno != ESRCH && errno != ENOTDIR) {
                 busy = -1;
             }
         }
-        globfree(&fds);
+        closedir(fds);
     }
     globfree(&entries);
     return busy;
