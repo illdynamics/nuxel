@@ -89,6 +89,7 @@ DEFAULT_HOME_STATE = "/run/nuxel-home.state"
 DEFAULT_LAUNCHER_READY = "/run/nuxel-launcher-ready"
 DEFAULT_WLFB_STATE = "/run/nuxel-wl-fb.state"
 DEFAULT_DISPLAY_STATE = "/var/lib/nuxel/display"
+DEFAULT_NATIVE_STATE = "/run/nuxel-zc-present.json"
 DEFAULT_TOUCH_STATE = "/run/nuxel-touch-arm.state"
 DEFAULT_SESSION_OWNER = "/run/nuxel-preload-session.owner"
 DEFAULT_SESSION_LOG = "/run/nuxel-session.log"
@@ -173,6 +174,7 @@ PATH_ENV = {
     "launcher_ready": ("NUXEL_PRELOAD_LAUNCHER_READY", DEFAULT_LAUNCHER_READY),
     "wlfb_state": ("NUXEL_PRELOAD_WLFB_STATE", DEFAULT_WLFB_STATE),
     "display_state": ("NUXEL_PRELOAD_DISPLAY_STATE", DEFAULT_DISPLAY_STATE),
+    "native_state": ("NUXEL_PRELOAD_NATIVE_STATE", DEFAULT_NATIVE_STATE),
     "touch_state": ("NUXEL_PRELOAD_TOUCH_STATE", DEFAULT_TOUCH_STATE),
     "session_owner": ("NUXEL_PRELOAD_SESSION_OWNER", DEFAULT_SESSION_OWNER),
     "session_log": ("NUXEL_PRELOAD_SESSION_LOG", DEFAULT_SESSION_LOG),
@@ -480,7 +482,27 @@ def _display_signals(cfg: Config) -> tuple[bool, bool, dict[str, Any]]:
         if re.search(r"(?:^|\s)display=off(?:\s|$)", wl_state):
             display_on = False
     bridge_ready = (wl_owner or (disp_fresh and disp_owner)) and (frames_ok or (disp_fresh and disp_on))
+    # Native Phoc owns scanout itself: its compatibility power receipt is
+    # published even before the first frame. Require fresh native completion
+    # telemetry rather than declaring the boot video ready on display=on alone.
+    native_owner = ("owner=native-decon" in wl_state or
+                    (not wl_owner and disp_fresh and "owner=native-decon" in disp_state))
+    if native_owner:
+        bridge_ready = False
+        display_on = False
+        try:
+            native = json.loads(_read_text(cfg.paths["native_state"], 65536))
+            age = time.monotonic() * 1000 - native["monotonic_ms"]
+            healthy = (native["backend"] == "native-decon" and
+                       0 <= age <= 3000 and native["fatal"] is False)
+            display_on = healthy and native["display_on"] is True
+            bridge_ready = (healthy and native["completed"] > 0 and
+                            (not display_on or
+                             (native["display_owned"] > 0 and native["wake_pending"] is False)))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
     return bridge_ready, display_on, {
+        "native_owner": native_owner,
         "wlfb_state": wl_state.strip().splitlines()[-1][:200] if wl_state.strip() else "",
         "display_state": disp_state.strip().splitlines()[0][:80] if disp_state.strip() else "",
         "display_state_fresh": disp_fresh,

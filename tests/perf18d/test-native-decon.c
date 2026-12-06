@@ -15,6 +15,7 @@
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
 #include <fcntl.h>
+#include <dirent.h>
 #include <unistd.h>
 #include <wlr/interfaces/wlr_buffer.h>
 
@@ -27,6 +28,8 @@ static int provide_release=1;
 static int signal_immediately;
 static int mock_panel_on=1;
 static unsigned commits;
+static unsigned test_stride=2944;
+static uint32_t test_format;
 static int signal_fd=-1;
 
 static int test_ioctl(int fd, unsigned long request, ...);
@@ -40,6 +43,17 @@ static FILE *test_fopen(const char *path,const char *mode){(void)path;(void)mode
 #undef fopen
 #undef ioctl
 
+/* Running DPU20 helper.c translates ioctl byte names into register word
+ * names. Model that boundary rather than equating UAPI enum with fourcc. */
+static unsigned hardware_format(unsigned uapi) {
+    switch(uapi) {
+    case DECON_PIXEL_FORMAT_XRGB_8888:return DECON_PIXEL_FORMAT_BGRX_8888;
+    case DECON_PIXEL_FORMAT_XBGR_8888:return DECON_PIXEL_FORMAT_RGBX_8888;
+    case DECON_PIXEL_FORMAT_RGBX_8888:return DECON_PIXEL_FORMAT_XBGR_8888;
+    case DECON_PIXEL_FORMAT_BGRX_8888:return DECON_PIXEL_FORMAT_XRGB_8888;
+    default:assert(false);return 0;
+    }
+}
 static int test_ioctl(int fd,unsigned long request,...){
     (void)fd;
     if(request==FBIOBLANK){
@@ -51,9 +65,18 @@ static int test_ioctl(int fd,unsigned long request,...){
     assert(request==S3CFB_WIN_CONFIG);
     assert(mock_panel_on); /* OFF accepts no real display transaction. */
     struct decon_win_config_data *wd=arg;commits++;
-    if(inject_failure){errno=EIO;return -1;}
+    if(inject_failure){errno=inject_failure;return -1;}
     assert(wd->config[0].dst.w==1440);
-    if(wd->config[0].state==DECON_WIN_STATE_BUFFER)assert(wd->config[0].src.f_w==736);
+    if(wd->config[0].state==DECON_WIN_STATE_BUFFER){
+        assert(wd->config[0].src.f_w==test_stride/4);
+        assert(wd->config[0].src.w==720);
+        assert(hardware_format(wd->config[0].format) ==
+          ((test_format==DRM_FORMAT_XRGB8888 || test_format==DRM_FORMAT_ARGB8888)
+             ? DECON_PIXEL_FORMAT_XRGB_8888 : DECON_PIXEL_FORMAT_XBGR_8888));
+        assert(wd->config[0].blending==DECON_BLENDING_NONE);
+        assert(wd->config[0].plane_alpha==255);
+    }
+    for(int i=1;i<=MAX_DECON_WIN;i++) assert(wd->config[i].state==DECON_WIN_STATE_DISABLED);
     if(signal_fd>=0)close(signal_fd);
     if(mock_rel_fd>=0)close(mock_rel_fd);
     signal_fd=eventfd(0,EFD_CLOEXEC|EFD_NONBLOCK);
@@ -83,8 +106,8 @@ static void observed_present(struct wl_listener *listener,void *data){
 }
 static bool get_dmabuf(struct wlr_buffer *buffer,struct wlr_dmabuf_attributes *a){
     *a=(struct wlr_dmabuf_attributes){.width=buffer->width,.height=buffer->height,
-        .n_planes=1,.modifier=DRM_FORMAT_MOD_LINEAR,.format=DRM_FORMAT_XRGB8888,
-        .stride={2944},.fd={10}};return true;
+        .n_planes=1,.modifier=DRM_FORMAT_MOD_LINEAR,.format=test_format,
+        .stride={test_stride},.fd={10}};return true;
 }
 static void free_buffer(struct wlr_buffer *buffer){wlr_buffer_finish(buffer);free(buffer);}
 static const struct wlr_buffer_impl buffer_impl={.destroy=free_buffer,.get_dmabuf=get_dmabuf};
@@ -93,7 +116,7 @@ static struct wlr_buffer *buffer_new(void){
     wlr_buffer_init(buffer,&buffer_impl,720,1520);return buffer;
 }
 static void setup(struct decon_backend *b,struct wl_event_loop *loop){
-    *b=(struct decon_backend){.loop=loop,.fb=-1,.owner=-1,.retire=-1,.release=-1,
+    *b=(struct decon_backend){.loop=loop,.control=-1,.fb=-1,.owner=-1,.retire=-1,.release=-1,
         .powered=true,.panel_on=true,.wake_pending=true,.generation=1,.wake=1};
     wl_list_init(&b->tracked);wlr_backend_init(&b->base,&backend_impl);
     b->base.buffer_caps=WLR_BUFFER_CAP_DMABUF;
@@ -119,7 +142,18 @@ static void reset(void){
     if(signal_fd>=0){close(signal_fd);signal_fd=-1;}
     if(mock_rel_fd>=0){close(mock_rel_fd);mock_rel_fd=-1;}
     commits=0;fence_status=1;inject_failure=0;mock_remained_frames=1;provide_release=1;signal_immediately=0;
-    mock_panel_on=1;
+    mock_panel_on=1;test_stride=2944;test_format=DRM_FORMAT_XRGB8888;
+}
+static void requested_state(struct wl_listener *listener,void *data){
+    (void)listener;
+    struct wlr_output_event_request_state *event=data;
+    assert(output_commit(event->output,event->state));
+    if(event->state->committed&WLR_OUTPUT_STATE_ENABLED)
+        event->output->enabled=event->state->enabled;
+}
+static unsigned fd_count(void){
+    DIR *d=opendir("/proc/self/fd");assert(d);unsigned count=0;
+    while(readdir(d))count++;closedir(d);return count;
 }
 int main(void){
     struct wl_event_loop *loop=wl_event_loop_create();
@@ -135,8 +169,45 @@ int main(void){
      * never count as a presentation or release the old front buffer. */
     { struct decon_backend b; setup(&b,loop); reset(); mock_remained_frames=0;
       struct wlr_buffer *a=buffer_new();
-      assert(!commit_buffer(&b,a,1)); assert(b.failed && b.completed==0);
+      assert(!commit_buffer(&b,a,1)); assert(!b.failed && b.completed==0 && !b.pending && a->n_locks==0);
       output_destroy(&b.output); wlr_buffer_drop(a); }
+
+    /* Thousands of confirmed nonqueued updates cannot consume swapchain
+     * locks/fds or displace the displayed front. Recovery uses UNBLANK only;
+     * the ioctl mock rejects every legacy pan/mode programming operation. */
+    for(int error=0;error<2;error++) {
+      struct decon_backend b;setup(&b,loop);reset();
+      struct wlr_buffer *a=buffer_new(),*c=buffer_new();
+      assert(commit_buffer(&b,a,1));finish_fence(&b);
+      unsigned before=fd_count();
+      mock_remained_frames=0;inject_failure=error?EHOSTDOWN:0;
+      for(int i=0;i<2000;i++) {
+        assert(!commit_buffer(&b,c,1));
+        assert(!b.pending && !b.active && !b.failed);
+        assert(b.retire==-1 && b.release==-1 && !b.completion_idle);
+        assert(b.front==a && a->n_locks==1 && c->n_locks==0);
+        assert(b.submitted==1 && b.completed==1 && b.skipped<=6);
+        assert(fd_count()==before);
+      }
+      mock_remained_frames=1;inject_failure=0;kick(&b);
+      assert(!b.recover_needed);
+      assert(commit_buffer(&b,c,1));finish_fence(&b);
+      assert(b.front==c && a->n_locks==0 && c->n_locks==1);
+      output_destroy(&b.output);wlr_buffer_drop(a);wlr_buffer_drop(c);
+    }
+    /* Both tight and padded source pitches must preserve the logical crop. */
+    { struct decon_backend b;setup(&b,loop);reset();test_stride=2880;
+      struct wlr_buffer *a=buffer_new();assert(commit_buffer(&b,a,1));finish_fence(&b);
+      output_destroy(&b.output);wlr_buffer_drop(a); }
+
+    { const uint32_t fmts[]={DRM_FORMAT_XRGB8888,DRM_FORMAT_ARGB8888,
+                            DRM_FORMAT_XBGR8888,DRM_FORMAT_ABGR8888};
+      for(unsigned i=0;i<4;i++) {
+        struct decon_backend b;setup(&b,loop);reset();test_format=fmts[i];
+        struct wlr_buffer *a=buffer_new();assert(commit_buffer(&b,a,1));finish_fence(&b);
+        output_destroy(&b.output);wlr_buffer_drop(a);
+      }
+    }
 
     /* Case 2: release fence present, both must signal */
     { struct decon_backend b; setup(&b,loop); reset();
@@ -145,8 +216,41 @@ int main(void){
       finish_fence(&b); assert(b.front==a && b.completed==1);
       output_destroy(&b.output); wlr_buffer_drop(a); }
 
+    /* Split readiness in either order: no persistent readable watcher,
+     * no premature front release, no fabricated completion. */
+    for (int release_first=0;release_first<2;release_first++) {
+      struct decon_backend b; setup(&b,loop); reset();
+      struct wlr_buffer *a=buffer_new(),*c=buffer_new();
+      assert(commit_buffer(&b,a,1)); finish_fence(&b);
+      assert(commit_buffer(&b,c,1));
+      uint64_t one=1;
+      int first=release_first?mock_rel_fd:signal_fd;
+      int second=release_first?signal_fd:mock_rel_fd;
+      assert(write(first,&one,sizeof one)==sizeof one);
+      assert(wl_event_loop_dispatch(loop,0)==0);
+      assert(b.active && b.completed==1 && b.front==a && b.pending==c);
+      assert(a->n_locks==1 && c->n_locks==1);
+      assert(b.retire>=0 && b.release>=0);
+      assert(release_first ? (!b.release_event && b.retire_event) :
+                             (!b.retire_event && b.release_event));
+      for(int i=0;i<8;i++) assert(wl_event_loop_dispatch(loop,0)==0);
+      assert(b.active && b.completed==1);
+      assert(write(second,&one,sizeof one)==sizeof one);
+      assert(wl_event_loop_dispatch(loop,0)==0);
+      assert(!b.active && b.completed==2 && b.front==c && a->n_locks==0);
+      output_destroy(&b.output);wlr_buffer_drop(a);wlr_buffer_drop(c);
+    }
+
+    /* A ready fence at the deadline is completion, not a fatal timeout. */
+    { struct decon_backend b; setup(&b,loop); reset(); provide_release=0;
+      struct wlr_buffer *a=buffer_new();assert(commit_buffer(&b,a,1));
+      uint64_t one=1;assert(write(signal_fd,&one,sizeof one)==sizeof one);
+      deadline(&b);
+      assert(!b.failed && b.timeouts==0 && b.completed==1 && b.front==a);
+      output_destroy(&b.output);wlr_buffer_drop(a); }
+
     /* Case 3: real ioctl failure */
-    { struct decon_backend b; setup(&b,loop); reset(); inject_failure=1;
+    { struct decon_backend b; setup(&b,loop); reset(); inject_failure=EIO;
       struct wlr_buffer *a=buffer_new();
       assert(!commit_buffer(&b,a,1)); assert(b.failed && a->n_locks==1);
       output_destroy(&b.output); wlr_buffer_drop(a); }
@@ -255,6 +359,26 @@ int main(void){
       assert(b.wake_pending && !b.black_needed);
       assert(commit_buffer(&b,a,2)); finish_fence(&b); assert(!b.wake_pending);
       output_destroy(&b.output); wlr_buffer_drop(a); }
+
+    /* The existing button FIFO requests compositor output power. Queued
+     * toggles coalesce; commands arriving during a fence wait are deferred. */
+    { struct decon_backend b;setup(&b,loop);reset();
+      struct wl_listener request={.notify=requested_state};
+      wl_signal_add(&b.output.events.request_state,&request);
+      struct wlr_buffer *a=buffer_new();assert(commit_buffer(&b,a,1));
+      control_command(&b,"screen-off");kick(&b);
+      assert(b.power_requested && b.powered);
+      finish_fence(&b);kick(&b);
+      assert(!b.powered && !b.output.enabled && b.active && b.black_pending);
+      finish_fence(&b);assert(!b.panel_on && !mock_panel_on && !b.front);
+      control_command(&b,"screen-on");kick(&b);
+      assert(b.powered && b.output.enabled && b.active && b.black_pending);
+      finish_fence(&b);assert(b.wake_pending);
+      assert(commit_buffer(&b,a,1));finish_fence(&b);assert(!b.wake_pending);
+      control_command(&b,"screen-toggle");control_command(&b,"screen-toggle");kick(&b);
+      assert(b.powered && !b.power_requested);
+      wl_list_remove(&request.link);output_destroy(&b.output);wlr_buffer_drop(a);
+    }
 
     /* Another security transition during a black commit must not clear the
      * newer generation's requirement for a black replacement. */

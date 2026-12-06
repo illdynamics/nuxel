@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Build wlroots 0.19.3 with the Nuxel kbase surfaceless + LINEAR-only
-# linux-dmabuf patches.  Run ON THE PHONE (native aarch64) or in an
-# aarch64 Fedora 43 container.
+# linux-dmabuf patches. Run natively on the physical ARM64 Nuxel phone.
 #
 # Why: the renderer reports RGB formats with ARM tiled/SPARSE modifiers as
 # well as LINEAR.  The kbase Wayland exporter physically allocates a linear
@@ -9,10 +8,13 @@
 # with a tiled modifier; the compositor import then blocks/fails.  The
 # PWNAGE-53000 fix advertises only (fourcc, LINEAR) pairs.
 set -euo pipefail
+[ "$(uname -m)" = aarch64 ] && [ -c /dev/mali0 ] || {
+  echo "Native Nuxel phone with /dev/mali0 required" >&2; exit 1;
+}
 ROOT="${ROOT:-/nuxel}"
 WORK="${WORK:-/work/wlroots53000}"
 OUT="${OUT:-/usr/local/lib/nuxel-gpu/wlroots53000}"
-SRC="$WORK/wlroots"
+SRC="${SRC:-$WORK/wlroots}"
 # shellcheck source=gpu-build-pins.env
 . "$ROOT/tools/s10plus/a67/gpu-build-pins.env"
 
@@ -32,21 +34,31 @@ mkdir -p "$WORK" "$OUT"
 if [ ! -d "$SRC/.git" ]; then
   git clone "$WLROOTS_REPO" "$SRC"
 fi
-git -C "$SRC" fetch origin "$WLROOTS_COMMIT"
-if [ -n "$(git -C "$SRC" status --porcelain --untracked-files=no)" ]; then
-  echo "ERROR: refusing to overwrite modified wlroots source: $SRC" >&2
-  exit 1
+if ! git -C "$SRC" cat-file -e "$WLROOTS_COMMIT^{commit}" 2>/dev/null; then
+  git -C "$SRC" fetch origin "$WLROOTS_COMMIT"
 fi
-git -C "$SRC" checkout --detach "$WLROOTS_COMMIT"
-test "$(git -C "$SRC" rev-parse HEAD)" = "$WLROOTS_COMMIT" || {
-  echo "ERROR: wlroots HEAD is not the pinned commit $WLROOTS_COMMIT" >&2; exit 1; }
+if [ "$(git -C "$SRC" rev-parse HEAD)" != "$WLROOTS_COMMIT" ]; then
+  if [ -n "$(git -C "$SRC" status --porcelain --untracked-files=no)" ]; then
+    echo "ERROR: refusing to change revision of modified wlroots tree: $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" checkout --detach "$WLROOTS_COMMIT"
+fi
 
 # The linear patch is cumulative: it contains the surfaceless backend fix,
 # the explicit v3 dmabuf global and the LINEAR-only filter.  It applies
 # cleanly to a pristine wlroots 0.19.3 tree.
 PATCH="$ROOT/$WLROOTS_PATCH"
-git -C "$SRC" apply --check "$PATCH"
-git -C "$SRC" apply "$PATCH"
+PATCHES=("$PATCH" "$ROOT/tools/s10plus/a67/wlroots-kbase-fd-hoist.patch"
+         "$ROOT/tools/s10plus/a67/wlroots-kbase-egl-fd-hoist.patch")
+for patch in "${PATCHES[@]}"; do
+  if git -C "$SRC" apply --reverse --check "$patch" 2>/dev/null; then
+    echo "already applied: $patch"
+  else
+    git -C "$SRC" apply --check "$patch"
+    git -C "$SRC" apply "$patch"
+  fi
+done
 echo "wlroots pinned: tag=$WLROOTS_TAG commit=$WLROOTS_COMMIT patch=$PATCH"
 # Canonical native output sources and shared, kernel-verified ABI.
 NATIVE="$ROOT/tools/s10plus/a69-nuxel-zc-present"
@@ -57,11 +69,13 @@ install -m 0644 "$NATIVE/decon-uapi.h" "$NATIVE/present-fence.h" \
   "$ROOT/tools/s10plus/common/nuxel-display-owner.h" "$SRC/backend/nuxel/"
 
 
+if [ ! -f "$SRC/build/build.ninja" ]; then
 meson setup "$SRC/build" "$SRC" -Dbuildtype=release -Db_ndebug=true -Dwerror=false \
   -Drenderers=gles2 -Dbackends=drm,libinput -Dallocators=gbm,udmabuf \
   -Dsession=enabled -Dxwayland=enabled -Dexamples=false \
   -Dlibliftoff=disabled -Dcolor-management=disabled
-ninja -C "$SRC/build" -j "${BUILD_JOBS:-4}" libwlroots-0.19.so
+fi
+ninja -C "$SRC/build" -j "${BUILD_JOBS:-2}" libwlroots-0.19.so
 mkdir -p "$OUT"
 cp -f "$SRC/build/libwlroots-0.19.so" "$OUT/libwlroots-0.19.so"
 # The rootfs builder packages build/out/s10plus/kbase-gpu/lib.  Keep the
