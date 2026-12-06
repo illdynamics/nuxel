@@ -34,8 +34,3 @@ render-node path) — the main unfinished deliverable.
 The device is now stable and reachable, so I'm in a position to continue the deeper graphics work from inside running Nuxel (via SSH) rather than from TWRP. The immediate crisis — white screen + no networking + stuck in recovery — is resolved.
 
 Want me to proceed now with the remaining DMA-BUF/WebKit implementation work (which is a long native build on the device), or do you want to first visually confirm the phone is showing the lockscreen correctly on your end?
-7,040,409
-[codeseeq] stopping owned bridge process (pid=62722)
-(base) ╭─[ꝖꝖ]─wicked↯infranux in ~/x/nuxel
-╰─❯❯❯
-
