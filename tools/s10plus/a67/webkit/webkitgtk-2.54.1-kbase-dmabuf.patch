@@ -1,0 +1,87 @@
+--- a/Source/WebKit/UIProcess/gtk/AcceleratedBackingStore.cpp
++++ b/Source/WebKit/UIProcess/gtk/AcceleratedBackingStore.cpp
+@@ -101,8 +101,11 @@
+ 
+ #if USE(GBM)
+         // Don't claim to support hardware buffers if we don't have a device to import them.
+-        const auto& device = drmMainDevice();
+-        if (device.isNull())
++        // Surfaceless EGL imports DMA-BUFs directly; a DRM/GBM device is
++        // only required by the GBM allocator. Do not select an unrelated
++        // render node (for example VGEM) on a native Kbase EGL display.
++        const char* disableGBM = getenv("WEBKIT_DMABUF_RENDERER_DISABLE_GBM");
++        if ((!disableGBM || !g_strcmp0(disableGBM, "0")) && drmMainDevice().isNull())
+             return;
+ #endif
+ 
+--- a/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/AcceleratedSurface.cpp
++++ b/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/AcceleratedSurface.cpp
+@@ -257,8 +257,11 @@
+         m_renderingFenceFD = fence->exportFD();
+         if (!m_renderingFenceFD)
+             fence->clientWait();
+-    } else if (!m_surface->useSkia())
+-        glFlush();
++    } else {
++        // Legacy Kbase does not guarantee implicit DMA-BUF synchronization.
++        // Publishing without either an exported fence or completion is unsafe.
++        glFinish();
++    }
+ }
+ 
+ void AcceleratedSurface::RenderTargetShareableBuffer::setReleaseFenceFD(UnixFileDescriptor&& releaseFence)
+@@ -467,28 +470,38 @@
+         return nullptr;
+     }
+ 
+-    int fourcc, planeCount;
+-    uint64_t modifier;
+-    if (!eglExportDMABUFImageQueryMESA(display.eglDisplay(), image, &fourcc, &planeCount, &modifier)) {
+-        WTFLogAlways("eglExportDMABUFImageQueryMESA failed");
++    int fourcc = 0, planeCount = 0;
++    std::array<EGLuint64KHR, DMABufBufferAttributes::maxPlaneCountForEGLImage> modifiers { };
++    if (!eglExportDMABUFImageQueryMESA(display.eglDisplay(), image, &fourcc, &planeCount, modifiers.data())
++        || planeCount < 1 || planeCount > static_cast<int>(modifiers.size())) {
++        WTFLogAlways("DMA-BUF texture export query failed or returned invalid plane count");
+         display.destroyEGLImage(image);
+         return nullptr;
+     }
+ 
+-    Vector<int> fdsOut(planeCount);
+-    Vector<int> stridesOut(planeCount);
+-    Vector<int> offsetsOut(planeCount);
+-    if (!eglExportDMABUFImageMESA(display.eglDisplay(), image, fdsOut.mutableSpan().data(), stridesOut.mutableSpan().data(), offsetsOut.mutableSpan().data())) {
+-        WTFLogAlways("eglExportDMABUFImageMESA failed");
+-        display.destroyEGLImage(image);
+-        return nullptr;
+-    }
+-
++    Vector<int> fdsOut(planeCount, -1);
++    Vector<int> stridesOut(planeCount, 0);
++    Vector<int> offsetsOut(planeCount, 0);
++    bool exported = eglExportDMABUFImageMESA(display.eglDisplay(), image, fdsOut.mutableSpan().data(), stridesOut.mutableSpan().data(), offsetsOut.mutableSpan().data());
+     display.destroyEGLImage(image);
+ 
+-    Vector<UnixFileDescriptor> fds = fdsOut.map([](int fd) {
+-        return UnixFileDescriptor(fd, UnixFileDescriptor::Adopt);
+-    });
++    // Adopt immediately, including partial exports on failure. Never send an
++    // invalid descriptor over IPC; secondary -1 entries reuse plane zero.
++    Vector<UnixFileDescriptor> fds;
++    bool valid = exported && fourcc;
++    for (int plane = 0; plane < planeCount; ++plane) {
++        int fd = fdsOut[plane];
++        if (fd < 0 && plane && fdsOut[0] >= 0)
++            fd = fcntl(fdsOut[0], F_DUPFD_CLOEXEC, 0);
++        fds.append(UnixFileDescriptor(fd, UnixFileDescriptor::Adopt));
++        valid &= fd >= 0 && stridesOut[plane] > 0 && offsetsOut[plane] >= 0
++            && modifiers[plane] == modifiers[0];
++    }
++    if (!valid) {
++        WTFLogAlways("DMA-BUF texture export returned invalid descriptors or layout");
++        return nullptr;
++    }
++    uint64_t modifier = modifiers[0];
+     Vector<uint32_t> strides = stridesOut.map([](int stride) {
+         return static_cast<uint32_t>(stride);
+     });
