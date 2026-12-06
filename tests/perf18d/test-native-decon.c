@@ -27,6 +27,7 @@ static int mock_remained_frames=1;
 static int provide_release=1;
 static int signal_immediately;
 static int mock_panel_on=1;
+static int mock_unblank_failures=0;
 static unsigned commits;
 static unsigned test_stride=2944;
 static uint32_t test_format;
@@ -71,6 +72,9 @@ static int test_ioctl(int fd,unsigned long request,...){
     (void)fd;
     if(request==FBIOBLANK){
         va_list ap;va_start(ap,request);int mode=va_arg(ap,int);va_end(ap);
+        if(mode==FB_BLANK_UNBLANK && mock_unblank_failures>0){
+            mock_unblank_failures--;errno=EIO;return -1;
+        }
         mock_panel_on=mode==FB_BLANK_UNBLANK;return 0;
     }
     va_list ap;va_start(ap,request);void *arg=va_arg(ap,void*);va_end(ap);
@@ -135,7 +139,7 @@ static struct wlr_buffer *buffer_new(void){
 }
 static void setup(struct decon_backend *b,struct wl_event_loop *loop){
     *b=(struct decon_backend){.loop=loop,.control=-1,.fb=-1,.owner=-1,.retire=-1,.release=-1,.producer=-1,
-        .powered=true,.panel_on=true,.wake_pending=true,.generation=1,.wake=1};
+        .powered=true,.panel_on=true,.controller_on=true,.wake_pending=true,.generation=1,.wake=1};
     wl_list_init(&b->tracked);wlr_backend_init(&b->base,&backend_impl);
     b->base.buffer_caps=WLR_BUFFER_CAP_DMABUF;
     struct wlr_output_state state;wlr_output_state_init(&state);
@@ -160,7 +164,7 @@ static void reset(void){
     if(signal_fd>=0){close(signal_fd);signal_fd=-1;}
     if(mock_rel_fd>=0){close(mock_rel_fd);mock_rel_fd=-1;}
     commits=0;fence_status=1;inject_failure=0;mock_remained_frames=1;provide_release=1;signal_immediately=0;
-    mock_panel_on=1;test_stride=2944;test_format=DRM_FORMAT_XRGB8888;
+    mock_panel_on=1;mock_unblank_failures=0;test_stride=2944;test_format=DRM_FORMAT_XRGB8888;
     expected_acquire_fd=-1;
     acquire_closes=0;
     tracked_acquire_fd=-1;
@@ -415,8 +419,9 @@ int main(void){
       struct wlr_buffer *a=buffer_new();
       assert(commit_buffer(&b,a,1)); finish_fence(&b);
       wlr_nuxel_decon_set_power(&b.output,false);
+      assert(!b.powered && b.panel_on && b.controller_on && mock_panel_on);
       kick(&b); assert(b.active && b.black_pending);
-      finish_fence(&b); assert(!b.panel_on && !mock_panel_on && !b.front);
+      finish_fence(&b); assert(!b.panel_on && !b.controller_on && !mock_panel_on && !b.front);
       wlr_nuxel_decon_set_generation(&b.output,2);
       unsigned old=commits; kick(&b); assert(commits==old);
       b.output.enabled=false;
@@ -446,6 +451,34 @@ int main(void){
       control_command(&b,"screen-toggle");control_command(&b,"screen-toggle");kick(&b);
       assert(b.powered && !b.power_requested);
       wl_list_remove(&request.link);output_destroy(&b.output);wlr_buffer_drop(a);
+    }
+
+    /* The actual production backend, not a copied wake model: unblank EIO
+     * keeps the FIFO request pending and never publishes a false enabled
+     * output. A black retirement alone cannot complete secure wake. */
+    for(int permanent=0;permanent<2;permanent++){
+      struct decon_backend b;setup(&b,loop);reset();
+      struct wlr_buffer *a=buffer_new();
+      assert(commit_buffer(&b,a,1));finish_fence(&b);
+      control_command(&b,"screen-off");kick(&b);
+      assert(b.active && b.black_pending && b.panel_on);
+      finish_fence(&b);assert(!b.panel_on && !b.controller_on && !mock_panel_on);
+      mock_unblank_failures=permanent?WAKEMAX_RETRIES:1;
+      control_command(&b,"screen-on");kick(&b);
+      assert(!b.powered && !b.output.enabled && !b.panel_on &&
+          b.power_requested && b.wake_retries==1 && b.panel_attr_errno==-EIO);
+      if(permanent){
+          for(int i=1;i<WAKEMAX_RETRIES;i++)kick(&b);
+          assert(b.failed && !b.powered && !b.output.enabled && !mock_panel_on);
+      }else{
+          kick(&b);assert(b.powered && b.output.enabled && b.panel_on &&
+              !b.power_requested && b.active && b.black_pending);
+          finish_fence(&b);assert(b.wake_pending && !b.front && !b.black_needed);
+          kick(&b);assert(b.wake_pending && !b.front);
+          assert(commit_buffer(&b,a,1));finish_fence(&b);
+          assert(!b.wake_pending && b.front==a);
+      }
+      output_destroy(&b.output);wlr_buffer_drop(a);
     }
 
     /* Another security transition during a black commit must not clear the
