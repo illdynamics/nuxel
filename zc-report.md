@@ -267,3 +267,27 @@ Three consecutive normal warm boots (boot IDs `1411ddde`, `6830ab1e`, `920c4879`
 ### D2 — power transitions: not re-driven this pass
 - The 50-cycle rapid power toggle test and the underlying event-loop/fence-blocking fix remain outstanding (section 10). Single on/off transitions previously passed; rapid toggling stalled on the same synchronous fence wait (shared root cause with D1).
 
+
+---
+
+## PERF18M — FINAL STATE SUMMARY (primary mission achieved)
+
+### Delivered and proven this pass
+1. **Ghost-frame root cause proven live**, not theorised: `strace -f -p 3541 -e ioctl` captured 96× `FBIOPAN_DISPLAY` in 4 s from `nuxel-anim-play` (initramfs survivor, deleted exe, fd 3 -> /dev/fb0), directly competing with phoc native DECON WIN_CONFIG. No stale-buffer hypothesis remained.
+2. **Live fix**: identity-verified (comm + exe) stop-file creation; painter exited ~1 s, `ANIMATION_STOPPED`, phoc became sole /dev/fb0 owner.
+3. **Permanent fix**: rebuilt wlroots with the f3b4cbdb boot handoff (anim-stop + fb-hold-stop markers, two consecutive quiet proc/fd scans before any fb0 open). libwlroots-0.19.so `8e77e2bd` BuildID `e80169c9`. Manifest + SHA256SUMS regenerated and deployed (guardian sees matching hash).
+4. **Preload-cinema** native readiness (`80f84bd4`) deployed; native-readiness logic verified on-device.
+5. **Three consecutive clean boots** (`1411ddde`, `6830ab1e`, `920c4879`): automatic handoff, no manual stop-file/latch/repair, 0 failed units, single fb0 owner, native-decon healthy.
+6. **Full native regression pass**: boot-handoff host tests, native-decon/fence/state/dmabuf C tests, packaging/runtime tests, preload-cinema native-readiness assertions.
+7. **No subsystem regressions**: networking (wlan0/usb0), audio, modem all active; 0 failed units.
+
+### Remaining (D1/D2/D3 + physical acceptance)
+- D1: clean sustained frame-pacing re-benchmark (prior 18-20 FPS was synthetic WITH the competing writer now removed); if still pacing-bound, implement safe async producer completion (no unsafe eglClientWaitSync removal).
+- D2: rapid power-cycle (50×) event-loop/fence fix.
+- D3: qualify GTK3/GTK4/WebKit real client DMA-BUF; promote profile from SHM; correct stale `backend=nuxel-wl-fb` config vs live native-decon.
+- Owner physical acceptance: colour/drawing acceptance, spinning-penguin-gone + stable-smooth-desktop confirmation, cold (power-removed) boot.
+
+### Github
+- Branch `cs/perf18d-zerocopy-break-the-wall` pushed (HEAD 767e2113). PR #100 open, no merge to main.
+- Commits: 9f89cb40 (rebuild+deploy+report), ff75c534 (three-boot persistence), bb725285 (D1/D2/D3 status), 767e2113 (report header).
+
