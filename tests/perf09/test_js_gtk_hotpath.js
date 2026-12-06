@@ -76,7 +76,9 @@ assert.strictEqual(style.gridColumn, '3 / span 1');
 
 const manifest = JSON.parse(read(home + 'manifest.json'));
 assert.ok(read(home + 'sw.js').includes("const CACHE_VERSION = '" + manifest.nuxel.cache_version + "'"));
-assert.strictEqual(manifest.nuxel.cache_version, 'v0919-perf10-poll01'); // PERF10 supersedes PERF09 epoch (companion, not weakening)
+const osVersion = read('VERSION').trim().match(/^v?(\d+)\.(\d+)\.(\d+)/);
+assert.ok(osVersion);
+assert.ok(manifest.nuxel.cache_version.startsWith('v' + osVersion.slice(1).join('') + '-'));
 
 // Native source contract, not a substitute for a GTK build or phone test.
 const native = read('shell/nuxel-shell/nuxel-messages/main.c');

@@ -1,3 +1,13 @@
+# PERF18P follow-up — owner-reported same-session frame stutter
+
+The owner supplied a 38.7-second camera recording of repeated Applications drawer scrolling before and after screen-off/wake. Sampled frames show a brief nearly empty drawer during the initial scrolling sequence. This recording is evidence of a visual regression, not a 60 Hz presentation measurement. The previously corrected status labels and 60 Hz policy do not prove sustained cadence.
+
+Offline source corrections: bounded non-passive opening guard with passive ordinary touchmove; idle-only sequential icon prewarm instead of forced layout and batch decode; stable drawer signatures including effective icon metadata; one in-flight bridge registry request, no change event on unchanged snapshots, no forced full redraw on a duplicate poll; immediate programmatic drawer scroll resets; service-worker cache migration. Added regression tests. Release builder now resolves binary wheels in the matching ARM64 Fedora container and installs hash-locked offline inside the target chroot. Removed undeclared local checkout gitlinks (.tmp-emu/wenv and the two ignored upstream camera research clones); their historical commits remain in Git history.
+
+No current live-device trace, native GPU build, deployment, full regression run or release build was performed in this offline follow-up. D1 synchronous producer-fence wait remains; actual secure async synchronization requires implementation and qualification on the S10+. D2 and D3 also remain open. No FULL_SUCCESS claim. Require early-versus-late real drawer scroll pacing, color/damage correctness (no empty/stale/overlapping frames), repeated reopen, long endurance, warm/cold boot, and physical owner confirmation.
+
+---
+
 # Nuxel ZeroCopy finalization — PERF18O (ZEROCOPY ULTRASMOOTH FOREVER)
 
 ## PERF18O live execution (2026-12-06)

@@ -701,7 +701,9 @@ class Launcher {
         // Dock membership does not affect an All Apps tile. A dock-only
         // registry refresh must not replace the active scrolling DOM.
         const signature = JSON.stringify(apps.map((app) =>
-            [app.id, app.name, app.icon, app.color, app.category, app.type]
+            [app.id, app.name, app.icon, app.color, app.category, app.type,
+             app.iconAsset, app.icon_asset, app.flatpak_id, app.install_source,
+             app.native_binary, app.desktop_entry]
         ));
         if (!force && signature === this._drawerSignature && list.childElementCount) {
             this._drawerLastRender = { ms: 0, rebuilt: false, nodes: list.childElementCount };

@@ -221,3 +221,6 @@ work
 .recovery/
 .perf16-evidence/
 .perf14-evidence/
+
+# Local emulation checkout, never a release submodule.
+/.tmp-emu/
