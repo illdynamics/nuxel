@@ -2,74 +2,59 @@ diff --git a/src/output.c b/src/output.c
 --- a/src/output.c
 +++ b/src/output.c
 @@ -26,6 +26,7 @@
- #include <stdbool.h>
  #include <stdlib.h>
  #include <time.h>
  #include <wlr/backend/drm.h>
 +#include <wlr/backend/nuxel_decon.h>
  #include <wlr/config.h>
  #include <wlr/render/swapchain.h>
-@@ -53,6 +54,7 @@
+ #include <wlr/types/wlr_compositor.h>
+@@ -52,6 +53,7 @@
+ 
  typedef struct _PhocOutputPrivate {
    PhocOutputShield *shield;
-+  guint64 generation;  /* Nuxel native-DECON secure-frame generation */
++  guint64 generation; /* compositor-authorized native output generation */
  
    GSList *frame_callbacks; /* (element-type: PhocOutputFrameCallbackInfo) */
-@@ -632,6 +634,15 @@
+   gint    frame_callback_next_id;
+@@ -632,8 +634,16 @@
    wlr_output_state_set_buffer (&pending, buffer);
    wlr_buffer_unlock (buffer);
  
-+  /* Nuxel native DECON backend: the compositor is the content authority.
-+   * Authorize the fully-rendered buffer for the current security generation
-+   * before handing it to the hardware backend. */
-+  if (wlr_output_is_nuxel_decon (wlr_output)) {
-+    if (!wlr_nuxel_decon_authorize (wlr_output, buffer, priv->generation)) {
-+      g_message ("Nuxel DECON: authorize failed (generation %"G_GUINT64_FORMAT")", priv->generation);
-+      goto out;
-+    }
-+  }
-+
-   if (!wlr_output_commit_state (wlr_output, &pending))
+-  if (!wlr_output_commit_state (wlr_output, &pending))
++  if (wlr_output_is_nuxel_decon (wlr_output) &&
++      !wlr_nuxel_decon_authorize (wlr_output, buffer, priv->generation)) {
++    phoc_output_damage_whole (self);
      goto out;
-@@ -1041,6 +1052,10 @@
-   self->wlr_output->data = self;
-   wl_list_insert (&self->desktop->outputs, &self->link);
++  }
++  if (!wlr_output_commit_state (wlr_output, &pending)) {
++    /* A rejected transaction did not consume the rotated damage. */
++    phoc_output_damage_whole (self);
++    goto out;
++  }
  
-+  /* Nuxel native DECON: generation must be non-zero or authorization fails closed.
-+   * Propagate the initial generation to the backend so the first authorize()
-+   * succeeds; otherwise b->generation stays 0 and every frame is rejected. */
+  out:
+   wlr_output_state_finish (&pending);
+@@ -1027,6 +1037,10 @@
+   PhocOutputConfig *output_config;
+   struct wlr_output_state pending;
+ 
 +  if (wlr_output_is_nuxel_decon (self->wlr_output)) {
 +    priv->generation = 1;
 +    wlr_nuxel_decon_set_generation (self->wlr_output, priv->generation);
 +  }
-+
-   if (!wlr_output_init_render (self->wlr_output,
-                                phoc_renderer_get_wlr_allocator (renderer),
-@@ -2089,6 +2104,7 @@
-   struct wlr_output_power_v1_set_mode_event *event = data;
-   struct wlr_output_state pending;
-   PhocOutput *self;
-+  PhocOutputPrivate *priv;
-   bool enable = true;
-   bool current;
-@@ -2111,6 +2127,13 @@
+   self->wlr_output->data = self;
+   wl_list_insert (&self->desktop->outputs, &self->link);
+ 
+@@ -2112,6 +2126,11 @@
    current = self->wlr_output->enabled;
    if (enable == current)
      return;
- 
-+  priv = phoc_output_get_instance_private (self);
-+  /* A power transition invalidates any stale frame from the previous power state. */
-+  priv->generation++;
-+  if (wlr_output_is_nuxel_decon (self->wlr_output))
-+    wlr_nuxel_decon_set_generation (self->wlr_output, priv->generation);
 +
++  if (wlr_output_is_nuxel_decon (self->wlr_output)) {
++    PhocOutputPrivate *priv = phoc_output_get_instance_private (self);
++    wlr_nuxel_decon_set_generation (self->wlr_output, ++priv->generation);
++  }
+ 
    wlr_output_state_init (&pending);
    wlr_output_state_set_enabled (&pending, enable);
-@@ -2119,6 +2142,9 @@
-   }
- 
-   wlr_output_state_finish (&pending);
-+
-+  if (enable && wlr_output_is_nuxel_decon (self->wlr_output))
-+    wlr_output_schedule_frame (self->wlr_output);
- }

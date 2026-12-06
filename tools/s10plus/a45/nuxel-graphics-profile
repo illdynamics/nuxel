@@ -100,15 +100,18 @@ GPU_BASE_ENV = {
     "MESA_LOADER_DRIVER_OVERRIDE": "panfrost",
     "LIBGL_DRIVERS_PATH": "/usr/lib64/dri",
     "__EGL_VENDOR_LIBRARY_FILENAMES": EGL_VENDOR,
+    # All accelerated Wayland clients need exportable udmabuf allocations.
+    # Without this GTK's get_back_bo loops while waiting for a usable buffer.
+    "NUXEL_KBASE_WSI": "1",
 }
 GPU_WEBKIT_ENV = {
-    # Nuxel: gpu-rendered-shm-presented renders via kbase EGL but presents via
-    # SHM.  Do NOT force WEBKIT_FORCE_COMPOSITING_MODE=1: WebKit 2.54.1 would
-    # enter accelerated-compositing mode and construct an AcceleratedSurface,
-    # which requires drmMainDevice()/GBM and crashes (WTFCrashWithInfo) against
-    # VGEM (/dev/dri/renderD128) which is not a rendering device.  Let WebKit
-    # auto-select its transport; SHM presentation is the measured stable path.
-    "NUXEL_KBASE_WSI": "1",
+    # WebKit 2.54's GBM discovery finds VGEM, which cannot render. Select its
+    # supported surfaceless EGL path so Mesa opens /dev/mali0. Acceleration
+    # remains enabled; WebKit negotiates texture export or SHM independently.
+    # Verified: without this, AcceleratedSurface aborts before Home's first
+    # frame; with it, WebProcess owns Mali contexts and Home renders correctly.
+    "WEBKIT_DMABUF_RENDERER_DISABLE_GBM": "1",
+    "WEBKIT_WEBGL_DISABLE_GBM": "1",
 }
 SOFTWARE_ENV = {
     "GDK_BACKEND": "wayland",

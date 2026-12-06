@@ -102,6 +102,7 @@
 #define _GNU_SOURCE
 #include <ctype.h>
 #include <errno.h>
+#include "../common/nuxel-display-owner.h"
 #include <fcntl.h>
 #include <linux/fb.h>
 #include <poll.h>
@@ -888,12 +889,8 @@ static const char *receipt_write(const char *owner, const char *stage, int termi
   return last_receipt_id;
 }
 
-/* ---- A33: the single-owner lock --------------------------------------------
-   The lock is a plain file (not flock) because the ownership question must be
-   answerable by an operator with `cat`, and because a stale file from a crashed
-   boot has to be reclaimable: the pid inside is identity-verified before it is
-   believed.  Only a live Nuxel framebuffer writer blocks us - an unrelated
-   process that happens to hold the pid is treated as a stale lock. */
+/* Lifetime-held flock; PID contents remain diagnostic metadata. */
+static int display_owner_fd = -1;
 static const char *FB_OWNER_NAMES[] = {
   "nuxel-wl-fb", "nuxel-anim", "nuxel-fb-phone", "nuxel-verbose",
   /* PERF18D: Phoc with the native nuxel-decon backend is the legitimate
@@ -913,40 +910,19 @@ static int fb_owner_is_nuxel(long pid) {
 }
 
 static int owner_lock_acquire(void) {
-  for (int attempt = 0; attempt < 3; attempt++) {
-    long pid = read_pid_file(FB_OWNER_LOCK);
-    if (pid > 0 && pid != (long)getpid()) {
-      if (fb_owner_is_nuxel(pid)) {
-        st("FB_OWNER_BUSY lock=%s holder=%ld comm=%s (refusing to be a second /dev/fb0 writer)",
-           FB_OWNER_LOCK, pid, proc_comm_name(pid) ? proc_comm_name(pid) : "?");
-        kmsg_write("NUXEL_FB_OWNER_BUSY holder=%ld lock=%s", pid, FB_OWNER_LOCK);
-        return -1;
-      }
-      st("FB_OWNER_STALE lock=%s pid=%ld comm=%s (no live Nuxel writer) - reclaiming",
-         FB_OWNER_LOCK, pid, proc_comm_name(pid) ? proc_comm_name(pid) : "?");
-    }
-    int fd = open(FB_OWNER_LOCK, O_WRONLY | O_CREAT | O_EXCL, 0644);
-    if (fd < 0 && errno == EEXIST) { unlink(FB_OWNER_LOCK); continue; }
-    if (fd < 0) { st("FB_OWNER_LOCK_FAIL errno=%d", errno); return -1; }
-    char b[32];
-    int n = snprintf(b, sizeof b, "%d\n", (int)getpid());
-    if (n > 0 && write(fd, b, (size_t)n) < 0) { /* best effort */ }
-    close(fd);
-    st("FB_OWNER_LOCK_ACQUIRED lock=%s pid=%d", FB_OWNER_LOCK, (int)getpid());
-    kmsg_write("NUXEL_FB_OWNER_LOCK_ACQUIRED pid=%d", (int)getpid());
-    return 0;
+  display_owner_fd = nuxel_display_acquire(FB_OWNER_LOCK);
+  if (display_owner_fd < 0) {
+    st("FB_OWNER_BUSY errno=%d", errno);
+    return -1;
   }
-  st("FB_OWNER_LOCK_FAIL contended after 3 attempts");
-  return -1;
+  st("FB_OWNER_LOCK_ACQUIRED lock=%s pid=%d", FB_OWNER_LOCK, (int)getpid());
+  kmsg_write("NUXEL_FB_OWNER_LOCK_ACQUIRED pid=%d", (int)getpid());
+  return 0;
 }
 
 static void owner_lock_release(void) {
-  long pid = read_pid_file(FB_OWNER_LOCK);
-  if (pid == (long)getpid()) {
-    unlink(FB_OWNER_LOCK);
-    st("FB_OWNER_LOCK_RELEASED pid=%d", (int)getpid());
-    kmsg_write("NUXEL_FB_OWNER_LOCK_RELEASED pid=%d", (int)getpid());
-  }
+  nuxel_display_release(&display_owner_fd);
+  st("FB_OWNER_LOCK_RELEASED pid=%d", (int)getpid());
 }
 
 /* The durable ownership record: who owns /dev/fb0 right now, on which stage, as

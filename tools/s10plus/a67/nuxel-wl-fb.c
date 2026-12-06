@@ -862,7 +862,7 @@ static const char *receipt_write(const char *owner, const char *stage, int termi
 /* Lifetime-held flock; PID contents remain available to diagnostics. */
 static int display_owner_fd = -1;
 static const char *FB_OWNER_NAMES[] = {
-  "nuxel-wl-fb", "nuxel-anim", "nuxel-fb-phone", "nuxel-verbose", NULL
+  "nuxel-wl-fb", "nuxel-anim", "nuxel-fb-phone", "nuxel-verbose", "phoc", NULL
 };
 
 static int fb_owner_is_nuxel(long pid) {

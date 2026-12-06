@@ -174,6 +174,25 @@ index fa7b684..72257ce 100644
 +   }
 +   close(udmabuf);
 +   close(memfd);
++
++   /* The systemd-launched compositor and its Wayland clients run with fd 0/1/2
++    * closed or redirected, so dma_buf_fd() inside UDMABUF_CREATE can hand back
++    * fd 0 (stdin), 1 or 2.  A dma-buf fd must never sit on a stdio slot: the
++    * peer imports "dma-buf fd 0" (a pipe/tty, size 0), createImageFromDmaBufs
++    * fails with "invalid dmabuf size", and the surface upload fails (the
++    * PERF18D red-flash defect).  Bump any fd < 3 up to a real slot. */
++   if (dmabuf_fd < 3) {
++      int fixed = fcntl(dmabuf_fd, F_DUPFD_CLOEXEC, 3);
++      int saved = errno;
++      close(dmabuf_fd);
++      if (fixed < 0) {
++         errno = saved;
++         mesa_loge("kbase: fixing low dmabuf fd failed (err=%d)", errno);
++         return -1;
++      }
++      mesa_logw("kbase: bumped export dmabuf fd %d -> %d", dmabuf_fd, fixed);
++      dmabuf_fd = fixed;
++   }
 +   return dmabuf_fd;
 +}
 +
