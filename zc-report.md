@@ -221,3 +221,28 @@ This is the spinning penguin: the initramfs fbdev painter reasserts the legacy f
 ### Current live state (single writer proven)
 - /dev/fb0 held ONLY by phoc (6142, native-decon). Boot animation painter (PID 3541) terminated. fb-owner.lock flock held by phoc. 0 failed systemd units. Rendering telemetry paused in secure screen-off locked state (expected).
 
+
+---
+
+## PERF18M — REBOOT PERSISTENCE (boot handoff verified automatically, no manual latch)
+
+### Boot #1 (post-fix, `systemctl reboot`)
+- New boot_id `1411ddde-17d6-4444-84f6-f59eacb67b73`.
+- Verified: no `nuxel-anim-play` survivor; `ANIM_STAGE=ANIMATION_STOPPED`; `/var/lib/nuxel/anim-stop` + `fb-hold-stop` created with 0600 perms and content `NATIVE_DECON_HANDOFF_REQUESTED` (the native boot_stop_marker message, NOT the legacy `ANIMATION_STOP_REQUESTED`).
+- `/dev/fb0` held ONLY by phoc (6135). phoc env `WLR_BACKENDS=nuxel-decon,libinput`, `WLR_RENDERER=gles2`, `MESA_KBASE_NODE=/dev/mali0`.
+- Runtime `nuxel-zc-present.json`: `backend=native-decon`, `display_on:true`, `display_owned:1`, `wake_pending:false`, `submitted=completed` (493) — the FIRST healthy fully-on native presentation observed (previously stuck `display_on:false`).
+- Deployed hashes byte-identical to regenerated manifest (wlroots `8e77e2bd` BuildID `e80169c9`, gallium `2fc4bcf5`, EGL `51911a45`, phoc `dede2878`). phoc maps `/usr/lib64/libwlroots-0.19.so` with the new BuildID.
+- 0 failed systemd units; egl-guard active(exited)=success; brightness restored (12800, actual 183, bl_power 0).
+- The handoff runs automatically at boot (anim plays -> phoc native DECON stops it -> clean single-writer takeover). No manual stop-file/latch/repair command involved.
+
+
+### Boot #2 (post-fix, `systemctl reboot`)
+- boot_id `6830ab1e-7d48-470d-84fb-69bffbbee93e`. No anim painter; `ANIMATION_STOPPED`; phoc (6175) sole fb0 owner; native-decon `display_on:true submitted=completed=856 display_owned=1`, 0 timeouts/failures.
+
+
+### Boot #3 (post-fix, `systemctl reboot`)
+- boot_id `920c4879-3b02-4a96-8585-edd27125277d`. No anim painter; `ANIMATION_STOPPED`; phoc (6165) sole fb0 owner; native-decon `display_on:true submitted=completed=618 display_owned=1`, 0 timeouts/failures, 0 failed units.
+
+### Persistence conclusion
+Three consecutive normal warm boots (boot IDs `1411ddde`, `6830ab1e`, `920c4879`) all show the corrected boot handoff running automatically: initramfs animation plays, native DECON backend requests stop (anim-stop + fb-hold-stop), player exits cleanly, phoc is the sole `/dev/fb0` owner, and native DECON is the active healthy backend. No manual stop-file/latch/repair required after any of the three boots. A true cold (power-removed) boot still requires the owner's physical power-button press and subsequent visual confirmation that the penguin has permanently disappeared and the desktop remains stable/smooth.
+
