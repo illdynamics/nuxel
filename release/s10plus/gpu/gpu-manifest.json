@@ -186,7 +186,7 @@
       "kind": "diagnostic-helper",
       "mode": "0755",
       "required": true,
-      "sha256": "83f23c904e3a2041ae140d571e2ed5eaf3d6e94471b37e8ccf0a5c2fb5c33b08",
+      "sha256": "b28141815b4a5413298416c2ca5a59342c1cadfdd73e547bb4385a7e0d351801",
       "source": "nuxel-gpu-status"
     },
     {
