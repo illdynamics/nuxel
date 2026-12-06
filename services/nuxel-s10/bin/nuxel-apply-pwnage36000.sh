@@ -108,50 +108,25 @@ install_zsh_files() {
     fi
 }
 
+# Boot bootstrap may restore a missing file, but must never deploy an update
+# over an installed graphics/session asset.  mtime is not version/provenance:
+# extraction, rootfs restore and clock changes can make stale stage files newer.
+# Updates belong to the explicit live/image installer, not every boot.
+restore_missing_preload_asset() {
+    src=$1 dst=$2 mode=$3
+    if [ -e "$dst" ] || [ -L "$dst" ]; then
+        say "kept installed $dst (boot bootstrap is restore-only)"
+    elif [ -f "$src" ]; then
+        inst "$src" "$dst" "$mode" || true
+    fi
+}
+
 install_preload() {
-    # Session/controller live in /usr/lib/nuxel; the PWA files are root-owned.
-    # PWNAGE-60000: this bootstrap runs --files-only on every boot.  It used to
-    # overwrite a newer deployed session with its Oct-2026 staged copy, which
-    # silently reverted the production GPU policy after a cold boot.  Only roll
-    # forward when the staged copy is genuinely newer.
-    if [ -f "$STAGE/session/nuxel-session.sh" ] && \
-       { [ ! -f /usr/lib/nuxel/nuxel-session.sh ] || \
-         [ "$STAGE/session/nuxel-session.sh" -nt /usr/lib/nuxel/nuxel-session.sh ]; }; then
-        inst "$STAGE/session/nuxel-session.sh" /usr/lib/nuxel/nuxel-session.sh 0755 || true
-    else
-        say "kept newer deployed /usr/lib/nuxel/nuxel-session.sh (stage copy is not newer)"
-    fi
-    # The same boot-bootstrap trap applied to the preload controller: its
-    # unconditional install reverted the PWNAGE-62000 presentation/input split
-    # on the first cold boot (measured 2026-11-03).  Only roll forward when the
-    # staged controller is genuinely newer than the deployed one.
-    if [ -f "$STAGE/nuxel-preload-cinema/nuxel-preload-cinema" ] && \
-       { [ ! -f /usr/lib/nuxel/nuxel-preload-cinema ] || \
-         [ "$STAGE/nuxel-preload-cinema/nuxel-preload-cinema" -nt /usr/lib/nuxel/nuxel-preload-cinema ]; }; then
-        inst "$STAGE/nuxel-preload-cinema/nuxel-preload-cinema" /usr/lib/nuxel/nuxel-preload-cinema 0755 || true
-    else
-        say "kept newer deployed /usr/lib/nuxel/nuxel-preload-cinema (stage copy is not newer)"
-    fi
-    if [ -f "$STAGE/nuxel-preload-cinema/nuxel-preload-cinema.service" ] && \
-       { [ ! -f /etc/systemd/system/nuxel-preload-cinema.service ] || \
-         [ "$STAGE/nuxel-preload-cinema/nuxel-preload-cinema.service" -nt /etc/systemd/system/nuxel-preload-cinema.service ]; }; then
-        inst "$STAGE/nuxel-preload-cinema/nuxel-preload-cinema.service" /etc/systemd/system/nuxel-preload-cinema.service 0644 || true
-    fi
-    # Launcher assets are installed ONLY when the staged copy is newer than the
-    # deployed file.  This bootstrap runs --files-only on every boot; an
-    # unconditional install silently reverted live PWNAGE fixes (measured
-    # 2026-10-29: the fixed app.js/style.css/index.html were overwritten by this
-    # stage's older copies).  `-nt` keeps a same-run deploy intact and still lets
-    # a genuinely updated stage roll forward.
+    restore_missing_preload_asset "$STAGE/session/nuxel-session.sh" /usr/lib/nuxel/nuxel-session.sh 0755
+    restore_missing_preload_asset "$STAGE/nuxel-preload-cinema/nuxel-preload-cinema" /usr/lib/nuxel/nuxel-preload-cinema 0755
+    restore_missing_preload_asset "$STAGE/nuxel-preload-cinema/nuxel-preload-cinema.service" /etc/systemd/system/nuxel-preload-cinema.service 0644
     for f in index.html css/style.css js/app.js sw.js; do
-        src="$STAGE/pwa/$f"; dst="/usr/share/nuxel/pwa/nuxel-home/$f"
-        if [ -f "$src" ]; then
-            if [ ! -f "$dst" ] || [ "$src" -nt "$dst" ]; then
-                inst "$src" "$dst" 0644 || true
-            else
-                say "kept newer deployed $dst (stage copy is older)"
-            fi
-        fi
+        restore_missing_preload_asset "$STAGE/pwa/$f" "/usr/share/nuxel/pwa/nuxel-home/$f" 0644
     done
     # The early session controller owns the one-shot video.  The systemd unit
     # raced it and could write the .done marker before the launcher existed.

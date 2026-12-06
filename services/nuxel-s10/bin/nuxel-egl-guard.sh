@@ -58,7 +58,10 @@ detail=""
 if [ ! -e "$KBASE" ]; then
   action="fail"
   detail="kbase library missing"
-elif [ -n "$wanted" ] && [ "$kbase_sha" != "$wanted" ]; then
+elif ! [[ "$wanted" =~ ^[0-9a-f]{64}$ ]]; then
+  action="fail"
+  detail="missing or invalid pinned EGL hash in runtime manifest"
+elif [ "$kbase_sha" != "$wanted" ]; then
   action="fail"
   detail="kbase sha mismatch (${kbase_sha:-none} != ${wanted:0:16}...)"
 elif [ -L "$LINK" ]; then

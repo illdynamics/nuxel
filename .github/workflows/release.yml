@@ -103,6 +103,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Install prepare test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-pytest
+          /usr/bin/python3 -m pytest --version
+
       - name: Verify committed boot cue assets and version lockstep
         run: |
           # v0.7.8-beta never reached a release because the rootfs build found
@@ -128,7 +134,7 @@ jobs:
           # pip DNS failure inside the stage chroot that looked like a bad
           # onnxruntime pin.  Keep the builder's network/resolver hardening
           # gated here, in the cheap job, so a regression fails in a minute.
-          python3 -m pytest -q tests/ci/test_rootfs_pip_network.py
+          /usr/bin/python3 -m pytest -q tests/ci/test_rootfs_pip_network.py
           command -v bash >/dev/null && bash -n images/s10plus/build-phone-rootfs-inside-fedora.sh
 
       - name: Resolve tag and device list

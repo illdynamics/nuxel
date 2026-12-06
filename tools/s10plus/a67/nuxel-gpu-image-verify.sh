@@ -163,7 +163,8 @@ if os.path.isdir(stage3600):
         errors.append("PWN36000 apply script missing from stage36000")
     else:
         text = open(apply_script, "r", encoding="utf-8", errors="replace").read()
-        if "kept newer deployed /usr/lib/nuxel/nuxel-session.sh" not in text:
+        if ('restore_missing_preload_asset "$STAGE/session/nuxel-session.sh" /usr/lib/nuxel/nuxel-session.sh 0755' not in text
+                or 'kept installed $dst (boot bootstrap is restore-only)' not in text):
             errors.append("PWN36000 apply script can overwrite a newer deployed session")
     if not os.path.isfile(staged_session):
         errors.append("staged nuxel-session.sh missing")
