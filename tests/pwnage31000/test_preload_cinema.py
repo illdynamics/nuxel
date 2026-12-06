@@ -556,6 +556,39 @@ def test_stale_display_receipt_is_ignored(tmp_path):
     assert r["readiness"]["detail"]["display_state_fresh"] is False
 
 
+@linux_only
+def test_native_display_readiness_requires_completed_fresh_frame(tmp_path):
+    import runpy
+    from types import SimpleNamespace
+    module = runpy.run_path(str(CONTROLLER))
+    h = Harness(tmp_path)
+    native = tmp_path / "nuxel-zc-present.json"
+    h.wlfb_state.write_text("owner=native-decon\ndisplay=on\n")
+    h.display_state.write_text("DISPLAY_ON\nowner=native-decon\n")
+    cfg = SimpleNamespace(paths={"wlfb_state": h.wlfb_state,
+                                 "display_state": h.display_state,
+                                 "native_state": native})
+    signals = module["_display_signals"]
+    assert signals(cfg)[:2] == (False, False)
+    state = dict(backend="native-decon", monotonic_ms=int(time.monotonic()*1000),
+                 fatal=False, display_on=True, completed=0,
+                 display_owned=0, wake_pending=True)
+    def write_state(**changes):
+        state.update(changes)
+        native.write_text(json.dumps(state))
+        return signals(cfg)[:2]
+    assert write_state() == (False, True)
+    assert write_state(completed=3, display_owned=1) == (False, True)
+    assert write_state(wake_pending=False) == (True, True)
+    assert write_state(display_on=False, display_owned=0) == (True, False)
+    assert write_state(fatal=True) == (False, False)
+    assert write_state(fatal=False, display_on=True, display_owned=1,
+                       monotonic_ms=int(time.monotonic()*1000)-5000) == (False, False)
+    # A legacy fallback is not blocked by a previous native durable receipt.
+    h.wlfb_state.write_text("FRAMES_OK owner=nuxel-wl-fb display=on\n")
+    assert signals(cfg)[:2] == (True, True)
+
+
 def test_late_display_handoff_is_waited_for_within_start_timeout(tmp_path):
     # The initramfs animation owns the panel for ~21 s on the S10+.  The
     # controller must not treat that as "display failed"; it waits for the
