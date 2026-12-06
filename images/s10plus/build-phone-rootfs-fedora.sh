@@ -35,6 +35,8 @@ podman run --rm --platform linux/arm64 --user root \
   --mount "type=bind,source=$OUTDIR,target=/deliver" \
   -e "NUXEL_IMAGE_NAME=$NAME" -e "NUXEL_IMAGE_MB=$MB" \
   -e "NUXEL_REQUIRE_KBASE=${NUXEL_REQUIRE_KBASE:-0}" \
+  -e "NUXEL_RELEASE=${NUXEL_RELEASE:-0}" \
+  -e NUXEL_PIP_INDEX_URL -e PIP_INDEX_URL -e UV_INDEX_URL -e PIP_DEFAULT_INDEX_URL \
   --entrypoint /bin/bash fedora:43 \
   /nuxel/images/s10plus/build-phone-rootfs-inside-fedora.sh
 [[ -s "$OUT" ]] || { echo 'ERROR: container returned without image' >&2; exit 1; }

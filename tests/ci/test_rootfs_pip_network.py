@@ -1,62 +1,58 @@
-"""Regression gate for the S10+ release rootfs pip step.
-
-The v0.9.26/v0.9.27 release workflows went red after the (expensive) Fedora
-rootfs build with:
-
-    ERROR: Could not find a version that satisfies the requirement
-           onnxruntime==1.32.0 (from versions: none)
-    ... Temporary failure in name resolution ...
-
-That was not a bad pin: DNF had just resolved the Fedora repos from the
-container, but the pip run inside `chroot "$STAGE"` had a stage resolver that
-did not match the live container.  These checks keep the mitigation in place.
-"""
-from __future__ import annotations
-
+"""Regression gates for the network-free target installation and wheel lock."""
+import hashlib
+import importlib.util
 from pathlib import Path
+import subprocess
+import zipfile
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILDER = ROOT / "images/s10plus/build-phone-rootfs-inside-fedora.sh"
+LOCK = ROOT / "tools/s10plus/lock-penguru-wheelhouse.py"
 
 
-def _builder() -> str:
-    return BUILDER.read_text()
+def test_download_precedes_chroot_install():
+    source = BUILDER.read_text()
+    assert 'builder_abi' in source and 'target_abi' in source
+    assert source.index('python3 -m pip download') < source.index('--no-index --find-links=')
+    assert '--only-binary=:all:' in source
+    assert '--require-hashes' in source and '--ignore-installed' in source
+    assert 'env -i PATH=' in source and 'PIP_CONFIG_FILE=/dev/null' in source
+    assert 'PIP_DEFAULT_TIMEOUT=120' in source and 'PIP_RETRIES=10' in source
+    assert 'import onnxruntime, tokenizers, numpy' in source
+    subprocess.run(["bash", "-n", str(BUILDER)], check=True)
 
 
-def _pip_block(text: str) -> str:
-    start = text.index("chroot \"$STAGE\" python3 -m venv --system-site-packages /opt/nuxel-penguru-venv")
-    end = text.index("build-speech.sh", start)
-    return text[start:end]
+def module():
+    spec = importlib.util.spec_from_file_location("wheel_lock", LOCK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
-def test_builder_freezes_a_resolver_into_the_stage_before_pip():
-    text = _builder()
-    pip = _pip_block(text)
-    assert "install -Dm0644 /etc/resolv.conf \"$STAGE/etc/resolv.conf\"" in pip
-    # the resolver copy must happen before the failing pip call
-    assert pip.index("/etc/resolv.conf") < pip.index("pip install")
+def wheel(directory, name, version, tag="py3-none-any"):
+    path = directory / f"{name}-{version}-{tag}.whl"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(f"{name}-{version}.dist-info/METADATA",
+                         f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n")
+    return path
 
 
-def test_pip_has_network_timeouts_and_retries():
-    pip = _pip_block(_builder())
-    assert "PIP_DEFAULT_TIMEOUT=120" in pip
-    assert "PIP_RETRIES=10" in pip
-
-
-def test_pip_uses_container_index_and_can_fall_back_to_pypi():
-    pip = _pip_block(_builder())
-    assert 'PIP_INDEX="${NUXEL_PIP_INDEX_URL:-${PIP_INDEX_URL:-}}"' in pip
-    assert 'PIP_INDEX="" PIP_INDEX_URL="" install_penguru_python_deps' in pip
-
-
-def test_pip_still_installs_the_pinned_runtime():
-    pip = _pip_block(_builder())
-    for pin in ("onnxruntime==1.32.0", "tokenizers==0.22.2", "numpy==2.5.5"):
-        assert pin in pip, pin
-
-
-def test_failure_is_reported_as_a_network_problem_not_a_bad_pin():
-    pip = _pip_block(_builder())
-    assert "not a bad pin" in pip
-    assert "getent hosts pypi.org" in pip
-    assert "exit 1" in pip
+def test_lock_hashes_every_resolved_wheel_and_rejects_missing_or_duplicate(tmp_path):
+    mod = module()
+    with pytest.raises(ValueError, match="empty"):
+        mod.lock(tmp_path)
+    a = wheel(tmp_path, "onnxruntime", "1.32.0")
+    wheel(tmp_path, "tokenizers", "0.22.2")
+    with pytest.raises(ValueError, match="numpy"):
+        mod.lock(tmp_path)
+    wheel(tmp_path, "numpy", "2.5.5")
+    b = wheel(tmp_path, "extra_dep", "1.0")
+    lock = mod.lock(tmp_path)
+    for name, version, path in (("onnxruntime", "1.32.0", a), ("extra-dep", "1.0", b)):
+        assert f"{name}=={version} --hash=sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}" in lock
+    assert len(lock.splitlines()) == 4
+    wheel(tmp_path, "numpy", "2.5.5", "cp314-cp314-manylinux_2_28_aarch64")
+    with pytest.raises(ValueError, match="multiple"):
+        mod.lock(tmp_path)
