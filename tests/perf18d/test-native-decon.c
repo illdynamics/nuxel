@@ -216,6 +216,39 @@ int main(void){
       finish_fence(&b); assert(b.front==a && b.completed==1);
       output_destroy(&b.output); wlr_buffer_drop(a); }
 
+    /* Split readiness in either order: no persistent readable watcher,
+     * no premature front release, no fabricated completion. */
+    for (int release_first=0;release_first<2;release_first++) {
+      struct decon_backend b; setup(&b,loop); reset();
+      struct wlr_buffer *a=buffer_new(),*c=buffer_new();
+      assert(commit_buffer(&b,a,1)); finish_fence(&b);
+      assert(commit_buffer(&b,c,1));
+      uint64_t one=1;
+      int first=release_first?mock_rel_fd:signal_fd;
+      int second=release_first?signal_fd:mock_rel_fd;
+      assert(write(first,&one,sizeof one)==sizeof one);
+      assert(wl_event_loop_dispatch(loop,0)==0);
+      assert(b.active && b.completed==1 && b.front==a && b.pending==c);
+      assert(a->n_locks==1 && c->n_locks==1);
+      assert(b.retire>=0 && b.release>=0);
+      assert(release_first ? (!b.release_event && b.retire_event) :
+                             (!b.retire_event && b.release_event));
+      for(int i=0;i<8;i++) assert(wl_event_loop_dispatch(loop,0)==0);
+      assert(b.active && b.completed==1);
+      assert(write(second,&one,sizeof one)==sizeof one);
+      assert(wl_event_loop_dispatch(loop,0)==0);
+      assert(!b.active && b.completed==2 && b.front==c && a->n_locks==0);
+      output_destroy(&b.output);wlr_buffer_drop(a);wlr_buffer_drop(c);
+    }
+
+    /* A ready fence at the deadline is completion, not a fatal timeout. */
+    { struct decon_backend b; setup(&b,loop); reset(); provide_release=0;
+      struct wlr_buffer *a=buffer_new();assert(commit_buffer(&b,a,1));
+      uint64_t one=1;assert(write(signal_fd,&one,sizeof one)==sizeof one);
+      deadline(&b);
+      assert(!b.failed && b.timeouts==0 && b.completed==1 && b.front==a);
+      output_destroy(&b.output);wlr_buffer_drop(a); }
+
     /* Case 3: real ioctl failure */
     { struct decon_backend b; setup(&b,loop); reset(); inject_failure=EIO;
       struct wlr_buffer *a=buffer_new();
