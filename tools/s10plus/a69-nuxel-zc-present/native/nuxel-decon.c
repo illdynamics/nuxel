@@ -76,7 +76,7 @@ struct decon_backend {
     /* Bounded rolling presentation pacing (section 14). Timestamps of the last
      * N completed presentations, plus the most recent inter-frame gap, so the
      * stats emitter can report real cadence rather than only counters. */
-    int64_t present_ts[256];
+    int64_t present_ts[512]; /* >= 5 seconds at the panel's 60 Hz ceiling */
     unsigned present_head, present_count;
     int64_t last_present_ms, max_gap_ms;
     unsigned skipped;
@@ -186,8 +186,9 @@ static void pace_record(struct decon_backend *b, int64_t now_ms) {
     }
     b->last_present_ms = now_ms;
     b->present_ts[b->present_head] = now_ms;
-    b->present_head = (b->present_head + 1) % 256;
-    if (b->present_count < 256) b->present_count++;
+    const unsigned capacity = sizeof b->present_ts / sizeof b->present_ts[0];
+    b->present_head = (b->present_head + 1) % capacity;
+    if (b->present_count < capacity) b->present_count++;
 }
 
 static int cmp_i64(const void *a, const void *b) {
@@ -197,27 +198,30 @@ static int cmp_i64(const void *a, const void *b) {
 
 /* Compute rolling cadence over the active ring window (now_ms .. now_ms-win).
  * Returns frame-time p50/p95/p99 in milliseconds via the out params and the
- * number of completed presentations inside the window. Idle gaps are excluded
- * by only counting intra-window adjacent pairs (no fake idle frames). */
+ * number of completed presentations inside the half-open window (start, now].
+ * Percentiles describe adjacent completion intervals, which may include idle.
+ * A workload harness must delimit active scrolling; do not infer it from FPS. */
 static unsigned pace_measure(struct decon_backend *b, int64_t now_ms,
         unsigned win_ms, int64_t *p50_ms, int64_t *p95_ms, int64_t *p99_ms) {
-    int64_t gaps[256];
-    unsigned n = 0;
+    int64_t gaps[sizeof b->present_ts / sizeof b->present_ts[0]];
+    const unsigned capacity = sizeof b->present_ts / sizeof b->present_ts[0];
+    unsigned n = 0, frames = 0;
     int64_t prev = -1;
     /* Iterate the ring in chronological order. */
     for (unsigned i = 0; i < b->present_count; i++) {
-        unsigned idx = (b->present_head + 256u - b->present_count + i) % 256;
+        unsigned idx = (b->present_head + capacity - b->present_count + i) % capacity;
         int64_t ts = b->present_ts[idx];
-        if (ts < now_ms - (int64_t)win_ms) continue;
+        if (ts <= now_ms - (int64_t)win_ms || ts > now_ms) continue;
+        frames++;
         if (prev >= 0) gaps[n++] = ts - prev;
         prev = ts;
     }
-    if (n == 0) { *p50_ms = *p95_ms = *p99_ms = 0; return 0; }
+    if (n == 0) { *p50_ms = *p95_ms = *p99_ms = 0; return frames; }
     qsort(gaps, n, sizeof(gaps[0]), cmp_i64);
     *p50_ms = gaps[n/2];
     *p95_ms = gaps[(unsigned)(n * 0.95)];
     *p99_ms = gaps[(unsigned)(n * 0.99)];
-    return n;
+    return frames;
 }
 /* The initramfs player predates the shared flock and keeps issuing
  * PAN_DISPLAY until anim-stop exists. The legacy bridge used to perform this

@@ -486,7 +486,7 @@ int main(void){
       /* 60 Hz for one second: adjacent inter-frame gaps of ~17 ms. */
       for(int i=0;i<60;i++) pace_record(&b, base + i*17);
       unsigned n1=pace_measure(&b, base+60*17, 1000, &p50,&p95,&p99);
-      assert(n1>=56 && n1<=59);      /* ~59 adjacent gaps in the window */
+      assert(n1>=57 && n1<=60);      /* actual presentations, not gap pairs */
       assert(p50>=16 && p50<=18);    /* ~17 ms */
       assert(p95>=16 && p95<=18);
       assert(p99>=16 && p99<=18);
@@ -494,9 +494,18 @@ int main(void){
       /* Idle gap is a real gap, not a dropped frame count. */
       pace_record(&b, base+59*17+10000);
       assert(b.max_gap_ms==10000);
-      /* A window containing only the idle-trailing single frame has no
-       * intra-window gap pair -> 0 measured frames, never a fake gap. */
-      assert(pace_measure(&b, base+59*17+10001, 5000, &p50,&p95,&p99)==0);
+      /* One presentation counts as one frame, but has no interval sample. */
+      assert(pace_measure(&b, base+59*17+10001, 5000, &p50,&p95,&p99)==1);
+      assert(p50==0 && p95==0 && p99==0);
+      /* Fill and wrap the ring; a full five seconds at 60 Hz must not be
+       * truncated at 256 samples (~51 FPS). */
+      b.present_head=b.present_count=0; b.last_present_ms=b.max_gap_ms=0;
+      for(int i=0;i<900;i++) pace_record(&b, base + i*1000/60);
+      int64_t end=base+899*1000/60;
+      assert(pace_measure(&b,end,5000,&p50,&p95,&p99)==300);
+      assert(pace_measure(&b,end,1000,&p50,&p95,&p99)==60);
+      assert(p50>=16 && p50<=17 && p95<=17 && p99<=17);
+      assert(pace_measure(&b,end+6000,5000,&p50,&p95,&p99)==0);
       output_destroy(&b.output);
     }
 
