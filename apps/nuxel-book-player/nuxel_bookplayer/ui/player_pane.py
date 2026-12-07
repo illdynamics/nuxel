@@ -14,7 +14,6 @@ from gi.repository import Gtk, Adw, Gio, GLib, Pango, Gdk  # noqa: E402
 from . import widgets as W  # noqa: E402
 from .. import util  # noqa: E402
 from .. import engine as eng_mod  # noqa: E402
-from .. import timeline  # noqa: E402
 from .constants_ui import QUICK_TOOLBAR_ITEMS  # noqa: E402
 
 NS = 1_000_000_000

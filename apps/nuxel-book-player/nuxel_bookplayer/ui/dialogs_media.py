@@ -1,22 +1,20 @@
 """Dialogs: book details, metadata & cover, bookmarks, characters, notes,
 chapters, history, queue, playback speed and the sleep timer."""
 import os
-import shutil
 from pathlib import Path
 
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Gtk, Adw, GLib, Pango, Gdk, Gio, GdkPixbuf  # noqa: E402
+from gi.repository import Gtk, Adw  # noqa: E402
 from html import escape as esc  # noqa: E402
 
 from . import widgets as W  # noqa: E402
-from .dialog_helpers import (window_dialog, message, form_row, number_spin, combo,  # noqa: E402
+from .dialog_helpers import (window_dialog, message, form_row, number_spin,  # noqa: E402
                              time_spin, row_list, scrolled_list, toast)
 from .. import util  # noqa: E402
 from .. import metadata as md  # noqa: E402
-from ..engine import EQ_PRESETS, EQ_FREQS  # noqa: E402
 from ..settings import SPEED_PRESETS  # noqa: E402
 from ..sleeptimer import PRESETS_MINUTES  # noqa: E402
 
@@ -238,9 +236,8 @@ def change_cover(window, book=None):
         try:
             clipboard = window.get_clipboard()
             formats = clipboard.get_formats()
-            data = None
             if formats.contain_mime_type("image/png"):
-                data = clipboard.read_value_async(Gdk.Texture, 1, None, on_paste, None)
+                clipboard.read_texture_async(None, on_paste, None)
             else:
                 toast(window, "Clipboard does not contain an image")
         except Exception as exc:
@@ -248,7 +245,7 @@ def change_cover(window, book=None):
 
     def on_paste(clip, result, _):
         try:
-            texture = clip.read_value_finish(result)
+            texture = clip.read_texture_finish(result)
             save_pixbuf = texture.save_to_png_bytes()
             data = bytes(save_pixbuf.get_data())
             path = Path(window.app.artwork.root) / f"{book.uuid}-paste.png"
@@ -281,7 +278,6 @@ def bookmarks(window, book=None):
     search.set_placeholder_text("Search bookmarks")
     search.set_hexpand(True)
     fav_filter = Gtk.ToggleButton(label="Favorites only")
-    sort_btn = Gtk.Button(label="Sort")
     sort_state = {"key": "position"}
     add = Gtk.Button(label="Add bookmark")
     add.add_css_class("suggested-action")
@@ -786,7 +782,6 @@ def chapters(window, book=None):
     win.present()
     c = window.controller
     active = c.book and c.book.id == book.id
-    files = window.repo.files(book.id)
 
     def render():
         while lb.get_first_child():
@@ -974,8 +969,6 @@ def queue(window):
     box.append(scrolled_list(lb))
     win = window_dialog(window, "Audiobook queue", box, 560, 640)
     win.present()
-    drag = {"row": None, "from": None}
-
     def render():
         while lb.get_first_child():
             lb.remove(lb.get_first_child())
@@ -1057,7 +1050,6 @@ def speed(window):
     def changed(*a):
         window.settings.update("audio", {"pitch_preserve": pitch.get_active(),
                                          "pitch_semitones": semis.get_value()})
-        from ..application import BookPlayerApplication
         window.app.reload_audio()
     pitch.connect("toggled", changed)
     semis.connect("value-changed", changed)

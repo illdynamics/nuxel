@@ -1,8 +1,6 @@
 """Adw.Application shell for Nuxel Book Player."""
 import os
-import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import gi
@@ -11,8 +9,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Gst", "1.0")
 from gi.repository import Gtk, Adw, Gdk, Gio, GLib, Gst  # noqa: E402
 
-from . import (APP_ID, APP_NAME, APP_VERSION, ICON_NAME, DBUS_PATH,  # noqa: E402
-               locale)
+from . import APP_ID, APP_NAME, APP_VERSION, locale  # noqa: E402
 from .db import Database  # noqa: E402
 from .repository import Repository  # noqa: E402
 from .settings import Settings  # noqa: E402

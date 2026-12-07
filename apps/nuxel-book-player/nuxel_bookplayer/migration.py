@@ -12,11 +12,8 @@ The importer never writes to the Android folder or its sidecars.
 """
 import json
 import os
-import struct
 from dataclasses import dataclass, field
 from pathlib import Path
-
-from .util import NS, now_ns, parse_timestamp
 
 SABP_SIDECAR_NAMES = ("position.sabp.dat", "position.sabp", "bookmark.sabp.dat")
 STATS_DIR_NAMES = ("!Smart AudioBook Player Statistics", "!Smart AudioBook Player")

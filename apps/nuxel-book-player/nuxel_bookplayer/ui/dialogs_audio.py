@@ -1,14 +1,13 @@
 """Dialogs: equalizer/audio effects, volume boost, output device, subtitles,
 statistics, diagnostics, shortcuts, first-run wizard and library roots."""
 import json
-import os
 import subprocess
 from pathlib import Path
 
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Gtk, Adw, GLib, Pango, Gdk  # noqa: E402
+from gi.repository import Gtk, Adw  # noqa: E402
 from html import escape as esc  # noqa: E402
 
 from . import widgets as W  # noqa: E402
@@ -16,7 +15,7 @@ from .dialog_helpers import (window_dialog, message, form_row, number_spin,  # n
                              combo, row_list, scrolled_list, toast)
 from .. import util, subtitles as subs, stats as stats_mod  # noqa: E402
 from ..engine import EQ_PRESETS, EQ_FREQS  # noqa: E402
-from ..scanner import discover, ScanOptions  # noqa: E402
+from ..scanner import discover  # noqa: E402
 
 NS = 1_000_000_000
 
@@ -241,9 +240,6 @@ def audio_output(window):
             parts = line.split("\t")
             if len(parts) < 2:
                 continue
-            name, desc = parts[1], parts[1]
-            if len(parts) > 2:
-                desc = parts[1]
             b = Gtk.ToggleButton(label=parts[1])
             b.set_active(current == f"pulse:{parts[1]}")
             if group is None:

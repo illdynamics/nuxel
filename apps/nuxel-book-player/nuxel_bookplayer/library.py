@@ -10,9 +10,7 @@ import time
 from pathlib import Path
 
 from . import metadata
-from .artwork import ArtworkCache, default_artwork_path
-from .db import new_uuid
-from .models import Book
+from .artwork import ArtworkCache
 from .scanner import ScanOptions, discover, sort_files_with_tags
 from .timeline import build_file_chapters
 from .util import natural_key, now_ns
@@ -112,7 +110,7 @@ class LibraryService:
             report["updated"] += 1
             if existing.missing:
                 self.repo.update_book_fields(book_id, missing=0)
-        durations = self._index_files(book_id, scan_book, report)
+        self._index_files(book_id, scan_book, report)
         self._build_chapters(book_id, scan_book)
         self._resolve_artwork(book_id, scan_book, report)
         self.repo.recompute_total(book_id)

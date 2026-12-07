@@ -244,7 +244,7 @@ def sniff_image_file(path):
 def _probe_basic(path, meta):
     """Fallback when GStreamer is unavailable: size only, unknown duration."""
     try:
-        st = os.stat(path)
+        os.stat(path)
         meta.ok = True
         meta.error = None
     except OSError as exc:

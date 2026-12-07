@@ -5,11 +5,10 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Gtk, Adw, Gio, GLib, Pango  # noqa: E402
+from gi.repository import Gtk, Gio, GLib, Pango  # noqa: E402
 
 from . import widgets as W  # noqa: E402
 from ..library import search_books, sort_books  # noqa: E402
-from .. import util  # noqa: E402
 
 FILTERS = [
     ("all", "ALL"), ("new", "NEW"), ("started", "STARTED"), ("finished", "FINISHED"),

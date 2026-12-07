@@ -6,7 +6,6 @@ saved position with zero unless the caller explicitly means to reset.
 """
 import json
 import os
-import shutil
 from pathlib import Path
 
 from .db import new_uuid
@@ -343,7 +342,6 @@ class Repository:
                 conn.execute("INSERT INTO playback_state(book_id) VALUES(?)", (book_id,))
                 row = conn.execute("SELECT * FROM playback_state WHERE book_id=?",
                                    (book_id,)).fetchone()
-            confirm_col = "confirmed_ns" if confirmed else ""
             finished_val = row["finished"] if finished is None else int(bool(finished))
             if confirmed:
                 conn.execute(

@@ -2,17 +2,13 @@
 quick-toolbar configuration, About and the preferences window."""
 import json
 import os
-import shutil
-import subprocess
-import tempfile
 import threading
 from pathlib import Path
 
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Gtk, Adw, GLib, Pango, Gio  # noqa: E402
-from html import escape as esc  # noqa: E402
+from gi.repository import Gtk, Adw, GLib  # noqa: E402
 
 from . import widgets as W  # noqa: E402
 from .dialog_helpers import (window_dialog, message, form_row, number_spin,  # noqa: E402
@@ -20,7 +16,6 @@ from .dialog_helpers import (window_dialog, message, form_row, number_spin,  # n
 from .constants_ui import QUICK_TOOLBAR_ITEMS  # noqa: E402
 from .. import APP_NAME, APP_VERSION, util  # noqa: E402
 from .. import migration as mig  # noqa: E402
-from .. import converter  # noqa: E402
 
 NS = 1_000_000_000
 
@@ -201,7 +196,7 @@ def _manual_migration(window, book, result, parent_win=None):
                                      for i in report["items"][:10]))
         window.reload_library()
         toast(window, "Listening position imported")
-        win.close()
+        migration_win.close()
 
 
 

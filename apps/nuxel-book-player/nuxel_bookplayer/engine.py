@@ -16,9 +16,6 @@ All public methods are safe to call from the GTK main thread.  The bus watch and
 state transitions are marshalled to callbacks; callers decide how to deliver
 them to the UI.
 """
-import math
-import os
-import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -155,10 +152,6 @@ class PlaybackEngine:
         except Exception:
             pass
         # Force audio-only: disable video/text subtitles in playbin.
-        try:
-            vis = player.get_property("vis-plugin")
-        except Exception:
-            pass
         return player
 
     def _make(self, factory, name=None):
@@ -433,16 +426,6 @@ class PlaybackEngine:
             self._apply_volume()
             if settings.eq_enabled:
                 self._update_eq_bands(settings.eq_bands)
-
-    def _update_eq_bands(self, bands):
-        Gst = self.Gst
-        eq = self._filters.get("eq")
-        if eq is None:
-            return
-        for i, g in enumerate(bands[:len(EQ_FREQS)]):
-            band = Gst.ChildProxy.get_child_by_index(eq, i)
-            if band is not None:
-                band.set_property("gain", float(g))
 
     def play(self):
         if self.state in (IDLE,):

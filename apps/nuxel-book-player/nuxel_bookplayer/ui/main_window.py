@@ -5,7 +5,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Gtk, Adw, Gdk, Gio, GLib, Pango  # noqa: E402
+from gi.repository import Gtk, Adw, Gdk, Gio, GLib  # noqa: E402
 
 from . import widgets as W  # noqa: E402
 from .library_pane import LibraryPane  # noqa: E402
@@ -29,7 +29,6 @@ class MainWindow(Adw.ApplicationWindow):
                               self.settings.get("window", "height"))
         self.set_title("Nuxel Book Player")
         self.set_icon_name("org.nuxel.BookPlayer")
-        hc = self.settings.get("general")
         self.add_css_class("nuxel-bookplayer")
         self.refresh_theme_classes()
         self._build_ui()
@@ -451,7 +450,6 @@ class MainWindow(Adw.ApplicationWindow):
             return
         self._scan_running = True
         self.library_pane.set_scanning(True, "Scanning library…")
-        opts_by_root = {r["path"]: r for r in roots}
 
         def progress(count, name):
             def update():

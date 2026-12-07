@@ -58,7 +58,6 @@ class CallWatcher:
             fn()
             return False
         try:
-            import gi
             from gi.repository import GLib
             GLib.idle_add(run)
         except Exception:

@@ -14,8 +14,7 @@ and policy around the raw :class:`~nuxel_bookplayer.engine.PlaybackEngine`:
 
 The UI observes it via callbacks (marshalled to the main thread by the UI).
 """
-import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import engine as eng_mod

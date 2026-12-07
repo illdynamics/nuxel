@@ -18,7 +18,6 @@ The scanner never modifies, renames, moves or hashes audio files.
 """
 import os
 import re
-import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 

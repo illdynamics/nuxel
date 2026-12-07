@@ -9,14 +9,12 @@ Security model
 * No directory listing, no path traversal: the file descriptor is resolved
   once and only that exact file is streamed.
 """
-import hashlib
 import http.server
 import os
 import re
 import secrets
 import socket
 import socketserver
-import struct
 import threading
 import time
 import urllib.request

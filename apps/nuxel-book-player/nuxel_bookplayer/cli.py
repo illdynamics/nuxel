@@ -157,8 +157,8 @@ def main(argv=None):
         print(diagnostics_text())
         return 0
     try:
+        __import__("gi")
         gi_ok = True
-        import gi  # noqa: F401
     except ImportError:
         gi_ok = False
     if not gi_ok:

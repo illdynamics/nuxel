@@ -6,7 +6,6 @@ deterministically: the entry with the later ``last_played_ns`` wins unless the
 caller asks to replace.
 """
 import json
-from datetime import datetime, timezone
 from pathlib import Path
 
 from . import APP_VERSION
@@ -167,7 +166,6 @@ def _update_book(repo, book, item, replace):
 
 
 def _create_book(repo, item):
-    from .db import new_uuid
     folder = item.get("folder")
     title = item.get("title") or (Path(folder).name if folder else "Imported audiobook")
     book_id = repo.create_book(folder, title, display_folder=item.get("display_folder"))

@@ -8,8 +8,6 @@ the converted copy.
 import os
 import shutil
 import subprocess
-import tempfile
-import threading
 from pathlib import Path
 
 from .constants import AUDIO_EXTENSIONS

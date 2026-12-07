@@ -15,12 +15,10 @@ import json
 import os
 import sqlite3
 import threading
-import time
 import uuid
 from pathlib import Path
 
 from .paths import ensure_private
-from . import util
 
 SCHEMA_VERSION = 1
 

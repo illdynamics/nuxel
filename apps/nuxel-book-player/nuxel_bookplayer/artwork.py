@@ -167,20 +167,12 @@ def _generate_default():
     if pixbuf is None:
         return _tiny_png()
     try:
-        w = h = 512
-        pb = pixbuf.Pixbuf.new(pixbuf.Colorspace.RGB, True, 8, w, h)
+        size = 512
+        pb = pixbuf.Pixbuf.new(pixbuf.Colorspace.RGB, True, 8, size, size)
         pb.fill(0x101A20FF)
-        # cyan rounded frame drawn with simple rectangles (no cairo dependency)
-        for y in range(h):
-            for x in range(0, w, 1):
-                edge = min(x, y, w - 1 - x, h - 1 - y)
-                if edge < 8:
-                    idx = (y * pb.get_rowstride()) + x * pb.get_n_channels()
-                    buf = pb.get_pixels()
-                    # write is slow in python; instead fill via sub-rect below
-        inner = pb.new_subpixbuf(24, 24, w - 48, h - 48)
+        inner = pb.new_subpixbuf(24, 24, size - 48, size - 48)
         inner.fill(0x17242BFF)
-        bar = pb.new_subpixbuf(64, h // 2 - 6, w - 128, 12)
+        bar = pb.new_subpixbuf(64, size // 2 - 6, size - 128, 12)
         bar.fill(0x00DFF7FF)
         tmp = thumbnail_cache_dir() / "default-artwork.tmp.png"
         pb.savev(str(tmp), "png", [], [])

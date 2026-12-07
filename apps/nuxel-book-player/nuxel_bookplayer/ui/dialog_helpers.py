@@ -2,7 +2,7 @@
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Gtk, Adw, GLib  # noqa: E402
+from gi.repository import Gtk, Adw  # noqa: E402
 
 from . import widgets as W  # noqa: E402
 

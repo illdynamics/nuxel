@@ -44,7 +44,7 @@ def totals(daily_rows, now_ns):
         day = row["day"]
         value = int(row["elapsed_ns"] or 0)
         out["total"] += value
-        from datetime import date, datetime
+        from datetime import datetime
         try:
             y, m, d = (int(x) for x in day.split("-"))
             ts = int(datetime(y, m, d).timestamp() * NS)

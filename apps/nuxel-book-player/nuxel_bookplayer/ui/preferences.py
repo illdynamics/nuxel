@@ -3,12 +3,11 @@ real behaviour in the settings store."""
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Gtk, Adw, GLib, Gio  # noqa: E402
+from gi.repository import Gtk, Adw  # noqa: E402
 
 from . import widgets as W  # noqa: E402
-from .dialog_helpers import form_row, number_spin, combo, toast, message, e  # noqa: E402
+from .dialog_helpers import number_spin, combo, toast, message, e  # noqa: E402
 from .. import APP_VERSION, util  # noqa: E402
-from .. import converter  # noqa: E402
 
 PRESET_COLORS = ["#00DFF7", "#7CF6C4", "#A78BFA", "#FFB86B", "#FF5D6C", "#5AA9FF"]
 
