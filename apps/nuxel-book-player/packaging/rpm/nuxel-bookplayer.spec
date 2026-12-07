@@ -11,10 +11,13 @@ Requires:       python3-gobject
 Requires:       gtk4
 Requires:       libadwaita
 Requires:       gstreamer1
+# scaletempo, equalizer-nbands, audioamplify, audiodynamic, audiopanorama,
+# audiocheblimit live in gstreamer1-plugins-base.
 Requires:       gstreamer1-plugins-base
+# MP3 (mpg123), Vorbis, Opus, FLAC, FAAD and Qt/MP4 demuxers.
 Requires:       gstreamer1-plugins-good
+Requires:       gstreamer1-plugins-good-extras
 Recommends:     gstreamer1-plugins-bad-free
-Recommends:     gstreamer1-plugins-good-extras
 Recommends:     gstreamer1-plugins-ugly-free
 Recommends:     gstreamer1-libav
 Recommends:     pulseaudio-utils

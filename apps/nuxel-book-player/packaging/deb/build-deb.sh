@@ -6,6 +6,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="${1:?usage: build-deb.sh <tarball> [user@host]}"
 HOST="${2:-}"
 APP="$(cd "$HERE/../.." && pwd)"
+mkdir -p "$APP/dist/deb"
+if ! command -v dpkg-deb >/dev/null 2>&1; then
+  echo "dpkg-deb not found; using the pure-Python builder"
+  exec "$(command -v python3)" "$HERE/build_deb.py" "$SRC" "$APP/dist/deb/nuxel-bookplayer_1.0.0_all.deb"
+fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/src"
