@@ -10,7 +10,8 @@ gi.require_version("Gst", "1.0")
 gi.require_version("GstPbutils", "1.0")
 from gi.repository import Gtk, Gdk, Gio, GLib, Gst, GstPbutils
 from . import __version__
-from .core import Store, discover, locate, rewind_seconds, clock, data_path
+from .core import Store, discover, locate, rewind_seconds, clock
+from .mpris import MediaSession
 
 NS = Gst.SECOND
 APP_ID = "org.nuxel.BookPlayer"
@@ -52,9 +53,15 @@ class Player(Gtk.Application):
         self.finished = False
         self.scan_busy = False
         self.filter = "ALL"
+        self.whole_book = False
+        self.seek_timer = 0
+        self.media = None
+        self.background = False
+        self.hidden = False
 
     def do_activate(self):
         if getattr(self,"window",None):
+            self.hidden=False
             self.window.present()
             return
         Gst.init(None)
@@ -80,7 +87,9 @@ class Player(Gtk.Application):
         self.stack = Gtk.Stack(vexpand=True)
         outer.append(self.stack)
         library = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
-        self.search = Gtk.SearchEntry(placeholder_text="Search audiobooks")
+        self.search = Gtk.SearchEntry()
+        if self.search.find_property("placeholder-text"):
+            self.search.set_property("placeholder-text","Search audiobooks")
         self.search.connect("search-changed",lambda *_:self.render())
         library.append(self.search)
         tabs = Gtk.Box(homogeneous=True,spacing=4)
@@ -110,6 +119,9 @@ class Player(Gtk.Application):
         self.scale.set_draw_value(False)
         self.scale.connect("value-changed",self.slider)
         panel.append(self.scale)
+        scope=Gtk.CheckButton(label="Whole audiobook seek bar")
+        scope.connect("toggled",lambda w:setattr(self,"whole_book",w.get_active()))
+        panel.append(scope)
         self.times = Gtk.Label(label="0:00:00")
         panel.append(self.times)
         transport = Gtk.Box(homogeneous=True,spacing=4)
@@ -124,12 +136,18 @@ class Player(Gtk.Application):
         for label,fn in [("Bookmarks",lambda *_:self.entries("bookmarks")),("Import position",self.manual),("Stop",self.stop)]:
             options2.append(self.button(label,fn))
         panel.append(options2)
+        bg=Gtk.CheckButton(label="Keep playing when window closes")
+        bg.connect("toggled",lambda w:setattr(self,"background",w.get_active()))
+        panel.append(bg)
         self.stack.add_named(panel,"player")
         self.stack.set_visible_child_name("library")
         self.render()
         self.window.present()
         self.action("toggle",self.toggle,["space"])
         self.action("bookmark",self.add_bookmark,["<Ctrl>b"])
+        self.action("quit",lambda *_:self.quit_clean(),["<Ctrl>q"])
+        self.media=MediaSession(self)
+        self.media.start()
 
     def action(self,name,fn,keys):
         a=Gio.SimpleAction.new(name,None)
@@ -144,6 +162,7 @@ class Player(Gtk.Application):
 
     def message(self,msg):
         self.status.set_text(str(msg))
+        if self.media:self.media.publish()
 
     def submit(self,fn,callback):
         future=self.pool.submit(fn)
@@ -224,7 +243,7 @@ class Player(Gtk.Application):
                 bar=Gtk.ProgressBar(fraction=min(1,max(0,elapsed/total)))
                 text.append(bar)
             row.append(text)
-            row.append(self.button("Resume",lambda _,i=book["id"]:self.open_book(i)))
+            row.append(self.button("Replay" if book["finished"] else "Open / Resume",lambda _,i=book["id"]:self.open_book(i)))
             self.rows.append(row)
 
     @staticmethod
@@ -249,7 +268,7 @@ class Player(Gtk.Application):
         if index is None and book["file"]:
             self.message("Saved file is missing; restore it before resuming")
             return
-        index=index or 0
+        index=0 if book["finished"] else (index or 0)
         if not Path(tracks[index]["path"]).is_file():
             self.message("Saved audiobook is not mounted or accessible")
             return
@@ -265,12 +284,14 @@ class Player(Gtk.Application):
         cover=self.cover(book["path"])
         self.art.set_filename(cover)
         self.stack.set_visible_child_name("player")
-        self.load(index,book["position"],False)
+        self.load(index,0 if book["finished"] else book["position"],False)
         paths=[t["path"] for t in tracks if t["duration"]<=0]
         if paths:
             def complete(values,_):
                 self.store.durations(book_id,values)
-                if self.book==book_id:self.tracks=self.store.tracks(book_id)
+                if self.book==book_id:
+                    by_path=dict(values)
+                    self.tracks=[dict(t,duration=by_path.get(t["path"],t["duration"])) for t in self.tracks]
             self.submit(lambda:probe(paths),complete)
 
     def teardown(self):
@@ -283,6 +304,9 @@ class Player(Gtk.Application):
         self.confirmed=False
         self.pending=None
         self.playing=False
+        if self.seek_timer:
+            GLib.source_remove(self.seek_timer)
+            self.seek_timer=0
 
     def load(self,index,position,play):
         path=self.tracks[index]["path"]
@@ -308,6 +332,7 @@ class Player(Gtk.Application):
         self.bus.add_signal_watch()
         self.bus.connect("message",self.on_bus,p)
         self.pending=("preroll",max(0,int(position)),bool(play))
+        self.pending_since=time.monotonic()
         self.chapter.set_text(f"File {index+1} of {len(self.tracks)} · {Path(path).name}")
         self.message("Loading…")
         if p.set_state(Gst.State.PAUSED)==Gst.StateChangeReturn.FAILURE:
@@ -326,6 +351,7 @@ class Player(Gtk.Application):
             phase,pos,play=self.pending
             if phase=="preroll" and (pos or self.speed!=1):
                 self.pending=("seek",pos,play)
+                self.pending_since=time.monotonic()
                 if not self.rate_seek(pos,self.speed):
                     self.message("Resume seek failed; saved position preserved")
                     self.teardown()
@@ -336,6 +362,8 @@ class Player(Gtk.Application):
                 p.set_state(Gst.State.PLAYING)
                 self.playing=True
             self.message("Playing" if play else "Paused")
+            if phase=="seek" and self.media:self.media.seeked()
+            if play or phase=="seek":self.save()
         elif msg.type==Gst.MessageType.EOS:
             if self.index+1<len(self.tracks):
                 self.save()
@@ -369,6 +397,8 @@ class Player(Gtk.Application):
         d=self.duration()
         if d:pos=min(pos,d-1)
         self.pending=("seek",max(0,int(pos)),self.playing)
+        self.pending_since=time.monotonic()
+        if not self.timer:self.timer=GLib.timeout_add(500,self.tick)
         if not self.rate_seek(max(0,pos),self.speed):
             self.pending=None
             self.message("Seek failed")
@@ -421,21 +451,45 @@ class Player(Gtk.Application):
             if not self.timer:self.timer=GLib.timeout_add(500,self.tick)
 
     def slider(self,scale):
-        if not self.updating and not self.pending:self.seek(int(scale.get_value()*NS))
+        if self.updating or self.pending:return
+        if self.seek_timer:GLib.source_remove(self.seek_timer)
+        target=int(scale.get_value()*NS)
+        def apply():
+            self.seek_timer=0
+            if self.whole_book:
+                pos=self.position()
+                ds=[t["duration"] for t in self.tracks]
+                if pos is not None and ds and all(d>0 for d in ds):
+                    self.relative(target-sum(ds[:self.index])-pos)
+                else:self.message("Whole-book duration is not available yet")
+            else:self.seek(target)
+            return GLib.SOURCE_REMOVE
+        self.seek_timer=GLib.timeout_add(150,apply)
 
     def tick(self):
         if not self.pipeline:
             self.timer=0
             return GLib.SOURCE_REMOVE
+        if self.pending and time.monotonic()-self.pending_since>20:
+            self.teardown()
+            self.message("Playback transition timed out; previous checkpoint preserved")
+            self.timer=0
+            return GLib.SOURCE_REMOVE
         pos=self.position()
         duration=self.duration()
         if pos is not None and duration>0:
-            self.updating=True
-            self.scale.set_range(0,max(1,duration/NS))
-            self.scale.set_value(pos/NS)
-            self.updating=False
-            left=int((duration-pos)/self.speed)
-            self.times.set_text(f"{clock(pos)} / {clock(duration)} · {clock(left)} left · {self.speed:.2f}×")
+            ds=[t["duration"] for t in self.tracks]
+            if self.whole_book and ds and all(d>0 for d in ds):
+                elapsed,total=sum(ds[:self.index])+pos,sum(ds)
+            else:elapsed,total=pos,duration
+            if not self.hidden and not self.seek_timer:
+                self.updating=True
+                self.scale.set_range(0,max(1,total/NS))
+                self.scale.set_value(elapsed/NS)
+                self.updating=False
+                left=int(max(0,total-elapsed)/self.speed)
+                sleep_left=f" · Sleep {int(max(0,self.deadline-time.monotonic()))}s" if self.deadline else ""
+                self.times.set_text(f"{clock(elapsed)} / {clock(total)} · {clock(left)} left · {self.speed:.2f}×"+sleep_left)
             if self.playing and time.monotonic()-self.last_save>=5:self.save()
         if self.deadline and time.monotonic()>=self.deadline:
             self.deadline=0
@@ -478,6 +532,7 @@ class Player(Gtk.Application):
                 if self.rate_seek(pos,rate):
                     self.speed=rate
                     self.pending=("seek",pos,self.playing)
+                    self.pending_since=time.monotonic()
                     if not self.timer:self.timer=GLib.timeout_add(500,self.tick)
                 else:self.message("Speed change failed")
             d.close()
@@ -550,13 +605,24 @@ class Player(Gtk.Application):
         box.append(self.button("Seek",apply))
 
     def close(self,*_):
+        if self.background and self.playing:
+            self.save()
+            self.hidden=True
+            self.window.set_visible(False)
+            return True
+        self.quit_clean()
+        return True
+
+    def quit_clean(self):
+        if self.closed:return
         self.save()
         self.closed=True
         if self.timer:GLib.source_remove(self.timer)
         self.teardown()
         self.pool.shutdown(wait=False,cancel_futures=True)
+        if self.media:self.media.stop()
         self.store.close()
-        return False
+        self.quit()
 
 def main():
     if "--version" in sys.argv:
