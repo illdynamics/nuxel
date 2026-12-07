@@ -63,8 +63,9 @@ install: check-icon
 	find $(LIBDIR) -name '*.pyc' -delete 2>/dev/null || true
 	install -d $(LIBDIR)/data
 	install -m 644 data/nuxel-bookplayer.css $(LIBDIR)/data/
+	install -m 644 packaging/nuxel/register-nuxel-launcher.py $(LIBDIR)/
 	install -m 644 README.md CHANGELOG.md $(LIBDIR)/
-	@for f in LICENSE*; do [ ! -f "$f" ] || install -m 644 "$f" $(LIBDIR)/; done
+	@for f in LICENSE*; do [ ! -f "$$f" ] || install -m 644 "$$f" $(LIBDIR)/; done
 	install -m 644 nuxel_bookplayer/VERSION $(LIBDIR)/VERSION 2>/dev/null || echo "$(VERSION)" > $(LIBDIR)/VERSION
 	install -d $(LOCALEDIR)
 	-if [ -d po ]; then for f in po/*.gmo; do [ -e "$$f" ] || continue; \
