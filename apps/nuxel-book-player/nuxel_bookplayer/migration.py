@@ -98,15 +98,16 @@ def inspect_sidecar(path):
             text = data.decode("utf-8")
         except (ValueError, UnicodeDecodeError):
             pass
-    if data[:4] in (b"PK\x03\x04",):
+    if data[:4] in (b"PK\x03\x04", b"PK\x05\x06"):
         info["kind"] = "zip"
     if data[:8].startswith(b"SQLite f"):
         info["kind"] = "sqlite"
-    if text is None and len(data) < 4096:
+    if text is None and info["kind"] == "unknown" and len(data) < 4096:
         try:
             text = data.decode("utf-8")
-            info["kind"] = "text"
-            info["sample"] = text[:512]
+            if all(ch.isprintable() or ch in "\r\n\t" for ch in text):
+                info["kind"] = "text"
+                info["sample"] = text[:512]
         except UnicodeDecodeError:
             pass
     if len(data) in (4, 8):
