@@ -95,3 +95,12 @@ reconfiguring with -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON and -j3.  The 82%
 already-built objects are retained (ninja cache), leaving ~1755 steps. PCH
 off lowers per-compile peak memory at the cost of more total compile work;
 acceptable to finish the native build without weakening sandbox or release code.
+
+## Build progress (as of ~18:40 CET)
+
+- PCH disabled + -j3 → OOM again at WebCore UnifiedSource-JSBindings-1.cpp
+  (code=137; these unified sources bundle hundreds of DOM bindings, >3G RAM).
+- Serialized via -j1, then -j2 after the JSBindings files completed. Currently
+  compiling WebCore UnifiedSource-Modules-*.cpp at -j2 (memory 4.1G used /
+  3.2G avail). No compile errors; only OOM interrupts, mitigated by parallelism
+  reduction. ~1068 build steps remaining (WebCore + WebKit + linking).
