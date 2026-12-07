@@ -57,7 +57,11 @@ def remote(args):
                           text=True, timeout=15).stdout.strip()
 
 def bus(method, *args):
-    return remote(BUS + [method, *map(str, args)])
+    endpoint = BUS
+    if method in ("GetVoiceStatus", "GetCalls"):
+        endpoint = ["busctl", "--system", "call", "nl.nuxel.Radio1Bridge",
+                    "/nl/nuxel/Radio1", "nl.nuxel.Radio1"]
+    return remote(endpoint + [method, *map(str, args)])
 
 def require_true(method, *args):
     if bus(method, *args) != "b true":
@@ -78,6 +82,7 @@ def main():
     candidate = base + "-" + str(time.time_ns())
     ident = None
     armed = False
+    dial_attempted = False
     result = "ERROR"
     try:
         status = parse_status(bus("GetVoiceStatus"))
@@ -85,6 +90,7 @@ def main():
             raise RuntimeError("IMS voice is not ready")
         if parse_calls(bus("GetCalls")):
             raise RuntimeError("Existing call: refusing to dial")
+        dial_attempted = True
         require_true("Dial", "s", "1200")
         deadline = time.monotonic() + 40
         while time.monotonic() < deadline:
@@ -135,6 +141,9 @@ def main():
         try:
             if armed:
                 require_true("AcceptanceEnd")
+            if dial_attempted and ident is None:
+                if parse_calls(bus("GetCalls")):
+                    raise RuntimeError("Unidentified call after dial; inspect handset")
             if ident is not None:
                 calls = parse_calls(bus("GetCalls"))
                 if len(calls) == 1 and calls[0][0] == ident and not calls[0][2]:
