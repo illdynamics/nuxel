@@ -6,6 +6,12 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gtk, Adw, Gdk, GdkPixbuf, GLib, Pango  # noqa: E402
+import html as _html  # noqa: E402
+
+
+def esc(text):
+    """Escape user text for Adw rows/buttons that parse Pango markup."""
+    return _html.escape(str(text if text is not None else ""), quote=False)
 
 from .. import util  # noqa: E402
 from ..artwork import default_artwork_path  # noqa: E402
@@ -81,6 +87,11 @@ def text_label(text, css=(), wrap=False, xalign=0.0, ellipsize=None, max_lines=0
     return lbl
 
 
+def safe_label(text, css=(), **kw):
+    """Text label that tolerates markup-unsafe characters."""
+    return text_label(text, css, **kw)
+
+
 def card(child, spacing=8):
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
     box.add_css_class("nbp-card")
@@ -110,6 +121,20 @@ class Cover(Adw.Bin):
         self.picture.set_can_shrink(True)
         self.picture.set_content_fit(Gtk.ContentFit.CONTAIN)
         self.picture.set_size_request(size, size)
+        self._placeholder_picture = Gtk.Picture()
+        self._placeholder_picture.set_can_shrink(True)
+        self._placeholder_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
+        self._placeholder_picture.set_size_request(size, size)
+        try:
+            _ph = default_artwork_path()
+            if _ph:
+                self._placeholder_picture.set_filename(_ph)
+            else:
+                raise OSError
+        except Exception:
+            icon = Gtk.Image.new_from_icon_name("audio-x-generic-symbolic")
+            icon.set_pixel_size(max(24, int(size * 0.5)))
+            self._placeholder_picture.set_paintable(icon.get_paintable())
         self.set_child(self.picture)
         self.set_size_request(size, size)
         self.set_valign(Gtk.Align.CENTER)
@@ -119,10 +144,9 @@ class Cover(Adw.Bin):
     def _show_placeholder(self):
         self._path = None
         try:
-            ph = default_artwork_path()
-            if ph:
-                self.picture.set_filename(ph)
-                return
+            if self._placeholder_picture is not self.picture:
+                self.set_child(self._placeholder_picture)
+            return
         except Exception:
             pass
         icon = Gtk.Image.new_from_icon_name("audio-x-generic-symbolic")
@@ -134,6 +158,8 @@ class Cover(Adw.Bin):
             try:
                 self.picture.set_filename(path)
                 self._path = path
+                if self.get_child() is not self.picture:
+                    self.set_child(self.picture)
                 return
             except GLib.Error:
                 pass
@@ -148,6 +174,8 @@ class BookRow(Gtk.Box):
 
     def __init__(self, book, cover_size=72, on_activate=None, on_menu=None, thumbnail=None):
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        title_text = esc(book.display_title)
+        sub_text = esc(" • ".join(x for x in (book.author, book.narrator) if x))
         self.add_css_class("nbp-book-row")
         self.book = book
         self.on_activate = on_activate
@@ -156,16 +184,15 @@ class BookRow(Gtk.Box):
         self.append(self.cover)
         info = vbox(2, hexpand=True)
         title_row = hbox(6)
-        title_row.append(text_label(book.display_title, ("nbp-book-title",), ellipsize=Pango.EllipsizeMode.END, max_lines=1))
+        title_row.append(text_label(title_text, ("nbp-book-title",), ellipsize=Pango.EllipsizeMode.END, max_lines=1))
         if book.favorite:
             star = Gtk.Image.new_from_icon_name("starred-symbolic")
             star.set_pixel_size(14)
             star.add_css_class("nbp-accent")
             title_row.append(star)
         info.append(title_row)
-        sub = " • ".join(x for x in (book.author, book.narrator) if x)
-        if sub:
-            info.append(text_label(sub, ("nbp-book-sub",), ellipsize=Pango.EllipsizeMode.END, max_lines=1))
+        if sub_text:
+            info.append(text_label(sub_text, ("nbp-book-sub",), ellipsize=Pango.EllipsizeMode.END, max_lines=1))
         bar = Gtk.ProgressBar()
         bar.set_fraction(max(0.0, min(1.0, (book.percent or 0) / 100.0)))
         bar.add_css_class("nbp-progress")
@@ -220,11 +247,11 @@ class BookTile(Gtk.Box):
         self.add_css_class("nbp-book-row")
         self.cover = Cover(size=size, css=("nbp-cover", "nbp-cover-large"))
         self.append(self.cover)
-        self.append(text_label(book.display_title, ("nbp-book-title",),
+        self.append(text_label(esc(book.display_title), ("nbp-book-title",),
                                ellipsize=Pango.EllipsizeMode.END, max_lines=2,
                                xalign=0.5))
         if book.author:
-            self.append(text_label(book.author, ("nbp-book-sub",),
+            self.append(text_label(esc(book.author), ("nbp-book-sub",),
                                    ellipsize=Pango.EllipsizeMode.END, max_lines=1,
                                    xalign=0.5))
         bar = Gtk.ProgressBar()
