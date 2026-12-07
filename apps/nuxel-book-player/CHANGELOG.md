@@ -2,6 +2,12 @@
 
 ## 1.0.3 — 2026-12-07
 
+### Lockscreen / stream identity
+- Name the PipeWire output stream `Nuxel Book Player` (matching the Amp's
+  `Nuxel Amp` stream) so lockscreen media widgets and PipeWire clients can
+  deterministically identify and prioritize the audiobook stream alongside the
+  music player.
+
 ### Audio reliability (live S10+)
 - Replace playbin3 (with a DSP `audio-sink`/`audio-filter` override) with an
   explicit `uridecodebin -> DSP -> pipewiresink` pipeline. playbin3 + any

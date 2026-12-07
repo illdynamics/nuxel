@@ -352,6 +352,7 @@ class PlaybackEngine:
                 try:
                     sink.set_property("buffer-time", 100_000)
                     sink.set_property("latency-time", 40_000)
+                    sink.set_property("client-name", "Nuxel Book Player")
                 except Exception:
                     pass
             if sink is not None:
@@ -373,6 +374,12 @@ class PlaybackEngine:
                 pass
         sink = Gst.ElementFactory.make("pipewiresink")
         if sink is not None:
+            try:
+                sink.set_property("buffer-time", 100_000)
+                sink.set_property("latency-time", 40_000)
+                sink.set_property("client-name", "Nuxel Book Player")
+            except Exception:
+                pass
             self._sink_factory = "pipewiresink"
             return sink
         sink = Gst.ElementFactory.make("autoaudiosink")

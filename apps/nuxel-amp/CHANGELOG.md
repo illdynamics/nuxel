@@ -2,6 +2,10 @@
 
 ## 0.9.11 — 2026-12-07
 
+- Mobile-first layout: clamp the default window to the 360 dp S10+ viewport
+  (was 550x820), make the seek/volume/balance sliders never underflow their
+  minimum width, and lay out SHUFFLE/REPEAT/EQ/MENU/VIS as a wrapping flow so
+  the transport row no longer clips off-screen at phone widths.
 - Fix silent playback and the unresponsive play button on the live S10+: replace
   the playbin3 engine with an explicit uridecodebin -> DSP -> pipewiresink
   pipeline and move all blocking GStreamer calls to a worker thread.
