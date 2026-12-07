@@ -240,6 +240,12 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
 
+      - name: Verify native GPU release assets before expensive builds
+        if: matrix.device == 's10plus'
+        run: |
+          git lfs pull --include="release/s10plus/gpu/webkit/*" --exclude=""
+          (cd release/s10plus/gpu && sha256sum --strict -c SHA256SUMS)
+
       - name: Install build dependencies
         run: |
           # ffmpeg is REQUIRED: images/mkrootfs.sh -> tools/build-nuxel-boot-theme.sh

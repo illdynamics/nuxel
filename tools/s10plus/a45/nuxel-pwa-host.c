@@ -3349,6 +3349,20 @@ int main(int argc, char **argv) {
      open those paths while they are being removed (measured A32 crash when the
      WebKit data-manager API was used instead during startup). */
   purge_launcher_cache();
+  /* Candidate GTK3-to-Wayland fix: choose GL painting before the first
+     frame, only during explicit Kbase qualification. Preserve recovery. */
+  const char *gl_paint = g_getenv("NUXEL_GTK3_GL_PAINT");
+  const char *graphics_profile = g_getenv("NUXEL_GRAPHICS_PROFILE_ACTIVE");
+  const char *software = g_getenv("LIBGL_ALWAYS_SOFTWARE");
+  const char *disable_compositing = g_getenv("WEBKIT_DISABLE_COMPOSITING_MODE");
+  if (g_strcmp0(gl_paint, "1") == 0 &&
+      (g_strcmp0(graphics_profile, "gpu-rendered-shm-presented") == 0 ||
+       g_strcmp0(graphics_profile, "gpu-rendered-dmabuf-presented") == 0 ||
+       g_strcmp0(graphics_profile, "fully-accelerated") == 0) &&
+      g_strcmp0(software, "1") != 0 &&
+      g_strcmp0(disable_compositing, "1") != 0) {
+    g_setenv("GDK_GL", "gles,always", TRUE);
+  }
   gtk_init(&argc, &argv);
   const char *url = getenv("NUXEL_HOME_URL");
   if (!url || !*url) url = DEFAULT_URL;

@@ -131,12 +131,19 @@ def rollback(root: Path, backup_root: Path, entries: list[dict], changed: list[s
         dest = under_root(root, target)
         backup = backup_root / target.lstrip("/")
         try:
-            if backup.exists():
+            if backup.exists() or backup.is_symlink():
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(backup, dest)
-                shutil.copymode(backup, dest)
+                # Restore without truncating an inode mapped by a live process.
+                with tempfile.TemporaryDirectory(prefix=".nuxel-rollback-", dir=dest.parent) as tmpdir:
+                    tmp = Path(tmpdir) / "restored"
+                    if backup.is_symlink():
+                        tmp.symlink_to(os.readlink(backup))
+                    else:
+                        shutil.copy2(backup, tmp)
+                        os.chown(tmp, backup.stat().st_uid, backup.stat().st_gid)
+                    os.replace(tmp, dest)
                 print("ROLLBACK restored %s" % target)
-            elif dest.exists():
+            elif dest.exists() or dest.is_symlink():
                 dest.unlink()
                 print("ROLLBACK removed %s" % target)
         except OSError as exc:
@@ -208,7 +215,7 @@ def main(argv=None) -> int:
             seen[key] = got
         print("VALIDATED %d file(s), %d target(s)" % (len(plan), len(seen)))
 
-        backup_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        backup_root.mkdir(parents=True, exist_ok=False, mode=0o700)
         os.chmod(backup_root, 0o700)
 
         # Back up and install.
@@ -222,10 +229,14 @@ def main(argv=None) -> int:
             # Two sources may share one target only when their bytes are equal
             # (validated above); install it once.
             if target not in changed:
-                if dest.exists():
+                if dest.exists() or dest.is_symlink():
                     backup = backup_root / target.lstrip("/")
                     backup.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(dest, backup)
+                    if dest.is_symlink():
+                        backup.symlink_to(os.readlink(dest))
+                    else:
+                        shutil.copy2(dest, backup)
+                        os.chown(backup, dest.stat().st_uid, dest.stat().st_gid)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 tmp = dest.with_name(dest.name + ".nuxel-new")
                 shutil.copyfile(src, tmp)
@@ -241,7 +252,7 @@ def main(argv=None) -> int:
             if got != entry["sha256"]:
                 raise SystemExit("installed hash mismatch for %s: %s != %s" % (target, got, entry["sha256"]))
         for target in (() if args.files_only else LEGACY_REMOVE):
-            if target in seen:
+            if any(tgt == target for _, tgt in seen):
                 continue
             dest = under_root(root, target)
             if not dest.exists() and not dest.is_symlink():
@@ -409,6 +420,8 @@ def main(argv=None) -> int:
         print("DEPLOY_COMPLETE stamp=%s targets=%d" % (args.stamp, len(changed)))
         return 0
     except SystemExit:
+        if changed:
+            rollback(root, backup_root, [], changed)
         raise
     except Exception as exc:
         print("DEPLOY_FAILED %s" % exc, file=sys.stderr)

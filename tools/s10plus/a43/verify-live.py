@@ -69,6 +69,18 @@ with tarfile.open(payload, 'r:gz') as tf:
         'services/nuxel-metrics/nuxel-metrics.service',
         'services/nuxel-metrics/nuxel-metrics.socket',
     }
+    # Require the complete canonical GPU generation, not a self-consistent subset.
+    gpu_rel = 'release/s10plus/gpu/'
+    gpu_manifest = json.loads((root / (gpu_rel + 'gpu-manifest.json')).read_text())
+    by_source = {entry['source']: entry['sha256'] for entry in entries}
+    for name in ('gpu-manifest.json', 'SHA256SUMS'):
+        rel = gpu_rel + name
+        required.add(rel)
+        assert by_source.get(rel) == hashlib.sha256((root / rel).read_bytes()).hexdigest(), rel
+    for asset in gpu_manifest['files']:
+        rel = gpu_rel + asset['source']
+        required.add(rel)
+        assert by_source.get(rel) == asset['sha256'], 'GPU manifest mismatch: ' + rel
     missing = required - seen
     assert not missing, 'missing required payload members: ' + ', '.join(sorted(missing))
 print('Verified payload hashes and %d safe regular files for %s' % (len(entries), expected_version))

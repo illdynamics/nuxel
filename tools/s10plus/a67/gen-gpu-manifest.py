@@ -82,6 +82,8 @@ def build_id(path):
     data = path.read_bytes()
     if data[:6] != b"\x7fELF\x02\x01":
         raise ValueError("expected 64-bit little-endian ELF: %s" % path)
+    if len(data) < 64 or struct.unpack_from("<H", data, 18)[0] != 183:
+        raise ValueError("expected AArch64 ELF (EM_AARCH64): %s" % path)
     shoff = struct.unpack_from("<Q", data, 40)[0]
     entsize, count = struct.unpack_from("<HH", data, 58)
     for i in range(count):

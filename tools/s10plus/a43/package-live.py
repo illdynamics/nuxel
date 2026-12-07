@@ -279,7 +279,15 @@ gpu_manifest = json.loads((root / 'release/s10plus/gpu/gpu-manifest.json').read_
 items.add('release/s10plus/gpu/gpu-manifest.json')
 items.add('release/s10plus/gpu/SHA256SUMS')
 for asset in gpu_manifest['files']:
-    items.add('release/s10plus/gpu/' + asset['source'])
+    rel = 'release/s10plus/gpu/' + asset['source']
+    path = root / rel
+    if not path.is_file() or path.is_symlink():
+        raise SystemExit('Missing GPU release asset: ' + rel + ' (hydrate Git LFS assets)')
+    with path.open('rb') as stream:
+        actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if actual != asset['sha256']:
+        raise SystemExit('GPU release asset differs from canonical manifest: ' + rel)
+    items.add(rel)
 
 manifest = []
 out.parent.mkdir(parents=True, exist_ok=True)

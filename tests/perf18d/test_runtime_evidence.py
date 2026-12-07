@@ -80,3 +80,14 @@ def test_render_node_is_not_a_transport_buffer(monkeypatch):
     result = status.webkit_status(False)
     assert result['transport'] == 'unknown'
     assert result['transport_fds'] == []
+
+
+def test_panel_scanout_cannot_certify_level_four():
+    doc = {'capabilities': {'phoc_mali_rendering': 'PASS'},
+           'final_output': {'zero_cpu_copy': True, 'direct_compositor_output': True},
+           'webkit': {'transport': 'dmabuf-candidate', 'transport_fds': [1, 2, 3]}}
+    assert status.runtime_graphics_level(doc) == 3
+    doc['final_output']['direct_compositor_output'] = False
+    assert status.runtime_graphics_level(doc) == 2
+    doc['capabilities']['phoc_mali_rendering'] = 'FAIL'
+    assert status.runtime_graphics_level(doc) == 1
