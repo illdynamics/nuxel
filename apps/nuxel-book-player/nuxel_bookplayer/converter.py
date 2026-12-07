@@ -61,16 +61,43 @@ def _ffmpeg_convert(src, dst, bitrate, mono):
     subprocess.run(cmd, check=True, timeout=7200)
 
 
-def _copy_tags(src, dst):
-    """Copy metadata/cover where the tools support it; never fails the job."""
+def _probe_tags(path):
+    """Return container/stream tags via ffprobe (works around ffmpeg 7.x ogg
+    muxer reporting Vorbis comments only on the stream)."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+                              "format_tags:stream_tags", "-of", "json", str(path)],
+                             capture_output=True, text=True, timeout=30).stdout
+        import json as _json
+        data = _json.loads(out or "{}")
+        tags = dict(data.get("format", {}).get("tags", {}))
+        for st in data.get("streams", []):
+            tags.update(st.get("tags", {}))
+        return tags
+    except Exception:
+        return {}
+
+
+def _copy_tags(src, dst, bitrate=64):
+    """Carry container metadata (album, artist, title, track, cover …) from the
+    source into the converted Opus file.  The converted audio is demuxed from
+    ``dst`` and remuxed losslessly; metadata is written explicitly to the output
+    stream because ffmpeg 7.x's ogg muxer stores Vorbis comments as stream tags."""
     if not _have_ffmpeg():
         return
-    tmp = str(dst) + ".tags.tmp.ogg"
+    tags = _probe_tags(src)
+    drop = {"encoder", "major_brand", "minor_version", "compatible_brands", "handler_name"}
+    tags = {k.lower(): v for k, v in tags.items() if k.lower() not in drop and v}
+    if not tags:
+        return
+    tmp = str(dst) + ".tags.tmp.opus"
+    cmd = ["ffmpeg", "-loglevel", "error", "-y", "-i", str(dst), "-map", "0:a",
+           "-c:a", "copy", "-map_metadata", "-1"]
+    for k, v in tags.items():
+        cmd += ["-metadata:s:a:0", f"{k}={v}"]
+    cmd += ["-f", "ogg", tmp]
     try:
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(src), "-i", str(dst),
-                        "-map", "0:a", "-map", "1:a", "-map_metadata", "0",
-                        "-c:a", "libopus", "-b:a", "64k", "-f", "ogg", tmp],
-                       check=True, timeout=600)
+        subprocess.run(cmd, check=True, timeout=600)
         os.replace(tmp, dst)
     except Exception:
         try:
@@ -112,7 +139,8 @@ def convert_book(src, dst, bitrate_kbps=64, mono=False, cancel=None, progress=No
             in_dur = _duration_ns(f) if use_ffmpeg else 0
             if in_dur and out_dur and out_dur < in_dur * 0.5:
                 raise RuntimeError("output duration is implausibly short")
-            _copy_tags(f, tmp) if use_ffmpeg else None
+            if use_ffmpeg:
+                _copy_tags(f, tmp, bitrate_kbps)
             os.replace(tmp, target)
             report["converted"] += 1
         except Exception as exc:
