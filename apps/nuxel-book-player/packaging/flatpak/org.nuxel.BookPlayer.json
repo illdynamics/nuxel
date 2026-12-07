@@ -1,0 +1,35 @@
+{
+  "app-id": "org.nuxel.BookPlayer",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "49",
+  "sdk": "org.gnome.Sdk",
+  "command": "nuxel-bookplayer",
+  "finish-args": [
+    "--share=ipc",
+    "--share=network",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--socket=pulseaudio",
+    "--device=dri",
+    "--talk-name=org.freedesktop.Notifications",
+    "--talk-name=org.freedesktop.portal.Desktop",
+    "--talk-name=org.freedesktop.login1",
+    "--system-talk-name=org.freedesktop.login1",
+    "--talk-name=org.mpris.MediaPlayer2.*",
+    "--filesystem=home:ro",
+    "--filesystem=xdg-run/gvfsd"
+  ],
+  "modules": [
+    {
+      "name": "nuxel-bookplayer",
+      "buildsystem": "simple",
+      "build-commands": [
+        "make install PREFIX=/app",
+        "mkdir -p /app/share/icons/hicolor/512x512/apps && cp nuxel-bookplayer-applogo.png /app/share/icons/hicolor/512x512/apps/org.nuxel.BookPlayer.png"
+      ],
+      "sources": [
+        {"type": "archive", "path": "nuxel-bookplayer-1.0.0.tar.gz"}
+      ]
+    }
+  ]
+}

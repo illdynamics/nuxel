@@ -13,14 +13,14 @@
   },
   "contract": {
     "one_registry": "This file is the canonical launcher registry. The PWA launcher (apps.js), the native shell (app_registry.json) and the HTTP bridge all serve the SAME app set; verify-app-registry.py fails on any drift between them.",
-    "capability_source": "services/nuxel-bridge/src/capabilities.py (Capability enum) \u2014 an app may not declare a capability the bridge does not know.",
+    "capability_source": "services/nuxel-bridge/src/capabilities.py (Capability enum) — an app may not declare a capability the bridge does not know.",
     "manifest_rule": "every pwa entry must resolve to a real index.html AND a manifest.json carrying nuxel.capabilities (list) and nuxel.bridge_version equal to the pin."
   },
   "apps": [
     {
       "id": "nuxel-dialer",
       "name": "Phone",
-      "icon": "\ud83d\udcde",
+      "icon": "📞",
       "color": "#4CAF50",
       "category": "communication",
       "type": "native",
@@ -43,7 +43,7 @@
     {
       "id": "nuxel-messages",
       "name": "Messages",
-      "icon": "\ud83d\udcac",
+      "icon": "💬",
       "color": "#2196F3",
       "category": "communication",
       "type": "native",
@@ -65,7 +65,7 @@
     {
       "id": "nuxel-contacts",
       "name": "Contacts",
-      "icon": "\ud83d\udc64",
+      "icon": "👤",
       "color": "#9C27B0",
       "category": "communication",
       "type": "native",
@@ -85,7 +85,7 @@
     {
       "id": "nuxel-camera",
       "name": "Camera",
-      "icon": "\ud83d\udcf7",
+      "icon": "📷",
       "color": "#795548",
       "category": "media",
       "type": "native",
@@ -106,7 +106,7 @@
     {
       "id": "org.nuxel.Mail",
       "name": "Mail",
-      "icon": "\u2709\ufe0f",
+      "icon": "✉️",
       "color": "#FF9800",
       "category": "productivity",
       "type": "pwa",
@@ -125,7 +125,7 @@
     {
       "id": "org.nuxel.Calendar",
       "name": "Calendar",
-      "icon": "\ud83d\udcc5",
+      "icon": "📅",
       "color": "#E91E63",
       "category": "productivity",
       "type": "pwa",
@@ -143,7 +143,7 @@
     {
       "id": "org.nuxel.Notes",
       "name": "Notes",
-      "icon": "\ud83d\udcdd",
+      "icon": "📝",
       "color": "#607D8B",
       "category": "productivity",
       "type": "pwa",
@@ -160,7 +160,7 @@
     {
       "id": "org.nuxel.Files",
       "name": "Files",
-      "icon": "\ud83d\udcc1",
+      "icon": "📁",
       "color": "#3F51B5",
       "category": "tools",
       "type": "pwa",
@@ -175,7 +175,7 @@
     {
       "id": "nuxel-settings",
       "name": "Settings",
-      "icon": "\u2699\ufe0f",
+      "icon": "⚙️",
       "color": "#78909C",
       "category": "system",
       "type": "pwa",
@@ -193,7 +193,7 @@
     {
       "id": "nuxel-edge-fx",
       "name": "Edge FX",
-      "icon": "\u2728",
+      "icon": "✨",
       "color": "#63F0BD",
       "category": "system",
       "type": "pwa",
@@ -209,7 +209,7 @@
     {
       "id": "org.nuxel.Firewall",
       "name": "Firewall",
-      "icon": "\ud83d\udee1\ufe0f",
+      "icon": "🛡️",
       "color": "#3ea6ff",
       "category": "security",
       "type": "pwa",
@@ -229,7 +229,7 @@
     {
       "id": "org.nuxel.Permissions",
       "name": "Permissions",
-      "icon": "\ud83d\udd10",
+      "icon": "🔐",
       "color": "#4caf50",
       "category": "security",
       "type": "pwa",
@@ -248,7 +248,7 @@
     {
       "id": "org.nuxel.NetworkManager",
       "name": "Network Manager",
-      "icon": "\ud83c\udf10",
+      "icon": "🌐",
       "color": "#2F9EE8",
       "category": "system",
       "type": "pwa",
@@ -266,7 +266,7 @@
     {
       "id": "org.nuxel.Terminal",
       "name": "Terminal",
-      "icon": "\ud83d\udda5\ufe0f",
+      "icon": "🖥️",
       "color": "#263238",
       "category": "system",
       "type": "pwa",
@@ -283,7 +283,7 @@
     {
       "id": "org.nuxel.LiveConsole",
       "name": "Serial Live Console",
-      "icon": "\ud83d\udcdf",
+      "icon": "📟",
       "color": "#37474F",
       "category": "system",
       "type": "pwa",
@@ -300,7 +300,7 @@
     {
       "id": "org.nuxel.USBSSHConsole",
       "name": "USB SSH Console",
-      "icon": "\ud83d\udd0c",
+      "icon": "🔌",
       "color": "#6D4C41",
       "category": "system",
       "type": "pwa",
@@ -318,7 +318,7 @@
     {
       "id": "org.nuxel.WiFiSSHConsole",
       "name": "Wi-Fi SSH Console",
-      "icon": "\ud83d\udcf6",
+      "icon": "📶",
       "color": "#0288D1",
       "category": "system",
       "type": "pwa",
@@ -335,7 +335,7 @@
     {
       "id": "org.nuxel.RemoteDesktopXRDP",
       "name": "XRDP Remote Desktop",
-      "icon": "\ud83d\udda5\ufe0f",
+      "icon": "🖥️",
       "iconAsset": "/assets/app-icons/128/nuxel-xrdp-remote-gui-appicon.png?v=appicons01",
       "color": "#5db7ff",
       "category": "system",
@@ -356,7 +356,7 @@
     {
       "id": "org.nuxel.RemoteDesktopVNC",
       "name": "VNC Screen Sharing",
-      "icon": "\ud83d\uddb5",
+      "icon": "🖵",
       "iconAsset": "/assets/app-icons/128/nuxel-vnc-remote-gui-appicon.png?v=appicons01",
       "color": "#48d597",
       "category": "system",
@@ -377,7 +377,7 @@
     {
       "id": "org.nuxel.Browser",
       "name": "Browser",
-      "icon": "\ud83c\udf10",
+      "icon": "🌐",
       "color": "#297ad7",
       "category": "tools",
       "type": "native",
@@ -399,7 +399,7 @@
     },
     {
       "name": "Calculator",
-      "icon": "\ud83e\uddee",
+      "icon": "🧮",
       "color": "#009688",
       "category": "tools",
       "type": "pwa",
@@ -414,7 +414,7 @@
     },
     {
       "name": "Clock",
-      "icon": "\u23f0",
+      "icon": "⏰",
       "color": "#455A64",
       "category": "tools",
       "type": "pwa",
@@ -432,7 +432,7 @@
     },
     {
       "name": "Gallery",
-      "icon": "\ud83d\uddbc\ufe0f",
+      "icon": "🖼️",
       "color": "#F06292",
       "category": "media",
       "type": "pwa",
@@ -449,7 +449,7 @@
     },
     {
       "name": "Weather",
-      "icon": "\u26c5",
+      "icon": "⛅",
       "color": "#29B6F6",
       "category": "tools",
       "type": "pwa",
@@ -469,7 +469,7 @@
     },
     {
       "name": "Maps",
-      "icon": "\ud83d\uddfa\ufe0f",
+      "icon": "🗺️",
       "color": "#7CB342",
       "category": "tools",
       "type": "pwa",
@@ -489,7 +489,7 @@
     },
     {
       "name": "NuxTore",
-      "icon": "\ud83d\udecd\ufe0f",
+      "icon": "🛍️",
       "color": "#FF7043",
       "category": "tools",
       "type": "pwa",
@@ -504,7 +504,7 @@
     },
     {
       "name": "Recorder",
-      "icon": "\ud83c\udf99\ufe0f",
+      "icon": "🎙️",
       "color": "#D32F2F",
       "category": "media",
       "type": "pwa",
@@ -521,7 +521,7 @@
     },
     {
       "name": "SnekByte",
-      "icon": "\ud83d\udc0d",
+      "icon": "🐍",
       "color": "#66BB6A",
       "category": "games",
       "type": "pwa",
@@ -537,7 +537,7 @@
     {
       "id": "org.nuxel.Doom",
       "name": "Nuxel Doom",
-      "icon": "\ud83c\udfae",
+      "icon": "🎮",
       "color": "#ff7a2f",
       "category": "games",
       "type": "pwa",
@@ -554,7 +554,7 @@
     {
       "id": "org.mozilla.firefox",
       "name": "Firefox",
-      "icon": "\ud83e\udd8a",
+      "icon": "🦊",
       "iconAsset": "/api/v1/apps/icon/org.mozilla.firefox",
       "color": "#ff7139",
       "category": "tools",
@@ -578,7 +578,7 @@
     {
       "id": "org.videolan.VLC",
       "name": "VLC",
-      "icon": "\ud83c\udfac",
+      "icon": "🎬",
       "iconAsset": "/api/v1/apps/icon/org.videolan.VLC",
       "color": "#ff8800",
       "category": "media",
@@ -601,7 +601,7 @@
     {
       "id": "org.signal.Signal",
       "name": "Signal",
-      "icon": "\ud83d\udcac",
+      "icon": "💬",
       "iconAsset": "/api/v1/apps/icon/org.signal.Signal",
       "color": "#3a76f0",
       "category": "communication",
@@ -623,7 +623,7 @@
     {
       "id": "com.stremio.Stremio",
       "name": "Stremio",
-      "icon": "\ud83c\udf7f",
+      "icon": "🍿",
       "iconAsset": "/api/v1/apps/icon/com.stremio.Stremio",
       "color": "#7b5cff",
       "category": "media",
@@ -647,7 +647,7 @@
     {
       "id": "org.gnome.FileRoller",
       "name": "Archive Manager",
-      "icon": "\ud83d\udddc\ufe0f",
+      "icon": "🗜️",
       "iconAsset": "/api/v1/apps/icon/org.gnome.FileRoller",
       "color": "#d6a45c",
       "category": "tools",
@@ -670,7 +670,7 @@
     {
       "id": "org.gnome.Loupe",
       "name": "Image Viewer",
-      "icon": "\ud83d\uddbc\ufe0f",
+      "icon": "🖼️",
       "iconAsset": "/api/v1/apps/icon/org.gnome.Loupe",
       "color": "#4a90e2",
       "category": "media",
@@ -693,7 +693,7 @@
     {
       "id": "org.gnome.Papers",
       "name": "Document Viewer",
-      "icon": "\ud83d\udcc4",
+      "icon": "📄",
       "iconAsset": "/api/v1/apps/icon/org.gnome.Papers",
       "color": "#e05d5d",
       "category": "productivity",
@@ -735,7 +735,7 @@
     {
       "id": "org.gnome.SystemMonitor",
       "name": "System Monitor",
-      "icon": "\ud83d\udcc8",
+      "icon": "📈",
       "iconAsset": "/api/v1/apps/icon/org.gnome.SystemMonitor",
       "color": "#4caf50",
       "category": "system",
@@ -756,7 +756,7 @@
     {
       "id": "org.nuxel.Media",
       "name": "Media Player",
-      "icon": "\ud83c\udfac",
+      "icon": "🎬",
       "color": "#e05d5d",
       "category": "media",
       "type": "pwa",
@@ -775,7 +775,7 @@
     {
       "id": "org.nuxel.Downloader",
       "name": "Media Downloader",
-      "icon": "\u2b07\ufe0f",
+      "icon": "⬇️",
       "color": "#4a90e2",
       "category": "media",
       "type": "pwa",
@@ -793,7 +793,7 @@
     {
       "id": "org.nuxel.Authenticator",
       "name": "Authenticator",
-      "icon": "\ud83d\udd10",
+      "icon": "🔐",
       "color": "#7e57c2",
       "category": "security",
       "type": "pwa",
@@ -812,7 +812,7 @@
     {
       "id": "org.nuxel.Vault",
       "name": "Vault",
-      "icon": "\ud83d\udd11",
+      "icon": "🔑",
       "color": "#0b3b46",
       "category": "security",
       "type": "pwa",
@@ -830,7 +830,7 @@
     {
       "id": "org.nuxel.Cleanup",
       "name": "Safe Cleanup",
-      "icon": "\ud83e\uddf9",
+      "icon": "🧹",
       "color": "#26a69a",
       "category": "tools",
       "type": "pwa",
@@ -848,7 +848,7 @@
     {
       "id": "org.nuxel.DevMgmt",
       "name": "DevMgmt",
-      "icon": "\ud83d\udee0\ufe0f",
+      "icon": "🛠️",
       "color": "#00695c",
       "category": "tools",
       "type": "pwa",
@@ -885,7 +885,7 @@
     {
       "id": "org.gnome.Software",
       "name": "Software",
-      "icon": "\ud83d\udecd\ufe0f",
+      "icon": "🛍️",
       "color": "#2ec27e",
       "category": "system",
       "type": "native",
@@ -905,7 +905,7 @@
     {
       "id": "org.nuxel.Clipper",
       "name": "Clipper",
-      "icon": "\ud83d\udccb",
+      "icon": "📋",
       "color": "#00BCD4",
       "category": "tools",
       "type": "pwa",
@@ -923,7 +923,7 @@
     {
       "id": "org.nuxel.PenGuru",
       "name": "PenGuru Squad",
-      "icon": "\ud83d\udc27",
+      "icon": "🐧",
       "icon_asset": "/assets/nuxel-penguru-squad.png",
       "color": "#236e69",
       "category": "productivity",
@@ -941,7 +941,7 @@
     {
       "id": "org.nuxel.Amp",
       "name": "Nuxel Amp",
-      "icon": "\ud83c\udfa7",
+      "icon": "🎧",
       "iconAsset": "/assets/app-icons/nuxel-amp-applogo.png?v=appicons01",
       "color": "#00DFF7",
       "category": "media",
@@ -957,6 +957,29 @@
       "runtime_state": "Native GTK4 RPM; device verification pending",
       "install_source": "/usr/bin/nuxel-amp",
       "package": "nuxel-amp",
+      "icon_origin": "gtk"
+    },
+    {
+      "id": "org.nuxel.BookPlayer",
+      "name": "Nuxel Book Player",
+      "icon": "📚",
+      "iconAsset": "/assets/app-icons/nuxel-bookplayer-applogo.png?v=appicons01",
+      "color": "#00DFF7",
+      "category": "media",
+      "type": "native",
+      "url": "org.nuxel.BookPlayer://",
+      "native_binary": "/usr/bin/nuxel-bookplayer",
+      "desktop_entry": "org.nuxel.BookPlayer.desktop",
+      "description": "Native offline audiobook player with per-book resume",
+      "capabilities": [
+        "audio:playback"
+      ],
+      "bridge_version": "1",
+      "docked": false,
+      "status": "installed",
+      "runtime_state": "Native GTK4; MPRIS2 org.mpris.MediaPlayer2.NuxelBookPlayer",
+      "install_source": "/usr/bin/nuxel-bookplayer",
+      "package": "nuxel-bookplayer",
       "icon_origin": "gtk"
     }
   ],
