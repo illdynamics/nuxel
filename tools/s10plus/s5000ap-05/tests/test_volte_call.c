@@ -575,7 +575,21 @@ static void test_incoming_answer_and_bye(void)
         "To: %s\r\nCall-ID: %s\r\nCSeq: 1 INVITE\r\nContent-Length: 0\r\n\r\n",
         h->sip_port, peer_port(&h->peer), "ack", to, cid);
     CHECK(peer_send_to(&h->peer, ack, strlen(ack), "127.0.0.1", h->sip_port));
-    for (unsigned i = 0; i < 5; i++) h_step(h);
+    /* The ACK is a single loopback UDP datagram. A tight 5-iteration drain can
+     * run before the kernel has queued it, especially under -O2 when the loop
+     * executes in microseconds; that made this scenario deterministically miss
+     * the IMS_EV_ANSWERED transition and report CM_CONNECTING instead of
+     * CM_ACTIVE. Wait, bounded, until the state actually flips (or 400 steps
+     * = 8 s equivalent expire), matching the established-incoming scenario. */
+    bool became_active = false;
+    for (unsigned i = 0; i < 400 && !became_active; i++) {
+        h_step(h);
+        became_active = (cm_state_of(h->cm, id) == CM_ACTIVE);
+        /* h_step drains the SIP socket non-blocking; yield to the kernel so
+         * the loopback ACK datagram is actually queued before we retry. */
+        if (!became_active) usleep(1000);
+    }
+    CHECK(became_active);
     CHECK(cm_state_of(h->cm, id) == CM_ACTIVE);
     CHECK(h->ring_on == 0);
 
@@ -612,6 +626,89 @@ static void test_incoming_answer_and_bye(void)
             if (!strncmp((char *)x.data, "SIP/2.0 200", 11)) got200bye = true;
     }
     CHECK(got200bye);
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 0);
+    const struct cm_call_info *le = cm_last_ended(h->cm);
+    CHECK(le && le->direction == CM_DIR_INCOMING);
+    h_teardown(h); free(h);
+}
+
+/* Remote CANCEL before the owner answers: the offered call must be released
+ * (IMS_EV_INCOMING_CANCELLED), the ring must stop, and no stale offered leg
+ * may remain. Regresses the "incoming call could not be answered" family. */
+static void test_incoming_cancel_before_answer(void)
+{
+    struct harness *hp = calloc(1, sizeof *hp); CHECK(hp != NULL); if (!hp) return;
+    struct harness *h = hp;
+    h_setup(h, false);
+    test_reset();
+    char roffer[512];
+    int ro = snprintf(roffer, sizeof roffer,
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio %u RTP/AVP 98\r\na=rtpmap:98 AMR/8000/1\r\na=fmtp:98 octet-align=1;mode-set=0,7\r\n"
+        "a=ptime:20\r\na=sendrecv\r\n", peer_rtp_port(&h->peer));
+    char inv[4096];
+    build_incoming_invite(inv, sizeof inv, h->sip_port, peer_port(&h->peer),
+                          peer_rtp_port(&h->peer), "peer-cancel-1", "Carol",
+                          "sip:+31633333333@ims.test", roffer, (size_t)ro);
+    CHECK(peer_send_to(&h->peer, inv, strlen(inv), "127.0.0.1", h->sip_port));
+    struct cm_call_info info[CM_MAX_CALLS];
+    for (unsigned i = 0; i < 400 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
+        h_drain_sip(h);
+        h_step(h);
+    }
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    if (cm_list(h->cm, info, CM_MAX_CALLS) != 1) { h_teardown(h); free(h); return; }
+    CHECK(info[0].direction == CM_DIR_INCOMING && info[0].state == CM_INCOMING);
+    CHECK(h->ring_on == 1);
+    struct peer_msg x; while (h_next_sip(h, &x)) {}
+    /* CANCEL the INVITE transaction before any 2xx. */
+    char cancel[1024];
+    snprintf(cancel, sizeof cancel,
+        "CANCEL sip:204080000000001@127.0.0.1:%u SIP/2.0\r\n"
+        "Via: SIP/2.0/UDP 127.0.0.1:%u;branch=z9hG4bKpeercancel\r\n"
+        "Max-Forwards: 70\r\nFrom: %s\r\nTo: %s\r\nCall-ID: peer-cancel-1\r\n"
+        "CSeq: 1 CANCEL\r\nContent-Length: 0\r\n\r\n",
+        h->sip_port, peer_port(&h->peer), "", "");
+    CHECK(peer_send_to(&h->peer, cancel, strlen(cancel), "127.0.0.1", h->sip_port));
+    for (unsigned i = 0; i < 200; i++) h_step(h);
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 0);
+    CHECK(h->ring_on == 0);
+    h_teardown(h); free(h);
+}
+
+/* Local hangup after the owner answered but before the carrier ACK arrived:
+ * the dialog is in CM_CONNECTING, not ACTIVE. Hangup must send BYE (not a
+ * spurious 486/CANCEL) and the call must be released. */
+static void test_incoming_local_hangup_connecting(void)
+{
+    struct harness *hp = calloc(1, sizeof *hp); CHECK(hp != NULL); if (!hp) return;
+    struct harness *h = hp;
+    h_setup(h, false);
+    test_reset();
+    char offer[1024];
+    int on = snprintf(offer, sizeof offer,
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio %u RTP/AVP 98\r\na=rtpmap:98 AMR/8000/1\r\na=fmtp:98 octet-align=1;mode-set=0,2,4,7\r\n"
+        "a=ptime:20\r\na=sendrecv\r\n", peer_rtp_port(&h->peer));
+    char inv[4096];
+    build_incoming_invite(inv, sizeof inv, h->sip_port, peer_port(&h->peer),
+                          peer_rtp_port(&h->peer), "peer-hangup-conn-1", "Dave",
+                          "sip:+31644444444@ims.test", offer, (size_t)on);
+    CHECK(peer_send_to(&h->peer, inv, strlen(inv), "127.0.0.1", h->sip_port));
+    struct cm_call_info info[CM_MAX_CALLS];
+    for (unsigned i = 0; i < 400 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
+        h_drain_sip(h);
+        h_step(h);
+    }
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    if (cm_list(h->cm, info, CM_MAX_CALLS) != 1) { h_teardown(h); free(h); return; }
+    CHECK(info[0].state == CM_INCOMING);
+    unsigned id = info[0].id;
+    CHECK(cm_answer(h->cm, id));
+    CHECK(cm_state_of(h->cm, id) == CM_CONNECTING);
+    /* No ACK is sent: the call sits in CM_CONNECTING. Hangup must BYE. */
+    CHECK(cm_hangup(h->cm, id));
+    for (unsigned i = 0; i < 200; i++) h_step(h);
     CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 0);
     const struct cm_call_info *le = cm_last_ended(h->cm);
     CHECK(le && le->direction == CM_DIR_INCOMING);
@@ -1043,6 +1140,8 @@ int main(int argc, char **argv)
         { "outgoing",  test_outgoing_established },
         { "multi",     test_multi_call_incoming },
         { "answer",    test_incoming_answer_and_bye },
+        { "cancel-in",  test_incoming_cancel_before_answer },
+        { "hangup-conn", test_incoming_local_hangup_connecting },
         { "established", test_incoming_established },
         { "reject",    test_incoming_reject },
         { "busy",      test_outgoing_busy },

@@ -4607,8 +4607,14 @@ static int method_get_capabilities(sd_bus_message *m, void *u, sd_bus_error *e)
                        (g.ims.phase == IMS_WAIT_BACKEND ? "backend-missing" :
                         g.ims.phase == IMS_FAILED ? "failed" :
                         (g.ims_pdn_up ? "attempting" : "unsupported"));
+    /* Native IMS voice (call control + full-duplex media) is authoritative
+     * only when the voice stack is armed AND the SIP transport is actually
+     * registered. GetVoiceStatus already reports this via its 'volte' key; keep
+     * GetCapabilities consistent instead of hard-coding 'false'. */
+    const char *voice = (g.volte_ready && ims_sip_tr_registered(&g.sip_tr)) ? "available" : "unavailable";
+    const char *volte = voice;
     const char *keys[] = {"lte_data","sms","voice","ims","volte"};
-    const char *vals[] = {lte, g.sms.store.db ? (ims_service_registered(&g.ims) ? "ready" : "cs-only") : "unavailable", "call-control-only", ims, ims_service_registered(&g.ims) ? "false" : "false"};
+    const char *vals[] = {lte, g.sms.store.db ? (ims_service_registered(&g.ims) ? "ready" : "cs-only") : "unavailable", voice, ims, volte};
     for (unsigned i = 0; i < 5; i++) {
         sd_bus_message_append(reply, "{ss}", keys[i], vals[i]);
     }

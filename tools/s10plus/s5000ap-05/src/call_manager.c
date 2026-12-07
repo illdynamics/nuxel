@@ -167,11 +167,17 @@ static struct cm_call *alloc_call(struct cm *m)
             E->calls[i].id = ++E->next_id;
             if (!E->calls[i].id) E->calls[i].id = ++E->next_id;
             /* Default the call to the handset EARPIECE receiver (the normal
-             * phone path).  audio_call.c opens with the same earpiece default
-             * and applies it to the mixer; the call manager must agree, or the
-             * route churns earpiece->speaker on every call activation.  The
-             * owner can still switch to Speaker with SetAudioRoute. */
-            E->calls[i].route = RTP_ROUTE_EARPIECE;
+             * phone path), unless NUXEL_CALL_DEFAULT_ROUTE=speaker/loudspeaker
+             * requests the speakerphone-first policy.  audio_call.c applies the
+             * SAME env-driven default_route() to the mixer; the call manager
+             * must agree, or the route churns on every call activation.  The
+             * owner can still switch with SetAudioRoute. */
+            {
+                const char *dr = getenv("NUXEL_CALL_DEFAULT_ROUTE");
+                E->calls[i].route =
+                    (dr && (!strcmp(dr, "speaker") || !strcmp(dr, "loudspeaker")))
+                    ? RTP_ROUTE_SPEAKER : RTP_ROUTE_EARPIECE;
+            }
             E->calls[i].media_fd = -1;
             return &E->calls[i];
         }
