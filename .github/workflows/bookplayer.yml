@@ -62,7 +62,7 @@ jobs:
           grep -q "VERSION   := $ver" Makefile
           grep -q "^Version:        $ver" packaging/rpm/nuxel-bookplayer.spec
           grep -q "version=\"$ver\"" org.nuxel.BookPlayer.metainfo.xml
-          grep -q "nuxel-bookplayer-$ver.tar.gz" ../.github/workflows/bookplayer.yml
+          grep -q "nuxel-bookplayer-$ver.tar.gz" ../../.github/workflows/bookplayer.yml
       - name: Compile translations
         working-directory: apps/nuxel-book-player
         run: sh po/build-mo.sh
