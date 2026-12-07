@@ -152,3 +152,12 @@ Timestamp: 2026-12-07 (CET)
 - ACTION 11-14: 5s lock, icons, drawer stall, degradation.
 - ACTION 15-17: regressions + endurance + reboot matrix.
 - ACTION 18-20: diagnostics, packaging, version bump v0.9.41-beta, PR#104, release.
+
+## VERIFIED STATE (2026-12-07 ~03:30 CET)
+- Env verified in WebProcess: WEBKIT_DMABUF_RENDERER_DISABLE_GBM=1,
+  WEBKIT_WEBGL_DISABLE_GBM=1, MESA_KBASE_NODE=/dev/mali0, GSK_RENDERER=gl, GDK_BACKEND=wayland.
+- Profile state HONEST: default gpu-rendered-shm-presented (measured). dmabuf-presented
+  and fully-accelerated profiles remain available=false (real GTK->compositor DMA-BUF
+  presentation not yet independently evidenced; WebKit internal export IS proven).
+- Remaining ACTION 04 boundary: prove GTK/Wayland client submits DMA-BUF (not SHM) to
+  compositor. Requires runtime surface-submission evidence, not FD presence alone.
