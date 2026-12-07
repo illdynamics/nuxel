@@ -23,6 +23,15 @@ from ..sleeptimer import PRESETS_MINUTES  # noqa: E402
 NS = 1_000_000_000
 
 
+def _remove_cover(window, book, preview):
+    window.repo.update_book_fields(book.id, cover_file=book.cover_embedded_cache)
+    window.reload_library()
+    window.player_pane.refresh_all()
+    if book.cover_embedded_cache:
+        preview.set_cover(window.app.artwork.thumbnail(book.cover_embedded_cache, 440))
+    toast(window, "Custom cover removed")
+
+
 def _require_book(window, book=None):
     book = book or window.controller.book
     if not book:
@@ -177,8 +186,6 @@ def change_cover(window, book=None):
     preview = W.Cover(size=220, css=("nbp-cover", "nbp-cover-large"))
     box.append(preview)
     choose = Gtk.Button(label="Choose image…")
-    choose_file = Gtk.Button(label="Choose file…")
-    search = Gtk.Button(label="Search online…")
     remove = Gtk.Button(label="Remove custom cover")
     paste = Gtk.Button(label="Paste from clipboard")
     reset = Gtk.Button(label="Use embedded/local cover")
@@ -186,8 +193,6 @@ def change_cover(window, book=None):
     for b in (choose, remove, reset):
         actions.append(b)
     box.append(actions)
-    for b in (choose_file,):
-        b.set_visible(False)
     box.append(paste)
     pick = Gtk.FileFilter()
     pick.set_name("Images")
@@ -253,7 +258,7 @@ def change_cover(window, book=None):
             toast(window, f"Paste failed: {exc}")
 
     choose.connect("clicked", lambda *a: pick_image())
-    remove.connect("clicked", lambda *a: reset_cover())
+    remove.connect("clicked", lambda *a: _remove_cover(window, book, preview))
     reset.connect("clicked", lambda *a: reset_cover())
     paste.connect("clicked", lambda *a: paste_cover())
     win = window_dialog(window, "Change cover", box, 420, 560)

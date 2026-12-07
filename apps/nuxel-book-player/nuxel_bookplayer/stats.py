@@ -44,10 +44,10 @@ def totals(daily_rows, now_ns):
         day = row["day"]
         value = int(row["elapsed_ns"] or 0)
         out["total"] += value
-        from datetime import date
+        from datetime import date, datetime
         try:
             y, m, d = (int(x) for x in day.split("-"))
-            ts = int(date(y, m, d).timestamp() * NS)
+            ts = int(datetime(y, m, d).timestamp() * NS)
         except (ValueError, TypeError):
             continue
         if ts >= day_start:

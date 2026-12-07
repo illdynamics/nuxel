@@ -98,6 +98,7 @@ class PlayerPane(Gtk.Box):
         self.cover_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
         self.cover_picture.add_css_class("nbp-cover-large")
         self.cover_stage.set_child(self.cover_picture)
+        self._cover_stage_child = self.cover_picture
         self.play_overlay = Gtk.Button()
         self.play_overlay.set_icon_name("media-playback-start-symbolic")
         self.play_overlay.add_css_class("osd")

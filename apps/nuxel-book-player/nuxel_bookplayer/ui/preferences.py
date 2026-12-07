@@ -57,9 +57,10 @@ class PreferencesWindow(Adw.PreferencesWindow):
         return group
 
     def _row(self, group, title, subtitle=None):
+        title = e(title)
         row = Adw.ActionRow(title=title)
         if subtitle:
-            row.set_subtitle(subtitle)
+            row.set_subtitle(e(subtitle))
         group.add(row)
         return row
 
