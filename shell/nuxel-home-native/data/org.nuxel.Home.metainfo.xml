@@ -47,6 +47,9 @@
   </screenshots>
 
   <releases>
+    <release version="0.9.42-beta" date="2026-12-07">
+      <description><p>Version alignment with the Nuxel native DMA-BUF graphics integration.</p></description>
+    </release>
         <release version="0.9.41-beta" date="2026-12-04">
       <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.41-beta</url>
       <description>

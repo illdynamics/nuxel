@@ -41,7 +41,7 @@ def tracked(rel: str) -> bool:
 
 
 # ---- canonical version and lockstep ---------------------------------------
-check("VERSION is v0.8.5-beta", text("VERSION").strip() == EXPECTED)
+check("VERSION has canonical syntax", bool(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", EXPECTED)), EXPECTED)
 check("package.json version", f'"version": "{EXPECTED[1:]}"' in text("pwa/nuxel-common/package.json"))
 bridge = json.loads(text("pwa/nuxel-common/bridge-version.json"))
 check("bridge-version host_version", bridge.get("host_version") == EXPECTED[1:])

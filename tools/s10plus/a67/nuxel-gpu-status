@@ -298,83 +298,101 @@ def phoc_status(deep):
     return doc
 
 
+def process_start_us(pid, expected_name):
+    """Read Linux starttime and exact argv[0]; no substring process matching."""
+    if type(pid) is not int or pid <= 0:
+        return None
+    try:
+        cmd = read("/proc/%d/cmdline" % pid, 8192).split("\0", 1)[0]
+        if os.path.basename(cmd) != expected_name or proc_comm(pid) != expected_name:
+            return None
+        # comm may contain spaces or parentheses; fields after its final ')'
+        # start at field 3, so starttime (field 22) is index 19.
+        stat = read("/proc/%d/stat" % pid, 4096)
+        ticks = int(stat.rsplit(")", 1)[1].split()[19])
+        hz = os.sysconf("SC_CLK_TCK")
+        return ticks * 1000000 // hz
+    except (OSError, ValueError, IndexError, ZeroDivisionError):
+        return None
+
+
 def surface_evidence_status(home_comm="nuxel-pwa-host"):
-    """Compositor-owned surface DMA-BUF evidence, generation-bound.
+    """Current Home content evidence only; never certify an unrelated client.
 
-    Reads the Phoc-written /run/nuxel-surface-evidence.json and returns the
-    counters for the production Home surface only.  A result is qualified
-    only when the evidence boot_id matches this boot and the recorded
-    compositor_pid matches a currently running phoc process.  Stale or
-    cross-boot evidence never qualifies a new process.
+    This is runtime path detection, not a sustained acceptance test. Require
+    explicit DMA-BUF counters rather than generic draw/present counts. Existing
+    schema 1 lacks producer/client starttime fields; reject PIDs born after
+    the sample using /proc starttime in the boottime clock domain.
     """
+    def unavailable(reason):
+        return {"available": False, "qualified": False, "reason": reason}
+
     try:
-        with open(SURFACE_EVIDENCE, "r", encoding="utf-8", errors="replace") as f:
-            raw = f.read(1 << 20)
-        doc = json.loads(raw)
+        with open(SURFACE_EVIDENCE, "r", encoding="utf-8") as f:
+            doc = json.loads(f.read(1 << 20))
     except (OSError, ValueError):
-        return {"available": False, "reason": "no surface evidence"}
-
-    boot = doc.get("boot_id")
-    comp_pid = doc.get("compositor_pid")
-    current_boot = ""
-    try:
-        with open("/proc/sys/kernel/random/boot_id") as f:
-            current_boot = f.read().strip()
-    except OSError:
-        pass
-    # The evidence must belong to this boot and a live phoc process.
-    ps = pids_matching(r"(^|/| )phoc( |$)")
-    alive = bool(ps) and (comp_pid in ps)
-    if not boot or current_boot and boot != current_boot:
-        return {"available": False, "reason": "stale boot evidence"}
-    if not alive:
-        return {"available": False, "reason": "stale compositor evidence"}
-
+        return unavailable("no valid surface evidence")
+    if not isinstance(doc, dict) or doc.get("schema") != 1:
+        return unavailable("unsupported surface evidence schema")
+    current_boot = read("/proc/sys/kernel/random/boot_id", 128).strip()
+    if not current_boot or doc.get("boot_id") != current_boot:
+        return unavailable("stale or unreadable boot evidence")
     mon = doc.get("monotonic_us")
-    surfaces = doc.get("surfaces") or []
-    # Identify the production Home surface by a running host PID that also
-    # appears in the evidence, and prefer the surface with real DMA-BUF work.
-    host_pids = set(pids_matching(r"(^|/| )" + re.escape(home_comm) + r"( |$)"))
-    candidates = [s for s in surfaces if s.get("pid") in host_pids]
+    if type(mon) is not int or mon <= 0:
+        return unavailable("invalid monotonic timestamp")
+    age = time.monotonic_ns() // 1000 - mon
+    if not 0 <= age < 4000000:
+        return unavailable("stale or future surface evidence")
+    # /proc starttime uses CLOCK_BOOTTIME, while GLib uses MONOTONIC.
+    # This conversion is a conservative age check in normal running state;
+    # exact recorded start ticks are a future schema improvement.
+    try:
+        sample_boot_us = time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 1000 - age
+    except (AttributeError, OSError):
+        return unavailable("boottime clock unavailable")
+    comp_pid = doc.get("compositor_pid")
+    comp_start = process_start_us(comp_pid, "phoc")
+    if comp_start is None or comp_start > sample_boot_us:
+        return unavailable("stale or unidentified compositor")
+    surfaces = doc.get("surfaces")
+    if not isinstance(surfaces, list) or type(doc.get("overflow")) is not int or doc["overflow"] != 0:
+        return unavailable("incomplete or overflowed surface inventory")
+    counter_names = ("dmabuf_commits", "shm_commits", "unknown_commits",
+                     "imported_commits", "import_failures", "dmabuf_draws",
+                     "dmabuf_completed", "draws", "completed", "discarded")
+    candidates = []
+    for surface in surfaces:
+        if not isinstance(surface, dict):
+            return unavailable("invalid surface record")
+        pid = surface.get("pid")
+        host_start = process_start_us(pid, home_comm)
+        if host_start is None or host_start > sample_boot_us:
+            continue
+        if any(type(surface.get(key)) is not int or surface[key] < 0
+               for key in counter_names + ("surface_id", "generation")):
+            return unavailable("missing or invalid Home surface counters")
+        candidates.append(surface)
     if not candidates:
-        # Fall back to any surface that actually presented DMA-BUF content, so
-        # the diagnostic never fabricates a Home-surface claim from an unrelated
-        # compositor output.
-        candidates = [s for s in surfaces if s.get("dmabuf_commits", 0) > 0]
-    if not candidates:
-        return {"available": True, "qualified": False, "reason": "no Home surface evidence"}
-
-    # Prefer the surface with the most imported DMA-BUF commits (the live Home).
-    best = max(candidates, key=lambda s: s.get("imported_commits", 0))
-
-    dmabuf = int(best.get("dmabuf_commits", 0))
-    shm = int(best.get("shm_commits", 0))
-    unknown = int(best.get("unknown_commits", 0))
-    imports = int(best.get("imported_commits", 0))
-    imp_fail = int(best.get("import_failures", 0))
-    dma_draws = int(best.get("dmabuf_draws", best.get("draws", 0)))
-    dma_completed = int(best.get("dmabuf_completed", best.get("completed", 0)))
-    # A real DMA-BUF Home surface: real DMA-BUF commits, all successfully
-    # imported, drawn and presented; no SHM or unknown fallback.
-    qualified = (
-        dmabuf > 0 and shm == 0 and unknown == 0 and
-        imports > 0 and imp_fail == 0 and
-        dma_draws > 0 and dma_completed > 0
-    )
+        return {"available": True, "qualified": False,
+                "reason": "no current identified Home surface"}
+    # Ignore empty/unmapped/cursor-only surfaces when selecting the main
+    # dynamic content candidate; exact role binding remains a live test gate.
+    best = max(candidates, key=lambda x: x["imported_commits"])
+    dmabuf, imports = best["dmabuf_commits"], best["imported_commits"]
+    qualified = (dmabuf > 0 and imports == dmabuf
+                 and best["shm_commits"] == best["unknown_commits"] == 0
+                 and best["import_failures"] == 0
+                 and 0 < best["dmabuf_completed"] <= best["dmabuf_draws"] <= best["draws"]
+                 and best["dmabuf_completed"] <= best["completed"] <= best["draws"])
     return {
-        "available": True,
-        "qualified": qualified,
-        "boot_id": boot,
-        "compositor_pid": comp_pid,
-        "monotonic_us": mon,
-        "surface": best,
-        "dmabuf_commits": dmabuf,
-        "shm_commits": shm,
-        "unknown_commits": unknown,
-        "imported_commits": imports,
-        "import_failures": imp_fail,
-        "dmabuf_draws": dma_draws,
-        "dmabuf_completed": dma_completed,
+        "available": True, "qualified": qualified,
+        "reason": "current identified Home DMA-BUF surface" if qualified
+                  else "Home DMA-BUF qualification incomplete",
+        "boot_id": current_boot, "compositor_pid": comp_pid,
+        "monotonic_us": mon, "age_us": age, "surface": best,
+        "cpu_readbacks": doc.get("cpu_readbacks"),
+        "buffer_releases": doc.get("buffer_releases"),
+        **{key: best[key] for key in counter_names},
     }
 
 
@@ -761,7 +779,10 @@ def capabilities(doc):
         "PASS" if wk.get("transport") == "shm" and wk.get("gpu_rendering") else
         ("FALLBACK" if wk.get("transport") == "shm" else "NOT TESTED"))
     # A leftover proof file is not evidence for the current process generation.
-    if wk.get("transport") == "dmabuf-candidate":
+    se = doc.get("surface_evidence") or {}
+    if se.get("available") and se.get("qualified"):
+        caps["webkit_dmabuf_presentation"] = "PASS (identified Home surface)"
+    elif wk.get("transport") == "dmabuf-candidate":
         caps["webkit_dmabuf_presentation"] = "PARTIAL (fds observed; compositor evidence pending)"
     else:
         caps["webkit_dmabuf_presentation"] = "NOT VERIFIED"
@@ -792,7 +813,14 @@ def runtime_graphics_level(doc):
         return 2
     se = doc.get("surface_evidence") or {}
     # Generation-bound: evidence must be present, current, and qualified.
-    if se.get("available") and se.get("qualified"):
+    fb = doc.get("final_output") or {}
+    ph = doc.get("phoc") or {}
+    # Do not combine a client sample and output from different compositors.
+    if (se.get("available") and se.get("qualified")
+            and fb.get("frames_ok") and fb.get("zero_cpu_copy")
+            and se.get("compositor_pid") == ph.get("pid")
+            and se.get("compositor_pid") == (fb.get("telemetry") or {}).get("pid")
+            and type(se.get("compositor_pid")) is int):
         return 4
     return 3
 
@@ -827,7 +855,8 @@ def collect(deep):
         "renderer": (doc["egl"].get("probe") or {}).get("renderer"),
         "gl_version": (doc["egl"].get("probe") or {}).get("gl_version"),
         "egl_version": (doc["egl"].get("probe") or {}).get("egl_version"),
-        "webkit_transport": doc["webkit"].get("transport"),
+        "webkit_transport": ("dmabuf-presented" if doc["surface_evidence"].get("qualified")
+                             else doc["webkit"].get("transport")),
         "final_panel_presenter": doc["final_output"].get("backend", "unknown"),
         "zero_copy_scanout": doc["final_output"].get("direct_compositor_output", False),
         "zero_cpu_copy_presentation": doc["final_output"].get("zero_cpu_copy", False),

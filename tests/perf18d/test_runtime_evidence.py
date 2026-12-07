@@ -91,3 +91,68 @@ def test_panel_scanout_cannot_certify_level_four():
     assert status.runtime_graphics_level(doc) == 2
     doc['capabilities']['phoc_mali_rendering'] = 'FAIL'
     assert status.runtime_graphics_level(doc) == 1
+
+
+def _surface_snapshot(tmp_path, monkeypatch, **overrides):
+    import json
+    home = dict(pid=51, surface_id=41, generation=1, dmabuf_commits=180,
+                shm_commits=0, unknown_commits=0, imported_commits=180,
+                import_failures=0, dmabuf_draws=190, dmabuf_completed=189,
+                draws=190, completed=189, discarded=1)
+    doc = dict(schema=1, boot_id="boot-a", compositor_pid=42,
+               monotonic_us=10000000, overflow=0, surfaces=[home])
+    doc.update(overrides)
+    path = tmp_path / "surface.json"
+    path.write_text(json.dumps(doc))
+    monkeypatch.setattr(status, "SURFACE_EVIDENCE", str(path))
+    monkeypatch.setattr(status, "read", lambda *args: "boot-a")
+    monkeypatch.setattr(status.time, "monotonic_ns", lambda: 11000000000)
+    monkeypatch.setattr(status.time, "clock_gettime_ns", lambda _: 11000000000)
+    monkeypatch.setattr(status, "process_start_us",
+                        lambda pid, name: 1000000 if (pid, name) in
+                        ((42, "phoc"), (51, "nuxel-pwa-host")) else None)
+    return doc, home, path
+
+
+def test_identified_home_requires_fresh_specific_counters(tmp_path, monkeypatch):
+    import json
+    doc, home, path = _surface_snapshot(tmp_path, monkeypatch)
+    assert status.surface_evidence_status()["qualified"]
+    for field, value in (("boot_id", "other"), ("monotonic_us", 6000000),
+                         ("monotonic_us", 12000000), ("overflow", 1)):
+        altered = dict(doc, **{field: value})
+        path.write_text(json.dumps(altered))
+        assert not status.surface_evidence_status()["qualified"]
+    for field, value in (("pid", 999), ("shm_commits", 1),
+                         ("imported_commits", 179), ("dmabuf_completed", 0),
+                         ("dmabuf_draws", True)):
+        altered = dict(doc, surfaces=[dict(home, **{field: value})])
+        path.write_text(json.dumps(altered))
+        assert not status.surface_evidence_status()["qualified"]
+    missing = dict(home)
+    del missing["dmabuf_completed"]
+    path.write_text(json.dumps(dict(doc, surfaces=[missing])))
+    assert not status.surface_evidence_status()["qualified"]
+
+
+def test_new_process_after_sample_is_not_old_surface(tmp_path, monkeypatch):
+    _surface_snapshot(tmp_path, monkeypatch)
+    monkeypatch.setattr(status, "process_start_us",
+                        lambda pid, name: 10500000 if pid == 51 else 1000000)
+    assert not status.surface_evidence_status()["qualified"]
+
+
+def test_level_four_requires_same_compositor_and_healthy_output():
+    doc = dict(capabilities={"phoc_mali_rendering": "PASS"},
+               phoc={"pid": 42},
+               surface_evidence={"available": True, "qualified": True,
+                                 "compositor_pid": 42},
+               final_output={"direct_compositor_output": True,
+                             "zero_cpu_copy": True, "frames_ok": True,
+                             "telemetry": {"pid": 42}})
+    assert status.runtime_graphics_level(doc) == 4
+    doc["final_output"]["telemetry"]["pid"] = 43
+    assert status.runtime_graphics_level(doc) == 3
+    doc["final_output"]["telemetry"]["pid"] = 42
+    doc["final_output"]["frames_ok"] = False
+    assert status.runtime_graphics_level(doc) == 3
