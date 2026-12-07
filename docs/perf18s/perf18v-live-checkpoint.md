@@ -264,3 +264,13 @@ Battery34.8 then33.8C charging; SoC40-48C before compile. User asked full missio
 - 2 more warm reboots + 2 owner-approved cold boots; 100 lock/wake transitions
   (pattern/PIN); 1h endurance; Stremio Parks&Rec 1080p playback (owner auth).
 - PR #104 merge + release workflow (owner final review of merge/release).
+
+## MILESTONE: THREE WARM REBOOTS VERIFIED (2026-12-07 ~05:15 CET)
+- Warm reboot #2: boot ca30d3b8; Level 4, fully-accelerated, 519 DMA-BUF/0 SHM.
+- Warm reboot #3: boot 45e9d37a; Level 4, fully-accelerated, 470 DMA-BUF/0 SHM,
+  Mali-G76 Panfrost, phoc BuildID 5437184f, VERSION v0.9.42-beta.
+- All three warm reboots preserve the complete qualified graphics generation with
+  FRESH (not stale) generation-bound surface evidence on every boot. Essential
+  services active each time (nuxel-wayland, bridge, modem, wpa, sshd).
+- USB gadget network re-enumeration takes ~5-7min per reboot on this kernel;
+  documented as expected device behavior, not a boot regression.
