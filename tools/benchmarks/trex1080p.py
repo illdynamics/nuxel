@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Run the pinned upstream T-Rex workload; report only reviewed measurements."""
 import argparse
-import csv
 import hashlib
 import json
 import math
@@ -11,14 +10,12 @@ import platform
 import re
 import statistics
 import subprocess
-import sys
 import time
-import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 DESCRIPTOR = ROOT / "benchmarks/trex1080p/gl_trex_off.json"
 PIN = "89aa956f43836798d1eaaab8ec32d3dc8b02eead"
-BUILD_NAMES = re.compile(r"^(ninja(-build)?|g?make|cmake|cc1(plus)?|clang(\\+\\+)?(-[0-9]+)?|gcc|g\\+\\+|rustc|ld(\\.lld)?|lto1)$")
+BUILD_NAMES = re.compile(r"^(ninja(-build)?|g?make|cmake|cc1(plus)?|clang(\+\+)?(-[0-9]+)?|gcc(-[0-9]+)?|g\+\+(-[0-9]+)?|rustc|ld(\.lld)?|lto1)$")
 REFERENCES = [
     ("Galaxy S10+ SM-G975F", 99.025, "exact model, median"),
     ("Galaxy S10+ SM-G975F", 106.684, "exact model, mean"),

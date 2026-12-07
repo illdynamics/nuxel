@@ -17,6 +17,11 @@ src="$root/gfxbench"
 if [[ ! -e "$src" ]]; then
     git init "$src"
     git -C "$src" remote add origin https://github.com/Kishonti-Opensource/gfxbench.git
+fi
+# Recover a fetch that was interrupted before the first checkout, without
+# touching an existing checkout or deleting any files.
+if ! git -C "$src" rev-parse --verify HEAD >/dev/null 2>&1; then
+    [[ "$(git -C "$src" remote get-url origin)" = https://github.com/Kishonti-Opensource/gfxbench.git ]] || exit 1
     git -C "$src" fetch --depth=1 origin "$pin"
     git -C "$src" checkout --detach "$pin"
 fi
@@ -27,7 +32,7 @@ echo "Pinned source: $src"
 if [[ "$mode" = --fetch-only ]]; then exit 0; fi
 # Do not compete with any existing compiler/build process. Conservative guard,
 # not a system-wide lock; operator must also reserve an idle measurement window.
-if ps -eo comm= | grep -Ex 'ninja|ninja-build|make|gmake|cmake|cc1|cc1plus|clang\+\+|clang|gcc|g\+\+|rustc|ld|ld.lld|lto1' >/dev/null; then
+if ps -eo comm= | grep -Ex 'ninja|ninja-build|make|gmake|cmake|cc1|cc1plus|clang(\+\+)?(-[0-9]+)?|gcc(-[0-9]+)?|g\+\+(-[0-9]+)?|rustc|ld|ld\.lld|lto1' >/dev/null; then
     echo "Existing build detected; not starting benchmark compilation" >&2; exit 75
 fi
 cd "$src"
