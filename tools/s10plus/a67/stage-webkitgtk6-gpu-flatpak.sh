@@ -41,7 +41,10 @@ for a in "${ASSETS[@]}"; do
     f="$STAGE_SRC/$a"
     [[ -f "$f" ]] || { echo "missing staged asset: $a" >&2; exit 1; }
     sz=$(stat -c%s "$f")
-    (( sz > 100000 )) || { echo "staged asset too small: $a ($sz)" >&2; exit 1; }
+    # The injected bundle is a thin loader (~70 KB); the helper processes and
+    # the main libraries are the only large assets. Require at least 10 KB for
+    # any asset but keep the per-type sanity through the ELF header check below.
+    (( sz > 10000 )) || { echo "staged asset too small: $a ($sz)" >&2; exit 1; }
     # AArch64 ELF sanity
     head -c20 "$f" | grep -qa $'\x7fELF\x02\x01' || { echo "not ELF: $a" >&2; exit 1; }
 done

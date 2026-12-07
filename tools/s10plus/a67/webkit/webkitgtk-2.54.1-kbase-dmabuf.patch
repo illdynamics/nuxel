@@ -56,9 +56,9 @@
 -        return nullptr;
 -    }
 -
-+    Vector<int> fdsOut(planeCount, -1);
-+    Vector<int> stridesOut(planeCount, 0);
-+    Vector<int> offsetsOut(planeCount, 0);
++    Vector<int> fdsOut(FillWith { }, planeCount, -1);
++    Vector<int> stridesOut(FillWith { }, planeCount, 0);
++    Vector<int> offsetsOut(FillWith { }, planeCount, 0);
 +    bool exported = eglExportDMABUFImageMESA(display.eglDisplay(), image, fdsOut.mutableSpan().data(), stridesOut.mutableSpan().data(), offsetsOut.mutableSpan().data());
      display.destroyEGLImage(image);
  

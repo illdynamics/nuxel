@@ -113,3 +113,18 @@ DOM bindings needs 3-5G RAM per unit). Added a 6 GiB /swapfile (reversible;
 compiles now spill to swap instead of being SIGKILLed. Build resumed at -j2,
 currently through WebCore UnifiedSource-page-*.cpp with ~500 MiB swap in use.
 No compile errors; only memory-capacity interrupts, all mitigated.
+
+## Build fix #3: flite dependency
+
+The native 2.54.1 GTK4 build defaulted USE_FLITE=ON (matching the host Fedora
+build), which links libflite + its full pulseaudio/dbus/sndfile dependency tree.
+The GNOME Platform 50 runtime does not ship flite, so the patched
+libwebkitgtk-6.0.so.4.19.4 failed to load in the Stremio sandbox
+("libflite.so.1: cannot open shared object file"). Reconfigured with
+-DUSE_FLITE=OFF -DENABLE_SPEECH_SYNTHESIS=OFF (Stremio needs no TTS) and
+rebuilding; this invalidates the feature header so a broad relink occurs.
+
+Also: first real compile error found and fixed in the patch port —
+WTF::Vector<int>(size, value) is not a valid constructor in 2.54.1; the
+FillWith { } tag form is required (Forward.h:83). Patch updated to
+Vector<int> fdsOut(FillWith { }, planeCount, -1); and re-hashed.
