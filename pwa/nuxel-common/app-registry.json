@@ -958,6 +958,27 @@
       "install_source": "/usr/bin/nuxel-amp",
       "package": "nuxel-amp",
       "icon_origin": "gtk"
+    },
+    {
+      "id": "org.nuxel.BookPlayer",
+      "name": "Nuxel Book Player",
+      "icon": "📚",
+      "iconAsset": "/assets/app-icons/nuxel-bookplayer-applogo.png?v=appicons01",
+      "color": "#00DFF7",
+      "category": "media",
+      "type": "native",
+      "url": "org.nuxel.BookPlayer://",
+      "native_binary": "/usr/bin/nuxel-bookplayer",
+      "desktop_entry": "org.nuxel.BookPlayer.desktop",
+      "description": "Native offline audiobook player with per-book resume",
+      "capabilities": ["audio:playback"],
+      "bridge_version": "1",
+      "docked": false,
+      "status": "installed",
+      "runtime_state": "Native GTK4; MPRIS2 org.mpris.MediaPlayer2.NuxelBookPlayer",
+      "install_source": "/usr/bin/nuxel-bookplayer",
+      "package": "nuxel-bookplayer",
+      "icon_origin": "gtk"
     }
   ],
   "tree_apps": [

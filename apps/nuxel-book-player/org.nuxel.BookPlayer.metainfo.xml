@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.nuxel.BookPlayer</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Nuxel Book Player</name>
+  <summary>Native, privacy-friendly audiobook player</summary>
+  <developer id="org.nuxel">
+    <name>Nuxel</name>
+  </developer>
+  <description>
+    <p>
+      Nuxel Book Player is a native GTK4 audiobook player for Linux smartphones and
+      desktops. It works with folder-based libraries (one directory per audiobook),
+      remembers exact listening positions per book, and integrates with the Linux
+      media controls (MPRIS2) and the system audio stack.
+    </p>
+    <p>Features:</p>
+    <ul>
+      <li>Folder library with natural chapter ordering and disc/chapter folders</li>
+      <li>Resume at the exact file and timestamp, with smart rewind after pauses</li>
+      <li>Playback speed 0.5x–3x with pitch preservation</li>
+      <li>Equalizer, volume boost with a peak limiter, mono/balance</li>
+      <li>Sleep timer with fade-out, bookmarks, characters, notes and history</li>
+      <li>Listening statistics, queue and favorites, backup and restore</li>
+      <li>MPRIS2 media controls, background playback and hardware keys</li>
+      <li>Offline by default: no telemetry, no account, no cloud requirement</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">org.nuxel.BookPlayer.desktop</launchable>
+  <provides>
+    <binary>nuxel-bookplayer</binary>
+    <mediatype>audio/mpeg</mediatype>
+    <mediatype>audio/mp4</mediatype>
+    <mediatype>audio/ogg</mediatype>
+    <mediatype>audio/opus</mediatype>
+    <mediatype>audio/flac</mediatype>
+    <mediatype>audio/x-wav</mediatype>
+  </provides>
+  <url type="homepage">https://github.com/illdynamics/nuxel</url>
+  <url type="bugtracker">https://github.com/illdynamics/nuxel/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-07">
+      <description><p>Initial production release: folder library, reliable per-book
+      resume, smart rewind, speed with pitch preservation, audio enhancement,
+      sleep timer, bookmarks, history, characters, notes, statistics, queue,
+      MPRIS2, backup/restore and Opus conversion.</p></description>
+    </release>
+  </releases>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <recommends>
+    <control>touch</control>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </recommends>
+</component>

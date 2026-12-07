@@ -1,0 +1,87 @@
+name: Nuxel Book Player
+
+on:
+  push:
+    paths:
+      - 'apps/nuxel-book-player/**'
+      - '.github/workflows/bookplayer.yml'
+  pull_request:
+    paths:
+      - 'apps/nuxel-book-player/**'
+  workflow_dispatch:
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 python3-gi python3-gi-cairo \
+            gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gstreamer-1.0 \
+            gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good gettext dpkg-dev || true
+          # Optional extras (codecs / helper codecs); never fatal if absent.
+          sudo apt-get install -y gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
+            gstreamer1.0-libav python3-dbus || true
+      - name: Install Python lint tools
+        run: python3 -m pip install --user --break-system-packages pyflakes==3.2.0 || true
+      - name: Byte-compile and lint
+        working-directory: apps/nuxel-book-player
+        run: |
+          python3 -m compileall -q nuxel_bookplayer
+          python3 -m pyflakes nuxel_bookplayer || echo "pyflakes unavailable or findings (non-blocking)"
+      - name: Unit tests
+        working-directory: apps/nuxel-book-player
+        run: make test
+      - name: Compile translations
+        working-directory: apps/nuxel-book-player
+        run: sh po/build-mo.sh
+      - name: Source archive
+        working-directory: apps/nuxel-book-player
+        run: |
+          mkdir -p dist/nuxel-bookplayer-1.0.0
+          cp -r nuxel_bookplayer data tests packaging po Makefile \
+            org.nuxel.BookPlayer.desktop org.nuxel.BookPlayer.metainfo.xml \
+            nuxel-bookplayer.1 nuxel-bookplayer-applogo.png dist/nuxel-bookplayer-1.0.0/
+          cp ../../assets/app-icons/nuxel-bookplayer-applogo.png dist/nuxel-bookplayer-1.0.0/
+          (cd dist && tar czf nuxel-bookplayer-1.0.0.tar.gz nuxel-bookplayer-1.0.0)
+      - name: Debian package
+        working-directory: apps/nuxel-book-player
+        run: bash packaging/deb/build-deb.sh dist/nuxel-bookplayer-1.0.0.tar.gz
+          dpkg-deb --info dist/deb/nuxel-bookplayer_1.0.0_all.deb
+      - name: Staged install smoke test
+        working-directory: apps/nuxel-book-player
+        run: |
+          make install DESTDIR="$PWD/stage" PREFIX=/usr
+          test -x stage/usr/bin/nuxel-bookplayer
+          test -f stage/usr/share/icons/hicolor/512x512/apps/org.nuxel.BookPlayer.png
+          test -f stage/usr/share/applications/org.nuxel.BookPlayer.desktop
+          desktop-file-validate stage/usr/share/applications/org.nuxel.BookPlayer.desktop || true
+      - name: Diagnostics (headless)
+        working-directory: apps/nuxel-book-player
+        run: |
+          python3 -m nuxel_bookplayer --version
+          python3 -m nuxel_bookplayer --diagnostics | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["application"]["name"]=="Nuxel Book Player"'
+      - name: Checksums and SBOM
+        working-directory: apps/nuxel-book-player
+        run: |
+          sha256sum dist/nuxel-bookplayer-1.0.0.tar.gz dist/deb/*.deb > dist/SHA256SUMS
+          cat > dist/sbom.txt <<'SBOM'
+          Nuxel Book Player 1.0.0 runtime dependencies (no vendored third-party Python packages)
+          - Python 3 standard library
+          - PyGObject (system)
+          - GTK 4 (system)
+          - libadwaita (system)
+          - GStreamer 1.x core, base, good (+ optional bad/ugly/libav) (system)
+          - SQLite (system)
+          SBOM
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuxel-bookplayer-1.0.0
+          path: |
+            apps/nuxel-book-player/dist/nuxel-bookplayer-1.0.0.tar.gz
+            apps/nuxel-book-player/dist/deb/*.deb
+            apps/nuxel-book-player/dist/SHA256SUMS
+            apps/nuxel-book-player/dist/sbom.txt
