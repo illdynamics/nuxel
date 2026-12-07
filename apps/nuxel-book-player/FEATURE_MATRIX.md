@@ -54,8 +54,8 @@ USB SSH (10.100.10.1:2022). Date: 2026-12-07.
 
 | Feature | Status | Notes |
 |---|---|---|
-| Lockscreen media controls (Nuxel) | NOT TESTED | requires interactive unlock/screen-off on the phone |
-| Hardware media keys | NOT TESTED | key path owned by `nuxel-button-manager`; MPRIS is the contract |
+| Lockscreen media integration (Nuxel icons/media-idle-guard) | PARTIAL | `nuxel-media-idle-guard` logged “display timeout inhibited for org.mpris.MediaPlayer2.NuxelBookPlayer”; interactive lockscreen widgets NOT TESTED |
+| Hardware media keys | NOT TESTED | key path owned by `nuxel-button-manager`, which was cycling independently during testing (see note below); MPRIS is the contract |
 | Bluetooth audio route | BLOCKED (current device state) | `bluetooth.service` inactive; no headset available |
 | USB-C / 3.5 mm headphone switch | NOT TESTED | needs physical plugging |
 | Telephone call interruption | NOT TESTED | watcher implemented; live call required |
@@ -79,3 +79,16 @@ USB SSH (10.100.10.1:2022). Date: 2026-12-07.
 - **Conversion** is lossy and labelled as such; originals are never touched.
 - **Online metadata** uses the same user-initiated flow with providers gated by
   settings; no automatic calls.
+
+## Device observations during testing (non-blocking, pre-existing)
+
+- `nuxel-button-manager.service` repeatedly exited (status 0) and hit its
+  start-limit during the test window (observed from 11:17, before the Book
+  Player package reinstall at 11:22; it had also cycled at 11:17:37 while only a
+  test player was running). After `systemctl reset-failed` it starts and stays
+  active. Nuxel Book Player does not modify that unit; the cycling is recorded
+  here so it is not attributed to this application. Hardware media keys remain
+  NOT TESTED.
+- The compositor's screencopy path delivered no frames during testing
+  (`zwlr_screencopy` failures, 0×0 `ext_image_copy_capture` sessions), so UI
+  verification was structural/live rather than screenshot-based.
