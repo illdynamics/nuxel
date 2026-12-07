@@ -92,3 +92,20 @@ Timestamp: 2026-12-07 (CET)
 4. Deploy coherent generation; verify linux-dmabuf != None; activate profile.
 5. Qualify DMA-BUF transport, Stremio, endurance, 100-cycle, reboot persistence.
 6. Version v0.9.41-beta; commit/push; PR #104; main merge; release.
+
+## Session resume (2026-12-07 ~01:15 CET) — post M1-offload abort
+- Reverted to build-on-phone directive. Phone WebKit build is the critical path.
+- Fresh durable watcher started against current ninja PID 5533 (started 01:06:33).
+  Old marker (PID 5641, "RESULT=completed" at [46/685]) was STALE and cleared.
+  Current progress [30/640] at 01:15, 2x clang++ @100%, BIG 80C, battery 74% charging.
+- KEY GAP CONFIRMED: deployed /usr/bin/phoc (ebf06fa7, Dec 6 21:52) only refs
+  wlr_nuxel_decon_authorize, NOT wlr_linux_dmabuf_v1_create_with_formats. Its build
+  receipt shows the OLD 4-patch stack WITHOUT the new phoc-server.c-kbase-dmabuf.diff.
+  => Phoc MUST be rebuilt with the 5th patch (kbase v3 format-only dmabuf global +
+  check_kbase_dmabuf renderer import validation) to advertise zwp_linux_dmabuf_v1.
+- wlroots libwlroots-0.19.so (work/perf18s/wlroots-canonical, 88a86985) already
+  exports wlr_linux_dmabuf_v1_create_with_formats + full nuxel-decon backend, so the
+  5-patch wlroots stack is built; verify final hash/provenance before deploy.
+- Sequence after WebKit: stage WebKit -> confirm wlroots final -> rebuild Phoc(5th
+  patch) -> deploy coherent gen -> profile activation -> qualify -> endurance ->
+  version v0.9.41-beta -> PR#104 -> main -> release.
