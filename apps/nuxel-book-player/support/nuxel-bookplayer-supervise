@@ -7,46 +7,52 @@
 # transparent to the launcher: the bridge exec()s this script and sees exactly
 # one process.
 #
-# The lock lives on the session bus: the owner is the primary GApplication
-# name, so a second supervisor can never run next to a live player.  No
-# system directory needs to be writable by the session user.
-set -u
-
-APP_ID="${NUXEL_BOOKPLAYER_APP_ID:-org.nuxel.BookPlayer}"
+# Single-instance guard: a lock file plus flock, so a second launch (Home tap
+# while the old process is shutting down, etc.) exits at once instead of
+# starting a competing chain.  A shared PID namespace is deliberate: PTY
+# applications (bubblewrap, Flatpak) and PipeWire clients rely on the host /dev
+# and /proc view, and the runtime directory is root-owned.
+LOCK="${NUXEL_BOOKPLAYER_SUPERVISE_LOCK:-/run/nuxel/bookplayer-supervise.lock}"
 AUDIO_MODE_FILE="${NUXEL_BOOKPLAYER_AUDIO_MODE:-/run/nuxel/bookplayer-audio-mode}"
-STATE_DIR="${NUXEL_BOOKPLAYER_STATE_DIR:-${HOME:-/home/nuxel}/.local/state/nuxel-bookplayer}"
+STATE_DIR="${NUXEL_BOOKPLAYER_STATE_DIR:-/home/nuxel/.local/state/nuxel-bookplayer}"
+STATE_FILE="$STATE_DIR/supervise.json"
 export NUXEL_BOOKPLAYER_AUDIO_MODE="$AUDIO_MODE_FILE"
-
-if [ $# -gt 0 ]; then
-  set -- "$@"
-fi
-case " $* " in
-  *" --version "*|*" --help "*|*" --diagnostics "*)
-    exec nuxel-bookplayer "$@" ;;
-esac
-
-bus="/run/user/1000/bus"
-[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && bus="${DBUS_SESSION_BUS_ADDRESS#unix:path=}"
-
 if [ "${1:-}" != "--supervised" ]; then
-  # Wait (bounded) while a live player still owns the name: that is the old
-  # process finishing its checkpoint during a restart.
-  i=0
-  while [ "$i" -lt 40 ]; do
-    if command -v busctl >/dev/null 2>&1; then
-      if busctl --address="unix:path=$bus" --user status "$APP_ID" >/dev/null 2>&1; then
-        i=$((i + 1)); sleep 0.5; continue
-      fi
-    fi
-    break
-  done
+  if [ "$(id -u)" != 0 ] && command -v sudo >/dev/null 2>&1; then
+    # Root owns the lock; the player itself still runs as the session user.
+    exec sudo -n "$0" --supervised "$@"
+  fi
   exec "$0" --supervised "$@"
 fi
 shift
 
+case " $* " in
+  *" --version "*|*" --help "*|*" --diagnostics "*|*" --play-pipeline-test "*)
+    exec nuxel-bookplayer "$@" ;;
+esac
+
+# Inside the private namespace (root): take the lock, then run the player as the
+# real session user.  A second chain exits immediately.
+if command -v flock >/dev/null 2>&1 && : >>"$LOCK" 2>/dev/null; then
+  if eval "exec 9>>\"$LOCK\"" 2>/dev/null; then
+    flock -n 9 || { echo "nuxel-bookplayer-supervise: already running" >&2; exit 0; }
+    export NUXEL_BOOKPLAYER_LOCK_HELD=1
+  fi
+fi
+
 mkdir -p "$STATE_DIR" 2>/dev/null || true
 last_start=0
 fast=0
+
+# One-time audio setup: on boots where the Nuxel audio session never published
+# its Pulse socket, apps get "Connection refused" and there is no sound.  The
+# helper only (re)publishes that socket (same design as the session script) and
+# is a no-op once it exists.
+AUDIO_SETUP="/usr/libexec/nuxel/nuxel-bookplayer-audio-setup"
+PULSE_SOCK="/run/nuxel-wayland/pulse/native"
+if [ ! -S "$PULSE_SOCK" ] && [ -x "$AUDIO_SETUP" ]; then
+  command -v sudo >/dev/null 2>&1 && sudo -n "$AUDIO_SETUP" >/dev/null 2>&1 || true
+fi
 
 while :; do
   now=$(date +%s)
@@ -64,10 +70,32 @@ while :; do
   fi
   last_start=$now
   if [ -r "$AUDIO_MODE_FILE" ]; then mode="data-sink"; fast=1; else mode="dsp"; fi
-  printf '{"last_start": %s, "mode": "%s"}\n' "$now" "$mode" >"$STATE_FILE.tmp" 2>/dev/null \
-    && mv -f "$STATE_FILE.tmp" "$STATE_FILE" 2>/dev/null || true
-  nuxel-bookplayer "$@"
-  rc=$?
+  if [ -n "${STATE_FILE:-}" ]; then
+    printf '{"last_start": %s, "mode": "%s"}\n' "$now" "$mode" >"$STATE_FILE.tmp" 2>/dev/null \
+      && mv -f "$STATE_FILE.tmp" "$STATE_FILE" 2>/dev/null || true
+  fi
+  if [ "$(id -u)" = 0 ] && id nuxel >/dev/null 2>&1; then
+    # Run as the session user exactly like the bridge does.
+    env HOME=/home/nuxel XDG_RUNTIME_DIR=/run/user/1000 \
+      DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+      WAYLAND_DISPLAY=wayland-0 XDG_SESSION_TYPE=wayland GDK_BACKEND=wayland \
+      GSETTINGS_BACKEND=dconf LD_LIBRARY_PATH= LIBGL_ALWAYS_SOFTWARE=1 \
+      GSK_RENDERER=cairo PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native \
+      PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland \
+      su -s /bin/sh nuxel -c 'exec nuxel-bookplayer "$@"' sh "$@"
+    rc=$?
+  else
+    nuxel-bookplayer "$@"
+    rc=$?
+  fi
+  # A clean --version/--help/diagnostics exit is not a crash.
+  case " $* " in
+    *" --diagnostics "*) exit 0 ;;
+  esac
+  if [ "$rc" = 127 ]; then
+    echo "nuxel-bookplayer-supervise: player binary missing" >&2
+    exit 127
+  fi
   echo "nuxel-bookplayer-supervise: exit $rc; restarting" >&2
   # Give the old process time to release the name and flush its checkpoint.
   sleep 2

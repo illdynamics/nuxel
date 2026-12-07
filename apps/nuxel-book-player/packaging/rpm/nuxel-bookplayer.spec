@@ -23,6 +23,9 @@ Recommends:     gstreamer1-libav
 Recommends:     pulseaudio-utils
 Requires:       glib2
 Requires:       sqlite-libs
+# The supervisor re-publishes the audio session's Pulse socket when it is absent.
+Requires:       sudo
+Requires:       acl
 
 %description
 Nuxel Book Player is a native GTK4 audiobook player for Linux smartphones and
@@ -56,6 +59,7 @@ update-desktop-database -q %{_datadir}/applications 2>/dev/null || :
 %{_datadir}/nuxel-bookplayer
 %{_bindir}/nuxel-bookplayer
 %{_libexecdir}/nuxel/nuxel-bookplayer-supervise
+%{_libexecdir}/nuxel/nuxel-bookplayer-audio-setup
 %{_datadir}/applications/org.nuxel.BookPlayer.desktop
 %{_datadir}/metainfo/org.nuxel.BookPlayer.metainfo.xml
 %{_mandir}/man1/nuxel-bookplayer.1.gz

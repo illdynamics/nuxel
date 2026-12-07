@@ -16,6 +16,8 @@ All public methods are safe to call from the GTK main thread.  The bus watch and
 state transitions are marshalled to callbacks; callers decide how to deliver
 them to the UI.
 """
+import os
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -103,20 +105,36 @@ class PlaybackEngine:
         from gi.repository import Gst, GLib
         self.Gst = Gst
         self.GLib = GLib
-        # Initialize (or re-initialize a reused singleton) BEFORE creating any
-        # element: playbin3/bus behave unpredictably on a pre-init singleton,
-        # which left the UI "Playing" while no stream reached the server.
-        Gst.init(None)
+        # Initialize before creating any element; re-initialisation of a live
+        # singleton (diagnostic runs inside the app) confuses playbin3.
+        if not Gst.is_initialized():
+            Gst.init(None)
         self.callbacks = callbacks or EngineCallbacks()
-        self.settings = settings or AudioSettings()
+        settings = settings or AudioSettings()
+        # An unreachable Pulse server (no /run/nuxel-wayland/pulse/native) makes
+        # pulsesink hang threads; the native PipeWire sink does not need it.
+        if settings.output_device is None:
+            ps = os.environ.get("PULSE_SERVER", "/run/nuxel-wayland/pulse/native")
+            path = ps[5:] if ps.startswith("unix:") else None
+            if path and not os.path.exists(path):
+                settings.output_device = "pipewire:"
+        self.settings = settings
         self.state = IDLE
         self.detail = ""
         self.player = self._make_player()
         self._dsp_attached = False
         self._register_pipe_debug_watch()
+        # Handle bus messages on a dedicated thread.  Doing it from the GTK
+        # main loop (signal-watch or idle-poll) makes GStreamer send events to
+        # the PipeWire sink from that thread; on this image the sink then
+        # blocks on its own thread-loop lock and freezes the UI.  The worker
+        # only touches engine state and dispatches UI callbacks through
+        # GLib.idle_add.
         self.bus = self.player.get_bus()
-        self.bus.add_signal_watch()
-        self._watch_id = self.bus.connect("message", self._on_message)
+        self._bus_stop = threading.Event()
+        self._bus_thread = threading.Thread(target=self._bus_worker,
+                                            name="nbp-engine-bus", daemon=True)
+        self._bus_thread.start()
         self.uri = None
         self.duration_ns = 0
         self.position_ns = 0
@@ -162,7 +180,6 @@ class PlaybackEngine:
     def _mark_deferred_switch(self, on):
         """Tell the next process (crash/restart) which mode to start in."""
         try:
-            import os
             path = os.environ.get("NUXEL_BOOKPLAYER_AUDIO_MODE",
                                   "/run/nuxel/bookplayer-audio-mode")
             if on:
@@ -178,7 +195,6 @@ class PlaybackEngine:
 
     @staticmethod
     def _deferred_switch_requested():
-        import os
         try:
             with open(os.environ.get("NUXEL_BOOKPLAYER_AUDIO_MODE",
                                      "/run/nuxel/bookplayer-audio-mode")) as fh:
@@ -218,7 +234,6 @@ class PlaybackEngine:
         try:
             import sys
             print("PIPE_SINK_DEBUG_RESTART", file=sys.stderr, flush=True)
-            import os
             import signal
             pid = os.getpid()
             os.kill(pid, signal.SIGTERM)
@@ -356,7 +371,7 @@ class PlaybackEngine:
             **{"volume-transition": True})
         self._filters["volume"] = chain[-1]
         # ----- sink ----------------------------------------------------
-        sink = self._make_sink(s.output_device)
+        sink = self._make_sink(self._effective_device())
         bin_.add(sink)
         if not chain[-1].link(sink):
             raise RuntimeError("cannot link DSP chain to sink")
@@ -397,8 +412,36 @@ class PlaybackEngine:
         port.set_active(True)
         bin_.add_pad(port)
 
+    def _effective_device(self):
+        """Sink device for this load.
+
+        An unreachable Pulse server (no /run/nuxel-wayland/pulse/native, seen
+        on this image) makes pulsesink hang its threads; the native PipeWire
+        socket is independent of it, so it is used in that case.
+        """
+        device = self.settings.output_device
+        if device:
+            return device
+        ps = os.environ.get("PULSE_SERVER", "/run/nuxel-wayland/pulse/native")
+        path = ps[5:] if ps.startswith("unix:") else None
+        if path and not os.path.exists(path):
+            return "pipewire:"
+        return None
+
     def _make_sink(self, device):
         Gst = self.Gst
+        if device and device.startswith("pipewire:"):
+            # Synchronisation is not functional in this GStreamer PipeWire
+            # sink build on the S10+: with a live clock no buffer is ever
+            # rendered (preroll never ends, every event is blocked).  Audio
+            # data still flows without it and PipeWire/WirePlumber honour the
+            # sink's target latency.
+            sink = Gst.ElementFactory.make("pipewiresink")
+            if sink is not None:
+                pass
+            if sink is not None:
+                self._sink_factory = "pipewiresink"
+                return sink
         if device and device.startswith("alsa:"):
             try:
                 sink = Gst.ElementFactory.make("alsasink")
@@ -413,13 +456,24 @@ class PlaybackEngine:
                 return sink
             except Exception:
                 pass
-        # Nuxel's audio session is PipeWire with a PulseAudio socket.  Prefer
-        # the native PipeWire sink when the plugin is present, then Pulse.
-        for factory in ("pipewiresink", "pulsesink", "autoaudiosink"):
-            sink = Gst.ElementFactory.make(factory)
-            if sink is not None:
-                self._sink_factory = factory
-                return sink
+        # Nuxel's audio session is PipeWire.  Use the native PipeWire sink: on
+        # this image the GStreamer PulseAudio client talks through a Pulse
+        # compatibility server whose clock/socket is unreliable (streams
+        # freeze or render nothing), and without a usable Pulse server the
+        # Pulse client blocks threads.  The native sink carries the same data
+        # to the same PipeWire graph.
+        import sys
+        sink = Gst.ElementFactory.make("pipewiresink")
+        if sink is not None:
+            # Synchronisation left at the sink default: a live clock keeps
+            # the render loop honest (sync-off made render loops spin).
+            self._sink_factory = "pipewiresink"
+            return sink
+        print("PIPE_SINK_UNAVAILABLE falling back to pulsesink", file=sys.stderr)
+        sink = Gst.ElementFactory.make("pulsesink")
+        if sink is not None:
+            self._sink_factory = "pulsesink"
+            return sink
         raise RuntimeError("no audio output element available")
 
     # --------------------------------------------------------------- controls
@@ -648,6 +702,7 @@ class PlaybackEngine:
 
     # ------------------------------------------------------------ bus events
     def _tick(self):
+        # State may change on the bus worker thread; read it once per tick.
         if self.state in _PLAYING_STATES or self.state == PAUSED:
             if self.state == LOADING:
                 return True
@@ -666,6 +721,19 @@ class PlaybackEngine:
                 self._set_state(PLAYING if getattr(self, "_want_playing", False) else PAUSED)
         return True
 
+    def _bus_worker(self):
+        while not self._bus_stop.is_set():
+            try:
+                message = self.bus.timed_pop(20 * self.Gst.MSECOND)
+            except Exception:
+                continue
+            if message is None:
+                continue
+            try:
+                self._on_message(self.bus, message)
+            except Exception:
+                pass
+
     def _on_message(self, bus, message):
         Gst = self.Gst
         t = message.type
@@ -674,7 +742,7 @@ class PlaybackEngine:
                 self._eos_seen = True
                 self._set_state(FINISHED)
                 if self.callbacks.on_eos:
-                    self.callbacks.on_eos()
+                    self._emit_ui(self.callbacks.on_eos)
         elif t == Gst.MessageType.ERROR:
             err, debug = message.parse_error()
             self._handle_error(str(err), str(debug))
@@ -704,7 +772,7 @@ class PlaybackEngine:
                 pos = self.query_position()
                 self._set_state(PLAYING if getattr(self, "_want_playing", False) else PAUSED)
                 if self.callbacks.on_seek_done and pos is not None:
-                    self.callbacks.on_seek_done(pos)
+                    self._emit_ui(self.callbacks.on_seek_done, pos)
         elif t == Gst.MessageType.TAG:
             tags = message.parse_tag()
             self._emit_tags(tags)
@@ -749,7 +817,7 @@ class PlaybackEngine:
             except Exception:
                 continue
         if data and self.callbacks.on_tag:
-            self.callbacks.on_tag(data)
+            self._emit_ui(self.callbacks.on_tag, data)
 
     def _emit_toc(self, toc):
         entries = []
@@ -766,7 +834,7 @@ class PlaybackEngine:
             entries.append({"title": title, "start_ns": int(e.get_start() or 0),
                             "duration_ns": int(e.get_duration() or 0)})
         if entries and self.callbacks.on_toc:
-            self.callbacks.on_toc(entries)
+            self._emit_ui(self.callbacks.on_toc, entries)
 
     def _handle_error(self, message, debug):
         low = (message + debug).casefold()
@@ -792,13 +860,20 @@ class PlaybackEngine:
         if self.callbacks.on_error:
             self.callbacks.on_error(message, actionable)
 
+    def _emit_ui(self, fn, *args):
+        """Run a UI callback on the GTK main loop (bus worker thread safe)."""
+        try:
+            self.GLib.idle_add(lambda: (fn(*args), False)[1])
+        except Exception:
+            pass
+
     def _set_state(self, state, detail=""):
         if state == self.state and detail == self.detail:
             return
         self.state = state
         self.detail = detail
         if self.callbacks.on_state_change:
-            self.callbacks.on_state_change(state, detail)
+            self._emit_ui(self.callbacks.on_state_change, state, detail)
 
     def shutdown(self):
         try:
@@ -807,8 +882,7 @@ class PlaybackEngine:
         except Exception:
             pass
         try:
-            self.bus.disconnect(self._watch_id)
-            self.bus.remove_signal_watch()
+            self._bus_stop.set()
         except Exception:
             pass
         try:

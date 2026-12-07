@@ -65,6 +65,9 @@ def parse_arguments(argv):
     p.add_argument("--help", action="store_true")
     p.add_argument("--version", action="store_true")
     p.add_argument("--diagnostics", action="store_true")
+    p.add_argument("--play-pipeline-test", metavar="FILE",
+                   help="decode FILE for a few seconds through the playback pipeline "
+                        "and print the measured position (diagnostic)")
     p.add_argument("--open")
     p.add_argument("--import", dest="open")
     p.add_argument("--add-library", action="append")
@@ -149,6 +152,56 @@ def pending_options(opts):
     if opts.get("minimize"):
         actions.append(("minimize", None))
     return actions
+
+
+def pipeline_test(path, seconds=6.0):
+    """Play ``path`` through the real engine for ``seconds`` without a display.
+
+    Returns a JSON-ready dict with the observed state, position progress and the
+    audio sink that was used.  Used to prove real decoding/audio routing.
+    """
+    import time as _time
+    import gi
+    gi.require_version("Gst", "1.0")
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gst, GLib
+    from .engine import PlaybackEngine, AudioSettings
+    Gst.init(None)
+    states = []
+    errors = []
+    engine = PlaybackEngine(settings=AudioSettings())
+    engine.callbacks.on_state_change = lambda s, d: states.append((s, d))
+    engine.callbacks.on_error = lambda m, a: errors.append(m)
+    engine.load(path, autoplay=True)
+    ctx = GLib.MainContext.default()
+    first = last = None
+    t0 = _time.time()
+    while _time.time() - t0 < float(seconds):
+        ctx.iteration(False)
+        _time.sleep(0.05)
+        pos = engine.query_position()
+        if pos is not None:
+            if first is None:
+                first = pos
+            last = pos
+    sink = getattr(engine, "dsp_sink", None)
+    result = {
+        "file": path,
+        "state": engine.state,
+        "detail": engine.detail,
+        "sink": type(sink).__name__ if sink is not None else None,
+        "sink_factory": getattr(engine, "_sink_factory", None),
+        "first_position_ns": first,
+        "last_position_ns": last,
+        "advanced_ns": (last - first) if (first is not None and last is not None) else 0,
+        "errors": errors[-3:],
+        "states": [s for s, _ in states][-5:],
+    }
+    try:
+        engine.shutdown()
+    except Exception:
+        pass
+    return result
 
 
 def _run(cmd):
@@ -245,6 +298,9 @@ def main(argv=None):
         return 0
     if ns.diagnostics:
         print(diagnostics_text())
+        return 0
+    if ns.play_pipeline_test:
+        print(json.dumps(pipeline_test(ns.play_pipeline_test), indent=2))
         return 0
     try:
         __import__("gi")

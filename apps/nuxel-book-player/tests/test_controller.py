@@ -217,6 +217,26 @@ class InterruptionTest(ControllerBase):
         self.assertEqual(self.engine.state, eng.INTERRUPTED)
 
 
+class PositionPlausibilityTest(ControllerBase):
+    def test_wild_clock_jump_is_ignored(self):
+        self.playing()
+        self.c.position_in_file = 10_000_000_000
+        self.c._engine_position(396_000_000_000, 9_958_000_000_000)
+        self.assertEqual(self.c.position_in_file, 10_000_000_000)
+
+    def test_backwards_jump_is_ignored(self):
+        self.playing()
+        self.c.position_in_file = 60_000_000_000
+        self.c._engine_position(-5_000_000_000, 9_958_000_000_000)
+        self.assertEqual(self.c.position_in_file, 60_000_000_000)
+
+    def test_normal_progress_is_accepted(self):
+        self.playing()
+        self.c.position_in_file = 10_000_000_000
+        self.c._engine_position(12_500_000_000, 9_958_000_000_000)
+        self.assertEqual(self.c.position_in_file, 12_500_000_000)
+
+
 class CommandTargetingTest(ControllerBase):
     def test_seek_relative_back_is_clamped(self):
         self.playing()

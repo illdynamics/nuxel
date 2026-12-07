@@ -395,8 +395,27 @@ class PlaybackController:
             self.save_checkpoint("periodic")
 
     # ------------------------------------------------------------- callbacks
+    _MAX_TRUSTED_STEP_NS = 3 * NS
+
+    def _plausible_step(self, pos, dur):
+        """Reject position jumps a normal clock cannot produce.
+
+        The PipeWire sink build on the S10+ reports a transient clock that can
+        jump backwards or by minutes.  A single position update must stay
+        within a few seconds of the last one; larger jumps are ignored (a real
+        user seek goes through seek_book/seek_relative, which set the position
+        explicitly).
+        """
+        pos = int(pos)
+        step = pos - int(self.position_in_file)
+        if abs(step) > self._MAX_TRUSTED_STEP_NS:
+            return False
+        return True
+
     def _engine_position(self, pos, dur):
         if self.book is None or self.engine.state == eng_mod.SEEKING:
+            return
+        if not self._plausible_step(pos, dur):
             return
         self.position_in_file = int(pos)
         if self._pending_resume_ns:

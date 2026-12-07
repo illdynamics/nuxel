@@ -153,6 +153,20 @@ class BookPlayerApplication(Adw.Application):
     def _on_remap_command_line(self, app, command_line):
         return self._handle_command_line(command_line)
 
+    def _run_detached(self, fn, *args):
+        """Run a long operation in its own process (never on the app's loop)."""
+        import multiprocessing
+        import sys
+        try:
+            ctx = multiprocessing.get_context("fork")
+            proc = ctx.Process(target=fn, args=args, daemon=False,
+                               name="nbp-pipeline-test")
+            proc.start()
+            return proc
+        except Exception as exc:
+            print(f"DETACHED_FAILED {exc!r}", file=sys.stderr, flush=True)
+            return None
+
     def _handle_command_line(self, command_line):
         """Handle a (forwarded) command line identically in both instances.
 
@@ -173,6 +187,11 @@ class BookPlayerApplication(Adw.Application):
         if opts.get("diagnostics"):
             from .cli import diagnostics_text
             command_line.print_literal("%s\n", diagnostics_text())
+            return 0
+        if opts.get("play_pipeline_test"):
+            from .cli import pipeline_test
+            self._run_detached(pipeline_test, opts["play_pipeline_test"])
+            command_line.print_literal("pipeline test started in a separate process\n")
             return 0
         self._cli_revision += 1
         self._pending_args = opts
@@ -212,6 +231,10 @@ class BookPlayerApplication(Adw.Application):
         if opts.get("diagnostics"):
             from .cli import diagnostics_text
             print(diagnostics_text(), flush=True)
+            return 0
+        if opts.get("play_pipeline_test"):
+            from .cli import pipeline_test
+            self._run_detached(pipeline_test, opts["play_pipeline_test"])
             return 0
         self._cli_revision += 1
         revision = self._cli_revision

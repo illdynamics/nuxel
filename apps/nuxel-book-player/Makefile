@@ -75,6 +75,7 @@ install: check-icon
 	  install -m 644 "$$f" $(LOCALEDIR)/$$lang/LC_MESSAGES/nuxel-bookplayer.mo; done; fi
 	install -d $(LIBEXECDIR)
 	install -m 755 support/$(SUPERVISOR) $(LIBEXECDIR)/$(SUPERVISOR)
+	install -m 755 support/apply-audio-setup $(LIBEXECDIR)/nuxel-bookplayer-audio-setup
 	install -d $(BINDIR)
 	{ echo '#!/bin/sh'; \
 	  echo 'export PYTHONDONTWRITEBYTECODE=1'; \
@@ -99,6 +100,7 @@ install: check-icon
 uninstall:
 	rm -rf $(LIBDIR)
 	rm -f $(LIBEXECDIR)/$(SUPERVISOR)
+	rm -f $(LIBEXECDIR)/nuxel-bookplayer-audio-setup
 	rm -f $(BINDIR)/$(EXE)
 	rm -f $(APPDIR)/org.nuxel.BookPlayer.desktop
 	rm -f $(METAINFO)/org.nuxel.BookPlayer.metainfo.xml
