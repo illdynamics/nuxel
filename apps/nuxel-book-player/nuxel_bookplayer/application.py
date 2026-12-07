@@ -168,6 +168,15 @@ class BookPlayerApplication(Adw.Application):
         self.window.present()
 
     def _build_session(self):
+        if getattr(self, "_building_session", False):
+            return
+        self._building_session = True
+        try:
+            self._build_session_inner()
+        finally:
+            self._building_session = False
+
+    def _build_session_inner(self):
         from .ui.main_window import MainWindow
         self.engine = PlaybackEngine(settings=self._audio_settings())
         cbs = ControllerCallbacks()
@@ -275,9 +284,12 @@ class BookPlayerApplication(Adw.Application):
             return
         try:
             from .mpris import MprisService
-            self.mpris = MprisService(self.controller, on_quit=self.quit_app)
+            self.mpris = MprisService(self.controller, on_quit=self.quit_app,
+                                      bus=Gio.bus_get_sync(Gio.BusType.SESSION, None))
             self.mpris.raise_callback = self._raise
         except Exception as exc:
+            import sys
+            print("MPRIS_FAIL", repr(exc), file=sys.stderr)
             self.window.toast(f"Media integration unavailable: {exc}")
 
     def _raise(self):
