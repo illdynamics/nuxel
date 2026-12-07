@@ -1,0 +1,74 @@
+#!/bin/sh
+# Nuxel Book Player supervisor.
+#
+# Keeps the real player alive and restarts it after a crash or after the
+# engine requested a clean restart (it asks for one when the PipeWire sink
+# wedges the process; the next start then uses playbin's own sink).  It is
+# transparent to the launcher: the bridge exec()s this script and sees exactly
+# one process.
+#
+# The lock lives on the session bus: the owner is the primary GApplication
+# name, so a second supervisor can never run next to a live player.  No
+# system directory needs to be writable by the session user.
+set -u
+
+APP_ID="${NUXEL_BOOKPLAYER_APP_ID:-org.nuxel.BookPlayer}"
+AUDIO_MODE_FILE="${NUXEL_BOOKPLAYER_AUDIO_MODE:-/run/nuxel/bookplayer-audio-mode}"
+STATE_DIR="${NUXEL_BOOKPLAYER_STATE_DIR:-${HOME:-/home/nuxel}/.local/state/nuxel-bookplayer}"
+export NUXEL_BOOKPLAYER_AUDIO_MODE="$AUDIO_MODE_FILE"
+
+if [ $# -gt 0 ]; then
+  set -- "$@"
+fi
+case " $* " in
+  *" --version "*|*" --help "*|*" --diagnostics "*)
+    exec nuxel-bookplayer "$@" ;;
+esac
+
+bus="/run/user/1000/bus"
+[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && bus="${DBUS_SESSION_BUS_ADDRESS#unix:path=}"
+
+if [ "${1:-}" != "--supervised" ]; then
+  # Wait (bounded) while a live player still owns the name: that is the old
+  # process finishing its checkpoint during a restart.
+  i=0
+  while [ "$i" -lt 40 ]; do
+    if command -v busctl >/dev/null 2>&1; then
+      if busctl --address="unix:path=$bus" --user status "$APP_ID" >/dev/null 2>&1; then
+        i=$((i + 1)); sleep 0.5; continue
+      fi
+    fi
+    break
+  done
+  exec "$0" --supervised "$@"
+fi
+shift
+
+mkdir -p "$STATE_DIR" 2>/dev/null || true
+last_start=0
+fast=0
+
+while :; do
+  now=$(date +%s)
+  if [ $((now - last_start)) -lt 4 ] && [ "$last_start" -ne 0 ]; then
+    fast=$((fast + 1))
+  else
+    fast=0
+  fi
+  # Repeated fast exits: drop the DSP bin for the next start so the owner
+  # always gets audio even if a sink/plugin combination is unstable.
+  if [ "$fast" -ge 5 ]; then
+    echo "nuxel-bookplayer-supervise: crash loop, disabling DSP sink" >&2
+    printf 'data-sink\n' >"$AUDIO_MODE_FILE" 2>/dev/null || true
+    fast=0
+  fi
+  last_start=$now
+  if [ -r "$AUDIO_MODE_FILE" ]; then mode="data-sink"; fast=1; else mode="dsp"; fi
+  printf '{"last_start": %s, "mode": "%s"}\n' "$now" "$mode" >"$STATE_FILE.tmp" 2>/dev/null \
+    && mv -f "$STATE_FILE.tmp" "$STATE_FILE" 2>/dev/null || true
+  nuxel-bookplayer "$@"
+  rc=$?
+  echo "nuxel-bookplayer-supervise: exit $rc; restarting" >&2
+  # Give the old process time to release the name and flush its checkpoint.
+  sleep 2
+done
