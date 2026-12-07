@@ -57,7 +57,7 @@ Date: 2026-12-07. Branch `feature/devmgmt-hardware-inspector` (PR #102).
   `invalid_parameters`; Settings token → `unauthorized`; no token → `unauthorized`.
 - Volume keys (via the real `/run/nuxel-buttons.cmd` control FIFO, consumed by
   the running manager): set 120 % → 3× V↑ = 135 % (sink 1.35) → V↓ 130 % →
-  20× V↑ = 230 % (sink 2.30); OSD `{"text":"230%  BOOST","max":250}`;
+  20× V↑ = 230 % (sink 2.30), then V↓/V↑ 225 → 230 %; OSD `{"text":"230%  BOOST","max":250}`;
   a full clamp test from 250 % is in `missing.md` for owner hand-check.
 - Live inspector rendered on host against the device's captured payloads:
   CPU view 34 KB HTML (1950 MHz policy0, schedutil, G3D thermal), GPU view
