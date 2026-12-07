@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the Fedora RPM natively on a Fedora host (works on the S10+).
 #   packaging/rpm/build-rpm.sh <nuxel-bookplayer-1.0.0.tar.gz> [user@host]
-set -euo pipefail
+set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="${1:?usage: build-rpm.sh <tarball> [user@host]}"
 HOST="${2:-root@10.100.10.1}"

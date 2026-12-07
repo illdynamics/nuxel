@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Validate and build the Flatpak from the source archive.
 # Requires flatpak + flatpak-builder and the GNOME runtime/sdk installed.
-set -euo pipefail
+set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP="$(cd "$HERE/../.." && pwd)"
 DIST="$APP/dist/flatpak"

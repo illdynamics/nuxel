@@ -111,16 +111,16 @@ dist: check-icon
 	@echo "dist/nuxel-bookplayer-$(VERSION).tar.gz"
 
 rpm: dist
-	sh packaging/rpm/build-rpm.sh dist/nuxel-bookplayer-$(VERSION).tar.gz
+	bash packaging/rpm/build-rpm.sh dist/nuxel-bookplayer-$(VERSION).tar.gz
 
 deb: dist
-	sh packaging/deb/build-deb.sh dist/nuxel-bookplayer-$(VERSION).tar.gz
+	bash packaging/deb/build-deb.sh dist/nuxel-bookplayer-$(VERSION).tar.gz
 
 flatpak:
-	sh packaging/flatpak/build-flatpak.sh
+	bash packaging/flatpak/build-flatpak.sh
 
 nuxel-package:
-	sh packaging/nuxel/build-nuxel-package.sh
+	bash packaging/nuxel/build-nuxel-package.sh
 
 pot:
 	xgettext --from-code=UTF-8 --language=Python -k_ -kN_ -o po/nuxel-bookplayer.pot \

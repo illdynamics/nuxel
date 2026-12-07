@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build a Debian package natively (needs dpkg-deb; runs on a Debian/Ubuntu host).
 #   packaging/deb/build-deb.sh <tarball> [user@host]
-set -euo pipefail
+set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="${1:?usage: build-deb.sh <tarball> [user@host]}"
 HOST="${2:-}"

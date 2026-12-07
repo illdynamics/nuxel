@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Nuxel package: the standard RPM plus the opt-in launcher registration script
 # and a post-install hook running it in dry-run (apply is an explicit admin step).
-set -euo pipefail
+set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP="$(cd "$HERE/../.." && pwd)"
 OUT="$APP/dist/nuxel"
