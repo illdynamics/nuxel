@@ -259,3 +259,15 @@ def test_watchdog_cli_uses_saved_ssid(tmp_path, monkeypatch):
     monkeypatch.setattr(m, "ensure", lambda ssid, password, iface: (calls.append((ssid, password)) or {"success": True}))
     assert m.main(["ensure"]) == 0
     assert calls == [("custom-test", "example-test-only")]
+
+
+def test_hotspot_ownership_policy_is_packaged_and_deployed():
+    rel = "configs/networkmanager/10-nuxel-s10plus-wifi.conf"
+    policy = read(rel)
+    assert "[device-nuxel-hotspot]" in policy
+    assert "match-device=interface-name:wlan1" in policy
+    assert "managed=0" in policy
+    assert rel in read("tools/s10plus/a43/package-live.py")
+    deploy = read("scripts/nuxel-deploy-live.py")
+    assert rel in deploy
+    assert '"/etc/NetworkManager/conf.d/10-nuxel-s10plus-wifi.conf", 0o644' in deploy
