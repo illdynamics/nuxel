@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Nuxel Book Player
+GenericName=Audiobook Player
+Comment=Native offline folder-based audiobook player
+Exec=nuxel-bookplayer
+TryExec=nuxel-bookplayer
+Icon=org.nuxel.BookPlayer
+Terminal=false
+Categories=AudioVideo;Audio;Player;GTK;
+StartupNotify=true
