@@ -104,3 +104,12 @@ acceptable to finish the native build without weakening sandbox or release code.
   compiling WebCore UnifiedSource-Modules-*.cpp at -j2 (memory 4.1G used /
   3.2G avail). No compile errors; only OOM interrupts, mitigated by parallelism
   reduction. ~1068 build steps remaining (WebCore + WebKit + linking).
+
+## Build resilience fix #2: swap
+
+WebCore UnifiedSource-dom-7.cpp OOM'd even at -j2 (clang -O3 on unified
+DOM bindings needs 3-5G RAM per unit). Added a 6 GiB /swapfile (reversible;
+`swapoff /swapfile && rm /swapfile` to undo). The heavy unified-source
+compiles now spill to swap instead of being SIGKILLed. Build resumed at -j2,
+currently through WebCore UnifiedSource-page-*.cpp with ~500 MiB swap in use.
+No compile errors; only memory-capacity interrupts, all mitigated.
