@@ -34,6 +34,7 @@ The same logic is callable from the bridge through network_manager.hotspot_*.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import glob
 import json
 import os
@@ -89,24 +90,17 @@ def _default_uplink() -> str:
     out = run(["/usr/sbin/ip", "-4", "route", "show", "default"]).stdout
     for line in out.splitlines():
         parts = line.split()
-        if "dev" not in parts:
+        if "dev" not in parts or "linkdown" in parts or "dead" in parts:
             continue
         dev = parts[parts.index("dev") + 1]
-        if dev in ("lo", "wlan1", "p2p0"):
+        if not IFACE_RE.fullmatch(dev) or dev in ("lo", "wlan1", "p2p0"):
             continue
         if dev.startswith(("usb", "ncm", "rndis")):
             continue
         if os.path.exists("/sys/class/net/" + dev):
             return dev
-    # Fallback: the interface that has a real IPv4 address on the LAN and is
-    # not a gadget or the AP vif (some boots show the default route with a
-    # link-local-only device first).
-    for name in sorted(os.listdir("/sys/class/net")):
-        if name in ("lo", "wlan1", "p2p0") or name.startswith(("usb", "ncm", "rndis")):
-            continue
-        addr = run(["/usr/sbin/ip", "-4", "addr", "show", name]).stdout
-        if re.search(r"inet (?!169\.254\.)\d+\.", addr):
-            return name
+    # An address is not proof of a default route (IMS, VPN, and stale
+    # station addresses can all exist without an Internet uplink).
     return ""
 
 
@@ -806,6 +800,8 @@ def status() -> dict:
         doc["ssid"] = st.get("ssid", "")
         doc["interface"] = st.get("interface", "")
         doc["uplink"] = st.get("uplink", "")
+        doc["nat_applied"] = st.get("nat", False)
+        doc["nat_error"] = st.get("nat_error", "")
     except (OSError, ValueError):
         pass
     # Self-heal a stopped hotspot, but never call a half-up AP "on": hostapd
@@ -836,12 +832,9 @@ def start(ssid: str, password: str, interface: str | None = None) -> dict:
     if not shutil.which("dnsmasq"):
         return {"success": False, "error": "dnsmasq is not installed",
                 "error_code": "DNSMASQ_MISSING"}
-    # Wait briefly for the uplink; at boot the cellular CLAT route appears a
-    # few seconds after this unit, and failing instantly left the AP down.
-    uplink = _wait_default_uplink()
-    if not uplink:
-        return {"success": False, "error": "no IPv4 default route to share",
-                "error_code": "NO_UPLINK"}
+    # Local AP/DHCP must survive an upstream outage. The watchdog installs
+    # NAT as soon as a real default route becomes available.
+    uplink = _default_uplink()
     # Lift the WLAN rfkill soft block FIRST: the AP vif cannot be brought up
     # (and on some boots cannot even be resolved) while the radio is persisted
     # soft-blocked (the Wi-Fi quick toggle may be OFF while the hotspot is ON -
@@ -917,8 +910,10 @@ def start(ssid: str, password: str, interface: str | None = None) -> dict:
     log("started ssid=%s iface=%s uplink=%s nat=%s" % (ssid_val, ap, uplink, ok))
     # The "requested on" marker is written LAST: if anything above failed, the
     # watchdog must not see a half-started AP as something to recover.
-    with open(STATE, "w") as f:
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as f:
         json.dump(doc, f)
+    os.replace(tmp, STATE)
     out = status()
     if out.get("enabled"):
         # Persist the owner's "on" choice in two places: the durable marker
@@ -982,24 +977,34 @@ def ensure(ssid: str, password: str, interface: str | None = None) -> dict:
         # while the AP still looks "on".  Re-point only the NAT (no daemon
         # restart, no DHCP outage) when the route changed.
         current = _default_uplink()
-        if current and current != st.get("uplink"):
+        if not current:
+            # Keep the AP and leases alive. Invalidate the cached NAT result so
+            # even a return on the SAME interface triggers reconciliation.
+            if st.get("nat_applied") or st.get("uplink"):
+                log("uplink unavailable; preserving local AP and DHCP")
+                update_state(uplink="", nat=False, nat_error="no IPv4 default route")
+        elif current != st.get("uplink") or not st.get("nat_applied", False):
             ap = st.get("interface", "")
             ok, why = apply_nat(ap, current) if ap else (False, "no AP vif")
             if ok:
                 log("uplink changed %s -> %s; NAT re-pointed"
                     % (st.get("uplink") or "?", current))
-                update_state(uplink=current)
+                update_state(uplink=current, nat=True, nat_error=why)
                 out = status()
                 out["action"] = "renat"
                 return out
             log("uplink changed %s -> %s; NAT re-point failed: %s"
                 % (st.get("uplink") or "?", current, why))
+            update_state(nat=False, nat_error=why)
+            st["nat_applied"] = False
         # Re-assert power-save=off on the AP vif every watchdog tick so the radio
         # never drifts back to power-save after a screen lock / phy reset.
         ap = st.get("interface", "")
         if ap:
             _disable_powersave(ap)
-        return {"success": True, "state": "on", "action": "noop"}
+        return {"success": True, "state": "on", "action": "noop",
+                "uplink_available": bool(current),
+                "nat_applied": bool(current and st.get("nat_applied") and current == st.get("uplink"))}
     # Never invent an AP the owner did not ask for (and never undo a stop).
     if not boot_requested():
         return {"success": True, "state": "off", "action": "noop"}
@@ -1072,7 +1077,7 @@ def read_persisted_credentials() -> tuple[str, str]:
 def main(argv) -> int:
     ap = argparse.ArgumentParser(prog="nuxel-hotspot")
     ap.add_argument("verb", choices=("start", "stop", "status", "ensure"))
-    ap.add_argument("--ssid", default=DEFAULT_SSID)
+    ap.add_argument("--ssid", default="")
     # --transient makes `stop` release the AP without persisting "off" for
     # boot.  systemd's ExecStop uses it so a shutdown/reboot never disables
     # the unit that reflects the owner's last ON choice (the reported
@@ -1086,18 +1091,28 @@ def main(argv) -> int:
     if os.geteuid() != 0:
         print(json.dumps({"success": False, "error": "root required"}))
         return 1
-    if ns.verb == "start" and (not ns.password or not ns.ssid):
+    if ns.verb in ("start", "ensure") and (not ns.password or not ns.ssid):
         p_ssid, p_pass = read_persisted_credentials()
         ns.ssid = ns.ssid or p_ssid or DEFAULT_SSID
         ns.password = ns.password or p_pass or DEFAULT_PASSWORD
-    if ns.verb == "start":
-        res = start(ns.ssid, ns.password, ns.interface)
-    elif ns.verb == "stop":
-        res = stop(persist=not ns.transient)
-    elif ns.verb == "ensure":
-        res = ensure(ns.ssid, ns.password, ns.interface)
-    else:
+    if ns.verb == "status":
         res = status()
+    else:
+        # All mutating CLI entry points (bridge, systemd, watchdog) share
+        # one kernel lock. A watchdog tick never interrupts an owner action.
+        os.makedirs(RUN, mode=0o755, exist_ok=True)
+        with open(RUN + "/mutation.lock", "a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if ns.verb == "ensure" else 0))
+            except BlockingIOError:
+                res = {"success": True, "action": "busy", "state": "unknown"}
+            else:
+                if ns.verb == "start":
+                    res = start(ns.ssid, ns.password, ns.interface)
+                elif ns.verb == "stop":
+                    res = stop(persist=not ns.transient)
+                else:
+                    res = ensure(ns.ssid, ns.password, ns.interface)
     print(json.dumps(res, indent=1))
     return 0 if res.get("success", True) else 2
 
