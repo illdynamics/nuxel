@@ -159,3 +159,20 @@ def test_level_four_requires_same_compositor_and_healthy_output():
     doc["final_output"]["telemetry"]["pid"] = 42
     doc["final_output"]["frames_ok"] = False
     assert status.runtime_graphics_level(doc) == 3
+
+
+def test_cpu_readback_and_buffer_release_telemetry_are_surfaced(tmp_path, monkeypatch):
+    # The schema-2 producer emits measured counters, not null. The reader must
+    # surface them verbatim without letting their presence or absence change
+    # the DMA-BUF qualification verdict.
+    doc, home, path = _surface_snapshot(tmp_path, monkeypatch, cpu_readbacks=0,
+                                        buffer_releases=98)
+    result = status.surface_evidence_status()
+    assert result["qualified"]
+    assert result["cpu_readbacks"] == 0
+    assert result["buffer_releases"] == 98
+    # A null (uninstrumented producer) must NOT be reported as zero.
+    _surface_snapshot(tmp_path, monkeypatch)
+    result2 = status.surface_evidence_status()
+    assert result2["cpu_readbacks"] is None
+    assert result2["buffer_releases"] is None

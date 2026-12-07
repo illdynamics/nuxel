@@ -18,19 +18,21 @@
 struct nuxel_surface_evidence {
   struct wlr_surface *surface;
   struct wlr_output *output;
-  struct wl_listener commit, destroy, present, output_destroy;
+  struct wl_listener commit, destroy, present, output_destroy, release;
   pid_t pid;
   uint32_t id, output_seq;
   uint64_t generation, client_start_ticks, dmabuf, shm, unknown, imports, import_failures;
   uint64_t draws, completed, discarded;
   uint64_t dmabuf_draws, dmabuf_completed;
   bool pending, current_imported_dmabuf, pending_dmabuf;
+  struct wlr_buffer *watched_buffer;
 };
 static struct nuxel_surface_evidence nuxel_surfaces[NUXEL_EVIDENCE_SLOTS];
 static uint64_t nuxel_surface_generation, nuxel_surface_overflow;
 static char nuxel_evidence_boot[64];
 static guint nuxel_evidence_timer;
 static uint64_t nuxel_compositor_start_ticks;
+static uint64_t nuxel_cpu_readbacks, nuxel_buffer_releases;
 
 /* Linux stat field 22 is the exact process generation in clock ticks.
  * Capture once when tracking a client, not when publishing an old record.
@@ -62,6 +64,24 @@ static uint64_t nuxel_evidence_start_ticks(pid_t pid) {
   }
   g_free(stat);
   return ticks;
+}
+
+
+/* A released imported buffer means the producer may reuse it: real lifetime
+ * measurement, not an inference from descriptor existence. */
+static void nuxel_evidence_release(struct wl_listener *listener, void *data) {
+  struct nuxel_surface_evidence *e = wl_container_of(listener, e, release);
+  nuxel_buffer_releases++;
+  e->watched_buffer = NULL;
+  wl_list_remove(&e->release.link);
+  wl_list_init(&e->release.link);
+}
+
+/* Called from the renderer only when GPU pixels are downloaded to CPU memory
+ * (screencopy/export readback). Zero means the qualified path did not read. */
+void nuxel_evidence_cpu_readback(void);
+void nuxel_evidence_cpu_readback(void) {
+  nuxel_cpu_readbacks++;
 }
 
 static bool nuxel_evidence_is_home_toplevel(struct wlr_surface *surface) {
@@ -109,6 +129,13 @@ static void nuxel_evidence_commit(struct wl_listener *listener, void *data) {
     if (s->buffer && s->buffer->source == buffer && s->buffer->texture) {
       e->imports++;
       e->current_imported_dmabuf = true;
+      /* Measure this buffer's lifetime: count when the compositor releases
+       * it back to the producer. Guard against double-attachment. */
+      if (!e->watched_buffer) {
+        e->watched_buffer = buffer;
+        e->release.notify = nuxel_evidence_release;
+        wl_signal_add(&buffer->events.release, &e->release);
+      }
     } else
       e->import_failures++;
   } else if (wlr_buffer_get_shm(buffer, &shm)) e->shm++;
@@ -119,6 +146,11 @@ static void nuxel_evidence_destroy(struct wl_listener *listener, void *data) {
   nuxel_evidence_detach_output(e);
   wl_list_remove(&e->commit.link);
   wl_list_remove(&e->destroy.link);
+  if (e->watched_buffer) {
+    wl_list_remove(&e->release.link);
+    wl_list_init(&e->release.link);
+    e->watched_buffer = NULL;
+  }
   e->surface = NULL;
 }
 static gboolean nuxel_evidence_flush(gpointer data) {
@@ -147,7 +179,8 @@ static gboolean nuxel_evidence_flush(gpointer data) {
       e->dmabuf_draws, e->dmabuf_completed);
     comma = true;
   }
-  g_string_append(json, "],\"cpu_readbacks\":null,\"buffer_releases\":null}\n");
+  g_string_append_printf(json, "],\"cpu_readbacks\":%"PRIu64",\"buffer_releases\":%"PRIu64"}\n",
+    nuxel_cpu_readbacks, nuxel_buffer_releases);
   if (!g_file_set_contents("/run/nuxel-surface-evidence.json", json->str, json->len, NULL))
     g_warning("Cannot write surface evidence");
   g_string_free(json, TRUE);

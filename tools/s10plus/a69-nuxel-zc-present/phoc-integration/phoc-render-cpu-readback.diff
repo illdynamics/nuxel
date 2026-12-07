@@ -1,0 +1,20 @@
+--- a/src/render.c
++++ b/src/render.c
+@@ -132,6 +132,7 @@
+ 
+ 
+ void nuxel_evidence_draw (struct wlr_surface *surface, struct wlr_output *output);
++void nuxel_evidence_cpu_readback (void);
+ 
+ static void
+ render_texture (PhocOutput               *output,
+@@ -444,6 +445,9 @@
+     });
+   wlr_texture_destroy (texture);
+ 
++  /* A real GPU-to-CPU pixel download happened here (screencopy/export). */
++  nuxel_evidence_cpu_readback ();
++
+   wlr_buffer_drop (buffer);
+   wlr_drm_format_set_finish (&fmt_set);
+ 

@@ -56,7 +56,7 @@
         },
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/nuxel-surface-evidence.h",
-          "sha256": "34a30d4002058ca0e0ba0b376ed7fec4c51cc30767d3e2bc36e942b1967e3733"
+          "sha256": "b53b9bd3a8f8d6abc1df7343a11420b195bc366606a25d995db0356cf9e6872b"
         }
       ],
       "version": "0.54.0"
@@ -153,12 +153,12 @@
     },
     {
       "arch": "aarch64",
-      "build_id": "5437184fd01dbb4893bc5c40d136cdb642e0be26",
+      "build_id": "64ab3e59bcc3fddcfb81385491a94f76986179e6",
       "install": "/usr/sbin/phoc",
       "kind": "elf-executable",
       "mode": "0755",
       "required": true,
-      "sha256": "8981b3e3326e2ea905c4ed9613fca443c3f741ffdc3a8253cc77a43f315b1121",
+      "sha256": "74ada2124677c6d59699c26433d43500ccb189ec77ac1b56682e0d2ec5480daf",
       "source": "phoc"
     },
     {
