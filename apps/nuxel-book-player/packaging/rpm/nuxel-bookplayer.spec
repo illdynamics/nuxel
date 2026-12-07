@@ -1,5 +1,5 @@
 Name:           nuxel-bookplayer
-Version:        1.0.0
+Version:        1.0.1
 Release:        1%{?dist}
 Summary:        Native, privacy-friendly audiobook player
 License:        MIT
@@ -55,6 +55,7 @@ update-desktop-database -q %{_datadir}/applications 2>/dev/null || :
 %files
 %{_datadir}/nuxel-bookplayer
 %{_bindir}/nuxel-bookplayer
+%{_libexecdir}/nuxel/nuxel-bookplayer-supervise
 %{_datadir}/applications/org.nuxel.BookPlayer.desktop
 %{_datadir}/metainfo/org.nuxel.BookPlayer.metainfo.xml
 %{_mandir}/man1/nuxel-bookplayer.1.gz
@@ -62,5 +63,8 @@ update-desktop-database -q %{_datadir}/applications 2>/dev/null || :
 %{_datadir}/locale/*/LC_MESSAGES/nuxel-bookplayer.mo
 
 %changelog
+* Mon Dec 07 2026 Nuxel <nuxel@nuxel.dev> - 1.0.1-1
+- First-open playback, rescan safety, CLI validation and telephony interruption fixes.
+
 * Mon Dec 07 2026 Nuxel <nuxel@nuxel.dev> - 1.0.0-1
 - Initial production release.

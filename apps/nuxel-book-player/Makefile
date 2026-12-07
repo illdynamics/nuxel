@@ -1,13 +1,15 @@
 # Nuxel Book Player — build, test and install (no compilation required).
 APP_ID    := org.nuxel.BookPlayer
 EXE       := nuxel-bookplayer
-VERSION   := 1.0.0
+VERSION   := 1.0.1
 PREFIX    ?= /usr
 DESTDIR   ?=
 PYTHON    ?= python3
 DATADIR   := $(DESTDIR)$(PREFIX)/share
 LIBDIR    := $(DATADIR)/nuxel-bookplayer
 BINDIR    := $(DESTDIR)$(PREFIX)/bin
+LIBEXECDIR := $(DESTDIR)$(PREFIX)/libexec/nuxel
+SUPERVISOR := nuxel-bookplayer-supervise
 ICONDIR   := $(DATADIR)/icons/hicolor
 APPDIR    := $(DATADIR)/applications
 METAINFO  := $(DATADIR)/metainfo
@@ -71,6 +73,8 @@ install: check-icon
 	-if [ -d po ]; then for f in po/*.gmo; do [ -e "$$f" ] || continue; \
 	  lang=$$(basename "$$f" .gmo); install -d $(LOCALEDIR)/$$lang/LC_MESSAGES; \
 	  install -m 644 "$$f" $(LOCALEDIR)/$$lang/LC_MESSAGES/nuxel-bookplayer.mo; done; fi
+	install -d $(LIBEXECDIR)
+	install -m 755 support/$(SUPERVISOR) $(LIBEXECDIR)/$(SUPERVISOR)
 	install -d $(BINDIR)
 	{ echo '#!/bin/sh'; \
 	  echo 'export PYTHONDONTWRITEBYTECODE=1'; \
@@ -94,6 +98,7 @@ install: check-icon
 
 uninstall:
 	rm -rf $(LIBDIR)
+	rm -f $(LIBEXECDIR)/$(SUPERVISOR)
 	rm -f $(BINDIR)/$(EXE)
 	rm -f $(APPDIR)/org.nuxel.BookPlayer.desktop
 	rm -f $(METAINFO)/org.nuxel.BookPlayer.metainfo.xml
@@ -106,7 +111,7 @@ dist: check-icon
 	rm -rf dist && mkdir -p dist/nuxel-bookplayer-$(VERSION)
 	cp -r nuxel_bookplayer data org.nuxel.BookPlayer.desktop \
 	  org.nuxel.BookPlayer.metainfo.xml nuxel-bookplayer.1 Makefile README.md \
-	  CHANGELOG.md packaging po tests dist/nuxel-bookplayer-$(VERSION)/
+	  CHANGELOG.md packaging support po tests dist/nuxel-bookplayer-$(VERSION)/
 	cp "$(ICON_SRC)" dist/nuxel-bookplayer-$(VERSION)/nuxel-bookplayer-applogo.png
 	tar czf dist/nuxel-bookplayer-$(VERSION).tar.gz -C dist nuxel-bookplayer-$(VERSION)
 	sha256sum dist/nuxel-bookplayer-$(VERSION).tar.gz > dist/nuxel-bookplayer-$(VERSION).SHA256
