@@ -668,19 +668,28 @@ class QuickSettings {
             tile.dataset.enabled = 'busy';
             let res = null;
             try {
-                /* The provider persists the SSID/passphrase on a successful
-                 * start.  The defaults are the same values nuxel-hotspot and
-                 * the boot unit use (hostapd WPA2 needs at least 8 chars). */
+                /* No credential is embedded here.  The SSID/passphrase are
+                 * owned by /etc/nuxel/hotspot/hotspot.env and persisted by the
+                 * helper; the provider starts the hotspot from those values
+                 * and only generates a fresh random passphrase for a first
+                 * run (surfaced through the Quick Settings toast).  Never
+                 * ship an owner secret in shipped JavaScript. */
                 res = enabled
                     ? await timed(bridge.call('network', 'hotspot-stop', {}))
-                    : await timed(bridge.call('network', 'hotspot-start',
-                        { ssid: 'NuxNet', password: 'Bamischijf666!' }));
+                    : await timed(bridge.call('network', 'hotspot-start', {}));
                 const ok = !!(res && res.success !== false);
                 if (!ok) {
                     this._osdNotice('Hotspot failed: ' + ((res && (res.error || res.detail)) || 'not confirmed'));
                 } else {
                     if (enabled) clients = 0;
-                    this._osdNotice(enabled ? 'Hotspot off' : 'Hotspot on');
+                    // A first run (no persisted passphrase) returns the random
+                    // one the provider generated; show it ONCE so the owner can
+                    // join.  It is never committed or logged server-side.
+                    if (!enabled && res && res.generated_password) {
+                        this._osdNotice('Hotspot on - password: ' + res.generated_password);
+                    } else {
+                        this._osdNotice(enabled ? 'Hotspot off' : 'Hotspot on');
+                    }
                 }
             } catch (e) {
                 this._osdNotice('Hotspot: provider unavailable');

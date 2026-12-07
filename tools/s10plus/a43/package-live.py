@@ -221,6 +221,7 @@ items.update({
     'services/nuxel-s10/bin/nuxel-flatpak-signal',
     'services/nuxel-network/nuxel-hotspot.py',
     'configs/networkmanager/10-nuxel-s10plus-wifi.conf',
+    'configs/networkmanager/99-nuxel-p2p-unmanaged.conf',
     'services/nuxel-network/nuxel-hotspot.service',
     'services/nuxel-network/nuxel-hotspot-watchdog.service',
     'services/nuxel-network/nuxel-hotspot-watchdog.timer',
