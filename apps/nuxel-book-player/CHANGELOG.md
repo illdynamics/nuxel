@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.0.1 — 2026-12-07
+
+Bug-fix release focused on first-open reliability, rescan safety and
+interruption correctness. Version synchronized across packaging, source,
+metadata, CI and documentation. The application icon is unchanged.
+
+### Library & scanning
+- First open of a never-indexed audiobook now reliably indexes and starts
+  playback; a book already indexed is opened directly without rescanning.
+- Opening folders with spaces, apostrophes and Unicode names, libraries with
+  several books and multiple roots registered together are covered by tests.
+- A second scan request during an active scan is coalesced; a scan started
+  while one is running reports `busy` instead of corrupting state.
+- A cancelled scan, an inaccessible root or a partially failed scan never marks
+  existing books missing; missing is only reconciled after every enabled root
+  was scanned to completion.
+- One failing audiobook no longer aborts the whole scan; failures are reported.
+- Files whose size or modification time changed are re-probed (updated
+  duration/tags); unchanged files are not re-probed.
+- Embedded/TOC chapters and the resolved cover survive partial rescans; the
+  one-chapter-per-file fallback never replaces richer chapter data.
+- Artwork is resolved once instead of reopening the first audio files on every
+  scan.
+
+### Playback & interruptions
+- Overlapping interruptions (call, suspend, audio-output change) are tracked as
+  a set: playback resumes only after the last one ends.
+- A manual pause during an interruption cancels the automatic resume.
+- Telephony interruption now uses Nuxel's real service `nl.nuxel.Radio1`
+  (`GetCalls` + `CallStateChanged`) on the Nuxel system bus instead of guessing
+  from ModemManager/oFono; suspend and sink changes share the same bus handling.
+- Headphone removal pauses playback through the existing sink watcher.
+
+### Command line
+- Non-finite or out-of-range numeric parameters (`--seek-relative`,
+  `--seek-absolute`, `--set-speed`) are rejected with a clear usage error.
+- Repeated/forwarded commands keep their order; playback commands never resume
+  a previously selected book when a new path is opened.
+- A failing command action is logged and does not terminate the running app.
+
+### Packaging & launcher
+- Launcher registration helper publishes the original logo into the Home asset
+  tree, writes the runtime registry copy when present, and never touches other
+  apps.
+- New regression tests for library scanning, CLI validation/targeting,
+  interruptions and playback policy.
+
 ## 1.0.0 — 2026-12-07
 
 First production release.
