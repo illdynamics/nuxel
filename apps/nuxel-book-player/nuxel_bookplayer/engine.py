@@ -124,12 +124,6 @@ class PlaybackEngine:
         self.player = self._make_player()
         self._dsp_attached = False
         self._register_pipe_debug_watch()
-        # Handle bus messages on a dedicated thread.  Doing it from the GTK
-        # main loop (signal-watch or idle-poll) makes GStreamer send events to
-        # the PipeWire sink from that thread; on this image the sink then
-        # blocks on its own thread-loop lock and freezes the UI.  The worker
-        # only touches engine state and dispatches UI callbacks through
-        # GLib.idle_add.
         self.bus = self.player.get_bus()
         self._bus_stop = threading.Event()
         self._bus_thread = threading.Thread(target=self._bus_worker,
@@ -438,7 +432,15 @@ class PlaybackEngine:
             # sink's target latency.
             sink = Gst.ElementFactory.make("pipewiresink")
             if sink is not None:
-                pass
+                try:
+                    # A live sink clock keeps rendering paced (sync off spins
+                    # the PipeWire loop at ~10 cores on this image); a short
+                    # buffer keeps PipeWire accepting data without starving.
+                    sink.set_property("sync", self._sink_sync)
+                    sink.set_property("buffer-time", 100_000)
+                    sink.set_property("latency-time", 40_000)
+                except Exception:
+                    pass
             if sink is not None:
                 self._sink_factory = "pipewiresink"
                 return sink
@@ -722,9 +724,13 @@ class PlaybackEngine:
         return True
 
     def _bus_worker(self):
+        # Sleep-based poll: timed_pop(0) spins when a message stays queued
+        # (EOS/buffering bursts pegged a core), a blocking wait on the bus
+        # condvar never woke (UI froze).  25 ms is invisible to the UI and
+        # costs < 1 % CPU.
         while not self._bus_stop.is_set():
             try:
-                message = self.bus.timed_pop(20 * self.Gst.MSECOND)
+                message = self.bus.timed_pop(25 * self.Gst.MSECOND)
             except Exception:
                 continue
             if message is None:

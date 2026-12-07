@@ -17,6 +17,9 @@ AUDIO_MODE_FILE="${NUXEL_BOOKPLAYER_AUDIO_MODE:-/run/nuxel/bookplayer-audio-mode
 STATE_DIR="${NUXEL_BOOKPLAYER_STATE_DIR:-/home/nuxel/.local/state/nuxel-bookplayer}"
 STATE_FILE="$STATE_DIR/supervise.json"
 export NUXEL_BOOKPLAYER_AUDIO_MODE="$AUDIO_MODE_FILE"
+# On the S10+ the PipeWire sink only renders reliably without its (broken)
+# sync clock; see docs/media-player-finalization/FINAL_REPORT.md.
+export NUXEL_BOOKPLAYER_SINK_SYNC="${NUXEL_BOOKPLAYER_SINK_SYNC:-0}"
 if [ "${1:-}" != "--supervised" ]; then
   if [ "$(id -u)" != 0 ] && command -v sudo >/dev/null 2>&1; then
     # Root owns the lock; the player itself still runs as the session user.
