@@ -246,6 +246,12 @@ class PlaybackEngine:
             debug = None
         if debug is None:
             return
+        # OFF unless explicitly requested.  The previous default (install the
+        # restart-on-debug watch always) made any diagnostic SIGTERM the live
+        # player and loop it through the supervisor, and a plain
+        # ``gdbus ... GetAll`` on MPRIS could trip it while the sink logged.
+        if os.environ.get("NUXEL_BOOKPLAYER_PIPE_DEBUG_RESTART", "0") != "1":
+            return
         self._pipe_debug = False
         self._pipe_debug_id = debug.connect("add", self._on_pipe_debug)
 

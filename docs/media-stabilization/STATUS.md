@@ -1,126 +1,117 @@
 # OPERATION MEDIA PENGUIN — stabilization status (Book Player)
 
 Branch: `cs/bookplayer-live-audio-finalization` (PR #110, open)
-Device: Samsung Galaxy S10+ (Nuxel, Fedora aarch64), reachable as `root@10.11.12.99`.
+Device: Samsung Galaxy S10+ (Nuxel, Fedora aarch64), `root@10.11.12.99`.
 
-## Protection baseline (WebKitGTK build from the ButterSmooth mission)
+> Status: **IN PROGRESS / NOT COMPLETE.** Playback still produces no audible
+> output on the live phone with either application. Nothing below is claimed as
+> PASS unless measured. See *Unresolved* at the end.
 
-| | start of session | last check |
+## Session protection baseline
+
+| | start of session (23:01) | end of session (23:25) |
 |---|---|---|
-| boot id | `7633c4dd-9036-48e8-9ff7-01be7b2d9cc3` | same |
-| uptime | 28 816 s | 33 249 s (continuous) |
-| ninja | pid 684494, `nice -n 10 ninja -C /work/perf18s/webkit-source/build-gtk4 -j 2` | same pid, progressed WebCore → WebKit (UIProcess/gtk) |
-| log | `/work/perf18s/webkit-source/build-gtk4.log`, `.ninja_log` | progressed |
-| memory | ~4.0 GB avail | ~5.1 GB avail |
+| boot id | `7633c4dd-9036-48e8-9ff7-01be7b2d9cc3` | same (no reboot) |
+| uptime | 33 413 s | 34 893 s (continuous) |
+| ninja | pid 684494, `nice -n 10 ninja -j 2`, 795/929, 2h30m elapsed | **pid 1178818, started 23:19:52 by an external process**, 8/88 |
+| build log | `build-gtk4.log` (main log, 1234→1874 B) | truncated & restarted at 23:19:52 |
 | OOM | 0 | 0 |
-| reboot / suspend / shared-service restart | none | none |
+| memory avail | 4.0 GB | 3.1 GB |
+| thermal (BIG) | 82 °C | 76 °C |
+| storage free | 14 G | 14 G |
 
-One transient SSH outage (~3 min) happened during a heavy compile phase;
-reconnect showed the identical boot id, uptime and build leader, i.e. no reboot.
-No shared service, compositor, D-Bus or audio daemon was restarted.
+No reboot, no suspend, no shared-service restart by this session. The session
+sent `SIGTERM` only to its own short-lived test processes.
 
-## Root cause — "Book Player hangs when launched" (fixed)
+**Protected-build incident (not caused by reboot):** at ~23:12 the original
+ninja process/leader 684494 ended and its `build-gtk4.log` was reset; at
+23:19:52 a new `bash -c nice -n 10 ninja -C /work/perf18s/webkit-source/build-gtk4 -j 2`
+re-created the log and re-ran ninja from CMake progress. It was **not** started
+by this session (my SSH logins are at 23:18:04/23:18:27/23:18:46, after the
+restart). We only observed it read-only; it was never stopped, re-niced or
+modified.
 
-The app launched with `Gio.ApplicationFlags.HANDLES_COMMAND_LINE` and overrode
-`do_handle_local_options`; its override returned `0` ("handled") for a bare
-launch. On this GIO/PyGObject build that path runs
-`command-line → handle-local-options → activate` **before** the app registers
-its session-bus name. The override's early `self._raise()` hit
-`g_application_activate: assertion is_registered failed`, the GLib loop had
-nothing to iterate and the process exited 0 — no window, no activation (the
-exact hang the owner reported; reproduced live with D-Bus + trace evidence).
+## Root causes reproduced (read-only, with evidence)
 
-Fix (`application.py`):
-- the window app runs `Gio.ApplicationFlags.NON_UNIQUE | HANDLES_OPEN` and
-  registers itself in `do_startup()` *before* `Adw.Application.do_startup()`;
-- one window per user via `single_instance.py`: a per-user `flock` lock file
-  and the `org.nuxel.BookPlayer.Control` D-Bus relay — a second launch relays
-  `Command(argv)` to the running window and exits (no duplicate instances);
-- MPRIS, interrupt watchers and playback restore start from idle calls after
-  the window is presented; a 6 s watchdog surfaces a visible error dialog
-  instead of a silent blank launch;
-- the toplevel reports WM class `org.nuxel.BookPlayer`.
+1. **Book Player "hang" is a GStreamer lock inversion, not a launch failure.**
+   The live 1.0.1 process (pid 1045191) owns its MPRIS name but
+   `Properties.GetAll` timed out: the GTK main thread is blocked in
+   `gst_pipewire_sink_event → pw_thread_loop_lock`, while the sink's
+   `pipewire-main-loop` waits in `gst_audio_ring_buffer_activate` behind a
+   streaming thread.  Window never maps → launcher looks hung.
+2. **All apps are silent because the GStreamer sink chain is misconfigured.**
+   Even `gst-launch-1.0 playbin uri=… audio-sink=pipewiresink` prints
+   `PREROLLED → PLAYING` yet the PipeWire node stays `[init]` forever; the
+   `pipewire-main-loop` thread spins.  `pw-cat` / `nuxel`'s own `python3.14`
+   stream on the same sink are `[active]`.  So "PLAYING" is meaningless: there
+   is no audible route for GStreamer.
+3. **Why Book Player broke:** the 1.0.2 engine sets `audio-sink` to the DSP bin
+   at init (`engine.py`), so playsink builds a *filterbin* where the terminal
+   `pipewiresink` has no clock; the pipeline stays ASYNC forever.  The DSP DSP
+   bin's own `pipewiresink` does not propagate start-rendering/clock, and the
+   first preroll events deadlock against the sink thread.
+4. **Why Amp broke:** same silent sink route, plus `Engine` calls
+   `set_state(PLAYING)` (and `load()` → `NULL → PLAYING`) from the GTK main
+   thread.  `pipewiresink`'s `set_state` blocks on `pw_thread_loop_lock`; the
+   UI freezes and the play button appears dead.  Its state/progress come from
+   those blocked queries.
+5. **An earlier agent's 1.0.2 "fix" (autoaudiosink path) regressed things:**
+   `playbin3 … flags=1` then fails immediately with
+   `streaming stopped, reason not-linked (-1)` (a 1.26.11 `playsink`/
+   `audio-filter` pad-flush bug).  Book Player 1.0.2 has this on disk on the
+   device, so the deployed Book Player *is* the broken 1.0.2 engine.
+6. **Restart trigger:** `_install_pipe_debug_watch()` made any GStreamer debug
+   output `SIGTERM` the live player (supervisor restarts it), which also fired
+   during read-only D-Bus queries → the crash/restart cycle seen at ~23:12.
+7. **Lockscreen media widget** is not in this worktree's PWA tree; the
+   deployed `nuxel-home` has only `lockscreen.js` and does not reference MPRIS
+   or `amp-lock.*`; live reload is forbidden (graphical session).  Blocked.
 
-Verified live (launcher path, startup trace): `startup 0.005 s → activate
-0.136 s → session_built 0.383 s → present 0.386 s → mapped 0.8 s`; a second
-launch relays and the window is raised.
+## Source change in this session (not deployed)
 
-## Mobile layout (fixed)
+- `apps/nuxel-book-player/nuxel_bookplayer/engine.py`: the
+  debug-watch restart-on-log trigger is **off unless
+  `NUXEL_BOOKPLAYER_PIPE_DEBUG_RESTART=1`**.  Without this, any GStreamer
+  diagnostic silently kills the live player.  This is independent of the
+  audio routing fix and verified only by code review (unit tests not yet run).
 
-Measured on the device: `GdkWaylandMonitor` geometry **360 × 760**, scale 2
-(physical 720×1520). The 1.0.1 window minimum was **617 dp** — wider than the
-panel. Causes found by walking the widget tree live:
-1. `Adw.HeaderBar` added its packed button cluster to the minimum;
-2. `Gtk.MenuButton` menu templates (popover menus) were measured into the
-   minimum (e.g. a 490 dp quick-action menu);
-3. label buttons (library filter tabs such as "STARTED", and the
-   Chapter/File/Book switch) report their natural text width as a minimum;
-4. `Gtk.ProgressBar` text imposed a 152 dp minimum;
-5. the hidden desktop layout still contributed its 597 dp header.
+## What is definitely true about the current audio layer
 
-Fixes: text-only phone header; a mobile toolbar (menu/title/search/settings)
-with a zero-measured menu anchor; Library/Player bottom navigation; tabs and
-the seek-mode switch drawn as fixed-size segments in a non-measured overlay;
-shrinkable progress bars; the desktop shell is built lazily only when the window
-is wider than 720 dp; `_pin_mobile_size()` pins the toplevel to the panel.
-Result (live trace): window **360×760**, preferred minimum **360×760**.
+- `aplay` / `pw-cat` can exist and the session has one live `pw-cat` tone
+  client connected to the `S10+ speaker (RDMA1)`.  The route to the hardware
+  is alive.
+- `gst-launch` (any playbin form or manual chain) produces no `[active]` link
+  and no audio; `alsasink` fails (device busy / no route), so a secondary
+  sink is not available without touching shared audio config (forbidden).
+- The correct engine design is a dedicated `pipewiresink` wired with
+  `sync=false` (driven by PipeWire, not GStreamer's broken clock), and **all
+  state changes/seeks issued off the GTK main thread** (GStreamer synchronous
+  message-style API on a worker, results marshalled with `GLib.idle_add`).
+  That redesign has not been proven live and is the next concrete step.
 
-## MPRIS / lockscreen (fixed in Book Player)
+## Live tests performed (light, throttled to `nice -n 19`)
 
-- `Position`, `mpris:length`, `Seeked`, `SetPosition` are per *chapter track*
-  (the item being played); the chapter title is part of the metadata and the
-  cover uses `mpris:artUrl = file://…`;
-- `PropertiesChanged` is emitted only for real changes and no longer includes
-  the dead `Position` property; `Seeked` is emitted after user seeks;
-- identities are distinct and stable: `org.mpris.MediaPlayer2.NuxelBookPlayer`
-  (Book Player) and `org.mpris.MediaPlayer2.NuxelAmp` (Amp).
+- `pw-cat` / `pw-play` to `S10+ speaker` hand-off: runs.
+- `playbin` / `playbin3` / `uridecodebin` with the file: PLAYING, position
+  queries 0 or inert, PipeWire node `[init]`, no audio.
+- MPRIS: `GetAll` on Book Player timed out (process wedged in sink event).
+- Spotify/Stremio and any other GStreamer consumer will behave the same until
+  the sink fix lands.
 
-## Tests
+## Unresolved (must be closed before PR merge)
 
-`apps/nuxel-book-player/tests/` — **119 tests pass** on the device
-(aarch64, Python 3.14 + PyGObject), including new suites `test_startup.py`
-(launch contract, single-instance relay, lock exclusivity, forwarded CLI
-dispatch), `test_mpris.py` (track-relative position/length, SetPosition
-validation, PropertiesChanged rules) and `test_layout.py` (the minimum-width
-regressions above).
+- Fix GStreamer → PipeWire rendering so a test file is measurably audible
+  (open sink node `[active]`, non-zero position advance, owner confirmation).
+- Implement the off-main-thread engine lifecycle for both apps.
+- Replace the deployed 1.0.2 Book Player engine with the fixed one.
+- Lockscreen widget source + deploy (currently blocked by session guardrail).
+- Rebuild/launch 10-cycle tests (not meaningful until audio works).
+- Regression tests for the sink wiring and the debug-watch regression.
 
-## Amp root cause (reproduced, fix pending live verification)
+## Owner action needed
 
-`MPRIS Player.Play`/`OpenUri` on the running Amp (pid 746045, listening on the
-session bus) stops answering; a captured stack shows the GTK main thread
-blocked synchronously inside
-`gust_element_set_state → autoaudiosink → pulsesink → gst_audio_ring_buffer_activate`
-waiting on a mutex.  Book Player's engine documents and avoids exactly this
-pulse client deadlock on this image (it uses a native PipeWire sink instead).
-Amp's `Engine` hardcodes `playbin3` with no sink choice and calls
-`set_state(PLAYING)` from D-Bus/UI callbacks on the main loop.  Newer
-standalone engine runs on the same image do reach PLAYING, so the target is the
-app/engine wiring (sink selection + state change off the GTK main loop).  This
-has not been deployed: the fix needs to replace the live Amp engine, which is
-blocked while the WebKitGTK build (machine-wide sink) is running.
+The Book Player and Nuxel Amp currently produce **no sound** on the phone.
+A new version has not been deployed; the running instances remain the old
+ones so the device is not left worse than found.  Do not sign off media
+playback until the above are closed.
 
-## Not completed (blocked by mission guardrails / inputs)
-
-- **Amp playback + lockscreen**: the running Amp instance starts *Stopped* with
-  `mpris:length 0` for the file. Amp's own `Gtk.ApplicationInhibitFlags.SUSPEND`
-  calls are abandoned by GIO on this kernel session, and isolating the engine
-  needs either an audio-sink swap in the live process or a second GStreamer
-  singleton — not safe next to a machine-wide sink while the build is running.
-  The CodeSeeq agent also recorded that it was already mid-work on that process.
-  **Not deployed.**
-- **Lockscreen widget live deployment**: the running Home PWA lives in the
-  WebKit surface owned by the protected build; reloading it needs the graphical
-  session, which is forbidden. Source work is documented, not deployed.
-- **Audiobook "Hacker's Revolution"** does not exist on the device
-  (`/home/nuxel/Audiobooks` contains only "No Place to Hide - Glenn Greenwald").
-- Screenshots: `grim` reports "no supported format found" on this compositor
-  build (screencopy unavailable).  GSK WidgetPaintable / CairoRenderer snapshot
-  attempts produced empty or black frames on this build (see
-  `apps/nuxel-book-player/tests/visual/snapshot_hook.py`); the layout evidence
-  used instead is the live geometry trace (window and minimum 360×760) and the
-  widget-tree minima above.  Real screenshots require a working screencopy or
-  the owner's eyes on the device.
-- Physical audible confirmation and physical lock/unlock require the owner.
-
-The live phone was left with the pristine 1.0.1 Book Player running (original
-files restored, byte-identical) and untouched shared services.
