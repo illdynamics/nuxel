@@ -109,3 +109,21 @@ Timestamp: 2026-12-07 (CET)
 - Sequence after WebKit: stage WebKit -> confirm wlroots final -> rebuild Phoc(5th
   patch) -> deploy coherent gen -> profile activation -> qualify -> endurance ->
   version v0.9.41-beta -> PR#104 -> main -> release.
+
+## MILESTONE: BUILD COMPLETE (2026-12-07 ~03:10 CET)
+- WebKitGTK+JavaScriptCore native build FINISHED (ninja PID 5533, [639/640], FAILCOUNT=0).
+  Staged cleanly: /work/perf18s/webkit-source/stage-gtk3 (182MB, 291 files, SHA256SUMS verified).
+  - libwebkit2gtk-4.1.so.0.24.4 (139MB) + libjavascriptcoregtk-4.1.so.0.11.8 (41MB)
+  - WebKitWebProcess + WebKitNetworkProcess + WebKitGPUProcess + MiniBrowser + injected bundle
+- wlroots REBUILT (forced recompile, 5-patch stack): libwlroots-0.19.so = 4005e066... (Dec 7 03:08).
+  HEAD 88a86985 (0.19.3). Symbols: wlr_linux_dmabuf_v1_create_with_formats + get_drm_fd + nuxel-decon.
+- Phoc REBUILT with 5-patch stack (incl. NEW phoc-server.c-kbase-dmabuf.diff):
+  /work/phoc-perf18v-out/phoc = 8bf64781... (Dec 7 03:10, BuildID c4766460).
+  check_kbase_dmabuf + wlr_linux_dmabuf_v1_create_with_formats + wlr_nuxel_decon_authorize all present.
+- Synced missing kbase-dmabuf.diff + updated build-phoc-native.sh/gen-gpu-manifest.py to /nuxel.
+- KEY: device /nuxel tree was STALE (4-patch script); corrected to 5-patch canonical.
+
+## NEXT
+- ACTION 06: deploy coherent generation (wlroots 4005e066 + phoc 8bf64781 + webkit/jsc stage)
+  via canonical deploy/package infra, transactional, with rollback manifest + /proc/PID/maps proof.
+- Then: activate profile, qualify linux-dmabuf != None, endurance/reboot, version v0.9.41-beta, PR#104.
