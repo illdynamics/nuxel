@@ -71,6 +71,7 @@ class BookPlayerApplication(Adw.Application):
         self._last_sink_signature = None
         self.set_accels_for_action("app.quit", ["<Control>q"])
         self._register_actions()
+        self._register_remap_listener()
 
     # ------------------------------------------------------------- actions
     def _register_actions(self):
@@ -128,6 +129,42 @@ class BookPlayerApplication(Adw.Application):
             self.window.quick_bookmark()
 
     # ------------------------------------------------------------- lifecycle
+    def _register_remap_listener(self):
+        """Accept a second invocation's command line and forward it to the
+        running instance instead of starting a competing player."""
+        try:
+            hold = self.register(None)
+            hold.hold()
+            self._name_hold = hold
+        except Exception:
+            self._name_hold = None
+        try:
+            self.connect("command-line", self._on_remap_command_line)
+        except TypeError:
+            pass
+
+    def _on_remap_command_line(self, app, command_line):
+        argv = list(command_line.get_arguments())
+        opts = self._parse_args(argv[1:])
+        if opts.get("version"):
+            command_line.print_literal(APP_VERSION + "\n")
+            return 0
+        if opts.get("help"):
+            from .cli import HELP_TEXT
+            command_line.print_literal(HELP_TEXT + "\n")
+            return 0
+        if opts.get("diagnostics"):
+            from .cli import diagnostics_text
+            command_line.print_literal(diagnostics_text() + "\n")
+            return 0
+        self._pending_args = opts
+        if self.window is None:
+            self.activate()
+        else:
+            self._raise()
+        GLib.idle_add(self._consume_pending_args)
+        return 0
+
     def do_startup(self):
         Adw.Application.do_startup(self)
         locale.init()
