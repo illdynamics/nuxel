@@ -55,6 +55,10 @@
           "sha256": "2376f953153ffb836df1da73d7cdad1bef51bc1078a7096ac3443013d018a1a7"
         },
         {
+          "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-render-cpu-readback.diff",
+          "sha256": "42fc9061aa818b068e1e4aac5895bbd139d70bb4277bf32b7b80056ecb451e79"
+        },
+        {
           "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/nuxel-surface-evidence.h",
           "sha256": "b53b9bd3a8f8d6abc1df7343a11420b195bc366606a25d995db0356cf9e6872b"
         }
