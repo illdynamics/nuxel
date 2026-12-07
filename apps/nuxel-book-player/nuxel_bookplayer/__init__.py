@@ -6,7 +6,7 @@ GObject/GTK/GStreamer are only initialised by the entry points.
 
 APP_ID = "org.nuxel.BookPlayer"
 APP_NAME = "Nuxel Book Player"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 EXECUTABLE = "nuxel-bookplayer"
 MPRIS_NAME = "org.mpris.MediaPlayer2.NuxelBookPlayer"
 MPRIS_PATH = "/org/mpris/MediaPlayer2"

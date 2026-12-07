@@ -19,6 +19,8 @@ class AudioFile:
     channels: int | None = None
     bitrate: int | None = None
     probe_state: str = "pending"
+    file_size: int | None = None
+    mtime_ns: int | None = None
     exists: bool = True
 
     @property

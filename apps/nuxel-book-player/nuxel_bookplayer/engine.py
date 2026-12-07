@@ -103,13 +103,17 @@ class PlaybackEngine:
         from gi.repository import Gst, GLib
         self.Gst = Gst
         self.GLib = GLib
-        if not Gst.is_initialized():
-            Gst.init(None)
+        # Initialize (or re-initialize a reused singleton) BEFORE creating any
+        # element: playbin3/bus behave unpredictably on a pre-init singleton,
+        # which left the UI "Playing" while no stream reached the server.
+        Gst.init(None)
         self.callbacks = callbacks or EngineCallbacks()
         self.settings = settings or AudioSettings()
         self.state = IDLE
         self.detail = ""
         self.player = self._make_player()
+        self._dsp_attached = False
+        self._register_pipe_debug_watch()
         self.bus = self.player.get_bus()
         self.bus.add_signal_watch()
         self._watch_id = self.bus.connect("message", self._on_message)
@@ -153,6 +157,88 @@ class PlaybackEngine:
             pass
         # Force audio-only: disable video/text subtitles in playbin.
         return player
+
+    # -- sink switching ----------------------------------------------------
+    def _mark_deferred_switch(self, on):
+        """Tell the next process (crash/restart) which mode to start in."""
+        try:
+            import os
+            path = os.environ.get("NUXEL_BOOKPLAYER_AUDIO_MODE",
+                                  "/run/nuxel/bookplayer-audio-mode")
+            if on:
+                with open(path, "w") as fh:
+                    fh.write("data-sink\n")
+            else:
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+        except OSError:
+            pass
+
+    @staticmethod
+    def _deferred_switch_requested():
+        import os
+        try:
+            with open(os.environ.get("NUXEL_BOOKPLAYER_AUDIO_MODE",
+                                     "/run/nuxel/bookplayer-audio-mode")) as fh:
+                return fh.read().strip() == "data-sink"
+        except OSError:
+            return False
+
+    def attach_dsp(self, settings=None):
+        """Route playback through the DSP bin (call while idle/loading)."""
+        s = settings if settings is not None else self.settings
+        self.settings = s
+        self.rebuild_dsp(s)
+        self.player.set_property("audio-sink", self.dsp_bin)
+        self._dsp_attached = True
+        self._mark_deferred_switch(False)
+
+    def use_plain_sink(self):
+        """Fallback: let playbin use its own default audio sink."""
+        try:
+            self.player.set_property("audio-sink", None)
+        except Exception:
+            pass
+        self._dsp_attached = False
+
+    def _on_pipe_debug(self, *a):
+        """A pipewiresink deadlock was seen: restart in a plain-sink process.
+
+        The failure is process-wide (every thread ends up inside the sink's
+        pw_thread_loop lock), so the only safe recovery is a fresh process.
+        The marker file makes the next instance start with playbin's own sink
+        so the owner always gets audio; the DSP chain returns on a later start.
+        """
+        if getattr(self, "_pipe_debug", False):
+            return True
+        self._pipe_debug = True
+        self._mark_deferred_switch(True)
+        try:
+            import sys
+            print("PIPE_SINK_DEBUG_RESTART", file=sys.stderr, flush=True)
+            import os
+            import signal
+            pid = os.getpid()
+            os.kill(pid, signal.SIGTERM)
+        except Exception:
+            pass
+        return True
+
+    def _register_pipe_debug_watch(self):
+        self._install_pipe_debug_watch()
+
+    def _install_pipe_debug_watch(self):
+        Gst = self.Gst
+        try:
+            debug = Gst.debug_get_default()
+        except Exception:
+            debug = None
+        if debug is None:
+            return
+        self._pipe_debug = False
+        self._pipe_debug_id = debug.connect("add", self._on_pipe_debug)
 
     def _make(self, factory, name=None):
         el = self.Gst.ElementFactory.make(factory, name)
@@ -278,12 +364,9 @@ class PlaybackEngine:
         self.dsp_bin = bin_
         self.dsp_sink = sink
         self._audio_bin = bin_
-        old = None
-        try:
-            old = self.player.get_property("audio-sink")
-        except Exception:
-            old = None
-        self.player.set_property("audio-sink", bin_)
+        # Attaching the bin to a live playbin is done by attach_dsp() at load
+        # time; only tear down an old bin here (the caller may be streaming).
+        old = getattr(self, "_audio_bin", None)
         # Flush position queries; the element rebuild happens asynchronously.
         self._requery_pending = True
         if old is not None and old is not bin_:
@@ -330,13 +413,30 @@ class PlaybackEngine:
                 return sink
             except Exception:
                 pass
-        for factory in ("pulsesink", "pipewiresink", "autoaudiosink"):
+        # Nuxel's audio session is PipeWire with a PulseAudio socket.  Prefer
+        # the native PipeWire sink when the plugin is present, then Pulse.
+        for factory in ("pipewiresink", "pulsesink", "autoaudiosink"):
             sink = Gst.ElementFactory.make(factory)
             if sink is not None:
+                self._sink_factory = factory
                 return sink
         raise RuntimeError("no audio output element available")
 
     # --------------------------------------------------------------- controls
+    def _prepare_sink(self):
+        """Attach the DSP bin once per load unless a fallback is armed."""
+        if self._dsp_attached:
+            return
+        if PlaybackEngine._deferred_switch_requested():
+            self.use_plain_sink()
+            return
+        try:
+            self.attach_dsp()
+        except Exception as exc:
+            import sys
+            print(f"DSP_ATTACH_FAILED {exc!r}", file=sys.stderr)
+            self.use_plain_sink()
+
     def load(self, uri_or_path, play=True, position_ns=0, autoplay=True):
         if not uri_or_path:
             self.error("no file to load", "The audiobook file is missing.")
@@ -358,10 +458,14 @@ class PlaybackEngine:
         self._ignore_eos = False
         self._set_state(LOADING, uri)
         try:
-            # ensure the rebuilt audio-sink bin owns the element before READY
-            if self._audio_bin is None:
-                self.player.set_state(self.Gst.State.READY)
-                self.player.set_property("audio-sink", self.dsp_bin)
+            # Bring the previous pipeline fully down BEFORE changing the sink or
+            # URI.  Calling set_state(READY) while a pipewiresink is still
+            # playing inside the bin deadlocks: its event handlers and the
+            # PipeWire thread loop fight over the same lock and every thread
+            # (GTK main loop included) ends up blocked, freezing the UI.
+            if self._audio_bin is not None and self._dsp_attached:
+                self.player.set_state(self.Gst.State.NULL)
+            self._prepare_sink()
             self.player.set_state(self.Gst.State.READY)
             self.player.set_property("uri", uri)
             self.player.set_state(self.Gst.State.PAUSED)
@@ -418,7 +522,11 @@ class PlaybackEngine:
             or abs(old.preamp_db - settings.preamp_db) > 1e-3
             or old.output_device != settings.output_device
         )
-        if structural:
+        if structural and old.output_device != settings.output_device:
+            # Changing the sink element on a running pipeline is unsafe; apply
+            # it on the next load (the current sink stays untouched until then).
+            self._dsp_attached = False
+        elif structural:
             self.rebuild_dsp()
             if self.state in _PLAYING_STATES or self.state == PAUSED:
                 self._seek(self.position_ns, flush=False, silent=True)
@@ -630,7 +738,10 @@ class PlaybackEngine:
             Gst.TAG_TRACK_NUMBER: "track", Gst.TAG_ALBUM_VOLUME_NUMBER: "disc",
             Gst.TAG_DATE: "date", Gst.TAG_COMMENT: "comment",
         }
+        from .metadata import _tag_is_string
         for key, name in keymap.items():
+            if not _tag_is_string(tags, key):
+                continue
             try:
                 ok, value = tags.get_string(key)
                 if ok and value:

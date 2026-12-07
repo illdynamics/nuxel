@@ -6,12 +6,35 @@ GApplication/DBus single-instance channel (no duplicate players).
 """
 import argparse
 import json
+import math
 import os
 import shutil
 import subprocess
 import sys
 
 from . import APP_ID, APP_NAME, APP_VERSION, EXECUTABLE, MPRIS_NAME
+
+
+def finite_float(text):
+    """argparse type: a finite float, otherwise a clean usage error."""
+    try:
+        value = float(text)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}")
+    if not math.isfinite(value):
+        raise argparse.ArgumentTypeError(f"must be a finite number: {text!r}")
+    return value
+
+
+def speed_float(text):
+    value = finite_float(text)
+    if not 0.5 <= value <= 3.0:
+        raise argparse.ArgumentTypeError(f"speed must be between 0.5 and 3.0: {text!r}")
+    return value
+
+
+#: Reasons the controller treats as "do not auto-resume".
+INTERRUPT_REASONS = ("interrupt", "suspend", "output_change", "call")
 
 HELP_TEXT = f"""{APP_NAME} {APP_VERSION}
 
@@ -49,9 +72,9 @@ def parse_arguments(argv):
     p.add_argument("--play", action="store_true")
     p.add_argument("--pause", action="store_true")
     p.add_argument("--resume", action="store_true")
-    p.add_argument("--seek-relative", type=float)
-    p.add_argument("--seek-absolute", type=float)
-    p.add_argument("--set-speed", type=float)
+    p.add_argument("--seek-relative", type=finite_float)
+    p.add_argument("--seek-absolute", type=finite_float)
+    p.add_argument("--set-speed", type=speed_float)
     p.add_argument("--bookmark", action="store_true")
     p.add_argument("--minimize", action="store_true")
     p.add_argument("paths", nargs="*")
@@ -59,6 +82,73 @@ def parse_arguments(argv):
     if getattr(ns, "open", None) is None and ns.paths:
         ns.open = ns.paths[0]
     return ns
+
+
+def coerce_options(opts):
+    """Normalise a parsed command-line namespace/defaults dict.
+
+    Guards the values again for command lines forwarded to a *running*
+    instance, where argparse already validated them but the dict is consumed
+    directly.  Invalid values disable that option instead of crashing.
+    """
+    out = dict(opts or {})
+    for key in ("seek_relative", "seek_absolute"):
+        value = out.get(key)
+        if value is None:
+            continue
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            out[key] = None
+            continue
+        out[key] = value if math.isfinite(value) else None
+    value = out.get("set_speed")
+    if value is not None:
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            out["set_speed"] = None
+        else:
+            out["set_speed"] = value if math.isfinite(value) and 0.5 <= value <= 3.0 else None
+    return out
+
+
+def pending_options(opts):
+    """Map parsed options to the controller actions a command line requests.
+
+    Returned as a list of ``(action, argument)`` so it can be unit tested
+    without GTK.  ``open``/``play`` are deliberately exclusive: opening a book
+    already requests playback and must never resume the previously selected
+    book first.
+    """
+    opts = coerce_options(opts)
+    actions = []
+    folders = opts.get("add_library") or []
+    if folders:
+        actions.append(("add_roots", list(folders)))
+    if folders or opts.get("scan"):
+        actions.append(("scan", None))
+    if opts.get("open"):
+        actions.append(("open", opts["open"]))
+    # Playback commands never target another book implicitly.
+    has_open = bool(opts.get("open"))
+    if opts.get("play") and not has_open:
+        actions.append(("play", None))
+    if opts.get("pause"):
+        actions.append(("pause", None))
+    if opts.get("resume") and not has_open:
+        actions.append(("resume", None))
+    if opts.get("seek_relative") is not None:
+        actions.append(("seek_relative", opts["seek_relative"]))
+    if opts.get("seek_absolute") is not None:
+        actions.append(("seek_absolute", opts["seek_absolute"]))
+    if opts.get("bookmark"):
+        actions.append(("bookmark", None))
+    if opts.get("set_speed") is not None:
+        actions.append(("set_speed", opts["set_speed"]))
+    if opts.get("minimize"):
+        actions.append(("minimize", None))
+    return actions
 
 
 def _run(cmd):

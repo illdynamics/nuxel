@@ -65,8 +65,18 @@ class BookPlayerApplication(Adw.Application):
         self._background = False
         self._quitting = False
         self._pending_args = {}
+        self._pending_revision = 0
+        self._cli_revision = 0
         self._last_sink_signature = None
         self.set_accels_for_action("app.quit", ["<Control>q"])
+        # ``handle-local-options`` does not receive argv[0]; the forwarding
+        # instance packs this variable with the environment so the primary can
+        # reproduce the full command line identically.
+        try:
+            import sys as _sys
+            os.environ["NUXEL_BOOKPLAYER_ARGV0"] = _sys.argv[0] or "nuxel-bookplayer"
+        except Exception:
+            pass
         self._register_actions()
         self._register_remap_listener()
 
@@ -141,19 +151,30 @@ class BookPlayerApplication(Adw.Application):
             pass
 
     def _on_remap_command_line(self, app, command_line):
+        return self._handle_command_line(command_line)
+
+    def _handle_command_line(self, command_line):
+        """Handle a (forwarded) command line identically in both instances.
+
+        A secondary invocation is forwarded to this primary instance through
+        ``org.gtk.Application.CommandLine``; the same options also reach
+        ``handle-local-options``.  Either way the *last* forwarded command line
+        wins, so a slow/stale forward can never act after a newer one.
+        """
         argv = list(command_line.get_arguments())
         opts = self._parse_args(argv[1:])
         if opts.get("version"):
-            command_line.print_literal(APP_VERSION + "\n")
+            command_line.print_literal("%s\n", APP_VERSION)
             return 0
         if opts.get("help"):
             from .cli import HELP_TEXT
-            command_line.print_literal(HELP_TEXT + "\n")
+            command_line.print_literal("%s\n", HELP_TEXT)
             return 0
         if opts.get("diagnostics"):
             from .cli import diagnostics_text
-            command_line.print_literal(diagnostics_text() + "\n")
+            command_line.print_literal("%s\n", diagnostics_text())
             return 0
+        self._cli_revision += 1
         self._pending_args = opts
         if self.window is None:
             self.activate()
@@ -162,16 +183,51 @@ class BookPlayerApplication(Adw.Application):
         GLib.idle_add(self._consume_pending_args)
         return 0
 
+    def do_handle_local_options(self, options):
+        """CLI bridge for a running instance (GTK4/GIO does not deliver
+        ``command-line`` to the primary instance here).
+
+        ``options`` carries the caller's argv after ``argv[0]``; ``argv[0]``
+        comes from the environment the caller packed.  -1 means "not handled,
+        continue normal startup"; anything else is the process exit status.
+        """
+        try:
+            args = list(options.get_value("argv").unpack()) if options.contains("argv") else []
+        except Exception:
+            args = []
+        # A bare activation (Home tap / ``Activate`` without arguments) is not
+        # a command line: let the default handler present the window.
+        if not args:
+            return -1
+        opts = self._parse_args([str(a) for a in args])
+        if not opts:
+            return -1
+        if opts.get("version"):
+            print(APP_VERSION, flush=True)
+            return 0
+        if opts.get("help"):
+            from .cli import HELP_TEXT
+            print(HELP_TEXT, flush=True)
+            return 0
+        if opts.get("diagnostics"):
+            from .cli import diagnostics_text
+            print(diagnostics_text(), flush=True)
+            return 0
+        self._cli_revision += 1
+        revision = self._cli_revision
+        self._pending_args = opts
+        self._pending_revision = revision
+        if self.window is not None:
+            self._raise()
+        GLib.idle_add(self._consume_pending_args)
+        return 0
+
     def do_startup(self):
         Adw.Application.do_startup(self)
         locale.init()
         Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.PREFER_DARK)
-        try:
-            gtk_settings = Gtk.Settings.get_default()
-            if gtk_settings:
-                gtk_settings.props.gtk_application_prefer_dark_theme = False
-        except Exception:
-            pass
+        # Do not touch GtkSettings:gtk-application-prefer-dark-theme: libadwaita
+        # reports it as unsupported and it overrides the user's theme choice.
         self._install_css()
         self._ensure_icon_theme()
         ensure_private(log_dir())
@@ -264,64 +320,60 @@ class BookPlayerApplication(Adw.Application):
 
     # ------------------------------------------------------------- command line
     def do_command_line(self, command_line):
-        argv = list(command_line.get_arguments())
-        opts = self._parse_args(argv[1:])
-        if opts.get("version"):
-            command_line.print_literal(APP_VERSION + "\n")
-            return 0
-        if opts.get("help"):
-            from .cli import HELP_TEXT
-            command_line.print_literal(HELP_TEXT + "\n")
-            return 0
-        if opts.get("diagnostics"):
-            from .cli import diagnostics_text
-            command_line.print_literal(diagnostics_text() + "\n")
-            return 0
-        self._pending_args = opts
-        self.activate()
-        if self.window is not None:
-            GLib.idle_add(self._consume_pending_args)
-        return 0
+        return self._handle_command_line(command_line)
 
     def _parse_args(self, args):
-        from .cli import parse_arguments
+        from .cli import coerce_options, parse_arguments
         try:
-            return parse_arguments(args).__dict__
+            ns = parse_arguments(args)
         except SystemExit:
             return {}
+        return coerce_options(ns.__dict__)
 
     def _consume_pending_args(self):
         opts = self._pending_args or {}
+        revision = getattr(self, "_pending_revision", 0)
         self._pending_args = {}
+        if revision and revision != self._cli_revision:
+            # A newer command line superseded this one before it ran.
+            return False
         c = self.controller
         if not c:
             return False
-        folders = opts.get("add_library") or []
-        for folder in folders:
-            self.repo.add_root(folder)
-        if folders or opts.get("scan"):
-            self.window.start_scan()
-        if opts.get("open"):
-            self.window.open_path(opts["open"])
-        # Opening a book already requests playback; do not resume the old
-        # book while a newly requested path is being indexed.
-        if opts.get("play") and not opts.get("open"):
-            c.play()
-        if opts.get("pause"):
-            c.pause("cli")
-        if opts.get("resume") and not opts.get("open"):
-            c.play()
-        if opts.get("seek_relative") is not None:
-            c.seek_relative(int(float(opts["seek_relative"]) * 1_000_000_000))
-        if opts.get("seek_absolute") is not None:
-            c.seek_book(int(float(opts["seek_absolute"]) * 1_000_000_000))
-        if opts.get("bookmark"):
-            self.window.quick_bookmark()
-        if opts.get("set_speed") is not None:
-            c.set_speed(float(opts["set_speed"]))
-        if opts.get("minimize"):
-            self.window.step_down()
+        from .cli import pending_options
+        for action, value in pending_options(opts):
+            try:
+                self._run_cli_action(action, value)
+            except Exception as exc:  # a bad command must never kill the app
+                print(f"CLI_ACTION_FAILED {action}: {exc!r}", file=__import__("sys").stderr)
         return False
+
+    def _run_cli_action(self, action, value):
+        c = self.controller
+        NS = 1_000_000_000
+        if action == "add_roots":
+            for folder in value:
+                self.repo.add_root(folder)
+        elif action == "scan":
+            self.window.start_scan()
+        elif action == "open":
+            self.window.open_path(value)
+        elif action == "play":
+            c.play()
+        elif action == "pause":
+            c.pause("cli")
+        elif action == "resume":
+            c.play()
+        elif action == "seek_relative":
+            c.seek_relative(int(round(value * NS)))
+        elif action == "seek_absolute":
+            c.seek_book(int(round(value * NS)))
+        elif action == "bookmark":
+            self.window.quick_bookmark()
+        elif action == "set_speed":
+            c.set_speed(float(value))
+        elif action == "minimize":
+            self.window.step_down()
 
     def do_open(self, files, n_files, hint):
         if self.window is None:
@@ -356,7 +408,7 @@ class BookPlayerApplication(Adw.Application):
         if integ.get("audio_interruptions", True):
             self._callwatcher = interruptions.CallWatcher(
                 on_call_start=lambda: self.controller.interrupt("call"),
-                on_call_end=lambda: self.controller.resume_after_interruption())
+                on_call_end=lambda: self.controller.resume_after_interruption("call"))
             self._callwatcher.start()
             self._sleepwatch = interruptions.LogindSleepWatcher(
                 on_suspend=lambda: self.controller.handle_suspend(),

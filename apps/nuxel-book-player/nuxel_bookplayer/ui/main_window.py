@@ -108,17 +108,19 @@ class MainWindow(Adw.ApplicationWindow):
         self.show_library(animate=False)
 
     def _layout_host(self):
-        # A simple stack so we can swap phone/wide boxes on resize.
+        # A simple stack so we can swap phone/wide boxes on resize.  Both
+        # shells are built once above; reuse them.  Re-appending widgets that
+        # already have a parent raises "gtk_widget_get_parent (child) == NULL"
+        # criticals and loses the children of the previous box.
         self.layout_stack = Gtk.Stack()
         self.layout_stack.set_transition_type(Gtk.StackTransitionType.NONE)
-        phone_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.phone_header2 = self.phone_header
-        phone_box.append(self.phone_header)
-        phone_box.append(self.phone_stack_stack)
-        self.bottom_bar = self.player_pane.bottom_bar()
-        phone_box.append(self.bottom_bar)
+        phone_box, self._phone_box = self._phone_box, None
+        if phone_box.get_parent() is not None:
+            phone_box.get_parent().remove(phone_box)
         self.layout_stack.add_named(phone_box, "phone")
         self._phone_box = phone_box
+        if self.wide_box.get_parent() is not None:
+            self.wide_box.get_parent().remove(self.wide_box)
         self.layout_stack.add_named(self.wide_box, "wide")
         self.layout_stack.set_visible_child_name("phone")
         return self.layout_stack
