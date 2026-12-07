@@ -1,7 +1,7 @@
-const CACHE = 'nuxel-devmgmt-v3-hardware110';
-const ASSETS = ['./', './index.html', './css/devmgmt.css?v=hardware110', './js/devmgmt.js?v=hardware110',
-  './js/devmgmt-parsers.js?v=hardware110', './js/hardware-inspector.js?v=hardware110', './manifest.json',
-  '../_shared/sysinfo.js', '../_shared/samples/sys-snapshot.json', './icons/icon-192.png', './icons/icon-512.png', './icons/icon.svg'];
+const CACHE = 'nuxel-devmgmt-v4-hardware120';
+const ASSETS = ['./', './index.html', './css/devmgmt.css?v=hardware120', './js/devmgmt.js?v=hardware120',
+  './js/devmgmt-parsers.js?v=hardware120', './js/hardware-inspector.js?v=hardware120', './manifest.json',
+  '../_shared/sysinfo.js', '../_shared/samples/sys-snapshot.json', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-48.png'];
 const assetURLs = new Set(ASSETS.map(p => new URL(p, self.location.href).href));
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));

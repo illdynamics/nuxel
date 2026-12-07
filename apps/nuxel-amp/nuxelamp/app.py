@@ -343,6 +343,11 @@ class Amp(Gtk.Application):
             if self._jack_was_playing and not self.interruption.active and self.engine and self.q.current:
                 self._jack_was_playing = False
                 self.wants_play = True
+                # Unplugging routed output to the speaker; the resumed stream must
+                # follow the re-inserted headphones (the codec jack route is the
+                # system owner's job; Amp only re-selects its output sink).
+                try:self.media_volume.refresh_sink()
+                except Exception:pass
                 self.engine.play()
                 self.update_background()
                 self.visibility(); self.changed()

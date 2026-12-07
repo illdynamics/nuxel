@@ -64,6 +64,15 @@ SCHEMA = "nuxel.media-volume/1"
 # empty; nuxel-audio-session owns /run/nuxel-wayland).  Overridable for tests.
 PULSE_SERVER = os.environ.get("NUXEL_PULSE_SERVER", "unix:/run/nuxel-wayland/pulse/native")
 PACTL = os.environ.get("NUXEL_PACTL", "pactl")
+# The physical-key owner (nuxel-button-manager) steps the authority on every
+# key press.  Those calls block the key loop on this CLI, so the owner's budget
+# is: pipeline ~150-200 ms (pactl + codec) and the key loop waits for it.
+# Below 250 % the contract only needs a readback; above it the CLI returns 3
+# (consent required) without touching the sink, so no wait is needed there.
+_MEDIA_VOLUME_FAST = os.environ.get("NUXEL_MEDIA_VOLUME_FAST") == "1"
+_RETRY_ATTEMPTS = 2 if _MEDIA_VOLUME_FAST else 40
+_RETRY_DELAY = 0.05 if _MEDIA_VOLUME_FAST else 0.5
+_RETRY_TIMEOUT = 2 if _MEDIA_VOLUME_FAST else 5
 
 
 # --------------------------------------------------------------------- files
@@ -214,7 +223,7 @@ def read_codec():
 
 
 # --------------------------------------------------------------------- sink
-def _run(argv, timeout=5):
+def _run(argv, timeout=_RETRY_TIMEOUT):
     try:
         p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
                            env={**os.environ, "PULSE_SERVER": PULSE_SERVER})
@@ -223,7 +232,7 @@ def _run(argv, timeout=5):
     return p, (p.stderr or p.stdout or "").strip()
 
 
-def _run_retry(argv, attempts=40, delay=0.5, timeout=5):
+def _run_retry(argv, attempts=_RETRY_ATTEMPTS, delay=_RETRY_DELAY, timeout=_RETRY_TIMEOUT):
     """Run with bounded retries for a not-yet-ready PipeWire session.
 
     At cold boot nuxel-audio-session.service comes up a few seconds AFTER this

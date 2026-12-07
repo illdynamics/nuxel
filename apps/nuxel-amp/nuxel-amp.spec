@@ -10,17 +10,18 @@ BuildArch:      noarch
 Requires:       python3-gobject
 Requires:       gstreamer1-plugins-good
 Requires:       gstreamer1-plugins-base
-# The shared 0-200% gain model and limiter live in one system module.
+# The shared 0-250% gain model and limiter live in one system module.
 Requires:       nuxel-media-volume
 # On images without that package the RPM is still installable; the app then
 # falls back to its own identical math (tests pin both).
 
 %description
 Native GTK4 classic-cyan audio player for Nuxel and Fedora.  v0.9.10-beta is
-the APP-AMP-MULTIMEDIA-07 build: media volume up to 200%% behind a one-time
+the APP-AMP-MULTIMEDIA-07 build: media volume up to 250%% behind a one-time
 confirmation, +5%% steps in both directions, the level persisted across
-reboots, and a single 0-dB digital boost stage with a -1 dBFS look-ahead
-limiter (nuxel-media-gaind) so boosted headphones music does not clip.
+reboots, a single 0-dB digital boost stage on the PipeWire sink, and jack
+pause/resume (3.5 mm removal pauses, re-insertion resumes and re-asserts the
+sink level).
 
 %prep
 %setup -q
@@ -50,10 +51,14 @@ install -m 644 org.nuxel.Amp.metainfo.xml %{buildroot}%{_datadir}/metainfo/
 # canonical hicolor sizes so the desktop, drawer and app switcher all use it.
 install -d %{buildroot}%{_datadir}/icons/hicolor/512x512/apps
 cp %{SOURCE1} %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/org.nuxel.Amp.png
+# No pre-rendered size set is committed, so every %files icon entry must exist:
+# fall back to the master logo for the sizes that have no dedicated render.
 for size in 32 48 64 96 128 192 256; do
   install -d %{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps
   if [ -f assets/icons/org.nuxel.Amp-${size}.png ]; then
     install -m 644 assets/icons/org.nuxel.Amp-${size}.png %{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps/org.nuxel.Amp.png
+  else
+    install -m 644 %{SOURCE1} %{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps/org.nuxel.Amp.png
   fi
 done
 
