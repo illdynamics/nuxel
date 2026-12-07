@@ -171,3 +171,18 @@ Timestamp: 2026-12-07 (CET)
   regression: production env correctly sets NUXEL_KBASE_WSI=1 + MESA_KBASE_NODE.
 - Regressions: 33 perf18d + 11 flatpak + 15 profile + 4 JS ALL PASS. No failed
   systemd units. Modem (ModemManager+radiod+radio-bridge), WiFi, USB net intact.
+
+## MILESTONE: REBOOT PERSISTENCE VERIFIED (2026-12-07 ~03:40 CET)
+- Warm reboot: device back in ~2min. Version v0.9.41-beta + all binaries persisted
+  (phoc 8bf64781, wlroots 4005e066, webkit d801befa, jsc 7b774eb5).
+- New phoc auto-start: "Kbase linux-dmabuf v3 initialized" + NUXEL-DECON-1 added.
+- zwp_linux_dmabuf_v1 v3 still advertised post-reboot => full stack persistent.
+- NOTE: deploy (even --no-restart) causes nuxel-wayland to go inactive via systemctl
+  daemon-reload; recovery = `systemctl restart nuxel-wayland`. Documented.
+
+## REMAINING (owner-interaction gated, honestly tracked)
+- ACTION 04 FINAL boundary: GTK->compositor surface DMA-BUF (WebKit internal export +
+  LINEAR mod match proven; final GTK presentation buffer not yet separately proven).
+  Profile stays gpu-rendered-shm-presented (measured) until this evidence.
+- ACTION 08/09/10: app matrix + Stremio + Parks&Rec playback (owner auth/content).
+- ACTION 17 remaining: 100-transition matrix, cold boot, 1h endurance (physical).
