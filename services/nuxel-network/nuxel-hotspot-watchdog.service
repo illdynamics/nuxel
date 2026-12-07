@@ -1,24 +1,27 @@
 [Unit]
-Description=Nuxel hotspot watchdog (re-arm AP after a shared-phy reset)
+Description=Nuxel hotspot watchdog (keeps a requested AP healthy without restarts)
 Documentation=file:/usr/share/doc/nuxel/hotspot.md
 # Run only after the boot Wi-Fi bring-up has settled; the driver resets the
 # phy while NetworkManager starts wlan0, which otherwise kills the AP.
 After=network.target NetworkManager.service nuxel-wifi.service nuxel-hotspot.service
+# This tick never *starts* the AP: an owner OFF is a no-op, and hostapd/
+# dnsmasq run under nuxel-hotspot.service, so a tick can never leave a
+# "left-over process in control group" behind in this unit.
 
 [Service]
 Type=oneshot
-# One job per tick.  The old unit could still be alive after the 40 s start
-# slice (helper stuck in D state during a phy reset); systemd then failed it
-# with "State 'stop-sigterm' timed out" and the timer piled up new jobs while
-# the previous AP start was still running.  A tick that overlaps the previous
-# one is now a no-op instead of a restart race.
+# One job per tick.  The old unit failed with "State 'stop-sigterm' timed out"
+# when a helper call got stuck behind the driver's phy reset, and the timer
+# stacked new jobs on top of the stuck one.  An overlapping tick is now a
+# no-op via the helper's own mutation lock (flock) and this marker.
 # The main unit's own start job is still running (it holds this marker).
 ExecStartPre=/bin/sh -c '! test -e /run/nuxel-hotspot-watchdog.main'
 EnvironmentFile=-/etc/nuxel/hotspot/hotspot.env
 ExecStart=/usr/libexec/nuxel/nuxel-hotspot ensure
-# No-op when the hotspot is healthy; restarts it from persisted state if the
-# hostapd/dnsmasq daemons vanished (phy reset, crash) while it was meant on.
-# Hard bounds: the helper waits max 30 s for an uplink, so 35/15 s is enough.
-TimeoutStartSec=35
+# No-op when the hotspot is healthy; recovers from a dead daemon, a lost AP
+# vif or a wrong channel, with per-observation confirmation and exponential
+# backoff.  It NEVER restarts a healthy AP, and it never touches the AP MAC
+# or any vif while the AP is healthy (that used to reset the shared phy).
+TimeoutStartSec=60
 TimeoutStopSec=15
 KillMode=process

@@ -20,6 +20,7 @@ import pytest
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -83,11 +84,12 @@ def test_helper_never_flips_nm_wifi_power():
 
 def test_watchdog_repoints_nat_when_uplink_changes():
     src = HELPER.read_text(encoding="utf-8")
-    seg = src[src.index("def ensure("):]
-    assert "current = _default_uplink()" in seg
-    assert "current != st.get(\"uplink\")" in seg
-    assert "apply_nat(ap, current)" in seg
-    assert "update_state(uplink=current, nat=True, nat_error=why)" in seg
+    seg = src[src.index("def probe("):src.index("HOTSPOT_UNIT = ")]
+    assert "uplink = _default_uplink()" in seg
+    # The decision must be made on the kernel rules, not on a cached boolean.
+    assert "_nat_installed(ap)" in seg
+    ens = src[src.index("def ensure("):src.index("BOOT_MARKER = CONF_DIR")]
+    assert "nat_present" in ens, "ensure() must use the live kernel NAT probe"
 
 
 def test_stop_releases_the_ap_vif():
@@ -186,59 +188,6 @@ def test_no_default_route_is_not_an_address_based_uplink(tmp_path, monkeypatch):
     assert calls == [["/usr/sbin/ip", "-4", "route", "show", "default"]]
 
 
-def test_uplink_loss_keeps_ap_and_retries_same_interface(tmp_path, monkeypatch):
-    m = _load(tmp_path)
-    state = {"enabled": True, "link_up": True, "interface": "wlan1",
-             "uplink": "nuxclat", "nat_applied": True}
-    route = ["nuxclat"]
-    calls = []
-    def update(**fields):
-        if "nat" in fields:
-            fields["nat_applied"] = fields.pop("nat")
-        state.update(fields)
-    monkeypatch.setattr(m, "status", lambda: dict(state))
-    monkeypatch.setattr(m, "_default_uplink", lambda: route[0])
-    monkeypatch.setattr(m, "_disable_powersave", lambda ap: None)
-    monkeypatch.setattr(m, "update_state", update)
-    monkeypatch.setattr(m, "start", lambda *a: pytest.fail("healthy AP restarted"))
-    monkeypatch.setattr(m, "apply_nat", lambda ap, up: (calls.append((ap, up)) or (True, "")))
-    assert m.ensure("", "")["action"] == "noop"
-    route[0] = ""
-    result = m.ensure("", "")
-    assert not result["uplink_available"]
-    assert not result["nat_applied"]
-    assert state["uplink"] == ""
-    assert not calls
-    route[0] = "nuxclat"
-    assert m.ensure("", "")["action"] == "renat"
-    assert calls == [("wlan1", "nuxclat")]
-    assert state["nat_applied"] is True
-
-
-def test_nat_failure_retried_without_interface_change(tmp_path, monkeypatch):
-    m = _load(tmp_path)
-    state = {"enabled": True, "link_up": True, "interface": "wlan1",
-             "uplink": "nuxclat", "nat_applied": False}
-    outcomes = iter([(False, "temporary failure"), (True, "")])
-    calls = []
-    def update(**fields):
-        if "nat" in fields:
-            fields["nat_applied"] = fields.pop("nat")
-        state.update(fields)
-    def apply(ap, up):
-        calls.append((ap, up))
-        return next(outcomes)
-    monkeypatch.setattr(m, "status", lambda: dict(state))
-    monkeypatch.setattr(m, "_default_uplink", lambda: "nuxclat")
-    monkeypatch.setattr(m, "_disable_powersave", lambda ap: None)
-    monkeypatch.setattr(m, "update_state", update)
-    monkeypatch.setattr(m, "apply_nat", apply)
-    assert not m.ensure("", "")["nat_applied"]
-    assert m.ensure("", "")["action"] == "renat"
-    assert len(calls) == 2
-    assert state["nat_applied"]
-
-
 def test_watchdog_skips_concurrent_mutation(tmp_path, monkeypatch):
     m = _load(tmp_path)
     monkeypatch.setattr(m, "RUN", str(tmp_path))
@@ -271,3 +220,261 @@ def test_hotspot_ownership_policy_is_packaged_and_deployed():
     deploy = read("scripts/nuxel-deploy-live.py")
     assert rel in deploy
     assert '"/etc/NetworkManager/conf.d/10-nuxel-s10plus-wifi.conf", 0o644' in deploy
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-07 ROCK-SOLID connectivity regressions.  Each test reproduces one
+# live failure sequence observed on the S10+ (see
+# docs/connectivity-stability/FINAL_REPORT.md).  All privileged operations are
+# mocked; the helper itself is executed, not pattern-matched.
+# ---------------------------------------------------------------------------
+def _mk(tmp_path, monkeypatch, ap_up=True, daemons=True, uplink="wlan0",
+        nat=True, channel=6, clients=0):
+    """Build a fake-but-consistent ``status()`` for the AP under test."""
+    m = _load(tmp_path)
+    monkeypatch.setattr(m, "RUN", str(tmp_path))
+    monkeypatch.setattr(m, "STATE", str(tmp_path / "state.json"))
+    monkeypatch.setattr(m, "HEAL", str(tmp_path / "heal.json"))
+    monkeypatch.setattr(m.os, "geteuid", lambda: 0)
+    st = {"enabled": bool(daemons), "link_up": bool(ap_up), "interface": "wlan1",
+          "nat_applied": nat, "uplink": uplink, "clients": clients,
+          "channel": channel, "state": "on" if daemons else "off"}
+    # probe()/status() get daemon liveness from _alive()/pid files; answer from
+    # the fixture so the test is identical on Linux and macOS (no /proc).
+    pid = os.getpid()
+    st["hostapd_pid"] = pid if daemons else None
+    st["dnsmasq_pid"] = pid if daemons else None
+    monkeypatch.setattr(m, "_alive", lambda p: bool(p) and p != 0)
+    m.RUN = str(tmp_path)
+    if daemons:
+        (tmp_path / "hostapd.pid").write_text(str(pid))
+        (tmp_path / "dnsmasq.pid").write_text(str(pid))
+    # status() is the real implementation; only its host-environment calls are
+    # stubbed so the test runs identically outside the phone.
+    real_status = m.status
+    if daemons:
+        monkeypatch.setattr(m, "_iface_running", lambda ap: bool(ap_up))
+        monkeypatch.setattr(m, "_count_stations", lambda ap: clients)
+        monkeypatch.setattr(m, "_disable_powersave", lambda ap: None)
+        def _apply(ap, up, _st=st):
+            _st["nat_present"] = True
+            return (True, "")
+        monkeypatch.setattr(m, "apply_nat", _apply)
+        monkeypatch.setattr(m, "run", lambda *a, **k: subprocess.CompletedProcess(
+            a[0] if a else [], 0, "1", ""))
+    monkeypatch.setattr(m, "boot_requested", lambda: True)
+    # The lifecycle state file is what a real start() would have left behind.
+    if daemons:
+        import json as _json
+        (tmp_path / "state.json").write_text(_json.dumps({
+            "ssid": "NuxNet", "interface": "wlan1", "uplink": uplink,
+            "started_at": int(time.time()), "nat": nat}))
+    monkeypatch.setattr(m, "read_persisted_credentials", lambda: ("NuxNet", "test-pass-123"))
+    monkeypatch.setattr(m, "_disable_powersave", lambda ap: None)
+    st["nat_present"] = nat
+    monkeypatch.setattr(m, "_nat_installed", lambda ap: st["nat_present"])
+    monkeypatch.setattr(m, "_ap_channel", lambda ap: st.get("channel", 6))
+    # In-memory heal store with the real increment/reset semantics.
+    heal = {"doc": {}}
+    monkeypatch.setattr(m, "_load_heal", lambda: dict(heal["doc"]))
+    monkeypatch.setattr(m, "_save_heal", lambda doc: heal.__setitem__("doc", dict(doc)))
+    monkeypatch.setattr(m, "_reset_heal", lambda: heal.__setitem__("doc", {}))
+    monkeypatch.setattr(m, "_record_failure",
+                        lambda code="", detail="": heal["doc"].update(
+                            failures=int(heal["doc"].get("failures") or 0) + 1,
+                            last_error_code=code))
+    state = {"current": uplink}
+    monkeypatch.setattr(m, "_default_uplink", lambda: state["current"])
+    return m, st, state
+
+
+def _forbid_start(m, monkeypatch):
+    calls = []
+    monkeypatch.setattr(m, "start", lambda *a, **k: calls.append((a, k)) or {
+        "success": True, "enabled": True})
+    return calls
+
+
+def test_healthy_ap_is_never_restarted_or_repinned(tmp_path, monkeypatch):
+    m, st, _ = _mk(tmp_path, monkeypatch)
+    calls = _forbid_start(m, monkeypatch)
+    reconnects = []
+
+    def _apply(ap, up):           # installs the rule, as the real code does
+        reconnects.append((ap, up))
+        st["nat_present"] = True
+        return (True, "")
+    monkeypatch.setattr(m, "apply_nat", _apply)
+    for _ in range(40):  # two minutes of 3 s ticks with a client associated
+        st["clients"] = 1
+        res = m.ensure("", "")
+        assert res["success"] and res["action"] == "noop"
+    assert calls == [], "healthy AP was restarted"
+    assert reconnects == [], "healthy AP had its NAT rewritten"
+
+
+def test_status_is_read_only(tmp_path, monkeypatch):
+    m, st, _ = _mk(tmp_path, monkeypatch)
+    calls = []
+    for name in ("apply_nat", "start", "stop", "_repair_interface",
+                 "_ap_capable_interface", "_disable_powersave"):
+        monkeypatch.setattr(m, name, lambda *a, **k: calls.append(name))
+    m.status()
+    assert calls == []
+
+
+def test_uplink_loss_preserves_ap_and_same_interface_return_reconciles(tmp_path, monkeypatch):
+    m, st, route = _mk(tmp_path, monkeypatch)
+    calls = _forbid_start(m, monkeypatch)
+    nat_calls = []
+    monkeypatch.setattr(m, "apply_nat",
+                        lambda ap, up: nat_calls.append((ap, up)) or (True, ""))
+    route["current"] = ""
+    st["nat_present"] = False
+    res = m.ensure("", "")
+    assert res["success"] and res["action"] == "noop"
+    assert calls == [], "uplink loss must not restart the AP"
+    route["current"] = "wlan0"          # SAME interface comes back
+    res = m.ensure("", "")
+    assert nat_calls == [("wlan1", "wlan0")]
+    assert calls == []
+
+
+def test_nat_loss_by_firewall_reload_is_reconciled_in_place(tmp_path, monkeypatch):
+    m, st, _ = _mk(tmp_path, monkeypatch)
+    calls = _forbid_start(m, monkeypatch)
+    st["nat_present"] = False       # kernel chains vanished behind our back
+    nat_calls = []
+    monkeypatch.setattr(m, "apply_nat",
+                        lambda ap, up: nat_calls.append((ap, up)) or (True, ""))
+    assert m.ensure("", "")["action"] == "renat"
+    assert nat_calls == [("wlan1", "wlan0")], "stale NAT not re-installed"
+    assert calls == [], "NAT repair must never restart hostapd/dnsmasq"
+
+
+def test_single_ambiguous_observation_does_not_restart(tmp_path, monkeypatch):
+    m, st, _ = _mk(tmp_path, monkeypatch, ap_up=False)
+    calls = _forbid_start(m, monkeypatch)
+    res = m.ensure("", "")
+    assert res["action"] == "confirm" and calls == []
+    res = m.ensure("", "")          # second consecutive observation confirms
+    assert res["action"] == "recovered" and len(calls) == 1
+
+
+def test_dead_daemons_recover_once(tmp_path, monkeypatch):
+    m, st, _ = _mk(tmp_path, monkeypatch, daemons=False)
+    boot = {"on": True}
+    monkeypatch.setattr(m, "boot_requested", lambda: boot["on"])
+    calls = _forbid_start(m, monkeypatch)
+    assert m.ensure("", "")["action"] == "recovered"
+    assert len(calls) == 1
+    assert calls[0][1].get("explicit") is False
+
+
+def test_owner_off_is_never_undone(tmp_path, monkeypatch):
+    m, st, _ = _mk(tmp_path, monkeypatch, daemons=False)
+    monkeypatch.setattr(m, "boot_requested", lambda: False)
+    calls = _forbid_start(m, monkeypatch)
+    res = m.ensure("", "")
+    assert res["state"] == "off" and calls == []
+
+
+def test_ap_off_channel_triggers_recovery(tmp_path, monkeypatch):
+    m, st, _ = _mk(tmp_path, monkeypatch, channel=11)   # driver moved the vif
+    calls = _forbid_start(m, monkeypatch)
+    assert m.ensure("", "")["action"] == "confirm"
+    assert m.ensure("", "")["action"] == "recovered"
+    assert len(calls) == 1
+
+
+def test_watchdog_does_not_recover_without_credentials(tmp_path, monkeypatch):
+    m, st, _ = _mk(tmp_path, monkeypatch, daemons=False)
+    monkeypatch.setattr(m, "read_persisted_credentials", lambda: ("", ""))
+    monkeypatch.setattr(m, "DEFAULT_PASSWORD", "")
+    calls = _forbid_start(m, monkeypatch)
+    res = m.ensure("", "")
+    assert res["action"] == "blocked"
+    assert res["error_code"] == "NO_CREDENTIALS"
+    assert calls == [], "no secret may be invented"
+
+
+def test_recovery_backoff_grows_and_caps():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("nhb", HELPER)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    assert m.backoff_seconds(0) == 0
+    assert m.backoff_seconds(1) == 60
+    assert m.backoff_seconds(2) == 120
+    assert m.backoff_seconds(3) == 240
+    assert m.backoff_seconds(9) == m.BACKOFF_CAP == 600
+
+
+def test_no_compiled_in_hotspot_secret():
+    src = HELPER.read_text(encoding="utf-8")
+    assert 'DEFAULT_PASSWORD = os.environ.get("NUXEL_HOTSPOT_PASSWORD", "")' in src
+    qs = read("pwa/nuxel-home/js/qs.js")
+    assert "Bamischijf" not in qs, "Quick Settings must not embed the hotspot passphrase"
+    nm = read("services/nuxel-bridge/src/network_manager.py")
+    assert "_write_hotspot_env" in nm, "bridge must own credential persistence"
+    assert "secrets.token_urlsafe" in nm, "first run must generate a random secret"
+
+
+def test_credentials_are_persisted_0600_and_roundtrip(tmp_path):
+    m = _load(tmp_path)
+    env = tmp_path / "hotspot.env"
+    m._write_private(str(env), "NUXEL_HOTSPOT_SSID='a b'\nNUXEL_HOTSPOT_PASSWORD='x'\n")
+    assert oct(env.stat().st_mode & 0o777) == "0o600"
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("nhc", HELPER)
+    m2 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m2)
+    m2.HOTSPOT_ENV = str(env)
+    ssid, pw = m2.read_persisted_credentials()
+    assert (ssid, pw) == ("a b", "x")
+    tricky = "pa'ss word!"
+    m2._write_private(str(env), "NUXEL_HOTSPOT_SSID=%s\nNUXEL_HOTSPOT_PASSWORD=%s\n"
+                      % (m2.env_quote("NuxNet"), m2.env_quote(tricky)))
+    assert m2.read_persisted_credentials() == ("NuxNet", tricky)
+
+
+def test_ap_guard_shell_is_valid_and_renames_only(tmp_path):
+    m = _load(tmp_path)
+    m.RUN = str(tmp_path)
+    m.install_ap_guard()
+    body = (tmp_path / "ap-guard.sh").read_text(encoding="utf-8")
+    subprocess.run(["sh", "-n", str(tmp_path / "ap-guard.sh")], check=True)
+    assert "ip link set dev" in body and " name " in body
+    assert " del" not in body and " down" not in body, "guard must never remove the vif"
+
+
+def test_hostapd_conf_records_channel():
+    src = HELPER.read_text(encoding="utf-8")
+    seg = src[src.index("def write_hostapd_conf"):src.index("def install_ap_guard")]
+    assert "ap.channel" in seg
+
+
+def test_explicit_start_refuses_under_vpn_killswitch(tmp_path, monkeypatch):
+    m = _load(tmp_path)
+    monkeypatch.setattr(m.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(m, "_reset_heal", lambda: None)
+    monkeypatch.setattr(m, "_killswitch_allows_share", lambda: False)
+    # Every privileged step past the guard is a hard failure for this test.
+    for name in ("_ensure_wifi_unblocked", "stop", "_ap_capable_interface",
+                 "write_hostapd_conf", "write_dnsmasq_conf", "install_ap_guard"):
+        monkeypatch.setattr(m, name, lambda *a, **k: pytest.fail(name + " ran"))
+    res = m.start("NuxNet", "test-pass-123", explicit=True)
+    assert res["success"] is False
+    assert res["error_code"] == "KILLSWITCH_ACTIVE"
+
+
+def test_watchdog_recovery_not_gated_by_killswitch(tmp_path, monkeypatch):
+    # The guard is only meaningful for an explicit owner start; a recovery of a
+    # previously-requested AP must not be silently blocked by it.
+    src = (ROOT / "services/nuxel-network/nuxel-hotspot.py").read_text()
+    start = src.index("def start(")
+    guard = src.index("_killswitch_allows_share()", start)
+    ensure = src.index("def ensure(")
+    assert start < guard < ensure
+    seg = src[start:guard]
+    assert "if explicit:" in seg

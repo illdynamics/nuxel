@@ -1,12 +1,14 @@
 [Unit]
-Description=Nuxel hotspot watchdog timer (self-heal AP after phy reset)
+Description=Nuxel hotspot watchdog timer (self-heal only when the AP is not healthy)
 
 [Timer]
-# First check shortly after boot, then keep watching.  No Persistent= because
-# a missed tick while suspended is irrelevant for an always-on AP.
+# First check shortly after boot, then every 30 s.  A healthy tick is a
+# sub-second read-only probe, so 30 s costs no measurable CPU.  Recovery is
+# additionally gated on two consecutive unhealthy observations (60 s) and an
+# exponential backoff, which is what prevents restart storms.
 OnBootSec=45s
 OnUnitActiveSec=30s
-AccuracySec=5s
+AccuracySec=2s
 Unit=nuxel-hotspot-watchdog.service
 
 [Install]

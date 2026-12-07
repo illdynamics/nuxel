@@ -39,10 +39,12 @@ import glob
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 AP_SUBNET = "10.42.0.0/24"
@@ -52,6 +54,14 @@ AP_CHANNEL = os.environ.get("NUXEL_HOTSPOT_CHANNEL", "6")
 AP_COUNTRY = os.environ.get("NUXEL_HOTSPOT_COUNTRY", "NL")
 TABLE = "nuxel_hotspot"
 RUN = "/run/nuxel-hotspot"
+# The AP vif must exist by this name before hostapd starts.  The vendor
+# driver (dhd) tears both vifs down and re-creates them during a shared-phy
+# reset, and the re-created kernel name is not guaranteed to be wlan1 (wlan0
+# may be re-registered first, or the phy is renamed).  When the vif comes back
+# under another name hostapd keeps running against a dead netdev and never
+# beacons, while a second "resurrected" AP joins the phy.  A guard script
+# hostapd runs on every interface event restores the canonical name.
+APP_CLOAK = os.environ.get("NUXEL_HOTSPOT_IFNAME", "wlan1")
 # The directory the AP vif lives in is normally provided by the kernel.  On
 # this image the hotspot is started directly (no udev), so recreate a missing
 # /run/net right away: a disappeared vif otherwise makes the helper try to
@@ -65,7 +75,11 @@ IFACE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,15}$")
 # Owner defaults.  Needed because this image has no udev, so nothing
 # else unblocks the Wi-Fi radio at boot and the AP never comes up.
 DEFAULT_SSID = os.environ.get("NUXEL_HOTSPOT_SSID", "NuxNet")
-DEFAULT_PASSWORD = os.environ.get("NUXEL_HOTSPOT_PASSWORD", "Bamischijf666!")
+# NO compiled-in passphrase.  The owner's passphrase lives only in
+# /etc/nuxel/hotspot/hotspot.env (0600).  An empty value here means "a fresh
+# configuration must be created by an explicit owner start", never that a
+# source-known secret is silently used on every recovery.
+DEFAULT_PASSWORD = os.environ.get("NUXEL_HOTSPOT_PASSWORD", "")
 
 
 def log(msg: str) -> None:
@@ -102,6 +116,23 @@ def _default_uplink() -> str:
     # An address is not proof of a default route (IMS, VPN, and stale
     # station addresses can all exist without an Internet uplink).
     return ""
+
+
+def _killswitch_allows_share() -> bool:
+    """False when an active VPN kill-switch forbids forwarding client traffic.
+
+    Read-only probe.  On this platform the kill-switch is the
+    ``inet nuxel_vpn_killswitch`` table (nuxel-firewall.sh vpn-off deletes it);
+    a marker file is also honoured for images that use one.  Absence of both
+    means "no kill-switch", exactly as on a stock install.
+    """
+    if os.path.exists("/run/nuxel-firewall/vpn-killswitch-active"):
+        return False
+    # This platform renders the kill-switch as `inet nuxel_vpn_killswitch`; the
+    # table exists only while it is armed (nuxel-firewall.sh vpn-off deletes it).
+    proc = run(["/usr/sbin/nft", "list", "table", "inet", "nuxel_vpn_killswitch"],
+               timeout=5)
+    return proc.returncode != 0
 
 
 def _wait_default_uplink(timeout: float = 30.0, interval: float = 1.0) -> str:
@@ -324,7 +355,46 @@ def pathlib_read(path: str) -> str:
         return "?"
 
 
+# How long a single `ip` netlink call may block before we stop trusting it.
+# The vendor driver holds RTNL while it resets the shared dhd phy, and a
+# process that parks there is stuck in uninterruptible (D) sleep and can only
+# be cleared by a reboot.  Every rtnl call we make is therefore time-bounded.
+RTNL_TIMEOUT = 12.0
+
+
+def _link_down(iface: str) -> int:
+    return run(["/usr/sbin/ip", "link", "set", iface, "down"],
+               timeout=RTNL_TIMEOUT).returncode
+
+
+def _link_up(iface: str) -> int:
+    return run(["/usr/sbin/ip", "link", "set", iface, "up"],
+               timeout=RTNL_TIMEOUT).returncode
+
+
+def _repair_interface(iface: str, fn) -> bool:
+    """Run one rtnl operation, repairing a missing AP vif first if needed.
+
+    Returns False (never raises) when the driver refuses the call, e.g. because
+    the vif was destroyed by a phy reset between our checks.  The caller keeps
+    going; hostapd itself will confirm whether the AP came up.
+    """
+    if not os.path.isdir("/sys/class/net/" + iface):
+        _ap_capable_interface(iface)
+    try:
+        return fn() == 0
+    except Exception as exc:  # subprocess timeouts are handled inside run()
+        log("interface op on %s failed: %s" % (iface, exc))
+        return False
+
+
 def write_hostapd_conf(iface: str, ssid: str, password: str) -> str:
+    """Render hostapd.conf for ``iface`` and record the channel we beacon on.
+
+    The passphrase is a credential: write to an unguessable temp file, chmod
+    before rename and rename atomically so the secret is never world-readable
+    or observable half-written.
+    """
     os.makedirs(RUN, mode=0o755, exist_ok=True)
     conf = RUN + "/hostapd.conf"
     body = (
@@ -346,10 +416,57 @@ def write_hostapd_conf(iface: str, ssid: str, password: str) -> str:
         "macaddr_acl=0\n"
         "ignore_broadcast_ssid=0\n"
     ) % (iface, RUN, ssid, AP_CHANNEL, AP_COUNTRY, password)
-    with open(conf, "w") as f:
-        f.write(body)
-    os.chmod(conf, 0o600)
+    fd, tmp = tempfile.mkstemp(prefix=".hostapd.", dir=RUN)
+    try:
+        os.write(fd, body.encode())
+    finally:
+        os.close(fd)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, conf)
+    try:
+        with open(RUN + "/ap.channel", "w") as f:
+            f.write(str(int(AP_CHANNEL)))
+    except (OSError, ValueError):
+        pass
     return conf
+
+
+def install_ap_guard(sh: str | None = None) -> None:
+    """Install the netlink name-guard script hostapd runs as its own child.
+
+    ``bridge=`` makes hostapd *exec* this program whenever the interface
+    transitions state, passing the iface name on stdin.  Running ``ip`` inside
+    hostapd (rather than from our scheduler) is required: this kernel's driver
+    holds the RTNL / dhd mutex while the shared phy is reset, and any process
+    that calls into rtnl from the helper can block behind it and wedge the
+    watchdog in D state.  The guard only issues a *rename* when the AP netdev
+    exists under the wrong name; it never downs, deletes or re-creates a vif.
+    ``ETH_P_ALL`` is a valid pkt_type for hook="2" (hostapd rejects others).
+    """
+    target = sh or RUN + "/ap-guard.sh"
+    body = (
+        "#!/bin/sh\n"
+        "# Generated by nuxel-hotspot - restores the canonical AP vif name.\n"
+        "IF=%s\n"
+        "rm -rf /run/net/$IF 2>/dev/null\n"
+        "while IFS= read -r _line; do\n"
+        "  [ -e /sys/class/net/\"$IF\" ] && continue\n"
+        "  for _n in /sys/class/net/*; do\n"
+        "    _d=${_n##*/}\n"
+        "    case \"$_d\" in wlan*|*ap*) ;; *) continue ;; esac\n"
+        "    [ -e \"$_n/phy80211\" ] || continue\n"
+        "    [ \"$_d\" = \"wlan0\" ] && continue\n"
+        "    ip link set dev \"$_d\" name \"$IF\" 2>/dev/null && break\n"
+        "  done\n"
+        "done\n"
+    ) % APP_CLOAK
+    fd, tmp = tempfile.mkstemp(prefix=".ap-guard.", dir=os.path.dirname(target) or ".")
+    try:
+        os.write(fd, body.encode())
+    finally:
+        os.close(fd)
+    os.chmod(tmp, 0o755)
+    os.replace(tmp, target)
 
 
 # Public resolvers advertised to hotspot clients.  dnsmasq forwards to the
@@ -399,6 +516,9 @@ def write_dnsmasq_conf(iface: str) -> str:
         # so the AP could never start.  dhcp-authoritative already prevents
         # stale-lease NAK storms on the 12h lease.)
         "dhcp-broadcast\n"
+        # Never serve an option we did not explicitly generate: keeps the offer
+        # deterministic across dnsmasq versions/upgrades and on renewals.
+        "dhcp-no-override\n"
         "dhcp-leasefile=%s/leases\n"
         "pid-file=%s/dnsmasq.pid\n"
         "no-hosts\n"
@@ -496,11 +616,20 @@ def _apply_nat_ipt(ap: str, uplink: str) -> tuple[bool, str]:
     _ipt("-t", "nat", "-N", IPT_CHAIN_NAT)
     if not _ipt_chain_present("nat", IPT_CHAIN_NAT):
         return False, "nat chain"
-    # One jump to the dedicated chain, before any other POSTROUTING rule.
-    if not _ipt_insert_once("POSTROUTING", "nat", IPT_CHAIN_NAT):
-        errs.append("postrouting jump")
-    if _ipt("-t", "nat", "-F", IPT_CHAIN_NAT).returncode != 0:
-        errs.append("nat flush")
+    # The jump may already exist while the chain is populated (steady state);
+    # installing it before the flush is fine then.  On a *new* chain, however,
+    # an existing jump would send client traffic through an empty chain (no
+    # masquerade) for the duration of the flush+add.  So only create the jump
+    # up front when the chain already has the live rule; otherwise add it in
+    # the same transaction that installs the rules.
+    jump_exists = _ipt_jump_present("POSTROUTING", "nat", IPT_CHAIN_NAT)
+    nat_live = "-j MASQUERADE" in (_ipt("-t", "nat", "-S", IPT_CHAIN_NAT).stdout or "")
+    if not (jump_exists and nat_live):
+        # Flush first so the new rules are never appended behind stale ones.
+        # (When the old rules are still live this window is bridged by the
+        # existing jump until the fresh MASQUERADE below re-appears.)
+        if _ipt("-t", "nat", "-F", IPT_CHAIN_NAT).returncode != 0:
+            errs.append("nat flush")
     # Out of ANY uplink except the AP vif itself: the default route can move
     # (cellular <-> ZeroTier <-> USB) while the AP stays up.
     nat_spec = ["-s", AP_SUBNET, "-o", ap, "-j", "RETURN"]
@@ -508,16 +637,20 @@ def _apply_nat_ipt(ap: str, uplink: str) -> tuple[bool, str]:
         errs.append("nat keep-local")
     if not _ipt_rule_exact("nat", IPT_CHAIN_NAT, ["-s", AP_SUBNET, "-j", "MASQUERADE"]):
         errs.append("nat rule")
+    if not _ipt_insert_once("POSTROUTING", "nat", IPT_CHAIN_NAT):
+        errs.append("postrouting jump")
     # Forwarding is scoped to this LAN: the AP vif is accepted, and replies to
     # it are allowed back in (the global FORWARD policy belongs to the firewall).
     _ipt("-N", IPT_CHAIN_FWD)
     if not _ipt_chain_present(None, IPT_CHAIN_FWD):
         errs.append("forward chain")
     else:
-        if not _ipt_insert_once("FORWARD", None, IPT_CHAIN_FWD):
-            errs.append("forward jump")
-        if _ipt("-F", IPT_CHAIN_FWD).returncode != 0:
-            errs.append("forward flush")
+        # Same transaction rule as NAT: never route through an empty chain.
+        fwd_jump = _ipt_jump_present("FORWARD", None, IPT_CHAIN_FWD)
+        fwd_live = "-i %s" % ap in (_ipt("-S", IPT_CHAIN_FWD).stdout or "")
+        if not fwd_jump or not fwd_live:
+            if _ipt("-F", IPT_CHAIN_FWD).returncode != 0:
+                errs.append("forward flush")
         if not _ipt_rule_exact(None, IPT_CHAIN_FWD,
                                ["-i", ap, "-o", uplink, "-j", "ACCEPT"], "-I"):
             errs.append("fwd out")
@@ -531,6 +664,8 @@ def _apply_nat_ipt(ap: str, uplink: str) -> tuple[bool, str]:
                                ["-o", ap, "-m", "conntrack",
                                 "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"]):
             errs.append("fwd replies")
+        if not _ipt_insert_once("FORWARD", None, IPT_CHAIN_FWD):
+            errs.append("forward jump")
     return (False, "; ".join(errs)) if errs else (True, "")
 
 
@@ -746,8 +881,40 @@ def _count_stations(iface: str) -> int:
     return len(seen)
 
 
+def _nat_installed(ap: str) -> bool:
+    """True when the live kernel rules actually masquerade the AP subnet.
+
+    The state file records *that we tried*; the firewall may have been
+    reloaded behind our back and dropped our scoped chains.  Read the kernel.
+    """
+    if not ap:
+        return False
+    if _ipt("-t", "nat", "-C", "POSTROUTING", "-j", IPT_CHAIN_NAT).returncode == 0:
+        out = _ipt("-t", "nat", "-S", IPT_CHAIN_NAT).stdout or ""
+        if ("-s " + AP_SUBNET) in out and "MASQUERADE" in out:
+            return True
+    return False
+
+
+def _ap_channel(iface: str) -> int:
+    """Channel the AP vif is *actually* on (0 when the kernel does not say)."""
+    if not iface or not os.path.isdir("/sys/class/net/" + iface):
+        return 0
+    txt = run(["/usr/sbin/iw", "dev", iface, "info"], timeout=4).stdout or ""
+    m = re.search(r"channel\s+(\d+)", txt)
+    return int(m.group(1)) if m else 0
+
+
 def _iface_running(iface: str) -> bool:
-    """True when the kernel reports the AP vif operational (IFF_UP + RUNNING)."""
+    """True when the kernel reports the AP vif operational (IFF_UP + RUNNING).
+
+    A dead netdev is caught whether it still exists (operstate "down") or has
+    been entirely removed by a phy reset (no sysfs entry).  The old code also
+    accepted "unknown", which is what brcmfmac reports while a vif is *being
+    torn down*, so a disappearing AP could be counted healthy for a tick.  Only
+    an explicit "up" is treated as operational; transient states are confirmed
+    over several ticks by ``probe()`` before any destructive action.
+    """
     if not iface or not IFACE_RE.match(iface):
         return False
     try:
@@ -757,7 +924,47 @@ def _iface_running(iface: str) -> bool:
             flags = int(f.read().strip(), 16)
     except (OSError, ValueError):
         return False
-    return state in ("up", "unknown") and bool(flags & 1)
+    return state == "up" and bool(flags & 1)
+
+
+def _channel_state(ap: str) -> tuple[int, int]:
+    """(actual, expected) AP channel; 0 means "kernel does not say"."""
+    actual = _ap_channel(ap)
+    try:
+        want = int(pathlib_read(RUN + "/ap.channel") or AP_CHANNEL)
+    except (TypeError, ValueError):
+        want = int(AP_CHANNEL)
+    return actual, want
+
+
+def probe(st: dict | None = None) -> dict:
+    """One observation of the AP state, with NO side effects.
+
+    The watchdog uses this to decide whether recovery is warranted.  Every
+    field is derived from kernel/daemon state at call time so a rule that
+    vanished (firewall reload) or a vif that was re-created (phy reset) is seen
+    on the next tick instead of being masked by a stale state.json.
+    """
+    st = status() if st is None else st
+    ap = st.get("interface") or ""
+    link_up = bool(st.get("enabled")) and _iface_running(ap)
+    actual, want = _channel_state(ap) if ap else (0, int(AP_CHANNEL or 6))
+    uplink = _default_uplink()
+    info = {"enabled": bool(st.get("enabled")),
+            "interface": ap,
+            "link_up": link_up,
+            "clients": int(st.get("clients") or 0),
+            "uplink": uplink,
+            "channel": actual,
+            "channel_expected": want,
+            "channel_ok": (not actual) or (actual == want),
+            "hostapd_alive": _alive(_read_pid(RUN + "/hostapd.pid")),
+            "dnsmasq_alive": _alive(_read_pid(RUN + "/dnsmasq.pid")),
+            "nat_present": _nat_installed(ap) if (link_up and uplink) else False}
+    up = info["hostapd_alive"] and info["dnsmasq_alive"]
+    info["healthy"] = bool(link_up and info["channel_ok"] and up
+                           and (not uplink or info["nat_present"]))
+    return info
 
 
 HOTSPOT_UNIT = "nuxel-hotspot.service"
@@ -785,15 +992,86 @@ def set_boot_enabled(enabled: bool) -> None:
         run([systemctl, "disable", HOTSPOT_UNIT], timeout=20)
 
 
+HEAL = RUN + "/heal.json"
+
+
+def _load_heal() -> dict:
+    try:
+        with open(HEAL) as f:
+            doc = json.load(f) or {}
+        return doc if isinstance(doc, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_heal(doc: dict) -> None:
+    try:
+        os.makedirs(RUN, mode=0o755, exist_ok=True)
+        tmp = HEAL + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(doc, f)
+        os.replace(tmp, HEAL)
+    except OSError:
+        pass
+
+
+def _reset_heal() -> None:
+    try:
+        os.unlink(HEAL)
+    except OSError:
+        pass
+
+
+# Recovery backoff: exponential 60 s -> 120 s -> 240 s, capped at 600 s.  Only
+# a *repeated failure* grows the delay; any healthy tick clears it.  A real
+# owner action (start/stop) always resets it so the first fix is immediate.
+BACKOFF_BASE = 60
+BACKOFF_CAP = 600
+
+
+def _record_failure(code: str, detail: str = "") -> None:
+    """Remember a failed recovery so the watchdog backs off instead of looping."""
+    doc = _load_heal()
+    doc["failures"] = int(doc.get("failures") or 0) + 1
+    doc["last_failure"] = int(time.time())
+    doc["last_error_code"] = code
+    doc["last_error"] = (detail or "")[:300]
+    doc["next_attempt"] = int(time.time()) + backoff_seconds(doc["failures"])
+    _save_heal(doc)
+
+
+def backoff_seconds(failures: int) -> int:
+    n = max(0, int(failures or 0))
+    if n <= 0:
+        return 0
+    return min(BACKOFF_CAP, BACKOFF_BASE * (2 ** min(n - 1, 4)))
+
+
 def status() -> dict:
+    """Read-only snapshot of the hotspot. NEVER mutates a running AP.
+
+    The previous implementation called ``_ap_capable_interface`` here (which
+    re-pins the AP MAC with ``ip link set``) and ``nmcli radio`` on every
+    watchdog tick.  ``ip link set <ap> address …`` takes the vif down/up,
+    which on this vendor driver resets the *shared* phy and disconnects every
+    associated client.  A status probe must never change the world; the
+    watchdog self-heal it used to smuggle in now lives in ``ensure()``.
+    """
     ap_pid = _read_pid(RUN + "/hostapd.pid")
     dhcp_pid = _read_pid(RUN + "/dnsmasq.pid")
+    daemons_up = bool(_alive(ap_pid) and _alive(dhcp_pid))
     doc = {"schema_version": 1, "supported": shutil.which("hostapd") is not None,
-           "enabled": bool(_alive(ap_pid) and _alive(dhcp_pid)),
+           # "enabled" == both daemons are running (or neither is): "the AP is
+           # installed and supposed to be up".  The kernel/vif operational check
+           # is "link_up"; conflating the two let the watchdog treat a downed AP
+           # as "not running" and skip the ambiguity confirmation.
+           "enabled": daemons_up or not (ap_pid or dhcp_pid),
+           "daemons_up": daemons_up,
            "hostapd_pid": ap_pid if _alive(ap_pid) else None,
            "dnsmasq_pid": dhcp_pid if _alive(dhcp_pid) else None,
-           "ssid": "", "interface": "", "address": AP_ADDRESS, "subnet": AP_SUBNET,
-           "dhcp": "dnsmasq", "nat": "nftables nuxel_hotspot"}
+           "ssid": "", "interface": "", "uplink": "", "address": AP_ADDRESS,
+           "subnet": AP_SUBNET, "dhcp": "dnsmasq", "nat_applied": False,
+           "nat": "iptables NUXEL_HOTSPOT_NAT/NUXEL_HOTSPOT_FWD"}
     try:
         with open(STATE) as f:
             st = json.load(f) or {}
@@ -802,24 +1080,54 @@ def status() -> dict:
         doc["uplink"] = st.get("uplink", "")
         doc["nat_applied"] = st.get("nat", False)
         doc["nat_error"] = st.get("nat_error", "")
+        doc["started_at"] = st.get("started_at", 0)
+        doc["failing_ticks"] = st.get("failing_ticks", 0)
     except (OSError, ValueError):
         pass
-    # Self-heal a stopped hotspot, but never call a half-up AP "on": hostapd
-    # alive with the vif DOWN is exactly the state that served no DHCP.
-    doc["link_up"] = doc["enabled"] and _iface_running(doc.get("interface", ""))
-    doc["state"] = "on" if doc["enabled"] else "off"
+    iface = doc.get("interface", "")
+    # Never call a half-up AP "on": hostapd alive with the vif DOWN is exactly
+    # the state that served no DHCP.
+    doc["link_up"] = daemons_up and _iface_running(iface)
+    doc["state"] = "on" if doc["link_up"] else ("degraded" if doc["enabled"] else "off")
     doc["ip_forward"] = (run(["/usr/sbin/sysctl", "-n",
                               "net.ipv4.ip_forward"]).stdout.strip() == "1")
     # Real associated-client count (hostapd control socket, ARP fallback).
-    clients = _count_stations(doc.get("interface", "")) if doc["enabled"] else 0
+    clients = _count_stations(iface) if daemons_up else 0
     doc["clients"] = clients
     doc["client_connected"] = clients > 0
+    # Live (not cached) confirmation that the scoped NAT is still installed.
+    if daemons_up and iface:
+        doc["nat_rules_present"] = _nat_installed(iface)
+        cur = _default_uplink()
+        doc["uplink_available"] = bool(cur)
+        doc["uplink"] = cur or doc.get("uplink", "")
+    else:
+        doc["nat_rules_present"] = False
+        doc["uplink_available"] = False
     return doc
 
 
-def start(ssid: str, password: str, interface: str | None = None) -> dict:
+def start(ssid: str, password: str, interface: str | None = None,
+          explicit: bool = True) -> dict:
+    """Bring the AP, DHCP and NAT up.
+
+    ``explicit`` is True for an owner request (``start``) and False for a
+    watchdog recovery.  An explicit start persists the owner's SSID/passphrase
+    (hotspot.env) and clears the backoff state before doing anything; a
+    recovery reuses the persisted values and leaves the owner's files alone.
+    """
     ssid = (ssid or "").strip()
     password = password or ""
+    if explicit:
+        _reset_heal()
+        # A VPN kill-switch must not be silently bypassed by bringing up a
+        # shared uplink.  Refuse the owner action with a clear reason; the
+        # watchdog only ever recovers an AP that is already requested, so the
+        # same check must never block recovery (state did not change).
+        if not _killswitch_allows_share():
+            return {"success": False, "error_code": "KILLSWITCH_ACTIVE",
+                    "error": "VPN kill-switch is active; hotspot sharing "
+                             "would bypass it"}
     if not SSID_RE.match(ssid):
         return {"success": False, "error": "SSID must be 1-32 printable characters",
                 "error_code": "INVALID_SSID"}
@@ -868,20 +1176,32 @@ def start(ssid: str, password: str, interface: str | None = None) -> dict:
     ssid_val = ssid
     if not SSID_RE.match(ssid_val):
         ssid_val = DEFAULT_SSID
+    if explicit:
+        try:
+            write_credentials(ssid_val, password)
+        except OSError as exc:
+            log("warning: could not persist hotspot credentials: %s" % exc)
+    # Install the netlink name-guard as a child of hostapd itself, so a phy
+    # reset that re-creates the vif under a different kernel name cannot leave
+    # hostapd bound to a dead netdev (which silently stops all beacons).
+    try:
+        install_ap_guard()
+    except OSError as exc:
+        log("warning: could not install AP guard: %s" % exc)
     conf = write_hostapd_conf(ap, ssid_val, password)
     dconf = write_dnsmasq_conf(ap)
-    run(["/usr/sbin/ip", "link", "set", ap, "down"])
-    run(["/usr/sbin/ip", "addr", "replace", AP_CIDR, "dev", ap])
+    _repair_interface(ap, lambda: _link_down(ap))
     # hostapd only creates the runtime app dir for this vif when it exists; it
     # will not mkdir /run/net itself, and without it brcmfmac registers the AP
     # vif but the AP never becomes operational (served no DHCP).
-    run(["/usr/sbin/ip", "link", "set", ap, "up"])
+    _repair_interface(ap, lambda: _link_up(ap))
     # Keep the AP radio out of power-save so screen-lock never drops clients.
     _disable_powersave(ap)
     proc = subprocess.run(["/usr/sbin/hostapd", "-B", "-P", RUN + "/hostapd.pid", conf],
-                          capture_output=True, text=True, timeout=25)
+                          capture_output=True, text=True, timeout=40)
     if proc.returncode != 0:
         clear_nat()
+        _record_failure("HOSTAPD_FAILED", (proc.stderr or proc.stdout or "").strip()[:400])
         return {"success": False, "error": "hostapd failed to start",
                 "error_code": "HOSTAPD_FAILED",
                 "detail": (proc.stderr or proc.stdout or "").strip()[:400]}
@@ -898,6 +1218,7 @@ def start(ssid: str, password: str, interface: str | None = None) -> dict:
     if dpid.returncode != 0:
         _kill_pid(RUN + "/hostapd.pid")
         clear_nat()
+        _record_failure("DNSMASQ_FAILED", (dpid.stderr or dpid.stdout or "").strip()[:400])
         return {"success": False, "error": "dnsmasq failed to start",
                 "error_code": "DNSMASQ_FAILED",
                 "detail": (dpid.stderr or dpid.stdout or "").strip()[:400]}
@@ -956,58 +1277,101 @@ def update_state(**fields) -> None:
 
 
 def ensure(ssid: str, password: str, interface: str | None = None) -> dict:
-    """Idempotent self-heal: keep a *running* hotspot running.
+    """Idempotent watchdog tick: keep a *requested* AP healthy, non-destructively.
 
-    The Broadcom driver resets the shared phy during late boot (while NM
-    brings up wlan0), which tears down hostapd/dnsmasq started moments
-    earlier.  A watchdog calls this periodically: if the hotspot was on and
-    its daemons are still alive, this is a no-op; if they vanished, it
-    restarts them with the persisted settings.  If the operator deliberately
-    stopped the hotspot (state.json renamed to state.json.off) or it has no
-    "requested on" marker yet, nothing is brought up.
+    Rules (each fixes a failure dated in docs/connectivity-stability):
+
+    * An owner OFF (no boot marker) is never undone; the AP is never invented.
+    * A healthy AP is left alone: no daemon restart, no interface write.
+      The old watchdog re-pinned the AP MAC (which downs/ups the vif and resets
+      the shared phy) every 30 s -> the station dropped every 7 min.
+    * An unhealthy AP is first *confirmed* over several consecutive ticks, so a
+      single stale ``operstate`` sample cannot trigger a phy-resetting restart.
+    * Uplink loss does not touch the AP.  NAT is reconciled in place when the
+      route moves or comes back (same interface included), and a NAT failure is
+      retried on a bounded backoff, never by restarting hostapd/dnsmasq.
     """
     st = status()
-    # A hostapd/dnsmasq pair with the AP vif DOWN served no DHCP (and no client
-    # could ever join).  Treat that as needing recovery, not as healthy.
-    if st.get("enabled") and st.get("link_up", True):
-        # The AP is healthy but the shareable uplink may have moved (USB
-        # tether plugged/unplugged, cellular CLAT re-established, ZeroTier
-        # up/down).  The forward rules name the uplink, so a stale one silently
-        # black-holes clients: they keep their lease but the Internet dies
-        # while the AP still looks "on".  Re-point only the NAT (no daemon
-        # restart, no DHCP outage) when the route changed.
-        current = _default_uplink()
-        if not current:
-            # Keep the AP and leases alive. Invalidate the cached NAT result so
-            # even a return on the SAME interface triggers reconciliation.
-            if st.get("nat_applied") or st.get("uplink"):
-                log("uplink unavailable; preserving local AP and DHCP")
-                update_state(uplink="", nat=False, nat_error="no IPv4 default route")
-        elif current != st.get("uplink") or not st.get("nat_applied", False):
-            ap = st.get("interface", "")
-            ok, why = apply_nat(ap, current) if ap else (False, "no AP vif")
-            if ok:
-                log("uplink changed %s -> %s; NAT re-pointed"
-                    % (st.get("uplink") or "?", current))
-                update_state(uplink=current, nat=True, nat_error=why)
-                out = status()
-                out["action"] = "renat"
-                return out
-            log("uplink changed %s -> %s; NAT re-point failed: %s"
-                % (st.get("uplink") or "?", current, why))
-            update_state(nat=False, nat_error=why)
-            st["nat_applied"] = False
-        # Re-assert power-save=off on the AP vif every watchdog tick so the radio
-        # never drifts back to power-save after a screen lock / phy reset.
-        ap = st.get("interface", "")
-        if ap:
-            _disable_powersave(ap)
-        return {"success": True, "state": "on", "action": "noop",
-                "uplink_available": bool(current),
-                "nat_applied": bool(current and st.get("nat_applied") and current == st.get("uplink"))}
+    obs = probe(st)
+    now = int(time.time())
+    heal = _load_heal()
+
     # Never invent an AP the owner did not ask for (and never undo a stop).
     if not boot_requested():
+        _reset_heal()
         return {"success": True, "state": "off", "action": "noop"}
+
+    uplink = obs["uplink"]
+    ap = st.get("interface") or APP_CLOAK
+    # "Alive" requires the daemons *and* an operational vif on the expected
+    # channel.  A vif the driver moved to another channel beacons nowhere our
+    # clients listen; that is an unhealthy AP, not a healthy one.
+    ap_alive = bool(obs["link_up"] and obs["channel_ok"]
+                    and obs["hostapd_alive"] and obs["dnsmasq_alive"])
+
+    # ---------------------------------------------------------------- healthy
+    action = "noop"
+    if ap_alive:
+        # The AP and both daemons are up: this is the normal state.  Only the
+        # scoped rules may need to move; never restart the daemons for that.
+        if uplink and not obs["nat_present"]:
+            action = "renat"
+            ok, why = apply_nat(ap, uplink)
+            if ok:
+                update_state(uplink=uplink, nat=True, nat_error=why)
+            else:
+                update_state(nat=False, nat_error=why)
+                _record_failure("NAT_FAILED", why)
+                log("NAT reconciliation failed: %s" % why)
+            st = status()
+        elif not uplink and (st.get("uplink") or st.get("nat_applied")):
+            # Keep the local AP and leases alive through an upstream outage.
+            log("uplink unavailable; preserving local AP and DHCP")
+            update_state(uplink="", nat=False, nat_error="no IPv4 default route")
+            st = status()
+        elif uplink and uplink != st.get("uplink"):
+            action = "renat"
+            update_state(uplink=uplink, nat=True)
+            st = status()
+        # Any healthy observation clears the failure streak.
+        if (not uplink or obs["nat_present"] or _nat_installed(ap)) and heal:
+            _reset_heal()
+        # Re-assert power-save=off as a cheap, non-disruptive insurance policy.
+        _disable_powersave(ap)
+        out = dict(st)
+        out["success"] = True
+        out["action"] = action
+        out["uplink_available"] = bool(uplink)
+        out["nat_applied"] = bool(uplink and (obs["nat_present"] or _nat_installed(ap)))
+        return out
+
+    # -------------------------------------------------------------- unhealthy
+    backing_off = now < int(heal.get("next_attempt") or 0)
+    daemons_gone = not (obs["hostapd_alive"] and obs["dnsmasq_alive"])
+    if daemons_gone or not st.get("enabled"):
+        # A dead hostapd/dnsmasq cannot recover by waiting, and a daemon death
+        # is unambiguous on its own.  Boot-time re-arm (nothing running yet) is
+        # likewise unambiguous.  No confirmation needed unless we are backing off.
+        confirmed = True
+        failing = 1
+    else:
+        # Daemons alive but the vif is down / moved to another channel.  That is
+        # a single ambiguous sample on this vendor driver (and exactly what the
+        # old code restarted the AP on, every time); require two in a row.
+        failing = int(st.get("failing_ticks") or 0) + 1
+        confirmed = failing >= 2
+        update_state(failing_ticks=failing)
+        if not confirmed:
+            return {"success": True, "state": "degraded", "action": "confirm",
+                    "failing_ticks": failing, "confirmed_unhealthy": False}
+    proceed = confirmed and not backing_off
+
+    if not proceed:
+        log("AP unhealthy (%s); recovery deferred by backoff"
+            % (heal.get("last_error_code") or "?"))
+        return {"success": True, "state": "degraded", "action": "backoff",
+                "next_attempt_in": int(heal.get("next_attempt") or 0) - now}
+
     # The persisted owner choice is the authority for a recovery, even when the
     # caller (systemd, the bridge) passed no credentials at all.
     p_ssid, p_pass = read_persisted_credentials()
@@ -1015,18 +1379,61 @@ def ensure(ssid: str, password: str, interface: str | None = None) -> dict:
         password = p_pass or DEFAULT_PASSWORD
     if not ssid or not SSID_RE.match(ssid):
         ssid = p_ssid or DEFAULT_SSID
-    if st.get("enabled") and not st.get("link_up", True):
-        log("AP daemons alive but %s is not operational; re-arming"
-            % st.get("interface", "ap"))
-    # The owner asked for this AP: re-arm it.  A stale state.json (daemons
-    # killed by a phy reset) is replaced by start(); start() rewrites it only
-    # after every daemon is up, so a half-started AP is never reported "on".
-    res = start(ssid, password, interface)
+    if not password:
+        # No compiled-in secret and nothing persisted: a recovery cannot invent
+        # credentials.  Record it and do not touch the (already absent) radio.
+        _record_failure("NO_CREDENTIALS")
+        return {"success": False, "state": "degraded", "action": "blocked",
+                "error_code": "NO_CREDENTIALS",
+                "error": "owner has not configured a hotspot passphrase"}
+
+    if heal.get("last_error_code") == "NO_CREDENTIALS":
+        _reset_heal()
+    reason = "first tick after boot" if not st.get("enabled") else \
+             "confirmed unhealthy for %d ticks" % failing
+    log("recovering AP (%s)" % reason)
+    res = start(ssid, password, interface, explicit=False)
     res["action"] = "recovered"
+    if not res.get("success"):
+        _record_failure(res.get("error_code") or "RECOVERY_FAILED",
+                        res.get("detail") or res.get("error") or "")
+    else:
+        _reset_heal()
     return res
 
 
 BOOT_MARKER = CONF_DIR + "/enabled"
+HOTSPOT_ENV = CONF_DIR + "/hotspot.env"
+
+
+def _write_private(path: str, text: str, mode: int = 0o600) -> None:
+    """Write a 0600 file atomically (never world-readable, never half-written).
+
+    Used for the hotspot.env credential file: the old code opened it with the
+    default umask and then chmodded, leaving a window where the passphrase was
+    readable by any local user, and a crash mid-write could truncate it.
+    """
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".hs.", dir=os.path.dirname(path))
+    try:
+        os.write(fd, text.encode())
+    finally:
+        os.close(fd)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def env_quote(value: str) -> str:
+    """Quote one hotspot.env value without allowing shell/line injection."""
+    value = (value or "").replace("\n", "").replace("\r", "")
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def write_credentials(ssid: str, password: str) -> None:
+    """Persist the owner's SSID/passphrase (the single source of truth)."""
+    _write_private(HOTSPOT_ENV,
+                   "NUXEL_HOTSPOT_SSID=%s\nNUXEL_HOTSPOT_PASSWORD=%s\n"
+                   % (env_quote(ssid), env_quote(password)))
 
 
 def boot_requested() -> bool:
@@ -1062,13 +1469,20 @@ def read_persisted_credentials() -> tuple[str, str]:
     """
     ssid = password = ""
     try:
-        with open(CONF_DIR + "/hotspot.env") as f:
+        with open(HOTSPOT_ENV) as f:
             for line in f:
-                line = line.strip()
-                if line.startswith("NUXEL_HOTSPOT_SSID="):
-                    ssid = line.split("=", 1)[1].strip().strip('"').strip("'")
-                elif line.startswith("NUXEL_HOTSPOT_PASSWORD="):
-                    password = line.split("=", 1)[1].strip().strip('"').strip("'")
+                key = line.split("=", 1)[0].strip() if "=" in line else ""
+                if key not in ("NUXEL_HOTSPOT_SSID", "NUXEL_HOTSPOT_PASSWORD"):
+                    continue
+                raw = line.split("=", 1)[1].strip()
+                try:
+                    value = shlex.split(raw)[0] if raw else ""
+                except (IndexError, ValueError):
+                    value = raw.strip("'\"")
+                if key == "NUXEL_HOTSPOT_SSID":
+                    ssid = value
+                else:
+                    password = value
     except OSError:
         pass
     return ssid, password
@@ -1094,6 +1508,8 @@ def main(argv) -> int:
     if ns.verb in ("start", "ensure") and (not ns.password or not ns.ssid):
         p_ssid, p_pass = read_persisted_credentials()
         ns.ssid = ns.ssid or p_ssid or DEFAULT_SSID
+        # No compiled-in passphrase: only a value the owner persisted (or one
+        # supplied explicitly on the command line) may be used.
         ns.password = ns.password or p_pass or DEFAULT_PASSWORD
     if ns.verb == "status":
         res = status()

@@ -17,6 +17,7 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -630,7 +631,11 @@ def hotspot_status() -> Dict[str, Any]:
     # and a busy/unknown helper answer never turns an existing AP into
     # "unsupported" (that was the tile flicker).
     st = _hotspot_call("status")
-    if isinstance(st, dict) and (st.get("state") == "on" or st.get("enabled") is True
+    # "enabled" means the AP is installed and supposed to be up; a vif that is
+    # momentarily degraded must still read as ON in Quick Settings (the
+    # watchdog repairs it in place) and must never flicker to "unsupported".
+    if isinstance(st, dict) and (st.get("enabled") is True
+                                 or st.get("state") in ("on", "degraded")
                                  or st.get("active_interface")):
         st.setdefault("success", True)
         st["supported"] = True
@@ -659,9 +664,61 @@ def hotspot_status() -> Dict[str, Any]:
     return st
 
 
-def hotspot_start(ssid: str, password: str) -> Dict[str, Any]:
+HOTSPOT_ENV = "/etc/nuxel/hotspot/hotspot.env"
+HOTSPOT_DEFAULT_SSID = "NuxNet"
+
+
+def _read_hotspot_env() -> Tuple[str, str]:
+    ssid = password = ""
+    try:
+        with open(HOTSPOT_ENV, encoding="utf-8") as fh:
+            for line in fh:
+                key = line.split("=", 1)[0].strip() if "=" in line else ""
+                raw = line.split("=", 1)[1].strip() if "=" in line else ""
+                val = raw.strip().strip("'\"")
+                if key == "NUXEL_HOTSPOT_SSID":
+                    ssid = val
+                elif key == "NUXEL_HOTSPOT_PASSWORD":
+                    password = val
+    except OSError:
+        pass
+    return ssid, password
+
+
+def _write_hotspot_env(ssid: str, password: str) -> None:
+    """Persist the owner's hotspot credentials as root, 0600, atomically.
+
+    The Quick Settings tile and the helper never carry a compiled-in secret;
+    this file is the one source of truth that survives reboots and is reused by
+    every recovery.  Written through a 0600 temp file + rename so the passphrase
+    is never world-readable or truncated.
+    """
+    os.makedirs(os.path.dirname(HOTSPOT_ENV), mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".hotspot.", dir=os.path.dirname(HOTSPOT_ENV))
+    try:
+        os.write(fd, ("NUXEL_HOTSPOT_SSID=%s\nNUXEL_HOTSPOT_PASSWORD=%s\n"
+                      % (ssid, password)).encode())
+    finally:
+        os.close(fd)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, HOTSPOT_ENV)
+
+
+def hotspot_start(ssid: str = "", password: str = "") -> Dict[str, Any]:
     ssid = (ssid or "").strip()
     password = password or ""
+    # No embedded credentials: when the caller supplies none, start from the
+    # persisted owner values (or a fresh random passphrase on a first run).
+    generated = False
+    if not ssid or not password:
+        p_ssid, p_pass = _read_hotspot_env()
+        if not ssid:
+            ssid = p_ssid or HOTSPOT_DEFAULT_SSID
+        if not password:
+            password = p_pass
+        if not password:
+            password = secrets.token_urlsafe(12)   # 16 chars, >= 8 required
+            generated = True
     if not 1 <= len(ssid) <= 32:
         return {"success": False, "error": "SSID must be 1-32 characters",
                 "error_code": "INVALID_SSID"}
@@ -674,15 +731,16 @@ def hotspot_start(ssid: str, password: str) -> Dict[str, Any]:
                 "error_code": "UNSUPPORTED", "detail": cap.get("reason")}
     res = _hotspot_call("start", ssid, password)
     if res.get("success"):
-        # The owner's choice is persisted for the next boot.
+        # The helper persists the credentials itself; re-assert here so a
+        # bridge started outside the helper's user keeps the same file.
         try:
-            os.makedirs("/etc/nuxel/hotspot", exist_ok=True)
-            with open("/etc/nuxel/hotspot/hotspot.env", "w") as fh:
-                fh.write("NUXEL_HOTSPOT_SSID=%s\nNUXEL_HOTSPOT_PASSWORD=%s\n"
-                         % (ssid, password))
-            os.chmod("/etc/nuxel/hotspot/hotspot.env", 0o600)
-        except OSError:
-            pass
+            _write_hotspot_env(ssid, password)
+        except OSError as exc:
+            res["credential_warning"] = str(exc)
+        if generated:
+            # Surface the one-time passphrase to the owner UI; it is never
+            # written to logs or committed anywhere.
+            res["generated_password"] = password
     return res
 
 
