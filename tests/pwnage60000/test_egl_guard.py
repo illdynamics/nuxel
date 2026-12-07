@@ -120,3 +120,16 @@ def test_service_unit_is_wired_before_session():
     assert "Before=nuxel-wayland.service" in text
     assert "ExecStart=/usr/lib/nuxel/nuxel-egl-guard.sh" in text
     assert "WantedBy=multi-user.target" in text
+
+
+def test_guard_rejects_missing_or_invalid_manifest(tmp_path):
+    stage, state, _ = make_stage(tmp_path, b"kbase", link="libEGL_mesa.so.0.0.0.nuxel-bak", pinned=False)
+    manifest = stage / "usr/share/nuxel/gpu-manifest.json"
+    manifest.unlink()
+    for payload in (None, "{", '{"files":[]}', '{"files":[{"install":"/usr/lib64/libEGL_mesa.so.0.0.0","sha256":"bad"}]}'):
+        if payload is not None:
+            manifest.write_text(payload)
+        result = run_guard(stage)
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "missing or invalid pinned EGL hash" in state.read_text()
+        assert (stage / "usr/lib64/libEGL_mesa.so.0").readlink().name == "libEGL_mesa.so.0.0.0.nuxel-bak"

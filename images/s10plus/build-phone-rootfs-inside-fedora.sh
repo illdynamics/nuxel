@@ -20,7 +20,7 @@ trap 'rm -f "$OUT" "$OUT.sha256"' ERR
 # A dependency error must abort, rather than emitting a deceptive bare /etc tree.
 # PWNAGE-54000: nuxel-contacts / nuxel-messages / nuxel-dialer are compiled
 # from repo sources into the image and need the GTK4 + libadwaita headers.
-dnf -y install e2fsprogs findutils coreutils file rpm shadow-utils acl python3 python3-pillow \
+dnf -y install e2fsprogs findutils coreutils file rpm shadow-utils acl python3 python3-pip python3-pillow \
     gcc gcc-c++ cmake make pkgconf-pkg-config kernel-headers \
     wayland-devel wayland-protocols-devel \
     gtk3-devel webkit2gtk4.1-devel alsa-lib-devel git openssl \
@@ -105,6 +105,60 @@ dnf -y --installroot="$STAGE" --releasever=43 --use-host-config \
     xdg-desktop-portal-gtk xdg-desktop-portal-wlr \
     NetworkManager-openvpn wireguard-tools openvpn zerotier-one \
     chocolate-doom freedoom freedoom2 freedoom-freedm
+# Resolve Python dependencies in this network-capable Fedora ARM64 container.
+# The stage is the same Fedora release but verify the actual interpreter ABI.
+# No package-index request is ever made from the target chroot.
+builder_abi="$(python3 -c 'import sys,sysconfig,platform; print(sys.implementation.cache_tag,sysconfig.get_config_var("SOABI"),platform.machine())')"
+target_abi="$(chroot "$STAGE" python3 -c 'import sys,sysconfig,platform; print(sys.implementation.cache_tag,sysconfig.get_config_var("SOABI"),platform.machine())')"
+[ "$builder_abi" = "$target_abi" ] || { echo "ERROR: PenGuru Python ABI mismatch: $builder_abi vs $target_abi" >&2; exit 1; }
+WHEELHOUSE="$STAGE/tmp/nuxel-penguru-wheelhouse"
+install -d -m 0700 "$WHEELHOUSE"
+PIP_INDEX="${NUXEL_PIP_INDEX_URL:-${PIP_INDEX_URL:-${UV_INDEX_URL:-${PIP_DEFAULT_INDEX_URL:-}}}}"
+index_args=()
+if [ -n "$PIP_INDEX" ]; then index_args=(--index-url "$PIP_INDEX"); fi
+# Do not silently switch indexes or downgrade pins. Download all transitive
+# dependencies as wheels for the verified target ABI, not host x86 binaries.
+# CI has observed transient "Temporary failure in name resolution" (host DNS
+# flapping) that pip's single internal retry window does not survive. Retry the
+# whole download attempt with bounded exponential backoff on that exact class of
+# transient failure; never retry a deterministic resolver/pin/ABI error.
+pip_wheel_download() {
+  PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 \
+    python3 -m pip download --only-binary=:all: --dest "$WHEELHOUSE" \
+      "${index_args[@]}" onnxruntime==1.32.0 tokenizers==0.22.2 numpy==2.5.5
+}
+pip_attempt=0
+pip_last=''
+until pip_wheel_download 2>"$WHEELHOUSE/pip-download.stderr"; do
+  pip_attempt=$((pip_attempt + 1))
+  pip_last="$(cat "$WHEELHOUSE/pip-download.stderr" 2>/dev/null)"
+  # Retry only transient network/DNS conditions, up to a bounded ceiling.
+  if ! printf '%s' "$pip_last" | grep -Eq 'name resolution|Temporary failure|connection .* (lost|reset|timed out)|Failed to establish a new connection|timed out'; then
+    { echo "ERROR: PenGuru wheel resolution/download failed in the Fedora builder (non-transient); inspect index availability, network and target ABI"; echo "$pip_last"; } >&2
+    rm -f "$WHEELHOUSE/pip-download.stderr"
+    exit 1
+  fi
+  if [ "$pip_attempt" -ge 8 ]; then
+    { echo "ERROR: PenGuru wheel download still failing after $pip_attempt transient retries:"; echo "$pip_last"; } >&2
+    rm -f "$WHEELHOUSE/pip-download.stderr"
+    exit 1
+  fi
+  sleep $(( (pip_attempt < 4) ? 15 : 30 ))
+  echo "pip download transient failure (attempt $pip_attempt/8): retrying" >&2
+done
+rm -f "$WHEELHOUSE/pip-download.stderr"
+python3 /nuxel/tools/s10plus/lock-penguru-wheelhouse.py "$WHEELHOUSE" > "$WHEELHOUSE/requirements.lock"
+chroot "$STAGE" python3 -m venv --system-site-packages /opt/nuxel-penguru-venv
+# Isolate ambient pip configuration; offline install must not contact an index.
+chroot "$STAGE" env -i PATH=/usr/bin:/bin HOME=/root PIP_CONFIG_FILE=/dev/null \
+  PIP_DISABLE_PIP_VERSION_CHECK=1 /opt/nuxel-penguru-venv/bin/python -m pip install \
+  --no-index --find-links=/tmp/nuxel-penguru-wheelhouse --require-hashes \
+  --ignore-installed -r /tmp/nuxel-penguru-wheelhouse/requirements.lock
+chroot "$STAGE" /opt/nuxel-penguru-venv/bin/python -c \
+  'import onnxruntime, tokenizers, numpy; assert "CPUExecutionProvider" in onnxruntime.get_available_providers(); assert numpy.arange(3).sum() == 3'
+install -Dm0644 "$WHEELHOUSE/requirements.lock" "$STAGE/usr/share/nuxel/penguru-wheelhouse.lock"
+rm -rf "$WHEELHOUSE"
+# Keep the normal target resolver configuration under the image network policy.
 # PWNAGE-47000 BOOT SAFETY: Nuxel runs systemd PID 1 and the initramfs live
 # console from a kernel_t context.  The graphical remote-access packages
 # (xrdp/xorgxrdp/tigervnc-selinux) pull in selinux-policy-targeted as a weak
@@ -263,6 +317,7 @@ gcc $CFLAGS_COMMON -o "$B/nuxel-foreign-toplevel" /nuxel/tools/s10plus/a59/nuxel
 if pkg-config --exists egl glesv2 wayland-client wayland-egl; then
   gcc $CFLAGS_COMMON -o "$B/nuxel-wayland-egl-probe" \
       /nuxel/tools/s10plus/a67/nuxel-wayland-egl-probe.c \
+      "$B/xdg-shell-protocol.c" \
       $(pkg-config --cflags --libs egl glesv2 wayland-client wayland-egl) || true
 fi
 if ! gcc $CFLAGS_COMMON -o "$B/nuxel-kbase-egl-probe" \
@@ -752,6 +807,12 @@ if [ -f "$KBASE_GPU/libEGL_mesa.so.0.0.0" ] && \
   # symbol. Never leave the distribution compositor paired with this backend.
   test -x "$KBASE_GPU/phoc" || { echo "ERROR: pinned native Phoc missing" >&2; exit 1; }
   install -m 0755 "$KBASE_GPU/phoc" "$STAGE/usr/sbin/phoc"
+  # PERF18V: the custom WebKit/JSC generation is part of the same manifest.
+  # Stock Fedora packages supply dependencies/data, not these qualified ELFs.
+  # The release hash preflight above rejects missing LFS objects and pointers.
+  if [ "$GPU_REQUIRED" = 1 ]; then
+    python3 /nuxel/tools/s10plus/a67/install-webkit-release.py "$GPU_MANIFEST" "$STAGE"
+  fi
   # glvnd vendor file: the canonical dir carries the phone's 50_mesa.json
   # content; the developer tree keeps it one level up.  Never ship a missing
   # file silently - glvnd would then pick the stock (llvmpipe) library.
@@ -780,6 +841,13 @@ if [ -f "$KBASE_GPU/libEGL_mesa.so.0.0.0" ] && \
   if [ -f "$GPU_MANIFEST" ]; then
     install -Dm0644 "$GPU_MANIFEST" "$STAGE/usr/share/nuxel/gpu-manifest.json"
     install -Dm0644 "$(dirname "$GPU_MANIFEST")/SHA256SUMS" "$STAGE/usr/share/nuxel/gpu-SHA256SUMS"
+    # Ship the same qualified vendor into the Flatpak-visible tree. The ICD
+    # must contain the handset path, never the temporary image staging path.
+    if [ "$GPU_REQUIRED" = 1 ]; then
+      NUXEL_GPU_MANIFEST="$GPU_MANIFEST" LICENSE_BIN="$STAGE/usr/lib64" \
+        MESA_OUT="$STAGE/usr/lib64" NUXEL_GPU_EGL_RUNTIME_DEST=/var/lib/nuxel/gpu-egl \
+        /nuxel/tools/s10plus/a67/stage-gpu-egl-flatpak.sh "$STAGE/var/lib/nuxel/gpu-egl"
+    fi
   fi
   echo "[nuxel-rootfs] kbase GPU userspace installed (Mali-G76 / Panfrost)"
 elif [ "$GPU_REQUIRED" = 1 ]; then
@@ -1030,6 +1098,8 @@ install -m 0644 /nuxel/services/nuxel-session/systemd/nuxel-wayland.service.d/50
 # corrupt/unpinned kbase library.
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-egl-guard.sh \
     "$STAGE/usr/lib/nuxel/nuxel-egl-guard.sh"
+install -m 0755 /nuxel/tools/s10plus/a67/stage-gpu-egl-flatpak.sh \
+    "$STAGE/usr/lib/nuxel/stage-gpu-egl-flatpak.sh"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-egl-guard.service \
     "$STAGE/etc/systemd/system/nuxel-egl-guard.service"
 ln -sf ../nuxel-egl-guard.service \
@@ -1121,60 +1191,6 @@ for service in nuxel-bridge nuxel-portal nuxel-notifications; do
     install -m 0755 "$shim" "$STAGE/usr/bin/$(basename "$shim")"
   done
 done
-# Isolated Python inference dependencies; system cryptography remains available.
-#
-# CI hardening: the v0.9.26/v0.9.27 release builds failed here with
-#   ERROR: Could not find a version that satisfies the requirement onnxruntime==1.32.0
-# which was NOT a bad pin.  DNF had just used the container's DNS/network to
-# resolve the Fedora repos, but the pip run inside `chroot "$STAGE"` read a
-# stage /etc/resolv.conf that did not line up with the live container resolver
-# and died with `Temporary failure in name resolution`, so pip reported every
-# pinned package as "no matching distribution".
-#   * freeze the container's working resolver into the stage before chrooting;
-#   * use the same PyPI index/env the (already-working) Fedora install used, if
-#     any, so mirror-only builders and CI don't diverge (NUXEL_PIP_INDEX_URL
-#     is honoured as an explicit override);
-#   * longer connect/read timeouts and in-pip retries for a flaky qemu network;
-#   * fail with an explicit network diagnostic instead of a misleading resolve
-#     error, and fall back once to the default PyPI index.
-chroot "$STAGE" python3 -m venv --system-site-packages /opt/nuxel-penguru-venv
-if [ -s /etc/resolv.conf ]; then
-  install -Dm0644 /etc/resolv.conf "$STAGE/etc/resolv.conf"
-elif [ -e "$STAGE/etc/resolv.conf" ] && ! [ -s "$STAGE/etc/resolv.conf" ]; then
-  # Some host resolvers are not plain files (e.g. bind-mounted sockets).  Keep
-  # a sane public resolver rather than an empty file that breaks name lookups.
-  printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "$STAGE/etc/resolv.conf"
-fi
-PIP_INDEX="${NUXEL_PIP_INDEX_URL:-${PIP_INDEX_URL:-}}"
-if [ -z "$PIP_INDEX" ]; then
-  for cand in "${PIP_INDEX_URL:-}" "${UV_INDEX_URL:-}" "${PIP_DEFAULT_INDEX_URL:-}"; do
-    [ -n "$cand" ] && { PIP_INDEX="$cand"; break; }
-  done
-fi
-install_penguru_python_deps() {
-  # PIP_INDEX_URL is inherited through `env` except when explicitly cleared.
-  chroot "$STAGE" env \
-    PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PIP_DEFAULT_TIMEOUT=120 \
-    PIP_RETRIES=10 \
-    PIP_PREFER_BINARY=1 \
-    /opt/nuxel-penguru-venv/bin/pip install \
-      onnxruntime==1.32.0 tokenizers==0.22.2 numpy==2.5.5
-}
-PIP_INDEX_URL="$PIP_INDEX"
-export PIP_INDEX_URL
-if ! install_penguru_python_deps; then
-  echo "[nuxel-rootfs] first pip install attempt failed; if this is name resolution the qemu network is unavailable" >&2
-  chroot "$STAGE" getent hosts pypi.org >/dev/null 2>&1 \
-    || echo "[nuxel-rootfs] WARNING: pypi.org does not resolve inside the stage; check container DNS" >&2
-  if [ -n "$PIP_INDEX" ]; then
-    echo "[nuxel-rootfs] retrying pip install against default PyPI (ignoring $PIP_INDEX)" >&2
-    PIP_INDEX="" PIP_INDEX_URL="" install_penguru_python_deps
-  else
-    echo 'ERROR: pip could not install the pinned PenGuru inference wheels (network/timeouts?) - not a bad pin' >&2
-    exit 1
-  fi
-fi
 # PenGuru CPU runtime, service and public download trust. No model weights or
 # private keys are included. The static services remain OFF until owner opt-in.
 bash /nuxel/services/nuxel-penguru/tools/build-speech.sh "$STAGE/opt/nuxel-speech" /tmp/penguru-whisper-source

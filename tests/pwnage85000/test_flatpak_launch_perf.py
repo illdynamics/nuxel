@@ -119,3 +119,42 @@ def test_launch_reports_policy_without_extra_inventory(monkeypatch):
     assert out["success"] is True
     assert out["renderer"]["mode"] == "auto"
     assert calls == {"system": 1, "user": 1}
+
+
+def test_stremio_hardware_kbase_policy(monkeypatch):
+    # PERF18O: Stremio is promoted off llvmpipe to the host kbase panfrost
+    # build exposed through the staged GPU EGL set. It must not silently regress
+    # to LIBGL_ALWAYS_SOFTWARE / GSK_RENDERER=cairo.
+    p = fp.renderer_policy("com.stremio.Stremio")
+    assert p["mode"] == "hardware-kbase"
+    env = p["env"]
+    assert "MESA_LOADER_DRIVER_OVERRIDE=panfrost" in env
+    assert "MESA_KBASE_NODE=/dev/mali0" in env
+    assert any(e.startswith("__EGL_VENDOR_LIBRARY_FILENAMES=") for e in env)
+    assert any(e.startswith("LD_LIBRARY_PATH=") for e in env)
+    assert "LIBGL_ALWAYS_SOFTWARE=1" not in env
+    assert "GSK_RENDERER=cairo" not in env
+    assert "GSK_RENDERER=gl" in env
+    assert "/var/lib/nuxel/gpu-egl:ro" in p["filesystem"]
+    assert "NUXEL_KBASE_WSI=1" in env
+    assert "GDK_GL=gles" in env
+    options = fp.renderer_options("com.stremio.Stremio")
+    assert "--filesystem=/var/lib/nuxel/gpu-egl:ro" in options
+    assert "--unset-env=LIBGL_ALWAYS_SOFTWARE" in options
+    assert "--unset-env=WEBKIT_WEB_RENDER_DEVICE_FILE" in options
+    assert "--unset-env=WEBKIT_DISABLE_COMPOSITING_MODE" in options
+    assert "--unset-env=GALLIUM_DRIVER" in options
+
+def test_partial_inventory_is_not_authoritative(monkeypatch):
+    p, _calls = _provider(monkeypatch)
+    def scope(which):
+        if which == "user":
+            return {"success": False, "error": "temporary failure"}
+        return {"success": True, "apps": [{"id": APP, "name": "Text Editor", "scope": which}]}
+    monkeypatch.setattr(p, "_installed_scope", scope)
+    partial = p.list_installed(force=True)
+    assert partial["success"] is True
+    assert partial["complete"] is False
+    assert partial["errors"][0]["scope"] == "user"
+    assert partial["apps"][0]["id"] == APP
+    assert p._installed_ttl == 5.0

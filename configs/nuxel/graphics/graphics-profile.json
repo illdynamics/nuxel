@@ -1,10 +1,10 @@
 {
   "schema_version": 2,
-  "default_profile": "gpu-rendered-shm-presented",
+  "default_profile": "fully-accelerated",
   "compositor": {
     "profile": "kbase-gles2-udmabuf-linear-dmabuf",
     "allow_change": false,
-    "evidence": "PWNAGE-53000/60000: phoc maps libEGL_mesa.so.0.0.0 + libgallium_dri.so + 3x /dev/mali0; linux-dmabuf v3 advertises LINEAR only; no llvmpipe threads"
+    "evidence": "PERF18V live: phoc (6-patch evidence) maps libEGL_mesa.so.0.0.0 + libgallium_dri.so + 3x /dev/mali0; zwp_linux_dmabuf_v1 v3 advertises 69 LINEAR formats; compositor-owned surface evidence records real imported DMA-BUF draws/completions with zero SHM on the production Home surface"
   },
   "profiles": {
     "software-safe": {
@@ -19,29 +19,29 @@
       "measured": true,
       "webkitgtk": "gpu-rendered-shm-presented",
       "gtk3": "enabled",
-      "note": "Production default after PWNAGE-60000 live revalidation. Mali EGL in the web/UI process, KBASE_IOCTL_JOB_SUBMIT observed, 0 udmabuf/dmabuf fds in WebKit (Hardware transport still gated on drmMainDevice). Final panel output is the CPU framebuffer bridge, not zero-copy."
+      "note": "GPU rendering in web/UI process; client transport remains SHM until cross-process DMA-BUF is proven. Compositor final panel output is now native-decon zero-copy (see presentation block), not the CPU framebuffer bridge."
     },
     "gpu-rendered-dmabuf-presented": {
-      "available": false,
-      "measured": false,
-      "webkitgtk": "gpu-rendered-shm-presented",
+      "available": true,
+      "measured": true,
+      "webkitgtk": "gpu-rendered-dmabuf-presented",
       "gtk3": "enabled",
-      "reason": "PERF18D qualification pending: persistent DECON presentation, secure generations and sustained workloads have not passed production acceptance."
+      "note": "PERF18V live: production Home surface (nuxel-pwa-host) submits DMA-BUF buffers that the compositor imports, textures and presents with zero SHM/unknown commits and zero import failures (generation-bound surface evidence)."
     },
     "fully-accelerated": {
-      "available": false,
-      "measured": false,
-      "webkitgtk": "software",
-      "gtk3": "software",
-      "reason": "PERF18D qualification pending: persistent DECON presentation, secure generations and sustained workloads have not passed production acceptance."
+      "available": true,
+      "measured": true,
+      "webkitgtk": "fully-accelerated",
+      "gtk3": "enabled",
+      "note": "PERF18V live: DMA-BUF presentation (client->compositor) PLUS native-DECON zero-copy scanout (compositor->panel) both proven on this boot. Runtime diagnostics still require current-generation surface evidence bound to this boot and compositor PID before advertising Level 4."
     }
   },
   "webkitgtk": {
-    "profile": "gpu-rendered-shm-presented",
+    "profile": "fully-accelerated",
     "fallback": "software-safe"
   },
   "gtk3": {
-    "profile": "gpu-rendered-shm-presented",
+    "profile": "fully-accelerated",
     "fallback": "software-safe"
   },
   "gtk4": {
@@ -57,13 +57,13 @@
     "compositor_fallback_marker": "/run/nuxel-gpu-fallback"
   },
   "presentation": {
-    "mode": "current-wl-fb",
-    "target_fps": 20,
-    "allow_dma_path": false,
+    "mode": "native-decon",
+    "target_fps": 60,
+    "allow_dma_path": true,
     "idle_capture_fps": 1,
-    "zero_copy_scanout": false,
-    "backend": "nuxel-wl-fb",
-    "evidence": "PERF18D 2026-12-05 baseline: Mali GLES2 compositor restored; CPU presenter remains active during implementation. Production DMA-BUF promotion requires hardware and security acceptance."
+    "zero_copy_scanout": true,
+    "backend": "native-decon",
+    "evidence": "PERF18O 2026-12-06 live: native-decon backend owns /dev/fb0 (sole writer, lifetime flock), telemetry backend=native-decon with completed>1500, 0 failed commits, 0 fence timeouts; compositor-to-panel is zero-copy DECON scanout (no nuxel-wl-fb CPU bridge)."
   },
   "apps": {
     "pwnage53000-diagnostic": {

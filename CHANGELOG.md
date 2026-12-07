@@ -1,5 +1,74 @@
 # Changelog
 
+## 2026-12-07 — v0.9.42-beta: PERF18V fully-accelerated native DMA-BUF
+
+- **Six-patch Phoc evidence**: rebuilt Phoc with the final `nuxel-surface-evidence.h`
+  (distinguishes DMA-BUF draws/completions from generic ones). Live evidence on the
+  production Home surface: 300+ DMA-BUF commits, zero SHM/unknown commits, zero
+  import failures, correlated imported DMA-BUF -> draw -> output presentation.
+- **Permanent early-GL painting**: `nuxel-pwa-host` rebuilt natively; qualified
+  DMA-BUF/fully-accelerated profiles auto-select GL painting before the first frame
+  (no temporary `NUXEL_GTK3_GL_PAINT=1` session edit). Software-safe recovery and the
+  explicit `NUXEL_GTK3_GL_PAINT=0` opt-out remain intact.
+- **Fully-accelerated profile promoted**: `gpu-rendered-dmabuf-presented` and
+  `fully-accelerated` are now measured+available; `nuxel-gpu-status` raises to
+  runtime graphics Level 4 only on generation-bound surface evidence. The
+  release-image verifier's historical SHM-only rules are replaced by a fail-closed,
+  measured+available qualification contract.
+- **Fixed stale diagnostic**: `nuxel-gpu-status` now reports `linux-dmabuf` protocol 3
+  with 69 LINEAR formats (was reporting a false `None` due to a stale deployed binary).
+- **WebKit/JSC release packaging**: the fresh rootfs image explicitly stages the six
+  manifest-pinned WebKit/JSC files and four SONAME links with hash/ELF-identity
+  validation (`install-webkit-release.py`).
+
+## 2026-12-07 — v0.9.41-beta: PERF18V native DMA-BUF, persistent ButterSmooth
+## 2026-12-07 — v0.9.41-beta: PERF18V native DMA-BUF, persistent ButterSmooth
+
+- **Complete native WebKitGTK/JSC generation**: WebKitGTK 2.54.1 built
+  natively on-device (AArch64, clang, -O3) with the kbase-dmabuf patch
+  (`AcceleratedBackingStore` surfaceless DMA-BUF import + `glFinish`
+  producer synchronization). JavaScriptCore, WebKitWebProcess/NetworkProcess/
+  GPUProcess, injected bundle and MiniBrowser staged and deployed.
+- **Linux DMA-BUF protocol active**: rebuilt wlroots 0.19.3 with the full
+  5-patch stack (surfaceless + LINEAR + fd-hoist + EGL fd-hoist + native
+  producer + native DECON). Rebuilt Phoc 0.54.0 with the new
+  `phoc-server.c-kbase-dmabuf.diff`, which advertises `zwp_linux_dmabuf_v1`
+  v3 with 69 LINEAR-only DRM formats and renderer-backed import validation.
+- **Zero-copy coherence verified**: 3000-cycle two-process EGL DMA-BUF
+  export/import pixel qualification passes (LINEAR modifier; 750 alloc +
+  2250 reuse, exact ABGR pixels, no SMMU faults/leaks).
+- **Deployed transactionally**: phoc/wlroots/WebKit/JSC installed via the
+  canonical live installer with rollback manifest and /proc/PID/maps proof.
+- **Truthful diagnostics**: fixed `nuxel-gpu-status` wayland-info regex so
+  it reports protocol=3, linear-only, 69 formats instead of a false `None`.
+
+## 2026-12-06 — v0.9.40-beta: PERF18O zero-copy ultrasmooth, persistent
+
+
+- **Persistent accelerated desktop**: the `native-decon` wlroots backend now
+  owns /dev/fb0 (lifetime flock, sole writer) and presents a zero-copy
+  compositor-to-panel swapchain. Telemetry: 0 failed commits, 0 fence timeouts,
+  frames completed without a CPU bridge.
+- **Boot-time downgrades eliminated**: `apply-pwnage36000.sh` is now
+  restore-only; stale staged assets with newer mtimes can no longer overwrite a
+  qualified live graphics generation. Updates flow only through explicit
+  deployment/install transactions.
+- **EGL guardian fail-closed on provenance**: a missing or invalid pinned EGL
+  hash in the runtime manifest now fails closed instead of silently accepting an
+  unverified library.
+- **Truthful GPU status**: `nuxel-gpu-status` fixed a backend-name mismatch
+  (`native-decon` vs `decon-native`) that left the verified zero-copy path
+  reported as unknown/INACTIVE. `frames_ok` now derives from live telemetry.
+- **Production profile promoted**: presentation block now reflects
+  `native-decon` zero-copy scanout (target_fps 60, allow_dma_path/zero_copy
+  enabled) with GPU DMA-BUF profiles gated on `measured==true`.
+- **Stremio hardware acceleration (D3)**: Stremio Flatpak promoted off llvmpipe
+  to the host kbase panfrost build through a staged GPU EGL set
+  (`/var/lib/nuxel/gpu-egl`), verified live (Mali-G76 MC12, 3x /dev/mali0 +
+  2x /dev/udmabuf, 0 llvmpipe threads).
+- **Version lockstep** to v0.9.41-beta; Nuxel Amp remains independently
+  versioned.
+
 ## 2026-12-04 — v0.9.38-beta: PERF18 graphics presentation optimization
 
 - **Repaired glvnd symlink drift** (PERF17 finding): `libEGL_mesa.so.0` was

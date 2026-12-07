@@ -54,10 +54,13 @@ def run_verify(stage, *args):
 def test_manifest_matches_release_files_and_pins():
     m = json.loads(MANIFEST.read_text())
     assert m["schema"] == "nuxel.gpu-manifest/1"
-    assert m["profile"]["default_profile"] == "gpu-rendered-shm-presented"
+    assert m["profile"]["default_profile"] == "fully-accelerated"
     assert m["profile"]["fallback"] == "software-safe"
-    assert "gpu-rendered-dmabuf-presented" in m["profile"]["unavailable"]
-    assert "fully-accelerated" in m["profile"]["unavailable"]
+    # PERF18V: the qualified generation ships the accelerated profiles measured
+    # and available; only software-safe remains an always-available fallback.
+    assert "gpu-rendered-dmabuf-presented" not in m["profile"]["unavailable"]
+    assert "fully-accelerated" not in m["profile"]["unavailable"]
+    assert m["profile"]["unavailable"] == []
     for entry in m["files"]:
         assert (GPU / entry["source"]).is_file()
         assert sha(GPU / entry["source"]) == entry["sha256"]

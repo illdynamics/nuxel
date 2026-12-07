@@ -121,6 +121,7 @@ items.update({
     # earlier but were NOT in the payload, so the phone kept running the
     # image's old copies.  They are part of the userspace delta now.
     'services/nuxel-bridge/src/security_provider.py',
+    'services/nuxel-bridge/src/display_lockd.py',
     'services/nuxel-bridge/src/fingerprint_provider.py',
     'services/nuxel-bridge/src/secret_service.py',
     'services/nuxel-bridge/src/keyring_api.py',
@@ -164,6 +165,13 @@ items.update({
     'services/nuxel-s10/systemd/avahi-daemon.service.d/10-nuxel-boot-order.conf',
     'services/nuxel-s10/systemd/zerotier-one.service.d/10-nuxel-tun.conf',
     'services/nuxel-preload-cinema/nuxel-preload-cinema',
+    'services/nuxel-s10/bin/nuxel-apply-pwnage36000.sh',
+    'services/nuxel-s10/bin/nuxel-egl-guard.sh',
+    'tools/s10plus/a67/stage-gpu-egl-flatpak.sh',
+    'services/nuxel-s10/systemd/nuxel-egl-guard.service',
+    'services/nuxel-s10/systemd/nuxel-wl-fb.service.d/30-native-decon-clean-skip.conf',
+    'services/nuxel-session/systemd/nuxel-wayland.service',
+    'services/nuxel-session/systemd/nuxel-wayland.service.d/50-kbase-egl.conf',
     # A83 wake: the canonical boot cue (started just before the preloading
     # video releases the glass) and the Edge FX provider defaults (wake and
     # unlock play the configured effect).  Both were missing from the payload,
@@ -271,7 +279,15 @@ gpu_manifest = json.loads((root / 'release/s10plus/gpu/gpu-manifest.json').read_
 items.add('release/s10plus/gpu/gpu-manifest.json')
 items.add('release/s10plus/gpu/SHA256SUMS')
 for asset in gpu_manifest['files']:
-    items.add('release/s10plus/gpu/' + asset['source'])
+    rel = 'release/s10plus/gpu/' + asset['source']
+    path = root / rel
+    if not path.is_file() or path.is_symlink():
+        raise SystemExit('Missing GPU release asset: ' + rel + ' (hydrate Git LFS assets)')
+    with path.open('rb') as stream:
+        actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if actual != asset['sha256']:
+        raise SystemExit('GPU release asset differs from canonical manifest: ' + rel)
+    items.add(rel)
 
 manifest = []
 out.parent.mkdir(parents=True, exist_ok=True)

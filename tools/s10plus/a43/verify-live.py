@@ -51,14 +51,36 @@ with tarfile.open(payload, 'r:gz') as tf:
         'pwa/nuxel-common/app-registry.json',
         'pwa/nuxel-common/back.js',
         'services/nuxel-bridge/src/firewall_provider.py',
+        'services/nuxel-bridge/src/display_lockd.py',
+        'services/nuxel-bridge/src/flatpak_provider.py',
+        'services/nuxel-s10/bin/nuxel-flatpak-stremio',
         'services/nuxel-firewall/nuxel_firewall/provider.py',
         'configs/nuxel/firewall/policy.json',
         'assets/nuxel-boot-audio.mp3',
+        'services/nuxel-s10/bin/nuxel-apply-pwnage36000.sh',
+        'services/nuxel-s10/bin/nuxel-egl-guard.sh',
+        'tools/s10plus/a67/stage-gpu-egl-flatpak.sh',
+        'services/nuxel-s10/systemd/nuxel-egl-guard.service',
+        'services/nuxel-s10/systemd/nuxel-wl-fb.service.d/30-native-decon-clean-skip.conf',
+        'services/nuxel-session/systemd/nuxel-wayland.service',
+        'services/nuxel-session/systemd/nuxel-wayland.service.d/50-kbase-egl.conf',
         'services/nuxel-bridge/src/bridge.py',
         'services/nuxel-bridge/src/api.py',
         'services/nuxel-metrics/nuxel-metrics.service',
         'services/nuxel-metrics/nuxel-metrics.socket',
     }
+    # Require the complete canonical GPU generation, not a self-consistent subset.
+    gpu_rel = 'release/s10plus/gpu/'
+    gpu_manifest = json.loads((root / (gpu_rel + 'gpu-manifest.json')).read_text())
+    by_source = {entry['source']: entry['sha256'] for entry in entries}
+    for name in ('gpu-manifest.json', 'SHA256SUMS'):
+        rel = gpu_rel + name
+        required.add(rel)
+        assert by_source.get(rel) == hashlib.sha256((root / rel).read_bytes()).hexdigest(), rel
+    for asset in gpu_manifest['files']:
+        rel = gpu_rel + asset['source']
+        required.add(rel)
+        assert by_source.get(rel) == asset['sha256'], 'GPU manifest mismatch: ' + rel
     missing = required - seen
     assert not missing, 'missing required payload members: ' + ', '.join(sorted(missing))
 print('Verified payload hashes and %d safe regular files for %s' % (len(entries), expected_version))

@@ -50,15 +50,33 @@ fi
 # cleanly to a pristine wlroots 0.19.3 tree.
 PATCH="$ROOT/$WLROOTS_PATCH"
 PATCHES=("$PATCH" "$ROOT/tools/s10plus/a67/wlroots-kbase-fd-hoist.patch"
-         "$ROOT/tools/s10plus/a67/wlroots-kbase-egl-fd-hoist.patch")
-for patch in "${PATCHES[@]}"; do
+         "$ROOT/tools/s10plus/a67/wlroots-kbase-egl-fd-hoist.patch"
+         "$ROOT/tools/s10plus/a67/wlroots-kbase-native-producer.patch")
+# Later patches modify context in earlier patches. Peel the applied stack in
+# reverse order before validating/reapplying it; preserve unrelated edits.
+# Restore peeled patches if a validation failure interrupts the operation.
+peeled=()
+restore_peeled() {
+  for ((i=${#peeled[@]}-1; i>=0; i--)); do
+    [ -z "${peeled[i]}" ] || git -C "$SRC" apply "${peeled[i]}"
+  done
+}
+trap restore_peeled EXIT
+for ((i=${#PATCHES[@]}-1; i>=0; i--)); do
+  patch="${PATCHES[i]}"
   if git -C "$SRC" apply --reverse --check "$patch" 2>/dev/null; then
-    echo "already applied: $patch"
-  else
-    git -C "$SRC" apply --check "$patch"
-    git -C "$SRC" apply "$patch"
+    git -C "$SRC" apply --reverse "$patch"
+    peeled+=("$patch")
   fi
 done
+for patch in "${PATCHES[@]}"; do
+  git -C "$SRC" apply --check "$patch"
+  git -C "$SRC" apply "$patch"
+  for i in "${!peeled[@]}"; do
+    if [ "${peeled[i]}" = "$patch" ]; then peeled[i]=""; fi
+  done
+done
+trap - EXIT
 echo "wlroots pinned: tag=$WLROOTS_TAG commit=$WLROOTS_COMMIT patch=$PATCH"
 # Canonical native output sources and shared, kernel-verified ABI.
 NATIVE="$ROOT/tools/s10plus/a69-nuxel-zc-present"

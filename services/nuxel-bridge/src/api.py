@@ -134,7 +134,8 @@ except Exception as _e:  # pragma: no cover - optional module
 for _modname in ('dnd_provider', 'nfc_provider', 'fingerprint_provider',
                  'security_provider', 'led_notification_provider', 'app_manager',
                  'software_provider', 'privacy_provider', 'flatpak_provider',
-                 'doom_assets', 'firewall_provider', 'edge_lighting_provider'):
+                 'doom_assets', 'firewall_provider', 'edge_lighting_provider',
+                 'display_lockd'):
     try:
         globals()[_modname] = __import__(_modname)
     except Exception as _e:  # pragma: no cover - optional module
@@ -257,7 +258,7 @@ DEV_LOOPBACK_BYPASS = (
 # downgrade. NUXEL_BRIDGE_VERSION is the host IMPLEMENTATION version and is
 # allowed to move independently.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.38-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.42-beta')
 
 # Canonical launcher registry, shared with the PWA (pwa/nuxel-common/app-registry.json)
 # and the native shell. The rootfs installs it at /etc/nuxel/app-registry/.
@@ -1183,7 +1184,10 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         try:
             now = time.monotonic()
             cached = _FLATPAK_LIST_CACHE.get('installed')
-            if cached is None or (now - float(_FLATPAK_LIST_CACHE.get('at') or 0.0)) >= _FLATPAK_LIST_TTL_S:
+            ttl = min(5.0, _FLATPAK_LIST_TTL_S) if cached and (
+                cached.get("complete") is False or cached.get("errors") or
+                not cached.get("success")) else _FLATPAK_LIST_TTL_S
+            if cached is None or (now - float(_FLATPAK_LIST_CACHE.get('at') or 0.0)) >= ttl:
                 installed = flatpak_provider.get_provider().list_installed()
                 _FLATPAK_LIST_CACHE['installed'] = installed
                 _FLATPAK_LIST_CACHE['at'] = now
@@ -1235,8 +1239,12 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 "install_source": "flatpak:" + scope,
             }
         self._merge_flatpak_entries(info, dynamic)
+        # Return usable rows, but tell Home that absence in an incomplete
+        # inventory is not evidence of an uninstall.
+        complete = installed.get("complete") is not False and not installed.get("errors")
         info["flatpak"] = {
-            "available": True,
+            "available": complete,
+            "complete": complete,
             "installed": len(dynamic),
             "source": "flatpak_provider",
             "scopes": sorted({a.get("flatpak_scope") for a in dynamic.values()}),
@@ -7545,6 +7553,11 @@ def start_api_server(host=None, port=None, token=None):
     # when it was started outside /apps/exec (desktop entry, Flatpak export).
     start_orientation_focus_watch()
     start_edge_lighting_watch()
+    if display_lockd is not None:
+        try:
+            display_lockd.start_display_off_lock_watch()
+        except Exception as _e:  # pragma: no cover - display-state lock is best-effort
+            logger.warning("display-off lock watchdog unavailable: %s", _e)
     logger.info("Nuxel Bridge API running on http://%s:%s", host, port)
     # Never print the shared token: it is an authentication secret.
     logger.info("API token: %s", "configured" if BridgeAPIHandler.server_token else "not configured")

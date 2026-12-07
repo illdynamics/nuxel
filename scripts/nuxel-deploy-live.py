@@ -58,14 +58,25 @@ def targets_for(source: str):
         if rel.startswith("systemd/"):
             return [("/usr/lib/nuxel/perf18c/" + rel, 0o644)]
     if source.startswith("release/s10plus/gpu/"):
-        name = source.rsplit('/',1)[1]
-        if name in ("gpu-manifest.json", "SHA256SUMS"):
-            return [("/usr/share/nuxel/" + name, 0o644)]
+        name = source.removeprefix("release/s10plus/gpu/")
+        base = name.rsplit('/',1)[-1]
+        if base in ("gpu-manifest.json", "SHA256SUMS"):
+            return [("/usr/share/nuxel/" + base, 0o644)]
         manifest = json.loads((ROOT / "release/s10plus/gpu/gpu-manifest.json").read_text())
         for entry in manifest['files']:
-            if entry['source'] == name:
+            # Accept both flat sources and nested webkit/ sources.
+            if entry['source'] == name or entry['source'] == base:
                 return [(entry['install'], int(entry['mode'],8))]
         return []
+    # PERF18O: update the actual staged boot entrypoint, not an unused copy.
+    if source == "services/nuxel-s10/bin/nuxel-apply-pwnage36000.sh":
+        return [("/usr/lib/nuxel/stage36000/apply-pwnage36000.sh", 0o755)]
+    if source == "tools/s10plus/a67/stage-gpu-egl-flatpak.sh":
+        return [("/usr/lib/nuxel/stage-gpu-egl-flatpak.sh", 0o755)]
+    if source == "services/nuxel-s10/bin/nuxel-egl-guard.sh":
+        return [("/usr/lib/nuxel/nuxel-egl-guard.sh", 0o755)]
+    if source == "services/nuxel-session/systemd/nuxel-wayland.service.d/50-kbase-egl.conf":
+        return [("/etc/systemd/system/nuxel-wayland.service.d/50-kbase-egl.conf", 0o644)]
     if source == "VERSION":
         return [("/usr/share/nuxel/VERSION", 0o644)]
     if source == "services/nuxel-bridge/src/mic_provider.py":

@@ -16,4 +16,10 @@ void wlr_nuxel_decon_set_generation(struct wlr_output *output, uint64_t generati
 bool wlr_nuxel_decon_authorize(struct wlr_output *output,
     struct wlr_buffer *buffer, uint64_t generation);
 void wlr_nuxel_decon_set_power(struct wlr_output *output, bool enabled);
+/* Prepare only compositor-owned output buffers before beginning the render
+ * pass. Other consumers retain synchronous producer completion. */
+bool wlr_nuxel_decon_prepare_buffer(struct wlr_output *output, struct wlr_buffer *buffer);
+bool wlr_nuxel_decon_buffer_prepared(struct wlr_buffer *buffer);
+/* Takes ownership of fd; -1 means the producer has completed synchronously. */
+void wlr_nuxel_decon_buffer_ready(struct wlr_buffer *buffer, int fd);
 #endif

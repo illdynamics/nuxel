@@ -1,0 +1,59 @@
+--- a/src/server.c
++++ b/src/server.c
+@@ -33,6 +33,8 @@
+ 
+ #include <errno.h>
+ #include <sys/resource.h>
++
++#include "nuxel-surface-evidence.h"
+ 
+ /* Maximum protocol versions we support */
+ #define PHOC_WL_DISPLAY_VERSION 6
+@@ -365,6 +367,7 @@
+ 
+   /* Ref is dropped on surface destroy */
+   phoc_surface_new (surface);
++  nuxel_evidence_track (surface);
+ }
+ 
+ 
+--- a/src/render.c
++++ b/src/render.c
+@@ -131,8 +131,11 @@
+ }
+ 
+ 
++void nuxel_evidence_draw (struct wlr_surface *surface, struct wlr_output *output);
++
+ static void
+ render_texture (PhocOutput               *output,
++                struct wlr_surface       *surface,
+                 struct wlr_texture       *texture,
+                 const struct wlr_fbox    *src_box,
+                 const struct wlr_box     *dst_box,
+@@ -164,6 +167,8 @@
+       .filter_mode = phoc_output_get_texture_filter_mode (ctx->output),
+     });
+ 
++  nuxel_evidence_draw (surface, output->wlr_output);
++
+  buffer_damage_finish:
+   pixman_region32_fini (&damage);
+ }
+@@ -204,6 +209,7 @@
+     alpha *= (float)alpha_modifier_state->multiplier;
+ 
+   render_texture (output,
++                  surface,
+                   texture,
+                   &src_box,
+                   &dst_box,
+@@ -212,7 +218,7 @@
+                   alpha,
+                   ctx);
+ 
+-  wlr_presentation_surface_scanned_out_on_output (surface, wlr_output);
++  wlr_presentation_surface_textured_on_output (surface, wlr_output);
+ }
+ 
+ 

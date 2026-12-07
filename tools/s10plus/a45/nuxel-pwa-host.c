@@ -3349,7 +3349,33 @@ int main(int argc, char **argv) {
      open those paths while they are being removed (measured A32 crash when the
      WebKit data-manager API was used instead during startup). */
   purge_launcher_cache();
+  /* Choose GL painting before the first frame. Explicit qualification
+     remains opt-in on the SHM baseline; a qualified DMA-BUF profile must
+     retain this behavior across boots without temporary session edits. */
+  const char *gl_paint = g_getenv("NUXEL_GTK3_GL_PAINT");
+  const char *graphics_profile = g_getenv("NUXEL_GRAPHICS_PROFILE_ACTIVE");
+  const char *software = g_getenv("LIBGL_ALWAYS_SOFTWARE");
+  const char *disable_compositing = g_getenv("WEBKIT_DISABLE_COMPOSITING_MODE");
+  gboolean qualified_gl =
+      g_strcmp0(graphics_profile, "gpu-rendered-dmabuf-presented") == 0 ||
+      g_strcmp0(graphics_profile, "fully-accelerated") == 0;
+  gboolean candidate_gl =
+      g_strcmp0(graphics_profile, "gpu-rendered-shm-presented") == 0 &&
+      g_strcmp0(gl_paint, "1") == 0;
+  if ((qualified_gl || candidate_gl) && g_strcmp0(gl_paint, "0") != 0 &&
+      g_strcmp0(software, "1") != 0 &&
+      g_strcmp0(disable_compositing, "1") != 0) {
+    g_setenv("GDK_GL", "gles,always", TRUE);
+  }
+  /* Diagnostic-only: libwayland caches this setting when GTK opens the UI
+     connection. Clear it before WebKit spawns helpers so their independent
+     connections cannot contaminate the host's client trace. */
+  gboolean trace_ui = g_strcmp0(g_getenv("NUXEL_WAYLAND_TRACE"), "1") == 0;
+  if (trace_ui)
+    g_setenv("WAYLAND_DEBUG", "client", TRUE);
   gtk_init(&argc, &argv);
+  if (trace_ui)
+    g_unsetenv("WAYLAND_DEBUG");
   const char *url = getenv("NUXEL_HOME_URL");
   if (!url || !*url) url = DEFAULT_URL;
   char urlbuf[1024];

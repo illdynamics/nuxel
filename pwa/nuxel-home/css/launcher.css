@@ -428,7 +428,7 @@ body.launcher-dragging .app-item {
 .folder-card input { width: calc(100% - 70px); margin: 0 8px 16px 0; padding: 10px; color: white; background: #122952; border: 1px solid #60a5fa; border-radius: 10px; }
 .folder-items { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }.folder-items button { border: 0; color: #dbeafe; background: transparent; }.folder-items img { width: 52px; height: 52px; border-radius: 12px; }.folder-items span { display: block; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
 body.app-drawer-open .app-grid { z-index: 80; background: var(--bg-primary); top: var(--status-bar-height); bottom: var(--system-nav-height); }
-body.app-drawer-open .app-grid { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; scroll-behavior: smooth; }
+body.app-drawer-open .app-grid { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; scroll-behavior: auto; }
 /* The drawer is a cached sibling list; opening it never re-parses Home.  Its
  * column count is its own setting and must not inherit --home-columns. */
 .drawer-list {

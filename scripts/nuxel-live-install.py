@@ -39,6 +39,13 @@ GPU_TARGETS = {
     "/usr/sbin/phoc",
     "/usr/lib64/libwlroots-0.19.so", "/usr/lib64/libEGL_mesa.so.0.0.0",
     "/usr/lib64/libgallium_dri.so", "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+    # Native WebKitGTK/JSC generation (kbase-dmabuf patched) + process bins.
+    "/usr/lib64/libwebkit2gtk-4.1.so.0.24.4",
+    "/usr/lib64/libjavascriptcoregtk-4.1.so.0.11.8",
+    "/usr/lib64/webkit2gtk-4.1/injected-bundle/libwebkit2gtkinjectedbundle.so",
+    "/usr/libexec/webkit2gtk-4.1/WebKitWebProcess",
+    "/usr/libexec/webkit2gtk-4.1/WebKitNetworkProcess",
+    "/usr/libexec/webkit2gtk-4.1/WebKitGPUProcess",
 }
 ALLOWED_PREFIXES = (
     "/usr/share/nuxel/",
@@ -124,12 +131,19 @@ def rollback(root: Path, backup_root: Path, entries: list[dict], changed: list[s
         dest = under_root(root, target)
         backup = backup_root / target.lstrip("/")
         try:
-            if backup.exists():
+            if backup.exists() or backup.is_symlink():
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(backup, dest)
-                shutil.copymode(backup, dest)
+                # Restore without truncating an inode mapped by a live process.
+                with tempfile.TemporaryDirectory(prefix=".nuxel-rollback-", dir=dest.parent) as tmpdir:
+                    tmp = Path(tmpdir) / "restored"
+                    if backup.is_symlink():
+                        tmp.symlink_to(os.readlink(backup))
+                    else:
+                        shutil.copy2(backup, tmp)
+                        os.chown(tmp, backup.stat().st_uid, backup.stat().st_gid)
+                    os.replace(tmp, dest)
                 print("ROLLBACK restored %s" % target)
-            elif dest.exists():
+            elif dest.exists() or dest.is_symlink():
                 dest.unlink()
                 print("ROLLBACK removed %s" % target)
         except OSError as exc:
@@ -201,7 +215,7 @@ def main(argv=None) -> int:
             seen[key] = got
         print("VALIDATED %d file(s), %d target(s)" % (len(plan), len(seen)))
 
-        backup_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        backup_root.mkdir(parents=True, exist_ok=False, mode=0o700)
         os.chmod(backup_root, 0o700)
 
         # Back up and install.
@@ -215,10 +229,22 @@ def main(argv=None) -> int:
             # Two sources may share one target only when their bytes are equal
             # (validated above); install it once.
             if target not in changed:
-                if dest.exists():
+                # A full payload often includes byte-identical policy and
+                # shared libraries. Keep their inodes and avoid triggering
+                # an unnecessary D-Bus reload or invalidating live mappings.
+                if (dest.is_file() and not dest.is_symlink()
+                        and (dest.stat().st_mode & 0o7777) == mode
+                        and (gid is None or dest.stat().st_gid == gid)
+                        and sha256_file(dest) == entry["sha256"]):
+                    continue
+                if dest.exists() or dest.is_symlink():
                     backup = backup_root / target.lstrip("/")
                     backup.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(dest, backup)
+                    if dest.is_symlink():
+                        backup.symlink_to(os.readlink(dest))
+                    else:
+                        shutil.copy2(dest, backup)
+                        os.chown(backup, dest.stat().st_uid, dest.stat().st_gid)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 tmp = dest.with_name(dest.name + ".nuxel-new")
                 shutil.copyfile(src, tmp)
@@ -234,7 +260,7 @@ def main(argv=None) -> int:
             if got != entry["sha256"]:
                 raise SystemExit("installed hash mismatch for %s: %s != %s" % (target, got, entry["sha256"]))
         for target in (() if args.files_only else LEGACY_REMOVE):
-            if target in seen:
+            if any(tgt == target for _, tgt in seen):
                 continue
             dest = under_root(root, target)
             if not dest.exists() and not dest.is_symlink():
@@ -260,12 +286,21 @@ def main(argv=None) -> int:
             (backup_root / "COMMITTED").write_text(args.stamp + "\n")
             print("DEPLOY_COMPLETE stamp=%s targets=%d activation=deferred" % (args.stamp, len(changed)))
             return 0
-        # Restart the system bus after policy files change (session.d /
-        # system.d); without this a new bus name policy only applies at the
-        # next boot (measured with org.nuxel.PhoshAgent).
-        if any(t.startswith("/etc/dbus-1/") for t in changed):
-            systemctl("restart", "dbus")
-            time.sleep(1)
+        # Reload system policy without dropping existing bus connections.
+        # Session policy belongs to the actual graphical session bus, not
+        # the system bus. Activate it through the session lifecycle instead.
+        if any(t.startswith("/etc/dbus-1/system.d/") for t in changed):
+            if args.no_restart:
+                print("DBUS_POLICY_ACTIVATION_DEFERRED")
+            elif systemctl("reload", "dbus") != 0:
+                rollback(root, backup_root, plan, changed)
+                systemctl("daemon-reload")
+                systemctl("reload", "dbus")
+                print("DBUS_RELOAD_FAILED; rolled back", file=sys.stderr)
+                return 1
+        if any(t.startswith("/etc/dbus-1/session.d/") or
+               t == "/etc/dbus-1/session-local.conf" for t in changed):
+            print("SESSION_POLICY_ACTIVATION_REQUIRES_SESSION_RELOAD")
         if not args.no_restart and args.restart.strip():
             services = [s.strip() for s in args.restart.split(",") if s.strip()]
             for svc in services:
@@ -279,13 +314,13 @@ def main(argv=None) -> int:
                 systemctl("reset-failed", svc)
                 systemctl("restart", svc)
             deadline = time.time() + args.health_timeout
-            failed = []
-            while time.time() < deadline:
+            failed = [svc for svc in services if systemctl("is-active", "--quiet", svc) != 0]
+            while failed and time.time() < deadline:
                 failed = [svc for svc in services if systemctl("is-active", "--quiet", svc) != 0]
                 if not failed:
                     break
                 time.sleep(1)
-            if failed:
+            if not failed:
                 # A bridge that starts then exits (for example because one
                 # grant file is unreadable) can look "active" to a single early
                 # probe.  Require the same healthy set across a short stability
@@ -298,6 +333,8 @@ def main(argv=None) -> int:
                 print("HEALTH_FAILED %s; rolling back" % ",".join(failed), file=sys.stderr)
                 rollback(root, backup_root, plan, changed)
                 systemctl("daemon-reload")
+                if any(t.startswith("/etc/dbus-1/system.d/") for t in changed):
+                    systemctl("reload", "dbus")
                 for svc in services:
                     systemctl("restart", svc)
                 return 1
@@ -402,6 +439,8 @@ def main(argv=None) -> int:
         print("DEPLOY_COMPLETE stamp=%s targets=%d" % (args.stamp, len(changed)))
         return 0
     except SystemExit:
+        if changed:
+            rollback(root, backup_root, [], changed)
         raise
     except Exception as exc:
         print("DEPLOY_FAILED %s" % exc, file=sys.stderr)

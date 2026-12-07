@@ -850,15 +850,21 @@ class AppRegistry {
         const aliases = { 'org.nuxel.NuxTore': 'org.nuxel.Nuxtore',
                           'org.nuxel.Snekbyte': 'org.nuxel.SnekByte' };
         const canonical = (id) => aliases[id] || id;
-        const incoming = Array.isArray(doc && doc.apps) ? doc.apps : [];
+        // A transport/provider error is not an authoritative uninstall snapshot.
+        if (!doc || doc.available === false || !Array.isArray(doc.apps) ||
+            doc.apps.some(raw => !raw || typeof raw.id !== 'string' || !raw.id.trim())) {
+            this.lastRegistryDelta = { added: 0, removed: 0, updated: 0, changed: false };
+            return 0;
+        }
+        const incoming = doc.apps;
+        const flatpakIncomplete = doc.flatpak && doc.flatpak.available === false;
         let changed = false;
-        let added = 0, removed = 0;
+        let added = 0, removed = 0, updated = 0;
         const incomingIds = new Set();
         for (const raw of incoming) {
             if (!raw || !raw.id) continue;
             const id = canonical(raw.id);
             incomingIds.add(id);
-            if (id !== raw.id) changed = true;
             const known = this.apps.has(id);
             if (!known) { added++; changed = true; }
             const prev = this.apps.get(id) || {};
@@ -867,35 +873,59 @@ class AppRegistry {
             /* The registry doc uses icon_asset; the launcher renderer reads
              * iconAsset.  Carry both so a launcher-added icon survives the
              * registry refresh (e.g. the PenGuru Squad artwork). */
-            if (!merged.iconAsset && merged.icon_asset) merged.iconAsset = merged.icon_asset;
+            if (!raw.iconAsset && raw.icon_asset) merged.iconAsset = raw.icon_asset;
+            else if (!merged.iconAsset && merged.icon_asset) merged.iconAsset = merged.icon_asset;
             if (!merged.type) merged.type = 'pwa';
             if (!merged.url && merged.native_binary) merged.url = id + '://';
-            this.apps.set(id, merged);
+            // Preserve object identity on a no-op poll. Alias canonicalization
+            // alone is not a registry change on every response.
+            if (!known || JSON.stringify(prev) !== JSON.stringify(merged)) {
+                if (known) updated++;
+                changed = true;
+                this.apps.set(id, merged);
+            }
         }
         // NuxTore removal unregisters the app in the canonical registry.  Drop
         // catalogue-installed entries that are no longer present, while never
         // touching the offline static baseline.
         for (const id of Array.from(this.canonicalDynamicIds)) {
+            const previous = this.apps.get(id);
+            if (flatpakIncomplete && previous && (previous.flatpak_id ||
+                String(previous.install_source || '').startsWith('flatpak:'))) {
+                incomingIds.add(id);
+                continue;
+            }
             if (!incomingIds.has(id) && !Object.prototype.hasOwnProperty.call(NUXEL_APPS, id)) {
                 if (this.apps.delete(id)) { changed = true; removed++; }
             }
         }
         this.canonicalDynamicIds = new Set(Array.from(incomingIds)
             .filter(id => !Object.prototype.hasOwnProperty.call(NUXEL_APPS, id)));
-        this.lastRegistryDelta = { added, removed };
         // Drop legacy case variants if both somehow exist.
         for (const legacy of Object.keys(aliases)) {
             if (legacy !== aliases[legacy] && this.apps.has(legacy)) {
                 this.apps.delete(legacy); changed = true;
             }
         }
-        if (changed || incoming.length) {
-            try { document.dispatchEvent(new CustomEvent('nuxel:app-registry-changed', { detail: { count: incoming.length } })); } catch (e) {}
+        this.lastRegistryDelta = { added, removed, updated, changed };
+        if (changed) {
+            try { document.dispatchEvent(new CustomEvent('nuxel:app-registry-changed', { detail: { count: incoming.length, added, removed, updated, source: 'flatpak+registry' } })); } catch (e) {}
         }
         return incoming.length;
     }
 
-    async refreshFromBridge() {
+    refreshFromBridge() {
+        // Focus, visibility, app-close and the polling timer can fire together.
+        // One in-flight refresh owns the bridge request and resulting render.
+        if (this._bridgeRefresh) return this._bridgeRefresh;
+        const pending = this._refreshFromBridge();
+        this._bridgeRefresh = pending;
+        const clear = () => { if (this._bridgeRefresh === pending) this._bridgeRefresh = null; };
+        pending.then(clear, clear);
+        return pending;
+    }
+
+    async _refreshFromBridge() {
         // The launcher is served from :8000 while the bridge API is :8080.
         // Use the shared authenticated client when the module has loaded, then
         // fall back to the loopback API (dev mode allows loopback without a
@@ -918,15 +948,11 @@ class AppRegistry {
         }
         const n = this.applyCanonicalRegistry(doc);
         const delta = this.lastRegistryDelta || { added: 0, removed: 0 };
-        if (delta.added || delta.removed) {
+        if (delta.changed) {
             try {
-                if (window.launcher) {
-                    if (window.launcher._renderDrawerApps) window.launcher._renderDrawerApps(true);
-                    if (window.launcher._renderAppGrid) window.launcher._renderAppGrid();
-                }
+                if (window.launcher && window.launcher._renderAppGrid) window.launcher._renderAppGrid();
             } catch (e) {}
         }
-        try { document.dispatchEvent(new CustomEvent('nuxel:app-registry-changed', { detail: { count: n, added: delta.added, removed: delta.removed, source: 'flatpak+registry' } })); } catch (e) {}
         return n;
     }
 

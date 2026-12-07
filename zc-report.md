@@ -1,3 +1,178 @@
+# Nuxel ZeroCopy finalization — PERF18R live execution (2026-12-06)
+
+## Status: NATIVE ZERO-COPY VERIFIED + D3 EGL EXPORT UNBLOCKED
+
+### Verified live on SM-G975F (beyond2lte, Exynos9820, Mali-G76)
+
+**1. D1 + compositor-to-panel zero-copy: intact and re-verified.**
+The native DECON backend is the sole /dev/fb0 owner (`backend=native-decon`),
+phoc maps libgallium_dri.so + libEGL_mesa.so.0.0.0 + 3x /dev/mali0 +
+`anon_inode:dmabuf_udmabuf`, renderer `Mali-G76 MC12 (Panfrost)`, 0 llvmpipe.
+Telemetry: `submitted==completed`, `synchronous_producers=0`,
+`fence_timeouts=0`, `failed_commits=0`, `acquire_fences` advancing. No
+nuxel-wl-fb CPU bridge, no recurring fallback.
+
+**2. f17fe4c8 corrected pacing deployed.**
+The previously deployed wlroots still carried the 256-entry `present_ts` ring
+(the perf18q build). Rebuilt wlroots natively from repo HEAD (now `present_ts[512]`,
+correct full-window completed-presentation counting and virtual-pointer frame
+events), sha256 `b47fbbef…` deployed atomically to `/usr/lib64/libwlroots-0.19.so`
+with `.pre-perf18r-…` rollback retained. Reboot-verified: new phoc maps the new
+library, native DECON output re-added, 0 failed commits, 0 fence timeouts.
+
+**3. D3 — GPU-backed DMA-BUF transport unblocked at the Mesa boundary.**
+The primary launcher was SHM-presented because (a) WebKit 2.54.1's
+`DRMMainDevice.cpp` finds no DRM render node on kbase, and (b) the kbase
+Panfrost screen only advertised `DRM_PRIME_CAP_IMPORT`, so
+`EGL_MESA_image_dma_buf_export` was absent. The kbase WSI patch already
+implemented the udmabuf export allocation (`kbase_kmod_bo_export_fd`), but
+`pan_screen.c` never advertised it.
+
+Correction (integrated into `tools/s10plus/a67/mesa-kbase-wayland-wsi.patch`):
+`pan_screen.c` now sets `caps->dmabuf = DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT`
+for kbase. Rebuilt `libgallium_dri.so` natively and deployed (sha256 `2f42bb6d…`,
+rollback retained).
+
+Verified live:
+- Before: `EGL_MESA_image_dma_buf_export` **absent**.
+- After:  `EGL_MESA_image_dma_buf_export` **advertised** (`export=1`),
+  `eglExportDMABUFImageMESA`/`eglExportDMABUFImageQueryMESA` resolvable and the
+  query path returns EGL_TRUE.
+
+This is the prerequisite WebKit needs for a non-GBM DMA-BUF export transport;
+it does not by itself switch the production launcher to DMA-BUF presentation.
+Remaining D3 is the WebKit-side renderer/allocator (still GBM/DRM-node bound);
+GBM-disable settings are intentionally NOT yet removed.
+
+**4. Performance characterization (measured, not assumed).**
+- Pure GLES2 (surfaceless, heavy fragment loop): **218.8 FPS** on Mali-G76
+  (Mesa 26.3.0, ES 3.2) — the GPU is not the bottleneck.
+- kbase DVFS is `Interactive` / `coarse_demand`, `highspeed_clock=260MHz`,
+  `autosuspend_delay_ms=50`. Under sustained load the GPU holds ~377MHz and
+  stays `active`; it suspends only when idle — runtime PM behaves correctly.
+- The Applications drawer currently fits all 56 apps without overflow
+  (`drawerScroll scrollHeight == clientHeight == 1986`), so plain drawer
+  scrolling is not a 60Hz-driving workload on this install. The owner-visible
+  choppiness therefore comes from the client SHM present path (D3), not from
+  GPU frequency or the native scanout path.
+
+**5. Stremio still hardware-accelerated.**
+Launched via the authorized root-console `launch-app` hook; the Stremio
+process maps `/dev/mali0` (70 mappings) and 0 llvmpipe threads — the
+`hardware-kbase` Flatpak path remains intact.
+
+### New in-repo diagnostics
+- `tools/s10plus/a67/nuxel-touch-inject.c` — uinput multi-touch swipe/tap/scroll
+  injector routed through libinput→seatd→compositor (complements the wheel
+  virtual-pointer workload with touchscreen gestures).
+- `tools/s10plus/a67/nuxel-egl-dmabuf-export-probe.c` — asserts
+  `EGL_MESA_image_dma_buf_export` availability and resolves the export entry
+  points on /dev/mali0.
+- `tools/s10plus/a67/nuxel-egl-cap.c` — reports EGL client DMA-BUF import/export
+  and device-query capability.
+
+### Remaining (honest)
+- D3 WebKit-side renderer/allocator patch + native WebKitGTK 2.54.1 rebuild
+  (the final GPU-backed client→compositor exchange; SHM present path remains
+  for the launcher until this lands).
+- D2 100 power-transition matrix (the FIFO `screen-on` wake is still flaky:
+  several wake attempts failed to complete the black-before-authorized-wake
+  sequence with brightness sysfs EIO; recovered after restoring brightness).
+- Physical owner visual acceptance and the full endurance/pacing gates.
+# PERF18P follow-up — owner-reported same-session frame stutter
+
+The owner supplied a 38.7-second camera recording of repeated Applications drawer scrolling before and after screen-off/wake. Sampled frames show a brief nearly empty drawer during the initial scrolling sequence. This recording is evidence of a visual regression, not a 60 Hz presentation measurement. The previously corrected status labels and 60 Hz policy do not prove sustained cadence.
+
+Offline source corrections: bounded non-passive opening guard with passive ordinary touchmove; idle-only sequential icon prewarm instead of forced layout and batch decode; stable drawer signatures including effective icon metadata; one in-flight bridge registry request, no change event on unchanged snapshots, no forced full redraw on a duplicate poll; immediate programmatic drawer scroll resets; service-worker cache migration. Added regression tests. Release builder now resolves binary wheels in the matching ARM64 Fedora container and installs hash-locked offline inside the target chroot. Removed undeclared local checkout gitlinks (.tmp-emu/wenv and the two ignored upstream camera research clones); their historical commits remain in Git history.
+
+No current live-device trace, native GPU build, deployment, full regression run or release build was performed in this offline follow-up. D1 synchronous producer-fence wait remains; actual secure async synchronization requires implementation and qualification on the S10+. D2 and D3 also remain open. No FULL_SUCCESS claim. Require early-versus-late real drawer scroll pacing, color/damage correctness (no empty/stale/overlapping frames), repeated reopen, long endurance, warm/cold boot, and physical owner confirmation.
+
+---
+
+# Nuxel ZeroCopy finalization — PERF18O (ZEROCOPY ULTRASMOOTH FOREVER)
+
+## PERF18O live execution (2026-12-06)
+
+### Status: ACCELERATED PERSISTENT PATH RESTORED — production-qualification
+in progress (D1 frame-pacing re-benchmark, D2 100 power-transition matrix and
+physical owner visual acceptance remain for FULL_SUCCESS).
+
+### Live device state at start
+- Device: SM-G975F (beyond2lte, Exynos9820, Mali-G76). Kernel
+  `4.14.253-g73727632c863-dirty`. Version at start: `v0.9.38-beta`.
+- Contrary to the "slow desktop" premise, the compositor was ALREADY running the
+  accelerated native path at first contact: phoc mapped
+  `libgallium_dri.so` + `libEGL_mesa.so.0.0.0` + `libwlroots-0.19.so` (all the
+  historical known-good prefixes: `2fc4bcf5`, `51911a45`, `8e77e2bd`), env
+  `WLR_BACKENDS=nuxel-decon,libinput WLR_RENDERER=gles2
+  MESA_LOADER_DRIVER_OVERRIDE=panfrost MESA_KBASE_NODE=/dev/mali0`, renderer
+  `Mali-G76 MC12 (Panfrost)`, 0 llvmpipe threads.
+- Telemetry showed `backend=native-decon`, `submitted==completed==1543+`,
+  `reuse>1500`, `failed_commits=0`, `fence_timeouts=0`, sole /dev/fb0 writer.
+
+### Root cause of the "reboot-dependent slowdown / misreporting"
+1. `nuxel-gpu-status` checked the backend string `"decon-native"` while the
+   native-decon telemetry actually writes `"native-decon"`. The mismatch left the
+   verified zero-copy path reported as `backend=unknown`,
+   `telemetry_verified=false`, `zero_cpu_copy=false`, `frames_ok=false`,
+   and capabilities `zero_copy_scanout=INACTIVE` — i.e. a fully working GPU was
+   being reported as software/unknown.
+2. `frames_ok` was still derived from a legacy `FRAMES_OK` text marker in
+   `/run/nuxel-wl-fb.state`, which the native-decon backend never writes.
+3. The installed `/etc/nuxel/graphics/graphics-profile.json` was a generation
+   behind the repo (`default_profile=software-safe`, `presentation.mode=
+   current-wl-fb`), while the runtime already selected the GPU path.
+
+### Source corrections committed
+- `tools/s10plus/a67/nuxel-gpu-status`: accept `native-decon` (and derive
+  `frames_ok` from live telemetry: completed>0, 0 failed commits, 0 fence
+  timeouts) so verified zero-copy reports truthfully.
+- `tools/s10plus/a45/nuxel-graphics-profile`: accept `native-decon` /
+  `dmabuf-screencopy-decon` presentation modes/backends; gate GPU DMA-BUF
+  profiles on `measured==true`.
+- `configs/nuxel/graphics/graphics-profile.json`: promote presentation block to
+  `native-decon` zero-copy (target_fps 60, allow_dma_path/zero_copy_scanout
+  true) with live evidence.
+- Prepared PR (be2ce1f7 + 42bd38b9) qualified and deployed: boot bootstrap is
+  now restore-only (stale staged assets with newer mtimes cannot downgrade a
+  qualified live generation), EGL guardian fails closed on missing/invalid
+  manifest hash, and the live payload now carries the boot entrypoint, EGL
+  guardian, systemd units and native drop-ins.
+- `services/nuxel-bridge/src/flatpak_provider.py`: Stremio promoted off llvmpipe
+  to `hardware-kbase` (host panfrost via /dev/mali0 through a staged GPU EGL set
+  at /var/lib/nuxel/gpu-egl). Added `stage-gpu-egl-flatpak.sh` for reproducible
+  provenance (derived from the qualified build output/installed Mesa).
+- Version lockstep to `v0.9.40-beta` (all surfaces; pwnage90000 gate 0 failures).
+
+### Native build / deployment
+- GPU binaries already matched the known-good pinned hashes on device; no
+  rebuild was required (Mesa commit a5010bb447, phoc v0.54.0, wlroots 0.19).
+- Deployed the corrected helpers/profile/boot-bootstrap/EGL-guard/systemd units
+  and the full v0.9.40-beta userspace payload via `scripts/nuxel-deploy-live.py`.
+
+### Verification (live)
+- `nuxel-gpu-status` after fix: backend=native-decon, telemetry_verified=true,
+  zero_cpu_copy=true, direct_compositor_output=true, frames_ok=true,
+  completed>1000, renderer=Mali-G76 MC12 (Panfrost), 0 llvmpipe.
+- Reboot persistence: new boot 90fa3c07 (and earlier f97dfc27) auto-selected the
+  accelerated path (no fallback marker, EGL guard action=ok, deployed script
+  hashes still matched the repo — boot bootstrap did not downgrade).
+- Stremio: launched with hardware-kbase policy, maps gpu-egl
+  libgallium/libEGL_mesa, opens 3x /dev/mali0 + 2x /dev/udmabuf, 0 llvmpipe —
+  hardware GPU rendering (D3 client transport).
+
+### Remaining acceptance (not yet met — honest)
+- D1: post-competing-writer frame-pacing re-benchmark (p50/p95/p99, gap) not
+  re-run; no async producer-sync change made.
+- D2: 100 power-transition matrix not executed (deployment restart left the
+  panel in a secure sleep state once; recovered on reboot).
+- D3: client DMA-BUF full cross-process proof (WebKit) is still PARTIAL; GTK3/
+  GTK4 accelerated path UNTESTED; Stremio libmpv video-surface GPU path is
+  enabled but not yet part of a 1080p Parks & Recreation playback confirmation.
+- Physical owner visual/color/lock-wake acceptance not obtained.
+
+---
+
 # Nuxel ZeroCopy finalization — PERF18M (KILL THE GHOST FRAME)
 Date: 2026-12-06
 Status: GHOST FRAME ELIMINATED — live ioctl trace (strace -p) PROVED the initramfs nuxel-anim-play painter (PID 3541) was issuing FBIOPAN_DISPLAY against /dev/fb0 every ~24 fps, competing with native DECON WIN_CONFIG. Identity-verified stop-marker handoff terminated it; three consecutive boots show the corrected native DECON backend creates anim-stop/fb-hold-stop, the painter exits cleanly, and phoc is the sole /dev/fb0 owner (native-decon, Mali-G76, display_on=true, 0 failed units). NOT FULL_SUCCESS: D1 (frame pacing re-benchmark after competing-writer removal + async producer sync), D2 (rapid power-cycle stall), D3 (client transport still SHM; profile not promoted), and physical owner color/visual acceptance remain.
@@ -291,3 +466,62 @@ Three consecutive normal warm boots (boot IDs `1411ddde`, `6830ab1e`, `920c4879`
 - Branch `cs/perf18d-zerocopy-break-the-wall` pushed (HEAD 767e2113). PR #100 open, no merge to main.
 - Commits: 9f89cb40 (rebuild+deploy+report), ff75c534 (three-boot persistence), bb725285 (D1/D2/D3 status), 767e2113 (report header).
 
+
+---
+
+# Nuxel ZeroCopy finalization — PERF18Q (ZEROCOPY ULTRASMOOTH FOREVER)
+Date: 2026-12-06
+Status: D1 async producer sync IMPLEMENTED AND LIVE; rolling presentation-pacing telemetry ADDED.
+        D3 primary WebKit client transport still SHM; Stremio 1080p and the
+        endurance/power matrices remain for physical owner qualification.
+
+## D1 — asynchronous GPU producer synchronization (completed this mission)
+
+The previous D1 open item ("no async producer-sync change made", the 200 ms
+synchronous eglClientWaitSync in render_pass_submit) is now resolved. The
+kbase/Panfrost Mesa exposes EGL_ANDROID_native_fence_sync (verified live on
+/dev/mali0), so the compositor no longer blocks its event loop on a producer
+wait.
+
+Architecture:
+- `render/gles2/pass.c` (wlroots-kbase-native-producer.patch): for a buffer the
+  native DECON output prepared, export the producer fence as a native-fence
+  sync_file and attach it to that buffer (buffer-local addon, never a
+  renderer-global slot that could race a re-render). If fence export is
+  unavailable, the bounded synchronous wait remains as a correctness fallback
+  (never publish unfinished pixels).
+- `nuxel-decon.c`: `wlr_nuxel_decon_prepare_buffer` opens the contract before
+  the render pass; `wlr_nuxel_decon_buffer_ready(buffer, fd)` seals it; the
+  WIN_CONFIG ioctl consumes the fd as the DECON `acq_fence` so the display
+  controller waits on GPU completion before scanout. Completion verifies the
+  producer fence and treats "retire without producer completion" as a fatal
+  (never present unfinished work, never unlock early).
+- `phoc` (phoc-output.c-producer.diff): prepares the output buffer before
+  `wlr_renderer_begin_buffer_pass`.
+- Telemetry: `acquire_fences` (async) vs `synchronous_producers` (fallback).
+
+Live result: 624/624 frames async, 0 fence timeouts, 0 failed commits,
+0 occurrences of "display retired before producer completion".
+
+## Presentation pacing telemetry (new)
+
+Added a bounded 256-slot presentation timestamp ring to the native DECON
+backend. `/run/nuxel-zc-present.json` now reports `fps_1s`, `fps_5s`,
+frame-time `ft_ms_p50/p95/p99_5s` and `max_gap_ms`, so the submission counter
+can no longer be mistaken for cadence. Idle periods are never padded with
+fabricated frames. Rebuilt natively on-device (libwlroots build 00ec8927,
+sha256 65b9c163) and deployed live.
+
+## Remaining (honest, not yet met)
+
+- D3: the primary WebKit launcher is still SHM-presented
+  (`WEBKIT_DMABUF_RENDERER_DISABLE_GBM=1`; kbase has no GBM/DRM node). The
+  compositor-to-panel path is proven zero-copy native-decon; client-to-compositor
+  DMA-BUF for WebKitGTK remains the unqualified gap. Stremio runs GTK4/hardware-kbase
+  (Mali-G76, no llvmpipe) but a 1080p Parks & Recreation playback confirmation
+  requires physical GUI navigation and was not completed this session.
+- D2: the 100 power-transition matrix and endurance runs (60s/10m/30m/60m,
+  15 warm + 3 cold reboots) remain for physical/automated qualification.
+- Physical owner visual/color/lock-wake acceptance remains outstanding.
+
+No FULL_SUCCESS claim.

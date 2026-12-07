@@ -1,5 +1,5 @@
 diff --git a/src/egl/drivers/dri2/platform_wayland.c b/src/egl/drivers/dri2/platform_wayland.c
-index cdc790b..f439999 100644
+index cdc790b..2617e01 100644
 --- a/src/egl/drivers/dri2/platform_wayland.c
 +++ b/src/egl/drivers/dri2/platform_wayland.c
 @@ -1849,6 +1849,23 @@ dri2_wl_swap_buffers_with_damage(_EGLDisplay *disp, _EGLSurface *draw,
@@ -26,7 +26,7 @@ index cdc790b..f439999 100644
     dri_invalidate_drawable(dri2_surf->dri_drawable);
  
     if (dri2_surf->throttle_callback && throttle(dri2_dpy, dri2_surf) == -1)
-@@ -2671,6 +2671,42 @@ dri2_initialize_wayland_drm_extensions(struct dri2_egl_display *dri2_dpy)
+@@ -2671,6 +2688,42 @@ dri2_initialize_wayland_drm_extensions(struct dri2_egl_display *dri2_dpy)
     return true;
  }
  
@@ -69,7 +69,7 @@ index cdc790b..f439999 100644
  static EGLBoolean
  dri2_initialize_wayland_drm(_EGLDisplay *disp)
  {
-@@ -2708,8 +2744,37 @@ dri2_initialize_wayland_drm(_EGLDisplay *disp)
+@@ -2708,8 +2761,37 @@ dri2_initialize_wayland_drm(_EGLDisplay *disp)
     if (roundtrip(dri2_dpy) < 0)
        goto cleanup;
  
@@ -130,8 +130,116 @@ index 5f93a2c..c76d22d 100644
  
     if (kmod_bo == NULL)
        goto err_alloc;
+diff --git a/src/gallium/drivers/panfrost/pan_resource.c b/src/gallium/drivers/panfrost/pan_resource.c
+index a4843b7..9dd5a67 100644
+--- a/src/gallium/drivers/panfrost/pan_resource.c
++++ b/src/gallium/drivers/panfrost/pan_resource.c
+@@ -34,6 +34,7 @@
+ #include "pan_context.h"
+ #include "pan_resource.h"
+ #include "pan_screen.h"
++#include "kmod/kbase_kmod.h"
+ #include "pan_tiling.h"
+ #include "pan_trace.h"
+ #include "pan_util.h"
+@@ -1164,6 +1165,14 @@ static struct pipe_resource *
+ panfrost_resource_create(struct pipe_screen *screen,
+                          const struct pipe_resource *template)
+ {
++   struct pipe_resource shared = *template;
++   if (pan_kmod_dev_is_kbase(pan_device(screen)->kmod.dev) &&
++       getenv("NUXEL_KBASE_WSI") &&
++       (template->bind & PIPE_BIND_RENDER_TARGET)) {
++      shared.bind |= PIPE_BIND_SHARED;
++      template = &shared;
++   }
++
+    return panfrost_resource_create_with_modifier(screen, template,
+                                                  DRM_FORMAT_MOD_INVALID, 0);
+ }
+@@ -1516,6 +1525,21 @@ panfrost_can_discard(struct pipe_resource *resource, const struct pipe_box *box,
+            !(rsrc->bo->flags & PAN_BO_SHARED));
+ }
+ 
++/* Imported Kbase mappings are CPU-cached, even when Gallium did not ask
++ * for a cached allocation. Synchronize only actual CPU transfers; GPU-only
++ * rendering and DMA-BUF transport never enter this path. */
++static void
++panfrost_transfer_cache_sync(struct panfrost_bo *bo, bool write)
++{
++   if (!bo->ptr.cpu || !(bo->kmod_bo->flags & PAN_KMOD_BO_FLAG_WB_MMAP))
++      return;
++   pan_kmod_queue_bo_map_sync(bo->kmod_bo, 0, bo->ptr.cpu,
++                             panfrost_bo_size(bo),
++                             write ? PAN_KMOD_BO_SYNC_CPU_CACHE_FLUSH :
++                                     PAN_KMOD_BO_SYNC_CPU_CACHE_FLUSH_AND_INVALIDATE);
++   pan_kmod_flush_bo_map_syncs(bo->dev->kmod.dev);
++}
++
+ static void *
+ panfrost_ptr_map(struct pipe_context *pctx, struct pipe_resource *resource,
+                  unsigned level,
+@@ -1586,6 +1610,7 @@ panfrost_ptr_map(struct pipe_context *pctx, struct pipe_resource *resource,
+       if (panfrost_bo_mmap(staging->bo))
+          return NULL;
+ 
++      panfrost_transfer_cache_sync(staging->bo, false);
+       return staging->bo->ptr.cpu;
+    }
+ 
+@@ -1735,6 +1760,8 @@ panfrost_ptr_map(struct pipe_context *pctx, struct pipe_resource *resource,
+       }
+    }
+ 
++   panfrost_transfer_cache_sync(bo, false);
++
+    /* For access to compressed textures, we want the (x, y, w, h)
+     * region-of-interest in blocks, not pixels. Then we compute the stride
+     * between rows of blocks as the width in blocks times the width per
+@@ -2317,6 +2344,9 @@ panfrost_ptr_unmap(struct pipe_context *pctx, struct pipe_transfer *transfer)
+       (struct panfrost_resource *)transfer->resource;
+    struct panfrost_device *dev = pan_device(pctx->screen);
+ 
++   if ((transfer->usage & PIPE_MAP_WRITE) && trans->staging.rsrc)
++      panfrost_transfer_cache_sync(pan_resource(trans->staging.rsrc)->bo, true);
++
+    if (trans->buffer_staging) {
+       pan_screen(pctx->screen)->vtbl.compute_copy_buffer(
+          pctx, prsrc, transfer->box.x, pan_resource(trans->staging.rsrc), 0,
+@@ -2423,6 +2453,9 @@ panfrost_ptr_unmap(struct pipe_context *pctx, struct pipe_transfer *transfer)
+    }
+ 
+    /* Derefence the resource */
++   if (transfer->usage & PIPE_MAP_WRITE)
++      panfrost_transfer_cache_sync(prsrc->bo, true);
++
+    pipe_resource_reference(&transfer->resource, NULL);
+ 
+    /* Transfer itself is RALLOCed at the moment */
+@@ -2435,6 +2468,7 @@ panfrost_ptr_flush_region(struct pipe_context *pctx,
+                           const struct pipe_box *box)
+ {
+    struct panfrost_resource *rsc = pan_resource(transfer->resource);
++   panfrost_transfer_cache_sync(rsc->bo, true);
+ 
+    if (transfer->resource->target == PIPE_BUFFER) {
+       util_range_add(&rsc->base, &rsc->valid_buffer_range,
+diff --git a/src/gallium/drivers/panfrost/pan_screen.c b/src/gallium/drivers/panfrost/pan_screen.c
+index 79d6c46..72a2a4b 100644
+--- a/src/gallium/drivers/panfrost/pan_screen.c
++++ b/src/gallium/drivers/panfrost/pan_screen.c
+@@ -705,7 +705,8 @@ panfrost_init_screen_caps(struct panfrost_screen *screen)
+    /* kbase is not DRM, so DRM_CAP_PRIME above came back empty or failed. Its memory can import a
+     * dma-buf (window buffers from gralloc) but not export one. */
+    if (pan_kmod_dev_is_kbase(dev->kmod.dev))
+-      caps->dmabuf = DRM_PRIME_CAP_IMPORT;
++      caps->dmabuf = DRM_PRIME_CAP_IMPORT |
++         (getenv("NUXEL_KBASE_WSI") ? DRM_PRIME_CAP_EXPORT : 0);
+ 
+    /* Our GL 3.x implementation is WIP */
+    /* On kbase (Android phones) the GL 3.3 work is the point: turn it on there. */
 diff --git a/src/panfrost/lib/kmod/kbase_kmod.c b/src/panfrost/lib/kmod/kbase_kmod.c
-index fa7b684..72257ce 100644
+index fa7b684..e5fd0b8 100644
 --- a/src/panfrost/lib/kmod/kbase_kmod.c
 +++ b/src/panfrost/lib/kmod/kbase_kmod.c
 @@ -137,6 +137,85 @@ union kbase_ioctl_mem_import {
@@ -220,7 +328,7 @@ index fa7b684..72257ce 100644
  /* Bit 11, which the vendor also passes (its other captured shape is 0x380f). Without it the
   * GPU's own units are not coherent with one another on this memory: the tiler did not see what
   * an earlier tiler job left in the shared tiler context, so of several draws in one render pass
-@@ -254,8 +317,21 @@ struct kbase_kmod_bo {
+@@ -254,8 +333,21 @@ struct kbase_kmod_bo {
      * the allocation's. NULL for an executable one, whose address comes from the kernel. */
     void *anchor;
     bool exec;
@@ -242,7 +350,7 @@ index fa7b684..72257ce 100644
  struct kbase_kmod_vm {
     struct pan_kmod_vm base;
  };
-@@ -521,6 +595,9 @@ kbase_kmod_dev_query_user_va_range(const struct pan_kmod_dev *dev)
+@@ -521,6 +613,9 @@ kbase_kmod_dev_query_user_va_range(const struct pan_kmod_dev *dev)
   * pan_kmod still wants a u32 handle to key its BO table on, so one is synthesised per device.
   */
  
@@ -252,7 +360,7 @@ index fa7b684..72257ce 100644
  static struct pan_kmod_bo *
  kbase_kmod_bo_alloc(struct pan_kmod_dev *dev, struct pan_kmod_vm *exclusive_vm, uint64_t size,
                      uint32_t flags)
-@@ -533,11 +610,26 @@ kbase_kmod_bo_alloc(struct pan_kmod_dev *dev, struct pan_kmod_vm *exclusive_vm,
+@@ -533,11 +628,26 @@ kbase_kmod_bo_alloc(struct pan_kmod_dev *dev, struct pan_kmod_vm *exclusive_vm,
        return NULL;
  
     const bool exec = flags & PAN_KMOD_BO_FLAG_EXECUTABLE;
@@ -279,7 +387,7 @@ index fa7b684..72257ce 100644
  
     const uint64_t pages = DIV_ROUND_UP(size, 4096);
     union kbase_ioctl_mem_alloc req = {
-@@ -590,6 +683,9 @@ kbase_kmod_bo_free(struct pan_kmod_bo *bo)
+@@ -590,6 +700,9 @@ kbase_kmod_bo_free(struct pan_kmod_bo *bo)
  {
     struct kbase_kmod_bo *kbase_bo = container_of(bo, struct kbase_kmod_bo, base);
  
@@ -289,7 +397,7 @@ index fa7b684..72257ce 100644
     if (kbase_bo->exec) {
        struct kbase_ioctl_mem_free req = {.gpu_addr = kbase_bo->gpu_va};
        if (pan_kmod_ioctl(bo->dev->fd, KBASE_IOCTL_MEM_FREE, &req))
-@@ -635,6 +731,10 @@ kbase_kmod_bo_import_fd(struct pan_kmod_dev *dev, int fd, uint64_t size)
+@@ -632,13 +745,17 @@ kbase_kmod_bo_import_fd(struct pan_kmod_dev *dev, int fd, uint64_t size)
     struct kbase_kmod_bo *bo = pan_kmod_dev_alloc(dev, sizeof(*bo));
     if (!bo)
        return NULL;
@@ -300,7 +408,24 @@ index fa7b684..72257ce 100644
  
     /* CPU and GPU read/write, SAME_VA. Not COHERENT_LOCAL: that is a property of memory kbase
      * allocates, and an import is the exporter's. */
-@@ -1602,6 +1698,7 @@ const struct pan_kmod_ops kbase_kmod_ops = {
+    int dmabuf = fd;
+    union kbase_ioctl_mem_import req = {
+       .in = {
+-         .flags = 0xfull | BASE_MEM_SAME_VA,
++         .flags = 0xfull | BASE_MEM_SAME_VA | BASE_MEM_COHERENT_LOCAL,
+          .phandle = (uint64_t)(uintptr_t)&dmabuf,
+          .type = BASE_MEM_IMPORT_TYPE_UMM,
+       },
+@@ -670,7 +787,7 @@ kbase_kmod_bo_import_fd(struct pan_kmod_dev *dev, int fd, uint64_t size)
+    bo->exec = false;
+    bo->anchor = anchor;
+    bo->gpu_va = (uint64_t)(uintptr_t)anchor;
+-   pan_kmod_bo_init(&bo->base, dev, NULL, pages * 4096, PAN_KMOD_BO_FLAG_IMPORTED,
++   pan_kmod_bo_init(&bo->base, dev, NULL, pages * 4096, PAN_KMOD_BO_FLAG_IMPORTED | PAN_KMOD_BO_FLAG_WB_MMAP,
+                     kbase_dev->next_handle++);
+    return &bo->base;
+ }
+@@ -1602,6 +1719,7 @@ const struct pan_kmod_ops kbase_kmod_ops = {
     .bo_free = kbase_kmod_bo_free,
     .bo_import = kbase_kmod_bo_import,
     .bo_import_fd = kbase_kmod_bo_import_fd,

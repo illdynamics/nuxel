@@ -166,6 +166,13 @@ class Launcher {
         this._orientationWired = true;
         let pending = null;
         let suppressResize = false;
+        const viewportKey = () => {
+            const v = window.visualViewport;
+            return [window.innerWidth, window.innerHeight, window.devicePixelRatio,
+                v ? Math.round(v.width) : 0, v ? Math.round(v.height) : 0,
+                v ? v.scale : 1].join(':');
+        };
+        let lastViewport = viewportKey();
         const reflow = () => {
             /* The synthetic resize below is a notification to other widgets,
                not a request to run this reflow again.  Without this guard the
@@ -175,13 +182,18 @@ class Launcher {
             if (pending !== null) clearTimeout(pending);
             pending = setTimeout(() => {
                 pending = null;
+                // WebKit can emit resize notifications without a new viewport.
+                // Do not reset zoom, replace the drawer, or reset scroll then.
+                const currentViewport = viewportKey();
+                if (currentViewport === lastViewport) return;
+                lastViewport = currentViewport;
                 const before = this.effectiveGridColumns;
                 const drawerBefore = this.settings.drawerColumns;
                 this._applyLayout();
                 // A rotation can leave WebKit page scale, cached layout or the
                 // drawer's intrinsic size from the previous viewport.  Reset the
-                // central zoom policy, rebuild the cached drawer, and force the
-                // grid to a fresh layout even when the column count is unchanged.
+                // central zoom policy on a genuine viewport change. The existing
+                // keyed drawer nodes can be laid out by CSS without replacement.
                 try {
                     if (window.NuxelZoomPolicy && window.NuxelZoomPolicy.reset) window.NuxelZoomPolicy.reset(window);
                     const host = window.NuxelHost;
@@ -189,11 +201,10 @@ class Launcher {
                         Promise.resolve(host.action('reset-zoom')).catch(() => {});
                     }
                 } catch (e) {}
-                if (this.drawerOpen || this.drawerList) this._renderDrawerApps(true);
+                if (this.drawerOpen || this.drawerList) this._renderDrawerApps();
                 if (this.drawerList) {
                     this.drawerList.style.gridTemplateColumns = 'repeat(' + this.settings.drawerColumns + ', minmax(0, 1fr))';
                     this.drawerList.scrollTop = 0;
-                    try { void this.drawerList.offsetHeight; } catch (e) {}
                 }
                 try { document.documentElement.style.setProperty('--viewport-width', window.innerWidth + 'px'); } catch (e) {}
                 if (this.effectiveGridColumns !== before || drawerBefore !== this.settings.drawerColumns) this._renderAll();
@@ -495,7 +506,7 @@ class Launcher {
             return;
         }
         const docked = appRegistry.getDockedApps().filter(app => !this.hiddenAppIds.has(app.id));
-        const sig = docked.map(app => [app.id, app.name, app.icon, app.color, app.category].join(':')).join('|');
+        const sig = docked.map(app => JSON.stringify([app.id, app.name, app.icon, app.color, app.category, app.iconAsset, app.icon_asset, app.flatpak_id, app.install_source])).join('|');
         const children = Array.from(this.dockItems.children);
         const order = children.map(el => el.dataset.appId).filter(Boolean);
         const wanted = docked.map(app => app.id);
@@ -519,7 +530,7 @@ class Launcher {
             node.setAttribute('aria-label', app.name);
             const icon = node.__nuxelIcon || node.querySelector('.app-icon');
             if (icon) {
-                const itemSig = [app.name, app.icon, app.color, app.category].join(':');
+                const itemSig = JSON.stringify([app.name, app.icon, app.color, app.category, app.iconAsset, app.icon_asset, app.flatpak_id, app.install_source]);
                 if (icon.dataset.signature !== itemSig) {
                     icon.className = 'app-icon app-category-' + app.category;
                     icon.style.background = app.color + '33';
@@ -698,9 +709,13 @@ class Launcher {
         const apps = appRegistry.getAllApps().filter((app) => app.hidden !== true);
         // Rebuild only when the registry output actually changes (install,
         // rename, icon/colour edit).  Normal opens are a class/hidden toggle.
-        const signature = apps.map((app) =>
-            [app.id, app.name, app.icon, app.color, app.category, app.type, app.docked ? '1' : '0'].join(':')
-        ).join('|');
+        // Dock membership does not affect an All Apps tile. A dock-only
+        // registry refresh must not replace the active scrolling DOM.
+        const signature = JSON.stringify(apps.map((app) =>
+            [app.id, app.name, app.icon, app.color, app.category, app.type,
+             app.iconAsset, app.icon_asset, app.flatpak_id, app.install_source,
+             app.native_binary, app.desktop_entry]
+        ));
         if (!force && signature === this._drawerSignature && list.childElementCount) {
             this._drawerLastRender = { ms: 0, rebuilt: false, nodes: list.childElementCount };
             return;
@@ -750,7 +765,7 @@ class Launcher {
         for (let i = 0; i < total; i++) {
             html += '<span class="dot' + (i === this.currentPage ? ' active' : '') + '"></span>';
         }
-        el.innerHTML = html;
+        if (el.innerHTML !== html) el.innerHTML = html;
     }
 
     // ── Pointer Events (mouse + touch, unified) ────────────────────
@@ -781,27 +796,22 @@ class Launcher {
         document.addEventListener('touchstart', (e) => {
             const t = e.target && e.target.closest && e.target.closest('#app-grid,.drawer-list,.app-list');
             const p = e.touches && e.touches[0];
+            // A fresh gesture must never inherit the opening swipe's guard.
+            this._clearDrawerOpenGuard();
             this._touchGuard = t && p ? { x: p.clientX, y: p.clientY } : null;
         }, { passive: true, capture: true });
-        // Drawer-opening settle guard: the swipe that opened the drawer must not
-        // move its scroll position.  Only a fresh touch sequence may scroll.
+        // Ordinary scrolling must not wait on a cancelable document-level
+        // touchmove handler. The short opening guard has its own lifetime.
         document.addEventListener('touchmove', (e) => {
             const p = e.touches && e.touches[0];
             if (!p) return;
-            if (Date.now() < (this._drawerOpenGuardUntil || 0)) {
-                if (e.cancelable) e.preventDefault();
-                if (this.drawerList) this.drawerList.scrollTop = 0;
-                const grid = document.getElementById('app-grid');
-                if (grid) grid.scrollTop = 0;
-                return;
-            }
             if (!this._touchGuard) return;
             if (Math.abs(p.clientX - this._touchGuard.x) > 12 ||
                 Math.abs(p.clientY - this._touchGuard.y) > 12) {
                 this._scrollDirty = true;
                 this.suppressClickUntil = Date.now() + 650;
             }
-        }, { passive: false, capture: true });
+        }, { passive: true, capture: true });
         document.addEventListener('pointercancel', (e) => this._cancelPointer(e && e.pointerId));
         document.addEventListener('lostpointercapture', (e) => {
             // Capture can be lost without a pointercancel (window switch,
@@ -1405,6 +1415,33 @@ class Launcher {
         render(); document.body.appendChild(sheet);
     }
 
+    _clearDrawerOpenGuard() {
+        if (this._drawerGuardTimer != null) clearTimeout(this._drawerGuardTimer);
+        this._drawerGuardTimer = null;
+        if (this._drawerGuardMove) {
+            document.removeEventListener('touchmove', this._drawerGuardMove, true);
+            this._drawerGuardMove = null;
+        }
+        this._drawerOpenGuardUntil = 0;
+    }
+
+    _armDrawerOpenGuard() {
+        this._clearDrawerOpenGuard();
+        this._drawerOpenGuardUntil = Date.now() + 250;
+        this._drawerGuardMove = (e) => {
+            if (!this.drawerOpen || Date.now() >= this._drawerOpenGuardUntil) {
+                this._clearDrawerOpenGuard();
+                return;
+            }
+            if (e.cancelable) e.preventDefault();
+            if (this.drawerList) this.drawerList.scrollTop = 0;
+            const grid = document.getElementById('app-grid');
+            if (grid) grid.scrollTop = 0;
+        };
+        document.addEventListener('touchmove', this._drawerGuardMove, { passive: false, capture: true });
+        this._drawerGuardTimer = setTimeout(() => this._clearDrawerOpenGuard(), 250);
+    }
+
     openDrawer() {
         if (this.drawerOpen) return;
         const openT0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -1419,7 +1456,7 @@ class Launcher {
             // scroller.  A 250 ms settle window absorbs WebKit's residual
             // touch/kinetic deltas; a fresh pointer sequence scrolls normally.
             this.drawerList.scrollTop = 0;
-            this._drawerOpenGuardUntil = Date.now() + 250;
+            this._armDrawerOpenGuard();
         }
         if (this.appList) this.appList.hidden = true;
         this._updatePageDots(this._pageCount());
@@ -1445,6 +1482,7 @@ class Launcher {
         const closeT0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
         const wasOpen = this.drawerOpen;
         this.drawerOpen = false;
+        this._clearDrawerOpenGuard();
         document.body.classList.remove('app-drawer-open');
         const menu = document.getElementById('nuxel-drawer-context'); if (menu) menu.remove();
         if (this.drawerList) this.drawerList.hidden = true;

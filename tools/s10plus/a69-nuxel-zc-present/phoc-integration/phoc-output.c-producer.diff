@@ -1,0 +1,15 @@
+--- a/src/output.c
++++ b/src/output.c
+@@ -604,6 +604,12 @@
+   if (!buffer)
+     goto out;
+ 
++  if (wlr_output_is_nuxel_decon (wlr_output) &&
++      !wlr_nuxel_decon_prepare_buffer (wlr_output, buffer)) {
++    wlr_buffer_unlock (buffer);
++    goto out;
++  }
++
+   render_pass = wlr_renderer_begin_buffer_pass (wlr_output->renderer, buffer, NULL);
+   if (!render_pass) {
+     wlr_buffer_unlock (buffer);

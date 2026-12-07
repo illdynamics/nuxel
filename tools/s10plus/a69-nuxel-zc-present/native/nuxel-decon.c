@@ -27,6 +27,7 @@
 #include <wlr/render/dmabuf.h>
 #include <wlr/render/drm_format_set.h>
 #include <wlr/util/log.h>
+#include <wlr/util/addon.h>
 #include "types/wlr_output.h"
 #include "nuxel/decon-uapi.h"
 #include "nuxel/present-fence.h"
@@ -36,6 +37,8 @@
 #define PANEL_W 1440
 #define PANEL_H 3040
 #define DEADLINE_MS 250
+/* Bounded wake retries before hard failure (PERF18S). */
+#define WAKEMAX_RETRIES 5
 #define BRIGHTNESS "/sys/class/backlight/panel/brightness"
 #define MAX_BRIGHTNESS "/sys/class/backlight/panel/max_brightness"
 #define BL_POWER "/sys/class/backlight/panel/bl_power"
@@ -67,13 +70,27 @@ struct decon_backend {
     struct wlr_drm_format_set formats;
     struct wlr_buffer *front, *pending, *authorized;
     struct wl_list tracked;
-    int fb, owner, retire, release, brightness;
+    int fb, owner, retire, release, producer, brightness;
     uint32_t commit_seq;
     uint64_t generation, pending_generation, wake, pending_wake;
     uint64_t submitted, completed, buffers_seen, reuse, timeouts, failures;
+    uint64_t acquire_fences, synchronous_producers;
+    /* Bounded rolling presentation pacing (section 14). Timestamps of the last
+     * N completed presentations, plus the most recent inter-frame gap, so the
+     * stats emitter can report real cadence rather than only counters. */
+    int64_t present_ts[512]; /* >= 5 seconds at the panel's 60 Hz ceiling */
+    unsigned present_head, present_count;
+    int64_t last_present_ms, max_gap_ms;
     unsigned skipped;
     bool recover_needed;
     bool active, black_pending, black_needed, powered, panel_on, wake_pending, failed, started;
+    /* powered is logical output intent. panel_on means WIN_CONFIG remains
+     * usable until the black frame retires and FBIOBLANK powers down.
+     * Never clear panel_on just because an OFF request was received. Wake
+     * completion additionally requires a retired, current-generation
+     * authorized buffer and successful panel attribute writes. */
+    bool controller_on, panel_blanked;      /* actual hardware state */
+    int wake_retries, panel_attr_errno;      /* bounded nonblocking recovery */
 };
 static const struct wlr_output_impl output_impl;
 static const struct wlr_backend_impl backend_impl;
@@ -85,11 +102,30 @@ static struct decon_backend *from_output(struct wlr_output *out) {
 bool wlr_output_is_nuxel_decon(struct wlr_output *out) {
     return out && out->impl == &output_impl;
 }
-static void panel_attribute_write(const char *path, int value) {
+/* Returns 0 on success, or the negative errno of the failed operation.
+ * Handles failed open and short/interrupted write and preserves the actual
+ * error so callers can make real wake-completion decisions. */
+static int panel_attribute_write(const char *path, int value) {
     int fd = open(path, O_WRONLY | O_CLOEXEC);
-    if (fd >= 0) { char buf[24]; int n = snprintf(buf, sizeof buf, "%d\n", value);
-        if (write(fd, buf, n) != n) wlr_log_errno(WLR_ERROR, "DECON panel attribute %s", path);
-        close(fd); }
+    if (fd < 0) {
+        int e = -errno;
+        wlr_log_errno(WLR_ERROR, "DECON panel attribute open %s", path);
+        return e;
+    }
+    char buf[24];
+    int n = snprintf(buf, sizeof buf, "%d\n", value);
+    if (n <= 0 || n >= (int)sizeof buf) { close(fd); return -EINVAL; }
+    /* A sysfs store is one transaction: never submit a short-write suffix
+     * as a second attribute value. Retry only an interrupted transaction. */
+    ssize_t written;
+    do { written = write(fd, buf, (size_t)n); } while (written < 0 && errno == EINTR);
+    int error = written < 0 ? -errno : written != n ? -EIO : 0;
+    if (error) {
+        close(fd);
+        return error;
+    }
+    close(fd);
+    return 0;
 }
 static void sysfs_write(const char *path, const char *value) {
     int fd = open(path, O_WRONLY | O_CLOEXEC);
@@ -100,7 +136,7 @@ static void sysfs_write(const char *path, const char *value) {
         close(fd);
     } else wlr_log_errno(WLR_DEBUG, "DECON sysfs open %s", path);
 }
-static void brightness_write(int value) { panel_attribute_write(BRIGHTNESS, value); }
+static int brightness_write(int value) { return panel_attribute_write(BRIGHTNESS, value); }
 static void decon_pm_hold(void) {
     sysfs_write(DECON_PM_CONTROL, "on");
     sysfs_write(PANEL_PM_CONTROL, "on");
@@ -110,15 +146,113 @@ static void decon_pm_hold(void) {
 static bool decon_assert_on(struct decon_backend *b, const char *why) {
     decon_pm_hold();
     if (ioctl(b->fb, FBIOBLANK, FB_BLANK_UNBLANK) < 0) {
+        int error = errno;
+        b->panel_attr_errno = -error;
         wlr_log_errno(WLR_ERROR, "DECON unblank (%s)", why);
+        errno = error;
         return false;
     }
     return true;
 }
 static void close_fd(int *fd) { if (*fd >= 0) close(*fd); *fd = -1; }
+/* Fence ownership follows the buffer, never the renderer's last submission.
+ * One prepared pass produces one acquire fence. A rejected commit retains it
+ * until the next render or destruction; a submitted ioctl borrows it only. */
+struct producer_sync {
+    struct wlr_addon addon;
+    int fd;
+    bool prepared, ready;
+};
+static void producer_destroy(struct wlr_addon *addon) {
+    struct producer_sync *p = wl_container_of(addon, p, addon);
+    close_fd(&p->fd);
+    wlr_addon_finish(addon);
+    free(p);
+}
+static const struct wlr_addon_interface producer_impl = {
+    .name = "nuxel-decon-producer", .destroy = producer_destroy,
+};
+static struct producer_sync *producer_get(struct wlr_buffer *buffer) {
+    struct wlr_addon *addon = wlr_addon_find(&buffer->addons, NULL, &producer_impl);
+    if (!addon) return NULL;
+    struct producer_sync *p = wl_container_of(addon, p, addon);
+    return p;
+}
+bool wlr_nuxel_decon_prepare_buffer(struct wlr_output *out, struct wlr_buffer *buffer) {
+    if (!wlr_output_is_nuxel_decon(out) || !buffer) return false;
+    struct decon_backend *b = from_output(out);
+    if (b->failed || b->active || buffer == b->front) return false;
+    struct producer_sync *p = producer_get(buffer);
+    if (!p) {
+        p = calloc(1, sizeof *p);
+        if (!p) return false;
+        p->fd = -1;
+        wlr_addon_init(&p->addon, &buffer->addons, NULL, &producer_impl);
+    }
+    close_fd(&p->fd);
+    p->prepared = true;
+    p->ready = false;
+    return true;
+}
+bool wlr_nuxel_decon_buffer_prepared(struct wlr_buffer *buffer) {
+    struct producer_sync *p = producer_get(buffer);
+    return p && p->prepared && !p->ready;
+}
+void wlr_nuxel_decon_buffer_ready(struct wlr_buffer *buffer, int fd) {
+    struct producer_sync *p = producer_get(buffer);
+    assert(p && p->prepared && !p->ready);
+    p->fd = fd;
+    p->ready = true;
+}
 static int64_t monotonic_ms(void) {
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
     return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+/* Record one completed presentation timestamp and maintain the rolling gap. */
+static void pace_record(struct decon_backend *b, int64_t now_ms) {
+    if (b->last_present_ms > 0 && now_ms >= b->last_present_ms) {
+        int64_t gap = now_ms - b->last_present_ms;
+        if (gap > b->max_gap_ms) b->max_gap_ms = gap;
+    }
+    b->last_present_ms = now_ms;
+    b->present_ts[b->present_head] = now_ms;
+    const unsigned capacity = sizeof b->present_ts / sizeof b->present_ts[0];
+    b->present_head = (b->present_head + 1) % capacity;
+    if (b->present_count < capacity) b->present_count++;
+}
+
+static int cmp_i64(const void *a, const void *b) {
+    int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
+    return (x > y) - (x < y);
+}
+
+/* Compute rolling cadence over the active ring window (now_ms .. now_ms-win).
+ * Returns frame-time p50/p95/p99 in milliseconds via the out params and the
+ * number of completed presentations inside the half-open window (start, now].
+ * Percentiles describe adjacent completion intervals, which may include idle.
+ * A workload harness must delimit active scrolling; do not infer it from FPS. */
+static unsigned pace_measure(struct decon_backend *b, int64_t now_ms,
+        unsigned win_ms, int64_t *p50_ms, int64_t *p95_ms, int64_t *p99_ms) {
+    int64_t gaps[sizeof b->present_ts / sizeof b->present_ts[0]];
+    const unsigned capacity = sizeof b->present_ts / sizeof b->present_ts[0];
+    unsigned n = 0, frames = 0;
+    int64_t prev = -1;
+    /* Iterate the ring in chronological order. */
+    for (unsigned i = 0; i < b->present_count; i++) {
+        unsigned idx = (b->present_head + capacity - b->present_count + i) % capacity;
+        int64_t ts = b->present_ts[idx];
+        if (ts <= now_ms - (int64_t)win_ms || ts > now_ms) continue;
+        frames++;
+        if (prev >= 0) gaps[n++] = ts - prev;
+        prev = ts;
+    }
+    if (n == 0) { *p50_ms = *p95_ms = *p99_ms = 0; return frames; }
+    qsort(gaps, n, sizeof(gaps[0]), cmp_i64);
+    *p50_ms = gaps[n/2];
+    *p95_ms = gaps[(unsigned)(n * 0.95)];
+    *p99_ms = gaps[(unsigned)(n * 0.99)];
+    return frames;
 }
 /* The initramfs player predates the shared flock and keeps issuing
  * PAN_DISPLAY until anim-stop exists. The legacy bridge used to perform this
@@ -250,14 +384,28 @@ static int stats(void *data) {
     struct decon_backend *b = data;
     FILE *f = fopen("/run/nuxel-zc-present.json.tmp", "we");
     if (f) {
+        int64_t now_ms = monotonic_ms();
+        /* Actual presentation cadence over the active window. Rolling 1s and
+         * 5s completed-presentation FPS plus frame-time p50/p95/p99 in
+         * milliseconds, and the largest inter-frame gap since the last reset
+         * (never fabricate idle frames to inflate the count). */
+        int64_t p50_5, p95_5, p99_5;
+        unsigned n1 = pace_measure(b, now_ms, 1000, &p50_5, &p95_5, &p99_5);
+        unsigned n5 = pace_measure(b, now_ms, 5000, &p50_5, &p95_5, &p99_5);
         fprintf(f, "{\"pid\":%d,\"backend\":\"native-decon\",\"monotonic_ms\":%"PRId64
             ",\"buffers_seen\":%"PRIu64",\"reuse\":%"PRIu64",\"submitted\":%"PRIu64
             ",\"completed\":%"PRIu64",\"display_owned\":%d,\"fence_timeouts\":%"PRIu64
             ",\"failed_commits\":%"PRIu64",\"lock_generation\":%"PRIu64",\"wake_generation\":%"PRIu64
+            ",\"acquire_fences\":%"PRIu64",\"synchronous_producers\":%"PRIu64
+            ",\"fps_1s\":%u,\"fps_5s\":%u,\"ft_ms_p50_5s\":%"PRId64",\"ft_ms_p95_5s\":%"PRId64",\"ft_ms_p99_5s\":%"PRId64
+            ",\"max_gap_ms\":%"PRId64
             ",\"display_on\":%s,\"secure_authorized\":%s,\"wake_pending\":%s,\"fatal\":%s}\n",
-            getpid(), monotonic_ms(), b->buffers_seen, b->reuse, b->submitted, b->completed,
+            getpid(), now_ms, b->buffers_seen, b->reuse, b->submitted, b->completed,
             !!b->front + !!b->pending, b->timeouts, b->failures, b->generation, b->wake,
-            b->powered?"true":"false", b->generation && !b->failed?"true":"false",
+            b->acquire_fences, b->synchronous_producers,
+            n1, n5 / 5, p50_5, p95_5, p99_5,
+            b->max_gap_ms,
+            b->powered && !b->wake_pending && !b->failed?"true":"false", b->generation && !b->failed?"true":"false",
             b->wake_pending?"true":"false", b->failed?"true":"false");
         fclose(f); rename("/run/nuxel-zc-present.json.tmp", "/run/nuxel-zc-present.json");
     }
@@ -272,6 +420,7 @@ static void fence_events_clear(struct decon_backend *b) {
     b->retire_event = b->release_event = NULL;
     wl_event_source_timer_update(b->deadline, 0);
     close_fd(&b->retire); close_fd(&b->release);
+    close_fd(&b->producer);
 }
 static void fail(struct decon_backend *b, const char *why) {
     wlr_log(WLR_ERROR, "DECON stopped: %s", why);
@@ -307,6 +456,8 @@ static bool track(struct decon_backend *b, struct wlr_buffer *buffer) {
     return true;
 }
 static int check_fences(int fd, uint32_t mask, void *data);
+static bool finish_wake(struct decon_backend *b);
+static void schedule_wake_retry(struct decon_backend *b);
 static void check_fences_idle(void *data) {
     struct decon_backend *b = data;
     b->completion_idle = NULL;
@@ -316,6 +467,8 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
     if (b->active || b->failed) return false;
     struct wlr_dmabuf_attributes a;
     if (buffer && !layout(buffer, &a)) return false;
+    struct producer_sync *producer = buffer ? producer_get(buffer) : NULL;
+    if (producer && (!producer->prepared || !producer->ready)) return false;
     struct decon_win_config_data wd = { .retire_fence = -1, .fd_odma = -1 };
     for (int i = 0; i <= MAX_DECON_WIN; i++) {
         wd.config[i].acq_fence = wd.config[i].rel_fence = -1;
@@ -359,9 +512,22 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
         c->src = (struct decon_frame){ .w=a.width, .h=a.height,
             .f_w=a.stride[0]/4, .f_h=a.height };
         b->pending = wlr_buffer_lock(buffer);
+        if (producer) c->acq_fence = producer->fd;
     } else { c->state = DECON_WIN_STATE_COLOR; c->color = 0; }
     int rc = ioctl(b->fb, S3CFB_WIN_CONFIG, &wd);
     int submit_errno = errno;
+    if (rc == 0 && buffer && wd.extra.remained_frames != 0) {
+        if (producer && producer->fd >= 0) b->acquire_fences++;
+        else b->synchronous_producers++;
+    }
+    /* WIN_CONFIG imports its own fence reference before returning. */
+    if (producer) {
+        /* Retain our reference until completion so producer errors cannot be
+         * hidden by the vendor kernel's successful retire fence on skip. */
+        b->producer = producer->fd;
+        producer->fd = -1;
+        producer->prepared = producer->ready = false;
+    }
     b->retire = wd.retire_fence; b->release = buffer?c->rel_fence:-1;
     /* 0032 returns EHOSTDOWN before allocating/queuing anything. Older
      * kernels return a synthetic fence with remained_frames=0. COLOR updates
@@ -415,7 +581,8 @@ static void publish_power(struct decon_backend *b) {
         FILE *f = fopen(tmp, "we");
         if (!f) continue;
         fprintf(f, "DISPLAY_%s\ndisplay=%s\nowner=native-decon\nwake_pending=%d\n",
-            b->powered ? "ON" : "OFF", b->powered ? "on" : "off", b->wake_pending);
+            b->powered && !b->wake_pending && !b->failed ? "ON" : "OFF",
+            b->powered && !b->wake_pending && !b->failed ? "on" : "off", b->wake_pending);
         fclose(f); rename(tmp, paths[i]);
     }
 }
@@ -465,10 +632,12 @@ static int kick(void *data) {
          * black/wake transaction directly, then we align out->enabled. */
         if (b->powered != b->requested_power) {
             wlr_nuxel_decon_set_power(&b->output, b->requested_power);
-            b->output.enabled = b->requested_power;
-            if (b->failed) return 0;
+            if (b->failed || b->powered != b->requested_power)
+                return 0; /* keep pending request and its bounded retry timer */
         }
+        b->output.enabled = b->powered;
         b->power_requested=false;
+        if (!b->powered) b->wake_retries = 0;
         wl_event_source_timer_update(b->kick, 1);
         if (b->active) return 0;
     }
@@ -478,18 +647,102 @@ static int kick(void *data) {
             return 0;
         }
         b->recover_needed = false;
+        b->controller_on = true;
+    }
+    /* A previously interrupted wake: retry the hardware panel operations now
+     * that no fence is outstanding, without busy-waiting. */
+    if (b->powered && b->wake_pending && b->panel_on && !b->black_needed &&
+            !b->black_pending && b->front &&
+            b->generation && b->pending_generation == b->generation &&
+            b->pending_wake == b->wake) {
+        if (!b->active) {
+            if (finish_wake(b)) {
+                publish_power(b);
+                wl_event_source_timer_update(b->kick, 1);
+            }
+        } else {
+            wl_event_source_timer_update(b->kick, 32);
+        }
+        return 0;
     }
     if (b->black_needed && b->panel_on) submit(b, NULL, 0);
     else if (b->powered && b->output.enabled) wlr_output_send_frame(&b->output);
     return 0;
 }
+/* Genuine panel wake completion (PERF18S).
+ *
+ * Returns true only when every required hardware operation has truly
+ * succeeded: the panel is unblanked (BL_POWER -> FB_BLANK_UNBLANK) and the
+ * brightness is restored. On any failure the actual errno is preserved in
+ * b->panel_attr_errno, wake_pending stays set, and a bounded nonblocking
+ * retry is scheduled via the kick timer. A stale security/wake generation,
+ * a new screen-off request, or a repeated permanent failure makes this decline
+ * rather than ever declaring a failed wake as complete. */
+static bool finish_wake(struct decon_backend *b) {
+    if (!b->powered || b->failed || !b->panel_on ||
+            b->black_pending || !b->front ||
+            (b->power_requested && !b->requested_power)) return false;
+    /* A new screen-off or security generation invalidates this wake work. */
+    if (b->wake_pending == false) return false;
+    if (!b->generation || b->pending_generation != b->generation ||
+            b->pending_wake != b->wake || b->black_needed) {
+        return false;
+    }
+    int r = panel_attribute_write(BL_POWER, FB_BLANK_UNBLANK);
+    if (r < 0) {
+        b->panel_attr_errno = r;
+        wlr_log(WLR_ERROR, "DECON wake unblank failed (%d); retry %u",
+            r, b->wake_retries);
+        schedule_wake_retry(b);
+        return false;
+    }
+    /* Only restore brightness once the panel is genuinely unblanked. */
+    r = brightness_write(b->brightness);
+    if (r < 0) {
+        b->panel_attr_errno = r;
+        wlr_log(WLR_ERROR, "DECON wake brightness restore failed (%d); retry %u",
+            r, b->wake_retries);
+        schedule_wake_retry(b);
+        return false;
+    }
+    /* Fully completed physical wake. */
+    b->controller_on = true;
+    b->panel_on = true;
+    b->panel_blanked = false;
+    b->wake_pending = false;
+    b->wake_retries = 0;
+    b->panel_attr_errno = 0;
+    wlr_log(WLR_INFO, "DECON wake complete (generation=%"PRIu64" wake=%"PRIu64")",
+        b->generation, b->wake);
+    return true;
+}
+
+/* Bounded, generation-aware, nonblocking wake recovery. Never busy-waits and
+ * never creates an endless retry loop: after WAKEMAX_RETRIES the backend
+ * declares a genuine hardware failure instead of silently continuing. */
+static void schedule_wake_retry(struct decon_backend *b) {
+    if (b->failed) return;
+    b->wake_retries++;
+    if (b->wake_retries >= WAKEMAX_RETRIES) {
+        wlr_log(WLR_ERROR,
+            "DECON panel wake failed permanently (errno=%d) after %u attempts",
+            b->panel_attr_errno, b->wake_retries);
+        fail(b, "panel wake permanent failure");
+        return;
+    }
+    /* Exponential backoff capped at 256 ms; nonblocking. */
+    unsigned delay = (b->wake_retries >= 6) ? 256 : (16u << b->wake_retries);
+    wl_event_source_timer_update(b->kick, (int)delay);
+}
+
 static int check_fences(int fd, uint32_t mask, void *data) {
     (void)fd;
     struct decon_backend *b = data;
     if (!b->active || b->failed) return 0;
     int r = nuxel_fence_status(b->retire);
     int s = b->release < 0 ? 1 : nuxel_fence_status(b->release);
-    if (r < 0 || s < 0 || (mask & (WL_EVENT_ERROR | WL_EVENT_HANGUP))) {
+    int p = b->producer < 0 ? 1 : nuxel_fence_status(b->producer);
+    if (r < 0 || s < 0 || p < 0 || (mask & (WL_EVENT_ERROR | WL_EVENT_HANGUP))) {
         fail(b, "fence error"); return 0;
     }
     /* A signalled sync_file stays readable. Disarm each completed watcher
@@ -503,6 +756,7 @@ static int check_fences(int fd, uint32_t mask, void *data) {
         b->release_event = NULL;
     }
     if (r != 1 || s != 1) return 0;
+    if (p != 1) { fail(b, "display retired before producer completion"); return 0; }
     fence_events_clear(b); b->active = false;
     if (b->front) wlr_buffer_unlock(b->front);
     b->front = b->pending; b->pending = NULL;
@@ -511,10 +765,17 @@ static int check_fences(int fd, uint32_t mask, void *data) {
         if (!b->powered && ioctl(b->fb, FBIOBLANK, FB_BLANK_POWERDOWN) < 0) {
             fail(b, "panel powerdown"); return 0;
         }
-        if (!b->powered) { b->panel_on = false; panel_attribute_write(BL_POWER, FB_BLANK_POWERDOWN); }
+        if (!b->powered) {
+            b->panel_on = false;
+            b->controller_on = false;
+            b->panel_blanked = true;
+            panel_attribute_write(BL_POWER, FB_BLANK_POWERDOWN);
+            publish_power(b);
+        }
     } else {
         b->completed++;
         struct timespec when; clock_gettime(CLOCK_MONOTONIC, &when);
+        pace_record(b, (int64_t)when.tv_sec * 1000 + when.tv_nsec / 1000000);
         struct wlr_output_event_present event = { .commit_seq=b->commit_seq,
             .presented=true, .when=when, .seq=b->completed, .refresh=16666667,
             .flags=WLR_OUTPUT_PRESENT_HW_COMPLETION };
@@ -525,10 +786,19 @@ static int check_fences(int fd, uint32_t mask, void *data) {
          * FBIOPAN_DISPLAY would replace it with fix.smem_start (the persistent
          * legacy fbdev allocation), undoing this native presentation. */
         if (b->powered && b->generation && b->pending_generation == b->generation &&
-                b->pending_wake == b->wake && !b->black_needed && b->wake_pending) {
-            panel_attribute_write(BL_POWER, FB_BLANK_UNBLANK);
-            brightness_write(b->brightness); b->wake_pending = false;
-            publish_power(b);
+                b->pending_wake == b->wake && !b->black_needed && b->wake_pending &&
+                !(b->power_requested && !b->requested_power)) {
+            /* Genuine wake completion: never clear wake_pending until the
+             * panel is actually unblanked AND brightness restored. A failed
+             * write leaves the panel in its previous (blank) state and the
+             * wake retried on the next safe completion. */
+            if (finish_wake(b)) {
+                publish_power(b);
+            } else {
+                /* finish_wake already scheduled bounded retry (or failed).
+                 * Do not overwrite that backoff with the normal 1 ms kick. */
+                return 0;
+            }
         }
     }
     /* Commit fences pace normal rendering. Idle compositors decline frames
@@ -552,6 +822,7 @@ void wlr_nuxel_decon_set_generation(struct wlr_output *out, uint64_t generation)
     struct decon_backend *b = from_output(out);
     b->generation = generation; b->authorized = NULL;
     b->wake++; b->wake_pending = true; b->black_needed = true;
+    b->wake_retries = 0; b->panel_attr_errno = 0;
     brightness_write(0); wl_event_source_timer_update(b->kick, 1);
 }
 bool wlr_nuxel_decon_authorize(struct wlr_output *out, struct wlr_buffer *buffer, uint64_t generation) {
@@ -565,13 +836,34 @@ void wlr_nuxel_decon_set_power(struct wlr_output *out, bool enabled) {
     if (!wlr_output_is_nuxel_decon(out)) return;
     struct decon_backend *b = from_output(out);
     if (b->powered == enabled) return;
-    b->powered = enabled;
-    wlr_nuxel_decon_set_generation(out, b->generation);
     if (enabled) {
-        if (!decon_assert_on(b, "set_power on")) { fail(b, "wake unblank"); return; }
+        /* Drive the controller on first. Do NOT advertise display-on until
+         * the unblank genuinely succeeded; a failed ioctl leaves `powered`
+         * false so the compositor retries via the bounded kick path. */
+        if (!decon_assert_on(b, "set_power on")) {
+            /* Bounded, generation-aware, nonblocking recovery for legitimate
+             * transient errors (e.g. panel readiness during suspend/resume). */
+            b->panel_attr_errno = -errno;
+            wlr_log_errno(WLR_ERROR, "DECON wake unblank failed; scheduling recovery");
+            b->power_requested = true;
+            b->requested_power = true;
+            schedule_wake_retry(b);
+            return;
+        }
+        b->powered = true;
+        b->controller_on = true;
         b->panel_on = true;
+        b->recover_needed = false;
+        wlr_nuxel_decon_set_generation(out, b->generation);
         wlr_output_update_needs_frame(out);
+    } else {
+        b->powered = false;
+        wlr_nuxel_decon_set_generation(out, b->generation);
+        /* Keep the actual controller/panel state until kick submits hardware
+         * black and its fence retires. Clearing panel_on here prevents kick
+         * from submitting that black frame, leaving hardware powered on. */
     }
+    b->wake_retries = 0;
     publish_power(b);
 }
 static bool output_test(struct wlr_output *out, const struct wlr_output_state *s) {
@@ -595,14 +887,21 @@ static bool output_commit(struct wlr_output *out, const struct wlr_output_state 
     /* wlroots supplies an empty buffer for initial enable/modeset. It has no
      * compositor authorization and is never scanned out: commit hardware black
      * instead, then request the first explicitly authorized composition. */
+    if ((s->committed & WLR_OUTPUT_STATE_ENABLED) && b->power_requested &&
+            b->requested_power != s->enabled) {
+        b->power_requested = false;
+        b->wake_retries = 0;
+    }
     if (!out->enabled && (s->committed & WLR_OUTPUT_STATE_ENABLED) && s->enabled) {
-        if (!b->panel_on) wlr_nuxel_decon_set_power(out, true);
-        if (b->failed) return false;
-        b->powered = true; b->black_needed = true; b->authorized = NULL;
+        if (!b->powered || !b->panel_on) wlr_nuxel_decon_set_power(out, true);
+        if (b->failed || !b->powered || !b->panel_on) return false;
+        b->black_needed = true; b->authorized = NULL;
         return submit(b, NULL, out->commit_seq + 1);
     }
-    if ((s->committed & WLR_OUTPUT_STATE_ENABLED) && s->enabled != b->powered)
+    if ((s->committed & WLR_OUTPUT_STATE_ENABLED) && s->enabled != b->powered) {
         wlr_nuxel_decon_set_power(out, s->enabled);
+        if (b->failed || s->enabled != b->powered) return false;
+    }
     if (s->committed & WLR_OUTPUT_STATE_BUFFER) {
         bool authorized = b->authorized == s->buffer && b->generation && b->powered;
         b->authorized = NULL; /* authorization is single-use */
@@ -671,7 +970,7 @@ struct wlr_backend *wlr_nuxel_decon_backend_create(struct wl_event_loop *loop) {
     if (!audit_ready)
         wlr_log(WLR_INFO, "Native DECON: 0032 audit knob absent; using 0030/0031-only runtime");
     struct decon_backend *b = calloc(1, sizeof *b); if (!b) return NULL;
-    b->fb=b->owner=b->retire=b->release=b->control=-1; b->loop=loop; b->brightness=128;
+    b->fb=b->owner=b->retire=b->release=b->producer=b->control=-1; b->loop=loop; b->brightness=128;
     b->owner=nuxel_display_acquire("/run/nuxel-fb-owner.lock");
     if (b->owner < 0) goto error;
     if (!boot_panel_handoff()) goto error;
@@ -694,7 +993,8 @@ struct wlr_backend *wlr_nuxel_decon_backend_create(struct wl_event_loop *loop) {
     brightness_write(0);
     decon_pm_hold();
     if (ioctl(b->fb, FBIOBLANK, FB_BLANK_UNBLANK) < 0) goto error;
-    b->powered=true; b->panel_on=true; b->wake_pending=true; b->black_needed=true;
+    b->powered=true; b->panel_on=true; b->controller_on=true;
+    b->wake_pending=true; b->black_needed=true;
     b->deadline=wl_event_loop_add_timer(loop,deadline,b);
     b->kick=wl_event_loop_add_timer(loop,kick,b); b->stats=wl_event_loop_add_timer(loop,stats,b);
     if (!b->deadline || !b->kick || !b->stats) goto error;

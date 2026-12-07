@@ -143,10 +143,10 @@ def check_bootstrap_guard():
     root = Path(__file__).resolve().parents[2]
     text = (root / "services/nuxel-s10/bin/nuxel-apply-pwnage36000.sh").read_text()
     block = text.split("install_preload() {", 1)[1].split("files_only()", 1)[0]
-    check("nuxel-preload-cinema" in block and "-nt /usr/lib/nuxel/nuxel-preload-cinema" in block,
-          "cold-boot bootstrap cannot revert a newer preload controller")
-    check("kept newer deployed /usr/lib/nuxel/nuxel-preload-cinema" in block,
-          "cold-boot bootstrap records the kept-newer decision")
+    check("restore_missing_preload_asset" in block and "-nt" not in block,
+          "cold-boot bootstrap cannot deploy a staged preload update")
+    check('kept installed $dst (boot bootstrap is restore-only)' in text,
+          "cold-boot bootstrap records the restore-only decision")
 
 
 def main():

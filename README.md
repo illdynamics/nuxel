@@ -2,13 +2,21 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.38-beta — PERF18 graphics presentation optimization.** Repairs the
-glvnd symlink drift to the stock llvmpipe backup with a fail-closed runtime
-guardian (`nuxel-egl-guard`), reconciles `target_fps` back to the measured-safe
-20, and adds off-device regression tests. Hardware zero-copy DMA-BUF scanout
-remains BLOCKED on kernel 4.14.253 (no `/dev/dri`).
-See [`docs/releases/v0.9.38-beta.md`](docs/releases/v0.9.38-beta.md) and
-[`docs/performance/18-graphics-presentation/FINAL_REPORT.md`](docs/performance/18-graphics-presentation/FINAL_REPORT.md).
+**v0.9.42-beta — PERF18V fully-accelerated native DMA-BUF, persistent
+ButterSmooth.** The production Home surface (nuxel-pwa-host, GTK3/WebKitGTK 4.1)
+now submits real DMA-BUF buffers that the six-patch Phoc compositor imports,
+textures and presents through native DECON with zero SHM/unknown commits and
+zero import failures. Compositor-owned surface evidence (bound to boot id and
+compositor PID) distinguishes DMA-BUF draws/completions from generic ones and
+raises `nuxel-gpu-status` to runtime graphics Level 4. The early-GL painting is
+permanent for qualified DMA-BUF profiles, and `fully-accelerated` is the
+qualified production profile with software-safe fallback preserved.
+See [`zc-report.md`](zc-report.md) and
+[`docs/perf18s/perf18v-live-checkpoint.md`](docs/perf18s/perf18v-live-checkpoint.md).
+
+**v0.9.38-beta (historical)** — repaired the glvnd symlink drift with a
+fail-closed runtime guardian and reconciled `target_fps`. Superseded by v0.9.42-beta. See
+[`docs/releases/v0.9.38-beta.md`](docs/releases/v0.9.38-beta.md).
 
 **v0.9.26-beta** — reconciles the `release/s10plus/gpu` SHA-256 checksums and
 manifest for the current `nuxel-wayland-gpu-wrapper.sh` / `nuxel-session.sh`

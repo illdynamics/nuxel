@@ -127,17 +127,35 @@ else:
     if p.returncode != 0:
         errors.append("installed profile failed validation: %s" % p.stdout.strip())
     doc = json.load(open(profile_path))
-    if doc.get("default_profile") != "gpu-rendered-shm-presented":
-        errors.append("default_profile is %r, expected gpu-rendered-shm-presented"
-                      % doc.get("default_profile"))
+    # Generation-bound qualification contract (PERF18V).  Release-time hardware
+    # qualification may ship an accelerated default, but it must be a measured,
+    # validated profile and must keep software-safe as every section fallback.
+    # `nuxel-graphics-profile validate` already fail-closes these invariants:
+    #   - a default_profile must be available (and therefore defined)
+    #   - an accelerated profile cannot be available unless measured==true
+    #   - fully-accelerated additionally requires presentation.allow_dma_path
+    #     and presentation.zero_copy_scanout
+    # Runtime Level 4 remains pending until the live surface evidence (bound to
+    # boot id + compositor pid) proves real imported DMA-BUF commits, which the
+    # nuxel-gpu-status diagnostic enforces independently of this static config.
+    default_profile = doc.get("default_profile")
+    default_prof = (doc.get("profiles") or {}).get(default_profile) or {}
+    if not default_prof.get("available"):
+        errors.append("default_profile %r is not available" % default_profile)
     for section in ("webkitgtk", "gtk3"):
         sec = doc.get(section) or {}
         if sec.get("fallback") != "software-safe":
             errors.append("%s.fallback must be software-safe" % section)
-        if (doc.get("profiles") or {}).get("gpu-rendered-dmabuf-presented", {}).get("available"):
-            errors.append("gpu-rendered-dmabuf-presented must remain unavailable")
-        if (doc.get("profiles") or {}).get("fully-accelerated", {}).get("available"):
-            errors.append("fully-accelerated must remain unavailable")
+        profile_name = sec.get("profile")
+        section_prof = (doc.get("profiles") or {}).get(profile_name) or {}
+        if profile_name not in (doc.get("profiles") or {}):
+            errors.append("%s.profile %r is not defined" % (section, profile_name))
+        elif not section_prof.get("available"):
+            errors.append("%s.profile %r is not available" % (section, profile_name))
+    for accel in ("gpu-rendered-dmabuf-presented", "fully-accelerated"):
+        ap = (doc.get("profiles") or {}).get(accel) or {}
+        if ap.get("available") and not ap.get("measured"):
+            errors.append("%s marked available but not measured" % accel)
 
 probe = m.get("probe") or {}
 probe_path = os.path.join(stage, probe.get("install", "").lstrip("/"))
@@ -163,7 +181,8 @@ if os.path.isdir(stage3600):
         errors.append("PWN36000 apply script missing from stage36000")
     else:
         text = open(apply_script, "r", encoding="utf-8", errors="replace").read()
-        if "kept newer deployed /usr/lib/nuxel/nuxel-session.sh" not in text:
+        if ('restore_missing_preload_asset "$STAGE/session/nuxel-session.sh" /usr/lib/nuxel/nuxel-session.sh 0755' not in text
+                or 'kept installed $dst (boot bootstrap is restore-only)' not in text):
             errors.append("PWN36000 apply script can overwrite a newer deployed session")
     if not os.path.isfile(staged_session):
         errors.append("staged nuxel-session.sh missing")

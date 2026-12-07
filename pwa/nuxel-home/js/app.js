@@ -477,78 +477,42 @@ class NuxelHome {
         this._warmLauncherChrome();
     }
 
-    /* PWNAGE-37000B: move the first-open DOM/decode cost of the drawer and
-       Home Settings off the owner's tap.  This runs once, in an idle slice
-       after the launcher is interactive, and never delays first paint. */
+    /* Optional launcher prewarm must never steal a frame from real input.
+       Build the hidden drawer once, decode one image per genuine idle slice,
+       and never force synchronous layout or reveal hidden surfaces. */
     _warmLauncherChrome() {
-        const warm = () => {
-            // PWNAGE-90000: the visible desktop and dock must be decoded before
-            // the hidden drawer.  They are already in the DOM; decode them in a
-            // bounded idle pass and never refetch immutable icons.
-            const decodeVisible = () => {
-                const roots = [document.getElementById('app-list'), document.getElementById('dock')];
-                let budget = 24;
-                roots.forEach((root) => {
-                    if (!root || !root.querySelectorAll) return;
-                    root.querySelectorAll('img').forEach((img) => {
-                        if (budget <= 0 || !img || !img.decode) return;
-                        budget--;
-                        try {
-                            const p = img.decode();
-                            if (p && p.catch) p.catch(() => {});
-                        } catch (e) {}
-                    });
-                });
-            };
-            decodeVisible();
-            try {
-                if (window.launcher && window.launcher._renderDrawerApps) {
-                    // Build the cached drawer markup without showing it.
-                    window.launcher._renderDrawerApps();
-                }
-            } catch (e) { /* optional warm-up */ }
-            try {
-                if (window.NuxelHomeSettings && window.NuxelHomeSettings.prime) {
-                    window.NuxelHomeSettings.prime();
-                }
-            } catch (e) { /* optional warm-up */ }
-            // Decode the warmed hidden images now.  Building the DOM alone did
-            // not pay the first-open decode cost (measured 168 ms); the second
-            // open was 3 ms because the bitmaps were then resident.
-            const decodeAll = (root) => {
-                if (!root || !root.querySelectorAll) return;
-                root.querySelectorAll('img').forEach((img) => {
-                    if (!img || !img.decode) return;
-                    try {
-                        const p = img.decode();
-                        if (p && p.catch) p.catch(() => {});
-                    } catch (e) { /* decode is best-effort */ }
-                });
-            };
-            decodeAll(document.getElementById('drawer-list'));
-            decodeAll(document.getElementById('home-settings'));
-            // Force the one-time grid/sheet layout while both are invisible.
-            // No frame can paint inside this task, and the owner's first tap
-            // then only toggles visibility (the layout cache is warm).
-            const drawer = document.getElementById('drawer-list');
-            if (drawer && drawer.hidden) {
-                drawer.hidden = false;
-                void drawer.offsetHeight;
-                drawer.hidden = true;
-            }
-            const sheet = document.getElementById('home-settings');
-            if (sheet && sheet.hidden) {
-                sheet.hidden = false;
-                void sheet.offsetHeight;
-                sheet.hidden = true;
-            }
+        if (typeof window.requestIdleCallback !== 'function') return;
+        const interacting = () => {
+            const launcher = window.launcher;
+            return !launcher || launcher.drawerOpen || launcher.isDragging ||
+                launcher.pressedPointer != null ||
+                document.body.classList.contains('lockscreen-active') ||
+                document.body.classList.contains('display-off') ||
+                document.visibilityState !== 'visible' ||
+                (this.appSession && ['ACTIVE', 'LAUNCHING', 'CLOSING'].includes(this.appSession.state));
         };
-        const schedule = window.requestIdleCallback
-            ? () => window.requestIdleCallback(warm, { timeout: 4000 })
-            : () => setTimeout(warm, 2200);
-        // Give the lockscreen/boot handoff a settled first frame before doing
-        // optional work.
-        setTimeout(schedule, 1800);
+        // No idle timeout: a forced deadline turns optional work into jank.
+        window.requestIdleCallback((deadline) => {
+            if (interacting() || deadline.timeRemaining() < 5) return;
+            const launcher = window.launcher;
+            if (launcher._renderDrawerApps) launcher._renderDrawerApps();
+            const roots = ['app-list', 'dock', 'drawer-list'].map(id => document.getElementById(id));
+            const images = roots.flatMap(root => root ? Array.from(root.querySelectorAll('img')) : []);
+            const next = (idle) => {
+                if (interacting()) return;
+                if (idle.timeRemaining() < 5) {
+                    window.requestIdleCallback(next);
+                    return;
+                }
+                const img = images.shift();
+                if (!img) return;
+                const schedule = () => window.requestIdleCallback(next);
+                if (!img.isConnected || typeof img.decode !== 'function') { schedule(); return; }
+                try { Promise.resolve(img.decode()).then(schedule, schedule); }
+                catch (_) { schedule(); }
+            };
+            window.requestIdleCallback(next);
+        });
     }
 
     _finishBootSplash() {
@@ -1870,6 +1834,8 @@ class NuxelHome {
     }
 
     _lock(reason) {
+        const authorityAlreadyLocked = reason === 'provider-authority';
+        this._clearDisplayOffLock();
         this._lockStateEpoch = (this._lockStateEpoch || 0) + 1;
         // An explicit new lock is not a stale post-unlock redraw.
         window.__nuxelUnlockCommittedAt = 0;
@@ -1895,7 +1861,7 @@ class NuxelHome {
         // Persist the authoritative locked state in the root bridge; the JS
         // overlay is only the presentation of that decision.
         try {
-            if (window.NuxelSecurityLock && window.NuxelSecurityLock.lock) {
+            if (!authorityAlreadyLocked && window.NuxelSecurityLock && window.NuxelSecurityLock.lock) {
                 const epoch = this._lockStateEpoch;
                 this._lockWritePending = true;
                 Promise.resolve(window.NuxelSecurityLock.lock(reason || 'screen-lock')).then((st) => {
@@ -1925,7 +1891,9 @@ class NuxelHome {
         const host = window.NuxelHost;
         if (host && host.available && typeof host.action === 'function') {
             Promise.resolve(host.action('force-redraw')).catch(() => {});
-            Promise.resolve(host.action('screen-off')).catch(() => {});
+            // A provider-authority observation is presentation only. The
+            // panel may have just woken to show authentication; do not blank it.
+            if (!authorityAlreadyLocked) Promise.resolve(host.action('screen-off')).catch(() => {});
         }
     }
 
@@ -1934,6 +1902,7 @@ class NuxelHome {
         this._inputTrace(`unlock reason=${reason || 'host'}`);
         if (!ls) return { ok: false, error: 'no-lockscreen' };
         if (!ls.isLocked()) return { ok: true, already: true, state: ls.state };
+        this._clearDisplayOffLock();
         this._lockStateEpoch = (this._lockStateEpoch || 0) + 1;
         this._lockWritePending = false;
         /* Release the visible overlay AND its local lock flag.  hide() alone
@@ -2365,89 +2334,112 @@ class NuxelHome {
        the SAME document the Home Settings selector writes.  The secure default
        is 5 seconds: when the panel powers off it locks after this delay unless
        it wakes first.  Absent/unparseable config falls back to 5000 ms. */
+    /* A failed/empty/ambiguous host reply is UNKNOWN, not DISPLAY_ON.
+       Keep the last confirmed state; never toggle the desktop from an error. */
+    _parseDisplayOff(r) {
+        if (!r || r.ok !== true) return null;
+        const t = r.text || r.value;
+        if (typeof t !== 'string') return null;
+        const off = /(^|[\s;])display=off([\s;]|$)/i.test(t) || /^DISPLAY_OFF\b/m.test(t);
+        const on = /(^|[\s;])display=on([\s;]|$)/i.test(t) || /^DISPLAY_ON\b/m.test(t);
+        return off === on ? null : off;
+    }
+
     _scheduleDisplayOffLock() {
         this._clearDisplayOffLock();
-        const apply = (ms) => {
-            if (this._isLocked()) return;
-            const delay = (typeof ms === 'number' && isFinite(ms) && ms >= 0) ? ms : 5000;
-            if (delay <= 0) { this._lock('display-off'); return; }
-            this._inputTrace('lock:display-off-scheduled delay=' + delay);
-            this._displayOffLockTimer = setTimeout(() => {
-                this._displayOffLockTimer = null;
-                if (this._isLocked()) return;
-                this._lock('display-off');
-            }, delay);
-        };
+        const generation = this._displayOffLockGeneration;
+        const epoch = this._lockStateEpoch || 0;
+        const now = () => typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const started = now();
+        const current = () => generation === this._displayOffLockGeneration &&
+            epoch === (this._lockStateEpoch || 0) && this._lastDisplayOff === true && !this._isLocked();
         const host = window.NuxelHost;
+        const expire = async () => {
+            this._displayOffLockTimer = null;
+            if (!current()) return;
+            // Do not commit an OFF timer after a wake that has not yet been
+            // sampled by the periodic watcher. On read failure, a confirmed
+            // OFF interval remains a fail-closed lock request.
+            let off = null;
+            if (host && host.available && typeof host.statusRead === 'function') {
+                try { off = this._parseDisplayOff(await host.statusRead('wlfb-state')); } catch (e) {}
+            }
+            if (!current()) return;
+            if (off === false) {
+                this._clearDisplayOffLock();
+                return;
+            }
+            this._lock('display-off');
+        };
+        const apply = (ms) => {
+            if (!current()) return;
+            const delay = typeof ms === 'number' && isFinite(ms) && ms >= 0 ? ms : 5000;
+            this._inputTrace('lock:display-off-scheduled delay=' + delay);
+            this._displayOffLockTimer = setTimeout(expire, Math.max(0, delay - (now() - started)));
+        };
         if (host && host.available && typeof host.configGet === 'function') {
             let settled = false;
-            const fallback = () => { if (!settled) { settled = true; apply(5000); } };
-            Promise.resolve(host.configGet('display-timeout')).then((r) => {
+            const finish = (delay) => {
                 if (settled) return;
+                settled = true;
+                clearTimeout(fallbackTimer);
+                apply(delay);
+            };
+            const fallbackTimer = setTimeout(() => finish(5000), 1500);
+            Promise.resolve().then(() => host.configGet('display-timeout')).then((r) => {
+                if (!r || r.ok !== true) return finish(5000);
                 try {
-                    const doc = JSON.parse((r && (r.text || r.value)) || '{}');
-                    const v = Number(doc.lock_after_off_ms);
-                    settled = true;
-                    apply((typeof v === 'number' && isFinite(v) && v >= 0) ? v : 5000);
-                } catch (e) { fallback(); }
-            }).catch(fallback);
-            /* Bound the config read so a stalled RPC can never leave the panel
-               unlocked forever.  The provider lock is still the fallback
-               authority, but without this the presentation never moves. */
-            setTimeout(fallback, 1500);
+                    const doc = JSON.parse((r.text || r.value) || '{}');
+                    finish(doc.lock_after_off_ms);
+                } catch (e) { finish(5000); }
+            }).catch(() => finish(5000));
         } else {
             apply(5000);
         }
     }
 
     _clearDisplayOffLock() {
-        if (this._displayOffLockTimer) {
+        // Invalidate outstanding config reads AND an expiry read already in
+        // flight. Clearing only the timer lets a late reply re-arm it.
+        this._displayOffLockGeneration = (this._displayOffLockGeneration || 0) + 1;
+        if (this._displayOffLockTimer != null) {
             clearTimeout(this._displayOffLockTimer);
             this._displayOffLockTimer = null;
         }
     }
 
     _watchDisplayForLock() {
+        if (this._displayWatchStarted) return;
+        this._displayWatchStarted = true;
         this._lastDisplayOff = null;
-        let watchTimer = null;
-        /* Set by the host's screen-wake request (touch on the dark glass) so the
-           very next ON sample dispatches display-on even if OFF was never
-           sampled by this document. */
         this._wakeFromOff = false;
-        const read = () => {
-            /* Never run the display-off watcher while the overlay is open:
-               a wake/blank cycle re-locks it (it correctly does when Home is
-               unlocked and visible) and overtakes an in-flight credential. */
-            if (this.lockscreen && this.lockscreen.isLocked && this.lockscreen.isLocked()) return;
-            const host = window.NuxelHost;
-            if (!host || !host.available || typeof host.statusRead !== 'function') return;
-            /* PWNAGE-85000: the wl-fb state document is authoritative again
-               after the launcher resize re-entry fix.  Do not block this 5 s
-               watcher on a bridge RPC that may not have a token yet; a stalled
-               RPC would leave body.display-off unset and keep the 1 Hz
-               lockscreen indicator poll running while the panel is blanked. */
-            Promise.resolve(host.statusRead('wlfb-state')).then((r) => {
-                const t = (r && (r.text || r.value)) || '';
-                const off = /(^|[\s;])display=off([\s;]|$)/i.test(t) || /^DISPLAY_OFF\b/m.test(t);
+        // One periodic request at a time: an older OFF reply must never arrive
+        // after a newer ON reply and hide the desktop again. Continue observing
+        // while locked so a real wake can clear display-off CSS and resume
+        // lockscreen indicators; this is not an authentication decision.
+        const read = async () => {
+            const epoch = this._lockStateEpoch || 0;
+            try {
+                const host = window.NuxelHost;
+                if (!host || !host.available || typeof host.statusRead !== 'function') return;
+                const off = this._parseDisplayOff(await host.statusRead('wlfb-state'));
+                if (epoch !== (this._lockStateEpoch || 0) || off === null) return;
+                const previous = this._lastDisplayOff;
+                this._lastDisplayOff = off;
                 document.body.classList.toggle('display-off', off);
                 document.body.dataset.displayOff = off ? '1' : '0';
-                if (off) {
+                if (!off) this._clearDisplayOffLock();
+                if (off && previous !== true) {
                     this._wakeFromOff = false;
                     this._blurActiveField();
                     if (window.NuxelTouchKeyboard) window.NuxelTouchKeyboard.hide();
                     if (window.NuxelSystemMonitor && window.NuxelSystemMonitor.stop) window.NuxelSystemMonitor.stop();
-                } else if (this._lastDisplayOff === true && window.NuxelSystemMonitor && window.NuxelSystemMonitor.configure) {
+                } else if (!off && previous === true && !this._isLocked() &&
+                    window.NuxelSystemMonitor && window.NuxelSystemMonitor.configure) {
                     window.NuxelSystemMonitor.configure();
                 }
-                /* A wake can be observed without a preceding OFF sample in this
-                   document: the turn-on path queues the panel wake before the
-                   dark glass is touched, and a launcher reload or a locked
-                   session may never have sampled display=off.  In that case the
-                   panel is provably ON now (display_on is set synchronously by
-                   the bridge, before the backlight), and the owner still asked
-                   for the wake effect.  Fire the same one-shot event once. */
-                const woke = (this._lastDisplayOff === true && !off) ||
-                    (this._lastDisplayOff !== false && !off && this._wakeFromOff === true);
+                const woke = (previous === true && !off) ||
+                    (previous !== false && !off && this._wakeFromOff === true);
                 if (woke) {
                     this._wakeFromOff = false;
                     try {
@@ -2455,48 +2447,24 @@ class NuxelHome {
                         if (this.lockscreen && typeof this.lockscreen.refreshIndicators === 'function') {
                             this.lockscreen.refreshIndicators();
                         }
-                        // PWNAGE-88000 zero-flash: re-assert the locked
-                        // presentation and force a compositor repaint so the
-                        // post-wake screencopy is the lockscreen, not the
-                        // desktop.  Never show the lockscreen over an unlocked
-                        // session; the security provider is authority.
                         if (this._isLocked() && this.lockscreen && typeof this.lockscreen.show === 'function') {
                             this.lockscreen.show('display-on');
                         }
-                        const host = window.NuxelHost;
-                        if (host && host.available && typeof host.action === 'function') {
+                        if (host.available && typeof host.action === 'function') {
                             Promise.resolve(host.action('force-redraw')).catch(() => {});
                         }
                     } catch (e) {}
                 }
-                if (this._lastDisplayOff === false && off && !this._isLocked()) {
-                    /* A blank/wake sample can straddle a just-committed unlock;
-                       its OFF edge predates the unlock and must not re-lock. */
-                    if (window.__nuxelUnlockCommittedAt && Date.now() - window.__nuxelUnlockCommittedAt < 5000) {
-                        this._inputTrace('lock:skip-display-off-grace');
-                    } else if (this._activeEditable()) {
-                        this._inputTrace('lock:skip-display-off-editable');
-                    } else {
-                        /* The screen-off lock is delayed by the owner-configurable
-                           "Lock after screen turns off" timeout (default 5 s).
-                           A wake before the delay elapses cancels the pending
-                           lock, so a quick power tap never needs a credential. */
-                        this._scheduleDisplayOffLock();
-                    }
-                }
-                /* A panel that is ON now (off === false) cancels any pending
-                   delayed display-off lock.  This covers a wake that raced the
-                   5 s timer as well as a wake observed without a prior OFF
-                   sample in this document. */
-                if (!off) this._clearDisplayOffLock();
-                this._lastDisplayOff = off;
-                /* Fast wake detection: while the panel is off, sample the
-                   authoritative wl-fb state at 500 ms so the lockscreen is
-                   asserted before nuxel-wl-fb unblanks; once on, relax back
-                   to a 5 s background cadence. */
-                if (watchTimer) clearInterval(watchTimer);
-                watchTimer = setInterval(read, off ? 500 : 5000);
-            }).catch(() => {});
+                // A verified, new ON->OFF edge starts the owner's delay,
+                // including while an editable is focused. Epoch fencing
+                // rejects a read begun before a newer lock/unlock.
+                if (previous === false && off && !this._isLocked()) this._scheduleDisplayOffLock();
+            } catch (e) {
+                // Transport errors are not display transitions.
+            } finally {
+                // Retry even if the initial read failed; never overlap polls.
+                setTimeout(read, this._lastDisplayOff === true ? 500 : 5000);
+            }
         };
         read();
     }

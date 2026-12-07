@@ -25,6 +25,21 @@ FILES = [
     ("libwlroots-0.19.so", "/usr/lib64/libwlroots-0.19.so", "0644",
      "elf-shared-library", "libwlroots-0.19.so", True),
     ("phoc", "/usr/sbin/phoc", "0755", "elf-executable", None, True),
+    # Native WebKitGTK 4.1 + JavaScriptCore generation built with the
+    # kbase-dmabuf patch (AcceleratedBackingStore surfaceless import +
+    # glFinish DMA-BUF synchronization). Stock Fedora RPMs lack this fix.
+    ("webkit/libwebkit2gtk-4.1.so.0.24.4", "/usr/lib64/libwebkit2gtk-4.1.so.0.24.4",
+     "0644", "elf-shared-library", "libwebkit2gtk-4.1.so.0", True),
+    ("webkit/libjavascriptcoregtk-4.1.so.0.11.8", "/usr/lib64/libjavascriptcoregtk-4.1.so.0.11.8",
+     "0644", "elf-shared-library", "libjavascriptcoregtk-4.1.so.0", True),
+    ("webkit/libwebkit2gtkinjectedbundle.so", "/usr/lib64/webkit2gtk-4.1/injected-bundle/libwebkit2gtkinjectedbundle.so",
+     "0755", "elf-shared-library", None, True),
+    ("webkit/WebKitWebProcess", "/usr/libexec/webkit2gtk-4.1/WebKitWebProcess",
+     "0755", "elf-executable", None, True),
+    ("webkit/WebKitNetworkProcess", "/usr/libexec/webkit2gtk-4.1/WebKitNetworkProcess",
+     "0755", "elf-executable", None, True),
+    ("webkit/WebKitGPUProcess", "/usr/libexec/webkit2gtk-4.1/WebKitGPUProcess",
+     "0755", "elf-executable", None, True),
     ("nuxel-graphics-profile", "/usr/lib/nuxel/nuxel-graphics-profile", "0755",
      "python-helper", None, True),
     ("graphics-profile.json", "/etc/nuxel/graphics/graphics-profile.json", "0644",
@@ -46,6 +61,11 @@ SYMLINKS = [
     ("/usr/lib64/libEGL_mesa.so.0", "libEGL_mesa.so.0.0.0"),
     ("/usr/lib64/dri/panfrost_dri.so", "../libgallium_dri.so"),
     ("/usr/lib64/dri/exynos_dri.so", "../libgallium_dri.so"),
+    # WebKit/JSC SONAME symlinks (relative targets within /usr/lib64).
+    ("/usr/lib64/libwebkit2gtk-4.1.so", "libwebkit2gtk-4.1.so.0"),
+    ("/usr/lib64/libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.1.so.0.24.4"),
+    ("/usr/lib64/libjavascriptcoregtk-4.1.so", "libjavascriptcoregtk-4.1.so.0"),
+    ("/usr/lib64/libjavascriptcoregtk-4.1.so.0", "libjavascriptcoregtk-4.1.so.0.11.8"),
 ]
 
 
@@ -62,6 +82,8 @@ def build_id(path):
     data = path.read_bytes()
     if data[:6] != b"\x7fELF\x02\x01":
         raise ValueError("expected 64-bit little-endian ELF: %s" % path)
+    if len(data) < 64 or struct.unpack_from("<H", data, 18)[0] != 183:
+        raise ValueError("expected AArch64 ELF (EM_AARCH64): %s" % path)
     shoff = struct.unpack_from("<Q", data, 40)[0]
     entsize, count = struct.unpack_from("<HH", data, 58)
     for i in range(count):
@@ -144,6 +166,10 @@ def main():
                         "tools/s10plus/a76/phoc-text-input-v1.patch",
                         "tools/s10plus/a77/phoc-input-auto-hide.patch",
                         "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-native-decon.diff",
+                        "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-producer.diff",
+                        "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-server.c-kbase-dmabuf.diff",
+                        "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-surface-evidence.diff",
+                        "tools/s10plus/a69-nuxel-zc-present/phoc-integration/nuxel-surface-evidence.h",
                     )
                 ],
                 "configure": ["embed-wlroots=disabled", "xwayland=disabled"],
@@ -170,6 +196,7 @@ def main():
                     for path in (
                         "tools/s10plus/a67/wlroots-kbase-fd-hoist.patch",
                         "tools/s10plus/a67/wlroots-kbase-egl-fd-hoist.patch",
+                        "tools/s10plus/a67/wlroots-kbase-native-producer.patch",
                     )
                 ],
                 "native_sources": [

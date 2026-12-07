@@ -5,8 +5,10 @@
  * submitted at least one buffer to the compositor.  The test pattern has
  * distinct corner colours so a screenshot can prove presentation.
  *
- * Build (inside the aarch64 container or on the phone):
+ * Build (inside the aarch64 container or on the phone, with the generated
+ * xdg-shell-client-protocol.h and xdg-shell-protocol.c from a45/xdg-shell.xml):
  *   cc -O2 -o nuxel-wayland-egl-probe nuxel-wayland-egl-probe.c \
+ *      xdg-shell-protocol.c \
  *      $(pkg-config --cflags --libs egl glesv2 wayland-client wayland-egl)
  */
 #define _GNU_SOURCE
@@ -15,6 +17,7 @@
 #include <GLES2/gl2.h>
 #include <wayland-client.h>
 #include <wayland-egl.h>
+#include "xdg-shell-client-protocol.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,11 +33,38 @@ struct ctx {
   struct wl_registry *registry;
   struct wl_compositor *compositor;
   struct wl_surface *surface;
+  struct xdg_wm_base *shell;
+  struct xdg_surface *xdg_surface;
+  struct xdg_toplevel *toplevel;
+  int configured, closed;
   struct wl_egl_window *window;
   EGLDisplay edpy;
   EGLConfig config;
   EGLContext context;
   EGLSurface esurface;
+};
+
+static void ping(void *data, struct xdg_wm_base *shell, uint32_t serial) {
+  (void)data;
+  xdg_wm_base_pong(shell, serial);
+}
+static const struct xdg_wm_base_listener shell_listener = {ping};
+static void configure(void *data, struct xdg_surface *surface, uint32_t serial) {
+  struct ctx *c = data;
+  xdg_surface_ack_configure(surface, serial);
+  c->configured = 1;
+}
+static const struct xdg_surface_listener surface_listener = {configure};
+static void toplevel_configure(void *data, struct xdg_toplevel *toplevel,
+                               int32_t width, int32_t height, struct wl_array *states) {
+  (void)data; (void)toplevel; (void)width; (void)height; (void)states;
+}
+static void toplevel_close(void *data, struct xdg_toplevel *toplevel) {
+  (void)toplevel;
+  ((struct ctx *)data)->closed = 1;
+}
+static const struct xdg_toplevel_listener toplevel_listener = {
+  .configure = toplevel_configure, .close = toplevel_close,
 };
 
 static void registry_global(void *data, struct wl_registry *r, uint32_t name,
@@ -43,6 +73,10 @@ static void registry_global(void *data, struct wl_registry *r, uint32_t name,
   if (strcmp(iface, "wl_compositor") == 0)
     c->compositor = wl_registry_bind(r, name, &wl_compositor_interface,
                                      version < 4 ? version : 4);
+  else if (strcmp(iface, "xdg_wm_base") == 0) {
+    c->shell = wl_registry_bind(r, name, &xdg_wm_base_interface, 1);
+    xdg_wm_base_add_listener(c->shell, &shell_listener, c);
+  }
 }
 static void registry_global_remove(void *data, struct wl_registry *r,
                                    uint32_t name) {
@@ -85,8 +119,8 @@ int main(int argc, char **argv) {
   c.registry = wl_display_get_registry(c.dpy);
   wl_registry_add_listener(c.registry, &registry_listener, &c);
   wl_display_roundtrip(c.dpy);
-  if (!c.compositor) {
-    fprintf(stderr, "no wl_compositor global\n");
+  if (!c.compositor || !c.shell) {
+    fprintf(stderr, "missing wl_compositor or xdg_wm_base global\n");
     rc = 3;
     goto out;
   }
@@ -136,6 +170,18 @@ int main(int argc, char **argv) {
     goto out;
   }
   c.surface = wl_compositor_create_surface(c.compositor);
+  /* A role-less surface is never mapped and receives no frame callback.
+   * Attaching one buffer previously looked successful, then swap #2 hung. */
+  c.xdg_surface = xdg_wm_base_get_xdg_surface(c.shell, c.surface);
+  xdg_surface_add_listener(c.xdg_surface, &surface_listener, &c);
+  c.toplevel = xdg_surface_get_toplevel(c.xdg_surface);
+  xdg_toplevel_add_listener(c.toplevel, &toplevel_listener, &c);
+  xdg_toplevel_set_title(c.toplevel, "Nuxel GPU transport probe");
+  xdg_toplevel_set_app_id(c.toplevel, "org.nuxel.TransportProbe");
+  wl_surface_commit(c.surface);
+  while (!c.configured && !c.closed)
+    if (wl_display_dispatch(c.dpy) < 0) { rc = 8; goto out; }
+  if (c.closed) { rc = 8; goto out; }
   c.window = wl_egl_window_create(c.surface, 720, 1520);
   if (!c.window) {
     fprintf(stderr, "wl_egl_window_create failed\n");
@@ -212,9 +258,12 @@ out:
   if (c.esurface != EGL_NO_SURFACE) eglDestroySurface(c.edpy, c.esurface);
   if (c.context != EGL_NO_CONTEXT) eglDestroyContext(c.edpy, c.context);
   if (c.window) wl_egl_window_destroy(c.window);
+  if (c.toplevel) xdg_toplevel_destroy(c.toplevel);
+  if (c.xdg_surface) xdg_surface_destroy(c.xdg_surface);
   if (c.surface) wl_surface_destroy(c.surface);
   if (c.edpy != EGL_NO_DISPLAY) eglTerminate(c.edpy);
   if (c.registry) wl_registry_destroy(c.registry);
+  if (c.shell) xdg_wm_base_destroy(c.shell);
   if (c.dpy) wl_display_disconnect(c.dpy);
   return rc;
 }

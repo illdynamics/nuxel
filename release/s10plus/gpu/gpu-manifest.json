@@ -16,7 +16,7 @@
       ],
       "patch": {
         "path": "tools/s10plus/a67/mesa-kbase-wayland-wsi.patch",
-        "sha256": "a7438eee8c63165f541f4f584b6da4b71440bf0dfe06c3cb5f8b7705182896b7"
+        "sha256": "05b007151eb0e630182446e539aba6ff008757c8b84d31d5fd947d75afc1a20d"
       },
       "repo": "https://github.com/JimVulkan/mesa-unified-drivers.git",
       "version": "26.3.0-devel (git-a5010bb447)"
@@ -41,6 +41,22 @@
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-native-decon.diff",
           "sha256": "08d9fe36aafb51a33bc19e778ff9ec65864ddd822c714d07b2e3bc97a515b8b4"
+        },
+        {
+          "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-producer.diff",
+          "sha256": "d311c3f5edae76a2961fd1aa9caf9cadd9f5fa7a0256cf55bed7ebabd5aed3b8"
+        },
+        {
+          "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-server.c-kbase-dmabuf.diff",
+          "sha256": "341e7e1e9aa259b865c35834dbe3ed1ba4e62f5952dca319577a5fe4ba6d2cac"
+        },
+        {
+          "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-surface-evidence.diff",
+          "sha256": "2376f953153ffb836df1da73d7cdad1bef51bc1078a7096ac3443013d018a1a7"
+        },
+        {
+          "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/nuxel-surface-evidence.h",
+          "sha256": "34a30d4002058ca0e0ba0b376ed7fec4c51cc30767d3e2bc36e942b1967e3733"
         }
       ],
       "version": "0.54.0"
@@ -60,6 +76,10 @@
         {
           "path": "tools/s10plus/a67/wlroots-kbase-egl-fd-hoist.patch",
           "sha256": "be1d71e890e3592a29ed4eab2008be840150341cd397535cb78af410fab7ae0a"
+        },
+        {
+          "path": "tools/s10plus/a67/wlroots-kbase-native-producer.patch",
+          "sha256": "3dc45e83c96eb79f814656ae2494eac38ae945b84bbd1662052fc3f14bda4c93"
         }
       ],
       "commit": "88a869855742281c98c22cab9641b317b8d065ef",
@@ -71,11 +91,11 @@
       "native_sources": [
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.c",
-          "sha256": "bc4a44ddb14af497f7261cc358e68aad6e92e92d608a62c9487ef1aa874b5839"
+          "sha256": "2fbedf6f9365559c4256c9a07b235dd365e2d50e58b05588e90a6ddb96a5557e"
         },
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.h",
-          "sha256": "ae97b1d0ce9888349d359844999130c0274cd9631114de58cde5c3ff285f57c0"
+          "sha256": "a981c9b313a64d0772e58ac277ee32cc50226c09371b26f4e28497d6d3528f65"
         },
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/decon-uapi.h",
@@ -112,41 +132,103 @@
     },
     {
       "arch": "aarch64",
-      "build_id": "08663925c9407a3418fadb38bfc6167ec87e6c30",
+      "build_id": "22883623e93dcfe44c99616b8d283f6893e8ea27",
       "install": "/usr/lib64/libgallium_dri.so",
       "kind": "elf-shared-library",
       "mode": "0755",
       "required": true,
-      "sha256": "2fc4bcf5b835367791dd433221681da70d55f0f408edac28fe1bc486fd97e2f2",
+      "sha256": "98b7bb627798404b90a3e73031cf03a5b8da44cf2f68b7b7b5546ccde2b81578",
       "source": "libgallium_dri.so"
     },
     {
       "arch": "aarch64",
-      "build_id": "e80169c9a8b6f11a4e3386340d68e30e292e1622",
+      "build_id": "1104635dde5ba25117ef01b55f10758e371924e8",
       "install": "/usr/lib64/libwlroots-0.19.so",
       "kind": "elf-shared-library",
       "mode": "0644",
       "required": true,
-      "sha256": "8e77e2bd67f66249965510cc7705918a0d58e2866ae7712b62e9693aa03203be",
+      "sha256": "4005e066b6a9774af88ea7c8060f849c4ba10bc6221f21cf50778456b2fb1465",
       "soname": "libwlroots-0.19.so",
       "source": "libwlroots-0.19.so"
     },
     {
       "arch": "aarch64",
-      "build_id": "ab5da12fa04d580463d614bb14234b9af2df2275",
+      "build_id": "5437184fd01dbb4893bc5c40d136cdb642e0be26",
       "install": "/usr/sbin/phoc",
       "kind": "elf-executable",
       "mode": "0755",
       "required": true,
-      "sha256": "dede28784f984d669b96fd171843f7f66655efdd68bbd68afd1787246aa0f45b",
+      "sha256": "8981b3e3326e2ea905c4ed9613fca443c3f741ffdc3a8253cc77a43f315b1121",
       "source": "phoc"
+    },
+    {
+      "arch": "aarch64",
+      "build_id": "49e057752f275c009060db4f9fd1bd93e2ae92ef",
+      "install": "/usr/lib64/libwebkit2gtk-4.1.so.0.24.4",
+      "kind": "elf-shared-library",
+      "mode": "0644",
+      "required": true,
+      "sha256": "d801befa2706affc8aeb1b3451971e5ecf24b5355f708aeb634f624fe6d2d1c8",
+      "soname": "libwebkit2gtk-4.1.so.0",
+      "source": "webkit/libwebkit2gtk-4.1.so.0.24.4"
+    },
+    {
+      "arch": "aarch64",
+      "build_id": "5a0bd48be385f0fa96a1554cc8c97cd78d3a20a0",
+      "install": "/usr/lib64/libjavascriptcoregtk-4.1.so.0.11.8",
+      "kind": "elf-shared-library",
+      "mode": "0644",
+      "required": true,
+      "sha256": "7b774eb5a42790615dddd981f2bb03ed83b2fa422b459215b622ebd727cb3208",
+      "soname": "libjavascriptcoregtk-4.1.so.0",
+      "source": "webkit/libjavascriptcoregtk-4.1.so.0.11.8"
+    },
+    {
+      "arch": "aarch64",
+      "build_id": "c79afe15bf4d5d24cc6542a5f02da9fb23bff7f7",
+      "install": "/usr/lib64/webkit2gtk-4.1/injected-bundle/libwebkit2gtkinjectedbundle.so",
+      "kind": "elf-shared-library",
+      "mode": "0755",
+      "required": true,
+      "sha256": "1619767dc9afb7f24052d32c73ae1121b9da4eec2c3bc73b837ad39865091b8f",
+      "source": "webkit/libwebkit2gtkinjectedbundle.so"
+    },
+    {
+      "arch": "aarch64",
+      "build_id": "bf57cf31bbb305a5a0316873b438e5a65771add9",
+      "install": "/usr/libexec/webkit2gtk-4.1/WebKitWebProcess",
+      "kind": "elf-executable",
+      "mode": "0755",
+      "required": true,
+      "sha256": "cdbedc0d217c84dd698149cb2e05f1e93b66b61945ae0d88f1befa6af9703d16",
+      "source": "webkit/WebKitWebProcess"
+    },
+    {
+      "arch": "aarch64",
+      "build_id": "116e22055bb8b5e8705019b5538795149f1ab08c",
+      "install": "/usr/libexec/webkit2gtk-4.1/WebKitNetworkProcess",
+      "kind": "elf-executable",
+      "mode": "0755",
+      "required": true,
+      "sha256": "d6b9919a73b00e26111327e4e117182f3430d4050ec37a628a68369baf10df0e",
+      "source": "webkit/WebKitNetworkProcess"
+    },
+    {
+      "arch": "aarch64",
+      "build_id": "339e3fd7b59b6cf4788a2596e0eb4f8b71d08ba4",
+      "install": "/usr/libexec/webkit2gtk-4.1/WebKitGPUProcess",
+      "kind": "elf-executable",
+      "mode": "0755",
+      "required": true,
+      "sha256": "8715e4f59d6a9cf423197e5312330cd899f31a3d426d2f6e9cbab2def22c6d07",
+      "source": "webkit/WebKitGPUProcess"
     },
     {
       "install": "/usr/lib/nuxel/nuxel-graphics-profile",
       "kind": "python-helper",
       "mode": "0755",
       "required": true,
-      "sha256": "129d774c62dc4b5298a0abd596eb97b8d92c93ddbf322fa120f412af0609e049",
+      "sha256": "1ed7415d38ef1ba8fc8b2a9cb84c63fad2b52f2d4c8e4825ab64ceb9056bdd71",
       "source": "nuxel-graphics-profile"
     },
     {
@@ -154,7 +236,7 @@
       "kind": "json-policy",
       "mode": "0644",
       "required": true,
-      "sha256": "79d7fad6f8ade3a1555c13ded66ebd89f0c746f893361e9a80077c377dc8469e",
+      "sha256": "65509f2d713057455d7c779818717f8c53cfeea1098624a447187e0b1c239ca2",
       "source": "graphics-profile.json"
     },
     {
@@ -178,7 +260,7 @@
       "kind": "diagnostic-helper",
       "mode": "0755",
       "required": true,
-      "sha256": "016ea41cd7f163ea12e87f33517459e370ab02e7e07b671bdd43f1edca0a0ada",
+      "sha256": "f5e136822902d65f6296ef528ac9331acee60eebcdb893d4a7a93d6fc260322b",
       "source": "nuxel-gpu-status"
     },
     {
@@ -207,13 +289,10 @@
     "source": "tools/s10plus/a67/nuxel-kbase-egl-probe.c"
   },
   "profile": {
-    "default_profile": "gpu-rendered-shm-presented",
+    "default_profile": "fully-accelerated",
     "fallback": "software-safe",
     "path": "/etc/nuxel/graphics/graphics-profile.json",
-    "unavailable": [
-      "gpu-rendered-dmabuf-presented",
-      "fully-accelerated"
-    ]
+    "unavailable": []
   },
   "schema": "nuxel.gpu-manifest/1",
   "symlinks": [
@@ -228,6 +307,22 @@
     {
       "path": "/usr/lib64/dri/exynos_dri.so",
       "target": "../libgallium_dri.so"
+    },
+    {
+      "path": "/usr/lib64/libwebkit2gtk-4.1.so",
+      "target": "libwebkit2gtk-4.1.so.0"
+    },
+    {
+      "path": "/usr/lib64/libwebkit2gtk-4.1.so.0",
+      "target": "libwebkit2gtk-4.1.so.0.24.4"
+    },
+    {
+      "path": "/usr/lib64/libjavascriptcoregtk-4.1.so",
+      "target": "libjavascriptcoregtk-4.1.so.0"
+    },
+    {
+      "path": "/usr/lib64/libjavascriptcoregtk-4.1.so.0",
+      "target": "libjavascriptcoregtk-4.1.so.0.11.8"
     }
   ],
   "target": {
