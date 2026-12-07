@@ -243,3 +243,24 @@ Battery34.8 then33.8C charging; SoC40-48C before compile. User asked full missio
 - ACTION 10/11/13: regression suites, WebKit/JSC LFS hydration, release-stage verify.
 - ACTION 18/19/20: version bump v0.9.42-beta, docs update, PR #104 ready/merge/release.
 - Owner-gated physical: Stremio P&R 1080p, 100 transitions, 1h endurance, cold boots.
+
+## MILESTONE: WARM REBOOT #1 PERSISTENCE VERIFIED (2026-12-07 ~05:05 CET)
+- `systemctl reboot` warm reboot: device returned ~7min later (USB gadget network
+  re-enumeration is slow on this kernel; not a boot regression).
+- New boot_id 308130c6-c913-4820-bb7c-93fbbb374981 (was 9ad7586b) => genuine reboot.
+- Persisted: VERSION v0.9.42-beta; phoc 6-patch BuildID 5437184f; host native build;
+  graphics-profile fully-accelerated (default); nuxel-gpu-status Level 4.
+- Fresh (NOT stale) generation-bound evidence on the new boot: compositor_pid 6137,
+  boot 308130c6, Home surface 671 DMA-BUF commits / 0 SHM / 678 dmabuf_draws and
+  dmabuf_completed. zwp_linux_dmabuf_v1 v3 + 69 LINEAR formats re-advertised.
+- Essential services active: nuxel-wayland, nuxel-http-bridge, ModemManager,
+  wpa_supplicant, sshd. Bluetooth pre-existing inactive/disabled (unchanged).
+- Version bump committed + pushed: f0aea222 on cs/perf18v-butter-smooth-final.
+- WebKit/JSC LFS objects verified: local object SHA-256 == device-installed library
+  SHA-256 (d801befa / 7b774eb5); no pending LFS push to origin.
+- Regression: 107 mission-listed tests pass; 4/4 JS tests pass individually.
+
+## REMAINING (owner-gated physical only)
+- 2 more warm reboots + 2 owner-approved cold boots; 100 lock/wake transitions
+  (pattern/PIN); 1h endurance; Stremio Parks&Rec 1080p playback (owner auth).
+- PR #104 merge + release workflow (owner final review of merge/release).
