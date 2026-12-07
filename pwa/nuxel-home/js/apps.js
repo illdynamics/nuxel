@@ -7,7 +7,7 @@
 // REGISTRY_VERSION that the launcher publishes on its evidence channel and that
 // tools/s10plus/a33/tests/launcher-registry-test.js asserts ("org.nuxel.Terminal"
 // and "nuxel-settings" present, every PWA served under /pwa/nuxel-apps/).
-const NUXEL_REGISTRY_VERSION = 22;
+const NUXEL_REGISTRY_VERSION = 23;
 
 const NUXEL_APPS = {
     // Native shell apps
@@ -477,6 +477,14 @@ const NUXEL_APPS = {
         description: 'Local ChatBird, CodeBird and Squad assistants',
         capabilities: ['system:inspect'], docked: false,
     },
+    'org.nuxel.BookPlayer': {
+        id: 'org.nuxel.BookPlayer', name: 'Nuxel Book Player', icon: '📚', color: '#00DFF7',
+        category: 'media', type: 'native',
+        url: 'org.nuxel.BookPlayer://',
+        native_binary: '/usr/libexec/nuxel/nuxel-bookplayer-supervise',
+        description: 'Native offline audiobook player with per-book resume',
+        capabilities: ['audio:playback'], docked: false,
+    },
     'org.gnome.Software': {
         id: 'org.gnome.Software', name: 'Software', icon: '🛍️', color: '#2ec27e',
         category: 'system', type: 'native', url: 'org.gnome.Software://',
@@ -498,6 +506,7 @@ const NUXEL_APP_ICON_ASSETS = {
     'nuxel-messages': '/assets/app-icons/128/nuxel-messages-appicon.png?v=appicons01',
     'nuxel-settings': '/assets/app-icons/128/nuxel-settings-appicon.png?v=appicons01',
     'org.nuxel.Amp': '/assets/app-icons/nuxel-amp-applogo.png?v=appicons01',
+    'org.nuxel.BookPlayer': '/assets/app-icons/nuxel-bookplayer-applogo.png?v=appicons01',
     'org.nuxel.Authenticator': '/assets/app-icons/128/nuxel-authenticator-appicon.png?v=appicons01',
     'org.nuxel.Browser': '/assets/app-icons/128/nuxel-browser-appicon.png?v=appicons01',
     'org.nuxel.Calculator': '/assets/app-icons/128/nuxel-calculator-appicon.png?v=appicons01',
