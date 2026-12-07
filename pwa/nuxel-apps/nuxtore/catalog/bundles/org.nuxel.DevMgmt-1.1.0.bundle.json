@@ -76,8 +76,8 @@
   },
   {
     "path": "pwa/nuxel-apps/devmgmt/js/hardware-inspector.js",
-    "sha256": "82da21cc1069fd023ac98b5f0a8e4d3de81954f234c237dd376f023d9396ec3d",
-    "size": 30843
+    "sha256": "15a26115df13110ed8c89e9e2f0d5745259f980c7668046275a0852bff01ae62",
+    "size": 31335
   },
   {
     "path": "pwa/nuxel-apps/devmgmt/manifest.json",
@@ -91,13 +91,13 @@
   },
   {
     "path": "pwa/nuxel-apps/devmgmt/tests/test-hardware-inspector.js",
-    "sha256": "5ff02c10d7f6cffe35723011c6e2d1bad6bfff09600e0e25b5ec708ab43da6ae",
-    "size": 5723
+    "sha256": "547e4735537a3227acd3d4f9c54685f51e25db4319cda908b2b9e582f2842947",
+    "size": 6241
   },
   {
     "path": "pwa/nuxel-apps/devmgmt/tests/test-inspector-contract.js",
-    "sha256": "65f26b11caac75c1e7b5c0fde0329a7ae861285485b99419189140a3d7ad95f1",
-    "size": 2028
+    "sha256": "eb5de24f30b47c1040032d2d30673e36267bd3dfaf30d9c55851cc0db4c903c6",
+    "size": 5444
   },
   {
     "path": "pwa/nuxel-apps/devmgmt/tests/test-parsers.js",

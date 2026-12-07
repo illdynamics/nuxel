@@ -238,6 +238,9 @@
   }
   function graphicsFacts(d,now) {
     const l=obj(d&&d.layers), fb=obj(l.final_output), t=obj(fb.telemetry), parsed=obj(fb.parsed);
+    // The presenter lock file holds the DECON owner PID; report it only as an
+    // identity, and only when telemetry actually exists.
+    const owner=num(fb.display_lock_owner)||num(t.pid)||num(parsed.holder)||null;
     if(!d||d.success!==true||d.schema!=='nuxel.graphics-status/2'||d.source!=='nuxel-bridge:devmgmt-passive-layers'||l.schema!=='nuxel.gpu-status/2'||!fresh(l,now,10))
       return {valid:false};
     const verified=fb.telemetry_verified===true;
@@ -248,7 +251,9 @@
       t.wake_pending===false && t.fatal!==true && fb.cpu_fallback_active===false;
     return {valid:true, layers:l, fb:fb, parsed:parsed, telemetry:verified?t:{}, verified:verified,
       zeroCPU:active&&fb.zero_cpu_copy===true, direct:active&&fb.direct_compositor_output===true,
-      active:active, backend:fb.backend, timestamp:l.timestamp};
+      active:active, backend:fb.backend, timestamp:l.timestamp, owner:owner,
+      oneWriter:fb.one_writer===true,
+      writers:arr(fb.writers).map(w=>({pid:num(w.pid),comm:w.comm}))};
   }
   function meter(n, label) {
     if (n===null) return hint((label||'Load')+': waiting for two live samples');
@@ -269,7 +274,7 @@
     const gpuS = probe.renderer?(/Mali|Panfrost/.test(probe.renderer)?'Mali kbase / Panfrost (hardware)':probe.renderer):'not probed';
     const bufS = dm.protocol?'linux-dmabuf v'+dm.protocol+(dm.linear_only?' (linear only)':''):(fb.dma_buf_active?'DMA-BUF present':'no DMA-BUF protocol');
     const dispS = fb.backend==='native-decon'?'native DECON':(fb.backend||'unknown');
-    const ctrl = g.parsed&&g.parsed.holder?'DECON owner pid '+g.parsed.holder:'owner not reported';
+    const ctrl = g.owner?'DECON owner pid '+g.owner+(g.oneWriter?' (single writer)':'')+(g.writers.length?' · writers '+g.writers.map(w=>w.comm||'?').join('/'):''):'owner not reported';
     html+='<div class="inspector-group"><h4>Live chain</h4><div class="graphics-stages">'+
       stage('APPLICATION', wk.gpu_rendering?'ACTIVE':'UNKNOWN', app)+
       stage('TOOLKIT', gtk4.status==='PASS'||gtk3.status==='PASS'?'ACTIVE':'UNVERIFIED', 'GTK3 '+val(gtk3.status)+' · GTK4 '+val(gtk4.status))+
@@ -279,7 +284,7 @@
       stage('GPU DRIVER', kg.driver?'ACTIVE':'UNKNOWN', val(kg.driver)+' · '+val(kg.device))+
       stage('BUFFER TRANSPORT', dm.protocol?'ACTIVE':'UNVERIFIED', bufS)+
       stage('DISPLAY BACKEND', fb.backend?'ACTIVE':'UNKNOWN', dispS)+
-      stage('DISPLAY CONTROLLER', g.parsed&&g.parsed.holder?'ACTIVE':'UNKNOWN', ctrl)+
+      stage('DISPLAY CONTROLLER', g.owner?'ACTIVE':(fb.backend==='native-decon'?'UNVERIFIED':'UNKNOWN'), ctrl)+
       stage('PHYSICAL PANEL', t.display_on===true?'ACTIVE':(t.display_on===false?'INACTIVE':'UNKNOWN'), val(fb.geometry&&JSON.stringify(fb.geometry)))+
       '</div></div>';
     html+=group('Graphics pipeline',rows);
@@ -365,7 +370,7 @@
   }
   function changed(){epoch++;clearTimeout(timer);previous=null;previousAt=null;if(!busy)schedule(0);}
   doc.querySelectorAll('.tab').forEach(e=>e.addEventListener('click',changed));
-  el('refresh').addEventListener('click',()=>{epoch++;if(!busy)schedule(0);});
+  const rf=el('refresh'); if(rf) rf.addEventListener('click',()=>{epoch++;if(!busy)schedule(0);});
   const gr=el('graphics-refresh'); if(gr) gr.addEventListener('click',()=>{epoch++;if(!busy)schedule(0);});
   const cp=el('copy-report'); if(cp) cp.addEventListener('click',async()=>{
     const text=copyReport(lastCpu,lastGfx);
@@ -380,6 +385,6 @@
   doc.addEventListener('visibilitychange',changed);
   w.addEventListener('pagehide',()=>{closed=true;epoch++;clearTimeout(timer);});
   w.addEventListener('pageshow',()=>{closed=false;changed();});
-  el('close').addEventListener('click',()=>{closed=true;epoch++;clearTimeout(timer);},true);
+  const cl=el('close'); if(cl) cl.addEventListener('click',()=>{closed=true;epoch++;clearTimeout(timer);},true);
   schedule(0);
 }));

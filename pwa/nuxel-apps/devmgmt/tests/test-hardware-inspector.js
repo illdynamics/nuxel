@@ -83,3 +83,13 @@ assert.deepStrictEqual(h.platformFacts(cpuPayload),{soc:'Exynos 9820',process:'8
   cpu_arch:'ARM Cortex-A75 ×2 + Cortex-A55 ×2 + Cortex-A55 ×4 (DynamIQ)',
   gpu_arch:'Mali-G76 MC4-class Bifrost (12 shader cores)',gpu_process:'8 nm LPP (reference)'});
 assert.deepStrictEqual(h.platformFacts({fields:{}}),{},'unknown SoC gets no reference table');
+
+// ---- DISPLAY CONTROLLER identity -----------------------------------------
+const awake=JSON.parse(JSON.stringify(base));
+awake.layers.final_output.display_lock_owner=6189;
+awake.layers.final_output.writers=[{pid:6189,comm:'phoc'}];
+awake.layers.final_output.one_writer=false;
+const af=h.graphicsFacts(awake,101);
+assert.strictEqual(af.owner,6189,'DECON owner comes from the lock file');
+assert.deepStrictEqual(af.writers,[{pid:6189,comm:'phoc'}]);
+assert(h.graphicsView(af,true).includes('DECON owner pid 6189'));
