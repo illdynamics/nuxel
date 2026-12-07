@@ -16,7 +16,7 @@
   ],
   "nuxel": {
     "bridge_version": "1",
-    "pwa_version": "0.9.40-beta",
+    "pwa_version": "0.9.41-beta",
     "capabilities": [],
     "app_type": "settings",
     "app_id": "nuxel-edge-fx",

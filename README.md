@@ -2,7 +2,7 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.40-beta — PERF18O zero-copy ultrasmooth, persistent.** The compositor
+**v0.9.41-beta — PERF18O zero-copy ultrasmooth, persistent.** The compositor
 now presents through the built-in `native-decon` wlroots backend: Phoc owns
 the physical AMOLED directly and completes frames with a zero-copy
 compositor-to-panel swapchain (0 failed commits, 0 fence timeouts). The boot
@@ -16,7 +16,7 @@ See [`zc-report.md`](zc-report.md) and
 
 **v0.9.38-beta (historical)** — repaired the glvnd symlink drift with a
 fail-closed runtime guardian and reconciled `target_fps`. Superseded by
-v0.9.40-beta, which enables the native-decon zero-copy path that was previously
+v0.9.41-beta, which enables the native-decon zero-copy path that was previously
 blocked on `dev/dri`. See
 [`docs/releases/v0.9.38-beta.md`](docs/releases/v0.9.38-beta.md).
 

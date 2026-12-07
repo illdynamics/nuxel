@@ -1,6 +1,27 @@
 # Changelog
 
+## 2026-12-07 — v0.9.41-beta: PERF18V native DMA-BUF, persistent ButterSmooth
+
+- **Complete native WebKitGTK/JSC generation**: WebKitGTK 2.54.1 built
+  natively on-device (AArch64, clang, -O3) with the kbase-dmabuf patch
+  (`AcceleratedBackingStore` surfaceless DMA-BUF import + `glFinish`
+  producer synchronization). JavaScriptCore, WebKitWebProcess/NetworkProcess/
+  GPUProcess, injected bundle and MiniBrowser staged and deployed.
+- **Linux DMA-BUF protocol active**: rebuilt wlroots 0.19.3 with the full
+  5-patch stack (surfaceless + LINEAR + fd-hoist + EGL fd-hoist + native
+  producer + native DECON). Rebuilt Phoc 0.54.0 with the new
+  `phoc-server.c-kbase-dmabuf.diff`, which advertises `zwp_linux_dmabuf_v1`
+  v3 with 69 LINEAR-only DRM formats and renderer-backed import validation.
+- **Zero-copy coherence verified**: 3000-cycle two-process EGL DMA-BUF
+  export/import pixel qualification passes (LINEAR modifier; 750 alloc +
+  2250 reuse, exact ABGR pixels, no SMMU faults/leaks).
+- **Deployed transactionally**: phoc/wlroots/WebKit/JSC installed via the
+  canonical live installer with rollback manifest and /proc/PID/maps proof.
+- **Truthful diagnostics**: fixed `nuxel-gpu-status` wayland-info regex so
+  it reports protocol=3, linear-only, 69 formats instead of a false `None`.
+
 ## 2026-12-06 — v0.9.40-beta: PERF18O zero-copy ultrasmooth, persistent
+
 
 - **Persistent accelerated desktop**: the `native-decon` wlroots backend now
   owns /dev/fb0 (lifetime flock, sole writer) and presents a zero-copy
@@ -23,7 +44,7 @@
   to the host kbase panfrost build through a staged GPU EGL set
   (`/var/lib/nuxel/gpu-egl`), verified live (Mali-G76 MC12, 3x /dev/mali0 +
   2x /dev/udmabuf, 0 llvmpipe threads).
-- **Version lockstep** to v0.9.40-beta; Nuxel Amp remains independently
+- **Version lockstep** to v0.9.41-beta; Nuxel Amp remains independently
   versioned.
 
 ## 2026-12-04 — v0.9.38-beta: PERF18 graphics presentation optimization
