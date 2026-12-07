@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-07 — ROCK-SOLID connectivity: hotspot no longer resets the radio
+
+- **Root cause (live):** the hotspot helper's health probe queried hostapd's
+  control socket (`STATUS`) on the *static* AP vif `wlan1`. On the vendor
+  `dhd` driver that wedges the nl80211 beacon path and hostapd drops the AP to
+  managed a few seconds later; because `status()` called it, every watchdog
+  tick and every no-op `start()` check was killing the AP — the "random
+  disconnects". `_count_stations()` is now purely kernel-derived
+  (`iw station dump` + ARP).
+- **Destructive teardown removed:** `stop()` no longer runs `iw dev wlan1 del`
+  while a station is operational (that returned `-527` and triggered a full
+  dongle reset). `_release_ap_vif()` only deletes a down, non-shared vif.
+- **Honest status:** `status()`/`probe()` require `iw dev <if> info` → `type AP`,
+  so a managed vif left by a crashed hostapd no longer reads as "on".
+- **No rebuild churn:** `start()` is a no-op for an already-healthy AP on both
+  owner and watchdog paths; verified 20/20 hotspot toggles on-device with zero
+  firmware resets and a connected external client.
+- **Single ownership shipped:** `configs/networkmanager/99-nuxel-p2p-unmanaged.conf`
+  (enforced `keyfile.unmanaged-devices`) is now tracked, packaged and deployed.
+- Docs: `docs/connectivity-stability/FINAL_REPORT.md`.
+
 ## 2026-12-07 — v0.9.42-beta: PERF18V fully-accelerated native DMA-BUF
 
 - **Six-patch Phoc evidence**: rebuilt Phoc with the final `nuxel-surface-evidence.h`

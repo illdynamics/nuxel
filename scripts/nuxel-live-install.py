@@ -83,6 +83,10 @@ ALLOWED_PREFIXES = (
     "/usr/lib/systemd/system/",
     # Session user units (the camera portal is a per-user session service).
     "/usr/lib/systemd/user/",
+    # S10+ NetworkManager policy: wlan0 is the station NM owns and wlan1 is
+    # reserved for hostapd (managed=0).  This is declarative conf.d text with
+    # no device path; it is required for single-owner hotspot behaviour.
+    "/etc/NetworkManager/conf.d/",
     "/usr/lib/udev/rules.d/",
     "/usr/local/libexec/nuxel/",
     "/usr/local/bin/nuxel-",

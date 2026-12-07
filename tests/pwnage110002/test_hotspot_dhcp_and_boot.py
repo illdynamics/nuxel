@@ -92,10 +92,44 @@ def test_watchdog_repoints_nat_when_uplink_changes():
     assert "nat_present" in ens, "ensure() must use the live kernel NAT probe"
 
 
-def test_stop_releases_the_ap_vif():
+def test_stop_releases_the_ap_vif_without_resetting_the_shared_phy():
+    """Deleting a live AP vif while the station is operational returns -527 and
+    crashes the vendor firmware (0x8007), which resets the whole radio.  stop()
+    must delegate vif release to the guarded helper, never ``iw dev ... del``."""
     src = HELPER.read_text(encoding="utf-8")
     seg = src[src.index("def stop("):src.index("def _hostapd_ctrl_socket(")]
-    assert '"/usr/sbin/iw", "dev", "wlan1", "del"' in seg
+    # No direct, unconditional vif delete in stop().
+    assert '"iw", "dev", "wlan1", "del"' not in seg
+    assert '"dev", "wlan1", "del"' not in seg
+    # It goes through the safe release path instead.
+    assert "_release_ap_vif(" in seg
+
+
+def test_release_ap_vif_never_deletes_a_live_or_shared_phy_vif(tmp_path, monkeypatch):
+    """Behavioural: when a station is operational (or the vif is running),
+    release must do nothing destructive; when safe it deletes exactly once."""
+    m = _load(tmp_path)
+    runs = []
+    monkeypatch.setattr(m, "run", lambda argv, **k: runs.append(list(argv)) or
+                        subprocess.CompletedProcess(argv, 0, "", ""))
+    monkeypatch.setattr(m, "_iface_running", lambda ap: True)
+    real_isdir = m.os.path.isdir
+    monkeypatch.setattr(m.os.path, "isdir", lambda p: True)
+    m._release_ap_vif("wlan1")
+    assert runs == [], "must not touch a running vif on the shared phy"
+
+    runs.clear()
+    monkeypatch.setattr(m, "_iface_running", lambda ap: False)
+    monkeypatch.setattr(m, "_station_operational", lambda: True)
+    m._release_ap_vif("wlan1")
+    assert runs == [], "must not delete the vif while a station is operational"
+
+    runs.clear()
+    monkeypatch.setattr(m, "_station_operational", lambda: False)
+    monkeypatch.setattr(m.os.path, "exists", lambda p: "wlan1" in str(p))
+    m._release_ap_vif("wlan1")
+    assert any(a[:3] == ["/usr/sbin/iw", "dev", "wlan1"] and a[3] == "del" for a in runs), \
+        "safe release must delete a down, non-shared vif"
 
 
 def test_boot_and_watchdog_units_installed():
@@ -222,6 +256,27 @@ def test_hotspot_ownership_policy_is_packaged_and_deployed():
     assert '"/etc/NetworkManager/conf.d/10-nuxel-s10plus-wifi.conf", 0o644' in deploy
 
 
+def test_wlan1_is_enforced_unmanaged_in_the_last_keyfile_snippet():
+    """NM 1.54 REPLACES keyfile.unmanaged-devices from later conf.d files.
+
+    The old image shipped 99-nuxel-p2p-unmanaged.conf (only the p2p-dev
+    companions) OUTSIDE the repo; it silently cancelled wlan1 exclusivity, so
+    NM kept wlan1 managed (a supplicant on the AP).  The complete list must be
+    in the last snippet and must be packaged/deployed.
+    """
+    rel = "configs/networkmanager/99-nuxel-p2p-unmanaged.conf"
+    text = read(rel)
+    assert "[keyfile]" in text
+    line = [l for l in text.splitlines() if l.startswith("unmanaged-devices=")]
+    assert len(line) == 1, "exactly one enforced list"
+    for iface in ("wlan1", "p2p0", "usb0", "p2p-dev-wlan0", "p2p-dev-wlan1"):
+        assert ("interface-name:%s" % iface) in line[0], iface
+    assert rel in read("tools/s10plus/a43/package-live.py")
+    deploy = read("scripts/nuxel-deploy-live.py")
+    assert rel in deploy
+    assert '"/etc/NetworkManager/conf.d/99-nuxel-p2p-unmanaged.conf", 0o644' in deploy
+
+
 # ---------------------------------------------------------------------------
 # 2026-12-07 ROCK-SOLID connectivity regressions.  Each test reproduces one
 # live failure sequence observed on the S10+ (see
@@ -254,6 +309,10 @@ def _mk(tmp_path, monkeypatch, ap_up=True, daemons=True, uplink="wlan0",
     real_status = m.status
     if daemons:
         monkeypatch.setattr(m, "_iface_running", lambda ap: bool(ap_up))
+        # status()/probe() now require the vif to be in *AP mode* (a managed
+        # vif is up but serves nothing).  The fixture's ap_up flag models AP
+        # mode, so both checks agree.
+        monkeypatch.setattr(m, "_iface_is_ap", lambda ap: bool(ap_up))
         monkeypatch.setattr(m, "_count_stations", lambda ap: clients)
         monkeypatch.setattr(m, "_disable_powersave", lambda ap: None)
         def _apply(ap, up, _st=st):
@@ -478,3 +537,120 @@ def test_watchdog_recovery_not_gated_by_killswitch(tmp_path, monkeypatch):
     assert start < guard < ensure
     seg = src[start:guard]
     assert "if explicit:" in seg
+
+
+def test_ap_mac_is_not_repinned_on_a_live_vif():
+    """Re-pinning the AP MAC on a live vif downs/ups it and resets the shared
+    phy (crashes the firmware while a station is connected).  The helper must
+    only derive a MAC when the kernel address is unusable."""
+    src = (ROOT / "services/nuxel-network/nuxel-hotspot.py").read_text()
+    body = src[src.index("def _ap_capable_interface("):src.index("def _ensure_wifi_unblocked(")]
+    assert "need_mac" in body, "MAC write must be conditional"
+    # The write is now additionally gated on the vif being NOT running, so a
+    # live AP vif is never taken down to program a MAC.
+    assert "if need_mac and not _iface_running(requested):" in body
+    assert "_link_down(requested)" not in body, "must never down a live vif here"
+    # The old unconditional re-pin (down/up of a live AP vif) is gone.
+    assert body.count('"set", requested, "address", mac') == 1
+
+
+def test_restart_does_not_destroy_a_running_ap(tmp_path, monkeypatch):
+    """A start on an already-healthy AP must not stop/delete/rebuild anything."""
+    m = _load(tmp_path)
+    monkeypatch.setattr(m.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(m, "_reset_heal", lambda: None)
+    monkeypatch.setattr(m, "_killswitch_allows_share", lambda: True)
+    monkeypatch.setattr(m, "_disable_powersave", lambda ap: None)
+    monkeypatch.setattr(m, "_nat_installed", lambda ap: True)
+    monkeypatch.setattr(m, "_default_uplink", lambda: "wlan0")
+    healthy = {"daemons_up": True, "link_up": True, "ssid": "NuxNet",
+               "interface": "wlan1", "enabled": True, "state": "on",
+               "uplink": "wlan0", "nat_rules_present": True}
+    monkeypatch.setattr(m, "status", lambda: dict(healthy))
+    # An explicit start on a healthy AP may only (re)persist the owner choice;
+    # it must never tear the AP down or rebuild it.
+    monkeypatch.setattr(m, "write_boot_preference", lambda on: None)
+    monkeypatch.setattr(m, "set_boot_enabled", lambda on: None)
+    for name in ("stop", "_ap_capable_interface", "apply_nat",
+                 "write_hostapd_conf", "_release_ap_vif"):
+        monkeypatch.setattr(m, name, lambda *a, _n=name, **k: pytest.fail(_n + " ran on a healthy AP"))
+    res = m.start("NuxNet", "test-pass-123", explicit=True)
+    assert res["action"] == "noop" and res["success"] is True
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-07 ROCK-SOLID live root causes (S10+ / BCM4375 dhd driver).
+# These reproduce, at the helper's API level, the two live defects that caused
+# the random client disconnects: (1) a hostapd ctrl-socket STATUS probe on the
+# static AP vif makes hostapd/AP tear down a few seconds later, and (2) a
+# managed vif left behind after hostapd exits reports operstate=up, which the
+# old status() counted as "on".
+# ---------------------------------------------------------------------------
+def test_station_count_never_queries_the_hostapd_ctrl_socket(tmp_path, monkeypatch):
+    """_count_stations must not open the ctrl socket: on the vendor dhd driver a
+    STATUS request on the static AP vif wedges the driver and kills the AP."""
+    m = _load(tmp_path)
+    src = HELPER.read_text(encoding="utf-8")
+    body = src[src.index("def _count_stations("):src.index("def _install_nat_no_uplink(")]
+    assert "sock.connect" not in body and "_hostapd_ctrl_socket" not in body, \
+        "station counting must not talk to hostapd's ctrl socket"
+    # It reads the kernel instead.
+    assert '"station", "dump"' in body
+
+    ran = []
+    def fake_run(argv, **k):
+        ran.append(list(argv))
+        if "station" in argv:
+            return subprocess.CompletedProcess(argv, 0, "Station aa:bb:cc:dd:ee:ff (on wlan1)\n", "")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    monkeypatch.setattr(m, "run", fake_run)
+    real_isdir = m.os.path.isdir
+    monkeypatch.setattr(m.os.path, "isdir", lambda p: True)
+    n = m._count_stations("wlan1")
+    assert n == 1
+    assert not any("ctrl" in " ".join(a) for a in ran), "must never hit the ctrl socket"
+    monkeypatch.setattr(m.os.path, "isdir", real_isdir)
+
+
+def test_status_reports_off_when_daemons_up_but_vif_is_managed(tmp_path, monkeypatch):
+    """Regression for 'state=on with hostapd dead': a vif in managed mode is
+    operstate=up but serves no clients, so status() must say off."""
+    m, st, _ = _mk(tmp_path, monkeypatch)
+    # Daemons alive + vif up, but NOT in AP mode: the exact half-dead state.
+    monkeypatch.setattr(m, "_iface_running", lambda ap: True)
+    monkeypatch.setattr(m, "_iface_is_ap", lambda ap: False)
+    out = m.status()
+    assert out["ap_mode"] is False
+    assert out["link_up"] is False
+    assert out["state"] in ("degraded", "off"), out
+    assert out["state"] != "on"
+
+
+def test_iface_is_ap_parses_iw_type_line(tmp_path, monkeypatch):
+    m = _load(tmp_path)
+    monkeypatch.setattr(m.os.path, "isdir", lambda p: True)
+    monkeypatch.setattr(m, "run", lambda argv, **k: subprocess.CompletedProcess(
+        argv, 0, "Interface wlan1\n\tifindex 18\n\ttype AP\n\twiphy 0\n", ""))
+    assert m._iface_is_ap("wlan1") is True
+    monkeypatch.setattr(m, "run", lambda argv, **k: subprocess.CompletedProcess(
+        argv, 0, "Interface wlan1\n\tifindex 18\n\ttype managed\n\twiphy 0\n", ""))
+    assert m._iface_is_ap("wlan1") is False
+
+
+def test_recovery_start_is_never_gated_by_killswitch_or_destructive(tmp_path, monkeypatch):
+    """A watchdog recovery (explicit=False) of a healthy AP must be a no-op and
+    must not call stop()/vif delete — this is what produced restart storms."""
+    m = _load(tmp_path)
+    monkeypatch.setattr(m.os, "geteuid", lambda: 0)
+    healthy = {"daemons_up": True, "link_up": True, "ssid": "NuxNet",
+               "interface": "wlan1", "enabled": True, "state": "on",
+               "uplink": "wlan0", "nat_rules_present": True}
+    monkeypatch.setattr(m, "status", lambda: dict(healthy))
+    monkeypatch.setattr(m, "_disable_powersave", lambda ap: None)
+    monkeypatch.setattr(m, "_default_uplink", lambda: "wlan0")
+    monkeypatch.setattr(m, "_nat_installed", lambda ap: True)
+    for name in ("stop", "_ap_capable_interface", "write_hostapd_conf",
+                 "_release_ap_vif", "clear_nat"):
+        monkeypatch.setattr(m, name, lambda *a, _n=name, **k: pytest.fail(_n + " ran"))
+    res = m.start("NuxNet", "test-pass-123", explicit=False)
+    assert res["action"] == "noop" and res["success"] is True

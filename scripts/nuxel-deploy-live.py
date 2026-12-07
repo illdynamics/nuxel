@@ -338,6 +338,8 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-flatpak-signal", 0o755)]
     if source == "configs/networkmanager/10-nuxel-s10plus-wifi.conf":
         return [("/etc/NetworkManager/conf.d/10-nuxel-s10plus-wifi.conf", 0o644)]
+    if source == "configs/networkmanager/99-nuxel-p2p-unmanaged.conf":
+        return [("/etc/NetworkManager/conf.d/99-nuxel-p2p-unmanaged.conf", 0o644)]
     if source == "services/nuxel-network/nuxel-hotspot.py":
         return [("/usr/libexec/nuxel/nuxel-hotspot", 0o755)]
     if source == "services/nuxel-network/nuxel-hotspot.service":
@@ -490,7 +492,7 @@ def ensure_permd_state_acl(args, host: str) -> None:
         "setfacl -m u:nuxel:rw /var/lib/nuxel/permissions/state/audit.log "
         "2>/dev/null || true"
     )
-    result = subprocess.run(ssh_base(args, host) + ["sudo -n sh -c " + shlex.quote(acl)],
+    result = subprocess.run(ssh_base(args, host) + [_sh(args, acl)],
                             capture_output=True, text=True)
     print("PERMD_STATE_ACL %s" % ("OK" if result.returncode == 0 else "WARN rc=%d" % result.returncode))
 
@@ -519,6 +521,24 @@ def stage(payload: Path, manifest: dict, plan: list[dict],
     return out
 
 
+def _root_prefix(args) -> str:
+    """Command prefix that guarantees uid 0 on the phone.
+
+    Over USB the owner logs in as root directly; elsewhere the session user may
+    need sudo.  Using ``sudo -n`` unconditionally failed the USB path ("sudo:
+    a password is required"), so only add it when already root is not assumed.
+    """
+    if getattr(args, "user", "root") == "root":
+        return ""
+    return "sudo -n"
+
+
+def _sh(args, command: str) -> str:
+    prefix = _root_prefix(args)
+    return (prefix + " sh -c " + shlex.quote(command)) if prefix else \
+        "sh -c " + shlex.quote(command)
+
+
 def ssh_base(args, host: str) -> list[str]:
     pin = Path(tempfile.mkdtemp(prefix="nuxel-pin-")) / "known_hosts"
     lines = [l for l in KNOWN_HOSTS.read_text().splitlines() if l.startswith("nuxel-s10plus ")]
@@ -528,6 +548,7 @@ def ssh_base(args, host: str) -> list[str]:
     pin.write_text("%s ssh-ed25519 %s\n" % (host, key))
     return [
         "ssh",
+        "-p", str(getattr(args, "port", 22)),
         "-i", str(Path(args.key).expanduser()),
         "-o", "IdentitiesOnly=yes",
         "-o", "BatchMode=yes",
@@ -547,6 +568,9 @@ def main(argv=None) -> int:
     ap.add_argument("--host", required=True)
     ap.add_argument("--user", default="nuxel")
     ap.add_argument("--key", default="~/.ssh/wicked_wqn_id_rsa")
+    # The S10+ USB console SSH binds to 10.100.10.1:2022 (LAN/ZeroTier use 22);
+    # without this the USB path could never be used by the canonical deployer.
+    ap.add_argument("--port", type=int, default=22)
     ap.add_argument("--payload", default="")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
@@ -606,7 +630,8 @@ def main(argv=None) -> int:
     flags = " --no-restart" if args.no_restart else " --restart %s" % shlex.quote(args.restart)
     if args.only_source:
         flags += " --files-only"
-    cmd = "sudo -n python3 %s --payload %s --stamp %s%s" % (
+    prefix = _root_prefix(args)
+    cmd = (prefix + " " if prefix else "") + "python3 %s --payload %s --stamp %s%s" % (
         installer_path, remote_path, shlex.quote(stamp), flags)
     print("RUN", cmd)
     result = subprocess.run(ssh_base(args, args.host) + [cmd])

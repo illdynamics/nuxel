@@ -6,15 +6,15 @@ Documentation=file:/usr/share/doc/nuxel/hotspot.md
 # needs NM to have settled and the Wi-Fi radio to be up first.
 After=network.target NetworkManager.service nuxel-wayland.service nuxel-wifi.service nuxel-cellular-compat.service nuxel-cellular-clat.service
 Wants=network.target NetworkManager.service nuxel-wifi.service nuxel-cellular-compat.service
+# The phy reset at boot can make several start attempts in a row fail before
+# the radio settles; never let systemd's default start rate limit (5/10s)
+# refuse the follow-up retries.  This key belongs in [Unit]; in [Service]
+# systemd ignores it with a warning on every reload/start.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-# The phy reset at boot can make several start attempts in a row fail before
-# the uplink/rfkill settles; never let systemd's default start rate limit
-# (5/10s) refuse the follow-up retries, which is what wedged the AP offline
-# until a manual start on the very first boot.
-StartLimitIntervalSec=0
 # The owner configures the AP in Settings; the persisted values live here.
 EnvironmentFile=-/etc/nuxel/hotspot/hotspot.env
 # The helper starts the AP even without an upstream route (NAT is reconciled
