@@ -77,8 +77,17 @@ Date: 2026-12-07. Branch `feature/devmgmt-hardware-inspector` (PR #102).
 
 ## Acceptance gates still open (not claimed as done)
 
-- **Screenshots** of Device / CPU & RAM / GPU & VRAM / Graphics tabs: require
-  the owner's display to be awake and visible capture — not captured.
-- **30 open/close lifecycle cycles** with timer/RSS measurement: not run.
+- **Live screenshots of the four tabs:** not captured. In-app browser capture
+  was attempted with the on-device Epiphany + `grim`; Epiphany (GTK3/WebKit
+  GBM-disabled) renders a blank host window under Phoc here, so its output is
+  not DevMgmt. The raw live payloads (`evidence/hw_cpu.json`, `hw_gpu.json`,
+  `gfx_awake.json`, `gfx.json`) were rendered through the real
+  `hardware-inspector.js` on the host and verified (10 chain stages, no
+  undefined/NaN, zero-copy active only with verified awake telemetry). The
+  device-level proof is the launcher/bridge tests above.
+- **30 open/close lifecycle cycles** with timer/RSS measurement: not run
+  (the lifecycle contract is covered by the fake-DOM harness in
+  `test-inspector-contract.js`: one request per refresh, hardware-only on the
+  CPU tab, nothing while hidden or after pagehide).
 - **Controlled reboot persistence** re-verification: not performed.
 - **Stremio black screen**: deferred to `missing.md` (per owner instruction).
