@@ -95,22 +95,23 @@ def test_panel_scanout_cannot_certify_level_four():
 
 def _surface_snapshot(tmp_path, monkeypatch, **overrides):
     import json
-    home = dict(pid=51, surface_id=41, generation=1, dmabuf_commits=180,
+    home = dict(pid=51, surface_id=41, generation=1, client_start_ticks=200,
+                home_toplevel=True, current_imported_dmabuf=True, dmabuf_commits=180,
                 shm_commits=0, unknown_commits=0, imported_commits=180,
                 import_failures=0, dmabuf_draws=190, dmabuf_completed=189,
                 draws=190, completed=189, discarded=1)
-    doc = dict(schema=1, boot_id="boot-a", compositor_pid=42,
-               monotonic_us=10000000, overflow=0, surfaces=[home])
+    doc = dict(schema=2, boot_id="boot-a", compositor_pid=42,
+               compositor_start_ticks=100, monotonic_us=10000000, overflow=0,
+               surfaces=[home])
     doc.update(overrides)
     path = tmp_path / "surface.json"
     path.write_text(json.dumps(doc))
     monkeypatch.setattr(status, "SURFACE_EVIDENCE", str(path))
     monkeypatch.setattr(status, "read", lambda *args: "boot-a")
     monkeypatch.setattr(status.time, "monotonic_ns", lambda: 11000000000)
-    monkeypatch.setattr(status.time, "clock_gettime_ns", lambda _: 11000000000)
-    monkeypatch.setattr(status, "process_start_us",
-                        lambda pid, name: 1000000 if (pid, name) in
-                        ((42, "phoc"), (51, "nuxel-pwa-host")) else None)
+    monkeypatch.setattr(status, "process_start_ticks",
+                        lambda pid, name: {(42, "phoc"): 100,
+                                           (51, "nuxel-pwa-host"): 200}.get((pid, name)))
     return doc, home, path
 
 
@@ -119,13 +120,15 @@ def test_identified_home_requires_fresh_specific_counters(tmp_path, monkeypatch)
     doc, home, path = _surface_snapshot(tmp_path, monkeypatch)
     assert status.surface_evidence_status()["qualified"]
     for field, value in (("boot_id", "other"), ("monotonic_us", 6000000),
-                         ("monotonic_us", 12000000), ("overflow", 1)):
+                         ("monotonic_us", 12000000), ("overflow", 1),
+                         ("schema", 1), ("compositor_start_ticks", 101)):
         altered = dict(doc, **{field: value})
         path.write_text(json.dumps(altered))
         assert not status.surface_evidence_status()["qualified"]
     for field, value in (("pid", 999), ("shm_commits", 1),
                          ("imported_commits", 179), ("dmabuf_completed", 0),
-                         ("dmabuf_draws", True)):
+                         ("dmabuf_draws", True), ("home_toplevel", False),
+                         ("current_imported_dmabuf", False), ("client_start_ticks", 201)):
         altered = dict(doc, surfaces=[dict(home, **{field: value})])
         path.write_text(json.dumps(altered))
         assert not status.surface_evidence_status()["qualified"]
@@ -137,8 +140,8 @@ def test_identified_home_requires_fresh_specific_counters(tmp_path, monkeypatch)
 
 def test_new_process_after_sample_is_not_old_surface(tmp_path, monkeypatch):
     _surface_snapshot(tmp_path, monkeypatch)
-    monkeypatch.setattr(status, "process_start_us",
-                        lambda pid, name: 10500000 if pid == 51 else 1000000)
+    monkeypatch.setattr(status, "process_start_ticks",
+                        lambda pid, name: 201 if pid == 51 else 100)
     assert not status.surface_evidence_status()["qualified"]
 
 

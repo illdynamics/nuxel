@@ -298,7 +298,7 @@ def phoc_status(deep):
     return doc
 
 
-def process_start_us(pid, expected_name):
+def process_start_ticks(pid, expected_name):
     """Read Linux starttime and exact argv[0]; no substring process matching."""
     if type(pid) is not int or pid <= 0:
         return None
@@ -310,9 +310,8 @@ def process_start_us(pid, expected_name):
         # start at field 3, so starttime (field 22) is index 19.
         stat = read("/proc/%d/stat" % pid, 4096)
         ticks = int(stat.rsplit(")", 1)[1].split()[19])
-        hz = os.sysconf("SC_CLK_TCK")
-        return ticks * 1000000 // hz
-    except (OSError, ValueError, IndexError, ZeroDivisionError):
+        return ticks if ticks > 0 else None
+    except (OSError, ValueError, IndexError):
         return None
 
 
@@ -320,9 +319,9 @@ def surface_evidence_status(home_comm="nuxel-pwa-host"):
     """Current Home content evidence only; never certify an unrelated client.
 
     This is runtime path detection, not a sustained acceptance test. Require
-    explicit DMA-BUF counters rather than generic draw/present counts. Existing
-    schema 1 lacks producer/client starttime fields; reject PIDs born after
-    the sample using /proc starttime in the boottime clock domain.
+    explicit DMA-BUF counters rather than generic draw/present counts.
+    Schema 2 binds compositor and client start ticks at their origin, with
+    a fixed Home toplevel identity bit and no client-controlled strings.
     """
     def unavailable(reason):
         return {"available": False, "qualified": False, "reason": reason}
@@ -332,8 +331,8 @@ def surface_evidence_status(home_comm="nuxel-pwa-host"):
             doc = json.loads(f.read(1 << 20))
     except (OSError, ValueError):
         return unavailable("no valid surface evidence")
-    if not isinstance(doc, dict) or doc.get("schema") != 1:
-        return unavailable("unsupported surface evidence schema")
+    if not isinstance(doc, dict) or doc.get("schema") != 2:
+        return unavailable("surface evidence schema 2 required; update Phoc")
     current_boot = read("/proc/sys/kernel/random/boot_id", 128).strip()
     if not current_boot or doc.get("boot_id") != current_boot:
         return unavailable("stale or unreadable boot evidence")
@@ -343,16 +342,10 @@ def surface_evidence_status(home_comm="nuxel-pwa-host"):
     age = time.monotonic_ns() // 1000 - mon
     if not 0 <= age < 4000000:
         return unavailable("stale or future surface evidence")
-    # /proc starttime uses CLOCK_BOOTTIME, while GLib uses MONOTONIC.
-    # This conversion is a conservative age check in normal running state;
-    # exact recorded start ticks are a future schema improvement.
-    try:
-        sample_boot_us = time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 1000 - age
-    except (AttributeError, OSError):
-        return unavailable("boottime clock unavailable")
     comp_pid = doc.get("compositor_pid")
-    comp_start = process_start_us(comp_pid, "phoc")
-    if comp_start is None or comp_start > sample_boot_us:
+    comp_start = process_start_ticks(comp_pid, "phoc")
+    if (comp_start is None or type(doc.get("compositor_start_ticks")) is not int
+            or comp_start != doc["compositor_start_ticks"]):
         return unavailable("stale or unidentified compositor")
     surfaces = doc.get("surfaces")
     if not isinstance(surfaces, list) or type(doc.get("overflow")) is not int or doc["overflow"] != 0:
@@ -365,8 +358,11 @@ def surface_evidence_status(home_comm="nuxel-pwa-host"):
         if not isinstance(surface, dict):
             return unavailable("invalid surface record")
         pid = surface.get("pid")
-        host_start = process_start_us(pid, home_comm)
-        if host_start is None or host_start > sample_boot_us:
+        if surface.get("home_toplevel") is not True:
+            continue
+        host_start = process_start_ticks(pid, home_comm)
+        if (host_start is None or type(surface.get("client_start_ticks")) is not int
+                or host_start != surface["client_start_ticks"]):
             continue
         if any(type(surface.get(key)) is not int or surface[key] < 0
                for key in counter_names + ("surface_id", "generation")):
@@ -375,11 +371,12 @@ def surface_evidence_status(home_comm="nuxel-pwa-host"):
     if not candidates:
         return {"available": True, "qualified": False,
                 "reason": "no current identified Home surface"}
-    # Ignore empty/unmapped/cursor-only surfaces when selecting the main
-    # dynamic content candidate; exact role binding remains a live test gate.
+    # Only the exact Home xdg-toplevel role can qualify; cursor/popups
+    # and unrelated clients were filtered above.
     best = max(candidates, key=lambda x: x["imported_commits"])
     dmabuf, imports = best["dmabuf_commits"], best["imported_commits"]
-    qualified = (dmabuf > 0 and imports == dmabuf
+    qualified = (best.get("current_imported_dmabuf") is True
+                 and dmabuf > 0 and imports == dmabuf
                  and best["shm_commits"] == best["unknown_commits"] == 0
                  and best["import_failures"] == 0
                  and 0 < best["dmabuf_completed"] <= best["dmabuf_draws"] <= best["draws"]
@@ -389,6 +386,7 @@ def surface_evidence_status(home_comm="nuxel-pwa-host"):
         "reason": "current identified Home DMA-BUF surface" if qualified
                   else "Home DMA-BUF qualification incomplete",
         "boot_id": current_boot, "compositor_pid": comp_pid,
+        "compositor_start_ticks": comp_start,
         "monotonic_us": mon, "age_us": age, "surface": best,
         "cpu_readbacks": doc.get("cpu_readbacks"),
         "buffer_releases": doc.get("buffer_releases"),
