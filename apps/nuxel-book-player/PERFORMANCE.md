@@ -16,6 +16,17 @@ listed; unmeasured items are marked as not measured.
 | Cross-file transition + resume | < 0.3 s to Playing (pre-roll) | controller device test |
 | MPRIS round-trips (status/pause/seek/position/metadata) | all answered well under 1 s | gdbus device test |
 | Database integrity | `ok` | `PRAGMA integrity_check` |
+| Engine CPU while playing a 10-min file | ~9.4 % of one core | interval /proc stat, engine only |
+| Engine CPU while paused | ~0.9 % of one core | interval /proc stat, engine only |
+| Engine RSS (GStreamer + Python) | ~41 MB | /proc VmRSS |
+| Full app load-to-playing (single file) | ~323 ms | timestamped device run |
+| Full app CPU while playing | ~14 % of one core | interval /proc stat |
+| Full app CPU while paused | ~1.5 % of one core | interval /proc stat |
+| Full app RSS (idle → playing) | ~187 MB idle, ~225 MB playing | /proc VmRSS |
+
+Note: the full-app RSS is dominated by the GTK/GDK/Adwaita Python stack on this
+device; the compositor’s GPU fallback emits EGL warnings in the automated test
+environment, so these are conservative figures. The engine alone is ~41 MB.
 
 ## Design measures for low-power devices
 
