@@ -156,3 +156,27 @@ screenshots (compositor produces no screencopy frames).
 The audiobook archive `/home/nuxel/Audiobooks.tar` is truncated (~31 MB of the
 final book missing). The six chapters of the target book are complete and were
 extracted individually; remaining books are incomplete and were not imported.
+
+### 1.0.1 follow-up: real-library audio root causes
+
+- **Pulse path unusable on this image.** `pipewire-pulse` logs
+  `socket ... is in use` / `Address already in use`, and a `pulsesink` client
+  hangs in its message callback (`pw_thread_loop_lock`, GDB-confirmed). The
+  engine now uses GStreamer's native `pipewiresink` (plugin
+  `pipewire-gstreamer`, 73 KiB, no service restart).
+- **Bus handling caused the lock inversion.** Handling GStreamer bus messages on
+  the GTK main loop (signal-watch or idle poll) made GStreamer send events to
+  the sink from that thread, which then blocked on the sink's own thread-loop
+  lock. Bus messages now run on a dedicated worker thread; UI callbacks are
+  marshalled with `GLib.idle_add`.
+- **Implausible clock steps.** The sink clock can jump by minutes; the
+  controller ignores position steps larger than 3 s (seeks set positions
+  explicitly), so checkpoints cannot run away.
+- **Supervisor bugs fixed:** the `exec 9>>file` form re-executed the script
+  (endless restart loop), and the private PID namespace broke PipeWire/PTY
+  clients. The supervisor now uses a flock-only lock and runs the player as
+  `nuxel`.
+- **Verified live:** `--open` via the GApplication answers immediately, MPRIS
+  `Playing`, pause holds position across 3 s, +60 s seek lands exactly, app
+  stream linked to `S10+ speaker (RDMA1, 48 kHz)`, checkpoint matches MPRIS.
+  A 30-minute endurance run is recorded in `docs/media-player-finalization/`.

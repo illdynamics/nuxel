@@ -71,3 +71,24 @@ qualification" and `CHANGELOG.md`. Summary:
 Phone rebooted: NO · Phone suspended: NO · WebKitGTK build interrupted: NO ·
 WebKitGTK processes modified: NO · Graphics stack modified: NO · Concurrent
 agent disturbed: NO.
+
+## Addendum — real-library audio stabilization
+
+Root causes found with real audiobook playback on the device:
+
+1. The PipeWire Pulse compatibility socket was unresponsive
+   (`pipewire-pulse`: "socket ... is in use", client hangs in
+   `pw_thread_loop_lock`). The player now uses GStreamer's native
+   `pipewiresink` (`pipewire-gstreamer`, 73 KiB).
+2. GStreamer bus messages were handled on the GTK main loop; the sink then
+   received events from that thread and blocked on its own lock. Bus messages
+   now run on a dedicated worker thread; UI callbacks are marshalled.
+3. The sink clock can jump minutes; the controller ignores implausible steps.
+4. Supervisor: `exec 9>>file` re-executed the script (restart loop); private PID
+   namespaces broke PipeWire clients. Fixed to a flock-only lock, root start,
+   player as `nuxel`, restart limits.
+
+Live evidence: `--open` answers immediately, MPRIS `Playing`, pause holds the
+position, +60 s seek lands exactly, stream linked to `S10+ speaker (RDMA1,
+48 kHz)`, checkpoint matches MPRIS. Audible confirmation remains NOT TESTED
+(owner). 30-minute endurance numbers are recorded below once complete.

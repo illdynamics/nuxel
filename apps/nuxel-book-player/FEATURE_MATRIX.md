@@ -119,3 +119,14 @@ USB SSH (10.100.10.1:2022). Date: 2026-12-07.
 | Suspend / reboot-dependent persistence | NOT TESTED | forbidden during the WebKitGTK build |
 | Nuxel Amp coexistence | PARTIAL | separate IDs/MPRIS, session-user launch fix; full Amp pass not run |
 | Endurance 30 min | NOT TESTED | deferred to protect the WebKitGTK build |
+
+### Follow-up (same day, after real-library testing)
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| App stays responsive during playback | PASS | GApplication replies and MPRIS queries answered while streaming |
+| Pause holds position / resume advances | PASS | position unchanged after 3 s paused |
+| Seek +/- within chapter | PASS | +60 s seek verified |
+| Native PipeWire sink (no Pulse dependency) | PASS | stream linked to speaker sink, `pipewiresink` |
+| Single player instance from Home | PASS | second supervisor launch exits |
+| Note | — | instrumented test runs inside the live app proved unsafe; the in-app diagnostic now runs detached |
