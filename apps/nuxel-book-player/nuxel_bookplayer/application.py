@@ -296,21 +296,27 @@ class BookPlayerApplication(Adw.Application):
         c = self.controller
         if not c:
             return False
+        folders = opts.get("add_library") or []
+        for folder in folders:
+            self.repo.add_root(folder)
+        if folders or opts.get("scan"):
+            self.window.start_scan()
         if opts.get("open"):
             self.window.open_path(opts["open"])
-        for folder in opts.get("add_library") or []:
-            self.repo.add_root(folder)
-            self.window.start_scan()
-        if opts.get("scan"):
-            self.window.start_scan()
-        if opts.get("play"):
+        # Opening a book already requests playback; do not resume the old
+        # book while a newly requested path is being indexed.
+        if opts.get("play") and not opts.get("open"):
             c.play()
         if opts.get("pause"):
             c.pause("cli")
-        if opts.get("resume"):
+        if opts.get("resume") and not opts.get("open"):
             c.play()
         if opts.get("seek_relative") is not None:
             c.seek_relative(int(float(opts["seek_relative"]) * 1_000_000_000))
+        if opts.get("seek_absolute") is not None:
+            c.seek_book(int(float(opts["seek_absolute"]) * 1_000_000_000))
+        if opts.get("bookmark"):
+            self.window.quick_bookmark()
         if opts.get("set_speed") is not None:
             c.set_speed(float(opts["set_speed"]))
         if opts.get("minimize"):

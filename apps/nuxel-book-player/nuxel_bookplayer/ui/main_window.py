@@ -35,6 +35,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.dialogs = Dialogs(self)
         self._install_shortcuts()
         self._scan_running = False
+        self._scan_again = False
+        self._pending_open_folder = None
         self._scan_report = None
         self._library_loaded = False
         self.reload_library()
@@ -412,7 +414,8 @@ class MainWindow(Adw.ApplicationWindow):
         chooser.show()
 
     def open_path(self, path):
-        path = os.path.abspath(os.path.expanduser(path))
+        path = os.path.realpath(os.path.expanduser(path))
+        self._pending_open_folder = None
         book = self.repo.book_by_folder(path)
         if book:
             self.book_activated(book)
@@ -423,6 +426,7 @@ class MainWindow(Adw.ApplicationWindow):
             if book:
                 self.book_activated(book)
                 return
+            self._pending_open_folder = folder
             self.add_root(folder)
             return
         if os.path.isdir(path):
@@ -434,7 +438,8 @@ class MainWindow(Adw.ApplicationWindow):
                 self.toast("Folder is not readable")
                 return
             if len(res.books) == 1:
-                self.add_root(os.path.dirname(path) or path)
+                self._pending_open_folder = os.path.realpath(res.books[0].folder)
+                self.add_root(path)
             else:
                 self.add_root(path)
             return
@@ -442,6 +447,8 @@ class MainWindow(Adw.ApplicationWindow):
 
     def start_scan(self, quiet=False):
         if self._scan_running:
+            if not quiet:
+                self._scan_again = True
             return
         roots = self.repo.roots()
         if not roots:
@@ -458,14 +465,34 @@ class MainWindow(Adw.ApplicationWindow):
             GLib.idle_add(update)
 
         def work():
-            report = self.library.scan(progress=progress)
+            try:
+                report = self.library.scan(progress=progress)
+            except Exception as exc:
+                report = {"status": "error", "errors": [str(exc)]}
             def done():
                 self._scan_running = False
                 self.library_pane.set_scanning(False)
                 self.reload_library()
                 self.player_pane.refresh_all()
-                if report.get("status") == "busy":
+                if self._scan_again:
+                    self._scan_again = False
+                    self.start_scan(quiet=quiet)
                     return False
+                if report.get("status") == "busy":
+                    self.toast("Library scan busy; retry the scan")
+                    return False
+                if report.get("status") == "error":
+                    self._pending_open_folder = None
+                    self.toast("Library scan failed: " + str(report["errors"][0]))
+                    return False
+                pending = self._pending_open_folder
+                self._pending_open_folder = None
+                if pending and report.get("status") == "ok":
+                    book = self.repo.book_by_folder(pending)
+                    if book and self.repo.files(book.id):
+                        self.book_activated(book)
+                    else:
+                        self.toast("Requested audiobook not found after scan")
                 added, updated = report.get("added", 0), report.get("updated", 0)
                 msg = f"Library: {added} new, {updated} updated"
                 if report.get("errors"):
@@ -476,8 +503,6 @@ class MainWindow(Adw.ApplicationWindow):
                 return False
             GLib.idle_add(done)
 
-        self.app.library._scan_lock.acquire()
-        self.app.library._scan_lock.release()
         import threading
         t = threading.Thread(target=work, name="nbp-scan", daemon=True)
         t.start()

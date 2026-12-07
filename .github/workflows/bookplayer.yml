@@ -4,10 +4,13 @@ on:
   push:
     paths:
       - 'apps/nuxel-book-player/**'
+      - 'assets/app-icons/nuxel-bookplayer-applogo.png'
       - '.github/workflows/bookplayer.yml'
   pull_request:
     paths:
       - 'apps/nuxel-book-player/**'
+      - 'assets/app-icons/nuxel-bookplayer-applogo.png'
+      - '.github/workflows/bookplayer.yml'
   workflow_dispatch:
 
 jobs:
@@ -21,7 +24,7 @@ jobs:
           sudo apt-get install -y python3 python3-gi python3-gi-cairo \
             gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gstreamer-1.0 \
             gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-base \
-            gstreamer1.0-plugins-good gettext dpkg-dev || true
+            gstreamer1.0-plugins-good gettext dpkg-dev desktop-file-utils
           # Optional extras (codecs / helper codecs); never fatal if absent.
           sudo apt-get install -y gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
             gstreamer1.0-libav python3-dbus || true
@@ -41,15 +44,11 @@ jobs:
       - name: Source archive
         working-directory: apps/nuxel-book-player
         run: |
-          mkdir -p dist/nuxel-bookplayer-1.0.0
-          cp -r nuxel_bookplayer data tests packaging po Makefile \
-            org.nuxel.BookPlayer.desktop org.nuxel.BookPlayer.metainfo.xml \
-            nuxel-bookplayer.1 nuxel-bookplayer-applogo.png dist/nuxel-bookplayer-1.0.0/
-          cp ../../assets/app-icons/nuxel-bookplayer-applogo.png dist/nuxel-bookplayer-1.0.0/
-          (cd dist && tar czf nuxel-bookplayer-1.0.0.tar.gz nuxel-bookplayer-1.0.0)
+          make dist
       - name: Debian package
         working-directory: apps/nuxel-book-player
-        run: bash packaging/deb/build-deb.sh dist/nuxel-bookplayer-1.0.0.tar.gz
+        run: |
+          bash packaging/deb/build-deb.sh dist/nuxel-bookplayer-1.0.0.tar.gz
           dpkg-deb --info dist/deb/nuxel-bookplayer_1.0.0_all.deb
       - name: Staged install smoke test
         working-directory: apps/nuxel-book-player
@@ -58,12 +57,12 @@ jobs:
           test -x stage/usr/bin/nuxel-bookplayer
           test -f stage/usr/share/icons/hicolor/512x512/apps/org.nuxel.BookPlayer.png
           test -f stage/usr/share/applications/org.nuxel.BookPlayer.desktop
-          desktop-file-validate stage/usr/share/applications/org.nuxel.BookPlayer.desktop || true
+          desktop-file-validate stage/usr/share/applications/org.nuxel.BookPlayer.desktop
       - name: Diagnostics (headless)
         working-directory: apps/nuxel-book-player
         run: |
           python3 -m nuxel_bookplayer --version
-          python3 -m nuxel_bookplayer --diagnostics | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["application"]["name"]=="Nuxel Book Player"'
+          /usr/bin/python3 -m nuxel_bookplayer --diagnostics | /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["application"]["name"]=="Nuxel Book Player"; assert "error" not in d["gstreamer"], d["gstreamer"]; assert d["gstreamer"]["plugins"]["playbin3"]; assert d["gtk"]["libadwaita"] is not None'
       - name: Checksums and SBOM
         working-directory: apps/nuxel-book-player
         run: |
