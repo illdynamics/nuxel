@@ -336,6 +336,8 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-flatpak-stremio", 0o755)]
     if source == "services/nuxel-s10/bin/nuxel-flatpak-signal":
         return [("/usr/lib/nuxel/nuxel-flatpak-signal", 0o755)]
+    if source == "configs/networkmanager/10-nuxel-s10plus-wifi.conf":
+        return [("/etc/NetworkManager/conf.d/10-nuxel-s10plus-wifi.conf", 0o644)]
     if source == "services/nuxel-network/nuxel-hotspot.py":
         return [("/usr/libexec/nuxel/nuxel-hotspot", 0o755)]
     if source == "services/nuxel-network/nuxel-hotspot.service":
