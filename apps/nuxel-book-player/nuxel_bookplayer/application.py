@@ -460,6 +460,13 @@ class BookPlayerApplication(Adw.Application):
         # so a corrupt checkpoint or a stuck decoder can never freeze launch.
         self._window_ready = 1
         startup_trace("session_built")
+        if os.environ.get("NUXEL_BOOKPLAYER_VISUAL_HOOK"):
+            # Test-only seam used by tests/visual/ to attach observers; never
+            # triggers any behaviour on its own.
+            try:
+                __import__(os.environ["NUXEL_BOOKPLAYER_VISUAL_HOOK"]).attach(self)
+            except Exception as exc:  # pragma: no cover - test seam
+                print("VISUAL_HOOK_FAILED", repr(exc), file=__import__("sys").stderr, flush=True)
         GLib.timeout_add(50, self._fix_mobile_size)
         GLib.timeout_add(120, self._pin_mobile_size)
         GLib.timeout_add(400, self._probe_min_size)

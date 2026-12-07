@@ -84,6 +84,21 @@ dispatch), `test_mpris.py` (track-relative position/length, SetPosition
 validation, PropertiesChanged rules) and `test_layout.py` (the minimum-width
 regressions above).
 
+## Amp root cause (reproduced, fix pending live verification)
+
+`MPRIS Player.Play`/`OpenUri` on the running Amp (pid 746045, listening on the
+session bus) stops answering; a captured stack shows the GTK main thread
+blocked synchronously inside
+`gust_element_set_state → autoaudiosink → pulsesink → gst_audio_ring_buffer_activate`
+waiting on a mutex.  Book Player's engine documents and avoids exactly this
+pulse client deadlock on this image (it uses a native PipeWire sink instead).
+Amp's `Engine` hardcodes `playbin3` with no sink choice and calls
+`set_state(PLAYING)` from D-Bus/UI callbacks on the main loop.  Newer
+standalone engine runs on the same image do reach PLAYING, so the target is the
+app/engine wiring (sink selection + state change off the GTK main loop).  This
+has not been deployed: the fix needs to replace the live Amp engine, which is
+blocked while the WebKitGTK build (machine-wide sink) is running.
+
 ## Not completed (blocked by mission guardrails / inputs)
 
 - **Amp playback + lockscreen**: the running Amp instance starts *Stopped* with
@@ -99,7 +114,12 @@ regressions above).
 - **Audiobook "Hacker's Revolution"** does not exist on the device
   (`/home/nuxel/Audiobooks` contains only "No Place to Hide - Glenn Greenwald").
 - Screenshots: `grim` reports "no supported format found" on this compositor
-  build (screencopy unavailable).
+  build (screencopy unavailable).  GSK WidgetPaintable / CairoRenderer snapshot
+  attempts produced empty or black frames on this build (see
+  `apps/nuxel-book-player/tests/visual/snapshot_hook.py`); the layout evidence
+  used instead is the live geometry trace (window and minimum 360×760) and the
+  widget-tree minima above.  Real screenshots require a working screencopy or
+  the owner's eyes on the device.
 - Physical audible confirmation and physical lock/unlock require the owner.
 
 The live phone was left with the pristine 1.0.1 Book Player running (original
