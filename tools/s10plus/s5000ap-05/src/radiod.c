@@ -5320,6 +5320,18 @@ static int method_acceptance_begin(sd_bus_message *m, void *u, sd_bus_error *e)
         return sd_bus_error_set(e, SD_BUS_ERROR_INVALID_ARGS, "round must be 1..3");
     if (!route || (strcmp(route, "earpiece") && strcmp(route, "speaker")))
         return sd_bus_error_set(e, SD_BUS_ERROR_INVALID_ARGS, "route must be earpiece|speaker");
+    if (!candidate || !candidate[0] || strlen(candidate) >= sizeof g.acceptance.candidate ||
+        strspn(candidate, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") != strlen(candidate))
+        return sd_bus_error_set(e, SD_BUS_ERROR_INVALID_ARGS, "Invalid acceptance candidate");
+    enum rtp_audio_route requested;
+    if (!cm_route_parse(route, &requested) || !g.volte_audio ||
+        audio_call_current_route(g.volte_audio) != requested)
+        return sd_bus_error_set(e, SD_BUS_ERROR_FAILED, "Requested audio route is not confirmed");
+    struct cm_call_info info[CM_MAX_CALLS];
+    unsigned n = g.volte ? cm_list(g.volte, info, CM_MAX_CALLS) : 0;
+    if (n != 1 || info[0].id != call_id || info[0].state != CM_ACTIVE ||
+        info[0].route != requested)
+        return sd_bus_error_set(e, SD_BUS_ERROR_FAILED, "Acceptance requires exactly one matching active call");
     g.acceptance.enabled = true;
     g.acceptance.session_id = now_ms();
     g.acceptance.round = round;
@@ -5370,9 +5382,12 @@ static int method_send_dtmf(sd_bus_message *m,void *u,sd_bus_error *e)
         uint32_t cur_call = g.acceptance.call_id;
         struct cm_call_info info[CM_MAX_CALLS];
         unsigned n = g.volte ? cm_list(g.volte, info, CM_MAX_CALLS) : 0;
-        bool active_ok = false;
-        for (unsigned i = 0; i < n; i++)
-            if (info[i].id == cur_call && info[i].state == CM_ACTIVE) { active_ok = true; break; }
+        enum rtp_audio_route requested;
+        bool active_ok = n == 1 && info[0].id == cur_call &&
+            info[0].state == CM_ACTIVE &&
+            cm_route_parse(g.acceptance.route, &requested) &&
+            info[0].route == requested && g.volte_audio &&
+            audio_call_current_route(g.volte_audio) == requested;
 
         if (!active_ok) {
             diagf("owner_audio_acceptance_rejected",
@@ -5454,7 +5469,7 @@ static int method_set_audio_route(sd_bus_message *m,void *u,sd_bus_error *e)
          * never lost; only a genuinely absent call is a failure. */
         switch (info[i].state) {
         case CM_DIALING: case CM_PROCEEDING: case CM_RINGING:
-        case CM_CONNECTING: case CM_ACTIVE: case CM_HELD:
+        case CM_INCOMING: case CM_CONNECTING: case CM_ACTIVE: case CM_HELD:
             break;
         default:
             continue;
@@ -5541,7 +5556,9 @@ static int method_get_voice_status(sd_bus_message *m,void *u,sd_bus_error *e)
     enum rtp_audio_route route = RTP_ROUTE_EARPIECE;
     for (unsigned i = 0; i < n; i++) {
         if (info[i].state == CM_ACTIVE || info[i].state == CM_HELD ||
-            info[i].state == CM_INCOMING || info[i].state == CM_RINGING) {
+            info[i].state == CM_INCOMING || info[i].state == CM_RINGING ||
+            info[i].state == CM_DIALING || info[i].state == CM_PROCEEDING ||
+            info[i].state == CM_CONNECTING) {
             active = cm_state_name(info[i].state);
             route = info[i].route;
             break;
@@ -5550,7 +5567,9 @@ static int method_get_voice_status(sd_bus_message *m,void *u,sd_bus_error *e)
     const char *keys[]={"registration","call_list","pending","audio_route","ims","volte","calls"};
     const char *vals[]={reg,
         n ? "received" : "empty",
-        (n && (active[0] == 'd' || !strcmp(active,"ringing") || !strcmp(active,"connecting"))) ? "true" : "false",
+        (n && (!strcmp(active,"dialing") || !strcmp(active,"proceeding") ||
+               !strcmp(active,"incoming") || !strcmp(active,"ringing") ||
+               !strcmp(active,"connecting"))) ? "true" : "false",
         cm_route_name(route),
         "implemented",
         (g.volte_ready && ims_sip_tr_registered(&g.sip_tr)) ? "available" : "unavailable",

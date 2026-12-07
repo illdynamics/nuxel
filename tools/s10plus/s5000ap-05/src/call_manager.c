@@ -928,7 +928,9 @@ bool cm_answer(struct cm *m, unsigned id)
     if (!bl) return false;
     const char *bp = c->sdp_answer_len ? c->sdp_answer : body;
     if (!ims_dialog_answer(&E->dialog, c->handle, bp, bl)) return false;
-    if (c->media) rtp_media_set_running(c->media, true);
+    /* Stop local ringing when the owner answers. Start full-duplex RTP only
+     * on IMS_EV_ANSWERED (the peer ACK), not while the 200 is in flight. */
+    if (E->ops.audio.set_ring) E->ops.audio.set_ring(E->ops.audio_user, false);
     c->answered_here = true;
     c->state = CM_CONNECTING;
     E->stats.answered++;
@@ -961,8 +963,12 @@ bool cm_hangup(struct cm *m, unsigned id)
 
     struct cm_impl *E = impl(m);    struct cm_call *c = resolve_call(m, id);
     if (!c) return false;
-    if (c->state == CM_ACTIVE || c->state == CM_HELD) {
-        (void)ims_dialog_bye(&E->dialog, c->handle);
+    if (c->direction == CM_DIR_INCOMING &&
+        (c->state == CM_INCOMING || c->state == CM_RINGING))
+        return cm_reject(m, id);
+    if (c->state == CM_ACTIVE || c->state == CM_HELD ||
+        (c->direction == CM_DIR_INCOMING && c->state == CM_CONNECTING)) {
+        if (!ims_dialog_bye(&E->dialog, c->handle)) return false;
         E->stats.hangups++;
         call_end(m, c, CM_ENDED, 200, "hangup", 0);
         return true;
