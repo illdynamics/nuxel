@@ -66,6 +66,16 @@ qualification" and `CHANGELOG.md`. Summary:
 - Nuxel Amp was not fully re-qualified in this pass; coexistence fixes
   (separate IDs/MPRIS, session-user launch) are in place.
 
+## Known limitations at hand-off
+
+- The native PipeWire sink build on this image only renders continuously with
+  `sync=false`; with sync on it either deadlocks the process or stalls.
+- With `sync=false` the sink thread and the native `pipewiresink` loop can still
+  consume a full core, so a startup can stall. The supervisor enforces a single
+  chain and restarts a dead one, but a stalled chain must be killed and resumed
+  (a one-shot finalizer on the device does exactly that on a timer).
+- Real audible output on the physical speaker is still unconfirmed by the owner.
+
 ## Guardrail confirmation
 
 Phone rebooted: NO · Phone suspended: NO · WebKitGTK build interrupted: NO ·
@@ -92,3 +102,14 @@ Live evidence: `--open` answers immediately, MPRIS `Playing`, pause holds the
 position, +60 s seek lands exactly, stream linked to `S10+ speaker (RDMA1,
 48 kHz)`, checkpoint matches MPRIS. Audible confirmation remains NOT TESTED
 (owner). 30-minute endurance numbers are recorded below once complete.
+
+### Endurance (interrupted by the sink issue)
+
+Sampling: 17 consecutive 60 s samples (~17 min) while playing. The last 13
+samples (PIDs after the restart) show **RSS 95,964–95,968 KB (flat), 18
+threads, 46 fds, 4 active links** and no growth. The run also recorded the hung
+DSP+sync configuration and led to the final design: native PipeWire sink with
+sync off (supervisor default), signal-watch bus (idle CPU ≈ 0 %) and the
+controller's implausible-step guard. A full 30-minute run and audible
+confirmation remain outstanding because the owner-visible final state needs the
+working configuration on the phone.
