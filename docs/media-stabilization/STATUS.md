@@ -8,10 +8,10 @@ Device: Samsung Galaxy S10+ (Nuxel, Fedora aarch64), reachable as `root@10.11.12
 | | start of session | last check |
 |---|---|---|
 | boot id | `7633c4dd-9036-48e8-9ff7-01be7b2d9cc3` | same |
-| uptime | 28 816 s | 31 850 s (continuous) |
-| ninja | pid 684494, `nice -n 10 ninja -C /work/perf18s/webkit-source/build-gtk4 -j 2` | same pid, progressed WebCore → WebKit (`UnifiedSource-Shared-23`) |
+| uptime | 28 816 s | 33 249 s (continuous) |
+| ninja | pid 684494, `nice -n 10 ninja -C /work/perf18s/webkit-source/build-gtk4 -j 2` | same pid, progressed WebCore → WebKit (UIProcess/gtk) |
 | log | `/work/perf18s/webkit-source/build-gtk4.log`, `.ninja_log` | progressed |
-| memory | ~4.0 GB avail | ~4.7 GB avail |
+| memory | ~4.0 GB avail | ~5.1 GB avail |
 | OOM | 0 | 0 |
 | reboot / suspend / shared-service restart | none | none |
 
