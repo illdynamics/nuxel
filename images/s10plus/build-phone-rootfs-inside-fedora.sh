@@ -807,6 +807,12 @@ if [ -f "$KBASE_GPU/libEGL_mesa.so.0.0.0" ] && \
   # symbol. Never leave the distribution compositor paired with this backend.
   test -x "$KBASE_GPU/phoc" || { echo "ERROR: pinned native Phoc missing" >&2; exit 1; }
   install -m 0755 "$KBASE_GPU/phoc" "$STAGE/usr/sbin/phoc"
+  # PERF18V: the custom WebKit/JSC generation is part of the same manifest.
+  # Stock Fedora packages supply dependencies/data, not these qualified ELFs.
+  # The release hash preflight above rejects missing LFS objects and pointers.
+  if [ "$GPU_REQUIRED" = 1 ]; then
+    python3 /nuxel/tools/s10plus/a67/install-webkit-release.py "$GPU_MANIFEST" "$STAGE"
+  fi
   # glvnd vendor file: the canonical dir carries the phone's 50_mesa.json
   # content; the developer tree keeps it one level up.  Never ship a missing
   # file silently - glvnd would then pick the stock (llvmpipe) library.

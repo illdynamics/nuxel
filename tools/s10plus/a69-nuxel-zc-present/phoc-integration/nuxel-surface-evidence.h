@@ -5,7 +5,9 @@
  */
 #include <inttypes.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
+#include <glib.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_output.h>
@@ -20,7 +22,8 @@ struct nuxel_surface_evidence {
   uint32_t id, output_seq;
   uint64_t generation, dmabuf, shm, unknown, imports, import_failures;
   uint64_t draws, completed, discarded;
-  bool pending;
+  uint64_t dmabuf_draws, dmabuf_completed;
+  bool pending, current_imported_dmabuf, pending_dmabuf;
 };
 static struct nuxel_surface_evidence nuxel_surfaces[NUXEL_EVIDENCE_SLOTS];
 static uint64_t nuxel_surface_generation, nuxel_surface_overflow;
@@ -39,8 +42,12 @@ static void nuxel_evidence_present(struct wl_listener *listener, void *data) {
   struct nuxel_surface_evidence *e = wl_container_of(listener, e, present);
   struct wlr_output_event_present *event = data;
   if (!e->pending || event->commit_seq != e->output_seq) return;
-  if (event->presented) e->completed++; else e->discarded++;
+  if (event->presented) {
+    e->completed++;
+    if (e->pending_dmabuf) e->dmabuf_completed++;
+  } else e->discarded++;
   e->pending = false;
+  e->pending_dmabuf = false;
 }
 static void nuxel_evidence_output_destroy(struct wl_listener *listener, void *data) {
   struct nuxel_surface_evidence *e = wl_container_of(listener, e, output_destroy);
@@ -50,6 +57,7 @@ static void nuxel_evidence_commit(struct wl_listener *listener, void *data) {
   struct nuxel_surface_evidence *e = wl_container_of(listener, e, commit);
   struct wlr_surface *s = e->surface;
   if (!(s->current.committed & WLR_SURFACE_STATE_BUFFER)) return;
+  e->current_imported_dmabuf = false;
   struct wlr_buffer *buffer = s->current.buffer;
   if (!buffer && s->buffer) buffer = s->buffer->source;
   if (!buffer) return; /* unmap/null-buffer commit */
@@ -57,9 +65,10 @@ static void nuxel_evidence_commit(struct wl_listener *listener, void *data) {
   struct wlr_shm_attributes shm;
   if (wlr_buffer_get_dmabuf(buffer, &dmabuf)) {
     e->dmabuf++;
-    if (s->buffer && s->buffer->source == buffer && s->buffer->texture)
+    if (s->buffer && s->buffer->source == buffer && s->buffer->texture) {
       e->imports++;
-    else
+      e->current_imported_dmabuf = true;
+    } else
       e->import_failures++;
   } else if (wlr_buffer_get_shm(buffer, &shm)) e->shm++;
   else e->unknown++;
@@ -84,9 +93,11 @@ static gboolean nuxel_evidence_flush(gpointer data) {
     g_string_append_printf(json, "%s{\"pid\":%d,\"surface_id\":%u,\"generation\":%"PRIu64
       ",\"dmabuf_commits\":%"PRIu64",\"shm_commits\":%"PRIu64",\"unknown_commits\":%"PRIu64
       ",\"imported_commits\":%"PRIu64",\"import_failures\":%"PRIu64",\"draws\":%"PRIu64
-      ",\"completed\":%"PRIu64",\"discarded\":%"PRIu64"}", comma ? "," : "",
+      ",\"completed\":%"PRIu64",\"discarded\":%"PRIu64
+      ",\"dmabuf_draws\":%"PRIu64",\"dmabuf_completed\":%"PRIu64"}", comma ? "," : "",
       e->pid, e->id, e->generation, e->dmabuf, e->shm, e->unknown,
-      e->imports, e->import_failures, e->draws, e->completed, e->discarded);
+      e->imports, e->import_failures, e->draws, e->completed, e->discarded,
+      e->dmabuf_draws, e->dmabuf_completed);
     comma = true;
   }
   g_string_append(json, "],\"cpu_readbacks\":null,\"buffer_releases\":null}\n");
@@ -134,6 +145,8 @@ void nuxel_evidence_draw(struct wlr_surface *surface, struct wlr_output *output)
     if (e->pending) e->discarded++;
     e->draws++;
     e->pending = true;
+    e->pending_dmabuf = e->current_imported_dmabuf;
+    if (e->pending_dmabuf) e->dmabuf_draws++;
     e->output_seq = seq;
     return;
   }

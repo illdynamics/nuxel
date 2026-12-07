@@ -229,6 +229,14 @@ def main(argv=None) -> int:
             # Two sources may share one target only when their bytes are equal
             # (validated above); install it once.
             if target not in changed:
+                # A full payload often includes byte-identical policy and
+                # shared libraries. Keep their inodes and avoid triggering
+                # an unnecessary D-Bus reload or invalidating live mappings.
+                if (dest.is_file() and not dest.is_symlink()
+                        and (dest.stat().st_mode & 0o7777) == mode
+                        and (gid is None or dest.stat().st_gid == gid)
+                        and sha256_file(dest) == entry["sha256"]):
+                    continue
                 if dest.exists() or dest.is_symlink():
                     backup = backup_root / target.lstrip("/")
                     backup.parent.mkdir(parents=True, exist_ok=True)
@@ -278,12 +286,21 @@ def main(argv=None) -> int:
             (backup_root / "COMMITTED").write_text(args.stamp + "\n")
             print("DEPLOY_COMPLETE stamp=%s targets=%d activation=deferred" % (args.stamp, len(changed)))
             return 0
-        # Restart the system bus after policy files change (session.d /
-        # system.d); without this a new bus name policy only applies at the
-        # next boot (measured with org.nuxel.PhoshAgent).
-        if any(t.startswith("/etc/dbus-1/") for t in changed):
-            systemctl("restart", "dbus")
-            time.sleep(1)
+        # Reload system policy without dropping existing bus connections.
+        # Session policy belongs to the actual graphical session bus, not
+        # the system bus. Activate it through the session lifecycle instead.
+        if any(t.startswith("/etc/dbus-1/system.d/") for t in changed):
+            if args.no_restart:
+                print("DBUS_POLICY_ACTIVATION_DEFERRED")
+            elif systemctl("reload", "dbus") != 0:
+                rollback(root, backup_root, plan, changed)
+                systemctl("daemon-reload")
+                systemctl("reload", "dbus")
+                print("DBUS_RELOAD_FAILED; rolled back", file=sys.stderr)
+                return 1
+        if any(t.startswith("/etc/dbus-1/session.d/") or
+               t == "/etc/dbus-1/session-local.conf" for t in changed):
+            print("SESSION_POLICY_ACTIVATION_REQUIRES_SESSION_RELOAD")
         if not args.no_restart and args.restart.strip():
             services = [s.strip() for s in args.restart.split(",") if s.strip()]
             for svc in services:
@@ -297,8 +314,8 @@ def main(argv=None) -> int:
                 systemctl("reset-failed", svc)
                 systemctl("restart", svc)
             deadline = time.time() + args.health_timeout
-            failed = []
-            while time.time() < deadline:
+            failed = [svc for svc in services if systemctl("is-active", "--quiet", svc) != 0]
+            while failed and time.time() < deadline:
                 failed = [svc for svc in services if systemctl("is-active", "--quiet", svc) != 0]
                 if not failed:
                     break
@@ -316,6 +333,8 @@ def main(argv=None) -> int:
                 print("HEALTH_FAILED %s; rolling back" % ",".join(failed), file=sys.stderr)
                 rollback(root, backup_root, plan, changed)
                 systemctl("daemon-reload")
+                if any(t.startswith("/etc/dbus-1/system.d/") for t in changed):
+                    systemctl("reload", "dbus")
                 for svc in services:
                     systemctl("restart", svc)
                 return 1
