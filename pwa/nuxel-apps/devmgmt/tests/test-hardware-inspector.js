@@ -93,3 +93,13 @@ const af=h.graphicsFacts(awake,101);
 assert.strictEqual(af.owner,6189,'DECON owner comes from the lock file');
 assert.deepStrictEqual(af.writers,[{pid:6189,comm:'phoc'}]);
 assert(h.graphicsView(af,true).includes('DECON owner pid 6189'));
+
+// ---- /proc/cpuinfo fields land on the matching core ------------------------
+const ci='processor\t: 0\nCPU implementer\t: 0x41\nCPU part\t: 0xd05\nCPU variant\t: 0x1\nCPU revision\t: 0\n\nprocessor\t: 6\nCPU implementer\t: 0x41\nCPU part\t: 0xd0a\n';
+const cv=h.cpuView({success:true,schema:'nuxel.devmgmt-hardware/2',source:'nuxel-bridge:fixed-kernel-reads',section:'cpu',timestamp:100,fields:{
+  '/proc/cpuinfo':{state:'live',text:ci},
+  '/sys/devices/system/cpu/cpu6/online':{state:'live',text:'1'},
+  '/sys/devices/system/cpu/cpufreq/policy6/affected_cpus':{state:'live',text:'6 7'},
+  '/sys/devices/system/cpu/cpufreq/policy6/scaling_cur_freq':{state:'live',text:'1950000'}}});
+assert(/cpu6[^]{0,400}0xd0a/.test(cv),'cpu6 keeps its own part id (not cpu0\'s)');
+assert(cv.includes('1950 MHz'));

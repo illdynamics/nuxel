@@ -145,7 +145,7 @@
     html+=meter(total,'Overall CPU');
     html+='<div class="inspector-group"><h4>Per-core clocks, topology &amp; caches</h4>';
     ids.forEach(id=>{
-      const p=base(id), pol=policyOf(f,Number(id.slice(3))), pbase=pol?pol.slice(0,-'/affected_cpus'.length)+'/':null, c=parts.find(x=>x.processor===id.slice(3))||{}, load=usage(prior,next,id);
+      const n=Number(id.slice(3)), p=base(id), pol=policyOf(f,n), pbase=pol?pol.slice(0,-'/affected_cpus'.length)+'/':null, c=parts.find(x=>String(x.processor)===String(n))||{}, load=usage(prior,next,id);
       const caches=Object.keys(f).filter(k=>k.startsWith(p+'cache/')&&k.endsWith('/level')).map(k=>k.slice(0,-5));
       html+='<div class="inspector-core"><details data-key="'+esc(id)+'"><summary>'+esc(id)+' · '+esc(pbase?mhzFromKhz(text(f,pbase+'scaling_cur_freq')):'n/a')+' · '+esc(load===null?'load pending':load.toFixed(1)+'%')+'</summary>'+
         kv([['Online',sourceValue(f,p+'online')],['Implementer',c['CPU implementer']],['Part',c['CPU part']],['Variant',c['CPU variant']],['Revision',c['CPU revision']],['Model',c['model name']||c.Processor],['Capacity',sourceValue(f,p+'cpu_capacity')],['Core / package',sourceValue(f,p+'topology/core_id')+' / '+sourceValue(f,p+'topology/physical_package_id')],['Thread siblings',sourceValue(f,p+'topology/thread_siblings_list')],['Scaling clock',pbase?mhzFromKhz(text(f,pbase+'scaling_cur_freq')):'Not reported'],['Policy min/max',pbase?mhzFromKhz(text(f,pbase+'scaling_min_freq'))+' / '+mhzFromKhz(text(f,pbase+'scaling_max_freq')):'Not reported'],['Hardware min/max',pbase?mhzFromKhz(text(f,pbase+'cpuinfo_min_freq'))+' / '+mhzFromKhz(text(f,pbase+'cpuinfo_max_freq')):'Not reported'],['Governor',pbase?sourceValue(f,pbase+'scaling_governor'):'Not reported'],['Driver',pbase?sourceValue(f,pbase+'scaling_driver'):'Not reported']])+
@@ -320,7 +320,7 @@
       graphics:g&&g.valid?{backend:g.backend,telemetry_verified:g.verified,telemetry:g.telemetry,parsed:g.parsed,layers:g.layers}:null};
     return JSON.stringify(doc, (k,v)=>k==='text'&&typeof v==='string'&&v.length>4000?v.slice(0,4000):v, 2);
   }
-  if(!w)return {ticks,usage,memory,cpuinfo,hardwareValid,graphicsFacts,esc,numeric,ints,bytes,mhz,mhzFromKhz,kbBytes,pagesBytes,policyOf,exporter,cpuView,gpuView,graphicsView,copyReport,platformFacts,catalogEntry};
+  if(!w)return {ticks,usage,memory,cpuinfo,hardwareValid,graphicsFacts,esc,numeric,ints,bytes,mhz,mhzFromKhz,kbBytes,pagesBytes,policyOf,exporter,cpuView:view=>cpuView(view),gpuView,graphicsView,copyReport,platformFacts,catalogEntry};
   const doc=w.document, el=id=>doc.getElementById(id);
   let timer=null,busy=false,closed=false,epoch=0,lastCpu=null,lastGfx=null;
   function tab(){const x=doc.querySelector('.tab.active');return x?x.dataset.tab:'device';}

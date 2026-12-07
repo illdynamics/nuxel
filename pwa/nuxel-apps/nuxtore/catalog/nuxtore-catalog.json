@@ -234,13 +234,13 @@
       "requires": [
         "sysfs:read"
       ],
-      "sha256": "5caf8ac1c3506ec1e06712afbbaf7856e241503284029392703916fd88667ad9",
+      "sha256": "d1b489017c96158d4ed0a810f0f644e4d574a6e3533762f65d5955763277c115",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "Cv86aULODGMH3INce6DMPKJv8zN/PCoyHWYc8ByyINkCnAlK7WIfJC2PFMH9VA2WuUXfvEfxr6vjC3BXmHtaAQ=="
+        "value": "todLMdwGYpppW77pvX96AVPFHgDyl0Vu8bpwPRWVr/sT19aX027YnZym71dJhPAxUdAxWSKHwBxhiWmYi91VDQ=="
       },
-      "size_bytes": 174157,
+      "size_bytes": 174991,
       "source": {
         "provenance": "Nuxel repository, beta finalization A33",
         "type": "local-bundle",
