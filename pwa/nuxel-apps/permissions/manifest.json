@@ -20,7 +20,7 @@
   ],
   "nuxel": {
     "bridge_version": "1",
-    "pwa_version": "0.9.41-beta",
+    "pwa_version": "0.9.42-beta",
     "capabilities": [
       "system:inspect"
     ],

@@ -1,35 +1,50 @@
-# NUXEL PERF18U — status (agent session 1)
+# NUXEL PERF18V — status (final-boss v0.9.42-beta)
 
-## DONE
-- Reconcile: offline branch == parent cs/perf18o + 1 watchdog/Home commit (clean).
-- Deployed offline fixes to LIVE device via canonical nuxel-deploy-live.py:
-  - display_lockd.py (native 5s display-off lock watchdog) -> /usr/lib/nuxel/nuxel-bridge/
-  - api.py, pwa js app.js/apps.js/launcher.js/sw.js
-  - restarted nuxel-http-bridge; VERIFIED `nuxel-display-lockd` thread running.
-  - rollback: /var/lib/nuxel/live-deploy/rollback-20261206T224331Z
-- Fixed packaging allowlist (display_lockd.py was missing from package-live.py).
-- Reconciled gpu-manifest.json nuxel-decon.c SHA256 (perf18t 41cc6c06 DECON fix).
-- 29/29 perf18d + 4/4 JS regressions pass.
-- GPU binaries deployed == repo SHA256SUMS (libgallium 98b7bb62 coherency generation,
-  phoc ebf06fa7 with wlr_nuxel_decon_authorize). No competing fb writer (phoc only).
+## DONE (this session)
+- Reconcile: local HEAD 414caa26 == origin/cs/perf18v-butter-smooth-final; device
+  reachable (root@10.11.12.99, boot 9ad7586b), device /nuxel tree was stale (03:51
+  == ab494b78) => synced changed source files.
+- Rebuilt Phoc INCREMENTALLY with the FINAL six-patch evidence header
+  (nuxel-surface-evidence.h with dmabuf_draws/dmabuf_completed). New phoc
+  8981b3e3 (BuildID 5437184f) deployed to /usr/sbin/phoc (== /usr/bin/phoc via
+  usr-merge). Rollback: rollback-20261207T033719Z-phoc6patch.
+- Live surface evidence (generation-bound to boot 9ad7586b + phoc PID): production
+  Home surface (nuxel-pwa-host) records 300+ DMA-BUF commits, ZERO SHM/unknown,
+  correlated imported DMA-BUF -> draw -> output presentation; dmabuf_draws and
+  dmabuf_completed now counted separately from generic draws/completions.
+- Fixed stale `nuxel-gpu-status` (deployed binary predated the a0ebfd96 regex fix):
+  now reports protocol=3 / 69 formats / linear_only=True and NEW surface-evidence
+  reader => runtime graphics Level 4 (was capped at 3).
+- Rebuilt production `nuxel-pwa-host` natively (414caa26 source, canonical flags);
+  new hash cf74bc36. Removed temporary session edit (NUXEL_GTK3_GL_PAINT=1 +
+  trace redirect). Host now launches with NUXEL_GRAPHICS_PROFILE_ACTIVE=
+  fully-accelerated and permanent early GL (no temporary env needed).
+- Promoted graphics profile: default=fully-accelerated; gpu-rendered-dmabuf-
+  presented + fully-accelerated measured+available (correct webkitgtk/gtk3 values).
+  nuxel-gpu-image-verify.sh SHM-only rules replaced with fail-closed measured+available
+  qualification contract.
+- Staged new 6-patch phoc into release/s10plus/gpu/phoc and regenerated
+  gpu-manifest.json + SHA256SUMS.
+- Version bump v0.9.42-beta across 29 canonical locations (VERSION, APKBUILDs,
+  manifests, package.json, bridge-version.json, JS, services, shell, README,
+  CHANGELOG, status.md).
+- Regressions: 107 mission-listed tests pass (perf18d, ci pip DNS, graphics
+  profile/status/linear-dmabuf/60000, gpu_manifest) + 4/4 JS tests pass individually.
 
-## IN PROGRESS
-- Native WebKitGTK build: ninja -j2 at /work/perf18s/webkit-source/build-gtk3,
-  detached under init (pid ~93521), ~189/1264 this session, thermal ~78C, healthy.
+## IN PROGRESS / REMAINING
+- ACTION 05: verify nuxel-live-install dbus-reload + service health-window behavior
+  tests (source change present; behavior test pending).
+- ACTION 11/18: WebKit/JSC LFS hydration clean-clone verification + full release
+  image build/verify.
+- ACTION 20: commit/push, finalize PR #104, merge main, monitor release workflow.
+- Owner-gated physical: Stremio Parks&Rec 1080p playback (auth), 100 lock/wake
+  transitions (pattern/PIN auth), 1h endurance, warm/cold boots.
 
-## DIAGNOSED (not yet fixed)
-- WebKit transport still `gpu-rendered-shm-presented` (DMA-BUF candidate, not active).
-  linux-dmabuf protocol None because wlr_renderer_get_drm_fd()==-1 (surfaceless kbase).
-  Fix = rebuild wlroots with full 5-patch stack (incl. fd-hoist + native-producer),
-  gated on finishing WebKit build (avoid CPU/mem contention).
-- Stremio exits: Flatpak GNOME runtime opens /dev/dri/card0 + renderD128 (VGEM) ->
-  Permission denied (0600 root-only) + no libcuda; shell starts but webkitgtk-6.0
-  webview crashes ("TypeError undefined is not a function"). Root cause: Flatpak
-  sandbox lacks Mali kbase EGL vendor + /dev/dri is VGEM (must not impersonate GPU).
-
-## NEXT
-1. Let WebKit build finish (critical path, several hours).
-2. Rebuild+deploy wlroots (fd-hoist) to enable linux-dmabuf DMA-BUF transport.
-3. Route Stremio to kbase/panfrost EGL (not /dev/dri VGEM).
-4. Endurance, 100-cycle matrix, reboot persistence, Stremio owner playback.
-5. Release v0.9.40-beta finalization.
+## HONEST LIMITATIONS
+- Stremio Flatpak (GTK4/WebKitGTK 6.0 + libmpv) is a separate ABI/runtime namespace;
+  not yet qualified end-to-end here.
+- Exynos MFC hardware decode remains firmware-guarded (BLOCKED_GUARDED); no claim of
+  hardware decode.
+- cpu_readbacks/buffer_releases go unmeasured (null), not falsely zero.
+- The unrelated pwnage52000 status-bar cellular state-machine tests fail (feature not
+  implemented in this branch); out of scope for the graphics mission.

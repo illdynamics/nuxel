@@ -49,6 +49,14 @@
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-server.c-kbase-dmabuf.diff",
           "sha256": "341e7e1e9aa259b865c35834dbe3ed1ba4e62f5952dca319577a5fe4ba6d2cac"
+        },
+        {
+          "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-surface-evidence.diff",
+          "sha256": "2376f953153ffb836df1da73d7cdad1bef51bc1078a7096ac3443013d018a1a7"
+        },
+        {
+          "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/nuxel-surface-evidence.h",
+          "sha256": "34a30d4002058ca0e0ba0b376ed7fec4c51cc30767d3e2bc36e942b1967e3733"
         }
       ],
       "version": "0.54.0"
@@ -145,12 +153,12 @@
     },
     {
       "arch": "aarch64",
-      "build_id": "c4766460fa2f9848d809a1eb07870307cda7cff4",
+      "build_id": "5437184fd01dbb4893bc5c40d136cdb642e0be26",
       "install": "/usr/sbin/phoc",
       "kind": "elf-executable",
       "mode": "0755",
       "required": true,
-      "sha256": "8bf64781ecfd8f8925e062ca0c19dcc0a9f8b5e4de9ab5cc7b68ca91b6507ea6",
+      "sha256": "8981b3e3326e2ea905c4ed9613fca443c3f741ffdc3a8253cc77a43f315b1121",
       "source": "phoc"
     },
     {
@@ -228,7 +236,7 @@
       "kind": "json-policy",
       "mode": "0644",
       "required": true,
-      "sha256": "c075a26dd396b28410a751e55965f4735fbbd2a943d0869df46b3ba8866e4d50",
+      "sha256": "65509f2d713057455d7c779818717f8c53cfeea1098624a447187e0b1c239ca2",
       "source": "graphics-profile.json"
     },
     {
@@ -252,7 +260,7 @@
       "kind": "diagnostic-helper",
       "mode": "0755",
       "required": true,
-      "sha256": "3c1760cd365e2ec12fac1167c4ccd80707afff4c49e71ef9959ee7b252062ae2",
+      "sha256": "f5e136822902d65f6296ef528ac9331acee60eebcdb893d4a7a93d6fc260322b",
       "source": "nuxel-gpu-status"
     },
     {
@@ -281,13 +289,10 @@
     "source": "tools/s10plus/a67/nuxel-kbase-egl-probe.c"
   },
   "profile": {
-    "default_profile": "gpu-rendered-shm-presented",
+    "default_profile": "fully-accelerated",
     "fallback": "software-safe",
     "path": "/etc/nuxel/graphics/graphics-profile.json",
-    "unavailable": [
-      "gpu-rendered-dmabuf-presented",
-      "fully-accelerated"
-    ]
+    "unavailable": []
   },
   "schema": "nuxel.gpu-manifest/1",
   "symlinks": [

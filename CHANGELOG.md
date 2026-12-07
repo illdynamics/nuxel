@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-12-07 — v0.9.42-beta: PERF18V fully-accelerated native DMA-BUF
+
+- **Six-patch Phoc evidence**: rebuilt Phoc with the final `nuxel-surface-evidence.h`
+  (distinguishes DMA-BUF draws/completions from generic ones). Live evidence on the
+  production Home surface: 300+ DMA-BUF commits, zero SHM/unknown commits, zero
+  import failures, correlated imported DMA-BUF -> draw -> output presentation.
+- **Permanent early-GL painting**: `nuxel-pwa-host` rebuilt natively; qualified
+  DMA-BUF/fully-accelerated profiles auto-select GL painting before the first frame
+  (no temporary `NUXEL_GTK3_GL_PAINT=1` session edit). Software-safe recovery and the
+  explicit `NUXEL_GTK3_GL_PAINT=0` opt-out remain intact.
+- **Fully-accelerated profile promoted**: `gpu-rendered-dmabuf-presented` and
+  `fully-accelerated` are now measured+available; `nuxel-gpu-status` raises to
+  runtime graphics Level 4 only on generation-bound surface evidence. The
+  release-image verifier's historical SHM-only rules are replaced by a fail-closed,
+  measured+available qualification contract.
+- **Fixed stale diagnostic**: `nuxel-gpu-status` now reports `linux-dmabuf` protocol 3
+  with 69 LINEAR formats (was reporting a false `None` due to a stale deployed binary).
+- **WebKit/JSC release packaging**: the fresh rootfs image explicitly stages the six
+  manifest-pinned WebKit/JSC files and four SONAME links with hash/ELF-identity
+  validation (`install-webkit-release.py`).
+
+## 2026-12-07 — v0.9.41-beta: PERF18V native DMA-BUF, persistent ButterSmooth
 ## 2026-12-07 — v0.9.41-beta: PERF18V native DMA-BUF, persistent ButterSmooth
 
 - **Complete native WebKitGTK/JSC generation**: WebKitGTK 2.54.1 built

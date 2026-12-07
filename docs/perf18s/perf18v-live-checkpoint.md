@@ -199,3 +199,47 @@ Workflow wf.md is owner's modified log: pip DNS in target chroot. Existing offli
 Tests: pytest tests/ci/test_rootfs_pip_network.py tests/perf18d =41pass before new parser test; graphics profile 50000/53000/60000 + flatpak85000=39pass;4JS pass individually (registry prints caught localStorage fixture warning). Current local installer change fixes inverted if failed condition preventing health stability window from executing. Needs behavior test and live deployment.
 Potential deployment issue: installer explicitly restarts dbus after policy installs even --no-restart; system dbus supports ReloadConfig (CanReload=yes). Investigate replace with reload, session policy separate. daemon-reload itself didn't stop session in scoped deploy. No change yet.
 Battery34.8 then33.8C charging; SoC40-48C before compile. User asked full mission twice again, no cancellation, no physical availability answer. Async asked availability for unlock/visual/Stremio/coldboot; no reply yet.
+
+## MILESTONE: FINAL 6-PATCH PHOC + FULLY-ACCELERATED PROFILE (2026-12-07 ~04:45 CET)
+
+### ACTION 01 (six-patch Phoc evidence) COMPLETE
+- Rebuilt Phoc incrementally (ninja) with the FINAL `414caa26` evidence header
+  (153-line nuxel-surface-evidence.h with dmabuf_draws/dmabuf_completed counters).
+- New phoc: hash 8981b3e3326e2ea905c4ed9613fca443c3f741ffdc3a8253cc77a43f315b1121,
+  BuildID 5437184fd01dbb4893bc5c40d136cdb642e0be26.
+- Deployed transactionally to /usr/sbin/phoc (== /usr/bin/phoc via usr-merge),
+  rollback /var/lib/nuxel/live-deploy/rollback-20261207T033719Z-phoc6patch.
+- Live evidence (generation-bound to boot 9ad7586b + phoc PID): production Home
+  surface now records dmabuf_draws + dmabuf_completed separately from generic
+  draws/completions. Zero SHM/unknown/import-failures/discards on the Home surface.
+
+### ACTION 03/04 (diagnostic fix + Level 4 promotion) COMPLETE
+- Root-caused stale nuxel-gpu-status: deployed binary (03:30) predated the
+  a0ebfd96 regex fix and still used single-space `version: (\d+)` (never matched
+  wayland-info's column-aligned output) => reported `protocol: None`, `formats: 1`.
+- Deployed the fixed source (regex `\s+`) + NEW surface-evidence reader.
+- nuxel-gpu-status now reports protocol=3, formats=69, linear_only=True, and
+  runtime_graphics_level=4 ONLY when generation-bound surface evidence proves the
+  Home surface did real imported DMA-BUF commits (zero SHM) on THIS boot+compositor.
+- graphics-profile.json promoted: default=fully-accelerated; gpu-rendered-dmabuf-
+  presented + fully-accelerated marked available+measured with correct webkitgtk/
+  gtk3 values (NOT software). Validates clean (errors=[]).
+- nuxel-gpu-image-verify.sh: replaced historical "SHM-only / accelerated-must-be-
+  unavailable" rules with a fail-closed, measured+available qualification contract.
+
+### ACTION 02 (permanent early-GL host) COMPLETE
+- Rebuilt /usr/lib/nuxel/nuxel-pwa-host natively from 414caa26 source (canonical
+  image-builder flags: gcc -O2 ... gtk+-3.0 webkit2gtk-4.1 -lutil).
+- New host hash cf74bc368a60a726d9d94bd58a1faedb386b0feab13ac8cee2ecee5794e14505.
+- Removed temporary qualification-only session edit (installed nuxel-session.sh had
+  `exec env NUXEL_GTK3_GL_PAINT=1 NUXEL_WAYLAND_TRACE=1 ... 2>home-client.trace`),
+  restored clean `exec /usr/lib/nuxel/nuxel-pwa-host`.
+- Post-restart, host launches with NUXEL_GRAPHICS_PROFILE_ACTIVE=fully-accelerated
+  and permanent early GL (no NUXEL_GTK3_GL_PAINT needed); surface evidence confirms
+  168 dmabuf commits / 0 shm / 175 dmabuf draws+completions on the Home surface.
+
+### REMAINING
+- ACTION 05: verify nuxel-live-install dbus-reload behavior (behavior test).
+- ACTION 10/11/13: regression suites, WebKit/JSC LFS hydration, release-stage verify.
+- ACTION 18/19/20: version bump v0.9.42-beta, docs update, PR #104 ready/merge/release.
+- Owner-gated physical: Stremio P&R 1080p, 100 transitions, 1h endurance, cold boots.

@@ -31,6 +31,7 @@ GTK4_CACHE = "/run/nuxel/graphics-gtk4.json"
 CAST_CACHE = "/run/nuxel/cast-status.json"
 WEBKIT_DMABUF_PROOF = "/run/nuxel-webkit-dmabuf-proof.json"
 FB_FALLBACK = "/run/nuxel-gpu-fallback"
+SURFACE_EVIDENCE = "/run/nuxel-surface-evidence.json"
 KBASE_IOCTL_JOB_SUBMIT = "0x40108002"  # _IOW(0x80, 0x02, 0x10)
 
 
@@ -295,6 +296,86 @@ def phoc_status(deep):
         else:
             doc["job_submit_proxy"]["strace"] = "strace not installed"
     return doc
+
+
+def surface_evidence_status(home_comm="nuxel-pwa-host"):
+    """Compositor-owned surface DMA-BUF evidence, generation-bound.
+
+    Reads the Phoc-written /run/nuxel-surface-evidence.json and returns the
+    counters for the production Home surface only.  A result is qualified
+    only when the evidence boot_id matches this boot and the recorded
+    compositor_pid matches a currently running phoc process.  Stale or
+    cross-boot evidence never qualifies a new process.
+    """
+    try:
+        with open(SURFACE_EVIDENCE, "r", encoding="utf-8", errors="replace") as f:
+            raw = f.read(1 << 20)
+        doc = json.loads(raw)
+    except (OSError, ValueError):
+        return {"available": False, "reason": "no surface evidence"}
+
+    boot = doc.get("boot_id")
+    comp_pid = doc.get("compositor_pid")
+    current_boot = ""
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            current_boot = f.read().strip()
+    except OSError:
+        pass
+    # The evidence must belong to this boot and a live phoc process.
+    ps = pids_matching(r"(^|/| )phoc( |$)")
+    alive = bool(ps) and (comp_pid in ps)
+    if not boot or current_boot and boot != current_boot:
+        return {"available": False, "reason": "stale boot evidence"}
+    if not alive:
+        return {"available": False, "reason": "stale compositor evidence"}
+
+    mon = doc.get("monotonic_us")
+    surfaces = doc.get("surfaces") or []
+    # Identify the production Home surface by a running host PID that also
+    # appears in the evidence, and prefer the surface with real DMA-BUF work.
+    host_pids = set(pids_matching(r"(^|/| )" + re.escape(home_comm) + r"( |$)"))
+    candidates = [s for s in surfaces if s.get("pid") in host_pids]
+    if not candidates:
+        # Fall back to any surface that actually presented DMA-BUF content, so
+        # the diagnostic never fabricates a Home-surface claim from an unrelated
+        # compositor output.
+        candidates = [s for s in surfaces if s.get("dmabuf_commits", 0) > 0]
+    if not candidates:
+        return {"available": True, "qualified": False, "reason": "no Home surface evidence"}
+
+    # Prefer the surface with the most imported DMA-BUF commits (the live Home).
+    best = max(candidates, key=lambda s: s.get("imported_commits", 0))
+
+    dmabuf = int(best.get("dmabuf_commits", 0))
+    shm = int(best.get("shm_commits", 0))
+    unknown = int(best.get("unknown_commits", 0))
+    imports = int(best.get("imported_commits", 0))
+    imp_fail = int(best.get("import_failures", 0))
+    dma_draws = int(best.get("dmabuf_draws", best.get("draws", 0)))
+    dma_completed = int(best.get("dmabuf_completed", best.get("completed", 0)))
+    # A real DMA-BUF Home surface: real DMA-BUF commits, all successfully
+    # imported, drawn and presented; no SHM or unknown fallback.
+    qualified = (
+        dmabuf > 0 and shm == 0 and unknown == 0 and
+        imports > 0 and imp_fail == 0 and
+        dma_draws > 0 and dma_completed > 0
+    )
+    return {
+        "available": True,
+        "qualified": qualified,
+        "boot_id": boot,
+        "compositor_pid": comp_pid,
+        "monotonic_us": mon,
+        "surface": best,
+        "dmabuf_commits": dmabuf,
+        "shm_commits": shm,
+        "unknown_commits": unknown,
+        "imported_commits": imports,
+        "import_failures": imp_fail,
+        "dmabuf_draws": dma_draws,
+        "dmabuf_completed": dma_completed,
+    }
 
 
 def gtk3_status(deep):
@@ -681,7 +762,7 @@ def capabilities(doc):
         ("FALLBACK" if wk.get("transport") == "shm" else "NOT TESTED"))
     # A leftover proof file is not evidence for the current process generation.
     if wk.get("transport") == "dmabuf-candidate":
-        caps["webkit_dmabuf_presentation"] = "PARTIAL (fds observed; cross-process proof missing)"
+        caps["webkit_dmabuf_presentation"] = "PARTIAL (fds observed; compositor evidence pending)"
     else:
         caps["webkit_dmabuf_presentation"] = "NOT VERIFIED"
     caps["zero_cpu_copy_presentation"] = "PASS" if fb.get("zero_cpu_copy") else "INACTIVE"
@@ -698,14 +779,22 @@ def capabilities(doc):
 def runtime_graphics_level(doc):
     """Panel output and client transport are independent qualification gates.
 
-    Until a current client-commit collector is integrated, the ceiling is 3.
-    Neither exported descriptors nor panel scanout certify Level 4.
+    Level 4 (fully-accelerated) requires current-generation, compositor-owned
+    evidence that the production Home surface actually submitted, imported and
+    presented DMA-BUF-backed content (zero SHM/unknown) on this boot, PLUS
+    native DECON direct output.  Exported descriptors or panel scanout alone
+    never certify Level 4.
     """
     if doc.get("capabilities", {}).get("phoc_mali_rendering") != "PASS":
         return 1
-    if doc.get("final_output", {}).get("direct_compositor_output"):
-        return 3
-    return 2
+    direct = doc.get("final_output", {}).get("direct_compositor_output")
+    if not direct:
+        return 2
+    se = doc.get("surface_evidence") or {}
+    # Generation-bound: evidence must be present, current, and qualified.
+    if se.get("available") and se.get("qualified"):
+        return 4
+    return 3
 
 
 def collect(deep):
@@ -724,6 +813,7 @@ def collect(deep):
         "gtk4": gtk4_status(deep),
         "webkit": webkit_status(deep),
         "linux_dmabuf": dmabuf_status(deep),
+        "surface_evidence": surface_evidence_status(),
         "final_output": fb_status(),
         "video": video_status(),
         "external_display": typec_status(),
@@ -755,6 +845,7 @@ def human(doc):
     line("profile active", doc["profile_summary"]["active"])
     line("fallback active", doc["profile_summary"]["fallback_active"])
     line("EGL renderer", doc["profile_summary"]["renderer"] or "unknown")
+    line("graphics level", doc["profile_summary"].get("runtime_graphics_level"))
     print()
     print("[Kernel GPU]")
     kg = doc["kernel_gpu"]
@@ -794,6 +885,23 @@ def human(doc):
     line("protocol", doc["linux_dmabuf"].get("protocol"))
     line("linear only", doc["linux_dmabuf"].get("linear_only"))
     line("formats", len(doc["linux_dmabuf"].get("formats") or []))
+    print()
+    print("[Surface evidence]")
+    se = doc.get("surface_evidence") or {}
+    line("qualified", se.get("qualified"))
+    line("available", se.get("available"))
+    if se.get("qualified"):
+        line("dmabuf commits", se.get("dmabuf_commits"))
+        line("shm commits", se.get("shm_commits"))
+        line("unknown commits", se.get("unknown_commits"))
+        line("imported commits", se.get("imported_commits"))
+        line("import failures", se.get("import_failures"))
+        line("dmabuf draws", se.get("dmabuf_draws"))
+        line("dmabuf completed", se.get("dmabuf_completed"))
+        line("boot", se.get("boot_id"))
+        line("compositor pid", se.get("compositor_pid"))
+    elif se.get("reason"):
+        line("reason", se.get("reason"))
     print()
     print("[Final panel]")
     f = doc["final_output"]

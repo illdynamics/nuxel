@@ -16,9 +16,9 @@ def test_native_launch_uses_profile_helper_not_hardcoded_software():
     assert "LIBGL_ALWAYS_SOFTWARE=1" not in s
 
 
-def test_graphics_default_is_gpu_shm_with_software_fallback():
+def test_graphics_default_is_fully_accelerated_with_software_fallback():
     s = (ROOT / "configs/nuxel/graphics/graphics-profile.json").read_text()
-    assert '"default_profile": "gpu-rendered-shm-presented"' in s
+    assert '"default_profile": "fully-accelerated"' in s
     assert '"fallback": "software-safe"' in s
     # PERF18O: compositor-to-panel native-decon zero-copy scanout is now active
     # and measured; client DMA-BUF (allow_dma_path) is likewise enabled at the

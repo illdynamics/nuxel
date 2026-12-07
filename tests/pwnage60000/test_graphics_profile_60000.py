@@ -74,12 +74,12 @@ def shipped():
     return json.loads(SHIPPED.read_text())
 
 
-def test_shipped_default_is_gpu_shm_with_software_fallback(tmp_path):
+def test_shipped_default_is_fully_accelerated_with_software_fallback(tmp_path):
     p = run(None, tmp_path, "webkit", fake_gpu(tmp_path))
     assert p.returncode == 0, p.stderr
     env = parse(p.stdout)
-    assert env["NUXEL_GRAPHICS_PROFILE_REQUESTED"] == "gpu-rendered-shm-presented"
-    assert env["NUXEL_GRAPHICS_PROFILE_ACTIVE"] == "gpu-rendered-shm-presented"
+    assert env["NUXEL_GRAPHICS_PROFILE_REQUESTED"] == "fully-accelerated"
+    assert env["NUXEL_GRAPHICS_PROFILE_ACTIVE"] == "fully-accelerated"
     assert "NUXEL_GRAPHICS_FALLBACK_REASON" not in env
     assert "WEBKIT_FORCE_COMPOSITING_MODE" not in env
     assert "WEBKIT_DISABLE_COMPOSITING_MODE" not in env
@@ -120,9 +120,9 @@ def test_probe_accepts_panfrost_and_caches(tmp_path):
     probe = write_probe(tmp_path, "echo x >> %s\necho GL_RENDERER=Mali-G76\\ MC12\\ \\(Panfrost\\)\nexit 0" % shlex.quote(str(counter)))
     extra = fake_gpu(tmp_path, probe=probe)
     first = parse(run(None, tmp_path, "webkit", extra).stdout)
-    assert first["NUXEL_GRAPHICS_PROFILE_ACTIVE"] == "gpu-rendered-shm-presented"
+    assert first["NUXEL_GRAPHICS_PROFILE_ACTIVE"] == "fully-accelerated"
     second = parse(run(None, tmp_path, "webkit", extra).stdout)
-    assert second["NUXEL_GRAPHICS_PROFILE_ACTIVE"] == "gpu-rendered-shm-presented"
+    assert second["NUXEL_GRAPHICS_PROFILE_ACTIVE"] == "fully-accelerated"
     assert counter.read_text().count("x") == 1, "second launch must use the per-boot cache"
 
 
@@ -168,7 +168,7 @@ def test_cache_invalidated_when_policy_changes(tmp_path):
     assert counter.read_text().count("x") == 1
     time.sleep(0.02)
     doc = shipped()
-    doc["profiles"]["gpu-rendered-shm-presented"]["note"] += " (touch)"
+    doc["profiles"]["fully-accelerated"]["note"] += " (touch)"
     run(doc, tmp_path, "webkit", extra)
     assert counter.read_text().count("x") == 2, "policy change must invalidate the probe cache"
 
@@ -184,13 +184,13 @@ def test_gtk3_and_gtk4_do_not_leak_webkit_vars(tmp_path):
 
 def test_invalid_modes_and_injections_are_quoted(tmp_path):
     doc = shipped()
-    doc["profiles"]["gpu-rendered-shm-presented"]["note"] = "$(touch /tmp/pwned)\n; rm -rf /"
+    doc["profiles"]["fully-accelerated"]["note"] = "$(touch /tmp/pwned)\n; rm -rf /"
     env = parse(run(doc, tmp_path, "webkit", fake_gpu(tmp_path)).stdout)
-    assert env["NUXEL_GRAPHICS_PROFILE_ACTIVE"] == "gpu-rendered-shm-presented"
+    assert env["NUXEL_GRAPHICS_PROFILE_ACTIVE"] == "fully-accelerated"
     # The note is not emitted at all; even a fallback reason must survive one
     # shlex round trip as a single literal value.
-    doc["profiles"]["gpu-rendered-shm-presented"]["available"] = False
-    doc["profiles"]["gpu-rendered-shm-presented"]["reason"] = "$(touch /tmp/pwned)\n; rm -rf /"
+    doc["profiles"]["fully-accelerated"]["available"] = False
+    doc["profiles"]["fully-accelerated"]["reason"] = "$(touch /tmp/pwned)\n; rm -rf /"
     env = parse(run(doc, tmp_path, "webkit", fake_gpu(tmp_path)).stdout)
     assert env["NUXEL_GRAPHICS_PROFILE_ACTIVE"] == "software-safe"
     assert "$(touch /tmp/pwned)" in env["NUXEL_GRAPHICS_FALLBACK_REASON"]
@@ -210,10 +210,12 @@ def test_validate_rejects_unknown_profile_and_bad_override(tmp_path):
     assert any("not defined" in e for e in out["errors"])
 
 
-def test_validate_rejects_missing_fallback_and_fake_full_acceleration(tmp_path):
+def test_validate_rejects_missing_fallback_and_unmeasured_acceleration(tmp_path):
     doc = shipped()
     doc["webkitgtk"]["fallback"] = "does-not-exist"
-    doc["profiles"]["fully-accelerated"]["available"] = True
+    # An accelerated profile must never be advertised available without being
+    # measured (generation-bound qualification contract).
+    doc["profiles"]["fully-accelerated"]["measured"] = False
     cfg = tmp_path / "profile.json"
     cfg.write_text(json.dumps(doc))
     p = subprocess.run([sys.executable, str(TOOL), "validate"], capture_output=True,
@@ -230,13 +232,16 @@ def test_status_reports_requested_active_and_gpu_separately(tmp_path):
     p = subprocess.run([sys.executable, str(TOOL), "status", "--no-probe"],
                        capture_output=True, text=True, env=env)
     out = json.loads(p.stdout)
-    assert out["default_profile"] == "gpu-rendered-shm-presented"
-    assert out["active"]["webkit"]["profile_requested"] == "gpu-rendered-shm-presented"
-    assert out["active"]["webkit"]["profile_active"] == "gpu-rendered-shm-presented"
+    assert out["default_profile"] == "fully-accelerated"
+    assert out["active"]["webkit"]["profile_requested"] == "fully-accelerated"
+    assert out["active"]["webkit"]["profile_active"] == "fully-accelerated"
     assert out["active"]["webkit"]["fallback_active"] is False
     assert out["gpu"]["ready"] is True
-    assert out["profiles"]["gpu-rendered-dmabuf-presented"]["available"] is False
-    assert out["profiles"]["fully-accelerated"]["available"] is False
+    assert out["profiles"]["gpu-rendered-dmabuf-presented"]["available"] is True
+    assert out["profiles"]["fully-accelerated"]["available"] is True
+    # Fully-accelerated is measured+available in the qualified generation, so it
+    # must no longer be a fake/unmeasured claim.
+    assert out["profiles"]["fully-accelerated"]["measured"] is True
 
 def test_gtk4_failed_probe_cannot_reenable_gl(tmp_path):
     extra = fake_gpu(tmp_path)

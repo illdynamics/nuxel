@@ -2,22 +2,20 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.41-beta — PERF18O zero-copy ultrasmooth, persistent.** The compositor
-now presents through the built-in `native-decon` wlroots backend: Phoc owns
-the physical AMOLED directly and completes frames with a zero-copy
-compositor-to-panel swapchain (0 failed commits, 0 fence timeouts). The boot
-bootstrap is now restore-only so a cold boot can never silently downgrade a
-qualified graphics generation, and the EGL guardian fails closed on a missing
-or invalid manifest hash. `nuxel-gpu-status` truthfully reports `native-decon`
-zero-copy scanout, and Stremio's Flatpak is promoted off llvmpipe to the host
-kbase panfrost build (Mali-G76) through a staged GPU EGL set.
+**v0.9.42-beta — PERF18V fully-accelerated native DMA-BUF, persistent
+ButterSmooth.** The production Home surface (nuxel-pwa-host, GTK3/WebKitGTK 4.1)
+now submits real DMA-BUF buffers that the six-patch Phoc compositor imports,
+textures and presents through native DECON with zero SHM/unknown commits and
+zero import failures. Compositor-owned surface evidence (bound to boot id and
+compositor PID) distinguishes DMA-BUF draws/completions from generic ones and
+raises `nuxel-gpu-status` to runtime graphics Level 4. The early-GL painting is
+permanent for qualified DMA-BUF profiles, and `fully-accelerated` is the
+qualified production profile with software-safe fallback preserved.
 See [`zc-report.md`](zc-report.md) and
-[`docs/performance/18d-zerocopy-break-the-wall/`](docs/performance/18d-zerocopy-break-the-wall/).
+[`docs/perf18s/perf18v-live-checkpoint.md`](docs/perf18s/perf18v-live-checkpoint.md).
 
 **v0.9.38-beta (historical)** — repaired the glvnd symlink drift with a
-fail-closed runtime guardian and reconciled `target_fps`. Superseded by
-v0.9.41-beta, which enables the native-decon zero-copy path that was previously
-blocked on `dev/dri`. See
+fail-closed runtime guardian and reconciled `target_fps`. Superseded by v0.9.42-beta. See
 [`docs/releases/v0.9.38-beta.md`](docs/releases/v0.9.38-beta.md).
 
 **v0.9.26-beta** — reconciles the `release/s10plus/gpu` SHA-256 checksums and
