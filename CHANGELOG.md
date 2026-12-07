@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-12-07 — DevMgmt 1.1.0 hardware inspector + 250 % media fix
+
+- **DevMgmt 1.1.0 (org.nuxel.DevMgmt)**: CPU-Z/GPU-Z-style CPU & RAM and
+  GPU & VRAM tabs plus a live graphics-chain dashboard (application → toolkit →
+  Wayland/Phoc → renderer → kbase driver → linux-dmabuf/GBM → native DECON →
+  panel), built on fixed read-only kernel/vendor interfaces verified on the
+  handset (cpufreq policies, `mali0` sysfs, ION heaps, DMA-BUF bufinfo,
+  `/run/nuxel-zc-present.json`). Only verified, awake, authorised telemetry is
+  shown as zero-copy success; stale/screen-off data renders as unverified.
+  Copy/export report is redacted. Live: `nuxel-media-volume` audio authority
+  unchanged.
+- **250 % media volume restored on the physical keys**: the deployed button
+  manager was a 2026-12-04 A45 build that stepped the PipeWire sink with
+  `wpctl` and clamped to `volume_cap_percent` (100 %). `tools/s10plus/a45/
+  nuxel-button-manager.c` now steps `/usr/bin/nuxel-media-volume`
+  (0–250 %, consent prompt, 250 % OSD) and its fallback never drags an
+  authorised level back below 100 %. Verified live: V↑ 120 % → 250 %,
+  V↓ 250 % → 205 % (sink follows).
+- **Jack pause/resume**: the shipped `nuxel-amp` RPM was 0.3.0 and predated
+  `jackwatch.py`; nuxel-amp 0.9.10 now packages the extcon poll, pauses on
+  3.5 mm removal, resumes on re-insertion and re-asserts the stored sink level.
+- NuxTore DevMgmt 1.1.0 bundle re-staged (21 files) and verified; bridge
+  `system:inspect` grant for DevMgmt corrected via `nuxel-permd`.
+- Outstanding items tracked in `missing.md` (Stremio black screen, etc.).
+
 ## 2026-12-06 — v0.9.40-beta: PERF18O zero-copy ultrasmooth, persistent
 
 - **Persistent accelerated desktop**: the `native-decon` wlroots backend now

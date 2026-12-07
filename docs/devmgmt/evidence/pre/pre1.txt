@@ -1,0 +1,105 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+=== uname
+Linux WIN-CLIENT 4.14.253-g73727632c863-dirty #6 SMP PREEMPT Sat Dec 5 17:06:22 CET 2026 aarch64 GNU/Linux
+=== version
+=== git
+=== systemctl
+running
+=== boot
+Startup finished in 4.585s (kernel) + 21.735s (userspace) = 26.321s 
+multi-user.target reached after 21.735s in userspace.
+=== cpu
+processor	: 0
+BogoMIPS	: 52.00
+Features	: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm dcpop asimddp
+CPU implementer	: 0x41
+CPU architecture: 8
+CPU variant	: 0x1
+CPU part	: 0xd05
+CPU revision	: 0
+
+processor	: 1
+BogoMIPS	: 52.00
+Features	: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm dcpop asimddp
+CPU implementer	: 0x41
+CPU architecture: 8
+CPU variant	: 0x1
+CPU part	: 0xd05
+CPU revision	: 0
+
+processor	: 2
+BogoMIPS	: 52.00
+Features	: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm dcpop asimddp
+CPU implementer	: 0x41
+CPU architecture: 8
+CPU variant	: 0x1
+CPU part	: 0xd05
+=== mem
+MemTotal:        7597444 kB
+MemFree:         4098160 kB
+MemAvailable:    5594608 kB
+Buffers:           86524 kB
+Cached:          1388048 kB
+SwapCached:            0 kB
+Active:          1489364 kB
+Inactive:         948008 kB
+Active(anon):     955696 kB
+Inactive(anon):   236252 kB
+Active(file):     533668 kB
+Inactive(file):   711756 kB
+Unevictable:        1084 kB
+Mlocked:             184 kB
+RbinTotal:        450560 kB
+RbinAlloced:           0 kB
+RbinPool:              0 kB
+RbinFree:         235412 kB
+RbinCached:       215052 kB
+SwapTotal:             0 kB
+SwapFree:              0 kB
+Dirty:               696 kB
+Writeback:            20 kB
+AnonPages:        941628 kB
+Mapped:           513024 kB
+Shmem:             13084 kB
+Slab:             364168 kB
+SReclaimable:      96540 kB
+SUnreclaim:       267628 kB
+KernelStack:       10176 kB
+=== zram/swaps
+Filename				Type		Size	Used	Priority
+/sys/block/zram0/mm_stat:        0        0        0        0        0        0        0
+=== gpu
+17000010.devfreq_mif
+17000020.devfreq_int
+17000030.devfreq_intcam
+17000040.devfreq_disp
+17000050.devfreq_cam
+17000060.devfreq_aud
+17000070.devfreq_iva
+17000080.devfreq_score
+17000090.devfreq_mfc
+170000a0.devfreq_npu
+/sys/class/devfreq/17000010.devfreq_mif name=17000010.devfreq_mif cur=676000 gov=interactive load=
+/sys/class/devfreq/17000020.devfreq_int name=17000020.devfreq_int cur=200000 gov=interactive load=
+/sys/class/devfreq/17000030.devfreq_intcam name=17000030.devfreq_intcam cur=630000 gov=interactive load=
+/sys/class/devfreq/17000040.devfreq_disp name=17000040.devfreq_disp cur=134000 gov=interactive load=
+/sys/class/devfreq/17000050.devfreq_cam name=17000050.devfreq_cam cur=650000 gov=interactive load=
+/sys/class/devfreq/17000060.devfreq_aud name=17000060.devfreq_aud cur=590000 gov=interactive load=
+/sys/class/devfreq/17000070.devfreq_iva name=17000070.devfreq_iva cur=56000 gov=interactive load=
+/sys/class/devfreq/17000080.devfreq_score name=17000080.devfreq_score cur=25000 gov=interactive load=
+/sys/class/devfreq/17000090.devfreq_mfc name=17000090.devfreq_mfc cur=134000 gov=interactive load=
+/sys/class/devfreq/170000a0.devfreq_npu name=170000a0.devfreq_npu cur=167000 gov=interactive load=
+dev
+device
+power
+subsystem
+uevent
+Mali-G76 12 cores r0p0 0x7211

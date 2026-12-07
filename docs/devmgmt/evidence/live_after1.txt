@@ -1,0 +1,40 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+== version
+v0.9.42-beta
+== services failed
+== boot
+Startup finished in 4.585s (kernel) + 21.735s (userspace) = 26.321s 
+multi-user.target reached after 21.735s in userspace.
+== vol
+{"amp_control": "Right AMP PCM Gain", "amp_raw": null, "app_gain": 1.0, "boost": true, "class": "digital", "codec_amp_unity": 12, "consent_required": false, "effective_percent": 230, "extended_volume_
+== amp
+nuxel-amp-0.9.10-1.fc43.noarch
+== button-manager
+ef740f69ce3c0ae4ece3eaecc8871f36  /usr/lib/nuxel/nuxel-button-manager
+== bridge
+75758a9c376f1a7af5fbe887344b284a  /usr/lib/nuxel/nuxel-bridge/api.py
+active
+active
+active
+== net
+connected
+17: wlan0    inet 10.20.30.16/24 brd 10.20.30.255 scope global dynamic noprefixroute wlan0\       valid_lft 14145sec preferred_lft 14145sec
+== bt
+inactive
+== audio cards
+ 0 [beyondmadera   ]: beyond-madera - beyond-madera
+                      beyond-madera
+ 1 [aboxvdma       ]: abox_vdma - abox_vdma
+                      abox_vdma
+ 2 [aboxdump       ]: abox_dump - abox_dump
+                      abox_dump
+== zc
+{"pid":6189,"backend":"native-decon","monotonic_ms":3630003,"buffers_seen":2,"reuse":2786,"submitted":2788,"completed":2788,"display_owned":0,"fence_timeouts":0,"failed_commits":0,"lock_generation":1,"wake_generation":10,"acquire_fences":2781,"synchronous_producers":7,"fps_1s":0,"fps_5s":0,"ft_ms_p50_5s":0,"ft_ms_p95_5s":0,"ft_ms_p99_5s":0,"max_gap_ms":570466,"display_on":false,"secure_authorized":true,"wake_pending":true,"fatal":false}

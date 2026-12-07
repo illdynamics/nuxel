@@ -509,14 +509,13 @@ static void cue_volume_preview(int pct) {
   while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
 }
 
-/* ---- PipeWire volume: absolute 5 % steps (owner request) ----------------- *
- * The ALSA fallback below selected the first writable element on this card,
- * which happened to be "ABOX PCM ext Out Fade Start" (range 0..1).  Every
- * key press therefore jumped between 0 % and 100 %.  The live UI and every
- * app use the PipeWire default sink, so hardware keys drive the SAME node in
- * absolute 5 % steps: 0.20 -> 0.25 -> 0.30 ... and 0.20 -> 0.15 ... */
 #define PW_ENV "XDG_RUNTIME_DIR=/run/nuxel-wayland PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native"
+static int pwctl_volume_step(int dir);
+static void legacy_mixer_step(int dir);
 
+/* ---- PipeWire fallback: absolute 5 % steps --------------------------------
+ * Used only when the media-volume authority is not installed.  Readback is
+ * clamped for display; the level it writes follows the owner cap. */
 static int pwctl_volume_get(int *out_pct) {
   FILE *f = popen("env " PW_ENV " /usr/bin/wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null", "r");
   if (!f) return 0;
@@ -527,7 +526,7 @@ static int pwctl_volume_get(int *out_pct) {
   double v = 0.0;
   if (sscanf(line, "Volume: %lf", &v) != 1) return 0;
   if (v < 0.0) v = 0.0;
-  if (v > 1.0) v = 1.0;
+  if (v > 2.5) v = 2.5;
   *out_pct = (int)(v * 100.0 + 0.5);
   return 1;
 }
@@ -539,9 +538,10 @@ static int vol_step_path = -1;       /* 1 = PipeWire, 0 = ALSA, -1 = none */
 static int vol_step_before_pw = -1;
 static long vol_step_before_alsa = -1;
 
+/* Write an absolute sink level (fallback path and chord undo only). */
 static int pwctl_volume_set(int pct) {
   if (pct < 0) pct = 0;
-  if (pct > 100) pct = 100;
+  if (pct > 250) pct = 250;
   char cmd[320];
   snprintf(cmd, sizeof cmd,
            "env " PW_ENV " /usr/bin/wpctl set-volume @DEFAULT_AUDIO_SINK@ %.3f",
@@ -559,12 +559,12 @@ static int pwctl_volume_step(int dir) {
   }
   vol_step_path = 1;
   vol_step_before_pw = before;
-  /* Absolute 5% steps with the SAME safety ceiling the Settings bridge uses.
-   * The old relative `5%+` path ignored volume_cap_percent and let a key press
-   * move the sink from 25% to 30%, above the mandated output ceiling. */
+  /* Authorised owners may already be above 100 %; a key must never pull the
+   * sink back.  The step stays absolute 5 % and stops at the owner cap. */
   int next = before + (dir > 0 ? 5 : -5);
-  if (next > vol_cap_pct) next = vol_cap_pct;
   if (next < 0) next = 0;
+  if (dir > 0 && next > vol_cap_pct && before <= vol_cap_pct) next = vol_cap_pct;
+  if (next > 250) next = 250;
   char cmd[320];
   snprintf(cmd, sizeof cmd,
            "env " PW_ENV " /usr/bin/wpctl set-volume @DEFAULT_AUDIO_SINK@ %.3f",
@@ -573,19 +573,9 @@ static int pwctl_volume_step(int dir) {
   if (rc != 0) { audit("WPCTL_VOLUME_STEP_FAIL dir=%d rc=%d", dir, rc); return 0; }
   int pct = -1;
   if (pwctl_volume_get(&pct)) {
-    if (pct > vol_cap_pct && dir > 0) {
-      char capcmd[320];
-      snprintf(capcmd, sizeof capcmd,
-               "env " PW_ENV " /usr/bin/wpctl set-volume @DEFAULT_AUDIO_SINK@ %.3f",
-               vol_cap_pct / 100.0);
-      system(capcmd);
-      pwctl_volume_get(&pct);
-      audit("VOLUME_STEP_PIPEWIRE_CAPPED requested=%d cap=%d readback=%d",
-            next, vol_cap_pct, pct);
-    }
     char txt[64];
-    snprintf(txt, sizeof txt, "%d%%%s", pct, pct >= vol_cap_pct ? " (safety cap)" : "");
-    osd_publish("volume", txt, pct, 100);
+    snprintf(txt, sizeof txt, "%d%%", pct);
+    osd_publish("volume", txt, pct, 250);
     publish("VOLUME_SOURCE=pipewire step_percent=5 value=%d cap=%d", pct, vol_cap_pct);
     audit("VOLUME_STEP_PIPEWIRE dir=%d percent=%d cap=%d", dir, pct, vol_cap_pct);
     cue_volume_preview(pct);
@@ -595,13 +585,10 @@ static int pwctl_volume_step(int dir) {
   return 1;
 }
 
-static void volume_step(int dir) {
-  /* Latency rule (PWNAGE-81000): emit the assigned volume cue immediately on
-   * the key event, in parallel with the mixer update.  wpctl get/set/get can
-   * take 100-150 ms on this phone; waiting for it put the cue well outside the
-   * 100 ms target even though the cue itself is a 12-17 ms socket write. */
-  cue_volume_preview(100);
-  if (pwctl_volume_step(dir)) return;
+
+/* A32-style mixer step: the audible fallback when neither the media-volume
+ * authority nor the PipeWire sink is reachable.  It keeps the owner cap. */
+static void legacy_mixer_step(int dir) {
   if (mixer_open_dev() < 0 || !selem) { osd_volume(); return; }
   long step = nuxel_fsm_volume_step(vol_min, vol_max);   /* same formula as A32 */
   long ceiling = vol_cap_ceiling();
@@ -614,6 +601,132 @@ static void volume_step(int dir) {
   vol_cur = v;
   audit("VOLUME_STEP dir=%d value=%ld step=%ld ceiling=%ld capped=%d", dir, v, step, ceiling, mixer_capped);
   osd_volume();
+  int pct = (vol_max > vol_min) ? (int)(((vol_cur - vol_min) * 100) / (vol_max - vol_min)) : 0;
+  cue_volume_preview(pct);
+}
+
+/* ---- media volume: the single 0-250% authority (APP-AMP-MULTIMEDIA-07) --
+ * The ALSA fallback below selected the first writable element on this card,
+ * which happened to be "ABOX PCM ext Out Fade Start" (range 0..1).  Every
+ * key press therefore jumped between 0 % and 100 %.
+ *
+ * The live UI and every app use the default PipeWire sink, and the system
+ * defines ONE media-volume authority (services/nuxel-sound/nuxel-media-volume,
+ * 0-250 %, consent-gated, persisted).  The physical keys therefore step that
+ * authority exactly like the A33 manager does: `nuxel-media-volume up|down`
+ * writes the sink (and the codec below 100 %), publishes the OSD on a 250 %
+ * scale and raises the one-time boost prompt.  The keys never clamp the sink:
+ * a key must not fight the UI over a ceiling the owner has already authorised.
+ * The old absolute-5 %-with-100 %-cap `wpctl` path is retained only as the
+ * fallback when the authority is not installed, and its readback never
+ * forces a level below what the authority set. */
+#define MEDIA_VOLUME_BIN "/usr/bin/nuxel-media-volume"
+
+static int media_volume_run(char *out, size_t outn, const char *const *argv, int *status) {
+  int pfd[2];
+  *status = 127;
+  if (pipe(pfd) != 0) return 0;
+  pid_t pid = fork();
+  if (pid < 0) { close(pfd[0]); close(pfd[1]); return 0; }
+  if (pid == 0) {
+    close(pfd[0]);
+    if (pfd[1] != STDOUT_FILENO) { dup2(pfd[1], STDOUT_FILENO); close(pfd[1]); }
+    int devnull = open("/dev/null", O_WRONLY);
+    if (devnull >= 0) { dup2(devnull, STDERR_FILENO); close(devnull); }
+    /* Short retry budget: the key loop waits on us, and the owner asks for
+     * the physical keys to be immediate.  The boot/UI restore path is not
+     * affected (it runs outside this helper). */
+    setenv("NUXEL_MEDIA_VOLUME_FAST", "1", 1);
+    execv(MEDIA_VOLUME_BIN, (char *const *)argv);
+    _exit(127);
+  }
+  close(pfd[1]);
+  size_t used = 0;
+  char buf[512];
+  ssize_t n;
+  /* Bounded: the snapshot JSON is < 1 KiB; a broken helper must never stall
+   * the key loop. */
+  while ((n = read(pfd[0], buf, sizeof buf)) > 0) {
+    if (out && outn && used + (size_t)n < outn - 1) {
+      memcpy(out + used, buf, (size_t)n);
+      used += (size_t)n;
+    }
+  }
+  close(pfd[0]);
+  if (out && outn) out[used] = 0;
+  int st = 0;
+  while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+  *status = WIFEXITED(st) ? WEXITSTATUS(st) : 128;
+  return *status != 127;
+}
+
+/* Minimal field readers for the flat JSON the CLI prints. */
+static int media_volume_field(const char *json, const char *key, int dflt) {
+  if (!json || !key) return dflt;
+  char pat[64];
+  snprintf(pat, sizeof pat, "\"%s\"", key);
+  const char *p = strstr(json, pat);
+  if (!p) return dflt;
+  p = strchr(p + strlen(pat), ':');
+  if (!p) return dflt;
+  while (*++p == ' ') {}
+  if (!strncmp(p, "true", 4)) return 1;
+  if (!strncmp(p, "false", 5)) return 0;
+  return (int)strtol(p, NULL, 10);
+}
+
+
+static int media_volume_snapshot(char *out, size_t outn) {
+  const char *argv[] = { MEDIA_VOLUME_BIN, "get", NULL };
+  int st = 0;
+  if (!media_volume_run(out, outn, argv, &st)) return 0;
+  return st == 0 && out && strstr(out, "effective_percent");
+}
+
+/* The OSD shows the AUTHORITY's effective level on a 250 % scale. */
+static void osd_volume_media(void) {
+  char snap[1400];
+  if (!media_volume_snapshot(snap, sizeof snap)) return;
+  int eff = media_volume_field(snap, "effective_percent", -1);
+  int boost = media_volume_field(snap, "boost", 0);
+  if (eff < 0) return;
+  char txt[64];
+  snprintf(txt, sizeof txt, "%d%%%s", eff, boost ? "  BOOST" : "");
+  osd_publish("volume", txt, eff, 250);
+  cue_volume_preview(eff);
+}
+
+/* The authority may answer with state 3 ("boost consent pending").  This build
+ * has no consent card, so it shows the level that is still in force (the
+ * authority opened the prompt); it never shows a level that was not set. */
+static void volume_step(int dir) {
+  const char *argv[] = { MEDIA_VOLUME_BIN, dir > 0 ? "up" : "down", NULL };
+  char out[1400];
+  int st = 0;
+  if (!media_volume_run(out, sizeof out, argv, &st)) {
+    audit("MEDIA_VOLUME_MISSING %s (falling back to the legacy mixer step)", MEDIA_VOLUME_BIN);
+    publish("VOLUME_SERVICE_MISSING");
+    if (pwctl_volume_step(dir)) return;
+    legacy_mixer_step(dir);
+    return;
+  }
+  int pct = media_volume_field(out, "volume_percent", -1);
+  int eff = media_volume_field(out, "effective_percent", pct);
+  int boost = media_volume_field(out, "boost", 0);
+  int prompt = media_volume_field(out, "prompt_pending", 0);
+  audit("MEDIA_VOLUME_STEP dir=%d rc=%d requested=%d effective=%d boost=%d prompt=%d",
+        dir, st, pct, eff, boost, prompt);
+  publish("VOLUME pct=%d requested=%d boost=%d", eff, pct, boost);
+  if (st == 3 || prompt) {
+    audit("MEDIA_VOLUME_BOOST_CONSENT_PENDING (owner prompt open; level unchanged)");
+    osd_volume_media();
+    return;
+  }
+  if (eff < 0) { pwctl_volume_step(dir); return; }
+  char txt[64];
+  snprintf(txt, sizeof txt, "%d%%%s", eff, boost ? "  BOOST" : "");
+  osd_publish("volume", txt, eff, 250);
+  cue_volume_preview(eff);
 }
 
 static void volume_restore(void) {

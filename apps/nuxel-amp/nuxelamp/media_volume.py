@@ -237,6 +237,22 @@ class MediaVolumeState:
         except (OSError, subprocess.SubprocessError):
             return False
 
+    def refresh_sink(self):
+        """Re-assert the canonically stored level on the default sink.
+
+        Used after a jack re-insert: the 3.5 mm route change can leave the
+        PipeWire sink at another level (or the codec at its headphone gain), so
+        the resumed stream must follow the level the owner last selected.
+        Read-only with respect to the stored state; best-effort."""
+        if not os.path.exists(MEDIA_VOLUME_BIN):
+            return False
+        try:
+            proc = subprocess.run([MEDIA_VOLUME_BIN, "restore"],
+                                  capture_output=True, text=True, timeout=8)
+            return proc.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
     # ---- writes --------------------------------------------------------
     def set_requested(self, percent):
         v = normalize(percent)

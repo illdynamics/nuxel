@@ -19,13 +19,13 @@
       "license": "GPL-3.0-or-later (Nuxel project)",
       "name": "NuxTore",
       "requires": [],
-      "sha256": "c5fb6b3e405e206fe2c533da2cff8aafdf5be3f2532bb8d8d56966b5f735fcf1",
+      "sha256": "c9571d53927476463e70709bac7bed67a936b8711df1db6b4179e5bf263fa6e2",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "URM7ujem/xReNfOUIf4oPZYugnS+dPlbdasm2NyiGlH7doku5Iq9tEgVQUn6jhfOnGYeasCFNepLqsRVG6IcDw=="
+        "value": "1FScGm5y9el2sPH0sEra2cWLKRI8gUWiXjIkO/NNKyugM8WE4XSHdi/g+Qc8HQmhjn5W6fKs1D0QU66tLd+ZDg=="
       },
-      "size_bytes": 199520,
+      "size_bytes": 199521,
       "source": {
         "provenance": "built in this repository during beta finalization (A32 baseline); no external publisher, no network fetch",
         "type": "local-bundle",
@@ -162,13 +162,13 @@
       "license": "GPL-3.0-or-later (Nuxel project)",
       "name": "Vault",
       "requires": [],
-      "sha256": "e1c04e9efca16ecc0a97c1a9727f79399e16dc26afd0614909d357599f0c5550",
+      "sha256": "fb8775f0e9b6a8b576a8d6cf5ecf8fca7193d6311f5ea06a1f70100320a65889",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "3oo1q48L8wtLWnogzMqaaP1bYEpOfPcdBiDlCI/cDXByLnQsybTF1j5F3jqyirFq5fxb6y/QRBfLmjUQnKzBBQ=="
+        "value": "caIgMPq1h2JN6fO8CmEN58bFdnocDYksdgAPvj+2lVZ2G9Ed6zHGK7IpZTG9dZH5LwKjshjrWwaue2qkzZqNBw=="
       },
-      "size_bytes": 452861,
+      "size_bytes": 454638,
       "source": {
         "provenance": "Nuxel repository, PWNAGE-63000",
         "type": "local-bundle",
@@ -215,13 +215,13 @@
       "version": "1.0.0"
     },
     {
-      "bundle": "bundles/org.nuxel.DevMgmt-1.0.0.bundle.json",
+      "bundle": "bundles/org.nuxel.DevMgmt-1.1.0.bundle.json",
       "capabilities": [
         "system:inspect"
       ],
       "category": "tools",
-      "description": "Shows what /sys and /proc actually report (USB, DRM/panel, touch, block, thermal, kernel). Read-only by default; privileged actions are labelled as privileged and require the Root & Sudo surface.",
-      "file_count": 18,
+      "description": "Read-only CPU topology, clocks, caches, RAM, GPU memory and verified graphics presentation evidence. Reports unknown or unavailable data without fabricated hardware state.",
+      "file_count": 21,
       "id": "org.nuxel.DevMgmt",
       "install": {
         "app_id": "org.nuxel.DevMgmt",
@@ -234,21 +234,21 @@
       "requires": [
         "sysfs:read"
       ],
-      "sha256": "fba289c8c07957b82619b4fc61c471fee43f8a3baf8b44f33b29966733940876",
+      "sha256": "d1b489017c96158d4ed0a810f0f644e4d574a6e3533762f65d5955763277c115",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "QOrIhxJRBxdZcw5SG4Msh7RhK2+OIFy1agY8TtxD+icUs1zVZYEbN088eRTL4zj5LUH+OS9t9vrjRupJMoo+Cg=="
+        "value": "todLMdwGYpppW77pvX96AVPFHgDyl0Vu8bpwPRWVr/sT19aX027YnZym71dJhPAxUdAxWSKHwBxhiWmYi91VDQ=="
       },
-      "size_bytes": 135604,
+      "size_bytes": 174991,
       "source": {
         "provenance": "Nuxel repository, beta finalization A33",
         "type": "local-bundle",
         "uri": "pwa/nuxel-apps/devmgmt"
       },
       "state_hint": "available",
-      "summary": "Read-only device and peripheral inspection",
-      "version": "1.0.0"
+      "summary": "CPU, RAM, GPU and live graphics pipeline inspection",
+      "version": "1.1.0"
     },
     {
       "bundle": "bundles/org.nuxel.SnekByte-1.0.0.bundle.json",
@@ -319,11 +319,11 @@
           "/home/nuxel/doom"
         ]
       },
-      "sha256": "4d7673569d3e11a4721880d7cbe36a36053fc731a31254ccd406bb0ccfd160b4",
+      "sha256": "938ef7d04e96978b8564bcb9ed879299ffa1efb95ea67a254662850ea4f5b7d0",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "k5yugnSYuXfVVlkvCbKx5fPohLw44ng/yFAdcj9Ls+hWVmZjEYR3YPghP0odNJvs159efv6tz/Av0uln4I6oDw=="
+        "value": "05hVqm5Wa/JACimGMe+L9lRQkihefHmqlSGOQO1IHe0NQOH3g7RV6EjnhpVNmDIW49wDmIzKNV2uJTY3ajAmAA=="
       },
       "size_bytes": 3268039,
       "source": {
@@ -399,13 +399,13 @@
       "requires": [
         "console:local"
       ],
-      "sha256": "0e34ab0d925558d56fb48db4f99f980144cc20fc791d4eefe23b7f4507e623ff",
+      "sha256": "ed6ae0a6aa294bc3e15b2eeec4e2bca84647015580a7cbc0a06143f45584c498",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "gRTOZrv5sg5HlFN3nPjgDJq8Vdp9sYXqB+B+K2arP+f7OSyv/cxVVx8J0lX2KCf3OjgXy0Ec9/8oopF8DSEnCg=="
+        "value": "GvIlMUUzL7FwydtioSDXgF/TKY2t8IGWdBPcCxt02bZBcLuy53tRQ6aTiGaDqGpnIdSDclojDPBuN/Dfi8iNCQ=="
       },
-      "size_bytes": 67352,
+      "size_bytes": 68313,
       "source": {
         "provenance": "Nuxel repository, beta finalization A33",
         "type": "local-bundle",
@@ -431,8 +431,8 @@
       "license": "GPL-3.0-or-later (Nuxel project)",
       "name": "Unsigned Demo Package",
       "requires": [],
-      "sha256": "c5fb6b3e405e206fe2c533da2cff8aafdf5be3f2532bb8d8d56966b5f735fcf1",
-      "size_bytes": 199520,
+      "sha256": "c9571d53927476463e70709bac7bed67a936b8711df1db6b4179e5bf263fa6e2",
+      "size_bytes": 199521,
       "source": {
         "provenance": "test fixture \u2014 no publisher claims, no signature",
         "type": "local-bundle",

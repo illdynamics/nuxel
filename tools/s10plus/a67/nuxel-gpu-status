@@ -221,6 +221,18 @@ def kernel_gpu():
     doc["driver"] = "mali_kbase (vendor ARM kbase)" if doc["present"] else None
     doc["udmabuf"] = os.path.exists("/dev/udmabuf")
     doc["dri_present"] = os.path.exists("/dev/dri")
+    nodes = []
+    for path in sorted(glob.glob("/sys/class/drm/card[0-9]*") +
+                       glob.glob("/sys/class/drm/renderD[0-9]*")):
+        name = os.path.basename(path)
+        if not re.fullmatch(r"(card|renderD)[0-9]+", name):
+            continue
+        driver_link = os.path.join(path, "device/driver")
+        driver = os.path.basename(os.path.realpath(driver_link)) if os.path.islink(driver_link) else None
+        nodes.append({"node": "/dev/dri/" + name, "driver": driver,
+                      "present": os.path.exists("/dev/dri/" + name)})
+    doc["drm_nodes"] = nodes
+    doc["vgem_detected"] = any(n["present"] and n["driver"] == "vgem" for n in nodes)
     return doc
 
 
@@ -267,6 +279,8 @@ def phoc_status(deep):
     gallium = mapping_paths(pid, "libgallium")
     env = read("/proc/%d/environ" % pid, 65536)
     gpu_env = "NUXEL_GPU=1" in env or "MESA_KBASE_NODE=/dev/mali0" in env
+    requested = dict(v.split("=", 1) for v in env.split("\0")
+                     if "=" in v and v.split("=", 1)[0] in ("WLR_RENDERER", "WLR_BACKENDS"))
     doc = {
         "running": True,
         "pid": pid,
@@ -274,6 +288,9 @@ def phoc_status(deep):
         "egl_library": mapping_paths(pid, "libEGL_mesa"),
         "gallium_library": gallium,
         "wlroots_library": mapping_paths(pid, "libwlroots"),
+        "gbm_library": mapping_paths(pid, "libgbm"),
+        "wlr_renderer_requested": requested.get("WLR_RENDERER"),
+        "wlr_backends_requested": requested.get("WLR_BACKENDS"),
         "llvmpipe_threads": sorted(n for n in names if "llvmpipe" in n.lower()),
         "mali_fds": mali,
         "udmabuf_fds": udmabuf,

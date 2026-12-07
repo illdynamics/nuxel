@@ -179,10 +179,10 @@
     {
       "id": "org.nuxel.DevMgmt",
       "name": "DevMgmt",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "category": "tools",
-      "summary": "Read-only device and peripheral inspection",
-      "description": "Shows what /sys and /proc actually report (USB, DRM/panel, touch, block, thermal, kernel). Read-only by default; privileged actions are labelled as privileged and require the Root & Sudo surface.",
+      "summary": "CPU, RAM, GPU and live graphics pipeline inspection",
+      "description": "Read-only CPU topology, clocks, caches, RAM, GPU memory and verified graphics presentation evidence. Reports unknown or unavailable data without fabricated hardware state.",
       "app_dir": "pwa/nuxel-apps/devmgmt",
       "source": {
         "type": "local-bundle",

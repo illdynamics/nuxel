@@ -66,8 +66,8 @@
   },
   {
     "path": "pwa/nuxel-apps/vault/js/app.js",
-    "sha256": "177fd3367683705a0a0f00273f6d954d12944ce14fa55704bf9c5a5696439ddc",
-    "size": 31731
+    "sha256": "3511d4473b746398560c6839cdf0d9d342232bcf06692c89fe0eb35e2cf2b33c",
+    "size": 33508
   },
   {
     "path": "pwa/nuxel-apps/vault/js/archive.js",
