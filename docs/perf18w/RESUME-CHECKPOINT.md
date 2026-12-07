@@ -72,3 +72,26 @@ access; it only repairs fd-based bind resolution on the 4.14 kernel.
   and flatpak_provider.py updated to prepend WEBKITGTK6_LIB to LD_LIBRARY_PATH and set
   WEBKIT_EXEC_PATH + WEBKIT_INJECTED_BUNDLE_PATH for com.stremio.Stremio.
 - Regression test test_stremio_hardware_kbase_policy extended; passes (11/11).
+
+## libmpv / hardware video decode investigation (items #11/#12)
+
+Stremio bundles libmpv 2.5.0 + libplacebo 360 (files/lib/libmpv.so.2.5.0).
+Its server.js exposes hardware-decode profiles:
+- "vaapi-renderD128": h264_vaapi/hevc_vaapi/... via /dev/dri/renderD128 —
+  unavailable: the sandbox has no renderD128 (nfsnobody 0600, verified), and the
+  native stack is kbase/Mali, not VAAPI/Intel.
+- "v4l2m2m": -hwaccel drm + h264_v4l2m2m/hevc_v4l2m2m — the Exynos MFC path,
+  firmware-guarded (BLOCKED_GUARDED per mission); not safely available.
+
+Achievable today: CPU decode + GPU render (libmpv + Mali-G76 + DMA-BUF). Never
+labelled as hardware decode. Also note h264_v4l2m2m is an ENCODING helper;
+Stremio's playback decode uses vaapi or MFC, both blocked in this environment.
+
+## Build resilience note (OOM + PCH fix)
+
+First build attempt at -j4 hit OOM (exit 137 / SIGKILL) generating the
+WebCoreJSBindings precompiled header on the 7.2G no-swap device. Mitigated by
+reconfiguring with -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON and -j3.  The 82%
+already-built objects are retained (ninja cache), leaving ~1755 steps. PCH
+off lowers per-compile peak memory at the cost of more total compile work;
+acceptable to finish the native build without weakening sandbox or release code.
