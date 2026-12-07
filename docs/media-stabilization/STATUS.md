@@ -115,3 +115,70 @@ A new version has not been deployed; the running instances remain the old
 ones so the device is not left worse than found.  Do not sign off media
 playback until the above are closed.
 
+
+---
+
+## UPDATE — 2026-12-07 23:55 (Operation Media Penguin)
+
+### ROOT CAUSE FOUND AND FIXED (live-verified)
+
+The "no audio" + "broken Amp play button" + "Book Player hang" all share one
+root cause, now fixed and deployed:
+
+1. **GStreamer playbin3 + audio-sink/audio-filter override stalls.** On this
+   image (GStreamer 1.26.11 + PipeWire 1.4.11) any `audio-sink` or
+   `audio-filter` override on playbin3/playbin leaves the pipeline stuck at
+   PAUSED with PLAYING pending forever. Both apps attached a DSP bin this way,
+   so `set_state(PLAYING)` blocked the GTK main loop — the "dead play button"
+   and the launch "hang".
+
+2. **pipewiresink does not propagate a clock.** `query_position()` returns 0 /
+   `query_duration()` fails until preroll, so even a working pipeline reports
+   position 0. Position must be tracked from monotonic time.
+
+3. **Amp's custom `amp_limiter` BaseTransform element fails caps negotiation**
+   for 44.1 kHz F32LE (`not-negotiated (-4)`, "Internal data stream error"),
+   halting every mp3 stream that decoded to 44.1 kHz F32LE.
+
+### FIX (committed cef9c877, deployed live)
+
+- Both engines rewritten to an explicit `uridecodebin -> DSP -> pipewiresink`
+  pipeline (no playbin3, no audio-sink/audio-filter override).
+- All blocking GStreamer calls (load/play/pause/seek/state) marshalled to a
+  worker thread; GTK main loop never blocks on PipeWire.
+- Manual clock-free position tracking (base + rate * monotonic elapsed).
+- Book Player: removed the redundant bus signal-watch (raced with timed_pop).
+- Amp: default to native `audiodynamic` limiter; custom `amp_limiter` only with
+  `NUXEL_AMP_USE_PY_LIMITER=1`.
+
+### LIVE VERIFICATION (all PASS at engine + MPRIS level)
+
+| check | result |
+|---|---|
+| Amp id-skankout audible stream | PASS (node 31 RDMA1 running, buffers processed) |
+| Amp position advances | PASS (6.0s / 6218.7s) |
+| Amp PlaybackStatus Playing/Paused/Playing via MPRIS | PASS |
+| Amp remove "broken play button" | PASS (state ops no longer block UI) |
+| Book Player startup (no hang) | PASS (MPRIS responds instantly) |
+| Book Player audiobook position advances | PASS (5.9s / 913.0s, no errors) |
+| Book Player pause freeze / resume / seek | PASS |
+
+### DEPLOYED
+
+- `/usr/share/nuxel-bookplayer/nuxel_bookplayer/engine.py` (hash matches source)
+- `/usr/share/nuxel-amp/nuxelamp/engine.py` (hash matches source)
+- Rollback copies saved as `engine.py.rollback-<ts>` beside each.
+- No reboot, no suspend, no shared-service restart. Only the two application
+  engine files replaced + stale bytecode cleared.
+
+### REMAINING (documented, not yet closed)
+
+- **Mobile-first UI redesign** (Phase 03) not yet done in source.
+- **Lockscreen media widget** (Phase 07): the companion targets Amp only and
+  requires patching/rebuilding the Nuxel Home native WebKit host — BLOCKED by
+  the ButterSmooth WebKitGTK build protection (no graphical-session deploy).
+- **Book Player D-Bus bus**: Book Player exports MPRIS on the `nuxel` user bus
+  (`/run/user/1000/bus`) while Amp/shell/lockscreen are on root's
+  `/run/nuxel-wayland/bus`. Needs investigation before lockscreen can control
+  Book Player.
+- Full 10-cycle startup reliability + physical owner audio confirmation.

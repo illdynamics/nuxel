@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.11 — 2026-12-07
+
+- Fix silent playback and the unresponsive play button on the live S10+: replace
+  the playbin3 engine with an explicit uridecodebin -> DSP -> pipewiresink
+  pipeline and move all blocking GStreamer calls to a worker thread.
+- Default to the native `audiodynamic` limiter; the custom `amp_limiter`
+  BaseTransform element fails caps negotiation for 44.1 kHz F32LE
+  (`not-negotiated -4`) and halted every stream.
+- Track playback position from monotonic time because `pipewiresink` does not
+  propagate a clock on this image (GStreamer `query_position` stays 0).
+
 ## 0.2.7 — 2026-12-02
 - Add Windows C++/WinRT SMTC and macOS Objective-C++ Now Playing bridge sources.
 - Add native sleep prevention and per-user desktop data lock.

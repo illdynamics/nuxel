@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.3 — 2026-12-07
+
+### Audio reliability (live S10+)
+- Replace playbin3 (with a DSP `audio-sink`/`audio-filter` override) with an
+  explicit `uridecodebin -> DSP -> pipewiresink` pipeline. playbin3 + any
+  override stalls at PAUSED with PLAYING forever pending on GStreamer 1.26.11,
+  which was the launch "hang" and the silent-playback root cause.
+- Issue all blocking GStreamer state changes, loads and seeks from a worker
+  thread so the GTK main loop never blocks on PipeWire's thread loop.
+- Track position from monotonic time (`base + rate * elapsed`) because
+  `pipewiresink` does not provide a clock: GStreamer `query_position` stays 0
+  while `query_duration` succeeds.
+- Remove the redundant bus signal-watch that raced with the timed_pop worker.
+
 ## 1.0.2 — 2026-12-07
 
 Media-stabilization release: launch reliability, mobile-first layout and
