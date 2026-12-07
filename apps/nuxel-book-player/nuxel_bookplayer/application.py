@@ -1,6 +1,7 @@
 """Adw.Application shell for Nuxel Book Player."""
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -138,6 +139,7 @@ class BookPlayerApplication(Adw.Application):
         except Exception:
             pass
         self._install_css()
+        self._ensure_icon_theme()
         ensure_private(log_dir())
         try:
             self.db = Database(database_path())
@@ -150,6 +152,18 @@ class BookPlayerApplication(Adw.Application):
         self.library = LibraryService(self.repo, self.artwork)
         self._apply_theme()
         self.initial_volume_cache = self.settings.get("audio", "volume")
+
+    def _ensure_icon_theme(self):
+        """Regenerate the hicolor icon cache quietly when our icon was installed
+        after the cache was built (fresh package install in a running session)."""
+        icon = "/usr/share/icons/hicolor/512x512/apps/org.nuxel.BookPlayer.png"
+        try:
+            if os.path.isfile(icon) and os.access("/usr/share/icons/hicolor", os.W_OK):
+                subprocess.run(["gtk-update-icon-cache", "-q", "-t",
+                                "/usr/share/icons/hicolor"],
+                               capture_output=True, timeout=10)
+        except Exception:
+            pass
 
     def _fatal_db(self, exc):
         dlg = Adw.MessageDialog(heading="Database could not be opened",

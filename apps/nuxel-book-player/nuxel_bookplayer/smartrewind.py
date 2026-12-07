@@ -54,7 +54,7 @@ class RewindTracker:
         self.reason = None
 
     def mark_paused(self, reason="pause", at_ns=None):
-        self.paused_at = at_ns or now_ns()
+        self.paused_at = now_ns() if at_ns is None else at_ns
         self.reason = reason
 
     def mark_playing(self):
@@ -62,7 +62,7 @@ class RewindTracker:
 
     def take(self, at_ns=None):
         """Return the rewind to apply (ns) and reset state."""
-        now = at_ns or now_ns()
+        now = now_ns() if at_ns is None else at_ns
         ok, pause = should_apply(now, self.last_applied, self.paused_at)
         if not ok:
             self.paused_at = None

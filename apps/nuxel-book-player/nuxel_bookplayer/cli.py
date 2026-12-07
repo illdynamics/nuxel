@@ -43,6 +43,7 @@ def parse_arguments(argv):
     p.add_argument("--version", action="store_true")
     p.add_argument("--diagnostics", action="store_true")
     p.add_argument("--open")
+    p.add_argument("--import", dest="open")
     p.add_argument("--add-library", action="append")
     p.add_argument("--scan", action="store_true")
     p.add_argument("--play", action="store_true")

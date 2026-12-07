@@ -1,0 +1,52 @@
+.TH NUXEL-BOOKPLAYER 1 "2026-12-07" "Nuxel Book Player 1.0.0" "User Commands"
+.SH NAME
+nuxel-bookplayer \- native audiobook player
+.SH SYNOPSIS
+.B nuxel-bookplayer
+[\fIOPTIONS\fR]
+.SH DESCRIPTION
+Nuxel Book Player is a native GTK4 audiobook player with a folder-based library,
+reliable per-audiobook progress, MPRIS2 media integration and offline operation.
+Commands issued to an already running instance are forwarded to it.
+.SH OPTIONS
+.TP
+.B \-\-open \fIPATH\fR
+Open an audiobook folder or audio file.
+.TP
+.B \-\-add\-library \fIPATH\fR
+Add an audiobook root directory (may be repeated).
+.TP
+.B \-\-scan
+Re\-scan the library.
+.TP
+.B \-\-play, \-\-pause, \-\-resume
+Control playback.
+.TP
+.B \-\-seek\-relative \fISECONDS\fR
+Seek relative to the current position.
+.TP
+.B \-\-set\-speed \fIRATE\fR
+Set the playback rate (0.5–3.0).
+.TP
+.B \-\-bookmark
+Create a bookmark at the current position.
+.TP
+.B \-\-diagnostics
+Print an audio and database diagnostic report as JSON.
+.TP
+.B \-\-version, \-\-help
+Print version or usage and exit.
+.SH FILES
+.TP
+.I ~/.config/nuxel-bookplayer/settings.json
+User preferences (XDG_CONFIG_HOME).
+.TP
+.I ~/.local/share/nuxel-bookplayer/library.sqlite3
+Library index and listening data (XDG_DATA_HOME).
+.TP
+.I ~/.cache/nuxel-bookplayer/
+Artwork and thumbnail cache (XDG_CACHE_HOME).
+.SH ENVIRONMENT
+XDG_DATA_HOME, XDG_CONFIG_HOME and XDG_CACHE_HOME are honoured.
+.SH SEE ALSO
+MPRIS2 media controls are exposed as org.mpris.MediaPlayer2.NuxelBookPlayer.
