@@ -138,8 +138,21 @@ def test_stremio_hardware_kbase_policy(monkeypatch):
     assert "/var/lib/nuxel/gpu-egl:ro" in p["filesystem"]
     assert "NUXEL_KBASE_WSI=1" in env
     assert "GDK_GL=gles" in env
+    # PERF18W: the patched WebKitGTK 6.0 (GTK4) vendor set is prepended to
+    # LD_LIBRARY_PATH and exposed read-only, with a matched WEBKIT_EXEC_PATH
+    # and injected bundle, so Stremio's WebView uses the kbase-dmabuf build
+    # instead of the runtime's unpatched libwebkitgtk-6.0.so.4.19.4.
+    ld = next(e for e in env if e.startswith("LD_LIBRARY_PATH="))
+    assert ld.startswith("LD_LIBRARY_PATH=/var/lib/nuxel/webkitgtk6-gpu/lib:")
+    assert "/var/lib/nuxel/gpu-egl/lib" in ld
+    assert "WEBKIT_EXEC_PATH=/var/lib/nuxel/webkitgtk6-gpu/libexec/webkitgtk-6.0" in env
+    assert "WEBKIT_INJECTED_BUNDLE_PATH=/var/lib/nuxel/webkitgtk6-gpu/injected-bundle" in env
+    assert "WEBKIT_DMABUF_RENDERER_DISABLE_GBM=1" in env
+    assert "/var/lib/nuxel/webkitgtk6-gpu:ro" in p["filesystem"]
     options = fp.renderer_options("com.stremio.Stremio")
     assert "--filesystem=/var/lib/nuxel/gpu-egl:ro" in options
+    assert "--filesystem=/var/lib/nuxel/webkitgtk6-gpu:ro" in options
+    assert "--env=WEBKIT_EXEC_PATH=/var/lib/nuxel/webkitgtk6-gpu/libexec/webkitgtk-6.0" in options
     assert "--unset-env=LIBGL_ALWAYS_SOFTWARE" in options
     assert "--unset-env=WEBKIT_WEB_RENDER_DEVICE_FILE" in options
     assert "--unset-env=WEBKIT_DISABLE_COMPOSITING_MODE" in options

@@ -70,6 +70,18 @@ RENDERER_ENV_SOFTWARE = (
 GPU_EGL_DIR = "/var/lib/nuxel/gpu-egl"
 GPU_EGL_ICD = GPU_EGL_DIR + "/egl-kbase.json"
 GPU_EGL_LIB = GPU_EGL_DIR + "/lib"
+# PERF18W: the patched WebKitGTK 6.0 (GTK4) generation.  The stock GNOME
+# Platform 50 runtime ships an unpatched libwebkitgtk-6.0.so.4.19.4 that does
+# not implement the kbase surfaceless-EGL DMA-BUF path, so Stremio's WebKit
+# interface aborts EGL init (EGL_BAD_PARAMETER).  This scoped vendor set carries
+# the webkitgtk-2.54.1-kbase-dmabuf.patch port and is exposed read-only via
+# LD_LIBRARY_PATH + WEBKIT_EXEC_PATH + WEBKIT_INJECTED_BUNDLE_PATH.  It is
+# staged only when the native ARM64 USE_GTK4=ON build has completed and been
+# manifest-qualified; it never overwrites the runtime in place.
+WEBKITGTK6_DIR = "/var/lib/nuxel/webkitgtk6-gpu"
+WEBKITGTK6_LIB = WEBKITGTK6_DIR + "/lib"
+WEBKITGTK6_EXEC = WEBKITGTK6_DIR + "/libexec/webkitgtk-6.0"
+WEBKITGTK6_BUNDLE = WEBKITGTK6_DIR + "/injected-bundle"
 RENDERER_ENV_HARDWARE_KBASE = (
     "MESA_LOADER_DRIVER_OVERRIDE=panfrost",
     "MESA_KBASE_NODE=/dev/mali0",
@@ -118,7 +130,19 @@ RENDERER_POLICIES = {
         "reason": "Gtk4/WebKitGTK shell; host kbase panfrost verified in-sandbox (Mali-G76 MC12)",
         # VGEM is not the Mali device. Use the same native surfaceless EGL
         # path as Home; opening VGEM inside WebKit's sandbox aborts EGL init.
-        "env": ["WEBKIT_DMABUF_RENDERER_DISABLE_GBM=1", "WEBKIT_WEBGL_DISABLE_GBM=1"],
+        "env": [
+            "WEBKIT_DMABUF_RENDERER_DISABLE_GBM=1",
+            "WEBKIT_WEBGL_DISABLE_GBM=1",
+            # PERF18W: prepend the patched WebKitGTK 6.0 vendor libs ahead of the
+            # runtime's unpatched copy, and point WebKit's process launcher at
+            # the matched helper processes (same patched generation).  The
+            # injected bundle must also come from the same build.
+            "LD_LIBRARY_PATH=" + WEBKITGTK6_LIB + ":" + GPU_EGL_LIB,
+            "WEBKIT_EXEC_PATH=" + WEBKITGTK6_EXEC,
+            "WEBKIT_INJECTED_BUNDLE_PATH=" + WEBKITGTK6_BUNDLE,
+        ],
+        # Mount the patched WebKitGTK 6.0 vendor set read-only, plus the GPU EGL.
+        "filesystem": [WEBKITGTK6_DIR + ":ro"],
     },
     # Signal Desktop is Qt (QtWebEngine-era Electron fork), not Chromium-branded
     # Electron: it takes no Chromium argv switches.

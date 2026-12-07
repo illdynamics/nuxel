@@ -1,0 +1,74 @@
+# PERF18W RESUME CHECKPOINT — Operation Buttersmooth Everywhere
+
+Resumed: 2026-12-07 (committed from branch cs/perf18w-buttersmooth-final-qualification @ b25f541d)
+
+## Live device state (physical Samsung S10+, ZeroTier 10.11.12.99)
+
+- Kernel: 4.14.253-g73727632c863-dirty aarch64 (Mali-G76 MP12 / Exynos 9820)
+- Deployed version: v0.9.42-beta
+- Level 4 Home: QUALIFIED (8725 DMA-BUF commits, 0 SHM, 0 import failures,
+  Mali-G76 MC12 Panfrost renderer, single phoc writer, DECON pan OK)
+
+## Stremio black-screen root cause (CONFIRMED, live capture)
+
+Launching com.stremio.Stremio (Flathub 1.2.2, GNOME Platform 50 / aarch64/50)
+fails with the final log line:
+
+    Could not create default EGL display: EGL_BAD_PARAMETER. Aborting...
+
+Chain captured:
+  nuxel-bwrap-compat: rewrote 33 fd-bind options   (bwrap compat fix active)
+  MESA-EGL: warning: nuxel: kbase=1 fd=19 driver=panfrost   (custom Mesa loaded)
+  MESA-LOADER: failed to retrieve device information
+  MESA-EGL: warning: nuxel: kbase screen up        (surfaceless screen up)
+  (stremio): Gdk-WARNING: Vulkan ... renderD128 (incompatible / permission denied)
+  Cannot load libcuda.so.1
+  Could not create default EGL display: EGL_BAD_PARAMETER. Aborting...
+
+Root cause: Stremio's GNOME Platform 50 runtime ships an UNPATCHED
+WebKitGTK 6.0 (libwebkitgtk-6.0.so.4.19.4).  The canonical Nuxel
+kbase-dmabuf patch (WEBKIT_DMABUF_RENDERER_DISABLE_GBM surfaceless-EGL path)
+is set as an env var but ignored by the unpatched runtime, so WebKitGTK/GTK4
+still probes GBM/DRM (VGEM/renderD128 denined in the Flatpak sandbox) and
+EGL init aborts with EGL_BAD_PARAMETER.
+
+## Fix plan (in progress)
+
+Port the existing webkitgtk-2.54.1-kbase-dmabuf.patch to the WebKitGTK 6.0
+(USE_GTK4=ON) build.  WebKitGTK 2.54.1 is a single source tree generating
+both ABI variants; with -DUSE_GTK4=ON it emits libwebkitgtk-6.0.so.4.19.4
+(the EXACT SONAME of the GNOME 50 runtime).  The same patch applies cleanly
+(fuzz=0) to both AcceleratedBackingStore.cpp and AcceleratedSurface.cpp.
+
+Native build launched: /work/perf18s/webkit-source/build-gtk4 (ninja -j4,
+8926 targets, clang 21, USE_GTK4=ON, USE_GBM=ON, USE_VULKAN=OFF).
+Receipt: build-gtk4-receipt.txt.  Log: build-gtk4.log.
+
+Next: stage the patched libwebkitgtk-6.0.so.4 + libjavascriptcoregtk-6.0.so.1
++ helper processes, deploy as a scoped Flatpak extension (do NOT overwrite the
+runtime in place), re-launch Stremio, and verify Mali-G76 rendering + DMA-BUF.
+
+## Sandbox isolation verification (item #2) — PASS, 2026-12-07
+
+Inside the Stremio Flatpak sandbox:
+- /dev/dri/card0 and /dev/dri/renderD128 are mapped but owner=nfsnobody,
+  mode=0600 -> the sandbox process (uid 1000) cannot open them; Mesa logs
+  "Opening /dev/dri/renderD128 failed: Permission denied". DRM render-node
+  isolation is INTACT after the bwrap socket-fd fix.
+- /dev/mali0 is crw-rw-rw- (0666) and openable by the sandbox -> the custom
+  kbase Mesa (driver=panfrost) receives it via MESA_KBASE_NODE, rendering
+  through Mali-G76 without weakening sandbox boundaries.
+
+The bwrap shim fix (keep sockets on /proc/self/fd/N) does not grant device
+access; it only repairs fd-based bind resolution on the 4.14 kernel.
+
+## WebKitGTK 6.0 native build (in progress)
+
+- Build: /work/perf18s/webkit-source/build-gtk4 (USE_GTK4=ON, USE_GBM=ON,
+  USE_VULKAN=OFF, clang 21, ninja -j4, 8926 targets).
+- Patch applied fuzz=0 to the shared 2.54.1 source (AcceleratedBackingStore.cpp,
+  AcceleratedSurface.cpp). Receipt: build-gtk4-receipt.txt.
+- Deployment tooling staged in repo: tools/s10plus/a67/stage-webkitgtk6-gpu-flatpak.sh,
+  and flatpak_provider.py updated to prepend WEBKITGTK6_LIB to LD_LIBRARY_PATH and set
+  WEBKIT_EXEC_PATH + WEBKIT_INJECTED_BUNDLE_PATH for com.stremio.Stremio.
+- Regression test test_stremio_hardware_kbase_policy extended; passes (11/11).
