@@ -127,3 +127,28 @@ Timestamp: 2026-12-07 (CET)
 - ACTION 06: deploy coherent generation (wlroots 4005e066 + phoc 8bf64781 + webkit/jsc stage)
   via canonical deploy/package infra, transactional, with rollback manifest + /proc/PID/maps proof.
 - Then: activate profile, qualify linux-dmabuf != None, endurance/reboot, version v0.9.41-beta, PR#104.
+
+## MILESTONE: DMA-BUF PROTOCOL ACTIVE (2026-12-07 ~03:25 CET)
+- DEPLOYED complete coherent generation transactionally (rollback-20261207T021950Z):
+  - phoc 8bf64781 (5-patch incl. kbase-dmabuf) -> /usr/sbin/phoc
+  - libwlroots 4005e066 (5-patch) -> /usr/lib64/libwlroots-0.19.so
+  - libwebkit2gtk d801befa + libjavascriptcoregtk 7b774eb5 + injected bundle + 3 process bins
+  - Extended gen-gpu-manifest.py (FILES+SYMLINKS) + nuxel-live-install.py GPU_TARGETS +
+    nuxel-deploy-live.py targets_for nested webkit/ source handling.
+- restarted nuxel-wayland. NEW phoc (PID ~227240) logs "Kbase linux-dmabuf v3 initialized".
+- VERIFIED via wayland-info: zwp_linux_dmabuf_v1 v3 advertised, 69 formats, LINEAR-only.
+  (nuxel-gpu-status previously reported None due to whitespace regex bug; FIXED to
+   \s+ and proper format-parsing. Now reports protocol=3 linear_only=True formats=69.)
+- WebKit WebProcess maps NEW native JSC (7b774eb5) + injected bundle; GPU rendering True;
+  300+ anon_inode:dmabuf_udmabuf FDs + /dev/udmabuf + 3 mali fds => REAL DMA-BUF export.
+- Benign surfaceless logs: eglDupNativeFenceFDANDROID fail (kbase no ANDROID fence),
+  DRM_IOCTL_MODE_CREATE_DUMB denied (no DRM device), 3s configure timeout. Expected.
+
+## REMAINING
+- ACTION 04/07: verify GTK-to-Wayland transport actually presents via dmabuf (not just
+  internal WebKit export); promote profile only on evidence.
+- ACTION 05: two-process EGL DMA-BUF pixel qualification (thousands of ops).
+- ACTION 09: Stremio (Flatpak WebKitGTK 6.0/GTK4 + libmpv); stage vendor; playback.
+- ACTION 11-14: 5s lock, icons, drawer stall, degradation.
+- ACTION 15-17: regressions + endurance + reboot matrix.
+- ACTION 18-20: diagnostics, packaging, version bump v0.9.41-beta, PR#104, release.

@@ -58,12 +58,14 @@ def targets_for(source: str):
         if rel.startswith("systemd/"):
             return [("/usr/lib/nuxel/perf18c/" + rel, 0o644)]
     if source.startswith("release/s10plus/gpu/"):
-        name = source.rsplit('/',1)[1]
-        if name in ("gpu-manifest.json", "SHA256SUMS"):
-            return [("/usr/share/nuxel/" + name, 0o644)]
+        name = source.removeprefix("release/s10plus/gpu/")
+        base = name.rsplit('/',1)[-1]
+        if base in ("gpu-manifest.json", "SHA256SUMS"):
+            return [("/usr/share/nuxel/" + base, 0o644)]
         manifest = json.loads((ROOT / "release/s10plus/gpu/gpu-manifest.json").read_text())
         for entry in manifest['files']:
-            if entry['source'] == name:
+            # Accept both flat sources and nested webkit/ sources.
+            if entry['source'] == name or entry['source'] == base:
                 return [(entry['install'], int(entry['mode'],8))]
         return []
     # PERF18O: update the actual staged boot entrypoint, not an unused copy.

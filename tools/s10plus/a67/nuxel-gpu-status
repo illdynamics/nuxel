@@ -430,15 +430,18 @@ def dmabuf_status(deep):
         rc, out, err = run(["wayland-info"], timeout=3, env=env)
         if rc == 0:
             doc["source"] = "wayland-info"
-            m = re.search(r"interface: 'zwp_linux_dmabuf_v1', version: (\d+)", out)
+            # wayland-info column-aligns the header with variable spaces.
+            m = re.search(r"interface: 'zwp_linux_dmabuf_v1',\s+version:\s+(\d+)", out)
             if m:
                 doc["protocol"] = int(m.group(1))
-            # A v3 legacy format table appears as format/modifier pairs.
+            # v3 legacy format table lines are "0xXXXX = 'FOURCC'; 0x0...0 = LINEAR".
+            # Skip the header; collect only real fourcc/modifier entries.
             for line in out.splitlines():
-                if "format" in line.lower() and "modifier" in line.lower():
-                    doc["formats"].append(line.strip()[:200])
+                mm = re.match(r"\s*0x[0-9a-fA-F]+\s*=\s*'[A-Z0-9]{4}'\s*;\s*0x[0-9a-fA-F]+\s*=\s*(LINEAR|\w+)", line)
+                if mm:
+                    doc["formats"].append(line.strip())
             doc["linear_only"] = bool(doc["formats"]) and all(
-                "linear" in f.lower() or "0x0" in f for f in doc["formats"])
+                re.search(r"\bLINEAR\b", f) for f in doc["formats"])
     if doc["source"] is None:
         text = read("/run/nuxel-wayland.log", 1 << 20)
         m = re.search(r"linux_dmabuf.*v(?:ersion)?[ =:]?(\d+)", text, re.I)

@@ -25,6 +25,21 @@ FILES = [
     ("libwlroots-0.19.so", "/usr/lib64/libwlroots-0.19.so", "0644",
      "elf-shared-library", "libwlroots-0.19.so", True),
     ("phoc", "/usr/sbin/phoc", "0755", "elf-executable", None, True),
+    # Native WebKitGTK 4.1 + JavaScriptCore generation built with the
+    # kbase-dmabuf patch (AcceleratedBackingStore surfaceless import +
+    # glFinish DMA-BUF synchronization). Stock Fedora RPMs lack this fix.
+    ("webkit/libwebkit2gtk-4.1.so.0.24.4", "/usr/lib64/libwebkit2gtk-4.1.so.0.24.4",
+     "0644", "elf-shared-library", "libwebkit2gtk-4.1.so.0", True),
+    ("webkit/libjavascriptcoregtk-4.1.so.0.11.8", "/usr/lib64/libjavascriptcoregtk-4.1.so.0.11.8",
+     "0644", "elf-shared-library", "libjavascriptcoregtk-4.1.so.0", True),
+    ("webkit/libwebkit2gtkinjectedbundle.so", "/usr/lib64/webkit2gtk-4.1/injected-bundle/libwebkit2gtkinjectedbundle.so",
+     "0755", "elf-shared-library", None, True),
+    ("webkit/WebKitWebProcess", "/usr/libexec/webkit2gtk-4.1/WebKitWebProcess",
+     "0755", "elf-executable", None, True),
+    ("webkit/WebKitNetworkProcess", "/usr/libexec/webkit2gtk-4.1/WebKitNetworkProcess",
+     "0755", "elf-executable", None, True),
+    ("webkit/WebKitGPUProcess", "/usr/libexec/webkit2gtk-4.1/WebKitGPUProcess",
+     "0755", "elf-executable", None, True),
     ("nuxel-graphics-profile", "/usr/lib/nuxel/nuxel-graphics-profile", "0755",
      "python-helper", None, True),
     ("graphics-profile.json", "/etc/nuxel/graphics/graphics-profile.json", "0644",
@@ -46,6 +61,11 @@ SYMLINKS = [
     ("/usr/lib64/libEGL_mesa.so.0", "libEGL_mesa.so.0.0.0"),
     ("/usr/lib64/dri/panfrost_dri.so", "../libgallium_dri.so"),
     ("/usr/lib64/dri/exynos_dri.so", "../libgallium_dri.so"),
+    # WebKit/JSC SONAME symlinks (relative targets within /usr/lib64).
+    ("/usr/lib64/libwebkit2gtk-4.1.so", "libwebkit2gtk-4.1.so.0"),
+    ("/usr/lib64/libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.1.so.0.24.4"),
+    ("/usr/lib64/libjavascriptcoregtk-4.1.so", "libjavascriptcoregtk-4.1.so.0"),
+    ("/usr/lib64/libjavascriptcoregtk-4.1.so.0", "libjavascriptcoregtk-4.1.so.0.11.8"),
 ]
 
 

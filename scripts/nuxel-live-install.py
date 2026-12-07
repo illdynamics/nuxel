@@ -39,6 +39,13 @@ GPU_TARGETS = {
     "/usr/sbin/phoc",
     "/usr/lib64/libwlroots-0.19.so", "/usr/lib64/libEGL_mesa.so.0.0.0",
     "/usr/lib64/libgallium_dri.so", "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+    # Native WebKitGTK/JSC generation (kbase-dmabuf patched) + process bins.
+    "/usr/lib64/libwebkit2gtk-4.1.so.0.24.4",
+    "/usr/lib64/libjavascriptcoregtk-4.1.so.0.11.8",
+    "/usr/lib64/webkit2gtk-4.1/injected-bundle/libwebkit2gtkinjectedbundle.so",
+    "/usr/libexec/webkit2gtk-4.1/WebKitWebProcess",
+    "/usr/libexec/webkit2gtk-4.1/WebKitNetworkProcess",
+    "/usr/libexec/webkit2gtk-4.1/WebKitGPUProcess",
 }
 ALLOWED_PREFIXES = (
     "/usr/share/nuxel/",
