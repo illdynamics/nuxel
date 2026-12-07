@@ -161,3 +161,13 @@ Timestamp: 2026-12-07 (CET)
   presentation not yet independently evidenced; WebKit internal export IS proven).
 - Remaining ACTION 04 boundary: prove GTK/Wayland client submits DMA-BUF (not SHM) to
   compositor. Requires runtime surface-submission evidence, not FD presence alone.
+
+## ACTION 05 VERIFIED (2026-12-07 ~03:40 CET)
+- Two-process EGL DMA-BUF export/import pixel qualification PASS:
+  `PASS cross-process pixels cycles=3000 allocations=750 reuse=2250 dimensions=64x64`
+  with NUXEL_KBASE_WSI=1 (ALREADY set in production WebProcess env).
+- Export modifier=0 (LINEAR) matches compositor LINEAR-only advertisement. Prior
+  tiled-modifier failure was a probe-env artifact (NUXEL_KBASE_WSI unset), not a
+  regression: production env correctly sets NUXEL_KBASE_WSI=1 + MESA_KBASE_NODE.
+- Regressions: 33 perf18d + 11 flatpak + 15 profile + 4 JS ALL PASS. No failed
+  systemd units. Modem (ModemManager+radiod+radio-bridge), WiFi, USB net intact.
