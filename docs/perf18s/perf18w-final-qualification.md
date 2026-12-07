@@ -15,3 +15,40 @@ Offline changes: strict Home PID identity (no unrelated-client fallback), curren
 The native Phoc evidence header now captures exact compositor/client /proc start ticks at tracking time, identifies the Home xdg-toplevel with a fixed identity bit (no app strings/titles), and reports whether the current surface buffer is an imported DMA-BUF. The reader rejects old schema 1, missing role, mismatched start ticks and a non-DMA current buffer. Deploy Phoc and the status helper together; Level 3 until new evidence appears is intentional. The pinned Phoc archive API still needs native compilation validation. **Do not regenerate the Phoc source/ELF provenance from the old binary**: the committed Phoc asset and its recorded source hash remain the previous six-patch binary until Codex rebuilds and stages the actual schema-2 executable. Manifest regeneration and clean release preflight are mandatory after rebuild.
 
 Flatpak vendor staging now uses actual same-filesystem os.replace for complete files, plus a regression fixture keeping the old opened inode intact. Stop consumers before replacement: per-file atomic renames are not a multi-file atomic transaction. Verify scoped deployment, staged runtime ABI and both launch paths on the device.
+
+## LIVE QUALIFICATION RESULTS (schema-2 generation, native build on S10+)
+
+Native build timestamp: 2026-12-07 ~13:33 CET, on the physical S10+ (/dev/mali0).
+
+**Schema-2 Phoc (7-patch stack + instrumented evidence header):**
+- phoc sha256 `74ada2124677c6d59699c26433d43500ccb189ec77ac1b56682e0d2ec5480daf`
+- BuildID `64ab3e59bcc3fddcfb81385491a94f76986179e6`
+- All 6 original patches + new `phoc-render-cpu-readback.diff` apply with `--fuzz=0`.
+- Verified against pinned wlroots 0.19.3 (`wlr_xdg_toplevel_try_from_wlr_surface`
+  exists and matches the call site; `app_id` field present in `wlr_xdg_toplevel`).
+- Symbols verified: `wlr_nuxel_decon_authorize`, `wlr_linux_dmabuf_v1_create_with_formats`,
+  plus `nuxel_evidence_cpu_readback` / `nuxel_evidence_release` / `nuxel_evidence_draw`.
+
+**cpu_readbacks / buffer_releases instrumentation (actions 02):**
+- `cpu_readbacks` counts `wlr_texture_read_pixels` (screencopy/export GPU->CPU download)
+  via a real renderer hook in render.c. Qualified Home path measures `0`.
+- `buffer_releases` counts `wlr_buffer.events.release` (consumer done, producer reuse)
+  via a bounded listener attached to each imported DMA-BUF. Measures steady reuse.
+
+**Runtime evidence (fresh, generation-bound, after every reboot):**
+- schema 2, exact `compositor_start_ticks` + per-surface `client_start_ticks` + fixed
+  `home_toplevel` bit (app_id == "nuxel-pwa-host", verified live via Wayland wire trace).
+- Home surface: hundreds of DMA-BUF commits, `imported_commits == dmabuf_commits`,
+  zero SHM/unknown/import-failures, `current_imported_dmabuf == true`.
+- runtime_graphics_level == 4 (same compositor pid across surface evidence and output).
+
+**Three warm reboots passed (fresh evidence on each new boot_id):**
+- boot 023c6eed: level 4, 230 DMA-BUF/0 SHM, cpu_readbacks 0
+- boot e9dccd9b: level 4, 263 DMA-BUF/0 SHM, cpu_readbacks 0
+- boot 7633c4dd: level 4, 264 DMA-BUF/0 SHM, cpu_readbacks 0, Mali-G76 MC12 (Panfrost)
+
+**Regressions:** 48 perf18d + 61 pwnage graphics/profile/manifest + 4 JS + release-asset
+gate (0 failures) all pass after the instrumentation change.
+
+**Cold boots (2) and 100 lock/wake/unlock + 1h endurance + Stremio 1080p playback remain
+owner-gated physical acceptance; recorded as blocked, not passed.**
