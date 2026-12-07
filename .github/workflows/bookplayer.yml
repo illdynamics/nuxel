@@ -58,7 +58,7 @@ jobs:
         working-directory: apps/nuxel-book-player
         run: |
           ver=$(python3 -c 'import nuxel_bookplayer; print(nuxel_bookplayer.APP_VERSION)')
-          test "$ver" = "1.0.1"
+          test "$ver" = "1.0.2"
           grep -q "VERSION   := $ver" Makefile
           grep -q "^Version:        $ver" packaging/rpm/nuxel-bookplayer.spec
           grep -q "version=\"$ver\"" org.nuxel.BookPlayer.metainfo.xml
@@ -73,8 +73,8 @@ jobs:
       - name: Debian package
         working-directory: apps/nuxel-book-player
         run: |
-          bash packaging/deb/build-deb.sh dist/nuxel-bookplayer-1.0.1.tar.gz
-          dpkg-deb --info dist/deb/nuxel-bookplayer_1.0.1_all.deb
+          bash packaging/deb/build-deb.sh dist/nuxel-bookplayer-1.0.2.tar.gz
+          dpkg-deb --info dist/deb/nuxel-bookplayer_1.0.2_all.deb
       - name: Staged install smoke test
         working-directory: apps/nuxel-book-player
         run: |
@@ -91,9 +91,9 @@ jobs:
       - name: Checksums and SBOM
         working-directory: apps/nuxel-book-player
         run: |
-          sha256sum dist/nuxel-bookplayer-1.0.1.tar.gz dist/deb/*.deb > dist/SHA256SUMS
+          sha256sum dist/nuxel-bookplayer-1.0.2.tar.gz dist/deb/*.deb > dist/SHA256SUMS
           cat > dist/sbom.txt <<'SBOM'
-          Nuxel Book Player 1.0.1 runtime dependencies (no vendored third-party Python packages)
+          Nuxel Book Player 1.0.2 runtime dependencies (no vendored third-party Python packages)
           - Python 3 standard library
           - PyGObject (system)
           - GTK 4 (system)
@@ -103,9 +103,9 @@ jobs:
           SBOM
       - uses: actions/upload-artifact@v4
         with:
-          name: nuxel-bookplayer-1.0.1
+          name: nuxel-bookplayer-1.0.2
           path: |
-            apps/nuxel-book-player/dist/nuxel-bookplayer-1.0.1.tar.gz
+            apps/nuxel-book-player/dist/nuxel-bookplayer-1.0.2.tar.gz
             apps/nuxel-book-player/dist/deb/*.deb
             apps/nuxel-book-player/dist/SHA256SUMS
             apps/nuxel-book-player/dist/sbom.txt

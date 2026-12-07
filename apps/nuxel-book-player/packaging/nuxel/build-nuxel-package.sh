@@ -10,9 +10,9 @@ cp "$HERE/register-nuxel-launcher.py" "$OUT/"
 cat > "$OUT/nuxel-bookplayer.nuxel.package.json" <<JSON
 {
   "package": "nuxel-bookplayer",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "kind": "native-rpm+launcher-entry",
-  "rpm": "nuxel-bookplayer-1.0.1-1.fc43.noarch.rpm",
+  "rpm": "nuxel-bookplayer-1.0.2-1.fc43.noarch.rpm",
   "app_id": "org.nuxel.BookPlayer",
   "launcher": {
     "entry": "register-nuxel-launcher.py",

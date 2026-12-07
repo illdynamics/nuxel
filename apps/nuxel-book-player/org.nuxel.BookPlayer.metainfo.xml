@@ -41,6 +41,12 @@
   <url type="bugtracker">https://github.com/illdynamics/nuxel/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.2" date="2026-12-07">
+      <description>
+        <p>Launch reliability, mobile-first player layout and standards-correct
+        lockscreen (MPRIS) pause/resume.</p>
+      </description>
+    </release>
     <release version="1.0.1" date="2026-12-07">
       <description>
         <p>Bug-fix release: first-open playback after indexing, rescan safety

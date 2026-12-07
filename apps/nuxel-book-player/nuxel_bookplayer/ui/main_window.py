@@ -5,7 +5,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Gtk, Adw, Gdk, Gio, GLib  # noqa: E402
+from gi.repository import Gtk, Adw, Gdk, Gio, GLib, Pango  # noqa: E402
 
 from . import widgets as W  # noqa: E402
 from .library_pane import LibraryPane  # noqa: E402
@@ -14,10 +14,68 @@ from .dialogs import Dialogs  # noqa: E402
 from .. import util  # noqa: E402
 from .. import engine as eng_mod  # noqa: E402
 
-PHONE_WIDTH = 760
+# Anything narrower than this gets the phone layout (S10+ logical width is
+# ~410 dp; 320 is the smallest supported mobile width).
+PHONE_WIDTH = 720
+
+
+class _MenuHitArea(Gtk.Box):
+    """Touch-sized invisible target that opens a (zero-size) menu button.
+
+    A GtkMenuButton must not contribute its popover template to the layout
+    minimum (GTK measures GtkPopoverMenu templates even while closed and
+    reports the menu width as the button width).  Anchoring a zero-sized
+    menu button in a fixed-size box gives a reliable 44 dp touch target while
+    keeping a 320-412 dp window possible.
+    """
+
+    def __init__(self, button, width=44, top_pad=8, bottom_pad=56):
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL)
+        self.button = button
+        self.set_size_request(width, top_pad)
+        self.set_valign(Gtk.Align.CENTER)
+        self.set_halign(Gtk.Align.END)
+        self.set_overflow(Gtk.Overflow.HIDDEN)
+        self.set_can_target(True)
+        self.append(button)
+        img = Gtk.Image.new_from_icon_name("open-menu-symbolic")
+        img.set_pixel_size(18)
+        img.set_can_target(False)
+        self.append(img)
+        click = Gtk.GestureClick()
+        click.set_button(1)
+        click.connect("released", lambda *a: self._open())
+        self.add_controller(click)
+
+    def _open(self):
+        pop = self.button.get_popover()
+        if pop is None:
+            return
+        if pop.get_visible():
+            pop.popdown()
+        else:
+            pop.popup()
 
 
 class MainWindow(Adw.ApplicationWindow):
+    def _build_nav_group(self):
+        """Library / Player switch used by the mobile bottom navigation."""
+        group = W.hbox(2)
+        group.add_css_class("nbp-nav-group")
+        self.nav_library = Gtk.ToggleButton(label="Library")
+        self.nav_player = Gtk.ToggleButton(label="Player")
+        self.nav_player.set_group(self.nav_library)
+        for b in (self.nav_library, self.nav_player):
+            b.add_css_class("nbp-nav-toggle")
+            b.set_focus_on_click(False)
+        self.nav_library.set_active(True)
+        self.nav_library.connect("toggled", lambda b: self.show_library() if b.get_active() else None)
+        self.nav_player.connect("toggled", lambda b: self.show_player() if b.get_active() else None)
+        group.append(self.nav_library)
+        group.append(self.nav_player)
+        return group
+
+
     def __init__(self, app):
         super().__init__(application=app)
         self.app = app
@@ -25,8 +83,13 @@ class MainWindow(Adw.ApplicationWindow):
         self.repo = app.repo
         self.controller = app.controller
         self.library = app.library
-        self.set_default_size(self.settings.get("window", "width"),
-                              self.settings.get("window", "height"))
+        # A saved desktop size (1180x760) must never be requested on a phone:
+        # the compositor would map the toplevel wider than the 410 dp panel and
+        # it would appear as a 0x0 / off-screen window.  Shrink a saved size to
+        # the real monitor work area before requesting it.
+        self.set_default_size(*self._saved_window_size())
+        from ..application import startup_trace
+        startup_trace("requested_size", size=list(self.get_default_size()))
         self.set_title("Nuxel Book Player")
         self.set_icon_name("org.nuxel.BookPlayer")
         self.add_css_class("nuxel-bookplayer")
@@ -43,18 +106,108 @@ class MainWindow(Adw.ApplicationWindow):
         self._install_drop_target()
         self._build_actions()
         self._notify_size = self.connect("notify::default-width", self._on_size)
+        self.connect("map", self._on_first_map)
+        self.connect("notify::visible", lambda w, p: self._trace_visible())
+        self.connect("notify::mapped", lambda w, p: self._trace_visible())
+        self.connect("notify::width", lambda w, p: self._trace_size("width"))
+        self.connect("notify::height", lambda w, p: self._trace_size("height"))
         GLib.idle_add(self._initial_layout)
+
+    def _saved_window_size(self):
+        """Logical panel size of the phone (GdkWaylandMonitor reports no
+        workarea; on Nuxel the geometry is the full panel under the bars)."""
+        saved_w = self.settings.get("window", "width") or 0
+        saved_h = self.settings.get("window", "height") or 0
+        try:
+            display = Gdk.Display.get_default()
+            monitor = display.get_monitors().get_item(0) if display else None
+            if monitor is not None:
+                geom = monitor.get_geometry()
+                pw = max(320, int(geom.width))
+                ph = max(480, int(geom.height))
+                # On a phone the saved desktop size must never be used; the
+                # panel is the viewport.
+                if pw <= 720:
+                    return (pw, ph)
+                return (min(saved_w or pw, pw), min(saved_h or ph, ph))
+        except Exception:
+            pass
+        return (min(saved_w or 1180, 720), min(saved_h or 760, 1600))
+
+    def _trace_sizes(self, tag):
+        """Opt-in widget-tree dump (NUXEL_BOOKPLAYER_STARTUP_TRACE=1).
+
+        Prints every node whose preferred minimum width exceeds 40 dp, which
+        is how the mobile minimum-width regressions were tracked down.
+        """
+        import os
+        import sys
+        if not os.environ.get("NUXEL_BOOKPLAYER_STARTUP_TRACE"):
+            return
+        rows = []
+        stack = [(self, 0)]
+        while stack:
+            widget, depth = stack.pop()
+            try:
+                minimum, natural = widget.get_preferred_size()
+            except Exception:
+                continue
+            if minimum.width > 40:
+                rows.append((depth, widget, minimum.width, natural.width))
+            child = widget.get_first_child()
+            while child is not None:
+                stack.append((child, depth + 1))
+                child = child.get_next_sibling()
+        print(f"SIZES-{tag} BEGIN", file=sys.stderr, flush=True)
+        for depth, widget, mw, nw in rows:
+            css = " ".join(widget.get_css_classes()[:2])
+            print("SIZES " + "  " * depth +
+                  f"{type(widget).__name__} [{css}] min {mw} nat {nw}",
+                  file=sys.stderr, flush=True)
+        print(f"SIZES-{tag} END", file=sys.stderr, flush=True)
+
+    def _on_first_map(self, *_):
+        from ..application import startup_trace
+        startup_trace("mapped", width=self.get_width(), height=self.get_height())
+        return False
+
+    def _trace_size(self, prop):
+        from ..application import startup_trace
+        startup_trace("size", prop=prop, width=self.get_width(), height=self.get_height(),
+                      default=self.get_default_size())
+
+    def _trace_visible(self):
+        from ..application import startup_trace
+        startup_trace("visible", visible=self.get_visible(), mapped=self.get_mapped(),
+                      width=self.get_width(), height=self.get_height())
 
     # ------------------------------------------------------------ structure
     def _build_ui(self):
         self.toast_overlay = Adw.ToastOverlay()
+        self.toast_overlay.set_size_request(0, 0)
         self.set_content(self.toast_overlay)
         self.root_stack = Gtk.Stack()
+        self.root_stack.set_size_request(0, 0)
         self.root_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self.root_stack.set_transition_duration(160)
         self.toast_overlay.set_child(self.root_stack)
+        # Narrow windows must be usable on a phone without fighting the
+        # toolkit's content-based minimum size: GTK lets the content request a
+        # minimum width, and the compositor rejects smaller toplevels.  A
+        # never-scrolling viewport makes our own layout the size authority.
+        self.viewport = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.viewport.set_vexpand(True)
+        self.viewport.set_overflow(Gtk.Overflow.HIDDEN)
+        self.viewport.set_size_request(0, 0)
+        self.viewport.set_hexpand(True)
+        self.viewport.set_vexpand(True)
         self.adaptive = Adw.Bin()
-        self.root_stack.add_named(self.adaptive, "main")
+        self.adaptive.set_overflow(Gtk.Overflow.HIDDEN)
+        self.adaptive.set_size_request(0, 0)
+        self.adaptive.set_hexpand(True)
+        self.adaptive.set_vexpand(True)
+        self.viewport.append(self.adaptive)
+        self.root_stack.add_named(self.viewport, "main")
 
         # ---- panes first (headers reference them)
         self.library_pane = LibraryPane(self)
@@ -70,7 +223,11 @@ class MainWindow(Adw.ApplicationWindow):
         self.phone_stack_stack.set_vexpand(True)
         self.phone_stack_stack.add_named(self.phone_stack, "phone")
 
-        # phone header
+        # phone header: text-only Adw.HeaderBar.  Adw.HeaderBar measures every
+        # child it places beside the title (and WindowHandle reports menu
+        # popover templates), so a title box with toggle buttons / menu buttons
+        # made the minimum width 359-617 dp.  Title text + two buttons and a
+        # zero-measured menu anchor keep it at ~200 dp.
         self.phone_header = Adw.HeaderBar()
         self.phone_header.add_css_class("nbp-header")
         self._build_phone_header(self.phone_header)
@@ -78,33 +235,33 @@ class MainWindow(Adw.ApplicationWindow):
         # phone shell (header + stack + bottom bar)
         self._phone_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self._phone_box.append(self.phone_header)
-        self._phone_box.append(self.phone_stack_stack)
 
-        # desktop shell
-        self.wide_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.wide_header = Adw.HeaderBar()
-        self.wide_header.add_css_class("nbp-header")
-        self._build_wide_header(self.wide_header)
-        self.wide_box.append(self.wide_header)
-        self.paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
-        self.paned.set_wide_handle(True)
-        self.paned.set_vexpand(True)
-        self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.sidebar.set_size_request(196, -1)
-        self._build_sidebar()
-        self.mid_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        # Desktop middle pane re-uses the library pane; the player is the end pane.
-        self.paned.set_start_child(self.sidebar)
-        self.library_host = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.paned.set_end_child(self.library_host)
-        self.paned.set_position(210)
-        self.wide_box.append(self.paned)
+        # The desktop shell is built lazily (select_layout(True)) only when the
+        # window really is wide: building it up front made the hidden layout
+        # stack report the desktop minimum (597 dp) on a 360 dp phone.
+        self.wide_box = None
 
         self.bottom_bar = self.player_pane.bottom_bar()
         self._phone_box.append(self.bottom_bar)
+        # Mobile primary navigation: Library | Player, always visible at the
+        # bottom like a native app.  (Player transport is pinned inside the
+        # player view's own dock.)
+        self.mobile_nav = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self.mobile_nav.add_css_class("nbp-mobile-nav")
+        self.nav_group.set_halign(Gtk.Align.CENTER)
+        self.nav_group.set_hexpand(True)
+        self.nav_group.set_homogeneous(False)
+        for b in (self.nav_library, self.nav_player):
+            b.set_hexpand(True)
+        self.mobile_nav.append(self.nav_group)
+        self._phone_box.append(self._build_mobile_toolbar())
+        self._phone_box.append(self.phone_stack_stack)
+        self._phone_box.append(self.mobile_nav)
+        GLib.idle_add(lambda: (self._trace_sizes("after-mobile-nav"), False)[1])
 
         self._wide_mode = None
         self.adaptive.set_child(self._layout_host())
+        self._update_geometry_classes()
         self.show_library(animate=False)
 
     def _layout_host(self):
@@ -119,31 +276,23 @@ class MainWindow(Adw.ApplicationWindow):
             phone_box.get_parent().remove(phone_box)
         self.layout_stack.add_named(phone_box, "phone")
         self._phone_box = phone_box
-        if self.wide_box.get_parent() is not None:
-            self.wide_box.get_parent().remove(self.wide_box)
-        self.layout_stack.add_named(self.wide_box, "wide")
         self.layout_stack.set_visible_child_name("phone")
         return self.layout_stack
 
     # ---------------------------------------------------------------- headers
     def _build_phone_header(self, hb):
-        back = W.icon_button("go-previous-symbolic", "Back to library", self.show_library)
-        self.back_button = back
-        hb.pack_start(back)
         self.phone_title = Adw.WindowTitle(title="Nuxel Book Player", subtitle="Library")
         hb.set_title_widget(self.phone_title)
-        self._menu_model = self._build_menu_model()
-        menu = Gtk.MenuButton()
-        menu.set_icon_name("open-menu-symbolic")
-        menu.set_menu_model(self._menu_model)
-        menu.set_tooltip_text("Main menu")
-        hb.pack_end(menu)
-        self.phone_lib_search = W.icon_button("system-search-symbolic", "Search library",
-                                              lambda *a: self.activate_search())
-        hb.pack_end(self.phone_lib_search)
-        self.settings_button = W.icon_button("emblem-system-symbolic", "Preferences",
-                                             lambda *a: self.open_preferences())
-        hb.pack_end(self.settings_button)
+        # Library / Player live in the bottom navigation (mobile app pattern);
+        # the header keeps only the title plus search/settings/menu.
+        self.nav_group = self._build_nav_group()
+        self.back_button = self.nav_library  # kept for API compatibility
+        # THE header rule for a working phone layout: an Adw.HeaderBar
+        # advertises min width title + every pack_start/pack_end child, so a
+        # button cluster plus a 69 dp title exceeded the 360 dp panel.  The
+        # mobile header keeps only the view title; menu/search/settings live
+        # in the mobile toolbar row (see _build_mobile_toolbar).
+
 
     def _build_wide_header(self, hb):
         box = W.hbox(10)
@@ -156,19 +305,66 @@ class MainWindow(Adw.ApplicationWindow):
         self.global_search.set_max_width_chars(32)
         self.global_search.connect("search-changed",
                                    lambda e: self.library_pane.set_search(e.get_text()))
+        # Desktop-only chrome must not set the (hidden) wide layout's minimum
+        # width.  GtkSearchEntry and GtkMenuButton host popovers that GTK
+        # measures even while closed (grandchild popover widening), so the
+        # wide header's packed widgets get fixed sizes and popover parents.
         hb.pack_start(self.global_search)
         prefs = W.icon_button("emblem-system-symbolic", "Preferences",
                               lambda *a: self.open_preferences())
+        prefs.set_size_request(34, 34)
         hb.pack_end(prefs)
-        menu = Gtk.MenuButton()
-        menu.set_icon_name("open-menu-symbolic")
-        menu.set_menu_model(self._build_menu_model())
-        hb.pack_end(menu)
+        _wide_pop = Gtk.PopoverMenu.new_from_model(self._build_menu_model())
+        _wide_menu = Gtk.MenuButton()
+        _wide_menu.set_icon_name("open-menu-symbolic")
+        _wide_menu.set_popover(_wide_pop)
+        _wide_menu.set_size_request(34, 34)
+        hb.pack_end(_wide_menu)
+        self._wide_header = hb
+
+    def _build_mobile_toolbar(self):
+        """Phone: a single 48 dp toolbar row above the Library/Player stack:
+        menu (left), title, search + settings (right).  It belongs to the phone
+        layout (the library has its own search row; the player does not)."""
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        bar.add_css_class("nbp-mobile-toolbar")
+        bar.set_size_request(0, -1)
+        # menu anchor: a fixed 44 dp box holding a zero-measured popover
+        # button (GTK measures popover templates into MenuButton widths).
+        self._menu_model = self._build_menu_model()
+        self.menu_button_phone = Gtk.MenuButton()
+        self.menu_button_phone.set_icon_name("open-menu-symbolic")
+        _pop = Gtk.PopoverMenu.new_from_model(self._menu_model)
+        _pop.set_parent(self.menu_button_phone)
+        self.menu_button_phone.set_popover(_pop)
+        self.menu_button_phone.set_tooltip_text("Main menu")
+        # Zero-size anchor: the 44 dp box captures the tap and opens the popover;
+        # size 1x1 (not 0x0) still keeps the template out of the minimum.
+        self.menu_button_phone.add_css_class("nbp-menu-anchor")
+        self.menu_button_phone.set_size_request(1, 1)
+        bar.append(_MenuHitArea(self.menu_button_phone, 44, 8, 56))
+        self.mobile_title = W.text_label("Nuxel Book Player", ("nbp-title",),
+                                         ellipsize=Pango.EllipsizeMode.END,
+                                         max_lines=1, hexpand=True)
+        self.mobile_title.set_width_chars(1)
+        self.mobile_title.set_max_width_chars(1)
+        bar.append(self.mobile_title)
+        self.phone_lib_search = W.icon_button("system-search-symbolic", "Search library",
+                                              lambda *a: self.activate_search())
+        self.phone_lib_search.set_size_request(44, 44)
+        bar.append(self.phone_lib_search)
+        self.settings_button = W.icon_button("emblem-system-symbolic", "Preferences",
+                                             lambda *a: self.open_preferences())
+        self.settings_button.set_size_request(44, 44)
+        bar.append(self.settings_button)
+        return bar
 
     def _build_menu_model(self):
         model = Gio.Menu()
         m1 = Gio.Menu()
         m1.append("Preferences", "app.preferences")
+        m1.append("Search library", "app.search")
+        m1.append("Quit", "app.quit")
         m1.append("Keyboard Shortcuts", "win.shortcuts")
         model.append_submenu("Application", m1)
         m2 = Gio.Menu()
@@ -269,26 +465,71 @@ class MainWindow(Adw.ApplicationWindow):
         if not width:
             width = self.get_default_size()[0] or 1180
         self.select_layout(width >= PHONE_WIDTH)
+        self._update_geometry_classes()
+
+    def _update_geometry_classes(self):
+        """Fold the real logical size into CSS classes so the mobile layout is
+        tuned for the actual viewport, not a guessed device resolution."""
+        width = self.get_width()
+        height = self.get_height()
+        for cls in ("nbp-narrow", "nbp-tiny", "nbp-short", "nbp-landscape", "nbp-portrait"):
+            self.remove_css_class(cls)
+        if width and width < PHONE_WIDTH:
+            self.add_css_class("nbp-narrow")
+            if width < 360:
+                self.add_css_class("nbp-tiny")
+            if height and width > height:
+                self.add_css_class("nbp-landscape")
+            else:
+                self.add_css_class("nbp-portrait")
 
     def select_layout(self, wide):
         if wide == self._wide_mode:
             return
         if wide:
+            if self.wide_box is None:
+                self._build_wide_shell()
             self._move_child(self.library_pane, self.library_host, before=False)
             self._move_child(self.player_pane, self.library_host, after=True)
             self._show_wide_player()
             self._reparent_bottom(self.wide_box)
             self.layout_stack.set_visible_child_name("wide")
+            self.player_pane.set_view("desktop")
+            self.library_pane.set_view("desktop")
             self.player_pane.enter_layout("desktop")
             self._wide_mode = True
+            self._trace_sizes("after-wide")
         else:
             self._wide_mode = False
             self._move_child(self.library_pane, self.phone_stack, name="library")
             self._move_child(self.player_pane, self.phone_stack, name="player")
             self._reparent_bottom(self._phone_box)
             self.layout_stack.set_visible_child_name("phone")
+            self.player_pane.set_view("phone")
+            self.library_pane.set_view("phone")
             self.player_pane.enter_layout("phone")
+            self._trace_sizes("after-phone")
             self.show_library(animate=False)
+
+    def _build_wide_shell(self):
+        self.wide_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.wide_header = Adw.HeaderBar()
+        self.wide_header.add_css_class("nbp-header")
+        self._build_wide_header(self.wide_header)
+        self.wide_box.append(self.wide_header)
+        self.paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self.paned.set_wide_handle(True)
+        self.paned.set_vexpand(True)
+        self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.sidebar.set_size_request(196, -1)
+        self._build_sidebar()
+        self.mid_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.paned.set_start_child(self.sidebar)
+        self.library_host = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.paned.set_end_child(self.library_host)
+        self.paned.set_position(210)
+        self.wide_box.append(self.paned)
+        self.layout_stack.add_named(self.wide_box, "wide")
 
     def _show_wide_player(self):
         self.library_host.set_orientation(Gtk.Orientation.HORIZONTAL)
@@ -326,7 +567,8 @@ class MainWindow(Adw.ApplicationWindow):
             return
         self.phone_stack.set_visible_child_name("library")
         self.phone_title.set_subtitle("Library")
-        self.back_button.set_visible(False)
+        self.nav_library.set_active(True)
+        self.nav_player.set_active(False)
         self.settings_button.set_visible(True)
         self.phone_lib_search.set_visible(True)
 
@@ -336,7 +578,8 @@ class MainWindow(Adw.ApplicationWindow):
             return
         self.phone_stack.set_visible_child_name("player")
         self.phone_title.set_subtitle("Now Playing")
-        self.back_button.set_visible(True)
+        self.nav_library.set_active(False)
+        self.nav_player.set_active(True)
         self.settings_button.set_visible(False)
         self.phone_lib_search.set_visible(False)
         self.player_pane.refresh_all()
@@ -520,8 +763,8 @@ class MainWindow(Adw.ApplicationWindow):
 
     def on_progress(self, book_ns, total_ns, file_index, in_file_ns):
         self.player_pane.on_progress(book_ns, total_ns, file_index, in_file_ns)
-        if self.app.mpris and int(util.now_ns() // 1_000_000_000) % 2 == 0:
-            pass
+        # Seeked is emitted from the controller for user seeks; periodic ticks
+        # must not fake progress signals (MPRIS consumers interpolate).
 
     def on_controller_event(self, kind, detail):
         if kind == "book_finished":
@@ -539,6 +782,10 @@ class MainWindow(Adw.ApplicationWindow):
             self.player_pane.show_interrupted(detail)
         elif kind == "open_path":
             self.open_path(detail)
+
+    def on_seeked(self, book_ns):
+        if self.app.mpris:
+            self.app.mpris.seeked(self.app.mpris._position_us())
 
     def on_book_changed(self, book, files, chapters):
         self.player_pane.set_book(book, files, chapters)

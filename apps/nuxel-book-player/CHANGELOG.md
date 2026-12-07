@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.0.2 — 2026-12-07
+
+Media-stabilization release: launch reliability, mobile-first layout and
+standards-correct lockscreen (MPRIS) control.
+
+### Startup and activation
+- A second launcher tap (or `org.freedesktop.Application.Activate`) now
+  presents the running window again. `HANDLES_COMMAND_LINE` kept GIO from
+  activating the primary instance, so a hidden/backgrounded player appeared
+  "hung" and a stale visible window could not be raised.
+- Window creation and the first paint no longer depend on the session bus,
+  MPRIS export, D-Bus interrupt watchers or playback restoration: all of those
+  run from idle callbacks after the window is on screen.
+- A corrupt/blocking saved playback checkpoint can no longer delay startup;
+  restoration runs deferred and failures only show a toast.
+- A session-build failure or a window that never maps now shows a visible
+  error dialog instead of a silent blank launch (6 s watchdog).
+- The toplevel reports the `org.nuxel.BookPlayer` WM class so the launcher and
+  compositor can always find and raise it.
+
+### Mobile layout
+- Phone header is now a compact Library / Player switch instead of a
+  back-arrow + title layout; all four library tabs and the search field fit
+  320–412 dp without horizontal overflow.
+- Player: transport bar is pinned below the scrolling content so play/pause
+  and skip buttons are always visible; cover height adapts to the real viewport
+  (never a fixed size that pushes controls off-screen).
+- New quick-action row (speed, sleep timer, add bookmark, chapters, bookmarks)
+  with 44+ dp touch targets and a whole-book progress footer showing the
+  remaining audiobook duration.
+- Portrait and landscape phone layouts (`nbp-portrait`/`nbp-landscape`);
+  long titles/author wrap and are capped to a few lines.
+
+### Lockscreen / MPRIS
+- MPRIS `Position`, `mpris:length`, `Seeked` and `SetPosition` now describe
+  the current chapter track (the item being played) instead of the whole book.
+- `PropertiesChanged` is emitted only for real changes and no longer includes
+  the dead `Position` property; `Seeked` is emitted after user seeks.
+- Chapter title is part of the metadata (album suffix + comment) with artwork.
+
 ## 1.0.1 — 2026-12-07
 
 Bug-fix release focused on first-open reliability, rescan safety and

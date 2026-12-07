@@ -1,7 +1,7 @@
 # Nuxel Book Player — build, test and install (no compilation required).
 APP_ID    := org.nuxel.BookPlayer
 EXE       := nuxel-bookplayer
-VERSION   := 1.0.1
+VERSION   := 1.0.2
 PREFIX    ?= /usr
 DESTDIR   ?=
 PYTHON    ?= python3

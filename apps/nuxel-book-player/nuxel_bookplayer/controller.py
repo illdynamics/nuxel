@@ -31,6 +31,7 @@ class ControllerCallbacks:
     on_book_changed: object = None       # (book, files, chapters)
     on_state: object = None              # (state, detail)
     on_progress: object = None           # (book_ns, total_ns, file_index, in_file_ns)
+    on_seeked: object = None             # (book_ns,) after a user seek
     on_event: object = None              # (kind, detail)
     on_error: object = None              # (message, actionable)
 
@@ -224,15 +225,25 @@ class PlaybackController:
         if not self.files:
             return
         from . import timeline as tl
-        idx, within = tl.resolve(self.durations, book_ns)
+        idx, within = tl.resolve(self.durations, int(book_ns))
         self._seek_confirmed(idx, within, record)
+        self._note_seek()
 
     def seek_relative(self, delta_ns, record=True):
         if not self.files:
             return
         idx, within = timeline.relative_seek(self.durations, self.file_index,
-                                             self.position_in_file, delta_ns)
+                                             self.position_in_file, int(delta_ns))
         self._seek_confirmed(idx, within, record, kind="seek")
+        self._note_seek()
+
+    def _note_seek(self):
+        cb = getattr(self.callbacks, "on_seeked", None)
+        if cb:
+            try:
+                cb(self.book_ns)
+            except Exception:
+                pass
 
     def _seek_relative_confirmed(self, delta_ns):
         self.seek_relative(delta_ns, record=False)

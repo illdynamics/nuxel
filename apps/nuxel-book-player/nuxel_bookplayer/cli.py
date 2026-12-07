@@ -311,6 +311,15 @@ def main(argv=None):
         print("Nuxel Book Player needs PyGObject. Install python3-gobject (Fedora) or "
               "python3-gi (Debian/Ubuntu).", file=sys.stderr)
         return 2
-    from .application import BookPlayerApplication
-    app = BookPlayerApplication()
-    return app.run(argv)
+    import faulthandler
+    fh = None
+    if os.environ.get("NUXEL_BOOKPLAYER_STARTUP_TRACE"):
+        fh = open(os.path.join("/tmp", "nbp-fault-%d.log" % os.getpid()), "w")
+        faulthandler.enable(file=fh, all_threads=True)
+    try:
+        from . import single_instance
+        return single_instance.run(argv)
+    finally:
+        if fh:
+            faulthandler.dump_traceback(file=fh, all_threads=True)
+            fh.close()

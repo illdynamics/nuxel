@@ -54,38 +54,53 @@ class PlayerPane(Gtk.Box):
         self.lock_overlay.set_visible(False)
 
     def _build_content(self):
-        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.content.set_margin_start(14)
-        self.content.set_margin_end(14)
-        self.content.set_margin_top(6)
+        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.content.set_margin_start(12)
+        self.content.set_margin_end(12)
+        self.content.set_margin_top(4)
         self.content.add_css_class("nbp-player-root")
 
-        # ---------- top info row: file/chapter info, history, output, opus, overflow
-        top = W.hbox(6)
+        # ---------- top info row: file/chapter info + overflow menu
+        top = W.hbox(4)
         self.info_label = W.text_label("No audiobook open", ("nbp-muted",),
                                        ellipsize=Pango.EllipsizeMode.END, max_lines=1, hexpand=True)
         top.append(self.info_label)
-        self.history_btn = W.icon_button("document-open-recent-symbolic",
-                                         "Playback history", lambda *a: self.window.dialogs.history())
-        top.append(self.history_btn)
         self.output_btn = W.icon_button("audio-speakers-symbolic", "Audio output",
                                         lambda *a: self.window.dialogs.audio_output())
+        self.output_btn.add_css_class("nbp-compact-btn")
         top.append(self.output_btn)
+        self.history_btn = W.icon_button("document-open-recent-symbolic",
+                                         "Playback history", lambda *a: self.window.dialogs.history())
+        self.history_btn.add_css_class("nbp-compact-btn")
+        top.append(self.history_btn)
         self.opus_btn = W.icon_button("media-record-symbolic", "Convert to Opus",
                                       lambda *a: self.window.dialogs.convert())
+        self.opus_btn.add_css_class("nbp-compact-btn")
         top.append(self.opus_btn)
+        # A popover-menu button keeps its popover content *out* of the pane's
+        # minimum width.  A plain Gtk.MenuButton (GtkPopoverMenuBar-backed)
+        # measured its ~490 dp menu template into the player and forced the
+        # whole window to 514 dp on a 360 dp phone.
         self.overflow = Gtk.MenuButton()
         self.overflow.set_icon_name("view-more-symbolic")
         self.overflow.set_tooltip_text("More actions")
-        self.overflow.set_menu_model(self._overflow_menu())
+        self.overflow.add_css_class("nbp-compact-btn")
+        _ov_pop = Gtk.PopoverMenu.new_from_model(self._overflow_menu())
+        _ov_pop.set_parent(self.overflow)
+        self.overflow.set_popover(_ov_pop)
         top.append(self.overflow)
         self.content.append(top)
 
         # ---------- quick control toolbar
+        # Desktop toolbar: horizontal icon+label buttons with a ~490 dp
+        # minimum, so it is only attached in the wide layout (the mobile quick
+        # row below is the phone equivalent).  Hidden widgets are not measured.
         self.quick_bar = W.hbox(2)
         self.quick_bar.add_css_class("nbp-quick-bar")
         self.quick_bar.set_homogeneous(True)
+        self.quick_bar.set_visible(False)
         self.content.append(self.quick_bar)
+        self.quick_bar_index = self.content.index_of(self.quick_bar) if hasattr(self.content, "index_of") else -1
         self._build_quick_bar()
 
         # ---------- cover + metadata (adaptive)
@@ -96,6 +111,7 @@ class PlayerPane(Gtk.Box):
         self.cover_picture.set_can_shrink(True)
         self.cover_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
         self.cover_picture.add_css_class("nbp-cover-large")
+        self.cover_picture.set_size_request(-1, -1)
         self.cover_stage.set_child(self.cover_picture)
         self._cover_stage_child = self.cover_picture
         self.play_overlay = Gtk.Button()
@@ -123,11 +139,15 @@ class PlayerPane(Gtk.Box):
         meta.set_valign(Gtk.Align.END)
         self.title_label = W.text_label("Choose an audiobook", ("nbp-player-title",),
                                         wrap=True, max_lines=3, xalign=0.5)
+        self.title_label.set_width_chars(1)
+        self.title_label.set_max_width_chars(1)
         self.title_label.set_justify(Gtk.Justification.CENTER)
         self.author_label = W.text_label("", ("nbp-player-author",), wrap=True,
                                          max_lines=2, xalign=0.5)
+        self.author_label.set_width_chars(1)
+        self.author_label.set_max_width_chars(1)
         self.progress_label = W.text_label("", ("nbp-muted",), xalign=0.5)
-        self.percent_bar = Gtk.ProgressBar()
+        self.percent_bar = W.shrinkbar(Gtk.ProgressBar())
         self.percent_bar.set_show_text(True)
         self.percent_bar.add_css_class("nbp-accent-bar")
         meta.append(self.title_label)
@@ -157,36 +177,81 @@ class PlayerPane(Gtk.Box):
         self.chapter_label = W.text_label("No chapter", ("nbp-player-chapter",),
                                           ellipsize=Pango.EllipsizeMode.END, max_lines=2,
                                           xalign=0.5, wrap=True)
+        self.chapter_label.set_width_chars(1)
+        self.chapter_label.set_max_width_chars(1)
         self.chapter_button.set_child(self.chapter_label)
         self.chapter_button.set_tooltip_text("Open chapter list")
         self.chapter_button.connect("clicked", lambda *a: self.window.dialogs.chapters())
         self.next_btn = W.icon_button("go-next-symbolic", "Next chapter",
                                       lambda *a: self._nav(self.controller.next_chapter))
+        for b in (self.prev_btn, self.next_btn):
+            b.add_css_class("nbp-nav")
         nav.append(self.prev_btn)
         nav.append(self.chapter_button)
         nav.append(self.next_btn)
         self.content.append(nav)
 
+        # ---------- mobile quick actions (speed / sleep / bookmark / chapters)
+        quick = W.hbox(4)
+        quick.set_homogeneous(True)
+        quick.set_overflow(Gtk.Overflow.HIDDEN)
+        quick.add_css_class("nbp-mobile-quick")
+        self.mobile_speed_btn = self._quick_action("media-playback-speed-symbolic",
+                                                   "Playback speed", lambda *a: self.window.dialogs.speed())
+        self.mobile_sleep_btn = self._quick_action("alarm-symbolic",
+                                                   "Sleep timer", lambda *a: self.window.show_sleep_dialog())
+        self.mobile_mark_btn = self._quick_action("bookmark-new-symbolic",
+                                                  "Add bookmark", lambda *a: self.add_bookmark_quick())
+        self.mobile_chapters_btn = self._quick_action("view-list-symbolic",
+                                                      "Chapters", lambda *a: self.window.dialogs.chapters())
+        self.mobile_marks_btn = self._quick_action("document-open-recent-symbolic",
+                                                   "Bookmarks", lambda *a: self.window.dialogs.bookmarks())
+        for b in (self.mobile_speed_btn, self.mobile_sleep_btn, self.mobile_mark_btn,
+                  self.mobile_chapters_btn, self.mobile_marks_btn):
+            quick.append(b)
+        self.content.append(quick)
+
+        # ---------- whole-book progress (Smart Audiobook style footer)
+        self.book_bar = W.shrinkbar(Gtk.ProgressBar())
+        self.book_bar.set_show_text(True)
+        self.book_bar.add_css_class("nbp-book-bar")
+        self.book_bar_row = W.hbox(6)
+        self.book_bar_row.append(self.book_bar)
+        self.book_left_label = W.text_label("", ("nbp-time",), ellipsize=Pango.EllipsizeMode.END)
+        self.book_bar_row.append(self.book_left_label)
+        self.content.append(self.book_bar_row)
+
         # ---------- seek
         self.seek = W.SeekScale(on_change=self._seek_drag, on_release=self._seek_release)
         self.content.append(self.seek)
-        mode_row = W.hbox(0, halign=Gtk.Align.CENTER)
+        # Segmented Chapter/File/Book switch.  Labelled buttons report their
+        # natural width (88+115+59 = 353 dp with the earlier labels) as a
+        # minimum, so the segments are laid out inside a non-measured overlay
+        # exactly like the library filter tabs.
+        self.mode_holder = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self.mode_holder.add_css_class("nbp-mode-row")
+        self.mode_holder.set_size_request(0, 40)
+        self.mode_overlay = Gtk.Overlay()
+        self.mode_overlay.set_child(Gtk.Box())
+        self.mode_fixed = Gtk.Fixed()
+        self.mode_overlay.add_overlay(self.mode_fixed)
+        self.mode_holder.append(self.mode_overlay)
         self.mode_buttons = {}
-        group = None
+        self.mode_buttons_order = []
         for key, label in SEEK_MODES:
-            b = Gtk.ToggleButton(label=label)
+            b = Gtk.Button(label=label)
             b.add_css_class("flat")
             b.add_css_class("nbp-tab")
-            if group is None:
-                group = b
-            else:
-                b.set_group(group)
-            b.connect("toggled", lambda btn, k=key: self._set_seek_mode(k) if btn.get_active() else None)
-            mode_row.append(b)
+            b.set_size_request(80, 34)
+            b.connect("clicked", lambda btn, k=key: self._set_seek_mode(k))
+            self.mode_fixed.put(b, 0, 3)
             self.mode_buttons[key] = b
-        if self._seek_mode in self.mode_buttons:
-            self.mode_buttons[self._seek_mode].set_active(True)
-        self.content.append(mode_row)
+            self.mode_buttons_order.append((key, b))
+        self._mode_width = 0
+        self.mode_overlay.connect("notify::width", self._layout_mode_row)
+        self.mode_overlay.connect("map", self._layout_mode_row)
+        self._mark_seek_mode()
+        self.content.append(self.mode_holder)
 
         # ---------- transport
         self.transport = W.hbox(8)
@@ -202,11 +267,31 @@ class PlayerPane(Gtk.Box):
         self.play_button.connect("clicked", lambda *a: self.controller.toggle())
         self.btn_fwd10 = self._skip_button("+10", self.settings.skip_short_ns)
         self.btn_fwd60 = self._skip_button("+60", self.settings.skip_long_ns)
+        self.btn_back10.add_css_class("nbp-skip-mark")
+        self.btn_back60.add_css_class("nbp-skip-mark")
+        self.btn_fwd10.add_css_class("nbp-skip-mark")
+        self.btn_fwd60.add_css_class("nbp-skip-mark")
         for b in (self.btn_back60, self.btn_back10, self.play_button,
                   self.btn_fwd10, self.btn_fwd60):
             self.transport.append(b)
         self.content.append(self.transport)
+        # On phones the transport is pinned under the scrolling content so the
+        # play button can never be scrolled off-screen.
+        self.transport_dock = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.transport_dock.add_css_class("nbp-transport-dock")
+        self.transport_dock.set_visible(False)
+        self.append(self.transport_dock)
         return self.content
+
+    def _quick_action(self, icon, tooltip, callback):
+        b = Gtk.Button()
+        img = Gtk.Image.new_from_icon_name(icon)
+        img.set_pixel_size(20)
+        b.set_child(img)
+        b.add_css_class("nbp-quick-pill")
+        b.set_tooltip_text(tooltip)
+        b.connect("clicked", callback)
+        return b
 
     def _skip_button(self, text, delta_fn):
         b = Gtk.Button()
@@ -309,6 +394,31 @@ class PlayerPane(Gtk.Box):
         return ov
 
     # ============================================================== layout
+    def set_view(self, view):
+        """``phone``: content scrolls, but the transport bar is pinned so the
+        play/pause and skip buttons are always reachable without scrolling.
+        ``desktop``: the whole pane scrolls (large composed "Now Playing")."""
+        self._view = view
+        if not hasattr(self, "transport_dock"):
+            return
+        current = self.transport.get_parent()
+        if hasattr(self, "quick_bar"):
+            self.quick_bar.set_visible(view != "phone")
+        if view == "phone":
+            if current is self.content:
+                self.content.remove(self.transport)
+            if self.transport.get_parent() is None:
+                self.transport_dock.append(self.transport)
+            self.transport_dock.set_visible(True)
+            self.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            self.content.set_margin_bottom(2)
+        else:
+            if current is self.transport_dock:
+                self.transport_dock.remove(self.transport)
+            if self.transport.get_parent() is None:
+                self.content.append(self.transport)
+            self.transport_dock.set_visible(False)
+
     def enter_layout(self, mode):
         self._layout = mode
         if mode == "desktop":
@@ -347,10 +457,10 @@ class PlayerPane(Gtk.Box):
     def _update_cover_height(self):
         width = self.get_width() if self.get_width() > 0 else 360
         if self._layout == "desktop":
-            h = 300
+            self.cover_stage.set_size_request(300, 300)
         else:
-            h = max(180, min(300, int(width * 0.62)))
-        self.cover_stage.set_size_request(-1 if self._layout == "desktop" else -1, h if self._layout == "phone" else 300)
+            h = max(150, min(260, int(width * 0.52)))
+            self.cover_stage.set_size_request(-1, h)
 
     def bottom_bar(self):
         if self._bottom_bar is None:
@@ -402,6 +512,7 @@ class PlayerPane(Gtk.Box):
         self._update_chapter()
         self._update_seek_mode()
         self.refresh_play_button(self.controller.engine.state)
+        self._update_mobile_quick()
 
     def _pick_cover(self, book):
         for c in (book.cover_file, book.cover_embedded_cache, book.cover_online_cache):
@@ -501,7 +612,24 @@ class PlayerPane(Gtk.Box):
     def _set_seek_mode(self, key):
         self._seek_mode = key
         self.settings.set("playback", "seek_mode", key)
+        self._mark_seek_mode()
         self._update_seek_mode()
+
+    def _layout_mode_row(self, *_):
+        width = self.mode_overlay.get_width()
+        if width <= 0 or width == self._mode_width:
+            return
+        self._mode_width = width
+        n = len(self.mode_buttons_order)
+        seg = max(1, width // n)
+        for i, (key, b) in enumerate(self.mode_buttons_order):
+            b.set_size_request(seg - 4, 34)
+            self.mode_fixed.move(b, i * seg + 2, 3)
+        self.mode_fixed.set_size_request(width, 40)
+
+    def _mark_seek_mode(self):
+        for k, b in getattr(self, "mode_buttons_order", []):
+            (b.add_css_class if k == self._seek_mode else b.remove_css_class)("active")
 
     def _update_seek_mode(self):
         self.seek.set_range(self._seek_total())
@@ -531,6 +659,12 @@ class PlayerPane(Gtk.Box):
             self.seek.remaining.set_text(util.format_clock(remaining, remaining=True))
         if self.book:
             self._update_info_light()
+            total = max(1, int(c.total_ns))
+            pct = max(0.0, min(1.0, c.book_ns / total))
+            self.book_bar.set_fraction(pct)
+            self.book_bar.set_text(f"{pct * 100:.0f}% of book")
+            rem_book = max(0, total - c.book_ns)
+            self.book_left_label.set_text(util.format_human(rem_book) + " left in book")
 
     def _update_info_light(self):
         c = self.controller
@@ -657,6 +791,7 @@ class PlayerPane(Gtk.Box):
             self.window.dialogs.statistics()
 
     def _update_quick_states(self):
+        self._update_mobile_quick()
         if not hasattr(self, "quick_buttons"):
             return
         if "sleep" in self.quick_buttons:
@@ -669,6 +804,16 @@ class PlayerPane(Gtk.Box):
         if "lock" in self.quick_buttons:
             btn = self.quick_buttons["lock"]
             (btn.add_css_class if self._lock else btn.remove_css_class)("active")
+
+    def _update_mobile_quick(self):
+        if not hasattr(self, "mobile_speed_btn"):
+            return
+        c = self.controller
+        self.mobile_speed_btn.set_tooltip_text(f"Playback speed {c.speed:g}x")
+        rem = c.sleep_remaining() if hasattr(c, "sleep_remaining") else 0
+        self.mobile_sleep_btn.set_tooltip_text(
+            f"Sleep timer: {util.format_human(rem)}" if rem else "Sleep timer")
+        (self.mobile_sleep_btn.add_css_class if rem else self.mobile_sleep_btn.remove_css_class)("active")
 
     def cycle_repeat(self):
         order = ["off", "chapter", "book"]

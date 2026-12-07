@@ -17,7 +17,10 @@
 window.nuxel-bookplayer {
   background: var(--nbp-bg);
   color: var(--nbp-text);
+  min-width: 0;
+  min-height: 0;
 }
+window.nuxel-bookplayer > * { min-width: 0; }
 window.nuxel-bookplayer.amoled {
   --nbp-bg: #000000;
   --nbp-surface: #06090b;
@@ -50,6 +53,7 @@ headerbar.nbp-header {
 toolbarview .nbp-library-bar { min-height: 48px; }
 
 .nbp-tabs {
+  min-width: 0;
   background: var(--nbp-surface);
   border-radius: 999px;
   padding: 3px;
@@ -58,7 +62,8 @@ toolbarview .nbp-library-bar { min-height: 48px; }
 .nbp-tab {
   border-radius: 999px;
   min-height: 34px;
-  padding: 0 14px;
+  min-width: 0;
+  padding: 0 10px;
   color: var(--nbp-muted);
   font-weight: 600;
 }
@@ -127,7 +132,8 @@ nbp-progressbar > trough { min-height: 6px; border-radius: 3px; }
 .nbp-transport .nbp-play:hover { filter: brightness(1.08); }
 .nbp-transport .nbp-skip-label { font-weight: 800; font-size: 0.78em; color: var(--nbp-text); }
 
-.nbp-seek-scale trough { min-height: 10px; border-radius: 6px; background: var(--nbp-surface-2); }
+.nbp-seek-scale { min-width: 0; }
+.nbp-seek-scale trough { min-height: 10px; border-radius: 6px; background: var(--nbp-surface-2); min-width: 0; }
 .nbp-seek-scale highlight { background: var(--nbp-accent); border-radius: 6px; }
 .nbp-seek-scale slider { min-width: 20px; min-height: 20px; }
 
@@ -178,3 +184,114 @@ paned > separator, .nbp-vsep { background: var(--nbp-border); }
 .nbp-queue-row:hover { background: var(--nbp-surface); }
 
 .nbp-spoiler-hidden { filter: blur(5px); }
+
+/* ============================================================ mobile-first */
+/* Nav switch in the phone header (Library / Player). */
+.nbp-nav-group {
+  background: var(--nbp-surface);
+  border-radius: 999px;
+  padding: 2px;
+}
+.nbp-nav-toggle {
+  min-height: 36px;
+  min-width: 64px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-weight: 700;
+  color: var(--nbp-muted);
+}
+.nbp-nav-toggle:checked {
+  background: color-mix(in srgb, var(--nbp-accent) 22%, transparent);
+  color: var(--nbp-accent);
+}
+/* Tabs must never force a horizontal overflow on a 320 dp screen. */
+.nbp-tabs .nbp-tab {
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  font-size: 0.82em;
+}
+.nbp-tool-extra { min-width: 44px; min-height: 44px; }
+.nbp-compact-btn { min-width: 40px; min-height: 40px; }
+
+/* Player: quick action row (speed / sleep / bookmark / chapters) */
+.nbp-mobile-quick button, .nbp-quick-pill {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 12px;
+  background: var(--nbp-surface);
+  color: var(--nbp-text);
+  border: 1px solid var(--nbp-border);
+}
+.nbp-quick-pill.active {
+  color: var(--nbp-accent);
+  border-color: color-mix(in srgb, var(--nbp-accent) 55%, transparent);
+}
+.nbp-nav { min-width: 48px; min-height: 48px; }
+
+/* Transport: pinned under the scrolling content on phones. */
+.nbp-transport {
+  padding: 2px 0 2px 0;
+}
+.nbp-transport button { min-width: 52px; min-height: 52px; }
+.nbp-transport .nbp-play { min-width: 74px; min-height: 74px; }
+.nbp-transport-dock {
+  padding: 4px 12px 8px 12px;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--nbp-bg) 65%, transparent), var(--nbp-bg) 55%);
+}
+.nbp-transport-dock .nbp-transport button { min-width: 54px; min-height: 54px; }
+.nbp-transport-dock .nbp-transport .nbp-play { min-width: 72px; min-height: 72px; }
+
+/* Whole-book progress footer. */
+.nbp-book-bar { min-height: 8px; }
+.nbp-book-bar > trough > progress {
+  background: var(--nbp-accent);
+  border-radius: 4px;
+}
+
+/* Short viewports (landscape phone): drop the decorative cover, shrink type. */
+window.nuxel-bookplayer.nbp-short .nbp-cover-stage { min-height: 120px; }
+window.nuxel-bookplayer.nbp-landscape .nbp-cover-large { min-height: 110px; }
+window.nuxel-bookplayer.nbp-tiny .nbp-nav-toggle { min-width: 52px; padding: 0 8px; }
+window.nuxel-bookplayer.nbp-tiny .nbp-tab { padding: 0 6px; font-size: 0.74em; }
+
+/* Slightly smaller cover on the narrowest phone widths. */
+window.nuxel-bookplayer.nbp-narrow .nbp-player-title { font-size: 1.16em; }
+window.nuxel-bookplayer.nbp-narrow .nbp-player-author { font-size: 0.95em; }
+
+/* Bottom primary navigation (Library / Player). */
+.nbp-mobile-nav {
+  padding: 4px 10px 8px 10px;
+  background: var(--nbp-bg);
+  border-top: 1px solid var(--nbp-border);
+}
+.nbp-mobile-nav .nbp-nav-group { padding: 3px; }
+.nbp-mobile-nav .nbp-nav-toggle { min-height: 44px; font-size: 1.0em; }
+/* Zero-measured menu anchors. */
+.nbp-menu-anchor { min-width: 0; min-height: 0; padding: 0; }
+
+/* Mobile toolbar row (menu | title | search | settings). */
+.nbp-mobile-toolbar {
+  min-height: 48px;
+  padding: 2px 4px;
+  border-bottom: 1px solid var(--nbp-border);
+}
+/* Progress bars must not carry a 152 dp intrinsic minimum. */
+progressbar, progressbar > trough, progressbar > trough > progress { min-width: 0; }
+.nbp-progress, .nbp-accent-bar, .nbp-book-bar { min-width: 0; }
+/* Library tabs shrink to fit 320 dp. */
+.nbp-tabs .nbp-tab { min-width: 0; padding: 0 8px; }
+
+/* Library tabs: compact, shrinkable segments. */
+.nbp-tabs .nbp-tab { min-width: 0; padding: 0 4px; font-size: 0.74em; min-height: 36px; }
+.nbp-tabs { margin: 4px 6px; }
+
+/* Tabs overflow instead of setting the window minimum. */
+.nbp-tabs, .nbp-tabs * { min-width: 0; }
+.nbp-tabs button { min-width: 0; }
+
+.nbp-tab, .nbp-tab-label { min-width: 0; }
+
+.nbp-mode-row { margin: 2px 0; }
+.nbp-mode-row .nbp-tab { min-width: 0; padding: 0 4px; font-size: 0.8em; }
