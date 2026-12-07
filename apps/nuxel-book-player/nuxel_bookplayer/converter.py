@@ -54,7 +54,7 @@ def _gst_convert(src, dst, bitrate, mono):
 
 def _ffmpeg_convert(src, dst, bitrate, mono):
     cmd = ["ffmpeg", "-loglevel", "error", "-y", "-i", str(src), "-vn", "-c:a", "libopus",
-           "-b:a", f"{bitrate}k"]
+           "-b:a", f"{bitrate}k", "-f", "ogg"]
     if mono:
         cmd += ["-ac", "1"]
     cmd.append(str(dst))
@@ -69,7 +69,8 @@ def _copy_tags(src, dst):
     try:
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(src), "-i", str(dst),
                         "-map", "0:a", "-map", "1:a", "-map_metadata", "0",
-                        "-c", "copy", "-f", "ogg", tmp], check=True, timeout=600)
+                        "-c:a", "libopus", "-b:a", "64k", "-f", "ogg", tmp],
+                       check=True, timeout=600)
         os.replace(tmp, dst)
     except Exception:
         try:
