@@ -303,7 +303,7 @@ def main(argv=None) -> int:
                 if not failed:
                     break
                 time.sleep(1)
-            if failed:
+            if not failed:
                 # A bridge that starts then exits (for example because one
                 # grant file is unreadable) can look "active" to a single early
                 # probe.  Require the same healthy set across a short stability

@@ -45,3 +45,16 @@ def test_incomplete_or_failed_trace():
                    'zwp_linux_buffer_params_v1@9.failed()',
                    'wl_display@1.error(wl_surface@8, 0, "bad buffer")')
     assert len(result['errors']) == 3
+
+
+def test_fedora_queue_and_wallclock_trace_format():
+    result = trace.classify([
+        '[02:59:37.397890] {Default Queue}  -> wl_compositor#6.create_surface(new id wl_surface#41)',
+        '[02:59:37.473025] {mesa egl surface queue}  -> zwp_linux_buffer_params_v1#48.create_immed(new id wl_buffer#49, 720, 1520, 875713089, 0)',
+        '[02:59:37.473044] {mesa egl surface queue}  -> wl_surface#41.attach(wl_buffer#49, 0, 0)',
+        '[02:59:37.473073] {mesa egl surface queue}  -> wl_surface#41.commit()',
+        '[02:59:37.491664] {mesa egl surface queue} wl_buffer#49.release()',
+    ])
+    assert result['messages'] == 5
+    assert result['surfaces']['41:1'] == {'dmabuf': 1}
+    assert result['errors'] == []

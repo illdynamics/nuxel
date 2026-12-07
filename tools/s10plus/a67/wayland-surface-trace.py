@@ -11,11 +11,12 @@ import json
 import re
 import sys
 
-MESSAGE = re.compile(r'^\s*\[\s*\d+(?:\.\d+)?\]\s*(?P<out>->\s*)?'
-                     r'(?P<iface>\w+)@(?P<id>\d+)\.(?P<method>\w+)\((?P<args>.*)\)\s*$')
-NEW_BUFFER = re.compile(r'\bnew id wl_buffer@(\d+)\b')
-BUFFER = re.compile(r'^wl_buffer@(\d+)(?:,|$)')
-NEW_SURFACE = re.compile(r'\bnew id wl_surface@(\d+)\b')
+MESSAGE = re.compile(r'^\s*\[\s*(?:\d+:\d+:)?\d+(?:\.\d+)?\]\s*'
+                     r'(?:\{[^}]*\}\s*)?(?P<out>->\s*)?'
+                     r'(?P<iface>\w+)[@#](?P<id>\d+)\.(?P<method>\w+)\((?P<args>.*)\)\s*$')
+NEW_BUFFER = re.compile(r'\bnew id wl_buffer[@#](\d+)\b')
+BUFFER = re.compile(r'^wl_buffer[@#](\d+)(?:,|$)')
+NEW_SURFACE = re.compile(r'\bnew id wl_surface[@#](\d+)\b')
 
 
 def classify(lines):

@@ -168,6 +168,8 @@ def main():
                         "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-native-decon.diff",
                         "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-producer.diff",
                         "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-server.c-kbase-dmabuf.diff",
+                        "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-surface-evidence.diff",
+                        "tools/s10plus/a69-nuxel-zc-present/phoc-integration/nuxel-surface-evidence.h",
                     )
                 ],
                 "configure": ["embed-wlroots=disabled", "xwayland=disabled"],

@@ -3363,7 +3363,15 @@ int main(int argc, char **argv) {
       g_strcmp0(disable_compositing, "1") != 0) {
     g_setenv("GDK_GL", "gles,always", TRUE);
   }
+  /* Diagnostic-only: libwayland caches this setting when GTK opens the UI
+     connection. Clear it before WebKit spawns helpers so their independent
+     connections cannot contaminate the host's client trace. */
+  gboolean trace_ui = g_strcmp0(g_getenv("NUXEL_WAYLAND_TRACE"), "1") == 0;
+  if (trace_ui)
+    g_setenv("WAYLAND_DEBUG", "client", TRUE);
   gtk_init(&argc, &argv);
+  if (trace_ui)
+    g_unsetenv("WAYLAND_DEBUG");
   const char *url = getenv("NUXEL_HOME_URL");
   if (!url || !*url) url = DEFAULT_URL;
   char urlbuf[1024];

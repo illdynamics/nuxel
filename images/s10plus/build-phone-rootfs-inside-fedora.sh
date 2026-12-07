@@ -118,12 +118,35 @@ index_args=()
 if [ -n "$PIP_INDEX" ]; then index_args=(--index-url "$PIP_INDEX"); fi
 # Do not silently switch indexes or downgrade pins. Download all transitive
 # dependencies as wheels for the verified target ABI, not host x86 binaries.
-if ! PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 \
+# CI has observed transient "Temporary failure in name resolution" (host DNS
+# flapping) that pip's single internal retry window does not survive. Retry the
+# whole download attempt with bounded exponential backoff on that exact class of
+# transient failure; never retry a deterministic resolver/pin/ABI error.
+pip_wheel_download() {
+  PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 \
     python3 -m pip download --only-binary=:all: --dest "$WHEELHOUSE" \
-      "${index_args[@]}" onnxruntime==1.32.0 tokenizers==0.22.2 numpy==2.5.5; then
-  echo 'ERROR: PenGuru wheel resolution/download failed in the Fedora builder; inspect index availability, network and target ABI' >&2
-  exit 1
-fi
+      "${index_args[@]}" onnxruntime==1.32.0 tokenizers==0.22.2 numpy==2.5.5
+}
+pip_attempt=0
+pip_last=''
+until pip_wheel_download 2>"$WHEELHOUSE/pip-download.stderr"; do
+  pip_attempt=$((pip_attempt + 1))
+  pip_last="$(cat "$WHEELHOUSE/pip-download.stderr" 2>/dev/null)"
+  # Retry only transient network/DNS conditions, up to a bounded ceiling.
+  if ! printf '%s' "$pip_last" | grep -Eq 'name resolution|Temporary failure|connection .* (lost|reset|timed out)|Failed to establish a new connection|timed out'; then
+    { echo "ERROR: PenGuru wheel resolution/download failed in the Fedora builder (non-transient); inspect index availability, network and target ABI"; echo "$pip_last"; } >&2
+    rm -f "$WHEELHOUSE/pip-download.stderr"
+    exit 1
+  fi
+  if [ "$pip_attempt" -ge 8 ]; then
+    { echo "ERROR: PenGuru wheel download still failing after $pip_attempt transient retries:"; echo "$pip_last"; } >&2
+    rm -f "$WHEELHOUSE/pip-download.stderr"
+    exit 1
+  fi
+  sleep $(( (pip_attempt < 4) ? 15 : 30 ))
+  echo "pip download transient failure (attempt $pip_attempt/8): retrying" >&2
+done
+rm -f "$WHEELHOUSE/pip-download.stderr"
 python3 /nuxel/tools/s10plus/lock-penguru-wheelhouse.py "$WHEELHOUSE" > "$WHEELHOUSE/requirements.lock"
 chroot "$STAGE" python3 -m venv --system-site-packages /opt/nuxel-penguru-venv
 # Isolate ambient pip configuration; offline install must not contact an index.

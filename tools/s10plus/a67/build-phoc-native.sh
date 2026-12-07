@@ -27,10 +27,12 @@ PATCHES=(
   tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-native-decon.diff
   tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-producer.diff
   tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-server.c-kbase-dmabuf.diff
+  tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-surface-evidence.diff
 )
 for patch in "${PATCHES[@]}"; do
   patch --batch --forward --fuzz=0 -d "$WORK/src" -p1 < "$ROOT/$patch"
 done
+install -m 0644 "$ROOT/tools/s10plus/a69-nuxel-zc-present/phoc-integration/nuxel-surface-evidence.h" "$WORK/src/src/"
 # Meson omits wlroots' have_* feature variables from its uninstalled .pc.
 # Carry the exact generated feature values into an isolated build-only .pc.
 mkdir -p "$WORK/pkgconfig"
@@ -53,5 +55,6 @@ nm -D "$OUT/phoc" | grep 'U wlr_linux_dmabuf_v1_create_with_formats'
   printf 'phoc_version=%s\nphoc_archive_sha256=%s\n' "$PHOC_VERSION" "$PHOC_ARCHIVE_SHA256"
   sha256sum "$TARBALL" "$WLROOTS_BUILD/libwlroots-0.19.so" "$OUT/phoc"
   for patch in "${PATCHES[@]}"; do sha256sum "$ROOT/$patch"; done
+  sha256sum "$ROOT/tools/s10plus/a69-nuxel-zc-present/phoc-integration/nuxel-surface-evidence.h"
 } > "$OUT/phoc-build-receipt.txt"
 cat "$OUT/phoc-build-receipt.txt"
