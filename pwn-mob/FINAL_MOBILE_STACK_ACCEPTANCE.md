@@ -68,3 +68,29 @@ SMS sent: 0. Reboots: 0. Private numbers in repo: none. Recordings: on-device on
 - e5d739ab telephony: complete D-Bus policy Radio1Bridge + Radio1Control
 - d383e3e1 telephony: fix call recording under ProtectHome sandbox
 - 8ff7c2d5 telephony: radiod recordings ReadWritePaths drop-in
+
+## v0.9.46-beta — live-device reconciliation (2026-12-08, run 3)
+
+Reconciled the integrated feature branch (HEAD 17b61206) with the live Samsung
+and committed previously device-only telephony fixes, then rebuilt +
+checksum-verified on-device.
+
+| Gate | Result | Evidence |
+| ---- | ------ | -------- |
+| Mic capture rate race fixed | PASS | `a->cap_rate=a->play_rate=48000` set pre-thread (chipmunk→silence root cause) |
+| Direct-ALSA capture handle lifecycle | PASS | drop/close `a->cap` between calls; idempotence keys on `a->cap` |
+| GNOME Calls outbound call binding | PASS | ofono-bridge polls GetCalls → real `/nuxel0/voicecallNN` |
+| GNOME Calls Speaker/Mute relay in repo | PASS | `services/nuxel-callaudio-bridge/` added |
+| Speakerphone default route | PASS | `NUXEL_CALL_DEFAULT_ROUTE=speaker` (base unit + live drop-in 98) |
+| Live built-in mic health | PASS | raw hw:0,13 peak 4301 / rms 1811 / 0.12% zeros (not silent) |
+| nuxel-radiod built == deployed | PASS | b229f96265001400eb1b33591586272c |
+| nuxel-ofono-bridge built == deployed | PASS | 43ce38252af22b225d8e1f7719252cf6 |
+| Bookplayer CI packaging drift | PASS | deb version derived from tarball (fixes test-and-package) |
+| Version bump | PASS | v0.9.45-beta → v0.9.46-beta (repo + /usr/share/nuxel/VERSION) |
+
+### Remaining PENDING (owner-supervised physical only)
+- Four carrier voicemail round trips (2 GNOME Calls + 2 Nuxel Phone).
+- GNOME Calls Speaker/Mute physical button verification.
+- Nuxel Phone Dial timing feel.
+- Authorized post-deploy reboot (PIN 3838 re-entry).
+No unattended carrier calls were made. No private numbers/recordings committed.
