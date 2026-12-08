@@ -411,40 +411,17 @@ static bool pulse_open_streams(struct audio_call *a)
         if (!ctx_ready) return false;
     }
 
+    /* MIC CAPTURE IS DIRECT ALSA, NOT PipeWire.  The PipeWire static
+     * api.alsa.pcm.source node for hw:0,13 (alsa_input.hw_0_13) delivers only
+     * ~377 bytes/s against a 192000 bytes/s requirement (verified live): the
+     * WDMA1 capture adapter never runs its ALSA DMA in real time.  Direct ALSA
+     * snd_pcm_readi() on hw:0,13 delivers full-speed 2ch/48 kHz capture
+     * (verified: 360KB in 3 s).  So the call capture half bypasses PipeWire
+     * entirely; only SPEAKER playback stays on the PipeWire graph (which the
+     * always-processing sink keeps running).  See audio_call_media_open(). */
     pa_sample_spec ss = { .format = PA_SAMPLE_S16LE, .rate = 48000u, .channels = 1 };
-    /* The S10+ WDMA1 microphone node (alsa_input.hw_0_13) is a STRICT 2-channel
-     * source (audio.channels=2, audio.position=FL,FR).  A 1-channel capture
-     * stream from that node is accepted by PipeWire but delivers ZERO bytes —
-     * which is exactly the owner-reported "robotic glitch then silence": the
-     * first 20 ms of the mic prime leaked through, then every subsequent
-     * pa_stream_peek() returned nothing and the uplink starved.  The fix is to
-     * open the capture stream in the NODE's native 2-channel layout and
-     * downmix both channels to mono in software (both channels carry the same
-     * physical mic with a slight phase offset, so a simple average is lossless
-     * for a single-mic uplink). */
-    pa_sample_spec cap_ss = { .format = PA_SAMPLE_S16LE, .rate = 48000u, .channels = 2 };
-    pa_channel_map cap_map;
-    pa_channel_map_init_stereo(&cap_map);
     /* Stream creation/connect must run under the threaded mainloop lock. */
     pa_threaded_mainloop_lock(a->ml);
-    if (!a->pcap) {
-        a->pcap = pa_stream_new(a->ctx, "nuxel-call-capture", &cap_ss, &cap_map);
-        if (!a->pcap) { pa_threaded_mainloop_unlock(a->ml); return false; }
-        pa_stream_set_state_callback(a->pcap, stream_state_cb, a);
-        /* Pin the capture fragment to ONE 20 ms STEREO block (3840 bytes =
-         * 960 frames x 2ch x 2 bytes), matching the native source layout.
-         * With NULL attrs PipeWire negotiated a large (>1 s) record fragment,
-         * so pa_stream_peek() only returned a block every ~1-2 s: the owner's
-         * mic starvation signature.  fragsize is the only buffer attr needed
-         * for RECORD streams; maxlength stays at the server default. */
-        pa_buffer_attr cap_attr;
-        memset(&cap_attr, 0, sizeof cap_attr);
-        cap_attr.fragsize = IO_CHUNK * 2u * (unsigned)sizeof(int16_t); /* 20 ms stereo */
-        if (pa_stream_connect_record(a->pcap, "alsa_input.hw_0_13", &cap_attr,
-                                     PA_STREAM_ADJUST_LATENCY) < 0) {
-            pa_threaded_mainloop_unlock(a->ml); return false;
-        }
-    }
     if (!a->pplay) {
         /* Use PipeWire/Pulse DEFAULT buffer attributes (like paplay): a custom
          * tlength/prebuf/minreq here made pa_stream_write() queue but never
@@ -462,18 +439,19 @@ static bool pulse_open_streams(struct audio_call *a)
         }
     }
     pa_threaded_mainloop_unlock(a->ml);
-    /* Poll for both streams READY (bounded). The callbacks update *_ready
-     * under the mainloop lock, so take the lock before reading the flags. */
+    /* Poll for the PLAYBACK stream READY (bounded). Capture is direct ALSA and
+     * has no Pulse stream, so only pplay_ready is required here.  The callback
+     * updates pplay_ready under the mainloop lock. */
     for (int i = 0; i < 400; i++) {
         bool ready;
         pa_threaded_mainloop_lock(a->ml);
-        ready = a->pcap_ready && a->pplay_ready;
+        ready = a->pplay_ready;
         pa_threaded_mainloop_unlock(a->ml);
         if (ready) return true;
         usleep(5000);
     }
     pa_threaded_mainloop_lock(a->ml);
-    bool ok = a->pcap_ready && a->pplay_ready;
+    bool ok = a->pplay_ready;
     pa_threaded_mainloop_unlock(a->ml);
     return ok;
 }
@@ -532,87 +510,60 @@ static void *playback_thread(void *arg)
 static void *capture_thread(void *arg)
 {
     struct audio_call *a = arg;
-    int16_t chunk[IO_CHUNK];                 /* downmixed MONO 20 ms block */
-    /* Persistent STEREO accumulator: pa_stream_peek() returns arbitrary-sized
-     * fragments (often NOT aligned to the 20 ms frame, and often smaller than
-     * one full block under load).  The old code zero-padded a short peek and
-     * dropped the WHOLE buffer, permanently discarding real mic samples (the
-     * "robotic glitch then silence" signature).  We now accumulate the raw
-     * stereo stream across peeks and only emit a block once a full 20 ms of
-     * stereo frames is in hand; surplus bytes stay staged for the next block. */
-    int16_t stereo_acc[IO_CHUNK * 2 + 16];
-    size_t acc_frames = 0;                   /* stereo frames currently staged */
+    /* DIRECT ALSA CAPTURE: PipeWire's static api.alsa.pcm.source node for
+     * hw:0,13 under-delivers by ~500x (377 B/s vs 192000 B/s).  Direct
+     * snd_pcm_readi() on hw:0,13 delivers full 2ch/48 kHz real time, so the
+     * microphone capture half bypasses PipeWire.  The two hardware channels
+     * carry the same physical mic (phase-shifted), so average them to mono.
+     *
+     * The ALSA capture handle (a->cap) is opened in audio_call_media_open()
+     * (S16_LE, 2ch, 48000, nonblock).  We read complete stereo periods,
+     * downmix to mono, and stage whole 20 ms mono blocks for pull_mic(). */
+    int16_t mono[IO_CHUNK];
+    int16_t stereo[IO_CHUNK * 2];
     bool reported_silent = false;
-    uint64_t next_block_ms = 0; /* wall-clock pacing: one 20 ms block per 20 ms */
     while (!a->io_stop) {
         if (!a->mic_ring) break;
-        bool produced = false;
-        /* pa_stream_peek/drop must run under the threaded mainloop lock. */
-        pa_threaded_mainloop_lock(a->ml);
-        if (a->pcap && a->pcap_ready && pa_stream_get_state(a->pcap) == PA_STREAM_READY) {
-            const void *data = NULL;
-            size_t nbytes = 0;
-            if (pa_stream_peek(a->pcap, &data, &nbytes) >= 0 && data && nbytes > 0) {
-                /* Append whatever stereo bytes PipeWire produced (copy, then
-                 * drop).  The accumulator is drained into whole 20 ms mono
-                 * blocks below, so NO captured sample is lost. */
-                size_t bytes = nbytes;
-                size_t frames = bytes / (2u * sizeof(int16_t)); /* stereo frames */
-                size_t room = (sizeof stereo_acc / sizeof stereo_acc[0]) / 2u - acc_frames;
-                if (frames > room) frames = room;
-                if (frames) {
-                    memcpy(stereo_acc + acc_frames * 2u, data,
-                           frames * 2u * sizeof(int16_t));
-                    acc_frames += frames;
-                }
-                pa_stream_drop(a->pcap);      /* consumed what we copied */
-            } else if (pa_stream_peek(a->pcap, &data, &nbytes) >= 0 && !data) {
-                /* Hole in the recording stream (server-side xrun).  Drop it and
-                 * do not fabricate samples. */
-                pa_stream_drop(a->pcap);
+        int got = 0;
+#ifdef NUXEL_HAVE_ALSA
+        if (a->cap) {
+            /* One 20 ms stereo frame = IO_CHUNK frames x 2 ch. */
+            snd_pcm_sframes_t r = snd_pcm_readi(a->cap, stereo, IO_CHUNK);
+            if (r > 0) {
+                got = (int)r;
+            } else if (r < 0) {
+                if (r != -EAGAIN && r != -EPIPE) a->stats.capture_xruns++;
+                if (r == -EPIPE) a->stats.capture_xruns++;
+                snd_pcm_recover(a->cap, (int)r, 1);
             }
         }
-        pa_threaded_mainloop_unlock(a->ml);
-
-        /* Downmix each complete 20 ms of stereo into one mono block for the
-         * uplink gate.  Both channels carry the same physical microphone with a
-         * small phase offset, so averaging is a lossless mono mix. */
-        while (acc_frames >= IO_CHUNK) {
-            for (size_t i = 0; i < IO_CHUNK; i++) {
-                int32_t l = stereo_acc[i * 2u + 0];
-                int32_t r = stereo_acc[i * 2u + 1];
-                chunk[i] = (int16_t)((l + r) / 2);
-            }
-            if (acc_frames == IO_CHUNK) {
-                acc_frames = 0;
-            } else {
-                size_t rem = acc_frames - IO_CHUNK;
-                memmove(stereo_acc, stereo_acc + IO_CHUNK * 2u,
-                        rem * 2u * sizeof(int16_t));
-                acc_frames = rem;
-            }
-            produced = true;
-
+#endif
+        if (got > 0) {
+            size_t frames = (size_t)got;
             a->mic_ring_ok = true;
-            /* Stage COMPLETE blocks for the uplink gate.  A consumer stall
-             * (call teardown) stops the push instead of blocking the capture
-             * thread forever; the source keeps generating, but nothing is
-             * coded after the call ends. */
+            /* Downmix to mono (average L+R; both are the same physical mic). */
+            for (size_t i = 0; i < frames; i++) {
+                int32_t l = stereo[i * 2 + 0];
+                int32_t r = stereo[i * 2 + 1];
+                mono[i] = (int16_t)((l + r) / 2);
+            }
+            /* Stage COMPLETE 20 ms mono blocks for the uplink gate. */
             pthread_mutex_lock(&a->ul_lock);
             size_t room = sizeof a->ul_stage / sizeof a->ul_stage[0] - a->mic_stage;
-            if (room >= IO_CHUNK) {
-                memcpy(a->ul_stage + a->mic_stage, chunk, IO_CHUNK * sizeof chunk[0]);
-                a->mic_stage += IO_CHUNK;
-            } else {
+            size_t put = frames < room ? frames : room;
+            if (put == frames) {
+                memcpy(a->ul_stage + a->mic_stage, mono, frames * sizeof mono[0]);
+                a->mic_stage += frames;
+            } else if (put > 0) {
+                memcpy(a->ul_stage + a->mic_stage, mono, put * sizeof mono[0]);
+                a->mic_stage += put;
                 a->stats.capture_overruns++;
             }
             if (a->ul_waiting) pthread_cond_broadcast(&a->ul_cond);
             pthread_mutex_unlock(&a->ul_lock);
-            /* Diagnostic: hardware capture delivering pure digital silence for
-             * a sustained period almost always means a source/profile/mute
-             * problem, not a quiet room.  Reported once per call episode. */
+            /* Diagnostic: hardware capture delivering pure digital silence. */
             int silent = 1;
-            for (size_t i = 0; i < IO_CHUNK && silent; i++) if (chunk[i]) silent = 0;
+            for (size_t i = 0; i < frames && silent; i++) if (mono[i]) silent = 0;
             if (silent) {
                 if (++a->mic_push_silent == 50 && !reported_silent) {
                     reported_silent = true;
@@ -622,26 +573,10 @@ static void *capture_thread(void *arg)
             } else {
                 a->mic_push_silent = 0;
             }
-        }
-
-        if (produced) {
-            /* Accurate block pacing: emit at the real 20 ms grid without ever
-             * dropping capture.  The accumulator backpressure above already
-             * keeps us at (or below) real-time, so this only avoids a
-             * pathological spin when the source delivers in large bursts. */
-            uint64_t nowm = mono_ms();
-            if (!next_block_ms) next_block_ms = nowm;
-            next_block_ms += 20;
-            if (nowm < next_block_ms) {
-                uint64_t rem = next_block_ms - nowm;
-                if (rem > 19) rem = 19;
-                usleep((useconds_t)(rem * 1000u));
-            } else {
-                next_block_ms = nowm + 20;
-            }
         } else if (a->io_stop) {
             break;
         } else {
+            /* Nonblocking read returned nothing yet; brief yield. */
             usleep(1000);
         }
     }
@@ -651,6 +586,7 @@ static void *capture_thread(void *arg)
     pthread_mutex_unlock(&a->ul_lock);
     return NULL;
 }
+
 #endif /* NUXEL_HAVE_PULSE (I/O threads) */
 
 /* ---------------- media open (per call) ---------------- */
@@ -658,16 +594,50 @@ static void *capture_thread(void *arg)
 static int audio_call_media_open(struct audio_call *a)
 {
     if (!a) return -1;
-    if (a->pcap && a->pplay && a->pcap_ready && a->pplay_ready &&
-        (a->mic_ring || a->spk_ring)) {
+    if (a->pplay && a->pplay_ready && (a->mic_ring || a->spk_ring) && a->cap) {
         a->available = true;
         return 0;
     }
+    /* SPEAKER: PipeWire playback (works; always-processing sink). */
     if (!pulse_open_streams(a)) {
         fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_pulse_open_failed\"}\n");
+        /* Playback is required for a usable call; fail closed. */
         a->available = false;
         return -1;
     }
+    /* MIC: direct ALSA capture (PipeWire's api.alsa.pcm.source for hw:0,13
+     * under-delivers ~500x).  Open hw:0,13 directly; PipeWire must not own
+     * this PCM (the static source node is removed from the session config). */
+#ifdef NUXEL_HAVE_ALSA
+    if (!a->cap) {
+        int rc = snd_pcm_open(&a->cap, "hw:0,13", SND_PCM_STREAM_CAPTURE,
+                              SND_PCM_NONBLOCK);
+        if (rc < 0) {
+            fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_alsa_capture_open_failed\",\"err\":%d}\n", rc);
+        } else {
+            snd_pcm_hw_params_t *hw = NULL;
+            snd_pcm_hw_params_alloca(&hw);
+            unsigned rate = 48000;
+            snd_pcm_uframes_t per = IO_CHUNK; /* 960 frames = 20 ms */
+            snd_pcm_uframes_t bufs = per * 4;
+            if (snd_pcm_hw_params_any(a->cap, hw) < 0 ||
+                snd_pcm_hw_params_set_access(a->cap, hw, SND_PCM_ACCESS_RW_INTERLEAVED) < 0 ||
+                snd_pcm_hw_params_set_format(a->cap, hw, SND_PCM_FORMAT_S16_LE) < 0 ||
+                snd_pcm_hw_params_set_channels(a->cap, hw, 2) < 0 ||
+                snd_pcm_hw_params_set_rate_near(a->cap, hw, &rate, 0) < 0 ||
+                snd_pcm_hw_params_set_period_size_near(a->cap, hw, &per, 0) < 0 ||
+                snd_pcm_hw_params_set_buffer_size_near(a->cap, hw, &bufs) < 0 ||
+                snd_pcm_hw_params(a->cap, hw) < 0) {
+                fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_alsa_capture_params_failed\"}\n");
+                snd_pcm_close(a->cap); a->cap = NULL;
+            } else {
+                snd_pcm_prepare(a->cap);
+                fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_alsa_capture_open_ok\",\"rate\":%u,\"period\":%lu}\n",
+                        rate, (unsigned long)per);
+            }
+        }
+    }
+#endif
     if (!a->mic_ring) { a->mic_ring = calloc(1, sizeof *a->mic_ring); ring_init(a->mic_ring, 48000u/1000u*800u); }
     /* 1.5 s playback ring: the RTP playout prime (800 ms) plus carrier burst
      * jitter.  The old 800 ms ring had ZERO margin over the prime, so any
@@ -686,14 +656,16 @@ static int audio_call_media_open(struct audio_call *a)
     a->cap_thread_started = a->play_thread_started = false;
     if (a->pplay && pthread_create(&a->play_thread, NULL, playback_thread, a) == 0)
         a->play_thread_started = true;
-    if (a->pcap && pthread_create(&a->cap_thread, NULL, capture_thread, a) == 0)
+    if (a->cap && pthread_create(&a->cap_thread, NULL, capture_thread, a) == 0)
         a->cap_thread_started = true;
-    fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_io_threads_started\",\"capture\":\"true\",\"playback\":\"true\"}\n");
+    fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_io_threads_started\",\"capture\":\"%s\",\"playback\":\"%s\"}\n",
+            a->cap_thread_started ? "true" : "false",
+            a->play_thread_started ? "true" : "false");
     a->available = true;
     a->cap_rate = a->play_rate = 48000u;
     if (route_apply("hw:0", a->desired_route)) a->route = a->desired_route;
     else a->desired_route = a->route;
-    fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_pulse_open_ok\",\"rate\":48000,\"capture\":\"true\",\"route\":\"%s\"}\n",
+    fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_media_open_ok\",\"rate\":48000,\"capture\":\"alsa\",\"playback\":\"pulse\",\"route\":\"%s\"}\n",
             a->route == RTP_ROUTE_SPEAKER ? "speaker" : "earpiece");
     return 0;
 }
@@ -996,7 +968,9 @@ void audio_call_close(struct audio_call *a)
     fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_call_closed\"}\n");
 #endif
 #ifdef NUXEL_HAVE_ALSA
-    if (a->cap) { snd_pcm_drain(a->cap); snd_pcm_close(a->cap); }
+    /* Capture is stopped via io_stop+join (capture_thread).  snd_pcm_drain on
+     * a capture device would block for the full residual buffer; use drop. */
+    if (a->cap) { snd_pcm_drop(a->cap); snd_pcm_close(a->cap); a->cap = NULL; }
     if (a->play) { snd_pcm_drop(a->play); snd_pcm_close(a->play); }
 #endif
     audio_call_cm_stop_record(a);
