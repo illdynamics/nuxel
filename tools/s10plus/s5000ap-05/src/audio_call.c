@@ -24,6 +24,9 @@
 #include <poll.h>
 #include <stdatomic.h>
 #include <pthread.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <pwd.h>
 
 #ifdef NUXEL_HAVE_ALSA
 #include <alsa/asoundlib.h>
@@ -95,6 +98,7 @@ struct audio_call {
     bool recording;
     pthread_mutex_t rec_lock;
     char rec_path[512];
+    char rec_stats_path[512];
     /* Asynchronous media open.  Opening the Pulse/PipeWire streams blocks up to
      * ~4 s (two bounded poll loops), which used to stall the radio daemon's
      * single-threaded event loop on EVERY Dial -- the green Dial button then
@@ -554,6 +558,7 @@ struct audio_call *audio_call_open(const struct audio_call_cfg *cfg)
     a->rec_fp = NULL;
     a->recording = false;
     a->rec_path[0] = 0;
+    a->rec_stats_path[0] = 0;
     a->open_pending = false;
     /* We keep TWO backends: the async Pulse/PipeWire path is primary on this
      * device (PipeWire owns hw:0,1); the ALSA path is only used when Pulse is
@@ -660,11 +665,33 @@ void audio_call_cm_start_record(void *user)
     if (!a) return;
     pthread_mutex_lock(&a->rec_lock);
     if (a->rec_fp) { pthread_mutex_unlock(&a->rec_lock); return; }
+    /* Recordings are diagnostic evidence and must survive a reboot.  The
+     * previous location (/run/nuxel, a tmpfs) silently lost every recording.
+     * Use a persistent, private directory; radiod runs as root so create it
+     * 0700 and hand ownership to the Nuxel session owner (uid 1000) so the
+     * Phone/Amp apps can read the files without root. */
+    const char *rdir = getenv("NUXEL_CALL_RECORD_DIR");
+    if (!rdir || !*rdir) rdir = "/home/nuxel/Recordings";
+    if (mkdir(rdir, 0700) != 0 && errno != EEXIST) {
+        fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"record_dir_failed\",\"dir\":\"%s\",\"errno\":%d}\n", rdir, errno);
+        snprintf(a->rec_path, sizeof a->rec_path, "%s/call.wav", rdir);
+        a->rec_path[0] = 0;
+        pthread_mutex_unlock(&a->rec_lock);
+        return;
+    }
+    /* best-effort ownership: make the recordings readable by the Nuxel app */
+    struct passwd *pw = getpwnam("nuxel");
+    if (!pw || pw->pw_uid == 0) pw = getpwuid(1000);
+    if (pw) (void)chown(rdir, pw->pw_uid, pw->pw_gid);
     char tm[32]; time_t now = time(NULL); struct tm tmv;
     localtime_r(&now, &tmv);
     strftime(tm, sizeof tm, "%Y%m%d-%H%M%S", &tmv);
+    /* Stereo s16 48 kHz: left = local microphone (uplink), right = remote
+     * voice (downlink).  This single file is the bidirectional capture. */
     snprintf(a->rec_path, sizeof a->rec_path,
-             "/run/nuxel/call-%s.wav", tm);
+             "%s/call-stereo-%s.wav", rdir, tm);
+    snprintf(a->rec_stats_path, sizeof a->rec_stats_path,
+             "%s/call-stats-%s.json", rdir, tm);
     a->rec_fp = fopen(a->rec_path, "wb");
     if (!a->rec_fp) {
         fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"record_open_failed\",\"path\":\"%s\"}\n", a->rec_path);
@@ -697,6 +724,39 @@ void audio_call_cm_stop_record(void *user)
     fclose(f);
     fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"record_stopped\",\"path\":\"%s\",\"bytes\":%lld}\n",
             a->rec_path, (long long)data);
+
+    /* Write a privacy-safe stats sidecar (no audio content, no PII). */
+    if (a->rec_stats_path[0]) {
+        const struct audio_call_stats *st = audio_call_stats(a);
+        FILE *jf = fopen(a->rec_stats_path, "wb");
+        if (jf) {
+            fprintf(jf,
+              "{\n"
+              "  \"recording\": {\n"
+              "    \"duration_ms\": %llu,\n"
+              "    \"capture_frames\": %llu,\n"
+              "    \"playback_frames\": %llu,\n"
+              "    \"capture_xruns\": %llu,\n"
+              "    \"playback_xruns\": %llu,\n"
+              "    \"dropped_playback\": %llu,\n"
+              "    \"playback_written_frames\": %llu,\n"
+              "    \"pcm_discontinuities\": %llu,\n"
+              "    \"pcm_first_frame_drops\": %llu\n"
+              "  }\n"
+              "}\n",
+              (unsigned long long)(((data - 44) / 4u) * 1000u / 48000u),
+              (unsigned long long)st->capture_frames,
+              (unsigned long long)st->playback_frames,
+              (unsigned long long)st->capture_xruns,
+              (unsigned long long)st->playback_xruns,
+              (unsigned long long)st->dropped_playback,
+              (unsigned long long)st->playback_written_frames,
+              (unsigned long long)st->pcm_discontinuities,
+              (unsigned long long)st->pcm_first_frame_drops);
+            fclose(jf);
+        }
+        a->rec_stats_path[0] = 0;
+    }
     pthread_mutex_unlock(&a->rec_lock);
 }
 
