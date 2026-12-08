@@ -30,8 +30,8 @@ Legend: PASS / FAIL / BLOCKED / PENDING (never inflate).
 | In-call DTMF root cause | PASS | SDP never negotiated telephone-event; now_ms=0 broke emission |
 | In-call DTMF implementation | PASS | RFC 4733 state machine + SDP negotiation (47d22c54) |
 | In-call DTMF regression tests | PASS | test_dtmf PASS (aarch64 + host) |
-| GNOME Calls native integration | PASS | nuxel-ofono-bridge owns org.ofono; /nuxel0 modem discovered |
-| GNOME Calls native cellular origin | PASS | oFono facade over radiod Radio1; radiod sole modem owner |
+| GNOME Calls native integration | PASS | bridge enabled+started (was disabled); org.ofono owned; /nuxel0 discovered |
+| GNOME Calls native cellular origin | PASS | 'Adding origin Native IMS (radiod)'; radiod sole modem owner |
 | GNOME Calls actual outbound call | PENDING | requires owner live 1200 test |
 | GNOME Calls DTMF | PENDING | requires owner live test |
 | REC button operational | PASS | live 13.8s WAV + stats recorded |
@@ -61,6 +61,7 @@ Emergency calls: 0. Unauthorized calls: 0 (only literal 1200 autonoms).
 SMS sent: 0. Reboots: 0. Private numbers in repo: none. Recordings: on-device only.
 
 ## Commit log (this phase)
+- 7d2ee5cd telephony: make GNOME Calls oFono origin discoverable end-to-end
 - 2831cb35 telephony: fix malformed SIP Contact, ghost ringback, sluggish Dial
 - a5cfdcb3 telephony: persistent call recordings + stats sidecar
 - 651c36d5 telephony: auto-finalise call recording on hangup

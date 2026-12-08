@@ -18,7 +18,7 @@
       "live_call_ring_suppression": true
     },
     "nuxel-ofono-bridge": {
-      "md5": "fde0c5662b3d5d81e6d351e9f092b04d",
+      "md5": "efc16e1ca7f66bfdac9e87397b207c57",
       "owns_org_ofono": true,
       "radiod_sole_modem_owner": true
     }
@@ -41,7 +41,7 @@
     "physical_speaker_audio": "PENDING_OWNER_CONFIRM",
     "flathub_auth_repaired": "PASS",
     "gnome_calls_installed": "PASS",
-    "gnome_calls_native_integration": "PENDING",
+    "gnome_calls_native_integration": "PASS",
     "gnome_calls_1200_test": "PENDING",
     "rec_button_operational": "PASS",
     "uplink_recording": "PENDING_OWNER_CONFIRM",
@@ -93,6 +93,8 @@
     "d383e3e1",
     "8ff7c2d5",
     "47d22c54",
-    "af27c1af"
+    "af27c1af",
+    "40a05c6d",
+    "7d2ee5cd"
   ]
 }

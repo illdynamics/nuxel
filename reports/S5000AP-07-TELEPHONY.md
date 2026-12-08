@@ -63,10 +63,39 @@ and CallStateChanged/IncomingCall signals; no fabricated modem/call state.
 `org.gnome.Calls` gained a NARROW system-bus override `org.ofono=talk` (not
 unrestricted system-bus access; sandbox preserved; original Flathub app kept).
 
+### Runtime blockers found and fixed (this run)
+
+The previous checkpoint deployed the facade but left GNOME Calls still showing
+"no modem". Three independent runtime blockers remained:
+
+1. `nuxel-ofono-bridge.service` shipped `disabled` and was never started, so
+   `org.ofono` was not owned on the system bus at all.
+2. The GNOME runtime has NO dconf GSettings module, so the session's
+   `GSETTINGS_BACKEND=dconf` fell back to a memory backend; GNOME Calls ignored
+   `org.gnome.Calls autoload-plugins` and never autoloaded the `ofono` provider
+   (default is `['mm','sip']`).
+3. The Flatpak `org.ofono` system-bus override had been set as ROOT; GNOME Calls
+   runs as uid 1000 (`nuxel`), so `xdg-dbus-proxy` never received
+   `--talk=org.ofono` and dropped the name (verified: `GetNameOwner(org.ofono)`
+   from inside the sandbox returned `NameHasNoOwner` while the host bus had it).
+
+### Runtime fix
+- Enabled + started `nuxel-ofono-bridge` (systemd).
+- Added `services/nuxel-s10/bin/nuxel-flatpak-calls` which launches GNOME Calls
+  with `--env=GSETTINGS_BACKEND=keyfile` (the builtin keyfile backend honours
+  the autoload list).
+- Added `services/nuxel-ofono-bridge/setup-flatpak-calls.sh`: idempotent,
+  per-user (uid 1000) setup writing `flatpak override --user --system-talk-name=org.ofono`
+  and `autoload-plugins=['mm','ofono','sip']` into the keyfile backend.
+
 ### Verification (aarch64, live)
-- GetModems -> /nuxel0 with VoiceCallManager + SimManager + NetworkRegistration.
+- `org.ofono` owned on system bus (pid stable); GetModems -> /nuxel0 with
+  VoiceCallManager + SimManager + NetworkRegistration.
 - SimManager Present=true, PinRequired=none; NetReg Status=registered/Technology=LTE.
-- Service stable (active, no crashes). GNOME Calls 1200 = PENDING owner test.
+- GNOME Calls 51.1 logs `Received modems ... [('/nuxel0', ...)]`,
+  `Adding origin Native IMS (radiod)`, and `Modem /nuxel0 added`. The app no
+  longer shows the missing-modem error.
+- LIVE 1200 outbound call + DTMF from GNOME Calls = PENDING owner test.
 
 ## Truthful gate status
 - DTMF root cause / implementation / tests = PASS (carrier recognition PENDING owner live 1200).
