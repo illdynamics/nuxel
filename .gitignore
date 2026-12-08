@@ -224,3 +224,17 @@ work
 
 # Local emulation checkout, never a release submodule.
 /.tmp-emu/
+
+# --- Stage 06/07 telephony mission working documents + forensic evidence -----
+# Private mission prompts (contain authorized test telephone numbers), device
+# recordings, EFS/NV snapshots (subscriber identity/calibration) and stray
+# help output. These are NEVER committed: they hold private/transient data.
+/.forensics/
+/mobile.md
+/mob.md
+/mobboss.md
+/mobileboss.md
+/foonboss.md
+/smspeng.md
+/telpeng.md
+/--help
