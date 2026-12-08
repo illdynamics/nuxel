@@ -336,6 +336,8 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-flatpak-stremio", 0o755)]
     if source == "services/nuxel-s10/bin/nuxel-flatpak-signal":
         return [("/usr/lib/nuxel/nuxel-flatpak-signal", 0o755)]
+    if source == "services/nuxel-s10/bin/nuxel-flatpak-calls":
+        return [("/usr/lib/nuxel/nuxel-flatpak-calls", 0o755)]
     if source == "configs/networkmanager/10-nuxel-s10plus-wifi.conf":
         return [("/etc/NetworkManager/conf.d/10-nuxel-s10plus-wifi.conf", 0o644)]
     if source == "configs/networkmanager/99-nuxel-p2p-unmanaged.conf":

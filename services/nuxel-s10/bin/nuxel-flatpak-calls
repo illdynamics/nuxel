@@ -1,0 +1,30 @@
+#!/bin/sh
+# Nuxel Home launcher bridge for GNOME Calls (Flatpak, Flathub).
+#
+# Calls is a GNOME (libadwaita/GTK4) app; on this non-GNOME Nuxel session it
+# still renders, uses the PipeWire/Pulse socket exposed to Flatpaks by the
+# nuxel-flatpak-pulse-relay service, and registers org.gnome.Calls on the
+# session bus for call state.  Single-instance guard mirrors the Signal
+# launcher so a double tap focuses the existing window.
+#
+# GSETTINGS_BACKEND=keyfile is required: the GNOME runtime ships no dconf
+# GSettings module, so GSETTINGS_BACKEND=dconf (set by the session) would
+# fall back to a memory backend and ignore org.gnome.Calls autoload-plugins.
+# The keyfile backend lets the Home launcher include 'ofono' in
+# autoload-plugins so GNOME Calls discovers the nuxel-ofono-bridge native
+# cellular origin (radiod stays the sole modem owner).
+set -u
+APP=org.gnome.Calls
+if ! command -v flatpak >/dev/null 2>&1; then
+    echo "Calls: flatpak is not installed" >&2
+    exit 2
+fi
+if ! unshare -Ur true >/dev/null 2>&1; then
+    echo "Calls' Flatpak sandbox cannot start: this kernel denies unprivileged user namespaces. No setuid fallback or sandbox bypass is used." >&2
+    exit 2
+fi
+if flatpak ps --columns=application 2>/dev/null | grep -qx "$APP"; then
+    echo "Calls: already running"
+    exit 0
+fi
+exec flatpak run --env=GSETTINGS_BACKEND=keyfile "$APP" "$@"
