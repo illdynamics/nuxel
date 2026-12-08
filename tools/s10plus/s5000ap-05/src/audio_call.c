@@ -95,7 +95,9 @@ struct audio_call {
     pthread_cond_t ul_cond;      /* capture thread -> pull_mic wake-up */
     bool ul_waiting;
     size_t mic_stage;            /* samples currently in ul_stage (mono 48k) */
-    int16_t ul_stage[MIC_HW_RD * 2]; /* 2 ptime worth; drained by pull_mic */
+    int16_t ul_stage[MIC_HW_RD * 8]; /* 8 ptime (~160 ms) headroom so a
+                                         * slower RTP pacer under load does not
+                                         * drop real capture blocks */
     int16_t ul_rd[MIC_HW_RD];    /* last complete 20 ms hardware block */
     volatile bool mic_ring_ok;   /* capture stream healthy (set by thread) */
     volatile int mic_push_silent;/* consecutive all-zero hardware pushes */
@@ -416,7 +418,15 @@ static bool pulse_open_streams(struct audio_call *a)
         a->pcap = pa_stream_new(a->ctx, "nuxel-call-capture", &ss, NULL);
         if (!a->pcap) { pa_threaded_mainloop_unlock(a->ml); return false; }
         pa_stream_set_state_callback(a->pcap, stream_state_cb, a);
-        if (pa_stream_connect_record(a->pcap, "alsa_input.hw_0_13", NULL,
+        /* Pin the capture fragment to ONE 20 ms mono block (1920 bytes).
+         * With NULL attrs PipeWire negotiated a large (>1 s) record fragment,
+         * so pa_stream_peek() only returned a block every ~1-2 s: the owner's
+         * mic starvation signature.  fragsize is the only buffer attr needed
+         * for RECORD streams; maxlength stays at the server default. */
+        pa_buffer_attr cap_attr;
+        memset(&cap_attr, 0, sizeof cap_attr);
+        cap_attr.fragsize = IO_CHUNK * (unsigned)sizeof(int16_t); /* 20 ms mono */
+        if (pa_stream_connect_record(a->pcap, "alsa_input.hw_0_13", &cap_attr,
                                      PA_STREAM_ADJUST_LATENCY) < 0) {
             pa_threaded_mainloop_unlock(a->ml); return false;
         }
@@ -510,6 +520,7 @@ static void *capture_thread(void *arg)
     struct audio_call *a = arg;
     int16_t chunk[IO_CHUNK];
     bool reported_silent = false;
+    uint64_t next_block_ms = 0; /* wall-clock pacing: one 20 ms block per 20 ms */
     while (!a->io_stop) {
         if (!a->mic_ring) break;
         int got = 0;
@@ -561,6 +572,20 @@ static void *capture_thread(void *arg)
                 }
             } else {
                 a->mic_push_silent = 0;
+            }
+            /* Real-time pacing: the Pulse record stream has no back-pressure
+             * and peeks continuously; without pacing the loop produces blocks
+             * far faster than 20 ms (which overflowed the staging buffer and
+             * DROPPED real capture).  Align the next block to the 20 ms grid. */
+            uint64_t nowm = mono_ms();
+            if (!next_block_ms) next_block_ms = nowm;
+            next_block_ms += 20;
+            if (nowm < next_block_ms) {
+                uint64_t rem = next_block_ms - nowm;
+                if (rem > 19) rem = 19;
+                usleep((useconds_t)(rem * 1000u));
+            } else {
+                next_block_ms = nowm + 20;
             }
         } else if (a->io_stop) {
             break;
