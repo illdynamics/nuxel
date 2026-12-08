@@ -1810,6 +1810,10 @@ void audio_call_cm_close(void *user)
     fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_call_closed\"}\n");
 #endif
     pthread_mutex_unlock(&a->open_lock);
+    /* Automatically finalise any in-progress call recording when the call
+     * ends.  The owner must never be left with a corrupt WAV whose RIFF header
+     * was never written because the REC toggle was still on at hangup. */
+    audio_call_cm_stop_record(a);
     if (a->rtcp_fd > 2 && a->rtcp_fd != a->media_fd) close(a->rtcp_fd);
     a->rtcp_fd = -1;
     call_audio_state_clear();
