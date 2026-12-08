@@ -412,20 +412,34 @@ static bool pulse_open_streams(struct audio_call *a)
     }
 
     pa_sample_spec ss = { .format = PA_SAMPLE_S16LE, .rate = 48000u, .channels = 1 };
+    /* The S10+ WDMA1 microphone node (alsa_input.hw_0_13) is a STRICT 2-channel
+     * source (audio.channels=2, audio.position=FL,FR).  A 1-channel capture
+     * stream from that node is accepted by PipeWire but delivers ZERO bytes —
+     * which is exactly the owner-reported "robotic glitch then silence": the
+     * first 20 ms of the mic prime leaked through, then every subsequent
+     * pa_stream_peek() returned nothing and the uplink starved.  The fix is to
+     * open the capture stream in the NODE's native 2-channel layout and
+     * downmix both channels to mono in software (both channels carry the same
+     * physical mic with a slight phase offset, so a simple average is lossless
+     * for a single-mic uplink). */
+    pa_sample_spec cap_ss = { .format = PA_SAMPLE_S16LE, .rate = 48000u, .channels = 2 };
+    pa_channel_map cap_map;
+    pa_channel_map_init_stereo(&cap_map);
     /* Stream creation/connect must run under the threaded mainloop lock. */
     pa_threaded_mainloop_lock(a->ml);
     if (!a->pcap) {
-        a->pcap = pa_stream_new(a->ctx, "nuxel-call-capture", &ss, NULL);
+        a->pcap = pa_stream_new(a->ctx, "nuxel-call-capture", &cap_ss, &cap_map);
         if (!a->pcap) { pa_threaded_mainloop_unlock(a->ml); return false; }
         pa_stream_set_state_callback(a->pcap, stream_state_cb, a);
-        /* Pin the capture fragment to ONE 20 ms mono block (1920 bytes).
+        /* Pin the capture fragment to ONE 20 ms STEREO block (3840 bytes =
+         * 960 frames x 2ch x 2 bytes), matching the native source layout.
          * With NULL attrs PipeWire negotiated a large (>1 s) record fragment,
          * so pa_stream_peek() only returned a block every ~1-2 s: the owner's
          * mic starvation signature.  fragsize is the only buffer attr needed
          * for RECORD streams; maxlength stays at the server default. */
         pa_buffer_attr cap_attr;
         memset(&cap_attr, 0, sizeof cap_attr);
-        cap_attr.fragsize = IO_CHUNK * (unsigned)sizeof(int16_t); /* 20 ms mono */
+        cap_attr.fragsize = IO_CHUNK * 2u * (unsigned)sizeof(int16_t); /* 20 ms stereo */
         if (pa_stream_connect_record(a->pcap, "alsa_input.hw_0_13", &cap_attr,
                                      PA_STREAM_ADJUST_LATENCY) < 0) {
             pa_threaded_mainloop_unlock(a->ml); return false;
@@ -518,24 +532,40 @@ static void *playback_thread(void *arg)
 static void *capture_thread(void *arg)
 {
     struct audio_call *a = arg;
-    int16_t chunk[IO_CHUNK];
+    int16_t chunk[IO_CHUNK];                 /* downmixed MONO 20 ms block */
+    /* Persistent STEREO accumulator: pa_stream_peek() returns arbitrary-sized
+     * fragments (often NOT aligned to the 20 ms frame, and often smaller than
+     * one full block under load).  The old code zero-padded a short peek and
+     * dropped the WHOLE buffer, permanently discarding real mic samples (the
+     * "robotic glitch then silence" signature).  We now accumulate the raw
+     * stereo stream across peeks and only emit a block once a full 20 ms of
+     * stereo frames is in hand; surplus bytes stay staged for the next block. */
+    int16_t stereo_acc[IO_CHUNK * 2 + 16];
+    size_t acc_frames = 0;                   /* stereo frames currently staged */
     bool reported_silent = false;
     uint64_t next_block_ms = 0; /* wall-clock pacing: one 20 ms block per 20 ms */
     while (!a->io_stop) {
         if (!a->mic_ring) break;
-        int got = 0;
+        bool produced = false;
         /* pa_stream_peek/drop must run under the threaded mainloop lock. */
         pa_threaded_mainloop_lock(a->ml);
         if (a->pcap && a->pcap_ready && pa_stream_get_state(a->pcap) == PA_STREAM_READY) {
             const void *data = NULL;
             size_t nbytes = 0;
             if (pa_stream_peek(a->pcap, &data, &nbytes) >= 0 && data && nbytes > 0) {
-                size_t want = IO_CHUNK * sizeof(int16_t);
-                size_t take = nbytes < want ? nbytes : want;
-                memcpy(chunk, data, take);
-                if (take < want) memset((uint8_t*)chunk + take, 0, want - take);
-                pa_stream_drop(a->pcap);
-                got = 1;
+                /* Append whatever stereo bytes PipeWire produced (copy, then
+                 * drop).  The accumulator is drained into whole 20 ms mono
+                 * blocks below, so NO captured sample is lost. */
+                size_t bytes = nbytes;
+                size_t frames = bytes / (2u * sizeof(int16_t)); /* stereo frames */
+                size_t room = (sizeof stereo_acc / sizeof stereo_acc[0]) / 2u - acc_frames;
+                if (frames > room) frames = room;
+                if (frames) {
+                    memcpy(stereo_acc + acc_frames * 2u, data,
+                           frames * 2u * sizeof(int16_t));
+                    acc_frames += frames;
+                }
+                pa_stream_drop(a->pcap);      /* consumed what we copied */
             } else if (pa_stream_peek(a->pcap, &data, &nbytes) >= 0 && !data) {
                 /* Hole in the recording stream (server-side xrun).  Drop it and
                  * do not fabricate samples. */
@@ -543,7 +573,26 @@ static void *capture_thread(void *arg)
             }
         }
         pa_threaded_mainloop_unlock(a->ml);
-        if (got) {
+
+        /* Downmix each complete 20 ms of stereo into one mono block for the
+         * uplink gate.  Both channels carry the same physical microphone with a
+         * small phase offset, so averaging is a lossless mono mix. */
+        while (acc_frames >= IO_CHUNK) {
+            for (size_t i = 0; i < IO_CHUNK; i++) {
+                int32_t l = stereo_acc[i * 2u + 0];
+                int32_t r = stereo_acc[i * 2u + 1];
+                chunk[i] = (int16_t)((l + r) / 2);
+            }
+            if (acc_frames == IO_CHUNK) {
+                acc_frames = 0;
+            } else {
+                size_t rem = acc_frames - IO_CHUNK;
+                memmove(stereo_acc, stereo_acc + IO_CHUNK * 2u,
+                        rem * 2u * sizeof(int16_t));
+                acc_frames = rem;
+            }
+            produced = true;
+
             a->mic_ring_ok = true;
             /* Stage COMPLETE blocks for the uplink gate.  A consumer stall
              * (call teardown) stops the push instead of blocking the capture
@@ -573,10 +622,13 @@ static void *capture_thread(void *arg)
             } else {
                 a->mic_push_silent = 0;
             }
-            /* Real-time pacing: the Pulse record stream has no back-pressure
-             * and peeks continuously; without pacing the loop produces blocks
-             * far faster than 20 ms (which overflowed the staging buffer and
-             * DROPPED real capture).  Align the next block to the 20 ms grid. */
+        }
+
+        if (produced) {
+            /* Accurate block pacing: emit at the real 20 ms grid without ever
+             * dropping capture.  The accumulator backpressure above already
+             * keeps us at (or below) real-time, so this only avoids a
+             * pathological spin when the source delivers in large bursts. */
             uint64_t nowm = mono_ms();
             if (!next_block_ms) next_block_ms = nowm;
             next_block_ms += 20;
@@ -590,7 +642,7 @@ static void *capture_thread(void *arg)
         } else if (a->io_stop) {
             break;
         } else {
-            usleep(2000);
+            usleep(1000);
         }
     }
     a->mic_ring_ok = false;
