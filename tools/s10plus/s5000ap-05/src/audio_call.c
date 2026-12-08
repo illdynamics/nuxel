@@ -671,7 +671,14 @@ void audio_call_cm_start_record(void *user)
      * 0700 and hand ownership to the Nuxel session owner (uid 1000) so the
      * Phone/Amp apps can read the files without root. */
     const char *rdir = getenv("NUXEL_CALL_RECORD_DIR");
-    if (!rdir || !*rdir) rdir = "/home/nuxel/Recordings";
+    /* radiod runs inside ProtectHome=true (so /home, /root, /run/user are
+     * EMPTY in its mount namespace) and ProtectSystem=strict; /home/nuxel is
+     * therefore unreachable and mkdir() there returned ENOENT.  Recordings are
+     * diagnostic evidence, not subscriber config, so use a persistent path
+     * under /var/lib/nuxel that the service is allowed to write.  A systemd
+     * drop-in (nuxel-radiod.service.d/10-recordings.conf) grants
+     * ReadWritePaths for exactly this directory. */
+    if (!rdir || !*rdir) rdir = "/var/lib/nuxel/recordings";
     if (mkdir(rdir, 0700) != 0 && errno != EEXIST) {
         fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"record_dir_failed\",\"dir\":\"%s\",\"errno\":%d}\n", rdir, errno);
         snprintf(a->rec_path, sizeof a->rec_path, "%s/call.wav", rdir);
@@ -698,6 +705,13 @@ void audio_call_cm_start_record(void *user)
         a->rec_path[0] = 0;
         pthread_mutex_unlock(&a->rec_lock);
         return;
+    }
+    /* radiod runs as root inside a ProtectHome sandbox; the recording file is
+     * created root-owned.  Re-own it so the Nuxel session apps can read it. */
+    {
+        struct passwd *rpw = getpwnam("nuxel");
+        if ((!rpw || rpw->pw_uid == 0) && getpwuid(1000)) rpw = getpwuid(1000);
+        if (rpw) (void)fchown(fileno(a->rec_fp), rpw->pw_uid, rpw->pw_gid);
     }
     /* Reserve 44-byte header; finalised on stop. */
     uint8_t hdr[44] = {0};
@@ -730,6 +744,9 @@ void audio_call_cm_stop_record(void *user)
         const struct audio_call_stats *st = audio_call_stats(a);
         FILE *jf = fopen(a->rec_stats_path, "wb");
         if (jf) {
+            struct passwd *spw = getpwnam("nuxel");
+            if ((!spw || spw->pw_uid == 0) && getpwuid(1000)) spw = getpwuid(1000);
+            if (spw) (void)fchown(fileno(jf), spw->pw_uid, spw->pw_gid);
             fprintf(jf,
               "{\n"
               "  \"recording\": {\n"
