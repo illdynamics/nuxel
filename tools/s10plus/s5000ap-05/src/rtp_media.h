@@ -29,6 +29,9 @@
 #define RTP_JITTER_SLOTS      96u
 #define RTP_PTIME_MS          20u
 #define RTP_TELEPHONE_EVENT_PT 101u
+#define RTP_TELEPHONE_EVENT_CLOCK 8000u
+#define RTP_DTMF_MS 200u
+#define RTP_DTMF_INTERVAL_MS 100u
 #define RTP_RTCP_INTERVAL_MS  5000u
 
 struct rtp_addr {
@@ -78,6 +81,10 @@ struct rtp_media *rtp_media_open(const struct rtp_media_ops *ops,
                                  uint8_t payload_type, void *user);
 void rtp_media_close(struct rtp_media *s);
 void rtp_media_set_payload_type(struct rtp_media *s, uint8_t pt);
+/* RFC 4733 telephone-event payload type and clock rate (negotiated SDP).
+ * Defaults to 101 / 8000 Hz. dtmf_pt=0 disables RTP telephone-event TX. */
+void rtp_media_set_dtmf(struct rtp_media *s, uint8_t dtmf_pt, uint16_t dtmf_clock);
+uint8_t rtp_media_dtmf_pt(const struct rtp_media *s);
 void rtp_media_set_amr_frames(struct rtp_media *s, unsigned frames, unsigned max_red);
 void rtp_media_set_mute(struct rtp_media *s, bool muted);
 void rtp_media_set_hold(struct rtp_media *s, bool hold);

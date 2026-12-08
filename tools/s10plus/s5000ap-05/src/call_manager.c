@@ -507,6 +507,8 @@ static bool media_open(struct cm *m, struct cm_call *c, const struct sdp_session
     struct rtp_media *media = rtp_media_open(&rops, &local, &raddr, ck,
         ck == RTP_CODEC_AMR_WB ? 8u : 7u, chosen.pt, E->ops.audio_user);
     if (!media) { close(fd); c->media_fd = -1; return false; }
+    if (remote->dtmf_pt)
+        rtp_media_set_dtmf(media, remote->dtmf_pt, remote->dtmf_clock);
     rtp_media_set_rtcp(media, fd, local.port ? (uint16_t)(local.port + 1u) : 0, 0);
     /* a=rtcp:<port> from the answer/offer: the port the peer sends its RRs to
      * and expects our RRs from.  Measured: the carrier sends RTCP to this
@@ -586,6 +588,8 @@ static bool cm_on_sdp(void *user, unsigned handle, const char *sdp, size_t sdp_l
                     c->media = rtp_media_open(&rops, &local, &raddr, ck, 7u,
                                               neg.chosen[0].pt, E->ops.audio_user);
                     if (!c->media) return false;
+                    if (neg.dtmf_pt)
+                        rtp_media_set_dtmf(c->media, neg.dtmf_pt, neg.dtmf_clock);
                     rtp_media_set_rtcp(c->media, c->media_fd,
                                        local.port ? (uint16_t)(local.port + 1u) : 0, 0);
                     if (s.rtcp_port) {

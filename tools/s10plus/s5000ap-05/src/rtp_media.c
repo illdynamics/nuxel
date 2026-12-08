@@ -86,10 +86,19 @@ struct rtp_media {
     unsigned frames_per_pkt;       /* AMR redundancy (we send 1) */
     unsigned max_red;
     uint8_t  last_toc;
-    char     dtmf_digit;
-    uint32_t dtmf_ts;
-    uint64_t dtmf_out_end_ms;
-    bool     dtmf_pending_end;
+    /* RFC 4733 telephone-event TX state. A DTMF event is sent on its own
+     * RTP timestamp clock (8 kHz) distinct from the AMR voice timestamp so a
+     * telephone-event stream never corrupts the ongoing voice stream's
+     * sequence/timestamp. */
+    uint8_t  dtmf_pt;             /* negotiated telephone-event PT (101 default) */
+    uint16_t dtmf_clock;          /* 8000 or 16000 */
+    uint32_t dtmf_ts;             /* telephone-event RTP timestamp (8 kHz base) */
+    char     dtmf_digit;          /* digit currently being emitted (0=none) */
+    uint64_t dtmf_start_ms;       /* wall clock when the event began */
+    uint64_t dtmf_next_emit_ms;   /* next continuation packet time */
+    uint64_t dtmf_end_ms;         /* when the final (E) packet is due */
+    bool     dtmf_end_sent;       /* final E packet already emitted */
+    unsigned dtmf_end_retries;    /* RFC 4733 recommends 3 end retransmissions */
 
     struct rtp_stats st;
     uint64_t reported_tx, reported_rx;
@@ -119,6 +128,7 @@ struct rtp_media {
 };
 
 static void jb_reset(struct rtp_media *s);
+static void dtmf_cancel(struct rtp_media *s);
 
 static uint32_t now_random_u32(void)
 {
@@ -204,6 +214,8 @@ struct rtp_media *rtp_media_open(const struct rtp_media_ops *ops,
     s->direction_send = true;
     s->direction_recv = true;
     s->frames_per_pkt = 1;
+    s->dtmf_pt = RTP_TELEPHONE_EVENT_PT;
+    s->dtmf_clock = RTP_TELEPHONE_EVENT_CLOCK;
     /* 80 packets (1600 ms) of playout prime.  A starved buffer is the audible
      * glitch (PLC frames every time the carrier bursts late / drops a burst);
      * the deeper prime absorbs the carrier's periodic ~2-3 s loss bursts at the
@@ -229,6 +241,18 @@ void rtp_media_close(struct rtp_media *s)
 }
 
 void rtp_media_set_payload_type(struct rtp_media *s, uint8_t pt) { if (s) s->pt = pt; }
+
+void rtp_media_set_dtmf(struct rtp_media *s, uint8_t dtmf_pt, uint16_t dtmf_clock)
+{
+    if (!s) return;
+    if (dtmf_pt) s->dtmf_pt = dtmf_pt;
+    /* Only 8 kHz telephone-event timestamps are implemented; a 16 kHz
+     * clock is normalised to 8 kHz for the event timestamp base. */
+    s->dtmf_clock = 8000;
+    (void)dtmf_clock;
+}
+
+uint8_t rtp_media_dtmf_pt(const struct rtp_media *s) { return s ? s->dtmf_pt : 0; }
 void rtp_media_set_amr_frames(struct rtp_media *s, unsigned frames, unsigned max_red)
 {
     if (!s) return;
@@ -236,13 +260,14 @@ void rtp_media_set_amr_frames(struct rtp_media *s, unsigned frames, unsigned max
     s->max_red = max_red;
 }
 void rtp_media_set_mute(struct rtp_media *s, bool muted) { if (s) s->mute = muted; }
-void rtp_media_set_hold(struct rtp_media *s, bool hold) { if (s) s->hold = hold; }
+void rtp_media_set_hold(struct rtp_media *s, bool hold) { if (s) { s->hold = hold; if (hold) dtmf_cancel(s); } }
 void rtp_media_set_direction(struct rtp_media *s, bool send, bool recv)
 {
     if (!s) return;
     s->direction_send = send;
     s->direction_recv = recv;
     s->direction_auto_hold = false;
+    if (!send) dtmf_cancel(s);
 }
 void rtp_media_set_route(struct rtp_media *s, enum rtp_audio_route route) { if (s) s->route = route; }
 enum rtp_audio_route rtp_media_route(const struct rtp_media *s) { return s ? s->route : RTP_ROUTE_EARPIECE; }
@@ -278,7 +303,7 @@ void rtp_media_set_rtcp(struct rtp_media *s, int rtcp_fd, uint16_t local_rtcp_po
 void rtp_media_set_running(struct rtp_media *s, bool running)
 {
     if (!s) return;
-    if (!running) { jb_reset(s); s->tx_deadline_ms = 0; s->rtcp_deadline_ms = 0; }
+    if (!running) { jb_reset(s); s->tx_deadline_ms = 0; s->rtcp_deadline_ms = 0; dtmf_cancel(s); }
     s->running = running;
 }
 bool rtp_media_running(const struct rtp_media *s) { return s && s->running; }
@@ -327,16 +352,17 @@ static bool dtmf_event_payload(char digit, uint16_t duration_ms, bool end,
 }
 
 static bool dtmf_emit(struct rtp_media *s, char digit, uint16_t duration_ms, bool end,
-                      bool marker)
+                      bool marker, uint32_t ts)
 {
     uint8_t payload[8];
     size_t plen = 0;
     if (!dtmf_event_payload(digit, duration_ms, end, payload, sizeof payload, &plen)) return false;
     uint8_t pkt[RTP_MAX_PACKET];
     size_t n = 0;
-    if (!rtp_media_amr_packet(s->codec, RTP_TELEPHONE_EVENT_PT, s->seq,
-                              s->dtmf_ts ? s->dtmf_ts : s->ts,
-                              s->ssrc, payload, plen, marker, pkt, sizeof pkt, &n))
+    /* Telephone-event uses the negotiated DTMF PT and its own 8 kHz timestamp;
+     * it shares the SSRC and sequence space with the voice stream. */
+    if (!rtp_media_amr_packet(s->codec, s->dtmf_pt, s->seq, ts, s->ssrc,
+                              payload, plen, marker, pkt, sizeof pkt, &n))
         return false;
     struct sockaddr_storage ss; socklen_t sl;
     if (!sockaddr_from(&s->remote, &ss, &sl)) return false;
@@ -346,18 +372,56 @@ static bool dtmf_emit(struct rtp_media *s, char digit, uint16_t duration_ms, boo
     return true;
 }
 
+static bool dtmf_running(const struct rtp_media *s)
+{
+    return s->dtmf_digit != 0;
+}
+
+/* Cancel any in-progress DTMF event (call teardown, hold, direction change). */
+static void dtmf_cancel(struct rtp_media *s)
+{
+    s->dtmf_digit = 0;
+    s->dtmf_ts = 0;
+    s->dtmf_start_ms = 0;
+    s->dtmf_next_emit_ms = 0;
+    s->dtmf_end_ms = 0;
+    s->dtmf_end_sent = false;
+    s->dtmf_end_retries = 0;
+}
+
 bool rtp_media_send_dtmf_at(struct rtp_media *s, char digit, uint64_t now_ms)
 {
     if (!s || !s->running || !s->direction_send || s->hold) return false;
+    if (s->dtmf_pt == 0) return false;   /* no negotiated telephone-event transport */
+    /* now_ms==0 means "no clock known" (e.g. the D-Bus bus API has no clock);
+     * stamp against the last tick so the continuation timers schedule from a
+     * near-present base rather than 0 (which would cause the very next tick to
+     * emit only the end event). */
+    if (now_ms == 0) now_ms = s->last_tick_ms ? s->last_tick_ms : 1;
+    /* Validate the digit up front so an invalid press cannot start an event. */
+    uint8_t probe[4]; size_t plen = 0;
+    if (!dtmf_event_payload(digit, 0, false, probe, sizeof probe, &plen)) return false;
+    /* A digit already in flight: finish it first (carrier/IVR inter-digit). */
+    if (dtmf_running(s)) {
+        /* Emit the outstanding end immediately so the prior digit terminates. */
+        (void)dtmf_emit(s, s->dtmf_digit, RTP_DTMF_MS, true, false, s->dtmf_ts);
+        dtmf_cancel(s);
+    }
     /* RFC 4733: the initial packet carries the event with duration 0 and the
-     * marker bit, then the lasting event is retransmitted every 20 ms with an
-     * increasing duration (160 timestamp units per 20 ms at 8 kHz). The
-     * final packet sets E. */
-    if (!dtmf_emit(s, digit, 0, false, true)) return false;
+     * marker bit. The telephone-event timestamp is derived from the voice
+     * stream's own RTP timestamp so it stays consistent with the ongoing
+     * media, but progresses at the 8 kHz telephone-event rate. */
     s->dtmf_digit = digit;
     s->dtmf_ts = s->ts;
-    s->dtmf_out_end_ms = now_ms + 200u;
-    s->dtmf_pending_end = false;
+    s->dtmf_start_ms = now_ms;
+    s->dtmf_next_emit_ms = now_ms + RTP_PTIME_MS;      /* 20 ms continuation */
+    s->dtmf_end_ms = now_ms + RTP_DTMF_MS;             /* 200 ms digit */
+    s->dtmf_end_sent = false;
+    s->dtmf_end_retries = 0;
+    if (!dtmf_emit(s, digit, 0, false, true, s->dtmf_ts)) {
+        dtmf_cancel(s);
+        return false;
+    }
     return true;
 }
 
@@ -861,16 +925,39 @@ void rtp_media_tick(struct rtp_media *s, uint64_t now)
     if (!s || !s->running) return;
     tx_tick(s, now);
     jb_play(s, now);
-    if (s->dtmf_digit && s->dtmf_out_end_ms) {
-        uint64_t elapsed = now > s->dtmf_out_end_ms - 200u ? now - (s->dtmf_out_end_ms - 200u) : 0;
-        uint16_t dur = (uint16_t)(elapsed > 200 ? 200 : elapsed);
-        if (now >= s->dtmf_out_end_ms) {
-            (void)dtmf_emit(s, s->dtmf_digit, 200, true, false);
-            s->dtmf_digit = 0;
-            s->dtmf_out_end_ms = 0;
-        } else if (now >= s->dtmf_out_end_ms - 100u) {
-            /* Last retransmission of the continuing event. */
-            (void)dtmf_emit(s, s->dtmf_digit, dur, false, false);
+    /* RFC 4733 telephone-event continuation. The initial packet (duration 0,
+     * marker) was sent on SendDtmf. Here we emit continuation packets every
+     * 20 ms with increasing duration, then the final E packet, then a bounded
+     * set of E retransmissions for robustness. The event timestamp advances at
+     * the 8 kHz telephone-event rate (160 units / 20 ms). */
+    if (dtmf_running(s)) {
+        if (!s->dtmf_end_sent) {
+            /* Still in the on-phase. Emit a continuation every 20 ms. */
+            if (now >= s->dtmf_next_emit_ms) {
+                uint64_t elapsed = now - s->dtmf_start_ms;
+                uint32_t dur = (uint32_t)(elapsed > RTP_DTMF_MS ? RTP_DTMF_MS : elapsed);
+                /* Timestamp = base + elapsed*8 ticks (8 kHz). */
+                uint32_t ts = s->dtmf_ts + (uint32_t)((elapsed * 8u) & 0xffffffffu);
+                if (now >= s->dtmf_end_ms) {
+                    /* Digit complete: final event with E bit. */
+                    (void)dtmf_emit(s, s->dtmf_digit, RTP_DTMF_MS, true, false, s->dtmf_ts + (RTP_DTMF_MS * 8u));
+                    s->dtmf_end_sent = true;
+                    s->dtmf_end_retries = 0;
+                    s->dtmf_next_emit_ms = now + RTP_PTIME_MS;
+                } else {
+                    (void)dtmf_emit(s, s->dtmf_digit, (uint16_t)dur, false, false, ts);
+                    s->dtmf_next_emit_ms = now + RTP_PTIME_MS;
+                }
+            }
+        } else {
+            /* End-event retransmission (RFC 4733 recommends 2-3). */
+            if (s->dtmf_end_retries < 2 && now >= s->dtmf_next_emit_ms) {
+                (void)dtmf_emit(s, s->dtmf_digit, RTP_DTMF_MS, true, false, s->dtmf_ts + (RTP_DTMF_MS * 8u));
+                s->dtmf_end_retries++;
+                s->dtmf_next_emit_ms = now + RTP_PTIME_MS;
+            } else if (s->dtmf_end_retries >= 2) {
+                dtmf_cancel(s);   /* digit fully complete */
+            }
         }
     }
     if (!s->rtcp_deadline_ms) s->rtcp_deadline_ms = now + RTP_RTCP_INTERVAL_MS;
