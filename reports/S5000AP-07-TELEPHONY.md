@@ -233,3 +233,68 @@ message. No intelligible spoken microphone audio."
 ### Still PENDING (owner-supervised live only)
 The four voicemail round-trip calls (2 Nuxel Phone + 2 GNOME Calls) and carrier
 playback.  Owner must physically speak and listen; no unattended calls made.
+
+---
+
+## 2026-12-08 (run 3) — LIVE-DEVICE RECONCILIATION + SPEAKERPHONE ENDGAME (v0.9.46-beta)
+
+### Scope
+Reconciled the integrated feature branch (`cs/mobile-stage06-speaker-endgame`,
+HEAD `17b61206`) with the live Samsung and committed the uncommitted device-side
+telephony fixes that were deployed but missing from source. Built and
+checksum-verified both binaries on-device.
+
+### Root causes corrected this run
+
+1. **Microphone capture rate race** (`audio_call.c`). `pull_mic()`'s downmix
+   ratio read `a->cap_rate` before the async media open completed; a zero/stale
+   rate collapsed the ratio to 1 (no decimation) and produced the chipmunk/
+   robotic glitch followed by starved-read silence. `cap_rate`/`play_rate` are
+   now initialised to 48000 at allocation time, before any capture thread.
+
+2. **Direct-ALSA capture handle reuse** (`audio_call.c`). Media-open idempotence
+   keyed on the removed Pulse `pcap` stream, so repeat calls stacked redundant
+   open workers; and a capture handle left in XRUN/non-started state persisted
+   into the next call as permanent `-EPIPE`/`-EAGAIN`. The open now tests
+   `a->cap`, and teardown drops/closes the ALSA handle.
+
+3. **GNOME Calls phantom outbound object** (`nuxel-ofono-bridge.c`). `Dial`
+   returned hardcoded `/nuxel0/voicecall00`, so GNOME Calls tracked a phantom
+   object and never bound its dial to the real call (no in-call controls). It
+   now polls Radio1 `GetCalls` for the real outbound id and returns
+   `/nuxel0/voicecallNN`.
+
+4. **CI packaging drift** (`nuxel-book-player`). Debian builders hardcoded
+   `1.0.1` and `bookplayer.yml` referenced `1.0.2` while source was `1.0.3`.
+   The deb version is now derived from the tarball.
+
+### New artifacts committed
+- `services/nuxel-callaudio-bridge/` — session-bus relay `org.mobian_project.CallAudio`
+  → `Radio1Control.SetAudioRoute`/`SetMute` for GNOME Calls Speaker/Mute. This
+  lived only on-device before; it is now reproducible from source.
+- `nuxel-radiod.service` — `NUXEL_CALL_DEFAULT_ROUTE=speaker` (speakerphone-first;
+  earpiece deferred).
+- `.gitignore` hardening for private EFS/NV snapshots, call recordings and
+  mission working documents.
+
+### Build + provenance (aarch64, on-device)
+- `nuxel-radiod`    `b229f96265001400eb1b33591586272c` (built == deployed)
+- `nuxel-ofono-bridge` `43ce38252af22b225d8e1f7719252cf6` (built == deployed)
+- `nuxel-radio-bridge.c`, `nuxel-dialer/main.c`, `nuxel-radiod.c` byte-identical
+  to source.
+
+### Live local qualification
+- Built-in mic `hw:0,13` (WDMA1) raw capture: peak 4301, RMS 1811, 0.12% zero
+  samples — healthy noise floor, NOT the prior ~99.9% digital silence. The
+  NSRC0=SIFM0=WDMA mic crossbar is coherent at capture time.
+- IMS registered (`native-sip-200-ok`), SIM `ready`, LTE `registered`, VoLTE
+  `available`, call list empty/idle.
+- `org.ofono` owned by `nuxel-ofono-bridge`; `GetModems` → `/nuxel0`
+  (`Name="Native IMS (radiod)"`).
+
+### Still PENDING (owner-supervised live only)
+The four carrier voicemail round trips (2 GNOME Calls + 2 Nuxel Phone), the
+GNOME Calls Speaker/Mute physical button verification, Nuxel Phone Dial timing
+feel, and the authorized post-deploy reboot. These require the owner to
+physically speak, listen, navigate the voicemail menu and re-enter the unlock
+PIN after reboot. No unattended carrier calls were made.

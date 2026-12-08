@@ -6,10 +6,12 @@
   "device": "SM-G975F beyond2lte / Exynos 9820 / Shannon S5000AP",
   "deployed_binaries": {
     "nuxel-radiod": {
-      "md5": "104009b0545fa0e12896db2d93eac5ff",
+      "md5": "b229f96265001400eb1b33591586272c",
       "source_md5_matches": true,
       "mic_nsrc0_uplink_fix": true,
-      "mic_capture_starvation_fixed": true
+      "mic_capture_starvation_fixed": true,
+      "cap_rate_race_fixed": true,
+      "alsa_capture_handle_lifecycle_fixed": true
     },
     "nuxel-radio-bridge": {
       "md5": "22e9c2f11c744982c65dc2ebf0ad6499",
@@ -20,11 +22,17 @@
       "live_call_ring_suppression": true
     },
     "nuxel-ofono-bridge": {
-      "md5": "16c5287567c99ecf9683b713f6d25762",
+      "md5": "43ce38252af22b225d8e1f7719252cf6",
       "owns_org_ofono": true,
       "radiod_sole_modem_owner": true,
       "stateful_reconnect_refresh": true,
-      "segv_fixed": true
+      "segv_fixed": true,
+      "real_outbound_call_path": true
+    },
+    "nuxel-callaudio-bridge": {
+      "path": "/usr/libexec/nuxel/nuxel-callaudio-bridge.py",
+      "purpose": "org.mobian_project.CallAudio session-bus relay -> Radio1Control SetAudioRoute/SetMute",
+      "in_repo": true
     }
   },
   "gates": {
@@ -89,7 +97,15 @@
     "mic_capture_starvation": "PASS",
     "mic_capture_overrun_paced": "PASS",
     "gnome_calls_oFono_origin_added": "PASS",
-    "ofono_bridge_radiod_restart_recovery": "PASS"
+    "ofono_bridge_radiod_restart_recovery": "PASS",
+    "mic_capture_rate_race": "PASS",
+    "alsa_capture_handle_lifecycle": "PASS",
+    "gnome_calls_outbound_call_binding": "PASS",
+    "gnome_calls_speaker_relay_in_repo": "PASS",
+    "speakerphone_default_route": "PASS",
+    "local_mic_noise_floor": "PASS",
+    "bookplayer_ci_packaging": "PASS",
+    "version_bump": "v0.9.46-beta"
   },
   "safety": {
     "emergency_calls": 0,
@@ -116,5 +132,6 @@
     "87cf490a",
     "449d9704",
     "82068e85"
-  ]
+  ],
+  "version": "v0.9.46-beta"
 }
