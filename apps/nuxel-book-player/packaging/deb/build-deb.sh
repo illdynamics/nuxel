@@ -7,20 +7,29 @@ SRC="${1:?usage: build-deb.sh <tarball> [user@host]}"
 HOST="${2:-}"
 APP="$(cd "$HERE/../.." && pwd)"
 mkdir -p "$APP/dist/deb"
+
+# Derive the package version from the tarball name (nuxel-bookplayer-<VERSION>.tar.gz)
+# so the generated .deb is always named to match the shipped source archive.
+VER="$(basename "$SRC" | sed -E 's/^nuxel-bookplayer-([0-9.]+)\.tar\.gz$/\1/')"
+if [ -z "$VER" ] || [ "$VER" = "$SRC" ]; then
+  echo "unable to derive version from tarball name: $SRC" >&2
+  exit 2
+fi
+
 if ! command -v dpkg-deb >/dev/null 2>&1; then
   echo "dpkg-deb not found; using the pure-Python builder"
-  exec "$(command -v python3)" "$HERE/build_deb.py" "$SRC" "$APP/dist/deb/nuxel-bookplayer_1.0.1_all.deb"
+  exec "$(command -v python3)" "$HERE/build_deb.py" "$SRC" "$APP/dist/deb/nuxel-bookplayer_${VER}_all.deb"
 fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/src"
 tar xf "$SRC" -C "$WORK/src" --strip-components=1
-PKG="$WORK/nuxel-bookplayer_1.0.1_any"
+PKG="$WORK/nuxel-bookplayer_${VER}_any"
 mkdir -p "$PKG/DEBIAN"
 make -C "$WORK/src" install DESTDIR="$PKG" PREFIX=/usr PYTHON=/usr/bin/python3
 cat > "$PKG/DEBIAN/control" <<CTL
 Package: nuxel-bookplayer
-Version: 1.0.1
+Version: ${VER}
 Section: sound
 Priority: optional
 Architecture: all
@@ -43,5 +52,5 @@ update-desktop-database -q /usr/share/applications 2>/dev/null || true
 PI
 chmod 755 "$PKG/DEBIAN/postinst"
 mkdir -p "$APP/dist/deb"
-dpkg-deb --root-owner-group --build "$PKG" "$APP/dist/deb/nuxel-bookplayer_1.0.1_all.deb"
+dpkg-deb --root-owner-group --build "$PKG" "$APP/dist/deb/nuxel-bookplayer_${VER}_all.deb"
 echo "DEB written to dist/deb/"
