@@ -63,7 +63,13 @@ class LibraryPane(Gtk.Box):
                                         lambda *a: self.window.choose_folder())
         self.menu_button = Gtk.MenuButton()
         self.menu_button.set_icon_name("open-menu-symbolic")
-        self.menu_button.set_menu_model(self._library_menu())
+        _lib_pop = Gtk.PopoverMenu.new_from_model(self._library_menu())
+        self.menu_button.set_popover(_lib_pop)
+        # Sort/view/refresh/add also live in the header, the sidebar and the
+        # menu.  On a phone they would push the search box below the usable
+        # width, so only the search box is shown inline there (see set_view).
+        for b in (self.sort_button, self.view_button, self.refresh_button, self.add_button):
+            b.add_css_class("nbp-tool-extra")
         self.top_toolbar.append(self.sort_button)
         self.top_toolbar.append(self.view_button)
         self.top_toolbar.append(self.refresh_button)
@@ -71,26 +77,41 @@ class LibraryPane(Gtk.Box):
         self.append(self.top_toolbar)
 
         # tabs
-        self.tabs = W.hbox(4)
-        self.tabs.add_css_class("nbp-tabs")
-        self.tabs.set_halign(Gtk.Align.CENTER)
-        self.tabs.set_margin_start(10)
-        self.tabs.set_margin_end(10)
-        self.tabs.set_margin_bottom(6)
+        # Filter tabs.  Label buttons (Gtk.Button/Gtk.ToggleButton, even with
+        # overflow hidden) report a ~109 dp minimum for "STARTED": four of them
+        # made the tabs row 411 dp and the whole window 617 dp wide.  A
+        # non-measured Gtk.Fixed overlay draws the four buttons inside a 46 dp
+        # strip at the *actual* bar width instead.
+        self.tabs_holder = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self.tabs_holder.add_css_class("nbp-tabs")
+        self.tabs_holder.set_size_request(0, 46)
+        self.tabs_holder.set_overflow(Gtk.Overflow.HIDDEN)
+        self.tabs_holder.set_margin_start(10)
+        self.tabs_holder.set_margin_end(10)
+        self.tabs_holder.set_margin_bottom(4)
+        self.tabs = self.tabs_holder  # API-compatible alias
+        self.tabs_row = Gtk.Overlay()
+        self.tabs_row.set_child(Gtk.Box())  # baseline: zero minimum
+        self.tabs_fixed = Gtk.Fixed()
+        self.tabs_row.add_overlay(self.tabs_fixed)
+        self.tabs_holder.append(self.tabs_row)
         self._tab_buttons = {}
-        group = None
+        self._tab_buttons_order = []
         for key, label in FILTERS:
-            b = Gtk.ToggleButton(label=label)
+            b = Gtk.Button(label=label)
             b.add_css_class("nbp-tab")
-            if group is None:
-                group = b
-            else:
-                b.set_group(group)
-            b.connect("toggled", lambda btn, k=key: self._on_tab(btn, k))
-            self.tabs.append(b)
+            b.set_size_request(70, 34)
+            b.set_tooltip_text(label.title())
+            b.connect("clicked", lambda btn, k=key: self.set_filter(k))
+            self.tabs_fixed.put(b, 0, 5)
             self._tab_buttons[key] = b
-        self._tab_buttons["all"].set_active(True)
-        self.append(self.tabs)
+            self._tab_buttons_order.append(b)
+        self._tabs_width = 0
+        self.tabs_row.connect("notify::width", self._layout_tabs)
+        self.tabs_row.connect("map", self._layout_tabs)
+        self.tabs_fixed.set_can_focus(False)
+        self._mark_tab("all")
+        self.append(self.tabs_holder)
 
         self.scan_status = W.hbox(6)
         self.scan_status.set_margin_start(14)
@@ -300,17 +321,27 @@ class LibraryPane(Gtk.Box):
             btn.set_label(f"{base}  {counts.get(key, 0)}")
 
     # --------------------------------------------------------------- controls
-    def _on_tab(self, btn, key):
-        if not btn.get_active():
-            btn.set_active(True)
+    def _layout_tabs(self, *_):
+        """Lay the four filter buttons out edge-to-edge in the real bar."""
+        width = self.tabs_row.get_width()
+        if width <= 0 or width == self._tabs_width:
             return
-        self._filter = key
-        self.refresh_view()
+        self._tabs_width = width
+        n = len(self._tab_buttons_order)
+        seg = max(1, width // n)
+        for i, b in enumerate(self._tab_buttons_order):
+            b.set_size_request(seg, 34)
+            self.tabs_fixed.move(b, i * seg + 1, 5)
+        self.tabs_fixed.set_size_request(width, 46)
+
+    def _mark_tab(self, key):
+        for k, btn in self._tab_buttons.items():
+            (btn.add_css_class if k == key else btn.remove_css_class)("active")
 
     def set_filter(self, key):
         if key in self._tab_buttons:
-            self._tab_buttons[key].set_active(True)
             self._filter = key
+            self._mark_tab(key)
             self.refresh_view()
 
     def set_search(self, text):
@@ -356,20 +387,28 @@ class LibraryPane(Gtk.Box):
         order.connect("clicked", lambda *a: (pop.popdown(), self.set_sort(self._sort_key)))
         box.append(order)
         pop.set_child(box)
-        pop.set_parent(button)
+        # Persist the popover on the button (one per button, no parent churn)
         pop.set_has_arrow(True)
-        pop.popup()
+        button.popover = pop
+        button.set_popover(pop)
 
     def _apply_view_mode(self):
-        mode = self._view_mode or "list"
+        mode = self._view_mode if self._view_mode in ("list", "grid") else "list"
+        self._view_mode = mode
         self.view_button.set_icon_name("view-list-symbolic" if mode == "grid"
                                        else "view-grid-symbolic")
-        self.view_stack.set_visible_child_name(mode)
+        # Never hand GTK an unknown child name: "Child name 'phone' not found
+        # in GtkStack" aborted the layout pass when a layout value leaked into
+        # the view mode.
+        if self.view_stack.get_child_by_name(mode) is not None:
+            self.view_stack.set_visible_child_name(mode)
 
     def toggle_view(self, *a):
         self.set_view("grid" if (self._view_mode or "list") == "list" else "list")
 
     def set_view(self, mode):
+        if mode not in ("list", "grid"):
+            return
         self._view_mode = mode
         self.settings.set("general", "default_library_view", mode)
         self._apply_view_mode()
@@ -461,7 +500,12 @@ class LibraryPane(Gtk.Box):
         if anchor is None:
             return
         pop = Gtk.PopoverMenu.new_from_model(menu)
-        pop.set_parent(anchor)
+        # Anchor to the tapped row; never set_parent() it by hand (the parent
+        # relationship follows from the anchor assignment).
+        try:
+            pop.set_parent(anchor)
+        except Exception:
+            pass
         pop.popup()
 
     def _set_status(self, book, status):

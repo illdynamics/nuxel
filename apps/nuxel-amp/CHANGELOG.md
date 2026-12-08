@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.9.11 — 2026-12-08
+
+### Fixed: silent music / dead Play button (live S10+)
+- Remove the `audiodynamic` mode=1 limiter (digital silence on this image) and
+  use the verified compressor settings; remove the in-chain `spectrum` element
+  that stalled sink caps negotiation (visualisation already uses the PCM tap).
+- `Engine.play()` rebuilds a torn-down pipeline from the selected URI instead of
+  flipping a dead pipeline; `Amp.play()` always (re)starts/resumes and loads the
+  selected track when nothing is live.
+- Re-opening a file that is already queued selects and plays it instead of
+  appending a duplicate entry that never starts (opening
+  `/home/nuxel/Music/id-skankout338-2026-10-23.mp3` did exactly that).
+- Verified live: audible playback of the real id-skankout MP3 through the
+  built-in speaker, MPRIS Playing, progress advancing, pause/resume.
+
+### Tests
+- 11 headless tests pass on the device (aarch64/Python 3.14), including new
+  `tests/test_media_regressions.py` (silent limiter, no spectrum, Play recovery,
+  queue de-duplication, stream naming).
+
+## 0.9.10 — 2026-12-07
+
+- Mobile-first layout: clamp the default window to the 360 dp S10+ viewport
+  (was 550x820), make the seek/volume/balance sliders never underflow their
+  minimum width, and lay out SHUFFLE/REPEAT/EQ/MENU/VIS as a wrapping flow so
+  the transport row no longer clips off-screen at phone widths.
+- Fix silent playback and the unresponsive play button on the live S10+: replace
+  the playbin3 engine with an explicit uridecodebin -> DSP -> pipewiresink
+  pipeline and move all blocking GStreamer calls to a worker thread.
+- Default to the native `audiodynamic` limiter; the custom `amp_limiter`
+  BaseTransform element fails caps negotiation for 44.1 kHz F32LE
+  (`not-negotiated -4`) and halted every stream.
+- Track playback position from monotonic time because `pipewiresink` does not
+  propagate a clock on this image (GStreamer `query_position` stays 0).
+
 ## 0.2.7 — 2026-12-02
 - Add Windows C++/WinRT SMTC and macOS Objective-C++ Now Playing bridge sources.
 - Add native sleep prevention and per-user desktop data lock.

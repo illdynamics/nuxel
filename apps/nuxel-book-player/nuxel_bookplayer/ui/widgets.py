@@ -31,6 +31,17 @@ def remaining_label(ns, speed=1.0):
     return util.format_human(util.faster_remaining(max(0, ns), speed)) + " left"
 
 
+def shrinkbar(bar):
+    """Give a Gtk.ProgressBar no intrinsic minimum width (its text label is a
+    152 dp minimum that would force the whole window wider than a phone)."""
+    bar.set_show_text(False)
+    bar.set_size_request(0, -1)
+    bar.set_hexpand(True)
+    for cls in ("nbp-progress", "nbp-accent-bar", "nbp-book-bar"):
+        bar.add_css_class(cls)
+    return bar
+
+
 def icon_button(icon_name, tooltip, callback=None, css=()):
     btn = Gtk.Button()
     btn.set_icon_name(icon_name)
@@ -184,7 +195,13 @@ class BookRow(Gtk.Box):
         self.append(self.cover)
         info = vbox(2, hexpand=True)
         title_row = hbox(6)
-        title_row.append(text_label(title_text, ("nbp-book-title",), ellipsize=Pango.EllipsizeMode.END, max_lines=1))
+        title = text_label(title_text, ("nbp-book-title",), ellipsize=Pango.EllipsizeMode.END,
+                           max_lines=1, hexpand=True)
+        # A long title must never become the list's minimum width.
+        title.set_xalign(0.0)
+        title.set_width_chars(1)
+        title.set_max_width_chars(1)
+        title_row.append(title)
         if book.favorite:
             star = Gtk.Image.new_from_icon_name("starred-symbolic")
             star.set_pixel_size(14)
@@ -192,10 +209,14 @@ class BookRow(Gtk.Box):
             title_row.append(star)
         info.append(title_row)
         if sub_text:
-            info.append(text_label(sub_text, ("nbp-book-sub",), ellipsize=Pango.EllipsizeMode.END, max_lines=1))
-        bar = Gtk.ProgressBar()
+            sub = text_label(sub_text, ("nbp-book-sub",), ellipsize=Pango.EllipsizeMode.END,
+                             max_lines=1, hexpand=True)
+            sub.set_xalign(0.0)
+            sub.set_width_chars(1)
+            sub.set_max_width_chars(1)
+            info.append(sub)
+        bar = shrinkbar(Gtk.ProgressBar())
         bar.set_fraction(max(0.0, min(1.0, (book.percent or 0) / 100.0)))
-        bar.add_css_class("nbp-progress")
         bar.set_margin_top(4)
         info.append(bar)
         meta = hbox(6)
@@ -254,7 +275,7 @@ class BookTile(Gtk.Box):
             self.append(text_label(esc(book.author), ("nbp-book-sub",),
                                    ellipsize=Pango.EllipsizeMode.END, max_lines=1,
                                    xalign=0.5))
-        bar = Gtk.ProgressBar()
+        bar = shrinkbar(Gtk.ProgressBar())
         bar.set_fraction(max(0.0, min(1.0, (book.percent or 0) / 100.0)))
         self.append(bar)
         gesture = Gtk.GestureClick()
@@ -288,10 +309,16 @@ class SeekScale(Gtk.Box):
         self._adjustment = self.scale.get_adjustment()
         self._scale_adj_handler = self._adjustment.connect("value-changed", self._on_value)
         self.append(self.scale)
+        # Time labels are shaped to their text (never to their full length):
+        # a wide "0:00:00 • chapter 12/27" line must not set the pane minimum
+        # width on a 320 dp phone.
         self.times = hbox(0)
-        self.elapsed = text_label("0:00:00", ("nbp-time",))
+        self.elapsed = text_label("0:00", ("nbp-time",))
         self.mid = text_label("", ("nbp-time",), xalign=0.5, hexpand=True)
-        self.remaining = text_label("0:00:00", ("nbp-time",), xalign=1.0)
+        self.remaining = text_label("0:00", ("nbp-time",), xalign=1.0)
+        self.mid.set_width_chars(1)
+        self.mid.set_max_width_chars(1)
+        self.mid.set_ellipsize(Pango.EllipsizeMode.END)
         self.times.append(self.elapsed)
         self.times.append(self.mid)
         self.times.append(self.remaining)

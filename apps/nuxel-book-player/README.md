@@ -46,14 +46,14 @@ large-text, high-contrast and reduced-motion modes are available.
 Fedora:
 
 ```sh
-sudo dnf install ./nuxel-bookplayer-1.0.0-1.fc43.noarch.rpm
+sudo dnf install ./nuxel-bookplayer-1.0.1-1.fc43.noarch.rpm
 nuxel-bookplayer
 ```
 
 Debian/Ubuntu:
 
 ```sh
-sudo apt install ./nuxel-bookplayer_1.0.0_all.deb
+sudo apt install ./nuxel-bookplayer_1.0.1_all.deb
 nuxel-bookplayer
 ```
 

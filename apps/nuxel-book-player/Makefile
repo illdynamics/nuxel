@@ -1,13 +1,15 @@
 # Nuxel Book Player — build, test and install (no compilation required).
 APP_ID    := org.nuxel.BookPlayer
 EXE       := nuxel-bookplayer
-VERSION   := 1.0.0
+VERSION   := 1.0.3
 PREFIX    ?= /usr
 DESTDIR   ?=
 PYTHON    ?= python3
 DATADIR   := $(DESTDIR)$(PREFIX)/share
 LIBDIR    := $(DATADIR)/nuxel-bookplayer
 BINDIR    := $(DESTDIR)$(PREFIX)/bin
+LIBEXECDIR := $(DESTDIR)$(PREFIX)/libexec/nuxel
+SUPERVISOR := nuxel-bookplayer-supervise
 ICONDIR   := $(DATADIR)/icons/hicolor
 APPDIR    := $(DATADIR)/applications
 METAINFO  := $(DATADIR)/metainfo
@@ -63,12 +65,17 @@ install: check-icon
 	find $(LIBDIR) -name '*.pyc' -delete 2>/dev/null || true
 	install -d $(LIBDIR)/data
 	install -m 644 data/nuxel-bookplayer.css $(LIBDIR)/data/
-	install -m 644 README.md CHANGELOG.md LICENSE* $(LIBDIR)/ 2>/dev/null || true
+	install -m 644 packaging/nuxel/register-nuxel-launcher.py $(LIBDIR)/
+	install -m 644 README.md CHANGELOG.md $(LIBDIR)/
+	@for f in LICENSE*; do [ ! -f "$$f" ] || install -m 644 "$$f" $(LIBDIR)/; done
 	install -m 644 nuxel_bookplayer/VERSION $(LIBDIR)/VERSION 2>/dev/null || echo "$(VERSION)" > $(LIBDIR)/VERSION
 	install -d $(LOCALEDIR)
 	-if [ -d po ]; then for f in po/*.gmo; do [ -e "$$f" ] || continue; \
 	  lang=$$(basename "$$f" .gmo); install -d $(LOCALEDIR)/$$lang/LC_MESSAGES; \
 	  install -m 644 "$$f" $(LOCALEDIR)/$$lang/LC_MESSAGES/nuxel-bookplayer.mo; done; fi
+	install -d $(LIBEXECDIR)
+	install -m 755 support/$(SUPERVISOR) $(LIBEXECDIR)/$(SUPERVISOR)
+	install -m 755 support/apply-audio-setup $(LIBEXECDIR)/nuxel-bookplayer-audio-setup
 	install -d $(BINDIR)
 	{ echo '#!/bin/sh'; \
 	  echo 'export PYTHONDONTWRITEBYTECODE=1'; \
@@ -92,6 +99,8 @@ install: check-icon
 
 uninstall:
 	rm -rf $(LIBDIR)
+	rm -f $(LIBEXECDIR)/$(SUPERVISOR)
+	rm -f $(LIBEXECDIR)/nuxel-bookplayer-audio-setup
 	rm -f $(BINDIR)/$(EXE)
 	rm -f $(APPDIR)/org.nuxel.BookPlayer.desktop
 	rm -f $(METAINFO)/org.nuxel.BookPlayer.metainfo.xml
@@ -104,8 +113,8 @@ dist: check-icon
 	rm -rf dist && mkdir -p dist/nuxel-bookplayer-$(VERSION)
 	cp -r nuxel_bookplayer data org.nuxel.BookPlayer.desktop \
 	  org.nuxel.BookPlayer.metainfo.xml nuxel-bookplayer.1 Makefile README.md \
-	  CHANGELOG.md packaging po tests dist/nuxel-bookplayer-$(VERSION)/
-	cp ../../assets/app-icons/nuxel-bookplayer-applogo.png dist/nuxel-bookplayer-$(VERSION)/
+	  CHANGELOG.md packaging support po tests dist/nuxel-bookplayer-$(VERSION)/
+	cp "$(ICON_SRC)" dist/nuxel-bookplayer-$(VERSION)/nuxel-bookplayer-applogo.png
 	tar czf dist/nuxel-bookplayer-$(VERSION).tar.gz -C dist nuxel-bookplayer-$(VERSION)
 	sha256sum dist/nuxel-bookplayer-$(VERSION).tar.gz > dist/nuxel-bookplayer-$(VERSION).SHA256
 	@echo "dist/nuxel-bookplayer-$(VERSION).tar.gz"

@@ -1,6 +1,6 @@
 {
   "schema": "nuxel.app-registry/1",
-  "registry_version": 22,
+  "registry_version": 23,
   "bridge_version": "1",
   "bridge_version_pin": "pwa/nuxel-common/bridge-version.json",
   "url_base": "http://127.0.0.1:8000",
@@ -967,15 +967,15 @@
       "category": "media",
       "type": "native",
       "url": "org.nuxel.BookPlayer://",
-      "native_binary": "/usr/bin/nuxel-bookplayer",
+      "native_binary": "/usr/libexec/nuxel/nuxel-bookplayer-supervise",
       "desktop_entry": "org.nuxel.BookPlayer.desktop",
       "description": "Native offline audiobook player with per-book resume",
       "capabilities": ["audio:playback"],
       "bridge_version": "1",
       "docked": false,
       "status": "installed",
-      "runtime_state": "Native GTK4; MPRIS2 org.mpris.MediaPlayer2.NuxelBookPlayer",
-      "install_source": "/usr/bin/nuxel-bookplayer",
+      "runtime_state": "Native GTK4 (supervised); MPRIS2 org.mpris.MediaPlayer2.NuxelBookPlayer",
+      "install_source": "/usr/libexec/nuxel/nuxel-bookplayer-supervise",
       "package": "nuxel-bookplayer",
       "icon_origin": "gtk"
     }
