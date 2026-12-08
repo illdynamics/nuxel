@@ -1,5 +1,38 @@
 # Changelog
 
+## 2026-12-08 — v0.9.46-beta: Operation Penguin Phone Home — independent dialers and crystal-clear speakerphone VoLTE
+
+Live-device reconciliation and corrections for the mobile Stage 06/07
+speakerphone telephony mission:
+
+- **Microphone uplink capture lifecycle.** Initialise `cap_rate`/`play_rate`
+  to 48 kHz before any capture thread runs, so `pull_mic()`'s downmix ratio
+  never collapses to 1 during the async media-open window (the chipmunk/robotic
+  glitch that preceded starved-read silence). Fix media-open idempotence to key
+  off the direct-ALSA capture handle (`a->cap`) instead of the removed Pulse
+  `pcap`, and drop/close the ALSA capture handle at teardown so a prior XRUN
+  cannot persist into the next call as permanent `-EPIPE`/`-EAGAIN`.
+- **GNOME Calls outbound call binding.** After `Dial`, poll Radio1 `GetCalls`
+  for the real outbound call id and return its `/nuxel0/voicecallNN` path rather
+  than the phantom `/nuxel0/voicecall00`, so GNOME Calls binds its dial to the
+  actual call and gains in-call controls/state independently of Nuxel Phone.
+- **GNOME Calls Speaker/Mute relay.** Add `services/nuxel-callaudio-bridge`,
+  the session-bus relay that exposes `org.mobian_project.CallAudio` and
+  translates `SelectMode`/`EnableSpeaker`/`MuteMic` into
+  `Radio1Control.SetAudioRoute`/`SetMute`. Previously device-only.
+- **Speakerphone default.** Set `NUXEL_CALL_DEFAULT_ROUTE=speaker` in
+  `nuxel-radiod.service` so every call defaults to the built-in loudspeaker
+  (earpiece receiver remains deferred).
+- **CI.** Derive the nuxel-book-player Debian package version from the source
+  tarball instead of hardcoding a stale `1.0.1`, and sync the `bookplayer.yml`
+  dpkg/SBOM/artifact references, unblocking `test-and-package`.
+- **Repository hygiene.** Ignore private telephony forensic evidence (EFS/NV
+  snapshots, call recordings) and mission working documents.
+
+Physical acceptance (four carrier voicemail calls, reboot persistence, owner
+audio confirmation) is owner-supervised and reported in the Stage 06/07
+acceptance scoreboard.
+
 ## 2026-12-08 — v0.9.45-beta: Operation Penguin Post — instant native SMS, compose, contacts and sync
 
 - **Restored New Message / compose / contact picker / manual number entry.** The

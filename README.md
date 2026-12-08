@@ -2,6 +2,17 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+**v0.9.46-beta — Operation Penguin Phone Home: independent GNOME Calls and
+Nuxel Phone dialers over the shared native VoLTE backend, with a corrected
+microphone capture lifecycle and speakerphone-first audio.** The microphone
+uplink no longer collapses to a single-sample downmix ratio during the
+asynchronous media open (the former robotic glitch followed by silence), the
+direct-ALSA capture handle is dropped/closed between calls so an XRUN cannot
+persist, GNOME Calls now binds its outbound dial to the real `/nuxel0/voicecallNN`
+object, and a new `nuxel-callaudio-bridge` relays the app's Speaker/Mute
+controls to `Radio1Control`. See
+[`reports/S5000AP-07-TELEPHONY.md`](reports/S5000AP-07-TELEPHONY.md).
+
 **v0.9.45-beta — Operation Penguin Post: instant native SMS, compose,
 contacts and sync.** Messages now surfaces its full action row (New / Sync
 Messages / Import SIM) that was previously hidden by a stray
