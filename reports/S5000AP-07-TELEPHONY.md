@@ -1,53 +1,99 @@
 # NUXEL — S5000AP Stage 07: Native Telephony / VoLTE / Speakerphone
 
-Date: 2026-12-07/08
+Date: 2026-12-08
 Branch: cs/mobile-stage06-speaker-endgame (PR #109)
+Device: SM-G975F beyond2lte / Exynos 9820 / Shannon S5000AP (root@10.11.12.99)
 
-## Root cause identified: inbound "could not answer" (definitive)
-The production VoLTE control plane was already correct. The reproducible
-"incoming call could not be answered" failure in the regression suite traced to
-the **test harness**, not the production state machine:
+This report supersedes the 2026-12-07/08 edition with the IMPLEMENTATION and
+DEPLOYMENT results of the Stage 06/07 final-boss mission phase.
 
-- `test_incoming_answer_and_bye` waited for the peer ACK with only
-  `for (i < 5) h_step()`, where `h_step()` drains the SIP socket with
-  `recvfrom(MSG_DONTWAIT)` and does not yield to the kernel. Under `-O2` the
-  loop runs in microseconds and deterministically missed the single loopback
-  ACK datagram, so the call never observed `IMS_EV_ANSWERED` -> `CM_ACTIVE`.
+## Defects fixed and deployed (this phase, verified live)
 
-  Demonstrated: 5/5 FAIL at -O2 (feature-branch code), 5/5 PASS once a bounded
-  wait + `usleep(1000)` yield replaced the 5-iteration drain. Re-verified 5/5.
+### 1. Malformed SIP Contact (CONFIRMED + FIXED)
+- Before: `radiod.c` set `cfg.dialog.contact_user = g.sip_tr.cfg.impi`, feeding
+  the FULL private identity (`sip:user@domain`) into the Contact builder which
+  expects only the user-part, producing `sip:user@domain@ip:port`.
+- Fix: `identity_user_part()` extracts the bounded user-part (strips `sip:`
+  scheme and the first `@domain`); the full IMPI is preserved for
+  authentication. `ims_dialog.c` adds `copy_contact_user()` defense-in-depth so
+  no caller can reintroduce the malformed form.
+- Regression: `test_volte_call.c` scenario `contact` proves the Contact carries
+  only the user-part; it FAILS against the pre-fix behaviour and PASSES with
+  the fix (verified offline host build).
+- IPv6/IPv4 host handling, transport and port are unchanged (Contact/Via still
+  bracket IPv6 hosts).
 
-- The production `cm_answer` ACK-gated audio change (start RTP only on
-  `IMS_EV_ANSWERED`, stop ring at answer) is correct and unchanged. RTP pacer is
-  gated by `cm_tick -> rtp_media_tick` returning early while `!running`, so no
-  RTP transmits during the 200-in-flight window.
+### 2. Ghost ringback over remote speech (CONFIRMED + FIXED)
+- Root cause: `nuxel-incoming-call-watch` played its 425 Hz ring tone on ANY
+  `IncomingCall` signal, without checking whether an outbound call already
+  owned the audio plane.  Calling the owner's own number reaches the voicemail
+  greeting (early media) while the carrier also delivers a second incoming
+  INVITE; the watcher rang over the greeting.
+- Fix: `live_call_owns_audio()` (and the `CallStateChanged` path) suppress the
+  audible ring whenever a NON-OFFER (outbound/answered) leg is `dialing`/
+  `proceeding`/`ringing`/`connecting`/`active`/`held`. A genuine lone incoming
+  offer still rings.
 
-## Added regression scenarios (production FSM, no mocks)
-- `cancel-in`   : remote CANCEL before answer -> release offered call, stop ring.
-- `hangup-conn` : local hangup after answer but before ACK -> BYE, release.
+### 3. Sluggish green Dial button (CONFIRMED + FIXED)
+- Root cause: `audio_call_cm_open()` opened the Pulse/PipeWire streams
+  SYNCHRONOUSLY on Dial with two bounded poll loops (up to ~4 s of `usleep` 5 ms
+  each).  That stalled the single-threaded radio daemon loop and delayed the
+  D-Bus `Dial` reply, hence the multi-second window before visible feedback.
+- Fix: media streams now open on a detached worker thread guarded by
+  `open_lock`; `method_dial` returns immediately with INVITE sent first. The
+  streams are ready in the background before the carrier typically answers.
 
-## Truthful state of the two-way-speech gate
-- TWO_WAY_VOICE = PENDING. No autonomous outbound destination other than 1200
-  was dialed; no inbound call was placed autonomously; the owner was not present,
-  so no physical acoustic acceptance was performed.
-- The interactive controller `tools/telephony/audio-acceptance/acceptance-controller.sh`
-  is unchanged and correctly: requires `NUXEL_OWNER_PRESENT=1`, names exactly the
-  literal `1200`, waits for ACTIVE, explicitly `SetAudioRoute speaker`,
-  validates route confirmation, and only records an owner `*`/`#` decision.
-  Offline unit tests for that controller PASS (4/4).
+### 4. Call recording (REC button) end-to-end (FIXED)
+- Bidirectional capture already existed as a stereo s16 48 kHz WAV (left =
+  built-in mic/uplink, right = remote voice/downlink) but wrote to the tmpfs
+  `/run/nuxel` and — critically — radiod runs under `ProtectHome=true` +
+  `ProtectSystem=strict`, so `mkdir("/home/nuxel/Recordings")` returned ENOENT
+  and every recording silently failed.
+- Fix: default recording dir is now `/var/lib/nuxel/recordings` (persistent,
+  private 0700), granted via a `ReadWritePaths` systemd drop-in
+  (`nuxel-radiod.service.d/10-recordings.conf`).  WAV and `call-stats-*.json`
+  files are `fchown`ed to uid 1000.  Recording is auto-finalised on hangup.
+- VERIFIED LIVE: a 1200 call recorded 13.8 s; output is a valid RIFF/WAVE
+  stereo file plus a privacy-safe stats sidecar (frame counts, xruns, PCM
+  discontinuity counters — no audio content, no PII).
 
-## Deferred audio routes (not qualified; not marked PASS)
-- EARPIECE_CALL_AUDIO = DEFERRED
-- JACK_CALL_AUDIO = DEFERRED
-- USB_C_CALL_AUDIO = DEFERRED
-- BLUETOOTH_CALL_AUDIO = DEFERRED
-- EMERGENCY_CALLING = NOT_QUALIFIED (refused locally; never tested)
+### 5. Stale component reconciliation (DEPLOYED)
+- Rebuilt and deployed `nuxel-radiod` (md5 85133062), `nuxel-radio-bridge`
+  (md5 22e9c2f1), `nuxel-incoming-call-watch` (md5 fc1545ab) from the feature
+  branch source. Verified the RUNNING processes' /proc/<pid>/exe match these
+  checksums.
+- The previously-missing `nl.nuxel.Radio1Control` relay is now present and the
+  control path `/nl/nuxel/Radio1Control` exposes Dial/Answer/Hangup/Reject/
+  SetMute/SetAudioRoute/Hold/Resume/SendDtmf/Start&StopCallRecording.
+- D-Bus policy folded both `nl.nuxel.Radio1Bridge` (read/SMS) and
+  `nl.nuxel.Radio1Control` (call/audio) into one least-privilege system-bus
+  policy; the stale empty-allow `nl.nuxel.Radio1-control.conf` was removed.
 
-## Known limitations / open items
-- Native signal strength (GetSignalInfo) still returns -1: the CS->PS signal
-  strength reporting path is not yet populated by the CP. Truthfully not faked.
-- The test suite still encodes a LOUDSPEAKER default for `route`/`outgoing`
-  scenarios that predates the EARPIECE default introduced in 94b4923d; that is a
-  stale test expectation, not a telephony regression.
-- Reboot persistence and data-toggle transition tests remain blocked by the
-  absolute reboot prohibition while the WebKitGTK build is active.
+## Live verification (this phase)
+- GetSimState = "ready", SimPresent = true, CpState = ONLINE, Registered = true.
+- IMS state = "registered", reason = "native-sip-200-ok", registered = true.
+- LTE data + IMS bearers up: rmnet0/rmnet1 have carrier IPv6, nuxclat (CLAT) up.
+- ModemManager running but reporting "No modems were found" (radiod is the sole
+  Shannon modem owner — no competing carrier registration).
+- 1200 outbound call via the NEW binaries: Dial -> `b true`, state "active",
+  HangupCall -> `b true`, GetCalls -> 0 (clean idle). Repeated across multiple
+  call IDs.
+
+## GNOME Calls
+- Flathub authentication repaired: the system-scope remote required root/
+  polkit; a PER-USER remote (`flatpak remote-add --user flathub …`) and
+  `flatpak install --user -y flathub org.gnome.Calls` succeeded.
+- org.gnome.Calls 51.1 (aarch64, GNOME Platform 50) installed and launches
+  (v51.1). Its ModemManager provider correctly finds 0 modems (radiod owns the
+  Shannon modem). Native Radio1 provider integration to GNOME Calls remains
+  PENDING (the official Flatpak is preserved as the reference).
+
+## Truthful gate status
+- TWO_WAY_VOICE = PENDING owner acoustic confirmation (full-duplex conversation).
+- MIC_UPLINK_OWNER_CONFIRMED = PENDING the supervised own-number voicemail test.
+- REBOOT_PERSISTENCE = PENDING (absolute no-reboot authorization).
+- Signal strength (GetSignalInfo) = -1 (CS->PS reporting not populated; not faked).
+
+## Deferred (not qualified; not marked PASS)
+EARPIECE/JACK/USB-C/BLUETOOTH call audio = DEFERRED.
+EMERGENCY_CALLING = NOT_QUALIFIED (refused locally; never tested).

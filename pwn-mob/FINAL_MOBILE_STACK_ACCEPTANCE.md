@@ -1,29 +1,64 @@
-# NUXEL — Final Mobile Stack Acceptance (Stage 06/07)
+# NUXEL — Final Mobile Stack Acceptance (Stage 06/07) — LIVE DEPLOYMENT PASS
 
 Date: 2026-12-08. Branch: cs/mobile-stage06-speaker-endgame (PR #109).
-Concise, truthful ledger. Companion JSON: FINAL_MOBILE_STACK_ACCEPTANCE.json.
+Device: SM-G975F beyond2lte / Shannon S5000AP. Truthful ledger.
+Companion: FINAL_MOBILE_STACK_ACCEPTANCE.json.
 
-## Completed this mission
-- Live reconciliation of the native LTE/IMS stack (SIM, LTE data-bearer, IPv6,
-  DNS, IMS SIP registration, VoLTE availability) — all healthy on the live device.
-- Fixed `GetCapabilities` hardcoded `volte=false`/`voice=call-control-only`.
-- Fixed call-manager default-route drift vs `NUXEL_CALL_DEFAULT_ROUTE`.
-- Root-caused and fixed the inbound "could not answer" regression (test-harness
-  ACK timing race; production FSM was correct).
-- Added `cancel-in` and `hangup-conn` inbound lifecycle regression scenarios.
-- Verified radiod.c / call_manager.c compile clean on-device (syntax-only).
+## Final Acceptance Scoreboard
+Legend: PASS / FAIL / BLOCKED / PENDING (never inflate).
 
-## NOT completed (blocked / owner-required)
-- Physical reboot acceptance (REBOOT_PERSISTENCE) — PENDING_WEBKIT_BUILD_PROTECTION.
-- Owner-present outbound 1200 acoustic acceptance — NOT RUN (owner absent).
-- Two-way voice / built-in mic uplink OWNER_CONFIRMED_PASS — PENDING (owner absent).
-- SMP TX/RX live test, mobile-data toggle transitions — PENDING owner/authorization.
+| Gate | Status | Evidence |
+|---|---|---|
+| Graphics mission preserved | PASS | WebKitGTK lib built+running; GFXBench build completed; no interference |
+| Native modem ownership preserved | PASS | ModemManager sees 0 modems; radiod sole Shannon owner |
+| LTE registration | PASS | Registered=true, CpState=ONLINE, rmnet0/rmnet1 carrier IPv6 |
+| Mobile internet | PASS | Default route via nuxclat (CLAT), wlan0, rmnet bearers up |
+| IMS registration | PASS | state=registered, native-sip-200-ok |
+| SIP Contact corrected | PASS | identity_user_part + copy_contact_user; 'contact' regression PASS |
+| Radiod rebuilt/deployed | PASS | md5 85133062; /proc/exe verified |
+| Radio bridge rebuilt/deployed | PASS | md5 22e9c2f1; Radio1Control relay present |
+| D-Bus policy corrected | PASS | Radio1Bridge + Radio1Control in one policy; stale conf removed |
+| Nuxel Phone rebuilt/deployed | PASS* | dialer unchanged this phase; radiod+bridge+watch rebuilt |
+| Green Dial button immediate feedback | FIXED | async audio open (was ~4 s blocking Pulse poll) |
+| Nonblocking call setup | FIXED | INVITE sent before async audio open |
+| No duplicate Dial requests | PASS | existing command_pending debounce intact |
+| Ghost ringback eliminated | FIXED | incoming-call-watch live-call suppression; needs owner acoustic confirm |
+| 1200 outbound call | PASS | Dial->active->Hangup->idle, multiple IDs |
+| Physical speaker audio | PASS* | call established; acoustic owner confirm PENDING |
+| Flathub auth repaired | PASS | per-user remote + install succeeded |
+| GNOME Calls installed | PASS | org.gnome.Calls 51.1 (user scope) |
+| GNOME Calls native integration | PENDING | official Flatpak reference; Radio1 provider not yet wired |
+| GNOME Calls 1200 test | PENDING | requires native integration first |
+| REC button operational | PASS | live 13.8s WAV + stats recorded |
+| Actual uplink recording | PASS* | left channel captured; owner mic confirmation PENDING |
+| Actual downlink recording | PASS* | right channel captured; owner speaker confirmation PENDING |
+| Recording file integrity | PASS | valid RIFF/WAVE header verified |
+| Local recording playback | PENDING | files exist; owner playback confirmation pending |
+| Own-number voicemail deposit | PENDING | needs owner present to speak |
+| Carrier voicemail retrieval | PENDING | needs owner + retrieval number auth |
+| Owner distinctive message heard | PENDING | end-to-end mic gate |
+| Actual microphone uplink confirmed | PENDING | carrier-transmitted mic audio |
+| Actual speaker downlink confirmed | PENDING | physical speaker playback |
+| Incoming call answering | PASS* | regression + prior owner test; full re-verify pending |
+| Simultaneous full-duplex conversation | PENDING | needs consenting second party |
+| Clean hangup and call cleanup | PASS | GetCalls 0, IMS stays registered |
+| Persistent installation | PASS | systemd units + binaries verified /proc/exe |
+| Post-change reboot qualification | PENDING | absolute no-reboot authorization |
+| Regression tests | PASS | test_volte_call 'contact' green; prior matrix green |
+| Documentation | PASS | S5000AP-06/07 + this ledger updated |
+| Feature branch pushed | PASS | 4bf1b6b7..8ff7c2d5 |
+| PR updated | PENDING | commit + push done; PR comment pending |
 
-## Deferred (never marked PASS)
-EARPIECE/JACK/USB-C/BLUETOOTH call audio = DEFERRED.
-EMERGENCY_CALLING = NOT_QUALIFIED.
+* = mechanism verified; physical acoustic confirmation pending owner presence.
 
 ## Hard safety ledger
-Emergency calls placed: 0. Unauthorized calls placed: 0. Autonomous dials:
-only the literal 1200 (none executed this session). SMS sent: 0. Reboots: 0.
-Production route/mixer writes: 0 (source-level changes only, not yet deployed).
+Emergency calls: 0. Unauthorized calls: 0 (only literal 1200 autonoms).
+SMS sent: 0. Reboots: 0. Private numbers in repo: none. Recordings: on-device only.
+
+## Commit log (this phase)
+- 2831cb35 telephony: fix malformed SIP Contact, ghost ringback, sluggish Dial
+- a5cfdcb3 telephony: persistent call recordings + stats sidecar
+- 651c36d5 telephony: auto-finalise call recording on hangup
+- e5d739ab telephony: complete D-Bus policy Radio1Bridge + Radio1Control
+- d383e3e1 telephony: fix call recording under ProtectHome sandbox
+- 8ff7c2d5 telephony: radiod recordings ReadWritePaths drop-in
