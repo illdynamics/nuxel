@@ -1,0 +1,90 @@
+#### GFXBench-4.0-results.csv
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |null                                      |Car Chase Offscreen               |gl        |1920 x 1080 |best 42.711 | med 34.945 | avg 35.088
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |null                                      |Car Chase                         |gl        |2723 x 1440 |best 23.159 | med 19.079 | avg 19.648
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |null                                      |1080p Manhattan 3.1 Offscreen     |gl        |1920 x 1080 |best 69.163 | med 54.241 | avg 53.918
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |null                                      |Manhattan 3.1                     |gl        |2723 x 1440 |best 37.257 | med  30.23 | avg  29.49
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |null                                      |1080p Manhattan Offscreen         |gl        |1920 x 1080 |best 109.345 | med 65.527 | avg 74.527
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |null                                      |Manhattan                         |gl        |2723 x 1440 |best 56.491 | med 53.283 | avg 48.197
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |null                                      |1080p T-Rex Offscreen             |gl        |1920 x 1080 |best 170.688 | med 96.184 | avg 110.837
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |null                                      |T-Rex                             |gl        |2723 x 1440 |best  59.69 | med 57.644 | avg 58.189
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |null                                      |Car Chase Offscreen               |gl        |1920 x 1080 |best 43.128 | med 39.597 | avg 37.115
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |null                                      |Car Chase                         |gl        |2730 x 1440 |best 23.245 | med 22.629 | avg 20.736
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |null                                      |1080p Manhattan 3.1 Offscreen     |gl        |1920 x 1080 |best 69.585 | med 56.001 | avg 57.534
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |null                                      |Manhattan 3.1                     |gl        |2730 x 1440 |best 37.376 | med 30.209 | avg 31.395
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |null                                      |1080p Manhattan Offscreen         |gl        |1920 x 1080 |best 108.891 | med 84.719 | avg 80.159
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |null                                      |Manhattan                         |gl        |2730 x 1440 |best 56.438 | med 53.585 | avg  50.38
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |null                                      |1080p T-Rex Offscreen             |gl        |1920 x 1080 |best 171.126 | med 107.209 | avg 121.068
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |null                                      |T-Rex                             |gl        |2730 x 1440 |best 59.711 | med 57.938 | avg 58.475
+Samsung Galaxy S10 Plus SM-G975N                |null                                      |Car Chase Offscreen               |gl        |1920 x 1080 |best 42.693 | med 41.243 | avg 37.463
+Samsung Galaxy S10 Plus SM-G975N                |null                                      |Car Chase                         |gl        |2029 x 1080 |best 28.932 | med 27.197 | avg 27.197
+Samsung Galaxy S10 Plus SM-G975N                |null                                      |1080p Manhattan 3.1 Offscreen     |gl        |1920 x 1080 |best 69.471 | med 65.999 | avg 60.387
+Samsung Galaxy S10 Plus SM-G975N                |null                                      |Manhattan 3.1                     |gl        |2029 x 1080 |best 26.879 | med 26.879 | avg 26.879
+Samsung Galaxy S10 Plus SM-G975N                |null                                      |1080p Manhattan Offscreen         |gl        |-1 x -1     |best      0 | med      0 | avg      0
+Samsung Galaxy S10 Plus SM-G975N                |null                                      |Manhattan                         |gl        |2029 x 1080 |best 30.647 | med 30.647 | avg 30.647
+Samsung Galaxy S10 Plus SM-G975N                |null                                      |1080p T-Rex Offscreen             |gl        |1920 x 1080 |best      0 | med      0 | avg      0
+Samsung Galaxy S10 Plus SM-G975N                |null                                      |T-Rex                             |gl        |2173 x 1080 |best      0 | med      0 | avg      0
+#### GFXBench-5.0-results.csv
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier Offscreen   |vulkan    |2560 x 1440 |best 16.767 | med 13.008 | avg 12.986
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier Offscreen   |gl        |2560 x 1440 |best 17.634 | med 16.804 | avg 15.538
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier Offscreen |vulkan    |1920 x 1080 |best 44.007 | med 33.387 | avg 33.759
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier Offscreen |gl        |1920 x 1080 |best 46.738 | med 38.134 | avg 37.846
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier             |vulkan    |2723 x 1440 |best 14.697 | med 10.797 | avg 11.127
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier             |gl        |2723 x 1440 |best 16.604 | med 16.316 | avg 15.423
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier           |vulkan    |2723 x 1440 |best 25.656 | med  14.74 | avg 16.128
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier           |gl        |2723 x 1440 |best 26.239 | med 21.352 | avg 21.675
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |Car Chase Offscreen               |gl        |1920 x 1080 |best 43.369 | med  34.95 | avg 34.645
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |Car Chase                         |gl        |2723 x 1440 |best 23.159 | med 19.048 | avg 19.306
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |1080p Manhattan 3.1 Offscreen     |gl        |1920 x 1080 |best 69.163 | med 53.933 | avg 52.698
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |Manhattan 3.1                     |gl        |2723 x 1440 |best 37.257 | med 30.161 | avg  29.11
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |1080p Manhattan Offscreen         |gl        |1920 x 1080 |best 109.345 | med  64.12 | avg 73.522
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |Manhattan                         |gl        |2723 x 1440 |best 56.491 | med 51.721 | avg 47.638
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |1080p T-Rex Offscreen             |gl        |1920 x 1080 |best 170.688 | med 95.938 | avg 109.694
+Samsung Galaxy S10 (Mali-G76, SM-G973x)         |SoC: Samsung Exynos 9820 (ARMv8)          |T-Rex                             |gl        |2723 x 1440 |best  59.69 | med 57.662 | avg 58.208
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier Offscreen   |vulkan    |2560 x 1440 |best 16.893 | med 13.768 | avg 14.089
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier Offscreen   |gl        |2560 x 1440 |best 17.674 | med 17.328 | avg 16.603
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier Offscreen |vulkan    |1920 x 1080 |best 44.991 | med 37.937 | avg 36.434
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier Offscreen |gl        |1920 x 1080 |best 47.256 | med  38.59 | avg 40.849
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier             |vulkan    |2730 x 1440 |best  15.82 | med 10.866 | avg 11.713
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier             |gl        |2730 x 1440 |best 16.601 | med 16.348 | avg 15.739
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier           |vulkan    |2730 x 1440 |best 25.981 | med 17.267 | avg 17.147
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier           |gl        |2730 x 1440 |best 26.301 | med 25.541 | avg 23.685
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |Car Chase Offscreen               |gl        |1920 x 1080 |best 43.128 | med 37.519 | avg 36.595
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |Car Chase                         |gl        |2730 x 1440 |best 23.245 | med 22.599 | avg 20.481
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |1080p Manhattan 3.1 Offscreen     |gl        |1920 x 1080 |best 69.585 | med 55.808 | avg  56.53
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |Manhattan 3.1                     |gl        |2730 x 1440 |best 37.376 | med 30.238 | avg  31.31
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |1080p Manhattan Offscreen         |gl        |1920 x 1080 |best 109.934 | med 73.312 | avg 79.109
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |Manhattan                         |gl        |2730 x 1440 |best 56.438 | med 53.598 | avg 50.032
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |1080p T-Rex Offscreen             |gl        |1920 x 1080 |best 171.126 | med 96.672 | avg 117.914
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)        |SoC: Samsung Exynos 9820 (ARMv8)          |T-Rex                             |gl        |2730 x 1440 |best 59.711 | med 57.944 | avg 58.458
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier Offscreen   |vulkan    |2560 x 1440 |best 16.188 | med 15.427 | avg 14.028
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier Offscreen   |gl        |2560 x 1440 |best 17.603 | med 17.219 | avg 14.256
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier Offscreen |vulkan    |1920 x 1080 |best 40.473 | med 38.132 | avg 34.066
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier Offscreen |gl        |1920 x 1080 |best 47.114 | med 38.366 | avg 39.677
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier             |vulkan    |2029 x 1080 |best 15.786 | med 15.755 | avg 15.755
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier             |gl        |2029 x 1080 |best 21.383 | med 18.081 | avg 19.046
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier           |vulkan    |2029 x 1080 |best 15.501 | med 14.968 | avg 14.968
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier           |gl        |2029 x 1080 |best 33.588 | med 30.979 | avg 27.121
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |Car Chase Offscreen               |gl        |1920 x 1080 |best 42.693 | med 40.506 | avg 33.951
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |Car Chase                         |gl        |2029 x 1080 |best 28.932 | med 27.197 | avg 27.197
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |1080p Manhattan 3.1 Offscreen     |gl        |1920 x 1080 |best 69.471 | med 65.999 | avg 60.387
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |Manhattan 3.1                     |gl        |2029 x 1080 |best 26.879 | med 26.879 | avg 26.879
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |1080p Manhattan Offscreen         |gl        |-1 x -1     |best      0 | med      0 | avg      0
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |Manhattan                         |gl        |2029 x 1080 |best 30.647 | med 30.647 | avg 30.647
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |1080p T-Rex Offscreen             |gl        |1920 x 1080 |best      0 | med      0 | avg      0
+Samsung Galaxy S10 Plus SM-G975N                |SoC: Samsung Exynos 9820 (ARMv8)          |T-Rex                             |gl        |2173 x 1080 |best      0 | med      0 | avg      0
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier Offscreen   |vulkan    |2560 x 1440 |best 16.833 | med 13.804 | avg 14.387
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier Offscreen   |gl        |2560 x 1440 |best 17.506 | med 17.277 | avg 15.831
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier Offscreen |vulkan    |1920 x 1080 |best 44.751 | med 36.068 | avg 35.777
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier Offscreen |gl        |1920 x 1080 |best 46.938 | med 38.146 | avg 39.971
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier             |vulkan    |2047 x 1080 |best 26.384 | med 21.219 | avg 21.293
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins High Tier             |gl        |2047 x 1080 |best 27.827 | med 27.525 | avg 25.834
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier           |vulkan    |2047 x 1080 |best  42.78 | med 34.814 | avg 34.099
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |Aztec Ruins Normal Tier           |gl        |2047 x 1080 |best  43.85 | med 35.852 | avg 37.038
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |Car Chase Offscreen               |gl        |1920 x 1080 |best  43.45 | med 35.571 | avg 34.684
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |Car Chase                         |gl        |2047 x 1080 |best 38.059 | med 31.158 | avg 31.963
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |1080p Manhattan 3.1 Offscreen     |gl        |1920 x 1080 |best 56.088 | med 42.678 | avg 46.387
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |Manhattan 3.1                     |gl        |2047 x 1080 |best 56.782 | med 51.596 | avg 45.983
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |1080p Manhattan Offscreen         |gl        |1920 x 1080 |best  93.56 | med 69.619 | avg 74.477
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |Manhattan                         |gl        |2047 x 1080 |best 59.618 | med 57.022 | avg 57.103
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |1080p T-Rex Offscreen             |gl        |1920 x 1080 |best 136.599 | med 99.025 | avg 106.684
+Samsung SM-G975F                                |SoC: Samsung Exynos 9820 (ARMv8)          |T-Rex                             |gl        |2047 x 1080 |best 59.698 | med 59.589 | avg 59.569
