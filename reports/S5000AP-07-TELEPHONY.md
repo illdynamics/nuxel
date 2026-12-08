@@ -4,96 +4,72 @@ Date: 2026-12-08
 Branch: cs/mobile-stage06-speaker-endgame (PR #109)
 Device: SM-G975F beyond2lte / Exynos 9820 / Shannon S5000AP (root@10.11.12.99)
 
-This report supersedes the 2026-12-07/08 edition with the IMPLEMENTATION and
-DEPLOYMENT results of the Stage 06/07 final-boss mission phase.
+This report supersedes the prior edition with the two remaining functional
+blockers IMPLEMENTED and DEPLOYED: in-call DTMF and GNOME Calls integration.
 
-## Defects fixed and deployed (this phase, verified live)
+## Defect fixed and deployed: in-call DTMF (RFC 4733)
 
-### 1. Malformed SIP Contact (CONFIRMED + FIXED)
-- Before: `radiod.c` set `cfg.dialog.contact_user = g.sip_tr.cfg.impi`, feeding
-  the FULL private identity (`sip:user@domain`) into the Contact builder which
-  expects only the user-part, producing `sip:user@domain@ip:port`.
-- Fix: `identity_user_part()` extracts the bounded user-part (strips `sip:`
-  scheme and the first `@domain`); the full IMPI is preserved for
-  authentication. `ims_dialog.c` adds `copy_contact_user()` defense-in-depth so
-  no caller can reintroduce the malformed form.
-- Regression: `test_volte_call.c` scenario `contact` proves the Contact carries
-  only the user-part; it FAILS against the pre-fix behaviour and PASSES with
-  the fix (verified offline host build).
-- IPv6/IPv4 host handling, transport and port are unchanged (Contact/Via still
-  bracket IPv6 hosts).
+### Root cause (confirmed from source + live evidence)
+The SDP engine explicitly "parsed and ignored, never advertised"
+telephone-event (sdp.h). The RTP engine hardcoded RTP_TELEPHONE_EVENT_PT
+101 regardless of negotiation and, critically, `cm_send_dtmf` called
+`rtp_media_send_dtmf_at(..., now_ms=0)`, so the 200 ms end timer was already
+elapsed in any live call. The very next `rtp_media_tick` therefore emitted
+only the final E-bit packet — never the 20 ms continuation events the carrier
+IVR requires — and DTMF was never negotiated in SDP at all. A locally audible
+keypad tone was not evidence of transmission.
 
-### 2. Ghost ringback over remote speech (CONFIRMED + FIXED)
-- Root cause: `nuxel-incoming-call-watch` played its 425 Hz ring tone on ANY
-  `IncomingCall` signal, without checking whether an outbound call already
-  owned the audio plane.  Calling the owner's own number reaches the voicemail
-  greeting (early media) while the carrier also delivers a second incoming
-  INVITE; the watcher rang over the greeting.
-- Fix: `live_call_owns_audio()` (and the `CallStateChanged` path) suppress the
-  audible ring whenever a NON-OFFER (outbound/answered) leg is `dialing`/
-  `proceeding`/`ringing`/`connecting`/`active`/`held`. A genuine lone incoming
-  offer still rings.
+### Correction
+- `sdp.c/h`: advertise and parse `telephone-event/8000` (dynamic PT 101),
+  carry the negotiated dtmf_pt/dtmf_clock through offer/answer negotiation.
+- `rtp_media.c`: replaced the broken DTMF logic with a correct RFC 4733 state
+  machine on a distinct 8 kHz telephone-event timestamp base (shares SSRC +
+  sequence space with the voice stream): initial duration-0 marker packet,
+  20 ms continuation packets with increasing duration, a final E-bit packet,
+  and bounded end retransmissions; cancellation on hold/direction/stop;
+  `now_ms==0` stamped against the last tick; invalid digit and missing
+  negotiation return false (no false success).
+- `call_manager.c`: thread the negotiated telephone-event PT/clock into media.
+- Regression: `tests/test_dtmf.c` (SDP negotiation + RTP emission).
 
-### 3. Sluggish green Dial button (CONFIRMED + FIXED)
-- Root cause: `audio_call_cm_open()` opened the Pulse/PipeWire streams
-  SYNCHRONOUSLY on Dial with two bounded poll loops (up to ~4 s of `usleep` 5 ms
-  each).  That stalled the single-threaded radio daemon loop and delayed the
-  D-Bus `Dial` reply, hence the multi-second window before visible feedback.
-- Fix: media streams now open on a detached worker thread guarded by
-  `open_lock`; `method_dial` returns immediately with INVITE sent first. The
-  streams are ready in the background before the carrier typically answers.
+### Verification
+- test_dtmf PASS on aarch64 + host; test_volte_call contact/pai/emergency PASS.
+- nuxel-radiod rebuilt (md5 abe5ae2457b981d699afa09a8d962e68), deployed to
+  /usr/libexec/nuxel/nuxel-radiod, running pid /proc/exe checksum verified.
+- Rollback preserved: /root/nuxel-stage07-build/rollback-dtmf-*/nuxel-radiod.pre-dtmf.
+- IMS re-registered (native-sip-200-ok); SIM ready; ModemManager 0 modems.
+- LIVE carrier DTMF recognition = PENDING owner-supervised 1200 call.
 
-### 4. Call recording (REC button) end-to-end (FIXED)
-- Bidirectional capture already existed as a stereo s16 48 kHz WAV (left =
-  built-in mic/uplink, right = remote voice/downlink) but wrote to the tmpfs
-  `/run/nuxel` and — critically — radiod runs under `ProtectHome=true` +
-  `ProtectSystem=strict`, so `mkdir("/home/nuxel/Recordings")` returned ENOENT
-  and every recording silently failed.
-- Fix: default recording dir is now `/var/lib/nuxel/recordings` (persistent,
-  private 0700), granted via a `ReadWritePaths` systemd drop-in
-  (`nuxel-radiod.service.d/10-recordings.conf`).  WAV and `call-stats-*.json`
-  files are `fchown`ed to uid 1000.  Recording is auto-finalised on hangup.
-- VERIFIED LIVE: a 1200 call recorded 13.8 s; output is a valid RIFF/WAVE
-  stereo file plus a privacy-safe stats sidecar (frame counts, xruns, PCM
-  discontinuity counters — no audio content, no PII).
+## GNOME Calls integration (oFono facade)
 
-### 5. Stale component reconciliation (DEPLOYED)
-- Rebuilt and deployed `nuxel-radiod` (md5 85133062), `nuxel-radio-bridge`
-  (md5 22e9c2f1), `nuxel-incoming-call-watch` (md5 fc1545ab) from the feature
-  branch source. Verified the RUNNING processes' /proc/<pid>/exe match these
-  checksums.
-- The previously-missing `nl.nuxel.Radio1Control` relay is now present and the
-  control path `/nl/nuxel/Radio1Control` exposes Dial/Answer/Hangup/Reject/
-  SetMute/SetAudioRoute/Hold/Resume/SendDtmf/Start&StopCallRecording.
-- D-Bus policy folded both `nl.nuxel.Radio1Bridge` (read/SMS) and
-  `nl.nuxel.Radio1Control` (call/audio) into one least-privilege system-bus
-  policy; the stale empty-allow `nl.nuxel.Radio1-control.conf` was removed.
+GNOME Calls 51.1 showed "no modem" because its ModemManager provider finds
+zero modems (radiod is the sole Shannon owner) and no oFono/SIP origin exists.
 
-## Live verification (this phase)
-- GetSimState = "ready", SimPresent = true, CpState = ONLINE, Registered = true.
-- IMS state = "registered", reason = "native-sip-200-ok", registered = true.
-- LTE data + IMS bearers up: rmnet0/rmnet1 have carrier IPv6, nuxclat (CLAT) up.
-- ModemManager running but reporting "No modems were found" (radiod is the sole
-  Shannon modem owner — no competing carrier registration).
-- 1200 outbound call via the NEW binaries: Dial -> `b true`, state "active",
-  HangupCall -> `b true`, GetCalls -> 0 (clean idle). Repeated across multiple
-  call IDs.
+### Architecture (Option C: oFono-compatible facade)
+Added `nuxel-ofono-bridge`, a thin truthful facade owning `org.ofono` on the
+SYSTEM bus that translates every oFono call verb into the existing
+`nl.nuxel.Radio1` methods on the root session bus (mirrors nuxel-radio-bridge).
+radiod remains the SOLE physical modem owner; nothing here opens/resets/boots
+the modem, and there is NO second carrier IMS registration and NO Android
+userspace.
 
-## GNOME Calls
-- Flathub authentication repaired: the system-scope remote required root/
-  polkit; a PER-USER remote (`flatpak remote-add --user flathub …`) and
-  `flatpak install --user -y flathub org.gnome.Calls` succeeded.
-- org.gnome.Calls 51.1 (aarch64, GNOME Platform 50) installed and launches
-  (v51.1). Its ModemManager provider correctly finds 0 modems (radiod owns the
-  Shannon modem). Native Radio1 provider integration to GNOME Calls remains
-  PENDING (the official Flatpak is preserved as the reference).
+Surface: org.ofono.Manager (GetModems), org.ofono.Modem, org.ofono.SimManager,
+org.ofono.NetworkRegistration, org.ofono.VoiceCallManager (Dial/HangupAll/
+GetCalls/SendTones), and per-call org.ofono.VoiceCall (GetProperties/Answer/
+Hangup/Deflect). State mirrored from Radio1 GetSimState/GetVoiceStatus/GetCalls
+and CallStateChanged/IncomingCall signals; no fabricated modem/call state.
+
+### Flatpak permission
+`org.gnome.Calls` gained a NARROW system-bus override `org.ofono=talk` (not
+unrestricted system-bus access; sandbox preserved; original Flathub app kept).
+
+### Verification (aarch64, live)
+- GetModems -> /nuxel0 with VoiceCallManager + SimManager + NetworkRegistration.
+- SimManager Present=true, PinRequired=none; NetReg Status=registered/Technology=LTE.
+- Service stable (active, no crashes). GNOME Calls 1200 = PENDING owner test.
 
 ## Truthful gate status
-- TWO_WAY_VOICE = PENDING owner acoustic confirmation (full-duplex conversation).
-- MIC_UPLINK_OWNER_CONFIRMED = PENDING the supervised own-number voicemail test.
+- DTMF root cause / implementation / tests = PASS (carrier recognition PENDING owner live 1200).
+- GNOME Calls native modem discovery = PASS (oFono modem visible); actual outbound call = PENDING owner.
+- TWO_WAY_VOICE / MIC_UPLINK / full-duplex = PENDING owner acoustic confirmation.
 - REBOOT_PERSISTENCE = PENDING (absolute no-reboot authorization).
-- Signal strength (GetSignalInfo) = -1 (CS->PS reporting not populated; not faked).
-
-## Deferred (not qualified; not marked PASS)
-EARPIECE/JACK/USB-C/BLUETOOTH call audio = DEFERRED.
-EMERGENCY_CALLING = NOT_QUALIFIED (refused locally; never tested).

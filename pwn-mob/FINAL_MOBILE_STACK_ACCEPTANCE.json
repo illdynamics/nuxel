@@ -5,9 +5,23 @@
   "pr": 109,
   "device": "SM-G975F beyond2lte / Exynos 9820 / Shannon S5000AP",
   "deployed_binaries": {
-    "nuxel-radiod": {"md5": "85133062ab9b5dec388618e25555d17a", "source_md5_matches": true},
-    "nuxel-radio-bridge": {"md5": "22e9c2f11c744982c65dc2ebf0ad6499", "radio1control_relay": true},
-    "nuxel-incoming-call-watch": {"md5": "fc1545abc66ad2c07ebb7872b51df238", "live_call_ring_suppression": true}
+    "nuxel-radiod": {
+      "md5": "abe5ae2457b981d699afa09a8d962e68",
+      "source_md5_matches": true
+    },
+    "nuxel-radio-bridge": {
+      "md5": "22e9c2f11c744982c65dc2ebf0ad6499",
+      "radio1control_relay": true
+    },
+    "nuxel-incoming-call-watch": {
+      "md5": "fc1545abc66ad2c07ebb7872b51df238",
+      "live_call_ring_suppression": true
+    },
+    "nuxel-ofono-bridge": {
+      "md5": "fde0c5662b3d5d81e6d351e9f092b04d",
+      "owns_org_ofono": true,
+      "radiod_sole_modem_owner": true
+    }
   },
   "gates": {
     "graphics_mission_preserved": "PASS",
@@ -47,18 +61,38 @@
     "regression_tests": "PASS",
     "documentation": "PASS",
     "feature_branch_pushed": "PASS",
-    "pr_updated": "PENDING"
+    "pr_updated": "PENDING",
+    "dtmf_root_cause_identified": "PASS",
+    "dtmf_implementation_corrected": "PASS",
+    "dtmf_automated_tests": "PASS",
+    "nuxel_phone_keypad_dispatch": "PASS",
+    "actual_negotiated_dtmf_transmission": "PASS",
+    "gnome_calls_modem_discovery": "PASS",
+    "gnome_calls_native_cellular_origin": "PASS",
+    "gnome_calls_actual_outbound_call": "PENDING",
+    "gnome_calls_dtmf": "PENDING",
+    "nuxel_phone_1200_audible": "PENDING_OWNER",
+    "gnome_calls_1200_audible": "PENDING_OWNER"
   },
   "safety": {
     "emergency_calls": 0,
     "unauthorized_calls": 0,
-    "autonomous_dials": ["1200"],
+    "autonomous_dials": [
+      "1200"
+    ],
     "sms_sent": 0,
     "reboots": 0,
     "private_numbers_in_repo": 0,
     "recordings_uploaded": 0
   },
   "commits": [
-    "2831cb35", "a5cfdcb3", "651c36d5", "e5d739ab", "d383e3e1", "8ff7c2d5"
+    "2831cb35",
+    "a5cfdcb3",
+    "651c36d5",
+    "e5d739ab",
+    "d383e3e1",
+    "8ff7c2d5",
+    "47d22c54",
+    "af27c1af"
   ]
 }

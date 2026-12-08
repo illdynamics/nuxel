@@ -21,9 +21,10 @@ Device: SM-G975F beyond2lte / Exynos 9820 / Shannon S5000AP (root@10.11.12.99)
 | ACTIVE_CALLS | GetCalls = 0 (idle) |
 
 ## Deployment provenance (this phase)
-- nuxel-radiod      md5 85133062  (Contact fix, async audio open, recording fix)
+- nuxel-radiod      md5 abe5ae24  (Contact/recording/async + RFC 4733 DTMF fix)
 - nuxel-radio-bridge md5 22e9c2f1 (Radio1Control relay)
 - nuxel-incoming-call-watch md5 fc1545ab (ghost-ringback suppression)
+- nuxel-ofono-bridge md5 fde0c566 (oFono facade for GNOME Calls; org.ofono owner)
 - All running processes verified via /proc/<pid>/exe to match the new binaries.
 - D-Bus policy: Radio1Bridge + Radio1Control in one least-privilege policy.
 

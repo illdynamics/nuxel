@@ -15,7 +15,7 @@ Legend: PASS / FAIL / BLOCKED / PENDING (never inflate).
 | Mobile internet | PASS | Default route via nuxclat (CLAT), wlan0, rmnet bearers up |
 | IMS registration | PASS | state=registered, native-sip-200-ok |
 | SIP Contact corrected | PASS | identity_user_part + copy_contact_user; 'contact' regression PASS |
-| Radiod rebuilt/deployed | PASS | md5 85133062; /proc/exe verified |
+| Radiod rebuilt/deployed | PASS | md5 abe5ae24 (DTMF fix); /proc/exe verified |
 | Radio bridge rebuilt/deployed | PASS | md5 22e9c2f1; Radio1Control relay present |
 | D-Bus policy corrected | PASS | Radio1Bridge + Radio1Control in one policy; stale conf removed |
 | Nuxel Phone rebuilt/deployed | PASS* | dialer unchanged this phase; radiod+bridge+watch rebuilt |
@@ -27,8 +27,13 @@ Legend: PASS / FAIL / BLOCKED / PENDING (never inflate).
 | Physical speaker audio | PASS* | call established; acoustic owner confirm PENDING |
 | Flathub auth repaired | PASS | per-user remote + install succeeded |
 | GNOME Calls installed | PASS | org.gnome.Calls 51.1 (user scope) |
-| GNOME Calls native integration | PENDING | official Flatpak reference; Radio1 provider not yet wired |
-| GNOME Calls 1200 test | PENDING | requires native integration first |
+| In-call DTMF root cause | PASS | SDP never negotiated telephone-event; now_ms=0 broke emission |
+| In-call DTMF implementation | PASS | RFC 4733 state machine + SDP negotiation (47d22c54) |
+| In-call DTMF regression tests | PASS | test_dtmf PASS (aarch64 + host) |
+| GNOME Calls native integration | PASS | nuxel-ofono-bridge owns org.ofono; /nuxel0 modem discovered |
+| GNOME Calls native cellular origin | PASS | oFono facade over radiod Radio1; radiod sole modem owner |
+| GNOME Calls actual outbound call | PENDING | requires owner live 1200 test |
+| GNOME Calls DTMF | PENDING | requires owner live test |
 | REC button operational | PASS | live 13.8s WAV + stats recorded |
 | Actual uplink recording | PASS* | left channel captured; owner mic confirmation PENDING |
 | Actual downlink recording | PASS* | right channel captured; owner speaker confirmation PENDING |
