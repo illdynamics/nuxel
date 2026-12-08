@@ -190,24 +190,16 @@ class BookPlayerApplication(Adw.Application):
 
     # ------------------------------------------------------------- lifecycle
     def _on_startup_signal(self, _app):
-        """Register the app and run the real startup chain.
+        """The startup signal is handled by Gtk/Adw (and our do_startup).
 
-        With HANDLES_COMMAND_LINE the startup (and the DBus name registration)
-        normally happens inside GApplication.run(); on this PyGObject/GIO
-        build run() reaches `activate` first, where a not-yet-initialised app
-        returned silently and the process exited (the reported "hangs/does
-        nothing" launch).  Registering here is idempotent and guarantees
-        startup() is complete before any activate/command-line callback.
+        Older builds pre-registered the application here.  With the primary
+        instance now acquired before ``run()`` (single_instance.run), GIO runs
+        startup inside the loop and *then* activates; registering early here
+        made ``GApplication.run()`` consider the app already started and return
+        without ever calling ``activate()`` (no window).  Keep this hook inert
+        for diagnostics only.
         """
-        if self.get_is_registered():
-            return
-        try:
-            self.register(None)
-        except Exception as exc:  # pragma: no cover - defensive
-            print("REGISTER_FAILED", repr(exc), file=__import__("sys").stderr, flush=True)
-            return
-        self.startup()
-        startup_trace("startup_returned")
+        startup_trace("startup_signal")
 
     def _register_remap_listener(self):
         """Connect the forwarded command-line handler (nothing else)."""
@@ -327,14 +319,18 @@ class BookPlayerApplication(Adw.Application):
 
     def do_startup(self):
         startup_trace("startup")
-        # A NON_UNIQUE window app must register its session-bus name here,
-        # before Gtk/Adw start their own DBus setup: querying
-        # g_application_get_is_registered()/Gtk's default-object logic before
-        # registration on this build ends in an immediate, silent exit.
-        try:
-            self.register(None)
-        except Exception as exc:
-            print("STARTUP_REGISTER_FAILED", repr(exc), file=__import__("sys").stderr, flush=True)
+        # Never register here on the primary path: the single-instance control
+        # name is acquired before run(), so startup() already runs inside
+        # run() and the application is registered before it is called.  An
+        # explicit early register() made GIO believe the app had already run,
+        # so run() returned without activate() (the "launch does nothing/hangs"
+        # failure).  The fallback only covers unusual embedding (no loop yet is
+        # exactly the case where a register must be deferred).
+        if not self.get_is_registered():
+            try:
+                self.register(None)
+            except Exception as exc:
+                print("STARTUP_REGISTER_FAILED", repr(exc), file=__import__("sys").stderr, flush=True)
         try:
             Adw.Application.do_startup(self)
         except BaseException as exc:
@@ -598,7 +594,6 @@ class BookPlayerApplication(Adw.Application):
                     ("player_adapt", pp.adapt),
                     ("player_cover_stage", pp.cover_stage),
                     ("player_nav_row", pp.chapter_button.get_parent()),
-                    ("player_quick", pp.mobile_speed_btn.get_parent()),
                     ("player_seek", pp.seek),
                     ("library_top_toolbar", lp.top_toolbar),
                     ("library_tabs", lp.tabs),
@@ -688,16 +683,23 @@ class BookPlayerApplication(Adw.Application):
         return coerce_options(ns.__dict__)
 
     def handle_forwarded_command(self, args):
-        """Relayed command line from a launcher tap / CLI invocation."""
+        """Relayed command line from a launcher tap / CLI invocation.
+
+        Runs inside GDBus dispatch for the *primary* instance; every GTK call
+        (present/raise, controller actions) is marshalled to the main loop so a
+        relayed launch can never block the bus or race the window.
+        """
         startup_trace("forwarded", args=args)
-        self._raise()
         opts = self._parse_args([str(a) for a in args]) if args else {}
-        if not opts:
-            return True
         self._cli_revision += 1
         self._pending_args = opts
         self._pending_revision = self._cli_revision
-        GLib.idle_add(self._consume_pending_args)
+
+        def apply():
+            self._raise()
+            self._consume_pending_args()
+            return False
+        GLib.idle_add(apply)
         return True
 
     def _consume_pending_args(self):

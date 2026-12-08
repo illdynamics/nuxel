@@ -10,6 +10,11 @@ import unittest
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1] / "nuxelamp" / "app.py"
+if not SRC.is_file():
+    # On-device sync of the worktree only copies the package; fall back to the
+    # package that is importable from PYTHONPATH.
+    import nuxelamp
+    SRC = Path(nuxelamp.__file__).resolve().parent / "app.py"
 
 
 def source():

@@ -453,7 +453,18 @@ class Amp(Gtk.Application):
                 elif p.is_file():tracks.append(uri(u))
             except (OSError,ValueError) as e:self.notice(str(e))
         if not tracks:self.notice("No readable local files selected");return
-        start=len(self.q.items);self.lib.add(tracks);self.q.items.extend(tracks[:max(0,QUEUE_LIMIT-start)]);self.refresh();self.save();self.changed()
+        self.lib.add(tracks)
+        # Re-opening the already queued track (like the Music folder does over
+        # and over) must PLAY it, not append a duplicate that is never started.
+        target=None
+        for u in tracks:
+            if u in self.q.items:
+                target=self.q.items.index(u); break
+        if target is not None:
+            if play:self.load(target)
+            else:self.q.choose(target);self.refresh();self.save();self.changed()
+            return
+        start=len(self.q.items);self.q.items.extend(tracks[:max(0,QUEUE_LIMIT-start)]);self.refresh();self.save();self.changed()
         if len(tracks)>QUEUE_LIMIT-start:self.notice("Queue limit reached; additional tracks saved in Library")
         if play and start<len(self.q.items):self.load(start)
     def load(self,i):
@@ -468,9 +479,25 @@ class Amp(Gtk.Application):
         if not self.engine:return
         if self.interruption.active:self.notice("Playback unavailable during call");return
         if self.loaded:
-            if not self.wants_play:self.wants_play=True;self.engine.play();self.update_background()
-        elif self.status=="Stopped":
-            i=self.selected();self.load(i if i is not None else max(0,self.q.index))
+            # Resume whenever the stream is not actually progressing.  The old
+            # guard only acted on wants_play, so a track that finished
+            # prerolling or stopped (status Stopped/Failed) left the Play button
+            # visually "working" with no audio - the dead play button.
+            self.wants_play=True
+            self.engine.play()
+            if getattr(self.engine, "pipeline", None) is None:
+                # Nothing live (e.g. after stop()); rebuild from the selection.
+                i=self.selected()
+                self.load(i if i is not None else max(0,self.q.index))
+            self.update_background();self.visibility()
+        else:
+            i=self.selected()
+            if i is None:
+                i = self.q.index if self.q.index >= 0 else (0 if self.q.items else None)
+            if i is not None and self.q.items:
+                self.load(i)
+            elif not self.q.items:
+                self.notice("Nothing queued - open a file first")
     def pause(self):
         self.interruption.manual();self.wants_play=False;self.lock_visual.clear()
         if self.engine and self.loaded:self.engine.pause()

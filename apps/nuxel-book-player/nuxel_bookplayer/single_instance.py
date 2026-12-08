@@ -89,8 +89,9 @@ def forward_to_running(args, timeout_ms=3000):
 class ControlServer:
     """Exports ``Command`` on the session bus for the running window app."""
 
-    def __init__(self, handler):
+    def __init__(self, handler, app=None):
         self.handler = handler
+        self.app = app
         self._bus = None
         self._reg = None
         from .application import startup_trace
@@ -116,6 +117,11 @@ class ControlServer:
 
     def _export(self):
         if self._bus is not None and self._reg is None:
+            # The object can only be exported once the application has
+            # registered its D-Bus connection (GApplication does that at
+            # startup); retry on the next idle until then.
+            if self.app is not None and not self.app.get_is_registered():
+                return True
             try:
                 self._reg = self._bus.register_object(OBJECT_PATH, self._node.interfaces[0],
                                                       self._call, None, None)
@@ -123,7 +129,7 @@ class ControlServer:
                 startup_trace("control_exported")
             except Exception as exc:  # pragma: no cover - defensive
                 print("CONTROL_EXPORT_FAILED", repr(exc), file=__import__("sys").stderr, flush=True)
-        return False
+        return self._reg is None
 
     def _call(self, conn, sender, path, iface, method, params, invocation):
         try:
@@ -148,14 +154,25 @@ class ControlServer:
 
 
 def run(argv):
-    """Entry point used by ``cli.main`` once the GUI path was chosen."""
+    """Entry point used by ``cli.main`` once the GUI path was chosen.
+
+    The control name (``org.nuxel.BookPlayer.Control``) is acquired *before*
+    ``app.run()``.  That is the documented GApplication contract: spawning the
+    primary instance triggers ``startup`` (and therefore registers the app),
+    so when ``run()`` finally spins its loop it activates the app and shows the
+    window.  Acquiring the name *after* ``run()`` had started made ``startup``
+    register an application whose main loop was not yet running, after which
+    ``GApplication.run()`` saw an already-started app and returned without ever
+    calling ``activate()``: the process exited 0 with no window (the reported
+    "Book Player hangs" failure).
+    """
     from .application import BookPlayerApplication
 
     lock = InstanceLock()
     if lock.acquire():
         app = BookPlayerApplication()
         app.instance_lock = lock
-        server = ControlServer(lambda args: app.handle_forwarded_command(args))
+        server = ControlServer(lambda args: app.handle_forwarded_command(args), app=app)
         try:
             rc = app.run([sys.argv[0]] + list(argv))
         finally:

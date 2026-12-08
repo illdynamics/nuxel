@@ -377,6 +377,14 @@ const NUXEL_APPS = {
         description: 'Signal Desktop (Flatpak aarch64; unprivileged Bubblewrap sandbox)',
         capabilities: ['network:outbound', 'storage:persistent'], docked: false,
     },
+    'org.gnome.Calls': {
+        id: 'org.gnome.Calls', name: 'Calls', icon: '📞', color: '#3584e4',
+        category: 'communication', type: 'native',
+        url: 'org.gnome.Calls://',
+        native_binary: '/usr/lib/nuxel/nuxel-flatpak-calls',
+        description: 'GNOME Calls (Flathub Flatpak, aarch64) — dial/receive calls alongside Phone',
+        capabilities: ['network:outbound', 'storage:persistent'], docked: true,
+    },
     'com.stremio.Stremio': {
         id: 'com.stremio.Stremio', name: 'Stremio', icon: '🍿', color: '#7b5cff',
         category: 'media', type: 'native',
@@ -547,6 +555,7 @@ const NUXEL_APP_ICON_ASSETS = {
     'org.nuxel.PenguInterface': '/assets/nuxel-app-penguinterface.png?v=p54000',
     'org.nuxel.SnekByte': '/assets/nuxel-applications-icon-pack/01-02_snekbyte.png?v=a63',
     'org.signal.Signal': '/assets/nuxel-applications-icon-pack/01-06_pixel-envelope.png',
+    'org.gnome.Calls': '/assets/branding/nuxel-applications-icon-pack/01-08_phone.png',
     'org.videolan.VLC': '/assets/native-app-icons/vlc.png?v=p50000',
 };
 

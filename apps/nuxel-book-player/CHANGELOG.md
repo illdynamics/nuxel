@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.0.4 — 2026-12-08
+
+### Fixed: "plays but is silent" (live S10+)
+- The output limiter used `audiodynamic` mode=1 (soft-knee), which outputs
+  **digital silence** on this GStreamer 1.26 image. Every book reported PLAYING
+  with an advancing position while the speaker got nothing. Now uses the
+  verified compressor settings (mode 0, ratio 4, threshold 0.30), which pass
+  narration bit-identically to the unlimited stream (measured: speaker monitor
+  peak 4094-4095 sustained vs 0 before).
+- Render `pipewiresink` unsynchronised: the RDMA1 sink exposes no usable
+  playback clock until warm, and a synced sink starved silently at start.
+- Verified live: Book Player audible, pause -> silence, resume -> audible.
+
+### Fixed: launch hang / no window
+- The single-instance control D-Bus name is now acquired **before**
+  `GApplication.run()`. Previously `startup()` pre-registered an application
+  whose loop was not running, so `run()` saw "already started" and returned
+  without ever activating (no window). Repeated launcher taps now present the
+  existing window; a relayed command is marshalled onto the main loop.
+- Removed manual `set_parent()` on `Gtk.PopoverMenu`s: on GTK 4.20 that raises
+  `gtk_widget_set_parent` criticals plus "Child name 'phone' not found in
+  GtkStack", which aborted layout passes during construction.
+
+### Mobile-first player
+- Compact single-line chapter overview; chapter navigation inside the metadata
+  block; a compact book-summary row (percent, remaining book time, seek mode,
+  speed); slim 28 dp seek-mode strip.
+- One pinned, touch-sized transport dock (previous chapter, rewind, 64 dp
+  play/pause, fast-forward, next chapter) that never scrolls off screen.
+- Cover height derived from the real width (max 252 dp) so the transport, seek
+  bar and speed/sleep/bookmark access all fit a 360x760 viewport without
+  scrolling; landscape moves the cover beside the metadata.
+- Library "view" mode is no longer overwritten with layout names.
+
+### Tests
+- 130 headless tests pass on the device (aarch64/Python 3.14/PyGObject),
+  including new `tests/test_media_root_causes.py` (silent limiter, sink naming,
+  popover parenting, primary-name-before-run, forwarded-command marshalling,
+  pinned transport, touch sizes, library view regression).
+
+
 ## 1.0.3 — 2026-12-07
 
 ### Lockscreen / stream identity

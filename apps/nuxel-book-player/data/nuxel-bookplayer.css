@@ -243,6 +243,24 @@ paned > separator, .nbp-vsep { background: var(--nbp-border); }
 .nbp-transport-dock .nbp-transport button { min-width: 54px; min-height: 54px; }
 .nbp-transport-dock .nbp-transport .nbp-play { min-width: 72px; min-height: 72px; }
 
+/* Mobile-first transport: every child shares the width, so the five
+   primary controls always fit 320 dp and nothing is clipped. */
+.nbp-transport > button { margin: 0; padding: 0; }
+.nbp-transport-dock .nbp-transport > button { min-width: 44px; min-height: 44px; }
+.nbp-transport-dock .nbp-transport > .nbp-play { min-width: 58px; min-height: 58px; }
+.nbp-transport .nbp-skip-label { font-size: 0.74em; }
+.nbp-remaining { font-size: 0.86em; }
+.nbp-meta { margin-top: 2px; }
+
+/* Phone layout: compact title, zero-measured secondary rows. */
+window.nuxel-bookplayer.nbp-narrow .nbp-player-title { font-size: 1.06em; }
+window.nuxel-bookplayer.nbp-narrow .nbp-player-author { font-size: 0.9em; }
+window.nuxel-bookplayer.nbp-narrow .nbp-player-chapter { font-size: 0.95em; }
+window.nuxel-bookplayer.nbp-narrow .nbp-mobile-quick button { border-radius: 10px; }
+window.nuxel-bookplayer.nbp-landscape .nbp-player-root { margin-top: 0; }
+/* Landscape phones: put the cover beside the metadata to save height. */
+window.nuxel-bookplayer.nbp-landscape .nbp-cover-stage { min-height: 0; }
+
 /* Whole-book progress footer. */
 .nbp-book-bar { min-height: 8px; }
 .nbp-book-bar > trough > progress {

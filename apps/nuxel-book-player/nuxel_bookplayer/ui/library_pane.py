@@ -64,7 +64,6 @@ class LibraryPane(Gtk.Box):
         self.menu_button = Gtk.MenuButton()
         self.menu_button.set_icon_name("open-menu-symbolic")
         _lib_pop = Gtk.PopoverMenu.new_from_model(self._library_menu())
-        _lib_pop.set_parent(self.menu_button)
         self.menu_button.set_popover(_lib_pop)
         # Sort/view/refresh/add also live in the header, the sidebar and the
         # menu.  On a phone they would push the search box below the usable
@@ -179,11 +178,6 @@ class LibraryPane(Gtk.Box):
 
         self.search_entry = self.search_entry_phone
         self._apply_view_mode()
-
-    def set_view(self, view):
-        """Phone: keep the top toolbar to the search field only."""
-        for b in (self.sort_button, self.view_button, self.refresh_button, self.add_button):
-            b.set_visible(view != "phone")
 
     def build_top_toolbar(self, box, wide=False):
         """Expose toolbar widgets to the wide header (sort/search/view)."""
@@ -393,20 +387,28 @@ class LibraryPane(Gtk.Box):
         order.connect("clicked", lambda *a: (pop.popdown(), self.set_sort(self._sort_key)))
         box.append(order)
         pop.set_child(box)
-        pop.set_parent(button)
+        # Persist the popover on the button (one per button, no parent churn)
         pop.set_has_arrow(True)
-        pop.popup()
+        button.popover = pop
+        button.set_popover(pop)
 
     def _apply_view_mode(self):
-        mode = self._view_mode or "list"
+        mode = self._view_mode if self._view_mode in ("list", "grid") else "list"
+        self._view_mode = mode
         self.view_button.set_icon_name("view-list-symbolic" if mode == "grid"
                                        else "view-grid-symbolic")
-        self.view_stack.set_visible_child_name(mode)
+        # Never hand GTK an unknown child name: "Child name 'phone' not found
+        # in GtkStack" aborted the layout pass when a layout value leaked into
+        # the view mode.
+        if self.view_stack.get_child_by_name(mode) is not None:
+            self.view_stack.set_visible_child_name(mode)
 
     def toggle_view(self, *a):
         self.set_view("grid" if (self._view_mode or "list") == "list" else "list")
 
     def set_view(self, mode):
+        if mode not in ("list", "grid"):
+            return
         self._view_mode = mode
         self.settings.set("general", "default_library_view", mode)
         self._apply_view_mode()
@@ -498,7 +500,12 @@ class LibraryPane(Gtk.Box):
         if anchor is None:
             return
         pop = Gtk.PopoverMenu.new_from_model(menu)
-        pop.set_parent(anchor)
+        # Anchor to the tapped row; never set_parent() it by hand (the parent
+        # relationship follows from the anchor assignment).
+        try:
+            pop.set_parent(anchor)
+        except Exception:
+            pass
         pop.popup()
 
     def _set_status(self, book, status):

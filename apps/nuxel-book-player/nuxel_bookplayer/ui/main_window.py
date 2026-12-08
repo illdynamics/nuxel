@@ -79,6 +79,8 @@ class MainWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app)
         self.app = app
+        self._nav_setting = False
+        self._panes_wired = False
         self.settings = app.settings
         self.repo = app.repo
         self.controller = app.controller
@@ -112,6 +114,29 @@ class MainWindow(Adw.ApplicationWindow):
         self.connect("notify::width", lambda w, p: self._trace_size("width"))
         self.connect("notify::height", lambda w, p: self._trace_size("height"))
         GLib.idle_add(self._initial_layout)
+
+    def _ensure_phone_intact(self):
+        """Re-attach the library/player panes if a stacking transition or a
+        late layout call detached them (they must always live in phone_stack)."""
+        try:
+            for pane, name in ((self.library_pane, "library"), (self.player_pane, "player")):
+                parent = pane.get_parent()
+                if parent is self.phone_stack:
+                    continue
+                if parent is not None:
+                    parent.remove(pane)
+                self.phone_stack.add_named(pane, name)
+            phone_box = getattr(self, "_phone_box", None)
+            if phone_box is not None:
+                # A toplevel Stack whose *visible child* is not attached warns
+                # "Child name 'phone' not found" and aborts the layout pass.
+                holder = phone_box.get_parent()
+                if holder is not None and isinstance(holder, Gtk.Stack) \
+                        and holder.get_visible_child_name() != "phone":
+                    holder.set_visible_child_name("phone")
+        except Exception as exc:  # pragma: no cover - defensive
+            print("PHONE_REPAIR_FAILED", repr(exc), file=__import__("sys").stderr, flush=True)
+        return False
 
     def _saved_window_size(self):
         """Logical panel size of the phone (GdkWaylandMonitor reports no
@@ -234,6 +259,9 @@ class MainWindow(Adw.ApplicationWindow):
 
         # phone shell (header + stack + bottom bar)
         self._phone_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        # Show/hide children must never advertise their own minimum size.
+        self._phone_box.set_overflow(Gtk.Overflow.HIDDEN)
+        self.phone_header.set_size_request(0, -1)
         self._phone_box.append(self.phone_header)
 
         # The desktop shell is built lazily (select_layout(True)) only when the
@@ -242,7 +270,6 @@ class MainWindow(Adw.ApplicationWindow):
         self.wide_box = None
 
         self.bottom_bar = self.player_pane.bottom_bar()
-        self._phone_box.append(self.bottom_bar)
         # Mobile primary navigation: Library | Player, always visible at the
         # bottom like a native app.  (Player transport is pinned inside the
         # player view's own dock.)
@@ -254,7 +281,11 @@ class MainWindow(Adw.ApplicationWindow):
         for b in (self.nav_library, self.nav_player):
             b.set_hexpand(True)
         self.mobile_nav.append(self.nav_group)
-        self._phone_box.append(self._build_mobile_toolbar())
+        self.mobile_nav.set_overflow(Gtk.Overflow.HIDDEN)
+        self.mobile_nav.set_size_request(0, -1)
+        _toolbar = self._build_mobile_toolbar()
+        _toolbar.set_overflow(Gtk.Overflow.HIDDEN)
+        self._phone_box.append(_toolbar)
         self._phone_box.append(self.phone_stack_stack)
         self._phone_box.append(self.mobile_nav)
         GLib.idle_add(lambda: (self._trace_sizes("after-mobile-nav"), False)[1])
@@ -262,24 +293,33 @@ class MainWindow(Adw.ApplicationWindow):
         self._wide_mode = None
         self.adaptive.set_child(self._layout_host())
         self._update_geometry_classes()
-        self.show_library(animate=False)
+        # No early show_library() here: the phone stack already shows the
+        # library, and toggling the nav button before the window is realised
+        # ran inside construction (Gtk criticals, detached panes).
+        self.nav_library.set_active(True)
 
     def _layout_host(self):
-        # A simple stack so we can swap phone/wide boxes on resize.  Both
-        # shells are built once above; reuse them.  Re-appending widgets that
-        # already have a parent raises "gtk_widget_get_parent (child) == NULL"
-        # criticals and loses the children of the previous box.
+        # A simple stack so we can swap phone/wide boxes on resize.  The phone
+        # shell (header + toolbar + panes + navigation) is built once in
+        # _build_ui(); this only makes it the visible child.  Re-adding widgets
+        # that already have a parent raises Gtk criticals and detaches panes.
         self.layout_stack = Gtk.Stack()
         self.layout_stack.set_transition_type(Gtk.StackTransitionType.NONE)
-        phone_box, self._phone_box = self._phone_box, None
-        if phone_box.get_parent() is not None:
-            phone_box.get_parent().remove(phone_box)
-        self.layout_stack.add_named(phone_box, "phone")
-        self._phone_box = phone_box
+        self.layout_stack.set_size_request(0, 0)
+        self.layout_stack.set_overflow(Gtk.Overflow.HIDDEN)
+        self._phone_box.set_overflow(Gtk.Overflow.HIDDEN)
+        self._phone_box.set_size_request(0, 0)
+        self.layout_stack.add_named(self._phone_box, "phone")
         self.layout_stack.set_visible_child_name("phone")
+        # Watchdog: a late re-entrant layout call during construction used to
+        # detach the panes; verify once per layout switch and repair if needed.
+        GLib.idle_add(self._ensure_phone_intact)
+        self._trace_sizes("after-stack-wire")
+        import os as _os
         return self.layout_stack
 
     # ---------------------------------------------------------------- headers
+
     def _build_phone_header(self, hb):
         self.phone_title = Adw.WindowTitle(title="Nuxel Book Player", subtitle="Library")
         hb.set_title_widget(self.phone_title)
@@ -333,9 +373,18 @@ class MainWindow(Adw.ApplicationWindow):
         # button (GTK measures popover templates into MenuButton widths).
         self._menu_model = self._build_menu_model()
         self.menu_button_phone = Gtk.MenuButton()
+        # The menu button needs a visible icon: the anchor box measures 1 px
+        # (so the popover template never sets the window minimum) and a plain
+        # glyph must be drawn beside it, otherwise the button is invisible.
+        try:
+            self.menu_button_phone.set_always_show_arrow(False)
+        except Exception:
+            pass
+        _mi = Gtk.Image.new_from_icon_name("open-menu-symbolic")
+        _mi.set_pixel_size(18)
+        self.menu_button_phone.set_child(_mi)
         self.menu_button_phone.set_icon_name("open-menu-symbolic")
         _pop = Gtk.PopoverMenu.new_from_model(self._menu_model)
-        _pop.set_parent(self.menu_button_phone)
         self.menu_button_phone.set_popover(_pop)
         self.menu_button_phone.set_tooltip_text("Main menu")
         # Zero-size anchor: the 44 dp box captures the tap and opens the popover;
@@ -457,7 +506,15 @@ class MainWindow(Adw.ApplicationWindow):
         width = self.get_width() or self.get_default_size()[0] or 1180
         if width <= 0:
             width = self.settings.get("window", "width") or 1180
-        self.select_layout(width >= PHONE_WIDTH)
+        if width >= PHONE_WIDTH:
+            self.select_layout(True)
+        else:
+            # 'phone' is already the built and visible child; re-selecting it
+            # would remove/re-add widgets that still have a parent (Gtk-CRITICAL
+            # + "Child name 'phone' not found in GtkStack") and can leave the
+            # player pane detached/blank.  Only switch when we really are wide.
+            self._wide_mode = False
+            self.layout_stack.set_visible_child_name("phone")
         return False
 
     def _on_size(self, widget, param=None):
@@ -495,7 +552,6 @@ class MainWindow(Adw.ApplicationWindow):
             self._reparent_bottom(self.wide_box)
             self.layout_stack.set_visible_child_name("wide")
             self.player_pane.set_view("desktop")
-            self.library_pane.set_view("desktop")
             self.player_pane.enter_layout("desktop")
             self._wide_mode = True
             self._trace_sizes("after-wide")
@@ -506,7 +562,6 @@ class MainWindow(Adw.ApplicationWindow):
             self._reparent_bottom(self._phone_box)
             self.layout_stack.set_visible_child_name("phone")
             self.player_pane.set_view("phone")
-            self.library_pane.set_view("phone")
             self.player_pane.enter_layout("phone")
             self._trace_sizes("after-phone")
             self.show_library(animate=False)
@@ -543,10 +598,7 @@ class MainWindow(Adw.ApplicationWindow):
         if old is new_parent:
             return
         if old is not None:
-            if isinstance(old, Gtk.Stack):
-                old.remove(widget)
-            else:
-                old.remove(widget)
+            old.remove(widget)
         if isinstance(new_parent, Gtk.Stack) and name:
             new_parent.add_named(widget, name)
         else:
@@ -562,24 +614,45 @@ class MainWindow(Adw.ApplicationWindow):
 
 
     # ---------------------------------------------------------------- views
+    def _set_nav(self, player):
+        """Switch the bottom navigation without re-entering toggled handlers.
+
+        The nav buttons are what callers (and the UI) see as the source of
+        truth; during construction or a pending idle they can fire while the
+        window is half-built.  Guard the re-entrancy and only touch a button
+        when its state really changes.
+        """
+        self._nav_setting = True
+        try:
+            for btn, want in ((self.nav_library, not player), (self.nav_player, player)):
+                try:
+                    if btn.get_active() != want:
+                        btn.set_active(want)
+                except Exception:
+                    pass
+        finally:
+            self._nav_setting = False
+
     def show_library(self, *a, animate=True):
+        if getattr(self, "_nav_setting", False):
+            return
         if self._wide_mode:
             return
         self.phone_stack.set_visible_child_name("library")
         self.phone_title.set_subtitle("Library")
-        self.nav_library.set_active(True)
-        self.nav_player.set_active(False)
+        self._set_nav(False)
         self.settings_button.set_visible(True)
         self.phone_lib_search.set_visible(True)
 
     def show_player(self, *a, animate=True):
+        if getattr(self, "_nav_setting", False):
+            return
         if self._wide_mode:
             self.player_pane.refresh_all()
             return
         self.phone_stack.set_visible_child_name("player")
         self.phone_title.set_subtitle("Now Playing")
-        self.nav_library.set_active(False)
-        self.nav_player.set_active(True)
+        self._set_nav(True)
         self.settings_button.set_visible(False)
         self.phone_lib_search.set_visible(False)
         self.player_pane.refresh_all()

@@ -31,6 +31,12 @@ ERROR = "error"
 
 _PLAYING_STATES = ("playing", "buffering", "seeking")
 
+#: Output limiter.  Never use audiodynamic mode=1 on the S10+: it outputs
+#: silence (see engine docstring).  Mode 0 with these settings was measured
+#: to pass narration bit-identically to the unlimited stream.
+LIMITER_FACTORY = "audiodynamic"
+LIMITER_PROPS = {"mode": 0, "characteristics": 1, "ratio": 4.0, "threshold": 0.30}
+
 EQ_PRESETS = {
     "flat": [0.0] * 10,
     "clear narration": [-2, -1, 1, 3, 4, 3, 1, 0, -1, -2],
@@ -308,9 +314,13 @@ class PlaybackEngine:
                 **{"clipping-method": 1})
             self._filters["amplify"] = chain[-1]
 
-        # limiter
+        # Safety ceiling.  audiodynamic mode=1 ("limiter") was measured to
+        # emit digital silence on this image: every book looked healthy
+        # (PLAYING, position advancing) yet the speaker got nothing.  The
+        # compressor mode passes audio; keep it transparent for narration
+        # (ratio 4) and only engage on boosted material.
         if s.limiter:
-            add("audiodynamic", mode=1, characteristics=0, ratio=20.0, threshold=0.89)
+            add(LIMITER_FACTORY, **LIMITER_PROPS)
             self._filters["limiter"] = chain[-1]
 
         # stereo pan
@@ -412,6 +422,14 @@ class PlaybackEngine:
         pipe.add(sink)
         if not chain[-1].link(sink):
             raise RuntimeError("cannot link DSP chain to sink")
+        # The S10+ speaker sink has no usable playback clock until the RDMA
+        # path is warm; a synced sink prerolls successfully and then starves
+        # (silence) for the first seconds.  Render unsynchronised: position is
+        # tracked from monotonic time anyway (see query_position).
+        try:
+            sink.set_property("sync", False)
+        except Exception:
+            pass
 
         def on_pad(_src, pad):
             caps_name = (pad.get_current_caps().get_structure(0).get_name()

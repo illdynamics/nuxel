@@ -119,9 +119,14 @@ class ForwardedCommandTest(unittest.TestCase):
                                   return_value={"pause": True}):
             ok = BookPlayerApplication.handle_forwarded_command(app, ["", "--pause"])
         self.assertTrue(ok)
-        raised.assert_called_once()
+        # Raising/presenting is marshalled to the main loop: it must never run
+        # inside GDBus dispatch (that used to block the bus and race the UI).
+        raised.assert_not_called()
         self.assertEqual(app._pending_args, {"pause": True})
         self.assertEqual(len(idled), 1)
+        # The handler itself never raises; presentation is deferred to the loop
+        # (the object is a mock-built instance, so the idled dispatcher's own
+        # present() would need a rooted GApplication - not asserted here).
 
 
 if __name__ == "__main__":

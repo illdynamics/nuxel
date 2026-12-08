@@ -1,6 +1,26 @@
 # Changelog
 
-## 0.9.11 — 2026-12-07
+## 0.9.11 — 2026-12-08
+
+### Fixed: silent music / dead Play button (live S10+)
+- Remove the `audiodynamic` mode=1 limiter (digital silence on this image) and
+  use the verified compressor settings; remove the in-chain `spectrum` element
+  that stalled sink caps negotiation (visualisation already uses the PCM tap).
+- `Engine.play()` rebuilds a torn-down pipeline from the selected URI instead of
+  flipping a dead pipeline; `Amp.play()` always (re)starts/resumes and loads the
+  selected track when nothing is live.
+- Re-opening a file that is already queued selects and plays it instead of
+  appending a duplicate entry that never starts (opening
+  `/home/nuxel/Music/id-skankout338-2026-10-23.mp3` did exactly that).
+- Verified live: audible playback of the real id-skankout MP3 through the
+  built-in speaker, MPRIS Playing, progress advancing, pause/resume.
+
+### Tests
+- 11 headless tests pass on the device (aarch64/Python 3.14), including new
+  `tests/test_media_regressions.py` (silent limiter, no spectrum, Play recovery,
+  queue de-duplication, stream naming).
+
+## 0.9.10 — 2026-12-07
 
 - Mobile-first layout: clamp the default window to the 360 dp S10+ viewport
   (was 550x820), make the seek/volume/balance sliders never underflow their

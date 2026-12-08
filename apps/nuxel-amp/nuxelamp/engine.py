@@ -151,20 +151,23 @@ class Engine:
             pass
         limiter = _make(LIMITER_ELEMENT)
         if LIMITER_ELEMENT == "audiodynamic":
-            limiter.set_property("mode", 1)
-            limiter.set_property("characteristics", 0)
-            limiter.set_property("ratio", 20.0)
-            limiter.set_property("threshold", 0.89)
-        spec = _make("spectrum")
-        spec.set_property("bands", 24); spec.set_property("threshold", -60)
-        spec.set_property("interval", 50 * Gst.MSECOND)
-        spec.set_property("post-messages", False)
+            # audiodynamic mode=1 ("limiter") outputs digital silence on the
+            # S10+ image: Amp stayed "Playing" with advancing position and
+            # no audio reached the speaker.  Mode 0 passes audio.
+            limiter.set_property("mode", 0)
+            limiter.set_property("characteristics", 1)
+            limiter.set_property("ratio", 4.0)
+            limiter.set_property("threshold", 0.30)
+        # NOTE: no GstSpectrum here.  A spectrum element in the main chain
+        # stalled caps negotiation for the sink on this image (stream went
+        # PLAYING but no audio was rendered).  Visualisation is driven by the
+        # PCM analyser tap below instead.
         tee = _make("tee")
         mainq = _make("queue")
 
-        for el in (c, pre, eq, pan, boost, limiter, spec, tee, mainq):
+        for el in (c, pre, eq, pan, boost, limiter, tee, mainq):
             pipe.add(el)
-        chain = [c, pre, eq, pan, boost, limiter, spec, tee, mainq]
+        chain = [c, pre, eq, pan, boost, limiter, tee, mainq]
         for a, b in zip(chain, chain[1:]):
             if not a.link(b):
                 raise RuntimeError("Could not link DSP")
@@ -197,7 +200,7 @@ class Engine:
                 tspad.link(sinkpad)
 
         self._cur = {"pre": pre, "boost": boost, "eq": eq, "pan": pan,
-                     "valve": valve, "spec": spec, "pcm": pcm}
+                     "valve": valve, "pcm": pcm}
         # apply pending config
         self._apply_cfg_locked()
         pre.set_property("volume", self._normal)
@@ -331,6 +334,12 @@ class Engine:
         if self._play_mono is not None:
             self._pos_base += self._rate * (time.monotonic() - self._play_mono)
         self._play_mono = time.monotonic()
+        # A stopped stream (pipeline torn down at NULL) cannot be resumed by a
+        # set_state(); rebuild it from the selected URI.  Without this the Play
+        # button "worked" but produced no audio after a stop/finish.
+        if self.uri and self.pipeline is None and not self.closed:
+            self.load(self.uri)
+            return
         self._post(self._set_playing)
 
     def _set_playing(self):
@@ -464,17 +473,14 @@ class Engine:
 
     def visual(self, on, pcm=False):
         on = bool(on)
-        spec = self._cur.get("spec")
-        if spec is not None:
-            spec.set_property("post-messages", on)
-        pcm_bool = bool(on and pcm)
-        if pcm_bool != self.pcm_enabled:
-            self.pcm_enabled = pcm_bool
+        pcm_enabled = bool(on and pcm)
+        if pcm_enabled != self.pcm_enabled:
+            self.pcm_enabled = pcm_enabled
             valve = self._cur.get("valve")
             pcm_el = self._cur.get("pcm")
             if valve is not None:
-                valve.set_property("drop", not pcm_bool)
-            if not pcm_bool and pcm_el is not None:
+                valve.set_property("drop", not pcm_enabled)
+            if not pcm_enabled and pcm_el is not None:
                 try:
                     pcm_el.emit("try-pull-sample", 0)
                 except Exception:

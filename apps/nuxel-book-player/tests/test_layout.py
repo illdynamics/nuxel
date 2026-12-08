@@ -63,7 +63,9 @@ class ShrinkableRowsTest(unittest.TestCase):
         self.assertIn("_layout_tabs", lib)
         ply = source("ui/player_pane.py")
         self.assertIn("_layout_mode_row", ply)
-        self.assertIn("set_size_request(seg - 4, 34)", ply)
+        # Slim 28 dp seek-mode strip (the 40 dp row wasted vertical space on
+        # the 360 dp phone) still laid out from the real overlay width.
+        self.assertIn("set_size_request(seg - 4, 26)", ply)
 
     def test_titles_are_shaped_to_available_space(self):
         ply = source("ui/player_pane.py")
