@@ -737,6 +737,13 @@ struct audio_call *audio_call_open(const struct audio_call_cfg *cfg)
      */
 #ifdef NUXEL_HAVE_PULSE
     (void)cfg;
+    /* The device capture+playback rate is always 48 kHz.  Set it HERE (before
+     * any per-call thread) so pull_mic()'s ratio computation never reads a
+     * zero/stale cap_rate: the async media open completes well after the first
+     * RTP pull on a fast-answering carrier, and a 0 rate made ratio collapse to
+     * 1 (no downmix/decimation -> chipmunk/robotic glitch, then the staging
+     * gate blocked on an under-filled 160-sample read -> silence). */
+    a->cap_rate = a->play_rate = 48000u;
     a->available = true;
     return a;
 #else
@@ -2080,8 +2087,19 @@ bool audio_call_cm_open(void *user)
      * usually answers.  If media arrives early it is simply not pulled/pushed
      * until the streams are ready. */
     pthread_mutex_lock(&a->open_lock);
-    if (a->pcap && a->pplay && a->pcap_ready && a->pplay_ready &&
-        (a->mic_ring && a->spk_ring)) {
+    /* Capture is DIRECT ALSA (a->cap), not a Pulse pcap stream, so requiring
+     * a->pcap && a->pcap_ready here made every second call (and, on a quick
+     * re-open, the first call too) fall through and stack a redundant open
+     * worker.  The correct idempotence test is: playback stream ready AND
+     * (direct-ALSA capture handle) AND the staging rings exist. */
+    bool already_open = (a->pplay_ready &&
+#ifdef NUXEL_HAVE_ALSA
+                         a->cap &&
+#else
+                         a->pcap_ready &&
+#endif
+                         a->mic_ring && a->spk_ring);
+    if (already_open) {
         /* Already open (idempotent). */
         pthread_mutex_unlock(&a->open_lock);
         return true;
@@ -2124,6 +2142,15 @@ void audio_call_cm_close(void *user)
     /* Emit a teardown marker so a missing "call_closed" after "open_ok" can
      * be detected (stray nuxel-call streams would double-play and crackle). */
     fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_call_closed\"}\n");
+#endif
+#ifdef NUXEL_HAVE_ALSA
+    /* Release the direct-ALSA capture handle so the NEXT call opens it fresh
+     * (audio_call_media_open re-opens hw:0,13 only when a->cap == NULL).  The
+     * previous code reused the same snd_pcm_t across calls; a capture that
+     * ended in XRUN or a non-started state persisted into the next call and
+     * snd_pcm_readi() then returned -EPIPE/-EAGAIN forever -> the "robotic
+     * glitch then total silence" signature on repeat calls. */
+    if (a->cap) { snd_pcm_drop(a->cap); snd_pcm_close(a->cap); a->cap = NULL; }
 #endif
     pthread_mutex_unlock(&a->open_lock);
     /* Automatically finalise any in-progress call recording when the call

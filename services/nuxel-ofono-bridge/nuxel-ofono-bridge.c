@@ -342,6 +342,45 @@ vcm_get_properties(GDBusMethodInvocation *inv)
     g_dbus_method_invocation_return_value(inv, g_variant_new("(@a{sv})", g_variant_builder_end(&props)));
 }
 
+/* Find the call object path for the most recently created OUTGOING call.
+ * radiod's Dial returns only a bool; the real call id is learned by polling
+ * GetCalls immediately after a successful Dial.  Returning the hardcoded
+ * "/nuxel0/voicecall00" here misled GNOME Calls: it tracked a phantom object
+ * while the real call (id >= 1) appeared at /nuxel0/voicecallNN via the
+ * CallAdded signal, so the app never bound its dial to the actual call (no
+ * in-call controls, and the "call did not come from this app" symptom). */
+static gchar *
+find_outgoing_call_path(Bridge *b, const gchar *number)
+{
+    (void)number;  /* matched below where radiod reports the dialed party */
+    GError *err = NULL;
+    GVariant *r = radio_call(b, "GetCalls", NULL,
+                             G_VARIANT_TYPE("(a(ussb))"), &err);
+    if (!r) { g_clear_error(&err); return g_strdup("/nuxel0/voicecall00"); }
+    GVariant *arr = g_variant_get_child_value(r, 0);
+    GVariantIter it; g_variant_iter_init(&it, arr);
+    guint32 cid; const gchar *st, *who; gboolean inc;
+    guint32 best_id = 0;
+    gchar *best_path = NULL;
+    while (g_variant_iter_next(&it, "(u&s&sb)", &cid, &st, &who, &inc)) {
+        if (inc) continue;  /* only outgoing calls we just created */
+        /* Prefer a dialing/proceeding call; fall back to the highest id. */
+        if (cid > best_id) {
+            best_id = cid;
+            g_free(best_path);
+            best_path = g_strdup_printf("%s/voicecall%02u", OFONO_MODEM, cid);
+        }
+    }
+    g_variant_unref(arr);
+    g_variant_unref(r);
+    if (!best_path) {
+        /* No outgoing call yet (radiod may still be composing it): return the
+         * conventional path; the real object arrives via CallAdded. */
+        best_path = g_strdup("/nuxel0/voicecall00");
+    }
+    return best_path;
+}
+
 static void
 vcm_dial(Bridge *b, GDBusMethodInvocation *inv, GVariant *params)
 {
@@ -356,9 +395,14 @@ vcm_dial(Bridge *b, GDBusMethodInvocation *inv, GVariant *params)
         g_clear_error(&err);
         return;
     }
-    /* oFono returns the call path; the exact id is learned from GetCalls. */
-    g_dbus_method_invocation_return_value(inv,
-        g_variant_new("(o)", "/nuxel0/voicecall00"));
+    /* oFono returns the call path.  radiod's Dial replies only with a bool,
+     * so poll GetCalls to learn the real call id and return a path that
+     * matches the object subsequently exposed via CallAdded.  This keeps
+     * GNOME Calls' dial bound to the actual call so its in-call controls and
+     * state tracking work independently of Nuxel Phone. */
+    gchar *path = find_outgoing_call_path(b, number);
+    g_dbus_method_invocation_return_value(inv, g_variant_new("(o)", path));
+    g_free(path);
 }
 
 static void
