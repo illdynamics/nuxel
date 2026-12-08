@@ -1615,60 +1615,115 @@ static size_t pb_resample_to_hw(struct audio_call *a, const int16_t *in, size_t 
     return o;
 }
 
-/* 48 kHz -> 8/16 kHz uses the same streaming kernel, so the uplink is
- * band-limited before decimation instead of aliasing through a box average. */
+/* 48 kHz -> 8/16 kHz anti-aliased decimator.
+ *
+ * The previous path (2-tap box average + linear interpolation, ratio ignored)
+ * provided only ~6 dB of attenuation at the 8 kHz Nyquist, so sibilants and
+ * other high-frequency transients folded back into the voice band -- the
+ * "robotic on transients" distortion the owner reported on the microphone
+ * uplink.  This replaces that with a real symmetric windowed-sinc low-pass
+ * (Hann window) whose cutoff is ~0.4/ratio of the input Nyquist (~3.6 kHz for
+ * AMR-NB ratio 6, ~7.2 kHz for AMR-WB ratio 3), applied continuously across
+ * 20 ms frames with persistent phase + history so no periodic click/discontinuity
+ * is introduced.
+ *
+ * cp_hist[0] is the newest PAST sample (in[-1]); cp_hist[1] is in[-2], etc.
+ */
+static const int16_t *dec_tab_for(unsigned ratio)
+{
+    enum { DEC_TAPS = 24, DEC_OVERSAMPLE = 8 };
+    /* Phase-major layout: [phase][tap], so a row of DEC_TAPS taps for phase p
+     * is contiguous at offset p*DEC_TAPS. */
+    static int16_t tab6[DEC_OVERSAMPLE][DEC_TAPS];
+    static int16_t tab3[DEC_OVERSAMPLE][DEC_TAPS];
+    static bool ready6, ready3;
+
+    int16_t (*tab)[DEC_TAPS] = NULL;
+    bool *ready = NULL;
+    double fc = 0.0;
+    if (ratio == 6u) { tab = tab6; ready = &ready6; fc = 0.40 / 6.0; }
+    else if (ratio == 3u) { tab = tab3; ready = &ready3; fc = 0.40 / 3.0; }
+    else return NULL;
+    if (*ready) return &tab[0][0];
+
+    const int half = DEC_TAPS / 2;
+    for (int ph = 0; ph < DEC_OVERSAMPLE; ph++) {
+        double raw[DEC_TAPS];
+        double sum = 0.0;
+        for (int t = 0; t < DEC_TAPS; t++) {
+            double d = (double)(t - (DEC_TAPS - 1)) + (double)ph / (double)DEC_OVERSAMPLE;
+            double sinc = (fabs(d) < 1e-9) ? 2.0 * fc
+                         : sin(2.0 * M_PI * fc * d) / (M_PI * d);
+            double win = (fabs(d) >= (double)half) ? 0.0
+                         : 0.5 + 0.5 * cos(M_PI * d / (double)half);
+            raw[t] = sinc * win;
+            sum += raw[t];
+        }
+        if (fabs(sum) < 1e-9) sum = 1.0;
+        for (int t = 0; t < DEC_TAPS; t++) {
+            double v = raw[t] / sum;
+            if (v > 1.0) v = 1.0; else if (v < -1.0) v = -1.0;
+            tab[ph][t] = (int16_t)lrint(v * 32767.0);
+        }
+    }
+    *ready = true;
+    return &tab[0][0];
+}
+
 static size_t decimate_from_hw(struct audio_call *a, const int16_t *in, size_t in_n,
                                unsigned ratio, int16_t *out, size_t want)
 {
-    /* 48 kHz -> 8/16 kHz with a real anti-alias stage.
-     *
-     * The old code called resample_stream(a, in, in_n, 1u, ...): ratio 1 means
-     * it simply took every input sample ("decimation" that keeps all 48 kHz
-     * samples, then truncated to `want`), so when the capture fragment held
-     * 480 samples for a 160-sample frame it returned 160 samples starting at
-     * the fragment's FIRST samples and DROPPED the rest with no filtering.
-     * Everything above 4 kHz aliased down into the speech band: the
-     * crackly/garbled uplink the owner heard.  (ratio was explicitly ignored.)
-     *
-     * Correct path: pre-filter with a 2-tap box (≈ -6 dB at Nyquist of the
-     * 2x rate) for 2/3-step ratios, then read `want` output samples on a
-     * continuous grid of in_n/want input samples with linear interpolation.
-     * rs_phase carries the sub-sample position across fragments. */
-    res_init();
-    (void)ratio;   /* decimation factor is derived from in_n/want below */
-    if (in_n < 2u || want == 0u || want > in_n) return 0u;
-    /* Stage 1: in-place 2:1 box average so the grid below is band-limited
-     * enough for 8 kHz output.  Preserve the previous fragment's last sample
-     * so the filter phase is continuous across 20 ms fragments. */
-    int16_t filt[FRAME_WB * 8];
-    /* Seed the box filter with the first sample on the first fragment so a call
-     * does not begin with a step edge (click); afterwards the previous fragment's
-     * last sample is carried through a->hist[0]. */
-    int16_t prev;
-    if (!a->cp_rs_primed) { a->cp_rs_primed = true; a->cp_hist[0] = in_n ? in[0] : 0; }
-    prev = a->cp_hist[0];
-    size_t fn = 0;
-    for (size_t i = 0; i < in_n && fn < sizeof filt / sizeof filt[0]; i++) {
-        int32_t v = (int32_t)in[i] + (int32_t)(i ? in[i-1] : prev);
-        filt[fn++] = (int16_t)(v / 2);
+    enum { DEC_TAPS = 24, DEC_OVERSAMPLE = 8 };
+    const int16_t *tab = dec_tab_for(ratio);
+    if (!tab || in_n == 0u || want == 0u) return 0u;
+    if (!a->cp_rs_primed) {
+        a->cp_rs_primed = true;
+        /* Prime history with the first sample (no hard zero edge at start). */
+        for (int i = 0; i < DEC_TAPS; i++) a->cp_hist[i] = in[0];
     }
-    a->cp_hist[0] = in[in_n - 1];
-    const double step = (double)fn / (double)want;   /* input samples per output */
+
+    double step = (double)ratio;   /* input samples per output sample */
     size_t o = 0;
     for (; o < want; o++) {
         double pos = a->cp_rs_phase + step * (double)o;
-        if (pos >= (double)fn - 1.0) pos = (double)fn - 1.0;
-        long i0 = (long)pos;
-        double f = pos - (double)i0;
-        long i1 = i0 + 1 < (long)fn ? i0 + 1 : i0;
-        out[o] = (int16_t)lrint((1.0 - f) * (double)filt[i0] + f * (double)filt[i1]);
+        long ip = (long)floor(pos);
+        double frac = pos - (double)ip;
+        int ph = (int)(frac * (double)DEC_OVERSAMPLE + 0.5);
+        if (ph < 0) ph = 0;
+        if (ph >= DEC_OVERSAMPLE) { ph = DEC_OVERSAMPLE - 1; }
+        const int16_t *row = &tab[ph * DEC_TAPS];
+        double acc = 0.0;
+        for (int t = 0; t < DEC_TAPS; t++) {
+            long idx = ip - (DEC_TAPS - 1) + t;
+            int16_t v;
+            if (idx < 0) {
+                long h = -idx;                     /* 1.. (DEC_TAPS-1) */
+                if (h > DEC_TAPS) continue;
+                v = a->cp_hist[h - 1];
+            } else if ((size_t)idx < in_n) {
+                v = in[idx];
+            } else {
+                continue;                          /* future sample: not yet available */
+            }
+            acc += (double)v * (double)row[t];
+        }
+        double y = acc / 32767.0;
+        if (y > 32767.0) y = 32767.0; else if (y < -32768.0) y = -32768.0;
+        out[o] = (int16_t)lrint(y);
     }
-    /* Persistent sub-sample remainder for the next fragment. */
-    a->cp_rs_phase = a->cp_rs_phase + step * (double)want - (double)fn;
+    /* Persistent sub-sample phase carry (should stay near 0 for integer ratios,
+     * but kept for drift tolerance). */
+    a->cp_rs_phase = a->cp_rs_phase + step * (double)want - (double)in_n;
     if (a->cp_rs_phase < 0.0) a->cp_rs_phase = 0.0;
-    if (a->cp_rs_phase > step) a->cp_rs_phase = step;
+    if (a->cp_rs_phase >= step) a->cp_rs_phase -= step;
+
+    /* Persist newest samples (newest-first) for the next frame's taps. */
+    size_t keep = in_n < DEC_TAPS ? in_n : DEC_TAPS;
+    memmove(a->cp_hist + keep, a->cp_hist, (DEC_TAPS - keep) * sizeof a->cp_hist[0]);
+    for (size_t i = 0; i < keep; i++) a->cp_hist[i] = in[in_n - 1 - i];
     return o;
 }
+
 #endif
 
 /* One jitter-buffer frame to the speaker.  Called at most once per 20 ms

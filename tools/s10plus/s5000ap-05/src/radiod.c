@@ -146,6 +146,13 @@ struct radiod_ctx {
     int      cp_state_code;
     uint64_t cp_last_change_ms;
     bool     cp_online;
+    /* FMT liveness: last monotonic ms a solicited RESPONSE (type=2)
+     * arrived from the CP.  Used by the CP-wedge watchdog to detect a
+     * kernel-ONLINE CP whose FMT layer stopped answering queries (the
+     * 'SIM unknown / LTE unknown' post-restart failure). */
+    uint64_t last_fmt_rx_ack_ms;
+    bool     cp_stall_warned;
+    uint64_t process_start_ms;   /* monotonic ms at main() for the stall watchdog */
 
     bool     sim_present;
     /* Stage-06 native data-path: bounded, response-correlated driver. */
@@ -1081,6 +1088,10 @@ static bool sip_sec_install_from_aka(const struct fmt_rx_usim_auth *r)
 static void dispatch_fmt(uint8_t ch, const struct nuxel_sipc_fmt *f)
 {
     const struct nuxel_fmt_observation *ob = find_fmt_obs(f->main_cmd, f->sub_cmd, f->cmd_type);
+    /* Any solicited RESPONSE proves the CP's FMT layer is answering (the
+     * CP-wedge watchdog clears its stall latched on this). */
+    if (f->cmd_type == IPC41_TYPE_RESPONSE)
+        g.last_fmt_rx_ack_ms = now_ms();
     record_obs(ch, f, ob != NULL);
     resolve_pending(f);
     sms_service_receive(&g.sms,f);
@@ -4113,6 +4124,25 @@ static int tick_handler(sd_event_source *s, uint64_t usec, void *userdata)
     }
     refresh_sim_state();
 
+    /* CP-wedge watchdog: the kernel may report ONLINE while the CP's FMT
+     * layer has stopped answering solicited queries (the post-restart
+     * 'SIM unknown / LTE unknown' failure the owner hit after a radiod
+     * restart left the CP mid-flight).  Surface it truthfully via a one-shot
+     * diag + StateChanged; recovery of a wedged ONLINE CP requires a clean
+     * device reboot (which re-runs cpbootd and re-initialises the CP).
+     * radiod deliberately never boots/resets the CP itself. */
+    if (g.cp_online && g.write_enabled && g.fmt.present &&
+        g.last_fmt_rx_ack_ms == 0 && now_ms() - g.process_start_ms >= 30000) {
+        if (!g.cp_stall_warned) {
+            g.cp_stall_warned = true;
+            diag("cp_fmt_stalled", "\"no_solicited_response_since_start\"");
+            emit_state_changed("CpFmt", "stalled");
+        }
+    } else if (g.cp_stall_warned && g.last_fmt_rx_ack_ms != 0) {
+        g.cp_stall_warned = false;
+        emit_state_changed("CpFmt", "responsive");
+    }
+
     /* Stage-06 data-session driver (opt-in, bounded). */
     data_session_tick(now_ms());
     g.sms.submit_held = access("/var/lib/nuxel/sms-submit.hold", F_OK)==0;
@@ -5897,6 +5927,7 @@ static int setup_event(void)
 int main(int argc, char **argv)
 {
     memset(&g, 0, sizeof g);
+    g.process_start_ms = now_ms();
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--write-enable") == 0) {
             g.write_enabled = true;
