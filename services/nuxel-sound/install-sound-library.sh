@@ -32,7 +32,7 @@ for src in "$SRC"/*; do
     fi
   done
 done
-for f in nuxel-alarm.mp3 nuxel-boot-audio.mp3 nuxel-pow.mp3; do
+for f in nuxel-alarm.mp3 nuxel-pow.mp3; do
   [ -f "$SRC/$f" ] || { echo "missing supplied sound: $SRC/$f" >&2; exit 1; }
 done
 install -d -m 0755 /var/lib/nuxel/sound
@@ -40,10 +40,9 @@ if [ ! -s /var/lib/nuxel/sound/assignments.json ]; then
   cat > /var/lib/nuxel/sound/assignments.json <<JSON
 {
   "schema_version": 1,
-  "actions": ["volume", "boot", "alarm", "timer", "message", "notification", "other"],
+  "actions": ["volume", "alarm", "timer", "message", "notification", "other"],
   "assignments": {
     "volume": {"path": "$LIB/nuxel-pow.mp3", "gain": 1.0},
-    "boot": {"path": "$LIB/nuxel-boot-audio.mp3", "gain": 1.0},
     "alarm": {"path": "$LIB/nuxel-alarm.mp3", "gain": 1.0},
     "timer": {"path": "$LIB/nuxel-alarm.mp3", "gain": 1.0},
     "message": {"path": "$LIB/nuxel-pow.mp3", "gain": 1.0},

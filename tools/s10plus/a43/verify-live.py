@@ -56,7 +56,6 @@ with tarfile.open(payload, 'r:gz') as tf:
         'services/nuxel-s10/bin/nuxel-flatpak-stremio',
         'services/nuxel-firewall/nuxel_firewall/provider.py',
         'configs/nuxel/firewall/policy.json',
-        'assets/nuxel-boot-audio.mp3',
         'services/nuxel-s10/bin/nuxel-apply-pwnage36000.sh',
         'services/nuxel-s10/bin/nuxel-egl-guard.sh',
         'tools/s10plus/a67/stage-gpu-egl-flatpak.sh',

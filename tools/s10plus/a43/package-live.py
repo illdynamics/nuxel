@@ -164,7 +164,6 @@ items.update({
     'services/nuxel-remote-desktop/systemd/nuxel-remote-vnc-loopback.service',
     'services/nuxel-s10/systemd/avahi-daemon.service.d/10-nuxel-boot-order.conf',
     'services/nuxel-s10/systemd/zerotier-one.service.d/10-nuxel-tun.conf',
-    'services/nuxel-preload-cinema/nuxel-preload-cinema',
     'services/nuxel-s10/bin/nuxel-apply-pwnage36000.sh',
     'services/nuxel-s10/bin/nuxel-egl-guard.sh',
     'tools/s10plus/a67/stage-gpu-egl-flatpak.sh',
@@ -172,10 +171,7 @@ items.update({
     'services/nuxel-s10/systemd/nuxel-wl-fb.service.d/30-native-decon-clean-skip.conf',
     'services/nuxel-session/systemd/nuxel-wayland.service',
     'services/nuxel-session/systemd/nuxel-wayland.service.d/50-kbase-egl.conf',
-    # A83 wake: the canonical boot cue (started just before the preloading
-    # video releases the glass) and the Edge FX provider defaults (wake and
-    # unlock play the configured effect).  Both were missing from the payload,
-    # so a live deploy silently kept the image's older copies.
+    # Preserve the shared non-boot cue helper and Edge FX provider defaults.
     'tools/s10plus/a33/nuxel-sound-cue.py',
     'services/nuxel-bridge/src/media_store.py',
     'services/nuxel-display/bin/nuxel-displayd',
@@ -240,10 +236,6 @@ items.update({
     'configs/nuxel/display/screen-timeout.json',
     'services/nuxel-metrics/nuxel-metrics.service',
     'services/nuxel-metrics/nuxel-metrics.socket',
-    'services/nuxel-session/systemd/nuxel-boot-sound.service',
-    # Required by verify-live.py (boot sound) — it was shipped by the image but
-    # missing from the live payload, so a clean payload failed verification.
-    'assets/nuxel-boot-audio.mp3',
     'services/nuxel-sound/nuxel-soundd.py',
     'services/nuxel-sound/nuxel_audio_outputs.py',
     'services/nuxel-sound/nuxel-soundctl',

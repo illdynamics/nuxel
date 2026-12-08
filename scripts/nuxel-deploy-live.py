@@ -253,8 +253,6 @@ def targets_for(source: str):
         if rel == "README.md":
             return [("/usr/share/doc/nuxel/HDMI-EXTERNAL-DISPLAY.md", 0o644)]
         return []
-    if source == "services/nuxel-preload-cinema/nuxel-preload-cinema":
-        return [("/usr/lib/nuxel/nuxel-preload-cinema", 0o755)]
     if source.startswith("services/nuxel-firewall/nuxel_firewall/"):
         rel = source[len("services/nuxel-firewall/nuxel_firewall/"):]
         return [("/usr/lib/nuxel/nuxel-firewall/nuxel_firewall/" + rel, 0o644)]

@@ -4,7 +4,7 @@
 One daemon owns:
   * discovery/metadata for the user sound library (~/Sounds) and the shipped
     library (/usr/share/nuxel/sounds);
-  * the per-action assignments (volume, boot, alarm, timer, message,
+  * the per-action assignments (volume, alarm, timer, message,
     notification, other), persisted in /var/lib/nuxel/sound/assignments.json;
   * one already-initialized PipeWire playback stream (pw-cat) that is kept
     alive with inaudible silence.  A cue is pre-decoded to 48 kHz stereo PCM,
@@ -753,7 +753,7 @@ class SoundPlayer:
     def _loop(self) -> None:
         # Control-plane readiness is independent of this worker.  Wait for the
         # real PipeWire socket and the applied ABOX route before invoking
-        # speaker warm-up or pw-cat.  Queued alarm/boot cues stay durable in the
+        # speaker warm-up or pw-cat.  Queued alarm/timer cues stay durable in the
         # manager and play as soon as this gate opens.
         while self.running and (not self._pw_socket_ready() or self._route_pending()):
             time.sleep(0.25)
