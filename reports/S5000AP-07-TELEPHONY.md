@@ -102,3 +102,90 @@ The previous checkpoint deployed the facade but left GNOME Calls still showing
 - GNOME Calls native modem discovery = PASS (oFono modem visible); actual outbound call = PENDING owner.
 - TWO_WAY_VOICE / MIC_UPLINK / full-duplex = PENDING owner acoustic confirmation.
 - REBOOT_PERSISTENCE = PENDING (absolute no-reboot authorization).
+
+## 2026-12-08 — Microphone uplink root cause + persistent discovery (this run)
+
+### Microphone uplink: "initial robotic glitch, then silence" — ROOT CAUSE FOUND
+
+The owner's carrier voicemail retrieval heard an immediate robotic glitch then
+silence for the remainder of the message. The three recorded calls
+(`/var/lib/nuxel/recordings/call-stereo-20261208-*.wav`) were analysed channel
+by channel (near-end = Left, far-end = Right):
+
+- Left (microphone) channel was 99.3%–99.9% EXACT zero samples, punctuated by
+  brief intelligible bursts; the far-end channel was healthy (RMS ~2600).
+
+The microphone capture stream itself (not the encoder, not RTP) was the broken
+checkpoint. Root cause is an ABOX crossbar conflict:
+
+- WDMA1 (`hw:0,13`, the `alsa_input.hw_0_13` PipeWire source radiod opens) is
+  the microphone capture PCM. It is fed by SIFM0 <- NSRC0.
+- `nuxel-mic-route.sh` correctly sets `ABOX NSRC0 = UAIF0` (codec mic I2S) at
+  boot, but this is a ONE-SHOT service.
+- `audio_call_cm_set_route(EARPIECE)` sets `ABOX NSRC0 = UAIF1` (the SPKDAT1
+  amp I2S feedback required for the receiver class-D loop). That value is
+  STICKY: once an earpiece call ran (the default route before this run), NSRC0
+  stayed at UAIF1 and every later loudspeaker call captured the WRONG interface.
+
+Empirical proof on the live device:
+- `NSRC0=UAIF1 (9)`: `arecord hw:0,13` and the Pulse `alsa_input.hw_0_13`
+  source both returned pure digital silence (99.9% zero).
+- `NSRC0=UAIF0 (8)`: the same source returns a real noise floor
+  (RMS 900–1600, peak ~28000–4300, 99.9% non-zero) — the mic is audible.
+
+### Fix (microphone uplink)
+
+1. `audio_call.c`: the LOUDSPEAKER call route now re-asserts the capture
+   crossbar (`NSRC0=UAIF0`, `SIFM0=WDMA`, `WDMA1_EN=On`) via a new read-back
+   verified `mic_capture_route_apply()`, so every speakerphone call starts with
+   a coherent microphone path regardless of prior stale state.
+2. Added `NUXEL_CALL_DEFAULT_ROUTE=speaker` (`98-speaker-default.conf`) so
+   calls default to the speakerphone path that is compatible with microphone
+   capture. The owner can still switch to earpiece via SetAudioRoute.
+
+Note: earpiece + microphone are genuinely in tension on NSRC0 (receiver class-D
+feedback wants UAIF1, mic capture wants UAIF0); a second NSRC unit would be
+required for simultaneous earpiece+mic, and is documented as a known hardware
+limitation. The acceptance voicemail round trip uses the loudspeaker path.
+
+### Persistent GNOME Calls discovery — ROOT CAUSE FOUND
+
+Post-reboot `journalctl` showed the exact sequence that made GNOME Calls show
+"no modem":
+
+1. `nuxel-ofono-bridge` first attempt at boot failed `root session bus
+   unavailable: Could not connect` and exited 1 (the wayland bus socket was not
+   yet accepting connections).
+2. The restart 3 s later acquired `org.ofono` but cached `sim_ready=0 ims=0`
+   because radiod's SIM/IMS initialise seconds later.
+3. The bridge never re-polled, so that dead "unavailable" was cached until a
+   manual restart ~14 minutes later — exactly what the owner observed.
+4. It also re-registered already-exported voicecall objects on every property
+   signal, spamming "An object is already exported".
+
+### Fix (persistent discovery)
+
+`nuxel-ofono-bridge` is now stateful:
+
+- `connect_upstream` is non-fatal; the bridge owns `org.ofono` immediately and
+  reconnects to radiod on a 5 s refresh cadence (no fixed boot sleep).
+- periodic `refresh_tick` re-polls SIM/IMS and emits `ModemAdded` +
+  `PropertyChanged` on readiness transitions, so GNOME Calls discovers the
+  modem whether it launched before or after modem readiness, or after a radiod
+  restart.
+- `ModemAdded` is emitted exactly once; per-call objects are exported at most
+  once and removed from the export set on teardown.
+
+### Deployed (aarch64, checksum-verified)
+
+- `nuxel-radiod` 027dcd12dfa3b7924766bb659881e172
+- `nuxel-ofono-bridge` cae904c09635378ce1ddfeab4c132821
+- IMS re-registered: `ims_state=registered (native-sip-200-ok)`, AMR-NB,
+  voice_stack_ready; GetModems -> `/nuxel0` online.
+
+### Still PENDING (owner-supervised live only)
+
+The four voicemail round-trip calls (2 Nuxel Phone + 2 GNOME Calls) and the
+carrier playback of the owner's distinctive messages. These require the owner
+to physically speak and listen; no unattended calls were made.
+

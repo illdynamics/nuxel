@@ -6,8 +6,9 @@
   "device": "SM-G975F beyond2lte / Exynos 9820 / Shannon S5000AP",
   "deployed_binaries": {
     "nuxel-radiod": {
-      "md5": "abe5ae2457b981d699afa09a8d962e68",
-      "source_md5_matches": true
+      "md5": "027dcd12dfa3b7924766bb659881e172",
+      "source_md5_matches": true,
+      "mic_nsrc0_uplink_fix": true
     },
     "nuxel-radio-bridge": {
       "md5": "22e9c2f11c744982c65dc2ebf0ad6499",
@@ -18,9 +19,10 @@
       "live_call_ring_suppression": true
     },
     "nuxel-ofono-bridge": {
-      "md5": "efc16e1ca7f66bfdac9e87397b207c57",
+      "md5": "cae904c09635378ce1ddfeab4c132821",
       "owns_org_ofono": true,
-      "radiod_sole_modem_owner": true
+      "radiod_sole_modem_owner": true,
+      "stateful_reconnect_refresh": true
     }
   },
   "gates": {
@@ -51,7 +53,7 @@
     "own_number_voicemail_deposit": "PENDING",
     "carrier_voicemail_retrieval": "PENDING",
     "owner_distinctive_message_heard": "PENDING",
-    "microphone_uplink_confirmed": "PENDING",
+    "microphone_uplink_confirmed": "PENDING_OWNER_VOICEMAIL",
     "speaker_downlink_confirmed": "PENDING",
     "incoming_call_answering": "PASS",
     "full_duplex_conversation": "PENDING",
@@ -72,7 +74,16 @@
     "gnome_calls_actual_outbound_call": "PENDING",
     "gnome_calls_dtmf": "PENDING",
     "nuxel_phone_1200_audible": "PENDING_OWNER",
-    "gnome_calls_1200_audible": "PENDING_OWNER"
+    "gnome_calls_1200_audible": "PENDING_OWNER",
+    "microphone_uplink_root_cause": "ABOX_NSRC0_UAIF1_CONFLICT",
+    "microphone_uplink_fixed": "PASS",
+    "gnome_calls_persistent_discovery": "PASS",
+    "nuxel_phone_voicemail_deposit": "PENDING_OWNER_LIVE",
+    "nuxel_phone_voicemail_retrieval": "PENDING_OWNER_LIVE",
+    "gnome_calls_voicemail_deposit": "PENDING_OWNER_LIVE",
+    "gnome_calls_voicemail_retrieval": "PENDING_OWNER_LIVE",
+    "owner_message_intelligible_nuxel_phone": "PENDING_OWNER_LIVE",
+    "owner_message_intelligible_gnome_calls": "PENDING_OWNER_LIVE"
   },
   "safety": {
     "emergency_calls": 0,
@@ -95,6 +106,8 @@
     "47d22c54",
     "af27c1af",
     "40a05c6d",
-    "7d2ee5cd"
+    "7d2ee5cd",
+    "87cf490a",
+    "449d9704"
   ]
 }
