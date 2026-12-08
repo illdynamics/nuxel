@@ -92,5 +92,5 @@ checksum-verified on-device.
 - Four carrier voicemail round trips (2 GNOME Calls + 2 Nuxel Phone).
 - GNOME Calls Speaker/Mute physical button verification.
 - Nuxel Phone Dial timing feel.
-- Authorized post-deploy reboot (PIN 3838 re-entry).
+- Authorized post-deploy reboot (unlock PIN re-entry).
 No unattended carrier calls were made. No private numbers/recordings committed.
