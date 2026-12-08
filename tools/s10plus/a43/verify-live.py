@@ -80,6 +80,19 @@ with tarfile.open(payload, 'r:gz') as tf:
         rel = gpu_rel + asset['source']
         required.add(rel)
         assert by_source.get(rel) == asset['sha256'], 'GPU manifest mismatch: ' + rel
+    retired = {
+        'assets/nuxel-boot-audio.mp3',
+        'assets/nuxel-sounds/nuxel-boot-audio.mp3',
+        'assets/nuxel-sounds 2/nuxel-boot-audio.mp3',
+        'assets/nuxel-preloading-screen.mp4',
+        'configs/nuxel/boot/preload-cinema.json',
+        'pwa/nuxel-home/assets/nuxel-preload-cover.jpg',
+        'services/nuxel-session/systemd/nuxel-boot-sound.service',
+        'services/nuxel-session/systemd/nuxel-boot-sound.path',
+        'services/nuxel-preload-cinema/nuxel-preload-cinema',
+        'services/nuxel-preload-cinema/nuxel-preload-cinema.service',
+    }
+    assert not (retired & seen), 'retired boot media in payload: ' + ', '.join(sorted(retired & seen))
     missing = required - seen
     assert not missing, 'missing required payload members: ' + ', '.join(sorted(missing))
 print('Verified payload hashes and %d safe regular files for %s' % (len(entries), expected_version))
