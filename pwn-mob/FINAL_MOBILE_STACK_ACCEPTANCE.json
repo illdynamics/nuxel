@@ -6,9 +6,10 @@
   "device": "SM-G975F beyond2lte / Exynos 9820 / Shannon S5000AP",
   "deployed_binaries": {
     "nuxel-radiod": {
-      "md5": "027dcd12dfa3b7924766bb659881e172",
+      "md5": "104009b0545fa0e12896db2d93eac5ff",
       "source_md5_matches": true,
-      "mic_nsrc0_uplink_fix": true
+      "mic_nsrc0_uplink_fix": true,
+      "mic_capture_starvation_fixed": true
     },
     "nuxel-radio-bridge": {
       "md5": "22e9c2f11c744982c65dc2ebf0ad6499",
@@ -83,7 +84,9 @@
     "gnome_calls_voicemail_deposit": "PENDING_OWNER_LIVE",
     "gnome_calls_voicemail_retrieval": "PENDING_OWNER_LIVE",
     "owner_message_intelligible_nuxel_phone": "PENDING_OWNER_LIVE",
-    "owner_message_intelligible_gnome_calls": "PENDING_OWNER_LIVE"
+    "owner_message_intelligible_gnome_calls": "PENDING_OWNER_LIVE",
+    "mic_capture_starvation": "PASS",
+    "mic_capture_overrun_paced": "PASS"
   },
   "safety": {
     "emergency_calls": 0,
@@ -108,6 +111,7 @@
     "40a05c6d",
     "7d2ee5cd",
     "87cf490a",
-    "449d9704"
+    "449d9704",
+    "82068e85"
   ]
 }
