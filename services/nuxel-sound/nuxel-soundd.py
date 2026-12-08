@@ -55,10 +55,10 @@ try:
 except ImportError:  # pragma: no cover - analogue route adapter optional
     CodecRoute = None  # type: ignore
 
-ACTIONS = ["volume", "boot", "alarm", "timer", "message", "notification", "other"]
+ACTIONS = ["volume", "alarm", "timer", "message", "notification", "other"]
 ACTION_LABELS = {
     "volume": "Volume change",
-    "boot": "Boot-up",
+
     "alarm": "Alarm",
     "timer": "Timer",
     "message": "Receiving messages",
@@ -68,7 +68,7 @@ ACTION_LABELS = {
 ALLOWED_EXT = {".mp3", ".wav", ".ogg", ".oga", ".flac", ".m4a", ".aac", ".opus"}
 DEFAULT_FILES = {
     "volume": "nuxel-pow.mp3",
-    "boot": "nuxel-boot-audio.mp3",
+
     "alarm": "nuxel-alarm.mp3",
     "timer": "nuxel-alarm.mp3",
     "message": "nuxel-pow.mp3",
