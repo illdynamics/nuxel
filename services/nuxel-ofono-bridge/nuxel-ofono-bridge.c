@@ -34,6 +34,10 @@
 
 #define DBG(...) do { if (getenv("NUXEL_OFONO_DEBUG")) fprintf(stderr, __VA_ARGS__); } while (0)
 
+/* Periodic state refresh cadence (seconds): SIM/IMS readiness and radiod
+ * restarts are reflected within this bound. */
+#define REFRESH_INTERVAL_S 5
+
 /* ------------------------------------------------------------------ */
 /* state                                                               */
 
@@ -52,10 +56,27 @@ typedef struct {
     GHashTable *call_state;         /* path -> gchar* state string */
     GHashTable *call_id;            /* path -> guint32 id */
     GHashTable *call_incoming;      /* path -> gboolean incoming */
+
+    /* True once org.ofono.Manager.ModemAdded has been emitted for /nuxel0.
+     * Prevents duplicate ModemAdded on each periodic state refresh. */
+    gboolean modem_added_emitted;
+
+    /* Set of voicecall object paths already exported on the SYSTEM bus, so the
+     * periodic call-list reconciliation never re-registers an object that is
+     * already exported (which logs "object already exported" and, worse, can
+     * race GNOME Calls' introspection). */
+    GHashTable *exported_calls;     /* path -> (gpointer)1 */
+
+    /* Periodic refresh + upstream reconnect timeouts. */
+    guint refresh_src;              /* 0 when not scheduled */
+    guint reconnect_src;            /* 0 when not scheduled */
 } Bridge;
 
 static gboolean register_ofono_object(GDBusConnection *conn, const gchar *path,
                                       const gchar *xml, gpointer user);
+static gboolean emit_modem_added_if_online(Bridge *b);
+static gboolean refresh_tick(gpointer user);
+static gboolean reconnect_upstream(Bridge *b);
 /* ------------------------------------------------------------------ */
 /* small helpers                                                       */
 
@@ -117,6 +138,7 @@ upsert_call(Bridge *b, guint32 id, const gchar *number, const gchar *cm_state,
             g_hash_table_remove(b->call_state, path);
             g_hash_table_remove(b->call_id, path);
             g_hash_table_remove(b->call_incoming, path);
+            g_hash_table_remove(b->exported_calls, path);
             if (b->system)
                 g_dbus_connection_emit_signal(b->system, NULL, OFONO_MODEM,
                     "org.ofono.VoiceCallManager", "CallRemoved",
@@ -127,8 +149,10 @@ upsert_call(Bridge *b, guint32 id, const gchar *number, const gchar *cm_state,
     }
 
     gboolean is_new = !g_hash_table_contains(b->calls, path);
-    if (is_new && b->system)
-        register_ofono_object(b->system, path, xml_voicecall, b);
+    if (is_new && b->system && !g_hash_table_contains(b->exported_calls, path)) {
+        if (register_ofono_object(b->system, path, xml_voicecall, b))
+            g_hash_table_add(b->exported_calls, g_strdup(path));
+    }
     g_hash_table_replace(b->calls, path, g_strdup(number ? number : ""));
     g_hash_table_replace(b->call_state, path, g_strdup(ofono_state));
     g_hash_table_replace(b->call_id, path, GUINT_TO_POINTER(id));
@@ -609,6 +633,94 @@ on_radio_signal(GDBusConnection *conn, const gchar *sender, const gchar *path,
 /* ------------------------------------------------------------------ */
 /* startup                                                             */
 
+/* Emit org.ofono.Manager.ModemAdded exactly once when the modem first becomes
+ * online (sim_ready).  Returns TRUE if this call emitted the signal. */
+static gboolean
+emit_modem_added_if_online(Bridge *b)
+{
+    if (!b->system || !b->sim_ready || b->modem_added_emitted)
+        return FALSE;
+    GVariantBuilder mp;
+    g_variant_builder_init(&mp, G_VARIANT_TYPE("a{sv}"));
+    GVariantBuilder ifs;
+    g_variant_builder_init(&ifs, G_VARIANT_TYPE("as"));
+    g_variant_builder_add(&ifs, "s", "org.ofono.VoiceCallManager");
+    g_variant_builder_add(&ifs, "s", "org.ofono.SimManager");
+    g_variant_builder_add(&ifs, "s", "org.ofono.NetworkRegistration");
+    g_variant_builder_add(&mp, "{sv}", "Serial", g_variant_new_string("nuxel-s5000ap"));
+    g_variant_builder_add(&mp, "{sv}", "Manufacturer", g_variant_new_string("Samsung"));
+    g_variant_builder_add(&mp, "{sv}", "Model", g_variant_new_string("Shannon S5000AP"));
+    g_variant_builder_add(&mp, "{sv}", "Online", g_variant_new_boolean(TRUE));
+    g_variant_builder_add(&mp, "{sv}", "Powered", g_variant_new_boolean(TRUE));
+    g_variant_builder_add(&mp, "{sv}", "Type", g_variant_new_string("hardware"));
+    g_variant_builder_add(&mp, "{sv}", "Name", g_variant_new_string("Native IMS (radiod)"));
+    g_variant_builder_add(&mp, "{sv}", "Interfaces", g_variant_builder_end(&ifs));
+    g_dbus_connection_emit_signal(b->system, NULL, OFONO_ROOT,
+        "org.ofono.Manager", "ModemAdded",
+        g_variant_new("(o@a{sv})", OFONO_MODEM, g_variant_builder_end(&mp)), NULL);
+    b->modem_added_emitted = TRUE;
+    g_message("ofono ModemAdded /nuxel0 (sim_ready)");
+    return TRUE;
+}
+
+/* Emit org.ofono.Modem / SimManager / NetworkRegistration PropertyChanged for
+ * a given property, so a GNOME Calls that launched BEFORE readiness sees the
+ * subsequent modem appearance and property updates. */
+static void
+emit_modem_property(const gchar *iface, const gchar *prop, GVariant *value, Bridge *b)
+{
+    if (!b->system) return;
+    if (!strcmp(iface, "org.ofono.Modem"))
+        g_dbus_connection_emit_signal(b->system, NULL, OFONO_MODEM, iface,
+            "PropertyChanged", g_variant_new("(sv)", prop, value), NULL);
+    else if (!strcmp(iface, "org.ofono.SimManager"))
+        g_dbus_connection_emit_signal(b->system, NULL, OFONO_MODEM, iface,
+            "PropertyChanged", g_variant_new("(sv)", prop, value), NULL);
+    else if (!strcmp(iface, "org.ofono.NetworkRegistration"))
+        g_dbus_connection_emit_signal(b->system, NULL, OFONO_MODEM, iface,
+            "PropertyChanged", g_variant_new("(sv)", prop, value), NULL);
+}
+
+/* Periodic refresh: re-poll radiod's SIM/IMS truth and reflect transitions as
+ * oFono signals.  This is what makes discovery persistent after a slow boot,
+ * a radiod restart, or a temporary modem loss — the bridge never caches a dead
+ * "unavailable" forever and never requires a manual restart. */
+static gboolean
+refresh_tick(gpointer user)
+{
+    Bridge *b = user;
+    GError *err = NULL;
+
+    /* If upstream dropped (radiod/wl bus restarted), reconnect cleanly. */
+    if (!b->upstream || g_dbus_connection_is_closed(b->upstream)) {
+        if (!reconnect_upstream(b)) {
+            /* keep the refresh timer running; retry next tick */
+            return G_SOURCE_CONTINUE;
+        }
+    }
+
+    gboolean prev_sim = b->sim_ready;
+    gboolean prev_ims = b->ims_registered;
+    refresh_modem_state(b);
+
+    if (b->sim_ready && !prev_sim) {
+        /* SIM became ready: expose the modem now. */
+        (void)emit_modem_added_if_online(b);
+        emit_modem_property("org.ofono.SimManager", "Present",
+            g_variant_new_boolean(TRUE), b);
+        emit_modem_property("org.ofono.Modem", "Online",
+            g_variant_new_boolean(TRUE), b);
+    }
+    if (b->ims_registered != prev_ims) {
+        emit_modem_property("org.ofono.NetworkRegistration", "Status",
+            g_variant_new_string(b->ims_registered ? "registered" : "unregistered"), b);
+        emit_modem_property("org.ofono.Modem", "Online",
+            g_variant_new_boolean(b->ims_registered), b);
+    }
+    (void)err;
+    return G_SOURCE_CONTINUE;
+}
+
 static void
 on_name_acquired(GDBusConnection *conn, const gchar *name, gpointer user)
 {
@@ -638,16 +750,17 @@ system_bus_ready(GObject *src, GAsyncResult *res, gpointer user)
 
     refresh_modem_state(b);
 
-    /* Emit ModemAdded once the modem is online. */
-    {
-        GVariantBuilder mp;
-        g_variant_builder_init(&mp, G_VARIANT_TYPE("a{sv}"));
-        g_variant_builder_add(&mp, "{sv}", "Online", g_variant_new_boolean(TRUE));
-        g_variant_builder_add(&mp, "{sv}", "Powered", g_variant_new_boolean(TRUE));
-        g_dbus_connection_emit_signal(b->system, NULL, OFONO_ROOT,
-            "org.ofono.Manager", "ModemAdded",
-            g_variant_new("(o@a{sv})", OFONO_MODEM, g_variant_builder_end(&mp)), NULL);
-    }
+    /* Expose the modem (emit ModemAdded) only once it is genuinely online.
+     * If the SIM/IMS is not ready yet (a normal early-boot state), the first
+     * periodic refresh will emit it as soon as radiod reports ready. */
+    (void)emit_modem_added_if_online(b);
+
+    /* Periodic state refresh: re-poll radiod so a delayed SIM/IMS readiness or
+     * a radiod restart is reflected as truthful ModemAdded/PropertyChanged,
+     * without requiring a manual bridge restart. */
+    if (!b->refresh_src)
+        b->refresh_src = g_timeout_add_seconds(REFRESH_INTERVAL_S,
+                                               refresh_tick, b);
 
     g_message("ofono bridge ready (sim_ready=%d ims=%d)", b->sim_ready, b->ims_registered);
 }
@@ -655,8 +768,11 @@ system_bus_ready(GObject *src, GAsyncResult *res, gpointer user)
 static gboolean
 connect_upstream(Bridge *b)
 {
+    if (b->upstream && !g_dbus_connection_is_closed(b->upstream))
+        return TRUE;
     const gchar *root_addr = g_getenv("NUXEL_ROOT_BUS");
     if (!root_addr || !*root_addr) root_addr = "unix:path=/run/nuxel-wayland/bus";
+    if (b->root_addr) { g_free(b->root_addr); b->root_addr = NULL; }
     b->root_addr = g_strdup(root_addr);
     GError *err = NULL;
     gchar *addr = g_strdup_printf("%s", root_addr);
@@ -665,11 +781,30 @@ connect_upstream(Bridge *b)
         G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION, NULL, NULL, &err);
     g_free(addr);
     if (!b->upstream) {
-        g_warning("root session bus unavailable: %s", err->message);
+        if (err) g_warning("root session bus unavailable (will retry): %s", err->message);
+        else g_warning("root session bus unavailable (will retry)");
         g_clear_error(&err);
         return FALSE;
     }
     g_dbus_connection_set_exit_on_close(b->upstream, FALSE);
+    return TRUE;
+}
+
+static gboolean
+reconnect_upstream(Bridge *b)
+{
+    if (b->upstream) {
+        g_dbus_connection_close_sync(b->upstream, NULL, NULL);
+        g_object_unref(b->upstream);
+        b->upstream = NULL;
+    }
+    if (!connect_upstream(b))
+        return FALSE;
+    if (b->system && b->modem_added_emitted) {
+        g_dbus_connection_signal_subscribe(b->upstream, RADIO_BUS, RADIO_IFACE,
+            NULL, RADIO_PATH, NULL, G_DBUS_SIGNAL_FLAGS_NONE,
+            on_radio_signal, b, NULL);
+    }
     return TRUE;
 }
 
@@ -683,8 +818,11 @@ main(int argc, char **argv)
     b.call_state = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
     b.call_id = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     b.call_incoming = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    b.exported_calls = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 
-    if (!connect_upstream(&b)) { return 1; }
+    /* Non-fatal: the bridge owns org.ofono right away (GNOME Calls sees the
+     * provider); the modem appears when radiod is reachable and SIM is ready. */
+    (void)connect_upstream(&b);
 
     const gchar *sys_addr = g_getenv("NUXEL_SYSTEM_BUS");
     if (!sys_addr || !*sys_addr) sys_addr = "unix:path=/run/dbus/system_bus_socket";
