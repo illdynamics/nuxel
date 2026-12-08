@@ -20,10 +20,11 @@
       "live_call_ring_suppression": true
     },
     "nuxel-ofono-bridge": {
-      "md5": "cae904c09635378ce1ddfeab4c132821",
+      "md5": "16c5287567c99ecf9683b713f6d25762",
       "owns_org_ofono": true,
       "radiod_sole_modem_owner": true,
-      "stateful_reconnect_refresh": true
+      "stateful_reconnect_refresh": true,
+      "segv_fixed": true
     }
   },
   "gates": {
@@ -86,7 +87,9 @@
     "owner_message_intelligible_nuxel_phone": "PENDING_OWNER_LIVE",
     "owner_message_intelligible_gnome_calls": "PENDING_OWNER_LIVE",
     "mic_capture_starvation": "PASS",
-    "mic_capture_overrun_paced": "PASS"
+    "mic_capture_overrun_paced": "PASS",
+    "gnome_calls_oFono_origin_added": "PASS",
+    "ofono_bridge_radiod_restart_recovery": "PASS"
   },
   "safety": {
     "emergency_calls": 0,
