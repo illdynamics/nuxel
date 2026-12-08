@@ -4060,6 +4060,17 @@ static int media_handler(sd_event_source *src, uint64_t usec, void *userdata)
         cm_tick(g.volte, now);
         cm_flush_sip(g.volte, volte_sip_send, NULL);
     }
+    /* Uplink truth on a 1 s cadence for every live call: encoder-input frame
+     * count / RMS / peak / silent frames and mic starvation stalls.  This is
+     * the authoritative "did real speech reach the AMR encoder" evidence,
+     * independent of the recording tap. */
+    if (g.volte_audio && radiod_media_active()) {
+        static uint64_t last_tx_diag;
+        if (now - last_tx_diag >= 1000) {
+            last_tx_diag = now;
+            audio_call_cm_tx_diag(g.volte_audio);
+        }
+    }
     sd_event_source_set_time(g.media_src, now_ms() * 1000ull + 20000ull);
     sd_event_source_set_enabled(g.media_src, SD_EVENT_ON);
     return 0;

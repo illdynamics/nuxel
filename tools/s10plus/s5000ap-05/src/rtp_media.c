@@ -102,6 +102,10 @@ struct rtp_media {
 
     struct rtp_stats st;
     uint64_t reported_tx, reported_rx;
+    /* Uplink pull diagnostics: a pull failure means the microphone source
+     * produced no real block.  Counted and logged (rate-limited); the pacer
+     * never races ahead by more than one pulled frame. */
+    uint64_t pull_fail, pull_ok, pull_logged_ms;
     uint32_t last_rcv_ts;
     uint64_t last_rcv_ms;
     int64_t  jitter_units;
@@ -466,8 +470,20 @@ static void tx_tick(struct rtp_media *s, uint64_t now)
         if (s->mute || !s->ops.pull_mic) {
             memset(pcm, 0, samples * sizeof pcm[0]);
         } else if (!s->ops.pull_mic(s->user, pcm, samples)) {
-            break;
+            /* No real microphone block within the bounded wait.  Do not send
+             * fabricated silence and do not burst-catch-up: advance the
+             * pacer by exactly one ptime so the next pull starts fresh. */
+            s->pull_fail++;
+            if (now - s->pull_logged_ms > 2000) {
+                s->pull_logged_ms = now;
+                fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"rtp_mic_pull_failed\",\"fails\":%llu,\"ok\":%llu}\n",
+                        (unsigned long long)s->pull_fail, (unsigned long long)s->pull_ok);
+            }
+            frames++;
+            s->tx_deadline_ms += RTP_PTIME_MS;
+            continue;
         }
+        s->pull_ok++;
         uint8_t frame[AMR_WB_FRAME_BYTES];
         size_t flen = 0;
         if (!amr_enc_frame(s->enc, pcm, frame, sizeof frame, &flen)) break;

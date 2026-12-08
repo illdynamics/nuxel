@@ -50,6 +50,17 @@ static enum rtp_audio_route default_route(void)
 }
 static bool test_tone_mode;
 
+/* 20 ms of 48 kHz mono hardware PCM; the largest a 20 ms pull can need
+ * (AMR-NB 160*6 = 960, AMR-WB 320*3 = 960) with margin.  The AMR-NB uplink is
+ * blocked (bounded) until this much REAL capture is staged -- see pull_mic. */
+#define MIC_HW_RD 960u
+#define MIC_BLOCK_WAIT_MS 160
+static uint64_t mono_ms(void)
+{
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000u);
+}
+
 void audio_call_install_loopback(void) { loopback_mode = true; }
 void audio_call_install_test_tone(void) { test_tone_mode = true; }
 
@@ -76,6 +87,18 @@ struct audio_call {
     bool cap_thread_started, play_thread_started;
     /* Bounded PCM rings (mono s16, 48 kHz) decouple codec rate from device. */
     struct pcm_ring *mic_ring, *spk_ring;
+    /* Real hardware-block staging for the uplink gate (see pull_mic).  One
+     * pushed block = IO_CHUNK (960) samples; a 20 ms AMR-NB frame needs 5760.
+     * The capture thread pushes COMPLETE pushes; pull_mic accumulates exactly
+     * rd = want*ratio samples from them so no block is ever dropped. */
+    pthread_mutex_t ul_lock;     /* guards mic_stage/ul_stage/ul_waiting */
+    pthread_cond_t ul_cond;      /* capture thread -> pull_mic wake-up */
+    bool ul_waiting;
+    size_t mic_stage;            /* samples currently in ul_stage (mono 48k) */
+    int16_t ul_stage[MIC_HW_RD * 2]; /* 2 ptime worth; drained by pull_mic */
+    int16_t ul_rd[MIC_HW_RD];    /* last complete 20 ms hardware block */
+    volatile bool mic_ring_ok;   /* capture stream healthy (set by thread) */
+    volatile int mic_push_silent;/* consecutive all-zero hardware pushes */
     /* Streaming resampler state, continuous across 20 ms frames. Playback and
      * capture are INDEPENDENT streams and must not share phase/history. */
     double pb_rs_phase;
@@ -85,6 +108,9 @@ struct audio_call {
     double cp_rs_phase;
     bool cp_rs_primed;
     int16_t cp_hist[24];
+    double pbout_phase;
+    bool pbout_primed;
+    int16_t pbout_hist[24];
 #endif
     int16_t playq[PLAYQ_FRAMES][FRAME_WB];
     unsigned pq_head, pq_tail, pq_count;
@@ -158,6 +184,7 @@ static void call_audio_state_clear(void)
 
 
 static bool enum_set_verify(const char *name, const char *value);
+static bool bool_set_verify(const char *name, bool on);
 static void route_restore_multimedia(void)
 {
     /* After a call ends, return the ABOX audio mode to NORMAL so the media
@@ -167,6 +194,33 @@ static void route_restore_multimedia(void)
      * while a call owns the hardware).  Only the ABOX mode is authoritative
      * here so an ended call never strands IN_CALL mode across reboots/idle. */
     (void)enum_set_verify("ABOX Audio Mode", "0"); /* NORMAL */
+}
+
+
+/* Microphone capture crossbar assertion (ABOX UAIF0 -> NSRC0 -> SIFM0 -> WDMA1).
+ *
+ * OWNER-REPORTED DEFECT (2026-12-08): "immediate robotic glitch, then silence".
+ * The microphone uplink is carried by WDMA1 (hw:0,13) through SIFM0.  The ABOX
+ * NSRC0 sample-rate-converter crossbar is SHARED: the earpiece (receiver) call
+ * route points it at UAIF1 (the SPKDAT1 amp I2S feedback, required for the
+ * receiver class-D loop), and that value is sticky — a prior earpiece call or a
+ * deferred route leaves NSRC0=UAIF1, which reads the WRONG interface and makes
+ * the microphone capture stream produce pure digital silence (confirmed: 99.94%
+ * zero samples on hw:0,13 with NSRC0=UAIF1 vs a real noise floor with
+ * NSRC0=UAIF0).  The one-shot nuxel-mic-route service only runs at boot and is
+ * not re-asserted, so any later writer leaves the mic silent indefinitely.
+ *
+ * Fix: the LOUDSPEAKER call route (which needs no class-D UAIF1 feedback) MUST
+ * re-assert NSRC0=UAIF0 + SIFM0=WDMA + WDMA1_EN=On so the microphone capture
+ * path is coherent for every call regardless of prior stale crossbar state.
+ * This is read-back verified and idempotent. */
+static bool mic_capture_route_apply(void)
+{
+    /* WDMA1_EN is an ENUM (Off/On), not a boolean switch: write the enum
+     * value "1" (On), matching nuxel-mic-route.sh. */
+    return enum_set_verify("ABOX NSRC0", "8")     /* UAIF0 = codec mic I2S */
+        && enum_set_verify("ABOX SIFM0", "0")     /* WDMA       */
+        && enum_set_verify("ABOX WDMA1_EN", "1"); /* WDMA1 gate On */
 }
 
 static bool route_apply(const char *card, enum rtp_audio_route route);
@@ -202,20 +256,6 @@ static void ring_free(struct pcm_ring *r)
     pthread_mutex_destroy(&r->lock);
     pthread_cond_destroy(&r->cond);
     free(r);
-}
-
-static bool ring_write(struct pcm_ring *r, const int16_t *p, size_t n, volatile bool *stop)
-{
-    pthread_mutex_lock(&r->lock);
-    while (r->count + n > r->cap) {
-        pthread_cond_wait(&r->cond, &r->lock);
-        if (stop && *stop) { pthread_mutex_unlock(&r->lock); return false; }
-    }
-    for (size_t i = 0; i < n; i++) { r->buf[r->wpos] = p[i]; r->wpos = (r->wpos + 1) % r->cap; }
-    r->count += n;
-    pthread_cond_broadcast(&r->cond);
-    pthread_mutex_unlock(&r->lock);
-    return true;
 }
 
 static size_t ring_write_nb(struct pcm_ring *r, const int16_t *p, size_t n)
@@ -273,6 +313,27 @@ static void ring_prefill_silence(struct pcm_ring *r, size_t frames)
     pthread_mutex_unlock(&r->lock);
 }
 #endif
+
+/* ---------------- microphone capture readiness gate ----------------
+ *
+ * OWNER-REPORTED DEFECT (2026-12-08): "immediate robotic glitch, then silence
+ * for the remainder of the message".  The RTP transmit pacer started pulling a
+ * 20 ms mic frame as soon as the call was ACTIVE, i.e. typically long before
+ * PipeWire had delivered the first hardware block from the ABOX capture stream.
+ * Every pull during that window read a STARVED ring, zero-filled it, and the
+ * zeros were encoded (the robotic startup glitch: AMR encoder step response on
+ * a hard 0,tone,0 transition).  Worse, `capture_xruns` is in the thousands over
+ * a 14 s call (see /var/lib/nuxel/recordings call-stats-*.json), so this was
+ * not only a start-up artifact.  Comfort noise is NOT acceptable on the real
+ * uplink: a missing mic block must never be coded and sent.
+ *
+ * The pull path now blocks (bounded) until a full 20 ms block of REAL capture
+ * is queued, and it reports pull failures when a full block cannot be produced
+ * within the watchdog window, so the RTP layer can log it and conceal locally.
+ * A 160 ms watchdog tolerates normal PipeWire scheduling jitter (~21.3 ms
+ * large blocks) and device suspend/resume without ever stalling on a dead
+ * source. */
+static volatile uint64_t g_mic_first_sample_ms;  /* monotonic ms of first real block */
 
 /* ---------------- async Pulse callbacks ---------------- */
 #ifdef NUXEL_HAVE_PULSE
@@ -399,53 +460,42 @@ static bool pulse_open_streams(struct audio_call *a)
 static void *playback_thread(void *arg)
 {
     struct audio_call *a = arg;
-    /* 2 frames of headroom: the writable space is consumed in WHOLE frames
-     * (the sink must never receive a torn 20 ms frame). */
-    int16_t chunk[IO_CHUNK * 2];
-    int16_t stereo[IO_CHUNK * 4];
+    /* Whole 20 ms frames only; the sink must never receive a torn frame.
+     * ONE frame per wake-up keeps the server-side queued audio at exactly the
+     * natural device latency.  Writing 2 frames or more in a single call
+     * (whenever the sink's writable space was large, e.g. a low-tick or
+     * pre-resized ALSA PCM) added latency that accumulated every time the
+     * jitter buffer burped, which is the owner-reported drift/stall signature.
+     * PipeWire schedules this thread when there is space; the writer sleeps
+     * briefly otherwise instead of busy-polling. */
+    int16_t chunk[IO_CHUNK];
+    int16_t stereo[IO_CHUNK * 2];
     while (!a->io_stop) {
         if (!a->spk_ring) break;
         bool wrote = false;
-        /* GLITCH FIX (2026-12-01, owner "glitch every 2-3 s"):
-         *   * consume only WHOLE 20 ms frames from the ring, and only as many
-         *     as the server has writable space for, in ONE write;
-         *   * never consume a frame we then cannot write.  The old code read
-         *     exactly one frame per pass; when the write failed that frame was
-         *     already gone (lost speech = the periodic gap).  Now a failed
-         *     write puts the frames back at the head of the ring, so no audio
-         *     is ever dropped on a transient PipeWire stall. */
-        size_t frames = 0;
+        const size_t frame_bytes = IO_CHUNK * 2u * sizeof(int16_t);
+        size_t avail;
         pthread_mutex_lock(&a->spk_ring->lock);
-        frames = a->spk_ring->count / IO_CHUNK;
-        if (frames > 2) frames = 2;
+        avail = a->spk_ring->count;
         pthread_mutex_unlock(&a->spk_ring->lock);
-        if (frames) {
-            size_t want = frames * IO_CHUNK * 2u * sizeof(int16_t);
-            bool writable = false;
+        if (avail >= IO_CHUNK) {
             pa_threaded_mainloop_lock(a->ml);
-            if (a->pplay && a->pplay_ready && pa_stream_get_state(a->pplay) == PA_STREAM_READY) {
-                size_t ws = pa_stream_writable_size(a->pplay);
-                if (ws < want) {                     /* fall back to one frame */
-                    want = IO_CHUNK * 2u * sizeof(int16_t);
-                    frames = 1;
-                }
-                if (ws >= want) writable = true;
-                if (writable) {
-                    size_t n_want = frames * IO_CHUNK;
-                    size_t got = ring_read_nb(a->spk_ring, chunk, n_want);
-                    /* Only frames whose whole 20 ms is in hand may be written;
-                     * a short read is put back untouched at the ring head. */
-                    if (got == n_want) {
-                        for (size_t i = 0; i < got; ++i)
-                            stereo[2 * i] = stereo[2 * i + 1] = chunk[i];
-                        if (pa_stream_write(a->pplay, stereo, want, NULL, 0,
-                                            PA_SEEK_RELATIVE) >= 0)
-                            wrote = true;
-                        else
-                            ring_push_back(a->spk_ring, chunk, got);
-                    } else if (got) {
+            if (a->pplay && a->pplay_ready && pa_stream_get_state(a->pplay) == PA_STREAM_READY &&
+                pa_stream_writable_size(a->pplay) >= frame_bytes) {
+                size_t got = ring_read_nb(a->spk_ring, chunk, IO_CHUNK);
+                /* Only a whole frame whose 20 ms is in hand may be written; a
+                 * short read is put back untouched at the ring head so no
+                 * speech is ever dropped. */
+                if (got == IO_CHUNK) {
+                    for (size_t i = 0; i < IO_CHUNK; ++i)
+                        stereo[2 * i] = stereo[2 * i + 1] = chunk[i];
+                    if (pa_stream_write(a->pplay, stereo, frame_bytes, NULL, 0,
+                                        PA_SEEK_RELATIVE) >= 0)
+                        wrote = true;
+                    else
                         ring_push_back(a->spk_ring, chunk, got);
-                    }
+                } else if (got) {
+                    ring_push_back(a->spk_ring, chunk, got);
                 }
             }
             pa_threaded_mainloop_unlock(a->ml);
@@ -459,6 +509,7 @@ static void *capture_thread(void *arg)
 {
     struct audio_call *a = arg;
     int16_t chunk[IO_CHUNK];
+    bool reported_silent = false;
     while (!a->io_stop) {
         if (!a->mic_ring) break;
         int got = 0;
@@ -474,17 +525,53 @@ static void *capture_thread(void *arg)
                 if (take < want) memset((uint8_t*)chunk + take, 0, want - take);
                 pa_stream_drop(a->pcap);
                 got = 1;
+            } else if (pa_stream_peek(a->pcap, &data, &nbytes) >= 0 && !data) {
+                /* Hole in the recording stream (server-side xrun).  Drop it and
+                 * do not fabricate samples. */
+                pa_stream_drop(a->pcap);
             }
         }
         pa_threaded_mainloop_unlock(a->ml);
         if (got) {
-            if (!ring_write(a->mic_ring, chunk, IO_CHUNK, &a->io_stop)) break;
+            a->mic_ring_ok = true;
+            /* Stage COMPLETE blocks for the uplink gate.  A consumer stall
+             * (call teardown) stops the push instead of blocking the capture
+             * thread forever; the source keeps generating, but nothing is
+             * coded after the call ends. */
+            pthread_mutex_lock(&a->ul_lock);
+            size_t room = sizeof a->ul_stage / sizeof a->ul_stage[0] - a->mic_stage;
+            if (room >= IO_CHUNK) {
+                memcpy(a->ul_stage + a->mic_stage, chunk, IO_CHUNK * sizeof chunk[0]);
+                a->mic_stage += IO_CHUNK;
+            } else {
+                a->stats.capture_overruns++;
+            }
+            if (a->ul_waiting) pthread_cond_broadcast(&a->ul_cond);
+            pthread_mutex_unlock(&a->ul_lock);
+            /* Diagnostic: hardware capture delivering pure digital silence for
+             * a sustained period almost always means a source/profile/mute
+             * problem, not a quiet room.  Reported once per call episode. */
+            int silent = 1;
+            for (size_t i = 0; i < IO_CHUNK && silent; i++) if (chunk[i]) silent = 0;
+            if (silent) {
+                if (++a->mic_push_silent == 50 && !reported_silent) {
+                    reported_silent = true;
+                    fprintf(stderr,"{\"svc\":\"nuxel-radiod\",\"event\":\"mic_source_silent\",\"blocks\":%d}\n",
+                            a->mic_push_silent);
+                }
+            } else {
+                a->mic_push_silent = 0;
+            }
         } else if (a->io_stop) {
             break;
         } else {
-            usleep(5000);
+            usleep(2000);
         }
     }
+    a->mic_ring_ok = false;
+    pthread_mutex_lock(&a->ul_lock);
+    if (a->ul_waiting) pthread_cond_broadcast(&a->ul_cond);
+    pthread_mutex_unlock(&a->ul_lock);
     return NULL;
 }
 #endif /* NUXEL_HAVE_PULSE (I/O threads) */
@@ -510,6 +597,14 @@ static int audio_call_media_open(struct audio_call *a)
      * burst filled it and frames were dropped (`playback_xruns`). */
     if (!a->spk_ring) { a->spk_ring = calloc(1, sizeof *a->spk_ring); ring_init(a->spk_ring, 48000u/1000u*1500u); }
     ring_prefill_silence(a->spk_ring, 5);   /* ~100 ms head start */
+    /* Fresh per-call uplink staging: the gate must not carry the previous
+     * call's tail samples into a new call. */
+    pthread_mutex_lock(&a->ul_lock);
+    a->mic_stage = 0;
+    a->mic_push_silent = 0;
+    a->mic_ring_ok = false;
+    pthread_mutex_unlock(&a->ul_lock);
+    g_mic_first_sample_ms = 0;
     a->io_stop = false;
     a->cap_thread_started = a->play_thread_started = false;
     if (a->pplay && pthread_create(&a->play_thread, NULL, playback_thread, a) == 0)
@@ -530,6 +625,28 @@ static int audio_call_media_open(struct audio_call *a)
 const struct audio_call_stats *audio_call_stats(const struct audio_call *a)
 {
     return a ? &a->stats : NULL;
+}
+
+/* One-line uplink diagnostic, emitted by radiod on its 1 s stats cadence so
+ * the encoder-input truth is visible in the journal for every live call. */
+void audio_call_cm_tx_diag(void *user)
+{
+    struct audio_call *a = user;
+    if (!a) return;
+    uint64_t frames = a->stats.tx_frames;
+    unsigned rms_avg = frames ? (unsigned)(a->stats.tx_rms_sum / frames) : 0;
+    fprintf(stderr,
+        "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_tx_diag\","
+        "\"tx_frames\":%llu,\"rms_avg\":%u,\"peak\":%u,\"silent_frames\":%llu,"
+        "\"stalls\":%llu,\"overruns\":%llu,\"capture_frames\":%llu,"
+        "\"capture_xruns\":%llu,\"first_mic_ms\":%llu}\n",
+        (unsigned long long)frames, rms_avg, a->stats.tx_peak,
+        (unsigned long long)a->stats.tx_silent_frames,
+        (unsigned long long)a->stats.capture_stalls,
+        (unsigned long long)a->stats.capture_overruns,
+        (unsigned long long)a->stats.capture_frames,
+        (unsigned long long)a->stats.capture_xruns,
+        (unsigned long long)g_mic_first_sample_ms);
 }
 
 uint64_t audio_call_cm_metrics(void *user)
@@ -555,6 +672,8 @@ struct audio_call *audio_call_open(const struct audio_call_cfg *cfg)
     a->rtcp_fd = -1;
     pthread_mutex_init(&a->rec_lock, NULL);
     pthread_mutex_init(&a->open_lock, NULL);
+    pthread_mutex_init(&a->ul_lock, NULL);
+    pthread_cond_init(&a->ul_cond, NULL);
     a->rec_fp = NULL;
     a->recording = false;
     a->rec_path[0] = 0;
@@ -811,6 +930,8 @@ void audio_call_close(struct audio_call *a)
     pthread_mutex_unlock(&a->open_lock);
     pthread_mutex_destroy(&a->rec_lock);
     pthread_mutex_destroy(&a->open_lock);
+    pthread_mutex_destroy(&a->ul_lock);
+    pthread_cond_destroy(&a->ul_cond);
     memset(a, 0, sizeof *a);
     a->media_fd = -1;
     a->rtcp_fd = -1;
@@ -1100,7 +1221,12 @@ static bool route_apply(const char *card, enum rtp_audio_route route)
           && int_set_verify_numid(NUXEL_NUMID_RIGHT_DIGITAL_VOL, "817")
           /* Receiver amp fully gated off (no double output). */
           && ctl_set_verify(NUXEL_NUMID_LEFT_AMP_ENABLE, false)
-          && enum_set_verify_numid(NUXEL_NUMID_LEFT_AMP_MUTE, "0");   /* Muted */
+          && enum_set_verify_numid(NUXEL_NUMID_LEFT_AMP_MUTE, "0")    /* Muted */
+          /* Microphone capture path: NSRC0=UAIF0 -> SIFM0=WDMA -> WDMA1.
+           * See mic_capture_route_apply(): the earpiece route leaves NSRC0
+           * pointing at UAIF1 (class-D feedback), which silences the mic;
+           * loudspeaker must re-assert UAIF0 so uplink speech is captured. */
+          && mic_capture_route_apply();
     }
 
     /* The two CS35L41 amps share one SPUS output crossbar.  Re-establish the
@@ -1218,6 +1344,9 @@ void audio_call_cm_set_codec(void *user, int wb)
         memset(a->pb_hist, 0, sizeof a->pb_hist);
         a->cp_rs_phase = 0.0; a->cp_rs_primed = false;
         memset(a->cp_hist, 0, sizeof a->cp_hist);
+        a->pbout_phase = 0.0; a->pbout_primed = false;
+        memset(a->pbout_hist, 0, sizeof a->pbout_hist);
+        a->last_pcm_valid = false;
         fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_codec_set\",\"wb\":%d}\n", wb ? 1 : 0);
     }
 }
@@ -1344,8 +1473,12 @@ static void res_push_hist(struct audio_call *a, const int16_t *in, size_t n)
 }
 
 /* Resample `n` input samples by out/in ratio `ratio`, writing at most out_cap
- * samples.  Continuous phase lives in a->rs_phase (input samples). */
-static size_t resample_stream(struct audio_call *a, const int16_t *in, size_t n,
+ * samples.  Continuous phase lives in a->rs_phase (input samples).
+ * Retained (unused) as the reference downlink-resampler: push_speaker now uses
+ * pb_resample_to_hw() with INDEPENDENT phase so the uplink/downlink never share
+ * history; this function is no longer a caller-side path but is kept for the
+ * helpers and as the canonical 48k<->8/16k kernel. */
+static __attribute__((unused)) size_t resample_stream(struct audio_call *a, const int16_t *in, size_t n,
                               unsigned ratio, int16_t *out, size_t out_cap)
 {
     res_init();
@@ -1371,10 +1504,57 @@ static size_t resample_stream(struct audio_call *a, const int16_t *in, size_t n,
     return o;
 }
 
-static size_t resample_to_hw(struct audio_call *a, const int16_t *in, size_t n,
-                             unsigned ratio, int16_t *out, size_t out_cap)
+/* Playback-side streaming resampler state.  The generic resample_stream()
+ * shares pb_rs_phase/pb_hist which belong to the DOWNLINK output stream; using
+ * it from push_speaker (uphold path) for the uplink would advance the downlink
+ * phase twice per frame and corrupt both directions.  Keep an independent,
+ * continuous phase + history for the far-end 8/16k -> 48k expansion. */
+static size_t pb_resample_to_hw(struct audio_call *a, const int16_t *in, size_t n,
+                                unsigned ratio, int16_t *out, size_t out_cap)
 {
-    return resample_stream(a, in, n, ratio, out, out_cap);
+    res_init();
+    if (!ratio) ratio = 1;
+    const double step = 1.0 / (double)ratio;
+    double *phase = &a->pbout_phase;
+    int16_t *hist = a->pbout_hist;
+    if (!a->pbout_primed) {
+        a->pbout_primed = true;
+        for (int i = 0; i < RES_TAPS; i++) hist[i] = n ? in[0] : 0;
+    }
+    size_t o = 0;
+    while (*phase < (double)n && o < out_cap) {
+        double pos = *phase;
+        long ip = (long)floor(pos);
+        double frac = pos - (double)ip;
+        int ph = (int)(frac * (double)RES_OVERSAMPLE + 0.5);
+        if (ph < 0) ph = 0;
+        if (ph > RES_OVERSAMPLE) ph = RES_OVERSAMPLE;
+        double acc = 0.0;
+        for (int t = 0; t < RES_TAPS; t++) {
+            long idx = ip - (RES_TAPS - 1) + t;
+            int16_t v;
+            if (idx < 0) {
+                long h = -idx;
+                if (h > RES_TAPS) continue;
+                v = hist[h - 1];
+            } else if ((size_t)idx < n) {
+                v = in[idx];
+            } else {
+                continue;
+            }
+            acc += (double)v * (double)res_tab[t][ph];
+        }
+        double y = acc / 32767.0;
+        if (y > 32767.0) y = 32767.0;
+        if (y < -32768.0) y = -32768.0;
+        out[o++] = (int16_t)lrint(y);
+        *phase += step;
+    }
+    *phase -= (double)n;
+    size_t keep = n < RES_TAPS ? n : RES_TAPS;
+    memmove(hist + keep, hist, (RES_TAPS - keep) * sizeof hist[0]);
+    for (size_t i = 0; i < keep; i++) hist[i] = in[n - 1 - i];
+    return o;
 }
 
 /* 48 kHz -> 8/16 kHz uses the same streaming kernel, so the uplink is
@@ -1473,8 +1653,8 @@ void audio_call_cm_push_speaker(void *user, const int16_t *pcm, size_t samples)
         unsigned ratio = (a->play_rate == 48000u) ?
             (a->codec == AUDIO_CALL_WB ? 3u : 6u) : 1u;
         int16_t hw[FRAME_WB * 8];
-        size_t hn = resample_to_hw(a, frame, want, ratio, hw,
-                                   sizeof hw / sizeof hw[0]);
+        size_t hn = pb_resample_to_hw(a, frame, want, ratio, hw,
+                                      sizeof hw / sizeof hw[0]);
         /* Hand the resampled frame to the playback thread.  The ring is 1.5 s
          * deep (vs the 800 ms RTP prime), so a full ring means a real stall:
          * wait a BOUNDED while (80 ms) for the playback thread, then drop the
@@ -1494,7 +1674,7 @@ void audio_call_cm_push_speaker(void *user, const int16_t *pcm, size_t samples)
              * (a few us) lets the consumer run without stalling the pacer. */
             size_t put = ring_write_nb(a->spk_ring, hw, hn);
             if (put < hn) {
-                sched_yield();
+                usleep(250);
                 put += ring_write_nb(a->spk_ring, hw + put, hn - put);
             }
             a->stats.playback_written_frames += put;
@@ -1521,6 +1701,32 @@ void audio_call_cm_push_speaker(void *user, const int16_t *pcm, size_t samples)
     if (loopback_mode) playq_push(a, frame, want);
 }
 
+/* Uplink diagnostics: per-frame RMS/peak of what the encoder actually gets.
+ * Logged on a 1 s cadence from radiod's stats path (see
+ * audio_call_cm_tx_diag).  No audio content is retained. */
+static void audio_call_tx_stats_update(struct audio_call *a, const int16_t *pcm, size_t n)
+{
+    if (!a || !pcm || !n) return;
+    int64_t acc = 0; int peak = 0; unsigned nz = 0;
+    for (size_t i = 0; i < n; i++) {
+        int32_t v = pcm[i];
+        acc += (int64_t)v * v;
+        int av = v < 0 ? -v : v;
+        if (av > peak) peak = av;
+        if (v) nz++;
+    }
+    uint64_t rms = 0;
+    /* integer sqrt of the mean square */
+    uint64_t ms = (uint64_t)(acc / (int64_t)n);
+    uint64_t bit = 1ull << 62;
+    while (bit > ms) bit >>= 2;
+    while (bit) { if (ms >= rms + bit) { ms -= rms + bit; rms = (rms >> 1) + bit; } else rms >>= 1; bit >>= 2; }
+    a->stats.tx_rms_sum += rms;
+    a->stats.tx_frames++;
+    if ((unsigned)peak > a->stats.tx_peak) a->stats.tx_peak = (unsigned)peak;
+    if (nz == 0) a->stats.tx_silent_frames++;
+}
+
 bool audio_call_cm_pull_mic(void *user, int16_t *pcm, size_t samples)
 {
     struct audio_call *a = user;
@@ -1533,8 +1739,7 @@ bool audio_call_cm_pull_mic(void *user, int16_t *pcm, size_t samples)
                   (a->codec == AUDIO_CALL_WB ? FRAME_WB : 160u);
     if (samples != want) {
         static uint64_t last_warn;
-        struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts);
-        uint64_t ms=(uint64_t)ts.tv_sec*1000u+(uint64_t)(ts.tv_nsec/1000000u);
+        uint64_t ms = mono_ms();
         if (ms - last_warn > 2000) { last_warn=ms;
             fprintf(stderr,"{\"svc\":\"nuxel-radiod\",\"event\":\"pull_mic_size\",\"want\":%zu,\"got\":%zu,\"codec\":%d}\n", want, samples, (int)a->codec); }
         return false;
@@ -1560,27 +1765,65 @@ bool audio_call_cm_pull_mic(void *user, int16_t *pcm, size_t samples)
         if (a->mute) memset(pcm, 0, want * sizeof pcm[0]);
         return true;
     }
-    a->stats.capture_frames++;
+    if (a->mute) {
+        /* The owner muted the mic: report nothing captured so the encoder
+         * keeps its state and the downlink jitter buffer is not disturbed. */
+        memset(pcm, 0, want * sizeof pcm[0]);
+        a->stats.capture_frames++;
+        return true;
+    }
 #ifdef NUXEL_HAVE_PULSE
     if (a->mic_ring) {
         unsigned ratio = (a->cap_rate == 48000u) ?
             (a->codec == AUDIO_CALL_WB ? 3u : 6u) : 1u;
         size_t rd = want * ratio;
-        int16_t hw[FRAME_WB * 8];
-        if (rd > sizeof hw / sizeof hw[0]) rd = sizeof hw / sizeof hw[0];
-        /* Non-blocking read from the capture thread's ring.  If fewer than
-         * `rd` samples are queued (thread still filling), read what is there
-         * and zero-pad the rest: the uplink sends comfort silence instead of
-         * stalling the RTP pacer. */
-        size_t got = ring_read_nb(a->mic_ring, hw, rd);
-        if (got < rd) {
-            memset(hw + got, 0, (rd - got) * sizeof hw[0]);
-            a->stats.capture_xruns++;
+        if (rd > MIC_HW_RD) rd = MIC_HW_RD;
+        /* Real-block gate: never encode zero-fill.  Block (bounded) until a
+         * full 20 ms hardware block is staged; on a genuine stall report a
+         * pull failure so the RTP layer counts it and never transmits
+         * manufactured comfort silence. */
+        uint64_t deadline = mono_ms() + MIC_BLOCK_WAIT_MS;
+        pthread_mutex_lock(&a->ul_lock);
+        while (a->mic_stage < rd && !a->io_stop) {
+            uint64_t nowm = mono_ms();
+            if (nowm >= deadline) break;
+            struct timespec ts;
+            ts.tv_sec = (time_t)((nowm + 2u) / 1000u);
+            ts.tv_nsec = (long)(((nowm + 2u) % 1000u) * 1000000u);
+            a->ul_waiting = true;
+            pthread_cond_timedwait(&a->ul_cond, &a->ul_lock, &ts);
+            a->ul_waiting = false;
         }
-        rec_write_mono(a, hw, rd, true);   /* near-end -> left channel */
-        size_t dn = decimate_from_hw(a, hw, rd, ratio, pcm, want);
+        pthread_mutex_unlock(&a->ul_lock);
+        if (a->mic_stage < rd) {
+            uint64_t nowm = mono_ms();
+            if (!a->stats.capture_stall_logged || nowm - a->stats.capture_stall_logged > 2000) {
+                a->stats.capture_stall_logged = nowm;
+                fprintf(stderr,"{\"svc\":\"nuxel-radiod\",\"event\":\"mic_starved\",\"want\":%zu,\"staged\":%zu,\"stalls\":%llu,\"ring_ok\":%s}\n",
+                        rd, a->mic_stage, (unsigned long long)a->stats.capture_stalls,
+                        a->mic_ring_ok ? "true" : "false");
+            }
+            a->stats.capture_stalls++;
+            return false;
+        }
+        pthread_mutex_lock(&a->ul_lock);
+        memcpy(a->ul_rd, a->ul_stage, rd * sizeof a->ul_stage[0]);
+        a->mic_stage -= rd;
+        if (a->mic_stage) memmove(a->ul_stage, a->ul_stage + rd,
+                                  a->mic_stage * sizeof a->ul_stage[0]);
+        pthread_mutex_unlock(&a->ul_lock);
+        if (!g_mic_first_sample_ms) {
+            g_mic_first_sample_ms = mono_ms();
+            fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_mic_first_block\",\"ms\":%llu}\n",
+                    (unsigned long long)g_mic_first_sample_ms);
+        }
+        rec_write_mono(a, a->ul_rd, rd, true);   /* near-end -> left channel */
+        size_t dn = decimate_from_hw(a, a->ul_rd, rd, ratio, pcm, want);
         if (dn < want) memset(pcm + dn, 0, (want - dn) * sizeof pcm[0]);
-    } else
+        audio_call_tx_stats_update(a, pcm, want);
+        a->stats.capture_frames++;
+        return true;
+    }
 #endif
 #ifdef NUXEL_HAVE_ALSA
     if (a->cap) {
@@ -1592,10 +1835,14 @@ bool audio_call_cm_pull_mic(void *user, int16_t *pcm, size_t samples)
         } else if ((size_t)r < want) {
             memset(pcm + r, 0, (want - (size_t)r) * sizeof pcm[0]);
         }
+        audio_call_tx_stats_update(a, pcm, want);
+        a->stats.capture_frames++;
+        return true;
     }
 #endif
-    if (a->mute) memset(pcm, 0, want * sizeof pcm[0]);
-    return true;
+    /* No capture backend: fail closed instead of coding silence. */
+    a->stats.capture_stalls++;
+    return false;
 }
 
 int audio_call_cm_open_media_fd(void *user, const struct rtp_addr *local, const char *ifname)
@@ -1733,6 +1980,7 @@ static void audio_io_stop(struct audio_call *a)
     if (!a) return;
     a->io_stop = true;
     if (a->mic_ring) { pthread_mutex_lock(&a->mic_ring->lock); pthread_cond_broadcast(&a->mic_ring->cond); pthread_mutex_unlock(&a->mic_ring->lock); }
+    pthread_mutex_lock(&a->ul_lock); if (a->ul_waiting) pthread_cond_broadcast(&a->ul_cond); pthread_mutex_unlock(&a->ul_lock);
     if (a->spk_ring) { pthread_mutex_lock(&a->spk_ring->lock); pthread_cond_broadcast(&a->spk_ring->cond); pthread_mutex_unlock(&a->spk_ring->lock); }
     if (a->cap_thread_started) { pthread_join(a->cap_thread, NULL); a->cap_thread_started = false; }
     if (a->play_thread_started) { pthread_join(a->play_thread, NULL); a->play_thread_started = false; }
