@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-08 — v0.9.45-beta: Operation Penguin Post — instant native SMS, compose, contacts and sync
+
+- **Restored New Message / compose / contact picker / manual number entry.** The
+  Messages conversation-list action row (`New` / `Sync Messages` / `Import SIM`)
+  was hidden by `gtk_widget_set_visible(head, FALSE)` in `build_list_page()`.
+  That one line removed the only entry point to compose, recipient selection
+  from Contacts, and manual telephone-number entry — making the whole feature
+  appear missing even though the code was present. The row is now visible.
+- **Native Sync Messages.** A single reconciliation entry point
+  (`sync_messages_native`) re-reads the authoritative Radio1 SMS store
+  (`GetSmsStatus` → `ListSms` → `GetSms`) and performs the additive SIM-mirror
+  merge. It is the same pipeline behind the Sync Messages button, the new
+  pull-to-refresh gesture, and launch/resume auto-sync, with overlap coalesced
+  by a `syncing` guard and a truthful last-sync timestamp (`sync_detail`).
+- **Native pull-to-refresh.** A GTK4 drag gesture on the conversation list
+  triggers the shared reconciliation only when a downward pull *begins while
+  already at the top* and exceeds 96 px, so ordinary scrolling never fires it
+  and the scroll position never jumps.
+- **Backend unchanged and already qualified.** `nuxel-radiod` still owns the
+  Shannon S5000AP modem, receives/decodes/deduplicates/persists incoming SMS
+  over the IMS transport (including alphanumeric senders and shortcodes), emits
+  the `SmsReceived` event and owns the background desktop notification. 39
+  messages (including DigiD 2FA and shortcode `1233`) remained intact through
+  this release's deployment.
+- Docs: `docs/sms/sms-penguin-post.md`.
+
 ## 2026-12-07 — ROCK-SOLID connectivity: hotspot no longer resets the radio
 
 - **Root cause (live):** the hotspot helper's health probe queried hostapd's
