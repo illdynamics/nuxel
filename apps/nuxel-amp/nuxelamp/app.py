@@ -145,7 +145,7 @@ class Amp(Gtk.Application):
         title.set_hexpand(True); title.set_xalign(0); h.append(title)
         p.append(h); return p,h
     def build(self):
-        self.win=Gtk.ApplicationWindow(application=self,title="Nuxel Amp"); self.win.set_default_size(550,820)
+        self.win=Gtk.ApplicationWindow(application=self,title="Nuxel Amp"); self.win.set_default_size(360,760)
         # Nuxel already provides navigation; no GTK/compositor title bar.
         self.win.set_decorated(not LINUX)  # Desktop chrome; Nuxel remains immersive.
         self.win.set_size_request(320,400); self.win.add_css_class("amp")
@@ -165,17 +165,31 @@ class Amp(Gtk.Application):
         self.spectrum.set_tooltip_text("Tap to cycle visualizer modes")
         self.song=text(self.title,"song"); self.song.set_ellipsize(Pango.EllipsizeMode.END); self.song.set_xalign(0); display.append(self.song)
         self.info=text("LOCAL AUDIO  •  READY","muted"); self.info.set_xalign(0); display.append(self.info)
-        self.seekbar=scale(0,1,.1,0); self.seekbar.set_tooltip_text("Seek"); self.seekbar.connect("change-value",self.user_seek); p.append(self.seekbar)
-        volume=box(); volume.append(text("VOL","muted")); self.vol=scale(0,250,5,self.media_volume.requested()); self._vol_label=text("%d%%"%self.media_volume.requested(),"muted"); self._apply_volume_range(); self.vol.connect("value-changed",self.change_volume); volume.append(self.vol); volume.append(self._vol_label)
-        volume.append(text("BAL","muted")); self.balance=scale(-1,1,.05,float(self.cfg.get("balance",0))); self.balance.connect("value-changed",lambda s:self.engine and self.engine.balance(s.get_value())); volume.append(self.balance); p.append(volume)
+        self.seekbar=scale(0,1,.1,0); self.seekbar.set_tooltip_text("Seek"); self.seekbar.set_size_request(1,-1); self.seekbar.connect("change-value",self.user_seek); p.append(self.seekbar)
+        # Volume + balance share a row.  On a 360 dp viewport the fixed
+        # "VOL"/"80%"/"BAL" labels plus two expanding sliders previously drove
+        # the sliders' minimum width negative; give each slider an explicit
+        # 1 px floor and a fixed-wide % readout so GTK never underflows.
+        volume=box(); volume.append(text("VOL","muted"))
+        self.vol=scale(0,250,5,self.media_volume.requested()); self.vol.set_hexpand(True); self.vol.set_size_request(1,-1)
+        self._vol_label=text("%d%%"%self.media_volume.requested(),"muted"); self._vol_label.set_xalign(1); self._vol_label.set_width_chars(3)
+        self._apply_volume_range(); self.vol.connect("value-changed",self.change_volume); volume.append(self.vol); volume.append(self._vol_label)
+        volume.append(text("BAL","muted"))
+        self.balance=scale(-1,1,.05,float(self.cfg.get("balance",0))); self.balance.set_hexpand(True); self.balance.set_size_request(1,-1); self.balance.connect("value-changed",lambda s:self.engine and self.engine.balance(s.get_value())); volume.append(self.balance); p.append(volume)
         controls=Gtk.Grid(column_homogeneous=True,column_spacing=3,row_spacing=3)
         for i,(s,f,t) in enumerate([("⏮",self.previous,"Previous"),("▶",self.play,"Play"),("Ⅱ",self.pause,"Pause"),("■",self.stop,"Stop"),("⏭",self.next,"Next"),("⏏",lambda:self.chooser("files"),"Open files")]):
-            b=button(s,f,t); b.add_css_class("transport"); controls.attach(b,i,0,1,1)
-        p.append(controls); opts=box(); self.shuffle=Gtk.ToggleButton(label="SHUFFLE"); self.shuffle.set_active(self.q.shuffle); self.shuffle.connect("toggled",self.change_shuffle); opts.append(self.shuffle)
+            b=button(s,f,t); b.add_css_class("transport"); b.set_hexpand(True); controls.attach(b,i,0,1,1)
+        p.append(controls)
+        # Mobile-first options: a two-row flow grid so text buttons never
+        # overflow a 360 dp viewport (previous single horizontal row clipped
+        # SHUFFLE/REPEAT/EQ/MENU/VIS off-screen at narrow widths).
+        opts=Gtk.FlowBox(); opts.set_max_children_per_line(3); opts.set_selection_mode(Gtk.SelectionMode.NONE); opts.set_halign(Gtk.Align.FILL); opts.set_valign(Gtk.Align.START); opts.set_row_spacing(3); opts.set_column_spacing(3)
+        self.shuffle=Gtk.ToggleButton(label="SHUFFLE"); self.shuffle.set_active(self.q.shuffle); self.shuffle.connect("toggled",self.change_shuffle); opts.append(self.shuffle)
         self.rep=button("REPEAT",self.cycle_repeat); opts.append(self.rep); self.set_repeat(self.q.repeat)
         opts.append(button("EQ",self.toggle_eq,"Toggle equalizer"))
-        opts.append(button("MENU",self.options,"Options")); p.append(opts)
+        opts.append(button("MENU",self.options,"Options"))
         opts.append(button("VIS",self.toggle_visual,"Large visualizer (Ctrl+V)"))
+        p.append(opts)
         self.tabs=box(); self.tabs.append(button("PLAYLIST",lambda:self.switch_pane("playlist"))); self.tabs.append(button("EQUALIZER",lambda:self.switch_pane("eq"))); self.tabs.append(button("LIBRARY",self.library)); root.append(self.tabs)
         launch=button("Visualizer",self.toggle_studio,"Fullscreen audio-reactive visualizer (F11)");root.append(launch)
         lower=Gtk.ScrolledWindow(vexpand=True); lower.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
@@ -439,7 +453,18 @@ class Amp(Gtk.Application):
                 elif p.is_file():tracks.append(uri(u))
             except (OSError,ValueError) as e:self.notice(str(e))
         if not tracks:self.notice("No readable local files selected");return
-        start=len(self.q.items);self.lib.add(tracks);self.q.items.extend(tracks[:max(0,QUEUE_LIMIT-start)]);self.refresh();self.save();self.changed()
+        self.lib.add(tracks)
+        # Re-opening the already queued track (like the Music folder does over
+        # and over) must PLAY it, not append a duplicate that is never started.
+        target=None
+        for u in tracks:
+            if u in self.q.items:
+                target=self.q.items.index(u); break
+        if target is not None:
+            if play:self.load(target)
+            else:self.q.choose(target);self.refresh();self.save();self.changed()
+            return
+        start=len(self.q.items);self.q.items.extend(tracks[:max(0,QUEUE_LIMIT-start)]);self.refresh();self.save();self.changed()
         if len(tracks)>QUEUE_LIMIT-start:self.notice("Queue limit reached; additional tracks saved in Library")
         if play and start<len(self.q.items):self.load(start)
     def load(self,i):
@@ -454,9 +479,25 @@ class Amp(Gtk.Application):
         if not self.engine:return
         if self.interruption.active:self.notice("Playback unavailable during call");return
         if self.loaded:
-            if not self.wants_play:self.wants_play=True;self.engine.play();self.update_background()
-        elif self.status=="Stopped":
-            i=self.selected();self.load(i if i is not None else max(0,self.q.index))
+            # Resume whenever the stream is not actually progressing.  The old
+            # guard only acted on wants_play, so a track that finished
+            # prerolling or stopped (status Stopped/Failed) left the Play button
+            # visually "working" with no audio - the dead play button.
+            self.wants_play=True
+            self.engine.play()
+            if getattr(self.engine, "pipeline", None) is None:
+                # Nothing live (e.g. after stop()); rebuild from the selection.
+                i=self.selected()
+                self.load(i if i is not None else max(0,self.q.index))
+            self.update_background();self.visibility()
+        else:
+            i=self.selected()
+            if i is None:
+                i = self.q.index if self.q.index >= 0 else (0 if self.q.items else None)
+            if i is not None and self.q.items:
+                self.load(i)
+            elif not self.q.items:
+                self.notice("Nothing queued - open a file first")
     def pause(self):
         self.interruption.manual();self.wants_play=False;self.lock_visual.clear()
         if self.engine and self.loaded:self.engine.pause()

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the Fedora RPM natively on a Fedora host (works on the S10+).
-#   packaging/rpm/build-rpm.sh <nuxel-bookplayer-1.0.0.tar.gz> [user@host]
+#   packaging/rpm/build-rpm.sh <nuxel-bookplayer-1.0.1.tar.gz> [user@host]
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="${1:?usage: build-rpm.sh <tarball> [user@host]}"
@@ -20,6 +20,6 @@ TOP=/var/tmp/bookplayer-rpmbuild
   rpmbuild -ba --define '_topdir $TOP' --define 'dist .fc43' SPECS/nuxel-bookplayer.spec > build.log 2>&1 || { tail -50 build.log; exit 1; }
   ls -la RPMS/noarch SRPMS 2>/dev/null"
 mkdir -p "$HERE/../../dist/rpm"
-"${SCP[@]}" "$HOST:$TOP/RPMS/noarch/nuxel-bookplayer-1.0.0-1.fc43.noarch.rpm" "$HERE/../../dist/rpm/" 2>/dev/null || \
+"${SCP[@]}" "$HOST:$TOP/RPMS/noarch/nuxel-bookplayer-1.0.1-1.fc43.noarch.rpm" "$HERE/../../dist/rpm/" 2>/dev/null || \
   "${SCP[@]}" "$HOST:$TOP/RPMS/noarch/"*.rpm "$HERE/../../dist/rpm/"
 echo "RPM written to dist/rpm/"

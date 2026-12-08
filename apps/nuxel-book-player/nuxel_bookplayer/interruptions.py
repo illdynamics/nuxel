@@ -1,26 +1,74 @@
 """External interruptions: telephone calls, suspend and device changes.
 
-Nuxel's call watcher does not publish a media-interruption contract, so we
-observe system signals ourselves without touching system configuration:
+We observe Nuxel's own signals without touching system configuration:
 
-* ``org.freedesktop.login1`` PrepareForSleep on the *system* bus for suspend,
-* telephony call state via the Nuxel bridge if present, falling back to
-  ``org.freedesktop.ModemManager1`` call objects and to pactl source-sink
-  events (call audio switches the profile away from the media route).
-* headphone-jack removal via pactl subscribe.
+* telephony call state from Nuxel's telephony owner ``nl.nuxel.Radio1``
+  (``GetCalls`` + ``CallStateChanged``) on the Nuxel system bus.  This is the
+  real service Nuxel uses; ModemManager/oFono are not assumed to exist.
+* ``org.freedesktop.login1`` ``PrepareForSleep`` on the *system* bus for
+  suspend/resume.
+* audio sink/card changes (e.g. headphone removal) via ``pactl subscribe``.
 
 Everything degrades gracefully: if a signal source is absent, nothing happens
 and the manual controls remain available.
 """
-import re
 import subprocess
 import threading
 
 NS = 1_000_000_000
 
 
+RADIO1_SERVICE = "nl.nuxel.Radio1"
+RADIO1_PATH = "/nl/nuxel/Radio1"
+RADIO1_IFACE = "nl.nuxel.Radio1"
+# Nuxel's own telephony owner publishes GetCalls()/CallStateChanged through the
+# Radio1 bridge.  These states mean "audio must be yielded to the call".
+ACTIVE_CALL_STATES = frozenset(("incoming", "ringing", "active", "dialing",
+                                "alerting", "held"))
+INACTIVE_CALL_STATES = frozenset(("idle", "ended", "failed", "disconnected"))
+
+
+def parse_call_states(value):
+    """Normalise GetCalls()/CallStateChanged payloads into a state list.
+
+    The signal carries ``a(ussb)`` on Nuxel (id, state, number, conference)
+    while older/foreign implementations may send ``a(uss)`` or ``a(us)``.
+    Returns a list of lowercase state strings.
+    """
+    states = []
+    if value is None:
+        return states
+    if isinstance(value, str):
+        return [value.casefold()]
+    if isinstance(value, (list, tuple)):
+        items = value
+    else:
+        try:
+            items = value.unpack()
+        except Exception:
+            return states
+    if isinstance(items, str):
+        return [items.casefold()]
+    for item in items:
+        if isinstance(item, str):
+            states.append(item.casefold())
+            continue
+        if isinstance(item, (list, tuple)) and len(item) >= 2:
+            states.append(str(item[1]).casefold())
+    return states
+
+
 class CallWatcher:
-    """Polls for active telephony calls at a low rate (no constant hammering)."""
+    """Event-driven telephony observer for Nuxel's real telephony service.
+
+    Subscribes to ``nl.nuxel.Radio1`` ``CallStateChanged`` on the system bus and
+    reads the current state with ``GetCalls`` at start-up.  Selection of the
+    system bus follows ``NUXEL_SYSTEM_BUS`` / the same default the rest of Nuxel
+    uses (``unix:path=/run/nuxel-wayland/bus``), falling back to the standard
+    system bus.  If Radio1 is unavailable nothing is reported: we never guess
+    from ModemManager/oFono presence, which would pause playback on phones
+    without those daemons.
+    """
 
     def __init__(self, on_call_start, on_call_end, interval_s=3.0):
         self.on_call_start = on_call_start
@@ -29,7 +77,10 @@ class CallWatcher:
         self._stop = threading.Event()
         self._thread = None
         self._active = False
-        self._glib = None
+        self._loop = None
+        self._bus = None
+        self._sub = None
+        self._retry_timer = None
 
     def start(self):
         if self._thread is not None:
@@ -38,18 +89,76 @@ class CallWatcher:
                                         daemon=True)
         self._thread.start()
 
-    def _run(self):
-        while not self._stop.wait(self.interval_s):
+    # -- bus ---------------------------------------------------------------
+    @staticmethod
+    def _system_bus():
+        import os
+        from gi.repository import Gio
+        address = os.environ.get("NUXEL_SYSTEM_BUS")
+        candidates = [address] if address else []
+        candidates += ["unix:path=/run/nuxel-wayland/bus", None]
+        for addr in candidates:
             try:
-                active = self._detect()
+                if addr:
+                    return Gio.DBusConnection.new_for_address_sync(
+                        addr, Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT |
+                        Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+                        None, None)
+                return Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
             except Exception:
-                active = False
-            if active and not self._active:
-                self._active = True
-                self._deliver(self.on_call_start)
-            elif not active and self._active:
-                self._active = False
-                self._deliver(self.on_call_end)
+                continue
+        return None
+
+    def _run(self):
+        from gi.repository import GLib
+        self._loop = GLib.MainLoop()
+        try:
+            self._bus = self._system_bus()
+            if self._bus is None:
+                return
+            self._sub = self._bus.signal_subscribe(
+                RADIO1_SERVICE, RADIO1_IFACE, "CallStateChanged", RADIO1_PATH,
+                None, 0, self._on_signal)
+            self._refresh_initial()
+            self._loop.run()
+        except Exception:
+            return
+
+    def _refresh_initial(self):
+        try:
+            result = self._bus.call_sync(
+                RADIO1_SERVICE, RADIO1_PATH, RADIO1_IFACE, "GetCalls",
+                None, None, 0, 4000, None)
+            self._apply(parse_call_states(result.unpack()[0]))
+        except Exception:
+            # Service not up yet; the signal subscription will cover it.
+            pass
+
+    def _on_signal(self, _conn, sender, path, iface, signal, params):
+        if signal != "CallStateChanged":
+            return
+        try:
+            states = parse_call_states(params.unpack()[0])
+        except Exception:
+            return
+
+        def deliver():
+            self._apply(states)
+            return False
+        try:
+            from gi.repository import GLib
+            GLib.idle_add(deliver)
+        except Exception:
+            pass
+
+    def _apply(self, states):
+        active = any(s in ACTIVE_CALL_STATES for s in states)
+        if active and not self._active:
+            self._active = True
+            self._deliver(self.on_call_start)
+        elif not active and self._active:
+            self._active = False
+            self._deliver(self.on_call_end)
 
     def _deliver(self, fn):
         if fn is None:
@@ -61,42 +170,21 @@ class CallWatcher:
             from gi.repository import GLib
             GLib.idle_add(run)
         except Exception:
-            def plain():
-                fn()
-            t = threading.Thread(target=plain, daemon=True)
+            t = threading.Thread(target=fn, daemon=True)
             t.start()
-
-    def _detect(self):
-        try:
-            out = subprocess.run(["busctl", "list", "--no-legend"],
-                                 capture_output=True, text=True, timeout=4).stdout
-        except (OSError, subprocess.SubprocessError):
-            out = ""
-        for name in ("org.freedesktop.ModemManager1", "org.ofono", "org.nuxel.Telephony"):
-            if name in out:
-                try:
-                    res = subprocess.run(
-                        ["busctl", "--system", "call", name, "/org/freedesktop/ModemManager1",
-                         "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"],
-                        capture_output=True, text=True, timeout=4)
-                    if "Call1" in res.stdout and 'state s "active"' in res.stdout:
-                        return True
-                    if "Call1" in res.stdout and "ringing" in res.stdout.lower():
-                        return True
-                except (OSError, subprocess.SubprocessError):
-                    continue
-        try:
-            res = subprocess.run(
-                ["pactl", "list", "short", "clients"], capture_output=True,
-                text=True, timeout=4).stdout
-            if re.search(r"(?i)(dialer|telephony|call|modem)", res):
-                return False
-        except (OSError, subprocess.SubprocessError):
-            pass
-        return False
 
     def stop(self):
         self._stop.set()
+        try:
+            if self._bus and self._sub is not None:
+                self._bus.signal_unsubscribe(self._sub)
+        except Exception:
+            pass
+        try:
+            if self._loop:
+                self._loop.quit()
+        except Exception:
+            pass
 
 
 class LogindSleepWatcher:
@@ -119,8 +207,10 @@ class LogindSleepWatcher:
             gi.require_version("Gio", "2.0")
             from gi.repository import Gio, GLib
             self._loop = GLib.MainLoop()
-            bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+            bus = CallWatcher._system_bus()
             self._bus = bus
+            if bus is None:
+                return
 
             def on_signal(_conn, sender, path, iface, signal, params):
                 if signal != "PrepareForSleep":

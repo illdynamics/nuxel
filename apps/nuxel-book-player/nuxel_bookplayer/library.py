@@ -23,22 +23,37 @@ class LibraryService:
         self._probe = probe or metadata.probe_file
         self._scan_lock = threading.Lock()
         self._cancel = threading.Event()
+        self._cancel_armed = False
         self.last_report = {}
 
     # ------------------------------------------------------------------ scan
     def cancel(self):
         self._cancel.set()
+        self._cancel_armed = True
 
     def scan(self, progress=None, roots=None):
-        """Perform a full scan of enabled roots. Returns a report dict."""
+        """Perform a scan of enabled roots. Returns a report dict.
+
+        A cancelled or partially failed scan never marks books missing: we only
+        reconcile "missing" for folders that the scan actually had a complete
+        chance to observe.
+        """
         if not self._scan_lock.acquire(blocking=False):
             return {"status": "busy"}
-        self._cancel.clear()
+        # A cancellation request that arrives before the scan has started must
+        # take effect: clear the flag only when no prior-cancel marker exists.
+        if getattr(self, "_cancel_armed", False):
+            self._cancel.set()
+            self._cancel_armed = False
+        else:
+            self._cancel.clear()
         started = time.time()
         report = {"status": "ok", "added": 0, "updated": 0, "removed": 0,
                   "missing": 0, "probed": 0, "errors": [], "issues": [],
-                  "roots": [], "started_ns": now_ns()}
+                  "roots": [], "started_ns": now_ns(), "uncovered_roots": []}
         total = 0
+        seen_folders = set()
+        complete_roots = []
         try:
             if roots is None:
                 root_rows = self.repo.roots()
@@ -50,7 +65,6 @@ class LibraryService:
             else:
                 opts_by_root = {r: ScanOptions() for r in roots}
             exclusions = [e["pattern"] for e in self.repo.exclusions()]
-            seen_folders = set()
             for root in roots:
                 if self._cancel.is_set():
                     report["status"] = "cancelled"
@@ -69,6 +83,8 @@ class LibraryService:
                                         for i in result.issues)
                 report["errors"].extend({"path": e, "error": "inaccessible"}
                                         for e in result.errors)
+                if not self._cancel.is_set() and not result.errors:
+                    complete_roots.append(os.path.realpath(root))
                 for book in result.books:
                     if self._cancel.is_set():
                         break
@@ -77,11 +93,22 @@ class LibraryService:
                         continue
                     seen_folders.add(folder)
                     total += 1
-                    self._index_book(book, report)
+                    try:
+                        self._index_book(book, report)
+                    except Exception as exc:  # one bad book must not abort the scan
+                        report["errors"].append({"path": folder, "error": str(exc)})
                     if progress:
                         progress(total, book.name)
-            # mark books that are no longer present under any enabled root
-            self._mark_missing(seen_folders, report)
+            if self._cancel.is_set():
+                report["status"] = "cancelled"
+            # Missing reconciliation is only safe once every enabled root was
+            # scanned to completion.  A cancelled scan or an unreadable root
+            # must never flip existing books to "missing".
+            if report["status"] == "ok" and len(complete_roots) == len(roots):
+                self._mark_missing(seen_folders, report)
+            else:
+                report["uncovered_roots"] = [r for r in roots
+                                             if os.path.realpath(r) not in complete_roots]
             report["roots"] = roots
             self._release_probed = report["probed"]
         finally:
@@ -110,18 +137,21 @@ class LibraryService:
             report["updated"] += 1
             if existing.missing:
                 self.repo.update_book_fields(book_id, missing=0)
-        self._index_files(book_id, scan_book, report)
+        probed_meta = self._index_files(book_id, scan_book, report)
         self._build_chapters(book_id, scan_book)
-        self._resolve_artwork(book_id, scan_book, report)
+        self._resolve_artwork(book_id, scan_book, report, probed_meta)
         self.repo.recompute_total(book_id)
 
     def _index_files(self, book_id, scan_book, report):
         existing = {f.rel_path: f for f in self.repo.files(book_id)}
         durations = {}
         entries = []
-        # Probe files that changed or are new
+        # Probe new files, files we never probed successfully, and files whose
+        # size or modification time changed since the last index (a replaced or
+        # re-encoded chapter must not keep its stale duration/title).
         changed = [f for f in scan_book.files
                    if f.rel_path not in existing
+                   or self._file_changed(existing[f.rel_path], f)
                    or existing[f.rel_path].duration_ns <= 0]
         probed_meta = {}
         for sf in changed:
@@ -178,7 +208,27 @@ class LibraryService:
             self._apply_meta(book_id, metas[0], metas)
         self.repo.replace_files(book_id, entries, durations)
         self._store_embedded_chapters(book_id, entries, probed_meta)
-        return durations
+        return probed_meta
+
+    @staticmethod
+    def _file_changed(old, sf):
+        """True when the on-disk file differs from what we indexed."""
+        if old is None:
+            return True
+        if getattr(old, "probe_state", None) in ("error", "pending"):
+            return True
+        old_size = getattr(old, "file_size", None)
+        old_mtime = getattr(old, "mtime_ns", None)
+        if old_size is None and old_mtime is None:
+            # Repository row did not expose these columns; fall back to a stat.
+            try:
+                st = os.stat(sf.abs_path)
+            except OSError:
+                return False
+            return int(st.st_size) != int(sf.size) or int(st.st_mtime_ns) != int(sf.mtime_ns)
+        same_size = (old_size is not None and int(old_size) == int(sf.size))
+        same_mtime = (old_mtime is not None and int(old_mtime) == int(sf.mtime_ns))
+        return not (same_size and same_mtime)
 
     def _apply_meta(self, book_id, first_meta, all_meta=None):
         """Prefer album-level tags from the first file; ignore per-file titles."""
@@ -217,19 +267,28 @@ class LibraryService:
             if m and m.chapters:
                 from .timeline import embedded_to_book
                 chapters.extend(embedded_to_book(durations, i, m.chapters))
-        if chapters:
-            for i, ch in enumerate(chapters):
-                ch["ordinal"] = i
-            self.repo.replace_chapters(book_id, chapters, source="embedded")
+        if not chapters:
+            # A partial rescan (unchanged files were not re-probed) yields no
+            # TOC here.  Keep the previously stored embedded chapter table
+            # rather than silently replacing it with the one-chapter-per-file
+            # fallback in _build_chapters.
+            return
+        for i, ch in enumerate(chapters):
+            ch["ordinal"] = i
+        self.repo.replace_chapters(book_id, chapters, source="embedded")
 
     def _build_chapters(self, book_id, scan_book):
         files = self.repo.files(book_id)
         durations = [f.duration_ns for f in files]
         existing = self.repo.chapters(book_id)
-        if any(c.source == "embedded" for c in existing):
-            return
-        if any(c.source == "cue" for c in existing):
-            return
+        if existing:
+            # Never downgrade richer chapter sources with the file fallback.
+            if any(c.source in ("embedded", "cue") for c in existing):
+                return
+            if any(c.manual for c in existing) and \
+                    all(c.source == "manual" for c in existing) and \
+                    len(existing) > 1:
+                return
         titles = [f.title or f.rel_path for f in files]
         chapters = build_file_chapters(durations, titles)
         for i, ch in enumerate(chapters):
@@ -237,9 +296,12 @@ class LibraryService:
             ch["manual"] = 0
         self.repo.replace_chapters(book_id, chapters, source="file")
 
-    def _resolve_artwork(self, book_id, scan_book, report):
+    def _resolve_artwork(self, book_id, scan_book, report, probed_meta=None):
         book = self.repo.book(book_id)
-        if book.cover_file and os.path.isfile(book.cover_file):
+        # A previously resolved cover (extracted embedded artwork or a local
+        # image) stays valid across rescans; do not re-open the first audio
+        # files on every scan just to re-extract it.
+        if book.cover_file:
             return
         local = metadata.local_artwork(scan_book.folder)
         try:
@@ -248,12 +310,18 @@ class LibraryService:
                 self.repo.update_book_fields(book_id, cover_file=path)
                 self.repo.record_artwork(book_id, "cover", path, source="local", sha256=digest)
                 return
-            # embedded artwork from the first file that has some
+            # Embedded artwork from the first file that has some.  When the
+            # file was just probed in this scan, reuse that single lookup
+            # instead of opening it a second time.
             for sf in scan_book.files[:4]:
-                try:
-                    meta = self._probe(sf.abs_path, want_artwork=True)
-                except TypeError:
-                    meta = self._probe(sf.abs_path)
+                meta = (probed_meta or {}).get(sf.rel_path)
+                # Tags were read without artwork during indexing; fetch the
+                # artwork exactly once here when no cover is resolved yet.
+                if meta is None or not getattr(meta, "artwork", None):
+                    try:
+                        meta = self._probe(sf.abs_path, want_artwork=True)
+                    except TypeError:
+                        meta = self._probe(sf.abs_path)
                 if getattr(meta, "artwork", None):
                     ext = ".jpg" if meta.artwork_mime == "image/jpeg" else ".png"
                     path, digest = self.artwork.store_bytes(

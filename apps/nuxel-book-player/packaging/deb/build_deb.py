@@ -16,7 +16,7 @@ import tempfile
 import time
 
 CONTROL = """Package: nuxel-bookplayer
-Version: 1.0.0
+Version: 1.0.1
 Section: sound
 Priority: optional
 Architecture: all

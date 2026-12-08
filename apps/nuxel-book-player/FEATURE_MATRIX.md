@@ -92,3 +92,41 @@ USB SSH (10.100.10.1:2022). Date: 2026-12-07.
 - The compositor's screencopy path delivered no frames during testing
   (`zwlr_screencopy` failures, 0×0 `ext_image_copy_capture` sessions), so UI
   verification was structural/live rather than screenshot-based.
+
+## Live audio finalization (1.0.1, 2026-12-07, S10+)
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| Real library import | PARTIAL | archive truncated; target book extracted complete (6 chapters) |
+| First open of unindexed book | PASS | regression test + device open |
+| Opening indexed book / spaces / apostrophes | PASS | regression tests |
+| Multiple books and roots registered together | PASS | regression tests |
+| Cancelled/inaccessible scan never marks missing | PASS | regression tests |
+| Changed file re-probed; unchanged not re-probed | PASS | regression tests |
+| Embedded chapters survive partial rescan | PASS | regression test |
+| CLI finite-number validation | PASS | regression tests + live forward |
+| Playback commands never target previous book | PASS | regression tests |
+| Overlapping call/suspend/output interruptions | PASS (simulated) | controller tests; real call NOT TESTED |
+| Telephony via `nl.nuxel.Radio1` | PASS (contract) / NOT TESTED (live call) | `GetCalls` shape verified on device |
+| Decoding real MP3 chapters | PASS | 7 chapters probed (~9.8 h) |
+| Stream on `S10+ speaker (RDMA1)` sink | PASS (software route) | PipeWire link app→sink active, sink unmuted 80 % |
+| Audible through the physical speaker | NOT TESTED | requires owner listening |
+| MPRIS controls / metadata | PASS | play/pause/seek/rate verified |
+| Checkpoint across chapter and restart | PASS | file 2 @ 792.5 s restored |
+| UI frozen after chapter change | FIXED / PASS | deadlock root-caused (GDB) and re-tested |
+| Home drawer entry + original icon | PASS | registry entry, icon asset served (HTTP 200) |
+| 3.5 mm / USB-C / Bluetooth routes | NOT TESTED | accessories not connected |
+| Suspend / reboot-dependent persistence | NOT TESTED | forbidden during the WebKitGTK build |
+| Nuxel Amp coexistence | PARTIAL | separate IDs/MPRIS, session-user launch fix; full Amp pass not run |
+| Endurance 30 min | NOT TESTED | deferred to protect the WebKitGTK build |
+
+### Follow-up (same day, after real-library testing)
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| App stays responsive during playback | PASS | GApplication replies and MPRIS queries answered while streaming |
+| Pause holds position / resume advances | PASS | position unchanged after 3 s paused |
+| Seek +/- within chapter | PASS | +60 s seek verified |
+| Native PipeWire sink (no Pulse dependency) | PASS | stream linked to speaker sink, `pipewiresink` |
+| Single player instance from Home | PASS | second supervisor launch exits |
+| Note | — | instrumented test runs inside the live app proved unsafe; the in-app diagnostic now runs detached |

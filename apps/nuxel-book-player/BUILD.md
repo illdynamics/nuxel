@@ -36,7 +36,7 @@ fails if it is missing rather than substituting artwork.
 ## Packages
 
 ```sh
-make dist                   # dist/nuxel-bookplayer-1.0.0.tar.gz + SHA256
+make dist                   # dist/nuxel-bookplayer-1.0.1.tar.gz + SHA256
 make rpm                    # Fedora RPM (built on a Fedora host)
 make deb                    # Debian package (dpkg-deb or pure-Python builder)
 make flatpak                # Flatpak (needs flatpak-builder + GNOME SDK)

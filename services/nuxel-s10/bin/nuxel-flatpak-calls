@@ -1,0 +1,22 @@
+#!/bin/sh
+# GNOME Calls (Calls) from Flathub (org.gnome.Calls, GNOME Platform runtime).
+# Launched only when the kernel permits an unprivileged user namespace; the
+# sandbox talks to the session's PipeWire/Pulse socket through the
+# nuxel-flatpak-pulse-relay service and registers org.gnome.Calls on the
+# session bus for call state.  Single-instance guard mirrors Signal so a fast
+# double-tap focuses the existing window instead of a silent second process.
+set -u
+APP=org.gnome.Calls
+if ! command -v flatpak >/dev/null 2>&1; then
+    echo "Calls: flatpak is not installed" >&2
+    exit 2
+fi
+if ! unshare -Ur true >/dev/null 2>&1; then
+    echo "Calls' Flatpak sandbox cannot start: this kernel denies unprivileged user namespaces. No setuid fallback or sandbox bypass is used." >&2
+    exit 2
+fi
+if flatpak ps --columns=application 2>/dev/null | grep -qx "$APP"; then
+    echo "Calls: already running"
+    exit 0
+fi
+exec flatpak run "$APP" "$@"

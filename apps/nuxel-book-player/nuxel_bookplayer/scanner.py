@@ -159,7 +159,10 @@ def _walk(root: Path, options: ScanOptions, result: ScanResult,
                 is_dir = entry.is_dir(follow_symlinks=options.follow_symlinks)
                 is_file = entry.is_file(follow_symlinks=options.follow_symlinks)
                 is_link = entry.is_symlink()
-            except OSError:
+            except OSError as exc:
+                # An entry we cannot even stat is a real accessibility problem;
+                # record it instead of silently dropping a subtree.
+                result.errors.append(f"{entry.path}: {exc.strerror or exc}")
                 continue
             if is_dir:
                 if is_link and not options.follow_symlinks:
@@ -176,7 +179,8 @@ def _walk(root: Path, options: ScanOptions, result: ScanResult,
                     continue
                 try:
                     fst = entry.stat(follow_symlinks=options.follow_symlinks)
-                except OSError:
+                except OSError as exc:
+                    result.errors.append(f"{entry.path}: {exc.strerror or exc}")
                     continue
                 files.append(ScanFile(
                     abs_path=entry.path, rel_path=name, size=fst.st_size,

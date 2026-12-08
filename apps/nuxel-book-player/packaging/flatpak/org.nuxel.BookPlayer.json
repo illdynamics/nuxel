@@ -28,7 +28,7 @@
         "mkdir -p /app/share/icons/hicolor/512x512/apps && cp nuxel-bookplayer-applogo.png /app/share/icons/hicolor/512x512/apps/org.nuxel.BookPlayer.png"
       ],
       "sources": [
-        {"type": "archive", "path": "nuxel-bookplayer-1.0.0.tar.gz"}
+        {"type": "archive", "path": "nuxel-bookplayer-1.0.1.tar.gz"}
       ]
     }
   ]

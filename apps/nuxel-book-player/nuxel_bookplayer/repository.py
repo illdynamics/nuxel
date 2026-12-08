@@ -64,6 +64,8 @@ def _row_file(row):
         format=row["format"], sample_rate=row["sample_rate"],
         channels=row["channels"], bitrate=row["bitrate"],
         probe_state=row["probe_state"],
+        file_size=row["file_size"] if "file_size" in row.keys() else None,
+        mtime_ns=row["mtime_ns"] if "mtime_ns" in row.keys() else None,
     )
 
 

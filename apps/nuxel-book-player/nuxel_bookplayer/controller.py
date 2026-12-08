@@ -31,6 +31,7 @@ class ControllerCallbacks:
     on_book_changed: object = None       # (book, files, chapters)
     on_state: object = None              # (state, detail)
     on_progress: object = None           # (book_ns, total_ns, file_index, in_file_ns)
+    on_seeked: object = None             # (book_ns,) after a user seek
     on_event: object = None              # (kind, detail)
     on_error: object = None              # (message, actionable)
 
@@ -154,6 +155,15 @@ class PlaybackController:
             return
         if self.interrupted:
             self.interrupted = False
+        if self.engine.state == eng_mod.INTERRUPTED:
+            # The engine refuses play() while interrupted; releasing the
+            # interruption is the controller's decision, so lift it first.
+            try:
+                self.engine.resume_interrupted()
+            except Exception:
+                pass
+            if self.engine.state == eng_mod.INTERRUPTED:
+                self.engine.set_state(eng_mod.PAUSED)
         if self.engine.state == eng_mod.IDLE:
             self._load_index(self.file_index, self.position_in_file, autoplay=True)
             return
@@ -174,7 +184,19 @@ class PlaybackController:
                               self.files[self.file_index].rel_path,
                               self.position_in_file, self.book_ns, "resume")
 
+    INTERRUPT_REASONS = ("interrupt", "suspend", "output_change", "call")
+
     def pause(self, reason="pause"):
+        # A manual pause while an external interruption is active must also
+        # cancel the automatic resume when the interruption ends.
+        manual = reason not in self.INTERRUPT_REASONS
+        if manual and self.interrupted:
+            self.interrupted = False
+            self.__dict__.setdefault("_interruptions", set()).clear()
+        if self.engine.state == eng_mod.INTERRUPTED and manual:
+            # The engine refuses play() after an interruption; a manual pause
+            # must still leave a restarted pipeline behind.
+            self._load_index(self.file_index, self.position_in_file, autoplay=False)
         self.engine.pause()
         if self.book:
             self.save_checkpoint(reason)
@@ -183,7 +205,8 @@ class PlaybackController:
             self.repo.add_history(self.book.id, "pause", self.file_index,
                                   self.files[self.file_index].rel_path,
                                   self.position_in_file, self.book_ns, reason)
-        self._was_playing = False
+        if manual:
+            self._was_playing = False
 
     def toggle(self):
         if self.engine.state in (eng_mod.PLAYING, eng_mod.BUFFERING, eng_mod.SEEKING):
@@ -202,15 +225,25 @@ class PlaybackController:
         if not self.files:
             return
         from . import timeline as tl
-        idx, within = tl.resolve(self.durations, book_ns)
+        idx, within = tl.resolve(self.durations, int(book_ns))
         self._seek_confirmed(idx, within, record)
+        self._note_seek()
 
     def seek_relative(self, delta_ns, record=True):
         if not self.files:
             return
         idx, within = timeline.relative_seek(self.durations, self.file_index,
-                                             self.position_in_file, delta_ns)
+                                             self.position_in_file, int(delta_ns))
         self._seek_confirmed(idx, within, record, kind="seek")
+        self._note_seek()
+
+    def _note_seek(self):
+        cb = getattr(self.callbacks, "on_seeked", None)
+        if cb:
+            try:
+                cb(self.book_ns)
+            except Exception:
+                pass
 
     def _seek_relative_confirmed(self, delta_ns):
         self.seek_relative(delta_ns, record=False)
@@ -373,8 +406,27 @@ class PlaybackController:
             self.save_checkpoint("periodic")
 
     # ------------------------------------------------------------- callbacks
+    _MAX_TRUSTED_STEP_NS = 3 * NS
+
+    def _plausible_step(self, pos, dur):
+        """Reject position jumps a normal clock cannot produce.
+
+        The PipeWire sink build on the S10+ reports a transient clock that can
+        jump backwards or by minutes.  A single position update must stay
+        within a few seconds of the last one; larger jumps are ignored (a real
+        user seek goes through seek_book/seek_relative, which set the position
+        explicitly).
+        """
+        pos = int(pos)
+        step = pos - int(self.position_in_file)
+        if abs(step) > self._MAX_TRUSTED_STEP_NS:
+            return False
+        return True
+
     def _engine_position(self, pos, dur):
         if self.book is None or self.engine.state == eng_mod.SEEKING:
+            return
+        if not self._plausible_step(pos, dur):
             return
         self.position_in_file = int(pos)
         if self._pending_resume_ns:
@@ -529,23 +581,47 @@ class PlaybackController:
 
     # ------------------------------------------------------- interruptions
     def interrupt(self, reason="interruption"):
-        if self.engine.state in (eng_mod.PLAYING, eng_mod.BUFFERING):
-            self.interrupted = True
+        """Pause for an external event and remember which events are active.
+
+        Call, suspend and audio-output changes can overlap (a call during sleep
+        or a headset removal during a call).  Playback is only resumed by
+        :meth:`resume_after_interruption` once *every* active interruption has
+        ended, and only if the user had not paused in the meantime.
+        """
+        active = self.__dict__.setdefault("_interruptions", set())
+        if self.engine.state in (eng_mod.PLAYING, eng_mod.BUFFERING, eng_mod.SEEKING):
             self._was_playing = True
+        elif self.engine.state in (eng_mod.INTERRUPTED,) and active:
+            # Already paused by another event: keep the intent to resume.
+            pass
+        else:
+            return
+        first = not active
+        active.add(reason)
+        self.interrupted = True
+        if first:
             self.engine.interrupted_pause()
             self.save_checkpoint("interrupt")
             self.rewind.mark_paused(reason)
-            self.repo.set_paused_at(self.book.id, util.now_ns())
-            self._emit_event("interrupted", reason)
+            if self.book:
+                self.repo.set_paused_at(self.book.id, util.now_ns())
+        self._emit_event("interrupted", reason)
 
-    def resume_after_interruption(self):
+    def resume_after_interruption(self, reason=None):
+        active = self.__dict__.setdefault("_interruptions", set())
+        if reason is not None:
+            active.discard(reason)
+        elif not reason:
+            active.clear()
+        if active:
+            # Another interruption is still active; keep playback paused.
+            return
         if not self.interrupted:
             return
+        self.interrupted = False
         if not self.settings.get("playback", "resume_after_interruption"):
-            self.interrupted = False
             return
         if self._was_playing:
-            self.interrupted = False
             self.play()
 
     def handle_suspend(self):
@@ -558,7 +634,7 @@ class PlaybackController:
             if secs and self.book:
                 self._seek_relative_confirmed(-secs * NS)
             self.rewind.paused_at = None
-        self.resume_after_interruption()
+        self.resume_after_interruption("suspend")
 
     # -------------------------------------------------------------- sessions
     def _start_session(self):
