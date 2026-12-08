@@ -189,3 +189,47 @@ The four voicemail round-trip calls (2 Nuxel Phone + 2 GNOME Calls) and the
 carrier playback of the owner's distinctive messages. These require the owner
 to physically speak and listen; no unattended calls were made.
 
+
+---
+
+## 2026-12-08 (run 2) — MICROPHONE UPLINK ROOT CAUSE + FIX
+
+### Owner symptom (post-reboot)
+"Immediate robotic digital glitch, then silence for the remainder of the
+message. No intelligible spoken microphone audio."
+
+### Root cause (two independent defects, both measured live)
+
+1. **Channel-count mismatch.** `alsa_input.hw_0_13` (S10+ WDMA1 mic) is a STRICT
+   `s16le 2ch 48000Hz` PipeWire source (`audio.channels=2`, `audio.position=FL,FR`).
+   The call capture stream requested `1 channel`; PipeWire accepted it but
+   delivered **ZERO bytes** (verified: `parecord --channels=1` produced 0 bytes,
+   `--channels=2` produced real audio RMS≈440 on both channels).
+
+2. **PipeWire source under-delivery.** Even with a 2-channel stream, the static
+   `api.alsa.pcm.source` adapter for `hw:0,13` delivered only **377 bytes/s**
+   against the required 192000 bytes/s (measured over 12 s).  The WDMA1 ALSA
+   capture DMA never ran at real time through the PipeWire adapter.
+
+### Fix
+- Microphone capture moved to **direct ALSA** (`snd_pcm` on `hw:0,13`, 2ch/48 kHz,
+  nonblock).  `capture_thread` does `snd_pcm_readi()` → software (L+R)/2 downmix
+  → 20 ms mono staging → the unchanged `pull_mic()` uplink.
+- Speaker playback remains on PipeWire (`alsa_output.hw_0_1`, always-processing sink).
+- Removed the `hw:0,13` node from the PipeWire graph (`51-nuxel-s10-mic.conf`
+  now `context.objects = []`), freeing the PCM for radiod's exclusive ALSA open.
+
+### Verification (live)
+- `hw:0,13` free (not owned by PipeWire); direct `arecord` captures 360 KB in 3 s
+  (real-time 2ch/48 kHz).
+- IMS re-registered (`native-sip-200-ok`), LTE `registered`, SIM `Present=true`.
+- GNOME Calls (fresh backend-first launch) discovers `/nuxel0` → "Native IMS
+  (radiod)" origin cleanly (no duplicate-add spam).
+
+### Deployed (aarch64, checksum-verified)
+- `nuxel-radiod` 596f39d2a5ffb276d6176e29fd34929e (this run)
+- IMS/LTE/modem state verified via D-Bus `GetProperties`.
+
+### Still PENDING (owner-supervised live only)
+The four voicemail round-trip calls (2 Nuxel Phone + 2 GNOME Calls) and carrier
+playback.  Owner must physically speak and listen; no unattended calls made.
