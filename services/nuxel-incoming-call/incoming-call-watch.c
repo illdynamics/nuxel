@@ -204,6 +204,44 @@ static void media_changed(GDBusConnection *c, const char *s, const char *p,
 }
 
 /* ---- radio signals ---- */
+
+/* An existing connected/dialing/progressing call already owns the call audio
+ * plane (the built-in earpiece/speaker).  Ringing a NEW offer over that live
+ * call would play the 425 Hz ring tone SIMULTANEOUSLY with the far-end speech
+ * (the "ghost ringback over voicemail" the owner heard when calling their own
+ * number: the outbound call reached the voicemail greeting while the carrier
+ * also delivered a second incoming INVITE).  In that case the offer is treated
+ * as silent call-waiting: the lockscreen/Home surface still shows it, but no
+ * audible ring overlaps the active conversation. */
+static gboolean
+live_call_owns_audio(void)
+{
+    GError *error = NULL;
+    GVariant *reply = g_dbus_connection_call_sync(W.bus, UPSTREAM_BUS,
+        OBJ_PATH, IFACE, "GetCalls", NULL, G_VARIANT_TYPE("(a(ussb))"),
+        G_DBUS_CALL_FLAGS_NO_AUTO_START, 2000, NULL, &error);
+    if (!reply) { g_clear_error(&error); return FALSE; }
+    GVariantIter *iter = NULL;
+    guint id; const char *state, *who; gboolean incoming;
+    gboolean owns = FALSE;
+    g_variant_get(reply, "(a(ussb))", &iter);
+    while (g_variant_iter_loop(iter, "(u&s&sb)", &id, &state, &who, &incoming)) {
+        (void)id; (void)who;
+        /* These are the states that have an open RTP/media plane.  An offered
+         * "incoming"/"waiting" leg (incoming=TRUE) does NOT own it yet; only a
+         * non-offered (outbound/answered) leg suppresses the audible ring. */
+        if (!incoming &&
+            (!strcmp(state, "active") || !strcmp(state, "held") ||
+             !strcmp(state, "dialing") || !strcmp(state, "proceeding") ||
+             !strcmp(state, "ringing") || !strcmp(state, "connecting"))) {
+            owns = TRUE;
+        }
+    }
+    g_variant_iter_free(iter);
+    g_variant_unref(reply);
+    return owns;
+}
+
 static void on_signal(GDBusConnection *conn, const char *sender,
                       const char *path, const char *iface, const char *name,
                       GVariant *params, gpointer user)
@@ -216,7 +254,13 @@ static void on_signal(GDBusConnection *conn, const char *sender,
         fprintf(stderr, "{\"svc\":\"incoming-call-watch\",\"event\":\"incoming\",\"id\":%u}\n", id);
         W.call_active = TRUE;
         pause_amp();
-        ring_start();
+        /* Suppress the audible ring when a live call already owns the audio
+         * plane (ghost-ringback-over-voicemail bug).  The notification and the
+         * Home/lockscreen offer surface still appear for call-waiting. */
+        if (!live_call_owns_audio())
+            ring_start();
+        else
+            fprintf(stderr, "{\"svc\":\"incoming-call-watch\",\"event\":\"ring_suppressed_live_call\"}\n");
         notify_post();
         return;
     }
@@ -229,7 +273,7 @@ static void on_signal(GDBusConnection *conn, const char *sender,
         if (!reply) { g_clear_error(&error); pause_amp(); return; }
         GVariantIter *iter = NULL;
         guint id; const char *state, *who; gboolean incoming;
-        gboolean active = FALSE, ringing = FALSE;
+        gboolean active = FALSE, ringing = FALSE, live_audio = FALSE;
         g_variant_get(reply, "(a(ussb))", &iter);
         while (g_variant_iter_loop(iter, "(u&s&sb)", &id, &state, &who, &incoming)) {
             (void)id; (void)who;
@@ -237,11 +281,19 @@ static void on_signal(GDBusConnection *conn, const char *sender,
                 active = TRUE;
             if (incoming && (!strcmp(state, "incoming") || !strcmp(state, "ringing")))
                 ringing = TRUE;
+            /* A separate, NON-OFFER leg already owns the audio plane; never
+             * ring over it.  The incoming offer itself (incoming=TRUE) does not
+             * yet own audio, so a genuine lone ring still sounds. */
+            if (!incoming &&
+                (!strcmp(state, "active") || !strcmp(state, "held") ||
+                 !strcmp(state, "dialing") || !strcmp(state, "proceeding") ||
+                 !strcmp(state, "connecting") || !strcmp(state, "ringing")))
+                live_audio = TRUE;
         }
         g_variant_iter_free(iter); g_variant_unref(reply);
         W.call_active = active;
         if (active) pause_amp();
-        if (ringing) ring_start(); else ring_stop();
+        if (ringing && !live_audio) ring_start(); else ring_stop();
     }
 }
 

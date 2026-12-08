@@ -5083,6 +5083,26 @@ static void volte_call_log(void *user, const struct cm_call_info *info, bool mis
      * (nuxel-phone-data); radiod never writes application state. */
 }
 
+/* Extract the SIP user-part from an identity that may carry a "sip:" scheme
+ * and/or a "@domain" suffix (the IMPI is "sip:user@domain" or "user@domain").
+ * The IMS dialogs build Contact/Via as "sip:<user>@<ip>:<port>", so passing
+ * the full private identity there produced "sip:user@domain@ip:port" (malformed
+ * Contact).  Returns the bounded user-part in `out` (empty string when the
+ * identity has no user-part).  Never mutates the source identity. */
+static void identity_user_part(const char *identity, char *out, size_t cap)
+{
+    if (!out || cap == 0) return;
+    out[0] = 0;
+    if (!identity) return;
+    const char *p = identity;
+    if (strncmp(p, "sip:", 4) == 0) p += 4;
+    const char *at = strchr(p, '@');
+    size_t n = at ? (size_t)(at - p) : strlen(p);
+    if (n == 0 || n >= cap) return;
+    memcpy(out, p, n);
+    out[n] = 0;
+}
+
 static bool volte_boot(void)
 {
     if (g.volte) return g.volte_ready;
@@ -5121,8 +5141,16 @@ static bool volte_boot(void)
     ops.log.record = volte_call_log;
     struct cm_cfg cfg;
     memset(&cfg, 0, sizeof cfg);
+    char contact_user_buf[96];   /* IMS_DLG_TAG_MAX */
+    contact_user_buf[0] = 0;
     cfg.dialog.impu = g.sip_tr.cfg.impu;
-    cfg.dialog.contact_user = g.sip_tr.cfg.impi;
+    /* Contact user-part is the user portion of the IMPI only (never the full
+     * "user@domain" private identity): the dialog builds Contact/Via as
+     * "sip:<user>@<ip>:<port>".  Extract it boundedly; keep the full IMPI for
+     * authentication untouched. */
+    identity_user_part(g.sip_tr.cfg.impi,
+                       contact_user_buf, sizeof contact_user_buf);
+    cfg.dialog.contact_user = contact_user_buf;
     cfg.dialog.local_ip = g.sip_tr.cfg.local_ip;
     cfg.dialog.local_port = g.sip_tr.cfg.port;
     cfg.dialog.home_domain = g.sip_tr.cfg.impu ? strchr(g.sip_tr.cfg.impu, '@') : NULL;

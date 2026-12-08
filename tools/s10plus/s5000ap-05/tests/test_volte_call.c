@@ -111,6 +111,8 @@ static int h_media_fd(void *u, const struct rtp_addr *local, const char *ifname)
 }
 
 static unsigned h_setup_seq;
+/* Optional full-IMPI override for the Contact user-part regression test. */
+static const char *contact_user_override;
 
 static int h_stale_fd = -1;
 static struct sockaddr_in h_stale_addr;
@@ -171,7 +173,7 @@ static void h_setup(struct harness *h, bool amr_wb)
     snprintf(user, sizeof user, "20408000000%04u", ++h_setup_seq);
     snprintf(impu, sizeof impu, "sip:%s@ims.mnc008.mcc204.3gppnetwork.org", user);
     cfg.dialog.impu = impu;
-    cfg.dialog.contact_user = user;
+    cfg.dialog.contact_user = contact_user_override ? contact_user_override : user;
     cfg.dialog.local_ip = "127.0.0.1";
     cfg.dialog.local_port = h->sip_port;
     cfg.dialog.home_domain = "ims.mnc008.mcc204.3gppnetwork.org";
@@ -1134,6 +1136,45 @@ static void test_voice_capable_gate(void)
     h_teardown(h); free(h);
 }
 
+
+/* Regression: the dialog Contact MUST carry only the user-part of the IMPI,
+ * never "sip:user@domain@ip:port".  This mirrors the historical defect where
+ * the full private identity (IMPI, including its @domain) was passed as the
+ * Contact user-part.  The dialog engine must strip it regardless of caller. */
+static void test_contact_user_part(void)
+{
+    struct harness *hp = calloc(1, sizeof *hp); CHECK(hp != NULL); if (!hp) return;
+    struct harness *h = hp;
+    /* Force the full-IMPI form as the Contact user-part (the historical bug). */
+    contact_user_override = "204080000009999@ims.mnc008.mcc204.3gppnetwork.org";
+    h_setup(h, false);
+    contact_user_override = NULL;
+    test_reset();
+    CHECK(cm_dial(h->cm, "+31612345678", h->now));
+    struct peer_msg inv = {{0}, 0};
+    bool got = false;
+    for (unsigned i = 0; i < 50 && !got; i++) {
+        h_step(h);
+        if (h_next_sip(h, &inv) && !strncmp((char *)inv.data, "INVITE ", 7)) got = true;
+    }
+    CHECK(got);
+    if (got) {
+        const char *cl = strstr((char *)inv.data, "\r\nContact:");
+        CHECK(cl != NULL);
+        if (cl) {
+            /* The Contact must contain the bare user followed by @ip, and must
+             * NOT contain a second '@domain' between user and IP. */
+            const char *user_at = strstr((char *)inv.data, "204080000009999@");
+            CHECK(user_at != NULL);
+            /* A malformed Contact would be "sip:204080000009999@ims...@127.0.0.1". */
+            bool malformed = strstr((char *)inv.data,
+                                    "204080000009999@ims.mnc008.mcc204.3gppnetwork.org") != NULL;
+            CHECK(!malformed);
+        }
+    }
+    h_teardown(h); free(h);
+}
+
 int main(int argc, char **argv)
 {
     struct { const char *name; void (*run)(void); } tests[] = {
@@ -1149,6 +1190,7 @@ int main(int argc, char **argv)
         { "emergency", test_emergency_refused_locally },
         { "duplicate", test_duplicate_invite_no_duplicate_call },
         { "gate",      test_voice_capable_gate },
+        { "contact",   test_contact_user_part },
         { "pai",       test_incoming_pai_preferred },
         { "route",     test_audio_route_confirmed },
     };

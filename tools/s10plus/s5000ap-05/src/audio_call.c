@@ -23,6 +23,7 @@
 #include <math.h>
 #include <poll.h>
 #include <stdatomic.h>
+#include <pthread.h>
 
 #ifdef NUXEL_HAVE_ALSA
 #include <alsa/asoundlib.h>
@@ -30,7 +31,6 @@
 #ifdef NUXEL_HAVE_PULSE
 #include <pulse/pulseaudio.h>
 #include <pulse/mainloop.h>
-#include <pthread.h>
 #include <sched.h>
 #endif
 
@@ -95,6 +95,15 @@ struct audio_call {
     bool recording;
     pthread_mutex_t rec_lock;
     char rec_path[512];
+    /* Asynchronous media open.  Opening the Pulse/PipeWire streams blocks up to
+     * ~4 s (two bounded poll loops), which used to stall the radio daemon's
+     * single-threaded event loop on EVERY Dial -- the green Dial button then
+     * took seconds to show feedback.  The open now runs on a detached helper
+     * thread; open_lock serialises it against call close/teardown and a second
+     * concurrent open. */
+    pthread_mutex_t open_lock;
+    bool open_pending;
+    pthread_t open_thread;
 };
 
 /* ---------------- call audio ownership marker ----------------
@@ -541,9 +550,11 @@ struct audio_call *audio_call_open(const struct audio_call_cfg *cfg)
     a->media_fd = -1;
     a->rtcp_fd = -1;
     pthread_mutex_init(&a->rec_lock, NULL);
+    pthread_mutex_init(&a->open_lock, NULL);
     a->rec_fp = NULL;
     a->recording = false;
     a->rec_path[0] = 0;
+    a->open_pending = false;
     /* We keep TWO backends: the async Pulse/PipeWire path is primary on this
      * device (PipeWire owns hw:0,1); the ALSA path is only used when Pulse is
      * not compiled in.  Streams are opened lazily, per call, in
@@ -705,6 +716,8 @@ const char *audio_call_cm_record_path(void *user)
 void audio_call_close(struct audio_call *a)
 {
     if (!a) return;
+    /* Serialise with any in-flight async media open before tearing down. */
+    pthread_mutex_lock(&a->open_lock);
 #ifdef NUXEL_HAVE_PULSE
     audio_io_stop(a);
     fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_call_closed\"}\n");
@@ -718,7 +731,9 @@ void audio_call_close(struct audio_call *a)
     route_restore_multimedia();
     if (a->rtcp_fd > 2 && a->rtcp_fd != a->media_fd) close(a->rtcp_fd);
     if (a->media_fd > 2) close(a->media_fd);
+    pthread_mutex_unlock(&a->open_lock);
     pthread_mutex_destroy(&a->rec_lock);
+    pthread_mutex_destroy(&a->open_lock);
     memset(a, 0, sizeof *a);
     a->media_fd = -1;
     a->rtcp_fd = -1;
@@ -1659,13 +1674,59 @@ static void audio_io_stop(struct audio_call *a)
 static void audio_io_stop(struct audio_call *a) { (void)a; }
 #endif
 
+/* Detached helper: open the Pulse/PipeWire streams off the daemon's event
+ * loop so a Dial never blocks on the bounded Pulse poll (~4 s worst case). */
+static void *audio_open_worker(void *user)
+{
+    struct audio_call *a = user;
+    if (!a) return NULL;
+    /* audio_call_media_open() is not internally synchronised with teardown, so
+     * hold open_lock for its entire run.  audio_call_cm_close() takes the same
+     * lock before freeing the streams, so an in-flight open cannot race the
+     * next call's teardown. */
+    pthread_mutex_lock(&a->open_lock);
+    int rc = audio_call_media_open(a);
+    (void)rc;
+    a->open_pending = false;
+    pthread_mutex_unlock(&a->open_lock);
+    return NULL;
+}
+
 bool audio_call_cm_open(void *user)
 {
     struct audio_call *a = user;
     if (!a) return false;
-    /* (Re)open the call media streams now (call start), not at daemon boot. */
-    int rc = audio_call_media_open(a);
-    return rc == 0 && a->available;
+    /* (Re)open the call media streams now (call start), not at daemon boot.
+     * The open is ASYNCHRONOUS: the Pulse/PipeWire connect can take a couple
+     * of seconds, and doing it synchronously on Dial stalled the radio loop
+     * (the sluggish green Dial button).  Return immediately; the capture/
+     * playback threads come up in the background, well before the carrier
+     * usually answers.  If media arrives early it is simply not pulled/pushed
+     * until the streams are ready. */
+    pthread_mutex_lock(&a->open_lock);
+    if (a->pcap && a->pplay && a->pcap_ready && a->pplay_ready &&
+        (a->mic_ring && a->spk_ring)) {
+        /* Already open (idempotent). */
+        pthread_mutex_unlock(&a->open_lock);
+        return true;
+    }
+    if (a->open_pending) {
+        /* A previous open is still in flight; do not stack threads. */
+        pthread_mutex_unlock(&a->open_lock);
+        return true;
+    }
+    a->open_pending = true;
+    pthread_t t;
+    int rc = pthread_create(&t, NULL, audio_open_worker, a);
+    if (rc != 0) {
+        a->open_pending = false;
+        pthread_mutex_unlock(&a->open_lock);
+        return false;
+    }
+    a->open_thread = t;
+    pthread_detach(t);
+    pthread_mutex_unlock(&a->open_lock);
+    return true;
 }
 void audio_call_cm_close(void *user)
 {
@@ -1675,6 +1736,10 @@ void audio_call_cm_close(void *user)
      * must exist first). */
     struct audio_call *a = user;
     if (!a) return;
+    /* Wait out any in-flight async media open before tearing the streams down:
+     * audio_open_worker holds open_lock for the whole open, so this cannot
+     * race pulse_open_streams() freeing/repopulating the stream objects. */
+    pthread_mutex_lock(&a->open_lock);
     /* End-of-call teardown: stop the I/O threads and release the Pulse/PipeWire
      * streams immediately so they are never inherited by the next call. */
 #ifdef NUXEL_HAVE_PULSE
@@ -1684,6 +1749,7 @@ void audio_call_cm_close(void *user)
      * be detected (stray nuxel-call streams would double-play and crackle). */
     fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_call_closed\"}\n");
 #endif
+    pthread_mutex_unlock(&a->open_lock);
     if (a->rtcp_fd > 2 && a->rtcp_fd != a->media_fd) close(a->rtcp_fd);
     a->rtcp_fd = -1;
     call_audio_state_clear();
