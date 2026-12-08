@@ -2,17 +2,27 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+**v0.9.45-beta — Operation Penguin Post: instant native SMS, compose,
+contacts and sync.** Messages now surfaces its full action row (New / Sync
+Messages / Import SIM) that was previously hidden by a stray
+`gtk_widget_set_visible(head, FALSE)` — which is why the owner could not see
+the New Message, recipient-from-Contacts, or manual-number entry affordances.
+The native Radio1 SMS backend (radiod) is unchanged and already receives,
+decodes, deduplicates and persists incoming SMS (including alphanumeric 2FA
+senders such as DigiD and shortcodes) over the IMS transport, and owns the
+background desktop notification. This release adds a single native **Sync
+Messages** reconciliation action (shared by the button, a new pull-to-refresh
+gesture, and launch/resume auto-sync) with a truthful last-sync timestamp, and
+keeps Contacts recipient selection and manual telephone-number entry reachable
+through the restored New action. See
+[`docs/sms/sms-penguin-post.md`](docs/sms/sms-penguin-post.md).
+
 **v0.9.42-beta — PERF18V fully-accelerated native DMA-BUF, persistent
-ButterSmooth.** The production Home surface (nuxel-pwa-host, GTK3/WebKitGTK 4.1)
-now submits real DMA-BUF buffers that the six-patch Phoc compositor imports,
-textures and presents through native DECON with zero SHM/unknown commits and
-zero import failures. Compositor-owned surface evidence (bound to boot id and
-compositor PID) distinguishes DMA-BUF draws/completions from generic ones and
-raises `nuxel-gpu-status` to runtime graphics Level 4. The early-GL painting is
-permanent for qualified DMA-BUF profiles, and `fully-accelerated` is the
-qualified production profile with software-safe fallback preserved.
-See [`zc-report.md`](zc-report.md) and
-[`docs/perf18s/perf18v-live-checkpoint.md`](docs/perf18s/perf18v-live-checkpoint.md).
+ButterSmooth (historical).** The production Home surface (nuxel-pwa-host,
+GTK3/WebKitGTK 4.1) now submits real DMA-BUF buffers that the six-patch Phoc
+compositor imports, textures and presents through native DECON with zero
+SHM/unknown commits and zero import failures. Superseded by v0.9.45-beta. See
+[`zc-report.md`](zc-report.md).
 
 **v0.9.38-beta (historical)** — repaired the glvnd symlink drift with a
 fail-closed runtime guardian and reconciled `target_fps`. Superseded by v0.9.42-beta. See

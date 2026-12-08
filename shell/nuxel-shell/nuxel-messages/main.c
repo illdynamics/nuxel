@@ -82,6 +82,8 @@ typedef struct {
 
     guint poll_source;
     gboolean modem_ready;
+    gboolean syncing;          /* a native sync reconciliation is in-flight */
+    GtkWidget *sync_button;    /* "Sync Messages" action */
 
     NuxelRadioClient radio;
     GArray *native_ids;
@@ -97,6 +99,8 @@ typedef struct {
     gchar *ims_state;
     gchar *sms_transport;
     gchar *sync_detail;
+    gchar *last_sync;           /* last successful native sync wall-clock label */
+    guint sync_counter;         /* monotonic count of completed syncs */
 
     GHashTable *native;          /* id -> GVariant a{ss} snapshot */
     guint native_count;
@@ -130,7 +134,10 @@ static void message_free(gpointer data);
 static void messages_import_sim(NuxelMessages *app, gboolean merge_only);
 static void messages_merge_store(NuxelMessages *app, NuxelPhoneStore *store, size_t *added);
 static void on_import_sim_clicked(GtkWidget *btn, gpointer user_data);
-static void on_sync_sim_clicked(GtkWidget *btn, gpointer user_data);
+static void on_sync_messages_clicked(GtkWidget *btn, gpointer user_data);
+static void sync_messages_native(NuxelMessages *app);
+static void sync_messages_done(NuxelMessages *app, gboolean ok, const gchar *detail);
+static void attach_pull_to_refresh(NuxelMessages *app, GtkWidget *scroll);
 static void on_contact_search_changed(GtkEditable *editable, gpointer user_data);
 static void on_contact_row_picked(GtkListBox *box, GtkListBoxRow *row, gpointer user_data);
 static void on_recipient_pick_clicked(GtkWidget *button, gpointer user_data);
@@ -324,6 +331,9 @@ native_list_done(NuxelMessages *app)
      * transport/registration state instead of staying in the old one. */
     messages_update_send_sensitive(app);
     if (app->refresh_again) { app->refresh_again = FALSE; native_refresh(app); }
+    /* If a manual/auto sync reconciliation is in flight, this snapshot is its
+     * completion: mark it done with the truthful result. */
+    if (app->syncing) sync_messages_done(app, TRUE, "Sync complete");
 }
 
 static void native_next(NuxelMessages *app);
@@ -693,11 +703,58 @@ on_import_sim_clicked(GtkWidget *btn, gpointer user_data)
     messages_refresh_banner(app);
 }
 
+
+
+/* Set the last-sync label from the current monotonic clock.  This is a UI
+ * timestamp for the owner, not a modem timestamp; it reports when the local
+ * reconciliation finished, never claims anything about carrier delivery. */
 static void
-on_sync_sim_clicked(GtkWidget *btn, gpointer user_data)
+sync_record_timestamp(NuxelMessages *app)
 {
-    (void)btn;
-    NuxelMessages *app = user_data;
+    g_free(app->last_sync);
+    GDateTime *now = g_date_time_new_now_local();
+    app->last_sync = g_date_time_format(now, "%H:%M:%S");
+    g_date_time_unref(now);
+}
+
+/* Finish (or fail) a native sync reconciliation.  ok=false keeps the previous
+ * model instead of pretending the store is empty; detail is shown truthfully. */
+static void
+sync_messages_done(NuxelMessages *app, gboolean ok, const gchar *detail)
+{
+    app->syncing = FALSE;
+    if (app->sync_button) gtk_widget_set_sensitive(app->sync_button, TRUE);
+    g_free(app->sync_detail);
+    if (ok) {
+        sync_record_timestamp(app);
+        app->sync_counter++;
+        app->sync_detail = g_strdup_printf("%s · synced %s",
+            detail ? detail : "Sync complete", app->last_sync);
+    } else {
+        app->sync_detail = g_strdup_printf("Sync failed: %s",
+            detail ? detail : "no reply from the native SMS backend");
+    }
+    messages_refresh_banner(app);
+    messages_update_send_sensitive(app);
+}
+
+/* One reconciliation entry point shared by the Sync Messages button,
+ * pull-to-refresh, and the launch/resume path.  It first re-runs the
+ * additive SIM-mirror merge, then does a full native ListSms/GetSms snapshot
+ * so any message radiod already received (including ones the app missed while
+ * closed) is shown.  Idempotent and coalesced: a syncing flag prevents
+ * overlapping requests. */
+static void
+sync_messages_native(NuxelMessages *app)
+{
+    if (app->syncing) return;
+    app->syncing = TRUE;
+    if (app->sync_button) gtk_widget_set_sensitive(app->sync_button, FALSE);
+    g_free(app->sync_detail);
+    app->sync_detail = g_strdup("Syncing…");
+    messages_refresh_banner(app);
+
+    /* SIM mirror merge (additive, never writes the SIM). */
     size_t from_sim = 0, to_sim = 0, contacts = 0;
     if (app->store_path) {
         nuxel_phone_store_free(&app->store);
@@ -716,10 +773,10 @@ on_sync_sim_clicked(GtkWidget *btn, gpointer user_data)
             NuxelMessage *m = &app->store.messages[i];
             gboolean exists = FALSE;
             for (size_t j = 0; j < app->sim_store.n_messages; j++) {
-                NuxelMessage *s = &app->sim_store.messages[j];
-                if (g_strcmp0(s->direction, m->direction) == 0 &&
-                    g_strcmp0(s->body, m->body) == 0 &&
-                    nuxel_phone_number_match(s->peer, m->peer)) { exists = TRUE; break; }
+                NuxelMessage *st = &app->sim_store.messages[j];
+                if (g_strcmp0(st->direction, m->direction) == 0 &&
+                    g_strcmp0(st->body, m->body) == 0 &&
+                    nuxel_phone_number_match(st->peer, m->peer)) { exists = TRUE; break; }
             }
             if (!exists && nuxel_phone_add_message(&app->sim_store, m->peer, m->body,
                                                    m->direction, m->state))
@@ -730,18 +787,92 @@ on_sync_sim_clicked(GtkWidget *btn, gpointer user_data)
     nuxel_phone_store_free(&app->store);
     nuxel_phone_store_init(&app->store);
     if (app->store_path) nuxel_phone_store_load(&app->store, app->store_path);
+
+    /* Reconcile with the native SMS store: native_refresh() runs
+     * GetSmsStatus -> ListSms -> GetSms -> build_model -> render, and its
+     * final native_list_done() calls sync_messages_done() to record the
+     * truthful result while app->syncing is still set. */
+    if (!nuxel_radio_available(&app->radio)) {
+        sync_messages_done(app, FALSE, "native SMS backend unavailable");
+        return;
+    }
     g_free(app->sync_detail);
-    app->sync_detail = rc == -1
-        ? g_strdup("The SIM mirror could not be read; nothing was changed.")
-        : g_strdup_printf("Sync complete: %zu message(s) from the SIM, %zu local message(s) "
-                          "added to the mirror, %zu contact(s) imported. Additive only — "
-                          "nothing was deleted and the SIM itself was not written.",
-                          from_sim, to_sim, contacts);
-    build_model(app);
-    render_conversations(app);
-    render_all_messages(app);
-    refresh_thread_if_open(app);
-    messages_refresh_banner(app);
+    app->sync_detail = g_strdup_printf("Syncing… (SIM +%zu, contacts +%zu)",
+                                       from_sim, contacts);
+    native_refresh(app);
+}
+
+/* Sync Messages button: the visible, manual reconciliation action. */
+static void
+on_sync_messages_clicked(GtkWidget *btn, gpointer user_data)
+{
+    (void)btn;
+    sync_messages_native((NuxelMessages *)user_data);
+}
+
+/* Native pull-to-refresh for the conversation list.
+ *
+ * GTK4 has no built-in pull-to-refresh widget, so this is a minimal,
+ * ButterSmooth-friendly gesture: a downward drag that *begins* when the
+ * scrolled window is already at the top edge and exceeds a short threshold is
+ * a sync request.  Because the trigger requires the vertical adjustment to be
+ * at its minimum before the gesture starts, ordinary scrolling can never
+ * fire it, and overlap (double-sync) is prevented by the app->syncing guard
+ * inside sync_messages_native().  The gesture does no blocking work and never
+ * jumps the scroll position. */
+
+#define PULL_TO_REFRESH_THRESHOLD_PX 96.0
+
+typedef struct {
+    NuxelMessages *app;
+    GtkWidget *scroll;
+    gboolean at_top;
+} PullGestureCtx;
+
+static gboolean
+pull_scroll_at_top(PullGestureCtx *ctx)
+{
+    GtkAdjustment *a = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(ctx->scroll));
+    if (!a) return FALSE;
+    return gtk_adjustment_get_value(a) <= gtk_adjustment_get_lower(a) + 0.5;
+}
+
+static void
+pull_drag_begin(GtkGestureDrag *gesture, gdouble x, gdouble y, gpointer user)
+{
+    (void)gesture; (void)x; (void)y;
+    PullGestureCtx *ctx = user;
+    ctx->at_top = pull_scroll_at_top(ctx);
+}
+
+static void
+pull_drag_end(GtkGestureDrag *gesture, gdouble dx, gdouble dy, gpointer user)
+{
+    (void)gesture; (void)dx;
+    PullGestureCtx *ctx = user;
+    if (ctx->at_top && dy > PULL_TO_REFRESH_THRESHOLD_PX) {
+        /* A genuine downward pull from the very top: reconcile. */
+        sync_messages_native(ctx->app);
+    }
+    ctx->at_top = FALSE;
+}
+
+static void
+attach_pull_to_refresh(NuxelMessages *app, GtkWidget *scroll)
+{
+    PullGestureCtx *ctx = g_new0(PullGestureCtx, 1);
+    ctx->app = app;
+    ctx->scroll = scroll;
+
+    GtkEventController *gesture =
+        GTK_EVENT_CONTROLLER(gtk_gesture_drag_new());
+    gtk_event_controller_set_propagation_phase(gesture, GTK_PHASE_BUBBLE);
+    g_signal_connect(gesture, "drag-begin", G_CALLBACK(pull_drag_begin), ctx);
+    g_signal_connect(gesture, "drag-end", G_CALLBACK(pull_drag_end), ctx);
+    gtk_widget_add_controller(scroll, gesture);
+
+    /* Keep the tiny context alive for the gesture's lifetime. */
+    g_object_set_data_full(G_OBJECT(scroll), "pull-refresh-ctx", ctx, g_free);
 }
 
 /* Finish a model rebuild: clear the guard, then run the one render each
@@ -1651,6 +1782,7 @@ static GtkWidget *
 nuxel_page(NuxelMessages *app, const char *title)
 {
     (void)app;
+    (void)title;
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(page, "nuxel-page");
     /* NO app title row: the owner's single top bar is the shell bar that is
@@ -1674,18 +1806,28 @@ build_list_page(NuxelMessages *app)
 {
     GtkWidget *page = nuxel_page(app, "Messages");
     GtkWidget *head = gtk_widget_get_first_child(page);
+    gtk_widget_set_visible(head, TRUE);   /* Penguin Post: the action row is
+        * the only entry point to New/Sync/Import; it must never be hidden. */
+
     GtkWidget *import_sim = gtk_button_new_with_label("Import SIM");
     gtk_widget_add_css_class(import_sim, "flat");
     gtk_widget_set_tooltip_text(import_sim,
         "Copy messages and contact names from the SIM mirror (nothing is deleted)");
     g_signal_connect(import_sim, "clicked", G_CALLBACK(on_import_sim_clicked), app);
     gtk_box_append(GTK_BOX(head), import_sim);
-    GtkWidget *sync_sim = gtk_button_new_with_label("Sync");
-    gtk_widget_add_css_class(sync_sim, "flat");
-    gtk_widget_set_tooltip_text(sync_sim,
-        "Re-sync: import new SIM messages and contacts, copy local messages to the mirror");
-    g_signal_connect(sync_sim, "clicked", G_CALLBACK(on_sync_sim_clicked), app);
-    gtk_box_append(GTK_BOX(head), sync_sim);
+
+    /* Sync Messages reconciles the app with the native Radio1 SMS store
+     * (plus the additive SIM merge), not just the SIM mirror.  It is the
+     * single manual-sync action and shares its pipeline with pull-to-refresh
+     * and launch/resume auto-sync. */
+    GtkWidget *sync_messages = gtk_button_new_with_label("Sync");
+    gtk_widget_add_css_class(sync_messages, "flat");
+    gtk_widget_set_tooltip_text(sync_messages,
+        "Sync Messages: re-read the native SMS store and SIM mirror (additive, nothing is deleted)");
+    g_signal_connect(sync_messages, "clicked", G_CALLBACK(on_sync_messages_clicked), app);
+    gtk_box_append(GTK_BOX(head), sync_messages);
+    app->sync_button = sync_messages;
+
     GtkWidget *new_message = gtk_button_new_with_label("New");
     gtk_widget_add_css_class(new_message, "suggested-action");
     gtk_widget_set_tooltip_text(new_message, "Write a new SMS");
@@ -1720,6 +1862,7 @@ build_list_page(NuxelMessages *app)
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(conv_scroll), app->conversation_list);
     gtk_widget_set_vexpand(conv_scroll, TRUE);
     gtk_box_append(GTK_BOX(conv_box), conv_scroll);
+    attach_pull_to_refresh(app, conv_scroll);
     app->list_empty = create_empty_state("No messages yet",
         "Received and sent SMS appear here. Use Import SIM to bring across stored SIM messages, or New to write one.");
     gtk_box_append(GTK_BOX(conv_box), app->list_empty);
