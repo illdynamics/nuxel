@@ -187,6 +187,13 @@ static GVariant *
 radio_call(Bridge *b, const gchar *method, GVariant *params,
            const GVariantType *reply_type, GError **error)
 {
+    /* The upstream (root session bus / radiod) can drop at any time (a radiod
+     * restart).  g_dbus_connection_call_sync(NULL) segfaults; guard it and
+     * surface a clean error instead, so refresh_tick retries next tick. */
+    if (!b->upstream || g_dbus_connection_is_closed(b->upstream)) {
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_CLOSED, "upstream closed");
+        return NULL;
+    }
     return g_dbus_connection_call_sync(b->upstream, RADIO_BUS, RADIO_PATH,
         RADIO_IFACE, method, params, reply_type,
         G_DBUS_CALL_FLAGS_NO_AUTO_START, 15000, NULL, error);
@@ -581,6 +588,7 @@ on_radio_signal(GDBusConnection *conn, const gchar *sender, const gchar *path,
 {
     Bridge *b = user;
     (void)conn; (void)sender;
+    if (!b->upstream || g_dbus_connection_is_closed(b->upstream)) return;
     if (strcmp(iface, RADIO_IFACE) || strcmp(path, RADIO_PATH)) return;
 
     if (!strcmp(signal, "CallStateChanged")) {
