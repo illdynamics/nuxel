@@ -6352,7 +6352,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                              "vpn-status", "vpn-import", "vpn-up", "vpn-down",
                              "vpn-delete", "zerotier-status", "zerotier-join",
                              "zerotier-leave", "zerotier-enabled",
-                             "hotspot-status", "hotspot-start", "hotspot-stop",
+                             "hotspot-status", "hotspot-start", "hotspot-stop", "address-status",
                              "bluetooth-tether-status", "bluetooth-tether-start", "bluetooth-tether-stop",
                              "mobile-data", "mobile-data-status", "mobile-data-set"}
 
