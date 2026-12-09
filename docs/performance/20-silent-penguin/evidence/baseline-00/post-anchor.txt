@@ -1,0 +1,5 @@
+boot_id=2dc150f1-09e5-4903-814e-dd548799eb94
+wayland_active_mono_us=9101935
+wlfb_active_mono_us=11643071
+now_uptime_s=33.18
+anchor_journal=[   21.905988] WIN-CLIENT systemd[1]: Startup finished in 4.616s (kernel) + 17.289s (userspace) = 21.905s.

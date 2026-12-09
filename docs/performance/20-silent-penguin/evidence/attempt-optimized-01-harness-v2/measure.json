@@ -1,0 +1,28 @@
+{
+ "label": "OPTIMIZED-01",
+ "pre_boot_id": "07a8c4f0-e635-4d77-afcf-b3d392a7ae3c",
+ "request_epoch": 1796776146.0328362,
+ "request_utc": "2026-12-09T00:29:06Z",
+ "reachable": true,
+ "new_boot_id": "9ea96736-9c85-4be9-bb56-045a74e09490",
+ "req_to_ssh_port_open_s": 55.727,
+ "port_open_epoch": 1796776201.760207,
+ "kernel_boot_epoch_from_sshd": 1796776179.85,
+ "clock_anchor": {
+  "read_uptime_s": 27.08,
+  "read_epoch_s": 1796776264.7213807,
+  "kernel_boot_epoch_s": 1796776237.641
+ },
+ "clock_anchor_delta_vs_sshd_s": 57.791,
+ "kernel_s": 4.674,
+ "userspace_s": 17.118,
+ "systemd_boot_total_s": 21.792,
+ "compositor_ready_s": 9.173737,
+ "lockscreen_count": 2,
+ "launcher_commit_s": 16.359,
+ "lockscreen_locked_s": 17.359,
+ "launcher_diag_ready_s": 16.359,
+ "interactive_lockscreen_s": 17.359,
+ "kernel_plus_compositor_s": 13.848,
+ "primary_endpoint": "kernel boot -> visible locked launcher (commit + boot-locked + touch diag-ready)"
+}

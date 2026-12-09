@@ -168,7 +168,7 @@ static struct window *windows;
 static void *g_display, *g_registry, *g_manager, *g_seat;
 static int have_manager;
 /* PWNAGE-90000: lock enforcement is edge-triggered.  A level-triggered
-   re-enforce every second raised Home over the playing preload surface, which
+   re-enforce every second raised Home over a transient top surface, which
    made phoc consider that surface invisible and stop its frame callbacks. */
 static int g_state_dirty;
 
@@ -195,12 +195,6 @@ static void on_appid(void *d, void *h, const char *t) { (void)d; struct window *
 static void on_out_e(void *d, void *h, void *o) { (void)d;(void)h;(void)o; }
 static void on_out_l(void *d, void *h, void *o) { (void)d;(void)h;(void)o; }
 static int nuxel_is_home(const struct window *w);
-static int is_preload_window(const struct window *w) {
-    if (!w) return 0;
-    return !strcmp(w->app_id, "mpv") ||
-           strstr(w->title, "nuxel-preloading") != NULL ||
-           strstr(w->title, "preload") != NULL;
-}
 static void on_state(void *d, void *h, struct wl_array *a) {
     (void)d; struct window *w = find_win(h); if(!w) return;
     int was_max = w->maximized, was_fs = w->fullscreen, was_act = w->activated;
@@ -210,9 +204,8 @@ static void on_state(void *d, void *h, struct wl_array *a) {
        2=activated, 3=fullscreen.  An off-by-one here made windowed
        GTK/Flatpak apps invisible to the top bar and focus watcher. */
     for (size_t i=0;i<n;i++){ switch(p[i]){ case 0: w->maximized=1; break; case 1: w->minimized=1; break; case 2: w->activated=1; break; case 3: w->fullscreen=1; break; } }
-    /* Only a change that could cover the lockscreen needs re-enforcement.
-       The preload player is a trusted Nuxel overlay and is exempt. */
-    if (!is_preload_window(w) && !nuxel_is_home(w) &&
+    /* Only a change that could cover the lockscreen needs re-enforcement. */
+    if (!nuxel_is_home(w) &&
         ((w->maximized && !was_max) || (w->fullscreen && !was_fs) ||
          (w->activated && !was_act))) {
         g_state_dirty = 1;
@@ -357,31 +350,9 @@ static void write_foreground(int locked, const char *active) {
     rename(tmp, FOREGROUND_STATE);
 }
 
-/* True while the trusted preload cinema owns the glass.  /run is per-boot, so
-   a document left by an older boot cannot qualify. */
-static int preload_active(void) {
-    FILE *f = fopen("/run/nuxel/preload-cinema.overlay", "r");
-    if (!f) return 0;
-    char b[1024];
-    size_t n = fread(b, 1, sizeof b - 1, f);
-    fclose(f); b[n] = 0;
-    return strstr(b, "\"state\": \"covered\"") != NULL ||
-           strstr(b, "\"state\":\"covered\"") != NULL ||
-           strstr(b, "\"state\": \"starting\"") != NULL ||
-           strstr(b, "\"state\":\"starting\"") != NULL;
-}
-
 static void enforce_locked(int locked) {
     int hidden = 0, raised = 0;
     const char *active = "";
-    /* The preload video is a trusted, audio-free Nuxel surface above the real
-       lockscreen.  Re-raising Home over it stops its frame callbacks.  The
-       security state stays locked; only the compositor restack is skipped. */
-    if (preload_active()) {
-        write_receipt(locked, 0, 0, "", "preload-overlay-active");
-        write_foreground(locked, NULL);
-        return;
-    }
     for (struct window *w = windows; w; w = w->next) {
         if (nuxel_is_home(w)) continue;
         if (w->activated) active = w->app_id;
@@ -417,11 +388,11 @@ static int watch_lock(void *dpy) {
         time_t now = time(NULL);
         int nonhome_active = 0;
         for (struct window *w = windows; w; w = w->next)
-            if (!nuxel_is_home(w) && w->activated && !is_preload_window(w)) { nonhome_active = 1; break; }
+            if (!nuxel_is_home(w) && w->activated) { nonhome_active = 1; break; }
         /* Fail closed: unknown is treated exactly like locked.  Enforcement is
            edge-triggered (lock transition, a late non-Home activation, or a
            meaningful state change).  A level-triggered 1 s re-enforce raised
-           Home over the preload video and froze its frame callbacks. */
+           Home over a transient top surface and froze its frame callbacks. */
         if (locked != 0 && (locked != last_locked || nonhome_active || g_state_dirty)) {
             if (locked != last_locked || g_state_dirty || now - last_enforce >= 1) {
                 enforce_locked(1);

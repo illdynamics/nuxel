@@ -1,50 +1,53 @@
-# NUXEL PERF18V — status (final-boss v0.9.42-beta)
+# NUXEL PERF18W — status (Operation ButterSmooth Immortal, v0.9.42-beta)
 
-## DONE (this session)
-- Reconcile: local HEAD 414caa26 == origin/cs/perf18v-butter-smooth-final; device
-  reachable (root@10.11.12.99, boot 9ad7586b), device /nuxel tree was stale (03:51
-  == ab494b78) => synced changed source files.
-- Rebuilt Phoc INCREMENTALLY with the FINAL six-patch evidence header
-  (nuxel-surface-evidence.h with dmabuf_draws/dmabuf_completed). New phoc
-  8981b3e3 (BuildID 5437184f) deployed to /usr/sbin/phoc (== /usr/bin/phoc via
-  usr-merge). Rollback: rollback-20261207T033719Z-phoc6patch.
-- Live surface evidence (generation-bound to boot 9ad7586b + phoc PID): production
-  Home surface (nuxel-pwa-host) records 300+ DMA-BUF commits, ZERO SHM/unknown,
-  correlated imported DMA-BUF -> draw -> output presentation; dmabuf_draws and
-  dmabuf_completed now counted separately from generic draws/completions.
-- Fixed stale `nuxel-gpu-status` (deployed binary predated the a0ebfd96 regex fix):
-  now reports protocol=3 / 69 formats / linear_only=True and NEW surface-evidence
-  reader => runtime graphics Level 4 (was capped at 3).
-- Rebuilt production `nuxel-pwa-host` natively (414caa26 source, canonical flags);
-  new hash cf74bc36. Removed temporary session edit (NUXEL_GTK3_GL_PAINT=1 +
-  trace redirect). Host now launches with NUXEL_GRAPHICS_PROFILE_ACTIVE=
-  fully-accelerated and permanent early GL (no temporary env needed).
-- Promoted graphics profile: default=fully-accelerated; gpu-rendered-dmabuf-
-  presented + fully-accelerated measured+available (correct webkitgtk/gtk3 values).
-  nuxel-gpu-image-verify.sh SHM-only rules replaced with fail-closed measured+available
-  qualification contract.
-- Staged new 6-patch phoc into release/s10plus/gpu/phoc and regenerated
-  gpu-manifest.json + SHA256SUMS.
-- Version bump v0.9.42-beta across 29 canonical locations (VERSION, APKBUILDs,
-  manifests, package.json, bridge-version.json, JS, services, shell, README,
-  CHANGELOG, status.md).
-- Regressions: 107 mission-listed tests pass (perf18d, ci pip DNS, graphics
-  profile/status/linear-dmabuf/60000, gpu_manifest) + 4/4 JS tests pass individually.
+## DONE (schema-2 native generation + PERF18W live fixes, 2026-12-07)
+- Reconcile: feature branch cs/perf18w-buttersmooth-final-qualification at 0601703e
+  (4 commits on top of base main 0bf90aba); PR #108 exists (DRAFT). Device
+  reachable root@10.11.12.99, v0.9.42-beta aarch64.
+- Schema-2 Phoc NATIVELY built + deployed on S10+ (sha256 74ada212..., BuildID
+  64ab3e59), 7-patch stack incl. phoc-render-cpu-readback.diff (cpu_readback /
+  buffer_releases instrumentation). Three warm reboots passed.
+- FIXED (13.A): gen-gpu-manifest.py + release gpu-manifest.json now record the full
+  7-patch Phoc inventory incl. phoc-render-cpu-readback.diff (42fc9061...). Added
+  test_gpu_manifest.py::test_phoc_patch_inventory_matches_builder regression.
+- FIXED (Stremio black-screen launch): tools/s10plus/nuxel-bwrap-compat.py now keeps
+  socket fds on /proc/self/fd/N instead of dereferencing to magic `socket:[ino]`,
+  which aborted bwrap ("Can't mkdir parents for /tmp/.X11-unix: Permission denied")
+  and prevented Stremio's WebKit WebProcess from spawning. Deployed to /usr/bin/bwrap
+  (backup /usr/bin/bwrap.bak-20261207T165015Z). Added test_perf18d/test_bwrap_compat.py.
 
-## IN PROGRESS / REMAINING
-- ACTION 05: verify nuxel-live-install dbus-reload + service health-window behavior
-  tests (source change present; behavior test pending).
-- ACTION 11/18: WebKit/JSC LFS hydration clean-clone verification + full release
-  image build/verify.
-- ACTION 20: commit/push, finalize PR #104, merge main, monitor release workflow.
-- Owner-gated physical: Stremio Parks&Rec 1080p playback (auth), 100 lock/wake
-  transitions (pattern/PIN auth), 1h endurance, warm/cold boots.
+## VERIFIED LIVE (Level 4, schema 2, fresh evidence)
+- runtime_graphics_level 4; profile fully-accelerated; Mali-G76 MC12 (Panfrost);
+  linux-dmabuf v3 (69 LINEAR formats); native DECON zero-copy output.
+- Home: 8129 DMA-BUF commits, 0 SHM, imported==dmabuf, cpu_readbacks 0,
+  buffer_releases 8144, import_failures 0.
+- EGL symlink RECONCILED (13.D): /usr/lib64/libEGL_mesa.so.0 -> libEGL_mesa.so.0.0.0
+  (custom kbase generation, sha256 51911a45...); phoc maps load the custom
+  libEGL_mesa.so.0.0.0 + libgallium_dri.so. Prior stale `.nuxel-bak` doc corrected.
+
+## STREMIO (diagnosed, launch fixed, UI accel pending native build)
+- Stremio now LAUNCHES via canonical nuxel-flatpak-stremio (no bwrap abort);
+  window maps (app_id=com.stremio.Stremio, fullscreen); GTK4 shell renders on
+  Mali-G76 (holds /dev/mali0 + /dev/udmabuf + dmabuf_udmabuf fds).
+- WebKitGTK 6.0 WebProcess aborts "Could not create default EGL display:
+  EGL_BAD_PARAMETER" — stock GNOME Platform 50 WebKit 6.0 (gdk_dmabuf_texture_builder
+  / GBM path) is incompatible with the Nuxel kbase Mesa (gbm=disabled, surfaceless).
+  Correct fix = port webkitgtk-2.54.1-kbase-dmabuf.patch to WebKitGTK 6.0 + native
+  build + runtime-compatible Flatpak extension. Multi-hour ARM build, tracked open;
+  NOT faked as done. See docs/perf18w/STREMIO-1080P-QUALIFICATION.md.
+
+## REMAINING (owner-gated physical; recorded blocked, not passed)
+- WebKitGTK 6.0 kbase patch port + native build + Flatpak extension (Stremio UI accel).
+- 2 owner-approved COLD boots; 100 secure lock/wake/unlock; 1h endurance.
+- Stremio Parks&Rec 1080p playback (owner credentials/content), 30min.
+- Full native GTK3/GTK4 per-app qualification (gtk3_accelerated/gtk4_gsk still UNTESTED).
+- Flatpak/Chromium/Electron/Qt/Firefox runtime-compatible graphics extensions.
+- PR #108 ready/merge + release workflow + actual v0.9.42-beta publication.
 
 ## HONEST LIMITATIONS
-- Stremio Flatpak (GTK4/WebKitGTK 6.0 + libmpv) is a separate ABI/runtime namespace;
-  not yet qualified end-to-end here.
-- Exynos MFC hardware decode remains firmware-guarded (BLOCKED_GUARDED); no claim of
-  hardware decode.
-- cpu_readbacks/buffer_releases go unmeasured (null), not falsely zero.
-- The unrelated pwnage52000 status-bar cellular state-machine tests fail (feature not
-  implemented in this branch); out of scope for the graphics mission.
+- Exynos MFC hardware decode firmware-guarded (BLOCKED_GUARDED); no HW-decode claim.
+- Flatpak apps (Firefox/VLC/mpv/Telegram/Signal/Electron/QtWebEngine) remain truthful
+  software-fallback: the 4.14 kernel exposes no DRM render node (only /dev/mali0), and
+  the kbase Mesa (gbm=disabled) is not ABI-compatible with their runtimes. Promotion
+  requires runtime-compatible graphics extensions, never a flag flip.
+- Unrelated pwnage52000 status-bar cellular FSM tests out of scope (pre-existing).

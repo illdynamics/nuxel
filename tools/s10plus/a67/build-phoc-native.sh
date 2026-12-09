@@ -28,6 +28,7 @@ PATCHES=(
   tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-output.c-producer.diff
   tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-server.c-kbase-dmabuf.diff
   tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-surface-evidence.diff
+  tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-render-cpu-readback.diff
 )
 for patch in "${PATCHES[@]}"; do
   patch --batch --forward --fuzz=0 -d "$WORK/src" -p1 < "$ROOT/$patch"

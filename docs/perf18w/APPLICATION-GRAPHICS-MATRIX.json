@@ -1,0 +1,192 @@
+{
+  "schema": "nuxel.application-graphics-matrix/1",
+  "generated_by": "PERF18W live device audit",
+  "date": "2026-12-07",
+  "device": "Samsung Galaxy S10+ SM-G975F (beyond2lte), Exynos 9820, Mali-G76 MP12",
+  "os": "Nuxel native Linux (v0.9.42-beta), zero Android userspace",
+  "display_backend": "native DECON",
+  "compositor": "patched Phoc/wlroots (kbase-dmabuf)",
+  "runtime_graphics_level": 4,
+  "summary": {
+    "total_apps": 15,
+    "hardware_accelerated": 1,
+    "partially_accelerated": 1,
+    "software_fallback": 9,
+    "untested": 1,
+    "unsupported": 0
+  },
+  "apps": [
+    {
+      "app_id": "org.nuxel.Home",
+      "name": "Nuxel Home (PWA)",
+      "toolkit": "GTK3 + WebKitGTK 4.1 custom",
+      "renderer": "Mali-G76 MC12 (Panfrost)",
+      "hw_accel": "PASS",
+      "dma_buf": "PASS",
+      "shm": "0",
+      "zero_copy": "PASS (Home surface, level 4)",
+      "result": "PASS",
+      "evidence": "8129 dmabuf commits, 0 SHM, cpu_readbacks 0"
+    },
+    {
+      "app_id": "com.stremio.Stremio",
+      "name": "Stremio",
+      "toolkit": "GTK4 + WebKitGTK 6.0 + libmpv",
+      "renderer": "Mali-G76 MC12 (Panfrost) shell; WebView EGL_BAD_PARAMETER",
+      "hw_accel": "PARTIAL",
+      "dma_buf": "PARTIAL (shell dmabuf)",
+      "shm": "n/a",
+      "zero_copy": "PARTIAL",
+      "result": "PARTIAL",
+      "evidence": "shell holds /dev/mali0 + dmabuf_udmabuf fds; WebKitWebProcess aborts on eglGetDisplay"
+    },
+    {
+      "app_id": "org.gnome.TextEditor",
+      "name": "Text Editor",
+      "toolkit": "GTK4/libadwaita",
+      "renderer": "UNTESTED (gl)",
+      "hw_accel": "configured",
+      "dma_buf": "UNTESTED",
+      "shm": "n/a",
+      "zero_copy": "UNTESTED",
+      "result": "UNTESTED"
+    },
+    {
+      "app_id": "org.mozilla.firefox",
+      "name": "Firefox",
+      "toolkit": "Gecko/WebRender",
+      "renderer": "llvmpipe",
+      "hw_accel": "SW",
+      "dma_buf": "no",
+      "shm": "yes",
+      "zero_copy": "no",
+      "result": "SW",
+      "reason": "no DRM render node"
+    },
+    {
+      "app_id": "org.videolan.VLC",
+      "name": "VLC",
+      "toolkit": "KDE/Qt 5.15",
+      "renderer": "SW",
+      "hw_accel": "SW",
+      "dma_buf": "no",
+      "shm": "yes",
+      "zero_copy": "no",
+      "result": "SW"
+    },
+    {
+      "app_id": "io.mpv.Mpv",
+      "name": "mpv",
+      "toolkit": "mpv Wayland",
+      "renderer": "SW",
+      "hw_accel": "SW",
+      "dma_buf": "no",
+      "shm": "yes",
+      "zero_copy": "no",
+      "result": "SW",
+      "reason": "untested runtime EGL"
+    },
+    {
+      "app_id": "org.telegram.desktop",
+      "name": "Telegram",
+      "toolkit": "Qt/Wayland",
+      "renderer": "SW",
+      "hw_accel": "SW",
+      "dma_buf": "no",
+      "shm": "yes",
+      "zero_copy": "no",
+      "result": "SW"
+    },
+    {
+      "app_id": "org.signal.Signal",
+      "name": "Signal Desktop",
+      "toolkit": "Qt (QtWebEngine-era)",
+      "renderer": "SW",
+      "hw_accel": "SW",
+      "dma_buf": "no",
+      "shm": "yes",
+      "zero_copy": "no",
+      "result": "SW"
+    },
+    {
+      "app_id": "dev.vencord.Vesktop",
+      "name": "Vesktop",
+      "toolkit": "Electron/Chromium",
+      "renderer": "SW",
+      "hw_accel": "SW",
+      "dma_buf": "no",
+      "shm": "yes",
+      "zero_copy": "no",
+      "result": "SW",
+      "reason": "GPU process blocks window"
+    },
+    {
+      "app_id": "org.ferdium.Ferdium",
+      "name": "Ferdium",
+      "toolkit": "Electron/Chromium",
+      "renderer": "SW",
+      "hw_accel": "SW",
+      "dma_buf": "no",
+      "shm": "yes",
+      "zero_copy": "no",
+      "result": "SW"
+    },
+    {
+      "app_id": "com.github.IsmaelMartinez.teams_for_linux",
+      "name": "Teams for Linux",
+      "toolkit": "Electron/Chromium",
+      "renderer": "SW",
+      "hw_accel": "SW",
+      "dma_buf": "no",
+      "shm": "yes",
+      "zero_copy": "no",
+      "result": "SW",
+      "reason": "no DRM render node"
+    },
+    {
+      "app_id": "com.rtosta.zapzap",
+      "name": "ZapZap",
+      "toolkit": "QtWebEngine",
+      "renderer": "SW",
+      "hw_accel": "SW",
+      "dma_buf": "no",
+      "shm": "yes",
+      "zero_copy": "no",
+      "result": "SW"
+    },
+    {
+      "app_id": "nuxel-contacts",
+      "name": "Contacts (native)",
+      "toolkit": "GTK3",
+      "renderer": "UNTESTED",
+      "hw_accel": "configured",
+      "dma_buf": "UNTESTED",
+      "shm": "n/a",
+      "zero_copy": "UNTESTED",
+      "result": "UNTESTED"
+    },
+    {
+      "app_id": "org.nuxel.BookPlayer",
+      "name": "Book Player",
+      "toolkit": "GTK3",
+      "renderer": "UNTESTED",
+      "hw_accel": "configured",
+      "dma_buf": "UNTESTED",
+      "shm": "n/a",
+      "zero_copy": "UNTESTED",
+      "result": "UNTESTED"
+    },
+    {
+      "app_id": "com.google.Chrome",
+      "name": "Chromium",
+      "toolkit": "Chromium",
+      "renderer": "UNTESTED",
+      "hw_accel": "UNTESTED",
+      "dma_buf": "UNTESTED",
+      "shm": "n/a",
+      "zero_copy": "UNTESTED",
+      "result": "UNSUPPORTED",
+      "reason": "no DRM render node on 4.14 kernel"
+    }
+  ]
+}

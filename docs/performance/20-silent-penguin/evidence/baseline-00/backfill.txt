@@ -1,0 +1,23 @@
+## time
+Startup finished in 4.632s (kernel) + 17.992s (userspace) = 22.625s 
+multi-user.target reached after 17.992s in userspace.
+## units
+nuxel-boot-sound.path=inactive
+nuxel-boot-sound.service=inactive
+nuxel-preload-cinema.service=inactive
+nuxel-wl-fb=inactive
+nuxel-wayland=active
+nuxel-ui=inactive
+seatd=active
+nuxel-touch-arm=active
+## state-touch
+2026-12-09T00:09:30Z ARM_DONE off_rc=0 off_result='module_off_master:OK' fb_blank_rc=0 power=''
+2026-12-09T00:09:30Z ARMED_OK path=/dev/input/event2 name='sec_touchscreen' mt=1 direct=1 btn=1 slots=10 x=[0.4095] y=[0.4095] tsp_before='mutual:1, hover:0, cover:0, glove:0, stylus:0, palm:1, wet:1, prox:0, npm:1, lpm:0, test:0, flash:0, no_charger:0, wired_charger:1, wireless_charger:0, noise:0, supported_noise_mode:1, monitor_noise:0, cover_type:0, brush_mode:0, aod:0, aot:0spay:0, fod:0' tsp_after='mutual:1, hover:0, cover:0, glove:0, stylus:0, palm:1, wet:1, prox:0, npm:1, lpm:0, test:0, flash:0, no_charger:0, wired_charger:1, wireless_charger:0, noise:0, supported_noise_mode:1, monitor_noise:0, cover_type:0, brush_mode:0, aod:0, aot:0spay:0, fod:0'
+2026-12-09T00:10:04Z TOUCH_POINT slot=0 n=124
+2026-12-09T00:10:04Z TOUCH_POINT slot=0 n=125
+## mono
+11537098
+11576618
+60.40 377.41
+## tz
+lrwxrwxrwx 1 root root 36 Oct 17 00:48 /etc/localtime -> /usr/share/zoneinfo/Europe/Amsterdam

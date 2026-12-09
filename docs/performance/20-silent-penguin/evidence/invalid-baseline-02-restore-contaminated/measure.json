@@ -1,0 +1,30 @@
+{
+ "label": "BASELINE-02",
+ "request_utc": "2026-12-09T01:12:08Z",
+ "new_boot_id": "5b34da7d-ae4e-45e4-bc5f-20885b7450c1",
+ "reachable": true,
+ "req_to_ssh_port_open_s": 72.154,
+ "device_clocks": {
+  "read_uptime_s": 56.71,
+  "read_epoch_s": 1796778869,
+  "btime_s": 1796778812,
+  "kernel_boot_epoch_s": 1796778812.29,
+  "btime_minus_corner_s": -0.29
+ },
+ "launcher_epoch_minus_corner_s": null,
+ "kernel_s": 4.646,
+ "userspace_s": 16.258,
+ "systemd_boot_total_s": 20.904,
+ "compositor_started_journal_s": 9.042867,
+ "compositor_ready_s": 9.042827,
+ "kernel_plus_compositor_s": 13.689,
+ "launcher_commit_s": 16.71,
+ "lockscreen_locked_s": 17.71,
+ "launcher_diag_ready_s": 16.71,
+ "lockscreen_count": 1,
+ "legacy_controller_started": false,
+ "cinema_seen": false,
+ "legacy_sound_path_enabled": false,
+ "retired_units_absent": true,
+ "interactive_lockscreen_s": 17.71
+}

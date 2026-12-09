@@ -30,12 +30,15 @@ check("force only for an explicit mode",
 check("orientation-defaults returns force", '"force": dict(doc.get("force", {}) or {})' in src)
 check("set-default returns forced_orientation",
       '"forced_orientation": forced.get(app_id)' in src)
-check("apply-orientation honours force",
-      "mode = forced_orientation_for_app(app_id) or mode" in src)
-check("launch path honours force first",
-      "mode = forced_orientation_for_app(app_id)\n        if mode is None:" in src)
-check("focus-watch re-asserts a forced app",
-      "orientation focus-watch FORCE" in src)
+# PERF18W final polish: forced/default poses are applied as an application
+# SCOPE through the orientation daemon (which captures and restores the
+# pre-application policy).  The scope pose resolver prefers FORCE.
+check("scope pose prefers force",
+      "pose = forced_orientation_for_app(app_id) or explicit_orientation_for_app(app_id)" in src)
+check("launch path applies the app scope",
+      "doc = begin_app_orientation(app_id, self._resolve_surface_id(app_id))" in src)
+check("scope reaper re-asserts a forced app pose",
+      "wanted = app_scope_pose(top) or surface_mode" in src)
 
 ui = (ROOT / "pwa/nuxel-apps/settings/apps-permissions-settings.js").read_text()
 check("UI renders a Force checkbox", "forceBox.type = 'checkbox'" in ui)

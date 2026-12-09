@@ -1,0 +1,38 @@
+{
+ "label": "OPTIMIZED-01",
+ "pre_boot_id": "2dc150f1-09e5-4903-814e-dd548799eb94",
+ "request_epoch": 1796775946.63493,
+ "request_utc": "2026-12-09T00:25:46Z",
+ "reachable": true,
+ "new_boot_id": "f28e5857-91f0-4cb0-8363-5456f49cf8ff",
+ "req_to_port_open_s": 47.372,
+ "req_to_ssh_s": 47.233,
+ "port_open_epoch": 1796775994.0070462,
+ "kernel_boot_epoch": 1796776029.6397495,
+ "req_to_kernel_boot_s": 26.632,
+ "clock_anchor": {
+  "read_uptime_s": 30.65,
+  "read_epoch_s": 1796776060.2958362,
+  "rx_bytes": 15606191
+ },
+ "port_open_kernel_boot_epoch": 1796775973.2670462,
+ "port_open_monotonic": 186603.317599833,
+ "ssh_reachable_monotonic": 186603.178341583,
+ "kernel_s": 4.639,
+ "userspace_s": 17.077,
+ "systemd_boot_total_s": 21.717,
+ "compositor_ready_s": 9.492319,
+ "compositor_ready_journal_s": 9.492366,
+ "display_bridge_started_s": null,
+ "audio_route_ready_s": null,
+ "touch_armed_s": null,
+ "wlfb_exit_s": null,
+ "lockscreen_locked_epoch_s": 1796776047,
+ "resolved_monotonic_s": {
+  "ssh_port_open": 47.372,
+  "ssh_exec_ok": 47.233,
+  "compositor_ready": 9.492319,
+  "display_bridge_started": null,
+  "systemd_boot_total": 21.717
+ }
+}

@@ -1,0 +1,304 @@
+boot_id=4b32df05-285d-43fd-b7de-baab5cfa2312
+wayland_active_mono_us=9322760
+## time
+Startup finished in 4.589s (kernel) + 17.993s (userspace) = 22.582s 
+multi-user.target reached after 17.993s in userspace.
+## blame
+8.441s NetworkManager-wait-online.service
+7.588s nuxel-hotspot.service
+6.595s nuxel-perf18s-webkit-build.service
+6.441s nuxel-media-volume.service
+5.930s nuxel-pulse-perms.service
+5.096s nuxel-firewall.service
+4.542s nuxel-audio-perms.service
+3.483s NetworkManager.service
+3.182s nuxel-consent-agent.service
+3.117s nuxel-callaudio-bridge.service
+2.961s nuxel-audio-route.service
+2.481s nuxel-device-permissions.service
+2.369s polkit.service
+2.182s nuxel-cpbootd-production.service
+1.942s systemd-hostnamed.service
+1.692s nuxel-usb-net-up.service
+1.624s nuxel-wl-fb.service
+1.581s nuxel-soundd.service
+1.360s nuxel-wifi.service
+1.077s sshd.service
+ 665ms systemd-udev-trigger.service
+ 646ms systemd-journal-flush.service
+ 568ms nuxel-stremio-gpu-sync.service
+ 519ms nuxel-bootmode-guard.service
+ 514ms nuxel-cellular-compat.service
+ 490ms rtkit-daemon.service
+ 472ms nuxel-nfcd.service
+ 463ms systemd-journald.service
+ 436ms nuxel-orientationd.service
+ 418ms systemd-tmpfiles-setup.service
+ 362ms systemd-resolved.service
+ 355ms nuxel-egl-guard.service
+ 309ms nuxel-console-restore.service
+ 303ms systemd-logind.service
+ 278ms nuxel-cp-status.service
+ 275ms systemd-timesyncd.service
+ 275ms nuxel-efs-readonly.service
+ 265ms nuxel-abox-keepawake.service
+ 264ms geoclue.service
+ 245ms nuxel-interface-state.service
+## critical-chain
+The time when unit became active or started is printed after the "@" character.
+The time the unit took to start is printed after the "+" character.
+
+multi-user.target @17.993s
+└─sshd.service @16.914s +1.077s
+  └─zerotier-one.service @16.894s +11ms
+    └─network-online.target @16.892s
+      └─NetworkManager-wait-online.service @8.054s +8.441s
+        └─NetworkManager.service @4.568s +3.483s
+          └─dbus-daemon.service @4.301s
+            └─basic.target @4.297s
+              └─sockets.target @4.296s
+                └─systemd-logind-varlink.socket @4.296s +179us
+                  └─sysinit.target @4.284s
+                    └─systemd-resolved.service @3.921s +362ms
+                      └─systemd-tmpfiles-setup.service @3.496s +418ms
+                        └─systemd-journal-flush.service @2.847s +646ms
+                          └─systemd-journald.service @2.381s +463ms
+                            └─systemd-journald.socket @2.364s +326us
+                              └─system.slice @2.338s
+                                └─-.slice @2.338s
+## failed
+## units
+nuxel-wayland=active
+nuxel-wl-fb=inactive
+nuxel-button-manager=active
+nuxel-touch-arm=active
+seatd=active
+nuxel-ui=inactive
+nuxel-boot-sound.path=inactive
+nuxel-boot-sound.service=inactive
+nuxel-preload-cinema.service=inactive
+nuxel-audio-route.service=active
+pipewire=inactive
+wireplumber=inactive
+sshd=active
+## enabled
+not-found
+not-found
+not-found
+## state-home
+1796776748 CACHE_PURGE absent /root/.local/share/nuxel-pwa-host/serviceworkers
+1796776748 CACHE_PURGE removed /root/.cache/nuxel-pwa-host/CacheStorage (stale service worker cache namespaces) still_present=0
+1796776748 CACHE_PURGE removed /root/.cache/nuxel-pwa-host/WebKitCache (stale HTTP cache) still_present=0
+1796776748 NUXEL_HOME_MEDIA enable_media=1 audio_sink=1
+1796776748 NUXEL_BOOT_POLICY host-enforced=1 css=1 dom_removal=1 (phone launch mode)
+1796776748 NUXEL_INPUT_DIAG enabled=1 (explicit NUXEL_INPUT_DIAG=1; launcher source unmodified)
+1796776748 NUXEL_ZOOM_POLICY injected=all-frames default=deny
+1796776748 NUXEL_KEYRING_SECRET loaded=1
+1796776748 NUXEL_KEYRING_MINT enabled=1 top-frame-only=1
+1796776748 NUXEL_ZOOM_GUARD installed=1 default=deny magnification=1 zoom=1 gestures=denied
+1796776748 HOST_CTRL_FIFO_READY /run/nuxel-pwa-host.cmd
+1796776748 HOST_CLOCK_WATCH_READY /run/nuxel/clockd.state
+1796776748 HOST_UEVENT_READY events=power_supply,usb,udc,typec,tty
+1796776748 HOST_INDICATOR_FALLBACK interval=5000ms push-on-change=1
+1796776748 NUXEL_HOME_BOOT_OWNER os_animation=1 splash_removed_by_launcher=1
+1796776748 NUXEL_HOME_OPEN url=http://127.0.0.1:8000/pwa/nuxel-home/index.html?boot=os&v=1796813054 engine=WebKitGTK/2.54
+1796776748 NUXEL_HOME_NAV uri=http://127.0.0.1:8000/pwa/nuxel-home/index.html?boot=os&v=1796813054
+1796776749 NUXEL_HOME_COMMITTED uri=http://127.0.0.1:8000/pwa/nuxel-home/index.html?boot=os&v=1796813054
+1796776749 NUXEL_INPUT EVT diag-ready x=-1 y=-1 tag=- id= w=360 h=760 dpr=2 splash=absent
+1796776749 NUXEL_INPUT HOSTBRIDGE_READY available=true inIframe=false
+1796776749 NUXEL_INPUT EDGE_LIGHTING_POLL_START since=0
+1796776749 HOST_CONFIG_SET name=statusbar-model bytes=364
+1796776749 NUXEL_INPUT STATUSBAR_READY version=0.9.42-beta safezones=present
+1796776749 NUXEL_INPUT STATUSBAR_ICONS time=1,signal=1,wifi=1,location=0,bluetooth=0,nfc=0,sound=0,usb=0,hotspot=0,usb_tether=0,bt_tether=0,remote=0,battery=0,battery_pct=1 locked=0
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796776749 HOST_STATUS_INDICATORS ok
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] mode=unknown panel=0 direct=0
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] PANEL-CALL false unknown
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] panel=closed mode=unknown was=false
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] panel-check open=false
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] show version=v0.9.42-beta reason=boot locked=1 visible=1 threshold=167
+1796776749 NUXEL_INPUT EVT lockscreen:boot-ensure-state ts=1796776749716
+1796776749 NUXEL_INPUT EVT lockscreen-controller version=a45.1 device=phone ts=1796776749717
+1796776749 HOST_ACTION nav-hide -> navdock (fifo or queued request)
+1796776749 NUXEL_INPUT SAFEZONES profile=auto orientation=portrait blocked=[] padding_dp=6 width=0 moved=[] dropped=[]
+1796776749 NUXEL_INPUT STATUSBAR_ICONS time=1,signal=1,wifi=1,location=0,bluetooth=0,nfc=0,sound=0,usb=0,hotspot=0,usb_tether=0,bt_tether=0,remote=0,battery=0,battery_pct=1 locked=1
+1796776749 NUXEL_INPUT STATUSBAR_ICONS time=1,signal=1,wifi=1,location=0,bluetooth=0,nfc=0,sound=0,usb=0,hotspot=0,usb_tether=0,bt_tether=0,remote=0,battery=0,battery_pct=1 locked=1
+1796776749 NUXEL_INPUT BATTERY_HOST_READY level=100 charging=0
+1796776749 NUXEL_INPUT SAFEZONES profile=s10plus orientation=portrait blocked=[9,10] padding_dp=6 width=0 moved=[] dropped=[]
+1796776749 NUXEL_INPUT BOOTLOG_VERDICT show=0 why=off
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] touch-warning show=0 last=2026-12-09T00:39:03Z ARMED_OK path=/dev/input/event2 name='sec_touchscreen' mt=1 direct=1 btn=1 
+1796776749 NUXEL_INPUT IND[p62000] update power=power usb=1 live=0
+1796776749 NUXEL_INPUT LOCKS[a81] auth-mode unknown->pattern
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] mode=pattern panel=0 direct=0
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] PANEL-CALL false pattern
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] panel=closed mode=pattern was=false
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] panel-check open=false
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796776749 NUXEL_INPUT LOCKS[v0.9.42-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796776749 NUXEL_INPUT EVT lockscreen:boot-locked mode=pattern ts=1796776749790
+1796776749 NUXEL_INPUT EVT geometry:restored {"reason":"visual-viewport-resize","before":{"scrollY":0,"visualOffsetTop":0,"statusBar":{"x":0,"y":0,"w":0,"h":0,"transform":"none","display":"none","visibility":"hidden","opacity":"0"},"dock":{"x":0,"y":0,"w":0,"h":0,"transform":"none","display":"none","visibility":"hidden","opacity":"1"},"nav":null},"after":{"scrollY":0,"visualOffsetTop":0,"innerWidth":360,"innerHeight":760,"statusBar":{"x":0,"y":0,"w":0,"h":0,"transform":"none","display":"none","visibility":"hidden","opacity":"0"},"dock":{"x":0,"y":0,"w":0,"h":0,"transform":"none","display":"none","visibility":"hidden","opacity":"1"},"nav":null,"grid":{"x":0,"y":0,"w":0,"h":0,"transform":"none","display":"none","visibility":"hidden","opacity":"1"}},"appState":"CLOSED"} ts=1796776749843
+1796776749 NUXEL_INPUT EDGE_LIGHTING_READY effect=wave provider=ok accent=#63f0bd polling=yes
+1796776750 NUXEL_INPUT STATUSBAR_ICONS time=1,signal=1,wifi=1,location=0,bluetooth=0,nfc=0,sound=0,usb=0,hotspot=0,usb_tether=0,bt_tether=0,remote=0,battery=0,battery_pct=1 locked=1
+1796776750 NUXEL_INPUT STATUSBAR_OVERLAP_CHECK cells=0 overlaps=none
+1796776750 NUXEL_HOME_READY uri=http://127.0.0.1:8000/pwa/nuxel-home/index.html?boot=os&v=1796813054
+1796776750 NUXEL_INPUT EVT wallpaper url=http://127.0.0.1:8000/pwa/nuxel-home/assets/nuxel-background.png decoded=1 natural=941x1672 x=-1 y=-1 tag=BODY id= w=360 h=760 dpr=2 splash=absent
+1796776750 NUXEL_INPUT EVT splash-t1s absent pointer-events=n/a z-index=n/a x=-1 y=-1 tag=BODY id= w=360 h=760 dpr=2 splash=absent
+1796776750 NUXEL_INPUT QS_PERF {"event":"provider","name":"dnd","ms":624}
+1796776750 NUXEL_INPUT QS_PERF {"event":"provider","name":"location","ms":642}
+1796776750 NUXEL_INPUT QS_PERF {"event":"provider","name":"bluetooth","ms":648}
+1796776750 NUXEL_INPUT QS_PERF {"event":"provider","name":"flashlight","ms":675}
+1796776750 NUXEL_INPUT QS_PERF {"event":"provider","name":"mobile-data","ms":681}
+1796776750 NUXEL_INPUT QS_PERF {"event":"provider","name":"phone_status","ms":803}
+1796776750 NUXEL_INPUT QS_WIFI radio=ON link=DISCONNECTED
+1796776750 NUXEL_INPUT QS_PERF {"event":"sync","ms":807,"wifi":true,"link":false}
+1796776750 HOST_STATUS_INDICATORS ok
+1796776751 NUXEL_INPUT EVT boot-orientation portrait applied=1 ts=1796776751320
+1796776751 HOST_STATUS_INDICATORS ok
+1796776752 HOST_STATUS_INDICATORS ok
+1796776753 NUXEL_INPUT EVT splash-t4s absent pointer-events=n/a z-index=n/a x=-1 y=-1 tag=BODY id= w=360 h=760 dpr=2 splash=absent
+1796776753 HOST_STATUS_INDICATORS ok
+1796776754 HOST_CONFIG_SET name=statusbar-model bytes=363
+1796776754 HOST_STATUS_INDICATORS ok
+1796776755 HOST_STATUS_INDICATORS ok
+1796776756 HOST_STATUS_INDICATORS ok
+1796776757 HOST_STATUS_INDICATORS ok
+1796776758 NUXEL_INPUT EVT splash-t9s absent pointer-events=n/a z-index=n/a x=-1 y=-1 tag=BODY id= w=360 h=760 dpr=2 splash=absent
+1796776758 HOST_STATUS_INDICATORS ok
+1796776759 HOST_CONFIG_SET name=statusbar-model bytes=363
+1796776759 NUXEL_INPUT LOCKS[v0.9.42-beta] touch-warning show=0 last=2026-12-09T00:39:03Z ARMED_OK path=/dev/input/event2 name='sec_touchscreen' mt=1 direct=1 btn=1 
+1796776759 HOST_STATUS_INDICATORS ok
+1796776759 HOST_STATUS_INDICATORS ok
+1796776760 HOST_STATUS_INDICATORS ok
+1796776761 HOST_STATUS_INDICATORS ok
+1796776762 HOST_STATUS_INDICATORS ok
+1796776763 HOST_STATUS_INDICATORS ok
+1796776763 HOST_STATUS_INDICATORS ok
+1796776764 HOST_CONFIG_SET name=statusbar-model bytes=363
+1796776764 HOST_STATUS_INDICATORS ok
+1796776765 HOST_STATUS_INDICATORS ok
+1796776766 HOST_STATUS_INDICATORS ok
+1796776767 HOST_STATUS_INDICATORS ok
+1796776768 HOST_STATUS_INDICATORS ok
+1796776769 HOST_CONFIG_SET name=statusbar-model bytes=362
+1796776769 NUXEL_INPUT LOCKS[v0.9.42-beta] touch-warning show=0 last=2026-12-09T00:39:03Z ARMED_OK path=/dev/input/event2 name='sec_touchscreen' mt=1 direct=1 btn=1 
+1796776769 HOST_STATUS_INDICATORS ok
+1796776770 HOST_STATUS_INDICATORS ok
+1796776771 HOST_STATUS_INDICATORS ok
+1796776772 HOST_STATUS_INDICATORS ok
+1796776773 HOST_STATUS_INDICATORS ok
+1796776774 HOST_CONFIG_SET name=statusbar-model bytes=362
+1796776774 HOST_STATUS_INDICATORS ok
+1796776775 HOST_STATUS_INDICATORS ok
+1796776776 HOST_STATUS_INDICATORS ok
+1796776777 HOST_STATUS_INDICATORS ok
+1796776778 HOST_STATUS_INDICATORS ok
+1796776779 NUXEL_INPUT LOCKS[v0.9.42-beta] touch-warning show=0 last=2026-12-09T00:39:03Z ARMED_OK path=/dev/input/event2 name='sec_touchscreen' mt=1 direct=1 btn=1 
+## state-wlfb
+DISPLAY_ON
+display=on
+owner=native-decon
+wake_pending=0
+## state-touch
+2026-12-09T00:39:03Z ARM_DONE off_rc=0 off_result='module_off_master:OK' fb_blank_rc=0 power=''
+2026-12-09T00:39:03Z ARMED_OK path=/dev/input/event2 name='sec_touchscreen' mt=1 direct=1 btn=1 slots=10 x=[0.4095] y=[0.4095] tsp_before='mutual:1, hover:0, cover:0, glove:0, stylus:0, palm:1, wet:1, prox:0, npm:1, lpm:0, test:0, flash:0, no_charger:0, wired_charger:1, wireless_charger:0, noise:0, supported_noise_mode:1, monitor_noise:0, cover_type:0, brush_mode:0, aod:0, aot:0spay:0, fod:0' tsp_after='mutual:1, hover:0, cover:0, glove:0, stylus:0, palm:1, wet:1, prox:0, npm:1, lpm:0, test:0, flash:0, no_charger:0, wired_charger:1, wireless_charger:0, noise:0, supported_noise_mode:1, monitor_noise:0, cover_type:0, brush_mode:0, aod:0, aot:0spay:0, fod:0'
+## state-audio
+rate=48000
+default=alsa_output.hw_0_1
+volume_cap=1.0
+at=2026-12-09T00:39:38Z
+-rw-r--r--. 1 root root 63 Dec  9 01:39 /run/nuxel-audio-route.ready
+## state-launcher
+http://127.0.0.1:8000/pwa/nuxel-home/index.html?boot=os&v=1796813054
+## session
+2026-12-09T00:39:03Z session start WAYLAND_DISPLAY=wayland-0 layout=/pwa/nuxel-home bridge_ok=yes url=http://127.0.0.1:8000/pwa/nuxel-home/index.html
+2026-12-09T00:39:03Z web server already serving on :8000
+2026-12-09T00:39:03Z publishing security boot state
+security-state published locked=true mode=pattern
+2026-12-09T00:39:06Z starting supervised shell chrome (navdock + statusbar + lock enforcement)
+Nuxel keyboard apply — root=/
+  osk=stevia (/usr/bin/phosh-osk-stevia)  compositor=phoc  text_input=zwp_text_input_manager_v3  hardware_keyboard=absent
+  keyboard.enabled                 applied
+  keyboard.auto_show               applied
+  keyboard.layout                  applied
+  keyboard.numeric_layout          provider-managed:stevia-numeric-view
+  keyboard.height_dp               provider-managed:stevia-theme (requested 300dp)
+  keyboard.key_repeat              applied
+  keyboard.haptics                 delegated:haptics-component
+  keyboard.clipboard               provider-managed:stevia-clipboard
+  keyboard.hardware_passthrough    observed:absent
+  keyboard.text_input_v1           applied:phoc-marker
+  evidence: //run/nuxel-keyboard.state
+2026-12-09T00:39:06Z session dbus /run/nuxel-wayland/bus
+2026-12-09T00:39:06Z started notification relay root pid=8149
+2026-12-09T00:39:06Z user session dbus /run/user/1000/bus
+2026-12-09T00:39:06Z started notification relay user pid=8186
+2026-12-09T00:39:06Z started flatpak-portal uid=nuxel pid=8242
+2026-12-09T00:39:06Z started xdg-desktop-portal-gtk uid=nuxel pid=8267
+2026-12-09T00:39:06Z started Nuxel FileChooser backend uid=nuxel pid=8277
+2026-12-09T00:39:07Z started xdg-desktop-portal uid=nuxel pid=8717
+2026-12-09T00:39:07Z started xdg-document-portal uid=nuxel pid=8797
+2026-12-09T00:39:08Z document portal mount ready /run/user/1000/doc
+2026-12-09T00:39:08Z starting standalone audio session
+2026-12-09T00:39:08Z flatpak pulse socket linked for nuxel
+2026-12-09T00:39:08Z audio socket permissions asserted for nuxel (continuous)
+2026-12-09T00:39:08Z no nuxel logind session; polkit agent not started (privileged prompts unavailable)
+2026-12-09T00:39:08Z no Wayland-capable polkit agent; Software transactions will report the blocker
+2026-12-09T00:39:08Z starting launcher host url=http://127.0.0.1:8000/pwa/nuxel-home/index.html
+## cinema
+absent
+## procs
+none
+## gpu
+{
+  "evidence": {
+    "egl_vendor": {
+      "library": "/usr/lib64/libEGL_mesa.so.0.0.0",
+      "path": "/etc/nuxel/egl-kbase.json"
+    },
+    "egl_version": "1.5",
+    "gl_version": "OpenGL ES 3.2 Mesa 26.3.0-devel (git-a5010bb447)",
+    "kbase_node": {
+      "mode": "0o666",
+      "path": "/dev/mali0"
+    },
+    "libraries": {
+      "/usr/lib64/libEGL_mesa.so.0.0.0": [
+        66319,
+        3741,
+        537152,
+        1796610649315993804
+      ],
+      "/usr/lib64/libgallium_dri.so": [
+        66319,
+        7341,
+        27576280,
+        1796610649359993804
+      ],
+      "/usr/lib64/libwlroots-0.19.so": [
+        66319,
+        7885,
+        1355544,
+        1796610651167993803
+      ]
+    },
+    "probe": "cache",
+    "renderer": "Mali-G76 MC12 (Panfrost)"
+  },
+  "ready": true,
+  "reason": null
+}
+
+no-fallback-file
+## wayland-restarts
+0
+## lock-lines
+1

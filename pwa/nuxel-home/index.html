@@ -24,14 +24,7 @@
     <link rel="stylesheet" href="css/home-settings.css?v=p80000">
     <link rel="stylesheet" href="css/widgets.css?v=p82000">
     <link rel="stylesheet" href="css/lockscreen.css?v=0.8.7-beta">
-    <link rel="preload" as="image" href="assets/nuxel-preload-cover.jpg">
     <script>
-    // PWNAGE-36000: in phone boot mode the separate mpv preloading-screen
-    // overlay maps ~1 s after WebKit paints.  Keep an opaque cover over the
-    // lockscreen until that overlay publishes its first frame, so the user
-    // never sees a one-second lockscreen flash.  The 15 s timer is an absolute
-    // fail-open backstop even if app.js never runs; the early controller waits
-    // for launcher_ready so mpv maps above WebKit, then releases this cover.
     (function () {
         'use strict';
         try {
@@ -41,11 +34,8 @@
                 // even one frame before app.js runs the lockscreen.  This class
                 // is removed only by the authenticated unlock path.
                 document.documentElement.classList.add('nuxel-boot-locked');
-                window.setTimeout(function () {
-                    if (document.body) document.body.classList.add('preload-ready');
-                }, 40000);
             }
-        } catch (e) { /* no cover; the normal lockscreen remains */ }
+        } catch (e) { /* Keep the default locked state. */ }
     })();
     </script>
     <script src="../nuxel-common/zoom-policy.js?v=p80000"></script>
@@ -71,16 +61,6 @@
     </script>
 </head>
 <body>
-    <!-- PWNAGE-36000 pre-lockscreen cover.  It is shown only in ?boot=os mode
-         (html.nuxel-boot-os) and is released by js/app.js when the mpv overlay
-         reports its first presented frame, or by the bounded 15 s fail-open
-         timer. -->
-    <div id="preload-cover" aria-hidden="true"></div>
-    <!-- PWNAGE-43000: no second HTML boot animation.  The initramfs already
-         owns the real Nuxel MP4 before this document exists; leaving a
-         5.5 MB <video preload=auto> here made WebKit parse/fetch a surface it
-         then had to remove, delaying LOAD_FINISHED and risking a flash over
-         the launcher.  The preloading-cinema mpv overlay is the only video. -->
 
     <!-- Status Bar -->
     <!-- A54: one right-hand cluster owns signal/Wi-Fi/battery/percent.  Each
@@ -529,7 +509,7 @@
     </script>
     <script src="../nuxel-common/theme.js?v=p85000"></script>
     <script src="js/edge-panel-gesture.js?v=p103000"></script>
-    <script src="js/edge-lighting.js?v=a85"></script>
+    <script src="js/edge-lighting.js?v=endgame1"></script>
     <script src="../nuxel-common/haptics.js?v=a81"></script>
     <script src="../nuxel-common/geolocation.js?v=p80000"></script>
     <script src="js/apps.js?v=p85100"></script>
@@ -537,7 +517,7 @@
     <script src="js/desktop-layout.js?v=p84000"></script>
     <script src="js/launcher.js?v=p85100"></script>
     <script src="../nuxel-common/statusbar-icons.js?v=tether1201"></script>
-    <script src="js/status-bar.js?v=tether1201"></script>
+    <script src="js/status-bar.js?v=mobile-endgame-2"></script>
     <script src="js/search.js"></script>
     <script type="module" src="../nuxel-common/bridge.js"></script>
     <script src="js/bridge.js?v=a63"></script>
@@ -566,8 +546,8 @@
     <script src="js/home-settings.js?v=p85100"></script>
     <script src="js/system-monitor.js?v=perf10-poll01"></script>
     <script src="js/scroll-indicators.js"></script>
-    <script src="js/immersive.js?v=p94000"></script>
+    <script src="js/immersive.js?v=endgame1"></script>
     <!-- A44: one-shot in-engine icon/WebKit/cache health report to nuxelDiag. -->
-    <script src="js/app.js?v=perf02-lockstate"></script>
+    <script src="js/app.js?v=endgame1"></script>
 </body>
 </html>

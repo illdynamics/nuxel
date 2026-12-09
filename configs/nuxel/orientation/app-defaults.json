@@ -1,11 +1,14 @@
 {
   "schema_version": 1,
-  "comment": "Per-app default orientation for Nuxel. When an app opens, the launcher applies its default orientation; returning Home restores the global default. Values are orientation modes: portrait, reverse-portrait, landscape, reverse-landscape. Apps not listed here inherit the global default. This is a launch preference, not a permission.",
+  "comment": "Per-app default orientation for Nuxel. When an app opens, the launcher applies its default orientation as an application SCOPE; when it exits or loses top-level focus the orientation daemon restores the previous owner policy (mode, lock and automatic rotation) exactly. 'force' pins the listed apps to their pose while they are active; the pose is released when the app closes or crashes. Values are orientation modes: portrait, reverse-portrait, landscape, reverse-landscape. Apps not listed here inherit the global default. This is a launch preference, not a permission.",
   "default": "portrait",
   "apps": {
     "app.legcord.Legcord": "landscape",
     "dev.vencord.Vesktop": "landscape",
     "org.nuxel.Doom": "landscape",
     "org.nuxel.DoomLauncher": "landscape"
+  },
+  "force": {
+    "com.stremio.Stremio": "landscape"
   }
 }

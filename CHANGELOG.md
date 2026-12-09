@@ -1,6 +1,58 @@
 # Changelog
 
-## 2026-12-08 — v0.9.46-beta: Operation Penguin Phone Home — independent dialers and crystal-clear speakerphone VoLTE
+## 2026-12-09 — v0.9.48-beta: PERF18W final polish — application-scoped orientation
+
+- **Application-scoped orientation.** Forcing an app's orientation (Stremio
+  landscape) is no longer a global mode write.  `nuxel-orientationd` captures
+  the previous owner policy (mode, effective pose, lock and automatic-rotation
+  behaviour) on the first app claim and restores it **exactly** — never a
+  hard-coded portrait — on close, crash, stale ownership, app switch, Home and
+  session/daemon restart.  New pure model `nuxel_orientation/scopes.py`
+  (unit-tested) plus `app-scope {set,release,cleanup,reconcile,status}`.
+  `com.stremio.Stremio` is forced landscape as a scope in
+  `configs/nuxel/orientation/app-defaults.json`.
+- **Measured on the S10+** (physical compositor, real toplevels): portrait,
+  landscape, reverse-portrait and auto previous policies all restore exactly;
+  25/25 clean Stremio open/close cycles and 5/5 SIGKILL crash cycles restored
+  the previous pose (300–900 ms, no stale override).
+- **Orientation owner no longer churns the presenter.** The 2 s tick rewrote
+  `status.json` with identical content and nudged the presenter/input sidecars
+  on an unchanged surface; a steady-state publish is now a no-op unless
+  something observably changed.
+- **Foreign-toplevel helper repaired.** The deployed
+  `/usr/lib/nuxel/nuxel-foreign-toplevel` was a shell-interpreted C source; it
+  is now a real ELF built on-device from the vendored
+  `wlr-foreign-toplevel-management` protocol, and the protocol XML is tracked.
+- **Preserved:** GNOME Platform 50 pinned WebKitGTK 2.54.1, kbase/panfrost
+  Mesa, DMA-BUF and native DECON, Stremio launch policy, Flatpak sandboxing.
+- **Known limitations:** software-decoded 4K is slightly choppy (native Samsung
+  MFC hardware decode is PERF19); startup/menu flicker attribution is still
+  under investigation (see `docs/perf18w/`).
+
+## 2026-12-09 — v0.9.47-beta: Operation Silent Penguin (qualified implementation, performance gate FAILED)
+
+- **Removed** the pre-lockscreen cinema controller, its dedicated clip, the
+  startup cue (3 byte-identical copies), `nuxel-boot-sound.{service,path}` and
+  its drop-ins, the session cinema launch/overlay claim, the Launcher preload
+  poster + polling + cover, the Settings "Boot-up" action and the sound-cue
+  `boot` verb. Native status bar and foreign-toplevel lose their cinema
+  exception. The initramfs animation and framebuffer handoff are untouched.
+- **Upgrade migration** in `scripts/nuxel-live-install.py`: idempotent,
+  exact-path, hash/owner/symlink-inventoried, backed up for rollback, no unit
+  masking. First run removed 39 retired paths; second run 0.
+- **Deployer**: real `scp` with framed fallback, scoped `--only-source`,
+  on-device native build (`scripts/nuxel-phone-build.py`), payload `VERSION`
+  install + stale-version refusal.
+- **Measured on the handset** (kernel boot → visible locked launcher):
+  BASELINE-00 10.877 s (cinema active). Three release-candidate reboots:
+  17.43 s, 19.12 s, 17.93 s. **Every optimized reboot is slower than the
+  mandatory unchanged baseline; the performance gate failed and PR #114 is not
+  merged.** Evidence and analysis:
+  `docs/performance/20-silent-penguin/README.md`.
+- Regression baseline: 0 failed units, secure lockscreen/touch/GPU/DECON/
+  networking/audio route/telephony services intact on the final image.
+
+## 2026-12-08 — v0.9.46-beta candidate (unreleased): Operation Penguin Phone Home — independent dialers and crystal-clear speakerphone VoLTE
 
 Live-device reconciliation and corrections for the mobile Stage 06/07
 speakerphone telephony mission:

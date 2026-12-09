@@ -146,14 +146,13 @@ def main() -> int:
     check("button manager confirms systemd accepted the job", "REBOOT_ACCEPTED" in bm and "spawned-unconfirmed" in bm and "WEXITSTATUS(status) == 0" in bm)
     check("Settings reports the backend power verdict", "power-action-result" in read("pwa/nuxel-apps/settings/power-menu.js") and "accepted by systemd" in read("pwa/nuxel-apps/settings/power-menu.js"))
     check("systemd stop is bounded", (ROOT / "services/nuxel-s10/systemd/system.conf.d/50-nuxel-bounded-stop.conf").is_file() and "DefaultTimeoutStopSec=15s" in read("services/nuxel-s10/systemd/system.conf.d/50-nuxel-bounded-stop.conf"))
-    cue_paths = [
-        "services/nuxel-session/systemd/nuxel-boot-sound.service.d/99-p80000-fast-stop.conf",
-        "services/nuxel-s10/systemd/p80000-boot-sound-fast-stop.conf",
-    ]
-    cue_stops = [read(p) for p in cue_paths]
-    check("cosmetic boot sound cannot hold shutdown", all("TimeoutStopSec=5s" in t for t in cue_stops))
-    check("boot cue stop attaches to the cue process, not the warm-up helper",
-          all("KillMode=process" in t and "KillMode=control-group" not in t for t in cue_stops))
+    check("retired cosmetic boot sound cannot hold shutdown",
+          all(not (ROOT / p).exists() for p in (
+              "services/nuxel-session/systemd/nuxel-boot-sound.service",
+              "services/nuxel-session/systemd/nuxel-boot-sound.path",
+              "services/nuxel-session/systemd/nuxel-boot-sound.service.d/99-p80000-fast-stop.conf",
+              "services/nuxel-s10/systemd/p80000-boot-sound-fast-stop.conf",
+          )))
 
     print("\n[doom + nuxtore]")
     cat = json.loads(read("pwa/nuxel-apps/nuxtore/catalog/nuxtore-catalog.json"))

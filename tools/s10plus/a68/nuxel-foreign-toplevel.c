@@ -19,7 +19,9 @@
  *
  * Never kills a client except through the compositor's own `close` verb.
  */
+#define _DEFAULT_SOURCE
 #include <stdint.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

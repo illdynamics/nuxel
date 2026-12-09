@@ -1,0 +1,34 @@
+inventory.json
+kept.txt
+removed.txt
+summary.json
+[
+  {
+    "path": "/etc/systemd/system/nuxel-boot-sound.service.d",
+    "kind": "dir",
+    "verdict": "retired: retired drop-in directory"
+  },
+  {
+    "path": "/etc/systemd/system/nuxel-boot-sound.service",
+    "kind": "file",
+    "mode": "0644",
+    "uid": 0,
+    "gid": 0,
+    "bytes": 2436,
+    "sha256": "ae37575b496fdbc3662d3f781999ee5c9100c7588ab77dc8572c451590ef35ef",
+    "verdict": "retired: content names a retired component"
+  },
+  {
+    "path": "/etc/systemd/system/nuxel-boot-sound.path.bak-pre-a83-bootsound",
+    "kind": "file",
+    "mode": "0644",
+    "uid": 0,
+    "gid": 0,
+    "bytes": 559,
+    "sha256": "992d803ccc1a5ec4f25e1064cbefe7f8e540abd77e197e8b3012d577f3735135",
+    "verdict": "retired: content names a retired component"
+  },
+  {
+    "path": "/etc/systemd/system/nuxel-preload-cinema.service",
+    "kind": "file",
+    "mode": "0644",

@@ -26,14 +26,17 @@ systemctl is-active --quiet geoclue && echo "OK   geoclue active" || { echo "FAI
 grep -q '^\[wifi\]' /etc/geoclue/geoclue.conf 2>/dev/null && echo "OK   geoclue Wi-Fi source configured" || echo "WARN geoclue config"
 echo "     $(/usr/local/bin/nuxel-gps-status 2>/dev/null | tr '\n' ' ')"
 
-echo "== Preload cinema =="
-if [ -f /run/nuxel/preload-cinema.receipt ]; then
-    grep -q '"verdict": "PLAYED"' /run/nuxel/preload-cinema.receipt && echo "OK   preload receipt PLAYED" || echo "WARN preload verdict: $(grep -o '"verdict": *"[^"]*"' /run/nuxel/preload-cinema.receipt | head -1)"
-else
-    echo "FAIL preload receipt missing"; bad=$((bad+1))
-fi
-[ -e /etc/systemd/system/multi-user.target.wants/nuxel-preload-cinema.service ] && { echo "FAIL preload systemd unit still enabled"; bad=$((bad+1)); } || echo "OK   preload systemd unit disabled"
-[ -f /run/nuxel-preload-session.owner ] && echo "OK   session owns preload overlay" || echo "WARN session owner marker missing"
+echo "== Retired preload cinema / startup cue (PERF20) =="
+fail_if_present() {
+    if [ -e "$1" ]; then echo "FAIL retired file present: $1"; bad=$((bad+1)); else echo "OK   retired file absent: $1"; fi
+}
+fail_if_present /etc/systemd/system/multi-user.target.wants/nuxel-preload-cinema.service
+fail_if_present /etc/systemd/system/nuxel-preload-cinema.service
+fail_if_present /usr/lib/nuxel/nuxel-preload-cinema
+fail_if_present /etc/nuxel/boot/preload-cinema.json
+fail_if_present /etc/systemd/system/nuxel-boot-sound.service
+fail_if_present /usr/share/nuxel/assets/nuxel-boot-audio.mp3
+pgrep -x mpv >/dev/null && { echo "FAIL unexpected mpv process"; bad=$((bad+1)); } || echo "OK   no mpv process"
 
 echo "== udev / charger / ssh =="
 for r in 90-nuxel-s10.rules 90-nuxel-audio.rules 90-nuxel-bluetooth.rules 99-bluetooth.rules; do

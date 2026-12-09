@@ -1,0 +1,624 @@
+boot_id=f9d7e461-e3a4-426d-8d1a-090f4853f7dd
+wayland_active_mono_us=9470533
+## time
+## blame
+7.799s nuxel-hotspot.service
+6.643s nuxel-perf18s-webkit-build.service
+6.505s NetworkManager-wait-online.service
+6.408s nuxel-media-volume.service
+5.965s nuxel-pulse-perms.service
+5.089s nuxel-firewall.service
+3.732s nuxel-audio-perms.service
+3.271s nuxel-consent-agent.service
+3.048s nuxel-callaudio-bridge.service
+2.997s NetworkManager.service
+2.960s nuxel-audio-route.service
+2.466s nuxel-device-permissions.service
+2.288s polkit.service
+2.136s nuxel-cpbootd-production.service
+1.878s systemd-hostnamed.service
+1.770s nuxel-usb-net-up.service
+1.584s nuxel-soundd.service
+1.490s nuxel-wl-fb.service
+1.095s sshd.service
+ 724ms nuxel-cellular-compat.service
+ 708ms systemd-journal-flush.service
+ 675ms systemd-udev-trigger.service
+ 509ms nuxel-bootmode-guard.service
+ 505ms nuxel-orientationd.service
+ 493ms nuxel-stremio-gpu-sync.service
+ 484ms nuxel-nfcd.service
+ 477ms systemd-journald.service
+ 452ms rtkit-daemon.service
+ 425ms systemd-tmpfiles-setup.service
+ 381ms systemd-resolved.service
+ 333ms nuxel-console-restore.service
+ 321ms nuxel-egl-guard.service
+ 298ms systemd-logind.service
+ 271ms systemd-timesyncd.service
+ 265ms nuxel-wifi.service
+ 252ms nuxel-efs-readonly.service
+ 246ms nuxel-cp-status.service
+ 235ms nuxel-abox-keepawake.service
+ 233ms nuxel-interface-state.service
+ 229ms geoclue.service
+## critical-chain
+The time when unit became active or started is printed after the "@" character.
+The time the unit took to start is printed after the "+" character.
+
+multi-user.target @17.159s
+└─nuxel-hotspot.service @9.351s +7.799s
+  └─nuxel-cellular-compat.service @14.078s +724ms
+    └─nuxel-firewall.service @4.009s +5.089s
+      └─systemd-tmpfiles-setup.service @3.580s +425ms
+        └─systemd-journal-flush.service @2.864s +708ms
+          └─systemd-journald.service @2.384s +477ms
+            └─systemd-journald.socket @2.360s +233us
+              └─system.slice @2.328s
+                └─-.slice @2.328s
+## failed
+## units
+nuxel-wayland=active
+nuxel-wl-fb=inactive
+nuxel-button-manager=active
+nuxel-touch-arm=active
+seatd=active
+nuxel-ui=inactive
+nuxel-boot-sound.path=inactive
+nuxel-boot-sound.service=inactive
+nuxel-preload-cinema.service=inactive
+nuxel-audio-route.service=active
+pipewire=inactive
+wireplumber=inactive
+sshd=active
+## enabled
+not-found
+not-found
+not-found
+## state-home
+1796778675 CACHE_PURGE absent /root/.local/share/nuxel-pwa-host/serviceworkers
+1796778675 CACHE_PURGE removed /root/.cache/nuxel-pwa-host/CacheStorage (stale service worker cache namespaces) still_present=0
+1796778675 CACHE_PURGE removed /root/.cache/nuxel-pwa-host/WebKitCache (stale HTTP cache) still_present=0
+1796778675 NUXEL_HOME_MEDIA enable_media=1 audio_sink=1
+1796778675 NUXEL_BOOT_POLICY host-enforced=1 css=1 dom_removal=1 (phone launch mode)
+1796778675 NUXEL_INPUT_DIAG enabled=1 (explicit NUXEL_INPUT_DIAG=1; launcher source unmodified)
+1796778675 NUXEL_ZOOM_POLICY injected=all-frames default=deny
+1796778675 NUXEL_KEYRING_SECRET loaded=1
+1796778675 NUXEL_KEYRING_MINT enabled=1 top-frame-only=1
+1796778675 NUXEL_ZOOM_GUARD installed=1 default=deny magnification=1 zoom=1 gestures=denied
+1796778675 HOST_CTRL_FIFO_READY /run/nuxel-pwa-host.cmd
+1796778675 HOST_CLOCK_WATCH_READY /run/nuxel/clockd.state
+1796778675 HOST_UEVENT_READY events=power_supply,usb,udc,typec,tty
+1796778675 HOST_INDICATOR_FALLBACK interval=5000ms push-on-change=1
+1796778675 NUXEL_HOME_BOOT_OWNER os_animation=1 splash_removed_by_launcher=1
+1796778675 NUXEL_HOME_OPEN url=http://127.0.0.1:8000/pwa/nuxel-home/index.html?boot=os&v=1796813054 engine=WebKitGTK/2.54
+1796778675 NUXEL_HOME_NAV uri=http://127.0.0.1:8000/pwa/nuxel-home/index.html?boot=os&v=1796813054
+1796778676 NUXEL_HOME_COMMITTED uri=http://127.0.0.1:8000/pwa/nuxel-home/index.html?boot=os&v=1796813054
+1796778676 NUXEL_INPUT EVT diag-ready x=-1 y=-1 tag=- id= w=360 h=760 dpr=2 splash=absent
+1796778676 NUXEL_INPUT HOSTBRIDGE_READY available=true inIframe=false
+1796778676 NUXEL_INPUT EDGE_LIGHTING_POLL_START since=0
+1796778676 HOST_CONFIG_SET name=statusbar-model bytes=364
+1796778676 NUXEL_INPUT STATUSBAR_READY version=0.9.47-beta safezones=present
+1796778676 NUXEL_INPUT STATUSBAR_ICONS time=1,signal=1,wifi=1,location=0,bluetooth=0,nfc=0,sound=0,usb=0,hotspot=0,usb_tether=0,bt_tether=0,remote=0,battery=0,battery_pct=1 locked=0
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796778676 HOST_STATUS_INDICATORS ok
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] mode=unknown panel=0 direct=0
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] PANEL-CALL false unknown
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] panel=closed mode=unknown was=false
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] panel-check open=false
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] show version=v0.9.47-beta reason=boot locked=1 visible=1 threshold=167
+1796778676 NUXEL_INPUT EVT lockscreen:boot-ensure-state ts=1796778676708
+1796778676 NUXEL_INPUT EVT lockscreen-controller version=a45.1 device=phone ts=1796778676708
+1796778676 HOST_ACTION nav-hide -> navdock (fifo or queued request)
+1796778676 NUXEL_INPUT SAFEZONES profile=auto orientation=portrait blocked=[] padding_dp=6 width=0 moved=[] dropped=[]
+1796778676 NUXEL_INPUT STATUSBAR_ICONS time=1,signal=1,wifi=1,location=0,bluetooth=0,nfc=0,sound=0,usb=0,hotspot=0,usb_tether=0,bt_tether=0,remote=0,battery=0,battery_pct=1 locked=1
+1796778676 NUXEL_INPUT STATUSBAR_ICONS time=1,signal=1,wifi=1,location=0,bluetooth=0,nfc=0,sound=0,usb=0,hotspot=0,usb_tether=0,bt_tether=0,remote=0,battery=0,battery_pct=1 locked=1
+1796778676 NUXEL_INPUT BATTERY_HOST_READY level=100 charging=0
+1796778676 NUXEL_INPUT SAFEZONES profile=s10plus orientation=portrait blocked=[9,10] padding_dp=6 width=0 moved=[] dropped=[]
+1796778676 NUXEL_INPUT BOOTLOG_VERDICT show=0 why=off
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] touch-warning show=0 last=2026-12-09T01:11:10Z ARMED_OK path=/dev/input/event2 name='sec_touchscreen' mt=1 direct=1 btn=1 
+1796778676 NUXEL_INPUT IND[p62000] update power=power usb=1 live=0
+1796778676 NUXEL_INPUT LOCKS[a81] auth-mode unknown->pattern
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] mode=pattern panel=0 direct=0
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] PANEL-CALL false pattern
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] panel=closed mode=pattern was=false
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] panel-check open=false
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796778676 NUXEL_INPUT LOCKS[v0.9.47-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796778676 NUXEL_INPUT EVT lockscreen:boot-locked mode=pattern ts=1796778676803
+1796778677 NUXEL_INPUT STATUSBAR_ICONS time=1,signal=1,wifi=1,location=0,bluetooth=0,nfc=0,sound=0,usb=0,hotspot=0,usb_tether=0,bt_tether=0,remote=0,battery=0,battery_pct=1 locked=1
+1796778677 NUXEL_INPUT STATUSBAR_OVERLAP_CHECK cells=0 overlaps=none
+1796778677 NUXEL_HOME_READY uri=http://127.0.0.1:8000/pwa/nuxel-home/index.html?boot=os&v=1796813054
+1796778677 NUXEL_INPUT EVT wallpaper url=http://127.0.0.1:8000/pwa/nuxel-home/assets/nuxel-background.png decoded=1 natural=941x1672 x=-1 y=-1 tag=BODY id= w=360 h=760 dpr=2 splash=absent
+1796778677 NUXEL_INPUT EVT splash-t1s absent pointer-events=n/a z-index=n/a x=-1 y=-1 tag=BODY id= w=360 h=760 dpr=2 splash=absent
+1796778677 NUXEL_INPUT EDGE_LIGHTING_READY effect=wave provider=ok accent=#63f0bd polling=yes
+1796778677 NUXEL_INPUT QS_PERF {"event":"provider","name":"location","ms":597}
+1796778677 NUXEL_INPUT QS_PERF {"event":"provider","name":"bluetooth","ms":653}
+1796778677 NUXEL_INPUT QS_PERF {"event":"provider","name":"dnd","ms":687}
+1796778677 NUXEL_INPUT QS_PERF {"event":"provider","name":"mobile-data","ms":710}
+1796778677 NUXEL_INPUT QS_PERF {"event":"provider","name":"flashlight","ms":724}
+1796778677 NUXEL_INPUT QS_PERF {"event":"provider","name":"phone_status","ms":879}
+1796778677 NUXEL_INPUT QS_WIFI radio=ON link=CONNECTED
+1796778677 NUXEL_INPUT QS_PERF {"event":"sync","ms":884,"wifi":true,"link":true}
+1796778677 HOST_STATUS_INDICATORS ok
+1796778678 NUXEL_INPUT EVT boot-orientation portrait applied=1 ts=1796778678055
+1796778678 HOST_STATUS_INDICATORS ok
+1796778678 NUXEL_INPUT EVT pointerdown x=210 y=722 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778678 NUXEL_INPUT LOCKS[v0.9.47-beta] gesture=down id=1 pointer=3 down=(210,722) threshold=167 vh=760 state=TOUCH_CAPTURED
+1796778678 NUXEL_INPUT EVT touchstart x=209 y=722 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778678 NUXEL_INPUT EVT touchmove x=209 y=722 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778678 NUXEL_INPUT EVT touchmove x=209 y=721 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778678 NUXEL_INPUT EVT touchmove x=209 y=720 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778678 NUXEL_INPUT EVT touchmove x=208 y=719 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=208 y=718 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=207 y=716 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=204 y=707 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=201 y=698 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=198 y=689 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=194 y=678 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=191 y=667 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=188 y=656 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=185 y=645 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=181 y=632 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=178 y=619 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=175 y=605 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=172 y=591 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=170 y=576 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=168 y=559 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT LOCKS[v0.9.47-beta] gesture=threshold id=1 up=180 threshold=167 reached=1 state=THRESHOLD_REACHED
+1796778679 NUXEL_INPUT EVT touchmove x=166 y=542 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=164 y=523 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=162 y=504 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=160 y=484 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=156 y=464 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=153 y=443 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=150 y=423 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=148 y=403 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=146 y=382 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=144 y=361 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=142 y=337 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=139 y=304 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT LOCKS[v0.9.47-beta] gesture=release id=1 pointer=3 up=417 threshold=167 reached=1 source=window-pointerup state=THRESHOLD_REACHED locked=1 visible=1
+1796778679 NUXEL_INPUT LOCKS[v0.9.47-beta] PANEL-CALL true pattern
+1796778679 NUXEL_INPUT LOCKS[v0.9.47-beta] panel=open mode=pattern was=true
+1796778679 NUXEL_INPUT LOCKS[v0.9.47-beta] panel-check open=true
+1796778679 NUXEL_INPUT LOCKS[v0.9.47-beta] lanes timerY=403 alarmY=423 penguinBottom=547 handleTop=471
+1796778679 NUXEL_INPUT LOCKS[v0.9.47-beta] position top=626 penguinBottom=547 vh=760 handle=84 docked=1
+1796778679 NUXEL_INPUT LOCKS[v0.9.47-beta] panel-overlap=[]
+1796778679 NUXEL_INPUT LOCKS[v0.9.47-beta] panel=opened-by-lockhead opened=1 mode=pattern sw=pattern panelFlag=1
+1796778679 NUXEL_INPUT LOCKS[v0.9.47-beta] gesture=open-panel id=1 up=417 opened=1
+1796778679 NUXEL_INPUT EVT pointerup x=140 y=305 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchend x=139 y=304 tag=DIV id=lockscreen-handle w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT DRAWER_PERF {"event":"open","ms":101,"render_ms":8,"rebuilt":true,"nodes":58,"cache":true}
+1796778679 NUXEL_INPUT LOCKS[v0.9.47-beta] state=IDLE reason=panel-open
+1796778679 HOST_STATUS_INDICATORS ok
+1796778679 NUXEL_INPUT EVT pointerdown x=71 y=252 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778679 HOST_ACTION haptics-navigation -> haptics fifo
+1796778679 NUXEL_INPUT EVT touchstart x=70 y=251 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=70 y=251 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778679 NUXEL_INPUT EVT touchmove x=71 y=251 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=71 y=252 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=71 y=252 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=71 y=255 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=71 y=258 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=72 y=261 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=72 y=265 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=73 y=269 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=73 y=274 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=73 y=280 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=73 y=286 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=74 y=294 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=74 y=301 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=75 y=308 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=76 y=315 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=76 y=322 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=77 y=328 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=78 y=335 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=79 y=341 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 HOST_ACTION haptics-navigation -> haptics fifo
+1796778680 NUXEL_INPUT EVT touchmove x=80 y=347 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT splash-t4s absent pointer-events=n/a z-index=n/a x=-1 y=-1 tag=BODY id= w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=80 y=352 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=358 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=364 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=369 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=80 y=375 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=80 y=381 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=80 y=387 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=79 y=392 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=79 y=396 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=79 y=401 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=78 y=405 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=78 y=410 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=79 y=415 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=79 y=421 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=78 y=426 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=78 y=430 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=79 y=435 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 HOST_ACTION haptics-navigation -> haptics fifo
+1796778680 NUXEL_INPUT EVT touchmove x=79 y=440 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=79 y=445 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=79 y=449 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=79 y=453 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=80 y=457 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=80 y=460 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=464 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=467 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=470 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=472 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=475 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=477 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=479 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=480 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=482 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=483 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=484 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=485 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=485 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=486 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=486 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=486 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=485 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=485 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=81 y=485 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=82 y=484 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=82 y=484 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=82 y=483 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=82 y=483 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=82 y=482 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=83 y=481 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=84 y=481 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=85 y=479 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=87 y=478 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=89 y=476 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=91 y=474 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=93 y=472 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=96 y=469 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=99 y=465 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=103 y=462 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=107 y=458 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=111 y=453 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 HOST_STATUS_INDICATORS ok
+1796778680 NUXEL_INPUT EVT touchmove x=117 y=449 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=122 y=444 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=128 y=439 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=134 y=433 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=139 y=428 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=145 y=422 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=151 y=417 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=156 y=411 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 HOST_ACTION haptics-navigation -> haptics fifo
+1796778680 NUXEL_INPUT EVT touchmove x=162 y=405 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=168 y=399 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=175 y=392 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=182 y=385 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=188 y=379 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=194 y=373 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=201 y=367 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=207 y=362 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=213 y=358 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=219 y=354 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=224 y=351 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=229 y=348 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=233 y=344 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=238 y=341 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=242 y=337 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=246 y=333 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=250 y=330 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=254 y=326 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=258 y=323 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 HOST_ACTION haptics-navigation -> haptics fifo
+1796778680 NUXEL_INPUT EVT touchmove x=262 y=319 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=266 y=315 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=270 y=311 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=274 y=308 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=278 y=305 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=282 y=302 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=285 y=299 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=288 y=296 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=291 y=293 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=294 y=291 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=296 y=289 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=299 y=286 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778680 NUXEL_INPUT EVT touchmove x=301 y=283 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778681 NUXEL_INPUT EVT touchmove x=304 y=279 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778681 NUXEL_INPUT EVT touchmove x=307 y=275 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778681 NUXEL_INPUT EVT touchmove x=311 y=270 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778681 NUXEL_INPUT EVT touchmove x=321 y=258 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778681 NUXEL_INPUT EVT pointerup x=321 y=259 tag=DIV id=lockscreen-pattern w=360 h=760 dpr=2 splash=absent
+1796778681 NUXEL_INPUT LOCKS[a81] auth-submit via=pattern seq=9
+1796778681 NUXEL_INPUT EVT touchend x=321 y=258 tag=DIV id=lockscreen-pattern-dots w=360 h=760 dpr=2 splash=absent
+1796778681 NUXEL_INPUT LOCKS[a81] auth-result via=pattern success=true unlocked=true error=-
+1796778681 HOST_ACTION_REFUSED haptics-error
+1796778681 NUXEL_INPUT EVT unlock:verify-authoritative via=pattern observed=- ts=1796778681136
+1796778681 HOST_ACTION unlock -> launcher page (dock restore deferred to Home)
+1796778681 NUXEL_INPUT EVT nav:action unlock locked=1 ts=1796778681150
+1796778681 NUXEL_INPUT EVT unlock reason=pattern-verified ts=1796778681152
+1796778681 NUXEL_INPUT LOCKS[v0.9.47-beta] PANEL-CALL false pattern
+1796778681 NUXEL_INPUT LOCKS[v0.9.47-beta] panel=closed mode=pattern was=false
+1796778681 NUXEL_INPUT LOCKS[v0.9.47-beta] panel-check open=false
+1796778681 NUXEL_INPUT LOCKS[v0.9.47-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796778681 NUXEL_INPUT LOCKS[v0.9.47-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796778681 NUXEL_INPUT LOCKS[v0.9.47-beta] hide version=v0.9.47-beta state=UNLOCKED locked=0 visible=0
+1796778681 NUXEL_INPUT EVT unlock:home reason=pattern-verified ts=1796778681161
+1796778681 NUXEL_KEYBOARD_VISIBLE 0
+1796778681 HOST_ACTION nav-show -> navdock (fifo or queued request)
+1796778681 NUXEL_INPUT DRAWER_PERF {"event":"close","ms":180}
+1796778681 NUXEL_INPUT EVT home:complete state=CLOSED page=0 ts=1796778681349
+1796778681 NUXEL_INPUT EVT unlock:complete gen=1 locked=0 visible=0 ts=1796778681349
+1796778681 HOST_ACTION nav-show -> navdock (fifo or queued request)
+1796778681 HOST_AFTER_APP_CLOSE why=force-redraw zoom=1 repaint=1 focus=home
+1796778681 NUXEL_INPUT SAFEZONES profile=s10plus orientation=portrait blocked=[9,10] padding_dp=6 width=360 moved=[{"cluster":"status-right","shift":-68,"zone":9,"free":[0,276]}] dropped=[]
+1796778681 HOST_HOME_REFOCUS active=1 view_focus=1
+1796778681 NUXEL_INPUT EVT geometry:restored {"reason":"host-after-app-close","before":{"scrollY":0,"visualOffsetTop":0,"statusBar":{"x":0,"y":0,"w":360,"h":36,"transform":"none","display":"grid","visibility":"visible","opacity":"1"},"dock":{"x":0,"y":618,"w":360,"h":80,"transform":"none","display":"flex","visibility":"visible","opacity":"1"},"nav":null},"after":{"scrollY":0,"visualOffsetTop":0,"innerWidth":360,"innerHeight":760,"statusBar":{"x":0,"y":0,"w":360,"h":36,"transform":"none","display":"grid","visibility":"visible","opacity":"1"},"dock":{"x":0,"y":618,"w":360,"h":80,"transform":"none","display":"flex","visibility":"visible","opacity":"1"},"nav":null,"grid":{"x":0,"y":36,"w":360,"h":582,"transform":"none","display":"block","visibility":"visible","opacity":"1"}},"appState":"CLOSED"} ts=1796778681545
+1796778681 NUXEL_INPUT SECLOCK[a85] verify status={"success":true,"locked":false,"mode":"pattern","reason":"credential-verified","provider":"security_provider"}
+1796778681 NUXEL_INPUT EVT unlock reason=host-verified ts=1796778681548
+1796778681 NUXEL_INPUT STATUSBAR_OVERLAP_CHECK cells=5 overlaps=none
+1796778681 NUXEL_INPUT EVT home:backend converged=1 attempts=? ts=1796778681551
+1796778681 NUXEL_INPUT EVT geometry:restored {"reason":"home-ready-event:home-action","before":{"scrollY":0,"visualOffsetTop":0,"statusBar":{"x":0,"y":0,"w":360,"h":36,"transform":"none","display":"grid","visibility":"visible","opacity":"1"},"dock":{"x":0,"y":618,"w":360,"h":80,"transform":"none","display":"flex","visibility":"visible","opacity":"1"},"nav":null},"after":{"scrollY":0,"visualOffsetTop":0,"innerWidth":360,"innerHeight":760,"statusBar":{"x":0,"y":0,"w":360,"h":36,"transform":"none","display":"grid","visibility":"visible","opacity":"1"},"dock":{"x":0,"y":618,"w":360,"h":80,"transform":"none","display":"flex","visibility":"visible","opacity":"1"},"nav":null,"grid":{"x":0,"y":36,"w":360,"h":582,"transform":"none","display":"block","visibility":"visible","opacity":"1"}},"appState":"CLOSED"} ts=1796778681551
+1796778681 NUXEL_INPUT EVT geometry:restored {"reason":"home-ready","before":{"scrollY":0,"visualOffsetTop":0,"statusBar":{"x":0,"y":0,"w":360,"h":36,"transform":"none","display":"grid","visibility":"visible","opacity":"1"},"dock":{"x":0,"y":618,"w":360,"h":80,"transform":"none","display":"flex","visibility":"visible","opacity":"1"},"nav":null},"after":{"scrollY":0,"visualOffsetTop":0,"innerWidth":360,"innerHeight":760,"statusBar":{"x":0,"y":0,"w":360,"h":36,"transform":"none","display":"grid","visibility":"visible","opacity":"1"},"dock":{"x":0,"y":618,"w":360,"h":80,"transform":"none","display":"flex","visibility":"visible","opacity":"1"},"nav":null,"grid":{"x":0,"y":36,"w":360,"h":582,"transform":"none","display":"block","visibility":"visible","opacity":"1"}},"appState":"CLOSED"} ts=1796778681552
+1796778681 NUXEL_INPUT EVT home:input-check hit=app-list top=status-bar bottom=BODY focused=true offenders=none geometry={"innerWidth":360,"innerHeight":760,"dpr":2,"scrollX":0,"scrollY":0,"visualViewport":{"width":360,"height":760,"offsetTop":0,"offsetLeft":0,"scale":1},"statusBar":{"x":0,"y":0,"w":360,"h":36},"dock":{"x":0,"y":618,"w":360,"h":80},"navigation":null,"appGrid":{"x":0,"y":36,"w":360,"h":582},"bodyClass":"ready native-osk","topState":"standard"} ts=1796778681553
+1796778681 HOST_CONFIG_SET name=statusbar-model bytes=362
+## state-wlfb
+1796778670 FB_OWNER_BUSY lock=/run/nuxel-fb-owner.lock holder=6148 comm=phoc (refusing to be a second /dev/fb0 writer)
+## state-touch
+2026-12-09T01:11:10Z ARM_DONE off_rc=0 off_result='module_off_master:OK' fb_blank_rc=0 power=''
+2026-12-09T01:11:10Z ARMED_OK path=/dev/input/event2 name='sec_touchscreen' mt=1 direct=1 btn=1 slots=10 x=[0.4095] y=[0.4095] tsp_before='mutual:1, hover:0, cover:0, glove:0, stylus:0, palm:1, wet:1, prox:0, npm:1, lpm:0, test:0, flash:0, no_charger:0, wired_charger:1, wireless_charger:0, noise:0, supported_noise_mode:1, monitor_noise:0, cover_type:0, brush_mode:0, aod:0, aot:0spay:0, fod:0' tsp_after='mutual:1, hover:0, cover:0, glove:0, stylus:0, palm:1, wet:1, prox:0, npm:1, lpm:0, test:0, flash:0, no_charger:0, wired_charger:1, wireless_charger:0, noise:0, supported_noise_mode:1, monitor_noise:0, cover_type:0, brush_mode:0, aod:0, aot:0spay:0, fod:0'
+2026-12-09T01:11:18Z TOUCH_POINT slot=0 n=1
+2026-12-09T01:11:18Z TOUCH_POINT slot=0 n=2
+2026-12-09T01:11:18Z TOUCH_POINT slot=0 n=3
+2026-12-09T01:11:18Z TOUCH_POINT slot=0 n=4
+2026-12-09T01:11:18Z TOUCH_POINT slot=0 n=5
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=6
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=7
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=8
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=9
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=10
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=11
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=12
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=13
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=14
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=15
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=16
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=17
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=18
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=19
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=20
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=21
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=22
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=23
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=24
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=25
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=26
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=27
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=28
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=29
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=30
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=31
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=32
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=33
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=34
+2026-12-09T01:11:19Z TOUCH_POINT slot=0 n=35
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=36
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=37
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=38
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=39
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=40
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=41
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=42
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=43
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=44
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=45
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=46
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=47
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=48
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=49
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=50
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=51
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=52
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=53
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=54
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=55
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=56
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=57
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=58
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=59
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=60
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=61
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=62
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=63
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=64
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=65
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=66
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=67
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=68
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=69
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=70
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=71
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=72
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=73
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=74
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=75
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=76
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=77
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=78
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=79
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=80
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=81
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=82
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=83
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=84
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=85
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=86
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=87
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=88
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=89
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=90
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=91
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=92
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=93
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=94
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=95
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=96
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=97
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=98
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=99
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=100
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=101
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=102
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=103
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=104
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=105
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=106
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=107
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=108
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=109
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=110
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=111
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=112
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=113
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=114
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=115
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=116
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=117
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=118
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=119
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=120
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=121
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=122
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=123
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=124
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=125
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=126
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=127
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=128
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=129
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=130
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=131
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=132
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=133
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=134
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=135
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=136
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=137
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=138
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=139
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=140
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=141
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=142
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=143
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=144
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=145
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=146
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=147
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=148
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=149
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=150
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=151
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=152
+2026-12-09T01:11:20Z TOUCH_POINT slot=0 n=153
+2026-12-09T01:11:21Z TOUCH_POINT slot=0 n=154
+2026-12-09T01:11:21Z TOUCH_POINT slot=0 n=155
+2026-12-09T01:11:21Z TOUCH_POINT slot=0 n=156
+2026-12-09T01:11:21Z TOUCH_POINT slot=0 n=157
+## state-audio
+state=deferred
+card=0
+reason=PipeWire default sink not established
+at=2026-12-09T01:11:13Z
+ls: cannot access '/run/nuxel-audio-route.ready': No such file or directory
+## state-launcher
+http://127.0.0.1:8000/pwa/nuxel-home/index.html?boot=os&v=1796813054
+## session
+2026-12-09T01:11:10Z session start WAYLAND_DISPLAY=wayland-0 layout=/pwa/nuxel-home bridge_ok=yes url=http://127.0.0.1:8000/pwa/nuxel-home/index.html
+2026-12-09T01:11:10Z web server already serving on :8000
+2026-12-09T01:11:10Z publishing security boot state
+security-state published locked=true mode=pattern
+2026-12-09T01:11:13Z starting supervised shell chrome (navdock + statusbar + lock enforcement)
+Nuxel keyboard apply — root=/
+  osk=stevia (/usr/bin/phosh-osk-stevia)  compositor=phoc  text_input=zwp_text_input_manager_v3  hardware_keyboard=absent
+  keyboard.enabled                 applied
+  keyboard.auto_show               applied
+  keyboard.layout                  applied
+  keyboard.numeric_layout          provider-managed:stevia-numeric-view
+  keyboard.height_dp               provider-managed:stevia-theme (requested 300dp)
+  keyboard.key_repeat              applied
+  keyboard.haptics                 delegated:haptics-component
+  keyboard.clipboard               provider-managed:stevia-clipboard
+  keyboard.hardware_passthrough    observed:absent
+  keyboard.text_input_v1           applied:phoc-marker
+  evidence: //run/nuxel-keyboard.state
+2026-12-09T01:11:13Z session dbus /run/nuxel-wayland/bus
+2026-12-09T01:11:13Z started notification relay root pid=8149
+2026-12-09T01:11:13Z user session dbus /run/user/1000/bus
+2026-12-09T01:11:13Z started notification relay user pid=8188
+2026-12-09T01:11:13Z started flatpak-portal uid=nuxel pid=8211
+2026-12-09T01:11:13Z started xdg-desktop-portal-gtk uid=nuxel pid=8250
+2026-12-09T01:11:13Z started Nuxel FileChooser backend uid=nuxel pid=8280
+2026-12-09T01:11:14Z started xdg-desktop-portal uid=nuxel pid=8777
+2026-12-09T01:11:15Z started xdg-document-portal uid=nuxel pid=8797
+2026-12-09T01:11:15Z document portal mount ready /run/user/1000/doc
+2026-12-09T01:11:15Z starting standalone audio session
+2026-12-09T01:11:15Z flatpak pulse socket linked for nuxel
+2026-12-09T01:11:15Z audio socket permissions asserted for nuxel (continuous)
+2026-12-09T01:11:15Z no nuxel logind session; polkit agent not started (privileged prompts unavailable)
+2026-12-09T01:11:15Z no Wayland-capable polkit agent; Software transactions will report the blocker
+2026-12-09T01:11:15Z starting launcher host url=http://127.0.0.1:8000/pwa/nuxel-home/index.html
+## cinema
+absent
+## procs
+none
+## gpu
+{
+  "evidence": {
+    "egl_vendor": {
+      "library": "/usr/lib64/libEGL_mesa.so.0.0.0",
+      "path": "/etc/nuxel/egl-kbase.json"
+    },
+    "egl_version": "1.5",
+    "gl_version": "OpenGL ES 3.2 Mesa 26.3.0-devel (git-a5010bb447)",
+    "kbase_node": {
+      "mode": "0o666",
+      "path": "/dev/mali0"
+    },
+    "libraries": {
+      "/usr/lib64/libEGL_mesa.so.0.0.0": [
+        66319,
+        3741,
+        537152,
+        1796610649315993804
+      ],
+      "/usr/lib64/libgallium_dri.so": [
+        66319,
+        7341,
+        27576280,
+        1796610649359993804
+      ],
+      "/usr/lib64/libwlroots-0.19.so": [
+        66319,
+        7885,
+        1355544,
+        1796610651167993803
+      ]
+    },
+    "probe": "cache",
+    "renderer": "Mali-G76 MC12 (Panfrost)"
+  },
+  "ready": true,
+  "reason": null
+}
+
+no-fallback-file
+## wayland-restarts
+0
+## lock-lines
+1

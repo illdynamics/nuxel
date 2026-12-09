@@ -848,7 +848,7 @@
 
   <!-- ── USB NETWORKING / TETHERING (PWNAGE-107000) ───────────────────── -->
   <section id="tab-usbnet" class="panel">
-    <h2>USB network</h2>
+    <h2>Hotspot &amp; tethering</h2>
     <div class="card">
       <h3>USB networking &amp; tethering</h3>
       <p class="hint">USB networking gives the attached computer a local point-to-point
@@ -883,17 +883,22 @@
     </div>
     <div class="card">
       <h3>Wi-Fi hotspot</h3>
-      <p class="hint">Only available when the Wi&#8209;Fi driver actually supports AP mode.
-        Unsupported hardware is reported as UNSUPPORTED, never shown as ON.</p>
+      <p class="hint">Set the SSID and password before starting the hotspot. Stop an active hotspot before changing its credentials. Leave fields blank to reuse the saved configuration.</p>
       <div class="row wrap">
         <label>SSID <input id="hotspot-ssid" type="text" maxlength="32" autocomplete="off"></label>
-        <label>Password <input id="hotspot-password" type="password" maxlength="63"
+        <label>Password <input id="hotspot-password" type="password" minlength="8" maxlength="63"
           autocomplete="new-password"></label>
         <button id="hotspot-start">Start hotspot</button>
         <button id="hotspot-stop">Stop hotspot</button>
       </div>
       <pre id="hotspot-state" class="state" role="status" aria-live="polite">Reading Wi-Fi capabilities…</pre>
     </div>
+    <div class="card">
+      <h3>Network interface addresses</h3>
+      <p class="hint">Live interface state and assigned IPv4/IPv6 addresses, including Wi-Fi, cellular, VPN, Bluetooth PAN and USB where present.</p>
+      <pre id="network-address-state" class="state" role="status">Reading interfaces…</pre>
+    </div>
+    <p id="sharing-result" class="state" role="status" aria-live="polite"></p>
   </section>
 
   <!-- ── CAMERA DRIVER STATUS (PWNAGE-50000) ──────────────────────────── -->
@@ -1118,7 +1123,7 @@
 <script src="graphics-diagnostics.js?v=p52000"></script>
 <script src="services-settings.js?v=p88000"></script>
 <script src="firewall-settings.js?v=2"></script>
-<script src="usb-network-settings.js?v=usbnet2601"></script>
+<script src="usb-network-settings.js?v=endgame1"></script>
 <script type="module" src="penguru-settings.js?v=perf10-poll01"></script>
 </body>
 </html>

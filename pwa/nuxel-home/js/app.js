@@ -517,7 +517,7 @@ class NuxelHome {
 
     _finishBootSplash() {
         // PWNAGE-90000: an ordinary owner-requested launcher reload is NOT a
-        // boot.  It must never replay the boot animation, preload cover,
+        // boot.  It must never replay the boot animation,
         // power-menu overlay or the dark-blue splash rectangle.  reloadLauncher
         // leaves a one-shot sessionStorage marker for exactly this transition.
         let launcherReload = false;
@@ -528,14 +528,13 @@ class NuxelHome {
         if (launcherReload) {
             const splash = document.getElementById('boot-splash');
             if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
-            const cover = document.getElementById('preload-cover');
-            if (cover) { cover.hidden = true; cover.style.display = 'none'; }
+
             document.querySelectorAll('.nuxel-reboot-overlay, #nuxel-reboot-overlay, .toast').forEach((el) => {
                 try { el.remove(); } catch (e) {}
             });
             try { document.documentElement.classList.remove('nuxel-boot-os'); } catch (e) {}
-            this._preloadCoverDone = true;
-            document.body.classList.add('ready', 'preload-ready');
+
+            document.body.classList.add('ready');
             this._inputTrace('reload:clean-document-first-frame');
             return;
         }
@@ -559,7 +558,7 @@ class NuxelHome {
                 const splash = document.getElementById('boot-splash');
                 if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
                 hide();
-                this._holdPreloadCover();
+
                 return;
             }
         } catch (e) { /* URLSearchParams unavailable: fall through to normal path */ }
@@ -582,124 +581,6 @@ class NuxelHome {
         });
         video.addEventListener('error', hide);
         setTimeout(hide, 12000);
-    }
-
-    /* PWNAGE-36000: hold the opaque first-frame cover until the mpv preload
-       overlay has actually presented a frame.  The native controller writes
-       /run/nuxel/preload-cinema.overlay; the session exposes it as the
-       same-origin preload-status.json.  States:
-         starting -> keep waiting
-         covered  -> reveal the real lockscreen underneath the video
-         fallback/done -> reveal the lockscreen (fail-open)
-       A 15 s poll deadline and a 15 s hard stop make a missing/stuck marker
-       harmless; the early controller waits for launcher_ready before it maps
-       mpv, so this cover is what hides WebKit until the video is on top. */
-    _holdPreloadCover() {
-        if (this._preloadCoverDone) return;
-        const cover = document.getElementById('preload-cover');
-        if (!cover) return;
-        const started = Date.now();
-        let revealing = false;
-        const reveal = (why) => {
-            if (this._preloadCoverDone || revealing) return;
-            revealing = true;
-            preloadLockscreen().then(() => new Promise((resolve) => {
-                const raf = window.requestAnimationFrame || ((fn) => setTimeout(fn, 0));
-                raf(() => raf(resolve));
-            })).then(() => {
-                if (this._preloadCoverDone) return;
-                this._preloadCoverDone = true;
-                document.body.classList.add('preload-ready');
-                try { console.log('[Nuxel] preload cover released: ' + why); } catch (e) {}
-            });
-        };
-        // The preloading clip is composited ABOVE this WebView.  When mpv exits
-        // the panel shows whatever WebKit last painted, so the lockscreen
-        // wallpaper/lockhead must already be decoded.  Waiting for a real image
-        // decode here is what removes the black/white frame between the MP4 and
-        // the lockscreen; it is bounded and never blocks first paint.
-        const preloadLockscreen = () => new Promise((resolve) => {
-            const urls = ['/assets/nuxel-lockscreen.jpg', '/assets/nuxel-lockhead.png',
-                          '/assets/nuxel-connection-mode.png', '/assets/nuxel-file-transfer.png'];
-            let left = urls.length;
-            const done = () => { if (--left <= 0) resolve(); };
-            urls.forEach((src) => {
-                const img = new Image();
-                img.onload = () => {
-                    if (img.decode) img.decode().then(done, done);
-                    else done();
-                };
-                img.onerror = done;
-                img.src = src;
-                if (img.complete && img.naturalWidth) {
-                    if (img.decode) img.decode().then(done, done); else done();
-                }
-            });
-            setTimeout(resolve, 2500);
-        });
-        const endpoint = new URL('preload-status.json', window.location.href);
-        const timeoutMs = 15000;
-        // The controller can publish "covered" before this document has even
-        // committed (mpv maps first, the PWA loads a few hundred ms later).
-        // Releasing on the first poll then exposed the lockscreen while the
-        // video was still compositing.  Hold the poster frame for a short
-        // bounded grace period so the first video frames are on the panel.
-        const minHoldMs = 1400;
-        let backoffMs = 100;
-        let statusMissingSince = 0;
-        const schedule = (fn, delayMs) => {
-            if (this._preloadCoverDone) return;
-            setTimeout(fn, delayMs);
-        };
-        const poll = () => {
-            if (this._preloadCoverDone) return;
-            const elapsed = Date.now() - started;
-            endpoint.searchParams.set('_', String(Date.now()));
-            fetch(endpoint.toString(), { cache: 'no-store' })
-                .then((r) => {
-                    if (!r || !r.ok) {
-                        // The status document is missing (404) or the server is
-                        // not serving it.  This is not a slow controller, so a
-                        // stale/misrouted docroot must not hold the opaque boot
-                        // poster up for the whole timeout.  A few seconds is
-                        // enough to cover a normal session-start race.
-                        if (!statusMissingSince) statusMissingSince = Date.now();
-                        if (Date.now() - statusMissingSince >= 4000) reveal('status-missing');
-                        return null;
-                    }
-                    statusMissingSince = 0;
-                    return r.json();
-                })
-                .then((doc) => {
-                    if (this._preloadCoverDone) return;
-                    backoffMs = 100;
-                    const terminal = doc && (doc.state === 'fallback' || doc.state === 'done');
-                    const covered = doc && doc.state === 'covered';
-                    if (terminal) { reveal('marker:' + doc.state); return; }
-                    if (covered) {
-                        if (elapsed < minHoldMs) {
-                            schedule(poll, Math.min(100, minHoldMs - elapsed));
-                            return;
-                        }
-                        reveal('marker:covered');
-                        return;
-                    }
-                    if (elapsed >= timeoutMs) { reveal('timeout'); return; }
-                    schedule(poll, 100);
-                })
-                .catch(() => {
-                    if (!statusMissingSince) statusMissingSince = Date.now();
-                    if (Date.now() - statusMissingSince >= 6000) { reveal('status-unavailable'); return; }
-                    if (elapsed >= timeoutMs) { reveal('timeout-fetch-error'); return; }
-                    // A missing status file (404) or fetch error is the common
-                    // warm-boot case. Back off instead of hammering nuxel-web
-                    // every 100 ms while the hard timeout still bounds the cover.
-                    backoffMs = Math.min(1000, Math.max(100, backoffMs * 2));
-                    schedule(poll, backoffMs);
-                });
-        };
-        poll();
-        setTimeout(() => reveal('hard-timeout'), 15000);
     }
 
     async _registerServiceWorker() {
@@ -1795,7 +1676,12 @@ class NuxelHome {
         if (this.components.search && this.components.search.isOpen) this.components.search.close();
         if (this.components.qs && this.components.qs.isOpen) this.components.qs.close();
         if (window.launcher) { window.launcher.closeDrawer(); window.launcher.exitEditMode(); }
-        if (window.recents) window.recents.toggle('system-nav');
+        if (!window.recents) return;
+        if (window.recents.isOpen) { window.recents.close('system-nav'); return; }
+        // Recents lives in Home's WebKit surface, behind external Wayland apps.
+        this._backgroundForegroundApp();
+        this.home();
+        if (!this._isLocked()) window.recents.open('system-nav');
     }
 
     _isLocked() { return !!(this.lockscreen && this.lockscreen.isLocked()); }
@@ -2483,7 +2369,7 @@ class NuxelHome {
         // PWNAGE-90000: one explicit reload lifecycle.  Mark the reload (so the
         // new document does not replay boot chrome), synchronously retire every
         // transient overlay that belongs to the old document, release input
-        // capture, hide the opaque preload cover, then reload after one frame.
+        // capture, then reload after one frame.
         try { window.sessionStorage.setItem('nuxel:launcher-reload', String(Date.now())); } catch (e) {}
         try {
             this._dismissKeyboard();
@@ -2492,8 +2378,7 @@ class NuxelHome {
         try {
             document.querySelectorAll('#nuxel-reboot-overlay, .nuxel-reboot-overlay, #boot-splash, .toast, .pwa-app-status')
                 .forEach((el) => { try { el.remove(); } catch (e) {} });
-            const cover = document.getElementById('preload-cover');
-            if (cover) { cover.hidden = true; cover.style.display = 'none'; }
+
             if (window.NuxelImmersive) window.NuxelImmersive.reset();
             if (document.exitPointerLock) document.exitPointerLock();
             if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
