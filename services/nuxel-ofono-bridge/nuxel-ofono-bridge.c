@@ -65,14 +65,14 @@ typedef struct {
      * periodic call-list reconciliation never re-registers an object that is
      * already exported (which logs "object already exported" and, worse, can
      * race GNOME Calls' introspection). */
-    GHashTable *exported_calls;     /* path -> (gpointer)1 */
+    GHashTable *exported_calls;     /* path -> GDBus registration id */
 
     /* Periodic refresh + upstream reconnect timeouts. */
     guint refresh_src;              /* 0 when not scheduled */
     guint reconnect_src;            /* 0 when not scheduled */
 } Bridge;
 
-static gboolean register_ofono_object(GDBusConnection *conn, const gchar *path,
+static guint register_ofono_object(GDBusConnection *conn, const gchar *path,
                                       const gchar *xml, gpointer user);
 static gboolean emit_modem_added_if_online(Bridge *b);
 static gboolean refresh_tick(gpointer user);
@@ -108,6 +108,7 @@ cm_state_to_ofono(const gchar *cm)
         !strcmp(cm, "connecting")) return "dialing";
     if (!strcmp(cm, "ringing")) return "alerting";
     if (!strcmp(cm, "incoming")) return "incoming";
+    if (!strcmp(cm, "waiting")) return "waiting";
     if (!strcmp(cm, "ended") || !strcmp(cm, "failed") ||
         !strcmp(cm, "disconnecting")) return "disconnected";
     return "disconnected";
@@ -138,6 +139,8 @@ upsert_call(Bridge *b, guint32 id, const gchar *number, const gchar *cm_state,
             g_hash_table_remove(b->call_state, path);
             g_hash_table_remove(b->call_id, path);
             g_hash_table_remove(b->call_incoming, path);
+            guint reg = GPOINTER_TO_UINT(g_hash_table_lookup(b->exported_calls, path));
+            if (reg && b->system) g_dbus_connection_unregister_object(b->system, reg);
             g_hash_table_remove(b->exported_calls, path);
             if (b->system)
                 g_dbus_connection_emit_signal(b->system, NULL, OFONO_MODEM,
@@ -149,9 +152,11 @@ upsert_call(Bridge *b, guint32 id, const gchar *number, const gchar *cm_state,
     }
 
     gboolean is_new = !g_hash_table_contains(b->calls, path);
+    gboolean state_changed = g_strcmp0(g_hash_table_lookup(b->call_state, path), ofono_state) != 0;
     if (is_new && b->system && !g_hash_table_contains(b->exported_calls, path)) {
-        if (register_ofono_object(b->system, path, xml_voicecall, b))
-            g_hash_table_add(b->exported_calls, g_strdup(path));
+        guint reg = register_ofono_object(b->system, path, xml_voicecall, b);
+        if (!reg) { g_free(path); return; }
+        g_hash_table_insert(b->exported_calls, g_strdup(path), GUINT_TO_POINTER(reg));
     }
     g_hash_table_replace(b->calls, path, g_strdup(number ? number : ""));
     g_hash_table_replace(b->call_state, path, g_strdup(ofono_state));
@@ -170,7 +175,7 @@ upsert_call(Bridge *b, guint32 id, const gchar *number, const gchar *cm_state,
                 "org.ofono.VoiceCallManager", "CallAdded",
                 g_variant_new("(o@a{sv})", path,
                     g_variant_builder_end(&props)), NULL);
-        } else {
+        } else if (state_changed) {
             g_dbus_connection_emit_signal(b->system, NULL, path,
                 "org.ofono.VoiceCall", "PropertyChanged",
                 g_variant_new("(sv)", "State", g_variant_new_string(ofono_state)),
@@ -342,43 +347,39 @@ vcm_get_properties(GDBusMethodInvocation *inv)
     g_dbus_method_invocation_return_value(inv, g_variant_new("(@a{sv})", g_variant_builder_end(&props)));
 }
 
-/* Find the call object path for the most recently created OUTGOING call.
- * radiod's Dial returns only a bool; the real call id is learned by polling
- * GetCalls immediately after a successful Dial.  Returning the hardcoded
- * "/nuxel0/voicecall00" here misled GNOME Calls: it tracked a phantom object
- * while the real call (id >= 1) appeared at /nuxel0/voicecallNN via the
- * CallAdded signal, so the app never bound its dial to the actual call (no
- * in-call controls, and the "call did not come from this app" symptom). */
-static gchar *
-find_outgoing_call_path(Bridge *b, const gchar *number)
+/* Reconcile a complete successful Radio1 snapshot.  Never infer that a
+ * call ended from a transport error.  Missing ids in a successful snapshot
+ * are terminal, even if an individual state signal was lost. */
+static GVariant *
+reconcile_calls(Bridge *b)
 {
-    (void)number;  /* matched below where radiod reports the dialed party */
+    if (!b->upstream || g_dbus_connection_is_closed(b->upstream)) return NULL;
     GError *err = NULL;
-    GVariant *r = radio_call(b, "GetCalls", NULL,
-                             G_VARIANT_TYPE("(a(ussb))"), &err);
-    if (!r) { g_clear_error(&err); return g_strdup("/nuxel0/voicecall00"); }
+    GVariant *r = g_dbus_connection_call_sync(b->upstream, RADIO_BUS, RADIO_PATH,
+        RADIO_IFACE, "GetCalls", NULL, G_VARIANT_TYPE("(a(ussb))"),
+        G_DBUS_CALL_FLAGS_NO_AUTO_START, 2000, NULL, &err);
+    if (!r) { g_clear_error(&err); return NULL; }
     GVariant *arr = g_variant_get_child_value(r, 0);
+    GHashTable *seen = g_hash_table_new(g_direct_hash, g_direct_equal);
     GVariantIter it; g_variant_iter_init(&it, arr);
-    guint32 cid; const gchar *st, *who; gboolean inc;
-    guint32 best_id = 0;
-    gchar *best_path = NULL;
-    while (g_variant_iter_next(&it, "(u&s&sb)", &cid, &st, &who, &inc)) {
-        if (inc) continue;  /* only outgoing calls we just created */
-        /* Prefer a dialing/proceeding call; fall back to the highest id. */
-        if (cid > best_id) {
-            best_id = cid;
-            g_free(best_path);
-            best_path = g_strdup_printf("%s/voicecall%02u", OFONO_MODEM, cid);
-        }
+    guint32 id; const gchar *state, *who; gboolean inc;
+    while (g_variant_iter_next(&it, "(u&s&sb)", &id, &state, &who, &inc)) {
+        g_hash_table_add(seen, GUINT_TO_POINTER(id));
+        upsert_call(b, id, who, state, inc);
     }
-    g_variant_unref(arr);
+    GArray *gone = g_array_new(FALSE, FALSE, sizeof(guint32));
+    GHashTableIter cached; gpointer value;
+    g_hash_table_iter_init(&cached, b->call_id);
+    while (g_hash_table_iter_next(&cached, NULL, &value)) {
+        id = GPOINTER_TO_UINT(value);
+        if (!g_hash_table_contains(seen, value)) g_array_append_val(gone, id);
+    }
+    for (guint i = 0; i < gone->len; i++)
+        upsert_call(b, g_array_index(gone, guint32, i), "", "ended", FALSE);
+    g_array_unref(gone);
+    g_hash_table_unref(seen);
     g_variant_unref(r);
-    if (!best_path) {
-        /* No outgoing call yet (radiod may still be composing it): return the
-         * conventional path; the real object arrives via CallAdded. */
-        best_path = g_strdup("/nuxel0/voicecall00");
-    }
-    return best_path;
+    return arr;
 }
 
 static void
@@ -387,21 +388,49 @@ vcm_dial(Bridge *b, GDBusMethodInvocation *inv, GVariant *params)
     const gchar *number, *hide;
     g_variant_get(params, "(&s&s)", &number, &hide);
     (void)hide;
-    GError *err = NULL;
-    if (!radio_call_bool(b, "Dial", g_variant_new("(s)", number), &err)) {
-        g_dbus_method_invocation_return_dbus_error(inv,
-            "org.ofono.Error.Failed",
-            err ? err->message : "Dial refused by radiod");
-        g_clear_error(&err);
+    GVariant *before = reconcile_calls(b);
+    if (!before) {
+        g_dbus_method_invocation_return_dbus_error(inv, "org.ofono.Error.Failed",
+            "Cannot establish authoritative call state before Dial");
         return;
     }
-    /* oFono returns the call path.  radiod's Dial replies only with a bool,
-     * so poll GetCalls to learn the real call id and return a path that
-     * matches the object subsequently exposed via CallAdded.  This keeps
-     * GNOME Calls' dial bound to the actual call so its in-call controls and
-     * state tracking work independently of Nuxel Phone. */
-    gchar *path = find_outgoing_call_path(b, number);
-    g_dbus_method_invocation_return_value(inv, g_variant_new("(o)", path));
+    GHashTable *old = g_hash_table_new(g_direct_hash, g_direct_equal);
+    GVariantIter it; g_variant_iter_init(&it, before);
+    guint32 id; const gchar *state, *who; gboolean inc;
+    while (g_variant_iter_next(&it, "(u&s&sb)", &id, &state, &who, &inc))
+        g_hash_table_add(old, GUINT_TO_POINTER(id));
+    g_variant_unref(before);
+
+    GError *err = NULL;
+    if (!radio_call_bool(b, "Dial", g_variant_new("(s)", number), &err)) {
+        g_dbus_method_invocation_return_dbus_error(inv, "org.ofono.Error.Failed",
+            err ? err->message : "Dial refused by radiod");
+        g_clear_error(&err);
+        g_hash_table_unref(old);
+        return;
+    }
+    GVariant *after = reconcile_calls(b);
+    gchar *path = NULL;
+    guint candidates = 0;
+    if (after) {
+        g_variant_iter_init(&it, after);
+        while (g_variant_iter_next(&it, "(u&s&sb)", &id, &state, &who, &inc)) {
+            if (inc || g_hash_table_contains(old, GUINT_TO_POINTER(id)) ||
+                !strcmp(cm_state_to_ofono(state), "disconnected")) continue;
+            candidates++;
+            g_free(path);
+            path = g_strdup_printf("%s/voicecall%02u", OFONO_MODEM, id);
+        }
+        g_variant_unref(after);
+    }
+    g_hash_table_unref(old);
+    /* Dial has already been accepted. Do not retry or invent a call object
+     * when the binding is ambiguous. Subsequent Radio1 events reconcile it. */
+    if (candidates == 1 && path && g_hash_table_contains(b->exported_calls, path))
+        g_dbus_method_invocation_return_value(inv, g_variant_new("(o)", path));
+    else
+        g_dbus_method_invocation_return_dbus_error(inv, "org.ofono.Error.Failed",
+            "Dial accepted but call binding uncertain; inspect current calls before retrying");
     g_free(path);
 }
 
@@ -421,6 +450,13 @@ vcm_hangup_all(Bridge *b, GDBusMethodInvocation *inv)
 static void
 vcm_get_calls(Bridge *b, GDBusMethodInvocation *inv)
 {
+    GVariant *snapshot = reconcile_calls(b);
+    if (snapshot) g_variant_unref(snapshot);
+    else {
+        g_dbus_method_invocation_return_dbus_error(inv, "org.ofono.Error.Failed",
+            "Radio1 call state unavailable");
+        return;
+    }
     GVariantBuilder arr;
     g_variant_builder_init(&arr, G_VARIANT_TYPE("a(oa{sv})"));
 
@@ -480,8 +516,29 @@ vc_get_properties(Bridge *b, GDBusMethodInvocation *inv, const gchar *path)
 }
 
 static void
-vc_answer(Bridge *b, GDBusMethodInvocation *inv)
+vc_answer(Bridge *b, GDBusMethodInvocation *inv, const gchar *path)
 {
+    GVariant *snapshot = reconcile_calls(b);
+    const gchar *state = g_hash_table_lookup(b->call_state, path);
+    if (!snapshot || !state ||
+        (strcmp(state, "incoming") && strcmp(state, "waiting"))) {
+        if (snapshot) g_variant_unref(snapshot);
+        g_dbus_method_invocation_return_dbus_error(inv, "org.ofono.Error.Failed",
+            "Call is no longer an incoming offer");
+        return;
+    }
+    /* Legacy AnswerCall has no id argument: refuse an ambiguous offer set. */
+    guint offers = 0;
+    GHashTableIter it; gpointer value;
+    g_hash_table_iter_init(&it, b->call_state);
+    while (g_hash_table_iter_next(&it, NULL, &value))
+        if (!strcmp(value, "incoming") || !strcmp(value, "waiting")) offers++;
+    g_variant_unref(snapshot);
+    if (offers != 1) {
+        g_dbus_method_invocation_return_dbus_error(inv, "org.ofono.Error.Failed",
+            "Ambiguous incoming call selection");
+        return;
+    }
     GError *err = NULL;
     if (!radio_call_bool(b, "AnswerCall", NULL, &err)) {
         g_dbus_method_invocation_return_dbus_error(inv,
@@ -498,9 +555,18 @@ vc_hangup(Bridge *b, GDBusMethodInvocation *inv, const gchar *path)
     GError *err = NULL;
     /* Radio1 HangupCall hangs up the single active call. For a specific
      * incoming call, RejectCall(id) is more precise. */
+    GVariant *snapshot = reconcile_calls(b);
     guint32 id = GPOINTER_TO_UINT(g_hash_table_lookup(b->call_id, path));
+    const gchar *state = g_hash_table_lookup(b->call_state, path);
+    if (!snapshot || !id || !state) {
+        if (snapshot) g_variant_unref(snapshot);
+        g_dbus_method_invocation_return_dbus_error(inv, "org.ofono.Error.Failed",
+            "Call no longer exists or Radio1 unavailable");
+        return;
+    }
+    g_variant_unref(snapshot);
     gboolean ok;
-    if (id && GPOINTER_TO_INT(g_hash_table_lookup(b->call_incoming, path))) {
+    if (!strcmp(state, "incoming") || !strcmp(state, "waiting")) {
         ok = radio_call_bool(b, "RejectCall", g_variant_new("(u)", id), &err);
     } else {
         ok = radio_call_bool(b, "HangupCall", NULL, &err);
@@ -555,7 +621,7 @@ handle_method(GDBusConnection *conn, const gchar *sender, const gchar *path,
         else g_dbus_method_invocation_return_dbus_error(inv, "org.ofono.Error.NotImplemented", method);
     } else if (!strcmp(iface, "org.ofono.VoiceCall")) {
         if (!strcmp(method, "GetProperties")) vc_get_properties(b, inv, path);
-        else if (!strcmp(method, "Answer")) vc_answer(b, inv);
+        else if (!strcmp(method, "Answer")) vc_answer(b, inv, path);
         else if (!strcmp(method, "Hangup")) vc_hangup(b, inv, path);
         else if (!strcmp(method, "Deflect")) vc_deflect(b, inv, path);
         else g_dbus_method_invocation_return_dbus_error(inv, "org.ofono.Error.NotImplemented", method);
@@ -602,7 +668,7 @@ static const gchar *xml_modem =
 "</interface>"
 "</node>";
 
-static gboolean
+static guint
 register_ofono_object(GDBusConnection *conn, const gchar *path,
                       const gchar *xml, gpointer user)
 {
@@ -610,16 +676,18 @@ register_ofono_object(GDBusConnection *conn, const gchar *path,
     GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(xml, &err);
     if (!node) { g_warning("bad xml for %s: %s", path, err->message); g_clear_error(&err); return FALSE; }
     gboolean ok = TRUE;
+    guint registration_id = 0;
     for (GDBusInterfaceInfo **it = node->interfaces; *it; it++) {
         GDBusInterfaceInfo *iface = *it;
-        if (!g_dbus_connection_register_object(conn, path, iface, &VTABLE,
-                                               user, NULL, &err)) {
+        registration_id = g_dbus_connection_register_object(conn, path, iface, &VTABLE,
+                                               user, NULL, &err);
+        if (!registration_id) {
             g_warning("register %s.%s failed: %s", path, iface->name, err->message);
             g_clear_error(&err); ok = FALSE;
         }
     }
     g_dbus_node_info_unref(node);
-    return ok;
+    return ok ? registration_id : 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -642,7 +710,8 @@ on_radio_signal(GDBusConnection *conn, const gchar *sender, const gchar *path,
         gchar *path = NULL; gchar *num = NULL;
         lookup_call_by_id(b, id, &path, &num);
         if (path) {
-            upsert_call(b, id, num, state, FALSE);
+            gboolean inc = GPOINTER_TO_INT(g_hash_table_lookup(b->call_incoming, path)) != 0;
+            upsert_call(b, id, num, state, inc);
         } else {
             /* New call: refresh from GetCalls to learn number + direction. */
             GError *err = NULL;
@@ -674,7 +743,7 @@ on_radio_signal(GDBusConnection *conn, const gchar *sender, const gchar *path,
             GVariantIter it; g_variant_iter_init(&it, arr);
             guint32 cid; const gchar *st2, *who; gboolean inc;
             while (g_variant_iter_next(&it, "(u&s&sb)", &cid, &st2, &who, &inc)) {
-                if (cid == id) upsert_call(b, cid, who, st2, TRUE);
+                if (cid == id) upsert_call(b, cid, who, st2, inc);
             }
             g_variant_unref(arr); g_variant_unref(r);
         }
@@ -754,6 +823,10 @@ refresh_tick(gpointer user)
     gboolean prev_sim = b->sim_ready;
     gboolean prev_ims = b->ims_registered;
     refresh_modem_state(b);
+    if (g_hash_table_size(b->calls)) {
+        GVariant *snapshot = reconcile_calls(b);
+        if (snapshot) g_variant_unref(snapshot);
+    }
 
     if (b->sim_ready && !prev_sim) {
         /* SIM became ready: expose the modem now. */
@@ -796,11 +869,14 @@ system_bus_ready(GObject *src, GAsyncResult *res, gpointer user)
         G_BUS_NAME_OWNER_FLAGS_NONE, on_name_acquired, NULL, NULL, NULL);
 
     /* Subscribe to upstream Radio1 signals. */
-    g_dbus_connection_signal_subscribe(b->upstream, RADIO_BUS, RADIO_IFACE,
-        NULL, RADIO_PATH, NULL, G_DBUS_SIGNAL_FLAGS_NONE,
-        on_radio_signal, b, NULL);
+    if (b->upstream)
+        g_dbus_connection_signal_subscribe(b->upstream, RADIO_BUS, RADIO_IFACE,
+            NULL, RADIO_PATH, NULL, G_DBUS_SIGNAL_FLAGS_NONE,
+            on_radio_signal, b, NULL);
 
     refresh_modem_state(b);
+    GVariant *snapshot = reconcile_calls(b);
+    if (snapshot) g_variant_unref(snapshot);
 
     /* Expose the modem (emit ModemAdded) only once it is genuinely online.
      * If the SIM/IMS is not ready yet (a normal early-boot state), the first
@@ -852,7 +928,7 @@ reconnect_upstream(Bridge *b)
     }
     if (!connect_upstream(b))
         return FALSE;
-    if (b->system && b->modem_added_emitted) {
+    if (b->system) {
         g_dbus_connection_signal_subscribe(b->upstream, RADIO_BUS, RADIO_IFACE,
             NULL, RADIO_PATH, NULL, G_DBUS_SIGNAL_FLAGS_NONE,
             on_radio_signal, b, NULL);
