@@ -47,14 +47,14 @@
   </screenshots>
 
   <releases>
-    <release version="0.9.47-beta" date="2026-12-09">
-      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.47-beta</url>
+    <release version="0.9.48-beta" date="2026-12-09">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.48-beta</url>
       <description>
-        <p>Nuxel OS v0.9.47-beta — Operation Silent Penguin: silent, faster boot.</p>
+        <p>Nuxel OS v0.9.48-beta — PERF18W final polish (Stremio 1080p).</p>
         <ul>
-          <li>Pre-lockscreen cinema, startup cue and preload cover permanently removed</li>
-          <li>Exact-path upgrade migration for existing installations (rollback kept)</li>
-          <li>Three qualified reboots faster than the unchanged baseline</li>
+          <li>Application-scoped orientation: Stremio opens landscape and the exact previous orientation, lock and automatic-rotation policy is restored on exit or crash</li>
+          <li>Orientation owner stops re-emitting an unchanged presenter frame every tick</li>
+          <li>Real ELF foreign-toplevel helper restored; Stremio keeps GNOME Platform 50 WebKitGTK 2.54.1</li>
         </ul>
       </description>
     </release>

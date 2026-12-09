@@ -57,17 +57,28 @@ for name in ("libgallium_dri.so", "libEGL_mesa.so.0.0.0"):
     "ICD": {"library_path": str(pathlib.Path(sys.argv[3]).absolute() / "lib/libEGL_mesa.so.0.0.0")},
 }, indent=2) + "\n")
 PY
-for file in "$stage"/lib*; do
-  # install(1) writes to a temporary target and rename(2)s it into place, so it
-  # atomically replaces the destination file without truncating a mapped inode.
-  # It is also portable (BSD/GNU) unlike `mv -T`, and never treats DEST as a
-  # directory. Keep the staged generation coherent across the pair.
-  install -m 0644 "$file" "$DEST/lib/${file##*/}"
-done
+# Files were already staged on the destination filesystem. Publish each
+# complete file with rename(2), not install(1)'s unlink/copy sequence.
+# Individual renames are atomic, NOT an atomic multi-file transaction:
+# stop all vendor consumers before running this script.
+python3 - "$stage" "$DEST" <<'PY'
+import os, pathlib, sys
+stage, dest = map(pathlib.Path, sys.argv[1:])
+lib = dest / "lib"
+dri = lib / "dri"
+for directory in (lib, dri):
+    if directory.is_symlink() or not directory.is_dir():
+        raise SystemExit("unsafe vendor destination: " + str(directory))
+for file in sorted(stage.glob("lib*")):
+    os.replace(file, lib / file.name)
+link = stage / "panfrost_dri.so"
+link.symlink_to("../libgallium_dri.so")
+os.replace(link, dri / link.name)
+os.chmod(stage / "egl-kbase.json", 0o644)
+os.replace(stage / "egl-kbase.json", dest / "egl-kbase.json")
+PY
 for dep in libxml2.so.2 libedit.so.0 libSPIRV-Tools.so; do
   [ -f "$LICENSE_BIN/$dep" ] || rm -f -- "$DEST/lib/$dep"
 done
-ln -sfn ../libgallium_dri.so "$DEST/lib/dri/panfrost_dri.so"
-install -m 0644 "$stage/egl-kbase.json" "$DEST/egl-kbase.json"
 sha256sum "$DEST/lib/libgallium_dri.so" "$DEST/lib/libEGL_mesa.so.0.0.0"
 echo "staged manifest-qualified Flatpak kbase EGL set in $DEST"

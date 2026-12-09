@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-09 — v0.9.48-beta: PERF18W final polish — application-scoped orientation
+
+- **Application-scoped orientation.** Forcing an app's orientation (Stremio
+  landscape) is no longer a global mode write.  `nuxel-orientationd` captures
+  the previous owner policy (mode, effective pose, lock and automatic-rotation
+  behaviour) on the first app claim and restores it **exactly** — never a
+  hard-coded portrait — on close, crash, stale ownership, app switch, Home and
+  session/daemon restart.  New pure model `nuxel_orientation/scopes.py`
+  (unit-tested) plus `app-scope {set,release,cleanup,reconcile,status}`.
+  `com.stremio.Stremio` is forced landscape as a scope in
+  `configs/nuxel/orientation/app-defaults.json`.
+- **Measured on the S10+** (physical compositor, real toplevels): portrait,
+  landscape, reverse-portrait and auto previous policies all restore exactly;
+  25/25 clean Stremio open/close cycles and 5/5 SIGKILL crash cycles restored
+  the previous pose (300–900 ms, no stale override).
+- **Orientation owner no longer churns the presenter.** The 2 s tick rewrote
+  `status.json` with identical content and nudged the presenter/input sidecars
+  on an unchanged surface; a steady-state publish is now a no-op unless
+  something observably changed.
+- **Foreign-toplevel helper repaired.** The deployed
+  `/usr/lib/nuxel/nuxel-foreign-toplevel` was a shell-interpreted C source; it
+  is now a real ELF built on-device from the vendored
+  `wlr-foreign-toplevel-management` protocol, and the protocol XML is tracked.
+- **Preserved:** GNOME Platform 50 pinned WebKitGTK 2.54.1, kbase/panfrost
+  Mesa, DMA-BUF and native DECON, Stremio launch policy, Flatpak sandboxing.
+- **Known limitations:** software-decoded 4K is slightly choppy (native Samsung
+  MFC hardware decode is PERF19); startup/menu flicker attribution is still
+  under investigation (see `docs/perf18w/`).
+
 ## 2026-12-09 — v0.9.47-beta: Operation Silent Penguin (qualified implementation, performance gate FAILED)
 
 - **Removed** the pre-lockscreen cinema controller, its dedicated clip, the

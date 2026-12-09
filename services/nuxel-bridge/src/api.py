@@ -258,7 +258,7 @@ DEV_LOOPBACK_BYPASS = (
 # downgrade. NUXEL_BRIDGE_VERSION is the host IMPLEMENTATION version and is
 # allowed to move independently.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.47-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.48-beta')
 
 # Canonical launcher registry, shared with the PWA (pwa/nuxel-common/app-registry.json)
 # and the native shell. The rootfs installs it at /etc/nuxel/app-registry/.
@@ -464,6 +464,8 @@ APP_ORIENTATION_MODES = ("portrait", "reverse-portrait", "landscape", "reverse-l
 # These helpers are module-level so a background watcher can use them without
 # constructing a request handler.
 ORIENTATION_FOCUS_WATCH = None
+# Per-scope consecutive "toplevel absent" counters (reaper grace).
+_SCOPE_REAPER = {}
 
 
 def load_app_orientation_defaults():
@@ -600,50 +602,221 @@ def _active_toplevel_app_id(listing):
     return None
 
 
-def _orientation_focus_watch_worker():
-    """Apply an app's default rotation whenever it becomes foreground.
+ORIENTATIOND_BIN = "/usr/libexec/nuxel/nuxel-orientationd"
 
-    This is the safety net for launches that do not pass through /apps/exec
-    (desktop entries, Flatpak exports, another app handing over a file).  It
-    only acts on foreground *changes*, so a manual rotation is never fought
-    while the same app stays in front.  A FORCED app is the exception: its
-    mode is re-asserted every tick, which is what makes the lock hold.
+
+def _orientationd(args, timeout=15, as_user=None):
+    """Run a nuxel-orientationd command; return parsed JSON or None."""
+    argv = [ORIENTATIOND_BIN] + list(args)
+    if as_user:
+        # The app-scope CLI must run as root: it persists /var/lib/nuxel/
+        # orientation/scopes.json.  The http-bridge already runs as root; the
+        # unprivileged nuxel-bridge (D-Bus) asks the http side over loopback.
+        argv = ["/usr/bin/runuser", "-u", as_user, "--"] + argv
+    try:
+        proc = subprocess.run(argv, capture_output=True, timeout=timeout, text=True)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    try:
+        return json.loads(proc.stdout or "")
+    except ValueError:
+        return None
+
+
+def app_scope_pose(app_id):
+    """Resolve the app's FORCED pose, falling back to its launch pose.
+
+    The launch pose is the app's explicit orientation default; the global
+    default is Home, never an app scope (Home is not an application claim).
+    Only a fixed pose can be a scope.
     """
-    last_active = object()
+    if not isinstance(app_id, str) or not app_id:
+        return None
+    pose = forced_orientation_for_app(app_id) or explicit_orientation_for_app(app_id)
+    if pose in APP_ORIENTATION_MODES:
+        return pose
+    return None
+
+
+def begin_app_orientation(app_id, surface_id=None):
+    """Capture the owner policy and take the app's application-scoped pose.
+
+    This is the ONLY path that applies an application orientation override.
+    The orientation daemon records the pre-application policy (mode, lock,
+    automatic rotation, effective orientation) and restores it byte-for-byte
+    when the scope is released.  It never writes the global mode setting.
+    """
+    pose = app_scope_pose(app_id)
+    if not app_id or not pose:
+        return {"success": False, "error": "no_scope_pose", "app_id": app_id}
+    set_args = ["app-scope", "set", app_id, pose]
+    if surface_id:
+        set_args.extend(["--surface", surface_id])
+    doc = _orientationd(set_args)
+    if doc is None:
+        return {"success": False, "error": "orientationd_unavailable",
+                "app_id": app_id}
+    return doc
+
+
+def release_app_orientation(app_id, surface_id=None):
+    """Release the app's scope; restores the captured previous policy."""
+    if not isinstance(app_id, str) or not app_id:
+        return {"success": False, "error": "invalid_app_id"}
+    rel_args = ["app-scope", "release", app_id]
+    if surface_id:
+        rel_args.extend(["--surface", surface_id])
+    doc = _orientationd(rel_args)
+    if doc is None:
+        return {"success": False, "error": "orientationd_unavailable",
+                "app_id": app_id}
+    return doc
+
+
+def cleanup_app_scopes():
+    """Session/bridge/session-manager restart: restore owner policy once."""
+    doc = _orientationd(["app-scope", "cleanup"])
+    if doc is None:
+        return {"success": False, "error": "orientationd_unavailable"}
+    return doc
+
+
+def current_app_scope():
+    doc = _orientationd(["app-scope", "status"], timeout=8)
+    if doc is None:
+        return {"snapshot": None, "stack": []}
+    return doc
+
+
+def _toplevel_app_id_lines(listing):
+    """(activated, all) app_id lists parsed from one trusted listing."""
+    activated = []
+    present = []
+    for line in (listing or "").splitlines():
+        if not line.startswith("WIN "):
+            continue
+        m = re.search(r"app_id=(\S+)", line)
+        if not m:
+            continue
+        app = m.group(1)
+        if app not in present:
+            present.append(app)
+        if " act=1 " in line and app not in activated:
+            activated.append(app)
+    return activated, present
+
+
+# Toplevels that are OUR OWN shell surfaces, never an application identity.
+SHELL_SURFACES = {"nuxel-pwa-host", "Nuxel", "nuxel-osd", "nuxel-navdock",
+                  "nuxel-statusbar", "nuxel-lockscreen", "nuxel-preload"}
+
+
+def _resolve_scope_identity(app_id, present):
+    """Bind a launcher app id to its live compositor app_id, or None.
+
+    Home and the shell's own surfaces are never an app's window: silently
+    treating Home as the app would keep a scope alive forever after a crash.
+    """
+    if not present:
+        return None
+    listing = "\n".join("WIN app_id=%s" % p for p in present)
+    resolved = app_surface.resolve_from_listing(listing, app_id)
+    if resolved and resolved not in SHELL_SURFACES:
+        return resolved
+    for actual in present:
+        if actual in SHELL_SURFACES:
+            continue
+        if _surface_matches_app(app_id, actual):
+            return actual
+    return None
+
+
+def _orientation_scope_watch_worker():
+    """Lifecycle reaper for application orientation scopes.
+
+    Launching an app applies its scope synchronously through
+    :func:`begin_app_orientation` (the launcher and the Flatpak/Native providers
+    all funnel through it).  This watcher is NOT an orientation authority, it is
+    only the deterministic cleanup + foreground-reassert path for launches that
+    bypass every bridge entry point (desktop entry, file hand-off, crash):
+
+      * an app whose toplevel is still mapped keeps its scope; if it is the only
+        toplevel that belongs to that scope and Home is no longer the active
+        window, the app pose is re-asserted (one transform, no duplicates);
+      * an app whose toplevel disappeared has its scope released, restoring the
+        captured owner policy EXACTLY (never a hard-coded portrait);
+      * if the tracked listing cannot be read, nothing is touched (fail closed).
+    """
     while True:
         try:
-            active = _active_toplevel_app_id(_toplevel_listing_text())
-            # A forced app owns the pose for as long as it is foreground: check
-            # every tick so neither auto-rotation nor any caller can flip it.
-            forced = forced_orientation_for_app(active) if active else None
-            if forced and forced != current_orientation_mode():
-                ok = set_orientation_mode(forced)
-                logger.info("orientation focus-watch FORCE active=%s mode=%s applied=%s",
-                            active, forced, ok)
-            if active != last_active:
-                last_active = active
-                if active:
-                    # Launch pose only.  A forced app is handled every tick by
-                    # the branch above; an unforced one may still be rotated by
-                    # the owner or by Auto without the watcher fighting it.
-                    wanted = forced or orientation_mode_for_surface(active)
-                    if wanted and wanted != current_orientation_mode():
-                        ok = set_orientation_mode(wanted)
-                        logger.info(
-                            "orientation focus-watch active=%s mode=%s applied=%s",
-                            active, wanted, ok)
+            listing = _toplevel_listing_text()
+            if listing:
+                activated, present = _toplevel_app_id_lines(listing)
+                scope = current_app_scope()
+                stack = scope.get("stack") or []
+                if stack and os.environ.get("NUXEL_SCOPE_TRACE"):
+                    logger.info("scope trace stack=%d present=%s frames=%s",
+                                len(stack), present, [f.get("app_id") for f in stack])
+                if stack:
+                    tracked = [frame.get("app_id") for frame in stack]
+                    changed = False
+                    # A closed client can keep its toplevel mapped for a few
+                    # hundred ms; a crash can take a full poll.  A single
+                    # missing poll is therefore not proof of exit: require the
+                    # toplevel to stay absent for TWO consecutive polls before
+                    # the claim is released (and the owner policy restored).
+                    seen_missing = _SCOPE_REAPER.setdefault("missing", {})
+                    reaped_this_cycle = False
+                    for app in tracked:
+                        if app is None:
+                            continue
+                        if _resolve_scope_identity(app, present) is None:
+                            seen_missing[app] = seen_missing.get(app, 0) + 1
+                            if seen_missing[app] < 2:
+                                continue
+                            seen_missing.pop(app, None)
+                            ok = release_app_orientation(app)
+                            logger.info(
+                                "orientation scope RELEASE (toplevel gone) app=%s "
+                                "result=%s ok=%s", app, ok.get("action"), ok.get("success"))
+                            changed = True
+                            reaped_this_cycle = True
+                            break
+                        seen_missing.pop(app, None)
+                    # Reassert only when nothing was reaped and the newest claim's
+                    # toplevel is genuinely present+active.  Reasserting in the
+                    # same cycle as a release would fight the restored pose.
+                    if not reaped_this_cycle:
+                        top = stack[-1].get("app_id") if stack else None
+                        top_present = _resolve_scope_identity(top, present) if top else None
+                        # Re-assert only when the app's own toplevel is the
+                        # ACTIVATED one; a merely-mapped (backgrounded) app is
+                        # kept but not forced, and a teardown-in-progress
+                        # toplevel is never re-raised against a restore.
+                        top_active = bool(top_present and top_present in activated)
+                        if top_active:
+                            wanted = app_scope_pose(top) or orientation_mode_for_surface(top_present)
+                            if wanted and current_orientation_mode() != wanted:
+                                ok = set_orientation_mode(wanted)
+                                logger.info(
+                                    "orientation scope REASSERT app=%s pose=%s applied=%s",
+                                    top, wanted, ok)
+                                changed = True
+                    if changed:
+                        continue
         except Exception as exc:  # never let the watcher kill the bridge
-            logger.warning("orientation focus-watch error: %s", exc)
+            logger.warning("orientation scope watch error: %s", exc)
         time.sleep(0.75)
 
 
 def start_orientation_focus_watch():
+    """Start the single application-scope reaper thread (idempotent)."""
     global ORIENTATION_FOCUS_WATCH
     if ORIENTATION_FOCUS_WATCH is not None:
         return
     ORIENTATION_FOCUS_WATCH = threading.Thread(
-        target=_orientation_focus_watch_worker,
-        name="nuxel-orientation-focus-watch", daemon=True)
+        target=_orientation_scope_watch_worker,
+        name="nuxel-orientation-scope-watch", daemon=True)
     ORIENTATION_FOCUS_WATCH.start()
 
 # Flatpak apps that also have a legacy static launcher entry.  The dynamic
@@ -1648,22 +1821,53 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         return self._set_orientation(mode)
 
     def _apply_app_default_orientation(self, app_id):
-        """Apply the explicit per-app mode, else the global default.
+        """Take the app's application-scoped orientation, if it has one.
 
         ``app_id`` may be a launcher id (com.example.App) or a compositor
-        surface id (Caprine).  Both forms occur on resume paths.
+        surface id (Caprine).  Both forms occur on resume paths.  The scope
+        daemon captures the owner's pre-application policy and restores it on
+        release; an app without an explicit pose does NOT mutate the device
+        orientation (it simply follows the owner policy).
         """
         if not isinstance(app_id, str) or not app_id:
             return False
-        mode = forced_orientation_for_app(app_id)
-        if mode is None:
-            mode = explicit_orientation_for_app(app_id)
-        if mode is None:
-            mode = orientation_mode_for_surface(app_id)
-        return self._apply_orientation_if_needed(mode)
+        doc = begin_app_orientation(app_id, self._resolve_surface_id(app_id))
+        ok = bool(doc.get("success"))
+        if not ok and doc.get("error") == "no_scope_pose":
+            # No explicit pose: inherit the owner's current orientation; do
+            # NOT call set_orientation (that would silently lock the device in
+            # the global default and lose the owner's automatic rotation).
+            return False
+        return ok
 
     def _restore_home_orientation(self):
+        """Return Home to its configured default ONLY when no app scope owns
+        the device.  An app that is merely backgrounded keeps its scope and is
+        re-asserted when it returns to the foreground; releasing its scope here
+        would lose the previous-state restoration."""
+        scope = current_app_scope()
+        if scope.get("stack"):
+            return False
         return self._apply_orientation_if_needed(global_default_orientation_mode())
+
+    def _reconcile_app_scopes_after_home(self):
+        """Release scopes whose app toplevel no longer exists AND Home is now
+        the active toplevel.  Backgrounded-but-mapped apps keep their scope."""
+        try:
+            activated, present = _toplevel_app_id_lines(self._toplevel_listing())
+        except Exception:  # noqa: BLE001
+            return
+        home_active = any(a in ("nuxel-pwa-host", "Nuxel") for a in activated)
+        if not home_active:
+            return
+        stack = (current_app_scope().get("stack") or [])
+        for frame in stack:
+            app = frame.get("app_id")
+            if not app:
+                continue
+            if _resolve_scope_identity(app, present) is None:
+                release_app_orientation(app)
+                logger.info("orientation scope RELEASE (home) app=%s", app)
 
     def _toplevel_listing(self):
         """Return the trusted compositor toplevel listing (read-only)."""
@@ -2292,6 +2496,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                             converged, left_active, left_fullscreen, last_out)
                 if converged or proc.returncode != 0:
                     break
+        self._reconcile_app_scopes_after_home()
         self._restore_home_orientation()
         receipt = {
             "schema_version": 1,
@@ -2645,6 +2850,13 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         except (OSError, subprocess.TimeoutExpired) as exc:
             return ({"success": False, "error": "close_failed", "detail": str(exc)}, 500)
         out = (proc.stdout or b"").decode("utf-8", "replace")
+        # Closing the app ends its orientation claim now; restoring the captured
+        # previous policy here (not only on the next watcher tick) keeps the
+        # exit transition flicker-free and deterministic.
+        try:
+            release_app_orientation(app_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("orientation scope release on close failed: %s", exc)
         killed = self._force_stop_app_units(app_id)
         return ({"success": proc.returncode == 0, "action": "close", "app_id": app_id,
                  "surface_id": surface_id, "killed_units": killed,
@@ -4989,13 +5201,19 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         app_id = str(params.get("app_id", ""))
         if not APP_ID_RE.match(app_id):
             return {"success": False, "error": "invalid_app_id", "app_id": app_id}
-        mode = explicit_orientation_for_app(app_id)
-        if mode is None:
-            mode = global_default_orientation_mode()
-        mode = forced_orientation_for_app(app_id) or mode
-        ok = self._set_orientation(mode)
-        return {"success": bool(ok), "applied": bool(ok), "app_id": app_id,
-                "mode": mode,
+        doc = begin_app_orientation(app_id)
+        if doc.get("error") == "no_scope_pose":
+            # No explicit pose: the app inherits the owner policy untouched.
+            return {"success": True, "applied": False, "app_id": app_id,
+                    "mode": current_orientation_mode(),
+                    "scope": "inherited",
+                    "forced": forced_orientation_for_app(app_id) is not None}
+        return {"success": bool(doc.get("success")),
+                "applied": bool(doc.get("success")) and
+                doc.get("action") == "apply",
+                "app_id": app_id,
+                "mode": (doc.get("pose") or current_orientation_mode()),
+                "scope": "app",
                 "forced": forced_orientation_for_app(app_id) is not None}
 
     def _app_set_orientation_default_rpc(self, params):
@@ -5034,7 +5252,14 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         # not only on the next focus change.
         applied = False
         if app_id in forced:
-            applied = self._apply_orientation_if_needed(forced[app_id])
+            # Take the new forced pose as an application scope now; releasing
+            # it later restores whatever policy was in force before.
+            doc_scope = begin_app_orientation(app_id, self._resolve_surface_id(app_id))
+            applied = bool(doc_scope.get("success"))
+        elif app_id not in apps:
+            # The app no longer has any pose: drop a live scope for it so the
+            # device returns to the captured owner policy.
+            release_app_orientation(app_id, self._resolve_surface_id(app_id))
         return {"success": True, "app_id": app_id, "orientation": apps.get(app_id),
                 "force": app_id in forced,
                 "forced_orientation": forced.get(app_id),
@@ -6278,6 +6503,13 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             return self._app_orientation_defaults_rpc(params)
         if namespace == 'apps' and verb == 'apply-orientation':
             return self._app_apply_orientation_rpc(params)
+        if namespace == 'apps' and verb == 'release-orientation':
+            app_id = str(params.get("app_id", ""))
+            if not APP_ID_RE.match(app_id):
+                return {"success": False, "error": "invalid_app_id"}
+            return release_app_orientation(app_id)
+        if namespace == 'apps' and verb == 'orientation-scope':
+            return {"success": True, **current_app_scope()}
         if namespace == 'apps' and verb == 'set-orientation-default':
             if app_id not in ('org.nuxel.Settings', 'nuxel-settings', 'org.nuxel.Home'):
                 return {'success': False, 'error': 'capability_denied',
