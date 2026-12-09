@@ -6,12 +6,35 @@ GApplication/DBus single-instance channel (no duplicate players).
 """
 import argparse
 import json
+import math
 import os
 import shutil
 import subprocess
 import sys
 
 from . import APP_ID, APP_NAME, APP_VERSION, EXECUTABLE, MPRIS_NAME
+
+
+def finite_float(text):
+    """argparse type: a finite float, otherwise a clean usage error."""
+    try:
+        value = float(text)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}")
+    if not math.isfinite(value):
+        raise argparse.ArgumentTypeError(f"must be a finite number: {text!r}")
+    return value
+
+
+def speed_float(text):
+    value = finite_float(text)
+    if not 0.5 <= value <= 3.0:
+        raise argparse.ArgumentTypeError(f"speed must be between 0.5 and 3.0: {text!r}")
+    return value
+
+
+#: Reasons the controller treats as "do not auto-resume".
+INTERRUPT_REASONS = ("interrupt", "suspend", "output_change", "call")
 
 HELP_TEXT = f"""{APP_NAME} {APP_VERSION}
 
@@ -42,6 +65,9 @@ def parse_arguments(argv):
     p.add_argument("--help", action="store_true")
     p.add_argument("--version", action="store_true")
     p.add_argument("--diagnostics", action="store_true")
+    p.add_argument("--play-pipeline-test", metavar="FILE",
+                   help="decode FILE for a few seconds through the playback pipeline "
+                        "and print the measured position (diagnostic)")
     p.add_argument("--open")
     p.add_argument("--import", dest="open")
     p.add_argument("--add-library", action="append")
@@ -49,9 +75,9 @@ def parse_arguments(argv):
     p.add_argument("--play", action="store_true")
     p.add_argument("--pause", action="store_true")
     p.add_argument("--resume", action="store_true")
-    p.add_argument("--seek-relative", type=float)
-    p.add_argument("--seek-absolute", type=float)
-    p.add_argument("--set-speed", type=float)
+    p.add_argument("--seek-relative", type=finite_float)
+    p.add_argument("--seek-absolute", type=finite_float)
+    p.add_argument("--set-speed", type=speed_float)
     p.add_argument("--bookmark", action="store_true")
     p.add_argument("--minimize", action="store_true")
     p.add_argument("paths", nargs="*")
@@ -59,6 +85,123 @@ def parse_arguments(argv):
     if getattr(ns, "open", None) is None and ns.paths:
         ns.open = ns.paths[0]
     return ns
+
+
+def coerce_options(opts):
+    """Normalise a parsed command-line namespace/defaults dict.
+
+    Guards the values again for command lines forwarded to a *running*
+    instance, where argparse already validated them but the dict is consumed
+    directly.  Invalid values disable that option instead of crashing.
+    """
+    out = dict(opts or {})
+    for key in ("seek_relative", "seek_absolute"):
+        value = out.get(key)
+        if value is None:
+            continue
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            out[key] = None
+            continue
+        out[key] = value if math.isfinite(value) else None
+    value = out.get("set_speed")
+    if value is not None:
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            out["set_speed"] = None
+        else:
+            out["set_speed"] = value if math.isfinite(value) and 0.5 <= value <= 3.0 else None
+    return out
+
+
+def pending_options(opts):
+    """Map parsed options to the controller actions a command line requests.
+
+    Returned as a list of ``(action, argument)`` so it can be unit tested
+    without GTK.  ``open``/``play`` are deliberately exclusive: opening a book
+    already requests playback and must never resume the previously selected
+    book first.
+    """
+    opts = coerce_options(opts)
+    actions = []
+    folders = opts.get("add_library") or []
+    if folders:
+        actions.append(("add_roots", list(folders)))
+    if folders or opts.get("scan"):
+        actions.append(("scan", None))
+    if opts.get("open"):
+        actions.append(("open", opts["open"]))
+    # Playback commands never target another book implicitly.
+    has_open = bool(opts.get("open"))
+    if opts.get("play") and not has_open:
+        actions.append(("play", None))
+    if opts.get("pause"):
+        actions.append(("pause", None))
+    if opts.get("resume") and not has_open:
+        actions.append(("resume", None))
+    if opts.get("seek_relative") is not None:
+        actions.append(("seek_relative", opts["seek_relative"]))
+    if opts.get("seek_absolute") is not None:
+        actions.append(("seek_absolute", opts["seek_absolute"]))
+    if opts.get("bookmark"):
+        actions.append(("bookmark", None))
+    if opts.get("set_speed") is not None:
+        actions.append(("set_speed", opts["set_speed"]))
+    if opts.get("minimize"):
+        actions.append(("minimize", None))
+    return actions
+
+
+def pipeline_test(path, seconds=6.0):
+    """Play ``path`` through the real engine for ``seconds`` without a display.
+
+    Returns a JSON-ready dict with the observed state, position progress and the
+    audio sink that was used.  Used to prove real decoding/audio routing.
+    """
+    import time as _time
+    import gi
+    gi.require_version("Gst", "1.0")
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gst, GLib
+    from .engine import PlaybackEngine, AudioSettings
+    Gst.init(None)
+    states = []
+    errors = []
+    engine = PlaybackEngine(settings=AudioSettings())
+    engine.callbacks.on_state_change = lambda s, d: states.append((s, d))
+    engine.callbacks.on_error = lambda m, a: errors.append(m)
+    engine.load(path, autoplay=True)
+    ctx = GLib.MainContext.default()
+    first = last = None
+    t0 = _time.time()
+    while _time.time() - t0 < float(seconds):
+        ctx.iteration(False)
+        _time.sleep(0.05)
+        pos = engine.query_position()
+        if pos is not None:
+            if first is None:
+                first = pos
+            last = pos
+    sink = getattr(engine, "dsp_sink", None)
+    result = {
+        "file": path,
+        "state": engine.state,
+        "detail": engine.detail,
+        "sink": type(sink).__name__ if sink is not None else None,
+        "sink_factory": getattr(engine, "_sink_factory", None),
+        "first_position_ns": first,
+        "last_position_ns": last,
+        "advanced_ns": (last - first) if (first is not None and last is not None) else 0,
+        "errors": errors[-3:],
+        "states": [s for s, _ in states][-5:],
+    }
+    try:
+        engine.shutdown()
+    except Exception:
+        pass
+    return result
 
 
 def _run(cmd):
@@ -156,6 +299,9 @@ def main(argv=None):
     if ns.diagnostics:
         print(diagnostics_text())
         return 0
+    if ns.play_pipeline_test:
+        print(json.dumps(pipeline_test(ns.play_pipeline_test), indent=2))
+        return 0
     try:
         __import__("gi")
         gi_ok = True
@@ -165,6 +311,15 @@ def main(argv=None):
         print("Nuxel Book Player needs PyGObject. Install python3-gobject (Fedora) or "
               "python3-gi (Debian/Ubuntu).", file=sys.stderr)
         return 2
-    from .application import BookPlayerApplication
-    app = BookPlayerApplication()
-    return app.run(argv)
+    import faulthandler
+    fh = None
+    if os.environ.get("NUXEL_BOOKPLAYER_STARTUP_TRACE"):
+        fh = open(os.path.join("/tmp", "nbp-fault-%d.log" % os.getpid()), "w")
+        faulthandler.enable(file=fh, all_threads=True)
+    try:
+        from . import single_instance
+        return single_instance.run(argv)
+    finally:
+        if fh:
+            faulthandler.dump_traceback(file=fh, all_threads=True)
+            fh.close()

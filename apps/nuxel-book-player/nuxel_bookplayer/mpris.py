@@ -88,6 +88,7 @@ class MprisService:
         self._owner = None
         self.raise_callback = None
         self._name_id = None
+        self._last_publish = None
         self._register()
 
     # ------------------------------------------------------------- registration
@@ -184,7 +185,9 @@ class MprisService:
         c = self.controller
         if not c.book:
             return "/org/mpris/MediaPlayer2/TrackList/NoTrack"
-        return f"/org/nuxel/BookPlayer/track/{c.book.uuid.replace('-', '_')}"
+        ch = c.current_chapter()
+        ordinal = int(ch.get("ordinal", 0)) if ch else 0
+        return f"/org/nuxel/BookPlayer/track/{c.book.uuid.replace('-', '_')}/ch{ordinal}"
 
     def _metadata_variant(self):
         GLib = self.GLib
@@ -208,6 +211,13 @@ class MprisService:
             meta["xesam:genre"] = GLib.Variant("as", [book.genre])
         if ch and ch.get("title"):
             meta["xesam:comment"] = GLib.Variant("as", [ch["title"]])
+            meta["xesam:album"] = GLib.Variant("s", f"{book.display_title} — {ch['title']}")
+        # Length/position advertised below must describe the *chapter*, not
+        # the whole book: the lockscreen shows elapsed/remaining of the
+        # item being played and validates SetPosition against these values.
+        chapter_len = int(ch.get("duration_ns") or 0) if ch else 0
+        if chapter_len > 0:
+            meta["mpris:length"] = GLib.Variant("x", chapter_len // 1000)
         art = self._artwork_path()
         if art:
             meta["mpris:artUrl"] = GLib.Variant("s", "file://" + art)
@@ -236,7 +246,7 @@ class MprisService:
             "Shuffle": lambda: GLib.Variant("b", False),
             "Metadata": self._metadata_variant,
             "Volume": lambda: GLib.Variant("d", float(c.settings.get("audio", "volume"))),
-            "Position": lambda: GLib.Variant("x", int(c.book_ns // 1000)),
+            "Position": lambda: GLib.Variant("x", int(self._position_us())),
             "MinimumRate": lambda: GLib.Variant("d", 0.5),
             "MaximumRate": lambda: GLib.Variant("d", 3.0),
             "CanGoNext": lambda: GLib.Variant("b", True),
@@ -248,6 +258,17 @@ class MprisService:
         }
         fn = getters.get(prop)
         return fn() if fn else GLib.Variant("b", False)
+
+    def _chapter_start_ns(self):
+        ch = self.controller.current_chapter()
+        return int(ch.get("book_start_ns") or 0) if ch else 0
+
+    def _position_us(self):
+        """MPRIS Position is the position *within the current track*."""
+        c = self.controller
+        if not c.book:
+            return 0
+        return max(0, int((c.book_ns - self._chapter_start_ns()) // 1000))
 
     def _loop_status(self):
         mapping = {"off": "None", "chapter": "Track", "file": "Track", "book": "Playlist"}
@@ -284,7 +305,9 @@ class MprisService:
             elif method == "SetPosition":
                 track, pos = params.unpack()
                 if str(track) == self._track_path():
-                    c.seek_book(int(pos) * 1000)
+                    pos = max(0, int(pos))
+                    # MPRIS speaks microseconds within the current track.
+                    c.seek_book(self._chapter_start_ns() + pos * 1000)
             elif method == "OpenUri":
                 self._open_uri(str(params.unpack()[0]))
             invocation.return_value(None)
@@ -300,14 +323,30 @@ class MprisService:
 
     # -------------------------------------------------------------- publishing
     def publish(self):
+        """Emit PropertiesChanged for the values the spec says to signal.
+
+        Position is deliberately excluded (MPRIS 2.2 dead-property rule); a
+        Seeked signal is emitted when the position changed by more than a
+        second without playback advancing.  Unchanged state is not re-emitted
+        so idle players never spam the bus.
+        """
         try:
             changed = {
                 "PlaybackStatus": self.GLib.Variant("s", self._playback_status()),
                 "Metadata": self._metadata_variant(),
-                "Position": self.GLib.Variant("x", int(self.controller.book_ns // 1000)),
                 "Rate": self.GLib.Variant("d", float(self.controller.speed)),
             }
-            self._emit(PLAYER_IFACE, changed)
+            if self._last_publish is not None:
+                changed = {k: v for k, v in changed.items()
+                           if not (self._last_publish.get(k) is not None
+                                   and v.equal(self._last_publish[k]))}
+            self._last_publish = {
+                "PlaybackStatus": self.GLib.Variant("s", self._playback_status()),
+                "Metadata": self._metadata_variant(),
+                "Rate": self.GLib.Variant("d", float(self.controller.speed)),
+            }
+            if changed:
+                self._emit(PLAYER_IFACE, changed)
         except Exception:
             pass
 

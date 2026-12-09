@@ -24,14 +24,7 @@
     <link rel="stylesheet" href="css/home-settings.css?v=p80000">
     <link rel="stylesheet" href="css/widgets.css?v=p82000">
     <link rel="stylesheet" href="css/lockscreen.css?v=0.8.7-beta">
-    <link rel="preload" as="image" href="assets/nuxel-preload-cover.jpg">
     <script>
-    // PWNAGE-36000: in phone boot mode the separate mpv preloading-screen
-    // overlay maps ~1 s after WebKit paints.  Keep an opaque cover over the
-    // lockscreen until that overlay publishes its first frame, so the user
-    // never sees a one-second lockscreen flash.  The 15 s timer is an absolute
-    // fail-open backstop even if app.js never runs; the early controller waits
-    // for launcher_ready so mpv maps above WebKit, then releases this cover.
     (function () {
         'use strict';
         try {
@@ -41,11 +34,8 @@
                 // even one frame before app.js runs the lockscreen.  This class
                 // is removed only by the authenticated unlock path.
                 document.documentElement.classList.add('nuxel-boot-locked');
-                window.setTimeout(function () {
-                    if (document.body) document.body.classList.add('preload-ready');
-                }, 40000);
             }
-        } catch (e) { /* no cover; the normal lockscreen remains */ }
+        } catch (e) { /* Keep the default locked state. */ }
     })();
     </script>
     <script src="../nuxel-common/zoom-policy.js?v=p80000"></script>
@@ -71,16 +61,6 @@
     </script>
 </head>
 <body>
-    <!-- PWNAGE-36000 pre-lockscreen cover.  It is shown only in ?boot=os mode
-         (html.nuxel-boot-os) and is released by js/app.js when the mpv overlay
-         reports its first presented frame, or by the bounded 15 s fail-open
-         timer. -->
-    <div id="preload-cover" aria-hidden="true"></div>
-    <!-- PWNAGE-43000: no second HTML boot animation.  The initramfs already
-         owns the real Nuxel MP4 before this document exists; leaving a
-         5.5 MB <video preload=auto> here made WebKit parse/fetch a surface it
-         then had to remove, delaying LOAD_FINISHED and risking a flash over
-         the launcher.  The preloading-cinema mpv overlay is the only video. -->
 
     <!-- Status Bar -->
     <!-- A54: one right-hand cluster owns signal/Wi-Fi/battery/percent.  Each

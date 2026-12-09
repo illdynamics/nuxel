@@ -1,0 +1,43 @@
+== soundd-cue
+usage: nuxel-audio-ctl [-h] [--json]
+                       {status,list,outputs,diagnostics,automatic,select,volume,mute,test,play,stop,preview,assign,import} ...
+nuxel-audio-ctl: error: argument cmd: invalid choice: 'play-sound' (choose from 'status', 'list', 'outputs', 'diagnostics', 'automatic', 'select', 'volume', 'mute', 'test', 'play', 'stop', 'preview', 'assign', 'import')
+== soundd-ping
+['/run/nuxel/soundd.sock', 'soundd.sock']
+== alarm-file
+total 1016
+drwxr-xr-x.  2 nuxel nuxel   4096 Dec  9 01:45 .
+drwxr-xr-x. 37 nuxel nuxel   4096 Dec  8 02:16 ..
+-rw-r--r--.  1 nuxel nuxel  13209 Nov  6 13:04 full_006_027.07s.mp3
+-rw-r--r--.  1 nuxel nuxel  37660 Nov  6 13:04 full_037_053.01s.mp3
+-rw-r--r--.  1 nuxel nuxel  24494 Nov  6 13:04 full_041_059.56s.mp3
+== flatpak
+Portal for Teams	com.github.IsmaelMartinez.teams_for_linux	2.28.0	stable	system
+ZapZap	com.rtosta.zapzap	7.5.1	stable	system
+Stremio	com.stremio.Stremio	1.2.2	stable	system
+Vesktop	dev.vencord.Vesktop	1.6.5	stable	system
+mpv	io.mpv.Mpv	v0.41.0	stable	system
+inactive
+active
+== gtk-app
+== bt
+{
+  "interfaces": {
+    "bluetooth": {
+      "enabled": false,
+      "source": "hw_providers.bluetooth_set_power",
+      "updated_at": 1795985931.7339075
+    },
+    "gps": {
+      "enabled": true,
+      "source": "nuxel-interface-state",
+      "updated_at": 1794670613.6285903
+    },
+inactive
+== pwa-served
+403
+    "cache_version": "v0947-perf20-silent-penguin",
+== sw-epoch
+const CACHE_VERSION = 'v0947-perf20-silent-penguin';
+== cover-404
+200

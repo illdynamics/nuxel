@@ -1,5 +1,54 @@
 # Changelog
 
+## 2026-12-09 — v0.9.47-beta: Operation Silent Penguin (qualified implementation, performance gate FAILED)
+
+- **Removed** the pre-lockscreen cinema controller, its dedicated clip, the
+  startup cue (3 byte-identical copies), `nuxel-boot-sound.{service,path}` and
+  its drop-ins, the session cinema launch/overlay claim, the Launcher preload
+  poster + polling + cover, the Settings "Boot-up" action and the sound-cue
+  `boot` verb. Native status bar and foreign-toplevel lose their cinema
+  exception. The initramfs animation and framebuffer handoff are untouched.
+- **Upgrade migration** in `scripts/nuxel-live-install.py`: idempotent,
+  exact-path, hash/owner/symlink-inventoried, backed up for rollback, no unit
+  masking. First run removed 39 retired paths; second run 0.
+- **Deployer**: real `scp` with framed fallback, scoped `--only-source`,
+  on-device native build (`scripts/nuxel-phone-build.py`), payload `VERSION`
+  install + stale-version refusal.
+- **Measured on the handset** (kernel boot → visible locked launcher):
+  BASELINE-00 10.877 s (cinema active). Three release-candidate reboots:
+  17.43 s, 19.12 s, 17.93 s. **Every optimized reboot is slower than the
+  mandatory unchanged baseline; the performance gate failed and PR #114 is not
+  merged.** Evidence and analysis:
+  `docs/performance/20-silent-penguin/README.md`.
+- Regression baseline: 0 failed units, secure lockscreen/touch/GPU/DECON/
+  networking/audio route/telephony services intact on the final image.
+
+## 2026-12-08 — v0.9.45-beta: Operation Penguin Post — instant native SMS, compose, contacts and sync
+
+- **Restored New Message / compose / contact picker / manual number entry.** The
+  Messages conversation-list action row (`New` / `Sync Messages` / `Import SIM`)
+  was hidden by `gtk_widget_set_visible(head, FALSE)` in `build_list_page()`.
+  That one line removed the only entry point to compose, recipient selection
+  from Contacts, and manual telephone-number entry — making the whole feature
+  appear missing even though the code was present. The row is now visible.
+- **Native Sync Messages.** A single reconciliation entry point
+  (`sync_messages_native`) re-reads the authoritative Radio1 SMS store
+  (`GetSmsStatus` → `ListSms` → `GetSms`) and performs the additive SIM-mirror
+  merge. It is the same pipeline behind the Sync Messages button, the new
+  pull-to-refresh gesture, and launch/resume auto-sync, with overlap coalesced
+  by a `syncing` guard and a truthful last-sync timestamp (`sync_detail`).
+- **Native pull-to-refresh.** A GTK4 drag gesture on the conversation list
+  triggers the shared reconciliation only when a downward pull *begins while
+  already at the top* and exceeds 96 px, so ordinary scrolling never fires it
+  and the scroll position never jumps.
+- **Backend unchanged and already qualified.** `nuxel-radiod` still owns the
+  Shannon S5000AP modem, receives/decodes/deduplicates/persists incoming SMS
+  over the IMS transport (including alphanumeric senders and shortcodes), emits
+  the `SmsReceived` event and owns the background desktop notification. 39
+  messages (including DigiD 2FA and shortcode `1233`) remained intact through
+  this release's deployment.
+- Docs: `docs/sms/sms-penguin-post.md`.
+
 ## 2026-12-07 — ROCK-SOLID connectivity: hotspot no longer resets the radio
 
 - **Root cause (live):** the hotspot helper's health probe queried hostapd's

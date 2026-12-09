@@ -1,0 +1,70 @@
+#!/bin/sh
+# Nuxel Book Player one-time audio setup (idempotent).
+#
+# NUIXEL-AUDIO-SETUP: the S10+ image can run its PipeWire session without the
+# PulseAudio compatibility socket (/run/nuxel-wayland/pulse/native).  Then
+# neither the Book Player, the incoming-call watcher nor nuxel-soundd can reach
+# the audio server ("Connection refused").  Nuxel's own session script
+# (/usr/lib/nuxel/nuxel-audio-session.sh) publishes that socket for the nuxel
+# group; this helper performs ONLY that publication step plus the nuxel group
+# ACL on the PipeWire core socket, without stopping or restarting PipeWire,
+# WirePlumber, the compositor or any other service.
+#
+# It is invoked by the Book Player supervisor when the Pulse socket is missing,
+# so installing the RPM is enough to get audio on such a boot.  Never reboot-
+# dependent, never weakens the per-user socket beyond the existing design.
+set -u
+RUNTIME=/run/nuxel-wayland
+SOCK="$RUNTIME/pulse/native"
+
+# The PipeWire core socket must be reachable by the session user.
+if [ -S "$RUNTIME/pipewire-0" ]; then
+  setfacl -m "u:nuxel:rw" "$RUNTIME/pipewire-0" 2>/dev/null || true
+fi
+
+# Already usable? Nothing to do.
+if [ -S "$SOCK" ] && su -s /bin/sh nuxel -c "test -r '$SOCK' -a -w '$SOCK'" 2>/dev/null; then
+  exit 0
+fi
+
+[ "$(id -u)" = 0 ] || { echo "apply-audio-setup: must run as root" >&2; exit 1; }
+[ -d "$RUNTIME" ] || { echo "apply-audio-setup: no Nuxel runtime" >&2; exit 2; }
+
+mkdir -p "$RUNTIME/pulse" 2>/dev/null || true
+chgrp nuxel "$RUNTIME/pulse" 2>/dev/null || true
+chmod 0750 "$RUNTIME/pulse" 2>/dev/null || true
+if [ -L "$RUNTIME/pulse/native" ]; then
+  rm -f "$RUNTIME/pulse/native" 2>/dev/null || true
+fi
+
+# Start the documented PipeWire-Pulse client exactly as the session script
+# does (same environment, detached).  It republishes native at the same path.
+if [ ! -S "$SOCK" ]; then
+  XDG_RUNTIME_DIR="$RUNTIME" PIPEWIRE_RUNTIME_DIR="$RUNTIME" \
+    PULSE_SERVER="unix:$SOCK" setsid nice -n 5 pipewire-pulse \
+      >>/run/nuxel-pipewire-pulse.out 2>&1 </dev/null &
+fi
+i=0
+while [ "$i" -lt 30 ]; do
+  [ -S "$SOCK" ] && break
+  i=$((i + 1)); sleep 0.2
+done
+if [ -S "$SOCK" ]; then
+  chgrp nuxel "$SOCK" 2>/dev/null || true
+  chmod 0770 "$SOCK" 2>/dev/null || true
+  setfacl -m "u:nuxel:rw" "$SOCK" 2>/dev/null || true
+fi
+mkdir -p /run/user/1000/pulse 2>/dev/null || true
+chown nuxel:nuxel /run/user/1000/pulse 2>/dev/null || true
+chmod 0750 /run/user/1000/pulse 2>/dev/null || true
+if [ -S "$SOCK" ]; then
+  rm -f /run/user/1000/pulse/native 2>/dev/null || true
+  ln -s "$SOCK" /run/user/1000/pulse/native 2>/dev/null || true
+  chown -h nuxel:nuxel /run/user/1000/pulse/native 2>/dev/null || true
+fi
+if [ -S "$SOCK" ] && su -s /bin/sh nuxel -c "test -r '$SOCK' -a -w '$SOCK'" 2>/dev/null; then
+  echo "apply-audio-setup: Pulse socket published at $SOCK"
+  exit 0
+fi
+echo "apply-audio-setup: $SOCK is still unavailable" >&2
+exit 3

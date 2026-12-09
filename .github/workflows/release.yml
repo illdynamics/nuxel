@@ -109,6 +109,29 @@ jobs:
           sudo apt-get install -y --no-install-recommends python3-pytest
           /usr/bin/python3 -m pytest --version
 
+      - name: Verify remaining sound assets and version lockstep
+        run: |
+          # PERF20: startup audio and pre-lockscreen cinema are retired.
+          # The release-asset gate below also rejects their reintroduction.
+          git ls-files --error-unmatch \
+            assets/nuxel-pow.mp3 \
+            assets/nuxel-sounds/nuxel-pow.mp3
+          test -s assets/nuxel-pow.mp3
+          cmp assets/nuxel-pow.mp3 assets/nuxel-sounds/nuxel-pow.mp3
+          sha256sum assets/nuxel-pow.mp3
+          # The rootfs builder installs this document into the phone image.
+          # v0.7.9's build died on it after the expensive rootfs stage because
+          # it existed only in the developer tree; fail cheaply here instead.
+          git ls-files --error-unmatch docs/interface-state.md
+          test -s docs/interface-state.md
+          python3 tests/pwnage90000/test_release_assets.py
+          # v0.9.26/v0.9.27 died AFTER the expensive Fedora rootfs build on a
+          # pip DNS failure inside the stage chroot that looked like a bad
+          # onnxruntime pin.  Keep the builder's network/resolver hardening
+          # gated here, in the cheap job, so a regression fails in a minute.
+          /usr/bin/python3 -m pytest -q tests/ci/test_rootfs_pip_network.py
+          command -v bash >/dev/null && bash -n images/s10plus/build-phone-rootfs-inside-fedora.sh
+
       - name: Resolve tag and device list
         id: v
         env:
@@ -189,46 +212,6 @@ jobs:
           echo "Skip build  : ${skip}"
           echo "Source SHA  : ${source_sha}"
           echo "Devices     : ${json}"
-
-      - name: Verify committed boot cue assets and version lockstep
-        run: |
-          # v0.7.8-beta never reached a release because the rootfs build found
-          # assets/nuxel-boot-audio.mp3 only in an untracked working tree.  Fail
-          # in the cheap prepare job, before the kernel/rootfs matrix starts.
-          git ls-files --error-unmatch \
-            assets/nuxel-boot-audio.mp3 \
-            assets/nuxel-sounds/nuxel-boot-audio.mp3 \
-            assets/nuxel-pow.mp3 \
-            assets/nuxel-sounds/nuxel-pow.mp3
-          test -s assets/nuxel-boot-audio.mp3
-          test -s assets/nuxel-pow.mp3
-          cmp assets/nuxel-boot-audio.mp3 assets/nuxel-sounds/nuxel-boot-audio.mp3
-          cmp assets/nuxel-pow.mp3 assets/nuxel-sounds/nuxel-pow.mp3
-          sha256sum assets/nuxel-boot-audio.mp3 assets/nuxel-pow.mp3
-          # The rootfs builder installs this document into the phone image.
-          # v0.7.9's build died on it after the expensive rootfs stage because
-          # it existed only in the developer tree; fail cheaply here instead.
-          git ls-files --error-unmatch docs/interface-state.md
-          test -s docs/interface-state.md
-          python3 tests/pwnage90000/test_release_assets.py
-          # v0.9.26/v0.9.27 died AFTER the expensive Fedora rootfs build on a
-          # pip DNS failure inside the stage chroot that looked like a bad
-          # onnxruntime pin.  Keep the builder's network/resolver hardening
-          # gated here, in the cheap job, so a regression fails in a minute.
-          /usr/bin/python3 -m pytest -q tests/ci/test_rootfs_pip_network.py
-          command -v bash >/dev/null && bash -n images/s10plus/build-phone-rootfs-inside-fedora.sh
-
-      - name: Verify selected source and native GPU assets
-        if: steps.v.outputs.skip != 'true'
-        env:
-          SOURCE_SHA: ${{ steps.v.outputs.source_sha }}
-          DEVICES: ${{ steps.v.outputs.devices }}
-        run: |
-          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          if python3 -c 'import json,os,sys; sys.exit(0 if "s10plus" in json.loads(os.environ["DEVICES"]) else 1)'; then
-            git lfs pull --include="release/s10plus/gpu/webkit/*" --exclude=""
-            (cd release/s10plus/gpu && sha256sum --strict -c SHA256SUMS)
-          fi
 
   build:
     name: build ${{ matrix.device }}

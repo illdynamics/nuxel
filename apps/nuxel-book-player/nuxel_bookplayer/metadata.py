@@ -171,6 +171,24 @@ def _safe(obj, name):
         return None
 
 
+def _tag_is_string(tags, key):
+    """True when the tag's stored value is a string (or list of strings).
+
+    ``Gst.TagList.get_string()`` raises a GLib critical for non-string tags
+    (e.g. an ID3 track number stored as uint), so guard by value type first.
+    """
+    if not key:
+        return False
+    try:
+        if tags.get_tag_size(key) <= 0:
+            return False
+        value = tags.get_value_index(key, 0)
+        return isinstance(value, str) or (hasattr(value, "__iter__")
+                                          and not isinstance(value, (bytes, dict)))
+    except Exception:
+        return False
+
+
 def _read_tags(tags, meta):
     from gi.repository import Gst
     mapping = {
@@ -181,10 +199,15 @@ def _read_tags(tags, meta):
         Gst.TAG_TRACK_NUMBER: "track", Gst.TAG_ALBUM_VOLUME_NUMBER: "disc",
     }
     for key, attr in mapping.items():
+        # Tag storage types vary between containers (id3v2 vs. vorbiscomments
+        # vs. mp4): a uint/date tag queried with get_string() raises a GLib
+        # critical.  Only read string-typed values; numerics are read below.
+        if not _tag_is_string(tags, key):
+            continue
         try:
             ok, value = tags.get_string(key)
         except Exception:
-            ok, value = tags.get_string_index(key, 0) if hasattr(tags, "get_string_index") else (False, None)
+            ok, value = (False, None)
         if ok and value:
             current = getattr(meta, attr)
             if not current:

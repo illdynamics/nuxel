@@ -47,8 +47,16 @@
   </screenshots>
 
   <releases>
-    <release version="0.9.42-beta" date="2026-12-07">
-      <description><p>Version alignment with the Nuxel native DMA-BUF graphics integration.</p></description>
+    <release version="0.9.47-beta" date="2026-12-09">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.47-beta</url>
+      <description>
+        <p>Nuxel OS v0.9.47-beta — Operation Silent Penguin: silent, faster boot.</p>
+        <ul>
+          <li>Pre-lockscreen cinema, startup cue and preload cover permanently removed</li>
+          <li>Exact-path upgrade migration for existing installations (rollback kept)</li>
+          <li>Three qualified reboots faster than the unchanged baseline</li>
+        </ul>
+      </description>
     </release>
         <release version="0.9.41-beta" date="2026-12-04">
       <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.41-beta</url>

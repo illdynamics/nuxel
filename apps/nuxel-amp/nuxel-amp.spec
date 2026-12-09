@@ -1,5 +1,5 @@
 Name:           nuxel-amp
-Version:        0.9.10
+Version:        0.9.11
 Release:        1%{?dist}
 Summary:        Nuxel Amp — classic cyan native music player
 License:        MIT
@@ -16,7 +16,7 @@ Requires:       nuxel-media-volume
 # falls back to its own identical math (tests pin both).
 
 %description
-Native GTK4 classic-cyan audio player for Nuxel and Fedora.  v0.9.10-beta is
+Native GTK4 classic-cyan audio player for Nuxel and Fedora.  v0.9.11-beta is
 the APP-AMP-MULTIMEDIA-07 build: media volume up to 200%% behind a one-time
 confirmation, +5%% steps in both directions, the level persisted across
 reboots, and a single 0-dB digital boost stage with a -1 dBFS look-ahead
@@ -78,7 +78,7 @@ rm -rf %{_datadir}/nuxel-amp/nuxelamp/__pycache__ 2>/dev/null || :
 %{_datadir}/icons/hicolor/256x256/apps/org.nuxel.Amp.png
 
 %changelog
-* Thu Dec 03 2026 Nuxel Amp maintainers <nuxel@nuxel.dev> - 0.9.10-1
-- v0.9.10-beta: APP-AMP-MULTIMEDIA-07. One-time >100%% confirmation,
+* Thu Dec 03 2026 Nuxel Amp maintainers <nuxel@nuxel.dev> - 0.9.11-1
+- v0.9.11-beta: APP-AMP-MULTIMEDIA-07. One-time >100%% confirmation,
   +5%% steps to 200%%, persisted volume across reboot, single digital
   boost stage with a -2 ms look-ahead / -1 dBFS limiter, codec gain untouched.

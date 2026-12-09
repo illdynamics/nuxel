@@ -19,13 +19,13 @@ for name in urls:
     ok=valid and remote_ok
     failures += not ok
     print(json.dumps({'path':name,'exists':valid,'sha256':digest,'http':code,'matches_server':remote_ok,'pass':ok}))
-for name in ('assets/nuxel-boot-audio.mp3','assets/nuxel-pow.mp3'):
+for name in ('assets/nuxel-pow.mp3',):
     p=root/name;ok=p.is_file() and p.stat().st_size>1000;failures+=not ok
     print(json.dumps({'path':name,'exists':ok,'sha256':hashlib.sha256(p.read_bytes()).hexdigest() if ok else None,'pass':ok}))
 for path in ('/run/nuxel-anim-handoff','/run/nuxel-haptics/state','/proc/asound/cards'):
     p=pathlib.Path(path)
     print(json.dumps({'evidence':path,'text':p.read_text(errors='replace')[:1200] if p.is_file() else 'UNAVAILABLE'}))
-for name,cmd in [('aplay_devices',['aplay','-l']),('alsa_pcms',['aplay','-L']),('mixer',['amixer','-c','0','scontents']),('boot_sound',['systemctl','is-enabled','nuxel-boot-sound.service']),('button_manager',['systemctl','is-active','nuxel-button-manager.service']),('haptics',['systemctl','is-active','nuxel-haptics.service'])]:
+for name,cmd in [('aplay_devices',['aplay','-l']),('alsa_pcms',['aplay','-L']),('mixer',['amixer','-c','0','scontents']),('boot_sound_retired',['bash','-c','! systemctl is-enabled --quiet nuxel-boot-sound.service 2>/dev/null']),('button_manager',['systemctl','is-active','nuxel-button-manager.service']),('haptics',['systemctl','is-active','nuxel-haptics.service'])]:
     try:
         r=subprocess.run(cmd,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=6)
         print(json.dumps({'probe':name,'code':r.returncode,'output':r.stdout[-2500:]}))

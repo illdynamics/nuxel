@@ -3,8 +3,7 @@
 
 This is intentionally dependency-free so the Release workflow can run it in the
 lightweight `prepare` job before the expensive kernel/rootfs matrix.  It makes
-the v0.7.8 failure class (a boot cue that exists only in an untracked working
-tree) impossible to ship again.
+missing release assets and inconsistent version pins fail before image builds.
 """
 from __future__ import annotations
 
@@ -41,7 +40,7 @@ def tracked(rel: str) -> bool:
 
 
 # ---- canonical version and lockstep ---------------------------------------
-check("VERSION has canonical syntax", bool(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", EXPECTED)), EXPECTED)
+check("canonical VERSION", text("VERSION").strip() == EXPECTED)
 check("package.json version", f'"version": "{EXPECTED[1:]}"' in text("pwa/nuxel-common/package.json"))
 bridge = json.loads(text("pwa/nuxel-common/bridge-version.json"))
 check("bridge-version host_version", bridge.get("host_version") == EXPECTED[1:])
@@ -89,16 +88,21 @@ check("release workflow installs Pillow for the image checks",
       "python3-pil" in text(".github/workflows/release.yml") and
       "import pytest, PIL" in text(".github/workflows/release.yml"))
 
-# ---- boot cue asset is real, tracked and wired into every release path -----
-cue = ROOT / "assets/nuxel-boot-audio.mp3"
-check("canonical boot cue exists", cue.is_file() and cue.stat().st_size > 1000,
-      cue.stat().st_size if cue.exists() else "missing")
-check("canonical boot cue is committed", tracked("assets/nuxel-boot-audio.mp3"))
-check("legacy sound-library cue is committed", tracked("assets/nuxel-sounds/nuxel-boot-audio.mp3"))
-if cue.is_file():
-    twin = ROOT / "assets/nuxel-sounds/nuxel-boot-audio.mp3"
-    check("canonical and sound-library boot cue bytes agree",
-          twin.is_file() and cue.read_bytes() == twin.read_bytes())
+# ---- retired boot media must not return; preserve normal sound assets -----
+for rel in (
+    "assets/nuxel-boot-audio.mp3",
+    "assets/nuxel-sounds/nuxel-boot-audio.mp3",
+    "assets/nuxel-sounds 2/nuxel-boot-audio.mp3",
+    "assets/nuxel-preloading-screen.mp4",
+    "configs/nuxel/boot/preload-cinema.json",
+    "services/nuxel-session/systemd/nuxel-boot-sound.service",
+    "services/nuxel-session/systemd/nuxel-boot-sound.path",
+    "services/nuxel-preload-cinema/nuxel-preload-cinema",
+    "services/nuxel-preload-cinema/nuxel-preload-cinema.service",
+):
+    check(f"retired asset absent: {rel}", not (ROOT / rel).exists() and not tracked(rel))
+check("initramfs animation preserved", tracked("assets/nuxel-boot-animation.mp4") and
+      (ROOT / "assets/nuxel-boot-animation.mp4").stat().st_size > 1000)
 pow_cue = ROOT / "assets/nuxel-pow.mp3"
 check("canonical pow cue exists", pow_cue.is_file() and pow_cue.stat().st_size > 1000,
       pow_cue.stat().st_size if pow_cue.exists() else "missing")
@@ -109,20 +113,24 @@ if pow_cue.is_file():
           twin.is_file() and pow_cue.read_bytes() == twin.read_bytes())
 
 builder = text("images/s10plus/build-phone-rootfs-inside-fedora.sh")
-check("rootfs builder installs both real cue files",
-      'for _cue in nuxel-boot-audio.mp3 nuxel-pow.mp3' in builder)
-verifier = text("tools/s10plus/verify-fedora-phone-rootfs.py")
-check("rootfs verifier requires the boot cue",
-      "'/usr/share/nuxel/assets/nuxel-boot-audio.mp3'" in verifier and
-      "'/usr/share/nuxel/assets/nuxel-boot-audio.mp3': 'assets/nuxel-boot-audio.mp3'" in verifier)
-check("live payload packages the boot cue",
-      "'assets/nuxel-boot-audio.mp3'" in text("tools/s10plus/a43/package-live.py"))
-check("live payload verifier requires the boot cue",
-      "'assets/nuxel-boot-audio.mp3'" in text("tools/s10plus/a43/verify-live.py"))
-boot_unit = text("services/nuxel-session/systemd/nuxel-boot-sound.service")
-check("boot-sound unit selects the boot cue path",
-      "/usr/libexec/nuxel/nuxel-sound-cue boot" in boot_unit and
-      "/run/nuxel-audio-route.ready" in boot_unit)
+check("rootfs builder preserves volume cue", 'for _cue in nuxel-pow.mp3' in builder)
+for rel in ("images/s10plus/build-phone-rootfs-inside-fedora.sh",
+            "images/mkrootfs.sh", "tools/s10plus/verify-fedora-phone-rootfs.py",
+            "tools/s10plus/a43/package-live.py", "tools/s10plus/a43/verify-live.py",
+            "services/nuxel-sound/install-sound-library.sh"):
+    src = text(rel)
+    check(f"no retired media packaging: {rel}",
+          not any(name in src for name in ("nuxel-boot-audio.mp3", "nuxel-preloading-screen.mp4",
+                                           "nuxel-preload-cinema", "nuxel-boot-sound.service")))
+check("sound settings no longer expose boot cue",
+      "['boot', 'Boot-up']" not in text("pwa/nuxel-apps/settings/sound-settings.js"))
+_sound_installer = text("services/nuxel-sound/install-sound-library.sh")
+check("sound installer retains normal alarm and volume cues",
+      "for f in nuxel-alarm.mp3 nuxel-pow.mp3; do" in _sound_installer)
+check("sound installer migrates the retired boot action out of owner assignments",
+      'del assigns["boot"]' in _sound_installer and '"boot" in actions' in _sound_installer)
+check("service policy no longer exposes the retired boot cue",
+      "nuxel-boot-sound" not in text("configs/nuxel/services/service-policy.json"))
 
 print(f"\npwnage90000 release-asset gate: {len(failures)} failure(s)")
 sys.exit(1 if failures else 0)

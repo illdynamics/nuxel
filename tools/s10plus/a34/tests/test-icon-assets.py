@@ -64,12 +64,13 @@ for path in official:
     assert path.lstrip('/') in planned, path
     assert ('/home/nuxel/nuxel/' + path.lstrip('/')) in targets, path
 
-# Boot/volume audio and the rootfs broad asset copy remain intact.
-for file in ('assets/nuxel-boot-audio.mp3', 'assets/nuxel-pow.mp3'):
-    assert file in planned, file
+# PERF20: the volume cue stays; the retired startup cue is absent everywhere.
+assert 'assets/nuxel-pow.mp3' in planned
+assert 'assets/nuxel-boot-audio.mp3' not in planned
+assert not (ROOT / 'assets/nuxel-boot-audio.mp3').exists()
 builder = (ROOT / 'images/s10plus/build-phone-rootfs-inside-fedora.sh').read_text()
 assert 'cp -a /nuxel/assets/. "$STAGE/usr/share/nuxel/assets/"' in builder
-assert 'nuxel-boot-sound.service' in builder
+assert 'nuxel-boot-sound.service' not in builder
 assert 'mpg123' in builder
 
 sw = (ROOT / 'pwa/nuxel-home/sw.js').read_text()
@@ -77,4 +78,4 @@ cache = json.loads((ROOT / 'pwa/nuxel-home/manifest.json').read_text())['nuxel']
 assert ("const CACHE_VERSION = '" + cache + "'") in sw
 
 print(f'PASS {len(official)} official app icon URLs resolve and are deployable')
-print('PASS boot/volume MP3 packaged and sound service installed by S10+ image builder')
+print('PASS volume MP3 packaged; retired startup cue and unit absent')

@@ -3,7 +3,7 @@
 ## Fedora (and the Nuxel phone)
 
 ```sh
-sudo dnf install ./nuxel-bookplayer-1.0.0-1.fc43.noarch.rpm
+sudo dnf install ./nuxel-bookplayer-1.0.1-1.fc43.noarch.rpm
 ```
 
 This installs `/usr/bin/nuxel-bookplayer`, the application sources under
@@ -14,7 +14,7 @@ sizes (16 to 512 px) as `org.nuxel.BookPlayer.png` from the owner-provided PNG.
 Verify:
 
 ```sh
-nuxel-bookplayer --version            # 1.0.0
+nuxel-bookplayer --version            # 1.0.1
 nuxel-bookplayer --diagnostics        # JSON report of audio/database state
 desktop-file-validate /usr/share/applications/org.nuxel.BookPlayer.desktop
 ```
@@ -22,7 +22,7 @@ desktop-file-validate /usr/share/applications/org.nuxel.BookPlayer.desktop
 ## Debian / Ubuntu
 
 ```sh
-sudo apt install ./nuxel-bookplayer_1.0.0_all.deb
+sudo apt install ./nuxel-bookplayer_1.0.1_all.deb
 ```
 
 (both packages are `Architecture: all` because the application is pure Python;

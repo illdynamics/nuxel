@@ -258,7 +258,7 @@ DEV_LOOPBACK_BYPASS = (
 # downgrade. NUXEL_BRIDGE_VERSION is the host IMPLEMENTATION version and is
 # allowed to move independently.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.42-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.47-beta')
 
 # Canonical launcher registry, shared with the PWA (pwa/nuxel-common/app-registry.json)
 # and the native shell. The rootfs installs it at /etc/nuxel/app-registry/.
@@ -1635,6 +1635,9 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     # Registry ids that may be launched natively, with their fixed launch argv.
     # The dict is the ONLY launch authority; nothing else is exec'd on this path.
     NATIVE_LAUNCH = {
+        # Keeps the Book Player alive across PipeWire sink wedges/crashes; the
+        # supervisor exec()s /usr/bin/nuxel-bookplayer with the same identity.
+        "nuxel-bookplayer-supervise": ["/usr/libexec/nuxel/nuxel-bookplayer-supervise"],
         "org.nuxel.BrowserNative": [
             "/usr/lib/nuxel/nuxel-browser-native/nuxel_browser_native.py",
         ],
@@ -1709,6 +1712,12 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "org.nuxel.PerformanceCenter",
         "org.gnome.Software",
         "org.nuxel.Doom.Chocolate",
+        # Native media players: user data (library DB, settings, playlists),
+        # the per-user session bus (MPRIS) and PipeWire live under nuxel.
+        "org.nuxel.BookPlayer", "org.nuxel.Amp",
+        # The Book Player supervisor exec()s the real `nuxel-bookplayer`, so it
+        # keeps the launcher identity and the per-user session above.
+        "nuxel-bookplayer-supervise",
     }
 
     def _ensure_xwayland(self):
@@ -2085,7 +2094,11 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                     argv = self.NATIVE_LAUNCH.get(_rid)
                     break
         if argv and extra_args:
-            if target_id not in ("org.videolan.VLC", "org.nuxel.MediaPlayer", "io.mpv.Mpv") or len(extra_args) != 1:
+            if target_id == "nuxel-bookplayer-supervise":
+                # Forwarded CLI (--open/--play/...) is part of the app's own
+                # documented contract and is handed to the GApplication.
+                pass
+            elif target_id not in ("org.videolan.VLC", "org.nuxel.MediaPlayer", "io.mpv.Mpv") or len(extra_args) != 1:
                 return ({"success": False, "error": "extra_args_denied",
                          "app_id": target_id}, 400)
             if is_flatpak:
@@ -6947,7 +6960,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 # the owner-facing test still reports audibility as unverified.
                 p = params if isinstance(params, dict) else {}
                 action = str(p.get('action') or ('volume' if verb == 'play-sound' else 'other'))
-                if action not in ('volume', 'boot', 'alarm', 'timer', 'message', 'notification', 'other'):
+                if action not in ('volume', 'alarm', 'timer', 'message', 'notification', 'other'):
                     action = 'other'
                 req = {'cmd': 'play', 'action': action, 'loop': bool(p.get('loop')),
                        'token': p.get('token')}

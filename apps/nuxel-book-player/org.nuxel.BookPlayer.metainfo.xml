@@ -41,6 +41,26 @@
   <url type="bugtracker">https://github.com/illdynamics/nuxel/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.3" date="2026-12-08">
+      <description>
+        <p>Fix silent playback (audiodynamic limiter), reliable launch and a
+        mobile-first player layout with a pinned transport.</p>
+      </description>
+    </release>
+    <release version="1.0.2" date="2026-12-07">
+      <description>
+        <p>Launch reliability, mobile-first player layout and standards-correct
+        lockscreen (MPRIS) pause/resume.</p>
+      </description>
+    </release>
+    <release version="1.0.1" date="2026-12-07">
+      <description>
+        <p>Bug-fix release: first-open playback after indexing, rescan safety
+        (cancelled/inaccessible scans never mark books missing), incremental
+        re-probing of changed files, embedded chapter preservation, finite CLI
+        numeric validation and Nuxel telephony interruption handling.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-07">
       <description><p>Initial production release: folder library, reliable per-book
       resume, smart rewind, speed with pitch preservation, audio enhancement,
