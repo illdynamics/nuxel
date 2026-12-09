@@ -80,7 +80,8 @@ On the handset (aarch64, gcc 15, wayland/panfrost runtime):
 | `service-policy.json`, bridge `api.py`, `nuxel-soundd` | installed sha256 equals repository bytes |
 | `install-sound-library` | installed = source (`12338b59…`) and removes only the retired `boot` action from the owner's store |
 
-Evidence: `evidence/build/`, `evidence/rebuild-*`. Release-asset lockstep gate:
+Evidence: `evidence/build/`. The full raw boot journals are kept
+(gzip) under `evidence/raw-journals/<run>.journal-boot.txt.gz`. Release-asset lockstep gate:
 `python3 tests/pwnage90000/test_release_assets.py` → **0 failures**.
 
 ## 4. Boot qualification (raw, no fabricated values)
