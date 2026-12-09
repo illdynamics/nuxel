@@ -94,3 +94,25 @@ checksum-verified on-device.
 - Nuxel Phone Dial timing feel.
 - Authorized post-deploy reboot (unlock PIN re-entry).
 No unattended carrier calls were made. No private numbers/recordings committed.
+
+## v0.9.60-beta — ID-specific call verbs + Wonky ringtone (2026-12-09, autonomous checkpoint)
+
+Offline + native-build checkpoint; owner physical acceptance still required.
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Phantom self-call mis-selection | FIXED (code) | DialWithId/AnswerCallById/HangupCallById live on radiod + Radio1Control |
+| oFono atomic Dial | FIXED (code) | DialWithId returns real call id; no `/nuxel0/voicecall00` heuristic |
+| Dialer/lockscreen per-leg answer/hangup | FIXED (code) | exact call id + separate waiting-offer id; stale ids refused |
+| Wonky WAV shipped | PASS (asset) | sha256 ce0822…f631, committed + release-gated; physical ring PENDING |
+| Native aarch64 build | PASS | radiod/ofono/radio-bridge/dialer rc=0 (`-Werror`) |
+| Host test suite | PASS | 11 VoLTE scenarios + full-duplex + RTP/RTCP + DTMF + jitter endurance |
+| Release-asset gate | PASS | pwnage90000 0 failures |
+| Deployed live | PASS | radiod 42d7d7e9, ofono 47007cb2, radio-bridge c12cf879, dialer 3798579b, lock_controls 389b2ceb; IMS re-registered native-sip-200-ok |
+| Version | PASS | v0.9.60-beta lockstep (VERSION/manifests/APKBUILD/meson/About/OTA/VM) + PWA cache token repair |
+| 4 carrier calls / 2 round trips | PENDING | owner must speak/listen/hang up |
+| Physical ringtone/incoming | PENDING | owner listening or consenting caller |
+| 3 controlled reboots | PENDING | owner authorization required |
+| Both apps physical independence | PENDING | owner live test |
+
+Safety ledger unchanged: 0 unauthorized calls, 0 SMS, 0 reboots this checkpoint.

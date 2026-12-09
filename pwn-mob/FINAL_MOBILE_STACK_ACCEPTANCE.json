@@ -5,35 +5,12 @@
   "pr": 109,
   "device": "SM-G975F beyond2lte / Exynos 9820 / Shannon S5000AP",
   "deployed_binaries": {
-    "nuxel-radiod": {
-      "md5": "b229f96265001400eb1b33591586272c",
-      "source_md5_matches": true,
-      "mic_nsrc0_uplink_fix": true,
-      "mic_capture_starvation_fixed": true,
-      "cap_rate_race_fixed": true,
-      "alsa_capture_handle_lifecycle_fixed": true
-    },
-    "nuxel-radio-bridge": {
-      "md5": "22e9c2f11c744982c65dc2ebf0ad6499",
-      "radio1control_relay": true
-    },
-    "nuxel-incoming-call-watch": {
-      "md5": "fc1545abc66ad2c07ebb7872b51df238",
-      "live_call_ring_suppression": true
-    },
-    "nuxel-ofono-bridge": {
-      "md5": "43ce38252af22b225d8e1f7719252cf6",
-      "owns_org_ofono": true,
-      "radiod_sole_modem_owner": true,
-      "stateful_reconnect_refresh": true,
-      "segv_fixed": true,
-      "real_outbound_call_path": true
-    },
-    "nuxel-callaudio-bridge": {
-      "path": "/usr/libexec/nuxel/nuxel-callaudio-bridge.py",
-      "purpose": "org.mobian_project.CallAudio session-bus relay -> Radio1Control SetAudioRoute/SetMute",
-      "in_repo": true
-    }
+    "nuxel-radiod": "42d7d7e92e8a348a150491c68ceb4a32ac9927e8dd1d19ffd3481a666bfc3dd6",
+    "nuxel-ofono-bridge": "47007cb2426641ae4ea08fd958d581b358633735ce60875db18666a3be41a8f9",
+    "nuxel-radio-bridge": "c12cf87906d5b1d83a96328905c14036c2ba1eecddc79cc1aa9b5c7a4b3e853e",
+    "nuxel-dialer": "3798579b37c52e940bb2c8a75244d90eaf58e8a5ea97af079ea15b74345ad0f9",
+    "lock_controls.py": "389b2ceb8db35a07dd1b6939799ce49bf3393907ee225d7b06ead088fb06614a",
+    "nuxel-wonky-ringtone.wav": "ce08225226edbade30693e835ad53fe05d635098766b677508175782ca02f631"
   },
   "gates": {
     "graphics_mission_preserved": "PASS",
@@ -105,7 +82,9 @@
     "speakerphone_default_route": "PASS",
     "local_mic_noise_floor": "PASS",
     "bookplayer_ci_packaging": "PASS",
-    "version_bump": "v0.9.46-beta"
+    "version_bump": "v0.9.46-beta",
+    "id_specific_call_verbs": "FIXED_CODE",
+    "wonky_ringtone_asset": "PASS_ASSET"
   },
   "safety": {
     "emergency_calls": 0,
@@ -133,5 +112,5 @@
     "449d9704",
     "82068e85"
   ],
-  "version": "v0.9.46-beta"
+  "version": "v0.9.60-beta"
 }
