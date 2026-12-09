@@ -1551,6 +1551,7 @@ static void playq_push(struct audio_call *a, const int16_t *pcm, size_t samples)
  *   samples*ratio with no accumulating drift.
  * ===================================================================== */
 
+#if defined(NUXEL_HAVE_PULSE) || defined(NUXEL_AUDIO_RESAMPLE_TEST)
 static inline double rs_sinc(double x)
 {
     if (fabs(x) < 1e-12) return 1.0;
@@ -1796,6 +1797,8 @@ done_out:
     }
     return o;
 }
+
+#endif /* NUXEL_HAVE_PULSE || NUXEL_AUDIO_RESAMPLE_TEST */
 
 #ifdef NUXEL_AUDIO_RESAMPLE_TEST
 /* Test-only streaming accessors: exercise the exact production resampler with
