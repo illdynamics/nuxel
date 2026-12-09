@@ -217,9 +217,7 @@ path, version = sys.argv[1], sys.argv[2]
 text = open(path, encoding="utf-8").read()
 m = re.search(r"^## \[" + re.escape("v" + version.lstrip("v")) + r"\].*$", text, re.M)
 if not m:
-    m = re.search(r"^## \[.*$", text, re.M)
-if not m:
-    print("(no changelog section found)")
+    print("(no changelog section found for this exact release)")
     raise SystemExit(0)
 rest = text[m.start():]
 nxt = re.search(r"^## \[", rest[1:], re.M)

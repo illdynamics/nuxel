@@ -9,6 +9,17 @@ APP="$(cd "$HERE/../.." && pwd)"
 VERSION="$(cd "$APP" && python3 -c 'from nuxel_bookplayer import APP_VERSION; print(APP_VERSION)')"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid Book Player version" >&2; exit 1; }
 mkdir -p "$APP/dist/deb"
+
+# Derive the package version from the tarball name (nuxel-bookplayer-<VERSION>.tar.gz)
+# so the generated .deb is always named to match the shipped source archive.
+BASE="$(basename "$SRC")"
+if [[ ! "$BASE" =~ ^nuxel-bookplayer-([0-9]+\.[0-9]+\.[0-9]+)\.tar\.gz$ ]]; then
+  echo "unable to derive version from tarball name: $SRC" >&2
+  exit 2
+fi
+VER="${BASH_REMATCH[1]}"
+[ "$VER" = "$VERSION" ] || { echo "Source archive version $VER != app version $VERSION" >&2; exit 1; }
+
 if ! command -v dpkg-deb >/dev/null 2>&1; then
   echo "dpkg-deb not found; using the pure-Python builder"
   exec "$(command -v python3)" "$HERE/build_deb.py" "$SRC" "$APP/dist/deb/nuxel-bookplayer_${VERSION}_all.deb"
@@ -16,7 +27,7 @@ fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/src"
-tar xf "$SRC" -C "$WORK/src" --strip-components=1
+python3 "$HERE/source_archive.py" "$SRC" "$WORK/src"
 SOURCE_VERSION="$(cd "$WORK/src" && python3 -c 'from nuxel_bookplayer import APP_VERSION; print(APP_VERSION)')"
 [ "$SOURCE_VERSION" = "$VERSION" ] || { echo "Source archive version mismatch" >&2; exit 1; }
 PKG="$WORK/nuxel-bookplayer_${VERSION}_any"

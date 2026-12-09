@@ -112,6 +112,28 @@ class InstalledImageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_device_cmdline_requires_exact_unique_argument(self):
+        for cmdline in (b"other=nuxel.device=s10plus",
+                        b"nuxel.device=s10plus-fake",
+                        b"nuxel.device=s10plus nuxel.device=g7power"):
+            with self.subTest(cmdline=cmdline):
+                image = bytearray(self.image)
+                image[64:576] = cmdline.ljust(512, b"\0")
+                m = copy.deepcopy(self.manifest)
+                m["installed_boot_image"] = self.asset("boot.gz", image)
+                m["installed_boot_partition"].update(sha256=sha(image))
+                self.assertNotEqual(self.verify(m).returncode, 0)
+
+    def test_empty_ramdisk_rejected_even_with_matching_hashes(self):
+        image = bytearray(self.image)
+        struct.pack_into("<I", image, 16, 0)
+        m = copy.deepcopy(self.manifest)
+        m["installed_boot_image"] = self.asset("boot.gz", image)
+        m["installed_boot_partition"].update(sha256=sha(image))
+        m["boot_header"]["ramdisk_bytes"] = 0
+        m["payloads"].update(ramdisk_sha256=sha(b""), declared_image_end=4096)
+        self.assertNotEqual(self.verify(m).returncode, 0)
+
     def capture(self, fail_boot=False):
         """Exercise the complete capture pipeline with a fake SSH executable."""
         bindir = self.path / "bin"

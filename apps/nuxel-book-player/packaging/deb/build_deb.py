@@ -8,13 +8,14 @@ PyGObject/GTK4/libadwaita/GStreamer stack.
 import argparse
 import io
 import os
-import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
+
+from source_archive import archive_version, unpack_source
 
 CONTROL = """Package: nuxel-bookplayer
 Version: {version}
@@ -72,11 +73,7 @@ def _ar_entry(name, data):
 
 
 def _derived_version(tarball):
-    base = os.path.basename(tarball)
-    m = __import__("re").match(r"nuxel-bookplayer-([0-9.]+)\.tar\.gz$", base)
-    if not m:
-        raise SystemExit("unable to derive version from tarball name: %s" % tarball)
-    return m.group(1)
+    return archive_version(tarball)
 
 
 def build(tarball, output, stage=None):
@@ -85,71 +82,7 @@ def build(tarball, output, stage=None):
     try:
         src = os.path.join(work, "src")
         os.makedirs(src)
-        with tarfile.open(tarball) as tar:
-            for member in tar.getmembers():
-                parts = member.name.split("/", 1)
-                if len(parts) < 2:
-                    continue
-                member.name = parts[1]
-                tar.extract(member, src)
-        with open(os.path.join(src, "nuxel_bookplayer", "__init__.py"), encoding="utf-8") as fh:
-            match = re.search(r'^APP_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"
-        env = dict(os.environ)
-        subprocess.run(["make", "-C", src, "install", "DESTDIR=" + root,
-                        "PREFIX=/usr", "PYTHON=/usr/bin/python3"], check=True, env=env)
-        files = []
-        for base, dirs, names in os.walk(root):
-            for d in dirs:
-                full = os.path.join(base, d)
-                rel = "./" + os.path.relpath(full, root)
-                files.append((rel + "/", b"", 0o755))
-            for n in names:
-                full = os.path.join(base, n)
-                rel = "./" + os.path.relpath(full, root)
-                mode = os.stat(full).st_mode & 0o777 or 0o644
-                with open(full, "rb") as fh:
-                    files.append((rel, fh.read(), mode))
-        control = _tar_bytes([
-            ("./control", CONTROL.format(version=version).encode(), 0o644),
-            ("./postinst", POSTINST.encode(), 0o755),
-            ("./postrm", POSTRM.encode(), 0o755),
-            ("./md5sums", _md5sums(files).encode(), 0o644),
-        ])
-        data = _tar_bytes(files)
-        with open(output, "wb") as fh:
-            fh.write(b"!<arch>\n")
-            fh.write(_ar_entry("debian-binary", b"2.0\n"))
-            fh.write(_ar_entry("control.tar.gz", control))
-            fh.write(_ar_entry("data.tar.gz", data))
-        return output
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
-
-
-def _md5sums(files):
-    import hashlib
-    lines = []
-    for name, data, _mode in files:
-        if name.endswith("/"):
-            continue
-        lines.append(f"{hashlib.md5(data).hexdigest()}  {name[2:]}")
-    return "\n".join(lines) + "\n"
-
-
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("tarball")
-    ap.add_argument("output")
-    args = ap.parse_args()
-    print(build(args.tarball, args.output))
-
-
-if __name__ == "__main__":
-    main()
-, fh.read(), re.M)
-        if not match:
-            raise ValueError("invalid Book Player source version")
-        version = match.group(1)
+        unpack_source(tarball, src)
         root = os.path.join(work, "root")
         env = dict(os.environ)
         subprocess.run(["make", "-C", src, "install", "DESTDIR=" + root,
