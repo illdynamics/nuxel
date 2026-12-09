@@ -1541,10 +1541,10 @@ static void playq_push(struct audio_call *a, const int16_t *pcm, size_t samples)
  *
  * PLAYBACK (8/16 kHz -> 48 kHz polyphase upsample):
  *   sub-filter k (k=0..ratio-1):
- *     h_k[t] = 2*f0*sinc((t-RSP_CENTER) - (k+1)/ratio)*hamming(t)/(RSP_TAPS-1)
- *   f0 = 0.45/ratio so the codec-Nyquist image (fs_codec - f) is rejected.
- *   The cascade of the capture low-pass and this image-rejection low-pass is
- *   equivalent to the DC-normalized transpose form used by the old builder.
+ *     h_k[t] = 2*f0*sinc((t-RSP_CENTER) - (k+1)/ratio)*hamming(t)
+ *   f0 = 0.5 (codec Nyquist) so the full speech band is reconstructed flat
+ *   and the interpolation images are rejected at the output Nyquist.  The
+ *   polyphase subdivision by ratio is the fractional delay (k+1)/ratio.
  *   The first pb_skip = (RSP_CENTER+RSP_HALF)*ratio outputs are the group-delay
  *   prime (dropped once at stream start).  Every output is produced on a grid
  *   aligned with `pb_out_abs`, so the long-term output count is exactly
@@ -1585,7 +1585,17 @@ static void rs_hist_update(int16_t *hist, unsigned *hist_n, size_t keep,
 static void pb_build_kernels(struct audio_call *a)
 {
     for (unsigned ratio = 3; ratio <= RS_MAX_RATIO; ratio += 3) {
-        const double f0 = 0.45 / (double)ratio;
+        /* Interpolation prototype cutoff must be the CODEC Nyquist (0.5 in
+         * codec-normalized units), NOT 0.45/ratio.  The taps are indexed in
+         * codec-sample space (t = 0..RSP_TAPS-1 over the low-rate delay line),
+         * so 0.45/ratio placed the passband edge at 0.45*fs_codec/ratio:
+         * for AMR-NB (ratio 6) that is ~600 Hz, which stripped the entire
+         * speech intelligibility band 600..3400 Hz and produced the
+         * owner-reported "jacket over the phone" muffled loudspeaker audio.
+         * With f0 = 0.5 the reconstructed passband is flat through the codec
+         * Nyquist, zero at the Nyquist image, and the capture decimator is the
+         * only band-limit (correct AMR-NB 300..3400 Hz). */
+        const double f0 = 0.5;
         for (unsigned k = 0; k < ratio; k++) {
             double frac = (double)(k + 1) / (double)ratio;
             for (int t = 0; t < RSP_TAPS; t++) {

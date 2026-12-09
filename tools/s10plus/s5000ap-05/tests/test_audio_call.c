@@ -77,6 +77,33 @@ static double dec_rms_at(unsigned ratio, double freq_hz)
     return sqrt(acc / (double)(n - start));
 }
 
+/* Single-tone steady-state RMS of the PLAYBACK upsampler at `freq` Hz
+ * (8/16 kHz input -> 48 kHz output).  The reconstruction filter MUST pass the
+ * full codec band flat (AMR-NB up to ~3.4 kHz, AMR-WB up to ~7 kHz).  The
+ * owner-reported "jacket over the phone" defect was caused by a misplaced
+ * passband edge (0.45/ratio in codec units -> ~600 Hz for NB), which stripped
+ * the speech intelligibility band.  This test locks in the full-band response. */
+static double ups_rms_at(unsigned ratio, double freq_hz)
+{
+    enum { N = 16000 };
+    static int16_t x[N];
+    static int16_t y[N * 6 + 64];
+    double sr_in = (ratio == 6u) ? 8000.0 : 16000.0;
+    for (int i = 0; i < N; i++)
+        x[i] = (int16_t)lrint(8000.0 * sin(2.0 * M_PI * freq_hz * (double)i / sr_in));
+    struct audio_call *a = audio_call_test_resampler_new();
+    if (!a) return -1.0;
+    size_t n = audio_call_test_resample_to_hw(a, x, N, ratio, y, N * 6 + 64, true);
+    audio_call_close(a);
+    /* Skip the group-delay prime (RSP_CENTER+RSP_HALF ~ 47 codec samples *
+     * ratio outputs).  3000 output samples is well past it. */
+    size_t start = 3000;
+    if (n <= start) return -1.0;
+    double acc = 0.0;
+    for (size_t i = start; i < n; i++) acc += (double)y[i] * (double)y[i];
+    return sqrt(acc / (double)(n - start));
+}
+
 static void test_resampler_spectral(void)
 {
     /* Passband: 1 kHz must pass at ~unit gain (8k*sin -> RMS ~5657).
@@ -94,9 +121,27 @@ static void test_resampler_spectral(void)
     double stop_wb = dec_rms_at(3, 11500.0);
     CHECK(pass_wb > 4500.0 && pass_wb < 7000.0);
     CHECK(stop_wb < 60.0);
+    /* PLAYBACK reconstruction passband (the muffled-speaker regression):
+     * 300 Hz through 3400 Hz (NB) must all pass at ~unit gain; a value far
+     * below unity (e.g. -49 dB at 1 kHz) reproduces the "jacket over the
+     * phone" defect.  WB additionally measures 5 kHz and 7 kHz. */
+    double ups_nb1 = ups_rms_at(6, 300.0);
+    double ups_nb2 = ups_rms_at(6, 1000.0);
+    double ups_nb3 = ups_rms_at(6, 2500.0);
+    double ups_nb4 = ups_rms_at(6, 3400.0);
+    CHECK(ups_nb1 > 4500.0);
+    CHECK(ups_nb2 > 4500.0);
+    CHECK(ups_nb3 > 4500.0);
+    CHECK(ups_nb4 > 3000.0);   /* -3.9 dB at NB edge is acceptable */
+    double ups_wb5 = ups_rms_at(3, 1000.0);
+    double ups_wb7 = ups_rms_at(3, 7000.0);
+    CHECK(ups_wb5 > 4500.0);
+    CHECK(ups_wb7 > 3000.0);
     printf("resampler spectral: NB pass=%.0f stop6k5=%.2f stop10k5=%.2f  "
-           "WB pass=%.0f stop11k5=%.2f\n",
-           pass_nb, stop_nb, stop_nb2, pass_wb, stop_wb);
+           "WB pass=%.0f stop11k5=%.2f  "
+           "PB-NB 300=%.0f 1k=%.0f 2.5k=%.0f 3.4k=%.0f  PB-WB 1k=%.0f 7k=%.0f\n",
+           pass_nb, stop_nb, stop_nb2, pass_wb, stop_wb,
+           ups_nb1, ups_nb2, ups_nb3, ups_nb4, ups_wb5, ups_wb7);
 }
 
 static void test_resampler(void)
