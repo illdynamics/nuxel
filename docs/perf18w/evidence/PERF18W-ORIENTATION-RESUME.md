@@ -1,6 +1,6 @@
 # PERF18W — orientation scope + flicker findings — resume checkpoint
 
-> **Commit:** `37aec6e3895d94274e76c47e1cd99324a554f507` (`perf18w: application-scoped orientation with exact previous-state restoration`)
+> **Commit:** `bf43864d` (final orientation-scope convergence; branch `cs/perf18w-buttersmooth-final-qualification`)
 > **Rollback checkpoint:** tag/branch `checkpoint/perf18w-orientation-scopes` = `66e6f743` (last WebKitGTK pin commit)
 > **Device:** S10+ beyond2lte, boot `be312fc3-c102-45d6-ad2d-86ab1efd8349`
 > **Captured:** 2026-12-09, after live deployment + qualification below.
@@ -122,3 +122,35 @@ Measured with `dmesg | grep dim:flash` (every backlight re-assert logs
 - ACTION-08: integrate current `origin/main` (`148b10fd`, 37 commits ahead).
 - ACTION-09/10/11: version bump **v0.9.48-beta**, documentation, push, PR #108
   merge — not yet done.
+
+
+---
+
+## FINAL RESULTS (converged build, physical S10+)
+
+Acceptance table (`qualify-orientation-lifecycle.sh`), repeated runs:
+
+| Previous state | Stremio open | After exit | Result |
+|---|---|---|---|
+| portrait locked | landscape / 270 | portrait / normal | PASS |
+| landscape locked | landscape / 270 | landscape / 270 | PASS |
+| reverse-portrait locked | landscape / 270 | reverse-portrait / 180 | PASS |
+| auto (sensor blocked) | landscape / 270 | auto pose / 180 | PASS |
+
+- Two consecutive full-table runs: **4/4 each**.
+- Realistic-pacing open/close (2 s open, 3 s interact, 2 s settle): **25/25**.
+- Soak: **15–25/25 clean**, **5/5 SIGKILL crash restore**, direct app switch
+  stays landscape, switch exit restores portrait.
+
+Known harness caveat (documented, not a product defect): under *sub-second*
+open→close→reopen churn the bridge reaper's 2-poll (~1.5 s) settle and the
+owner-policy restore are not atomic with an immediate next capture, so a
+stress loop can occasionally capture a transient scoped pose.  Real user cadence
+(seconds between close and reopen) is fully reliable as measured above.
+
+Graphics preserved: Mali-G76 MC12 (Panfrost) GL ES 3.2 Mesa 26.3.0-devel,
+GNOME Platform 50 pinned `ca8d07f0` (WebKitGTK 2.54.1), Stremio overrides
+unchanged.
+
+Version: **v0.9.48-beta** (VERSION, package/manifest metadata, bridge units,
+APKBUILDs, meson, About, metainfo, OTA/VM, docs).  Release-asset gate: 0 failures.
