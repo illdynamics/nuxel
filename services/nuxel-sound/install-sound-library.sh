@@ -52,5 +52,34 @@ if [ ! -s /var/lib/nuxel/sound/assignments.json ]; then
 }
 JSON
 fi
+# PERF20: the startup cue action is retired.  An existing owner assignments
+# store is preserved byte-for-byte except for dropping that one action; the
+# owner's remaining assignments (and any owner-created files) are untouched.
+python3 - <<'PY'
+import json, os
+path = "/var/lib/nuxel/sound/assignments.json"
+try:
+    with open(path, encoding="utf-8") as fh:
+        doc = json.load(fh)
+except (OSError, ValueError):
+    doc = None
+if isinstance(doc, dict):
+    actions = doc.get("actions")
+    assigns = doc.get("assignments")
+    changed = False
+    if isinstance(actions, list) and "boot" in actions:
+        doc["actions"] = [a for a in actions if a != "boot"]
+        changed = True
+    if isinstance(assigns, dict) and "boot" in assigns:
+        del assigns["boot"]
+        changed = True
+    if changed:
+        tmp = path + ".nuxel-perf20.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, indent=2)
+            fh.write("\n")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+PY
 chmod 0644 /var/lib/nuxel/sound/assignments.json
 echo "installed $installed supplied sound file(s) in $LIB and $SHARED; preserved $preserved custom file(s)"

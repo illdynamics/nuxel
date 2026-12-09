@@ -1,0 +1,261 @@
+boot_id=d85a388e-d0dc-4c76-a89d-baec1f0bb0de
+wayland_active_mono_us=9210179
+## time
+Startup finished in 4.621s (kernel) + 16.931s (userspace) = 21.552s 
+multi-user.target reached after 16.930s in userspace.
+## blame
+7.637s nuxel-hotspot.service
+6.840s nuxel-perf18s-webkit-build.service
+6.417s nuxel-media-volume.service
+6.270s NetworkManager-wait-online.service
+6.102s nuxel-pulse-perms.service
+5.190s nuxel-firewall.service
+4.850s nuxel-audio-perms.service
+3.378s NetworkManager.service
+3.172s nuxel-consent-agent.service
+3.148s nuxel-callaudio-bridge.service
+2.921s nuxel-audio-route.service
+2.445s nuxel-device-permissions.service
+2.302s polkit.service
+2.115s nuxel-cpbootd-production.service
+1.888s nuxel-usb-net-up.service
+1.868s systemd-hostnamed.service
+1.541s nuxel-soundd.service
+1.503s nuxel-wl-fb.service
+1.103s sshd.service
+ 685ms systemd-udev-trigger.service
+ 627ms nuxel-cellular-compat.service
+ 541ms systemd-journal-flush.service
+ 507ms nuxel-orientationd.service
+ 502ms nuxel-stremio-gpu-sync.service
+ 471ms nuxel-bootmode-guard.service
+ 467ms nuxel-nfcd.service
+ 465ms systemd-journald.service
+ 461ms rtkit-daemon.service
+ 399ms systemd-tmpfiles-setup.service
+ 372ms nuxel-console-restore.service
+ 354ms nuxel-egl-guard.service
+ 335ms systemd-resolved.service
+ 315ms nuxel-abox-keepawake.service
+ 288ms systemd-logind.service
+ 267ms authselect-apply-changes.service
+ 266ms nuxel-cellular-lock.service
+ 265ms nuxel-charger-mode-recovery.service
+ 265ms nuxel-bootmode-oneshot.service
+ 264ms ModemManager.service
+ 257ms nuxel-cp-status.service
+## critical-chain
+The time when unit became active or started is printed after the "@" character.
+The time the unit took to start is printed after the "+" character.
+
+multi-user.target @16.930s
+└─nuxel-hotspot.service @9.292s +7.637s
+  └─nuxel-cellular-compat.service @14.600s +627ms
+    └─nuxel-firewall.service @3.781s +5.190s
+      └─systemd-tmpfiles-setup.service @3.379s +399ms
+        └─systemd-journal-flush.service @2.833s +541ms
+          └─systemd-journald.service @2.366s +465ms
+            └─systemd-journald.socket @2.352s +229us
+              └─-.mount @2.328s
+                └─-.slice @2.328s
+## failed
+## units
+nuxel-wayland=active
+nuxel-wl-fb=inactive
+nuxel-button-manager=active
+nuxel-touch-arm=active
+seatd=active
+nuxel-ui=inactive
+nuxel-boot-sound.path=inactive
+nuxel-boot-sound.service=inactive
+nuxel-preload-cinema.service=inactive
+nuxel-audio-route.service=active
+pipewire=inactive
+wireplumber=inactive
+sshd=active
+## enabled
+not-found
+not-found
+not-found
+## state-home
+1796778607 CACHE_PURGE absent /root/.local/share/nuxel-pwa-host/serviceworkers
+1796778607 CACHE_PURGE removed /root/.cache/nuxel-pwa-host/CacheStorage (stale service worker cache namespaces) still_present=0
+1796778607 CACHE_PURGE removed /root/.cache/nuxel-pwa-host/WebKitCache (stale HTTP cache) still_present=0
+1796778607 NUXEL_HOME_MEDIA enable_media=1 audio_sink=1
+1796778607 NUXEL_BOOT_POLICY host-enforced=1 css=1 dom_removal=1 (phone launch mode)
+1796778607 NUXEL_INPUT_DIAG enabled=1 (explicit NUXEL_INPUT_DIAG=1; launcher source unmodified)
+1796778607 NUXEL_ZOOM_POLICY injected=all-frames default=deny
+1796778607 NUXEL_KEYRING_SECRET loaded=1
+1796778607 NUXEL_KEYRING_MINT enabled=1 top-frame-only=1
+1796778607 NUXEL_ZOOM_GUARD installed=1 default=deny magnification=1 zoom=1 gestures=denied
+1796778607 HOST_CTRL_FIFO_READY /run/nuxel-pwa-host.cmd
+1796778607 HOST_CLOCK_WATCH_READY /run/nuxel/clockd.state
+1796778607 HOST_UEVENT_READY events=power_supply,usb,udc,typec,tty
+1796778607 HOST_INDICATOR_FALLBACK interval=5000ms push-on-change=1
+1796778607 NUXEL_HOME_BOOT_OWNER os_animation=1 splash_removed_by_launcher=1
+1796778607 NUXEL_HOME_OPEN url=http://127.0.0.1:8000/pwa/nuxel-home/index.html?boot=os&v=1796813054 engine=WebKitGTK/2.54
+1796778607 NUXEL_HOME_NAV uri=http://127.0.0.1:8000/pwa/nuxel-home/index.html?boot=os&v=1796813054
+1796778608 NUXEL_HOME_COMMITTED uri=http://127.0.0.1:8000/pwa/nuxel-home/index.html?boot=os&v=1796813054
+1796778608 NUXEL_INPUT EVT diag-ready x=-1 y=-1 tag=- id= w=360 h=760 dpr=2 splash=absent
+1796778608 NUXEL_INPUT HOSTBRIDGE_READY available=true inIframe=false
+1796778608 NUXEL_INPUT EDGE_LIGHTING_POLL_START since=0
+1796778608 HOST_CONFIG_SET name=statusbar-model bytes=364
+1796778608 NUXEL_INPUT STATUSBAR_READY version=0.9.47-beta safezones=present
+1796778608 NUXEL_INPUT STATUSBAR_ICONS time=1,signal=1,wifi=1,location=0,bluetooth=0,nfc=0,sound=0,usb=0,hotspot=0,usb_tether=0,bt_tether=0,remote=0,battery=0,battery_pct=1 locked=0
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796778608 HOST_STATUS_INDICATORS ok
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] mode=unknown panel=0 direct=0
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] PANEL-CALL false unknown
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] panel=closed mode=unknown was=false
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] panel-check open=false
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] show version=v0.9.47-beta reason=boot locked=1 visible=1 threshold=167
+1796778608 NUXEL_INPUT EVT lockscreen:boot-ensure-state ts=1796778608695
+1796778608 NUXEL_INPUT EVT lockscreen-controller version=a45.1 device=phone ts=1796778608695
+1796778608 HOST_ACTION nav-hide -> navdock (fifo or queued request)
+1796778608 NUXEL_INPUT SAFEZONES profile=auto orientation=portrait blocked=[] padding_dp=6 width=0 moved=[] dropped=[]
+1796778608 NUXEL_INPUT STATUSBAR_ICONS time=1,signal=1,wifi=1,location=0,bluetooth=0,nfc=0,sound=0,usb=0,hotspot=0,usb_tether=0,bt_tether=0,remote=0,battery=0,battery_pct=1 locked=1
+1796778608 NUXEL_INPUT STATUSBAR_ICONS time=1,signal=1,wifi=1,location=0,bluetooth=0,nfc=0,sound=0,usb=0,hotspot=0,usb_tether=0,bt_tether=0,remote=0,battery=0,battery_pct=1 locked=1
+1796778608 NUXEL_INPUT BATTERY_HOST_READY level=100 charging=0
+1796778608 NUXEL_INPUT SAFEZONES profile=s10plus orientation=portrait blocked=[9,10] padding_dp=6 width=0 moved=[] dropped=[]
+1796778608 NUXEL_INPUT BOOTLOG_VERDICT show=0 why=off
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] touch-warning show=0 last=2026-12-09T01:10:02Z ARMED_OK path=/dev/input/event2 name='sec_touchscreen' mt=1 direct=1 btn=1 
+1796778608 NUXEL_INPUT IND[p62000] update power=power usb=1 live=0
+1796778608 NUXEL_INPUT LOCKS[a81] auth-mode unknown->pattern
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] mode=pattern panel=0 direct=0
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] PANEL-CALL false pattern
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] panel=closed mode=pattern was=false
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] panel-check open=false
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] lanes timerY=403 alarmY=580 penguinBottom=547 handleTop=628
+1796778608 NUXEL_INPUT LOCKS[v0.9.47-beta] position top=628 penguinBottom=547 vh=760 handle=108 docked=0
+1796778608 NUXEL_INPUT EVT lockscreen:boot-locked mode=pattern ts=1796778608796
+1796778609 NUXEL_HOME_READY uri=http://127.0.0.1:8000/pwa/nuxel-home/index.html?boot=os&v=1796813054
+1796778609 NUXEL_INPUT EVT wallpaper url=http://127.0.0.1:8000/pwa/nuxel-home/assets/nuxel-background.png decoded=1 natural=941x1672 x=-1 y=-1 tag=BODY id= w=360 h=760 dpr=2 splash=absent
+1796778609 NUXEL_INPUT EVT splash-t1s absent pointer-events=n/a z-index=n/a x=-1 y=-1 tag=BODY id= w=360 h=760 dpr=2 splash=absent
+1796778609 NUXEL_INPUT STATUSBAR_ICONS time=1,signal=1,wifi=1,location=0,bluetooth=0,nfc=0,sound=0,usb=0,hotspot=0,usb_tether=0,bt_tether=0,remote=0,battery=0,battery_pct=1 locked=1
+1796778609 NUXEL_INPUT STATUSBAR_OVERLAP_CHECK cells=0 overlaps=none
+1796778609 NUXEL_INPUT EDGE_LIGHTING_READY effect=wave provider=ok accent=#63f0bd polling=yes
+1796778609 NUXEL_INPUT QS_PERF {"event":"provider","name":"bluetooth","ms":711}
+1796778609 NUXEL_INPUT QS_PERF {"event":"provider","name":"dnd","ms":735}
+1796778609 NUXEL_INPUT QS_PERF {"event":"provider","name":"location","ms":739}
+1796778609 NUXEL_INPUT QS_PERF {"event":"provider","name":"flashlight","ms":768}
+1796778609 NUXEL_INPUT QS_PERF {"event":"provider","name":"mobile-data","ms":811}
+1796778609 NUXEL_INPUT QS_PERF {"event":"provider","name":"phone_status","ms":934}
+1796778609 NUXEL_INPUT QS_WIFI radio=ON link=CONNECTED
+1796778609 NUXEL_INPUT QS_PERF {"event":"sync","ms":941,"wifi":true,"link":true}
+1796778609 HOST_STATUS_INDICATORS ok
+1796778610 NUXEL_INPUT EVT boot-orientation portrait applied=1 ts=1796778610287
+1796778610 HOST_STATUS_INDICATORS ok
+1796778611 HOST_STATUS_INDICATORS ok
+1796778612 NUXEL_INPUT EVT splash-t4s absent pointer-events=n/a z-index=n/a x=-1 y=-1 tag=BODY id= w=360 h=760 dpr=2 splash=absent
+1796778612 HOST_STATUS_INDICATORS ok
+1796778613 HOST_CONFIG_SET name=statusbar-model bytes=363
+1796778613 HOST_STATUS_INDICATORS ok
+1796778613 HOST_STATUS_INDICATORS ok
+1796778614 HOST_STATUS_INDICATORS ok
+1796778615 HOST_STATUS_INDICATORS ok
+## state-wlfb
+1796778601 FB_OWNER_BUSY lock=/run/nuxel-fb-owner.lock holder=6143 comm=phoc (refusing to be a second /dev/fb0 writer)
+## state-touch
+2026-12-09T01:10:02Z ARM_DONE off_rc=0 off_result='module_off_master:OK' fb_blank_rc=0 power=''
+2026-12-09T01:10:02Z ARMED_OK path=/dev/input/event2 name='sec_touchscreen' mt=1 direct=1 btn=1 slots=10 x=[0.4095] y=[0.4095] tsp_before='mutual:1, hover:0, cover:0, glove:0, stylus:0, palm:1, wet:1, prox:0, npm:1, lpm:0, test:0, flash:0, no_charger:0, wired_charger:1, wireless_charger:0, noise:0, supported_noise_mode:1, monitor_noise:0, cover_type:0, brush_mode:0, aod:0, aot:0spay:0, fod:0' tsp_after='mutual:1, hover:0, cover:0, glove:0, stylus:0, palm:1, wet:1, prox:0, npm:1, lpm:0, test:0, flash:0, no_charger:0, wired_charger:1, wireless_charger:0, noise:0, supported_noise_mode:1, monitor_noise:0, cover_type:0, brush_mode:0, aod:0, aot:0spay:0, fod:0'
+## state-audio
+state=deferred
+card=0
+reason=PipeWire default sink not established
+at=2026-12-09T01:10:04Z
+ls: cannot access '/run/nuxel-audio-route.ready': No such file or directory
+## state-launcher
+http://127.0.0.1:8000/pwa/nuxel-home/index.html?boot=os&v=1796813054
+## session
+2026-12-09T01:10:02Z session start WAYLAND_DISPLAY=wayland-0 layout=/pwa/nuxel-home bridge_ok=yes url=http://127.0.0.1:8000/pwa/nuxel-home/index.html
+2026-12-09T01:10:02Z web server already serving on :8000
+2026-12-09T01:10:02Z publishing security boot state
+security-state published locked=true mode=pattern
+2026-12-09T01:10:05Z starting supervised shell chrome (navdock + statusbar + lock enforcement)
+Nuxel keyboard apply — root=/
+  osk=stevia (/usr/bin/phosh-osk-stevia)  compositor=phoc  text_input=zwp_text_input_manager_v3  hardware_keyboard=absent
+  keyboard.enabled                 applied
+  keyboard.auto_show               applied
+  keyboard.layout                  applied
+  keyboard.numeric_layout          provider-managed:stevia-numeric-view
+  keyboard.height_dp               provider-managed:stevia-theme (requested 300dp)
+  keyboard.key_repeat              applied
+  keyboard.haptics                 delegated:haptics-component
+  keyboard.clipboard               provider-managed:stevia-clipboard
+  keyboard.hardware_passthrough    observed:absent
+  keyboard.text_input_v1           applied:phoc-marker
+  evidence: //run/nuxel-keyboard.state
+2026-12-09T01:10:05Z session dbus /run/nuxel-wayland/bus
+2026-12-09T01:10:05Z started notification relay root pid=8098
+2026-12-09T01:10:05Z user session dbus /run/user/1000/bus
+2026-12-09T01:10:05Z started notification relay user pid=8141
+2026-12-09T01:10:05Z started flatpak-portal uid=nuxel pid=8183
+2026-12-09T01:10:05Z started xdg-desktop-portal-gtk uid=nuxel pid=8214
+2026-12-09T01:10:05Z started Nuxel FileChooser backend uid=nuxel pid=8240
+2026-12-09T01:10:06Z started xdg-desktop-portal uid=nuxel pid=8776
+2026-12-09T01:10:06Z started xdg-document-portal uid=nuxel pid=8849
+2026-12-09T01:10:07Z document portal mount ready /run/user/1000/doc
+2026-12-09T01:10:07Z starting standalone audio session
+2026-12-09T01:10:07Z flatpak pulse socket linked for nuxel
+2026-12-09T01:10:07Z audio socket permissions asserted for nuxel (continuous)
+2026-12-09T01:10:07Z no nuxel logind session; polkit agent not started (privileged prompts unavailable)
+2026-12-09T01:10:07Z no Wayland-capable polkit agent; Software transactions will report the blocker
+2026-12-09T01:10:07Z starting launcher host url=http://127.0.0.1:8000/pwa/nuxel-home/index.html
+## cinema
+absent
+## procs
+none
+## gpu
+{
+  "evidence": {
+    "egl_vendor": {
+      "library": "/usr/lib64/libEGL_mesa.so.0.0.0",
+      "path": "/etc/nuxel/egl-kbase.json"
+    },
+    "egl_version": "1.5",
+    "gl_version": "OpenGL ES 3.2 Mesa 26.3.0-devel (git-a5010bb447)",
+    "kbase_node": {
+      "mode": "0o666",
+      "path": "/dev/mali0"
+    },
+    "libraries": {
+      "/usr/lib64/libEGL_mesa.so.0.0.0": [
+        66319,
+        3741,
+        537152,
+        1796610649315993804
+      ],
+      "/usr/lib64/libgallium_dri.so": [
+        66319,
+        7341,
+        27576280,
+        1796610649359993804
+      ],
+      "/usr/lib64/libwlroots-0.19.so": [
+        66319,
+        7885,
+        1355544,
+        1796610651167993803
+      ]
+    },
+    "probe": "cache",
+    "renderer": "Mali-G76 MC12 (Panfrost)"
+  },
+  "ready": true,
+  "reason": null
+}
+
+no-fallback-file
+## wayland-restarts
+0
+## lock-lines
+1

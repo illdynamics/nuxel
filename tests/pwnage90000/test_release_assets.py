@@ -124,8 +124,13 @@ for rel in ("images/s10plus/build-phone-rootfs-inside-fedora.sh",
                                            "nuxel-preload-cinema", "nuxel-boot-sound.service")))
 check("sound settings no longer expose boot cue",
       "['boot', 'Boot-up']" not in text("pwa/nuxel-apps/settings/sound-settings.js"))
+_sound_installer = text("services/nuxel-sound/install-sound-library.sh")
 check("sound installer retains normal alarm and volume cues",
-      "for f in nuxel-alarm.mp3 nuxel-pow.mp3; do" in text("services/nuxel-sound/install-sound-library.sh"))
+      "for f in nuxel-alarm.mp3 nuxel-pow.mp3; do" in _sound_installer)
+check("sound installer migrates the retired boot action out of owner assignments",
+      'del assigns["boot"]' in _sound_installer and '"boot" in actions' in _sound_installer)
+check("service policy no longer exposes the retired boot cue",
+      "nuxel-boot-sound" not in text("configs/nuxel/services/service-policy.json"))
 
 print(f"\npwnage90000 release-asset gate: {len(failures)} failure(s)")
 sys.exit(1 if failures else 0)

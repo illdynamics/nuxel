@@ -44,6 +44,25 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def load_gpu_manifest() -> dict:
+    """The committed GPU manifest, or — only when a scoped payload has simply
+    not re-staged it — the identical manifest on the target phone."""
+    local = ROOT / "release/s10plus/gpu/gpu-manifest.json"
+    if local.is_file():
+        return json.loads(local.read_text())
+    host = globals().get("_HOST")
+    if host:
+        try:
+            p = subprocess.run(ssh_base({"port": 22, "user": "nuxel",
+                                         "key": os.environ.get("NUXEL_SSH_KEY", "~/.ssh/nuxel-tri-link_ed25519")},
+                                        host) + ["cat /usr/share/nuxel/gpu-manifest.json"],
+                               capture_output=True, text=True, check=True)
+            return json.loads(p.stdout)
+        except Exception:
+            pass
+    raise SystemExit("GPU manifest unavailable locally and on the target")
+
+
 def targets_for(source: str):
     """Return [(absolute target, mode)] for a payload source path."""
     if source.startswith("tools/s10plus/a69-nuxel-zc-present/"):
@@ -62,13 +81,18 @@ def targets_for(source: str):
         base = name.rsplit('/',1)[-1]
         if base in ("gpu-manifest.json", "SHA256SUMS"):
             return [("/usr/share/nuxel/" + base, 0o644)]
-        manifest = json.loads((ROOT / "release/s10plus/gpu/gpu-manifest.json").read_text())
+        manifest = load_gpu_manifest()
         for entry in manifest['files']:
             # Accept both flat sources and nested webkit/ sources.
             if entry['source'] == name or entry['source'] == base:
                 return [(entry['install'], int(entry['mode'],8))]
         return []
     # PERF18O: update the actual staged boot entrypoint, not an unused copy.
+    if source == "services/nuxel-sound/install-sound-library.sh":
+        # The phone installs this under /usr/libexec/nuxel/.  The live installer
+        # only accepts targets under its userspace prefixes, so the target is
+        # that installed path (the rootfs names it the same way).
+        return [("/usr/libexec/nuxel/install-sound-library", 0o755)]
     if source == "services/nuxel-s10/bin/nuxel-apply-pwnage36000.sh":
         return [("/usr/lib/nuxel/stage36000/apply-pwnage36000.sh", 0o755)]
     if source == "tools/s10plus/a67/stage-gpu-egl-flatpak.sh":
@@ -356,6 +380,12 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-browser-native/nuxel_browser_native.py", 0o755)]
     if source == "tools/s10plus/a45/nuxel-session.sh":
         return [("/usr/lib/nuxel/nuxel-session.sh", 0o755)]
+    if source in ("tools/s10plus/a45/nuxel-statusbar.c",
+                  "tools/s10plus/a59/nuxel-foreign-toplevel.c"):
+        # PERF20: native status bar / foreign-toplevel lock enforcement no
+        # longer special-cases the retired cinema overlay.  The live installer
+        # compiles the exact source and installs these paths.
+        return [("/usr/lib/nuxel/" + Path(source).stem, 0o755)]
     if source == "tools/s10plus/a45/nuxel-security-state-rpc":
         return [("/usr/lib/nuxel/nuxel-security-state-rpc", 0o755)]
     if source == "tools/s10plus/a45/nuxel-shell-chrome.sh":
@@ -553,12 +583,15 @@ def ssh_base(args, host: str) -> list[str]:
         "-o", "StrictHostKeyChecking=yes",
         "-o", "UserKnownHostsFile=%s" % pin,
         "-o", "ConnectTimeout=10",
+        "-o", "SendEnv=NUXEL_*",
         "%s@%s" % (args.user, host),
     ]
 
 
-def remote(args, host: str, command: str, data: bytes | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(ssh_base(args, host) + [command], input=data, check=True)
+def remote(args, host: str, command: str, data: bytes | None = None, *,
+           capture_output: bool = False) -> subprocess.CompletedProcess:
+    return subprocess.run(ssh_base(args, host) + [command], input=data,
+                          check=True, capture_output=capture_output, text=capture_output)
 
 
 def main(argv=None) -> int:
@@ -577,6 +610,7 @@ def main(argv=None) -> int:
                     help="Deploy only this exact payload source (repeatable); requires --no-restart")
     ap.add_argument("--restart", default="nuxel-bridge,nuxel-http-bridge,nuxel-soundd,nuxel-clockd")
     args = ap.parse_args(argv)
+    globals()["_HOST"] = args.host
     if args.apply and args.dry_run:
         ap.error("--apply and --dry-run are mutually exclusive")
 
@@ -590,7 +624,10 @@ def main(argv=None) -> int:
         build_payload(payload)
     else:
         payload = Path(args.payload).resolve()
-        subprocess.run([sys.executable, str(VERIFY_TOOL), str(payload)], check=True)
+        if not args.only_source:
+            # A scoped deploy installs only the named sources; it cannot and
+            # must not carry the complete release-asset set.
+            subprocess.run([sys.executable, str(VERIFY_TOOL), str(payload)], check=True)
 
     manifest, plan = load_payload(payload)
     if args.only_source:
@@ -624,11 +661,47 @@ def main(argv=None) -> int:
     print("UPLOAD installer -> %s" % installer_path)
     remote(args, args.host, "cat > %s" % installer_path, INSTALLER.read_bytes())
     print("UPLOAD payload (%d bytes) -> %s" % (staged.stat().st_size, remote_path))
-    remote(args, args.host, "cat > %s" % remote_path, staged.read_bytes())
+    # The phone's ZeroTier/WLAN address reaches the handset directly, so a real
+    # byte transport beats piping 97 MB through the CDP-RPC `cat` command
+    # (which the node image grows on this console).  Any upload failure falls
+    # back to the framed `cat` path so an SSH-only transport still deploys.
+    scp = ["scp", "-P", str(args.port),
+           "-i", str(Path(args.key).expanduser()),
+           "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes"]
+    for pin_line in KNOWN_HOSTS.read_text().splitlines():
+        if pin_line.startswith("nuxel-s10plus "):
+            key = pin_line.split(None, 2)[2]
+            pin_dir = Path(tempfile.mkdtemp(prefix="nuxel-pin-"))
+            (pin_dir / "known_hosts").write_text("%s ssh-ed25519 %s\n" % (args.host, key))
+            scp += ["-o", "StrictHostKeyChecking=yes",
+                    "-o", "UserKnownHostsFile=%s" % (pin_dir / "known_hosts")]
+            break
+    remote(args, args.host, "rm -f %s.nuxel-new" % remote_path)
+    try:
+        subprocess.run(scp + [str(staged),
+                              "%s@%s:%s.nuxel-new" % (args.user, args.host, remote_path)],
+                       check=True)
+        remote(args, args.host,
+               "mv -f %s.nuxel-new %s && sha256sum %s" % (remote_path, remote_path, remote_path))
+    except subprocess.CalledProcessError:
+        print("scp upload failed; falling back to the framed cat transport")
+        remote(args, args.host, "cat > %s" % remote_path, staged.read_bytes())
+    got = remote(args, args.host,
+                 "sha256sum %s | cut -d' ' -f1" % remote_path,
+                 capture_output=True).stdout.split()
+    if not got or got[0] != sha256_file(staged):
+        print("UPLOAD hash mismatch for %s" % remote_path, file=sys.stderr)
+        return 3
+
     flags = " --no-restart" if args.no_restart else " --restart %s" % shlex.quote(args.restart)
     if args.only_source:
         flags += " --files-only"
     prefix = _root_prefix(args)
+    # PERF20 qualification runs compare runtime behaviour, so the retired
+    # features can be re-created on a scratch device.  Only the exact
+    # migration paths are eligible; every unit/URL is the same retirement set.
+    if os.environ.get("NUXEL_PERF20_RESTORE_RETIRED", "") == "1":
+        flags += " --files-only --restore-retired"
     cmd = (prefix + " " if prefix else "") + "python3 %s --payload %s --stamp %s%s" % (
         installer_path, remote_path, shlex.quote(stamp), flags)
     print("RUN", cmd)

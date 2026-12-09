@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-09 — v0.9.47-beta: Operation Silent Penguin (qualified implementation, performance gate FAILED)
+
+- **Removed** the pre-lockscreen cinema controller, its dedicated clip, the
+  startup cue (3 byte-identical copies), `nuxel-boot-sound.{service,path}` and
+  its drop-ins, the session cinema launch/overlay claim, the Launcher preload
+  poster + polling + cover, the Settings "Boot-up" action and the sound-cue
+  `boot` verb. Native status bar and foreign-toplevel lose their cinema
+  exception. The initramfs animation and framebuffer handoff are untouched.
+- **Upgrade migration** in `scripts/nuxel-live-install.py`: idempotent,
+  exact-path, hash/owner/symlink-inventoried, backed up for rollback, no unit
+  masking. First run removed 39 retired paths; second run 0.
+- **Deployer**: real `scp` with framed fallback, scoped `--only-source`,
+  on-device native build (`scripts/nuxel-phone-build.py`), payload `VERSION`
+  install + stale-version refusal.
+- **Measured on the handset** (kernel boot → visible locked launcher):
+  BASELINE-00 10.877 s (cinema active). Three release-candidate reboots:
+  17.43 s, 19.12 s, 17.93 s. **Every optimized reboot is slower than the
+  mandatory unchanged baseline; the performance gate failed and PR #114 is not
+  merged.** Evidence and analysis:
+  `docs/performance/20-silent-penguin/README.md`.
+- Regression baseline: 0 failed units, secure lockscreen/touch/GPU/DECON/
+  networking/audio route/telephony services intact on the final image.
+
 ## 2026-12-08 — v0.9.45-beta: Operation Penguin Post — instant native SMS, compose, contacts and sync
 
 - **Restored New Message / compose / contact picker / manual number entry.** The

@@ -258,7 +258,7 @@ DEV_LOOPBACK_BYPASS = (
 # downgrade. NUXEL_BRIDGE_VERSION is the host IMPLEMENTATION version and is
 # allowed to move independently.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.42-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.47-beta')
 
 # Canonical launcher registry, shared with the PWA (pwa/nuxel-common/app-registry.json)
 # and the native shell. The rootfs installs it at /etc/nuxel/app-registry/.
@@ -6751,7 +6751,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 # the owner-facing test still reports audibility as unverified.
                 p = params if isinstance(params, dict) else {}
                 action = str(p.get('action') or ('volume' if verb == 'play-sound' else 'other'))
-                if action not in ('volume', 'boot', 'alarm', 'timer', 'message', 'notification', 'other'):
+                if action not in ('volume', 'alarm', 'timer', 'message', 'notification', 'other'):
                     action = 'other'
                 req = {'cmd': 'play', 'action': action, 'loop': bool(p.get('loop')),
                        'token': p.get('token')}

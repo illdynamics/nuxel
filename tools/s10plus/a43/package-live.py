@@ -249,6 +249,15 @@ items.update({
     'shell/nuxel-camera-portal/dbus/org.freedesktop.impl.portal.desktop.nuxel-camera.service',
     'shell/nuxel-camera-portal/systemd/nuxel-camera-portal-impl.service',
     'tools/s10plus/a33/nuxel-camera-diag.sh',
+    # PERF20: native top bar + foreign-toplevel lock enforcement sources are
+    # compiled on the phone by scripts/nuxel-deploy-live.py (retired cinema
+    # overlay exception removed) and the sound-library installer now migrates
+    # the retired boot action out of the owner's assignments store.
+    'tools/s10plus/a45/nuxel-statusbar.c',
+    'tools/s10plus/a59/nuxel-foreign-toplevel.c',
+    'services/nuxel-sound/install-sound-library.sh',
+    'configs/nuxel/services/service-policy.json',
+    'images/s10plus/build-phone-rootfs-inside-fedora.sh',
     # binary: built by tools/s10plus/fimc-capture/Makefile (aarch64, static)
     'tools/s10plus/fimc-capture/nuxel-fimc-capture',
     'configs/nuxel/camera/camera.json',
