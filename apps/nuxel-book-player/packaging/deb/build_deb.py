@@ -15,12 +15,14 @@ import tarfile
 import tempfile
 import time
 
+from source_archive import archive_version, unpack_source
+
 CONTROL = """Package: nuxel-bookplayer
 Version: {version}
 Section: sound
 Priority: optional
 Architecture: all
-Depends: python3, python3-gi, python3-gi-cairo, gir1.2-gtk-4.0, gir1.2-adw-1, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-good-extras
+Depends: python3, python3-gi, python3-gi-cairo, gir1.2-gtk-4.0, gir1.2-adw-1, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good
 Recommends: gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, gstreamer1.0-libav, pulseaudio-utils
 Maintainer: Nuxel <nuxel@nuxel.dev>
 Homepage: https://github.com/illdynamics/nuxel
@@ -71,11 +73,7 @@ def _ar_entry(name, data):
 
 
 def _derived_version(tarball):
-    base = os.path.basename(tarball)
-    m = __import__("re").match(r"nuxel-bookplayer-([0-9.]+)\.tar\.gz$", base)
-    if not m:
-        raise SystemExit("unable to derive version from tarball name: %s" % tarball)
-    return m.group(1)
+    return archive_version(tarball)
 
 
 def build(tarball, output, stage=None):
@@ -84,13 +82,7 @@ def build(tarball, output, stage=None):
     try:
         src = os.path.join(work, "src")
         os.makedirs(src)
-        with tarfile.open(tarball) as tar:
-            for member in tar.getmembers():
-                parts = member.name.split("/", 1)
-                if len(parts) < 2:
-                    continue
-                member.name = parts[1]
-                tar.extract(member, src)
+        unpack_source(tarball, src)
         root = os.path.join(work, "root")
         env = dict(os.environ)
         subprocess.run(["make", "-C", src, "install", "DESTDIR=" + root,

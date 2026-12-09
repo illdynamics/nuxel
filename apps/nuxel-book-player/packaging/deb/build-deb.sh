@@ -10,11 +10,12 @@ mkdir -p "$APP/dist/deb"
 
 # Derive the package version from the tarball name (nuxel-bookplayer-<VERSION>.tar.gz)
 # so the generated .deb is always named to match the shipped source archive.
-VER="$(basename "$SRC" | sed -E 's/^nuxel-bookplayer-([0-9.]+)\.tar\.gz$/\1/')"
-if [ -z "$VER" ] || [ "$VER" = "$SRC" ]; then
+BASE="$(basename "$SRC")"
+if [[ ! "$BASE" =~ ^nuxel-bookplayer-([0-9]+\.[0-9]+\.[0-9]+)\.tar\.gz$ ]]; then
   echo "unable to derive version from tarball name: $SRC" >&2
   exit 2
 fi
+VER="${BASH_REMATCH[1]}"
 
 if ! command -v dpkg-deb >/dev/null 2>&1; then
   echo "dpkg-deb not found; using the pure-Python builder"
@@ -23,7 +24,7 @@ fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/src"
-tar xf "$SRC" -C "$WORK/src" --strip-components=1
+python3 "$HERE/source_archive.py" "$SRC" "$WORK/src"
 PKG="$WORK/nuxel-bookplayer_${VER}_any"
 mkdir -p "$PKG/DEBIAN"
 make -C "$WORK/src" install DESTDIR="$PKG" PREFIX=/usr PYTHON=/usr/bin/python3
