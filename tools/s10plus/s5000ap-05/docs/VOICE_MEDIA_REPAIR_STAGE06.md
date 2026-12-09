@@ -81,3 +81,76 @@ radio client (media grid phase + D-Bus call/refresh fixes).
   interior (steady-state) performance is correct and the boundary transient is
   negligible, but a fully delay-compensated cross-frame output buffer was not
   added.
+
+---
+
+## Stage 06 endgame — operation crystal clear (continuation)
+
+### ACTION-01 — continuous streaming resampler (DONE, host-qualified)
+Replaced the frame-local zero-pad resampler with a single persistent delay line
+per direction:
+- **Capture** (48k→8/16k): symmetric 65-tap Hamming-windowed sinc over a
+  persistent raw 48 kHz delay line; one-time group-delay prime uses the first
+  REAL sample (never zeros), so the first frame already emits exactly
+  `in/ratio` outputs and the long-term count is exact.
+- **Playback** (8/16k→48k): polyphase reconstruction bank over an interpolated
+  delay line with a bounded pending-input queue; outputs are released only when
+  their full window is real, so chunked == one-shot processing bit-for-bit.
+  A single bounded zero pre-roll is used only at true end-of-stream.
+- Per-instance filter state (no static/global kernels); no allocation in the
+  media callback; fixed stack buffers; internal bounded sub-blocking so the API
+  is correct for any input length.
+
+Host proof (`test_audio_call`, `nuXEL_AUDIO_RESAMPLE_TEST`, also under
+ASan+UBSan): decimate and upsample are **bit-identical across 20 ms, one-shot
+and arbitrary (37-sample) chunking** for ratio 3 and 6; exact long-term counts
+(no drift); passband ≈ unit gain (1 kHz RMS ≈ 5636); alias rejection
+NB 6.5 kHz = 10 / 10.5 kHz = 6.5 RMS, WB 11.5 kHz = 16 RMS (< −49 dB).
+
+### ACTION-02 — RTP and jitter-buffer correctness (DONE, host-qualified)
+- Occupancy is now measured in **playable audio duration** (frames × 20 ms),
+  not packet count, so variable packet aggregation primes correctly.
+- Added RFC 3550 interarrival jitter, and distinct speech / SID / NO_DATA /
+  DTX-transition accounting (one packet ≠ one 20 ms frame).
+- Fixed the dead rebuffer detector: the playout cursor advanced every tick and
+  masked an empty buffer; a separate `jb_empty_since` now drives a real
+  re-base + bounded target raise after >100 ms of starvation.
+- New `test_rtp_jb` covers: 1–4 frames per packet (all play), sequence and
+  timestamp wraparound, duplicates, reordering, SID/NO_DATA/DTX transitions,
+  starvation + recovery, and a 120 s endurance run (0 loss/dup/bad).
+- Existing `test_volte_rx`, `test_dtmf`, `test_volte_call` (11 lifecycle
+  scenarios) still pass.
+
+### ACTION-04 — production AMR interoperability (DONE, on-device)
+Device-side validator (`/root/nx-radio-build/amr_rt.c`) linked against the real
+OpenCORE AMR-NB/WB + vo-amrwbenc ran encode → RFC 4867 build → independent
+parse → decode: mode 7, CMR upper nibble = no-request, FT = 7, decoded speech
+energy preserved (ratio 1.29). Carrier config (`NUXEL_IMS_NO_WB=1`) negotiates
+AMR-NB. Production `nuxel-radiod` links libopencore-amr{nb,wb} + vo-amrwbenc,
+libasound, libpulse (no stub) — verified via `ldd`/`nm`.
+
+### ACTION-03 / ACTION-06 — scheduling + observability
+The dedicated 20 ms media timer already runs on a shared grid phase with
+main-tick hand-off and a stall watchdog. Added a 1 s monotonic
+`media_timeline` diagnostic covering RTP rx/loss/dup/reorder, interarrival
+jitter, DTX/SID/NO_DATA, jitter-buffer duration min/max vs target, late
+packets, re-bases, PLC run and player xruns — enough to attribute any
+interruption to network / jitter / decoder / DTX / player. No audio content,
+numbers or identifiers are logged.
+
+### Build / deploy status
+- Production build on device (`build_tel05.sh`) rc=0.
+- Deployed `nuxel-radiod` sha256
+  `cdad51cdeba6d00d0e4830b5c41dc65281958d3cf1f45027f5a2ab8f50398a1f`,
+  activated via `systemctl restart nuxel-radiod` (observer restart only; CP
+  never reset). IMS re-registered (`native-sip-200-ok`), VoLTE available.
+- Rollback preserved: `/root/nx-radio-build/nuxel-radiod.rollback-crystal-*`
+  and `pre-crystal-backup.tgz`.
+- Raw hardware capture on `hw:0,13` verified: 2ch/48 kHz, no clipping (peak
+  ≈ 4016 of 32767), DC offset ≈ −108, L/R correlation 1.0 (same physical mic,
+  averaging is safe).
+
+### Remaining (require owner at device)
+Physical TEST-A..H (voicemail record/retrieve via both apps, continuous
+downlink, full-duplex speakerphone, controls) and the three reboot
+qualifications are pending live owner interaction.
