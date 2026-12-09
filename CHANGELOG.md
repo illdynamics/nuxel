@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-09 — v0.9.60-beta merged to main (Mobile Stage 06/07 release)
+
+- **Release.** `cs/mobile-stage06-speaker-endgame` (PR #109) fast-forward
+  merged into `main`; authoritative `VERSION` and all lockstep manifests,
+  APKBUILDs, meson builds, bridge/portal env, About/version reporters, OTA,
+  VM snapshot and PWA manifests/service-worker cache token are at
+  **v0.9.60-beta**.
+- **Docs of record.** README, this changelog,
+  `pwn-mob/FINAL_MOBILE_STACK_ACCEPTANCE.{md,json}`,
+  `reports/S5000AP-07-TELEPHONY.md` and
+  `tools/s10plus/s5000ap-05/docs/VOICE_MEDIA_REPAIR_STAGE06.md` carry the
+  released state.
+- **Standing limitations.** Physical earpiece, 3.5 mm, USB-C and
+  Bluetooth/HFP routes remain deferred; owner-supervised carrier call and
+  reboot acceptance is the final physical gate.
+
 ## 2026-12-09 — v0.9.60-beta: Mobile Stage 06/07 Crystal Clear Penguin — native VoLTE, independent dialers, Wonky ringtone and clean call lifecycle
 
 - **ID-specific call-control verbs end phantom self-call mis-selection.**
