@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-10 — v0.9.69-beta: PenguBench Full Monty benchmark qualification
+
+- **PenguBench campaign completed.** GFXBench 5.1.5 (pinned `89aa956f4…`) executed
+  natively on the Samsung S10+ (Exynos 9820 / Mali-G76 MP12, Mesa 26.3.0-devel
+  Panfrost, Phoc 0.54.0 native DECON + kbase DMA-BUF WSI) and qualified end to end.
+  Measured (offscreen, median): T-Rex 1080p 57.86 FPS (10 + 34 sustained runs),
+  Manhattan 29.40, Manhattan 3.1 15.78, Car Chase 24.58, Aztec Ruins High 11.18;
+  onscreen T-Rex 63.86 FPS; glmark2 2023.01 onscreen Score 297. Reference
+  same-device Android (Mali driver) medians are recorded for a controlled
+  Panfrost-vs-proprietary comparison in root `scores.md`.
+- **Leaderboard.** New root-level `scores.md` documents min/max/mean/median/SD/CV,
+  valid/invalid run counts, renderer, API, resolution, workload version and
+  qualification status for each reported row, plus Android (Exynos/Adreno), iOS
+  (iPhone XS/XS Max) and mobile-Linux provenance notes.
+- **Reusable tooling.** PenguBench offline preparation (55 cases, 12 pinned GFXBench
+  descriptors), Python/shell checks and dry-runs verified; T-Rex strict offscreen
+  protocol preserved (2 warmups + 10 measured + ~30 min sustained).
+- **Graphics bottleneck investigation.** The historical ~60 FPS T-Rex offscreen
+  ceiling is confirmed as genuine GPU throughput at 572 MHz under Panfrost (tight
+  sustained CV 2.47%, no vsync, no thermal decay), not a synchronization artifact.
+- **Known blockers (documented, not zeroed).** glmark2 offscreen canvas init, and the
+  pre-kbase `nuxel-gles-bench` surfaceless configless-context path (historical 218.8
+  FPS) are recorded as unsupported on the current production stack; no production
+  graphics component was modified.
+- **Version lockstep.** Whole-repo bump to **v0.9.69-beta** (VERSION + lockstep
+  manifests/APKBUILDs/meson/systemd/OTA/VM/metainfo) and documentation (README,
+  performance docs, scores.md).
+
 ## 2026-12-09 — v0.9.66-beta: triple-sweep issue fixes (SSP kernel series de-dup, Makefile fail-closed, CI Node 24 pins)
 
 - **SSP kernel series de-duplicated (NX-005).** `0023-nuxel-ssp-native-`

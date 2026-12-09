@@ -2,7 +2,7 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.66-beta — v1.0.0 release hardening on top of Mobile Stage 06/07
+**v0.9.69-beta — v1.0.0 release hardening on top of Mobile Stage 06/07
 Crystal Clear Penguin.** Carries the native VoLTE stack (RFC 4867
 octet-aligned AMR, 65-tap resampler, adaptive jitter/non-starving playout,
 DTX-aware PLC, RFC 4733 DTMF), two independent dialers — GNOME Calls (via the
@@ -17,7 +17,7 @@ pinned source, Book Player packaging aligned to 1.0.3, a fail-closed
 `release-preflight.yml` with re-signed NuxTore catalog and canonical app
 registry. Physical S10+ qualification of the hardening changes is still open.
 
-**This release (v0.9.66-beta) adds the triple-sweep issue fixes:** the SSP native
+**This release (v0.9.69-beta) adds the triple-sweep issue fixes:** the SSP native
 bring-up kernel series is de-duplicated against 0020 so `0023`/`0025`/`0026`
 apply cleanly in sorted order (the experimental kernel-side two-phase firmware
 downloader `0027` is documented as superseded and not applied by default); the
@@ -27,6 +27,16 @@ pins are bumped from Node 20 (deprecated) to Node 24. See
 [`NUXEL-TRIPLE-SWEEP-ISSUES.md`](NUXEL-TRIPLE-SWEEP-ISSUES.md) for the full ledger.
 [`reports/S5000AP-07-TELEPHONY.md`](reports/S5000AP-07-TELEPHONY.md) and
 [`tools/s10plus/s5000ap-05/docs/VOICE_MEDIA_REPAIR_STAGE06.md`](tools/s10plus/s5000ap-05/docs/VOICE_MEDIA_REPAIR_STAGE06.md).
+
+**This release (v0.9.69-beta) also completes Operation Booming PenguBench
+Bizznizz Bossman** — a native GPU/systems benchmark campaign on the physical
+Samsung Galaxy S10+ (Exynos 9820, Mali-G76 MP12, Mesa Panfrost). GFXBench 5.1.5,
+glmark2 2023.01, sustained 30-minute T-Rex endurance, DMA-BUF/zero-copy
+qualification evidence and same-device Android/iOS/mobile-Linux comparisons are
+recorded in the ultimate leaderboard at [`scores.md`](scores.md), with the
+reusable runner under [`tools/benchmarks/`](tools/benchmarks/) and methodology in
+[`bench.md`](bench.md) / [`benchboss.md`](benchboss.md). No production graphics
+component was modified to obtain any score.
 
 **Historical — v0.9.47-beta, Operation Silent Penguin** (implementation shipped,
 performance gate failed): pre-lockscreen cinema/startup cue/preload poster
@@ -785,3 +795,29 @@ _Build the bunker first. Add the rave lights later._
 
 <!-- Reconciliation & code-size accuracy owned by the Repo state audit & doc reconciliation build group (briq-01-audit). Single source of truth for all measured counts: docs/repo-audit.md. -->
 
+
+---
+
+## PenguBench Scorecard (v0.9.69-beta)
+
+Native Linux Nuxel (Mesa Panfrost) vs stock Samsung Android on the **identical**
+Exynos Galaxy S10+ (SM-G975F, Mali-G76 MP12). Android figures are historical
+published medians (Kishonti GFXBench), not paired controls. Full methodology,
+statistics and provenance: [`scores.md`](scores.md).
+
+| GFXBench workload (offscreen) | Nuxel FPS (median) | Android GL FPS (median) | Nuxel / Android |
+|---|---|---|---|
+| T-Rex 1080p (1920×1080)       | 57.86              | 99.025                  | 58%             |
+| Manhattan 1080p (1920×1080)   | 29.40              | 69.619                  | 42%             |
+| Manhattan ES 3.1 1080p        | 15.78              | 42.678                  | 37%             |
+| Car Chase 1080p               | 24.58              | 35.571                  | 69%             |
+| Aztec Ruins High (2560×1440)  | 11.18              | 17.277                  | 65%             |
+
+- **glmark2 2023.01** (onscreen, Mali Panfrost): **Score 297**.
+- **T-Rex onscreen** (1080p): **63.86 FPS**; 30-minute sustained endurance median
+  **58.38 FPS** (CV 2.47%, no thermal decay) — the historical ~60 FPS ceiling is
+  genuine Panfrost GPU throughput at 572 MHz, not vsync/thermal/sync.
+- **Historical native GLES2** 218.8 FPS (pre-kbase Mesa) retained as evidence; the
+  surfaceless FBO path is documented as blocked on the current kbase stack.
+
+_Booming PenguBench Bizznizz Bossman — let the Mali roar._
