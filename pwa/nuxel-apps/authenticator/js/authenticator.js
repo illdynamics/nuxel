@@ -18,7 +18,7 @@
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('show'); }, 2800);
   }
   function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function loadEnv() { try { var raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
+  function loadEnv() { var raw = localStorage.getItem(KEY); return raw === null ? null : V.importEnvelope(raw); }
   function storeEnv(env) {
     try { localStorage.setItem(KEY, JSON.stringify(env)); return true; }
     catch (e) { toast('could not save the vault: ' + e.message); return false; }
@@ -266,15 +266,13 @@
   async function lockAction() {
     var pass = el('pass').value, pass2 = el('pass2').value;
     el('lock-error').textContent = '';
+    if (el('lock-go').disabled) return;
     try {
       if (!state.env) {
         if (pass !== pass2) throw new Error('the two passphrases do not match');
         var v = await V.create(pass);
+        if (!storeEnv(v.envelope)) throw new Error('the encrypted vault could not be stored on this device');
         state.env = v.envelope; state.key = v.key; state.accounts = [];
-        if (!storeEnv(state.env)) {
-          state.key = null; state.accounts = [];
-          throw new Error('the encrypted vault could not be stored on this device');
-        }
         showMain(); toast('Vault created');
         refreshKeyringState(false);
         return;
@@ -571,17 +569,21 @@
     var f = el('import-file').files[0];
     if (!f) { el('io-note').textContent = 'Choose a vault file first.'; return; }
     var fr = new FileReader();
-    fr.onload = function () {
+    fr.onload = async function () {
       try {
         var env = V.importEnvelope(String(fr.result));
-        el('io-note').textContent = 'Envelope accepted (' + env.kdf.iterations + ' iterations). Enter its passphrase to unlock it.';
-        state.env = env; state.key = null; state.accounts = [];
-        storeEnv(env); renderLock();
+        await V.unlock(env, el('import-pass').value);
+        if (!window.confirm('Replace the current encrypted Authenticator vault? Export a backup first.')) return;
+        if (!storeEnv(env)) throw new Error('Import could not be saved; the existing vault was preserved');
+        state.env = env;
+        lockVault();
         toast('Vault imported — unlock it with its passphrase');
       } catch (e) {
         el('io-note').textContent = e.message;
-      }
+      } finally { el('import-pass').value = ''; }
     };
+    if (f.size > 24 * 1024 * 1024) { el('io-note').textContent = 'Import exceeds the supported size'; return; }
+    fr.onerror = function () { el('io-note').textContent = 'Could not read the selected file'; el('import-pass').value = ''; };
     fr.readAsText(f);
   }
 
@@ -646,7 +648,8 @@
       el('wipe-note').textContent = 'Cannot confirm whether a saved keyring credential exists. Unlock the keyring and retry; the TOTP vault was NOT deleted.';
       return;
     }
-    try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
+    try { localStorage.removeItem(KEY); } catch (e) { el('wipe-note').textContent = 'Could not delete the encrypted vault from storage.'; return; }
+    if (state.tick) clearInterval(state.tick);
     stopKeyringPoll();
     clearOtpClipboardIfSame();
     state = {
@@ -731,9 +734,16 @@
     el('close').addEventListener('click', function () { try { window.close(); } catch (e) {} });
     el('selftest-summary').textContent = 'not run in this session';
 
-    state.env = loadEnv();
-    renderLock();
-    refreshKeyringState(true);
+    try {
+      state.env = loadEnv();
+      renderLock();
+      refreshKeyringState(true);
+    } catch (e) {
+      renderLock();
+      el('lock-go').disabled = true;
+      el('lock-title').textContent = 'Vault storage unavailable';
+      el('lock-error').textContent = 'Existing storage could not be read safely. Do not reset it; recover an encrypted backup or repair storage.';
+    }
 
     el('kr-unlock-go').addEventListener('click', keyringUnlockAction);
     el('kr-unlock-cancel').addEventListener('click', function () {

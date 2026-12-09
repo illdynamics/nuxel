@@ -157,6 +157,7 @@
       <div class="card">
         <h3>Import</h3>
         <input id="import-file" type="file" accept="application/json,.json">
+        <div class="row"><input id="import-pass" type="password" placeholder="Imported vault passphrase" autocomplete="off"></div>
         <div class="row" style="margin-top:8px"><button id="import-go">Import vault</button></div>
         <p class="hint">Replacing the vault needs its passphrase afterwards — importing does not unlock it, and a
           file containing plaintext accounts is refused.</p>
