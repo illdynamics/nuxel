@@ -13,9 +13,9 @@
  *   - subscribes to nl.nuxel.Radio1 IncomingCall + CallStateChanged on the
  *     authoritative compositor session bus;
  *   - lazily opens a notifications-only PipeWire/Pulse playback stream on the
- *     canonical system default output and plays a 425 Hz ring cadence
- *     (1 s on / 3 s off, NL/ETSI) until the call ends, is answered, or the
- *     owner answers/rejects it;
+ *     canonical system default output and plays the installed Nuxel Wonky
+ *     ringtone (WAV), with a 425 Hz cadence as a missing-asset/player fallback,
+ *     until the offer ends or is answered/rejected;
  *   - posts a freedesktop notification (org.freedesktop.Notifications) and
  *     leaves answering to the restricted lockscreen controls.
  *
@@ -43,8 +43,10 @@
 #define BUS_NAME      "nl.nuxel.IncomingCallWatch"
 #define BUS_PATH      "/nl/nuxel/IncomingCallWatch"
 #define BUS_IFACE     "nl.nuxel.IncomingCallWatch"
-#define WATCH_SVC     "nuxel-phone-launch.service"
 #define DEFAULT_PULSE "unix:/run/nuxel-wayland/pulse/native"
+#define RING_WAV "/usr/share/nuxel/assets/nuxel-wonky-ringtone.wav"
+#define RING_PLAYER "/usr/bin/pw-play"
+#define RING_WORKER "/usr/libexec/nuxel/nuxel-incoming-call-watch"
 
 #define RING_FREQ_HZ  425.0
 #define RING_AMP      6000
@@ -59,6 +61,8 @@ typedef struct {
     guint pa_watch;
     guint tick_id;
     GPid ring_pid;
+    guint ring_restart_id;
+    gboolean ring_use_asset;
     guint note_serial;
     gboolean subscribed;
     gboolean ringing;
@@ -110,28 +114,72 @@ static gboolean ring_tick(gpointer user)
     return G_SOURCE_CONTINUE;
 }
 
+static void ring_spawn(void);
+
+static gboolean ring_restart(gpointer user)
+{
+    (void)user;
+    W.ring_restart_id = 0;
+    if (W.ringing && !W.ring_pid) ring_spawn();
+    return G_SOURCE_REMOVE;
+}
+
 static void ring_child_exit(GPid pid, gint status, gpointer user)
 {
-    (void)status; (void)user;
-    if (W.ring_pid == pid) { W.ring_pid = 0; W.ringing = FALSE; }
+    (void)user;
+    if (W.ring_pid == pid) {
+        W.ring_pid = 0;
+        if (W.ringing && W.ring_use_asset) {
+            if (!g_spawn_check_wait_status(status, NULL)) {
+                fprintf(stderr, "ring asset playback failed; using cadence fallback\n");
+                W.ring_use_asset = FALSE;
+            }
+            W.ring_restart_id = g_timeout_add(1000, ring_restart, NULL);
+        } else {
+            W.ringing = FALSE;
+        }
+    }
     g_spawn_close_pid(pid);
+}
+
+static void ring_spawn(void)
+{
+    /* Neither WAV playback nor the fallback PCM writes may block Radio1
+     * state/stop/answer handling. Both are directly managed child processes. */
+    gchar *asset_argv[] = { RING_PLAYER, RING_WAV, NULL };
+    gchar *fallback_argv[] = { RING_WORKER, "--ring-worker", NULL };
+    gchar **env = g_get_environ();
+    env = g_environ_setenv(env, "XDG_RUNTIME_DIR", "/run/nuxel-wayland", TRUE);
+    env = g_environ_setenv(env, "PIPEWIRE_RUNTIME_DIR", "/run/nuxel-wayland", TRUE);
+    GError *error = NULL;
+    if (W.ring_use_asset &&
+        !g_spawn_async(NULL, asset_argv, env, G_SPAWN_DO_NOT_REAP_CHILD,
+                       NULL, NULL, &W.ring_pid, &error)) {
+        g_clear_error(&error);
+        W.ring_use_asset = FALSE;
+        fprintf(stderr, "ring asset player unavailable; using cadence fallback\n");
+    }
+    if (!W.ring_use_asset &&
+        !g_spawn_async(NULL, fallback_argv, env, G_SPAWN_DO_NOT_REAP_CHILD,
+                       NULL, NULL, &W.ring_pid, &error)) {
+        g_clear_error(&error);
+        W.ring_pid = 0;
+        W.ringing = FALSE;
+        fprintf(stderr, "ring worker unavailable\n");
+    }
+    g_strfreev(env);
+    if (W.ring_pid) g_child_watch_add(W.ring_pid, ring_child_exit, NULL);
 }
 
 static void ring_start(void)
 {
     if (W.ringing) return;
-    /* A stalled PCM must never block Radio1 state/stop/answer handling.
-     * The short-lived worker is killed when ringing ends, even if Pulse blocks. */
-    gchar *argv[] = { "/usr/libexec/nuxel/nuxel-incoming-call-watch", "--ring-worker", NULL };
-    GError *error = NULL;
-    if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_DO_NOT_REAP_CHILD,
-                      NULL, NULL, &W.ring_pid, &error)) {
-        g_clear_error(&error);
-        fprintf(stderr, "ring worker unavailable\n");
-        return;
-    }
     W.ringing = TRUE;
-    g_child_watch_add(W.ring_pid, ring_child_exit, NULL);
+    W.ring_use_asset = g_file_test(RING_WAV, G_FILE_TEST_IS_REGULAR) &&
+                       g_file_test(RING_PLAYER, G_FILE_TEST_IS_EXECUTABLE);
+    if (!W.ring_use_asset)
+        fprintf(stderr, "ring WAV or player missing; using cadence fallback\n");
+    ring_spawn();
     fprintf(stderr, "ring_start\n");
 }
 
@@ -149,6 +197,7 @@ static void ring_stop(void)
 {
     if (!W.ringing) return;
     W.ringing = FALSE;
+    if (W.ring_restart_id) { g_source_remove(W.ring_restart_id); W.ring_restart_id = 0; }
     if (W.ring_pid) { kill(W.ring_pid, SIGTERM); W.ring_pid = 0; }
     if (W.tick_id) { g_source_remove(W.tick_id); W.tick_id = 0; }
     if (W.pa) { pa_simple_free(W.pa); W.pa = NULL; }
@@ -158,6 +207,7 @@ static void ring_stop(void)
 /* ---- notification ---- */
 static void notify_post(void)
 {
+    if (!W.bus || W.note_serial) return;
     GError *e = NULL;
     GVariantBuilder actions;
     GVariantBuilder hints;
@@ -171,7 +221,7 @@ static void notify_post(void)
     GVariant *r = g_dbus_connection_call_sync(W.bus, "org.freedesktop.Notifications",
         "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
         params, G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 3000, NULL, &e);
-    if (r) g_variant_unref(r);
+    if (r) { g_variant_get(r, "(u)", &W.note_serial); g_variant_unref(r); }
     if (e) {
         if (!W.logged_note) {
             fprintf(stderr, "{\"svc\":\"incoming-call-watch\",\"event\":\"notification_unavailable\"}\n");
@@ -181,6 +231,17 @@ static void notify_post(void)
     }
     /* Never launch an unrestricted native window over the lockscreen.
      * Home owns the restricted Answer/End surface. */
+}
+
+static void notify_clear(void)
+{
+    guint serial = W.note_serial;
+    W.note_serial = 0;
+    if (!serial || !W.bus || g_dbus_connection_is_closed(W.bus)) return;
+    g_dbus_connection_call(W.bus, "org.freedesktop.Notifications",
+        "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
+        "CloseNotification", g_variant_new("(u)", serial), NULL,
+        G_DBUS_CALL_FLAGS_NO_AUTO_START, 2000, NULL, NULL, NULL);
 }
 
 /* Pause the existing player through its supported IPC; never auto-resume. */
@@ -205,98 +266,60 @@ static void media_changed(GDBusConnection *c, const char *s, const char *p,
 
 /* ---- radio signals ---- */
 
-/* An existing connected/dialing/progressing call already owns the call audio
- * plane (the built-in earpiece/speaker).  Ringing a NEW offer over that live
- * call would play the 425 Hz ring tone SIMULTANEOUSLY with the far-end speech
- * (the "ghost ringback over voicemail" the owner heard when calling their own
- * number: the outbound call reached the voicemail greeting while the carrier
- * also delivered a second incoming INVITE).  In that case the offer is treated
- * as silent call-waiting: the lockscreen/Home surface still shows it, but no
- * audible ring overlaps the active conversation. */
-static gboolean
-live_call_owns_audio(void)
-{
-    GError *error = NULL;
-    GVariant *reply = g_dbus_connection_call_sync(W.bus, UPSTREAM_BUS,
-        OBJ_PATH, IFACE, "GetCalls", NULL, G_VARIANT_TYPE("(a(ussb))"),
-        G_DBUS_CALL_FLAGS_NO_AUTO_START, 2000, NULL, &error);
-    if (!reply) { g_clear_error(&error); return FALSE; }
-    GVariantIter *iter = NULL;
-    guint id; const char *state, *who; gboolean incoming;
-    gboolean owns = FALSE;
-    g_variant_get(reply, "(a(ussb))", &iter);
-    while (g_variant_iter_loop(iter, "(u&s&sb)", &id, &state, &who, &incoming)) {
-        (void)id; (void)who;
-        /* These are the states that have an open RTP/media plane.  An offered
-         * "incoming"/"waiting" leg (incoming=TRUE) does NOT own it yet; only a
-         * non-offered (outbound/answered) leg suppresses the audible ring. */
-        if (!incoming &&
-            (!strcmp(state, "active") || !strcmp(state, "held") ||
-             !strcmp(state, "dialing") || !strcmp(state, "proceeding") ||
-             !strcmp(state, "ringing") || !strcmp(state, "connecting"))) {
-            owns = TRUE;
-        }
-    }
-    g_variant_iter_free(iter);
-    g_variant_unref(reply);
-    return owns;
-}
-
+/* Reconcile real offers from the complete Radio1 call set. Outbound
+ * alerting must not ring locally; an answered incoming call also owns audio.
+ * Notifications are withdrawn when the last real offer ends. */
 static void on_signal(GDBusConnection *conn, const char *sender,
                       const char *path, const char *iface, const char *name,
                       GVariant *params, gpointer user)
 {
-    (void)conn; (void)sender; (void)path; (void)iface; (void)user;
-    if (!strcmp(name, "IncomingCall")) {
-        uint32_t id = 0;
-        if (g_variant_is_of_type(params, G_VARIANT_TYPE("(u)")))
-            g_variant_get(params, "(u)", &id);
-        fprintf(stderr, "{\"svc\":\"incoming-call-watch\",\"event\":\"incoming\",\"id\":%u}\n", id);
-        W.call_active = TRUE;
-        pause_amp();
-        /* Suppress the audible ring when a live call already owns the audio
-         * plane (ghost-ringback-over-voicemail bug).  The notification and the
-         * Home/lockscreen offer surface still appear for call-waiting. */
-        if (!live_call_owns_audio())
-            ring_start();
-        else
-            fprintf(stderr, "{\"svc\":\"incoming-call-watch\",\"event\":\"ring_suppressed_live_call\"}\n");
-        notify_post();
-        return;
+    (void)conn; (void)sender; (void)path; (void)iface; (void)params; (void)user;
+    if (strcmp(name, "IncomingCall") && strcmp(name, "CallStateChanged")) return;
+    GError *error = NULL;
+    GVariant *reply = g_dbus_connection_call_sync(W.bus, UPSTREAM_BUS,
+        OBJ_PATH, IFACE, "GetCalls", NULL, G_VARIANT_TYPE("(a(ussb))"),
+        G_DBUS_CALL_FLAGS_NO_AUTO_START, 2000, NULL, &error);
+    if (!reply) { g_clear_error(&error); return; }
+    GVariantIter *iter = NULL;
+    guint id; const char *state, *who; gboolean incoming;
+    gboolean active = FALSE, offer = FALSE, live_audio = FALSE;
+    g_variant_get(reply, "(a(ussb))", &iter);
+    while (g_variant_iter_loop(iter, "(u&s&sb)", &id, &state, &who, &incoming)) {
+        (void)id; (void)who;
+        gboolean pending = incoming &&
+            (!strcmp(state, "incoming") || !strcmp(state, "ringing") ||
+             !strcmp(state, "waiting"));
+        if (strcmp(state, "ended") && strcmp(state, "failed") && strcmp(state, "idle"))
+            active = TRUE;
+        if (pending) offer = TRUE;
+        if (!pending &&
+            (!strcmp(state, "active") || !strcmp(state, "held") ||
+             !strcmp(state, "dialing") || !strcmp(state, "proceeding") ||
+             !strcmp(state, "connecting") || !strcmp(state, "ringing")))
+            live_audio = TRUE;
     }
-    if (!strcmp(name, "CallStateChanged")) {
-        /* Query the whole set so ending one call cannot resume another. */
-        GError *error = NULL;
-        GVariant *reply = g_dbus_connection_call_sync(W.bus, UPSTREAM_BUS,
-            OBJ_PATH, IFACE, "GetCalls", NULL, G_VARIANT_TYPE("(a(ussb))"),
-            G_DBUS_CALL_FLAGS_NO_AUTO_START, 2000, NULL, &error);
-        if (!reply) { g_clear_error(&error); pause_amp(); return; }
-        GVariantIter *iter = NULL;
-        guint id; const char *state, *who; gboolean incoming;
-        gboolean active = FALSE, ringing = FALSE, live_audio = FALSE;
-        g_variant_get(reply, "(a(ussb))", &iter);
-        while (g_variant_iter_loop(iter, "(u&s&sb)", &id, &state, &who, &incoming)) {
-            (void)id; (void)who;
-            if (strcmp(state, "ended") && strcmp(state, "failed") && strcmp(state, "idle"))
-                active = TRUE;
-            if (incoming && (!strcmp(state, "incoming") || !strcmp(state, "ringing")))
-                ringing = TRUE;
-            /* A separate, NON-OFFER leg already owns the audio plane; never
-             * ring over it.  The incoming offer itself (incoming=TRUE) does not
-             * yet own audio, so a genuine lone ring still sounds. */
-            if (!incoming &&
-                (!strcmp(state, "active") || !strcmp(state, "held") ||
-                 !strcmp(state, "dialing") || !strcmp(state, "proceeding") ||
-                 !strcmp(state, "connecting") || !strcmp(state, "ringing")))
-                live_audio = TRUE;
-        }
-        g_variant_iter_free(iter); g_variant_unref(reply);
-        W.call_active = active;
-        if (active) pause_amp();
-        if (ringing && !live_audio) ring_start(); else ring_stop();
-    }
+    g_variant_iter_free(iter);
+    g_variant_unref(reply);
+    W.call_active = active;
+    if (active) pause_amp();
+    if (offer && !live_audio) ring_start(); else ring_stop();
+    if (offer) notify_post(); else notify_clear();
 }
 
+static void radio_owner_changed(GDBusConnection *conn, const char *sender,
+    const char *path, const char *iface, const char *name, GVariant *params,
+    gpointer user)
+{
+    (void)sender; (void)path; (void)iface; (void)name; (void)user;
+    const gchar *service, *old_owner, *new_owner;
+    g_variant_get(params, "(&s&s&s)", &service, &old_owner, &new_owner);
+    (void)service; (void)old_owner;
+    ring_stop();
+    notify_clear();
+    W.call_active = FALSE;
+    if (*new_owner)
+        on_signal(conn, UPSTREAM_BUS, OBJ_PATH, IFACE, "CallStateChanged", NULL, NULL);
+}
 
 static const char *const XML =
     "<node><interface name='nl.nuxel.IncomingCallWatch'>"
@@ -327,6 +350,8 @@ static void on_system_down(GDBusConnection *conn, gboolean remote_peer_vanished,
      * exiting, so the watcher survives without a unit restart. */
     fprintf(stderr, "{\"svc\":\"incoming-call-watch\",\"event\":\"system_bus_closed\",\"action\":\"reconnect\"}\n");
     ring_stop();
+    notify_clear();
+    W.call_active = FALSE;
     if (W.bus) { g_object_unref(W.bus); W.bus = NULL; }
     W.subscribed = FALSE;
     g_timeout_add(1000, (GSourceFunc)connect_bus, NULL);
@@ -358,6 +383,9 @@ static void on_bus(GObject *src, GAsyncResult *res, gpointer user)
     /* Radio1 signals as forwarded by the radio bridge onto the system bus. */
     g_dbus_connection_signal_subscribe(W.bus, UPSTREAM_BUS, IFACE, NULL, OBJ_PATH, NULL,
                                        G_DBUS_SIGNAL_FLAGS_NONE, on_signal, NULL, NULL);
+    g_dbus_connection_signal_subscribe(W.bus, "org.freedesktop.DBus",
+        "org.freedesktop.DBus", "NameOwnerChanged", "/org/freedesktop/DBus",
+        UPSTREAM_BUS, G_DBUS_SIGNAL_FLAGS_NONE, radio_owner_changed, NULL, NULL);
     g_dbus_connection_signal_subscribe(W.bus, "org.mpris.MediaPlayer2.NuxelAmp",
         "org.freedesktop.DBus.Properties", "PropertiesChanged", "/org/mpris/MediaPlayer2",
         "org.mpris.MediaPlayer2.Player", G_DBUS_SIGNAL_FLAGS_NONE, media_changed, NULL, NULL);
