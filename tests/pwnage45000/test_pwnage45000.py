@@ -217,7 +217,13 @@ check('top bar NFC icon', 'id="status-nfc"' in home)
 check('security lock script loaded', 'security-lock.js' in home)
 sb_css = (ROOT / 'pwa/nuxel-home/css/status-bar.css').read_text()
 check('DOM top bar hidden by the lockscreen privacy rule', 'body.lockscreen-active .status-bar' in sb_css and 'display: none !important' in sb_css)
-check('the second native top bar is removed from the codebase', not (ROOT / 'tools/s10plus/a45/nuxel-statusbar.c').exists())
+# PWNAGE-94000 supersedes the 'remove the second bar' directive: there is ONE
+# native overlay status bar (tools/s10plus/a45/nuxel-statusbar.c) that renders
+# the Home page's canonical /run/nuxel/statusbar-model.json. It is not a second,
+# competing bar; assert it consumes the single source model instead.
+_nsb = ROOT / 'tools/s10plus/a45/nuxel-statusbar.c'
+check('a single native status bar renders the canonical model',
+      _nsb.exists() and '"/run/nuxel/statusbar-model.json"' in _nsb.read_text())
 gen = (ROOT / 'tools/s10plus/a45/gen-navdock-art.py').read_text()
 check('navdock generator resolves build-copy root', '_find_root' in gen and 'NUXEL_ROOT' in gen and '/nuxel' in gen)
 check('navdock build copy does not write source fallbacks', 'NUXEL_NAVDOCK_SKIP_FALLBACK=1' in (ROOT/'images/s10plus/build-phone-rootfs-inside-fedora.sh').read_text())
