@@ -80,7 +80,13 @@ static const char *const IFACE_XML =
      *     these through nl.nuxel.Radio1Control) --- */
     "    <method name='Dial'><arg name='number' type='s' direction='in'/>"
     "      <arg name='ok' type='b' direction='out'/></method>"
+    "    <method name='DialWithId'><arg name='number' type='s' direction='in'/>"
+    "      <arg name='id' type='u' direction='out'/></method>"
     "    <method name='AnswerCall'><arg name='ok' type='b' direction='out'/></method>"
+    "    <method name='AnswerCallById'><arg name='id' type='u' direction='in'/>"
+    "      <arg name='ok' type='b' direction='out'/></method>"
+    "    <method name='HangupCallById'><arg name='id' type='u' direction='in'/>"
+    "      <arg name='ok' type='b' direction='out'/></method>"
     "    <method name='SetMute'><arg name='muted' type='b' direction='in'/>"
     "      <arg name='ok' type='b' direction='out'/></method>"
     "    <method name='SetAudioRoute'><arg name='route' type='s' direction='in'/>"
@@ -121,7 +127,7 @@ static const char *const IFACE_XML =
 static const char *const ALLOWED_METHODS[] = {
     "SendSms", "ResolveSms", "ListSms", "GetSms", "GetSmsStatus",
     "GetImsStatus", "GetSignalInfo", "GetSimState", "GetIpInfo",
-    "GetVoiceStatus", "GetCalls", "HangupCall", "GetDiagnostics", "GetPacketStats",
+    "GetVoiceStatus", "GetCalls", "HangupCall", "HangupCallById", "GetDiagnostics", "GetPacketStats",
     "GetPdpProfiles", "RefreshStatus",
     NULL,
 };
@@ -133,7 +139,7 @@ static const char *const ALLOWED_METHODS[] = {
  * speaker.  It is a forwarder like the rest of this process: no radio logic,
  * no cached state. */
 static const char *const CONTROL_METHODS[] = {
-    "Dial", "AnswerCall", "HangupCall", "RejectCall", "SetMute", "SetAudioRoute",
+    "Dial", "DialWithId", "AnswerCall", "AnswerCallById", "HangupCall", "HangupCallById", "RejectCall", "SetMute", "SetAudioRoute",
     "HoldCall", "ResumeCall", "SendDtmf",
     "StartCallRecording", "StopCallRecording", "GetCallRecording",
     "AcceptanceBegin", "AcceptanceEnd",
@@ -181,8 +187,9 @@ static gboolean
 method_is_sensitive(const char *method)
 {
     return !strcmp(method, "SendSms") || !strcmp(method, "ResolveSms") ||
-           !strcmp(method, "Dial") || !strcmp(method, "HangupCall") ||
-           !strcmp(method, "AnswerCall") ||
+           !strcmp(method, "Dial") || !strcmp(method, "DialWithId") ||
+           !strcmp(method, "HangupCall") || !strcmp(method, "HangupCallById") ||
+           !strcmp(method, "AnswerCall") || !strcmp(method, "AnswerCallById") ||
            !strcmp(method, "AcceptanceBegin") || !strcmp(method, "AcceptanceEnd");
 }
 

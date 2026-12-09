@@ -1,5 +1,52 @@
 # Changelog
 
+## 2026-12-09 — v0.9.60-beta merged to main (Mobile Stage 06/07 release)
+
+- **Release.** `cs/mobile-stage06-speaker-endgame` (PR #109) fast-forward
+  merged into `main`; authoritative `VERSION` and all lockstep manifests,
+  APKBUILDs, meson builds, bridge/portal env, About/version reporters, OTA,
+  VM snapshot and PWA manifests/service-worker cache token are at
+  **v0.9.60-beta**.
+- **Docs of record.** README, this changelog,
+  `pwn-mob/FINAL_MOBILE_STACK_ACCEPTANCE.{md,json}`,
+  `reports/S5000AP-07-TELEPHONY.md` and
+  `tools/s10plus/s5000ap-05/docs/VOICE_MEDIA_REPAIR_STAGE06.md` carry the
+  released state.
+- **Standing limitations.** Physical earpiece, 3.5 mm, USB-C and
+  Bluetooth/HFP routes remain deferred; owner-supervised carrier call and
+  reboot acceptance is the final physical gate.
+
+## 2026-12-09 — v0.9.60-beta: Mobile Stage 06/07 Crystal Clear Penguin — native VoLTE, independent dialers, Wonky ringtone and clean call lifecycle
+
+- **ID-specific call-control verbs end phantom self-call mis-selection.**
+  The legacy `AnswerCall`/`HangupCall` were no-argument, list-based selectors
+  that answered the first incoming offer or hung up the first call regardless
+  of state. When the owner's self-call leaves both an outbound leg and a
+  separately offered incoming leg, these selected the wrong leg and the stale
+  offer survived as an answerable phantom call. Added backward-compatible
+  `DialWithId`/`AnswerCallById`/`HangupCallById` and threaded them through
+  radiod (`cm_dial_with_id`/`cm_answer`/`cm_hangup`), the oFono facade (atomic
+  Dial with real call id, no GetCalls heuristic), the radio bridge, the
+  per-user radio client, the GTK4 dialer (per-leg answer/hangup incl. a
+  separate waiting-offer id) and the restricted lockscreen controls (refuse
+  stale ids, never fall back to another leg).
+- **Incoming-call lifecycle.** The production watcher reconciles the complete
+  Radio1 call set on every state change, rings only a genuine unanswered offer
+  that does not already own the audio plane, names owner loss on the bus, and
+  withdraws the freedesktop notification and ring worker on terminal states so
+  no ring, worker or notification survives hangup/answer/CANCEL/BYE.
+- **Wonky ringtone ships as the default incoming-call cue.** The exact owner
+  `assets/nuxel-wonky-ringtone.wav` (44.1 kHz stereo 24-bit PCM, 4.48 s,
+  sha256 `ce0822…f631`) is played via `pw-play` with the 425 Hz cadence only as
+  a missing-asset fallback. POW volume/power cues are unchanged.
+- **Native build and host test provenance.** radiod, oFono bridge, radio bridge
+  and the GTK4 dialer all compile cleanly on-device (aarch64, `-Werror`); the
+  full S5000AP host suite is green including all 11 VoLTE call scenarios,
+  full-duplex, RTP/RTCP, RFC 4733 DTMF, and jitter-buffer endurance.
+- **Release-asset lockstep repaired.** The Home service-worker cache token now
+  matches `manifest.json` (`mobile-endgame-offline-2`), and the Wonky WAV is
+  verified by the release gate as a tracked, non-empty RIFF WAVE.
+
 ## 2026-12-09 — v0.9.48-beta: PERF18W final polish — application-scoped orientation
 
 - **Application-scoped orientation.** Forcing an app's orientation (Stremio
@@ -51,6 +98,39 @@
   `docs/performance/20-silent-penguin/README.md`.
 - Regression baseline: 0 failed units, secure lockscreen/touch/GPU/DECON/
   networking/audio route/telephony services intact on the final image.
+
+## 2026-12-08 — v0.9.46-beta candidate (unreleased): Operation Penguin Phone Home — independent dialers and crystal-clear speakerphone VoLTE
+
+Live-device reconciliation and corrections for the mobile Stage 06/07
+speakerphone telephony mission:
+
+- **Microphone uplink capture lifecycle.** Initialise `cap_rate`/`play_rate`
+  to 48 kHz before any capture thread runs, so `pull_mic()`'s downmix ratio
+  never collapses to 1 during the async media-open window (the chipmunk/robotic
+  glitch that preceded starved-read silence). Fix media-open idempotence to key
+  off the direct-ALSA capture handle (`a->cap`) instead of the removed Pulse
+  `pcap`, and drop/close the ALSA capture handle at teardown so a prior XRUN
+  cannot persist into the next call as permanent `-EPIPE`/`-EAGAIN`.
+- **GNOME Calls outbound call binding.** After `Dial`, poll Radio1 `GetCalls`
+  for the real outbound call id and return its `/nuxel0/voicecallNN` path rather
+  than the phantom `/nuxel0/voicecall00`, so GNOME Calls binds its dial to the
+  actual call and gains in-call controls/state independently of Nuxel Phone.
+- **GNOME Calls Speaker/Mute relay.** Add `services/nuxel-callaudio-bridge`,
+  the session-bus relay that exposes `org.mobian_project.CallAudio` and
+  translates `SelectMode`/`EnableSpeaker`/`MuteMic` into
+  `Radio1Control.SetAudioRoute`/`SetMute`. Previously device-only.
+- **Speakerphone default.** Set `NUXEL_CALL_DEFAULT_ROUTE=speaker` in
+  `nuxel-radiod.service` so every call defaults to the built-in loudspeaker
+  (earpiece receiver remains deferred).
+- **CI.** Derive the nuxel-book-player Debian package version from the source
+  tarball instead of hardcoding a stale `1.0.1`, and sync the `bookplayer.yml`
+  dpkg/SBOM/artifact references, unblocking `test-and-package`.
+- **Repository hygiene.** Ignore private telephony forensic evidence (EFS/NV
+  snapshots, call recordings) and mission working documents.
+
+Physical acceptance (four carrier voicemail calls, reboot persistence, owner
+audio confirmation) is owner-supervised and reported in the Stage 06/07
+acceptance scoreboard.
 
 ## 2026-12-08 — v0.9.45-beta: Operation Penguin Post — instant native SMS, compose, contacts and sync
 

@@ -36,29 +36,18 @@ static void complete(Request *r, GVariant *reply, GError *error)
 static gboolean is_unreachable(const GError *error)
 {
     if (!error) return FALSE;
-    if (error->domain == G_IO_ERROR)
-        return error->code == G_IO_ERROR_NOT_CONNECTED ||
-               error->code == G_IO_ERROR_CLOSED ||
-               error->code == G_IO_ERROR_NOT_FOUND;
-    /* GDBusProxy wraps "well-known name has no owner" as
-     * org.freedesktop.DBus.Error.Unnamed (G_IO_ERROR domain in some glib
-     * versions, the D-Bus name in others); both mean "never sent". */
-    if (g_dbus_error_is_remote_error(error) &&
-        (g_dbus_error_get_remote_error(error) &&
-         (!strcmp(g_dbus_error_get_remote_error(error),
-                  "org.freedesktop.DBus.Error.Unnamed") ||
-          !strcmp(g_dbus_error_get_remote_error(error),
-                  "org.freedesktop.DBus.Error.ServiceUnknown") ||
-          !strcmp(g_dbus_error_get_remote_error(error),
-                  "org.freedesktop.DBus.Error.NameHasNoOwner"))))
+    /* NO_REPLY, CLOSED and DISCONNECTED are ambiguous: the remote may
+     * already have executed Dial/Answer/SMS. Do not retry those errors. */
+    if (g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_SERVICE_UNKNOWN) ||
+        g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_NAME_HAS_NO_OWNER) ||
+        g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD))
         return TRUE;
-    if (error->domain == G_DBUS_ERROR)
-        return g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_NO_REPLY) ||
-               g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD) ||
-               g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_SERVICE_UNKNOWN) ||
-               g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_NAME_HAS_NO_OWNER) ||
-               g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_DISCONNECTED);
-    return FALSE;
+    gchar *name = g_dbus_error_get_remote_error(error);
+    gboolean safe = g_strcmp0(name, "org.freedesktop.DBus.Error.ServiceUnknown") == 0 ||
+                    g_strcmp0(name, "org.freedesktop.DBus.Error.NameHasNoOwner") == 0 ||
+                    g_strcmp0(name, "org.freedesktop.DBus.Error.UnknownMethod") == 0;
+    g_free(name);
+    return safe;
 }
 static void send_request(Request *r, GDBusProxy *proxy, gboolean via_fallback);
 static gboolean proxy_owned(GDBusProxy *p);
@@ -82,10 +71,10 @@ static void result_ready(GObject *object,GAsyncResult *result,gpointer user)
     /* A session-bus proxy for a name with no owner fails WITHOUT sending:
      * that is an unreachable primary, not a radio failure.  (proxy_owned()
      * could also be true for a fallback owner, which masked this case.) */
-    gboolean never_sent = !r->via_fallback && (r->client->fallback != NULL) &&
-                          !proxy_owned(r->client->proxy);
+    /* A cached owner disappearing AFTER a request is not proof that the
+     * request never ran. Only an explicit unsent error permits retry. */
     if(!reply && !r->via_fallback && r->client->fallback &&
-       (never_sent || is_unreachable(error))) {
+       is_unreachable(error)) {
         g_clear_error(&error);
         if(g_getenv("NUXEL_RADIO_TRACE"))
             g_message("radio call %s retrying via system-bus Radio1Bridge",r->method);
@@ -107,24 +96,45 @@ static void send_request(Request *r, GDBusProxy *proxy, gboolean via_fallback)
      * root-owned control bridge when the phone app runs as the session user;
      * read/SMS/store verbs stay on the Radio1 vtable. */
     if (via_fallback && r->client->control &&
-        (!strcmp(r->method, "Dial") || !strcmp(r->method, "AnswerCall") ||
-         !strcmp(r->method, "HangupCall") || !strcmp(r->method, "SetMute") ||
+        (!strcmp(r->method, "Dial") || !strcmp(r->method, "DialWithId") ||
+         !strcmp(r->method, "AnswerCall") || !strcmp(r->method, "AnswerCallById") ||
+         !strcmp(r->method, "HangupCall") || !strcmp(r->method, "HangupCallById") || !strcmp(r->method, "RejectCall") ||
+         !strcmp(r->method, "SetMute") ||
          !strcmp(r->method, "SetAudioRoute") || !strcmp(r->method, "HoldCall") ||
          !strcmp(r->method, "ResumeCall") || !strcmp(r->method, "SendDtmf") ||
          !strcmp(r->method, "StartCallRecording") || !strcmp(r->method, "StopCallRecording") ||
          !strcmp(r->method, "GetCallRecording"))) {
+        /* Submission verbs (Dial/Answer/Hangup/audio) keep the SAME generous
+         * budget on the relay as on the radio: the relay forwards to radiod,
+         * so a 3 s cap here expired while radiod was still committing the
+         * call (dial + media bind), the app treated the call as failed and
+         * its next Dial was stuck behind the router's own serialisation. */
+        gboolean control_submit =
+            !strcmp(r->method, "Dial") || !strcmp(r->method, "DialWithId") ||
+            !strcmp(r->method, "AnswerCall") || !strcmp(r->method, "AnswerCallById") ||
+            !strcmp(r->method, "HangupCall") || !strcmp(r->method, "HangupCallById") || !strcmp(r->method, "RejectCall") ||
+            !strcmp(r->method, "HoldCall") || !strcmp(r->method, "ResumeCall") ||
+            !strcmp(r->method, "SetMute") || !strcmp(r->method, "SetAudioRoute") ||
+            !strcmp(r->method, "SendDtmf") ||
+            !strcmp(r->method, "StartCallRecording") || !strcmp(r->method, "StopCallRecording");
         g_dbus_proxy_call(r->client->control, r->method, r->args,
-                          G_DBUS_CALL_FLAGS_NO_AUTO_START, 3000,
+                          G_DBUS_CALL_FLAGS_NO_AUTO_START, control_submit ? 10000 : 4000,
                           r->client->cancel, result_ready, r);
         return;
     }
     /* Never retry a submission after an ambiguous timeout.  Read/status
      * calls are cheap (a{ss}/call list): 4 s is generous and keeps the phone
-     * UI responsive; submission verbs keep the longer budget. */
+     * UI responsive; submission verbs (and every in-call control verb) keep
+     * the longer budget so a busy radio never turns a live command into a
+     * timeout / queued retry. */
     gboolean submit = !strcmp(r->method,"SendSms") || !strcmp(r->method,"Dial") ||
-                      !strcmp(r->method,"HangupCall") || !strcmp(r->method,"AnswerCall") ||
-                      !strcmp(r->method,"ResolveSms") || !strcmp(r->method,"SetMute") ||
-                      !strcmp(r->method,"SetAudioRoute");
+                      !strcmp(r->method,"DialWithId") ||
+                      !strcmp(r->method,"HangupCall") || !strcmp(r->method,"HangupCallById") ||
+                      !strcmp(r->method,"AnswerCall") || !strcmp(r->method,"AnswerCallById") ||
+                      !strcmp(r->method,"RejectCall") || !strcmp(r->method,"ResolveSms") ||
+                      !strcmp(r->method,"SetMute") || !strcmp(r->method,"SetAudioRoute") ||
+                      !strcmp(r->method,"HoldCall") || !strcmp(r->method,"ResumeCall") ||
+                      !strcmp(r->method,"SendDtmf");
     g_dbus_proxy_call(proxy,r->method,r->args,
                      G_DBUS_CALL_FLAGS_NO_AUTO_START, submit ? 10000 : 4000,
                      r->client->cancel, result_ready,r);
@@ -139,7 +149,7 @@ static void invoke(Request *r)
      * asynchronous proxies may still carry no cached owner while the
      * system-bus bridge is already answering.  Try the proxies in order; only
      * if none exists is the radio genuinely unavailable. */
-    if(r->client->proxy)
+    if(r->client->proxy && (proxy_owned(r->client->proxy) || !r->client->fallback))
         send_request(r,r->client->proxy,FALSE);
     else if(r->client->fallback)
         send_request(r,r->client->fallback,TRUE);

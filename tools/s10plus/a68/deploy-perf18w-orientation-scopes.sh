@@ -3,9 +3,8 @@
 #
 # Installs (all repository-managed, no interactive state):
 #   * nuxel-orientationd + nuxel_orientation/scopes.py (scope capture/restore)
-#   * the real ELF nuxel-foreign-toplevel (built here from the vendored
-#     wlr-foreign-toplevel-management protocol XML; the previous deployed file
-#     was a shell-interpreted C source, so every listing failed)
+#   * the canonical A59 ELF nuxel-foreign-toplevel (same source as rootfs
+#     and native build toolkit, including lock enforcement and targeted close)
 #   * the bridge api.py that drives scopes and reaps closed apps
 #   * app-defaults.json with Stremio forced to landscape as a SCOPE
 #
@@ -20,9 +19,7 @@ STAGE="/root/perf18w-orientation-$TS"
 
 echo "== staging to $HOST:$STAGE"
 ssh "$HOST" "mkdir -p $STAGE/proto"
-scp -q "$ROOT/tools/s10plus/a68/nuxel-foreign-toplevel.c" "$HOST:$STAGE/ft.c"
-scp -q "$ROOT/tools/s10plus/a59/wlr-foreign-toplevel-management-unstable-v1.xml" \
-       "$HOST:$STAGE/proto/wlr-foreign-toplevel-management-unstable-v1.xml"
+scp -q "$ROOT/tools/s10plus/a59/nuxel-foreign-toplevel.c" "$HOST:$STAGE/ft.c"
 scp -q "$ROOT/services/nuxel-orientation/nuxel-orientationd" "$HOST:$STAGE/nuxel-orientationd"
 scp -q "$ROOT/services/nuxel-orientation/nuxel_orientation/"*.py "$HOST:$STAGE/"
 scp -q "$ROOT/services/nuxel-bridge/src/api.py" "$HOST:$STAGE/api.py"
@@ -33,12 +30,9 @@ scp -q "$ROOT/services/nuxel-bridge/systemd/nuxel-http-bridge.service" "$HOST:$S
 ssh "$HOST" "set -eu
 TS=$TS; STAGE=$STAGE
 echo '== build nuxel-foreign-toplevel'
-cd \$STAGE/proto
-wayland-scanner client-header wlr-foreign-toplevel-management-unstable-v1.xml wlr-foreign-toplevel-unstable-v1-client-protocol.h
-wayland-scanner private-code  wlr-foreign-toplevel-management-unstable-v1.xml protocol.c
 cd \$STAGE
-gcc -O2 -Wall -Wextra -Wno-unused-parameter -std=gnu11 -Iproto \$(pkg-config --cflags wayland-client) \
-    -o nuxel-foreign-toplevel ft.c proto/protocol.c \$(pkg-config --libs wayland-client)
+gcc -O2 -Wall -Wextra -Wno-unused-parameter -std=gnu11 \
+    -o nuxel-foreign-toplevel ft.c -ldl
 file nuxel-foreign-toplevel | grep -q 'ELF 64-bit' || { echo 'FATAL: helper is not an ELF'; exit 1; }
 XDG_RUNTIME_DIR=/run/nuxel-wayland WAYLAND_DISPLAY=wayland-0 \
     timeout 8 ./nuxel-foreign-toplevel list | grep -q '^WINDOWS=' || { echo 'FATAL: helper cannot list'; exit 1; }
