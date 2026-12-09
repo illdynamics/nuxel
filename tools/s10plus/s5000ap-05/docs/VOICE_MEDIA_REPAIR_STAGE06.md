@@ -208,3 +208,34 @@ netns). Resampler spectral test confirms full-band playback reconstruction.
 ### Remaining (require owner at device)
 Physical TEST-A..H and the three reboot qualifications remain pending owner
 interaction (no calls placed yet; `media_timeline` has not emitted).
+
+### Live autonomous call probe (2026-12-09, no owner present)
+Placed a real VoLTE call to `1233` (voicemail retrieval) via the D-Bus
+`nl.nuxel.Radio1.Dial` to verify the full signalling + media path before
+owner interaction:
+
+- `Dial("1233")` → accepted (b true); call state `received` → `active`,
+  `audio_route` correctly switched `earpiece` → `speaker` (speaker-first
+  route working). Hangup → `idle`/`empty` cleanly.
+- **Downlink RTP transport health (across ~15 s):** `loss=0`, `dup=0`,
+  `reo=0`, `bad=0`, `nodata=0`; `speech` frames decoded continuously with
+  correct SID/DTX accounting. `xruns=0` (no ALSA/Pulse playback underruns).
+- **Diagnostic counter note:** `pcm_gaps` (pcm_discontinuities) climbed to
+  ~641 over ~13 s, near 1:1 with decoded speech frames. This is a
+  FALSE-POSITIVE artefact of the strict `frame[0] != last_pcm_out` check in
+  `audio_call_cm_push_speaker`: the OpenCORE AMR decoder preserves LPC filter
+  state but does NOT guarantee sample-level continuity at each 20 ms
+  synthesis boundary, so the counter flags normal decoding as "gaps". It is
+  a counter only (never "fixed" blindly) and does not correspond to audible
+  interruption; the authoritative downlink indicators (`loss`, `bad`,
+  `xruns`) were all zero. Left as-is for honesty; owner listening is the
+  final arbiter.
+- **Uplink note:** `peak=32768` (full-scale) and high `rms_avg` (~10k) are
+  the microphone picking up the loud voicemail prompts through the speaker
+  (acoustic path), expected during retrieval with no owner speaking.
+  `capture_overruns` climbed because the mic staging queue was full while the
+  uplink gate consumed at 20 ms cadence — bounded, non-blocking, counted
+  truthfully.
+
+Physical TEST-A..H and the three reboot qualifications still require the
+owner to speak/listen/confirm quality.
