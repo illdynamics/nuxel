@@ -1,14 +1,28 @@
 # NUXEL — PROJECT T-REX: FINAL BENCHMARK & MERGE MISSION
 
+## 0. Explicit installation authorization — mandatory override
+
+The owner authorizes downloading, installing, compiling, configuring and executing all legitimate benchmark software and dependencies on the physical Nuxel S10+. No additional approval is required for ordinary benchmark-related installations within these boundaries.
+
+- Use DNF/RPM, Flatpak, native ARM64 upstream builds, Python virtual environments and root/sudo where necessary.
+- Install missing benchmarks, compilers, build tools, development headers, libraries, browser benchmark assets, automation and telemetry utilities. Discover actual package names; use official repositories and verified upstream sources.
+- Inspect proposed transactions. Preserve production Mesa/Panfrost, EGL/GLES, Phoc, wlroots, WebKitGTK and DECON. Do not replace, remove or downgrade essential production packages; isolate conflicting dependencies in a separate prefix or environment.
+- If packages are unavailable, build natively with the device toolchain. Pin source revisions and record installation commands, versions, checksums and patches.
+- Missing software is not a reason to skip a benchmark. Install it, validate the executable and continue.
+- Check disk space, battery, thermals and concurrent jobs. Complete installations and builds before timed runs. No blanket upgrades, kernel or firmware flashing, disabling security or thermal protection, overclocking or interference with other agents.
+- Preserve useful benchmark tooling and document reproducible setup and cleanup. Escalate only genuine safety, authentication, licensing or production-stack conflicts.
+
+This authorization supersedes earlier installation restrictions. Fetch and merge latest origin/main before execution and again before final merge; requalify affected runtime changes. Use PR #115 and target v0.9.69-beta. Do not merge until mandatory qualification and version deployment are verified.
+
 ## 1. Mission
 
 Finalize our native GFXBench benchmark implementation for Nuxel on the Samsung Galaxy S10+.
 
 Repository: https://github.com/illdynamics/nuxel
 
-- Feature branch: `feat/benchmarks`
-- Pull request: https://github.com/illdynamics/nuxel/pull/111
-- Local worktree: `/Users/wicked/x/nuxel-benchmarks`
+- Feature branch: `cs/pengubench-v0.9.50-full-monty`
+- Pull request: https://github.com/illdynamics/nuxel/pull/115
+- Local worktree: `/Users/wicked/x/nuxel-pengubench`
 - Live device: `nuxel-s10`
 - Existing benchmark build environment: `/work/bench20261208/`
 - Official results document: `./scores.md`
@@ -17,7 +31,7 @@ This is an action and finalization mission. Reuse everything we have already bui
 
 Do not restart the entire implementation from scratch.
 
-The owner authorizes the necessary benchmark execution, compatibility fixes, documentation updates, Git commits, pushes and final merge of PR #111 into main.
+The owner authorizes the necessary benchmark execution, compatibility fixes, documentation updates, Git commits, pushes and final merge of PR #115 into main.
 
 ## 2. Preserve our existing implementation
 
@@ -132,8 +146,8 @@ Run the original GFXBench T-Rex OpenGL ES 2.0 1080p offscreen benchmark.
 
 Perform:
 
-1. One warm-up run.
-2. Five official measured runs.
+1. Two warm-up runs.
+2. Ten official measured runs and 30 minutes of sustained T-Rex testing.
 3. Appropriate cooldown between runs to maintain comparable starting temperatures.
 
 Record for each run:
@@ -160,7 +174,7 @@ Calculate:
 - Standard deviation.
 - Percentage difference against stock Android.
 
-Use the median of the five valid measured runs as the primary official score.
+Use the median of the ten valid measured runs as the primary official score.
 
 Preserve every raw result, including failed or invalid runs, but exclude invalid runs from the official aggregate with a documented explanation.
 
@@ -193,25 +207,9 @@ Do not claim that Nuxel is faster unless the measured, comparable results suppor
 
 A lower score is still a valid and valuable engineering baseline.
 
-## 8. Additional benchmarks
+## 8. Full Monty campaign
 
-If the existing implementation supports them without another substantial porting mission, execute:
-
-- GFXBench Manhattan 1080p offscreen.
-- GFXBench Manhattan ES 3.1 1080p offscreen.
-- GFXBench T-Rex onscreen.
-- GLMark2 OpenGL ES 2.0.
-- Existing native Nuxel GLES2 benchmark.
-
-For the native Nuxel GLES2 benchmark, reproduce the exact workload and configuration associated with our previous 218.8 FPS result where possible.
-
-Do not compare the custom GLES2 benchmark directly against GFXBench FPS as though they represent equivalent workloads.
-
-Preserve any additional benchmark results already collected during this mission.
-
-Browser-specific benchmarks requiring the new WebKitGTK implementation can be deferred to the ButterSmooth mission.
-
-Do not block finalization on unrelated browser, audio, telephony or application development.
+Execute all 55 configurations in `tools/benchmarks/pengubench-plan.json` using `tools/benchmarks/PENGUBENCH.md`, the guarded runner and strict T-Rex harness. Complete missing adapters and run offline tests first. Include T-Rex, Manhattan, Manhattan ES 3.1, Car Chase, Aztec Normal/High, onscreen and offscreen, GLMark2, native GLES2, GTK3/GTK4 Speedometer 3, JetStream 2, MotionMark, Aquarium, DMA-BUF stress, UI frame pacing, endurance, Stremio 1080p and postflight. Install missing software rather than defer. Follow manifest repetitions, preserve raw evidence and report verified comparable results only. Document genuinely unsupported cases and continue independent workloads safely.
 
 ## 9. Finalize scores.md
 
@@ -293,13 +291,13 @@ Do not interfere with other agents' worktrees or feature branches.
 Work exclusively from:
 
 ```bash
-cd /Users/wicked/x/nuxel-benchmarks
+cd /Users/wicked/x/nuxel-pengubench
 ```
 
 Verify the active branch is:
 
 ```text
-feat/benchmarks
+cs/pengubench-v0.9.50-full-monty
 ```
 
 Inspect all changes:
@@ -332,10 +330,10 @@ git commit -m "feat(benchmarks): finalize native GFXBench port and Samsung S10+ 
 Push:
 
 ```bash
-git push origin feat/benchmarks
+git push origin cs/pengubench-v0.9.50-full-monty
 ```
 
-Update PR #111 with:
+Update PR #115 with:
 
 - Implementation summary.
 - Native GFXBench compilation status.
@@ -353,13 +351,13 @@ Resolve conflicts carefully without overwriting changes from the other Nuxel dev
 
 Verify required CI checks and repository protections.
 
-Once the implementation is reproducible, the benchmark results are honestly documented, relevant tests pass and PR #111 is mergeable, merge PR #111 into main using the repository's supported merge method.
+Once the implementation is reproducible, the benchmark results are honestly documented, relevant tests pass and PR #115 is mergeable, merge PR #115 into main using the repository's supported merge method.
 
 The owner explicitly authorizes this merge.
 
 Do not bypass required CI checks or branch protection rules.
 
-Do not introduce a Nuxel version bump or create a release tag for this benchmark-only mission.
+After mandatory qualification, version-bump to v0.9.69-beta, update all current-version metadata and documentation, deploy and verify before merging. Never downgrade a newer main or overwrite a published tag.
 
 Do not delete the local benchmark worktree or live benchmark build artifacts. We want to reuse them later.
 
@@ -370,12 +368,12 @@ Verify that the PR is merged and that `scores.md` and the benchmark infrastructu
 This mission is complete when:
 
 - Native GFXBench execution is reproducible on Nuxel.
-- The clean T-Rex 1080p offscreen benchmark has been executed.
+- All applicable Full Monty benchmarks have been executed and mandatory qualification has passed.
 - Actual results and limitations are documented.
 - The suspected FPS ceiling has been investigated and either resolved or accurately characterized.
 - Benchmark implementation and results are committed.
-- Feature branch is pushed.
-- PR #111 is updated and merged into main.
+- Feature branch is pushed and v0.9.69-beta is deployed and verified.
+- PR #115 is updated and merged into main.
 - The production graphics stack remains operational.
 - No unrelated development work has been disturbed.
 
