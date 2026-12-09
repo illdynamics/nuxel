@@ -8,6 +8,7 @@ PyGObject/GTK4/libadwaita/GStreamer stack.
 import argparse
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,11 +17,11 @@ import tempfile
 import time
 
 CONTROL = """Package: nuxel-bookplayer
-Version: 1.0.1
+Version: {version}
 Section: sound
 Priority: optional
 Architecture: all
-Depends: python3, python3-gi, python3-gi-cairo, gir1.2-gtk-4.0, gir1.2-adw-1, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-good-extras
+Depends: python3, python3-gi, python3-gi-cairo, gir1.2-gtk-4.0, gir1.2-adw-1, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good
 Recommends: gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, gstreamer1.0-libav, pulseaudio-utils
 Maintainer: Nuxel <nuxel@nuxel.dev>
 Homepage: https://github.com/illdynamics/nuxel
@@ -82,6 +83,64 @@ def build(tarball, output, stage=None):
                     continue
                 member.name = parts[1]
                 tar.extract(member, src)
+        with open(os.path.join(src, "nuxel_bookplayer", "__init__.py"), encoding="utf-8") as fh:
+            match = re.search(r'^APP_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"
+        env = dict(os.environ)
+        subprocess.run(["make", "-C", src, "install", "DESTDIR=" + root,
+                        "PREFIX=/usr", "PYTHON=/usr/bin/python3"], check=True, env=env)
+        files = []
+        for base, dirs, names in os.walk(root):
+            for d in dirs:
+                full = os.path.join(base, d)
+                rel = "./" + os.path.relpath(full, root)
+                files.append((rel + "/", b"", 0o755))
+            for n in names:
+                full = os.path.join(base, n)
+                rel = "./" + os.path.relpath(full, root)
+                mode = os.stat(full).st_mode & 0o777 or 0o644
+                with open(full, "rb") as fh:
+                    files.append((rel, fh.read(), mode))
+        control = _tar_bytes([
+            ("./control", CONTROL.format(version=version).encode(), 0o644),
+            ("./postinst", POSTINST.encode(), 0o755),
+            ("./postrm", POSTRM.encode(), 0o755),
+            ("./md5sums", _md5sums(files).encode(), 0o644),
+        ])
+        data = _tar_bytes(files)
+        with open(output, "wb") as fh:
+            fh.write(b"!<arch>\n")
+            fh.write(_ar_entry("debian-binary", b"2.0\n"))
+            fh.write(_ar_entry("control.tar.gz", control))
+            fh.write(_ar_entry("data.tar.gz", data))
+        return output
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _md5sums(files):
+    import hashlib
+    lines = []
+    for name, data, _mode in files:
+        if name.endswith("/"):
+            continue
+        lines.append(f"{hashlib.md5(data).hexdigest()}  {name[2:]}")
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("tarball")
+    ap.add_argument("output")
+    args = ap.parse_args()
+    print(build(args.tarball, args.output))
+
+
+if __name__ == "__main__":
+    main()
+, fh.read(), re.M)
+        if not match:
+            raise ValueError("invalid Book Player source version")
+        version = match.group(1)
         root = os.path.join(work, "root")
         env = dict(os.environ)
         subprocess.run(["make", "-C", src, "install", "DESTDIR=" + root,
