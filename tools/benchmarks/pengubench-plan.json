@@ -285,7 +285,7 @@
     "config": {
       "workload": "aztec-normal",
       "api": "GLES 3.1",
-      "resolution": "undefinedxundefined",
+      "resolution": "1920x1080",
       "mode": "offscreen",
       "upstream": {
         "case": "gfx-aztec-normal-offscreen",
@@ -301,7 +301,9 @@
             "major": 3,
             "minor": 1
           }
-        ]
+        ],
+        "width": 1920,
+        "height": 1080
       }
     },
     "runs": 5,
@@ -353,7 +355,7 @@
     "config": {
       "workload": "aztec-high",
       "api": "GLES 3.1",
-      "resolution": "undefinedxundefined",
+      "resolution": "2560x1440",
       "mode": "offscreen",
       "upstream": {
         "case": "gfx-aztec-high-offscreen",
@@ -369,7 +371,9 @@
             "major": 3,
             "minor": 1
           }
-        ]
+        ],
+        "width": 2560,
+        "height": 1440
       }
     },
     "runs": 5,

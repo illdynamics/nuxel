@@ -168,7 +168,7 @@ def main():
     with a.lock.open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         manifest={"identity":identity(),"source":a.source,"plan_sha256":hashlib.sha256(PLAN.read_bytes()).hexdigest(),
-                  "adapters":cfg,"start_temp":a.start_temp,"stop_temp":a.stop_temp}
+                  "adapters":cfg,"gfx_env":{k:os.environ.get(k) for k in ("PENGUBENCH_GFX_PACKAGE","PENGUBENCH_GFX_LAUNCHER","PENGUBENCH_GFX_ONSCREEN_BACKEND","PENGUBENCH_GFX_ONSCREEN_SIZE","WAYLAND_DISPLAY","EGL_PLATFORM","MESA_KBASE_NODE")},"start_temp":a.start_temp,"stop_temp":a.stop_temp}
         mp=root/"campaign.json"
         if mp.exists() and json.loads(mp.read_text())!=manifest:
             raise RuntimeError("Campaign identity changed; use a new root")
@@ -176,7 +176,7 @@ def main():
         pending=[]
         for c in selected:
             argv=resolve(c)
-            if c["kind"]=="gfxbench" and c["id"] not in cfg and (not os.environ.get("PENGUBENCH_GFX_PACKAGE") or not os.environ.get("PENGUBENCH_GFX_LAUNCHER") or (c["config"]["mode"]=="onscreen" and not os.environ.get("PENGUBENCH_GFX_ONSCREEN_BACKEND"))):
+            if c["kind"]=="gfxbench" and c["id"] not in cfg and (not os.environ.get("PENGUBENCH_GFX_PACKAGE") or not os.environ.get("PENGUBENCH_GFX_LAUNCHER") or (c["config"]["mode"]=="onscreen" and (not os.environ.get("PENGUBENCH_GFX_ONSCREEN_BACKEND") or not os.environ.get("PENGUBENCH_GFX_ONSCREEN_SIZE")))):
                 argv=None
             if not argv or not shutil.which(argv[0]):
                 pending.append(c["id"])
