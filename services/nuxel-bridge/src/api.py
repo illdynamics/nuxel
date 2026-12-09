@@ -258,7 +258,7 @@ DEV_LOOPBACK_BYPASS = (
 # downgrade. NUXEL_BRIDGE_VERSION is the host IMPLEMENTATION version and is
 # allowed to move independently.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.47-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.48-beta')
 
 # Canonical launcher registry, shared with the PWA (pwa/nuxel-common/app-registry.json)
 # and the native shell. The rootfs installs it at /etc/nuxel/app-registry/.
@@ -464,6 +464,8 @@ APP_ORIENTATION_MODES = ("portrait", "reverse-portrait", "landscape", "reverse-l
 # These helpers are module-level so a background watcher can use them without
 # constructing a request handler.
 ORIENTATION_FOCUS_WATCH = None
+# Per-scope consecutive "toplevel absent" counters (reaper grace).
+_SCOPE_REAPER = {}
 
 
 def load_app_orientation_defaults():
@@ -745,7 +747,6 @@ def _orientation_scope_watch_worker():
         captured owner policy EXACTLY (never a hard-coded portrait);
       * if the tracked listing cannot be read, nothing is touched (fail closed).
     """
-    last_state = object()
     while True:
         try:
             listing = _toplevel_listing_text()
@@ -756,16 +757,27 @@ def _orientation_scope_watch_worker():
                 if stack:
                     tracked = [frame.get("app_id") for frame in stack]
                     changed = False
+                    # A closed client can keep its toplevel mapped for a few
+                    # hundred ms; a crash can take a full poll.  A single
+                    # missing poll is therefore not proof of exit: require the
+                    # toplevel to stay absent for TWO consecutive polls before
+                    # the claim is released (and the owner policy restored).
+                    seen_missing = _SCOPE_REAPER.setdefault("missing", {})
                     for app in tracked:
                         if app is None:
                             continue
                         if _resolve_scope_identity(app, present) is None:
+                            seen_missing[app] = seen_missing.get(app, 0) + 1
+                            if seen_missing[app] < 2:
+                                continue
+                            seen_missing.pop(app, None)
                             ok = release_app_orientation(app)
                             logger.info(
                                 "orientation scope RELEASE (toplevel gone) app=%s "
                                 "result=%s", app, ok.get("action"))
                             changed = True
                             continue
+                        seen_missing.pop(app, None)
                         top = stack[-1].get("app_id") if stack else None
                         top_present = _resolve_scope_identity(top, present) if top else None
                         top_active = bool(top_present and (top_present in activated

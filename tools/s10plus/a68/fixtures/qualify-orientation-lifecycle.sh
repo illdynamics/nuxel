@@ -46,6 +46,10 @@ for spec in "portrait normal 0" "landscape 270 90" "reverse-portrait 180 180" "a
   sleep 1
   expect "stremio open" landscape 270
   kill $FT 2>/dev/null || true
+  # Let the compositor tear down the toplevel and the bridge reaper observe it
+  # on at least one full 0.75 s poll cycle before evaluating (observed
+  # 300-900 ms restore on the S10+).
+  sleep 1
   # The bridge reaper sees the toplevel vanish within one 0.75 s tick; the
   # scope release + transform verification then runs (measured 300-900 ms on
   # the S10+).  Poll instead of a fixed sleep.

@@ -27,6 +27,8 @@ scp -q "$ROOT/services/nuxel-orientation/nuxel-orientationd" "$HOST:$STAGE/nuxel
 scp -q "$ROOT/services/nuxel-orientation/nuxel_orientation/"*.py "$HOST:$STAGE/"
 scp -q "$ROOT/services/nuxel-bridge/src/api.py" "$HOST:$STAGE/api.py"
 scp -q "$ROOT/configs/nuxel/orientation/app-defaults.json" "$HOST:$STAGE/app-defaults.json"
+scp -q "$ROOT/services/nuxel-bridge/systemd/nuxel-bridge.service" "$HOST:$STAGE/nuxel-bridge.service"
+scp -q "$ROOT/services/nuxel-bridge/systemd/nuxel-http-bridge.service" "$HOST:$STAGE/nuxel-http-bridge.service"
 
 ssh "$HOST" "set -eu
 TS=$TS; STAGE=$STAGE
@@ -55,6 +57,11 @@ install -m 0644 \$STAGE/__init__.py /usr/libexec/nuxel/nuxel_orientation/__init_
 install -m 0755 \$STAGE/nuxel-foreign-toplevel /usr/lib/nuxel/nuxel-foreign-toplevel
 install -m 0644 \$STAGE/api.py /usr/lib/nuxel/nuxel-bridge/api.py
 install -m 0644 \$STAGE/app-defaults.json /etc/nuxel/orientation/app-defaults.json
+cp -a /etc/systemd/system/nuxel-bridge.service /etc/systemd/system/nuxel-bridge.service.bak-perf18w-\$TS 2>/dev/null || true
+cp -a /etc/systemd/system/nuxel-http-bridge.service /etc/systemd/system/nuxel-http-bridge.service.bak-perf18w-\$TS 2>/dev/null || true
+install -m 0644 \$STAGE/nuxel-bridge.service /etc/systemd/system/nuxel-bridge.service
+install -m 0644 \$STAGE/nuxel-http-bridge.service /etc/systemd/system/nuxel-http-bridge.service
+systemctl daemon-reload
 python3 -m py_compile /usr/libexec/nuxel/nuxel-orientationd
 /usr/libexec/nuxel/nuxel-orientationd selftest
 echo '== restart orientation owner (transform is re-applied on start)'
