@@ -99,6 +99,19 @@ static void info_of(const struct cm_call *c, struct cm_call_info *o, uint64_t no
         o->jb_late_packets = sm.jb_late_packets;
         o->jb_rebases = sm.jb_rebases;
         o->plc_run_max = sm.plc_run_max;
+        o->jb_dur_min_ms = sm.jb_dur_min_ms;
+        o->jb_dur_max_ms = sm.jb_dur_max_ms;
+        o->jb_target_ms = sm.jb_target_ms;
+        if (rs) {
+            o->interarrival_jitter = rs->interarrival_jitter;
+            o->rx_speech_frames = rs->rx_speech_frames;
+            o->rx_sid_frames = rs->rx_sid_frames;
+            o->rx_nodata_frames = rs->rx_nodata_frames;
+            o->rx_bad_payload = rs->rx_bad_payload;
+            o->rx_dtx_transitions = rs->rx_dtx_transitions;
+            o->rtp_rx_dup = rs->rx_dup;
+            o->rtp_rx_reordered = rs->rx_reordered;
+        }
     }
     if (E && E->ops.audio.stats) {
         E->ops.audio.stats(E->ops.audio_user, &o->audio_capture_frames,

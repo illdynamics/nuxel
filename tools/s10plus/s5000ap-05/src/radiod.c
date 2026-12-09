@@ -4141,6 +4141,41 @@ static int media_handler(sd_event_source *src, uint64_t usec, void *userdata)
         if (now - last_tx_diag >= 1000) {
             last_tx_diag = now;
             audio_call_cm_tx_diag(g.volte_audio);
+            /* ACTION-06 media timeline: one monotonic-timestamped line per
+             * second covering every stage that can cause an audible
+             * interruption -- RTP receive/loss/dup/reorder, interarrival
+             * jitter, DTX/SID, jitter-buffer playable duration vs target,
+             * late packets, clock re-bases, PLC run and PCM gaps.  No audio
+             * content, numbers or identifiers are logged. */
+            struct cm_call_info ci;
+            if (cm_list(g.volte, &ci, 1) && ci.media_present) {
+                uint64_t pcm_gaps = g.volte_audio
+                    ? audio_call_cm_metrics(g.volte_audio) : 0;
+                diagf("media_timeline",
+                      "\"rx\":%llu,\"loss\":%llu,\"dup\":%llu,\"reo\":%llu,"
+                      "\"jit\":%d,\"speech\":%llu,\"sid\":%llu,\"nodata\":%llu,"
+                      "\"bad\":%llu,\"dtx\":%llu,\"jbdur_min\":%u,"
+                      "\"jbdur_max\":%u,\"jbtarget\":%u,\"late\":%llu,"
+                      "\"rebases\":%llu,\"plc\":%llu,\"plc_run\":%u,"
+                      "\"pcm_gaps\":%llu,\"xruns\":%llu",
+                      (unsigned long long)ci.rtp_rx,
+                      (unsigned long long)ci.rtp_rx_lost,
+                      (unsigned long long)ci.rtp_rx_dup,
+                      (unsigned long long)ci.rtp_rx_reordered,
+                      (int)ci.interarrival_jitter,
+                      (unsigned long long)ci.rx_speech_frames,
+                      (unsigned long long)ci.rx_sid_frames,
+                      (unsigned long long)ci.rx_nodata_frames,
+                      (unsigned long long)ci.rx_bad_payload,
+                      (unsigned long long)ci.rx_dtx_transitions,
+                      ci.jb_dur_min_ms, ci.jb_dur_max_ms, ci.jb_target_ms,
+                      (unsigned long long)ci.jb_late_packets,
+                      (unsigned long long)ci.jb_rebases,
+                      (unsigned long long)ci.rtp_plc,
+                      ci.plc_run_max,
+                      (unsigned long long)pcm_gaps,
+                      (unsigned long long)ci.audio_playback_xruns);
+            }
         }
     }
     /* Stay on the shared 20 ms grid (see media_grid_next). */
