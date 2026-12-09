@@ -82,7 +82,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -109,40 +109,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends python3-pytest
           /usr/bin/python3 -m pytest --version
 
-      - name: Verify remaining sound assets and version lockstep
-        run: |
-          # PERF20: startup audio and pre-lockscreen cinema are retired.
-          # The release-asset gate below also rejects their reintroduction.
-          git ls-files --error-unmatch \
-            assets/nuxel-pow.mp3 \
-            assets/nuxel-sounds/nuxel-pow.mp3
-          test -s assets/nuxel-pow.mp3
-          cmp assets/nuxel-pow.mp3 assets/nuxel-sounds/nuxel-pow.mp3
-          sha256sum assets/nuxel-pow.mp3
-          # Incoming-call default ringtone (must be present and a valid RIFF WAVE).
-          git ls-files --error-unmatch assets/nuxel-wonky-ringtone.wav
-          test -s assets/nuxel-wonky-ringtone.wav
-          sha256sum assets/nuxel-wonky-ringtone.wav
-          test "$(head -c 4 assets/nuxel-wonky-ringtone.wav)" = "RIFF"
-          # The rootfs builder installs this document into the phone image.
-          # v0.7.9's build died on it after the expensive rootfs stage because
-          # it existed only in the developer tree; fail cheaply here instead.
-          git ls-files --error-unmatch docs/interface-state.md
-          test -s docs/interface-state.md
-          python3 tests/pwnage90000/test_release_assets.py
-          # v0.9.26/v0.9.27 died AFTER the expensive Fedora rootfs build on a
-          # pip DNS failure inside the stage chroot that looked like a bad
-          # onnxruntime pin.  Keep the builder's network/resolver hardening
-          # gated here, in the cheap job, so a regression fails in a minute.
-          /usr/bin/python3 -m pytest -q tests/ci/test_rootfs_pip_network.py
-          command -v bash >/dev/null && bash -n images/s10plus/build-phone-rootfs-inside-fedora.sh
-
       - name: Resolve tag and device list
         id: v
         env:
           REQUESTED_TAG: ${{ github.event.inputs.tag }}
           REQUESTED_DEVICES: ${{ github.event.inputs.devices }}
+          REQUESTED_PUBLISH: ${{ inputs.publish }}
         run: |
+          if [ "$REQUESTED_PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::manual publication must be dispatched from main"; exit 1
+          fi
+          set -f # device input is a list of literal keys, never shell globs
           # An explicit manual tag must build that tag's commit, not the
           # branch from which the workflow was dispatched.
           if [ -n "$REQUESTED_TAG" ]; then
@@ -154,6 +131,11 @@ jobs:
               echo "::error::requested tag does not exist; omit tag for a nonpublishing branch build"; exit 1;
             }
             git checkout --detach "refs/tags/$requested_tag"
+            if [ "$REQUESTED_PUBLISH" = true ]; then
+              git merge-base --is-ancestor HEAD origin/main || {
+                echo "::error::requested publication tag is not in main history"; exit 1;
+              }
+            fi
           fi
           version="$(tr -d '[:space:]' < VERSION)"
           version="${version#v}"
@@ -202,7 +184,12 @@ jobs:
           filtered=""
           for d in $devs; do
             case "$allowed" in
-              *" $d "*) filtered="${filtered} ${d}" ;;
+              *" $d "*)
+                case " $filtered " in
+                  *" $d "*) ;; # already selected
+                  *) filtered="${filtered} ${d}" ;;
+                esac ;;
+
               *) echo "::warning::ignoring unsupported device '${d}' (supported: g7power s10plus)" ;;
             esac
           done
@@ -217,6 +204,39 @@ jobs:
           echo "Skip build  : ${skip}"
           echo "Source SHA  : ${source_sha}"
           echo "Devices     : ${json}"
+
+      - name: Verify remaining sound assets and version lockstep
+        if: steps.v.outputs.skip != 'true'
+        run: |
+          # PERF20: startup audio and pre-lockscreen cinema are retired.
+          # The release-asset gate below also rejects their reintroduction.
+          git ls-files --error-unmatch \
+            assets/nuxel-pow.mp3 \
+            assets/nuxel-sounds/nuxel-pow.mp3
+          test -s assets/nuxel-pow.mp3
+          cmp assets/nuxel-pow.mp3 assets/nuxel-sounds/nuxel-pow.mp3
+          sha256sum assets/nuxel-pow.mp3
+          # Incoming-call default ringtone (must be present and a valid RIFF WAVE).
+          git ls-files --error-unmatch assets/nuxel-wonky-ringtone.wav
+          test -s assets/nuxel-wonky-ringtone.wav
+          sha256sum assets/nuxel-wonky-ringtone.wav
+          test "$(head -c 4 assets/nuxel-wonky-ringtone.wav)" = "RIFF"
+          # The rootfs builder installs this document into the phone image.
+          # v0.7.9's build died on it after the expensive rootfs stage because
+          # it existed only in the developer tree; fail cheaply here instead.
+          git ls-files --error-unmatch docs/interface-state.md
+          test -s docs/interface-state.md
+          python3 tests/pwnage90000/test_release_assets.py
+          # v0.9.26/v0.9.27 died AFTER the expensive Fedora rootfs build on a
+          # pip DNS failure inside the stage chroot that looked like a bad
+          # onnxruntime pin.  Keep the builder's network/resolver hardening
+          # gated here, in the cheap job, so a regression fails in a minute.
+          /usr/bin/python3 -m pytest -q tests/ci/test_rootfs_pip_network.py
+          command -v bash >/dev/null && bash -n images/s10plus/build-phone-rootfs-inside-fedora.sh
+
+      - name: Verify installed-image capture before expensive S10+ builds
+        if: steps.v.outputs.skip != 'true' && contains(fromJSON(steps.v.outputs.devices), 's10plus')
+        run: python3 tools/release/verify-installed-image.py --quiet
 
   build:
     name: build ${{ matrix.device }}
@@ -458,7 +478,9 @@ jobs:
     name: publish release
     needs: [prepare, build]
     # Only publish from a fully successful build — never from a red/partial one.
-    if: ${{ needs.build.result == 'success' && needs.prepare.outputs.skip != 'true' && (github.event_name == 'push' || inputs.publish == true) }}
+    if: ${{ needs.build.result == 'success' && needs.prepare.outputs.skip != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish == true) }}
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
