@@ -1,12 +1,45 @@
 # Changelog
 
-## 2026-12-09 — v0.9.60-beta merged to main (Mobile Stage 06/07 release)
+## 2026-12-09 — v0.9.62-beta: v1.0.0 release-hardening integration (security, kernel, packaging, version lockstep)
+
+- **Integrated on top of v0.9.60-beta.** The final v1.0.0 release-hardening
+  branch was reconciled with `main` (Mobile Stage 06/07, v0.9.60-beta). The three
+  merge conflicts were resolved toward the stronger side: Home keeps the
+  canonical registry (`registry_version` 18) with main's cache token
+  (`mobile-endgame-offline-2`) so manifest/sw stay lockstep, and the Book Player
+  Debian builder keeps its source-derived package version plus a source-archive
+  version mismatch check instead of a hard-coded version.
+- **Security fixes.** Lock preset flow made honest — `set_pin` stores any 4–16
+  digit PIN (owner fallback `3838`), `set_mode("pin")` refuses guessable PINs
+  (`pin_too_weak`), the explicit swipe-only `unlock` preset removes every
+  credential without prompting, and the `pattern` preset stores pattern +
+  fallback PIN in one action. Vault/Authenticator PWA service-worker caches are
+  isolated, stale unlocks are cancelled, explicit wrong Vault passwords are
+  rejected, encrypted envelopes are validated before import, and Vault archive
+  KDF/ciphertext resource use is bounded.
+- **Kernel and packaging.** DECON 0031/0032 IOVMM lifetime patches rebased onto
+  the pinned clean kernel source; Book Player Debian metadata/CI artifact
+  version aligned (Book Player 1.0.3).
+- **Release gates.** New fail-closed `release-preflight.yml` (source/security
+  preflight, signed-catalog verification, main-only publication guard), NuxTore
+  catalog re-signed from committed sources (the unsigned demo stays
+  `UNSIGNED_REFUSED`), app registry restored to the canonical schema, and
+  regression guards retargeted to the current implementations — all of
+  `45000`, `a84`, `v086` and `pwnage110000` pass together.
+- **Version lockstep.** Whole-repo bump to **v0.9.62-beta**: `VERSION`,
+  package/manifest metadata, bridge/portal env, systemd units, APKBUILDs,
+  meson, Settings About, status bar/lockscreen, metainfo, OTA and VM snapshot.
+- **Not claimed.** Physical S10+ qualification of these security/kernel
+  changes and the v1.0.0 tag/release remain open; this bump does not assert
+  device acceptance.
+
+## 2026-12-09 — v0.9.62-beta merged to main (Mobile Stage 06/07 release)
 
 - **Release.** `cs/mobile-stage06-speaker-endgame` (PR #109) fast-forward
   merged into `main`; authoritative `VERSION` and all lockstep manifests,
   APKBUILDs, meson builds, bridge/portal env, About/version reporters, OTA,
   VM snapshot and PWA manifests/service-worker cache token are at
-  **v0.9.60-beta**.
+  **v0.9.62-beta**.
 - **Docs of record.** README, this changelog,
   `pwn-mob/FINAL_MOBILE_STACK_ACCEPTANCE.{md,json}`,
   `reports/S5000AP-07-TELEPHONY.md` and
@@ -16,7 +49,7 @@
   Bluetooth/HFP routes remain deferred; owner-supervised carrier call and
   reboot acceptance is the final physical gate.
 
-## 2026-12-09 — v0.9.60-beta: Mobile Stage 06/07 Crystal Clear Penguin — native VoLTE, independent dialers, Wonky ringtone and clean call lifecycle
+## 2026-12-09 — v0.9.62-beta: Mobile Stage 06/07 Crystal Clear Penguin — native VoLTE, independent dialers, Wonky ringtone and clean call lifecycle
 
 - **ID-specific call-control verbs end phantom self-call mis-selection.**
   The legacy `AnswerCall`/`HangupCall` were no-argument, list-based selectors

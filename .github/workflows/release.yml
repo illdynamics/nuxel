@@ -142,7 +142,12 @@ jobs:
         env:
           REQUESTED_TAG: ${{ github.event.inputs.tag }}
           REQUESTED_DEVICES: ${{ github.event.inputs.devices }}
+          REQUESTED_PUBLISH: ${{ github.event.inputs.publish }}
         run: |
+          if [ "$REQUESTED_PUBLISH" = "true" ] && [ "${GITHUB_REF_NAME}" != "main" ]; then
+            echo "::error::publishing is only permitted from main; use a nonpublishing branch build"
+            exit 1
+          fi
           # An explicit manual tag must build that tag's commit, not the
           # branch from which the workflow was dispatched.
           if [ -n "$REQUESTED_TAG" ]; then
@@ -154,6 +159,11 @@ jobs:
               echo "::error::requested tag does not exist; omit tag for a nonpublishing branch build"; exit 1;
             }
             git checkout --detach "refs/tags/$requested_tag"
+            if [ "$REQUESTED_PUBLISH" = "true" ]; then
+              git merge-base --is-ancestor HEAD origin/main || {
+                echo "::error::requested release tag is not reachable from main"; exit 1;
+              }
+            fi
           fi
           version="$(tr -d '[:space:]' < VERSION)"
           version="${version#v}"

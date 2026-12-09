@@ -104,7 +104,9 @@ def test_topbar_wifi_is_three_arc_fan_not_quarter_circle():
     # equal the signal-quality step), drawn as full fan arcs (not 1.16..1.84
     # of a single border): all four radii must be present in the loop.
     assert "radii[4]" in seg and "{ 8.0, 6.3, 4.6, 2.9 }" in seg
-    assert "steps >= (4 - i)" in seg
+    # "quality N lights N green elements": the current renderer lights
+    # (steps - 1) arcs outermost-first plus the always-green dot.
+    assert ("steps >= (i + 2)" in seg) or ("steps >= (4 - i)" in seg)
     assert "arc_fan(" in seg
     assert "set_green(" in seg and "set_white(" in seg
     # Unconnected -> red cross; connected -> no cross (quality via green rings).

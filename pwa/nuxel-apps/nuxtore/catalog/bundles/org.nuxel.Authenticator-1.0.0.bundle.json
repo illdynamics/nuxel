@@ -66,13 +66,13 @@
   },
   {
     "path": "pwa/nuxel-apps/authenticator/index.html",
-    "sha256": "605c7279055e463def3b54a483718ef1449c60aa34b92477ce65a01e344a054a",
-    "size": 15403
+    "sha256": "c9cde434eff9f411c0f755cbf943ae7b37c7e74034b864dbb186280ef28cb374",
+    "size": 15534
   },
   {
     "path": "pwa/nuxel-apps/authenticator/js/authenticator.js",
-    "sha256": "f2143b3a95e2c691be233feba81fde8b53dcc32bd507b44c07123e0d9f70b26a",
-    "size": 33772
+    "sha256": "01e3ba29ab7f84de19a8641fb44ea477082f51039de524fab3305321c71a6052",
+    "size": 35174
   },
   {
     "path": "pwa/nuxel-apps/authenticator/js/totp.js",
@@ -81,8 +81,8 @@
   },
   {
     "path": "pwa/nuxel-apps/authenticator/js/vault.js",
-    "sha256": "448136cf8ffd06977c1fc5f2d849f40a2b32ee92b9c883dc403562c30eb9675d",
-    "size": 13816
+    "sha256": "2b9e5ccf5606f936b05dd8ef8f8803bd1571895c8366400ae45c6f80748634b6",
+    "size": 14455
   },
   {
     "path": "pwa/nuxel-apps/authenticator/manifest.json",
@@ -96,8 +96,8 @@
   },
   {
     "path": "pwa/nuxel-apps/authenticator/sw.js",
-    "sha256": "41098f5e4162f8fa56366f6994dbc670e81fb00c8e24be56838de83ff5b567cb",
-    "size": 1713
+    "sha256": "3ee7b78072a1455d30b308eb210900035db89cac7cbd3e38628f7bbaa6bafd66",
+    "size": 2059
   },
   {
     "path": "pwa/nuxel-apps/authenticator/tests/test-totp-vectors.js",
@@ -106,8 +106,8 @@
   },
   {
     "path": "pwa/nuxel-apps/authenticator/tests/test-vault.js",
-    "sha256": "46757f9d0e56eb857610ff60775f586baad54f68e03f452e82bd272df5f2afdc",
-    "size": 7609
+    "sha256": "80a63a0a02ab135ecaaac693db0ad70a75d5da777f9c0457d0a017f89b7cba90",
+    "size": 8370
   },
   {
     "path": "pwa/nuxel-apps/authenticator/vendor/jsQR.LICENSE.txt",

@@ -2,15 +2,21 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.60-beta — Mobile Stage 06/07 Crystal Clear Penguin: native VoLTE,
-independent dialers, Wonky ringtone and clean call lifecycle.** The native
-VoLTE media plane (RFC 4867 octet-aligned AMR, 65-tap resampler, adaptive
-jitter/non-starving playout, DTX-aware PLC, RFC 4733 DTMF) is host-qualified
-and deployed on the S10+. Two independent dialers — GNOME Calls (via the oFono
-facade) and Nuxel Phone (via Radio1) — share one native radio/media owner.
-ID-specific `AnswerCallById`/`HangupCallById`/`DialWithId` verbs end the
-phantom self-call mis-selection, and the exact owner `nuxel-wonky-ringtone.wav`
-ships as the default incoming-call cue. See
+**v0.9.62-beta — v1.0.0 release hardening on top of Mobile Stage 06/07
+Crystal Clear Penguin.** Carries the native VoLTE stack (RFC 4867
+octet-aligned AMR, 65-tap resampler, adaptive jitter/non-starving playout,
+DTX-aware PLC, RFC 4733 DTMF), two independent dialers — GNOME Calls (via the
+oFono facade) and Nuxel Phone (via Radio1) — sharing one native radio/media
+owner, ID-specific `AnswerCallById`/`HangupCallById`/`DialWithId` verbs, and
+the owner `nuxel-wonky-ringtone.wav` as the default incoming-call cue. On top:
+an honest lock-preset flow (strong-PIN gate only on the generic mode switch,
+swipe-only downgrade, pattern + fallback in one action), isolated
+Vault/Authenticator service-worker caches with validated encrypted envelopes
+and bounded archive resources, DECON IOVMM kernel patches rebased onto the
+pinned source, Book Player packaging aligned to 1.0.3, a fail-closed
+`release-preflight.yml` with re-signed NuxTore catalog and canonical app
+registry. Physical S10+ qualification of the hardening changes is still open.
+See
 [`reports/S5000AP-07-TELEPHONY.md`](reports/S5000AP-07-TELEPHONY.md) and
 [`tools/s10plus/s5000ap-05/docs/VOICE_MEDIA_REPAIR_STAGE06.md`](tools/s10plus/s5000ap-05/docs/VOICE_MEDIA_REPAIR_STAGE06.md).
 

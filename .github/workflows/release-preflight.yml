@@ -1,0 +1,59 @@
+name: Release preflight
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-preflight-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source-gates:
+    name: source and security app gates
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-pytest
+          node --version
+      - name: Kernel patch format (required patches)
+        run: |
+          set -euo pipefail
+          for marker in kernel/s10plus/patches/*.patch.required; do
+            patch="${marker%.required}"
+            test -s "$patch"
+            git apply --numstat "$patch" >/dev/null
+            echo "Valid patch syntax: $patch"
+          done
+      - name: Version and asset lockstep
+        run: python3 tests/pwnage90000/test_release_assets.py
+      - name: Vault and Authenticator JavaScript and crypto tests
+        run: |
+          for app in vault authenticator; do
+            for file in pwa/nuxel-apps/"$app"/js/*.js pwa/nuxel-apps/"$app"/sw.js; do
+              node --check "$file" || exit 1
+            done
+            for test in pwa/nuxel-apps/"$app"/tests/test-*.js; do
+              node "$test" || exit 1
+            done
+          done
+          node tests/pwnage63000/test_security_app_service_workers.js
+      - name: Keyring provider and app source guards
+        run: |
+          /usr/bin/python3 -m pytest -q tests/pwnage63000/test_secret_service.py tests/pwnage49000/test_authenticator_p49000.py
+          /usr/bin/python3 -m pytest -q tests/pwnage63000/test_vault_app.py
+      - name: Signed catalog
+        run: |
+          # Every catalog package must be signed and verify; only the
+          # deliberately-unsigned demo fixture (org.example.UnsignedDemo)
+          # is expected to be REFUSED, which the verifier still reports as
+          # a pass. Any other unsigned or mismatched package fails here.
+          python3 pwa/nuxel-apps/nuxtore/tools/nuxtore-verify.py \
+            --confirm-unsigned org.example.UnsignedDemo

@@ -15,9 +15,12 @@ def require(condition, description):
 
 require("signalLevel: 0" in SOURCE and "cellularState: 'unknown'" in SOURCE,
         'status bar begins with unknown cellular state, not fabricated bars')
-require("const visible = state === 'registered';" in SOURCE and
-        'this.elements.signal.hidden = !visible;' in SOURCE,
-        'cellular icon is shown only for an explicit registered modem')
+# Owner policy (PWNAGE-110000/110001): the cellular slot is always present so
+# the bar never silently disappears; an unregistered radio is the muted glyph
+# with a red cross (state-gated), and only a registered modem paints green bars.
+require("const registered = state === 'registered';" in SOURCE and
+        "this.elements.signal.classList.toggle('unavailable', !registered)" in SOURCE,
+        'cellular bars are green only for an explicit registered modem (unregistered = crossed)')
 require("modem && modem.connected && !simAbsent" in SOURCE,
         'registered signal requires a positive modem report')
 require("this.state.cellularState = 'no-sim';" in SOURCE and

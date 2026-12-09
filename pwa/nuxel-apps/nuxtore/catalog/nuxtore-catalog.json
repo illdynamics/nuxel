@@ -19,13 +19,13 @@
       "license": "GPL-3.0-or-later (Nuxel project)",
       "name": "NuxTore",
       "requires": [],
-      "sha256": "c5fb6b3e405e206fe2c533da2cff8aafdf5be3f2532bb8d8d56966b5f735fcf1",
+      "sha256": "cb2aad732e713ef68c26cef2a2258d1fb30d30f2508d08324853600317cb3959",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "URM7ujem/xReNfOUIf4oPZYugnS+dPlbdasm2NyiGlH7doku5Iq9tEgVQUn6jhfOnGYeasCFNepLqsRVG6IcDw=="
+        "value": "p3VGMEq9cqrZL4Jt8EwspHaaLKNs+D7Xd4lmgW6hQbyuv2X08D3ox5ycyn4PvUTpkVRZa9zxTa3EXIYFrt0ACg=="
       },
-      "size_bytes": 199520,
+      "size_bytes": 199521,
       "source": {
         "provenance": "built in this repository during beta finalization (A32 baseline); no external publisher, no network fetch",
         "type": "local-bundle",
@@ -128,13 +128,13 @@
       "license": "GPL-3.0-or-later (Nuxel project)",
       "name": "Authenticator",
       "requires": [],
-      "sha256": "9bb7a8f21a6fb49ffb55bf0ec107ea2d360abec4b26080c47647e91564148172",
+      "sha256": "6ecd1eaf6df666e2abea98869103df6d47f77fa2f1da1da0a233bed2fd518c00",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "GT4nXaPRsslSCvWRhXenKyRgEan28Ip+Ni57OuDIb+EL9ejLr3UscA/MYhD7ZDYRYxJ0kvIq4jk97vR+IrESAw=="
+        "value": "Lf2HyD5H/8wWOCqKdRttWlQo1xLEwUi/TQmOd/dWIOk2pVI8+NFPiLXeesUcEKh25VMAWAjdYlkBninDKyYCDw=="
       },
-      "size_bytes": 449466,
+      "size_bytes": 452745,
       "source": {
         "provenance": "Nuxel repository, beta finalization A33",
         "type": "local-bundle",
@@ -162,13 +162,13 @@
       "license": "GPL-3.0-or-later (Nuxel project)",
       "name": "Vault",
       "requires": [],
-      "sha256": "e1c04e9efca16ecc0a97c1a9727f79399e16dc26afd0614909d357599f0c5550",
+      "sha256": "823887c1f320809444de4d5278c499b4a121269ee2f9a0280c1a8677bc41ed33",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "3oo1q48L8wtLWnogzMqaaP1bYEpOfPcdBiDlCI/cDXByLnQsybTF1j5F3jqyirFq5fxb6y/QRBfLmjUQnKzBBQ=="
+        "value": "kVBTZgAlNbc+90PFbNvjYo4Fnykbo1bEFdnUt0K2H1+ZWRn3qs9BHCIaKMhLDqVO2R1x3yY2SvL0QkfqjSkgCA=="
       },
-      "size_bytes": 452861,
+      "size_bytes": 455871,
       "source": {
         "provenance": "Nuxel repository, PWNAGE-63000",
         "type": "local-bundle",
@@ -319,11 +319,11 @@
           "/home/nuxel/doom"
         ]
       },
-      "sha256": "4d7673569d3e11a4721880d7cbe36a36053fc731a31254ccd406bb0ccfd160b4",
+      "sha256": "938ef7d04e96978b8564bcb9ed879299ffa1efb95ea67a254662850ea4f5b7d0",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "k5yugnSYuXfVVlkvCbKx5fPohLw44ng/yFAdcj9Ls+hWVmZjEYR3YPghP0odNJvs159efv6tz/Av0uln4I6oDw=="
+        "value": "05hVqm5Wa/JACimGMe+L9lRQkihefHmqlSGOQO1IHe0NQOH3g7RV6EjnhpVNmDIW49wDmIzKNV2uJTY3ajAmAA=="
       },
       "size_bytes": 3268039,
       "source": {
@@ -399,13 +399,13 @@
       "requires": [
         "console:local"
       ],
-      "sha256": "0e34ab0d925558d56fb48db4f99f980144cc20fc791d4eefe23b7f4507e623ff",
+      "sha256": "ed6ae0a6aa294bc3e15b2eeec4e2bca84647015580a7cbc0a06143f45584c498",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "gRTOZrv5sg5HlFN3nPjgDJq8Vdp9sYXqB+B+K2arP+f7OSyv/cxVVx8J0lX2KCf3OjgXy0Ec9/8oopF8DSEnCg=="
+        "value": "GvIlMUUzL7FwydtioSDXgF/TKY2t8IGWdBPcCxt02bZBcLuy53tRQ6aTiGaDqGpnIdSDclojDPBuN/Dfi8iNCQ=="
       },
-      "size_bytes": 67352,
+      "size_bytes": 68313,
       "source": {
         "provenance": "Nuxel repository, beta finalization A33",
         "type": "local-bundle",
@@ -431,8 +431,8 @@
       "license": "GPL-3.0-or-later (Nuxel project)",
       "name": "Unsigned Demo Package",
       "requires": [],
-      "sha256": "c5fb6b3e405e206fe2c533da2cff8aafdf5be3f2532bb8d8d56966b5f735fcf1",
-      "size_bytes": 199520,
+      "sha256": "cb2aad732e713ef68c26cef2a2258d1fb30d30f2508d08324853600317cb3959",
+      "size_bytes": 199521,
       "source": {
         "provenance": "test fixture \u2014 no publisher claims, no signature",
         "type": "local-bundle",

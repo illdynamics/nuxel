@@ -87,7 +87,7 @@
     "id_specific_call_verbs": "FIXED_CODE",
     "wonky_ringtone_asset": "PASS_ASSET",
     "wonky_wav_deployed_on_device": "PASS",
-    "on_device_version": "v0.9.60-beta",
+    "on_device_version": "v0.9.62-beta",
     "incoming_watch_wonky_enabled_deployed": "PASS"
   },
   "safety": {
@@ -116,5 +116,5 @@
     "449d9704",
     "82068e85"
   ],
-  "version": "v0.9.60-beta"
+  "version": "v0.9.62-beta"
 }

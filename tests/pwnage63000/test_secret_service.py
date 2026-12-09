@@ -296,3 +296,17 @@ def test_provider_without_dbus_fails_closed():
     assert st["success"] is False
     assert st["state"] == "unavailable"
     assert st["available"] is False
+
+def test_explicit_unlock_rejects_wrong_password_when_provider_already_unlocked():
+    import threading
+    from secret_service import _verifier_record
+
+    provider = object.__new__(SecretService)
+    provider._lock = threading.RLock()
+    provider.status = lambda: {"success": True, "state": "unlocked", "locked": False}
+    record = _verifier_record("test-only-correct-password")
+    provider._verifier_get = lambda: record
+    with pytest.raises(SecretServiceError) as exc:
+        provider.unlock("test-only-wrong-password")
+    assert exc.value.code == "invalid_credentials"
+    assert provider.unlock("test-only-correct-password")["state"] == "unlocked"
