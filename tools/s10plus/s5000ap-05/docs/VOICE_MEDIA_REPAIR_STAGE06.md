@@ -154,3 +154,57 @@ numbers or identifiers are logged.
 Physical TEST-A..H (voicemail record/retrieve via both apps, continuous
 downlink, full-duplex speakerphone, controls) and the three reboot
 qualifications are pending live owner interaction.
+
+---
+
+## Stage 06 endgame — final continuation (live qualification prep)
+
+### Additional fix — playback reconstruction passband (f0 = 0.5)
+The prior endgame build had one remaining loudspeaker defect: the playback
+polyphase upsampler used `f0 = 0.45/ratio` in **codec-sample** space, which
+placed the interpolation passband edge at ~600 Hz for AMR-NB — stripping the
+entire 300..3400 Hz speech intelligibility band and reproducing the
+owner-reported "jacket over the phone" muffled loudspeaker audio. The fix
+changes the prototype cutoff to `f0 = 0.5` (codec Nyquist) so the full speech
+band is reconstructed flat (capture decimator remains the sole band-limit).
+Verified by a new playback reconstruction passband test (PB-NB 300/1k/2.5k/3.4k
+all ~5650 RMS = unit gain; PB-WB 1k/7k ~5661 RMS).
+
+### Host build regression fixes (test-only, production-no-op)
+- `test_ims_sip_tr.c` referenced the pre-refactor `stale_401_dropped` counter
+  and duplicated D-REG-4 coverage now authoritatively held by
+  `test_ims_dreg4_stale401.c` (asserts `late_challenge_ignored == 1`). Removed
+  the stale/duplicate inline block and the now-unused `replace_cseq` helper.
+- The non-Pulse (macOS host) build of `audio_call.c` failed under `-Werror`
+  because the resampler helpers were unused when neither Pulse nor the test
+  hook was defined. Guarded `rs_sinc/rs_hamming/rs_hist_update/
+  pb_build_kernels/pb_resample_to_hw/decimate_from_hw` with
+  `defined(NUXEL_HAVE_PULSE) || defined(NUXEL_AUDIO_RESAMPLE_TEST)`. This is a
+  compile-only change: the production device defines both Pulse and ALSA, so
+  the emitted binary is **bit-identical** (verified: device rebuild sha256
+  unchanged at `14c9ef39…`).
+
+### Full host suite (build.sh) — all green
+`build+test OK`: 11 VoLTE call lifecycle scenarios, call audio full-duplex
+state machine, RTP/RTCP receive/send, RFC 4733 DTMF, jitter-buffer
+compound/wrap/DTX/starvation/endurance (120 s), IMS SIP transport FSM, D-REG-4
+stale-401, IMS voice capability/concurrency/edge-cases, SMS/EFS and all
+format/parser suites. Only expected skip: `test_ipsec_roundtrip` (Linux-only
+netns). Resampler spectral test confirms full-band playback reconstruction.
+
+### Current deployed state (2026-12-09, boot 6402d615)
+- Running `/usr/libexec/nuxel/nuxel-radiod` sha256
+  `14c9ef3936e2390a9e543a0c5ba4fa230c49864d044a5abb906767f548f43d2e`
+  (== `/root/nx-radio-build/nuxel-radiod.new`, includes f0 = 0.5 fix).
+- Links real libopencore-amrnb/wb + libvo-amrwbenc + libasound + libpulse
+  (no stub) — verified via `ldd`.
+- Network REGISTERED_HOME on LTE; IMS PDN attached; speaker-first route
+  (`NUXEL_CALL_DEFAULT_ROUTE=speaker`), mic `call_mic`, play `call_upmix`.
+- D-Bus: `nuxel-radiod`, `nuxel-radio-bridge`, `nuxel-ofono-bridge`,
+  `nuxel-callaudio-bridge`, `org.ofono`, `nuxel-dialer` all online.
+- Rollback preserved: `nuxel-radiod.rollback-crystal-*`,
+  `nuxel-radiod.rollback-endgame-*`, `pre-crystal-backup.tgz`.
+
+### Remaining (require owner at device)
+Physical TEST-A..H and the three reboot qualifications remain pending owner
+interaction (no calls placed yet; `media_timeline` has not emitted).
