@@ -28,6 +28,11 @@
 #define RTP_MAX_PACKET        1200u
 #define RTP_JITTER_SLOTS      96u
 #define RTP_PTIME_MS          20u
+/* Never let the adaptive playout target request more buffered audio than the
+ * jitter buffer can actually hold.  96 slots * 20 ms = 1920 ms; keep the max at
+ * 1900 ms so ceil(1900/20)=95 frames < 96 remains satisfiable (one slot of
+ * reorder headroom). */
+#define RTP_JITTER_MAX_TARGET_MS 1900u
 #define RTP_TELEPHONE_EVENT_PT 101u
 #define RTP_TELEPHONE_EVENT_CLOCK 8000u
 #define RTP_DTMF_MS 200u

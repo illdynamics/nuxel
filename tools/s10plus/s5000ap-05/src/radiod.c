@@ -336,7 +336,16 @@ uint64_t voice_diag_media_present, voice_diag_media_running, voice_diag_media_po
 static uint64_t g_media_step_ts;
 static int g_media_stall_count;
 static volatile int g_audio_stalled;
+/* Phase (next wake-up instant, monotonic us) of the shared 20 ms media grid.
+ * BOTH 20 ms sources (this tick and the dedicated media timer) wake on it; it
+ * is moved by whichever fired last, so the two can never drift apart or phase
+ * against each other.  next_media_slot_us() decides which source owns the
+ * earliest slot and whether the current (heavier) wake-up must yield to it. */
+static uint64_t g_media_next_us;
 static bool radiod_media_active(void);
+static uint64_t media_now_us(void);
+static bool next_media_slot_us(uint64_t *slot_us, bool *other_will_fire);
+static bool media_slot_due(uint64_t slot_us);
 
 /* ---------------- telephony audio ownership lease ------------------------
  * The nuxel-call capture/playback streams are PipeWire clients of radiod.
@@ -4051,20 +4060,72 @@ static bool sms_cs_registered(void)
  * a stable IMS SMS bearer. */
 static bool g_sms_ims_prev_registered;
 
+static uint64_t media_now_us(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000ull + (uint64_t)ts.tv_nsec / 1000ull;
+}
+
+/* Next slot both 20 ms sources must wake on: `stage + 20 ms`.  If this wake-up
+ * was already LATE for that instant, coarsen it to just slightly ahead so a
+ * late arrival (shorter IPv6/loopback service interval, a busy event loop)
+ * can never make the next wake-up itself due again while both 20 ms sources
+ * are armed -- that livelock stalled RTP RX/playout in bursts. */
+static uint64_t media_grid_next(uint64_t stage_us)
+{
+    uint64_t next = stage_us + 20000ull;
+    uint64_t now = media_now_us();
+    if (now > next) next = now + 1000ull;
+    return next;
+}
+
+/* Earliest media slot and whether the DEDICATED media timer will itself fire
+ * for it.  When no call media is up there is no slot to protect. */
+static bool next_media_slot_us(uint64_t *slot_us, bool *other)
+{
+    if (!g.volte || g_audio_stalled || !radiod_media_active() || !g.media_src) return false;
+    uint64_t base = g_media_next_us;
+    if (!base) return false;   /* media_handler sets the phase on its first run */
+    uint64_t due = base;
+    uint64_t now = media_now_us();
+    if (due <= now) due += 20000ull;   /* current phase already consumed */
+    /* The timer was armed for this slot by the last media_handler (or by the
+     * mode-entry re-arm); when it is enabled it will deliver the slot. */
+    bool media_timer_fires = false;
+    uint64_t armed_us = 0;
+    if (sd_event_source_get_time(g.media_src, &armed_us) >= 0 &&
+        sd_event_source_get_enabled(g.media_src, NULL) == SD_EVENT_ON &&
+        armed_us <= due)
+        media_timer_fires = true;
+    *slot_us = due;
+    *other = media_timer_fires;
+    return true;
+}
+
+/* True once the 20 ms slot is due (or nearly due): the heaviest single tick
+ * must hand back control so the media timer can run on time. */
+static bool media_slot_due(uint64_t slot_us)
+{
+    return media_now_us() + 3000ull >= slot_us;
+}
+
 /* Dedicated 20 ms media pacer. The main tick also runs IMS/Call logic but its
  * cadence is not guaranteed fast enough; the RTP ptime is exactly 20 ms, and a
  * stale/overloaded tick left the media pacer running at ~250 ms, so tx_tick
  * emitted 4-frame bursts and jb_play starved (heard as garbled / "robotic"
- * audio). This timer owns ONLY the call-socket RX + RTP pacer + SIP flush and
- * re-arms itself periodically so it never drifts with the status poller. */
+ * audio). This timer owns ONLY the call-socket RX + RTP pacer + SIP flush.
+ * It wakes on the SHARED grid phase, not "now + 20 ms": re-arming relative to
+ * the wake-up let every late wake-up (busy status tick, D-Bus verb) slip the
+ * grid, and a slipped slot means skipped RTP RX + a concealed frame in the
+ * jitter buffer -- the glitch heard every few seconds in a long talker. */
 static int media_handler(sd_event_source *src, uint64_t usec, void *userdata)
 {
-    (void)src; (void)usec; (void)userdata;
-    /* Drive cm_tick() on REAL monotonic time, and re-arm from the CURRENT
-     * clock, not the scheduled `usec`.  Re-arming from `usec` produced a
-     * catch-up burst after any late wake-up (each immediate re-fire advanced
-     * the playout clock 20 ms faster than wall time), which drained the
-     * jitter buffer to an underrun on every slot (the garbled/robotic audio). */
+    (void)src; (void)userdata;
+    /* Drive cm_tick() on REAL monotonic time (never the scheduled `usec`: a
+     * late wake-up must not advance the playout clock faster than wall time,
+     * which drained the jitter buffer on every slot -- the garbled audio). */
+    if (!usec) usec = media_now_us();
     uint64_t now = now_ms();
     g_media_step_ts = now;                    /* liveness heartbeat for watchdog */
     if (g.volte && !g_audio_stalled) {
@@ -4082,7 +4143,9 @@ static int media_handler(sd_event_source *src, uint64_t usec, void *userdata)
             audio_call_cm_tx_diag(g.volte_audio);
         }
     }
-    sd_event_source_set_time(g.media_src, now_ms() * 1000ull + 20000ull);
+    /* Stay on the shared 20 ms grid (see media_grid_next). */
+    g_media_next_us = media_grid_next(usec);
+    sd_event_source_set_time(g.media_src, g_media_next_us);
     sd_event_source_set_enabled(g.media_src, SD_EVENT_ON);
     return 0;
 }
@@ -4244,7 +4307,8 @@ static int tick_handler(sd_event_source *s, uint64_t usec, void *userdata)
             g_audio_stalled = 0;
             g_media_step_ts = now_ms();
             g_media_stall_count = 0;
-            sd_event_source_set_time(g.media_src, now_ms() * 1000ull + 20000ull);
+            g_media_next_us = media_now_us() + 20000ull;
+            sd_event_source_set_time(g.media_src, g_media_next_us);
             sd_event_source_set_enabled(g.media_src, SD_EVENT_ON);
             diag("media_pacer_started", NULL);
         }
@@ -4338,8 +4402,43 @@ static int tick_handler(sd_event_source *s, uint64_t usec, void *userdata)
      * 1 s tick meant cm_tick() only ran once per second, while tx_tick/jb_play
      * generated the missed 20 ms slots in a burst of 4 and dropped the rest -
      * that burst-starved speech is heard as garbled / crackly call audio.
-     * 20 ms costs no measurable CPU and matches RTP ptime exactly. */
-    sd_event_source_set_time(g.tick_src, usec + 20000ull);
+     * 20 ms costs no measurable CPU and matches RTP ptime exactly.
+     *
+     * This tick also does the heavy CP/status work, so a single wake-up can
+     * run past a media slot.  When NO media timer is armed (or it is not the
+     * one that will deliver the next slot) the media step runs HERE, first;
+     * when it is armed the tick hands back early for it and re-arms on the
+     * slot instead of blocking it -- a blocked slot is exactly the periodic
+     * drop the owner hears as the glitch in a long talker. */
+    uint64_t slot_us = 0; bool media_timer_armed = false;
+    uint64_t now_us = media_now_us();     /* AFTER the heavy status work */
+    uint64_t next_us = usec + 20000ull;
+    if (next_us <= now_us + 1000ull) next_us = now_us + 1000ull;
+    if (next_media_slot_us(&slot_us, &media_timer_armed)) {
+        if (media_slot_due(slot_us)) {
+            if (!media_timer_armed) {
+                /* No armed media timer will deliver this slot: run the media
+                 * step inline (exactly what the timer would have done). */
+                g_media_next_us = media_grid_next(slot_us);
+                if (radiod_media_active()) {
+                    uint64_t mnow = media_now_us() / 1000ull;
+                    g_media_step_ts = mnow;
+                    if (g.volte && !g_audio_stalled) {
+                        cm_tick(g.volte, mnow);
+                        cm_flush_sip(g.volte, volte_sip_send, NULL);
+                    }
+                }
+            } else {
+                /* The media timer will deliver this slot concurrently; make
+                 * sure this tick comes straight back after it rather than
+                 * blocking it in more status work. */
+                next_us = now_us + 200ull;
+            }
+        } else if (slot_us < next_us) {
+            next_us = slot_us;   /* wake exactly for the media slot */
+        }
+    }
+    sd_event_source_set_time(g.tick_src, next_us);
     sd_event_source_set_enabled(g.tick_src, SD_EVENT_ON);
     return 0;
 }
@@ -6027,8 +6126,9 @@ int main(int argc, char **argv)
 
     /* Independent 20 ms media timer: owns ONLY cm_tick (RTP RX + pacer) so the
      * call audio cadence never follows the heavier status tick. */
+    g_media_next_us = media_now_us() + 20000ull;
     sd_event_add_time(g.loop, &g.media_src, CLOCK_MONOTONIC,
-                      now_ms() * 1000ull + 20000ull, 0, media_handler, NULL);
+                      g_media_next_us, 0, media_handler, NULL);
     sd_event_source_set_enabled(g.media_src, SD_EVENT_ON);
 
     if (setup_dbus() < 0) {

@@ -55,6 +55,11 @@ typedef struct {
     NuxelRadioClient radio;
     gboolean modem_ready;
     gboolean incoming, command_pending, refreshing, refresh_again;
+    /* A refresh is one GetVoiceStatus -> GetCalls cycle.  These split the
+     * in-flight state so a request can tell WHICH half is running: a duplicate
+     * status request is dropped, a deferred refresh starts a NEW cycle. */
+    gboolean refresh_status_inflight;  /* cycle is past GetVoiceStatus */
+    gboolean refresh_again_serial;     /* deferred refresh = new cycle */
     gint64 refresh_started_us;
     guint call_id;
     gchar *native_state;
@@ -218,6 +223,7 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
         return;
     /* Last stage of a refresh: only this callback clears the in-flight flag. */
     dialer->refreshing = FALSE;
+    dialer->refresh_status_inflight = FALSE;
     if (!reply || error) {
         dialer->in_call = FALSE; dialer->incoming = FALSE;
         dialer_stop_duration(dialer);
@@ -303,16 +309,23 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
             g_clear_pointer(&dialer->native_state, g_free);
             dialer_stop_duration(dialer);
             g_clear_pointer(&dialer->dtmf_digits, g_free);
-            if (was_call || dialer->command_pending) {
+            /* A command in flight is NOT a call that ended.  The earlier
+             * `was_call || command_pending` test wiped the number and reset the
+             * keypad view every time an idle GetCalls landed while the Dial /
+             * Hangup request was still awaiting its reply: the owner saw the
+             * freshly dialed number vanish and the app snap back to the home
+             * keypad ("as if we never called"), and the next Hangup was sent
+             * for a phantom call.  Only a call that truly ended cleans up. */
+            if (was_call) {
                 g_free(dialer->current_number);
                 dialer->current_number = NULL;
             }
             if (!dialer->command_pending)
                 gtk_label_set_text(GTK_LABEL(dialer->call_status), "No active call");
             dialer_set_in_call_layout(dialer, FALSE);
-            /* Preserve any owner-typed number; only clear when a call truly
-             * ended or a command is in flight. */
-            if (was_call || dialer->command_pending)
+            /* Preserve any owner-typed number and any in-flight command's
+             * number; only clear when a call truly ended. */
+            if (was_call)
                 dialer_clear(dialer);
             else
                 dialer_refresh_display(dialer);
@@ -320,7 +333,11 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
         g_variant_unref(list);
     }
     dialer_update_ui(dialer);
-    if (dialer->refresh_again) { dialer->refresh_again = FALSE; native_refresh(dialer); }
+    if (dialer->refresh_again) {
+        dialer->refresh_again = FALSE;
+        dialer->refresh_again_serial = TRUE;
+        native_refresh(dialer);
+    }
 }
 
 static void
@@ -330,7 +347,8 @@ native_status(GVariant *reply, const GError *error, gpointer user)
     if (!dialer || !dialer->display_label || !GTK_IS_LABEL(dialer->display_label))
         return;
     if (!reply || error) {
-        dialer->refreshing = FALSE; dialer->modem_ready = FALSE;
+        dialer->refreshing = FALSE; dialer->refresh_status_inflight = FALSE;
+        dialer->modem_ready = FALSE;
         dialer->in_call = FALSE; dialer->incoming = FALSE;
         if (getenv("NUXEL_DIALER_TRACE"))
             g_message("[DialerProbe] status unavailable: %s", error ? error->message : "no reply");
@@ -351,7 +369,7 @@ native_status(GVariant *reply, const GError *error, gpointer user)
     else if (g_variant_is_of_type(reply, G_VARIANT_TYPE("a{ss}")))
         dict = g_variant_ref(reply);
     else {
-        dialer->refreshing = FALSE;
+        dialer->refreshing = FALSE; dialer->refresh_status_inflight = FALSE;
         gtk_label_set_text(GTK_LABEL(dialer->call_status), "Call status reply malformed");
         dialer_update_ui(dialer);
         return;
@@ -424,7 +442,8 @@ native_status(GVariant *reply, const GError *error, gpointer user)
     if (getenv("NUXEL_DIALER_TRACE"))
         g_message("[DialerProbe] status valid=%d modem_ready=%d", valid, dialer->modem_ready);
     if (!valid) {
-        dialer->refreshing = FALSE; dialer->in_call = FALSE; dialer->incoming = FALSE;
+        dialer->refreshing = FALSE; dialer->refresh_status_inflight = FALSE;
+        dialer->in_call = FALSE; dialer->incoming = FALSE;
         gtk_label_set_text(GTK_LABEL(dialer->call_status), "Call list unavailable");
         dialer_update_ui(dialer);
         return;
@@ -446,16 +465,30 @@ native_refresh(gpointer user)
     /* The previous revision dropped a refresh whenever one was in flight and
      * relied on the callback to re-arm; a lost callback left `refreshing` TRUE
      * forever and the Dialer never updated again (no call button arming, no
-     * incoming call UI).  Bound the in-flight flag and always re-arm. */
+     * incoming call UI).  Bound the in-flight flag and always re-arm.
+     *
+     * While a cycle is still waiting on GetVoiceStatus, a duplicate request is
+     * redundant (we are already about to read the call list): drop it.  While
+     * the cycle is PAST that stage only the previous cycle's GetCalls reply is
+     * pending anyway, so deferring would cost a whole extra round-trip; start
+     * a fresh cycle.  This is what used to make a Dial/Hangup issued right
+     * after the previous state change WAIT for the periodic poll's request to
+     * come back first (the "call again only works after ~30 s" slowness):
+     * the app's own refresh queued behind the poll in front of Dial. */
     gint64 now_us = g_get_monotonic_time();
     if (dialer->refreshing) {
         if (now_us - dialer->refresh_started_us < 6000000) {
+            if (!dialer->refresh_status_inflight && !dialer->refresh_again_serial)
+                return;                         /* identical request in flight */
             dialer->refresh_again = TRUE;
             return;
         }
         dialer->refreshing = FALSE;   /* stale request: never a permanent freeze */
+        dialer->refresh_status_inflight = FALSE;
     }
     dialer->refreshing = TRUE;
+    dialer->refresh_status_inflight = TRUE;
+    dialer->refresh_again_serial = FALSE;
     dialer->refresh_started_us = now_us;
     nuxel_radio_call(&dialer->radio, "GetVoiceStatus", NULL, NULL, native_status, dialer);
 }
@@ -486,19 +519,22 @@ native_command_done(GVariant *reply, const GError *error, gpointer user)
     gboolean accepted = FALSE;
     if (reply) g_variant_get(reply, "(b)", &accepted);
     if (error) {
-        /* Radio1 returns NOT_SUPPORTED for Dial because native VoLTE is pending:
-         * say exactly that, never a fake "calling". */
-        const gchar *msg = error->message;
-        if (g_dbus_error_is_remote_error(error) &&
-            (strstr(msg, "NOT_SUPPORTED") || strstr(msg, "not supported") ||
-             strstr(msg, "VoLTE") || strstr(msg, "Emergency"))) {
-            gtk_label_set_text(GTK_LABEL(dialer->call_status), msg);
-        } else {
-            gtk_label_set_text(GTK_LABEL(dialer->call_status), msg);
-        }
+        /* Radio1 refuses or fails a command: say exactly what it said, never
+         * a fake "calling". */
+        gtk_label_set_text(GTK_LABEL(dialer->call_status), error->message);
+    } else if (!accepted) {
+        gtk_label_set_text(GTK_LABEL(dialer->call_status), "Command rejected");
+    } else if (dialer->in_call) {
+        /* A refresh in flight may already have reported the new leg.  The
+         * "waiting for call state" note (meant for the few ms before that
+         * reply) must not overwrite the live state, or the status line jumps
+         * back from "active" to "Command accepted..." after every call. */
+        gtk_label_set_text(GTK_LABEL(dialer->call_status),
+                           dialer->native_state ? dialer->native_state
+                                                : "Command accepted");
     } else {
         gtk_label_set_text(GTK_LABEL(dialer->call_status),
-                           accepted ? "Command accepted; waiting for call state" : "Command rejected");
+                           "Command accepted; waiting for call state");
     }
     dialer_update_ui(dialer);
     native_refresh(dialer);

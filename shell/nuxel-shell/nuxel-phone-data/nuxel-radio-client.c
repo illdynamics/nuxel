@@ -103,18 +103,34 @@ static void send_request(Request *r, GDBusProxy *proxy, gboolean via_fallback)
          !strcmp(r->method, "ResumeCall") || !strcmp(r->method, "SendDtmf") ||
          !strcmp(r->method, "StartCallRecording") || !strcmp(r->method, "StopCallRecording") ||
          !strcmp(r->method, "GetCallRecording"))) {
+        /* Submission verbs (Dial/Answer/Hangup/audio) keep the SAME generous
+         * budget on the relay as on the radio: the relay forwards to radiod,
+         * so a 3 s cap here expired while radiod was still committing the
+         * call (dial + media bind), the app treated the call as failed and
+         * its next Dial was stuck behind the router's own serialisation. */
+        gboolean control_submit =
+            !strcmp(r->method, "Dial") || !strcmp(r->method, "AnswerCall") ||
+            !strcmp(r->method, "HangupCall") || !strcmp(r->method, "RejectCall") ||
+            !strcmp(r->method, "HoldCall") || !strcmp(r->method, "ResumeCall") ||
+            !strcmp(r->method, "SetMute") || !strcmp(r->method, "SetAudioRoute") ||
+            !strcmp(r->method, "SendDtmf") ||
+            !strcmp(r->method, "StartCallRecording") || !strcmp(r->method, "StopCallRecording");
         g_dbus_proxy_call(r->client->control, r->method, r->args,
-                          G_DBUS_CALL_FLAGS_NO_AUTO_START, 3000,
+                          G_DBUS_CALL_FLAGS_NO_AUTO_START, control_submit ? 10000 : 4000,
                           r->client->cancel, result_ready, r);
         return;
     }
     /* Never retry a submission after an ambiguous timeout.  Read/status
      * calls are cheap (a{ss}/call list): 4 s is generous and keeps the phone
-     * UI responsive; submission verbs keep the longer budget. */
+     * UI responsive; submission verbs (and every in-call control verb) keep
+     * the longer budget so a busy radio never turns a live command into a
+     * timeout / queued retry. */
     gboolean submit = !strcmp(r->method,"SendSms") || !strcmp(r->method,"Dial") ||
                       !strcmp(r->method,"HangupCall") || !strcmp(r->method,"AnswerCall") ||
-                      !strcmp(r->method,"ResolveSms") || !strcmp(r->method,"SetMute") ||
-                      !strcmp(r->method,"SetAudioRoute");
+                      !strcmp(r->method,"RejectCall") || !strcmp(r->method,"ResolveSms") ||
+                      !strcmp(r->method,"SetMute") || !strcmp(r->method,"SetAudioRoute") ||
+                      !strcmp(r->method,"HoldCall") || !strcmp(r->method,"ResumeCall") ||
+                      !strcmp(r->method,"SendDtmf");
     g_dbus_proxy_call(proxy,r->method,r->args,
                      G_DBUS_CALL_FLAGS_NO_AUTO_START, submit ? 10000 : 4000,
                      r->client->cancel, result_ready,r);

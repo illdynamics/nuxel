@@ -395,16 +395,21 @@ static void test_outgoing_established(void)
         CHECK((pkt[0] >> 6) == 2);
         CHECK((pkt[1] & 0x7f) == 98);
     }
-    /* The client receives peer RTP too (AMR-NB, 12.2 mode). */
-    uint8_t out[64] = { 0x03, 0x7f };  /* ToC FT=0.. wait: use a valid ToC for mode 0 */
-    out[0] = 0xf0;  /* CMR=15 (none) */
-    out[1] = amr_rfc4867_toc(AMR_KIND_NB, 0, true);  /* 4.75 kbit/s, 13 octets */
-    for (unsigned i = 0; i < 13; i++) out[2 + i] = (uint8_t)i;
-    uint8_t rtp[64];
-    size_t rn = 0;
-    CHECK(rtp_media_amr_packet(RTP_CODEC_AMR_NB, 98, 1, 20, 0x12345678, out, 15, true,
-                               rtp, sizeof rtp, &rn));
-    CHECK(peer_rtp_send(&h->peer, rtp, rn));
+    /* The client receives several peer RTP packets (AMR-NB, 12.2 kbit/s mode 7):
+     * enough to satisfy the 3-frame playout prime and emit decoded speaker
+     * frames.  Sequence/timestamp advance by one frame each. */
+    for (unsigned k = 0; k < 4; k++) {
+        uint8_t out[64];
+        out[0] = 0xf0;  /* CMR=15 (none) */
+        out[1] = amr_rfc4867_toc(AMR_KIND_NB, 7, true);  /* 12.2 kbit/s, 31 speech octets */
+        for (unsigned i = 0; i < 31; i++) out[2 + i] = (uint8_t)(i + k);
+        uint8_t rtp[64];
+        size_t rn = 0;
+        CHECK(rtp_media_amr_packet(RTP_CODEC_AMR_NB, 98, (uint16_t)(1 + k),
+                                   20 + 160u * k, 0x12345678, out, 33, k == 0,
+                                   rtp, sizeof rtp, &rn));
+        CHECK(peer_rtp_send(&h->peer, rtp, rn));
+    }
     /* Also send an RTCP RR so the client's RTCP RX path runs. */
     uint8_t rr[32] = { 0x81, 201, 0, 7, 0, 0, 0, 1 };
     CHECK(peer_rtp_send(&h->peer, rr, sizeof rr));
