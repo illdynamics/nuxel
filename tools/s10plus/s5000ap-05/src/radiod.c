@@ -146,6 +146,13 @@ struct radiod_ctx {
     int      cp_state_code;
     uint64_t cp_last_change_ms;
     bool     cp_online;
+    /* FMT liveness: last monotonic ms a solicited RESPONSE (type=2)
+     * arrived from the CP.  Used by the CP-wedge watchdog to detect a
+     * kernel-ONLINE CP whose FMT layer stopped answering queries (the
+     * 'SIM unknown / LTE unknown' post-restart failure). */
+    uint64_t last_fmt_rx_ack_ms;
+    bool     cp_stall_warned;
+    uint64_t process_start_ms;   /* monotonic ms at main() for the stall watchdog */
 
     bool     sim_present;
     /* Stage-06 native data-path: bounded, response-correlated driver. */
@@ -329,7 +336,16 @@ uint64_t voice_diag_media_present, voice_diag_media_running, voice_diag_media_po
 static uint64_t g_media_step_ts;
 static int g_media_stall_count;
 static volatile int g_audio_stalled;
+/* Phase (next wake-up instant, monotonic us) of the shared 20 ms media grid.
+ * BOTH 20 ms sources (this tick and the dedicated media timer) wake on it; it
+ * is moved by whichever fired last, so the two can never drift apart or phase
+ * against each other.  next_media_slot_us() decides which source owns the
+ * earliest slot and whether the current (heavier) wake-up must yield to it. */
+static uint64_t g_media_next_us;
 static bool radiod_media_active(void);
+static uint64_t media_now_us(void);
+static bool next_media_slot_us(uint64_t *slot_us, bool *other_will_fire);
+static bool media_slot_due(uint64_t slot_us);
 
 /* ---------------- telephony audio ownership lease ------------------------
  * The nuxel-call capture/playback streams are PipeWire clients of radiod.
@@ -1081,6 +1097,10 @@ static bool sip_sec_install_from_aka(const struct fmt_rx_usim_auth *r)
 static void dispatch_fmt(uint8_t ch, const struct nuxel_sipc_fmt *f)
 {
     const struct nuxel_fmt_observation *ob = find_fmt_obs(f->main_cmd, f->sub_cmd, f->cmd_type);
+    /* Any solicited RESPONSE proves the CP's FMT layer is answering (the
+     * CP-wedge watchdog clears its stall latched on this). */
+    if (f->cmd_type == IPC41_TYPE_RESPONSE)
+        g.last_fmt_rx_ack_ms = now_ms();
     record_obs(ch, f, ob != NULL);
     resolve_pending(f);
     sms_service_receive(&g.sms,f);
@@ -4040,27 +4060,127 @@ static bool sms_cs_registered(void)
  * a stable IMS SMS bearer. */
 static bool g_sms_ims_prev_registered;
 
+static uint64_t media_now_us(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000ull + (uint64_t)ts.tv_nsec / 1000ull;
+}
+
+/* Next slot both 20 ms sources must wake on: `stage + 20 ms`.  If this wake-up
+ * was already LATE for that instant, coarsen it to just slightly ahead so a
+ * late arrival (shorter IPv6/loopback service interval, a busy event loop)
+ * can never make the next wake-up itself due again while both 20 ms sources
+ * are armed -- that livelock stalled RTP RX/playout in bursts. */
+static uint64_t media_grid_next(uint64_t stage_us)
+{
+    uint64_t next = stage_us + 20000ull;
+    uint64_t now = media_now_us();
+    if (now > next) next = now + 1000ull;
+    return next;
+}
+
+/* Earliest media slot and whether the DEDICATED media timer will itself fire
+ * for it.  When no call media is up there is no slot to protect. */
+static bool next_media_slot_us(uint64_t *slot_us, bool *other)
+{
+    if (!g.volte || g_audio_stalled || !radiod_media_active() || !g.media_src) return false;
+    uint64_t base = g_media_next_us;
+    if (!base) return false;   /* media_handler sets the phase on its first run */
+    uint64_t due = base;
+    uint64_t now = media_now_us();
+    if (due <= now) due += 20000ull;   /* current phase already consumed */
+    /* The timer was armed for this slot by the last media_handler (or by the
+     * mode-entry re-arm); when it is enabled it will deliver the slot. */
+    bool media_timer_fires = false;
+    uint64_t armed_us = 0;
+    if (sd_event_source_get_time(g.media_src, &armed_us) >= 0 &&
+        sd_event_source_get_enabled(g.media_src, NULL) == SD_EVENT_ON &&
+        armed_us <= due)
+        media_timer_fires = true;
+    *slot_us = due;
+    *other = media_timer_fires;
+    return true;
+}
+
+/* True once the 20 ms slot is due (or nearly due): the heaviest single tick
+ * must hand back control so the media timer can run on time. */
+static bool media_slot_due(uint64_t slot_us)
+{
+    return media_now_us() + 3000ull >= slot_us;
+}
+
 /* Dedicated 20 ms media pacer. The main tick also runs IMS/Call logic but its
  * cadence is not guaranteed fast enough; the RTP ptime is exactly 20 ms, and a
  * stale/overloaded tick left the media pacer running at ~250 ms, so tx_tick
  * emitted 4-frame bursts and jb_play starved (heard as garbled / "robotic"
- * audio). This timer owns ONLY the call-socket RX + RTP pacer + SIP flush and
- * re-arms itself periodically so it never drifts with the status poller. */
+ * audio). This timer owns ONLY the call-socket RX + RTP pacer + SIP flush.
+ * It wakes on the SHARED grid phase, not "now + 20 ms": re-arming relative to
+ * the wake-up let every late wake-up (busy status tick, D-Bus verb) slip the
+ * grid, and a slipped slot means skipped RTP RX + a concealed frame in the
+ * jitter buffer -- the glitch heard every few seconds in a long talker. */
 static int media_handler(sd_event_source *src, uint64_t usec, void *userdata)
 {
-    (void)src; (void)usec; (void)userdata;
-    /* Drive cm_tick() on REAL monotonic time, and re-arm from the CURRENT
-     * clock, not the scheduled `usec`.  Re-arming from `usec` produced a
-     * catch-up burst after any late wake-up (each immediate re-fire advanced
-     * the playout clock 20 ms faster than wall time), which drained the
-     * jitter buffer to an underrun on every slot (the garbled/robotic audio). */
+    (void)src; (void)userdata;
+    /* Drive cm_tick() on REAL monotonic time (never the scheduled `usec`: a
+     * late wake-up must not advance the playout clock faster than wall time,
+     * which drained the jitter buffer on every slot -- the garbled audio). */
+    if (!usec) usec = media_now_us();
     uint64_t now = now_ms();
     g_media_step_ts = now;                    /* liveness heartbeat for watchdog */
     if (g.volte && !g_audio_stalled) {
         cm_tick(g.volte, now);
         cm_flush_sip(g.volte, volte_sip_send, NULL);
     }
-    sd_event_source_set_time(g.media_src, now_ms() * 1000ull + 20000ull);
+    /* Uplink truth on a 1 s cadence for every live call: encoder-input frame
+     * count / RMS / peak / silent frames and mic starvation stalls.  This is
+     * the authoritative "did real speech reach the AMR encoder" evidence,
+     * independent of the recording tap. */
+    if (g.volte_audio && radiod_media_active()) {
+        static uint64_t last_tx_diag;
+        if (now - last_tx_diag >= 1000) {
+            last_tx_diag = now;
+            audio_call_cm_tx_diag(g.volte_audio);
+            /* ACTION-06 media timeline: one monotonic-timestamped line per
+             * second covering every stage that can cause an audible
+             * interruption -- RTP receive/loss/dup/reorder, interarrival
+             * jitter, DTX/SID, jitter-buffer playable duration vs target,
+             * late packets, clock re-bases, PLC run and PCM gaps.  No audio
+             * content, numbers or identifiers are logged. */
+            struct cm_call_info ci;
+            if (cm_list(g.volte, &ci, 1) && ci.media_present) {
+                uint64_t pcm_gaps = g.volte_audio
+                    ? audio_call_cm_metrics(g.volte_audio) : 0;
+                diagf("media_timeline",
+                      "\"rx\":%llu,\"loss\":%llu,\"dup\":%llu,\"reo\":%llu,"
+                      "\"jit\":%d,\"speech\":%llu,\"sid\":%llu,\"nodata\":%llu,"
+                      "\"bad\":%llu,\"dtx\":%llu,\"jbdur_min\":%u,"
+                      "\"jbdur_max\":%u,\"jbtarget\":%u,\"late\":%llu,"
+                      "\"rebases\":%llu,\"plc\":%llu,\"plc_run\":%u,"
+                      "\"pcm_gaps\":%llu,\"xruns\":%llu",
+                      (unsigned long long)ci.rtp_rx,
+                      (unsigned long long)ci.rtp_rx_lost,
+                      (unsigned long long)ci.rtp_rx_dup,
+                      (unsigned long long)ci.rtp_rx_reordered,
+                      (int)ci.interarrival_jitter,
+                      (unsigned long long)ci.rx_speech_frames,
+                      (unsigned long long)ci.rx_sid_frames,
+                      (unsigned long long)ci.rx_nodata_frames,
+                      (unsigned long long)ci.rx_bad_payload,
+                      (unsigned long long)ci.rx_dtx_transitions,
+                      ci.jb_dur_min_ms, ci.jb_dur_max_ms, ci.jb_target_ms,
+                      (unsigned long long)ci.jb_late_packets,
+                      (unsigned long long)ci.jb_rebases,
+                      (unsigned long long)ci.rtp_plc,
+                      ci.plc_run_max,
+                      (unsigned long long)pcm_gaps,
+                      (unsigned long long)ci.audio_playback_xruns);
+            }
+        }
+    }
+    /* Stay on the shared 20 ms grid (see media_grid_next). */
+    g_media_next_us = media_grid_next(usec);
+    sd_event_source_set_time(g.media_src, g_media_next_us);
     sd_event_source_set_enabled(g.media_src, SD_EVENT_ON);
     return 0;
 }
@@ -4101,6 +4221,25 @@ static int tick_handler(sd_event_source *s, uint64_t usec, void *userdata)
         }
     }
     refresh_sim_state();
+
+    /* CP-wedge watchdog: the kernel may report ONLINE while the CP's FMT
+     * layer has stopped answering solicited queries (the post-restart
+     * 'SIM unknown / LTE unknown' failure the owner hit after a radiod
+     * restart left the CP mid-flight).  Surface it truthfully via a one-shot
+     * diag + StateChanged; recovery of a wedged ONLINE CP requires a clean
+     * device reboot (which re-runs cpbootd and re-initialises the CP).
+     * radiod deliberately never boots/resets the CP itself. */
+    if (g.cp_online && g.write_enabled && g.fmt.present &&
+        g.last_fmt_rx_ack_ms == 0 && now_ms() - g.process_start_ms >= 30000) {
+        if (!g.cp_stall_warned) {
+            g.cp_stall_warned = true;
+            diag("cp_fmt_stalled", "\"no_solicited_response_since_start\"");
+            emit_state_changed("CpFmt", "stalled");
+        }
+    } else if (g.cp_stall_warned && g.last_fmt_rx_ack_ms != 0) {
+        g.cp_stall_warned = false;
+        emit_state_changed("CpFmt", "responsive");
+    }
 
     /* Stage-06 data-session driver (opt-in, bounded). */
     data_session_tick(now_ms());
@@ -4203,7 +4342,8 @@ static int tick_handler(sd_event_source *s, uint64_t usec, void *userdata)
             g_audio_stalled = 0;
             g_media_step_ts = now_ms();
             g_media_stall_count = 0;
-            sd_event_source_set_time(g.media_src, now_ms() * 1000ull + 20000ull);
+            g_media_next_us = media_now_us() + 20000ull;
+            sd_event_source_set_time(g.media_src, g_media_next_us);
             sd_event_source_set_enabled(g.media_src, SD_EVENT_ON);
             diag("media_pacer_started", NULL);
         }
@@ -4297,8 +4437,43 @@ static int tick_handler(sd_event_source *s, uint64_t usec, void *userdata)
      * 1 s tick meant cm_tick() only ran once per second, while tx_tick/jb_play
      * generated the missed 20 ms slots in a burst of 4 and dropped the rest -
      * that burst-starved speech is heard as garbled / crackly call audio.
-     * 20 ms costs no measurable CPU and matches RTP ptime exactly. */
-    sd_event_source_set_time(g.tick_src, usec + 20000ull);
+     * 20 ms costs no measurable CPU and matches RTP ptime exactly.
+     *
+     * This tick also does the heavy CP/status work, so a single wake-up can
+     * run past a media slot.  When NO media timer is armed (or it is not the
+     * one that will deliver the next slot) the media step runs HERE, first;
+     * when it is armed the tick hands back early for it and re-arms on the
+     * slot instead of blocking it -- a blocked slot is exactly the periodic
+     * drop the owner hears as the glitch in a long talker. */
+    uint64_t slot_us = 0; bool media_timer_armed = false;
+    uint64_t now_us = media_now_us();     /* AFTER the heavy status work */
+    uint64_t next_us = usec + 20000ull;
+    if (next_us <= now_us + 1000ull) next_us = now_us + 1000ull;
+    if (next_media_slot_us(&slot_us, &media_timer_armed)) {
+        if (media_slot_due(slot_us)) {
+            if (!media_timer_armed) {
+                /* No armed media timer will deliver this slot: run the media
+                 * step inline (exactly what the timer would have done). */
+                g_media_next_us = media_grid_next(slot_us);
+                if (radiod_media_active()) {
+                    uint64_t mnow = media_now_us() / 1000ull;
+                    g_media_step_ts = mnow;
+                    if (g.volte && !g_audio_stalled) {
+                        cm_tick(g.volte, mnow);
+                        cm_flush_sip(g.volte, volte_sip_send, NULL);
+                    }
+                }
+            } else {
+                /* The media timer will deliver this slot concurrently; make
+                 * sure this tick comes straight back after it rather than
+                 * blocking it in more status work. */
+                next_us = now_us + 200ull;
+            }
+        } else if (slot_us < next_us) {
+            next_us = slot_us;   /* wake exactly for the media slot */
+        }
+    }
+    sd_event_source_set_time(g.tick_src, next_us);
     sd_event_source_set_enabled(g.tick_src, SD_EVENT_ON);
     return 0;
 }
@@ -4607,8 +4782,14 @@ static int method_get_capabilities(sd_bus_message *m, void *u, sd_bus_error *e)
                        (g.ims.phase == IMS_WAIT_BACKEND ? "backend-missing" :
                         g.ims.phase == IMS_FAILED ? "failed" :
                         (g.ims_pdn_up ? "attempting" : "unsupported"));
+    /* Native IMS voice (call control + full-duplex media) is authoritative
+     * only when the voice stack is armed AND the SIP transport is actually
+     * registered. GetVoiceStatus already reports this via its 'volte' key; keep
+     * GetCapabilities consistent instead of hard-coding 'false'. */
+    const char *voice = (g.volte_ready && ims_sip_tr_registered(&g.sip_tr)) ? "available" : "unavailable";
+    const char *volte = voice;
     const char *keys[] = {"lte_data","sms","voice","ims","volte"};
-    const char *vals[] = {lte, g.sms.store.db ? (ims_service_registered(&g.ims) ? "ready" : "cs-only") : "unavailable", "call-control-only", ims, ims_service_registered(&g.ims) ? "false" : "false"};
+    const char *vals[] = {lte, g.sms.store.db ? (ims_service_registered(&g.ims) ? "ready" : "cs-only") : "unavailable", voice, ims, volte};
     for (unsigned i = 0; i < 5; i++) {
         sd_bus_message_append(reply, "{ss}", keys[i], vals[i]);
     }
@@ -5077,6 +5258,26 @@ static void volte_call_log(void *user, const struct cm_call_info *info, bool mis
      * (nuxel-phone-data); radiod never writes application state. */
 }
 
+/* Extract the SIP user-part from an identity that may carry a "sip:" scheme
+ * and/or a "@domain" suffix (the IMPI is "sip:user@domain" or "user@domain").
+ * The IMS dialogs build Contact/Via as "sip:<user>@<ip>:<port>", so passing
+ * the full private identity there produced "sip:user@domain@ip:port" (malformed
+ * Contact).  Returns the bounded user-part in `out` (empty string when the
+ * identity has no user-part).  Never mutates the source identity. */
+static void identity_user_part(const char *identity, char *out, size_t cap)
+{
+    if (!out || cap == 0) return;
+    out[0] = 0;
+    if (!identity) return;
+    const char *p = identity;
+    if (strncmp(p, "sip:", 4) == 0) p += 4;
+    const char *at = strchr(p, '@');
+    size_t n = at ? (size_t)(at - p) : strlen(p);
+    if (n == 0 || n >= cap) return;
+    memcpy(out, p, n);
+    out[n] = 0;
+}
+
 static bool volte_boot(void)
 {
     if (g.volte) return g.volte_ready;
@@ -5115,8 +5316,16 @@ static bool volte_boot(void)
     ops.log.record = volte_call_log;
     struct cm_cfg cfg;
     memset(&cfg, 0, sizeof cfg);
+    char contact_user_buf[96];   /* IMS_DLG_TAG_MAX */
+    contact_user_buf[0] = 0;
     cfg.dialog.impu = g.sip_tr.cfg.impu;
-    cfg.dialog.contact_user = g.sip_tr.cfg.impi;
+    /* Contact user-part is the user portion of the IMPI only (never the full
+     * "user@domain" private identity): the dialog builds Contact/Via as
+     * "sip:<user>@<ip>:<port>".  Extract it boundedly; keep the full IMPI for
+     * authentication untouched. */
+    identity_user_part(g.sip_tr.cfg.impi,
+                       contact_user_buf, sizeof contact_user_buf);
+    cfg.dialog.contact_user = contact_user_buf;
     cfg.dialog.local_ip = g.sip_tr.cfg.local_ip;
     cfg.dialog.local_port = g.sip_tr.cfg.port;
     cfg.dialog.home_domain = g.sip_tr.cfg.impu ? strchr(g.sip_tr.cfg.impu, '@') : NULL;
@@ -5233,6 +5442,38 @@ static int method_dial(sd_bus_message *m,void *u,sd_bus_error *e)
     return sd_bus_reply_method_return(m,"b",1);
 }
 
+
+static int method_dial_with_id(sd_bus_message *m,void *u,sd_bus_error *e)
+{
+    (void)u;int r=require_control(m,e);if(r<0)return r;
+    const char *number;
+    if(sd_bus_message_read(m,"s",&number)<0)return sd_bus_error_set(e,SD_BUS_ERROR_INVALID_ARGS,"Phone number required");
+    if (volte_emergency_number(number))
+        return sd_bus_error_set(e,SD_BUS_ERROR_NOT_SUPPORTED,"Emergency-call procedure is not implemented");
+    struct fmt_tx_frame check;
+    if(!fmt_call_dial(&check,number))return sd_bus_error_set(e,SD_BUS_ERROR_INVALID_ARGS,"Invalid phone number");
+    if(!g.write_enabled || !g.cp_online || !g.sim_ready_seen)
+        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Call transport unavailable");
+    if (!ims_sip_tr_registered(&g.sip_tr))
+        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"IMS registration is not authoritative; no call was placed");
+    if (!volte_boot()) {
+        diag("dial_reject", "\"stage\":\"audio\"");
+        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Native full-duplex call audio is unavailable; no call was placed");
+    }
+    unsigned id = 0;
+    if (!cm_dial_with_id(g.volte, number, now_ms(), &id)) {
+        const char *dom = g.sip_tr.cfg.impu ? strchr(g.sip_tr.cfg.impu, '@') : NULL;
+        diagf("dial_reject", "\"stage\":\"cm_dial\",\"local_ip\":\"%s\",\"localfam\":\"%s\",\"home_domain\":%s,\"pcscf\":%s,\"service_route\":%s",
+              g.sip_tr.cfg.local_ip[0] ? "set" : "empty",
+              strchr(g.sip_tr.cfg.local_ip, ':') ? "v6" : "v4",
+              dom ? "true" : "false",
+              g.sip_tr.cfg.pcscf && g.sip_tr.cfg.pcscf[0] ? "true" : "false",
+              g.sip_tr._service_route[0] ? "true" : "false");
+        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Native VoLTE call setup failed; no call was placed");
+    }
+    return sd_bus_reply_method_return(m,"u",id);
+}
+
 static int method_answer_call(sd_bus_message *m,void *u,sd_bus_error *e)
 {
     (void)u;int r=require_control(m,e);if(r<0)return r;
@@ -5263,6 +5504,29 @@ static int method_hangup_call(sd_bus_message *m,void *u,sd_bus_error *e)
     }
     if (!done)
         return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"No active IMS call to release");
+    return sd_bus_reply_method_return(m,"b",1);
+}
+
+
+static int method_answer_call_by_id(sd_bus_message *m,void *u,sd_bus_error *e)
+{
+    (void)u;int r=require_control(m,e);if(r<0)return r;
+    uint32_t id = 0;
+    if (sd_bus_message_read(m, "u", &id) < 0)
+        return sd_bus_error_set(e,SD_BUS_ERROR_INVALID_ARGS,"Call id required");
+    if (!g.volte || !cm_answer(g.volte, id))
+        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Call is not an answerable incoming offer");
+    return sd_bus_reply_method_return(m,"b",1);
+}
+
+static int method_hangup_call_by_id(sd_bus_message *m,void *u,sd_bus_error *e)
+{
+    (void)u;int r=require_control(m,e);if(r<0)return r;
+    uint32_t id = 0;
+    if (sd_bus_message_read(m, "u", &id) < 0)
+        return sd_bus_error_set(e,SD_BUS_ERROR_INVALID_ARGS,"Call id required");
+    if (!g.volte || !cm_hangup(g.volte, id))
+        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"No such active IMS call to release");
     return sd_bus_reply_method_return(m,"b",1);
 }
 
@@ -5320,6 +5584,18 @@ static int method_acceptance_begin(sd_bus_message *m, void *u, sd_bus_error *e)
         return sd_bus_error_set(e, SD_BUS_ERROR_INVALID_ARGS, "round must be 1..3");
     if (!route || (strcmp(route, "earpiece") && strcmp(route, "speaker")))
         return sd_bus_error_set(e, SD_BUS_ERROR_INVALID_ARGS, "route must be earpiece|speaker");
+    if (!candidate || !candidate[0] || strlen(candidate) >= sizeof g.acceptance.candidate ||
+        strspn(candidate, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") != strlen(candidate))
+        return sd_bus_error_set(e, SD_BUS_ERROR_INVALID_ARGS, "Invalid acceptance candidate");
+    enum rtp_audio_route requested;
+    if (!cm_route_parse(route, &requested) || !g.volte_audio ||
+        audio_call_current_route(g.volte_audio) != requested)
+        return sd_bus_error_set(e, SD_BUS_ERROR_FAILED, "Requested audio route is not confirmed");
+    struct cm_call_info info[CM_MAX_CALLS];
+    unsigned n = g.volte ? cm_list(g.volte, info, CM_MAX_CALLS) : 0;
+    if (n != 1 || info[0].id != call_id || info[0].state != CM_ACTIVE ||
+        info[0].route != requested)
+        return sd_bus_error_set(e, SD_BUS_ERROR_FAILED, "Acceptance requires exactly one matching active call");
     g.acceptance.enabled = true;
     g.acceptance.session_id = now_ms();
     g.acceptance.round = round;
@@ -5370,9 +5646,12 @@ static int method_send_dtmf(sd_bus_message *m,void *u,sd_bus_error *e)
         uint32_t cur_call = g.acceptance.call_id;
         struct cm_call_info info[CM_MAX_CALLS];
         unsigned n = g.volte ? cm_list(g.volte, info, CM_MAX_CALLS) : 0;
-        bool active_ok = false;
-        for (unsigned i = 0; i < n; i++)
-            if (info[i].id == cur_call && info[i].state == CM_ACTIVE) { active_ok = true; break; }
+        enum rtp_audio_route requested;
+        bool active_ok = n == 1 && info[0].id == cur_call &&
+            info[0].state == CM_ACTIVE &&
+            cm_route_parse(g.acceptance.route, &requested) &&
+            info[0].route == requested && g.volte_audio &&
+            audio_call_current_route(g.volte_audio) == requested;
 
         if (!active_ok) {
             diagf("owner_audio_acceptance_rejected",
@@ -5454,7 +5733,7 @@ static int method_set_audio_route(sd_bus_message *m,void *u,sd_bus_error *e)
          * never lost; only a genuinely absent call is a failure. */
         switch (info[i].state) {
         case CM_DIALING: case CM_PROCEEDING: case CM_RINGING:
-        case CM_CONNECTING: case CM_ACTIVE: case CM_HELD:
+        case CM_INCOMING: case CM_CONNECTING: case CM_ACTIVE: case CM_HELD:
             break;
         default:
             continue;
@@ -5541,7 +5820,9 @@ static int method_get_voice_status(sd_bus_message *m,void *u,sd_bus_error *e)
     enum rtp_audio_route route = RTP_ROUTE_EARPIECE;
     for (unsigned i = 0; i < n; i++) {
         if (info[i].state == CM_ACTIVE || info[i].state == CM_HELD ||
-            info[i].state == CM_INCOMING || info[i].state == CM_RINGING) {
+            info[i].state == CM_INCOMING || info[i].state == CM_RINGING ||
+            info[i].state == CM_DIALING || info[i].state == CM_PROCEEDING ||
+            info[i].state == CM_CONNECTING) {
             active = cm_state_name(info[i].state);
             route = info[i].route;
             break;
@@ -5550,7 +5831,9 @@ static int method_get_voice_status(sd_bus_message *m,void *u,sd_bus_error *e)
     const char *keys[]={"registration","call_list","pending","audio_route","ims","volte","calls"};
     const char *vals[]={reg,
         n ? "received" : "empty",
-        (n && (active[0] == 'd' || !strcmp(active,"ringing") || !strcmp(active,"connecting"))) ? "true" : "false",
+        (n && (!strcmp(active,"dialing") || !strcmp(active,"proceeding") ||
+               !strcmp(active,"incoming") || !strcmp(active,"ringing") ||
+               !strcmp(active,"connecting"))) ? "true" : "false",
         cm_route_name(route),
         "implemented",
         (g.volte_ready && ims_sip_tr_registered(&g.sip_tr)) ? "available" : "unavailable",
@@ -5706,8 +5989,11 @@ static const sd_bus_vtable radiod_vtable[] = {
     SD_BUS_METHOD("GetSms", "u", "a{ss}", method_get_sms, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("GetSmsStatus", "", "a{ss}", method_get_sms_status, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("Dial", "s", "b", method_dial, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("DialWithId", "s", "u", method_dial_with_id, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("AnswerCall", "", "b", method_answer_call, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("HangupCall", "", "b", method_hangup_call, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("AnswerCallById", "u", "b", method_answer_call_by_id, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("HangupCallById", "u", "b", method_hangup_call_by_id, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("RejectCall", "u", "b", method_reject_call, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("HoldCall", "", "b", method_hold_call, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("ResumeCall", "", "b", method_resume_call, SD_BUS_VTABLE_UNPRIVILEGED),
@@ -5833,6 +6119,7 @@ static int setup_event(void)
 int main(int argc, char **argv)
 {
     memset(&g, 0, sizeof g);
+    g.process_start_ms = now_ms();
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--write-enable") == 0) {
             g.write_enabled = true;
@@ -5932,8 +6219,9 @@ int main(int argc, char **argv)
 
     /* Independent 20 ms media timer: owns ONLY cm_tick (RTP RX + pacer) so the
      * call audio cadence never follows the heavier status tick. */
+    g_media_next_us = media_now_us() + 20000ull;
     sd_event_add_time(g.loop, &g.media_src, CLOCK_MONOTONIC,
-                      now_ms() * 1000ull + 20000ull, 0, media_handler, NULL);
+                      g_media_next_us, 0, media_handler, NULL);
     sd_event_source_set_enabled(g.media_src, SD_EVENT_ON);
 
     if (setup_dbus() < 0) {

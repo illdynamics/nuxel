@@ -145,6 +145,24 @@ static void copy_into(char *dst, size_t cap, const char *src)
     dst[l] = 0;
 }
 
+/* Defense-in-depth for the Contact user-part.  The radiod caller already
+ * strips the scheme/domain, but a wrong caller must never be able to produce
+ * "sip:user@domain@ip:port".  Accept "sip:user@domain" or "user@domain" and
+ * store only the user portion, bounded. */
+static void copy_contact_user(char *dst, size_t cap, const char *src)
+{
+    if (!dst || cap == 0) return;
+    dst[0] = 0;
+    if (!src) return;
+    const char *p = src;
+    if (strncmp(p, "sip:", 4) == 0) p += 4;
+    const char *at = strchr(p, '@');
+    size_t l = at ? (size_t)(at - p) : strlen(p);
+    if (l >= cap) l = cap - 1;
+    memcpy(dst, p, l);
+    dst[l] = 0;
+}
+
 static void random_hex(char *out, unsigned nbytes)
 {
     static const char hx[] = "0123456789abcdef";
@@ -554,7 +572,7 @@ void ims_dialog_init(struct ims_dialog_engine *E0, const struct ims_dialog_cfg *
     if (media) E->media = *media;
     if (cfg) {
         copy_into(E->cfg.impu, sizeof E->cfg.impu, cfg->impu);
-        copy_into(E->cfg.contact_user, sizeof E->cfg.contact_user, cfg->contact_user);
+        copy_contact_user(E->cfg.contact_user, sizeof E->cfg.contact_user, cfg->contact_user);
         copy_into(E->cfg.local_ip, sizeof E->cfg.local_ip, cfg->local_ip);
         E->cfg.local_port = cfg->local_port;
         copy_into(E->cfg.home_domain, sizeof E->cfg.home_domain, cfg->home_domain);

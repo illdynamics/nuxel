@@ -16,7 +16,7 @@ import tempfile
 import time
 
 CONTROL = """Package: nuxel-bookplayer
-Version: 1.0.1
+Version: {version}
 Section: sound
 Priority: optional
 Architecture: all
@@ -70,7 +70,16 @@ def _ar_entry(name, data):
     return out
 
 
+def _derived_version(tarball):
+    base = os.path.basename(tarball)
+    m = __import__("re").match(r"nuxel-bookplayer-([0-9.]+)\.tar\.gz$", base)
+    if not m:
+        raise SystemExit("unable to derive version from tarball name: %s" % tarball)
+    return m.group(1)
+
+
 def build(tarball, output, stage=None):
+    version = _derived_version(tarball)
     work = tempfile.mkdtemp(prefix="nuxel-deb-")
     try:
         src = os.path.join(work, "src")
@@ -99,7 +108,7 @@ def build(tarball, output, stage=None):
                 with open(full, "rb") as fh:
                     files.append((rel, fh.read(), mode))
         control = _tar_bytes([
-            ("./control", CONTROL.encode(), 0o644),
+            ("./control", CONTROL.format(version=version).encode(), 0o644),
             ("./postinst", POSTINST.encode(), 0o755),
             ("./postrm", POSTRM.encode(), 0o755),
             ("./md5sums", _md5sums(files).encode(), 0o644),

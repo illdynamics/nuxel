@@ -1,5 +1,5 @@
 project('nuxel-pwa-launcher', 'c',
-    version: '0.9.48-beta',
+    version: '0.9.60-beta',
     license: 'MIT',
     default_options: [
         'c_std=c17',

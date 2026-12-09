@@ -1049,9 +1049,39 @@ def set_mobile_data(enabled: bool) -> Dict[str, Any]:
     return st
 
 
+def address_status() -> Dict[str, Any]:
+    """Read live interface addresses without changing routes or logging secrets."""
+    result = _run(["/usr/sbin/ip", "-j", "address", "show"], timeout=3)
+    if result.returncode != 0:
+        return {"success": False, "error_code": "ADDRESS_QUERY_FAILED"}
+    try:
+        raw = json.loads(result.stdout)
+        interfaces = []
+        for iface in raw:
+            if iface.get("ifname") == "lo":
+                continue
+            addresses = []
+            for item in iface.get("addr_info", []):
+                if item.get("family") not in ("inet", "inet6"):
+                    continue
+                addr = ipaddress.ip_address(item["local"])
+                prefix = int(item["prefixlen"])
+                if not 0 <= prefix <= addr.max_prefixlen:
+                    continue
+                addresses.append({"address": str(addr), "prefix": prefix})
+            interfaces.append({"name": iface["ifname"],
+                               "state": iface.get("operstate", "UNKNOWN"),
+                               "addresses": addresses})
+        return {"success": True, "interfaces": interfaces}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return {"success": False, "error_code": "ADDRESS_QUERY_INVALID"}
+
+
 def handle(verb: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     params = params if isinstance(params, dict) else {}
     verb = str(verb or "")
+    if verb == "address-status":
+        return address_status()
     if verb in ("dns-status", "dns"):
         return dns_status()
     if verb == "dns-set":

@@ -119,6 +119,11 @@ jobs:
           test -s assets/nuxel-pow.mp3
           cmp assets/nuxel-pow.mp3 assets/nuxel-sounds/nuxel-pow.mp3
           sha256sum assets/nuxel-pow.mp3
+          # Incoming-call default ringtone (must be present and a valid RIFF WAVE).
+          git ls-files --error-unmatch assets/nuxel-wonky-ringtone.wav
+          test -s assets/nuxel-wonky-ringtone.wav
+          sha256sum assets/nuxel-wonky-ringtone.wav
+          test "$(head -c 4 assets/nuxel-wonky-ringtone.wav)" = "RIFF"
           # The rootfs builder installs this document into the phone image.
           # v0.7.9's build died on it after the expensive rootfs stage because
           # it existed only in the developer tree; fail cheaply here instead.

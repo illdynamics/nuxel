@@ -27,16 +27,28 @@
   function rpc(ns, verb, params) {
     var b = bridge();
     if (!b) return Promise.resolve({ success: false, error: 'bridge unavailable', offline: true });
-    try { return Promise.resolve(b.call(ns, verb, params || {})); }
-    catch (e) { return Promise.resolve({ success: false, error: String(e && e.message || e), offline: true }); }
+    try {
+      return Promise.resolve(b.call(ns, verb, params || {})).then(function (r) {
+        return r && r.result && r.result.success !== undefined ? r.result : r;
+      }).catch(function () { return { success: false, error: 'provider request failed' }; });
+    }
+    catch (e) { return Promise.resolve({ success: false, error: 'provider request failed', offline: true }); }
   }
 
   function $ (id) { return document.getElementById(id); }
   function setText(id, v) { var el = $(id); if (el) el.textContent = v; }
+  var operationPending = false;
   function busy(on) {
+    operationPending = !!on;
     document.querySelectorAll('#tab-usbnet button').forEach(function (b) {
-      if (b.id !== 'usbnet-refresh') b.disabled = !!on;
+      if (on) b.disabled = true;
+      else b.disabled = false;
     });
+    if (!on) {
+      if (lastUsb) renderUsb(lastUsb);
+      if (lastTether) renderTether(lastTether);
+      if (lastHotspot) renderHotspot(lastHotspot);
+    } else setText('sharing-result', '');
   }
 
   var lastUsb = null, lastTether = null, lastHotspot = null;
@@ -117,10 +129,32 @@
       ['hotspot-start', 'hotspot-stop'].forEach(function (id) { var b = $(id); if (b) b.disabled = true; });
       return;
     }
-    setText('hotspot-state', 'Wi-Fi hotspot: ' + String(r.state || 'off').toUpperCase() +
-      (r.ssid ? '  SSID: ' + r.ssid : ''));
+    var lines = ['Wi-Fi hotspot: ' + String(r.state || 'unknown').toUpperCase()];
+    if (r.ssid) lines.push('SSID: ' + r.ssid);
+    if (r.enabled) {
+      if (r.interface) lines.push('Interface: ' + r.interface);
+      if (r.address) lines.push('Gateway address: ' + r.address);
+      if (r.subnet) lines.push('Subnet: ' + r.subnet);
+      if (r.uplink) lines.push('Upstream: ' + r.uplink);
+      if (typeof r.clients === 'number') lines.push('Clients: ' + r.clients);
+      lines.push('NAT applied: ' + (r.nat_applied === true ? 'yes' : 'not confirmed'));
+    }
+    setText('hotspot-state', lines.join('\n'));
     var start = $('hotspot-start'); if (start) start.disabled = !!r.enabled;
     var stop = $('hotspot-stop'); if (stop) stop.disabled = !r.enabled;
+  }
+
+  function renderAddresses(r) {
+    if (!r || r.success !== true || !Array.isArray(r.interfaces)) {
+      setText('network-address-state', 'Interface information unavailable');
+      return;
+    }
+    setText('network-address-state', r.interfaces.map(function (i) {
+      return i.name + ' (' + i.state + '): ' +
+        (i.addresses.length ? i.addresses.map(function (a) {
+          return a.address + '/' + a.prefix;
+        }).join(', ') : 'no assigned address');
+    }).join('\n') || 'No interfaces reported');
   }
 
   function refresh() {
@@ -130,22 +164,35 @@
     return Promise.all([
       rpc('usb-net', 'status').then(renderUsb),
       rpc('usb-tether', 'status').then(renderTether),
-      rpc('network', 'hotspot-status').then(renderHotspot)
+      rpc('network', 'hotspot-status').then(renderHotspot),
+      rpc('network', 'address-status').then(renderAddresses)
     ]);
   }
 
+  function notifyNetworkChanged() {
+    try {
+      document.dispatchEvent(new CustomEvent('nuxel:network-changed'));
+      if (window.parent !== window && window.parent.document) {
+        window.parent.document.dispatchEvent(new window.parent.CustomEvent('nuxel:network-changed'));
+      }
+    } catch (e) { /* cross-origin app: periodic refresh remains available */ }
+  }
+
   function apply(mode) {
+    if (operationPending) return;
     busy(true);
     setText('usbnet-state', 'Applying ' + mode + '…');
     rpc('usb-net', 'set-mode', { mode: mode, function: 'ecm' }).then(function (r) {
       if (!r || r.success === false) {
-        setText('usbnet-state', mode + ' FAILED: ' + ((r && (r.error || r.last_error || r.detail)) || 'helper did not confirm'));
+        setText('sharing-result', mode + ' FAILED: ' + ((r && (r.error || r.last_error || r.detail)) || 'helper did not confirm'));
       }
+      notifyNetworkChanged();
       return refresh();
     }).finally(function () { busy(false); });
   }
 
   function tether(action) {
+    if (operationPending) return;
     busy(true);
     var up = $('usbtether-upstream');
     var upsel = (up && up.value) || null;
@@ -160,22 +207,29 @@
     }
     call.then(function (r) {
       if (!r || r.success === false) {
-        setText('usbtether-state', action + ' FAILED: ' + ((r && (r.error || r.detail)) || 'unknown'));
+        setText('sharing-result', action + ' FAILED: ' + ((r && (r.error || r.detail)) || 'unknown'));
       }
+      notifyNetworkChanged();
       return refresh();
     }).finally(function () { busy(false); });
   }
 
   function hotspot(action) {
+    if (operationPending) return;
     busy(true);
     var ssid = $('hotspot-ssid'), pass = $('hotspot-password');
     var params = action === 'start' ? { ssid: (ssid && ssid.value) || '', password: (pass && pass.value) || '' } : {};
     setText('hotspot-state', 'Applying ' + action + '…');
     rpc('network', action === 'start' ? 'hotspot-start' : 'hotspot-stop', params).then(function (r) {
       if (!r || r.success === false) {
-        setText('hotspot-state', action + ' FAILED: ' + ((r && (r.error || r.detail)) || 'unknown'));
+        setText('sharing-result', action + ' FAILED: ' + ((r && (r.error || r.detail)) || 'unknown'));
+      }
+      if (r && r.success && r.generated_password) {
+        // Display only in the local UI; never log this credential.
+        setText('sharing-result', 'Generated hotspot password: ' + r.generated_password);
       }
       if (pass) pass.value = '';
+      notifyNetworkChanged();
       return refresh();
     }).finally(function () { busy(false); });
   }
@@ -191,9 +245,15 @@
     var tv = $('usbtether-verify'); if (tv) tv.addEventListener('click', function () { tether('verify'); });
     var hs = $('hotspot-start'); if (hs) hs.addEventListener('click', function () { hotspot('start'); });
     var hx = $('hotspot-stop'); if (hx) hx.addEventListener('click', function () { hotspot('stop'); });
-    refresh();
+    var tries = 0;
+    function initialRefresh() {
+      if (bridge() || ++tries >= 40) refresh();
+      else setTimeout(initialRefresh, 100);
+    }
+    initialRefresh();
   }
 
+  window.NuxelUsbNetworkSettings = { refresh: refresh };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
   else wire();
 })();

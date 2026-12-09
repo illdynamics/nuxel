@@ -72,6 +72,15 @@ struct audio_call_stats {
     /* Audio-smoothness diagnostics (no audio path change). */
     uint64_t pcm_discontinuities;   /* hidden gaps in the handed-off PCM */
     uint64_t pcm_first_frame_drops; /* frame's start != last handed-off sample */
+    /* Uplink (encoder-input) diagnostics: proves real speech reached the AMR
+     * encoder, independently of the recording tap. */
+    uint64_t tx_frames;             /* pull_mic calls that produced a frame */
+    uint64_t tx_rms_sum;            /* sum of per-frame RMS (encoder input) */
+    unsigned tx_peak;               /* max |sample| over the call */
+    uint64_t tx_silent_frames;      /* frames whose encoder input was all zero */
+    uint64_t capture_stalls;        /* bounded waits that expired (no frame) */
+    uint64_t capture_overruns;      /* staging full (pull path stalled) */
+    uint64_t capture_stall_logged;  /* last stall log (monotonic ms) */
     unsigned queued_playback_frames;
     unsigned err;
 };
@@ -89,6 +98,8 @@ void audio_call_cm_route_query(void *user, const char **route);
 /* Call recording (both directions -> stereo s16 48 kHz WAV on /run/nuxel). */
 void audio_call_cm_start_record(void *user);
 void audio_call_cm_stop_record(void *user);
+/* One-line JSON uplink diagnostic for radiod logging (no audio content). */
+void audio_call_cm_tx_diag(void *user);
 /* Returns the path of the last completed recording ("" if none). */
 const char *audio_call_cm_record_path(void *user);
 bool audio_call_cm_recording(void *user);
