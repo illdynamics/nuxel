@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Stage the manifest-qualified patched WebKitGTK 6.0 (GTK4) generation for Flatpak.
-# The GNOME Platform 50 runtime ships an UNPATCHED libwebkitgtk-6.0.so.4.19.4 that
+# The GNOME Platform 50 runtime ships an UNPATCHED libwebkitgtk-6.0.so.4.19.6 that
 # does not implement the Nuxel kbase surfaceless-EGL DMA-BUF path, so Stremio's
 # WebKitGTK interface aborts EGL init with EGL_BAD_PARAMETER.  This stages the
-# patched 2.54.1 USE_GTK4=ON build as a scoped read-only vendor set under
+# patched WebKitGTK 2.54.3 USE_GTK4=ON build as a scoped read-only vendor set under
 # /var/lib/nuxel (never overwrites the runtime in place) and exposes it via
 # LD_LIBRARY_PATH + WEBKIT_EXEC_PATH + --filesystem in the Flatpak override.
 #
@@ -21,7 +21,7 @@ MANIFEST="${NUXEL_GPU_MANIFEST:-/usr/share/nuxel/gpu-manifest.json}"
 
 # The staged libraries must be present and non-trivially sized ELF files.
 declare -a ASSETS=(
-    "usr/lib64/libwebkitgtk-6.0.so.4.19.4"
+    "usr/lib64/libwebkitgtk-6.0.so.4.19.6"
     "usr/lib64/libjavascriptcoregtk-6.0.so.1"
     "usr/lib64/webkitgtk-6.0/injected-bundle/libwebkitgtkinjectedbundle.so"
     "usr/libexec/webkitgtk-6.0/WebKitWebProcess"
@@ -50,21 +50,21 @@ for a in "${ASSETS[@]}"; do
 done
 
 # Verify the patched build carries the kbase-dmabuf marker before publishing.
-grep -qa "WEBKIT_DMABUF_RENDERER_DISABLE_GBM" "$STAGE_SRC/usr/lib64/libwebkitgtk-6.0.so.4.19.4" || {
+grep -qa "WEBKIT_DMABUF_RENDERER_DISABLE_GBM" "$STAGE_SRC/usr/lib64/libwebkitgtk-6.0.so.4.19.6" || {
     echo "staged libwebkitgtk-6.0 lacks kbase-dmabuf patch marker" >&2; exit 1; }
 
 mkdir -p "$DEST/lib" "$DEST/libexec/webkitgtk-6.0" "$DEST/injected-bundle"
 exec 9>"$DEST/.stage.lock"
 flock -n 9 || { echo "webkitgtk6 staging already active" >&2; exit 1; }
 
-install -m 0644 "$STAGE_SRC/usr/lib64/libwebkitgtk-6.0.so.4.19.4" "$DEST/lib/"
+install -m 0644 "$STAGE_SRC/usr/lib64/libwebkitgtk-6.0.so.4.19.6" "$DEST/lib/"
 install -m 0644 "$JSC_REAL" "$DEST/lib/$(basename "$JSC_REAL")"
 install -m 0644 "$STAGE_SRC/usr/lib64/webkitgtk-6.0/injected-bundle/libwebkitgtkinjectedbundle.so" "$DEST/injected-bundle/"
 for p in WebKitWebProcess WebKitNetworkProcess WebKitGPUProcess; do
     install -m 0755 "$STAGE_SRC/usr/libexec/webkitgtk-6.0/$p" "$DEST/libexec/webkitgtk-6.0/$p"
 done
 # SONAME symlinks inside the vendor tree (relative, no absolute escapes).
-ln -sfn "libwebkitgtk-6.0.so.4.19.4" "$DEST/lib/libwebkitgtk-6.0.so.4"
+ln -sfn "libwebkitgtk-6.0.so.4.19.6" "$DEST/lib/libwebkitgtk-6.0.so.4"
 ln -sfn "$(basename "$JSC_REAL")" "$DEST/lib/libjavascriptcoregtk-6.0.so.1"
 ln -sfn "libjavascriptcoregtk-6.0.so.1" "$DEST/lib/libjavascriptcoregtk-6.0.so"
 ln -sfn "libwebkitgtk-6.0.so.4" "$DEST/lib/libwebkitgtk-6.0.so"
@@ -72,7 +72,7 @@ ln -sfn "libwebkitgtk-6.0.so.4" "$DEST/lib/libwebkitgtk-6.0.so"
 # Record provenance: exact staged bytes.
 (
     cd "$DEST"
-    sha256sum lib/libwebkitgtk-6.0.so.4.19.4 lib/$(basename "$JSC_REAL") \
+    sha256sum lib/libwebkitgtk-6.0.so.4.19.6 lib/$(basename "$JSC_REAL") \
         injected-bundle/libwebkitgtkinjectedbundle.so \
         libexec/webkitgtk-6.0/WebKitWebProcess \
         libexec/webkitgtk-6.0/WebKitNetworkProcess \
@@ -80,6 +80,6 @@ ln -sfn "libwebkitgtk-6.0.so.4" "$DEST/lib/libwebkitgtk-6.0.so"
 ) > "$DEST/SHA256SUMS"
 
 echo "staged patched WebKitGTK 6.0 kbase-dmabuf generation in $DEST"
-echo "   lib: $DEST/lib/libwebkitgtk-6.0.so.4.19.4"
+echo "   lib: $DEST/lib/libwebkitgtk-6.0.so.4.19.6"
 echo "   jsc: $DEST/lib/$(basename "$JSC_REAL")"
 echo "   exec: $DEST/libexec/webkitgtk-6.0"

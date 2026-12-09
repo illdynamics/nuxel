@@ -125,24 +125,35 @@ RENDERER_POLICIES = {
     # live: Mali-G76 MC12 Panfrost frame rendered in the Stremio sandbox), so it
     # is promoted off the llvmpipe fallback.  The GTK4 shell uses gl; libmpv
     # inherits the same EGL stack for its video surface.
+    # PERF18W root cause (live-verified 2026-12-09): the GNOME Platform 50
+    # runtime update of 2026-11-25 to WebKitGTK 2.54.3 (libwebkitgtk-6.0.so.4.19.6)
+    # BROKE Stremio 1.2.2's shell <-WebView JS bridge: the shell logs
+    # "Failed to send message: TypeError: undefined is not a function" because
+    # window.webkit.messageHandlers.ipc never initialises, the WebProcess
+    # commits one frame then stalls, and the WebView stays blank.  The SAME
+    # bare `flatpak run com.stremio.Stremio` fails identically, so this is the
+    # runtime, not the launcher.  Pinning the runtime back to the previous
+    # commit (2.54.1 => libwebkitgtk-6.0.so.4.19.4, ICU 77) restores the
+    # owner's working baseline: Mali-G76 kbase panfrost renders the WebView
+    # (verified: 926 DMA-BUF commits, 651 completed draws, 0 import failures,
+    # /dev/mali0 + udmabuf in the UI process).  The kbase EGL stack and
+    # WEBKIT_DISABLE_COMPOSITING_MODE come from the persistent Flatpak
+    # override (/app/share/stremio-gpu), so the launcher must NOT fight it by
+    # injecting a different WebKit or EGL generation.
     "com.stremio.Stremio": {
-        "mode": "hardware-kbase",
-        "reason": "Gtk4/WebKitGTK shell; host kbase panfrost verified in-sandbox (Mali-G76 MC12)",
-        # VGEM is not the Mali device. Use the same native surfaceless EGL
-        # path as Home; opening VGEM inside WebKit's sandbox aborts EGL init.
+        "mode": "auto",
+        "reason": "GTK4/WebKitGTK shell on pinned Platform 50 runtime 2.54.1; kbase EGL via persistent override",
+        # Do not override the runtime WebKit generation, LD_LIBRARY_PATH,
+        # EGL vendor or compositing mode: the working path is the runtime's
+        # own 2.54.1 WebKit plus the app's persistent GPU override.  Injecting
+        # the patched 2.54.3 vendor set re-introduced the IPC failure above.
+        # The single safe flag kept is the kbase DMA-BUF renderer switch (it is
+        # honoured only by the kbase-patched WebKit and is a no-op otherwise);
+        # everything else is left to the runtime + app override.
         "env": [
             "WEBKIT_DMABUF_RENDERER_DISABLE_GBM=1",
-            "WEBKIT_WEBGL_DISABLE_GBM=1",
-            # PERF18W: prepend the patched WebKitGTK 6.0 vendor libs ahead of the
-            # runtime's unpatched copy, and point WebKit's process launcher at
-            # the matched helper processes (same patched generation).  The
-            # injected bundle must also come from the same build.
-            "LD_LIBRARY_PATH=" + WEBKITGTK6_LIB + ":" + GPU_EGL_LIB,
-            "WEBKIT_EXEC_PATH=" + WEBKITGTK6_EXEC,
-            "WEBKIT_INJECTED_BUNDLE_PATH=" + WEBKITGTK6_BUNDLE,
         ],
-        # Mount the patched WebKitGTK 6.0 vendor set read-only, plus the GPU EGL.
-        "filesystem": [WEBKITGTK6_DIR + ":ro"],
+        "filesystem": [],
     },
     # Signal Desktop is Qt (QtWebEngine-era Electron fork), not Chromium-branded
     # Electron: it takes no Chromium argv switches.

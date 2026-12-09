@@ -52,3 +52,52 @@ gate (0 failures) all pass after the instrumentation change.
 
 **Cold boots (2) and 100 lock/wake/unlock + 1h endurance + Stremio 1080p playback remain
 owner-gated physical acceptance; recorded as blocked, not passed.**
+
+---
+
+## PERF18W FINAL ENDGAME — 2026-12-09 (runtime regression found & pinned)
+
+**The working-portrait vs broken-landscape discrepancy is a GNOME Platform 50
+runtime WebKitGTK update regression, not a launcher bug.**
+
+- The image auto-pulled runtime commit `16167c9c…` (GNOME 50.6-22, 2026-11-25)
+  which ships **WebKitGTK 2.54.3** (`libwebkitgtk-6.0.so.4.19.6`). On this build
+  Stremio 1.2.2's shell<-WebView JS bridge fails
+  (`Failed to send message: TypeError: undefined is not a function`;
+  `window.webkit.messageHandlers.ipc` undefined) and the WebProcess commits one
+  frame then stalls — **reproducible with a bare `flatpak run com.stremio.Stremio`**.
+- The previous runtime commit `ca8d07f0…` (GNOME 50.6-20, 2026-11-19) ships
+  **WebKitGTK 2.54.1** (`…so.4.19.4`, JSC `.1.8.8`) with **ICU 77** — the owner's
+  working baseline. A Platform-51 2.54.1 lib is unusable (needs ICU 78, Stremio
+  has 77); the Platform-50 `ca8d07f0` 2.54.1 lib is the correct ABI.
+
+### Changes
+- Live device: `flatpak update --commit=ca8d07f0… org.gnome.Platform//50` and
+  `flatpak mask org.gnome.Platform//50` (blocks auto re-update to 2.54.3).
+  Repo tool: `tools/s10plus/a67/pin-gnome-platform50-webkit2541.sh`.
+- `services/nuxel-bridge/src/flatpak_provider.py`: Stremio policy changed from
+  the patched-2.54.3-vendor override (which reintroduced the IPC failure) to
+  `mode: auto` that injects **no WebKit/EGL/LD_LIBRARY_PATH override** and keeps
+  only `WEBKIT_DMABUF_RENDERER_DISABLE_GBM=1`. The runtime's own 2.54.1 WebKit
+  plus the persistent Flatpak GPU override (`/app/share/stremio-gpu` kbase EGL +
+  `WEBKIT_DISABLE_COMPOSITING_MODE=1`) now drive the launch.
+- Test updated: `tests/pwnage85000/test_flatpak_launch_perf.py::test_stremio_runtime_2541_policy`
+  guards against re-injecting the 2.54.3 vendor override.
+
+### Verified live (production argv via systemd-run as nuxel, runtime 2.54.1)
+- Stremio UI loads runtime **WebKitGTK 2.54.1**, `/app/share/stremio-gpu` kbase
+  EGL, `/dev/mali0`, `udmabuf` DMA-BUFs.
+- Compositor surface evidence: up to **926 DMA-BUF commits / 651 completed
+  draws / 0 import failures**, settling to a static idle frame after paint.
+- Remaining logs: harmless libmpv `sub-ass-force-margins/force-media-title/vo:
+  Unsupported` warnings (compatible-property warnings).
+- Nuxel Home baseline unaffected (pwa-host alive; Level 4 Home path untouched).
+
+### NOT done (blocked, not passed)
+Headless phoc has no screencapture, so the interactive Stremio UI content and the
+mandatory Ron Swanson 1080p 30-min playback, 20-cycle icon acceptance, endurance,
+warm/cold reboot re-qualification are **owner-gated and not verified by this
+agent**. Per the mission's evidence rules, the version bump, push, PR-finalise
+and merge are **withheld** until those gates pass. The runtime pin is the
+actionable regression fix; upstream WebKitGTK 2.54.3+ must be re-evaluated for
+Stremio compatibility before the pin can be lifted.

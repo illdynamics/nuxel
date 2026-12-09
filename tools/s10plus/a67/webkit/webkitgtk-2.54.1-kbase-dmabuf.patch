@@ -85,3 +85,27 @@
      Vector<uint32_t> strides = stridesOut.map([](int stride) {
          return static_cast<uint32_t>(stride);
      });
+diff --git a/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp b/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp
+--- a/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp
++++ b/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp
+@@ -43,7 +43,11 @@
+ 
+ static String findWebKitProcess(const ASCIILiteral processName)
+ {
+-#if ENABLE(DEVELOPER_MODE)
++    // Nuxel: honour WEBKIT_EXEC_PATH unconditionally so a scoped, matched
++    // helper generation can be selected for a Flatpak sandboxed shell without
++    // rebuilding in DEVELOPER_MODE. The hardcoded PKGLIBEXECDIR fallback points
++    // at the GNOME Platform runtime own (unpatched) helpers, which must not
++    // be mixed with the patched libwebkitgtk-6.0.so selected via LD_LIBRARY_PATH.
+     static const char* execDirectory = g_getenv("WEBKIT_EXEC_PATH");
+     if (execDirectory) {
+         String processPath = FileSystem::pathByAppendingComponent(FileSystem::stringFromFileSystemRepresentation(execDirectory), processName);
+@@ -51,6 +55,7 @@
+             return processPath;
+     }
+ 
++#if ENABLE(DEVELOPER_MODE)
+     static String executablePath = getExecutablePath();
+     if (!executablePath.isNull()) {
+         String processPath = FileSystem::pathByAppendingComponent(executablePath, processName);

@@ -121,42 +121,33 @@ def test_launch_reports_policy_without_extra_inventory(monkeypatch):
     assert calls == {"system": 1, "user": 1}
 
 
-def test_stremio_hardware_kbase_policy(monkeypatch):
-    # PERF18O: Stremio is promoted off llvmpipe to the host kbase panfrost
-    # build exposed through the staged GPU EGL set. It must not silently regress
-    # to LIBGL_ALWAYS_SOFTWARE / GSK_RENDERER=cairo.
+def test_stremio_runtime_2541_policy(monkeypatch):
+    # PERF18W (live-verified 2026-12-09): the working Stremio path is the GNOME
+    # Platform 50 runtime PINNED to 2.54.1 (libwebkitgtk-6.0.so.4.19.4, ICU 77)
+    # plus the app's persistent kbase EGL override.  The 2026-11-25 runtime
+    # update to WebKitGTK 2.54.3 broke the shell<->WebView JS bridge
+    # ("TypeError: undefined is not a function"), reproducible with a bare
+    # `flatpak run`.  The launcher must therefore NOT inject a different
+    # WebKit generation, EGL vendor, LD_LIBRARY_PATH or compositing mode over
+    # the app's working override.
     p = fp.renderer_policy("com.stremio.Stremio")
-    assert p["mode"] == "hardware-kbase"
+    assert p["mode"] == "auto"
     env = p["env"]
-    assert "MESA_LOADER_DRIVER_OVERRIDE=panfrost" in env
-    assert "MESA_KBASE_NODE=/dev/mali0" in env
-    assert any(e.startswith("__EGL_VENDOR_LIBRARY_FILENAMES=") for e in env)
-    assert any(e.startswith("LD_LIBRARY_PATH=") for e in env)
+    # No software fallback...
     assert "LIBGL_ALWAYS_SOFTWARE=1" not in env
     assert "GSK_RENDERER=cairo" not in env
-    assert "GSK_RENDERER=gl" in env
-    assert "/var/lib/nuxel/gpu-egl:ro" in p["filesystem"]
-    assert "NUXEL_KBASE_WSI=1" in env
-    assert "GDK_GL=gles" in env
-    # PERF18W: the patched WebKitGTK 6.0 (GTK4) vendor set is prepended to
-    # LD_LIBRARY_PATH and exposed read-only, with a matched WEBKIT_EXEC_PATH
-    # and injected bundle, so Stremio's WebView uses the kbase-dmabuf build
-    # instead of the runtime's unpatched libwebkitgtk-6.0.so.4.19.4.
-    ld = next(e for e in env if e.startswith("LD_LIBRARY_PATH="))
-    assert ld.startswith("LD_LIBRARY_PATH=/var/lib/nuxel/webkitgtk6-gpu/lib:")
-    assert "/var/lib/nuxel/gpu-egl/lib" in ld
-    assert "WEBKIT_EXEC_PATH=/var/lib/nuxel/webkitgtk6-gpu/libexec/webkitgtk-6.0" in env
-    assert "WEBKIT_INJECTED_BUNDLE_PATH=/var/lib/nuxel/webkitgtk6-gpu/injected-bundle" in env
+    # ...and no WebKit/EGL override that would re-break the runtime path.
+    assert not any(e.startswith("WEBKIT_EXEC_PATH=") for e in env)
+    assert not any(e.startswith("WEBKIT_INJECTED_BUNDLE_PATH=") for e in env)
+    assert not any(e.startswith("__EGL_VENDOR_LIBRARY_FILENAMES=") for e in env)
+    assert not any(e.startswith("LD_LIBRARY_PATH=") for e in env)
+    assert not any("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS" in e for e in env)
     assert "WEBKIT_DMABUF_RENDERER_DISABLE_GBM=1" in env
-    assert "/var/lib/nuxel/webkitgtk6-gpu:ro" in p["filesystem"]
     options = fp.renderer_options("com.stremio.Stremio")
-    assert "--filesystem=/var/lib/nuxel/gpu-egl:ro" in options
-    assert "--filesystem=/var/lib/nuxel/webkitgtk6-gpu:ro" in options
-    assert "--env=WEBKIT_EXEC_PATH=/var/lib/nuxel/webkitgtk6-gpu/libexec/webkitgtk-6.0" in options
-    assert "--unset-env=LIBGL_ALWAYS_SOFTWARE" in options
-    assert "--unset-env=WEBKIT_WEB_RENDER_DEVICE_FILE" in options
-    assert "--unset-env=WEBKIT_DISABLE_COMPOSITING_MODE" in options
-    assert "--unset-env=GALLIUM_DRIVER" in options
+    assert "--filesystem=/var/lib/nuxel/webkitgtk6-gpu:ro" not in options
+    assert "--env=WEBKIT_EXEC_PATH=/var/lib/nuxel/webkitgtk6-gpu/libexec/webkitgtk-6.0" not in options
+    # hardware-kbase unset-env only applies to that mode; auto must not add it.
+    assert "--unset-env=WEBKIT_DISABLE_COMPOSITING_MODE" not in options
 
 def test_partial_inventory_is_not_authoritative(monkeypatch):
     p, _calls = _provider(monkeypatch)
