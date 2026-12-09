@@ -35,19 +35,23 @@ snap() {  # one hardware snapshot line
 
 for i in $(seq 1 "$N"); do
   d=$(printf '%s-%02d' "$PHASE" "$i")
-  out="$RUNDIR/$d"; rm -rf "$out"; mkdir -p "$out"; chown nuxel:nuxel "$out"
+  out=$(mktemp -d "$RUNDIR/$d-XXXXXXXX"); chown nuxel:nuxel "$out"
   te0=$(tariff); t0=$(date +%s)
   snap > "$out/before.json"
   : > "$out/telemetry.jsonl"; chown nuxel:nuxel "$out/telemetry.jsonl"
   ( # sample every 2 s while this benchmark child runs
-    while [ ! -s "$out/gl_trex_off.json" ]; do snap >> "$out/telemetry.jsonl"; sleep 2; done; snap >> "$out/telemetry.jsonl" ) &
+    while :; do snap >> "$out/telemetry.jsonl"; sleep 2; done ) &
   sampler=$!
+  trap 'kill "$sampler" 2>/dev/null || true; wait "$sampler" 2>/dev/null || true' EXIT
   set +e
   timeout 300 "$CMD_FILE" ./bin/testfw_app -b . --gfx eglpb --gl_api gles \
     -w 1920 -h 1080 -t gl_trex_off --resultdir "$out" > "$out/stdout.log" 2>&1
   rc=$?
   set -e
+  kill "$sampler" 2>/dev/null || true
   wait "$sampler" 2>/dev/null || true
+  trap - EXIT
+  snap >> "$out/telemetry.jsonl"
   t1=$(date +%s); te1=$(tariff)
   snap > "$out/after.json"
   python3 - "$out" "$rc" "$((t1-t0))" "$((te1-te0))" "$PHASE" <<'PY'
