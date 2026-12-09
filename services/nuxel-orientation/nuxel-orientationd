@@ -33,6 +33,7 @@ from nuxel_orientation.policy import (  # noqa: E402
 )
 from nuxel_orientation import sensors as sensor_mod  # noqa: E402
 from nuxel_orientation import apply as apply_mod  # noqa: E402
+from nuxel_orientation import scopes as scope_mod  # noqa: E402
 
 ROOT = os.environ.get("NUXEL_ROOT", "/").rstrip("/")
 
@@ -47,6 +48,7 @@ STATUS_PATH = "/run/nuxel-orientation/status.json"
 PID_PATH = "/run/nuxel-orientation/daemon.pid"
 BOOT_ID_PATH = "/run/nuxel-orientation/boot-id"
 BOOT_PREVIOUS_PATH = "/run/nuxel-orientation/boot-previous.json"
+SCOPES_STATE_PATH = "/var/lib/nuxel/orientation/scopes.json"
 DEFAULT_CONFIG = {
     "schema_version": 1,
     "default_mode": "portrait",
@@ -191,6 +193,237 @@ def load_last_good(config):
 
 def save_last_good(config, doc):
     _write_json(last_good_path(config), doc)
+
+
+def load_scopes(config=None):
+    """Restore the application-scope stack persisted before the last restart."""
+    doc = _read_json(P(SCOPES_STATE_PATH), {})
+    return scope_mod.OrientationScopes.from_document(doc)
+
+
+def save_scopes(scopes):
+    _write_json(P(SCOPES_STATE_PATH), scopes.to_document())
+
+
+def _policy_capture(config):
+    """Snapshot the OWNER policy that a scope must restore on release.
+
+    Captured from persisted state (not from a transient display snapshot), so
+    it describes the user's chosen mode/pose/lock rather than a mid-transition
+    frame.
+    """
+    state = load_state(config)
+    mode, effective, _last = normalize_mode(state)
+    return {
+        "mode": mode,
+        "effective_orientation": effective,
+        "auto": is_auto(mode),
+        "locked": not is_auto(mode),
+        "captured_epoch": time.time(),
+    }
+
+
+def _apply_or_release(config, scopes, action):
+    """Perform one OrientationScopes action and persist the new stack.
+
+    * apply   -> set the scope pose through the existing single-owner path
+                 (`request_set` -> daemon request / direct apply).
+    * restore -> set the captured OWNER policy again.  This is deliberately NOT
+                 ``portrait``: the previous mode, its lock and its automatic
+                 rotation behaviour all come back from the snapshot.
+    """
+    if not action:
+        return None
+    kind = action.get("kind")
+    result = None
+    if kind == "apply":
+        pose = action.get("pose")
+        if pose:
+            result = _daemon_scope_ipc("scope_set", pose) or request_set(
+                config, pose, apply_now=True)
+    elif kind == "restore":
+        mode = action.get("mode")
+        if mode:
+            result = _daemon_scope_ipc("scope_cleanup", mode,
+                                       target=action.get("pose")) or request_set(
+                config, mode, apply_now=True)
+    else:
+        return None
+    return result
+
+
+def _daemon_scope_ipc(action, mode, target=None):
+    """Ask the running daemon to apply ``mode`` for a scope action.
+
+    Returns the daemon's verified status document, or ``None`` when no daemon
+    is running / this IS the daemon (the caller then uses the direct path).
+    A request that cannot be verified within the bounded wait returns a
+    failed document so callers fail closed.
+    """
+    if not _daemon_alive() or _is_daemon_self():
+        return None
+    clear_boot_portrait_hold(clear_previous=(mode != "portrait"))
+    req_doc = {"action": action, "mode": mode, "apply": True}
+    if action == "scope_cleanup":
+        req_doc["target_orientation"] = target
+    req = _write_request(load_config(), req_doc)
+    rid = req["request_id"]
+    deadline = time.monotonic() + 12.0
+    last = None
+    while time.monotonic() < deadline:
+        st = do_status(load_config())
+        last = st
+        # Complete when THIS request is acknowledged by the daemon and its
+        # verified transform is live.  Waiting for the mode alone is not enough:
+        # the device may already be in that mode from an earlier transition.
+        if st.get("last_request_id") == rid:
+            if st.get("applied") and st.get("mode") == mode:
+                out = dict(st)
+                out["success"] = True
+                return out
+            out = dict(st)
+            out["success"] = False
+            out.setdefault("last_error", "transform not verified")
+            return out
+        time.sleep(0.1)
+    return {"applied": False, "success": False,
+            "last_error": "orientation daemon did not acknowledge %s" % action,
+            "observed": last}
+
+
+def _app_scope_set(config, app_id, pose, surface_id=None):
+    """Capture the owner policy, take the app pose, persist the claim.
+
+    Ordering matters: the claim is persisted FIRST and the live transform is
+    applied SECOND through the daemon IPC.  If the process dies mid-apply the
+    persisted claim still describes a real app, so the bridge reaper can
+    release it deterministically; conversely a rejected apply drops it.
+    """
+    app_id = scope_mod.validate_app_id(app_id)
+    pose = scope_mod.validate_pose(pose)
+    scopes = load_scopes(config)
+    capture = _policy_capture(config) if not scopes.snapshot() else {}
+    previous_top = scopes.current()[0]
+    action = scopes.begin(app_id, pose, capture, surface_id=surface_id)
+    # Switching directly between two scoped apps (universal switch/recent) is
+    # one transition: drop the previous app's claim instead of returning
+    # through the owner policy and back (two DECON reconfigures).
+    if previous_top and previous_top != app_id and surface_id is None \
+            and scopes.owns(previous_top) and scopes.current()[0] == app_id:
+        scopes.release(previous_top)
+    save_scopes(scopes)
+    if not action:
+        return {"success": True, "app_id": app_id, "pose": pose,
+                "action": "noop", "snapshot": scopes.snapshot(),
+                "stack": scopes.frames(), "applied": True}
+    result = _apply_or_release(config, scopes, action)
+    if not (result and result.get("success")):
+        # Could not take the pose: drop the phantom claim immediately.
+        scopes.release(app_id)
+        save_scopes(scopes)
+        return {"success": False, "error": "scope_apply_failed",
+                "app_id": app_id, "pose": pose,
+                "detail": (result or {}).get("last_error")}
+    return {"success": True, "app_id": app_id, "pose": pose,
+            "action": action.get("kind"), "snapshot": scopes.snapshot(),
+            "stack": scopes.frames(), "applied": True}
+
+
+def _app_scope_release(config, app_id):
+    """Release the app claim and restore the captured owner policy exactly."""
+    app_id = scope_mod.validate_app_id(app_id)
+    scopes = load_scopes(config)
+    action = scopes.release(app_id)
+    save_scopes(scopes)
+    if not action:
+        return {"success": True, "app_id": app_id, "action": "noop",
+                "snapshot": scopes.snapshot(), "stack": scopes.frames(),
+                "applied": True}
+    result = _apply_or_release(config, scopes, action)
+    return {"success": bool(result and result.get("success")), "app_id": app_id,
+            "action": action.get("kind"), "snapshot": scopes.snapshot(),
+            "stack": scopes.frames(), "applied": bool(result and result.get("success"))}
+
+
+def _app_scope_cleanup(config):
+    """Session/bridge/compositor restart or crash recovery: drop the stack and
+    return to the captured owner policy exactly once."""
+    scopes = load_scopes(config)
+    action = scopes.release_all()
+    save_scopes(scopes)
+    if not action:
+        return {"success": True, "action": "noop", "applied": True}
+    result = _apply_or_release(config, scopes, action)
+    return {"success": bool(result and result.get("success")),
+            "action": action.get("kind"), "applied": bool(result and result.get("success"))}
+
+
+def _bind_scope_identity(scopes, compositor_app_id):
+    """Resolve a compositor app_id to a persisted scope frame's app id."""
+    if not compositor_app_id:
+        return None
+    for frame in reversed(scopes.frames()):
+        app = frame["app_id"]
+        if app == compositor_app_id:
+            return app
+        try:
+            from app_surface import surface_matches as _matches  # type: ignore
+        except Exception:  # noqa: BLE001 -- bridge module may be absent
+            _matches = None
+        if _matches is not None and _matches(app, compositor_app_id):
+            return app
+        # Conservative fallback: compare punctuation-insensitive suffixes.
+        a = "".join(c for c in app.lower() if c.isalnum())
+        b = "".join(c for c in compositor_app_id.lower() if c.isalnum())
+        if len(b) >= 5 and (a.endswith(b) or b.endswith(a)):
+            return app
+    return None
+
+
+def _app_scope_reconcile(config, active_apps):
+    """Bind the persisted stack to the compositor's toplevels.
+
+    ``active_apps`` are compositor app_ids from the trusted listing.  The
+    orientation daemon deliberately does NOT run its own listing loop: the
+    bridge is the single lifecycle observer (it already owns the launcher,
+    Home action and close paths) and calls this command.  Here the caller
+    supplies the authoritative list, so ``active_apps`` is treated as BOTH
+    the active and the present set (the listing cannot distinguish "activated"
+    mid-transition, and a mapped toplevel is a live scope owner).
+    """
+    scopes = load_scopes(config)
+    before = {f["app_id"] for f in scopes.frames()}
+    # present_app_ids=None keeps the pure model in strict "cannot tell" mode;
+    # the bridge does tell, so it passes the full listing which includes every
+    # app it has a frame for.
+    actions = scopes.reconcile(active_apps,
+                               identify=lambda comp: _bind_scope_identity(scopes, comp),
+                               present_app_ids=list(active_apps or []),
+                               foreground_present=True)
+    after = {f["app_id"] for f in scopes.frames()}
+    for gone in sorted(before - after):
+        actions.insert(0, {"kind": "drop", "app_id": gone})
+    results = []
+    acted = False
+    for action in actions:
+        kind = action.get("kind")
+        if kind == "drop":
+            results.append({"kind": "drop", "app_id": action.get("app_id")})
+            acted = True
+            continue
+        # Only perform one live transform per cycle; further stack entries are
+        # handled by the next call.
+        if kind in ("apply", "restore"):
+            res = _apply_or_release(config, scopes, action)
+            results.append({"kind": kind, "applied": bool(res and res.get("success")),
+                            "pose": action.get("pose"),
+                            "app_id": action.get("app_id")})
+            acted = True
+            break
+    if results:
+        save_scopes(scopes)
+    return {"success": True, "actions": results, "acted": acted,
+            "snapshot": scopes.snapshot(), "stack": scopes.frames()}
 
 
 def _trial_seconds(config):
@@ -497,7 +730,7 @@ def _mode_label(mode):
     return SEVEN_MODES.get(mode, {}).get("label", mode)
 
 
-def _base_status(config, state=None, sensor=None, display=None):
+def _base_status(config, state=None, sensor=None, display=None, republish=True):
     state = state or load_state(config)
     mode, effective, last = normalize_mode(state)
     # The daemon already owns a cached sensor/display snapshot.  Re-probing and
@@ -505,7 +738,8 @@ def _base_status(config, state=None, sensor=None, display=None):
     # it forked a helper and read the whole sensor tree every two seconds.
     sensor = sensor if sensor is not None else sensor_probe(config)
     display = display if display is not None else _display_snapshot(config)
-    _emit_presenter_state(config, display, effective)
+    if republish:
+        _emit_presenter_state(config, display, effective)
     requested = state.get("requested_orientation", effective)
     if requested not in allowed_orientations(mode):
         requested = effective
@@ -616,6 +850,31 @@ def _daemon_alive():
         return False
 
 
+def _is_daemon_self():
+    """True when this CLI process is the running daemon or one of its forks.
+
+    The daemon forks a child for its owner loop; a scope transition executed by
+    that child (via a scope_set request) is NOT an external requester and must
+    use the direct apply path, never re-queue an IPC request to itself.
+    """
+    try:
+        with open(P(PID_PATH)) as fh:
+            daemon = int(fh.read().strip())
+    except (OSError, ValueError):
+        return False
+    me = os.getpid()
+    if me == daemon:
+        return True
+    # A forked owner-loop child shares nothing that is re-read from disk, so
+    # check the real parent process identity too.
+    try:
+        with open("/proc/%d/stat" % me) as fh:
+            fields = fh.read().rsplit(")", 1)[1].split()
+        return int(fields[1]) == daemon
+    except (OSError, IndexError, ValueError):
+        return False
+
+
 def _wait_for_request(config, request, timeout=12.0):
     """Return only a terminal result, never the transient "applying" snapshot."""
     deadline = time.monotonic() + timeout
@@ -641,17 +900,28 @@ def request_set(config, mode, apply_now=True, trial=False, trial_seconds=None):
         "action": "set_mode", "mode": mode, "apply": bool(apply_now),
         "trial": bool(trial), "trial_seconds": trial_seconds or _trial_seconds(config),
     })
-    if _daemon_alive():
+    if _daemon_alive() and not _is_daemon_self():
         doc = _wait_for_request(config, req)
         if apply_now:
-            doc["success"] = bool(doc.get("display_verified"))
-            if not doc["success"]:
+            # The daemon already verified the transform and reported it; only
+            # an explicitly failed/rolled-back request counts as a failure.
+            ok = bool(doc.get("applied", doc.get("display_verified")))
+            state = doc.get("transition_state")
+            if state in ("failed", "rolled_back"):
+                ok = False
+            if doc.get("last_request_id") not in (None, req["request_id"]):
+                # Timed out before the daemon consumed the request.
+                ok = False
+                doc["error"] = "orientation daemon did not acknowledge the request"
+            doc["success"] = ok
+            if not ok:
                 doc["error"] = doc.get("last_error") or "transform not verified"
         return doc
-    # Direct apply is only safe for a root diagnostic.  The Bridge runs as
-    # nuxel-bridge and must never write the root-owned state or claim success
+    # Direct apply is only safe for root (the daemon itself performing a
+    # scope transition, or a root diagnostic).  An external unprivileged
+    # Bridge client must never write the root-owned state or claim success
     # when the single owner is absent.
-    if os.geteuid() == 0 or ROOT:
+    if os.geteuid() == 0 or ROOT or _is_daemon_self():
         return _set_mode_direct(config, mode, apply_now=apply_now, trial=trial,
                                 trial_seconds=req["trial_seconds"], request_id=req["request_id"])
     return {"success": False, "mode": mode,
@@ -755,12 +1025,15 @@ class Runtime:
         self.last_sensor_read = None
         self.last_sensor_quality = None
         self._last_request = None
+        self._last_honoured_request = None
+        self._daemon_pid = None
         self._stop_requested = False
         self.sequence = int(self.state.get("sequence", 0) or 0)
         self.transition_id = self.state.get("transition_id")
         self.transition_state = self.state.get("transition_state", "idle")
         self._remote_sequence = -1
         self._remote_child = None
+        self._scope_last_tick = 0.0
         self._remote_last_tick = 0.0
         self._last_sensor_probe = 0.0
         self._trial_good = None
@@ -785,12 +1058,41 @@ class Runtime:
         except OSError:
             pass
 
-    def _publish(self):
-        doc = _base_status(self.config, self.state,
-                           sensor=self.sensor, display=self.display)
+    def _publish(self, republish=True):
+        """Publish truthful status and refresh the presenter/input sidecars.
+
+        ``republish=False`` is the steady-state output tick: it still republishes
+        status.json when something observable changed, but it never re-emits the
+        presenter/input sidecars when the transform geometry is identical.
+        Re-emitting "no change" is not harmless on this Samsung DECON path: every
+        nuxel-wl-fb transition re-opens a framebuffer session and presents a
+        transient cleared frame, which the owner sees as a multi-second flicker
+        on Stremio/Home surface churn.  Geometry changes continue to re-emit.
+        """
+        if not republish:
+            # Steady-state tick: build the candidate status and skip BOTH the
+            # status.json rewrite and any presenter/input sidecar work when it
+            # is observably identical.  (A "no change" publish must never touch
+            # the DECON path; see the docstring above.)
+            candidate = _base_status(self.config, self.state,
+                                     sensor=self.sensor, display=self.display,
+                                     republish=False)
+            candidate["_daemon_live"] = True
+            candidate["pid"] = os.getpid()
+            candidate["mode"] = self.mode
+            previous = getattr(self, "_last_published", None)
+            if isinstance(previous, dict):
+                cmp_candidate = {k: v for k, v in candidate.items()
+                                 if k not in ("updated_epoch", "pid", "status_age_seconds")}
+                if previous == cmp_candidate:
+                    return
+            doc = candidate
+        doc = doc if not republish else _base_status(
+            self.config, self.state, sensor=self.sensor, display=self.display,
+            republish=republish)
         doc["_daemon_live"] = True
         doc["pid"] = os.getpid()
-        doc["updated_epoch"] = time.time()
+        doc["updated_epoch"] = int(time.time())
         doc["mode"] = self.mode
         doc["mode_label"] = _mode_label(self.mode)
         prev = _read_json(P(BOOT_PREVIOUS_PATH), {}) or {}
@@ -819,7 +1121,14 @@ class Runtime:
         doc["trial"] = self.trial or {"pending_confirmation": False}
         doc["last_good"] = self.last_good or None
         doc["last_error"] = self.last_error
-        doc["last_request_id"] = self.state.get("last_request_id")
+        honoured = _read_text(P("/run/nuxel-orientation/last-request"), "").strip()
+        doc["last_request_id"] = (honoured or self.state.get("last_request_id")
+                                  or self._last_honoured_request)
+        if doc.get("transition_state") == "applying":
+            # A publish is always the result of a completed transition (startup,
+            # sensor, request, recovery); the transient "applying" marker must
+            # never leak into the published status or the IPC waiter blocks.
+            doc["transition_state"] = "idle" if not self.last_error else "settled"
         doc["sequence"] = self.sequence
         doc["transition_id"] = self.transition_id
         doc["transition_state"] = self.transition_state
@@ -840,6 +1149,14 @@ class Runtime:
             "error": self.display.get("error", ""),
         }
         _write_json(P(STATUS_PATH), doc, fsync=False)
+        try:
+            snapshot = json.loads(json.dumps(doc))
+            snapshot.pop("updated_epoch", None)
+            snapshot.pop("pid", None)
+            snapshot.pop("status_age_seconds", None)
+            self._last_published = snapshot
+        except (TypeError, ValueError):
+            self._last_published = None
         # Remote sessions are asynchronous consumers of the verified local
         # state.  One short-lived helper per committed sequence; no polling
         # loop, no blocking, and a remote failure cannot alter the phone.
@@ -1063,6 +1380,12 @@ class Runtime:
         self._last_request = rid
         try:
             action = doc.get("action")
+            self._last_honoured_request = rid
+            try:
+                with open(P("/run/nuxel-orientation/last-request"), "w") as _lr:
+                    _lr.write(rid + "\n")
+            except OSError:
+                pass
             if action == "set_mode":
                 self.set_mode(doc.get("mode"), apply_now=bool(doc.get("apply", True)),
                               arm_trial=bool(doc.get("trial", False)),
@@ -1072,6 +1395,22 @@ class Runtime:
                 self.confirm(doc.get("trial_id"), doc.get("answer"), rid)
             elif action == "status":
                 self._publish()
+            elif action in ("scope_set", "scope_release", "scope_cleanup"):
+                # Application scopes are owned by the daemon.  scope_set applies
+                # the scope POSE directly.  scope_cleanup restores the captured
+                # OWNER MODE, whose orientation is the model "last" value: reset
+                # the mode policy without re-applying so set_mode does not pick
+                # a legal-but-wrong pose, then apply the captured orientation.
+                if action == "scope_set":
+                    self.set_mode(doc.get("mode"), apply_now=True,
+                                  request_id=rid)
+                elif action == "scope_cleanup":
+                    want = doc.get("target_orientation")
+                    self.set_mode(doc.get("mode"), apply_now=False,
+                                  request_id=rid)
+                    if isinstance(want, int) and want in allowed_orientations(self.mode):
+                        self._apply(want, "scope-cleanup")
+                        self._publish()
             try:
                 os.unlink(path)
             except OSError:
@@ -1136,7 +1475,11 @@ class Runtime:
             self._apply(self.effective, "output-recovery")
         else:
             self.display = latest
-            self._publish()
+            # Steady-state tick: publish status truth, but do NOT re-emit the
+            # presenter/input sidecars.  They are content-identical here; a
+            # re-emit would re-open the DECON framebuffer session and present
+            # a transient cleared frame (the visible startup/menu flicker).
+            self._publish(republish=False)
 
     def status(self):
         self._publish()
@@ -1320,6 +1663,45 @@ def main(argv=None):
             doc = request_set(config, mode, apply_now=apply_now,
                               trial=trial, trial_seconds=seconds)
         except PolicyError as exc:
+            doc = {"success": False, "error": str(exc)}
+        print(json.dumps(doc, indent=2, sort_keys=True))
+        return 0 if doc.get("success", True) else 2
+    if cmd == "app-scope":
+        # app-scope set <app_id> <pose> | release <app_id> | cleanup
+        #           | reconcile <comma,separated,compositor,app_ids> | status
+        if not argv:
+            return 2
+        sub = argv.pop(0)
+        try:
+            if sub == "set":
+                if len(argv) < 2:
+                    return 2
+                surface = None
+                if "--surface" in argv:
+                    idx = argv.index("--surface")
+                    if idx + 1 < len(argv):
+                        surface = argv[idx + 1]
+                    del argv[idx:idx + 2]
+                doc = _app_scope_set(config, argv[0], argv[1], surface_id=surface)
+            elif sub == "release":
+                if not argv:
+                    return 2
+                doc = _app_scope_release(config, argv[0])
+            elif sub == "cleanup":
+                doc = _app_scope_cleanup(config)
+            elif sub == "reconcile":
+                apps = []
+                if argv:
+                    apps = [a for a in argv[0].split(",") if a]
+                doc = _app_scope_reconcile(config, apps)
+            elif sub == "status":
+                scopes = load_scopes(config)
+                doc = {"success": True, "snapshot": scopes.snapshot(),
+                       "stack": scopes.frames()}
+            else:
+                print("app-scope: unknown subcommand %s" % sub, file=sys.stderr)
+                return 2
+        except scope_mod.ScopeError as exc:
             doc = {"success": False, "error": str(exc)}
         print(json.dumps(doc, indent=2, sort_keys=True))
         return 0 if doc.get("success", True) else 2
