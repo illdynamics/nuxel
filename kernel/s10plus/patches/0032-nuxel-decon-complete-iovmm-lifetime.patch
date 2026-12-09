@@ -1,5 +1,4 @@
 diff --git a/drivers/dma-buf/udmabuf.c b/drivers/dma-buf/udmabuf.c
-index 0c4f8a5..4c63695 100644
 --- a/drivers/dma-buf/udmabuf.c
 +++ b/drivers/dma-buf/udmabuf.c
 @@ -72,10 +72,12 @@ static struct sg_table *map_udmabuf(struct dma_buf_attachment *at,
@@ -25,7 +24,6 @@ index 0c4f8a5..4c63695 100644
  	kfree(sg);
  }
 diff --git a/drivers/video/fbdev/exynos/dpu20/decon_core.c b/drivers/video/fbdev/exynos/dpu20/decon_core.c
-index 5c54f3b..df4aaa5 100644
 --- a/drivers/video/fbdev/exynos/dpu20/decon_core.c
 +++ b/drivers/video/fbdev/exynos/dpu20/decon_core.c
 @@ -370,6 +370,24 @@ void decon_dpp_stop(struct decon_device *decon, bool do_reset)
@@ -86,34 +84,23 @@ index 5c54f3b..df4aaa5 100644
  	if (!IS_ERR_OR_NULL(dma->attachment) && !IS_ERR_OR_NULL(dma->sg_table))
  		dma_buf_unmap_attachment(dma->attachment, dma->sg_table,
  				DMA_TO_DEVICE);
-@@ -1551,28 +1561,46 @@ static unsigned int decon_map_ion_handle(struct decon_device *decon,
+@@ -1538,11 +1538,46 @@ static unsigned int decon_map_ion_handle(struct decon_device *decon,
  		goto err_buf_map_attachment;
  	}
  
--	/*
--	 * This is DVA (Device Virtual Address) for the DPP base-address SFR.
--	 * ion_iovmm_map() asserts BUG_ON(dmabuf->ops != &ion_dma_buf_ops), so it
--	 * is only valid for buffers allocated by the Samsung ION heaps. The Nuxel
--	 * zero-copy path presents udmabuf (memfd-backed) DMA-BUFs: their
--	 * dma_buf_map_attachment() already established the device IOVA in the
--	 * returned scatter-gather table. Use that IOVA for non-ION buffers so a
--	 * udmabuf import does not panic. (Captured panic: nuxel-native-de ->
--	 * decon_ioctl -> decon_import_buffer -> decon_map_ion_handle ->
--	 * ion_iovmm_map -> __ion_iovmm_map BUG_ON.)
--	 */
+-	/* This is DVA(Device Virtual Address) for setting base address SFR */
+-	dma->dma_addr = ion_iovmm_map(dma->attachment, 0, dma->dma_buf->size,
+-				      DMA_TO_DEVICE, 0);
+-	if (IS_ERR_VALUE(dma->dma_addr)) {
+-		decon_err("ion_iovmm_map() failed: %pa\n", &dma->dma_addr);
 +	/* ION caches its own mappings. Other exporters do not own an ION
 +	 * private object. Map their complete page SG into the SAME Samsung
 +	 * IOVMM domain as ION; DMA API addresses alone need not belong to it.
 +	 * iovmm_map verifies full coverage and unwinds partial mappings. */
- 	if (dma->dma_buf->ops == &ion_dma_buf_ops) {
- 		dma->dma_addr = ion_iovmm_map(dma->attachment, 0,
--					      dma->dma_buf->size, DMA_TO_DEVICE, 0);
--	} else if (dma->sg_table && dma->sg_table->sgl) {
--		dma->dma_addr = sg_dma_address(dma->sg_table->sgl);
++	if (dma->dma_buf->ops == &ion_dma_buf_ops) {
++		dma->dma_addr = ion_iovmm_map(dma->attachment, 0,
 +				dma->dma_buf->size, DMA_TO_DEVICE, 0);
- 	} else {
--		decon_err("no IOVA for non-ION DMA-BUF\n");
--		goto err_iovmm_map;
++	} else {
 +		struct scatterlist *sg;
 +		size_t coverage = 0;
 +		unsigned int i;
@@ -143,9 +130,8 @@ index 5c54f3b..df4aaa5 100644
 +		if (trace && !IS_ERR_VALUE(dma->dma_addr))
 +			dev_info(dev, "NUXEL IOVMM base=%pad size=%zu full_coverage=%zu\n",
 +				&dma->dma_addr, dma->dma_buf->size, coverage);
- 	}
- 	if (IS_ERR_VALUE(dma->dma_addr)) {
--		decon_err("ion_iovmm_map() failed: %pa\n", &dma->dma_addr);
++	}
++	if (IS_ERR_VALUE(dma->dma_addr)) {
 +		decon_err("IOVMM map failed: %pa\n", &dma->dma_addr);
  		goto err_iovmm_map;
  	}
