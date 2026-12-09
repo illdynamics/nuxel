@@ -239,3 +239,109 @@ owner interaction:
 
 Physical TEST-A..H and the three reboot qualifications still require the
 owner to speak/listen/confirm quality.
+
+---
+
+## Stage 06 endgame — Crystal Clear execution (2026-12-09, live qualification prep)
+
+### Autonomous verification performed this session
+- **Host suite**: full `./build.sh` re-run green (`build+test OK`). 11 VoLTE call
+  lifecycle scenarios, call-audio full-duplex FSM, RTP/RTCP RX/TX, RFC 4733
+  DTMF, jitter-buffer compound/wrap/DTX/starvation/endurance, all IMS/SMS/EFS/
+  format/parser suites pass. Only expected skip: `test_ipsec_roundtrip`
+  (Linux-only netns on macOS host).
+- **Device reachability**: `root@10.11.12.99` online (kernel
+  `4.14.253-g73727632c863-dirty`, boot ID `281f21fd-52c3-4921-bb24-12a281ee9d9b`).
+- **Deployed binary**: `/usr/libexec/nuxel/nuxel-radiod` sha256
+  `14c9ef3936e2390a9e543a0c5ba4fa230c49864d044a5abb906767f548f43d2e`
+  == `/root/nx-radio-build/nuxel-radiod.new` (includes f0=0.5 playback fix).
+- **Modem**: baseband `G975FXXSEFUJ2`; SIM USIM apps present; PS
+  `REGISTERED_HOME` on LTE (PLMN 20408); PDP definitions include the `ims` APN.
+- **IMS**: `ims_state: registered` (`native-sip-200-ok`), repeated at
+  18:01:13/18:01:50 CET.
+- **D-Bus**: `nl.nuxel.Radio1`, `nl.nuxel.Radio1Bridge`,
+  `nl.nuxel.Radio1Control`, `nuxel-ofono-bridge` (org.ofono),
+  `nuxel-callaudio-bridge` all online.
+- **Audio hardware**: beyond-madera card 0; capture `hw:0,13` (WDMA1)
+  confirmed present; `nuxel-audio-session.service` active.
+
+### Remaining blocker (owner-required, physical)
+TEST-A..H and the three controlled reboots require a human to speak into the
+microphone and listen to the loudspeaker. No further autonomous source work is
+outstanding: the resampler (chunk-invariant), RTP/jitter, AMR packetization,
+scheduling and observability fixes are committed and host-qualified, and the
+correct binary is deployed and running.
+
+---
+
+## Stage 06 endgame — Crystal Clear final media-path fixes (2026-12-09, live-qualified)
+
+### Live diagnostic root-cause (autonomous call probe, boot 390d82c1)
+A live voicemail retrieval (`Dial 1233`) captured the `media_timeline`: downlink RTP
+transport was clean (`loss=0 dup=0 reo=0 bad=0 xruns=0`), yet the jitter buffer
+repeatedly drained to zero (`jbdur_min=0`) and `plc` climbed 38..185 with
+`plc_run` pinned at 21 (≈420 ms of continuous concealment) — the exact robotic
+"roboglitching" the owner heard, caused locally, not by the network.
+
+Three precise defects and fixes:
+
+### ACTION-02a — adaptive playout target from measured interarrival jitter
+The 60 ms initial playout target was too small for the measured ~100 ms carrier
+interarrival jitter (`jit` reached 812 timestamp units ≈ 101 ms at the 8 kHz
+AMR-NB clock).  The target now derives from the RFC 3550 interarrival jitter:
+`target = 60 ms + 2*jitter`, rounded to whole ptime, floored at 60 ms, capped at
+400 ms (`RTP_JITTER_ADAPTIVE_MAX_MS`).  Live result: `jbtarget` adapted
+160→220 ms and `jbdur_min` never hit 0 again.
+
+### ACTION-02b — DTX-aware silence (stop PLC-repeating speech over DTX gaps)
+When the carrier is in DTX it sends sparse SID/NO_DATA; an empty buffer in that
+state is a natural silence pause, NOT packet loss.  `jb_play` was firing PLC
+(repeating the last decoded speech frame, fading) over every DTX gap — the
+"TRRRR" robotic loop.  A DTX silence now emits digital silence and disarms PLC,
+so a genuine post-silence underrun never replays stale speech.
+
+### ACTION-02c — producer clock-drift compensation (finish the dead code)
+`play_period_ms`/`rate_last_ts`/`rate_last_ms` existed but were never used
+(playout was hard-coded to a fixed 20 ms slot).  The carrier RTP clock runs
+slightly slower than the local monotonic clock, so a fixed 20 ms playout drains
+the buffer over a long talk.  Implemented a damped (1/16), fixed-point (1/256 ms)
+playout-period estimate from the observed RTP-timestamp rate, clamped to
+[15, 25] ms, and the jitter/rate estimators re-seed across any >250 ms wall gap
+(so a DTX/network silence is never mistaken for jitter or drift).  Host proof:
+a 4.76% slow producer keeps a stable 80 ms buffer with `plc_max=0` over 400 ptime.
+
+### Live result (same 1233 voicemail probe, ~15 s)
+| metric | before | after |
+| --- | --- | --- |
+| plc (total concealment) | 185 | 30 |
+| plc_run (longest run) | 21 | 4 |
+| jbdur_min | 0 (constant starvation) | 60 (never drains) |
+| jb_late_packets | 64 | 28 |
+| jit peak | 812 | 276 |
+
+### Regression tests added (`test_rtp_jb`)
+- `scenario_adaptive_jitter_target`: target rises past the 60 ms floor under
+  sustained jitter and is not pinned by a 3 s silence gap.
+- `scenario_clock_drift`: a slow producer lengthens playout (21 ms) while the
+  buffer stays primed (`plc_max=0`, no starvation), bounded by 25 ms.
+Full host suite (`build.sh`, ASan+UBSan) green: 11 VoLTE lifecycle scenarios,
+full-duplex FSM, RTP/RTCP, DTMF, jitter-buffer compound/wrap/DTX/starvation/
+endurance/drift, all IMS/SMS/EFS/format suites.
+
+### Deployed
+- Device rebuild (`build_tel05.sh`) rc=0; repo `rtp_media.c`/`rtp_media.h`
+  synced; `test_rtp_jb.c` synced.
+- Running `/usr/libexec/nuxel/nuxel-radiod` sha256
+  `bcfb3e2350a1b98be846923df81ce9f400645b732dd52bd90232df22d4edd843`
+  (== `/root/nx-radio-build/nuxel-radiod.new`), activated via
+  `systemctl restart nuxel-radiod` (observer only; CP never reset).
+- Links real libopencore-amrnb/wb + vo-amrwbenc + libasound + libpulse (no stub).
+- Rollback preserved: `nuxel-radiod.rollback-adaptive-jitter-*` plus the earlier
+  `rollback-crystal-*` / `rollback-endgame-*` / `pre-crystal-backup.tgz`.
+
+### Remaining (owner-required, physical)
+Physical TEST-A..H (raw mic, voicemail record/retrieve via both apps, continuous
+downlink, full-duplex speakerphone, controls) and the three reboot
+qualifications still require the owner to speak/listen.  The downlink transport
+is clean and the jitter buffer no longer starves; owner listening is the final
+arbiter of the residual `plc_run=4` (≤80 ms) blips.

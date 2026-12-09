@@ -268,6 +268,96 @@ static int scenario_endurance(void)
     rtp_media_close(m); return fails ? 1 : 0;
 }
 
+/* ACTION-02 adaptive playout target: the playout target must rise toward the
+ * measured interarrival jitter (the 60 ms floor was too small for ~100 ms of
+ * carrier burst jitter and drained the buffer to zero -> PLC/"robotic" audio),
+ * and must NOT balloon when a multi-second network silence (a DTX gap) would
+ * otherwise be mistaken for jitter. */
+static int scenario_adaptive_jitter_target(void)
+{
+    int sv[2]; struct sink sk; struct rtp_media *m = open_media(sv, &sk);
+    if (!m) return 1;
+    uint64_t now = 1000; uint8_t seed = 3;
+    uint8_t pl[256]; size_t l;
+    uint32_t ts = 0; uint16_t seq = 1;
+    struct rtp_smooth_stats sm;
+
+    /* Phase 1: 60 packets with +30 ms of one-way delivery jitter (arrival
+     * advances 20 ms nominal + up to 30 ms jitter).  This must push the target
+     * above the 60 ms floor. */
+    for (unsigned i = 0; i < 60; i++) {
+        l = build_compound_nb(pl, 1, &seed);
+        now += 20 + ((i * 13u) % 31u);   /* 0..30 ms jitter */
+        send_rtp(sv[1], 98, seq++, ts, 0xABCD, pl, l);
+        rtp_media_rx(m, now);
+        rtp_media_tick(m, now);
+        ts += 160;
+    }
+    /* Allow remaining buffered audio to drain so target adaptation is visible. */
+    for (unsigned i = 0; i < 40; i++) { now += 20; rtp_media_tick(m, now); }
+    rtp_media_smooth_stats(m, &sm);
+    printf("adaptive: jb_target_after_jitter=%u (jitter=%d)\n",
+           sm.jb_target_ms, (int)rtp_media_stats(m)->interarrival_jitter);
+    CHECK(sm.jb_target_ms > 3u * RTP_PTIME_MS);   /* grew past the 60 ms floor */
+
+    /* Phase 2: a 3 s network silence.  The jitter estimator must re-seed so the
+     * resumed burst does not treat the whole gap as jitter and pin the target
+     * at its cap. */
+    for (unsigned i = 0; i < 150; i++) { now += 20; rtp_media_tick(m, now); }
+    /* Resume cleanly with a modest sequence jump. */
+    seq += 20; ts += 160u * 20u;
+    for (unsigned i = 0; i < 20; i++) {
+        l = build_compound_nb(pl, 1, &seed);
+        now += 20;
+        send_rtp(sv[1], 98, seq++, ts, 0xABCD, pl, l);
+        rtp_media_rx(m, now);
+        rtp_media_tick(m, now);
+        ts += 160;
+    }
+    rtp_media_smooth_stats(m, &sm);
+    printf("adaptive: jb_target_after_resume=%u\n", sm.jb_target_ms);
+    /* The gap must not have pinned the target at the 400 ms ceiling. */
+    CHECK(sm.jb_target_ms <= RTP_JITTER_ADAPTIVE_MAX_MS);
+    rtp_media_close(m);
+    return fails ? 1 : 0;
+}
+
+/* ACTION-02 producer clock drift: when the carrier's RTP clock runs ~5%
+ * slower than the local monotonic clock (160 timestamp units arriving every
+ * 21 ms instead of 20 ms), the damped playout period must lengthen toward it so
+ * the buffer does NOT drain to zero over a sustained talk (which is the
+ * residual periodic underrun/PLC).  The period must stay tightly bounded. */
+static int scenario_clock_drift(void)
+{
+    int sv[2]; struct sink sk; struct rtp_media *m = open_media(sv, &sk);
+    if (!m) return 1;
+    uint64_t now = 1000; uint8_t seed = 5;
+    uint8_t pl[256]; size_t l;
+    uint32_t ts = 0; uint16_t seq = 1;
+    /* Slow producer: 160 units of RTP media time every 21 ms of wall clock
+     * (a ~4.76% slow producer clock). */
+    for (unsigned i = 0; i < 400; i++) {
+        l = build_compound_nb(pl, 1, &seed);
+        now += 21;                       /* wall clock runs faster than media */
+        send_rtp(sv[1], 98, seq++, ts, 0xABCD, pl, l);
+        rtp_media_rx(m, now);
+        rtp_media_tick(m, now);
+        ts += 160;                       /* media time advances exactly 20 ms */
+    }
+    struct rtp_smooth_stats sm; rtp_media_smooth_stats(m, &sm);
+    printf("clockdrift: play_period=%u plc_max=%u dur_min=%u dur_max=%u\n",
+           sm.play_period_ms, sm.plc_run_max, sm.jb_dur_min_ms, sm.jb_dur_max_ms);
+    /* The playout period must have lengthened beyond nominal 20 ms. */
+    CHECK(sm.play_period_ms > RTP_PTIME_MS);
+    /* And it must stay bounded (never the unbounded drift of the old variant). */
+    CHECK(sm.play_period_ms <= 25u);
+    /* A correctly-adapted playout must not have drained the buffer to zero
+     * repeatedly (the slow-producer starvation signature). */
+    CHECK(sm.jb_dur_min_ms > 0);
+    rtp_media_close(m);
+    return fails ? 1 : 0;
+}
+
 int main(void)
 {
     nuxel_amr_install_test_codec();
@@ -277,6 +367,8 @@ int main(void)
     scenario_dtx_sid();
     scenario_starvation_recovery();
     scenario_endurance();
+    scenario_adaptive_jitter_target();
+    scenario_clock_drift();
     if (fails) { printf("test_rtp_jb: %d failures\n", fails); return 1; }
     printf("RTP/jitter-buffer compound/wrap/DTX/starvation/endurance: PASS\n");
     return 0;

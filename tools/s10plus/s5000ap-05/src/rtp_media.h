@@ -33,6 +33,11 @@
  * 1900 ms so ceil(1900/20)=95 frames < 96 remains satisfiable (one slot of
  * reorder headroom). */
 #define RTP_JITTER_MAX_TARGET_MS 1900u
+/* Adaptive-target ceiling driven by MEASURED interarrival jitter (ACTION-02).
+ * Conversational audio must not balloon past ~400 ms one-way latency even if a
+ * burst pattern suggests more; 400 ms is 20 ptime and far below the 96-slot
+ * capacity, so it is always satisfiable. */
+#define RTP_JITTER_ADAPTIVE_MAX_MS 400u
 #define RTP_TELEPHONE_EVENT_PT 101u
 #define RTP_TELEPHONE_EVENT_CLOCK 8000u
 #define RTP_DTMF_MS 200u
@@ -140,6 +145,7 @@ struct rtp_smooth_stats {
     unsigned jb_target_ms;                         /* current adaptive target */
     uint64_t jb_late_packets, jb_rebases;
     unsigned plc_run_max;
+    unsigned play_period_ms;          /* damped playout period (nominal 20 ms) */
 };
 void rtp_media_smooth_stats(const struct rtp_media *s, struct rtp_smooth_stats *out);
 /* Packets sent/received since the previous call (session-cumulative deltas). */

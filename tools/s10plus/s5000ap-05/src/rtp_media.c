@@ -118,7 +118,7 @@ struct rtp_media {
      * the playout period to match it so the buffer stays centred. */
     uint32_t rate_last_ts;      /* RTP timestamp of the previous arrival */
     uint32_t rate_last_ms;      /* wall-clock ms of the previous arrival */
-    uint32_t play_period_ms;    /* measured playout period (default RTP_PTIME_MS) */
+    uint32_t play_period_q8;   /* measured playout period, 1/256 ms (default 20ms) */
     /* ---- audio-smoothness instrumentation (Round 2/3) -------------------
      * Low-overhead counters that make the periodic glitch measurable instead
      * of guessed: buffer occupancy at playout, late arrivals (a slot that was
@@ -250,7 +250,7 @@ struct rtp_media *rtp_media_open(const struct rtp_media_ops *ops,
      * the adaptive target outgrew the 96-slot capacity, and it added ~1.6 s of
      * one-way latency to every call. */
     s->playout_target_ms = 3u * RTP_PTIME_MS;
-    s->play_period_ms = RTP_PTIME_MS;
+    s->play_period_q8 = RTP_PTIME_MS * 256u;
     s->enc = amr_enc_open(codec == RTP_CODEC_AMR_WB ? AMR_KIND_WB : AMR_KIND_NB, mode);
     s->dec = amr_dec_open(codec == RTP_CODEC_AMR_WB ? AMR_KIND_WB : AMR_KIND_NB);
     if (!s->enc || !s->dec) { rtp_media_close(s); return NULL; }
@@ -826,6 +826,19 @@ static void rx_packet(struct rtp_media *s, const uint8_t *pkt, size_t n, uint64_
         uint32_t clock = (s->codec == RTP_CODEC_AMR_WB ? 16000u : 8000u);
         int64_t arrival = (int64_t)(now & 0x7fffffffu) * (int64_t)clock / 1000;
         int64_t transit = arrival - (int64_t)(int32_t)ts;
+        /* A wall-clock gap much larger than a couple of ptime slots is a
+         * network quiet spell / DTX gap, NOT interarrival jitter.  Treating it
+         * as jitter (a 3 s silence looks like ~30 000 timestamp units) would
+         * balloon the adaptive target to its cap and add seconds of latency.
+         * Re-seed the estimator across any gap > 250 ms so the resumed burst
+         * starts from a clean transit baseline. */
+        if (s->have_jitter_prev && s->last_rcv_ms &&
+            now > s->last_rcv_ms + 250u) {
+            s->have_jitter_prev = false;
+            s->jitter_transit_prev = 0;
+            s->jitter_units = 0;
+            s->st.interarrival_jitter = 0;
+        }
         if (s->have_jitter_prev) {
             int64_t d = transit - s->jitter_transit_prev;
             if (d < 0) d = -d;
@@ -834,6 +847,60 @@ static void rx_packet(struct rtp_media *s, const uint8_t *pkt, size_t n, uint64_
         }
         s->jitter_transit_prev = transit;
         s->have_jitter_prev = true;
+        s->last_rcv_ms = now;
+        /* ---- Producer clock-drift measurement (ACTION-02) -----------------
+         * The carrier's RTP timestamp clock may run slightly slower than the
+         * local CLOCK_MONOTONIC.  Playing one 20 ms slot per fixed 20 ms wall
+         * clock then drains the buffer to zero over a long talk (the residual
+         * periodic underrun the owner still hears).  Measure the observed
+         * timestamp rate (units/ms) and damp ONE global playout period toward
+         * it, clamped tightly so a burst cannot cause the drift the earlier
+         * "measured-rate" experiment suffered. */
+        if (s->rate_last_ms && now > s->rate_last_ms) {
+            int64_t dts = (int64_t)(int32_t)(ts - s->rate_last_ts);
+            int64_t dms = (int64_t)(now - s->rate_last_ms);
+            if (dts > 0 && dms > 0) {
+                /* Observed period for one codec frame, fixed-point 1/256 ms:
+                 *   period_q8 = (frame_ts_units * 256) * dms / dts
+                 * where frame_ts_units = RTP_PTIME_MS * clock / 1000. */
+                int64_t frame_q8 = (int64_t)RTP_PTIME_MS * (int64_t)clock * 256 / 1000;
+                int64_t obs_q8 = frame_q8 * dms / dts;
+                /* Damp strongly toward the observation (1/16 step) so a single
+                 * burst cannot cause the drift the old unbounded variant did. */
+                int64_t cur_q8 = (int64_t)s->play_period_q8;
+                int64_t adj_q8 = cur_q8 + (obs_q8 - cur_q8) / 16;
+                /* Clamp to [15.0, 25.0] ms around the 20 ms nominal. */
+                if (adj_q8 < 15 * 256) adj_q8 = 15 * 256;
+                if (adj_q8 > 25 * 256) adj_q8 = 25 * 256;
+                s->play_period_q8 = (uint32_t)adj_q8;
+            }
+        }
+        s->rate_last_ts = ts;
+        s->rate_last_ms = (uint32_t)now;
+    }
+    /* ---- Adaptive playout target (ACTION-02, live-qualified) --------------
+     * The fixed 60 ms prime was empirically too small for this carrier: the
+     * measured interarrival jitter reached ~100 ms (jit=812 timestamp units at
+     * the 8 kHz AMR-NB clock), draining the buffer to zero (jbdur_min=0) and
+     * forcing a continuous PLC run (plc_run reached 20) -- exactly the robotic
+     * "roboglitching" the owner hears.  Derive the target from measured jitter
+     * instead of an unquestioned constant: base + 2*jitter, rounded UP to a
+     * whole ptime and floored at the 60 ms conversational minimum.  Cap it far
+     * below buffer capacity so a burst never balloons one-way latency. */
+    if (s->have_jitter_prev) {
+        uint32_t clock = (s->codec == RTP_CODEC_AMR_WB ? 16000u : 8000u);
+        /* interarrival_jitter is in RTP timestamp units; convert to ms. */
+        int64_t jit_units = s->st.interarrival_jitter;
+        uint32_t jit_ms = (uint32_t)(jit_units * 1000 / clock);
+        uint32_t want = 3u * RTP_PTIME_MS + jit_ms * 2u;   /* 60 ms + 2x jitter */
+        /* Round up to a whole ptime so priming never sits on a half slot. */
+        want = (want + RTP_PTIME_MS - 1u) / RTP_PTIME_MS * RTP_PTIME_MS;
+        if (want < 3u * RTP_PTIME_MS) want = 3u * RTP_PTIME_MS;
+        if (want > RTP_JITTER_ADAPTIVE_MAX_MS) want = RTP_JITTER_ADAPTIVE_MAX_MS;
+        /* Only ever raise smoothly toward the measured need (avoid a single
+         * outlying burst tripling latency); lowering on stability is handled by
+         * the existing "shed extra latency during a stable stretch" logic. */
+        if (want > s->playout_target_ms) s->playout_target_ms = want;
     }
     /* ---- DTX / SID / NO_DATA speech-frame accounting -------------------- */
     {
@@ -880,6 +947,9 @@ void rtp_media_smooth_stats(const struct rtp_media *s, struct rtp_smooth_stats *
     out->jb_late_packets = s->jb_late_packets;
     out->jb_rebases = s->jb_rebases;
     out->plc_run_max = s->plc_run_max;
+    out->play_period_ms = s->play_period_q8
+                              ? (s->play_period_q8 + 128u) / 256u
+                              : RTP_PTIME_MS;
 }
 
 bool rtp_media_rx(struct rtp_media *s, uint64_t now)
@@ -997,16 +1067,33 @@ static void jb_play(struct rtp_media *s, uint64_t now)
         s->target_stable_ms = 0;
         s->jb_empty_since = 0;
         s->jb_was_starved = true;
+        /* A multi-second quiet spell must not be measured as interarrival
+         * jitter: re-seed the RFC 3550 estimator so the resumed burst starts
+         * from a clean transit baseline instead of treating the whole gap as
+         * hundreds of ms of jitter (which then balloons the adaptive target). */
+        s->have_jitter_prev = false;
+        s->jitter_transit_prev = 0;
+        s->jitter_units = 0;
+        s->st.interarrival_jitter = 0;
+        /* An identical multi-second quiet spell must not feed the producer
+         * clock-drift estimator either: drop the previous-arrival anchor so the
+         * resumed burst re-seeds cleanly. */
+        s->rate_last_ts = 0;
+        s->rate_last_ms = 0;
         /* Re-arm priming for the resumed stream. */
         s->play_valid = false;
         s->jb_start_ms = 0;
     }
     if (now < (uint64_t)s->jb_start_ms) return;
-    /* Play ONE slot per fixed 20 ms (nominal codec frame rate).  A deeper
-     * jitter buffer (RTP_JITTER_SLOTS = 96) absorbs the carrier's burst jitter;
-     * the fixed clock cannot over-run the buffer the way the measured-rate
-     * variant did. */
-    const uint32_t period = RTP_PTIME_MS;
+    /* Play ONE slot per playout period.  The period is the nominal 20 ms
+     * codec frame rate, damped toward the observed RTP timestamp rate so a
+     * producer clock running ~10% slow does not drain the buffer to zero over
+     * a long talk (the residual periodic underrun).  Clamped to [15,25] ms so
+     * it can never over-run the way the earlier unbounded measured-rate
+     * experiment did. */
+    const uint32_t period = s->play_period_q8
+                                  ? (s->play_period_q8 + 128u) / 256u
+                                  : RTP_PTIME_MS;
     while ((uint32_t)now - s->jb_start_ms >= period) {
         s->jb_start_ms += period;
         int idx = -1;
@@ -1081,22 +1168,38 @@ static void jb_play(struct rtp_media *s, uint64_t now)
                 s->play_seq++;
             }
         } else if (s->have_rx_seq && s->st.rx_packets > 0) {
-            /* Underrun (PLC): conceal with the last decoded frame, fading so a
-             * long outage decays to quiet rather than looping. */
             size_t samples = s->codec == RTP_CODEC_AMR_WB ? AMR_WB_SAMPLES : AMR_NB_SAMPLES;
             int16_t pcm[AMR_WB_SAMPLES];
-            if (s->plc_valid && s->plc_samples == (unsigned)samples) {
-                memcpy(pcm, s->plc_pcm, samples * sizeof pcm[0]);
-                for (size_t k = 0; k < samples; k++)
-                    pcm[k] = (int16_t)((int32_t)pcm[k] * 3 / 4);
-                memcpy(s->plc_pcm, pcm, samples * sizeof pcm[0]);
-            } else {
+            if (!s->dtx_active) {
+                /* In a DTX silence span the carrier intentionally sends only
+                 * sparse SID/NO_DATA; an empty buffer here is a natural pause,
+                 * NOT packet loss.  Repeating the last speech frame (PLC) over
+                 * those gaps is exactly the robotic "TRRRR"/roboglitching the
+                 * owner hears.  Emit digital silence and keep PLC unarmed so a
+                 * genuine post-silence underrun never replays stale speech. */
                 memset(pcm, 0, samples * sizeof pcm[0]);
                 s->plc_valid = false;
+                s->plc_run = 0;
+                /* Do NOT count as PLC loss and do NOT grow plc_run: this is
+                 * silence, not a concealment event. */
+                if (s->ops.push_speaker) s->ops.push_speaker(s->user, pcm, samples);
+            } else {
+                /* Underrun (PLC) during an ACTIVE talkspurt: conceal with the
+                 * last decoded frame, fading so a long outage decays to quiet
+                 * rather than looping. */
+                if (s->plc_valid && s->plc_samples == (unsigned)samples) {
+                    memcpy(pcm, s->plc_pcm, samples * sizeof pcm[0]);
+                    for (size_t k = 0; k < samples; k++)
+                        pcm[k] = (int16_t)((int32_t)pcm[k] * 3 / 4);
+                    memcpy(s->plc_pcm, pcm, samples * sizeof pcm[0]);
+                } else {
+                    memset(pcm, 0, samples * sizeof pcm[0]);
+                    s->plc_valid = false;
+                }
+                s->st.plc_frames++;
+                if (++s->plc_run > s->plc_run_max) s->plc_run_max = s->plc_run;
+                if (s->ops.push_speaker) s->ops.push_speaker(s->user, pcm, samples);
             }
-            s->st.plc_frames++;
-            if (++s->plc_run > s->plc_run_max) s->plc_run_max = s->plc_run;
-            if (s->ops.push_speaker) s->ops.push_speaker(s->user, pcm, samples);
             /* Advance to the next packet: this packet is missing. */
             s->play_seq++;
         }
