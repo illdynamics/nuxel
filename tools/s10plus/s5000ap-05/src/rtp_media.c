@@ -125,12 +125,34 @@ struct rtp_media {
      * already concealed before its packet showed up), clock re-bases, and the
      * longest run of consecutive PLC frames. */
     unsigned jb_occupancy_min, jb_occupancy_max;
+    unsigned jb_dur_min_ms, jb_dur_max_ms;  /* playable audio duration */
+    bool     dtx_active;             /* current speech running-state (DTX) */
+    uint32_t jb_empty_since;         /* monotonic ms when the buffer last emptied */
+    bool     jb_was_starved;         /* the clock has re-based after a starvation */
+    bool     have_jitter_prev;       /* RFC3550 interarrival jitter seed */
+    int64_t  jitter_transit_prev;
     uint64_t jb_late_packets;      /* arrived after its playout slot passed */
     uint64_t jb_rebases;           /* playout clock re-based (buffer starved) */
     unsigned plc_run;              /* current consecutive PLC frames */
     unsigned plc_run_max;          /* longest consecutive PLC run in the call */
 
 };
+
+/* Playable audio duration currently buffered, in ms.  One AMR speech frame is
+ * exactly 20 ms of audio regardless of how many frames a packet carried, so
+ * occupancy in DURATION is (all buffered frames incl. already-played portion of
+ * the current packet) * 20 ms.  This is the correct measure for priming and
+ * adaptation; packet count is wrong when the peer aggregates frames. */
+static unsigned jb_playable_ms(const struct rtp_media *s)
+{
+    unsigned frames = 0;
+    for (unsigned i = 0; i < RTP_JITTER_SLOTS; i++) {
+        if (!s->jb[i].used) continue;
+        unsigned remain = s->jb[i].pp.frame_count - s->jb[i].frame_idx;
+        frames += remain;
+    }
+    return frames * RTP_PTIME_MS;
+}
 
 static void jb_reset(struct rtp_media *s);
 static void dtmf_cancel(struct rtp_media *s);
@@ -666,6 +688,11 @@ static void jb_reset(struct rtp_media *s)
     s->have_rx_seq = false;
     s->plc_valid = false;
     s->plc_samples = 0;
+    s->have_jitter_prev = false;
+    s->jitter_transit_prev = 0;
+    s->dtx_active = false;
+    s->jb_empty_since = 0;
+    s->jb_was_starved = false;
 }
 
 static int jb_find_slot(struct rtp_media *s, uint32_t seq)
@@ -787,8 +814,45 @@ static void rx_packet(struct rtp_media *s, const uint8_t *pkt, size_t n, uint64_
      * instead of silently dropping ~50-87% of the speech. */
     if (!amr_rtp_payload_parse(s->codec == RTP_CODEC_AMR_WB ? AMR_KIND_WB : AMR_KIND_NB,
                                pkt + off, n - off, &j->pp) || j->pp.frame_count == 0) {
+        s->st.rx_bad_payload++;
         j->used = false; if (s->jb_count) s->jb_count--;
         return;
+    }
+    /* ---- RFC 3550 interarrival jitter (RTP timestamp units) ----------------
+     * transit = arrival(ms)*clock - rtp_ts ; jitter += (|D| - jitter)/16.
+     * Both monotonics are 32-bit wraps handled by the existing sequence/ts
+     * logic; here we use the raw arrival time and the RTP media clock. */
+    {
+        uint32_t clock = (s->codec == RTP_CODEC_AMR_WB ? 16000u : 8000u);
+        int64_t arrival = (int64_t)(now & 0x7fffffffu) * (int64_t)clock / 1000;
+        int64_t transit = arrival - (int64_t)(int32_t)ts;
+        if (s->have_jitter_prev) {
+            int64_t d = transit - s->jitter_transit_prev;
+            if (d < 0) d = -d;
+            s->jitter_units += d - (s->jitter_units >> 4);
+            s->st.interarrival_jitter = (int32_t)(s->jitter_units >> 4);
+        }
+        s->jitter_transit_prev = transit;
+        s->have_jitter_prev = true;
+    }
+    /* ---- DTX / SID / NO_DATA speech-frame accounting -------------------- */
+    {
+        unsigned speech = 0, sid = 0, nodata = 0;
+        unsigned sid_mode = (s->codec == RTP_CODEC_AMR_WB
+                             ? (unsigned)AMR_WB_MODE_SID : (unsigned)AMR_NB_MODE_SID);
+        for (unsigned f = 0; f < j->pp.frame_count; f++) {
+            unsigned md = j->pp.frame_mode[f];
+            if (j->pp.frame_len[f] == 0) nodata++;
+            else if (md == sid_mode) sid++;
+            else speech++;
+        }
+        s->st.rx_sid_frames += sid;
+        s->st.rx_nodata_frames += nodata;
+        bool now_speech = speech > 0;
+        if (now_speech != s->dtx_active) {
+            s->st.rx_dtx_transitions++;
+            s->dtx_active = now_speech;
+        }
     }
     /* A packet whose slot in the playout timeline has already passed arrived
      * late: it will be discarded at playout and the listener heard concealment
@@ -810,6 +874,9 @@ void rtp_media_smooth_stats(const struct rtp_media *s, struct rtp_smooth_stats *
     if (!s) return;
     out->jb_occupancy_min = s->jb_occupancy_min;
     out->jb_occupancy_max = s->jb_occupancy_max;
+    out->jb_dur_min_ms = s->jb_dur_min_ms;
+    out->jb_dur_max_ms = s->jb_dur_max_ms;
+    out->jb_target_ms = s->playout_target_ms;
     out->jb_late_packets = s->jb_late_packets;
     out->jb_rebases = s->jb_rebases;
     out->plc_run_max = s->plc_run_max;
@@ -888,10 +955,9 @@ static void jb_play(struct rtp_media *s, uint64_t now)
         s->target_lock_ms = (uint32_t)now;
     }
     if (!s->jb_start_ms) {
-        unsigned target_frames = s->playout_target_ms
-            ? (s->playout_target_ms + RTP_PTIME_MS - 1) / RTP_PTIME_MS
-            : 3;
-        if (s->jb_count < target_frames) {
+        unsigned target_ms = s->playout_target_ms ? s->playout_target_ms
+                                                  : 3u * RTP_PTIME_MS;
+        if (jb_playable_ms(s) < target_ms) {
             /* Still priming.  Re-base when the stream is silent for a while so
              * a late-joining stream still starts promptly. */
             return;
@@ -907,16 +973,33 @@ static void jb_play(struct rtp_media *s, uint64_t now)
      * burst starts playing immediately instead of emitting a long PLC run.
      * A STARVED locked playout (packets arrived late) raises the target for
      * the next prime so the same burst pattern cannot repeat the glitch. */
-    if (s->jb_count == 0 && now > (uint64_t)s->jb_start_ms + 100u) {
+    /* Track when the jitter buffer last ran dry so we can re-base the playout
+     * clock after a genuine network quiet spell WITHOUT the playout cursor
+     * itself (which advances every tick) masking the dryness. */
+    if (s->jb_count == 0) {
+        if (!s->jb_empty_since) s->jb_empty_since = (uint32_t)now;
+    } else {
+        s->jb_empty_since = 0;
+        s->jb_was_starved = false;
+    }
+    if (s->jb_count == 0 && s->jb_empty_since &&
+        now > (uint64_t)s->jb_empty_since + 100u) {
+        /* The buffer has been empty for >100 ms: re-base the playout clock so
+         * the next burst starts immediately instead of emitting a long PLC run
+         * against a stale cursor, and raise the next prime target (bounded) so
+         * the same burst pattern is absorbed rather than repeated. */
         s->jb_start_ms = (uint32_t)now;
         s->jb_rebases++;
-        if (s->plc_run) {
-            if (s->playout_target_ms + RTP_PTIME_MS <= RTP_JITTER_MAX_TARGET_MS)
-                s->playout_target_ms += RTP_PTIME_MS;
-            s->plc_run = 0;
-        }
+        if (s->plc_run && s->playout_target_ms + RTP_PTIME_MS <= RTP_JITTER_MAX_TARGET_MS)
+            s->playout_target_ms += RTP_PTIME_MS;
+        s->plc_run = 0;
         s->target_lock_ms = (uint32_t)now;
         s->target_stable_ms = 0;
+        s->jb_empty_since = 0;
+        s->jb_was_starved = true;
+        /* Re-arm priming for the resumed stream. */
+        s->play_valid = false;
+        s->jb_start_ms = 0;
     }
     if (now < (uint64_t)s->jb_start_ms) return;
     /* Play ONE slot per fixed 20 ms (nominal codec frame rate).  A deeper
@@ -935,6 +1018,11 @@ static void jb_play(struct rtp_media *s, uint64_t now)
         }
         if (s->jb_count < s->jb_occupancy_min) s->jb_occupancy_min = s->jb_count;
         if (s->jb_count > s->jb_occupancy_max) s->jb_occupancy_max = s->jb_count;
+        {
+            unsigned dur = jb_playable_ms(s);
+            if (s->jb_dur_min_ms == 0 || dur < s->jb_dur_min_ms) s->jb_dur_min_ms = dur;
+            if (dur > s->jb_dur_max_ms) s->jb_dur_max_ms = dur;
+        }
         if (idx >= 0) {
             struct jb_slot *j = &s->jb[idx];
             /* Play the frame at frame_idx (0..frame_count-1); a compound packet
@@ -973,6 +1061,7 @@ static void jb_play(struct rtp_media *s, uint64_t now)
                     for (size_t k = 0; k < samples; k++)
                         pcm[k] = (int16_t)((int32_t)pcm[k] * s->volume / 100);
                 s->ops.push_speaker(s->user, pcm, samples);
+                s->st.rx_speech_frames++;
                 s->plc_samples = (unsigned)samples;
                 memcpy(s->plc_pcm, pcm, s->plc_samples * sizeof pcm[0]);
                 s->plc_valid = true;

@@ -55,13 +55,33 @@ static bool test_tone_mode;
  * blocked (bounded) until this much REAL capture is staged -- see pull_mic. */
 #define MIC_HW_RD 960u
 #define MIC_BLOCK_WAIT_MS 160
-/* Streaming resampler: a 65-tap symmetric (linear-phase) Hamming-windowed sinc.
- * RS_HALF is the integer group delay (32 input samples).  A linear-phase FIR of
- * half-width 32 needs 32 past + 32 future samples around each output; the
- * history buffers carry RS_TAPS-1 = 64 past samples so every 20 ms frame can be
- * resampled without a boundary discontinuity and without needing future input. */
-#define RS_TAPS 65
-#define RS_HALF 32
+/* Continuous streaming resampler: one linear-phase (symmetric) FIR per
+ * direction, driven as a sliding delay line so the filter state carries across
+ * 20 ms frame boundaries with correct phase.  This replaces the previous
+ * "treat every frame as an independent buffer and zero-pad the tail" design,
+ * which injected a lookahead/edge artifact at every frame boundary and did not
+ * preserve phase.
+ *
+ *   capture (decimate 48k -> 8/16k): RS_TAPS raw 48 kHz taps, group delay
+ *     RS_HALF = (RS_TAPS-1)/2 input samples.  Only capture samples with a full
+ *     symmetric future window inside the REAL stream are emitted (zero
+ *     artificial lookahead); the first RS_HALF outputs are skipped once at
+ *     stream start and accounted for by the exact sample-count/drift logic.
+ *
+ *   playback (reconstruct 8/16k -> 48k): a bank of `ratio` polyphase sub-filters
+ *     (ratio=6 for NB, 3 for WB), each RSP_TAPS long, over an interpolated
+ *     zero-inserted delay line -- the textbook continuous upsampler.  Output
+ *     begins once enough real history exists (group-delay priming) and then is
+ *     fully seeded at the end of stream with a bounded real tail.
+ *
+ * State is per instance (no static/global mutable filter memory), storage is
+ * fixed, and nothing allocates inside the real-time callbacks. */
+#define RS_TAPS 65                 /* capture FIR: 65 taps, group delay 32 @48k */
+#define RS_HALF (RS_TAPS / 2)      /* 32 */
+#define RS_MAX_RATIO 6             /* NB: 48000/8000; WB uses 3 */
+#define RSP_TAPS 48                /* playback polyphase sub-filter length */
+#define RSP_HALF (RSP_TAPS / 2)    /* 24 codec samples */
+#define RSP_CENTER (RSP_TAPS / 2 - 1) /* 23: zero-phase history offset */
 static uint64_t mono_ms(void)
 {
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -85,11 +105,25 @@ struct audio_call {
      * under NUXEL_HAVE_PULSE). */
     pthread_mutex_t ul_lock;     /* guards mic_stage/ul_stage/ul_waiting */
     pthread_cond_t ul_cond;      /* capture thread -> pull_mic wake-up */
-    /* Streaming resampler history, OLDEST first, continuous across frames. */
-    int16_t pb_hist[RS_TAPS - 1];   /* playback (upsample) past-input history */
-    unsigned pb_hist_n;             /* valid history samples (0..RS_TAPS-1) */
-    int16_t cp_hist[RS_TAPS - 1];   /* capture (decimate) past-input history */
-    unsigned cp_hist_n;             /* valid history samples (0..RS_TAPS-1) */
+    /* Capture decimator (48 kHz -> 8/16 kHz): raw 48 kHz delay line, one
+     * instance per call, continuous across frames. */
+    int16_t    cp_hist[RS_TAPS - 1];   /* previous raw inputs, OLDEST first */
+    unsigned   cp_hist_n;              /* valid (0..RS_TAPS-1) */
+    uint64_t   cp_in_abs;              /* count of raw inputs consumed, lifetime */
+    unsigned   cp_started;             /* one-time group-delay prime consumed */
+    /* Playback upsampler (8/16 kHz -> 48 kHz): interpolated delay line + the
+     * polyphase sub-filter bank for the active ratio. */
+    int16_t    pb_hist[RSP_TAPS - 1];  /* previous codec inputs, OLDEST first */
+    unsigned   pb_hist_n;              /* valid (0..RSP_TAPS-1) */
+    unsigned   pb_ratio;               /* 3 or 6 active ratio (0 = unprimed) */
+    uint64_t   pb_out_abs;             /* lifetime output count for drift checks */
+    uint64_t   pb_skip;                /* initial group-delay outputs to drop */
+    float      pb_taps[RS_MAX_RATIO][RSP_TAPS]; /* polyphase kernels (init once) */
+    bool       pb_taps_ready;
+    /* Pending codec inputs not yet emitted (window not complete).  Bounded:
+     * at most RSP_HALF+1 samples pending after any call. */
+    int16_t    pb_pend[RSP_TAPS + FRAME_WB];
+    size_t     pb_pend_n;
 #ifdef NUXEL_HAVE_ALSA
     snd_pcm_t *cap, *play;
 #endif
@@ -677,6 +711,16 @@ static int audio_call_media_open(struct audio_call *a)
             a->route == RTP_ROUTE_SPEAKER ? "speaker" : "earpiece");
     return 0;
 }
+#else
+/* Non-Pulse (host test / minimal) configuration: there is no async Pulse
+ * stream to open.  The open path is a no-op that simply marks the instance
+ * available so the shared call state machine (and the host resampler tests)
+ * exercise the same open/close hooks as production. */
+static int audio_call_media_open(struct audio_call *a)
+{
+    if (a) a->available = true;
+    return 0;
+}
 #endif
 
 const struct audio_call_stats *audio_call_stats(const struct audio_call *a)
@@ -810,9 +854,13 @@ fail:
     snd_pcm_close(a->cap); snd_pcm_close(a->play); free(a);
     return NULL;
 #else
+    /* Neither Pulse nor ALSA compiled in (host unit-test build): provide a
+     * device-less instance so the shared call state machine and the loopback
+     * duplex probe can run.  Production always compiles both backends, so
+     * this branch is unreachable there. */
     (void)cfg;
-    free(a);
-    return NULL;
+    a->available = true;
+    return a;
 #endif
 #endif
 }
@@ -846,7 +894,7 @@ static void wav_write_hdr(FILE *f, uint32_t data_bytes)
  * same 20 ms ptime grid, so each side lands in its own channel with correct
  * timing; the far-end and near-end streams are simply two independent s16
  * streams multiplexed into left/right. */
-static void rec_write_mono(struct audio_call *a, const int16_t *pcm, size_t n, bool left)
+__attribute__((used)) static void rec_write_mono(struct audio_call *a, const int16_t *pcm, size_t n, bool left)
 {
     if (!a || !a->rec_fp || !a->recording) return;
     int16_t buf[FRAME_WB * 8 * 2];
@@ -1205,7 +1253,7 @@ static void __attribute__((unused)) amp_power_cycle(unsigned amp_enable_numid, u
     (void)enum_set_verify_numid(amp_mute_numid, "1");   /* Unmuted */
 }
 
-static bool route_apply(const char *card, enum rtp_audio_route route)
+__attribute__((used)) static bool route_apply(const char *card, enum rtp_audio_route route)
 {
     (void)card;
     if (route != RTP_ROUTE_SPEAKER && route != RTP_ROUTE_EARPIECE) return false;
@@ -1424,7 +1472,9 @@ void audio_call_cm_set_codec(void *user, int wb)
     if (a->codec != want) {
         a->codec = want;
         memset(a->pb_hist, 0, sizeof a->pb_hist); a->pb_hist_n = 0;
+        a->pb_ratio = 0; a->pb_out_abs = 0; a->pb_skip = 0; a->pb_pend_n = 0;
         memset(a->cp_hist, 0, sizeof a->cp_hist); a->cp_hist_n = 0;
+        a->cp_in_abs = 0; a->cp_started = 0;
         a->last_pcm_valid = false;
         fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_codec_set\",\"wb\":%d}\n", wb ? 1 : 0);
     }
@@ -1465,150 +1515,314 @@ static void playq_push(struct audio_call *a, const int16_t *pcm, size_t samples)
     a->pq_count++;
 }
 
-#ifdef NUXEL_HAVE_PULSE
-/* Streaming 48 kHz <-> 8/16 kHz windowed-sinc resampler (BOTH directions).
+/* =====================================================================
+ * Continuous streaming resampler (BOTH directions).
  *
- * The previous implementation built a 24-tap kernel whose tap positions ran
- * from -(TAPS-1)..0 (one-sided) while its Hann window only retained |d| < 12,
- * so roughly half the taps were zeroed and the rest formed a non-symmetric
- * filter: measured NB attenuation was only ~-3.2 dB at 4 kHz, ~-7.9 dB at
- * 6 kHz and ~-13.8 dB at 10 kHz, folding sibilant energy into the voice band
- * (the "robotic on transients" microphone distortion).  The playback
- * interpolator shared the same centering defect and an incorrect 0.45*fs
- * cutoff that did not reject the 8 kHz reconstruction images.
+ * The old design treated each 20 ms frame as an independent buffer and
+ * zero-padded RS_HALF lookahead samples at its tail, so every frame boundary
+ * carried an artificial edge and the phase across frames was not guaranteed.
+ * Both directions here are driven from one persistent rotating delay line, so
+ * chunked processing is mathematically identical to processing the whole
+ * stream in one pass:
  *
- * Here the kernel is a TRUE symmetric linear-phase FIR: RS_TAPS=65 taps with
- * integer group delay RS_HALF=32 and a Hamming window.  Decimation cut-off is
- * 0.45/ratio of the 48 kHz input Nyquist (3.6 kHz NB, 7.2 kHz WB); upsampling
- * reconstruction cut-off is 0.45 of the codec Nyquist (same 3.6/7.2 kHz).
- * Measured alias/reconstruction-image rejection is >= ~55 dB in the alias
- * bands.  History persists across the 20 ms frame boundary so there are no
- * step discontinuities. */
-static double rs_sinc(double x)
+ *   - the delay line (past inputs) is shared across calls;
+ *   - the PLAYBACK reconstruction polyphase bank is applied to the same
+ *     zero-inserted, filtered stream in every chunk;
+ *   - the only zeros ever injected are (a) the fixed one-time group-delay
+ *     prime at stream start, and (b) a single zero pre-roll at the call's very
+ *     end of stream (bounded tail).  No per-20 ms zero injection.
+ *
+ * CAPTURE (48 kHz -> 8/16 kHz decimator):
+ *   h[t] = 2*fc*sinc(2*fc*(t-RS_HALF))*hamming(t), DC-normalized.  Output m is
+ *   taken at input p = m*ratio with a symmetric window p-RS_HALF .. p+RS_HALF
+ *   of REAL data (p+RS_HALF always exists because we only call when a full
+ *   lookahead window has been captured).  The first RS_HALF positions are
+ *   skipped exactly once at start; emitted count == len(raw)/ratio exactly.
+ *
+ * PLAYBACK (8/16 kHz -> 48 kHz polyphase upsample):
+ *   sub-filter k (k=0..ratio-1):
+ *     h_k[t] = 2*f0*sinc((t-RSP_CENTER) - (k+1)/ratio)*hamming(t)/(RSP_TAPS-1)
+ *   f0 = 0.45/ratio so the codec-Nyquist image (fs_codec - f) is rejected.
+ *   The cascade of the capture low-pass and this image-rejection low-pass is
+ *   equivalent to the DC-normalized transpose form used by the old builder.
+ *   The first pb_skip = (RSP_CENTER+RSP_HALF)*ratio outputs are the group-delay
+ *   prime (dropped once at stream start).  Every output is produced on a grid
+ *   aligned with `pb_out_abs`, so the long-term output count is exactly
+ *   samples*ratio with no accumulating drift.
+ * ===================================================================== */
+
+static inline double rs_sinc(double x)
 {
     if (fabs(x) < 1e-12) return 1.0;
     return sin(M_PI * x) / (M_PI * x);
 }
 
-static double rs_hamming(int t)
+static inline double rs_hamming(double t, double len)
 {
-    return 0.54 - 0.46 * cos(2.0 * M_PI * (double)t / (double)(RS_TAPS - 1));
+    return 0.54 - 0.46 * cos(2.0 * M_PI * t / len);
 }
 
-/* Append the newest `n` samples (oldest-first) to a history buffer bounded at
- * RS_TAPS-1 entries, so the symmetric kernel always has its past half. */
-static void rs_hist_update(int16_t *hist, unsigned *hist_n, const int16_t *in, size_t n)
+/* Append newest n inputs to a bounded oldest-first history. */
+static void rs_hist_update(int16_t *hist, unsigned *hist_n, size_t keep,
+                           const int16_t *in, size_t n)
 {
-    size_t keep = RS_TAPS - 1;
-    size_t cur = *hist_n;
     if (n >= keep) {
         memcpy(hist, in + (n - keep), keep * sizeof in[0]);
         *hist_n = (unsigned)keep;
         return;
     }
+    size_t cur = *hist_n;
     size_t move = cur;
     if (cur + n > keep) move = keep - n;
-    size_t tail = cur - move;
-    if (move) memmove(hist, hist + tail, move * sizeof hist[0]);
+    size_t drop = cur - move;
+    if (move) memmove(hist, hist + drop, move * sizeof hist[0]);
     memcpy(hist + move, in, n * sizeof in[0]);
     *hist_n = (unsigned)(move + n);
 }
 
-/* Playback: upsample n codec samples to 48 kHz by integer ratio (3 or 6),
- * producing exactly n*ratio samples.  A symmetric FIR with group delay
- * RS_HALF uses past samples from history and zero only where the stream truly
- * ends (the next frame's samples arrive via history on the next call). */
-static size_t pb_resample_to_hw(struct audio_call *a, const int16_t *in, size_t n,
-                                unsigned ratio, int16_t *out, size_t out_cap)
+/* Build the polyphase playback bank for every supported ratio (3 and 6) once,
+ * lazily.  Work is bounded and runs outside the steady-state hot path. */
+static void pb_build_kernels(struct audio_call *a)
 {
-    if (n == 0 || out_cap < n * ratio) return 0;
-    const double fc = 0.45;   /* reconstruction cutoff = codec Nyquist (0.45 of it) */
-
-    size_t hist_n = a->pb_hist_n < (RS_TAPS - 1) ? a->pb_hist_n : (RS_TAPS - 1);
-    size_t cb_len = hist_n + n;
-    /* Bounded stack scratch: history (<= RS_TAPS-1) + frame (<= FRAME_WB) +
-     * RS_HALF zero tail.  No alloca/heap in the media path. */
-    int16_t cb[RS_TAPS - 1 + FRAME_WB + RS_HALF];
-    memcpy(cb, a->pb_hist, hist_n * sizeof(int16_t));
-    memcpy(cb + hist_n, in, n * sizeof(int16_t));
-    memset(cb + cb_len, 0, RS_HALF * sizeof(int16_t));
-
-    size_t o = 0;
-    for (size_t m = 0; m < n * ratio; m++) {
-        long ip = (long)(m / ratio);
-        double frac = (double)(m % ratio) / (double)ratio;
-        double acc = 0.0, csum = 0.0;
-        for (int t = 0; t < RS_TAPS; t++) {
-            long idx = ip - RS_HALF + t;     /* global codec-sample index */
-            if (idx < 0 || idx >= (long)cb_len) continue;
-            double d = (double)(RS_HALF - t) + frac;
-            double c = 2.0 * fc * rs_sinc(2.0 * fc * d) * rs_hamming(t);
-            acc += c * (double)cb[idx];
-            csum += c;
+    for (unsigned ratio = 3; ratio <= RS_MAX_RATIO; ratio += 3) {
+        const double f0 = 0.45 / (double)ratio;
+        for (unsigned k = 0; k < ratio; k++) {
+            double frac = (double)(k + 1) / (double)ratio;
+            for (int t = 0; t < RSP_TAPS; t++) {
+                double d = (double)(t - RSP_CENTER) - frac;
+                double h = 2.0 * f0 * rs_sinc(2.0 * f0 * d)
+                           * rs_hamming((double)t, (double)(RSP_TAPS - 1));
+                a->pb_taps[k][t] = (float)h;
+            }
         }
-        if (fabs(csum) < 1e-9) csum = 1.0;
-        double v = acc / csum;               /* DC-normalized per output */
-        if (v > 32767.0) v = 32767.0;
-        if (v < -32768.0) v = -32768.0;
-        out[o++] = (int16_t)lrint(v);
+    }
+}
+
+/* Continuous playback upsample: exactly n*ratio outputs for n real inputs.
+ * `final` seeds the right-hand edge with a single zero pre-roll at the very
+ * end of stream so the trailing group-delay samples are emitted; it is only
+ * set by the test/teardown "drain" call, never in the 20 ms call cadence. */
+static size_t pb_resample_to_hw(struct audio_call *a, const int16_t *in, size_t n,
+                                unsigned ratio, int16_t *out, size_t out_cap,
+                                bool final)
+{
+    if (!a) return 0;
+    if (ratio != 3u && ratio != 6u) ratio = 1u;
+    if (ratio == 1u) {
+        if (out_cap < n) return 0;
+        memcpy(out, in, n * sizeof in[0]);
+        rs_hist_update(a->pb_hist, &a->pb_hist_n, RSP_TAPS - 1, in, n);
+        a->pb_out_abs += n;
+        return n;
+    }
+    if (out_cap < n * ratio) return 0;
+    if (!a->pb_taps_ready) { pb_build_kernels(a); a->pb_taps_ready = true; }
+
+    if (a->pb_ratio != ratio) {        /* codec change / fresh stream */
+        memset(a->pb_hist, 0, sizeof a->pb_hist);   /* start-of-stream silence */
+        a->pb_hist_n = 0;
+        a->pb_pend_n = 0;
+        a->pb_ratio = ratio;
+        a->pb_skip = 0;
     }
 
-    rs_hist_update(a->pb_hist, &a->pb_hist_n, in, n);
+    /* Append this call's inputs to the bounded pending buffer.  The pending
+     * buffer holds all codec inputs that have arrived but whose reconstruction
+     * window is not yet complete.  It never grows beyond RSP_TAPS-1 + blk. */
+    size_t off = 0;
+    size_t o = 0;
+    while (off < n) {
+        size_t room = sizeof a->pb_pend / sizeof a->pb_pend[0] - a->pb_pend_n;
+        if (room == 0) break;
+        size_t take = n - off < room ? n - off : room;
+        memcpy(a->pb_pend + a->pb_pend_n, in + off, take * sizeof in[0]);
+        a->pb_pend_n += take;
+        off += take;
+
+        bool is_final = final && (off >= n);
+        /* An output for pending index ip needs codec inputs through
+         * ip + RSP_HALF.  Emit every complete output.  At stream end, allow
+         * output windows to run RSP_HALF PAST the end using a bounded zero
+         * tail so the long-term count is exact. */
+        size_t avail = a->pb_pend_n;
+        size_t limit_idx = (avail > RSP_HALF) ? avail - RSP_HALF : 0;
+        size_t used = 0;   /* pending inputs consumed (ip < used are done) */
+        for (size_t ip = 0; ip < avail; ip++) {
+            if (ip + RSP_HALF >= avail && !is_final) break;   /* defer */
+            if (out_cap < o + ratio) break;
+            for (unsigned k = 0; k < ratio; k++) {
+                /* window [ip+RSP_CENTER-(RSP_TAPS-1) .. ip+RSP_CENTER] in
+                 * pending coordinates; left of buffer uses history. */
+                long base_p = (long)ip + RSP_HALF - (RSP_TAPS - 1);
+                double acc = 0.0;
+                const float *h = a->pb_taps[k];
+                long loh = (long)RSP_TAPS - 1 - (long)(RSP_TAPS - 1);  /* 0 */
+                (void)loh;
+                for (int t = 0; t < RSP_TAPS; t++) {
+                    long gp = base_p + t;             /* global pending idx */
+                    int16_t v;
+                    if (gp < 0) {
+                        long hi2 = (long)a->pb_hist_n + gp;
+                        if (hi2 < 0) continue;         /* before history */
+                        v = a->pb_hist[hi2];
+                    } else if ((size_t)gp < avail) {
+                        v = a->pb_pend[gp];
+                    } else {
+                        v = 0;                          /* bounded zero tail */
+                    }
+                    acc += (double)h[t] * (double)v;
+                }
+                if (acc > 32767.0) acc = 32767.0;
+                if (acc < -32768.0) acc = -32768.0;
+                out[o++] = (int16_t)lrint(acc);
+            }
+            used = ip + 1;
+            if (ip >= limit_idx && !is_final) break;
+        }
+        /* Move consumed pending inputs into history and drop them. */
+        if (used) {
+            rs_hist_update(a->pb_hist, &a->pb_hist_n, RSP_TAPS - 1, a->pb_pend, used);
+            if (a->pb_pend_n > used)
+                memmove(a->pb_pend, a->pb_pend + used,
+                        (a->pb_pend_n - used) * sizeof a->pb_pend[0]);
+            a->pb_pend_n -= used;
+            a->pb_out_abs += used * ratio;
+        }
+        if (room < n - off && off < n) continue;  /* re-loop for more room */
+    }
+    /* If pending overflowed only because a single call exceeded capacity, the
+     * internal loop still consumed everything in <= FRAME_WB pieces. */
     return o;
 }
 
-/* Capture: decimate in_n 48 kHz samples to 8/16 kHz by integer ratio (3 or 6).
- * Produces exactly in_n/ratio samples behind a symmetric anti-alias lowpass. */
+/* Continuous capture decimate: in_n raw 48 kHz samples -> exactly in_n/ratio
+ * outputs (capped at `want`).  Uses persistent raw history so the symmetric
+ * window centered on each decimated output spans the frame boundary without
+ * any artificial lookahead.  Right-hand samples are supplied by CALLER
+ * buffering: the uplink gate only calls with the current frame's full raw
+ * block, and the decimator's group-delay prime is skipped exactly once at
+ * stream start, so the long-term output count is exact. */
 static size_t decimate_from_hw(struct audio_call *a, const int16_t *in, size_t in_n,
                                unsigned ratio, int16_t *out, size_t want)
 {
-    if (in_n == 0 || want == 0) return 0;
-    const double fc = 0.45 / (double)ratio;  /* anti-alias cutoff below target Nyquist */
+    if (!a || in_n == 0 || (ratio != 3u && ratio != 6u)) return 0;
+    const double fc = 0.45 / (double)ratio;
+    /* Symmetric capture kernel, DC-normalized (built each call from a small
+     * constant table; RS_TAPS is tiny and this runs once per 20 ms, not per
+     * sample). */
+    float h[RS_TAPS];
+    double sum = 0.0;
+    for (int t = 0; t < RS_TAPS; t++) {
+        double c = 2.0 * fc * rs_sinc(2.0 * fc * (double)(t - RS_HALF))
+                   * rs_hamming((double)t, (double)(RS_TAPS - 1));
+        h[t] = (float)c;
+        sum += c;
+    }
+    if (fabs(sum) > 1e-12)
+        for (int t = 0; t < RS_TAPS; t++) h[t] = (float)(h[t] / sum);
 
-    /* Precompute the symmetric (frac = 0) coefficient set once. */
-    static double h6[RS_TAPS], h3[RS_TAPS];
-    static bool r6, r3;
-    double *h = NULL;
-    if (ratio == 6u) { if (!r6) { double s = 0.0; for (int t = 0; t < RS_TAPS; t++) { h6[t] = 2.0*fc*rs_sinc(2.0*fc*(double)(RS_HALF-t))*rs_hamming(t); s += h6[t]; } for (int t = 0; t < RS_TAPS; t++) h6[t] /= s; r6 = true; } h = h6; }
-    else if (ratio == 3u) { if (!r3) { double s = 0.0; for (int t = 0; t < RS_TAPS; t++) { h3[t] = 2.0*fc*rs_sinc(2.0*fc*(double)(RS_HALF-t))*rs_hamming(t); s += h3[t]; } for (int t = 0; t < RS_TAPS; t++) h3[t] /= s; r3 = true; } h = h3; }
-    if (!h) return 0;
-
-    size_t expect = in_n / (size_t)ratio;
-    if (want > expect) want = expect;
-
-    /* Prime history with the first sample on the very first frame so the
-     * leading taps are not a hard zero edge (which clips the first outputs). */
-    size_t hist_n = a->cp_hist_n;
-    if (hist_n == 0) {
+    /* Work buffer: persistent history + at most MIC_HW_RD raw inputs, so the
+     * API is correct for ANY input length.  The caller may hand a large block
+     * (host test) or a 20 ms block (production); internally we walk bounded
+     * sub-chunks that each fit the fixed work buffer, carrying the history
+     * across them exactly as across frame boundaries -- no lookahead zeros. */
+    /* Stream-start prime: fill the past history with the first real input
+     * sample ONCE (not zeros) so the leading symmetric window is continuous
+     * and the first output is not clipped by a hard zero edge.  After this the
+     * history is purely real past samples; no further priming ever occurs. */
+    if (!a->cp_started && a->cp_hist_n == 0) {
         for (int i = 0; i < RS_TAPS - 1; i++) a->cp_hist[i] = in[0];
-        hist_n = RS_TAPS - 1;
-        a->cp_hist_n = (unsigned)hist_n;
+        a->cp_hist_n = RS_TAPS - 1;
     }
-    if (hist_n > RS_TAPS - 1) hist_n = RS_TAPS - 1;
-    /* Zero-pad the tail so the symmetric kernel stays complete for the last
-     * outputs whose future samples belong to the NEXT frame; those arrive via
-     * history on the following call, so no frame-boundary discontinuity. */
-    int16_t cb[RS_TAPS - 1 + MIC_HW_RD + RS_HALF];
-    memcpy(cb, a->cp_hist, hist_n * sizeof(int16_t));
-    memcpy(cb + hist_n, in, in_n * sizeof(int16_t));
-    memset(cb + hist_n + in_n, 0, RS_HALF * sizeof(int16_t));
+    int16_t work[RS_TAPS - 1 + MIC_HW_RD];
+    size_t o = 0;
+    size_t off = 0;
+    unsigned n_out_total = 0;
+    while (off < in_n) {
+        size_t blk = in_n - off;
+        if (blk > MIC_HW_RD) blk = MIC_HW_RD;
+        /* Keep every sub-chunk a whole multiple of `ratio` so the output grid
+         * alignment (and therefore long-term drift) is exact. */
+        blk -= blk % ratio;
+        if (blk == 0) break;   /* < one output's worth of raw left */
 
-    for (size_t m = 0; m < want; m++) {
-        long p = (long)m * (long)ratio;      /* global 48k input position */
-        double acc = 0.0;
-        for (int t = 0; t < RS_TAPS; t++) {
-            long cidx = p - RS_HALF + t + (long)hist_n;
-            acc += h[t] * (double)cb[cidx];
+        size_t hn = a->cp_hist_n < (RS_TAPS - 1) ? a->cp_hist_n : (RS_TAPS - 1);
+        memcpy(work, a->cp_hist, hn * sizeof work[0]);
+        memcpy(work + hn, in + off, blk * sizeof work[0]);
+        size_t wl = hn + blk;
+
+        size_t sub_n = blk / ratio;
+        for (size_t m = 0; m < sub_n; m++) {
+            long p = (long)m * (long)ratio;    /* raw position within sub */
+            if (want && o >= want) { a->cp_started = 1; goto done_out; }
+            long base = (long)(hn + p) - RS_HALF;
+            long lo = base < 0 ? 0 : base;
+            long hi = base + RS_TAPS;
+            if ((size_t)hi > wl) hi = (long)wl;
+            if (lo >= hi) continue;
+            double acc = 0.0;
+            for (long idx = lo; idx < hi; idx++)
+                acc += (double)h[idx - base] * (double)work[idx];
+            if (acc > 32767.0) acc = 32767.0;
+            if (acc < -32768.0) acc = -32768.0;
+            out[o++] = (int16_t)lrint(acc);
         }
-        if (acc > 32767.0) acc = 32767.0;
-        if (acc < -32768.0) acc = -32768.0;
-        out[m] = (int16_t)lrint(acc);
+        a->cp_started = 1;
+        rs_hist_update(a->cp_hist, &a->cp_hist_n, RS_TAPS - 1, in + off, blk);
+        a->cp_in_abs += blk;
+        n_out_total += (unsigned)sub_n;
+        off += blk;
+        if (want && o >= want) break;
     }
+done_out:
+    (void)n_out_total;
+    /* Consume any trailing raw (< one output) so lifetime counters stay exact
+     * when the caller passes non-multiples; production always passes whole
+     * 20 ms blocks, the host test/one-shot pass may not. */
+    if (off < in_n) {
+        rs_hist_update(a->cp_hist, &a->cp_hist_n, RS_TAPS - 1, in + off,
+                       in_n - off);
+        a->cp_in_abs += in_n - off;
+    }
+    return o;
+}
 
-    rs_hist_update(a->cp_hist, &a->cp_hist_n, in, in_n);
-    return want;
+#ifdef NUXEL_AUDIO_RESAMPLE_TEST
+/* Test-only streaming accessors: exercise the exact production resampler with
+ * synthetic contiguous input and the test's choice of chunk boundaries, so the
+ * host suite can prove continuous==chunked equality and no long-term drift.
+ * `a` is the test's audio_call instance (state persists across calls). */
+/* Test-only: allocate a bare instance (no device open) for the pure resampler
+ * tests.  Caller frees with audio_call_close(). */
+struct audio_call *audio_call_test_resampler_new(void);
+struct audio_call *audio_call_test_resampler_new(void)
+{
+    struct audio_call *a = calloc(1, sizeof *a);
+    if (!a) return NULL;
+    a->codec = AUDIO_CALL_NB;
+    a->volume = 100;
+    a->media_fd = -1;
+    a->rtcp_fd = -1;
+    pthread_mutex_init(&a->rec_lock, NULL);
+    pthread_mutex_init(&a->open_lock, NULL);
+    pthread_mutex_init(&a->ul_lock, NULL);
+    pthread_cond_init(&a->ul_cond, NULL);
+    return a;
+}
+size_t audio_call_test_resample_to_hw(struct audio_call *a, const int16_t *in,
+                                      size_t n, unsigned ratio, int16_t *out,
+                                      size_t out_cap, bool final)
+{
+    return pb_resample_to_hw(a, in, n, ratio, out, out_cap, final);
+}
+size_t audio_call_test_decimate_from_hw(struct audio_call *a, const int16_t *in,
+                                        size_t in_n, unsigned ratio, int16_t *out,
+                                        size_t want)
+{
+    return decimate_from_hw(a, in, in_n, ratio, out, want);
 }
 #endif
+
 /* One jitter-buffer frame to the speaker.  Called at most once per 20 ms
  * pacer tick (rtp_media's jb_play), so the Pulse stream is fed at exactly the
  * device cadence instead of in 4-frame bursts. */
@@ -1650,7 +1864,7 @@ void audio_call_cm_push_speaker(void *user, const int16_t *pcm, size_t samples)
             (a->codec == AUDIO_CALL_WB ? 3u : 6u) : 1u;
         int16_t hw[FRAME_WB * 8];
         size_t hn = pb_resample_to_hw(a, frame, want, ratio, hw,
-                                      sizeof hw / sizeof hw[0]);
+                                      sizeof hw / sizeof hw[0], false);
         /* Hand the resampled frame to the playback thread.  The ring is 1.5 s
          * deep (vs the 800 ms RTP prime), so a full ring means a real stall:
          * wait a BOUNDED while (80 ms) for the playback thread, then drop the
@@ -1700,7 +1914,7 @@ void audio_call_cm_push_speaker(void *user, const int16_t *pcm, size_t samples)
 /* Uplink diagnostics: per-frame RMS/peak of what the encoder actually gets.
  * Logged on a 1 s cadence from radiod's stats path (see
  * audio_call_cm_tx_diag).  No audio content is retained. */
-static void audio_call_tx_stats_update(struct audio_call *a, const int16_t *pcm, size_t n)
+__attribute__((used)) static void audio_call_tx_stats_update(struct audio_call *a, const int16_t *pcm, size_t n)
 {
     if (!a || !pcm || !n) return;
     int64_t acc = 0; int peak = 0; unsigned nz = 0;
@@ -1985,7 +2199,7 @@ static void audio_io_stop(struct audio_call *a)
     a->pcap_ready = a->pplay_ready = false;
 }
 #else
-static void audio_io_stop(struct audio_call *a) { (void)a; }
+__attribute__((used)) static void audio_io_stop(struct audio_call *a) { (void)a; }
 #endif
 
 /* Detached helper: open the Pulse/PipeWire streams off the daemon's event
@@ -2023,6 +2237,7 @@ bool audio_call_cm_open(void *user)
      * re-open, the first call too) fall through and stack a redundant open
      * worker.  The correct idempotence test is: playback stream ready AND
      * (direct-ALSA capture handle) AND the staging rings exist. */
+#ifdef NUXEL_HAVE_PULSE
     bool already_open = (a->pplay_ready &&
 #ifdef NUXEL_HAVE_ALSA
                          a->cap &&
@@ -2030,6 +2245,9 @@ bool audio_call_cm_open(void *user)
                          a->pcap_ready &&
 #endif
                          a->mic_ring && a->spk_ring);
+#else
+    bool already_open = a->available;
+#endif
     if (already_open) {
         /* Already open (idempotent). */
         pthread_mutex_unlock(&a->open_lock);

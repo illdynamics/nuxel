@@ -68,10 +68,21 @@ struct rtp_stats {
     uint64_t tx_packets, tx_bytes, rx_packets, rx_bytes, rx_lost, rx_reordered,
              rx_dup, rx_bad_ssrc, rx_jitter_buf_overrun, tx_dtmf, rx_dtmf,
              rx_rtcp, tx_rtcp, plc_frames;
+    /* Fractional / codec-frame accounting kept distinct from packet counts:
+     * one RTP packet may carry several 20 ms AMR frames, and a DTX/SID packet
+     * carries no speech duration.  These make "received 45 packets/s" vs
+     * "heard 50 frames/s" reconcilable. */
+    uint64_t rx_speech_frames;     /* decoded-or-concealed 20 ms speech frames */
+    uint64_t rx_sid_frames;        /* SID (comfort-noise) frames seen */
+    uint64_t rx_nodata_frames;     /* NO_DATA / speech-lost frames seen */
+    uint64_t rx_bad_payload;       /* parse failures (malformed RFC 4867)   */
+    uint64_t rx_dtx_transitions;   /* speech<->DTX state changes             */
     uint32_t last_rx_seq;
+    uint32_t last_rx_ts;           /* last RTP media timestamp (media clock) */
     uint32_t last_rtcp_rx_ms;
     uint32_t last_tx_rtcp_ms;
     int32_t  last_rx_toa_ms;
+    int32_t  interarrival_jitter;  /* RFC 3550 jitter, RTP timestamp units   */
 };
 
 struct rtp_media;
@@ -124,7 +135,9 @@ const struct rtp_stats *rtp_media_stats(const struct rtp_media *s);
 /* Audio-smoothness snapshot (jitter-buffer occupancy, late arrivals, clock
  * re-bases and the longest PLC run).  Read-only diagnostics. */
 struct rtp_smooth_stats {
-    unsigned jb_occupancy_min, jb_occupancy_max;
+    unsigned jb_occupancy_min, jb_occupancy_max;   /* in packets (legacy) */
+    unsigned jb_dur_min_ms, jb_dur_max_ms;         /* playable audio duration */
+    unsigned jb_target_ms;                         /* current adaptive target */
     uint64_t jb_late_packets, jb_rebases;
     unsigned plc_run_max;
 };
