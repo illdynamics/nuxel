@@ -754,6 +754,9 @@ def _orientation_scope_watch_worker():
                 activated, present = _toplevel_app_id_lines(listing)
                 scope = current_app_scope()
                 stack = scope.get("stack") or []
+                if stack and os.environ.get("NUXEL_SCOPE_TRACE"):
+                    logger.info("scope trace stack=%d present=%s frames=%s",
+                                len(stack), present, [f.get("app_id") for f in stack])
                 if stack:
                     tracked = [frame.get("app_id") for frame in stack]
                     changed = False
@@ -763,6 +766,7 @@ def _orientation_scope_watch_worker():
                     # toplevel to stay absent for TWO consecutive polls before
                     # the claim is released (and the owner policy restored).
                     seen_missing = _SCOPE_REAPER.setdefault("missing", {})
+                    reaped_this_cycle = False
                     for app in tracked:
                         if app is None:
                             continue
@@ -774,17 +778,24 @@ def _orientation_scope_watch_worker():
                             ok = release_app_orientation(app)
                             logger.info(
                                 "orientation scope RELEASE (toplevel gone) app=%s "
-                                "result=%s", app, ok.get("action"))
+                                "result=%s ok=%s", app, ok.get("action"), ok.get("success"))
                             changed = True
-                            continue
+                            reaped_this_cycle = True
+                            break
                         seen_missing.pop(app, None)
+                    # Reassert only when nothing was reaped and the newest claim's
+                    # toplevel is genuinely present+active.  Reasserting in the
+                    # same cycle as a release would fight the restored pose.
+                    if not reaped_this_cycle:
                         top = stack[-1].get("app_id") if stack else None
                         top_present = _resolve_scope_identity(top, present) if top else None
-                        top_active = bool(top_present and (top_present in activated
-                                                          or len(present) == 1))
+                        # Re-assert only when the app's own toplevel is the
+                        # ACTIVATED one; a merely-mapped (backgrounded) app is
+                        # kept but not forced, and a teardown-in-progress
+                        # toplevel is never re-raised against a restore.
+                        top_active = bool(top_present and top_present in activated)
                         if top_active:
-                            surface_mode = orientation_mode_for_surface(top_present)
-                            wanted = app_scope_pose(top) or surface_mode
+                            wanted = app_scope_pose(top) or orientation_mode_for_surface(top_present)
                             if wanted and current_orientation_mode() != wanted:
                                 ok = set_orientation_mode(wanted)
                                 logger.info(

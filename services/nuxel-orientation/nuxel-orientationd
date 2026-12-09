@@ -15,6 +15,7 @@ Design rules this file enforces:
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import signal
@@ -201,6 +202,23 @@ def load_scopes(config=None):
     return scope_mod.OrientationScopes.from_document(doc)
 
 
+SCOPES_LOCK_PATH = "/run/nuxel-orientation/scopes.lock"
+
+
+class scope_lock:
+    """Exclusive advisory lock for the scope document (daemon + CLI writers)."""
+    def __enter__(self):
+        self._fh = open(P(SCOPES_LOCK_PATH), "a+")
+        fcntl.flock(self._fh.fileno(), fcntl.LOCK_EX)
+        return self
+    def __exit__(self, *exc):
+        try:
+            fcntl.flock(self._fh.fileno(), fcntl.LOCK_UN)
+        finally:
+            self._fh.close()
+        return False
+
+
 def save_scopes(scopes):
     _write_json(P(SCOPES_STATE_PATH), scopes.to_document())
 
@@ -239,7 +257,7 @@ def _apply_or_release(config, scopes, action):
     if kind == "apply":
         pose = action.get("pose")
         if pose:
-            result = _daemon_scope_ipc("scope_set", pose) or request_set(
+            result = _daemon_scope_ipc("scope_set", pose, app_id=action.get("app_id")) or request_set(
                 config, pose, apply_now=True)
     elif kind == "restore":
         mode = action.get("mode")
@@ -252,7 +270,7 @@ def _apply_or_release(config, scopes, action):
     return result
 
 
-def _daemon_scope_ipc(action, mode, target=None):
+def _daemon_scope_ipc(action, mode, target=None, app_id=None):
     """Ask the running daemon to apply ``mode`` for a scope action.
 
     Returns the daemon's verified status document, or ``None`` when no daemon
@@ -266,6 +284,8 @@ def _daemon_scope_ipc(action, mode, target=None):
     req_doc = {"action": action, "mode": mode, "apply": True}
     if action == "scope_cleanup":
         req_doc["target_orientation"] = target
+    if action == "scope_set":
+        req_doc["app_id"] = app_id
     req = _write_request(load_config(), req_doc)
     rid = req["request_id"]
     deadline = time.monotonic() + 12.0
@@ -291,7 +311,7 @@ def _daemon_scope_ipc(action, mode, target=None):
             "observed": last}
 
 
-def _app_scope_set(config, app_id, pose, surface_id=None):
+def _app_scope_set_unlocked(config, app_id, pose, surface_id=None):
     """Capture the owner policy, take the app pose, persist the claim.
 
     Ordering matters: the claim is persisted FIRST and the live transform is
@@ -303,7 +323,8 @@ def _app_scope_set(config, app_id, pose, surface_id=None):
     pose = scope_mod.validate_pose(pose)
     scopes = load_scopes(config)
     capture = _policy_capture(config) if not scopes.snapshot() else {}
-    previous_top = scopes.current()[0]
+    previous_top, previous_pose = scopes.current()
+    already_owns = scopes.owns(app_id)
     action = scopes.begin(app_id, pose, capture, surface_id=surface_id)
     # Switching directly between two scoped apps (universal switch/recent) is
     # one transition: drop the previous app's claim instead of returning
@@ -313,6 +334,12 @@ def _app_scope_set(config, app_id, pose, surface_id=None):
         scopes.release(previous_top)
     save_scopes(scopes)
     if not action:
+        return {"success": True, "app_id": app_id, "pose": pose,
+                "action": "noop", "snapshot": scopes.snapshot(),
+                "stack": scopes.frames(), "applied": True}
+    # Already on this app and pose, and the newest frame is still this claim:
+    # a repeated launch request must not re-drive the compositor transform.
+    if already_owns and previous_pose == pose and previous_top == app_id:
         return {"success": True, "app_id": app_id, "pose": pose,
                 "action": "noop", "snapshot": scopes.snapshot(),
                 "stack": scopes.frames(), "applied": True}
@@ -329,31 +356,37 @@ def _app_scope_set(config, app_id, pose, surface_id=None):
             "stack": scopes.frames(), "applied": True}
 
 
-def _app_scope_release(config, app_id):
+def _app_scope_release_unlocked(config, app_id):
     """Release the app claim and restore the captured owner policy exactly."""
     app_id = scope_mod.validate_app_id(app_id)
     scopes = load_scopes(config)
     action = scopes.release(app_id)
-    save_scopes(scopes)
     if not action:
+        save_scopes(scopes)
         return {"success": True, "app_id": app_id, "action": "noop",
                 "snapshot": scopes.snapshot(), "stack": scopes.frames(),
                 "applied": True}
+    # Apply the restore BEFORE persisting the release.  A concurrent reaper
+    # poll then sees the claim still present, so it cannot release twice, and
+    # a crash between the two steps leaves a recoverable snapshot, not a
+    # half-released document.
     result = _apply_or_release(config, scopes, action)
+    save_scopes(scopes)
     return {"success": bool(result and result.get("success")), "app_id": app_id,
             "action": action.get("kind"), "snapshot": scopes.snapshot(),
             "stack": scopes.frames(), "applied": bool(result and result.get("success"))}
 
 
-def _app_scope_cleanup(config):
+def _app_scope_cleanup_unlocked(config):
     """Session/bridge/compositor restart or crash recovery: drop the stack and
     return to the captured owner policy exactly once."""
     scopes = load_scopes(config)
     action = scopes.release_all()
-    save_scopes(scopes)
     if not action:
+        save_scopes(scopes)
         return {"success": True, "action": "noop", "applied": True}
     result = _apply_or_release(config, scopes, action)
+    save_scopes(scopes)
     return {"success": bool(result and result.get("success")),
             "action": action.get("kind"), "applied": bool(result and result.get("success"))}
 
@@ -380,7 +413,7 @@ def _bind_scope_identity(scopes, compositor_app_id):
     return None
 
 
-def _app_scope_reconcile(config, active_apps):
+def _app_scope_reconcile_unlocked(config, active_apps):
     """Bind the persisted stack to the compositor's toplevels.
 
     ``active_apps`` are compositor app_ids from the trusted listing.  The
@@ -424,6 +457,27 @@ def _app_scope_reconcile(config, active_apps):
         save_scopes(scopes)
     return {"success": True, "actions": results, "acted": acted,
             "snapshot": scopes.snapshot(), "stack": scopes.frames()}
+
+
+def _locked(fn, *a, **k):
+    with scope_lock():
+        return fn(*a, **k)
+
+
+def _app_scope_set(config, app_id, pose, surface_id=None):
+    return _locked(_app_scope_set_unlocked, config, app_id, pose, surface_id=surface_id)
+
+
+def _app_scope_release(config, app_id):
+    return _locked(_app_scope_release_unlocked, config, app_id)
+
+
+def _app_scope_cleanup(config):
+    return _locked(_app_scope_cleanup_unlocked, config)
+
+
+def _app_scope_reconcile(config, active_apps):
+    return _locked(_app_scope_reconcile_unlocked, config, active_apps)
 
 
 def _trial_seconds(config):
@@ -1238,7 +1292,7 @@ class Runtime:
         return bool(result.get("applied"))
 
     def set_mode(self, mode, apply_now=True, arm_trial=False, trial_seconds=None,
-                 request_id=None):
+                 request_id=None, target_orientation=None):
         mode = validate_mode(mode)
         # Any explicit request ends the cold-boot hold.  A set-to-portrait
         # keeps the recorded previous mode until the owner unlocks.
@@ -1256,6 +1310,11 @@ class Runtime:
             except Exception:
                 sensor_orient = None
         requested = choose_initial_orientation(mode, self.last, sensor_orient)
+        if isinstance(target_orientation, int) and \
+                target_orientation in allowed_orientations(mode):
+            # A scope restore knows the EXACT captured pose; honour it instead
+            # of re-deriving a legal-but-different orientation for an auto mode.
+            requested = target_orientation
         # An auto policy with no live gravity source is selectable, but it can
         # never perform an automatic rotation.  Do not arm a human-confirmation
         # trial for a transform that no sensor can drive: a timeout rollback
@@ -1402,15 +1461,25 @@ class Runtime:
                 # the mode policy without re-applying so set_mode does not pick
                 # a legal-but-wrong pose, then apply the captured orientation.
                 if action == "scope_set":
-                    self.set_mode(doc.get("mode"), apply_now=True,
-                                  request_id=rid)
+                    # Apply only if the scope document still owns this claim.
+                    # A rapid close->cleanup->new-open can otherwise apply a
+                    # stale pose after the claim was already released.
+                    cur = load_scopes(self.config)
+                    app = doc.get("app_id")
+                    if app and cur.owns(app):
+                        self.set_mode(doc.get("mode"), apply_now=True,
+                                      request_id=rid)
                 elif action == "scope_cleanup":
                     want = doc.get("target_orientation")
-                    self.set_mode(doc.get("mode"), apply_now=False,
-                                  request_id=rid)
-                    if isinstance(want, int) and want in allowed_orientations(self.mode):
-                        self._apply(want, "scope-cleanup")
-                        self._publish()
+                    # Apply the captured pose THROUGH the verified set_mode
+                    # transaction (failure rollback included).  For a fixed
+                    # owner mode the captured pose IS that mode's legal pose;
+                    # for an auto mode apply the captured discrete pose after
+                    # switching the policy without a transform.
+                    self.set_mode(doc.get("mode"), apply_now=True,
+                                  request_id=rid,
+                                  target_orientation=want
+                                  if isinstance(want, int) else None)
             try:
                 os.unlink(path)
             except OSError:

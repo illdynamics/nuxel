@@ -65,6 +65,9 @@ systemctl daemon-reload
 python3 -m py_compile /usr/libexec/nuxel/nuxel-orientationd
 /usr/libexec/nuxel/nuxel-orientationd selftest
 echo '== restart orientation owner (transform is re-applied on start)'
+# A deploy is not a crash-fallback site: always drop any in-flight app claim so
+# the device starts the re-qualification from the owner policy, not a stale pose.
+/usr/libexec/nuxel/nuxel-orientationd app-scope cleanup >/dev/null 2>&1 || true
 systemctl restart nuxel-orientationd
 systemctl restart nuxel-bridge nuxel-http-bridge
 sleep 3

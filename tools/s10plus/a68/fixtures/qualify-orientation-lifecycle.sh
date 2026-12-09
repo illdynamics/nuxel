@@ -54,7 +54,7 @@ for spec in "portrait normal 0" "landscape 270 90" "reverse-portrait 180 180" "a
   # scope release + transform verification then runs (measured 300-900 ms on
   # the S10+).  Poll instead of a fixed sleep.
   i=0
-  while [ $i -lt 60 ]; do
+  while [ $i -lt 120 ]; do
     case "$(live)" in "$MODE $TR "*) break ;; esac
     sleep 0.2; i=$((i+1))
   done

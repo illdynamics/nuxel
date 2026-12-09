@@ -16,6 +16,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
+#include <signal.h>
 #include <fcntl.h>
 #include <errno.h>
 #include <unistd.h>
@@ -60,6 +62,10 @@ static const struct wl_registry_listener reg_listener = { reg_global, NULL };
 
 int main(int argc, char **argv) {
     app_id = (argc > 1) ? argv[1] : "Stremio";
+    /* Never leave an orphan toplevel behind when the qualification shell is
+       killed (a stale fixture looked exactly like a live app claim). */
+    prctl(PR_SET_PDEATHSIG, SIGTERM);
+    if (getppid() == 1) return 0;
     dpy = wl_display_connect(NULL);
     if (!dpy) { fprintf(stderr, "CONNECT_FAIL\n"); return 2; }
     struct wl_registry *reg = wl_display_get_registry(dpy);
