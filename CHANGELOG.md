@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-12-09 — v0.9.60-beta: Mobile Stage 06/07 Crystal Clear Penguin — native VoLTE, independent dialers, Wonky ringtone and clean call lifecycle
+
+- **ID-specific call-control verbs end phantom self-call mis-selection.**
+  The legacy `AnswerCall`/`HangupCall` were no-argument, list-based selectors
+  that answered the first incoming offer or hung up the first call regardless
+  of state. When the owner's self-call leaves both an outbound leg and a
+  separately offered incoming leg, these selected the wrong leg and the stale
+  offer survived as an answerable phantom call. Added backward-compatible
+  `DialWithId`/`AnswerCallById`/`HangupCallById` and threaded them through
+  radiod (`cm_dial_with_id`/`cm_answer`/`cm_hangup`), the oFono facade (atomic
+  Dial with real call id, no GetCalls heuristic), the radio bridge, the
+  per-user radio client, the GTK4 dialer (per-leg answer/hangup incl. a
+  separate waiting-offer id) and the restricted lockscreen controls (refuse
+  stale ids, never fall back to another leg).
+- **Incoming-call lifecycle.** The production watcher reconciles the complete
+  Radio1 call set on every state change, rings only a genuine unanswered offer
+  that does not already own the audio plane, names owner loss on the bus, and
+  withdraws the freedesktop notification and ring worker on terminal states so
+  no ring, worker or notification survives hangup/answer/CANCEL/BYE.
+- **Wonky ringtone ships as the default incoming-call cue.** The exact owner
+  `assets/nuxel-wonky-ringtone.wav` (44.1 kHz stereo 24-bit PCM, 4.48 s,
+  sha256 `ce0822…f631`) is played via `pw-play` with the 425 Hz cadence only as
+  a missing-asset fallback. POW volume/power cues are unchanged.
+- **Native build and host test provenance.** radiod, oFono bridge, radio bridge
+  and the GTK4 dialer all compile cleanly on-device (aarch64, `-Werror`); the
+  full S5000AP host suite is green including all 11 VoLTE call scenarios,
+  full-duplex, RTP/RTCP, RFC 4733 DTMF, and jitter-buffer endurance.
+- **Release-asset lockstep repaired.** The Home service-worker cache token now
+  matches `manifest.json` (`mobile-endgame-offline-2`), and the Wonky WAV is
+  verified by the release gate as a tracked, non-empty RIFF WAVE.
+
 ## 2026-12-09 — v0.9.48-beta: PERF18W final polish — application-scoped orientation
 
 - **Application-scoped orientation.** Forcing an app's orientation (Stremio
