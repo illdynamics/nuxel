@@ -169,6 +169,15 @@
     ]);
   }
 
+  function notifyNetworkChanged() {
+    try {
+      document.dispatchEvent(new CustomEvent('nuxel:network-changed'));
+      if (window.parent !== window && window.parent.document) {
+        window.parent.document.dispatchEvent(new window.parent.CustomEvent('nuxel:network-changed'));
+      }
+    } catch (e) { /* cross-origin app: periodic refresh remains available */ }
+  }
+
   function apply(mode) {
     if (operationPending) return;
     busy(true);
@@ -177,6 +186,7 @@
       if (!r || r.success === false) {
         setText('sharing-result', mode + ' FAILED: ' + ((r && (r.error || r.last_error || r.detail)) || 'helper did not confirm'));
       }
+      notifyNetworkChanged();
       return refresh();
     }).finally(function () { busy(false); });
   }
@@ -199,6 +209,7 @@
       if (!r || r.success === false) {
         setText('sharing-result', action + ' FAILED: ' + ((r && (r.error || r.detail)) || 'unknown'));
       }
+      notifyNetworkChanged();
       return refresh();
     }).finally(function () { busy(false); });
   }
@@ -214,10 +225,11 @@
         setText('sharing-result', action + ' FAILED: ' + ((r && (r.error || r.detail)) || 'unknown'));
       }
       if (r && r.success && r.generated_password) {
-        // One-time local display, never persisted in the DOM after navigation.
+        // Display only in the local UI; never log this credential.
         setText('sharing-result', 'Generated hotspot password: ' + r.generated_password);
       }
       if (pass) pass.value = '';
+      notifyNetworkChanged();
       return refresh();
     }).finally(function () { busy(false); });
   }

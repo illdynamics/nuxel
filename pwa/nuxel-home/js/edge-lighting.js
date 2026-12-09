@@ -493,7 +493,7 @@
           status.lastEventAt = Date.now();
           applyEvent(ev);
         }
-      }, function (err) {
+      }).catch(function (err) {
         polling = false;
         if (status.provider !== 'unavailable') diag('EDGE_LIGHTING_POLL_FAIL ' + String((err && err.message) || err));
         status.provider = 'unavailable';
