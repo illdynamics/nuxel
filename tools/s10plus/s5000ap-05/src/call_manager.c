@@ -99,6 +99,19 @@ static void info_of(const struct cm_call *c, struct cm_call_info *o, uint64_t no
         o->jb_late_packets = sm.jb_late_packets;
         o->jb_rebases = sm.jb_rebases;
         o->plc_run_max = sm.plc_run_max;
+        o->jb_dur_min_ms = sm.jb_dur_min_ms;
+        o->jb_dur_max_ms = sm.jb_dur_max_ms;
+        o->jb_target_ms = sm.jb_target_ms;
+        if (rs) {
+            o->interarrival_jitter = rs->interarrival_jitter;
+            o->rx_speech_frames = rs->rx_speech_frames;
+            o->rx_sid_frames = rs->rx_sid_frames;
+            o->rx_nodata_frames = rs->rx_nodata_frames;
+            o->rx_bad_payload = rs->rx_bad_payload;
+            o->rx_dtx_transitions = rs->rx_dtx_transitions;
+            o->rtp_rx_dup = rs->rx_dup;
+            o->rtp_rx_reordered = rs->rx_reordered;
+        }
     }
     if (E && E->ops.audio.stats) {
         E->ops.audio.stats(E->ops.audio_user, &o->audio_capture_frames,
@@ -167,11 +180,17 @@ static struct cm_call *alloc_call(struct cm *m)
             E->calls[i].id = ++E->next_id;
             if (!E->calls[i].id) E->calls[i].id = ++E->next_id;
             /* Default the call to the handset EARPIECE receiver (the normal
-             * phone path).  audio_call.c opens with the same earpiece default
-             * and applies it to the mixer; the call manager must agree, or the
-             * route churns earpiece->speaker on every call activation.  The
-             * owner can still switch to Speaker with SetAudioRoute. */
-            E->calls[i].route = RTP_ROUTE_EARPIECE;
+             * phone path), unless NUXEL_CALL_DEFAULT_ROUTE=speaker/loudspeaker
+             * requests the speakerphone-first policy.  audio_call.c applies the
+             * SAME env-driven default_route() to the mixer; the call manager
+             * must agree, or the route churns on every call activation.  The
+             * owner can still switch with SetAudioRoute. */
+            {
+                const char *dr = getenv("NUXEL_CALL_DEFAULT_ROUTE");
+                E->calls[i].route =
+                    (dr && (!strcmp(dr, "speaker") || !strcmp(dr, "loudspeaker")))
+                    ? RTP_ROUTE_SPEAKER : RTP_ROUTE_EARPIECE;
+            }
             E->calls[i].media_fd = -1;
             return &E->calls[i];
         }
@@ -501,6 +520,8 @@ static bool media_open(struct cm *m, struct cm_call *c, const struct sdp_session
     struct rtp_media *media = rtp_media_open(&rops, &local, &raddr, ck,
         ck == RTP_CODEC_AMR_WB ? 8u : 7u, chosen.pt, E->ops.audio_user);
     if (!media) { close(fd); c->media_fd = -1; return false; }
+    if (remote->dtmf_pt)
+        rtp_media_set_dtmf(media, remote->dtmf_pt, remote->dtmf_clock);
     rtp_media_set_rtcp(media, fd, local.port ? (uint16_t)(local.port + 1u) : 0, 0);
     /* a=rtcp:<port> from the answer/offer: the port the peer sends its RRs to
      * and expects our RRs from.  Measured: the carrier sends RTCP to this
@@ -580,6 +601,8 @@ static bool cm_on_sdp(void *user, unsigned handle, const char *sdp, size_t sdp_l
                     c->media = rtp_media_open(&rops, &local, &raddr, ck, 7u,
                                               neg.chosen[0].pt, E->ops.audio_user);
                     if (!c->media) return false;
+                    if (neg.dtmf_pt)
+                        rtp_media_set_dtmf(c->media, neg.dtmf_pt, neg.dtmf_clock);
                     rtp_media_set_rtcp(c->media, c->media_fd,
                                        local.port ? (uint16_t)(local.port + 1u) : 0, 0);
                     if (s.rtcp_port) {
@@ -747,7 +770,8 @@ bool cm_route_parse(const char *s, enum rtp_audio_route *out)
     return false;
 }
 
-bool cm_dial(struct cm *m, const char *number, uint64_t now_ms)
+static bool cm_dial_impl(struct cm *m, const char *number, uint64_t now_ms,
+                        unsigned *out_id)
 {
 
     struct cm_impl *E = impl(m);    if (!m || !number || !E->voice_capable) return false;
@@ -769,6 +793,7 @@ bool cm_dial(struct cm *m, const char *number, uint64_t now_ms)
     }
     struct cm_call *c = alloc_call(m);
     if (!c) return false;
+    if (out_id) *out_id = c->id;
     c->direction = CM_DIR_OUTGOING;
     snprintf(c->number, sizeof c->number, "%s", digits);
     /* SDP offer needs the local media port; bind media now and include it. */
@@ -878,6 +903,18 @@ bool cm_dial(struct cm *m, const char *number, uint64_t now_ms)
     return true;
 }
 
+bool cm_dial(struct cm *m, const char *number, uint64_t now_ms)
+{
+    return cm_dial_impl(m, number, now_ms, NULL);
+}
+
+bool cm_dial_with_id(struct cm *m, const char *number, uint64_t now_ms,
+                    unsigned *out_id)
+{
+    if (out_id) *out_id = 0;
+    return cm_dial_impl(m, number, now_ms, out_id);
+}
+
 static size_t local_answer_sdp(struct cm_impl *E, void *cm_ptr, struct cm_call *c, char *out, size_t cap)
 {
     bool ipv6 = false;
@@ -928,7 +965,9 @@ bool cm_answer(struct cm *m, unsigned id)
     if (!bl) return false;
     const char *bp = c->sdp_answer_len ? c->sdp_answer : body;
     if (!ims_dialog_answer(&E->dialog, c->handle, bp, bl)) return false;
-    if (c->media) rtp_media_set_running(c->media, true);
+    /* Stop local ringing when the owner answers. Start full-duplex RTP only
+     * on IMS_EV_ANSWERED (the peer ACK), not while the 200 is in flight. */
+    if (E->ops.audio.set_ring) E->ops.audio.set_ring(E->ops.audio_user, false);
     c->answered_here = true;
     c->state = CM_CONNECTING;
     E->stats.answered++;
@@ -961,8 +1000,12 @@ bool cm_hangup(struct cm *m, unsigned id)
 
     struct cm_impl *E = impl(m);    struct cm_call *c = resolve_call(m, id);
     if (!c) return false;
-    if (c->state == CM_ACTIVE || c->state == CM_HELD) {
-        (void)ims_dialog_bye(&E->dialog, c->handle);
+    if (c->direction == CM_DIR_INCOMING &&
+        (c->state == CM_INCOMING || c->state == CM_RINGING))
+        return cm_reject(m, id);
+    if (c->state == CM_ACTIVE || c->state == CM_HELD ||
+        (c->direction == CM_DIR_INCOMING && c->state == CM_CONNECTING)) {
+        if (!ims_dialog_bye(&E->dialog, c->handle)) return false;
         E->stats.hangups++;
         call_end(m, c, CM_ENDED, 200, "hangup", 0);
         return true;

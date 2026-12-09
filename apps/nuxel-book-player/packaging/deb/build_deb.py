@@ -15,12 +15,14 @@ import tarfile
 import tempfile
 import time
 
+from source_archive import archive_version, unpack_source
+
 CONTROL = """Package: nuxel-bookplayer
-Version: 1.0.1
+Version: {version}
 Section: sound
 Priority: optional
 Architecture: all
-Depends: python3, python3-gi, python3-gi-cairo, gir1.2-gtk-4.0, gir1.2-adw-1, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-good-extras
+Depends: python3, python3-gi, python3-gi-cairo, gir1.2-gtk-4.0, gir1.2-adw-1, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good
 Recommends: gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, gstreamer1.0-libav, pulseaudio-utils
 Maintainer: Nuxel <nuxel@nuxel.dev>
 Homepage: https://github.com/illdynamics/nuxel
@@ -70,18 +72,17 @@ def _ar_entry(name, data):
     return out
 
 
+def _derived_version(tarball):
+    return archive_version(tarball)
+
+
 def build(tarball, output, stage=None):
+    version = _derived_version(tarball)
     work = tempfile.mkdtemp(prefix="nuxel-deb-")
     try:
         src = os.path.join(work, "src")
         os.makedirs(src)
-        with tarfile.open(tarball) as tar:
-            for member in tar.getmembers():
-                parts = member.name.split("/", 1)
-                if len(parts) < 2:
-                    continue
-                member.name = parts[1]
-                tar.extract(member, src)
+        unpack_source(tarball, src)
         root = os.path.join(work, "root")
         env = dict(os.environ)
         subprocess.run(["make", "-C", src, "install", "DESTDIR=" + root,
@@ -99,7 +100,7 @@ def build(tarball, output, stage=None):
                 with open(full, "rb") as fh:
                     files.append((rel, fh.read(), mode))
         control = _tar_bytes([
-            ("./control", CONTROL.encode(), 0o644),
+            ("./control", CONTROL.format(version=version).encode(), 0o644),
             ("./postinst", POSTINST.encode(), 0o755),
             ("./postrm", POSTRM.encode(), 0o755),
             ("./md5sums", _md5sums(files).encode(), 0o644),

@@ -1,5 +1,116 @@
 # Changelog
 
+## 2026-12-09 — v0.9.66-beta: triple-sweep issue fixes (SSP kernel series de-dup, Makefile fail-closed, CI Node 24 pins)
+
+- **SSP kernel series de-duplicated (NX-005).** `0023-nuxel-ssp-native-`
+  `bringup-reconciled.patch` no longer re-declares 0020's `bSspShutdown` /
+  regulator / `set_mcu_power` hunks; it now layers only its incremental native
+  peer + `nuxel_ssp_register_data()` + `nuxel_ssp_bcm_diag()` /
+  `nuxel_ssp_bringup_hw()` wiring on top of 0020. The full sorted series now
+  applies cleanly through `0023`/`0025`/`0026` (`git apply`+reverse verified
+  against the pinned `Linux4/android_kernel_samsung_exynos9820@f7194c1d`).
+  The experimental kernel-side two-phase firmware downloader `0027` is
+  documented as superseded/not-deployment-ready (README added); it duplicates
+  0023/0025/0026 and carries a known `pending_mutex` re-acquire hazard, so it
+  remains optional and is not applied by default.
+- **Makefile fails closed (NX-006).** `make assets`/`validate`/`ci` now abort
+  with a hard error when `tools/dedupe-assets.sh` or
+  `tools/verify-pwa-assets.sh` is missing/non-executable, instead of
+  warn-and-skip, and a verifier's non-zero exit fails the target.
+- **CI action pins on Node 24 (NX-009).** `actions/checkout@v4` →
+  `actions/checkout@v5`, `actions/upload-artifact@v4` →
+  `actions/upload-artifact@v6`, `actions/download-artifact@v4` →
+  `actions/download-artifact@v7` (all `node24`), resolving the runner's
+  deprecated-Node-20 warnings; parameters (`pattern`, `merge-multiple`,
+  `if-no-files-found`, `retention-days`) verified still supported.
+- **Version lockstep.** Whole-repo bump to **v0.9.66-beta** (VERSION + all
+  lockstep manifests/APKBUILDs/meson/systemd/OTA/VM/metainfo).
+- **Not claimed.** NX-004 (captured-image provenance) still requires a genuine
+  new physical capture; NX-007/NX-008 (private/ignored-but-tracked artifacts)
+  require an owner-approved history-remediation pass. No kernel `make` build or
+  device deployment was performed.
+
+
+## 2026-12-09 — v0.9.62-beta: v1.0.0 release-hardening integration (security, kernel, packaging, version lockstep)
+
+- **Integrated on top of v0.9.60-beta.** The final v1.0.0 release-hardening
+  branch was reconciled with `main` (Mobile Stage 06/07, v0.9.60-beta). The three
+  merge conflicts were resolved toward the stronger side: Home keeps the
+  canonical registry (`registry_version` 18) with main's cache token
+  (`mobile-endgame-offline-2`) so manifest/sw stay lockstep, and the Book Player
+  Debian builder keeps its source-derived package version plus a source-archive
+  version mismatch check instead of a hard-coded version.
+- **Security fixes.** Lock preset flow made honest — `set_pin` stores any 4–16
+  digit PIN (owner fallback `3838`), `set_mode("pin")` refuses guessable PINs
+  (`pin_too_weak`), the explicit swipe-only `unlock` preset removes every
+  credential without prompting, and the `pattern` preset stores pattern +
+  fallback PIN in one action. Vault/Authenticator PWA service-worker caches are
+  isolated, stale unlocks are cancelled, explicit wrong Vault passwords are
+  rejected, encrypted envelopes are validated before import, and Vault archive
+  KDF/ciphertext resource use is bounded.
+- **Kernel and packaging.** DECON 0031/0032 IOVMM lifetime patches rebased onto
+  the pinned clean kernel source; Book Player Debian metadata/CI artifact
+  version aligned (Book Player 1.0.3).
+- **Release gates.** New fail-closed `release-preflight.yml` (source/security
+  preflight, signed-catalog verification, main-only publication guard), NuxTore
+  catalog re-signed from committed sources (the unsigned demo stays
+  `UNSIGNED_REFUSED`), app registry restored to the canonical schema, and
+  regression guards retargeted to the current implementations — all of
+  `45000`, `a84`, `v086` and `pwnage110000` pass together.
+- **Version lockstep.** Whole-repo bump to **v0.9.62-beta**: `VERSION`,
+  package/manifest metadata, bridge/portal env, systemd units, APKBUILDs,
+  meson, Settings About, status bar/lockscreen, metainfo, OTA and VM snapshot.
+- **Not claimed.** Physical S10+ qualification of these security/kernel
+  changes and the v1.0.0 tag/release remain open; this bump does not assert
+  device acceptance.
+
+## 2026-12-09 — v0.9.62-beta merged to main (Mobile Stage 06/07 release)
+
+- **Release.** `cs/mobile-stage06-speaker-endgame` (PR #109) fast-forward
+  merged into `main`; authoritative `VERSION` and all lockstep manifests,
+  APKBUILDs, meson builds, bridge/portal env, About/version reporters, OTA,
+  VM snapshot and PWA manifests/service-worker cache token are at
+  **v0.9.62-beta**.
+- **Docs of record.** README, this changelog,
+  `pwn-mob/FINAL_MOBILE_STACK_ACCEPTANCE.{md,json}`,
+  `reports/S5000AP-07-TELEPHONY.md` and
+  `tools/s10plus/s5000ap-05/docs/VOICE_MEDIA_REPAIR_STAGE06.md` carry the
+  released state.
+- **Standing limitations.** Physical earpiece, 3.5 mm, USB-C and
+  Bluetooth/HFP routes remain deferred; owner-supervised carrier call and
+  reboot acceptance is the final physical gate.
+
+## 2026-12-09 — v0.9.62-beta: Mobile Stage 06/07 Crystal Clear Penguin — native VoLTE, independent dialers, Wonky ringtone and clean call lifecycle
+
+- **ID-specific call-control verbs end phantom self-call mis-selection.**
+  The legacy `AnswerCall`/`HangupCall` were no-argument, list-based selectors
+  that answered the first incoming offer or hung up the first call regardless
+  of state. When the owner's self-call leaves both an outbound leg and a
+  separately offered incoming leg, these selected the wrong leg and the stale
+  offer survived as an answerable phantom call. Added backward-compatible
+  `DialWithId`/`AnswerCallById`/`HangupCallById` and threaded them through
+  radiod (`cm_dial_with_id`/`cm_answer`/`cm_hangup`), the oFono facade (atomic
+  Dial with real call id, no GetCalls heuristic), the radio bridge, the
+  per-user radio client, the GTK4 dialer (per-leg answer/hangup incl. a
+  separate waiting-offer id) and the restricted lockscreen controls (refuse
+  stale ids, never fall back to another leg).
+- **Incoming-call lifecycle.** The production watcher reconciles the complete
+  Radio1 call set on every state change, rings only a genuine unanswered offer
+  that does not already own the audio plane, names owner loss on the bus, and
+  withdraws the freedesktop notification and ring worker on terminal states so
+  no ring, worker or notification survives hangup/answer/CANCEL/BYE.
+- **Wonky ringtone ships as the default incoming-call cue.** The exact owner
+  `assets/nuxel-wonky-ringtone.wav` (44.1 kHz stereo 24-bit PCM, 4.48 s,
+  sha256 `ce0822…f631`) is played via `pw-play` with the 425 Hz cadence only as
+  a missing-asset fallback. POW volume/power cues are unchanged.
+- **Native build and host test provenance.** radiod, oFono bridge, radio bridge
+  and the GTK4 dialer all compile cleanly on-device (aarch64, `-Werror`); the
+  full S5000AP host suite is green including all 11 VoLTE call scenarios,
+  full-duplex, RTP/RTCP, RFC 4733 DTMF, and jitter-buffer endurance.
+- **Release-asset lockstep repaired.** The Home service-worker cache token now
+  matches `manifest.json` (`mobile-endgame-offline-2`), and the Wonky WAV is
+  verified by the release gate as a tracked, non-empty RIFF WAVE.
+
 ## 2026-12-09 — v0.9.48-beta: PERF18W final polish — application-scoped orientation
 
 - **Application-scoped orientation.** Forcing an app's orientation (Stremio
@@ -51,6 +162,39 @@
   `docs/performance/20-silent-penguin/README.md`.
 - Regression baseline: 0 failed units, secure lockscreen/touch/GPU/DECON/
   networking/audio route/telephony services intact on the final image.
+
+## 2026-12-08 — v0.9.46-beta candidate (unreleased): Operation Penguin Phone Home — independent dialers and crystal-clear speakerphone VoLTE
+
+Live-device reconciliation and corrections for the mobile Stage 06/07
+speakerphone telephony mission:
+
+- **Microphone uplink capture lifecycle.** Initialise `cap_rate`/`play_rate`
+  to 48 kHz before any capture thread runs, so `pull_mic()`'s downmix ratio
+  never collapses to 1 during the async media-open window (the chipmunk/robotic
+  glitch that preceded starved-read silence). Fix media-open idempotence to key
+  off the direct-ALSA capture handle (`a->cap`) instead of the removed Pulse
+  `pcap`, and drop/close the ALSA capture handle at teardown so a prior XRUN
+  cannot persist into the next call as permanent `-EPIPE`/`-EAGAIN`.
+- **GNOME Calls outbound call binding.** After `Dial`, poll Radio1 `GetCalls`
+  for the real outbound call id and return its `/nuxel0/voicecallNN` path rather
+  than the phantom `/nuxel0/voicecall00`, so GNOME Calls binds its dial to the
+  actual call and gains in-call controls/state independently of Nuxel Phone.
+- **GNOME Calls Speaker/Mute relay.** Add `services/nuxel-callaudio-bridge`,
+  the session-bus relay that exposes `org.mobian_project.CallAudio` and
+  translates `SelectMode`/`EnableSpeaker`/`MuteMic` into
+  `Radio1Control.SetAudioRoute`/`SetMute`. Previously device-only.
+- **Speakerphone default.** Set `NUXEL_CALL_DEFAULT_ROUTE=speaker` in
+  `nuxel-radiod.service` so every call defaults to the built-in loudspeaker
+  (earpiece receiver remains deferred).
+- **CI.** Derive the nuxel-book-player Debian package version from the source
+  tarball instead of hardcoding a stale `1.0.1`, and sync the `bookplayer.yml`
+  dpkg/SBOM/artifact references, unblocking `test-and-package`.
+- **Repository hygiene.** Ignore private telephony forensic evidence (EFS/NV
+  snapshots, call recordings) and mission working documents.
+
+Physical acceptance (four carrier voicemail calls, reboot persistence, owner
+audio confirmation) is owner-supervised and reported in the Stage 06/07
+acceptance scoreboard.
 
 ## 2026-12-08 — v0.9.45-beta: Operation Penguin Post — instant native SMS, compose, contacts and sync
 

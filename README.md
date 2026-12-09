@@ -2,13 +2,44 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.47-beta — Operation Silent Penguin (implementation shipped, performance gate failed).**
-The pre-lockscreen cinema, startup cue and preload poster are removed with an
-idempotent, rollback-backed upgrade migration. Live qualification measured
-three optimized reboots (17.43/19.12/17.93 s to the visible locked launcher)
-slower than the mandatory unchanged baseline (10.877 s), so the release is
-unmerged on `cs/perf20-silent-penguin`; see
+**v0.9.66-beta — v1.0.0 release hardening on top of Mobile Stage 06/07
+Crystal Clear Penguin.** Carries the native VoLTE stack (RFC 4867
+octet-aligned AMR, 65-tap resampler, adaptive jitter/non-starving playout,
+DTX-aware PLC, RFC 4733 DTMF), two independent dialers — GNOME Calls (via the
+oFono facade) and Nuxel Phone (via Radio1) — sharing one native radio/media
+owner, ID-specific `AnswerCallById`/`HangupCallById`/`DialWithId` verbs, and
+the owner `nuxel-wonky-ringtone.wav` as the default incoming-call cue. On top:
+an honest lock-preset flow (strong-PIN gate only on the generic mode switch,
+swipe-only downgrade, pattern + fallback in one action), isolated
+Vault/Authenticator service-worker caches with validated encrypted envelopes
+and bounded archive resources, DECON IOVMM kernel patches rebased onto the
+pinned source, Book Player packaging aligned to 1.0.3, a fail-closed
+`release-preflight.yml` with re-signed NuxTore catalog and canonical app
+registry. Physical S10+ qualification of the hardening changes is still open.
+
+**This release (v0.9.66-beta) adds the triple-sweep issue fixes:** the SSP native
+bring-up kernel series is de-duplicated against 0020 so `0023`/`0025`/`0026`
+apply cleanly in sorted order (the experimental kernel-side two-phase firmware
+downloader `0027` is documented as superseded and not applied by default); the
+top-level Makefile `assets`/`validate`/`ci` targets now fail closed instead of
+warn-and-skip a missing required script; and the GitHub Actions checkout/artifact
+pins are bumped from Node 20 (deprecated) to Node 24. See
+[`NUXEL-TRIPLE-SWEEP-ISSUES.md`](NUXEL-TRIPLE-SWEEP-ISSUES.md) for the full ledger.
+[`reports/S5000AP-07-TELEPHONY.md`](reports/S5000AP-07-TELEPHONY.md) and
+[`tools/s10plus/s5000ap-05/docs/VOICE_MEDIA_REPAIR_STAGE06.md`](tools/s10plus/s5000ap-05/docs/VOICE_MEDIA_REPAIR_STAGE06.md).
+
+**Historical — v0.9.47-beta, Operation Silent Penguin** (implementation shipped,
+performance gate failed): pre-lockscreen cinema/startup cue/preload poster
+removed with an idempotent, rollback-backed migration; three optimized reboots
+measured slower than the unchanged baseline, so it stayed unmerged; see
 [`docs/performance/20-silent-penguin/README.md`](docs/performance/20-silent-penguin/README.md).
+
+**Historical — v0.9.46-beta, Operation Penguin Phone Home** (independent GNOME
+Calls + Nuxel Phone over shared VoLTE backend, corrected mic capture lifecycle,
+speakerphone-first audio): GNOME Calls binds its dial to the real
+`/nuxel0/voicecallNN`, and `nuxel-callaudio-bridge` relays Speaker/Mute to
+`Radio1Control`. See
+[`reports/S5000AP-07-TELEPHONY.md`](reports/S5000AP-07-TELEPHONY.md).
 
 **v0.9.45-beta — Operation Penguin Post: instant native SMS, compose,
 contacts and sync.** Messages now surfaces its full action row (New / Sync

@@ -77,6 +77,7 @@
       var panel = el('tab-' + tab.dataset.tab);
       if (panel) panel.classList.add('active');
       if (tab.dataset.tab === 'wifi') refreshWifi();
+      if (tab.dataset.tab === 'usbnet' && window.NuxelUsbNetworkSettings) window.NuxelUsbNetworkSettings.refresh();
       if (tab.dataset.tab === 'dns') refreshDns();
       if (tab.dataset.tab === 'vpn') refreshVpn();
       if (tab.dataset.tab === 'zerotier') refreshZt();

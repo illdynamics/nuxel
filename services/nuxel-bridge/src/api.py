@@ -258,7 +258,7 @@ DEV_LOOPBACK_BYPASS = (
 # downgrade. NUXEL_BRIDGE_VERSION is the host IMPLEMENTATION version and is
 # allowed to move independently.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.48-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.66-beta')
 
 # Canonical launcher registry, shared with the PWA (pwa/nuxel-common/app-registry.json)
 # and the native shell. The rootfs installs it at /etc/nuxel/app-registry/.
@@ -6352,7 +6352,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                              "vpn-status", "vpn-import", "vpn-up", "vpn-down",
                              "vpn-delete", "zerotier-status", "zerotier-join",
                              "zerotier-leave", "zerotier-enabled",
-                             "hotspot-status", "hotspot-start", "hotspot-stop",
+                             "hotspot-status", "hotspot-start", "hotspot-stop", "address-status",
                              "bluetooth-tether-status", "bluetooth-tether-start", "bluetooth-tether-stop",
                              "mobile-data", "mobile-data-status", "mobile-data-set"}
 

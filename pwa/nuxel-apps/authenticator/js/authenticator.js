@@ -5,6 +5,7 @@
   'use strict';
   var V = window.AuthVault, T = window.NuxelTotp;
   var KEY = 'nuxel-authenticator-envelope-v1';
+  var lockEpoch = 0;
   var el = function (id) { return document.getElementById(id); };
   var state = {
     env: null, key: null, accounts: [], filter: '', tick: null, codes: {},
@@ -18,7 +19,7 @@
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('show'); }, 2800);
   }
   function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function loadEnv() { try { var raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
+  function loadEnv() { var raw = localStorage.getItem(KEY); return raw === null ? null : V.importEnvelope(raw); }
   function storeEnv(env) {
     try { localStorage.setItem(KEY, JSON.stringify(env)); return true; }
     catch (e) { toast('could not save the vault: ' + e.message); return false; }
@@ -106,6 +107,7 @@
       return false;
     }
     state.keyring.autoBusy = true;
+    var epoch = lockEpoch, envelope = state.env;
     var pass = null;
     try {
       var res = await kr('authenticator-credential-get');
@@ -116,7 +118,8 @@
       pass = String(res.credential);
       res.credential = null;
       try {
-        var un = await V.unlock(state.env, pass);
+        var un = await V.unlock(envelope, pass);
+        if (epoch !== lockEpoch || envelope !== state.env || document.hidden) return false;
         state.key = un.key;
         state.accounts = un.accounts;
         showMain();
@@ -248,6 +251,7 @@
   }
 
   function lockVault(reason) {
+    lockEpoch++;
     state.key = null;
     state.accounts = [];
     state.codes = {};
@@ -266,26 +270,28 @@
   async function lockAction() {
     var pass = el('pass').value, pass2 = el('pass2').value;
     el('lock-error').textContent = '';
+    if (el('lock-go').disabled) return;
+    var epoch = lockEpoch;
+    el('lock-go').disabled = true;
     try {
       if (!state.env) {
         if (pass !== pass2) throw new Error('the two passphrases do not match');
         var v = await V.create(pass);
+        if (epoch !== lockEpoch || document.hidden) return;
+        if (!storeEnv(v.envelope)) throw new Error('the encrypted vault could not be stored on this device');
         state.env = v.envelope; state.key = v.key; state.accounts = [];
-        if (!storeEnv(state.env)) {
-          state.key = null; state.accounts = [];
-          throw new Error('the encrypted vault could not be stored on this device');
-        }
         showMain(); toast('Vault created');
         refreshKeyringState(false);
         return;
       }
       var un = await V.unlock(state.env, pass);
+      if (epoch !== lockEpoch || document.hidden) return;
       state.key = un.key; state.accounts = un.accounts;
       showMain(); toast('Unlocked');
       refreshKeyringState(false);
     } catch (e) {
       el('lock-error').textContent = e.message;
-    }
+    } finally { el('lock-go').disabled = false; el('pass').value = ''; el('pass2').value = ''; }
   }
 
   /* ---------------- codes ---------------- */
@@ -305,6 +311,8 @@
   }
 
   async function renderCodes() {
+    if (!state.key || document.hidden) return;
+    var epoch = lockEpoch;
     var now = Math.floor(Date.now() / 1000);
     var host = el('codes');
     var list = visible();
@@ -324,6 +332,7 @@
         try {
           code = await T.totp(T.base32Decode(a.secret), now, { algorithm: a.algorithm, digits: a.digits, period: a.period });
         } catch (e) { code = 'ERROR'; }
+        if (epoch !== lockEpoch || !state.key || document.hidden) return;
         state.codes = {};                 // drop the previous counter: bounded memory
         state.codes[cacheKey] = code;
       }
@@ -571,17 +580,21 @@
     var f = el('import-file').files[0];
     if (!f) { el('io-note').textContent = 'Choose a vault file first.'; return; }
     var fr = new FileReader();
-    fr.onload = function () {
+    fr.onload = async function () {
       try {
         var env = V.importEnvelope(String(fr.result));
-        el('io-note').textContent = 'Envelope accepted (' + env.kdf.iterations + ' iterations). Enter its passphrase to unlock it.';
-        state.env = env; state.key = null; state.accounts = [];
-        storeEnv(env); renderLock();
+        await V.unlock(env, el('import-pass').value);
+        if (!window.confirm('Replace the current encrypted Authenticator vault? Export a backup first.')) return;
+        if (!storeEnv(env)) throw new Error('Import could not be saved; the existing vault was preserved');
+        state.env = env;
+        lockVault();
         toast('Vault imported — unlock it with its passphrase');
       } catch (e) {
         el('io-note').textContent = e.message;
-      }
+      } finally { el('import-pass').value = ''; }
     };
+    if (f.size > 24 * 1024 * 1024) { el('io-note').textContent = 'Import exceeds the supported size'; return; }
+    fr.onerror = function () { el('io-note').textContent = 'Could not read the selected file'; el('import-pass').value = ''; };
     fr.readAsText(f);
   }
 
@@ -646,7 +659,8 @@
       el('wipe-note').textContent = 'Cannot confirm whether a saved keyring credential exists. Unlock the keyring and retry; the TOTP vault was NOT deleted.';
       return;
     }
-    try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
+    try { localStorage.removeItem(KEY); } catch (e) { el('wipe-note').textContent = 'Could not delete the encrypted vault from storage.'; return; }
+    if (state.tick) clearInterval(state.tick);
     stopKeyringPoll();
     clearOtpClipboardIfSame();
     state = {
@@ -725,15 +739,22 @@
       // Lock immediately on hide; an explicit foreground unlock is required.
       if (document.hidden && state.key) {
         lockVault('background');
-      }
+      } else if (document.hidden) { lockEpoch++; }
     });
     window.addEventListener('pagehide', function () { stopQr(false); lockVault(); });
     el('close').addEventListener('click', function () { try { window.close(); } catch (e) {} });
     el('selftest-summary').textContent = 'not run in this session';
 
-    state.env = loadEnv();
-    renderLock();
-    refreshKeyringState(true);
+    try {
+      state.env = loadEnv();
+      renderLock();
+      refreshKeyringState(true);
+    } catch (e) {
+      renderLock();
+      el('lock-go').disabled = true;
+      el('lock-title').textContent = 'Vault storage unavailable';
+      el('lock-error').textContent = 'Existing storage could not be read safely. Do not reset it; recover an encrypted backup or repair storage.';
+    }
 
     el('kr-unlock-go').addEventListener('click', keyringUnlockAction);
     el('kr-unlock-cancel').addEventListener('click', function () {

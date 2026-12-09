@@ -69,6 +69,13 @@ struct cm_call_info {
     /* Audio-smoothness diagnostics (jitter buffer + hidden PCM gaps). */
     unsigned jb_occupancy_min, jb_occupancy_max, plc_run_max;
     uint64_t jb_late_packets, jb_rebases, pcm_discontinuities;
+    /* RTP/jitter timeline (ACTION-02/06): occupancy in playable audio DURATION,
+     * the active target, interarrival jitter and DTX/SID/speech-frame counts so
+     * an interruption can be attributed to network / jitter / decoder / DTX. */
+    unsigned jb_dur_min_ms, jb_dur_max_ms, jb_target_ms;
+    int32_t  interarrival_jitter;
+    uint64_t rx_speech_frames, rx_sid_frames, rx_nodata_frames,
+             rx_bad_payload, rx_dtx_transitions, rtp_rx_dup, rtp_rx_reordered;
 };
 
 /* Audio: the manager calls these at the right moments. All may be NULL for
@@ -152,6 +159,12 @@ void cm_tick(struct cm *m, uint64_t now_ms);
 /* Application actions. All return false when the action is not valid in the
  * current state (honest refusals). */
 bool cm_dial(struct cm *m, const char *number, uint64_t now_ms);
+/* Same as cm_dial, but an atomic Dial that also reports the newly created
+ * call id (0 when refused). This lets the D-Bus caller bind its dial to the
+ * exact call object without a post-hoc GetCalls heuristic that can race a
+ * concurrent incoming offer (the phantom/self-call mis-selection defect). */
+bool cm_dial_with_id(struct cm *m, const char *number, uint64_t now_ms,
+                    unsigned *out_id);
 bool cm_answer(struct cm *m, unsigned id);
 bool cm_reject(struct cm *m, unsigned id);
 bool cm_hangup(struct cm *m, unsigned id);

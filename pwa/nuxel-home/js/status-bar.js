@@ -1,4 +1,4 @@
-// Nuxel Status Bar — v0.9.48-beta
+// Nuxel Status Bar — v0.9.66-beta
 //
 // SINGLE SOURCE OF TRUTH (briq-02d).  The handset used to serve a stale
 // v0.3.2 copy of this file while the repo (and the UTM VM) was on v0.4.x, so the
@@ -17,7 +17,7 @@
 class StatusBar {
     // Keep in sync with manifest.json ("nuxel.pwa_version") and sw.js
     // (CACHE_VERSION) - the registry test fails if the three ever diverge.
-    static get VERSION() { return '0.9.48-beta'; }
+    static get VERSION() { return '0.9.66-beta'; }
 
     constructor() {
         this.state = {
@@ -281,7 +281,11 @@ class StatusBar {
         // lockscreen and refreshed on unlock.
         this._pollPhoneStatus();
         this._pollBluetooth();
-        this._pollTimer = setInterval(() => { if (!this._statusInactive()) this._pollPhoneStatus(); }, 30000);
+        this._pollTimer = setInterval(() => {
+            if (this._statusInactive()) return;
+            this._pollPhoneStatus();
+            this._pollBluetooth();
+        }, 10000);
         this._pollLocation();
         this._locationPollTimer = setInterval(() => {
             if (!this._statusInactive()) this._pollLocation();
@@ -347,6 +351,19 @@ class StatusBar {
                 this.state.soundMode = mode;
                 this._renderSound();
             }
+        });
+
+        // The owner-facing network panels dispatch this after a completed
+        // change. Coalesce UI events; keep provider polling as a fallback.
+        document.addEventListener('nuxel:network-changed', () => {
+            if (this._networkRefreshTimer) clearTimeout(this._networkRefreshTimer);
+            this._networkRefreshTimer = setTimeout(() => {
+                if (this._statusInactive()) return;
+                this._pollPhoneStatus();
+                this._pollBluetooth();
+                this._pollSystemIndicators();
+                this._pollSharingLinks();
+            }, 250);
         });
 
         // Listen for bridge push events if available
@@ -739,7 +756,8 @@ class StatusBar {
     }
 
     async _pollBluetooth() {
-        if (this._statusInactive()) return;
+        if (this._statusInactive() || this._btPollPending) return;
+        this._btPollPending = true;
         try {
             if (typeof bridge === 'undefined' || !bridge.call) return;
             const st = await bridge.call('bluetooth', 'status', {});
@@ -763,6 +781,8 @@ class StatusBar {
             this.state.bluetoothState = 'error';
             this.state.bluetoothDiscovering = false;
             this._renderBluetooth();
+        } finally {
+            this._btPollPending = false;
         }
     }
 
@@ -800,8 +820,10 @@ class StatusBar {
     }
 
     async _pollSharingLinks() {
-        if (this._statusInactive()) return;
+        if (this._statusInactive() || this._sharingPollPending) return;
         if (typeof bridge === 'undefined' || !bridge.call) return;
+        this._sharingPollPending = true;
+        try {
         // Each read is independently bounded/guarded so one slow provider
         // never blocks the other two icons.
         const read = (ns, verb) => bridge.call(ns, verb, {}).catch(() => null);
@@ -839,6 +861,9 @@ class StatusBar {
         } catch (e) { this.state.btTether = 'off'; this._renderSharingLink(this.elements.btTether, 'off', 'Bluetooth tethering', ''); }
 
         this._publishCanonicalModel();
+        } finally {
+            this._sharingPollPending = false;
+        }
     }
 
     // Location indicator: the glyph reflects real provider state, not the
@@ -999,7 +1024,8 @@ class StatusBar {
     }
 
     async _pollSystemIndicators() {
-        if (this._statusInactive()) return;
+        if (this._statusInactive() || this._indicatorPollPending) return;
+        this._indicatorPollPending = true;
         try {
             if (typeof bridge === 'undefined' || !bridge.call) return;
             const ind = await bridge.call('system', 'indicators', {});
@@ -1019,6 +1045,8 @@ class StatusBar {
         } catch (e) {
             this.state.indicators = null;
             this._renderUsb();
+        } finally {
+            this._indicatorPollPending = false;
         }
     }
 
@@ -1149,7 +1177,8 @@ class StatusBar {
     }
 
     async _pollPhoneStatus() {
-        if (this._statusInactive()) return;
+        if (this._statusInactive() || this._phonePollPending) return;
+        this._phonePollPending = true;
         try {
             if (typeof bridge === 'undefined' || !bridge.getPhoneStatus) {
                 console.warn('StatusBar: bridge not available for phone status');
@@ -1159,6 +1188,8 @@ class StatusBar {
             this._onStatusUpdate(status);
         } catch (e) {
             console.warn('StatusBar: phone status poll failed:', e.message || e);
+        } finally {
+            this._phonePollPending = false;
         }
     }
 

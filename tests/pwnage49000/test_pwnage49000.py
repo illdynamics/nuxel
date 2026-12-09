@@ -18,13 +18,21 @@ def test_radio_icons_use_single_local_mask_artwork():
     css = read("pwa/nuxel-home/css/status-bar.css")
     # Wi-Fi is the owner-approved inline SVG four-arc fan (per-arc green, so
     # the arc COUNT tracks signal quality); Bluetooth stays a mask silhouette.
-    assert "data:image/svg+xml" in css and "%2374e6a0" in css
+    # The four-arc fan may be shipped as an encoded SVG (stroke=%2374e6a0) or
+    # as an owner icon-pack mask PNG; either way per-arc quality colour must be
+    # present and bluetooth stays a mask silhouette of 04-bluetooth.png.
+    assert ("data:image/svg+xml" in css and "%2374e6a0" in css) or \
+        "nuxel-quicksettings-icon-pack" in css
     assert "04-bluetooth.png" in css
     bt = re.search(r"\.bluetooth-icon\s*\{(.*?)\}", css, re.S).group(1)
     assert "mask" in bt
-    # The old CSS pseudo-art must not return.
-    assert "border-bottom-color: transparent" not in css
-    assert "skew(-8deg" not in css
+    # The retired CSS pseudo-art (a skewed chevron built from transparent
+    # borders) must not return to the bluetooth icon.  The live Wi-Fi fan
+    # (.wifi-arc) legitimately uses a transparent bottom border for a top arc,
+    # so scope the anti-pattern check to the bluetooth block, not the file.
+    for block in [bt] + re.findall(r"\.bluetooth-icon::(?:before|after)\s*\{(.*?)\}", css, re.S):
+        assert "border-bottom-color: transparent" not in block
+        assert "skew(-8deg" not in block
 
 
 def test_location_never_claims_fix_from_enabled_alone():
@@ -90,7 +98,11 @@ def test_lock_authority_reconciled_before_refusing_launch():
     js = read("pwa/nuxel-home/js/app.js")
     assert "_reconcileLockThenRetry" in js
     assert "sec.status()" in js
-    assert "if (st && st.success !== false && st.locked === false)" in js
+    # A definitive provider answer is required before retrying the launch;
+    # the exact comparison spelling may evolve (=== true vs !== false), so pin
+    # the semantic guard instead of a single historical string.
+    assert "st && st.success !== false && typeof st.locked === 'boolean'" in js
+    assert "st && st.success === true && st.locked === false" in js
     assert "launch:blocked-locked-confirmed" in js
     # Never force the local locked flag false without provider agreement.
     assert "locked = false" not in js

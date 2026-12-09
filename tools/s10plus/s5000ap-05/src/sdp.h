@@ -5,8 +5,9 @@
  * Supports exactly what Nuxel implements: one audio media section carrying
  * AMR-NB (payload 98, octet-aligned) and AMR-WB (payload 99, octet-aligned),
  * with mode-set, ptime, direction (sendrecv/sendonly/recvonly/inactive) and
- * hold. Unsupported codecs (EVS, telephone-event, etc.) are parsed and
- * ignored, never advertised. Malformed input is rejected (never guessed).
+ * hold. telephone-event (RFC 4733) is negotiated for DTMF; unsupported
+ * codecs (EVS, etc.) are parsed and ignored, never advertised. Malformed
+ * input is rejected (never guessed).
  *
  * No allocation; all outputs are fixed arrays. Pure functions: host-testable.
  */
@@ -22,7 +23,8 @@
 
 enum sdp_dir { SDP_SENDRECV = 0, SDP_SENDONLY, SDP_RECVONLY, SDP_INACTIVE };
 
-enum sdp_codec_id { SDP_CODEC_AMR_NB = 1, SDP_CODEC_AMR_WB = 2 };
+enum sdp_codec_id { SDP_CODEC_AMR_NB = 1, SDP_CODEC_AMR_WB = 2,
+    SDP_CODEC_TELEPHONE_EVENT = 3 };
 
 struct sdp_codec {
     enum sdp_codec_id id;
@@ -48,6 +50,10 @@ struct sdp_session {
     unsigned session_expires;   /* a=session-expires? (not standard) -> 0 */
     struct sdp_codec codecs[SDP_MAX_CODECS];
     unsigned ncodecs;
+    /* RFC 4733 telephone-event for DTMF. 0 when the peer did not offer it.
+     * dtmf_pt is the dynamic payload type; dtmf_clock is 8000 (or 16000). */
+    uint8_t  dtmf_pt;
+    uint16_t dtmf_clock;
     unsigned n_amr_nb_frames;   /* 0/1/2/4/8 derived from max-red */
     unsigned amr_nb_red;        /* max-red value (0 when absent) */
 };
@@ -59,6 +65,7 @@ struct sdp_offer_cfg {
     bool     amr_nb;            /* include AMR-NB/8000 p=98 */
     bool     amr_wb;            /* include AMR-WB/16000 p=99 */
     unsigned ptime;             /* prefer 20 */
+    uint8_t  dtmf_pt;           /* telephone-event PT to advertise (0=none) */
     enum sdp_dir dir;
     bool     hold;              /* force sendonly/inactive hold form */
     uint32_t session_id;
@@ -73,6 +80,9 @@ struct sdp_answer_cfg {
     /* Up to two accepted codecs. */
     struct sdp_codec accept[SDP_MAX_CODECS];
     unsigned naccept;
+    /* telephone-event to accept in the answer (0 = none). */
+    uint8_t  dtmf_pt;
+    uint16_t dtmf_clock;
     unsigned ptime;
     enum sdp_dir dir;
     bool     hold;
@@ -90,6 +100,9 @@ struct sdp_neg_result {
     unsigned amr_nb_frames;     /* negotiated redundancy (0 = none) */
     unsigned remote_amr_nb_red;
     uint16_t remote_port;
+    /* Negotiated RFC 4733 telephone-event transport (0 = none). */
+    uint8_t  dtmf_pt;
+    uint16_t dtmf_clock;
 };
 
 bool sdp_parse(const char *buf, size_t len, struct sdp_session *out);
