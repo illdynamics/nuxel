@@ -485,6 +485,14 @@ const NUXEL_APPS = {
         description: 'Local ChatBird, CodeBird and Squad assistants',
         capabilities: ['system:inspect'], docked: false,
     },
+    'org.nuxel.Amp': {
+        id: 'org.nuxel.Amp', name: 'Nuxel Amp', icon: '🎵', color: '#00E5FF',
+        category: 'media', type: 'native',
+        url: 'org.nuxel.Amp://',
+        native_binary: '/usr/bin/nuxel-amp',
+        description: 'Classic cyan native music player',
+        capabilities: [], docked: false,
+    },
     'org.nuxel.BookPlayer': {
         id: 'org.nuxel.BookPlayer', name: 'Nuxel Book Player', icon: '📚', color: '#00DFF7',
         category: 'media', type: 'native',

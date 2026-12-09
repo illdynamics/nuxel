@@ -86,8 +86,8 @@
   },
   {
     "path": "pwa/nuxel-apps/nuxtore/manifest.json",
-    "sha256": "c95343b24c9d2b16f19d3d1bea9ffa2bd6a4a2ac3dfec495cd3aace1923feffa",
-    "size": 1669
+    "sha256": "f121723b62c4dae3f674f5bb0e78d165f6a4a812a185de4ffcbe2afea4c1621e",
+    "size": 1670
   },
   {
     "path": "pwa/nuxel-apps/nuxtore/sw.js",

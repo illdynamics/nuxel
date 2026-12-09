@@ -66,13 +66,13 @@
   },
   {
     "path": "pwa/nuxel-apps/vault/js/app.js",
-    "sha256": "177fd3367683705a0a0f00273f6d954d12944ce14fa55704bf9c5a5696439ddc",
-    "size": 31731
+    "sha256": "3511d4473b746398560c6839cdf0d9d342232bcf06692c89fe0eb35e2cf2b33c",
+    "size": 33508
   },
   {
     "path": "pwa/nuxel-apps/vault/js/archive.js",
-    "sha256": "97d8ee4fb18ac06fd8bf1f7bb5b8defafbd0484c0eeaca6d12f4c5b69f73b44b",
-    "size": 8078
+    "sha256": "03daaf415043a11736461c0484065538d247267b5df04cbe2be296536b1faacf",
+    "size": 8737
   },
   {
     "path": "pwa/nuxel-apps/vault/js/boot-guard.js",
@@ -91,13 +91,13 @@
   },
   {
     "path": "pwa/nuxel-apps/vault/sw.js",
-    "sha256": "0efc0d556891a663f3d877c2ebd3c626e516602a2fd241f67e2b1e761fc6d901",
-    "size": 1845
+    "sha256": "7a823814724d82bbac3a67616144d6d655fac4b4541c740d8c5581b5ce5c2674",
+    "size": 2160
   },
   {
     "path": "pwa/nuxel-apps/vault/tests/test-archive.js",
-    "sha256": "6f0f496acd1c66b7434e680352efd3400bf749ce64d1bfbf3e0a3db0cd36a115",
-    "size": 3669
+    "sha256": "0c3b24d5af2b0e4a6eff06bf10b90d5afa0911ea6187cb4b5c9c2d738d519e9e",
+    "size": 3928
   },
   {
     "path": "pwa/nuxel-apps/vault/tests/test-pwgen.js",

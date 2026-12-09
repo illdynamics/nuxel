@@ -50,4 +50,10 @@ jobs:
           /usr/bin/python3 -m pytest -q tests/pwnage63000/test_secret_service.py tests/pwnage49000/test_authenticator_p49000.py
           /usr/bin/python3 -m pytest -q tests/pwnage63000/test_vault_app.py
       - name: Signed catalog
-        run: python3 pwa/nuxel-apps/nuxtore/tools/nuxtore-verify.py --require-signature
+        run: |
+          # Every catalog package must be signed and verify; only the
+          # deliberately-unsigned demo fixture (org.example.UnsignedDemo)
+          # is expected to be REFUSED, which the verifier still reports as
+          # a pass. Any other unsigned or mismatched package fails here.
+          python3 pwa/nuxel-apps/nuxtore/tools/nuxtore-verify.py \
+            --confirm-unsigned org.example.UnsignedDemo
