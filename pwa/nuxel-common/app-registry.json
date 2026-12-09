@@ -952,6 +952,8 @@
       "category": "productivity",
       "type": "pwa",
       "url": "/pwa/nuxel-apps/penguru/index.html",
+      "entry": "pwa/nuxel-apps/penguru/index.html",
+      "manifest": "pwa/nuxel-apps/penguru/manifest.json",
       "description": "Local ChatBird, CodeBird and Squad assistants",
       "capabilities": [
         "system:inspect",
