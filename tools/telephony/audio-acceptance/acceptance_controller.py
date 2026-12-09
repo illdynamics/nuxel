@@ -147,7 +147,7 @@ def main():
             if ident is not None:
                 calls = parse_calls(bus("GetCalls"))
                 if len(calls) == 1 and calls[0][0] == ident and not calls[0][2]:
-                    require_true("HangupCall")
+                    require_true("HangupCallById", ident)
                 elif any(c[0] == ident for c in calls):
                     raise RuntimeError("Ambiguous cleanup: owner intervention required")
         except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):

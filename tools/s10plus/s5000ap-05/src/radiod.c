@@ -5442,6 +5442,38 @@ static int method_dial(sd_bus_message *m,void *u,sd_bus_error *e)
     return sd_bus_reply_method_return(m,"b",1);
 }
 
+
+static int method_dial_with_id(sd_bus_message *m,void *u,sd_bus_error *e)
+{
+    (void)u;int r=require_control(m,e);if(r<0)return r;
+    const char *number;
+    if(sd_bus_message_read(m,"s",&number)<0)return sd_bus_error_set(e,SD_BUS_ERROR_INVALID_ARGS,"Phone number required");
+    if (volte_emergency_number(number))
+        return sd_bus_error_set(e,SD_BUS_ERROR_NOT_SUPPORTED,"Emergency-call procedure is not implemented");
+    struct fmt_tx_frame check;
+    if(!fmt_call_dial(&check,number))return sd_bus_error_set(e,SD_BUS_ERROR_INVALID_ARGS,"Invalid phone number");
+    if(!g.write_enabled || !g.cp_online || !g.sim_ready_seen)
+        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Call transport unavailable");
+    if (!ims_sip_tr_registered(&g.sip_tr))
+        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"IMS registration is not authoritative; no call was placed");
+    if (!volte_boot()) {
+        diag("dial_reject", "\"stage\":\"audio\"");
+        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Native full-duplex call audio is unavailable; no call was placed");
+    }
+    unsigned id = 0;
+    if (!cm_dial_with_id(g.volte, number, now_ms(), &id)) {
+        const char *dom = g.sip_tr.cfg.impu ? strchr(g.sip_tr.cfg.impu, '@') : NULL;
+        diagf("dial_reject", "\"stage\":\"cm_dial\",\"local_ip\":\"%s\",\"localfam\":\"%s\",\"home_domain\":%s,\"pcscf\":%s,\"service_route\":%s",
+              g.sip_tr.cfg.local_ip[0] ? "set" : "empty",
+              strchr(g.sip_tr.cfg.local_ip, ':') ? "v6" : "v4",
+              dom ? "true" : "false",
+              g.sip_tr.cfg.pcscf && g.sip_tr.cfg.pcscf[0] ? "true" : "false",
+              g.sip_tr._service_route[0] ? "true" : "false");
+        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Native VoLTE call setup failed; no call was placed");
+    }
+    return sd_bus_reply_method_return(m,"u",id);
+}
+
 static int method_answer_call(sd_bus_message *m,void *u,sd_bus_error *e)
 {
     (void)u;int r=require_control(m,e);if(r<0)return r;
@@ -5472,6 +5504,29 @@ static int method_hangup_call(sd_bus_message *m,void *u,sd_bus_error *e)
     }
     if (!done)
         return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"No active IMS call to release");
+    return sd_bus_reply_method_return(m,"b",1);
+}
+
+
+static int method_answer_call_by_id(sd_bus_message *m,void *u,sd_bus_error *e)
+{
+    (void)u;int r=require_control(m,e);if(r<0)return r;
+    uint32_t id = 0;
+    if (sd_bus_message_read(m, "u", &id) < 0)
+        return sd_bus_error_set(e,SD_BUS_ERROR_INVALID_ARGS,"Call id required");
+    if (!g.volte || !cm_answer(g.volte, id))
+        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Call is not an answerable incoming offer");
+    return sd_bus_reply_method_return(m,"b",1);
+}
+
+static int method_hangup_call_by_id(sd_bus_message *m,void *u,sd_bus_error *e)
+{
+    (void)u;int r=require_control(m,e);if(r<0)return r;
+    uint32_t id = 0;
+    if (sd_bus_message_read(m, "u", &id) < 0)
+        return sd_bus_error_set(e,SD_BUS_ERROR_INVALID_ARGS,"Call id required");
+    if (!g.volte || !cm_hangup(g.volte, id))
+        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"No such active IMS call to release");
     return sd_bus_reply_method_return(m,"b",1);
 }
 
@@ -5934,8 +5989,11 @@ static const sd_bus_vtable radiod_vtable[] = {
     SD_BUS_METHOD("GetSms", "u", "a{ss}", method_get_sms, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("GetSmsStatus", "", "a{ss}", method_get_sms_status, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("Dial", "s", "b", method_dial, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("DialWithId", "s", "u", method_dial_with_id, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("AnswerCall", "", "b", method_answer_call, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("HangupCall", "", "b", method_hangup_call, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("AnswerCallById", "u", "b", method_answer_call_by_id, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("HangupCallById", "u", "b", method_hangup_call_by_id, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("RejectCall", "u", "b", method_reject_call, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("HoldCall", "", "b", method_hold_call, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("ResumeCall", "", "b", method_resume_call, SD_BUS_VTABLE_UNPRIVILEGED),

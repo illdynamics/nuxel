@@ -96,8 +96,9 @@ static void send_request(Request *r, GDBusProxy *proxy, gboolean via_fallback)
      * root-owned control bridge when the phone app runs as the session user;
      * read/SMS/store verbs stay on the Radio1 vtable. */
     if (via_fallback && r->client->control &&
-        (!strcmp(r->method, "Dial") || !strcmp(r->method, "AnswerCall") ||
-         !strcmp(r->method, "HangupCall") || !strcmp(r->method, "RejectCall") ||
+        (!strcmp(r->method, "Dial") || !strcmp(r->method, "DialWithId") ||
+         !strcmp(r->method, "AnswerCall") || !strcmp(r->method, "AnswerCallById") ||
+         !strcmp(r->method, "HangupCall") || !strcmp(r->method, "HangupCallById") || !strcmp(r->method, "RejectCall") ||
          !strcmp(r->method, "SetMute") ||
          !strcmp(r->method, "SetAudioRoute") || !strcmp(r->method, "HoldCall") ||
          !strcmp(r->method, "ResumeCall") || !strcmp(r->method, "SendDtmf") ||
@@ -109,8 +110,9 @@ static void send_request(Request *r, GDBusProxy *proxy, gboolean via_fallback)
          * call (dial + media bind), the app treated the call as failed and
          * its next Dial was stuck behind the router's own serialisation. */
         gboolean control_submit =
-            !strcmp(r->method, "Dial") || !strcmp(r->method, "AnswerCall") ||
-            !strcmp(r->method, "HangupCall") || !strcmp(r->method, "RejectCall") ||
+            !strcmp(r->method, "Dial") || !strcmp(r->method, "DialWithId") ||
+            !strcmp(r->method, "AnswerCall") || !strcmp(r->method, "AnswerCallById") ||
+            !strcmp(r->method, "HangupCall") || !strcmp(r->method, "HangupCallById") || !strcmp(r->method, "RejectCall") ||
             !strcmp(r->method, "HoldCall") || !strcmp(r->method, "ResumeCall") ||
             !strcmp(r->method, "SetMute") || !strcmp(r->method, "SetAudioRoute") ||
             !strcmp(r->method, "SendDtmf") ||
@@ -126,7 +128,9 @@ static void send_request(Request *r, GDBusProxy *proxy, gboolean via_fallback)
      * the longer budget so a busy radio never turns a live command into a
      * timeout / queued retry. */
     gboolean submit = !strcmp(r->method,"SendSms") || !strcmp(r->method,"Dial") ||
-                      !strcmp(r->method,"HangupCall") || !strcmp(r->method,"AnswerCall") ||
+                      !strcmp(r->method,"DialWithId") ||
+                      !strcmp(r->method,"HangupCall") || !strcmp(r->method,"HangupCallById") ||
+                      !strcmp(r->method,"AnswerCall") || !strcmp(r->method,"AnswerCallById") ||
                       !strcmp(r->method,"RejectCall") || !strcmp(r->method,"ResolveSms") ||
                       !strcmp(r->method,"SetMute") || !strcmp(r->method,"SetAudioRoute") ||
                       !strcmp(r->method,"HoldCall") || !strcmp(r->method,"ResumeCall") ||

@@ -770,7 +770,8 @@ bool cm_route_parse(const char *s, enum rtp_audio_route *out)
     return false;
 }
 
-bool cm_dial(struct cm *m, const char *number, uint64_t now_ms)
+static bool cm_dial_impl(struct cm *m, const char *number, uint64_t now_ms,
+                        unsigned *out_id)
 {
 
     struct cm_impl *E = impl(m);    if (!m || !number || !E->voice_capable) return false;
@@ -792,6 +793,7 @@ bool cm_dial(struct cm *m, const char *number, uint64_t now_ms)
     }
     struct cm_call *c = alloc_call(m);
     if (!c) return false;
+    if (out_id) *out_id = c->id;
     c->direction = CM_DIR_OUTGOING;
     snprintf(c->number, sizeof c->number, "%s", digits);
     /* SDP offer needs the local media port; bind media now and include it. */
@@ -899,6 +901,18 @@ bool cm_dial(struct cm *m, const char *number, uint64_t now_ms)
     E->stats.dials++;
     emit_state(m, c, now_ms);
     return true;
+}
+
+bool cm_dial(struct cm *m, const char *number, uint64_t now_ms)
+{
+    return cm_dial_impl(m, number, now_ms, NULL);
+}
+
+bool cm_dial_with_id(struct cm *m, const char *number, uint64_t now_ms,
+                    unsigned *out_id)
+{
+    if (out_id) *out_id = 0;
+    return cm_dial_impl(m, number, now_ms, out_id);
 }
 
 static size_t local_answer_sdp(struct cm_impl *E, void *cm_ptr, struct cm_call *c, char *out, size_t cap)

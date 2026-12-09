@@ -388,49 +388,37 @@ vcm_dial(Bridge *b, GDBusMethodInvocation *inv, GVariant *params)
     const gchar *number, *hide;
     g_variant_get(params, "(&s&s)", &number, &hide);
     (void)hide;
-    GVariant *before = reconcile_calls(b);
-    if (!before) {
-        g_dbus_method_invocation_return_dbus_error(inv, "org.ofono.Error.Failed",
-            "Cannot establish authoritative call state before Dial");
-        return;
-    }
-    GHashTable *old = g_hash_table_new(g_direct_hash, g_direct_equal);
-    GVariantIter it; g_variant_iter_init(&it, before);
-    guint32 id; const gchar *state, *who; gboolean inc;
-    while (g_variant_iter_next(&it, "(u&s&sb)", &id, &state, &who, &inc))
-        g_hash_table_add(old, GUINT_TO_POINTER(id));
-    g_variant_unref(before);
-
+    /* Atomic Dial-with-id: the native backend reports the exact created call
+     * id, so this facade binds its object path to the real call without a
+     * post-hoc GetCalls heuristic that could select a concurrent offer. */
     GError *err = NULL;
-    if (!radio_call_bool(b, "Dial", g_variant_new("(s)", number), &err)) {
+    GVariant *r = radio_call(b, "DialWithId", g_variant_new("(s)", number),
+                             G_VARIANT_TYPE("(u)"), &err);
+    if (!r) {
         g_dbus_method_invocation_return_dbus_error(inv, "org.ofono.Error.Failed",
             err ? err->message : "Dial refused by radiod");
         g_clear_error(&err);
-        g_hash_table_unref(old);
         return;
     }
-    GVariant *after = reconcile_calls(b);
-    gchar *path = NULL;
-    guint candidates = 0;
-    if (after) {
-        g_variant_iter_init(&it, after);
-        while (g_variant_iter_next(&it, "(u&s&sb)", &id, &state, &who, &inc)) {
-            if (inc || g_hash_table_contains(old, GUINT_TO_POINTER(id)) ||
-                !strcmp(cm_state_to_ofono(state), "disconnected")) continue;
-            candidates++;
-            g_free(path);
-            path = g_strdup_printf("%s/voicecall%02u", OFONO_MODEM, id);
-        }
-        g_variant_unref(after);
-    }
-    g_hash_table_unref(old);
-    /* Dial has already been accepted. Do not retry or invent a call object
-     * when the binding is ambiguous. Subsequent Radio1 events reconcile it. */
-    if (candidates == 1 && path && g_hash_table_contains(b->exported_calls, path))
-        g_dbus_method_invocation_return_value(inv, g_variant_new("(o)", path));
-    else
+    guint32 id = 0;
+    g_variant_get(r, "(u)", &id);
+    g_variant_unref(r);
+    if (!id) {
         g_dbus_method_invocation_return_dbus_error(inv, "org.ofono.Error.Failed",
-            "Dial accepted but call binding uncertain; inspect current calls before retrying");
+            "Dial refused by radiod");
+        return;
+    }
+    /* Reconcile immediately so the new call's object is exported and its
+     * CallAdded signal reaches GNOME Calls before we return this path. */
+    GVariant *snapshot = reconcile_calls(b);
+    if (snapshot) g_variant_unref(snapshot);
+    gchar *path = g_strdup_printf("%s/voicecall%02u", OFONO_MODEM, id);
+    if (g_hash_table_contains(b->exported_calls, path)) {
+        g_dbus_method_invocation_return_value(inv, g_variant_new("(o)", path));
+    } else {
+        g_dbus_method_invocation_return_dbus_error(inv, "org.ofono.Error.Failed",
+            "Dial accepted but call object not yet published; retry GetCalls");
+    }
     g_free(path);
 }
 
@@ -520,27 +508,20 @@ vc_answer(Bridge *b, GDBusMethodInvocation *inv, const gchar *path)
 {
     GVariant *snapshot = reconcile_calls(b);
     const gchar *state = g_hash_table_lookup(b->call_state, path);
-    if (!snapshot || !state ||
-        (strcmp(state, "incoming") && strcmp(state, "waiting"))) {
+    guint32 id = GPOINTER_TO_UINT(g_hash_table_lookup(b->call_id, path));
+    const gchar *inc = g_hash_table_lookup(b->call_incoming, path);
+    if (!snapshot || !state || !id ||
+        (strcmp(state, "incoming") && strcmp(state, "waiting")) ||
+        !GPOINTER_TO_INT(inc)) {
         if (snapshot) g_variant_unref(snapshot);
         g_dbus_method_invocation_return_dbus_error(inv, "org.ofono.Error.Failed",
             "Call is no longer an incoming offer");
         return;
     }
-    /* Legacy AnswerCall has no id argument: refuse an ambiguous offer set. */
-    guint offers = 0;
-    GHashTableIter it; gpointer value;
-    g_hash_table_iter_init(&it, b->call_state);
-    while (g_hash_table_iter_next(&it, NULL, &value))
-        if (!strcmp(value, "incoming") || !strcmp(value, "waiting")) offers++;
     g_variant_unref(snapshot);
-    if (offers != 1) {
-        g_dbus_method_invocation_return_dbus_error(inv, "org.ofono.Error.Failed",
-            "Ambiguous incoming call selection");
-        return;
-    }
+    /* Answer the exact resolved call id, never a heuristic first-match. */
     GError *err = NULL;
-    if (!radio_call_bool(b, "AnswerCall", NULL, &err)) {
+    if (!radio_call_bool(b, "AnswerCallById", g_variant_new("(u)", id), &err)) {
         g_dbus_method_invocation_return_dbus_error(inv,
             "org.ofono.Error.Failed", err ? err->message : "Answer refused");
         g_clear_error(&err);
@@ -553,8 +534,6 @@ static void
 vc_hangup(Bridge *b, GDBusMethodInvocation *inv, const gchar *path)
 {
     GError *err = NULL;
-    /* Radio1 HangupCall hangs up the single active call. For a specific
-     * incoming call, RejectCall(id) is more precise. */
     GVariant *snapshot = reconcile_calls(b);
     guint32 id = GPOINTER_TO_UINT(g_hash_table_lookup(b->call_id, path));
     const gchar *state = g_hash_table_lookup(b->call_state, path);
@@ -566,10 +545,12 @@ vc_hangup(Bridge *b, GDBusMethodInvocation *inv, const gchar *path)
     }
     g_variant_unref(snapshot);
     gboolean ok;
+    /* Target the resolved id directly: reject a pending offer, otherwise
+     * hang up the exact active/held/connecting leg (never a first-match). */
     if (!strcmp(state, "incoming") || !strcmp(state, "waiting")) {
         ok = radio_call_bool(b, "RejectCall", g_variant_new("(u)", id), &err);
     } else {
-        ok = radio_call_bool(b, "HangupCall", NULL, &err);
+        ok = radio_call_bool(b, "HangupCallById", g_variant_new("(u)", id), &err);
     }
     if (!ok) {
         g_dbus_method_invocation_return_dbus_error(inv,

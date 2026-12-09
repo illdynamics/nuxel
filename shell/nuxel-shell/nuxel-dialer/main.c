@@ -62,6 +62,7 @@ typedef struct {
     gboolean refresh_again_serial;     /* deferred refresh = new cycle */
     gint64 refresh_started_us;
     guint call_id;
+    guint offer_id;               /* id of a waiting (second) incoming offer */
     gchar *native_state;
     gchar *current_number;
     gchar *dtmf_digits;    /* digits typed in-call, shown after the number */
@@ -283,14 +284,17 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
                 /* An offered leg exists next to a different, connected/out
                  * leg: that is the call-waiting case the button is for. */
                 gboolean have_offer = FALSE, have_other = FALSE;
+                dialer->offer_id = 0;
                 for (gsize k = 0; k < g_variant_n_children(list); k++) {
                     guint kid; const char *ks, *kn; gboolean kin;
                     g_variant_get_child(list, k, "(u&s&sb)", &kid, &ks, &kn, &kin);
-                    if (!strcmp(ks, "incoming") || !strcmp(ks, "waiting")) have_offer = TRUE;
-                    else if (kid != id) have_other = TRUE;
+                    if (!strcmp(ks, "incoming") || !strcmp(ks, "waiting")) {
+                        have_offer = TRUE;
+                        if (kid != id) dialer->offer_id = kid;
+                    } else if (kid != id) have_other = TRUE;
                 }
                 gtk_widget_set_visible(dialer->answer_offer_button,
-                                       have_offer && have_other && !dialer->offer_answered);
+                                       have_offer && have_other && !dialer->offer_answered && dialer->offer_id);
             }
         } else {
             if (was_call && dialer->current_number)
@@ -305,7 +309,7 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
              * the owner had typed -- the "number disappears every couple of
              * seconds" bug that also made Clear/backspace look broken (the
              * periodic refresh resurrected/erased their result). */
-            dialer->in_call = FALSE; dialer->incoming = FALSE; dialer->call_id = 0;
+            dialer->in_call = FALSE; dialer->incoming = FALSE; dialer->call_id = 0; dialer->offer_id = 0;
             g_clear_pointer(&dialer->native_state, g_free);
             dialer_stop_duration(dialer);
             g_clear_pointer(&dialer->dtmf_digits, g_free);
@@ -556,8 +560,10 @@ native_answer(GtkWidget *button, gpointer user)
 {
     (void)button;
     NuxelDialer *dialer = user;
-    if (dialer->incoming) native_command(dialer, "AnswerCall", NULL, "call:initiate");
-    else if (dialer->in_call) native_command(dialer, "HangupCall", NULL, "call:end");
+    if (dialer->incoming && dialer->call_id)
+        native_command(dialer, "AnswerCallById", g_variant_new("(u)", dialer->call_id), "call:initiate");
+    else if (dialer->in_call && dialer->call_id)
+        native_command(dialer, "HangupCallById", g_variant_new("(u)", dialer->call_id), "call:end");
 }
 
 /* ---- in-call controls ----------------------------------------------------
@@ -651,7 +657,8 @@ on_answer_offer(GtkButton *b, gpointer user)
     dialer->offer_answered = TRUE;
     if (dialer->answer_offer_button)
         gtk_widget_set_visible(dialer->answer_offer_button, FALSE);
-    native_command(dialer, "AnswerCall", NULL, "call:initiate");
+    if (dialer->offer_id)
+        native_command(dialer, "AnswerCallById", g_variant_new("(u)", dialer->offer_id), "call:initiate");
 }
 
 static void

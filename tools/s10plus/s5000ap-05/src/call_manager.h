@@ -159,6 +159,12 @@ void cm_tick(struct cm *m, uint64_t now_ms);
 /* Application actions. All return false when the action is not valid in the
  * current state (honest refusals). */
 bool cm_dial(struct cm *m, const char *number, uint64_t now_ms);
+/* Same as cm_dial, but an atomic Dial that also reports the newly created
+ * call id (0 when refused). This lets the D-Bus caller bind its dial to the
+ * exact call object without a post-hoc GetCalls heuristic that can race a
+ * concurrent incoming offer (the phantom/self-call mis-selection defect). */
+bool cm_dial_with_id(struct cm *m, const char *number, uint64_t now_ms,
+                    unsigned *out_id);
 bool cm_answer(struct cm *m, unsigned id);
 bool cm_reject(struct cm *m, unsigned id);
 bool cm_hangup(struct cm *m, unsigned id);
