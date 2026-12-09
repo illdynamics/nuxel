@@ -1,0 +1,40 @@
+# date=2026-12-09T00:43:39Z
+# uname=Linux WIN-CLIENT 4.14.253-g73727632c863-dirty #6 SMP PREEMPT Sat Dec 5 17:06:22 CET 2026 aarch64 GNU/Linux
+# version=v0.9.46-beta
+# boot_id=38fe3925-d55f-424b-b88f-c16be5a932d5
+# uptime=112.89 750.96
+# wall=1796777019.545807266 utc=2026-12-09T00:43:39Z
+# model=Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820
+# battery_status=Full capacity=100
+# temps=BIG=46000 MID=42000 LITTLE=42000 G3D=40000 ISP=40000 ac=36100 battery=33000 
+# renderer=    "renderer": "Mali-G76 MC12 (Panfrost)"
+# units: nuxel-wayland=active nuxel-wl-fb=inactive nuxel-button-manager=active nuxel-touch-arm=active seatd=active nuxel-ui=inactive nuxel-boot-sound.path=inactive nuxel-boot-sound.service=inactive nuxel-preload-cinema.service=inactive 
+## systemctl-is-enabled
+masked
+static
+static
+## retired-files
+-rw-r--r--. 1 root root  1979 Nov 14 11:05 /etc/nuxel/boot/preload-cinema.json
+lrwxrwxrwx. 1 root root     9 Dec  9 01:43 /etc/systemd/system/nuxel-boot-sound.path -> /dev/null
+-rw-r--r--. 1 root root  2436 Dec  7 03:30 /etc/systemd/system/nuxel-boot-sound.service
+-rw-r--r--. 1 root root  2196 Nov  9 21:26 /etc/systemd/system/nuxel-preload-cinema.service
+-rwxr-xr-x. 1 root root 62628 Dec  7 03:30 /usr/lib/nuxel/nuxel-preload-cinema
+## failed
+systemctl: unrecognized option '--pager=no'
+## sockets
+State  Recv-Q Send-Q           Local Address:Port Peer Address:Port
+LISTEN 0      128                  127.0.0.1:5037      0.0.0.0:*   
+LISTEN 0      5                    127.0.0.1:8080      0.0.0.0:*   
+LISTEN 0      128                  127.0.0.1:8624      0.0.0.0:*   
+LISTEN 0      32                   10.42.0.1:53        0.0.0.0:*   
+LISTEN 0      128                 127.0.0.54:53        0.0.0.0:*   
+LISTEN 0      128              127.0.0.53%lo:53        0.0.0.0:*   
+LISTEN 0      128                10.11.12.99:22        0.0.0.0:*   
+LISTEN 0      5                    127.0.0.1:8765      0.0.0.0:*   
+LISTEN 0      5                    127.0.0.1:8000      0.0.0.0:*   
+LISTEN 0      128                10.100.10.1:2022      0.0.0.0:*   
+LISTEN 0      5                      0.0.0.0:9993      0.0.0.0:*   
+LISTEN 0      32     [fe80::ff:fe42:1]%wlan1:53           [::]:*   
+LISTEN 0      5                            *:9993            *:*   
+## wayland-active-mono
+8875529

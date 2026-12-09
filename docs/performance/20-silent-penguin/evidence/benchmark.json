@@ -1,0 +1,87 @@
+{
+  "mission": "PERF20 Operation Silent Penguin",
+  "release_candidate": "v0.9.47-beta",
+  "device": "Samsung SM-G975F / beyond2lte / Exynos 9820",
+  "kernel": "4.14.253-g73727632c863-dirty",
+  "clock_model": {
+    "primary_endpoint": "kernel boot -> visible locked launcher (/run/nuxel-home.state NUXEL_HOME_COMMITTED + lockscreen:boot-locked; integer epoch stamps minus measured kernel-boot epoch = date - /proc/uptime)",
+    "anchor_validation": "measured btime vs (date - uptime) agree within 0.6 s on every run; compositor journal/monotonic lines agree within 1 ms",
+    "systemd_timings": "reported separately; never substituted for the interactive endpoint"
+  },
+  "baseline_00": {
+    "boot_id": "2dc150f1-09e5-4903-814e-dd548799eb94",
+    "utc": "2026-12-09T00:10:05Z",
+    "interactive_lockscreen_s": 10.877,
+    "kernel_s": 4.616,
+    "userspace_s": 17.289,
+    "systemd_boot_total_s": 21.905,
+    "cinema_played": true,
+    "note": "zero-measurement captured before any PERF20 change to the device (v0.9.46-beta as installed).",
+    "limitation": "Endpoint derived from the early-window harness (identity conversion later re-validated on subsequent boots)."
+  },
+  "baseline_equivalent_01": {
+    "path": "docs/performance/20-silent-penguin/evidence/pre-final-baseline-01/measure.json",
+    "boot_id": "60d5e1d3-8f7b-4e21-9042-a7e5d4de353a",
+    "interactive_lockscreen_s": 19.34,
+    "cinema_seen": true,
+    "legacy_controller_started": true,
+    "note": "Legacy units/assets/session controller re-instantiated from the guarded rollback and measured under the final harness; the clock model had stepped by then, so this is not a like-for-like rerun of BASELINE-00."
+  },
+  "optimized_release_candidate": {
+    "01": {
+      "new_boot_id": "7562266f-aebc-41e9-a150-5f38991cc25c",
+      "interactive_lockscreen_s": 17.43,
+      "primary_endpoint": "kernel boot -> visible locked launcher (NUXEL_HOME_COMMITTED + lockscreen:boot-locked, integer CLOCK_BOOTTIME seconds)",
+      "kernel_s": 4.627,
+      "userspace_s": 24.007,
+      "systemd_boot_total_s": 28.635,
+      "compositor_ready_s": 9.303948,
+      "legacy_controller_started": false,
+      "cinema_seen": false,
+      "launcher_commit_s": 16.43,
+      "lockscreen_locked_s": 17.43,
+      "req_to_ssh_port_open_s": 82.631
+    },
+    "02": {
+      "new_boot_id": "5d3b803e-29a2-45d2-8d00-6b02260b4e82",
+      "interactive_lockscreen_s": 19.12,
+      "primary_endpoint": "kernel boot -> visible locked launcher (NUXEL_HOME_COMMITTED + lockscreen:boot-locked, integer CLOCK_BOOTTIME seconds)",
+      "kernel_s": 4.63,
+      "userspace_s": 17.334,
+      "systemd_boot_total_s": 21.964,
+      "compositor_ready_s": 9.241302,
+      "legacy_controller_started": false,
+      "cinema_seen": false,
+      "launcher_commit_s": 18.12,
+      "lockscreen_locked_s": 19.12,
+      "req_to_ssh_port_open_s": 51.223
+    },
+    "03": {
+      "new_boot_id": "e2cbc53c-19f0-4f8e-9c31-a64fb5b78046",
+      "interactive_lockscreen_s": 17.93,
+      "primary_endpoint": "kernel boot -> visible locked launcher (NUXEL_HOME_COMMITTED + lockscreen:boot-locked, integer CLOCK_BOOTTIME seconds)",
+      "kernel_s": 4.603,
+      "userspace_s": 17.094,
+      "systemd_boot_total_s": 21.697,
+      "compositor_ready_s": 9.287751,
+      "legacy_controller_started": false,
+      "cinema_seen": false,
+      "launcher_commit_s": 17.93,
+      "lockscreen_locked_s": 17.93,
+      "req_to_ssh_port_open_s": 58.828
+    }
+  },
+  "invalidated_runs": [
+    "attempt-optimized-01-preharness",
+    "attempt-optimized-01-harness-v1",
+    "attempt-optimized-01-harness-v2",
+    "attempt-optimized-01-harness-v3",
+    "attempt-optimized-01-harness-v4",
+    "attempt-optimized-01-harness-v5",
+    "invalid-baseline-02-restore-contaminated",
+    "baseline-01 (first contaminated pass; superseded by pre-final-baseline-01)",
+    "qual01-optimized-01..03 (pre-VERSION-bump)",
+    "qual02-optimized-01..03 (payload contained stale version bytes)",
+    "pre-final-optimized-01..03 (pre-baseline clock model)"
+  ]
+}

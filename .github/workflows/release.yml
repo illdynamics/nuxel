@@ -109,21 +109,16 @@ jobs:
           sudo apt-get install -y --no-install-recommends python3-pytest
           /usr/bin/python3 -m pytest --version
 
-      - name: Verify committed boot cue assets and version lockstep
+      - name: Verify remaining sound assets and version lockstep
         run: |
-          # v0.7.8-beta never reached a release because the rootfs build found
-          # assets/nuxel-boot-audio.mp3 only in an untracked working tree.  Fail
-          # in the cheap prepare job, before the kernel/rootfs matrix starts.
+          # PERF20: startup audio and pre-lockscreen cinema are retired.
+          # The release-asset gate below also rejects their reintroduction.
           git ls-files --error-unmatch \
-            assets/nuxel-boot-audio.mp3 \
-            assets/nuxel-sounds/nuxel-boot-audio.mp3 \
             assets/nuxel-pow.mp3 \
             assets/nuxel-sounds/nuxel-pow.mp3
-          test -s assets/nuxel-boot-audio.mp3
           test -s assets/nuxel-pow.mp3
-          cmp assets/nuxel-boot-audio.mp3 assets/nuxel-sounds/nuxel-boot-audio.mp3
           cmp assets/nuxel-pow.mp3 assets/nuxel-sounds/nuxel-pow.mp3
-          sha256sum assets/nuxel-boot-audio.mp3 assets/nuxel-pow.mp3
+          sha256sum assets/nuxel-pow.mp3
           # The rootfs builder installs this document into the phone image.
           # v0.7.9's build died on it after the expensive rootfs stage because
           # it existed only in the developer tree; fail cheaply here instead.

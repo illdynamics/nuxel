@@ -186,13 +186,6 @@ case "$INSTALLED_SYSTEMD" in
   *) echo "ERROR: installed $INSTALLED_SYSTEMD, expected systemd-258.11-1.fc43 (carried 4.14 libsystemd patch)" >&2; exit 1 ;;
 esac
 # PWNAGE-31000: the pre-lockscreen controller invokes mpv by absolute path.  It
-# must exist in a freshly built image, not only on a handset where a previous
-# live session installed it.  The image is built with weak deps disabled, so
-# this is the same lean FFmpeg-free chain measured on the phone (A72).
-test -x "$STAGE/usr/bin/mpv" || {
-  echo "ERROR: mpv is absent from the built rootfs; preload cinema cannot decode the supplied H.264 clip" >&2
-  exit 1
-}
 # --- current S10+ userspace binaries (A34 TOUCHDOWN) -----------------------
 # Build the exact binaries the handset runs from the repository sources *inside
 # this arm64 container*.  Earlier builders copied build/out/s10plus/a32/*,
@@ -398,38 +391,14 @@ cp -a /nuxel/pwa "$STAGE/usr/share/nuxel/pwa"
 # Root-relative /assets URLs used by launcher icons, Quick Settings and
 # navigation images must exist in the STATIC WEBROOT, not just in the repo.
 # Also stage the owner's real MP3 audio cues (no synthetic substitutes).
-install -d "$STAGE/usr/share/nuxel/assets" "$STAGE/usr/share/nuxel/boot" \
-    "$STAGE/usr/share/nuxel/preload"
+install -d "$STAGE/usr/share/nuxel/assets" "$STAGE/usr/share/nuxel/boot"
 cp -a /nuxel/assets/. "$STAGE/usr/share/nuxel/assets/"
 # Native application artwork used by Home (Firefox/VLC/GNOME apps) is part of
 # the runtime asset tree, not a build-only input.
 if [ -d /nuxel/assets/native-app-icons ]; then
   cp -a /nuxel/assets/native-app-icons "$STAGE/usr/share/nuxel/assets/"
 fi
-# PWNAGE-31000: the supplied pre-lockscreen clip is a runtime asset, not an
-# initramfs or boot-partition payload.  It is installed only when the owner has
-# supplied it; the controller's missing-asset path is the safe fallback.
-if [ -s /nuxel/assets/nuxel-preloading-screen.mp4 ]; then
-  install -m 0644 /nuxel/assets/nuxel-preloading-screen.mp4 \
-    "$STAGE/usr/share/nuxel/preload/nuxel-preloading-screen.mp4"
-  # The asset also arrived via the broad assets/ copy into the static webroot;
-  # the preload clip is a boot asset, not a PWA asset.  Remove that duplicate so
-  # the image carries one verified copy (7.3 MB, not 14.6 MB).
-  rm -f "$STAGE/usr/share/nuxel/assets/nuxel-preloading-screen.mp4"
-  _preload_sha="$(sha256sum "$STAGE/usr/share/nuxel/preload/nuxel-preloading-screen.mp4" | cut -d' ' -f1)"
-  _preload_want="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("asset_sha256") or "")' \
-    /nuxel/configs/nuxel/boot/preload-cinema.json)"
-  if [ -n "$_preload_want" ] && [ "$_preload_sha" != "$_preload_want" ]; then
-    echo "ERROR: nuxel-preloading-screen.mp4 sha256 $_preload_sha != configured $_preload_want" >&2
-    exit 1
-  fi
-  printf '%s  %s\n' "$_preload_sha" nuxel-preloading-screen.mp4 \
-    > "$STAGE/usr/share/nuxel/preload/nuxel-preloading-screen.mp4.sha256"
-  echo "[nuxel] preload cinema asset sha256 OK: $_preload_sha"
-else
-  echo "[nuxel] WARN assets/nuxel-preloading-screen.mp4 absent: preload cinema will fall back to lockscreen" >&2
-fi
-for _cue in nuxel-boot-audio.mp3 nuxel-pow.mp3; do
+for _cue in nuxel-pow.mp3; do
   test -s "$STAGE/usr/share/nuxel/assets/$_cue" || { echo "ERROR: missing cue $_cue" >&2; exit 1; }
 done
 install -Dm0755 /nuxel/tools/s10plus/a33/nuxel-sound-cue.py \
@@ -462,8 +431,6 @@ install -Dm0644 /nuxel/services/nuxel-sound/nuxel-soundd.service \
     "$STAGE/etc/systemd/system/nuxel-soundd.service"
 install -Dm0644 /nuxel/services/nuxel-clock/nuxel-clockd.service \
     "$STAGE/etc/systemd/system/nuxel-clockd.service"
-install -Dm0644 /nuxel/services/nuxel-session/systemd/nuxel-boot-sound.service \
-    "$STAGE/etc/systemd/system/nuxel-boot-sound.service"
 ln -sf ../nuxel-soundd.service \
     "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-soundd.service"
 ln -sf ../nuxel-clockd.service \
@@ -509,13 +476,6 @@ install -Dm0644 /nuxel/services/nuxel-haptics/nuxel-haptics.service \
     "$STAGE/etc/systemd/system/nuxel-haptics.service"
 install -Dm0755 /nuxel/services/nuxel-haptics/nuxel-haptics-sleep \
     "$STAGE/usr/libexec/nuxel/nuxel-haptics-sleep"
-# PWNAGE-89000: the boot cue is triggered by nuxel-boot-sound.path only
-# after /run/nuxel-audio-route.ready exists.  It must not be a direct boot want.
-install -d "$STAGE/etc/systemd/system/paths.target.wants"
-install -m 0644 /nuxel/services/nuxel-session/systemd/nuxel-boot-sound.path \
-    "$STAGE/etc/systemd/system/nuxel-boot-sound.path"
-ln -sf ../nuxel-boot-sound.path \
-    "$STAGE/etc/systemd/system/paths.target.wants/nuxel-boot-sound.path"
 ln -sfn pwa/nuxel-home "$STAGE/usr/share/nuxel/nuxel-home"
 install -m 0755 /nuxel/tools/s10plus/nuxel-fb-phone-aarch64 "$STAGE/usr/bin/nuxel-fb-phone"
 install -m 0644 /nuxel/assets/nuxel-background.png "$STAGE/usr/share/nuxel/nuxel-background.png"
@@ -885,9 +845,6 @@ install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-focus-app.sh "$STAGE/usr/lib
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-audio-warmup "$STAGE/usr/lib/nuxel/nuxel-audio-warmup"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-cs35l41-apply.sh "$STAGE/usr/lib/nuxel/nuxel-cs35l41-apply.sh"
 install -m 0644 /nuxel/assets/nuxel-silence-8s.wav "$STAGE/usr/share/nuxel/assets/nuxel-silence-8s.wav"
-install -d "$STAGE/etc/systemd/system/nuxel-boot-sound.service.d"
-install -m 0644 /nuxel/services/nuxel-session/systemd/nuxel-boot-sound.service.d/20-warmup-keepalive.conf \
-    "$STAGE/etc/systemd/system/nuxel-boot-sound.service.d/20-warmup-keepalive.conf"
 # PWNAGE-43000 standalone audio + ABOX reload + Wi-Fi/charger policy
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-audio-session.sh "$STAGE/usr/lib/nuxel/nuxel-audio-session.sh"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-abox-keepawake.sh "$STAGE/usr/lib/nuxel/nuxel-abox-keepawake.sh"
@@ -998,7 +955,7 @@ install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-abox-firmware-reload.ser
     "$STAGE/etc/systemd/system/nuxel-abox-firmware-reload.service.d/10-boot-priority.conf"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-wl-fb.service.d/10-display-priority.conf \
     "$STAGE/etc/systemd/system/nuxel-wl-fb.service.d/10-display-priority.conf"
-for _svc in nuxel-boot-sound nuxel-bridge nuxel-button-manager nuxel-http-bridge nuxel-touch-arm nuxel-web nuxel-wl-fb; do
+for _svc in nuxel-bridge nuxel-button-manager nuxel-http-bridge nuxel-touch-arm nuxel-web nuxel-wl-fb; do
   install -d "$STAGE/etc/systemd/system/$_svc.service.d"
   install -m 0644 "/nuxel/services/nuxel-s10/systemd/fast-stop/$_svc.service.d.conf" \
       "$STAGE/etc/systemd/system/$_svc.service.d/20-fast-stop.conf"
@@ -1164,18 +1121,6 @@ if [ "${NUXEL_ENABLE_LAUNCHER:-1}" = "1" ]; then
   ln -sf ../nuxel-present.service       "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-present.service"
   ln -sf ../nuxel-fallback.service       "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-fallback.service"
   ln -sf ../nuxel-button-manager.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-button-manager.service"
-  # PWNAGE-36000 / PERF-06: the phone session owns the early boot cinema.
-  # Provision the manual fallback unit, controller and assets, but do not
-  # schedule a second controller in the boot transaction.
-  install -d "$STAGE/etc/nuxel/boot"
-  install -m 0755 /nuxel/services/nuxel-preload-cinema/nuxel-preload-cinema \
-    "$STAGE/usr/lib/nuxel/nuxel-preload-cinema"
-  install -m 0644 /nuxel/configs/nuxel/boot/preload-cinema.json \
-    "$STAGE/etc/nuxel/boot/preload-cinema.json"
-  install -m 0644 /nuxel/services/nuxel-preload-cinema/nuxel-preload-cinema.service \
-    "$STAGE/etc/systemd/system/nuxel-preload-cinema.service"
-  install -Dm0644 /nuxel/docs/pwnage-31000/IMPLEMENTATION.md \
-    "$STAGE/usr/share/nuxel/doc/PWNAGE-31000.md"
 fi
 
 # A28: the launcher's port record (nuxel-ui.service Documentation= points here)

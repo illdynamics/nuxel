@@ -55,3 +55,24 @@ def test_reject_stale_build_without_altering_existing_stage(tmp_path):
     assert "unqualified" in result.stderr
     for name in NAMES:
         assert (dest / "lib" / name).read_bytes() == (source / name).read_bytes()
+
+
+def test_vendor_replacement_keeps_old_open_inode(tmp_path):
+    source, dest, env = setup(tmp_path)
+    assert run(dest, env).returncode == 0
+    target = dest / "lib" / NAMES[0]
+    with target.open("rb") as opened:
+        old = opened.read()
+        opened.seek(0)
+        inode = os.fstat(opened.fileno()).st_ino
+        newer = b"new-qualified-generation"
+        (source / NAMES[0]).write_bytes(newer)
+        manifest = Path(env["NUXEL_GPU_MANIFEST"])
+        doc = json.loads(manifest.read_text())
+        doc["files"][0]["sha256"] = hashlib.sha256(newer).hexdigest()
+        manifest.write_text(json.dumps(doc))
+        result = run(dest, env)
+        assert result.returncode == 0, result.stderr
+        assert target.read_bytes() == newer
+        assert opened.read() == old
+        assert target.stat().st_ino != inode

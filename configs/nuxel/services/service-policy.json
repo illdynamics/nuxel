@@ -17,7 +17,6 @@
     "nuxel-audio-route-retry",
     "nuxel-audio-session",
     "nuxel-mic-route",
-    "nuxel-boot-sound",
     "nuxel-bootcap",
     "nuxel-bootmode-guard",
     "nuxel-bootmode-oneshot",

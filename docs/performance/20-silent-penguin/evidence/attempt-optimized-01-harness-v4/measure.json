@@ -1,0 +1,31 @@
+{
+ "label": "OPTIMIZED-01",
+ "pre_boot_id": "908e8561-8f54-40ca-b192-4225b2791f62",
+ "request_epoch": 1796776323.771449,
+ "request_utc": "2026-12-09T00:32:03Z",
+ "reachable": true,
+ "new_boot_id": "6daee7b4-930f-45e7-944b-ae3ea53e6307",
+ "req_to_ssh_port_open_s": 58.018,
+ "port_open_epoch": 1796776381.7890716,
+ "kernel_boot_epoch_from_sshd": 1796776361.279,
+ "host_boot_instant_request_relative_s": 37.508,
+ "kernel_s": 4.626,
+ "userspace_s": 16.871,
+ "systemd_boot_total_s": 21.497,
+ "compositor_ready_s": 8.857601,
+ "kernel_plus_compositor_s": 13.484,
+ "launcher_commit_s": 1796776396.492,
+ "lockscreen_locked_s": 1796776397.492,
+ "launcher_diag_ready_s": 1796776396.492,
+ "lockscreen_count": 2,
+ "cinema_seen": false,
+ "interactive_lockscreen_s": 1796776397.492,
+ "primary_endpoint": "kernel boot -> visible locked launcher (NUXEL_HOME_COMMITTED + lockscreen:boot-locked, integer CLOCK_BOOTTIME seconds)",
+ "secondary_context": {
+  "kernel_s": 4.626,
+  "userspace_s": 16.871,
+  "systemd_boot_total_s": 21.497,
+  "compositor_ready_s": 8.857601,
+  "ssh_port_open_request_relative_s": 58.018
+ }
+}

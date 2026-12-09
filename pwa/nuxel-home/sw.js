@@ -71,7 +71,7 @@
 // the old qs.js and the hotspot tile/icon never changed.
 // PERF08: invalidate cached Home launcher and scroll indicator JS together.
 // PERF10: invalidate cached monitor JS after polling lifecycle changes.
-const CACHE_VERSION = 'v0941-perf18v-dmabuf';
+const CACHE_VERSION = 'v0947-perf20-silent-penguin';
 const CACHE_NAME = 'nuxel-home-' + CACHE_VERSION;   // version marker sent to clients
 const STATIC_CACHE = 'nuxel-static-' + CACHE_VERSION;
 const DYNAMIC_CACHE = 'nuxel-dynamic-' + CACHE_VERSION;
@@ -129,7 +129,6 @@ const PRECACHE_ASSETS = [
     './icons/icon-192.png',
     './icons/icon-512.png',
     './assets/nuxel-boot-animation.mp4',
-    './assets/nuxel-preload-cover.jpg',
     // The real home-screen wallpaper (assets/nuxel-background.png). It is
     // referenced by css/style.css as ../assets/nuxel-background.png, so a
     // missing copy at this path means the launcher renders with no wallpaper.
@@ -271,12 +270,6 @@ self.addEventListener('fetch', (event) => {
     // Bridge API calls are live state and must never be cached.
     if (request.url.includes('/api/v1/')) {
         event.respondWith(fetch(request));
-        return;
-    }
-    // PWNAGE-36000 preload overlay state is live boot state.  It must never be
-    // served from the service-worker or HTTP cache.
-    if (request.url.includes('/preload-status.json')) {
-        event.respondWith(fetch(request, { cache: 'no-store' }));
         return;
     }
     if (request.url.startsWith('nuxel-')) {

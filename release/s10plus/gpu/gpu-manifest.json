@@ -55,8 +55,12 @@
           "sha256": "2376f953153ffb836df1da73d7cdad1bef51bc1078a7096ac3443013d018a1a7"
         },
         {
+          "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-render-cpu-readback.diff",
+          "sha256": "42fc9061aa818b068e1e4aac5895bbd139d70bb4277bf32b7b80056ecb451e79"
+        },
+        {
           "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/nuxel-surface-evidence.h",
-          "sha256": "34a30d4002058ca0e0ba0b376ed7fec4c51cc30767d3e2bc36e942b1967e3733"
+          "sha256": "b53b9bd3a8f8d6abc1df7343a11420b195bc366606a25d995db0356cf9e6872b"
         }
       ],
       "version": "0.54.0"
@@ -153,12 +157,12 @@
     },
     {
       "arch": "aarch64",
-      "build_id": "5437184fd01dbb4893bc5c40d136cdb642e0be26",
+      "build_id": "64ab3e59bcc3fddcfb81385491a94f76986179e6",
       "install": "/usr/sbin/phoc",
       "kind": "elf-executable",
       "mode": "0755",
       "required": true,
-      "sha256": "8981b3e3326e2ea905c4ed9613fca443c3f741ffdc3a8253cc77a43f315b1121",
+      "sha256": "74ada2124677c6d59699c26433d43500ccb189ec77ac1b56682e0d2ec5480daf",
       "source": "phoc"
     },
     {
@@ -260,7 +264,7 @@
       "kind": "diagnostic-helper",
       "mode": "0755",
       "required": true,
-      "sha256": "f5e136822902d65f6296ef528ac9331acee60eebcdb893d4a7a93d6fc260322b",
+      "sha256": "1b3f04becbb13ca90cbb3a8611d6a4cdb51159eee1f4862908ad739d9b905039",
       "source": "nuxel-gpu-status"
     },
     {
@@ -276,7 +280,7 @@
       "kind": "session-script",
       "mode": "0755",
       "required": true,
-      "sha256": "ab8840f9026fb79492762489917e4d7f54e6249af01ae9772f391c2c596d2aee",
+      "sha256": "32aae77da03de490c13893a172e7a3a9edca13620206cb1cc5cd3db2d8e337c1",
       "source": "nuxel-session.sh"
     }
   ],

@@ -160,3 +160,24 @@ def test_builder_is_fail_closed_for_release():
     assert "image will use software GL" in s
     # A release build must not take the developer-tree fallback.
     assert 'if [ "$GPU_REQUIRED" = 1 ]; then' in s
+
+
+def test_phoc_patch_inventory_matches_builder():
+    """Finding 13.A: the canonical native builder patch list must equal the
+    release manifest patch inventory (including phoc-render-cpu-readback.diff)."""
+    import re
+    m = json.loads(MANIFEST.read_text())
+    builder = (ROOT / "tools/s10plus/a67/build-phoc-native.sh").read_text()
+    match = re.search(r"PATCHES=\(\n(.*?)\n\)", builder, re.S)
+    assert match is not None, "PATCHES array not found in build-phoc-native.sh"
+    builder_patches = [ln.strip() for ln in match.group(1).splitlines()
+                       if ln.strip() and not ln.strip().startswith("#")]
+    manifest_patches = [p["path"] for p in m["build"]["phoc"]["patches"]
+                        if p["path"].endswith((".patch", ".diff"))]
+    assert builder_patches == manifest_patches, (
+        "builder patch list != manifest patch inventory\n"
+        f"builder:   {builder_patches}\nmanifest:  {manifest_patches}")
+    # Every phoc patch in the manifest must resolve and record its live sha256.
+    for p in m["build"]["phoc"]["patches"]:
+        assert (ROOT / p["path"]).is_file(), p["path"]
+        assert sha(ROOT / p["path"]) == p["sha256"], p["path"]

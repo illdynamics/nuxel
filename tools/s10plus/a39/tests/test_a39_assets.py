@@ -49,6 +49,6 @@ for name in assets:
     assert 'pwa/nuxel-home/assets/'+name in groups['nuxel-branding-sounds-and-icons']
 for source_name in ['pwa/nuxel-home/js/home-settings.js','pwa/nuxel-home/js/scroll-indicators.js','pwa/nuxel-home/js/gestures.js']:
     assert source_name in groups['nuxel-branding-sounds-and-icons']
-assert (R/'assets/nuxel-boot-audio.mp3').exists()
+assert not (R/'assets/nuxel-boot-audio.mp3').exists()
 assert (R/'assets/nuxel-pow.mp3').exists()
 print('PASS A39 asset packaging, default BG2, selector, persistence, Home lock, desktops, scrollbar, battery, deploy manifest')

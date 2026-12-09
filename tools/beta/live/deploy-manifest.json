@@ -3569,8 +3569,8 @@
       "priority": 6,
       "risk": "high",
       "pre": [],
-      "declared_reload": "systemctl daemon-reload && systemctl try-restart nuxel-web.service && systemctl enable nuxel-boot-sound.service",
-      "health_check": "test -s /usr/share/nuxel/assets/nuxel-boot-audio.mp3 && test -s /usr/share/nuxel/assets/nuxel-pow.mp3 && test -s /usr/share/nuxel/assets/button-left.png && test -x /usr/libexec/nuxel/nuxel-sound-cue && test -f /etc/nuxel/haptics/settings.json && curl -fsS http://127.0.0.1:8000/pwa/nuxel-home/index.html >/dev/null",
+      "declared_reload": "systemctl daemon-reload && systemctl try-restart nuxel-web.service",
+      "health_check": "test -s /usr/share/nuxel/assets/nuxel-pow.mp3 && test -s /usr/share/nuxel/assets/button-left.png && test -x /usr/libexec/nuxel/nuxel-sound-cue && test -f /etc/nuxel/haptics/settings.json && curl -fsS http://127.0.0.1:8000/pwa/nuxel-home/index.html >/dev/null",
       "rollback": "restore every staged asset and service backup; systemctl daemon-reload; restart nuxel-web if required",
       "files": [
         {
@@ -3630,10 +3630,6 @@
           "target": "/home/nuxel/nuxel/assets/nuxel-applications-icon-pack/05-05_live-console.png"
         },
         {
-          "source": "assets/nuxel-boot-audio.mp3",
-          "target": "/home/nuxel/nuxel/assets/nuxel-boot-audio.mp3"
-        },
-        {
           "source": "assets/nuxel-pow.mp3",
           "target": "/home/nuxel/nuxel/assets/nuxel-pow.mp3"
         },
@@ -3672,10 +3668,6 @@
         {
           "source": "tools/s10plus/a33/nuxel-sound-cue.py",
           "target": "/usr/libexec/nuxel/nuxel-sound-cue"
-        },
-        {
-          "source": "services/nuxel-session/systemd/nuxel-boot-sound.service",
-          "target": "/etc/systemd/system/nuxel-boot-sound.service"
         },
         {
           "source": "configs/nuxel/haptics/settings.json",

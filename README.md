@@ -2,10 +2,18 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.46-beta — Operation Penguin Phone Home: independent GNOME Calls and
+**v0.9.47-beta — Operation Silent Penguin (implementation shipped, performance gate failed).**
+The pre-lockscreen cinema, startup cue and preload poster are removed with an
+idempotent, rollback-backed upgrade migration. Live qualification measured
+three optimized reboots (17.43/19.12/17.93 s to the visible locked launcher)
+slower than the mandatory unchanged baseline (10.877 s), so the release is
+unmerged on `cs/perf20-silent-penguin`; see
+[`docs/performance/20-silent-penguin/README.md`](docs/performance/20-silent-penguin/README.md).
+
+**Mobile development checkpoint (original v0.9.46-beta candidate) — Operation Penguin Phone Home: independent GNOME Calls and
 Nuxel Phone dialers over the shared native VoLTE backend, with a corrected
 microphone capture lifecycle and speakerphone-first audio.** The microphone
-uplink no longer collapses to a single-sample downmix ratio during the
+uplink was changed to avoid collapsing to a single-sample downmix ratio during the
 asynchronous media open (the former robotic glitch followed by silence), the
 direct-ALSA capture handle is dropped/closed between calls so an XRUN cannot
 persist, GNOME Calls now binds its outbound dial to the real `/nuxel0/voicecallNN`
