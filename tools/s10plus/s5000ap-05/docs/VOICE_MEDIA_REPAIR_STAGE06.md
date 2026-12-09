@@ -345,3 +345,54 @@ downlink, full-duplex speakerphone, controls) and the three reboot
 qualifications still require the owner to speak/listen.  The downlink transport
 is clean and the jitter buffer no longer starves; owner listening is the final
 arbiter of the residual `plc_run=4` (≤80 ms) blips.
+
+---
+
+## Stage 06 endgame — ACTION-01 phantom/self-call lifecycle + Wonky ringtone (this session)
+
+### Root cause
+Radio1 `AnswerCall` / `HangupCall` are no-argument, list-based selectors:
+`AnswerCall` answers the *first* incoming offer and `HangupCall` hangs up the
+*first* call regardless of state. A self-call leaves both an outbound leg and a
+separately offered incoming leg, so these select the wrong leg and the stale
+offer survives as an answerable phantom call. The oFono facade additionally
+returned the fabricated `/nuxel0/voicecall00` and later a GetCalls-based guess,
+so GNOME Calls never bound its dial to the real call object.
+
+### Fix — ID-specific, backward-compatible verbs
+- `radiod`: `DialWithId` (atomic Dial returning the created call id),
+  `AnswerCallById`, `HangupCallById`, using `cm_dial_with_id`/`cm_answer`/
+  `cm_hangup` with explicit id validation (never a first-match fallback).
+- `call_manager`: `cm_dial` refactored to `cm_dial_impl(..., out_id)` with
+  `cm_dial` and `cm_dial_with_id` public wrappers; the created id is reported
+  atomically from `alloc_call` before any media bind, so no post-hoc GetCalls
+  heuristic can race a concurrent incoming offer.
+- `nuxel-ofono-bridge`: `Dial` calls `DialWithId` and returns the exact
+  `/nuxel0/voicecallNN`; `Answer`/`Hangup` use `AnswerCallById`/`HangupCallById`
+  on the resolved object id, erroring on a stale/ambiguous offer.
+- `nuxel-radio-bridge`: XML + control/read whitelists + sensitive set include
+  the three new verbs; forwarding is unchanged (pass-through).
+- `nuxel-radio-client` / GTK4 dialer: track the displayed call id and a separate
+  waiting-offer id; answer/hang up the exact leg.
+- Lockscreen (`lock_controls.py`): answer/hangup the requested id directly,
+  refuse stale ids and non-offer answers (no first-match fallback).
+
+### Verification
+- Native aarch64 build on the S10+ (`-Werror`): radiod, oFono bridge, radio
+  bridge and GTK4 dialer all `rc=0`.
+- Full S5000AP host suite green: 11 VoLTE call scenarios, full-duplex FSM,
+  RTP/RTCP, RFC 4733 DTMF, jitter-buffer endurance.
+- `pwnage90000` release-asset gate 0 failures (version lockstep + Wonky WAV).
+
+### Wonky ringtone
+- Committed the exact owner `assets/nuxel-wonky-ringtone.wav` (44.1 kHz stereo
+  24-bit PCM, 4.48 s, sha256
+  `ce08225226edbade30693e835ad53fe05d635098766b677508175782ca02f631`), staged
+  by the rootfs build to `/usr/share/nuxel/assets/`, and wired as the
+  production watcher default (via committed `0b50579d`), with the 425 Hz cadence
+  only as a missing-asset fallback. Added to the release-asset gate.
+
+### Remaining (owner-required, physical)
+The four carrier calls, physical inbound ringtone, and three controlled reboots
+still require the owner to speak/listen/authorize; no claim of physical
+acceptance is made from host/native build alone.
