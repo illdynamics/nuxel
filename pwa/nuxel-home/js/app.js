@@ -1676,7 +1676,12 @@ class NuxelHome {
         if (this.components.search && this.components.search.isOpen) this.components.search.close();
         if (this.components.qs && this.components.qs.isOpen) this.components.qs.close();
         if (window.launcher) { window.launcher.closeDrawer(); window.launcher.exitEditMode(); }
-        if (window.recents) window.recents.toggle('system-nav');
+        if (!window.recents) return;
+        if (window.recents.isOpen) { window.recents.close('system-nav'); return; }
+        // Recents lives in Home's WebKit surface, behind external Wayland apps.
+        this._backgroundForegroundApp();
+        this.home();
+        if (!this._isLocked()) window.recents.open('system-nav');
     }
 
     _isLocked() { return !!(this.lockscreen && this.lockscreen.isLocked()); }

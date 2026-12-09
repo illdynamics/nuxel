@@ -108,7 +108,9 @@
     var lcIn = (raw && typeof raw === 'object' && raw.lifecycle && typeof raw.lifecycle === 'object')
       ? raw.lifecycle : null;
     var lc = clone(DEFAULTS.lifecycle);
-    if (lcIn) LIFECYCLE_KEYS.forEach(function (k) { lc[k] = lcIn[k] === true; });
+    if (lcIn) LIFECYCLE_KEYS.forEach(function (k) {
+      if (typeof lcIn[k] === 'boolean') lc[k] = lcIn[k];
+    });
     out.lifecycle = lc;
     return out;
   }
@@ -235,7 +237,7 @@
     var root = null, layer = null, panel = null, panelApps = null, panelNotifs = null;
     var settings = api.normaliseSettings(api.DEFAULTS);
     var current = null;            // the ONE active animation descriptor
-    var lastSeq = 0;
+    var lastSeq = 0, journalPrimed = false;
     var pollTimer = null, polling = false;
     var panelOpen = false, panelSide = 'left';
     var status = { provider: 'unknown', lastError: null, lastPreviewAt: 0, lastEventAt: 0, lastPollAt: 0, capability: null, dnd: null };
@@ -463,12 +465,15 @@
         status.lastPollAt = Date.now();
         if (!res || !res.success) { status.provider = 'unavailable'; return; }
         status.provider = 'ok';
-        if (cursor === 0) {
+        var list = Array.isArray(res.events) ? res.events : [];
+        if (!journalPrimed) {
           // First contact: adopt the journal head as a baseline.  The journal is
           // shared by every Home/WebKit instance (the live launcher, a preview
           // frame, diagnostics), so replaying entries that predate this tab
           // would make one surface steal another surface's alert.
-          if (typeof res.last_seq === 'number' && res.last_seq > lastSeq) lastSeq = res.last_seq;
+          if (typeof res.last_seq !== 'number') return;
+          lastSeq = res.last_seq;
+          journalPrimed = true;
           return;
         }
         if (typeof res.last_seq === 'number' && res.last_seq < lastSeq) {
@@ -481,7 +486,6 @@
           lastSeq = res.last_seq;
           return;
         }
-        var list = Array.isArray(res.events) ? res.events : [];
         for (var i = 0; i < list.length; i++) {
           var ev = list[i];
           if (!ev || typeof ev.seq !== 'number' || ev.seq <= lastSeq) continue;
@@ -516,7 +520,7 @@
     }
 
     function startPolling() {
-      if (pollTimer) return;
+      if (pollTimer) { poll(); return; }
       poll();
       pollTimer = setInterval(poll, 2000);
       diag('EDGE_LIGHTING_POLL_START since=' + lastSeq);
@@ -864,19 +868,21 @@
         stop('orientation');
       });
       global.addEventListener('blur', function () { closePanel('blur'); });
-      global.document.addEventListener('nuxel:display-sleep', function () { closePanel('sleep'); stop('sleep'); });
+      global.document.addEventListener('nuxel:display-sleep', function () { closePanel('sleep'); stop('sleep'); stopPolling(); });
       global.document.addEventListener('nuxel:screen-off', function () {
         closePanel('screen-off');
         // The display is about to blank: a lifecycle pulse gets the one
         // frame-duration window the renderer still has, then stop() runs.
         if (lifecycleWanted('screen_off')) playLifecycle('screen_off');
         stop('screen-off');
+        stopPolling();
       });
       global.document.addEventListener('nuxel:display-on', function () {
         // The launcher only knows the panel woke after its status sample; keep
         // the pre-wake body class from suppressing the effect.
         var b = global.document.body;
         if (b && b.classList) { b.classList.remove('screen-off', 'display-off', 'screen-sleep'); }
+        startPolling();
         if (lifecycleWanted('screen_on')) playLifecycle('screen_on');
       });
       global.document.addEventListener('nuxel:lockscreen-shown', function () {
@@ -889,6 +895,7 @@
         // lockscreen commits.  Then play the owner's unlock pulse immediately.
         var b = global.document.body;
         if (b && b.classList) { b.classList.remove('screen-off', 'display-off', 'screen-sleep'); }
+        startPolling();
         if (lifecycleWanted('unlock')) playLifecycle('unlock');
       });
       global.document.addEventListener('keydown', function (ev) {
@@ -984,9 +991,7 @@
       // polled, and no notification produced an edge effect.  Polling is the
       // product feature; configuration is optional, so it always starts.
       startPolling();
-      loadSettings().then(function () {
-        return ensureWakeLifecycle();
-      }).catch(function (e) {
+      loadSettings().catch(function (e) {
         diag('EDGE_LIGHTING_BOOT_DEGRADED ' + (e && (e.message || e)));
         return null;
       }).then(function () {
