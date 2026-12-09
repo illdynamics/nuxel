@@ -43,8 +43,6 @@ FILES=(
     '/usr/lib/systemd/user/nuxel-keyboard-apply.service',
     '/usr/lib/systemd/user/nuxel-keyboard-apply.path',
     '/usr/libexec/nuxel/nuxel-sound-cue',
-    '/etc/systemd/system/nuxel-boot-sound.service',
-    '/usr/share/nuxel/assets/nuxel-boot-audio.mp3',
     '/usr/share/nuxel/assets/nuxel-pow.mp3',
     '/usr/share/nuxel/assets/button-left.png',
     '/usr/share/nuxel/assets/button-middle.png',
@@ -66,11 +64,7 @@ FILES=(
     # PWNAGE-31000 pre-lockscreen controller.  The supplied clip is installed
     # under /usr/share/nuxel/boot (not the static webroot) and its bytes are
     # checked against the checkout by SOURCE_PARITY below.
-    '/usr/lib/nuxel/nuxel-preload-cinema',
-    '/etc/nuxel/boot/preload-cinema.json',
-    '/etc/systemd/system/nuxel-preload-cinema.service',
     '/usr/share/nuxel/doc/PWNAGE-31000.md',
-    '/usr/share/nuxel/preload/nuxel-preloading-screen.mp4',
     # PWNAGE-46000 orientation owner: executable, importable package, policy,
     # schema, continuous unit and the exact console-indicator artwork.
     '/usr/libexec/nuxel/nuxel-orientationd',
@@ -86,7 +80,6 @@ FILES=(
     '/usr/share/nuxel/assets/nuxel-console-serial.png',
     '/usr/share/nuxel/assets/nuxel-console-usb.png',
     '/usr/share/nuxel/assets/nuxel-console-wlan.png',
-    '/usr/share/nuxel/preload/nuxel-preloading-screen.mp4.sha256',
     # Durable interface ON/OFF state + default-off Bluetooth bring-up.
     '/usr/lib/nuxel/nuxel-interface-state',
     '/usr/local/bin/nuxel-interface-state',
@@ -133,7 +126,6 @@ SOURCE_PARITY = {
     '/etc/nuxel/app-registry/app_registry.json': 'pwa/nuxel-common/app-registry.json',
     '/etc/nuxel/bridge-version.json': 'pwa/nuxel-common/bridge-version.json',
     '/etc/nuxel/keyboard/keyboard.json': 'configs/nuxel/keyboard/keyboard.json',
-    '/usr/share/nuxel/assets/nuxel-boot-audio.mp3': 'assets/nuxel-boot-audio.mp3',
     '/usr/share/nuxel/assets/nuxel-pow.mp3': 'assets/nuxel-pow.mp3',
     '/usr/share/nuxel/assets/button-left.png': 'assets/button-left.png',
     '/usr/share/nuxel/assets/button-middle.png': 'assets/button-middle.png',
@@ -154,7 +146,6 @@ SOURCE_PARITY = {
     '/usr/share/nuxel/assets/nuxel-applications-icon-pack/01-01_terminal.png': 'assets/nuxel-applications-icon-pack/01-01_terminal.png',
     '/usr/share/nuxel/assets/nuxel-quicksettings-icon-pack/01-wifi.png': 'assets/nuxel-quicksettings-icon-pack/01-wifi.png',
     '/usr/libexec/nuxel/nuxel-sound-cue': 'tools/s10plus/a33/nuxel-sound-cue.py',
-    '/etc/systemd/system/nuxel-boot-sound.service': 'services/nuxel-session/systemd/nuxel-boot-sound.service',
     '/usr/libexec/nuxel/nuxel-keyboard-apply': 'tools/s10plus/a33/nuxel-keyboard-apply.sh',
     # A44 launcher/navigation/metrics bytes that were live-deployed on the
     # handset. A fresh image must carry exactly these checkout versions.
@@ -198,11 +189,7 @@ SOURCE_PARITY = {
     '/etc/systemd/journald.conf.d/50-nuxel-performance.conf': 'configs/nuxel/performance/journald.conf',
     '/etc/systemd/system/nuxel-metrics.socket': 'services/nuxel-metrics/nuxel-metrics.socket',
     '/etc/systemd/system/sockets.target.wants/nuxel-metrics.socket': 'services/nuxel-metrics/nuxel-metrics.socket',
-    '/usr/lib/nuxel/nuxel-preload-cinema': 'services/nuxel-preload-cinema/nuxel-preload-cinema',
-    '/etc/nuxel/boot/preload-cinema.json': 'configs/nuxel/boot/preload-cinema.json',
-    '/etc/systemd/system/nuxel-preload-cinema.service': 'services/nuxel-preload-cinema/nuxel-preload-cinema.service',
     '/usr/share/nuxel/doc/PWNAGE-31000.md': 'docs/pwnage-31000/IMPLEMENTATION.md',
-    '/usr/share/nuxel/preload/nuxel-preloading-screen.mp4': 'assets/nuxel-preloading-screen.mp4',
 }
 
 

@@ -1,5 +1,5 @@
 project('nuxel-shell', 'c',
-  version: '0.9.45-beta',
+  version: '0.9.47-beta',
   meson_version: '>= 0.60.0',
   default_options: ['warning_level=2', 'c_std=c11'],
 )

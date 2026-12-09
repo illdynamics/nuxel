@@ -52,7 +52,6 @@
 #define STATE_FILE "/run/nuxel-statusbar.state"
 #define LOG_FILE "/run/nuxel-statusbar.log"
 #define FG_STATE "/run/nuxel/foreground.state"
-#define PRELOAD_OVERLAY "/run/nuxel/preload-cinema.overlay"
 #define LOCK_STATE "/run/nuxel/security/lock-state.json"
 #define LOCATION_POLICY "/var/lib/nuxel/permissions/location-policy.json"
 #define FT_BIN "/usr/lib/nuxel/nuxel-foreign-toplevel"
@@ -266,15 +265,6 @@ static int native_foreground(char *app_id, size_t app_n) {
   }
   pclose(p);
   return found;
-}
-
-static int preloading_active(void) {
-  char b[512];
-  if (!read_text(PRELOAD_OVERLAY, b, sizeof b)) return 0;
-  return strstr(b, "\"state\": \"starting\"") ||
-         strstr(b, "\"state\":\"starting\"") ||
-         strstr(b, "\"state\": \"covered\"") ||
-         strstr(b, "\"state\":\"covered\"");
 }
 
 static int wifi_up(void) {
@@ -1260,15 +1250,14 @@ int main(void) {
   int locked = session_locked();
   char fg[256] = "";
   int shown = 0;
-  if (!locked && !preloading_active() && native_foreground(fg, sizeof fg)) {
+  if (!locked && native_foreground(fg, sizeof fg)) {
     bar_strip();
     shown = 1;
     wl_display_roundtrip(display);
     audit("STATUSBAR_READY width=%d height=%d scale=%d", width, height, scale);
   } else {
-    audit("STATUSBAR_START_HIDDEN locked=%d preload=%d", locked, preloading_active());
-    publish_state(0, locked ? "locked" : preloading_active() ? "preload" : "home",
-                  fg, locked, NULL);
+    audit("STATUSBAR_START_HIDDEN locked=%d", locked);
+    publish_state(0, locked ? "locked" : "home", fg, locked, NULL);
   }
   time_t last = 0;
   for (;;) {
@@ -1289,7 +1278,7 @@ int main(void) {
       int want = 0;
       char fg[256] = "";
       if (shown && !layer_surface) shown = 0;   /* recreate after LAYER_CLOSED */
-      if (!now_locked && !preloading_active()) {
+      if (!now_locked) {
         /* The persistent watcher is the normal source; the bounded popen
            fallback is rate-limited to once every 2 s. */
         static time_t fg_checked = 0;
@@ -1309,8 +1298,7 @@ int main(void) {
         if (shown) bar_show(); else bar_hide();
         audit("STATUSBAR_TRANSITION locked=%d shown=%d fg=%s", locked, shown, fg);
         publish_state(shown, shown ? "native_foreground" :
-                      locked ? "locked" : preloading_active() ? "preload" : "home",
-                      fg, locked, NULL);
+                      locked ? "locked" : "home", fg, locked, NULL);
       }
       if (shown && bar_level == 1 && reveal_deadline && now_ms() >= reveal_deadline) {
         bar_strip();

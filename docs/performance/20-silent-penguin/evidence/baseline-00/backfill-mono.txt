@@ -1,0 +1,3 @@
+boot_id=2dc150f1-09e5-4903-814e-dd548799eb94
+wlfb_exit_mono_us=12296418
+wayland_active_mono_us=9101935

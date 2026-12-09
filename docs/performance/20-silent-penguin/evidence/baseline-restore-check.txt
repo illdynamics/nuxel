@@ -1,0 +1,23 @@
+ls: cannot access '/etc/systemd/system/paths.target.wants/nuxel-boot-sound.path': No such file or directory
+lrwxrwxrwx. 1 root root    9 Dec  9 01:41 /etc/systemd/system/nuxel-boot-sound.path -> /dev/null
+-rw-r--r--. 1 root root 2436 Dec  7 03:30 /etc/systemd/system/nuxel-boot-sound.service
+-rw-r--r--. 1 root root 2196 Nov  9 21:26 /etc/systemd/system/nuxel-preload-cinema.service
+
+/etc/systemd/system/nuxel-boot-sound.service.d:
+total 48
+drwxr-xr-x.  2 root root   4096 Dec  9 01:41 .
+drwxr-xr-x. 47  501 wheel 20480 Dec  9 01:41 ..
+-rw-------.  1 root root     66 Oct 31 00:28 20-fast-stop.conf
+-rw-r--r--.  1 root root    326 Oct 30 23:05 20-warmup-keepalive.conf
+-rw-r--r--.  1 root root    524 Nov  1 11:51 30-defer-abox.conf
+## lib
+-rwxr-xr-x. 1 root root 30059 Dec  9 01:23 /usr/lib/nuxel/nuxel-foreign-toplevel
+-rwxr-xr-x. 1 root root 62628 Dec  7 03:30 /usr/lib/nuxel/nuxel-preload-cinema
+-rwxr-xr-x. 1 root root 31201 Dec  9 01:23 /usr/lib/nuxel/nuxel-session.sh
+-rwxr-xr-x. 1 root root 54209 Dec  9 01:23 /usr/lib/nuxel/nuxel-statusbar
+-rwxr-xr-x. 1 root root  3250 Dec  9 01:24 /usr/libexec/nuxel/install-sound-library
+-rwxr-xr-x. 1 root root 20878 Dec  7 03:30 /usr/libexec/nuxel/nuxel-sound-cue
+## assets
+-rw-r--r--. 1 root root 123549 Nov  5 20:53 /home/nuxel/Sounds/nuxel-boot-audio.mp3
+-rw-r--r--. 1 root root 123549 Dec  7 03:30 /usr/share/nuxel/assets/nuxel-boot-audio.mp3
+-rw-r--r--. 1 root root 123549 Oct 30 17:39 /usr/share/nuxel/nuxel-sounds/library/nuxel-boot-audio.mp3

@@ -25,11 +25,9 @@ def test_wireplumber_keeps_audio_bt_and_disables_capture():
     assert "hardware.bluetooth = required" in text
 
 
-def test_preload_stays_software_safe():
-    text = (ROOT / "services/nuxel-preload-cinema/nuxel-preload-cinema").read_text()
-    assert "--hwdec=no" in text
-    assert "v4l2" not in text.lower()
-    assert "mfc" not in text.lower()
+def test_retired_preload_controller_is_gone():
+    # PERF20: there is no pre-lockscreen controller left to keep software-safe.
+    assert not (ROOT / "services/nuxel-preload-cinema").exists()
 
 
 def test_no_boot_or_install_mfc_hardware_test():

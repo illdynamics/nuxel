@@ -1,0 +1,7 @@
+active
+DISPLAY_ON
+display=on
+owner=native-decon
+    static get VERSION() { return '0.9.47-beta'; }
+2026-12-09T01:22:57Z ARM_DONE off_rc=0 off_result='module_off_master:OK' fb_blank_rc=0 power=''
+0 loaded units listed.

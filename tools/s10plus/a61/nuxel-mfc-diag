@@ -368,20 +368,6 @@ def wireplumber_status(root: str = "/") -> dict:
     }
 
 
-def preload_policy_status(root: str = "/") -> dict:
-    candidates = [
-        Path(root) / "usr/lib/nuxel/nuxel-preload-cinema.sh",
-        Path(root) / "usr/lib/nuxel/nuxel-session.sh",
-        Path(root) / "usr/lib/nuxel/nuxel-preload-cinema",
-    ]
-    hits = []
-    for p in candidates:
-        t = _read(p)
-        if t and "--hwdec=no" in t:
-            hits.append(str(p))
-    return {"software_safe_hwdec_no": bool(hits), "files": hits}
-
-
 def build_status(
     *,
     sysfs_root: str = "/sys",
@@ -471,7 +457,6 @@ def build_status(
         "capabilities": capabilities,
         "guard": guard_status(root),
         "wireplumber": wireplumber_status(root),
-        "preload": preload_policy_status(root),
         "last_test_time": (receipt or {}).get("decode_verified_at"),
         "node_count": len(nodes),
         "nodes": nodes,

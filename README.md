@@ -2,6 +2,14 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+**v0.9.47-beta — Operation Silent Penguin (implementation shipped, performance gate failed).**
+The pre-lockscreen cinema, startup cue and preload poster are removed with an
+idempotent, rollback-backed upgrade migration. Live qualification measured
+three optimized reboots (17.43/19.12/17.93 s to the visible locked launcher)
+slower than the mandatory unchanged baseline (10.877 s), so the release is
+unmerged on `cs/perf20-silent-penguin`; see
+[`docs/performance/20-silent-penguin/README.md`](docs/performance/20-silent-penguin/README.md).
+
 **v0.9.45-beta — Operation Penguin Post: instant native SMS, compose,
 contacts and sync.** Messages now surfaces its full action row (New / Sync
 Messages / Import SIM) that was previously hidden by a stray
