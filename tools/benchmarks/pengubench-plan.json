@@ -4,168 +4,414 @@
     "kind": "gfxbench",
     "config": {
       "workload": "trex",
-      "api": "GLES2",
+      "api": "GLES 2.0",
       "resolution": "1920x1080",
-      "mode": "offscreen"
+      "mode": "offscreen",
+      "upstream": {
+        "case": "gfx-trex-offscreen",
+        "id": "gl_trex_off",
+        "path": "gfxbench40/resources/gfxbench_gl/config/gl_trex_off.json",
+        "sha": "f2ef87a3f48e7b1e8a8abdbb1c30ce7a845954c4",
+        "screenmode": 1,
+        "width": 1920,
+        "height": 1080,
+        "play_time": 56000,
+        "scene": "trex/scene_trex.xml",
+        "api": [
+          {
+            "type": "ES",
+            "major": 2,
+            "minor": 0
+          }
+        ]
+      }
     },
     "runs": 10,
     "warmup": 2,
     "timeout": 600,
-    "command": null
+    "command": [
+      "@gfx",
+      "gfx-trex-offscreen"
+    ]
   },
   {
     "id": "gfx-trex-onscreen",
     "kind": "gfxbench",
     "config": {
       "workload": "trex",
-      "api": "GLES2",
+      "api": "GLES 2.0",
       "resolution": "actual panel/surface",
-      "mode": "onscreen"
+      "mode": "onscreen",
+      "upstream": {
+        "case": "gfx-trex-onscreen",
+        "id": "gl_trex",
+        "path": "gfxbench40/resources/gfxbench_gl/config/gl_trex.json",
+        "sha": "39cbf50c2940276ebab01869584d1697eb4f13f8",
+        "screenmode": 0,
+        "width": 1920,
+        "height": 1080,
+        "play_time": 56000,
+        "scene": "trex/scene_trex.xml",
+        "api": [
+          {
+            "type": "ES",
+            "major": 2,
+            "minor": 0
+          }
+        ]
+      }
     },
     "runs": 5,
     "warmup": 1,
     "timeout": 600,
-    "command": null
+    "command": [
+      "@gfx",
+      "gfx-trex-onscreen"
+    ]
   },
   {
     "id": "gfx-manhattan-offscreen",
     "kind": "gfxbench",
     "config": {
       "workload": "manhattan",
-      "api": "GLES3",
+      "api": "GLES 3.0",
       "resolution": "1920x1080",
-      "mode": "offscreen"
+      "mode": "offscreen",
+      "upstream": {
+        "case": "gfx-manhattan-offscreen",
+        "id": "gl_manhattan_off",
+        "path": "gfxbench40/resources/gfxbench_gl/config/gl_manhattan_off.json",
+        "sha": "a44a64b3f50c4ea5327a837b6701797ab460cc8c",
+        "screenmode": 1,
+        "width": 1920,
+        "height": 1080,
+        "play_time": 62000,
+        "scene": "manhattan/scene_3.xml",
+        "api": [
+          {
+            "type": "ES",
+            "major": 3,
+            "minor": 0
+          }
+        ]
+      }
     },
     "runs": 5,
     "warmup": 1,
     "timeout": 600,
-    "command": null
+    "command": [
+      "@gfx",
+      "gfx-manhattan-offscreen"
+    ]
   },
   {
     "id": "gfx-manhattan-onscreen",
     "kind": "gfxbench",
     "config": {
       "workload": "manhattan",
-      "api": "GLES3",
+      "api": "GLES 3.0",
       "resolution": "actual panel/surface",
-      "mode": "onscreen"
+      "mode": "onscreen",
+      "upstream": {
+        "case": "gfx-manhattan-onscreen",
+        "id": "gl_manhattan",
+        "path": "gfxbench40/resources/gfxbench_gl/config/gl_manhattan.json",
+        "sha": "acc493531f3174093adae7f64ae9226a72a199a5",
+        "screenmode": 0,
+        "width": 1920,
+        "height": 1080,
+        "play_time": 62000,
+        "scene": "manhattan/scene_3.xml",
+        "api": [
+          {
+            "type": "ES",
+            "major": 3,
+            "minor": 0
+          }
+        ]
+      }
     },
     "runs": 5,
     "warmup": 1,
     "timeout": 600,
-    "command": null
+    "command": [
+      "@gfx",
+      "gfx-manhattan-onscreen"
+    ]
   },
   {
     "id": "gfx-manhattan31-offscreen",
     "kind": "gfxbench",
     "config": {
       "workload": "manhattan31",
-      "api": "GLES3.1",
+      "api": "GLES 3.1",
       "resolution": "1920x1080",
-      "mode": "offscreen"
+      "mode": "offscreen",
+      "upstream": {
+        "case": "gfx-manhattan31-offscreen",
+        "id": "gl_manhattan31_off",
+        "path": "gfxbench40/resources/gfxbench_gl/config/gl_manhattan31_off.json",
+        "sha": "ac8df7193e36d3975c013e61158bceea5158cfd0",
+        "screenmode": 1,
+        "width": 1920,
+        "height": 1080,
+        "play_time": 62000,
+        "scene": "manhattan31/scene_31.xml",
+        "api": [
+          {
+            "type": "ES",
+            "major": 3,
+            "minor": 1
+          }
+        ]
+      }
     },
     "runs": 5,
     "warmup": 1,
     "timeout": 600,
-    "command": null
+    "command": [
+      "@gfx",
+      "gfx-manhattan31-offscreen"
+    ]
   },
   {
     "id": "gfx-manhattan31-onscreen",
     "kind": "gfxbench",
     "config": {
       "workload": "manhattan31",
-      "api": "GLES3.1",
+      "api": "GLES 3.1",
       "resolution": "actual panel/surface",
-      "mode": "onscreen"
+      "mode": "onscreen",
+      "upstream": {
+        "case": "gfx-manhattan31-onscreen",
+        "id": "gl_manhattan31",
+        "path": "gfxbench40/resources/gfxbench_gl/config/gl_manhattan31.json",
+        "sha": "9de821033415b23c58288323f6d08054a9e1ee56",
+        "screenmode": 0,
+        "width": 1920,
+        "height": 1080,
+        "play_time": 62000,
+        "scene": "manhattan31/scene_31.xml",
+        "api": [
+          {
+            "type": "ES",
+            "major": 3,
+            "minor": 1
+          }
+        ]
+      }
     },
     "runs": 5,
     "warmup": 1,
     "timeout": 600,
-    "command": null
+    "command": [
+      "@gfx",
+      "gfx-manhattan31-onscreen"
+    ]
   },
   {
     "id": "gfx-car-chase-offscreen",
     "kind": "gfxbench",
     "config": {
       "workload": "car-chase",
-      "api": "GLES3.1",
+      "api": "GLES 3.1",
       "resolution": "1920x1080",
-      "mode": "offscreen"
+      "mode": "offscreen",
+      "upstream": {
+        "case": "gfx-car-chase-offscreen",
+        "id": "gl_4_off",
+        "path": "gfxbench40/resources/gfxbench_gl/config/gl_4_off.json",
+        "sha": "c40fe3bfd70d9ea9db041595319a080fa163108a",
+        "screenmode": 1,
+        "width": 1920,
+        "height": 1080,
+        "play_time": 59100,
+        "scene": "car_chase/scene_4.xml",
+        "api": [
+          {
+            "type": "ES",
+            "major": 3,
+            "minor": 1
+          }
+        ]
+      }
     },
     "runs": 5,
     "warmup": 1,
     "timeout": 600,
-    "command": null
+    "command": [
+      "@gfx",
+      "gfx-car-chase-offscreen"
+    ]
   },
   {
     "id": "gfx-car-chase-onscreen",
     "kind": "gfxbench",
     "config": {
       "workload": "car-chase",
-      "api": "GLES3.1",
+      "api": "GLES 3.1",
       "resolution": "actual panel/surface",
-      "mode": "onscreen"
+      "mode": "onscreen",
+      "upstream": {
+        "case": "gfx-car-chase-onscreen",
+        "id": "gl_4",
+        "path": "gfxbench40/resources/gfxbench_gl/config/gl_4.json",
+        "sha": "5661bb7d25c53ceeebb284bc80bd2f6b0d707780",
+        "screenmode": 0,
+        "width": 1920,
+        "height": 1080,
+        "play_time": 59100,
+        "scene": "car_chase/scene_4.xml",
+        "api": [
+          {
+            "type": "ES",
+            "major": 3,
+            "minor": 1
+          }
+        ]
+      }
     },
     "runs": 5,
     "warmup": 1,
     "timeout": 600,
-    "command": null
+    "command": [
+      "@gfx",
+      "gfx-car-chase-onscreen"
+    ]
   },
   {
     "id": "gfx-aztec-normal-offscreen",
     "kind": "gfxbench",
     "config": {
       "workload": "aztec-normal",
-      "api": "GLES (verify)",
-      "resolution": "1920x1080",
-      "mode": "offscreen"
+      "api": "GLES 3.1",
+      "resolution": "undefinedxundefined",
+      "mode": "offscreen",
+      "upstream": {
+        "case": "gfx-aztec-normal-offscreen",
+        "id": "gl_5_normal_off",
+        "path": "gfxbench50/resources/gfxbench_gl/5.1/config/gl_5_normal_off.json",
+        "sha": "7c7b75941892f63c03a5c8571c7157ec8eb326ac",
+        "screenmode": 1,
+        "play_time": 64300,
+        "scene": "scene5_normal/scene_5.xml",
+        "api": [
+          {
+            "type": "ES",
+            "major": 3,
+            "minor": 1
+          }
+        ]
+      }
     },
     "runs": 5,
     "warmup": 1,
     "timeout": 600,
-    "command": null
+    "command": [
+      "@gfx",
+      "gfx-aztec-normal-offscreen"
+    ]
   },
   {
     "id": "gfx-aztec-normal-onscreen",
     "kind": "gfxbench",
     "config": {
       "workload": "aztec-normal",
-      "api": "GLES (verify)",
+      "api": "GLES 3.1",
       "resolution": "actual panel/surface",
-      "mode": "onscreen"
+      "mode": "onscreen",
+      "upstream": {
+        "case": "gfx-aztec-normal-onscreen",
+        "id": "gl_5_normal",
+        "path": "gfxbench50/resources/gfxbench_gl/5.1/config/gl_5_normal.json",
+        "sha": "fc1c984f1248d90dbb0e03949be80a01a9adba33",
+        "screenmode": 0,
+        "width": 1920,
+        "height": 1080,
+        "play_time": 64300,
+        "scene": "scene5_normal/scene_5.xml",
+        "api": [
+          {
+            "type": "ES",
+            "major": 3,
+            "minor": 1
+          }
+        ]
+      }
     },
     "runs": 5,
     "warmup": 1,
     "timeout": 600,
-    "command": null
+    "command": [
+      "@gfx",
+      "gfx-aztec-normal-onscreen"
+    ]
   },
   {
     "id": "gfx-aztec-high-offscreen",
     "kind": "gfxbench",
     "config": {
       "workload": "aztec-high",
-      "api": "GLES (verify)",
-      "resolution": "2560x1440",
-      "mode": "offscreen"
+      "api": "GLES 3.1",
+      "resolution": "undefinedxundefined",
+      "mode": "offscreen",
+      "upstream": {
+        "case": "gfx-aztec-high-offscreen",
+        "id": "gl_5_high_off",
+        "path": "gfxbench50/resources/gfxbench_gl/5.1/config/gl_5_high_off.json",
+        "sha": "16fc1349a0133caaa38c3f58a03199d60438ca42",
+        "screenmode": 1,
+        "play_time": 64300,
+        "scene": "scene5_high/scene_5.xml",
+        "api": [
+          {
+            "type": "ES",
+            "major": 3,
+            "minor": 1
+          }
+        ]
+      }
     },
     "runs": 5,
     "warmup": 1,
     "timeout": 600,
-    "command": null
+    "command": [
+      "@gfx",
+      "gfx-aztec-high-offscreen"
+    ]
   },
   {
     "id": "gfx-aztec-high-onscreen",
     "kind": "gfxbench",
     "config": {
       "workload": "aztec-high",
-      "api": "GLES (verify)",
+      "api": "GLES 3.1",
       "resolution": "actual panel/surface",
-      "mode": "onscreen"
+      "mode": "onscreen",
+      "upstream": {
+        "case": "gfx-aztec-high-onscreen",
+        "id": "gl_5_high",
+        "path": "gfxbench50/resources/gfxbench_gl/5.1/config/gl_5_high.json",
+        "sha": "b50fc702f704aba2f4b4165f774fff15f2f31af7",
+        "screenmode": 0,
+        "play_time": 64300,
+        "scene": "scene5_high/scene_5.xml",
+        "api": [
+          {
+            "type": "ES",
+            "major": 3,
+            "minor": 1
+          }
+        ]
+      }
     },
     "runs": 5,
     "warmup": 1,
     "timeout": 600,
-    "command": null
+    "command": [
+      "@gfx",
+      "gfx-aztec-high-onscreen"
+    ]
   },
   {
     "id": "glmark2-800x600",

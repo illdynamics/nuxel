@@ -3,6 +3,7 @@
 import argparse
 import fcntl
 import hashlib
+import math
 import json
 import os
 import pathlib
@@ -82,7 +83,7 @@ def measure(case, argv, directory, args):
     with (directory/"stdout.log").open("w") as log, (directory/"sampler.log").open("w") as slog:
         try:
             sampler = subprocess.Popen([sys.executable,str(HERE/"nuxel-sys-sample.py"),
-                "--seconds",str(case["timeout"]+20),"--interval","2","--out",str(directory/"telemetry.jsonl")],
+                "--seconds",str(case["timeout"]+20),"--interval","2","--out",str(directory/"telemetry.csv")],
                 stdout=slog,stderr=subprocess.STDOUT,start_new_session=True)
             env = os.environ.copy()
             env["PENGUBENCH_RUN_DIR"] = str(directory)
@@ -121,7 +122,7 @@ def summary(root):
     return rows
 
 def stats(values):
-    if len(values)<2 or any(type(v) not in (int,float) or not __import__("math").isfinite(v) or v<=0 for v in values):
+    if len(values)<2 or any(type(v) not in (int,float) or not math.isfinite(v) or v<=0 for v in values):
         raise ValueError("Need at least two finite positive reviewed values")
     mean=statistics.mean(values)
     sd=statistics.stdev(values)
@@ -147,9 +148,14 @@ def main():
     cfg=json.loads(a.config.read_text()) if a.config else {}
     if not isinstance(cfg,dict) or set(cfg)-ids or any(not isinstance(v,list) or not v or any(not isinstance(x,str) or not x for x in v) for v in cfg.values()):
         p.error("Invalid adapter config")
+    def resolve(c):
+        argv=cfg.get(c["id"],c["command"])
+        if argv and argv[0]=="@gfx":
+            return [sys.executable,str(HERE/"pengubench-gfx.py"),argv[1]]
+        return argv
     if a.action=="list" or (a.action=="run" and not a.execute):
         for c in selected:
-            print(c["id"],c["runs"],"measured",cfg.get(c["id"],c["command"]) or "ADAPTER REQUIRED")
+            print(c["id"],c["runs"],"measured",resolve(c) or "ADAPTER REQUIRED")
         return
     if not a.root: p.error("--root required")
     root=a.root.resolve()
@@ -167,9 +173,14 @@ def main():
         if mp.exists() and json.loads(mp.read_text())!=manifest:
             raise RuntimeError("Campaign identity changed; use a new root")
         if not mp.exists(): write(mp,manifest)
+        pending=[]
         for c in selected:
-            argv=cfg.get(c["id"],c["command"])
+            argv=resolve(c)
+            if c["kind"]=="gfxbench" and c["id"] not in cfg and (not os.environ.get("PENGUBENCH_GFX_PACKAGE") or not os.environ.get("PENGUBENCH_GFX_LAUNCHER") or (c["config"]["mode"]=="onscreen" and not os.environ.get("PENGUBENCH_GFX_ONSCREEN_BACKEND"))):
+                argv=None
             if not argv or not shutil.which(argv[0]):
+                pending.append(c["id"])
+                write(root/"pending.json",pending)
                 print(c["id"],"PENDING: missing reviewed adapter/executable",flush=True); continue
             base=root/c["id"]
             base.mkdir(exist_ok=True)
@@ -190,6 +201,7 @@ def main():
                 else:
                     continue
                 break
+        write(root/"pending.json",pending)
         print("Candidate execution only; review all attempts and missing adapters before release.")
         summary(root)
 
