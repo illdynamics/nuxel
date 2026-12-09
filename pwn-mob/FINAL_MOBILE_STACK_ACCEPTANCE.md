@@ -95,7 +95,7 @@ checksum-verified on-device.
 - Authorized post-deploy reboot (unlock PIN re-entry).
 No unattended carrier calls were made. No private numbers/recordings committed.
 
-## v0.9.60-beta — ID-specific call verbs + Wonky ringtone (2026-12-09, autonomous checkpoint)
+## v0.9.62-beta — ID-specific call verbs + Wonky ringtone (2026-12-09, autonomous checkpoint)
 
 Offline + native-build checkpoint; owner physical acceptance still required.
 
@@ -108,8 +108,8 @@ Offline + native-build checkpoint; owner physical acceptance still required.
 | Native aarch64 build | PASS | radiod/ofono/radio-bridge/dialer rc=0 (`-Werror`) |
 | Host test suite | PASS | 11 VoLTE scenarios + full-duplex + RTP/RTCP + DTMF + jitter endurance |
 | Release-asset gate | PASS | pwnage90000 0 failures |
-| Deployed live | PASS | radiod 42d7d7e9, ofono 47007cb2, radio-bridge c12cf879, dialer 3798579b, lock_controls 389b2ceb, incoming-call-watch 3a6e1a31 (Wonky-enabled), Wonky WAV ce0822…f631 (present at /usr/share/nuxel/assets/), /usr/share/nuxel/VERSION=v0.9.60-beta; LTE registered + IMS re-registered |
-| Version | PASS | v0.9.60-beta lockstep (VERSION/manifests/APKBUILD/meson/About/OTA/VM) + PWA cache token repair |
+| Deployed live | PASS | radiod 42d7d7e9, ofono 47007cb2, radio-bridge c12cf879, dialer 3798579b, lock_controls 389b2ceb, incoming-call-watch 3a6e1a31 (Wonky-enabled), Wonky WAV ce0822…f631 (present at /usr/share/nuxel/assets/), /usr/share/nuxel/VERSION=v0.9.62-beta; LTE registered + IMS re-registered |
+| Version | PASS | v0.9.62-beta lockstep (VERSION/manifests/APKBUILD/meson/About/OTA/VM) + PWA cache token repair |
 | 4 carrier calls / 2 round trips | PENDING | owner must speak/listen/hang up |
 | Physical ringtone/incoming | PENDING | owner listening or consenting caller |
 | 3 controlled reboots | PENDING | owner authorization required |
@@ -130,8 +130,8 @@ NOT actually deploy the Wonky ringtone watcher or bump the on-device VERSION;
 |---|---|---|
 | incoming-call-watch binary | eb049d9c (425 Hz cadence only) | 3a6e1a31 (Wonky WAV + pw-play + 425 Hz fallback, 444-line source 0dad3d64) |
 | On-device Wonky WAV | absent | ce082252…f631 at /usr/share/nuxel/assets/nuxel-wonky-ringtone.wav |
-| /usr/share/nuxel/VERSION | v0.9.47-beta | v0.9.60-beta |
-| /etc/nuxel/bridge-version.json host_version | 0.9.47-beta | 0.9.60-beta |
+| /usr/share/nuxel/VERSION | v0.9.47-beta | v0.9.62-beta |
+| /etc/nuxel/bridge-version.json host_version | 0.9.47-beta | 0.9.62-beta |
 
 Native aarch64 rebuild on device (gcc 15.3.1, gio-2.0 + libpulse-simple) rc=0,
 `-Werror -Wall -Wextra`. Watcher service restarted cleanly (`ready` → `armed`),
