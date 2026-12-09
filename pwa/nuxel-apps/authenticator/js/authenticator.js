@@ -5,6 +5,7 @@
   'use strict';
   var V = window.AuthVault, T = window.NuxelTotp;
   var KEY = 'nuxel-authenticator-envelope-v1';
+  var lockEpoch = 0;
   var el = function (id) { return document.getElementById(id); };
   var state = {
     env: null, key: null, accounts: [], filter: '', tick: null, codes: {},
@@ -106,6 +107,7 @@
       return false;
     }
     state.keyring.autoBusy = true;
+    var epoch = lockEpoch, envelope = state.env;
     var pass = null;
     try {
       var res = await kr('authenticator-credential-get');
@@ -116,7 +118,8 @@
       pass = String(res.credential);
       res.credential = null;
       try {
-        var un = await V.unlock(state.env, pass);
+        var un = await V.unlock(envelope, pass);
+        if (epoch !== lockEpoch || envelope !== state.env || document.hidden) return false;
         state.key = un.key;
         state.accounts = un.accounts;
         showMain();
@@ -248,6 +251,7 @@
   }
 
   function lockVault(reason) {
+    lockEpoch++;
     state.key = null;
     state.accounts = [];
     state.codes = {};
@@ -267,10 +271,13 @@
     var pass = el('pass').value, pass2 = el('pass2').value;
     el('lock-error').textContent = '';
     if (el('lock-go').disabled) return;
+    var epoch = lockEpoch;
+    el('lock-go').disabled = true;
     try {
       if (!state.env) {
         if (pass !== pass2) throw new Error('the two passphrases do not match');
         var v = await V.create(pass);
+        if (epoch !== lockEpoch || document.hidden) return;
         if (!storeEnv(v.envelope)) throw new Error('the encrypted vault could not be stored on this device');
         state.env = v.envelope; state.key = v.key; state.accounts = [];
         showMain(); toast('Vault created');
@@ -278,12 +285,13 @@
         return;
       }
       var un = await V.unlock(state.env, pass);
+      if (epoch !== lockEpoch || document.hidden) return;
       state.key = un.key; state.accounts = un.accounts;
       showMain(); toast('Unlocked');
       refreshKeyringState(false);
     } catch (e) {
       el('lock-error').textContent = e.message;
-    }
+    } finally { el('lock-go').disabled = false; el('pass').value = ''; el('pass2').value = ''; }
   }
 
   /* ---------------- codes ---------------- */
@@ -303,6 +311,8 @@
   }
 
   async function renderCodes() {
+    if (!state.key || document.hidden) return;
+    var epoch = lockEpoch;
     var now = Math.floor(Date.now() / 1000);
     var host = el('codes');
     var list = visible();
@@ -322,6 +332,7 @@
         try {
           code = await T.totp(T.base32Decode(a.secret), now, { algorithm: a.algorithm, digits: a.digits, period: a.period });
         } catch (e) { code = 'ERROR'; }
+        if (epoch !== lockEpoch || !state.key || document.hidden) return;
         state.codes = {};                 // drop the previous counter: bounded memory
         state.codes[cacheKey] = code;
       }
@@ -728,7 +739,7 @@
       // Lock immediately on hide; an explicit foreground unlock is required.
       if (document.hidden && state.key) {
         lockVault('background');
-      }
+      } else if (document.hidden) { lockEpoch++; }
     });
     window.addEventListener('pagehide', function () { stopQr(false); lockVault(); });
     el('close').addEventListener('click', function () { try { window.close(); } catch (e) {} });
