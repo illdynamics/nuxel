@@ -1,0 +1,751 @@
+[
+  {
+    "id": "gfx-trex-offscreen",
+    "kind": "gfxbench",
+    "config": {
+      "workload": "trex",
+      "api": "GLES2",
+      "resolution": "1920x1080",
+      "mode": "offscreen"
+    },
+    "runs": 10,
+    "warmup": 2,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gfx-trex-onscreen",
+    "kind": "gfxbench",
+    "config": {
+      "workload": "trex",
+      "api": "GLES2",
+      "resolution": "actual panel/surface",
+      "mode": "onscreen"
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gfx-manhattan-offscreen",
+    "kind": "gfxbench",
+    "config": {
+      "workload": "manhattan",
+      "api": "GLES3",
+      "resolution": "1920x1080",
+      "mode": "offscreen"
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gfx-manhattan-onscreen",
+    "kind": "gfxbench",
+    "config": {
+      "workload": "manhattan",
+      "api": "GLES3",
+      "resolution": "actual panel/surface",
+      "mode": "onscreen"
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gfx-manhattan31-offscreen",
+    "kind": "gfxbench",
+    "config": {
+      "workload": "manhattan31",
+      "api": "GLES3.1",
+      "resolution": "1920x1080",
+      "mode": "offscreen"
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gfx-manhattan31-onscreen",
+    "kind": "gfxbench",
+    "config": {
+      "workload": "manhattan31",
+      "api": "GLES3.1",
+      "resolution": "actual panel/surface",
+      "mode": "onscreen"
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gfx-car-chase-offscreen",
+    "kind": "gfxbench",
+    "config": {
+      "workload": "car-chase",
+      "api": "GLES3.1",
+      "resolution": "1920x1080",
+      "mode": "offscreen"
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gfx-car-chase-onscreen",
+    "kind": "gfxbench",
+    "config": {
+      "workload": "car-chase",
+      "api": "GLES3.1",
+      "resolution": "actual panel/surface",
+      "mode": "onscreen"
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gfx-aztec-normal-offscreen",
+    "kind": "gfxbench",
+    "config": {
+      "workload": "aztec-normal",
+      "api": "GLES (verify)",
+      "resolution": "1920x1080",
+      "mode": "offscreen"
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gfx-aztec-normal-onscreen",
+    "kind": "gfxbench",
+    "config": {
+      "workload": "aztec-normal",
+      "api": "GLES (verify)",
+      "resolution": "actual panel/surface",
+      "mode": "onscreen"
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gfx-aztec-high-offscreen",
+    "kind": "gfxbench",
+    "config": {
+      "workload": "aztec-high",
+      "api": "GLES (verify)",
+      "resolution": "2560x1440",
+      "mode": "offscreen"
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gfx-aztec-high-onscreen",
+    "kind": "gfxbench",
+    "config": {
+      "workload": "aztec-high",
+      "api": "GLES (verify)",
+      "resolution": "actual panel/surface",
+      "mode": "onscreen"
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "glmark2-800x600",
+    "kind": "glmark2",
+    "config": {
+      "mode": "800x600"
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 1800,
+    "command": [
+      "glmark2-es2-wayland",
+      "--size",
+      "800x600"
+    ]
+  },
+  {
+    "id": "glmark2-720x1440",
+    "kind": "glmark2",
+    "config": {
+      "mode": "720x1440"
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 1800,
+    "command": [
+      "glmark2-es2-wayland",
+      "--size",
+      "720x1440"
+    ]
+  },
+  {
+    "id": "glmark2-fullscreen",
+    "kind": "glmark2",
+    "config": {
+      "mode": "fullscreen"
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 1800,
+    "command": [
+      "glmark2-es2-wayland",
+      "--fullscreen"
+    ]
+  },
+  {
+    "id": "glmark2-1080p-offscreen",
+    "kind": "glmark2",
+    "config": {
+      "mode": "1080p-offscreen"
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 1800,
+    "command": [
+      "glmark2-es2-wayland",
+      "--off-screen",
+      "--size",
+      "1920x1080"
+    ]
+  },
+  {
+    "id": "gles2-256",
+    "kind": "native",
+    "config": {
+      "size": 256,
+      "seconds": 10
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 120,
+    "command": [
+      "nuxel-gles-bench",
+      "--seconds",
+      "10",
+      "--size",
+      "256",
+      "--label",
+      "pengubench"
+    ]
+  },
+  {
+    "id": "gles2-512",
+    "kind": "native",
+    "config": {
+      "size": 512,
+      "seconds": 10
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 120,
+    "command": [
+      "nuxel-gles-bench",
+      "--seconds",
+      "10",
+      "--size",
+      "512",
+      "--label",
+      "pengubench"
+    ]
+  },
+  {
+    "id": "gles2-1024",
+    "kind": "native",
+    "config": {
+      "size": 1024,
+      "seconds": 10
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 120,
+    "command": [
+      "nuxel-gles-bench",
+      "--seconds",
+      "10",
+      "--size",
+      "1024",
+      "--label",
+      "pengubench"
+    ]
+  },
+  {
+    "id": "gles2-2048",
+    "kind": "native",
+    "config": {
+      "size": 2048,
+      "seconds": 10
+    },
+    "runs": 5,
+    "warmup": 1,
+    "timeout": 120,
+    "command": [
+      "nuxel-gles-bench",
+      "--seconds",
+      "10",
+      "--size",
+      "2048",
+      "--label",
+      "pengubench"
+    ]
+  },
+  {
+    "id": "gtk3-speedometer3",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk3",
+      "workload": "speedometer3"
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 1800,
+    "command": null
+  },
+  {
+    "id": "gtk3-jetstream2",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk3",
+      "workload": "jetstream2"
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 1800,
+    "command": null
+  },
+  {
+    "id": "gtk3-motionmark",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk3",
+      "workload": "motionmark"
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 1800,
+    "command": null
+  },
+  {
+    "id": "gtk3-aquarium-100",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk3",
+      "fish": 100
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gtk3-aquarium-500",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk3",
+      "fish": 500
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gtk3-aquarium-1000",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk3",
+      "fish": 1000
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gtk3-aquarium-2000",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk3",
+      "fish": 2000
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gtk3-aquarium-5000",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk3",
+      "fish": 5000
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gtk3-aquarium-10000",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk3",
+      "fish": 10000
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gtk3-aquarium-20000",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk3",
+      "fish": 20000
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gtk4-speedometer3",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk4",
+      "workload": "speedometer3"
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 1800,
+    "command": null
+  },
+  {
+    "id": "gtk4-jetstream2",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk4",
+      "workload": "jetstream2"
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 1800,
+    "command": null
+  },
+  {
+    "id": "gtk4-motionmark",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk4",
+      "workload": "motionmark"
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 1800,
+    "command": null
+  },
+  {
+    "id": "gtk4-aquarium-100",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk4",
+      "fish": 100
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gtk4-aquarium-500",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk4",
+      "fish": 500
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gtk4-aquarium-1000",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk4",
+      "fish": 1000
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gtk4-aquarium-2000",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk4",
+      "fish": 2000
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gtk4-aquarium-5000",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk4",
+      "fish": 5000
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gtk4-aquarium-10000",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk4",
+      "fish": 10000
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "gtk4-aquarium-20000",
+    "kind": "browser",
+    "config": {
+      "runtime": "gtk4",
+      "fish": 20000
+    },
+    "runs": 3,
+    "warmup": 1,
+    "timeout": 600,
+    "command": null
+  },
+  {
+    "id": "dmabuf-import-3000",
+    "kind": "diagnostic",
+    "config": {
+      "operations": 3000,
+      "mode": "same"
+    },
+    "runs": 1,
+    "warmup": 0,
+    "timeout": 1800,
+    "command": [
+      "nuxel-dmabuf-import-stress",
+      "same",
+      "3000"
+    ]
+  },
+  {
+    "id": "dmabuf-render-3000",
+    "kind": "diagnostic",
+    "config": {
+      "operations": 3000,
+      "mode": "cycle"
+    },
+    "runs": 1,
+    "warmup": 0,
+    "timeout": 3600,
+    "command": [
+      "nuxel-dmabuf-render-stress",
+      "cycle",
+      "3000",
+      "720",
+      "1520"
+    ]
+  },
+  {
+    "id": "dmabuf-import-10000",
+    "kind": "diagnostic",
+    "config": {
+      "operations": 10000,
+      "mode": "same"
+    },
+    "runs": 1,
+    "warmup": 0,
+    "timeout": 1800,
+    "command": [
+      "nuxel-dmabuf-import-stress",
+      "same",
+      "10000"
+    ]
+  },
+  {
+    "id": "dmabuf-render-10000",
+    "kind": "diagnostic",
+    "config": {
+      "operations": 10000,
+      "mode": "cycle"
+    },
+    "runs": 1,
+    "warmup": 0,
+    "timeout": 3600,
+    "command": [
+      "nuxel-dmabuf-render-stress",
+      "cycle",
+      "10000",
+      "720",
+      "1520"
+    ]
+  },
+  {
+    "id": "dmabuf-import-50000",
+    "kind": "diagnostic",
+    "config": {
+      "operations": 50000,
+      "mode": "same"
+    },
+    "runs": 1,
+    "warmup": 0,
+    "timeout": 1800,
+    "command": [
+      "nuxel-dmabuf-import-stress",
+      "same",
+      "50000"
+    ]
+  },
+  {
+    "id": "dmabuf-render-50000",
+    "kind": "diagnostic",
+    "config": {
+      "operations": 50000,
+      "mode": "cycle"
+    },
+    "runs": 1,
+    "warmup": 0,
+    "timeout": 3600,
+    "command": [
+      "nuxel-dmabuf-render-stress",
+      "cycle",
+      "50000",
+      "720",
+      "1520"
+    ]
+  },
+  {
+    "id": "trex-sustained",
+    "kind": "endurance",
+    "config": {
+      "seconds": 1800
+    },
+    "runs": 1,
+    "warmup": 0,
+    "timeout": 2400,
+    "command": null
+  },
+  {
+    "id": "glmark2-sustained",
+    "kind": "endurance",
+    "config": {
+      "seconds": 900
+    },
+    "runs": 1,
+    "warmup": 0,
+    "timeout": 1500,
+    "command": null
+  },
+  {
+    "id": "native-gles2-historical",
+    "kind": "native",
+    "config": {
+      "seconds": 120
+    },
+    "runs": 1,
+    "warmup": 0,
+    "timeout": 900,
+    "command": null
+  },
+  {
+    "id": "aquarium-sustained",
+    "kind": "endurance",
+    "config": {
+      "seconds": 900
+    },
+    "runs": 1,
+    "warmup": 0,
+    "timeout": 1500,
+    "command": null
+  },
+  {
+    "id": "ui-100-transitions",
+    "kind": "ui",
+    "config": {
+      "seconds": 1800
+    },
+    "runs": 1,
+    "warmup": 0,
+    "timeout": 2400,
+    "command": null
+  },
+  {
+    "id": "ui-sustained",
+    "kind": "ui",
+    "config": {
+      "seconds": 1800
+    },
+    "runs": 1,
+    "warmup": 0,
+    "timeout": 2400,
+    "command": null
+  },
+  {
+    "id": "native-thermal-endurance",
+    "kind": "endurance",
+    "config": {
+      "seconds": 1800
+    },
+    "runs": 1,
+    "warmup": 0,
+    "timeout": 2400,
+    "command": null
+  },
+  {
+    "id": "ron-swanson",
+    "kind": "playback",
+    "config": {
+      "seconds": 1800
+    },
+    "runs": 1,
+    "warmup": 0,
+    "timeout": 2400,
+    "command": null
+  },
+  {
+    "id": "postflight",
+    "kind": "health",
+    "config": {
+      "seconds": 0
+    },
+    "runs": 1,
+    "warmup": 0,
+    "timeout": 900,
+    "command": null
+  }
+]
