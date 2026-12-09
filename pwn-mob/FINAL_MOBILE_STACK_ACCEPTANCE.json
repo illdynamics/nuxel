@@ -10,7 +10,8 @@
     "nuxel-radio-bridge": "c12cf87906d5b1d83a96328905c14036c2ba1eecddc79cc1aa9b5c7a4b3e853e",
     "nuxel-dialer": "3798579b37c52e940bb2c8a75244d90eaf58e8a5ea97af079ea15b74345ad0f9",
     "lock_controls.py": "389b2ceb8db35a07dd1b6939799ce49bf3393907ee225d7b06ead088fb06614a",
-    "nuxel-wonky-ringtone.wav": "ce08225226edbade30693e835ad53fe05d635098766b677508175782ca02f631"
+    "nuxel-wonky-ringtone.wav": "ce08225226edbade30693e835ad53fe05d635098766b677508175782ca02f631",
+    "nuxel-incoming-call-watch": "3a6e1a31c9b72ae3d7f5d0b5bd922e40690640925b47d7688b4d142f114e1872"
   },
   "gates": {
     "graphics_mission_preserved": "PASS",
@@ -84,7 +85,10 @@
     "bookplayer_ci_packaging": "PASS",
     "version_bump": "v0.9.46-beta",
     "id_specific_call_verbs": "FIXED_CODE",
-    "wonky_ringtone_asset": "PASS_ASSET"
+    "wonky_ringtone_asset": "PASS_ASSET",
+    "wonky_wav_deployed_on_device": "PASS",
+    "on_device_version": "v0.9.60-beta",
+    "incoming_watch_wonky_enabled_deployed": "PASS"
   },
   "safety": {
     "emergency_calls": 0,

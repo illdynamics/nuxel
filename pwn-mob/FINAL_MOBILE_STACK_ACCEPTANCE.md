@@ -108,7 +108,7 @@ Offline + native-build checkpoint; owner physical acceptance still required.
 | Native aarch64 build | PASS | radiod/ofono/radio-bridge/dialer rc=0 (`-Werror`) |
 | Host test suite | PASS | 11 VoLTE scenarios + full-duplex + RTP/RTCP + DTMF + jitter endurance |
 | Release-asset gate | PASS | pwnage90000 0 failures |
-| Deployed live | PASS | radiod 42d7d7e9, ofono 47007cb2, radio-bridge c12cf879, dialer 3798579b, lock_controls 389b2ceb; IMS re-registered native-sip-200-ok |
+| Deployed live | PASS | radiod 42d7d7e9, ofono 47007cb2, radio-bridge c12cf879, dialer 3798579b, lock_controls 389b2ceb, incoming-call-watch 3a6e1a31 (Wonky-enabled), Wonky WAV ce0822…f631 (present at /usr/share/nuxel/assets/), /usr/share/nuxel/VERSION=v0.9.60-beta; LTE registered + IMS re-registered |
 | Version | PASS | v0.9.60-beta lockstep (VERSION/manifests/APKBUILD/meson/About/OTA/VM) + PWA cache token repair |
 | 4 carrier calls / 2 round trips | PENDING | owner must speak/listen/hang up |
 | Physical ringtone/incoming | PENDING | owner listening or consenting caller |
@@ -116,3 +116,28 @@ Offline + native-build checkpoint; owner physical acceptance still required.
 | Both apps physical independence | PENDING | owner live test |
 
 Safety ledger unchanged: 0 unauthorized calls, 0 SMS, 0 reboots this checkpoint.
+
+
+### 2026-12-09 deployment reconciliation (Wonky ringtone + v0.9.60 on device)
+
+The initial autonomous checkpoint listed ID-specific verbs as deployed but did
+NOT actually deploy the Wonky ringtone watcher or bump the on-device VERSION;
+`/usr/share/nuxel/assets/nuxel-wonky-ringtone.wav` and
+`/usr/share/nuxel/VERSION` were still at v0.9.47-beta with a pre-Wonky watcher
+(416-line 425-Hz-only source, binary eb049d9c). Closed this gap:
+
+| Item | Before | After |
+|---|---|---|
+| incoming-call-watch binary | eb049d9c (425 Hz cadence only) | 3a6e1a31 (Wonky WAV + pw-play + 425 Hz fallback, 444-line source 0dad3d64) |
+| On-device Wonky WAV | absent | ce082252…f631 at /usr/share/nuxel/assets/nuxel-wonky-ringtone.wav |
+| /usr/share/nuxel/VERSION | v0.9.47-beta | v0.9.60-beta |
+| /etc/nuxel/bridge-version.json host_version | 0.9.47-beta | 0.9.60-beta |
+
+Native aarch64 rebuild on device (gcc 15.3.1, gio-2.0 + libpulse-simple) rc=0,
+`-Werror -Wall -Wextra`. Watcher service restarted cleanly (`ready` → `armed`),
+running exe hash verified via /proc/PID/exe == 3a6e1a31. No active call
+(oFono GetCalls=0) before restart; no other nuxel service restarted.
+Rollback backup at /var/backups/nuxel/wonky-v0960-20261209T203035Z.
+Full host regression re-run green: test_volte_call (15 scenarios), test_dtmf,
+test_rtp_jb, test_audio_call, test_ims_*, test_volte_*, RFS/SMS/NV/FMT/OES suites,
+pwnage90000 release-asset gate 0 failures.
