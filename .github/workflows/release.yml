@@ -99,7 +99,7 @@ jobs:
       skip: ${{ steps.v.outputs.skip }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -246,7 +246,7 @@ jobs:
       NUXEL_S10PLUS_BOARD_REV: '26'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
 
@@ -457,7 +457,7 @@ jobs:
             || { echo "::error::no release tarball produced for ${{ matrix.device }}"; exit 1; }
 
       - name: Upload device artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: nuxel-${{ matrix.device }}
           path: dist/*.tar.gz
@@ -472,13 +472,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
           fetch-depth: 0
 
       - name: Collect device artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           pattern: nuxel-*
           merge-multiple: true

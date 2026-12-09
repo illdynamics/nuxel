@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-12-09 — v0.9.66-beta: triple-sweep issue fixes (SSP kernel series de-dup, Makefile fail-closed, CI Node 24 pins)
+
+- **SSP kernel series de-duplicated (NX-005).** `0023-nuxel-ssp-native-`
+  `bringup-reconciled.patch` no longer re-declares 0020's `bSspShutdown` /
+  regulator / `set_mcu_power` hunks; it now layers only its incremental native
+  peer + `nuxel_ssp_register_data()` + `nuxel_ssp_bcm_diag()` /
+  `nuxel_ssp_bringup_hw()` wiring on top of 0020. The full sorted series now
+  applies cleanly through `0023`/`0025`/`0026` (`git apply`+reverse verified
+  against the pinned `Linux4/android_kernel_samsung_exynos9820@f7194c1d`).
+  The experimental kernel-side two-phase firmware downloader `0027` is
+  documented as superseded/not-deployment-ready (README added); it duplicates
+  0023/0025/0026 and carries a known `pending_mutex` re-acquire hazard, so it
+  remains optional and is not applied by default.
+- **Makefile fails closed (NX-006).** `make assets`/`validate`/`ci` now abort
+  with a hard error when `tools/dedupe-assets.sh` or
+  `tools/verify-pwa-assets.sh` is missing/non-executable, instead of
+  warn-and-skip, and a verifier's non-zero exit fails the target.
+- **CI action pins on Node 24 (NX-009).** `actions/checkout@v4` →
+  `actions/checkout@v5`, `actions/upload-artifact@v4` →
+  `actions/upload-artifact@v6`, `actions/download-artifact@v4` →
+  `actions/download-artifact@v7` (all `node24`), resolving the runner's
+  deprecated-Node-20 warnings; parameters (`pattern`, `merge-multiple`,
+  `if-no-files-found`, `retention-days`) verified still supported.
+- **Version lockstep.** Whole-repo bump to **v0.9.66-beta** (VERSION + all
+  lockstep manifests/APKBUILDs/meson/systemd/OTA/VM/metainfo).
+- **Not claimed.** NX-004 (captured-image provenance) still requires a genuine
+  new physical capture; NX-007/NX-008 (private/ignored-but-tracked artifacts)
+  require an owner-approved history-remediation pass. No kernel `make` build or
+  device deployment was performed.
+
+
 ## 2026-12-09 — v0.9.62-beta: v1.0.0 release-hardening integration (security, kernel, packaging, version lockstep)
 
 - **Integrated on top of v0.9.60-beta.** The final v1.0.0 release-hardening
