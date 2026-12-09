@@ -1,6 +1,6 @@
 {
   "name": "nuxel-common-bridge",
-  "version": "0.9.62-beta",
+  "version": "0.9.66-beta",
   "description": "Shared Nuxel bridge client used by all PWA surfaces",
   "main": "bridge.js",
   "module": "bridge.js",
