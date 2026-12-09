@@ -206,7 +206,10 @@ def main(argv=None) -> int:
                 (hex(kernel_addr), hex(ramdisk_addr), hex(struct.unpack_from("<I", image, 32)[0])) ==
                 (hdr.get("kernel_addr"), hdr.get("ramdisk_addr"), hdr.get("tags_addr")),
                 "kernel=%s ramdisk=%s tags=%s" % (hex(kernel_addr), hex(ramdisk_addr), hex(struct.unpack_from("<I", image, 32)[0])))
-    ok &= check("cmdline names nuxel.device=s10plus", "nuxel.device=s10plus" in image[64:576].decode("latin1", "replace"))
+    cmdline = image[64:576].split(b"\0", 1)[0].split()
+    device_args = [arg for arg in cmdline if arg.startswith(b"nuxel.device=")]
+    ok &= check("cmdline names only nuxel.device=s10plus", device_args == [b"nuxel.device=s10plus"])
+    ok &= check("ramdisk is nonempty", ramdisk_bytes > 0)
 
     kernel_off = page_size
     ramdisk_off = kernel_off + ((kernel_bytes + page_size - 1) // page_size) * page_size
