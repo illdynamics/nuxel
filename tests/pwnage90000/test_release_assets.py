@@ -114,6 +114,21 @@ if pow_cue.is_file():
 
 builder = text("images/s10plus/build-phone-rootfs-inside-fedora.sh")
 check("rootfs builder preserves volume cue", 'for _cue in nuxel-pow.mp3' in builder)
+
+# ---- Wonky ringtone (default incoming-call cue) ---------------------------
+_wonky = ROOT / "assets/nuxel-wonky-ringtone.wav"
+check("wonky ringtone exists", _wonky.is_file() and _wonky.stat().st_size > 1000,
+      _wonky.stat().st_size if _wonky.exists() else "missing")
+check("wonky ringtone is committed", tracked("assets/nuxel-wonky-ringtone.wav"))
+if _wonky.is_file():
+    _hdr = _wonky.read_bytes()[:12]
+    check("wonky ringtone is a RIFF WAVE", _hdr[:4] == b"RIFF" and _hdr[8:12] == b"WAVE",
+          _hdr.hex())
+    check("wonky ringtone has plausible duration",
+          _wonky.stat().st_size > 100000, _wonky.stat().st_size)
+_watcher = text("services/nuxel-incoming-call/incoming-call-watch.c")
+check("incoming watcher prefers the wonky WAV",
+      'RING_WAV' in _watcher and 'nuxel-wonky-ringtone.wav' in _watcher and 'pw-play' in _watcher)
 for rel in ("images/s10plus/build-phone-rootfs-inside-fedora.sh",
             "images/mkrootfs.sh", "tools/s10plus/verify-fedora-phone-rootfs.py",
             "tools/s10plus/a43/package-live.py", "tools/s10plus/a43/verify-live.py",
