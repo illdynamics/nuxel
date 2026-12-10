@@ -2,6 +2,23 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+**v0.9.71-beta — release pipeline hotfix on top of v0.9.70-beta
+(PenguBench-finalized v1.0.0 hardening).** The v0.9.70 `main` build never
+produced a release: the latest run hit the workflow's 6-hour job limit while
+compiling the PenGuru native runtime (llama.cpp under qemu-aarch64), because
+`build-runtime.sh`/`build-speech.sh` were hard-coded to `-j2`. v0.9.71 raises
+that to a bounded default (`min(nproc, 4)`, `NUXEL_BUILD_JOBS` override — CI
+passes `6`) and turns the per-job timeouts into explicit budgets (prepare 30m,
+build 6h, publish 60m) so the pipeline either completes or fails fast with a
+clear log. The device-side shipped features and benchmark results are exactly
+v0.9.70's; the only product-visible change is the version string, plus the
+re-signed NuxTore catalog that always accompanies a version bump. Because the
+running handset image is captured per-version, the release job's exact-bytes
+provenance gate for `v0.9.71-beta` stays red until the owner re-captures the
+installed image with `tools/release/capture-installed-image.sh` after flashing
+this build. See
+[`docs/release/0.9.71-pipeline-hotfix.md`](docs/release/0.9.71-pipeline-hotfix.md).
+
 **v0.9.70-beta — v1.0.0 release hardening on top of Mobile Stage 06/07
 Crystal Clear Penguin.** Carries the native VoLTE stack (RFC 4867
 octet-aligned AMR, 65-tap resampler, adaptive jitter/non-starving playout,
@@ -738,6 +755,11 @@ scripts in `images/` and `kernel/`, not committed. To publish them on GitHub:
   title keep the beta status). The sidebar therefore shows the newest release.
   Tag pushes do not trigger the workflow; `main` is protected, so the release
   route is a merged PR.
+  **Budget:** prepare 30 min, build 6 h per device, publish 60 min. The arm64
+  C/C++ builds (PenGuru whisper.cpp + llama.cpp, A34 userspace) run under qemu
+  binfmt with `NUXEL_BUILD_JOBS=6` (overridable); local runs default to
+  `min(nproc, 4)`. A `main` push that does not change `VERSION` is skipped
+  cheaply instead of rebuilding an already-released version.
   The S10+ build runs `images/s10plus/build-a25-boot.sh` (raw arm64 kernel with
   the repo-source initramfs embedded) plus the Fedora 43 ARM64 phone rootfs,
   which **compiles the current A34 TOUCHDOWN userspace and socket-activated

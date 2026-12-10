@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-10 — v0.9.71-beta: release pipeline hotfix
+
+- **Why:** the v0.9.70 `main` Release run
+  ([48553832400](https://github.com/illdynamics/nuxel/actions/runs/48553832400))
+  was cancelled at exactly `6h0m16s` by the build job's `timeout-minutes: 360`
+  while PenGuru was still compiling `llama.cpp` under qemu-aarch64. The previous
+  run ([48449759008](https://github.com/illdynamics/nuxel/actions/runs/48449759008))
+  failed on the missing `/usr/share/nuxel/doc/PWNAGE-31000.md` wiring that
+  v0.9.70 already repaired, so v0.9.70's fix was correct but the pipeline ran
+  out of clock before it could finish.
+- **Root cause:** `services/nuxel-penguru/tools/build-runtime.sh` and
+  `build-speech.sh` hard-coded `-j "${NUXEL_BUILD_JOBS:-2}"` and CI never set
+  `NUXEL_BUILD_JOBS`, so ~2h of emulated C/C++ compilation ran on two cores.
+- **Fix:** both builders now default to `min(nproc, 4)` (qemu memory safety) and
+  still honour `NUXEL_BUILD_JOBS`. The Release workflow sets
+  `NUXEL_BUILD_JOBS: '6'` and forwards it into the arm64 container via
+  `build-phone-rootfs-fedora.sh` → `build-phone-rootfs-inside-fedora.sh`.
+- **Budgets:** `prepare` 30 min, `build` 6 h per device, `publish` 60 min are
+  now explicit; the publish job still only runs from a fully green build.
+- **Version lockstep.** Whole-repo bump to **v0.9.71-beta** (VERSION +
+  manifests/APKBUILDs/meson/systemd/OTA/VM/metainfo/bridge/portal/home) and the
+  NuxTore catalog re-staged and re-signed for the `nuxtore` manifest digest.
+- **No device-side behaviour change.** Boot image, userspace A34 runtime and
+  benchmark results are v0.9.70's. Details:
+  `docs/release/0.9.71-pipeline-hotfix.md`.
+- **Known gate:** `release/s10plus/INSTALLED-IMAGES.json` is still the v0.9.70
+  capture; the release job's exact-bytes provenance check stays red until the
+  owner flashes v0.9.71 and re-captures (`tools/release/capture-installed-image.sh`).
+
 ## 2026-12-10 — v0.9.70-beta: release rootfs fix + PenguBench sprint finalization
 
 - **Release rootfs repair (fixes the failed v0.9.69 image build).** The Fedora
