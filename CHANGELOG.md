@@ -19,6 +19,14 @@
   `build-phone-rootfs-fedora.sh` → `build-phone-rootfs-inside-fedora.sh`.
 - **Budgets:** `prepare` 30 min, `build` 6 h per device, `publish` 60 min are
   now explicit; the publish job still only runs from a fully green build.
+- **Capture-gate timing fix.** The first retry
+  ([48650385925](https://github.com/illdynamics/nuxel/actions/runs/48650385925))
+  failed in `prepare` after 30 s because the installed-image capture still
+  named v0.9.70: by design the capture is only re-labelled when the owner
+  re-captures from the handset, so the exact-bytes gate can never be green on
+  the first run of a new version. That prepare step is now informational
+  (notice/warning); the fail-closed record gate remains in the `release` job and
+  the rootfs builder.
 - **Version lockstep.** Whole-repo bump to **v0.9.71-beta** (VERSION +
   manifests/APKBUILDs/meson/systemd/OTA/VM/metainfo/bridge/portal/home) and the
   NuxTore catalog re-staged and re-signed for the `nuxtore` manifest digest.
