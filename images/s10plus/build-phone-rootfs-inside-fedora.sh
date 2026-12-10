@@ -1143,6 +1143,14 @@ for service in nuxel-bridge nuxel-portal nuxel-notifications; do
 done
 # PenGuru CPU runtime, service and public download trust. No model weights or
 # private keys are included. The static services remain OFF until owner opt-in.
+# Parallelism for the native (qemu-emulated aarch64) C/C++ builds below. The
+# GitHub runner exports NUXEL_BUILD_JOBS (6), because the old default of -j2
+# made whisper.cpp + llama.cpp take ~2h and ran the whole S10+ job into its 6h
+# timeout (run 48553832400). Local/direct runs fall back to a safe default the
+# build scripts compute themselves (min(nproc, 4)).
+if [ -n "${NUXEL_BUILD_JOBS:-}" ]; then
+    export NUXEL_BUILD_JOBS
+fi
 bash /nuxel/services/nuxel-penguru/tools/build-speech.sh "$STAGE/opt/nuxel-speech" /tmp/penguru-whisper-source
 bash /nuxel/services/nuxel-penguru/tools/build-runtime.sh /tmp/penguru-runtime /tmp/penguru-llama-source
 install -d "$STAGE/opt/nuxel-llama" "$STAGE/opt/nuxel-penguru" \

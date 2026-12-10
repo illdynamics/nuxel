@@ -47,10 +47,21 @@
   </screenshots>
 
   <releases>
-    <release version="0.9.70-beta" date="2026-12-10">
-      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.70-beta</url>
+    <release version="0.9.71-beta" date="2026-12-10">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.71-beta</url>
       <description>
-        <p>Nuxel OS v0.9.70-beta — PERF18W final polish (Stremio 1080p).</p>
+        <p>Nuxel OS v0.9.71-beta — release pipeline hotfix (no device-side changes).</p>
+        <ul>
+          <li>PenGuru native runtime (llama.cpp/whisper.cpp) builds with bounded NUXEL_BUILD_JOBS parallelism instead of -j2; CI uses 6</li>
+          <li>Release workflow budgets: prepare 30 min, build 6 h, publish 60 min; publish still requires a fully green build</li>
+          <li>Version lockstep plus re-signed NuxTore catalog</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.9.70-beta" date="2026-12-10">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.71-beta</url>
+      <description>
+        <p>Nuxel OS v0.9.71-beta — PERF18W final polish (Stremio 1080p).</p>
         <ul>
           <li>Application-scoped orientation: Stremio opens landscape and the exact previous orientation, lock and automatic-rotation policy is restored on exit or crash</li>
           <li>Orientation owner stops re-emitting an unchanged presenter frame every tick</li>

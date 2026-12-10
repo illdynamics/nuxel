@@ -92,6 +92,7 @@ jobs:
   prepare:
     name: resolve tag + devices
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     outputs:
       tag: ${{ steps.v.outputs.tag }}
       devices: ${{ steps.v.outputs.devices }}
@@ -254,6 +255,13 @@ jobs:
       # Rev 26 / EUR OPEN is the merged board DTB in the locally flashed image.
       # Ignored by the g7power job.
       NUXEL_S10PLUS_BOARD_REV: '26'
+      # Parallelism for the arm64 (qemu-emulated) C/C++ builds: whisper.cpp and
+      # llama.cpp in the PenGuru runtime plus the A34 userspace. The scripts used
+      # to default to -j2, which made the PenGuru build alone take ~2h and the
+      # whole S10+ job ran into its 6h timeout (run 48553832400, cancelled at
+      # 6h0m16s mid-llama.cpp). 6 jobs on the 16-vCPU runner is ~3x and still
+      # leaves RAM headroom for qemu's per-thread overhead.
+      NUXEL_BUILD_JOBS: '6'
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -478,10 +486,13 @@ jobs:
     name: publish release
     needs: [prepare, build]
     # Only publish from a fully successful build — never from a red/partial one.
-    if: ${{ needs.build.result == 'success' && needs.prepare.outputs.skip != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish == true) }}
+    if: >-
+      ${{ needs.build.result == 'success' && needs.prepare.outputs.skip != 'true' &&
+      github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish == true) }}
     permissions:
       contents: write
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v5
