@@ -236,8 +236,20 @@ jobs:
           command -v bash >/dev/null && bash -n images/s10plus/build-phone-rootfs-inside-fedora.sh
 
       - name: Verify installed-image capture before expensive S10+ builds
+        # Informational only. The capture is the last handset image the owner
+        # recorded (tools/release/capture-installed-image.sh), and by design it
+        # names the PREVIOUS version after a bump (update-installed-manifest.py
+        # refuses to relabel a capture). Making that fatal here blocked the
+        # 6h build for every new version (v0.9.71 run 48650385925); the record
+        # gate still runs fail-closed in the release job and in the rootfs
+        # builder (verify-installed-image.py --runtime-payload).
         if: steps.v.outputs.skip != 'true' && contains(fromJSON(steps.v.outputs.devices), 's10plus')
-        run: python3 tools/release/verify-installed-image.py --quiet
+        run: |
+          if python3 tools/release/verify-installed-image.py --quiet; then
+            echo "::notice::installed-image capture matches $(cat VERSION)"
+          else
+            echo "::warning::installed-image capture does not match $(cat VERSION) yet; the release job will stay red until the owner re-captures after flashing (docs/release/0.9.71-pipeline-hotfix.md)"
+          fi
 
   build:
     name: build ${{ matrix.device }}
