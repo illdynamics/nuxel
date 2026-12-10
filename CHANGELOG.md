@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-10 — v0.9.72-beta: release resolve recovery
+
+- Fix false-green skipping of an unpublished tag on a different commit; never retarget an existing tag.
+- Create annotated candidate tag after resolve on main; keep release publication fail-closed.
+- Separate source-only runtime verification and candidate artifact delivery from exact handset capture verification at publication.
+- Bump OS version pins and restage the NuxTore development-fixture catalog. Physical acceptance remains pending.
+- Details: `docs/release/0.9.72-resolve-recovery.md`.
+
 ## 2026-12-10 — v0.9.71-beta: release pipeline hotfix
 
 - **Why:** the v0.9.70 `main` Release run

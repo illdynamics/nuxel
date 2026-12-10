@@ -2,8 +2,8 @@
 # Nuxel — build images and publish a GitHub Release
 #
 # Triggers
-#   * push to main (merged PR)   -> build the S10+ phone image, then create the
-#                                  annotated v<VERSION> tag and publish the
+#   * push to main (merged PR)   -> build the S10+ phone image, from the annotated candidate tag,
+#                                  then publish the
 #                                  GitHub release from the merge commit.  The
 #                                  release is explicitly marked "Latest" so the
 #                                  repository sidebar shows the newest build;
@@ -116,6 +116,7 @@ jobs:
           REQUESTED_TAG: ${{ github.event.inputs.tag }}
           REQUESTED_DEVICES: ${{ github.event.inputs.devices }}
           REQUESTED_PUBLISH: ${{ inputs.publish }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$REQUESTED_PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::manual publication must be dispatched from main"; exit 1
@@ -156,11 +157,8 @@ jobs:
             echo "::error::release tag '$tag' does not match VERSION '$canonical_tag'"; exit 1;
           }
           source_sha="$(git rev-parse HEAD)"
-          # A push to main is the release trigger. The tag is created by the
-          # release job only after every build/verification gate is green.
-          # If VERSION still names an older already-tagged commit, this merge
-          # did not change the version: skip the expensive matrix instead of
-          # rebuilding the same release or overwriting published assets.
+          # A push to main triggers a candidate build. A published release,
+          # not merely an existing tag, is required to skip a version.
           skip="false"
           if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
             [ "${GITHUB_REF_NAME}" = "main" ] || {
@@ -168,12 +166,26 @@ jobs:
             }
             if git show-ref --verify --quiet "refs/tags/$tag"; then
               tagged_commit="$(git rev-parse "refs/tags/$tag^{commit}")"
-              if [ "$tagged_commit" = "$source_sha" ]; then
-                echo "::notice::tag $tag already names this commit; release is already handled"
-              else
-                echo "::notice::VERSION $tag is unchanged from ${tagged_commit}; skipping this main merge"
-                skip="true"
-              fi
+              # A tag alone is not evidence that a release was published.
+              response="$(mktemp)"
+              code="$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
+                -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+              case "$code" in
+                200)
+                  if python3 -c 'import json,sys; sys.exit(0 if not json.load(open(sys.argv[1]))["draft"] else 1)' "$response"; then
+                    echo "::notice::published release $tag already exists; skipping build"
+                    skip="true"
+                  elif [ "$tagged_commit" != "$source_sha" ]; then
+                    echo "::error::unpublished tag $tag points to $tagged_commit; bump VERSION or recover the original tag"; exit 1
+                  fi ;;
+                404)
+                  if [ "$tagged_commit" != "$source_sha" ]; then
+                    echo "::error::unpublished tag $tag points to $tagged_commit; bump VERSION or recover the original tag"; exit 1
+                  fi ;;
+                *) echo "::error::release lookup returned HTTP $code"; exit 1 ;;
+              esac
+              rm -f "$response"
             fi
           fi
           # The release deliverable is the S10+ image that runs on the phone.
@@ -241,8 +253,8 @@ jobs:
         # names the PREVIOUS version after a bump (update-installed-manifest.py
         # refuses to relabel a capture). Making that fatal here blocked the
         # 6h build for every new version (v0.9.71 run 48650385925); the record
-        # gate still runs fail-closed in the release job and in the rootfs
-        # builder (verify-installed-image.py --runtime-payload).
+        # gate still runs fail-closed in the release job; the build verifies
+        # the source payload independently of physical acceptance.
         if: steps.v.outputs.skip != 'true' && contains(fromJSON(steps.v.outputs.devices), 's10plus')
         run: |
           if python3 tools/release/verify-installed-image.py --quiet; then
@@ -251,9 +263,38 @@ jobs:
             echo "::warning::installed-image capture does not match $(cat VERSION) yet; the release job will stay red until the owner re-captures after flashing (docs/release/0.9.71-pipeline-hotfix.md)"
           fi
 
+  candidate-tag:
+    name: create candidate tag
+    needs: prepare
+    if: ${{ needs.prepare.outputs.skip != 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout resolved source
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          fetch-depth: 0
+      - name: Create immutable candidate tag on main push
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$SOURCE_SHA"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "Nuxel candidate $TAG (not a published release)" "$SOURCE_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
+
   build:
     name: build ${{ matrix.device }}
-    needs: prepare
+    needs: [prepare, candidate-tag]
     if: ${{ needs.prepare.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -421,10 +462,19 @@ jobs:
           payload="$PWD/build/out/s10plus/nuxel-${{ needs.prepare.outputs.tag }}-live-userspace.tar.gz"
           python3 tools/s10plus/a43/package-live.py "$payload"
           python3 tools/s10plus/a43/verify-live.py "$payload"
-          # PERF-16: source, CI payload and installed userspace must agree.
-          # A merge SHA may differ; compare production bytes, not commit names.
-          python3 tools/release/verify-installed-image.py --runtime-payload "$payload" --json
+          # Build candidate bytes against the checkout; physical parity is
+          # enforced by publication, after candidate artifacts are available.
+          python3 tools/release/verify-installed-image.py --source-only --runtime-payload "$payload"
           python3 tools/s10plus/a43/test-a43-source.py
+
+      - name: Upload S10+ runtime parity proof
+        if: matrix.device == 's10plus'
+        uses: actions/upload-artifact@v6
+        with:
+          name: s10plus-runtime-proof
+          path: build/out/s10plus/nuxel-*-live-userspace.tar.gz
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Run current S10+ userspace regression tests
         if: matrix.device == 's10plus'
@@ -519,6 +569,12 @@ jobs:
           merge-multiple: true
           path: dist
 
+      - name: Collect S10+ runtime parity proof
+        uses: actions/download-artifact@v7
+        with:
+          name: s10plus-runtime-proof
+          path: runtime-proof
+
       - name: Verify the captured installed phone image
         run: |
           # The release must ship the EXACT BOOT image installed on the owner's
@@ -526,7 +582,8 @@ jobs:
           # capture under release/s10plus/ is verified fail-closed here:
           # decompressed SHA-256/bytes, v1 ANDROID! header, raw arm64 kernel,
           # kernel/ramdisk hashes and the recorded full-partition readback.
-          python3 tools/release/verify-installed-image.py --json
+          git lfs pull --include="release/s10plus/gpu/webkit/*" --exclude=""
+          python3 tools/release/verify-installed-image.py --runtime-payload runtime-proof/nuxel-*.tar.gz --json
 
       - name: Assemble release assets (checksums + notes)
         run: |

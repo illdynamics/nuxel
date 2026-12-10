@@ -2,6 +2,8 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+**v0.9.72-beta — release recovery.** Repairs false-green release skipping and allows candidate S10+ builds before physical capture, while publication still requires exact installed-image provenance. A candidate tag identifies source, not a completed release. See [`release recovery`](docs/release/0.9.72-resolve-recovery.md).
+
 **v0.9.71-beta — release pipeline hotfix on top of v0.9.70-beta
 (PenguBench-finalized v1.0.0 hardening).** The v0.9.70 `main` build never
 produced a release: the latest run hit the workflow's 6-hour job limit while
@@ -753,7 +755,7 @@ scripts in `images/` and `kernel/`, not committed. To publish them on GitHub:
   source-to-image parity gates, creates the annotated `v<VERSION>` tag, and
   publishes a GitHub release explicitly marked **Latest** (the `-beta` tag and
   title keep the beta status). The sidebar therefore shows the newest release.
-  Tag pushes do not trigger the workflow; `main` is protected, so the release
+  Candidate tags are created after resolve, before the build; tag pushes do not trigger the workflow; `main` is protected, so the release
   route is a merged PR.
   **Budget:** prepare 30 min, build 6 h per device, publish 60 min. The arm64
   C/C++ builds (PenGuru whisper.cpp + llama.cpp, A34 userspace) run under qemu

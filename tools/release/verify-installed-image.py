@@ -109,7 +109,7 @@ def verify_runtime_payload(payload, inventory, version):
             if not targets:
                 raise ValueError("runtime source has no installation mapping: " + source)
             for target, _mode in targets:
-                if inventory.get(target) != actual:
+                if inventory is not None and inventory.get(target) != actual:
                     raise ValueError("installed runtime differs or is absent: " + target)
 
 
@@ -121,7 +121,19 @@ def main(argv=None) -> int:
     ap.add_argument("--expected-version", default=None,
                     help="defaults to this checkout's VERSION; historical audits must specify their version")
     ap.add_argument("--runtime-payload", help="verify CI payload against checkout and captured installed inventory")
+    ap.add_argument("--source-only", action="store_true", help="verify runtime payload against checkout and installation mapping, without claiming physical capture")
     args = ap.parse_args(argv)
+    if args.source_only:
+        if not args.runtime_payload or args.expected_version or args.json:
+            ap.error("--source-only requires --runtime-payload and does not accept --expected-version or --json")
+        try:
+            with open(os.path.join(ROOT, "VERSION"), encoding="utf-8") as stream:
+                version = stream.read().strip()
+            verify_runtime_payload(args.runtime_payload, None, "v" + version.lstrip("v"))
+        except (OSError, EOFError, ValueError, KeyError, tarfile.TarError) as exc:
+            return fail("source runtime payload: " + str(exc))
+        print("Source runtime payload verified; physical capture not asserted")
+        return 0
 
     manifest_path = os.path.join(args.asset_dir, "INSTALLED-IMAGES.json")
     if not os.path.isfile(manifest_path):
