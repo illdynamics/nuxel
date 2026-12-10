@@ -47,6 +47,10 @@
   </screenshots>
 
   <releases>
+    <release version="0.9.72-beta" date="2026-12-10">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.72-beta</url>
+      <description><p>Release resolve recovery; candidate build and physical publication gates separated.</p></description>
+    </release>
     <release version="0.9.71-beta" date="2026-12-10">
       <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.71-beta</url>
       <description>
