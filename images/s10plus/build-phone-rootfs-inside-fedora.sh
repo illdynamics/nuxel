@@ -392,6 +392,11 @@ cp -a /nuxel/pwa "$STAGE/usr/share/nuxel/pwa"
 # navigation images must exist in the STATIC WEBROOT, not just in the repo.
 # Also stage the owner's real MP3 audio cues (no synthetic substitutes).
 install -d "$STAGE/usr/share/nuxel/assets" "$STAGE/usr/share/nuxel/boot"
+# PWNAGE-31000: the strict Fedora phone-image verifier requires the original
+# pre-lockscreen implementation document and checks its checkout-byte parity.
+# Ship the real source file, not a placeholder, in the same rootfs we release.
+install -Dm0644 /nuxel/docs/pwnage-31000/IMPLEMENTATION.md \
+    "$STAGE/usr/share/nuxel/doc/PWNAGE-31000.md"
 cp -a /nuxel/assets/. "$STAGE/usr/share/nuxel/assets/"
 # Native application artwork used by Home (Firefox/VLC/GNOME apps) is part of
 # the runtime asset tree, not a build-only input.

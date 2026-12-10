@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-10 — v0.9.70-beta: release rootfs fix + PenguBench sprint finalization
+
+- **Release rootfs repair (fixes the failed v0.9.69 image build).** The Fedora
+  phone-image builder now installs the genuine
+  `docs/pwnage-31000/IMPLEMENTATION.md` as
+  `/usr/share/nuxel/doc/PWNAGE-31000.md`, satisfying the strict rootfs verifier
+  (`not a file: /usr/share/nuxel/doc/PWNAGE-31000.md`). `pwnage90000`
+  release-asset preflight gained regression checks so a missing doc wiring fails
+  fast instead of hours into the image build. The verifier was not weakened.
+- **PenguBench campaign finalized.** The in-progress category — GFXBench T-Rex
+  onscreen at 1920×1080 — was completed with a third measured run; the three
+  runs (63.86 / 63.36 / 63.46 FPS) give a median of 63.46 FPS on the Panfrost
+  stack. All previously reported offscreen and glmark2 results are preserved.
+- **Remaining benchmark categories deferred.** Manhattan/Manhattan 3.1/Car
+  Chase/Aztec onscreen, Aztec Normal offscreen, glmark2 non-800×600
+  configurations, native surfaceless GLES2, Speedometer 3, JetStream 2,
+  MotionMark, WebGL Aquarium, DMA-BUF stress, ButterSmooth/UI and thermal
+  endurance and Stremio acceptance are explicitly deferred (not failed, not
+  release gates). Status and resume commands:
+  `benchmarks/REMAINING-QUALIFICATION.md`.
+- **Scoring consolidated in `scores.md`.** Official results, configurations,
+  statistics, comparisons, completed/deferred counts and evidence index live in
+  root `scores.md`; the README scorecard was removed and replaced with a neutral
+  link.
+- **Version lockstep.** Whole-repo bump to **v0.9.70-beta** (VERSION + lockstep
+  manifests/APKBUILDs/meson/systemd/OTA/VM/metainfo/bridge/portal/home).
+- **Raw evidence.** Onscreen T-Rex runs, environment snapshot and hashes committed
+  under `benchmarks/results/20261210-trex-onscreen/`.
+
 ## 2026-12-10 — v0.9.69-beta: PenguBench Full Monty benchmark qualification
 
 - **PenguBench campaign completed.** GFXBench 5.1.5 (pinned `89aa956f4…`) executed

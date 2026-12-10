@@ -1,407 +1,520 @@
-# NUXEL — PROJECT T-REX: FINAL BENCHMARK & MERGE MISSION
+# NUXEL — PENGUBENCH 30-MINUTE FINAL SPRINT
+## Finish Current Category → v0.9.70-beta → Merge → Trigger Release → STOP
 
-## 0. Explicit installation authorization — mandatory override
+### Mission configuration
 
-The owner authorizes downloading, installing, compiling, configuring and executing all legitimate benchmark software and dependencies on the physical Nuxel S10+. No additional approval is required for ordinary benchmark-related installations within these boundaries.
+- **Repository:** https://github.com/illdynamics/nuxel
+- **Feature branch:** `cs/release-rootfs-doc-pengubench-v0.9.70`
+- **Open PR:** https://github.com/illdynamics/nuxel/pull/120
+- **Worktree:** `/Users/wicked/x/nuxel-pengubench-v0970`
+- **Previous benchmark worktree:** `/Users/wicked/x/nuxel-pengubench`
+- **Device:** `ssh nuxel-s10`
+- **Benchmark environment:** `/work/bench20261208/`
+- **Official scoring file:** `./scores.md`
+- **Mandatory release version:** `v0.9.70-beta`
 
-- Use DNF/RPM, Flatpak, native ARM64 upstream builds, Python virtual environments and root/sudo where necessary.
-- Install missing benchmarks, compilers, build tools, development headers, libraries, browser benchmark assets, automation and telemetry utilities. Discover actual package names; use official repositories and verified upstream sources.
-- Inspect proposed transactions. Preserve production Mesa/Panfrost, EGL/GLES, Phoc, wlroots, WebKitGTK and DECON. Do not replace, remove or downgrade essential production packages; isolate conflicting dependencies in a separate prefix or environment.
-- If packages are unavailable, build natively with the device toolchain. Pin source revisions and record installation commands, versions, checksums and patches.
-- Missing software is not a reason to skip a benchmark. Install it, validate the executable and continue.
-- Check disk space, battery, thermals and concurrent jobs. Complete installations and builds before timed runs. No blanket upgrades, kernel or firmware flashing, disabling security or thermal protection, overclocking or interference with other agents.
-- Preserve useful benchmark tooling and document reproducible setup and cleanup. Escalate only genuine safety, authentication, licensing or production-stack conflicts.
+## CRITICAL CHANGE OF SCOPE
 
-This authorization supersedes earlier installation restrictions. Fetch and merge latest origin/main before execution and again before final merge; requalify affected runtime changes. Use PR #115 and target v0.9.69-beta. Do not merge until mandatory qualification and version deployment are verified.
+The owner is ending the extended PenguBench campaign for now.
 
-## 1. Mission
+**DO NOT attempt to complete all remaining benchmark categories.**
 
-Finalize our native GFXBench benchmark implementation for Nuxel on the Samsung Galaxy S10+.
+**DO NOT start a new multi-hour benchmark campaign.**
 
-Repository: https://github.com/illdynamics/nuxel
+**DO NOT spend hours debugging unsupported benchmarks.**
 
-- Feature branch: `cs/pengubench-v0.9.50-full-monty`
-- Pull request: https://github.com/illdynamics/nuxel/pull/115
-- Local worktree: `/Users/wicked/x/nuxel-pengubench`
-- Live device: `nuxel-s10`
-- Existing benchmark build environment: `/work/bench20261208/`
-- Official results document: `./scores.md`
+Your new objective is:
 
-This is an action and finalization mission. Reuse everything we have already built, patched, configured and deployed.
+1. Identify the benchmark category currently in progress.
+2. Finish that category within a maximum 30-minute benchmark-work budget.
+3. Preserve all completed results.
+4. Mark everything else as deferred.
+5. Finalize the repository as v0.9.70-beta.
+6. Verify the previously committed release repair.
+7. Update documentation and clean README.
+8. Commit and push everything to PR #120.
+9. Merge PR #120 into `main` when required checks pass.
+10. Confirm the GitHub release workflow has been triggered.
+11. **STOP. The owner will monitor the release.**
 
-Do not restart the entire implementation from scratch.
+---
 
-The owner authorizes the necessary benchmark execution, compatibility fixes, documentation updates, Git commits, pushes and final merge of PR #115 into main.
+## PHASE 1 — IDENTIFY AND FINISH THE CURRENT BENCHMARK CATEGORY
 
-## 2. Preserve our existing implementation
+Inspect existing benchmark state, logs, scripts and processes.
 
-Inspect the current worktree, existing benchmark artifacts, previous execution logs and live device state.
+Determine which benchmark category was being executed most recently.
 
-Preserve all successful work completed during this mission, including:
+Examples include:
 
-- Native ARM64 GFXBench compilation.
-- Poco compatibility fixes.
-- Modern compiler and C++17 compatibility fixes.
-- zlib compatibility fixes.
-- EGL and libepoxy compatibility fixes.
-- Wayland protocol integration.
-- CMake dependency discovery and linking fixes.
-- Native benchmark launch scripts.
-- EGL pbuffer offscreen rendering support.
-- All existing benchmark results and diagnostic evidence.
+- GFXBench onscreen.
+- GFXBench offscreen.
+- GLMark2.
+- Native GLES2.
+- WebKitGTK browser.
+- DMA-BUF.
+- UI endurance.
+- Thermal endurance.
+- Stremio.
 
-Ensure every necessary compatibility patch and build step is captured reproducibly in the repository.
+**Only finish the current category.**
 
-Do not leave essential implementation changes exclusively inside temporary directories on the Samsung.
+Do not automatically move on to the next category when the current one finishes.
 
-Do not modify the actual benchmark shaders, geometry, textures, scene complexity or rendering workload to improve scores.
+If no category is currently running, use the latest incomplete category evidenced by the campaign logs. Do not guess from the order of this prompt.
 
-## 3. Prepare the clean benchmark environment
+If the latest category cannot be determined, preserve existing evidence and proceed directly to finalization.
 
-The Samsung has previously been running multiple development missions simultaneously. Those measurements must be treated as preliminary.
+### Time budget
 
-Before the official benchmark:
+Start a monotonic 30-minute timer when benchmark work begins.
 
-- Confirm that no WebKitGTK compilation remains active on the Samsung. That build is being moved to our Mac buildstreet.
-- Confirm that other agents are not compiling, deploying or running heavy tests on the Samsung.
-- Coordinate with the owner before stopping unrelated processes or services.
-- Preserve the currently deployed production graphics stack.
-- Verify that the phone is thermally stable and not experiencing significant thermal throttling.
-- Allow the phone to cool naturally if required.
-- Record battery level, charging status, CPU utilization, available memory, thermal sensor readings and GPU frequencies where available.
+Within this budget:
 
-Do not reboot unnecessarily. The owner may already have rebooted and cooled down the device before starting this mission.
+- Reuse already completed tests.
+- Finish remaining short tests in the current category.
+- Capture valid scores and logs.
+- Verify benchmark methodology.
+- Preserve individual measurements.
+- Perform short compatibility fixes where practical.
 
-Do not disable thermal protection, overclock hardware or artificially manipulate benchmark results.
+**At 30 minutes, stop starting new benchmarks.**
 
-## 4. Verify the active graphics stack
+Allow a running benchmark to terminate safely, or stop it gracefully if supported.
 
-Confirm the actual renderer used by the GFXBench process.
+Do not corrupt existing results or kill unrelated processes.
 
-Expected hardware:
+If a test would exceed the budget, mark it DEFERRED.
 
-- Samsung Galaxy S10+.
-- Exynos 9820.
-- Mali-G76 MP12.
-- Mesa/Panfrost.
-- Native Linux ARM64.
-- Hardware-accelerated EGL/OpenGL ES.
+If a benchmark is blocked for more than 5 minutes, record the blocker and move on.
 
-Verify and record:
+Do not extend the budget to debug EGL, Wayland, WebKitGTK or Panfrost issues.
 
-- GL_VENDOR.
-- GL_RENDERER.
-- GL_VERSION.
-- EGL vendor and version.
-- Active graphics backend.
-- Actual rendering resolution.
-- Actual graphics API used by each benchmark.
-- Relevant GPU device nodes.
-- Current Nuxel version.
-- Kernel version.
-- Mesa version.
-- Benchmark source revision.
+### Completed versus deferred
 
-Reject software-rendered results as hardware benchmark results.
+Record each test as:
 
-Verify that no llvmpipe, softpipe or unintended software rendering fallback is active.
+- COMPLETED.
+- PARTIAL.
+- BLOCKED.
+- DEFERRED.
 
-## 5. Resolve or characterize the suspected 60 FPS ceiling
+Do not mark unexecuted tests as passed.
 
-Earlier preliminary measurements were approximately 59.5 FPS.
+Do not fabricate measurements.
 
-Determine whether this is caused by:
+---
 
-- VSync.
-- EGL swap interval.
-- Benchmark-internal FPS limiting.
-- Frame pacing or timer behavior.
-- Accidental onscreen presentation.
-- EGL backend behavior.
-- CPU submission bottlenecks.
-- Thermal throttling.
-- Genuine GPU workload limitations.
+## PHASE 2 — PRESERVE EXISTING PENGUBENCH SCORES
 
-Inspect the previous 1280×720 diagnostic run and compare it with the 1920×1080 result.
+Retain all valid previous benchmark evidence.
 
-Use the existing EGL pbuffer backend where appropriate:
+Previously reported results include:
 
-```bash
-./bin/testfw_app -b . --gfx eglpb -w 1920 -h 1080 -t gl_trex_off
-```
-
-Adapt this command to the verified existing launch environment and executable configuration.
-
-Verify that the actual offscreen rendering target is 1920×1080 and that the benchmark is not unintentionally synchronized to the physical display refresh rate.
-
-If a platform integration issue causes an artificial FPS ceiling, fix it without modifying the benchmark workload or timing methodology.
-
-If the ceiling cannot be resolved within a reasonable bounded effort, document it accurately. Do not spend another several hours pursuing speculative optimizations.
-
-Never fabricate an uncapped score.
-
-## 6. Execute the official T-Rex benchmark
-
-Run the original GFXBench T-Rex OpenGL ES 2.0 1080p offscreen benchmark.
-
-Perform:
-
-1. Two warm-up runs.
-2. Ten official measured runs and 30 minutes of sustained T-Rex testing.
-3. Appropriate cooldown between runs to maintain comparable starting temperatures.
-
-Record for each run:
-
-- FPS.
-- Rendered frame count.
-- Elapsed benchmark time.
-- Rendering resolution.
-- Graphics API.
-- Graphics backend.
-- Starting and ending temperatures.
-- GPU frequency information where available.
-- CPU and memory utilization.
-- Exit status.
-- Rendering errors.
-- Any evidence of throttling or frame limiting.
-
-Calculate:
-
-- Minimum FPS.
-- Maximum FPS.
-- Mean FPS.
-- Median FPS.
-- Standard deviation.
-- Percentage difference against stock Android.
-
-Use the median of the ten valid measured runs as the primary official score.
-
-Preserve every raw result, including failed or invalid runs, but exclude invalid runs from the official aggregate with a documented explanation.
-
-## 7. Stock Android comparison
-
-Use the following historical reference values, verifying their provenance and benchmark equivalence before presenting them as directly comparable:
-
-| Device | Reference T-Rex 1080p offscreen FPS |
+| Benchmark | Existing result |
 |---|---:|
-| Apple iPhone XS Max | 226 |
-| OnePlus 7 Pro | 166 |
-| OnePlus 6T | 152 |
-| Samsung Galaxy S9+ | 147 |
-| Google Pixel 3 XL | 140 |
-| Huawei Mate 20 Pro | 120 |
-| Samsung Galaxy S10+ stock Android | 96 |
-| Samsung Galaxy S10+ Nuxel | MEASURED RESULT |
+| T-Rex 1080p offscreen | 57.86 FPS |
+| T-Rex onscreen, 1920×1080 | 63.86 FPS |
+| Manhattan offscreen | 29.40 FPS |
+| Manhattan ES 3.1 offscreen | 15.78 FPS |
+| Car Chase offscreen | 24.58 FPS |
+| Aztec Ruins High offscreen | 11.18 FPS |
+| GLMark2 ES2 | Score 297 |
 
-The primary comparison is against the equivalent Exynos Samsung Galaxy S10+ running stock Android.
+These values must remain associated with their original benchmark configurations and evidence.
 
-Explicitly distinguish different graphics APIs, benchmark revisions, hardware variants and test conditions wherever applicable.
+Do not rerun already-qualified tests without a specific reason.
 
-Calculate the performance difference using:
+Do not claim Nuxel beats Android based on the T-Rex onscreen result because the reported Android comparison used a different resolution.
 
-```text
-((Nuxel FPS / Android FPS) - 1) × 100
-```
+If the current category is GFXBench onscreen, prioritize completing its remaining short onscreen scenes within the time budget.
 
-Do not claim that Nuxel is faster unless the measured, comparable results support that conclusion.
+If all tests cannot finish, document the unfinished ones.
 
-A lower score is still a valid and valuable engineering baseline.
+---
 
-## 8. Full Monty campaign
+## PHASE 3 — DEFER THE REST OF THE BENCHMARK CAMPAIGN
 
-Execute all 55 configurations in `tools/benchmarks/pengubench-plan.json` using `tools/benchmarks/PENGUBENCH.md`, the guarded runner and strict T-Rex harness. Complete missing adapters and run offline tests first. Include T-Rex, Manhattan, Manhattan ES 3.1, Car Chase, Aztec Normal/High, onscreen and offscreen, GLMark2, native GLES2, GTK3/GTK4 Speedometer 3, JetStream 2, MotionMark, Aquarium, DMA-BUF stress, UI frame pacing, endurance, Stremio 1080p and postflight. Install missing software rather than defer. Follow manifest repetitions, preserve raw evidence and report verified comparable results only. Document genuinely unsupported cases and continue independent workloads safely.
+Do not start other benchmark categories.
 
-## 9. Finalize scores.md
+Explicitly defer, where not already completed:
 
-Create or update the repository-root `./scores.md`.
+- Remaining GFXBench scenes.
+- GLMark2 compatibility investigations.
+- Native GLES2 reproduction.
+- Speedometer 3.
+- JetStream 2.
+- MotionMark.
+- WebGL Aquarium.
+- DMA-BUF extended stress tests.
+- ButterSmooth endurance.
+- Thermal endurance.
+- Stremio playback acceptance.
 
-Include:
+Create or update:
 
-- Executive summary.
-- Nuxel version and device specifications.
-- Benchmark environment.
-- Graphics stack verification.
-- Benchmark implementation and compatibility changes.
-- Official T-Rex results.
-- Individual measured runs.
-- Statistical summary.
-- Stock Android comparison.
-- Historical device comparison.
-- Additional benchmark results.
-- Preliminary versus official results.
-- Thermal conditions.
-- FPS ceiling investigation and conclusions.
-- Known limitations.
-- Reproduction instructions.
+`benchmarks/REMAINING-QUALIFICATION.md`
+
+Document:
+
+- Completed categories.
+- Current category and final status.
+- Deferred tests.
+- Existing blockers.
 - Raw evidence locations.
-- Final qualification status.
+- Exact commands needed to resume later.
 
-Use clear Markdown tables.
+Do not treat intentionally deferred tests as release failures unless they are actual mandatory repository release gates.
 
-Include the exact commands necessary to reproduce the benchmark on the Samsung without repeating the entire development and debugging process.
+---
 
-Clearly label unavailable, unverified, deferred or non-comparable measurements.
+## PHASE 4 — VERIFY THE ALREADY-COMMITTED RELEASE FIX
 
-## 10. Preserve the benchmark infrastructure
-
-Ensure that future Nuxel developers can reproduce this work.
-
-Commit all relevant:
-
-- Benchmark scripts.
-- Build scripts.
-- Compatibility patches.
-- Dependency configuration.
-- Launch scripts.
-- Environment setup scripts.
-- Result parsing tools.
-- Documentation.
-- Raw benchmark evidence.
-- Machine-readable benchmark results.
-- `scores.md`.
-
-Use the existing benchmark directory structure wherever possible.
-
-Do not commit enormous generated build directories, compiled third-party libraries, unnecessary binary artifacts, caches, credentials, private device identifiers or proprietary assets that cannot legally be redistributed.
-
-Document how generated binaries and benchmark assets can be recreated or obtained.
-
-Ensure third-party source and asset licensing requirements are respected.
-
-## 11. Final non-regression verification
-
-Before merging, confirm that the Samsung remains operational.
-
-Verify:
-
-- Nuxel Home remains functional.
-- Touch input remains functional.
-- Hardware graphics acceleration remains active.
-- Existing DMA-BUF graphics infrastructure remains operational.
-- No unintended graphics-safe fallback was introduced.
-- No production graphics services were unnecessarily modified.
-- No unrelated audio, mobile networking or application changes were introduced by this benchmark mission.
-
-Run relevant repository tests and script validation.
-
-Do not interfere with other agents' worktrees or feature branches.
-
-## 12. Git finalization and PR merge
-
-Work exclusively from:
-
-```bash
-cd /Users/wicked/x/nuxel-pengubench
-```
-
-Verify the active branch is:
+The previous GitHub release failed with:
 
 ```text
-cs/pengubench-v0.9.50-full-monty
+FAIL: FEDORA PHONE RUNTIME NOT COMPLETE:
+not a file: /usr/share/nuxel/doc/PWNAGE-31000.md
 ```
 
-Inspect all changes:
+This issue was already repaired offline on the current feature branch.
+
+Existing commits:
+
+- `16ab3f1` — stage the required PWNAGE-31000 documentation.
+- `499f75b` — add early release preflight regression checks.
+
+Verify that the fix is still present.
+
+The builder must install the genuine source document:
 
 ```bash
-git status
-git diff
-git diff --stat
+install -Dm0644 /nuxel/docs/pwnage-31000/IMPLEMENTATION.md \
+    "$STAGE/usr/share/nuxel/doc/PWNAGE-31000.md"
+```
+
+Run the relevant checks:
+
+```bash
+python3 tests/pwnage90000/test_release_assets.py
+python3 -m py_compile tools/s10plus/verify-fedora-phone-rootfs.py
+bash -n images/s10plus/build-phone-rootfs-inside-fedora.sh
+```
+
+Fix any immediate regression in this repair.
+
+Do not disable or weaken the rootfs verifier.
+
+Do not launch a full multi-hour release image build during this phase.
+
+---
+
+## PHASE 5 — UPDATE scores.md ONLY
+
+**All human-facing numerical benchmark scoring must be published exclusively in repository-root `./scores.md`.**
+
+Update that file with:
+
+- All previously validated scores.
+- New results from the current category.
+- Benchmark configurations.
+- Render resolutions.
+- Statistical methodology.
+- GPU and renderer information.
+- Android comparisons with appropriate limitations.
+- Completed and deferred test counts.
+- Known blockers.
+- Reproduction commands.
+- Raw evidence references.
+
+Preserve historical results.
+
+Do not invent or extrapolate missing measurements.
+
+### README.md cleanup
+
+Inspect the entire root `README.md`.
+
+Remove any existing:
+
+- Benchmark FPS values.
+- Numerical GPU score comparisons.
+- Benchmark leaderboards.
+- Performance ranking tables.
+- Claims that Nuxel beats Android based on unmatched results.
+
+Do not add new scoring to README.
+
+Keep unrelated README information intact.
+
+A neutral link is permitted:
+
+`Benchmark results and methodology: [scores.md](scores.md).`
+
+### Other documentation
+
+Update affected documentation, including:
+
+- Benchmark instructions.
+- Qualification status.
+- Changelog.
+- Release notes.
+- Version references.
+- Reproduction commands.
+- Release repair documentation.
+
+Do not duplicate numerical benchmark scoring outside `scores.md`.
+
+Raw machine-readable measurements and original test logs may retain their data.
+
+---
+
+## PHASE 6 — VERSION-BUMP THE WHOLE REPOSITORY TO v0.9.70-beta
+
+**Mandatory final version: `v0.9.70-beta`.**
+
+Inspect the latest repository state and existing tags.
+
+If a newer version is already present, report the conflict rather than downgrading.
+
+Otherwise update all authoritative version locations:
+
+- Root `VERSION`.
+- OS release metadata.
+- Build configuration.
+- Package metadata.
+- Runtime version references.
+- Deployment manifests.
+- Release configuration.
+- Version-dependent tests.
+- Changelog.
+- Release notes.
+- Affected documentation.
+
+Preserve historical release records.
+
+Do not blindly replace old version strings in historical documentation.
+
+Verify all active version references agree.
+
+### Release provenance
+
+Inspect the repository's installed-image provenance requirements.
+
+Do not fabricate or relabel captured device images.
+
+Do not modify checksums to hide inconsistencies.
+
+If a genuine new capture is required, use the supported device workflow where feasible.
+
+If a mandatory provenance gate cannot be satisfied, report the blocker rather than weakening it.
+
+---
+
+## PHASE 7 — FINAL VALIDATION
+
+Run fast, relevant repository checks.
+
+At minimum:
+
+```bash
+python3 tests/pwnage90000/test_release_assets.py
+python3 -m py_compile tools/s10plus/verify-fedora-phone-rootfs.py
+bash -n images/s10plus/build-phone-rootfs-inside-fedora.sh
 git diff --check
 ```
 
-Review all untracked files before staging.
+Also run the existing benchmark runner tests, documentation validation and version consistency checks where available.
 
-Stage all intended benchmark implementation changes, documentation and results:
+Confirm:
+
+- Release rootfs fix remains present.
+- No production GPU configuration was changed.
+- No unrelated audio or networking files were modified.
+- All completed benchmark evidence is preserved.
+- Remaining tests are explicitly deferred.
+- README contains no benchmark scores.
+- `scores.md` contains the official results.
+- Version is v0.9.70-beta.
+- Documentation is updated.
+- No secrets or unintended large generated files are staged.
+
+Do not launch another long-running benchmark suite.
+
+Do not claim tests passed without running them.
+
+---
+
+## PHASE 8 — GIT ADD, COMMIT AND PUSH
+
+Use:
+
+`/Users/wicked/x/nuxel-pengubench-v0970`
+
+Branch:
+
+`cs/release-rootfs-doc-pengubench-v0.9.70`
+
+Fetch the latest remote state and reconcile changes safely.
+
+Inspect the working tree.
+
+Stage all intended changes:
 
 ```bash
 git add -A
 git diff --cached --stat
 git diff --cached --check
+git status
 ```
 
-Ensure nothing unrelated or sensitive has been staged.
+Review the staged changes.
+
+Remove unintended files, secrets, caches and unrelated generated artifacts.
 
 Commit:
 
 ```bash
-git commit -m "feat(benchmarks): finalize native GFXBench port and Samsung S10+ benchmark baseline"
+git commit -m "release: finalize PenguBench sprint v0.9.70-beta"
 ```
 
 Push:
 
 ```bash
-git push origin cs/pengubench-v0.9.50-full-monty
+git push origin cs/release-rootfs-doc-pengubench-v0.9.70
 ```
 
-Update PR #115 with:
+Update the existing PR:
 
-- Implementation summary.
-- Native GFXBench compilation status.
-- Official benchmark results.
-- Stock Android comparison.
-- Graphics backend verification.
-- Reproduction instructions.
-- Known limitations.
-- Test results.
-- Link to `scores.md`.
+https://github.com/illdynamics/nuxel/pull/120
 
-Fetch the latest main branch and check for integration conflicts.
+Summarize:
 
-Resolve conflicts carefully without overwriting changes from the other Nuxel development missions.
+- Release repair.
+- Completed benchmark category.
+- Deferred benchmark categories.
+- Updated `scores.md`.
+- README scoring cleanup.
+- Documentation updates.
+- v0.9.70-beta version bump.
+- Validation results.
 
-Verify required CI checks and repository protections.
+Do not create a new PR.
 
-Once the implementation is reproducible, the benchmark results are honestly documented, relevant tests pass and PR #115 is mergeable, merge PR #115 into main using the repository's supported merge method.
+---
+
+## PHASE 9 — MERGE PR #120 INTO MAIN
+
+Fetch latest `main`.
+
+Integrate it into the feature branch.
+
+Resolve conflicts carefully.
+
+Rerun affected checks.
+
+Push any additional integration commits.
+
+Verify required PR checks and branch protection.
+
+When the PR is mergeable and mandatory checks pass:
+
+**Merge PR #120 into `main`.**
 
 The owner explicitly authorizes this merge.
 
-Do not bypass required CI checks or branch protection rules.
+Do not bypass required checks.
 
-After mandatory qualification, version-bump to v0.9.69-beta, update all current-version metadata and documentation, deploy and verify before merging. Never downgrade a newer main or overwrite a published tag.
+Do not force-push.
 
-Do not delete the local benchmark worktree or live benchmark build artifacts. We want to reuse them later.
+Record the merge commit SHA.
 
-Verify that the PR is merged and that `scores.md` and the benchmark infrastructure are present on main.
+Do not delete worktrees or benchmark evidence.
 
-## 13. Definition of done
+---
 
-This mission is complete when:
+## PHASE 10 — TRIGGER RELEASE AND STOP
 
-- Native GFXBench execution is reproducible on Nuxel.
-- All applicable Full Monty benchmarks have been executed and mandatory qualification has passed.
-- Actual results and limitations are documented.
-- The suspected FPS ceiling has been investigated and either resolved or accurately characterized.
-- Benchmark implementation and results are committed.
-- Feature branch is pushed and v0.9.69-beta is deployed and verified.
-- PR #115 is updated and merged into main.
-- The production graphics stack remains operational.
-- No unrelated development work has been disturbed.
+The repository's real GitHub workflow is:
 
-If a mandatory requirement cannot be satisfied, report the exact blocker rather than falsely declaring completion.
+`.github/workflows/release.yml`
 
-## 14. Final report
+It triggers on pushes to `main`.
 
-Return a concise final report containing:
+The workflow itself creates the annotated release tag only after successful build and verification.
 
-- Official T-Rex median FPS.
-- Best measured FPS.
-- Stock Android reference FPS.
-- Percentage difference.
-- Whether rendering was uncapped.
-- Actual renderer and graphics API.
-- Additional benchmark results.
-- Tests passed.
-- Final commit SHA.
-- PR merge status.
-- Link to scores.md on main.
-- Outstanding limitations, if any.
+**Target release: v0.9.70-beta.**
 
-This is a benchmark qualification and finalization mission, not another graphics optimization marathon.
+### Important
 
-We are establishing a reliable performance baseline for future Nuxel development.
+Do not manually create or push the release tag.
 
-Execute the mission, preserve the evidence, finish the PR and close this chapter.
+Do not bypass the release workflow.
 
-PROJECT T-REX — BENCHMARK BIZZNIZZ.
+Do not weaken release verification.
 
-LET THE PENGUIN RACE THE DINOSAUR. 🐧🦖
+After PR #120 is merged:
+
+1. Confirm the merge succeeded.
+2. Confirm `main` contains v0.9.70-beta.
+3. Confirm the `Release` workflow is enabled.
+4. Confirm the merge caused a push to `main`.
+5. Obtain the newly initiated workflow run URL or ID if immediately available.
+6. If no run was initiated, use the supported manual dispatch on `main` after checking that no duplicate release run exists.
+
+**STOP IMMEDIATELY AFTER CONFIRMING THE RELEASE WORKFLOW WAS INITIATED.**
+
+Do not poll workflow status.
+
+Do not wait for compilation.
+
+Do not wait for artifacts.
+
+Do not wait for tag creation.
+
+Do not monitor the release.
+
+The owner will inspect GitHub Actions personally.
+
+Report the tag as pending until the workflow creates it.
+
+---
+
+## FINAL REPORT
+
+Return:
+
+1. Current benchmark category completed or partially completed.
+2. Number of newly completed tests.
+3. Total benchmark time spent.
+4. Existing results preserved.
+5. Remaining categories deferred.
+6. Release rootfs fix verified.
+7. README scoring removed.
+8. `scores.md` updated.
+9. Documentation updated.
+10. Repository version v0.9.70-beta.
+11. Final feature branch commit.
+12. PR #120 merge status.
+13. Main merge commit SHA.
+14. Release workflow trigger status and URL/ID.
+15. Tag status: pending workflow or already created.
+16. Any outstanding blockers.
+
+## NON-NEGOTIABLE RULES
+
+- Maximum 30 minutes of new benchmark execution and troubleshooting.
+- Finish only the current benchmark category.
+- Do not start other categories.
+- Preserve all valid scores.
+- Publish scoring only in `./scores.md`.
+- No benchmark scoring in README.
+- Version-bump to v0.9.70-beta.
+- Keep the existing release fix.
+- Update affected documentation.
+- Commit and push all intended changes.
+- Merge PR #120 when mandatory checks pass.
+- Trigger the GitHub release on `main`.
+- Do not monitor the release.
+
+# PENGUBENCH: SHORT SPRINT, BIG RELEASE. 🐧🔥
