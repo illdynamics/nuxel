@@ -10,6 +10,13 @@
 **Architecture:** Native Linux aarch64
 **Mandatory final deliverable:** `./scores.md`
 
+> **Status at v0.9.70-beta:** the campaign is finalized. Official measured
+> results and methodology live in [`scores.md`](scores.md); completed vs.
+> intentionally deferred tests are tracked in
+> [`benchmarks/REMAINING-QUALIFICATION.md`](benchmarks/REMAINING-QUALIFICATION.md).
+> The reference tables and instructions below are retained as the campaign
+> specification, not as a claim that every listed test was executed.
+
 ## 1. PRIMARY MISSION
 
 Execute a complete, professional, reproducible graphics and system responsiveness benchmark campaign on our physical Nuxel S10+.
