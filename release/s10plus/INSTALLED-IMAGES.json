@@ -7,22 +7,22 @@
   },
   "source": {
     "captured_from": "BOOT partition /dev/sda14 (live device readback) and the running userspace",
-    "captured_at": "2026-12-04T16:47:47+01:00",
-    "captured_kernel": "4.14.253-gf7194c1d15ed-dirty",
-    "repository_head": "fa0aa8a99193e4609cde79d24bc5dcb066d7e0fa",
-    "repository_tree": "3f063cb0163028c8a65352c7e3458f9610df49fa",
-    "working_tree_dirty": true,
-    "branch": "cs/buttersmooth-bizznizz",
-    "repository_version": "v0.9.27-beta",
-    "installed_version": "v0.9.27-beta",
+    "captured_at": "2026-12-10T02:33:20+01:00",
+    "captured_kernel": "4.14.253-g73727632c863-dirty",
+    "repository_head": "1a60c195fb31e273e05fe26d5acd4f43ffbd51c0",
+    "repository_tree": "79e636cd5d7b957786a7187e44d14a15a77a0749",
+    "working_tree_dirty": false,
+    "branch": "cs/pengubench-v0.9.50-full-monty",
+    "repository_version": "v0.9.69-beta",
+    "installed_version": "v0.9.69-beta",
     "runtime_provenance_note": "Repository identity at capture time; this alone does not prove deployment. Compare the installed userspace inventory against the accepted payload before release."
   },
   "installed_boot_image": {
     "file": "nuxel-installed-s10plus-boot.img.gz",
-    "gz_sha256": "3bc734e40753d0107e2335fdf83039ef57f8c513f3b2dc0bf66dd6cd377500e0",
-    "gz_bytes": 18902432,
+    "gz_sha256": "a02ec1dffbff5ba38089a7b6041dd3f6f4c1ee284214d4fa0f2fc2662723ceeb",
+    "gz_bytes": 18896214,
     "bytes": 57671680,
-    "sha256": "da02faee926fd2fa721de841244e192290c94589502937fe554c570ae313d920",
+    "sha256": "c14943d7b450d9a502b1846fc0f53c13170c940ccf6489426d8fbf4e8ee392b3",
     "content": "the complete live BOOT partition read back from /dev/sda14 on the phone; a complete, flashable boot image",
     "note": "captured from the running handset; the full partition and the shipped image are the same bytes"
   },
@@ -40,35 +40,35 @@
     "cmdline": "buildvariant=userdebug nuxel.device=s10plus root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw"
   },
   "payloads": {
-    "kernel_sha256": "90265d386683b86519a46326082accb02555995ca8e1ea9a24e0fdcf91fb9ccd",
-    "ramdisk_sha256": "79d78712fceb9a825fe0299dd5b4ee5adc908abe4bbcc9fc56020cad5e9377f8",
+    "kernel_sha256": "ad774ca6e2b804d5a78a61774c6467fa0a977ae4ec6df51777d0d5c3f0cbeeb6",
+    "ramdisk_sha256": "69a232d15392b4a40d5283d1c04dea664a8e031407acb0fa10e4ecd1ed167aae",
     "declared_image_end": 48277504,
     "arm64_magic_at_56": "ARMd"
   },
   "installed_userspace_manifest": {
     "file": "nuxel-installed-s10plus-userspace-files.txt.gz",
-    "gz_sha256": "ac4ea413b805d7db2945e2a1b30d28320fbfed3344aa54ca5d2325d5e07a7c34",
-    "gz_bytes": 362683,
-    "bytes": 1387854,
-    "sha256": "95fd643e184338f1bd775e6d372f4b8215c9c7e01c460d7e94b768cf8654d7a4",
-    "lines": 10354,
+    "gz_sha256": "bba2a913d527d282f8e562bf45ec78e0bf17cc32761cdaa426c4da80fb993245",
+    "gz_bytes": 388681,
+    "bytes": 1478851,
+    "sha256": "c0ffed2268cd337c3b36fec9cc0de6e74a9605a15524536f42c014279f4aa2d8",
+    "lines": 11101,
     "entries": {
-      "files": 9906,
-      "symlinks": 448
+      "files": 10492,
+      "symlinks": 609
     },
     "format": "one entry per line: \"F <sha256> <bytes> <path>\" or \"L <target-entry-sha256> <path>\"",
     "note": "live capture from the running phone; a hash inventory, not a rootfs block snapshot"
   },
   "ci_built_image": {
-    "release": "v0.9.27-beta",
-    "asset": "nuxel-v0.9.27-beta-s10plus.tar.gz",
+    "release": "v0.9.69-beta",
+    "asset": "nuxel-v0.9.69-beta-s10plus.tar.gz",
     "note": "The workflow also rebuilds the current repository sources for this release and publishes that archive next to these captured live bytes. It is NOT byte-identical to the installed image; the captured image above is the exact handset image."
   },
   "rootfs": {
     "note": "The root filesystem is a live, mounted read-write ext4 filesystem. A consistent block-device snapshot needs an owner-approved freeze/remount; this release therefore does not present a live rootfs copy as an exact installed image. It ships the exact installed BOOT image and a hash inventory of the installed userspace files instead."
   },
   "provenance": {
-    "boot_partition_read": "dd if=/dev/sda14 bs=1M status=none | gzip -9 -n on the device; decompressed sha256 da02faee926fd2fa721de841244e192290c94589502937fe554c570ae313d920 for the complete 57671680-byte partition",
+    "boot_partition_read": "dd if=/dev/sda14 bs=1M status=none | gzip -9 -n on the device; decompressed sha256 c14943d7b450d9a502b1846fc0f53c13170c940ccf6489426d8fbf4e8ee392b3 for the complete 57671680-byte partition",
     "trimmed_image_read": "not applicable: the shipped image is the complete BOOT partition",
     "workflow_note": "The CI image builder produces a source rebuild for the current repository; the release workflow also publishes the captured installed image and labels both explicitly.",
     "verification": "gzip integrity, decompressed size/SHA-256, ANDROID! v1 header, page size, raw arm64 Image, kernel/ramdisk hashes and the full-partition readback hash are verified by tools/release/verify-installed-image.py before any release."
@@ -76,7 +76,7 @@
   "installed_boot_partition": {
     "captured": true,
     "bytes": 57671680,
-    "sha256": "da02faee926fd2fa721de841244e192290c94589502937fe554c570ae313d920",
+    "sha256": "c14943d7b450d9a502b1846fc0f53c13170c940ccf6489426d8fbf4e8ee392b3",
     "shipped": true,
     "note": "The complete BOOT partition is shipped; no stale trailing bytes are omitted."
   }
