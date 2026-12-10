@@ -161,17 +161,27 @@ jobs:
           # If VERSION still names an older already-tagged commit, this merge
           # did not change the version: skip the expensive matrix instead of
           # rebuilding the same release or overwriting published assets.
+          # A tag is only written by THIS workflow's release job after a fully
+          # green build, so a tag push alone can never be "already handled".
+          # The old skip-if-tagged rule silently swallowed releases: the
+          # v0.9.71 tag briefly pointed at the merge of the first (failing)
+          # fix, the tag was then moved to the merge of the real fix, and run
+          # 48650920255 reported "VERSION v0.9.71-beta is unchanged from
+          # a2db013c" and skipped the build although that tag was never
+          # published. Merge commits are unique, so the only genuine
+          # "unchanged VERSION" case is a workflow_dispatch rerun on main at a
+          # commit that already carries its release tag.
           skip="false"
           if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
             [ "${GITHUB_REF_NAME}" = "main" ] || {
               echo "::error::release pushes are only accepted on main"; exit 1;
             }
+          fi
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -z "$REQUESTED_TAG" ]; then
             if git show-ref --verify --quiet "refs/tags/$tag"; then
               tagged_commit="$(git rev-parse "refs/tags/$tag^{commit}")"
               if [ "$tagged_commit" = "$source_sha" ]; then
                 echo "::notice::tag $tag already names this commit; release is already handled"
-              else
-                echo "::notice::VERSION $tag is unchanged from ${tagged_commit}; skipping this main merge"
                 skip="true"
               fi
             fi

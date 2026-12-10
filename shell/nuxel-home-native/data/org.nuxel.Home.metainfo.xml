@@ -47,13 +47,13 @@
   </screenshots>
 
   <releases>
-    <release version="0.9.71-beta" date="2026-12-10">
-      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.71-beta</url>
+    <release version="0.9.72-beta" date="2026-12-10">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.72-beta</url>
       <description>
-        <p>Nuxel OS v0.9.71-beta — release pipeline hotfix (no device-side changes).</p>
+        <p>Nuxel OS v0.9.72-beta — release pipeline fix (no device-side changes).</p>
         <ul>
           <li>PenGuru native runtime (llama.cpp/whisper.cpp) builds with bounded NUXEL_BUILD_JOBS parallelism instead of -j2; CI uses 6</li>
-          <li>Release workflow budgets: prepare 30 min, build 6 h, publish 60 min; publish still requires a fully green build</li>
+          <li>Release pipeline: explicit budgets (prepare 30 min, build 6 h, publish 60 min); main pushes always build; the installed-image capture check is informational before the build and fail-closed before publishing</li>
           <li>Version lockstep plus re-signed NuxTore catalog</li>
         </ul>
       </description>

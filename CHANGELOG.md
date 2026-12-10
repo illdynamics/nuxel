@@ -1,41 +1,43 @@
 # Changelog
 
-## 2026-12-10 — v0.9.71-beta: release pipeline hotfix
+## 2026-12-10 — v0.9.72-beta: release pipeline fix
 
-- **Why:** the v0.9.70 `main` Release run
+Three separate blockers kept `main` from producing a release after v0.9.70;
+all are fixed here. No device-side product behaviour changed.
+
+- **6h timeout (root cause of the first failure).** The v0.9.70 Release run
   ([48553832400](https://github.com/illdynamics/nuxel/actions/runs/48553832400))
-  was cancelled at exactly `6h0m16s` by the build job's `timeout-minutes: 360`
-  while PenGuru was still compiling `llama.cpp` under qemu-aarch64. The previous
-  run ([48449759008](https://github.com/illdynamics/nuxel/actions/runs/48449759008))
-  failed on the missing `/usr/share/nuxel/doc/PWNAGE-31000.md` wiring that
-  v0.9.70 already repaired, so v0.9.70's fix was correct but the pipeline ran
-  out of clock before it could finish.
-- **Root cause:** `services/nuxel-penguru/tools/build-runtime.sh` and
+  was cancelled at exactly `6h0m16s` while PenGuru compiled `llama.cpp` under
+  qemu-aarch64. `services/nuxel-penguru/tools/build-runtime.sh` and
   `build-speech.sh` hard-coded `-j "${NUXEL_BUILD_JOBS:-2}"` and CI never set
-  `NUXEL_BUILD_JOBS`, so ~2h of emulated C/C++ compilation ran on two cores.
-- **Fix:** both builders now default to `min(nproc, 4)` (qemu memory safety) and
-  still honour `NUXEL_BUILD_JOBS`. The Release workflow sets
-  `NUXEL_BUILD_JOBS: '6'` and forwards it into the arm64 container via
-  `build-phone-rootfs-fedora.sh` → `build-phone-rootfs-inside-fedora.sh`.
+  `NUXEL_BUILD_JOBS`. Both now default to `min(nproc, 4)` (qemu memory safety)
+  and honour `NUXEL_BUILD_JOBS`; the workflow sets `NUXEL_BUILD_JOBS=6` and
+  forwards it into the arm64 container (`build-phone-rootfs-fedora.sh` →
+  `build-phone-rootfs-inside-fedora.sh`).
+- **Capture gate in the wrong place.** Retry
+  [48650385925](https://github.com/illdynamics/nuxel/actions/runs/48650385925)
+  failed in `prepare` after 30 s because `release/s10plus/INSTALLED-IMAGES.json`
+  still named the previous version — by design, since the capture is only
+  re-labelled when the owner re-captures the flashed handset. That prepare step
+  is now informational; the fail-closed exact-bytes check remains in the
+  `publish` job and the rootfs builder.
+- **Skip rule swallowed a release.** With the capture gate fixed, retry
+  [48650920255](https://github.com/illdynamics/nuxel/actions/runs/48650920255)
+  logged `VERSION v0.9.72-beta is unchanged from a2db013c; skipping this main
+  merge` and skipped the build even though that version had never been
+  published (a stale tag from the first, failing fix tripped the rule). Tags
+  are only written by the release job after a green build, so regular `main`
+  pushes now always build; the "already handled" skip applies only to a
+  `workflow_dispatch` rerun on `main` whose tag names the exact commit.
 - **Budgets:** `prepare` 30 min, `build` 6 h per device, `publish` 60 min are
-  now explicit; the publish job still only runs from a fully green build.
-- **Capture-gate timing fix.** The first retry
-  ([48650385925](https://github.com/illdynamics/nuxel/actions/runs/48650385925))
-  failed in `prepare` after 30 s because the installed-image capture still
-  named v0.9.70: by design the capture is only re-labelled when the owner
-  re-captures from the handset, so the exact-bytes gate can never be green on
-  the first run of a new version. That prepare step is now informational
-  (notice/warning); the fail-closed record gate remains in the `release` job and
-  the rootfs builder.
-- **Version lockstep.** Whole-repo bump to **v0.9.71-beta** (VERSION +
+  explicit. Publishing still only runs from a fully green build.
+- **Version lockstep.** Whole-repo bump to **v0.9.72-beta** (VERSION +
   manifests/APKBUILDs/meson/systemd/OTA/VM/metainfo/bridge/portal/home) and the
   NuxTore catalog re-staged and re-signed for the `nuxtore` manifest digest.
-- **No device-side behaviour change.** Boot image, userspace A34 runtime and
-  benchmark results are v0.9.70's. Details:
-  `docs/release/0.9.71-pipeline-hotfix.md`.
 - **Known gate:** `release/s10plus/INSTALLED-IMAGES.json` is still the v0.9.70
   capture; the release job's exact-bytes provenance check stays red until the
-  owner flashes v0.9.71 and re-captures (`tools/release/capture-installed-image.sh`).
+  owner flashes v0.9.72 and re-captures (`tools/release/capture-installed-image.sh`).
+  Details: `docs/release/0.9.72-release-pipeline.md`.
 
 ## 2026-12-10 — v0.9.70-beta: release rootfs fix + PenguBench sprint finalization
 
