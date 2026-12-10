@@ -2,22 +2,26 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.71-beta — release pipeline hotfix on top of v0.9.70-beta
-(PenguBench-finalized v1.0.0 hardening).** The v0.9.70 `main` build never
-produced a release: the latest run hit the workflow's 6-hour job limit while
-compiling the PenGuru native runtime (llama.cpp under qemu-aarch64), because
-`build-runtime.sh`/`build-speech.sh` were hard-coded to `-j2`. v0.9.71 raises
-that to a bounded default (`min(nproc, 4)`, `NUXEL_BUILD_JOBS` override — CI
-passes `6`) and turns the per-job timeouts into explicit budgets (prepare 30m,
-build 6h, publish 60m) so the pipeline either completes or fails fast with a
-clear log. The device-side shipped features and benchmark results are exactly
-v0.9.70's; the only product-visible change is the version string, plus the
-re-signed NuxTore catalog that always accompanies a version bump. Because the
-running handset image is captured per-version, the release job's exact-bytes
-provenance gate for `v0.9.71-beta` stays red until the owner re-captures the
-installed image with `tools/release/capture-installed-image.sh` after flashing
-this build. See
-[`docs/release/0.9.71-pipeline-hotfix.md`](docs/release/0.9.71-pipeline-hotfix.md).
+**v0.9.72-beta — release pipeline fix on top of v0.9.70-beta
+(PenguBench-finalized v1.0.0 hardening).** v0.9.70 never produced a release:
+run [48553832400](https://github.com/illdynamics/nuxel/actions/runs/48553832400)
+hit the 6-hour job limit while PenGuru compiled llama.cpp under qemu-aarch64,
+because `build-runtime.sh`/`build-speech.sh` were hard-coded to `-j2`. The first
+repair exposed two more blockers: the installed-image capture check (which, by
+design, names the *previous* version until the owner re-captures) was gating the
+expensive build, and the "VERSION unchanged → skip" rule treated a stale tag as
+an already-published release. v0.9.72 fixes all three: bounded parallelism
+(`min(nproc, 4)`, CI `NUXEL_BUILD_JOBS=6`), an informational capture check in
+`prepare` (the fail-closed record gate stays in `publish` and the rootfs
+builder), and a skip rule that only applies to `workflow_dispatch` reruns.
+Timeouts are explicit budgets: prepare 30m, build 6h, publish 60m. The
+device-side shipped features and benchmark results are exactly v0.9.70's; the
+only product-visible change is the version string plus the re-signed NuxTore
+catalog that always accompanies a bump. Publishing still requires a green
+build, and the release job will stay red on the exact-bytes provenance check
+until the owner flashes this build and re-captures with
+`tools/release/capture-installed-image.sh`. See
+[`docs/release/0.9.72-release-pipeline.md`](docs/release/0.9.72-release-pipeline.md).
 
 **v0.9.70-beta — v1.0.0 release hardening on top of Mobile Stage 06/07
 Crystal Clear Penguin.** Carries the native VoLTE stack (RFC 4867
@@ -758,8 +762,11 @@ scripts in `images/` and `kernel/`, not committed. To publish them on GitHub:
   **Budget:** prepare 30 min, build 6 h per device, publish 60 min. The arm64
   C/C++ builds (PenGuru whisper.cpp + llama.cpp, A34 userspace) run under qemu
   binfmt with `NUXEL_BUILD_JOBS=6` (overridable); local runs default to
-  `min(nproc, 4)`. A `main` push that does not change `VERSION` is skipped
-  cheaply instead of rebuilding an already-released version.
+  `min(nproc, 4)`. Every `main` push builds; only a `workflow_dispatch` rerun on
+  `main` whose `VERSION` tag already names that exact commit is skipped. The
+  installed-image capture check in `prepare` is informational (it can only match
+  after the owner re-captures the flashed image); the fail-closed provenance
+  check in the publish job and the rootfs builder remain mandatory.
   The S10+ build runs `images/s10plus/build-a25-boot.sh` (raw arm64 kernel with
   the repo-source initramfs embedded) plus the Fedora 43 ARM64 phone rootfs,
   which **compiles the current A34 TOUCHDOWN userspace and socket-activated
