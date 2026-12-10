@@ -115,6 +115,19 @@ if pow_cue.is_file():
 builder = text("images/s10plus/build-phone-rootfs-inside-fedora.sh")
 check("rootfs builder preserves volume cue", 'for _cue in nuxel-pow.mp3' in builder)
 
+# The v0.9.69 release failed hours into the S10+ Fedora image build because the
+# verifier requires this source-parity document but the builder omitted it.
+# Fail here, before expensive kernel/rootfs work, if that wiring regresses.
+_preload_doc = ROOT / "docs/pwnage-31000/IMPLEMENTATION.md"
+check("PWNAGE-31000 source documentation exists",
+      _preload_doc.is_file() and _preload_doc.stat().st_size > 0)
+check("PWNAGE-31000 documentation installed by S10+ Fedora builder",
+      'install -Dm0644 /nuxel/docs/pwnage-31000/IMPLEMENTATION.md' in builder and
+      '"$STAGE/usr/share/nuxel/doc/PWNAGE-31000.md"' in builder)
+_verifier = text("tools/s10plus/verify-fedora-phone-rootfs.py")
+check("PWNAGE-31000 source parity remains required by rootfs verifier",
+      "'/usr/share/nuxel/doc/PWNAGE-31000.md': 'docs/pwnage-31000/IMPLEMENTATION.md'" in _verifier)
+
 # ---- Wonky ringtone (default incoming-call cue) ---------------------------
 _wonky = ROOT / "assets/nuxel-wonky-ringtone.wav"
 check("wonky ringtone exists", _wonky.is_file() and _wonky.stat().st_size > 1000,
