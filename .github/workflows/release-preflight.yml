@@ -21,8 +21,17 @@ jobs:
       - name: Install test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-pytest
+          sudo apt-get install -y --no-install-recommends python3-pytest git
           node --version
+      - name: S10+ live payload manifest and source parity gate
+        run: |
+          # Replays the release workflow's payload step on this clean checkout:
+          # a gitignored build output (nuxel-fimc-capture) once aborted the
+          # release here, and a source-only member without a deploy target broke
+          # the --source-only parity gate.  Fail on the PR instead of hours into
+          # the release build.
+          chmod +x tools/dedupe-assets.sh tools/verify-pwa-assets.sh
+          python3 tools/s10plus/a43/test-live-payload-release-gate.py
       - name: Kernel patch format (required patches)
         run: |
           set -euo pipefail

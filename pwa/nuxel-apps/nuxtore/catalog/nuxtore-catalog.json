@@ -19,11 +19,11 @@
       "license": "GPL-3.0-or-later (Nuxel project)",
       "name": "NuxTore",
       "requires": [],
-      "sha256": "ef10b5c525520e26d524e47039a44a9c6a648888db38f90104cb60550585bc2e",
+      "sha256": "edf8c48a83a51efc526c6e4392742cddad6b6cdbefa6c099b758672731e84fdf",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "Afesl5WB6e2JUFJ9hD9ddi7yhbClUBqJrGN1CEPB+1bYwkJK9G6CTvrdIGFfRn690Bw2/13l90YyJw7E9qFfBg=="
+        "value": "7x4i6ePSIvjl93Lfp1nUDuspfBWH04wn1Z7scqAd2ZNrs65PNZeT3pnFnPA1eIvAOZhFr6I8I6SLP8KrzWv2Bw=="
       },
       "size_bytes": 199521,
       "source": {
@@ -431,7 +431,7 @@
       "license": "GPL-3.0-or-later (Nuxel project)",
       "name": "Unsigned Demo Package",
       "requires": [],
-      "sha256": "ef10b5c525520e26d524e47039a44a9c6a648888db38f90104cb60550585bc2e",
+      "sha256": "edf8c48a83a51efc526c6e4392742cddad6b6cdbefa6c099b758672731e84fdf",
       "size_bytes": 199521,
       "source": {
         "provenance": "test fixture \u2014 no publisher claims, no signature",

@@ -74,7 +74,12 @@ void sms_service_tick(struct sms_service *s,uint64_t now,bool online,bool sim_re
     /* Registration observation every online tick (multiple samples per second
      * in practice) so a reconnect re-arms readiness on the very next tick. */
     s->ims_registered = ims_registered;
-    if (s->ims_prev_registered) *s->ims_prev_registered = ims_registered;
+    /* Owner report: SMS that once arrived only after ~10 minutes (or a manual
+     * sync) then arrived instantly.  A freshly received SMS must never wait
+     * for the readiness continuity rule below: an authoritative native SIP
+     * 200 OK is usable on the same tick it is observed. */
+    if (s->ims_prev_registered)
+        *s->ims_prev_registered = ims_registered && s->ims_registered_native;
     if (s->active && now>=s->deadline_ms) { uncertain(s);s->ims_await_ack=false;s->ims_deadline_ms=0; }
     /* An SMS-over-IMS MESSAGE whose SIP transaction result never arrived by
      * the send deadline is uncertain: fail it closed (never resend blindly). */
@@ -171,9 +176,10 @@ void sms_service_tick(struct sms_service *s,uint64_t now,bool online,bool sim_re
  * IMS-registered LTE bearer (CS denied, SMS-over-IMS available) flipped to
  * false on every 1 Hz refresh even though Send worked.  Here:
  *   CS ready   = CS registered AND the CP DeviceReady handshake accepted;
- *   IMS ready  = an authoritative native registration that is CONTINUOUS
- *                since the previous tick (so the single refresh right after
- *                IMS comes up cannot bounce it back to false).
+ *   IMS ready  = an authoritative native SIP 200 OK with the submit hook
+ *                installed.  It is usable immediately: continuity is NOT a
+ *                precondition (a freshly registered IMS bearer must never
+ *                hold back the first SMS).
  * Returns false for `unknown` only before either bearer is usable. */
 bool sms_service_ready(const struct sms_service *s,bool cs_registered,bool ims_registered)
 {
@@ -181,9 +187,14 @@ bool sms_service_ready(const struct sms_service *s,bool cs_registered,bool ims_r
     /* DeviceReady is queried before transport selection on every tick, so a
      * real CS bearer always has ready_ack by the time we are asked. */
     bool cs_ready = cs_registered && s->ready_ack && !s->ready_rejected;
-    bool ims_stable = ims_registered && s->ims_registered_native &&
-                      s->ims_prev_registered && *s->ims_prev_registered;
-    return cs_ready || ims_stable;
+    (void)ims_registered;
+    /* An authoritative native SIP 200 OK (ims_registered_native) is a fact,
+     * not a sample: it must not be gated on a previous-tick observation, or
+     * the first SMS after a fresh IMS registration is never reported ready
+     * and the status bar shows no transport.  sms_service_tick() already
+     * selects the IMS transport on the same rule. */
+    bool ims_ready = s->ims_registered_native && s->ims_submit;
+    return cs_ready || ims_ready;
 }
 
 void sms_service_receive(struct sms_service *s,const struct nuxel_sipc_fmt *f)

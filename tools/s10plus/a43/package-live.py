@@ -72,7 +72,10 @@ items.update({
     'services/nuxel-bridge/src/penguru_api.py',
     # PWNAGE-CAM: native camera app, private org.nuxel.Camera broker, capture
     # client + diagnostic. The aarch64 nuxel-fimc-capture binary is built by
-    # tools/s10plus/fimc-capture/Makefile; the host deployer maps it to
+    # tools/s10plus/fimc-capture/Makefile and is a *build output* that is
+    # gitignored (see tools/s10plus/fimc-capture/.gitignore and the root
+    # .gitignore); the image builder compiles it, so it is never part of this
+    # source-only delta.  The host deployer still maps a developer build to
     # /usr/libexec/nuxel/nuxel-fimc-capture.
     'pwa/nuxel-common/app-registry.json',
     # Edge Lighting provider + Home engine (PWNAGE-103000) and the A83 wake
@@ -258,8 +261,10 @@ items.update({
     'services/nuxel-sound/install-sound-library.sh',
     'configs/nuxel/services/service-policy.json',
     'images/s10plus/build-phone-rootfs-inside-fedora.sh',
-    # binary: built by tools/s10plus/fimc-capture/Makefile (aarch64, static)
-    'tools/s10plus/fimc-capture/nuxel-fimc-capture',
+    # NOTE: tools/s10plus/fimc-capture/nuxel-fimc-capture is a built, gitignored
+    # binary. Requiring it here made every clean CI release fail with
+    # AssertionError in the S10+ payload step (the aarch64 static build is
+    # produced by the phone rootfs builder, not by this packaging tool).
     'configs/nuxel/camera/camera.json',
 })
 # The metrics daemon is compiled into the phone rootfs by the image builder.
@@ -298,7 +303,13 @@ with tempfile.TemporaryDirectory(prefix='nuxel-live-') as temp:
     stage = Path(temp)
     for rel in sorted(items):
         source = root / rel
-        assert source.is_file() and not source.is_symlink(), rel
+        if not source.is_file() or source.is_symlink():
+            # Fail with a readable message, never a bare assert: a missing
+            # member here killed the S10+ release payload step with a
+            # traceback (typically a gitignored build output such as
+            # tools/s10plus/fimc-capture/nuxel-fimc-capture).
+            raise SystemExit('Live payload member missing from checkout: '
+                             + rel + ' (generated/build output? do not require it here)')
         dest = stage / 'files' / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, dest)

@@ -168,7 +168,15 @@ read_method_allowed(const char *method)
 }
 
 typedef struct {
-    GDBusConnection *upstream;   /* root session bus: radiod lives here */
+    /* radiod lives on the root compositor session bus.  A few builds/sessions
+     * still publish nl.nuxel.Radio1 on the SYSTEM bus (e.g. a development
+     * radiod or the mobile-only vtable before the bridge owns it).  Forward to
+     * whichever bus actually owns the name, and re-resolve on demand: binding
+     * only to the root bus left SMS answering UpstreamDown for the lifetime of
+     * the process whenever radiod was not on it yet (owner: first SMS only
+     * arrived after ~10 minutes / a sync, the next was instant). */
+    GDBusConnection *upstream;   /* root session bus: radiod normally lives here */
+    GDBusConnection *system_upstream; /* system bus name owner, if any */
     GDBusConnection *local;      /* system bus: the bridge is published here */
     GMainLoop *loop;
     /* The root-bus connection is created synchronously at startup; if the
@@ -176,9 +184,33 @@ typedef struct {
      * connection is dead and every forwarded call answers "The connection is
      * closed".  Detect that and reconnect before forwarding. */
     char *root_addr;
+    char *system_radio_owner;    /* name owner of nl.nuxel.Radio1 on the system bus */
 } Bridge;
 
 static int connect_upstream(Bridge *b);
+
+/* The connection that currently owns nl.nuxel.Radio1: the system bus if it
+ * owns the name, else the root session bus.  A closed root connection is
+ * re-established (the compositor session can be replaced at runtime). */
+static GDBusConnection *upstream_connection(Bridge *b)
+{
+    if (!b->upstream || g_dbus_connection_is_closed(b->upstream)) {
+        if (b->upstream) { g_object_unref(b->upstream); b->upstream = NULL; }
+        (void)connect_upstream(b);
+    }
+    return b->upstream;
+}
+
+/* TRUE when the name nl.nuxel.Radio1 is owned on the system bus and that
+ * connection is healthy.  The bridge subscribes to NameOwnerChanged so this is
+ * cheap and never blocks the main loop. */
+static gboolean
+system_bus_owns_radio(Bridge *b)
+{
+    return b->system_upstream && b->system_upstream != b->upstream &&
+           !g_dbus_connection_is_closed(b->system_upstream) &&
+           b->system_radio_owner != NULL;
+}
 
 /* Methods that change state or disclose subscriber content.  The bridge
  * forwards them as root, so nuxel-radiod's own EUID check cannot see the real
@@ -237,16 +269,15 @@ handle_method_call(GDBusConnection *connection, const char *sender,
         fprintf(stderr, "{\"svc\":\"radio-bridge\",\"event\":\"call\",\"method\":\"%s\",\"sender\":\"%s\"}\n",
                 method_name, sender ? sender : "-");
     fflush(stderr);
-    if (!b->upstream || g_dbus_connection_is_closed(b->upstream)) {
-        /* Reconnect lazily (bounded, synchronous like startup).  A closed
-         * cached connection must never be reported as a radio failure. */
-        if (b->upstream) { g_object_unref(b->upstream); b->upstream = NULL; }
-        connect_upstream(b);
-    }
-    if (!b->upstream) {
+    /* Resolve the bus that actually owns nl.nuxel.Radio1 right now: the
+     * system-bus owner wins when present, otherwise the root session bus
+     * (reconnected lazily if the compositor session was replaced). */
+    GDBusConnection *forward_bus = system_bus_owns_radio(b)
+        ? b->system_upstream : upstream_connection(b);
+    if (!forward_bus) {
         g_dbus_method_invocation_return_dbus_error(invocation,
             "nl.nuxel.Radio1.Error.UpstreamDown",
-            "The root session bus is not connected");
+            "No bus currently owns nl.nuxel.Radio1");
         return;
     }
     /* One handler serves both exported names; the caller's interface is the
@@ -265,7 +296,7 @@ handle_method_call(GDBusConnection *connection, const char *sender,
      * lifetime (the previous async form could answer "connection closed"
      * after a session-bus replacement). */
     GError *error = NULL;
-    GVariant *reply = g_dbus_connection_call_sync(b->upstream, UPSTREAM_BUS, OBJ_PATH,
+    GVariant *reply = g_dbus_connection_call_sync(forward_bus, UPSTREAM_BUS, OBJ_PATH,
         IFACE, method_name, parameters, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START,
         15000, NULL, &error);
     if (reply) {
@@ -288,12 +319,14 @@ handle_get_property(GDBusConnection *connection, const char *sender,
     Bridge *b = user_data;
     (void)connection; (void)sender; (void)object_path;
     GVariant *v;
-    if (!b->upstream) {
+    GDBusConnection *forward_bus = system_bus_owns_radio(b)
+        ? b->system_upstream : upstream_connection(b);
+    if (!forward_bus) {
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED,
-                    "root session bus not connected");
+                    "no bus currently owns nl.nuxel.Radio1");
         return NULL;
     }
-    v = g_dbus_connection_call_sync(b->upstream, UPSTREAM_BUS, OBJ_PATH,
+    v = g_dbus_connection_call_sync(forward_bus, UPSTREAM_BUS, OBJ_PATH,
             "org.freedesktop.DBus.Properties", "Get",
             g_variant_new("(ss)", interface_name, property_name),
             G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NO_AUTO_START,
@@ -339,6 +372,30 @@ on_name_acquired(GDBusConnection *connection, const char *name, gpointer user)
 {
     (void)connection; (void)user;
     g_message("radio bridge owns %s on the system bus", name);
+}
+
+/* Track the system-bus owner of nl.nuxel.Radio1 (if any) so forwarding can
+ * follow the real owner.  The bridge itself owns nl.nuxel.Radio1Bridge, never
+ * nl.nuxel.Radio1, so any owner here is radiod/a mobile-only vtable. */
+static void
+system_radio_owner_changed(GDBusConnection *connection, const char *sender,
+                           const char *object_path, const char *interface_name,
+                           const char *signal_name, GVariant *parameters,
+                           gpointer user)
+{
+    Bridge *b = user;
+    (void)connection; (void)sender; (void)object_path; (void)interface_name;
+    (void)signal_name;
+    const char *name = NULL, *old_owner = NULL, *new_owner = NULL;
+    if (!parameters ||
+        !g_variant_is_of_type(parameters, G_VARIANT_TYPE("(sss)")))
+        return;
+    g_variant_get(parameters, "(&s&s&s)", &name, &old_owner, &new_owner);
+    if (strcmp(name, UPSTREAM_BUS) != 0) return;
+    g_free(b->system_radio_owner);
+    b->system_radio_owner = (new_owner && *new_owner) ? g_strdup(new_owner) : NULL;
+    g_message("nl.nuxel.Radio1 system-bus owner: %s",
+              b->system_radio_owner ? b->system_radio_owner : "(none)");
 }
 
 static void
@@ -396,6 +453,32 @@ on_bus_ready(GObject *source, GAsyncResult *result, gpointer user)
         G_BUS_NAME_OWNER_FLAGS_NONE, on_name_acquired, NULL, NULL, NULL);
     g_bus_own_name_on_connection(b->local, CONTROL_NAME,
         G_BUS_NAME_OWNER_FLAGS_NONE, on_name_acquired, NULL, NULL, NULL);
+
+    /* Follow the system-bus owner of nl.nuxel.Radio1 as a fallback source.
+     * The bridge owns local's connection; this subscription is on the same
+     * system bus where the name would appear. */
+    b->system_upstream = b->local;
+    g_dbus_connection_signal_subscribe(b->local, NULL,
+        "org.freedesktop.DBus", "NameOwnerChanged", "/org/freedesktop/DBus",
+        NULL, G_DBUS_SIGNAL_FLAGS_NONE, system_radio_owner_changed, b, NULL);
+    {
+        /* Seed the current owner so a radiod already on the system bus is
+         * used immediately, without waiting for a NameOwnerChanged. */
+        GError *err = NULL;
+        GVariant *r = g_dbus_connection_call_sync(b->local, "org.freedesktop.DBus",
+            "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner",
+            g_variant_new("(s)", UPSTREAM_BUS), G_VARIANT_TYPE("(s)"),
+            G_DBUS_CALL_FLAGS_NO_AUTO_START, 2000, NULL, &err);
+        if (r) {
+            const char *owner = NULL;
+            g_variant_get(r, "(&s)", &owner);
+            b->system_radio_owner = g_strdup(owner);
+            g_variant_unref(r);
+        } else {
+            b->system_radio_owner = NULL;
+            g_clear_error(&err);
+        }
+    }
 }
 
 static int

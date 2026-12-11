@@ -89,6 +89,11 @@ typedef struct {
     GArray *native_ids;
     guint native_index;
     gboolean refreshing, refresh_again, sending;
+    /* Wall-clock (seconds) at which the in-flight sync must be declared
+     * finished even if the DBus reply was lost.  Without it a dropped
+     * ListSms/GetSms reply left app->syncing stuck TRUE, so the Sync button
+     * (and every later tap) silently did nothing until the app restarted. */
+    gint64 sync_deadline;
     gboolean rebuilding;      /* conversations model is being rebuilt */
     gboolean list_dirty;      /* a list render was deferred during a rebuild */
     gboolean thread_dirty;    /* a thread render was deferred during a rebuild */
@@ -122,6 +127,9 @@ typedef struct {
  * Forward declarations
  * ============================================================ */
 
+/* Upper bound for one manual reconciliation before it is reported failed. */
+#define SYNC_TIMEOUT_SECONDS 20
+
 static void load_conversations(NuxelMessages *app);
 static void render_conversations(NuxelMessages *app);
 static GtkWidget *render_all_messages(NuxelMessages *app);
@@ -137,6 +145,7 @@ static void on_import_sim_clicked(GtkWidget *btn, gpointer user_data);
 static void on_sync_messages_clicked(GtkWidget *btn, gpointer user_data);
 static void sync_messages_native(NuxelMessages *app);
 static void sync_messages_done(NuxelMessages *app, gboolean ok, const gchar *detail);
+static gboolean sync_watchdog(gpointer user);
 static void attach_pull_to_refresh(NuxelMessages *app, GtkWidget *scroll);
 static void on_contact_search_changed(GtkEditable *editable, gpointer user_data);
 static void on_contact_row_picked(GtkListBox *box, GtkListBoxRow *row, gpointer user_data);
@@ -723,6 +732,7 @@ static void
 sync_messages_done(NuxelMessages *app, gboolean ok, const gchar *detail)
 {
     app->syncing = FALSE;
+    app->sync_deadline = 0;
     if (app->sync_button) gtk_widget_set_sensitive(app->sync_button, TRUE);
     g_free(app->sync_detail);
     if (ok) {
@@ -738,6 +748,22 @@ sync_messages_done(NuxelMessages *app, gboolean ok, const gchar *detail)
     messages_update_send_sensitive(app);
 }
 
+/* Fail the in-flight sync instead of wedging the UI.  Fires after
+ * SYNC_TIMEOUT_SECONDS; a normal completion clears app->syncing first so this
+ * only runs when a reply never arrived. */
+static gboolean
+sync_watchdog(gpointer user)
+{
+    NuxelMessages *app = user;
+    if (!app->syncing) return G_SOURCE_REMOVE;
+    gint64 now = g_get_real_time() / G_USEC_PER_SEC;
+    if (now < app->sync_deadline) return G_SOURCE_CONTINUE;
+    /* A refresh may still be in flight; mark it done so the next snapshot
+     * completes the sync, and surface the honest failure now. */
+    sync_messages_done(app, FALSE, "native SMS backend did not answer in time");
+    return G_SOURCE_REMOVE;
+}
+
 /* One reconciliation entry point shared by the Sync Messages button,
  * pull-to-refresh, and the launch/resume path.  It first re-runs the
  * additive SIM-mirror merge, then does a full native ListSms/GetSms snapshot
@@ -747,8 +773,17 @@ sync_messages_done(NuxelMessages *app, gboolean ok, const gchar *detail)
 static void
 sync_messages_native(NuxelMessages *app)
 {
-    if (app->syncing) return;
+    if (app->syncing) {
+        /* A second tap (or pull) while one reconciliation is in flight is
+         * coalesced, but the UI must say so instead of appearing dead. */
+        g_free(app->sync_detail);
+        app->sync_detail = g_strdup("A sync is already in progress…");
+        messages_refresh_banner(app);
+        return;
+    }
     app->syncing = TRUE;
+    app->sync_deadline = g_get_real_time() / G_USEC_PER_SEC + SYNC_TIMEOUT_SECONDS;
+    g_timeout_add_seconds(1, sync_watchdog, app);
     if (app->sync_button) gtk_widget_set_sensitive(app->sync_button, FALSE);
     g_free(app->sync_detail);
     app->sync_detail = g_strdup("Syncing…");
