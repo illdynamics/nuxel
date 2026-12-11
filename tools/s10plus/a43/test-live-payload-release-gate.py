@@ -63,7 +63,36 @@ def load_package_module():
     return module
 
 
+def ensure_lfs_hydrated() -> int:
+    """The GPU release assets are Git LFS objects.  In a checkout without LFS
+    smudge (e.g. a plain actions/checkout) they are small pointer files, so the
+    payload tool reports a digest mismatch.  Hydrate them unless they are
+    already the real objects; a pointer file is a few hundred bytes."""
+    gpu = ROOT / 'release/s10plus/gpu'
+    pointer = False
+    for path in gpu.rglob('*'):
+        if not path.is_file():
+            continue
+        try:
+            head = path.read_bytes()[:64]
+        except OSError:
+            continue
+        if head.startswith(b'version https://git-lfs.github.com/spec/'):
+            pointer = True
+            break
+    if pointer:
+        result = subprocess.run(['git', '-C', str(ROOT), 'lfs', 'pull',
+                                 '--include=release/s10plus/gpu/**', '--exclude='],
+                                capture_output=True, text=True)
+        if result.returncode != 0:
+            return fail('git lfs pull for GPU assets failed:\n' + result.stderr)
+    return 0
+
+
 def main() -> int:
+    # 0. The payload hashes the LFS GPU assets; hydrate pointer files first.
+    if ensure_lfs_hydrated():
+        return 1
     # 1. The manifest's fixed entries must exist as plain files.  package-live
     #    builds a set while importing, so this reuses the exact source list.
     try:
