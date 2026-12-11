@@ -452,6 +452,48 @@ jobs:
             *) echo "::error::unsupported device ${{ matrix.device }}"; exit 1 ;;
           esac
 
+      - name: Build S10+ SMS engine and Messages app from source (s10plus)
+        if: matrix.device == 's10plus'
+        run: |
+          # The Fedora phone rootfs builder installs nuxel-radiod,
+          # nuxel-radio-bridge and nuxel-messages from repo bytes; it does not
+          # compile them.  They contain the SMS delivery fixes (announce on the
+          # 200 OK, always announce a new SMS, bridge upstream resolution,
+          # Messages sync watchdog), so rebuild them from this checkout - and
+          # fail here, not after the multi-hour image build, if a source breaks.
+          #
+          # The link libraries are not in the host cross sysroot, so the build
+          # runs in the same aarch64 Fedora 43 container as the rootfs build.
+          # The rootfs builder installs build/out/nuxel-{radiod,messages,
+          # radio-bridge} over the shipped copies.
+          podman run --rm --platform linux/arm64 --user root \
+            --mount "type=bind,source=$PWD,target=/nuxel" \
+            --entrypoint /bin/bash fedora:43 \
+            -c 'set -euo pipefail
+                dnf -y install --setopt=install_weak_deps=False \
+                  gcc pkgconf-pkg-config systemd-devel sqlite-devel \
+                  gtk4-devel libadwaita-devel json-glib-devel >/dev/null
+                cd /nuxel
+                # The checkout is owned by runner:docker; keep the code Werror
+                # clean without touching its ownership.
+                git config --global --add safe.directory /nuxel
+                bash tools/s10plus/a43/build-sms-userspace.sh /nuxel/build/out'
+          # Prove the three binaries were really produced by this step.
+          for b in nuxel-radiod nuxel-radio-bridge nuxel-messages; do
+            test -s "build/out/$b" || { echo "::error::missing build/out/$b"; exit 1; }
+            file "build/out/$b"
+          done
+
+      - name: Lint the S10+ live payload manifest (s10plus)
+        if: matrix.device == 's10plus'
+        run: |
+          # Offline replay of the payload step below: every manifest member must
+          # be a real checkout file (never a gitignored build output such as
+          # tools/s10plus/fimc-capture/nuxel-fimc-capture) and every member must
+          # have a deploy target.  This failed open in CI once (bare
+          # AssertionError at the very end of a multi-hour S10+ build).
+          python3 tools/s10plus/a43/test-live-payload-release-gate.py
+
       - name: Build and verify the live userspace payload (s10plus)
         if: matrix.device == 's10plus'
         run: |
@@ -582,7 +624,13 @@ jobs:
           # capture under release/s10plus/ is verified fail-closed here:
           # decompressed SHA-256/bytes, v1 ANDROID! header, raw arm64 kernel,
           # kernel/ramdisk hashes and the recorded full-partition readback.
-          git lfs pull --include="release/s10plus/gpu/webkit/*" --exclude=""
+          # This is a FRESH checkout (the build job ran on other runners), so
+          # the single-source PWA assets must be regenerated before the runtime
+          # payload can be matched against the checkout, and the GPU release
+          # assets are LFS objects that must be hydrated before they are hashed.
+          chmod +x tools/dedupe-assets.sh tools/verify-pwa-assets.sh
+          make assets
+          git lfs pull --include="release/s10plus/gpu/**" --exclude=""
           python3 tools/release/verify-installed-image.py --runtime-payload runtime-proof/nuxel-*.tar.gz --json
 
       - name: Assemble release assets (checksums + notes)

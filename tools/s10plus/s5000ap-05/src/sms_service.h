@@ -61,12 +61,11 @@ struct sms_service {
      * (uncertain). It never advances the CP correlation `sequence`. */
     bool ims_await_ack;
     uint64_t ims_deadline_ms;
-    /* IMS registration observed on the previous tick (NULL = never sampled).
-     * A true->true tick keeps the transport READY; only the FIRST tick after
-     * the SIP registration arrives may still be waiting for the periodic
-     * refresh to catch up. This exposes `sms_service_ready()` so the DBus
-     * status never flips ready->false just because CS is denied on an
-     * IMS-registered LTE bearer (owner: "ready flips true then false"). */
+    /* Previous-tick observation of an authoritative native SIP registration
+     * (NULL = never sampled). It is a continuity sample only: readiness is
+     * derived from `ims_registered_native`, never from this pointer, so a
+     * freshly received SMS is not held back by a first-tick "not stable" gate
+     * (owner: SMS appeared only after ~10 minutes / a manual sync). */
     bool *ims_prev_registered;
 };
 bool sms_service_open(struct sms_service *s,const char *path,sms_write_fn write,sms_notify_fn notify,void *user);
@@ -74,10 +73,10 @@ void sms_service_set_result_diag(struct sms_service *s,sms_result_fn fn);
 void sms_service_set_ims_submit(struct sms_service *s,sms_ims_submit_fn fn);
 void sms_service_close(struct sms_service *s);
 void sms_service_tick(struct sms_service *s,uint64_t now,bool online,bool sim_ready,bool cs_registered,bool ims_registered,bool writable);
-/* Truthful, refresh-stable transport readiness for GetSmsStatus:
- * CS registered (device-ready accepted) OR an IMS bearer whose registration
- * has been continuously observed since a prior tick (so it never bounces on
- * the 1 Hz refresh right after IMS comes up). */
+/* Truthful transport readiness for GetSmsStatus: CS registered (device-ready
+ * accepted) OR an authoritative native SIP 200 OK (ims_registered_native)
+ * with the IMS submit hook installed. A native 200 OK is usable immediately;
+ * it is never gated on a previous-tick sample. */
 bool sms_service_ready(const struct sms_service *s,bool cs_registered,bool ims_registered);
 void sms_service_receive(struct sms_service *s,const struct nuxel_sipc_fmt *frame);
 /* Resolve one unresolved outbound message without resending it. Re-derives the

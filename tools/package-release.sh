@@ -215,12 +215,17 @@ PYJSON
 import re, sys
 path, version = sys.argv[1], sys.argv[2]
 text = open(path, encoding="utf-8").read()
-m = re.search(r"^## \[" + re.escape("v" + version.lstrip("v")) + r"\].*$", text, re.M)
+tag = "v" + version.lstrip("v")
+# Keep-a-Changelog releases use "## [vX] - date"; recent entries also use a
+# plain "## <date> — vX: title" heading.  Accept both (the bracket-only form
+# silently produced "no changelog section found" for v0.9.70-v0.9.72).
+m = re.search(r"^## \[" + re.escape(tag) + r"\].*$|^## [^\n]*\b" + re.escape(tag) + r"\b.*$",
+              text, re.M)
 if not m:
     print("(no changelog section found for this exact release)")
     raise SystemExit(0)
 rest = text[m.start():]
-nxt = re.search(r"^## \[", rest[1:], re.M)
+nxt = re.search(r"^## ", rest[1:], re.M)
 print(rest[:nxt.start() + 1].rstrip() if nxt else rest.rstrip())
 PYCHANGELOG
     fi

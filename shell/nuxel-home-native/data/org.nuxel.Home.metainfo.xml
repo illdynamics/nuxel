@@ -47,9 +47,19 @@
   </screenshots>
 
   <releases>
-    <release version="0.9.72-beta" date="2026-12-10">
-      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.72-beta</url>
-      <description><p>Release resolve recovery; candidate build and physical publication gates separated.</p></description>
+    <release version="0.9.73-beta" date="2026-12-11">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.73-beta</url>
+      <description>
+        <p>SMS delivery latency fixes; release pipeline repairs for the S10+ payload.</p>
+        <ul>
+          <li>A genuinely new SMS is always announced (the burst budget only gates the sound cue)</li>
+          <li>SMS-over-IMS is usable on the first tick after the SIP 200 OK</li>
+          <li>The radio bridge follows the bus that actually owns nl.nuxel.Radio1</li>
+          <li>Sync Messages fails honestly instead of wedging the app</li>
+          <li>radiod diagnostics are flushed to the journal</li>
+          <li>Release: no gitignored camera binary in the live payload; payload lint gate; SMS userspace rebuilt from source</li>
+        </ul>
+      </description>
     </release>
     <release version="0.9.71-beta" date="2026-12-10">
       <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.71-beta</url>

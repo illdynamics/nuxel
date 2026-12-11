@@ -1,5 +1,51 @@
 # Changelog
 
+## 2026-12-11 — v0.9.73-beta: SMS delivery latency, release payload repair
+
+Owner report: logging into a portal needed an SMS; the first SMS only arrived
+after ~10 minutes (a manual "Sync Messages" did not help) while the second
+identical SMS arrived instantly. The first delivery window could not even be
+diagnosed from the journal. Five concrete defects were found and fixed; the
+release pipeline was also repaired so these fixes actually reach the phone.
+
+- **A new SMS is always announced (`nuxel-radiod`).** The inbound path only
+  showed a notification while the 10-per-60-s burst budget was cold; otherwise
+  it silently recorded the message id as "already notified". A real SMS that
+  landed during (or after) a notification storm never produced an alert. The
+  budget now only suppresses the *sound* hint (`suppress-sound`); the
+  notification always appears. Every `SmsReceived` emission is also
+  announced (the old code announced only on a completed state).
+- **SMS-over-IMS usable on the first tick.** `sms_service_ready()` required the
+  IMS bearer to have been observed on the *previous* tick, so the status bar
+  reported "no transport" until a later tick even though the native SIP
+  `REGISTER` had just been answered with a 200 OK. Readiness now follows the
+  authoritative native registration immediately; the modem IIL claim alone can
+  still never open the IMS transport.
+- **Radio bridge follows the real owner.** `nuxel-radio-bridge` bound
+  forwarding to the root compositor bus at startup and never re-resolved it.
+  If radiod was not on that bus yet (or `nl.nuxel.Radio1` lived on the system
+  bus) every `ListSms`/`GetSms` answered `UpstreamDown` and the inbox stayed
+  empty until the bridge happened to restart. It now watches
+  `NameOwnerChanged`, seeds the current system-bus owner, and reconnects the
+  root bus lazily.
+- **Sync Messages cannot wedge.** A dropped `GetSmsStatus`/`ListSms` reply left
+  the Messages app's `syncing` flag stuck, so the button and pull-to-refresh
+  silently did nothing until an app restart. A 20 s watchdog now completes the
+  sync honestly, and a second tap reports "already in progress".
+- **radiod diagnostics reach the journal.** `diag()` never flushed stderr
+  (a pipe under systemd is fully buffered), so the evidence for a late SMS was
+  held in libc's buffer and lost on restart. Every line is flushed.
+- **Release pipeline repaired.** The S10+ live payload no longer requires the
+  gitignored `tools/s10plus/fimc-capture/nuxel-fimc-capture` build output that
+  aborted every clean CI release, every payload member now has an installation
+  mapping for the `--source-only` gate, a new offline gate replays the exact
+  release payload step (release build + PR preflight), and the release build
+  recompiles `nuxel-radiod`, `nuxel-radio-bridge` and `nuxel-messages` from
+  source for the Fedora phone image instead of only rescaling repo bytes.
+- Details: `docs/release/0.9.73-sms-latency-and-payload.md`.
+
+## [v0.9.73-beta] - 2026-12-11
+
 ## 2026-12-10 — v0.9.72-beta: release resolve recovery
 
 - Fix false-green skipping of an unpublished tag on a different commit; never retarget an existing tag.
@@ -7,6 +53,8 @@
 - Separate source-only runtime verification and candidate artifact delivery from exact handset capture verification at publication.
 - Bump OS version pins and restage the NuxTore development-fixture catalog. Physical acceptance remains pending.
 - Details: `docs/release/0.9.72-resolve-recovery.md`.
+
+## [v0.9.72-beta] - 2026-12-10
 
 ## 2026-12-10 — v0.9.71-beta: release pipeline hotfix
 

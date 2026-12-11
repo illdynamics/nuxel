@@ -44,6 +44,48 @@ RECIPES = {
         "sources_extra": ["wlr-layer-shell-unstable-v1-protocol.c",
                           "xdg-shell-protocol.c"],
     },
+    # SMS delivery engine (radiod).  Built only from repo sources; the test
+    # targets are not linked into the daemon.
+    "tools/s10plus/s5000ap-05/src/radiod.c": {
+        "out": "nuxel-radiod",
+        "std": "-std=gnu11",
+        "pkgs": "libsystemd sqlite3",
+        "includes": ["{dir}"],
+        "extra_libs": "-lm",
+        "protocols": {},
+        "sources_extra": [
+            "{dir}/src/sms_service.c", "{dir}/src/sms_store.c",
+            "{dir}/src/sms_pdu.c", "{dir}/src/fmt_sms.c", "{dir}/src/fmt_tx.c",
+        ],
+    },
+    # Per-user Radio1 forwarder (SMS/call reads for the session apps).
+    "services/nuxel-radio-bridge/nuxel-radio-bridge.c": {
+        "out": "nuxel-radio-bridge",
+        "std": "-std=gnu11",
+        "pkgs": "gio-2.0 glib-2.0",
+        "includes": ["{dir}"],
+        "protocols": {},
+        "sources_extra": [],
+    },
+    # Native Messages app: GTK4/libadwaita plus the shared phone-data and
+    # Radio1 client layers.  json-glib is optional in meson (required:false), so
+    # it is probed here instead of hard-requiring a sysroot package that the
+    # phone may not have.
+    "shell/nuxel-shell/nuxel-messages/main.c": {
+        "out": "nuxel-messages",
+        "std": "-std=gnu11",
+        "pkgs": "gtk4 libadwaita-1",
+        "link_flags_tmpl": "$(pkg-config --libs json-glib-1.0 2>/dev/null) $(pkg-config --libs gtk4 libadwaita-1)",
+        "cflags_tmpl": "$(pkg-config --cflags gtk4 libadwaita-1) $(pkg-config --cflags json-glib-1.0 2>/dev/null)",
+        "includes": ["{root}/shell/nuxel-shell/nuxel-phone-data",
+                     "{root}/shell/nuxel-shell/nuxel-common"],
+        "protocols": {},
+        "sources_extra": [
+            "{root}/shell/nuxel-shell/nuxel-phone-data/nuxel-phone-data.c",
+            "{root}/shell/nuxel-shell/nuxel-phone-data/nuxel-radio-client.c",
+            "{root}/shell/nuxel-shell/nuxel-common/nuxel-topbar.c",
+        ],
+    },
     "tools/s10plus/a59/nuxel-foreign-toplevel.c": {
         "out": "nuxel-foreign-toplevel",
         "std": "-std=gnu11",
@@ -75,6 +117,36 @@ def run(args, command):
         raise SystemExit("remote rc=%s: %s\n%s\n%s" % (p.returncode, command,
                                                       p.stdout[-2000:], p.stderr[-2000:]))
     return p.stdout
+
+
+def _recipe_cmd(item, args, src, src_dir, build):
+    """One recipe -> shell command list.  {root} is the staged tree root, so a
+    recipe can link sibling trees (phone-data, radio-client, ...)."""
+    root = args.stage + "/files"
+    cmds = ["mkdir -p %s" % build]
+    for name, tmpl in item["protocols"].items():
+        cmds.append(tmpl.format(dir=src_dir, build=build))
+    flags = ["-O2", "-Wall", "-Wextra", "-Wno-unused-parameter", item["std"],
+             "-I" + build]
+    for inc in item.get("includes", []):
+        flags.append("-I" + inc.format(root=root, dir=src_dir))
+    if args.verbose:
+        flags += ["-Werror"]
+    pkg = item["pkgs"]
+    cflags = "$(pkg-config --cflags %s)" % pkg if pkg else ""
+    libs = "$(pkg-config --libs %s)" % pkg if pkg else ""
+    sources = " ".join([src] + [e.format(root=root, dir=src_dir)
+                                for e in item.get("sources_extra", [])])
+    link = item.get("extra_libs", "")
+    if item.get("link_flags_tmpl"):
+        link = item["link_flags_tmpl"].format(root=root)
+        libs = ""   # the template already expands the link packages
+        if item.get("cflags_tmpl"):
+            cflags = item["cflags_tmpl"].format(root=root)
+    cmds.append("gcc %s %s -o %s/%s %s %s %s" % (
+        " ".join(flags), cflags, build, item["out"], sources, libs, link))
+    cmds.append("file %s/%s; sha256sum %s/%s" % (build, item["out"], build, item["out"]))
+    return cmds
 
 
 def main(argv=None):
@@ -112,21 +184,7 @@ def main(argv=None):
         src = "%s/files/%s" % (args.stage, item["source"])
         src_dir = src.rsplit("/", 1)[0]
         build = "%s/build-%s" % (args.stage, item["out"])
-        cmds = ["mkdir -p %s" % build]
-        for name, tmpl in item["protocols"].items():
-            cmds.append(tmpl.format(dir=src_dir, build=build))
-        extra_cflags = " ".join("-I%s" % build for _ in [0])
-        flags = ["-O2", "-Wall", "-Wextra", "-Wno-unused-parameter", item["std"], "-I" + build]
-        if args.verbose:
-            flags += ["-Werror"]
-        pkg = item["pkgs"]
-        cflags = "$(pkg-config --cflags %s)" % pkg if pkg else ""
-        libs = "$(pkg-config --libs %s)" % pkg if pkg else ""
-        sources = " ".join([src] + ["%s/%s" % (build, e) for e in item["sources_extra"]])
-        cmds.append("gcc %s %s -o %s/%s %s %s %s" % (
-            " ".join(flags), cflags, build, item["out"], sources, libs, item["extra_libs"]))
-        cmds.append("file %s/%s; sha256sum %s/%s" % (build, item["out"], build, item["out"]))
-        out = run(args, " && ".join(cmds))
+        out = run(args, " && ".join(_recipe_cmd(item, args, src, src_dir, build)))
         results.append({"source": item["source"], "out": "%s/%s" % (build, item["out"]),
                         "log": out.strip().splitlines()[-3:]})
         print(out.strip()[-400:])

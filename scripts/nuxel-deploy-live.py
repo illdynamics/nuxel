@@ -173,6 +173,14 @@ def targets_for(source: str):
         # provenance instead of failing the deploy on "no install mapping".
         rel = source[len("services/nuxel-penguru/"):]
         return [("/usr/share/doc/nuxel/penguru-src/" + rel, 0o644)]
+    if source == "images/s10plus/build-phone-rootfs-inside-fedora.sh":
+        # Source-only provenance: the rootfs builder is not a live-deployed
+        # file, but it is shipped in the delta so the release documents exactly
+        # which builder produced the image.  Stage it read-only under
+        # /usr/share/doc/nuxel/ so every payload member has a real install
+        # target and the --source-only release gate stays truthful instead of
+        # failing on "no installation mapping".
+        return [("/usr/share/doc/nuxel/build-phone-rootfs-inside-fedora.sh", 0o644)]
     if source == "services/nuxel-s10/bin/nuxel-interface-state":
         return [("/usr/lib/nuxel/nuxel-interface-state", 0o755)]
     if source.startswith("services/nuxel-bridge/src/"):

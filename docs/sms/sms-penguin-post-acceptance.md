@@ -2,6 +2,13 @@
 
 Rev: v0.9.45-beta · branch `cs/sms-penguin-post-final` · PR #113.
 
+> **Update (v0.9.73-beta):** the owner reported a first inbound SMS that
+> only arrived after about ten minutes (Sync did not help) while the next
+> was instant. Five code paths that can produce that symptom were fixed;
+> see [`docs/release/0.9.73-sms-latency-and-payload.md`](../release/0.9.73-sms-latency-and-payload.md).
+> A live re-test with Messages closed, then locked, then off is still the
+> owner step that closes this scoreboard.
+
 Legend: PASS = performed and verified on the live Samsung;
 BLOCKED/PENDING_OWNER = requires the owner physically present or an explicit
 authorization and has not been falsely claimed.

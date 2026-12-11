@@ -456,11 +456,18 @@ static uint64_t wall_ms(void)
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000);
 }
 
-/* structured diagnostics: JSON line to stderr; never includes payload bytes */
+/* structured diagnostics: JSON line to stderr; never includes payload bytes.
+ *
+ * stderr is a PIPE under systemd, so it is fully buffered: an unflushed
+ * fprintf() keeps the line in libc's buffer and a SIGKILL/exec (Restart=on-
+ * failure) throws it away.  The owner's "SMS only arrived after ~10 minutes"
+ * report could not be diagnosed because the sms_*/iil_*/sip_* evidence for the
+ * first delivery window was never in the journal.  Flush every line. */
 static void diag(const char *event, const char *detail)
 {
     fprintf(stderr, "{\"ts\":%llu,\"svc\":\"nuxel-radiod\",\"event\":\"%s\"%s%s}\n",
             (unsigned long long)wall_ms(), event, detail ? "," : "", detail ? detail : "");
+    fflush(stderr);
 }
 static void diagf(const char *event, const char *fmt, ...)
 {
@@ -764,9 +771,13 @@ static void ims_state_diag(const char *state,const char *reason,void *user)
  *   - each logical message id is announced at most once per daemon lifetime
  *     and at most once across a 24 h window persisted in
  *     /var/lib/nuxel/sms-notified-ids (survives restart/reboot);
- *   - a bounded burst budget (default 10 per 60 s) stops a wild producer
- *     from sustaining an indefinite sound storm without silencing the
- *     first legitimate alerts.
+ *   - a bounded burst budget (default 10 per 60 s) only selects whether a
+ *     legitimate new SMS also plays the sound cue.  It NEVER suppresses the
+ *     notification itself: the previous code dropped the alert (and recorded
+ *     the id as "already notified") once the budget was hot, so the second
+ *     real SMS after a sync storm produced no notification at all - the
+ *     owner's "first SMS takes 10 minutes / never arrives, second is instant"
+ *     report.
  * ---------------------------------------------------------------------- */
 #define SMS_NOTIFIED_FILE "/var/lib/nuxel/sms-notified-ids"
 #define SMS_NOTIFIED_MAX  2048
@@ -846,8 +857,9 @@ static int sms_desktop_done(sd_bus_message *m,void *user,sd_bus_error *error)
 }
 
 /* Message id is the freedesktop replaces_id: re-announcing the same logical
- * message can never create a second stack entry. */
-static void sms_desktop_notify(uint32_t id)
+ * message can never create a second stack entry.  `audible` only controls the
+ * sound hint: a suppressed burst must still surface the unread SMS. */
+static void sms_desktop_notify(uint32_t id,bool audible)
 {
     sd_bus_message *m=NULL;
     int r=sd_bus_message_new_method_call(g.bus,&m,"org.freedesktop.Notifications",
@@ -857,6 +869,8 @@ static void sms_desktop_notify(uint32_t id)
     if(r>=0)r=sd_bus_message_open_container(m,'a',"s");
     if(r>=0)r=sd_bus_message_close_container(m);
     if(r>=0)r=sd_bus_message_open_container(m,'a',"{sv}");
+    if(r>=0)r=sd_bus_message_open_dict_entry(m,"suppress-sound");
+    if(r>=0)r=sd_bus_message_append(m,"v","b",audible ? 0 : 1);
     if(r>=0)r=sd_bus_message_close_container(m);
     if(r>=0)r=sd_bus_message_append(m,"i",-1);
     if(r>=0)r=sd_bus_call_async(g.bus,NULL,m,sms_desktop_done,NULL,3000000);
@@ -879,14 +893,16 @@ static void sms_notify(uint32_t id,bool incoming,void *user)
                                !strcmp(record.state,"received") &&
                                !sms_notified_seen(id);
             uint64_t now=wall_ms();
-            if (new_deliver && sms_notify_budget(now)) {
-                sms_desktop_notify(id);
+            if (new_deliver) {
+                /* Every genuinely new SMS-DELIVER is announced.  The burst
+                 * budget only decides whether it also plays a sound; dropping
+                 * the notification here is what made a late/second SMS look
+                 * like it never arrived. */
+                bool audible = sms_notify_budget(now);
+                sms_desktop_notify(id, audible);
                 sms_notified_add(id,now);
-                diagf("sms_notification","\"id\":%u,\"dedup\":\"new\"",id);
-            } else if (new_deliver) {
-                /* Budget exhausted: record it so it is never replayed later. */
-                sms_notified_add(id,now);
-                diagf("sms_notification","\"id\":%u,\"dedup\":\"burst-suppressed\"",id);
+                diagf("sms_notification","\"id\":%u,\"dedup\":\"new\",\"sound\":%s",
+                      id, audible ? "true" : "false");
             } else {
                 diagf("sms_notification","\"id\":%u,\"dedup\":\"seen-or-state\"",id);
             }

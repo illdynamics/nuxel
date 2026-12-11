@@ -543,6 +543,33 @@ install -m 0755 "$B/nuxel-wl-snapshot"         "$STAGE/usr/local/bin/nuxel-wl-sn
 install -m 0755 "$B/nuxel-screenshot"          "$STAGE/usr/lib/nuxel/nuxel-screenshot"
 # console control for the same configuration the Settings app uses
 install -m 0755 /nuxel/tools/s10plus/a32/nuxelctl                     "$STAGE/usr/bin/nuxelctl"
+# --- v0.9.73-beta: SMS userspace tools rebuilt from this checkout -----------
+# The Fedora rootfs installs nuxel-radiod / nuxel-radio-bridge / nuxel-messages
+# from files rather than compiling them, so a source change only reaches the
+# image if fresh binaries are staged.  When the release pipeline has built them
+# (tools/s10plus/a43/build-sms-userspace.sh -> build/out) install those exact
+# bytes over the shipped tree; otherwise fall back to the repository files.
+for _sms_bin in nuxel-radiod nuxel-radio-bridge nuxel-messages; do
+  if [ -x "/nuxel/build/out/$_sms_bin" ]; then
+    _src="/nuxel/build/out/$_sms_bin"
+  else
+    case "$_sms_bin" in
+      nuxel-radiod) _src="/nuxel/tools/s10plus/s5000ap-05/nuxel-radiod" ;;
+      nuxel-radio-bridge) _src="/nuxel/services/nuxel-radio-bridge/nuxel-radio-bridge" ;;
+      *) _src="/nuxel/shell/nuxel-shell/nuxel-messages/nuxel-messages" ;;
+    esac
+  fi
+  [ -f "$_src" ] || { echo "ERROR: $(_sms_bin) missing from rootfs inputs" >&2; exit 1; }
+  install -Dm0755 "$_src" "$STAGE/usr/libexec/nuxel/$_sms_bin"
+  ln -sfn "/usr/libexec/nuxel/$_sms_bin" "$STAGE/usr/bin/$_sms_bin"
+done
+test -x "$STAGE/usr/libexec/nuxel/nuxel-radiod" || {
+  echo "ERROR: SMS engine missing from rootfs" >&2; exit 1; }
+test -x "$STAGE/usr/libexec/nuxel/nuxel-messages" || {
+  echo "ERROR: Messages app missing from rootfs" >&2; exit 1; }
+test -x "$STAGE/usr/libexec/nuxel/nuxel-radio-bridge" || {
+  echo "ERROR: radio bridge missing from rootfs" >&2; exit 1; }
+
 # --- PWNAGE-46000: one orientation owner + policy + presenter contract ------
 # Bridge, Settings and Quick Settings all exec /usr/libexec/nuxel/nuxel-orientationd.
 # Install the daemon and its importable package together, at the exact path the
