@@ -60,7 +60,7 @@ def main():
         if not unlocked() or not offered(call_id):
             return 2
         result = post("/apps/exec",
-                      {"app_id": "org.nuxel.Home", "target": "org.nuxel.Dialer"},
+                      {"app_id": "org.nuxel.Home", "target": "nuxel-dialer"},
                       {"Authorization": "Bearer " + token}, 12)
         if result.get("success") is True:
             print("incoming Phone presentation requested", flush=True)
