@@ -254,6 +254,29 @@ caller_privileged(GDBusConnection *system_bus, const char *sender,
     return FALSE;
 }
 
+/* One invocation owns one async upstream request. Never retry a submission
+ * after a timeout; the peer may already have executed it. */
+static void
+forward_done(GObject *source, GAsyncResult *result, gpointer user)
+{
+    GDBusMethodInvocation *invocation = user;
+    GError *error = NULL;
+    GVariant *reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
+    if (reply) {
+        g_dbus_method_invocation_return_value(invocation, reply);
+        g_variant_unref(reply);
+    } else {
+        g_warning("forward %s failed: %s",
+                  g_dbus_method_invocation_get_method_name(invocation),
+                  error ? error->message : "unknown");
+        if (error) g_dbus_method_invocation_return_gerror(invocation, error);
+        else g_dbus_method_invocation_return_dbus_error(invocation,
+            "nl.nuxel.Radio1.Error.UpstreamDown", "No upstream reply");
+        g_clear_error(&error);
+    }
+    g_object_unref(invocation);
+}
+
 static void
 handle_method_call(GDBusConnection *connection, const char *sender,
                    const char *object_path, const char *interface_name,
@@ -298,23 +321,12 @@ handle_method_call(GDBusConnection *connection, const char *sender,
     if (method_is_sensitive(method_name) &&
         !caller_privileged(connection, sender, invocation))
         return;
-    /* Forward SYNCHRONOUSLY on the main loop: radiod's a{ss}/call replies are
-     * small, and this keeps the method's life linked to this process's
-     * lifetime (the previous async form could answer "connection closed"
-     * after a session-bus replacement). */
-    GError *error = NULL;
-    GVariant *reply = g_dbus_connection_call_sync(forward_bus, UPSTREAM_BUS, OBJ_PATH,
+    /* A slow radio method must not hold incoming signal broadcasts or
+     * unrelated GetCalls replies behind it. GDBus owns the connection for
+     * this request; the callback only owns the invocation, not Bridge. */
+    g_dbus_connection_call(forward_bus, UPSTREAM_BUS, OBJ_PATH,
         IFACE, method_name, parameters, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START,
-        15000, NULL, &error);
-    if (reply) {
-        g_dbus_method_invocation_return_value(invocation, reply);
-        g_variant_unref(reply);
-    } else {
-        g_warning("forward %s on %s failed: %s", method_name, b->root_addr,
-                  error ? error->message : "unknown");
-        g_dbus_method_invocation_return_gerror(invocation, error);
-        g_clear_error(&error);
-    }
+        15000, NULL, forward_done, g_object_ref(invocation));
 }
 
 static GVariant *
