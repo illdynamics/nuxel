@@ -53,7 +53,7 @@ static inline int pm_runtime_resume_and_get(struct device *dev)
 
 /* ---- media_pad_remote_pad_first ------------------------------------------
  * 4.14 has no per-pad remote lookup helper; reconstruct it by walking
- * entity->links. Returns the first enabled (non-backlink) remote pad or
+ * entity->links. Returns the first enabled remote pad (including backlinks) or
  * ERR_PTR(-ENOLINK).
  */
 static inline struct media_pad *media_pad_remote_pad_first(struct media_pad *pad)
@@ -61,8 +61,6 @@ static inline struct media_pad *media_pad_remote_pad_first(struct media_pad *pad
 	struct media_link *link;
 
 	list_for_each_entry(link, &pad->entity->links, list) {
-		if (link->is_backlink)
-			continue;
 		if (!(link->flags & MEDIA_LNK_FL_ENABLED))
 			continue;
 		if (link->source == pad)
@@ -193,8 +191,6 @@ static inline int v4l2_ctrl_new_fwnode_properties(struct v4l2_ctrl_handler *hdl,
  * guards against accidental use (it must never be referenced in 4.14 builds).
  */
 
-#endif /* S10_COMPAT_H */
-
 /* ---- devm_platform_ioremap_resource_byname -------------------------------
  * v5.x ioport.h/platform_device.h helper. 4.14 needs the explicit
  * platform_get_resource_byname + devm_ioremap_resource pair.
@@ -240,3 +236,5 @@ static inline int devm_pm_runtime_enable(struct device *dev)
 	pm_runtime_enable(dev);
 	return 0;
 }
+
+#endif /* S10_COMPAT_H */

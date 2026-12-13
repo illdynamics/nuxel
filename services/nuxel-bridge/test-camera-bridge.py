@@ -166,6 +166,29 @@ def main() -> int:
             bridge.resolve_capability("camera:capture"): "always",
             bridge.resolve_capability("camera:preview"): "always"}
         jpeg = b"\xff\xd8\xff\xe0" + b"REALJPEGBYTES" * 64
+        # A missing privacy provider must deny even an explicitly granted app.
+        saved_provider = bridge.privacy_provider
+        try:
+            bridge.privacy_provider = None
+            unavailable = bridge.json.loads(svc.CameraCapture(
+                "org.nuxel.Camera", "photo", "image/jpeg", ""))
+            check(unavailable.get("error_code") == "CAMERA_PRIVACY_BLOCKED",
+                  "missing privacy provider fails closed")
+            check(bridge.json.loads(svc.CameraStatus("org.nuxel.Camera")).get("privacy_blocked") is True,
+                  "missing privacy provider reports blocked status")
+            check(len(svc.media.list()) == 0, "missing privacy provider writes no capture")
+            class BrokenPrivacy:
+                @staticmethod
+                def camera_capture_blocked():
+                    raise RuntimeError("privacy policy unavailable")
+            bridge.privacy_provider = BrokenPrivacy()
+            unavailable = bridge.json.loads(svc.CameraCapture(
+                "org.nuxel.Camera", "photo", "image/jpeg", ""))
+            check(unavailable.get("error_code") == "CAMERA_PRIVACY_BLOCKED",
+                  "privacy provider exception fails closed")
+        finally:
+            bridge.privacy_provider = saved_provider
+
         cap = bridge.json.loads(svc.CameraCapture("org.nuxel.Camera", "photo", "image/jpeg",
                                                    base64.b64encode(jpeg).decode()))
         check(cap.get("success") is True, "granted capture succeeds")
