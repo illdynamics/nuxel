@@ -219,10 +219,7 @@ static gboolean
 method_is_sensitive(const char *method)
 {
     return !strcmp(method, "SendSms") || !strcmp(method, "ResolveSms") ||
-           !strcmp(method, "Dial") || !strcmp(method, "DialWithId") ||
-           !strcmp(method, "HangupCall") || !strcmp(method, "HangupCallById") ||
-           !strcmp(method, "AnswerCall") || !strcmp(method, "AnswerCallById") ||
-           !strcmp(method, "AcceptanceBegin") || !strcmp(method, "AcceptanceEnd");
+           control_method_allowed(method);
 }
 
 /* Allowed caller identities (EUID).  This is the real kernel-verified bus
