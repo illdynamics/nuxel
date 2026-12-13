@@ -19,13 +19,17 @@
     try {
       const s = await rpc('status');
       if (!s || !s.success) { root.hidden = true; return; }
-      const calls = s.calls || [], call = calls[0];
+      const calls = s.calls || [];
+      const offered = c => c.incoming === true &&
+        ['incoming', 'ringing', 'waiting'].includes(c.state);
+      // The exact inbound leg wins, not an arbitrary active/outbound row.
+      const call = calls.find(offered) || calls[0];
       callId = call ? call.id : null;
       el('amp').hidden = !['Playing', 'Paused'].includes(s.playback);
       el('play').disabled = !!call || s.playback === 'Playing';
       el('pause').disabled = s.playback !== 'Playing';
       el('call').hidden = !call;
-      el('answer').hidden = !call || !['incoming', 'ringing'].includes(call.state);
+      el('answer').hidden = !call || !offered(call);
       el('call-state').textContent = call ? 'Call · ' + call.state : '';
       root.hidden = el('amp').hidden && el('call').hidden;
     } catch (_) { root.hidden = true; }
