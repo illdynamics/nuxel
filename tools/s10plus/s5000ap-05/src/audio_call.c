@@ -98,6 +98,8 @@ struct audio_call {
     bool mute;
     enum rtp_audio_route route;
     enum rtp_audio_route desired_route;
+    atomic_bool route_verified; /* call playback is silent until route readback succeeds */
+    pthread_mutex_t route_lock; /* serializes async open and explicit route requests */
     bool ring;
     /* Uplink staging mutex/condvar + streaming-resampler history are shared by
      * both the Pulse backend (capture thread / pull_mic) and the shared open/
@@ -528,7 +530,8 @@ static void *playback_thread(void *arg)
                  * speech is ever dropped. */
                 if (got == IO_CHUNK) {
                     for (size_t i = 0; i < IO_CHUNK; ++i)
-                        stereo[2 * i] = stereo[2 * i + 1] = chunk[i];
+                        stereo[2 * i] = stereo[2 * i + 1] =
+                            atomic_load(&a->route_verified) ? chunk[i] : 0;
                     if (pa_stream_write(a->pplay, stereo, frame_bytes, NULL, 0,
                                         PA_SEEK_RELATIVE) >= 0)
                         wrote = true;
@@ -705,8 +708,13 @@ static int audio_call_media_open(struct audio_call *a)
             a->play_thread_started ? "true" : "false");
     a->available = true;
     a->cap_rate = a->play_rate = 48000u;
-    if (route_apply("hw:0", a->desired_route)) a->route = a->desired_route;
-    else a->desired_route = a->route;
+    pthread_mutex_lock(&a->route_lock);
+    atomic_store(&a->route_verified, false);
+    if (route_apply("hw:0", a->desired_route)) {
+        a->route = a->desired_route;
+        atomic_store(&a->route_verified, true);
+    }
+    pthread_mutex_unlock(&a->route_lock);
     fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_media_open_ok\",\"rate\":48000,\"capture\":\"alsa\",\"playback\":\"pulse\",\"route\":\"%s\"}\n",
             a->route == RTP_ROUTE_SPEAKER ? "speaker" : "earpiece");
     return 0;
@@ -773,6 +781,8 @@ struct audio_call *audio_call_open(const struct audio_call_cfg *cfg)
     a->rtcp_fd = -1;
     pthread_mutex_init(&a->rec_lock, NULL);
     pthread_mutex_init(&a->open_lock, NULL);
+    pthread_mutex_init(&a->route_lock, NULL);
+    atomic_init(&a->route_verified, false);
     pthread_mutex_init(&a->ul_lock, NULL);
     /* The capture->pull wake-up condvar MUST use the monotonic clock so any
      * absolute timeout is interpreted against CLOCK_MONOTONIC (mono_ms()).
@@ -1061,6 +1071,7 @@ void audio_call_close(struct audio_call *a)
     pthread_mutex_unlock(&a->open_lock);
     pthread_mutex_destroy(&a->rec_lock);
     pthread_mutex_destroy(&a->open_lock);
+    pthread_mutex_destroy(&a->route_lock);
     pthread_mutex_destroy(&a->ul_lock);
     pthread_cond_destroy(&a->ul_cond);
     memset(a, 0, sizeof *a);
@@ -1260,7 +1271,7 @@ __attribute__((used)) static bool route_apply(const char *card, enum rtp_audio_r
 
     /* RDMA1 (hw:0,1) is the ONLY playback PCM that advances on this unit.  Its
      * gate is an ENUM (Off/On) at numid 1031 and must stay On. */
-    (void)enum_set_verify_numid(NUXEL_NUMID_RDMA1_EN, "1");  /* On */
+    bool rdma = enum_set_verify_numid(NUXEL_NUMID_RDMA1_EN, "1");  /* On */
     /* ABOX Audio Mode intentionally left at NORMAL (automatic).  The
      * owner-confirmed audible receiver test tone did NOT set IN_CALL; setting
      * MODE_IN_CALL sends an IPC to the Calliope core that can re-route call
@@ -1274,6 +1285,15 @@ __attribute__((used)) static bool route_apply(const char *card, enum rtp_audio_r
     /* SPKDAT1 (codec -> CS35L41 I2S, carries the amp feed on BOTH slots). */
     bool spkdat = ctl_set_verify(NUXEL_NUMID_SPKDAT1_DIGITAL, true);
 
+    /* Mute the non-selected transducer before configuring/unmuting the
+     * selected one. An unverified isolation step cannot qualify the route. */
+    bool isolated;
+    if (route == RTP_ROUTE_EARPIECE)
+        isolated = enum_set_verify_numid(NUXEL_NUMID_RIGHT_AMP_MUTE, "0")
+                && ctl_set_verify(NUXEL_NUMID_RIGHT_AMP_ENABLE, false);
+    else
+        isolated = enum_set_verify_numid(NUXEL_NUMID_LEFT_AMP_MUTE, "0")
+                && ctl_set_verify(NUXEL_NUMID_LEFT_AMP_ENABLE, false);
     bool ok = false;
     if (route == RTP_ROUTE_EARPIECE) {
         /* EARPIECE = LEFT CS35L41 amp (receiver).  DECISIVE root cause of
@@ -1296,7 +1316,7 @@ __attribute__((used)) static bool route_apply(const char *card, enum rtp_audio_r
          * (silent) instead of engaging it (0x4, the state present during the
          * owner-confirmed audible tone).  The general multimedia route drives
          * the receiver without any power-cycle; the call route must match. */
-        ok = hout && spkdat
+        ok = rdma && isolated && hout && spkdat
           /* ABOX NSRC0 = UAIF1: owner-confirmed successful test tone routed the
            * sample-rate converter from UAIF1 (the SPKDAT1 I2S bus feeding the
            * amps).  This is part of the receiver class-D feedback loop; without
@@ -1332,7 +1352,7 @@ __attribute__((used)) static bool route_apply(const char *card, enum rtp_audio_r
         /* LOUDSPEAKER = RIGHT CS35L41 amp.  Stock dev-speaker feed:
          *   Right PCM Source=DSP, Right Boost=Enabled, Right ASP TX1=DSPTX1,
          *   Right ASP TX2=ASPRX1, TX3/TX4=Zero, speaker gains. */
-        ok = hout && spkdat
+        ok = rdma && isolated && hout && spkdat
           /* Right loudspeaker amp: power + unmute. */
           && ctl_set_verify(NUXEL_NUMID_RIGHT_AMP_ENABLE, true)
           && enum_set_verify_numid(NUXEL_NUMID_RIGHT_AMP_MUTE, "1")   /* Unmuted */
@@ -1363,21 +1383,23 @@ __attribute__((used)) static bool route_apply(const char *card, enum rtp_audio_r
     /* The two CS35L41 amps share one SPUS output crossbar.  Re-establish the
      * RDMA1 -> SPUS IN1 -> SPUS OUT1 shared feed so the enabled amp actually
      * receives the call stream regardless of prior state. */
-    (void)enum_set_verify("ABOX SPUS IN1", "0");     /* RDMA */
-    (void)enum_set_verify("ABOX SPUS OUT1", "0");    /* SIFS1 (shared feed) */
-    (void)enum_set_verify("ABOX SIFS1", "1");        /* SPUS OUT1 */
-    (void)enum_set_verify("ABOX UAIF1 SPK", "2");    /* SIFS1 -> SPKDAT1 */
-    (void)bool_set_verify("ABOX SIFS1 OUT Switch", true);
-    (void)int_set_verify("ABOX UAIF1 Rate", "48000");
-    (void)int_set_verify("ABOX UAIF1 Width", "16");
-    (void)int_set_verify("ABOX UAIF1 Channel", "2");
-    (void)bool_set_verify("ABOX UAIF1 Switch", true);
-    (void)enum_set_verify("ABOX SPKAMP_EN", "1");    /* On (feeds both amps) */
+    ok = enum_set_verify("ABOX SPUS IN1", "0") && ok;     /* RDMA */
+    ok = enum_set_verify("ABOX SPUS OUT1", "0") && ok;    /* SIFS1 (shared feed) */
+    ok = enum_set_verify("ABOX SIFS1", "1") && ok;        /* SPUS OUT1 */
+    ok = enum_set_verify("ABOX UAIF1 SPK", "2") && ok;    /* SIFS1 -> SPKDAT1 */
+    ok = bool_set_verify("ABOX SIFS1 OUT Switch", true) && ok;
+    ok = int_set_verify("ABOX UAIF1 Rate", "48000") && ok;
+    ok = int_set_verify("ABOX UAIF1 Width", "16") && ok;
+    ok = int_set_verify("ABOX UAIF1 Channel", "2") && ok;
+    ok = bool_set_verify("ABOX UAIF1 Switch", true) && ok;
+    ok = enum_set_verify("ABOX SPKAMP_EN", "1") && ok;    /* On (feeds both amps) */
 
     /* Force both amps' digital volume registers to a sane baseline so a stale
      * attenuated value cannot silence the selected transducer at the I2C level
      * even when the mixer volume looks correct. */
-    amp_digvol_force_0db();
+    /* Do not override the handset's lower mixer-selected gain with raw
+     * I2C 0 dB. Keep legacy loudspeaker behavior pending hardware comparison. */
+    if (route == RTP_ROUTE_SPEAKER && ok) amp_digvol_force_0db();
 
     if (!ok) {
         call_audio_state_clear();
@@ -1404,6 +1426,8 @@ bool audio_call_cm_set_route(void *user, enum rtp_audio_route route)
      * unavailable the open path re-applies it, and the call still starts so the
      * owner at least hears carrier audio once the stream is up. */
     if (!loopback_mode) {
+        pthread_mutex_lock(&a->route_lock);
+        atomic_store(&a->route_verified, false);
         bool applied = false;
 #ifdef NUXEL_HAVE_ALSA
         applied = route_apply("hw:0", route);
@@ -1415,8 +1439,11 @@ bool audio_call_cm_set_route(void *user, enum rtp_audio_route route)
             a->desired_route = route;
             a->stats.route_applies++;
             a->route = route;
+            atomic_store(&a->route_verified, true);
+            pthread_mutex_unlock(&a->route_lock);
             return true;
         }
+        pthread_mutex_unlock(&a->route_lock);
         a->stats.route_failures++;
         /* Keep the CONFIRMED route (never silently claim the new one). */
         return false;
@@ -1425,6 +1452,11 @@ bool audio_call_cm_set_route(void *user, enum rtp_audio_route route)
     a->stats.route_applies++;
     a->route = route;
     return true;
+}
+
+bool audio_call_route_verified(const struct audio_call *a)
+{
+    return a && !loopback_mode && atomic_load(&a->route_verified);
 }
 
 enum rtp_audio_route audio_call_current_route(const struct audio_call *a)
@@ -1818,6 +1850,8 @@ struct audio_call *audio_call_test_resampler_new(void)
     a->rtcp_fd = -1;
     pthread_mutex_init(&a->rec_lock, NULL);
     pthread_mutex_init(&a->open_lock, NULL);
+    pthread_mutex_init(&a->route_lock, NULL);
+    atomic_init(&a->route_verified, false);
     pthread_mutex_init(&a->ul_lock, NULL);
     pthread_cond_init(&a->ul_cond, NULL);
     return a;
@@ -2323,6 +2357,7 @@ void audio_call_cm_close(void *user)
     a->rtcp_fd = -1;
     call_audio_state_clear();
     route_restore_multimedia();
+    atomic_store(&a->route_verified, false);
     a->route = default_route();
     a->desired_route = a->route;
     a->pq_head = a->pq_tail = a->pq_count = 0;
