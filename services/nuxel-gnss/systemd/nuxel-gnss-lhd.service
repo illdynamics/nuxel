@@ -7,6 +7,9 @@ Wants=systemd-udevd.service
 # Never block boot: this is a Type=simple optional service.
 ConditionPathExists=/dev/ttyBCM
 ConditionPathExists=/dev/bbd_patch
+# Stage 06_01: explicit, ephemeral owner authorization; absent at boot.
+# Retain the native protocol refusal as an independent safety barrier.
+ConditionPathExists=/run/nuxel/ssp-06_01/gnss-owner-authorized
 
 [Service]
 Type=simple
@@ -22,8 +25,7 @@ Group=root
 # this image), and Restart=on-failure then re-ran the hardware power cycle
 # every ~30 s forever (measured: restart counter 16).  Exit 0 is reported
 # honestly as "boundary reached" in the journal; only a real crash restarts.
-Restart=on-failure
-RestartSec=5
+Restart=no
 SuccessExitStatus=2
 # Bounded: the daemon self-limits handshake/observe windows and restores power.
 TimeoutStartSec=40
