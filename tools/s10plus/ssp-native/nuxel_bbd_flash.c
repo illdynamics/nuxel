@@ -32,6 +32,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -75,11 +76,32 @@
 /* Private protocol sentinel (not an errno). */
 #define SSI_ENOTACK (-1001)
 
-/* RPC ids recovered from the matched lhd. */
-#define RPC_GET_VERSION    0
-#define RPC_MEM_WRITE      5
-#define RPC_START_SCRATCH  46
-#define RPC_SERVICE_START  55
+/* RPC ids recovered from the matched stock lhd (G975FXXS9DTK9,
+ * SHA-256 6362e80d1f2ae37c76dd5f468bf08abacb89e1c2d2b80976d5b1c3abbf761dfe,
+ * hash-bound static analysis in tools/s10plus/ssp-runtime/inspect_lhd_init.py).
+ *
+ * The lhd decoder (VA 0x3d1a8..0x3d364) treats these as DISTINCT directions:
+ *   - RPC id 0, EMPTY body  = GetVersion REQUEST  (host -> firmware).  This is
+ *     what lhd serialises in the initializer state 7/14 -> 8/15 transition and
+ *     what we send below.
+ *   - RPC id 3, LE32 x3    = GetVersion RESPONSE (firmware -> host).  The three
+ *     LE32 words are the firmware/ASIC version fields; lhd stores w1 at the
+ *     version/ASIC comparison slot (metadata 2320) and latches w2 as the
+ *     "original version" when it is not 0xffffffff.
+ *     (See test_lhd_response.py: "test_unknown_ids_and_nonversion_response"
+ *      puts id 0 in the NON-version list and invokes the version callback only
+ *      for id 3.)
+ *
+ * The kernel GPL enum bbd_rpc_lh.c names these opaque IRpcA.A(=0)/IRpcB.A(=3);
+ * the semantic "GetVersion request/response" split is defined by the matched
+ * lhd, above.  RPC_MEM_WRITE=5 (F1 patch record), START_SCRATCH=46 (entry, 4
+ * LE32), SERVICE_START=55 (entry + 4 zero LE32) come from the same lhd encoders.
+ */
+#define RPC_GET_VERSION          0   /* request: empty body                           */
+#define RPC_GET_VERSION_RESPONSE 3   /* response: 3 x LE32 (version/ASIC words)       */
+#define RPC_MEM_WRITE            5
+#define RPC_START_SCRATCH        46
+#define RPC_SERVICE_START        55
 
 /* Expected patch identity. */
 #define EXPECT_ASIC     0x004775B0u
@@ -92,6 +114,7 @@ enum exit_code {
     EXIT_IDENTITY_INVALID   = 1,
     EXIT_TRANSPORT_UNAVAIL  = 2,
     EXIT_ROM_HANDSHAKE_TMO  = 3,
+    EXIT_ROM_IDENTIFIED    = 10, /* dedicated ROM-identity-only success */
     EXIT_INVALID_RESPONSE   = 4,
     EXIT_TRANSFER_REJECTED  = 5,
     EXIT_TRANSFER_INCOMPLETE= 6,
@@ -105,6 +128,17 @@ enum exit_code {
 static volatile sig_atomic_t g_cancelled;
 
 static int g_verbose;
+
+/*
+ * Offline-test instrumentation: when compiled with NUXEL_BBD_TEST_INSTRUMENT,
+ * record every RPC id actually submitted to the transport, so a regression
+ * test can prove that a given mode never emits a firmware-write or
+ * application-start RPC.  Zero cost in the production build.
+ */
+#ifdef NUXEL_BBD_TEST_INSTRUMENT
+uint16_t nuxel_test_rpc_ids_seen[16];
+size_t   nuxel_test_rpc_ids_seen_n;
+#endif
 
 static void logx(const char *fmt, ...)
 {
@@ -458,6 +492,7 @@ static int patch_parse_records(struct patch *pt)
     size_t off = 0, cap = 0;
     pt->recs = NULL; pt->nrecs = 0;
     while (off < pt->blob_len) {
+        if (pt->blob_len - off < 3) { logx("truncated patch record header"); return -1; }
         uint8_t tag = pt->blob[off];
         uint16_t len;
         struct patch_rec *nr;
@@ -488,11 +523,9 @@ static int patch_parse_records(struct patch *pt)
         }
         pt->nrecs++;
         off += 3 + len;
-        if (pt->nrecs > 2000) { logx("patch record runaway loop"); break; }
+        if (pt->nrecs > 2000) { logx("patch record runaway loop"); return -1; }
     }
-    if (off != pt->blob_len)
-        logx("patch records: parsed %zu records, off=%zu != blob_len=%zu",
-             pt->nrecs, off, pt->blob_len);
+    if (off != pt->blob_len) return -1;
     return 0;
 }
 
@@ -548,13 +581,17 @@ static void on_pkt(const struct rx_pkt *pkt, void *ctx)
             if (!used) break;
             s->last_rpc_id = v.id;
             s->rpc_count++;
-            if (v.id == RPC_GET_VERSION) {
+            /* GetVersion RESPONSE is RPC id 3 (3 x LE32), NOT id 0.  id 0
+             * is the host->firmware REQUEST.  Only id 3 with exactly 12 payload bytes
+             * marks a valid version reply; w0 (first LE32) is the version/ASIC
+             * word compared against ASIC 0x4775b0 by the matched lhd.
+             */
+            if (v.id == RPC_GET_VERSION_RESPONSE && v.len == 12) {
                 s->got_version = true;
-                if (v.len >= 4)
-                    s->version_w0 = (uint32_t)v.payload[0] | ((uint32_t)v.payload[1] << 8) |
+                s->version_w0 = (uint32_t)v.payload[0] | ((uint32_t)v.payload[1] << 8) |
                                     ((uint32_t)v.payload[2] << 16) | ((uint32_t)v.payload[3] << 24);
                 if (g_verbose)
-                    logx("GetVersion reply: w0=0x%08x (payload %u bytes)", s->version_w0, v.len);
+                    logx("GetVersion RESPONSE (id=3): w0=0x%08x (payload %u bytes)", s->version_w0, v.len);
             }
             if (g_verbose)
                 logx("  RPC id=%u len=%u", v.id, v.len);
@@ -568,7 +605,7 @@ static int write_all(int fd, const uint8_t *p, size_t n)
     size_t done = 0;
     uint64_t end = now_ms() + 3000;
     while (done < n) {
-        if (g_cancelled) return -1;
+        if (g_cancelled) { errno = ECANCELED; return -1; }
         if (now_ms() >= end) { errno = ETIMEDOUT; return -1; }
         ssize_t w = write(fd, p + done, n - done);
         if (w < 0) {
@@ -582,14 +619,16 @@ static int write_all(int fd, const uint8_t *p, size_t n)
     return 0;
 }
 
-static void write_control(const char *s)
+static int write_control(const char *s)
 {
-    int fd = open(BBD_CONTROL, O_WRONLY);
-    if (fd < 0) { logx("open %s: %s", BBD_CONTROL, strerror(errno)); return; }
+    int fd = open(BBD_CONTROL, O_WRONLY | O_CLOEXEC);
+    if (fd < 0) { logx("open %s: %s", BBD_CONTROL, strerror(errno)); return -1; }
     size_t n = strlen(s) + 1;
-    if (write(fd, s, n) != (ssize_t)n) logx("write control %s: %s", s, strerror(errno));
+    ssize_t written = write(fd, s, n);
+    if (written != (ssize_t)n) logx("write control %s failed: %zd/%zu", s, written, n);
     else logx("control: %s", s);
     close(fd);
+    return written == (ssize_t)n ? 0 : -1;
 }
 
 /*
@@ -602,10 +641,10 @@ static int pump(struct session *s, int ms)
     int before = s->rx.packets;
     uint8_t buf[8192];
     while (now_ms() < end && !g_cancelled) {
-        struct pollfd p = { .fd = s->fd_sensor, .events = POLLIN };
+        struct pollfd p = { .fd = s->fd_tty, .events = POLLIN };
         int pr = poll(&p, 1, 50);
         if (pr <= 0) continue;
-        ssize_t r = read(s->fd_sensor, buf, sizeof buf);
+        ssize_t r = read(s->fd_tty, buf, sizeof buf);
         if (r < 0) {
             if (errno == EINTR || errno == EAGAIN) continue;
             break;
@@ -632,6 +671,15 @@ static void op_reset(struct session *s)
  * Send one reliable RPC and wait for a reliable ACK for that sequence.
  * Returns 0 on reliable-ACK received, -ETIMEDOUT, or -ENOTACK (NACK/reject).
  */
+#ifdef NUXEL_BBD_TEST_INSTRUMENT
+static void nuxel_test_record_rpc(uint16_t id)
+{
+    if (nuxel_test_rpc_ids_seen_n <
+        (sizeof nuxel_test_rpc_ids_seen / sizeof nuxel_test_rpc_ids_seen[0]))
+        nuxel_test_rpc_ids_seen[nuxel_test_rpc_ids_seen_n++] = id;
+}
+#endif
+
 static int reliable_rpc(struct session *s, uint16_t rpc_id,
                         const uint8_t *payload, size_t plen, int wait_ms)
 {
@@ -641,6 +689,9 @@ static int reliable_rpc(struct session *s, uint16_t rpc_id,
     uint64_t deadline = now_ms() + (uint64_t)wait_ms;
     int retries = 0;
 
+#ifdef NUXEL_BBD_TEST_INSTRUMENT
+    nuxel_test_record_rpc(rpc_id);
+#endif
     rn = rpc_record(rpc, rpc_id, payload, plen);
     op_reset(s);
     s->rel_seq++;
@@ -652,7 +703,8 @@ static int reliable_rpc(struct session *s, uint16_t rpc_id,
         pump(s, 100);
         if (s->got_rel_nack && s->rel_nack_seq == s->rel_seq)
             return SSI_ENOTACK;
-        if (s->got_rel_ack && s->rel_ack_seq == s->rel_seq)
+        if (s->got_rel_ack && s->rel_ack_seq == s->rel_seq &&
+            (rpc_id != RPC_GET_VERSION || s->got_version))
             return 0;
         /* sparse retransmit of the reliable packet on timeout */
         if (now_ms() >= deadline - (uint64_t)(retries * 5)) {
@@ -677,6 +729,9 @@ static int fire_rpc(struct session *s, uint16_t rpc_id,
     uint8_t wire[MAX_TL_WIRE];
     size_t rn, wn;
     rn = rpc_record(rpc, rpc_id, payload, plen);
+#ifdef NUXEL_BBD_TEST_INSTRUMENT
+    nuxel_test_record_rpc(rpc_id);
+#endif
     wn = tl_build(wire, s->seq, 0, rpc, rn, 0);
     if (!wn) { logx("fire_rpc: build failed"); return -E2BIG; }
     s->seq++;
@@ -745,6 +800,7 @@ static const char *exit_name(int c)
     case EXIT_IDENTITY_INVALID:    return "IDENTITY_INVALID";
     case EXIT_TRANSPORT_UNAVAIL:   return "TRANSPORT_UNAVAILABLE";
     case EXIT_ROM_HANDSHAKE_TMO:   return "ROM_HANDSHAKE_TIMEOUT";
+    case EXIT_ROM_IDENTIFIED:    return "ROM_IDENTIFIED";
     case EXIT_INVALID_RESPONSE:    return "INVALID_RESPONSE";
     case EXIT_TRANSFER_REJECTED:   return "TRANSFER_REJECTED";
     case EXIT_TRANSFER_INCOMPLETE: return "TRANSFER_INCOMPLETE";
@@ -757,11 +813,72 @@ static const char *exit_name(int c)
     }
 }
 
+
+/*
+ * ROM identity-only probe: open transport, send autobaud, submit one
+ * GetVersion (RPC 0) and validate the reply.  This function performs NO
+ * MemoryWrite, NO StartScratchApp, NO ServiceStart and no rail/reset/GPIO
+ * operation.  It is the ONLY device-touching code path reachable by
+ * --rom-probe.  Returns an exit_code.
+ *
+ * Autobaud reconciliation: vendor kernel bcm477x_rpc_get_version sends 32 x
+ * 0x80; the lhd disassembly (VA 0xdfe4) sends 36.  We honour the vendor value
+ * FIRST (32), and only if that yields no reply do we attempt the 36-byte form
+ * as a secondary, still-bounded variant.  Each attempt has its own bounded
+ * timeout; the total remains under the single-trial limit.
+ */
+enum rom_probe_result {
+    ROM_PROBE_OK = 0,
+    ROM_PROBE_NACK,
+    ROM_PROBE_TIMEOUT,
+    ROM_PROBE_CANCELLED,
+    ROM_PROBE_TRANSPORT,
+};
+
+static enum rom_probe_result rom_identity_probe(struct session *s)
+{
+    int attempt;
+    int gr;
+
+    for (attempt = 0; attempt < 2; attempt++) {
+        size_t ab_len = (attempt == 0) ? 32 : 36;
+        uint8_t ab[36];
+        memset(ab, 0x80, sizeof ab);
+
+        op_reset(s);
+        if (write_all(s->fd_tty, ab, ab_len) < 0) {
+            logx("autobaud(%zu) write: %s", ab_len, strerror(errno));
+            return ROM_PROBE_TRANSPORT;
+        }
+        logx("autobaud sent (%zu x 0x80)", ab_len);
+        usleep(20 * 1000);
+
+        /* Flush any staled partial bytes before the fresh GetVersion window. */
+        pump(s, 50);
+
+        gr = reliable_rpc(s, RPC_GET_VERSION, NULL, 0, 2500);
+        if (gr == SSI_ENOTACK)
+            return ROM_PROBE_NACK;
+        if (gr == -ECANCELED)
+            return ROM_PROBE_CANCELLED;
+        if (gr == 0 && s->got_version && s->rpc_count > 0) {
+            logx("boot ROM identified (autobaud=%zu): GetVersion w0=0x%08x",
+                 ab_len, s->version_w0);
+            return ROM_PROBE_OK;
+        }
+        logx("autobaud=%zu: no valid GetVersion reply (packets=%d crc_err=%d malformed=%d rpc=%d)",
+             ab_len, s->rx.packets, s->rx.crc_err, s->rx.malformed, s->rpc_count);
+    }
+    return ROM_PROBE_TIMEOUT;
+}
+
 int main(int argc, char **argv)
 {
     struct patch pt;
     struct session sess;
     bool flash = false;
+    bool rom_probe = false;
+    bool passthru_attempted = false;
     int i, ret = 0;
     uint32_t memdest_first = 0;
 
@@ -771,12 +888,26 @@ int main(int argc, char **argv)
 
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--flash")) flash = true;
+        else if (!strcmp(argv[i], "--rom-probe")) rom_probe = true;
         else if (!strcmp(argv[i], "--verbose")) g_verbose = 1;
-        else { fprintf(stderr, "usage: %s [--flash] [--verbose]\n", argv[0]); ret = EXIT_USAGE; goto out; }
+        else {
+            fprintf(stderr,
+                "usage: %s [--rom-probe] [--flash] [--verbose]\n"
+                "  --rom-probe : open transport, autobaud, GetVersion ONLY. Never writes firmware"
+                "                and never starts the application.\n"
+                "  --flash     : FULL firmware download + app-start (separately authorized).\n"
+                "These may not be combined.\n", argv[0]);
+            ret = EXIT_USAGE; goto out;
+        }
     }
 
     signal(SIGINT, sig_h);
     signal(SIGTERM, sig_h);
+
+    if (flash && rom_probe) {
+        fprintf(stderr, "--flash and --rom-probe are mutually exclusive\n");
+        ret = EXIT_USAGE; goto out;
+    }
 
     if (patch_load_and_verify(&pt)) { ret = EXIT_IDENTITY_INVALID; goto out; }
 
@@ -785,8 +916,8 @@ int main(int argc, char **argv)
         if (pt.recs[i].tag == 0xF1) { memdest_first = pt.recs[i].dest; break; }
     logx("first memory-write dest=0x%08x (entry=0x%08x)", memdest_first, pt.entry);
 
-    if (!flash) {
-        logx("read-only verification only (no device I/O). Pass --flash to download.");
+    if (!flash && !rom_probe) {
+        logx("read-only verification only (no device I/O). Pass --rom-probe (ROM-identity-only) or --flash (full download).");
         ret = EXIT_SUCCESS_VERIFIED; /* identity+records verified; still no hub claim */
         goto out;
     }
@@ -794,38 +925,58 @@ int main(int argc, char **argv)
     /* ---- open transport ---- */
     sess.fd_tty = open(TTY_BCM, O_RDWR | O_NONBLOCK);
     if (sess.fd_tty < 0) { logx("open %s: %s", TTY_BCM, strerror(errno)); ret = EXIT_TRANSPORT_UNAVAIL; goto out; }
-    sess.fd_sensor = open(BBD_SENSOR, O_RDWR | O_NONBLOCK);
-    if (sess.fd_sensor < 0) {
-        logx("open %s: %s", BBD_SENSOR, strerror(errno));
+    /*
+     * ROM-phase ownership: boot-ROM SSI/TL replies are raw RX bytes surfaced
+     * on /dev/ttyBCM (see pump(), bcm_gps_spi.c bcm_on_packet_received non-peer
+     * branch).  Do NOT open /dev/bbd_sensor here: holding the native peer
+     * routes bcm_on_packet_received into the SSP application state machine
+     * (callback_bbd_on_packet) instead of the raw SSI circ-buffer, which would
+     * swallow every ROM reply and leave rx=0.
+     */
+    sess.fd_sensor = -1;
+    if (flock(sess.fd_tty, LOCK_EX | LOCK_NB) < 0) {
+        logx("exclusive ttyBCM lock failed: %s", strerror(errno));
         ret = EXIT_TRANSPORT_UNAVAIL; goto out;
     }
     rx_init(&sess.rx);
     sess.seq = 1; sess.rel_seq = 1;
 
-    write_control("SSI:PassThru=1");
+    passthru_attempted = true;
+    if (write_control("SSI:PassThru=1") < 0) { ret = EXIT_TRANSPORT_UNAVAIL; goto out; }
 
-    /* 1. autobaud — 36 x 0x80 (lhd VA 0xdfe4). */
+    /*
+     * 1+2. ROM sync + GetVersion (shared with --flash).  This is the ONLY
+     *      ROM-phase exchange.  It performs no firmware write and no app
+     *      start.
+     */
     {
-        uint8_t ab[36];
-        memset(ab, 0x80, sizeof ab);
-        if (write_all(sess.fd_tty, ab, sizeof ab) < 0)
-            logx("autobaud write: %s", strerror(errno));
-        else logx("autobaud sent (36 x 0x80)");
-        usleep(20 * 1000);
-    }
-
-    /* 2. GetVersion (RPC 0) — reliable.  First evidence that the boot ROM is
-     *    talking: a well-formed reply with a version body. */
-    {
-        int gr = reliable_rpc(&sess, RPC_GET_VERSION, NULL, 0, 2500);
-        if (gr == SSI_ENOTACK) { logx("GetVersion rejected (NACK)"); ret = EXIT_TRANSFER_REJECTED; goto out; }
-        if (gr == -ECANCELED) { ret = EXIT_CANCELLED; goto out; }
-        if (gr != 0 || !sess.got_version || sess.rpc_count == 0) {
+        enum rom_probe_result pr = rom_identity_probe(&sess);
+        if (pr == ROM_PROBE_NACK) {
+            logx("GetVersion rejected (NACK)");
+            ret = EXIT_TRANSFER_REJECTED;
+            goto out;
+        }
+        if (pr == ROM_PROBE_CANCELLED) { ret = EXIT_CANCELLED; goto out; }
+        if (pr == ROM_PROBE_TRANSPORT) { ret = EXIT_TRANSPORT_UNAVAIL; goto out; }
+        if (pr != ROM_PROBE_OK) {
             logx("boot ROM handshake: no valid GetVersion reply (packets=%d crc_err=%d malformed=%d rpc=%d)",
                  sess.rx.packets, sess.rx.crc_err, sess.rx.malformed, sess.rpc_count);
-            ret = EXIT_ROM_HANDSHAKE_TMO; goto out;
+            ret = EXIT_ROM_HANDSHAKE_TMO;
+            goto out;
         }
         logx("boot ROM identified: GetVersion reply w0=0x%08x", sess.version_w0);
+    }
+
+    /*
+     * ROM-identity-only mode ends here.  Returning now guarantees that no
+     * MemoryWrite (RPC 5), StartScratchApp (RPC 46) or ServiceStart (RPC 55)
+     * is ever emitted, and no rail/reset/GPIO operation is performed.  The
+     * firmware-download and application-start code below is unreachable from
+     * --rom-probe.
+     */
+    if (rom_probe) {
+        ret = EXIT_ROM_IDENTIFIED;
+        goto out;
     }
 
     /* 3. MemoryWrite each F1 record to its own destination, require reliable
@@ -901,22 +1052,32 @@ int main(int argc, char **argv)
             logx("application-start confirmation: no GetVersion reply after start");
             ret = EXIT_APP_START_MISSING; goto out;
         }
+        if (sess.version_w0 != EXPECT_ASIC) {
+            logx("post-download version mismatch: w0=0x%08x expected=0x%08x", sess.version_w0, EXPECT_ASIC);
+            ret = EXIT_VERSION_MISMATCH; goto out;
+        }
         logx("application confirmed: post-download GetVersion w0=0x%08x", sess.version_w0);
     }
 
-    write_control("BBD:PassThru=0");
-    write_control("ESW:READY");
+    if (write_control("BBD:PassThru=0") < 0) { ret = EXIT_TRANSPORT_UNAVAIL; goto out; }
+    passthru_attempted = false;
+    if (write_control("ESW:READY") < 0) { ret = EXIT_TRANSPORT_UNAVAIL; goto out; }
     logx("READY (firmware verified + app confirmed)");
     ret = EXIT_SUCCESS_VERIFIED;
 
 out:
+    /* Keep exclusive ownership until control cleanup completes. Never touch
+     * control on usage/identity failure or when the transport lock failed. */
+    if (passthru_attempted && write_control("BBD:PassThru=0") < 0) {
+        logx("pass-through cleanup failed; operator recovery required");
+        ret = EXIT_TRANSPORT_UNAVAIL;
+    }
     if (sess.fd_tty >= 0) close(sess.fd_tty);
     if (sess.fd_sensor >= 0) close(sess.fd_sensor);
     patch_free(&pt);
-    /* On any non-success, restore the pass-through control state. */
-    if (flash && ret != EXIT_SUCCESS_VERIFIED && ret != EXIT_IDENTITY_INVALID)
-        write_control("BBD:PassThru=0");
-    logx("exit %d (%s)", ret, exit_name(ret));
+    if (!flash && !rom_probe && ret == EXIT_SUCCESS_VERIFIED)
+        logx("exit 0 (CONTAINER_STRUCTURE_VERIFIED_ONLY; no hardware claim)");
+    else
+        logx("exit %d (%s)", ret, exit_name(ret));
     return ret;
 }
-

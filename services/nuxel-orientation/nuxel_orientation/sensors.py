@@ -40,7 +40,8 @@ def apply_mount_matrix(reading, matrix):
 
 
 def gravity_magnitude(vec):
-    return (vec[0] ** 2 + vec[1] ** 2 + vec[2] ** 2) ** 0.5
+    from math import hypot
+    return hypot(*vec)
 
 
 class SourceUnavailable(Exception):
@@ -165,7 +166,9 @@ def parse_raw_gravity(raw):
         parts = [p.strip() for p in str(raw).replace(";", ",").split(",")]
         if len(parts) < 3:
             return None
-        return (float(parts[0]), float(parts[1]), float(parts[2]))
+        from math import isfinite
+        values = (float(parts[0]), float(parts[1]), float(parts[2]))
+        return values if all(isfinite(v) for v in values) else None
     except (TypeError, ValueError):
         return None
 
@@ -384,8 +387,9 @@ class SysfsAccelSource:
             x, y, z = (float(parts[0]), float(parts[1]), float(parts[2]))
         except ValueError:
             raise SourceUnavailable("sensor-hub raw_data is not numeric: %r" % raw)
+        from math import isfinite
         mag = gravity_magnitude((x, y, z))
-        if mag < 1.0:
+        if not isfinite(mag) or mag < 1.0:
             raise SourceUnavailable("sensor-hub accelerometer is zero (MCU not streaming)")
         # Normalise the LSB vector to 1 g so the policy's weak/flat thresholds
         # are meaningful.  Direction (the part rotation uses) is unchanged.
@@ -410,7 +414,11 @@ def _read_raw_vector(path):
     if len(parts) < 3:
         raise SourceUnavailable("%s is malformed: %r" % (path, raw))
     try:
-        return tuple(float(p) for p in parts[:3])
+        from math import isfinite
+        values = tuple(float(p) for p in parts[:3])
+        if not all(isfinite(v) for v in values):
+            raise SourceUnavailable("%s contains non-finite values" % path)
+        return values
     except ValueError:
         raise SourceUnavailable("%s is not numeric: %r" % (path, raw))
 
