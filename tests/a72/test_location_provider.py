@@ -425,3 +425,13 @@ def test_lease_with_a_fresh_fix_is_reused_for_a_second_client():
         ok, _ = lc.begin_acquisition("org.nuxel.Weather")
         assert ok
         assert geo.acquire_calls == before, "a running provider with a current fix is shared"
+
+
+def test_geoclue_description_is_not_satellite_provenance():
+    classify = bridge_mod.GeoClueConnector._classify_source
+    assert classify("Wi-Fi with GPS assistance") == ("network_wifi", "network")
+    assert classify("GeoIP / GNSS") == ("network_ip", "network")
+    assert classify("Network satellite") == ("network_unknown", "network")
+    assert classify("GPS") == ("geoclue_unknown", "unknown")
+    assert classify("Wi-Fi") == ("network_wifi", "network")
+    assert classify("IP") == ("network_ip", "network")

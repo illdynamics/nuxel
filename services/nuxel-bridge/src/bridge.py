@@ -1312,12 +1312,18 @@ class GeoClueConnector:
         ``geoclue_unknown`` instead of being promoted to satellite GPS.
         """
         text = str(description or '').strip().lower()
-        if any(k in text for k in ('gps', 'gnss', 'satellite')):
-            return 'gnss', 'satellite'
+        # A mixed/ambiguous description must not promote a network fix to GNSS.
         if any(k in text for k in ('wifi', 'wi-fi', 'wlan', 'access point')):
             return 'network_wifi', 'network'
-        if any(k in text for k in ('geoip', 'geo-ip', 'ip address', 'ichnaea', 'ip')):
+        if any(k in text for k in ('geoip', 'geo-ip', 'ip address', 'ichnaea')) or text == 'ip':
             return 'network_ip', 'network'
+        if any(k in text for k in ('network', 'cellular', 'cell tower', 'mobile tower')):
+            return 'network_unknown', 'network'
+        # GeoClue free text is not trusted proof of receiver origin. The
+        # production configuration currently enables only network sources.
+        # A future native provider must supply explicit, validated provenance.
+        if any(k in text for k in ('gps', 'gnss', 'satellite')):
+            return 'geoclue_unknown', 'unknown'
         if text:
             return 'geoclue_unknown', 'unknown'
         return 'geoclue_unknown', 'unknown'
