@@ -63,7 +63,8 @@ class CallAudioService(dbus.service.Object):
         try:
             obj = self._sysb.get_object("nl.nuxel.Radio1Bridge", "/nl/nuxel/Radio1")
             status = dbus.Interface(obj, SYSTEM_BUS_IFACE).GetVoiceStatus(timeout=2)
-            if str(status.get("calls", "")) == "active":
+            if (str(status.get("calls", "")) == "active" and
+                    str(status.get("audio_route_verified", "")) == "true"):
                 route = str(status.get("audio_route", ""))
                 if route in ("earpiece", "speaker"):
                     self._speaker = route == "speaker"

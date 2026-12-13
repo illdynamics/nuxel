@@ -15,7 +15,7 @@ GUI_APPS = ("nuxel-phone", "gnome-calls")
 BUS = ["busctl", "--system", "call", "nl.nuxel.Radio1Control",
        "/nl/nuxel/Radio1Control", "nl.nuxel.Radio1"]
 
-def parse_calls(raw):
+def parse_calls(raw, expected_number=None):
     a = shlex.split(raw)
     if len(a) < 2 or a[0] != "a(ussb)" or not a[1].isdigit():
         raise ValueError("unexpected GetCalls signature")
@@ -24,9 +24,11 @@ def parse_calls(raw):
         raise ValueError("invalid GetCalls length")
     calls = []
     for i in range(2, len(a), 4):
-        ident, state, _who, incoming = a[i:i+4]
+        ident, state, who, incoming = a[i:i+4]
         if not ident.isdigit() or int(ident) == 0 or incoming not in ("true", "false"):
             raise ValueError("invalid GetCalls row")
+        if expected_number is not None and (incoming != "false" or who != expected_number):
+            raise ValueError("unexpected test call destination")
         calls.append((int(ident), state, incoming == "true"))
     return calls
 
@@ -107,7 +109,7 @@ def main():
             require_true("Dial", "s", "1200")
         deadline = time.monotonic() + (90 if app else 40)
         while time.monotonic() < deadline:
-            calls = parse_calls(bus("GetCalls"))
+            calls = parse_calls(bus("GetCalls"), expected_number="1200")
             if len(calls) > 1 or (calls and calls[0][2]):
                 raise RuntimeError("Unexpected call; refusing ambiguous operations")
             if calls:
@@ -153,7 +155,7 @@ def main():
                     break
             if result != "TIMEOUT" or time.monotonic() >= deadline:
                 break
-            calls = parse_calls(bus("GetCalls"))
+            calls = parse_calls(bus("GetCalls"), expected_number="1200")
             if len(calls) != 1 or calls[0] != (ident, "active", False):
                 raise RuntimeError("Test call no longer exclusively active")
             time.sleep(min(1, max(0, deadline - time.monotonic())))
