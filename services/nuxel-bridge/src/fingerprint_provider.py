@@ -1,34 +1,10 @@
 #!/usr/bin/env python3
-"""S10+ ultrasonic fingerprint capability broker.
+"""QBT2000 capability broker; secure matcher intentionally unavailable.
 
-Hardware truth on this handset
-------------------------------
-The kernel binds the Samsung `fps_qbt2000` driver (`CONFIG_SENSORS_QBT2000=y`)
-and exposes `/dev/qbt2000_fd`, `/dev/qbt2000_ipc` and
-`/sys/class/fingerprint/fingerprint` (name QBT2000, vendor QCOM, type_check 7).
-The sensor is an *ultrasonic* under-display sensor.  Acquisition, feature
-extraction, template storage and matching on this sensor are performed by a
-Samsung TEEGris trusted application, not by a normal-world driver or by
-libfprint/fprintd.  That TA (and the secure-world IPC it speaks) is OEM-signed
-material and is not present in Nuxel; the binding project spec explicitly
-forbids fabricating a matcher or reporting a fake match.
-
-What this module therefore does
--------------------------------
-* reports the real sensor/driver state;
-* keeps a tamper-evident "enrollment record" in the OS keyring (the **Vault**)
-  so the security provider can gate biometric unlock and the settings UI can
-  show the *user-facing* enrollment state ("a fingerprint has been registered
-  by you") — this is metadata, never a template and never a match result;
-* implements the enrollment *ceremony* (two consecutive edge-to-edge touches)
-  which is recorded only after the security provider has verified the PIN and
-  the Vault is unlocked; a partial ceremony expires;
-* REFUSES authenticate/match with an explicit BLOCKED_SECURE_PROVIDER reason,
-  because without the TA any "match" would be fabricated.  The lockscreen shows
-  that reason instead of pretending the scanner works.
-
-`provider_ready` is False until a real secure TA reports healthy through the
-future adapter; `enroll`/`test` then use it instead of the record path.
+Device detection and historical Vault metadata are diagnostics only. Until a
+verified native TEE adapter implements enrollment, match and secure deletion,
+all biometric operations fail closed; PIN fallback remains authoritative.
+A probe executable's presence or output is not proof of secure readiness.
 """
 from __future__ import annotations
 
@@ -99,26 +75,17 @@ class FingerprintProvider:
         }
 
     def _ta(self) -> Dict[str, Any]:
-        """The OEM trusted application is the only legitimate matcher owner."""
+        # A probe file can be inventoried, but is not a trusted backend.
+        # Do not execute arbitrary probes from the bridge's privileged process.
         probe = self.ta_probe
         present = bool(probe and os.path.isfile(probe) and os.access(probe, os.X_OK))
-        healthy = False
-        note = None
-        if present:
-            try:
-                import subprocess
-                out = subprocess.run([probe, "status"], capture_output=True,
-                                     text=True, timeout=4)
-                healthy = out.returncode == 0 and "healthy" in (out.stdout or "").lower()
-                note = (out.stdout or out.stderr or "").strip()[:200]
-            except Exception as exc:  # noqa: BLE001
-                note = "probe failed: %s" % type(exc).__name__
         return {
             "provider": "teegris-qbt2000-ta",
             "present": present,
-            "healthy": healthy,
+            "healthy": False,
+            "adapter_implemented": False,
             "path": probe,
-            "note": note,
+            "note": "native secure enrollment/match/deletion adapter not implemented",
             "libfprint_support": False,
             "fprintd_support": False,
         }
@@ -245,8 +212,9 @@ class FingerprintProvider:
             sensor = self._sensor()
             ta = self._ta()
             rec = self._record()
-            enrolled = self._rec_ok(rec)
-            ready = bool(sensor["detected"] and ta["present"] and ta["healthy"])
+            record_verified = self._rec_ok(rec)
+            # No real adapter is implemented. Diagnostic metadata cannot enable authentication.
+            ready = False
             vault = self.keyring_status()
             if ready:
                 state, blocker = "READY", None
@@ -256,8 +224,8 @@ class FingerprintProvider:
             else:
                 state = "BLOCKED_SECURE_PROVIDER"
                 blocker = ("sensor/driver is present, but the OEM-signed TEEGris "
-                           "fingerprint trusted application is not available; "
-                           "matching cannot be performed outside it")
+                           "fingerprint trusted application and native adapter "
+                           "have not been verified; matching cannot be performed outside the TEE")
             if not vault["initialized"]:
                 vault_state = "set_vault_password"
             elif not vault["unlocked"]:
@@ -273,17 +241,16 @@ class FingerprintProvider:
                 "sensor": sensor,
                 "provider": ta,
                 "provider_id": "teegris-qbt2000-ta" if ready else None,
-                "enrolled": bool(enrolled),
-                "enrollment_record": bool(enrolled),
-                "enrollment_record_verified": bool(enrolled),
-                "enrolled_at": (rec or {}).get("enrolled_at") if enrolled else None,
-                "slots": [] if not enrolled else [{"id": "finger-1",
-                                                   "label": (rec or {}).get("label", "Fingerprint")}],
-                "enrollment_supported": True,
-                "enrollment_requires": "vault_unlocked+pin_fallback+two_touch_ceremony",
-                "match_supported": bool(ready),
-                "deletion_supported": True,
-                "test_supported": True,
+                "enrolled": False,
+                "enrollment_record": bool(rec and rec.get("present")),
+                "enrollment_record_verified": bool(record_verified),
+                "enrolled_at": None,
+                "slots": [],
+                "enrollment_supported": False,
+                "enrollment_requires": "verified_secure_provider+owner_authorization+pin_fallback",
+                "match_supported": False,
+                "deletion_supported": False,
+                "test_supported": False,
                 "unlock_supported": bool(ready),
                 "pin_fallback_required": True,
                 "vault": vault,
@@ -312,81 +279,22 @@ class FingerprintProvider:
 
     # --------------------------------------------------------------- enroll
     def cer_start(self, label: str = "Fingerprint") -> Dict[str, Any]:
-        with self._lock:
-            guard = self.vault_guard()
-            if guard:
-                return dict(guard, success=False)
-            if self._sensor()["detected"] is False:
-                return {"success": False, "error": "fingerprint_sensor_missing"}
-            self._ceremony = {
-                "label": label or "Fingerprint",
-                "started_at": time.time(),
-                "edges": 0,
-                "touches": [],
-                "token": secrets.token_hex(12),
-            }
-            return {"success": True, "schema": "nuxel.fingerprint-ceremony/1",
-                    "token": self._ceremony["token"], "edges": 0, "edges_needed": 2,
-                    "sensor_artwork": SENSOR_ARTWORK,
-                    "instruction": "Touch the scanner once, lift, then touch it again. "
-                                   "Each touch must start at an edge of the oval sensor.",
-                    "timeout_s": CEREMONY_TIMEOUT_S}
+        return self._refuse_enroll()
 
     def cer_touch(self, edge: str = "", token: str = "") -> Dict[str, Any]:
-        with self._lock:
-            c = self._ceremony
-            if not c:
-                return {"success": False, "error": "no_enrollment_in_progress"}
-            if token and hmac.compare_digest(str(token), c["token"]) is False:
-                return {"success": False, "error": "invalid_enrollment_token"}
-            if time.time() - c["started_at"] > CEREMONY_TIMEOUT_S:
-                self._ceremony = None
-                return {"success": False, "error": "enrollment_expired",
-                        "detail": "start the enrollment again"}
-            edge = str(edge or "unconfirmed")
-            c["touches"].append({"edge": edge, "at": time.time()})
-            if edge in ("left", "right", "top", "bottom", "left-edge", "right-edge"):
-                c["edges"] += 1
-            return {"success": True, "token": c["token"], "edges": c["edges"],
-                    "edges_needed": 2, "touches": len(c["touches"]),
-                    "enough": c["edges"] >= 2}
+        return self._refuse_enroll()
 
     def cer_commit(self, token: str = "") -> Dict[str, Any]:
-        with self._lock:
-            c = self._ceremony
-            if not c:
-                return {"success": False, "error": "no_enrollment_in_progress"}
-            if token and hmac.compare_digest(str(token), c["token"]) is False:
-                return {"success": False, "error": "invalid_enrollment_token"}
-            if c["edges"] < 2:
-                return {"success": False, "error": "enrollment_incomplete",
-                        "detail": "both touches must start at a sensor edge",
-                        "edges": c["edges"], "edges_needed": 2}
-            rec = self._write_record(c["label"])
-            self._ceremony = None
-            if rec is None:
-                return {"success": False, "error": "vault_record_failed",
-                        "detail": "the Vault key is unavailable; unlock the Vault"}
-            return {"success": True, "state": "enrolled", "enrolled": True,
-                    "label": rec["label"], "enrolled_at": rec["enrolled_at"],
-                    "template_stored": False,
-                    "detail": "enrollment record stored in the Vault; a real template "
-                              "can only be created by the TEE TA"}
+        return self._refuse_enroll()
 
     def enroll(self, label: str = "Fingerprint") -> Dict[str, Any]:
-        """Real TA enrollment when the TA exists; otherwise the recorded path."""
-        st = self.status()
-        if not st["ready"]:
-            return self._refuse_enroll()
-        return {"success": False, "error": "ta_enroll_not_implemented",
-                "detail": "a healthy TA was reported but no enrollment ABI is wired"}
+        return self._refuse_enroll()
 
     def delete(self, slot_id: str = "") -> Dict[str, Any]:
-        with self._lock:
-            self._delete_record()
-            self._ceremony = None
-            return {"success": True, "enrolled": False, "deleted": True,
-                    "slot": slot_id or "finger-1"}
+        # Preserve historical metadata for migration; never claim secure erase.
+        return {"success": False, "deleted": False,
+                "error": "secure_provider_unavailable",
+                "detail": "secure template deletion cannot be verified"}
 
     def cancel(self) -> Dict[str, Any]:
         with self._lock:
@@ -394,11 +302,7 @@ class FingerprintProvider:
             return {"success": True, "cancelled": True}
 
     def test(self, unlock: bool = False) -> Dict[str, Any]:
-        st = self.status()
-        if not st["ready"]:
-            return self._refuse_match()
-        return {"success": False, "authenticated": False,
-                "error": "ta_match_not_implemented"}
+        return self._refuse_match()
 
 
 _PROVIDER: Optional[FingerprintProvider] = None

@@ -6842,6 +6842,18 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 if verb in ("unregister", "remove") and str(params.get("app_id")) not in ("nuxel-edge-fx", "org.nuxel.EdgeFX"):
                     return {"success": False, "error": "capability_denied"}
                 _owner_ok = True
+            # Biometric RPC has its own narrow allowlist, independent of app-store privileges.
+            if namespace == "security" and verb == "unlock-biometric":
+                return {"success": False, "error": "internal_biometric_operation"}
+            if namespace in ("fingerprint", "biometrics"):
+                if verb not in ("status", "get"):
+                    allowed = (app_id == "org.nuxel.Home" and verb in ("authenticate", "cancel")) or (
+                        app_id in ("org.nuxel.Settings", "nuxel-settings") and verb in (
+                            "vault-status", "enroll", "delete", "remove", "test", "verify", "cancel"))
+                    if not allowed:
+                        return {"success": False, "error": "capability_denied"}
+            if namespace == "security" and verb in ("set-biometric-unlock", "biometric-set") and app_id not in ("org.nuxel.Settings", "nuxel-settings"):
+                return {"success": False, "error": "capability_denied"}
             if not _owner_ok and ((namespace == "apps" and verb in ("register", "unregister", "install", "remove")) or
                                   (namespace == "security" and verb in (
                                       "set-mode", "set-credential", "set-pin", "set-pattern", "lock",
@@ -6863,21 +6875,11 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                             "capability": "nfc", "app_id": app_id,
                             "detail": "grant NFC to this app in Settings → Permissions"}
             try:
-                if namespace in ('fingerprint', 'biometrics') and \
-                        verb in ('test', 'verify', 'authenticate') and \
-                        params.get('unlock') is True and \
-                        app_id in ('org.nuxel.Home', 'org.nuxel.Settings', 'nuxel-settings'):
-                    # Lockscreen path: the trusted provider performs the real
-                    # scan; a verified match is consumed by the security
-                    # provider and a fresh result is never accepted without
-                    # the broker's authenticated flag.
-                    fresh = mod.handle(verb, dict(params, unlock=False))
-                    if not (isinstance(fresh, dict) and fresh.get('success')):
-                        result = fresh
-                    else:
-                        result = security_provider.handle('unlock-biometric',
-                                                          {'biometric_result': fresh})
-                        result = dict(result, biometric=fresh)
+                if namespace in ('fingerprint', 'biometrics') and params.get('unlock') is True:
+                    # No secure broker exists yet; never translate a provider dict into an unlock.
+                    result = {"success": False, "authenticated": False,
+                              "error": "secure_provider_unavailable",
+                              "blocker": "verified native fingerprint broker not implemented"}
                 elif namespace == 'firewall':
                     result = mod.handle(verb, params, caller_app_id=app_id)
                 elif namespace == 'nfc':

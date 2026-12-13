@@ -1,0 +1,60 @@
+"""Offline negative-only tests: no test constitutes physical authentication."""
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+SRC = Path(__file__).resolve().parents[2] / "services/nuxel-bridge/src"
+sys.path.insert(0, str(SRC))
+import fingerprint_provider as fp
+import security_provider as sec
+
+
+def test_probe_and_metadata_never_establish_readiness(tmp_path):
+    p = fp.FingerprintProvider()
+    probe = tmp_path / "probe"
+    probe.write_text("#!/bin/sh\necho healthy\n")
+    probe.chmod(0o700)
+    p.ta_probe = str(probe)
+    with patch.object(p, "_sensor", return_value={"detected": True}), \
+         patch.object(p, "_record", return_value={"present": True}), \
+         patch.object(p, "_rec_ok", return_value=True), \
+         patch.object(p, "keyring_status", return_value={"initialized": True, "unlocked": True}):
+        st = p.status()
+        assert st["provider"]["present"]
+        assert st["enrollment_record_verified"]
+        assert not st["ready"] and not st["enrolled"] and not st["slots"]
+        for key in ("enrollment_supported", "match_supported", "deletion_supported",
+                    "test_supported", "unlock_supported"):
+            assert st[key] is False
+        for result in (p.enroll(), p.cer_start(), p.cer_touch("left"),
+                       p.cer_commit(), p.test(True), p.delete()):
+            assert result["success"] is False
+
+
+def test_biometric_dict_never_changes_lock_or_pin_attempts(tmp_path):
+    p = sec.SecurityProvider()
+    p.cred_path = str(tmp_path / "lock.json")
+    p.state_path = str(tmp_path / "lock-state.json")
+    p.policy_path = str(tmp_path / "policy.json")
+    p.biometric_path = str(tmp_path / "bio.json")
+    p._fp_status_cache = (1e18, {"ready": False})
+    p.ensure_state()
+    assert p.set_pin("4829", "4829")["success"]
+    cred = p._credentials()
+    cred["mode"] = "fingerprint"
+    p._save_credentials(cred)
+    p.lock("test")
+    before = Path(p.cred_path).read_bytes()
+    for result in (None, {}, {"success": True, "authenticated": True}):
+        assert not p.unlock_biometric(result)["success"]
+        assert p.status()["locked"]
+        assert Path(p.cred_path).read_bytes() == before
+    assert not p.set_biometric(enrolled=True)["success"]
+    assert not p.set_biometric(enabled=True)["success"]
+    assert p.set_biometric(enabled=False)["success"]
+    assert not p.unlock("1111")["success"]
+    assert p.unlock("4829", verify_as="pin")["success"]
+
+
+def test_public_biometric_result_route_is_disabled():
+    assert sec.handle("unlock-biometric", {})["error"] == "internal_biometric_operation"
