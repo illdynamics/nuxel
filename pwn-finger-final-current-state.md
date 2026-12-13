@@ -36,3 +36,23 @@ The next commit adds this state, the execution plan and a PR preflight gate. Tes
 3. Integrate and package Settings, real enrollment progress, scanner UI, cancel/resume, fallback and cold-boot PIN-first policy; verify live deployment and reproducibility.
 4. Run offline tests, owner enrollment and positive/negative hardware tests, reboot and suspend/resume, secure deletion/revocation, rollback and performance checks. Keep PIN active until all security prerequisites pass.
 5. The hardware owner must physically enroll/touch and verify; agent cannot fabricate those events. If secure-world signing/availability prevents completion, leave device safely PIN-only, record exact evidence and external dependency, continue all independent engineering and report BLOCKED, never PASS. See pwn-finger-final-implementation-plan.md.
+
+## 2026-12-13 continuation (live session, interrupted mission resumed)
+
+### Live evidence gathered this session (read-only over ZeroTier SSH `root@10.11.12.99`)
+- Kernel 4.14.253-g73727632c863-dirty #6; bootloader `G975FXXSEFUL1`; `androidboot.verifiedbootstate=orange`; `androidboot.wb.hs=0e03`; `androidboot.rp=14`.
+- `CONFIG_TZDEV=y`, `CONFIG_TZDEV_DEPLOY_TZAR=y`, `CONFIG_SENSORS_QBT2000=y`; `/dev/tzdev` (247:0), `/dev/tziwsock` (246:0); `/dev/qbt2000_fd` (237:0), `/dev/qbt2000_ipc` (237:1); `/sys/class/fingerprint/fingerprint` = QBT2000/QCOM.
+- `/proc/device-tree/qbt2000` (only `qcom,*` GPIO/pinctrl/position/modelinfo) + `/proc/device-tree/spi@10450000/qbtspi@0`.
+- Rootfs is `/dev/sda31`; the *vendor* partition is `/dev/sda26` (ext2, label "vendor"), the *product* partition `/dev/sda27`.
+- **`/dev/sda26:/tee/00000000-0000-0000-0000-46494e474502` is the Samsung-signed TEEGris QBT2000 fingerprint trustlet**, `SEC3` format, 2,844,141 bytes, SHA-256 `6dde50a9…d028ca`. Its strings (`init_enroll_stub`, `tl_do_enroll_stub`, `TEES_SPIRead/Write/SDISetClockSpeed`, `BAUTH_OP_CODE_*`, `Sensor QBT2000`) prove the trustlet owns acquisition + enrollment + matching inside TrustZone. It links `libtzld64.so`, `libteesl.so`, `libtzsl.so` — TEE-side runtime libraries, not Linux userspace libs.
+- Other `/tee/` trustlets present include PROCA (`SEC2`), mst_TA (`SEC2`), DEAD, etc.
+- The only normal-world client for the trustlet on record is the stock `sborem` (RSA-integrity saver) and `tzdaemon` userspace loader — both **Android/Bionic ELF binaries** that depend on `keystorage.bin`, `/proc/<pid>/integrity/value`, SELinux `bauthserver_service`, and the vendor `/tee` RCT mount.
+
+### Offline changes this session
+- `services/nuxel-bridge/src/fingerprint_provider.py`: added read-only trustlet inventory (`/tee/...SEC3`, format + size, no hash to avoid keeping a reproducible secret path); state is now the truthful `BLOCKED_TEEGRIS_LOADER` when the trustlet exists, `BLOCKED_SECURE_PROVIDER` when it does not. `ready`, `enrolled`, `match_supported`, `deletion_supported`, `unlock_supported` are all `False` in both states.
+- `tests/pwn-finger/test_fail_closed.py`: added `test_trustlet_inventory_is_diagnostic_not_readiness` (with fixture) — PASS.
+- Offline suites (`tests/pwn-finger/test_fail_closed.py`, `tests/pwnage110000/test_security_provider_pin_fallback.py`): **12/12 PASS**.
+- Evidence: `evidence/pwn-finger-final-20261213/tee-chain-findings.md` (findings + blocked option matrix).
+
+### Decision
+The TPP/TEEGris blocker is now root-caused to a precise external dependency: no legitimate native-Linux loader/client for the live Samsung trustlet exists, and the only normal-world client is an Android/Bionic binary set we are contractually forbidden to deploy or fake. We do **not** run a software matcher, do **not** deploy a fake HAL, do **not** patch the trustlet/signature check, and do **not** flash mismatched firmware. The correct owner-facing state is PIN-only with a truthful scanner card; the scanner artwork (`assets/nuxel-fingerprint.png`) is already wired into both the lockscreen and Settings.

@@ -74,17 +74,55 @@ class FingerprintProvider:
             "artwork": SENSOR_ARTWORK,
         }
 
+    # The QBT2000 trustlet UUID in the vendor /tee partition. SEC3 format,
+    # signed by Samsung, imported by the TEEGris loader. It is inventoried here
+    # only; the trustlet cannot be driven from Linux today because the TEEGris
+    # Rich-Execution loader (tzdaemon.tzar, libtzld, libteegris) is an
+    # Android/Bionic binary surface we do not run. This is diagnostic truth,
+    # not readiness: `healthy` and `ready` stay False until a real native
+    # adapter is implemented and verified end-to-end.
+    TEEGris_FP_UUID = "00000000-0000-0000-0000-46494e474502"
+    VENDOR_TEE_DIR = "/tee"
+
+    def _trustlet_inventory(self) -> Dict[str, Any]:
+        path = os.path.join(self.VENDOR_TEE_DIR, self.TEEGris_FP_UUID)
+        size = None
+        magic = None
+        try:
+            with open(path, "rb") as fh:
+                magic = fh.read(4).decode("ascii", "replace")
+                size = os.fstat(fh.fileno()).st_size
+        except OSError:
+            magic = None
+        return {
+            "uuid": self.TEEGris_FP_UUID,
+            "path": path,
+            "present": bool(magic == "SEC3" and size),
+            "format": magic,
+            "size": size,
+        }
+
     def _ta(self) -> Dict[str, Any]:
         # A probe file can be inventoried, but is not a trusted backend.
         # Do not execute arbitrary probes from the bridge's privileged process.
         probe = self.ta_probe
         present = bool(probe and os.path.isfile(probe) and os.access(probe, os.X_OK))
+        trustlet = self._trustlet_inventory()
         return {
             "provider": "teegris-qbt2000-ta",
             "present": present,
             "healthy": False,
             "adapter_implemented": False,
             "path": probe,
+            "trustlet": trustlet,
+            "loader": {
+                "kind": "teegris-ree",
+                "ran_in_linux": False,
+                "note": ("TEEGris Rich-Execution loader is an Android/Bionic "
+                         "binary set (tzdaemon.tzar, libtzld, libteegris). "
+                         "Not packaged or runnable on Nuxel without the "
+                         "Samsung secure boot chain."),
+            },
             "note": "native secure enrollment/match/deletion adapter not implemented",
             "libfprint_support": False,
             "fprintd_support": False,
@@ -222,10 +260,19 @@ class FingerprintProvider:
                 state = "NOT_SUPPORTED_ON_DEVICE"
                 blocker = "no qbt2000 fingerprint device/driver node is exposed"
             else:
-                state = "BLOCKED_SECURE_PROVIDER"
-                blocker = ("sensor/driver is present, but the OEM-signed TEEGris "
-                           "fingerprint trusted application and native adapter "
-                           "have not been verified; matching cannot be performed outside the TEE")
+                state = "BLOCKED_TEEGRIS_LOADER"
+                tl = (ta or {}).get("trustlet") or {}
+                if tl.get("present"):
+                    blocker = ("QBT2000 sensor and the Samsung-signed TEEGris "
+                               "fingerprint trustlet (SEC3) are present, but the "
+                               "TEEGris Rich-Execution loader that initializes "
+                               "the trustlet is an Android/Bionic component not "
+                               "available on this Nuxel rootfs. Enrollment and "
+                               "matching cannot run outside the TEE; PIN stays "
+                               "authoritative")
+                else:
+                    blocker = ("sensor/driver is present, but the Samsung-signed "
+                               "TEEGris fingerprint trustlet is not present in /tee")
             if not vault["initialized"]:
                 vault_state = "set_vault_password"
             elif not vault["unlocked"]:

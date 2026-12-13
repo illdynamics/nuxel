@@ -56,5 +56,27 @@ def test_biometric_dict_never_changes_lock_or_pin_attempts(tmp_path):
     assert p.unlock("4829", verify_as="pin")["success"]
 
 
+def test_trustlet_inventory_is_diagnostic_not_readiness(tmp_path):
+    """The live /tee trustlet is inventoried; it never makes the provider ready."""
+    p = fp.FingerprintProvider()
+    tee = tmp_path / "tee"
+    tee.mkdir()
+    (tee / fp.FingerprintProvider.TEEGris_FP_UUID).write_bytes(
+        b"SEC3" + b"\x00" * 62 + b"not-a-real-trustlet")
+    p.VENDOR_TEE_DIR = str(tee)
+    with patch.object(p, "_sensor", return_value={"detected": True}), \
+         patch.object(p, "keyring_status", return_value={"initialized": True, "unlocked": True}):
+        st = p.status()
+        assert st["provider"]["trustlet"]["present"]
+        assert st["provider"]["trustlet"]["format"] == "SEC3"
+        assert st["state"] == "BLOCKED_TEEGRIS_LOADER"
+        assert not st["ready"] and not st["unlock_supported"]
+        assert st["pin_fallback_required"] is True
+        for key in ("enrollment_supported", "match_supported", "deletion_supported"):
+            assert st[key] is False
+        assert not p.test(True)["success"]
+        assert not p.enroll()["success"]
+
+
 def test_public_biometric_result_route_is_disabled():
     assert sec.handle("unlock-biometric", {})["error"] == "internal_biometric_operation"
