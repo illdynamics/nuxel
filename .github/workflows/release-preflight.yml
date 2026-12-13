@@ -58,6 +58,12 @@ jobs:
         run: |
           /usr/bin/python3 -m pytest -q tests/pwnage63000/test_secret_service.py tests/pwnage49000/test_authenticator_p49000.py
           /usr/bin/python3 -m pytest -q tests/pwnage63000/test_vault_app.py
+      - name: Fingerprint fail-closed and PIN fallback regression
+        run: |
+          python3 -m py_compile services/nuxel-bridge/src/fingerprint_provider.py services/nuxel-bridge/src/security_provider.py services/nuxel-bridge/src/api.py tools/a80/fingerprint-enroll.py
+          node --check pwa/nuxel-apps/settings/pwange45000-settings.js
+          node --check pwa/nuxel-home/js/lockscreen-auth.js
+          /usr/bin/python3 -m pytest -q tests/pwn-finger/test_fail_closed.py tests/pwnage110000/test_security_provider_pin_fallback.py
       - name: Signed catalog
         run: |
           # Every catalog package must be signed and verify; only the
