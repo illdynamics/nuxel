@@ -51,6 +51,8 @@ bool audio_call_cm_set_route(void *user, enum rtp_audio_route route);
 /* Sink actually selected for the running call (earpiece unless a verified
  * loudspeaker route was applied). */
 enum rtp_audio_route audio_call_current_route(const struct audio_call *a);
+/* True only after production mixer route readback; not acoustic proof. */
+bool audio_call_route_verified(const struct audio_call *a);
 void audio_call_cm_set_mute(void *user, bool mute);
 void audio_call_cm_set_codec(void *user, int wb);
 void audio_call_cm_set_volume(void *user, int percent);

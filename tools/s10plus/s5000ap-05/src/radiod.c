@@ -5605,6 +5605,7 @@ static int method_acceptance_begin(sd_bus_message *m, void *u, sd_bus_error *e)
         return sd_bus_error_set(e, SD_BUS_ERROR_INVALID_ARGS, "Invalid acceptance candidate");
     enum rtp_audio_route requested;
     if (!cm_route_parse(route, &requested) || !g.volte_audio ||
+        !audio_call_route_verified(g.volte_audio) ||
         audio_call_current_route(g.volte_audio) != requested)
         return sd_bus_error_set(e, SD_BUS_ERROR_FAILED, "Requested audio route is not confirmed");
     struct cm_call_info info[CM_MAX_CALLS];
@@ -5667,6 +5668,7 @@ static int method_send_dtmf(sd_bus_message *m,void *u,sd_bus_error *e)
             info[0].state == CM_ACTIVE &&
             cm_route_parse(g.acceptance.route, &requested) &&
             info[0].route == requested && g.volte_audio &&
+            audio_call_route_verified(g.volte_audio) &&
             audio_call_current_route(g.volte_audio) == requested;
 
         if (!active_ok) {
@@ -5864,6 +5866,8 @@ static int method_get_voice_status(sd_bus_message *m,void *u,sd_bus_error *e)
         (g.volte_ready && ims_sip_tr_registered(&g.sip_tr)) ? "available" : "unavailable",
         active};
     for(size_t i=0;i<sizeof keys/sizeof keys[0] && r>=0;i++)r=sd_bus_message_append(reply,"{ss}",keys[i],vals[i]);
+    if(r>=0)r=sd_bus_message_append(reply,"{ss}","audio_route_verified",
+        audio_call_route_verified(g.volte_audio) ? "true" : "false");
     char value[32];
     if(g.cs_registration_valid)snprintf(value,sizeof value,"%u",g.cs_registration.reject_cause);else snprintf(value,sizeof value,"unknown");
     if(r>=0)r=sd_bus_message_append(reply,"{ss}","registration_cause",value);

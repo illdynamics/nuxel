@@ -127,9 +127,16 @@ def main():
         # GUI acceptance must prove the default; forcing it would mask a bug.
         if not app:
             require_true("SetAudioRoute", "s", route)
-        status = parse_status(bus("GetVoiceStatus"))
-        if status.get("audio_route") != route or status.get("calls") != "active":
-            raise RuntimeError("Active call route not confirmed")
+        # Async media open may still be completing. Observe, never force a GUI default.
+        route_deadline = time.monotonic() + 10
+        while True:
+            status = parse_status(bus("GetVoiceStatus"))
+            if (status.get("audio_route") == route and status.get("calls") == "active"
+                    and status.get("audio_route_verified") == "true"):
+                break
+            if time.monotonic() >= route_deadline:
+                raise RuntimeError("Active call route not confirmed")
+            time.sleep(0.5)
         require_true("AcceptanceBegin", "uuss", round_no, ident, route, candidate)
         armed = True
         print("Owner: listen on " + route + "; press * for PASS or # for FAIL within 30 seconds; silence/timeout is not a PASS.", flush=True)
