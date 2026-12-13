@@ -313,3 +313,48 @@ def test_daemon_uses_kernel_nci_path(tmp_path):
     assert out["success"] is True and fake.calls[:2] == ["open", "start_poll"]
     out = d.disable()
     assert out["state"] == "OFF" and "close" in fake.calls
+
+
+def test_final_pending_and_once_grants_fail_closed(tmp_path, monkeypatch):
+    from nuxel_nfc import policy
+    monkeypatch.setattr(policy, "PERMISSIONS_DIR", str(tmp_path))
+    path = tmp_path / "org.nuxel.Test.json"
+    for record in ({"decision": "ask", "granted": None}, {},
+                   {"granted": True, "duration": "once"}):
+        path.write_text(json.dumps({"nfc": record}))
+        assert not policy.authorize("org.nuxel.Test", "scan")["allowed"]
+    path.write_text(json.dumps({"nfc": {"granted_at": "2026-12-13T00:00:00Z",
+                                       "duration": "always", "portal_type": "nfc"}}))
+    assert policy.authorize("org.nuxel.Test", "scan")["allowed"]
+    assert not policy.authorize("../org.nuxel.Test", "scan")["allowed"]
+
+
+def test_final_netlink_ack_and_errno(monkeypatch):
+    import struct
+    from nuxel_nfc import kernel_nci as kn
+    class Sock:
+        def __init__(self, number):
+            self.number = number
+        def recvfrom(self, size):
+            return struct.pack("=IHHIIi", 20, 2, 0, 3, 0, self.number), (0, 0)
+    monkeypatch.setattr(kn.select, "select", lambda *args: ([args[0][0]], [], []))
+    assert kn._recv(Sock(0), 1, seq=3, ack=True)[0]["ack"]
+    with pytest.raises(kn.KernelNciError) as exc:
+        kn._recv(Sock(-1), 1, seq=3, ack=True)
+    assert exc.value.code == "EPERM"
+
+
+def test_final_kernel_target_and_clear(tmp_path):
+    class Fake:
+        fd = 9
+        def targets(self, timeout_s):
+            return [{"target_index": 7, "protocols": 4, "uid": "04:11:22:33"}]
+        def set_target(self, idx, proto, uid):
+            self.selected = (idx, proto, uid)
+    fake = Fake()
+    d = NfcDaemon(kernel=fake, root=str(tmp_path), state_path=str(tmp_path / "state.json"))
+    d.state = "READY"
+    result = d.scan(timeout_s=1, read_ndef=False)
+    assert result["success"] and fake.selected[0] == 7
+    assert d.status()["last_tag"] is None
+    assert d.clear()["state"] == "READY"

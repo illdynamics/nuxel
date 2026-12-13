@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 PERMISSIONS_DIR = os.environ.get("NUXEL_PERMISSIONS_DIR") or "/var/lib/nuxel/permissions"
 CAPABILITY = "nfc"
@@ -49,10 +50,10 @@ def _safe(app_id):
 
 
 def _grants(app_id):
-    if not app_id:
+    if not isinstance(app_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,255}", app_id) or ".." in app_id:
         return {}
     base = PERMISSIONS_DIR
-    for name in (_safe(app_id), app_id):
+    for name in (_safe(app_id),):
         path = os.path.join(base, name + ".json")
         try:
             with open(path, "r", encoding="utf-8") as fh:
@@ -107,7 +108,18 @@ def authorize(app_id, verb, scope=TAG_VERBS):
     if any(rec.get("decision") == "deny" or rec.get("granted") is False
            for rec in records):
         return {"allowed": False, "reason": "explicit deny", "source": "explicit-deny"}
-    if not records:
-        return {"allowed": False, "reason": "capability not granted",
+    # permD grants use granted_at/duration/portal_type; explicit legacy
+    # granted=True and decision=allow are also accepted. A pending/unknown
+    # decision is never an allow. One-shot grants need atomic permD consumption.
+    def positive(rec):
+        if rec.get("decision") not in (None, "allow"):
+            return False
+        if rec.get("duration") == "once":
+            return False
+        return (rec.get("granted") is True or rec.get("decision") == "allow" or
+                (bool(rec.get("granted_at")) and rec.get("duration") in ("always", "session")
+                 and rec.get("portal_type") == CAPABILITY))
+    if not any(positive(rec) for rec in records):
+        return {"allowed": False, "reason": "capability not explicitly granted or requires permD consumption",
                 "source": "not-granted"}
     return {"allowed": True, "reason": "grant", "source": "grant"}

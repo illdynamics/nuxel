@@ -119,7 +119,8 @@ class NfcDaemon:
             "available": True,
             "pid": os.getpid(),
         }
-        inv["last_tag"] = self._public_tag()
+        # Status is ungated; do not expose tag contents via inventory/status.
+        inv["last_tag"] = None
         return inv
 
     def _public_tag(self):
@@ -138,7 +139,8 @@ class NfcDaemon:
                 "supported": bool(kernel_ok or inv["vendor_transport_present"]),
                 "ready": self.state in ("READY", "TAG_PRESENT"),
                 "enabled": self.state in ("READY", "SCANNING", "TAG_PRESENT"),
-                "device_open": bool(kernel_ok or
+                "device_open": bool((self.kernel is not None and
+                                     getattr(self.kernel, "fd", -1) >= 0) or
                                     (self.transport is not None and self.transport.fd >= 0)),
                 "protocol": abi.PROTOCOL_NAME,
                 "protocol_verified": abi.PROTOCOL_VERIFIED,
@@ -244,6 +246,7 @@ class NfcDaemon:
                     pass
             self.controller = None
             self.kernel = None
+            self.last_tag = None
             self.state = "OFF"
             self._cancel.clear()
             self._write_state()
@@ -280,9 +283,7 @@ class NfcDaemon:
                     "error_code": "NO_TAG", "tag": None,
                     "tag_test_supported": True}
         target = targets[0]
-        active = self.controller
-        if active is None:
-            active = nci.NciController(self.kernel)
+        active = ctrl
         active.set_target(target["target_index"],
                           kernel_nci.protocol_from_mask(target.get("protocols")),
                           target.get("uid"))
@@ -314,7 +315,7 @@ class NfcDaemon:
                 else:
                     tag["ndef"] = ndef.parse_message(msg)
                     tag["ndef_raw_sha256"] = _sha256_hex(msg)
-            except (nci.NciError, ndef.NdefError) as exc:
+            except (KernelNciError, nci.NciError, ndef.NdefError) as exc:
                 tag["ndef_error"] = getattr(exc, "code", "NDEF_ERROR") + ": " + str(exc)
         self.last_tag = tag
         self.state = "TAG_PRESENT"
@@ -481,7 +482,7 @@ class NfcDaemon:
     def clear(self):
         with self.lock:
             self.last_tag = None
-            self.state = "READY" if self.transport.fd >= 0 else "OFF"
+            self.state = "READY" if self.state in ("READY", "TAG_PRESENT") else self.state
             self._write_state()
             return {"success": True, "state": self.state}
 
@@ -561,6 +562,7 @@ def serve(socket_path=None):
                 if _peer_uid(conn) != 0:
                     conn.sendall(b'{"success":false,"error":"permission_denied","error_code":"EPERM"}\n')
                     continue
+                conn.settimeout(5.0)
                 raw = b""
                 while not raw.endswith(b"\n") and len(raw) <= MAX_REQUEST:
                     chunk = conn.recv(4096)
@@ -572,6 +574,8 @@ def serve(socket_path=None):
                     continue
                 try:
                     req = json.loads(raw.decode("utf-8"))
+                    if not isinstance(req, dict):
+                        raise ValueError("request must be an object")
                     verb = str(req.get("verb", ""))
                     app_id = req.get("app_id")
                     params = req.get("params") or {}
@@ -587,6 +591,9 @@ def serve(socket_path=None):
                     traceback.print_exc()
                     out = {"success": False, "error": str(exc), "error_code": "EINTERNAL"}
                 conn.sendall(json.dumps(out, sort_keys=True).encode() + b"\n")
+            except (OSError, socket.timeout):
+                # A disconnected/idle client must not kill the service.
+                pass
             finally:
                 conn.close()
     finally:
@@ -686,7 +693,7 @@ def main(argv=None):
                                   "read_ndef": not args.no_ndef},
                          timeout_s=args.timeout + 8, app_id=args.app_id)
         elif args.cmd == "read":
-            out = client("read")
+            out = client("read", app_id=args.app_id)
         elif args.cmd == "write":
             out = client("write", {"confirm": bool(args.confirm),
                                    "kind": args.kind, "value": args.value,
@@ -697,7 +704,8 @@ def main(argv=None):
         out = inventory.inventory()
         out["service"] = {"available": False, "state": "OFF",
                           "reason": "nuxel-nfcd is not running"}
-        out["success"] = True
+        out["success"] = args.cmd in (None, "status", "inventory")
+        out["error_code"] = "SERVICE_UNAVAILABLE"
         out["schema"] = STATUS_SCHEMA
     print(json.dumps(out, indent=2, sort_keys=True))
     return 0 if out.get("success", True) else 1
