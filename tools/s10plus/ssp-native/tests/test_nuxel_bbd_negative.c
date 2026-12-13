@@ -610,7 +610,7 @@ static void test_short_version_and_truncated_record(void)
     struct rx_pkt p = {0};
     uint8_t payload[] = { RPC_GET_VERSION_RESPONSE, 4, 0xb0, 0x75, 0x47, 0 };
     p.size = sizeof payload;
-    memcpy(p.payload, payload, sizeof payload);
+    p.payload = payload;
     on_pkt(&p, &s);
     assert(!s.got_version);
     uint8_t blob[] = { 0xf1, 0 };

@@ -174,18 +174,11 @@ def parse_raw_gravity(raw):
 
 
 class SensorHubControl:
-    """Drive the S10+ sensor-hub kernel control nodes honestly.
+    """Observe the S10+ sensor hub without owning hardware initialization.
 
-    ``ensure_streaming`` performs the two operations Nuxel can legitimately
-    perform from Fedora userspace:
-
-    * write ``ESW:READY`` to ``/dev/bbd_control`` so the kernel's BBD/SSP
-      bridge initialises the MCU when an LHD patch runtime is available;
-    * set the accelerometer bit in ``/sys/class/sensors/ssp_sensor/enable``.
-
-    It then *waits for a real non-zero ``raw_data`` sample*.  If the Android
-    ``lhd`` runtime (or its bionic linker) is absent, the MCU cannot be
-    patched and this method returns ``streaming=False`` with that exact reason.
+    The native bridge/kernel own initialization and streaming. This class
+    must never emit ESW:READY, manipulate enable bits, or start Android lhd.
+    A nonzero raw vector alone is not proof of continuing hardware freshness.
     """
 
     def __init__(self, root="/", raw_path=None, enable_path=None,
@@ -287,11 +280,16 @@ class SensorHubControl:
         kernel/bridge own bring-up and this method only observes the result.
         """
         now = time.monotonic()
-        if not force and self._last_status and self._last_status.get("streaming"):
-            return self._last_status
+        # A previous successful read is not a permanent streaming lease.
+        # Always observe the current node, including within the retry window.
+        current = self.status()
+        if not force and current.get("streaming"):
+            self._last_status = current
+            return current
         if not force and self._last_attempt and (
                 (now - self._last_attempt) * 1000.0 < self.retry_interval_ms):
-            return self._last_status or self.status()
+            self._last_status = current
+            return current
         self._last_attempt = now
 
         # Native bridge ABI: the kernel owns initialization.  Observe only.
@@ -389,7 +387,9 @@ class SysfsAccelSource:
             raise SourceUnavailable("sensor-hub raw_data is not numeric: %r" % raw)
         from math import isfinite
         mag = gravity_magnitude((x, y, z))
-        if not isfinite(mag) or mag < 1.0:
+        if not isfinite(mag):
+            raise SourceUnavailable("sensor-hub accelerometer contains non-finite values")
+        if mag < 1.0:
             raise SourceUnavailable("sensor-hub accelerometer is zero (MCU not streaming)")
         # Normalise the LSB vector to 1 g so the policy's weak/flat thresholds
         # are meaningful.  Direction (the part rotation uses) is unchanged.
