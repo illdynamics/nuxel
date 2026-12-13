@@ -34,6 +34,8 @@ typedef struct {
     GtkWidget *end_button;
     GtkWidget *call_status;
     GtkWidget *reject_button;
+    GtkWidget *tab_keypad;
+    gboolean call_snapshot_valid;
     GtkWidget *network_label;
     GtkWidget *call_log_list;
     GtkWidget *call_log_empty;
@@ -233,6 +235,7 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
     /* Last stage of a refresh: only this callback clears the in-flight flag. */
     dialer->refreshing = FALSE;
     dialer->refresh_status_inflight = FALSE;
+    dialer->call_snapshot_valid = FALSE;
     if (!reply || error) {
         /* A transport failure is not an authoritative empty call list. */
         gtk_label_set_text(GTK_LABEL(dialer->call_status), error ? error->message : "Call state unknown");
@@ -248,6 +251,7 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
             dialer_update_ui(dialer);
             return;
         }
+        dialer->call_snapshot_valid = TRUE;
         gboolean was_call = dialer->in_call;
         if (g_variant_n_children(list)) {
             guint id; const char *state, *number; gboolean incoming;
@@ -268,8 +272,14 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
                 if (rank > pick_rank) { pick = (int)k; pick_rank = rank; }
             }
             g_variant_get_child(list, (gsize)pick, "(u&s&sb)", &id, &state, &number, &incoming);
+            gboolean new_offer = is_incoming_offer(state, incoming) &&
+                (!dialer->incoming || dialer->call_id != id);
             dialer->in_call = TRUE;
             dialer->incoming = is_incoming_offer(state, incoming);
+            if (new_offer && dialer->tab_keypad) {
+                gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(dialer->tab_keypad), TRUE);
+                gtk_stack_set_visible_child_name(GTK_STACK(dialer->stack), "keypad");
+            }
             if (dialer->call_id != id || g_strcmp0(dialer->native_state, state)) {
                 dialer_log_call(dialer, number, state);
                 dialer->call_id = id;
@@ -571,6 +581,7 @@ native_answer(GtkWidget *button, gpointer user)
 {
     (void)button;
     NuxelDialer *dialer = user;
+    if (!dialer->call_snapshot_valid) return;
     if (dialer->incoming && dialer->call_id)
         native_command(dialer, "AnswerCallById", g_variant_new("(u)", dialer->call_id), "call:initiate");
     else if (dialer->in_call && dialer->call_id)
@@ -582,6 +593,7 @@ native_reject(GtkButton *button, gpointer user)
 {
     (void)button;
     NuxelDialer *dialer = user;
+    if (!dialer->call_snapshot_valid) return;
     if (dialer->incoming && dialer->call_id)
         native_command(dialer, "RejectCall", g_variant_new("(u)", dialer->call_id), "call:end");
 }
@@ -670,7 +682,8 @@ on_answer_offer(GtkButton *b, gpointer user)
     (void)b;
     NuxelDialer *dialer = user;
     if (!dialer) return;
-    if (!nuxel_radio_available(&dialer->radio)) return;
+    if (!nuxel_radio_available(&dialer->radio) || !dialer->call_snapshot_valid ||
+        !dialer->offer_id || dialer->command_pending) return;
     /* AnswerCall in radiod picks the offered leg; the running call stays up
      * until the owner ends it, so the speaker toggle keeps acting on it.
      * Hide the button for this offer so a refresh cannot re-present it. */
@@ -1040,11 +1053,11 @@ dialer_update_ui(NuxelDialer *dialer)
         gtk_widget_add_css_class(dialer->end_button,
                                  dialer->incoming ? "nuxel-call" : "nuxel-end");
         gtk_widget_set_visible(dialer->end_button, dialer->in_call);
-        gtk_widget_set_sensitive(dialer->end_button, !dialer->command_pending);
+        gtk_widget_set_sensitive(dialer->end_button, !dialer->command_pending && dialer->call_snapshot_valid);
     }
     if (dialer->reject_button) {
         gtk_widget_set_visible(dialer->reject_button, dialer->in_call && dialer->incoming);
-        gtk_widget_set_sensitive(dialer->reject_button, !dialer->command_pending);
+        gtk_widget_set_sensitive(dialer->reject_button, !dialer->command_pending && dialer->call_snapshot_valid);
     }
     dialer_update_capabilities(dialer);
 }
@@ -1483,6 +1496,7 @@ activate_cb(GtkApplication *app, gpointer user_data)
     gtk_widget_set_margin_end(switcher, 12);
     gtk_widget_set_margin_bottom(switcher, 6);
     GtkWidget *tab_keypad = gtk_toggle_button_new_with_label("Keypad");
+    dialer->tab_keypad = tab_keypad;
     GtkWidget *tab_recents = gtk_toggle_button_new_with_label("Recents");
     gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(tab_recents), GTK_TOGGLE_BUTTON(tab_keypad));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tab_keypad), TRUE);
