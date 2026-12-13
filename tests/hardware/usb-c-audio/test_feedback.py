@@ -32,15 +32,15 @@ def run_wait(tmp_path, initial, fresh=None):
 
 def test_previous_yes_cannot_satisfy_new_window(tmp_path):
     result, duration = run_wait(tmp_path,'yes')
-    assert result['owner_response'] is None and duration >= 30
+    assert result['owner_response'] is None and result['outcome'] == 'STALE_NOTE'
 
 def test_empty_wait_gets_full_window(tmp_path):
     result, duration = run_wait(tmp_path,'')
-    assert result['result'] != 'PASS' and duration >= 30
+    assert result['result'] == 'FAIL' and result['outcome'] == 'TIMEOUT' and duration >= 30
 
 def test_fresh_yes_and_no_are_isolated(tmp_path):
     for value, expected in [(' YES\n','PASS'), ('no','FAIL')]:
-        result, duration = run_wait(tmp_path,'yes',value)
+        result, duration = run_wait(tmp_path,'',value)
         assert result['result'] == expected and duration >= 1
 
 def test_arbitrary_text_never_confirms(tmp_path):

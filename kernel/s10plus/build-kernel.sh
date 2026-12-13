@@ -369,6 +369,58 @@ if [[ "${USE_FRAGMENT}" = "1" ]]; then
     echo "[nuxel-s10plus-kernel] capability fragment applied + olddefconfig"
 fi
 
+# --- isolated USB-C native transfer experiment (opt-in only) ---
+# Preserve the normal capability fragment and all existing parity gates.
+if [[ "${NUXEL_USBC_NATIVE:-0}" = "1" ]]; then
+    echo "[kernel] USB-C native UAC experiment: disabling Samsung offload"
+    "${KSRC}/scripts/config" --file "${KOUT}/.config" --enable SND_USB_AUDIO --disable SND_EXYNOS_USB_AUDIO
+    "${MAKE}" O="${KOUT}" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" HOSTCFLAGS="${HOSTCFLAGS}" KCFLAGS="${KCFLAGS}" olddefconfig
+    grep -qx 'CONFIG_SND_USB_AUDIO=y' "${KOUT}/.config" || { echo '[kernel] native USB audio missing' >&2; exit 1; }
+    if grep -Eq '^CONFIG_SND_EXYNOS_USB_AUDIO=[ym] a compiler diagnostic race the NFC or USBNET drivers out of the
+# final kernel: both are mandatory on this image and each has an independent
+# parity gate (tools/s10plus/verify-kernel-nfc.py / verify-kernel-usbnet.py).
+echo "[kernel] building mandatory NFC + USBNET driver objects..."
+"${MAKE}" O="${KOUT}" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" \
+    HOSTCFLAGS="${HOSTCFLAGS}" -j"${JOBS}" KCFLAGS="${KCFLAGS}" \
+    drivers/nfc/sec_nfc.o drivers/nfc/s3fwrn5/ \
+    drivers/usb/gadget/function/f_ncm.o \
+    drivers/usb/gadget/function/f_ecm.o \
+    drivers/usb/gadget/function/f_eem.o \
+    drivers/usb/gadget/function/f_subset.o
+
+
+echo "[kernel] asm-generic + archprepare (generated uapi headers for host tools)..."
+"${MAKE}" O="${KOUT}" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" \
+    HOSTCFLAGS="${HOSTCFLAGS}" asm-generic archprepare
+
+echo "[kernel] user-namespace source gate..."
+python3 "${NUXEL_ROOT}/tools/s10plus/verify-kernel-userns.py" --src "${KSRC}" --config "${KOUT}/.config"
+
+echo "[kernel] Building Image.gz + dtbs (jobs=${JOBS})..."
+"${MAKE}" O="${KOUT}" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" \
+    HOSTCFLAGS="${HOSTCFLAGS}" -j"${JOBS}" KCFLAGS="${KCFLAGS}" Image.gz dtbs
+
+echo "[kernel] Done."
+if [[ "${USE_FRAGMENT}" = "1" ]]; then
+    echo "[kernel] capability parity:"
+    if ! python3 "${NUXEL_ROOT}/tools/s10plus/verify-kernel-config.py" \
+            --config "${KOUT}/.config" --quiet; then
+        echo "[kernel] ERROR: built .config is not the live S10+ capability set" >&2
+        exit 1
+    fi
+fi
+ls -lh "${KOUT}/arch/arm64/boot/Image.gz" 2>/dev/null || echo "[kernel] WARN: Image.gz missing"
+find "${KOUT}/arch/arm64/boot/dts" -name 'exynos9820-beyond2lte*.dtb' 2>/dev/null || true
+
+if [[ "${USE_FRAGMENT}" = "1" ]]; then
+    python3 "${NUXEL_ROOT}/tools/s10plus/verify-kernel-nfc.py" --build "${KOUT}" --quiet
+    python3 "${NUXEL_ROOT}/tools/s10plus/verify-kernel-usbnet.py" --build "${KOUT}" --quiet
+fi
+ "${KOUT}/.config"; then
+        echo '[kernel] Samsung USB audio offload remains enabled' >&2; exit 1
+    fi
+fi
+
 # --- build ---
 # Never let a compiler diagnostic race the NFC or USBNET drivers out of the
 # final kernel: both are mandatory on this image and each has an independent

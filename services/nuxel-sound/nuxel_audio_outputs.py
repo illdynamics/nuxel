@@ -810,7 +810,8 @@ class AudioOutputManager:
         # A speaker listening level is not a safe initial headset level.
         # Preserve subsequent headset adjustments; cap only a transition in.
         if old_vol is not None and target.get("kind") == KIND_USB:
-            old_vol = min(old_vol, target.get("volume_percent") or 20, 20)
+            target_vol = target.get("volume_percent")
+            old_vol = min(old_vol, target_vol if target_vol is not None else 20, 20)
         old_mute = bool(old.get("mute", False))
         if old_vol is not None:
             if self.backend.set_volume(target_name, old_vol):
@@ -833,6 +834,12 @@ class AudioOutputManager:
             self._call_route_callback(target)
             return {"success": True, "changed": False, "sink": target_name,
                     "moved_streams": 0, "volume_notes": []}
+        if target.get("kind") == KIND_USB:
+            target_vol = target.get("volume_percent")
+            initial = min(20, target_vol) if target_vol is not None else 20
+            if not self.backend.set_volume(target_name, initial):
+                return {"success": False, "error": "USB_SAFE_VOLUME_FAILED",
+                        "detail": "refusing USB route without safe initial volume"}
         volume_notes = self._copy_volume_and_mute(prior_name, target)
         if not self.backend.set_default(target_name):
             self._last_error = "pactl set-default-sink %s failed" % target_name
