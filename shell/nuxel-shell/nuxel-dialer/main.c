@@ -58,12 +58,10 @@ typedef struct {
     NuxelRadioClient radio;
     gboolean modem_ready;
     gboolean incoming, command_pending, refreshing, refresh_again;
-    /* A refresh is one GetVoiceStatus -> GetCalls cycle.  These split the
-     * in-flight state so a request can tell WHICH half is running: a duplicate
-     * status request is dropped, a deferred refresh starts a NEW cycle. */
-    gboolean refresh_status_inflight;  /* cycle is past GetVoiceStatus */
-    gboolean refresh_again_serial;     /* deferred refresh = new cycle */
-    gint64 refresh_started_us;
+    /* Call offers must not wait behind registration/status. Each read is
+     * independently single-flight; the RadioClient always completes requests
+     * (including its finite timeout). */
+    gboolean refresh_status_inflight;
     guint call_id;
     guint offer_id;               /* id of a waiting (second) incoming offer */
     gchar *native_state;
@@ -232,9 +230,7 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
     NuxelDialer *dialer = user;
     if (!dialer || !dialer->display_label || !GTK_IS_LABEL(dialer->display_label))
         return;
-    /* Last stage of a refresh: only this callback clears the in-flight flag. */
     dialer->refreshing = FALSE;
-    dialer->refresh_status_inflight = FALSE;
     dialer->call_snapshot_valid = FALSE;
     if (!reply || error) {
         /* A transport failure is not an authoritative empty call list. */
@@ -249,7 +245,7 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
             dialer->refreshing = FALSE;
             gtk_label_set_text(GTK_LABEL(dialer->call_status), "Call list reply malformed");
             dialer_update_ui(dialer);
-            return;
+            goto replay;
         }
         dialer->call_snapshot_valid = TRUE;
         gboolean was_call = dialer->in_call;
@@ -357,9 +353,9 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
         g_variant_unref(list);
     }
     dialer_update_ui(dialer);
+replay:
     if (dialer->refresh_again) {
         dialer->refresh_again = FALSE;
-        dialer->refresh_again_serial = TRUE;
         native_refresh(dialer);
     }
 }
@@ -370,17 +366,17 @@ native_status(GVariant *reply, const GError *error, gpointer user)
     NuxelDialer *dialer = user;
     if (!dialer || !dialer->display_label || !GTK_IS_LABEL(dialer->display_label))
         return;
+    dialer->refresh_status_inflight = FALSE;
     if (!reply || error) {
-        dialer->refreshing = FALSE; dialer->refresh_status_inflight = FALSE;
         dialer->modem_ready = FALSE;
         if (getenv("NUXEL_DIALER_TRACE"))
             g_message("[DialerProbe] status unavailable: %s", error ? error->message : "no reply");
-        gtk_label_set_text(GTK_LABEL(dialer->call_status),
-                           "Call state unknown; native service unavailable");
+        if (!dialer->call_snapshot_valid)
+            gtk_label_set_text(GTK_LABEL(dialer->call_status), "Radio status unavailable");
         if (dialer->network_label)
             gtk_label_set_text(GTK_LABEL(dialer->network_label), "Radio1 unavailable");
         dialer_update_ui(dialer);
-        goto read_calls;
+        return;
     }
     /* Both D-Bus shapes are accepted: the MethodReturn "(a{ss})" tuple and a
      * bare a{ss}.  Dereferencing the tuple as a dict made g_variant_lookup
@@ -392,10 +388,8 @@ native_status(GVariant *reply, const GError *error, gpointer user)
     else if (g_variant_is_of_type(reply, G_VARIANT_TYPE("a{ss}")))
         dict = g_variant_ref(reply);
     else {
-        dialer->refreshing = FALSE; dialer->refresh_status_inflight = FALSE;
-        gtk_label_set_text(GTK_LABEL(dialer->call_status), "Call status reply malformed");
         dialer_update_ui(dialer);
-        goto read_calls;
+        return;
     }
     const char *registration = "unknown", *audio = "unknown", *list = "unknown";
     const char *ims = "unknown", *voice = "unknown", *call_audio = "unknown";
@@ -464,56 +458,25 @@ native_status(GVariant *reply, const GError *error, gpointer user)
     g_variant_unref(dict);
     if (getenv("NUXEL_DIALER_TRACE"))
         g_message("[DialerProbe] status valid=%d modem_ready=%d", valid, dialer->modem_ready);
-    if (!valid) {
-        /* Registration/status and the authoritative call list are independent. */
-        gtk_label_set_text(GTK_LABEL(dialer->call_status), "Call list status unknown");
-        dialer_update_ui(dialer);
-    }
-read_calls:
-    /* ONE refresh = GetVoiceStatus -> GetCalls, chained by this reply.  The
-     * 3 s poll must not start another cycle while this one is in flight (the
-     * old code re-armed unconditionally, so with a slow backend GetCalls
-     * requests queued 20-deep in front of a user's Dial -- the dialer appeared
-     * not to respond). */
-    dialer->refreshing = TRUE;
-    dialer->refresh_status_inflight = FALSE;
-    dialer->refresh_started_us = g_get_monotonic_time();
-    nuxel_radio_call(&dialer->radio, "GetCalls", NULL, "call:status", native_calls, dialer);
+    /* The status call is advisory; never overwrite a fresh GetCalls offer. */
+    (void)valid;
+    dialer_update_ui(dialer);
 }
 
 static void
 native_refresh(gpointer user)
 {
     NuxelDialer *dialer = user;
-    /* The previous revision dropped a refresh whenever one was in flight and
-     * relied on the callback to re-arm; a lost callback left `refreshing` TRUE
-     * forever and the Dialer never updated again (no call button arming, no
-     * incoming call UI).  Bound the in-flight flag and always re-arm.
-     *
-     * While a cycle is still waiting on GetVoiceStatus, a duplicate request is
-     * redundant (we are already about to read the call list): drop it.  While
-     * the cycle is PAST that stage only the previous cycle's GetCalls reply is
-     * pending anyway, so deferring would cost a whole extra round-trip; start
-     * a fresh cycle.  This is what used to make a Dial/Hangup issued right
-     * after the previous state change WAIT for the periodic poll's request to
-     * come back first (the "call again only works after ~30 s" slowness):
-     * the app's own refresh queued behind the poll in front of Dial. */
-    gint64 now_us = g_get_monotonic_time();
     if (dialer->refreshing) {
-        if (now_us - dialer->refresh_started_us < 6000000) {
-            /* An offer can arrive after either request was submitted. Keep
-             * one deferred replay rather than dropping the wakeup. */
-            dialer->refresh_again = TRUE;
-            return;
-        }
-        dialer->refreshing = FALSE;   /* stale request: never a permanent freeze */
-        dialer->refresh_status_inflight = FALSE;
+        dialer->refresh_again = TRUE;
+    } else {
+        dialer->refreshing = TRUE;
+        nuxel_radio_call(&dialer->radio, "GetCalls", NULL, "call:status", native_calls, dialer);
     }
-    dialer->refreshing = TRUE;
-    dialer->refresh_status_inflight = TRUE;
-    dialer->refresh_again_serial = FALSE;
-    dialer->refresh_started_us = now_us;
-    nuxel_radio_call(&dialer->radio, "GetVoiceStatus", NULL, NULL, native_status, dialer);
+    if (!dialer->refresh_status_inflight) {
+        dialer->refresh_status_inflight = TRUE;
+        nuxel_radio_call(&dialer->radio, "GetVoiceStatus", NULL, NULL, native_status, dialer);
+    }
 }
 
 static gboolean
