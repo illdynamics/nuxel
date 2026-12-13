@@ -9,6 +9,9 @@ import time
 import json
 from pathlib import Path
 
+OWNER_DECISION_SECONDS = 30
+GUI_APPS = ("nuxel-phone", "gnome-calls")
+
 BUS = ["busctl", "--system", "call", "nl.nuxel.Radio1Control",
        "/nl/nuxel/Radio1Control", "nl.nuxel.Radio1"]
 
@@ -79,7 +82,14 @@ def main():
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,48}", base):
         print("Invalid candidate token (max 48 characters).", file=sys.stderr)
         return 2
-    candidate = base + "-" + str(time.time_ns())
+    app = os.getenv("NUXEL_ACCEPTANCE_APP", "")
+    if app and app not in GUI_APPS:
+        print("Invalid NUXEL_ACCEPTANCE_APP", file=sys.stderr)
+        return 2
+    candidate = base + "-" + (app + "-" if app else "") + str(time.time_ns())
+    if len(candidate) >= 80:
+        print("Candidate including app and nonce is too long; use a short commit hash.", file=sys.stderr)
+        return 2
     ident = None
     armed = False
     dial_attempted = False
@@ -90,9 +100,12 @@ def main():
             raise RuntimeError("IMS voice is not ready")
         if parse_calls(bus("GetCalls")):
             raise RuntimeError("Existing call: refusing to dial")
-        dial_attempted = True
-        require_true("Dial", "s", "1200")
-        deadline = time.monotonic() + 40
+        if app:
+            print("Owner/agent: open " + app + " in foreground and dial 1200 from its UI now. Do not select Speaker.", flush=True)
+        else:
+            dial_attempted = True
+            require_true("Dial", "s", "1200")
+        deadline = time.monotonic() + (90 if app else 40)
         while time.monotonic() < deadline:
             calls = parse_calls(bus("GetCalls"))
             if len(calls) > 1 or (calls and calls[0][2]):
@@ -111,28 +124,32 @@ def main():
             time.sleep(1)
         else:
             raise RuntimeError("Timed out waiting for active call")
-        require_true("SetAudioRoute", "s", route)
+        # GUI acceptance must prove the default; forcing it would mask a bug.
+        if not app:
+            require_true("SetAudioRoute", "s", route)
         status = parse_status(bus("GetVoiceStatus"))
         if status.get("audio_route") != route or status.get("calls") != "active":
             raise RuntimeError("Active call route not confirmed")
         require_true("AcceptanceBegin", "uuss", round_no, ident, route, candidate)
         armed = True
-        print("Owner: listen on " + route + "; press * for PASS or # for FAIL.", flush=True)
-        deadline = time.monotonic() + 240
+        print("Owner: listen on " + route + "; press * for PASS or # for FAIL within 30 seconds; silence/timeout is not a PASS.", flush=True)
+        deadline = time.monotonic() + OWNER_DECISION_SECONDS
         result = "TIMEOUT"
-        while time.monotonic() < deadline:
+        while True:
+            # Final poll also accepts an on-time event delivered just after the
+            # local deadline; radiod rejects decisions at/after its own 30 s limit.
             lines = remote(["journalctl", "-u", "nuxel-radiod", "--no-pager", "-o", "cat", "--since=-5min"]).splitlines()
             for line in lines:
                 decision = matches_event(line, ident, round_no, route, candidate)
                 if decision:
                     result = decision
                     break
-            if result != "TIMEOUT":
+            if result != "TIMEOUT" or time.monotonic() >= deadline:
                 break
             calls = parse_calls(bus("GetCalls"))
             if len(calls) != 1 or calls[0] != (ident, "active", False):
                 raise RuntimeError("Test call no longer exclusively active")
-            time.sleep(2)
+            time.sleep(min(1, max(0, deadline - time.monotonic())))
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
         # Never print raw D-Bus or journal data (may contain subscriber identity).
         print("Acceptance stopped: " + type(exc).__name__, file=sys.stderr)
@@ -147,7 +164,7 @@ def main():
             if ident is not None:
                 calls = parse_calls(bus("GetCalls"))
                 if len(calls) == 1 and calls[0][0] == ident and not calls[0][2]:
-                    require_true("HangupCallById", ident)
+                    require_true("HangupCallById", "u", ident)
                 elif any(c[0] == ident for c in calls):
                     raise RuntimeError("Ambiguous cleanup: owner intervention required")
         except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):

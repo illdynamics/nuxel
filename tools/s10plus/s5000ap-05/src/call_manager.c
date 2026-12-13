@@ -190,6 +190,7 @@ static struct cm_call *alloc_call(struct cm *m)
                 E->calls[i].route =
                     (dr && (!strcmp(dr, "speaker") || !strcmp(dr, "loudspeaker")))
                     ? RTP_ROUTE_SPEAKER : RTP_ROUTE_EARPIECE;
+                E->calls[i].speaker = E->calls[i].route == RTP_ROUTE_SPEAKER;
             }
             E->calls[i].media_fd = -1;
             return &E->calls[i];
@@ -892,10 +893,10 @@ static bool cm_dial_impl(struct cm *m, const char *number, uint64_t now_ms,
     if (E->ops.audio.set_route) {
         enum rtp_audio_route prev = c->route;
         if (!E->ops.audio.set_route(E->ops.audio_user, c->route)) {
-            c->route = (prev == RTP_ROUTE_SPEAKER) ? RTP_ROUTE_EARPIECE : RTP_ROUTE_SPEAKER;
-            c->speaker = c->route == RTP_ROUTE_SPEAKER;
-            if (c->media) rtp_media_set_route(c->media, c->route);
-            (void)E->ops.audio.set_route(E->ops.audio_user, c->route);
+            /* Never silently switch a private handset call to loudspeaker.
+             * Keep the requested policy for a later explicit retry; the
+             * backend logs the failure and must not claim acoustic success. */
+            fprintf(stderr, "{\"event\":\"call_initial_route_failed\",\"route\":\"%s\"}\n", cm_route_name(prev));
         }
     }
     E->stats.dials++;

@@ -1,7 +1,11 @@
 import unittest
-from acceptance_controller import parse_calls, parse_status, matches_event
+from acceptance_controller import parse_calls, parse_status, matches_event, OWNER_DECISION_SECONDS, GUI_APPS
 
 class AcceptanceTests(unittest.TestCase):
+    def test_earpiece_acceptance_policy(self):
+        self.assertEqual(OWNER_DECISION_SECONDS, 30)
+        self.assertEqual(GUI_APPS, ("nuxel-phone", "gnome-calls"))
+
     def test_count_is_not_call_id(self):
         self.assertEqual(parse_calls('a(ussb) 1 42 "active" "1200" false'), [(42, "active", False)])
         self.assertEqual(parse_calls("a(ussb) 0"), [])

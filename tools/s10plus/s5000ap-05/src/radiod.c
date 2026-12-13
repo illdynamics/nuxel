@@ -5681,6 +5681,15 @@ static int method_send_dtmf(sd_bus_message *m,void *u,sd_bus_error *e)
                   cur_round, cur_call);
             return sd_bus_reply_method_return(m, "b", 1);
         }
+        /* A late star cannot certify an expired acoustic trial, even if the
+         * host journal poll is delayed. Keep test keys local until End. */
+        if (now_ms() - g.acceptance.mono_start_ms >= 30000u) {
+            g.acceptance.consumed = true;
+            diagf("owner_audio_acceptance_rejected",
+                  "\"round\":%u,\"call_id\":%u,\"reason\":\"decision_timeout\"",
+                  cur_round, cur_call);
+            return sd_bus_reply_method_return(m, "b", 1);
+        }
         bool pass = (digit[0] == '*');
         g.acceptance.consumed = true;
         g.acceptance.last_decision_call = cur_call;

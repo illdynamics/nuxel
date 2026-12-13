@@ -41,7 +41,7 @@ SYSTEM_BUS_IFACE = "nl.nuxel.Radio1"
 class CallAudioService(dbus.service.Object):
     def __init__(self, bus):
         self._mode = 1        # voice call mode (GNOME Calls is in-call)
-        self._speaker = True  # default matches radiod speaker-first
+        self._speaker = False  # handset-first policy; refreshed from radiod when active
         self._mic = True      # unmuted by default
         self._sysb = dbus.SystemBus()
         super().__init__(bus, OBJ_PATH)
@@ -58,10 +58,28 @@ class CallAudioService(dbus.service.Object):
             print("nuxel-callaudio-bridge: %s failed: %s" % (method, e), file=sys.stderr)
             return False
 
+    def _refresh_speaker(self):
+        """Use the shared read-only provider, not a second routing owner."""
+        try:
+            obj = self._sysb.get_object("nl.nuxel.Radio1Bridge", "/nl/nuxel/Radio1")
+            status = dbus.Interface(obj, SYSTEM_BUS_IFACE).GetVoiceStatus(timeout=2)
+            if str(status.get("calls", "")) == "active":
+                route = str(status.get("audio_route", ""))
+                if route in ("earpiece", "speaker"):
+                    self._speaker = route == "speaker"
+        except dbus.DBusException:
+            pass  # Keep the last known state; never toggle the hardware here.
+
     @dbus.service.method(IFACE, in_signature="u", out_signature="b")
     def SelectMode(self, mode):
         # 0 = default, 1 = voice call mode. radiod owns the real call mode;
         # we only track it truthfully and never reset the modem.
+        if int(mode) not in (0, 1):
+            return False
+        self._mode = int(mode)
+        self._refresh_speaker()
+        self.PropertiesChanged(IFACE, {"AudioMode": dbus.UInt32(self._mode),
+                                      "SpeakerState": dbus.UInt32(int(self._speaker))}, [])
         return True
 
     @dbus.service.method(IFACE, in_signature="b", out_signature="b")
@@ -70,6 +88,7 @@ class CallAudioService(dbus.service.Object):
         ok = self._radio("SetAudioRoute", "s", route)
         if ok:
             self._speaker = bool(enable)
+            self.PropertiesChanged(IFACE, {"SpeakerState": dbus.UInt32(int(self._speaker))}, [])
         return ok
 
     @dbus.service.method(IFACE, in_signature="b", out_signature="b")
@@ -85,6 +104,7 @@ class CallAudioService(dbus.service.Object):
             if prop == "AudioMode":
                 return dbus.UInt32(self._mode)
             if prop == "SpeakerState":
+                self._refresh_speaker()
                 return dbus.UInt32(1 if self._speaker else 0)
             if prop == "MicState":
                 return dbus.UInt32(1 if self._mic else 0)
@@ -93,6 +113,7 @@ class CallAudioService(dbus.service.Object):
     @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="s", out_signature="a{sv}")
     def GetAll(self, iface):
         if iface == IFACE:
+            self._refresh_speaker()
             return {
                 "AudioMode": dbus.UInt32(self._mode),
                 "SpeakerState": dbus.UInt32(1 if self._speaker else 0),
