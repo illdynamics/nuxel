@@ -33,6 +33,9 @@ typedef struct {
     GtkWidget *call_button;
     GtkWidget *end_button;
     GtkWidget *call_status;
+    GtkWidget *reject_button;
+    GtkWidget *tab_keypad;
+    gboolean call_snapshot_valid;
     GtkWidget *network_label;
     GtkWidget *call_log_list;
     GtkWidget *call_log_empty;
@@ -55,12 +58,10 @@ typedef struct {
     NuxelRadioClient radio;
     gboolean modem_ready;
     gboolean incoming, command_pending, refreshing, refresh_again;
-    /* A refresh is one GetVoiceStatus -> GetCalls cycle.  These split the
-     * in-flight state so a request can tell WHICH half is running: a duplicate
-     * status request is dropped, a deferred refresh starts a NEW cycle. */
-    gboolean refresh_status_inflight;  /* cycle is past GetVoiceStatus */
-    gboolean refresh_again_serial;     /* deferred refresh = new cycle */
-    gint64 refresh_started_us;
+    /* Call offers must not wait behind registration/status. Each read is
+     * independently single-flight; the RadioClient always completes requests
+     * (including its finite timeout). */
+    gboolean refresh_status_inflight;
     guint call_id;
     guint offer_id;               /* id of a waiting (second) incoming offer */
     gchar *native_state;
@@ -216,18 +217,23 @@ dialer_start_duration(NuxelDialer *dialer)
         dialer->duration_timer = g_timeout_add_seconds(1, dialer_duration_tick, dialer);
 }
 
+static gboolean
+is_incoming_offer(const char *state, gboolean incoming)
+{
+    return incoming && (!strcmp(state, "incoming") || !strcmp(state, "ringing") ||
+                        !strcmp(state, "waiting"));
+}
+
 static void
 native_calls(GVariant *reply, const GError *error, gpointer user)
 {
     NuxelDialer *dialer = user;
     if (!dialer || !dialer->display_label || !GTK_IS_LABEL(dialer->display_label))
         return;
-    /* Last stage of a refresh: only this callback clears the in-flight flag. */
     dialer->refreshing = FALSE;
-    dialer->refresh_status_inflight = FALSE;
+    dialer->call_snapshot_valid = FALSE;
     if (!reply || error) {
-        dialer->in_call = FALSE; dialer->incoming = FALSE;
-        dialer_stop_duration(dialer);
+        /* A transport failure is not an authoritative empty call list. */
         gtk_label_set_text(GTK_LABEL(dialer->call_status), error ? error->message : "Call state unknown");
     } else {
         GVariant *list = NULL;
@@ -239,8 +245,9 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
             dialer->refreshing = FALSE;
             gtk_label_set_text(GTK_LABEL(dialer->call_status), "Call list reply malformed");
             dialer_update_ui(dialer);
-            return;
+            goto replay;
         }
+        dialer->call_snapshot_valid = TRUE;
         gboolean was_call = dialer->in_call;
         if (g_variant_n_children(list)) {
             guint id; const char *state, *number; gboolean incoming;
@@ -255,14 +262,20 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
                 guint kid; const char *ks, *kn; gboolean kin;
                 g_variant_get_child(list, k, "(u&s&sb)", &kid, &ks, &kn, &kin);
                 int rank = (!strcmp(ks, "active") || !strcmp(ks, "held")) ? 3
+                         : is_incoming_offer(ks, kin) ? 1
                          : (!strcmp(ks, "dialing") || !strcmp(ks, "proceeding") ||
-                            !strcmp(ks, "ringing") || !strcmp(ks, "connecting")) ? 2
-                         : (!strcmp(ks, "incoming") || !strcmp(ks, "waiting")) ? 1 : 0;
+                            !strcmp(ks, "ringing") || !strcmp(ks, "connecting")) ? 2 : 0;
                 if (rank > pick_rank) { pick = (int)k; pick_rank = rank; }
             }
             g_variant_get_child(list, (gsize)pick, "(u&s&sb)", &id, &state, &number, &incoming);
+            gboolean new_offer = is_incoming_offer(state, incoming) &&
+                (!dialer->incoming || dialer->call_id != id);
             dialer->in_call = TRUE;
-            dialer->incoming = !strcmp(state, "incoming") || !strcmp(state, "waiting");
+            dialer->incoming = is_incoming_offer(state, incoming);
+            if (new_offer && dialer->tab_keypad) {
+                gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(dialer->tab_keypad), TRUE);
+                gtk_stack_set_visible_child_name(GTK_STACK(dialer->stack), "keypad");
+            }
             if (dialer->call_id != id || g_strcmp0(dialer->native_state, state)) {
                 dialer_log_call(dialer, number, state);
                 dialer->call_id = id;
@@ -284,15 +297,18 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
                 /* An offered leg exists next to a different, connected/out
                  * leg: that is the call-waiting case the button is for. */
                 gboolean have_offer = FALSE, have_other = FALSE;
+                guint previous_offer_id = dialer->offer_id;
                 dialer->offer_id = 0;
                 for (gsize k = 0; k < g_variant_n_children(list); k++) {
                     guint kid; const char *ks, *kn; gboolean kin;
                     g_variant_get_child(list, k, "(u&s&sb)", &kid, &ks, &kn, &kin);
-                    if (!strcmp(ks, "incoming") || !strcmp(ks, "waiting")) {
+                    if (is_incoming_offer(ks, kin)) {
                         have_offer = TRUE;
                         if (kid != id) dialer->offer_id = kid;
                     } else if (kid != id) have_other = TRUE;
                 }
+                if (previous_offer_id != dialer->offer_id)
+                    dialer->offer_answered = FALSE;
                 gtk_widget_set_visible(dialer->answer_offer_button,
                                        have_offer && have_other && !dialer->offer_answered && dialer->offer_id);
             }
@@ -337,9 +353,9 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
         g_variant_unref(list);
     }
     dialer_update_ui(dialer);
+replay:
     if (dialer->refresh_again) {
         dialer->refresh_again = FALSE;
-        dialer->refresh_again_serial = TRUE;
         native_refresh(dialer);
     }
 }
@@ -350,14 +366,13 @@ native_status(GVariant *reply, const GError *error, gpointer user)
     NuxelDialer *dialer = user;
     if (!dialer || !dialer->display_label || !GTK_IS_LABEL(dialer->display_label))
         return;
+    dialer->refresh_status_inflight = FALSE;
     if (!reply || error) {
-        dialer->refreshing = FALSE; dialer->refresh_status_inflight = FALSE;
         dialer->modem_ready = FALSE;
-        dialer->in_call = FALSE; dialer->incoming = FALSE;
         if (getenv("NUXEL_DIALER_TRACE"))
             g_message("[DialerProbe] status unavailable: %s", error ? error->message : "no reply");
-        gtk_label_set_text(GTK_LABEL(dialer->call_status),
-                           "Call state unknown; native service unavailable");
+        if (!dialer->call_snapshot_valid)
+            gtk_label_set_text(GTK_LABEL(dialer->call_status), "Radio status unavailable");
         if (dialer->network_label)
             gtk_label_set_text(GTK_LABEL(dialer->network_label), "Radio1 unavailable");
         dialer_update_ui(dialer);
@@ -373,8 +388,6 @@ native_status(GVariant *reply, const GError *error, gpointer user)
     else if (g_variant_is_of_type(reply, G_VARIANT_TYPE("a{ss}")))
         dict = g_variant_ref(reply);
     else {
-        dialer->refreshing = FALSE; dialer->refresh_status_inflight = FALSE;
-        gtk_label_set_text(GTK_LABEL(dialer->call_status), "Call status reply malformed");
         dialer_update_ui(dialer);
         return;
     }
@@ -445,56 +458,25 @@ native_status(GVariant *reply, const GError *error, gpointer user)
     g_variant_unref(dict);
     if (getenv("NUXEL_DIALER_TRACE"))
         g_message("[DialerProbe] status valid=%d modem_ready=%d", valid, dialer->modem_ready);
-    if (!valid) {
-        dialer->refreshing = FALSE; dialer->refresh_status_inflight = FALSE;
-        dialer->in_call = FALSE; dialer->incoming = FALSE;
-        gtk_label_set_text(GTK_LABEL(dialer->call_status), "Call list unavailable");
-        dialer_update_ui(dialer);
-        return;
-    }
-    /* ONE refresh = GetVoiceStatus -> GetCalls, chained by this reply.  The
-     * 3 s poll must not start another cycle while this one is in flight (the
-     * old code re-armed unconditionally, so with a slow backend GetCalls
-     * requests queued 20-deep in front of a user's Dial -- the dialer appeared
-     * not to respond). */
-    dialer->refreshing = TRUE;
-    dialer->refresh_started_us = g_get_monotonic_time();
-    nuxel_radio_call(&dialer->radio, "GetCalls", NULL, "call:status", native_calls, dialer);
+    /* The status call is advisory; never overwrite a fresh GetCalls offer. */
+    (void)valid;
+    dialer_update_ui(dialer);
 }
 
 static void
 native_refresh(gpointer user)
 {
     NuxelDialer *dialer = user;
-    /* The previous revision dropped a refresh whenever one was in flight and
-     * relied on the callback to re-arm; a lost callback left `refreshing` TRUE
-     * forever and the Dialer never updated again (no call button arming, no
-     * incoming call UI).  Bound the in-flight flag and always re-arm.
-     *
-     * While a cycle is still waiting on GetVoiceStatus, a duplicate request is
-     * redundant (we are already about to read the call list): drop it.  While
-     * the cycle is PAST that stage only the previous cycle's GetCalls reply is
-     * pending anyway, so deferring would cost a whole extra round-trip; start
-     * a fresh cycle.  This is what used to make a Dial/Hangup issued right
-     * after the previous state change WAIT for the periodic poll's request to
-     * come back first (the "call again only works after ~30 s" slowness):
-     * the app's own refresh queued behind the poll in front of Dial. */
-    gint64 now_us = g_get_monotonic_time();
     if (dialer->refreshing) {
-        if (now_us - dialer->refresh_started_us < 6000000) {
-            if (!dialer->refresh_status_inflight && !dialer->refresh_again_serial)
-                return;                         /* identical request in flight */
-            dialer->refresh_again = TRUE;
-            return;
-        }
-        dialer->refreshing = FALSE;   /* stale request: never a permanent freeze */
-        dialer->refresh_status_inflight = FALSE;
+        dialer->refresh_again = TRUE;
+    } else {
+        dialer->refreshing = TRUE;
+        nuxel_radio_call(&dialer->radio, "GetCalls", NULL, "call:status", native_calls, dialer);
     }
-    dialer->refreshing = TRUE;
-    dialer->refresh_status_inflight = TRUE;
-    dialer->refresh_again_serial = FALSE;
-    dialer->refresh_started_us = now_us;
-    nuxel_radio_call(&dialer->radio, "GetVoiceStatus", NULL, NULL, native_status, dialer);
+    if (!dialer->refresh_status_inflight) {
+        dialer->refresh_status_inflight = TRUE;
+        nuxel_radio_call(&dialer->radio, "GetVoiceStatus", NULL, NULL, native_status, dialer);
+    }
 }
 
 static gboolean
@@ -521,7 +503,9 @@ native_command_done(GVariant *reply, const GError *error, gpointer user)
     NuxelDialer *dialer = user;
     dialer->command_pending = FALSE;
     gboolean accepted = FALSE;
-    if (reply) g_variant_get(reply, "(b)", &accepted);
+    if (reply && g_variant_is_of_type(reply, G_VARIANT_TYPE("(b)")))
+        g_variant_get(reply, "(b)", &accepted);
+    if (error || !accepted) dialer->offer_answered = FALSE;
     if (error) {
         /* Radio1 refuses or fails a command: say exactly what it said, never
          * a fake "calling". */
@@ -560,10 +544,21 @@ native_answer(GtkWidget *button, gpointer user)
 {
     (void)button;
     NuxelDialer *dialer = user;
+    if (!dialer->call_snapshot_valid) return;
     if (dialer->incoming && dialer->call_id)
         native_command(dialer, "AnswerCallById", g_variant_new("(u)", dialer->call_id), "call:initiate");
     else if (dialer->in_call && dialer->call_id)
         native_command(dialer, "HangupCallById", g_variant_new("(u)", dialer->call_id), "call:end");
+}
+
+static void
+native_reject(GtkButton *button, gpointer user)
+{
+    (void)button;
+    NuxelDialer *dialer = user;
+    if (!dialer->call_snapshot_valid) return;
+    if (dialer->incoming && dialer->call_id)
+        native_command(dialer, "RejectCall", g_variant_new("(u)", dialer->call_id), "call:end");
 }
 
 /* ---- in-call controls ----------------------------------------------------
@@ -650,7 +645,8 @@ on_answer_offer(GtkButton *b, gpointer user)
     (void)b;
     NuxelDialer *dialer = user;
     if (!dialer) return;
-    if (!nuxel_radio_available(&dialer->radio)) return;
+    if (!nuxel_radio_available(&dialer->radio) || !dialer->call_snapshot_valid ||
+        !dialer->offer_id || dialer->command_pending) return;
     /* AnswerCall in radiod picks the offered leg; the running call stays up
      * until the owner ends it, so the speaker toggle keeps acting on it.
      * Hide the button for this offer so a refresh cannot re-present it. */
@@ -1020,7 +1016,11 @@ dialer_update_ui(NuxelDialer *dialer)
         gtk_widget_add_css_class(dialer->end_button,
                                  dialer->incoming ? "nuxel-call" : "nuxel-end");
         gtk_widget_set_visible(dialer->end_button, dialer->in_call);
-        gtk_widget_set_sensitive(dialer->end_button, !dialer->command_pending);
+        gtk_widget_set_sensitive(dialer->end_button, !dialer->command_pending && dialer->call_snapshot_valid);
+    }
+    if (dialer->reject_button) {
+        gtk_widget_set_visible(dialer->reject_button, dialer->in_call && dialer->incoming);
+        gtk_widget_set_sensitive(dialer->reject_button, !dialer->command_pending && dialer->call_snapshot_valid);
     }
     dialer_update_capabilities(dialer);
 }
@@ -1321,6 +1321,12 @@ build_dialer_page(NuxelDialer *dialer)
     gtk_widget_set_visible(dialer->end_button, FALSE);
     gtk_widget_set_halign(dialer->end_button, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(page), dialer->end_button);
+    dialer->reject_button = gtk_button_new_with_label("Decline");
+    gtk_widget_add_css_class(dialer->reject_button, "nuxel-end");
+    gtk_widget_set_halign(dialer->reject_button, GTK_ALIGN_CENTER);
+    g_signal_connect(dialer->reject_button, "clicked", G_CALLBACK(native_reject), dialer);
+    gtk_widget_set_visible(dialer->reject_button, FALSE);
+    gtk_box_append(GTK_BOX(page), dialer->reject_button);
 
     dialer->capability_label = gtk_label_new("Modem status unknown - not probed yet.");
     gtk_label_set_wrap(GTK_LABEL(dialer->capability_label), TRUE);
@@ -1409,6 +1415,8 @@ static void
 activate_cb(GtkApplication *app, gpointer user_data)
 {
     (void)user_data;
+    GtkWindow *existing = gtk_application_get_active_window(app);
+    if (existing) { gtk_window_present(existing); return; }
     NuxelDialer *dialer = g_new0(NuxelDialer, 1);
 
     GtkCssProvider *provider = gtk_css_provider_new();
@@ -1451,6 +1459,7 @@ activate_cb(GtkApplication *app, gpointer user_data)
     gtk_widget_set_margin_end(switcher, 12);
     gtk_widget_set_margin_bottom(switcher, 6);
     GtkWidget *tab_keypad = gtk_toggle_button_new_with_label("Keypad");
+    dialer->tab_keypad = tab_keypad;
     GtkWidget *tab_recents = gtk_toggle_button_new_with_label("Recents");
     gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(tab_recents), GTK_TOGGLE_BUTTON(tab_keypad));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tab_keypad), TRUE);

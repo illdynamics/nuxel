@@ -421,6 +421,7 @@ cc -O2 -Wall -Wextra -Werror $(pkg-config --cflags gio-2.0 libpulse-simple) \
     /nuxel/services/nuxel-incoming-call/incoming-call-watch.c \
     -o "$B/nuxel-incoming-call-watch" $(pkg-config --libs gio-2.0 libpulse-simple) -lm
 install -Dm0755 "$B/nuxel-incoming-call-watch" "$STAGE/usr/libexec/nuxel/nuxel-incoming-call-watch"
+install -Dm0755 /nuxel/services/nuxel-incoming-call/present-phone.py "$STAGE/usr/libexec/nuxel/nuxel-present-incoming-phone"
 install -Dm0644 /nuxel/services/nuxel-incoming-call/nuxel-incoming-call-watch.service "$STAGE/etc/systemd/system/nuxel-incoming-call-watch.service"
 ln -sf ../nuxel-usb-audio.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-usb-audio.service"
 ln -sf ../nuxel-incoming-call-watch.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-incoming-call-watch.service"
