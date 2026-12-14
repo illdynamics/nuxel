@@ -147,3 +147,37 @@ setup and the callee prologues.
   Only the Secure-World reply (origin == TG_ORIGIN_TRUSTED_APP) is authoritative.
 - Live enroll/identify invoke is issued only behind a safe-deploy approval gate.
   Non-mutating diagnostics (Prepare / Get_Ta_Version / Control-style reads) first.
+
+## Enrollment parameter layout (reverse-engineered, NOT yet issued live)
+
+### BAuth_Enroll_Init TCI input (command id 2)
+
+| TCI offset | field | notes |
+| ---------- | ----- | ----- |
+| 0x00 | command = 2 | Enroll_Init |
+| 0x04 | command dup = 2 | |
+| 0x0c | arg0 | `[ctx]` first uint32 (user id / op) |
+| 0x10 | enrollment token | memcpy, up to 0x100 (256) bytes — this carries the Gatekeeper/`
+`hw_auth_token` (HMAC-tagged proof of prior PIN auth) |
+| 0x110 (272) | uint32 param | arg3 (partial: store-path related / fido?) |
+| 0x114 (276) | uint32 param | arg4 |
+| 0x118 (280) | store_path | NUL-terminated, up to 0x64 (100) chars |
+
+Recovered caller setup (`FPBAuthService::enroll` -> BAuth_Enroll_Init):
+token buffer + token length + store path + two uint32 params + an out pointer.
+The `hw_auth_token_t` is issued by the Gatekeeper TA after a legitimate PIN
+verify and is the **trusted enrollment authority**; it must never be fabricated.
+
+### Trusted enrollment authority (external to libbauthtzcommon)
+
+- `BAuth_GetK_From_KM` and `BAuth_Decap_Key` are empty stubs (return 0) in this
+  library; enrollment keying/authorization is performed by the Gatekeeper and
+  KeyMaster TAs (both present as storage owners in the live srt), orchestrated
+  by `libbauthserver.so`/`fingerprint.default.so` (the binder HAL) rather than
+  the low-level TEE client.
+- Therefore a native enrollment path requires a corresponding Gatekeeper/
+  KeyMaster normal-world client (to obtain a genuine `hw_auth_token_t` after the
+  owner enters their PIN privately), not just the fingerprint TA invoke.
+- This remains the forward gate: physical enrollment requires the owner's PIN
+  (never logged/collected) to mint a legitimate token, plus safe-deploy approval
+  before any storage write.
