@@ -15,6 +15,7 @@ import json
 import os
 import secrets
 import shutil
+import stat
 import threading
 import time
 from typing import Any, Dict, Optional
@@ -85,10 +86,19 @@ class FingerprintProvider:
         magic = None
         inventory_state = "unknown"
         try:
-            with open(path, "rb") as fh:
-                magic = fh.read(4).decode("ascii", "replace")
-                size = os.fstat(fh.fileno()).st_size
-                inventory_state = "candidate" if magic == "SEC3" and size > 4 else "invalid_format"
+            # Inventory must not follow a substituted leaf symlink or block
+            # opening a FIFO. Never interpret a non-regular file as a TA.
+            fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode):
+                    inventory_state = "invalid_format"
+                else:
+                    magic = os.read(fd, 4).decode("ascii", "replace")
+                    size = info.st_size
+                    inventory_state = "candidate" if magic == "SEC3" and size > 4 else "invalid_format"
+            finally:
+                os.close(fd)
         except FileNotFoundError:
             inventory_state = "missing" if os.path.isdir(self.VENDOR_TEE_DIR) else "directory_unavailable"
         except OSError:

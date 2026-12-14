@@ -1,4 +1,5 @@
 """Offline negative-only tests: no test constitutes physical authentication."""
+import os
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -95,7 +96,7 @@ def test_inventory_distinguishes_unavailable_missing_invalid_and_unreadable(tmp_
     image.write_bytes(b"SEC3candidate")
     assert p._trustlet_inventory()["inventory_state"] == "candidate"
     assert p._trustlet_inventory()["accepted"] is None
-    with patch("builtins.open", side_effect=PermissionError):
+    with patch.object(fp.os, "open", side_effect=PermissionError):
         assert p._trustlet_inventory()["inventory_state"] == "unreadable"
 
 
@@ -104,3 +105,27 @@ def test_settings_does_not_supply_default_pin():
     js = (root / "pwa/nuxel-apps/settings/pwange45000-settings.js").read_text()
     body = js.split("function presetValue(kind) {", 1)[1].split("\n  }", 1)[0]
     assert "var def = '';" in body
+
+
+def test_inventory_rejects_symlink_and_fifo_without_reading_target(tmp_path):
+    p = fp.FingerprintProvider()
+    tee = tmp_path / "tee"
+    tee.mkdir()
+    p.VENDOR_TEE_DIR = str(tee)
+    image = tee / p.TEEGris_FP_UUID
+    target = tmp_path / "candidate"
+    target.write_bytes(b"SEC3candidate")
+    image.symlink_to(target)
+    result = p._trustlet_inventory()
+    assert result["inventory_state"] == "unreadable"
+    assert result["present"] is False and result["accepted"] is None
+    image.unlink()
+    os.mkfifo(image)
+    result = p._trustlet_inventory()
+    assert result["inventory_state"] == "invalid_format"
+    assert result["present"] is False and result["accepted"] is None
+    image.unlink()
+    image.mkdir()
+    result = p._trustlet_inventory()
+    assert result["inventory_state"] == "invalid_format"
+    assert result["present"] is False and result["accepted"] is None
