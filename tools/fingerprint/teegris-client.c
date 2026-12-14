@@ -41,6 +41,7 @@ struct tg_shmem_imp {
 	uint32_t id;         /* shared memory region id */
 	uint32_t offset;
 	size_t size;
+	void *owned_mapping; /* NULL for caller-owned registered buffers */
 };
 
 static int tg_open_iwsock(void)
@@ -140,29 +141,27 @@ tg_result tg_register_shared_memory(tg_context *ctx, tg_shmem *shmem)
 	if (shmem->imp)
 		return TG_ERROR_BAD_STATE;
 
-	/* Validate the page-aligned size BEFORE any device I/O: the round-up must
-	 * not overflow and must be representable in the wire uint64. */
+	/* Compute PAGE_ALIGN(size + offset) without overflow before opening a device.
+	 * Reject invalid page sizes rather than guessing the system page size. */
 	long page = sysconf(_SC_PAGESIZE);
-	if (page <= 0) page = 4096;
-	if ((uint64_t)shmem->size > UINT64_MAX - (uint64_t)(page - 1))
+	if (page <= 0 || (uint64_t)page > UINT32_MAX || (page & (page - 1)))
 		return TG_ERROR_BAD_PARAMETERS;
-	uint64_t size = ((uint64_t)shmem->size + (uint64_t)(page - 1))
-			& ~(uint64_t)(page - 1);
+	uintptr_t u = (uintptr_t)shmem->buffer;
+	uint32_t offset = (uint32_t)(u & (page - 1));
+	uintptr_t base = u & ~(uintptr_t)(page - 1);
+	if (shmem->size > UINTPTR_MAX - u ||
+	    (uint64_t)shmem->size > UINT64_MAX - offset)
+		return TG_ERROR_BAD_PARAMETERS;
+	uint64_t size = (uint64_t)shmem->size + offset;
+	if (size > UINT64_MAX - (uint64_t)(page - 1))
+		return TG_ERROR_BAD_PARAMETERS;
+	size = (size + (uint64_t)(page - 1)) & ~(uint64_t)(page - 1);
+	if (size > UINTPTR_MAX - base)
+		return TG_ERROR_BAD_PARAMETERS;
 
 	int fd = open("/dev/tzdev", O_RDWR | O_CLOEXEC | O_NOFOLLOW);
 	if (fd < 0)
 		return TG_ERROR_COMMUNICATION;
-
-	/* Kernel semantics (drivers/misc/tzdev/teec/shared_memory.c +
-	 * tzdev.c TZIO_MEM_REGISTER): register the PAGE-aligned address at
-	 * PAGE_ALIGN(size + page_offset); the ioctl returns the region id.
-	 * buf_desc.offset is the intra-page byte offset of the user buffer. */
-	uintptr_t u = (uintptr_t)shmem->buffer;
-	uint32_t offset = (uint32_t)(u & (page - 1));
-	uintptr_t base = u & ~(uintptr_t)(page - 1);
-	if (size > UINT64_MAX - (uint64_t)offset)
-		return TG_ERROR_BAD_PARAMETERS;
-	size += (uint64_t)offset;
 
 	struct tg_mem_register reg = {
 		.ptr = base,
@@ -190,7 +189,9 @@ tg_result tg_allocate_shared_memory(tg_context *ctx, tg_shmem *shmem)
 	/* A fresh page-aligned anonymous mapping; sizes are small for parameters. */
 	if (!shmem || !shmem->size)
 		return TG_ERROR_BAD_PARAMETERS;
-	if (shmem->size >= SIZE_MAX / 2)
+	if (shmem->imp)
+		return TG_ERROR_BAD_STATE;
+	if (shmem->buffer || shmem->size >= SIZE_MAX / 2)
 		return TG_ERROR_BAD_PARAMETERS;
 	void *p = mmap(NULL, shmem->size, PROT_READ | PROT_WRITE,
 			MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -201,6 +202,8 @@ tg_result tg_allocate_shared_memory(tg_context *ctx, tg_shmem *shmem)
 	if (r != TG_SUCCESS) {
 		munmap(p, shmem->size);
 		shmem->buffer = NULL;
+	} else {
+		((struct tg_shmem_imp *)shmem->imp)->owned_mapping = p;
 	}
 	return r;
 }
@@ -213,6 +216,10 @@ void tg_release_shared_memory(tg_shmem *shmem)
 	(void)ioctl(imp->fd, TG_IOC_MEM_RELEASE, (int)imp->id);
 	close(imp->fd);
 	shmem->imp = NULL;
+	if (imp->owned_mapping) {
+		(void)munmap(imp->owned_mapping, imp->size);
+		shmem->buffer = NULL;
+	}
 	free(imp);
 }
 
