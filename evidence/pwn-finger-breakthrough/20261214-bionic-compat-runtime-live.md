@@ -71,3 +71,34 @@ Secure EFS (`/mnt/vendor/efs`) is bind-mounted READ-ONLY in the chroot.
 key, enrollment token, or secure EFS write was performed. All drivers/TAs are
 the owner's own Samsung-signed blobs preserved unchanged. Do not enable live
 fingerprint enrollment until a safe-deploy + rollback procedure is approved.
+
+## Follow-up: full fingerprint TA session (same day)
+
+Native glibc client (`teegris-client.c`) now performs a FULL session open against
+the fingerprint TA (not just prepare):
+
+```
+initialize_context result=0x00000000
+open_session(result)=0x00000000 origin=4
+FINGERPRINT TA SESSION OPEN SUCCEEDED
+```
+
+`origin=4` is TG_ORIGIN_TRUSTED_APP: the reply came from the fingerprint TA
+itself. Secure world dmesg:
+
+```
+SW> FINGERPRINT : TA_OpenSessionEntryPoint
+SW> FINGERPRINT : version://SEC_TA_VERSION:5.1.0.2//
+SW> FINGERPRINT : TA_CloseSessionEntryPoint   (clean close)
+```
+
+The Samsung ultrasonic fingerprint TA (SEC TA 5.1.0.2) is now verified reachable
+over the live TEE and accepts a full session. The tz_image_loader additionally
+deployed the 3,480,597-byte fingerprint TA image (matches the owner's extracted
+FINGE blob) to the secure world.
+
+Remaining for a working backend: the fingerprint TA invoke command contract
+(tciMessage/mc_comm_ctx framing) for enroll/identify/remove, and Nuxel provider
+integration. The invoke framing is implemented by libbauthtzcommon/libbauthserver
+(the original Samsung HAL), which also needs Android binder, so the contract must
+be reproduced natively and can now be exercised empirically against the live TA.
