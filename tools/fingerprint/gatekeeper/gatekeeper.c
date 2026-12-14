@@ -92,27 +92,52 @@ static tg_result gk_gate(const gk_session *gs, const void *password,
         return TG_ERROR_BAD_PARAMETERS;
     if (!gs || !gs->sess.imp)
         return TG_ERROR_BAD_STATE;
-    if (!gs->cmd.buffer || !gs->pwd.buffer)
+    if (!gs->cmd.buffer || !gs->pwd.buffer || !gs->pwd_handle.buffer)
         return TG_ERROR_BAD_STATE;
     return TG_SUCCESS;
 }
 
-/* Marshal the AOSP command header into the cmd shared buffer. The uid and the
- * 0x00000400FFFFFFFF "no existing handle" header are decoded from
- * gk_enroll_handler; the SizedBuffer payloads are carried in the separate
- * pwd_handle / pwd shared buffers and referenced from the command buffer by
- * the dedicated param slots. The full SizedBuffer serialization is still
- * being traced (see evidence 20261214-gatekeeper-wire-format-precise.md); it
- * is deliberately NOT guessed, so the live invoke below remains gated on a
- * completed serialization. */
-static tg_result gk_marshal_enroll_cmd(gk_session *gs, uint32_t uid)
+/* Marshal the VERIFY command header (1049 B, cmd_id=1, paramTypes=0x0557):
+ *   cmd[ 0.. 8] = challenge (u64 LE)
+ *   cmd[ 8..12] = uid
+ *   cmd[12..16] = 0xffffffff
+ *   cmd[16..20] = (5 zero bytes, untouched)
+ *   cmd[21..25] = 0x00000400   (`stur w9,[x28,#21]`, w9=0x400)
+ * Recovered byte-exactly from gk_verify_handler (gatekeeper.exynos9820.so
+ * .gnu_debugdata) against the GATEKE TA dispatcher's 0x419 size check. */
+static void gk_marshal_verify_cmd(gk_session *gs, uint32_t uid, uint64_t challenge)
 {
     uint8_t *c = gs->cmd.buffer;
     memset(c, 0, gs->cmd.size);
-    *(uint32_t *)(c + 0) = uid;                 /* user id */
-    /* cmd[4..12] = 0x00000400FFFFFFFF little-endian (rodata @0xb28). */
-    c[4] = 0xff; c[5] = 0xff; c[6] = 0xff; c[7] = 0xff;
-    c[8] = 0x00; c[9] = 0x04; c[10] = 0x00; c[11] = 0x00;
+    *(uint64_t *)(c + 0) = challenge;
+    *(uint32_t *)(c + 8) = uid;
+    *(uint32_t *)(c + 12) = 0xffffffffu;
+    *(uint32_t *)(c + 21) = 0x00000400u;
+}
+
+/* Copy a SizedBuffer payload into the pwd shared buffer (confidential). */
+static tg_result gk_copy_pwd(gk_session *gs, const void *password,
+    uint32_t password_len)
+{
+    memset(gs->pwd.buffer, 0, gs->pwd.size);
+    if (!password || !password_len)
+        return TG_SUCCESS;
+    if (password_len > gs->pwd.size)
+        return TG_ERROR_BAD_PARAMETERS;
+    memcpy(gs->pwd.buffer, password, password_len);
+    return TG_SUCCESS;
+}
+
+/* Copy the enrolled password handle into its shared buffer. */
+static tg_result gk_copy_handle(gk_session *gs, const void *handle,
+    uint32_t handle_len)
+{
+    memset(gs->pwd_handle.buffer, 0, gs->pwd_handle.size);
+    if (!handle || !handle_len)
+        return TG_SUCCESS;
+    if (handle_len > gs->pwd_handle.size)
+        return TG_ERROR_BAD_PARAMETERS;
+    memcpy(gs->pwd_handle.buffer, handle, handle_len);
     return TG_SUCCESS;
 }
 
@@ -122,18 +147,21 @@ tg_result gk_enroll(gk_session *gs, uint32_t uid,
     hw_auth_token_t *token, uint32_t *origin, int allow_live)
 {
     if (origin) *origin = TG_ORIGIN_API;
-    (void)token;
+    (void)token; /* enroll returns an enrolled handle, not a token */
+
+    /* The approval gate + input validation applies, but the full AOSP
+     * enroll wire format carries THREE SizedBuffers (current password handle,
+     * current password, desired password). The two-buffer gk_session
+     * (pwd_handle + pwd) cannot represent the third; the exact serialization
+     * recovered this session is documented, NOT issued with a guessed
+     * permutation. A first-enrollment path needs a 3-buffer session variant,
+     * which is deliberately deferred rather than inferred. */
     tg_result r = gk_gate(gs, password, password_len, allow_live);
     if (r != TG_SUCCESS)
         return r;
-    if (password_handle && password_handle_len > GK_PWD_HANDLE_SIZE)
-        return TG_ERROR_BAD_PARAMETERS;
-
-    gk_marshal_enroll_cmd(gs, uid);
-
-    /* The enroll invoke (cmd_id=0, paramTypes=0x5557) is characterized but the
-     * byte-exact SizedBuffer request serialization is still unqualified; do
-     * not issue a guessed privileged/storage-affecting command. */
+    (void)uid;
+    (void)password_handle;
+    (void)password_handle_len;
     return TG_ERROR_NOT_SUPPORTED;
 }
 
@@ -143,18 +171,55 @@ tg_result gk_verify(gk_session *gs, uint32_t uid, uint64_t challenge,
     hw_auth_token_t *token, uint32_t *origin, int allow_live)
 {
     if (origin) *origin = TG_ORIGIN_API;
-    (void)uid;
-    (void)challenge;
-    (void)token;
     tg_result r = gk_gate(gs, password, password_len, allow_live);
     if (r != TG_SUCCESS)
         return r;
-    if (!password_handle || !password_handle_len ||
-        password_handle_len > GK_PWD_HANDLE_SIZE)
+    if (!password_handle || !password_handle_len)
+        return TG_ERROR_BAD_PARAMETERS;
+    if (password_handle_len > GK_PWD_HANDLE_SIZE)
         return TG_ERROR_BAD_PARAMETERS;
 
-    /* Verify invoke (cmd_id=1, paramTypes=0x557) is characterized but the
-     * byte-exact SizedBuffer serialization + challenge binding is still
-     * unqualified; do not issue a guessed privileged command. */
-    return TG_ERROR_NOT_SUPPORTED;
+    gk_marshal_verify_cmd(gs, uid, challenge);
+    r = gk_copy_handle(gs, password_handle, password_handle_len);
+    if (r != TG_SUCCESS)
+        return r;
+    r = gk_copy_pwd(gs, password, password_len);
+    if (r != TG_SUCCESS)
+        return r;
+
+    /* WG = TEMP_INOUT, TEMP_INPUT, TEMP_INPUT, NONE = 0x0557.
+     * params[0] = cmd (TEMP_INOUT, 1049), params[1] = pwd_handle (TEMP_INPUT),
+     * params[2] = pwd (TEMP_INPUT). */
+    tg_operation op;
+    memset(&op, 0, sizeof(op));
+    op.param_types = GK_PARAM_TYPES_VERIFY;
+    op.params[0].regmemref.parent = &gs->cmd;
+    op.params[0].regmemref.offset = 0;
+    op.params[0].regmemref.size = GK_VERIFY_BUF_SIZE;
+    op.params[1].regmemref.parent = &gs->pwd_handle;
+    op.params[1].regmemref.offset = 0;
+    op.params[1].regmemref.size = gs->pwd_handle.size;
+    op.params[2].regmemref.parent = &gs->pwd;
+    op.params[2].regmemref.offset = 0;
+    op.params[2].regmemref.size = gs->pwd.size;
+
+    r = tg_invoke_command(&gs->sess, GK_INVOKE_VERIFY, &op, origin);
+
+    /* On success the TA writes the 69-byte hw_auth_token_t into the cmd
+     * buffer at offset 0x19 (25) with its length (0x45=69) at cmd[0x15=21]
+     * and the "request re-enroll" flag byte at cmd[0x14=20]; cmd[0x0c=12]
+     * carries the status word. Recovered byte-exactly from gk_verify_handler
+     * (gatekeeper.exynos9820.so): `ldur w0,[x28,#21]` (len), `ldrb
+     * w8,[x28,#20]` (flag), copy from `x28,#0x19`. Copy the token WITHOUT
+     * logging or persisting it. */
+    if (r == TG_SUCCESS && token) {
+        uint32_t token_len = *(uint32_t *)((uint8_t *)gs->cmd.buffer + 21);
+        if (token_len == sizeof(*token))
+            memcpy(token, (uint8_t *)gs->cmd.buffer + 25, sizeof(*token));
+        else
+            memset(token, 0, sizeof(*token));
+    }
+    /* Scrub the confidential password buffer after the invoke. */
+    memset(gs->pwd.buffer, 0, gs->pwd.size);
+    return r;
 }
