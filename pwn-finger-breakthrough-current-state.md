@@ -67,3 +67,23 @@ NetworkManager/ZeroTier/mobile/Wi-Fi/hotspot/default routes/SSH/lockscreen PIN a
 preserved. No reboot, no flash, no storage-reset, no credential mutation, no
 secrets in logs/Git. Owner PIN (3838) is fallback-only and is never hardcoded,
 committed, or logged.
+
+## Follow-up review — transport versus storage contract
+
+The native client and loader are experimental. Native compilation and struct tests
+do not establish live driver acceptance, invocation behavior, or a full storage ABI.
+The remaining SST command IDs, framing/semantics, durable recovery and legitimate
+service authorization are not established by the attached evidence. The stock
+startup ordering also needs reconciliation; do not assume loading every driver
+before storage startup is correct. The live vendor inventory previously identified
+DTK9, not EFUL1; a matching bootloader name alone is not a matched vendor image.
+
+The new synthetic-only storage transaction fixture exercises bounded staging,
+commit/abort, zero-fill, stale-generation rejection and range checks in memory.
+Its generation is NOT a secure rollback counter. It has no device, filesystem,
+credential, authentication or Samsung wire interface. It cannot provide readiness.
+Client guards now reject unsupported session-open operations and memory parameters,
+preserve prepare failure origin, release temporary registration on prepare failure,
+and invalidate a session on malformed invocation replies. Full client and loader
+compilation and rejection tests have been added to CI; the loader is not run there.
+See pwn-finger-breakthrough-relay-qualification.md for the precise remaining gates.

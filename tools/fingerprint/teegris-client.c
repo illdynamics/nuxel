@@ -208,10 +208,14 @@ tg_result tg_open_session_img(tg_context *ctx, tg_session *sess,
 	const tg_uuid *dst, const void *image, size_t image_size,
 	uint32_t method, void *conn_data, tg_operation *op, uint32_t *origin)
 {
-	(void)op;
 	if (origin) *origin = TG_ORIGIN_API;
-	if (!ctx || !ctx->imp || !sess || !dst)
+	if (!ctx || !ctx->imp || !sess || !dst || (!!image != !!image_size)
+		|| image_size > UINT32_MAX)
 		return TG_ERROR_BAD_PARAMETERS;
+	/* Session-open operation marshalling is not implemented. Reject rather
+	 * than silently dropping the caller's parameters. */
+	if (op)
+		return TG_ERROR_NOT_SUPPORTED;
 
 	int fd = tg_open_iwsock();
 	if (fd < 0)
@@ -257,7 +261,11 @@ tg_result tg_open_session_img(tg_context *ctx, tg_session *sess,
 			TG_CMD_REPLY_PREPARE_SESSION, imp->serial) != 0)
 		goto fail;
 	imp->serial++;
-	if (prep_rep.result != TG_SUCCESS) { rc = prep_rep.result; goto fail_norelease; }
+	if (prep_rep.result != TG_SUCCESS) {
+		rc = prep_rep.result;
+		if (origin) *origin = prep_rep.origin;
+		goto fail;
+	}
 
 	/* 3) OPEN_SESSION */
 	struct tg_open_session open_req;
@@ -292,7 +300,6 @@ tg_result tg_open_session_img(tg_context *ctx, tg_session *sess,
 
 fail:
 	if (im) tg_release_shared_memory(&imem);
-fail_norelease:
 	free(imp);
 	close(fd);
 	return rc;
@@ -321,25 +328,32 @@ void tg_close_session(tg_session *sess)
 	struct tg_close_session req = {{ TG_CMD_CLOSE_SESSION, imp->serial }};
 	struct tg_reply rep;
 	memset(&rep, 0, sizeof(rep));
-	(void)tg_exchange(imp->fd, &req.base, sizeof(req), &rep, sizeof(rep));
+	if (imp->fd >= 0) {
+		(void)tg_exchange(imp->fd, &req.base, sizeof(req), &rep, sizeof(rep));
+		close(imp->fd);
+	}
 	sess->imp = NULL;
-	close(imp->fd);
 	free(imp);
 }
 
-/* TODO(experimental): full operation marshalling (memref/tmpref/value params)
- * for invoke. Values (a/b) are supported; tmpref/memref shared-memory
- * registration is registered per the kernel session.c flow. This function
- * currently supports value params and whole/temp memref via a registered
- * region; extend as the tzdaemon/TS_CMD surface is exercised. */
+/* Only NONE and value parameters are implemented. Unsupported memory
+ * references must never be serialized as empty buffer descriptors. */
 tg_result tg_invoke_command(tg_session *sess, uint32_t cmd_id, tg_operation *op,
 	uint32_t *origin)
 {
 	if (origin) *origin = TG_ORIGIN_API;
 	if (!sess || !sess->imp || !op)
 		return TG_ERROR_BAD_PARAMETERS;
-
+	if (op->param_types & 0xffff0000u)
+		return TG_ERROR_BAD_PARAMETERS;
+	for (unsigned i = 0; i < 4; ++i) {
+		uint32_t t = (op->param_types >> (i * 4)) & 0xf;
+		if (t != TG_NONE && t != TG_VALUE_INPUT && t != TG_VALUE_OUTPUT && t != TG_VALUE_INOUT)
+			return TG_ERROR_NOT_SUPPORTED;
+	}
 	struct tg_sess_imp *imp = sess->imp;
+	if (imp->fd < 0)
+		return TG_ERROR_BAD_STATE;
 	struct tg_invoke_command req;
 	memset(&req, 0, sizeof(req));
 	req.base.cmd = TG_CMD_INVOKE_COMMAND;
@@ -349,12 +363,10 @@ tg_result tg_invoke_command(tg_session *sess, uint32_t cmd_id, tg_operation *op,
 	req.op.param_types = op->param_types;
 	for (int i = 0; i < 4; i++) {
 		uint32_t t = (op->param_types >> (i * 4)) & 0xF;
-		if (t == TG_VALUE_INPUT || t == TG_VALUE_INOUT || t == TG_VALUE_OUTPUT) {
+		if (t == TG_VALUE_INPUT || t == TG_VALUE_INOUT) {
 			req.op.params[i].val.a = op->params[i].value.a;
 			req.op.params[i].val.b = op->params[i].value.b;
 		}
-		/* memref/tmpref require registered shared memory; left to caller
-		 * via tg_register_shared_memory before populate; not yet propagated. */
 	}
 
 	struct tg_reply_invoke_command rep;
@@ -362,10 +374,22 @@ tg_result tg_invoke_command(tg_session *sess, uint32_t cmd_id, tg_operation *op,
 	ssize_t n = tg_exchange(imp->fd, &req.base, sizeof(req), &rep, sizeof(rep));
 	if (tg_check_reply(&rep.base, n, sizeof(rep),
 			TG_CMD_REPLY_INVOKE_COMMAND, imp->serial) != 0) {
+		/* A malformed/failed exchange leaves session state uncertain. */
+		close(imp->fd);
+		imp->fd = -1;
 		return TG_ERROR_COMMUNICATION;
 	}
 	imp->serial++;
 	if (origin) *origin = rep.base.origin;
+	/* No output from an unsuccessful operation is authenticated data. */
+	if (rep.base.result != TG_SUCCESS)
+		return rep.base.result;
+	if (rep.op.param_types != op->param_types) {
+		close(imp->fd);
+		imp->fd = -1;
+		if (origin) *origin = TG_ORIGIN_COMMS;
+		return TG_ERROR_COMMUNICATION;
+	}
 	/* Copy back output values. */
 	for (int i = 0; i < 4; i++) {
 		uint32_t t = (op->param_types >> (i * 4)) & 0xF;
