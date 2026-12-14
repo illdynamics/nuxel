@@ -113,3 +113,30 @@ Per-run evidence template (all fields initially pending, no secret data):
 Do not paste private PINs, raw tokens, biometric material, storage contents or
 unredacted agent transcripts into this record. No routine flash/reboot; do not
 merge or release until the actual acceptance conditions are satisfied.
+
+## Update — 2026-12-14 (night, Gate C advanced: GATEKE reachable)
+
+Gate C ("legitimate authorized biometric interface") is PARTIALLY advanced. The
+missing runtime component was identified and closed: the GATEKE (Gatekeeper)
+and KEYMST/KeyMaster Secure-World APP TAs were absent from the reference
+runtime's `/vendor/tee/` (only FINGE was present). Deployed the owner's own
+unmodified Samsung-signed TAs (normal-world file placement only; no patch, no
+secure-EFS write) and verified a native GATEKE session open:
+
+```
+gk_open_session result=0x00000000 origin=4   (TG_ORIGIN_TRUSTED_APP)
+SW> [gatekeeper] TEEGRIS H/W Gatekeeper TA version : 3.500
+```
+
+The legitimate normal-world front-end is identified
+(`/vendor/lib64/hw/gatekeeper.exynos9820.so`, links libteecl) and its
+0x5557/0x557 enroll/verify command protocol characterized.
+
+This is NOT yet a full Gate C PASS: enroll/verify error + cancellation
+behavior are still unqualified (they are storage-affecting and owner-gated).
+Gate D (genuine enrollment authorization) remains PENDING: a genuine
+hw_auth_token_t must still be minted by GATEKE after private owner PIN
+verification; no enroll/verify was issued, no PIN collected, no token minted.
+
+Evidence: 20261214-gatekeeper-ta-deployment-gap.md, 20261214-gateke-session-live.md,
+20261214-gateke-command-abi.md, 20261214-gatekeeper-vendor-hal.md.
