@@ -1,3 +1,8 @@
+> Latest continuation: [2026-12-14 storage investigation](evidence/pwn-finger-final-20261214-storage/findings.md).
+> Real enrollment/unlock remains BLOCKED; exact OEM integration request prepared.
+> Current-boot startup verified passively; no preparation retry or storage write.
+> A80 is now fixed and passing. Candidate changes are staged, NOT activated live.
+
 # PWN FINGER FINAL — current state and forensic handoff
 Audit date: 2026-12-13. Target: Samsung Galaxy S10+ SM-G975F / beyond2lte, Exynos 9820, aarch64 Fedora/Nuxel. Branch: cs/pwn-finger-final. Base: main 122f48d1cfc6ac2787bf14fdcdfb71334e24bf6f (v0.9.73-beta, PR #125, 2026-12-11). First hardening commit: 8b63f4c7a1fbe97f84cc5a025c78cad6272ba9c2.
 
@@ -82,3 +87,28 @@ The requested artwork was missing live (HTTP 404); it is now installed byte-exac
 and served with HTTP 200, and included in the live payload manifest. Provider
 status and Settings default corrections are committed source work, not an
 activated biometric backend. Shared bridge was not restarted.
+
+## 2026-12-14 storage continuation (latest authority)
+
+Fetched prepared head 95e1ee59 without changing the owner's untracked prompt.
+The phone is on a different boot from the prior experiment; same secure OS
+3.1.0.0 / 6b39a86d and driver startup completion confirmed passively. No new
+fingerprint preparation attempted. Read-only vendor metadata identifies an
+older/rebuilt G975FXXS9DTK9 image, not a validated firmware pair. Requested packs
+are missing on this workstation; owner location clarification remains pending.
+
+PASS: 28 Python tests plus 9 state subtests; A80/A84; 10 browser PIN/mode tests;
+C framing/build, native aarch64 glibc-only build, JS syntax, release assets and
+796-file package parity. Additional PERF06 boot-packaging test fails identically
+on main because its old manifest fixture is absent; not marked green.
+
+Removed Vault calls from fingerprint status/refusals and dormant touchscreen
+setup controls; retained artwork and fail-closed behavior. Candidate staged at
+/root/nuxel-fingerprint-candidate-20261214-final; production activation/runtime
+parity PENDING because shared bridge restart removes runtime state and live UI
+files need reconciliation. Phone remained operational, unlocked at observation,
+with existing credentials and networking untouched. No new live PIN submission.
+
+BLOCKED: supported native storage contract/service, TA authorization, trusted
+enrollment issuer, physical enrollment and unlock. Zero biometric attempts.
+See the [prepared OEM request](evidence/pwn-finger-final-20261214-storage/integration-request.md).

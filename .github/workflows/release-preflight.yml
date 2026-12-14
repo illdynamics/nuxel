@@ -23,6 +23,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-pytest git
           node --version
+          npm --prefix tests ci --ignore-scripts --no-fund --no-audit
       - name: S10+ live payload manifest and source parity gate
         run: |
           # Replays the release workflow's payload step on this clean checkout:
@@ -66,7 +67,11 @@ jobs:
           python3 -m py_compile services/nuxel-bridge/src/fingerprint_provider.py services/nuxel-bridge/src/security_provider.py services/nuxel-bridge/src/api.py tools/a80/fingerprint-enroll.py
           node --check pwa/nuxel-apps/settings/pwange45000-settings.js
           node --check pwa/nuxel-home/js/lockscreen-auth.js
-          /usr/bin/python3 -m pytest -q tests/pwn-finger/test_fail_closed.py tests/pwnage110000/test_security_provider_pin_fallback.py
+          /usr/bin/python3 -m pytest -q tests/pwn-finger/test_fail_closed.py tests/pwnage110000/test_security_provider_pin_fallback.py tests/v086/test_lock_security.py tests/perf02/test_lock_state.py
+          python3 tests/pwnage_a80/test_a80_lockscreen.py
+          python3 tests/pwnage_a84/test_a84_security_presets.py
+          node tests/pwnage110000/test_lockscreen_pin_verify_as.js
+          node tests/pwnage110000/test_lockscreen_mode_reconcile.js
       - name: Signed catalog
         run: |
           # Every catalog package must be signed and verify; only the

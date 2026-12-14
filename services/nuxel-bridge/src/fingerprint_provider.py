@@ -259,11 +259,10 @@ class FingerprintProvider:
         with self._lock:
             sensor = self._sensor()
             ta = self._ta()
-            rec = self._record()
-            record_verified = self._rec_ok(rec)
+            # Legacy Vault records are not secure slot inventory. Never read
+            # them or contact Secret Service on status/authentication paths.
             # No real adapter is implemented. Diagnostic metadata cannot enable authentication.
             ready = False
-            vault = self.keyring_status()
             if ready:
                 state, blocker = "READY", None
             elif not sensor["detected"]:
@@ -275,12 +274,6 @@ class FingerprintProvider:
                            "backend is unavailable. Trusted storage readiness, "
                            "trustlet acceptance and enrollment authorization "
                            "must be established before scanning. PIN remains available.")
-            if not vault["initialized"]:
-                vault_state = "set_vault_password"
-            elif not vault["unlocked"]:
-                vault_state = "unlock_vault"
-            else:
-                vault_state = "ready"
             return {
                 "success": True,
                 "schema": "nuxel.fingerprint-status/2",
@@ -291,8 +284,8 @@ class FingerprintProvider:
                 "provider": ta,
                 "provider_id": "teegris-qbt2000-ta" if ready else None,
                 "enrolled": False,
-                "enrollment_record": bool(rec and rec.get("present")),
-                "enrollment_record_verified": bool(record_verified),
+                "enrollment_record": None,
+                "enrollment_record_verified": None,
                 "enrolled_at": None,
                 "slots": [],
                 "enrollment_supported": False,
@@ -302,8 +295,8 @@ class FingerprintProvider:
                 "test_supported": False,
                 "unlock_supported": bool(ready),
                 "pin_fallback_required": True,
-                "vault": vault,
-                "vault_state": vault_state,
+                "vault": {"state": "not_queried", "required_for_authentication": False},
+                "vault_state": "not_required",
                 "template_policy": "no template/raw image ever leaves the TEE; without "
                                    "the TEE TA no match is reported",
                 "blocker": blocker,

@@ -1,3 +1,8 @@
+> Latest continuation: [2026-12-14 storage investigation](evidence/pwn-finger-final-20261214-storage/findings.md).
+> Real enrollment/unlock remains BLOCKED; exact OEM integration request prepared.
+> Current-boot startup verified passively; no preparation retry or storage write.
+> A80 is now fixed and passing. Candidate changes are staged, NOT activated live.
+
 # PWN FINGER FINAL — next gate: trusted storage (2026-12-14)
 
 Reviewed branch c27734439eebe3e87aa464b1d19d7ee39b526a5d, PR #130, preflight run 49239937402 (success). This is an offline handoff, not a new hardware experiment. Source and the supplied agent transcript agree: Samsung Secure OS 3.1.0.0, binary 6b39a86d; kernel startup.tzar driver completion; native glibc context initialize/finalize result 0, origin 3; fingerprint preparation 0xffff000d (BUSY), origin 3, secure-world "Trusted storage is not ready". No TA session acceptance, secure enrollment, match or deletion. PIN verification succeeded using the normal path; mode remained pattern. Exact artwork HTTP/hash and package manifest passed; shared bridge/source Settings changes were not activated. Six legacy A80 assertions/dependency failures remain. No flash or reboot.
@@ -22,3 +27,26 @@ Reviewed branch c27734439eebe3e87aa464b1d19d7ee39b526a5d, PR #130, preflight run
 The status inventory previously opened its leaf path through ordinary Python open: a FIFO could block and a substituted symlink could be followed. Harden diagnostic inventory to reject nonregular leaf files/symlinks and add regression tests; this cannot affect biometric readiness. Review diagnostic process cancellation semantics, status latency (legacy Vault metadata calls), the distinction between ordinary Vault and TEE storage, and the six A80 failures against main with pinned jsdom. Do not change credential or lock state merely to obtain a passing test. Keep raw Codex transcripts out of Git because they can contain credentials and device/network identifiers. Use sanitized evidence only.
 
 Current decision: keep PR draft and existing lock mode. Next round targets the supported trusted-storage integration, not kernel rewrite or another blind TA attempt. Zero verified physical unlocks.
+
+## 2026-12-14 continuation outcome and next action
+
+PASS: same secure OS/build and startup completion on a new boot; unchanged
+connectivity across observations; exact artwork still HTTP 200. No active TEE
+retry. Vendor startup/ELF metadata inspected without storage writes. Requested
+packs absent from this workstation; their current location is still needed.
+
+BLOCKED: no reviewed legitimate source supplied a compatible storage ABI and
+authorized native implementation. [OEM request](evidence/pwn-finger-final-20261214-storage/integration-request.md)
+is ready but unsent; includes exact secure OS/kernel, compatibility, identity,
+license, backing format, atomicity/recovery and later fingerprint issuer needs.
+
+Independent work: removed Vault calls from status/refusals, corrected Settings
+storage explanation, removed dormant fake-touch controls, pinned jsdom and
+resolved A80 against main without weakening behavior. 28 Python tests/9 subtests,
+A80/A84, 10 browser tests, C/native compilation, assets and package parity pass.
+The extra PERF06 test has the same missing historical fixture failure on main.
+
+PENDING: activate staged userspace after reconciling live UI differences and
+safe shared-bridge state preservation. No runtime parity or biometric operation
+claimed. All physical enrollment/verification/unlock gates remain blocked.
+Full [sanitized evidence](evidence/pwn-finger-final-20261214-storage/findings.md).

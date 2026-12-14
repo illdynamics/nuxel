@@ -1,0 +1,7 @@
+{
+  "name": "nuxel-security-regression-tests",
+  "private": true,
+  "devDependencies": {
+    "jsdom": "24.1.3"
+  }
+}

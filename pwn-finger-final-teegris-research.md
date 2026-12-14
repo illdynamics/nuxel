@@ -1,3 +1,8 @@
+> Latest continuation: [2026-12-14 storage investigation](evidence/pwn-finger-final-20261214-storage/findings.md).
+> Real enrollment/unlock remains BLOCKED; exact OEM integration request prepared.
+> Current-boot startup verified passively; no preparation retry or storage write.
+> A80 is now fixed and passing. Candidate changes are staged, NOT activated live.
+
 # TEEGris / QBT2000 native Linux feasibility review
 2026-12-13 | SM-G975F beyond2lte, Exynos 9820 | reviewed branch head 99430cba7a5171d6cc34bb70dec2a32df3098239
 Scope: legitimate interoperability with existing signed firmware, not modification of the trusted computing base. This review is source/document evidence, not a device experiment. It supersedes categorical impossibility claims in the preceding interim report; historical evidence is retained.
@@ -76,3 +81,26 @@ The requested artwork was missing live (HTTP 404); it is now installed byte-exac
 and served with HTTP 200, and included in the live payload manifest. Provider
 status and Settings default corrections are committed source work, not an
 activated biometric backend. Shared bridge was not restarted.
+
+## 2026-12-14 storage contract review
+
+The [new evidence ledger](evidence/pwn-finger-final-20261214-storage/findings.md)
+records vendor build metadata, daemon hashes/dependencies and original startup
+ordering from read-only vendor inspection. Stock readiness properties are
+orchestration signals, not an accepted native-service identity. Android imports
+do not prove Android is intrinsic to the secure service. NWFS remains disabled
+and is not a proposed fix.
+
+Reviewed Samsung overview/support, GP internal storage API, published Samsung
+integrator-guidance reference, Lineage proprietary inventory and teegris source.
+Lineage hermesd is an unrelated HwVault/SSP client, not storage service source.
+Samsung's later certification target identifies confidential guidance and an SDK
+contact; it is not a release-compatible 3.1 contract. OSRC access failed through
+the web tool. No reviewed material supplies the needed ABI, compatibility,
+identity, backing-format recovery semantics or license. Availability remains an
+external question, not proven impossibility. No vendor message sent.
+
+[Exact requested deliverables](evidence/pwn-finger-final-20261214-storage/integration-request.md)
+include supported native identity, storage-preserving startup, atomicity,
+rollback/recovery, synthetic qualification fixtures, and later fingerprint API
+and trusted enrollment issuer. No service written against guessed commands.

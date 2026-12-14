@@ -22,7 +22,7 @@ def test_probe_and_metadata_never_establish_readiness(tmp_path):
          patch.object(p, "keyring_status", return_value={"initialized": True, "unlocked": True}):
         st = p.status()
         assert st["provider"]["present"]
-        assert st["enrollment_record_verified"]
+        assert st["enrollment_record_verified"] is None
         assert not st["ready"] and not st["enrolled"] and not st["slots"]
         for key in ("enrollment_supported", "match_supported", "deletion_supported",
                     "test_supported", "unlock_supported"):
@@ -129,3 +129,60 @@ def test_inventory_rejects_symlink_and_fifo_without_reading_target(tmp_path):
     result = p._trustlet_inventory()
     assert result["inventory_state"] == "invalid_format"
     assert result["present"] is False and result["accepted"] is None
+
+
+def test_status_and_refusals_never_query_vault_or_legacy_record():
+    p = fp.FingerprintProvider()
+    with patch.object(p, "_record", side_effect=AssertionError("legacy record read")), \
+         patch.object(p, "_rec_ok", side_effect=AssertionError("legacy verification")), \
+         patch.object(p, "keyring_status", side_effect=AssertionError("Vault contacted")):
+        st = p.status()
+        assert st["vault_state"] == "not_required"
+        assert st["enrollment_record"] is None
+        assert st["enrollment_record_verified"] is None
+        assert not st["ready"] and not st["enrolled"]
+        assert not p.test(unlock=True)["success"]
+        assert not p.enroll()["success"]
+        assert p.cancel()["success"]
+
+
+def test_pin_unlock_does_not_wait_for_stalled_fingerprint_status(tmp_path):
+    import threading
+
+    p = sec.SecurityProvider()
+    for attr in ("cred_path", "state_path", "policy_path", "biometric_path"):
+        setattr(p, attr, str(tmp_path / (attr + ".json")))
+    p._fp_status_cache = (1e18, {"ready": False})
+    p.ensure_state()
+    assert p.set_pin("4829", "4829")["success"]
+    p.lock("test")
+    entered, release, finished = (threading.Event() for _ in range(3))
+
+    def stalled(*args):
+        entered.set()
+        try:
+            release.wait(5)
+            return {"ready": False}
+        finally:
+            finished.set()
+
+    try:
+        with patch.object(fp, "handle", side_effect=stalled):
+            del p._fp_status_cache
+            result = p.unlock("4829", verify_as="pin")
+            assert entered.wait(1)
+            assert not finished.is_set()
+            assert result["success"] and result["unlocked"]
+            assert not p.status()["locked"]
+    finally:
+        release.set()
+        assert finished.wait(2)
+
+
+def test_settings_has_no_simulated_enrollment_controls():
+    root = Path(__file__).resolve().parents[2]
+    html = (root / "pwa/nuxel-apps/settings/index.html").read_text()
+    assert 'Simulate scanner touch' not in html
+    assert '0 / 2 touches' not in html
+    assert 'id="sec-fp-vault"' not in html
+    assert 'src="/assets/nuxel-fingerprint.png"' in html

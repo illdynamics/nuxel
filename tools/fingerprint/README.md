@@ -10,8 +10,10 @@ Before running, reconcile the live kernel source, effective TZDEV panic/lifecycl
 options, startup logs and safe close path. The current-device review and actual
 results are in `evidence/pwn-finger-final-20261214/native-teegris-findings.md`.
 Do not generalize this safety review to another kernel. Invocation is explicit,
-root-only on the tested device, bounded to ten seconds by process termination,
-and has no retries. A timeout does not imply secure-world cancellation.
+root-only on the tested device, requests process termination after ten seconds,
+and has no retries. An uninterruptible kernel wait may delay signal delivery;
+the alarm is not a hard completion bound. A timeout does not imply secure-world
+cancellation.
 
 Build on aarch64 Linux:
 

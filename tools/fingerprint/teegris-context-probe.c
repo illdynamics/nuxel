@@ -101,7 +101,8 @@ int main(int argc, char **argv)
         return 2;
     }
     setvbuf(stdout, NULL, _IONBF, 0);
-    /* Default SIGALRM terminates blocked ioctl even when the driver restarts it.
+    /* SIGALRM requests process termination; an uninterruptible kernel wait
+     * may delay delivery. This is not a secure-world cancellation guarantee.
      * Closing a connected client socket was reviewed; no listener is created. */
     alarm(10);
     int fd = open("/dev/tziwsock", O_RDWR | O_CLOEXEC | O_NOFOLLOW);

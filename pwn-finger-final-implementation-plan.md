@@ -1,3 +1,8 @@
+> Latest continuation: [2026-12-14 storage investigation](evidence/pwn-finger-final-20261214-storage/findings.md).
+> Real enrollment/unlock remains BLOCKED; exact OEM integration request prepared.
+> Current-boot startup verified passively; no preparation retry or storage write.
+> A80 is now fixed and passing. Candidate changes are staged, NOT activated live.
+
 # Operation PWN FINGER FINAL — agent execution contract
 Branch cs/pwn-finger-final | base v0.9.73-beta | device Galaxy S10+ SM-G975F/beyond2lte | scope QBT2000 fingerprint only.
 Read pwn-finger-final-teegris-research.md first (its evidence corrections supersede earlier categorical conclusions), pwn-finger-final-current-state.md, pwn-finger/NUXEL_FINGERPRINT_AUDIT_2026-11-22.md and inspect the historical prompt ZIP locally. The existing PR is the workstream. Preserve main, other worktrees and unrelated device functionality. No version bump, release tag, or merge unless separately requested. Your mission is genuine production-grade biometric enrollment, matching, deletion and lockscreen authentication, not an icon or a metadata ceremony. Keep going through all solvable blockers; do not claim a success or disable protection to force a result.
@@ -70,3 +75,24 @@ The requested artwork was missing live (HTTP 404); it is now installed byte-exac
 and served with HTTP 200, and included in the live payload manifest. Provider
 status and Settings default corrections are committed source work, not an
 activated biometric backend. Shared bridge was not restarted.
+
+## 2026-12-14 continuation gates
+
+Independent status/UI/test work completed in source; candidate staged only.
+Fingerprint status no longer calls ordinary Vault or reads legacy enrollment
+metadata. Existing PIN remains independent even with a stalled fingerprint
+status worker (new regression). Settings no longer exposes simulated edge-touch
+controls or claims Vault setup repairs secure storage. Production source/runtime
+parity is still PENDING; do not activate by blindly restarting the shared bridge.
+
+Resume with the [OEM integration deliverables](evidence/pwn-finger-final-20261214-storage/integration-request.md)
+and owner firmware-pack location. Validate provenance/version/license and real
+service authorization. Only then implement/test the specified storage protocol
+with isolated failure/recovery fixtures. Keep the seven storage/TA milestones
+separate. Obtain storage-affecting procedure approval only after its concrete
+vendor-compatible recovery plan is verified. Physical Settings setup and the
+60-second owner loop remain BLOCKED, never simulated.
+
+A80 and required suites now pass; pinned test dependency and executable PIN/mode
+checks are in CI. Additional old PERF06 whole-boot test remains FAIL on both
+main and branch due to missing manifest fixture. See the [complete ledger](evidence/pwn-finger-final-20261214-storage/findings.md).
