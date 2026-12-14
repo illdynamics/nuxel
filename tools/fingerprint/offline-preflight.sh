@@ -49,6 +49,7 @@ compile_run context-lifecycle tests/pwn-finger/test_context_lifecycle.c
 compile_run client-abi tests/pwn-finger/test_teegris_client_abi.c
 compile_run uuid-parse tests/pwn-finger/test_tzts_uuid_parse.c
 compile_run bauth-token tests/pwn-finger/test_bauth_token.c tools/fingerprint/bauth/bauth.c tools/fingerprint/teegris-client.c
+compile_run gatekeeper-client tests/pwn-finger/test_gatekeeper_client.c tools/fingerprint/gatekeeper/gatekeeper.c tools/fingerprint/bauth/bauth.c tools/fingerprint/teegris-client.c
 compile_run propcore-msg tests/pwn-finger/test_propcore_msg.c
 compile_run relay-fixture tests/pwn-finger/test_storage_relay_fixture.c
 compile_run client-rejections tests/pwn-finger/test_teegris_client_rejections.c tools/fingerprint/teegris-client.c

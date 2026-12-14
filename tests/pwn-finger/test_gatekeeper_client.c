@@ -1,0 +1,65 @@
+/* SPDX-License-Identifier: GPL-2.0-only
+ * Offline Gatekeeper (GATEKE) client structural + fail-closed tests.
+ * No TEE hardware is opened; no enroll/verify is issued; no PIN/token is
+ * processed. Fixtures are compile-time/static only.
+ */
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "gatekeeper/gatekeeper.h"
+
+static void test_constants(void)
+{
+    /* GATEKE UUID tail: "GATEKE" in ASCII. */
+    const uint8_t tail[8] = GK_TA_UUID_TAIL;
+    /* UUID ...0000-474154454b45 -> clock_seq_node = 00 00 47 41 54 45 4b 45 */
+    assert(tail[0] == 0x00);
+    assert(tail[1] == 0x00);
+    assert(tail[2] == 0x47); /* G */
+    assert(tail[3] == 0x41); /* A */
+    assert(tail[4] == 0x54); /* T */
+    assert(tail[5] == 0x45); /* E */
+    assert(tail[6] == 0x4b); /* K */
+    assert(tail[7] == 0x45); /* E */
+
+    /* Opcodes recovered from GATEKE + gatekeeper.exynos9820.so. */
+    assert(GK_CMD_ENROLL == 0x5557u);
+    assert(GK_CMD_VERIFY == 0x0557u);
+    assert(GK_CMD_BUF_SIZE == 0x410u); /* 1040 */
+
+    /* hw_auth_token_t is exactly 69 packed bytes. */
+    assert(sizeof(hw_auth_token_t) == 69u);
+}
+
+static void test_fail_closed(void)
+{
+    gk_session gs;
+    memset(&gs, 0, sizeof(gs));
+
+    /* No session opened -> BAD_STATE even with approval. */
+    const uint8_t pw[] = { '1', '2', '3', '4' };
+    uint32_t origin = 99;
+    tg_result r = gk_verify(&gs, 0, pw, sizeof(pw), NULL, 0, NULL, &origin, 1);
+    assert(r == TG_ERROR_BAD_STATE);
+
+    /* A faked session handle (non-NULL imp) with allow_live=0 -> ACCESS_DENIED. */
+    gs.sess.imp = (void *)0x1;
+    r = gk_verify(&gs, 0, pw, sizeof(pw), NULL, 0, NULL, &origin, 0);
+    assert(r == TG_ERROR_ACCESS_DENIED);
+
+    /* No password -> BAD_PARAMETERS. */
+    r = gk_verify(&gs, 0, NULL, 0, NULL, 0, NULL, &origin, 1);
+    assert(r == TG_ERROR_BAD_PARAMETERS);
+
+    /* Enroll fails closed the same way. */
+    r = gk_enroll(&gs, 0, pw, sizeof(pw), NULL, 0, NULL, &origin, 0);
+    assert(r == TG_ERROR_ACCESS_DENIED);
+}
+
+int main(void)
+{
+    test_constants();
+    test_fail_closed();
+    return 0;
+}
