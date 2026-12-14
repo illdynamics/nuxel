@@ -191,3 +191,44 @@ rollback) is still undocumented even though the normal-world TS_CMD_* vocabulary
 service are now characterized and byte-stable across generations. Fingerprint session +
 trusted enrollment issuer follow. Offline suites remain green (28 passed). PR #130 draft.
 No flashing, no on-device execution, no secure-state mutation.
+
+## 2026-12-14 native normal-world validation (Mac + live aarch64)
+
+Baseline fc1c40e1; latest release-preflight CI run 49358246563 SUCCESS.
+Device reconciled: boot_id cc2d508c, kernel 4.14.253-g73727632c863-dirty #6,
+glibc 2.42; QBT2000 sensor polling live (tz:1); /dev/tzdev 247:0, /dev/tziwsock
+246:0, qbt2000_fd/ipc 237:0/1, all root:root 0600. No storage write, flash,
+reboot, or biometric operation.
+
+ChatGPT context refactor VALIDATED on native aarch64: probe builds with zero
+Android/Bionic deps (NEEDED libc.so.6 only) and --context-only returns
+initialize/finalize 0x00000000 origin=3, matching prior source-defined behavior.
+valid_reply() size expectations proven correct against pinned kernel
+iw_messages.h (cmd_reply=16B, cmd_reply_initialize_context=24B,
+cmd_reply_finalize_context=16B; reply cmd = request cmd + 11). No defect found.
+
+Trusted-storage normal-world command vocabulary now fully characterized from the
+byte-identical shipped tzdaemon (static strings + dynsym): TS_CMD_WRITE_DATA /
+OVERWRITE_DATA / READ_DATA / TRUNCATE_DATA / READ_OBJ_LIST / DELETE_OBJECT /
+DELETE_STORAGE / WRITE_OBJ_LIST, four CMD_TZDAEMON_REQUEST_TUI_* requests, the
+two-sided CMD_WAIT_TEE_REQUEST/CMD_SEND_TEE_RESPONSE loop, init_fb/deinit_fb
+framing, and paths /data/vendor/tee/srt + /mnt/vendor/efs/tee/srt. This is
+reverse-documentation of the shipped normal-world service, NOT a recovered
+secure-world contract.
+
+BLOCKED_STORAGE_ABI remains the exact external dependency. The binary framing
+wire format, storage metadata layout, rollback semantics and authorized native
+service identity are enforced by the version-specific SST storage driver TA and
+are not recoverable from the stripped normal-world binaries alone. Blindly
+inferring them and connecting the result to the live secure store is the
+forbidden unsupported experiment. The Samsung integration request remains the
+owner-submitted intake. See
+evidence/pwn-finger-final-native-normal-world/20261214-validation-and-storage-characterization.md.
+
+Fail-closed broker and independent scrypt PIN fallback re-verified at all three
+injection boundaries (security_provider.unlock_biometric, api.py security/
+unlock-biometric hard-deny, api.py fingerprint/biometrics unlock=True deny).
+Offline suite green: 15 pwn-finger + 18 pin/v086/perf02 pytest + A80 + A84 +
+C lifecycle/reply + py_compile + node --check + git diff --check. The unrelated
+pre-existing tests/pwnage110000/test_phone_ui_fixes.py navdock failure is NOT a
+fingerprint regression (file untouched by this branch) and is out of scope.
