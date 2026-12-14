@@ -76,9 +76,46 @@ static void test_fail_closed(void)
     assert(r == TG_ERROR_BAD_STATE);
 }
 
+/* Negative-only: an unapproved request must not modify even a fully
+ * populated synthetic session. Never call gk_open or use live TEE buffers. */
+static void test_denied_operations_preserve_buffers(void)
+{
+    gk_session gs = {0};
+    uint8_t cmd[32], handle[16], pwd[16];
+    const uint8_t input[] = {0x11, 0x22};
+    uint8_t cmd_before[sizeof(cmd)], handle_before[sizeof(handle)];
+    uint8_t pwd_before[sizeof(pwd)];
+    memset(cmd, 0x31, sizeof(cmd));
+    memset(handle, 0x42, sizeof(handle));
+    memset(pwd, 0x53, sizeof(pwd));
+    memcpy(cmd_before, cmd, sizeof(cmd));
+    memcpy(handle_before, handle, sizeof(handle));
+    memcpy(pwd_before, pwd, sizeof(pwd));
+    gs.sess.imp = (void *)0x1;
+    gs.cmd.buffer = cmd;
+    gs.cmd.size = sizeof(cmd);
+    gs.pwd_handle.buffer = handle;
+    gs.pwd_handle.size = sizeof(handle);
+    gs.pwd.buffer = pwd;
+    gs.pwd.size = sizeof(pwd);
+
+    uint32_t origin = 99;
+    assert(gk_verify(&gs, 0, 0, input, sizeof(input), handle,
+                     sizeof(handle), NULL, &origin, 0) == TG_ERROR_ACCESS_DENIED);
+    assert(origin == TG_ORIGIN_API);
+    origin = 99;
+    assert(gk_enroll(&gs, 0, input, sizeof(input), handle,
+                     sizeof(handle), NULL, &origin, 0) == TG_ERROR_ACCESS_DENIED);
+    assert(origin == TG_ORIGIN_API);
+    assert(memcmp(cmd, cmd_before, sizeof(cmd)) == 0);
+    assert(memcmp(handle, handle_before, sizeof(handle)) == 0);
+    assert(memcmp(pwd, pwd_before, sizeof(pwd)) == 0);
+}
+
 int main(void)
 {
     test_constants();
     test_fail_closed();
+    test_denied_operations_preserve_buffers();
     return 0;
 }
