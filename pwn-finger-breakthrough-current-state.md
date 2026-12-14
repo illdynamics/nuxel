@@ -65,7 +65,7 @@ Zero biometric enroll/unlock still; no secure-state mutation performed.
 
 NetworkManager/ZeroTier/mobile/Wi-Fi/hotspot/default routes/SSH/lockscreen PIN all
 preserved. No reboot, no flash, no storage-reset, no credential mutation, no
-secrets in logs/Git. Owner PIN (3838) is fallback-only and is never hardcoded,
+secrets in logs/Git. Owner PIN is fallback-only and is never hardcoded,
 committed, or logged.
 
 ## Follow-up review — transport versus storage contract
