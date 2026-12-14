@@ -77,6 +77,8 @@ jobs:
           /tmp/test-storage-relay-fixture
           cc -std=c11 -O2 -Wall -Wextra -Werror tests/pwn-finger/test_propcore_msg.c -o /tmp/test-propcore-msg
           /tmp/test-propcore-msg
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_bauth_token.c tools/fingerprint/bauth/bauth.c tools/fingerprint/teegris-client.c -o /tmp/test-bauth-token
+          /tmp/test-bauth-token
           cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_teegris_client_rejections.c tools/fingerprint/teegris-client.c -o /tmp/test-teegris-client-rejections
           /tmp/test-teegris-client-rejections
           cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_teegris_memory_lifetime.c tools/fingerprint/teegris-client.c -Wl,--wrap=open,--wrap=close,--wrap=ioctl,--wrap=sysconf,--wrap=mmap,--wrap=munmap -o /tmp/test-teegris-memory-lifetime

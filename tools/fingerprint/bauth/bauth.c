@@ -153,3 +153,169 @@ tg_result bauth_get_ta_version(bauth_session *bs, uint32_t *version,
     *version = out_len ? out[0] : 0;
     return r;
 }
+
+int bauth_token_is_valid(const hw_auth_token_t *t)
+{
+    if (!t)
+        return 0;
+    if (t->version != 1)
+        return 0;
+    if (!t->challenge || !t->user_id || !t->authenticator_id)
+        return 0;
+    /* A zero HMAC cannot be a real Gatekeeper-minted token. */
+    for (unsigned i = 0; i < sizeof(t->hmac); i++)
+        if (t->hmac[i])
+            return 1;
+    return 0;
+}
+
+/* Enroll_Init sets the token at TCI[0x10] and the store path at TCI[0x118]
+ * (both recovered from libbauthtzcommon BAuth_Enroll_Init). It also carries
+ * the user_id at TCI[0x0c] (arg0). */
+tg_result bauth_enroll_init(bauth_session *bs, const hw_auth_token_t *token,
+    uint32_t user_id, const char *store_path, bauth_result *res, uint32_t *origin)
+{
+    if (origin) *origin = TG_ORIGIN_API;
+    if (!bs || !bs->tci.buffer || !token)
+        return TG_ERROR_BAD_PARAMETERS;
+    /* Never forward an invalid/forged token to a live invoke; the TA would
+     * reject it, but fail closed here before touching Secure World. */
+    if (!bauth_token_is_valid(token))
+        return TG_ERROR_ACCESS_DENIED;
+
+    uint8_t *m = bs->tci.buffer;
+    memset(m, 0, BAUTH_TCI_SIZE);
+    *(uint32_t *)(m + BAUTH_TCI_CMD) = BAUTH_CMD_ENROLL_INIT;
+    *(uint32_t *)(m + BAUTH_TCI_CMD_DUP) = BAUTH_CMD_ENROLL_INIT;
+    *(uint32_t *)(m + BAUTH_TCI_ARG0) = user_id;
+    memcpy(m + BAUTH_TCI_INPUT, token, sizeof(*token));
+    *(uint32_t *)(m + BAUTH_TCI_IN_LEN_OFF) = (uint32_t)sizeof(*token);
+
+    if (store_path) {
+        size_t sl = strlen(store_path);
+        if (sl > BAUTH_STORE_PATH_MAX - 1)
+            return TG_ERROR_BAD_PARAMETERS;
+        memcpy(m + BAUTH_TCI_STORE_PATH, store_path, sl);
+        /* NUL-terminated by the memset above; run is bounded. */
+    }
+
+    tg_operation op;
+    memset(&op, 0, sizeof(op));
+    op.started = 1;
+    op.param_types = TG_PARAM_TYPES(TG_MEMREF_PARTIAL_INOUT, TG_NONE, TG_NONE, TG_NONE);
+    op.params[0].regmemref.parent = &bs->tci;
+    op.params[0].regmemref.offset = 0;
+    op.params[0].regmemref.size = BAUTH_TCI_SIZE;
+
+    tg_result r = tg_invoke_command(&bs->sess, BAUTH_CMD_ENROLL_INIT, &op, origin);
+    if (r != TG_SUCCESS)
+        return r;
+    if (res) {
+        res->out1 = *(uint32_t *)(m + BAUTH_TCI_OUT_OFFSET);
+        res->out2 = *(uint32_t *)(m + BAUTH_TCI_OUT_OFFSET + 8);
+        res->status = *(uint32_t *)(m + BAUTH_TCI_OUT_STATUS);
+        res->status2 = *(uint32_t *)(m + BAUTH_TCI_OUT_STATUS2);
+        res->data_len = *(uint32_t *)(m + BAUTH_TCI_OUT_LEN_OFF);
+    }
+    /* The application status is authoritative; a non-zero status2 is a TA-side
+     * refusal even when the transport command round-trip succeeded. */
+    if (res && res->status2 != 0)
+        return TG_ERROR_ACCESS_DENIED;
+    return TG_SUCCESS;
+}
+
+/* Enroll_Do / Enroll_Final / Identify_Do / Identify_Final share the single
+ * input-payload + status-report shape (command id differs). */
+static tg_result bauth_step(bauth_session *bs, uint32_t cmd,
+    const void *in, uint32_t in_len, void *out, uint32_t *out_len,
+    bauth_result *res, uint32_t *origin)
+{
+    if (origin) *origin = TG_ORIGIN_API;
+    if (!bs || !bs->tci.buffer || !out_len)
+        return TG_ERROR_BAD_PARAMETERS;
+    if (in_len && !in)
+        return TG_ERROR_BAD_PARAMETERS;
+
+    uint8_t *m = bs->tci.buffer;
+    memset(m, 0, BAUTH_TCI_SIZE);
+    *(uint32_t *)(m + BAUTH_TCI_CMD) = cmd;
+    *(uint32_t *)(m + BAUTH_TCI_CMD_DUP) = cmd;
+    if (in_len) {
+        if (in_len > BAUTH_TCI_IN_LEN_OFF - BAUTH_TCI_INPUT)
+            return TG_ERROR_BAD_PARAMETERS;
+        memcpy(m + BAUTH_TCI_INPUT, in, in_len);
+    }
+    *(uint32_t *)(m + BAUTH_TCI_IN_LEN_OFF) = in_len;
+
+    tg_operation op;
+    memset(&op, 0, sizeof(op));
+    op.started = 1;
+    op.param_types = TG_PARAM_TYPES(TG_MEMREF_PARTIAL_INOUT, TG_NONE, TG_NONE, TG_NONE);
+    op.params[0].regmemref.parent = &bs->tci;
+    op.params[0].regmemref.offset = 0;
+    op.params[0].regmemref.size = BAUTH_TCI_SIZE;
+
+    tg_result r = tg_invoke_command(&bs->sess, cmd, &op, origin);
+    if (r != TG_SUCCESS)
+        return r;
+
+    if (res) {
+        res->out1 = *(uint32_t *)(m + BAUTH_TCI_OUT_OFFSET);
+        res->out2 = *(uint32_t *)(m + BAUTH_TCI_OUT_OFFSET + 8);
+        res->status = *(uint32_t *)(m + BAUTH_TCI_OUT_STATUS);
+        res->status2 = *(uint32_t *)(m + BAUTH_TCI_OUT_STATUS2);
+        res->data_len = *(uint32_t *)(m + BAUTH_TCI_OUT_LEN_OFF);
+    }
+
+    uint32_t olen = res ? res->data_len : *(uint32_t *)(m + BAUTH_TCI_OUT_LEN_OFF);
+    if (olen > BAUTH_TCI_SIZE - BAUTH_TCI_OUT_DATA)
+        olen = BAUTH_TCI_SIZE - BAUTH_TCI_OUT_DATA;
+    if (olen > *out_len)
+        olen = *out_len;
+    if (out && olen)
+        memcpy(out, m + BAUTH_TCI_OUT_DATA, olen);
+    *out_len = olen;
+
+    if (res && res->status2 != 0)
+        return TG_ERROR_ACCESS_DENIED;
+    return TG_SUCCESS;
+}
+
+tg_result bauth_enroll_do(bauth_session *bs, const void *in, uint32_t in_len,
+    void *out, uint32_t *out_len, bauth_result *res, uint32_t *origin)
+{
+    return bauth_step(bs, BAUTH_CMD_ENROLL_DO, in, in_len, out, out_len, res, origin);
+}
+
+tg_result bauth_enroll_final(bauth_session *bs, void *out, uint32_t *out_len,
+    bauth_result *res, uint32_t *origin)
+{
+    return bauth_step(bs, BAUTH_CMD_ENROLL_FINAL, NULL, 0, out, out_len, res, origin);
+}
+
+tg_result bauth_identify_init(bauth_session *bs, const void *challenge,
+    uint32_t challenge_len, uint32_t user_id, bauth_result *res, uint32_t *origin)
+{
+    uint32_t out_len = 0;
+    (void)user_id;
+    return bauth_step(bs, BAUTH_CMD_IDENTIFY_INIT, challenge, challenge_len,
+        NULL, &out_len, res, origin);
+}
+
+tg_result bauth_identify_do(bauth_session *bs, const void *in, uint32_t in_len,
+    void *out, uint32_t *out_len, bauth_result *res, uint32_t *origin)
+{
+    return bauth_step(bs, BAUTH_CMD_IDENTIFY_DO, in, in_len, out, out_len, res, origin);
+}
+
+tg_result bauth_identify_final(bauth_session *bs, void *out, uint32_t *out_len,
+    bauth_result *res, uint32_t *origin)
+{
+    return bauth_step(bs, BAUTH_CMD_IDENTIFY_FINAL, NULL, 0, out, out_len, res, origin);
+}
+
+tg_result bauth_cancel(bauth_session *bs, uint32_t *origin)
+{
+    uint32_t out_len = 0;
+    return bauth_step(bs, BAUTH_CMD_CANCEL, NULL, 0, NULL, &out_len, NULL, origin);
+}

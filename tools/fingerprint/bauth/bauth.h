@@ -111,4 +111,51 @@ tg_result bauth_prepare_op(bauth_session *bs, uint32_t opcode, uint32_t *origin)
 tg_result bauth_get_ta_version(bauth_session *bs, uint32_t *version,
     uint32_t *origin);
 
+
+/* ------------------------------------------------------------------ auth
+ * AOSP hw_auth_token_t (hardware/interfaces/security/2.0 gatekeeper), the
+ * trusted enrollment/authentication authority forwarded to the FINGERPRINT TA.
+ * 69 bytes total. Never fabricated: the TA validates the HMAC + challenge/SID
+ * binding against the Gatekeeper TA in Secure World (see BAUTH-API.md). */
+#define HW_AUTH_TOKEN_SIZE 69u
+typedef struct {
+    uint8_t version;                       /* == 1 */
+    uint64_t challenge;
+    uint64_t user_id;
+    uint64_t authenticator_id;             /* SID */
+    uint32_t authenticator_type;
+    uint64_t timestamp;
+    uint8_t hmac[32];
+} __attribute__((packed)) hw_auth_token_t;
+_Static_assert(sizeof(hw_auth_token_t) == HW_AUTH_TOKEN_SIZE,
+    "hw_auth_token_t must be 69 bytes");
+
+/* A zeroed token is NOT a valid authorization: the caller must obtain a real
+ * Gatekeeper-minted token. bauth_enroll_init refuses a zero token. */
+int bauth_token_is_valid(const hw_auth_token_t *t);
+
+/* ------------------------------------------------------------------ backend
+ * High-level operations. Each formats the reverse-engineered TCI layout and
+ * relays the Secure-World reply. All acquisition, template construction and
+ * matching stay inside the Samsung-signed TA; these functions NEVER produce or
+ * fabricate a biometric result. Live enroll/identify must only be issued with
+ * a genuine hw_auth_token_t and behind the owner approval gate.
+ *
+ * Return convention (all functions): TG_SUCCESS only when the transport result
+ * is success AND the TA application status is 0 (status2==0). *origin receives
+ * the Secure-World origin. */
+tg_result bauth_enroll_init(bauth_session *bs, const hw_auth_token_t *token,
+    uint32_t user_id, const char *store_path, bauth_result *res, uint32_t *origin);
+tg_result bauth_enroll_do(bauth_session *bs, const void *in, uint32_t in_len,
+    void *out, uint32_t *out_len, bauth_result *res, uint32_t *origin);
+tg_result bauth_enroll_final(bauth_session *bs, void *out, uint32_t *out_len,
+    bauth_result *res, uint32_t *origin);
+tg_result bauth_identify_init(bauth_session *bs, const void *challenge,
+    uint32_t challenge_len, uint32_t user_id, bauth_result *res, uint32_t *origin);
+tg_result bauth_identify_do(bauth_session *bs, const void *in, uint32_t in_len,
+    void *out, uint32_t *out_len, bauth_result *res, uint32_t *origin);
+tg_result bauth_identify_final(bauth_session *bs, void *out, uint32_t *out_len,
+    bauth_result *res, uint32_t *origin);
+tg_result bauth_cancel(bauth_session *bs, uint32_t *origin);
+
 #endif /* NUXEL_BAUTH_H */
