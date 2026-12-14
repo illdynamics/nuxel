@@ -9,8 +9,22 @@ root=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 cd "$root"
 for cmd in cc python3 node git; do command -v "$cmd" >/dev/null || { echo "Missing tool: $cmd" >&2; exit 2; }; done
 build=$(mktemp -d "${TMPDIR:-/tmp}/nuxel-fp-preflight.XXXXXXXX")
-trap 'rm -rf -- "$build"' EXIT
-printf 'OFFLINE ONLY | commit=%s\n' "$(git rev-parse HEAD)"
+revision=$(git rev-parse HEAD)
+phase=setup
+native_pass=0
+finish() {
+  local rc=$?
+  trap - EXIT
+  rm -rf -- "$build" || true
+  if (( rc != 0 )); then
+    printf 'PREFLIGHT_RESULT=FAIL revision=%s phase=%s native_pass=%s exit=%s\n' "$revision" "$phase" "$native_pass" "$rc" >&2
+  else
+    printf 'PREFLIGHT_RESULT=PASS revision=%s native_pass=%s sanitizers=%s\n' "$revision" "$native_pass" "${sanitizer:-unknown}"
+  fi
+  exit "$rc"
+}
+trap finish EXIT
+printf 'OFFLINE ONLY | commit=%s\n' "$revision"
 git status --short --untracked-files=no
 flags=(-std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint)
 case "${FP_SANITIZE:-0}" in
@@ -29,10 +43,15 @@ if [[ $sanitizer == *undefined* ]]; then
 fi
 compile_run() {
   local name=$1; shift
+  phase="native:$name:compile"
   printf 'TEST %s\n' "$name"
   cc "${flags[@]}" "$@" -o "$build/$name"
+  phase="native:$name:run"
   "$build/$name"
+  native_pass=$((native_pass + 1))
+  printf 'TEST_RESULT=PASS name=%s\n' "$name"
 }
+phase=compile-only
 # Build production diagnostic/loader binaries, but NEVER execute them.
 cc "${flags[@]}" tools/fingerprint/teegris-context-probe.c -o "$build/context-probe-build-only"
 cc "${flags[@]}" -c tools/fingerprint/teegris-client.c -o "$build/client.o"
@@ -54,15 +73,22 @@ compile_run propcore-msg tests/pwn-finger/test_propcore_msg.c
 compile_run relay-fixture tests/pwn-finger/test_storage_relay_fixture.c
 compile_run client-rejections tests/pwn-finger/test_teegris_client_rejections.c tools/fingerprint/teegris-client.c
 compile_run memory-lifetime tests/pwn-finger/test_teegris_memory_lifetime.c tools/fingerprint/teegris-client.c -Wl,--wrap=open,--wrap=close,--wrap=ioctl,--wrap=sysconf,--wrap=mmap,--wrap=munmap
+phase=python-and-js-syntax
 export PYTHONPYCACHEPREFIX="$build/pycache"
 python3 -m py_compile services/nuxel-bridge/src/fingerprint_provider.py services/nuxel-bridge/src/security_provider.py services/nuxel-bridge/src/api.py tools/a80/fingerprint-enroll.py
 node --check pwa/nuxel-apps/settings/pwange45000-settings.js
 node --check pwa/nuxel-home/js/lockscreen-auth.js
+phase=python-regression
 python3 -m pytest -q -p no:cacheprovider tests/pwn-finger/test_fail_closed.py tests/pwn-finger/test_vendor_inputs.py tests/pwnage110000/test_security_provider_pin_fallback.py tests/v086/test_lock_security.py tests/perf02/test_lock_state.py
+phase=a80
 python3 tests/pwnage_a80/test_a80_lockscreen.py
+phase=a84
 python3 tests/pwnage_a84/test_a84_security_presets.py
+phase=lockscreen-pin-regression
 node tests/pwnage110000/test_lockscreen_pin_verify_as.js
+phase=diff-check
 git diff --check
+phase=complete
 printf 'PASS: offline regression only; sanitizers=%s; physical enrollment, matching, unlock and deployment remain unqualified.\n' "$sanitizer"
 if [[ $sanitizer != *address* ]]; then
   printf '%s\n' 'ASan not exercised in this invocation.'
