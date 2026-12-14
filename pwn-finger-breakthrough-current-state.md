@@ -269,3 +269,62 @@ instead of "vendor.tzdaemon"). Fixed: prop_msg now matches the AOSP wire ABI
 PROP_SUCCESS. Added an offline ABI/validation regression and compile-only CI
 hook. The running reference runtime was NOT restarted (redeployment is a
 separate owner-gated step); the fix is committed and offline-verified.
+
+## UPDATE — 2026-12-14 (night, GATEKE Gatekeeper TA deployed + reachable)
+
+### Decisive deployment gap closed
+
+The enrollment authorization chain's single precise blocker was not a missing
+token primitive but a MISSING RUNTIME COMPONENT. The reference chroot
+`/vendor/tee/` contained ONLY the FINGERPRINT TA (46494e474502); the GATEKE
+(Gatekeeper), KEYMST (KeyMaster), SKM, VLTKPR, STIMER, PRVTEE, SSUPCA, PROCA and
+ROOT Secure-World APP TAs were absent, even though they exist unchanged in the
+owner's version-matched `G975FXXSEFUL1` vendor image. Therefore the FINGERPRINT
+TA's `dev://gatekeeper_driver` / `GetKey` could never be satisfied.
+
+Resolution (normal-world file placement only, no patch, no secure-EFS write):
+
+1. Read-only debugfs inventory of `/tee`: 23 APP TAs (sizes recorded).
+2. Extracted all 23 from the EFUL1 vendor image (sizes byte-exact).
+3. Snapshotted the chroot /vendor/tee (tee.bak-20261214T222423) and deployed the
+   22 missing TAs (FINGE already present, md5 4ef21a10... byte-identical).
+4. New tools/fingerprint/gatekeeper/gk-probe.c (non-mutating session open only).
+
+Live result (native glibc client, /dev/tziwsock):
+
+```
+gk_initialize_context result=0x00000000
+gk_open_session result=0x00000000 origin=4        (TG_ORIGIN_TRUSTED_APP)
+```
+
+tzdaemon: `Found file://vendor/tee/...474154454b45 size:19917`.
+Secure World (dmesg, per open): `SW> [gatekeeper] TEEGRIS H/W Gatekeeper TA
+version : 3.500` + `SW> [TEEgris:SCrypto] SCrypto 2.4 FIPS approved mode`.
+
+This is the GATEKE TA's TA_OpenSessionEntryPoint (gk_reg_drv -> TEES_RegisterDriver
+-> dev://gatekeeper_driver) executing. It is NOT token minting, PIN verification,
+enrollment, or any biometric result.
+
+### Gatekeeper vendor HAL identified (legitimate integration target)
+
+`/vendor/lib64/hw/gatekeeper.exynos9820.so` links libteecl.so and drives GATEKE
+via TEECS_OpenSession + TEEC_InvokeCommand. Recovered command protocol:
+- Enroll: TEEC_InvokeCommand(cmd_id=0) with 0x5557 command magic.
+- Verify:  TEEC_InvokeCommand(cmd_id=1) with 0x557 command magic.
+- 1040-byte command shared-memory buffer + pwd/pwd-handle buffers.
+
+This matches GATEKE's disassembly exactly and identifies the legitimate client to
+reimplement natively. The stock system/binary gatekeeperd is SOFTWARE (no
+libteecl) and is NOT a substitute (its software-minted token HMAC would not match
+the GATEKE Secure-World key).
+
+### Remaining gate (unchanged, owner-gated)
+
+A genuine hw_auth_token_t must still be minted by GATEKE after the owner privately
+verifies their PIN through the legitimate gk_verify path. gk_verify/gk_enroll are
+storage-affecting (fail counter + SID) and require owner approval + private PIN
+entry. No enroll/verify was issued; no PIN collected; no token minted.
+
+See evidence/pwn-finger-breakthrough/20261214-gatekeeper-ta-deployment-gap.md,
+20261214-gateke-session-live.md, 20261214-gateke-command-abi.md,
+20261214-gatekeeper-vendor-hal.md.

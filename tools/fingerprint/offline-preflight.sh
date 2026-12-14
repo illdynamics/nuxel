@@ -42,6 +42,8 @@ cc "${flags[@]}" -c tools/fingerprint/bauth/bauth.c -o "$build/bauth.o"
 cc "${flags[@]}" -c tools/fingerprint/bauth/bauth-probe.c -o "$build/bauth-probe.o"
 # Property-service stub: compile-only (correct prop_msg ABI + validation).
 cc "${flags[@]}" -c tools/fingerprint/teecompat/propcore.c -o "$build/propcore.o"
+# Gatekeeper probe: compile-only (non-mutating session open; never executed).
+cc "${flags[@]}" -c tools/fingerprint/gatekeeper/gk-probe.c -o "$build/gk-probe.o"
 compile_run context-reply tests/pwn-finger/test_context_reply.c
 compile_run context-lifecycle tests/pwn-finger/test_context_lifecycle.c
 compile_run client-abi tests/pwn-finger/test_teegris_client_abi.c
