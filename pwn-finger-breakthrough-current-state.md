@@ -148,3 +148,56 @@ still being reverse-engineered and are NOT yet issued live.
   parameter layout (autonomous).
 - Owner gate: legitimate PIN-derived enrollment authorization for physical
   enrollment; safe-deploy approval before any storage-affecting operation.
+
+## UPDATE — 2026-12-14 (later night, Gatekeeper chain characterized)
+
+### Priority-1 reference runtime qualification (this session, read-only)
+
+The original tzdaemon + tzts_daemon + propcore remain running and healthy
+(boot_id cc2d508c unchanged). Secure EFS (`/dev/sda3`) is bind-mounted READ-ONLY
+at both `/mnt/vendor/efs` and inside the compatibility chroot. ZeroTier ONLINE,
+SSH functional, RAM ~5.6 GiB available. Three observations recorded, matching
+the already-documented concerns in physical-acceptance.md:
+
+- All three compatibility processes run as `root` (the stock teegris_v3.rc
+  specifies `user system group system`). Not a security weaken, but not stock
+  process identity; remains unqualified as a production service.
+- The chroot shares `/dev`, `/proc`, `/sys`, `/usr`, `/lib64`, `/lib`, `/etc`
+  as bind-mounts — a convenience chroot, not a security sandbox (as already
+  flagged). Read-only EFS does not by itself isolate all Secure-World state.
+- `libteecl` / Bionic runtime remain the normal-world load path; the runtime is
+  still a hybrid, not a fully native userspace implementation.
+
+### Priority-2 Gatekeeper chain — now precisely characterized
+
+Reverse-engineering (non-mutating, owner's own firmware + GPL headers) now
+replaces the vague "Gatekeeper dependency" with concrete evidence, in
+`evidence/pwn-finger-breakthrough/20261214-gatekeeper-auth-chain-live.md`:
+
+- `BAuthService::enroll(hw_auth_token_t*)` copies a 69-byte AOSP
+  `hw_auth_token_t` into the TCI (BAuth_Enroll_Init token buffer, <=256 B) and
+  sends it verbatim to the fingerprint TA; no normal-world HMAC validation.
+- `BAuth_Enroll_Init` TCI layout confirmed at instruction level (command=2,
+  token@0x10, params@0x110/0x114, store_path@0x118).
+- `update_sid` chain: GET_AUTH_ID -> send_hat_hmackey -> BAuth_Hat_OP ->
+  BAuth_GetK_From_KM, i.e. the SID/auth-token key is brokered via KeyMaster.
+- Stock normal-world Gatekeeper/KeyMaster on this image are SOFTWARE
+  (gatekeeperd links no libteecl; libsoftkeymasterdevice/libsec_ode_keymaster
+  are software), while the Secure World separately carries Samsung-signed
+  GATEKE / KEYMST / SKM TAs. The exact binding of the fingerprint TA's token
+  HMAC secret is the remaining RE target and must not be guessed.
+
+Unchanged and authoritative: a genuine enrollment requires a genuine HMAC'd
+token minted after the owner privately verifies their credential through a
+legitimate owner-authentication interface. Nuxel's independent PIN (scrypt
+verifier) does NOT automatically supply Samsung hardware-backed authorization.
+No token was forged, no PIN collected, no secure state mutated.
+
+### Offline preflight re-run (this session)
+
+Full offline CI-parity regression re-run against current HEAD f9504b84:
+7/7 native C tests PASS on-device in both plain and UBSan builds; build-only
+targets compile clean; 33 Python + A80/A84 + JS pin-verify PASS on the Mac;
+git diff --check clean. ASan still unavailable on-device (documented
+shadow-memory limitation). See
+`evidence/pwn-finger-breakthrough/20261214-offline-preflight-rerun.md`.
