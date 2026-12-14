@@ -243,6 +243,11 @@ void tg_finalize_context(tg_context *ctx);
 tg_result tg_register_shared_memory(tg_context *ctx, tg_shmem *shmem);
 tg_result tg_allocate_shared_memory(tg_context *ctx, tg_shmem *shmem);
 void tg_release_shared_memory(tg_shmem *shmem);
+/* Grant the Secure World access to an already-registered region by sending
+ * CMD_SET_SHMEM_RIGHTS over the context socket (mirrors the kernel's
+ * TEEC_RegisterSharedMemory). Required before a registered region is used as
+ * a memory reference in an invoke/open. */
+tg_result tg_grant_shared_memory_rights(tg_context *ctx, tg_shmem *shmem);
 tg_result tg_open_session(tg_context *ctx, tg_session *sess, const tg_uuid *dst,
 	uint32_t method, void *conn_data, tg_operation *op, uint32_t *origin);
 tg_result tg_open_session_image(tg_context *ctx, tg_session *sess,

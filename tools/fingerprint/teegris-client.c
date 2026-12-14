@@ -223,6 +223,33 @@ void tg_release_shared_memory(tg_shmem *shmem)
 	free(imp);
 }
 
+tg_result tg_grant_shared_memory_rights(tg_context *ctx, tg_shmem *shmem)
+{
+	if (!ctx || !ctx->imp || !shmem || !shmem->imp)
+		return TG_ERROR_BAD_PARAMETERS;
+	struct tg_shmem_imp *imp = shmem->imp;
+	struct tg_ctx_imp *cim = ctx->imp;
+
+	struct tg_set_shmem_rights req;
+	memset(&req, 0, sizeof(req));
+	req.base.cmd = TG_CMD_SET_SHMEM_RIGHTS;
+	req.base.serial = cim->serial;
+	req.buf_desc.offset = imp->offset;
+	req.buf_desc.size = (uint32_t)shmem->size;
+	req.buf_desc.id = imp->id;
+
+	struct tg_reply rep;
+	memset(&rep, 0, sizeof(rep));
+	ssize_t n = tg_exchange(cim->fd, &req.base, sizeof(req), &rep, sizeof(rep));
+	if (tg_check_reply(&rep, n, sizeof(rep),
+			TG_CMD_REPLY_SET_SHMEM_RIGHTS, cim->serial) != 0)
+		return TG_ERROR_COMMUNICATION;
+	cim->serial++;
+	if (rep.result != TG_SUCCESS)
+		return rep.result;
+	return TG_SUCCESS;
+}
+
 /* ------------------------------------------------- session (open/invoke) */
 tg_result tg_open_session_img(tg_context *ctx, tg_session *sess,
 	const tg_uuid *dst, const void *image, size_t image_size,

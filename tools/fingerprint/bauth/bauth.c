@@ -41,6 +41,16 @@ tg_result bauth_open(bauth_session *bs, uint32_t *origin)
         memset(bs, 0, sizeof(*bs));
         return r;
     }
+
+    /* Grant the TEE access to the TCI region (CMD_SET_SHMEM_RIGHTS). */
+    r = tg_grant_shared_memory_rights(&bs->ctx, &bs->tci);
+    if (r != TG_SUCCESS) {
+        tg_release_shared_memory(&bs->tci);
+        tg_close_session(&bs->sess);
+        tg_finalize_context(&bs->ctx);
+        memset(bs, 0, sizeof(*bs));
+        return r;
+    }
     return TG_SUCCESS;
 }
 
@@ -54,9 +64,9 @@ void bauth_close(bauth_session *bs)
     memset(bs, 0, sizeof(*bs));
 }
 
-tg_result bauth_invoke(bauth_session *bs, uint32_t cmd, uint32_t arg0,
+tg_result bauth_invoke_result(bauth_session *bs, uint32_t cmd, uint32_t arg0,
     const void *in, uint32_t in_len, void *out, uint32_t *out_len,
-    uint32_t *origin)
+    bauth_result *res, uint32_t *origin)
 {
     if (origin) *origin = TG_ORIGIN_API;
     if (!bs || !bs->tci.buffer || !out_len)
@@ -92,22 +102,42 @@ tg_result bauth_invoke(bauth_session *bs, uint32_t cmd, uint32_t arg0,
     if (r != TG_SUCCESS)
         return r;
 
-    /* Copy back the output region (length-prefixed by the TA reply). */
-    uint32_t olen = *(uint32_t *)(m + BAUTH_TCI_OUT_LEN_OFF);
-    if (olen > BAUTH_TCI_SIZE - BAUTH_TCI_OUT_OFFSET)
-        olen = BAUTH_TCI_SIZE - BAUTH_TCI_OUT_OFFSET;
+    if (res) {
+        res->out1 = *(uint32_t *)(m + BAUTH_TCI_OUT_OFFSET);
+        res->out2 = *(uint32_t *)(m + BAUTH_TCI_OUT_OFFSET + 8);
+        res->status = *(uint32_t *)(m + BAUTH_TCI_OUT_STATUS);
+        res->status2 = *(uint32_t *)(m + BAUTH_TCI_OUT_STATUS2);
+        res->data_len = *(uint32_t *)(m + BAUTH_TCI_OUT_LEN_OFF);
+    }
+
+    /* Copy back the output data buffer (length from the status word). */
+    uint32_t olen = res ? res->data_len : *(uint32_t *)(m + BAUTH_TCI_OUT_LEN_OFF);
+    if (olen > BAUTH_TCI_SIZE - BAUTH_TCI_OUT_DATA)
+        olen = BAUTH_TCI_SIZE - BAUTH_TCI_OUT_DATA;
     if (olen > *out_len)
         olen = *out_len;
     if (out && olen)
-        memcpy(out, m + BAUTH_TCI_OUT_OFFSET, olen);
+        memcpy(out, m + BAUTH_TCI_OUT_DATA, olen);
     *out_len = olen;
     return TG_SUCCESS;
 }
 
+tg_result bauth_invoke(bauth_session *bs, uint32_t cmd, uint32_t arg0,
+    const void *in, uint32_t in_len, void *out, uint32_t *out_len,
+    uint32_t *origin)
+{
+    return bauth_invoke_result(bs, cmd, arg0, in, in_len, out, out_len, NULL, origin);
+}
+
 tg_result bauth_prepare(bauth_session *bs, uint32_t *origin)
 {
+    return bauth_prepare_op(bs, 0, origin);
+}
+
+tg_result bauth_prepare_op(bauth_session *bs, uint32_t opcode, uint32_t *origin)
+{
     uint32_t out_len = 0;
-    return bauth_invoke(bs, BAUTH_CMD_PREPARE, 0, NULL, 0, NULL, &out_len, origin);
+    return bauth_invoke(bs, BAUTH_CMD_PREPARE, opcode, NULL, 0, NULL, &out_len, origin);
 }
 
 tg_result bauth_get_ta_version(bauth_session *bs, uint32_t *version,

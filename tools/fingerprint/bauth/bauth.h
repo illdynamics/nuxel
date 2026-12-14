@@ -22,6 +22,13 @@
 
 /* BAuth invoke command ids (== the TZ_CMD_* ids recovered from
  * libbauthtzcommon.so tlc_communicate call sites). */
+/* BAUTH_OP_CODE for the Prepare handshake. FIRST_CALL=1 is VERIFIED live:
+ * tl_prepare_stub accepts opcode 1 (status 0) and rejects 0/3/4 (status 0x33 ==
+ * 51). The full opcode enum (SEND_STOREPATH, GET_AUTH_ID, ...) exists in
+ * libbauthserver/disassembly but its numeric mapping is NOT yet verified and
+ * must be confirmed before any enroll/identify op is issued. */
+#define BAUTH_OP_CODE_FIRST_CALL 1u
+
 enum bauth_cmd {
     BAUTH_CMD_PREPARE            = 1,
     BAUTH_CMD_ENROLL_INIT        = 2,
@@ -46,6 +53,9 @@ enum bauth_cmd {
 #define BAUTH_TCI_OUT_OFFSET     0x00177008u   /* output region base */
 #define BAUTH_TCI_IN_LEN_OFF     0x0000a010u   /* input payload length */
 #define BAUTH_TCI_OUT_LEN_OFF    0x0000a014u   /* output payload length */
+#define BAUTH_TCI_OUT_DATA       0x00177014u   /* output data buffer */
+#define BAUTH_TCI_OUT_STATUS     0x00181014u   /* result/data-length word */
+#define BAUTH_TCI_OUT_STATUS2    0x002ee008u   /* authoritative TA app status (e.g. 0=ok, 0x33=51) */
 
 /* tciMessage_t header (input region, low addresses). */
 #define BAUTH_TCI_CMD            0x0000u        /* uint32 command id */
@@ -67,6 +77,15 @@ typedef struct bauth_session {
     tg_shmem tci;                 /* ~3 MB input+output shared memory */
 } bauth_session;
 
+/* Application-level result returned in the TCI output region. */
+typedef struct bauth_result {
+    uint32_t out1;                /* TCI[0x177008] first output word */
+    uint32_t out2;                /* TCI[0x177010] second output word */
+    uint32_t status;              /* TCI[0x181014] result/data-length word */
+    uint32_t status2;             /* TCI[0x2ee008] authoritative TA status */
+    uint32_t data_len;            /* length of output data buffer */
+} bauth_result;
+
 /* Open a fingerprint-TA session and allocate/register the TCI buffer.
  * Returns TG_SUCCESS on success; otherwise a TG_ERROR_* code with *origin set
  * (if provided). This is the non-mutating diagnostic path. */
@@ -82,9 +101,13 @@ void bauth_close(bauth_session *bs);
 tg_result bauth_invoke(bauth_session *bs, uint32_t cmd, uint32_t arg0,
     const void *in, uint32_t in_len, void *out, uint32_t *out_len,
     uint32_t *origin);
+tg_result bauth_invoke_result(bauth_session *bs, uint32_t cmd, uint32_t arg0,
+    const void *in, uint32_t in_len, void *out, uint32_t *out_len,
+    bauth_result *res, uint32_t *origin);
 
 /* Non-mutating diagnostics (never touch protected storage). */
 tg_result bauth_prepare(bauth_session *bs, uint32_t *origin);
+tg_result bauth_prepare_op(bauth_session *bs, uint32_t opcode, uint32_t *origin);
 tg_result bauth_get_ta_version(bauth_session *bs, uint32_t *version,
     uint32_t *origin);
 

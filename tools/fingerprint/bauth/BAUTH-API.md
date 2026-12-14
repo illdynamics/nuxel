@@ -49,12 +49,33 @@ TCI base):
 | 0x118 (280) | 100 | store_path / string | NUL-terminated path/user string |
 | 0xa010 (40976) | 4 | input length | length of the first input buffer |
 | 0xa014       | 4 | output length | returned output payload length |
-| 0x177008 (1,538,056) | ... | output data | returned payload (result of invoke) |
+| 0x177008 (1,538,056) | 4 | output word 1 | first result word (`*out1`) |
+| 0x177010            | 4 | output word 2 | second result word (`*out2`) |
+| 0x177004            | 4 | status flag | checked == 1 |
+| 0x177014            | ... | output data | returned payload (length = status word) |
+| 0x181014            | 4 | result/data length | result word |
+| 0x2ee008            | 4 | TA app status | authoritative TA return code (VERIFIED: 0=ok, 0x33/51 on bad opcode) |
 
-The output region begins at a large split offset (0x177008) and holds results
-(e.g. `BAuth_Prepare` reads `[tci + 0x177008+4]` output length and copies the
-output back to the caller). `TEEC_InvokeCommand` passes the TCI as shared-memory
-params 0 and 1 with paramTypes == 0xF observed in `tlc_communicate`.
+The TCI is one ~3 MB shared region: the input header/payload occupies the low
+addresses, the output region begins at 0x177008. The whole TCI is passed as ONE
+`TEEC_MEMREF_PARTIAL_INOUT` memref (paramTypes == 0xF). The TEE writes the
+application-level status to `[tci + 0x181014]` (this is what the Secure World
+logs as "Trustlet Fingerprint::Returning N").
+
+## LIVE verification (2026-12-14, native glibc client)
+
+Verified live against the running reference runtime (tzdaemon + tzts_daemon
+loaded, fingerprint TA reachable):
+
+- `tg_open_session` -> 0x00000000, origin=4 (TG_ORIGIN_TRUSTED_APP).
+- Before `CMD_SET_SHMEM_RIGHTS` grant: invoke rejected at TEE core with
+  `iwshmem_mmap ... errno 13` / "Failed to decode parameters" (origin=3).
+- After granting the TCI region via `CMD_SET_SHMEM_RIGHTS` (mirrors the kernel's
+  `TEEC_RegisterSharedMemory`): Prepare (cmd 1) accepted by the FINGERPRINT TA
+  (origin=4), TA logged `FINGERPRINT commandId : 1`, `tl_prepare_stub ...`,
+  and returned an application status ("Returning 0" on the first call).
+- The session-open and Prepare are non-mutating control handshakes; they are
+  NOT a biometric match and must never be reported as one.
 
 ## Command IDs (invoke command id == TCI fields [0] and [4])
 
