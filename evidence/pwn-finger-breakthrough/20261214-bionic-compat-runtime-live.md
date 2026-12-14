@@ -102,3 +102,30 @@ Remaining for a working backend: the fingerprint TA invoke command contract
 integration. The invoke framing is implemented by libbauthtzcommon/libbauthserver
 (the original Samsung HAL), which also needs Android binder, so the contract must
 be reproduced natively and can now be exercised empirically against the live TA.
+
+## Fingerprint TA invoke command IDs (from libbauthtzcommon.so)
+
+Recovered the BAuth TA command enum by disassembling tlc_communicate call sites:
+
+| cmd | operation        |
+| --- | ---------------- |
+| 1   | Prepare          |
+| 2   | Enroll_Init      |
+| 3   | Enroll_Do        |
+| 4   | Enroll_Final     |
+| 5   | Identify_Init    |
+| 6   | Identify_Do      |
+| 7   | Identify_Final   |
+| 8   | Set_Password     |
+| 9   | Verify_Password  |
+| 10  | Cancel           |
+| 12  | Control_OP       |
+| 13  | Hat_OP           |
+| 14  | Template_Migration |
+| 16  | Mutex_Ctl / Type_Check |
+
+The IDs are passed straight through to TEEC_InvokeCommand. Remaining work: the
+tciMessage_t / mc_comm_ctx shared-memory framing that wraps each command's
+input/output parameters, and Nuxel provider integration. The framing is still
+being reverse-engineered; do NOT send enroll/identify commands until it is
+accurately reconstructed and a safe live-qualification procedure is approved.
