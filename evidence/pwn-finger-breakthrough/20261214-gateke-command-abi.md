@@ -71,3 +71,14 @@ hal_pwd_hmac + TEES_DeriveKeyKDF).
 Command ids and sizes are recovered from the owner's own TA image. No token was
 minted, no HMAC key extracted, no PIN collected. The enroll/verify commands were
 NOT issued live; only the non-mutating session open was performed.
+
+## Correction (2026-12-14, disassembly refinement)
+
+`w2` (the "sub-command discriminator" above) is the GP TEEC **paramTypes**
+argument to `TA_InvokeCommandEntryPoint`, not a symbolic sub-command id stored
+in shared memory. Verified: `cmp w2, #0x5557` (ENROLL, 4 memref params) and
+`cmp w2, #0x557` (VERIFY, 3 memref params); `w1` is the actual invoke cmd_id
+(0=enroll, 1=verify). See
+20261214-gatekeeper-wire-format-precise.md for the byte-level decomposition,
+the command-buffer sizes (enroll 0x410 / verify 0x419), params[1] validated
+size 0x3a (58), and the 69-byte hw_auth_token_t response.

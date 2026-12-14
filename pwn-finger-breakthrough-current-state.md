@@ -328,3 +328,44 @@ entry. No enroll/verify was issued; no PIN collected; no token minted.
 See evidence/pwn-finger-breakthrough/20261214-gatekeeper-ta-deployment-gap.md,
 20261214-gateke-session-live.md, 20261214-gateke-command-abi.md,
 20261214-gatekeeper-vendor-hal.md.
+
+## UPDATE — 2026-12-14 (final door, Gatekeeper wire format corrected + shared-buffer framing)
+
+### CI blocker fixed (authentic, verified)
+
+The offline-preflight CI (GitHub Actions, Ubuntu 24.04) was FAILING at compile
+time: `tools/fingerprint/teecompat/propcore.c:177` ignored the `write()` return
+value under `_FORTIFY_SOURCE` + `-Werror=unused-result`. Prior "all green"
+reports predated this build environment. Fixed by honoring the reply write and
+logging `strerror(errno)` on failure (commit 9188b091). Verified natively
+(aarch64 glibc 2.42): propcore + gk-probe + bauth compile clean under
+`-std=c11 -O2 -Wall -Wextra -Werror`; all 10 native C tests PASS in plain and
+UBSan modes; 34 Python + JS/A80/A84 checks PASS on macOS.
+
+### Gatekeeper wire model corrected (authoritative disassembly)
+
+Reverse-engineered `/vendor/lib64/hw/gatekeeper.exynos9820.so` (19520 B,
+recovered read-only via debugfs from /dev/sda26) and the GATEKE TA inner ELF
+(SEC3-wrapped, inner ELF at file offset 8). Two corrections:
+
+1. `0x5557` / `0x557` are the GP TEEC **paramTypes** (invoke arg w2), NOT a
+   command magic in shared memory. Invoke cmd_id (w1) is 0=enroll / 1=verify.
+2. Command buffer sizes: enroll params[0]=0x410 (1040), verify=0x419 (1049);
+   params[1] validated size = 0x3a (58). HAL shared buffers: cmd=0x438 (1080),
+   pwd_handle=0x40 (64), pwd=0x80 (128). Enroll header: cmd[0]=uid,
+   cmd[4..12]=0x00000400FFFFFFFF. Response: 69-byte hw_auth_token_t (verify) /
+   enrolled handle (enroll).
+
+Implemented the corrected constants + 3-buffer shared-memory framing in
+gatekeeper.{c,h} (alloc/register/grant on open, zero pwd on close, challenge
+parameter added to gk_verify) with offline structural tests (commit 6c9d5b0b).
+Live enroll/verify is STILL not issued: the byte-exact Samsung-tzdev SizedBuffer
+request serialization diverges from upstream AOSP (user_id at offset 0 vs 4;
+SizedBuffers carried as separate params) and is not yet byte-confirmed, so it
+is not guessed. See
+evidence/pwn-finger-breakthrough/20261214-gatekeeper-wire-format-precise.md.
+
+### Unchanged
+
+No enroll/verify/PIN/token was issued; no secure state mutated; provider stays
+fail-closed; PIN fallback authoritative; ZeroTier/SSH/network preserved.

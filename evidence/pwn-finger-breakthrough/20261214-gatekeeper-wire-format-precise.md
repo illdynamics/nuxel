@@ -104,3 +104,27 @@ password handle / password within the 0x410/0x419 command buffer is still being
 traced against the AOSP gatekeeper serialization contract. Until this is
 byte-exact, live enroll/verify is NOT issued; the client framing remains
 structural + fail-closed only.
+
+## AOSP serialization reference (authoritative, for reconciliation)
+
+The upstream AOSP hardware gatekeeper serialization
+(system/gatekeeper/gatekeeper_messages.cpp, android11-release) is:
+
+- serial_header_t (packed 8 B): { uint32 error; uint32 user_id; }
+- SizedBuffer: { uint32 length; uint8 data[length]; } with length==0 => null,
+  serialized as length (uint32 LE) followed by data IFF length != 0.
+- EnrollRequest: password_handle + enrolled_password + provided_password
+  (three SizedBuffers after the header).
+- VerifyRequest: challenge (uint64) + password_handle (SizedBuffer) +
+  provided_password (SizedBuffer).
+- VerifyResponse: auth_token (SizedBuffer, 69-byte hw_auth_token_t) +
+  request_reenroll (bool).
+
+Samsung's GATEKE HAL (this device, byte-level disassembly) diverges: it writes
+user_id at command-buffer offset 0 (not 4) followed by a fixed
+0x00000400FFFFFFFF word, and carries the SizedBuffer payloads as the
+dedicated TEEC params (params[1..3]) rather than serializing them inline into
+the command buffer. This is a Samsung-tzdev-specific framing, so the upstream
+AOSP buffer layout is a reference only and is NOT substituted for the
+device-specific disassembly. No live enroll/verify is issued until the exact
+Samsung framing is byte-confirmed.
