@@ -73,3 +73,52 @@ match latency; idle power delta. Distinguish measured vs estimated.
 - Live reference runtime preserved: tzdaemon/tzts_daemon/propcore remain running,
   boot_id cc2d508c unchanged, ZeroTier ONLINE; provider still fail-closed
   (sha256 b5d22e62…), PIN fallback intact.
+
+
+## Gatekeeper connectivity handoff — 2026-12-14
+
+Baseline `43dd6d95`: the original Samsung GATEKE application is reachable
+(session-open result 0, trusted-application origin 4, firmware banner 3.500).
+The prior agent reported 10 native C tests in plain and UBSan modes and 34
+Python tests on macOS, with A80/A84 and JavaScript checks. The reported numbers
+are historical, not CI results for a new revision. ASan remains unqualified
+on the target. No owner credential verification, enrollment authorization,
+physical acquisition, match or unlock has been demonstrated.
+
+### Regression evidence before owner interaction
+
+Run the offline-only preflight on an appropriate Linux host from the exact
+revision under test. Record its exit status and final PREFLIGHT_RESULT line.
+A successful compiler invocation or filtered log is not a successful suite.
+If capturing output with tee, use Bash pipefail and preserve the actual
+runner status; do not record a PASS unless the runner returned zero and the
+final marker identifies the tested revision. Use the independent UBSan mode;
+do not infer ASan coverage. Record a dirty tree as such. Never execute the
+diagnostic/loader binaries as part of this offline suite.
+
+### Readiness and owner-facing sequence
+
+- Gate A: reconcile running component provenance, boot identity and health.
+- Gate B: confirm isolation, authorized service identity and recovery. The
+  property-service fix was not deployed in the last documented session;
+  read-only EFS and a chroot are not proof of secure-state isolation.
+- Gate C: partial only. Session opening and version reporting succeeded;
+  the supported vendor interface and its failure/cancellation behavior must
+  be qualified. The experimental client is not a working credential verifier.
+- Gate D: pending. Require supported owner authentication with private
+  on-device credential entry, specific approval for protected-state effects,
+  and legitimate secure authorization. Do not equate the independent Nuxel
+  PIN with the Samsung credential, modify credential state as a shortcut,
+  or export authentication material. Keep the provider fail-closed.
+- Gate E: only after A–D, present Settings > Security > Fingerprint on the
+  actual device and ask the owner to follow the legitimate on-screen
+  instructions. No simulated touches or progress.
+- Gates F–G: genuine non-unlocking match and negative checks precede normal
+  lockscreen testing. Use independent private PIN recovery on failure.
+- Gates H–J: repeatability, recovery, sustained operation and separately
+  approved reboot persistence. Record explicit PASS/FAIL/PENDING for each;
+  do not infer acceptance from the absence of an error in a diagnostic log.
+
+Preserve existing credentials, network/SSH, the independent PIN path and
+the fail-closed provider. Do not record secrets or raw biometric/authentication
+material. No release, main merge, flash or routine reboot.
