@@ -167,3 +167,27 @@ impossibility" framing.
 - Offline suites all green: 31 pytest (fingerprint/PIN/v086/perf02) + 3 vendor
   input tests + A80 + A84 + JS/C/py_compile gates. No hardware result claimed.
 - evidence/pwn-finger-final-20261214-firmware/findings.md added.
+
+## 2026-12-14 EFUL1 firmware archaeology (Mac workstation)
+
+Acquired G975FXXSEFUL1 (Android 11) from the official Samsung FUS, extracted the
+vendor cohort read-only, and compared it against the existing DTK9 (Android 10).
+See pwn-finger-final-eful1-firmware-analysis.md, pwn-finger-final-eful1-compatibility-matrix.md,
+pwn-finger-final-native-integration-next.md, and evidence/pwn-finger-final-eful1/.
+
+Decisive results:
+- EFUL1 (Android 11) is the matching generation for the live G975FXXSEFUL1 bootloader;
+  DTK9 is the older Android 10 build.
+- tzdaemon / tzts_daemon / libteecl / libiwt / teegris_v3.rc are byte-identical
+  DTK9->EFUL1; the normal-world trusted-storage service did NOT change. The secure-world
+  fingerprint TA + SST/Sboxdv/VLTKDV driver TAs changed; MSTmst identical.
+- tsdaemon is NOT a separate executable/service; it is tzdaemon's internal
+  trusted-storage subsystem ("ts_server"/"ts thread").
+- LineageOS 501326 (Apache-2.0 tzts_daemon reimplementation) is abandoned and
+  "broken on 9925" (our SoC family); it targets the driver loader, not storage init.
+
+Remaining blocker: the version-specific trusted-storage backing ABI (framing/layout/
+rollback) is still undocumented even though the normal-world TS_CMD_* vocabulary and the
+service are now characterized and byte-stable across generations. Fingerprint session +
+trusted enrollment issuer follow. Offline suites remain green (28 passed). PR #130 draft.
+No flashing, no on-device execution, no secure-state mutation.
