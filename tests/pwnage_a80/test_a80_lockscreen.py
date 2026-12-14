@@ -224,11 +224,15 @@ check('keypad no longer dedups by per-contact pointerId',
 check('keypad keeps the keyboard path', "'keydown'" in _pin_code)
 # Executable regression: a full touch press (pointerdown, touchstart, pointerup,
 # touchend, click) appends exactly one digit, as do per-contact pointerIds.
-import shutil as _shutil, subprocess as _sp
+import os as _os, shutil as _shutil, subprocess as _sp
 _node = _shutil.which('node')
+_env = dict(_os.environ)
+# jsdom is a test-only devDependency installed by `npm --prefix tests ci`;
+# the subprocess must resolve it from the repo test node_modules directory.
+_env['NODE_PATH'] = str(ROOT / 'tests' / 'node_modules') + _os.pathsep + _env.get('NODE_PATH', '')
 if _node:
     _r = _sp.run([_node, str(ROOT / 'tests/pwnage_a80/keypad_press_simulation.js')],
-                 capture_output=True, text=True, timeout=60)
+                 capture_output=True, text=True, timeout=60, env=_env)
     check('keypad press simulation (jsdom) passes', _r.returncode == 0,
           _r.stdout[-400:] + _r.stderr[-400:])
 else:
