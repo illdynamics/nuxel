@@ -64,6 +64,7 @@ jobs:
           cc -std=c11 -O2 -Wall -Wextra -Werror tools/fingerprint/teegris-context-probe.c -o /tmp/teegris-context-probe
           cc -std=c11 -O2 -Wall -Wextra -Werror -c tools/fingerprint/teegris-client.c -o /tmp/teegris-client.o
           cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tools/fingerprint/tzts-loader.c tools/fingerprint/teegris-client.c -o /tmp/tzts-loader
+          cc -std=c11 -O2 -Wall -Wextra -Werror -c tools/fingerprint/teecompat/propcore.c -o /tmp/propcore.o
           cc -std=c11 -O2 -Wall -Wextra -Werror tests/pwn-finger/test_context_reply.c -o /tmp/test-context-reply
           /tmp/test-context-reply
           cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_context_lifecycle.c -o /tmp/test-context-lifecycle
@@ -74,6 +75,8 @@ jobs:
           /tmp/test-tzts-uuid-parse
           cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_storage_relay_fixture.c -o /tmp/test-storage-relay-fixture
           /tmp/test-storage-relay-fixture
+          cc -std=c11 -O2 -Wall -Wextra -Werror tests/pwn-finger/test_propcore_msg.c -o /tmp/test-propcore-msg
+          /tmp/test-propcore-msg
           cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_teegris_client_rejections.c tools/fingerprint/teegris-client.c -o /tmp/test-teegris-client-rejections
           /tmp/test-teegris-client-rejections
           cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_teegris_memory_lifetime.c tools/fingerprint/teegris-client.c -Wl,--wrap=open,--wrap=close,--wrap=ioctl,--wrap=sysconf,--wrap=mmap,--wrap=munmap -o /tmp/test-teegris-memory-lifetime

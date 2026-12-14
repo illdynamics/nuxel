@@ -40,10 +40,13 @@ cc "${flags[@]}" tools/fingerprint/tzts-loader.c tools/fingerprint/teegris-clien
 # Compile the new diagnostic sources only; never link or execute the probe.
 cc "${flags[@]}" -c tools/fingerprint/bauth/bauth.c -o "$build/bauth.o"
 cc "${flags[@]}" -c tools/fingerprint/bauth/bauth-probe.c -o "$build/bauth-probe.o"
+# Property-service stub: compile-only (correct prop_msg ABI + validation).
+cc "${flags[@]}" -c tools/fingerprint/teecompat/propcore.c -o "$build/propcore.o"
 compile_run context-reply tests/pwn-finger/test_context_reply.c
 compile_run context-lifecycle tests/pwn-finger/test_context_lifecycle.c
 compile_run client-abi tests/pwn-finger/test_teegris_client_abi.c
 compile_run uuid-parse tests/pwn-finger/test_tzts_uuid_parse.c
+compile_run propcore-msg tests/pwn-finger/test_propcore_msg.c
 compile_run relay-fixture tests/pwn-finger/test_storage_relay_fixture.c
 compile_run client-rejections tests/pwn-finger/test_teegris_client_rejections.c tools/fingerprint/teegris-client.c
 compile_run memory-lifetime tests/pwn-finger/test_teegris_memory_lifetime.c tools/fingerprint/teegris-client.c -Wl,--wrap=open,--wrap=close,--wrap=ioctl,--wrap=sysconf,--wrap=mmap,--wrap=munmap
