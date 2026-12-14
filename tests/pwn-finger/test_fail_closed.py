@@ -186,3 +186,16 @@ def test_settings_has_no_simulated_enrollment_controls():
     assert '0 / 2 touches' not in html
     assert 'id="sec-fp-vault"' not in html
     assert 'src="/assets/nuxel-fingerprint.png"' in html
+
+def test_native_integration_gaps_are_not_authentication_authority():
+    p = fp.FingerprintProvider()
+    with patch.object(p, "_sensor", return_value={"detected": True}), \
+         patch.object(p, "_ta", return_value={"present": True, "healthy": True}):
+        st = p.status()
+        gaps = st["native_integration"]
+        assert gaps["architecture"] == "native-linux-normal-world+samsung-secure-world"
+        assert gaps["storage"] == "BLOCKED_STORAGE_ABI"
+        assert gaps["service_authorization"] == "NOT_ESTABLISHED"
+        assert gaps["live_qualification"] is False
+        assert st["ready"] is False and st["unlock_supported"] is False
+        assert p.test(unlock=True)["authenticated"] is False

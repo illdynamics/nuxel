@@ -7,7 +7,7 @@ on-device execution is authorized by this plan.
 
 ## What changed with EFUL1 evidence
 
-1. The matching firmware is EFUL1 (Android 11), not DTK9 (Android 10). The live bootloader
+1. The strongest firmware cohort candidate is EFUL1 (Android 11), not DTK9 (Android 10). The live bootloader
    G975FXXSEFUL1 and target TEEGris identifiers (3.1.0.0 / 22355051 / 6b39a86d / 2021-08-12)
    belong to the Android 11 generation. A correct component comparison is now possible.
 2. `tsdaemon` is resolved: it is not a separate service; it is the `ts` trusted-storage
@@ -18,7 +18,7 @@ on-device execution is authorized by this plan.
    libc/libdl), so a native glibc service is technically expressible in GP TEEC + TEECS +
    ordinary file I/O.
 4. The LineageOS tzts_daemon reimplementation is Apache-2.0 but is the wrong service
-   (driver loader, not storage) AND is broken on the 9820/9925 family; it is NOT a path.
+   (driver loader, not storage) and a reviewer reports failure on 9925; this is not target-specific proof of failure on Exynos9820. It is not a storage implementation.
 
 ## Concrete next steps (in dependency order)
 
@@ -33,8 +33,8 @@ on-device execution is authorized by this plan.
 ### N2. Characterize the version-specific storage ABI difference (offline, now)
 
 - Diff DTK9 vs EFUL1: tzdaemon, libteecl, teegris_v3.rc, storage driver TAs, fingerprint TA.
-- If tzdaemon/libteecl are byte-identical or near-identical, the storage ABI did not change
-  between generations and the existing characterization applies to EFUL1. If they differ,
+- Byte-identical tzdaemon/libteecl establish equality of those files, not the
+  complete storage ABI or secure-world compatibility. If they differ,
   record the exact changed symbols/strings.
 - This either (a) narrows the missing contract to a stable, characterizable ABI, or
   (b) proves a real ABI change that requires the version-matched contract. Either is a
@@ -72,7 +72,6 @@ on-device execution is authorized by this plan.
 
 ## What remains blocked (exact)
 
-- NFC
 - Storage ABI contract (external Samsung; safe live use requires it; blind inference is the
   forbidden unsupported experiment).
 - Fingerprint session acceptance + trusted enrollment issuer (follow storage readiness).

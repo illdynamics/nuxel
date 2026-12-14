@@ -14,48 +14,41 @@
 #include <unistd.h>
 
 struct data { uint64_t buffer, size; uint32_t flags; } __attribute__((packed));
-struct request { uint32_t cmd, serial; };
-struct reply { uint32_t cmd, serial, result, origin, context, group; };
+#include "teegris-context.h"
 _Static_assert(sizeof(struct data) == 20, "TZDEV data ABI");
-_Static_assert(sizeof(struct reply) == 24, "context reply ABI");
 #define CONNECT _IOW('c', 130, int)
 #define SEND _IOW('c', 132, int)
 #define RECV _IOWR('c', 133, int)
 
-static uint32_t context_id;
-
-static int valid_reply(const struct reply *rep, int bytes, size_t expected_size,
-                       uint32_t expected_cmd, uint32_t serial)
+static int context_exchange(void *transport, const struct request *req,
+                            struct reply *rep)
 {
-    return bytes == (int)expected_size && rep->cmd == expected_cmd &&
-           rep->serial == serial && rep->origin >= 1 && rep->origin <= 4;
+    int fd = *(const int *)transport;
+    struct data tx = {(uintptr_t)req, sizeof(*req), 0};
+    struct data rx = {(uintptr_t)rep, sizeof(*rep), 0};
+    int n = ioctl(fd, SEND, &tx);
+    if (n != (int)sizeof(*req)) {
+        fprintf(stderr, "stage=send command=%u bytes=%d errno=%d\n", req->cmd, n, n < 0 ? errno : 0);
+        return -1;
+    }
+    return ioctl(fd, RECV, &rx);
 }
 
-static int exchange(int fd, uint32_t cmd, uint32_t serial, size_t size)
+static int context_report(struct tee_context *ctx, bool finalize, int fd)
 {
-    struct request req = {cmd, serial};
-    struct reply rep = {0};
-    struct data tx = {(uintptr_t)&req, sizeof(req), 0};
-    struct data rx = {(uintptr_t)&rep, sizeof(rep), 0};
-    int n = ioctl(fd, SEND, &tx);
-    if (n != (int)sizeof(req)) {
-        fprintf(stderr, "stage=send command=%u bytes=%d errno=%d\n", cmd, n, n < 0 ? errno : 0);
-        return 1;
-    }
-    n = ioctl(fd, RECV, &rx);
-    if (!valid_reply(&rep, n, size, cmd + 11, serial)) {
-        fprintf(stderr, "stage=reply command=%u bytes=%d errno=%d malformed=1\n", cmd, n, n < 0 ? errno : 0);
-        return 1;
-    }
-    printf("stage=%s result=0x%08x origin=%u fingerprint_ready=false\n",
-           cmd == 1 ? "initialize_context" : "finalize_context", rep.result, rep.origin);
-    if (cmd == 1 && rep.result == 0) context_id = rep.context;
-    return rep.result != 0;
+    int rc = tee_context_step(ctx, finalize, context_exchange, &fd);
+    if (ctx->reply_valid)
+        printf("stage=%s result=0x%08x origin=%u fingerprint_ready=false\n",
+               finalize ? "finalize_context" : "initialize_context", ctx->result, ctx->origin);
+    else
+        fprintf(stderr, "stage=%s malformed_or_transport_error=1 fingerprint_ready=false\n",
+                finalize ? "finalize_context" : "initialize_context");
+    return rc;
 }
 
 /* Session preparation is source-defined root-task lookup, not a TA command.
  * No image supplied: this cannot import a substitute or alter a trustlet. */
-static int prepare_fingerprint(void)
+static int prepare_fingerprint(uint32_t context_id)
 {
     struct __attribute__((packed)) {
         struct request base;
@@ -111,9 +104,12 @@ int main(int argc, char **argv)
     int result = 1;
     if (ioctl(fd, CONNECT, name) < 0)
         fprintf(stderr, "stage=connect errno=%d\n", errno);
-    else if (exchange(fd, 1, 0, 24) == 0) {
-        result = strcmp(argv[1], "--prepare-fingerprint") == 0 ? prepare_fingerprint() : 0;
-        if (exchange(fd, 2, 1, 16) != 0) result = 1;
+    else {
+        struct tee_context ctx = {0};
+        if (context_report(&ctx, false, fd) == 0) {
+            result = strcmp(argv[1], "--prepare-fingerprint") == 0 ? prepare_fingerprint(ctx.id) : 0;
+            if (context_report(&ctx, true, fd) != 0) result = 1;
+        }
     }
     close(fd);
     alarm(0);

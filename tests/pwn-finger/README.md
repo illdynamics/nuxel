@@ -13,6 +13,8 @@ node tests/pwnage110000/test_lockscreen_pin_verify_as.js
 node tests/pwnage110000/test_lockscreen_mode_reconcile.js
 cc -std=c11 -O2 -Wall -Wextra -Werror tests/pwn-finger/test_context_reply.c -o /tmp/test-context-reply
 /tmp/test-context-reply
+cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_context_lifecycle.c -o /tmp/test-context-lifecycle
+/tmp/test-context-lifecycle
 ```
 
 All credentials in the existing test fixtures are synthetic test inputs. Never

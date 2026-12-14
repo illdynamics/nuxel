@@ -283,6 +283,20 @@ class FingerprintProvider:
                 "sensor": sensor,
                 "provider": ta,
                 "provider_id": "teegris-qbt2000-ta" if ready else None,
+                # These are implementation gaps, not live readiness attestations.
+                # Neither firmware inventory nor historical diagnostic success
+                # is an input to any authentication decision.
+                "native_integration": {
+                    "architecture": "native-linux-normal-world+samsung-secure-world",
+                    "context": "diagnostic_only",
+                    "storage": "BLOCKED_STORAGE_ABI",
+                    "service_authorization": "NOT_ESTABLISHED",
+                    "secure_driver_lifecycle": "NOT_IMPLEMENTED",
+                    "fingerprint_session": "NOT_ESTABLISHED",
+                    "enrollment_authority": "NOT_ESTABLISHED",
+                    "authenticated_result_channel": "NOT_IMPLEMENTED",
+                    "live_qualification": False,
+                },
                 "enrolled": False,
                 "enrollment_record": None,
                 "enrollment_record_verified": None,

@@ -31,3 +31,13 @@ a storage/authorization failure; obtain the supported integration contract.
 ABI provenance: Linux4/android_kernel_samsung_exynos9820 commit
 f7194c1d15eded1c2a1a4dc63825b26103435cc0, drivers/misc/tzdev/tz_common.h,
 teec/iw_messages.h, teec/context.c and teec/session.c (GPL-2.0).
+
+## Native normal-world groundwork
+
+`teegris-context.h` owns the bounded context lifecycle, with explicit NEW,
+ACTIVE, FINALIZED and UNCERTAIN states. The diagnostic uses this same code;
+no additional secure-world requests are introduced. A malformed reply,
+transport failure or nonzero result leaves the local context unusable, and
+no automatic retry occurs. Each context needs its own transport/lifetime.
+This is not a full GP library or a trusted-storage responder. The fixture
+suite exercises the exact state code without opening a device.
