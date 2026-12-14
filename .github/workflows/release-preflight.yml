@@ -63,12 +63,15 @@ jobs:
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror tools/fingerprint/teegris-context-probe.c -o /tmp/teegris-context-probe
           cc -std=c11 -O2 -Wall -Wextra -Werror -c tools/fingerprint/teegris-client.c -o /tmp/teegris-client.o
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tools/fingerprint/tzts-loader.c tools/fingerprint/teegris-client.c -o /tmp/tzts-loader
           cc -std=c11 -O2 -Wall -Wextra -Werror tests/pwn-finger/test_context_reply.c -o /tmp/test-context-reply
           /tmp/test-context-reply
           cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_context_lifecycle.c -o /tmp/test-context-lifecycle
           /tmp/test-context-lifecycle
           cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_teegris_client_abi.c -o /tmp/test-teegris-client-abi
           /tmp/test-teegris-client-abi
+          cc -std=c11 -O2 -Wall -Wextra -Werror tests/pwn-finger/test_tzts_uuid_parse.c -o /tmp/test-tzts-uuid-parse
+          /tmp/test-tzts-uuid-parse
           python3 -m py_compile services/nuxel-bridge/src/fingerprint_provider.py services/nuxel-bridge/src/security_provider.py services/nuxel-bridge/src/api.py tools/a80/fingerprint-enroll.py
           node --check pwa/nuxel-apps/settings/pwange45000-settings.js
           node --check pwa/nuxel-home/js/lockscreen-auth.js
