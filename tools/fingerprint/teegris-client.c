@@ -376,19 +376,12 @@ static tg_result tg_marshal_param(uint32_t *wire_types, struct tg_entry_param *d
 		return TG_SUCCESS;
 	case TG_MEMREF_TEMP_INPUT:
 	case TG_MEMREF_TEMP_OUTPUT:
-	case TG_MEMREF_TEMP_INOUT: {
-		/* Temp memrefs carry a raw buffer ptr+size; the kernel registers them
-		 * implicitly, but we require the caller to pre-register via a
-		 * tg_regmemref (parent) so we always have a region id. A raw tmpref
-		 * without registration cannot be serialized safely. */
-		if (!src->tmpref.buffer) {
-			dst->buf.offset = dst->buf.size = dst->buf.id = 0;
-			return TG_SUCCESS;
-		}
-		/* Raw unregistered temp pointers are not supported at this layer:
-		 * require the partial/whole form with a registered parent. */
+	case TG_MEMREF_TEMP_INOUT:
+		/* Raw temp memrefs carry an unregistered buffer ptr+size; the kernel
+		 * registers them implicitly, but this client layer cannot map them to
+		 * a region id without a pre-registered parent. Require the partial or
+		 * whole form with a registered parent (tg_regmemref) instead. */
 		return TG_ERROR_NOT_SUPPORTED;
-	}
 	case TG_MEMREF_PARTIAL_INPUT:
 	case TG_MEMREF_PARTIAL_OUTPUT:
 	case TG_MEMREF_PARTIAL_INOUT: {
@@ -434,11 +427,10 @@ tg_result tg_invoke_command(tg_session *sess, uint32_t cmd_id, tg_operation *op,
 		uint32_t t = (op->param_types >> (i * 4)) & 0xf;
 		tg_result r = tg_marshal_param(&wire_types, &req.op.params[i], t,
 			&op->params[i], i);
-		if (r != TG_SUCCESS) {
-			close(imp->fd);
-			imp->fd = -1;
+		/* A parameter marshalling error is a caller error, not a transport
+		 * failure; the session/fd remains valid. */
+		if (r != TG_SUCCESS)
 			return r;
-		}
 	}
 	req.op.param_types = wire_types ? wire_types : op->param_types;
 

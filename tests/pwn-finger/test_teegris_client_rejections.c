@@ -16,10 +16,23 @@ int main(void)
     assert(origin == TG_ORIGIN_API);
     assert(tg_open_session_image(&ctx, &sess, &uuid, NULL, 1, TG_LOGIN_PUBLIC, NULL, NULL, &origin) == TG_ERROR_BAD_PARAMETERS);
     assert(tg_open_session_image(&ctx, &sess, &uuid, &sentinel, 0, TG_LOGIN_PUBLIC, NULL, NULL, &origin) == TG_ERROR_BAD_PARAMETERS);
+    /* Raw temp memrefs (unregistered buffer ptr+size) are not serializable at
+     * this layer; they must use a registered parent (tg_regmemref). */
     op.param_types = TG_PARAM_TYPES(TG_MEMREF_TEMP_INPUT, 0, 0, 0);
     assert(tg_invoke_command(&sess, 0, &op, &origin) == TG_ERROR_NOT_SUPPORTED);
-    op.param_types = TG_PARAM_TYPES(0, 0, 0, TG_MEMREF_PARTIAL_OUTPUT);
+    op.param_types = TG_PARAM_TYPES(TG_MEMREF_TEMP_OUTPUT, 0, 0, 0);
     assert(tg_invoke_command(&sess, 0, &op, &origin) == TG_ERROR_NOT_SUPPORTED);
+    /* A PARTIAL reference with no registered parent is malformed input, not an
+     * unsupported operation. */
+    op.param_types = TG_PARAM_TYPES(0, 0, 0, TG_MEMREF_PARTIAL_OUTPUT);
+    assert(tg_invoke_command(&sess, 0, &op, &origin) == TG_ERROR_BAD_PARAMETERS);
+    op.param_types = TG_PARAM_TYPES(TG_MEMREF_PARTIAL_INOUT, 0, 0, 0);
+    assert(tg_invoke_command(&sess, 0, &op, &origin) == TG_ERROR_BAD_PARAMETERS);
+    /* PARTIAL_* normalize to the corresponding TEMP type on the wire. */
+    assert(tg_memref_normalize(TG_MEMREF_PARTIAL_INPUT) == TG_MEMREF_TEMP_INPUT);
+    assert(tg_memref_normalize(TG_MEMREF_PARTIAL_OUTPUT) == TG_MEMREF_TEMP_OUTPUT);
+    assert(tg_memref_normalize(TG_MEMREF_PARTIAL_INOUT) == TG_MEMREF_TEMP_INOUT);
+    assert(tg_memref_normalize(TG_MEMREF_TEMP_INPUT) == TG_MEMREF_TEMP_INPUT);
     op.param_types = 0x10000u;
     assert(tg_invoke_command(&sess, 0, &op, &origin) == TG_ERROR_BAD_PARAMETERS);
     assert(sess.imp == &sentinel);
