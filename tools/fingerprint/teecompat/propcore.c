@@ -174,7 +174,8 @@ static void serve(void) {
 				reply = PROP_ERROR_INVALID_NAME;
 			}
 		}
-		(void)write(c, &reply, sizeof reply);
+		if (write(c, &reply, sizeof reply) != (ssize_t)sizeof reply)
+			fprintf(stderr, "[propcore] write reply failed: %s\n", strerror(errno));
 		close(c);
 	}
 }
