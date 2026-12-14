@@ -47,3 +47,26 @@ Read pwn-finger-final-teegris-research.md first (its evidence corrections supers
 5. If still locked after 60 seconds: cancel/expire the scan, record the failure, then recover with the owner-provided existing PIN through normal verified PIN UI/API, without logging, embedding or committing the credential. Do not bypass lockout or reset counters. Confirm actual unlock and preserve internet. If PIN recovery fails or connectivity is endangered, stop and ask owner to recover locally; no repeated PIN guessing.
 6. Diagnose precise failure, implement scoped fix, run tests, redeploy without reboot, re-check enrollment/inventory, reopen setup for owner if needed, reselect fingerprint+PIN, lock and repeat the 60-second test. Continue while there is a legitimate evidence-supported fix and the owner is available; if genuine OEM authorization is missing or safety/lockout/recovery constraints intervene, document BLOCKED and leave PIN-only. No unlimited blind retries.
 7. After first real successful owner unlock, prove repeatability and negative cases, fallback and secure deletion (separate temporary slot with approval). Finish with owner's desired fingerprint+PIN mode only if safe. Keep phone connected and unlocked after final successful test. No reboot unless separate approval; explicitly mark reboot persistence pending if deferred. Update evidence, commit/push branch, update draft PR. Never put the PIN or other credentials in repo, PR, command arguments, screenshots or logs.
+
+## 2026-12-14 live native-client result (current authority)
+
+See [native TEEGris findings](evidence/pwn-finger-final-20261214/native-teegris-findings.md).
+Current-boot logs report kernel startup deployment complete. A native aarch64
+glibc client successfully initializes and finalizes a TEE context using its own
+identity. Fingerprint session preparation returns TEEC_ERROR_BUSY (0xffff000d),
+origin 3, with secure-world log `Trusted storage is not ready`. This is the first
+observed blocker; fingerprint TA acceptance and client authorization remain
+unproven. The preceding categorical Android-loader/private-key conclusions are
+superseded. No separate TPP-labeled error was observed.
+
+Next requirement is the supported TEEGris 3.1 trusted-storage service integration
+contract/implementation preserving existing storage, followed by the fingerprint
+TA API and trusted enrollment issuer. No storage reset, identity impersonation,
+private-command guessing, Android runtime, flash or reboot. Native context access
+is proven; secure fingerprint enrollment/matching is not. Physical owner tests
+remain BLOCKED, with zero claimed successful biometric unlocks.
+
+The requested artwork was missing live (HTTP 404); it is now installed byte-exact
+and served with HTTP 200, and included in the live payload manifest. Provider
+status and Settings default corrections are committed source work, not an
+activated biometric backend. Shared bridge was not restarted.

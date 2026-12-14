@@ -59,3 +59,26 @@ The TPP/TEEGris blocker is now root-caused to a precise external dependency: no 
 
 ## 2026-12-13 follow-up source review (supersedes earlier categorical root-cause claims)
 See [pwn-finger-final-teegris-research.md](pwn-finger-final-teegris-research.md). The pinned Linux4 kernel embeds and deploys startup.tzar itself; exact live completion remains unverified. Separate REE client ABI, secure-world TA verification, caller authorization and trusted enrollment credential issuance. The prior assertion that only OEM-signed Android clients are possible is not established by the reported observations. A supported native client remains a hypothesis, not a proven solution. SEC3 inventory does not establish signature acceptance or secure session. Latest preflight for 99430cba: success (run 49156930803). No new hardware operation, test, flash or reboot performed in this review. PIN-only remains authoritative. Owner requests no reboot unless absolutely necessary because the phone provides internet connectivity; the updated implementation plan supersedes the earlier mandatory reboot instruction. No production code was changed by this research review.
+
+## 2026-12-14 live native-client result (current authority)
+
+See [native TEEGris findings](evidence/pwn-finger-final-20261214/native-teegris-findings.md).
+Current-boot logs report kernel startup deployment complete. A native aarch64
+glibc client successfully initializes and finalizes a TEE context using its own
+identity. Fingerprint session preparation returns TEEC_ERROR_BUSY (0xffff000d),
+origin 3, with secure-world log `Trusted storage is not ready`. This is the first
+observed blocker; fingerprint TA acceptance and client authorization remain
+unproven. The preceding categorical Android-loader/private-key conclusions are
+superseded. No separate TPP-labeled error was observed.
+
+Next requirement is the supported TEEGris 3.1 trusted-storage service integration
+contract/implementation preserving existing storage, followed by the fingerprint
+TA API and trusted enrollment issuer. No storage reset, identity impersonation,
+private-command guessing, Android runtime, flash or reboot. Native context access
+is proven; secure fingerprint enrollment/matching is not. Physical owner tests
+remain BLOCKED, with zero claimed successful biometric unlocks.
+
+The requested artwork was missing live (HTTP 404); it is now installed byte-exact
+and served with HTTP 200, and included in the live payload manifest. Provider
+status and Settings default corrections are committed source work, not an
+activated biometric backend. Shared bridge was not restarted.

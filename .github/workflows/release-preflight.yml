@@ -60,6 +60,9 @@ jobs:
           /usr/bin/python3 -m pytest -q tests/pwnage63000/test_vault_app.py
       - name: Fingerprint fail-closed and PIN fallback regression
         run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror tools/fingerprint/teegris-context-probe.c -o /tmp/teegris-context-probe
+          cc -std=c11 -O2 -Wall -Wextra -Werror tests/pwn-finger/test_context_reply.c -o /tmp/test-context-reply
+          /tmp/test-context-reply
           python3 -m py_compile services/nuxel-bridge/src/fingerprint_provider.py services/nuxel-bridge/src/security_provider.py services/nuxel-bridge/src/api.py tools/a80/fingerprint-enroll.py
           node --check pwa/nuxel-apps/settings/pwange45000-settings.js
           node --check pwa/nuxel-home/js/lockscreen-auth.js

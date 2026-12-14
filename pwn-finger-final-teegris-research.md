@@ -53,3 +53,26 @@ G. Acceptance: independent repeated real owner matches, wrong/no finger rejectio
 
 ## External escalation
 If supported client/issuer authorization cannot be established, ask Samsung TEEGris SDK/support for the exact firmware-compatible authorized REE integration API and credential-enrollment authorization requirements. No need to ask for Samsung private keys. Report observed errors, firmware revision, kernel/driver identity and required supported interface, without sending secrets or biometric data. A refused secure authorization is a stop condition, not an invitation to bypass it.
+
+## 2026-12-14 live native-client result (current authority)
+
+See [native TEEGris findings](evidence/pwn-finger-final-20261214/native-teegris-findings.md).
+Current-boot logs report kernel startup deployment complete. A native aarch64
+glibc client successfully initializes and finalizes a TEE context using its own
+identity. Fingerprint session preparation returns TEEC_ERROR_BUSY (0xffff000d),
+origin 3, with secure-world log `Trusted storage is not ready`. This is the first
+observed blocker; fingerprint TA acceptance and client authorization remain
+unproven. The preceding categorical Android-loader/private-key conclusions are
+superseded. No separate TPP-labeled error was observed.
+
+Next requirement is the supported TEEGris 3.1 trusted-storage service integration
+contract/implementation preserving existing storage, followed by the fingerprint
+TA API and trusted enrollment issuer. No storage reset, identity impersonation,
+private-command guessing, Android runtime, flash or reboot. Native context access
+is proven; secure fingerprint enrollment/matching is not. Physical owner tests
+remain BLOCKED, with zero claimed successful biometric unlocks.
+
+The requested artwork was missing live (HTTP 404); it is now installed byte-exact
+and served with HTTP 200, and included in the live payload manifest. Provider
+status and Settings default corrections are committed source work, not an
+activated biometric backend. Shared bridge was not restarted.

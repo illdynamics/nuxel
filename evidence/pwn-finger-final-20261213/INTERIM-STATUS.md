@@ -1,3 +1,6 @@
+> HISTORICAL REPORT — categorical loader/signing conclusions below are superseded.
+> See [2026-12-14 native-client evidence](../pwn-finger-final-20261214/native-teegris-findings.md): startup deployment and native context communication succeed; fingerprint preparation reports trusted storage not ready.
+
 # INTERIM STATUS — 2026-12-13 (owner-facing, honest)
 
 ## What is proven live right now

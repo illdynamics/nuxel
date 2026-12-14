@@ -57,6 +57,7 @@ for _icon in (root / 'assets/nuxel-quicksettings-icon-pack').rglob('*'):
         items.add(_icon.relative_to(root).as_posix())
 items.update({
     'assets/nuxel-penguru-squad.png',
+    'assets/nuxel-fingerprint.png',
     # PERF15: native Performance Center executable, desktop entry, and its
     # launcher icon (installed to hicolor on-device via deploy-live targets).
     'apps/nuxel-performance-center/nuxel-performance-center',

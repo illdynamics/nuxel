@@ -69,7 +69,7 @@ def test_trustlet_inventory_is_diagnostic_not_readiness(tmp_path):
         st = p.status()
         assert st["provider"]["trustlet"]["present"]
         assert st["provider"]["trustlet"]["format"] == "SEC3"
-        assert st["state"] == "BLOCKED_TEEGRIS_LOADER"
+        assert st["state"] == "BLOCKED_NATIVE_BACKEND"
         assert not st["ready"] and not st["unlock_supported"]
         assert st["pin_fallback_required"] is True
         for key in ("enrollment_supported", "match_supported", "deletion_supported"):
@@ -80,3 +80,27 @@ def test_trustlet_inventory_is_diagnostic_not_readiness(tmp_path):
 
 def test_public_biometric_result_route_is_disabled():
     assert sec.handle("unlock-biometric", {})["error"] == "internal_biometric_operation"
+
+
+def test_inventory_distinguishes_unavailable_missing_invalid_and_unreadable(tmp_path):
+    p = fp.FingerprintProvider()
+    tee = tmp_path / "tee"
+    p.VENDOR_TEE_DIR = str(tee)
+    assert p._trustlet_inventory()["inventory_state"] == "directory_unavailable"
+    tee.mkdir()
+    assert p._trustlet_inventory()["inventory_state"] == "missing"
+    image = tee / p.TEEGris_FP_UUID
+    image.write_bytes(b"SEC3")
+    assert p._trustlet_inventory()["inventory_state"] == "invalid_format"
+    image.write_bytes(b"SEC3candidate")
+    assert p._trustlet_inventory()["inventory_state"] == "candidate"
+    assert p._trustlet_inventory()["accepted"] is None
+    with patch("builtins.open", side_effect=PermissionError):
+        assert p._trustlet_inventory()["inventory_state"] == "unreadable"
+
+
+def test_settings_does_not_supply_default_pin():
+    root = Path(__file__).resolve().parents[2]
+    js = (root / "pwa/nuxel-apps/settings/pwange45000-settings.js").read_text()
+    body = js.split("function presetValue(kind) {", 1)[1].split("\n  }", 1)[0]
+    assert "var def = '';" in body

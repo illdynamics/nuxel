@@ -121,13 +121,13 @@ check('unlimited policy is selectable in Settings', 'sec-policy-limited' in SET)
 check('fingerprint requires the Vault record', 'vault_guard' in FP)
 check('fingerprint refuses match without the TEE',
       'secure_provider_unavailable' in FP and 'authenticated": False' in FP)
-check('enrollment ceremony needs two edge touches',
-      'edges_needed' in FP and 'edge' in FP)
+check('touchscreen enrollment is refused',
+      'def cer_touch' in FP and 'return self._refuse_enroll()' in FP and 'edges_needed' not in FP)
 check('record is HMAC-bound and stored mode 0600',
       'hmac.new' in FP and '0o600' in FP)
 check('record key lives in the Vault', 'fingerprint-record-hmac' in FP)
 check('enrollment record is documented as metadata, not a template',
-      'template_stored": False' in FP)
+      'historical Vault metadata are diagnostics only' in FP and '"enrolled": False' in FP)
 
 # ---- Vault close/unlock container fix -------------------------------------
 check('session script creates the keyring socket dir before the sandbox',

@@ -524,7 +524,7 @@
   var patternPin = null;
   function presetValue(kind) {
     var pin = $('sec-pin'), p2 = $('sec-pin2');
-    var def = (kind === 'pattern' || kind === 'fingerprint') ? '3838' : '';
+    var def = '';
     var v = pin && pin.value ? pin.value : def;
     var v2 = p2 && p2.value ? p2.value : v;
     return { v: v, v2: v2 };

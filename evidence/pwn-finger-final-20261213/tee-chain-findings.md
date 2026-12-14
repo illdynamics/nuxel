@@ -1,3 +1,6 @@
+> HISTORICAL REPORT — categorical loader/signing conclusions below are superseded.
+> See [2026-12-14 native-client evidence](../pwn-finger-final-20261214/native-teegris-findings.md): startup deployment and native context communication succeed; fingerprint preparation reports trusted storage not ready.
+
 # PWN FINGER FINAL — live TEE chain findings (2026-12-13, PROVED_LIVE unless tagged)
 
 Device: SM-G975F beyond2lte, kernel 4.14.253-g73727632c863-dirty #6 (Dec 5 2026), userspace "Windows 10" (Nuxel disguised), bootloader G975FXXSEFUL1, vbmeta orange, product partition UUID 5289adcf-… (name "product").
