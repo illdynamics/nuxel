@@ -106,3 +106,20 @@ No token was forged, no PIN collected, no secure-state mutated. This is
 characterization only. Physical enrollment, match and unlock remain blocked on
 establishing a legitimate owner-authentication token path plus owner interaction;
 no diagnostic result is an authentication result.
+
+## 7. Gatekeeper/KeyMaster are Secure-World app TAs, not tzts_daemon drivers
+
+Additional measured fact: the normal-world `tzts_daemon` driver loader only ships
+four DRIVER TAs in `/vendor/tee/driver` — SST (00SST\x0b), MST (MSTmst),
+Sboxdv, VLTKDV. The Gatekeeper (`GATEKE` 474154454b45), KeyMaster
+(`KEYMST` 4b45594d5354 vendor variant) and Secure KeyMaster (`SKM` 534b4d) blobs
+are NOT in the driver set; they are Secure-World app TAs (present in
+`stock-tee/`) loaded by the TEE OS itself, and any normal-world client would
+open them via `libteecl` TEEC session (the same mechanism the native client uses
+for FINGE), not via the driver loader.
+
+This does not change the security conclusion; it narrows the integration point:
+a legitimate token path would be a Gatekeeper/KeyMaster normal-world client
+opening the signed GATEKE/KEYMST TA sessions, OR the stock software gatekeeper
+whose `hw_auth_token_t` HMAC key is provisioned through KeyMaster. Either way
+the key material is device-bound and must not be extracted or forged.
