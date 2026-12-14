@@ -218,3 +218,54 @@ the deployed file, deployed the fail-closed source revision
 verified live: status ready/enrolled/all-*-supported = False (BLOCKED_NATIVE_BACKEND),
 enroll/test/delete all fail closed, PIN/pattern fallback intact (failures 0).
 See evidence/pwn-finger-breakthrough/20261214-fail-closed-provider-deploy.md.
+
+## UPDATE — 2026-12-14 (night, enrollment-authorization gate resolved)
+
+### Decisive finding: physical enrollment requires a genuine Gatekeeper token
+
+Non-mutating reverse-engineering of the owner's own FINGERPRINT TA image
+(SEC3-wrapped ELF, not fully encrypted) recovered the verbatim diagnostic
+strings that settle the enrollment-authorization question definitively:
+
+- `GetKey Failed to connect to gatekeeper` / `dev://gatekeeper_driver`
+- `CreateAuthToken GetKey fail` / `CreateAuthToken sid is 0`
+- `AuthToken HMAC Fail!!` / `IntegrityCheckAuthToken HMAC Fail!!`
+- `IntegrityCheckAuthToken memcmp not match`
+- `ctx->preEnrollChallenge.challenge != hat->challenge`
+
+The FINGERPRINT TA binds enrollment/authentication to a standard 69-byte
+`hw_auth_token_t` whose HMAC key is minted/held only in the Secure World: it
+opens `dev://gatekeeper_driver`, calls `GetKey` on the GATEKE TA, then
+`CreateAuthToken`/`IntegrityCheckAuthToken` (HMAC + challenge/SID `memcmp`).
+No normal-world path can fabricate a valid token. A token from another
+challenge or SID is rejected.
+
+Additionally recovered from the GATEKE TA image: standard AOSP H/W Gatekeeper
+(`gk_invoke_enroll`, `gk_invoke_verify`, `gk_enroll`, `gk_verify`,
+`hal_pwd_hmac`, `TEES_DeriveKeyKDF`, connects to `KEYMST` and registers as a
+driver via `SEC_FRgk_drv_open`/`gk_reg_drv`). The 4 existing GATEKE SID records
+(`/mnt/vendor/efs/tee/srt/...GATEKE.../2147483648/*`) are a legitimate SID
+anchor observed read-only (names/sizes only).
+
+### Consequence and remaining gate
+
+- Enrollment now has a single, precise blocker: a legitimate Gatekeeper
+  normal-world client (libteecl-based gatekeeperd equivalent) must (a) register
+  the GATEKE TA as a Secure-World driver, (b) privately verify the owner PIN,
+  and (c) mint a real `hw_auth_token_t` for `BAuth_Enroll_Init`. This is
+  security-sensitive and storage-affecting, so it requires owner approval.
+- Nuxel's independent scrypt PIN remains a separate credential and is not a
+  substitute for the Gatekeeper authority.
+- See evidence/pwn-finger-breakthrough/20261214-enrollment-authorization-gate.md
+  and tools/fingerprint/bauth/BAUTH-API.md.
+
+### Compatibility runtime fix (this session)
+
+The property-service stub (propcore.c) carried a spurious 4-byte `serial` field
+that shifted every property name/value by four bytes (logged "or.tzdaemon"
+instead of "vendor.tzdaemon"). Fixed: prop_msg now matches the AOSP wire ABI
+(cmd+name+value, 128 bytes, `_Static_assert`-locked), SET frames are validated
+(cmd/name/value bounds + NUL-termination) and only well-formed frames get
+PROP_SUCCESS. Added an offline ABI/validation regression and compile-only CI
+hook. The running reference runtime was NOT restarted (redeployment is a
+separate owner-gated step); the fix is committed and offline-verified.

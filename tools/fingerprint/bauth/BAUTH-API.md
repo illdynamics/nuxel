@@ -181,3 +181,55 @@ verify and is the **trusted enrollment authority**; it must never be fabricated.
 - This remains the forward gate: physical enrollment requires the owner's PIN
   (never logged/collected) to mint a legitimate token, plus safe-deploy approval
   before any storage write.
+
+## Enrollment authorization gate — definitively characterized (2026-12-14)
+
+The Secure-World FINGERPRINT TA image (SEC3-wrapped ELF,
+`vendor-extracted/tee_00000000-0000-0000-0000-46494e474502`) is not fully
+encrypted; its diagnostic/assert strings are recoverable and disclose the exact
+authorization contract. The following strings (verbatim, from the owner's own
+recovered firmware) are the authoritative evidence:
+
+- `GetKey Failed to connect to gatekeeper`
+- `dev://gatekeeper_driver`
+- `CreateAuthToken GetKey fail : %d`
+- `CreateAuthToken sid is 0`
+- `CreateAuthToken authid is 0`
+- `AuthToken HMAC Fail!! : %d`
+- `IntegrityCheckAuthToken HMAC Fail!! : %d`
+- `IntegrityCheckAuthToken memcmp not match`
+- `ctx->preEnrollChallenge.challenge != hat->challenge`
+- `tl_hat_op_stub IntegrityCheckAuthToken fail`
+- `qfp_generate_auth_token` / `verify_auth_token`
+
+Interpretation (non-mutating reverse-engineering only):
+
+1. The FINGERPRINT TA binds an enrollment/authentication operation to a
+   standard 69-byte AOSP `hw_auth_token_t`
+   (version/challenge/user_id/authenticator_id/authenticator_type/timestamp/
+   32-byte HMAC).
+2. The HMAC key used to mint and verify that token is NOT held in the normal
+   world. `BAuth_Hat_OP` makes the FINGERPRINT TA open `dev://gatekeeper_driver`
+   inside the Secure World, call `GetKey` on the GATEKE (Gatekeeper) TA, and
+   then `CreateAuthToken`/`IntegrityCheckAuthToken`.
+3. `IntegrityCheckAuthToken` performs both an HMAC compare and a `memcmp`
+   (challenge/SID binding); `ctx->preEnrollChallenge.challenge !=
+   hat->challenge` additionally binds the token to the pre-enroll challenge
+   freshly minted for this operation.
+
+Consequence: enrollment requires a genuine, freshly-HMAC'd `hw_auth_token_t`
+minted after the owner privately verifies their credential through the
+Gatekeeper TA. The token cannot be fabricated in the normal world, and a token
+replayed from a different challenge/SID is rejected by `memcmp`. Nuxel's
+independent scrypt PIN is a separate credential with no binding to the Samsung
+Gatekeeper SID/`auth_token_key`; it does not (and must not) silently stand in
+for that authority.
+
+Remaining gate (smallest actionable next step): implement the legitimate
+Gatekeeper normal-world client path (libteecl-based `gatekeeperd` equivalent)
+against the GATEKE TA to, after a private owner PIN verification, obtain a real
+`hw_auth_token_t`, then feed it to `BAuth_Enroll_Init` exactly as the recovered
+`libbauthserver.so` caller does. This is a security-sensitive implementation and
+must preserve the existing Gatekeeper SID anchor
+(`/mnt/vendor/efs/tee/srt/...GATEKE...2147483648`, four existing records) and be
+validated offline before any live enrollment is issued.
