@@ -86,3 +86,39 @@ preserving authorization + security, with regression tests at each step.
 - Production provider stays fail-closed until a genuinely qualified backend.
 - PIN fallback stays authoritative; network + SSH preserved.
 - No routine reboot/flash; isolated deploy + owner approval for any live run.
+
+## Update — 2026-12-14 (night, enrollment authorization resolved)
+
+### Verified authorization chain (primary, non-mutating RE)
+
+The FINGERPRINT TA (SEC3-wrapped ELF, partially plaintext) discloses verbatim
+that it binds enrollment/authentication to a 69-byte AOSP `hw_auth_token_t`
+whose HMAC key is minted/held only in Secure World:
+
+```
+FINGERPRINT TA --dev://gatekeeper_driver--> GATEKE (Gatekeeper TA)
+                 GetKey -> CreateAuthToken/IntegrityCheckAuthToken (HMAC+memcmp)
+```
+
+Consequently the authorization chain is now fully characterized (was previously
+only "Gatekeeper dependency"):
+
+```
+owner PIN (private) -> GATEKE verify (hal_pwd_hmac, KEYMST-derived key)
+                        -> hw_auth_token_t (69 B, HMAC'd)
+                        -> FINGERPRINT TA BAuth_Enroll_Init (IntegrityCheckAuthToken)
+                        -> genuine enrollment
+```
+
+The GATEKE TA is a standard AOSP H/W Gatekeeper (`gk_enroll`/`gk_verify`,
+`TEES_DeriveKeyKDF`, KEYMST-backed) and registers as a Secure-World driver via
+`SEC_FRgk_drv_open`/`gk_reg_drv`; the compatibility chroot currently loads only
+the four driver TAs (SST/VLTKDV/Sboxdv/MST), so the GATEKE driver path is the
+missing runtime component for `GetKey`.
+
+### Correction to prior uncertainty
+
+The earlier note "the exact binding of the fingerprint TA's token HMAC secret is
+the remaining RE target and must not be guessed" is now RESOLVED: the HMAC key is
+obtained live from the GATEKE driver inside Secure World, not replicated in the
+normal world.

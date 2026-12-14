@@ -39,3 +39,24 @@ Record commit, boot ID (local sanitized evidence), monotonic elapsed time, backe
 ## Definition of done
 
 First physical enrollment, non-unlocking match and actual lockscreen unlock are separate milestones. Full functionality requires the acceptance matrix and secure failure behavior; a successful TA session is not the definition of done. Stop unsafe device actions when a specific approval, legitimate external interface or recovery prerequisite is missing; continue independent offline tasks. Preserve draft PR #134 and parent PR #130; no main merge, version bump or release.
+
+## Update — 2026-12-14 (night)
+
+### Physical acceptance gate: now precision-pinned
+
+The previously-vague "Gatekeeper dependency" is resolved with verbatim
+Secure-World evidence (see 20261214-enrollment-authorization-gate.md): the
+FINGERPRINT TA mints/verifies a 69-byte `hw_auth_token_t` via the GATEKE driver
+(`dev://gatekeeper_driver`, `GetKey`, `CreateAuthToken`,
+`IntegrityCheckAuthToken HMAC Fail!!`, `memcmp not match`). No normal-world
+forgery path exists.
+
+Therefore gate D ("enrollment readiness") and every biometric row remain PENDING
+until a legitimate Gatekeeper normal-world client mints a real token after the
+owner privately verifies their PIN. This is storage-affecting and requires owner
+approval; no token was forged, no PIN collected, no secure state mutated.
+
+The BAuth backend surface is now implemented fail-closed (enroll/identify/cancel
++ packed hw_auth_token_t + structural token validation) and offline-tested. This
+does NOT advance any biometric acceptance row; it only closes the earlier
+"incomplete client" observation with a correctly-framed, still-gated surface.

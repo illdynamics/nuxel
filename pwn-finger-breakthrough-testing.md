@@ -49,3 +49,27 @@ no regression to other Nuxel. Reboot persistence separately approved.
 
 RAM/CPU/startup/latency/overhead for any compatibility runtime; enrolment latency;
 match latency; idle power delta. Distinguish measured vs estimated.
+
+## Update — 2026-12-14 (night)
+
+### New offline tests added this session
+
+- `tests/pwn-finger/test_propcore_msg.c` — Bionic property-service SET-frame ABI
+  (prop_msg == 128 bytes, no serial field) + semantic validation; locks in the
+  fix for the 4-byte-shifted property names.
+- `tests/pwn-finger/test_bauth_token.c` — `hw_auth_token_t` is exactly 69 packed
+  bytes; `bauth_token_is_valid()` rejects NULL/zeroed/wrong-version/zero-HMAC
+  tokens; `bauth_enroll_init()` fails closed (BAD_PARAMETERS / ACCESS_DENIED)
+  without invoking transport.
+- Both hooked into offline-preflight.sh and release-preflight CI (plain + UBSan).
+
+### Re-run results (this session, verbatim)
+
+- Python: 15 (tests/pwn-finger) + 18 (pin/v086/perf02) + A80 + A84 all PASS.
+- Native C (on-device aarch64 glibc 2.42): 9/9 PASS (context-reply/lifecycle,
+  client-abi, uuid-parse, propcore-msg, relay-fixture, client-rejections,
+  memory-lifetime, bauth-token) + UBSan all PASS. ASan remains unavailable
+  (fixed-shadow mmap limitation on this aarch64 device; UBSan covers the suite).
+- Live reference runtime preserved: tzdaemon/tzts_daemon/propcore remain running,
+  boot_id cc2d508c unchanged, ZeroTier ONLINE; provider still fail-closed
+  (sha256 b5d22e62…), PIN fallback intact.
