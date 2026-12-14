@@ -201,3 +201,20 @@ targets compile clean; 33 Python + A80/A84 + JS pin-verify PASS on the Mac;
 git diff --check clean. ASan still unavailable on-device (documented
 shadow-memory limitation). See
 `evidence/pwn-finger-breakthrough/20261214-offline-preflight-rerun.md`.
+
+## UPDATE — 2026-12-14 (later night, deployed-provider fail-closed gap closed)
+
+The DEPLOYED bridge at /usr/lib/nuxel/nuxel-bridge/fingerprint_provider.py was an
+OLDER, materially less-secure revision (sha256 a6fe163c…): it executed a probe
+binary and trusted its "healthy" stdout, read a legacy Vault metadata record as
+`enrolled` (fabricating slot inventory), and implemented a metadata-only
+enrollment ceremony reporting `enrolled=True` — all explicitly prohibited by this
+mission. The source tree already hardens all four; only the on-device deployment
+lagged.
+
+Resolution (normal-world only, no secure-store/credential/reboot/flash): backed up
+the deployed file, deployed the fail-closed source revision
+(sha256 b5d22e62…), py_compile-checked, restarted nuxel-bridge.service, and
+verified live: status ready/enrolled/all-*-supported = False (BLOCKED_NATIVE_BACKEND),
+enroll/test/delete all fail closed, PIN/pattern fallback intact (failures 0).
+See evidence/pwn-finger-breakthrough/20261214-fail-closed-provider-deploy.md.
