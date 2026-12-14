@@ -24,6 +24,7 @@ portable-license leads; Route D is fallback if B's dependency surface grows.
 | Gate | Meaning | State |
 | ---- | ------- | ----- |
 | G0 baseline | device/kernel/secure-OS reconciled, connectivity preserved | PASS (boot cc2d508c, kernel 4.14.253-g737..., S-OS 3.1.0.0) |
+| G0b init order | storage-before-driver ordering reconciled | PASS (teegris_v3.rc: tzdaemon Ready -> tzts_daemon) |
 | G1 supplier/contract | native storage contract OR vendor-provided | PARTIAL (ABI recovered from GPL + binaries, not a Samsung grant) |
 | G2 isolated qualification | synthetic fixtures, no live store | OPEN |
 | G3 deployment | owner-approved isolated rollback-safe deploy | PENDING |
@@ -36,7 +37,9 @@ portable-license leads; Route D is fallback if B's dependency surface grows.
 ## Exact remaining blockers (honest)
 
 1. Bionic runtime for original daemons (or glibc reimplementation) — engineering,
-   not external.
+   not external. NOTE: initialization order is now resolved — storage relay
+   (tzdaemon) starts FIRST, secure-driver loader (tzts_daemon) SECOND, per the
+   version-matched teegris_v3.rc. Do not invert.
 2. TEECS session-id/fd-pass semantics for tzdaemon<->libteecl (visible in
    libiwt/libteecl, must be exercised not guessed).
 3. Secure-World acceptance of the loaded driver TAs under the Nuxel userspace

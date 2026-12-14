@@ -57,6 +57,14 @@ power/CS ownership, and the TA's TEES_SPI* imports.
 
 ## Two-stage plan
 
+### Startup order (authoritative, teegris_v3.rc)
+
+tzdaemon (trusted-storage relay) -> vendor.tzdaemon Ready ->
+vendor.TEEGRIS.loaded + /proc/iccc_ready 1 -> tzts_daemon (secure-driver loader)
+-> vendor.tzts_daemon Ready -> fingerprint TA availability. Storage readiness
+precedes driver loading; do not invert this. See
+evidence/pwn-finger-breakthrough/20261214-teegris-init-order-resolution.md.
+
 ### Stage 1 — Working reference (Route B, highest priority)
 Run the original tzdaemon + tzts_daemon + libteecl/libiwt inside a minimal,
 isolated Bionic compatibility environment hosted by Nuxel. Establish storage

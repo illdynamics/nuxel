@@ -23,5 +23,22 @@ int main(void)
     op.param_types = 0x10000u;
     assert(tg_invoke_command(&sess, 0, &op, &origin) == TG_ERROR_BAD_PARAMETERS);
     assert(sess.imp == &sentinel);
+
+    /* Double (re)registration of an already-imp'd shared-memory region must
+     * reject with BAD_STATE before opening /dev/tzdev or touching the region. */
+    {
+        /* imp is only read for non-NULL-ness before the device open; never
+         * dereferenced on this rejection path. */
+        tg_shmem sh = { .buffer = &sentinel, .size = 1, .imp = &sentinel };
+        assert(tg_register_shared_memory(&ctx, &sh) == TG_ERROR_BAD_STATE);
+        assert(sh.imp == &sentinel); /* unchanged */
+    }
+    /* Size-before-page-rounding overflow must reject with BAD_PARAMETERS,
+     * not wrap into a smaller registration. */
+    {
+        tg_shmem sh = { .buffer = &sentinel, .size = SIZE_MAX, .imp = NULL };
+        assert(tg_register_shared_memory(&ctx, &sh) == TG_ERROR_BAD_PARAMETERS);
+        assert(sh.imp == NULL);
+    }
     return 0;
 }

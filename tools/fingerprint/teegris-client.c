@@ -136,6 +136,18 @@ tg_result tg_register_shared_memory(tg_context *ctx, tg_shmem *shmem)
 	(void)ctx;
 	if (!shmem || !shmem->buffer || !shmem->size)
 		return TG_ERROR_BAD_PARAMETERS;
+	/* Reject double registration: the caller owns exactly one region handle. */
+	if (shmem->imp)
+		return TG_ERROR_BAD_STATE;
+
+	/* Validate the page-aligned size BEFORE any device I/O: the round-up must
+	 * not overflow and must be representable in the wire uint64. */
+	long page = sysconf(_SC_PAGESIZE);
+	if (page <= 0) page = 4096;
+	if ((uint64_t)shmem->size > UINT64_MAX - (uint64_t)(page - 1))
+		return TG_ERROR_BAD_PARAMETERS;
+	uint64_t size = ((uint64_t)shmem->size + (uint64_t)(page - 1))
+			& ~(uint64_t)(page - 1);
 
 	int fd = open("/dev/tzdev", O_RDWR | O_CLOEXEC | O_NOFOLLOW);
 	if (fd < 0)
@@ -146,12 +158,11 @@ tg_result tg_register_shared_memory(tg_context *ctx, tg_shmem *shmem)
 	 * PAGE_ALIGN(size + page_offset); the ioctl returns the region id.
 	 * buf_desc.offset is the intra-page byte offset of the user buffer. */
 	uintptr_t u = (uintptr_t)shmem->buffer;
-	long page = sysconf(_SC_PAGESIZE);
-	if (page <= 0) page = 4096;
 	uint32_t offset = (uint32_t)(u & (page - 1));
 	uintptr_t base = u & ~(uintptr_t)(page - 1);
-	uint64_t size = (uint64_t)shmem->size + offset;
-	size = (size + page - 1) & ~(uint64_t)(page - 1);
+	if (size > UINT64_MAX - (uint64_t)offset)
+		return TG_ERROR_BAD_PARAMETERS;
+	size += (uint64_t)offset;
 
 	struct tg_mem_register reg = {
 		.ptr = base,
@@ -178,6 +189,8 @@ tg_result tg_allocate_shared_memory(tg_context *ctx, tg_shmem *shmem)
 {
 	/* A fresh page-aligned anonymous mapping; sizes are small for parameters. */
 	if (!shmem || !shmem->size)
+		return TG_ERROR_BAD_PARAMETERS;
+	if (shmem->size >= SIZE_MAX / 2)
 		return TG_ERROR_BAD_PARAMETERS;
 	void *p = mmap(NULL, shmem->size, PROT_READ | PROT_WRITE,
 			MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

@@ -78,6 +78,18 @@ startup ordering also needs reconciliation; do not assume loading every driver
 before storage startup is correct. The live vendor inventory previously identified
 DTK9, not EFUL1; a matching bootloader name alone is not a matched vendor image.
 
+## Initialization-order reconciliation (section 7) — RESOLVED
+
+The original version-matched teegris_v3.rc (EFUL1 vendor image, byte-identical
+across two independent recoveries) is authoritative: tzdaemon (trusted-storage
+relay) starts FIRST and reports vendor.tzdaemon Ready, THEN tzts_daemon
+(secure-driver loader) starts SECOND. The earlier "driver loader before
+storage" note was an unsupported guess and is corrected. Storage readiness is
+the gate (vendor.tzdaemon Ready) that unlocks vendor.TEEGRIS.loaded, the
+/proc/iccc_ready SWd handshake, and only then the driver-loader stage and
+fingerprint TA availability. See
+evidence/pwn-finger-breakthrough/20261214-teegris-init-order-resolution.md.
+
 The new synthetic-only storage transaction fixture exercises bounded staging,
 commit/abort, zero-fill, stale-generation rejection and range checks in memory.
 Its generation is NOT a secure rollback counter. It has no device, filesystem,

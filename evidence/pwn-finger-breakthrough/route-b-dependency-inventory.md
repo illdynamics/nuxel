@@ -58,9 +58,12 @@ scoped here to the fingerprint/trusted-storage subsystem only.
   Secure World regardless of the REE loader).
 - Trusted enrollment issuer authorization (a Secure-World/Keystore policy, not
   a normal-world property).
-- The storage service must still be the FIRST thing run in the correct order:
-  tzts_daemon loads SST/VLTKDV/Sboxdv driver TAs -> tzdaemon initializes
-  storage -> then fingerprint TA sessions can open.
+- The storage service must still be the FIRST thing run in the correct order
+  (per the version-matched teegris_v3.rc, see
+  20261214-teegris-init-order-resolution.md): tzdaemon (trusted-storage relay)
+  starts and reports vendor.tzdaemon Ready FIRST, then tzts_daemon
+  (secure-driver loader) starts SECOND and loads the SST/VLTKDV/Sboxdv driver
+  TAs. Fingerprint TA sessions can open only after both.
 - EFUL1 driver-TA UUID suffixes differ from DTK9 (SST = ...00535453540b on
   EFUL1 vs ...00535453540c/ab on DTK9): the version-matched EFUL1 vendor image
   is the correct cohort for the live G975FXXSEFUL1 bootloader.
