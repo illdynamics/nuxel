@@ -49,9 +49,13 @@
  * 1049 bytes (0x419). */
 #define GK_ENROLL_BUF_SIZE 0x410u
 #define GK_VERIFY_BUF_SIZE 0x419u
-#define GK_PWD_HANDLE_SIZE  0x40u   /* vendor HAL shmem_sz_pwd_handle */
-#define GK_PWD_SIZE         0x80u   /* vendor HAL shmem_sz_pwd */
-#define GK_SIZED_BUFFER     0x3au   /* params[1] validated size (58) */
+#define GK_PWD_HANDLE_SIZE  0x40u   /* alloc size of the pwd_handle shmem (64) */
+#define GK_PWD_SIZE         0x80u   /* alloc size of the pwd shmem (128) */
+#define GK_SIZED_BUFFER     0x3au   /* EXACT TA-side params[1].size for an
+                                      * enrolled password handle (58). This is
+                                      * Samsung's fixed wire length, distinct
+                                      * from GK_PWD_HANDLE_SIZE (the 64-byte
+                                      * buffer capacity). Do NOT collapse. */
 
 /* A ready GATEKE session: context + session + the three shared-memory
  * buffers the vendor HAL allocates (cmd 1080, pwd_handle 64, pwd 128). The
