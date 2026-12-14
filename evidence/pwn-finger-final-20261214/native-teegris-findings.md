@@ -194,3 +194,13 @@ Final diagnostic rebuild after reply-origin validation again returned zero for
 context initialization and finalization. ELF dynamic dependencies list only
 `libc.so.6`. Boot ID and networking remained unchanged. Live payload gate passes
 with 796 files after adding the artwork. `git diff --check` passes.
+
+## Final normal credential recovery
+
+The display timeout had locked the phone during research. One authorized PIN
+verification through the normal Home-scoped authenticated HTTP security/unlock
+flow succeeded with verify_as=pin; subsequent authoritative security/status
+reported locked=false and mode=pattern. The existing lock method and credential
+were preserved. The credential was supplied privately on stdin, not an argv,
+environment variable, source literal or logged request. This is a **PIN fallback
+PASS**, not fingerprint acceptance. Normal display-timeout policy remains active.
