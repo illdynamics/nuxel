@@ -1,0 +1,125 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#define _GNU_SOURCE
+#include "bauth.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static void bauth_uuid(tg_uuid *u)
+{
+    memset(u, 0, sizeof(*u));
+    const uint8_t tail[8] = BAUTH_TA_UUID_TAIL;
+    memcpy(u->clock_seq_node, tail, 8);
+}
+
+tg_result bauth_open(bauth_session *bs, uint32_t *origin)
+{
+    if (origin) *origin = TG_ORIGIN_API;
+    if (!bs)
+        return TG_ERROR_BAD_PARAMETERS;
+    memset(bs, 0, sizeof(*bs));
+
+    tg_result r = tg_initialize_context("TEE Samsung", &bs->ctx);
+    if (r != TG_SUCCESS)
+        return r;
+
+    tg_uuid dst;
+    bauth_uuid(&dst);
+    r = tg_open_session(&bs->ctx, &bs->sess, &dst, TG_LOGIN_PUBLIC, NULL, NULL, origin);
+    if (r != TG_SUCCESS) {
+        tg_finalize_context(&bs->ctx);
+        return r;
+    }
+
+    /* Allocate/register the TCI shared-memory buffer (input+output). */
+    bs->tci.size = BAUTH_TCI_SIZE;
+    bs->tci.flags = 0x1 | 0x2; /* TEEC_MEM_INPUT | TEEC_MEM_OUTPUT */
+    r = tg_allocate_shared_memory(&bs->ctx, &bs->tci);
+    if (r != TG_SUCCESS) {
+        tg_close_session(&bs->sess);
+        tg_finalize_context(&bs->ctx);
+        memset(bs, 0, sizeof(*bs));
+        return r;
+    }
+    return TG_SUCCESS;
+}
+
+void bauth_close(bauth_session *bs)
+{
+    if (!bs)
+        return;
+    tg_release_shared_memory(&bs->tci);
+    tg_close_session(&bs->sess);
+    tg_finalize_context(&bs->ctx);
+    memset(bs, 0, sizeof(*bs));
+}
+
+tg_result bauth_invoke(bauth_session *bs, uint32_t cmd, uint32_t arg0,
+    const void *in, uint32_t in_len, void *out, uint32_t *out_len,
+    uint32_t *origin)
+{
+    if (origin) *origin = TG_ORIGIN_API;
+    if (!bs || !bs->tci.buffer || !out_len)
+        return TG_ERROR_BAD_PARAMETERS;
+    if (in_len && !in)
+        return TG_ERROR_BAD_PARAMETERS;
+    if (in_len > BAUTH_TCI_IN_LEN_OFF - BAUTH_TCI_INPUT)
+        return TG_ERROR_BAD_PARAMETERS;
+
+    uint8_t *m = bs->tci.buffer;
+    memset(m, 0, BAUTH_TCI_SIZE);
+
+    /* tciMessage_t header: command, duplicate command, arg0, input payload. */
+    *(uint32_t *)(m + BAUTH_TCI_CMD) = cmd;
+    *(uint32_t *)(m + BAUTH_TCI_CMD_DUP) = cmd;
+    *(uint32_t *)(m + BAUTH_TCI_ARG0) = arg0;
+
+    if (in && in_len)
+        memcpy(m + BAUTH_TCI_INPUT, in, in_len);
+    *(uint32_t *)(m + BAUTH_TCI_IN_LEN_OFF) = in_len;
+
+    /* Pass the TCI as ONE partial input+output memref (param0), exactly like
+     * libbauthtzcommon's tlc_communicate (paramTypes == TEEC_MEMREF_PARTIAL_INOUT). */
+    tg_operation op;
+    memset(&op, 0, sizeof(op));
+    op.started = 1;
+    op.param_types = TG_PARAM_TYPES(TG_MEMREF_PARTIAL_INOUT, TG_NONE, TG_NONE, TG_NONE);
+    op.params[0].regmemref.parent = &bs->tci;
+    op.params[0].regmemref.offset = 0;
+    op.params[0].regmemref.size = BAUTH_TCI_SIZE;
+
+    tg_result r = tg_invoke_command(&bs->sess, cmd, &op, origin);
+    if (r != TG_SUCCESS)
+        return r;
+
+    /* Copy back the output region (length-prefixed by the TA reply). */
+    uint32_t olen = *(uint32_t *)(m + BAUTH_TCI_OUT_LEN_OFF);
+    if (olen > BAUTH_TCI_SIZE - BAUTH_TCI_OUT_OFFSET)
+        olen = BAUTH_TCI_SIZE - BAUTH_TCI_OUT_OFFSET;
+    if (olen > *out_len)
+        olen = *out_len;
+    if (out && olen)
+        memcpy(out, m + BAUTH_TCI_OUT_OFFSET, olen);
+    *out_len = olen;
+    return TG_SUCCESS;
+}
+
+tg_result bauth_prepare(bauth_session *bs, uint32_t *origin)
+{
+    uint32_t out_len = 0;
+    return bauth_invoke(bs, BAUTH_CMD_PREPARE, 0, NULL, 0, NULL, &out_len, origin);
+}
+
+tg_result bauth_get_ta_version(bauth_session *bs, uint32_t *version,
+    uint32_t *origin)
+{
+    if (!version)
+        return TG_ERROR_BAD_PARAMETERS;
+    /* The TA version is exposed via SEC_TA_VERSION; the Prepare path reads the
+     * status field back. A dedicated version query is diagnosed via Prepare. */
+    uint32_t out[8] = {0};
+    uint32_t out_len = sizeof(out);
+    tg_result r = bauth_invoke(bs, BAUTH_CMD_PREPARE, 0, NULL, 0, out, &out_len, origin);
+    *version = out_len ? out[0] : 0;
+    return r;
+}

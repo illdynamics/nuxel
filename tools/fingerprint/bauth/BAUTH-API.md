@@ -1,0 +1,128 @@
+# Samsung BAuth fingerprint TA client API — reverse-engineered reference
+
+Reverse-engineered from the owner's own recovered firmware binaries
+(`G975FXXSEFUL1-analysis/vendor-extracted/lib64_libbauthtzcommon.so` and
+`lib64_libbauthserver.so`), aarch64 ELF, disassembled without patching any
+Secure-World component. This documents the NORMAL-WORLD client contract so a
+native reimplementation can drive the Samsung-signed FINGERPRINT TA through the
+standard GP TEEC/TEECS invoke path. No Secure-World firmware is modified.
+
+## Session / context lifecycle
+
+The client keeps an `mc_comm_ctx` opaque context plus one global shared-memory
+"TCI" buffer (`fp_tci`) and a second global `fpdr_tci`. Observed layout of the
+`mc_comm_ctx` from `tlc_open` (offsets are byte offsets from the context base):
+
+| offset | field | notes |
+| ------ | ----- | ----- |
+| 0x00   | TEEC_Context | passed to TEEC_InitializeContext |
+| 0x08   | destination UUID ptr | passed as dst to TEEC(TEECS)_OpenSession |
+| 0x18   | TEEC_Session | used by TEEC_InvokeCommand / TEECS_SetCluster |
+| 0x20   | TCI shared-memory descriptor | TEEC_AllocateSharedMemory buffer |
+| 0x28   | TCI size | 0x002ee00c (3,014,668 bytes) |
+| 0x30   | TCI flags | 3 = TEEC_MEM_INPUT | TEEC_MEM_OUTPUT |
+
+`tlc_open` flow:
+1. TEEC_InitializeContext(ctx, name)
+2. If `isDtaVerHigher` (preloaded/downgrade path) read the TA image file
+   `/vendor/tee/00000000-0000-0000-0000-46494e474502` and call
+   `TEECS_OpenSession(ctx, &ctx[0x8], &ctx[0x18], image, image_size, 0, NULL, NULL, NULL, origin)`;
+   otherwise `TEEC_OpenSession` (TA already loaded by driver loader).
+3. TEECS_SetCluster(&ctx[0x18], 0)
+4. TEEC_AllocateSharedMemory(ctx, &ctx[0x20], 0x2ee00c, 3) -> the TCI buffer.
+
+## TCI shared-memory layout (`tciMessage_t`, fp_tci base)
+
+The single ~3 MB TCI buffer is split into an input region (low addresses) and an
+output region (high addresses). Reverse-engineered offsets (byte offsets from the
+TCI base):
+
+| offset     | size | field | notes |
+| ---------- | ---- | ----- | ----- |
+| 0x00        | 4   | command | TZ_CMD_* (e.g. 1=Prepare, 2=Enroll_Init, 10=Cancel) |
+| 0x04        | 4   | command dup | same command id |
+| 0x08        | 4   | version/status | (used by some commands) |
+| 0x0c        | 4   | uint32 param | e.g. user_id / quality / opcode |
+| 0x10        | ... | input data | first input payload (e.g. 100-byte enroll token, store path) |
+| 0x110 (272) | 4   | uint32 param2 | e.g. store-path length or mode |
+| 0x114 (276) | 4   | uint32 param3 | |
+| 0x118 (280) | 100 | store_path / string | NUL-terminated path/user string |
+| 0xa010 (40976) | 4 | input length | length of the first input buffer |
+| 0xa014       | 4 | output length | returned output payload length |
+| 0x177008 (1,538,056) | ... | output data | returned payload (result of invoke) |
+
+The output region begins at a large split offset (0x177008) and holds results
+(e.g. `BAuth_Prepare` reads `[tci + 0x177008+4]` output length and copies the
+output back to the caller). `TEEC_InvokeCommand` passes the TCI as shared-memory
+params 0 and 1 with paramTypes == 0xF observed in `tlc_communicate`.
+
+## Command IDs (invoke command id == TCI fields [0] and [4])
+
+| id | symbol | function |
+| -- | ------ | -------- |
+| 1  | BAuth_Prepare | initialize / handshake the fingerprint HAL session |
+| 2  | BAuth_Enroll_Init | begin enrollment (token, store path, user id) |
+| 3  | BAuth_Enroll_Do | enroll acquisition step (progress/multi-pass) |
+| 4  | BAuth_Enroll_Final | complete enrollment |
+| 5  | BAuth_Identify_Init | begin identification (loaded auth/challenge) |
+| 6  | BAuth_Identify_Do | identify acquisition step |
+| 7  | BAuth_Identify_Final | produce/verify identification result |
+| 8  | BAuth_Set_Password | set device password (enrollment binding) |
+| 9  | BAuth_Verify_Password | verify device password |
+| 10 | BAuth_Cancel | cancel outstanding operation |
+| 12 | BAuth_Control_OP | control op (sensor on/off, test, etc.) |
+| 13 | BAuth_Hat_OP | HAT op (hardware/Iris/finger co-ordination) |
+| 14 | BAuth_Template_Migration | migrate templates |
+| 16 | BAuth_Mutex_Ctl / BAuth_Type_Check | type check / mutual-exclusion control |
+
+## Exported C symbols and (reverse-engineered) signatures
+
+```c
+int BAuth_SessionOpen(int mode);                 // 0..9, selects sensor/auth mode
+int BAuth_Open(void);                            // stub (returns 0)
+int BAuth_Close(void);                           // stub (returns 0)
+int BAuth_SessionClose(void);
+
+// ctx = fp_tci/mc_comm_ctx base (first uint32 = user_id/opcode)
+int BAuth_Prepare(void *ctx, const void *in, uint32_t in_len,
+                  void *out, void *out_len_ptr, int *out2);
+int BAuth_Enroll_Init(void *ctx, const void *token, uint32_t token_len,
+                      const void *store_path, uint32_t store_len,
+                      const void *user_id, void *out);
+int BAuth_Enroll_Do(void *ctx, const void *in, uint32_t in_len,
+                    void *out, void *out_len, void *out2);
+int BAuth_Enroll_Final(void *ctx, void *out, void *out_len, void *out2);
+int BAuth_Identify_Init(void *ctx, const void *challenge, uint32_t clen,
+                        const void *user, uint32_t ulen, const void *set_id,
+                        uint32_t sid_len, void *out);
+int BAuth_Identify_Do(void *ctx, const void *in, uint32_t in_len,
+                      void *out, void *out_len, void *out2);
+int BAuth_Identify_Final(void *ctx, void *out, void *out_len, void *out2);
+int BAuth_Set_Password(void *ctx, ...);
+int BAuth_Verify_Password(void *ctx, ...);
+int BAuth_Cancel(void *ctx);                     // command id 10
+int BAuth_Control_OP(void *ctx, const void *in, const void *in2,
+                     uint32_t op, void *out, void *out_len);
+int BAuth_Hat_OP(void *ctx, const void *in, const void *in2,
+                 uint32_t op, void *out, void *out_len);
+int BAuth_Template_Migration(void *ctx, const void *in, uint32_t in_len,
+                             void *out, uint32_t *out_len, void *a, void *b, void *c);
+int BAuth_Mutex_Ctl(void);                       // command id 16 (mutex)
+int BAuth_Type_Check(void *ctx);                 // command id 16 (type check)
+int BAuth_Get_Ta_Version(void *ctx, int *version_out);
+```
+
+Signatures marked `...` or with repeated `void *out` need exact register-level
+confirmation before the corresponding command is issued. The enrollment/identify
+signatures above were recovered from the caller (`libbauthserver.so`) register
+setup and the callee prologues.
+
+## Security invariants (non-negotiable)
+
+- FINGERPRINT TA and all driver TAs remain Samsung-signed and unmodified.
+- Acquisition, image buffering, template construction and matching stay inside
+  the TEE; the normal-world client only supplies control parameters + a user id.
+- `fp_tci` is plain shared memory: it must NEVER be read back as proof of a match.
+  Only the Secure-World reply (origin == TG_ORIGIN_TRUSTED_APP) is authoritative.
+- Live enroll/identify invoke is issued only behind a safe-deploy approval gate.
+  Non-mutating diagnostics (Prepare / Get_Ta_Version / Control-style reads) first.

@@ -203,10 +203,32 @@ typedef struct { uint32_t time_low; uint16_t time_mid; uint16_t time_hi_ver;
 
 typedef struct { void *imp; } tg_context;
 typedef struct { void *imp; } tg_session;
-typedef struct { void *buffer; size_t size; uint32_t flags; void *imp; } tg_shmem;
+typedef struct tg_shmem { void *buffer; size_t size; uint32_t flags; void *imp; } tg_shmem;
 typedef struct { void *buffer; size_t size; } tg_tmpref;
 typedef struct { uint32_t a, b; } tg_value;
-typedef union { tg_tmpref tmpref; tg_value value; void *memref; } tg_param;
+typedef struct {
+	struct tg_shmem *parent;   /* already registered via tg_register_shared_memory */
+	uint32_t offset;           /* byte offset within parent->buffer */
+	uint32_t size;             /* length of this reference */
+} tg_regmemref;
+typedef union {
+	tg_tmpref tmpref;
+	tg_value value;
+	void *memref;              /* legacy whole-memref: tg_shmem* */
+	tg_regmemref regmemref;    /* partial/whole registered reference */
+} tg_param;
+
+/* Re-encode a PARTIAL type into the equivalent TEMP type (as the kernel does
+ * in tzdev_teec_operation_init when serializing a parent memref). */
+static inline uint32_t tg_memref_normalize(uint32_t t)
+{
+	switch (t) {
+	case TG_MEMREF_PARTIAL_INPUT:  return TG_MEMREF_TEMP_INPUT;
+	case TG_MEMREF_PARTIAL_OUTPUT: return TG_MEMREF_TEMP_OUTPUT;
+	case TG_MEMREF_PARTIAL_INOUT:  return TG_MEMREF_TEMP_INOUT;
+	default: return t;
+	}
+}
 
 typedef struct {
 	uint32_t started;

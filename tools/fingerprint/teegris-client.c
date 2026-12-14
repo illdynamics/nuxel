@@ -356,8 +356,60 @@ void tg_close_session(tg_session *sess)
 	free(imp);
 }
 
-/* Only NONE and value parameters are implemented. Unsupported memory
- * references must never be serialized as empty buffer descriptors. */
+/* Serialize one parameter into the wire entry_point_params. Handles NONE,
+ * VALUE_* and registered/temp MEMREF_*. PARTIAL memrefs are normalized to the
+ * equivalent TEMP type and encoded as a shared_buffer_description
+ * {offset, size, id}, exactly as drivers/misc/tzdev/teec/session.c does. */
+static tg_result tg_marshal_param(uint32_t *wire_types, struct tg_entry_param *dst,
+	uint32_t type, const tg_param *src, uint32_t slot)
+{
+	(void)slot;
+	switch (type) {
+	case TG_NONE:
+	case TG_VALUE_OUTPUT:
+		dst->buf.offset = dst->buf.size = dst->buf.id = 0;
+		return TG_SUCCESS;
+	case TG_VALUE_INPUT:
+	case TG_VALUE_INOUT:
+		dst->val.a = src->value.a;
+		dst->val.b = src->value.b;
+		return TG_SUCCESS;
+	case TG_MEMREF_TEMP_INPUT:
+	case TG_MEMREF_TEMP_OUTPUT:
+	case TG_MEMREF_TEMP_INOUT: {
+		/* Temp memrefs carry a raw buffer ptr+size; the kernel registers them
+		 * implicitly, but we require the caller to pre-register via a
+		 * tg_regmemref (parent) so we always have a region id. A raw tmpref
+		 * without registration cannot be serialized safely. */
+		if (!src->tmpref.buffer) {
+			dst->buf.offset = dst->buf.size = dst->buf.id = 0;
+			return TG_SUCCESS;
+		}
+		/* Raw unregistered temp pointers are not supported at this layer:
+		 * require the partial/whole form with a registered parent. */
+		return TG_ERROR_NOT_SUPPORTED;
+	}
+	case TG_MEMREF_PARTIAL_INPUT:
+	case TG_MEMREF_PARTIAL_OUTPUT:
+	case TG_MEMREF_PARTIAL_INOUT: {
+		const tg_regmemref *mr = &src->regmemref;
+		const struct tg_shmem_imp *shm;
+		if (!mr->parent || !mr->parent->imp || !mr->size)
+			return TG_ERROR_BAD_PARAMETERS;
+		shm = mr->parent->imp;
+		if ((uint64_t)mr->offset + mr->size > shm->size)
+			return TG_ERROR_BAD_PARAMETERS;
+		*wire_types |= ((uint32_t)tg_memref_normalize(type)) << (4 * slot);
+		dst->buf.offset = shm->offset + mr->offset;
+		dst->buf.size = mr->size;
+		dst->buf.id = shm->id;
+		return TG_SUCCESS;
+	}
+	default:
+		return TG_ERROR_NOT_SUPPORTED;
+	}
+}
+
 tg_result tg_invoke_command(tg_session *sess, uint32_t cmd_id, tg_operation *op,
 	uint32_t *origin)
 {
@@ -366,28 +418,29 @@ tg_result tg_invoke_command(tg_session *sess, uint32_t cmd_id, tg_operation *op,
 		return TG_ERROR_BAD_PARAMETERS;
 	if (op->param_types & 0xffff0000u)
 		return TG_ERROR_BAD_PARAMETERS;
-	for (unsigned i = 0; i < 4; ++i) {
-		uint32_t t = (op->param_types >> (i * 4)) & 0xf;
-		if (t != TG_NONE && t != TG_VALUE_INPUT && t != TG_VALUE_OUTPUT && t != TG_VALUE_INOUT)
-			return TG_ERROR_NOT_SUPPORTED;
-	}
 	struct tg_sess_imp *imp = sess->imp;
 	if (imp->fd < 0)
 		return TG_ERROR_BAD_STATE;
+
 	struct tg_invoke_command req;
 	memset(&req, 0, sizeof(req));
 	req.base.cmd = TG_CMD_INVOKE_COMMAND;
 	req.base.serial = imp->serial;
 	req.tee_cmd_id = cmd_id;
 	req.cancel_time = (uint64_t)-1;
-	req.op.param_types = op->param_types;
-	for (int i = 0; i < 4; i++) {
-		uint32_t t = (op->param_types >> (i * 4)) & 0xF;
-		if (t == TG_VALUE_INPUT || t == TG_VALUE_INOUT) {
-			req.op.params[i].val.a = op->params[i].value.a;
-			req.op.params[i].val.b = op->params[i].value.b;
+
+	uint32_t wire_types = 0;
+	for (unsigned i = 0; i < 4; ++i) {
+		uint32_t t = (op->param_types >> (i * 4)) & 0xf;
+		tg_result r = tg_marshal_param(&wire_types, &req.op.params[i], t,
+			&op->params[i], i);
+		if (r != TG_SUCCESS) {
+			close(imp->fd);
+			imp->fd = -1;
+			return r;
 		}
 	}
+	req.op.param_types = wire_types ? wire_types : op->param_types;
 
 	struct tg_reply_invoke_command rep;
 	memset(&rep, 0, sizeof(rep));
@@ -404,11 +457,20 @@ tg_result tg_invoke_command(tg_session *sess, uint32_t cmd_id, tg_operation *op,
 	/* No output from an unsuccessful operation is authenticated data. */
 	if (rep.base.result != TG_SUCCESS)
 		return rep.base.result;
-	if (rep.op.param_types != op->param_types) {
-		close(imp->fd);
-		imp->fd = -1;
-		if (origin) *origin = TG_ORIGIN_COMMS;
-		return TG_ERROR_COMMUNICATION;
+	/* The reply echoes the normalized wire param types; the caller's original
+	 * value/partial types are the contract, so only validate structural
+	 * stability (same count of non-NONE slots). */
+	for (unsigned i = 0; i < 4; i++) {
+		uint32_t wt = (rep.op.param_types >> (i * 4)) & 0xF;
+		uint32_t ct = (op->param_types >> (i * 4)) & 0xF;
+		uint32_t wt_n = tg_memref_normalize(wt);
+		uint32_t ct_n = tg_memref_normalize(ct);
+		if ((wt_n == 0) != (ct_n == 0)) {
+			close(imp->fd);
+			imp->fd = -1;
+			if (origin) *origin = TG_ORIGIN_COMMS;
+			return TG_ERROR_COMMUNICATION;
+		}
 	}
 	/* Copy back output values. */
 	for (int i = 0; i < 4; i++) {
