@@ -199,3 +199,39 @@ def test_native_integration_gaps_are_not_authentication_authority():
         assert gaps["live_qualification"] is False
         assert st["ready"] is False and st["unlock_supported"] is False
         assert p.test(unlock=True)["authenticated"] is False
+
+
+def test_public_fingerprint_aliases_cannot_claim_success_while_unqualified(tmp_path):
+    """Diagnostic readiness and ceremony data must not authorize public actions."""
+    p = fp.FingerprintProvider()
+    p.record_path = str(tmp_path / "legacy-enrollment.json")
+    legacy = Path(p.record_path)
+    legacy.write_text('{"present": true, "label": "offline fixture"}')
+    before = legacy.read_bytes()
+    marker = tmp_path / "probe-executed"
+    probe = tmp_path / "diagnostic"
+    probe.write_text("#!/bin/sh\ntouch '" + str(marker) + "'\necho healthy\n")
+    probe.chmod(0o700)
+    p.ta_probe = str(probe)
+    with patch.object(fp, "get_provider", return_value=p), \
+         patch.object(p, "_sensor", return_value={"detected": True}), \
+         patch.object(p, "_trustlet_inventory", return_value={"present": True, "accepted": True}), \
+         patch.object(p, "_write_record", side_effect=AssertionError("legacy record written")), \
+         patch.object(p, "_delete_record", side_effect=AssertionError("legacy record deleted")):
+        for verb in ("status", "get"):
+            result = fp.handle(verb)
+            assert result["ready"] is False
+            assert result["enrolled"] is False
+            assert result["slots"] == []
+        for verb in ("ceremony-start", "ceremony-touch", "ceremony-commit",
+                     "enroll-record", "enroll", "delete", "remove",
+                     "test", "verify", "authenticate"):
+            result = fp.handle(verb, {"unlock": True})
+            assert result["success"] is False, verb
+            assert not result.get("authenticated", False), verb
+            assert not result.get("deleted", False), verb
+        assert fp.handle("cancel")["cancelled"] is True
+        assert fp.handle("cancel")["cancelled"] is True
+        assert fp.handle("get")["ready"] is False
+    assert legacy.read_bytes() == before
+    assert not marker.exists()
