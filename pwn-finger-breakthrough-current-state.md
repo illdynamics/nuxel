@@ -99,3 +99,52 @@ preserve prepare failure origin, release temporary registration on prepare failu
 and invalidate a session on malformed invocation replies. Full client and loader
 compilation and rejection tests have been added to CI; the loader is not run there.
 See pwn-finger-breakthrough-relay-qualification.md for the precise remaining gates.
+
+## UPDATE — 2026-12-14 (night, native BAuth invoke breakthrough)
+
+### NEW verified milestone: native glibc client invokes the FINGERPRINT TA
+
+The native glibc client (`teegris-client.c`) previously opened the fingerprint
+TA session (origin 4) but its `tg_invoke_command` rejected every memory
+reference, so the BAuth TCI (a shared-memory-backed control buffer) could not be
+sent. Two gaps are now closed and verified LIVE against the running reference
+runtime (tzdaemon + tzts_daemon loaded, fingerprint TA reachable, secure EFS
+read-only):
+
+1. **Memory-reference marshalling** — PARTIAL/WHOLE references serialize to the
+   wire `shared_buffer_description {offset,size,id}` (PARTIAL_* normalized to
+   TEMP_* per `drivers/misc/tzdev/teec/session.c`).
+2. **`tg_grant_shared_memory_rights()`** — sends `CMD_SET_SHMEM_RIGHTS` over the
+   context socket after registering the TCI region (mirrors kernel
+   `TEEC_RegisterSharedMemory`). Before this, the Secure World rejected the
+   invoke with `iwshmem_mmap ... errno 13` / "Failed to decode parameters".
+
+Result (verbatim):
+```
+bauth_open result=0x00000000 origin=4          # TG_ORIGIN_TRUSTED_APP
+bauth_prepare(opcode=1) result=0x00000000 origin=4
+BAUTH TA status=0x00000000 out1=0x8 status2=0x00000000
+```
+Secure World: `FINGERPRINT commandId : 1`, `Returning 0`. Opcodes 0/3/4 return
+TA status 0x33 (51). Therefore `BAUTH_OP_CODE_FIRST_CALL == 1` is verified.
+
+### What this is NOT
+Prepare (BAUTH_OP_CODE_FIRST_CALL) is a non-mutating control handshake. It is
+NOT enrollment, identification, a match, or an unlock, and no biometric result
+was produced. No protected storage was written (secure EFS stayed read-only).
+The full BAUTH opcode enum (SEND_STOREPATH, GET_AUTH_ID, SAVE_SECAUTH_ID, ...)
+and the enroll/identify parameter + Gatekeeper `hw_auth_token_t` contracts are
+still being reverse-engineered and are NOT yet issued live.
+
+### Regression/build status (new)
+- 7/7 native C fingerprint tests PASS on-device (strict C11 -Werror; UBSan
+  PASS). ASan is unavailable on this aarch64 device (fixed 0x040000000000
+  shadow mmap fails; UBSan covers the suite).
+- 33 Python + 26 JS/A80/A84 regression tests PASS on the Mac.
+- 3 commits pushed to cs/pwn-finger-breakthrough (2bd850c6, 7ad64af4, 3d4d7f92).
+
+### Next
+- Reverse-engineer the Gatekeeper `hw_auth_token_t` issuance + `BAuth_Enroll_*`
+  parameter layout (autonomous).
+- Owner gate: legitimate PIN-derived enrollment authorization for physical
+  enrollment; safe-deploy approval before any storage-affecting operation.
