@@ -33,21 +33,32 @@ Zero biometric enroll/unlock still; no secure-state mutation performed.
 - Test suites (15 pwn-finger + 18 pin/v086/perf02 + A80 + A84 + C lifecycle +
   syntax/diff) green as of last run; scheduled re-run below.
 
-## New evidence (this session)
+## New evidence + implementation (this session)
 
 - Full GP TEEC + TEECS wire ABI recovered from on-device GPL kernel headers.
 - tzdaemon/tzts_daemon/libteecl/libiwt dependency closure enumerated (tiny).
 - On-disk srt framing decoded: SO magic 0xd3bdfb02, length-prefixed journals,
   obj_info/obj_attr/data_chunk layout, version field 0x03.
 - SO magic constant confirmed in tzdaemon disassembly (movz #0xfb02; movk #0xd3bd).
+- tzts_daemon reverse-engineered: simple loop over /vendor/tee/driver/* loading
+  each signed driver TA via TEECS_OpenSession + crypto-clock set. EFUL1 (Android 11)
+  driver-TA UUID suffixes identified (SST=...00535453540b, VLTKDV=...564c544b4456,
+  Sboxdv, MSTmst), which differ from DTK9 and are the correct cohort for the
+  live EFUL1 bootloader.
+- NEW native code (Route A): teegris-client.{c,h} (GP TEEC/TEECS over glibc,
+  incl. signed-TA image loader path) + tzts-loader.c (tzts_daemon port).
+- ABI conformance + TA-filename-UUID tests pass OFFLINE and NATIVELY on the
+  target device (aarch64 glibc 2.42); loader NEEDED = libc.so.6 only.
 
 ## Next actions (in order)
 
-1. Offline Bionic dependency inventory for the original daemons (libc/liblog/
-   linker/bitness/glibc vs bionic symbol surface).
-2. Build offline synthetic-fixture harness (no live store) for tzdaemon/tzts_daemon.
-3. Local test run of all suites (confirm no regressions from branch).
-4. Isolated owner-approved deploy + live storage readiness observation (G4).
+1. DONE: Bionic dependency inventory (Route B) recorded.
+2. DONE: native client + tzts_daemon port + ABI/UUID tests (offline + native build).
+3. Remaining: native tzdaemon (trusted-storage relay) port OR original-Bionic
+   runtime; either needs the exact SST TS_CMD command IDs (still reverse-eng
+   territory) - prefer original tzdaemon to avoid reimplementing live-store framing.
+4. Isolated owner-approved deploy: vendor mount + driver-load + storage-ready
+   observation (G4). No live storage mutation without approval + snapshot.
 5. Fingerprint TA session + enrollment issuer (G5), broker (G6), physical (G7).
 
 ## Operational constraints (preserved)
