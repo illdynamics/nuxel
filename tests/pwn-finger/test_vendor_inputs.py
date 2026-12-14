@@ -54,3 +54,15 @@ def test_rejects_non_allowlisted_path_and_oversize(tmp_path, monkeypatch):
         assert mod.inspect(fd, "build.prop") == {"state": "too_large"}
     finally:
         os.close(fd)
+
+
+def test_allowlist_is_bounded_and_names_only_ordinary_artifacts():
+    # Guards against accidental broadening of the non-sensitive vendor allowlist.
+    for name in mod.ARTIFACTS:
+        assert ".." not in name and not name.startswith("/"), f"unsafe path {name!r}"
+        assert name.split("/")[0] in ("build.prop", "etc", "bin", "lib64", "tee")
+    # Only named, ordinary (non-storage-object) artifacts are compared.
+    assert "bin/tz_message_receiver" in mod.ARTIFACTS
+    assert "lib64/hw/fingerprint.default.so" in mod.ARTIFACTS
+    # No storage driver TAs or credential-object paths are compared.
+    assert not any("/tee/driver/" in a or "/data/" in a or "/efs/" in a for a in mod.ARTIFACTS)

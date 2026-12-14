@@ -15,8 +15,12 @@ ARTIFACTS = (
     "etc/init/teegris_v3.rc",
     "bin/tzdaemon",
     "bin/tzts_daemon",
+    "bin/tz_message_receiver",
     "lib64/libteecl.so",
     "lib64/libiwt.so",
+    "lib64/libbauthtzcommon.so",
+    "lib64/libbauthserver.so",
+    "lib64/hw/fingerprint.default.so",
     "tee/00000000-0000-0000-0000-46494e474502",
 )
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
