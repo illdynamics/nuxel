@@ -60,3 +60,56 @@ The BAuth backend surface is now implemented fail-closed (enroll/identify/cancel
 + packed hw_auth_token_t + structural token validation) and offline-tested. This
 does NOT advance any biometric acceptance row; it only closes the earlier
 "incomplete client" observation with a correctly-framed, still-gated surface.
+
+
+## Next-session handoff — physical readiness is NOT yet established
+
+Review baseline ccccbb4e and the new public-alias fail-closed regression.
+No live Gatekeeper authorization, physical enrollment, match or unlock was
+observed. The authorization finding comes from static firmware analysis;
+it is not evidence that the appropriate authorized service is running.
+The BAuth surface and token shape checks are experimental and offline-tested,
+not an independent validator of credential authority. The property framing fix
+is committed but was not deployed to the running reference runtime.
+
+Before the owner-facing test, explicitly record:
+
+- A: current build identity and actual running component provenance, including
+  whether the property-service fix is deployed; don't infer this from Git HEAD.
+- B: a supported runtime with service identity/permissions and isolation reviewed;
+  document owner-approved recovery and independent PIN availability.
+- C: authorized vendor interface qualification, including error and cancellation
+  behavior; do not infer authorization from a diagnostic success.
+- D: legitimate owner authentication and enrollment authorization through a
+  supported, version-compatible interface; Nuxel's independent PIN is not an
+  interchangeable credential. Do not collect credentials, provision or replace
+  existing credential state as a shortcut, or expose authentication tokens.
+  Keep the production provider unavailable until these prerequisites are met.
+- E: only after the above, open Settings > Security > Fingerprint in the
+  foreground; announce readiness to the owner, wait for their physical input,
+  and record only the sanitized operation outcome.
+- F/G: actual non-unlocking verification precedes normal lockscreen testing.
+  On timeout/failure, cancel, let the owner recover privately with their normal
+  PIN, and preserve the independent fallback.
+- H/I/J: repeatability, negative cases, sustained operation, then separately
+  approved reboot persistence. Do not claim physical acceptance from offline
+  fixtures or successful compilation.
+
+Per-run evidence template (all fields initially pending, no secret data):
+
+| Gate | Result | Tested revision | Observation / negative case | Recovery |
+| --- | --- | --- | --- | --- |
+| A | PENDING | | | |
+| B | PENDING | | | |
+| C | PENDING | | | |
+| D | PENDING | | | |
+| E | PENDING | | | |
+| F | PENDING | | | |
+| G | PENDING | | | |
+| H | PENDING | | | |
+| I | PENDING | | | |
+| J | PENDING | | | |
+
+Do not paste private PINs, raw tokens, biometric material, storage contents or
+unredacted agent transcripts into this record. No routine flash/reboot; do not
+merge or release until the actual acceptance conditions are satisfied.
