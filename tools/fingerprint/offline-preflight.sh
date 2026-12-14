@@ -13,8 +13,19 @@ trap 'rm -rf -- "$build"' EXIT
 printf 'OFFLINE ONLY | commit=%s\n' "$(git rev-parse HEAD)"
 git status --short --untracked-files=no
 flags=(-std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint)
-if [[ ${FP_SANITIZE:-0} == 1 ]]; then
-  flags+=(-g -fsanitize=address,undefined -fno-omit-frame-pointer)
+case "${FP_SANITIZE:-0}" in
+  0) sanitizer=none ;;
+  1|all) sanitizer=address,undefined ;;
+  ubsan|undefined) sanitizer=undefined ;;
+  asan|address) sanitizer=address ;;
+  *) echo "Invalid FP_SANITIZE: use 0, 1, ubsan or asan" >&2; exit 2 ;;
+esac
+printf 'Sanitizers: %s\n' "$sanitizer"
+if [[ $sanitizer != none ]]; then
+  flags+=(-g "-fsanitize=$sanitizer" -fno-omit-frame-pointer)
+fi
+if [[ $sanitizer == *undefined* ]]; then
+  export UBSAN_OPTIONS="${UBSAN_OPTIONS:+$UBSAN_OPTIONS:}halt_on_error=1"
 fi
 compile_run() {
   local name=$1; shift
@@ -26,6 +37,9 @@ compile_run() {
 cc "${flags[@]}" tools/fingerprint/teegris-context-probe.c -o "$build/context-probe-build-only"
 cc "${flags[@]}" -c tools/fingerprint/teegris-client.c -o "$build/client.o"
 cc "${flags[@]}" tools/fingerprint/tzts-loader.c tools/fingerprint/teegris-client.c -o "$build/loader-build-only"
+# Compile the new diagnostic sources only; never link or execute the probe.
+cc "${flags[@]}" -c tools/fingerprint/bauth/bauth.c -o "$build/bauth.o"
+cc "${flags[@]}" -c tools/fingerprint/bauth/bauth-probe.c -o "$build/bauth-probe.o"
 compile_run context-reply tests/pwn-finger/test_context_reply.c
 compile_run context-lifecycle tests/pwn-finger/test_context_lifecycle.c
 compile_run client-abi tests/pwn-finger/test_teegris_client_abi.c
@@ -42,4 +56,7 @@ python3 tests/pwnage_a80/test_a80_lockscreen.py
 python3 tests/pwnage_a84/test_a84_security_presets.py
 node tests/pwnage110000/test_lockscreen_pin_verify_as.js
 git diff --check
-printf '%s\n' 'PASS: offline regression only; physical enrollment, matching, unlock and deployment remain unqualified.'
+printf 'PASS: offline regression only; sanitizers=%s; physical enrollment, matching, unlock and deployment remain unqualified.\n' "$sanitizer"
+if [[ $sanitizer != *address* ]]; then
+  printf '%s\n' 'ASan not exercised in this invocation.'
+fi
