@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Offline-only CI-parity regression runner. Never deploys, opens hardware,
+# starts a TEE service, or authorizes authentication. Run on a Linux build host.
+set -euo pipefail
+if [[ $(uname -s) != Linux ]]; then
+  printf '%s\n' 'Use a Linux build host (GNU linker wrappers required).' >&2; exit 2
+fi
+root=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
+cd "$root"
+for cmd in cc python3 node git; do command -v "$cmd" >/dev/null || { echo "Missing tool: $cmd" >&2; exit 2; }; done
+build=$(mktemp -d "${TMPDIR:-/tmp}/nuxel-fp-preflight.XXXXXXXX")
+trap 'rm -rf -- "$build"' EXIT
+printf 'OFFLINE ONLY | commit=%s\n' "$(git rev-parse HEAD)"
+git status --short --untracked-files=no
+flags=(-std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint)
+if [[ ${FP_SANITIZE:-0} == 1 ]]; then
+  flags+=(-g -fsanitize=address,undefined -fno-omit-frame-pointer)
+fi
+compile_run() {
+  local name=$1; shift
+  printf 'TEST %s\n' "$name"
+  cc "${flags[@]}" "$@" -o "$build/$name"
+  "$build/$name"
+}
+# Build production diagnostic/loader binaries, but NEVER execute them.
+cc "${flags[@]}" tools/fingerprint/teegris-context-probe.c -o "$build/context-probe-build-only"
+cc "${flags[@]}" -c tools/fingerprint/teegris-client.c -o "$build/client.o"
+cc "${flags[@]}" tools/fingerprint/tzts-loader.c tools/fingerprint/teegris-client.c -o "$build/loader-build-only"
+compile_run context-reply tests/pwn-finger/test_context_reply.c
+compile_run context-lifecycle tests/pwn-finger/test_context_lifecycle.c
+compile_run client-abi tests/pwn-finger/test_teegris_client_abi.c
+compile_run uuid-parse tests/pwn-finger/test_tzts_uuid_parse.c
+compile_run relay-fixture tests/pwn-finger/test_storage_relay_fixture.c
+compile_run client-rejections tests/pwn-finger/test_teegris_client_rejections.c tools/fingerprint/teegris-client.c
+compile_run memory-lifetime tests/pwn-finger/test_teegris_memory_lifetime.c tools/fingerprint/teegris-client.c -Wl,--wrap=open,--wrap=close,--wrap=ioctl,--wrap=sysconf,--wrap=mmap,--wrap=munmap
+export PYTHONPYCACHEPREFIX="$build/pycache"
+python3 -m py_compile services/nuxel-bridge/src/fingerprint_provider.py services/nuxel-bridge/src/security_provider.py services/nuxel-bridge/src/api.py tools/a80/fingerprint-enroll.py
+node --check pwa/nuxel-apps/settings/pwange45000-settings.js
+node --check pwa/nuxel-home/js/lockscreen-auth.js
+python3 -m pytest -q -p no:cacheprovider tests/pwn-finger/test_fail_closed.py tests/pwn-finger/test_vendor_inputs.py tests/pwnage110000/test_security_provider_pin_fallback.py tests/v086/test_lock_security.py tests/perf02/test_lock_state.py
+python3 tests/pwnage_a80/test_a80_lockscreen.py
+python3 tests/pwnage_a84/test_a84_security_presets.py
+node tests/pwnage110000/test_lockscreen_pin_verify_as.js
+git diff --check
+printf '%s\n' 'PASS: offline regression only; physical enrollment, matching, unlock and deployment remain unqualified.'
