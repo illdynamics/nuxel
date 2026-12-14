@@ -23,13 +23,28 @@ static void test_constants(void)
     assert(tail[6] == 0x4b); /* K */
     assert(tail[7] == 0x45); /* E */
 
-    /* Opcodes recovered from GATEKE + gatekeeper.exynos9820.so. */
-    assert(GK_CMD_ENROLL == 0x5557u);
-    assert(GK_CMD_VERIFY == 0x0557u);
-    assert(GK_CMD_BUF_SIZE == 0x410u); /* 1040 */
+    /* Invoke command ids (TA_InvokeCommandEntryPoint cmd_id, w1). */
+    assert(GK_INVOKE_ENROLL == 0u);
+    assert(GK_INVOKE_VERIFY == 1u);
+
+    /* GP TEEC param types (TA_InvokeCommandEntryPoint param_types, w2). These
+     * are NOT a command magic; they are the 4-nibble TEEC parameter bitmask. */
+    assert(GK_PARAM_TYPES_ENROLL == 0x5557u);
+    assert(GK_PARAM_TYPES_VERIFY == 0x0557u);
+
+    /* Command buffer sizes decoded from the GATEKE TA dispatch. */
+    assert(GK_ENROLL_BUF_SIZE == 0x410u); /* 1040 */
+    assert(GK_VERIFY_BUF_SIZE == 0x419u); /* 1049 */
+    assert(GK_PWD_HANDLE_SIZE == 0x40u);  /* 64  */
+    assert(GK_PWD_SIZE == 0x80u);         /* 128 */
+    assert(GK_SIZED_BUFFER == 0x3au);     /* 58  */
 
     /* hw_auth_token_t is exactly 69 packed bytes. */
     assert(sizeof(hw_auth_token_t) == 69u);
+
+    /* The gk_session struct must hold the three vendor shared buffers. */
+    assert(sizeof(gk_session) >=
+        sizeof(tg_context) + sizeof(tg_session) + 3 * sizeof(tg_shmem));
 }
 
 static void test_fail_closed(void)
@@ -40,21 +55,25 @@ static void test_fail_closed(void)
     /* No session opened -> BAD_STATE even with approval. */
     const uint8_t pw[] = { '1', '2', '3', '4' };
     uint32_t origin = 99;
-    tg_result r = gk_verify(&gs, 0, pw, sizeof(pw), NULL, 0, NULL, &origin, 1);
+    tg_result r = gk_verify(&gs, 0, 0, pw, sizeof(pw), NULL, 0, NULL, &origin, 1);
     assert(r == TG_ERROR_BAD_STATE);
 
     /* A faked session handle (non-NULL imp) with allow_live=0 -> ACCESS_DENIED. */
     gs.sess.imp = (void *)0x1;
-    r = gk_verify(&gs, 0, pw, sizeof(pw), NULL, 0, NULL, &origin, 0);
+    r = gk_verify(&gs, 0, 0, pw, sizeof(pw), NULL, 0, NULL, &origin, 0);
     assert(r == TG_ERROR_ACCESS_DENIED);
 
     /* No password -> BAD_PARAMETERS. */
-    r = gk_verify(&gs, 0, NULL, 0, NULL, 0, NULL, &origin, 1);
+    r = gk_verify(&gs, 0, 0, NULL, 0, NULL, 0, NULL, &origin, 1);
     assert(r == TG_ERROR_BAD_PARAMETERS);
 
     /* Enroll fails closed the same way. */
     r = gk_enroll(&gs, 0, pw, sizeof(pw), NULL, 0, NULL, &origin, 0);
     assert(r == TG_ERROR_ACCESS_DENIED);
+
+    /* Verify with allow_live=1 but no shared buffers allocated -> BAD_STATE. */
+    r = gk_verify(&gs, 0, 0, pw, sizeof(pw), &pw, sizeof(pw), NULL, &origin, 1);
+    assert(r == TG_ERROR_BAD_STATE);
 }
 
 int main(void)

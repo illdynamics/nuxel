@@ -32,19 +32,36 @@
 /* GATEKE TA UUID: 00000000-0000-0000-0000-474154454b45 ("GATEKE"). */
 #define GK_TA_UUID_TAIL { 0x00, 0x00, 0x47, 0x41, 0x54, 0x45, 0x4b, 0x45 }
 
-/* AOSP hardware gatekeeper HAL command opcodes (verified against both the
- * GATEKE TA dispatch and gatekeeper.exynos9820.so). */
-#define GK_CMD_ENROLL 0x5557u   /* TA dispatch: cmd_id 0, cmp 0x5557 */
-#define GK_CMD_VERIFY 0x0557u   /* TA dispatch: cmd_id 1, cmp 0x557  */
+/* Invoke command ids (TA_InvokeCommandEntryPoint cmd_id, w1): 0=enroll,
+ * 1=verify (verified by disassembly this session). */
+#define GK_INVOKE_ENROLL 0u
+#define GK_INVOKE_VERIFY 1u
 
-/* The gatekeeper command shared-memory buffer is 1040 bytes (0x410). */
-#define GK_CMD_BUF_SIZE 0x410u
+/* GP TEEC param types (TA_InvokeCommandEntryPoint param_types, w2). These are
+ * NOT a command magic; they are the 4-nibble TEEC parameter type bitmask.
+ *   0x5557 = [MEMREF_TEMP_INOUT, MEMREF_TEMP_INPUT, TEMP_INPUT, TEMP_INPUT]
+ *   0x0557 = [MEMREF_TEMP_INOUT, MEMREF_TEMP_INPUT, TEMP_INPUT, NONE]
+ * Verified against both the GATEKE TA dispatch and gatekeeper.exynos9820.so. */
+#define GK_PARAM_TYPES_ENROLL 0x5557u
+#define GK_PARAM_TYPES_VERIFY 0x0557u
 
-/* A ready GATEKE session (context + session). No shared-memory buffer is
- * allocated until a command actually needs it. */
+/* The enroll command shared-memory buffer is 1040 bytes (0x410); verify is
+ * 1049 bytes (0x419). */
+#define GK_ENROLL_BUF_SIZE 0x410u
+#define GK_VERIFY_BUF_SIZE 0x419u
+#define GK_PWD_HANDLE_SIZE  0x40u   /* vendor HAL shmem_sz_pwd_handle */
+#define GK_PWD_SIZE         0x80u   /* vendor HAL shmem_sz_pwd */
+#define GK_SIZED_BUFFER     0x3au   /* params[1] validated size (58) */
+
+/* A ready GATEKE session: context + session + the three shared-memory
+ * buffers the vendor HAL allocates (cmd 1080, pwd_handle 64, pwd 128). The
+ * buffers are registered + granted to the Secure World on open. */
 typedef struct gk_session {
     tg_context ctx;
     tg_session sess;
+    tg_shmem cmd;          /* 0x438 command buffer */
+    tg_shmem pwd_handle;   /* 0x40 enrolled password handle */
+    tg_shmem pwd;          /* 0x80 plaintext password (confidential; zeroed) */
 } gk_session;
 
 /* Open a GATEKE TA session. On success the Secure World registers
@@ -68,7 +85,7 @@ tg_result gk_enroll(gk_session *gs, uint32_t uid,
     const void *password_handle, uint32_t password_handle_len,
     hw_auth_token_t *token, uint32_t *origin, int allow_live);
 
-tg_result gk_verify(gk_session *gs, uint32_t uid,
+tg_result gk_verify(gk_session *gs, uint32_t uid, uint64_t challenge,
     const void *password, uint32_t password_len,
     const void *password_handle, uint32_t password_handle_len,
     hw_auth_token_t *token, uint32_t *origin, int allow_live);
