@@ -71,3 +71,29 @@ owner-approved storage-affecting deployment. A process deadline alone does not
 establish secure cancellation. Keep service startup, initialization, secure
 acceptance, intact existing storage, fingerprint preparation, accepted TA and
 actual authorized fingerprint operations as seven separate gates.
+
+## 2026-12-14 supplement (firmware recovered, storage characterized)
+
+Firmware inputs are NOT actually missing; the prior agent ran on a different
+host. On the owner's Mac workstation the stock SM-G975F G975FXXS9DTK9 package
+and extracted vendor/product/system images are present. NIST CMVP certificate
+#4577 names Samsung SCrypto 2.4 (32-/64-bit) and TEEGRIS 3.1 on the Exynos9820
+S10+; certificate #3606 covers the same configuration. These corroborate the
+platform generation but do not provide the storage ABI.
+
+Fresh binary analysis confirms the normal-world client is not an
+"Android-only loader": libteecl.so is a non-signed Bionic-linked library that
+exports the GP TEEC Client API plus Samsung TEECS_* storage extensions over
+/dev/tzdev and SCM_RIGHTS fd handoff from tzdaemon (/dev/socket/tz). The
+trusted-storage service (tzdaemon) uses only GP TEEC + TEECS + ordinary file
+I/O against /data/vendor/tee/srt and /mnt/vendor/efs/tee/srt, with SEC2/3
+storage-driver TAs (Sboxdv, VLTKDV, SST, MSTmst). The current "storage not
+ready" occurs simply because that service is not started on the Nuxel rootfs.
+
+The remaining requested deliverable is now narrowed and precise: the exact
+version-matched normal-world storage ABI/contract (driver-TA command set,
+storage metadata layout, init framing, rollback/atomicity semantics) plus the
+authorized native service identity, so it can be implemented in glibc and
+qualified against isolated synthetic fixtures WITHOUT touching the owner's
+live secure store. The fingerprint TA API and trusted enrollment issuer remain
+the next gates after storage readiness.

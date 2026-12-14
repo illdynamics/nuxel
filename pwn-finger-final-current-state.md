@@ -112,3 +112,58 @@ with existing credentials and networking untouched. No new live PIN submission.
 BLOCKED: supported native storage contract/service, TA authorization, trusted
 enrollment issuer, physical enrollment and unlock. Zero biometric attempts.
 See the [prepared OEM request](evidence/pwn-finger-final-20261214-storage/integration-request.md).
+
+## 2026-12-14 continuation (Mac workstation) — firmware recovered + storage ABI characterized
+
+### Phase 2: firmware inputs RECOVERED
+The prior "missing firmware" was a host mismatch (prior agent ran on dextronux).
+This session runs on the Mac at /Users/wicked/x/nuxel-pwn-finger-final, where
+the original inputs are all present and no transfer is needed:
+- ~/x/nuxel/packs/SAMFW.COM_SM-G975F_TNL_G975FXXS9DTK9_fac (stock G975FXXS9DTK9 AP/BL/CP/CSC)
+- ~/x/nuxel/packs/fp-extract (vendor.raw.img, product.raw.img, system.raw.img)
+- ~/x/nuxel/packs/fp-fw (FINGERPRINT.tlbin SHA 6dde50a9…, vendor_dump.img, stock-tee/)
+Proprietary artifacts remain outside Git. NIST CMVP #4577 (SCrypto 2.4, TEEGRIS 3.1,
+Exynos9820 S10+) and #3606 corroborate the platform generation only, not the ABI.
+
+### Phase 4: trusted-storage blocker re-characterized (new decisive evidence)
+`teegris-context-probe.c` already proved native glibc context init/finalize
+(result 0x00000000 origin 3). Fresh offline analysis of the live vendor binaries:
+
+- libteecl.so (42,456 B, AArch64 DYN, NEEDED only liblog/libc(Bionic)/libdl) is a
+  **normal-world, non-signed** GP TEE client library. It exports TEEC_* plus the
+  Samsung storage extensions TEECS_OpenSession/OpenSession1/GetSessionId/
+  SetCryptoClk/WaitTADeath(Ext), and the iwd_* socket transport. It opens
+  /dev/tzdev directly and can receive an fd from tzdaemon via SCM_RIGHTS over
+  /dev/socket/tz. Strings: "socket://root_task_iwd_sock", "/dev/tziwsock",
+  "SOCK_SEQPACKET".
+- tzdaemon (59,152 B) imports ONLY GP TEEC_* + TEECS_GetSessionId/SetCryptoClk,
+  uuid_parse/unparse, ordinary libc (open/mkdir/fsync/mmap/ioctl), liblog/libdl.
+  Strings: "Failed to initialize trusted storage", "init secure userland",
+  "/data/vendor/tee/srt", "/mnt/vendor/efs/tee/srt", "TEEC_InvokeCommand(
+  CMD_WAIT_TEE_REQUEST)", "TEEC_InvokeCommand(CMD_SEND_TEE_RESPONSE)",
+  "UUID of the Storage owner". Source file tzdaemon_ts.c.
+- Storage driver TAs in /vendor/tee/driver (SEC2/3-signed): Sboxdv, VLTKDV, SST,
+  MSTmst; loaded by tzts_daemon via libiwt.
+- Boot log shows Secure OS 3.1.0.0 + "SCrypto 2.4 FIPS approved mode" but ZERO
+  trusted-storage startup: tzdaemon/tzts_daemon never run on Nuxel. Hence
+  TEEC_ERROR_BUSY "Trusted storage is not ready" is the expected consequence of
+  the absent storage service, not (on its own) a key/ABI-incompatibility proof.
+
+Conclusion: transport, context, session-prepare and TA-loading are visible
+normal-world code, reimplementable in glibc. The trusted-storage service is also
+expressible in GP TEEC + TEECS + ordinary file I/O. The remaining blocker is the
+**exact version-specific storage ABI** (driver-TA command set, storage metadata
+layout, init/fb framing, rollback) which is undocumented, and whose blind
+re-implementation against the owner's live secure store is forbidden as an
+unsupported experiment. Classified: BLOCKED_STORAGE_ABI (external dependency:
+official TEEgris 3.1 SDK/contract, or owner-provided matched firmware + native
+storage-service specification). This supersedes the earlier "Android loader
+impossibility" framing.
+
+### Offline/test changes this session
+- tests/pwnage_a80/test_a80_lockscreen.py: subprocess now resolves jsdom from
+  tests/node_modules (NODE_PATH), so the CI `npm --prefix tests ci` actually
+  feeds the keypad simulation. A80 now ALL PASS (7 keypad cases included).
+- Offline suites all green: 31 pytest (fingerprint/PIN/v086/perf02) + 3 vendor
+  input tests + A80 + A84 + JS/C/py_compile gates. No hardware result claimed.
+- evidence/pwn-finger-final-20261214-firmware/findings.md added.
