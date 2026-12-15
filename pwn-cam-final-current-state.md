@@ -81,3 +81,25 @@ No local compilation or test execution through the GitHub connector. All code ed
 ## Go/no-go
 
 GO for offline code/build, read-only live baseline and recovery planning. NO-GO for unqualified boot/DT/DTBO writes, vendor STREAMON, automatic scanning of private video nodes, insecure portal FD forwarding, or declaring CAMERA_FULLY_FUNCTIONAL. See pwn-cam-final-implementation-plan.md for ordered closure and evidence.
+
+## 2026-12-15 TWRP session — BOOT kernel flashed, authoritative rev-26 evidence gathered
+
+**CAMERA KERNEL #7 BOOTED.** Flashed `nuxel-boot-camera-7.img` (SHA256 1c7899a114...) to sda14 (BOOT-only; known-good sda12 dtb abc9d45d... and sda13 dtbo de3bc025... UNCHANGED). Readback matched before reboot. Device boots:
+`Linux WIN-CLIENT 4.14.253-g73727632c863-dirty #7 SMP PREEMPT Dec 15 20:15 CET 2026 aarch64`, bootloader G975FXXSEFUL1, revision 26. ZeroTier SSH restored. Existing Nuxel functionality VERIFIED preserved: phoc compositor, pipewire/pipewire-pulse/wireplumber, flatpak-portal, GPU card0+renderD128, DRM, SSP (/dev/ssp_sensorhub+data_injection), USB-C typec port0, no failed systemd units. NFC probe retry (-110 CORE_RESET) is the pre-existing Nuxel sequence, not a camera regression.
+
+**Modules rebuilt natively with fixed s5k-cis.c** (setfile hash 79bfd60d... == repo). s5k-cis.ko 324,560 B (reset-polarity + explicit-supply fixes), exynos9820-csis.ko 425,264 B, ak7374.ko, s10-isppre-hold.ko, mux-core.ko installed to /lib/modules/4.14.253-g73727632c863-dirty/ and depmod. All load cleanly with correct deps (videobuf2_dma_contig, v4l2_fwnode, mux_core). Native drivers do NOT bind: live DT uses `samsung,sensor-module-2l4/3m3/3p9/3j1/4ha` (vendor platform) + vendor FIMC CIS compatibles, not `samsung,s5k*`/`exynos9820-csis`. DT overlay activation (next phase) is the remaining binding gate; still NO-GO.
+
+**Authoritative live rev-26 GPIO/regulator evidence (read-only /proc/device-tree + vendor module source):**
+
+GPIO controller phandle resolution (phandle -> pinctrl): 0x96=gpg2, 0x2f4=gpg0, 0x1a3=gpc1(MCLK), 0x8b=gpg3, 0x17b=gpg4. Sensor contract:
+- 2L4: reset gpg2/6, ois_reset gpg0/6, mclk gpc1/4. CORRECT already.
+- 3M3: reset gpg3/0, subcam_sel gpg4/3, ois_reset gpg0/6, mclk gpc1/4, power_seq_id=1.
+- 3P9: reset **gpg0/3** (was wrongly gpg4/3 in overlay), mclk gpc1/7.
+- 3J1: reset gpg2/5, subcam_sel gpg4/3, mclk gpc1/5.
+- 4HA: reset gpg2/3, mclk gpc1/5.
+
+Overlay fixes applied (commit 5f85060f): 3P9 reset gpg4->gpg0 pin3; added OIS reset gpg0/6 to 2L4+3M3; replaced raw subcam-sel-gpios (never read by driver) with mux-controls + `gpio-mux` node on gpg4/3 (matches driver`s devm_mux_control_get); added disabled 4HA node (depth/aux role, not IR).
+
+Regulator map (DTBO symbols -> board rail): s2mpb03 -> 2L4 (__ldo{1..6}_reg = core/vddq/iovdd/retention/avdd24/avdd28). All six 2L4 supplies in overlay are CORRECT. s2mpb02 -> 3P9 pre=_buck2_reg, avdd=_ldo15_reg(VDDA_2.8V_WIDESUB), dvdd=_ldo4_reg(VDDD_1.05V_WIDESUB), iovdd=_ldo8_reg(VDDIO_1.8V_WIDESUB), **vtio=_ldo6_reg(VDDIO_1.8V_VT) — STILL MISSING in overlay** (must add before 3P9 activation). 2L4 retention = s2mpb03-ldo4 VDDD_RET_1.0V_CAM, vendor SET_PIN_VOLTAGE 1,025,000 uV (min 0.7V/max 1.025V) — confirmed; driver does not yet program the retention voltage, only 1.025V via vendor sequence.
+
+REMAINING for native first light (NOT done, NOT flashed): add 3P9 vtio=_ldo6_reg; program 2L4 retention 1.025V; reconcile shared VDDIO_1.8V_VT (3P9 vtio == 3J1 iovdd == shared front rail) with shared refcounts; reconcile OIS/AF rails (VDDAF_COMMON_CAM, VDD_VM_2.8V_OIS, VDDD_1.8V_OIS) with AK7374 ownership; complete DT overlay merge against entry[9] and prove S-Boot acceptance (the historical hard-hang); then libcamera/ISP, PipeWire policy, portal permissions, GTK/PWA/independent app, physical A/V acceptance, endurance, 3 reboots. All still PARTIAL/NO-GO.
