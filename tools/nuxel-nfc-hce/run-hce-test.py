@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -27,17 +28,25 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=10.0)
     ap.add_argument("--apdu-timeout", type=float, default=3.0)
     args = ap.parse_args()
-    t0 = time.time()
+    if not math.isfinite(args.timeout) or not 1 <= args.timeout <= 120:
+        ap.error('--timeout must be in [1, 120] seconds')
+    if not math.isfinite(args.apdu_timeout) or not 0.05 <= args.apdu_timeout <= 30:
+        ap.error('--apdu-timeout must be in [0.05, 30] seconds')
+    t0 = time.monotonic()
     ctrl = kernel_nci.KernelNci()
     target = None
     evidence = {"success": False, "aid": "F04E5558454C0001", "select_hex": SELECT.hex(), "steps": []}
     try:
+        evidence["stage"] = "GET_DEVICE"
         ctrl.open()
+        evidence["stage"] = "DEV_UP_OR_START_POLL"
         ctrl.start_poll(timeout_s=2.0)
-        deadline = t0 + max(1.0, args.timeout)
+        deadline = time.monotonic() + args.timeout
+        print("RF POLL ARMED — tap Pixel now", file=sys.stderr, flush=True)
+        evidence["stage"] = "GET_TARGET"
         targets = []
-        while time.time() < deadline:
-            targets = ctrl.targets(timeout_s=min(1.0, max(0.1, deadline - time.time())))
+        while time.monotonic() < deadline:
+            targets = ctrl.targets(timeout_s=min(1.0, max(0.1, deadline - time.monotonic())))
             if targets:
                 break
             time.sleep(0.2)
@@ -46,19 +55,33 @@ def main() -> int:
             evidence["error"] = "NO_TAG"
             print(json.dumps(evidence, sort_keys=True))
             return 2
-        target = targets[0]
-        proto = kernel_nci.protocol_from_mask(target.get("protocols"))
+        evidence["stage"] = "SELECT_ISO_DEP_TARGET"
+        target = next((t for t in targets if t.get("protocols", 0) &
+                       (kernel_nci.NFC_PROTO_ISO14443_MASK |
+                        kernel_nci.NFC_PROTO_ISO14443_B_MASK)), None)
+        if target is None:
+            evidence["error"] = "NO_ISO_DEP_TARGET"
+            print(json.dumps(evidence, sort_keys=True))
+            return 3
+        proto = (kernel_nci.NFC_PROTO_ISO14443 if target["protocols"] &
+                 kernel_nci.NFC_PROTO_ISO14443_MASK else kernel_nci.NFC_PROTO_ISO14443_B)
         ctrl.set_target(target["target_index"], proto, target.get("uid"))
         evidence["target_index"] = target["target_index"]
         evidence["protocol"] = proto
-        sel = ctrl.transceive(SELECT, timeout_s=args.apdu_timeout)
+        evidence["stage"] = "AF_NFC_APDU_BATCH"
+        apdu, expected = challenge()
+        replies = ctrl.transceive_apdus((SELECT, apdu), timeout_s=args.apdu_timeout)
+        sel = replies[0]
         evidence["steps"].append({"select_response_hex": sel.hex()})
         if sel[-2:] != SW_OK:
             evidence["error"] = "SELECT_REJECTED"
             print(json.dumps(evidence, sort_keys=True))
             return 3
-        apdu, expected = challenge()
-        response = ctrl.transceive(apdu, timeout_s=args.apdu_timeout)
+        if len(replies) != 2:
+            raise kernel_nci.KernelNciError("missing challenge response", "NFC_SHORT_READ")
+        response = replies[1]
+        evidence["stage"] = "VERIFY_CHALLENGE"
+        evidence["elapsed_s"] = round(time.monotonic() - t0, 3)
         ok, verdict = verify(response, expected)
         evidence["challenge_expected"] = expected.hex()
         evidence["challenge_response"] = response.hex()

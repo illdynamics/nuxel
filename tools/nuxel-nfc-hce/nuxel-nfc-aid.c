@@ -1,9 +1,9 @@
 /*
- * nuxel-nfc-aid: one bounded AF_NFC ISO-DEP APDU exchange.
+ * nuxel-nfc-aid: bounded AF_NFC exchange on one connected socket.
  *
  * This is the native Linux (not Android) side of the benign test pair.  The
- * Nuxel daemon owns discovery/activation and invokes this helper per APDU so
- * the target stays activated while all commands in the exchange are sent.
+ * Nuxel daemon owns discovery. Multi-APDU mode retains one socket across
+ * commands. Legacy single-frame mode releases the activation on exit.
  *
  * ABI: pinned Linux 4.14 include/uapi/linux/nfc.h
  *   AF_NFC = 39, NFC_SOCKPROTO_RAW = 0, struct sockaddr_nfc = 1+3*u32.
@@ -12,6 +12,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -79,11 +80,11 @@ int main(int argc, char **argv) {
     struct sockaddr_nfc addr;
     struct timeval tv;
     struct timeval start, now;
-    int fd, got;
+    int fd, got, batch, i;
     long timeout_us;
 
-    if (argc != 6) {
-        fprintf(stderr, "usage: %s DEV_IDX TARGET_IDX PROTOCOL TIMEOUT_S APDU_HEX\n", argv[0]);
+    if (argc < 6 || argc > 13) {
+        fprintf(stderr, "usage: %s DEV_IDX TARGET_IDX PROTOCOL TIMEOUT_S APDU_HEX [APDU_HEX ...]\n", argv[0]);
         return 64;
     }
     if (parse_u32(argv[1], &dev_idx) || parse_u32(argv[2], &target_idx) ||
@@ -91,9 +92,16 @@ int main(int argc, char **argv) {
         fprintf(stderr, "invalid device/target/protocol/AID/APDU arguments\n");
         return 64;
     }
+    batch = argc > 6;
+    for (i = 5; i < argc; i++) {
+        if (parse_hex(argv[i], tx, sizeof(tx), &tx_len)) {
+            fprintf(stderr, "invalid APDU argument\n");
+            return 64;
+        }
+    }
     errno = 0;
     timeout_s = strtod(argv[4], &end);
-    if (errno || !end || *end || timeout_s <= 0.0 || timeout_s > 30.0) {
+    if (errno || !end || *end || !isfinite(timeout_s) || timeout_s <= 0.0 || timeout_s > 30.0) {
         fprintf(stderr, "invalid timeout\n");
         return 64;
     }
@@ -123,6 +131,8 @@ int main(int argc, char **argv) {
         close(fd);
         return 1;
     }
+    for (i = 5; i < argc; i++) {
+    if (parse_hex(argv[i], tx, sizeof(tx), &tx_len)) { close(fd); return 64; }
     gettimeofday(&start, NULL);
     if (send(fd, tx, tx_len, 0) != (ssize_t)tx_len) {
         fprintf(stderr, "AF_NFC send failed: %s\n", strerror(errno));
@@ -150,7 +160,7 @@ int main(int argc, char **argv) {
             close(fd);
             return 1;
         }
-        got = (int)recv(fd, rx, sizeof(rx), 0);
+        got = (int)recv(fd, rx, sizeof(rx), MSG_TRUNC);
         if (got < 0 && errno == EINTR) continue;
         if (got < 0) {
             fprintf(stderr, "AF_NFC recv failed: %s\n", strerror(errno));
@@ -159,16 +169,26 @@ int main(int argc, char **argv) {
         }
         break;
     }
-    close(fd);
-    if (got < 1) {
-        fprintf(stderr, "AF_NFC returned an empty datagram\n");
+    if (got < 1 || got > (int)sizeof(rx)) {
+        fprintf(stderr, "AF_NFC returned an empty or truncated datagram\n");
+        close(fd);
         return 1;
     }
-    /* The first byte is the kernel rawsock adapter header; stdout carries it
-       verbatim so the Python caller can enforce the same framing rule. */
-    if (write(STDOUT_FILENO, rx, (size_t)got) != got) {
+    /* Single command keeps binary output. Batch mode emits one hex datagram
+       per line, and never advances after a non-9000 ISO-DEP status word. */
+    if (batch) {
+        int j;
+        for (j = 0; j < got; j++) printf("%02x", (unsigned)rx[j]);
+        if (putchar('\n') == EOF || fflush(stdout) == EOF) {
+            close(fd); return 1;
+        }
+        if (got < 3 || rx[got-2] != 0x90 || rx[got-1] != 0x00) break;
+    } else if (write(STDOUT_FILENO, rx, (size_t)got) != got) {
         fprintf(stderr, "write stdout failed\n");
+        close(fd);
         return 1;
     }
+    }
+    close(fd);
     return 0;
 }

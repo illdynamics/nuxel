@@ -148,3 +148,33 @@ def test_kernel_daemon_rearms_poll_between_scans(tmp_path):
     # A second scan must explicitly re-arm discovery; no UID is reused.
     assert d.scan(timeout_s=1, read_ndef=False)["success"]
     assert fake.starts >= 2
+
+
+def test_iso_dep_batch_same_helper_invocation(monkeypatch):
+    from types import SimpleNamespace
+    ctrl = kernel_nci.KernelNci()
+    ctrl.dev_idx, ctrl.target_idx, ctrl.target_protocol = 0, 5, kernel_nci.NFC_PROTO_ISO14443
+    apdu, expected = pixel_exchange.challenge(bytes(range(16)))
+    calls = []
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return SimpleNamespace(returncode=0, stderr=b"",
+                               stdout=b"009000\n" + (b"\x00" + expected + b"\x90\x00").hex().encode() + b"\n")
+    monkeypatch.setattr(subprocess, "run", run)
+    assert ctrl.transceive_apdus((pixel_exchange.SELECT, apdu)) == [b"\x90\x00", expected + b"\x90\x00"]
+    assert len(calls) == 1
+    assert calls[0][-2:] == [pixel_exchange.SELECT.hex(), apdu.hex()]
+
+
+def test_batch_rejects_missing_reply_and_accepts_select_rejection(monkeypatch):
+    from types import SimpleNamespace
+    ctrl = kernel_nci.KernelNci()
+    ctrl.dev_idx, ctrl.target_idx, ctrl.target_protocol = 0, 5, kernel_nci.NFC_PROTO_ISO14443
+    apdu, _ = pixel_exchange.challenge(bytes(range(16)))
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k:
+                        SimpleNamespace(returncode=0, stderr=b"", stdout=b"009000\n"))
+    with pytest.raises(kernel_nci.KernelNciError):
+        ctrl.transceive_apdus((pixel_exchange.SELECT, apdu))
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k:
+                        SimpleNamespace(returncode=0, stderr=b"", stdout=b"006a82\n"))
+    assert ctrl.transceive_apdus((pixel_exchange.SELECT, apdu)) == [b"\x6a\x82"]

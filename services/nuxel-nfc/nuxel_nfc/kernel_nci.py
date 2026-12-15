@@ -514,3 +514,46 @@ class KernelNci:
         if out is None or len(out) < NFC_HEADER_SIZE:
             raise KernelNciError("empty NFC response", "NFC_SHORT_READ")
         return out[NFC_HEADER_SIZE:]
+
+
+    def transceive_apdus(self, frames, timeout_s=3.0):
+        """Exchange 2–8 ISO-DEP APDUs within one AF_NFC activation."""
+        import math
+        import subprocess
+        if self.target_idx is None or self.dev_idx is None:
+            raise KernelNciError("no selected target", "NFC_NOT_ACTIVATED")
+        if self.target_protocol not in (NFC_PROTO_ISO14443, NFC_PROTO_ISO14443_B):
+            raise KernelNciError("ISO-DEP target required", "NFC_BAD_PROTOCOL")
+        frames = tuple(bytes(frame) for frame in frames)
+        if not 2 <= len(frames) <= 8 or any(not 1 <= len(f) <= 1024 for f in frames):
+            raise KernelNciError("invalid APDU batch", "INVALID_LENGTH")
+        timeout_s = float(timeout_s)
+        if not math.isfinite(timeout_s) or not 0.05 <= timeout_s <= 30.0:
+            raise KernelNciError("invalid APDU timeout", "INVALID_TIMEOUT")
+        helper = os.environ.get("NUXEL_NFC_AID_HELPER", NATIVE_AID_HELPER)
+        try:
+            proc = subprocess.run(
+                [helper, str(self.dev_idx), str(self.target_idx),
+                 str(self.target_protocol), "%.3f" % timeout_s,
+                 *(f.hex() for f in frames)], input=b"",
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=len(frames) * timeout_s * 2 + 2, check=False)
+        except FileNotFoundError as exc:
+            raise KernelNciError("native helper missing", "NFC_HELPER_MISSING") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise KernelNciError("native helper timed out", "NFC_TIMEOUT") from exc
+        if proc.returncode:
+            raise KernelNciError("native APDU batch failed: " +
+                                 proc.stderr.decode("utf-8", "replace").strip(),
+                                 "NFC_TRANSCEIVE_FAILED")
+        try:
+            raw = [bytes.fromhex(line.decode("ascii")) for line in proc.stdout.splitlines()]
+        except (ValueError, UnicodeError) as exc:
+            raise KernelNciError("invalid helper batch framing", "NFC_SHORT_READ") from exc
+        if not 1 <= len(raw) <= len(frames) or any(not 3 <= len(r) <= 4096 for r in raw):
+            raise KernelNciError("invalid helper batch response", "NFC_SHORT_READ")
+        replies = [r[NFC_HEADER_SIZE:] for r in raw]
+        if (any(r[-2:] != b"\x90\x00" for r in replies[:-1]) or
+                (len(replies) < len(frames) and replies[-1][-2:] == b"\x90\x00")):
+            raise KernelNciError("incomplete or inconsistent APDU batch", "NFC_SHORT_READ")
+        return replies

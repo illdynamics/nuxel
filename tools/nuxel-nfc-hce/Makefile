@@ -3,6 +3,9 @@
 # has only libc/libpthread (or is statically linked when CROSS_COMPILE_STATIC=1).
 PREFIX ?= /usr
 CROSS_COMPILE ?=
+ifeq ($(origin CC),default)
+CC := $(CROSS_COMPILE)gcc
+endif
 CC ?= $(CROSS_COMPILE)gcc
 CFLAGS ?= -O2 -Wall -Wextra -Werror -std=c11
 LDFLAGS += -static

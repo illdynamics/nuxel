@@ -90,3 +90,12 @@ emit `HELLO PIXEL`.
 6. Reboot both devices (non-destructive owner reboot), then repeat the ten
    positive taps and negative controls.  Preserve the JSONL logs and device
    command transcripts under `tools/nuxel-nfc-hce/evidence/<UTC>/`.
+
+## Session continuity (offline follow-up)
+
+Rebuild and deploy both the C helper and kernel_nci.py together. The HCE
+harness uses one connected AF_NFC socket for SELECT and challenge, not two
+separate activations. Batch mode outputs one hex datagram per line, and stops
+on a non-9000 status. Single-frame binary mode remains compatible. Tap only
+after the harness prints RF POLL ARMED. A DEV_UP/START_POLL failure is not
+NO_TAG. The public test key proves fixture interoperability, not device identity.
