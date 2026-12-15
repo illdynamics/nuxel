@@ -49,3 +49,34 @@ Review correction: historical gnss-bringup-probe.sh claimed read-only but wrote 
 3. Reconcile root helper configuration and actual daemon restart/invocation completion, client revocation and reconnection. Verify direct native/Flatpak permissions. Add tests for restart queue failure, changes during restart and service crash. Preserve old source prefs on migration and distinguish persisted intent, configuration confirmation and runtime enforcement. Remove raw GPS rail manipulation from generic UI/boot paths when introducing the shared lifecycle; only one verified owner and no auto-created experimental marker.
 4. Location Settings: independent master, satellite and internet positioning; assistance only when implemented, optional finer Wi-Fi/IP/cell/constellations only when supported and independently enforced. Mobile data bearer is not cell-tower positioning. GPS Quick Settings changes GNSS intent, preserves network preferences, actual lifecycle ON/OFF and no stale publication; master OFF revokes both. GPS OFF need not de-energize a shared hub required by verified sensor leases. Test rapid toggles, settings edits, service restart, fresh image and three controlled reboots.
 5. Native provider -> Nuxel Maps, GNOME Maps (org.gnome.Maps installed through Software), Nuxel Weather; real foreground Locate, same receiver-origin fresh fix, accuracy/age, physical movement, GPS off/on, network-only, both-off, permission revoke, no-sky/clear-sky, no-internet standalone fix, suspend/resume and regressions. Use alternate recovery before disconnecting ZeroTier. No mock or IP location passed as GNSS. Record redacted evidence and push branch/PR without merge or release.
+
+## Session 4 (2026-12-15) — vendor artifacts re-recovered + MEIF/GlPe analyzed + kernel gate pinpointed
+
+- Re-extracted the matching `lhd` (`6362e80d…`), `gpsd` (`50244738…`),
+  `libwrappergps.so` (`4e362933…`), `gps.default.so`, and
+  `android.hardware.gnss@2.0-impl.so` from the owner-local G975FXXS9DTK9
+  `vendor.raw.img` with e2fsprogs debugfs 1.47.4. Hashes match prior records
+  exactly; durable manifest at `~/nuxel-gnss-artifacts-DTK9/MANIFEST.txt`
+  (outside Git). New doc: PWN-GNSS-MEIF-PROTOCOL-RECOVERY.md.
+- Confirmed the stack is Broadcom StarFlagtail GLL `477604404_456960`
+  (BCM4775x): `lhd` owns the BBD transport/firmware downloader; `gpsd` holds
+  the measurement engine (`GlMeSrd*`) + HOST-SIDE position engine
+  (`GlPe*`/glposeng: `GlPeLsq`, `GlPeKFAltAsst`, `GlPeFirstFix`). Firmware
+  supplies the raw MEIF measurement stream (`MEIF_MEASUREMENT_MSG`,
+  per-SV `SvId/RcvdST/Unc/Dpplr/Unc/SatAidFlags` + per-constellation
+  GPS/GLO/BDS/GAL week/TOW/TOD), NOT a computed fix. Position record:
+  `#position(TimeStamp,Lat,Lon,Unc_maj,Unc_min,Orientation,Height,Height_unc)`.
+- Kernel gate pinpointed live: running kernel 4.14.253-g73727632c863-dirty
+  exports `bcm477x_rpc_get_version`, `bcm_get_bcm_gps`, `nuxel_ssp_bringup_hw`
+  (phase-1 ROM-sync + bring-up symbols built in, patches 0020/0023/0026
+  present); `CONFIG_BCM_GPS_SPI_DRIVER=y`, `CONFIG_BCM_GPS_TTY_DRIVER=n`.
+  Live hub is `mcu_probe=1 shutdown=1 resetting=1`, `mcu_resp=1 irq_en=0`,
+  `tx=0 rx=0` — so SSI RX is gated by `bcm477x_hello()`/IRQ until the MCU
+  leaves reset, and no unapproved hardware trial was run. See
+  PWN-GNSS-S1-S2-APPROVAL-REQUEST.md for the exact scoped owner approvals.
+- Full `dfcbf77a` regression suite re-verified: 20 GNSS + 79 location/policy/
+  maps Python tests, Node geolocation/maps-core checks, SSP native build/check
+  (offline simulated framing), lhd static inspection all PASS.
+- Still blocked: S1 ROM identity (owner approval + kernel reset-gate), S2
+  firmware download/start (separate approval), native receiver/position engine
+  (host-side GlPe reimplementation), app acceptance.
