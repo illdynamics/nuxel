@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import unittest
+from dataclasses import replace
 
 from gnss_navigation import GpsEphemeris, SolveConfig, geodetic_to_ecef, ecef_to_geodetic
 from gnss_observation_adapter import (
@@ -18,6 +19,7 @@ from gnss_observation_adapter import (
     plausible_absolute_pseudorange_m,
     reject_compact_measurement,
     valid_gps_time,
+    pseudorange_from_transmit_receive_times,
 )
 
 
@@ -26,7 +28,7 @@ def _eph(prn: int) -> GpsEphemeris:
         prn=prn, toc=432000.0, af0=1e-4, af1=0.0, af2=0.0, iode=1.0,
         crs=0.0, delta_n=0.0, m0=0.0, cuc=0.0, e=0.01, cus=0.0,
         sqrt_a=5153.0, toe=432000.0, cic=0.0, omega0=0.0, cis=0.0,
-        i0=0.96, crc=0.0, omega=0.0, omega_dot=0.0, idot=0.0, tgd=0.0,
+        i0=0.96, crc=0.0, omega=0.0, omega_dot=0.0, idot=0.0, tgd=0.0, week=2448,
     )
 
 
@@ -103,6 +105,49 @@ class EndToEndTests(unittest.TestCase):
         # routing succeeded and produced a FixResult; validity/n_sat depend on
         # the (here deliberately simple) ephemeris geometry
         self.assertLessEqual(result.n_sat, 4)
+
+
+class StrictEpochTests(unittest.TestCase):
+    def setUp(self):
+        self.obs = NormalizedObservation(1, 24e6, 2448, 432000.0)
+        self.eph = _eph(1)
+
+    def inputs(self, obs=None, eph=None, week=2448, tow=432000.0):
+        return NormalizedEpoch(week, tow, [self.obs] if obs is None else obs,
+                               {1: self.eph} if eph is None else eph).to_solver_inputs()
+
+    def test_epoch_mismatch_and_duplicate_rejected(self):
+        for observations in ([self.obs, self.obs],
+                             [replace(self.obs, tow=432001.0)],
+                             [replace(self.obs, gps_week=2449)]):
+            with self.subTest(observations=observations), self.assertRaises(ValueError):
+                self.inputs(obs=observations)
+        with self.assertRaises(ValueError):
+            self.inputs(week=2448.5)
+
+    def test_invalid_observation_metadata(self):
+        for bad in (replace(self.obs, prn=33), replace(self.obs, prn=True),
+                    replace(self.obs, snr=float("nan")),
+                    replace(self.obs, carrier_doppler_hz=float("nan"))):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                bad.validate()
+
+    def test_invalid_ephemeris_metadata(self):
+        for bad in (replace(self.eph, prn=2), replace(self.eph, health=1),
+                    replace(self.eph, week=None), replace(self.eph, week=2447),
+                    replace(self.eph, toe=400000.0), replace(self.eph, omega=float("nan"))):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.inputs(eph={1: bad})
+        with self.assertRaises(ValueError):
+            self.inputs(eph={})
+
+    def test_week_rollover_age_and_range(self):
+        self.inputs(obs=[replace(self.obs, gps_week=2449, tow=10.0)],
+                    eph={1: replace(self.eph, toe=604790.0, toc=604790.0)},
+                    week=2449, tow=10.0)
+        self.assertAlmostEqual(
+            pseudorange_from_transmit_receive_times(604799.95, 0.03),
+            0.08 * 299792458.0, delta=0.1)
 
 
 if __name__ == "__main__":

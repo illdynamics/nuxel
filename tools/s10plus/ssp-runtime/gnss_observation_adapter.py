@@ -23,8 +23,13 @@ position can be computed.  No fabricated time, unit, or ephemeris passes.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Dict, List, Optional, Tuple
+
+GPS_WEEK_SECONDS = 604800.0
+# Conservative initial GPS LNAV gate: nominal four-hour fit interval.
+# Wider fit intervals need explicit decoded/validated fit metadata.
+MAX_EPHEMERIS_AGE_S = 7200.0
 
 from gnss_navigation import (
     C_LIGHT,
@@ -50,8 +55,8 @@ class NormalizedObservation:
     Every field is independently range-checked; the adapter does not trust a
     caller that merely asserts a value is "absolute".  ``pseudorange_m`` must
     be a finite, physical pseudorange (roughly 19e6..40e6 m for GPS MEO), and
-    ``gps_week``/``tow`` must be a plausible GPS time (week 800..2600, tow in
-    [0, 604800)).
+    ``gps_week``/``tow`` must be a plausible GPS time (full integer week >= 800, tow in
+    [0, 604800)). Absolute time freshness must be checked by the live producer.
     """
     prn: int
     pseudorange_m: float
@@ -62,7 +67,7 @@ class NormalizedObservation:
     carrier_doppler_hz: Optional[float] = None
 
     def validate(self) -> None:
-        if not (1 <= self.prn <= 64):
+        if type(self.prn) is not int or not (1 <= self.prn <= 32):
             raise ValueError("PRN out of range: %r" % (self.prn,))
         if not math.isfinite(self.pseudorange_m):
             raise ValueError("non-finite pseudorange")
@@ -73,13 +78,12 @@ class NormalizedObservation:
                 "pseudorange %.3f m is outside the physical GPS range envelope; "
                 "a compact residual/code-phase word is not an absolute range"
                 % (self.pseudorange_m,))
-        if not (800 <= self.gps_week <= 2600):
-            raise ValueError("GPS week implausible: %d" % (self.gps_week,))
-        if not (0.0 <= self.tow < 604800.0):
-            raise ValueError("GPS seconds-of-week out of range: %r" % (self.tow,))
-        if self.snr is not None and (self.snr < 0.0 or self.snr > 70.0):
+        if not valid_gps_time(self.gps_week, self.tow):
+            raise ValueError("invalid full GPS week or seconds-of-week")
+        if self.snr is not None and not (math.isfinite(self.snr) and 0.0 <= self.snr <= 70.0):
             raise ValueError("SNR implausible: %r" % (self.snr,))
-        if self.carrier_doppler_hz is not None and abs(self.carrier_doppler_hz) > 20000.0:
+        if self.carrier_doppler_hz is not None and not (
+                math.isfinite(self.carrier_doppler_hz) and abs(self.carrier_doppler_hz) <= 20000.0):
             raise ValueError("Doppler implausible: %r" % (self.carrier_doppler_hz,))
 
 
@@ -97,11 +101,33 @@ class NormalizedEpoch:
     ephemerides: Dict[int, GpsEphemeris] = field(default_factory=dict)
 
     def to_solver_inputs(self) -> Tuple[List[Observation], Dict[int, GpsEphemeris], float]:
+        if not valid_gps_time(self.gps_week, self.tow):
+            raise ValueError("invalid normalized epoch time")
+        seen = set()
         for o in self.observations:
             o.validate()
+            if o.prn in seen:
+                raise ValueError("duplicate GPS PRN in one epoch: %d" % o.prn)
+            seen.add(o.prn)
+            if o.gps_week != self.gps_week or abs(o.tow - self.tow) > 1e-6:
+                raise ValueError("observation is from a different receiver epoch")
+        # Require explicit full-week provenance at this boundary. Do not silently
+        # substitute the observation week for missing/stale navigation data.
         for prn, eph in self.ephemerides.items():
-            if not eph.valid():
-                raise ValueError("invalid ephemeris for PRN %d" % prn)
+            if (type(prn) is not int or not 1 <= prn <= 32 or
+                    type(eph.prn) is not int or eph.prn != prn or
+                    type(eph.health) is not int or eph.health != 0 or
+                    not eph.valid() or not valid_gps_time(eph.week, eph.toe) or
+                    not valid_gps_time(eph.week, eph.toc) or
+                    not all(math.isfinite(getattr(eph, f.name))
+                            for f in fields(eph) if f.name not in ("week", "health"))):
+                raise ValueError("invalid, unhealthy or unidentified ephemeris for PRN %r" % prn)
+            age = ((self.gps_week - eph.week) * GPS_WEEK_SECONDS +
+                   self.tow - eph.toe)
+            if abs(age) > MAX_EPHEMERIS_AGE_S:
+                raise ValueError("ephemeris outside conservative fit interval for PRN %d" % prn)
+        if not seen.issubset(self.ephemerides):
+            raise ValueError("missing ephemeris for normalized observation")
         obs = [Observation(prn=o.prn, pseudorange_m=o.pseudorange_m, snr=o.snr)
                for o in self.observations]
         return obs, dict(self.ephemerides), self.tow
@@ -140,7 +166,8 @@ def reject_compact_measurement(
 # Validation helpers for the normal-path fields the decoder must still produce
 # ---------------------------------------------------------------------------
 def valid_gps_time(gps_week: int, tow: float) -> bool:
-    return 800 <= gps_week <= 2600 and 0.0 <= tow < 604800.0
+    return (type(gps_week) is int and gps_week >= 800 and
+            math.isfinite(tow) and 0.0 <= tow < GPS_WEEK_SECONDS)
 
 
 def plausible_absolute_pseudorange_m(p_m: float) -> bool:
@@ -153,13 +180,18 @@ def pseudorange_from_transmit_receive_times(
 ) -> float:
     """Reconstruct an absolute pseudorange from transmit/receive GPS times.
 
-    This is a *valid* reconstruction (range = c * (t_rx - t_tx)) but it requires
-    the receiver already knows its own time to sub-nanosecond accuracy, which
-    consumer receivers do not have before a fix.  It is provided only to make
-    the requirement explicit and is NOT a shortcut around the normal MEIF
-    absolute-range word.
+    Receiver clock bias is part of a pseudorange and can be estimated by SPP;
+    perfect receiver time is not required. The transmit time and integer-code
+    ambiguity must nevertheless be resolved and both timestamps must refer to
+    the same physical observation. This is not a shortcut around that decode.
+    Adjacent-week rollover is supported for seconds-of-week inputs.
     """
+    if not all(math.isfinite(t) and 0.0 <= t < GPS_WEEK_SECONDS
+               for t in (t_tx_gps, t_rx_gps)):
+        raise ValueError("invalid transmit/receive seconds-of-week")
     dt = t_rx_gps - t_tx_gps
+    if dt < -GPS_WEEK_SECONDS / 2:
+        dt += GPS_WEEK_SECONDS
     if not (0.05 < dt < 0.20):   # MEO range is ~19,000..25,500 km => 63..85 ms
         raise ValueError("transmit/receive time delta %.6f s outside MEO range" % dt)
     return dt * C_LIGHT
