@@ -404,3 +404,26 @@ def test_kernel_targets_clears_polling_flag_after_target_found(monkeypatch):
     got = ctrl.targets(timeout_s=1.0)
     assert got and got[0]["target_index"] == 3 and got[0]["uid"] == "04:11:22:33"
     assert ctrl.polling is False
+
+
+def test_start_poll_tolerates_dev_up_ealready_after_daemon_restart(monkeypatch):
+    """A restarted daemon inherits a still-up kernel device (dev->dev_up).
+
+    nfc_genl's socket-release notifier stops the poll but leaves dev_up set,
+    so DEV_UP answers EALREADY; start_poll must treat that as 'already up'."""
+    import struct
+    from nuxel_nfc import kernel_nci as kn
+    ctrl = kn.KernelNci()
+    ctrl.dev_idx = 0
+    ctrl.dev_name = "nfc0"
+    ctrl.protocols = kn.POLL_PROTOCOLS
+    calls = []
+    def fake_cmd(cmd, seq, extra=b"", **kw):
+        calls.append(cmd)
+        if cmd == kn.NFC_CMD_DEV_UP:
+            raise kn.KernelNciError("netlink errno 114: Operation already in progress", "EALREADY")
+        return []
+    monkeypatch.setattr(ctrl, "_command", fake_cmd)
+    out = ctrl.start_poll(timeout_s=1.0)
+    assert calls[0] == kn.NFC_CMD_DEV_UP and kn.NFC_CMD_START_POLL in calls
+    assert out["polling"] is True and ctrl.polling is True

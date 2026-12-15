@@ -378,7 +378,15 @@ class KernelNci:
             return {"device_index": self.dev_idx, "device_name": self.dev_name,
                     "protocols": self.protocols & POLL_PROTOCOLS, "polling": True}
         if not self._device_up:
-            self._device_command(NFC_CMD_DEV_UP, 2)
+            try:
+                self._device_command(NFC_CMD_DEV_UP, 2)
+            except KernelNciError as exc:
+                # The kernel keeps dev->dev_up across a netlink client's
+                # death (the socket-release notifier only stops the poll).
+                # A restarted daemon must reuse the still-up device instead
+                # of failing enable with EALREADY.
+                if exc.code != "EALREADY":
+                    raise
             self._device_up = True
         mask = self.protocols & POLL_PROTOCOLS
         try:
