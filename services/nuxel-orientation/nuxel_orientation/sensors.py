@@ -231,8 +231,11 @@ class SensorHubControl:
         # literal counters; never infer a reset/power state from flags we did
         # not read.
         diag = _hub_diag_state(hub_diag)
-        reason = ""
-        if not raw_live:
+        blocked = _hub_diag_block_reason(diag, self.enable_bit)
+        if blocked:
+            raw_live = False
+        reason = blocked or ""
+        if not raw_live and not blocked:
             if os.path.exists(self._p(self._native_bridge_abi_path())):
                 # PWNAGE-SSP kernel present: the native bridge owns the
                 # transport; lhd is irrelevant.  Never blame a missing vendor
@@ -263,6 +266,7 @@ class SensorHubControl:
             "native_bridge_abi": os.path.exists(
                 self._p(self._native_bridge_abi_path())),
             "hub_diag": hub_diag,
+            "snapshot_blocked_reason": blocked,
             "mcu_resetting": diag.get("resetting") == "1",
             "mcu_shutdown": diag.get("shutdown") == "1",
             "lhd_path": lhd,
@@ -362,6 +366,28 @@ def _hub_diag_state(diag_text):
     return out
 
 
+def _hub_diag_block_reason(diag, enable_bit):
+    """Reject snapshots contradicted by explicit kernel hub state.
+
+    A clear diagnostic is not proof of freshness: a per-sample timestamp
+    or event sequence is still needed. Missing legacy diagnostics are
+    left unknown rather than invented.
+    """
+    if diag.get("mcu_probe") == "0":
+        return "sensor-hub MCU is not probed"
+    if diag.get("resetting") == "1":
+        return "sensor-hub MCU is resetting"
+    if diag.get("shutdown") == "1":
+        return "sensor-hub MCU is shut down"
+    try:
+        enabled = int(diag.get("enable", ""), 0)
+    except (TypeError, ValueError):
+        return ""
+    if not (enabled & enable_bit):
+        return "accelerometer enable bit is clear on the sensor hub"
+    return ""
+
+
 def hub_control_from_config(config=None, root="/"):
     cfg = ((config or {}).get("sensor", {}) or {}).get("sensor_hub", {}) or {}
     return SensorHubControl(
@@ -401,11 +427,16 @@ class SysfsAccelSource:
 
     PATH = "/sys/class/sensors/accelerometer_sensor/raw_data"
 
-    def __init__(self, path=None, matrix=None):
+    def __init__(self, path=None, matrix=None, hub_control=None):
         self.path = path or self.PATH
         self.matrix = matrix
+        self.hub_control = hub_control
 
     def read(self):
+        if self.hub_control is not None:
+            blocked = self.hub_control.status().get("snapshot_blocked_reason")
+            if blocked:
+                raise SourceUnavailable(blocked)
         try:
             with open(self.path) as f:
                 raw = f.read().strip()
@@ -484,8 +515,9 @@ class SysfsGyroSource:
 class AccelGyroSource(SysfsAccelSource):
     """Accelerometer gravity + gyroscope rate from the same hub stream."""
 
-    def __init__(self, path=None, gyro_path=None, matrix=None):
-        SysfsAccelSource.__init__(self, path=path, matrix=matrix)
+    def __init__(self, path=None, gyro_path=None, matrix=None, hub_control=None):
+        SysfsAccelSource.__init__(self, path=path, matrix=matrix,
+                                hub_control=hub_control)
         self.gyro = SysfsGyroSource(gyro_path)
 
     def read(self):
@@ -583,12 +615,14 @@ def resolve_source(name, config=None):
         )
     if name in ("iio-sysfs-accel", "sensor-hub"):
         hub_cfg = sensor_cfg.get("sensor_hub", {}) or {}
-        return SysfsAccelSource(path=hub_cfg.get("raw_data"), matrix=matrix)
+        return SysfsAccelSource(path=hub_cfg.get("raw_data"), matrix=matrix,
+                                hub_control=hub_control_from_config(cfg))
     if name == "iio-sysfs-accel-gyro":
         hub_cfg = sensor_cfg.get("sensor_hub", {}) or {}
         return AccelGyroSource(path=hub_cfg.get("raw_data"),
                                gyro_path=hub_cfg.get("gyro_raw_data"),
-                               matrix=matrix)
+                               matrix=matrix,
+                               hub_control=hub_control_from_config(cfg))
     if name == "iio-sensor-proxy":
         return SensorProxySource(reference=grav_ref)
     if name == "manual":
