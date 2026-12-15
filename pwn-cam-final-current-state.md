@@ -1,5 +1,29 @@
 # PWN CAM FINAL — current state and branch reconciliation
 
+## 2026-12-15 continuation — authoritative correction and next gates
+
+**Status: BUILT, not booted; zero physical frames.** Agent log and run ledger record a healthy #6 kernel `4.14.253-g73727632c863-dirty`, readback-matched BOOT/DTB/DTBO, and a successful #7 Image build (45,850,632 bytes; SHA256 `1e6ee31ea886c1c519ecdc0a79c82b9b63ff93eed1bbee60e0f02a3dd574590b`) with native modules CSIS, S5K, AK7374, ISP-pre hold and mux-core. Effective additions: MEDIA_CONTROLLER=y, VIDEO_V4L2_SUBDEV_API=y, V4L2_FWNODE=m, VIDEOBUF2_DMA_CONTIG=m, VIDEO_S10_CAMERA=m, MULTIPLEXER=m. Kconfig select MULTIPLEXER fixed by 9e2a8a7a. #7 is NOT flashed and is NOT first light; source tree dirty provenance and package/signature/readback gates are still required. 9.4 GiB free at last check. Probe /dev/video101 returned SENSOR_BOUND (frames=0); /dev/video131 returned FORMAT_UNCOMMITTED (frames=0), so no STREAMON. Vendor probe logs show 3M3/3P9/4HA probe messages, not proof of all chip IDs or frames.
+
+**Major root-cause correction:** the previous ledger confused Samsung root-level sensor-module platform nodes (logical channel and historical unit-address names, no reg) with the actual CIS I2C device nodes. The exact rev-26 board source at Linux4/android_kernel_samsung_exynos9820 pinned commit f7194c1d15eded1c2a1a4dc63825b26103435cc0, arch/arm64/boot/dts/samsung/exynos9820-beyond2lte_eur_open_26.dts, lines 3487–3730 and fixups 8192–8204, explicitly contains the following standard I2C children:
+
+| Sensor | Role | Vendor fragment / target | Actual I2C child and 7-bit reg | Logical sensor_i2c_ch |
+|---|---|---|---|---|
+| 2L4 | rear main | 18 / hsi2c_0 | fimc-is-2l4@10 / 0x10 | 0 |
+| 3P9 | ultrawide | 20 / hsi2c_1 | fimc-is-3p9@2D / 0x2d | 4 |
+| 3J1 | front main | 21 / hsi2c_2 | fimc-is-3j1@10 / 0x10 | 4 |
+| 3M3 | tele | 23 / hsi2c_19 | fimc-is-3m3@2D / 0x2d | 2 |
+| 4HA | front auxiliary | 23 / hsi2c_19 | fimc-is-4ha@10 / 0x10 | 2 |
+
+Source: https://github.com/Linux4/android_kernel_samsung_exynos9820/blob/f7194c1d15eded1c2a1a4dc63825b26103435cc0/arch/arm64/boot/dts/samsung/exynos9820-beyond2lte_eur_open_26.dts#L3487-L3730 ; target fixups same file #L8192-L8204. Each of five vendor drivers under drivers/media/platform/exynos/fimc-is2/sensor/module_framework/cis/fimc-is-cis-{2l4,3m3,3p9,3j1,4ha}.c registers a struct i2c_driver; CIS stores struct i2c_client. Example 2L4 lines 3720,3797,3984,3995,4010. This source proves the software model is standard Linux I2C; verify actual sysfs parent and bound driver on this handset. Do not equate root-level @20/@5A with 7-bit reg, or substitute charger buses hsi2c_45/46. No evidence currently justifies a new proprietary FIMC I2C transport.
+
+**Actual defects and new offline fixes:** staged native DTS originally created differently named sensor@ nodes at addresses already occupied by vendor CIS nodes. Retarget those four nodes by exact vendor child name, so board-overlay composition updates existing nodes rather than creating duplicate I2C clients. Requires applying to the exact board overlay/merged tree, not standalone base-only overlay. No native 4HA driver yet; do not advertise IR, do not claim physical depth functionality. A new read-only camera-i2c-handoff.py checks the vendor baseline/candidate path, reg, compatible and exclusivity, explicit required supply phandles, reset and mux resource presence, and parent pinctrl contract. This is a supplemental gate, not hardware proof or a replacement for existing binary DT and signed flash checks. Existing candidate is expected to FAIL because supply phandles, mux-controls and adapter pin states are still missing. Resolve those from vendor sensor-module power sequences and exact-board regulator/clock topology, not guesses or dummy supplies. Native driver currently asks pinctrl on adapter parent for default/camera-on; vendor bus has default/on_i2c/off_i2c and child MCLK pin states are a separate contract. Audit native driver ownership/clock/reset polarity (vendor gpio_reset is a legacy integer GPIO property, not standard descriptor polarity). Vendor sensor modules, CIS and actuator clients must not own native resources concurrently. Stock FIMC-only baseline remains rollback.
+
+**Boot plan:** qualify the new camera-enabled kernel with stock DT and native modules inactive first. Reconcile all source/config differences including current main sensor changes and preserve GPU/USB/NFC/SSP/audio; rebuild after changes. Then design and qualify minimal active board-overlay changes, preserving DT_TABLE metadata and all other entries. Prefer BOOT-only first and separately qualified DT activation; no old no-op DTBO, raw replacement base DTB, or blind combined flash. 1–2 planned TWRP sessions, more if hardware debugging demands, not a promise. No flash until current rollback backup, exact readback, signed manifests and owner gate are satisfied.
+
+**End-to-end gate remains open:** libcamera/soft ISP, PipeWire policy, portal, GTK/PWA app, independent Snapshot via Software, physical photo plus synchronized intelligible mic audio video, and reboot/endurance/regression remain unverified. Treat any percentage as engineering estimate only; no physical camera capture has passed.
+
+## Historical starting-state audit (2026-12-13; superseded where newer evidence differs)
+
 Snapshot: 2026-12-13; repository illdynamics/nuxel; base main 122f48d1cfc6ac2787bf14fdcdfb71334e24bf6f (v0.9.73-beta, PR #125). Target SM-G975F beyond2lte, Exynos9820, board rev 26 historically; downstream 4.14.253. Current running phone identity must be measured again. This is a repository/static audit, not a live-device or compiled certification. Historical reports are labelled as such. No physical frame is verified by this preparation. No flash, partition write, test capture or software installation performed here.
 
 ## Branch provenance

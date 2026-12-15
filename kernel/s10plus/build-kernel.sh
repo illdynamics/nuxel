@@ -21,7 +21,7 @@
 #
 # Usage:
 #   NUXEL_DEVICE=s10plus bash kernel/s10plus/build-kernel.sh [--clone] [--clean]
-#       [--jobs N] [--cross <prefix>] [--fragment FILE] [--no-fragment] [--help]
+#       [--jobs N] [--cross <prefix>] [--fragment FILE] [--no-fragment] [--camera] [--help]
 #
 # Outputs (under kernel/s10plus/.build/out/):
 #   arch/arm64/boot/Image.gz
@@ -77,6 +77,7 @@ JOBS="${JOBS:-$( (command -v nproc >/dev/null && nproc) || echo 4)}"
 # Apply it by default so a CI build reproduces the kernel the phone runs.
 FRAGMENT="${NUXEL_KERNEL_FRAGMENT:-${NUXEL_ROOT}/kernel/s10plus/configs/nuxel-drm-kbase.fragment}"
 USE_FRAGMENT=1
+ENABLE_CAMERA=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -87,10 +88,16 @@ while [[ $# -gt 0 ]]; do
         --cross) CROSS_COMPILE="$2"; shift 2 ;;
         --fragment) FRAGMENT="$2"; shift 2 ;;
         --no-fragment) USE_FRAGMENT=0; shift ;;
+        --camera) ENABLE_CAMERA=1; shift ;;
         --device) export NUXEL_DEVICE="$2"; shift 2 ;;
         *) echo "Unknown: $1"; exit 1 ;;
     esac
 done
+
+if [[ "$ENABLE_CAMERA" = 1 && "$USE_FRAGMENT" != 1 ]]; then
+    echo "[kernel] --camera requires the baseline capability fragment" >&2
+    exit 1
+fi
 
 # shellcheck source=tools/nuxel-device-select.sh
 source "${NUXEL_ROOT}/tools/nuxel-device-select.sh"
@@ -329,6 +336,12 @@ if [ "$(uname -s)" = "Darwin" ] && [ -x "${NUXEL_ROOT}/tools/kernel-case-collisi
     bash "${NUXEL_ROOT}/tools/kernel-case-collision-fix.sh" "${KSRC}"
 fi
 
+# --- opt-in native camera source staging (no device/flash operations) ---
+if [[ "$ENABLE_CAMERA" = 1 ]]; then
+    python3 "${NUXEL_ROOT}/tools/s10plus/camera-stage-kernel.py" \
+        --tree "${KSRC}" --drivers "${NUXEL_ROOT}/drivers/s10-camera-v4l2"
+fi
+
 # --- configure ---
 cd "${KSRC}"
 # CONFIG_LOCALVERSION_AUTO appends "-dirty-<sha>" to the release.  The build
@@ -369,6 +382,18 @@ if [[ "${USE_FRAGMENT}" = "1" ]]; then
     echo "[nuxel-s10plus-kernel] capability fragment applied + olddefconfig"
 fi
 
+if [[ "$ENABLE_CAMERA" = 1 ]]; then
+    cp "${KOUT}/.config" "${KOUT}/.config.pre-camera"
+    for pair in MEDIA_CONTROLLER=y VIDEO_V4L2_SUBDEV_API=y V4L2_FWNODE=m VIDEOBUF2_DMA_CONTIG=m VIDEO_S10_CAMERA=m; do
+        "${KSRC}/scripts/config" --file "${KOUT}/.config" \
+            --set-val "${pair%%=*}" "${pair#*=}"
+    done
+    "${MAKE}" O="${KOUT}" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" \
+        HOSTCFLAGS="${HOSTCFLAGS}" KCFLAGS="${KCFLAGS}" olddefconfig >/dev/null
+    python3 "${NUXEL_ROOT}/tools/s10plus/camera-stage-kernel.py" \
+        --verify-config "${KOUT}/.config" --baseline "${KOUT}/.config.pre-camera"
+fi
+
 # --- build ---
 # Never let a compiler diagnostic race the NFC or USBNET drivers out of the
 # final kernel: both are mandatory on this image and each has an independent
@@ -394,6 +419,10 @@ echo "[kernel] Building Image.gz + dtbs (jobs=${JOBS})..."
 "${MAKE}" O="${KOUT}" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" \
     HOSTCFLAGS="${HOSTCFLAGS}" -j"${JOBS}" KCFLAGS="${KCFLAGS}" Image.gz dtbs
 
+if [[ "$ENABLE_CAMERA" = 1 ]]; then
+    "${MAKE}" O="${KOUT}" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" \
+        HOSTCFLAGS="${HOSTCFLAGS}" -j"${JOBS}" KCFLAGS="${KCFLAGS}" Image modules
+fi
 echo "[kernel] Done."
 if [[ "${USE_FRAGMENT}" = "1" ]]; then
     echo "[kernel] capability parity:"

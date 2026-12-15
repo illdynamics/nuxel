@@ -165,9 +165,16 @@
 	};
 };
 
-/* ========================= SENSOR CHILDREN =============================== */
+/* ========================= SENSOR CHILDREN ===============================
+ * Update the existing rev26 board-overlay CIS children, rather than adding
+ * a second I2C device with the same reg. Apply after the vendor board overlay
+ * (or compose into its existing fragments); never apply to a base-only tree.
+ * Root sensor-module @20/@5A names are NOT 7-bit I2C addresses.
+ * This remains a non-deployable candidate until supply, mux, pinctrl, clock,
+ * reset and vendor ownership checks pass on the exact live board.
+ * ========================================================================= */
 &hsi2c_0 {  /* rear main 2L4 */
-	s5k2l4: sensor@10 {
+	s5k2l4: fimc-is-2l4@10 {
 		compatible = "samsung,s5k2l4";
 		reg = <0x10>;
 		reset-gpios = <&gpg2 6 0>;
@@ -190,7 +197,7 @@
 };
 
 &hsi2c_19 {  /* rear tele 3M3 */
-	s5k3m3: sensor@2D {
+	s5k3m3: fimc-is-3m3@2D {
 		compatible = "samsung,s5k3m3";
 		reg = <0x2d>;
 		reset-gpios = <&gpg3 0 0>;
@@ -213,7 +220,7 @@
 };
 
 &hsi2c_1 {  /* rear ultrawide 3P9 */
-	s5k3p9: sensor@2D {
+	s5k3p9: fimc-is-3p9@2D {
 		compatible = "samsung,s5k3p9";
 		reg = <0x2d>;
 		reset-gpios = <&gpg4 3 0>;
@@ -235,7 +242,7 @@
 };
 
 &hsi2c_2 {  /* front main 3J1 */
-	s5k3j1: sensor@10 {
+	s5k3j1: fimc-is-3j1@10 {
 		compatible = "samsung,s5k3j1";
 		reg = <0x10>;
 		reset-gpios = <&gpg2 5 0>;

@@ -1,39 +1,44 @@
 [Unit]
-Description=Nuxel native BBD/SSP sensor-hub bridge (BCM47752 + LSM6DSO)
+Description=Nuxel native MCU sensor-hub lifecycle (BCM47752 SSP + LSM6DSO)
 Documentation=file:/usr/share/doc/nuxel/PWNAGE-SSP-REPORT.md
-After=nuxel-wayland.service
+After=nuxel-wayland.service nuxel-interface-state.service
 Before=nuxel-orientationd.service
 Wants=nuxel-wayland.service
+StartLimitIntervalSec=180
+StartLimitBurst=3
 
 [Service]
 Type=simple
+# The selftest proves the PWNAGE-SSP kernel ABI exists before any hardware
+# operation.  It never touches the rail or the hub.
 ExecStartPre=/usr/bin/python3 /usr/libexec/nuxel/nuxel-ssp-bridge --selftest
-ExecStart=/usr/bin/python3 /usr/libexec/nuxel/nuxel-ssp-bridge
+# Long-running supervisor: shared MCU ownership reference, one firmware
+# loader, native BBD peer relay, kernel initialize_mcu/nuxel_stream, health
+# monitoring and bounded recovery; clean ownership release on shutdown.
+ExecStart=/usr/bin/python3 /usr/libexec/nuxel/nuxel-mcu-supervisor
 Restart=on-failure
-# Do not hammer the hub: a failed bring-up is retried with backoff, and the
-# bridge never powers the rail in a tight loop.  A single RestartSec applies a
-# flat backoff; the start-limit below bounds the total retry storm so a
-# persistently unavailable hub cannot loop hardware operations forever.
-RestartSec=15
-StartLimitIntervalSec=120
-StartLimitBurst=4
+# Bounded restart backoff: a failed start is retried no faster than this and
+# the start limit above stops a persistent failure from hammering the hub.
+RestartSec=20
 User=root
 Group=root
 NoNewPrivileges=true
-# The bridge writes /run/nuxel-ssp-bridge/phase; without this systemd fails
-# the unit with 226/NAMESPACE before ExecStart even runs.
 RuntimeDirectory=nuxel-ssp-bridge
 RuntimeDirectoryMode=0755
 PrivateTmp=false
 ProtectSystem=full
+# /run is not covered by ProtectSystem=full; the shared ownership state dir
+# (/run/nuxel-mcu) is created by nuxel_mcu_owner itself so it is shared with
+# the GNSS provider and not torn down with this unit.
 ReadWritePaths=/run/nuxel-ssp-bridge
-# The BBD sensor (peer contract) and the SSI tty are the transport contract;
-# the sysfs control attributes are write-through the kernel, not /dev files.
-# bbd_control is intentionally NOT granted: the bridge never writes ESW:READY
-# (it is a kernel-owned bring-up via nuxel_bringup, never a synthesized ready).
+# The BBD sensor (peer contract), the SSI tty and the control/patch nodes the
+# qualified firmware loader uses; the sysfs control attributes are write-through
+# the kernel, not /dev files.
 DevicePolicy=closed
 DeviceAllow=/dev/bbd_sensor rw
 DeviceAllow=/dev/ttyBCM rw
+DeviceAllow=/dev/bbd_control rw
+DeviceAllow=/dev/bbd_patch r
 
 [Install]
 WantedBy=multi-user.target

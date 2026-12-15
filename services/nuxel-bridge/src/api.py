@@ -258,7 +258,7 @@ DEV_LOOPBACK_BYPASS = (
 # downgrade. NUXEL_BRIDGE_VERSION is the host IMPLEMENTATION version and is
 # allowed to move independently.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.73-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.80-beta')
 
 # Canonical launcher registry, shared with the PWA (pwa/nuxel-common/app-registry.json)
 # and the native shell. The rootfs installs it at /etc/nuxel/app-registry/.
@@ -457,8 +457,12 @@ ACTIVATION_REJECTED = {"count": 0, "last": None}
 APP_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 # Per-app default orientation (a launch preference, not a permission).
 APP_ORIENTATION_DEFAULTS = "/etc/nuxel/orientation/app-defaults.json"
-APP_ORIENTATION_DEFAULT_MODE = "portrait"
+# The fresh-install default policy is full Auto (v0.9.80-beta).  ``APP_ORIENTATION_MODES``
+# are the fixed per-app override poses; ``ALL_ORIENTATION_MODES`` adds every
+# auto variant so the global policy can be described honestly.
+APP_ORIENTATION_DEFAULT_MODE = "auto"
 APP_ORIENTATION_MODES = ("portrait", "reverse-portrait", "landscape", "reverse-landscape")
+ALL_ORIENTATION_MODES = APP_ORIENTATION_MODES + ("auto", "auto-portrait", "auto-landscape")
 
 # The launcher, Settings and the focus watcher all read the same document.
 # These helpers are module-level so a background watcher can use them without
@@ -481,9 +485,15 @@ def load_app_orientation_defaults():
 
 
 def global_default_orientation_mode():
+    """The global orientation policy for apps without an override.
+
+    Accepts the auto variants too: a fresh install defaults to full Auto, and
+    an app without a forced pose must inherit that policy instead of being
+    pinned to portrait.
+    """
     doc = load_app_orientation_defaults()
     mode = doc.get("default", APP_ORIENTATION_DEFAULT_MODE)
-    return mode if mode in APP_ORIENTATION_MODES else APP_ORIENTATION_DEFAULT_MODE
+    return mode if mode in ALL_ORIENTATION_MODES else APP_ORIENTATION_DEFAULT_MODE
 
 
 def explicit_orientation_for_app(app_id):
@@ -557,7 +567,7 @@ def current_orientation_mode():
         with open("/run/nuxel-orientation/status.json", "r") as fh:
             doc = json.load(fh)
         mode = doc.get("mode")
-        if mode in APP_ORIENTATION_MODES:
+        if mode in ALL_ORIENTATION_MODES:
             return mode
     except (OSError, ValueError):
         pass
@@ -566,7 +576,7 @@ def current_orientation_mode():
 
 def set_orientation_mode(mode):
     """Ask the single orientation owner to apply ``mode``."""
-    if mode not in APP_ORIENTATION_MODES:
+    if mode not in ALL_ORIENTATION_MODES:
         return False
     try:
         proc = subprocess.run(
@@ -796,7 +806,10 @@ def _orientation_scope_watch_worker():
                         top_active = bool(top_present and top_present in activated)
                         if top_active:
                             wanted = app_scope_pose(top) or orientation_mode_for_surface(top_present)
-                            if wanted and current_orientation_mode() != wanted:
+                            # Only a fixed app pose is a scope claim to re-assert.
+                            # Global Auto (v0.9.80-beta default) is the owner's
+                            # policy, never a app-scope re-assertion.
+                            if wanted in APP_ORIENTATION_MODES and current_orientation_mode() != wanted:
                                 ok = set_orientation_mode(wanted)
                                 logger.info(
                                     "orientation scope REASSERT app=%s pose=%s applied=%s",
@@ -1844,11 +1857,22 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         """Return Home to its configured default ONLY when no app scope owns
         the device.  An app that is merely backgrounded keeps its scope and is
         re-asserted when it returns to the foreground; releasing its scope here
-        would lose the previous-state restoration."""
+        would lose the previous-state restoration.
+
+        v0.9.80-beta: the fresh-install policy is Auto, so the app-defaults
+        ``default`` no longer names a fixed pose to force on Home.  The
+        authoritative owner policy lives in nuxel-orientationd and is restored
+        exactly by the scope release/capture mechanism; forcing the document
+        default here would overwrite an owner's Locked selection on every
+        return to Home.  Only an explicitly fixed per-Home default is applied.
+        """
         scope = current_app_scope()
         if scope.get("stack"):
             return False
-        return self._apply_orientation_if_needed(global_default_orientation_mode())
+        mode = global_default_orientation_mode()
+        if mode not in APP_ORIENTATION_MODES:
+            return False  # auto/global policy: the owner daemon already owns it
+        return self._apply_orientation_if_needed(mode)
 
     def _reconcile_app_scopes_after_home(self):
         """Release scopes whose app toplevel no longer exists AND Home is now
@@ -1861,13 +1885,17 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         if not home_active:
             return
         stack = (current_app_scope().get("stack") or [])
-        for frame in stack:
+        for frame in reversed(stack):
             app = frame.get("app_id")
             if not app:
                 continue
-            if _resolve_scope_identity(app, present) is None:
+            # The user is explicitly on Home: backgrounding a PWA/native app
+            # does not retain an orientation claim.  Release the newest scope
+            # now; further frames are handled by the watcher/release path.
+            if _resolve_scope_identity(app, present) is None or home_active:
                 release_app_orientation(app)
                 logger.info("orientation scope RELEASE (home) app=%s", app)
+                break
 
     def _toplevel_listing(self):
         """Return the trusted compositor toplevel listing (read-only)."""
@@ -3729,6 +3757,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         ("orientation", "get"): "OrientationGet",
         ("orientation", "modes"): "OrientationModes",
         ("orientation", "set"): "OrientationSet",
+        ("orientation", "toggle"): "OrientationToggle",
+        ("orientation", "lock-current"): "OrientationLockCurrent",
     }
 
     # Map an RPC method to the D-Bus positional args it needs. The bridge's
@@ -3777,6 +3807,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "OrientationGet": lambda app_id, params: [app_id],
         "OrientationModes": lambda app_id, params: [app_id],
         "OrientationSet": lambda app_id, params: [app_id, params.get("mode", "")],
+        "OrientationToggle": lambda app_id, params: [app_id],
+        "OrientationLockCurrent": lambda app_id, params: [app_id],
     }
 
     def _graphics_diagnostics(self):

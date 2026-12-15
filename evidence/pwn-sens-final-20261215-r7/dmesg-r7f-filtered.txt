@@ -1,0 +1,1396 @@
+[11292.902360] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 4(0, 0, 0), CC: 0, TC: 0 NSC: 3 EC: 0 GPS: false
+[11298.791157] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 4(0, 0, 0), CC: 0, TC: 0 NSC: 3 EC: 0 GPS: false
+[11304.935090] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 4(0, 0, 0), CC: 0, TC: 0 NSC: 3 EC: 0 GPS: false
+[11310.822495] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 4(0, 0, 0), CC: 0, TC: 0 NSC: 3 EC: 0 GPS: false
+[11316.966412] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 4(0, 0, 0), CC: 0, TC: 0 NSC: 3 EC: 0 GPS: false
+[11322.855193] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 4(0, 0, 0), CC: 0, TC: 0 NSC: 3 EC: 0 GPS: false
+[11328.743163] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 4(0, 0, 0), CC: 0, TC: 0 NSC: 3 EC: 0 GPS: false
+[11334.887250] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 4(0, 0, 0), CC: 0, TC: 0 NSC: 3 EC: 0 GPS: false
+[11339.717425] [SSPBBD] Nuxel BBD peer attached (userspace bridge)
+[11340.337031] SSP<-MCU: 02 00 f4 01                                      ....
+[11340.337040] SSP<-MCU: 03 f1 01 50 44 3a 20 55 54 20 33 0a 43 50 55 41  ...PD: UT 3.CPUA
+[11340.337049] SSP<-MCU: 52 54 20 53 65 6e 64 20 4d 53 47 2b 2b 0a 53 53  RT Send MSG++.SS
+[11340.337055] SSP<-MCU: 50 5f 42 43 4f 4d 5f 49 32 43 5f 52 65 61 64 5f  P_BCOM_I2C_Read_
+[11340.337062] SSP<-MCU: 46 61 69 6c 20 3d 20 32 20 2d 31 30 0a 49 52 45  Fail = 2 -10.IRE
+[11340.337069] SSP<-MCU: 20 39 20 32 2c 20 32 0a 53 53 50 5f 42 43 4f 4d   9 2, 2.SSP_BCOM
+[11340.337076] SSP<-MCU: 5f 49 32 43 5f 52 65 61 64 5f 46 61 69 6c 20 3d  _I2C_Read_Fail =
+[11340.337083] SSP<-MCU: 20 32 20 2d 31 30 0a 49 52 45 20 39 20 32 2c 20   2 -10.IRE 9 2, 
+[11340.337090] SSP<-MCU: 31 0a 53 53 50 5f 42 43 4f 4d 5f 49 32 43 5f 52  1.SSP_BCOM_I2C_R
+[11340.337097] SSP<-MCU: 65 61 64 5f 46 61 69 6c 20 3d 20 32 20 2d 31 30  ead_Fail = 2 -10
+[11340.337133] SSP<-MCU: 0a 49 52 45 20 39 20 32 2c 20 30 0a 53 53 50 5f  .IRE 9 2, 0.SSP_
+[11340.337141] SSP<-MCU: 4c 69 67 68 74 20 3d 20 54 43 53 33 34 30 37 0a  Light = TCS3407.
+[11340.337147] SSP<-MCU: 53 53 50 5f 56 44 49 53 5f 46 49 46 4f 5f 50 72  SSP_VDIS_FIFO_Pr
+[11340.337154] SSP<-MCU: 6f 62 65 0a 53 65 6e 73 6f 72 5f 4c 44 4f 5f 54  obe.Sensor_LDO_T
+[11340.337160] SSP<-MCU: 6f 67 67 6c 65 5f 63 6e 74 20 3d 20 30 20 7e 21  oggle_cnt = 0 ~!
+[11340.337167] SSP<-MCU: 0a 23 3e 50 52 50 0a 23 3e 34 39 31 30 20 43 48  .#>PRP.#>4910 CH
+[11340.337174] SSP<-MCU: 49 50 3a 30 78 31 38 20 52 45 56 3a 30 78 30 31  IP:0x18 REV:0x01
+[11340.337180] SSP<-MCU: 0a 64 65 76 69 63 65 49 64 3a 20 32 0a 23 3e 44  .deviceId: 2.#>D
+[11340.337211] SSP<-MCU: 45 56 49 4e 49 54 0a 23 3e 34 39 31 30 20 43 48  EVINIT.#>4910 CH
+[11340.337218] SSP<-MCU: 49 50 3a 30 78 31 38 20 52 45 56 3a 30 78 30 31  IP:0x18 REV:0x01
+[11340.337224] SSP<-MCU: 0a 23 3e 61 6d 73 5f 64 65 76 69 63 65 53 6f 66  .#>ams_deviceSof
+[11340.337231] SSP<-MCU: 74 52 65 73 65 74 20 53 74 61 72 74 0a 23 3e 61  tReset Start.#>a
+[11340.337237] SSP<-MCU: 6d 73 5f 64 65 76 69 63 65 53 6f 66 74 52 65 73  ms_deviceSoftRes
+[11340.337244] SSP<-MCU: 65 74 20 65 6e 64 0a 23 3e 50 52 58 5f 49 4e 49  et end.#>PRX_INI
+[11340.337251] SSP<-MCU: 54 0a 23 3e 20 6c 69 67 68 74 20 69 32 63 20 61  T.#> light i2c a
+[11340.337257] SSP<-MCU: 64 64 72 65 73 73 20 30 20 30 78 35 32 20 54 43  ddress 0 0x52 TC
+[11340.337263] SSP<-MCU: 53 33 34 30 37 0a 23 3e 33 34 30 37 20 43 48 49  S3407.#>3407 CHI
+[11340.337270] SSP<-MCU: 50 3a 30 78 31 38 20 52 45 56 3a 30 78 35 31 0a  P:0x18 REV:0x51.
+[11340.337278] SSP<-MCU: 23 3e 43 48 49 50 3a 30 78 31 38 20 52 45 56 3a  #>CHIP:0x18 REV:
+[11340.337284] SSP<-MCU: 30 78 35 31 0a 64 65 76 69 63 65 49 64 3a 20 30  0x51.deviceId: 0
+[11340.337291] SSP<-MCU: 78 32 0a 23 3e 54 43 53 33 34 30 37 20 44 45 56  x2.#>TCS3407 DEV
+[11340.337297] SSP<-MCU: 49 4e 49 54 0a 23 3e 4c 49 47 50 20 54 43 53 33  INIT.#>LIGP TCS3
+[11340.337303] SSP<-MCU: 34 30 37 00                                      407.
+[11340.337378] SSP<-MCU: 02 00 01 00                                      ....
+[11340.337384] SSP<-MCU: 0a                                               .
+[11340.338056] SSP<-MCU: 02 00 19 00                                      ....
+[11340.338067] SSP<-MCU: 03 16 00 4d 43 55 20 49 6e 69 74 20 69 73 20 64  ...MCU Init is d
+[11340.338073] SSP<-MCU: 6f 6e 65 20 7e 20 21 21 00                       one ~ !!.
+[11340.338089] SSP<-MCU: 02 00 de 00                                      ....
+[11340.338096] SSP<-MCU: 03 db 00 41 64 64 5f 46 69 72 73 74 20 31 20 31  ...Add_First 1 1
+[11340.338102] SSP<-MCU: 0a 61 64 64 5f 41 44 5f 41 52 20 31 2c 20 31 20  .add_AD_AR 1, 1 
+[11340.338108] SSP<-MCU: 31 20 31 2c 20 32 30 20 32 30 0a 53 53 50 5f 47  1 1, 20 20.SSP_G
+[11340.338114] SSP<-MCU: 79 72 6f 5f 66 69 6e 61 6c 20 67 79 72 6f 20 72  yro_final gyro r
+[11340.338120] SSP<-MCU: 61 74 65 20 3d 20 32 30 0a 5b 53 53 50 5d 20 47  ate = 20.[SSP] G
+[11340.338127] SSP<-MCU: 59 65 44 52 20 30 78 33 0a 46 49 46 4f 5f 4c 53  YeDR 0x3.FIFO_LS
+[11340.338133] SSP<-MCU: 4d 36 44 53 4f 5f 53 65 74 4f 44 52 0a 46 49 46  M6DSO_SetODR.FIF
+[11340.338141] SSP<-MCU: 4f 5f 4c 53 4d 36 44 53 4f 5f 53 65 74 4f 44 52  O_LSM6DSO_SetODR
+[11340.338147] SSP<-MCU: 0a 67 5f 70 74 53 68 2d 3e 63 54 69 6d 65 72 20  .g_ptSh->cTimer 
+[11340.338153] SSP<-MCU: 3d 20 32 30 0a 73 65 74 5f 72 74 63 20 32 30 0a  = 20.set_rtc 20.
+[11340.338160] SSP<-MCU: 53 53 50 5f 47 79 72 6f 20 72 65 73 65 74 20 66  SSP_Gyro reset f
+[11340.338166] SSP<-MCU: 69 72 73 74 20 61 6c 67 6f 20 67 79 72 6f 20 62  irst algo gyro b
+[11340.338173] SSP<-MCU: 75 66 66 65 72 0a 53 53 50 5f 43 41 4c 5f 47 79  uffer.SSP_CAL_Gy
+[11340.338179] SSP<-MCU: 72 6f 5f 69 6e 69 74 5f 63 61 6c 20 31 00        ro_init_cal 1.
+[11340.338360] SSP<-MCU: 02 00 96 00                                      ....
+[11340.338367] SSP<-MCU: 03 93 00 41 63 63 5f 46 53 5f 4f 70 65 6e 20 3d  ...Acc_FS_Open =
+[11340.338373] SSP<-MCU: 20 30 78 37 30 20 30 78 63 0a 41 4b 4f 0a 41 64   0x70 0xc.AKO.Ad
+[11340.338379] SSP<-MCU: 64 5f 46 69 72 73 74 20 30 20 31 0a 61 64 64 5f  d_First 0 1.add_
+[11340.338384] SSP<-MCU: 41 44 5f 41 52 20 30 2c 20 31 20 31 20 31 2c 20  AD_AR 0, 1 1 1, 
+[11340.338391] SSP<-MCU: 32 30 20 32 30 0a 53 4d 41 20 33 33 20 30 20 30  20 20.SMA 33 0 0
+[11340.338397] SSP<-MCU: 20 30 0a 47 59 52 4f 43 41 4c 20 43 61 6c 20 49   0.GYROCAL Cal I
+[11340.338404] SSP<-MCU: 6e 69 74 21 21 0a 5b 53 53 50 5d 20 41 6c 67 6f  nit!!.[SSP] Algo
+[11340.338410] SSP<-MCU: 20 33 33 20 69 73 20 61 64 64 65 64 0a 53 53 50   33 is added.SSP
+[11340.338417] SSP<-MCU: 5f 43 41 4c 5f 53 74 61 72 74 2d 45 6e 64 20 31  _CAL_Start-End 1
+[11340.338423] SSP<-MCU: 20 31 20 31 37 00                                 1 17.
+[11340.339610] [SSPBBD] Sensors of MCU are ready!
+[11340.339744] [SSPBBD] Nuxel peer tx hdr=0f len=1 opt=0000 payload=0 -> 11
+[11340.344247] SSP<-MCU: 02 00 90 00                                      ....
+[11340.344264] SSP<-MCU: 03 8d 00 53 53 50 5f 42 75 6c 6b 20 3d 20 32 38  ...SSP_Bulk = 28
+[11340.344270] SSP<-MCU: 20 36 30 0a 41 64 64 5f 46 69 72 73 74 20 32 38   60.Add_First 28
+[11340.344280] SSP<-MCU: 20 31 0a 61 64 64 5f 41 44 5f 41 52 20 32 38 2c   1.add_AD_AR 28,
+[11340.344287] SSP<-MCU: 20 31 20 31 20 31 2c 20 36 30 20 36 30 0a 53 4d   1 1 1, 60 60.SM
+[11340.344294] SSP<-MCU: 41 20 36 36 20 30 20 30 20 32 38 0a 5b 53 53 50  A 66 0 0 28.[SSP
+[11340.344303] SSP<-MCU: 5d 20 41 63 63 20 43 61 6c 20 49 6e 69 74 21 21  ] Acc Cal Init!!
+[11340.344310] SSP<-MCU: 0a 5b 53 53 50 5d 20 41 6c 67 6f 20 36 36 20 69  .[SSP] Algo 66 i
+[11340.344320] SSP<-MCU: 73 20 61 64 64 65 64 0a 53 53 50 5f 43 41 4c 5f  s added.SSP_CAL_
+[11340.344327] SSP<-MCU: 53 74 61 72 74 2d 45 6e 64 20 30 20 31 20 31 00  Start-End 0 1 1.
+[11340.344440] SSP<-MCU: 00 00 01 00                                      ....
+[11340.344514] [SSP] MCU device ID = 85, reading ID = 85
+[11340.344533] [SSPBBD] Nuxel peer tx hdr=b6 len=2 opt=0001 payload=2 -> 13
+[11340.349331] SSP<-MCU: 01 00 02 00                                      ....
+[11340.349397] [SSPBBD] Nuxel peer tx hdr=f1 len=3 opt=0001 payload=3 -> 14
+[11340.354571] SSP<-MCU: 01 00 03 00                                      ....
+[11340.354668] [SSPBBD] Nuxel peer tx hdr=ec len=1 opt=0001 payload=1 -> 12
+[11340.355244] SSP<-MCU: 02 00 1f 00                                      ....
+[11340.355256] SSP<-MCU: 03 1c 00 53 53 50 5f 42 65 79 6f 6e 64 20 3d 20  ...SSP_Beyond = 
+[11340.355263] SSP<-MCU: 32 2c 20 48 57 5f 52 45 56 20 3d 20 32 36 00     2, HW_REV = 26.
+[11340.358866] SSP<-MCU: 01 00 01 00                                      ....
+[11340.358950] [SSPBBD] Nuxel peer tx hdr=f4 len=8 opt=0000 payload=0 -> 11
+[11340.360189] SSP<-MCU: 02 00 66 01                                      ..f.
+[11340.360200] SSP<-MCU: 03 63 01 53 65 6e 73 6f 72 5f 41 6c 67 6f 20 3d  .c.Sensor_Algo =
+[11340.360206] SSP<-MCU: 3e 20 0a 5b 53 53 50 5f 4d 43 55 5d 20 30 30 30  > .[SSP_MCU] 000
+[11340.360213] SSP<-MCU: 30 30 30 20 30 30 30 31 30 30 30 30 30 30 20 30  000 0001000000 0
+[11340.360219] SSP<-MCU: 30 30 30 30 30 30 30 30 30 20 30 30 30 30 30 30  000000000 000000
+[11340.360226] SSP<-MCU: 30 30 30 30 20 30 30 30 30 30 30 31 30 30 30 20  0000 0000001000 
+[11340.360233] SSP<-MCU: 30 30 30 30 30 30 30 30 30 30 20 30 30 30 30 30  0000000000 00000
+[11340.360239] SSP<-MCU: 30 30 30 30 30 20 30 30 30 30 30 30 30 30 30 30  00000 0000000000
+[11340.360245] SSP<-MCU: 0a 5b 53 53 50 5f 4d 43 55 5d 20 4c 43 44 20 4f  .[SSP_MCU] LCD O
+[11340.360251] SSP<-MCU: 6e 5f 4f 66 66 20 31 2c 20 41 50 5f 53 74 61 74  n_Off 1, AP_Stat
+[11340.360257] SSP<-MCU: 75 73 20 31 0a 5b 53 53 50 5f 4d 43 55 5d 53 65  us 1.[SSP_MCU]Se
+[11340.360263] SSP<-MCU: 6e 73 6f 72 5f 42 79 70 61 73 73 20 3d 3e 20 41  nsor_Bypass => A
+[11340.360269] SSP<-MCU: 43 43 3a 30 2c 2d 31 2c 32 30 20 47 79 72 6f 3a  CC:0,-1,20 Gyro:
+[11340.360275] SSP<-MCU: 30 2c 2d 31 2c 32 30 20 4d 61 67 3a 30 2c 2d 31  0,-1,20 Mag:0,-1
+[11340.360282] SSP<-MCU: 2c 2d 31 20 0a 20 4d 61 67 43 3a 30 2c 2d 31 2c  ,-1 . MagC:0,-1,
+[11340.360288] SSP<-MCU: 2d 31 20 42 61 72 6f 3a 30 2c 2d 31 2c 2d 31 20  -1 Baro:0,-1,-1 
+[11340.360294] SSP<-MCU: 50 72 6f 78 3a 30 2c 2d 31 2c 2d 31 20 4c 69 67  Prox:0,-1,-1 Lig
+[11340.360300] SSP<-MCU: 68 74 3a 30 2c 2d 31 2c 2d 31 20 55 6e 47 79 3a  ht:0,-1,-1 UnGy:
+[11340.360306] SSP<-MCU: 30 2c 2d 31 2c 2d 31 20 0a 20 47 52 56 3a 30 2c  0,-1,-1 . GRV:0,
+[11340.360312] SSP<-MCU: 2d 31 2c 2d 31 20 52 56 3a 30 2c 2d 31 2c 2d 31  -1,-1 RV:0,-1,-1
+[11340.360318] SSP<-MCU: 20 42 75 6c 6b 3a 31 2c 36 30 20 54 69 6d 65 72   Bulk:1,60 Timer
+[11340.360324] SSP<-MCU: 3a 32 30 20 56 44 49 53 20 3d 20 30 2c 20 56 44  :20 VDIS = 0, VD
+[11340.360330] SSP<-MCU: 49 53 5f 42 61 74 20 3d 20 30 2c 20 4d 6f 74 6f  IS_Bat = 0, Moto
+[11340.360336] SSP<-MCU: 72 20 3d 20 30 00                                r = 0.
+[11340.361196] SSP<-MCU: 02 00 36 00                                      ..6.
+[11340.361207] SSP<-MCU: 03 33 00 5b 53 53 50 5d 20 61 70 5f 73 65 74 5f  .3.[SSP] ap_set_
+[11340.361213] SSP<-MCU: 64 61 74 61 20 28 31 31 34 31 29 20 53 48 5f 4d  data (1141) SH_M
+[11340.361219] SSP<-MCU: 53 47 32 53 53 50 5f 47 4c 41 53 53 5f 54 59 50  SG2SSP_GLASS_TYP
+[11340.361225] SSP<-MCU: 45 20 28 30 29 00                                E (0).
+[11340.361406] SSP<-MCU: 00 00 08 00                                      ....
+[11340.361460] [SSPBBD] Nuxel peer tx hdr=01 len=3 opt=0000 payload=0 -> 11
+[11340.365990] SSP<-MCU: 00 00 03 00                                      ....
+[11340.366077] [SSPBBD] Nuxel peer tx hdr=fd len=27 opt=0001 payload=27 -> 38
+[11340.373485] SSP<-MCU: 01 00 1b 00                                      ....
+[11340.373729] [SSPBBD] Nuxel peer tx hdr=46 len=13 opt=0001 payload=13 -> 24
+[11340.376824] SSP<-MCU: 01 00 0d 00                                      ....
+[11340.376903] [SSPBBD] Nuxel peer tx hdr=b3 len=4 opt=0001 payload=4 -> 15
+[11340.383020] SSP<-MCU: 01 00 04 00                                      ....
+[11340.383087] [SSPBBD] Nuxel peer tx hdr=f0 len=4 opt=0000 payload=0 -> 11
+[11340.387965] SSP<-MCU: 02 00 33 00                                      ..3.
+[11340.387976] SSP<-MCU: 03 30 00 52 65 63 65 69 76 65 5f 54 48 4d 5f 30  .0.Receive_THM_0
+[11340.387982] SSP<-MCU: 5f 54 48 20 3d 20 31 30 30 38 2c 20 52 65 63 65  _TH = 1008, Rece
+[11340.387989] SSP<-MCU: 69 76 65 5f 54 48 4d 5f 31 5f 54 48 20 3d 20 39  ive_THM_1_TH = 9
+[11340.387995] SSP<-MCU: 39 39 00                                         99.
+[11340.388182] SSP<-MCU: 00 00 04 00                                      ....
+[11340.388261] [SSPBBD] Nuxel peer tx hdr=e1 len=1 opt=0000 payload=0 -> 11
+[11340.392186] SSP<-MCU: 00 00 01 00                                      ....
+[11340.392267] [SSPBBD] Nuxel peer tx hdr=91 len=8 opt=0001 payload=8 -> 19
+[11340.394360] SSP<-MCU: 01 00 08 00                                      ....
+[11340.394427] [SSPBBD] Nuxel peer tx hdr=96 len=1 opt=0001 payload=1 -> 12
+[11340.396291] SSP<-MCU: 01 00 01 00                                      ....
+[11340.396445] [SSPBBD] Nuxel peer tx hdr=cd len=12 opt=0001 payload=12 -> 23
+[11340.396914] SSP<-MCU: 02 00 3d 00                                      ..=.
+[11340.396923] SSP<-MCU: 03 3a 00 53 53 50 5f 42 65 79 6f 6e 64 20 41 4f  .:.SSP_Beyond AO
+[11340.396930] SSP<-MCU: 52 20 3d 20 33 35 35 37 2c 20 4c 75 6d 69 6e 61  R = 3557, Lumina
+[11340.396936] SSP<-MCU: 6e 63 65 20 3d 20 31 32 38 30 30 0a 23 3e 6b 65  nce = 12800.#>ke
+[11340.396943] SSP<-MCU: 65 70 20 61 6c 67 6f 20 6d 6f 64 65 00           ep algo mode.
+[11340.402330] SSP<-MCU: 01 00 0c 00                                      ....
+[11340.402413] [SSPBBD] Nuxel peer tx hdr=ce len=6 opt=0001 payload=6 -> 17
+[11340.402775] SSP<-MCU: 02 00 5b 00                                      ..[.
+[11340.402789] SSP<-MCU: 03 58 00 53 53 50 5f 48 41 4c 4c 5f 49 43 20 3d  .X.SSP_HALL_IC =
+[11340.402795] SSP<-MCU: 20 30 0a 23 3e 20 63 6f 76 65 72 5f 6f 70 65 6e   0.#> cover_open
+[11340.402802] SSP<-MCU: 20 37 20 37 2c 20 6c 75 78 5f 63 68 61 6e 67 65   7 7, lux_change
+[11340.402808] SSP<-MCU: 64 20 30 0a 23 3e 63 6f 76 65 72 20 73 74 61 74  d 0.#>cover stat
+[11340.402817] SSP<-MCU: 65 20 6c 61 73 74 20 30 20 6e 6f 77 20 30 20 73  e last 0 now 0 s
+[11340.402823] SSP<-MCU: 65 74 20 30 20 63 6e 74 20 30 00                 et 0 cnt 0.
+[11340.406646] SSP<-MCU: 01 00 06 00                                      ....
+[11340.406762] [SSPBBD] Nuxel peer tx hdr=a1 len=10 opt=0001 payload=10 -> 21
+[11340.407084] SSP<-MCU: 02 00 3f 00                                      ..?.
+[11340.407094] SSP<-MCU: 03 3c 00 5b 53 53 50 5d 20 52 43 56 20 47 79 72  .<.[SSP] RCV Gyr
+[11340.407101] SSP<-MCU: 43 61 6c 3d 20 30 0a 5b 53 53 50 5d 20 52 43 56  Cal= 0.[SSP] RCV
+[11340.407107] SSP<-MCU: 20 47 79 72 43 61 6c 3d 20 30 0a 5b 53 53 50 5d   GyrCal= 0.[SSP]
+[11340.407113] SSP<-MCU: 20 52 43 56 20 47 79 72 43 61 6c 3d 20 30 00      RCV GyrCal= 0.
+[11340.414919] SSP<-MCU: 01 00 0a 00                                      ....
+[11340.415032] [SSPBBD] Nuxel peer tx hdr=a1 len=10 opt=0001 payload=10 -> 21
+[11340.415171] SSP<-MCU: 02 00 42 00                                      ..B.
+[11340.415185] SSP<-MCU: 03 3f 00 5b 53 53 50 4a 5d 20 52 43 56 20 41 63  .?.[SSPJ] RCV Ac
+[11340.415191] SSP<-MCU: 63 43 61 6c 3d 20 30 0a 5b 53 53 50 4a 5d 20 52  cCal= 0.[SSPJ] R
+[11340.415198] SSP<-MCU: 43 56 20 41 63 63 43 61 6c 3d 20 30 0a 5b 53 53  CV AccCal= 0.[SS
+[11340.415204] SSP<-MCU: 50 4a 5d 20 52 43 56 20 41 63 63 43 61 6c 3d 20  PJ] RCV AccCal= 
+[11340.415210] SSP<-MCU: 30 00                                            0.
+[11340.417043] SSP<-MCU: 02 00 43 00                                      ..C.
+[11340.417068] SSP<-MCU: 03 40 00 41 44 44 20 3d 20 30 20 31 20 31 0a 6e  .@.ADD = 0 1 1.n
+[11340.417075] SSP<-MCU: 6f 6e 5f 62 61 74 63 68 69 6e 67 20 6d 6f 64 65  on_batching mode
+[11340.417081] SSP<-MCU: 20 30 20 31 38 30 0a 61 64 64 5f 41 44 5f 41 52   0 180.add_AD_AR
+[11340.417087] SSP<-MCU: 20 30 2c 20 32 20 30 20 31 2c 20 31 38 30 20 31   0, 2 0 1, 180 1
+[11340.417093] SSP<-MCU: 38 30 00                                         80.
+[11340.421348] SSP<-MCU: 01 00 0a 00                                      ....
+[11340.421441] [SSPBBD] Nuxel peer tx hdr=b5 len=1 opt=0001 payload=1 -> 12
+[11340.424015] SSP<-MCU: 01 00 01 00                                      ....
+[11340.424094] [SSPBBD] Nuxel peer tx hdr=f2 len=8 opt=0001 payload=8 -> 19
+[11340.424456] SSP<-MCU: 02 00 61 00                                      ..a.
+[11340.424471] SSP<-MCU: 03 5e 00 41 44 44 20 3d 20 31 20 31 20 31 0a 6e  .^.ADD = 1 1 1.n
+[11340.424477] SSP<-MCU: 6f 6e 5f 62 61 74 63 68 69 6e 67 20 6d 6f 64 65  on_batching mode
+[11340.424484] SSP<-MCU: 20 31 20 31 38 30 0a 61 64 64 5f 41 44 5f 41 52   1 180.add_AD_AR
+[11340.424490] SSP<-MCU: 20 31 2c 20 32 20 30 20 31 2c 20 31 38 30 20 31   1, 2 0 1, 180 1
+[11340.424496] SSP<-MCU: 38 30 0a 53 53 50 5f 47 79 72 6f 5f 66 69 6e 61  80.SSP_Gyro_fina
+[11340.424502] SSP<-MCU: 6c 20 67 79 72 6f 20 72 61 74 65 20 3d 20 32 30  l gyro rate = 20
+[11340.424509] SSP<-MCU: 00                                               .
+[11340.427038] SSP<-MCU: 01 00 08 00                                      ....
+[11340.427129] [SSPBBD] Nuxel peer tx hdr=49 len=28 opt=0001 payload=28 -> 39
+[11340.427329] SSP<-MCU: 02 00 10 00                                      ....
+[11340.427342] SSP<-MCU: 03 0d 00 53 53 50 5f 56 44 49 53 5f 4f 66 66 00  ...SSP_VDIS_Off.
+[11340.432333] SSP<-MCU: 01 00 1c 00                                      ....
+[11340.432416] [SSPBBD] Nuxel peer tx hdr=db len=0 opt=0001 payload=0 -> 11
+[11340.432472] [SSPBBD] Nuxel peer tx hdr=d1 len=0 opt=0001 payload=0 -> 11
+[11340.433295] SSP<-MCU: 02 00 44 01                                      ..D.
+[11340.433330] SSP<-MCU: 03 41 01 23 3e 61 6d 73 5f 63 66 67 46 65 61 74  .A.#>ams_cfgFeat
+[11340.433338] SSP<-MCU: 5f 74 20 20 41 4d 53 5f 43 4f 4e 46 49 47 5f 50  _t  AMS_CONFIG_P
+[11340.433344] SSP<-MCU: 52 4f 58 20 6f 70 20 32 20 2c 20 64 61 74 61 20  ROX op 2 , data 
+[11340.433350] SSP<-MCU: 30 2c 6d 6f 64 65 20 30 0a 23 3e 74 68 72 65 73  0,mode 0.#>thres
+[11340.433356] SSP<-MCU: 68 6f 64 20 30 20 3d 20 30 0a 23 3e 61 6d 73 5f  hod 0 = 0.#>ams_
+[11340.433363] SSP<-MCU: 63 66 67 46 65 61 74 5f 74 20 20 41 4d 53 5f 43  cfgFeat_t  AMS_C
+[11340.433369] SSP<-MCU: 4f 4e 46 49 47 5f 50 52 4f 58 20 6f 70 20 33 20  ONFIG_PROX op 3 
+[11340.433375] SSP<-MCU: 2c 20 64 61 74 61 20 30 2c 6d 6f 64 65 20 30 0a  , data 0,mode 0.
+[11340.433381] SSP<-MCU: 23 3e 74 68 72 65 73 68 6f 64 20 31 20 3d 20 30  #>threshod 1 = 0
+[11340.433387] SSP<-MCU: 0a 23 3e 61 6d 73 5f 63 66 67 46 65 61 74 5f 74  .#>ams_cfgFeat_t
+[11340.433393] SSP<-MCU: 20 20 41 4d 53 5f 43 4f 4e 46 49 47 5f 50 52 4f    AMS_CONFIG_PRO
+[11340.433399] SSP<-MCU: 58 20 6f 70 20 34 20 2c 20 64 61 74 61 20 30 2c  X op 4 , data 0,
+[11340.433405] SSP<-MCU: 6d 6f 64 65 20 30 0a 23 3e 74 68 72 65 73 68 6f  mode 0.#>thresho
+[11340.433412] SSP<-MCU: 64 20 32 20 3d 20 30 0a 23 3e 61 6d 73 5f 63 66  d 2 = 0.#>ams_cf
+[11340.433418] SSP<-MCU: 67 46 65 61 74 5f 74 20 20 41 4d 53 5f 43 4f 4e  gFeat_t  AMS_CON
+[11340.433424] SSP<-MCU: 46 49 47 5f 50 52 4f 58 20 6f 70 20 35 20 2c 20  FIG_PROX op 5 , 
+[11340.433430] SSP<-MCU: 64 61 74 61 20 30 2c 6d 6f 64 65 20 30 0a 23 3e  data 0,mode 0.#>
+[11340.433436] SSP<-MCU: 74 68 72 65 73 68 6f 64 20 33 20 3d 20 30 0a 23  threshod 3 = 0.#
+[11340.433442] SSP<-MCU: 3e 54 48 53 45 54 20 30 20 30 20 30 20 30 0a 61  >THSET 0 0 0 0.a
+[11340.433448] SSP<-MCU: 70 5f 74 79 70 65 20 32 2c 20 61 70 5f 72 65 76  p_type 2, ap_rev
+[11340.433454] SSP<-MCU: 20 32 36 00                                       26.
+[11340.435124] SSP<-MCU: 02 00 83 00                                      ....
+[11340.435143] SSP<-MCU: 03 80 00 23 3e 63 63 62 5f 61 6c 73 49 6e 69 74  ...#>ccb_alsInit
+[11340.435150] SSP<-MCU: 20 54 43 53 33 34 30 37 0a 23 3e 69 6e 69 74 41   TCS3407.#>initA
+[11340.435156] SSP<-MCU: 6c 67 20 54 43 53 33 34 30 37 0a 23 3e 4c 49 47  lg TCS3407.#>LIG
+[11340.435162] SSP<-MCU: 48 54 20 43 4f 45 46 20 2d 38 38 38 20 32 31 37  HT COEF -888 217
+[11340.435168] SSP<-MCU: 20 2d 34 34 34 20 31 31 31 35 20 33 38 35 31 20   -444 1115 3851 
+[11340.435174] SSP<-MCU: 31 39 39 34 20 31 34 35 32 0a 61 70 5f 74 79 70  1994 1452.ap_typ
+[11340.435181] SSP<-MCU: 65 5f 66 6f 72 5f 6c 69 67 68 74 20 32 2c 20 61  e_for_light 2, a
+[11340.435187] SSP<-MCU: 70 5f 72 65 76 5f 66 6f 72 5f 6c 69 67 68 74 20  p_rev_for_light 
+[11340.435193] SSP<-MCU: 32 36 00                                         26.
+[11340.597215] SSP<-MCU: 02 00 16 00                                      ....
+[11340.597233] SSP<-MCU: 37 01 b0 b9 ff ff 00 00 00 00 f0 d8 ff ff 00 00  7...............
+[11340.597239] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11340.597249] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11340587768311 diff: -11340405528349 latency: 11340587768311
+[11340.774002] [SSP]: debug_work_func(20) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 3 EC: 0 GPS: false
+[11340.776996] SSP<-MCU: 02 00 26 00                                      ..&.
+[11340.777008] SSP<-MCU: 37 00 df ff e9 0c 27 09 00 00 00 00 00 00 00 00  7.....'.........
+[11340.777015] SSP<-MCU: 37 01 68 c5 ff ff 18 fc ff ff d8 dc ff ff 00 00  7.h.............
+[11340.777021] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11340.777031] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11340767550965 diff: -11340397259426 latency: 11340767550965
+[11340.777039] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11340767560580 diff: 0 latency: 11340767560580
+[11340.957147] SSP<-MCU: 02 00 26 00                                      ..&.
+[11340.957158] SSP<-MCU: 37 00 d9 ff d9 0c 31 09 00 00 00 00 00 00 00 00  7.....1.........
+[11340.957164] SSP<-MCU: 37 01 b0 b9 ff ff 18 fc ff ff 08 d5 ff ff 00 00  7...............
+[11340.957170] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11340.957179] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11340947700195 diff: 0 latency: 11340947700195
+[11340.957188] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11340947709618 diff: 0 latency: 11340947709618
+[11341.001204] SSP<-MCU: 01 00 0c 00                                      ....
+[11341.097033] SSP<-MCU: 02 00 2a 00                                      ..*.
+[11341.097077] SSP<-MCU: 03 27 00 43 50 55 41 52 54 20 53 65 6e 64 20 4d  .'.CPUART Send M
+[11341.097084] SSP<-MCU: 53 47 2d 2d 20 31 30 0a 43 50 55 41 52 54 20 72  SG-- 10.CPUART r
+[11341.097090] SSP<-MCU: 65 74 72 79 20 31 30 2d 2d 00                    etry 10--.
+[11341.137038] SSP<-MCU: 02 00 26 00                                      ..&.
+[11341.137050] SSP<-MCU: 37 00 cf ff ee 0c 21 09 00 00 00 00 00 00 00 00  7.....!.........
+[11341.137057] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff d8 dc ff ff 00 00  7...............
+[11341.137063] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11341.137074] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11341127593387 diff: 0 latency: 11341127593387
+[11341.137083] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11341127604772 diff: 0 latency: 11341127604772
+[11341.291975] [SSPBBD] Nuxel peer tx hdr=a1 len=10 opt=0001 payload=10 -> 21
+[11341.297781] SSP<-MCU: 01 00 0a 00                                      ....
+[11341.301573] [SSPBBD] Nuxel peer tx hdr=a1 len=10 opt=0001 payload=10 -> 21
+[11341.306721] SSP<-MCU: 01 00 0a 00                                      ....
+[11341.306978] SSP<-MCU: 02 00 12 00                                      ....
+[11341.306986] SSP<-MCU: 03 0f 00 61 6c 72 65 61 64 79 20 6f 6e 20 3d 20  ...already on = 
+[11341.306992] SSP<-MCU: 30 00                                            0.
+[11341.311382] [SSPBBD] Nuxel stream: accel+gyro -> 0 (enable=0x3)
+[11341.317125] SSP<-MCU: 02 00 38 00                                      ..8.
+[11341.317136] SSP<-MCU: 37 00 d8 ff e2 0c 32 09 00 00 00 00 00 00 00 00  7.....2.........
+[11341.317143] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff f0 d8 ff ff 00 00  7...............
+[11341.317149] SSP<-MCU: 00 00 00 00 00 00 03 0f 00 61 6c 72 65 61 64 79  .........already
+[11341.317155] SSP<-MCU: 20 6f 6e 20 3d 20 31 00                           on = 1.
+[11341.317167] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11341307686618 diff: -11341282475541 latency: 11341307686618
+[11341.317177] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11341307698503 diff: -11341292080233 latency: 11341307698503
+[11341.497105] SSP<-MCU: 02 00 26 00                                      ..&.
+[11341.497119] SSP<-MCU: 37 00 db ff e7 0c 28 09 00 00 00 00 00 00 00 00  7.....(.........
+[11341.497126] SSP<-MCU: 37 01 b0 b9 ff ff 18 fc ff ff f0 d8 ff ff 00 00  7...............
+[11341.497132] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11341.497143] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11341487663002 diff: 0 latency: 11341487663002
+[11341.497152] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11341487674156 diff: 0 latency: 11341487674156
+[11341.677329] SSP<-MCU: 02 00 26 00                                      ..&.
+[11341.677339] SSP<-MCU: 37 00 d5 ff e9 0c 26 09 00 00 00 00 00 00 00 00  7.....&.........
+[11341.677346] SSP<-MCU: 37 01 80 c1 ff ff 18 fc ff ff d8 dc ff ff 00 00  7...............
+[11341.677353] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11341.677366] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11341667885041 diff: 0 latency: 11341667885041
+[11341.677376] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11341667897310 diff: 0 latency: 11341667897310
+[11341.857098] SSP<-MCU: 02 00 26 00                                      ..&.
+[11341.857107] SSP<-MCU: 37 00 d8 ff e1 0c 2e 09 00 00 00 00 00 00 00 00  7...............
+[11341.857114] SSP<-MCU: 37 01 f8 ad ff ff 00 00 00 00 f0 d8 ff ff 00 00  7...............
+[11341.857120] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11341.857132] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11341847650810 diff: 0 latency: 11341847650810
+[11341.857140] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11341847662464 diff: 0 latency: 11341847662464
+[11342.037294] SSP<-MCU: 02 00 26 00                                      ..&.
+[11342.037307] SSP<-MCU: 37 00 d9 ff f8 0c 23 09 00 00 00 00 00 00 00 00  7.....#.........
+[11342.037313] SSP<-MCU: 37 01 38 cd ff ff 18 fc ff ff d8 dc ff ff 00 00  7.8.............
+[11342.037320] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11342.037333] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11342027852041 diff: 0 latency: 11342027852041
+[11342.037343] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11342027864425 diff: 0 latency: 11342027864425
+[11342.217124] SSP<-MCU: 02 00 26 00                                      ..&.
+[11342.217133] SSP<-MCU: 37 00 d2 ff e6 0c 2e 09 00 00 00 00 00 00 00 00  7...............
+[11342.217140] SSP<-MCU: 37 01 e0 b1 ff ff 18 fc ff ff f0 d8 ff ff 00 00  7...............
+[11342.217146] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11342.217159] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11342207677925 diff: 0 latency: 11342207677925
+[11342.217170] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11342207691002 diff: 0 latency: 11342207691002
+[11342.397287] SSP<-MCU: 02 00 26 00                                      ..&.
+[11342.397298] SSP<-MCU: 37 00 dd ff ef 0c 25 09 00 00 00 00 00 00 00 00  7.....%.........
+[11342.397305] SSP<-MCU: 37 01 50 c9 ff ff 18 fc ff ff d8 dc ff ff 00 00  7.P.............
+[11342.397311] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11342.397323] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11342387842540 diff: 0 latency: 11342387842540
+[11342.397333] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11342387854463 diff: 0 latency: 11342387854463
+[11342.577331] SSP<-MCU: 02 00 26 00                                      ..&.
+[11342.577345] SSP<-MCU: 37 00 d4 ff e1 0c 2d 09 00 00 00 00 00 00 00 00  7.....-.........
+[11342.577352] SSP<-MCU: 37 01 98 bd ff ff 00 00 00 00 08 d5 ff ff 00 00  7...............
+[11342.577358] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11342.577371] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11342567890732 diff: 0 latency: 11342567890732
+[11342.577380] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11342567901348 diff: 0 latency: 11342567901348
+[11342.757157] SSP<-MCU: 02 00 26 00                                      ..&.
+[11342.757170] SSP<-MCU: 37 00 d8 ff e6 0c 21 09 00 00 00 00 00 00 00 00  7.....!.........
+[11342.757180] SSP<-MCU: 37 01 38 cd ff ff 18 fc ff ff f0 d8 ff ff 00 00  7.8.............
+[11342.757189] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11342.757203] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11342747722771 diff: 0 latency: 11342747722771
+[11342.757216] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11342747737386 diff: 0 latency: 11342747737386
+[11342.937704] SSP<-MCU: 02 00 26 00                                      ..&.
+[11342.937715] SSP<-MCU: 37 00 da ff db 0c 32 09 00 00 00 00 00 00 00 00  7.....2.........
+[11342.937724] SSP<-MCU: 37 01 c8 b5 ff ff 18 fc ff ff f0 d8 ff ff 00 00  7...............
+[11342.937730] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11342.937743] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11342928262617 diff: 0 latency: 11342928262617
+[11342.937755] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11342928276732 diff: 0 latency: 11342928276732
+[11343.117200] SSP<-MCU: 02 00 26 00                                      ..&.
+[11343.117212] SSP<-MCU: 37 00 df ff e6 0c 22 09 00 00 00 00 00 00 00 00  7.....".........
+[11343.117219] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff d8 dc ff ff 00 00  7...............
+[11343.117225] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11343.117239] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11343107757886 diff: 0 latency: 11343107757886
+[11343.117249] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11343107770732 diff: 0 latency: 11343107770732
+[11343.297172] SSP<-MCU: 02 00 26 00                                      ..&.
+[11343.297182] SSP<-MCU: 37 00 de ff db 0c 30 09 00 00 00 00 00 00 00 00  7.....0.........
+[11343.297189] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff d8 dc ff ff 00 00  7...............
+[11343.297197] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11343.297211] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11343287730309 diff: 0 latency: 11343287730309
+[11343.297222] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11343287743040 diff: 0 latency: 11343287743040
+[11343.357914] SSP<-MCU: 02 00 68 01                                      ..h.
+[11343.357925] SSP<-MCU: 03 65 01 53 65 6e 73 6f 72 5f 41 6c 67 6f 20 3d  .e.Sensor_Algo =
+[11343.357932] SSP<-MCU: 3e 20 0a 5b 53 53 50 5f 4d 43 55 5d 20 30 30 30  > .[SSP_MCU] 000
+[11343.357939] SSP<-MCU: 30 30 30 20 30 30 30 31 30 30 30 30 30 30 20 30  000 0001000000 0
+[11343.357945] SSP<-MCU: 30 30 30 30 30 30 30 30 30 20 30 30 30 30 30 30  000000000 000000
+[11343.357952] SSP<-MCU: 30 30 30 30 20 30 30 30 30 30 30 31 30 30 30 20  0000 0000001000 
+[11343.357958] SSP<-MCU: 30 30 30 30 30 30 30 30 30 30 20 30 30 30 30 30  0000000000 00000
+[11343.357965] SSP<-MCU: 30 30 30 30 30 20 30 30 30 30 30 30 30 30 30 30  00000 0000000000
+[11343.357971] SSP<-MCU: 0a 5b 53 53 50 5f 4d 43 55 5d 20 4c 43 44 20 4f  .[SSP_MCU] LCD O
+[11343.357977] SSP<-MCU: 6e 5f 4f 66 66 20 31 2c 20 41 50 5f 53 74 61 74  n_Off 1, AP_Stat
+[11343.357984] SSP<-MCU: 75 73 20 31 0a 5b 53 53 50 5f 4d 43 55 5d 53 65  us 1.[SSP_MCU]Se
+[11343.357990] SSP<-MCU: 6e 73 6f 72 5f 42 79 70 61 73 73 20 3d 3e 20 41  nsor_Bypass => A
+[11343.357997] SSP<-MCU: 43 43 3a 31 2c 31 38 30 2c 32 30 20 47 79 72 6f  CC:1,180,20 Gyro
+[11343.358004] SSP<-MCU: 3a 31 2c 31 38 30 2c 32 30 20 4d 61 67 3a 30 2c  :1,180,20 Mag:0,
+[11343.358011] SSP<-MCU: 2d 31 2c 2d 31 20 0a 20 4d 61 67 43 3a 30 2c 2d  -1,-1 . MagC:0,-
+[11343.358017] SSP<-MCU: 31 2c 2d 31 20 42 61 72 6f 3a 30 2c 2d 31 2c 2d  1,-1 Baro:0,-1,-
+[11343.358024] SSP<-MCU: 31 20 50 72 6f 78 3a 30 2c 2d 31 2c 2d 31 20 4c  1 Prox:0,-1,-1 L
+[11343.358031] SSP<-MCU: 69 67 68 74 3a 30 2c 2d 31 2c 2d 31 20 55 6e 47  ight:0,-1,-1 UnG
+[11343.358038] SSP<-MCU: 79 3a 30 2c 2d 31 2c 2d 31 20 0a 20 47 52 56 3a  y:0,-1,-1 . GRV:
+[11343.358043] SSP<-MCU: 30 2c 2d 31 2c 2d 31 20 52 56 3a 30 2c 2d 31 2c  0,-1,-1 RV:0,-1,
+[11343.358050] SSP<-MCU: 2d 31 20 42 75 6c 6b 3a 31 2c 36 30 20 54 69 6d  -1 Bulk:1,60 Tim
+[11343.358056] SSP<-MCU: 65 72 3a 32 30 20 56 44 49 53 20 3d 20 30 2c 20  er:20 VDIS = 0, 
+[11343.358061] SSP<-MCU: 56 44 49 53 5f 42 61 74 20 3d 20 30 2c 20 4d 6f  VDIS_Bat = 0, Mo
+[11343.358068] SSP<-MCU: 74 6f 72 20 3d 20 30 00                          tor = 0.
+[11343.477233] SSP<-MCU: 02 00 26 00                                      ..&.
+[11343.477244] SSP<-MCU: 37 00 e3 ff e1 0c 29 09 00 00 00 00 00 00 00 00  7.....).........
+[11343.477251] SSP<-MCU: 37 01 c8 b5 ff ff 18 fc ff ff d8 dc ff ff 00 00  7...............
+[11343.477257] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11343.477269] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11343467788232 diff: 0 latency: 11343467788232
+[11343.477279] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11343467800539 diff: 0 latency: 11343467800539
+[11343.657118] SSP<-MCU: 02 00 26 00                                      ..&.
+[11343.657128] SSP<-MCU: 37 00 e8 ff e5 0c 2e 09 00 00 00 00 00 00 00 00  7...............
+[11343.657135] SSP<-MCU: 37 01 80 c1 ff ff 00 00 00 00 f0 d8 ff ff 00 00  7...............
+[11343.657142] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11343.657156] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11343647673809 diff: 0 latency: 11343647673809
+[11343.657167] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11343647688501 diff: 0 latency: 11343647688501
+[11343.837099] SSP<-MCU: 02 00 26 00                                      ..&.
+[11343.837109] SSP<-MCU: 37 00 d4 ff e0 0c 2b 09 00 00 00 00 00 00 00 00  7.....+.........
+[11343.837115] SSP<-MCU: 37 01 b0 b9 ff ff 30 f8 ff ff d8 dc ff ff 00 00  7.....0.........
+[11343.837121] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11343.837133] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11343827652578 diff: 0 latency: 11343827652578
+[11343.837142] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11343827663539 diff: 0 latency: 11343827663539
+[11344.017124] SSP<-MCU: 02 00 26 00                                      ..&.
+[11344.017136] SSP<-MCU: 37 00 d9 ff e2 0c 28 09 00 00 00 00 00 00 00 00  7.....(.........
+[11344.017143] SSP<-MCU: 37 01 b0 b9 ff ff 18 fc ff ff d8 dc ff ff 00 00  7...............
+[11344.017149] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11344.017162] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11344007680616 diff: 0 latency: 11344007680616
+[11344.017171] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11344007692847 diff: 0 latency: 11344007692847
+[11344.197267] SSP<-MCU: 02 00 26 00                                      ..&.
+[11344.197276] SSP<-MCU: 37 00 e2 ff df 0c 28 09 00 00 00 00 00 00 00 00  7.....(.........
+[11344.197283] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff d8 dc ff ff 00 00  7...............
+[11344.197290] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11344.197302] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11344187821462 diff: 0 latency: 11344187821462
+[11344.197312] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11344187833885 diff: 0 latency: 11344187833885
+[11344.337317] SSP<-MCU: 02 00 37 00                                      ..7.
+[11344.337327] SSP<-MCU: 03 34 00 53 65 6e 73 6f 72 5f 47 79 72 6f 2d 31  .4.Sensor_Gyro-1
+[11344.337334] SSP<-MCU: 38 2c 2d 32 2c 38 2c 2d 30 2e 30 31 31 2c 2d 30  8,-2,8,-0.011,-0
+[11344.337341] SSP<-MCU: 2e 30 30 31 2c 2d 30 2e 30 30 35 2c 20 31 38 30  .001,-0.005, 180
+[11344.337347] SSP<-MCU: 2c 32 30 2c 20 30 00                             ,20, 0.
+[11344.377033] SSP<-MCU: 02 00 26 00                                      ..&.
+[11344.377043] SSP<-MCU: 37 00 d6 ff e2 0c 2c 09 00 00 00 00 00 00 00 00  7.....,.........
+[11344.377050] SSP<-MCU: 37 01 b0 b9 ff ff 00 00 00 00 f0 d8 ff ff 00 00  7...............
+[11344.377057] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11344.377069] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11344367588308 diff: 0 latency: 11344367588308
+[11344.377078] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11344367600077 diff: 0 latency: 11344367600077
+[11344.557248] SSP<-MCU: 02 00 26 00                                      ..&.
+[11344.557257] SSP<-MCU: 37 00 da ff e8 0c 26 09 00 00 00 00 00 00 00 00  7.....&.........
+[11344.557264] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff d8 dc ff ff 00 00  7...............
+[11344.557271] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11344.557283] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11344547801693 diff: 0 latency: 11344547801693
+[11344.557292] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11344547813885 diff: 0 latency: 11344547813885
+[11344.597213] SSP<-MCU: 02 00 31 00                                      ..1.
+[11344.597222] SSP<-MCU: 03 2e 00 53 65 6e 73 6f 72 5f 41 43 43 2d 2d 34  ...Sensor_ACC--4
+[11344.597228] SSP<-MCU: 32 2c 33 33 30 30 2c 32 33 34 37 2c 31 38 30 2c  2,3300,2347,180,
+[11344.597235] SSP<-MCU: 32 30 20 6c 64 6f 5f 74 6f 67 67 6c 65 20 3a 30  20 ldo_toggle :0
+[11344.597242] SSP<-MCU: 00                                               .
+[11344.737066] SSP<-MCU: 02 00 26 00                                      ..&.
+[11344.737078] SSP<-MCU: 37 00 db ff e5 0c 2b 09 00 00 00 00 00 00 00 00  7.....+.........
+[11344.737086] SSP<-MCU: 37 01 b0 b9 ff ff 18 fc ff ff c0 e0 ff ff 00 00  7...............
+[11344.737092] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11344.737104] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11344727623769 diff: 0 latency: 11344727623769
+[11344.737115] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11344727635692 diff: 0 latency: 11344727635692
+[11344.917087] SSP<-MCU: 02 00 26 00                                      ..&.
+[11344.917097] SSP<-MCU: 37 00 e1 ff ee 0c 27 09 00 00 00 00 00 00 00 00  7.....'.........
+[11344.917104] SSP<-MCU: 37 01 98 bd ff ff 00 00 00 00 d8 dc ff ff 00 00  7...............
+[11344.917110] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11344.917123] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11344907642846 diff: 0 latency: 11344907642846
+[11344.917133] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11344907654962 diff: 0 latency: 11344907654962
+[11345.097259] SSP<-MCU: 02 00 26 00                                      ..&.
+[11345.097269] SSP<-MCU: 37 00 db ff e5 0c 24 09 00 00 00 00 00 00 00 00  7.....$.........
+[11345.097276] SSP<-MCU: 37 01 b0 b9 ff ff 18 fc ff ff f0 d8 ff ff 00 00  7...............
+[11345.097283] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11345.097294] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11345087814077 diff: 0 latency: 11345087814077
+[11345.097303] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11345087824961 diff: 0 latency: 11345087824961
+[11345.277070] SSP<-MCU: 02 00 26 00                                      ..&.
+[11345.277083] SSP<-MCU: 37 00 da ff e4 0c 2a 09 00 00 00 00 00 00 00 00  7.....*.........
+[11345.277090] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff d8 dc ff ff 00 00  7...............
+[11345.277097] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11345.277108] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11345267627654 diff: 0 latency: 11345267627654
+[11345.277117] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11345267639115 diff: 0 latency: 11345267639115
+[11345.457032] SSP<-MCU: 02 00 26 00                                      ..&.
+[11345.457042] SSP<-MCU: 37 00 d5 ff e6 0c 2b 09 00 00 00 00 00 00 00 00  7.....+.........
+[11345.457050] SSP<-MCU: 37 01 b0 b9 ff ff 18 fc ff ff d8 dc ff ff 00 00  7...............
+[11345.457056] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11345.457066] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11345447586269 diff: 0 latency: 11345447586269
+[11345.457075] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11345447596884 diff: 0 latency: 11345447596884
+[11345.637032] SSP<-MCU: 02 00 26 00                                      ..&.
+[11345.637041] SSP<-MCU: 37 00 d1 ff ea 0c 21 09 00 00 00 00 00 00 00 00  7.....!.........
+[11345.637048] SSP<-MCU: 37 01 80 c1 ff ff 00 00 00 00 f0 d8 ff ff 00 00  7...............
+[11345.637054] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11345.637066] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11345627585230 diff: 0 latency: 11345627585230
+[11345.637074] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11345627595692 diff: 0 latency: 11345627595692
+[11345.697265] SSP<-MCU: 02 00 14 00                                      ....
+[11345.697278] SSP<-MCU: 0b 01 01 01 00 01 00 35 43 00 00 a9 fc ff ff 36  .......5C......6
+[11345.697285] SSP<-MCU: 24 00 00 20                                      $.. 
+[11345.697432] SSP<-MCU: 02 00 2b 00                                      ..+.
+[11345.697439] SSP<-MCU: 03 28 00 53 53 50 20 47 79 72 6f 20 53 65 6e 64  .(.SSP Gyro Send
+[11345.697445] SSP<-MCU: 20 31 20 31 20 31 37 32 30 35 20 2d 38 35 35 20   1 1 17205 -855 
+[11345.697451] SSP<-MCU: 39 32 37 30 20 33 32 20 32 30 00                 9270 32 20.
+[11345.817206] SSP<-MCU: 02 00 26 00                                      ..&.
+[11345.817222] SSP<-MCU: 37 00 d8 ff e6 0c 27 09 00 00 00 00 00 00 00 00  7.....'.........
+[11345.817228] SSP<-MCU: 37 01 b5 04 00 00 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11345.817235] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11345.817247] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11345807766230 diff: 0 latency: 11345807766230
+[11345.817257] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11345807778115 diff: 0 latency: 11345807778115
+[11345.997888] SSP<-MCU: 02 00 26 00                                      ..&.
+[11345.997900] SSP<-MCU: 37 00 da ff e9 0c 27 09 00 00 00 00 00 00 00 00  7.....'.........
+[11345.997907] SSP<-MCU: 37 01 cd 00 00 00 57 03 00 00 0e 01 00 00 00 00  7.....W.........
+[11345.997913] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11345.997923] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11345988443345 diff: 0 latency: 11345988443345
+[11345.997931] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11345988452807 diff: 0 latency: 11345988452807
+[11346.177778] SSP<-MCU: 02 00 26 00                                      ..&.
+[11346.177796] SSP<-MCU: 37 00 d1 ff de 0c 28 09 00 00 00 00 00 00 00 00  7.....(.........
+[11346.177811] SSP<-MCU: 37 01 cd 00 00 00 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11346.177826] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11346.177847] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11346168363384 diff: 0 latency: 11346168363384
+[11346.177865] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11346168383422 diff: 0 latency: 11346168383422
+[11346.357839] SSP<-MCU: 02 00 8e 01                                      ....
+[11346.357850] SSP<-MCU: 37 00 d3 ff e9 0c 28 09 00 00 00 00 00 00 00 00  7.....(.........
+[11346.357856] SSP<-MCU: 37 01 cd 00 00 00 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11346.357862] SSP<-MCU: 00 00 00 00 00 00 03 65 01 53 65 6e 73 6f 72 5f  .......e.Sensor_
+[11346.357869] SSP<-MCU: 41 6c 67 6f 20 3d 3e 20 0a 5b 53 53 50 5f 4d 43  Algo => .[SSP_MC
+[11346.357875] SSP<-MCU: 55 5d 20 30 30 30 30 30 30 20 30 30 30 31 30 30  U] 000000 000100
+[11346.357881] SSP<-MCU: 30 30 30 30 20 30 30 30 30 30 30 30 30 30 30 20  0000 0000000000 
+[11346.357887] SSP<-MCU: 30 30 30 30 30 30 30 30 30 30 20 30 30 30 30 30  0000000000 00000
+[11346.357893] SSP<-MCU: 30 31 30 30 30 20 30 30 30 30 30 30 30 30 30 30  01000 0000000000
+[11346.357899] SSP<-MCU: 20 30 30 30 30 30 30 30 30 30 30 20 30 30 30 30   0000000000 0000
+[11346.357906] SSP<-MCU: 30 30 30 30 30 30 0a 5b 53 53 50 5f 4d 43 55 5d  000000.[SSP_MCU]
+[11346.357912] SSP<-MCU: 20 4c 43 44 20 4f 6e 5f 4f 66 66 20 31 2c 20 41   LCD On_Off 1, A
+[11346.357918] SSP<-MCU: 50 5f 53 74 61 74 75 73 20 31 0a 5b 53 53 50 5f  P_Status 1.[SSP_
+[11346.357924] SSP<-MCU: 4d 43 55 5d 53 65 6e 73 6f 72 5f 42 79 70 61 73  MCU]Sensor_Bypas
+[11346.357930] SSP<-MCU: 73 20 3d 3e 20 41 43 43 3a 31 2c 31 38 30 2c 32  s => ACC:1,180,2
+[11346.357937] SSP<-MCU: 30 20 47 79 72 6f 3a 31 2c 31 38 30 2c 32 30 20  0 Gyro:1,180,20 
+[11346.357943] SSP<-MCU: 4d 61 67 3a 30 2c 2d 31 2c 2d 31 20 0a 20 4d 61  Mag:0,-1,-1 . Ma
+[11346.357949] SSP<-MCU: 67 43 3a 30 2c 2d 31 2c 2d 31 20 42 61 72 6f 3a  gC:0,-1,-1 Baro:
+[11346.357955] SSP<-MCU: 30 2c 2d 31 2c 2d 31 20 50 72 6f 78 3a 30 2c 2d  0,-1,-1 Prox:0,-
+[11346.357961] SSP<-MCU: 31 2c 2d 31 20 4c 69 67 68 74 3a 30 2c 2d 31 2c  1,-1 Light:0,-1,
+[11346.357967] SSP<-MCU: 2d 31 20 55 6e 47 79 3a 30 2c 2d 31 2c 2d 31 20  -1 UnGy:0,-1,-1 
+[11346.357973] SSP<-MCU: 0a 20 47 52 56 3a 30 2c 2d 31 2c 2d 31 20 52 56  . GRV:0,-1,-1 RV
+[11346.357979] SSP<-MCU: 3a 30 2c 2d 31 2c 2d 31 20 42 75 6c 6b 3a 31 2c  :0,-1,-1 Bulk:1,
+[11346.357984] SSP<-MCU: 36 30 20 54 69 6d 65 72 3a 32 30 20 56 44 49 53  60 Timer:20 VDIS
+[11346.357990] SSP<-MCU: 20 3d 20 30 2c 20 56 44 49 53 5f 42 61 74 20 3d   = 0, VDIS_Bat =
+[11346.357996] SSP<-MCU: 20 30 2c 20 4d 6f 74 6f 72 20 3d 20 30 00         0, Motor = 0.
+[11346.358007] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11346348527230 diff: 0 latency: 11346348527230
+[11346.358016] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11346348537999 diff: 0 latency: 11346348537999
+[11346.537256] SSP<-MCU: 02 00 26 00                                      ..&.
+[11346.537267] SSP<-MCU: 37 00 d7 ff e7 0c 28 09 00 00 00 00 00 00 00 00  7.....(.........
+[11346.537274] SSP<-MCU: 37 01 cd 00 00 00 6f ff ff ff 26 fd ff ff 00 00  7.....o...&.....
+[11346.537281] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11346.537293] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11346527812614 diff: 0 latency: 11346527812614
+[11346.537303] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11346527824383 diff: 0 latency: 11346527824383
+[11346.717363] SSP<-MCU: 02 00 26 00                                      ..&.
+[11346.717374] SSP<-MCU: 37 00 d7 ff e1 0c 27 09 00 00 00 00 00 00 00 00  7.....'.........
+[11346.717381] SSP<-MCU: 37 01 e5 fc ff ff 57 03 00 00 26 fd ff ff 00 00  7.....W...&.....
+[11346.717388] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11346.717401] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11346707919883 diff: 0 latency: 11346707919883
+[11346.717410] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11346707931537 diff: 0 latency: 11346707931537
+[11346.897326] SSP<-MCU: 02 00 26 00                                      ..&.
+[11346.897337] SSP<-MCU: 37 00 db ff df 0c 24 09 00 00 00 00 00 00 00 00  7.....$.........
+[11346.897344] SSP<-MCU: 37 01 cd 00 00 00 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11346.897350] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11346.897361] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11346887880345 diff: 0 latency: 11346887880345
+[11346.897369] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11346887890537 diff: 0 latency: 11346887890537
+[11346.918127] [SSP]: debug_work_func(42) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 3 EC: 0 GPS: false
+[11347.077282] SSP<-MCU: 02 00 26 00                                      ..&.
+[11347.077296] SSP<-MCU: 37 00 e3 ff df 0c 2c 09 00 00 00 00 00 00 00 00  7.....,.........
+[11347.077304] SSP<-MCU: 37 01 cd 00 00 00 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11347.077310] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11347.077323] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11347067841614 diff: 0 latency: 11347067841614
+[11347.077333] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11347067854575 diff: 0 latency: 11347067854575
+[11347.257447] SSP<-MCU: 02 00 26 00                                      ..&.
+[11347.257457] SSP<-MCU: 37 00 db ff e1 0c 29 09 00 00 00 00 00 00 00 00  7.....).........
+[11347.257463] SSP<-MCU: 37 01 cd 00 00 00 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11347.257470] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11347.257538] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11347248054575 diff: 0 latency: 11347248054575
+[11347.257549] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11347248070268 diff: 0 latency: 11347248070268
+[11347.437073] SSP<-MCU: 02 00 26 00                                      ..&.
+[11347.437082] SSP<-MCU: 37 00 e0 ff e3 0c 2a 09 00 00 00 00 00 00 00 00  7.....*.........
+[11347.437089] SSP<-MCU: 37 01 e5 fc ff ff 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11347.437096] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11347.437108] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11347427627267 diff: 0 latency: 11347427627267
+[11347.437118] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11347427639267 diff: 0 latency: 11347427639267
+[11347.617266] SSP<-MCU: 02 00 26 00                                      ..&.
+[11347.617279] SSP<-MCU: 37 00 df ff ea 0c 28 09 00 00 00 00 00 00 00 00  7.....(.........
+[11347.617286] SSP<-MCU: 37 01 e5 fc ff ff 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11347.617292] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11347.617305] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11347607824229 diff: 0 latency: 11347607824229
+[11347.617315] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11347607835998 diff: 0 latency: 11347607835998
+[11347.797078] SSP<-MCU: 02 00 26 00                                      ..&.
+[11347.797087] SSP<-MCU: 37 00 d7 ff e3 0c 26 09 00 00 00 00 00 00 00 00  7.....&.........
+[11347.797094] SSP<-MCU: 37 01 cd 00 00 00 6f ff ff ff f6 04 00 00 00 00  7.....o.........
+[11347.797100] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11347.797112] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11347787631613 diff: 0 latency: 11347787631613
+[11347.797122] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11347787643383 diff: 0 latency: 11347787643383
+[11347.977066] SSP<-MCU: 02 00 26 00                                      ..&.
+[11347.977075] SSP<-MCU: 37 00 d8 ff e3 0c 29 09 00 00 00 00 00 00 00 00  7.....).........
+[11347.977082] SSP<-MCU: 37 01 cd 00 00 00 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11347.977089] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11347.977101] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11347967620344 diff: 0 latency: 11347967620344
+[11347.977111] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11347967633113 diff: 0 latency: 11347967633113
+[11348.157234] SSP<-MCU: 02 00 26 00                                      ..&.
+[11348.157248] SSP<-MCU: 37 00 da ff e0 0c 2a 09 00 00 00 00 00 00 00 00  7.....*.........
+[11348.157256] SSP<-MCU: 37 01 cd 00 00 00 6f ff ff ff 26 fd ff ff 00 00  7.....o...&.....
+[11348.157262] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11348.157275] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11348147794267 diff: 0 latency: 11348147794267
+[11348.157284] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11348147805652 diff: 0 latency: 11348147805652
+[11348.337315] SSP<-MCU: 02 00 5e 00                                      ..^.
+[11348.337325] SSP<-MCU: 37 00 d9 ff e5 0c 25 09 00 00 00 00 00 00 00 00  7.....%.........
+[11348.337332] SSP<-MCU: 37 01 e5 fc ff ff 6f ff ff ff 26 fd ff ff 00 00  7.....o...&.....
+[11348.337338] SSP<-MCU: 00 00 00 00 00 00 03 35 00 53 65 6e 73 6f 72 5f  .......5.Sensor_
+[11348.337345] SSP<-MCU: 47 79 72 6f 2d 31 38 2c 2d 31 2c 31 30 2c 2d 30  Gyro-18,-1,10,-0
+[11348.337351] SSP<-MCU: 2e 30 30 30 2c 2d 30 2e 30 30 30 2c 2d 30 2e 30  .000,-0.000,-0.0
+[11348.337358] SSP<-MCU: 30 30 2c 20 31 38 30 2c 32 30 2c 20 30 00        00, 180,20, 0.
+[11348.337370] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11348327889728 diff: 0 latency: 11348327889728
+[11348.337379] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11348327901113 diff: 0 latency: 11348327901113
+[11348.517024] SSP<-MCU: 02 00 26 00                                      ..&.
+[11348.517034] SSP<-MCU: 37 00 d7 ff e8 0c 2a 09 00 00 00 00 00 00 00 00  7.....*.........
+[11348.517040] SSP<-MCU: 37 01 cd 00 00 00 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11348.517047] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11348.517059] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11348507578728 diff: 0 latency: 11348507578728
+[11348.517069] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11348507590267 diff: 0 latency: 11348507590267
+[11348.597303] SSP<-MCU: 02 00 31 00                                      ..1.
+[11348.597315] SSP<-MCU: 03 2e 00 53 65 6e 73 6f 72 5f 41 43 43 2d 2d 33  ...Sensor_ACC--3
+[11348.597321] SSP<-MCU: 33 2c 33 33 30 30 2c 32 33 34 35 2c 31 38 30 2c  3,3300,2345,180,
+[11348.597328] SSP<-MCU: 32 30 20 6c 64 6f 5f 74 6f 67 67 6c 65 20 3a 30  20 ldo_toggle :0
+[11348.597334] SSP<-MCU: 00                                               .
+[11348.697359] SSP<-MCU: 02 00 26 00                                      ..&.
+[11348.697368] SSP<-MCU: 37 00 d8 ff e2 0c 2a 09 00 00 00 00 00 00 00 00  7.....*.........
+[11348.697375] SSP<-MCU: 37 01 cd 00 00 00 57 03 00 00 0e 01 00 00 00 00  7.....W.........
+[11348.697382] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11348.697393] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11348687912920 diff: 0 latency: 11348687912920
+[11348.697403] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11348687924459 diff: 0 latency: 11348687924459
+[11348.877406] SSP<-MCU: 02 00 26 00                                      ..&.
+[11348.877415] SSP<-MCU: 37 00 da ff e7 0c 28 09 00 00 00 00 00 00 00 00  7.....(.........
+[11348.877422] SSP<-MCU: 37 01 b5 04 00 00 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11348.877430] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11348.877442] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11348867961074 diff: 0 latency: 11348867961074
+[11348.877452] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11348867973420 diff: 0 latency: 11348867973420
+[11349.057201] SSP<-MCU: 02 00 26 00                                      ..&.
+[11349.057216] SSP<-MCU: 37 00 ca ff e0 0c 31 09 00 00 00 00 00 00 00 00  7.....1.........
+[11349.057223] SSP<-MCU: 37 01 cd 00 00 00 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11349.057229] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11349.057242] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11349047761420 diff: 0 latency: 11349047761420
+[11349.057253] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11349047773805 diff: 0 latency: 11349047773805
+[11349.237275] SSP<-MCU: 02 00 26 00                                      ..&.
+[11349.237286] SSP<-MCU: 37 00 e5 ff e6 0c 20 09 00 00 00 00 00 00 00 00  7..... .........
+[11349.237292] SSP<-MCU: 37 01 3d 18 00 00 87 fb ff ff f6 04 00 00 00 00  7.=.............
+[11349.237299] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11349.237313] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11349227831920 diff: 0 latency: 11349227831920
+[11349.237323] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11349227844882 diff: 0 latency: 11349227844882
+[11349.358229] SSP<-MCU: 02 00 68 01                                      ..h.
+[11349.358239] SSP<-MCU: 03 65 01 53 65 6e 73 6f 72 5f 41 6c 67 6f 20 3d  .e.Sensor_Algo =
+[11349.358245] SSP<-MCU: 3e 20 0a 5b 53 53 50 5f 4d 43 55 5d 20 30 30 30  > .[SSP_MCU] 000
+[11349.358252] SSP<-MCU: 30 30 30 20 30 30 30 31 30 30 30 30 30 30 20 30  000 0001000000 0
+[11349.358258] SSP<-MCU: 30 30 30 30 30 30 30 30 30 20 30 30 30 30 30 30  000000000 000000
+[11349.358264] SSP<-MCU: 30 30 30 30 20 30 30 30 30 30 30 31 30 30 30 20  0000 0000001000 
+[11349.358270] SSP<-MCU: 30 30 30 30 30 30 30 30 30 30 20 30 30 30 30 30  0000000000 00000
+[11349.358276] SSP<-MCU: 30 30 30 30 30 20 30 30 30 30 30 30 30 30 30 30  00000 0000000000
+[11349.358283] SSP<-MCU: 0a 5b 53 53 50 5f 4d 43 55 5d 20 4c 43 44 20 4f  .[SSP_MCU] LCD O
+[11349.358289] SSP<-MCU: 6e 5f 4f 66 66 20 31 2c 20 41 50 5f 53 74 61 74  n_Off 1, AP_Stat
+[11349.358294] SSP<-MCU: 75 73 20 31 0a 5b 53 53 50 5f 4d 43 55 5d 53 65  us 1.[SSP_MCU]Se
+[11349.358301] SSP<-MCU: 6e 73 6f 72 5f 42 79 70 61 73 73 20 3d 3e 20 41  nsor_Bypass => A
+[11349.358307] SSP<-MCU: 43 43 3a 31 2c 31 38 30 2c 32 30 20 47 79 72 6f  CC:1,180,20 Gyro
+[11349.358313] SSP<-MCU: 3a 31 2c 31 38 30 2c 32 30 20 4d 61 67 3a 30 2c  :1,180,20 Mag:0,
+[11349.358319] SSP<-MCU: 2d 31 2c 2d 31 20 0a 20 4d 61 67 43 3a 30 2c 2d  -1,-1 . MagC:0,-
+[11349.358325] SSP<-MCU: 31 2c 2d 31 20 42 61 72 6f 3a 30 2c 2d 31 2c 2d  1,-1 Baro:0,-1,-
+[11349.358331] SSP<-MCU: 31 20 50 72 6f 78 3a 30 2c 2d 31 2c 2d 31 20 4c  1 Prox:0,-1,-1 L
+[11349.358337] SSP<-MCU: 69 67 68 74 3a 30 2c 2d 31 2c 2d 31 20 55 6e 47  ight:0,-1,-1 UnG
+[11349.358343] SSP<-MCU: 79 3a 30 2c 2d 31 2c 2d 31 20 0a 20 47 52 56 3a  y:0,-1,-1 . GRV:
+[11349.358349] SSP<-MCU: 30 2c 2d 31 2c 2d 31 20 52 56 3a 30 2c 2d 31 2c  0,-1,-1 RV:0,-1,
+[11349.358355] SSP<-MCU: 2d 31 20 42 75 6c 6b 3a 31 2c 36 30 20 54 69 6d  -1 Bulk:1,60 Tim
+[11349.358361] SSP<-MCU: 65 72 3a 32 30 20 56 44 49 53 20 3d 20 30 2c 20  er:20 VDIS = 0, 
+[11349.358367] SSP<-MCU: 56 44 49 53 5f 42 61 74 20 3d 20 30 2c 20 4d 6f  VDIS_Bat = 0, Mo
+[11349.358373] SSP<-MCU: 74 6f 72 20 3d 20 30 00                          tor = 0.
+[11349.417014] SSP<-MCU: 02 00 26 00                                      ..&.
+[11349.417027] SSP<-MCU: 37 00 ce ff dd 0c 32 09 00 00 00 00 00 00 00 00  7.....2.........
+[11349.417034] SSP<-MCU: 37 01 45 ed ff ff 6f ff ff ff 3e f9 ff ff 00 00  7.E...o...>.....
+[11349.417040] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11349.417052] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11349407572074 diff: 0 latency: 11349407572074
+[11349.417062] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11349407583458 diff: 0 latency: 11349407583458
+[11349.597279] SSP<-MCU: 02 00 26 00                                      ..&.
+[11349.597290] SSP<-MCU: 37 00 d3 ff eb 0c 23 09 00 00 00 00 00 00 00 00  7.....#.........
+[11349.597297] SSP<-MCU: 37 01 b5 04 00 00 6f ff ff ff f6 04 00 00 00 00  7.....o.........
+[11349.597304] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11349.597315] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11349587835112 diff: 0 latency: 11349587835112
+[11349.597325] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11349587846689 diff: 0 latency: 11349587846689
+[11349.777044] SSP<-MCU: 02 00 26 00                                      ..&.
+[11349.777054] SSP<-MCU: 37 00 db ff e3 0c 31 09 00 00 00 00 00 00 00 00  7.....1.........
+[11349.777061] SSP<-MCU: 37 01 15 f5 ff ff 6f ff ff ff 26 fd ff ff 00 00  7.....o...&.....
+[11349.777067] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11349.777079] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11349767598343 diff: 0 latency: 11349767598343
+[11349.777087] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11349767608766 diff: 0 latency: 11349767608766
+[11349.957064] SSP<-MCU: 02 00 26 00                                      ..&.
+[11349.957078] SSP<-MCU: 37 00 e0 ff e5 0c 2c 09 00 00 00 00 00 00 00 00  7.....,.........
+[11349.957086] SSP<-MCU: 37 01 fd f8 ff ff 87 fb ff ff 0e 01 00 00 00 00  7...............
+[11349.957093] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11349.957106] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11349947624381 diff: 0 latency: 11349947624381
+[11349.957117] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11349947637958 diff: 0 latency: 11349947637958
+[11350.137137] SSP<-MCU: 02 00 26 00                                      ..&.
+[11350.137146] SSP<-MCU: 37 00 e0 ff e7 0c 23 09 00 00 00 00 00 00 00 00  7.....#.........
+[11350.137153] SSP<-MCU: 37 01 b5 04 00 00 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11350.137159] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11350.137169] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11350127689535 diff: 0 latency: 11350127689535
+[11350.137177] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11350127699035 diff: 0 latency: 11350127699035
+[11350.317404] SSP<-MCU: 02 00 26 00                                      ..&.
+[11350.317414] SSP<-MCU: 37 00 d6 ff ea 0c 2c 09 00 00 00 00 00 00 00 00  7.....,.........
+[11350.317421] SSP<-MCU: 37 01 e5 fc ff ff 6f ff ff ff 26 fd ff ff 00 00  7.....o...&.....
+[11350.317428] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11350.317439] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11350307958342 diff: 0 latency: 11350307958342
+[11350.317448] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11350307969419 diff: 0 latency: 11350307969419
+[11350.497180] SSP<-MCU: 02 00 26 00                                      ..&.
+[11350.497191] SSP<-MCU: 37 00 d2 ff e3 0c 25 09 00 00 00 00 00 00 00 00  7.....%.........
+[11350.497198] SSP<-MCU: 37 01 cd 00 00 00 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11350.497205] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11350.497217] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11350487736381 diff: 0 latency: 11350487736381
+[11350.497226] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11350487747919 diff: 0 latency: 11350487747919
+[11350.677087] SSP<-MCU: 02 00 26 00                                      ..&.
+[11350.677098] SSP<-MCU: 37 00 d3 ff e8 0c 29 09 00 00 00 00 00 00 00 00  7.....).........
+[11350.677105] SSP<-MCU: 37 01 cd 00 00 00 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11350.677112] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11350.677124] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11350667643957 diff: 0 latency: 11350667643957
+[11350.677133] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11350667654496 diff: 0 latency: 11350667654496
+[11350.857314] SSP<-MCU: 02 00 26 00                                      ..&.
+[11350.857324] SSP<-MCU: 37 00 db ff eb 0c 27 09 00 00 00 00 00 00 00 00  7.....'.........
+[11350.857331] SSP<-MCU: 37 01 cd 00 00 00 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11350.857337] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11350.857352] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11350847870727 diff: 0 latency: 11350847870727
+[11350.857362] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11350847883150 diff: 0 latency: 11350847883150
+[11351.037096] SSP<-MCU: 02 00 26 00                                      ..&.
+[11351.037112] SSP<-MCU: 37 00 d7 ff e8 0c 27 09 00 00 00 00 00 00 00 00  7.....'.........
+[11351.037142] SSP<-MCU: 37 01 b5 04 00 00 6f ff ff ff 26 fd ff ff 00 00  7.....o...&.....
+[11351.037149] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11351.037162] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11351027680688 diff: 0 latency: 11351027680688
+[11351.037171] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11351027692342 diff: 0 latency: 11351027692342
+[11351.216967] SSP<-MCU: 02 00 26 00                                      ..&.
+[11351.216976] SSP<-MCU: 37 00 cd ff ed 0c 1b 09 00 00 00 00 00 00 00 00  7...............
+[11351.216982] SSP<-MCU: 37 01 b5 04 00 00 57 03 00 00 0e 01 00 00 00 00  7.....W.........
+[11351.216988] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11351.216997] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11351207517611 diff: 0 latency: 11351207517611
+[11351.217004] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11351207526188 diff: 0 latency: 11351207526188
+[11351.396902] SSP<-MCU: 02 00 26 00                                      ..&.
+[11351.396912] SSP<-MCU: 37 00 cc ff ea 0c 1d 09 00 00 00 00 00 00 00 00  7...............
+[11351.396919] SSP<-MCU: 37 01 9d 08 00 00 6f ff ff ff 0e 01 00 00 00 00  7.....o.........
+[11351.396926] SSP<-MCU: 00 00 00 00 00 00                                ......
+[11351.396937] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 0 current_ts: 11351387456995 diff: 0 latency: 11351387456995
+[11351.396946] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 0 current_ts: 11351387467380 diff: 0 latency: 11351387467380
+[11351.442795] [SSPBBD] Nuxel BBD peer detached
+[11352.807185] [SSP]: debug_work_func(27) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 3 EC: 0 GPS: false
+[11358.951101] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 3 EC: 0 GPS: false
+[11358.951167] [SSP] : debug_work_func - uTimeOutCnt(0), pending(0)
+[11364.838419] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 4 EC: 0 GPS: false
+[11370.983072] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 4 EC: 0 GPS: false
+[11376.870955] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 4 EC: 0 GPS: false
+[11382.759187] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 4 EC: 0 GPS: false
+[11388.903315] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 4 EC: 0 GPS: false
+[11394.791382] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 4 EC: 0 GPS: false
+[11400.935202] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 4 EC: 0 GPS: false
+[11406.823184] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 4 EC: 0 GPS: false
+[11412.965833] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 4 EC: 0 GPS: false
+[11418.855236] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 4 EC: 0 GPS: false
+[11424.743285] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 4 EC: 0 GPS: false
+[11430.887073] [SSP]: debug_work_func(0) - Sensor state: 0xf773f07f6bf, RC: 5(0, 0, 0), CC: 0, TC: 0 NSC: 4 EC: 0 GPS: false
+[11433.237872] [SSPBBD] Nuxel BBD peer attached (userspace bridge)
+[11433.865074] SSP<-MCU: 02 00 f4 01                                      ....
+[11433.865092] SSP<-MCU: 03 f1 01 50 44 3a 20 55 54 20 33 0a 43 50 55 41  ...PD: UT 3.CPUA
+[11433.865098] SSP<-MCU: 52 54 20 53 65 6e 64 20 4d 53 47 2b 2b 0a 53 53  RT Send MSG++.SS
+[11433.865105] SSP<-MCU: 50 5f 42 43 4f 4d 5f 49 32 43 5f 52 65 61 64 5f  P_BCOM_I2C_Read_
+[11433.865111] SSP<-MCU: 46 61 69 6c 20 3d 20 32 20 2d 31 30 0a 49 52 45  Fail = 2 -10.IRE
+[11433.865117] SSP<-MCU: 20 39 20 32 2c 20 32 0a 53 53 50 5f 42 43 4f 4d   9 2, 2.SSP_BCOM
+[11433.865123] SSP<-MCU: 5f 49 32 43 5f 52 65 61 64 5f 46 61 69 6c 20 3d  _I2C_Read_Fail =
+[11433.865129] SSP<-MCU: 20 32 20 2d 31 30 0a 49 52 45 20 39 20 32 2c 20   2 -10.IRE 9 2, 
+[11433.865135] SSP<-MCU: 31 0a 53 53 50 5f 42 43 4f 4d 5f 49 32 43 5f 52  1.SSP_BCOM_I2C_R
+[11433.865141] SSP<-MCU: 65 61 64 5f 46 61 69 6c 20 3d 20 32 20 2d 31 30  ead_Fail = 2 -10
+[11433.865147] SSP<-MCU: 0a 49 52 45 20 39 20 32 2c 20 30 0a 53 53 50 5f  .IRE 9 2, 0.SSP_
+[11433.865153] SSP<-MCU: 4c 69 67 68 74 20 3d 20 54 43 53 33 34 30 37 0a  Light = TCS3407.
+[11433.865160] SSP<-MCU: 53 53 50 5f 56 44 49 53 5f 46 49 46 4f 5f 50 72  SSP_VDIS_FIFO_Pr
+[11433.865166] SSP<-MCU: 6f 62 65 0a 53 65 6e 73 6f 72 5f 4c 44 4f 5f 54  obe.Sensor_LDO_T
+[11433.865171] SSP<-MCU: 6f 67 67 6c 65 5f 63 6e 74 20 3d 20 30 20 7e 21  oggle_cnt = 0 ~!
+[11433.865177] SSP<-MCU: 0a 23 3e 50 52 50 0a 23 3e 34 39 31 30 20 43 48  .#>PRP.#>4910 CH
+[11433.865183] SSP<-MCU: 49 50 3a 30 78 31 38 20 52 45 56 3a 30 78 30 31  IP:0x18 REV:0x01
+[11433.865189] SSP<-MCU: 0a 64 65 76 69 63 65 49 64 3a 20 32 0a 23 3e 44  .deviceId: 2.#>D
+[11433.865194] SSP<-MCU: 45 56 49 4e 49 54 0a 23 3e 34 39 31 30 20 43 48  EVINIT.#>4910 CH
+[11433.865200] SSP<-MCU: 49 50 3a 30 78 31 38 20 52 45 56 3a 30 78 30 31  IP:0x18 REV:0x01
+[11433.865206] SSP<-MCU: 0a 23 3e 61 6d 73 5f 64 65 76 69 63 65 53 6f 66  .#>ams_deviceSof
+[11433.865212] SSP<-MCU: 74 52 65 73 65 74 20 53 74 61 72 74 0a 23 3e 61  tReset Start.#>a
+[11433.865218] SSP<-MCU: 6d 73 5f 64 65 76 69 63 65 53 6f 66 74 52 65 73  ms_deviceSoftRes
+[11433.865224] SSP<-MCU: 65 74 20 65 6e 64 0a 23 3e 50 52 58 5f 49 4e 49  et end.#>PRX_INI
+[11433.865230] SSP<-MCU: 54 0a 23 3e 20 6c 69 67 68 74 20 69 32 63 20 61  T.#> light i2c a
+[11433.865235] SSP<-MCU: 64 64 72 65 73 73 20 30 20 30 78 35 32 20 54 43  ddress 0 0x52 TC
+[11433.865241] SSP<-MCU: 53 33 34 30 37 0a 23 3e 33 34 30 37 20 43 48 49  S3407.#>3407 CHI
+[11433.865247] SSP<-MCU: 50 3a 30 78 31 38 20 52 45 56 3a 30 78 35 31 0a  P:0x18 REV:0x51.
+[11433.865253] SSP<-MCU: 23 3e 43 48 49 50 3a 30 78 31 38 20 52 45 56 3a  #>CHIP:0x18 REV:
+[11433.865259] SSP<-MCU: 30 78 35 31 0a 64 65 76 69 63 65 49 64 3a 20 30  0x51.deviceId: 0
+[11433.865265] SSP<-MCU: 78 32 0a 23 3e 54 43 53 33 34 30 37 20 44 45 56  x2.#>TCS3407 DEV
+[11433.865270] SSP<-MCU: 49 4e 49 54 0a 23 3e 4c 49 47 50 20 54 43 53 33  INIT.#>LIGP TCS3
+[11433.865276] SSP<-MCU: 34 30 37 00                                      407.
+[11433.865346] SSP<-MCU: 02 00 26 00                                      ..&.
+[11433.865352] SSP<-MCU: 03 23 00 53 53 50 5f 52 65 63 65 69 76 65 5f 66  .#.SSP_Receive_f
+[11433.865358] SSP<-MCU: 69 72 73 74 5f 74 69 6d 65 5f 6f 66 66 73 65 74  irst_time_offset
+[11433.865364] SSP<-MCU: 20 7e 20 21 21 00                                 ~ !!.
+[11433.865377] SSP<-MCU: 02 00 01 00                                      ....
+[11433.865382] SSP<-MCU: 0a                                               .
+[11433.865602] [SSPBBD] Sensors of MCU are ready!
+[11433.865644] [SSPBBD] Nuxel peer tx hdr=0f len=1 opt=0000 payload=0 -> 11
+[11433.866157] SSP<-MCU: 02 00 19 00                                      ....
+[11433.866167] SSP<-MCU: 03 16 00 4d 43 55 20 49 6e 69 74 20 69 73 20 64  ...MCU Init is d
+[11433.866173] SSP<-MCU: 6f 6e 65 20 7e 20 21 21 00                       one ~ !!.
+[11433.866190] SSP<-MCU: 02 00 de 00                                      ....
+[11433.866196] SSP<-MCU: 03 db 00 41 64 64 5f 46 69 72 73 74 20 31 20 31  ...Add_First 1 1
+[11433.866202] SSP<-MCU: 0a 61 64 64 5f 41 44 5f 41 52 20 31 2c 20 31 20  .add_AD_AR 1, 1 
+[11433.866208] SSP<-MCU: 31 20 31 2c 20 32 30 20 32 30 0a 53 53 50 5f 47  1 1, 20 20.SSP_G
+[11433.866214] SSP<-MCU: 79 72 6f 5f 66 69 6e 61 6c 20 67 79 72 6f 20 72  yro_final gyro r
+[11433.866220] SSP<-MCU: 61 74 65 20 3d 20 32 30 0a 5b 53 53 50 5d 20 47  ate = 20.[SSP] G
+[11433.866226] SSP<-MCU: 59 65 44 52 20 30 78 33 0a 46 49 46 4f 5f 4c 53  YeDR 0x3.FIFO_LS
+[11433.866232] SSP<-MCU: 4d 36 44 53 4f 5f 53 65 74 4f 44 52 0a 46 49 46  M6DSO_SetODR.FIF
+[11433.866238] SSP<-MCU: 4f 5f 4c 53 4d 36 44 53 4f 5f 53 65 74 4f 44 52  O_LSM6DSO_SetODR
+[11433.866244] SSP<-MCU: 0a 67 5f 70 74 53 68 2d 3e 63 54 69 6d 65 72 20  .g_ptSh->cTimer 
+[11433.866250] SSP<-MCU: 3d 20 32 30 0a 73 65 74 5f 72 74 63 20 32 30 0a  = 20.set_rtc 20.
+[11433.866255] SSP<-MCU: 53 53 50 5f 47 79 72 6f 20 72 65 73 65 74 20 66  SSP_Gyro reset f
+[11433.866262] SSP<-MCU: 69 72 73 74 20 61 6c 67 6f 20 67 79 72 6f 20 62  irst algo gyro b
+[11433.866268] SSP<-MCU: 75 66 66 65 72 0a 53 53 50 5f 43 41 4c 5f 47 79  uffer.SSP_CAL_Gy
+[11433.866274] SSP<-MCU: 72 6f 5f 69 6e 69 74 5f 63 61 6c 20 31 00        ro_init_cal 1.
+[11433.866398] SSP<-MCU: 02 00 96 00                                      ....
+[11433.866404] SSP<-MCU: 03 93 00 41 63 63 5f 46 53 5f 4f 70 65 6e 20 3d  ...Acc_FS_Open =
+[11433.866411] SSP<-MCU: 20 30 78 37 30 20 30 78 63 0a 41 4b 4f 0a 41 64   0x70 0xc.AKO.Ad
+[11433.866417] SSP<-MCU: 64 5f 46 69 72 73 74 20 30 20 31 0a 61 64 64 5f  d_First 0 1.add_
+[11433.866423] SSP<-MCU: 41 44 5f 41 52 20 30 2c 20 31 20 31 20 31 2c 20  AD_AR 0, 1 1 1, 
+[11433.866429] SSP<-MCU: 32 30 20 32 30 0a 53 4d 41 20 33 33 20 30 20 30  20 20.SMA 33 0 0
+[11433.866435] SSP<-MCU: 20 30 0a 47 59 52 4f 43 41 4c 20 43 61 6c 20 49   0.GYROCAL Cal I
+[11433.866441] SSP<-MCU: 6e 69 74 21 21 0a 5b 53 53 50 5d 20 41 6c 67 6f  nit!!.[SSP] Algo
+[11433.866448] SSP<-MCU: 20 33 33 20 69 73 20 61 64 64 65 64 0a 53 53 50   33 is added.SSP
+[11433.866454] SSP<-MCU: 5f 43 41 4c 5f 53 74 61 72 74 2d 45 6e 64 20 31  _CAL_Start-End 1
+[11433.866460] SSP<-MCU: 20 31 20 31 37 00                                 1 17.
+[11433.867264] SSP<-MCU: 02 00 90 00                                      ....
+[11433.867273] SSP<-MCU: 03 8d 00 53 53 50 5f 42 75 6c 6b 20 3d 20 32 38  ...SSP_Bulk = 28
+[11433.867279] SSP<-MCU: 20 36 30 0a 41 64 64 5f 46 69 72 73 74 20 32 38   60.Add_First 28
+[11433.867285] SSP<-MCU: 20 31 0a 61 64 64 5f 41 44 5f 41 52 20 32 38 2c   1.add_AD_AR 28,
+[11433.867292] SSP<-MCU: 20 31 20 31 20 31 2c 20 36 30 20 36 30 0a 53 4d   1 1 1, 60 60.SM
+[11433.867298] SSP<-MCU: 41 20 36 36 20 30 20 30 20 32 38 0a 5b 53 53 50  A 66 0 0 28.[SSP
+[11433.867304] SSP<-MCU: 5d 20 41 63 63 20 43 61 6c 20 49 6e 69 74 21 21  ] Acc Cal Init!!
+[11433.867310] SSP<-MCU: 0a 5b 53 53 50 5d 20 41 6c 67 6f 20 36 36 20 69  .[SSP] Algo 66 i
+[11433.867316] SSP<-MCU: 73 20 61 64 64 65 64 0a 53 53 50 5f 43 41 4c 5f  s added.SSP_CAL_
+[11433.867322] SSP<-MCU: 53 74 61 72 74 2d 45 6e 64 20 30 20 31 20 31 00  Start-End 0 1 1.
+[11433.867356] SSP<-MCU: 00 00 01 00                                      ....
+[11433.867584] [SSP] MCU device ID = 85, reading ID = 85
+[11433.867600] [SSPBBD] Nuxel peer tx hdr=b6 len=2 opt=0001 payload=2 -> 13
+[11433.871837] SSP<-MCU: 01 00 02 00                                      ....
+[11433.871890] [SSPBBD] Nuxel peer tx hdr=f1 len=3 opt=0001 payload=3 -> 14
+[11433.877363] SSP<-MCU: 01 00 03 00                                      ....
+[11433.877469] [SSPBBD] Nuxel peer tx hdr=ec len=1 opt=0001 payload=1 -> 12
+[11433.877933] SSP<-MCU: 02 00 1f 00                                      ....
+[11433.877943] SSP<-MCU: 03 1c 00 53 53 50 5f 42 65 79 6f 6e 64 20 3d 20  ...SSP_Beyond = 
+[11433.877951] SSP<-MCU: 32 2c 20 48 57 5f 52 45 56 20 3d 20 32 36 00     2, HW_REV = 26.
+[11433.882570] SSP<-MCU: 01 00 01 00                                      ....
+[11433.882652] [SSPBBD] Nuxel peer tx hdr=f4 len=8 opt=0000 payload=0 -> 11
+[11433.883792] SSP<-MCU: 02 00 36 00                                      ..6.
+[11433.883801] SSP<-MCU: 03 33 00 5b 53 53 50 5d 20 61 70 5f 73 65 74 5f  .3.[SSP] ap_set_
+[11433.883808] SSP<-MCU: 64 61 74 61 20 28 31 31 34 31 29 20 53 48 5f 4d  data (1141) SH_M
+[11433.883814] SSP<-MCU: 53 47 32 53 53 50 5f 47 4c 41 53 53 5f 54 59 50  SG2SSP_GLASS_TYP
+[11433.883820] SSP<-MCU: 45 20 28 30 29 00                                E (0).
+[11433.883897] SSP<-MCU: 00 00 08 00                                      ....
+[11433.883971] [SSPBBD] Nuxel peer tx hdr=01 len=3 opt=0000 payload=0 -> 11
+[11433.891373] SSP<-MCU: 02 00 66 01                                      ..f.
+[11433.891391] SSP<-MCU: 03 63 01 53 65 6e 73 6f 72 5f 41 6c 67 6f 20 3d  .c.Sensor_Algo =
+[11433.891399] SSP<-MCU: 3e 20 0a 5b 53 53 50 5f 4d 43 55 5d 20 30 30 30  > .[SSP_MCU] 000
+[11433.891405] SSP<-MCU: 30 30 30 20 30 30 30 31 30 30 30 30 30 30 20 30  000 0001000000 0
+[11433.891412] SSP<-MCU: 30 30 30 30 30 30 30 30 30 20 30 30 30 30 30 30  000000000 000000
+[11433.891418] SSP<-MCU: 30 30 30 30 20 30 30 30 30 30 30 31 30 30 30 20  0000 0000001000 
+[11433.891424] SSP<-MCU: 30 30 30 30 30 30 30 30 30 30 20 30 30 30 30 30  0000000000 00000
+[11433.891430] SSP<-MCU: 30 30 30 30 30 20 30 30 30 30 30 30 30 30 30 30  00000 0000000000
+[11433.891435] SSP<-MCU: 0a 5b 53 53 50 5f 4d 43 55 5d 20 4c 43 44 20 4f  .[SSP_MCU] LCD O
+[11433.891441] SSP<-MCU: 6e 5f 4f 66 66 20 31 2c 20 41 50 5f 53 74 61 74  n_Off 1, AP_Stat
+[11433.891448] SSP<-MCU: 75 73 20 31 0a 5b 53 53 50 5f 4d 43 55 5d 53 65  us 1.[SSP_MCU]Se
+[11433.891453] SSP<-MCU: 6e 73 6f 72 5f 42 79 70 61 73 73 20 3d 3e 20 41  nsor_Bypass => A
+[11433.891459] SSP<-MCU: 43 43 3a 30 2c 2d 31 2c 32 30 20 47 79 72 6f 3a  CC:0,-1,20 Gyro:
+[11433.891466] SSP<-MCU: 30 2c 2d 31 2c 32 30 20 4d 61 67 3a 30 2c 2d 31  0,-1,20 Mag:0,-1
+[11433.891476] SSP<-MCU: 2c 2d 31 20 0a 20 4d 61 67 43 3a 30 2c 2d 31 2c  ,-1 . MagC:0,-1,
+[11433.891482] SSP<-MCU: 2d 31 20 42 61 72 6f 3a 30 2c 2d 31 2c 2d 31 20  -1 Baro:0,-1,-1 
+[11433.891488] SSP<-MCU: 50 72 6f 78 3a 30 2c 2d 31 2c 2d 31 20 4c 69 67  Prox:0,-1,-1 Lig
+[11433.891494] SSP<-MCU: 68 74 3a 30 2c 2d 31 2c 2d 31 20 55 6e 47 79 3a  ht:0,-1,-1 UnGy:
+[11433.891500] SSP<-MCU: 30 2c 2d 31 2c 2d 31 20 0a 20 47 52 56 3a 30 2c  0,-1,-1 . GRV:0,
+[11433.891506] SSP<-MCU: 2d 31 2c 2d 31 20 52 56 3a 30 2c 2d 31 2c 2d 31  -1,-1 RV:0,-1,-1
+[11433.891512] SSP<-MCU: 20 42 75 6c 6b 3a 31 2c 36 30 20 54 69 6d 65 72   Bulk:1,60 Timer
+[11433.891518] SSP<-MCU: 3a 32 30 20 56 44 49 53 20 3d 20 30 2c 20 56 44  :20 VDIS = 0, VD
+[11433.891524] SSP<-MCU: 49 53 5f 42 61 74 20 3d 20 30 2c 20 4d 6f 74 6f  IS_Bat = 0, Moto
+[11433.891530] SSP<-MCU: 72 20 3d 20 30 00                                r = 0.
+[11433.891641] SSP<-MCU: 00 00 03 00                                      ....
+[11433.891790] [SSPBBD] Nuxel peer tx hdr=fd len=27 opt=0001 payload=27 -> 38
+[11433.896350] SSP<-MCU: 01 00 1b 00                                      ....
+[11433.896479] [SSPBBD] Nuxel peer tx hdr=46 len=13 opt=0001 payload=13 -> 24
+[11433.898860] SSP<-MCU: 01 00 0d 00                                      ....
+[11433.898954] [SSPBBD] Nuxel peer tx hdr=b3 len=4 opt=0001 payload=4 -> 15
+[11433.901229] SSP<-MCU: 01 00 04 00                                      ....
+[11433.901335] [SSPBBD] Nuxel peer tx hdr=f0 len=4 opt=0000 payload=0 -> 11
+[11433.903150] SSP<-MCU: 02 00 33 00                                      ..3.
+[11433.903162] SSP<-MCU: 03 30 00 52 65 63 65 69 76 65 5f 54 48 4d 5f 30  .0.Receive_THM_0
+[11433.903168] SSP<-MCU: 5f 54 48 20 3d 20 31 30 30 38 2c 20 52 65 63 65  _TH = 1008, Rece
+[11433.903175] SSP<-MCU: 69 76 65 5f 54 48 4d 5f 31 5f 54 48 20 3d 20 39  ive_THM_1_TH = 9
+[11433.903181] SSP<-MCU: 39 39 00                                         99.
+[11433.903378] SSP<-MCU: 00 00 04 00                                      ....
+[11433.903489] [SSPBBD] Nuxel peer tx hdr=e1 len=1 opt=0000 payload=0 -> 11
+[11433.904655] SSP<-MCU: 00 00 01 00                                      ....
+[11433.904740] [SSPBBD] Nuxel peer tx hdr=91 len=8 opt=0001 payload=8 -> 19
+[11433.909061] SSP<-MCU: 01 00 08 00                                      ....
+[11433.909154] [SSPBBD] Nuxel peer tx hdr=96 len=1 opt=0001 payload=1 -> 12
+[11433.913937] SSP<-MCU: 01 00 01 00                                      ....
+[11433.914065] [SSPBBD] Nuxel peer tx hdr=cd len=12 opt=0001 payload=12 -> 23
+[11433.914266] SSP<-MCU: 02 00 3d 00                                      ..=.
+[11433.914275] SSP<-MCU: 03 3a 00 53 53 50 5f 42 65 79 6f 6e 64 20 41 4f  .:.SSP_Beyond AO
+[11433.914282] SSP<-MCU: 52 20 3d 20 33 35 35 37 2c 20 4c 75 6d 69 6e 61  R = 3557, Lumina
+[11433.914288] SSP<-MCU: 6e 63 65 20 3d 20 31 32 38 30 30 0a 23 3e 6b 65  nce = 12800.#>ke
+[11433.914295] SSP<-MCU: 65 70 20 61 6c 67 6f 20 6d 6f 64 65 00           ep algo mode.
+[11433.916862] SSP<-MCU: 01 00 0c 00                                      ....
+[11433.917366] SSP<-MCU: 02 00 5b 00                                      ..[.
+[11433.917380] SSP<-MCU: 03 58 00 53 53 50 5f 48 41 4c 4c 5f 49 43 20 3d  .X.SSP_HALL_IC =
+[11433.917387] SSP<-MCU: 20 30 0a 23 3e 20 63 6f 76 65 72 5f 6f 70 65 6e   0.#> cover_open
+[11433.917393] SSP<-MCU: 20 37 20 37 2c 20 6c 75 78 5f 63 68 61 6e 67 65   7 7, lux_change
+[11433.917399] SSP<-MCU: 64 20 30 0a 23 3e 63 6f 76 65 72 20 73 74 61 74  d 0.#>cover stat
+[11433.917405] SSP<-MCU: 65 20 6c 61 73 74 20 30 20 6e 6f 77 20 30 20 73  e last 0 now 0 s
+[11433.917411] SSP<-MCU: 65 74 20 30 20 63 6e 74 20 30 00                 et 0 cnt 0.
+[11433.917577] [SSPBBD] Nuxel peer tx hdr=ce len=6 opt=0001 payload=6 -> 17
+[11433.922633] SSP<-MCU: 01 00 06 00                                      ....
+[11433.922737] [SSPBBD] Nuxel peer tx hdr=a1 len=10 opt=0001 payload=10 -> 21
+[11433.923042] SSP<-MCU: 02 00 3f 00                                      ..?.
+[11433.923051] SSP<-MCU: 03 3c 00 5b 53 53 50 5d 20 52 43 56 20 47 79 72  .<.[SSP] RCV Gyr
+[11433.923057] SSP<-MCU: 43 61 6c 3d 20 30 0a 5b 53 53 50 5d 20 52 43 56  Cal= 0.[SSP] RCV
+[11433.923063] SSP<-MCU: 20 47 79 72 43 61 6c 3d 20 30 0a 5b 53 53 50 5d   GyrCal= 0.[SSP]
+[11433.923069] SSP<-MCU: 20 52 43 56 20 47 79 72 43 61 6c 3d 20 30 00      RCV GyrCal= 0.
+[11433.924833] SSP<-MCU: 02 00 42 00                                      ..B.
+[11433.924847] SSP<-MCU: 03 3f 00 5b 53 53 50 4a 5d 20 52 43 56 20 41 63  .?.[SSPJ] RCV Ac
+[11433.924854] SSP<-MCU: 63 43 61 6c 3d 20 30 0a 5b 53 53 50 4a 5d 20 52  cCal= 0.[SSPJ] R
+[11433.924861] SSP<-MCU: 43 56 20 41 63 63 43 61 6c 3d 20 30 0a 5b 53 53  CV AccCal= 0.[SS
+[11433.924867] SSP<-MCU: 50 4a 5d 20 52 43 56 20 41 63 63 43 61 6c 3d 20  PJ] RCV AccCal= 
+[11433.924873] SSP<-MCU: 30 00                                            0.
+[11433.924895] SSP<-MCU: 01 00 0a 00                                      ....
+[11433.925021] [SSPBBD] Nuxel peer tx hdr=a1 len=10 opt=0001 payload=10 -> 21
+[11433.931129] SSP<-MCU: 01 00 0a 00                                      ....
+[11433.931282] [SSPBBD] Nuxel peer tx hdr=b5 len=1 opt=0001 payload=1 -> 12
+[11433.931602] SSP<-MCU: 02 00 43 00                                      ..C.
+[11433.931618] SSP<-MCU: 03 40 00 41 44 44 20 3d 20 30 20 31 20 31 0a 6e  .@.ADD = 0 1 1.n
+[11433.931624] SSP<-MCU: 6f 6e 5f 62 61 74 63 68 69 6e 67 20 6d 6f 64 65  on_batching mode
+[11433.931630] SSP<-MCU: 20 30 20 31 38 30 0a 61 64 64 5f 41 44 5f 41 52   0 180.add_AD_AR
+[11433.931636] SSP<-MCU: 20 30 2c 20 32 20 30 20 31 2c 20 31 38 30 20 31   0, 2 0 1, 180 1
+[11433.931642] SSP<-MCU: 38 30 00                                         80.
+[11433.935906] SSP<-MCU: 01 00 01 00                                      ....
+[11433.935988] [SSPBBD] Nuxel peer tx hdr=f2 len=8 opt=0001 payload=8 -> 19
+[11433.936346] SSP<-MCU: 02 00 61 00                                      ..a.
+[11433.936358] SSP<-MCU: 03 5e 00 41 44 44 20 3d 20 31 20 31 20 31 0a 6e  .^.ADD = 1 1 1.n
+[11433.936364] SSP<-MCU: 6f 6e 5f 62 61 74 63 68 69 6e 67 20 6d 6f 64 65  on_batching mode
+[11433.936370] SSP<-MCU: 20 31 20 31 38 30 0a 61 64 64 5f 41 44 5f 41 52   1 180.add_AD_AR
+[11433.936376] SSP<-MCU: 20 31 2c 20 32 20 30 20 31 2c 20 31 38 30 20 31   1, 2 0 1, 180 1
+[11433.936383] SSP<-MCU: 38 30 0a 53 53 50 5f 47 79 72 6f 5f 66 69 6e 61  80.SSP_Gyro_fina
+[11433.936389] SSP<-MCU: 6c 20 67 79 72 6f 20 72 61 74 65 20 3d 20 32 30  l gyro rate = 20
+[11433.936395] SSP<-MCU: 00                                               .
+[11433.940123] SSP<-MCU: 01 00 08 00                                      ....
+[11433.940231] [SSPBBD] Nuxel peer tx hdr=49 len=28 opt=0001 payload=28 -> 39
+[11433.940387] SSP<-MCU: 02 00 10 00                                      ....
+[11433.940395] SSP<-MCU: 03 0d 00 53 53 50 5f 56 44 49 53 5f 4f 66 66 00  ...SSP_VDIS_Off.
+[11433.943939] SSP<-MCU: 01 00 1c 00                                      ....
+[11433.944054] [SSPBBD] Nuxel peer tx hdr=db len=0 opt=0001 payload=0 -> 11
+[11433.944109] [SSPBBD] Nuxel peer tx hdr=d1 len=0 opt=0001 payload=0 -> 11
+[11433.944795] SSP<-MCU: 02 00 44 01                                      ..D.
+[11433.944813] SSP<-MCU: 03 41 01 23 3e 61 6d 73 5f 63 66 67 46 65 61 74  .A.#>ams_cfgFeat
+[11433.944820] SSP<-MCU: 5f 74 20 20 41 4d 53 5f 43 4f 4e 46 49 47 5f 50  _t  AMS_CONFIG_P
+[11433.944826] SSP<-MCU: 52 4f 58 20 6f 70 20 32 20 2c 20 64 61 74 61 20  ROX op 2 , data 
+[11433.944832] SSP<-MCU: 30 2c 6d 6f 64 65 20 30 0a 23 3e 74 68 72 65 73  0,mode 0.#>thres
+[11433.944838] SSP<-MCU: 68 6f 64 20 30 20 3d 20 30 0a 23 3e 61 6d 73 5f  hod 0 = 0.#>ams_
+[11433.944844] SSP<-MCU: 63 66 67 46 65 61 74 5f 74 20 20 41 4d 53 5f 43  cfgFeat_t  AMS_C
+[11433.944850] SSP<-MCU: 4f 4e 46 49 47 5f 50 52 4f 58 20 6f 70 20 33 20  ONFIG_PROX op 3 
+[11433.944856] SSP<-MCU: 2c 20 64 61 74 61 20 30 2c 6d 6f 64 65 20 30 0a  , data 0,mode 0.
+[11433.944862] SSP<-MCU: 23 3e 74 68 72 65 73 68 6f 64 20 31 20 3d 20 30  #>threshod 1 = 0
+[11433.944868] SSP<-MCU: 0a 23 3e 61 6d 73 5f 63 66 67 46 65 61 74 5f 74  .#>ams_cfgFeat_t
+[11433.944874] SSP<-MCU: 20 20 41 4d 53 5f 43 4f 4e 46 49 47 5f 50 52 4f    AMS_CONFIG_PRO
+[11433.944880] SSP<-MCU: 58 20 6f 70 20 34 20 2c 20 64 61 74 61 20 30 2c  X op 4 , data 0,
+[11433.944887] SSP<-MCU: 6d 6f 64 65 20 30 0a 23 3e 74 68 72 65 73 68 6f  mode 0.#>thresho
+[11433.944892] SSP<-MCU: 64 20 32 20 3d 20 30 0a 23 3e 61 6d 73 5f 63 66  d 2 = 0.#>ams_cf
+[11433.944898] SSP<-MCU: 67 46 65 61 74 5f 74 20 20 41 4d 53 5f 43 4f 4e  gFeat_t  AMS_CON
+[11433.944904] SSP<-MCU: 46 49 47 5f 50 52 4f 58 20 6f 70 20 35 20 2c 20  FIG_PROX op 5 , 
+[11433.944910] SSP<-MCU: 64 61 74 61 20 30 2c 6d 6f 64 65 20 30 0a 23 3e  data 0,mode 0.#>
+[11433.944915] SSP<-MCU: 74 68 72 65 73 68 6f 64 20 33 20 3d 20 30 0a 23  threshod 3 = 0.#
+[11433.944921] SSP<-MCU: 3e 54 48 53 45 54 20 30 20 30 20 30 20 30 0a 61  >THSET 0 0 0 0.a
+[11433.944927] SSP<-MCU: 70 5f 74 79 70 65 20 32 2c 20 61 70 5f 72 65 76  p_type 2, ap_rev
+[11433.944932] SSP<-MCU: 20 32 36 00                                       26.
+[11433.945875] SSP<-MCU: 02 00 83 00                                      ....
+[11433.945891] SSP<-MCU: 03 80 00 23 3e 63 63 62 5f 61 6c 73 49 6e 69 74  ...#>ccb_alsInit
+[11433.945898] SSP<-MCU: 20 54 43 53 33 34 30 37 0a 23 3e 69 6e 69 74 41   TCS3407.#>initA
+[11433.945904] SSP<-MCU: 6c 67 20 54 43 53 33 34 30 37 0a 23 3e 4c 49 47  lg TCS3407.#>LIG
+[11433.945910] SSP<-MCU: 48 54 20 43 4f 45 46 20 2d 38 38 38 20 32 31 37  HT COEF -888 217
+[11433.945916] SSP<-MCU: 20 2d 34 34 34 20 31 31 31 35 20 33 38 35 31 20   -444 1115 3851 
+[11433.945924] SSP<-MCU: 31 39 39 34 20 31 34 35 32 0a 61 70 5f 74 79 70  1994 1452.ap_typ
+[11433.945930] SSP<-MCU: 65 5f 66 6f 72 5f 6c 69 67 68 74 20 32 2c 20 61  e_for_light 2, a
+[11433.945936] SSP<-MCU: 70 5f 72 65 76 5f 66 6f 72 5f 6c 69 67 68 74 20  p_rev_for_light 
+[11433.945941] SSP<-MCU: 32 36 00                                         26.
+[11434.124918] SSP<-MCU: 02 00 16 00                                      ....
+[11434.124932] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff d8 dc ff ff 2c 24  7.............,$
+[11434.124939] SSP<-MCU: 99 35 66 0a 00 00                                .5f...
+[11434.124948] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11434102170668 current_ts: 11434115468629 diff: 186652424 latency: 13297961
+[11434.305090] SSP<-MCU: 02 00 26 00                                      ..&.
+[11434.305107] SSP<-MCU: 37 00 d3 ff df 0c 31 09 2c b9 53 40 66 0a 00 00  7.....1.,.S@f...
+[11434.305115] SSP<-MCU: 37 01 b0 b9 ff ff 00 00 00 00 f0 d8 ff ff 2c b9  7.............,.
+[11434.305121] SSP<-MCU: 53 40 66 0a 00 00                                S@f...
+[11434.305130] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11434282170668 current_ts: 11434295650898 diff: 368928501 latency: 13480230
+[11434.305139] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11434282170668 current_ts: 11434295661205 diff: 180000000 latency: 13490537
+[11434.484927] SSP<-MCU: 02 00 26 00                                      ..&.
+[11434.484936] SSP<-MCU: 37 00 da ff dc 0c 33 09 2c 4e 0e 4b 66 0a 00 00  7.....3.,N.Kf...
+[11434.484942] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff d8 dc ff ff 2c 4e  7.............,N
+[11434.484948] SSP<-MCU: 0e 4b 66 0a 00 00                                .Kf...
+[11434.484958] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11434462170668 current_ts: 11434475478590 diff: 180000000 latency: 13307922
+[11434.484967] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11434462170668 current_ts: 11434475488897 diff: 180000000 latency: 13318229
+[11434.624854] SSP<-MCU: 02 00 2a 00                                      ..*.
+[11434.624863] SSP<-MCU: 03 27 00 43 50 55 41 52 54 20 53 65 6e 64 20 4d  .'.CPUART Send M
+[11434.624869] SSP<-MCU: 53 47 2d 2d 20 31 30 0a 43 50 55 41 52 54 20 72  SG-- 10.CPUART r
+[11434.624875] SSP<-MCU: 65 74 72 79 20 31 30 2d 2d 00                    etry 10--.
+[11434.665223] SSP<-MCU: 02 00 26 00                                      ..&.
+[11434.665237] SSP<-MCU: 37 00 e1 ff e7 0c 31 09 38 e1 c8 55 66 0a 00 00  7.....1.8..Uf...
+[11434.665244] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff d8 dc ff ff de e1  7...............
+[11434.665250] SSP<-MCU: c8 55 66 0a 00 00                                .Uf...
+[11434.665260] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11434642170168 current_ts: 11434655780474 diff: 179999500 latency: 13610306
+[11434.665270] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11434642170334 current_ts: 11434655791705 diff: 179999666 latency: 13621371
+[11434.845145] SSP<-MCU: 02 00 26 00                                      ..&.
+[11434.845165] SSP<-MCU: 37 00 de ff de 0c 2b 09 ea 74 83 60 66 0a 00 00  7.....+..t.`f...
+[11434.845171] SSP<-MCU: 37 01 b0 b9 ff ff 30 f8 ff ff c0 e0 ff ff e4 75  7.....0........u
+[11434.845177] SSP<-MCU: 83 60 66 0a 00 00                                .`f...
+[11434.845188] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11434822169834 current_ts: 11434835707782 diff: 179999666 latency: 13537948
+[11434.845198] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11434822170084 current_ts: 11434835720166 diff: 179999750 latency: 13550082
+[11435.025224] SSP<-MCU: 02 00 26 00                                      ..&.
+[11435.025239] SSP<-MCU: 37 00 db ff e1 0c 32 09 f0 08 3e 6b 66 0a 00 00  7.....2...>kf...
+[11435.025245] SSP<-MCU: 37 01 c8 b5 ff ff 18 fc ff ff f0 d8 ff ff 1c 0a  7...............
+[11435.025251] SSP<-MCU: 3e 6b 66 0a 00 00                                >kf...
+[11435.025262] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11435002169584 current_ts: 11435015781705 diff: 179999750 latency: 13612121
+[11435.025272] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11435002169884 current_ts: 11435015793897 diff: 179999800 latency: 13624013
+[11435.205203] SSP<-MCU: 02 00 26 00                                      ..&.
+[11435.205221] SSP<-MCU: 37 00 e4 ff e9 0c 23 09 28 9d f8 75 66 0a 00 00  7.....#.(..uf...
+[11435.205229] SSP<-MCU: 37 01 80 c1 ff ff 18 fc ff ff d8 dc ff ff 75 9e  7.............u.
+[11435.205235] SSP<-MCU: f8 75 66 0a 00 00                                .uf...
+[11435.205245] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11435182169384 current_ts: 11435195764935 diff: 179999800 latency: 13595551
+[11435.205255] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11435182169717 current_ts: 11435195777166 diff: 179999833 latency: 13607449
+[11435.344034] SSP<-MCU: 01 00 0c 00                                      ....
+[11435.384878] SSP<-MCU: 02 00 26 00                                      ..&.
+[11435.384886] SSP<-MCU: 37 00 dd ff e2 0c 2c 09 81 31 b3 80 66 0a 00 00  7.....,..1..f...
+[11435.384893] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff f0 d8 ff ff e6 32  7..............2
+[11435.384899] SSP<-MCU: b3 80 66 0a 00 00                                ..f...
+[11435.384908] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11435362169217 current_ts: 11435375428974 diff: 179999833 latency: 13259757
+[11435.384917] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11435362169574 current_ts: 11435375438820 diff: 179999857 latency: 13269246
+[11435.564987] SSP<-MCU: 02 00 26 00                                      ..&.
+[11435.564997] SSP<-MCU: 37 00 db ff e7 0c 29 09 f7 ca 6d 8b 66 0a 00 00  7.....)...m.f...
+[11435.565005] SSP<-MCU: 37 01 b0 b9 ff ff 18 fc ff ff d8 dc ff ff ce cb  7...............
+[11435.565012] SSP<-MCU: 6d 8b 66 0a 00 00                                m.f...
+[11435.565025] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11435542170359 current_ts: 11435555544320 diff: 180001142 latency: 13373961
+[11435.565036] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11435542170574 current_ts: 11435555558358 diff: 180001000 latency: 13387784
+[11435.638240] [SSPBBD] Nuxel peer tx hdr=a1 len=10 opt=0001 payload=10 -> 21
+[11435.644111] SSP<-MCU: 01 00 0a 00                                      ....
+[11435.644677] SSP<-MCU: 02 00 12 00                                      ....
+[11435.644691] SSP<-MCU: 03 0f 00 61 6c 72 65 61 64 79 20 6f 6e 20 3d 20  ...already on = 
+[11435.644698] SSP<-MCU: 30 00                                            0.
+[11435.649780] [SSPBBD] Nuxel peer tx hdr=a1 len=10 opt=0001 payload=10 -> 21
+[11435.656732] SSP<-MCU: 01 00 0a 00                                      ....
+[11435.661969] [SSPBBD] Nuxel stream: accel+gyro -> 0 (enable=0x3)
+[11435.665018] SSP<-MCU: 02 00 12 00                                      ....
+[11435.665029] SSP<-MCU: 03 0f 00 61 6c 72 65 61 64 79 20 6f 6e 20 3d 20  ...already on = 
+[11435.665038] SSP<-MCU: 31 00                                            1.
+[11435.744782] SSP<-MCU: 02 00 26 00                                      ..&.
+[11435.744790] SSP<-MCU: 37 00 db ff e3 0c 2d 09 7a 5f 28 96 66 0a 00 00  7.....-.z_(.f...
+[11435.744797] SSP<-MCU: 37 01 b0 b9 ff ff 18 fc ff ff d8 dc ff ff 5e 60  7.............^`
+[11435.744804] SSP<-MCU: 28 96 66 0a 00 00                                (.f...
+[11435.744816] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11435722170234 current_ts: 11435735335550 diff: 93425953 latency: 13165316
+[11435.744826] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11435722170462 current_ts: 11435735348281 diff: 81889450 latency: 13177819
+[11435.924882] SSP<-MCU: 02 00 26 00                                      ..&.
+[11435.924895] SSP<-MCU: 37 00 e7 ff ed 0c 2b 09 0a f4 e2 a0 66 0a 00 00  7.....+.....f...
+[11435.924902] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff d8 dc ff ff fa f4  7...............
+[11435.924908] SSP<-MCU: e2 a0 66 0a 00 00                                ..f...
+[11435.924920] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11435902170122 current_ts: 11435915439589 diff: 179999888 latency: 13269467
+[11435.924932] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11435902170362 current_ts: 11435915453666 diff: 179999900 latency: 13283304
+[11436.104941] SSP<-MCU: 02 00 26 00                                      ..&.
+[11436.104951] SSP<-MCU: 37 00 de ff e4 0c 2d 09 a6 88 9d ab 66 0a 00 00  7.....-.....f...
+[11436.104957] SSP<-MCU: 37 01 b0 b9 ff ff 00 00 00 00 d8 dc ff ff 9f 89  7...............
+[11436.104963] SSP<-MCU: 9d ab 66 0a 00 00                                ..f...
+[11436.104974] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11436082170022 current_ts: 11436095494012 diff: 179999900 latency: 13323990
+[11436.104984] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11436082170271 current_ts: 11436095506204 diff: 179999909 latency: 13335933
+[11436.284981] SSP<-MCU: 02 00 26 00                                      ..&.
+[11436.284990] SSP<-MCU: 37 00 d9 ff e8 0c 29 09 4b 1d 58 b6 66 0a 00 00  7.....).K.X.f...
+[11436.284996] SSP<-MCU: 37 01 b0 b9 ff ff 18 fc ff ff c0 e0 ff ff 4b 1e  7.............K.
+[11436.285002] SSP<-MCU: 58 b6 66 0a 00 00                                X.f...
+[11436.285013] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11436262169931 current_ts: 11436275533704 diff: 179999909 latency: 13363773
+[11436.285024] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11436262170187 current_ts: 11436275545588 diff: 179999916 latency: 13375401
+[11436.465444] SSP<-MCU: 02 00 26 00                                      ..&.
+[11436.465462] SSP<-MCU: 37 00 dc ff e1 0c 2d 09 f7 b1 12 c1 66 0a 00 00  7.....-.....f...
+[11436.465468] SSP<-MCU: 37 01 b0 b9 ff ff 30 f8 ff ff d8 dc ff ff fe b2  7.....0.........
+[11436.465476] SSP<-MCU: 12 c1 66 0a 00 00                                ..f...
+[11436.465555] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11436442169847 current_ts: 11436456074165 diff: 179999916 latency: 13904318
+[11436.465567] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11436442170110 current_ts: 11436456089127 diff: 179999923 latency: 13919017
+[11436.645292] SSP<-MCU: 02 00 26 00                                      ..&.
+[11436.645302] SSP<-MCU: 37 00 da ff e7 0c 28 09 aa 46 cd cb 66 0a 00 00  7.....(..F..f...
+[11436.645308] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff f0 d8 ff ff b6 47  7..............G
+[11436.645315] SSP<-MCU: cd cb 66 0a 00 00                                ..f...
+[11436.645328] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11436622169770 current_ts: 11436635846704 diff: 179999923 latency: 13676934
+[11436.645341] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11436622170038 current_ts: 11436635862088 diff: 179999928 latency: 13692050
+[11436.775795] [SSP]: debug_work_func(38) - Sensor state: 0xf773f07f6bf, RC: 6(0, 0, 0), CC: 0, TC: 0 NSC: 4 EC: 0 GPS: false
+[11436.824890] SSP<-MCU: 02 00 26 00                                      ..&.
+[11436.824899] SSP<-MCU: 37 00 d7 ff e6 0c 23 09 62 db 87 d6 66 0a 00 00  7.....#.b...f...
+[11436.824906] SSP<-MCU: 37 01 80 c1 ff ff 18 fc ff ff d8 dc ff ff 73 dc  7.............s.
+[11436.824913] SSP<-MCU: 87 d6 66 0a 00 00                                ..f...
+[11436.824924] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11436802169698 current_ts: 11436815444319 diff: 179999928 latency: 13274621
+[11436.824936] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11436802169971 current_ts: 11436815457396 diff: 179999933 latency: 13287425
+[11436.906493] SSP<-MCU: 02 00 68 01                                      ..h.
+[11436.906516] SSP<-MCU: 03 65 01 53 65 6e 73 6f 72 5f 41 6c 67 6f 20 3d  .e.Sensor_Algo =
+[11436.906532] SSP<-MCU: 3e 20 0a 5b 53 53 50 5f 4d 43 55 5d 20 30 30 30  > .[SSP_MCU] 000
+[11436.906546] SSP<-MCU: 30 30 30 20 30 30 30 31 30 30 30 30 30 30 20 30  000 0001000000 0
+[11436.906560] SSP<-MCU: 30 30 30 30 30 30 30 30 30 20 30 30 30 30 30 30  000000000 000000
+[11436.906573] SSP<-MCU: 30 30 30 30 20 30 30 30 30 30 30 31 30 30 30 20  0000 0000001000 
+[11436.906586] SSP<-MCU: 30 30 30 30 30 30 30 30 30 30 20 30 30 30 30 30  0000000000 00000
+[11436.906599] SSP<-MCU: 30 30 30 30 30 20 30 30 30 30 30 30 30 30 30 30  00000 0000000000
+[11436.906612] SSP<-MCU: 0a 5b 53 53 50 5f 4d 43 55 5d 20 4c 43 44 20 4f  .[SSP_MCU] LCD O
+[11436.906624] SSP<-MCU: 6e 5f 4f 66 66 20 31 2c 20 41 50 5f 53 74 61 74  n_Off 1, AP_Stat
+[11436.906637] SSP<-MCU: 75 73 20 31 0a 5b 53 53 50 5f 4d 43 55 5d 53 65  us 1.[SSP_MCU]Se
+[11436.906649] SSP<-MCU: 6e 73 6f 72 5f 42 79 70 61 73 73 20 3d 3e 20 41  nsor_Bypass => A
+[11436.906662] SSP<-MCU: 43 43 3a 31 2c 31 38 30 2c 32 30 20 47 79 72 6f  CC:1,180,20 Gyro
+[11436.906674] SSP<-MCU: 3a 31 2c 31 38 30 2c 32 30 20 4d 61 67 3a 30 2c  :1,180,20 Mag:0,
+[11436.906687] SSP<-MCU: 2d 31 2c 2d 31 20 0a 20 4d 61 67 43 3a 30 2c 2d  -1,-1 . MagC:0,-
+[11436.906699] SSP<-MCU: 31 2c 2d 31 20 42 61 72 6f 3a 30 2c 2d 31 2c 2d  1,-1 Baro:0,-1,-
+[11436.906712] SSP<-MCU: 31 20 50 72 6f 78 3a 30 2c 2d 31 2c 2d 31 20 4c  1 Prox:0,-1,-1 L
+[11436.906746] SSP<-MCU: 69 67 68 74 3a 30 2c 2d 31 2c 2d 31 20 55 6e 47  ight:0,-1,-1 UnG
+[11436.906759] SSP<-MCU: 79 3a 30 2c 2d 31 2c 2d 31 20 0a 20 47 52 56 3a  y:0,-1,-1 . GRV:
+[11436.906773] SSP<-MCU: 30 2c 2d 31 2c 2d 31 20 52 56 3a 30 2c 2d 31 2c  0,-1,-1 RV:0,-1,
+[11436.906785] SSP<-MCU: 2d 31 20 42 75 6c 6b 3a 31 2c 36 30 20 54 69 6d  -1 Bulk:1,60 Tim
+[11436.906798] SSP<-MCU: 65 72 3a 32 30 20 56 44 49 53 20 3d 20 30 2c 20  er:20 VDIS = 0, 
+[11436.906811] SSP<-MCU: 56 44 49 53 5f 42 61 74 20 3d 20 30 2c 20 4d 6f  VDIS_Bat = 0, Mo
+[11436.906823] SSP<-MCU: 74 6f 72 20 3d 20 30 00                          tor = 0.
+[11437.004957] SSP<-MCU: 02 00 26 00                                      ..&.
+[11437.004966] SSP<-MCU: 37 00 de ff e2 0c 26 09 1f 70 42 e1 66 0a 00 00  7.....&..pB.f...
+[11437.004973] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff d8 dc ff ff 34 71  7.............4q
+[11437.004979] SSP<-MCU: 42 e1 66 0a 00 00                                B.f...
+[11437.004991] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11436982169631 current_ts: 11436995510819 diff: 179999933 latency: 13341188
+[11437.005001] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11436982169908 current_ts: 11436995522742 diff: 179999937 latency: 13352834
+[11437.184967] SSP<-MCU: 02 00 26 00                                      ..&.
+[11437.184978] SSP<-MCU: 37 00 d9 ff e1 0c 23 09 e0 04 fd eb 66 0a 00 00  7.....#.....f...
+[11437.184984] SSP<-MCU: 37 01 80 c1 ff ff 18 fc ff ff d8 dc ff ff f9 05  7...............
+[11437.184990] SSP<-MCU: fd eb 66 0a 00 00                                ..f...
+[11437.185003] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11437162169568 current_ts: 11437175522549 diff: 179999937 latency: 13352981
+[11437.185015] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11437162169849 current_ts: 11437175536857 diff: 179999941 latency: 13367008
+[11437.364920] SSP<-MCU: 02 00 26 00                                      ..&.
+[11437.364933] SSP<-MCU: 37 00 d8 ff de 0c 30 09 a5 99 b7 f6 66 0a 00 00  7.....0.....f...
+[11437.364940] SSP<-MCU: 37 01 b0 b9 ff ff 18 fc ff ff f0 d8 ff ff c1 9a  7...............
+[11437.364947] SSP<-MCU: b7 f6 66 0a 00 00                                ..f...
+[11437.364960] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11437342169509 current_ts: 11437355479818 diff: 179999941 latency: 13310309
+[11437.364973] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11437342169793 current_ts: 11437355494626 diff: 179999944 latency: 13324833
+[11437.545118] SSP<-MCU: 02 00 26 00                                      ..&.
+[11437.545129] SSP<-MCU: 37 00 de ff e8 0c 28 09 6d 2e 72 01 67 0a 00 00  7.....(.m.r.g...
+[11437.545136] SSP<-MCU: 37 01 98 bd ff ff 00 00 00 00 f0 d8 ff ff 8c 2f  7............../
+[11437.545142] SSP<-MCU: 72 01 67 0a 00 00                                r.g...
+[11437.545155] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11437522169453 current_ts: 11437535674280 diff: 179999944 latency: 13504827
+[11437.545167] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11437522169740 current_ts: 11437535689280 diff: 179999947 latency: 13519540
+[11437.725110] SSP<-MCU: 02 00 26 00                                      ..&.
+[11437.725120] SSP<-MCU: 37 00 da ff e3 0c 24 09 38 c3 2c 0c 67 0a 00 00  7.....$.8.,.g...
+[11437.725127] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff d8 dc ff ff 5a c4  7.............Z.
+[11437.725133] SSP<-MCU: 2c 0c 67 0a 00 00                                ,.g...
+[11437.725146] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11437702169400 current_ts: 11437715665664 diff: 179999947 latency: 13496264
+[11437.725157] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11437702169690 current_ts: 11437715679203 diff: 179999950 latency: 13509513
+[11437.885291] SSP<-MCU: 02 00 37 00                                      ..7.
+[11437.885302] SSP<-MCU: 03 34 00 53 65 6e 73 6f 72 5f 47 79 72 6f 2d 31  .4.Sensor_Gyro-1
+[11437.885309] SSP<-MCU: 37 2c 2d 31 2c 39 2c 2d 30 2e 30 31 30 2c 2d 30  7,-1,9,-0.010,-0
+[11437.885316] SSP<-MCU: 2e 30 30 31 2c 2d 30 2e 30 30 35 2c 20 31 38 30  .001,-0.005, 180
+[11437.885322] SSP<-MCU: 2c 32 30 2c 20 30 00                             ,20, 0.
+[11437.904881] SSP<-MCU: 02 00 26 00                                      ..&.
+[11437.904891] SSP<-MCU: 37 00 db ff e1 0c 2c 09 06 58 e7 16 67 0a 00 00  7.....,..X..g...
+[11437.904897] SSP<-MCU: 37 01 98 bd ff ff 18 fc ff ff f0 d8 ff ff 2a 59  7.............*Y
+[11437.904904] SSP<-MCU: e7 16 67 0a 00 00                                ..g...
+[11437.904917] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11437882169350 current_ts: 11437895435587 diff: 179999950 latency: 13266237
+[11437.904928] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11437882169642 current_ts: 11437895449972 diff: 179999952 latency: 13280330
+[11438.085081] SSP<-MCU: 02 00 26 00                                      ..&.
+[11438.085091] SSP<-MCU: 37 00 da ff ef 0c 1c 09 d6 ec a1 21 67 0a 00 00  7..........!g...
+[11438.085098] SSP<-MCU: 37 01 80 c1 ff ff 18 fc ff ff f0 d8 ff ff fc ed  7...............
+[11438.085104] SSP<-MCU: a1 21 67 0a 00 00                                .!g...
+[11438.085117] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11438062169302 current_ts: 11438075636549 diff: 179999952 latency: 13467247
+[11438.085129] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11438062169596 current_ts: 11438075650933 diff: 179999954 latency: 13481337
+[11438.145064] SSP<-MCU: 02 00 31 00                                      ..1.
+[11438.145083] SSP<-MCU: 03 2e 00 53 65 6e 73 6f 72 5f 41 43 43 2d 2d 33  ...Sensor_ACC--3
+[11438.145090] SSP<-MCU: 38 2c 33 32 39 39 2c 32 33 34 35 2c 31 38 30 2c  8,3299,2345,180,
+[11438.145097] SSP<-MCU: 32 30 20 6c 64 6f 5f 74 6f 67 67 6c 65 20 3a 30  20 ldo_toggle :0
+[11438.145103] SSP<-MCU: 00                                               .
+[11438.165175] SSP<-MCU: 02 00 14 00                                      ....
+[11438.165185] SSP<-MCU: 0b 01 01 01 00 01 00 49 43 00 00 a9 fc ff ff d7  .......IC.......
+[11438.165191] SSP<-MCU: 23 00 00 20                                      #.. 
+[11438.165345] SSP<-MCU: 02 00 2b 00                                      ..+.
+[11438.165352] SSP<-MCU: 03 28 00 53 53 50 20 47 79 72 6f 20 53 65 6e 64  .(.SSP Gyro Send
+[11438.165359] SSP<-MCU: 20 31 20 31 20 31 37 32 32 35 20 2d 38 35 35 20   1 1 17225 -855 
+[11438.165365] SSP<-MCU: 39 31 37 35 20 33 32 20 32 30 00                 9175 32 20.
+[11438.264977] SSP<-MCU: 02 00 26 00                                      ..&.
+[11438.264989] SSP<-MCU: 37 00 de ff ea 0c 30 09 a8 81 5c 2c 67 0a 00 00  7.....0...\,g...
+[11438.264995] SSP<-MCU: 37 01 e1 00 00 00 6f ff ff ff af 00 00 00 d0 82  7.....o.........
+[11438.265002] SSP<-MCU: 5c 2c 67 0a 00 00                                \,g...
+[11438.265013] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11438242169256 current_ts: 11438255533395 diff: 179999954 latency: 13364139
+[11438.265025] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11438242169552 current_ts: 11438255546702 diff: 179999956 latency: 13377150
+[11438.445188] SSP<-MCU: 02 00 26 00                                      ..&.
+[11438.445199] SSP<-MCU: 37 00 df ff e5 0c 35 09 7c 16 17 37 67 0a 00 00  7.....5.|..7g...
+[11438.445206] SSP<-MCU: 37 01 f9 fc ff ff 6f ff ff ff af 00 00 00 a6 17  7.....o.........
+[11438.445212] SSP<-MCU: 17 37 67 0a 00 00                                .7g...
+[11438.445225] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11438422169212 current_ts: 11438435743856 diff: 179999956 latency: 13574644
+[11438.445239] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11438422169510 current_ts: 11438435760279 diff: 179999958 latency: 13590769
+[11438.625188] SSP<-MCU: 02 00 26 00                                      ..&.
+[11438.625198] SSP<-MCU: 37 00 ec ff d9 0c 36 09 52 ab d1 41 67 0a 00 00  7.....6.R..Ag...
+[11438.625206] SSP<-MCU: 37 01 29 f5 ff ff 6f ff ff ff 97 04 00 00 7e ac  7.)...o.......~.
+[11438.625213] SSP<-MCU: d1 41 67 0a 00 00                                .Ag...
+[11438.625226] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11438602169170 current_ts: 11438615745779 diff: 179999958 latency: 13576609
+[11438.625239] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11438602169470 current_ts: 11438615760510 diff: 179999960 latency: 13591040
+[11438.805161] SSP<-MCU: 02 00 26 00                                      ..&.
+[11438.805173] SSP<-MCU: 37 00 f5 ff d7 0c 44 09 2a 40 8c 4c 67 0a 00 00  7.....D.*@.Lg...
+[11438.805179] SSP<-MCU: 37 01 41 f1 ff ff 6f ff ff ff 97 04 00 00 57 41  7.A...o.......WA
+[11438.805186] SSP<-MCU: 8c 4c 67 0a 00 00                                .Lg...
+[11438.805200] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11438782169130 current_ts: 11438795718664 diff: 179999960 latency: 13549534
+[11438.805213] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11438782169431 current_ts: 11438795734664 diff: 179999961 latency: 13565233
+[11438.985106] SSP<-MCU: 02 00 26 00                                      ..&.
+[11438.985115] SSP<-MCU: 37 00 ef ff dc 0c 36 09 03 d5 46 57 67 0a 00 00  7.....6...FWg...
+[11438.985122] SSP<-MCU: 37 01 f9 fc ff ff 6f ff ff ff 97 04 00 00 31 d6  7.....o.......1.
+[11438.985128] SSP<-MCU: 46 57 67 0a 00 00                                FWg...
+[11438.985140] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11438962169091 current_ts: 11438975659894 diff: 179999961 latency: 13490803
+[11438.985153] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11438962169393 current_ts: 11438975674356 diff: 179999962 latency: 13504963
+[11439.165053] SSP<-MCU: 02 00 26 00                                      ..&.
+[11439.165062] SSP<-MCU: 37 00 00 00 da 0c 41 09 dd 69 01 62 67 0a 00 00  7.....A..i.bg...
+[11439.165069] SSP<-MCU: 37 01 29 f5 ff ff 87 fb ff ff 7f 08 00 00 0d 6b  7.)............k
+[11439.165076] SSP<-MCU: 01 62 67 0a 00 00                                .bg...
+[11439.165087] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11439142169053 current_ts: 11439155606933 diff: 179999962 latency: 13437880
+[11439.165098] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11439142169357 current_ts: 11439155620202 diff: 179999964 latency: 13450845
+[11439.345422] SSP<-MCU: 02 00 26 00                                      ..&.
+[11439.345433] SSP<-MCU: 37 00 f6 ff d5 0c 44 09 b9 fe bb 6c 67 0a 00 00  7.....D....lg...
+[11439.345441] SSP<-MCU: 37 01 59 ed ff ff 87 fb ff ff 67 0c 00 00 ea ff  7.Y.......g.....
+[11439.345447] SSP<-MCU: bb 6c 67 0a 00 00                                .lg...
+[11439.345460] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11439322169017 current_ts: 11439335979202 diff: 179999964 latency: 13810185
+[11439.345472] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11439322169322 current_ts: 11439335993663 diff: 179999965 latency: 13824341
+[11439.525125] SSP<-MCU: 02 00 26 00                                      ..&.
+[11439.525136] SSP<-MCU: 37 00 f8 ff cf 0c 36 09 96 93 76 77 67 0a 00 00  7.....6...vwg...
+[11439.525143] SSP<-MCU: 37 01 29 f5 ff ff 87 fb ff ff 97 04 00 00 c8 94  7.).............
+[11439.525150] SSP<-MCU: 76 77 67 0a 00 00                                vwg...
+[11439.525162] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11439502168982 current_ts: 11439515681625 diff: 179999965 latency: 13512643
+[11439.525174] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11439502169288 current_ts: 11439515695471 diff: 179999966 latency: 13526183
+[11439.704898] SSP<-MCU: 02 00 26 00                                      ..&.
+[11439.704907] SSP<-MCU: 37 00 ee ff d5 0c 40 09 74 28 31 82 67 0a 00 00  7.....@.t(1.g...
+[11439.704914] SSP<-MCU: 37 01 41 f1 ff ff 6f ff ff ff 97 04 00 00 a6 29  7.A...o........)
+[11439.704921] SSP<-MCU: 31 82 67 0a 00 00                                1.g...
+[11439.704933] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11439682168948 current_ts: 11439695452625 diff: 179999966 latency: 13283677
+[11439.704945] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11439682169254 current_ts: 11439695466894 diff: 179999966 latency: 13297640
+[11439.884867] SSP<-MCU: 02 00 26 00                                      ..&.
+[11439.884879] SSP<-MCU: 37 00 e4 ff dd 0c 2e 09 52 bd eb 8c 67 0a 00 00  7.......R...g...
+[11439.884885] SSP<-MCU: 37 01 29 f5 ff ff 87 fb ff ff 97 04 00 00 84 be  7.).............
+[11439.884891] SSP<-MCU: eb 8c 67 0a 00 00                                ..g...
+[11439.884903] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11439862168914 current_ts: 11439875423124 diff: 179999966 latency: 13254210
+[11439.884914] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11439862169220 current_ts: 11439875435740 diff: 179999966 latency: 13266520
+[11439.905751] SSP<-MCU: 02 00 68 01                                      ..h.
+[11439.905762] SSP<-MCU: 03 65 01 53 65 6e 73 6f 72 5f 41 6c 67 6f 20 3d  .e.Sensor_Algo =
+[11439.905769] SSP<-MCU: 3e 20 0a 5b 53 53 50 5f 4d 43 55 5d 20 30 30 30  > .[SSP_MCU] 000
+[11439.905776] SSP<-MCU: 30 30 30 20 30 30 30 31 30 30 30 30 30 30 20 30  000 0001000000 0
+[11439.905782] SSP<-MCU: 30 30 30 30 30 30 30 30 30 20 30 30 30 30 30 30  000000000 000000
+[11439.905789] SSP<-MCU: 30 30 30 30 20 30 30 30 30 30 30 31 30 30 30 20  0000 0000001000 
+[11439.905795] SSP<-MCU: 30 30 30 30 30 30 30 30 30 30 20 30 30 30 30 30  0000000000 00000
+[11439.905802] SSP<-MCU: 30 30 30 30 30 20 30 30 30 30 30 30 30 30 30 30  00000 0000000000
+[11439.905808] SSP<-MCU: 0a 5b 53 53 50 5f 4d 43 55 5d 20 4c 43 44 20 4f  .[SSP_MCU] LCD O
+[11439.905814] SSP<-MCU: 6e 5f 4f 66 66 20 31 2c 20 41 50 5f 53 74 61 74  n_Off 1, AP_Stat
+[11439.905822] SSP<-MCU: 75 73 20 31 0a 5b 53 53 50 5f 4d 43 55 5d 53 65  us 1.[SSP_MCU]Se
+[11439.905829] SSP<-MCU: 6e 73 6f 72 5f 42 79 70 61 73 73 20 3d 3e 20 41  nsor_Bypass => A
+[11439.905835] SSP<-MCU: 43 43 3a 31 2c 31 38 30 2c 32 30 20 47 79 72 6f  CC:1,180,20 Gyro
+[11439.905841] SSP<-MCU: 3a 31 2c 31 38 30 2c 32 30 20 4d 61 67 3a 30 2c  :1,180,20 Mag:0,
+[11439.905847] SSP<-MCU: 2d 31 2c 2d 31 20 0a 20 4d 61 67 43 3a 30 2c 2d  -1,-1 . MagC:0,-
+[11439.905853] SSP<-MCU: 31 2c 2d 31 20 42 61 72 6f 3a 30 2c 2d 31 2c 2d  1,-1 Baro:0,-1,-
+[11439.905859] SSP<-MCU: 31 20 50 72 6f 78 3a 30 2c 2d 31 2c 2d 31 20 4c  1 Prox:0,-1,-1 L
+[11439.905865] SSP<-MCU: 69 67 68 74 3a 30 2c 2d 31 2c 2d 31 20 55 6e 47  ight:0,-1,-1 UnG
+[11439.905871] SSP<-MCU: 79 3a 30 2c 2d 31 2c 2d 31 20 0a 20 47 52 56 3a  y:0,-1,-1 . GRV:
+[11439.905877] SSP<-MCU: 30 2c 2d 31 2c 2d 31 20 52 56 3a 30 2c 2d 31 2c  0,-1,-1 RV:0,-1,
+[11439.905883] SSP<-MCU: 2d 31 20 42 75 6c 6b 3a 31 2c 36 30 20 54 69 6d  -1 Bulk:1,60 Tim
+[11439.905889] SSP<-MCU: 65 72 3a 32 30 20 56 44 49 53 20 3d 20 30 2c 20  er:20 VDIS = 0, 
+[11439.905895] SSP<-MCU: 56 44 49 53 5f 42 61 74 20 3d 20 30 2c 20 4d 6f  VDIS_Bat = 0, Mo
+[11439.905900] SSP<-MCU: 74 6f 72 20 3d 20 30 00                          tor = 0.
+[11440.065283] SSP<-MCU: 02 00 26 00                                      ..&.
+[11440.065293] SSP<-MCU: 37 00 e4 ff e7 0c 32 09 7e 53 a6 97 67 0a 00 00  7.....2.~S..g...
+[11440.065299] SSP<-MCU: 37 01 29 f5 ff ff 6f ff ff ff 97 04 00 00 b0 54  7.)...o........T
+[11440.065306] SSP<-MCU: a6 97 67 0a 00 00                                ..g...
+[11440.065319] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11440042169214 current_ts: 11440055838355 diff: 180000300 latency: 13669141
+[11440.065332] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11440042169520 current_ts: 11440055853240 diff: 180000300 latency: 13683720
+[11440.245056] SSP<-MCU: 02 00 26 00                                      ..&.
+[11440.245071] SSP<-MCU: 37 00 e9 ff e4 0c 37 09 7e e8 60 a2 67 0a 00 00  7.....7.~.`.g...
+[11440.245078] SSP<-MCU: 37 01 41 f1 ff ff 6f ff ff ff af 00 00 00 b0 e9  7.A...o.........
+[11440.245085] SSP<-MCU: 60 a2 67 0a 00 00                                `.g...
+[11440.245096] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11440222169214 current_ts: 11440235616316 diff: 180000000 latency: 13447102
+[11440.245107] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11440222169520 current_ts: 11440235628970 diff: 180000000 latency: 13459450
+[11440.425050] SSP<-MCU: 02 00 26 00                                      ..&.
+[11440.425059] SSP<-MCU: 37 00 ee ff dc 0c 31 09 7e 7d 1b ad 67 0a 00 00  7.....1.~}..g...
+[11440.425066] SSP<-MCU: 37 01 c9 04 00 00 87 fb ff ff 97 04 00 00 b0 7e  7..............~
+[11440.425073] SSP<-MCU: 1b ad 67 0a 00 00                                ..g...
+[11440.425084] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11440402169214 current_ts: 11440415603239 diff: 180000000 latency: 13434025
+[11440.425094] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11440402169520 current_ts: 11440415616009 diff: 180000000 latency: 13446489
+[11440.605379] SSP<-MCU: 02 00 26 00                                      ..&.
+[11440.605389] SSP<-MCU: 37 00 dd ff e2 0c 32 09 7e 12 d6 b7 67 0a 00 00  7.....2.~...g...
+[11440.605396] SSP<-MCU: 37 01 29 f5 ff ff 6f ff ff ff c7 fc ff ff b0 13  7.)...o.........
+[11440.605403] SSP<-MCU: d6 b7 67 0a 00 00                                ..g...
+[11440.605415] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11440582169214 current_ts: 11440595934355 diff: 180000000 latency: 13765141
+[11440.605428] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11440582169520 current_ts: 11440595949739 diff: 180000000 latency: 13780219
+[11440.785287] SSP<-MCU: 02 00 26 00                                      ..&.
+[11440.785300] SSP<-MCU: 37 00 e6 ff ea 0c 2e 09 7e a7 90 c2 67 0a 00 00  7.......~...g...
+[11440.785307] SSP<-MCU: 37 01 c9 04 00 00 87 fb ff ff af 00 00 00 b0 a8  7...............
+[11440.785315] SSP<-MCU: 90 c2 67 0a 00 00                                ..g...
+[11440.785328] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11440762169214 current_ts: 11440775847662 diff: 180000000 latency: 13678448
+[11440.785341] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11440762169520 current_ts: 11440775861970 diff: 180000000 latency: 13692450
+[11440.964879] SSP<-MCU: 02 00 26 00                                      ..&.
+[11440.964889] SSP<-MCU: 37 00 dd ff e6 0c 2a 09 52 3b 4b cd 67 0a 00 00  7.....*.R;K.g...
+[11440.964896] SSP<-MCU: 37 01 29 f5 ff ff 6f ff ff ff 97 04 00 00 84 3c  7.)...o........<
+[11440.964902] SSP<-MCU: 4b cd 67 0a 00 00                                K.g...
+[11440.964915] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11440942168914 current_ts: 11440955433624 diff: 179999700 latency: 13264710
+[11440.964926] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11440942169220 current_ts: 11440955447970 diff: 179999700 latency: 13278750
+[11441.145253] SSP<-MCU: 02 00 26 00                                      ..&.
+[11441.145263] SSP<-MCU: 37 00 d5 ff e3 0c 20 09 52 d0 05 d8 67 0a 00 00  7..... .R...g...
+[11441.145271] SSP<-MCU: 37 01 f9 fc ff ff 6f ff ff ff c7 fc ff ff 84 d1  7.....o.........
+[11441.145277] SSP<-MCU: 05 d8 67 0a 00 00                                ..g...
+[11441.145288] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11441122168914 current_ts: 11441135808393 diff: 180000000 latency: 13639479
+[11441.145300] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11441122169220 current_ts: 11441135821700 diff: 180000000 latency: 13652480
+[11441.325043] SSP<-MCU: 02 00 26 00                                      ..&.
+[11441.325054] SSP<-MCU: 37 00 d3 ff e8 0c 19 09 52 65 c0 e2 67 0a 00 00  7.......Re..g...
+[11441.325061] SSP<-MCU: 37 01 c9 04 00 00 87 fb ff ff c7 fc ff ff 84 66  7..............f
+[11441.325068] SSP<-MCU: c0 e2 67 0a 00 00                                ..g...
+[11441.325080] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11441302168914 current_ts: 11441315599546 diff: 180000000 latency: 13430632
+[11441.325091] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11441302169220 current_ts: 11441315613277 diff: 180000000 latency: 13444057
+[11441.504866] SSP<-MCU: 02 00 26 00                                      ..&.
+[11441.504875] SSP<-MCU: 37 00 d0 ff ee 0c 21 09 52 fa 7a ed 67 0a 00 00  7.....!.R.z.g...
+[11441.504882] SSP<-MCU: 37 01 c9 04 00 00 6f ff ff ff af 00 00 00 84 fb  7.....o.........
+[11441.504888] SSP<-MCU: 7a ed 67 0a 00 00                                z.g...
+[11441.504900] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11441482168914 current_ts: 11441495419162 diff: 180000000 latency: 13250248
+[11441.504910] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11441482169220 current_ts: 11441495431816 diff: 180000000 latency: 13262596
+[11441.684867] SSP<-MCU: 02 00 26 00                                      ..&.
+[11441.684876] SSP<-MCU: 37 00 db ff e0 0c 2d 09 52 8f 35 f8 67 0a 00 00  7.....-.R.5.g...
+[11441.684883] SSP<-MCU: 37 01 f9 fc ff ff 6f ff ff ff c7 fc ff ff 84 90  7.....o.........
+[11441.684889] SSP<-MCU: 35 f8 67 0a 00 00                                5.g...
+[11441.684899] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11441662168914 current_ts: 11441675419315 diff: 180000000 latency: 13250401
+[11441.684908] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11441662169220 current_ts: 11441675430085 diff: 180000000 latency: 13260865
+[11441.864794] SSP<-MCU: 02 00 26 00                                      ..&.
+[11441.864807] SSP<-MCU: 37 00 d4 ff e9 0c 26 09 52 24 f0 02 68 0a 00 00  7.....&.R$..h...
+[11441.864815] SSP<-MCU: 37 01 c9 04 00 00 6f ff ff ff af 00 00 00 84 25  7.....o........%
+[11441.864822] SSP<-MCU: f0 02 68 0a 00 00                                ..h...
+[11441.864833] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11441842168914 current_ts: 11441855353585 diff: 180000000 latency: 13184671
+[11441.864844] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11441842169220 current_ts: 11441855365931 diff: 180000000 latency: 13196711
+[11441.884816] SSP<-MCU: 02 00 37 00                                      ..7.
+[11441.884826] SSP<-MCU: 03 34 00 53 65 6e 73 6f 72 5f 47 79 72 6f 2d 31  .4.Sensor_Gyro-1
+[11441.884832] SSP<-MCU: 36 2c 2d 31 2c 31 30 2c 30 2e 30 30 31 2c 2d 30  6,-1,10,0.001,-0
+[11441.884838] SSP<-MCU: 2e 30 30 30 2c 2d 30 2e 30 30 31 2c 20 31 38 30  .000,-0.001, 180
+[11441.884844] SSP<-MCU: 2c 32 30 2c 20 30 00                             ,20, 0.
+[11442.044915] SSP<-MCU: 02 00 26 00                                      ..&.
+[11442.044924] SSP<-MCU: 37 00 d8 ff e8 0c 29 09 52 b9 aa 0d 68 0a 00 00  7.....).R...h...
+[11442.044931] SSP<-MCU: 37 01 c9 04 00 00 6f ff ff ff af 00 00 00 84 ba  7.....o.........
+[11442.044938] SSP<-MCU: aa 0d 68 0a 00 00                                ..h...
+[11442.044949] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11442022168914 current_ts: 11442035468892 diff: 180000000 latency: 13299978
+[11442.044959] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11442022169220 current_ts: 11442035481084 diff: 180000000 latency: 13311864
+[11442.144842] SSP<-MCU: 02 00 31 00                                      ..1.
+[11442.144854] SSP<-MCU: 03 2e 00 53 65 6e 73 6f 72 5f 41 43 43 2d 2d 32  ...Sensor_ACC--2
+[11442.144861] SSP<-MCU: 38 2c 33 32 39 38 2c 32 33 34 35 2c 31 38 30 2c  8,3298,2345,180,
+[11442.144867] SSP<-MCU: 32 30 20 6c 64 6f 5f 74 6f 67 67 6c 65 20 3a 30  20 ldo_toggle :0
+[11442.144874] SSP<-MCU: 00                                               .
+[11442.225120] SSP<-MCU: 02 00 26 00                                      ..&.
+[11442.225131] SSP<-MCU: 37 00 df ff e7 0c 2e 09 52 4e 65 18 68 0a 00 00  7.......RNe.h...
+[11442.225138] SSP<-MCU: 37 01 29 f5 ff ff 6f ff ff ff af 00 00 00 84 4f  7.)...o........O
+[11442.225145] SSP<-MCU: 65 18 68 0a 00 00                                e.h...
+[11442.225159] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11442202168914 current_ts: 11442215677815 diff: 180000000 latency: 13508901
+[11442.225172] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11442202169220 current_ts: 11442215693623 diff: 180000000 latency: 13524403
+[11442.404867] SSP<-MCU: 02 00 26 00                                      ..&.
+[11442.404877] SSP<-MCU: 37 00 da ff df 0c 2e 09 52 e3 1f 23 68 0a 00 00  7.......R..#h...
+[11442.404884] SSP<-MCU: 37 01 e1 00 00 00 87 fb ff ff af 00 00 00 84 e4  7...............
+[11442.404890] SSP<-MCU: 1f 23 68 0a 00 00                                .#h...
+[11442.404902] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11442382168914 current_ts: 11442395421430 diff: 180000000 latency: 13252516
+[11442.404913] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11442382169220 current_ts: 11442395434930 diff: 180000000 latency: 13265710
+[11442.585043] SSP<-MCU: 02 00 26 00                                      ..&.
+[11442.585058] SSP<-MCU: 37 00 e5 ff e3 0c 2b 09 52 78 da 2d 68 0a 00 00  7.....+.Rx.-h...
+[11442.585065] SSP<-MCU: 37 01 f9 fc ff ff 6f ff ff ff af 00 00 00 84 79  7.....o........y
+[11442.585072] SSP<-MCU: da 2d 68 0a 00 00                                .-h...
+[11442.585085] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11442562168914 current_ts: 11442575604546 diff: 180000000 latency: 13435632
+[11442.585096] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11442562169220 current_ts: 11442575617892 diff: 180000000 latency: 13448672
+[11442.764744] SSP<-MCU: 02 00 26 00                                      ..&.
+[11442.764755] SSP<-MCU: 37 00 d5 ff e8 0c 28 09 52 0d 95 38 68 0a 00 00  7.....(.R..8h...
+[11442.764762] SSP<-MCU: 37 01 e1 00 00 00 87 fb ff ff 97 04 00 00 84 0e  7...............
+[11442.764769] SSP<-MCU: 95 38 68 0a 00 00                                .8h...
+[11442.764781] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11442742168914 current_ts: 11442755301084 diff: 180000000 latency: 13132170
+[11442.764793] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11442742169220 current_ts: 11442755314738 diff: 180000000 latency: 13145518
+[11442.905635] SSP<-MCU: 02 00 68 01                                      ..h.
+[11442.905648] SSP<-MCU: 03 65 01 53 65 6e 73 6f 72 5f 41 6c 67 6f 20 3d  .e.Sensor_Algo =
+[11442.905654] SSP<-MCU: 3e 20 0a 5b 53 53 50 5f 4d 43 55 5d 20 30 30 30  > .[SSP_MCU] 000
+[11442.905661] SSP<-MCU: 30 30 30 20 30 30 30 31 30 30 30 30 30 30 20 30  000 0001000000 0
+[11442.905667] SSP<-MCU: 30 30 30 30 30 30 30 30 30 20 30 30 30 30 30 30  000000000 000000
+[11442.905685] SSP<-MCU: 30 30 30 30 20 30 30 30 30 30 30 31 30 30 30 20  0000 0000001000 
+[11442.905691] SSP<-MCU: 30 30 30 30 30 30 30 30 30 30 20 30 30 30 30 30  0000000000 00000
+[11442.905697] SSP<-MCU: 30 30 30 30 30 20 30 30 30 30 30 30 30 30 30 30  00000 0000000000
+[11442.905704] SSP<-MCU: 0a 5b 53 53 50 5f 4d 43 55 5d 20 4c 43 44 20 4f  .[SSP_MCU] LCD O
+[11442.905710] SSP<-MCU: 6e 5f 4f 66 66 20 31 2c 20 41 50 5f 53 74 61 74  n_Off 1, AP_Stat
+[11442.905716] SSP<-MCU: 75 73 20 31 0a 5b 53 53 50 5f 4d 43 55 5d 53 65  us 1.[SSP_MCU]Se
+[11442.905722] SSP<-MCU: 6e 73 6f 72 5f 42 79 70 61 73 73 20 3d 3e 20 41  nsor_Bypass => A
+[11442.905728] SSP<-MCU: 43 43 3a 31 2c 31 38 30 2c 32 30 20 47 79 72 6f  CC:1,180,20 Gyro
+[11442.905735] SSP<-MCU: 3a 31 2c 31 38 30 2c 32 30 20 4d 61 67 3a 30 2c  :1,180,20 Mag:0,
+[11442.905741] SSP<-MCU: 2d 31 2c 2d 31 20 0a 20 4d 61 67 43 3a 30 2c 2d  -1,-1 . MagC:0,-
+[11442.905746] SSP<-MCU: 31 2c 2d 31 20 42 61 72 6f 3a 30 2c 2d 31 2c 2d  1,-1 Baro:0,-1,-
+[11442.905753] SSP<-MCU: 31 20 50 72 6f 78 3a 30 2c 2d 31 2c 2d 31 20 4c  1 Prox:0,-1,-1 L
+[11442.905759] SSP<-MCU: 69 67 68 74 3a 30 2c 2d 31 2c 2d 31 20 55 6e 47  ight:0,-1,-1 UnG
+[11442.905765] SSP<-MCU: 79 3a 30 2c 2d 31 2c 2d 31 20 0a 20 47 52 56 3a  y:0,-1,-1 . GRV:
+[11442.905770] SSP<-MCU: 30 2c 2d 31 2c 2d 31 20 52 56 3a 30 2c 2d 31 2c  0,-1,-1 RV:0,-1,
+[11442.905776] SSP<-MCU: 2d 31 20 42 75 6c 6b 3a 31 2c 36 30 20 54 69 6d  -1 Bulk:1,60 Tim
+[11442.905782] SSP<-MCU: 65 72 3a 32 30 20 56 44 49 53 20 3d 20 30 2c 20  er:20 VDIS = 0, 
+[11442.905788] SSP<-MCU: 56 44 49 53 5f 42 61 74 20 3d 20 30 2c 20 4d 6f  VDIS_Bat = 0, Mo
+[11442.905794] SSP<-MCU: 74 6f 72 20 3d 20 30 00                          tor = 0.
+[11442.919266] [SSP]: debug_work_func(43) - Sensor state: 0xf773f07f6bf, RC: 6(0, 0, 0), CC: 0, TC: 0 NSC: 4 EC: 0 GPS: false
+[11442.945035] SSP<-MCU: 02 00 26 00                                      ..&.
+[11442.945047] SSP<-MCU: 37 00 d9 ff e7 0c 2a 09 52 a2 4f 43 68 0a 00 00  7.....*.R.OCh...
+[11442.945053] SSP<-MCU: 37 01 e1 00 00 00 6f ff ff ff af 00 00 00 84 a3  7.....o.........
+[11442.945060] SSP<-MCU: 4f 43 68 0a 00 00                                OCh...
+[11442.945072] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11442922168914 current_ts: 11442935591391 diff: 180000000 latency: 13422477
+[11442.945083] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11442922169220 current_ts: 11442935604930 diff: 180000000 latency: 13435710
+[11443.125061] SSP<-MCU: 02 00 26 00                                      ..&.
+[11443.125070] SSP<-MCU: 37 00 dc ff e2 0c 27 09 52 37 0a 4e 68 0a 00 00  7.....'.R7.Nh...
+[11443.125077] SSP<-MCU: 37 01 f9 fc ff ff 6f ff ff ff c7 fc ff ff 84 38  7.....o........8
+[11443.125083] SSP<-MCU: 0a 4e 68 0a 00 00                                .Nh...
+[11443.125096] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11443102168914 current_ts: 11443115615353 diff: 180000000 latency: 13446439
+[11443.125108] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11443102169220 current_ts: 11443115629891 diff: 180000000 latency: 13460671
+[11443.304906] SSP<-MCU: 02 00 26 00                                      ..&.
+[11443.304916] SSP<-MCU: 37 00 dc ff eb 0c 29 09 52 cc c4 58 68 0a 00 00  7.....).R..Xh...
+[11443.304923] SSP<-MCU: 37 01 c9 04 00 00 6f ff ff ff c7 fc ff ff 84 cd  7.....o.........
+[11443.304929] SSP<-MCU: c4 58 68 0a 00 00                                .Xh...
+[11443.304942] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11443282168914 current_ts: 11443295460737 diff: 180000000 latency: 13291823
+[11443.304955] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11443282169220 current_ts: 11443295476391 diff: 180000000 latency: 13307171
+[11443.485040] SSP<-MCU: 02 00 26 00                                      ..&.
+[11443.485053] SSP<-MCU: 37 00 e4 ff e5 0c 2a 09 52 61 7f 63 68 0a 00 00  7.....*.Ra.ch...
+[11443.485061] SSP<-MCU: 37 01 e1 00 00 00 6f ff ff ff 97 04 00 00 84 62  7.....o........b
+[11443.485067] SSP<-MCU: 7f 63 68 0a 00 00                                .ch...
+[11443.485079] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11443462168914 current_ts: 11443475598699 diff: 180000000 latency: 13429785
+[11443.485091] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11443462169220 current_ts: 11443475612583 diff: 180000000 latency: 13443363
+[11443.665027] SSP<-MCU: 02 00 26 00                                      ..&.
+[11443.665037] SSP<-MCU: 37 00 e1 ff e1 0c 2a 09 52 f6 39 6e 68 0a 00 00  7.....*.R.9nh...
+[11443.665043] SSP<-MCU: 37 01 e1 00 00 00 87 fb ff ff af 00 00 00 84 f7  7...............
+[11443.665050] SSP<-MCU: 39 6e 68 0a 00 00                                9nh...
+[11443.665061] [SSP_DEBUG_TIME] sensor_type:  0 update_ts: 11443642168914 current_ts: 11443655580891 diff: 180000000 latency: 13411977
+[11443.665072] [SSP_DEBUG_TIME] sensor_type:  1 update_ts: 11443642169220 current_ts: 11443655594160 diff: 180000000 latency: 13424940
