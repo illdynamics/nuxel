@@ -125,3 +125,37 @@ def test_failed_apply_restores_last_verified_orientation(tmp_path, monkeypatch):
     assert rt.effective == 90
     assert rt.requested == 90
     assert rt.transition_state == "rolled_back"
+
+
+def test_quick_toggle_direct_path_auto_locked_auto(tmp_path):
+    """The binary Quick Settings toggle through the CLI/direct owner path."""
+    import importlib.machinery
+    import importlib.util
+    import types
+    import nuxel_orientation.apply as apply_mod
+
+    os.environ["NUXEL_ROOT"] = str(tmp_path)
+    loader = importlib.machinery.SourceFileLoader("r9_daemon_toggle", DAEMON)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    mod.ROOT = str(tmp_path)
+    # No compositor in a fake root: fake the transform + readback.
+    def fake_apply(deg, config=None, **kw):
+        return {"applied": True, "display_verified": True, "backend": "fake",
+                "output": "OUT", "transform": apply_mod.transform_for(deg, config),
+                "logical_width": 360, "logical_height": 760, "scale": 2.0, "error": ""}
+    mod.apply_mod.apply_transform = fake_apply
+    mod.apply_mod.output_status = lambda *a, **k: {
+        "output": "OUT", "transform": "normal", "scale": 2.0, "applied": True}
+    mod.sensor_probe = lambda config, start=False: {
+        "sources": [], "available": False, "preferred": None, "hub": {}}
+    # Fresh default is Auto: toggle -> Locked (portrait), toggle -> Auto.
+    st = mod.request_toggle_auto(mod.load_config())
+    assert st["success"] is True
+    assert st["mode"] == "portrait"
+    assert st["global_mode"] == "portrait"
+    st2 = mod.request_toggle_auto(mod.load_config())
+    assert st2["success"] is True
+    assert st2["mode"] == "auto"
+    assert st2["global_mode"] == "auto"
