@@ -1173,10 +1173,39 @@ int main(int argc, char **argv)
         usleep(100 * 1000);
     }
 
-    /* 6. Confirmation GetVersion.  Only a valid version reply confirms the
-     *    application is actually running. */
+    /*
+     * 6. Confirmation GetVersion.  Only a valid version reply confirms the
+     *    application is actually running.
+     *
+     *    The matched vendor lhd state machine (state 13 FD_WAIT4APP ->
+     *    state 2 FD_WAIT4AUTOBAUD -> ... -> 14 FD_GOT_SYNC_CONFIRM -> 15
+     *    FD_WAIT4VERSION_CONFIRM) restarts autobaud+sync after the application
+     *    start.  The freshly started application also starts a fresh TL
+     *    reliable sequence (expects seqId 0 first; an R6 S2 attempt that
+     *    continued at seqId 224 received F_ACK|F_REL_NACK|F_MSG_LOST with
+     *    detail 0xFF).  Therefore reset the session sequence state, redo the
+     *    autobaud+sync handshake, and only then send the reliable GetVersion.
+     */
     {
-        int gr = reliable_rpc(&sess, RPC_GET_VERSION, NULL, 0, 2500);
+        uint8_t ab[36];
+        int gr;
+        memset(ab, 0x80, sizeof ab);
+        sess.seq = 1;
+        sess.rel_seq = 0xFF; /* first post-start reliable seqId must be 0 */
+        op_reset(&sess);
+        if (write_all(sess.fd_tty, ab, 32) < 0) {
+            logx("post-start autobaud write: %s", strerror(errno));
+            ret = EXIT_TRANSPORT_UNAVAIL; goto out;
+        }
+        logx("post-start autobaud sent (32 x 0x80)");
+        usleep(20 * 1000);
+        pump(&sess, 50);
+        if (!rom_sync_handshake(&sess)) {
+            logx("application-start confirmation: no sync reply after start");
+            ret = EXIT_APP_START_MISSING; goto out;
+        }
+
+        gr = reliable_rpc(&sess, RPC_GET_VERSION, NULL, 0, 2500);
         if (gr == SSI_ENOTACK) { ret = EXIT_TRANSFER_REJECTED; goto out; }
         if (gr == -ECANCELED) { ret = EXIT_CANCELLED; goto out; }
         if (gr != 0 || !sess.got_version) {
