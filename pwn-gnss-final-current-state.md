@@ -147,3 +147,45 @@ the exact numeric semantics of the 32/30/27-bit header time fields and the
 flag-word bit meanings (require genuine vectors), native navigation engine
 integration, and the physical S2/powered acquisition session (owner-authorized
 but requires sensor-agent coordination and is not yet exercised).
+
+## 2026-12-15 session 10 — host->firmware MEIF command encoder implemented (offline)
+
+- Recovered the checkpoint `7c6ad25f` (fast-forward from `80c3795e` through
+  `545da57a`), verified all five matched vendor artifacts
+  (`~/nuxel-gnss-artifacts-DTK9/`) hash-identical via
+  `verify_gnss_artifacts.py` (lhd 6362e80d…, gpsd 50244738…, libwrappergps
+  4e362933…, gps.default.so, android.hardware.gnss@2.0-impl.so).
+- Live handset `root@10.11.12.99` (WIN-CLIENT spoof hostname, beyond2lte /
+  Exynos 9820, kernel 4.14.253-g73727632c863-dirty) reachable over ZeroTier.
+  The sensor agent's `nuxel-ssp-bridge.service` is the active single
+  `/dev/ttyBCM`+`/dev/bbd_sensor` owner (pid 68232); `GPS_PWR_EN=1`, MCU
+  `mcu_probe=1 shutdown=0 resetting=0 enable=0x3`, live accel+gyro. No second
+  transport was opened, no firmware re-supplied, no reset-on-read attributes
+  read during passive work.
+- Implemented the exact host->firmware command encoder from direct disassembly
+  of `gpsd` (GlMeMeifCodec): `WrapPacketAndSend` 0x485b08 (frame `a5 93`,
+  0xa5 byte-stuffing, `a5 68` tail), `SendMicroNavConfig` 0x8183 (18-byte,
+  +0x114 byte-sum checksum), `SetHeartbeat` 0x8185 (14-byte, +0x112 checksum),
+  and `EncodeData` 0x8002 envelope (vtable-dispatched, no direct caller).
+  New `tools/s10plus/ssp-runtime/meif_command_frame.py` +
+  `test_meif_command_frame.py` (16 passing fixed-byte tests), wired into the
+  ssp-runtime Makefile check.
+- Answered Phase 3 definitively: `DecodePositionBlob` (0x3cf0fc) decodes a
+  MicroNav low-power batching/geofence `GlMicroNavFixStatus`, NOT general
+  autonomous PVT; the three 32-bit coordinate words are stored raw (0x30be84
+  is a plain `array[selector]=raw` store) and converted elsewhere; general
+  continuous navigation is host-side `GlPosEng` (GlPeLsq/GlPeKF) consuming raw
+  `BLOB_GNSS_MEAS`. No general on-chip PVT shortcut exists.
+- New doc `docs/hardware/gps/PWN-GNSS-MEIF-COMMAND-ENCODER.md` records the
+  exact wire format and the Phase 3 conclusion.
+
+Still open and unchanged in priority order: the exact `j`/`t` MicroNav Config
+payload words and the complete minimal acquisition command ORDER (GlReqSm /
+GlMeSrdCtrlSm / GlMeSrdAcqMgr / GlMeSrdReceiverParametersProgrammer vtable
+trace), normal continuous measurement decoding (ephemeris / absolute
+pseudorange / receiver time — the 17-bit residual is NOT a pseudorange), the
+native host navigation engine (RTKLIB adapter or reimplementation), the
+physical powered acquisition trial through the single shared owner, production
+service/GeoClue/portal integration, both Maps applications, offline sky test,
+reboot persistence, and regression. No hardware command was sent, no fix
+claimed, no merge/release.
