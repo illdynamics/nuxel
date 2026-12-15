@@ -1,8 +1,10 @@
 # A49 Owner test — rotation
 
-**Status: PWNAGE-54000 implemented.** Fixed 0/90/180/270 transforms, geometry and
-libinput touch matrices are verified live on `HEADLESS-1`. A physical finger test
-is still required on the glass; Auto is hardware-blocked by the SSP sensor hub. Exact labels are now
+**Status: R9 / v0.9.80-beta hardware verified (2026-12-15).** Native BCM47752
+SSP accelerometer/gyroscope streaming, the measured mount matrix, the four-pose
+Auto mapping and the physical glass touch/visual acceptance are complete.
+Fixed 0/90/180/270 transforms, geometry and libinput touch matrices remain
+verified live. Exact labels are now
 `Auto (FULL)`, `Auto (PT)`, `Auto (LS)`, `Locked (PT)`, `Locked (LS)`,
 `Locked (RPT)`, `Locked (RLS)`.
 

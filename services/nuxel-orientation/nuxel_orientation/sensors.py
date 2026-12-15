@@ -40,7 +40,8 @@ def apply_mount_matrix(reading, matrix):
 
 
 def gravity_magnitude(vec):
-    return (vec[0] ** 2 + vec[1] ** 2 + vec[2] ** 2) ** 0.5
+    from math import hypot
+    return hypot(*vec)
 
 
 class SourceUnavailable(Exception):
@@ -165,24 +166,19 @@ def parse_raw_gravity(raw):
         parts = [p.strip() for p in str(raw).replace(";", ",").split(",")]
         if len(parts) < 3:
             return None
-        return (float(parts[0]), float(parts[1]), float(parts[2]))
+        from math import isfinite
+        values = (float(parts[0]), float(parts[1]), float(parts[2]))
+        return values if all(isfinite(v) for v in values) else None
     except (TypeError, ValueError):
         return None
 
 
 class SensorHubControl:
-    """Drive the S10+ sensor-hub kernel control nodes honestly.
+    """Observe the S10+ sensor hub without owning hardware initialization.
 
-    ``ensure_streaming`` performs the two operations Nuxel can legitimately
-    perform from Fedora userspace:
-
-    * write ``ESW:READY`` to ``/dev/bbd_control`` so the kernel's BBD/SSP
-      bridge initialises the MCU when an LHD patch runtime is available;
-    * set the accelerometer bit in ``/sys/class/sensors/ssp_sensor/enable``.
-
-    It then *waits for a real non-zero ``raw_data`` sample*.  If the Android
-    ``lhd`` runtime (or its bionic linker) is absent, the MCU cannot be
-    patched and this method returns ``streaming=False`` with that exact reason.
+    The native bridge/kernel own initialization and streaming. This class
+    must never emit ESW:READY, manipulate enable bits, or start Android lhd.
+    A nonzero raw vector alone is not proof of continuing hardware freshness.
     """
 
     def __init__(self, root="/", raw_path=None, enable_path=None,
@@ -202,6 +198,26 @@ class SensorHubControl:
         self.auto_start = bool(auto_start)
         self._last_attempt = 0.0
         self._last_status = None
+        # Reading /sys/class/sensors/ssp_sensor/nuxel_hub_diag triggers a
+        # kernel pr_info line (nuxel_ssp_bcm_diag) on every read.  The
+        # orientation daemon calls status() on every auto sample (5 Hz), so an
+        # uncached diag read floods dmesg and wastes kernel time.  Cache ONLY
+        # the diagnostic line for a short TTL; ``raw_data``/``enable`` are
+        # always read fresh so a sample is never hidden or invented.
+        self._diag_cache_text = None
+        self._diag_cache_at = 0.0
+        self.diag_cache_seconds = 5.0
+
+    def _hub_diag(self, refresh=False):
+        now = time.monotonic()
+        if (not refresh and self._diag_cache_text is not None
+                and now - self._diag_cache_at < self.diag_cache_seconds):
+            return self._diag_cache_text
+        text = _read_text_file(
+            self._p("/sys/class/sensors/ssp_sensor/nuxel_hub_diag"))
+        self._diag_cache_text = text
+        self._diag_cache_at = now
+        return text
 
     def _p(self, path):
         if not path:
@@ -229,9 +245,18 @@ class SensorHubControl:
         power_raw = _read_text_file(self._p(self.power_path))
         lhd = self._present(self.lhd_paths)
         linker = self._present(self.linker_paths)
-        reason = ""
-        if not raw_live:
-            if os.path.exists("/sys/class/sensors/ssp_sensor/nuxel_bringup"):
+        hub_diag = self._hub_diag()
+        # The kernel's one-line diagnostic is the only way to distinguish a
+        # sleeping hub from a driver that could not be probed.  Parse only the
+        # literal counters; never infer a reset/power state from flags we did
+        # not read.
+        diag = _hub_diag_state(hub_diag)
+        blocked = _hub_diag_block_reason(diag, self.enable_bit)
+        if blocked:
+            raw_live = False
+        reason = blocked or ""
+        if not raw_live and not blocked:
+            if os.path.exists(self._p(self._native_bridge_abi_path())):
                 # PWNAGE-SSP kernel present: the native bridge owns the
                 # transport; lhd is irrelevant.  Never blame a missing vendor
                 # daemon for a hub that the kernel itself is driving.
@@ -259,7 +284,11 @@ class SensorHubControl:
             "mcu_powered": power_raw == "1",
             "lhd_present": bool(lhd),
             "native_bridge_abi": os.path.exists(
-                "/sys/class/sensors/ssp_sensor/nuxel_bringup"),
+                self._p(self._native_bridge_abi_path())),
+            "hub_diag": hub_diag,
+            "snapshot_blocked_reason": blocked,
+            "mcu_resetting": diag.get("resetting") == "1",
+            "mcu_shutdown": diag.get("shutdown") == "1",
             "lhd_path": lhd,
             "android_linker_present": bool(linker),
             "streaming": raw_live,
@@ -283,12 +312,25 @@ class SensorHubControl:
         protocol report forbids.  When the native bridge ABI is present the
         kernel/bridge own bring-up and this method only observes the result.
         """
+        # The config flag auto_start=False is a pure diagnostic/read-only
+        # probe: never wait for a stream that this caller is not allowed to
+        # request.  The real initialization owner is nuxel-ssp-bridge.service;
+        # orientationd only observes its kernel-visible result.
         now = time.monotonic()
-        if not force and self._last_status and self._last_status.get("streaming"):
-            return self._last_status
+        # A previous successful read is not a permanent streaming lease.
+        # Always observe the current node, including within the retry window.
+        if not self.auto_start:
+            current = self.status()
+            self._last_status = current
+            return current
+        current = self.status()
+        if not force and current.get("streaming"):
+            self._last_status = current
+            return current
         if not force and self._last_attempt and (
                 (now - self._last_attempt) * 1000.0 < self.retry_interval_ms):
-            return self._last_status or self.status()
+            self._last_status = current
+            return current
         self._last_attempt = now
 
         # Native bridge ABI: the kernel owns initialization.  Observe only.
@@ -326,6 +368,44 @@ class SensorHubControl:
 
     def _native_bridge_abi_path(self):
         return "/sys/class/sensors/ssp_sensor/nuxel_bringup"
+
+
+def _hub_diag_state(diag_text):
+    """Parse only the literal key=value fields emitted by nuxel_hub_diag.
+
+    The kernel diagnostic is one whitespace-separated line.  A missing or
+    malformed line must not be mistaken for a live or dead hub.
+    """
+    out = {}
+    for token in str(diag_text or "").split():
+        if "=" in token:
+            key, value = token.split("=", 1)
+            if key in ("mcu_probe", "shutdown", "resetting", "sensor_state",
+                       "enable", "shub_irq"):
+                out[key] = value
+    return out
+
+
+def _hub_diag_block_reason(diag, enable_bit):
+    """Reject snapshots contradicted by explicit kernel hub state.
+
+    A clear diagnostic is not proof of freshness: a per-sample timestamp
+    or event sequence is still needed. Missing legacy diagnostics are
+    left unknown rather than invented.
+    """
+    if diag.get("mcu_probe") == "0":
+        return "sensor-hub MCU is not probed"
+    if diag.get("resetting") == "1":
+        return "sensor-hub MCU is resetting"
+    if diag.get("shutdown") == "1":
+        return "sensor-hub MCU is shut down"
+    try:
+        enabled = int(diag.get("enable", ""), 0)
+    except (TypeError, ValueError):
+        return ""
+    if not (enabled & enable_bit):
+        return "accelerometer enable bit is clear on the sensor hub"
+    return ""
 
 
 def hub_control_from_config(config=None, root="/"):
@@ -367,11 +447,16 @@ class SysfsAccelSource:
 
     PATH = "/sys/class/sensors/accelerometer_sensor/raw_data"
 
-    def __init__(self, path=None, matrix=None):
+    def __init__(self, path=None, matrix=None, hub_control=None):
         self.path = path or self.PATH
         self.matrix = matrix
+        self.hub_control = hub_control
 
     def read(self):
+        if self.hub_control is not None:
+            blocked = self.hub_control.status().get("snapshot_blocked_reason")
+            if blocked:
+                raise SourceUnavailable(blocked)
         try:
             with open(self.path) as f:
                 raw = f.read().strip()
@@ -384,7 +469,10 @@ class SysfsAccelSource:
             x, y, z = (float(parts[0]), float(parts[1]), float(parts[2]))
         except ValueError:
             raise SourceUnavailable("sensor-hub raw_data is not numeric: %r" % raw)
+        from math import isfinite
         mag = gravity_magnitude((x, y, z))
+        if not isfinite(mag):
+            raise SourceUnavailable("sensor-hub accelerometer contains non-finite values")
         if mag < 1.0:
             raise SourceUnavailable("sensor-hub accelerometer is zero (MCU not streaming)")
         # Normalise the LSB vector to 1 g so the policy's weak/flat thresholds
@@ -410,7 +498,11 @@ def _read_raw_vector(path):
     if len(parts) < 3:
         raise SourceUnavailable("%s is malformed: %r" % (path, raw))
     try:
-        return tuple(float(p) for p in parts[:3])
+        from math import isfinite
+        values = tuple(float(p) for p in parts[:3])
+        if not all(isfinite(v) for v in values):
+            raise SourceUnavailable("%s contains non-finite values" % path)
+        return values
     except ValueError:
         raise SourceUnavailable("%s is not numeric: %r" % (path, raw))
 
@@ -443,8 +535,9 @@ class SysfsGyroSource:
 class AccelGyroSource(SysfsAccelSource):
     """Accelerometer gravity + gyroscope rate from the same hub stream."""
 
-    def __init__(self, path=None, gyro_path=None, matrix=None):
-        SysfsAccelSource.__init__(self, path=path, matrix=matrix)
+    def __init__(self, path=None, gyro_path=None, matrix=None, hub_control=None):
+        SysfsAccelSource.__init__(self, path=path, matrix=matrix,
+                                hub_control=hub_control)
         self.gyro = SysfsGyroSource(gyro_path)
 
     def read(self):
@@ -542,12 +635,14 @@ def resolve_source(name, config=None):
         )
     if name in ("iio-sysfs-accel", "sensor-hub"):
         hub_cfg = sensor_cfg.get("sensor_hub", {}) or {}
-        return SysfsAccelSource(path=hub_cfg.get("raw_data"), matrix=matrix)
+        return SysfsAccelSource(path=hub_cfg.get("raw_data"), matrix=matrix,
+                                hub_control=hub_control_from_config(cfg))
     if name == "iio-sysfs-accel-gyro":
         hub_cfg = sensor_cfg.get("sensor_hub", {}) or {}
         return AccelGyroSource(path=hub_cfg.get("raw_data"),
                                gyro_path=hub_cfg.get("gyro_raw_data"),
-                               matrix=matrix)
+                               matrix=matrix,
+                               hub_control=hub_control_from_config(cfg))
     if name == "iio-sensor-proxy":
         return SensorProxySource(reference=grav_ref)
     if name == "manual":

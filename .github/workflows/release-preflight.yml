@@ -21,7 +21,7 @@ jobs:
       - name: Install test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-pytest git
+          sudo apt-get install -y --no-install-recommends python3-pytest python3-pil git
           node --version
       - name: S10+ live payload manifest and source parity gate
         run: |
@@ -43,6 +43,22 @@ jobs:
           done
       - name: Version and asset lockstep
         run: python3 tests/pwnage90000/test_release_assets.py
+      - name: Native orientation and sensor regression gates
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -m pytest -q services/nuxel-orientation/tests \
+            tests/pwnage42000/test_mcu_shared_ownership.py \
+            tests/pwnage46000/test_rotation_contract.py
+          /usr/bin/python3 tests/pwnage54000/test_orientation_ui.py
+          for test in tests/pwnage_ssp/test_*.py; do
+            /usr/bin/python3 "$test"
+          done
+          make -C tools/s10plus/ssp-native check
+          bash tools/s10plus/ssp-native/tests/test_trial_guard.sh
+          /usr/bin/python3 tools/s10plus/ssp-native/tests/test_trial_watchdog.py
+          /usr/bin/python3 tools/s10plus/ssp-native/tests/test_trial_watchdog_lease.py
+          /usr/bin/python3 tools/s10plus/ssp-native/qualify_trial_recovery.py
+          /usr/bin/python3 tools/s10plus/a43/test-live-payload-release-gate.py
       - name: Vault and Authenticator JavaScript and crypto tests
         run: |
           for app in vault authenticator; do

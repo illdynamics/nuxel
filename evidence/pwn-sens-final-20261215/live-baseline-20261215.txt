@@ -1,0 +1,346 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+captured_at=2026-12-15T11:12:12Z
+uname=Linux WIN-CLIENT 4.14.253-g73727632c863-dirty #6 SMP PREEMPT Sat Dec 5 17:06:22 CET 2026 aarch64 GNU/Linux
+version=v0.9.69-beta
+cmdline= console=ram loglevel=4 sec_debug.pcb_offset=7346944 sec_debug.smd_offset=7348992 sec_debug.lpddr4_size=8 sec_debug.dram_info=01,06,03,8G sec_debug.pwrsrc_rs=0x0002000840010000 sec_debug.reset_reason=5 sec_reset.reset_reason=5 sec_debug.reset_rwc=2 sec_debug.level=0 sec_watchdog.sec_pet=5 androidboot.debug_level=0x4f4c androidboot.force_upload=0x0 softdog.soft_margin=100 softdog.soft_panic=1 sec_debug.dump_sink=0x0 sec_debug.upload_count=0 androidboot.dram_info=01,06,03,8G androidboot.fmm_lock=48 sec_debug.fmm_lock_offset=7340600 sec_debug.sjl=1 androidboot.sn.param.offset=7343024 androidboot.prototype.param.offset=7351040 androidboot.recovery_offset=7355136 printk.devkmsg=on ess_setup=0xfd900000 sec_avc_log=0x40000@0x91202000 sec_tsp_log=0x40000@0x91244000 sec_disp_log=0x100000@0x91286000 sec_debug_next=0x800000@0x91388000 charging_mode=0x3030 s3cfb.bootloaderfb=0xca000000 lcdtype=10555411 androidboot.carrierid.param.offset=7340608 androidboot.carrierid=PHN consoleblank=0 androidboot.mode=charger ehci_hcd.park=3 oops=panic pmic_info=43 ccic_info=1 fg_reset=0 androidboot.emmc_checksum=3 androidboot.sales.param.offset=7340572 sales_code=PHN androidboot.odin_download=1 androidboot.bootloader=G975FXXSEFUL1 androidboot.selinux=enforcing androidboot.ucs_mode=0 androidboot.revision=26 androidboot.hardware=exynos9820 androidboot.warranty_bit=1 androidboot.wb.hs=0e03 androidboot.rp=14 androidboot.wb.snapQB=34489444R sec_debug.bin=A androidboot.hmac_mismatch=0 androidboot.sec_atd.tty=/dev/ttySAC0 androidboot.serialno=R58M75KDB2X androidboot.ap_serial=0x10764E6460BA snd_soc_core.pmdown_time=1000 androidboot.cp_reserved_mem=off rootwait ro init=/init root=/dev/sda25 androidboot.dtbo_idx=9 androidboot.fmp_config=0 androidboot.em.did=2010764e6460ba11 androidboot.em.model=SM-G975F androidboot.em.status=0x0 androidboot.sb.debug0=0x0 androidboot.verifiedbootstate=orange androidboot.svb.ver=SVB1.0 bcm_setup= reserve-fimc= firmware_class.path=/vendor/firmware ecd_setup=disable region1=EUR region2=OPEN factory_mode=0 androidboot.ulcnt=1 android.nonce=bf667bc4edb939986bd48225b0bad79e root=PARTUUID=52444E41-494F-2044-7379-7374656D0000
+uptime=959.52 6676.83
+boot_id=95915cbb-7821-4470-adc2-806df07d2c0e
+===units===
+--- nuxel-orientationd.service
+enabled
+active
+--- nuxel-ssp-bridge.service
+masked
+inactive
+--- nuxel-gnss-lhd.service
+disabled
+inactive
+===devices===
+crw-------. 1 root root  237,  2 Jan  1  1970 /dev/bbd_control
+crw-------. 1 root root  237,  3 Jan  1  1970 /dev/bbd_patch
+crw-------. 1 root root  237,  1 Jan  1  1970 /dev/bbd_sensor
+crw-------. 1 root root  237,  4 Jan  1  1970 /dev/bbd_urgent_patch
+crw-------. 1 root root  250,  1 Jan  1  1970 /dev/iio:device1
+crw-------. 1 root root  250,  4 Jan  1  1970 /dev/iio:device4
+crw-rw----. 1 root audio  10, 91 Jan  1  1970 /dev/ttyBCM
+===sensor_sysfs===
+/sys/class/sensors/ssp_sensor/nuxel_hub_diag=mcu_probe=1 shutdown=1 resetting=1 sensor_state=0x3feff enable=0x0 shub_irq=441
+
+/sys/class/sensors/ssp_sensor/enable=0
+
+/sys/class/sensors/ssp_sensor/sensor_state=
+
+/sys/class/sensors/ssp_sensor/mcu_name=BCM47752KUB1G
+
+/sys/class/sensors/ssp_sensor/mcu_rev=BR0121080900,BR010
+
+/sys/class/sensors/ssp_sensor/mcu_test=NG,NG,NG
+
+/sys/class/sensors/accelerometer_sensor/raw_data=0,0,0
+
+/sys/class/sensors/gyro_sensor/raw_data=0,0,0
+
+/sys/class/sensors/accelerometer_sensor/name=LSM6DSO
+
+/sys/class/sensors/gyro_sensor/name=LSM6DSO
+
+===gpio===
+ gpio-32  (                    |SHUB INT            ) in  hi IRQ
+ gpio-145 (                    |GPS_PWR_EN          ) out lo
+ gpio-167 (                    |MCU REQ             ) out lo
+ gpio-168 (                    |MCU RESP            ) in  hi
+===interrupts===
+439:          0          0          0          0          0          0          0          0  exynos7_wkup_irq_chip   7 Level     ttyBCM
+441:          1          0          0          0          0          0          0          0  exynos7_wkup_irq_chip   0 Edge      ssp-shub-int
+===wireless_pm===
+/sys/bus/platform/devices/10970000.spi/power/runtime_status=suspended
+/sys/class/sec/sensorhub/mcu_power=1
+/sys/kernel/debug/regulator/vdd_mcu_1p8/use_count=0
+===orient===
+{
+  "applied": true,
+  "auto_state": "fixed",
+  "compositor": {
+    "backend": "wlr-randr",
+    "error": "",
+    "output": "NUXEL-DECON-1",
+    "touch_calibration_verified": false,
+    "transform": "normal",
+    "transform_available": true,
+    "transform_map_verified": true
+  },
+  "display": {
+    "applied": true,
+    "backend": "wlr-randr",
+    "enabled": true,
+    "error": "",
+    "logical_height": 760,
+    "logical_width": 360,
+    "output": "NUXEL-DECON-1",
+    "outputs": [
+      "NUXEL-DECON-1"
+    ],
+    "physical_height": 1520,
+    "physical_width": 720,
+    "presenter_rotation": 0,
+    "scale": 2.0,
+    "transform": "normal",
+    "transform_map": {
+      "0": "normal",
+      "180": "180",
+      "270": "90",
+      "90": "270"
+    },
+    "verified": true
+  },
+  "display_verified": true,
+  "effective_orientation": 0,
+  "last_error": "",
+  "mode": "portrait",
+  "sensor": {
+    "available": false,
+    "hub": {
+      "accelerometer_enabled": false,
+      "android_linker_present": false,
+      "auto_blocked_reason": "BCM47752 MCU is not streaming after the kernel bring-up (see nuxel_hub_diag / nuxel-ssp-bridge log)",
+      "device": "BCM47752KUB1G / LSM6DSO",
+      "enable_bits": 0,
+      "lhd_path": null,
+      "lhd_present": false,
+      "mcu_powered": true,
+      "patch_loader": "Broadcom LHD sensor-hub patch loader (not installed)",
+      "raw_data": "0,0,0",
+      "raw_live": false,
+      "sensor_state": ""
+    },
+    "preferred": null,
+    "sources": [
+      {
+        "auto_capable": false,
+        "available": false,
+        "hub": {
+          "accelerometer_enabled": false,
+          "android_linker_present": false,
+          "enable_bits": 0,
+          "gravity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "lhd_path": null,
+          "lhd_present": false,
+          "magnitude": 0.0,
+          "mcu_powered": true,
+          "native_bridge_abi": true,
+          "raw_data": "0,0,0",
+          "raw_live": false,
+          "reason": "BCM47752 MCU is not streaming after the kernel bring-up (see nuxel_hub_diag / nuxel-ssp-bridge log)",
+          "streaming": false
+        },
+        "reason": "sensor-hub accelerometer is zero (MCU not streaming)",
+        "source": "iio-sysfs-accel-gyro"
+      },
+      {
+        "auto_capable": false,
+        "available": false,
+        "hub": {
+          "accelerometer_enabled": false,
+          "android_linker_present": false,
+          "enable_bits": 0,
+          "gravity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "lhd_path": null,
+          "lhd_present": false,
+          "magnitude": 0.0,
+          "mcu_powered": true,
+          "native_bridge_abi": true,
+          "raw_data": "0,0,0",
+          "raw_live": false,
+          "reason": "BCM47752 MCU is not streaming after the kernel bring-up (see nuxel_hub_diag / nuxel-ssp-bridge log)",
+          "streaming": false
+        },
+        "reason": "sensor-hub accelerometer is zero (MCU not streaming)",
+        "source": "iio-sysfs-accel"
+      },
+      {
+        "auto_capable": false,
+        "available": false,
+        "reason": "IIO device present but no readable scale",
+        "source": "iio-accel"
+      },
+      {
+        "auto_capable": false,
+        "available": false,
+        "reason": "iio-sensor-proxy unavailable: org.freedesktop.DBus.Error.ServiceUnknown: The name net.hadess.SensorProxy was not provided by any .service files",
+        "source": "iio-sensor-proxy"
+      },
+      {
+        "auto_capable": false,
+        "available": true,
+        "reason": "",
+        "source": "manual"
+      }
+    ],
+    "unverified": true
+  },
+  "touch": {
+    "double_rotation": false,
+    "matrix_source": "/run/nuxel-orientation/input.json",
+    "mechanism": "libinput calibration matrix driven by the verified compositor transform; Phoc receives already-mapped touch coordinates; nuxel-wl-fb never rotates touch",
+    "owner": "libnuxel-libinput-path.so (LD_PRELOAD input owner in phoc)",
+    "transform_available": true,
+    "verification": "matrix-derived-and-applied-from-live-transform; physical corner test pending",
+    "verified": false
+  }
+}
+===wlr_randr===
+[
+  {
+    "name": "NUXEL-DECON-1",
+    "description": "Samsung S10+ AMOLED via DPU20",
+    "make": null,
+    "model": null,
+    "serial": null,
+    "physical_size": {
+      "width": 0,
+      "height": 0
+    },
+    "enabled": true,
+    "modes": [
+      {
+        "width": 720,
+        "height": 1520,
+        "refresh": 60.000000,
+        "preferred": false,
+        "current": true
+      }
+    ],
+    "position": {
+      "x": 0,
+      "y": 0
+    },
+    "transform": "normal",
+    "scale": 2.000000,
+    "adaptive_sync": false
+  }
+]
+===sensor_probe===
+{
+  "available": false,
+  "hub": {
+    "accelerometer_enabled": false,
+    "android_linker_present": false,
+    "auto_blocked_reason": "BCM47752 MCU is not streaming after the kernel bring-up (see nuxel_hub_diag / nuxel-ssp-bridge log)",
+    "device": "BCM47752KUB1G / LSM6DSO",
+    "enable_bits": 0,
+    "lhd_path": null,
+    "lhd_present": false,
+    "mcu_powered": true,
+    "patch_loader": "Broadcom LHD sensor-hub patch loader (not installed)",
+    "raw_data": "0,0,0",
+    "raw_live": false,
+    "sensor_state": ""
+  },
+  "hub_start": {
+    "accelerometer_enabled": false,
+    "android_linker_present": false,
+    "enable_bits": 0,
+    "gravity": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "lhd_path": null,
+    "lhd_present": false,
+    "magnitude": 0.0,
+    "mcu_powered": true,
+    "native_bridge_abi": true,
+    "raw_data": "0,0,0",
+    "raw_live": false,
+    "reason": "BCM47752 MCU is not streaming after the kernel bring-up (see nuxel_hub_diag / nuxel-ssp-bridge log)",
+    "streaming": false
+  },
+  "preferred": null,
+  "sources": [
+    {
+      "auto_capable": false,
+      "available": false,
+      "hub": {
+        "accelerometer_enabled": false,
+        "android_linker_present": false,
+        "enable_bits": 0,
+        "gravity": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "lhd_path": null,
+        "lhd_present": false,
+        "magnitude": 0.0,
+        "mcu_powered": true,
+        "native_bridge_abi": true,
+        "raw_data": "0,0,0",
+        "raw_live": false,
+        "reason": "BCM47752 MCU is not streaming after the kernel bring-up (see nuxel_hub_diag / nuxel-ssp-bridge log)",
+        "streaming": false
+      },
+      "reason": "sensor-hub accelerometer is zero (MCU not streaming)",
+      "source": "iio-sysfs-accel-gyro"
+    },
+    {
+      "auto_capable": false,
+      "available": false,
+      "hub": {
+        "accelerometer_enabled": false,
+        "android_linker_present": false,
+        "enable_bits": 0,
+        "gravity": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "lhd_path": null,
+        "lhd_present": false,
+        "magnitude": 0.0,
+        "mcu_powered": true,
+        "native_bridge_abi": true,
+        "raw_data": "0,0,0",
+        "raw_live": false,
+        "reason": "BCM47752 MCU is not streaming after the kernel bring-up (see nuxel_hub_diag / nuxel-ssp-bridge log)",
+        "streaming": false
+      },
+      "reason": "sensor-hub accelerometer is zero (MCU not streaming)",
+      "source": "iio-sysfs-accel"
+    },
+    {
+      "auto_capable": false,
+      "available": false,
+      "reason": "IIO device present but no readable scale",
+      "source": "iio-accel"
+    },
+    {
+      "auto_capable": false,
+      "available": false,
+      "reason": "iio-sensor-proxy unavailable: org.freedesktop.DBus.Error.ServiceUnknown: The name net.hadess.SensorProxy was not provided by any .service files",
+      "source": "iio-sensor-proxy"
+    },
+    {
+      "auto_capable": false,
+      "available": true,
+      "reason": "",
+      "source": "manual"
+    }
+  ],
+  "unverified": true
+}

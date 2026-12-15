@@ -26,8 +26,9 @@ import time
 
 # Shared with nuxel-soundd.  The deployed module lives at
 # /usr/lib/nuxel/nuxel_audio_outputs.py.
-for _cand in ("/usr/lib/nuxel",
-              os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "nuxel-sound"))):
+for _cand in ("/usr/lib/nuxel", "/usr/libexec/nuxel",
+              os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "nuxel-sound")),
+              os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "nuxel-orientation"))):
     if os.path.isdir(_cand) and _cand not in sys.path:
         sys.path.insert(0, _cand)
 try:
@@ -1627,12 +1628,35 @@ class GnssProvider:
         except (OSError, ValueError) as exc:
             return None, str(exc)
 
+    def _mcu_power_off_decision(self):
+        """Ask the shared MCU ownership protocol whether the rail may drop.
+
+        The BCM47752 sensor hub is one shared MCU: the SSP motion-sensor path
+        (nuxel-mcu-supervisor, consumer ``sensors``) and the GNSS path both
+        ride on ``GPS_PWR_EN``.  Powering the MCU off while another consumer
+        still needs it would silently kill the accelerometer/gyroscope stream,
+        so a GPS power-off request is deferred until the last consumer leaves.
+        """
+        try:
+            import nuxel_mcu_owner as mcu_owner
+            decision = mcu_owner.request_power_off(requester="gnss")
+        except Exception as exc:  # noqa: BLE001 - never break rail control
+            return {"allowed": True, "owners": [], "error": str(exc)}
+        if not isinstance(decision, dict):
+            return {"allowed": True, "owners": []}
+        return decision
+
     def power_rail(self, enabled=True, timeout=5.0):
         """Set the rail and require an exact readback.
 
         ``success`` is never true unless the state actually read back equals
         the requested state.  A write error, a missing readback or a mismatch
         is reported with the concrete reason.
+
+        Shared-MCU rule: when another MCU consumer (the motion sensor path)
+        still owns the hub, a power-OFF request is recorded as deferred and
+        the rail is left powered (``deferred=True``, ``enabled`` reports the
+        ACTUAL rail state).
         """
         enabled = bool(enabled)
         requested = "1" if enabled else "0"
@@ -1647,6 +1671,23 @@ class GnssProvider:
             "error": None,
             "protocol": "broadcom-bbd-lhd-rpc",
         }
+        if not enabled:
+            decision = self._mcu_power_off_decision()
+            if isinstance(decision, dict) and decision.get("allowed") is False:
+                actual, err = self._read_rail()
+                result.update(
+                    success=True,
+                    enabled=actual,
+                    actual=actual,
+                    readback=actual,
+                    readback_ok=actual is not None and err is None,
+                    write_ok=False,
+                    deferred=True,
+                    mcu_owners=decision.get("owners", []),
+                    note=("GPS power-off deferred: shared MCU still required by "
+                          + ", ".join(decision.get("owners") or ["another consumer"])),
+                )
+                return result
         deadline = time.monotonic() + max(0.1, float(timeout or 5.0))
         try:
             with open(self.POWER_RAIL, "w") as f:

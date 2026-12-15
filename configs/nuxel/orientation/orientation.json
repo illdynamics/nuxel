@@ -68,15 +68,16 @@
     "reverse-portrait",
     "reverse-landscape"
   ],
-  "default_mode": "portrait",
+  "default_mode": "auto",
   "policy": {
     "hysteresis_ms": 450,
     "cooldown_ms": 250,
     "debounce_ms": 60,
-    "flat_gravity_ratio": 0.55,
-    "weak_gravity_ms2": 2.0,
+    "flat_gravity_ratio": 0.85,
+    "weak_gravity_ms2": 2,
     "sample_interval_ms": 100,
-    "last_good_on_flat": true
+    "last_good_on_flat": true,
+    "flat_gravity_ratio_comment": "|gz|/|g| above which a pose is treated as flat (no rotation). 0.85 (~58 deg from vertical) so a phone resting on a stand leaning back ~35 deg (measured |gz|/|g|=0.58) still rotates; a handset lying flat (|gz|/|g|~1) holds the last pose."
   },
   "sensor": {
     "preferred_source": "auto",
@@ -106,42 +107,42 @@
       ]
     },
     "mount_matrix": {
-      "comment": "3x3 row-major map from sensor axes to display-native axes (x=right, y=up, z=out of screen). This is the DEFAULT convention and MUST be calibrated from observed device motion on hardware; until then it is calibration_status=unverified.",
+      "comment": "3x3 row-major map from sensor axes to display-native axes (x=right, y=up, z=out of screen). Calibrated 2026-12-15 from four owner-held poses on the real BCM47752/LSM6DSO bypass stream: portrait upright (-34,3298,2349); top-edge-left (3603,-55,1979); top-edge-right (-3203,286,2136); portrait upright again (-37,3298,2345). The accelerometer reports specific force (up), while the orientation references below are gravity (down), hence the -1 diagonal.",
       "matrix": [
-        1,
+        -1,
         0,
         0,
         0,
-        1,
+        -1,
         0,
         0,
         0,
-        1
+        -1
       ],
-      "calibration_status": "unverified"
+      "calibration_status": "verified"
     },
     "gravity_reference": {
-      "comment": "Unit gravity vector (display-native) for each discrete orientation. 0=portrait, 90/180/270 clockwise physical poses. Unverified until observed on the actual handset.",
       "0": [
-        0.0,
-        -1.0,
-        0.0
+        0,
+        -1,
+        0
       ],
       "90": [
-        1.0,
-        0.0,
-        0.0
+        -1,
+        0,
+        0
       ],
       "180": [
-        0.0,
-        1.0,
-        0.0
+        0,
+        1,
+        0
       ],
       "270": [
-        -1.0,
-        0.0,
-        0.0
+        1,
+        0,
+        0
       ],
+      "comment": "Display-native gravity for the owner-facing poses: 0=portrait upright, 90=landscape (physical top edge left), 180=reverse portrait, 270=reverse landscape (physical top edge right). R8 physical captures and owner feedback showed the two landscape outputs were upside down. Swap only the landscape classification references; retain the measured mount matrix, compositor transform and touch maps. Owner visual revalidation pending.",
       "calibration_status": "unverified"
     },
     "sensor_hub": {
@@ -164,11 +165,12 @@
       "auto_start": true,
       "startup_timeout_ms": 1500,
       "retry_interval_ms": 30000,
-      "comment": "nuxel-orientationd drives these real kernel nodes before an Auto probe: ESW:READY wakes the BBD/SSP bridge and the accelerometer bit is OR-ed into enable. raw_data must then become non-zero; no synthetic sample is ever used. The vendor Android lhd runtime (with /system/bin/linker64) is required to patch the BCM47752 MCU; when absent, Auto remains truthfully blocked.",
+      "comment": "nuxel-orientationd is a read-only consumer of the kernel sensor-hub nodes. The single native owner (nuxel-ssp-bridge.service -> kernel nuxel_bringup/nuxel_stream, after a verified ROM/firmware image) starts the stream; neither the daemon nor any Android lhd/Bionic runtime writes ESW:READY or enable bits. raw_data is accepted only after the driver observes a live non-zero gravity sample; no synthetic sample is ever used. When the hub is unavailable, Auto remains truthfully blocked with the kernel diagnostic.",
       "gyro_raw_data": "/sys/class/sensors/gyro_sensor/raw_data",
       "bridge_unit": "nuxel-ssp-bridge.service",
       "nuxel_bringup": "/sys/class/sensors/ssp_sensor/nuxel_bringup",
-      "nuxel_hub_diag": "/sys/class/sensors/ssp_sensor/nuxel_hub_diag"
+      "nuxel_hub_diag": "/sys/class/sensors/ssp_sensor/nuxel_hub_diag",
+      "read_only_consumer": true
     },
     "gyro": {
       "raw_data": "/sys/class/sensors/gyro_sensor/raw_data",
@@ -194,7 +196,7 @@
     },
     "portrait_scale": 2,
     "landscape_scale": 1,
-    "comment_transform_map": "Canonical clockwise pose -> wlr-randr transform. PWNAGE-54000 live measurement: Phoc HEADLESS-1 captures a 720x1520 buffer and grim exposes the transformed 1520x720 logical desktop. The historical 90->270 / 270->90 mapping is retained. Touch uses the inverse coordinate mapping through libinput calibration in the Nuxel libinput shim; nuxel-wl-fb does not rotate pixels a second time.",
+    "comment_transform_map": "Named pose -> wlr-randr transform: retain the existing 90->270 / 270->90 mapping. R9 corrects the sensor-to-named-pose references only, based on the R8 owner report. Touch follows the actual compositor readback; no second rotation. Physical validation of both landscape directions and touch remains required.",
     "revert_after_ms": 15000,
     "trial_seconds": 0,
     "commit_verified": true,
@@ -214,14 +216,6 @@
     },
     "input_state": "/run/nuxel-orientation/input.json",
     "input_matrix_map": {
-      "normal": [
-        1,
-        0,
-        0,
-        0,
-        1,
-        0
-      ],
       "90": [
         0,
         -1,
@@ -245,6 +239,14 @@
         -1,
         0,
         1
+      ],
+      "normal": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0
       ]
     },
     "input_matrix_comment": "libinput calibration matrix selected from the compositor transform that was actually read back. 270 means the portrait touch frame must be mapped 270 degrees clockwise into the 1520x720 logical desktop; the matrix is applied exactly once by libnuxel-libinput-path.so inside Phoc."
