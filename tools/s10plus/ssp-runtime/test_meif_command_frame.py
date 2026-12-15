@@ -100,10 +100,10 @@ class TestHeartbeat(unittest.TestCase):
 class TestEncodeData(unittest.TestCase):
     def test_wraps_8002(self):
         sub = bytes.fromhex("838110000100")
-        # declared len = 6, total_len = 14, seq -> 0100, checksum = byte_sum(sub)
-        # sub bytes sum = 0x83+0x81+0x10+0x00+0x01+0x00 = 0x115 -> 1501
-        # envelope: 0280 0e00 0100 0600 (sub) 1501, then framing
-        inner = "0280" "0e00" "0100" "0600" "838110000100" "1501"
+        # declared len = 6, total_len = 14, seq -> 0100.
+        # Vendor EncodeData (0x4864a8..0x48651c) sums the whole envelope header
+        # plus payload: 0280+0e00+0100+0600+sub = 0x1ac -> ac01.
+        inner = "0280" "0e00" "0100" "0600" "838110000100" "ac01"
         self.assertEqual(mcf.encode_meif_command(sub, 0),
                          bytes.fromhex("a593" + inner + "a568"))
 
@@ -138,7 +138,9 @@ class TestStrictReferenceInspector(unittest.TestCase):
                          mcf.ValidatedCommand(0x8185, 1, bytes(4)))
 
     def test_fixed_envelope_and_escaped_payload(self):
-        frame = bytes.fromhex("a5930280090001000100a5a5a5a500a568")
+        # 0x8002 envelope, total_len = declared+8 rounded up to even = 10, seq 1,
+        # declared 1, payload 0xa5, pad 0, checksum = sum(header+payload+pad), 0xa5 stuffed.
+        frame = bytes.fromhex("a59302800a0001000100a5a5003301a568")
         self.assertEqual(mcf.validate_ap_command(frame),
                          mcf.ValidatedCommand(0x8002, 1, b"\xa5"))
 

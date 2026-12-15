@@ -204,6 +204,11 @@ def encode_meif_command(sub_frame: bytes, seq: int) -> bytes:
         declared = MAX_FRAME_PAYLOAD
     new_seq = (seq & ~0xFF) | ((seq + 1) & 0xFF)
     total_len = declared + 8
+    # Vendor EncodeData makes the total-length field EVEN: at 0x486440 it does
+    # `tbz w8,#0` (skip if already even) else `add w8,w8,#1; strh`.  Verified by
+    # emulating the vendor serializer (see test_reference_harness.py).
+    if total_len & 1:
+        total_len += 1
 
     env = bytearray()
     env += ENVELOPE_PROPRIETARY.to_bytes(2, "little")   # 02 80
@@ -211,7 +216,16 @@ def encode_meif_command(sub_frame: bytes, seq: int) -> bytes:
     env += new_seq.to_bytes(2, "little")
     env += declared.to_bytes(2, "little")
     env += sub_frame[:declared]
-    env += _byte_sum(sub_frame[:declared]).to_bytes(2, "little")
+    # Pad the payload region to total_len (0 or 1 zero byte; the vendor
+    # memset-zeros the 0x1018-byte envelope buffer and writes the checksum AT
+    # index total_len: disassembly 0x486514 `add x8,x27,x8` where x8=total_len-1
+    # then `add x8,x8,#1` = offset total_len).  So header+payload+pad = total_len.
+    while len(env) < total_len:
+        env.append(0)
+    # The vendor EncodeData (0x4864a8..0x48651c) sums the whole envelope header
+    # PLUS the payload (+ pad) up to total_len bytes, not just the payload.
+    # Verified against the emulated vendor machine code (test_reference_harness).
+    env += _byte_sum(bytes(env)).to_bytes(2, "little")
     return wrap_packet_and_send(bytes(env))
 
 
@@ -271,10 +285,23 @@ def validate_ap_command(frame: bytes) -> ValidatedCommand:
         payload = bytes(raw[8:12])
     elif mid == ENVELOPE_PROPRIETARY:
         declared = int.from_bytes(raw[6:8], "little")
-        if declared > MAX_FRAME_PAYLOAD or declared != len(raw) - 10:
+        if declared > MAX_FRAME_PAYLOAD:
             raise MeifCommandValidationError("invalid envelope payload length")
-        payload = bytes(raw[8:-2])
-        expected = sum(payload)
+        # total_len is declared+8 rounded up to even (vendor 0x486440..0x486448)
+        expected_total = declared + 8
+        if expected_total & 1:
+            expected_total += 1
+        if length != expected_total:
+            raise MeifCommandValidationError("invalid envelope total length")
+        # header(8) + payload(declared) + zero pad to total_len + checksum(2)
+        if len(raw) != expected_total + 2:
+            raise MeifCommandValidationError("invalid envelope length")
+        pad = raw[8 + declared:expected_total]
+        if any(pad):
+            raise MeifCommandValidationError("non-zero envelope padding")
+        payload = bytes(raw[8:8 + declared])
+        # Sum over the envelope header + payload + pad (raw[:-2]).
+        expected = sum(raw[:-2])
     else:
         raise MeifCommandValidationError("unsupported command id")
     if checksum != expected & 0xffff:

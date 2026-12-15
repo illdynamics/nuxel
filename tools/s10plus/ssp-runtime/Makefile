@@ -28,3 +28,4 @@ check:
 	python3 -m unittest -v test_meif_message_catalog.py
 	python3 -m unittest -v test_gnss_navigation.py
 	python3 -m unittest -v test_gnss_observation_adapter.py
+	python3 -m unittest -v test_reference_harness.py

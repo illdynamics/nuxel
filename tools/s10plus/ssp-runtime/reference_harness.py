@@ -1,0 +1,314 @@
+#!/usr/bin/env python3
+"""Hardware-denied reference harness for the matched vendor gpsd serializers.
+
+Emulates individual Broadcom MEIF command *serializer* functions from the
+owner-local, hash-matched `gpsd` (G975FXXS9DTK9, SHA-256 50244738...) in
+AArch64 Unicorn, with synthetic object layouts and an intercepted transport
+send callback.  This is an *offline* reference: it never opens a device, never
+touches the phone and never talks to the hardware.  Its purpose is to
+independently verify the bytes our encoder emits (meif_command_frame.py)
+against the actual vendor machine code, and to recover argument/state
+semantics that are otherwise guesswork.
+
+Validated function boundaries (all with explicit, verified object layouts):
+
+  * GlMeMeifCodec::SendMicroNavConfig  0x487208  (0x8183 sub-frame -> wrap)
+  * GlMeMeifCodec::SetHeartbeat        0x48735c  (0x8185 sub-frame -> wrap)
+  * GlMeMeifCodec::EncodeData          0x48637c  (0x8002 envelope -> wrap)
+  * GlMeMeifCodec::WrapPacketAndSend   0x485b08  (frame boundary; not an entry)
+
+The harness captures the exact bytes handed to the transport callback
+(vtable slot +0x70 on the object at [codec+0xc28]) and the resulting transmit
+sequence at [codec+0xc20].
+
+Only synthetic object contents are used: the "is enabled" predicate at
+[codec+0x18] vtable +0x60 returns 1, logging is stubbed off, and no other
+vendor state is presumed.
+"""
+from __future__ import annotations
+
+import hashlib
+import struct
+from pathlib import Path
+from typing import Dict, List, Tuple
+
+EXPECTED_GPSD_SHA256 = (
+    "502447386fbf55b7174827d61bb8f5b32d53dcbddba860ab9c79b489e98133fd"
+)
+
+# Virtual addresses in the matched gpsd (verified via .gnu_debugdata + .text).
+FN_SEND_MICRO_NAV_CONFIG = 0x487208
+FN_SET_HEARTBEAT = 0x48735C
+FN_ENCODE_DATA = 0x48637C
+
+# Object layout facts used by the harness (verified from the disassembly):
+CODEC_IF_PTR_OFF = 0x18       # [this+0x18] -> object whose vtable +0x60 is "enabled"
+CODEC_SEQ_OFF = 0xC20         # u16 transmit sequence
+CODEC_TRANSPORT_OFF = 0xC28   # [this+0xC28] -> transport object, vtable +0x70 = send
+TRANSPORT_SEND_SLOT = 0x70
+
+
+class HarnessError(RuntimeError):
+    pass
+
+
+def _load_gpsd(path: Path) -> Tuple[bytes, List[Tuple[int, int, int, bytes]]]:
+    """Read the ELF64 AArch64 PT_LOAD segments without executing the file."""
+    data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != EXPECTED_GPSD_SHA256:
+        raise HarnessError(
+            "gpsd does not match the pinned DTK9 artifact (sha256 %s)" % digest)
+    phoff = struct.unpack_from("<Q", data, 32)[0]
+    entsize, count = struct.unpack_from("<HH", data, 54)
+    segments = []
+    for i in range(count):
+        (typ, flags, off, vaddr, _, filesz, memsz, _) = struct.unpack_from(
+            "<IIQQQQQQ", data, phoff + i * entsize)
+        if typ == 1:  # PT_LOAD
+            segments.append((vaddr, filesz, memsz, data[off:off + filesz]))
+    if not segments:
+        raise HarnessError("no PT_LOAD segments")
+    return data, segments
+
+
+def _plt_symbols(elf):
+    dyn = elf.get_section_by_name(".dynsym")
+    plt = elf.get_section_by_name(".plt")
+    rela = elf.get_section_by_name(".rela.plt")
+    names = {}
+    base = plt["sh_addr"]
+    for i, entry in enumerate(rela.iter_relocations()):
+        r = entry.entry
+        names[base + 32 + i * 16] = dyn.get_symbol(r["r_info_sym"]).name
+    return names
+
+
+class GpsdSerializerHarness:
+    """Bounded Unicorn emulation of the vendor gpsd command serializers."""
+
+    GLOBAL_BASE = 0x100000000
+    STUBPAGE = 0x6000000
+    STACK = 0x200000000
+    STACKSZ = 0x200000
+    HEAP = 0x300000000
+    HEAPSZ = 0x100000
+
+    def __init__(self, gpsd_path):
+        try:
+            from elftools.elf.elffile import ELFFile
+            from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM
+        except ImportError as exc:  # pragma: no cover - environment gate
+            raise HarnessError(
+                "unicorn + pyelftools required for the offline reference harness"
+            ) from exc
+        self._Uc = Uc
+        self._arch = (UC_ARCH_ARM64, UC_MODE_ARM)
+        path = Path(gpsd_path)
+        raw, segments = _load_gpsd(path)
+        with path.open("rb") as _fp:
+            elf = ELFFile(_fp)
+            self.plt = _plt_symbols(elf)
+        # Per-run hex capture list; reset by each capture_* call.
+        self.captured: List[bytes] = []
+        self._build(segments)
+
+    # -- memory layout -------------------------------------------------------
+    def _build(self, segments):
+        u = self._Uc(*self._arch)
+        for base, fsz, msz, data in segments:
+            page = 0x1000
+            lo = base & ~(page - 1)
+            hi = (base + msz + page - 1) & ~(page - 1)
+            u.mem_map(lo, hi - lo)
+            u.mem_write(base, data)
+            if msz > fsz:
+                u.mem_write(base + fsz, b"\x00" * (msz - fsz))
+        u.mem_map(self.GLOBAL_BASE, 0x10000)
+        u.mem_map(self.STACK, self.STACKSZ)
+        u.mem_map(self.HEAP, self.HEAPSZ)
+        u.mem_map(self.STUBPAGE, 0x2000)
+        self.uc = u
+        self._setup_objects()
+        self._install_hooks()
+
+    def _put64(self, addr, value):
+        self.uc.mem_write(addr, struct.pack("<Q", value))
+
+    def _setup_objects(self):
+        u = self.uc
+        self.codec = self.HEAP
+        fake_if = self.HEAP + 0x1000
+        fake_if_vt = self.HEAP + 0x2000
+        transport = self.HEAP + 0x5000
+        transport_vt = self.HEAP + 0x6000
+        self._stub_predicate = self.STUBPAGE + 0x0
+        self._stub_send = self.STUBPAGE + 0x100
+        self._stub_stop = self.STUBPAGE + 0x300
+        # codec: [if] -> object whose vtable +0x60 returns 1; [transport] -> send
+        self._put64(self.codec + CODEC_IF_PTR_OFF, fake_if)
+        self._put64(fake_if, fake_if_vt)
+        self._put64(fake_if_vt + 0x60, self._stub_predicate)
+        self._put64(self.codec + CODEC_TRANSPORT_OFF, transport)
+        self._put64(transport, transport_vt)
+        self._put64(transport_vt + TRANSPORT_SEND_SLOT, self._stub_send)
+        # stubs (never executed; hooks handle them)
+        u.mem_write(self._stub_predicate, struct.pack("<I", 0x52800020) + struct.pack("<I", 0xd65f03c0))
+        u.mem_write(self._stub_send, struct.pack("<I", 0xd65f03c0))
+        u.mem_write(self._stub_stop, struct.pack("<I", 0xd65f03c0))
+        # TPIDR_EL0 stack-guard read [tpidr+0x28]
+        tpidr = self.HEAP + 0x7000
+        u.mem_write(tpidr + 0x28, struct.pack("<Q", 0))
+        u.reg_write(self._u64_const("UC_ARM64_REG_TPIDR_EL0"), tpidr)
+
+    @staticmethod
+    def _u64_const(name):
+        from unicorn import arm64_const
+        return getattr(arm64_const, name)
+
+    def _install_hooks(self):
+        from unicorn import UC_HOOK_CODE
+        from unicorn.arm64_const import (UC_ARM64_REG_X0, UC_ARM64_REG_X1,
+                                         UC_ARM64_REG_X2, UC_ARM64_REG_X30,
+                                         UC_ARM64_REG_PC)
+        self._R = dict(X0=UC_ARM64_REG_X0, X1=UC_ARM64_REG_X1,
+                       X2=UC_ARM64_REG_X2, X30=UC_ARM64_REG_X30, PC=UC_ARM64_REG_PC)
+
+        def hook(uc, addr, size, user):
+            if addr == self._stub_send:
+                ptr = uc.reg_read(UC_ARM64_REG_X1)
+                n = uc.reg_read(UC_ARM64_REG_X2)
+                self.captured.append(bytes(uc.mem_read(ptr, n)))
+                uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+                return
+            if addr == self._stub_predicate:
+                uc.reg_write(UC_ARM64_REG_X0, 1)
+                uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+                return
+            if addr in self.plt:
+                self._plt_call(uc, self.plt[addr])
+                return
+            if self.STUBPAGE <= addr < self.STUBPAGE + 0x2000:
+                if addr == self._stub_stop:
+                    uc.emu_stop()
+                    return
+                uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+                return
+            # logging predicate that is gated by a global flag: disabled.
+            if addr == 0x2FD15C:
+                uc.reg_write(UC_ARM64_REG_X0, 0)
+                uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+                return
+            # Reject everything outside the reviewed .text window: a
+            # serializer must not wander into unemulated code.
+            if addr < 0x275000 or addr > 0x75CD70:
+                raise HarnessError("unreviewed execution at %#x" % addr)
+
+        self.uc.hook_add(UC_HOOK_CODE, hook)
+
+    def _plt_call(self, uc, name):
+        from unicorn.arm64_const import (UC_ARM64_REG_X0, UC_ARM64_REG_X1,
+                                         UC_ARM64_REG_X2, UC_ARM64_REG_X30,
+                                         UC_ARM64_REG_PC)
+        if name == "memset":
+            ptr = uc.reg_read(UC_ARM64_REG_X0)
+            val = uc.reg_read(UC_ARM64_REG_X1) & 0xFF
+            n = uc.reg_read(UC_ARM64_REG_X2)
+            uc.mem_write(ptr, bytes([val]) * n)
+            uc.reg_write(UC_ARM64_REG_X0, ptr)
+        elif name in ("memcpy", "__memcpy_chk"):
+            dst = uc.reg_read(UC_ARM64_REG_X0)
+            src = uc.reg_read(UC_ARM64_REG_X1)
+            n = uc.reg_read(UC_ARM64_REG_X2)
+            uc.mem_write(dst, bytes(uc.mem_read(src, n)))
+            uc.reg_write(UC_ARM64_REG_X0, dst)
+        elif name == "strlen":
+            ptr = uc.reg_read(UC_ARM64_REG_X0)
+            data = bytes(uc.mem_read(ptr, 4096))
+            uc.reg_write(UC_ARM64_REG_X0, data.index(0))
+        elif name == "__stack_chk_fail":
+            raise HarnessError("stack check failed inside vendor serializer")
+        else:
+            raise HarnessError("unhandled PLT symbol %s" % name)
+        uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+
+    # -- public capture API --------------------------------------------------
+    def _run(self, fn, x0, x1, x2=0, seq=None, count=4000):
+        from unicorn.arm64_const import (UC_ARM64_REG_SP, UC_ARM64_REG_LR,
+                                         UC_ARM64_REG_X0, UC_ARM64_REG_X1,
+                                         UC_ARM64_REG_X2)
+        u = self.uc
+        self.captured = []
+        u.mem_write(self.codec + CODEC_SEQ_OFF, struct.pack("<H", seq & 0xFFFF))
+        # fresh stack
+        u.reg_write(UC_ARM64_REG_SP, self.STACK + self.STACKSZ - 0x1000)
+        u.reg_write(UC_ARM64_REG_LR, self._stub_stop)
+        u.reg_write(UC_ARM64_REG_X0, x0)
+        u.reg_write(UC_ARM64_REG_X1, x1)
+        u.reg_write(UC_ARM64_REG_X2, x2)
+        try:
+            u.emu_start(fn, 0, count=count)
+        except Exception as exc:  # unicorn raises UcError
+            raise HarnessError("emulation failed: %s" % exc) from exc
+        return b"".join(self.captured)
+
+    def capture_micro_nav_config(self, seq: int, param_j: int, param_t: int) -> bytes:
+        """Capture the exact framed bytes the vendor emits for 0x8183."""
+        return self._run(FN_SEND_MICRO_NAV_CONFIG, self.codec,
+                         param_j & 0xFFFFFFFF, param_t & 0xFFFF, seq=seq)
+
+    def capture_heartbeat(self, seq: int, param_j: int) -> bytes:
+        """Capture the exact framed bytes the vendor emits for 0x8185."""
+        return self._run(FN_SET_HEARTBEAT, self.codec,
+                         param_j & 0xFFFFFFFF, 0, seq=seq)
+
+    def capture_encode_data(self, seq: int, payload: bytes) -> bytes:
+        """Capture the exact framed bytes the vendor emits for 0x8002."""
+        addr = self.HEAP + 0x8000
+        self.uc.mem_write(addr, payload)
+        return self._run(FN_ENCODE_DATA, self.codec, addr, len(payload),
+                         seq=seq, count=8000)
+
+    def read_seq(self) -> int:
+        return struct.unpack("<H", self.uc.mem_read(self.codec + CODEC_SEQ_OFF, 2))[0]
+
+
+def main(argv=None):
+    import argparse
+    import json
+    import os
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--gpsd", default=os.path.expanduser(
+        "~/nuxel-gnss-artifacts-DTK9/gpsd"))
+    ap.add_argument("--seq", type=lambda s: int(s, 0), default=0x1234)
+    ap.add_argument("--j", type=lambda s: int(s, 0), default=0x11223344)
+    ap.add_argument("--t", type=lambda s: int(s, 0), default=0x5566)
+    ap.add_argument("--payload-hex", default="0001020304050607")
+    ap.add_argument("--compare", action="store_true",
+                    help="compare against meif_command_frame.py encoder")
+    args = ap.parse_args(argv)
+    h = GpsdSerializerHarness(args.gpsd)
+    out = {
+        "hardware_verified": False,
+        "capture_only": True,
+        "micro_nav_config": h.capture_micro_nav_config(args.seq, args.j, args.t).hex(),
+        "heartbeat": h.capture_heartbeat(args.seq, args.j).hex(),
+        "encode_data": h.capture_encode_data(args.seq, bytes.fromhex(args.payload_hex)).hex(),
+    }
+    if args.compare:
+        import meif_command_frame as mcf
+        out["compare"] = {
+            "micro_nav_config": mcf.wrap_packet_and_send(
+                mcf.build_micro_nav_config(args.seq, args.j, args.t)).hex()
+                == out["micro_nav_config"],
+            "heartbeat": mcf.wrap_packet_and_send(
+                mcf.build_heartbeat(args.seq, args.j)).hex() == out["heartbeat"],
+            "encode_data": mcf.encode_meif_command(
+                bytes.fromhex(args.payload_hex), args.seq).hex() == out["encode_data"],
+        }
+    print(json.dumps(out, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
