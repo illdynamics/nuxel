@@ -430,6 +430,13 @@ class KernelNci:
                     target["sel_res"] = (val + b"\x00")[0]
             if "target_index" in target:
                 found.append(target)
+        if found:
+            # The kernel ends the poll when targets are found
+            # (nfc_targets_found sets dev->polling = false and leaves the
+            # target list for the GET_TARGET dump).  Clear our own flag so
+            # the next scan really re-arms START_POLL instead of treating
+            # the stale target as freshly discovered.
+            self.polling = False
         return found
 
     def stop_poll(self):

@@ -383,3 +383,24 @@ def test_kernel_nfc_wake_and_reinit_patch_present():
     # firmware download stays off by default and is gated on force_fw_update
     assert "if (info->force_fw_update)" in text
     assert "s3fwrn5_firmware_update(info)" in text
+
+
+def test_kernel_targets_clears_polling_flag_after_target_found(monkeypatch):
+    """After a target is found the kernel poll is over (dev->polling=false).
+
+    Re-arming START_POLL for the next scan must not be skipped because our
+    user-side flag still says polling."""
+    import struct
+    from nuxel_nfc import kernel_nci as kn
+    ctrl = kn.KernelNci()
+    ctrl.dev_idx = 0
+    ctrl.polling = True
+    # one target message in a dump (attrs: TARGET_INDEX, PROTOCOLS, NFCID1)
+    attrs = (kn._attr(kn.NFC_ATTR_TARGET_INDEX, struct.pack("=I", 3)) +
+             kn._attr(kn.NFC_ATTR_PROTOCOLS, struct.pack("=I", kn.NFC_PROTO_MIFARE_MASK)) +
+             kn._attr(kn.NFC_ATTR_TARGET_NFCID1, bytes.fromhex("04112233")))
+    monkeypatch.setattr(ctrl, "_command", lambda *a, **k: [
+        {"attrs": kn._parse_attrs(attrs)}])
+    got = ctrl.targets(timeout_s=1.0)
+    assert got and got[0]["target_index"] == 3 and got[0]["uid"] == "04:11:22:33"
+    assert ctrl.polling is False
