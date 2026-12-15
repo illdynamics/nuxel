@@ -128,5 +128,44 @@ class TestSequenceConsistency(unittest.TestCase):
             s = ns
 
 
+class TestStrictReferenceInspector(unittest.TestCase):
+    def test_fixed_config_and_heartbeat(self):
+        config = bytes.fromhex("a593838110000100000000000000000000001501a568")
+        heartbeat = bytes.fromhex("a59385810c0001000000000000001301a568")
+        self.assertEqual(mcf.validate_ap_command(config),
+                         mcf.ValidatedCommand(0x8183, 1, bytes(6)))
+        self.assertEqual(mcf.validate_ap_command(heartbeat),
+                         mcf.ValidatedCommand(0x8185, 1, bytes(4)))
+
+    def test_fixed_envelope_and_escaped_payload(self):
+        frame = bytes.fromhex("a5930280090001000100a5a5a5a500a568")
+        self.assertEqual(mcf.validate_ap_command(frame),
+                         mcf.ValidatedCommand(0x8002, 1, b"\xa5"))
+
+    def test_checksum_length_padding_and_marker_fail_closed(self):
+        valid = mcf.build_heartbeat(0, 0)
+        for offset in (2, 6, 8, 12):
+            bad = bytearray(valid)
+            bad[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaises(mcf.MeifCommandValidationError):
+                mcf.validate_ap_command(mcf.wrap_packet_and_send(bad))
+        for bad in (b"", b"\xa5\x93\xa5\x00\xa5\x68",
+                    mcf.wrap_packet_and_send(valid) * 2,
+                    mcf.wrap_packet_and_send(valid)[:-1]):
+            with self.subTest(bad=bad), self.assertRaises(mcf.MeifCommandValidationError):
+                mcf.validate_ap_command(bad)
+
+    def test_strict_encoder_rejects_truncation_and_invalid_sequence(self):
+        for data, seq in ((bytes(2049), 0), (b"x", -1), (b"x", 65536), (b"x", True)):
+            with self.subTest(seq=seq), self.assertRaises(mcf.MeifCommandValidationError):
+                mcf.encode_meif_command_strict(data, seq)
+
+    def test_exact_capacity_and_sequence_high_byte_preserved(self):
+        data = bytes([0xa5]) * 2048
+        frame = mcf.encode_meif_command_strict(data, 0x12ff)
+        self.assertEqual(mcf.validate_ap_command(frame),
+                         mcf.ValidatedCommand(0x8002, 0x1200, data))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

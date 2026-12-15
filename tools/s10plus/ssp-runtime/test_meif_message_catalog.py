@@ -44,6 +44,13 @@ class CatalogFacts(unittest.TestCase):
         # must not assert bit meanings for them.
         self.assertNotIn("bits", PEX_HOST_ENCODER[0x8183][2])
 
+    def test_receive_branch_is_not_a_send_encoder(self):
+        c = catalog()
+        self.assertEqual(c[0x8004]["codec"]["direction"], "rx")
+        self.assertEqual(c[0x818C]["codec"]["direction"], "rx")
+        self.assertEqual(c[0x8185]["codec"]["direction"], "tx")
+        self.assertIn("pex", c[0x818C])  # independent send-side producer
+
     def test_catalog_is_serializable_and_sorted(self):
         c = catalog()
         ids = list(c)

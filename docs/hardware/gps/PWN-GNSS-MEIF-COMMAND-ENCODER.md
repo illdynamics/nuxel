@@ -207,9 +207,9 @@ sequence, and frames it. The values are produced by the caller in `GlReqSm`
 meaning for `j`/`t` is therefore claimed here.
 
 Separately, `GlDineCtrl::SetSensorHubConfig(j, t)` (0x4815f8) masks `t` with
-`0xffffffe8` (clearing the low 3 bits) before dispatch, and
+`0xffffffe8` (clearing bits 0, 1, 2 and 4; preserving bit 3) before dispatch, and
 `GlMeSrdUpstreamMgr::SetSensorHubConfig` is the vtable-side consumer. The
-reason for the low-3-bit clear is not yet reduced; it is recorded as an
+reason for these bit clears is not yet reduced; it is recorded as an
 observed fact, not a semantic.
 
 ### 6d. Receiver-parameter message ids (0x8101..0x81f9)
@@ -265,3 +265,7 @@ measurement start → oscillator aiding → doppler aiding → signal aiding). T
 concrete MEIF receiver-parameter/aiding byte payloads for each stage are what
 `GlMeSrdReceiverParametersProgrammer` serializes (0x8101..0x81f9) and remain
 individually gated until each block's argument encoding is traced.
+
+## 8. Review: strict AP reference-frame inspector
+
+The new validator checks a single complete AP frame's escaping, start/tail, declared lengths, known layout/padding and checksum, according to the current source-derived contract. The strict 0x8002 wrapper refuses oversized payloads instead of silently truncating (the original emulation retains the vendor cap behavior). It is offline-only; receiver-side framing, ACK, command semantics, exact acquisition order and live acceptance are NOT implied. Catalog direction explicitly distinguishes SetInputPacket receive references from send functions; numeric IDs do not authorize commands. The mask 0xffffffe8 clears bit 4 as well as bits 0–2. Added fixed-vector and malformed-frame tests; full-suite execution pending.

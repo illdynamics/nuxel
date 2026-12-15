@@ -76,8 +76,13 @@ UNKNOWN_SEMANTIC_IDS = {
 }
 
 
+# SetInputPacket branches are receive-side evidence, not AP encoders.
+# The same numeric id can occur in multiple directions and families.
+CODEC_RX_REFERENCES = frozenset({0x8004, 0x818C})
+
+
 def producers_for(msg_id: int) -> list[str]:
-    """Return the producer-family names that reference ``msg_id``."""
+    """Return catalog families that reference the id, not a send allowlist."""
     found: list[str] = []
     if msg_id in PEX_HOST_ENCODER:
         found.append("GlPePexHostEncoder")
@@ -102,7 +107,8 @@ def catalog() -> dict:
             entry["pex"] = {"function": fn, "address": f"0x{addr:x}", "meaning": meaning}
         if mid in MEIF_CODEC:
             fn, addr, meaning = MEIF_CODEC[mid]
-            entry["codec"] = {"function": fn, "address": f"0x{addr:x}", "meaning": meaning}
+            entry["codec"] = {"function": fn, "address": f"0x{addr:x}", "meaning": meaning,
+                              "direction": "rx" if mid in CODEC_RX_REFERENCES else "tx"}
         if mid in UNKNOWN_SEMANTIC_IDS:
             entry["unknown"] = UNKNOWN_SEMANTIC_IDS[mid]
         out[mid] = entry

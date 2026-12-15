@@ -50,10 +50,9 @@ class MeifCodecState:
 
     Note on the increment: the stored field is ``(seq & ~0xff) | ((seq+1) & 0xff)``
     (the 0xbfxil / and / or sequence in the senders).  For a plain ``seq``
-    (no bit 8 rollover within one session) this is ``seq + 1`` with the low
-    byte wrapping only when it crosses 0xff, i.e. 0x00ff -> 0x0000 + carry
-    kept in the high byte when the low byte wraps *within* the increment.
-    We reproduce the exact ``(seq & ~0xff) | ((seq+1) & 0xff)`` transform.
+    (within the valid u16 range), the low byte wraps independently:
+    0x00ff -> 0x0000 and 0x12ff -> 0x1200. No carry propagates.
+    This is the recovered transform, not an ordinary u16 increment.
     """
     seq: int = 0
 
@@ -214,6 +213,91 @@ def encode_meif_command(sub_frame: bytes, seq: int) -> bytes:
     env += sub_frame[:declared]
     env += _byte_sum(sub_frame[:declared]).to_bytes(2, "little")
     return wrap_packet_and_send(bytes(env))
+
+
+class MeifCommandValidationError(ValueError):
+    """Malformed or unsupported AP-to-firmware reference frame."""
+
+
+@dataclass(frozen=True)
+class ValidatedCommand:
+    message_id: int
+    sequence: int
+    payload: bytes
+
+
+def validate_ap_command(frame: bytes) -> ValidatedCommand:
+    """Strict single-frame inspector for the three recovered AP encodings.
+
+    This validates against the current disassembly-derived encoder contract,
+    NOT receiver acceptance, receive-side framing, acquisition semantics, or
+    permission to send. Unknown command types are deliberately unsupported.
+    Use on isolated reference traces before integrating with the shared owner.
+    """
+    cap = MAX_FRAME_PAYLOAD + 10
+    if len(frame) < 4 or len(frame) > 2 * cap + 4:
+        raise MeifCommandValidationError("invalid wire length")
+    if frame[:2] != b"\xa5\x93" or frame[-2:] != b"\xa5\x68":
+        raise MeifCommandValidationError("invalid start or tail")
+    raw = bytearray()
+    i, end = 2, len(frame) - 2
+    while i < end:
+        b = frame[i]
+        i += 1
+        if b == BYTE_STUFF:
+            if i >= end or frame[i] != BYTE_STUFF:
+                raise MeifCommandValidationError("unescaped marker")
+            i += 1
+        raw.append(b)
+        if len(raw) > cap:
+            raise MeifCommandValidationError("unescaped length exceeds cap")
+    if len(raw) < 10:
+        raise MeifCommandValidationError("short command")
+    mid = int.from_bytes(raw[:2], "little")
+    length = int.from_bytes(raw[2:4], "little")
+    seq = int.from_bytes(raw[4:6], "little")
+    if length != len(raw) - 2:
+        raise MeifCommandValidationError("length mismatch")
+    checksum = int.from_bytes(raw[-2:], "little")
+    if mid == CMD_MICRO_NAV_CONFIG:
+        if len(raw) != 18 or raw[6:8] != b"\0\0" or raw[14:16] != b"\0\0":
+            raise MeifCommandValidationError("invalid config layout")
+        expected = 0x114 + sum(raw[4:6]) + sum(raw[8:14])
+        payload = bytes(raw[8:14])
+    elif mid == CMD_HEARTBEAT:
+        if len(raw) != 14 or raw[6:8] != b"\0\0":
+            raise MeifCommandValidationError("invalid heartbeat layout")
+        expected = 0x112 + sum(raw[4:6]) + sum(raw[8:12])
+        payload = bytes(raw[8:12])
+    elif mid == ENVELOPE_PROPRIETARY:
+        declared = int.from_bytes(raw[6:8], "little")
+        if declared > MAX_FRAME_PAYLOAD or declared != len(raw) - 10:
+            raise MeifCommandValidationError("invalid envelope payload length")
+        payload = bytes(raw[8:-2])
+        expected = sum(payload)
+    else:
+        raise MeifCommandValidationError("unsupported command id")
+    if checksum != expected & 0xffff:
+        raise MeifCommandValidationError("checksum mismatch")
+    return ValidatedCommand(mid, seq, payload)
+
+
+def encode_meif_command_strict(sub_frame: bytes, seq: int) -> bytes:
+    """No silent truncation for a future native caller.
+
+    Keep encode_meif_command's vendor-cap emulation for reference replay.
+    This entry point rejects oversize blobs instead of sending a partial
+    command. Still offline-only; it does not authorize or send commands.
+    """
+    if not isinstance(sub_frame, bytes):
+        raise TypeError("sub_frame must be bytes")
+    if len(sub_frame) > MAX_FRAME_PAYLOAD:
+        raise MeifCommandValidationError("oversized command would be truncated")
+    if type(seq) is not int or not 0 <= seq <= 0xffff:
+        raise MeifCommandValidationError("sequence outside u16")
+    frame = encode_meif_command(sub_frame, seq)
+    validate_ap_command(frame)
+    return frame
 
 
 if __name__ == "__main__":
