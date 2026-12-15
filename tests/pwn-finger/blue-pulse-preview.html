@@ -26,11 +26,14 @@ button:focus-visible{outline:2px solid #79baff}
 <p id="status" role="status">Simulated ready</p>
 <div class="controls" id="controls">
 <button type="button" data-state="ready">Ready</button>
+<button type="button" data-state="waiting">Waiting</button>
 <button type="button" data-state="acquiring">Acquiring</button>
 <button type="button" data-state="processing">Processing</button>
 <button type="button" data-state="matched">Match</button>
 <button type="button" data-state="rejected">Rejected</button>
 <button type="button" data-state="unavailable">Unavailable</button>
+<button type="button" data-state="cancelled">Cancelled</button>
+<button type="button" data-state="timeout">Timeout</button>
 <button type="button" id="visibility">Hide glow</button>
 <button type="button" id="test">Check CSS lifecycle</button>
 </div>
@@ -59,6 +62,9 @@ document.getElementById('test').addEventListener('click',()=>{
   try{
     setVisible(true);setState('ready');
     check('ready is static',before().animationName==='none' && Number(before().opacity)>0);
+    const readyOpacity=Number(before().opacity);
+    setState('waiting');
+    check('waiting is static, not acquisition',before().animationName==='none' && after().animationName==='none' && Number(before().opacity)>readyOpacity);
     for(const state of ['acquiring','processing']){
       setState(state);
       check(state+' breathing',before().animationName===(reduced?'none':'nuxel-fp-breathe'));
@@ -70,8 +76,11 @@ document.getElementById('test').addEventListener('click',()=>{
     check('reject is finite or reduced-motion',reduced?before().animationName==='none':before().animationName==='nuxel-fp-reject' && before().animationIterationCount==='1');
     setState('acquiring');setVisible(false);
     check('hidden stops both layers',before().animationName==='none' && after().animationName==='none' && Number(before().opacity)===0 && Number(after().opacity)===0);
-    setVisible(true);setState('unavailable');
-    check('unavailable stops both layers',before().animationName==='none' && after().animationName==='none' && Number(before().opacity)===0 && Number(after().opacity)===0);
+    setVisible(true);
+    for(const terminal of ['unavailable','cancelled','timeout']){
+      setState('acquiring');setState(terminal);
+      check(terminal+' stops both layers',before().animationName==='none' && after().animationName==='none' && Number(before().opacity)===0 && Number(after().opacity)===0);
+    }
   }finally{setState(oldState);setVisible(oldVisible);}
   checks.textContent=results.join('\n');
 });
