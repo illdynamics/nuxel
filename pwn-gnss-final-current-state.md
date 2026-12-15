@@ -105,3 +105,45 @@ SSP report root-cause and handoff disagree about whether MCU_REQ/RESP is a readi
 - Handset availability: the handset rebooted once mid-session (12:23 local,
   not caused by any command in this session); it was reachable again and every
   probe was re-verified after the reboot.
+
+## 2026-12-15 session 8 — MEIF compact-measurement listener resolved (offline)
+
+- Recovered the checkpoint (`4746bbf2`), verified live handset reachability
+  (`root@10.11.12.99`, beyond2lte/Exynos9820, kernel 4.14.253-g73727632c863-dirty).
+  The sensor agent's `nuxel-ssp-bridge.service` is the active shared-MCU owner
+  (firmware RAM-loaded `WHOAMI 0x55`, `nuxel_stream enable=3`, rail=1, stable
+  after an earlier recovery loop). No GNSS/SPP hardware trial was run.
+- Resolved the 0x8001 compact-measurement listener by tracing constructor call
+  sites, vtables and ELF relocations in the hash-matched `gpsd`
+  (SHA-256 50244738…):
+  - codec stores its `GlPe<If>&` (3rd ctor arg) at `this+0xc28`; the handler's
+    indirect vtable call slot `+0x18` reaches `GlPosEng::SetBlobData`
+    (vtable @0x78e218, called slot @+0x28), not a listener.
+  - `GlPosEng::SetBlobData` -> `GlPeBatchMgr::ProcessBlobData` (0x3ce60c),
+    dispatched by 3-bit `MEIF_BATCH_BLOB_TYPE` to `DecodeGnssBlob` (0),
+    `DecodeNoMotionBlob` (2), `DecodePositionBlob` (3), `DecodeSensorBlob` (5),
+    host/MCU time-delta (6); 1=WiFi unsupported.
+  - Bit order is LSB-first across little-endian u32 words (GlBitBuffer::GetU
+    0x34af48); GetS is two's-complement.
+  - Recovered the enum name tables (BATCH_BLOB_TYPE @0x78e0e8, reason
+    @0x78e120) and the byte jump table @0x131ea8.
+  - Recovered the full DecodeGnssBlob layout: header GetU(4 num SV)/GetU(32
+    batch time)/GetU(30 epoch A)/GetU(27 epoch B); per-SV 6(SV code),6(flags),
+    5(CN0*2),24s(code-phase/doppler *3/1e9, GPS SV 1..32 only or SV 52..65
+    alternate),5(uncertainty),17s(pseudorange /1e10),4((v+1)*1e-9). Both 24-bit
+    reads are mutually-exclusive constellation paths, verified from the two
+    b.hi guards (0x3cebb4 / 0x3cec08).
+  - Verified `.rodata` scaling constants: 1000.0, 1e9, 1e10, c=299792448.0 m/s,
+    0.001, 1e-9.
+- Implemented `tools/s10plus/ssp-runtime/meif_codec.py` (bounds-checked native
+  decoder) and `test_meif_codec.py` (18 passing offline tests), wired into the
+  ssp-runtime Makefile `check` target. New validated doc
+  `docs/hardware/gps/PWN-GNSS-MEIF-CODEC-LISTENER-RESOLVED.md`.
+- Committed as `3f7b1e61` on cs/pwn-gnss-final. No push yet (pending review of
+  remaining session work), no merge, no flash, no position claimed.
+
+Still open: acquisition start/stop RPC contract (GlMeSrdAcqMgr/GlReqSm side),
+the exact numeric semantics of the 32/30/27-bit header time fields and the
+flag-word bit meanings (require genuine vectors), native navigation engine
+integration, and the physical S2/powered acquisition session (owner-authorized
+but requires sensor-agent coordination and is not yet exercised).
