@@ -1648,12 +1648,17 @@ class Runtime:
             elif action == "toggle_auto":
                 if self._active_scope_frames():
                     # The forced application keeps its override on screen; the
-                    # GLOBAL policy toggles Auto <-> Locked.  When it was Auto,
-                    # lock the pose the user is currently looking at (the
-                    # effective orientation); when Locked, go back to Auto.
-                    owner = (load_scopes(self.config).snapshot() or {}).get("mode")
+                    # GLOBAL policy toggles Auto <-> Locked.  When the owner
+                    # policy was Auto, lock the owner's effective pose (not the
+                    # temporary app-scope pose); when Locked, go back to Auto.
+                    snap = load_scopes(self.config).snapshot() or {}
+                    owner = snap.get("mode")
+                    owner_effective = snap.get("effective_orientation")
                     if owner and is_auto(owner):
-                        target = _mode_for_effective(self.effective)
+                        target_effective = (owner_effective
+                                            if owner_effective in (0, 90, 180, 270)
+                                            else self.effective)
+                        target = _mode_for_effective(target_effective)
                     else:
                         target = "auto"
                     self._retarget_owner_policy_under_scope(target, rid)

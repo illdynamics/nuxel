@@ -258,7 +258,7 @@ DEV_LOOPBACK_BYPASS = (
 # downgrade. NUXEL_BRIDGE_VERSION is the host IMPLEMENTATION version and is
 # allowed to move independently.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.73-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.80-beta')
 
 # Canonical launcher registry, shared with the PWA (pwa/nuxel-common/app-registry.json)
 # and the native shell. The rootfs installs it at /etc/nuxel/app-registry/.
@@ -1885,13 +1885,17 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         if not home_active:
             return
         stack = (current_app_scope().get("stack") or [])
-        for frame in stack:
+        for frame in reversed(stack):
             app = frame.get("app_id")
             if not app:
                 continue
-            if _resolve_scope_identity(app, present) is None:
+            # The user is explicitly on Home: backgrounding a PWA/native app
+            # does not retain an orientation claim.  Release the newest scope
+            # now; further frames are handled by the watcher/release path.
+            if _resolve_scope_identity(app, present) is None or home_active:
                 release_app_orientation(app)
                 logger.info("orientation scope RELEASE (home) app=%s", app)
+                break
 
     def _toplevel_listing(self):
         """Return the trusted compositor toplevel listing (read-only)."""

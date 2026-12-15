@@ -159,3 +159,21 @@ def test_quick_toggle_direct_path_auto_locked_auto(tmp_path):
     assert st2["success"] is True
     assert st2["mode"] == "auto"
     assert st2["global_mode"] == "auto"
+
+
+def test_global_toggle_under_scope_targets_owner_snapshot_not_app_pose(tmp_path):
+    """QS under a forced app changes global policy without repainting the app."""
+    from nuxel_orientation.scopes import OrientationScopes
+    scopes = OrientationScopes()
+    scopes.begin("org.example.Game", "landscape",
+                 {"mode": "auto", "effective_orientation": 180, "auto": True})
+    assert scopes.begin("org.nuxel.Notes", "portrait",
+                        {"mode": "auto", "effective_orientation": 0, "auto": True}) is not None
+    snap = scopes.snapshot()
+    assert snap["mode"] == "auto" and snap["effective_orientation"] == 180
+    scopes.retarget_snapshot("reverse-portrait", snap["effective_orientation"])
+    assert scopes.snapshot()["mode"] == "reverse-portrait"
+    assert scopes.current() == ("org.nuxel.Notes", "portrait")
+    action = scopes.release("org.nuxel.Notes")
+    assert action["kind"] == "apply"
+    assert action["pose"] == "landscape"
