@@ -134,3 +134,35 @@ From /proc/device-tree (flat Samsung DT) + dmesg:
 1. New #7 Image (with MEDIA_CONTROLLER) + modules built, but NOT flashed. Flash requires: reload into TWRP, pack boot image, dd sda14 only (keep known-good sda12/sda13), verify readback, reboot. Safe but needs owner-authorized boot-critical flash.
 2. DT overlay REQUIRED for native drivers to bind (current DT has vendor compatibles only). Repo dts/nuxel-camera-v4l2.dtso has WRONG I2C bus labels (&hsi2c_0/1/2/19 vs vendor hsi2c_45/46) and wrong sensor addrs (2L4 0x10 vs 0x20; 3M3 0x2D vs 0x5A). MUST fix + prove S-Boot accepts before flash.
 3. libcamera/ISP, PipeWire, permissions, GTK+PWA+independent app, physical acceptance: NOT STARTED (downstream of #1/#2).
+
+## 14. Vendor FIMC live probe (safe, no STREAMON) 2026-12-15
+- /dev/video131 exynos-fimc-is-i0c (ISP0 capture): VERDICT FORMAT_UNCOMMITTED.
+  S_FMT(1440x1080 YUYV) accepted but G_FMT zero => vendor ISP needs the
+  Samsung "leader" userspace/firmware to commit format. Confirms vendor FIMC
+  ISP is a rollback path needing the vendor state machine, NOT a zero-dep
+  native path. (LIVE_VERIFIED, no streaming => no watchdog risk)
+- /dev/video101 exynos-fimc-is-ss0 (sensor0=rear 2L4, VIDEO_OUTPUT_MPLANE):
+  VERDICT SENSOR_BOUND. S_INPUT packed rear position accepted => vendor sensor
+  init/EEPROM read OK. (LIVE_VERIFIED)
+- Conclusion: native strategy-B driver remains the correct primary path; the
+  Kconfig fix + kernel/module build (section 12) is the enabling step. Still
+  blocked on DT overlay correctness (section 13.2) + safe boot flash.
+
+## 15. ARCHITECTURAL FINDING — sensor I2C is behind FIMC-IS internal mux
+- Vendor sensor nodes use compatible "samsung,sensor-module-{2l4,3m3,3p9,3j1,4ha}",
+  NO standard i2c reg, addressed via sensor_i2c_ch (0..4) + mclk_ch. Sensors are
+  wired to the FIMC-IS block's DEDICATED internal I2C (muxed), NOT an Exynos
+  hsi2c_{0..46} standard bus. (hsi2c_45/46 in the DT are the max77705 charger/USBC
+  buses, unrelated.)
+- Implication: native s5k-cis.c (mainline-style, expects sensor on standard
+  hsi2c bus with reg) cannot bind just via a DT overlay. The overlay's
+  &hsi2c_0/1/2/19 references don't exist for cameras on this SoC variant.
+- This is the true root blocker for strategy-B "native, zero FIMC": the sensor
+  I2C front-end is inside FIMC-IS. Native CSIS+DMA could still be used for the
+  data path, but sensor control I2C must go through a FIMC-independent hsi2c
+  controller IF the board exposes one (unproven), or via a FIMC-IS sensor-I2C
+  abstraction port.
+- Next concrete step for this blocker: verify whether the sensors are ALSO
+  reachable on a standard Exynos hsi2c bus (check beyond2lte board dts for a
+  second i2c alias to the sensor bus), else port s5k-cis.c to the 4.14 FIMC
+  sensor-i2c interface. High-effort, needs careful reasoning before any flash.
