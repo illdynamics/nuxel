@@ -1,67 +1,40 @@
 #!/usr/bin/env bash
-# =============================================================================
-# Nuxel S10+ GNSS bring-up probe (read-only + bounded, safe to re-run)
-#
-# Records the evidence behind GPS-BLOCKERS.md B0: does the BCM4773 receiver /
-# sensor hub answer at all?  It never writes a partition, never reboots and
-# always restores the GPS_PWR_EN rail to its initial value.
-#
-# Usage (on the handset, as root):
-#   docs/hardware/gps/gnss-bringup-probe.sh
-# =============================================================================
+# Passive GNSS/SSP snapshot; no hardware trial is authorized by this script.
+# The historical probe toggled GPS_PWR_EN and enable_irq. Do not reproduce it.
+# Do not read factory test/reset attributes: sysfs show handlers can have
+# side effects. Do not open BBD character devices or start/stop services.
 set -u
 
 RAIL=/sys/devices/virtual/sec/gps/GPS_PWR_EN/value
 SSP=/sys/devices/virtual/sensors/ssp_sensor
-[ -r "$RAIL" ] || { echo "SKIP: GPS_PWR_EN rail not exported (driver not probed)"; exit 3; }
+snapshot() {
+    local label="$1" path="$2" value
+    if [ -r "$path" ] && value=$(cat -- "$path" 2>/dev/null); then
+        printf '%s: %s\n' "$label" "$value"
+    else
+        printf '%s: unavailable\n' "$label"
+    fi
+}
 
-INITIAL=$(cat "$RAIL")
-cleanup() { printf '0' > "$RAIL" 2>/dev/null; [ "$INITIAL" = "1" ] && printf '1' > "$RAIL" 2>/dev/null; }
-trap cleanup EXIT
-
-echo "== nodes =="
-for n in /dev/ttyBCM /dev/bbd_patch /dev/bbd_control /dev/bbd_sensor; do
-  if [ -e "$n" ]; then printf '%-18s present\n' "$n"; else printf '%-18s MISSING\n' "$n"; fi
+echo '=== PASSIVE SNAPSHOT (no device I/O, no power or reset operation) ==='
+uname -r
+snapshot 'board' /proc/device-tree/model
+snapshot 'GPS_PWR_EN' "$RAIL"
+snapshot 'hub diagnostic' "$SSP/nuxel_hub_diag"
+for node in /dev/ttyBCM /dev/bbd_patch /dev/bbd_control /dev/bbd_sensor /dev/bbd_urgent_patch; do
+    if [ -e "$node" ]; then
+        printf '%s present (not opened)\n' "$node"
+    else
+        printf '%s missing\n' "$node"
+    fi
 done
-
-echo "== sensor hub state (before) =="
-printf 'mcu_test   : %s\n' "$(cat "$SSP/mcu_test" 2>/dev/null || echo '?')"
-printf 'mcu_name   : %s\n' "$(cat "$SSP/mcu_name" 2>/dev/null || echo '?')"
-printf 'enable_irq : %s\n' "$(cat "$SSP/enable_irq" 2>/dev/null || echo '?')"
-printf 'rail       : %s\n' "$(cat "$RAIL")"
-
-echo "== rail on + raw receive window (no TX at all) =="
-printf '1' > "$RAIL"; sleep 0.3
-RX=$(python3 - <<'PY'
-import os, select, time
-fd = os.open("/dev/ttyBCM", os.O_RDWR | os.O_NONBLOCK)
-n = 0
-end = time.time() + 3.0
-while time.time() < end:
-    r, _, _ = select.select([fd], [], [], 0.2)
-    if r:
-        try:
-            n += len(os.read(fd, 4096))
-        except BlockingIOError:
-            pass
-os.close(fd)
-print(n)
-PY
-)
-echo "raw_rx_bytes_in_3s: $RX"
-printf 'rail after window: %s\n' "$(cat "$RAIL")"
-
-echo "== kernel claim check (does the driver reset the MCU?) =="
-printf '1' > "$SSP/enable_irq" 2>/dev/null
-sleep 2
-printf 'enable_irq after write: %s\n' "$(cat "$SSP/enable_irq" 2>/dev/null || echo '?')"
-printf 'mcu_test  after write: %s\n' "$(cat "$SSP/mcu_test" 2>/dev/null || echo '?')"
-
-echo "== recent kernel evidence =="
-dmesg 2>/dev/null | grep -E "SSPBBD|lhd is NULL|chip ID retry|fail to initialize mcu" | tail -8 || true
-
-if [ "$RX" = "0" ]; then
-  echo "VERDICT: receiver silent (0 bytes) -> see GPS-BLOCKERS.md B0"
-else
-  echo "VERDICT: receiver produced $RX byte(s) -> transport alive; decode is the next boundary (B1)"
+if [ -L /sys/bus/spi/devices/spi17.0/driver ]; then
+    readlink /sys/bus/spi/devices/spi17.0/driver
 fi
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl show --no-pager -p Id -p ActiveState -p SubState -p UnitFileState \
+        nuxel-gnss-lhd.service nuxel-geoclue-source-config.path geoclue.service || true
+fi
+echo '=== existing kernel messages (no new factory test) ==='
+dmesg 2>/dev/null | grep -E 'SSPBBD|lhd is NULL|chip ID retry|fail to initialize mcu|MCU Bin is crashed' | tail -20 || true
+echo 'RESULT: snapshot only; no ROM identity, firmware execution, or fix asserted.'

@@ -82,7 +82,7 @@ def _effective_network_enable(conf=CONF):
     try:
         with open(conf, encoding="utf-8") as fh:
             lines = fh.readlines()
-    except OSError:
+    except (OSError, UnicodeError):
         return None
     seen, section = {}, None
     for line in lines:
@@ -129,7 +129,7 @@ def apply_policy(conf=CONF, policy=POLICY, restart=True):
     try:
         with open(conf, encoding="utf-8") as fh:
             lines = fh.readlines()
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:
         return {"success": False, "error": str(exc), "conf": conf}
     out, changed, seen = _rewrite(lines, want)
     if any(count != 1 for count in seen.values()):

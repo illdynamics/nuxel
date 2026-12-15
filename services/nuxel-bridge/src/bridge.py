@@ -1239,10 +1239,11 @@ class GeoClueConnector:
         except (OSError, subprocess.SubprocessError) as exc:
             detail = str(exc)[:300]
             helper_ok = False
-        # Independent readback of the effective config; this is the source of
-        # truth for 'enforced' and does not depend on being able to write.
+        # Both independent on-disk readback and the check-only helper must
+        # agree. This is CONFIGURATION confirmation, not evidence that a
+        # running daemon has reloaded or that direct clients were revoked.
         effective = self._geoclue_network_effective(path)
-        enforced = (effective is not None and effective == want_network)
+        enforced = (helper_ok and effective is not None and effective == want_network)
         return enforced, ("network=%s effective=%s helper_ok=%s %s" %
                           ("on" if want_network else "off", effective,
                            helper_ok, detail)).strip()[:400]
@@ -1251,8 +1252,9 @@ class GeoClueConnector:
     def _geoclue_network_effective(path):
         """Read [ip]/[wifi] enable from geoclue.conf without modifying it."""
         try:
-            lines = open(path, encoding="utf-8").readlines()
-        except OSError:
+            with open(path, encoding="utf-8") as fh:
+                lines = fh.readlines()
+        except (OSError, UnicodeError):
             return None
         seen, section = {}, None
         for line in lines:

@@ -398,3 +398,29 @@ def test_geoclue_restart_submission_nonblocking(monkeypatch):
     result = helper._restart_geoclue()
     assert result["restart_queued"] is True
     assert calls == [["/test/systemctl", "--no-block", "try-restart", "geoclue.service"]]
+
+
+def test_matching_config_does_not_override_failed_helper(tmp_path, monkeypatch):
+    conf = tmp_path / "geoclue.conf"
+    conf.write_text("[ip]\nenable=false\n[wifi]\nenable=false\n")
+    monkeypatch.setenv("NUXEL_GEOCLUE_CONF", str(conf))
+    monkeypatch.setenv("NUXEL_GEOCLUE_SOURCE_HELPER", "/test/failed-helper")
+    geo = types.SimpleNamespace(
+        _policy_doc=lambda: {"enabled": True, "network_enabled": False},
+        _geoclue_network_effective=bridge_mod.GeoClueConnector._geoclue_network_effective,
+    )
+    monkeypatch.setattr(bridge_mod.subprocess, "run",
+                        lambda *a, **k: types.SimpleNamespace(
+                            returncode=1, stdout="", stderr="check failed"))
+    ok, detail = bridge_mod.GeoClueConnector._apply_source_config(geo)
+    assert not ok and "helper_ok=False" in detail
+
+
+def test_invalid_utf8_config_is_unconfirmed(tmp_path):
+    import location_source_policy as helper
+    conf = tmp_path / "geoclue.conf"
+    conf.write_bytes(b"[ip]\nenable=false\n[wifi]\nenable=false\n#\xff\n")
+    assert helper._effective_network_enable(str(conf)) is None
+    assert bridge_mod.GeoClueConnector._geoclue_network_effective(str(conf)) is None
+    result = helper.apply_policy(str(conf), str(tmp_path / "missing-policy"))
+    assert result["success"] is False
