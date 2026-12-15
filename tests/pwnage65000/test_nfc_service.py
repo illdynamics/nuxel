@@ -358,3 +358,28 @@ def test_final_kernel_target_and_clear(tmp_path):
     assert result["success"] and fake.selected[0] == 7
     assert d.status()["last_tag"] is None
     assert d.clear()["state"] == "READY"
+
+
+def test_kernel_nfc_wake_and_reinit_patch_present():
+    """Regression for the live NCI bring-up fix (patch 0033).
+
+    The S3NRN82 answers nothing until the FIRM/wake line is driven high after
+    the rail power-up (mainline s3fwrn5_nci_open + Samsung SEC_NFC_WAKEUP), and
+    post_setup must re-power the part before its CORE_RESET instead of
+    sending it to an unpowered rail (measured CORE_RESET -110 before the fix).
+    """
+    patch = os.path.join(ROOT, "kernel/s10plus/patches/"
+                         "0033-nuxel-s3nrn82-nci-wake-and-reinit.patch")
+    assert os.path.isfile(patch), "NFC wake/reinit kernel patch missing"
+    assert os.path.isfile(patch + ".required"), "patch must be a required gate"
+    text = open(patch).read()
+    # set_wake must not skip board_pins anymore
+    assert "-	if (phy->board_pins)\n-		return;\n" in text
+    assert "gpio_set_value(phy->gpio_fw_wake, wake);" in text
+    # post_setup no-firmware path power-cycles into NCI before CORE_RESET
+    assert "s3fwrn5_set_mode(info, S3FWRN5_MODE_COLD);" in text
+    assert "s3fwrn5_set_mode(info, S3FWRN5_MODE_NCI);" in text
+    assert "s3fwrn5_set_wake(info, true);" in text
+    # firmware download stays off by default and is gated on force_fw_update
+    assert "if (info->force_fw_update)" in text
+    assert "s3fwrn5_firmware_update(info)" in text
