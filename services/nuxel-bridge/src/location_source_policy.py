@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 
 POLICY = os.environ.get("NUXEL_LOCATION_POLICY", "/var/lib/nuxel/permissions/location-policy.json")
 CONF = os.environ.get("NUXEL_GEOCLUE_CONF", "/etc/geoclue/geoclue.conf")
@@ -41,6 +42,7 @@ def apply_policy(conf=CONF, policy=POLICY):
     except OSError as exc:
         return {"success": False, "error": str(exc), "conf": conf}
     out, section, changed = [], None, False
+    seen = {"ip": 0, "wifi": 0}
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("[") and stripped.endswith("]"):
@@ -48,18 +50,35 @@ def apply_policy(conf=CONF, policy=POLICY):
         if section in ("ip", "wifi") and "=" in line and not stripped.startswith("#"):
             key, _ = line.split("=", 1)
             if key.strip().lower() == "enable":
+                seen[section] += 1
                 repl = "%s=%s\n" % (key.strip(), want)
                 if line != repl:
                     changed = True
                 out.append(repl)
                 continue
         out.append(line)
+    if any(count != 1 for count in seen.values()):
+        return {"success": False, "error": "missing or duplicate network enable keys",
+                "conf": conf, "seen": seen}
     if changed:
-        tmp = conf + ".nuxel-tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.writelines(out)
-        os.chmod(tmp, 0o644)
-        os.replace(tmp, conf)
+        tmp = None
+        try:
+            fd, tmp = tempfile.mkstemp(prefix=".nuxel-geoclue-", dir=os.path.dirname(os.path.abspath(conf)))
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.writelines(out)
+                os.fchmod(fh.fileno(), 0o644)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, conf)
+            tmp = None
+        except OSError as exc:
+            return {"success": False, "error": str(exc), "conf": conf}
+        finally:
+            if tmp is not None:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
     return {"success": True, "network_enable": want == "true",
             "changed": changed, "conf": conf}
 

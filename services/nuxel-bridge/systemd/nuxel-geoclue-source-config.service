@@ -2,7 +2,6 @@
 Description=Nuxel GeoClue source-policy enforcement
 After=local-fs.target
 Before=geoclue.service nuxel-bridge.service
-ConditionPathExists=/var/lib/nuxel/permissions/location-policy.json
 
 [Service]
 Type=oneshot
@@ -12,7 +11,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=/etc/geoclue /var/lib/nuxel/permissions
+ReadWritePaths=/etc/geoclue
 
 [Install]
 WantedBy=multi-user.target

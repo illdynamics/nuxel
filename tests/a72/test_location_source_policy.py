@@ -249,3 +249,20 @@ def test_malformed_policy_strings_are_not_permission(tmp_path):
     policy = lc._read_policy_doc()
     for key in ("enabled", "gnss_enabled", "network_enabled", "assistance_enabled"):
         assert policy[key] is False
+
+
+def test_geoclue_helper_missing_duplicate_and_missing_policy(tmp_path):
+    import location_source_policy as helper
+    conf = tmp_path / "geoclue.conf"
+    pol = tmp_path / "missing-policy.json"
+    for malformed in ("[ip]\nenable=true\n[wifi]\n",
+                      "[ip]\nenable=true\nenable=false\n[wifi]\nenable=true\n"):
+        conf.write_text(malformed)
+        result = helper.apply_policy(str(conf), str(pol))
+        assert not result["success"]
+        assert conf.read_text() == malformed
+    conf.write_text("[ip]\nenable=true\n[wifi]\nenable=true\n")
+    result = helper.apply_policy(str(conf), str(pol))
+    assert result["success"] and result["changed"]
+    assert conf.read_text() == "[ip]\nenable=false\n[wifi]\nenable=false\n"
+    assert not helper.apply_policy(str(conf), str(pol))["changed"]
