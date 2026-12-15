@@ -177,7 +177,13 @@
 	s5k2l4: fimc-is-2l4@10 {
 		compatible = "samsung,s5k2l4";
 		reg = <0x10>;
-		reset-gpios = <&gpg2 6 0>;
+		reset-gpios = <&gpg2 6 1>;
+		retention-supply = <&__ldo4_reg>;
+		avdd28-supply = <&__ldo6_reg>;
+		avdd24-supply = <&__ldo5_reg>;
+		core-supply = <&__ldo1_reg>;
+		iovdd-supply = <&__ldo3_reg>;
+		vddq-supply = <&__ldo2_reg>;
 		pinctrl-names = "default", "camera-on";
 		pinctrl-0 = <&sensor_mclk0_out>;
 		pinctrl-1 = <&sensor_mclk0_fn>;
@@ -200,7 +206,11 @@
 	s5k3m3: fimc-is-3m3@2D {
 		compatible = "samsung,s5k3m3";
 		reg = <0x2d>;
-		reset-gpios = <&gpg3 0 0>;
+		reset-gpios = <&gpg3 0 1>;
+		pre-supply = <&_buck2_reg>;
+		avdd-supply = <&_ldo11_reg>;
+		dvdd-supply = <&_ldo3_reg>;
+		iovdd-supply = <&_ldo7_reg>;
 		subcam-sel-gpios = <&gpg4 3 0>;
 		pinctrl-names = "default", "camera-on";
 		pinctrl-0 = <&sensor_mclk0_out>;
@@ -223,7 +233,12 @@
 	s5k3p9: fimc-is-3p9@2D {
 		compatible = "samsung,s5k3p9";
 		reg = <0x2d>;
-		reset-gpios = <&gpg4 3 0>;
+		reset-gpios = <&gpg4 3 1>;
+		pre-supply = <&_buck2_reg>;
+		avdd-supply = <&_ldo15_reg>;
+		dvdd-supply = <&_ldo4_reg>;
+		iovdd-supply = <&_ldo8_reg>;
+		/* vtio and exact reset GPIO controller still need board-specific proof. */
 		pinctrl-names = "default", "camera-on";
 		pinctrl-0 = <&sensor_mclk3_out>;
 		pinctrl-1 = <&sensor_mclk3_fn>;
@@ -245,7 +260,11 @@
 	s5k3j1: fimc-is-3j1@10 {
 		compatible = "samsung,s5k3j1";
 		reg = <0x10>;
-		reset-gpios = <&gpg2 5 0>;
+		reset-gpios = <&gpg2 5 1>;
+		pre-supply = <&_buck2_reg>;
+		avdd-supply = <&_ldo13_reg>;
+		iovdd-supply = <&_ldo6_reg>;
+		dvdd-supply = <&_ldo5_reg>;
 		subcam-sel-gpios = <&gpg4 3 0>;
 		pinctrl-names = "default", "camera-on";
 		pinctrl-0 = <&sensor_mclk1_out>;

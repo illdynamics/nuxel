@@ -49,6 +49,9 @@ class Tests(unittest.TestCase):
         self.assertTrue(gate.check(tree(), tree(True, duplicate=True), ['2l4']))
         self.assertTrue(gate.check(tree(), tree(True, missing_supply=True), ['2l4']))
         self.assertTrue(gate.check(tree(), tree(), ['2l4']))
+        wrong_polarity = tree(True)
+        wrong_polarity.nodes['/i2c@0/fimc-is-2l4@10'].props['reset-gpios'] = prop((1, 0, 0))
+        self.assertTrue(gate.check(tree(), wrong_polarity, ['2l4']))
 
     def test_config(self):
         with tempfile.TemporaryDirectory() as d:

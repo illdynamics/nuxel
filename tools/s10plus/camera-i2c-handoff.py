@@ -74,6 +74,9 @@ def check(old, new, models):
             refs = cells(after, key)
             if not refs or refs[0] not in new.phandle_map:
                 errors.append(f'{model}: missing/unresolved {key}')
+        reset = cells(after, 'reset-gpios')
+        if len(reset) != 3 or not (reset[2] & 1):
+            errors.append(f'{model}: reset GPIO must be explicitly active low')
         if 'mclk' not in strings(after, 'clock-names'):
             errors.append(f'{model}: missing mclk clock name')
         if not {'default', 'camera-on'} <= set(strings(after.parent, 'pinctrl-names')):

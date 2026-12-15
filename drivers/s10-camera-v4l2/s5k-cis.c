@@ -984,15 +984,36 @@ static int s5k_probe(struct i2c_client *client)
 				   sizeof(*s->supplies), GFP_KERNEL);
 	if (!s->supplies)
 		return -ENOMEM;
-	for (i = 0; i < s->model->num_supplies; i++)
+	/* Never power a sensor with missing explicit board supply bindings:
+	 * the downstream regulator core can otherwise return dummy regulators.
+	 */
+	for (i = 0; i < s->model->num_supplies; i++) {
+		char property[48];
+		struct device_node *rail;
+
 		s->supplies[i].supply = s->model->supplies[i];
+		snprintf(property, sizeof(property), "%s-supply",
+			 s->supplies[i].supply);
+		rail = of_parse_phandle(dev->of_node, property, 0);
+		if (!rail)
+			return dev_err_probe(dev, -EINVAL,
+					     "missing explicit %s\n", property);
+		if (!of_device_is_available(rail)) {
+			of_node_put(rail);
+			return dev_err_probe(dev, -EINVAL,
+					     "disabled %s provider\n", property);
+		}
+		of_node_put(rail);
+	}
 	ret = devm_regulator_bulk_get(dev, s->model->num_supplies, s->supplies);
 	if (ret)
 		return dev_err_probe(dev, ret, "supplies\n");
 
-	s->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
+	s->reset = devm_gpiod_get(dev, "reset", GPIOD_ASIS);
 	if (IS_ERR(s->reset))
 		return dev_err_probe(dev, PTR_ERR(s->reset), "reset GPIO\n");
+	if (!gpiod_is_active_low(s->reset))
+		return dev_err_probe(dev, -EINVAL, "reset must be active low\n");
 
 	if (s->model->mux_state >= 0) {
 		s->mux = devm_mux_control_get(dev, NULL);
@@ -1012,6 +1033,10 @@ static int s5k_probe(struct i2c_client *client)
 		return dev_err_probe(dev, -EINVAL,
 				     "adapter needs \"default\" and \"camera-on\" pin states\n");
 
+	/* All resources acquired. Logical one asserts the active-low reset. */
+	ret = gpiod_direction_output(s->reset, 1);
+	if (ret)
+		return dev_err_probe(dev, ret, "assert reset\n");
 	ret = s5k_power_on(dev);
 	if (ret)
 		return ret;
