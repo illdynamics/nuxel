@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -96,6 +97,39 @@ def dmesg_lines():
         return []
 
 
+_SAMPLE_LINE_RE = re.compile(
+    r"\[SSP\]\s+[01]\s*:\s*-?\d+,\s*-?\d+,\s*-?\d+\s*\(\d+ms")
+_HUB_RESET_RE = re.compile(r"\[SSP\]:\s*reset_mcu|reset request from sensor hub|"
+                           r"bbd_mcu_reset")
+
+
+def kernel_sample_count(lines):
+    """Count the kernel's own sample-delivery evidence lines.
+
+    The SSP debug worker prints ``[SSP] 0 : x, y, z (200ms, 0ms)`` for the
+    accelerometer (0) and gyroscope (1) each time it consumes a fresh sample.
+    Counting these lines gives a freshness signal that is independent of the
+    value changing: a handset lying still still emits fresh samples, so an
+    unchanged stationary vector is never mistaken for a stalled stream.  The
+    kernel's register is never fabricated: a stalled hub stops printing.
+    """
+    return sum(1 for line in lines if _SAMPLE_LINE_RE.search(line))
+
+
+def kernel_reset_in_flight(lines):
+    """True when the most recent hub-reset marker is newer than the last
+    fresh sample line: the MCU is resetting and a sysfs bring-up would race
+    and return EBUSY."""
+    last_sample = -1
+    last_reset = -1
+    for i, line in enumerate(lines):
+        if _SAMPLE_LINE_RE.search(line):
+            last_sample = i
+        elif _HUB_RESET_RE.search(line):
+            last_reset = i
+    return last_reset > last_sample
+
+
 def wait_dmesg_gone(needle, baseline_snapshot, timeout, stop_flag):
     """Return True once ``needle`` appears after ``baseline_snapshot``."""
     end = time.monotonic() + timeout
@@ -124,6 +158,11 @@ class Supervisor:
         self.last_activity = 0.0
         self.last_values = None
         self.firmware_loaded_this_run = False
+        # Freshness evidence independent of value change: the kernel's own
+        # sample-delivery line count (see kernel_sample_count).
+        self.kernel_samples = None
+        self._last_dmesg_lines = []
+        self.last_fresh_evidence = 0.0
 
     # -- signals -----------------------------------------------------------
     def _on_signal(self, signum, frame):
@@ -316,13 +355,39 @@ class Supervisor:
         return False
 
     # -- health / recovery -------------------------------------------------
+    def _kernel_fresh(self, now):
+        """True when the kernel printed new SSP sample lines since last poll.
+
+        This is a real hardware-freshness signal that does not depend on the
+        vector value changing: a stationary handset still receives fresh
+        samples from the MCU, so a constant reading is never a false failure.
+        A cached nonzero reading with no new kernel evidence is NOT proof.
+        """
+        lines = dmesg_lines()
+        self._last_dmesg_lines = lines
+        count = kernel_sample_count(lines)
+        prev = self.kernel_samples
+        self.kernel_samples = count
+        fresh = prev is not None and count > prev
+        if fresh:
+            self.last_fresh_evidence = now
+        return fresh
+
     def note_activity(self):
+        now = time.monotonic()
         a = read_raw(ACCEL_RAW)
         g = read_raw(GYRO_RAW)
         cur = (a, g)
-        if cur != self.last_values and ((a is not None and any(a)) or
-                                        (g is not None and any(g))):
-            self.last_activity = time.monotonic()
+        nonzero = ((a is not None and any(a)) or
+                   (g is not None and any(g)))
+        # Always advance the kernel evidence counter, even when zero, so the
+        # next poll compares against the true baseline.
+        kernel_fresh = self._kernel_fresh(now)
+        # Real, non-zero sample + kernel-confirmed fresh delivery (or a value
+        # change, which is itself fresh evidence).  An unchanged stationary
+        # vector is healthy as long as the kernel keeps delivering samples.
+        if nonzero and (cur != self.last_values or kernel_fresh):
+            self.last_activity = now
         self.last_values = cur
         return cur
 
@@ -340,8 +405,27 @@ class Supervisor:
         self.stop_bridge()
         if self.stop[0]:
             return False
+        # Wait (bounded) for an in-flight hub reset to clear instead of racing
+        # it: writing nuxel_bringup while the kernel is resetting returns
+        # EBUSY, and the old code immediately fell through to a ~50 s firmware
+        # reload even though the RAM firmware was still resident.
+        deadline = time.monotonic() + min(10.0, max(1.0, self.args.init_timeout))
+        while (time.monotonic() < deadline and not self.stop[0]
+               and kernel_reset_in_flight(dmesg_lines())):
+            time.sleep(0.25)
+        # Preserve the resident firmware: try to adopt the running image
+        # first (cheap WHOAMI handshake) WITHOUT forcing a reload.  Only mark
+        # the firmware unloaded and re-flash if adoption actually fails.
+        if self.initialise(try_adopt=True):
+            self.trigger_time_sync()
+            self.start_stream()
+            self.last_activity = time.monotonic()
+            return True
+        if self.stop[0]:
+            return False
+        log("resident firmware adoption failed; reloading firmware")
         mcu.mark_firmware_loaded(False, "recovery")
-        if not self.initialise():
+        if not self.initialise(try_adopt=False):
             return False
         self.trigger_time_sync()
         self.start_stream()

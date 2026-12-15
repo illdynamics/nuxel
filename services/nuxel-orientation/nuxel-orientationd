@@ -57,7 +57,7 @@ BOOT_SEEN_PATH = "/run/nuxel-orientation/boot-seen"
 SCOPES_STATE_PATH = "/var/lib/nuxel/orientation/scopes.json"
 DEFAULT_CONFIG = {
     "schema_version": 1,
-    "default_mode": "portrait",
+    "default_mode": "auto",
     "mode_order": MODE_ORDER,
     "modes": SEVEN_MODES,
     "policy": {"hysteresis_ms": 450, "cooldown_ms": 250, "debounce_ms": 60,
@@ -77,8 +77,8 @@ DEFAULT_CONFIG = {
                "mount_matrix": {"matrix": [1, 0, 0, 0, 1, 0, 0, 0, 1],
                                 "calibration_status": "unverified"},
                "gravity_reference": {
-                   "0": [0.0, -1.0, 0.0], "90": [1.0, 0.0, 0.0],
-                   "180": [0.0, 1.0, 0.0], "270": [-1.0, 0.0, 0.0],
+                   "0": [0.0, -1.0, 0.0], "90": [-1.0, 0.0, 0.0],
+                   "180": [0.0, 1.0, 0.0], "270": [1.0, 0.0, 0.0],
                    "calibration_status": "unverified"}},
     "compositor": {"backend": "auto", "output": "auto",
                    "runtime_dir": "/run/nuxel-wayland",
@@ -119,6 +119,13 @@ def load_config():
                     merged[key] = doc[key]
     merged["modes"] = {**SEVEN_MODES, **merged.get("modes", {})}
     merged["mode_order"] = MODE_ORDER
+    # The production document (or DEFAULT_CONFIG when the file is absent) is
+    # the single source for the fresh-install default.  Validate it through
+    # the policy boundary so a stale/corrupt value can never leak downward.
+    try:
+        merged["default_mode"] = validate_mode(merged.get("default_mode", DEFAULT_CONFIG["default_mode"]))
+    except PolicyError:
+        merged["default_mode"] = DEFAULT_CONFIG["default_mode"]
     return merged
 
 
@@ -789,6 +796,27 @@ def _mode_label(mode):
     return SEVEN_MODES.get(mode, {}).get("label", mode)
 
 
+def _global_policy_mode(config, mode):
+    """The owner's GLOBAL orientation policy, distinct from an app scope pose.
+
+    While an application scope is foreground the live display mode is the
+    app's fixed pose; the owner's global preference is stored in the scope
+    snapshot.  Quick Settings and Settings must reflect the GLOBAL policy,
+    never a temporary app override.
+    """
+    try:
+        snap = load_scopes(config).snapshot() or {}
+    except Exception:
+        snap = {}
+    gm = snap.get("mode")
+    if gm in SEVEN_MODES:
+        return gm
+    owner = load_state(config).get("owner_mode")
+    if owner in SEVEN_MODES and is_auto(mode):
+        return owner
+    return mode
+
+
 def _base_status(config, state=None, sensor=None, display=None, republish=True):
     state = state or load_state(config)
     mode, effective, last = normalize_mode(state)
@@ -815,9 +843,12 @@ def _base_status(config, state=None, sensor=None, display=None, republish=True):
     if auto_blocked and not trial_doc.get("pending_confirmation"):
         last_error = last_error or "sensor unavailable: auto rotation is blocked"
     remote = _remote_snapshot()
+    global_mode = _global_policy_mode(config, mode)
     return {
         "success": True,
         "mode": mode,
+        "global_mode": global_mode,
+        "global_auto": is_auto(global_mode),
         "mode_label": _mode_label(mode),
         "sequence": int(state.get("sequence", 0) or 0),
         "transition_id": state.get("transition_id"),
@@ -988,6 +1019,74 @@ def request_set(config, mode, apply_now=True, trial=False, trial_seconds=None):
             "request_id": req["request_id"]}
 
 
+def _mode_for_effective(degrees):
+    """Map an effective orientation to its fixed lock mode."""
+    return {0: "portrait", 90: "landscape", 180: "reverse-portrait",
+            270: "reverse-landscape"}.get(int(degrees), "portrait")
+
+
+def request_lock_current(config):
+    """Quick Settings binary toggle: lock the ACTUAL current effective pose.
+
+    Read the authoritative effective orientation from the daemon and lock
+    exactly that pose (never a guessed portrait).  The daemon performs the
+    whole transaction in its own loop so there is no frontend read/write
+    race while the device is rotating.
+
+    When the daemon is not running, fall back to the direct root path and
+    read the persisted effective orientation.
+    """
+    req = _write_request(config, {"action": "lock_current", "apply": True})
+    if _daemon_alive() and not _is_daemon_self():
+        doc = _wait_for_request(config, req)
+        ok = bool(doc.get("applied", doc.get("display_verified")))
+        state = doc.get("transition_state")
+        if state in ("failed", "rolled_back"):
+            ok = False
+        if doc.get("last_request_id") not in (None, req["request_id"]):
+            ok = False
+            doc["error"] = "orientation daemon did not acknowledge the request"
+        doc["success"] = ok
+        if not ok:
+            doc["error"] = doc.get("last_error") or "transform not verified"
+        return doc
+    if os.geteuid() == 0 or ROOT or _is_daemon_self():
+        state = load_state(config)
+        _mode, effective, _last = normalize_mode(state)
+        return _set_mode_direct(config, _mode_for_effective(effective),
+                                apply_now=True, request_id=req["request_id"])
+    return {"success": False, "error": "orientation daemon is not running",
+            "request_id": req["request_id"]}
+
+
+def request_toggle_auto(config):
+    """Quick Settings binary toggle through the single orientation owner."""
+    req = _write_request(config, {"action": "toggle_auto", "apply": True})
+    if _daemon_alive() and not _is_daemon_self():
+        doc = _wait_for_request(config, req)
+        ok = bool(doc.get("applied", doc.get("display_verified")))
+        state = doc.get("transition_state")
+        if state in ("failed", "rolled_back"):
+            ok = False
+        if doc.get("last_request_id") not in (None, req["request_id"]):
+            ok = False
+            doc["error"] = "orientation daemon did not acknowledge the request"
+        doc["success"] = ok
+        if not ok:
+            doc["error"] = doc.get("last_error") or "transform not verified"
+        return doc
+    if os.geteuid() == 0 or ROOT or _is_daemon_self():
+        state = load_state(config)
+        mode, effective, _last = normalize_mode(state)
+        if is_auto(mode):
+            return _set_mode_direct(config, _mode_for_effective(effective),
+                                    apply_now=True, request_id=req["request_id"])
+        return _set_mode_direct(config, "auto", apply_now=True,
+                                request_id=req["request_id"])
+    return {"success": False, "error": "orientation daemon is not running",
+            "request_id": req["request_id"]}
+
+
 def _set_mode_direct(config, mode, apply_now=True, trial=False,
                      trial_seconds=None, request_id=None):
     mode = validate_mode(mode)
@@ -1154,6 +1253,9 @@ class Runtime:
         doc["updated_epoch"] = int(time.time())
         doc["mode"] = self.mode
         doc["mode_label"] = _mode_label(self.mode)
+        _gm = _global_policy_mode(self.config, self.mode)
+        doc["global_mode"] = _gm
+        doc["global_auto"] = is_auto(_gm)
         prev = _read_json(P(BOOT_PREVIOUS_PATH), {}) or {}
         doc["boot_previous_mode"] = prev.get("mode")
         doc["boot_portrait_until_unlock"] = os.path.exists(P(BOOT_ID_PATH))
@@ -1295,6 +1397,80 @@ class Runtime:
         self._persist()
         self._publish()
         return bool(result.get("applied"))
+
+    def _active_scope_frames(self):
+        try:
+            return load_scopes(self.config).frames()
+        except Exception:
+            return []
+
+    def _retarget_owner_policy_under_scope(self, mode, request_id=None):
+        """A global policy change while an app scope is foreground.
+
+        The forced app keeps its overlay on screen (its scope pose is still the
+        display authority), but the owner's new global policy is recorded as
+        the snapshot restored when the scope is released.  The persisted state
+        keeps the current display mode (the scope pose) so a daemon restart
+        does not repaint the forced app, and ``owner_*`` fields remember the
+        user's global choice.
+        """
+        mode = validate_mode(mode)
+        effective = None
+        if is_auto(mode):
+            # keep the last legal effective pose as the owner snapshot pose
+            state = load_state(self.config)
+            _m, eff, _l = normalize_mode(state)
+            effective = eff if eff in allowed_orientations(mode) else None
+        with scope_lock():
+            scopes = load_scopes(self.config)
+            if not scopes.frames():
+                return None
+            scopes.retarget_snapshot(mode, effective)
+            save_scopes(scopes)
+            snap = scopes.snapshot() or {}
+        self.state["last_request_id"] = request_id
+        self.state["owner_mode"] = mode
+        self.state["owner_effective_orientation"] = snap.get("effective_orientation")
+        self._persist()
+        self._publish()
+        return self.status()
+
+    def lock_current(self, request_id=None):
+        """Lock the EXACT orientation that is effective right now.
+
+        Authoritative-owner implementation for the Quick Settings binary
+        toggle.  The effective pose is read here (inside the single owner),
+        mapped to its fixed mode, and applied WITHOUT changing the geometry
+        (the current transform IS the target transform).  Persists the
+        selected locked mode.  A fixed mode already selected is a no-op.
+        """
+        mode = _mode_for_effective(self.effective)
+        if self.mode == mode and self.effective in allowed_orientations(mode):
+            # Already locked on the exact current pose: nothing to rotate.
+            # Still record the request so the IPC waiter terminates.
+            self.state["last_request_id"] = request_id
+            self.requested = self.effective
+            self._persist()
+            self._publish()
+            return self.status()
+        # set_mode computes the legal pose for a fixed mode (its single
+        # allowed value) which is exactly the current effective orientation.
+        return self.set_mode(mode, apply_now=True, request_id=request_id,
+                             target_orientation=self.effective)
+
+    def toggle_auto(self, request_id=None):
+        """Quick Settings binary toggle: AUTO <-> LOCKED.
+
+        * Auto variant selected  -> lock the exact current effective pose.
+        * Any fixed/locked mode  -> full Auto (``auto``).
+
+        All auto variants (auto, auto-portrait, auto-landscape) count as
+        automatic.  The owner policy is read/written here, inside the single
+        authority, so the frontend cannot race a rotation.
+        """
+        if is_auto(self.mode):
+            return self.lock_current(request_id=request_id)
+        return self.set_mode("auto", apply_now=True, request_id=request_id)
 
     def set_mode(self, mode, apply_now=True, arm_trial=False, trial_seconds=None,
                  request_id=None, target_orientation=None):
@@ -1451,10 +1627,38 @@ class Runtime:
             except OSError:
                 pass
             if action == "set_mode":
-                self.set_mode(doc.get("mode"), apply_now=bool(doc.get("apply", True)),
-                              arm_trial=bool(doc.get("trial", False)),
-                              trial_seconds=doc.get("trial_seconds"),
-                              request_id=rid)
+                # "set_mode" is the GLOBAL policy request.  Scope_* actions are
+                # separate ("scope_set"/"scope_cleanup" below); a global change
+                # while an app scope owns the display is retargeted onto the
+                # owner snapshot so the forced app keeps its override and the
+                # new policy applies when returning to an unrestricted app.
+                if self._active_scope_frames():
+                    self._retarget_owner_policy_under_scope(doc.get("mode"), rid)
+                else:
+                    self.set_mode(doc.get("mode"), apply_now=bool(doc.get("apply", True)),
+                                  arm_trial=bool(doc.get("trial", False)),
+                                  trial_seconds=doc.get("trial_seconds"),
+                                  request_id=rid)
+            elif action == "lock_current":
+                if self._active_scope_frames():
+                    self._retarget_owner_policy_under_scope(
+                        _mode_for_effective(self.effective), rid)
+                else:
+                    self.lock_current(request_id=rid)
+            elif action == "toggle_auto":
+                if self._active_scope_frames():
+                    # The forced application keeps its override on screen; the
+                    # GLOBAL policy toggles Auto <-> Locked.  When it was Auto,
+                    # lock the pose the user is currently looking at (the
+                    # effective orientation); when Locked, go back to Auto.
+                    owner = (load_scopes(self.config).snapshot() or {}).get("mode")
+                    if owner and is_auto(owner):
+                        target = _mode_for_effective(self.effective)
+                    else:
+                        target = "auto"
+                    self._retarget_owner_policy_under_scope(target, rid)
+                else:
+                    self.toggle_auto(request_id=rid)
             elif action == "confirm":
                 self.confirm(doc.get("trial_id"), doc.get("answer"), rid)
             elif action == "status":
@@ -1592,7 +1796,36 @@ class Runtime:
             self._persist()
             audit_boot = "cold-boot portrait hold"
         else:
+            # A daemon restart inside the same boot after the cold-boot hold
+            # still has "portrait" persisted from the hold.  If the owner had
+            # unlocked and the pre-boot mode was recorded, restore that owner
+            # policy now (the first start already held portrait for the
+            # lockscreen).  An explicit portrait locked after unlock clears
+            # BOOT_PREVIOUS_PATH (clear_boot_portrait_hold), so it is kept.
             audit_boot = "startup restore"
+            prev = None
+            try:
+                with open(P(BOOT_PREVIOUS_PATH)) as _pf:
+                    prev = json.load(_pf)
+            except (OSError, ValueError):
+                prev = None
+            if isinstance(prev, dict) and prev.get("mode") and self.mode == "portrait":
+                try:
+                    wanted = validate_mode(prev["mode"])
+                except PolicyError:
+                    wanted = None
+                if wanted and wanted != "portrait":
+                    self.mode = wanted
+                    target = prev.get("effective_orientation")
+                    self.effective = self.requested = (
+                        target if isinstance(target, int) and target in allowed_orientations(wanted)
+                        else choose_initial_orientation(wanted, None))
+                    self.last = self.effective
+                    self.orientator = Orientator(self.mode, self.config)
+                    self.orientator.current = self.effective
+                    if not is_auto(self.mode):
+                        clear_boot_portrait_hold(clear_previous=True)
+                    audit_boot = "startup restore (pre-boot owner policy %s)" % self.mode
         # Startup restore: if a pending trial survived an unclean stop the
         # constructor already rolled it back.  Otherwise reapply the persisted
         # mode without creating a new trial.
@@ -1783,6 +2016,20 @@ def main(argv=None):
                 print("app-scope: unknown subcommand %s" % sub, file=sys.stderr)
                 return 2
         except scope_mod.ScopeError as exc:
+            doc = {"success": False, "error": str(exc)}
+        print(json.dumps(doc, indent=2, sort_keys=True))
+        return 0 if doc.get("success", True) else 2
+    if cmd == "toggle-auto":
+        try:
+            doc = request_toggle_auto(config)
+        except PolicyError as exc:
+            doc = {"success": False, "error": str(exc)}
+        print(json.dumps(doc, indent=2, sort_keys=True))
+        return 0 if doc.get("success", True) else 2
+    if cmd == "lock-current":
+        try:
+            doc = request_lock_current(config)
+        except PolicyError as exc:
             doc = {"success": False, "error": str(exc)}
         print(json.dumps(doc, indent=2, sort_keys=True))
         return 0 if doc.get("success", True) else 2

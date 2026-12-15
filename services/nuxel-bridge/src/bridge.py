@@ -2177,6 +2177,14 @@ class OrientationConnector:
         # watchdog and rollback; this proxy must not hide a failed transform.
         return self._run("set", mode.strip(), "--apply")
 
+    def toggle_auto(self):
+        """Quick Settings binary toggle: AUTO <-> LOCKED on the effective pose."""
+        return self._run("toggle-auto")
+
+    def lock_current(self):
+        """Lock the current effective orientation through the single owner."""
+        return self._run("lock-current")
+
 # ============================================================
 # Nuxel Portal Interface
 # ============================================================
@@ -3304,6 +3312,16 @@ class NuxelBridgeService(dbus.service.Object):
     def OrientationSet(self, app_id, mode):
         """Validate and persist a mode; reject malformed values."""
         return json.dumps(self.orientation.set_mode(mode))
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def OrientationToggle(self, app_id):
+        """Binary Quick Settings toggle: AUTO <-> LOCKED (lock the effective pose)."""
+        return json.dumps(self.orientation.toggle_auto())
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def OrientationLockCurrent(self, app_id):
+        """Lock the exact current effective orientation through the owner."""
+        return json.dumps(self.orientation.lock_current())
 
 
     # ---------- D-Bus: Camera / media (A52 file-backed store) ----------

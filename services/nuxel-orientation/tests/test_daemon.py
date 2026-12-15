@@ -21,9 +21,12 @@ def test_status_json(tmp_path):
     r = run(str(tmp_path), "status", "--json")
     assert r.returncode == 0, r.stderr
     doc = json.loads(r.stdout)
-    assert doc["mode"] == "portrait"
-    assert doc["auto"] is False
-    assert doc["allowed"] == [0]
+    # v0.9.80-beta: the fresh-install default is full Auto.
+    assert doc["mode"] == "auto"
+    assert doc["auto"] is True
+    assert doc["allowed"] == [0, 90, 180, 270]
+    # No live sensor in a fake root -> Auto is truthfully blocked, not faked.
+    assert doc["auto_state"] == "blocked_sensor_unavailable"
     assert doc["effective_orientation"] == 0
     # calibration must be honestly unverified
     assert doc["calibration"]["mount_matrix"] == "unverified"

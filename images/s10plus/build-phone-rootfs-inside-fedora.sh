@@ -581,6 +581,7 @@ for _of in __init__.py policy.py sensors.py apply.py scopes.py; do
 done
 install -m 0644 /nuxel/configs/nuxel/orientation/orientation.json     "$STAGE/etc/nuxel/orientation/orientation.json"
 install -m 0644 /nuxel/configs/nuxel/orientation/orientation.schema.json     "$STAGE/etc/nuxel/orientation/orientation.schema.json"
+install -m 0644 /nuxel/configs/nuxel/orientation/app-defaults.json     "$STAGE/etc/nuxel/orientation/app-defaults.json"
 install -m 0644 /nuxel/services/nuxel-orientation/systemd/nuxel-orientationd.service     "$STAGE/etc/systemd/system/nuxel-orientationd.service"
 install -m 0755 /nuxel/services/nuxel-orientation/nuxel_ssp_bridge.py     "$STAGE/usr/libexec/nuxel/nuxel-ssp-bridge"
 install -m 0644 /nuxel/services/nuxel-orientation/nuxel_mcu_owner.py      "$STAGE/usr/libexec/nuxel/nuxel_mcu_owner.py"
@@ -609,6 +610,8 @@ test -x "$STAGE/usr/libexec/nuxel/nuxel-orientationd" || {
   echo "ERROR: orientation daemon missing from rootfs" >&2; exit 1; }
 test -f "$STAGE/etc/nuxel/orientation/orientation.json" || {
   echo "ERROR: orientation config missing from rootfs" >&2; exit 1; }
+test -f "$STAGE/etc/nuxel/orientation/app-defaults.json" || {
+  echo "ERROR: per-app orientation defaults missing from rootfs" >&2; exit 1; }
 test -f "$STAGE/etc/systemd/system/nuxel-orientationd.service" || {
   echo "ERROR: orientation service unit missing from rootfs" >&2; exit 1; }
 # wlr-randr is the actual transform backend used by apply.py.  A rootfs with the

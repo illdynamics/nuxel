@@ -198,6 +198,26 @@ class SensorHubControl:
         self.auto_start = bool(auto_start)
         self._last_attempt = 0.0
         self._last_status = None
+        # Reading /sys/class/sensors/ssp_sensor/nuxel_hub_diag triggers a
+        # kernel pr_info line (nuxel_ssp_bcm_diag) on every read.  The
+        # orientation daemon calls status() on every auto sample (5 Hz), so an
+        # uncached diag read floods dmesg and wastes kernel time.  Cache ONLY
+        # the diagnostic line for a short TTL; ``raw_data``/``enable`` are
+        # always read fresh so a sample is never hidden or invented.
+        self._diag_cache_text = None
+        self._diag_cache_at = 0.0
+        self.diag_cache_seconds = 5.0
+
+    def _hub_diag(self, refresh=False):
+        now = time.monotonic()
+        if (not refresh and self._diag_cache_text is not None
+                and now - self._diag_cache_at < self.diag_cache_seconds):
+            return self._diag_cache_text
+        text = _read_text_file(
+            self._p("/sys/class/sensors/ssp_sensor/nuxel_hub_diag"))
+        self._diag_cache_text = text
+        self._diag_cache_at = now
+        return text
 
     def _p(self, path):
         if not path:
@@ -225,7 +245,7 @@ class SensorHubControl:
         power_raw = _read_text_file(self._p(self.power_path))
         lhd = self._present(self.lhd_paths)
         linker = self._present(self.linker_paths)
-        hub_diag = _read_text_file(self._p("/sys/class/sensors/ssp_sensor/nuxel_hub_diag"))
+        hub_diag = self._hub_diag()
         # The kernel's one-line diagnostic is the only way to distinguish a
         # sleeping hub from a driver that could not be probed.  Parse only the
         # literal counters; never infer a reset/power state from flags we did

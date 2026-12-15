@@ -68,7 +68,7 @@
     "reverse-portrait",
     "reverse-landscape"
   ],
-  "default_mode": "portrait",
+  "default_mode": "auto",
   "policy": {
     "hysteresis_ms": 450,
     "cooldown_ms": 250,

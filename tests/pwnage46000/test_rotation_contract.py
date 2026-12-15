@@ -61,6 +61,35 @@ def test_service_is_continuous_not_oneshot():
     assert "remainafterexit" not in src.lower()
 
 
+def test_default_mode_is_full_auto_in_config_and_policy():
+    doc = json.loads((ROOT / "configs/nuxel/orientation/orientation.json").read_text())
+    assert doc["default_mode"] == "auto"
+    apps = json.loads((ROOT / "configs/nuxel/orientation/app-defaults.json").read_text())
+    assert apps["default"] == "auto"
+    src = (ROOT / "services/nuxel-orientation/nuxel_orientation/policy.py").read_text()
+    assert 'DEFAULT_MODE = "auto"' in src
+    daemon = (ROOT / "services/nuxel-orientation/nuxel-orientationd").read_text()
+    assert '"default_mode": "auto"' in daemon
+
+
+def test_r9_measured_landscape_gravity_reference_swap():
+    """R9: physical top-edge-left = 90, top-edge-right = 270 (measured poses)."""
+    doc = json.loads((ROOT / "configs/nuxel/orientation/orientation.json").read_text())
+    refs = doc["sensor"]["gravity_reference"]
+    assert refs["90"] == [-1, 0, 0]
+    assert refs["270"] == [1, 0, 0]
+    # The compositor transform table is deliberately retained.
+    assert doc["compositor"]["transform_map"] == {
+        "0": "normal", "90": "270", "180": "180", "270": "90"}
+
+
+def test_builder_installs_app_defaults_and_verifies_parity():
+    builder = (ROOT / "images/s10plus/build-phone-rootfs-inside-fedora.sh").read_text()
+    assert "/etc/nuxel/orientation/app-defaults.json" in builder
+    verifier = (ROOT / "tools/s10plus/verify-fedora-phone-rootfs.py").read_text()
+    assert "'/etc/nuxel/orientation/app-defaults.json': 'configs/nuxel/orientation/app-defaults.json'" in verifier
+
+
 def test_builder_installs_daemon_config_package_and_service():
     src = (ROOT / "images/s10plus/build-phone-rootfs-inside-fedora.sh").read_text()
     assert "services/nuxel-orientation/nuxel-orientationd" in src
