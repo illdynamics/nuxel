@@ -257,3 +257,19 @@ Rollback for this session's deployment:
 
 No hardware command was sent; the encoder emits bytes only and remains gated behind
 the un-recovered acquisition command ORDER and MicroNav Config argument semantics.
+
+## Session XII follow-up (2026-12-15) — live state, decoder verification, transaction edges
+
+| Item | Result | Classification |
+|---|---|---|
+| `origin/main` reconciliation | merged v0.9.80-beta `9cdf9990` (sensor PR #128); conflicts in `ssp-native` resolved to main; all runtime tests still pass | SOURCE_VERIFIED / HOST_TESTED |
+| Live handset | reachable over ZeroTier; kernel `g73727632c863` -> now `gf7194c1d15ed-dirty`; `nuxel-ssp-bridge` active, single `/dev/ttyBCM`+`/dev/bbd_sensor` holder, `WHOAMI 0x55`, `enable=0x3`, rail 1, accel+gyro exposed, zero failed units | LIVE_HARDWARE |
+| Handset reboots | two user-driven reboots earlier in the day (23:03, 23:05, 23:41 boots); volatile RAM firmware re-loaded by owner each boot; no boot image flashed | LIVE_HARDWARE |
+| `ssp-runtime make check` | all 9 suites PASS (incl. 4 layout + 7 reference-harness tests) | HOST_TESTED |
+| Transaction edge contract | ctor `0x4953e8` layout + vtable dispatch; Complete `0x495674` iface vtable +32; destructor `0x495718` gate polarity pinned by Unicorn tests | SOURCE_VERIFIED / HOST_TESTED |
+| Full acquisition ORDER (`CreateMeJob`/`ProgramCommon*`) | NOT yet recovered; first indirect call `[x2 vtable +0x40]` loads a real vendor interface graph not available synthetically | BLOCKED_PROTOCOL |
+| 0x000B length/trailer convention | still NOT independently confirmed; parser remains diagnostic-only | NOT_TESTED |
+| Acquisition/fix/apps/offline/reboot acceptance | NOT run | NOT_TESTED |
+
+Detail: `docs/hardware/gps/PWN-GNSS-SESSION12-FOLLOWUP.md`. Still no boot
+image change, no firmware flash, no merge to main, no release bump.
