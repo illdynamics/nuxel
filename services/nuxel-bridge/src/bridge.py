@@ -1226,13 +1226,14 @@ class GeoClueConnector:
         path = os.environ.get("NUXEL_GEOCLUE_CONF", "/etc/geoclue/geoclue.conf")
         helper = os.environ.get("NUXEL_GEOCLUE_SOURCE_HELPER",
                                 "/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config")
-        want_network = bool(doc.get("enabled")) and bool(doc.get("network_enabled", False))
+        want_network = (doc.get("enabled") is True and
+                        doc.get("network_enabled", doc.get("internet_location", doc.get("enabled"))) is True)
         if not os.path.exists(path):
             return False, "geoclue.conf absent"
-        # Ask the root-owned helper (systemd path unit is the actual elevation
-        # path on the device; a direct exec only works when already root).
+        # Read-only check; systemd path unit is the only runtime writer.
+        # Never try to modify /etc or restart GeoClue from the bridge.
         try:
-            r = subprocess.run([helper], capture_output=True, text=True, timeout=8)
+            r = subprocess.run([helper, "--check"], capture_output=True, text=True, timeout=2)
             detail = (r.stdout or r.stderr or "").strip()[:300]
             helper_ok = (r.returncode == 0)
         except (OSError, subprocess.SubprocessError) as exc:
@@ -1261,11 +1262,13 @@ class GeoClueConnector:
             elif section in ("ip", "wifi") and "=" in line and not stripped.startswith("#"):
                 key, value = line.split("=", 1)
                 if key.strip().lower() == "enable":
-                    seen[section] = value.strip().lower() == "true"
-        if not seen:
+                    normalized = value.strip().lower()
+                    if section in seen or normalized not in ("true", "false"):
+                        return None
+                    seen[section] = normalized == "true"
+        if set(seen) != {"ip", "wifi"} or seen["ip"] != seen["wifi"]:
             return None
-        # Both must match the policy; a partially applied config is not enforced.
-        return all(seen.get(s, False) for s in ("ip", "wifi"))
+        return seen["ip"]
 
     def _call(self, iface, method, *args, timeout=None):
         return getattr(iface, method)(*args, timeout=timeout or self.DBUS_TIMEOUT)

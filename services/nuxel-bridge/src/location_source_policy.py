@@ -8,9 +8,8 @@ privilege boundary that reconciles GeoClue's [ip]/[wifi] enable flags.
 
 It edits ONLY the two ``enable`` keys in /etc/geoclue/geoclue.conf.  It never
 enables GNSS, touches the GNSS rail, changes networking, or opens devices.
-After an actual change it try-restarts a *running* geoclue so the effective
-provider configuration matches the policy immediately (GeoClue reads its
-config only at start).
+After an actual change it queues a try-restart of a running GeoClue.
+Config readback is not proof of runtime reload or native-client revocation.
 
 Usage:
     nuxel-geoclue-source-config            apply policy, print JSON result
@@ -93,28 +92,35 @@ def _effective_network_enable(conf=CONF):
         elif section in ("ip", "wifi") and "=" in line and not stripped.startswith("#"):
             k, v = line.split("=", 1)
             if k.strip().lower() == "enable":
-                seen[section] = v.strip().lower() == "true"
-    if "ip" not in seen or "wifi" not in seen:
+                value = v.strip().lower()
+                if section in seen or value not in ("true", "false"):
+                    return None
+                seen[section] = value == "true"
+    if set(seen) != {"ip", "wifi"} or seen["ip"] != seen["wifi"]:
         return None
-    return seen["ip"] and seen["wifi"]
+    return seen["ip"]
 
 
 def _restart_geoclue(service=SERVICE):
-    """Restart a RUNNING geoclue so it re-reads its config.  Never starts it."""
+    """Queue a restart of a running GeoClue without waiting on our own unit.
+
+    GeoClue Requires/After this oneshot, so a synchronous restart can deadlock.
+    A successful submission is not proof that the daemon has reloaded.
+    """
     unit = os.environ.get("NUXEL_GEOCLUE_SYSTEMCTL")
     if unit is None:
         if not shutil.which("systemctl"):
-            return {"restarted": False, "detail": "systemctl unavailable"}
-        cmd = ["systemctl", "try-restart", service]
+            return {"restart_queued": False, "detail": "systemctl unavailable"}
+        cmd = ["systemctl", "--no-block", "try-restart", service]
     else:
         # Test hook: replace the systemctl invocation with a recording script.
-        cmd = [unit, "try-restart", service]
+        cmd = [unit, "--no-block", "try-restart", service]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-        return {"restarted": r.returncode == 0,
+        return {"restart_queued": r.returncode == 0,
                 "detail": (r.stdout or r.stderr or "").strip()[:200]}
     except (OSError, subprocess.SubprocessError) as exc:
-        return {"restarted": False, "detail": str(exc)[:200]}
+        return {"restart_queued": False, "detail": str(exc)[:200]}
 
 
 def apply_policy(conf=CONF, policy=POLICY, restart=True):

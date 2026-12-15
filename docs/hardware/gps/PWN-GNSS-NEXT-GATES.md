@@ -25,3 +25,12 @@ recovery — matching `gpsd`, `lhd`, `libwrappergps` extracted owner-locally;
 position engine/ME2PE decoding lives in gpsd, unrecovered), gates 2/4 (native
 receiver daemon + provider still blocked by gate 1), gates 5/6 (application,
 offline-sky and reboot acceptance). No hardware trial, no fix.
+
+
+## Session 3 offline review — after 7f090ec8 (2026-12-15)
+
+The attached second run's final log reports 95 passing tests and verified on-device IP/Wi-Fi config switches; the state document's 94 is an earlier checkpoint. The matching gpsd/libwrappergps/lhd artifacts are now owner-local. MCU still shut down/resetting; no physical fix or maps test. Approximate implementation estimate 70%, not hardware completion.
+
+New hardening: both config readers must return unknown for missing, mixed, duplicate or invalid enable values; bridge invokes the helper only in read-only check mode; root helper queues GeoClue try-restart nonblocking to avoid waiting on the service that GeoClue Requires/After. Queued restart is not confirmation of runtime enforcement. Settings preserve unsaved per-field edits through polling, submit only changed fields, disable controls while saving and discard stale status responses from before a save. Added targeted regression tests. Run in complete checkout before deploying; no new handset test in this offline review.
+
+Priority: use the recovered vendor artifacts to trace whether ME2PE contains complete solutions or raw measurements requiring a host position engine. Do not equate discovered symbols with a verified decoder. Coordinate S1/S2 separately with SSP agent and owner, confirm ROM/app identity expectations separately from actual firmware execution. Verify provider restart completion and third-party client revocation with live D-Bus/process evidence; configuration readback alone is insufficient. Verify full GPS lifecycle, source settings, real Nuxel Maps and GNOME Maps and repeated boot/offline acceptance. No speculative additional toggles, no automatic trial authorization or boot flash.

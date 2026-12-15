@@ -364,3 +364,37 @@ def test_bridge_enforced_is_readback_not_write(tmp_path):
         os.environ.pop("NUXEL_GEOCLUE_CONF", None)
         os.environ.pop("NUXEL_GEOCLUE_SOURCE_HELPER", None)
         os.environ.pop("NUXEL_LOCATION_POLICY", None)
+
+
+
+def test_readback_rejects_partial_duplicate_and_invalid_geo_configs(tmp_path):
+    import location_source_policy as helper
+    conf = tmp_path / "geoclue.conf"
+    for malformed in (
+        "[ip]\nenable=true\n[wifi]\nenable=false\n",
+        "[ip]\nenable=false\n[wifi]\nenable=true\n",
+        "[ip]\nenable=false\n",
+        "[ip]\nenable=false\nenable=false\n[wifi]\nenable=false\n",
+        "[ip]\nenable=invalid\n[wifi]\nenable=false\n",
+    ):
+        conf.write_text(malformed)
+        assert helper._effective_network_enable(str(conf)) is None
+        assert bridge_mod.GeoClueConnector._geoclue_network_effective(str(conf)) is None
+    for value in (True, False):
+        flag = str(value).lower()
+        conf.write_text(f"[ip]\nenable={flag}\n[wifi]\nenable={flag}\n")
+        assert helper._effective_network_enable(str(conf)) is value
+        assert bridge_mod.GeoClueConnector._geoclue_network_effective(str(conf)) is value
+
+
+def test_geoclue_restart_submission_nonblocking(monkeypatch):
+    import location_source_policy as helper
+    calls = []
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+    monkeypatch.setattr(helper.subprocess, "run", run)
+    monkeypatch.setenv("NUXEL_GEOCLUE_SYSTEMCTL", "/test/systemctl")
+    result = helper._restart_geoclue()
+    assert result["restart_queued"] is True
+    assert calls == [["/test/systemctl", "--no-block", "try-restart", "geoclue.service"]]
