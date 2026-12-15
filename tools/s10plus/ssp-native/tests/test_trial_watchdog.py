@@ -1,91 +1,106 @@
 #!/usr/bin/env python3
-"""Validate the requalified S1/S2 trial watchdog's mandatory termination properties.
-
-Uses a temp FILE standing in for the GPS_PWR_EN rail sysfs node, and precisely
-controls PIDs via subprocess (no pgrep ambiguity, no orphan accumulation).
-The child runs `sleep 90`; each case waits for the wrapper to exit and asserts:
-  - the rail file is restored to "0" (the ONE hard safety invariant), and
-  - the wrapper exit code matches the documented mapping.
-"""
+"""Mock-file tests only. Never access device sysfs."""
 import os
+from pathlib import Path
 import signal
 import subprocess
 import sys
 import tempfile
 import time
-from pathlib import Path
+import unittest
 
-HERE = Path(__file__).resolve()
-WD = HERE.parent.parent / "nuxel_bbd_trial_watchdog.sh"
+WD = Path(__file__).resolve().parents[1] / "nuxel_bbd_trial_watchdog.sh"
 
-def run_case(deadline, send=None, child="sleep 90"):
-    """Run the watchdog once; return (rc, rail_value)."""
-    with tempfile.TemporaryDirectory() as td:
-        rail = Path(td) / "rail"
-        rail.write_text("0")
-        env = dict(os.environ, RAIL=str(rail), DEADLINE_SECS=str(deadline))
-        p = subprocess.Popen([str(WD), "bash", "-c", child],
-                             env=env, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL)
-        if send:
-            time.sleep(1.0)
-            p.send_signal(send)
-        rc = p.wait(timeout=30)
-        return rc, rail.read_text().strip()
 
-def check(label, want_rc, body):
-    try:
-        rc, rail = body()
-    except subprocess.TimeoutExpired:
-        print(f"FAIL {label}: wrapper did not exit within 30s")
-        return False
-    if rail != "0":
-        print(f"FAIL {label}: rail={rail!r} (want 0)")
-        return False
-    if rc != want_rc:
-        print(f"FAIL {label}: rail=0 but rc={rc} (want {want_rc})")
-        return False
-    print(f"PASS {label} (rail=0 rc={rc})")
-    return True
+class WatchdogTests(unittest.TestCase):
+    def run_case(self, command, expected, *, initial="0", deadline="5", sig=None):
+        with tempfile.TemporaryDirectory() as temp:
+            rail = Path(temp) / "rail"
+            rail.write_text(initial)
+            env = dict(os.environ, RAIL=str(rail), DEADLINE_SECS=deadline,
+                       NUXEL_TRIAL_LOCK=str(Path(temp) / "lock"))
+            marker = Path(temp) / "started"
+            env["TRIAL_MARKER"] = str(marker)
+            proc = subprocess.Popen([str(WD), *command], env=env,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            try:
+                if sig:
+                    until = time.monotonic() + 3
+                    while not marker.exists() and proc.poll() is None and time.monotonic() < until:
+                        time.sleep(0.02)
+                    self.assertTrue(marker.exists(), "trial did not start")
+                    proc.send_signal(sig)
+                _, err = proc.communicate(timeout=10)
+                self.assertEqual(proc.returncode, expected, err.decode())
+                self.assertEqual(rail.read_text().strip(), initial)
+                return marker.exists()
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
 
-results = []
-# W1: normal child exit (7)
-results.append(check("W1-nonzero-child-exit", 7,
-                     lambda: run_case(5, child="exit 7")))
-# W1b: child success (0)
-results.append(check("W1b-child-success", 0,
-                     lambda: run_case(5, child="exit 0")))
-# W2: SIGTERM to child. Send SIGTERM to the child's process group via the wrapper
-#     receiving SIGTERM (forwarded to child). The wrapper forwards TERM to child.
-#     Deadlines kept large so only the forwarded TERM terminates the child.
-results.append(check("W2-sigterm-child", 143,
-                     lambda: run_case(30, send=signal.SIGTERM)))
-# W3: SIGINT to wrapper (terminal Ctrl-C) -> forwarded to child -> child dies 130
-results.append(check("W3-sigint-ctrl-c", 130,
-                     lambda: run_case(30, send=signal.SIGINT)))
-# W4: hard deadline -> 124
-results.append(check("W4-deadline-kill", 124,
-                     lambda: run_case(1)))
-# W5: child SIGKILL crash. To simulate a crash of the trial process itself (not via
-#     wrapper signal), we need to kill the child from outside. We approximate this
-#     with a child that kills ITSELF with SIGKILL, then the wrapper reaps rc=137.
-results.append(check("W5-sigkill-child", 137,
-                     lambda: run_case(30, child='bash -c "kill -9 $$"')))
-# W6b: precondition guard refuses non-zero initial rail
-with tempfile.TemporaryDirectory() as td:
-    rail = Path(td) / "rail"
-    rail.write_text("1")
-    env = dict(os.environ, RAIL=str(rail), DEADLINE_SECS="5")
-    p = subprocess.run([str(WD), "bash", "-c", "exit 0"], env=env,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if p.returncode == 2:
-        print("PASS W6b-refuse-nonzero-initial-rail (rc=2)")
-        results.append(True)
-    else:
-        print(f"FAIL W6b: rc={p.returncode} (want 2)")
-        results.append(False)
+    def test_normal_exit(self):
+        for rc in (0, 7, 10):
+            with self.subTest(rc=rc):
+                self.run_case(["sh", "-c", "exit " + str(rc)], rc)
 
-print()
-print(f"RESULT: {sum(results)}/{len(results)} passed")
-sys.exit(0 if all(results) else 1)
+    def test_child_sigkill(self):
+        self.run_case(["sh", "-c", "kill -9 $$"], 137)
 
+    def test_timeout(self):
+        self.run_case(["sleep", "90"], 124, deadline="1")
+
+    def test_term_int_hup_with_ignoring_child(self):
+        code = ("import os, signal, time; "
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                "signal.signal(signal.SIGINT, signal.SIG_IGN); "
+                "signal.signal(signal.SIGHUP, signal.SIG_IGN); "
+                "open(os.environ['TRIAL_MARKER'], 'w').close(); time.sleep(90)")
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                self.run_case([sys.executable, "-c", code], 128 + sig, sig=sig)
+
+    def test_nonzero_initial_rail_not_written(self):
+        self.assertFalse(self.run_case(
+            ["sh", "-c", 'touch "$TRIAL_MARKER"'], 2, initial="1"))
+
+    def test_invalid_deadline_never_energizes(self):
+        for value in ("0", "-1", "abc", "1801"):
+            with self.subTest(value=value):
+                self.assertFalse(self.run_case(
+                    ["sh", "-c", 'touch "$TRIAL_MARKER"'], 64, deadline=value))
+
+    def test_missing_command(self):
+        self.run_case(["/definitely/nonexistent/nuxel-test"], 2)
+
+    def test_descendant_does_not_survive_leader(self):
+        with tempfile.TemporaryDirectory() as temp:
+            rail = Path(temp) / "rail"
+            rail.write_text("0")
+            pidfile = Path(temp) / "pid"
+            code = ("import subprocess,sys; p=subprocess.Popen(['sleep','90']); "
+                    "open(sys.argv[1],'w').write(str(p.pid))")
+            env = dict(os.environ, RAIL=str(rail), DEADLINE_SECS="5",
+                       NUXEL_TRIAL_LOCK=str(Path(temp) / "lock"))
+            result = subprocess.run([str(WD), sys.executable, "-c", code, str(pidfile)],
+                                    env=env, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr.decode())
+            self.assertEqual(rail.read_text(), "0")
+            pid = int(pidfile.read_text())
+            try:
+                # A dead, unreaped orphan may remain as a zombie briefly. It
+                # is not an executing trial process.
+                status = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
+                                        capture_output=True, text=True)
+                self.assertTrue(status.returncode != 0 or
+                                status.stdout.strip().startswith("Z"),
+                                "descendant remains active: " + status.stdout)
+            finally:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

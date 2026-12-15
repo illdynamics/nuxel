@@ -290,6 +290,6 @@ OPERATION PWN-SENS-FINAL R3 — MAKE THAT PENGUIN ROTATE.
 
 START NOW.
 
-fallback pin to get lockscreen unlocked is 3838
+[Owner-only unlock credential removed; enter on the handset when needed.]
 please connect to nuxel over SSH over zerotier via ssh root@10.11.12.99 using key ~wicked/.ssh/wicked_wqn_id_rsa
 ignore the fact the host might look like windows thats spoofing.
