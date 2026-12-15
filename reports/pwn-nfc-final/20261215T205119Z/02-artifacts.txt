@@ -1,0 +1,23 @@
+helper identity
+tools/nuxel-nfc-hce/nuxel-nfc-aid: ELF 64-bit LSB executable, ARM aarch64, version 1 (GNU/Linux), statically linked, BuildID[sha1]=b80196d58f3b05921ee0782b0538d62ea34982bf, for GNU/Linux 3.7.0, with debug_info, not stripped
+08ba380da32f7b2b1efe59e6670b5cd9d92adb9f2a4b5359c2576eba9b0a9ba4  tools/nuxel-nfc-hce/nuxel-nfc-aid
+
+APK identity
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): false
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+8210dba8dba8438e086ef6e150dfc22867d7da65d4cdc0118e5323758d0bc577  tools/nuxel-nfc-hce/android/build/nuxel-hce-test.apk
+N: android=http://schemas.android.com/apk/res/android (line=4)
+  E: host-apdu-service (line=4)
+    A: http://schemas.android.com/apk/res/android:description(0x01010020)=@0x7f030000
+    A: http://schemas.android.com/apk/res/android:requireDeviceUnlock(0x010103ec)=false
+      E: aid-group (line=7)
+        A: http://schemas.android.com/apk/res/android:description(0x01010020)=@0x7f030000
+        A: http://schemas.android.com/apk/res/android:category(0x010103e8)="other" (Raw: "other")
+          E: aid-filter (line=9)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="F04E5558454C0001" (Raw: "F04E5558454C0001")
