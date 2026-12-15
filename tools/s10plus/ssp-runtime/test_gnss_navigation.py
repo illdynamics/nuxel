@@ -253,14 +253,238 @@ class RinexIntegrationTests(unittest.TestCase):
             enabled=True,
         )
         ref = (918128.0423, -4346069.1124, 4561975.9547)  # RTKLIB xyz reference
+        # Pin the exact published reference output (RTKLIB rnx2rtkp on ALGO
+        # 2026-12-11); the first three epochs must all be parsed AND solve to
+        # within the independent agreement bound.  A vacuous pass is prevented
+        # by an explicit epoch count assertion.
+        epochs_seen = 0
         for (week, tow), pseudo in gn.parse_rinex_observation(obs_text, epoch_limit=3):
+            epochs_seen += 1
             ephs = parse_gps_navigation(nav, toc_ref=tow)
             obs = [Observation(prn=p, pseudorange_m=v) for p, v in sorted(pseudo.items())]
             res = gn.solve_spp(obs, ephs, tow, config=SolveConfig(tropo=True, iono=iono))
             err = math.sqrt((res.x - ref[0]) ** 2 + (res.y - ref[1]) ** 2 +
                             (res.z - ref[2]) ** 2)
-            self.assertTrue(res.valid)
-            self.assertLess(err, 5.0)  # sub-5m agreement with independent reference
+            self.assertTrue(res.valid, "epoch %r invalid" % (tow,))
+            self.assertLess(err, 5.0, "epoch %r err=%.3f m" % (tow, err))
+            self.assertIsNotNone(res.gdop)
+            self.assertGreater(res.n_sat, 5)
+        self.assertEqual(epochs_seen, 3, "expected 3 decoded ALGO epochs")
+
+
+class RobustnessTests(unittest.TestCase):
+    """PHASE 2 production-robustness validation of the SPP engine."""
+
+    def _make_sky(self, rx_geo, sky, seed_ecef=None):
+        """Generate exact pseudoranges for a receiver at rx_geo and a sky list
+        of (azimuth_deg, elevation_deg).  Returns (obs, ephs, rx, truth_clk)."""
+        import gnss_navigation as _gn
+        rx = geodetic_to_ecef(*rx_geo)
+        truth_clk_m = 250.0
+        lat, lon, _ = ecef_to_geodetic(*rx)
+        lat = math.radians(lat); lon = math.radians(lon)
+        slat, clat = math.sin(lat), math.cos(lat)
+        slon, clon = math.sin(lon), math.cos(lon)
+        R = 20200000.0
+        sats = {}; dt_arr = {}
+        for i, (a, e) in enumerate(sky, start=1):
+            az = math.radians(a); el = math.radians(e)
+            ee = R * math.sin(az) * math.cos(el)
+            nn = R * math.cos(az) * math.cos(el)
+            uu = R * math.sin(el)
+            sx = -slon * ee - slat * clon * nn + clat * clon * uu
+            sy = clon * ee - slat * slon * nn + clat * slon * uu
+            sz = clat * nn + slat * uu
+            sats[i] = (rx[0] + sx, rx[1] + sy, rx[2] + sz)
+            dt_arr[i] = 1e-6 * (i * 3 - 12)
+        orig = _gn.satellite_position_velocity
+        def patched(eph, t):
+            return sats[eph.prn], dt_arr[eph.prn]
+        _gn.satellite_position_velocity = patched
+        obs = []; ephs = {}
+        for i in sats:
+            sat = sats[i]; dt = dt_arr[i]
+            rho = math.sqrt((rx[0]-sat[0])**2 + (rx[1]-sat[1])**2 + (rx[2]-sat[2])**2)
+            rho += 7.2921151467e-5 / C_LIGHT * (sat[0]*rx[1] - sat[1]*rx[0])
+            P = rho + C_LIGHT * (truth_clk_m / C_LIGHT - dt)
+            obs.append(Observation(prn=i, pseudorange_m=P))
+            ephs[i] = _make_test_ephemeris(i, 432000.0, af0=dt)
+        return orig, obs, ephs, rx, truth_clk_m
+
+    def test_rank_deficient_geometry_rejected(self):
+        """All satellites in one plane / below horizon must NOT yield a fix
+        (no silent regularization of a singular normal matrix)."""
+        # All satellites at the same azimuth, different elevations -> the
+        # 4-state geometry is rank deficient (single plane).
+        sky = [(90, 20), (90, 30), (90, 40), (90, 50), (90, 60)]
+        orig, obs, ephs, rx, _ = self._make_sky((38.0, -122.0, 50.0), sky)
+        try:
+            res = solve_spp(obs, ephs, 432000.0, config=SolveConfig(tropo=False))
+        finally:
+            import gnss_navigation as _gn
+            _gn.satellite_position_velocity = orig
+        self.assertFalse(res.valid)
+
+    def test_coplanar_geometry_rejected(self):
+        """Satellites in a single vertical plane (two azimuths 180 deg apart)
+        are rank deficient in the horizontal plane and must be rejected."""
+        sky = [(0, 70), (180, 70), (0, 30), (180, 30), (0, 50)]
+        orig, obs, ephs, rx, _ = self._make_sky((38.0, -122.0, 50.0), sky)
+        try:
+            res = solve_spp(obs, ephs, 432000.0, config=SolveConfig(tropo=False))
+        finally:
+            import gnss_navigation as _gn
+            _gn.satellite_position_velocity = orig
+        self.assertFalse(res.valid)
+
+    def test_too_few_satellites_rejected(self):
+        sky = [(45, 80), (120, 60), (200, 50)]
+        orig, obs, ephs, rx, _ = self._make_sky((38.0, -122.0, 50.0), sky)
+        try:
+            res = solve_spp(obs, ephs, 432000.0, config=SolveConfig(tropo=False))
+        finally:
+            import gnss_navigation as _gn
+            _gn.satellite_position_velocity = orig
+        self.assertFalse(res.valid)
+
+    def test_elevation_mask_enforced(self):
+        """A satellite below the configured mask must be excluded, not merely
+        down-weighted: it must not appear in the used-satellite set."""
+        sky = [(45, 80), (120, 60), (200, 50), (300, 70), (15, 30), (200, 5)]
+        orig, obs, ephs, rx, _ = self._make_sky((38.0, -122.0, 50.0), sky)
+        # Corrupt the low-elevation satellite (PRN 6) heavily: if the mask is
+        # enforced it must be dropped and the fix remains accurate.
+        bad = list(obs)
+        bad[5] = Observation(prn=6, pseudorange_m=obs[5].pseudorange_m + 10000.0)
+        try:
+            res_hi = solve_spp(bad, ephs, 432000.0,
+                               config=SolveConfig(tropo=False, el_mask_deg=10.0))
+            # With a 90-degree mask no satellite is usable -> invalid.
+            res_mask = solve_spp(obs, ephs, 432000.0,
+                                 config=SolveConfig(tropo=False, el_mask_deg=90.0))
+        finally:
+            import gnss_navigation as _gn
+            _gn.satellite_position_velocity = orig
+        self.assertTrue(res_hi.valid)
+        self.assertNotIn(6, res_hi.residuals)
+        self.assertLessEqual(res_hi.n_sat, 5)
+        self.assertFalse(res_mask.valid)
+
+    def test_nonfinite_input_rejected(self):
+        sky = [(45, 80), (120, 60), (200, 50), (300, 70), (15, 30)]
+        orig, obs, ephs, rx, _ = self._make_sky((38.0, -122.0, 50.0), sky)
+        bad = list(obs) + [Observation(prn=99, pseudorange_m=float('nan'))]
+        try:
+            res = solve_spp(bad, ephs, 432000.0, config=SolveConfig(tropo=False))
+            res_bad_time = solve_spp(obs, ephs, float('nan'),
+                                     config=SolveConfig(tropo=False))
+        finally:
+            import gnss_navigation as _gn
+            _gn.satellite_position_velocity = orig
+        self.assertTrue(res.valid)
+        self.assertFalse(res_bad_time.valid)
+
+    def test_duplicate_prn_rejected(self):
+        sky = [(45, 80), (120, 60), (200, 50), (300, 70), (15, 30)]
+        orig, obs, ephs, rx, _ = self._make_sky((38.0, -122.0, 50.0), sky)
+        dup = [Observation(prn=1, pseudorange_m=obs[0].pseudorange_m + 1e5)] + list(obs)
+        try:
+            res = solve_spp(dup, ephs, 432000.0, config=SolveConfig(tropo=False))
+        finally:
+            import gnss_navigation as _gn
+            _gn.satellite_position_velocity = orig
+        # Duplicate PRN is dropped (first kept), so the solution is valid and
+        # unaffected by the 100 km outlier duplicate.
+        self.assertTrue(res.valid)
+        err = math.sqrt(sum((a - b) ** 2 for a, b in zip((res.x, res.y, res.z), rx)))
+        self.assertLess(err, 0.01)
+
+    def test_outlier_rejected(self):
+        sky = [(45, 80), (120, 60), (200, 50), (300, 70), (15, 30), (250, 65), (110, 40)]
+        orig, obs, ephs, rx, _ = self._make_sky((38.0, -122.0, 50.0), sky)
+        try:
+            # Inject a 5 km outlier on PRN 2; the solver should reject it and
+            # still recover the truth from the remaining six.
+            bad = list(obs)
+            bad[1] = Observation(prn=2, pseudorange_m=obs[1].pseudorange_m + 5000.0)
+            res = solve_spp(bad, ephs, 432000.0, config=SolveConfig(tropo=False))
+        finally:
+            import gnss_navigation as _gn
+            _gn.satellite_position_velocity = orig
+        self.assertTrue(res.valid)
+        err = math.sqrt(sum((a - b) ** 2 for a, b in zip((res.x, res.y, res.z), rx)))
+        self.assertLess(err, 1.0)
+        self.assertLess(res.n_sat, len(obs))
+
+    def test_dop_and_uncertainty_present(self):
+        sky = [(45, 80), (120, 60), (200, 50), (300, 70), (15, 30), (250, 65)]
+        orig, obs, ephs, rx, _ = self._make_sky((38.0, -122.0, 50.0), sky)
+        try:
+            res = solve_spp(obs, ephs, 432000.0, config=SolveConfig(tropo=False))
+        finally:
+            import gnss_navigation as _gn
+            _gn.satellite_position_velocity = orig
+        self.assertTrue(res.valid)
+        for v in (res.gdop, res.pdop, res.hdop, res.vdop):
+            self.assertIsNotNone(v)
+            self.assertGreater(v, 0.0)
+            self.assertTrue(math.isfinite(v))
+        for v in (res.sigma_e, res.sigma_n, res.sigma_u):
+            self.assertIsNotNone(v)
+            self.assertTrue(math.isfinite(v))
+        self.assertGreaterEqual(res.gdop, res.pdop - 1e-9)
+        self.assertGreaterEqual(res.pdop, max(res.hdop, res.vdop) - 1e-9)
+
+    def test_rinex_nav_week_health_tgd_parsed(self):
+        """RINEX3 GPS records must expose the real TGD, full GPS week, health
+        (0 for healthy) and fit interval (not zero-filled defaults)."""
+        nav = """     3.04           N: GNSS NAV DATA    M: MIXED            RINEX VERSION / TYPE
+                                                                END OF HEADER
+G01 2026 12 11 00 00 00 1.095812767740E-04-7.730704965070E-12 0.000000000000E+00
+     1.540000000000E+02 1.043750000000E+02 4.702338728430E-09 1.894983898810E+00
+     5.519017577170E-06 2.369337831620E-03 3.049150109290E-06 5.153730615620E+03
+     4.320000000000E+05-5.587935447690E-09-1.880361229460E+00 1.285225152970E-07
+     9.555435645110E-01 3.169062500000E+02 1.542332279990E-01-8.316417840760E-09
+     1.282196265760E-10 1.000000000000E+00 2.448000000000E+03 0.000000000000E+00
+     2.000000000000E+00 0.000000000000E+00-9.313225746150E-09 6.660000000000E+02
+     4.248180000000E+05 4.000000000000E+00
+"""
+        ephs = parse_gps_navigation(nav)
+        self.assertIn(1, ephs)
+        e = ephs[1]
+        self.assertEqual(e.week, 2448)
+        self.assertEqual(e.health, 0)
+        self.assertAlmostEqual(e.tgd, -9.31322574615e-09, places=18)
+        self.assertEqual(e.fit_interval, 4.0)
+        self.assertEqual(e.toc, 432000.0)
+        self.assertEqual(e.toe, 432000.0)
+
+    def test_rinex_nav_malformed_record_rejected(self):
+        nav = """     3.04           N: GNSS NAV DATA    M: MIXED            RINEX VERSION / TYPE
+                                                                END OF HEADER
+G01 2026 12 11 00 00 00 not-a-number
+short
+"""
+        ephs = parse_gps_navigation(nav)
+        self.assertEqual(ephs, {})
+
+    def test_rinex_nav_rinex2_tgd_initialized(self):
+        """RINEX 2.11 GPS nav must populate TGD (was previously uninitialized)."""
+        nav = """     2.11           N: GPS NAV DATA                         RINEX VERSION / TYPE
+                                                                END OF HEADER
+ 1 10  0  0  1.000000000000D-04 0.000000000000D+00 0.000000000000D+00
+    1.000000000000D+01 1.000000000000D+00 1.000000000000D-09 1.000000000000D+00
+    1.000000000000D-06 1.000000000000D-02 1.000000000000D-06 5.153000000000D+03
+    4.320000000000D+05 1.000000000000D-09 1.000000000000D+00 1.000000000000D-09
+    9.600000000000D-01 1.000000000000D+02 1.000000000000D-01 1.000000000000D-09
+    1.000000000000D-10 1.000000000000D+00 0.000000000000D+00 1.000000000000D+00
+   -9.313225746150D-09 6.660000000000D+02
+    4.248180000000D+05 4.000000000000D+00 0.000000000000D+00 0.000000000000D+00
+"""
+        ephs = parse_gps_navigation(nav)
+        self.assertIn(1, ephs)
+        e = ephs[1]
+        self.assertTrue(math.isfinite(e.tgd))
 
 
 if __name__ == "__main__":

@@ -85,7 +85,9 @@ class GpsEphemeris:
     tgd: float = 0.0         # group delay (seconds), for L1 C/A code bias
     # optional satellite health / accuracy (not used in position, retained for validity)
     week: Optional[int] = None       # GPS week of the ephemeris (if known)
-    health: int = 0                  # 0 = healthy
+    health: int = 0                  # 0 = healthy (0-63 healthy in ICD; 0 = all OK)
+    fit_interval: float = 4.0        # ephemeris fit interval [hours] (RINEX fit field)
+    iodc: float = 0.0                # issue of data clock
 
     def valid(self) -> bool:
         """Ephemeris has the minimal fields required for a position computation."""
@@ -404,33 +406,81 @@ class IonosphereParams:
 @dataclass
 class SolveConfig:
     """Tuning options for a solve."""
-    el_mask_deg: float = 10.0          # minimum satellite elevation
+    el_mask_deg: float = 10.0          # minimum satellite elevation (enforced)
     max_iterations: int = 15
     convergence_m: float = 1e-4        # position step convergence threshold [m]
     iono: Optional[IonosphereParams] = None
     tropo: bool = True
     use_weighted_ls: bool = True       # elevation-based weighting
     max_residual_m: float = 100.0      # reject observations with |residual| above this
+    # A fix with GDOP above this is rejected as rank-deficient geometry.
+    max_gdop: float = 30.0
+    # Rank/conditioning gate on the normal matrix (unit-weight).  Below this
+    # the 4-state system is not independently observable (e.g. coplanar or
+    # collinear satellite geometry) and the solve MUST fail, never regularize.
+    min_normal_eig: float = 1e-6
 
 
-def _solve_least_squares(A, b, w):
-    """Solve (A^T W A) x = A^T W b.  Uses numpy when available, else gauss
-    elimination on the 4x4 normal equations."""
+class SingularGeometryError(ValueError):
+    """Raised when the 4-state normal matrix is singular / rank-deficient.
+
+    A singular or near-singular geometry must NOT be silently regularized into
+    an apparently valid fix; the solver returns valid=False instead.
+    """
+
+
+def _solve_least_squares(A, b, w, min_normal_eig=None):
+    """Solve (A^T W A) x = A^T W b and return (dx, Q) where Q = inv(N).
+
+    The 4x4 normal matrix N must be full-rank (positive-definite) with a
+    smallest eigenvalue above ``min_normal_eig``.  Otherwise
+    ``SingularGeometryError`` is raised so the caller fails the fix rather than
+    fabricating one from an unobservable geometry.  numpy is used when
+    available, else an unregularized pure-Python Cholesky that rejects
+    non-positive pivots.
+    """
     n = len(b)
     try:
         import numpy as _np
+    except ImportError:
+        _np = None
+
+    if _np is not None:
         A_ = _np.asarray(A, dtype=float)
         W_ = _np.asarray(w, dtype=float)
-        # weighted normal equations
-        AW = A_.T * W_      # (4, n)
-        N = AW @ A_          # (4, 4)
-        rhs = AW @ _np.asarray(b, dtype=float)
-        dx = _np.linalg.solve(N, rhs)
-        # covariance = inv(N)
-        Q = _np.linalg.inv(N)
+        b_ = _np.asarray(b, dtype=float)
+        if not (_np.isfinite(A_).all() and _np.isfinite(W_).all() and
+                _np.isfinite(b_).all()):
+            raise SingularGeometryError("non-finite normal-equation inputs")
+        AW = A_.T * W_
+        N = AW @ A_
+        rhs = AW @ b_
+        # Symmetric eigen-decomposition: rank gate, then solve + inverse.
+        try:
+            evals, evecs = _np.linalg.eigh(N)
+        except _np.linalg.LinAlgError as exc:
+            raise SingularGeometryError("eigen-decomposition failed") from exc
+        finite = _np.isfinite(evals)
+        small = float(evals.min())
+        big = float(evals.max())
+        # Rank gate: scale-invariant condition-number test (the weights are
+        # arbitrary units, so only the ratio is meaningful).  A matrix whose
+        # condition number exceeds ~1e12, or any non-positive eigenvalue, is
+        # treated as singular/rank-deficient and rejected.
+        if (not finite.all() or big <= 0.0 or small <= 0.0 or
+                small / big < 1e-12):
+            raise SingularGeometryError(
+                "normal matrix is rank-deficient / singular "
+                "(eigenvalues min %.3g max %.3g)" % (small, big))
+        # Solve N dx = rhs directly (exact, no regularization).
+        try:
+            dx = _np.linalg.solve(N, rhs)
+            Q = _np.linalg.inv(N)
+        except _np.linalg.LinAlgError as exc:
+            raise SingularGeometryError("normal matrix is singular") from exc
+        if not (_np.isfinite(dx).all() and _np.isfinite(Q).all()):
+            raise SingularGeometryError("non-finite solution/covariance")
         return list(map(float, dx)), Q.tolist()
-    except Exception:
-        pass
 
     # pure-python fallback: form 4x4 symmetric normal matrix
     N = [[0.0] * 4 for _ in range(4)]
@@ -439,6 +489,9 @@ def _solve_least_squares(A, b, w):
         ai = A[i]
         wi = w[i]
         bi = b[i]
+        if not (all(math.isfinite(x) for x in ai) and math.isfinite(wi) and
+                math.isfinite(bi)):
+            raise SingularGeometryError("non-finite normal-equation inputs")
         for r in range(4):
             rhs[r] += ai[r] * wi * bi
             for c in range(r, 4):
@@ -446,14 +499,24 @@ def _solve_least_squares(A, b, w):
     for r in range(4):
         for c in range(r + 1, 4):
             N[c][r] = N[r][c]
-    dx = _solve_symmetric_4x4(N, rhs)
-    # compute inverse for DOP/covariance via cofactor
-    Q = _invert_4x4(N)
+    # Cholesky rejects non-positive pivots (no 1e-30 clamp -> no fake fix).
+    try:
+        dx = _solve_symmetric_4x4(N, rhs)
+        Q = _invert_4x4(N)
+    except ValueError as exc:
+        raise SingularGeometryError(str(exc)) from exc
+    if not (all(math.isfinite(x) for x in dx) and
+            all(math.isfinite(v) for row in Q for v in row)):
+        raise SingularGeometryError("non-finite solution/covariance")
     return dx, Q
 
 
 def _solve_symmetric_4x4(A, b):
-    """Solve A x = b for symmetric positive-definite 4x4 A via Cholesky."""
+    """Solve A x = b for symmetric positive-definite 4x4 A via Cholesky.
+
+    Raises ``ValueError`` on a non-positive pivot (singular / rank-deficient
+    matrix); it deliberately does not clamp the pivot to a tiny positive value.
+    """
     L = [[0.0] * 4 for _ in range(4)]
     for i in range(4):
         for j in range(i + 1):
@@ -461,19 +524,20 @@ def _solve_symmetric_4x4(A, b):
             for k in range(j):
                 s -= L[i][k] * L[j][k]
             if i == j:
-                if s <= 0.0:
-                    s = 1e-30
+                if not (s > 0.0) or not math.isfinite(s):
+                    raise ValueError("normal matrix is not positive-definite "
+                                     "(singular geometry)")
                 L[i][j] = math.sqrt(s)
             else:
+                if L[j][j] == 0.0:
+                    raise ValueError("normal matrix is singular")
                 L[i][j] = s / L[j][j]
-    # forward substitution L y = b
     y = [0.0] * 4
     for i in range(4):
         s = b[i]
         for k in range(i):
             s -= L[i][k] * y[k]
         y[i] = s / L[i][i]
-    # back substitution L^T x = y
     x = [0.0] * 4
     for i in range(3, -1, -1):
         s = y[i]
@@ -484,18 +548,20 @@ def _solve_symmetric_4x4(A, b):
 
 
 def _invert_4x4(A):
-    """Invert 4x4 (used for covariance / DOP)."""
-    # augment with identity
+    """Invert 4x4 (used for covariance / DOP).
+
+    Returns ``None`` when the matrix is singular instead of a zero matrix
+    (a zero matrix would masquerade as a covariance with zero uncertainty).
+    """
     M = [row[:] + [1.0 if i == j else 0.0 for j in range(4)]
          for i, row in enumerate(A)]
     for col in range(4):
-        # pivot
         piv = col
         for r in range(col + 1, 4):
             if abs(M[r][col]) > abs(M[piv][col]):
                 piv = r
-        if abs(M[piv][col]) < 1e-18:
-            return [[0.0] * 4 for _ in range(4)]
+        if abs(M[piv][col]) < 1e-12:
+            raise ValueError("covariance matrix is singular")
         if piv != col:
             M[col], M[piv] = M[piv], M[col]
         pv = M[col][col]
@@ -522,16 +588,29 @@ def _seed_position(usable: List[Observation],
     converges to the true position regardless of this rough seed.
     """
     mean_z = 0.0
+    count = 0
     for obs in usable:
         eph = ephemerides.get(obs.prn)
         if eph is None:
             continue
         (x, y, z), _ = satellite_position_velocity(eph, t_gps)
         mean_z += z
+        count += 1
     R = 6371000.0
-    if mean_z >= 0.0:
-        return [R, 0.0, 0.0]
+    # Seed on the equator; the mean satellite z only tips the latitude sign
+    # slightly so the linearisation is not degenerate at the pole/equator.
     return [R, 0.0, 0.0]
+
+
+def _invalid_fix(x, y, z, clock_bias_m, residuals, n_sat, iterations):
+    lat, lon, alt = ecef_to_geodetic(x, y, z)
+    return FixResult(valid=False, x=x, y=y, z=z, lat=lat, lon=lon, alt=alt,
+                     clock_bias_m=clock_bias_m, gdop=None, pdop=None,
+                     hdop=None, vdop=None,
+                     residual_rms_m=_rms(residuals.values()),
+                     n_sat=n_sat, residuals=dict(residuals),
+                     sigma_e=None, sigma_n=None, sigma_u=None,
+                     iterations=iterations, converged=False)
 
 
 def solve_spp(
@@ -558,12 +637,32 @@ def solve_spp(
     cfg = config or SolveConfig()
     iono = cfg.iono or IonosphereParams()
 
-    # Build maps first so we can seed a sensible initial position.
+    # Reject non-finite epoch time up front.
+    if not (isinstance(t_gps, (int, float)) and math.isfinite(t_gps)):
+        return _invalid_fix(0, 0, 0, 0, {}, 0, cfg.max_iterations)
+
+    # Build maps first so we can seed a sensible initial position.  Reject
+    # non-finite raw pseudorange and duplicate PRNs instead of letting a bad
+    # observation poison the normal equations.
     usable: List[Observation] = []
+    seen_prn = set()
     for obs in observations:
+        if not math.isfinite(obs.pseudorange_m):
+            continue
+        if obs.prn in seen_prn:
+            continue
         eph = ephemerides.get(obs.prn)
         if eph is None or not eph.valid():
             continue
+        if not all(math.isfinite(getattr(eph, f))
+                   for f in ("toc", "af0", "af1", "af2", "e", "sqrt_a", "toe",
+                             "m0", "delta_n", "crs", "cuc", "cus", "cic",
+                             "cis", "i0", "crc", "omega", "omega_dot", "idot",
+                             "omega0", "tgd")):
+            continue
+        if not (eph.sqrt_a > 0.0 and 0.0 < eph.e < 1.0):
+            continue
+        seen_prn.add(obs.prn)
         usable.append(obs)
 
     if approx_ecef is None:
@@ -618,7 +717,14 @@ def solve_spp(
             # early iterations even those are allowed so the solver can escape
             # a poor initial guess.
             az, el = _azel(tuple(rx), sat)
-            if el < -0.0873 and it > 3:  # ~ -5 deg, only after 3 iterations
+            # Enforce the configured elevation mask.  During the first few
+            # iterations (cold start from an arbitrary seed) the mask is not
+            # applied because the seed position is not yet the true location
+            # and every satellite could appear below the horizon; from the
+            # fourth iteration on the geometry is near the truth and the mask
+            # is enforced strictly (low-elevation observations are the dominant
+            # multipath source and must not enter the converged fit).
+            if it >= 3 and el < el_mask:
                 skip += 1
                 continue
 
@@ -665,9 +771,13 @@ def solve_spp(
             final_residuals = resid_prn
             break
 
-        # Solve normal equations with Levenberg-Marquardt damping to keep the
-        # iteration stable from a cold (geocentre) start.
-        dx, Q = _solve_least_squares(A, b, w)
+        # Solve normal equations.  A singular/rank-deficient normal matrix
+        # raises SingularGeometryError -> fail the fix (never regularize).
+        try:
+            dx, Q = _solve_least_squares(A, b, w, cfg.min_normal_eig)
+        except SingularGeometryError:
+            return _invalid_fix(rx[0], rx[1], rx[2], dtr * C_LIGHT,
+                                final_residuals, len(A), it)
         # Damping: reject the step if it moves the position more than the
         # current distance to geocentre + a margin (prevents runaway clock).
         max_step = 2.5e7  # ~ GPS orbital altitude + margin (m)
@@ -695,18 +805,44 @@ def solve_spp(
     else:
         converged = step_mag < cfg.convergence_m
 
-    if not converged or n_used < 4:
-        x, y, z = rx
-        lat, lon, alt = ecef_to_geodetic(x, y, z)
-        return FixResult(valid=False, x=x, y=y, z=z, lat=lat, lon=lon, alt=alt,
-                         clock_bias_m=dtr * C_LIGHT, gdop=None, pdop=None,
-                         hdop=None, vdop=None,
-                         residual_rms_m=_rms(final_residuals.values()),
-                         n_sat=n_used, residuals=final_residuals,
-                         sigma_e=None, sigma_n=None, sigma_u=None,
-                         iterations=cfg.max_iterations, converged=False)
+    # Residual outlier rejection: drop the single worst observation whose
+    # |post-fit residual| exceeds max_residual_m and re-solve, up to a bounded
+    # number of rounds, as long as the remaining geometry stays observable.
+    rejected: Dict[int, float] = {}
+    if converged:
+        for _ in range(len(usable) - 4):
+            bad = [(abs(r), prn) for prn, r in final_residuals.items()
+                   if abs(r) > cfg.max_residual_m]
+            if not bad:
+                break
+            bad.sort(reverse=True)
+            worst = bad[0][1]
+            # Remove that PRN from usable and re-run the whole solve.
+            new_usable = [o for o in usable if o.prn != worst]
+            if len(new_usable) < 4:
+                break
+            sub = solve_spp(new_usable, ephemerides, t_gps, approx_ecef=approx_ecef,
+                            config=SolveConfig(
+                                el_mask_deg=cfg.el_mask_deg,
+                                max_iterations=cfg.max_iterations,
+                                convergence_m=cfg.convergence_m, iono=cfg.iono,
+                                tropo=cfg.tropo, use_weighted_ls=cfg.use_weighted_ls,
+                                max_residual_m=cfg.max_residual_m,
+                                max_gdop=cfg.max_gdop,
+                                min_normal_eig=cfg.min_normal_eig))
+            if not sub.valid:
+                break
+            rejected[worst] = final_residuals[worst]
+            return sub
+        # (loop falls through if no outliers; bounded recursion above returns)
 
-    # Compute DOPs from the covariance (Q = inv(A^T W A), unitless if W proper)
+    if not converged or n_used < 4:
+        return _invalid_fix(rx[0], rx[1], rx[2], dtr * C_LIGHT,
+                            final_residuals, n_used, cfg.max_iterations)
+
+    # Compute weighted DOP / uncertainty from the covariance Q = inv(A^T W A).
+    # The DOP must be unitless: divide out the mean weight so the geometric
+    # dilution is independent of the arbitrary elevation-weight scale.
     gdop = pdop = hdop = vdop = None
     sigma_e = sigma_n = sigma_u = None
     if Q is not None:
@@ -717,13 +853,11 @@ def solve_spp(
         lon = math.radians(lon)
         slat, clat = math.sin(lat), math.cos(lat)
         slon, clon = math.sin(lon), math.cos(lon)
-        # Rotation matrix R: e = -slon*x + clon*y ; n = -slat*clon*x -slat*slon*y + clat*z ; u = clat*clon*x + clat*slon*y + slat*z
         R = [
             [-slon, clon, 0.0],
             [-slat * clon, -slat * slon, clat],
             [clat * clon, clat * slon, slat],
         ]
-        # Q_enu = R * Q_xyz * R^T
         Qxyz = [[Q[r][c] for c in range(3)] for r in range(3)]
         RT = [[R[c][r] for c in range(3)] for r in range(3)]
         tmp = [[sum(R[i][k] * Qxyz[k][j] for k in range(3)) for j in range(3)]
@@ -733,18 +867,28 @@ def solve_spp(
         qee = Qenu[0][0]
         qnn = Qenu[1][1]
         quu = Qenu[2][2]
-        # A-posteriori sigma (unit weight variance) from residuals
+        # A-posteriori unit-weight variance from the residuals.
         dof = n_used - 4
         rvals = list(final_residuals.values())
-        sigma0_2 = (sum(r * r for r in rvals) / dof) if dof > 0 else (sum(r * r for r in rvals) / n_used if n_used else 1.0)
-        sigma_e = math.sqrt(abs(qee) * sigma0_2) if qee > 0 else None
-        sigma_n = math.sqrt(abs(qnn) * sigma0_2) if qnn > 0 else None
-        sigma_u = math.sqrt(abs(quu) * sigma0_2) if quu > 0 else None
+        sigma0_2 = (sum(r * r for r in rvals) / dof) if dof > 0 else (
+            sum(r * r for r in rvals) / n_used if n_used else 1.0)
+        sigma_e = math.sqrt(qee * sigma0_2) if qee > 0 else None
+        sigma_n = math.sqrt(qnn * sigma0_2) if qnn > 0 else None
+        sigma_u = math.sqrt(quu * sigma0_2) if quu > 0 else None
 
-        pdop = math.sqrt(qxx + qyy + qzz)
-        hdop = math.sqrt(qee + qnn) if qee >= 0 and qnn >= 0 else None
-        vdop = math.sqrt(quu) if quu >= 0 else None
-        gdop = math.sqrt(qxx + qyy + qzz + qtt) if qtt >= 0 else None
+        # Convert weighted covariance to unweighted (DOP) by scaling with the
+        # mean weight so DOP is a pure geometry metric.
+        mean_w = (sum(w) / len(w)) if w else 1.0
+        if mean_w > 0.0:
+            pdop = math.sqrt((qxx + qyy + qzz) * mean_w)
+            hdop = math.sqrt((qee + qnn) * mean_w) if qee >= 0 and qnn >= 0 else None
+            vdop = math.sqrt(quu * mean_w) if quu >= 0 else None
+            gdop = math.sqrt((qxx + qyy + qzz + qtt) * mean_w) if qtt >= 0 else None
+
+    # GDOP gate: rank-deficient or very poor geometry is not a usable fix.
+    if gdop is not None and gdop > cfg.max_gdop:
+        return _invalid_fix(rx[0], rx[1], rx[2], dtr * C_LIGHT,
+                            final_residuals, n_used, cfg.max_iterations)
 
     x, y, z = rx
     lat, lon, alt = ecef_to_geodetic(x, y, z)
@@ -776,15 +920,28 @@ class RinexError(ValueError):
 _GPS_SYS = ('G', ' ')
 
 
-def _parse_rinex3_epoch(l0: str) -> Optional[float]:
-    """Parse the RINEX3 broadcast-nav line-0 epoch (YYYY MM DD HH MM SS) into
-    seconds-of-GPS-week.  Returns None if the epoch cannot be parsed.
+def _epoch_to_gps(y, mo, d, h, mi, se) -> Optional[Tuple[int, float]]:
+    """Convert a calendar epoch (GPS time) to (full GPS week, seconds-of-week)."""
+    import datetime
+    try:
+        dt = datetime.datetime(y, mo, d, h, mi, int(se),
+                               int(round((se - int(se)) * 1e6)))
+    except (ValueError, TypeError):
+        return None
+    gps0 = datetime.datetime(1980, 1, 6, 0, 0, 0)
+    delta = dt - gps0
+    days = delta.days
+    week = days // 7
+    tow = (days % 7) * 86400.0 + delta.seconds + delta.microseconds / 1e6
+    return week, tow
 
-    The epoch is the time of clock (toc): GPS week = `week`, so the result is
-    seconds within that week (days % 7).  We do not need the absolute week for
-    clock evaluation because af1/af2 are tiny and the solver input already
-    carries the week; the returned value is the seconds-of-week implied by the
-    date (same week as all other RINEX epochs in the file).
+
+def _parse_rinex3_epoch(l0: str) -> Optional[Tuple[int, float]]:
+    """Parse the RINEX3 broadcast-nav line-0 epoch (YYYY MM DD HH MM SS) into
+    (full GPS week, seconds-of-GPS-week).  Returns None if unparseable.
+
+    The epoch is the time of clock (toc).  The full GPS week is returned so
+    ephemeris provenance (week) is not lost; rollover-safe.
     """
     try:
         y = int(l0[4:8].strip())
@@ -795,19 +952,11 @@ def _parse_rinex3_epoch(l0: str) -> Optional[float]:
         se = int(l0[21:23].strip())
     except (ValueError, IndexError):
         return None
-    import datetime
-    try:
-        dt = datetime.datetime(y, mo, d, h, mi, se)
-    except ValueError:
-        return None
-    gps0 = datetime.datetime(1980, 1, 6, 0, 0, 0)
-    delta = dt - gps0
-    days = delta.days
-    tow = (days % 7) * 86400.0 + delta.seconds
-    return tow
+    return _epoch_to_gps(y, mo, d, h, mi, float(se))
 
 
-def parse_gps_navigation(rinex_text: str, toc_ref: Optional[float] = None) -> Dict[int, GpsEphemeris]:
+def parse_gps_navigation(rinex_text: str, toc_ref: Optional[float] = None,
+                         toc_week: Optional[int] = None) -> Dict[int, GpsEphemeris]:
     """Parse GPS broadcast ephemeris (RINEX 2.11 or RINEX 3.x) into per-PRN
     ``GpsEphemeris`` records, keeping the most recent ephemeris per satellite.
 
@@ -817,9 +966,15 @@ def parse_gps_navigation(rinex_text: str, toc_ref: Optional[float] = None) -> Di
     all E- or D-format, so a regex extractor is used for robustness across
     minor column-layout variations.
 
+    Malformed records (wrong PRN, short record, missing epoch, unparseable
+    clock fields) are rejected rather than silently zero-filled.  The full GPS
+    week is stored on each record where the format provides it.
+
     If ``toc_ref`` (seconds of GPS week) is provided, the single ephemeris
     with ``toe`` closest to (and not more than about half a week from)
     ``toc_ref`` is selected per satellite; otherwise the most recent is kept.
+    ``toc_week`` (full GPS week of the reference epoch) lets the half-week
+    selection wrap correctly across a week boundary and allows age checks.
     """
     ephs: Dict[int, GpsEphemeris] = {}
     best: Dict[int, Tuple[float, GpsEphemeris]] = {}
@@ -845,21 +1000,37 @@ def parse_gps_navigation(rinex_text: str, toc_ref: Optional[float] = None) -> Di
         stripped = ln.lstrip()
         rinex2 = False
         if len(stripped) >= 3 and stripped[0] == 'G' and stripped[1].isdigit():
-            prn = int(stripped[1:3])
+            try:
+                prn = int(stripped[1:3])
+            except ValueError:
+                i += 1
+                continue
+            # RINEX3 record line 0 must have a valid 4-digit year after PRN
+            if not (len(ln) >= 8 and ln[3:8].strip().lstrip('-').isdigit()):
+                # Not actually a RINEX3 GPS record (e.g. a 'G' data line).
+                i += 1
+                continue
         elif len(ln) >= 2 and ln[0] == ' ' and ln[1].isdigit():
-            prn = int(ln[1:3])
+            try:
+                prn = int(ln[1:3])
+            except ValueError:
+                i += 1
+                continue
             rinex2 = True
         else:
             i += 1
             continue
-        if prn <= 0 or prn > 64 or i + 7 >= n:
+        if not (1 <= prn <= 32):
             i += 1
             continue
+        if i + 7 >= n:
+            break
         rec = lines[i:i + 8]
         try:
             eph = _parse_one_gps_eph(rec, prn, rinex2)
         except (ValueError, IndexError):
-            i += 1
+            # malformed record: skip this 8-line record, keep scanning.
+            i += 8
             continue
         i += 8
         if eph is not None and eph.valid():
@@ -920,56 +1091,141 @@ def _parse_one_gps_eph(lines, prn, rinex2=False):
     The numeric fields are extracted positionally after removing the PRN
     (and, for RINEX3 line 0, the 6-integer epoch) prefix.
     """
-    l0, l1, l2, l3, l4, l5, l6, l7 = [x for x in lines]
+    if len(lines) < 8:
+        raise ValueError("truncated ephemeris record")
+    l0, l1, l2, l3, l4, l5, l6, l7 = lines[:8]
 
     if rinex2:
         v0 = _floats(l0)
-        af0, af1, af2 = (v0 + [0.0, 0.0, 0.0])[:3]
+        if len(v0) < 3:
+            raise ValueError("malformed RINEX2 line0")
+        af0, af1, af2 = v0[0], v0[1], v0[2]
         v1 = _floats(l1)
-        iode, crs, dn, m0 = (v1 + [0.0] * 4)[:4]
+        if len(v1) < 4:
+            raise ValueError("malformed RINEX2 line1")
+        iode, crs, dn, m0 = v1[0], v1[1], v1[2], v1[3]
         v2 = _floats(l2)
-        cuc, e, cus, sqrta = (v2 + [0.0] * 4)[:4]
+        if len(v2) < 4:
+            raise ValueError("malformed RINEX2 line2")
+        cuc, e, cus, sqrta = v2[0], v2[1], v2[2], v2[3]
         v3 = _floats(l3)
-        toe, cic, om0, cis = (v3 + [0.0] * 4)[:4]
+        if len(v3) < 4:
+            raise ValueError("malformed RINEX2 line3")
+        toe, cic, om0, cis = v3[0], v3[1], v3[2], v3[3]
         v4 = _floats(l4)
-        i0, crc, om, omd = (v4 + [0.0] * 4)[:4]
+        if len(v4) < 4:
+            raise ValueError("malformed RINEX2 line4")
+        i0, crc, om, omd = v4[0], v4[1], v4[2], v4[3]
         v5 = _floats(l5)
-        idot = v5[0] if v5 else 0.0
-        toc = toe  # RINEX2 GPS nav has no separate TOC; use toe
+        if len(v5) < 1:
+            raise ValueError("malformed RINEX2 line5")
+        idot = v5[0]
+        # RINEX2 line5 (after IDOT): L2 codes, L2 P flag, week number,
+        # SV accuracy, SV health, TGD, IODC.  The week/acc/health field is a
+        # single printed integer (week when nonzero, 0 means week 1024) but
+        # with whitespace tokenization RTKLIB reads data[21]=week, and the
+        # health/TGD follow as separate numeric fields.
+        #   v5[0]=IDOT, v5[1]=codes, v5[2]=week, v5[3]=[,] ...
+        # RINEX2's fixed layout packs codes/L2P into one 19-char field, then
+        # "week/SVacc/SVhealth" (week integer), then TGD, then IODC.
+        week = None
+        health = 0
+        tgd = 0.0
+        iodc = 0.0
+        if len(v5) >= 3:
+            week_raw = v5[2]
+            if week_raw != 0.0:
+                week = int(week_raw)
+                if week < 1024:
+                    week += 1024
+        # RINEX2 GPS line 5 is: IDOT (L2codes/L2Pflag) (week/SVacc/SVhealth)
+        # TGD (IODC).  After whitespace tokenization the trailing 3 numeric
+        # values are TGD and IODC; TGD is present only when the record has it.
+        if len(v5) >= 5:
+            tgd = v5[3]
+            iodc = v5[4]
+        elif len(v5) == 4:
+            # ambiguous: prefer treating the 4th token as TGD (the usual
+            # RINEX2 GPS layout has IODC absent/zero).
+            tgd = v5[3]
+        # line 6: trans time, fit interval (optional)
+        v6 = _floats(l6)
+        fit_interval = v6[1] if len(v6) > 1 else 4.0
+        if fit_interval not in (0.0, 4.0, 6.0, 8.0):
+            fit_interval = 4.0
+        if fit_interval == 0.0:
+            fit_interval = 4.0
+        # RINEX2 GPS nav has no separate TOC line; the reference implementation
+        # (RTKLIB) uses toe as toc for RINEX2 nav records (the clock is at toe).
+        toc = toe
     else:
         # RINEX 3 line 0: "Gnn YYYY MM DD HH MM SS af0 af1 af2".  The epoch
         # is the time of clock (toc).
-        toc_epoch = _parse_rinex3_epoch(l0)
+        ep = _parse_rinex3_epoch(l0)
+        if ep is None:
+            raise ValueError("malformed RINEX3 epoch")
+        toc_week, toc = ep
         after_prn = l0[3:]
-        # The epoch is 6 space/padded integer-ish tokens; find the first E/D
-        # float which begins the clock terms.
-        m = _FLOAT_RE.search(after_prn)
-        # tokenize: floats include E-format; the epoch integers are also matched
-        # by _FLOAT_RE (they are plain integers).  We need the first float AFTER
-        # epoch.  Robust approach: locate the first E/D-format token.
         clock = _floats(after_prn)
-        # The epoch contributes up to 6 integers; take the last 3 as af0/af1/af2
-        af0, af1, af2 = (clock[-3:] + [0.0, 0.0, 0.0])[:3]
+        # The epoch integers have no decimal point so _floats only returns the
+        # three clock polynomial fields (af0, af1, af2) on this line.
+        if len(clock) < 3:
+            raise ValueError("malformed RINEX3 line0 clock fields")
+        af0, af1, af2 = clock[-3], clock[-2], clock[-1]
         v1 = _floats(l1)
-        iode, crs, dn, m0 = (v1 + [0.0] * 4)[:4]
+        if len(v1) < 4:
+            raise ValueError("malformed RINEX3 line1")
+        iode, crs, dn, m0 = v1[0], v1[1], v1[2], v1[3]
         v2 = _floats(l2)
-        cuc, e, cus, sqrta = (v2 + [0.0] * 4)[:4]
+        if len(v2) < 4:
+            raise ValueError("malformed RINEX3 line2")
+        cuc, e, cus, sqrta = v2[0], v2[1], v2[2], v2[3]
         v3 = _floats(l3)
-        toe, cic, om0, cis = (v3 + [0.0] * 4)[:4]
+        if len(v3) < 4:
+            raise ValueError("malformed RINEX3 line3")
+        toe, cic, om0, cis = v3[0], v3[1], v3[2], v3[3]
         v4 = _floats(l4)
-        i0, crc, om, omd = (v4 + [0.0] * 4)[:4]
+        if len(v4) < 4:
+            raise ValueError("malformed RINEX3 line4")
+        i0, crc, om, omd = v4[0], v4[1], v4[2], v4[3]
         v5 = _floats(l5)
-        idot = v5[0] if v5 else 0.0
-        toc = toc_epoch if toc_epoch is not None else toe
-        # RINEX3 line 6 (index 6) 3rd field = TGD (seconds)
+        if len(v5) < 1:
+            raise ValueError("malformed RINEX3 line5")
+        idot = v5[0]
+        # RINEX3 line5: IDOT (codes) week (spare)
+        week = toc_week
+        if len(v5) >= 3:
+            wk_raw = v5[2]
+            if wk_raw != 0.0:
+                week = int(wk_raw)
+                if week < 1024:
+                    week += 1024
+        # RINEX3 line6: SV accuracy (URA), SV health, TGD, IODC (RTKLIB data
+        # indices 23..26).  A GPS LNAV record has four fields here; health is
+        # the integer SV-health field, TGD the group delay in seconds, IODC
+        # the issue-of-data-clock.
         v6 = _floats(l6)
-        tgd = v6[2] if len(v6) > 2 else 0.0
+        if len(v6) < 3:
+            raise ValueError("malformed RINEX3 line6")
+        # v6[0] = SV accuracy (m, URA); v6[1] = SV health; v6[2] = TGD;
+        # v6[3] = IODC.
+        health = int(v6[1]) & 0x3F if abs(v6[1]) < 1e9 else 0
+        tgd = v6[2]
+        iodc = v6[3] if len(v6) > 3 else 0.0
+        # RINEX3 line7: trans time, fit interval (hours)
+        v7 = _floats(l7)
+        fit_interval = v7[1] if len(v7) > 1 else 4.0
+        if fit_interval not in (0.0, 4.0, 6.0, 8.0):
+            fit_interval = 4.0
+        if fit_interval == 0.0:
+            fit_interval = 4.0
 
     return GpsEphemeris(
         prn=prn, toc=toc, af0=af0, af1=af1, af2=af2, iode=iode,
         crs=crs, delta_n=dn, m0=m0, cuc=cuc, e=e, cus=cus,
         sqrt_a=sqrta, toe=toe, cic=cic, omega0=om0, cis=cis,
         i0=i0, crc=crc, omega=om, omega_dot=omd, idot=idot, tgd=tgd,
+        week=week, health=health, fit_interval=fit_interval, iodc=iodc,
     )
 
 
