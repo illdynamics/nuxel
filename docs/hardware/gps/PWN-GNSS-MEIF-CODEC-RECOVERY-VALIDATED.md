@@ -16,9 +16,7 @@ symbol table against the `GlMeMeifCodec::SetInputPacket` switch disassembly.
 `gpsd` and `lhd` are *stripped* of `.symtab`/`.strtab`, but each embeds a
 `.gnu_debugdata` section (GNU mini-debuginfo) that is **XZ-compressed
 (not zlib)**. Decompressing it yields a mini-ELF whose `.symtab` lists
-**17259 functions for gpsd and 1210 for lhd**, with virtual addresses and
-sizes that directly match the main binary's layout (both load `.text`
-at `0x275000`).
+**17259 function-symbol entries for gpsd and 1210 for lhd** (including aliases), with virtual addresses and sizes reported by the mini-ELF. The gpsd `.text` base is `0x275000`; verify each binary's main ELF mapping independently.
 
 Reproducible with the new tool:
 
@@ -68,18 +66,11 @@ The second switch (after `cmp w8,#0x8001`) in `SetInputPacket`:
 `meif_proprietary_compactmeas` (0x486ca4, size 0xe4):
 
 - Packet header is 8 bytes; `ldrh [x1,#0x6]` = LE16 payload length.
-- Payload begins at `x1+0x8`; `mov w3,#0x74` copies **116 bytes** into a
-  local struct, then calls the compact decoder at `0x34ac70`.
-- The 116-byte block is then wrapped in a `GlBitBuffer` (constructor at
-  `0x34ac70`) and decoded field-by-field via `GlBitBuffer::GetU` (`0x34af48`),
-  with a final callback through vtable slot `+0x18`.
+- Payload begins at `x1+0x8`. `__memcpy_chk` receives the declared LE16 length in w2 and destination bound 0x74 (116) in w3. This is a capacity, NOT proof of a fixed 116-byte on-wire payload. Do not copy or decode beyond the actual received length.
+- `0x34ac70` is the `GlBitBuffer` constructor, not the measurement decoder. The handler then calls `GlBitBuffer::GetU` (`0x34af48`) with widths 4, 16 and 3, at call sites `0x486cf4`, `0x486d28`, `0x486d38` respectively. The first result is compared to 12 (`0x486cfc`, branches for values below 12). The meaning of the three fields and bit ordering are not established.
+- `0x486d58..0x486d5c` dispatches through the listener vtable slot `+0x18`, passing these three values and the bit-buffer pointer. Resolve the concrete listener and downstream decoder; there is no per-satellite loop in this handler.
 
-This establishes the *container* (8-byte MEIF envelope + 116-byte
-**bit-packed** compact-measurement block) and identifies the bit-buffer
-codec (`GlBitBuffer`, recovered symbols `0x34ab3c..0x34af48`). The exact
-bit-width/order sequence of each `GetU` call in `SetInputPacket` (the
-per-satellite raw measurement record) is the remaining decode step and must
-be recovered, not guessed.
+This establishes an 8-byte envelope with a declared payload length and a compact bit-packed payload handled in a buffer of capacity 116. Recover actual length checks, bit ordering, field semantics and remaining measurements from `GlBitBuffer::GetU`, the concrete listener and matched independent vectors. Do not label the three values as satellite count, time or flags yet; do not infer general fixed record size.
 
 ## Host-side navigation is confirmed (GlPe, not on-chip PVT)
 
@@ -99,12 +90,9 @@ Recovered symbol addresses confirm the vendor computes position on the host:
 Firmware delivers **raw/compact measurements** (`MEIF_PROPRIETARY_COMPACTMEAS`
 0x8001) and host-side `GlPe` performs navigation. Therefore:
 
-1. The native receiver must decode the compact measurement (continue recovery
-   of `0x34ac70`), OR
-2. Expose raw measurements to a licence-compatible host engine (RTKLIB SPP),
-   which requires broadcast-ephemeris + receiver-time handling.
+The native receiver must decode the actual compact observations, then compute a native solution or expose normalized observations to a license-compatible host engine (e.g. RTKLIB SPP). These are consecutive steps, not alternatives that avoid decoding. Trace the concrete listener callback, not just the bit-buffer constructor.
 
-Either path needs broadcast-ephemeris ingestion (`MEIF_AIDING_MSG` /
+Either navigation implementation needs broadcast-ephemeris ingestion (`MEIF_AIDING_MSG` /
 `MEIF_DATA_AIDING_MSG` / `MEIF_DATA_MSG` family) which is part of the same
 codec. No fake/network-derived coordinate is ever emitted.
 

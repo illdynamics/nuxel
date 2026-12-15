@@ -80,3 +80,11 @@ Review correction: historical gnss-bringup-probe.sh claimed read-only but wrote 
 - Still blocked: S1 ROM identity (owner approval + kernel reset-gate), S2
   firmware download/start (separate approval), native receiver/position engine
   (host-side GlPe reimplementation), app acceptance.
+
+## Session 7 handoff — physical first light proven, navigation still open
+
+GNSS `93abc3b8` imported the sensor R6 loader (`9dbb7d21`) with single-shot selection on top of genuine sync and first reliable sequence 0, and recovered mini-ELF symbols (`91592fc0`, `93abc3b8`). PR #128 `1cda518c` records physical S1/S2, 479/479 ACKs, ROM w1=0x0004527c vs app w1=0x0006431f and kernel sensor-init notification. The trial ended with rail 0; firmware is volatile. Do not repeat S1 solely to prove the same milestone. A new live S2/powered acquisition session requires scoped authorization and coordination with the active sensor owner, not two transport owners. The GNSS Python daemon still refuses startup and is not a persistent receiver.
+
+Corrected static analysis: 116 is the memcpy destination capacity, not a proven fixed payload length; the first GetU widths are 4,16,3 and the next path is an indirect listener callback. Resolve it and independently test actual wire semantics, acquisition start/stop, navigation data/ephemeris and time. No production decoder guesses. The symbol tool's successful open path had an undefined variable; corrected and covered with mocked-ELF/XZ tests. Re-run with matched artifacts and actual pyelftools before relying on output. The new review is offline, not hardware-deployed.
+
+Prioritize a single continuously owned session from firmware initialization through sensor/GNSS routing and acquisition; do not launch the current guarded one-shot loader then assume firmware survives cleanup. Separate production ownership from trial guards. Prove real GNSS fix, direct GeoClue/portal clients, both Maps foreground, source-policy enforcement, GPS tile lifecycle and three reboot modes as in prior gates. Do not expose assistance or per-technology source toggles unless independently enforceable. No boot flash indicated by the successful userspace trial; preserve owner approval for any new hardware-risk operations. No merge or release.
