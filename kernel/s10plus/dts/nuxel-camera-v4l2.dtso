@@ -161,8 +161,16 @@
 					};
 				};
 			};
+
+			subcam_mux: subcam-mux {
+				compatible = "gpio-mux";
+				mux-gpios = <&gpg4 3 0>;
+				#mux-control-cells = <0>;
+				idle-state = <0>;
+			};
 		};
 	};
+
 };
 
 /* ========================= SENSOR CHILDREN ===============================
@@ -184,6 +192,7 @@
 		core-supply = <&__ldo1_reg>;
 		iovdd-supply = <&__ldo3_reg>;
 		vddq-supply = <&__ldo2_reg>;
+		ois-reset-gpios = <&gpg0 6 1>;
 		pinctrl-names = "default", "camera-on";
 		pinctrl-0 = <&sensor_mclk0_out>;
 		pinctrl-1 = <&sensor_mclk0_fn>;
@@ -211,7 +220,8 @@
 		avdd-supply = <&_ldo11_reg>;
 		dvdd-supply = <&_ldo3_reg>;
 		iovdd-supply = <&_ldo7_reg>;
-		subcam-sel-gpios = <&gpg4 3 0>;
+		ois-reset-gpios = <&gpg0 6 1>;
+		mux-controls = <&subcam_mux>;
 		pinctrl-names = "default", "camera-on";
 		pinctrl-0 = <&sensor_mclk0_out>;
 		pinctrl-1 = <&sensor_mclk0_fn>;
@@ -233,7 +243,7 @@
 	s5k3p9: fimc-is-3p9@2D {
 		compatible = "samsung,s5k3p9";
 		reg = <0x2d>;
-		reset-gpios = <&gpg4 3 1>;
+		reset-gpios = <&gpg0 3 1>;
 		pre-supply = <&_buck2_reg>;
 		avdd-supply = <&_ldo15_reg>;
 		dvdd-supply = <&_ldo4_reg>;
@@ -265,7 +275,7 @@
 		avdd-supply = <&_ldo13_reg>;
 		iovdd-supply = <&_ldo6_reg>;
 		dvdd-supply = <&_ldo5_reg>;
-		subcam-sel-gpios = <&gpg4 3 0>;
+		mux-controls = <&subcam_mux>;
 		pinctrl-names = "default", "camera-on";
 		pinctrl-0 = <&sensor_mclk1_out>;
 		pinctrl-1 = <&sensor_mclk1_fn>;
@@ -278,6 +288,36 @@
 				remote-endpoint = <&csis1_ep>;
 				data-lanes = <1 2 3 4>;
 				link-frequencies = /bits/ 64 <903500000 807720000>;
+			};
+		};
+	};
+};
+
+&hsi2c_19 {  /* front auxiliary 4HA (depth/aux role, NOT IR, NOT an RGB mirror) */
+	s5k4ha: fimc-is-4ha@10 {
+		compatible = "samsung,s5k4ha";
+		reg = <0x10>;
+		reset-gpios = <&gpg2 3 1>;
+		pre-supply = <&_buck2_reg>;
+		avdd-supply = <&_ldo11_reg>;
+		dvdd-supply = <&_ldo3_reg>;
+		iovdd-supply = <&_ldo7_reg>;
+		pinctrl-names = "default", "camera-on";
+		pinctrl-0 = <&sensor_mclk1_out>;
+		pinctrl-1 = <&sensor_mclk1_fn>;
+		clocks = <&isppre_clock 1>;
+		clock-names = "mclk";
+		/* Native 4HA driver and shared-channel arbitration are still
+		 * required before this node may be enabled; it is kept here so the
+		 * exact vendor child path/reg is preserved, but it must NOT be
+		 * advertised as IR or as a full-color camera until proven. */
+		status = "disabled";
+
+		port {
+			s5k4ha_out: endpoint {
+				remote-endpoint = <&csis0_ep>;
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <598000000 481000000>;
 			};
 		};
 	};
