@@ -73,10 +73,11 @@
     "hysteresis_ms": 450,
     "cooldown_ms": 250,
     "debounce_ms": 60,
-    "flat_gravity_ratio": 0.55,
+    "flat_gravity_ratio": 0.85,
     "weak_gravity_ms2": 2.0,
     "sample_interval_ms": 100,
-    "last_good_on_flat": true
+    "last_good_on_flat": true,
+    "flat_gravity_ratio_comment": "|gz|/|g| above which a pose is treated as flat (no rotation). 0.85 (~58 deg from vertical) so a phone resting on a stand leaning back ~35 deg (measured |gz|/|g|=0.58) still rotates; a handset lying flat (|gz|/|g|~1) holds the last pose."
   },
   "sensor": {
     "preferred_source": "auto",
@@ -106,22 +107,22 @@
       ]
     },
     "mount_matrix": {
-      "comment": "3x3 row-major map from sensor axes to display-native axes (x=right, y=up, z=out of screen). This is the DEFAULT convention and MUST be calibrated from observed device motion on hardware; until then it is calibration_status=unverified.",
+      "comment": "3x3 row-major map from sensor axes to display-native axes (x=right, y=up, z=out of screen). Calibrated 2026-12-15 from four owner-held poses on the real BCM47752/LSM6DSO bypass stream: portrait upright (-34,3298,2349); top-edge-left (3603,-55,1979); top-edge-right (-3203,286,2136); portrait upright again (-37,3298,2345). The accelerometer reports specific force (up), while the orientation references below are gravity (down), hence the -1 diagonal.",
       "matrix": [
-        1,
+        -1,
         0,
         0,
         0,
-        1,
+        -1,
         0,
         0,
         0,
-        1
+        -1
       ],
-      "calibration_status": "unverified"
+      "calibration_status": "verified"
     },
     "gravity_reference": {
-      "comment": "Unit gravity vector (display-native) for each discrete orientation. 0=portrait, 90/180/270 clockwise physical poses. Unverified until observed on the actual handset.",
+      "comment": "Unit gravity vector (display-native) for each discrete orientation. 0=portrait, 90/180/270 clockwise physical poses. Verified 2026-12-15 against the four-pose capture; after mount_matrix the captured poses classify 0/270/90/0 as expected.",
       "0": [
         0.0,
         -1.0,
@@ -142,7 +143,7 @@
         0.0,
         0.0
       ],
-      "calibration_status": "unverified"
+      "calibration_status": "verified"
     },
     "sensor_hub": {
       "device": "BCM47752 / LSM6DSO via /sys/class/sensors/accelerometer_sensor/raw_data",

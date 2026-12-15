@@ -49,6 +49,11 @@ STATUS_PATH = "/run/nuxel-orientation/status.json"
 PID_PATH = "/run/nuxel-orientation/daemon.pid"
 BOOT_ID_PATH = "/run/nuxel-orientation/boot-id"
 BOOT_PREVIOUS_PATH = "/run/nuxel-orientation/boot-previous.json"
+# Remembers that the cold-boot portrait hold has already been processed for
+# this kernel boot.  Unlike BOOT_ID_PATH (which an explicit set-mode clears to
+# end the hold) this marker is kept for the whole boot, so a daemon restart
+# after the owner left the hold cannot re-apply the cold-boot portrait hold.
+BOOT_SEEN_PATH = "/run/nuxel-orientation/boot-seen"
 SCOPES_STATE_PATH = "/var/lib/nuxel/orientation/scopes.json"
 DEFAULT_CONFIG = {
     "schema_version": 1,
@@ -1506,6 +1511,12 @@ class Runtime:
             orientation, quality = self.orientator.classify(reading.vector())
             self.last_sensor_read = reading.as_dict()
             self.last_sensor_quality = quality
+            # A successful live read clears an earlier sensor-blocked /
+            # sensor-read failure: keeping the stale text next to
+            # auto_state=active made the status contradict itself.
+            if (self.last_error.startswith("sensor unavailable")
+                    or self.last_error.startswith("sensor read failed")):
+                self.last_error = ""
             changed = self.orientator.update(reading.vector(), now)
             if changed is not None and changed in allowed_orientations(self.mode):
                 if self._apply(changed, "auto-sensor"):
@@ -1565,7 +1576,8 @@ class Runtime:
         # restore only after the lockscreen is unlocked.  A service restart in
         # the same boot does not re-apply this.
         boot_id = _boot_id()
-        if boot_id and _read_text(BOOT_ID_PATH, "") != boot_id:
+        if boot_id and _read_text(BOOT_SEEN_PATH, "") != boot_id:
+            _write_text(BOOT_SEEN_PATH, boot_id + "\n")
             _write_text(BOOT_ID_PATH, boot_id + "\n")
             if self.mode != "portrait":
                 _write_json(P(BOOT_PREVIOUS_PATH), {
