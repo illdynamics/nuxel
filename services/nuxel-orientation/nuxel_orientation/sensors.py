@@ -225,9 +225,15 @@ class SensorHubControl:
         power_raw = _read_text_file(self._p(self.power_path))
         lhd = self._present(self.lhd_paths)
         linker = self._present(self.linker_paths)
+        hub_diag = _read_text_file(self._p("/sys/class/sensors/ssp_sensor/nuxel_hub_diag"))
+        # The kernel's one-line diagnostic is the only way to distinguish a
+        # sleeping hub from a driver that could not be probed.  Parse only the
+        # literal counters; never infer a reset/power state from flags we did
+        # not read.
+        diag = _hub_diag_state(hub_diag)
         reason = ""
         if not raw_live:
-            if os.path.exists("/sys/class/sensors/ssp_sensor/nuxel_bringup"):
+            if os.path.exists(self._p(self._native_bridge_abi_path())):
                 # PWNAGE-SSP kernel present: the native bridge owns the
                 # transport; lhd is irrelevant.  Never blame a missing vendor
                 # daemon for a hub that the kernel itself is driving.
@@ -255,7 +261,10 @@ class SensorHubControl:
             "mcu_powered": power_raw == "1",
             "lhd_present": bool(lhd),
             "native_bridge_abi": os.path.exists(
-                "/sys/class/sensors/ssp_sensor/nuxel_bringup"),
+                self._p(self._native_bridge_abi_path())),
+            "hub_diag": hub_diag,
+            "mcu_resetting": diag.get("resetting") == "1",
+            "mcu_shutdown": diag.get("shutdown") == "1",
             "lhd_path": lhd,
             "android_linker_present": bool(linker),
             "streaming": raw_live,
@@ -279,9 +288,17 @@ class SensorHubControl:
         protocol report forbids.  When the native bridge ABI is present the
         kernel/bridge own bring-up and this method only observes the result.
         """
+        # The config flag auto_start=False is a pure diagnostic/read-only
+        # probe: never wait for a stream that this caller is not allowed to
+        # request.  The real initialization owner is nuxel-ssp-bridge.service;
+        # orientationd only observes its kernel-visible result.
         now = time.monotonic()
         # A previous successful read is not a permanent streaming lease.
         # Always observe the current node, including within the retry window.
+        if not self.auto_start:
+            current = self.status()
+            self._last_status = current
+            return current
         current = self.status()
         if not force and current.get("streaming"):
             self._last_status = current
@@ -327,6 +344,22 @@ class SensorHubControl:
 
     def _native_bridge_abi_path(self):
         return "/sys/class/sensors/ssp_sensor/nuxel_bringup"
+
+
+def _hub_diag_state(diag_text):
+    """Parse only the literal key=value fields emitted by nuxel_hub_diag.
+
+    The kernel diagnostic is one whitespace-separated line.  A missing or
+    malformed line must not be mistaken for a live or dead hub.
+    """
+    out = {}
+    for token in str(diag_text or "").split():
+        if "=" in token:
+            key, value = token.split("=", 1)
+            if key in ("mcu_probe", "shutdown", "resetting", "sensor_state",
+                       "enable", "shub_irq"):
+                out[key] = value
+    return out
 
 
 def hub_control_from_config(config=None, root="/"):

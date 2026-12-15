@@ -164,11 +164,12 @@
       "auto_start": true,
       "startup_timeout_ms": 1500,
       "retry_interval_ms": 30000,
-      "comment": "nuxel-orientationd drives these real kernel nodes before an Auto probe: ESW:READY wakes the BBD/SSP bridge and the accelerometer bit is OR-ed into enable. raw_data must then become non-zero; no synthetic sample is ever used. The vendor Android lhd runtime (with /system/bin/linker64) is required to patch the BCM47752 MCU; when absent, Auto remains truthfully blocked.",
+      "comment": "nuxel-orientationd is a read-only consumer of the kernel sensor-hub nodes. The single native owner (nuxel-ssp-bridge.service -> kernel nuxel_bringup/nuxel_stream, after a verified ROM/firmware image) starts the stream; neither the daemon nor any Android lhd/Bionic runtime writes ESW:READY or enable bits. raw_data is accepted only after the driver observes a live non-zero gravity sample; no synthetic sample is ever used. When the hub is unavailable, Auto remains truthfully blocked with the kernel diagnostic.",
       "gyro_raw_data": "/sys/class/sensors/gyro_sensor/raw_data",
       "bridge_unit": "nuxel-ssp-bridge.service",
       "nuxel_bringup": "/sys/class/sensors/ssp_sensor/nuxel_bringup",
-      "nuxel_hub_diag": "/sys/class/sensors/ssp_sensor/nuxel_hub_diag"
+      "nuxel_hub_diag": "/sys/class/sensors/ssp_sensor/nuxel_hub_diag",
+      "read_only_consumer": true
     },
     "gyro": {
       "raw_data": "/sys/class/sensors/gyro_sensor/raw_data",
