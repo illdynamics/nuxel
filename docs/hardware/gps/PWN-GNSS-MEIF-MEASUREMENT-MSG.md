@@ -65,8 +65,8 @@ Block framing: each block starts at `x27` and is advanced by the u16 at
 | block type | handler region | fields (verified offsets) |
 |---|---|---|
 | 0x2001 | 0x47f4dc | time/navigation check + listener callback (`this+0x640` vtable +0x88). `[+8]u16*0.125` is compared against `d2+3e-8` where `d2` is the current GPS time (`this+0x650`->+0x68); `[+4]s32` scaled `-2^-34`?/c passed to the listener. |
-| 0x2002 | 0x47f484 | per-constellation time block: `[+0xe]u16`->`+0x67c`, `[+0xc]u16`->`+0x67e`, `[+0x10]u16`->`+0x680`, `[+0xa]u16`->`+0x682`, `[+0x8]u16`->`+0x686`, `[+4]s32 * 2^-32` -> `+0x688` (float). |
-| 0x2003 | 0x47ef94 | **per-satellite measurement block**: `[+6]u16` = number of SV entries; first entry at `x27+0x18`, stride 0x28 (40 bytes); max 0x30 (48) slots. |
+| 0x2002 | 0x47f484 | per-constellation time block: `[+0xe]u16`->`+0x67c`, `[+0xc]u16`->`+0x67e`, `[+0x10]u16`->`+0x680`, `[+0xa]u16`->`+0x682`, `[+0x8]u16`->`+0x686`, `[+4]u32 * 2^-16` -> `+0x688` (float). |
+| 0x2003 | 0x47ef94 | **per-satellite measurement block**: `[+6]u16` = number of SV entries; first record starts at `x27+8`; `x28=x27+0x18` is an interior pointer (SV id at `x28-0x10`), stride 0x28 (40 bytes); max 0x30 (48) slots. |
 
 Per-SV entry (base `x28`, stride 0x28; loads verified from disassembly):
 
@@ -75,11 +75,11 @@ Per-SV entry (base `x28`, stride 0x28; loads verified from disassembly):
 | -0x10 | `ldurh` u16 | SV id; top 3 bits (`>>13`) = constellation selector (jump table 0x154ca7); low 13 bits mapped to SV number (1..0xa7). |
 | -0xc | `ldur` u32 | **status/validity flags**: bit0→flag 2, bit1→4, bit2→8, bit4→0x10, bit5→0x20, bit6→0x40, bit8→0x400, bit0xe→0x8000, bit0xf→0x10000, bit0x10→0x40000, bit7→0x80; bits10-11 → `+0x20`/`+0x24` (accuracy class). |
 | -6 | `ldursh` s16 | `* 0.0625` (2^-4) → float at `+0x74`. |
-| -4 and +0 | `ldp s0,s1` (two s32) | 64-bit fixed point → `(low + high*2^-32) / 1000` (seconds) → double at `+0x30` (received satellite time / code phase). |
+| -4 and +0 | `ldp s0,s1` followed by unsigned UCVTF (two u32) | 64-bit fixed point → `(low + high*2^-32) / 1000` (seconds) → double at `+0x30` (received satellite time / code phase). |
 | +4 | `ldrh` u16 | `0xffff` sentinel → 100.0; else `((low 11 bits) * 2^(high>>11 - 0x1e)) / 1000.0` → float at `+0x50`. |
 | +6 | `ldrh` u16 | bool/count → flag 0x100 and `+0x28`/`+0x2c`. |
-| +8 | `ldr s0` (f32) | `* 2^-31` → double at `+0x58`. |
-| +0xc | `ldr s0` (f32) | `* 2^-16 / 299792448.0` → float at `+0x64`. |
+| +8 | `ldr s0` followed by SSHLL/SCVTF (s32) | `* 2^-13` → double at `+0x58`. |
+| +0xc | `ldr s0` followed by SSHLL/SCVTF (s32) | `* 2^-16 / 299792448.0` → float at `+0x64`. |
 | +0x10 | `ldr h0` (u16) | `* 2^-16` → float at `+0x60`. |
 | +0x12 | `ldrh` u16 | `((low 11 bits) * 2^(high>>11 - 0x10)) / 299792448.0` → float at `+0x68`. |
 | +0x16 | `ldrh` u16 | stored at `+0x6c` (flags). |
@@ -109,3 +109,9 @@ confirmed against a live vendor capture.
   harness (`reference_harness.py`), but the higher-level state machine
   (`GlMeSrdCtrlSm`/`GlMeSrdAcqMgrSm` + transactional send) has not been
   emulated end to end.
+
+## 4. Review correction and diagnostic parser
+
+The wire record begins eight bytes into 0x2003; the vendor uses an interior pointer at +0x18. At 0x47f2a8–0x47f2d0 both time words are converted unsigned, at 0x47f3b0–0x47f3d0 the signed integer is scaled by 2^-13 (0x3f20000000000000), and at 0x47f3f8–0x47f418 the second signed integer is scaled by 2^-16/c. At 0x47f4ac–0x47f4c8 the 0x2002 word is converted unsigned and scaled by 2^-16, not 2^-32. At 0x47f580 the header +6 word is checked for 1 before the listener callback; its full semantics are still unknown. These are arithmetic and control-flow facts, not proof of units or GPS time provenance.
+
+`meif_measurement_layout.py` now extracts the raw structure from an isolated MEIF payload, with block/count/record bounds and no guessed padding. It deliberately does not resolve a pseudorange, map constellation selectors to PRNs, interpret validity, or produce a solver observation. The header length convention remains to be verified against actual captures; the parser preserves it and requires the externally delimited bytes to be fully consumed by the blocks. Synthetic fixtures are not handset captures. Do not deploy this as a GNSS provider.
