@@ -241,3 +241,19 @@ Rollback for this session's deployment:
 `/etc/systemd/system/nuxel-geoclue-source-config.{service,path}` and their
 `multi-user.target.wants` links, `systemctl daemon-reload`, restart
 `nuxel-bridge.service`, and re-apply the previous policy file if needed.
+
+## Session 10 (2026-12-15) — verified command encoder + Phase 3 determination
+
+| Item | Result | Classification |
+|---|---|---|
+| Baseline recovery `7c6ad25f` (ff from `80c3795e`) | fast-forward applied cleanly; no worktree conflicts | SOURCE_VERIFIED |
+| Five vendor artifacts hash-verified | lhd/gpsd/libwrappergps/gps.default.so/gnss-impl all match manifest | SOURCE_VERIFIED |
+| Live handset reachability | root@10.11.12.99 WIN-CLIENT, beyond2lte Exynos9820, kernel 4.14.253 | LIVE_HARDWARE |
+| Shared MCU owner (nuxel-ssp-bridge pid 68232) | active, holds ttyBCM+bbd_sensor, rail 1, live accel+gyro | LIVE_HARDWARE |
+| Host->firmware command encoder | meif_command_frame.py + 16 fixed-byte tests (0x93a5/0xa5/0x68, 0x8183+0x114, 0x8185+0x112, 0x8002) | SOURCE_VERIFIED / HOST_TESTED |
+| Phase 3: general autonomous firmware PVT | NOT present; MicroNav is batching/geofence only; PVT is host-side GlPe (Lsq/KF) | SOURCE_VERIFIED |
+| Physical acquisition trial | NOT run (transport is single-owned by sensor bridge; command ordering/args not yet reduced) | BLOCKED_PROTOCOL |
+| Navigation engine / provider / apps / offline / reboot | NOT implemented this pass | NOT_TESTED |
+
+No hardware command was sent; the encoder emits bytes only and remains gated behind
+the un-recovered acquisition command ORDER and MicroNav Config argument semantics.
