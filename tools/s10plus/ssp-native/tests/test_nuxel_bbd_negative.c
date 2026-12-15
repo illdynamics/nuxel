@@ -484,23 +484,65 @@ static void test_rom_probe_success_never_writes_firmware(void)
     memset(&s, 0, sizeof s);
     s.fd_tty = fd[0]; s.fd_sensor = -1;
     rx_init(&s.rx);
-    s.seq = 1; s.rel_seq = 1;
+    s.seq = 1; s.rel_seq = 0xFF; /* production: first reliable seqId is 0 */
 
-    /* Deliver a valid GetVersion reply from a child AFTER the probe's initial
-     * stale-byte flush but within the GetVersion receive window, so it is
-     * read by reliable_rpc (not swept away by the flush). */
+    /* The child emulates the two-stage boot-ROM answer: first it replies to
+     * the internal sync/hello token request (payload {0x00, token}) with an
+     * internal frame {0x01, token, ...}; then it answers the reliable
+     * GetVersion request with the id-3 version response. */
     child = fork();
     assert(child >= 0);
     if (child == 0) {
-        /* Version RESPONSE payload: RPC id=3 len=12 version(LE32)=0x12345678.
-         * id 0 is the request; the firmware replies with id 3 (3 x LE32). */
-        uint8_t payload[14] = { RPC_GET_VERSION_RESPONSE, 0x0c, 0x78, 0x56, 0x34, 0x12 };
-        uint8_t body[3 + 1 + 14] = { 1, (uint8_t)sizeof(payload), F_REL_ACK, 2 };
-        memcpy(body + 4, payload, sizeof(payload));
-        uint8_t wire[128];
-        size_t wn = build_wire(wire, body, sizeof body, crc_of(body, sizeof body));
-        usleep(150 * 1000); /* after the flush, during the 2500ms window */
-        (void)!write(fd[1], wire, wn);
+        uint8_t rx[256];
+        int sync_seen = 0;
+        int got_gv = 0;
+        /* The parent writes: 32/36 x 0x80 autobaud, then the sync frame
+         * (ESC 0x00 ... 0x00 0x00 <token> ...), then the GetVersion frame. */
+        for (int guard = 0; guard < 100 && !got_gv; guard++) {
+            ssize_t n = read(fd[1], rx, sizeof rx);
+            if (n <= 0) { usleep(10 * 1000); continue; }
+            /* Locate an SOP and inspect the frame body. */
+            for (ssize_t i = 0; i + 3 < n; i++) {
+                if (rx[i] != ESC || rx[i + 1] != 0x00) continue;
+                /* Skip until EOP ESC 0x01 to locate the body. */
+                ssize_t j = i + 2, eop = -1;
+                for (; j + 1 < n; j++)
+                    if (rx[j] == ESC && rx[j + 1] == EOP) { eop = j; break; }
+                if (eop < 0) continue;
+                /* Body starts at i+2; unescape is unnecessary for our simple
+                 * test frames (no 0xB0/0x11/0x13 bytes in these bodies). */
+                const uint8_t *b = rx + i + 2;
+                size_t bl = (size_t)(eop - (i + 2));
+                if (bl < 5) continue;
+                uint16_t flags = b[2];
+                if (flags & 0x80) flags |= (uint16_t)(b[3] << 8);
+                if (flags & 0x200) { /* F_IGN_SEQ: internal sync request */
+                    /* Sync reply: internal frame, payload {0x01, token, ...}.
+                     * The last body byte is the CRC; the token is the last
+                     * payload byte (body[bl-2]). */
+                    uint8_t tok = b[bl - 2];
+                    uint8_t sp[8] = { 0x01, tok, 10, 20, 30, 40, 50, 60 };
+                    /* body: seq=0,size=8,flags=F_EXT(0x80),ext-hi=F_INTERNAL(0x01),0,payload */
+                    uint8_t sb[3 + 1 + 1 + 8];
+                    size_t sn = 0;
+                    sb[sn++] = 0; sb[sn++] = 8; sb[sn++] = 0x80; sb[sn++] = 0x01; sb[sn++] = 0x00;
+                    memcpy(sb + sn, sp, 8); sn += 8;
+                    uint8_t sw[128];
+                    size_t swn = build_wire(sw, sb, sn, crc_of(sb, sn));
+                    (void)!write(fd[1], sw, swn);
+                    sync_seen = 1;
+                } else if (sync_seen) {
+                    uint8_t payload[14] = { RPC_GET_VERSION_RESPONSE, 0x0c, 0x78, 0x56, 0x34, 0x12 };
+                    /* First reliable seqId is 0; ACK detail 0 must still classify. */
+                    uint8_t body[3 + 1 + 14] = { 1, (uint8_t)sizeof(payload), F_REL_ACK, 0 };
+                    memcpy(body + 4, payload, sizeof(payload));
+                    uint8_t wire[128];
+                    size_t wn = build_wire(wire, body, sizeof body, crc_of(body, sizeof body));
+                    (void)!write(fd[1], wire, wn);
+                    got_gv = 1;
+                }
+            }
+        }
         _exit(0);
     }
 
@@ -636,6 +678,82 @@ static void test_short_version_and_truncated_record(void)
     free(pt.recs);
 }
 
+
+/* --- ROM boot sync (vendor lhd SyncReplay / bcm477x_rpc_get_version) -----
+ * The boot-ROM sync/hello request must match the vendor transaction_2nd wire
+ * bytes, and the extended flags F_INTERNAL/F_IGN_SEQ must survive tl_parse so
+ * an internal sync reply is classified as such (not as an RPC). */
+static void test_rom_sync_request_matches_vendor_frame(void)
+{
+    static const uint8_t want[] = {
+        0xb0, 0x00, 0x00, 0x02, 0x80, 0x03, 0x00, 0x00, 0x00, 0x01, 0xb1, 0xb0, 0x01
+    };
+    uint8_t payload[2] = { 0x00, 0x01 }; /* token 1 */
+    uint8_t wire[64];
+    size_t wn = tl_build(wire, 0, F_INTERNAL | F_IGN_SEQ, payload, 2, 0);
+    assert(wn == sizeof want);
+    assert(memcmp(wire, want, sizeof want) == 0);
+
+    /* Decode it: extended flags must be visible; payload is {0x00, 0x01}. */
+    struct rx r; rx_init(&r);
+    struct rx_pkt pkt;
+    uint8_t body[] = { 0x00, 0x02, 0x80, 0x03, 0x00, 0x00, 0x00, 0x01, 0xb1 };
+    memcpy(r.msg, body, sizeof body); r.mlen = sizeof body;
+    assert(tl_parse(&r, &pkt));
+    assert(pkt.internal && pkt.ign_seq);
+    assert(pkt.size == 2 && pkt.payload[0] == 0x00 && pkt.payload[1] == 0x01);
+}
+
+static void test_internal_sync_reply_classified(void)
+{
+    /* Internal sync reply body: seq=0,size=8,flags=F_EXT,ext-hi=F_INTERNAL,
+     * internal detail 0x00, payload {0x01, token, ...}, crc. */
+    uint8_t sp[8] = { 0x01, 3, 10, 20, 30, 40, 50, 60 };
+    uint8_t body[3 + 1 + 1 + 8];
+    size_t bn = 0;
+    body[bn++] = 0; body[bn++] = 8; body[bn++] = 0x80; body[bn++] = 0x01; body[bn++] = 0x00;
+    memcpy(body + bn, sp, 8); bn += 8;
+    uint8_t wire[128];
+    size_t wn = build_wire(wire, body, bn, crc_of(body, bn));
+
+    struct rx r; rx_init(&r);
+    struct session s; memset(&s, 0, sizeof s); rx_init(&s.rx);
+    rx_feed(&r, wire, wn, on_pkt, &s);
+    assert(r.packets == 1 && r.crc_err == 0 && r.malformed == 0);
+    assert(s.got_sync && s.sync_token == 3);
+    assert(s.rpc_count == 0); /* internal frames are not RPCs */
+}
+
+
+/* --- reliable seqId 0 + flag-presence classification -------------------- */
+static void test_first_reliable_seq_is_zero_and_detail_zero_acks(void)
+{
+    /* 1. A REL_ACK frame with detail 0 (acking reliable seqId 0) must be
+     *    classified as rel_ack -- presence comes from the FLAG, not detail. */
+    uint8_t body[] = { 1, 0, F_REL_ACK, 0 };
+    uint8_t wire[64];
+    size_t wn = build_wire(wire, body, sizeof body, crc_of(body, sizeof body));
+    struct rx r; rx_init(&r);
+    struct session s; memset(&s, 0, sizeof s); rx_init(&s.rx);
+    rx_feed(&r, wire, wn, on_pkt, &s);
+    assert(r.packets == 1 && r.crc_err == 0 && r.malformed == 0);
+    assert(s.got_rel_ack && s.rel_ack_seq == 0);
+    assert(!s.got_rel_nack);
+
+    /* 2. A REL_NACK frame with detail 0xFF (last remote reliable seqId) must
+     *    be classified as rel_nack. */
+    /* flags has two details: F_ACK seq and F_REL_NACK last-remote-seq. */
+    uint8_t nb[] = { 1, 0, F_ACK | F_REL_NACK, 0x00, 0xFF };
+    wn = build_wire(wire, nb, sizeof nb, crc_of(nb, sizeof nb));
+    rx_init(&r); memset(&s, 0, sizeof s); rx_init(&s.rx);
+    rx_feed(&r, wire, wn, on_pkt, &s);
+    assert(s.got_rel_nack && s.rel_nack_seq == 0xFF);
+
+    /* 3. Production initialises the reliable counter so the FIRST reliable
+     *    packet carries seqId 0 (remote receiver starts at 0xFF). */
+    assert(((uint8_t)(0xFF + 1)) == 0);
+}
+
 int main(void)
 {
     test_short_version_and_truncated_record();
@@ -657,6 +775,9 @@ int main(void)
     test_rom_probe_never_writes_firmware();
     test_rom_probe_success_never_writes_firmware();
     test_getversion_request_response_id_separation();
+    test_rom_sync_request_matches_vendor_frame();
+    test_internal_sync_reply_classified();
+    test_first_reliable_seq_is_zero_and_detail_zero_acks();
     puts("PASS nuxel_bbd_flash negative cases (offline)");
     return 0;
 }

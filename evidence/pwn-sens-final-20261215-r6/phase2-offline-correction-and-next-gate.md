@@ -50,3 +50,12 @@ no blind retry was performed and S2/S3/S4/S5/S6 were not attempted.
   (original state).
 - GPS_PWR_EN = 0, no trial lease, no transport holders, 0 failed units, SSH active.
 - /run/nuxel-exclusivity-r6/ and /run/nuxel-s1-r6/ hold the rollback/saved state.
+
+## Follow-up — correction applied and S1 succeeded
+The concrete correction identified here (boot-ROM internal sync handshake
+`{0x00, token}` token 1..6, extended-flag parsing, reliable seqId starting at
+0, flag-presence ACK/NACK classification, verbose TL evidence) was implemented
+and verified offline (make check green), deployed as tool sha256
+dae23aaf6095456df6aa2e89f88b7848a0e737faadcb30da9ef5c39b938fd78f, and the
+bounded S1 retry returned exit 10 ROM_IDENTIFIED with w0=0x004775b0.
+See `phase2-s1-success.md` / `phase2-s1-success-journal.txt`.

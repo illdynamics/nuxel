@@ -271,6 +271,7 @@ struct rx_pkt {
     bool rel_ack;
     bool rel_nack;
     bool internal;
+    bool ign_seq;
 };
 
 struct rx {
@@ -300,10 +301,11 @@ static bool tl_parse(struct rx *r, struct rx_pkt *out)
     const uint8_t *m = r->msg;
     size_t len = r->mlen;
     uint8_t crc, want;
-    uint16_t flags, size;
+    uint16_t flags, all_flags, size;
     size_t off;
     int bit;
     uint8_t rel_seq = 0, ack_seq = 0, rel_ack_seq = 0, rel_nack_seq = 0;
+    bool has_reliable, has_rel_ack, has_rel_nack;
 
     if (len < 4) { r->malformed++; return false; }
 
@@ -315,6 +317,18 @@ static bool tl_parse(struct rx *r, struct rx_pkt *out)
     flags = m[2];
     size = m[1];
     off = 3;
+    /* Record flag presence from the ORIGINAL low byte: the mutation loop
+     * below clears each flag as its detail byte is consumed, and the detail
+     * value itself may legitimately be 0 (the first reliable seqId is 0, so
+     * an ACK for it has detail==0).  Deriving "reliable/rel_ack/rel_nack"
+     * from detail!=0 would misclassify sequence 0. */
+    has_reliable  = (flags & F_RELIABLE) != 0;
+    has_rel_ack   = (flags & F_REL_ACK) != 0;
+    has_rel_nack  = (flags & F_REL_NACK) != 0;
+    /* Keep the full 16-bit flag word (low byte + F_EXT high byte) so the
+     * caller can see extended flags such as F_INTERNAL/F_IGN_SEQ.  The
+     * mutation loop below clears each flag as its detail byte is consumed. */
+    all_flags = flags;
 
     for (bit = 0; bit < 16 && flags != 0; bit++) {
         uint16_t b = (uint16_t)(1u << bit);
@@ -324,7 +338,7 @@ static bool tl_parse(struct rx *r, struct rx_pkt *out)
         d = m[off++];
         flags &= (uint16_t)~b;   /* clear the flag, as bbd_rpc_lh.c does */
         if (b == F_SIZE_EXT)      size |= (uint16_t)(d << 8);
-        else if (b == F_EXT)      flags |= (uint16_t)(d << 8);
+        else if (b == F_EXT)      { flags |= (uint16_t)(d << 8); all_flags |= (uint16_t)(d << 8); }
         else if (b == F_ACK)      ack_seq = d;
         else if (b == F_RELIABLE) rel_seq = d;
         else if (b == F_REL_ACK)  rel_ack_seq = d;
@@ -338,17 +352,18 @@ static bool tl_parse(struct rx *r, struct rx_pkt *out)
 
     memset(out, 0, sizeof *out);
     out->seq = m[0];
-    out->flags = m[2];       /* low byte flags as parsed */
+    out->flags = all_flags;  /* full 16-bit flags incl. F_EXT high byte */
     out->size = size;
     out->payload = (uint8_t *)(m + off);
     out->rel_seq = rel_seq;
     out->ack_seq = ack_seq;
     out->rel_ack_seq = rel_ack_seq;
     out->rel_nack_seq = rel_nack_seq;
-    out->reliable = (rel_seq != 0);
-    out->rel_ack = (rel_ack_seq != 0);
-    out->rel_nack = (rel_nack_seq != 0);
-    out->internal = ((m[2] & F_INTERNAL) != 0);
+    out->reliable = has_reliable;
+    out->rel_ack = has_rel_ack;
+    out->rel_nack = has_rel_nack;
+    out->internal = ((all_flags & F_INTERNAL) != 0);
+    out->ign_seq = ((all_flags & F_IGN_SEQ) != 0);
     r->packets++;
     return true;
 }
@@ -553,6 +568,8 @@ struct session {
     bool got_rel_nack;
     uint8_t rel_nack_seq;
     bool got_version;      /* a GetVersion RPC response decoded */
+    bool got_sync;         /* internal boot-ROM sync/hello reply decoded */
+    uint8_t sync_token;    /* token echoed by the sync reply (payload[1]) */
     uint16_t last_rpc_id;
     uint32_t version_w0;   /* first LE32 of version reply (if present) */
     int rpc_count;
@@ -571,6 +588,17 @@ static void on_pkt(const struct rx_pkt *pkt, void *ctx)
     if (pkt->rel_ack) s->rel_ack_seq = pkt->rel_ack_seq;
     s->got_rel_nack |= pkt->rel_nack;
     if (pkt->rel_nack) s->rel_nack_seq = pkt->rel_nack_seq;
+
+    /*
+     * Boot-ROM sync/hello reply (vendor lhd SyncReplay): an internal frame
+     * (F_INTERNAL) whose 8-byte payload starts with 0x01 and carries the
+     * echoed sync token in payload[1].  The internal message decoder is not
+     * an RPC, so this is handled before the RPC loop below.
+     */
+    if (pkt->internal && pkt->size >= 2 && pkt->payload[0] == 0x01) {
+        s->got_sync = true;
+        s->sync_token = pkt->payload[1];
+    }
 
     /* Verbose raw-frame evidence: without this a valid CRC frame that
      * carries no RPC (e.g. a bare reliable-ACK) is indistinguishable from
@@ -679,6 +707,8 @@ static void op_reset(struct session *s)
     s->got_rel_ack = false;
     s->got_rel_nack = false;
     s->got_version = false;
+    s->got_sync = false;
+    s->sync_token = 0;
     s->last_rpc_id = 0;
     s->version_w0 = 0;
     s->rpc_count = 0;
@@ -711,6 +741,10 @@ static int reliable_rpc(struct session *s, uint16_t rpc_id,
 #endif
     rn = rpc_record(rpc, rpc_id, payload, plen);
     op_reset(s);
+    /* The remote reliable receiver starts at seqId 0xFF and therefore
+     * expects the first reliable packet to carry seqId 0 (verified against
+     * the matched lhd receiver: seq 0 accepted, seq 2 NACKed with flags 9).
+     * Start the counter at 0xFF so the first packet uses 0. */
     s->rel_seq++;
     wn = tl_build(wire, s->seq++, F_RELIABLE, rpc, rn, s->rel_seq);
     if (!wn) { logx("reliable_rpc: build failed"); return -E2BIG; }
@@ -871,6 +905,49 @@ enum rom_probe_result {
     ROM_PROBE_TRANSPORT,
 };
 
+/*
+ * Boot-ROM sync/hello handshake, recovered from the matched vendor lhd
+ * (replay_lhd_response.py SyncReplay): the host sends an INTERNAL+IGN_SEQ TL
+ * frame carrying payload {0x00, token} with token 1..6, retrying ~100 ms apart
+ * until the device answers with an internal frame whose payload is
+ * {0x01, token, ...} (8 bytes in the vendor fixture).  The firmware version
+ * request (reliable RPC id 0) is only sent AFTER sync completes — sending the
+ * reliable version request immediately after autobaud (R6 S1) produced no
+ * version answer.
+ *
+ * Returns true on sync, false if no token was echoed within the bounded loop.
+ */
+static bool rom_sync_handshake(struct session *s)
+{
+    int token;
+    for (token = 1; token <= 6; token++) {
+        uint8_t payload[2] = { 0x00, (uint8_t)token };
+        uint8_t wire[MAX_TL_WIRE];
+        size_t wn;
+
+        op_reset(s);
+        wn = tl_build(wire, 0, F_INTERNAL | F_IGN_SEQ, payload, sizeof payload, 0);
+        if (!wn) { logx("rom sync: frame build failed"); return false; }
+        if (write_all(s->fd_tty, wire, wn) < 0) {
+            logx("rom sync token %d write: %s", token, strerror(errno));
+            return false;
+        }
+        if (g_verbose) logx("rom sync: sent internal token %d", token);
+        /* ~100 ms per LHD retry; wait in small slices for the reply. */
+        {
+            int waited;
+            for (waited = 0; waited < 100 && !g_cancelled; waited += 10) {
+                pump(s, 10);
+                if (s->got_sync && s->sync_token == (uint8_t)token) {
+                    logx("rom sync: reply token %d accepted", token);
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 static enum rom_probe_result rom_identity_probe(struct session *s)
 {
     int attempt;
@@ -889,8 +966,15 @@ static enum rom_probe_result rom_identity_probe(struct session *s)
         logx("autobaud sent (%zu x 0x80)", ab_len);
         usleep(20 * 1000);
 
-        /* Flush any staled partial bytes before the fresh GetVersion window. */
+        /* Flush any staled partial bytes before the fresh ROM window. */
         pump(s, 50);
+
+        if (!rom_sync_handshake(s)) {
+            logx("autobaud=%zu: no boot-ROM sync reply (packets=%d crc_err=%d malformed=%d rpc=%d)",
+                 ab_len, s->rx.packets, s->rx.crc_err, s->rx.malformed, s->rpc_count);
+            if (g_cancelled) return ROM_PROBE_CANCELLED;
+            continue;
+        }
 
         gr = reliable_rpc(s, RPC_GET_VERSION, NULL, 0, 2500);
         if (gr == SSI_ENOTACK)
@@ -975,7 +1059,7 @@ int main(int argc, char **argv)
         ret = EXIT_TRANSPORT_UNAVAIL; goto out;
     }
     rx_init(&sess.rx);
-    sess.seq = 1; sess.rel_seq = 1;
+    sess.seq = 1; sess.rel_seq = 0xFF; /* first reliable seqId must be 0 */
 
     passthru_attempted = true;
     if (write_control("SSI:PassThru=1") < 0) { ret = EXIT_TRANSPORT_UNAVAIL; goto out; }

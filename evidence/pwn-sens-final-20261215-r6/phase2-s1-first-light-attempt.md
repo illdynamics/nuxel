@@ -98,3 +98,9 @@ a successful S1 is a userspace-addressable boot-ROM path that can emit the
 vendor raw-SSI GetVersion transaction (cmd 0x80 / 0x00, internal/ign_seq frame)
 or a correction of the ROM request semantics; the current fixed stream-mode
 `/dev/ttyBCM` interface cannot emit the vendor raw-SSI autobaud/GetVersion form.
+
+## Follow-up (same session)
+After offline corrections (boot-ROM internal sync handshake, extended-flag
+parsing, reliable seqId starting at 0, flag-presence ACK/NACK classification),
+a bounded S1 retry succeeded: exit 10 ROM_IDENTIFIED with w0=0x004775b0.
+See `phase2-s1-success.md`.
