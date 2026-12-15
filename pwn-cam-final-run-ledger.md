@@ -1,0 +1,136 @@
+# OPERATION PWN CAM FINAL — Run Ledger (evidence)
+
+Agent run start: 2026-12-15 (Europe/Amsterdam). Branch cs/pwn-cam-final.
+
+## Verified status markers
+- SOURCE_VERIFIED / OFFLINE_TESTED / BUILT / LIVE_VERIFIED / OWNER_VERIFIED / FAILED / BLOCKED
+
+## 0. Environment & connectivity (measured)
+- Host: macOS, cwd /Users/wicked/x/nuxel-cam-final. git branch cs/pwn-cam-final (3381e716), up to date with origin. main=122f48d1 (v0.9.73-beta).
+- ZeroTier: ONLINE, network 0cccb752f72ecf52 (WickedNet), host IP 10.11.12.88.
+- Target SSH 10.11.12.99: NOT reachable (host down) — expected: device is in TWRP recovery (no SSH/network).
+- ADB: device R58M75KDB2X present, state=recovery (TWRP/Omni, omni_beyond2lte). LIVE_VERIFIED.
+- Device identity: model Galaxy_S10, product beyond2lte, serial R58M75KDB2X. Bootloader G975FXXSEFUL1, revision=26, dtbo_idx=9.
+
+## 1. Partition map (TWRP by-name, measured 2026-12-15)
+- boot -> sda14 (57,671,680 B)
+- dtb -> sda12 (8,388,608 B)
+- dtbo -> sda13 (8,388,608 B)
+- recovery -> sda15, system -> sda25, vendor -> sda26, userdata -> sda31 (Nuxel rootfs)
+- Protected (never touch): efs(sda3) sec_efs(sda7) param(sda4) up_param(sda5) steady(sda9) vbmeta(sda23) etc.
+
+## 2. Current flash state (measured readback + SHA-256)
+- sda12 dtb  = abc9d45d3745866346fd94c7c04028cc2c62ade4dd274b400dbbfec0c2ef4780  (== perf18b dtb-sda12.img, KNOWN-GOOD base DTB)
+- sda13 dtbo = de3bc02526c66647992a744608fdf61548823866e822a7400619d74126095c23 (== perf18b dtbo-sda13.img, KNOWN-GOOD 10-entry DTBO, entry[9]=eur_open_26)
+- sda14 boot = c14943d7b450d9a502b1846fc0f53c13170c940ccf6489426d8fbf4e8ee392b3 (== perf18d boot-kernel6-c14943d7.img, kernel Image 45,848,584 B = running kernel)
+
+VERDICT: current flash set is the KNOWN-GOOD, BOOTING set (perf18b/perf18d). Device is healthy.
+
+## 3. Running kernel (from nuxel-boot-diag.log, Dec 15 18:41, LIVE)
+- Linux 4.14.253-g73727632c863-dirty #6 SMP PREEMPT Sat Dec 5 17:06:22 CET 2026, GCC 15.3.1.
+- Rootfs /dev/sda31 mounted ext4 rw (ROOTFS_MOUNTED). Clean orderly Samsung TZ shutdown (pmsg ts_daemon "finished").
+- CONCERN: dt-model/dt-compat EMPTY, chosen initrd-start/end "unreadable" in diag log (DT detection path anomaly to investigate).
+- OS-release spoofed to "Windows 10 / WIN-CLIENT" (confirmed; real userspace is Fedora/Nuxel).
+
+## 4. Camera driver status (source inventory)
+- Repo drivers/s10-camera-v4l2/ present (exynos9820-csis.c, s5k-cis.c, ak7374.c, s10-isppre-hold.c, s10-compat.h, Kconfig, Makefile, s5k-fw*.h). SOURCE_VERIFIED.
+- On-device kernel tree /root/usbc-kernel-candidate/ = running #6 kernel, but does NOT contain s10-camera-v4l2 (NOT integrated). FAILED (not yet integrated).
+- kernel/s10plus/dts/nuxel-camera-v4l2.dtso present (4 CSIS + sensor links). SOURCE_VERIFIED.
+- kernel/s10plus/configs/nuxel-camera-v4l2.fragment present.
+
+## 5. Stale/dangerous on-device artifacts (NOT to be flashed)
+- /nuxel/tmp/camwork/nuxel-boot-camera-v2.img = kernel #2 (Nov 20), 48,007,168 B. OLD, would regress Dec 2-5 PERF18 work.
+- /nuxel/tmp/camwork/dtbo-new-8mb.img = no-op entry[9] DTBO (caused Session-7 hang). DANGEROUS.
+- /nuxel/tmp/camwork/dtb-sda12.img = merged base+camera DTB (caused hang). DANGEROUS for sda12.
+- Known-good backups present: boot-before.img, dtbo-before.img (md5 8695055a == known-good).
+
+## 6. Decision (no unsafe flash available)
+- No current, safe, camera-enabled kernel image exists. Old camwork camera-v2 kernel is #2 (regression).
+- Action: reboot device to Nuxel, re-establish SSH, then integrate+rebuild camera drivers against CURRENT #6 kernel tree on-device.
+
+## 7. LIVE baseline (SSH root@10.11.12.99, 2026-12-15)
+- Kernel 4.14.253-g73727632c863-dirty #6 aarch64. Board: "Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820" (LIVE_VERIFIED).
+- Rootfs /dev/sda31 ext4 rw. 111G total, 9.4G free (92% used — DISK WATCH REQUIRED).
+- RAM 7.2G. uptime fresh (rebooted to Nuxel).
+
+### Camera hardware (vendor FIMC-IS2, LIVE_VERIFIED probe)
+- ISP HW probe: 3AA0/3AA1/VPP/ISP0/ISP1/MCS0/MCS1/VRA all "probe done".
+- SecCAM SMC: SECCAM_SETENV/SECCAM_INIT/SECCAM_INIT_NSBUF complete; 4x sysmmu fault handlers (17210000/17450000/17470000/17750000).
+- 4x MIPI CSIS PHY probed: csis0(m4s4), csis1/csis2/csis3 (0x19160b00, 0x19162300, 0x19162b00, 0x19163300, 0x19163600).
+- Sensors (chip ID read OK): cis_3m3_probe id=2 (S5K3M3 tele), cis_3p9_probe id=4 (S5K3P9 UW), cis_4ha_probe id=3 (4HA front depth/aux — confirms vendor name "4HA", NOT s5k4h7).
+- Actuators: 3x AK737x (OIS/AF) probed id 0,1,2.
+- Camera EEPROMs: i2c 1-0051[2], 3-0050[0], 8-0051[1] probed.
+- MCU (dual sync) probed id 0,2. ION camera heaps: secure_camera_heap, camera_contig_heap, camera_heap.
+- NOTE: rear_tof_sensor_id & front_tof_sensor_id read=-22 (DT missing ToF IDs). Rear-main S5K2L4 and front S5K3J1 chip-ID lines not yet matched in dmesg grep (investigate).
+- /dev/video*: many nodes (fimc_is @170e0000, fimc_is_sensor @17030000/17040000/17050000(x2)/17060000/17090000, mfc, smfc, scaler, gdc). /dev/media* ABSENT (no MEDIA_CONTROLLER).
+
+### Userspace camera stack (LIVE)
+- libcamera: NOT installed. v4l2-ctl/media-ctl: NOT installed.
+- ffmpeg + gst-launch-1.0: present. pipewire/wireplumber/wpctl/pw-cli: present.
+- xdg-desktop-portal (custom Apr 9 build, w/ rewrite-launchers) + wlr + gtk + flatpak-portal.
+- .config (running kernel usbc-kernel-candidate): CONFIG_VIDEO_EXYNOS_FIMC_IS2=y (vendor), CONFIG_VIDEO_V4L2=y, CONFIG_MEDIA_CONTROLLER=n (NOT set), DMA_SG=y (not DMA_CONTIG), MEDIA_EXYNOS=y.
+- Native s10-camera-v4l2 drivers NOT integrated into running kernel tree.
+
+## 8. Chosen forward path (safe, incremental)
+1. (done) Reboot to Nuxel, re-establish SSH.
+2. Vendor FIMC first-light: attempt safe bounded native capture via existing FIMC /dev/video nodes (NO STREAMON watchdog replay — start with S_FMT/QBUF/DQBUF only, low res, bounded).
+3. Parallel: integrate native s10-camera-v4l2 into kernel, enable MEDIA_CONTROLLER, build camera kernel, build DTBO, flash safely.
+4. libcamera/ISP/PipeWire, permissions, GTK + PWA + independent app.
+
+## 9. LIVE sensor/DT inventory (authoritative, 2026-12-15)
+From /proc/device-tree (flat Samsung DT) + dmesg:
+- S5K2L4  rear-main     fimc-is_sensor_2l4@20  (i2c 0x20)
+- S5K3M3  tele          fimc-is_sensor_3m3@5A  (i2c 0x5A)  -> cis_3m3_probe id=2
+- S5K3P9  ultrawide     fimc-is_sensor_3p9@2D  (i2c 0x2D)  -> cis_3p9_probe id=4
+- S5K3J1  front-main    fimc-is_sensor_3j1@10  (i2c 0x10)
+- 4HA     front depth   fimc-is_sensor_4ha@10  (i2c 0x10)  -> cis_4ha_probe id=3
+  => RESOLVED: depth sensor is "4HA", NOT s5k4h7. (LIVE_VERIFIED)
+- MIPI DPHY: dphy_m4s4_csis0@17020500, dphy_m0s4s4s4_csis1/2/3/3_1@17020500.
+- FIMC-IS core fimc_is@17190000 + fimc_is_sensor@{17030000,17040000,17050000x2,17060000,17090000}.
+- CAMIF WDMA (CSIS DMA): 170A0000..17130000 + tops 170E0000/17140000.
+- Note: Samsung DT is FLAT (no /soc container), explaining empty dt-model in old diag script.
+
+## 10. Kernel driver integration (IN PROGRESS)
+- Copied drivers/s10-camera-v4l2/* into on-device tree /root/usbc-kernel-candidate/drivers/media/platform/s10-camera-v4l2/ (11 files).
+- Wired Kconfig (source line inside V4L_PLATFORM_DRIVERS) + Makefile (obj-$(CONFIG_VIDEO_S10_CAMERA)).
+- Config: enabled MEDIA_CONTROLLER=y, VIDEO_V4L2_SUBDEV_API=y (bool), V4L2_FWNODE=m, VIDEOBUF2_DMA_CONTIG=m, VIDEO_S10_CAMERA=m (preserving all other config).
+- BACKUPS created: .config.pre-s10cam-config, Kconfig.pre-s10cam, Makefile.pre-s10cam.
+- Build launched: make ARCH=arm64 CROSS_COMPILE= -j8 Image modules (native GCC 15.3.1). CROSS_COMPILE empty required to override Samsung hardcoded toolchain default (Makefile:316).
+- Build log /tmp/s10cam-kbuild.log. 0 errors so far.
+
+## 11. Native driver binding gap (CRITICAL, evidence-backed)
+- Native drivers match compatibles: exynos9820-csis -> "samsung,exynos9820-csis"; sensors -> "samsung,s5k{2l4,3m3,3p9,3j1}"; ak7374 -> "asahi-kasei,ak7374".
+- Live DT uses VENDOR names (fimc_is@17190000, camif-wdma@*, fimc-is_sensor_2l4@20 ...). NO "samsung,exynos9820-csis" / "samsung,s5k*" compatibles present => native drivers CANNOT bind without a DTBO overlay.
+- Vendor sensor I2C routing (from beyond2lte_eur_open_26.dtbo.reverse.dts, authoritative):
+   2L4 rear  sensor_i2c_ch=0x0, reset=gpg2
+   3M3 tele  sensor_i2c_ch=0x2, reset=gpg3, subcam_sel=gpg4
+   3P9 UW    sensor_i2c_ch=0x4
+   3J1 front sensor_i2c_ch=0x4, reset=gpg2, subcam_sel=gpg4
+   4HA depth sensor_i2c_ch=0x2, reset=gpg2
+   FIMC sensor buses are hsi2c_45/hsi2c_46 (fragment@10/@5), NOT hsi2c_0/1/2/19.
+- DEFECT in repo kernel/s10plus/dts/nuxel-camera-v4l2.dtso: sensor nodes reference &hsi2c_0/&hsi2c_1/&hsi2c_2/&hsi2c_19 and wrong I2C addrs:
+   2L4 overlay=0x10 vs vendor=0x20; 3M3 overlay=0x2D vs vendor=0x5A; 3P9=0x2D OK; 3J1=0x10 OK.
+   => native overlay I2C bus+address topology does NOT match physical/vendor reality. Must be reconciled before any native flash.
+
+## 12. Kernel build RESULT = BUILT (native GCC 15.3.1, 2026-12-15)
+- Image 45,850,632 B, SHA256 1e6ee31ea886c1c519ecdc0a79c82b9b63ff93eed1bbee60e0f02a3dd574590b
+  Linux 4.14.253-g73727632c863-dirty #7 SMP PREEMPT Dec 15 20:15 CET 2026 (same git base, +MEDIA_CONTROLLER/V4L2_SUBDEV_API built-in)
+- Modules built (vermagic 4.14.253-g73727632c863-dirty SMP preempt mod_unload modversions aarch64 = matches Image):
+  exynos9820-csis.ko 425,424 B  sha256 ae75baa76940...
+  s5k-cis.ko         320,976 B  sha256 fc5711018a26...
+  ak7374.ko          249,800 B  sha256 6cccce433a84...
+  s10-isppre-hold.ko 173,568 B  sha256 5525e97b69a1...
+  mux-core.ko        194,920 B  sha256 89d284efa710...
+- s5k-cis.ko depends: mux-core, v4l2-fwnode (correct).
+- Config delta (intentional allowlist, only 5 camera additions + MULTIPLEXER via select):
+  MEDIA_CONTROLLER=y, VIDEO_V4L2_SUBDEV_API=y, V4L2_FWNODE=m, VIDEOBUF2_DMA_CONTIG=m, VIDEO_S10_CAMERA=m, MULTIPLEXER=m.
+  Vendor FIMC-IS2 stays =y (rollback preserved).
+- Root-cause fixes applied during build:
+  (a) Samsung Makefile CROSS_COMPILE hardcoded -> pass CROSS_COMPILE= empty.
+  (b) dangling symlink /drivers/misc/tzdev/startup.tzar (-> deleted /root/kbuild/...) -> repointed to current tree. (NOT a camera change)
+  (c) drivers/s10-camera-v4l2/Kconfig MISSING "select MULTIPLEXER" -> added (s5k-cis.c uses mux_control_* which 4.14 mux-core provides). This is a real repo fix to commit.
+
+## 13. Remaining blockers (native path) — precise, evidence-backed
+1. New #7 Image (with MEDIA_CONTROLLER) + modules built, but NOT flashed. Flash requires: reload into TWRP, pack boot image, dd sda14 only (keep known-good sda12/sda13), verify readback, reboot. Safe but needs owner-authorized boot-critical flash.
+2. DT overlay REQUIRED for native drivers to bind (current DT has vendor compatibles only). Repo dts/nuxel-camera-v4l2.dtso has WRONG I2C bus labels (&hsi2c_0/1/2/19 vs vendor hsi2c_45/46) and wrong sensor addrs (2L4 0x10 vs 0x20; 3M3 0x2D vs 0x5A). MUST fix + prove S-Boot accepts before flash.
+3. libcamera/ISP, PipeWire, permissions, GTK+PWA+independent app, physical acceptance: NOT STARTED (downstream of #1/#2).
