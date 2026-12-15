@@ -32,3 +32,14 @@ systemctl daemon-reload + restart nuxel-nfcd -> active; selftest PASS.
   org.nuxel.hcetest/.MainActivity, NFC on, screen unlocked; tap the Pixel to the S10+ back.
 - Passive NTAG213/215/216 tags: tap and run `nuxel-nfc scan --timeout 30` to read NDEF.
 - Negative controls, 10x repeatability, reboot/suspend repeats.
+
+## Follow-up fixes found while re-arming the poll for the physical tap (commits e022c976, 91a35529)
+- `KernelNci.targets()` clears the user-side `polling` flag when a target is found (the kernel
+  ends the poll in nfc_targets_found: dev->polling=false; the target list stays for GET_TARGET).
+  Without this, the next scan skipped START_POLL and would re-read a stale target list.
+- `KernelNci.start_poll()` tolerates DEV_UP `EALREADY`: a restarted daemon inherits a still-up
+  kernel device (nfc_genl's socket-release notifier stops the poll but leaves dev->dev_up set).
+  Live: after `systemctl restart nuxel-nfcd`, `nuxel-nfc enable` now returns success READY
+  (previously kernel:EALREADY -> ERROR).
+- Unit tests added for both; 42 NFC/HCE tests pass.
+- Live state at end of session: daemon READY, enabled=true, poll armed (RF_DISCOVER accepted).
