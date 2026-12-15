@@ -100,7 +100,10 @@ class DecodeCompactmeasTests(unittest.TestCase):
         self.assertEqual(s["cn0_dbhz"], 44.0)          # 22*2
         self.assertAlmostEqual(s["code_phase_delta"], 123456 * 3.0 / 1e9)  # GPS path
         self.assertEqual(s["doppler_or_phase2"], 0.0)   # no GLONASS read
-        self.assertEqual(s["uncertainty_scaled"], 8.0)
+        self.assertEqual(s["uncertainty_raw"], 8)
+        self.assertAlmostEqual(s["uncertainty_scaled"], 24 / m.SPEED_OF_LIGHT_M_S)
+        self.assertEqual(s["phase_raw_24"], 123456)
+        self.assertEqual(s["pseudorange_raw_17"], 32767)
         self.assertAlmostEqual(s["pseudorange_units"], 32767 / 1e10)
         self.assertAlmostEqual(s["last_field_scaled"], 3e-9)
 
@@ -133,8 +136,9 @@ class DecodeCompactmeasTests(unittest.TestCase):
 
     def test_empty_gnss_blob(self):
         # num_satellites == 0 -> decoder returns with no per-SV reads
-        pkt = m.encode_envelope(0, 0, m.BLOB_GNSS_MEAS, (0, 0, 0, 0), [])
+        pkt = m.encode_envelope(0, 0, m.BLOB_GNSS_MEAS, (0, 123, 456, 789), [])
         r = m.decode_compactmeas(pkt)
+        self.assertEqual((r.ref_time_ms, r.epoch_field_30, r.epoch_field_27), (123, 456, 789))
         self.assertEqual(r.num_satellites, 0)
         self.assertEqual(r.satellites, [])
 
@@ -150,6 +154,37 @@ class DecodeCompactmeasTests(unittest.TestCase):
         r = m.decode_compactmeas(pkt)
         self.assertEqual(r.batching_reason, 0xC)
         self.assertEqual(r.batching_reason_name, "BATCH_REASON_INVALID")
+        self.assertFalse(r.is_gnss_meas())
+        self.assertEqual(r.satellites, [])
+
+
+class ReviewRegressionTests(unittest.TestCase):
+    def test_explicit_bit_limit_cannot_exceed_storage(self):
+        for limit in (-1, 9, 1.5, True):
+            with self.subTest(limit=limit):
+                with self.assertRaises(m.MeifDecodeError):
+                    m.BitBuffer(b"\x00", max_bits=limit)
+
+    def test_zero_sv_does_not_skip_required_time_fields(self):
+        pkt = b"\x00" * 6 + struct.pack("<H", 4) + b"\x00" * 4
+        with self.assertRaises(m.MeifDecodeError):
+            m.decode_compactmeas(pkt)
+
+    def test_single_envelope_rejects_trailing_bytes(self):
+        with self.assertRaises(m.MeifDecodeError):
+            m.decode_compactmeas(_gnss_packet() + b"\x00")
+
+    def test_uncertainty_piecewise_codes(self):
+        for q, expected in ((0, 0.0), (15, 45/m.SPEED_OF_LIGHT_M_S),
+                            (16, 60/m.SPEED_OF_LIGHT_M_S),
+                            (30, 340/m.SPEED_OF_LIGHT_M_S), (31, 0.001)):
+            with self.subTest(q=q):
+                sat = {"raw_sv_code": 0, "meas_flags": 0, "uncertainty": q,
+                       "pseudorange": -1, "last_field": 0}
+                result = m.decode_compactmeas(_gnss_packet(sats=[sat]))
+                self.assertEqual(result.satellites[0]["uncertainty_raw"], q)
+                self.assertAlmostEqual(result.satellites[0]["uncertainty_scaled"], expected, places=12)
+                self.assertEqual(result.satellites[0]["pseudorange_raw_17"], -1)
 
 
 class MalformedInputTests(unittest.TestCase):

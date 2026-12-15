@@ -9,7 +9,11 @@ scaling constant and dispatch target was read from the
 ``GlMeMeifCodec::meif_proprietary_compactmeas`` (0x486ca4) and
 ``GlPeBatchMgr::DecodeGnssBlob`` (0x3ce990) machine code.
 
-This module only *decodes* bytes; it never touches hardware.
+This module only *decodes* bytes; it never touches hardware. It expects an
+already type-demultiplexed, integrity-checked 0x8001 envelope; header bytes 0..5
+are opaque. It does NOT validate the full outer wire protocol or produce
+navigation-ready observations or fixes. A phase delta or 17-bit residual
+is not an absolute pseudorange; do not feed it directly to a solver.
 
 Reference (all addresses are virtual addresses in the matched gpsd):
 
@@ -35,8 +39,8 @@ SPEED_OF_LIGHT_M_S = 299792448.0       # s3  @ 0xe471c  (c, m/s)
 MS_TO_S = 1000.0                       # d2  @ 0xe3210
 NS_TO_HZ = 1e9                         # d12 @ 0xe2a98
 PR_UNITS_PER_S = 1e10                  # s14 @ 0xe4584  (pseudorange LSB = 0.1 ns)
-CN0_BASE = 0.001                       # s13 @ 0xe46dc  (ms)
-SEC_PER_FIELD_LSB = 1e-9               # s15 @ 0xe4408  (0.1ns-ish LSB for last field)
+UNCERTAINTY_SENTINEL = 0.001           # s13 @ 0xe46dc; q=31
+SEC_PER_FIELD_LSB = 1e-9               # s15 @ 0xe4408  (1 ns LSB for last field)
 
 # MEIF_BATCH_BLOB_TYPE enum (3-bit value in the compact-measurement envelope)
 BLOB_GNSS_MEAS = 0x0
@@ -119,6 +123,8 @@ class BitBuffer:
         # over-read raises a clean error instead of touching out-of-range.
         nwords = (len(data) + 3) // 4
         self.words = list(struct.unpack("<%dI" % nwords, data.ljust(nwords * 4, b"\0")))
+        if max_bits is not None and (type(max_bits) is not int or not 0 <= max_bits <= len(data) * 8):
+            raise MeifDecodeError("max_bits exceeds actual buffer or is invalid")
         self.bit_len = max_bits if max_bits is not None else len(data) * 8
         self.bit_pos = 0
 
@@ -179,7 +185,7 @@ class MeifCompactMeasurement:
     satellites: List[dict] = field(default_factory=list)
 
     def is_gnss_meas(self) -> bool:
-        return self.blob_type == BLOB_GNSS_MEAS
+        return self.blob_type == BLOB_GNSS_MEAS and self.batching_reason < BATCH_REASON_INVALID
 
 
 @dataclass
@@ -191,7 +197,11 @@ class MeifSatellite:
     cn0_dbhz: float = 0.0                 # signal strength (GetU(x) * 2.0)
     code_phase_delta: float = 0.0         # 24-bit signed, *3 /1e9 (+epoch base)
     doppler_or_phase2: float = 0.0        # second 24-bit signed, *3 /1e9
-    uncertainty_scaled: float = 0.0       # 5-bit quality/uncertainty map
+    uncertainty_raw: int = 0             # 5-bit quality/uncertainty code
+    uncertainty_scaled: float = 0.0       # vendor numeric transform, not validated accuracy
+    phase_raw_24: Optional[int] = None   # absent for SVs outside both branches
+    pseudorange_raw_17: int = 0           # signed residual; NOT absolute pseudorange
+    last_field_raw: int = 0
     pseudorange_units: float = 0.0        # 17-bit signed /1e10
     last_field_scaled: float = 0.0        # (4-bit +1) * 1e-9
 
@@ -234,8 +244,7 @@ def decode_gnss_blob(buf: BitBuffer) -> Tuple[int, int, int, int, List[MeifSatel
     t30 = 0
     t27 = 0
     sats: List[MeifSatellite] = []
-    if num_sv == 0:
-        return num_sv, t32, t30, t27, sats
+    # Vendor reads all four fields before the zero-SV branch (0x3cea5c).
     t32 = buf.get_u(32)
     t30 = buf.get_u(30)
     t27 = buf.get_u(27)
@@ -250,13 +259,22 @@ def decode_gnss_blob(buf: BitBuffer) -> Tuple[int, int, int, int, List[MeifSatel
         sv = sat.sv_id
         if 1 <= sv <= 0x20:           # GPS range (sv-1 <= 0x1f)
             v = buf.get_s(24)
+            sat.phase_raw_24 = v
             sat.code_phase_delta = (float(v) * 3.0) / NS_TO_HZ
         elif 0x34 <= sv <= 0x41:      # 52..65 (sv-0x34 <= 0xd)
             v = buf.get_s(24)
+            sat.phase_raw_24 = v
             sat.doppler_or_phase2 = (float(v) * 3.0) / NS_TO_HZ
-        sat.uncertainty_scaled = float(buf.get_u(5))
-        sat.pseudorange_units = float(buf.get_s(17)) / PR_UNITS_PER_S
-        sat.last_field_scaled = (float(buf.get_u(4)) + 1.0) * SEC_PER_FIELD_LSB
+        q = buf.get_u(5)
+        sat.uncertainty_raw = q
+        # 0x3cec7c..0x3cecb0: 31 -> 0.001; 0..15 -> 3*q/c;
+        # 16..30 -> 20*(q-13)/c. Physical semantics remain unverified.
+        sat.uncertainty_scaled = (UNCERTAINTY_SENTINEL if q == 31 else
+                                  (3*q if q < 16 else 20*(q-13)) / SPEED_OF_LIGHT_M_S)
+        sat.pseudorange_raw_17 = buf.get_s(17)
+        sat.pseudorange_units = float(sat.pseudorange_raw_17) / PR_UNITS_PER_S
+        sat.last_field_raw = buf.get_u(4)
+        sat.last_field_scaled = (float(sat.last_field_raw) + 1.0) * SEC_PER_FIELD_LSB
         sats.append(sat)
     return num_sv, t32, t30, t27, sats
 
@@ -279,6 +297,8 @@ def decode_compactmeas(packet: bytes) -> MeifCompactMeasurement:
         raise MeifDecodeError(
             "declared payload length %d exceeds available %d bytes"
             % (declared, len(packet) - PAYLOAD_OFFSET))
+    if len(packet) != PAYLOAD_OFFSET + declared:
+        raise MeifDecodeError("expected exactly one envelope; trailing bytes")
     payload = packet[PAYLOAD_OFFSET:PAYLOAD_OFFSET + declared]
     if declared == 0:
         raise MeifDecodeError("empty compact-measurement payload")
@@ -300,7 +320,8 @@ def decode_compactmeas(packet: bytes) -> MeifCompactMeasurement:
         blob_type_name=BATCH_BLOB_TYPE_NAMES.get(blob_type, "UNKNOWN"),
     )
 
-    if blob_type == BLOB_GNSS_MEAS:
+    # Preserve invalid-reason diagnostics, but never decode them as observations.
+    if out.is_gnss_meas():
         (out.num_satellites, out.ref_time_ms, out.epoch_field_30,
          out.epoch_field_27, sats) = decode_gnss_blob(buf)
         out.satellites = [vars(s) for s in sats]
@@ -377,5 +398,9 @@ if __name__ == "__main__":
     except ValueError as exc:
         sys.stderr.write("invalid hex: %s\n" % exc)
         sys.exit(2)
-    result = decode_compactmeas(raw)
+    try:
+        result = decode_compactmeas(raw)
+    except MeifDecodeError as exc:
+        sys.stderr.write("invalid MEIF envelope: %s\n" % exc)
+        sys.exit(2)
     print(result)
