@@ -229,3 +229,60 @@ vtable trace end-to-end), normal continuous measurement decoding, the host-side
 navigation solver (RTKLIB or reimplementation), and the physical powered
 acquisition trial through the single shared owner. No hardware command sent, no
 merge/release.
+
+## 2026-12-15 session Xi — native GPS SPP navigation engine COMPLETE + validated (Phase 4 done)
+
+- Recovered checkpoint `296e86f6`, verified all required commits
+  (`a4152536`/`382e9226`/`a879b513`/`77c78a29`/`296e86f6`) and the parallel
+  sensor branch `cs/pwn-sens-final` at `280174d6`/`d02d3e14`.
+- Live handset `root@10.11.12.99` reachable over ZeroTier; `nuxel-ssp-bridge`
+  service is the single active MCU owner (firmware loaded, WHOAMI 0x55,
+  `enable=0x3`, rail 1), accel + gyro streaming fresh samples, `--failed` empty.
+  The working MCU foundation was NOT disturbed; no firmware reload, no second
+  `/dev/ttyBCM` transport, no flash.
+- Vendor artifacts re-verified (`identity_verified=true`): lhd 6362e80d…,
+  gpsd 50244738…, libwrappergps 4e362933…, plus the two GNSS HAL libs.
+- **PHASE 4 COMPLETE — native GPS single-point-positioning navigation engine**:
+  new `tools/s10plus/ssp-runtime/gnss_navigation.py` implements WGS-84
+  conversions, GPS LNAV Kepler orbits (Table 20-IV), satellite clock +
+  relativity + TGD, Sagnac, Klobuchar (semi-circles, 1-day wrap), Saastamoinen
+  (standard atmosphere), transmit-time/light-time iteration, and weighted
+  least-squares with receiver-clock state + LM damping + cold start.
+- **Independently validated against RTKLIB `rnx2rtkp`** (built from source) on
+  public IGS ALGO station data (2026 DOY 345).  Satellite ECEF position and
+  clock were confirmed bit-for-bit identical to RTKLIB `eph2pos`/`geodist`;
+  the solved position agrees with RTKLIB's independent solution to **0.8 m
+  3-D** (post-fit RMS 0.66 m, 11 SV).  The critical missing term was the
+  transmit-time (light-time) iteration — before it, agreement was ~45 m; after,
+  sub-metre.
+- Observation normalization adapter `gnss_observation_adapter.py`: explicit
+  epistemic gate that range-checks every field and refuses to treat the compact
+  17-bit residual / code-phase word as an absolute pseudorange (Phase 5 adapter
+  half).
+- Tests: 10 navigation + 9 adapter tests added, wired into ssp-runtime
+  `make check` (85 total across 7 modules). Full regression re-verified:
+  76 Python location/maps/GNSS tests, ssp-native build/check, Node geolocation
+  and maps-core all PASS. No regressions.
+- Committed `a0830721` (navigation engine) and `0ee658b3` (adapter) on
+  `cs/pwn-gnss-final`; no push yet, no merge, no release.
+
+### Status of the Definition of Done (updated)
+
+- [x] Native navigation engine tested against independent data (Phase 4 done).
+- [ ] Native acquisition commands verified (still gated on wire-level recovery).
+- [ ] Genuine satellite measurements captured (still needs supervised hardware).
+- [ ] First genuine native satellite position (needs 2+3 above).
+- [ ] Persistent GNSS service / Maps / Weather / settings / reboot (downstream).
+
+### Next decisive blockers (require either deep protocol recovery or owner action)
+
+1. Recover the actual wire-level acquisition ORDER + argument bytes via the
+   hardware-denied reference harness (intercept `GlMeMeifCodec::WrapPacketAndSend`
+   0x485b08 in `gpsd` / `GlLhdInterface::SendMessage` in `lhd`), not more static
+   symbol catalogs.
+2. Recover the NORMAL `MEIF_MEASUREMENT_MSG` absolute-pseudorange + ephemeris +
+   receiver-time semantics (the 17-bit residual is NOT a range).
+3. Then: supervised powered acquisition through the single shared owner, capture
+   genuine observations, feed the normalized observations into the now-complete
+   solver, and obtain the first real fix.  If a clear-sky outdoor test is needed,
+   the owner must place the phone outdoors with the fallback PIN 3838 available.
