@@ -2,7 +2,8 @@
  * Import this stylesheet on the owner enrollment, verification and lockscreen surfaces.
  * Place the existing scanner-aligned penguin inside .nuxel-fp-pulse.
  * Set data-fp-visual on that wrapper from the current backend operation lifecycle.
- * States: unavailable, ready, acquiring, processing, matched, rejected.
+ * States: unavailable, ready, waiting, acquiring, processing, matched, rejected, cancelled, timeout.
+ * Waiting is static; cancelled/timeout/unavailable stop both animation layers.
  * Set data-fp-visible="false" when hidden or display off.
  * Never map pointer events, synthetic results or stale callbacks to acquisition/match.
  * This stylesheet performs no authentication, input handling or security decisions.
@@ -18,7 +19,7 @@
   content: "";
   position: absolute;
   inset: -5%;
-  border-radius: 50%;
+  border-radius: 50% / 42%;
   pointer-events: none;
   border: 2px solid var(--fp-pulse-blue);
   box-shadow: 0 0 12px var(--fp-pulse-blue);
@@ -27,6 +28,9 @@
 }
 .nuxel-fp-pulse[data-fp-visual="ready"]::before {
   opacity: .25;
+}
+.nuxel-fp-pulse[data-fp-visual="waiting"]::before {
+  opacity: .45;
 }
 .nuxel-fp-pulse[data-fp-visual="acquiring"]::before,
 .nuxel-fp-pulse[data-fp-visual="processing"]::before {
@@ -73,7 +77,11 @@
 .nuxel-fp-pulse[data-fp-visible="false"]::before,
 .nuxel-fp-pulse[data-fp-visible="false"]::after,
 .nuxel-fp-pulse[data-fp-visual="unavailable"]::before,
-.nuxel-fp-pulse[data-fp-visual="unavailable"]::after {
+.nuxel-fp-pulse[data-fp-visual="unavailable"]::after,
+.nuxel-fp-pulse[data-fp-visual="cancelled"]::before,
+.nuxel-fp-pulse[data-fp-visual="cancelled"]::after,
+.nuxel-fp-pulse[data-fp-visual="timeout"]::before,
+.nuxel-fp-pulse[data-fp-visual="timeout"]::after {
   animation: none !important;
   opacity: 0 !important;
 }
