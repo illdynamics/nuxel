@@ -572,6 +572,23 @@ static void on_pkt(const struct rx_pkt *pkt, void *ctx)
     s->got_rel_nack |= pkt->rel_nack;
     if (pkt->rel_nack) s->rel_nack_seq = pkt->rel_nack_seq;
 
+    /* Verbose raw-frame evidence: without this a valid CRC frame that
+     * carries no RPC (e.g. a bare reliable-ACK) is indistinguishable from
+     * silence in the failure summary.  Pure logging; no state change. */
+    if (g_verbose) {
+        size_t i, show = pkt->size < 16 ? pkt->size : 16;
+        logx("  TL seq=%u flags=0x%04x size=%u rel_seq=%u rel_ack=%u rel_nack=%u internal=%d",
+             pkt->seq, pkt->flags, pkt->size, pkt->rel_seq, pkt->rel_ack_seq,
+             pkt->rel_nack_seq, pkt->internal ? 1 : 0);
+        if (show) {
+            char hx[16 * 3 + 1];
+            char *hp = hx;
+            for (i = 0; i < show; i++)
+                hp += snprintf(hp, sizeof hx - (size_t)(hp - hx), "%02x ", pkt->payload[i]);
+            logx("    payload[%zu]: %s", pkt->size, hx);
+        }
+    }
+
     if (!pkt->internal && pkt->size > 0) {
         /* decode RPC records in the payload */
         size_t off = 0;
