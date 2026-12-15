@@ -6,7 +6,7 @@ Recovered from the owner's Android 10 `G975FXXS9DTK9` `vendor.img`
 (extracted from `AP_G975FXXS9DTK9.../vendor.img.lz4`, converted to
 `vendor.raw.img` ext4, dumped with e2fsprogs `debugfs` 1.47.4).
 
-Location: `~/nuxel-gnss-artifacts-DTK9/MANIFEST.txt` (outside Git).
+Location: `~/nuxel-gnss-artifacts-DTK9/` (outside Git). The logged MANIFEST.txt checksum append failed; regenerate using the pinned offline verifier in the session 5 handoff.
 
 | Path in vendor | Local name | SHA-256 |
 |---|---|---|
@@ -39,11 +39,9 @@ Two daemons + Android HAL, connected by named-pipe IPC:
    position engine (`GlPe*`, glposeng) + Android GPS interface
    (`GpsInterfaceImpl.cpp`).
 
-### This proves the position is calculated HOST-SIDE
+### Evidence of substantial host-side position calculation
 
-The measurement engine delivers raw per-satellite measurements over MEIF, and
-the position engine computes the navigation solution. The position engine is
-NOT in firmware. Confirmed by symbols:
+The symbol and log evidence strongly supports raw per-satellite measurements over MEIF and host navigation computation in GlPe. It does not exclude other firmware modes providing general PVT. Strings are not a decoded wire contract. Host-side evidence:
 
 - `glpe_meif/glpe_meif_impl_dec.cpp` — decode MEIF measurement messages
 - `glpe_pex_encoder.cpp` — PEX (position output) encoder
@@ -84,8 +82,7 @@ ME state set: `IDLE/OFF/ON/PASSTHROUGH/POWER_SAVE/SETUP/SHUTDOWN/SLEEP/TEST/RESE
 `ME2PESEQ %02x (GPSD seq err) (last seq) (chip rcvd seq)` plus
 `m_bMeasRemaining(%c) m_usNumOfBatchedMeasToSend(%hu) Lms(%lu)`.
 
-The per-satellite measurement record (from the `GlMeSrd` measurement-mgr log
-format) is:
+The per-satellite measurement DEBUG LOG fields (not a validated wire record) are:
 
 ```
 SvId  RcvdST(ms)  Unc(ms)  Dpplr(ppb)  Unc(ppb)  SatAidFlags
@@ -101,10 +98,7 @@ GAL(Week:%hu TowS:%.9lf uncUs:%.3lf)
 UTC(%hu/%02u/%02u %02u:%02u:%012.9lf uncUs:%.3lf)
 ```
 
-So the firmware supplies, per acquired SV: SVID, received-state-time (ms) and
-uncertainty, Doppler (ppb) and uncertainty, and satellite-aid flags, plus the
-per-constellation week/TOW/TOD epoch. This is a **raw-measurement stream**, not
-a computed position — the host must solve pseudoranges/navigation equations.
+These strings suggest raw measurements and per-constellation epoch/time handling. Their field encodings, widths and actual contents must be recovered from the codec and independently verified; if the available path only supplies raw measurements, host navigation computation is required.
 
 ## Position solution contract (host -> application)
 
@@ -156,3 +150,7 @@ is the next safe step.
 - Do not attach generic gpsd to the binary `/dev/ttyBCM` (proprietary BBD).
 - Do not run the Android runtime or HAL in production.
 - `lhd`/`gpsd` are used for offline static analysis and isolated emulation only.
+
+## Evidence qualification and next action
+
+Investigate `GlReqSm::on_chip_positioning` call sites (observed geofence context) and genuine general-navigation PVT availability before committing to a full host engine. The printed #position record is a debug format, not a proven PEX wire format. See [session 5 execution gates](PWN-GNSS-SESSION5-EXECUTION.md).
