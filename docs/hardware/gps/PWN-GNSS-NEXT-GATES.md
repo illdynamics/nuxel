@@ -9,3 +9,19 @@ Baseline e9070eb2, PR #127. Latest supplied run reports safe rail OFF, inactive 
 4. Make policy canonical; remove independent raw GPS rail restore/runtime paths once native lifecycle owns it. GPS Quick Settings OFF must stop receiver and clear satellite leases/fixes, preserve network location, ON must request native lifecycle without bypassing safety gates. Preserve master OFF and individual preferences across reboot, test toggles during active requests, confirm Settings and tile reflect backend readback. Do not claim a saved preference equals powered or working hardware. Audit existing QS tests and UI refresh race, packaging/service worker caches, permissions and permission checks.
 5. On the handset install GNOME Maps via Software (org.gnome.Maps if available), use current-position action in foreground in both GNOME Maps and Nuxel Maps; include Nuxel Weather. Verify real satellite-origin fix, accuracy, age, physical movement, repeated acquisition, network-only and all-off negative tests, GNSS-only with assistance/network positioning disabled and internet unavailable. Reboot three times with GNSS on and off, confirm service lifecycle, policy and no stale coordinates; test suspend/resume and regressions. Preserve remote recovery and keep exact coordinates private.
 6. Record results in PWN-GNSS-FINAL-RESULTS.md and current-state doc; push branch and update PR, no merge/version bump without approval.
+
+## Status 2026-12-15 (session 2)
+
+Gate 3 (provider configuration lifecycle) is now implemented, packaged and
+**live-verified**: `nuxel-geoclue-source-config.path` triggers the root helper
+when the unprivileged bridge replaces the policy file, the helper edits only
+`[ip]`/`[wifi] enable=`, verifies effective readback and try-restarts a running
+GeoClue; `LocationSetSourcePolicy` returns `source_policy_enforced: true` from
+readback on network↔gnss-only transitions on the handset. Policy was restored
+to master-off; rail 0; MCU still in reset state.
+
+Still open: gate 1 (S1/S2 owner approval + ME2PE acquisition/solution protocol
+recovery — matching `gpsd`, `lhd`, `libwrappergps` extracted owner-locally;
+position engine/ME2PE decoding lives in gpsd, unrecovered), gates 2/4 (native
+receiver daemon + provider still blocked by gate 1), gates 5/6 (application,
+offline-sky and reboot acceptance). No hardware trial, no fix.

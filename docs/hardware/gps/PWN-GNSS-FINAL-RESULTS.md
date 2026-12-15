@@ -219,3 +219,25 @@ Requirement statuses use the mission taxonomy:
 6. Keep `nuxel-gnss-lhd.service` disabled/condition-gated; do not enable it
    without written owner approval. No kernel, boot image, DTB/DTBO, modem, EFS,
    or partition was modified by this pass.
+
+## Session 2 (2026-12-15) — provider-side source enforcement verified live
+
+| Item | Result | Classification |
+|---|---|---|
+| `tests/a72/test_location_provider.py` regression after `4f82a406` | 8 failures found; fixed legacy-master migration in `_write_policy`; 94 tests pass | HOST_TESTED |
+| Root GeoClue reconciliation helper (`location_source_policy.py`) | Rewritten: effective readback + `--check` + `try-restart` of running geoclue; 18 policy tests pass | HOST_TESTED |
+| `nuxel-geoclue-source-config.path` trigger | Live: policy replace → root oneshot → config changed, readback matched, `NRestarts=0` | LIVE_HARDWARE |
+| `source_policy_enforced` from readback | Live: `network_only`→`gnss_only` and back both returned `true` | LIVE_HARDWARE |
+| `geoclue.conf` follows policy | Live: `[ip]/[wifi] enable` true↔false in lockstep | LIVE_HARDWARE |
+| Packaging (rootfs build, live deploy map, verify parity) | Patched; not built into a new image | SOURCE_VERIFIED |
+| Matching `gpsd` + `lhd` + `libwrappergps` recovered from G975FXXS9DTK9 vendor | Extracted owner-locally; proves `GlPe`/`ME2PE_*` live in gpsd | SOURCE_VERIFIED (offline) |
+| ME2PE measurement/solution decode | **NOT RECOVERED** | BLOCKED_PROTOCOL |
+| S1 ROM probe / S2 firmware download | **NOT RUN — owner approval required** | BLOCKED_OWNER_APPROVAL |
+| Receiver-originated fix, apps, offline sky test, reboot cycles | **NOT RUN** | NOT_TESTED |
+
+Rollback for this session's deployment:
+`/var/lib/nuxel/pwn-gnss-final/rollback-20261215T113253Z/` holds the previous
+`bridge.py` and `geoclue.conf`. Restore them, remove
+`/etc/systemd/system/nuxel-geoclue-source-config.{service,path}` and their
+`multi-user.target.wants` links, `systemctl daemon-reload`, restart
+`nuxel-bridge.service`, and re-apply the previous policy file if needed.

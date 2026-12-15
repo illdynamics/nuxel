@@ -60,3 +60,48 @@ SSP report root-cause and handoff disagree about whether MCU_REQ/RESP is a readi
   GetVersion/download acceptance, no recovered GNSS acquisition/position RPC
   contract, no receiver-originated fix, and no application acceptance pass. See
   `docs/hardware/gps/PWN-GNSS-FINAL-RESULTS.md` for full matrix and rollback.
+
+## 2026-12-15 session 2 — provider-side source enforcement live-verified
+
+- Regression found on the branch: `tests/a72/test_location_provider.py` had
+  8 failures after `4f82a406` tightened unknown-source handling. A legacy
+  master-only toggle (`set_enabled(True)` on a document with no independent
+  source keys) lost its historical internet-location meaning. Fixed in
+  `LocationConnector._write_policy` (only a legacy document gains
+  `network_enabled=True`; explicit source preferences are never rewritten) and
+  covered by two new tests. Whole relevant suite now 94 passed.
+- Root GeoClue reconciliation is now real and live-verified on the handset:
+  - `services/nuxel-bridge/src/location_source_policy.py` was rewritten to
+    verify the effective on-disk `[ip]`/`[wifi]` `enable=` readback (success
+    only when it matches the persisted policy), offer `--check`, and
+    `systemctl try-restart` a *running* geoclue after an actual change.
+  - New `nuxel-geoclue-source-config.path` systemd unit triggers the root-owned
+    helper whenever the unprivileged bridge atomically replaces
+    `/var/lib/nuxel/permissions/location-policy.json`; the `.service` oneshot
+    is boot-ordered `Before=geoclue.service nuxel-bridge.service`.
+  - `bridge.GeoClueConnector._apply_source_config` no longer assumes its own
+    (unprivileged) write: `source_policy_enforced` is derived from effective
+    readback with a bounded (1.5 s) convergence wait.
+  - Packaged in `images/s10plus/build-phone-rootfs-inside-fedora.sh`,
+    `scripts/nuxel-deploy-live.py`, `tools/s10plus/verify-fedora-phone-rootfs.py`.
+  - Live on the handset: deployed with rollback under
+    `/var/lib/nuxel/pwn-gnss-final/rollback-20261215T113253Z/`, units enabled and
+    `nuxel-geoclue-source-config.path` active, `NRestarts=0`.
+    `LocationSetSourcePolicy` network→gnss-only and gnss-only→network both
+    returned `source_policy_enforced: true`, the helper journal showed
+    `changed:true` with effective readback, and `/etc/geoclue/geoclue.conf`
+    followed the policy (`enable=true`↔`false`). Policy was restored to the
+    pre-session `{"enabled": false}` state afterwards; rail remains `0`,
+    `nuxel-gnss-lhd` inactive, MCU still `mcu_probe=1 shutdown=1 resetting=1`,
+    no failed units.
+- Matching vendor artifacts now extracted from the owner-local Android 10
+  G975FXXS9DTK9 `vendor.img`: the hash-matched `lhd`
+  (`6362e80d…`, the Unicorn-tested binary) plus the matching `gpsd`
+  (`50244738…`) and `libwrappergps.so`. Architecture established: `lhd` owns
+  the BBD transport; the position engine (`GlPe*`) and `ME2PE_*` measurement
+  stream decoding live in `gpsd` (aarch64 only, not used in production). The
+  ME2PE message-id/format decode remains unrecovered — no guessed decoder was
+  merged.
+- Handset availability: the handset rebooted once mid-session (12:23 local,
+  not caused by any command in this session); it was reachable again and every
+  probe was re-verified after the reboot.
