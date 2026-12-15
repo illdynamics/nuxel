@@ -583,6 +583,8 @@ install -m 0644 /nuxel/configs/nuxel/orientation/orientation.json     "$STAGE/et
 install -m 0644 /nuxel/configs/nuxel/orientation/orientation.schema.json     "$STAGE/etc/nuxel/orientation/orientation.schema.json"
 install -m 0644 /nuxel/services/nuxel-orientation/systemd/nuxel-orientationd.service     "$STAGE/etc/systemd/system/nuxel-orientationd.service"
 install -m 0755 /nuxel/services/nuxel-orientation/nuxel_ssp_bridge.py     "$STAGE/usr/libexec/nuxel/nuxel-ssp-bridge"
+install -m 0644 /nuxel/services/nuxel-orientation/nuxel_mcu_owner.py      "$STAGE/usr/libexec/nuxel/nuxel_mcu_owner.py"
+install -m 0755 /nuxel/services/nuxel-orientation/nuxel_mcu_supervisor.py "$STAGE/usr/libexec/nuxel/nuxel-mcu-supervisor"
 install -m 0644 /nuxel/services/nuxel-orientation/systemd/nuxel-ssp-bridge.service     "$STAGE/etc/systemd/system/nuxel-ssp-bridge.service"
 # SSP firmware tooling is built from source inside the ARM64 builder.
 # Package only: no firmware trial, service enable, or device access at build time.
@@ -1160,6 +1162,10 @@ if [ "${NUXEL_ENABLE_LAUNCHER:-1}" = "1" ]; then
   # One explicit symlink per unit (verify-service-graph.py reads these lines).
   ln -sf ../seatd.service                "$STAGE/etc/systemd/system/multi-user.target.wants/seatd.service"
   ln -sf ../nuxel-orientationd.service   "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-orientationd.service"
+  # Shared BCM47752 MCU sensor lifecycle (native SSP bridge supervisor): the
+  # accelerometer/gyroscope stream must come up at boot and own the rail
+  # reference so a GPS power-off cannot cut the shared MCU.
+  ln -sf ../nuxel-ssp-bridge.service     "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-ssp-bridge.service"
   ln -sf ../nuxel-wayland.service        "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-wayland.service"
   # PERF18C: zero-copy is the default; the CPU bridge is installed but only as
   # an explicitly-selected recovery fallback (never auto-enabled).
