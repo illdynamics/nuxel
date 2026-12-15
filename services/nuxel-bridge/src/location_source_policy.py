@@ -29,7 +29,8 @@ def read_policy(path=POLICY):
 
 
 def network_source_enabled(doc):
-    return bool(doc.get("enabled", False)) and bool(doc.get("network_enabled", False))
+    return (doc.get("enabled", False) is True and
+            doc.get("network_enabled", doc.get("internet_location", doc.get("enabled"))) is True)
 
 
 def apply_policy(conf=CONF, policy=POLICY):

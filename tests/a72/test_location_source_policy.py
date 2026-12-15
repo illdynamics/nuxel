@@ -218,3 +218,34 @@ def test_interface_restore_fails_closed_when_gnss_policy_off():
                encoding="utf-8").read()
     assert "_location_policy_allows_gnss" in src
     assert 'name == "gps" and enabled and not _location_policy_allows_gnss()' in src
+
+
+def test_atomic_master_and_gnss_toggle_preserves_network_intent(tmp_path):
+    lc = _connector(tmp_path, FakeGeo())
+    lc.set_source_policy(enabled=True, gnss_enabled=True, network_enabled=True)
+    st = lc.set_source_policy(gnss_enabled=False)
+    assert st["enabled"] is True and st["gnss_enabled"] is False
+    assert st["network_enabled"] is True
+    assert st["source_mode"] == "network_only"
+    st = lc.set_source_policy(enabled=False, gnss_enabled=True)
+    assert st["enabled"] is False and st["gnss_enabled"] is True
+    assert st["source_mode"] == "disabled"
+
+
+def test_unknown_source_cannot_pass_strict_gnss_or_no_source(tmp_path):
+    lc = _connector(tmp_path, FakeGeo())
+    for source in ("", "geoclue2", "unknown"):
+        assert not lc._source_allowed(source, "unknown", {
+            "enabled": True, "gnss_enabled": True, "network_enabled": False})
+        assert not lc._source_allowed(source, "unknown", {
+            "enabled": True, "gnss_enabled": False, "network_enabled": False})
+
+
+def test_malformed_policy_strings_are_not_permission(tmp_path):
+    lc = _connector(tmp_path, FakeGeo())
+    with open(lc.POLICY_PATH, "w") as f:
+        json.dump({"enabled": "false", "gnss_enabled": "false",
+                   "network_enabled": "false", "assistance_enabled": "false"}, f)
+    policy = lc._read_policy_doc()
+    for key in ("enabled", "gnss_enabled", "network_enabled", "assistance_enabled"):
+        assert policy[key] is False

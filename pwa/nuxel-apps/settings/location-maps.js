@@ -112,20 +112,22 @@
   function savePolicy() {
     var b = bridge();
     if (!b || !b.call) return Promise.resolve(null);
-    function setMaster() {
-      return call('location', 'set-enabled', {
-        enabled: !!($('location-master') && $('location-master').checked)
-      });
-    }
-    function setSources() {
-      return call('location', 'set-source-policy', {
-        gnss_enabled: !!($('location-gnss') && $('location-gnss').checked),
-        network_enabled: !!($('location-network') && $('location-network').checked),
-        assistance_enabled: !!($('location-assistance') && $('location-assistance').checked)
-      });
-    }
-    return setMaster().then(setSources).then(function (st) {
-      renderLocation(st || {});
+    return call('location', 'set-source-policy', {
+      enabled: !!($('location-master') && $('location-master').checked),
+      gnss_enabled: !!($('location-gnss') && $('location-gnss').checked),
+      network_enabled: !!($('location-network') && $('location-network').checked),
+      assistance_enabled: !!($('location-assistance') && $('location-assistance').checked)
+    }).then(function (st) {
+      if (!st || st.success !== true) {
+        var detail = $('location-detail');
+        if (detail) detail.textContent = 'Policy not saved: ' + ((st && st.error) || 'bridge unavailable');
+        return st;
+      }
+      renderLocation(st);
+      if (st.source_policy_enforced !== true) {
+        var detail = $('location-detail');
+        if (detail) detail.textContent = 'Preferences saved; provider enforcement is not confirmed.';
+      }
       return st;
     });
   }

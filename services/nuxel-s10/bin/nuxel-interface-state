@@ -185,8 +185,8 @@ def _location_policy_allows_gnss():
     try:
         with open(LOCATION_POLICY, "r", encoding="utf-8") as fh:
             doc = json.load(fh)
-        return (bool(doc.get("enabled", False)) and
-                bool(doc.get("gnss_enabled", False)))
+        return (doc.get("enabled", False) is True and
+                doc.get("gnss_enabled", False) is True)
     except (OSError, ValueError, AttributeError):
         return False
 

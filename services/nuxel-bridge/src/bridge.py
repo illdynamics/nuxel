@@ -1864,17 +1864,18 @@ class LocationConnector:
             raw = {}
         doc = self._policy_defaults()
         if isinstance(raw, dict):
-            doc['enabled'] = bool(raw.get('enabled', False))
+            doc['enabled'] = raw.get('enabled', False) is True
             # Older documents had only the master switch and implicitly used
             # GeoClue's network sources.  Preserve that user's network setting
             # on migration while keeping GNSS explicitly opt-in and fail-closed.
-            doc['network_enabled'] = bool(raw.get(
-                'network_enabled', raw.get('internet_location', doc['enabled'])))
-            doc['gnss_enabled'] = bool(raw.get('gnss_enabled', False))
-            doc['assistance_enabled'] = bool(raw.get('assistance_enabled', False))
+            doc['network_enabled'] = raw.get(
+                'network_enabled', raw.get('internet_location', doc['enabled'])) is True
+            doc['gnss_enabled'] = raw.get('gnss_enabled', False) is True
+            doc['assistance_enabled'] = raw.get('assistance_enabled', False) is True
             doc['updated'] = raw.get('updated', 0)
-        elif raw:
-            doc['enabled'] = bool(raw)
+        elif raw is True:
+            doc['enabled'] = True
+            doc['network_enabled'] = True
         return doc
 
     def _read_policy(self):
@@ -1938,9 +1939,7 @@ class LocationConnector:
         # Legacy/unknown provider labels only exist when both switches are off
         # in old documents; they are accepted as approximate network location
         # under the migration default, never as satellite provenance.
-        return bool(doc.get('enabled')) and (bool(doc.get('network_enabled')) or
-                                             bool(doc.get('gnss_enabled')) or
-                                             not src or src == 'geoclue2')
+        return bool(doc.get('enabled')) and bool(doc.get('network_enabled'))
 
     def _provider_ready(self):
         if self.geoclue is None:
@@ -2323,19 +2322,21 @@ class LocationConnector:
         st['success'] = (st['enabled'] == enabled)
         return st
 
-    def set_source_policy(self, *, gnss_enabled=None, network_enabled=None,
+    def set_source_policy(self, *, enabled=None, gnss_enabled=None, network_enabled=None,
                           assistance_enabled=None):
         """Persist independent source controls and invalidate on any change."""
         doc = self._read_policy_doc()
-        before = (doc.get('gnss_enabled'), doc.get('network_enabled'),
+        before = (doc.get('enabled'), doc.get('gnss_enabled'), doc.get('network_enabled'),
                   doc.get('assistance_enabled'))
+        if enabled is not None:
+            doc['enabled'] = enabled
         if gnss_enabled is not None:
             doc['gnss_enabled'] = bool(gnss_enabled)
         if network_enabled is not None:
             doc['network_enabled'] = bool(network_enabled)
         if assistance_enabled is not None:
             doc['assistance_enabled'] = bool(assistance_enabled)
-        after = (doc.get('gnss_enabled'), doc.get('network_enabled'),
+        after = (doc.get('enabled'), doc.get('gnss_enabled'), doc.get('network_enabled'),
                  doc.get('assistance_enabled'))
         if before != after or not doc.get('enabled'):
             # A source switch is a privacy boundary: revoke existing leases and
@@ -2360,7 +2361,7 @@ class LocationConnector:
             geo_cfg = {'applied': bool(ok), 'detail': detail}
         st = self.get_status(include_coordinates=False)
         st['provider_source_config'] = geo_cfg
-        st['source_policy_enforced'] = bool(geo_cfg is None or geo_cfg.get('applied'))
+        st['source_policy_enforced'] = bool(geo_cfg and geo_cfg.get('applied'))
         st['requested'] = {
             'gnss_enabled': bool(doc.get('gnss_enabled')),
             'network_enabled': bool(doc.get('network_enabled')),
@@ -3383,9 +3384,13 @@ class NuxelBridgeService(dbus.service.Object):
             p = json.loads(policy_json or '{}')
             if not isinstance(p, dict):
                 raise ValueError('policy must be a JSON object')
+            if any(k not in ('enabled', 'gnss_enabled', 'network_enabled', 'assistance_enabled')
+                   or type(v) is not bool for k, v in p.items()):
+                raise ValueError('source policy values must be JSON booleans with recognized keys')
         except (TypeError, ValueError) as exc:
             return json.dumps({'success': False, 'error': 'invalid policy: %s' % exc})
         return json.dumps(self.location.set_source_policy(
+            enabled=p.get('enabled'),
             gnss_enabled=p.get('gnss_enabled') if 'gnss_enabled' in p else None,
             network_enabled=p.get('network_enabled') if 'network_enabled' in p else None,
             assistance_enabled=p.get('assistance_enabled') if 'assistance_enabled' in p else None,
