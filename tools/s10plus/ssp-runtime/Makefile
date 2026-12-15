@@ -25,3 +25,4 @@ check:
 	python3 -m unittest -v test_extract_gnss_symbols.py
 	python3 -m unittest -v test_meif_codec.py
 	python3 -m unittest -v test_meif_command_frame.py
+	python3 -m unittest -v test_meif_message_catalog.py

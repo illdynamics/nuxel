@@ -189,3 +189,43 @@ physical powered acquisition trial through the single shared owner, production
 service/GeoClue/portal integration, both Maps applications, offline sky test,
 reboot persistence, and regression. No hardware command was sent, no fix
 claimed, no merge/release.
+
+## 2026-12-15 session IX — full MEIF send-direction catalog + transport path verified (offline)
+
+- Checkpoint `7c6ad25f` confirmed (matches `origin/cs/pwn-gnss-final`); all five
+  DTK9 artifacts hash-verified via `verify_gnss_artifacts.py` (identity ok,
+  `hardware_verified=false`). Sensor infrastructure live on handset: `nuxel-ssp-bridge`
+  active (supervisor 67109 + bridge 68232), single owner of `/dev/ttyBCM` and
+  `/dev/bbd_sensor`, MCU `whoami 0x55`, `enable=0x3`, rail 1, fresh accel+gyro.
+  No second transport opened, no hardware trial, no fix claimed.
+- Recovered the complete send-direction MEIF message-id catalog by cross-referencing
+  immediate `mov wN,#0x81xx` constants against producer-family symbol boundaries in
+  the matched `gpsd`. Three families own the ids:
+  - `GlPePexHostEncoder` (0x47d490..0x47e2f8): 0x8181/0x8182 (SendMicroNavLto),
+    0x8183 (SendMicroNavConfig), 0x8187 (SendAsstTime), 0x818b (SendAsstPos),
+    0x818c (SendMicroNavFixStatus), 0x818e (SendReqInfo/SendUtcTimeAiding),
+    0x81d0 (SendNvMemInfoToMicroNav).
+  - `GlMeMeifCodec` (0x485b08..0x487528): 0x8002/0x8004, 0x8183, 0x8185, 0x818c.
+  - `GlMeSrdReceiverParametersProgrammer` (0x5497d4..): 0x8101..0x81f9 receiver
+    search/track/common parameter blocks, funnelled through transaction helper
+    0x5d0094 (serialization walk 0x74acd0..0x74b1c0). 0x81b5 (27 refs) left UNKNOWN.
+  New modules `meif_message_catalog.py` + 6 tests, wired into ssp-runtime `make check`
+  (all pass). Documented in PWN-GNSS-MEIF-COMMAND-ENCODER.md §6.
+- Established the `j`/`t` MicroNav Config args are opaque passthrough values:
+  `GlPePexHostEncoder::SendMicroNavConfig(j,t)` (0x47d974) stores them verbatim;
+  they are produced by `GlReqSm` (not the encoder). `GlDineCtrl::SetSensorHubConfig`
+  (0x4815f8) masks t with 0xffffffe8 (low 3 bits cleared) — recorded fact, semantic
+  not yet reduced. No bit-level j/t meaning claimed.
+- Confirmed the transport path: `gpsd` (GlPe position engine + GlMeMeifCodec) ->
+  `GlLhdInterface::SendMessage` (lhd 0x1b17c) -> `LhdAsicCom` -> `/dev/ttyBCM`.
+  `lhd` is the BBD transport owner; the MeifCodec `WrapPacketAndSend` vtable slot
+  +112 (0x5d0094 analogue) is the final send callback. BBD TL/RPC framing over
+  ttyBCM is already handled by the shared sensor bridge/loader (nuxel_bbd_flash.c
+  TL/RPC CRC-8), so GNSS must multiplex over the same owner rather than re-own it.
+
+Still open (unchanged priority): the exact acquisition ORDER and receiver/aiding
+argument values (GlReqSm + GlMeSrdUpstreamMgr + GlMeSrdReceiverParametersProgrammer
+vtable trace end-to-end), normal continuous measurement decoding, the host-side
+navigation solver (RTKLIB or reimplementation), and the physical powered
+acquisition trial through the single shared owner. No hardware command sent, no
+merge/release.

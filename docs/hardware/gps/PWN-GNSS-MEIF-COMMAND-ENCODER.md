@@ -167,3 +167,73 @@ general continuous navigation.
 Nothing in this module or document is a guessed command; the bytes are exact,
 but the acquisition ORDER and argument values are still unverified and remain
 gated.
+
+## 6. Session IX update — full send-direction message-id catalog (verified)
+
+A new `tools/s10plus/ssp-runtime/meif_message_catalog.py` records, for every
+0x81xx send-direction id observed in the matched `gpsd`, the producer family,
+the producer function and virtual address, and (where reduced) the semantic.
+All ids were read from immediate `mov wN,#0x81xx` operands plus symbol
+boundaries — nothing is inferred from a symbol name alone.
+
+### 6a. Three producer families own the 0x81xx range
+
+| producer | address range | role |
+|---|---|---|
+| `GlPePexHostEncoder` | 0x47d490..0x47e2f8 | host position-engine encoder feeding the MicroNav co-processor |
+| `GlMeMeifCodec` | 0x485b08..0x487528 | main MEIF wire codec (0x93a5 framing, 0x8002/0x8004, 0x8183/0x8185/0x818c) |
+| `GlMeSrdReceiverParametersProgrammer` | 0x5497d4..0x54f000 | receiver search/track/common parameter serialization (0x8101..0x81f9) |
+
+### 6b. PEX host encoder message map (verified)
+
+| id | function | address | meaning |
+|---|---|---|---|
+| 0x8181 | `SendMicroNavLto` | 0x47d5c0 | MicroNav LTO aiding (first sub-message) |
+| 0x8182 | `SendMicroNavLto` | 0x47d5c0 | MicroNav LTO aiding (second sub-message) |
+| 0x8183 | `SendMicroNavConfig` | 0x47d974 | MicroNav config (`j`,`t` passthrough) |
+| 0x8187 | `SendAsstTime` | 0x47dbd0 | assisted reference time |
+| 0x818b | `SendAsstPos` | 0x47dec4 | assisted position |
+| 0x818c | `SendMicroNavFixStatus` | 0x47dc78 | host fix status fed back to MicroNav |
+| 0x818e | `SendReqInfo` / `SendUtcTimeAiding` | 0x47dff0 | PEX request info / UTC time aiding |
+| 0x81d0 | `SendNvMemInfoToMicroNav` | 0x47da64 | NVMEM info to MicroNav |
+
+### 6c. The `j`/`t` MicroNav Config arguments are opaque passthrough values
+
+`GlPePexHostEncoder::SendMicroNavConfig(j, t)` (0x47d974) does not compute
+`j`/`t` from bit fields: it stores the caller-supplied `j` (u32 at +8) and
+`t` (u16 at +12) verbatim into the 0x8183 sub-frame, obtains the next transmit
+sequence, and frames it. The values are produced by the caller in `GlReqSm`
+(acquisition/standby state decisions), not by the encoder. No bit-level
+meaning for `j`/`t` is therefore claimed here.
+
+Separately, `GlDineCtrl::SetSensorHubConfig(j, t)` (0x4815f8) masks `t` with
+`0xffffffe8` (clearing the low 3 bits) before dispatch, and
+`GlMeSrdUpstreamMgr::SetSensorHubConfig` is the vtable-side consumer. The
+reason for the low-3-bit clear is not yet reduced; it is recorded as an
+observed fact, not a semantic.
+
+### 6d. Receiver-parameter message ids (0x8101..0x81f9)
+
+The `GlMeSrdReceiverParametersProgrammer` serialization walk (0x74acd0..0x74b1c0)
+funnels each receiver search/track/common parameter block into the transaction
+send helper 0x5d0094 with one of the following ids (recorded, payload layouts
+not yet individually reduced): 0x8101, 0x810a, 0x8115, 0x811e, 0x8125, 0x812f,
+0x813e, 0x8146, 0x814d, 0x8150, 0x8168, 0x816d, 0x8171, 0x817c, 0x8185,
+0x818d, 0x8194, 0x819f, 0x81a0, 0x81a1, 0x81a2, 0x81ab, 0x81b1, 0x81b2,
+0x81b5, 0x81b9, 0x81c0, 0x81c1, 0x81c7, 0x81c8, 0x81ce, 0x81d8, 0x81e3,
+0x81e6, 0x81ee, 0x81f9.
+
+0x81b5 is the most frequently referenced id (27 immediate uses across the
+binary) and is left with UNKNOWN semantic rather than guessed.  The receive
+side is separately enumerated by `GlMeMeifCodec::SetInputPacket` (0x486584),
+which dispatches 0x8002, 0x8004 and the 0x8100/0x8101/0x8102 prefixes.
+
+## 7. Remaining Phase 2 work (narrowed, still gated)
+
+The encoder and the full id catalog are now verified. What remains before any
+physical acquisition is the exact ORDER and argument values of the receiver
+parameter/aiding/start sequence, which is driven by `GlReqSm` +
+`GlMeSrdUpstreamMgr` + `GlMeSrdReceiverParametersProgrammer` vtable slots and
+must still be traced end-to-end; plus the actual transport `GlLhdInterface`
+residing in the matched `lhd` binary (BBD TL/RPC framing over /dev/ttyBCM).
+No guessed command reaches hardware.
