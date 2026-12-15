@@ -192,3 +192,14 @@ Source: https://github.com/Linux4/android_kernel_samsung_exynos9820/blob/f7194c1
 **End-to-end gate remains open:** libcamera/soft ISP, PipeWire policy, portal, GTK/PWA app, independent Snapshot via Software, physical photo plus synchronized intelligible mic audio video, and reboot/endurance/regression remain unverified. Treat any percentage as engineering estimate only; no physical camera capture has passed.
 
 Historical sections 11, 13.2 and 15 retain the agent's original hypothesis for traceability; the exact board source and vendor CIS registrations above supersede the alleged FIMC-exclusive sensor I2C transport and mistaken 7-bit address changes. Readback of the live sysfs clients is still pending.
+
+## 17. TWRP session 2026-12-15 (BOOT-only camera kernel + authoritative evidence)
+
+- LIVE_VERIFIED: sda14 BOOT flashed with camera kernel Image #7 (SHA256 1e6ee31e..., embedded in boot image 1c7899a1...), readback matched. sda12 dtb (abc9d45d...) and sda13 dtbo (de3bc025...) UNCHANGED known-good.
+- LIVE_VERIFIED: reboot -> Linux 4.14.253-g73727632c863-dirty #7, bootloader G975FXXSEFUL1 rev 26, ZeroTier SSH restored. All existing Nuxel preserved (phoc, pipewire, pipewire-pulse, wireplumber, flatpak-portal, GPU card0/renderD128, DRM, SSP, USB-C typec, no failed units, no panic/oops/IOMMU fault at 7+ min).
+- LIVE_VERIFIED: modules rebuilt natively (s5k-cis.c fixed, sha 79bfd60d...), installed to /lib/modules/$KVER, depmod clean. All 5 load with correct deps. Native drivers do NOT bind (live DT still vendor sensor-module/FIMC compatibles) -> overlay activation remains the gate.
+- LIVE_VERIFIED (read-only): GPIO phandle->controller map 0x96=gpg2, 0x2f4=gpg0, 0x1a3=gpc1, 0x8b=gpg3, 0x17b=gpg4. 3P9 reset=gpg0/3 (was wrongly gpg4/3). OIS reset gpg0/6 (2L4,3M3). subcam mux gpg4/3 (3M3,3J1). 4HA reset gpg2/3.
+- SOURCE_VERIFIED: DTBO symbol/regulator map. 2L4 six supplies correct (s2mpb03 __ldo{1..6}). 3P9 vtio=s2mpb02-ldo6=VDDIO_1.8V_VT (was missing, now added). 2L4 retention VDDD_RET_1.0V_CAM=1,025,000 uV per vendor SET_PIN_VOLTAGE. Shared rail: 3P9 vtio == 3J1 iovdd == VDDIO_1.8V_VT (needs shared refcount/exclusivity).
+- OFFLINE_TESTED: 51 camera offline gates pass, 3 handoff tests pass, overlay compiles (dtc exit 0, no errors).
+- Commits 5f85060f, a8bfa8cb, b333623a pushed to cs/pwn-cam-final.
+- BLOCKED/remaining (NOT first light): DT overlay merge against entry[9] + S-Boot acceptance (historical hard-hang), program 2L4 retention voltage in driver, shared rail ownership, OIS/AF rails + AK7374, then libcamera/ISP/PipeWire/portal/apps/physical A/V/endurance/reboots. CAMERA_FULLY_FUNCTIONAL remains NOT reached this session.
