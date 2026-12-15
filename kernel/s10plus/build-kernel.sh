@@ -384,7 +384,12 @@ fi
 
 if [[ "$ENABLE_CAMERA" = 1 ]]; then
     cp "${KOUT}/.config" "${KOUT}/.config.pre-camera"
-    for pair in MEDIA_CONTROLLER=y VIDEO_V4L2_SUBDEV_API=y V4L2_FWNODE=m VIDEOBUF2_DMA_CONTIG=m VIDEO_S10_CAMERA=m; do
+    for pair in MEDIA_CONTROLLER=y VIDEO_V4L2_SUBDEV_API=y V4L2_FWNODE=m VIDEOBUF2_DMA_CONTIG=m VIDEO_S10_CAMERA=m MUX_GPIO=m; do
+        # Preserve already built-in dependencies; the config delta gate rejects downgrades.
+        if [[ "${pair#*=}" = m && "${pair%%=*}" != VIDEO_S10_CAMERA ]] && \
+           grep -qx "CONFIG_${pair%%=*}=y" "${KOUT}/.config.pre-camera"; then
+            continue
+        fi
         "${KSRC}/scripts/config" --file "${KOUT}/.config" \
             --set-val "${pair%%=*}" "${pair#*=}"
     done

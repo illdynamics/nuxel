@@ -59,7 +59,18 @@ class Tests(unittest.TestCase):
             old.write_text('CONFIG_VIDEO_EXYNOS_FIMC_IS2=y\nCONFIG_OTHER=y\n')
             new.write_text(old.read_text()+''.join(f'CONFIG_{k}={v}\n' for k,v in stage.REQUIRED.items()))
             stage.verify_config(old, new)
-            new.write_text(new.read_text().replace('CONFIG_OTHER=y', 'CONFIG_OTHER=n'))
+            good = new.read_text()
+            new.write_text(good.replace('CONFIG_MUX_GPIO=m', '# CONFIG_MUX_GPIO is not set'))
+            with self.assertRaises(ValueError):
+                stage.verify_config(old, new)
+            new.write_text(good.replace('CONFIG_MUX_GPIO=m', 'CONFIG_MUX_GPIO=y'))
+            stage.verify_config(old, new)
+            old.write_text(old.read_text()+'CONFIG_MUX_GPIO=y\n')
+            new.write_text(good)
+            with self.assertRaises(ValueError):
+                stage.verify_config(old, new)
+            old.write_text(old.read_text().replace('CONFIG_MUX_GPIO=y\n', ''))
+            new.write_text(good.replace('CONFIG_OTHER=y', 'CONFIG_OTHER=n'))
             with self.assertRaises(ValueError):
                 stage.verify_config(old, new)
 

@@ -12,7 +12,7 @@ ANCHOR = 'source "drivers/media/platform/exynos/fimc-is2/Kconfig"'
 OBJECT = 'obj-$(CONFIG_VIDEO_S10_CAMERA) += s10-camera-v4l2/'
 REQUIRED = dict(MEDIA_CONTROLLER='y', VIDEO_V4L2_SUBDEV_API='y',
                 V4L2_FWNODE='m', VIDEOBUF2_DMA_CONTIG='m',
-                VIDEO_S10_CAMERA='m', MULTIPLEXER='m')
+                VIDEO_S10_CAMERA='m', MULTIPLEXER='m', MUX_GPIO='m')
 
 
 def config(path):
@@ -34,7 +34,7 @@ def verify_config(baseline, candidate):
     for key, want in REQUIRED.items():
         have = new.get(key, 'n')
         if have != want and not (key in ('V4L2_FWNODE', 'VIDEOBUF2_DMA_CONTIG',
-                                         'MULTIPLEXER') and have == 'y'):
+                                         'MULTIPLEXER', 'MUX_GPIO') and have == 'y'):
             raise ValueError(f'CONFIG_{key}={have}, expected {want}')
     if old.get('VIDEO_EXYNOS_FIMC_IS2') != 'y' or new.get('VIDEO_EXYNOS_FIMC_IS2') != 'y':
         raise ValueError('vendor FIMC rollback must remain built in')
@@ -43,7 +43,7 @@ def verify_config(baseline, candidate):
     unexpected = changed - REQUIRED.keys()
     if unexpected:
         raise ValueError('unexpected camera config delta: ' + ', '.join(sorted(unexpected)))
-    for key in ('V4L2_FWNODE', 'VIDEOBUF2_DMA_CONTIG', 'MULTIPLEXER'):
+    for key in ('V4L2_FWNODE', 'VIDEOBUF2_DMA_CONTIG', 'MULTIPLEXER', 'MUX_GPIO'):
         if old.get(key) == 'y' and new.get(key) != 'y':
             raise ValueError(f'CONFIG_{key} downgraded from built-in')
     print('CAMERA_CONFIG_DELTA_OK:', ', '.join(sorted(changed)))

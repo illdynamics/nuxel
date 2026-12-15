@@ -84,6 +84,7 @@ struct s5k_model {
 	u8 orientation;
 	const char * const *supplies;
 	unsigned int num_supplies;
+	unsigned int retention_uv;
 	int mux_state;
 	bool reset_before_clk;
 	unsigned int exposure_min, exposure_margin;
@@ -203,6 +204,8 @@ static const struct s5k_model s5k2l4_model = {
 	.mbus_code = S5K_MBUS_CODE,
 	.orientation = 0x03,
 	.supplies = s5k2l4_supplies, .num_supplies = ARRAY_SIZE(s5k2l4_supplies),
+	/* rev26 vendor NORMAL ON and HW INIT request 1.025 V. */
+	.retention_uv = 1025000,
 	.mux_state = -1,
 	.reset_before_clk = false,
 	.exposure_min = 16, .exposure_margin = 48,
@@ -332,6 +335,18 @@ static int s5k_power_on(struct device *dev)
 	}
 
 	for (i = 0; i < m->num_supplies; i++) {
+		/* Set the dedicated retention rail before enabling it. Refuse
+		 * power-up if the PMIC cannot honor the vendor voltage.
+		 */
+		if (m->retention_uv && !strcmp(s->supplies[i].supply, "retention")) {
+			ret = regulator_set_voltage(s->supplies[i].consumer,
+						    m->retention_uv, m->retention_uv);
+			if (ret) {
+				dev_err(dev, "retention voltage %u uV: %d\n",
+					m->retention_uv, ret);
+				goto err_supplies;
+			}
+		}
 		ret = regulator_enable(s->supplies[i].consumer);
 		if (ret) {
 			dev_err(dev, "supply %s: %d\n", s->supplies[i].supply, ret);
