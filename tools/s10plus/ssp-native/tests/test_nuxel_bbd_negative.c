@@ -190,6 +190,22 @@ static void test_identity_version_mismatch(void)
     assert(!identity_ok(0, 0, 0));
 }
 
+/* --- S1 ROM-identity w0 gate --------------------------------------------
+ * --rom-probe must NOT return ROM_IDENTIFIED (exit 10) unless the CRC-valid
+ * GetVersion w0 matches EXPECT_ASIC.  A CRC-valid id-3 reply with a wrong w0
+ * is EXIT_VERSION_MISMATCH (8).
+ *
+ * This test calls rom_identity_exit_for_w0() — the EXACT helper used by
+ * main()'s ROM phase — so it exercises the real production decision path,
+ * not a re-derived predicate. */
+static void test_rom_w0_identity_gate(void)
+{
+    assert(rom_identity_exit_for_w0(EXPECT_ASIC) == EXIT_ROM_IDENTIFIED);
+    assert(rom_identity_exit_for_w0(0x12345678u) == EXIT_VERSION_MISMATCH);
+    assert(rom_identity_exit_for_w0(0u) == EXIT_VERSION_MISMATCH);
+    assert(rom_identity_exit_for_w0(EXPECT_ASIC ^ 0xFFFFFFFFu) == EXIT_VERSION_MISMATCH);
+}
+
 /* --- RPC/TL framing edge cases ------------------------------------------ */
 static void test_rpc_field_boundaries(void)
 {
@@ -626,6 +642,7 @@ int main(void)
     test_f0_f5_malformed_truncated();
     test_header_decode_edge_cases();
     test_identity_version_mismatch();
+    test_rom_w0_identity_gate();
     test_rpc_field_boundaries();
     test_tl_build_oversize_payload_fails();
     test_rx_wrong_crc_all_bit_positions();

@@ -35,6 +35,8 @@ check: $(OUT)/test_nuxel_bbd_download $(OUT)/test_nuxel_bbd_flash $(OUT)/test_nu
 	python3 -S tests/test_verify_embedded_patch.py
 	python3 -S ../ssp-runtime/check_protocol_replay.py --decoder $(OUT)/nuxel_bbd_download --summary
 	python3 tests/test_trial_watchdog.py
+	python3 tests/test_trial_watchdog_lease.py
+	bash tests/test_trial_guard.sh
 
 clean:
 	rm -rf $(OUT)

@@ -792,6 +792,25 @@ static int patch_load_and_verify(struct patch *pt)
     return 0;
 }
 
+/*
+ * Production ROM-identity decision.  A CRC-valid GetVersion response whose
+ * w0 matches the pinned BCM47752 ASIC word is a genuine ROM identity; any
+ * other w0 (including a well-formed but wrong-version reply) is a version
+ * mismatch and must NOT map to ROM_IDENTIFIED.
+ *
+ * This is the SINGLE decision point used by main() for both the S1
+ * (--rom-probe) and S2 (--flash) ROM phase.  Tests exercise this exact
+ * function, not a duplicated predicate.
+ */
+static int rom_identity_exit_for_w0(uint32_t w0)
+{
+    if (w0 == EXPECT_ASIC)
+        return EXIT_ROM_IDENTIFIED;
+    logx("GetVersion w0 mismatch: got=0x%08x expected=0x%08x",
+         w0, (uint32_t)EXPECT_ASIC);
+    return EXIT_VERSION_MISMATCH;
+}
+
 /* Distinct result string for a code. */
 static const char *exit_name(int c)
 {
@@ -965,6 +984,17 @@ int main(int argc, char **argv)
             goto out;
         }
         logx("boot ROM identified: GetVersion reply w0=0x%08x", sess.version_w0);
+
+        /*
+         * S1 (and S2 ROM phase) MUST require a genuine CRC-valid response
+         * whose w0 matches the pinned ASIC word.  A CRC-valid id-3 reply with
+         * an unknown/wrong w0 is NOT boot-ROM identity; it must not map to
+         * ROM_IDENTIFIED (exit 10).  Distinguish it as VERSION_MISMATCH.
+         * This is the single production decision path.
+         */
+        ret = rom_identity_exit_for_w0(sess.version_w0);
+        if (ret != EXIT_ROM_IDENTIFIED)
+            goto out;
     }
 
     /*
