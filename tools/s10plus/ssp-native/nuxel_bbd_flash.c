@@ -114,7 +114,7 @@ enum exit_code {
     EXIT_IDENTITY_INVALID   = 1,
     EXIT_TRANSPORT_UNAVAIL  = 2,
     EXIT_ROM_HANDSHAKE_TMO  = 3,
-    EXIT_ROM_IDENTIFIED    = 10, /* dedicated ROM-identity-only success */
+    EXIT_ROM_IDENTIFIED    = 10, /* legacy exit name: valid version exchange, not independent ROM proof */
     EXIT_INVALID_RESPONSE   = 4,
     EXIT_TRANSFER_REJECTED  = 5,
     EXIT_TRANSFER_INCOMPLETE= 6,
@@ -555,6 +555,7 @@ struct session {
     bool got_version;      /* a GetVersion RPC response decoded */
     uint16_t last_rpc_id;
     uint32_t version_w0;   /* first LE32 of version reply (if present) */
+    uint32_t version_w1, version_w2;
     int rpc_count;
 
     /* verdict accumulation */
@@ -590,8 +591,13 @@ static void on_pkt(const struct rx_pkt *pkt, void *ctx)
                 s->got_version = true;
                 s->version_w0 = (uint32_t)v.payload[0] | ((uint32_t)v.payload[1] << 8) |
                                     ((uint32_t)v.payload[2] << 16) | ((uint32_t)v.payload[3] << 24);
+                s->version_w1 = (uint32_t)v.payload[4] | ((uint32_t)v.payload[5] << 8) |
+                                    ((uint32_t)v.payload[6] << 16) | ((uint32_t)v.payload[7] << 24);
+                s->version_w2 = (uint32_t)v.payload[8] | ((uint32_t)v.payload[9] << 8) |
+                                    ((uint32_t)v.payload[10] << 16) | ((uint32_t)v.payload[11] << 24);
                 if (g_verbose)
-                    logx("GetVersion RESPONSE (id=3): w0=0x%08x (payload %u bytes)", s->version_w0, v.len);
+                    logx("GetVersion RESPONSE (id=3): w0=0x%08x w1=0x%08x w2=0x%08x (payload %u bytes)",
+                         s->version_w0, s->version_w1, s->version_w2, v.len);
             }
             if (g_verbose)
                 logx("  RPC id=%u len=%u", v.id, v.len);
@@ -664,6 +670,7 @@ static void op_reset(struct session *s)
     s->got_version = false;
     s->last_rpc_id = 0;
     s->version_w0 = 0;
+    s->version_w1 = s->version_w2 = 0;
     s->rpc_count = 0;
 }
 
@@ -821,11 +828,10 @@ static const char *exit_name(int c)
  * operation.  It is the ONLY device-touching code path reachable by
  * --rom-probe.  Returns an exit_code.
  *
- * Autobaud reconciliation: vendor kernel bcm477x_rpc_get_version sends 32 x
- * 0x80; the lhd disassembly (VA 0xdfe4) sends 36.  We honour the vendor value
- * FIRST (32), and only if that yields no reply do we attempt the 36-byte form
- * as a secondary, still-bounded variant.  Each attempt has its own bounded
- * timeout; the total remains under the single-trial limit.
+ * Autobaud reconciliation: one invocation sends exactly one reviewed variant.
+ * 32 bytes is the kernel reference; 36 bytes is the matched lhd reference.
+ * A second variant needs a separately reviewed trial, never a hidden retry.
+ * A CRC-valid response is transport first light, not proof of boot-ROM state.
  */
 enum rom_probe_result {
     ROM_PROBE_OK = 0,
@@ -835,40 +841,36 @@ enum rom_probe_result {
     ROM_PROBE_TRANSPORT,
 };
 
-static enum rom_probe_result rom_identity_probe(struct session *s)
+static enum rom_probe_result rom_identity_probe(struct session *s, size_t ab_len)
 {
-    int attempt;
+    uint8_t ab[36];
     int gr;
+    if (ab_len != 32 && ab_len != 36) return ROM_PROBE_TRANSPORT;
+    if (g_cancelled) return ROM_PROBE_CANCELLED;
+    memset(ab, 0x80, sizeof ab);
 
-    for (attempt = 0; attempt < 2; attempt++) {
-        size_t ab_len = (attempt == 0) ? 32 : 36;
-        uint8_t ab[36];
-        memset(ab, 0x80, sizeof ab);
-
-        op_reset(s);
-        if (write_all(s->fd_tty, ab, ab_len) < 0) {
-            logx("autobaud(%zu) write: %s", ab_len, strerror(errno));
-            return ROM_PROBE_TRANSPORT;
-        }
-        logx("autobaud sent (%zu x 0x80)", ab_len);
-        usleep(20 * 1000);
-
-        /* Flush any staled partial bytes before the fresh GetVersion window. */
-        pump(s, 50);
-
-        gr = reliable_rpc(s, RPC_GET_VERSION, NULL, 0, 2500);
-        if (gr == SSI_ENOTACK)
-            return ROM_PROBE_NACK;
-        if (gr == -ECANCELED)
-            return ROM_PROBE_CANCELLED;
-        if (gr == 0 && s->got_version && s->rpc_count > 0) {
-            logx("boot ROM identified (autobaud=%zu): GetVersion w0=0x%08x",
-                 ab_len, s->version_w0);
-            return ROM_PROBE_OK;
-        }
-        logx("autobaud=%zu: no valid GetVersion reply (packets=%d crc_err=%d malformed=%d rpc=%d)",
-             ab_len, s->rx.packets, s->rx.crc_err, s->rx.malformed, s->rpc_count);
+    op_reset(s);
+    if (write_all(s->fd_tty, ab, ab_len) < 0) {
+        logx("autobaud(%zu) write: %s", ab_len, strerror(errno));
+        return g_cancelled ? ROM_PROBE_CANCELLED : ROM_PROBE_TRANSPORT;
     }
+    logx("autobaud sent (%zu x 0x80)", ab_len);
+    usleep(20 * 1000);
+
+    /* Drain old complete packets before the one fresh request. */
+    pump(s, 50);
+    if (g_cancelled) return ROM_PROBE_CANCELLED;
+    gr = reliable_rpc(s, RPC_GET_VERSION, NULL, 0, 2500);
+    if (gr == SSI_ENOTACK) return ROM_PROBE_NACK;
+    if (gr == -ECANCELED) return ROM_PROBE_CANCELLED;
+    if (gr == 0 && s->got_version && s->rpc_count > 0) {
+        logx("version response (autobaud=%zu): w0=0x%08x w1=0x%08x w2=0x%08x; ROM/app classification requires independent evidence",
+             ab_len, s->version_w0, s->version_w1, s->version_w2);
+        return ROM_PROBE_OK;
+    }
+    if (gr != -ETIMEDOUT) return ROM_PROBE_TRANSPORT;
+    logx("autobaud=%zu: no valid GetVersion reply (packets=%d crc_err=%d malformed=%d rpc=%d)",
+         ab_len, s->rx.packets, s->rx.crc_err, s->rx.malformed, s->rpc_count);
     return ROM_PROBE_TIMEOUT;
 }
 
@@ -879,6 +881,8 @@ int main(int argc, char **argv)
     bool flash = false;
     bool rom_probe = false;
     bool passthru_attempted = false;
+    bool autobaud_explicit = false;
+    size_t autobaud_len = 32;
     int i, ret = 0;
     uint32_t memdest_first = 0;
 
@@ -889,10 +893,15 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--flash")) flash = true;
         else if (!strcmp(argv[i], "--rom-probe")) rom_probe = true;
+        else if (!strcmp(argv[i], "--autobaud=32") || !strcmp(argv[i], "--autobaud=36")) {
+            if (autobaud_explicit) { ret = EXIT_USAGE; goto out; }
+            autobaud_explicit = true;
+            autobaud_len = !strcmp(argv[i], "--autobaud=36") ? 36 : 32;
+        }
         else if (!strcmp(argv[i], "--verbose")) g_verbose = 1;
         else {
             fprintf(stderr,
-                "usage: %s [--rom-probe] [--flash] [--verbose]\n"
+                "usage: %s [--rom-probe | --flash] [--autobaud=32|--autobaud=36] [--verbose]\n"
                 "  --rom-probe : open transport, autobaud, GetVersion ONLY. Never writes firmware"
                 "                and never starts the application.\n"
                 "  --flash     : FULL firmware download + app-start (separately authorized).\n"
@@ -908,6 +917,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "--flash and --rom-probe are mutually exclusive\n");
         ret = EXIT_USAGE; goto out;
     }
+
+    if (autobaud_explicit && !flash && !rom_probe) { ret = EXIT_USAGE; goto out; }
 
     if (patch_load_and_verify(&pt)) { ret = EXIT_IDENTITY_INVALID; goto out; }
 
@@ -950,7 +961,7 @@ int main(int argc, char **argv)
      *      start.
      */
     {
-        enum rom_probe_result pr = rom_identity_probe(&sess);
+        enum rom_probe_result pr = rom_identity_probe(&sess, autobaud_len);
         if (pr == ROM_PROBE_NACK) {
             logx("GetVersion rejected (NACK)");
             ret = EXIT_TRANSFER_REJECTED;
@@ -964,7 +975,7 @@ int main(int argc, char **argv)
             ret = EXIT_ROM_HANDSHAKE_TMO;
             goto out;
         }
-        logx("boot ROM identified: GetVersion reply w0=0x%08x", sess.version_w0);
+        logx("GetVersion exchange received; no ROM/app phase proof from response alone");
     }
 
     /*

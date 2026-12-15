@@ -436,8 +436,9 @@ static void test_rom_probe_never_writes_firmware(void)
     s.seq = 1; s.rel_seq = 1;
 
     /* No reply is ever written to fd[1]; rom_identity_probe must time out. */
-    enum rom_probe_result r = rom_identity_probe(&s);
+    enum rom_probe_result r = rom_identity_probe(&s, 32);
     assert(r == ROM_PROBE_TIMEOUT);
+    assert(nuxel_test_rpc_ids_seen_n == 1);
 
     /* Safety boundary: only GetVersion (0) may have been submitted. */
     {
@@ -488,12 +489,14 @@ static void test_rom_probe_success_never_writes_firmware(void)
         _exit(0);
     }
 
-    enum rom_probe_result r = rom_identity_probe(&s);
+    enum rom_probe_result r = rom_identity_probe(&s, 32);
     /* Reap child regardless of probe outcome. */
     { int st; waitpid(child, &st, 0); }
 
     assert(r == ROM_PROBE_OK);
+    assert(nuxel_test_rpc_ids_seen_n == 1);
     assert(s.got_version && s.version_w0 == 0x12345678u);
+    assert(s.version_w1 == 0 && s.version_w2 == 0);
 
     /* Same boundary: only GetVersion was submitted. */
     {
@@ -601,6 +604,7 @@ static void test_getversion_request_response_id_separation(void)
         assert(s.rpc_count == 1);
         assert(s.got_version);
         assert(s.version_w0 == 0x12345678u);
+    assert(s.version_w1 == 2 && s.version_w2 == 3);
     }
 }
 
