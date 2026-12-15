@@ -386,6 +386,7 @@ class KernelNci:
                 # A restarted daemon must reuse the still-up device instead
                 # of failing enable with EALREADY.
                 if exc.code != "EALREADY":
+                    exc.stage = "DEV_UP"
                     raise
             self._device_up = True
         mask = self.protocols & POLL_PROTOCOLS
@@ -396,8 +397,14 @@ class KernelNci:
                           _attr(NFC_ATTR_IM_PROTOCOLS, _u32(mask)) +
                           _attr(NFC_ATTR_TM_PROTOCOLS, _u32(0)),
                           timeout_s=min(2.0, max(0.1, float(timeout_s))))
-        except Exception:
-            self.close()
+        except Exception as exc:
+            if isinstance(exc, KernelNciError):
+                exc.stage = "START_POLL"
+            try:
+                self.close()
+            except Exception:
+                # Preserve the original failing command for diagnosis.
+                pass
             raise
         self.polling = True
         return {"device_index": self.dev_idx, "device_name": self.dev_name,

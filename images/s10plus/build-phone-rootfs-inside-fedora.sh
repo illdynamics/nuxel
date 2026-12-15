@@ -652,11 +652,19 @@ install -d "$STAGE/usr/lib/nuxel/nuxel-nfc/nuxel_nfc" "$STAGE/usr/libexec/nuxel"
 install -m 0644 /nuxel/services/nuxel-nfc/nuxel_nfc/*.py \
     "$STAGE/usr/lib/nuxel/nuxel-nfc/nuxel_nfc/"
 install -m 0755 /nuxel/services/nuxel-nfc/nuxel-nfc "$STAGE/usr/libexec/nuxel/nuxel-nfc"
-# Static Linux AF_NFC helper (built from tools/nuxel-nfc-hce by the image
-# pipeline); it has no Android dependency and is optional for the daemon.
-if [ -x /nuxel/tools/nuxel-nfc-hce/nuxel-nfc-aid ]; then
-  install -m 0755 /nuxel/tools/nuxel-nfc-hce/nuxel-nfc-aid "$STAGE/usr/libexec/nuxel/nuxel-nfc-aid"
-fi
+# Build from current source inside the ARM64 Fedora container. A clean
+# checkout has no developer-built helper and NFC data I/O requires it.
+gcc -O2 -Wall -Wextra -Werror -std=c11 \
+    -o "$B/nuxel-nfc-aid" /nuxel/tools/nuxel-nfc-hce/nuxel-nfc-aid.c
+file "$B/nuxel-nfc-aid" | grep -q 'ARM aarch64' || {
+  echo 'ERROR: NFC helper is not an ARM64 ELF' >&2; exit 1; }
+install -m 0755 "$B/nuxel-nfc-aid" "$STAGE/usr/libexec/nuxel/nuxel-nfc-aid"
+install -m 0644 /nuxel/services/nuxel-nfc/nfcd-preflight.py \
+    "$STAGE/usr/lib/nuxel/nuxel-nfc/nfcd-preflight.py"
+install -m 0644 /nuxel/services/nuxel-nfc/nfc_provider.py \
+    "$STAGE/usr/lib/nuxel/nuxel-nfc/nfc_provider.py"
+test -x "$STAGE/usr/libexec/nuxel/nuxel-nfc-aid" || {
+  echo 'ERROR: NFC helper missing from staged rootfs' >&2; exit 1; }
 ln -sfn /usr/libexec/nuxel/nuxel-nfc "$STAGE/usr/bin/nuxel-nfc"
 install -m 0644 /nuxel/services/nuxel-nfc/systemd/nuxel-nfcd.service \
     "$STAGE/etc/systemd/system/nuxel-nfcd.service"

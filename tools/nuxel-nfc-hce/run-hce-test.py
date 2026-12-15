@@ -93,6 +93,8 @@ def main() -> int:
         print(json.dumps(evidence, sort_keys=True))
         return 0 if ok else 4
     except Exception as exc:  # diagnostic result; never fabricate a response
+        evidence["stage"] = getattr(exc, "stage", evidence.get("stage"))
+        evidence["elapsed_s"] = round(time.monotonic() - t0, 3)
         evidence["error"] = "%s: %s" % (getattr(exc, "code", type(exc).__name__), exc)
         print(json.dumps(evidence, sort_keys=True))
         return 5
