@@ -108,6 +108,13 @@
 
   // ---- Bluetooth device manager (PWNAGE 37000) --------------------------
   var BT_CACHE = [];
+  var btBusy = false;
+  function btLock(busy) {
+    btBusy = busy;
+    ['bt-power','bt-scan','bt-list','bt-refresh'].forEach(function (id) { if ($(id)) $(id).disabled = busy; });
+    var box = $('bt-device-actions');
+    if (box) Array.prototype.forEach.call(box.querySelectorAll('button'), function (b) { b.disabled = busy; });
+  }
   function renderBluetoothDevices(devices) {
     var el = $('bt-devices');
     BT_CACHE = devices || [];
@@ -133,11 +140,12 @@
         if (!mac) return;
         var wrap = document.createElement('div');
         wrap.className = 'row';
-        [['Pair', 'pair'], ['Connect', 'connect'], ['Disconnect', 'disconnect'],
+        [['Pair & connect', 'wizard'], ['Pair', 'pair'], ['Connect', 'connect'], ['Disconnect', 'disconnect'],
          ['Trust', 'trust'], ['Remove', 'remove']].forEach(function (pair) {
           var b = document.createElement('button');
           b.type = 'button';
-          b.textContent = pair[0] + ' #' + i;
+          b.textContent = pair[0] + ' ' + (d.alias || mac);
+          b.disabled = btBusy;
           b.addEventListener('click', function () {
             btAction(pair[1], mac);
           });
@@ -150,31 +158,46 @@
   function refreshBluetoothDevices() {
     setText('bt-devices', 'Listing known devices…');
     return call('bluetooth', 'list-devices', {}).then(function (r) {
-      if (r && r.success === false) { setText('bt-devices', 'List failed: ' + (r.error || 'unknown')); return; }
+      if (!r || r.success !== true) { renderBluetoothDevices([]); setText('bt-devices', 'List failed: ' + ((r && r.error) || 'unknown')); return; }
       renderBluetoothDevices(r && r.devices);
     });
   }
-  function scanBluetooth() {
+  async function scanBluetooth() {
+    if (btBusy) return;
+    btLock(true);
+    renderBluetoothDevices([]);
     setText('bt-devices', 'Scanning for Bluetooth devices (8 s)…');
-    return call('bluetooth', 'scan', { duration: 8 }).then(function (r) {
-      if (r && r.success === false) { setText('bt-devices', 'Scan failed: ' + (r.error || 'unknown')); return; }
-      renderBluetoothDevices(r && r.devices);
-      return refreshBluetoothDevices();
-    });
+    try {
+      var r = await callBounded('bluetooth', 'scan', { duration: 8 }, 30000);
+      if (!r || r.success !== true) {
+        setText('bt-devices', 'Scan failed: ' + ((r && r.error) || 'unknown'));
+        return;
+      }
+      renderBluetoothDevices(r.devices);
+      setText('bt-action-result', 'Discovery completed. Select your device to pair and connect.');
+    } finally { btLock(false); }
   }
-  function btAction(verb, mac) {
-    setText('bt-action-result', verb + ' ' + mac + ' …');
-    var params = { mac: mac };
-    if (verb === 'trust') params.trusted = true;
-    return call('bluetooth', verb, params).then(function (r) {
-      setText('bt-action-result', verb + ' ' + mac + ': ' +
-        (r && r.success === false ? ('failed: ' + (r.error || 'unknown'))
-          : ((r && r.success === true) ? 'ok' : 'no confirmation') + (r && r.raw ? (' — ' + r.raw) : '')));
-      return refreshBluetoothDevices();
-    }).catch(function (e) {
-      setText('bt-action-result', verb + ' ' + mac + ' error: ' + (e && e.message ? e.message : e));
-      return refreshBluetoothDevices();
-    });
+  async function btAction(verb, mac) {
+    if (btBusy) return;
+    if (verb === 'remove' && !window.confirm('Forget ' + mac + '?')) return;
+    btLock(true);
+    try {
+      var device = BT_CACHE.find(function (d) { return d.mac === mac; }) || {};
+      var steps = verb === 'wizard' ? (device.paired === true ? ['connect'] : ['pair', 'connect']) : [verb];
+      for (var i = 0; i < steps.length; i++) {
+        var step = steps[i];
+        setText('bt-action-result', step + ' ' + mac + ' …');
+        var params = { mac: mac };
+        if (step === 'trust') params.trusted = true;
+        var r = await callBounded('bluetooth', step, params, 55000);
+        if (!r || r.success !== true) throw new Error(step + ': ' + ((r && r.error) || 'no confirmation'));
+      }
+      setText('bt-action-result', verb + ' ' + mac + ': confirmed. Audio routing is separate.');
+    } catch (e) {
+      setText('bt-action-result', verb + ' ' + mac + ' error: ' + (e.message || e));
+    } finally {
+      try { await refreshBluetoothDevices(); } finally { btLock(false); }
+    }
   }
 
   // ---- Displays ----------------------------------------------------------

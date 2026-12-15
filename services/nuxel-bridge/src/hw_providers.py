@@ -1378,7 +1378,7 @@ class BluetoothManagerProvider:
             proc = subprocess.run(
                 [self.BTCTL, *args],
                 capture_output=True, text=True,
-                timeout=timeout or self.timeout, env=env,
+                timeout=max(0.1, min(60.0, float(timeout or self.timeout))), env=env,
             )
         except subprocess.TimeoutExpired as exc:
             # Discovery/scan is interrupted by design; preserve the partial
@@ -1389,7 +1389,7 @@ class BluetoothManagerProvider:
                 return chunk or ""
             return {"success": False, "rc": None, "timed_out": True,
                     "stdout": _txt(exc.stdout), "stderr": _txt(exc.stderr)}
-        except (OSError, subprocess.SubprocessError) as exc:
+        except (OSError, subprocess.SubprocessError, TypeError, ValueError) as exc:
             return {"success": False, "error": str(exc), "rc": None,
                     "stdout": "", "stderr": ""}
         return {"success": proc.returncode == 0, "rc": proc.returncode,
@@ -1412,11 +1412,14 @@ class BluetoothManagerProvider:
             line = line.strip()
             if not line:
                 continue
-            m = re.match(r"Device\s+([0-9A-Fa-f:]{17})\s+(.*)$", line)
+            m = re.match(r"(?:\[NEW\]\s+)?Device\s+([0-9A-Fa-f:]{17})(?:\s+(.*))?$", line)
             if m:
-                mac = m.group(1).upper()
+                mac = self._validate_mac(m.group(1))
+                if not mac:
+                    current = None
+                    continue
                 current = devices.setdefault(mac, {
-                    "mac": mac, "alias": m.group(2).strip() or mac,
+                    "mac": mac, "alias": (m.group(2) or "").strip() or mac,
                 })
                 continue
             m = re.match(r"(\w+):\s*(.*)$", line)
@@ -1439,6 +1442,14 @@ class BluetoothManagerProvider:
         if not r["success"]:
             return {"success": False, "error": r["stderr"].strip() or r["stdout"].strip()}
         devices = self._devices_from_stdout(self._strip_ansi(r["stdout"]))
+        deadline = time.monotonic() + 4.0
+        for device in devices:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            info = self._info(device["mac"], timeout=min(1.0, remaining))
+            if info.get("success"):
+                device.update({k: v for k, v in info.items() if k != "success"})
         return {"success": True, "devices": devices, "paired_only": paired_only}
 
     def scan(self, duration=8):
@@ -1473,6 +1484,12 @@ class BluetoothManagerProvider:
         # A scan always "fails" to return 0 when it is interrupted by the
         # command's own timeout; the discovery text is still the useful result.
         devices = self._devices_from_stdout(out)
+        started = bool(re.search(r"Discovery started|Discovering:\s+yes|\[NEW\]\s+Device", out))
+        failed = bool(re.search(r"Failed to start discovery|No default controller|NotReady|NotAuthorized|AccessDenied", out, re.I))
+        if failed or not started:
+            return {"success": False, "devices": devices, "scan_seconds": duration,
+                    "raw_rc": r.get("rc"),
+                    "error": r.get("error") or out.strip()[-300:] or "discovery not confirmed"}
         # Merge with the cache; a device may appear only as NEW during the scan.
         cached = self.list_devices()
         if cached.get("success"):
@@ -1483,14 +1500,17 @@ class BluetoothManagerProvider:
         return {"success": True, "devices": devices, "scan_seconds": duration,
                 "raw_rc": r.get("rc")}
 
-    def _info(self, mac):
+    def _info(self, mac, timeout=None):
         mac = self._validate_mac(mac)
         if not mac:
             return {"success": False, "error": "invalid Bluetooth address"}
-        r = self._run("info", mac)
+        r = self._run("info", mac, timeout=timeout)
         out = self._strip_ansi(r["stdout"])
         devs = self._devices_from_stdout(out)
-        info = devs[0] if devs else {"mac": mac, "alias": mac}
+        info = next((d for d in devs if d["mac"] == mac), None)
+        if not r.get("success") or info is None:
+            return {"success": False, "mac": mac,
+                    "error": r.get("error") or r["stderr"].strip() or out.strip() or "device information unavailable"}
         info["success"] = True
         return info
 
@@ -1507,7 +1527,7 @@ class BluetoothManagerProvider:
         info = self._info(mac)
         info["raw_rc"] = r.get("rc")
         info["raw"] = self._strip_ansi(r["stdout"]).strip()[-300:]
-        info["success"] = "Pairing successful" in r["stdout"] or info.get("paired") is True
+        info["success"] = info.get("success") is True and info.get("paired") is True
         if not info["success"]:
             info["error"] = (r["stderr"].strip() or r["stdout"].strip() or
                              "pairing did not confirm")[-300:]
@@ -1521,7 +1541,7 @@ class BluetoothManagerProvider:
         info = self._info(mac)
         info["raw_rc"] = r.get("rc")
         info["raw"] = self._strip_ansi(r["stdout"]).strip()[-300:]
-        info["success"] = "Connection successful" in r["stdout"] or info.get("connected") is True
+        info["success"] = info.get("success") is True and info.get("connected") is True
         if not info["success"]:
             info["error"] = (r["stderr"].strip() or r["stdout"].strip() or
                              "connect did not confirm")[-300:]
@@ -1535,7 +1555,7 @@ class BluetoothManagerProvider:
         info = self._info(mac)
         info["raw_rc"] = r.get("rc")
         info["raw"] = self._strip_ansi(r["stdout"]).strip()[-300:]
-        info["success"] = "Successful disconnected" in r["stdout"] or info.get("connected") is False
+        info["success"] = info.get("success") is True and info.get("connected") is False
         if not info["success"]:
             info["error"] = (r["stderr"].strip() or r["stdout"].strip() or
                              "disconnect did not confirm")[-300:]
@@ -1550,9 +1570,7 @@ class BluetoothManagerProvider:
         info = self._info(mac)
         info["raw_rc"] = r.get("rc")
         info["raw"] = self._strip_ansi(r["stdout"]).strip()[-300:]
-        info["success"] = "Changing" in r["stdout"] and info.get("trusted") == trusted
-        if not info["success"]:
-            info["success"] = info.get("trusted") == trusted
+        info["success"] = info.get("success") is True and info.get("trusted") is bool(trusted)
         if not info["success"]:
             info["error"] = (r["stderr"].strip() or r["stdout"].strip() or
                              "trust change did not confirm")[-300:]
