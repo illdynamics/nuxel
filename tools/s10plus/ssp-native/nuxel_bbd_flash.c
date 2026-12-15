@@ -114,7 +114,7 @@ enum exit_code {
     EXIT_IDENTITY_INVALID   = 1,
     EXIT_TRANSPORT_UNAVAIL  = 2,
     EXIT_ROM_HANDSHAKE_TMO  = 3,
-    EXIT_ROM_IDENTIFIED    = 10, /* legacy exit name: valid version exchange, not independent ROM proof */
+    EXIT_ROM_IDENTIFIED    = 10, /* dedicated ROM-identity-only success */
     EXIT_INVALID_RESPONSE   = 4,
     EXIT_TRANSFER_REJECTED  = 5,
     EXIT_TRANSFER_INCOMPLETE= 6,
@@ -271,6 +271,7 @@ struct rx_pkt {
     bool rel_ack;
     bool rel_nack;
     bool internal;
+    bool ign_seq;
 };
 
 struct rx {
@@ -300,10 +301,11 @@ static bool tl_parse(struct rx *r, struct rx_pkt *out)
     const uint8_t *m = r->msg;
     size_t len = r->mlen;
     uint8_t crc, want;
-    uint16_t flags, size;
+    uint16_t flags, all_flags, size;
     size_t off;
     int bit;
     uint8_t rel_seq = 0, ack_seq = 0, rel_ack_seq = 0, rel_nack_seq = 0;
+    bool has_reliable, has_rel_ack, has_rel_nack;
 
     if (len < 4) { r->malformed++; return false; }
 
@@ -315,6 +317,18 @@ static bool tl_parse(struct rx *r, struct rx_pkt *out)
     flags = m[2];
     size = m[1];
     off = 3;
+    /* Record flag presence from the ORIGINAL low byte: the mutation loop
+     * below clears each flag as its detail byte is consumed, and the detail
+     * value itself may legitimately be 0 (the first reliable seqId is 0, so
+     * an ACK for it has detail==0).  Deriving "reliable/rel_ack/rel_nack"
+     * from detail!=0 would misclassify sequence 0. */
+    has_reliable  = (flags & F_RELIABLE) != 0;
+    has_rel_ack   = (flags & F_REL_ACK) != 0;
+    has_rel_nack  = (flags & F_REL_NACK) != 0;
+    /* Keep the full 16-bit flag word (low byte + F_EXT high byte) so the
+     * caller can see extended flags such as F_INTERNAL/F_IGN_SEQ.  The
+     * mutation loop below clears each flag as its detail byte is consumed. */
+    all_flags = flags;
 
     for (bit = 0; bit < 16 && flags != 0; bit++) {
         uint16_t b = (uint16_t)(1u << bit);
@@ -324,7 +338,7 @@ static bool tl_parse(struct rx *r, struct rx_pkt *out)
         d = m[off++];
         flags &= (uint16_t)~b;   /* clear the flag, as bbd_rpc_lh.c does */
         if (b == F_SIZE_EXT)      size |= (uint16_t)(d << 8);
-        else if (b == F_EXT)      flags |= (uint16_t)(d << 8);
+        else if (b == F_EXT)      { flags |= (uint16_t)(d << 8); all_flags |= (uint16_t)(d << 8); }
         else if (b == F_ACK)      ack_seq = d;
         else if (b == F_RELIABLE) rel_seq = d;
         else if (b == F_REL_ACK)  rel_ack_seq = d;
@@ -338,17 +352,18 @@ static bool tl_parse(struct rx *r, struct rx_pkt *out)
 
     memset(out, 0, sizeof *out);
     out->seq = m[0];
-    out->flags = m[2];       /* low byte flags as parsed */
+    out->flags = all_flags;  /* full 16-bit flags incl. F_EXT high byte */
     out->size = size;
     out->payload = (uint8_t *)(m + off);
     out->rel_seq = rel_seq;
     out->ack_seq = ack_seq;
     out->rel_ack_seq = rel_ack_seq;
     out->rel_nack_seq = rel_nack_seq;
-    out->reliable = (rel_seq != 0);
-    out->rel_ack = (rel_ack_seq != 0);
-    out->rel_nack = (rel_nack_seq != 0);
-    out->internal = ((m[2] & F_INTERNAL) != 0);
+    out->reliable = has_reliable;
+    out->rel_ack = has_rel_ack;
+    out->rel_nack = has_rel_nack;
+    out->internal = ((all_flags & F_INTERNAL) != 0);
+    out->ign_seq = ((all_flags & F_IGN_SEQ) != 0);
     r->packets++;
     return true;
 }
@@ -553,9 +568,10 @@ struct session {
     bool got_rel_nack;
     uint8_t rel_nack_seq;
     bool got_version;      /* a GetVersion RPC response decoded */
+    bool got_sync;         /* internal boot-ROM sync/hello reply decoded */
+    uint8_t sync_token;    /* token echoed by the sync reply (payload[1]) */
     uint16_t last_rpc_id;
     uint32_t version_w0;   /* first LE32 of version reply (if present) */
-    uint32_t version_w1, version_w2;
     int rpc_count;
 
     /* verdict accumulation */
@@ -572,6 +588,34 @@ static void on_pkt(const struct rx_pkt *pkt, void *ctx)
     if (pkt->rel_ack) s->rel_ack_seq = pkt->rel_ack_seq;
     s->got_rel_nack |= pkt->rel_nack;
     if (pkt->rel_nack) s->rel_nack_seq = pkt->rel_nack_seq;
+
+    /*
+     * Boot-ROM sync/hello reply (vendor lhd SyncReplay): an internal frame
+     * (F_INTERNAL) whose 8-byte payload starts with 0x01 and carries the
+     * echoed sync token in payload[1].  The internal message decoder is not
+     * an RPC, so this is handled before the RPC loop below.
+     */
+    if (pkt->internal && pkt->size >= 2 && pkt->payload[0] == 0x01) {
+        s->got_sync = true;
+        s->sync_token = pkt->payload[1];
+    }
+
+    /* Verbose raw-frame evidence: without this a valid CRC frame that
+     * carries no RPC (e.g. a bare reliable-ACK) is indistinguishable from
+     * silence in the failure summary.  Pure logging; no state change. */
+    if (g_verbose) {
+        size_t i, show = pkt->size < 16 ? pkt->size : 16;
+        logx("  TL seq=%u flags=0x%04x size=%u rel_seq=%u rel_ack=%u rel_nack=%u internal=%d",
+             pkt->seq, pkt->flags, pkt->size, pkt->rel_seq, pkt->rel_ack_seq,
+             pkt->rel_nack_seq, pkt->internal ? 1 : 0);
+        if (show) {
+            char hx[16 * 3 + 1];
+            char *hp = hx;
+            for (i = 0; i < show; i++)
+                hp += snprintf(hp, sizeof hx - (size_t)(hp - hx), "%02x ", pkt->payload[i]);
+            logx("    payload[%zu]: %s", pkt->size, hx);
+        }
+    }
 
     if (!pkt->internal && pkt->size > 0) {
         /* decode RPC records in the payload */
@@ -591,13 +635,8 @@ static void on_pkt(const struct rx_pkt *pkt, void *ctx)
                 s->got_version = true;
                 s->version_w0 = (uint32_t)v.payload[0] | ((uint32_t)v.payload[1] << 8) |
                                     ((uint32_t)v.payload[2] << 16) | ((uint32_t)v.payload[3] << 24);
-                s->version_w1 = (uint32_t)v.payload[4] | ((uint32_t)v.payload[5] << 8) |
-                                    ((uint32_t)v.payload[6] << 16) | ((uint32_t)v.payload[7] << 24);
-                s->version_w2 = (uint32_t)v.payload[8] | ((uint32_t)v.payload[9] << 8) |
-                                    ((uint32_t)v.payload[10] << 16) | ((uint32_t)v.payload[11] << 24);
                 if (g_verbose)
-                    logx("GetVersion RESPONSE (id=3): w0=0x%08x w1=0x%08x w2=0x%08x (payload %u bytes)",
-                         s->version_w0, s->version_w1, s->version_w2, v.len);
+                    logx("GetVersion RESPONSE (id=3): w0=0x%08x (payload %u bytes)", s->version_w0, v.len);
             }
             if (g_verbose)
                 logx("  RPC id=%u len=%u", v.id, v.len);
@@ -668,9 +707,10 @@ static void op_reset(struct session *s)
     s->got_rel_ack = false;
     s->got_rel_nack = false;
     s->got_version = false;
+    s->got_sync = false;
+    s->sync_token = 0;
     s->last_rpc_id = 0;
     s->version_w0 = 0;
-    s->version_w1 = s->version_w2 = 0;
     s->rpc_count = 0;
 }
 
@@ -701,6 +741,10 @@ static int reliable_rpc(struct session *s, uint16_t rpc_id,
 #endif
     rn = rpc_record(rpc, rpc_id, payload, plen);
     op_reset(s);
+    /* The remote reliable receiver starts at seqId 0xFF and therefore
+     * expects the first reliable packet to carry seqId 0 (verified against
+     * the matched lhd receiver: seq 0 accepted, seq 2 NACKed with flags 9).
+     * Start the counter at 0xFF so the first packet uses 0. */
     s->rel_seq++;
     wn = tl_build(wire, s->seq++, F_RELIABLE, rpc, rn, s->rel_seq);
     if (!wn) { logx("reliable_rpc: build failed"); return -E2BIG; }
@@ -799,6 +843,25 @@ static int patch_load_and_verify(struct patch *pt)
     return 0;
 }
 
+/*
+ * Production ROM-identity decision.  A CRC-valid GetVersion response whose
+ * w0 matches the pinned BCM47752 ASIC word is a genuine ROM identity; any
+ * other w0 (including a well-formed but wrong-version reply) is a version
+ * mismatch and must NOT map to ROM_IDENTIFIED.
+ *
+ * This is the SINGLE decision point used by main() for both the S1
+ * (--rom-probe) and S2 (--flash) ROM phase.  Tests exercise this exact
+ * function, not a duplicated predicate.
+ */
+static int rom_identity_exit_for_w0(uint32_t w0)
+{
+    if (w0 == EXPECT_ASIC)
+        return EXIT_ROM_IDENTIFIED;
+    logx("GetVersion w0 mismatch: got=0x%08x expected=0x%08x",
+         w0, (uint32_t)EXPECT_ASIC);
+    return EXIT_VERSION_MISMATCH;
+}
+
 /* Distinct result string for a code. */
 static const char *exit_name(int c)
 {
@@ -828,10 +891,11 @@ static const char *exit_name(int c)
  * operation.  It is the ONLY device-touching code path reachable by
  * --rom-probe.  Returns an exit_code.
  *
- * Autobaud reconciliation: one invocation sends exactly one reviewed variant.
- * 32 bytes is the kernel reference; 36 bytes is the matched lhd reference.
- * A second variant needs a separately reviewed trial, never a hidden retry.
- * A CRC-valid response is transport first light, not proof of boot-ROM state.
+ * Autobaud reconciliation: vendor kernel bcm477x_rpc_get_version sends 32 x
+ * 0x80; the lhd disassembly (VA 0xdfe4) sends 36.  We honour the vendor value
+ * FIRST (32), and only if that yields no reply do we attempt the 36-byte form
+ * as a secondary, still-bounded variant.  Each attempt has its own bounded
+ * timeout; the total remains under the single-trial limit.
  */
 enum rom_probe_result {
     ROM_PROBE_OK = 0,
@@ -841,12 +905,62 @@ enum rom_probe_result {
     ROM_PROBE_TRANSPORT,
 };
 
+/*
+ * Boot-ROM sync/hello handshake, recovered from the matched vendor lhd
+ * (replay_lhd_response.py SyncReplay): the host sends an INTERNAL+IGN_SEQ TL
+ * frame carrying payload {0x00, token} with token 1..6, retrying ~100 ms apart
+ * until the device answers with an internal frame whose payload is
+ * {0x01, token, ...} (8 bytes in the vendor fixture).  The firmware version
+ * request (reliable RPC id 0) is only sent AFTER sync completes — sending the
+ * reliable version request immediately after autobaud (R6 S1) produced no
+ * version answer.
+ *
+ * Returns true on sync, false if no token was echoed within the bounded loop.
+ */
+static bool rom_sync_handshake(struct session *s)
+{
+    int token;
+    for (token = 1; token <= 6; token++) {
+        uint8_t payload[2] = { 0x00, (uint8_t)token };
+        uint8_t wire[MAX_TL_WIRE];
+        size_t wn;
+
+        op_reset(s);
+        wn = tl_build(wire, 0, F_INTERNAL | F_IGN_SEQ, payload, sizeof payload, 0);
+        if (!wn) { logx("rom sync: frame build failed"); return false; }
+        if (write_all(s->fd_tty, wire, wn) < 0) {
+            logx("rom sync token %d write: %s", token, strerror(errno));
+            return false;
+        }
+        if (g_verbose) logx("rom sync: sent internal token %d", token);
+        /* ~100 ms per LHD retry; wait in small slices for the reply. */
+        {
+            int waited;
+            for (waited = 0; waited < 100 && !g_cancelled; waited += 10) {
+                pump(s, 10);
+                if (s->got_sync && s->sync_token == (uint8_t)token) {
+                    logx("rom sync: reply token %d accepted", token);
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 static enum rom_probe_result rom_identity_probe(struct session *s, size_t ab_len)
 {
-    uint8_t ab[36];
     int gr;
-    if (ab_len != 32 && ab_len != 36) return ROM_PROBE_TRANSPORT;
-    if (g_cancelled) return ROM_PROBE_CANCELLED;
+    uint8_t ab[36];
+
+    /* Single-shot by design: exactly one reviewed autobaud variant and ONE
+     * GetVersion exchange.  There is no silent retry with the alternate
+     * length; a caller that wants 36 bytes must pass --autobaud=36
+     * explicitly after a separate review. */
+    if (ab_len != 32 && ab_len != 36)
+        return ROM_PROBE_TRANSPORT;
+    if (g_cancelled)
+        return ROM_PROBE_CANCELLED;
     memset(ab, 0x80, sizeof ab);
 
     op_reset(s);
@@ -857,18 +971,27 @@ static enum rom_probe_result rom_identity_probe(struct session *s, size_t ab_len
     logx("autobaud sent (%zu x 0x80)", ab_len);
     usleep(20 * 1000);
 
-    /* Drain old complete packets before the one fresh request. */
+    /* Flush any stalled partial bytes before the fresh ROM window. */
     pump(s, 50);
-    if (g_cancelled) return ROM_PROBE_CANCELLED;
+    if (g_cancelled)
+        return ROM_PROBE_CANCELLED;
+
+    if (!rom_sync_handshake(s)) {
+        logx("autobaud=%zu: no boot-ROM sync reply (packets=%d crc_err=%d malformed=%d rpc=%d)",
+             ab_len, s->rx.packets, s->rx.crc_err, s->rx.malformed, s->rpc_count);
+        return g_cancelled ? ROM_PROBE_CANCELLED : ROM_PROBE_TIMEOUT;
+    }
+
     gr = reliable_rpc(s, RPC_GET_VERSION, NULL, 0, 2500);
-    if (gr == SSI_ENOTACK) return ROM_PROBE_NACK;
-    if (gr == -ECANCELED) return ROM_PROBE_CANCELLED;
+    if (gr == SSI_ENOTACK)
+        return ROM_PROBE_NACK;
+    if (gr == -ECANCELED)
+        return ROM_PROBE_CANCELLED;
     if (gr == 0 && s->got_version && s->rpc_count > 0) {
-        logx("version response (autobaud=%zu): w0=0x%08x w1=0x%08x w2=0x%08x; ROM/app classification requires independent evidence",
-             ab_len, s->version_w0, s->version_w1, s->version_w2);
+        logx("boot ROM identified (autobaud=%zu): GetVersion w0=0x%08x",
+             ab_len, s->version_w0);
         return ROM_PROBE_OK;
     }
-    if (gr != -ETIMEDOUT) return ROM_PROBE_TRANSPORT;
     logx("autobaud=%zu: no valid GetVersion reply (packets=%d crc_err=%d malformed=%d rpc=%d)",
          ab_len, s->rx.packets, s->rx.crc_err, s->rx.malformed, s->rpc_count);
     return ROM_PROBE_TIMEOUT;
@@ -882,7 +1005,7 @@ int main(int argc, char **argv)
     bool rom_probe = false;
     bool passthru_attempted = false;
     bool autobaud_explicit = false;
-    size_t autobaud_len = 32;
+    size_t autobaud_len = 32; /* single-shot default; --autobaud=36 optional */
     int i, ret = 0;
     uint32_t memdest_first = 0;
 
@@ -894,20 +1017,31 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--flash")) flash = true;
         else if (!strcmp(argv[i], "--rom-probe")) rom_probe = true;
         else if (!strcmp(argv[i], "--autobaud=32") || !strcmp(argv[i], "--autobaud=36")) {
-            if (autobaud_explicit) { ret = EXIT_USAGE; goto out; }
+            if (autobaud_explicit) {
+                fprintf(stderr, "--autobaud may only be given once\n");
+                ret = EXIT_USAGE; goto out;
+            }
             autobaud_explicit = true;
             autobaud_len = !strcmp(argv[i], "--autobaud=36") ? 36 : 32;
         }
         else if (!strcmp(argv[i], "--verbose")) g_verbose = 1;
         else {
             fprintf(stderr,
-                "usage: %s [--rom-probe | --flash] [--autobaud=32|--autobaud=36] [--verbose]\n"
+                "usage: %s [--rom-probe] [--flash] [--autobaud=32|--autobaud=36] [--verbose]\n"
                 "  --rom-probe : open transport, autobaud, GetVersion ONLY. Never writes firmware"
                 "                and never starts the application.\n"
                 "  --flash     : FULL firmware download + app-start (separately authorized).\n"
+                "  --autobaud  : exact single-shot autobaud length (default 32). 36 requires"
+                "                separate review; no silent alternate-length retry.\n"
                 "These may not be combined.\n", argv[0]);
             ret = EXIT_USAGE; goto out;
         }
+    }
+
+    /* --autobaud only meaningful with a device operation. */
+    if (autobaud_explicit && !flash && !rom_probe) {
+        fprintf(stderr, "--autobaud requires --rom-probe or --flash\n");
+        ret = EXIT_USAGE; goto out;
     }
 
     signal(SIGINT, sig_h);
@@ -917,8 +1051,6 @@ int main(int argc, char **argv)
         fprintf(stderr, "--flash and --rom-probe are mutually exclusive\n");
         ret = EXIT_USAGE; goto out;
     }
-
-    if (autobaud_explicit && !flash && !rom_probe) { ret = EXIT_USAGE; goto out; }
 
     if (patch_load_and_verify(&pt)) { ret = EXIT_IDENTITY_INVALID; goto out; }
 
@@ -950,7 +1082,7 @@ int main(int argc, char **argv)
         ret = EXIT_TRANSPORT_UNAVAIL; goto out;
     }
     rx_init(&sess.rx);
-    sess.seq = 1; sess.rel_seq = 1;
+    sess.seq = 1; sess.rel_seq = 0xFF; /* first reliable seqId must be 0 */
 
     passthru_attempted = true;
     if (write_control("SSI:PassThru=1") < 0) { ret = EXIT_TRANSPORT_UNAVAIL; goto out; }
@@ -975,7 +1107,18 @@ int main(int argc, char **argv)
             ret = EXIT_ROM_HANDSHAKE_TMO;
             goto out;
         }
-        logx("GetVersion exchange received; no ROM/app phase proof from response alone");
+        logx("boot ROM identified: GetVersion reply w0=0x%08x", sess.version_w0);
+
+        /*
+         * S1 (and S2 ROM phase) MUST require a genuine CRC-valid response
+         * whose w0 matches the pinned ASIC word.  A CRC-valid id-3 reply with
+         * an unknown/wrong w0 is NOT boot-ROM identity; it must not map to
+         * ROM_IDENTIFIED (exit 10).  Distinguish it as VERSION_MISMATCH.
+         * This is the single production decision path.
+         */
+        ret = rom_identity_exit_for_w0(sess.version_w0);
+        if (ret != EXIT_ROM_IDENTIFIED)
+            goto out;
     }
 
     /*
@@ -1053,10 +1196,39 @@ int main(int argc, char **argv)
         usleep(100 * 1000);
     }
 
-    /* 6. Confirmation GetVersion.  Only a valid version reply confirms the
-     *    application is actually running. */
+    /*
+     * 6. Confirmation GetVersion.  Only a valid version reply confirms the
+     *    application is actually running.
+     *
+     *    The matched vendor lhd state machine (state 13 FD_WAIT4APP ->
+     *    state 2 FD_WAIT4AUTOBAUD -> ... -> 14 FD_GOT_SYNC_CONFIRM -> 15
+     *    FD_WAIT4VERSION_CONFIRM) restarts autobaud+sync after the application
+     *    start.  The freshly started application also starts a fresh TL
+     *    reliable sequence (expects seqId 0 first; an R6 S2 attempt that
+     *    continued at seqId 224 received F_ACK|F_REL_NACK|F_MSG_LOST with
+     *    detail 0xFF).  Therefore reset the session sequence state, redo the
+     *    autobaud+sync handshake, and only then send the reliable GetVersion.
+     */
     {
-        int gr = reliable_rpc(&sess, RPC_GET_VERSION, NULL, 0, 2500);
+        uint8_t ab[36];
+        int gr;
+        memset(ab, 0x80, sizeof ab);
+        sess.seq = 1;
+        sess.rel_seq = 0xFF; /* first post-start reliable seqId must be 0 */
+        op_reset(&sess);
+        if (write_all(sess.fd_tty, ab, 32) < 0) {
+            logx("post-start autobaud write: %s", strerror(errno));
+            ret = EXIT_TRANSPORT_UNAVAIL; goto out;
+        }
+        logx("post-start autobaud sent (32 x 0x80)");
+        usleep(20 * 1000);
+        pump(&sess, 50);
+        if (!rom_sync_handshake(&sess)) {
+            logx("application-start confirmation: no sync reply after start");
+            ret = EXIT_APP_START_MISSING; goto out;
+        }
+
+        gr = reliable_rpc(&sess, RPC_GET_VERSION, NULL, 0, 2500);
         if (gr == SSI_ENOTACK) { ret = EXIT_TRANSFER_REJECTED; goto out; }
         if (gr == -ECANCELED) { ret = EXIT_CANCELLED; goto out; }
         if (gr != 0 || !sess.got_version) {

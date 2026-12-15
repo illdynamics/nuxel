@@ -1,0 +1,55 @@
+# Independent on-device containment + rail/pass-through restoration guardian
+# for a single bounded BBD (BCM47752) trial. NOT a persistent daemon: it runs
+# one trial and exits. It is never enabled at boot.
+#
+# Safety properties:
+#   - Type=exec: the unit is considered started once ExecStart has been
+#     execve'd, so RuntimeMaxSec (a genuine hard runtime deadline) bounds the
+#     whole trial independently of the Python supervisor's own monotonic
+#     DEADLINE_SECS. This is what makes the systemd deadline an INDEPENDENT
+#     enforcement authority, not merely a shorter Python timeout masking a
+#     Type=oneshot unit that stops immediately.
+#   - KillMode=control-group: any stop (SIGTERM/SIGINT/HUP/timeout) kills every
+#     process in the unit's cgroup, including detached descendants.
+#   - RuntimeMaxSec: independent hard deadline. In production DEADLINE_SECS is
+#     deliberately kept <= RuntimeMaxSec so the supervisor normally finishes
+#     first; qualification proves the systemd deadline still fires even when
+#     the supervisor deadline is longer/unresponsive.
+#   - ExecStopPost: runs the ownership-gated guard that restores GPS_PWR_EN to
+#     0 AND BBD pass-through to inactive, ONLY if a valid invocation-specific
+#     lease proves this trial claimed them. Never writes "1", never touches
+#     vdd_mcu_1p8.
+#   - Restart=no, StartLimit*: no retry storm.
+#   - TimeoutStopSec: bounded graceful-stop window before SIGKILL.
+#
+# The actual trial command and rail path are supplied via environment; the unit
+# file is instantiated or overridden per authorized run. It is NOT shipped
+# enabled and must be started explicitly for a single authorized trial.
+[Unit]
+Description=Nuxel BBD bounded trial containment (single run)
+
+[Service]
+Type=exec
+RemainAfterExit=no
+KillMode=control-group
+RuntimeMaxSec=600
+TimeoutStartSec=30
+TimeoutStopSec=15
+SendSIGKILL=yes
+Restart=no
+StartLimitIntervalSec=0
+
+Environment=RAIL=/sys/devices/virtual/sec/gps/GPS_PWR_EN/value
+Environment=NUXEL_TRIAL_LOCK=/run/lock/nuxel-bbd-trial.lock
+Environment=NUXEL_TRIAL_LEASE=/run/lock/nuxel-bbd-trial.lease
+Environment=DEADLINE_SECS=540
+Environment=GUARD_RAIL=/sys/devices/virtual/sec/gps/GPS_PWR_EN/value
+Environment=GUARD_LEASE=/run/lock/nuxel-bbd-trial.lease
+Environment=GUARD_CONTROL=/dev/bbd_control
+Environment=GUARD_PASSTHRU_CMD=BBD:PassThru=0
+Environment=WD=/usr/libexec/nuxel/nuxel_bbd_trial_watchdog.sh
+
+# ExecStart is set at runtime via `systemctl set-environment` or a drop-in, not
+# committed here, so no hardware action has a fixed default.
+ExecStart=/bin/sh -c 'exit 3'
+ExecStopPost=/usr/libexec/nuxel/nuxel_bbd_trial_guard.sh
