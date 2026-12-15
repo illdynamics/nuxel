@@ -286,3 +286,54 @@ merge/release.
    genuine observations, feed the normalized observations into the now-complete
    solver, and obtain the first real fix.  If a clear-sky outdoor test is needed,
    the owner must place the phone outdoors with the fallback PIN 3838 available.
+
+## 2026-12-15 session XII — solver qualification + vendor serializer harness + measurement-message recovery
+
+- Recovered checkpoint `7796a8ab` (all five required commits verified,
+  `origin/cs/pwn-gnss-final`); fetched origin and reviewed merged sensor PR #128
+  (`9cdf9990`, v0.9.80-beta). Live handset re-verified: WIN-CLIENT, beyond2lte
+  Exynos9820, kernel 4.14.253-g73727632c863-dirty; `nuxel-ssp-bridge` active
+  (supervisor + bridge), single `/dev/ttyBCM` holder (pid 12153), rail 1,
+  WHOAMI 0x55, accel+gyro streaming; no failed units. No firmware reload, no
+  second owner, no reset-on-read attributes touched, no boot image change.
+- **PHASE 2 solver hardening** (commit `d549bcf1`): `gnss_navigation.py`
+  now rejects singular/rank-deficient normal matrices (scale-invariant
+  condition gate, no Cholesky pivot clamping, no silent regularization), rejects
+  non-finite inputs and duplicate PRNs, enforces the configured elevation mask
+  from iteration 3 onward, adds residual outlier rejection + GDOP gate,
+  computes real weighted-corrected DOP/sigma. RINEX2/3 parser fixes: TGD parsed
+  in both formats (RINEX2 previously uninitialized), real TOC/week, full GPS
+  week, SV health, fit interval, IODC; malformed records rejected. ALGO
+  integration test asserts decoded epoch count (no vacuous pass). Result:
+  ALGO first epoch 0.731 m, next 0.529 m, 0.784 m 3D vs RTKLIB; 34 navigation
+  tests + 13 adapter tests pass.
+- **PHASE 3 hardware-denied reference harness** (commit `f4a1fbac`):
+  `reference_harness.py` emulates the matched vendor `gpsd` serializer
+  machine code under AArch64 Unicorn (SendMicroNavConfig 0x487208, SetHeartbeat
+  0x48735c, EncodeData 0x48637c; PEX SendMicroNavConfig 0x47d974, SendAsstTime
+  0x47dbd0) with synthetic object layouts and an intercepted transport send.
+  All three codec serializers matched our encoder byte-for-byte after fixing
+  two real 0x8002 EncodeData bugs: checksum now sums the whole envelope header
+  + payload + pad (not payload only), and total_len is rounded up to even with
+  payload zero-padding. Sequence-advance confirmed (0x12ff->0x1200,
+  0xffff->0xff00); PEX path uses an 8-bit seq (0x0018xx). `test_reference_harness.py`
+  wired into `make check` (105 ssp-runtime tests pass).
+- **MEIF receive catalog + measurement-message structure** (this commit):
+  recovered the full GlPe_MeIfImpl::ProcessData (0x47aaf8) receive-direction
+  dispatch (ids 0x00..0x16 at table 0x154bbc) and MeIfMsgId2Str names: notable
+  **0x0b = MEIF_MEASUREMENT_MSG -> meif_measurement_message 0x47ee28**, plus
+  0x0c MEIF_DATA_MSG, 0x08 CONFIG_VALUES, 0x14-0x16 ASIC/platf. Documented the
+  normal measurement message layout: header (u32 receiver time at +8, u16 block
+  count at +0x10), blocks 0x2001/0x2002/0x2003, per-SV entry stride 0x28 with
+  verified field offsets (SV id, flags, 64-bit fixed-point received satellite
+  time, C/N0-like power, Doppler-like f32, range uncertainties). The absolute
+  pseudorange still must be reconstructed (the 17-bit compact residual is not a
+  range). New doc: docs/hardware/gps/PWN-GNSS-MEIF-MEASUREMENT-MSG.md.
+
+Still open (unchanged priority): exact acquisition command ordering + receiver
+parameter payload semantics (the transactional state machine
+GlMeSrdCtrlSm/AcqMgrSm + ProgramCommonParameters is not yet end-to-end
+emulated); ephemeris/navigation-message wire layout (0x2001 listener / GlPeEphemerisMgr);
+a genuine MEIF_MEASUREMENT_MSG capture through the shared owner to confirm
+field semantics; the physical outdoor fix; production service/GeoClue/portal;
+Nuxel Maps + GNOME Maps + Weather live; offline/reboot/regression acceptance.

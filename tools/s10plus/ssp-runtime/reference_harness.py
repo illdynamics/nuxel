@@ -40,6 +40,8 @@ EXPECTED_GPSD_SHA256 = (
 FN_SEND_MICRO_NAV_CONFIG = 0x487208
 FN_SET_HEARTBEAT = 0x48735C
 FN_ENCODE_DATA = 0x48637C
+FN_PEX_SEND_MICRO_NAV_CONFIG = 0x47D974
+FN_PEX_SEND_ASST_TIME = 0x47DBD0
 
 # Object layout facts used by the harness (verified from the disassembly):
 CODEC_IF_PTR_OFF = 0x18       # [this+0x18] -> object whose vtable +0x60 is "enabled"
@@ -156,6 +158,18 @@ class GpsdSerializerHarness:
         u.mem_write(self._stub_predicate, struct.pack("<I", 0x52800020) + struct.pack("<I", 0xd65f03c0))
         u.mem_write(self._stub_send, struct.pack("<I", 0xd65f03c0))
         u.mem_write(self._stub_stop, struct.pack("<I", 0xd65f03c0))
+        # PEX host encoder layout: [this+8] = GlPe_MeIfImpl-like object
+        # with seq at +0x26 and transport at +0x648 (vtable slot +0x10 = send).
+        self.pex = self.HEAP + 0x8800
+        self.meif = self.HEAP + 0x9000
+        pex_transport = self.HEAP + 0xA000
+        pex_transport_vt = self.HEAP + 0xB000
+        self._stub_send_pex = self.STUBPAGE + 0x400
+        self._put64(self.pex + 8, self.meif)
+        self._put64(self.meif + 0x648, pex_transport)
+        self._put64(pex_transport, pex_transport_vt)
+        self._put64(pex_transport_vt + 0x10, self._stub_send_pex)
+        u.mem_write(self._stub_send_pex, struct.pack("<I", 0xd65f03c0))
         # TPIDR_EL0 stack-guard read [tpidr+0x28]
         tpidr = self.HEAP + 0x7000
         u.mem_write(tpidr + 0x28, struct.pack("<Q", 0))
@@ -175,7 +189,7 @@ class GpsdSerializerHarness:
                        X2=UC_ARM64_REG_X2, X30=UC_ARM64_REG_X30, PC=UC_ARM64_REG_PC)
 
         def hook(uc, addr, size, user):
-            if addr == self._stub_send:
+            if addr in (self._stub_send, self._stub_send_pex):
                 ptr = uc.reg_read(UC_ARM64_REG_X1)
                 n = uc.reg_read(UC_ARM64_REG_X2)
                 self.captured.append(bytes(uc.mem_read(ptr, n)))
@@ -268,6 +282,41 @@ class GpsdSerializerHarness:
         self.uc.mem_write(addr, payload)
         return self._run(FN_ENCODE_DATA, self.codec, addr, len(payload),
                          seq=seq, count=8000)
+
+    def capture_pex_micro_nav_config(self, seq: int, param_j: int, param_t: int) -> bytes:
+        """Capture the GlPePexHostEncoder 0x8183 sub-frame (0x47d974).
+
+        Uses the PEX object layout: [this+8] = MeIf with seq at +0x26 and the
+        transport at +0x648 (vtable slot +0x10).  Reset seq before each call.
+        """
+        from unicorn.arm64_const import UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2
+        self.uc.mem_write(self.meif + 0x26, struct.pack("<H", seq & 0xFFFF))
+        return self._run(FN_PEX_SEND_MICRO_NAV_CONFIG, self.pex,
+                         param_j & 0xFFFFFFFF, param_t & 0xFFFF, seq=0)
+
+    def capture_pex_send_asst_time(self, seq: int, param_j: int,
+                                   param_u: int, param_t: int) -> bytes:
+        """Capture the GlPePexHostEncoder 0x8187 SendAsstTime frame (0x47dbd0).
+
+        Args: x1 (j), x2 (u, stored u16 at +6), x3 (t, stored u32 at +12).
+        """
+        from unicorn.arm64_const import (UC_ARM64_REG_X0, UC_ARM64_REG_X1,
+                                         UC_ARM64_REG_X2, UC_ARM64_REG_X3)
+        self.uc.mem_write(self.meif + 0x26, struct.pack("<H", seq & 0xFFFF))
+        self.captured = []
+        u = self.uc
+        from unicorn.arm64_const import UC_ARM64_REG_SP, UC_ARM64_REG_LR
+        u.reg_write(UC_ARM64_REG_SP, self.STACK + self.STACKSZ - 0x1000)
+        u.reg_write(UC_ARM64_REG_LR, self._stub_stop)
+        u.reg_write(UC_ARM64_REG_X0, self.pex)
+        u.reg_write(UC_ARM64_REG_X1, param_j & 0xFFFFFFFF)
+        u.reg_write(UC_ARM64_REG_X2, param_u & 0xFFFFFFFF)
+        u.reg_write(UC_ARM64_REG_X3, param_t & 0xFFFFFFFF)
+        try:
+            u.emu_start(FN_PEX_SEND_ASST_TIME, 0, count=4000)
+        except Exception as exc:
+            raise HarnessError("emulation failed: %s" % exc) from exc
+        return b"".join(self.captured)
 
     def read_seq(self) -> int:
         return struct.unpack("<H", self.uc.mem_read(self.codec + CODEC_SEQ_OFF, 2))[0]

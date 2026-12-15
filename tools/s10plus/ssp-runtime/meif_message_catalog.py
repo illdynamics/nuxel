@@ -76,9 +76,60 @@ UNKNOWN_SEMANTIC_IDS = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Receive-direction MEIF message ids (firmware -> host), recovered from the
+# GlPe_MeIfImpl::ProcessData (0x47aaf8) dispatch: small id table at 0x154bbc
+# (branch base 0x47ae28) and the MeIfMsgId2Str (0x47b180) small-id names
+# (string table 0x154bd8, branch base 0x47b1ec).  Handler = final `b` target of
+# the table entry (verified by disassembly).  These are RECEIVE handlers, not
+# AP send encoders.
+# ---------------------------------------------------------------------------
+RX_MESSAGE_HANDLERS = {
+    0x00: ("MEIF_ACK_MSG", 0x47ECA4, 0x47ECA4),
+    0x01: ("MEIF_NACK_MSG", 0x47ED7C, 0x47ED7C),
+    0x02: ("MEIF_ERROR_MSG", 0x47FD10, 0x47FD10),
+    0x03: ("MEIF_CONTROL_MSG", None, None),
+    0x04: ("MEIF_STATE_REPORT_MSG", 0x47E420, 0x47B060),
+    0x05: ("MEIF_EVENT_REPORT_MSG", 0x47FC10, 0x47B080),
+    0x06: ("MEIF_CONFIG_SET_MSG", None, None),
+    0x07: ("MEIF_CONFIG_GET_MSG", None, None),
+    0x08: ("MEIF_CONFIG_VALUES_MSG", 0x47EC44, 0x47B0A0),
+    0x09: ("MEIF_AIDING_MSG", None, None),
+    0x0A: ("MEIF_DATA_AIDING_MSG", None, None),
+    0x0B: ("MEIF_MEASUREMENT_MSG", 0x47EE28, 0x47B0C0),
+    0x0C: ("MEIF_DATA_MSG", 0x47F6D0, 0x47B0E0),
+    0x0D: ("MEIF_DEBUG_MSG", 0x47FFE4, 0x47B100),
+    0x0E: ("MEIF_TEST_REQUEST_MSG", None, None),
+    0x0F: ("MEIF_TEST_RESULT_MSG", None, None),
+    0x10: ("MEIF_SW_UPLOAD_MSG", None, None),
+    0x11: ("MEIF_SENSOR_CONTROL_MSG", None, None),
+    0x12: ("MEIF_SENSOR_EVENT_REPORT_MSG", None, None),
+    0x13: ("MEIF_SENSOR_MEASUREMENT_MSG", None, None),
+    0x14: ("MEIF_ASIC_CFG_MSG", 0x47E934, 0x47B120),
+    0x15: ("MEIF_ASIC_MSG", 0x47F604, 0x47B140),
+    0x16: ("MEIF_PLATF_STATS_MSG", 0x47EAD4, 0x47B160),
+}
+
+# The wide-id (0x8000..0x8004) branches of ProcessData dispatch to functions
+# outside the GlPe_MeIfImpl small-id table (unrelated handlers); 0x8001 is the
+# compact batching envelope decoded in meif_codec.py.
+RX_WIDE_BRANCHES = {
+    0x8000: 0x48025C,
+    0x8001: ("compact batching envelope -> GlPeBatchMgr/GlPosEng", 0x3CE60C),
+    0x8002: 0x4805EC,
+    0x8003: 0x48066C,
+    0x8004: 0x4801BC,
+}
+
+
 # SetInputPacket branches are receive-side evidence, not AP encoders.
 # The same numeric id can occur in multiple directions and families.
 CODEC_RX_REFERENCES = frozenset({0x8004, 0x818C})
+
+
+def rx_handler(msg_id: int):
+    """Return the (name, handler_addr, branch_addr) for a receive-direction MEIF id."""
+    return RX_MESSAGE_HANDLERS.get(msg_id)
 
 
 def producers_for(msg_id: int) -> list[str]:

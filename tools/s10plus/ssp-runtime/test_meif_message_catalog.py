@@ -9,7 +9,7 @@ import unittest
 
 from meif_message_catalog import (
     PEX_HOST_ENCODER, MEIF_CODEC, RECEIVER_PARAMETER_IDS,
-    producers_for, catalog,
+    RX_MESSAGE_HANDLERS, rx_handler, producers_for, catalog,
 )
 
 
@@ -50,6 +50,20 @@ class CatalogFacts(unittest.TestCase):
         self.assertEqual(c[0x818C]["codec"]["direction"], "rx")
         self.assertEqual(c[0x8185]["codec"]["direction"], "tx")
         self.assertIn("pex", c[0x818C])  # independent send-side producer
+
+    def test_rx_message_ids_recovered(self):
+        # Receive-direction dispatch (GlPe_MeIfImpl::ProcessData 0x47aaf8,
+        # small-id table at 0x154bbc, names from MeIfMsgId2Str 0x47b180).
+        self.assertEqual(RX_MESSAGE_HANDLERS[0x00][0], "MEIF_ACK_MSG")
+        self.assertEqual(RX_MESSAGE_HANDLERS[0x01][0], "MEIF_NACK_MSG")
+        self.assertEqual(RX_MESSAGE_HANDLERS[0x0B][0], "MEIF_MEASUREMENT_MSG")
+        self.assertEqual(RX_MESSAGE_HANDLERS[0x0B][1], 0x47EE28)
+        self.assertEqual(RX_MESSAGE_HANDLERS[0x0B][2], 0x47B0C0)
+        self.assertEqual(RX_MESSAGE_HANDLERS[0x0C][0], "MEIF_DATA_MSG")
+        self.assertEqual(RX_MESSAGE_HANDLERS[0x13][0], "MEIF_SENSOR_MEASUREMENT_MSG")
+        self.assertEqual(len(RX_MESSAGE_HANDLERS), 23)  # ids 0x00..0x16
+        self.assertEqual(rx_handler(0x0B)[0], "MEIF_MEASUREMENT_MSG")
+        self.assertIsNone(rx_handler(0x99))
 
     def test_catalog_is_serializable_and_sorted(self):
         c = catalog()
