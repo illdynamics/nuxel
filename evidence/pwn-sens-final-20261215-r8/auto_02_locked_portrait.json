@@ -1,0 +1,75 @@
+{
+ "tag": "02_locked_portrait",
+ "t": 1797348161.686858,
+ "time": "2026-12-15T16:22:41+0100",
+ "status": {
+  "mode": "portrait",
+  "mode_label": "Locked (PT)",
+  "auto": false,
+  "auto_state": "fixed",
+  "effective_orientation": 0,
+  "last_sensor_read": null,
+  "last_sensor_quality": null,
+  "transition_state": "verified",
+  "last_error": "",
+  "auto_blocked_reason": null
+ },
+ "accel": [
+  3610,
+  -12,
+  1968
+ ],
+ "gyro": [
+  -312,
+  -5,
+  -54
+ ],
+ "wlr_randr": [
+  {
+   "name": "NUXEL-DECON-1",
+   "description": "Samsung S10+ AMOLED via DPU20",
+   "make": null,
+   "model": null,
+   "serial": null,
+   "physical_size": {
+    "width": 0,
+    "height": 0
+   },
+   "enabled": true,
+   "modes": [
+    {
+     "width": 720,
+     "height": 1520,
+     "refresh": 60.0,
+     "preferred": false,
+     "current": true
+    }
+   ],
+   "position": {
+    "x": 0,
+    "y": 0
+   },
+   "transform": "normal",
+   "scale": 2.0,
+   "adaptive_sync": false
+  }
+ ],
+ "input_json": {
+  "applied": true,
+  "device_name": "sec_touchscreen",
+  "effective_orientation": 0,
+  "matrix": [
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   1.0,
+   0.0
+  ],
+  "note": "libinput calibration only; Phoc consumes mapped touch; presenter rotates no pixels",
+  "owner": "libnuxel-libinput-path.so",
+  "schema": "nuxel.orientation.input/1",
+  "transform": 0
+ },
+ "touch_state": "device=sec_touchscreen\nwhy=deferred-after-dispatch\napplied=1\nmatrix=1.0000,0.0000,0.0000,0.0000,1.0000,0.0000\ntransform=0\nsource=/run/nuxel-orientation/input.json\nowner=libnuxel-libinput-path.so\n"
+}

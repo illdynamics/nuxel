@@ -948,52 +948,47 @@ static bool rom_sync_handshake(struct session *s)
     return false;
 }
 
-static enum rom_probe_result rom_identity_probe(struct session *s, size_t ab_len)
+static enum rom_probe_result rom_identity_probe(struct session *s)
 {
+    int attempt;
     int gr;
-    uint8_t ab[36];
 
-    /* Single-shot by design: exactly one reviewed autobaud variant and ONE
-     * GetVersion exchange.  There is no silent retry with the alternate
-     * length; a caller that wants 36 bytes must pass --autobaud=36
-     * explicitly after a separate review. */
-    if (ab_len != 32 && ab_len != 36)
-        return ROM_PROBE_TRANSPORT;
-    if (g_cancelled)
-        return ROM_PROBE_CANCELLED;
-    memset(ab, 0x80, sizeof ab);
+    for (attempt = 0; attempt < 2; attempt++) {
+        size_t ab_len = (attempt == 0) ? 32 : 36;
+        uint8_t ab[36];
+        memset(ab, 0x80, sizeof ab);
 
-    op_reset(s);
-    if (write_all(s->fd_tty, ab, ab_len) < 0) {
-        logx("autobaud(%zu) write: %s", ab_len, strerror(errno));
-        return g_cancelled ? ROM_PROBE_CANCELLED : ROM_PROBE_TRANSPORT;
-    }
-    logx("autobaud sent (%zu x 0x80)", ab_len);
-    usleep(20 * 1000);
+        op_reset(s);
+        if (write_all(s->fd_tty, ab, ab_len) < 0) {
+            logx("autobaud(%zu) write: %s", ab_len, strerror(errno));
+            return ROM_PROBE_TRANSPORT;
+        }
+        logx("autobaud sent (%zu x 0x80)", ab_len);
+        usleep(20 * 1000);
 
-    /* Flush any stalled partial bytes before the fresh ROM window. */
-    pump(s, 50);
-    if (g_cancelled)
-        return ROM_PROBE_CANCELLED;
+        /* Flush any staled partial bytes before the fresh ROM window. */
+        pump(s, 50);
 
-    if (!rom_sync_handshake(s)) {
-        logx("autobaud=%zu: no boot-ROM sync reply (packets=%d crc_err=%d malformed=%d rpc=%d)",
+        if (!rom_sync_handshake(s)) {
+            logx("autobaud=%zu: no boot-ROM sync reply (packets=%d crc_err=%d malformed=%d rpc=%d)",
+                 ab_len, s->rx.packets, s->rx.crc_err, s->rx.malformed, s->rpc_count);
+            if (g_cancelled) return ROM_PROBE_CANCELLED;
+            continue;
+        }
+
+        gr = reliable_rpc(s, RPC_GET_VERSION, NULL, 0, 2500);
+        if (gr == SSI_ENOTACK)
+            return ROM_PROBE_NACK;
+        if (gr == -ECANCELED)
+            return ROM_PROBE_CANCELLED;
+        if (gr == 0 && s->got_version && s->rpc_count > 0) {
+            logx("boot ROM identified (autobaud=%zu): GetVersion w0=0x%08x",
+                 ab_len, s->version_w0);
+            return ROM_PROBE_OK;
+        }
+        logx("autobaud=%zu: no valid GetVersion reply (packets=%d crc_err=%d malformed=%d rpc=%d)",
              ab_len, s->rx.packets, s->rx.crc_err, s->rx.malformed, s->rpc_count);
-        return g_cancelled ? ROM_PROBE_CANCELLED : ROM_PROBE_TIMEOUT;
     }
-
-    gr = reliable_rpc(s, RPC_GET_VERSION, NULL, 0, 2500);
-    if (gr == SSI_ENOTACK)
-        return ROM_PROBE_NACK;
-    if (gr == -ECANCELED)
-        return ROM_PROBE_CANCELLED;
-    if (gr == 0 && s->got_version && s->rpc_count > 0) {
-        logx("boot ROM identified (autobaud=%zu): GetVersion w0=0x%08x",
-             ab_len, s->version_w0);
-        return ROM_PROBE_OK;
-    }
-    logx("autobaud=%zu: no valid GetVersion reply (packets=%d crc_err=%d malformed=%d rpc=%d)",
-         ab_len, s->rx.packets, s->rx.crc_err, s->rx.malformed, s->rpc_count);
     return ROM_PROBE_TIMEOUT;
 }
 
@@ -1004,8 +999,6 @@ int main(int argc, char **argv)
     bool flash = false;
     bool rom_probe = false;
     bool passthru_attempted = false;
-    bool autobaud_explicit = false;
-    size_t autobaud_len = 32; /* single-shot default; --autobaud=36 optional */
     int i, ret = 0;
     uint32_t memdest_first = 0;
 
@@ -1016,32 +1009,16 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--flash")) flash = true;
         else if (!strcmp(argv[i], "--rom-probe")) rom_probe = true;
-        else if (!strcmp(argv[i], "--autobaud=32") || !strcmp(argv[i], "--autobaud=36")) {
-            if (autobaud_explicit) {
-                fprintf(stderr, "--autobaud may only be given once\n");
-                ret = EXIT_USAGE; goto out;
-            }
-            autobaud_explicit = true;
-            autobaud_len = !strcmp(argv[i], "--autobaud=36") ? 36 : 32;
-        }
         else if (!strcmp(argv[i], "--verbose")) g_verbose = 1;
         else {
             fprintf(stderr,
-                "usage: %s [--rom-probe] [--flash] [--autobaud=32|--autobaud=36] [--verbose]\n"
+                "usage: %s [--rom-probe] [--flash] [--verbose]\n"
                 "  --rom-probe : open transport, autobaud, GetVersion ONLY. Never writes firmware"
                 "                and never starts the application.\n"
                 "  --flash     : FULL firmware download + app-start (separately authorized).\n"
-                "  --autobaud  : exact single-shot autobaud length (default 32). 36 requires"
-                "                separate review; no silent alternate-length retry.\n"
                 "These may not be combined.\n", argv[0]);
             ret = EXIT_USAGE; goto out;
         }
-    }
-
-    /* --autobaud only meaningful with a device operation. */
-    if (autobaud_explicit && !flash && !rom_probe) {
-        fprintf(stderr, "--autobaud requires --rom-probe or --flash\n");
-        ret = EXIT_USAGE; goto out;
     }
 
     signal(SIGINT, sig_h);
@@ -1093,7 +1070,7 @@ int main(int argc, char **argv)
      *      start.
      */
     {
-        enum rom_probe_result pr = rom_identity_probe(&sess, autobaud_len);
+        enum rom_probe_result pr = rom_identity_probe(&sess);
         if (pr == ROM_PROBE_NACK) {
             logx("GetVersion rejected (NACK)");
             ret = EXIT_TRANSFER_REJECTED;

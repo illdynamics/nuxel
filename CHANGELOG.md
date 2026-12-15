@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-15 — v0.9.80-beta: native sensor-hub Auto rotation + binary Auto/Locked
+
+- **Native BCM47752 accelerometer + gyroscope path:** the production
+  `nuxel-ssp-bridge` supervisor and TL/RPC peer relay stream genuine fresh
+  samples from the shared MCU; no Android LHD/Bionic runtime or synthetic
+  vectors are involved.
+- **Four-pose calibration and display mapping:** measured mount matrix plus
+  corrected landscape gravity references. Physical top-edge-left maps to
+  Landscape (90) and top-edge-right to Reverse landscape (270), with the
+  existing compositor transform table retained and touch matrices driven from
+  the verified readback.
+- **Default policy:** full Auto is the fresh-install default in config, policy
+  fallback and app defaults. Explicit saved owner preferences are respected
+  across restarts.
+- **Quick Settings:** binary Auto ↔ Locked toggle locks the exact current
+  effective orientation; all seven advanced modes remain in Settings and the
+  long-press chooser. Settings, Quick Settings, bridge RPCs and CLI converge on
+  one orientation daemon.
+- **Application scopes:** forced/fixed app overrides capture and restore the
+  owner policy exactly; foreground app changes do not overwrite global Auto or
+  the locked pose; Home releases stale claims.
+- **Reliability:** shared GNSS-safe MCU ownership, value-change-independent
+  kernel sample freshness, reset-in-flight handling and bounded recovery.
+- **Release payload:** the orientation daemon, policy/config, MCU owner,
+  supervisor and SSP bridge now travel in the canonical live payload and deploy
+  mapping.
+- **Docs and evidence:** `docs/release/0.9.80-penguin-rotation.md` and the live
+  acceptance report under `evidence/pwn-sens-final-20261215-r9/`.
+
 ## 2026-12-11 — v0.9.73-beta: SMS delivery latency, release payload repair
 
 Owner report: logging into a portal needed an SMS; the first SMS only arrived

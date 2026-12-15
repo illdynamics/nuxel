@@ -452,7 +452,7 @@ static void test_rom_probe_never_writes_firmware(void)
     s.seq = 1; s.rel_seq = 1;
 
     /* No reply is ever written to fd[1]; rom_identity_probe must time out. */
-    enum rom_probe_result r = rom_identity_probe(&s, 32);
+    enum rom_probe_result r = rom_identity_probe(&s);
     assert(r == ROM_PROBE_TIMEOUT);
 
     /* Safety boundary: only GetVersion (0) may have been submitted. */
@@ -546,7 +546,7 @@ static void test_rom_probe_success_never_writes_firmware(void)
         _exit(0);
     }
 
-    enum rom_probe_result r = rom_identity_probe(&s, 32);
+    enum rom_probe_result r = rom_identity_probe(&s);
     /* Reap child regardless of probe outcome. */
     { int st; waitpid(child, &st, 0); }
 

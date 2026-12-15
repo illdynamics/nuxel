@@ -31,7 +31,7 @@ import time
 import uuid
 
 # Configure logging
-NUXEL_PORTAL_VERSION = "0.9.73-beta"
+NUXEL_PORTAL_VERSION = "0.9.80-beta"
 
 logging.basicConfig(
     level=logging.INFO,

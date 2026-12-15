@@ -1,0 +1,998 @@
+Starting nuxel-bbd-s2b-r6.service - Nuxel BBD S2 RAM firmware init bounded trial (post-start sync)...
+Started nuxel-bbd-s2b-r6.service - Nuxel BBD S2 RAM firmware init bounded trial (post-start sync).
+watchdog: rail energized
+bbd-flash: container 897113 B asic=0x004775b0 blobLen=438895 entry=0x00800161 crc_hdr=0x000000c1 decoded=438895
+bbd-flash: patch verified: 479 records (BCM47752, entry=0x00800161)
+bbd-flash: first memory-write dest=0x00800000 (entry=0x00800161)
+bbd-flash: control: SSI:PassThru=1
+bbd-flash: autobaud sent (32 x 0x80)
+bbd-flash: rom sync: sent internal token 1
+bbd-flash:   TL seq=0 flags=0x0180 size=8 rel_seq=0 rel_ack=0 rel_nack=0 internal=1
+bbd-flash:     payload[8]: 01 01 00 00 ff 00 00 ff
+bbd-flash: rom sync: reply token 1 accepted
+bbd-flash:   TL seq=1 flags=0x0005 size=0 rel_seq=0 rel_ack=0 rel_nack=0 internal=0
+bbd-flash:   TL seq=2 flags=0x0000 size=14 rel_seq=0 rel_ack=0 rel_nack=0 internal=0
+bbd-flash:     payload[14]: 03 0c b0 75 47 00 7c 52 04 00 00 00 00 00
+bbd-flash: GetVersion RESPONSE (id=3): w0=0x004775b0 (payload 12 bytes)
+bbd-flash:   RPC id=3 len=12
+bbd-flash: boot ROM identified (autobaud=32): GetVersion w0=0x004775b0
+bbd-flash: boot ROM identified: GetVersion reply w0=0x004775b0
+bbd-flash:   TL seq=3 flags=0x0005 size=0 rel_seq=0 rel_ack=1 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #0 ACKed dest=0x00800000
+bbd-flash:   TL seq=4 flags=0x0005 size=0 rel_seq=0 rel_ack=2 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #1 ACKed dest=0x00800390
+bbd-flash:   TL seq=5 flags=0x0005 size=0 rel_seq=0 rel_ack=3 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #2 ACKed dest=0x00800720
+bbd-flash:   TL seq=6 flags=0x0005 size=0 rel_seq=0 rel_ack=4 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #3 ACKed dest=0x00800ab0
+bbd-flash:   TL seq=7 flags=0x0005 size=0 rel_seq=0 rel_ack=5 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #4 ACKed dest=0x00800e40
+bbd-flash:   TL seq=8 flags=0x0005 size=0 rel_seq=0 rel_ack=6 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #5 ACKed dest=0x008011d0
+bbd-flash:   TL seq=9 flags=0x0005 size=0 rel_seq=0 rel_ack=7 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #6 ACKed dest=0x00801560
+bbd-flash:   TL seq=10 flags=0x0005 size=0 rel_seq=0 rel_ack=8 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #7 ACKed dest=0x008018f0
+bbd-flash:   TL seq=11 flags=0x0005 size=0 rel_seq=0 rel_ack=9 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #8 ACKed dest=0x00801c80
+bbd-flash:   TL seq=12 flags=0x0005 size=0 rel_seq=0 rel_ack=10 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #9 ACKed dest=0x00802010
+bbd-flash:   TL seq=13 flags=0x0005 size=0 rel_seq=0 rel_ack=11 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #10 ACKed dest=0x008023a0
+bbd-flash:   TL seq=14 flags=0x0005 size=0 rel_seq=0 rel_ack=12 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #11 ACKed dest=0x00802730
+bbd-flash:   TL seq=15 flags=0x0005 size=0 rel_seq=0 rel_ack=13 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #12 ACKed dest=0x00802ac0
+bbd-flash:   TL seq=16 flags=0x0005 size=0 rel_seq=0 rel_ack=14 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #13 ACKed dest=0x00802e50
+bbd-flash:   TL seq=17 flags=0x0005 size=0 rel_seq=0 rel_ack=15 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #14 ACKed dest=0x008031e0
+bbd-flash:   TL seq=18 flags=0x0005 size=0 rel_seq=0 rel_ack=16 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #15 ACKed dest=0x00803570
+bbd-flash:   TL seq=19 flags=0x0005 size=0 rel_seq=0 rel_ack=17 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #16 ACKed dest=0x00803900
+bbd-flash:   TL seq=20 flags=0x0005 size=0 rel_seq=0 rel_ack=18 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #17 ACKed dest=0x00803c90
+bbd-flash:   TL seq=21 flags=0x0005 size=0 rel_seq=0 rel_ack=19 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #18 ACKed dest=0x00804020
+bbd-flash:   TL seq=22 flags=0x0005 size=0 rel_seq=0 rel_ack=20 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #19 ACKed dest=0x008043b0
+bbd-flash:   TL seq=23 flags=0x0005 size=0 rel_seq=0 rel_ack=21 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #20 ACKed dest=0x00804740
+bbd-flash:   TL seq=24 flags=0x0005 size=0 rel_seq=0 rel_ack=22 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #21 ACKed dest=0x00804ad0
+bbd-flash:   TL seq=25 flags=0x0005 size=0 rel_seq=0 rel_ack=23 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #22 ACKed dest=0x00804e60
+bbd-flash:   TL seq=26 flags=0x0005 size=0 rel_seq=0 rel_ack=24 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #23 ACKed dest=0x008051f0
+bbd-flash:   TL seq=27 flags=0x0005 size=0 rel_seq=0 rel_ack=25 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #24 ACKed dest=0x00805580
+bbd-flash:   TL seq=28 flags=0x0005 size=0 rel_seq=0 rel_ack=26 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #25 ACKed dest=0x00805910
+bbd-flash:   TL seq=29 flags=0x0005 size=0 rel_seq=0 rel_ack=27 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #26 ACKed dest=0x00805ca0
+bbd-flash:   TL seq=30 flags=0x0005 size=0 rel_seq=0 rel_ack=28 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #27 ACKed dest=0x00806030
+bbd-flash:   TL seq=31 flags=0x0005 size=0 rel_seq=0 rel_ack=29 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #28 ACKed dest=0x008063c0
+bbd-flash:   TL seq=32 flags=0x0005 size=0 rel_seq=0 rel_ack=30 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #29 ACKed dest=0x00806750
+bbd-flash:   TL seq=33 flags=0x0005 size=0 rel_seq=0 rel_ack=31 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #30 ACKed dest=0x00806ae0
+bbd-flash:   TL seq=34 flags=0x0005 size=0 rel_seq=0 rel_ack=32 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #31 ACKed dest=0x00806e70
+bbd-flash:   TL seq=35 flags=0x0005 size=0 rel_seq=0 rel_ack=33 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #32 ACKed dest=0x00807200
+bbd-flash:   TL seq=36 flags=0x0005 size=0 rel_seq=0 rel_ack=34 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #33 ACKed dest=0x00807590
+bbd-flash:   TL seq=37 flags=0x0005 size=0 rel_seq=0 rel_ack=35 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #34 ACKed dest=0x00807920
+bbd-flash:   TL seq=38 flags=0x0005 size=0 rel_seq=0 rel_ack=36 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #35 ACKed dest=0x00807cb0
+bbd-flash:   TL seq=39 flags=0x0005 size=0 rel_seq=0 rel_ack=37 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #36 ACKed dest=0x00808040
+bbd-flash:   TL seq=40 flags=0x0005 size=0 rel_seq=0 rel_ack=38 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #37 ACKed dest=0x008083d0
+bbd-flash:   TL seq=41 flags=0x0005 size=0 rel_seq=0 rel_ack=39 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #38 ACKed dest=0x00808760
+bbd-flash:   TL seq=42 flags=0x0005 size=0 rel_seq=0 rel_ack=40 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #39 ACKed dest=0x00808af0
+bbd-flash:   TL seq=43 flags=0x0005 size=0 rel_seq=0 rel_ack=41 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #40 ACKed dest=0x00808e80
+bbd-flash:   TL seq=44 flags=0x0005 size=0 rel_seq=0 rel_ack=42 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #41 ACKed dest=0x00809210
+bbd-flash:   TL seq=45 flags=0x0005 size=0 rel_seq=0 rel_ack=43 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #42 ACKed dest=0x008095a0
+bbd-flash:   TL seq=46 flags=0x0005 size=0 rel_seq=0 rel_ack=44 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #43 ACKed dest=0x00809930
+bbd-flash:   TL seq=47 flags=0x0005 size=0 rel_seq=0 rel_ack=45 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #44 ACKed dest=0x00809cc0
+bbd-flash:   TL seq=48 flags=0x0005 size=0 rel_seq=0 rel_ack=46 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #45 ACKed dest=0x0080a050
+bbd-flash:   TL seq=49 flags=0x0005 size=0 rel_seq=0 rel_ack=47 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #46 ACKed dest=0x0080a3e0
+bbd-flash:   TL seq=50 flags=0x0005 size=0 rel_seq=0 rel_ack=48 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #47 ACKed dest=0x0080a770
+bbd-flash:   TL seq=51 flags=0x0005 size=0 rel_seq=0 rel_ack=49 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #48 ACKed dest=0x0080ab00
+bbd-flash:   TL seq=52 flags=0x0005 size=0 rel_seq=0 rel_ack=50 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #49 ACKed dest=0x0080ae90
+bbd-flash:   TL seq=53 flags=0x0005 size=0 rel_seq=0 rel_ack=51 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #50 ACKed dest=0x0080b220
+bbd-flash:   TL seq=54 flags=0x0005 size=0 rel_seq=0 rel_ack=52 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #51 ACKed dest=0x0080b5b0
+bbd-flash:   TL seq=55 flags=0x0005 size=0 rel_seq=0 rel_ack=53 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #52 ACKed dest=0x0080b940
+bbd-flash:   TL seq=56 flags=0x0005 size=0 rel_seq=0 rel_ack=54 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #53 ACKed dest=0x0080bcd0
+bbd-flash:   TL seq=57 flags=0x0005 size=0 rel_seq=0 rel_ack=55 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #54 ACKed dest=0x0080c060
+bbd-flash:   TL seq=58 flags=0x0005 size=0 rel_seq=0 rel_ack=56 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #55 ACKed dest=0x0080c3f0
+bbd-flash:   TL seq=59 flags=0x0005 size=0 rel_seq=0 rel_ack=57 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #56 ACKed dest=0x0080c780
+bbd-flash:   TL seq=60 flags=0x0005 size=0 rel_seq=0 rel_ack=58 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #57 ACKed dest=0x0080cb10
+bbd-flash:   TL seq=61 flags=0x0005 size=0 rel_seq=0 rel_ack=59 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #58 ACKed dest=0x0080cea0
+bbd-flash:   TL seq=62 flags=0x0005 size=0 rel_seq=0 rel_ack=60 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #59 ACKed dest=0x0080d230
+bbd-flash:   TL seq=63 flags=0x0005 size=0 rel_seq=0 rel_ack=61 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #60 ACKed dest=0x0080d5c0
+bbd-flash:   TL seq=64 flags=0x0005 size=0 rel_seq=0 rel_ack=62 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #61 ACKed dest=0x0080d950
+bbd-flash:   TL seq=65 flags=0x0005 size=0 rel_seq=0 rel_ack=63 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #62 ACKed dest=0x0080dce0
+bbd-flash:   TL seq=66 flags=0x0005 size=0 rel_seq=0 rel_ack=64 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #63 ACKed dest=0x0080e070
+bbd-flash:   TL seq=67 flags=0x0005 size=0 rel_seq=0 rel_ack=65 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #64 ACKed dest=0x0080e400
+bbd-flash:   TL seq=68 flags=0x0005 size=0 rel_seq=0 rel_ack=66 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #65 ACKed dest=0x0080e790
+bbd-flash:   TL seq=69 flags=0x0005 size=0 rel_seq=0 rel_ack=67 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #66 ACKed dest=0x0080eb20
+bbd-flash:   TL seq=70 flags=0x0005 size=0 rel_seq=0 rel_ack=68 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #67 ACKed dest=0x0080eeb0
+bbd-flash:   TL seq=71 flags=0x0005 size=0 rel_seq=0 rel_ack=69 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #68 ACKed dest=0x0080f240
+bbd-flash:   TL seq=72 flags=0x0005 size=0 rel_seq=0 rel_ack=70 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #69 ACKed dest=0x0080f5d0
+bbd-flash:   TL seq=73 flags=0x0005 size=0 rel_seq=0 rel_ack=71 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #70 ACKed dest=0x0080f960
+bbd-flash:   TL seq=74 flags=0x0005 size=0 rel_seq=0 rel_ack=72 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #71 ACKed dest=0x0080fcf0
+bbd-flash:   TL seq=75 flags=0x0005 size=0 rel_seq=0 rel_ack=73 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #72 ACKed dest=0x00810080
+bbd-flash:   TL seq=76 flags=0x0005 size=0 rel_seq=0 rel_ack=74 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #73 ACKed dest=0x00810410
+bbd-flash:   TL seq=77 flags=0x0005 size=0 rel_seq=0 rel_ack=75 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #74 ACKed dest=0x008107a0
+bbd-flash:   TL seq=78 flags=0x0005 size=0 rel_seq=0 rel_ack=76 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #75 ACKed dest=0x00810b30
+bbd-flash:   TL seq=79 flags=0x0005 size=0 rel_seq=0 rel_ack=77 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #76 ACKed dest=0x00810ec0
+bbd-flash:   TL seq=80 flags=0x0005 size=0 rel_seq=0 rel_ack=78 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #77 ACKed dest=0x00811250
+bbd-flash:   TL seq=81 flags=0x0005 size=0 rel_seq=0 rel_ack=79 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #78 ACKed dest=0x008115e0
+bbd-flash:   TL seq=82 flags=0x0005 size=0 rel_seq=0 rel_ack=80 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #79 ACKed dest=0x00811970
+bbd-flash:   TL seq=83 flags=0x0005 size=0 rel_seq=0 rel_ack=81 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #80 ACKed dest=0x00811d00
+bbd-flash:   TL seq=84 flags=0x0005 size=0 rel_seq=0 rel_ack=82 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #81 ACKed dest=0x00812090
+bbd-flash:   TL seq=85 flags=0x0005 size=0 rel_seq=0 rel_ack=83 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #82 ACKed dest=0x00812420
+bbd-flash:   TL seq=86 flags=0x0005 size=0 rel_seq=0 rel_ack=84 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #83 ACKed dest=0x008127b0
+bbd-flash:   TL seq=87 flags=0x0005 size=0 rel_seq=0 rel_ack=85 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #84 ACKed dest=0x00812b40
+bbd-flash:   TL seq=88 flags=0x0005 size=0 rel_seq=0 rel_ack=86 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #85 ACKed dest=0x00812ed0
+bbd-flash:   TL seq=89 flags=0x0005 size=0 rel_seq=0 rel_ack=87 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #86 ACKed dest=0x00813260
+bbd-flash:   TL seq=90 flags=0x0005 size=0 rel_seq=0 rel_ack=88 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #87 ACKed dest=0x008135f0
+bbd-flash:   TL seq=91 flags=0x0005 size=0 rel_seq=0 rel_ack=89 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #88 ACKed dest=0x00813980
+bbd-flash:   TL seq=92 flags=0x0005 size=0 rel_seq=0 rel_ack=90 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #89 ACKed dest=0x00813d10
+bbd-flash:   TL seq=93 flags=0x0005 size=0 rel_seq=0 rel_ack=91 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #90 ACKed dest=0x008140a0
+bbd-flash:   TL seq=94 flags=0x0005 size=0 rel_seq=0 rel_ack=92 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #91 ACKed dest=0x00814430
+bbd-flash:   TL seq=95 flags=0x0005 size=0 rel_seq=0 rel_ack=93 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #92 ACKed dest=0x008147c0
+bbd-flash:   TL seq=96 flags=0x0005 size=0 rel_seq=0 rel_ack=94 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #93 ACKed dest=0x00814b50
+bbd-flash:   TL seq=97 flags=0x0005 size=0 rel_seq=0 rel_ack=95 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #94 ACKed dest=0x00814ee0
+bbd-flash:   TL seq=98 flags=0x0005 size=0 rel_seq=0 rel_ack=96 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #95 ACKed dest=0x00815270
+bbd-flash:   TL seq=99 flags=0x0005 size=0 rel_seq=0 rel_ack=97 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #96 ACKed dest=0x00815600
+bbd-flash:   TL seq=100 flags=0x0005 size=0 rel_seq=0 rel_ack=98 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #97 ACKed dest=0x00815990
+bbd-flash:   TL seq=101 flags=0x0005 size=0 rel_seq=0 rel_ack=99 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #98 ACKed dest=0x00815d20
+bbd-flash:   TL seq=102 flags=0x0005 size=0 rel_seq=0 rel_ack=100 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #99 ACKed dest=0x008160b0
+bbd-flash:   TL seq=103 flags=0x0005 size=0 rel_seq=0 rel_ack=101 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #100 ACKed dest=0x00816440
+bbd-flash:   TL seq=104 flags=0x0005 size=0 rel_seq=0 rel_ack=102 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #101 ACKed dest=0x008167d0
+bbd-flash:   TL seq=105 flags=0x0005 size=0 rel_seq=0 rel_ack=103 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #102 ACKed dest=0x00816b60
+bbd-flash:   TL seq=106 flags=0x0005 size=0 rel_seq=0 rel_ack=104 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #103 ACKed dest=0x00816ef0
+bbd-flash:   TL seq=107 flags=0x0005 size=0 rel_seq=0 rel_ack=105 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #104 ACKed dest=0x00817280
+bbd-flash:   TL seq=108 flags=0x0005 size=0 rel_seq=0 rel_ack=106 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #105 ACKed dest=0x00817610
+bbd-flash:   TL seq=109 flags=0x0005 size=0 rel_seq=0 rel_ack=107 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #106 ACKed dest=0x008179a0
+bbd-flash:   TL seq=110 flags=0x0005 size=0 rel_seq=0 rel_ack=108 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #107 ACKed dest=0x00817d30
+bbd-flash:   TL seq=111 flags=0x0005 size=0 rel_seq=0 rel_ack=109 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #108 ACKed dest=0x008180c0
+bbd-flash:   TL seq=112 flags=0x0005 size=0 rel_seq=0 rel_ack=110 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #109 ACKed dest=0x00818450
+bbd-flash:   TL seq=113 flags=0x0005 size=0 rel_seq=0 rel_ack=111 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #110 ACKed dest=0x008187e0
+bbd-flash:   TL seq=114 flags=0x0005 size=0 rel_seq=0 rel_ack=112 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #111 ACKed dest=0x00818b70
+bbd-flash:   TL seq=115 flags=0x0005 size=0 rel_seq=0 rel_ack=113 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #112 ACKed dest=0x00818f00
+bbd-flash:   TL seq=116 flags=0x0005 size=0 rel_seq=0 rel_ack=114 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #113 ACKed dest=0x00819290
+bbd-flash:   TL seq=117 flags=0x0005 size=0 rel_seq=0 rel_ack=115 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #114 ACKed dest=0x00819620
+bbd-flash:   TL seq=118 flags=0x0005 size=0 rel_seq=0 rel_ack=116 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #115 ACKed dest=0x008199b0
+bbd-flash:   TL seq=119 flags=0x0005 size=0 rel_seq=0 rel_ack=117 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #116 ACKed dest=0x00819d40
+bbd-flash:   TL seq=120 flags=0x0005 size=0 rel_seq=0 rel_ack=118 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #117 ACKed dest=0x0081a0d0
+bbd-flash:   TL seq=121 flags=0x0005 size=0 rel_seq=0 rel_ack=119 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #118 ACKed dest=0x0081a460
+bbd-flash:   TL seq=122 flags=0x0005 size=0 rel_seq=0 rel_ack=120 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #119 ACKed dest=0x0081a7f0
+bbd-flash:   TL seq=123 flags=0x0005 size=0 rel_seq=0 rel_ack=121 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #120 ACKed dest=0x0081ab80
+bbd-flash:   TL seq=124 flags=0x0005 size=0 rel_seq=0 rel_ack=122 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #121 ACKed dest=0x0081af10
+bbd-flash:   TL seq=125 flags=0x0005 size=0 rel_seq=0 rel_ack=123 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #122 ACKed dest=0x0081b2a0
+bbd-flash:   TL seq=126 flags=0x0005 size=0 rel_seq=0 rel_ack=124 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #123 ACKed dest=0x0081b630
+bbd-flash:   TL seq=127 flags=0x0005 size=0 rel_seq=0 rel_ack=125 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #124 ACKed dest=0x0081b9c0
+bbd-flash:   TL seq=128 flags=0x0005 size=0 rel_seq=0 rel_ack=126 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #125 ACKed dest=0x0081bd50
+bbd-flash:   TL seq=129 flags=0x0005 size=0 rel_seq=0 rel_ack=127 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #126 ACKed dest=0x0081c0e0
+bbd-flash:   TL seq=130 flags=0x0005 size=0 rel_seq=0 rel_ack=128 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #127 ACKed dest=0x0081c470
+bbd-flash:   TL seq=131 flags=0x0005 size=0 rel_seq=0 rel_ack=129 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #128 ACKed dest=0x0081c800
+bbd-flash:   TL seq=132 flags=0x0005 size=0 rel_seq=0 rel_ack=130 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #129 ACKed dest=0x0081cb90
+bbd-flash:   TL seq=133 flags=0x0005 size=0 rel_seq=0 rel_ack=131 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #130 ACKed dest=0x0081cf20
+bbd-flash:   TL seq=134 flags=0x0005 size=0 rel_seq=0 rel_ack=132 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #131 ACKed dest=0x0081d2b0
+bbd-flash:   TL seq=135 flags=0x0005 size=0 rel_seq=0 rel_ack=133 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #132 ACKed dest=0x0081d640
+bbd-flash:   TL seq=136 flags=0x0005 size=0 rel_seq=0 rel_ack=134 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #133 ACKed dest=0x0081d9d0
+bbd-flash:   TL seq=137 flags=0x0005 size=0 rel_seq=0 rel_ack=135 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #134 ACKed dest=0x0081dd60
+bbd-flash:   TL seq=138 flags=0x0005 size=0 rel_seq=0 rel_ack=136 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #135 ACKed dest=0x0081e0f0
+bbd-flash:   TL seq=139 flags=0x0005 size=0 rel_seq=0 rel_ack=137 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #136 ACKed dest=0x0081e480
+bbd-flash:   TL seq=140 flags=0x0005 size=0 rel_seq=0 rel_ack=138 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #137 ACKed dest=0x0081e810
+bbd-flash:   TL seq=141 flags=0x0005 size=0 rel_seq=0 rel_ack=139 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #138 ACKed dest=0x0081eba0
+bbd-flash:   TL seq=142 flags=0x0005 size=0 rel_seq=0 rel_ack=140 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #139 ACKed dest=0x0081ef30
+bbd-flash:   TL seq=143 flags=0x0005 size=0 rel_seq=0 rel_ack=141 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #140 ACKed dest=0x0081f2c0
+bbd-flash:   TL seq=144 flags=0x0005 size=0 rel_seq=0 rel_ack=142 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #141 ACKed dest=0x0081f650
+bbd-flash:   TL seq=145 flags=0x0005 size=0 rel_seq=0 rel_ack=143 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #142 ACKed dest=0x0081f9e0
+bbd-flash:   TL seq=146 flags=0x0005 size=0 rel_seq=0 rel_ack=144 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #143 ACKed dest=0x0081fd70
+bbd-flash:   TL seq=147 flags=0x0005 size=0 rel_seq=0 rel_ack=145 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #144 ACKed dest=0x00820100
+bbd-flash:   TL seq=148 flags=0x0005 size=0 rel_seq=0 rel_ack=146 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #145 ACKed dest=0x00820490
+bbd-flash:   TL seq=149 flags=0x0005 size=0 rel_seq=0 rel_ack=147 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #146 ACKed dest=0x00820820
+bbd-flash:   TL seq=150 flags=0x0005 size=0 rel_seq=0 rel_ack=148 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #147 ACKed dest=0x00820bb0
+bbd-flash:   TL seq=151 flags=0x0005 size=0 rel_seq=0 rel_ack=149 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #148 ACKed dest=0x00820f40
+bbd-flash:   TL seq=152 flags=0x0005 size=0 rel_seq=0 rel_ack=150 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #149 ACKed dest=0x008212d0
+bbd-flash:   TL seq=153 flags=0x0005 size=0 rel_seq=0 rel_ack=151 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #150 ACKed dest=0x00821660
+bbd-flash:   TL seq=154 flags=0x0005 size=0 rel_seq=0 rel_ack=152 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #151 ACKed dest=0x008219f0
+bbd-flash:   TL seq=155 flags=0x0005 size=0 rel_seq=0 rel_ack=153 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #152 ACKed dest=0x00821d80
+bbd-flash:   TL seq=156 flags=0x0005 size=0 rel_seq=0 rel_ack=154 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #153 ACKed dest=0x00822110
+bbd-flash:   TL seq=157 flags=0x0005 size=0 rel_seq=0 rel_ack=155 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #154 ACKed dest=0x008224a0
+bbd-flash:   TL seq=158 flags=0x0005 size=0 rel_seq=0 rel_ack=156 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #155 ACKed dest=0x00822830
+bbd-flash:   TL seq=159 flags=0x0005 size=0 rel_seq=0 rel_ack=157 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #156 ACKed dest=0x00822bc0
+bbd-flash:   TL seq=160 flags=0x0005 size=0 rel_seq=0 rel_ack=158 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #157 ACKed dest=0x00822f50
+bbd-flash:   TL seq=161 flags=0x0005 size=0 rel_seq=0 rel_ack=159 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #158 ACKed dest=0x008232e0
+bbd-flash:   TL seq=162 flags=0x0005 size=0 rel_seq=0 rel_ack=160 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #159 ACKed dest=0x00823670
+bbd-flash:   TL seq=163 flags=0x0005 size=0 rel_seq=0 rel_ack=161 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #160 ACKed dest=0x00823a00
+bbd-flash:   TL seq=164 flags=0x0005 size=0 rel_seq=0 rel_ack=162 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #161 ACKed dest=0x00823d90
+bbd-flash:   TL seq=165 flags=0x0005 size=0 rel_seq=0 rel_ack=163 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #162 ACKed dest=0x00824120
+bbd-flash:   TL seq=166 flags=0x0005 size=0 rel_seq=0 rel_ack=164 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #163 ACKed dest=0x008244b0
+bbd-flash:   TL seq=167 flags=0x0005 size=0 rel_seq=0 rel_ack=165 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #164 ACKed dest=0x00824840
+bbd-flash:   TL seq=168 flags=0x0005 size=0 rel_seq=0 rel_ack=166 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #165 ACKed dest=0x00824bd0
+bbd-flash:   TL seq=169 flags=0x0005 size=0 rel_seq=0 rel_ack=167 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #166 ACKed dest=0x00824f60
+bbd-flash:   TL seq=170 flags=0x0005 size=0 rel_seq=0 rel_ack=168 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #167 ACKed dest=0x008252f0
+bbd-flash:   TL seq=171 flags=0x0005 size=0 rel_seq=0 rel_ack=169 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #168 ACKed dest=0x00825680
+bbd-flash:   TL seq=172 flags=0x0005 size=0 rel_seq=0 rel_ack=170 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #169 ACKed dest=0x00825a10
+bbd-flash:   TL seq=173 flags=0x0005 size=0 rel_seq=0 rel_ack=171 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #170 ACKed dest=0x00825da0
+bbd-flash:   TL seq=174 flags=0x0005 size=0 rel_seq=0 rel_ack=172 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #171 ACKed dest=0x00826130
+bbd-flash:   TL seq=175 flags=0x0005 size=0 rel_seq=0 rel_ack=173 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #172 ACKed dest=0x008264c0
+bbd-flash:   TL seq=176 flags=0x0005 size=0 rel_seq=0 rel_ack=174 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #173 ACKed dest=0x00826850
+bbd-flash:   TL seq=177 flags=0x0005 size=0 rel_seq=0 rel_ack=175 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #174 ACKed dest=0x00826be0
+bbd-flash:   TL seq=178 flags=0x0005 size=0 rel_seq=0 rel_ack=176 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #175 ACKed dest=0x00826f70
+bbd-flash:   TL seq=179 flags=0x0005 size=0 rel_seq=0 rel_ack=177 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #176 ACKed dest=0x00827300
+bbd-flash:   TL seq=180 flags=0x0005 size=0 rel_seq=0 rel_ack=178 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #177 ACKed dest=0x00827690
+bbd-flash:   TL seq=181 flags=0x0005 size=0 rel_seq=0 rel_ack=179 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #178 ACKed dest=0x00827a20
+bbd-flash:   TL seq=182 flags=0x0005 size=0 rel_seq=0 rel_ack=180 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #179 ACKed dest=0x00827db0
+bbd-flash:   TL seq=183 flags=0x0005 size=0 rel_seq=0 rel_ack=181 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #180 ACKed dest=0x00828140
+bbd-flash:   TL seq=184 flags=0x0005 size=0 rel_seq=0 rel_ack=182 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #181 ACKed dest=0x008284d0
+bbd-flash:   TL seq=185 flags=0x0005 size=0 rel_seq=0 rel_ack=183 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #182 ACKed dest=0x00828860
+bbd-flash:   TL seq=186 flags=0x0005 size=0 rel_seq=0 rel_ack=184 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #183 ACKed dest=0x00828bf0
+bbd-flash:   TL seq=187 flags=0x0005 size=0 rel_seq=0 rel_ack=185 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #184 ACKed dest=0x00828f80
+bbd-flash:   TL seq=188 flags=0x0005 size=0 rel_seq=0 rel_ack=186 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #185 ACKed dest=0x00829310
+bbd-flash:   TL seq=189 flags=0x0005 size=0 rel_seq=0 rel_ack=187 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #186 ACKed dest=0x008296a0
+bbd-flash:   TL seq=190 flags=0x0005 size=0 rel_seq=0 rel_ack=188 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #187 ACKed dest=0x00829a30
+bbd-flash:   TL seq=191 flags=0x0005 size=0 rel_seq=0 rel_ack=189 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #188 ACKed dest=0x00829dc0
+bbd-flash:   TL seq=192 flags=0x0005 size=0 rel_seq=0 rel_ack=190 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #189 ACKed dest=0x0082a150
+bbd-flash:   TL seq=193 flags=0x0005 size=0 rel_seq=0 rel_ack=191 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #190 ACKed dest=0x0082a4e0
+bbd-flash:   TL seq=194 flags=0x0005 size=0 rel_seq=0 rel_ack=192 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #191 ACKed dest=0x0082a870
+bbd-flash:   TL seq=195 flags=0x0005 size=0 rel_seq=0 rel_ack=193 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #192 ACKed dest=0x0082ac00
+bbd-flash:   TL seq=196 flags=0x0005 size=0 rel_seq=0 rel_ack=194 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #193 ACKed dest=0x0082af90
+bbd-flash:   TL seq=197 flags=0x0005 size=0 rel_seq=0 rel_ack=195 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #194 ACKed dest=0x0082b320
+bbd-flash:   TL seq=198 flags=0x0005 size=0 rel_seq=0 rel_ack=196 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #195 ACKed dest=0x0082b6b0
+bbd-flash:   TL seq=199 flags=0x0005 size=0 rel_seq=0 rel_ack=197 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #196 ACKed dest=0x0082ba40
+bbd-flash:   TL seq=200 flags=0x0005 size=0 rel_seq=0 rel_ack=198 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #197 ACKed dest=0x0082bdd0
+bbd-flash:   TL seq=201 flags=0x0005 size=0 rel_seq=0 rel_ack=199 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #198 ACKed dest=0x0082c160
+bbd-flash:   TL seq=202 flags=0x0005 size=0 rel_seq=0 rel_ack=200 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #199 ACKed dest=0x0082c4f0
+bbd-flash:   TL seq=203 flags=0x0005 size=0 rel_seq=0 rel_ack=201 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #200 ACKed dest=0x0082c880
+bbd-flash:   TL seq=204 flags=0x0005 size=0 rel_seq=0 rel_ack=202 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #201 ACKed dest=0x0082cc10
+bbd-flash:   TL seq=205 flags=0x0005 size=0 rel_seq=0 rel_ack=203 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #202 ACKed dest=0x0082cfa0
+bbd-flash:   TL seq=206 flags=0x0005 size=0 rel_seq=0 rel_ack=204 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #203 ACKed dest=0x0082d330
+bbd-flash:   TL seq=207 flags=0x0005 size=0 rel_seq=0 rel_ack=205 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #204 ACKed dest=0x0082d6c0
+bbd-flash:   TL seq=208 flags=0x0005 size=0 rel_seq=0 rel_ack=206 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #205 ACKed dest=0x0082da50
+bbd-flash:   TL seq=209 flags=0x0005 size=0 rel_seq=0 rel_ack=207 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #206 ACKed dest=0x0082dde0
+bbd-flash:   TL seq=210 flags=0x0005 size=0 rel_seq=0 rel_ack=208 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #207 ACKed dest=0x0082e170
+bbd-flash:   TL seq=211 flags=0x0005 size=0 rel_seq=0 rel_ack=209 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #208 ACKed dest=0x0082e500
+bbd-flash:   TL seq=212 flags=0x0005 size=0 rel_seq=0 rel_ack=210 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #209 ACKed dest=0x0082e890
+bbd-flash:   TL seq=213 flags=0x0005 size=0 rel_seq=0 rel_ack=211 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #210 ACKed dest=0x0082ec20
+bbd-flash:   TL seq=214 flags=0x0005 size=0 rel_seq=0 rel_ack=212 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #211 ACKed dest=0x0082efb0
+bbd-flash:   TL seq=215 flags=0x0005 size=0 rel_seq=0 rel_ack=213 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #212 ACKed dest=0x0082f340
+bbd-flash:   TL seq=216 flags=0x0005 size=0 rel_seq=0 rel_ack=214 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #213 ACKed dest=0x0082f6d0
+bbd-flash:   TL seq=217 flags=0x0005 size=0 rel_seq=0 rel_ack=215 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #214 ACKed dest=0x0082fa60
+bbd-flash:   TL seq=218 flags=0x0005 size=0 rel_seq=0 rel_ack=216 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #215 ACKed dest=0x0082fdf0
+bbd-flash:   TL seq=219 flags=0x0005 size=0 rel_seq=0 rel_ack=217 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #216 ACKed dest=0x00830180
+bbd-flash:   TL seq=220 flags=0x0005 size=0 rel_seq=0 rel_ack=218 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #217 ACKed dest=0x00830510
+bbd-flash:   TL seq=221 flags=0x0005 size=0 rel_seq=0 rel_ack=219 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #218 ACKed dest=0x008308a0
+bbd-flash:   TL seq=222 flags=0x0005 size=0 rel_seq=0 rel_ack=220 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #219 ACKed dest=0x00830c30
+bbd-flash:   TL seq=223 flags=0x0005 size=0 rel_seq=0 rel_ack=221 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #220 ACKed dest=0x00830fc0
+bbd-flash:   TL seq=224 flags=0x0005 size=0 rel_seq=0 rel_ack=222 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #221 ACKed dest=0x00831350
+bbd-flash:   TL seq=225 flags=0x0005 size=0 rel_seq=0 rel_ack=223 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #222 ACKed dest=0x008316e0
+bbd-flash:   TL seq=226 flags=0x0005 size=0 rel_seq=0 rel_ack=224 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #223 ACKed dest=0x00831a70
+bbd-flash:   TL seq=227 flags=0x0005 size=0 rel_seq=0 rel_ack=225 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #224 ACKed dest=0x00831e00
+bbd-flash:   TL seq=228 flags=0x0005 size=0 rel_seq=0 rel_ack=226 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #225 ACKed dest=0x00832190
+bbd-flash:   TL seq=229 flags=0x0005 size=0 rel_seq=0 rel_ack=227 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #226 ACKed dest=0x00832520
+bbd-flash:   TL seq=230 flags=0x0005 size=0 rel_seq=0 rel_ack=228 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #227 ACKed dest=0x008328b0
+bbd-flash:   TL seq=231 flags=0x0005 size=0 rel_seq=0 rel_ack=229 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #228 ACKed dest=0x00832c40
+bbd-flash:   TL seq=232 flags=0x0005 size=0 rel_seq=0 rel_ack=230 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #229 ACKed dest=0x00832fd0
+bbd-flash:   TL seq=233 flags=0x0005 size=0 rel_seq=0 rel_ack=231 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #230 ACKed dest=0x00833360
+bbd-flash:   TL seq=234 flags=0x0005 size=0 rel_seq=0 rel_ack=232 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #231 ACKed dest=0x008336f0
+bbd-flash:   TL seq=235 flags=0x0005 size=0 rel_seq=0 rel_ack=233 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #232 ACKed dest=0x00833a80
+bbd-flash:   TL seq=236 flags=0x0005 size=0 rel_seq=0 rel_ack=234 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #233 ACKed dest=0x00833e10
+bbd-flash:   TL seq=237 flags=0x0005 size=0 rel_seq=0 rel_ack=235 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #234 ACKed dest=0x008341a0
+bbd-flash:   TL seq=238 flags=0x0005 size=0 rel_seq=0 rel_ack=236 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #235 ACKed dest=0x00834530
+bbd-flash:   TL seq=239 flags=0x0005 size=0 rel_seq=0 rel_ack=237 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #236 ACKed dest=0x008348c0
+bbd-flash:   TL seq=240 flags=0x0005 size=0 rel_seq=0 rel_ack=238 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #237 ACKed dest=0x00834c50
+bbd-flash:   TL seq=241 flags=0x0005 size=0 rel_seq=0 rel_ack=239 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #238 ACKed dest=0x00834fe0
+bbd-flash:   TL seq=242 flags=0x0005 size=0 rel_seq=0 rel_ack=240 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #239 ACKed dest=0x00835370
+bbd-flash:   TL seq=243 flags=0x0005 size=0 rel_seq=0 rel_ack=241 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #240 ACKed dest=0x00835700
+bbd-flash:   TL seq=244 flags=0x0005 size=0 rel_seq=0 rel_ack=242 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #241 ACKed dest=0x00835a90
+bbd-flash:   TL seq=245 flags=0x0005 size=0 rel_seq=0 rel_ack=243 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #242 ACKed dest=0x00835e20
+bbd-flash:   TL seq=246 flags=0x0005 size=0 rel_seq=0 rel_ack=244 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #243 ACKed dest=0x008361b0
+bbd-flash:   TL seq=247 flags=0x0005 size=0 rel_seq=0 rel_ack=245 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #244 ACKed dest=0x00836540
+bbd-flash:   TL seq=248 flags=0x0005 size=0 rel_seq=0 rel_ack=246 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #245 ACKed dest=0x008368d0
+bbd-flash:   TL seq=249 flags=0x0005 size=0 rel_seq=0 rel_ack=247 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #246 ACKed dest=0x00836c60
+bbd-flash:   TL seq=250 flags=0x0005 size=0 rel_seq=0 rel_ack=248 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #247 ACKed dest=0x00836ff0
+bbd-flash:   TL seq=251 flags=0x0005 size=0 rel_seq=0 rel_ack=249 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #248 ACKed dest=0x00837380
+bbd-flash:   TL seq=252 flags=0x0005 size=0 rel_seq=0 rel_ack=250 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #249 ACKed dest=0x00837710
+bbd-flash:   TL seq=253 flags=0x0005 size=0 rel_seq=0 rel_ack=251 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #250 ACKed dest=0x00837aa0
+bbd-flash:   TL seq=254 flags=0x0005 size=0 rel_seq=0 rel_ack=252 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #251 ACKed dest=0x00837e30
+bbd-flash:   TL seq=255 flags=0x0005 size=0 rel_seq=0 rel_ack=253 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #252 ACKed dest=0x008381c0
+bbd-flash:   TL seq=0 flags=0x0005 size=0 rel_seq=0 rel_ack=254 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #253 ACKed dest=0x00838550
+bbd-flash:   TL seq=1 flags=0x0005 size=0 rel_seq=0 rel_ack=255 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #254 ACKed dest=0x008388e0
+bbd-flash:   TL seq=2 flags=0x0005 size=0 rel_seq=0 rel_ack=0 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #255 ACKed dest=0x00838c70
+bbd-flash:   TL seq=3 flags=0x0005 size=0 rel_seq=0 rel_ack=1 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #256 ACKed dest=0x00839000
+bbd-flash:   TL seq=4 flags=0x0005 size=0 rel_seq=0 rel_ack=2 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #257 ACKed dest=0x00839390
+bbd-flash:   TL seq=5 flags=0x0005 size=0 rel_seq=0 rel_ack=3 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #258 ACKed dest=0x00839720
+bbd-flash:   TL seq=6 flags=0x0005 size=0 rel_seq=0 rel_ack=4 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #259 ACKed dest=0x00839ab0
+bbd-flash:   TL seq=7 flags=0x0005 size=0 rel_seq=0 rel_ack=5 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #260 ACKed dest=0x00839e40
+bbd-flash:   TL seq=8 flags=0x0005 size=0 rel_seq=0 rel_ack=6 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #261 ACKed dest=0x0083a1d0
+bbd-flash:   TL seq=9 flags=0x0005 size=0 rel_seq=0 rel_ack=7 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #262 ACKed dest=0x0083a560
+bbd-flash:   TL seq=10 flags=0x0005 size=0 rel_seq=0 rel_ack=8 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #263 ACKed dest=0x0083a8f0
+bbd-flash:   TL seq=11 flags=0x0005 size=0 rel_seq=0 rel_ack=9 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #264 ACKed dest=0x0083ac80
+bbd-flash:   TL seq=12 flags=0x0005 size=0 rel_seq=0 rel_ack=10 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #265 ACKed dest=0x0083b010
+bbd-flash:   TL seq=13 flags=0x0005 size=0 rel_seq=0 rel_ack=11 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #266 ACKed dest=0x0083b3a0
+bbd-flash:   TL seq=14 flags=0x0005 size=0 rel_seq=0 rel_ack=12 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #267 ACKed dest=0x0083b730
+bbd-flash:   TL seq=15 flags=0x0005 size=0 rel_seq=0 rel_ack=13 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #268 ACKed dest=0x0083bac0
+bbd-flash:   TL seq=16 flags=0x0005 size=0 rel_seq=0 rel_ack=14 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #269 ACKed dest=0x0083be50
+bbd-flash:   TL seq=17 flags=0x0005 size=0 rel_seq=0 rel_ack=15 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #270 ACKed dest=0x0083c1e0
+bbd-flash:   TL seq=18 flags=0x0005 size=0 rel_seq=0 rel_ack=16 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #271 ACKed dest=0x0083c570
+bbd-flash:   TL seq=19 flags=0x0005 size=0 rel_seq=0 rel_ack=17 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #272 ACKed dest=0x0083c900
+bbd-flash:   TL seq=20 flags=0x0005 size=0 rel_seq=0 rel_ack=18 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #273 ACKed dest=0x0083cc90
+bbd-flash:   TL seq=21 flags=0x0005 size=0 rel_seq=0 rel_ack=19 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #274 ACKed dest=0x0083d020
+bbd-flash:   TL seq=22 flags=0x0005 size=0 rel_seq=0 rel_ack=20 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #275 ACKed dest=0x0083d3b0
+bbd-flash:   TL seq=23 flags=0x0005 size=0 rel_seq=0 rel_ack=21 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #276 ACKed dest=0x0083d740
+bbd-flash:   TL seq=24 flags=0x0005 size=0 rel_seq=0 rel_ack=22 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #277 ACKed dest=0x0083dad0
+bbd-flash:   TL seq=25 flags=0x0005 size=0 rel_seq=0 rel_ack=23 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #278 ACKed dest=0x0083de60
+bbd-flash:   TL seq=26 flags=0x0005 size=0 rel_seq=0 rel_ack=24 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #279 ACKed dest=0x0083e1f0
+bbd-flash:   TL seq=27 flags=0x0005 size=0 rel_seq=0 rel_ack=25 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #280 ACKed dest=0x0083e580
+bbd-flash:   TL seq=28 flags=0x0005 size=0 rel_seq=0 rel_ack=26 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #281 ACKed dest=0x0083e910
+bbd-flash:   TL seq=29 flags=0x0005 size=0 rel_seq=0 rel_ack=27 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #282 ACKed dest=0x0083eca0
+bbd-flash:   TL seq=30 flags=0x0005 size=0 rel_seq=0 rel_ack=28 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #283 ACKed dest=0x0083f030
+bbd-flash:   TL seq=31 flags=0x0005 size=0 rel_seq=0 rel_ack=29 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #284 ACKed dest=0x0083f3c0
+bbd-flash:   TL seq=32 flags=0x0005 size=0 rel_seq=0 rel_ack=30 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #285 ACKed dest=0x0083f750
+bbd-flash:   TL seq=33 flags=0x0005 size=0 rel_seq=0 rel_ack=31 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #286 ACKed dest=0x0083fae0
+bbd-flash:   TL seq=34 flags=0x0005 size=0 rel_seq=0 rel_ack=32 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #287 ACKed dest=0x0083fe70
+bbd-flash:   TL seq=35 flags=0x0005 size=0 rel_seq=0 rel_ack=33 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #288 ACKed dest=0x00840200
+bbd-flash:   TL seq=36 flags=0x0005 size=0 rel_seq=0 rel_ack=34 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #289 ACKed dest=0x00840590
+bbd-flash:   TL seq=37 flags=0x0005 size=0 rel_seq=0 rel_ack=35 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #290 ACKed dest=0x00840920
+bbd-flash:   TL seq=38 flags=0x0005 size=0 rel_seq=0 rel_ack=36 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #291 ACKed dest=0x00840cb0
+bbd-flash:   TL seq=39 flags=0x0005 size=0 rel_seq=0 rel_ack=37 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #292 ACKed dest=0x00841040
+bbd-flash:   TL seq=40 flags=0x0005 size=0 rel_seq=0 rel_ack=38 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #293 ACKed dest=0x008413d0
+bbd-flash:   TL seq=41 flags=0x0005 size=0 rel_seq=0 rel_ack=39 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #294 ACKed dest=0x00841760
+bbd-flash:   TL seq=42 flags=0x0005 size=0 rel_seq=0 rel_ack=40 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #295 ACKed dest=0x00841af0
+bbd-flash:   TL seq=43 flags=0x0005 size=0 rel_seq=0 rel_ack=41 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #296 ACKed dest=0x00841e80
+bbd-flash:   TL seq=44 flags=0x0005 size=0 rel_seq=0 rel_ack=42 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #297 ACKed dest=0x00842210
+bbd-flash:   TL seq=45 flags=0x0005 size=0 rel_seq=0 rel_ack=43 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #298 ACKed dest=0x008425a0
+bbd-flash:   TL seq=46 flags=0x0005 size=0 rel_seq=0 rel_ack=44 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #299 ACKed dest=0x00842930
+bbd-flash:   TL seq=47 flags=0x0005 size=0 rel_seq=0 rel_ack=45 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #300 ACKed dest=0x00842cc0
+bbd-flash:   TL seq=48 flags=0x0005 size=0 rel_seq=0 rel_ack=46 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #301 ACKed dest=0x00843050
+bbd-flash:   TL seq=49 flags=0x0005 size=0 rel_seq=0 rel_ack=47 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #302 ACKed dest=0x008433e0
+bbd-flash:   TL seq=50 flags=0x0005 size=0 rel_seq=0 rel_ack=48 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #303 ACKed dest=0x00843770
+bbd-flash:   TL seq=51 flags=0x0005 size=0 rel_seq=0 rel_ack=49 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #304 ACKed dest=0x00843b00
+bbd-flash:   TL seq=52 flags=0x0005 size=0 rel_seq=0 rel_ack=50 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #305 ACKed dest=0x00843e90
+bbd-flash:   TL seq=53 flags=0x0005 size=0 rel_seq=0 rel_ack=51 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #306 ACKed dest=0x00844220
+bbd-flash:   TL seq=54 flags=0x0005 size=0 rel_seq=0 rel_ack=52 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #307 ACKed dest=0x008445b0
+bbd-flash:   TL seq=55 flags=0x0005 size=0 rel_seq=0 rel_ack=53 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #308 ACKed dest=0x00844940
+bbd-flash:   TL seq=56 flags=0x0005 size=0 rel_seq=0 rel_ack=54 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #309 ACKed dest=0x00844cd0
+bbd-flash:   TL seq=57 flags=0x0005 size=0 rel_seq=0 rel_ack=55 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #310 ACKed dest=0x00845060
+bbd-flash:   TL seq=58 flags=0x0005 size=0 rel_seq=0 rel_ack=56 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #311 ACKed dest=0x008453f0
+bbd-flash:   TL seq=59 flags=0x0005 size=0 rel_seq=0 rel_ack=57 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #312 ACKed dest=0x00845780
+bbd-flash:   TL seq=60 flags=0x0005 size=0 rel_seq=0 rel_ack=58 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #313 ACKed dest=0x00845b10
+bbd-flash:   TL seq=61 flags=0x0005 size=0 rel_seq=0 rel_ack=59 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #314 ACKed dest=0x00845ea0
+bbd-flash:   TL seq=62 flags=0x0005 size=0 rel_seq=0 rel_ack=60 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #315 ACKed dest=0x00846230
+bbd-flash:   TL seq=63 flags=0x0005 size=0 rel_seq=0 rel_ack=61 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #316 ACKed dest=0x008465c0
+bbd-flash:   TL seq=64 flags=0x0005 size=0 rel_seq=0 rel_ack=62 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #317 ACKed dest=0x00846950
+bbd-flash:   TL seq=65 flags=0x0005 size=0 rel_seq=0 rel_ack=63 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #318 ACKed dest=0x00846ce0
+bbd-flash:   TL seq=66 flags=0x0005 size=0 rel_seq=0 rel_ack=64 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #319 ACKed dest=0x00847070
+bbd-flash:   TL seq=67 flags=0x0005 size=0 rel_seq=0 rel_ack=65 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #320 ACKed dest=0x00847400
+bbd-flash:   TL seq=68 flags=0x0005 size=0 rel_seq=0 rel_ack=66 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #321 ACKed dest=0x00847790
+bbd-flash:   TL seq=69 flags=0x0005 size=0 rel_seq=0 rel_ack=67 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #322 ACKed dest=0x00847b20
+bbd-flash:   TL seq=70 flags=0x0005 size=0 rel_seq=0 rel_ack=68 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #323 ACKed dest=0x00847eb0
+bbd-flash:   TL seq=71 flags=0x0005 size=0 rel_seq=0 rel_ack=69 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #324 ACKed dest=0x00848240
+bbd-flash:   TL seq=72 flags=0x0005 size=0 rel_seq=0 rel_ack=70 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #325 ACKed dest=0x008485d0
+bbd-flash:   TL seq=73 flags=0x0005 size=0 rel_seq=0 rel_ack=71 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #326 ACKed dest=0x00848960
+bbd-flash:   TL seq=74 flags=0x0005 size=0 rel_seq=0 rel_ack=72 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #327 ACKed dest=0x00848cf0
+bbd-flash:   TL seq=75 flags=0x0005 size=0 rel_seq=0 rel_ack=73 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #328 ACKed dest=0x00849080
+bbd-flash:   TL seq=76 flags=0x0005 size=0 rel_seq=0 rel_ack=74 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #329 ACKed dest=0x00849410
+bbd-flash:   TL seq=77 flags=0x0005 size=0 rel_seq=0 rel_ack=75 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #330 ACKed dest=0x008497a0
+bbd-flash:   TL seq=78 flags=0x0005 size=0 rel_seq=0 rel_ack=76 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #331 ACKed dest=0x00849b30
+bbd-flash:   TL seq=79 flags=0x0005 size=0 rel_seq=0 rel_ack=77 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #332 ACKed dest=0x00849ec0
+bbd-flash:   TL seq=80 flags=0x0005 size=0 rel_seq=0 rel_ack=78 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #333 ACKed dest=0x0084a250
+bbd-flash:   TL seq=81 flags=0x0005 size=0 rel_seq=0 rel_ack=79 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #334 ACKed dest=0x0084a5e0
+bbd-flash:   TL seq=82 flags=0x0005 size=0 rel_seq=0 rel_ack=80 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #335 ACKed dest=0x0084a970
+bbd-flash:   TL seq=83 flags=0x0005 size=0 rel_seq=0 rel_ack=81 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #336 ACKed dest=0x0084ad00
+bbd-flash:   TL seq=84 flags=0x0005 size=0 rel_seq=0 rel_ack=82 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #337 ACKed dest=0x0084b090
+bbd-flash:   TL seq=85 flags=0x0005 size=0 rel_seq=0 rel_ack=83 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #338 ACKed dest=0x0084b420
+bbd-flash:   TL seq=86 flags=0x0005 size=0 rel_seq=0 rel_ack=84 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #339 ACKed dest=0x0084b7b0
+bbd-flash:   TL seq=87 flags=0x0005 size=0 rel_seq=0 rel_ack=85 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #340 ACKed dest=0x0084bb40
+bbd-flash:   TL seq=88 flags=0x0005 size=0 rel_seq=0 rel_ack=86 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #341 ACKed dest=0x0084bed0
+bbd-flash:   TL seq=89 flags=0x0005 size=0 rel_seq=0 rel_ack=87 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #342 ACKed dest=0x0084c260
+bbd-flash:   TL seq=90 flags=0x0005 size=0 rel_seq=0 rel_ack=88 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #343 ACKed dest=0x0084c5f0
+bbd-flash:   TL seq=91 flags=0x0005 size=0 rel_seq=0 rel_ack=89 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #344 ACKed dest=0x0084c980
+bbd-flash:   TL seq=92 flags=0x0005 size=0 rel_seq=0 rel_ack=90 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #345 ACKed dest=0x0084cd10
+bbd-flash:   TL seq=93 flags=0x0005 size=0 rel_seq=0 rel_ack=91 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #346 ACKed dest=0x0084d0a0
+bbd-flash:   TL seq=94 flags=0x0005 size=0 rel_seq=0 rel_ack=92 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #347 ACKed dest=0x0084d430
+bbd-flash:   TL seq=95 flags=0x0005 size=0 rel_seq=0 rel_ack=93 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #348 ACKed dest=0x0084d7c0
+bbd-flash:   TL seq=96 flags=0x0005 size=0 rel_seq=0 rel_ack=94 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #349 ACKed dest=0x0084db50
+bbd-flash:   TL seq=97 flags=0x0005 size=0 rel_seq=0 rel_ack=95 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #350 ACKed dest=0x0084dee0
+bbd-flash:   TL seq=98 flags=0x0005 size=0 rel_seq=0 rel_ack=96 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #351 ACKed dest=0x0084e270
+bbd-flash:   TL seq=99 flags=0x0005 size=0 rel_seq=0 rel_ack=97 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #352 ACKed dest=0x0084e600
+bbd-flash:   TL seq=100 flags=0x0005 size=0 rel_seq=0 rel_ack=98 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #353 ACKed dest=0x0084e990
+bbd-flash:   TL seq=101 flags=0x0005 size=0 rel_seq=0 rel_ack=99 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #354 ACKed dest=0x0084ed20
+bbd-flash:   TL seq=102 flags=0x0005 size=0 rel_seq=0 rel_ack=100 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #355 ACKed dest=0x0084f0b0
+bbd-flash:   TL seq=103 flags=0x0005 size=0 rel_seq=0 rel_ack=101 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #356 ACKed dest=0x0084f440
+bbd-flash:   TL seq=104 flags=0x0005 size=0 rel_seq=0 rel_ack=102 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #357 ACKed dest=0x0084f7d0
+bbd-flash:   TL seq=105 flags=0x0005 size=0 rel_seq=0 rel_ack=103 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #358 ACKed dest=0x0084fb60
+bbd-flash:   TL seq=106 flags=0x0005 size=0 rel_seq=0 rel_ack=104 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #359 ACKed dest=0x0084fef0
+bbd-flash:   TL seq=107 flags=0x0005 size=0 rel_seq=0 rel_ack=105 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #360 ACKed dest=0x00850280
+bbd-flash:   TL seq=108 flags=0x0005 size=0 rel_seq=0 rel_ack=106 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #361 ACKed dest=0x00850610
+bbd-flash:   TL seq=109 flags=0x0005 size=0 rel_seq=0 rel_ack=107 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #362 ACKed dest=0x008509a0
+bbd-flash:   TL seq=110 flags=0x0005 size=0 rel_seq=0 rel_ack=108 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #363 ACKed dest=0x00850d30
+bbd-flash:   TL seq=111 flags=0x0005 size=0 rel_seq=0 rel_ack=109 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #364 ACKed dest=0x008510c0
+bbd-flash:   TL seq=112 flags=0x0005 size=0 rel_seq=0 rel_ack=110 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #365 ACKed dest=0x00851450
+bbd-flash:   TL seq=113 flags=0x0005 size=0 rel_seq=0 rel_ack=111 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #366 ACKed dest=0x008517e0
+bbd-flash:   TL seq=114 flags=0x0005 size=0 rel_seq=0 rel_ack=112 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #367 ACKed dest=0x00851b70
+bbd-flash:   TL seq=115 flags=0x0005 size=0 rel_seq=0 rel_ack=113 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #368 ACKed dest=0x00851f00
+bbd-flash:   TL seq=116 flags=0x0005 size=0 rel_seq=0 rel_ack=114 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #369 ACKed dest=0x00852290
+bbd-flash:   TL seq=117 flags=0x0005 size=0 rel_seq=0 rel_ack=115 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #370 ACKed dest=0x00852620
+bbd-flash:   TL seq=118 flags=0x0005 size=0 rel_seq=0 rel_ack=116 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #371 ACKed dest=0x008529b0
+bbd-flash:   TL seq=119 flags=0x0005 size=0 rel_seq=0 rel_ack=117 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #372 ACKed dest=0x00852d40
+bbd-flash:   TL seq=120 flags=0x0005 size=0 rel_seq=0 rel_ack=118 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #373 ACKed dest=0x008530d0
+bbd-flash:   TL seq=121 flags=0x0005 size=0 rel_seq=0 rel_ack=119 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #374 ACKed dest=0x00853460
+bbd-flash:   TL seq=122 flags=0x0005 size=0 rel_seq=0 rel_ack=120 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #375 ACKed dest=0x008537f0
+bbd-flash:   TL seq=123 flags=0x0005 size=0 rel_seq=0 rel_ack=121 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #376 ACKed dest=0x00853b80
+bbd-flash:   TL seq=124 flags=0x0005 size=0 rel_seq=0 rel_ack=122 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #377 ACKed dest=0x00853f10
+bbd-flash:   TL seq=125 flags=0x0005 size=0 rel_seq=0 rel_ack=123 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #378 ACKed dest=0x008542a0
+bbd-flash:   TL seq=126 flags=0x0005 size=0 rel_seq=0 rel_ack=124 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #379 ACKed dest=0x00854630
+bbd-flash:   TL seq=127 flags=0x0005 size=0 rel_seq=0 rel_ack=125 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #380 ACKed dest=0x008549c0
+bbd-flash:   TL seq=128 flags=0x0005 size=0 rel_seq=0 rel_ack=126 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #381 ACKed dest=0x00854d50
+bbd-flash:   TL seq=129 flags=0x0005 size=0 rel_seq=0 rel_ack=127 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #382 ACKed dest=0x008550e0
+bbd-flash:   TL seq=130 flags=0x0005 size=0 rel_seq=0 rel_ack=128 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #383 ACKed dest=0x00855470
+bbd-flash:   TL seq=131 flags=0x0005 size=0 rel_seq=0 rel_ack=129 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #384 ACKed dest=0x00855800
+bbd-flash:   TL seq=132 flags=0x0005 size=0 rel_seq=0 rel_ack=130 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #385 ACKed dest=0x00855b90
+bbd-flash:   TL seq=133 flags=0x0005 size=0 rel_seq=0 rel_ack=131 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #386 ACKed dest=0x00855f20
+bbd-flash:   TL seq=134 flags=0x0005 size=0 rel_seq=0 rel_ack=132 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #387 ACKed dest=0x008562b0
+bbd-flash:   TL seq=135 flags=0x0005 size=0 rel_seq=0 rel_ack=133 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #388 ACKed dest=0x00856640
+bbd-flash:   TL seq=136 flags=0x0005 size=0 rel_seq=0 rel_ack=134 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #389 ACKed dest=0x008569d0
+bbd-flash:   TL seq=137 flags=0x0005 size=0 rel_seq=0 rel_ack=135 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #390 ACKed dest=0x00856d60
+bbd-flash:   TL seq=138 flags=0x0005 size=0 rel_seq=0 rel_ack=136 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #391 ACKed dest=0x008570f0
+bbd-flash:   TL seq=139 flags=0x0005 size=0 rel_seq=0 rel_ack=137 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #392 ACKed dest=0x00857480
+bbd-flash:   TL seq=140 flags=0x0005 size=0 rel_seq=0 rel_ack=138 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #393 ACKed dest=0x00857810
+bbd-flash:   TL seq=141 flags=0x0005 size=0 rel_seq=0 rel_ack=139 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #394 ACKed dest=0x00857ba0
+bbd-flash:   TL seq=142 flags=0x0005 size=0 rel_seq=0 rel_ack=140 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #395 ACKed dest=0x00857f30
+bbd-flash:   TL seq=143 flags=0x0005 size=0 rel_seq=0 rel_ack=141 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #396 ACKed dest=0x008582c0
+bbd-flash:   TL seq=144 flags=0x0005 size=0 rel_seq=0 rel_ack=142 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #397 ACKed dest=0x00858650
+bbd-flash:   TL seq=145 flags=0x0005 size=0 rel_seq=0 rel_ack=143 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #398 ACKed dest=0x008589e0
+bbd-flash:   TL seq=146 flags=0x0005 size=0 rel_seq=0 rel_ack=144 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #399 ACKed dest=0x00858d70
+bbd-flash:   TL seq=147 flags=0x0005 size=0 rel_seq=0 rel_ack=145 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #400 ACKed dest=0x00859100
+bbd-flash:   TL seq=148 flags=0x0005 size=0 rel_seq=0 rel_ack=146 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #401 ACKed dest=0x00859490
+bbd-flash:   TL seq=149 flags=0x0005 size=0 rel_seq=0 rel_ack=147 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #402 ACKed dest=0x00859820
+bbd-flash:   TL seq=150 flags=0x0005 size=0 rel_seq=0 rel_ack=148 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #403 ACKed dest=0x00859bb0
+bbd-flash:   TL seq=151 flags=0x0005 size=0 rel_seq=0 rel_ack=149 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #404 ACKed dest=0x00859f40
+bbd-flash:   TL seq=152 flags=0x0005 size=0 rel_seq=0 rel_ack=150 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #405 ACKed dest=0x0085a2d0
+bbd-flash:   TL seq=153 flags=0x0005 size=0 rel_seq=0 rel_ack=151 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #406 ACKed dest=0x0085a660
+bbd-flash:   TL seq=154 flags=0x0005 size=0 rel_seq=0 rel_ack=152 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #407 ACKed dest=0x0085a9f0
+bbd-flash:   TL seq=155 flags=0x0005 size=0 rel_seq=0 rel_ack=153 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #408 ACKed dest=0x0085ad80
+bbd-flash:   TL seq=156 flags=0x0005 size=0 rel_seq=0 rel_ack=154 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #409 ACKed dest=0x0085b110
+bbd-flash:   TL seq=157 flags=0x0005 size=0 rel_seq=0 rel_ack=155 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #410 ACKed dest=0x0085b4a0
+bbd-flash:   TL seq=158 flags=0x0005 size=0 rel_seq=0 rel_ack=156 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #411 ACKed dest=0x0085b830
+bbd-flash:   TL seq=159 flags=0x0005 size=0 rel_seq=0 rel_ack=157 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #412 ACKed dest=0x0085bbc0
+bbd-flash:   TL seq=160 flags=0x0005 size=0 rel_seq=0 rel_ack=158 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #413 ACKed dest=0x0085bf50
+bbd-flash:   TL seq=161 flags=0x0005 size=0 rel_seq=0 rel_ack=159 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #414 ACKed dest=0x0085c2e0
+bbd-flash:   TL seq=162 flags=0x0005 size=0 rel_seq=0 rel_ack=160 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #415 ACKed dest=0x0085c670
+bbd-flash:   TL seq=163 flags=0x0005 size=0 rel_seq=0 rel_ack=161 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #416 ACKed dest=0x0085ca00
+bbd-flash:   TL seq=164 flags=0x0005 size=0 rel_seq=0 rel_ack=162 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #417 ACKed dest=0x0085cd90
+bbd-flash:   TL seq=165 flags=0x0005 size=0 rel_seq=0 rel_ack=163 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #418 ACKed dest=0x0085d120
+bbd-flash:   TL seq=166 flags=0x0005 size=0 rel_seq=0 rel_ack=164 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #419 ACKed dest=0x0085d4b0
+bbd-flash:   TL seq=167 flags=0x0005 size=0 rel_seq=0 rel_ack=165 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #420 ACKed dest=0x0085d840
+bbd-flash:   TL seq=168 flags=0x0005 size=0 rel_seq=0 rel_ack=166 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #421 ACKed dest=0x0085dbd0
+bbd-flash:   TL seq=169 flags=0x0005 size=0 rel_seq=0 rel_ack=167 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #422 ACKed dest=0x0085df60
+bbd-flash:   TL seq=170 flags=0x0005 size=0 rel_seq=0 rel_ack=168 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #423 ACKed dest=0x0085e2f0
+bbd-flash:   TL seq=171 flags=0x0005 size=0 rel_seq=0 rel_ack=169 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #424 ACKed dest=0x0085e680
+bbd-flash:   TL seq=172 flags=0x0005 size=0 rel_seq=0 rel_ack=170 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #425 ACKed dest=0x0085ea10
+bbd-flash:   TL seq=173 flags=0x0005 size=0 rel_seq=0 rel_ack=171 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #426 ACKed dest=0x0085eda0
+bbd-flash:   TL seq=174 flags=0x0005 size=0 rel_seq=0 rel_ack=172 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #427 ACKed dest=0x0085f130
+bbd-flash:   TL seq=175 flags=0x0005 size=0 rel_seq=0 rel_ack=173 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #428 ACKed dest=0x0085f4c0
+bbd-flash:   TL seq=176 flags=0x0005 size=0 rel_seq=0 rel_ack=174 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #429 ACKed dest=0x0085f850
+bbd-flash:   TL seq=177 flags=0x0005 size=0 rel_seq=0 rel_ack=175 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #430 ACKed dest=0x0085fbe0
+bbd-flash:   TL seq=178 flags=0x0005 size=0 rel_seq=0 rel_ack=176 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #431 ACKed dest=0x0085ff70
+bbd-flash:   TL seq=179 flags=0x0005 size=0 rel_seq=0 rel_ack=177 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #432 ACKed dest=0x00860300
+bbd-flash:   TL seq=180 flags=0x0005 size=0 rel_seq=0 rel_ack=178 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #433 ACKed dest=0x00860690
+bbd-flash:   TL seq=181 flags=0x0005 size=0 rel_seq=0 rel_ack=179 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #434 ACKed dest=0x00860a20
+bbd-flash:   TL seq=182 flags=0x0005 size=0 rel_seq=0 rel_ack=180 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #435 ACKed dest=0x00860db0
+bbd-flash:   TL seq=183 flags=0x0005 size=0 rel_seq=0 rel_ack=181 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #436 ACKed dest=0x00861140
+bbd-flash:   TL seq=184 flags=0x0005 size=0 rel_seq=0 rel_ack=182 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #437 ACKed dest=0x008614d0
+bbd-flash:   TL seq=185 flags=0x0005 size=0 rel_seq=0 rel_ack=183 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #438 ACKed dest=0x00861860
+bbd-flash:   TL seq=186 flags=0x0005 size=0 rel_seq=0 rel_ack=184 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #439 ACKed dest=0x00861bf0
+bbd-flash:   TL seq=187 flags=0x0005 size=0 rel_seq=0 rel_ack=185 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #440 ACKed dest=0x00861f80
+bbd-flash:   TL seq=188 flags=0x0005 size=0 rel_seq=0 rel_ack=186 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #441 ACKed dest=0x00862310
+bbd-flash:   TL seq=189 flags=0x0005 size=0 rel_seq=0 rel_ack=187 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #442 ACKed dest=0x008626a0
+bbd-flash:   TL seq=190 flags=0x0005 size=0 rel_seq=0 rel_ack=188 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #443 ACKed dest=0x00862a30
+bbd-flash:   TL seq=191 flags=0x0005 size=0 rel_seq=0 rel_ack=189 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #444 ACKed dest=0x00862dc0
+bbd-flash:   TL seq=192 flags=0x0005 size=0 rel_seq=0 rel_ack=190 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #445 ACKed dest=0x00863150
+bbd-flash:   TL seq=193 flags=0x0005 size=0 rel_seq=0 rel_ack=191 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #446 ACKed dest=0x008634e0
+bbd-flash:   TL seq=194 flags=0x0005 size=0 rel_seq=0 rel_ack=192 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #447 ACKed dest=0x00863870
+bbd-flash:   TL seq=195 flags=0x0005 size=0 rel_seq=0 rel_ack=193 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #448 ACKed dest=0x00863c00
+bbd-flash:   TL seq=196 flags=0x0005 size=0 rel_seq=0 rel_ack=194 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #449 ACKed dest=0x00863f90
+bbd-flash:   TL seq=197 flags=0x0005 size=0 rel_seq=0 rel_ack=195 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #450 ACKed dest=0x00864320
+bbd-flash:   TL seq=198 flags=0x0005 size=0 rel_seq=0 rel_ack=196 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #451 ACKed dest=0x008646b0
+bbd-flash:   TL seq=199 flags=0x0005 size=0 rel_seq=0 rel_ack=197 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #452 ACKed dest=0x00864a40
+bbd-flash:   TL seq=200 flags=0x0005 size=0 rel_seq=0 rel_ack=198 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #453 ACKed dest=0x00864dd0
+bbd-flash:   TL seq=201 flags=0x0005 size=0 rel_seq=0 rel_ack=199 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #454 ACKed dest=0x00865160
+bbd-flash:   TL seq=202 flags=0x0005 size=0 rel_seq=0 rel_ack=200 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #455 ACKed dest=0x008654f0
+bbd-flash:   TL seq=203 flags=0x0005 size=0 rel_seq=0 rel_ack=201 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #456 ACKed dest=0x00865880
+bbd-flash:   TL seq=204 flags=0x0005 size=0 rel_seq=0 rel_ack=202 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #457 ACKed dest=0x00865c10
+bbd-flash:   TL seq=205 flags=0x0005 size=0 rel_seq=0 rel_ack=203 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #458 ACKed dest=0x00865fa0
+bbd-flash:   TL seq=206 flags=0x0005 size=0 rel_seq=0 rel_ack=204 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #459 ACKed dest=0x00866330
+bbd-flash:   TL seq=207 flags=0x0005 size=0 rel_seq=0 rel_ack=205 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #460 ACKed dest=0x008666c0
+bbd-flash:   TL seq=208 flags=0x0005 size=0 rel_seq=0 rel_ack=206 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #461 ACKed dest=0x00866a50
+bbd-flash:   TL seq=209 flags=0x0005 size=0 rel_seq=0 rel_ack=207 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #462 ACKed dest=0x00866de0
+bbd-flash:   TL seq=210 flags=0x0005 size=0 rel_seq=0 rel_ack=208 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #463 ACKed dest=0x00867170
+bbd-flash:   TL seq=211 flags=0x0005 size=0 rel_seq=0 rel_ack=209 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #464 ACKed dest=0x00867500
+bbd-flash:   TL seq=212 flags=0x0005 size=0 rel_seq=0 rel_ack=210 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #465 ACKed dest=0x00867890
+bbd-flash:   TL seq=213 flags=0x0005 size=0 rel_seq=0 rel_ack=211 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #466 ACKed dest=0x00867c20
+bbd-flash:   TL seq=214 flags=0x0005 size=0 rel_seq=0 rel_ack=212 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #467 ACKed dest=0x00867fb0
+bbd-flash:   TL seq=215 flags=0x0005 size=0 rel_seq=0 rel_ack=213 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #468 ACKed dest=0x00868340
+bbd-flash:   TL seq=216 flags=0x0005 size=0 rel_seq=0 rel_ack=214 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #469 ACKed dest=0x008686d0
+bbd-flash:   TL seq=217 flags=0x0005 size=0 rel_seq=0 rel_ack=215 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #470 ACKed dest=0x00868a60
+bbd-flash:   TL seq=218 flags=0x0005 size=0 rel_seq=0 rel_ack=216 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #471 ACKed dest=0x00868df0
+bbd-flash:   TL seq=219 flags=0x0005 size=0 rel_seq=0 rel_ack=217 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #472 ACKed dest=0x00869180
+bbd-flash:   TL seq=220 flags=0x0005 size=0 rel_seq=0 rel_ack=218 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #473 ACKed dest=0x00869510
+bbd-flash:   TL seq=221 flags=0x0005 size=0 rel_seq=0 rel_ack=219 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #474 ACKed dest=0x008698a0
+bbd-flash:   TL seq=222 flags=0x0005 size=0 rel_seq=0 rel_ack=220 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #475 ACKed dest=0x00869c30
+bbd-flash:   TL seq=223 flags=0x0005 size=0 rel_seq=0 rel_ack=221 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #476 ACKed dest=0x00869fc0
+bbd-flash:   TL seq=224 flags=0x0005 size=0 rel_seq=0 rel_ack=222 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #477 ACKed dest=0x0086a350
+bbd-flash:   TL seq=225 flags=0x0005 size=0 rel_seq=0 rel_ack=223 rel_nack=0 internal=0
+bbd-flash: MemoryWrite #478 ACKed dest=0x0086a54c
+bbd-flash: firmware transfer confirmed: 479/479 writes ACKed
+bbd-flash: StartScratchApp (RPC 46, entry=0x00800161) sent
+bbd-flash: ServiceStart (RPC 55, entry=0x00800161) sent
+bbd-flash: post-start autobaud sent (32 x 0x80)
+bbd-flash: rom sync: sent internal token 1
+bbd-flash:   TL seq=0 flags=0x0180 size=8 rel_seq=0 rel_ack=0 rel_nack=0 internal=1
+bbd-flash:     payload[8]: 01 01 00 00 ff 00 00 ff
+bbd-flash: rom sync: reply token 1 accepted
+bbd-flash:   TL seq=1 flags=0x0005 size=0 rel_seq=0 rel_ack=0 rel_nack=0 internal=0
+bbd-flash:   TL seq=2 flags=0x0000 size=14 rel_seq=0 rel_ack=0 rel_nack=0 internal=0
+bbd-flash:     payload[14]: 03 0c b0 75 47 00 1f 43 06 00 00 00 00 00
+bbd-flash: GetVersion RESPONSE (id=3): w0=0x004775b0 (payload 12 bytes)
+bbd-flash:   RPC id=3 len=12
+bbd-flash: application confirmed: post-download GetVersion w0=0x004775b0
+bbd-flash: control: BBD:PassThru=0
+bbd-flash: control: ESW:READY
+bbd-flash: READY (firmware verified + app confirmed)
+bbd-flash: exit 0 (GENUINE_VERIFIED_SUCCESS)
+watchdog: rail restored and read back as 0
+guard: NO_ACTION: no lease at /run/lock/nuxel-bbd-trial.lease (nothing claimed)
+nuxel-bbd-s2b-r6.service: Deactivated successfully.

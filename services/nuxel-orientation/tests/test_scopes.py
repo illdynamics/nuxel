@@ -195,3 +195,26 @@ def test_reconcile_without_listing_keeps_active_only():
     s.begin("A", "landscape", capture("portrait", 0))
     actions = s.reconcile([], present_app_ids=None)
     assert any(a["kind"] == "drop" for a in actions)
+
+
+def test_retarget_snapshot_keeps_global_policy_distinct_from_app_override():
+    """QS while a forced app is foreground: the app keeps its override, the
+    global policy change is recorded and applies when the scope is released."""
+    s = OrientationScopes()
+    s.begin("com.stremio.Stremio", "landscape", capture("auto", 0))
+    assert s.current() == ("com.stremio.Stremio", "landscape")
+    assert s.retarget_snapshot("reverse-portrait", 180) is True
+    assert s.current() == ("com.stremio.Stremio", "landscape")
+    snap = s.snapshot()
+    assert snap["mode"] == "reverse-portrait"
+    assert snap["effective_orientation"] == 180
+    action = s.release("com.stremio.Stremio")
+    assert action["kind"] == "restore"
+    assert action["mode"] == "reverse-portrait"
+    assert action["pose"] == 180
+
+
+def test_retarget_snapshot_is_noop_without_active_scope():
+    s = OrientationScopes()
+    assert s.retarget_snapshot("auto", 0) is False
+    assert s.snapshot() is None
