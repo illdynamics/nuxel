@@ -66,3 +66,33 @@ Source paths: tools/s10plus/ssp-native/{nuxel_bbd_flash.c,nuxel_bbd_download.c,n
 ## Remaining blockers and known risks
 
 P0: fresh device baseline, exact pinned source and installed hashes, exclusive shared ownership, verified rail/timing readiness and recovery; no evidence of real ROM reply. P0: resolve active kernel transport versus candidate series, check actual SSI raw routing, loader compatibility, firmware digest and address bounds, response identity fields and app start confirmation, prevent premature ESW:READY. P0: no hardware test or local compile performed on new branch. P1: production lifecycle from boot through suspend/resume, safe retry and GNSS coexistence, native sample timestamps and scale/mount matrix, gyro availability independent of stationary zero. P1: actual compositor/touch mapping in Auto, app-scope restoration and no forced fallback. P1: release payload and installed-image verification, fresh binaries, independent regression tests. No version bump or release requested. Do not declare PASS until all physical acceptance gates in pwn-sens-final-implementation-plan.md are evidenced.
+
+---
+
+# 2026-12-15 — live rebaseline and external blocker
+
+Rechecked the handset over authenticated SSH (`root@10.11.12.99`, existing owner key, no key material recorded). Full raw snapshots and hashes are in `evidence/pwn-sens-final-20261215/`. This pass inspected the handset, wrote only README/evidence artifacts locally, and performed no rail/GPIO/firmware/boot write on the handset. A bounded diagnostic write of 4 raw bytes to `/dev/ttyBCM` was made to measure the transport and is called out below.
+
+## Live state
+
+- Running kernel: `4.14.253-g73727632c863-dirty #6 SMP PREEMPT Sat Dec 5 17:06:22 CET 2026 aarch64`; rootfs `/usr/share/nuxel/VERSION` says `v0.9.69-beta` (not the repository `v0.9.73-beta`). Source/deployed/oracle hashes are recorded in the evidence folder.
+- The handset rebooted between the initial snapshot (11:12 UTC, uptime 959 s) and the post-check (11:16 UTC, uptime 43 s). No reboot command was issued by this session. After the reboot the hub diagnostic changed to `mcu_probe=1 shutdown=0 resetting=0 sensor_state=0x3feff enable=0x0 shub_irq=443`, while accel and gyro raw nodes remain `0,0,0`, `enable=0`, `mcu_test=BCM47752KUB1G,NG,OK`, and `sensor_state` is empty. The earlier `shutdown=1 resetting=1` snapshot is retained in `live-baseline-20261215.txt`; do not treat either boot flag as streaming proof.
+- `nuxel-orientationd` is enabled and active; `nuxel-ssp-bridge.service` is masked and inactive; `nuxel-gnss-lhd.service` is disabled and inactive. `GPS_PWR_EN`, `MCU_REQ` are output low and `MCU_RESP` is input high; `vdd_mcu_1p8` is not force-cycled. Pinmux is still `spi17.0` for pinctrl groups 145/167/168/15/32.
+- `orientationd status` reports portrait, effective 0, applied, display verified (`NUXEL-DECON-1`, 720x1520 mode, transform `normal`, scale 2.0, logical 360x760). Touch is matrix-derived but `verified=false` (physical corner test pending). `wlr-randr --json` agrees with that transform and geometry.
+- `nuxel-orientationd sensor --start` still reports `available=false`, hub `raw_data=0,0,0`, `enable_bits=0`, `native_bridge_abi=true`, and `auto_state=blocked_sensor_unavailable` when Auto is selected.
+
+## Implemented in this pass (offline only, pushed to PR #128)
+
+- `SensorHubControl` now reports literal kernel hub diagnostics (`hub_diag`, `mcu_resetting`, `mcu_shutdown`) without claiming a sample; `ensure_streaming()` treats `auto_start=False` as a bounded read-only observation instead of sleeping for a live stream. Tests in `test_sensor_hub_diag.py`.
+- The rootfs build now installs `scopes.py`, the native `nuxel-ssp-bridge` script and its (masked-by-default) systemd unit; the strict Fedora phone-rootfs verifier now requires those files and the bridge unit.
+- Two stale static test assertions were aligned with the current production scope implementation (no behavior change). `pytest services/nuxel-orientation/tests` passes 94 tests; native SSP make checks, the sensors diagnostic runner, and the runtime isolation/Kernel-ID tests pass as documented in the final results.
+
+## Exact external blocker (P0)
+
+The live MCU has not reached a verified ROM identity or application first light. Kernel transport evidence is available: a bounded raw `/dev/ttyBCM` write showed TX reaching the SPI path (`tx` advanced in `nuxel_ssp_bcm_diag`), while `rx` stayed 0, `SSPBBD` logged HSI/MISO all-ones (`HSI_CTRL=FFFFFFFF`, RX `0xff`), and no ROM reply arrived. The diagnostic also confirmed the hub is `shutdown=0 resetting=0` after the reboot but still has no sensor stream.
+
+The remaining gate is not a userspace parser: it is an owner-authorized physical MCU firmware/RAM transfer and application start (the previously documented S1/S2 boundary in `reports/SSP-06_01-PHYSICAL-TRIAL-AUTHORIZATION.md`). This session did not run `--rom-probe` or `--flash`, did not energize `GPS_PWR_EN`, and did not cycle `vdd_mcu_1p8`. A 32/36-byte autobaud and ROM timing repository-only search found no authoritative settle value; the non-destructive raw write also produced FIFO/flow-control all-ones, so a blind retry loop would be unsafe and would not be evidence.
+
+### Smallest safe action needed to resume
+
+With the handset physically present and the known-good BOOT/TWRP recovery path preserved, the owner must explicitly authorize **one bounded S1 physical trial** under `reports/SSP-06_01-PHYSICAL-TRIAL-AUTHORIZATION.md` (GNSS-domain energization + bounded ROM-autobaud/GetVersion only; no firmware write), using the reviewed native `nuxel_bbd_flash --rom-probe` with an independent host-side rail watchdog. A separate S2 grant is required after S1 succeeds for the 479-record RAM transfer and application start. Until that gate passes, accelerometer/gyroscope freshness, gyro motion, calibrated mount matrix, Auto rotation and compositor/touch verification remain **NOT_RUN / BLOCKED_MCU**; no landscape override or synthetic vector was used.
