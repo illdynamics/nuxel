@@ -27,3 +27,36 @@ Branch cs/ssp is 21 commits ahead / 474 behind main (compare capped at 300 files
 Read cs/ssp reports SSP-06_01-GNSS-SERVICE-REMEDIATION.md, SSP-06_01-MCU-ROOT-CAUSE.md, SSP-06_01-STAGE-06-HANDOFF.md and SSP-05_16-GNSS-POWER-TIMELINE.md. On 2026-11-23 the older deployed LHD had asserted GPS_PWR_EN for ~24 seconds at boot and sent synthetic ESW:READY; it was replaced with the fail-closed code, disabled, and gated by a runtime authorization file. Historical live proof: exit 2, no hardware calls, rail 0, no tty/control/sensor holders, no failed units; rollback hashes verified. The change was device-local, not reflected in the main unit. This branch adds the same missing start condition and disables automatic retries in the unit itself. Do not enable the authorization file automatically; retain boot-safe policy and check packaging/install presets. Unit and imported tools are not executed here.
 
 SSP report root-cause and handoff disagree about whether MCU_REQ/RESP is a readiness signal: root-cause notes SPI I/O aborts before handshake; final handoff explicitly classifies it as per-burst preamble, not proof of ROM readiness. Treat latter as conservative constraint, verify exact deployed kernel. Stage 06_01 reports native downloader RPC ids 0/3/5/46/55 and structural patch verification, but ROM identity and post-download version were NOT_RUN. Unknowns: RF rail/ROM-ready settle, autobaud 32 vs 36, domain sharing and recovery of actual MCU state. Do not infer firmware first light. Separate approved ROM identity test (S1) from actual patch/application start (S2); no exploratory regulator cold-cycle; no automatic nuxel_bringup sysfs path (historic patch could cold-cycle regulator). The final report requires valid ROM id-3 GetVersion and post-download ASIC 0x4775b0 with owner health check. These gates are shared with sensor work; coordinate before deploying conflicting kernel or opening transport.
+
+## 2026-12-15 execution checkpoint (live handset + policy implementation)
+
+- Live SSH to `root@10.11.12.99` verified the target as SM-G975F/beyond2lte
+  (`Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820`), kernel
+  `4.14.253-g73727632c863-dirty #6`. Required device nodes and `spi17.0 -> brcm gps spi`
+  are present. `nuxel-gnss-lhd.service` is disabled/inactive with condition unmet;
+  no `/dev/ttyBCM` holder; MCU remains `mcu_probe=1 shutdown=1 resetting=1`,
+  `sensor_state=0x3feff`, enable `0x0`; no live GNSS fix.
+- Fixed a live userspace-state defect: `nuxel-interface-state.service` had restored
+  `gps=on` from `/var/lib/nuxel/interfaces.json` despite location policy OFF,
+  asserting `GPS_PWR_EN=1` at boot. Set persisted GPS intent off, verified rail `0`,
+  and hardened `services/nuxel-s10/bin/nuxel-interface-state` to fail closed unless
+  both master and `gnss_enabled` policy are enabled. No hardware trial or flash.
+- Implemented independent persisted policy switches in the bridge: master,
+  standalone GNSS, internet location, assisted GNSS (`set_source_policy`,
+  `LocationSetSourcePolicy`, source filtering, cache/lease invalidation), wired
+  Settings controls and HTTP API mapping, plus scoped root helper
+  `services/nuxel-bridge/src/location_source_policy.py` for GeoClue IP/Wi-Fi
+  provider flags. GeoClue currently still has IP/Wi-Fi enabled until the helper/unit
+  is deployed; strict provider-side enforcement is not yet live-verified.
+- Deployed userspace bridge/API/interface-state/Settings files to the handset with
+  rollback snapshot under `/var/lib/nuxel/pwn-gnss-final/rollback-20261215T1225Z/`;
+  bridge active, status reports location disabled/no coordinate, rail `0`.
+- Offline validation: native SSP Makefile check PASS; runtime helpers check PASS;
+  protocol replay PASS (simulated `hardware_verified=false`); 57 passed/1 skipped
+  hash-matched `lhd` Unicorn tests; 20 nuxel-gnss tests; 64 bridge/location/maps
+  pytest tests including 10 new source-policy tests; Node geolocation (23) and
+  maps-core (17) checks PASS.
+- Remaining gate is unchanged: no owner-approved S1/S2 MCU trial, no physical
+  GetVersion/download acceptance, no recovered GNSS acquisition/position RPC
+  contract, no receiver-originated fix, and no application acceptance pass. See
+  `docs/hardware/gps/PWN-GNSS-FINAL-RESULTS.md` for full matrix and rollback.

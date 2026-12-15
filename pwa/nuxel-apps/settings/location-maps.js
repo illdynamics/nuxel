@@ -29,15 +29,33 @@
     return Math.round(seconds / 3600) + ' h ago';
   }
 
+  function syncPolicyControls(raw) {
+    var map = {
+      'location-master': !!(raw && raw.enabled),
+      'location-gnss': !!(raw && raw.gnss_enabled),
+      'location-network': !!(raw && raw.network_enabled),
+      'location-assistance': !!(raw && raw.assistance_enabled)
+    };
+    Object.keys(map).forEach(function (id) {
+      var el = $(id);
+      if (el) el.checked = map[id];
+    });
+  }
+
   function renderLocation(raw) {
     var now = Date.now() / 1000;
     var v = C ? C.providerView(raw, now) : { state: 'error', label: 'Maps core unavailable', fix: null };
+    syncPolicyControls(raw);
     var lines = [
       'state          : ' + v.state + ' (' + v.label + ')',
       'provider       : ' + (v.provider || 'unknown'),
       'provider ready : ' + (v.providerReady ? 'yes' : 'no') +
         ' | installed: ' + (v.providerAvailable ? 'yes' : 'no'),
-      'policy enabled : ' + (v.enabled ? 'yes' : 'no'),
+      'policy enabled : ' + (v.enabled ? 'yes' : 'no') +
+        ' | GNSS: ' + (raw && raw.gnss_enabled ? 'on' : 'off') +
+        ' | internet location: ' + (raw && raw.network_enabled ? 'on' : 'off') +
+        ' | assistance: ' + (raw && raw.assistance_enabled ? 'on' : 'off') +
+        ' | mode: ' + ((raw && raw.source_mode) || 'disabled'),
       'last provider fix: ' + fmtAge(v.fix ? v.fix.ageSeconds : null) +
         (v.fix && typeof v.fix.accuracy === 'number' ? (' | accuracy ±' + Math.round(v.fix.accuracy) + ' m') : '') +
         ' | GNSS fix: ' + (raw && raw.gnss_fix === true ? 'yes' : 'no (provider data only)'),
@@ -86,6 +104,27 @@
     }
     bridgeTries = 0;
     return call('location', 'get-status', {}).then(function (st) {
+      renderLocation(st || {});
+      return st;
+    });
+  }
+
+  function savePolicy() {
+    var b = bridge();
+    if (!b || !b.call) return Promise.resolve(null);
+    function setMaster() {
+      return call('location', 'set-enabled', {
+        enabled: !!($('location-master') && $('location-master').checked)
+      });
+    }
+    function setSources() {
+      return call('location', 'set-source-policy', {
+        gnss_enabled: !!($('location-gnss') && $('location-gnss').checked),
+        network_enabled: !!($('location-network') && $('location-network').checked),
+        assistance_enabled: !!($('location-assistance') && $('location-assistance').checked)
+      });
+    }
+    return setMaster().then(setSources).then(function (st) {
       renderLocation(st || {});
       return st;
     });
@@ -180,9 +219,11 @@
     var acquire = $('location-acquire');
     var mapsSave = $('maps-save');
     var mapsDefault = $('maps-default');
+    var policySave = $('location-policy-save');
     var mapsRefresh = $('maps-refresh');
     if (refresh) refresh.addEventListener('click', refreshLocation);
     if (acquire) acquire.addEventListener('click', acquireLocation);
+    if (policySave) policySave.addEventListener('click', savePolicy);
     if (mapsSave) mapsSave.addEventListener('click', saveMaps);
     if (mapsDefault) mapsDefault.addEventListener('click', restoreDefault);
     if (mapsRefresh) mapsRefresh.addEventListener('click', function () { renderMaps(mapsConfig(), 'checked'); });
@@ -205,6 +246,7 @@
   window.nuxelLocationMaps = {
     refresh: refreshLocation,
     acquire: acquireLocation,
+    savePolicy: savePolicy,
     saveMaps: saveMaps,
     restoreDefault: restoreDefault,
     mapsConfig: mapsConfig

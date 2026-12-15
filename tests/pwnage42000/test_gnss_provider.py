@@ -59,7 +59,7 @@ def test_classify_network_is_never_gnss():
     assert c._classify_source("GeoIP (ichnaea)") == ("network_ip", "network")
     assert c._classify_source("ipf fallback (from WiFi data)") == ("network_wifi", "network")
     assert c._classify_source("WiFi AP") == ("network_wifi", "network")
-    assert c._classify_source("GPS") == ("gnss", "satellite")
+    assert c._classify_source("GPS") == ("geoclue_unknown", "unknown")
     assert c._classify_source("Unknown backend") == ("geoclue_unknown", "unknown")
     assert c._classify_source("") == ("geoclue_unknown", "unknown")
 

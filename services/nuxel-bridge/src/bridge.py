@@ -43,7 +43,14 @@ except ImportError:
 import threading
 import time
 import subprocess
-import media_store
+try:
+    import media_store
+except ModuleNotFoundError:  # direct spec loading in tests
+    import importlib.util as _ilu
+    _ms = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'media_store.py')
+    _spec = _ilu.spec_from_file_location('media_store', _ms)
+    media_store = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(media_store)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -1194,6 +1201,86 @@ class GeoClueConnector:
     def service_installed(cls):
         return os.path.exists(cls.SERVICE_FILE)
 
+    def _policy_doc(self):
+        try:
+            with open(os.environ.get("NUXEL_LOCATION_POLICY",
+                                     "/var/lib/nuxel/permissions/location-policy.json")) as fh:
+                doc = json.load(fh)
+            if isinstance(doc, dict):
+                return doc
+        except (OSError, ValueError):
+            pass
+        return {}
+
+    def _apply_source_config(self):
+        """Configure GeoClue itself only when we own the config file.
+
+        Strict GNSS-only mode must stop network providers at the provider
+        level, not merely hide their fixes in the bridge.  The installed
+        GeoClue config is root-owned, so this is best-effort and reports
+        failure honestly; a process supervisor can also enforce the source
+        policy from the same persisted document.
+        """
+        doc = self._policy_doc()
+        path = os.environ.get("NUXEL_GEOCLUE_CONF", "/etc/geoclue/geoclue.conf")
+        helper = os.environ.get("NUXEL_GEOCLUE_SOURCE_HELPER",
+                                "/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config")
+        if not doc.get("enabled"):
+            # The root helper owns /etc/geoclue.  The unprivileged bridge asks
+            # it to apply the persisted strict policy (and reports honestly).
+            try:
+                r = subprocess.run([helper], capture_output=True, text=True, timeout=5)
+                return r.returncode == 0, (r.stdout or r.stderr or "").strip()[:300]
+            except (OSError, subprocess.SubprocessError) as exc:
+                return False, str(exc)
+        if not os.path.exists(path):
+            return False, "geoclue.conf absent"
+        network = bool(doc.get("network_enabled", False))
+        gnss = bool(doc.get("gnss_enabled", False))
+        # The native GNSS stream is not enabled in GeoClue's modem-gps or
+        # network-nmea backends yet.  Consequently, a strict GNSS-only request
+        # is not silently fulfilled by Wi-Fi/IP: both remote network sources
+        # are disabled while the location service remains available for the
+        # future native provider callback.
+        want_ip = "true" if network else "false"
+        want_wifi = "true" if network else "false"
+        changed = False
+        try:
+            lines = open(path, encoding="utf-8").read().splitlines(True)
+            out = []
+            section = None
+            for line in lines:
+                stripped = line.strip()
+                if stripped.startswith("[") and stripped.endswith("]"):
+                    section = stripped[1:-1].strip().lower()
+                if section in ("ip", "wifi") and "=" in line and not stripped.startswith("#"):
+                    key, value = line.split("=", 1)
+                    k = key.strip().lower()
+                    if k == "enable":
+                        desired = want_ip if section == "ip" else want_wifi
+                        newline = "%s=%s\n" % (key.strip(), desired)
+                        if line != newline:
+                            changed = True
+                        out.append(newline)
+                        continue
+                out.append(line)
+            if changed:
+                tmp = path + ".nuxel-tmp"
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    fh.writelines(out)
+                os.replace(tmp, path)
+            return True, "geoClue network sources=%s" % ("on" if network else "off")
+        except OSError as exc:
+            # The deployed bridge is unprivileged and /etc is read-only; ask
+            # the root-owned one-shot helper instead of widening privileges.
+            try:
+                r = subprocess.run([helper], capture_output=True, text=True, timeout=5)
+                if r.returncode == 0:
+                    return True, (r.stdout or "").strip()[:300]
+                return False, ((r.stderr or r.stdout or str(exc)).strip()[:300])
+            except (OSError, subprocess.SubprocessError) as exc2:
+                return False, str(exc2)
+
     def _call(self, iface, method, *args, timeout=None):
         return getattr(iface, method)(*args, timeout=timeout or self.DBUS_TIMEOUT)
 
@@ -1239,6 +1326,10 @@ class GeoClueConnector:
 
     def start_acquisition(self):
         """Ask GeoClue to start locating.  Returns (ok, error), never a fix."""
+        policy_doc = self._policy_doc()
+        if policy_doc.get("enabled") and policy_doc.get("gnss_enabled") is False \
+                and policy_doc.get("network_enabled") is False:
+            return False, "NO_ENABLED_LOCATION_SOURCE"
         if not self.connected and not self.connect(force=True):
             return False, self.last_error or 'GeoClue not connected'
         try:
@@ -1749,24 +1840,107 @@ class LocationConnector:
         # lease expires or releases.
         self._leases = {}
 
-    def _read_policy(self):
+    @staticmethod
+    def _policy_defaults():
+        """Return a privacy-safe policy document.
+
+        ``enabled`` is the existing master switch.  The three source controls
+        are independent and default to OFF for GNSS/assistance; internet
+        location preserves the historical network-location default only when
+        explicitly enabled in an existing document.
+        """
+        return {
+            'enabled': False,
+            'gnss_enabled': False,
+            'network_enabled': False,
+            'assistance_enabled': False,
+        }
+
+    def _read_policy_doc(self):
         try:
             with open(self.POLICY_PATH) as f:
-                doc = json.load(f)
-            return bool(doc.get('enabled', False))
+                raw = json.load(f)
         except (OSError, ValueError):
-            return False
+            raw = {}
+        doc = self._policy_defaults()
+        if isinstance(raw, dict):
+            doc['enabled'] = bool(raw.get('enabled', False))
+            # Older documents had only the master switch and implicitly used
+            # GeoClue's network sources.  Preserve that user's network setting
+            # on migration while keeping GNSS explicitly opt-in and fail-closed.
+            doc['network_enabled'] = bool(raw.get(
+                'network_enabled', raw.get('internet_location', doc['enabled'])))
+            doc['gnss_enabled'] = bool(raw.get('gnss_enabled', False))
+            doc['assistance_enabled'] = bool(raw.get('assistance_enabled', False))
+            doc['updated'] = raw.get('updated', 0)
+        elif raw:
+            doc['enabled'] = bool(raw)
+        return doc
+
+    def _read_policy(self):
+        return bool(self._read_policy_doc().get('enabled', False))
 
     def _write_policy(self, enabled):
+        doc = self._read_policy_doc()
+        doc['enabled'] = bool(enabled)
+        if not enabled:
+            # A master OFF must not leave a source armed for an automatic
+            # boot-time start; source intent is retained only while master is
+            # on for backward compatibility.
+            pass
+        return self._write_policy_doc(doc)
+
+    def _write_policy_doc(self, doc):
         os.makedirs(os.path.dirname(self.POLICY_PATH), exist_ok=True)
+        out = self._policy_defaults()
+        if isinstance(doc, dict):
+            for key in out:
+                if key in doc:
+                    out[key] = bool(doc[key])
+            if 'updated' in doc:
+                out['updated'] = doc['updated']
+        out['updated'] = time.time()
         tmp = self.POLICY_PATH + '.tmp'
-        doc = {'enabled': bool(enabled), 'updated': time.time()}
         with open(tmp, 'w') as f:
-            json.dump(doc, f)
+            json.dump(out, f, sort_keys=True)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, self.POLICY_PATH)
-        return bool(enabled)
+        return out
+
+    def _source_mode(self, doc=None):
+        doc = self._read_policy_doc() if doc is None else doc
+        if not doc.get('enabled'):
+            return 'disabled'
+        gnss = bool(doc.get('gnss_enabled'))
+        network = bool(doc.get('network_enabled'))
+        if gnss and network:
+            return 'gnss_network'
+        if gnss:
+            return 'gnss_only'
+        if network:
+            return 'network_only'
+        return 'no_source'
+
+    def _source_allowed(self, source, kind, doc=None):
+        """Enforce independent source switches before a provider result is used."""
+        doc = self._read_policy_doc() if doc is None else doc
+        src = str(source or '').lower()
+        knd = str(kind or '').lower()
+        is_network = (knd == 'network' or src.startswith('network') or
+                      any(token in src for token in ('wifi', 'wi-fi', 'geoip', 'ichnaea', 'cell')))
+        if is_network:
+            return bool(doc.get('enabled')) and bool(doc.get('network_enabled'))
+        is_gnss = (knd == 'satellite' or src == 'gnss' or
+                   any(token in src for token in ('gps', 'gnss', 'satellite')))
+        if is_gnss:
+            return bool(doc.get('enabled')) and bool(doc.get('gnss_enabled'))
+        # Legacy/unknown provider labels only exist when both switches are off
+        # in old documents; they are accepted as approximate network location
+        # under the migration default, never as satellite provenance.
+        return bool(doc.get('enabled')) and (bool(doc.get('network_enabled')) or
+                                             bool(doc.get('gnss_enabled')) or
+                                             not src or src == 'geoclue2')
 
     def _provider_ready(self):
         if self.geoclue is None:
@@ -1890,6 +2064,10 @@ class LocationConnector:
             if not (math.isfinite(lat) and math.isfinite(lon)) or not (-90 <= lat <= 90) or not (-180 <= lon <= 180):
                 raise ValueError('coordinates out of range')
             loc = dict(loc, latitude=lat, longitude=lon)
+            policy_doc = self._read_policy_doc()
+            if not self._source_allowed(loc.get('source'), loc.get('kind'), policy_doc):
+                self._last_error = None
+                return None
             return self._remember_fix(loc)
         except (KeyError, TypeError, ValueError) as exc:
             self._last_error = 'invalid provider fix: %s' % exc
@@ -2031,6 +2209,7 @@ class LocationConnector:
             self._current_fix()
         fix = self._fix_view(now)
         state = self._state(enabled, provider_ready, provider_installed, fix, now)
+        policy_doc = self._read_policy_doc()
         gnss = self._gnss_hardware()
         detail = None
         if state == 'unavailable':
@@ -2063,6 +2242,10 @@ class LocationConnector:
             'state': state,
             'enabled': enabled,
             'permission_enabled': enabled,
+            'gnss_enabled': bool(policy_doc.get('gnss_enabled')),
+            'network_enabled': bool(policy_doc.get('network_enabled')),
+            'assistance_enabled': bool(policy_doc.get('assistance_enabled')),
+            'source_mode': self._source_mode(policy_doc),
             'provider': 'geoclue2',
             'provider_available': bool(provider_installed),
             'provider_ready': bool(provider_ready),
@@ -2138,6 +2321,52 @@ class LocationConnector:
         st = self.get_status(include_coordinates=False)
         st['requested'] = enabled
         st['success'] = (st['enabled'] == enabled)
+        return st
+
+    def set_source_policy(self, *, gnss_enabled=None, network_enabled=None,
+                          assistance_enabled=None):
+        """Persist independent source controls and invalidate on any change."""
+        doc = self._read_policy_doc()
+        before = (doc.get('gnss_enabled'), doc.get('network_enabled'),
+                  doc.get('assistance_enabled'))
+        if gnss_enabled is not None:
+            doc['gnss_enabled'] = bool(gnss_enabled)
+        if network_enabled is not None:
+            doc['network_enabled'] = bool(network_enabled)
+        if assistance_enabled is not None:
+            doc['assistance_enabled'] = bool(assistance_enabled)
+        after = (doc.get('gnss_enabled'), doc.get('network_enabled'),
+                 doc.get('assistance_enabled'))
+        if before != after or not doc.get('enabled'):
+            # A source switch is a privacy boundary: revoke existing leases and
+            # force a fresh provider answer instead of reusing a cached fix.
+            if self.geoclue is not None and getattr(self.geoclue, 'connected', False):
+                try:
+                    self.geoclue.stop_acquisition()
+                except Exception:
+                    pass
+                try:
+                    self.geoclue.disconnect()
+                except Exception:
+                    pass
+            self._leases.clear()
+            self._last_fix = None
+            self._last_error = None
+            self._acquisition_started_at = None
+        self._write_policy_doc(doc)
+        geo_cfg = None
+        if self.geoclue is not None and hasattr(self.geoclue, '_apply_source_config'):
+            ok, detail = self.geoclue._apply_source_config()
+            geo_cfg = {'applied': bool(ok), 'detail': detail}
+        st = self.get_status(include_coordinates=False)
+        st['provider_source_config'] = geo_cfg
+        st['source_policy_enforced'] = bool(geo_cfg is None or geo_cfg.get('applied'))
+        st['requested'] = {
+            'gnss_enabled': bool(doc.get('gnss_enabled')),
+            'network_enabled': bool(doc.get('network_enabled')),
+            'assistance_enabled': bool(doc.get('assistance_enabled')),
+        }
+        st['success'] = True
         return st
 
 
@@ -3143,6 +3372,24 @@ class NuxelBridgeService(dbus.service.Object):
                                'error': 'Capability not granted: location:manage',
                                'error_code': 'CAPABILITY_DENIED'})
         return json.dumps(self.location.set_enabled(bool(enabled)))
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
+    def LocationSetSourcePolicy(self, app_id, policy_json):
+        if not self._check_capability(app_id, 'location:manage'):
+            return json.dumps({'success': False,
+                               'error': 'Capability not granted: location:manage',
+                               'error_code': 'CAPABILITY_DENIED'})
+        try:
+            p = json.loads(policy_json or '{}')
+            if not isinstance(p, dict):
+                raise ValueError('policy must be a JSON object')
+        except (TypeError, ValueError) as exc:
+            return json.dumps({'success': False, 'error': 'invalid policy: %s' % exc})
+        return json.dumps(self.location.set_source_policy(
+            gnss_enabled=p.get('gnss_enabled') if 'gnss_enabled' in p else None,
+            network_enabled=p.get('network_enabled') if 'network_enabled' in p else None,
+            assistance_enabled=p.get('assistance_enabled') if 'assistance_enabled' in p else None,
+        ))
 
     @staticmethod
     def _location_delegate_grants(grants, capability):

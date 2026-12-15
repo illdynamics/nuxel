@@ -1,0 +1,221 @@
+# PWN GNSS FINAL — Results and acceptance matrix
+
+**Date:** 2026-12-15 (Europe/Amsterdam)  
+**Branch:** `cs/pwn-gnss-final`  
+**Target:** Samsung Galaxy S10+ `SM-G975F` / `beyond2lte` / Exynos 9820  
+**Handset access verified:** `root@10.11.12.99` over ZeroTier SSH while target reachable.
+
+## Executive result
+
+The native GNSS stack is **not yet complete**. The handset is healthy and reachable,
+and all offline protocol, source-control, policy, UI, and regression work possible
+without a new owner-approved hardware trial is implemented and verified. The
+physically blocking facts are:
+
+1. The MCU is still in its boot state: `mcu_probe=1 shutdown=1 resetting=1`,
+   `sensor_state=0x3feff`, `mcu_test` unavailable/NG, sensor enable `0x0`.
+2. `/dev/ttyBCM` SSI I/O is gated by the kernel `bcm477x_hello()` preamble. No
+   valid boot-ROM/application `GetVersion` has been observed on the live handset.
+3. Firmware identity is confirmed on the live kernel `/dev/bbd_patch` device
+   (container SHA-256 `0b53f3b0…`, 897113 B; decoded blob SHA-256 `56e8b1ea…`,
+   438895 B; ASIC `0x004775B0`; entry `0x00800161`; 479 F1 records), but identity
+   is not proof of download, execution, or ROM acceptance.
+4. The full firmware download/app-start trial is S2-scoped and requires explicit
+   owner authorization. It has not been run.
+5. No verified native GNSS position-solution/acquisition RPC stream is recovered
+   yet. The matched `lhd` analysis establishes GetVersion 0/3, MemoryWrite 5,
+   StartScratch 46, ServiceStart 55 and synchronization framing, but not the
+   GNSS solution stream. Stock `gpsd`/`lwrappergps` and position RPC vectors are
+   not present in the repository or handset `/vendor`.
+
+Therefore **no receiver-originated fix is claimed**, and no application was made
+to display a fabricated or network-derived coordinate as satellite GNSS.
+
+## Verified live state (2026-12-15)
+
+| Probe | Result | Classification |
+|---|---|---|
+| Device model | `Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820` | LIVE_HARDWARE |
+| Kernel | `4.14.253-g73727632c863-dirty #6` | LIVE_HARDWARE |
+| Required nodes | `/dev/ttyBCM`, `/dev/bbd_patch`, `/dev/bbd_control`, `/dev/bbd_sensor`, `/dev/bbd_urgent_patch` present | LIVE_HARDWARE |
+| SPI binding | `spi17.0 -> brcm gps spi` | LIVE_HARDWARE |
+| GNSS firmware container | `/dev/bbd_patch`, 897113 B, SHA-256 `0b53f3b04bfb3d5c19727aac1e33e7a44693a2c01be37bfd1ea3b0ef4e859d72` | LIVE_HARDWARE identity |
+| MCU state | `mcu_probe=1 shutdown=1 resetting=1`, `sensor_state=0x3feff`, enable `0x0` | LIVE_HARDWARE |
+| `GPS_PWR_EN` | `0` after correction; persistent `interfaces.json` now has `gps.enabled=false` | LIVE_HARDWARE |
+| `nuxel-gnss-lhd.service` | disabled/inactive; condition unmet; no `/dev/ttyBCM` holder | LIVE_HARDWARE |
+| Location policy | JSON master `enabled=false`; GNSS/network/assistance defaults off | LIVE_HARDWARE |
+| Bridge health | `nuxel-bridge.service` active after deployment; `Ping` OK; status reports disabled/no coordinate | LIVE_HARDWARE |
+| GeoClue source switches | `geoclue.conf` currently has IP+Wi-Fi enabled, network-nmea/modem-gps disabled | LIVE_HARDWARE |
+| GNSS fix | none; `fix_supported=false`; no receiver-originated solution | BLOCKED |
+
+### Defect fixed live: stale GPS rail restore
+
+At session start, `nuxel-interface-state.service` restored `interface=gps desired=on`
+from `/var/lib/nuxel/interfaces.json` even though location policy was OFF and the
+GNSS service was disabled. That drove `GPS_PWR_EN` to `1` with no consumer.
+
+Fix applied and verified:
+
+- Set persisted GPS intent to `off`; rail readback changed `1 -> 0`.
+- Updated `services/nuxel-s10/bin/nuxel-interface-state` so a persisted GPS ON
+  is fail-closed unless the master policy and `gnss_enabled` are both ON.
+- The device now shows `GPS_PWR_EN=0`, `nuxel-gnss-lhd.service` inactive/condition
+  no, and no holder on BBD device nodes.
+
+## Root-cause inventory
+
+| ID | Root cause | Evidence | Disposition |
+|---|---|---|---|
+| R1 | Historical BCM4773 labels and stale `BLOCKED_FIRMWARE` diagnostics contradict live BCM47752/ASIC identity | live `/proc/device-tree/model`, `mcu_name=BCM47752KUB1G`, `/dev/bbd_patch` bytes, prior report | Identity and embedded firmware confirmed; inventory still conservatively says no filesystem firmware and `fix_supported=false` until native receiver path exists |
+| R2 | Kernel `bcm477x_hello()` gates all SSI RX/TX; MCU is in reset/shutdown boot state | live kernel journal and prior `SSP-06_01` call-graph audit | MCU remains offline; no unapproved trial performed |
+| R3 | Firmware download/app start has not been run with owner authorization | `SSP-06_01` S2 approval matrix unresolved; no boot-ROM/application response | **BLOCKED_OWNER_APPROVAL** |
+| R4 | Full firmware protocol is known only for download/version (RPC 0/3, 5, 46, 55); GNSS acquisition, core start/stop, position solution format, and assistance semantics are not recovered | matched `lhd` static/Unicorn analysis; no `gpsd`/`libwrappergps` artifact; `services/nuxel-gnss` refusal gate | **BLOCKED_PROTOCOL**; no guessed RPC or fake decoder |
+| R5 | Boot-time interface-state restored `gps=on` despite location off | live journal at 11:56:28 and `GPS_PWR_EN=1` at baseline | Fixed (hardware rail set off; restore code fail-closed) |
+| R6 | Source controls were not independent: only a master boolean existed | bridge `LocationConnector` and Settings UI before this pass | Implemented persisted master + GNSS + network + assistance controls; source-specific filtering/revocation and provider config helper added |
+| R7 | Strict GNSS-only could still have provider network sources active unless GeoClue config is reconciled | `/etc/geoclue/geoclue.conf` had IP/Wi-Fi enabled | Added root-side helper/unit and bridge integration; device-side enabling of the helper remains an explicit deployment step pending owner policy approval |
+
+## Implemented in this pass
+
+### Independent location source policy
+
+- `services/nuxel-bridge/src/bridge.py`
+  - Persisted policy document now carries `enabled`, `gnss_enabled`,
+    `network_enabled`, `assistance_enabled`, preserving old master/network behavior
+    on migration and keeping GNSS/assistance default-off.
+  - `set_source_policy()` invalidates cached fixes, acquisition state, and leases
+    on every source change.
+  - `_source_allowed()` enforces source switches at result consumption; network
+    evidence cannot become GNSS, and GNSS is rejected in network-only/strict mode.
+  - `LocationSetSourcePolicy` D-Bus method is capability-gated by
+    `location:manage`.
+  - GeoClue provider config helper is invoked for strict source enforcement.
+- `services/nuxel-bridge/src/api.py`
+  - Maps `location.set-source-policy` to `LocationSetSourcePolicy`.
+- `services/nuxel-bridge/src/location_source_policy.py`
+  - Tightly scoped root-side helper that changes only `[ip]` and `[wifi]`
+    `enable=` in `geoclue.conf`; never touches devices, networking, or GNSS rail.
+- `services/nuxel-bridge/bin/nuxel-geoclue-source-config`
+  - Installed helper entry point.
+- `services/nuxel-bridge/systemd/nuxel-geoclue-source-config.service`
+  - Oneshot unit for boot-time reconciliation; no GNSS transport or rail access.
+- `services/nuxel-s10/bin/nuxel-interface-state`
+  - GPS restore requires master + GNSS source policy; stale `interfaces.json`
+    can no longer power GNSS while location is disabled.
+- `pwa/nuxel-apps/settings/index.html` and `location-maps.js`
+  - Four independent UI switches: Location master, Standalone GNSS, Internet
+    location, Assisted GNSS; saves through the capability-gated bridge.
+  - Status shows source mode and provider provenance.
+- `pwa/nuxel-common/geolocation.js` and `maps-core.js`
+  - Source provenance precedence retained; no network/conflicting flag can be
+    presented as satellite GNSS.
+
+### Live deployment performed (userspace only)
+
+Deployed with rollback snapshot under
+`/var/lib/nuxel/pwn-gnss-final/rollback-20261215T1225Z/`:
+
+- `/usr/lib/nuxel/nuxel-bridge/bridge.py`
+- `/usr/lib/nuxel/nuxel-bridge/api.py`
+- `/usr/lib/nuxel/nuxel-interface-state`
+- `/usr/share/nuxel/pwa/nuxel-apps/settings/index.html`
+- `/usr/share/nuxel/pwa/nuxel-apps/settings/location-maps.js`
+
+`nuxel-bridge.service` restarted and is active. No GNSS rail assertion, BBD
+device open, firmware write, kernel change, boot flash, or reboot was performed.
+
+## Test results
+
+| Test | Result | Classification |
+|---|---|---|
+| `make -C tools/s10plus/ssp-native OUT=/tmp/ssp-offline all check` | PASS | HOST_TESTED |
+| `make -C tools/s10plus/ssp-runtime OUT=/tmp/nuxel-ssp-helpers check` | PASS | HOST_TESTED |
+| `check_protocol_replay.py --decoder /tmp/ssp-offline/nuxel_bbd_download` | PASS (simulated framing only; `hardware_verified=false`) | HOST_TESTED |
+| `ssp-runtime/test_lhd_response.py` with hash-matched `lhd` verified at SHA-256 `6362e80d…` in isolated temporary fixture | 57 passed, 1 skipped | HOST_TESTED |
+| `services/nuxel-gnss/tests` | 20 passed | HOST_TESTED |
+| `tests/a72/test_location_provider.py` | 21 passed | HOST_TESTED |
+| `tests/a72/test_location_source_policy.py` | 10 passed | HOST_TESTED |
+| `tests/a72/test_maps_location_integration.py` | 16 passed | HOST_TESTED |
+| `tests/pwnage42000/test_gnss_provider.py` | 9 passed | HOST_TESTED |
+| `tests/pwnage64000/test_gnss_completion.py` | 10 passed | HOST_TESTED |
+| Node `tests/pwnage42000/test_geolocation_shim.js` | 23 checks PASS | HOST_TESTED |
+| Node `tests/a72/test_maps_core.mjs` | 17 checks PASS | HOST_TESTED |
+| A33 GNSS diagnostic fixture/selftest | existing fixture suite passes in repo test references; no live fix | HOST_TESTED |
+| Live bridge `Ping`, `LocationGetStatus`, interface-state readback | PASS on handset | LIVE_HARDWARE |
+| Live GNSS fix / Maps / Weather / third-party map acceptance | NOT RUN — no fix available; hardware trial blocked | NOT_TESTED / BLOCKED |
+
+## Application acceptance matrix
+
+Requirement statuses use the mission taxonomy:
+
+| Acceptance item | Nuxel Maps | Nuxel Weather | Third-party GTK/Flatpak map |
+|---|---|---|---|
+| Installed/launchable production app | not re-tested this pass | not re-tested this pass | not yet installed/verified |
+| Permission and consent flow | source code + offline tests pass | source code + offline tests pass | Nuxel Software/portal path not exercised live |
+| Fresh real coordinate from receiver | **NOT_TESTED — no GNSS fix** | **NOT_TESTED — no GNSS fix** | **NOT_TESTED — no GNSS fix** |
+| Source provenance shown as GNSS | code rejects network/false GNSS; live blocking | code rejects network/false GNSS; live blocking | portal/GeoClue source not verified |
+| Accuracy, timestamp, age | code/tests pass; no live fix | code/tests pass; no live fix | not run |
+| Physical movement | **NOT_TESTED** | **NOT_TESTED** | **NOT_TESTED** |
+| Source switching, cache invalidation, lease release | policy/unit tests pass; live bridge checked | policy/unit tests pass | not run |
+| Strict GNSS-only with network/assistance off | policy enforcement coded; provider config helper not yet enabled on device | same | not run |
+| No-internet standalone satellite acquisition | **NOT_TESTED — blocked by firmware/solution protocol** | same | same |
+
+## Hardware evidence classification
+
+- **SOURCE_VERIFIED:** firmware container/blob identity, 479 F1 records, ASIC
+  `0x004775B0`, entry `0x00800161`; BBD TL framing/CRC/RCP IDs 0/3/5/46/55;
+  kernel SSI/`bcm477x_hello` gate; matched `lhd` static/Unicorn behavior.
+- **HOST_TESTED:** all listed native/SSP/runtime/bridge/Node test suites.
+- **BUILT:** native SSP binaries and runtime helpers in `/tmp` only; no production
+  GNSS binary was installed on the handset.
+- **DEPLOYED (userspace only):** bridge/API/interface-state/Settings files on
+  handset with rollback snapshot; bridge active.
+- **LIVE_HARDWARE:** model/kernel, device nodes, SPI binding, `/dev/bbd_patch`
+  hash, MCU reset state, `GPS_PWR_EN=0`, service state, bridge status.
+- **NOT VERIFIED / BLOCKED:** physical ROM response, firmware download/application
+  execution, receiver-originated fix, application acceptance, standalone offline
+  sky test, movement, reboot/suspend cycles, third-party app.
+
+## Remaining limitations and exact next gates
+
+1. **Owner approval gate A1–A8 (SSP-06_01):** explicit authorization is required
+   before any `GPS_PWR_EN=1`/ROM probe (S1) or firmware download/app start (S2).
+   The handset remains fail-closed with rail `0`.
+2. **Physical MCU evidence:** one supervised S1 run must show a CRC-valid,
+   attributable id-3 GetVersion from the boot ROM. S2 requires a separate grant
+   and must show 479 MemoryWrite ACKs, StartScratch/ServiceStart, and a matching
+   post-download GetVersion with `w0 == 0x004775B0`. No `ESW:READY` is claimed
+   until that evidence exists.
+3. **GNSS application protocol:** recover/verify the acquisition/core/position
+   RPC IDs and payloads from the owner's matched stock `gpsd`/`libwrappergps`
+   artifacts or a lawful controlled trace. No guessed RPC or coordinate path may
+   be merged.
+4. **Native provider integration:** after a real solution stream exists, add a
+   bounded native provider/GeoClue adapter with explicit `gnss` provenance,
+   demand leases, health state, and no network relabeling.
+5. **Deploy and verify provider-side source helper:** install
+   `nuxel-geoclue-source-config` and its unit on the handset, then run the full
+   source matrix (master off; GNSS on/network off; GNSS off/network on; both on;
+   both off) including packet/outbound monitoring and airplane-mode testing.
+6. **Application verification:** run Maps, Weather, and installed GNOME Maps (or
+   an available non-Google GTK/Flatpak map client) in foreground with redacted
+   screenshots, physical movement, revocation, cache invalidation, repeated
+   acquisition, and offline sky testing.
+
+## Rollback procedure
+
+1. Stop the bridge: `systemctl stop nuxel-bridge.service`.
+2. Restore the snapshot files from
+   `/var/lib/nuxel/pwn-gnss-final/rollback-20261215T1225Z/`:
+   - `bridge.py` -> `/usr/lib/nuxel/nuxel-bridge/bridge.py`
+   - `api.py` -> `/usr/lib/nuxel/nuxel-bridge/api.py`
+   - `nuxel-interface-state` -> `/usr/lib/nuxel/nuxel-interface-state`
+   - `settings-index.html` -> `/usr/share/nuxel/pwa/nuxel-apps/settings/index.html`
+   - `location-maps.js` -> `/usr/share/nuxel/pwa/nuxel-apps/settings/location-maps.js`
+3. Verify `sha256sum -c SHA256SUMS` before and after restore.
+4. Restore `interfaces.json` GPS intent to `off` and verify
+   `/sys/devices/virtual/sec/gps/GPS_PWR_EN/value` is `0`.
+5. Restart `nuxel-bridge.service` and confirm `LocationGetStatus` reports
+   `enabled=false`, no coordinate, and `gnss.fix_supported=false`.
+6. Keep `nuxel-gnss-lhd.service` disabled/condition-gated; do not enable it
+   without written owner approval. No kernel, boot image, DTB/DTBO, modem, EFS,
+   or partition was modified by this pass.
