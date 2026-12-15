@@ -165,3 +165,31 @@ Still not established (requires genuine vectors, not synthetic fixtures):
 exact numeric semantics of the 32/30/27-bit header time fields and the exact
 flag-word bit meanings; both are marked raw/explicit in the decoder and must
 be validated against captured packets before any physical position is claimed.
+
+## 9. Host -> firmware command framing (validated)
+
+The codec also owns the host->firmware send path. Recovered from
+`GlMeMeifCodec::EncodeData` (0x48637c), `WrapPacketAndSend` (0x485b08),
+`SendMicroNavConfig` (0x487208) and `SetHeartbeat` (0x48735c):
+
+- `WrapPacketAndSend` is a byte-stuffed framing encoder:
+  - 2-byte frame-start marker `0x93a5`
+  - payload bytes copied verbatim with `0xa5` byte-stuffing (a byte equal
+    to the `0xa5` marker receives an additional marker byte; exact escape
+    direction still being traced, recorded as byte-stuffing on `0xa5`)
+  - final payload delivered through the transport send callback
+    (`GlPe`/transport vtable slot `+0x70`).
+- `EncodeData` builds the inner proprietary message:
+  - message-id `0x8002` (LE16 at payload+0)
+  - length (LE16 at payload+2, value-capped at 0x800)
+  - then a sub-frame copied over memcpy.
+- Command builders share a common 18/14-byte envelope:
+  - `0x8183` = SetMicroNavConfig (`SendMicroNavConfig`)
+  - `0x8185` = SetHeartbeat (`SetHeartbeat`)
+  - sequence field stored at codec `+0xc20`, incremented per transmit
+  - a byte-sum checksum field with a fixed `+0x114` additive constant.
+
+These are host->firmware control frames, distinct from the firmware->host
+0x8001 measurement envelope. The full acquisition start/stop *sequence*
+(state-machine driven through GlReqSm / GlMeSrdCtrlSm / GlMeSrdAcqMgr) is
+not yet reduced to a single command list and remains open.
