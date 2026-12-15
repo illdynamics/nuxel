@@ -248,7 +248,7 @@
 		avdd-supply = <&_ldo15_reg>;
 		dvdd-supply = <&_ldo4_reg>;
 		iovdd-supply = <&_ldo8_reg>;
-		/* vtio and exact reset GPIO controller still need board-specific proof. */
+		vtio-supply = <&_ldo6_reg>;
 		pinctrl-names = "default", "camera-on";
 		pinctrl-0 = <&sensor_mclk3_out>;
 		pinctrl-1 = <&sensor_mclk3_fn>;
