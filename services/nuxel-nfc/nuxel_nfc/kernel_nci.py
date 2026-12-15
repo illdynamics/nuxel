@@ -81,6 +81,11 @@ POLL_PROTOCOLS = (NFC_PROTO_JEWEL_MASK | NFC_PROTO_MIFARE_MASK |
                   NFC_PROTO_NFC_DEP_MASK | NFC_PROTO_ISO14443_B_MASK)
 
 AF_NFC = 39
+# The kernel NCI raw endpoint is not exposed by CPython's socket module on
+# every Python build.  The optional native helper accepts the exact pinned
+# Linux NFC UAPI without importing Android or third-party runtime code.
+NATIVE_AID_HELPER = os.environ.get(
+    "NUXEL_NFC_AID_HELPER", "/usr/libexec/nuxel/nuxel-nfc-aid")
 # Kernel rawsock_create() rejects anything but SOCK_RAW/SEQPACKET for PF_NFC.
 # The data protocol selector is NFC_SOCKPROTO_RAW = 0 in linux/nfc.h.
 NFC_SOCKTYPE = socket.SOCK_SEQPACKET
@@ -454,32 +459,43 @@ class KernelNci:
         self.target_uid = uid
 
     def transceive(self, data, timeout_s=1.5):
-        """Activate the selected target and exchange one APDU/frame."""
+        """Activate the selected target and exchange one APDU/frame.
+
+        The kernel's AF_NFC endpoint is a connected SOCK_SEQPACKET socket with
+        the Linux 4.14 ``struct sockaddr_nfc`` ABI.  CPython does not expose
+        that address family on many builds, so the bounded native helper does
+        exactly this one socket operation.  It returns one framed response on
+        stdout: the kernel's rawsock header (one byte) followed by the payload.
+        A helper failure is mapped to a structured error and never interpreted
+        as a tag/NDEF success.
+        """
         if self.target_idx is None:
             raise KernelNciError("no activated target", "NFC_NOT_ACTIVATED")
         if not data or len(data) > 1024:
             raise KernelNciError("invalid transceive length", "INVALID_LENGTH")
+        import subprocess
+        helper = os.environ.get("NUXEL_NFC_AID_HELPER", NATIVE_AID_HELPER)
         try:
-            sock = socket.socket(AF_NFC, NFC_SOCKTYPE, NFC_SOCKPROTO_RAW)
-        except OSError as exc:
-            raise KernelNciError("AF_NFC raw socket failed: %s" % exc,
-                                 "NFC_SOCKET_FAILED") from exc
-        try:
-            sock.settimeout(timeout_s)
-            saddr = struct.pack(SOCKADDR_NFC, AF_NFC, int(self.dev_idx),
-                                int(self.target_idx), int(self.target_protocol))
-            sock.connect(saddr)
-            # rawsock_add_header() prepends one byte to every RX datagram.
-            # SOCK_SEQPACKET preserves that record boundary, so send the frame
-            # exactly as the NFC Forum command bytes and strip one byte here.
-            sock.sendall(bytes(data))
-            out = sock.recv(4096)
-        except (OSError, socket.timeout) as exc:
-            code = "NFC_TIMEOUT" if isinstance(exc, socket.timeout) else \
-                   abi.errno_name(exc)
-            raise KernelNciError("NFC transceive failed: %s" % exc, code) from exc
-        finally:
-            sock.close()
+            proc = subprocess.run(
+                [helper, str(int(self.dev_idx)), str(int(self.target_idx)),
+                 str(int(self.target_protocol)),
+                 "%.3f" % max(0.05, float(timeout_s)), bytes(data).hex()],
+                input=b"", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=max(0.1, float(timeout_s)) + 1.0, check=False)
+        except FileNotFoundError as exc:
+            raise KernelNciError("native AF_NFC helper %s is unavailable" % helper,
+                                 "NFC_HELPER_MISSING") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise KernelNciError("native AF_NFC helper timed out",
+                                 "NFC_TIMEOUT") from exc
+        if proc.returncode != 0:
+            detail = proc.stderr.decode("utf-8", "replace").strip()
+            raise KernelNciError("native AF_NFC exchange failed: %s%s" %
+                                 (detail or "exit %d" % proc.returncode,
+                                  "" if not proc.stdout else
+                                  " (partial response discarded)"),
+                                 "NFC_TRANSCEIVE_FAILED")
+        out = proc.stdout
         if out is None or len(out) < NFC_HEADER_SIZE:
             raise KernelNciError("empty NFC response", "NFC_SHORT_READ")
         return out[NFC_HEADER_SIZE:]

@@ -195,6 +195,17 @@ class NfcDaemon:
     def enable(self):
         with self.lock:
             if self.kernel is not None and self.state in ("READY", "TAG_PRESENT"):
+                # Re-arm discovery after a prior scan consumed the 4.14 kernel's
+                # one-shot target discovery event.  Keeping the persistent
+                # netlink owner means STOP_POLL/DEV_DOWN still run on disable.
+                try:
+                    if hasattr(self.kernel, "start_poll"):
+                        self.kernel.start_poll(timeout_s=2.0)
+                except KernelNciError as exc:
+                    self.state = "ERROR"
+                    self.last_error = "kernel:%s:%s" % (exc.code, exc)
+                    self._write_state()
+                    return self._error(exc.code, str(exc))
                 self.state = "READY"
                 self._write_state()
                 return self.status()
@@ -283,15 +294,21 @@ class NfcDaemon:
                     "error_code": "NO_TAG", "tag": None,
                     "tag_test_supported": True}
         target = targets[0]
+        protocol = kernel_nci.protocol_from_mask(target.get("protocols"))
+        # Re-bind the kernel client before any AF_NFC transaction.  The
+        # injected/first kernel object is the one that owns the persistent
+        # netlink socket; a separate native helper opens the raw socket for
+        # each command while the target remains activated in the kernel.
         active = ctrl
-        active.set_target(target["target_index"],
-                          kernel_nci.protocol_from_mask(target.get("protocols")),
-                          target.get("uid"))
+        if hasattr(active, "set_target"):
+            active.set_target(target["target_index"], protocol, target.get("uid"))
+        technology = "NFC-B" if protocol == kernel_nci.NFC_PROTO_ISO14443_B else "NFC-A"
+        kind = "ISO14443-B" if protocol == kernel_nci.NFC_PROTO_ISO14443_B else "ISO14443-A"
         tag = {
             "schema": "nuxel.nfc-tag/1",
             "detected_at": time.time(),
-            "technology": "NFC-A",
-            "protocol": "ISO14443-A",
+            "technology": technology,
+            "protocol": kind,
             "protocols_mask": target.get("protocols"),
             "activation_params_hex": target.get("uid") or "",
             "uid": target.get("uid"),
@@ -301,6 +318,22 @@ class NfcDaemon:
             "write_test_ready": False,
         }
         if read_ndef:
+            # ISO-DEP is not a Type-2 memory tag.  Its NDEF transport is
+            # type 4 and needs an application SELECT through AF_NFC; the
+            # dedicated Pixel HCE proof is handled by the external harness.
+            # Do not send MIFARE READ frames into an ISO-DEP activation.
+            if target.get("protocols", 0) & (
+                    kernel_nci.NFC_PROTO_ISO14443_MASK |
+                    kernel_nci.NFC_PROTO_ISO14443_B_MASK):
+                tag["ndef_error"] = "ISO_DEP_REQUIRES_APPLICATION_SELECT"
+                self.last_tag = tag
+                self.state = "TAG_PRESENT"
+                self.last_scan_finished = time.time()
+                self._write_state()
+                return {"success": True, "schema": STATUS_SCHEMA, "state": self.state,
+                        "tag": self._public_tag(), "tag_test_supported": True,
+                        "physical_verified": False,
+                        "note": "ISO-DEP target discovered; test AID exchange is separate"}
             try:
                 info, msg, err = nci.read_type2_ndef_info(active, timeout_s=1.5)
                 tag["type2"] = {"capacity_bytes": info.capacity_bytes,
@@ -340,6 +373,12 @@ class NfcDaemon:
             self.last_tag = None
             try:
                 if self.kernel is not None:
+                    # The 4.14 NCI core consumes its discovery event on the
+                    # first GET_TARGET dump.  Re-arm polling for every new
+                    # scan so consecutive taps work without recreating the
+                    # daemon; a failed poll is a real structured error.
+                    if hasattr(self.kernel, "start_poll"):
+                        self.kernel.start_poll(timeout_s=2.0)
                     return self._kernel_scan(timeout_s, read_ndef)
                 ctrl = self.controller
                 if ctrl is None:

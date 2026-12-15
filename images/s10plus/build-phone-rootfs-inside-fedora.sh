@@ -652,6 +652,11 @@ install -d "$STAGE/usr/lib/nuxel/nuxel-nfc/nuxel_nfc" "$STAGE/usr/libexec/nuxel"
 install -m 0644 /nuxel/services/nuxel-nfc/nuxel_nfc/*.py \
     "$STAGE/usr/lib/nuxel/nuxel-nfc/nuxel_nfc/"
 install -m 0755 /nuxel/services/nuxel-nfc/nuxel-nfc "$STAGE/usr/libexec/nuxel/nuxel-nfc"
+# Static Linux AF_NFC helper (built from tools/nuxel-nfc-hce by the image
+# pipeline); it has no Android dependency and is optional for the daemon.
+if [ -x /nuxel/tools/nuxel-nfc-hce/nuxel-nfc-aid ]; then
+  install -m 0755 /nuxel/tools/nuxel-nfc-hce/nuxel-nfc-aid "$STAGE/usr/libexec/nuxel/nuxel-nfc-aid"
+fi
 ln -sfn /usr/libexec/nuxel/nuxel-nfc "$STAGE/usr/bin/nuxel-nfc"
 install -m 0644 /nuxel/services/nuxel-nfc/systemd/nuxel-nfcd.service \
     "$STAGE/etc/systemd/system/nuxel-nfcd.service"
