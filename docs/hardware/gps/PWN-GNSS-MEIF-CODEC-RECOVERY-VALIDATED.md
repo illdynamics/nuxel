@@ -70,13 +70,16 @@ The second switch (after `cmp w8,#0x8001`) in `SetInputPacket`:
 - Packet header is 8 bytes; `ldrh [x1,#0x6]` = LE16 payload length.
 - Payload begins at `x1+0x8`; `mov w3,#0x74` copies **116 bytes** into a
   local struct, then calls the compact decoder at `0x34ac70`.
-- Post-decode field extraction reads 16-bit values at struct offsets
-  `#0x4` (satellite count/status) and `#0x10`, with a final callback through
-  vtable slot `+0x18`.
+- The 116-byte block is then wrapped in a `GlBitBuffer` (constructor at
+  `0x34ac70`) and decoded field-by-field via `GlBitBuffer::GetU` (`0x34af48`),
+  with a final callback through vtable slot `+0x18`.
 
-This establishes the *container* (116-byte compact block, per 8-byte MEIF
-envelope) but NOT yet the bit-level satellite coding inside `0x34ac70`.
-That remains the next decode step and must be recovered, not guessed.
+This establishes the *container* (8-byte MEIF envelope + 116-byte
+**bit-packed** compact-measurement block) and identifies the bit-buffer
+codec (`GlBitBuffer`, recovered symbols `0x34ab3c..0x34af48`). The exact
+bit-width/order sequence of each `GetU` call in `SetInputPacket` (the
+per-satellite raw measurement record) is the remaining decode step and must
+be recovered, not guessed.
 
 ## Host-side navigation is confirmed (GlPe, not on-chip PVT)
 
