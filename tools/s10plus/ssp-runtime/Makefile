@@ -22,3 +22,4 @@ $(OUT)/libssp-log-stderr.so: android_log_stderr.c | $(OUT)
 
 check:
 	python3 -S -m unittest -v test_isolation.py
+	python3 -S -m unittest -v test_extract_gnss_symbols.py
