@@ -21,7 +21,7 @@ jobs:
       - name: Install test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-pytest git
+          sudo apt-get install -y --no-install-recommends python3-pytest python3-pil git
           node --version
       - name: S10+ live payload manifest and source parity gate
         run: |
