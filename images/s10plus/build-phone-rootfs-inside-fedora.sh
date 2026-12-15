@@ -584,6 +584,17 @@ install -m 0644 /nuxel/configs/nuxel/orientation/orientation.schema.json     "$S
 install -m 0644 /nuxel/services/nuxel-orientation/systemd/nuxel-orientationd.service     "$STAGE/etc/systemd/system/nuxel-orientationd.service"
 install -m 0755 /nuxel/services/nuxel-orientation/nuxel_ssp_bridge.py     "$STAGE/usr/libexec/nuxel/nuxel-ssp-bridge"
 install -m 0644 /nuxel/services/nuxel-orientation/systemd/nuxel-ssp-bridge.service     "$STAGE/etc/systemd/system/nuxel-ssp-bridge.service"
+# SSP firmware tooling is built from source inside the ARM64 builder.
+# Package only: no firmware trial, service enable, or device access at build time.
+_ssp_build="$(mktemp -d /tmp/nuxel-ssp-tools.XXXXXX)"
+make -C /nuxel/tools/s10plus/ssp-native OUT="$_ssp_build" CC=gcc all
+for _ssp_tool in nuxel_bbd_flash nuxel_bbd_download nuxel_bbd_host; do
+  file "$_ssp_build/$_ssp_tool" | grep -q 'ARM aarch64' || {
+    echo "ERROR: $_ssp_tool is not an ARM64 ELF" >&2; exit 1;
+  }
+  install -m 0755 "$_ssp_build/$_ssp_tool" "$STAGE/usr/libexec/nuxel/$_ssp_tool"
+done
+rm -rf "$_ssp_build"
 install -Dm0644 /nuxel/docs/beta-finalization/live/PWNAGE-46000-TODO.md     "$STAGE/usr/share/doc/nuxel/PWNAGE-46000.md"
 install -m 0755 /nuxel/tools/pwnage46000/rotation-notes.py \
     "$STAGE/usr/local/bin/nuxel-rotation-notes"

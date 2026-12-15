@@ -26,6 +26,10 @@ BINARIES=(
     '/usr/local/bin/nuxel-wl-snapshot',
     # A40/A44 socket-activated Home hardware monitor, built from repo source.
     '/usr/lib/nuxel/nuxel-metricsd',
+    # Native SSP loader and diagnostic tools, packaged but not auto-started.
+    '/usr/libexec/nuxel/nuxel_bbd_flash',
+    '/usr/libexec/nuxel/nuxel_bbd_download',
+    '/usr/libexec/nuxel/nuxel_bbd_host',
     # PWNAGE-31000: the pre-lockscreen controller invokes this exact absolute
     # path (mpv 0.40 + FFmpeg-free chain).  A fresh image must contain it.
     '/usr/bin/mpv',
