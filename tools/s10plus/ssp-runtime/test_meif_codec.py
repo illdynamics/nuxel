@@ -187,6 +187,48 @@ class ReviewRegressionTests(unittest.TestCase):
                 self.assertEqual(result.satellites[0]["pseudorange_raw_17"], -1)
 
 
+class IndependentByteFixtureTests(unittest.TestCase):
+    # Fixed synthetic vectors packed independently of the module's encoder.
+    # These test bit alignment/word boundaries, NOT real receiver semantics.
+    POSITION = bytes.fromhex("0000000000001200492331ad523c2b1a094c5d6e7f0000004001")
+    MEASUREMENT = bytes.fromhex("000000000000170015328408192a3bd4c4b3a24386ca1eaa17418afe1f3f7f")
+
+    def test_position_prefix_is_raw_not_a_fix(self):
+        r = m.decode_compactmeas(self.POSITION)
+        self.assertEqual((r.batching_reason, r.count, r.blob_type), (9, 0x1234, 3))
+        self.assertFalse(r.is_gnss_meas())
+        self.assertEqual(r.satellites, [])
+        self.assertEqual(r.position_prefix.header_raw_16, 0xa55a)
+        self.assertEqual(r.position_prefix.coordinate_words,
+                         (0x12345678, 0xfedcba98, 0x80000000))
+        self.assertEqual(r.position_prefix.selector_raw_2, 2)
+
+    def test_truncated_position_prefix_with_matching_declared_length(self):
+        data = bytearray(self.POSITION[:-1])
+        data[6:8] = struct.pack("<H", len(data) - 8)
+        with self.assertRaises(m.MeifDecodeError):
+            m.decode_compactmeas(bytes(data))
+
+    def test_fixed_measurement_vector(self):
+        r = m.decode_compactmeas(self.MEASUREMENT)
+        self.assertEqual((r.batching_reason, r.count, r.num_satellites), (5, 0x4321, 1))
+        self.assertEqual((r.ref_time_ms, r.epoch_field_30, r.epoch_field_27),
+                         (0x87654321, 0x3456789a, 0x7654321))
+        sat = r.satellites[0]
+        self.assertEqual((sat["sv_id"], sat["meas_flags"], sat["cn0_dbhz"]), (52, 42, 46))
+        self.assertEqual(sat["phase_raw_24"], -765432)
+        self.assertEqual(sat["uncertainty_raw"], 31)
+        self.assertEqual(sat["pseudorange_raw_17"], -12345)
+        self.assertEqual(sat["last_field_raw"], 15)
+
+    def test_all_shortened_measurements_rejected(self):
+        # Adjust length so each truncation exercises actual bit-reader bounds.
+        for n in range(len(self.MEASUREMENT) - 8):
+            data = self.MEASUREMENT[:6] + struct.pack("<H", n) + self.MEASUREMENT[8:8+n]
+            with self.subTest(n=n), self.assertRaises(m.MeifDecodeError):
+                m.decode_compactmeas(data)
+
+
 class MalformedInputTests(unittest.TestCase):
     def test_packet_too_short(self):
         with self.assertRaises(m.MeifDecodeError):

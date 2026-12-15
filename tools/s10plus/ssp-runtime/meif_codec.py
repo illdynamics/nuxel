@@ -166,6 +166,20 @@ class BitBuffer:
         return val
 
 
+@dataclass(frozen=True)
+class MeifPositionPrefix:
+    """Partial diagnostic structure; NEVER a position solution.
+
+    Widths and order are from DecodePositionBlob (0x3cf148..0x3cf1cc).
+    Coordinate transforms, leading field semantics, mode, validity, time,
+    accuracy and the producer are not established. Do not expose to apps.
+    """
+    header_raw_16: int
+    coordinate_words: Tuple[int, int, int]
+    selector_raw_2: int
+    remaining_bits: int
+
+
 @dataclass
 class MeifCompactMeasurement:
     """Decoded 0x8001 compact measurement envelope."""
@@ -183,6 +197,7 @@ class MeifCompactMeasurement:
     epoch_field_30: int = 0       # 30-bit field / 1000 -> seconds (epoch base)
     epoch_field_27: int = 0       # 27-bit field / 1000 -> seconds (epoch base)
     satellites: List[dict] = field(default_factory=list)
+    position_prefix: Optional[MeifPositionPrefix] = None
 
     def is_gnss_meas(self) -> bool:
         return self.blob_type == BLOB_GNSS_MEAS and self.batching_reason < BATCH_REASON_INVALID
@@ -325,6 +340,15 @@ def decode_compactmeas(packet: bytes) -> MeifCompactMeasurement:
         (out.num_satellites, out.ref_time_ms, out.epoch_field_30,
          out.epoch_field_27, sats) = decode_gnss_blob(buf)
         out.satellites = [vars(s) for s in sats]
+    elif (out.batching_reason < BATCH_REASON_INVALID and
+          out.blob_type == BLOB_POSITION):
+        # The remaining branch-dependent payload is deliberately opaque.
+        # Nothing in this partial parser establishes a usable fix.
+        header = buf.get_u(16)
+        coords = (buf.get_u(32), buf.get_u(32), buf.get_u(32))
+        selector = buf.get_u(2)
+        out.position_prefix = MeifPositionPrefix(
+            header, coords, selector, buf.bits_remaining())
     return out
 
 
