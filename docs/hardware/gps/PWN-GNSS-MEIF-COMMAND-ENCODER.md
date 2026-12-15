@@ -237,3 +237,31 @@ parameter/aiding/start sequence, which is driven by `GlReqSm` +
 must still be traced end-to-end; plus the actual transport `GlLhdInterface`
 residing in the matched `lhd` binary (BBD TL/RPC framing over /dev/ttyBCM).
 No guessed command reaches hardware.
+
+### 6e. GlReqSm::CreateMeJob acquisition/aiding pipeline (verified call order)
+
+`GlReqSm::CreateMeJob` (0x3a5a64) is the measurement-engine job constructor and
+its resolved call order is the high-level acquisition/aiding pipeline (target
+addresses resolved to symbols via .gnu_debugdata, not guessed):
+
+```
+SetAsstFromPend                    0x3def9c
+CreateNewReqFromPend               0x39dc54
+GlSet32 copy                       0x30cc70
+GlPeOscMgr::GetOscOff              0x327878
+GlPeReqBag::GetCWRequest           0x3b09a8
+GlPeReqBag::GetFactTestItem        0x3ae040
+GlPeCntinMgr::StartCntin           0x3ec610   # start continuous measurement
+GlReqSm::SetOscOffsAiding          0x3dfc70
+GlSvIdSet ctor                     0x31fbd0
+GenerateInitialDopplerBasedAiding  0x3dc6c4
+GenerateAiding                     0x3da204
+GlPeReqBag::GetTimeoutSec          0x3adb88
+GlPeReqBag::GetFactTestSvIds       0x3ade98
+```
+
+This documents the *high-level* order (request → oscillator → continuous
+measurement start → oscillator aiding → doppler aiding → signal aiding). The
+concrete MEIF receiver-parameter/aiding byte payloads for each stage are what
+`GlMeSrdReceiverParametersProgrammer` serializes (0x8101..0x81f9) and remain
+individually gated until each block's argument encoding is traced.
