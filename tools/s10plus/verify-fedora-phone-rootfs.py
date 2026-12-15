@@ -109,6 +109,7 @@ SOURCE_PARITY = {
     '/usr/lib/nuxel/nuxel-bridge/location_source_policy.py': 'services/nuxel-bridge/src/location_source_policy.py',
     '/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config': 'services/nuxel-bridge/bin/nuxel-geoclue-source-config',
     '/etc/systemd/system/nuxel-geoclue-source-config.service': 'services/nuxel-bridge/systemd/nuxel-geoclue-source-config.service',
+    '/etc/systemd/system/nuxel-geoclue-source-config.path': 'services/nuxel-bridge/systemd/nuxel-geoclue-source-config.path',
     '/etc/systemd/system/geoclue.service.d/20-nuxel-source-policy.conf': 'services/nuxel-s10/systemd/geoclue.service.d/20-nuxel-source-policy.conf',
     '/usr/share/nuxel/pwa/nuxel-home/js/app.js': 'pwa/nuxel-home/js/app.js',
     '/usr/share/nuxel/pwa/nuxel-home/js/touch-keyboard.js': 'pwa/nuxel-home/js/touch-keyboard.js',

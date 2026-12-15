@@ -1213,73 +1213,59 @@ class GeoClueConnector:
         return {}
 
     def _apply_source_config(self):
-        """Configure GeoClue itself only when we own the config file.
+        """Ask the root reconciliation boundary to enforce source switches.
 
-        Strict GNSS-only mode must stop network providers at the provider
-        level, not merely hide their fixes in the bridge.  The installed
-        GeoClue config is root-owned, so this is best-effort and reports
-        failure honestly; a process supervisor can also enforce the source
-        policy from the same persisted document.
+        The installed GeoClue config is root-owned and the bridge is
+        unprivileged, so this method never writes /etc itself.  It invokes
+        the bounded root helper (and, for live policy changes, systemd's
+        path unit triggers the same helper as root).  Success is only
+        reported when the effective on-disk GeoClue config matches the
+        persisted policy -- read back, not assumed.
         """
         doc = self._policy_doc()
         path = os.environ.get("NUXEL_GEOCLUE_CONF", "/etc/geoclue/geoclue.conf")
         helper = os.environ.get("NUXEL_GEOCLUE_SOURCE_HELPER",
                                 "/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config")
-        if not doc.get("enabled"):
-            # The root helper owns /etc/geoclue.  The unprivileged bridge asks
-            # it to apply the persisted strict policy (and reports honestly).
-            try:
-                r = subprocess.run([helper], capture_output=True, text=True, timeout=5)
-                return r.returncode == 0, (r.stdout or r.stderr or "").strip()[:300]
-            except (OSError, subprocess.SubprocessError) as exc:
-                return False, str(exc)
+        want_network = bool(doc.get("enabled")) and bool(doc.get("network_enabled", False))
         if not os.path.exists(path):
             return False, "geoclue.conf absent"
-        network = bool(doc.get("network_enabled", False))
-        gnss = bool(doc.get("gnss_enabled", False))
-        # The native GNSS stream is not enabled in GeoClue's modem-gps or
-        # network-nmea backends yet.  Consequently, a strict GNSS-only request
-        # is not silently fulfilled by Wi-Fi/IP: both remote network sources
-        # are disabled while the location service remains available for the
-        # future native provider callback.
-        want_ip = "true" if network else "false"
-        want_wifi = "true" if network else "false"
-        changed = False
+        # Ask the root-owned helper (systemd path unit is the actual elevation
+        # path on the device; a direct exec only works when already root).
         try:
-            lines = open(path, encoding="utf-8").read().splitlines(True)
-            out = []
-            section = None
-            for line in lines:
-                stripped = line.strip()
-                if stripped.startswith("[") and stripped.endswith("]"):
-                    section = stripped[1:-1].strip().lower()
-                if section in ("ip", "wifi") and "=" in line and not stripped.startswith("#"):
-                    key, value = line.split("=", 1)
-                    k = key.strip().lower()
-                    if k == "enable":
-                        desired = want_ip if section == "ip" else want_wifi
-                        newline = "%s=%s\n" % (key.strip(), desired)
-                        if line != newline:
-                            changed = True
-                        out.append(newline)
-                        continue
-                out.append(line)
-            if changed:
-                tmp = path + ".nuxel-tmp"
-                with open(tmp, "w", encoding="utf-8") as fh:
-                    fh.writelines(out)
-                os.replace(tmp, path)
-            return True, "geoClue network sources=%s" % ("on" if network else "off")
-        except OSError as exc:
-            # The deployed bridge is unprivileged and /etc is read-only; ask
-            # the root-owned one-shot helper instead of widening privileges.
-            try:
-                r = subprocess.run([helper], capture_output=True, text=True, timeout=5)
-                if r.returncode == 0:
-                    return True, (r.stdout or "").strip()[:300]
-                return False, ((r.stderr or r.stdout or str(exc)).strip()[:300])
-            except (OSError, subprocess.SubprocessError) as exc2:
-                return False, str(exc2)
+            r = subprocess.run([helper], capture_output=True, text=True, timeout=8)
+            detail = (r.stdout or r.stderr or "").strip()[:300]
+            helper_ok = (r.returncode == 0)
+        except (OSError, subprocess.SubprocessError) as exc:
+            detail = str(exc)[:300]
+            helper_ok = False
+        # Independent readback of the effective config; this is the source of
+        # truth for 'enforced' and does not depend on being able to write.
+        effective = self._geoclue_network_effective(path)
+        enforced = (effective is not None and effective == want_network)
+        return enforced, ("network=%s effective=%s helper_ok=%s %s" %
+                          ("on" if want_network else "off", effective,
+                           helper_ok, detail)).strip()[:400]
+
+    @staticmethod
+    def _geoclue_network_effective(path):
+        """Read [ip]/[wifi] enable from geoclue.conf without modifying it."""
+        try:
+            lines = open(path, encoding="utf-8").readlines()
+        except OSError:
+            return None
+        seen, section = {}, None
+        for line in lines:
+            stripped = line.strip()
+            if stripped.startswith("[") and stripped.endswith("]"):
+                section = stripped[1:-1].strip().lower()
+            elif section in ("ip", "wifi") and "=" in line and not stripped.startswith("#"):
+                key, value = line.split("=", 1)
+                if key.strip().lower() == "enable":
+                    seen[section] = value.strip().lower() == "true"
+        if not seen:
+            return None
+        # Both must match the policy; a partially applied config is not enforced.
+        return all(seen.get(s, False) for s in ("ip", "wifi"))
 
     def _call(self, iface, method, *args, timeout=None):
         return getattr(iface, method)(*args, timeout=timeout or self.DBUS_TIMEOUT)
@@ -1881,14 +1867,36 @@ class LocationConnector:
     def _read_policy(self):
         return bool(self._read_policy_doc().get('enabled', False))
 
+    def _raw_policy_has_source_keys(self):
+        """True when the persisted document declares any independent source.
+
+        Documents written before the independent source controls only contain
+        ``enabled`` (the historical master switch).  A legacy master-on means
+        "internet location" (GeoClue IP/Wi-Fi), so only that legacy shape may
+        gain ``network_enabled`` when the master switch is turned on.  Once a
+        document carries explicit source keys, changing the master never
+        rewrites a source preference.
+        """
+        try:
+            with open(self.POLICY_PATH) as f:
+                raw = json.load(f)
+        except (OSError, ValueError):
+            return False
+        if not isinstance(raw, dict):
+            return False
+        return any(k in raw for k in (
+            'gnss_enabled', 'network_enabled', 'internet_location',
+            'assistance_enabled'))
+
     def _write_policy(self, enabled):
+        legacy_master = not self._raw_policy_has_source_keys()
         doc = self._read_policy_doc()
         doc['enabled'] = bool(enabled)
-        if not enabled:
-            # A master OFF must not leave a source armed for an automatic
-            # boot-time start; source intent is retained only while master is
-            # on for backward compatibility.
-            pass
+        if enabled and legacy_master:
+            # Historical master-only toggle: the master switch implied the
+            # internet (GeoClue) source.  Keep that user's network location
+            # working and leave GNSS/assistance explicitly opt-in.
+            doc['network_enabled'] = True
         return self._write_policy_doc(doc)
 
     def _write_policy_doc(self, doc):
@@ -2358,6 +2366,15 @@ class LocationConnector:
         geo_cfg = None
         if self.geoclue is not None and hasattr(self.geoclue, '_apply_source_config'):
             ok, detail = self.geoclue._apply_source_config()
+            # The root path unit reconciles /etc/geoclue right after the
+            # policy file is replaced; a write via the unprivileged bridge may
+            # therefore not have taken effect on the first read.  Wait a
+            # short, bounded window for the effective config to converge.
+            # Never invent success: if it does not converge we report False.
+            deadline = time.monotonic() + 1.5
+            while not ok and time.monotonic() < deadline:
+                time.sleep(0.1)
+                ok, detail = self.geoclue._apply_source_config()
             geo_cfg = {'applied': bool(ok), 'detail': detail}
         st = self.get_status(include_coordinates=False)
         st['provider_source_config'] = geo_cfg

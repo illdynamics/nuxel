@@ -1212,11 +1212,22 @@ install -m 0644 /nuxel/configs/nuxel/firewall/policy.json \
     "$STAGE/etc/nuxel/firewall/policy.json"
 install -m 0644 /nuxel/configs/nuxel/firewall/policy.schema.json \
     "$STAGE/etc/nuxel/firewall/policy.schema.json"
-# Apply the persisted GeoClue source policy before the provider starts.
-install -m 0755 /nuxel/services/nuxel-bridge/bin/nuxel-geoclue-source-config "$STAGE/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config"
-install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-geoclue-source-config.service "$STAGE/etc/systemd/system/nuxel-geoclue-source-config.service"
-install -m 0644 /nuxel/services/nuxel-s10/systemd/geoclue.service.d/20-nuxel-source-policy.conf "$STAGE/etc/systemd/system/geoclue.service.d/20-nuxel-source-policy.conf"
-ln -sf ../nuxel-geoclue-source-config.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-geoclue-source-config.service"
+# GNSS source policy: the unprivileged bridge owns the persisted policy; the
+# root-owned helper reconciles ONLY the GeoClue [ip]/[wifi] enable switches.
+# The path unit applies runtime changes; the geoclue.service.d drop-in orders
+# the boot reconciliation before the provider starts.
+install -m 0755 /nuxel/services/nuxel-bridge/bin/nuxel-geoclue-source-config \
+    "$STAGE/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config"
+install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-geoclue-source-config.service \
+    "$STAGE/etc/systemd/system/nuxel-geoclue-source-config.service"
+install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-geoclue-source-config.path \
+    "$STAGE/etc/systemd/system/nuxel-geoclue-source-config.path"
+install -m 0644 /nuxel/services/nuxel-s10/systemd/geoclue.service.d/20-nuxel-source-policy.conf \
+    "$STAGE/etc/systemd/system/geoclue.service.d/20-nuxel-source-policy.conf"
+ln -sf ../nuxel-geoclue-source-config.service \
+    "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-geoclue-source-config.service"
+ln -sf ../nuxel-geoclue-source-config.path \
+    "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-geoclue-source-config.path"
 # Units installed explicitly (not by glob) so the canonical set is greppable and
 # verify-service-graph.py can prove install + enablement from the script text.
 install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-bridge.service             "$STAGE/etc/systemd/system/nuxel-bridge.service"

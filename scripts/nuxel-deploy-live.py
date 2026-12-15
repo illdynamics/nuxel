@@ -186,6 +186,10 @@ def targets_for(source: str):
     if source.startswith("services/nuxel-bridge/src/"):
         rel = source[len("services/nuxel-bridge/src/"):]
         return [("/usr/lib/nuxel/nuxel-bridge/" + rel, 0o644)]
+    if source == "services/nuxel-bridge/bin/nuxel-geoclue-source-config":
+        # Root-owned GeoClue source reconciliation entry point.  It is invoked
+        # by the systemd path/service units, never by the unprivileged bridge.
+        return [("/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config", 0o755)]
     if source.startswith("services/nuxel-gnss/src/"):
         rel = source[len("services/nuxel-gnss/src/"):]
         return [("/usr/lib/nuxel/nuxel-gnss/" + rel, 0o755)]

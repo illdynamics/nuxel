@@ -8,16 +8,30 @@ privilege boundary that reconciles GeoClue's [ip]/[wifi] enable flags.
 
 It edits ONLY the two ``enable`` keys in /etc/geoclue/geoclue.conf.  It never
 enables GNSS, touches the GNSS rail, changes networking, or opens devices.
+After an actual change it try-restarts a *running* geoclue so the effective
+provider configuration matches the policy immediately (GeoClue reads its
+config only at start).
+
+Usage:
+    nuxel-geoclue-source-config            apply policy, print JSON result
+    nuxel-geoclue-source-config --check    read-only: is the installed config
+                                           effective and matching policy?
+
+Both exit 0 only when the effective on-disk config matches the policy.
 """
 from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 
-POLICY = os.environ.get("NUXEL_LOCATION_POLICY", "/var/lib/nuxel/permissions/location-policy.json")
+POLICY = os.environ.get("NUXEL_LOCATION_POLICY",
+                        "/var/lib/nuxel/permissions/location-policy.json")
 CONF = os.environ.get("NUXEL_GEOCLUE_CONF", "/etc/geoclue/geoclue.conf")
+SERVICE = os.environ.get("NUXEL_GEOCLUE_SERVICE", "geoclue.service")
 
 
 def read_policy(path=POLICY):
@@ -34,13 +48,13 @@ def network_source_enabled(doc):
             doc.get("network_enabled", doc.get("internet_location", doc.get("enabled"))) is True)
 
 
-def apply_policy(conf=CONF, policy=POLICY):
-    want = "true" if network_source_enabled(read_policy(policy)) else "false"
-    try:
-        with open(conf, encoding="utf-8") as fh:
-            lines = fh.readlines()
-    except OSError as exc:
-        return {"success": False, "error": str(exc), "conf": conf}
+def _rewrite(lines, want):
+    """Return (new_lines, changed, seen) with only [ip]/[wifi] enable= rewritten.
+
+    ``seen`` counts the enable= keys found in each of the two sections so the
+    caller can refuse a config with a missing or duplicated key instead of
+    guessing which one is authoritative.
+    """
     out, section, changed = [], None, False
     seen = {"ip": 0, "wifi": 0}
     for line in lines:
@@ -57,13 +71,69 @@ def apply_policy(conf=CONF, policy=POLICY):
                 out.append(repl)
                 continue
         out.append(line)
+    return out, changed, seen
+
+
+def _effective_network_enable(conf=CONF):
+    """Read back the effective [ip]/[wifi] enable values (None = not present).
+
+    Both sections must exist and agree; a partially applied config is treated
+    as not effective (None) so it can never be reported as enforced.
+    """
+    try:
+        with open(conf, encoding="utf-8") as fh:
+            lines = fh.readlines()
+    except OSError:
+        return None
+    seen, section = {}, None
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            section = stripped[1:-1].strip().lower()
+        elif section in ("ip", "wifi") and "=" in line and not stripped.startswith("#"):
+            k, v = line.split("=", 1)
+            if k.strip().lower() == "enable":
+                seen[section] = v.strip().lower() == "true"
+    if "ip" not in seen or "wifi" not in seen:
+        return None
+    return seen["ip"] and seen["wifi"]
+
+
+def _restart_geoclue(service=SERVICE):
+    """Restart a RUNNING geoclue so it re-reads its config.  Never starts it."""
+    unit = os.environ.get("NUXEL_GEOCLUE_SYSTEMCTL")
+    if unit is None:
+        if not shutil.which("systemctl"):
+            return {"restarted": False, "detail": "systemctl unavailable"}
+        cmd = ["systemctl", "try-restart", service]
+    else:
+        # Test hook: replace the systemctl invocation with a recording script.
+        cmd = [unit, "try-restart", service]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        return {"restarted": r.returncode == 0,
+                "detail": (r.stdout or r.stderr or "").strip()[:200]}
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"restarted": False, "detail": str(exc)[:200]}
+
+
+def apply_policy(conf=CONF, policy=POLICY, restart=True):
+    want_bool = network_source_enabled(read_policy(policy))
+    want = "true" if want_bool else "false"
+    try:
+        with open(conf, encoding="utf-8") as fh:
+            lines = fh.readlines()
+    except OSError as exc:
+        return {"success": False, "error": str(exc), "conf": conf}
+    out, changed, seen = _rewrite(lines, want)
     if any(count != 1 for count in seen.values()):
         return {"success": False, "error": "missing or duplicate network enable keys",
                 "conf": conf, "seen": seen}
     if changed:
         tmp = None
         try:
-            fd, tmp = tempfile.mkstemp(prefix=".nuxel-geoclue-", dir=os.path.dirname(os.path.abspath(conf)))
+            fd, tmp = tempfile.mkstemp(prefix=".nuxel-geoclue-",
+                                       dir=os.path.dirname(os.path.abspath(conf)))
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.writelines(out)
                 os.fchmod(fh.fileno(), 0o644)
@@ -72,18 +142,34 @@ def apply_policy(conf=CONF, policy=POLICY):
             os.replace(tmp, conf)
             tmp = None
         except OSError as exc:
-            return {"success": False, "error": str(exc), "conf": conf}
+            return {"success": False, "error": str(exc), "conf": conf,
+                    "network_enable": want_bool, "changed": False}
         finally:
             if tmp is not None:
                 try:
                     os.unlink(tmp)
                 except OSError:
                     pass
-    return {"success": True, "network_enable": want == "true",
-            "changed": changed, "conf": conf}
+    effective = _effective_network_enable(conf)
+    matched = effective is not None and effective == want_bool
+    result = {"success": matched, "network_enable": want_bool,
+              "effective_network_enable": effective, "changed": changed,
+              "conf": conf}
+    if changed and restart:
+        result["geoclue"] = _restart_geoclue()
+    return result
 
 
-def main():
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if "--check" in argv:
+        want = network_source_enabled(read_policy())
+        effective = _effective_network_enable()
+        ok = effective is not None and effective == want
+        print(json.dumps({"success": ok, "network_enable": want,
+                          "effective_network_enable": effective,
+                          "check_only": True}, sort_keys=True))
+        return 0 if ok else 1
     result = apply_policy()
     print(json.dumps(result, sort_keys=True))
     return 0 if result.get("success") else 1
