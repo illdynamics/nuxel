@@ -157,6 +157,7 @@ backups/**
 # repository-hygiene assertion in tools/beta/regression-guard.sh then FAILED —
 # which is how bg-00-preflight found it in the 2026-10-16 re-verification.
 .venv
+.venv-*
 
 # --- Local PWNAGE scratch (2026-11-01) --------------------------------------
 # Ad-hoc desktop screenshots of Jump Desktop/VNC sessions taken while driving
