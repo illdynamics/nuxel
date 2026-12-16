@@ -402,6 +402,23 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-security-state-rpc", 0o755)]
     if source == "tools/s10plus/a45/nuxel-shell-chrome.sh":
         return [("/usr/lib/nuxel/nuxel-shell-chrome.sh", 0o755)]
+    # Native orientation / MCU sensor stack: these files are part of the
+    # canonical live userspace delta, not only the rootfs image.  Without
+    # these mappings an in-place update could ship qs.js and api.py while
+    # leaving the old orientation daemon and supervisor on the handset.
+    if source == "services/nuxel-orientation/nuxel-orientationd":
+        return [("/usr/libexec/nuxel/nuxel-orientationd", 0o755)]
+    if source.startswith("services/nuxel-orientation/nuxel_orientation/"):
+        rel = source[len("services/nuxel-orientation/nuxel_orientation/"):]
+        return [("/usr/libexec/nuxel/nuxel_orientation/" + rel, 0o644)]
+    if source == "services/nuxel-orientation/nuxel_ssp_bridge.py":
+        return [("/usr/libexec/nuxel/nuxel-ssp-bridge", 0o755)]
+    if source == "services/nuxel-orientation/nuxel_mcu_owner.py":
+        return [("/usr/libexec/nuxel/nuxel_mcu_owner.py", 0o644)]
+    if source == "services/nuxel-orientation/nuxel_mcu_supervisor.py":
+        return [("/usr/libexec/nuxel/nuxel-mcu-supervisor", 0o755)]
+    if source.startswith("services/nuxel-orientation/systemd/"):
+        return [("/etc/systemd/system/" + os.path.basename(source), 0o644)]
     if source.startswith("configs/nuxel/"):
         return [("/etc/nuxel/" + source[len("configs/nuxel/"):], 0o644)]
     if source.startswith("configs/dbus/"):

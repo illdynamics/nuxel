@@ -47,8 +47,8 @@
   </screenshots>
 
   <releases>
-    <release version="0.9.73-beta" date="2026-12-11">
-      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.73-beta</url>
+    <release version="0.9.81-beta" date="2026-12-11">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.81-beta</url>
       <description>
         <p>SMS delivery latency fixes; release pipeline repairs for the S10+ payload.</p>
         <ul>

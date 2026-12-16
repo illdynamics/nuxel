@@ -1,0 +1,150 @@
+Dec 16 01:52:36 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1636 disconnected from D-Bus
+Dec 16 01:52:36 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1641
+Dec 16 01:52:36 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1641 disconnected from D-Bus
+Dec 16 01:52:36 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1642
+Dec 16 01:52:36 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1642 disconnected from D-Bus
+Dec 16 01:52:38 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1643
+Dec 16 01:52:48 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1643 disconnected from D-Bus
+Dec 16 01:52:48 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1648
+Dec 16 01:52:48 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1648 disconnected from D-Bus
+Dec 16 01:52:59 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1649
+Dec 16 01:53:04 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1649 disconnected from D-Bus
+Dec 16 01:53:04 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1654
+Dec 16 01:53:04 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1654 disconnected from D-Bus
+Dec 16 01:53:04 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1655
+Dec 16 01:53:04 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1655 disconnected from D-Bus
+Dec 16 01:53:04 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1656
+Dec 16 01:53:04 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1656 disconnected from D-Bus
+Dec 16 01:53:10 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1657
+Dec 16 01:53:10 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1657 disconnected from D-Bus
+Dec 16 01:53:18 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1663
+Dec 16 01:53:18 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1663 disconnected from D-Bus
+Dec 16 01:53:19 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1664 disconnected from D-Bus
+Dec 16 01:53:19 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1665 disconnected from D-Bus
+Dec 16 01:53:20 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1666
+Dec 16 01:54:21 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1686
+Dec 16 01:54:21 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1666 disconnected from D-Bus
+Dec 16 01:54:21 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1686 disconnected from D-Bus
+Dec 16 01:54:21 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1687
+Dec 16 01:54:36 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1687 disconnected from D-Bus
+Dec 16 01:54:36 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1692
+Dec 16 01:54:36 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1692 disconnected from D-Bus
+Dec 16 01:54:36 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1693
+Dec 16 01:54:36 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1693 disconnected from D-Bus
+Dec 16 01:54:38 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1694
+Dec 16 01:55:00 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1694 disconnected from D-Bus
+Dec 16 01:55:00 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1699
+Dec 16 01:55:00 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1699 disconnected from D-Bus
+Dec 16 01:55:00 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1702
+Dec 16 01:55:00 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1702 disconnected from D-Bus
+Dec 16 01:55:03 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1705
+Dec 16 01:55:03 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1705 disconnected from D-Bus
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1713
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1713 disconnected from D-Bus
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1714
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1714 disconnected from D-Bus
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1715
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1715 disconnected from D-Bus
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Terminating
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/ldac
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/aac
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/aac
+Dec 16 01:55:17 WIN-CLIENT systemd[1]: Stopping bluetooth.service - Bluetooth service...
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/opus_g
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/opus_g
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/sbc
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/sbc
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/faststream
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/faststream_duplex
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/opus_05
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/opus_05
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/opus_05_duplex
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/opus_05_duplex
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Destroy Adv Monitor Manager
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Battery Provider Manager destroyed
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Ranging Provider Manager destroyed
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Stopping SDP server
+Dec 16 01:55:17 WIN-CLIENT bluetoothd[138053]: Exit
+Dec 16 01:55:17 WIN-CLIENT systemd[1]: bluetooth.service: Deactivated successfully.
+Dec 16 01:55:17 WIN-CLIENT systemd[1]: Stopped bluetooth.service - Bluetooth service.
+Dec 16 01:55:17 WIN-CLIENT nuxel-bluetooth-up[137147]: Attaching Primary controller to /dev/ttySAC1
+Dec 16 01:55:17 WIN-CLIENT nuxel-bluetooth-up[137147]: Switched line discipline from 0 to 15
+Dec 16 01:55:17 WIN-CLIENT nuxel-bluetooth-up[137147]: Device index 0 attached
+Dec 16 01:55:17 WIN-CLIENT systemd[1]: Stopping nuxel-bluetooth.service - Nuxel BCM4375 Bluetooth HCI bring-up (patchram + H4 attach)...
+Dec 16 01:55:17 WIN-CLIENT systemd[1]: nuxel-bluetooth.service: Deactivated successfully.
+Dec 16 01:55:17 WIN-CLIENT systemd[1]: Stopped nuxel-bluetooth.service - Nuxel BCM4375 Bluetooth HCI bring-up (patchram + H4 attach).
+Dec 16 01:55:26 WIN-CLIENT systemd[1]: Started nuxel-bluetooth.service - Nuxel BCM4375 Bluetooth HCI bring-up (patchram + H4 attach).
+Dec 16 01:55:26 WIN-CLIENT rfkill[153911]: block set for type bluetooth
+Dec 16 01:55:27 WIN-CLIENT rfkill[153928]: unblock set for type bluetooth
+Dec 16 01:55:28 WIN-CLIENT nuxel-bluetooth-up[153966]: reset 0 00
+Dec 16 01:55:28 WIN-CLIENT nuxel-bluetooth-up[153966]: download_minidrv 0 00
+Dec 16 01:55:32 WIN-CLIENT nuxel-bluetooth-up[153966]: progress 200 ok 200 fail 0
+Dec 16 01:55:35 WIN-CLIENT nuxel-bluetooth-up[153966]: progress 400 ok 400 fail 0
+Dec 16 01:55:37 WIN-CLIENT nuxel-bluetooth-up[153966]: progress 600 ok 600 fail 0
+Dec 16 01:55:40 WIN-CLIENT nuxel-bluetooth-up[153966]: progress 800 ok 800 fail 0
+Dec 16 01:55:43 WIN-CLIENT nuxel-bluetooth-up[153966]: progress 1000 ok 1000 fail 0
+Dec 16 01:55:45 WIN-CLIENT nuxel-bluetooth-up[153966]: progress 1200 ok 1200 fail 0
+Dec 16 01:55:46 WIN-CLIENT nuxel-bluetooth-up[153966]: patchram_done ok 1247 fail 0 elapsed 17.28
+Dec 16 01:55:46 WIN-CLIENT nuxel-bluetooth-up[153966]: final_reset 0 00
+Dec 16 01:55:46 WIN-CLIENT systemd[1]: Starting bluetooth.service - Bluetooth service...
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Bluetooth daemon 5.87
+Dec 16 01:55:46 WIN-CLIENT systemd[1]: Started bluetooth.service - Bluetooth service.
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Starting SDP server
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: profiles/network/bnep.c:bnep_init() kernel lacks bnep-protocol support
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Bluetooth management interface 1.14 initialized
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: src/adapter.c:reset_adv_monitors_complete() Failed to reset Adv Monitors: Unknown Command (0x01)
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: src/adapter.c:load_irk() Unable to load key file from /var/lib/bluetooth/ADAPTER-MAC/identity: (No such file or directory)
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: No IRK stored
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: src/adapter.c:generate_and_write_irk() Failed to open crypto
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Battery Provider Manager created
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Ranging Provider Manager created
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: profiles/audio/bap.c:bap_adapter_probe() BAP requires ISO Socket which is not enabled
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: bap: Operation not supported (95)
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Failed to Read Adv Monitor Features with status 0x01
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: src/profile.c:ext_start_servers() RFCOMM server failed for Hands-Free Voice gateway: socket(STREAM, RFCOMM): Protocol not supported (93)
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: src/profile.c:ext_start_servers() RFCOMM server failed for Hands-Free unit: socket(STREAM, RFCOMM): Protocol not supported (93)
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1726 disconnected from D-Bus
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/ldac
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/aac
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/aac
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/opus_g
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/opus_g
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/sbc
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/sbc
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/faststream
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/faststream_duplex
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/opus_05
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/opus_05
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/opus_05_duplex
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/opus_05_duplex
+Dec 16 01:55:46 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1727 disconnected from D-Bus
+Dec 16 01:55:47 WIN-CLIENT bluetoothd[154395]: Path / reserved for Adv Monitor app :1.1728
+Dec 16 01:55:47 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1728 disconnected from D-Bus
+Dec 16 01:55:47 WIN-CLIENT bluetoothd[154395]: Path / reserved for Adv Monitor app :1.1729
+Dec 16 01:55:47 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1729 disconnected from D-Bus
+Dec 16 01:55:47 WIN-CLIENT systemd[1]: nuxel-bluetooth.service: Failed to get CPU usage: No such file or directory
+Dec 16 01:55:47 WIN-CLIENT systemd[1]: bluetooth.service: Failed to get CPU usage: No such file or directory
+Dec 16 01:55:47 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1730 disconnected from D-Bus
+Dec 16 01:55:47 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1731 disconnected from D-Bus
+Dec 16 01:55:47 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1732 disconnected from D-Bus
+Dec 16 01:55:50 WIN-CLIENT bluetoothd[154395]: Path / reserved for Adv Monitor app :1.1734
+Dec 16 01:55:50 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1734 disconnected from D-Bus
+Dec 16 01:55:50 WIN-CLIENT bluetoothd[154395]: Path / reserved for Adv Monitor app :1.1735
+Dec 16 01:56:05 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1735 disconnected from D-Bus
+Dec 16 01:56:05 WIN-CLIENT bluetoothd[154395]: Path / reserved for Adv Monitor app :1.1740
+Dec 16 01:56:05 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1740 disconnected from D-Bus
+Dec 16 01:56:09 WIN-CLIENT bluetoothd[154395]: Path / reserved for Adv Monitor app :1.1741
+Dec 16 01:56:15 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1741 disconnected from D-Bus
+Dec 16 01:56:15 WIN-CLIENT bluetoothd[154395]: Path / reserved for Adv Monitor app :1.1742
+Dec 16 01:56:15 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1742 disconnected from D-Bus
+Dec 16 01:56:15 WIN-CLIENT bluetoothd[154395]: Path / reserved for Adv Monitor app :1.1746
+Dec 16 01:56:15 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1746 disconnected from D-Bus
+Dec 16 01:56:15 WIN-CLIENT bluetoothd[154395]: Path / reserved for Adv Monitor app :1.1748
+Dec 16 01:56:15 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1748 disconnected from D-Bus
+Dec 16 01:56:16 WIN-CLIENT bluetoothd[154395]: Path / reserved for Adv Monitor app :1.1749
+Dec 16 01:56:16 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1749 disconnected from D-Bus
+Dec 16 01:56:18 WIN-CLIENT bluetoothd[154395]: /org/bluez/hci0/dev_JBL-MAC-underscore/sep1/fd0: fd(24) ready
+Dec 16 01:56:21 WIN-CLIENT bluetoothd[154395]: Path / reserved for Adv Monitor app :1.1750
+Dec 16 01:56:21 WIN-CLIENT bluetoothd[154395]: Adv Monitor app :1.1750 disconnected from D-Bus
+Dec 16 01:57:40 WIN-CLIENT systemd[1]: nuxel-bluetooth.service: Failed to get CPU usage: No such file or directory
+Dec 16 01:57:40 WIN-CLIENT systemd[1]: bluetooth.service: Failed to get CPU usage: No such file or directory

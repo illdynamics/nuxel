@@ -1,0 +1,25 @@
+Starting nuxel-bbd-s1-r6c.service - Nuxel BBD S1 ROM-identity bounded trial (sync + relseq0)...
+Started nuxel-bbd-s1-r6c.service - Nuxel BBD S1 ROM-identity bounded trial (sync + relseq0).
+watchdog: rail energized
+bbd-flash: container 897113 B asic=0x004775b0 blobLen=438895 entry=0x00800161 crc_hdr=0x000000c1 decoded=438895
+bbd-flash: patch verified: 479 records (BCM47752, entry=0x00800161)
+bbd-flash: first memory-write dest=0x00800000 (entry=0x00800161)
+bbd-flash: control: SSI:PassThru=1
+bbd-flash: autobaud sent (32 x 0x80)
+bbd-flash: rom sync: sent internal token 1
+bbd-flash:   TL seq=0 flags=0x0180 size=8 rel_seq=0 rel_ack=0 rel_nack=0 internal=1
+bbd-flash:     payload[8]: 01 01 00 00 ff 00 00 ff
+bbd-flash: rom sync: reply token 1 accepted
+bbd-flash:   TL seq=1 flags=0x0005 size=0 rel_seq=0 rel_ack=0 rel_nack=0 internal=0
+bbd-flash:   TL seq=2 flags=0x0000 size=14 rel_seq=0 rel_ack=0 rel_nack=0 internal=0
+bbd-flash:     payload[14]: 03 0c b0 75 47 00 7c 52 04 00 00 00 00 00
+bbd-flash: GetVersion RESPONSE (id=3): w0=0x004775b0 (payload 12 bytes)
+bbd-flash:   RPC id=3 len=12
+bbd-flash: boot ROM identified (autobaud=32): GetVersion w0=0x004775b0
+bbd-flash: boot ROM identified: GetVersion reply w0=0x004775b0
+bbd-flash: control: BBD:PassThru=0
+bbd-flash: exit 10 (ROM_IDENTIFIED)
+watchdog: rail restored and read back as 0
+nuxel-bbd-s1-r6c.service: Main process exited, code=exited, status=10/n/a
+guard: NO_ACTION: no lease at /run/lock/nuxel-bbd-trial.lease (nothing claimed)
+nuxel-bbd-s1-r6c.service: Failed with result 'exit-code'.
