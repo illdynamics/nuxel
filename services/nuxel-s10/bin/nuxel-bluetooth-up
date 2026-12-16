@@ -3,7 +3,13 @@
 # /usr/lib/nuxel/nuxel-bluetooth-up, sha256 5df5532a...).
 #   1. power-cycle the radio so it enters its HCI bootloader state,
 #   2. download the Broadcom patchram (HCD) over H4 at 115200,
-#   3. attach the kernel H4 line discipline and stay in the foreground.
+#   3. switch the controller UART to the operational baud (0xFC18),
+#   4. attach the kernel H4 line discipline at that speed and stay foreground.
+#
+# A2DP throughput: 115200 8N1 carries 11.5 KB/s while SBC stereo needs
+# 24-43 KB/s, so staying at the patchram speed starves the controller and is
+# heard as a sped-up stutter every 1-2 s.  Default operational speed is the
+# Broadcom 3 Mbaud setting; 115200 forces the legacy path for debugging.
 #
 # This is the single owner of /dev/ttySAC1.  It does not unblock rfkill on its
 # own: the explicit interface-state/BlueZ power lifecycle does that after the
@@ -47,12 +53,26 @@ if [ -z "${NUXEL_BT_HCD:-}" ]; then
   exit 1
 fi
 export NUXEL_BT_HCD
-write_state patchram "starting ($NUXEL_BT_HCD)"
+# Operational UART speed.  The patchram script switches the controller with the
+# Broadcom HCI 0xFC18 command and records the speed it actually reached; the
+# H4 line discipline is then attached at that same speed.  If the switch is
+# refused we stay at the patchram speed (the link still works, just slower).
+NUXEL_BT_BAUD=${NUXEL_BT_BAUD:-3000000}
+export NUXEL_BT_BAUD
+EFFECTIVE_BAUD_FILE="$STATE_DIR/baud"
+NUXEL_BT_EFFECTIVE_BAUD_FILE="$EFFECTIVE_BAUD_FILE"
+export NUXEL_BT_EFFECTIVE_BAUD_FILE
+rm -f "$EFFECTIVE_BAUD_FILE" 2>/dev/null || true
+write_state patchram "starting ($NUXEL_BT_HCD, baud $NUXEL_BT_BAUD)"
 if ! python3 /usr/lib/nuxel/nuxel-bcm4375-patchram.py; then
   write_state failed "patchram failed"
   exit 1
 fi
-write_state attaching "btattach starting"
+ATTACH_BAUD=$(cat "$EFFECTIVE_BAUD_FILE" 2>/dev/null || true)
+case "$ATTACH_BAUD" in
+  ''|*[!0-9]*) ATTACH_BAUD=115200 ;;
+esac
+write_state attaching "btattach starting at $ATTACH_BAUD"
 
 # btattach is the foreground owner of the UART.  It must BE the unit's main
 # process: systemd delivers SIGTERM to the main PID only.  The previous
@@ -63,4 +83,4 @@ write_state attaching "btattach starting"
 # (detaching the line discipline and removing hci0), so `exec` is both the
 # simple and the correct lifecycle.  Only the stage is published here; the
 # power lifecycle waits on the real /sys/class/bluetooth/hci* node.
-exec btattach -B /dev/ttySAC1 -P h4 -S 115200
+exec btattach -B /dev/ttySAC1 -P h4 -S "$ATTACH_BAUD"

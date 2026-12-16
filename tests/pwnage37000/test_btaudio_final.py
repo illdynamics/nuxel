@@ -57,8 +57,10 @@ def test_recovered_bluetooth_transport_helpers_are_tracked_and_installed():
     patch = (ROOT / "services/nuxel-s10/bin/nuxel-bcm4375-patchram.py").read_text()
     builder = (ROOT / "images/s10plus/build-phone-rootfs-inside-fedora.sh").read_text()
     assert "nuxel-bcm4375-patchram.py" in up
-    assert "btattach -B /dev/ttySAC1 -P h4 -S 115200" in up
-    assert "0xFC2E" in patch and "BCM4375B1.hcd" in patch
+    # A2DP needs far more than 115200 baud: the helper switches the controller
+    # UART with the Broadcom 0xFC18 command and attaches H4 at that speed.
+    assert "0xFC18" in patch and "0xFC2E" in patch and "BCM4375B1.hcd" in patch
+    assert "NUXEL_BT_BAUD" in up and 'btattach -B /dev/ttySAC1 -P h4 -S "$ATTACH_BAUD"' in up
     assert "services/nuxel-s10/bin/nuxel-bluetooth-up" in builder
     assert "services/nuxel-s10/bin/nuxel-bcm4375-patchram.py" in builder
 
@@ -219,7 +221,57 @@ def test_bluetooth_helper_execs_btattach_as_the_unit_main_process():
     # systemd SIGTERM only reaches the unit's main PID.  A background pipeline
     # would orphan btattach -> stop times out -> Restart=on-failure re-attaches
     # right after the owner turned Bluetooth OFF.
-    assert "\nexec btattach -B /dev/ttySAC1 -P h4 -S 115200\n" in up
+    assert 'exec btattach -B /dev/ttySAC1 -P h4 -S "$ATTACH_BAUD"' in up
     assert "| while IFS= read" not in up
     unit = (ROOT / "services/nuxel-s10/systemd/nuxel-bluetooth.service").read_text()
     assert "Restart=on-failure" in unit
+
+
+# ── A2DP UART speed: the 115200 baud link cannot carry SBC stereo ─────────
+def _load_patchram_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "nuxel_bcm4375_patchram",
+        ROOT / "services/nuxel-s10/bin/nuxel-bcm4375-patchram.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_bcm_baud_switch_uses_the_broadcom_update_uart_baud_command():
+    # Upstream hci_bcm.c bcm_set_baudrate(): opcode 0xFC18, payload
+    # struct bcm_update_uart_baud_rate { __le16 zero; __le32 baud_rate; }.
+    mod = _load_patchram_module()
+    assert mod.HCI_BRCM_SET_BAUD_RATE == 0xFC18
+    import struct
+    payload = struct.pack(mod.HCI_BRCM_SET_BAUD_RATE_PAYLOAD, 0, 3000000)
+    assert payload == b"\x00\x00\xc0\xc6\x2d\x00"
+    assert mod.BAUD in (3000000, 115200)
+
+
+def test_bcm_baud_switch_sends_command_then_changes_host_speed(monkeypatch):
+    mod = _load_patchram_module()
+    sent = []
+    monkeypatch.setattr(mod, "send_cmd", lambda fd, op, payload=b"": sent.append((op, payload)))
+    monkeypatch.setattr(mod, "read_events", lambda fd, op, timeout=3.0: (0, b""))
+    monkeypatch.setattr(mod.termios, "tcgetattr", lambda fd: [0, 0, 0, 0, 0, 0, []])
+
+    def fake_setattr(fd, when, a):
+        fake_setattr.speed = a[4]
+    monkeypatch.setattr(mod.termios, "tcsetattr", fake_setattr)
+    assert mod.set_baud(1, 3000000) == 0
+    assert sent and sent[0][0] == 0xFC18
+    assert fake_setattr.speed == 3000000
+    # 115200 is the patchram speed: no vendor command is sent.
+    sent.clear()
+    assert mod.set_baud(1, 115200) == 0
+    assert sent == []
+
+
+def test_bluetooth_helper_uses_effective_baud_and_never_hardcodes_115200():
+    up = (ROOT / "services/nuxel-s10/bin/nuxel-bluetooth-up").read_text()
+    assert "NUXEL_BT_BAUD=${NUXEL_BT_BAUD:-3000000}" in up
+    assert "EFFECTIVE_BAUD_FILE" in up
+    assert "btattach -B /dev/ttySAC1 -P h4 -S 115200" not in up
+    # The helper falls back to the patchram speed when the switch fails.
+    assert "ATTACH_BAUD=115200" in up
