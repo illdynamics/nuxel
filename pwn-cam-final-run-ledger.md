@@ -203,3 +203,13 @@ Historical sections 11, 13.2 and 15 retain the agent's original hypothesis for t
 - OFFLINE_TESTED: 51 camera offline gates pass, 3 handoff tests pass, overlay compiles (dtc exit 0, no errors).
 - Commits 5f85060f, a8bfa8cb, b333623a pushed to cs/pwn-cam-final.
 - BLOCKED/remaining (NOT first light): DT overlay merge against entry[9] + S-Boot acceptance (historical hard-hang), program 2L4 retention voltage in driver, shared rail ownership, OIS/AF rails + AK7374, then libcamera/ISP/PipeWire/portal/apps/physical A/V/endurance/reboots. CAMERA_FULLY_FUNCTIONAL remains NOT reached this session.
+
+## 18. 2026-12-16 01:40 CET — live revalidation (measured)
+
+- LIVE_VERIFIED: running kernel is `4.14.253-gf7194c1d15ed-dirty #5` (GCC 15.2, Dec 15 22:34), NOT #7/#9. `/proc/config.gz` has `CONFIG_MEDIA_CONTROLLER` not set; `lsmod` empty. Native camera drivers cannot load on this kernel.
+- LIVE_VERIFIED: `/root/usbc-kernel-candidate` has a newer full build: Image 45,850,632 B SHA256 `14092ead…` banner `#9 SMP PREEMPT Dec 15 23:54:58 CET 2026`; config MEDIA_CONTROLLER=y VIDEO_V4L2_SUBDEV_API=y V4L2_FWNODE=m VIDEOBUF2_DMA_CONTIG=m VIDEO_S10_CAMERA=m MULTIPLEXER=m MUX_GPIO=m; Module.symvers 588,691 B; modules s5k-cis/exynos9820-csis/ak7374/s10-isppre-hold (vermagic g73727632c863-dirty) + mux-core/mux-gpio. Not flashed.
+- LIVE_VERIFIED readback: sda12 `abc9d45d…` (1-entry DTH, 239,644 B FDT), sda13 `de3bc025…` (10-entry DTBO, entry[9] vendor rev26 181,684 B), sda14 `429386ff…` (booted #5, kernel 45,848,584 B). Matches known-good set; disk 9.0 GiB free (92% used).
+- LIVE_VERIFIED: i2c `0-0010` 2L4, `1-002d` 3P9, `2-0010` 3J1, `6-002d` 3M3, `6-0010` 4HA bound to vendor CIS drivers; eeproms 3-0050/1-0051/8-0051. Live DT `/sys/firmware/fdt` 372,657 B = fdtoverlay(boot-appended DTB 376,101 B, entry9) + bootloader fstab/memory nodes.
+- SOURCE_VERIFIED: 3P9 link-freq root cause: vendor mipi_speed=2054 Mbps/lane → link 1027000000 Hz = native s5k3p9_modes[0].link_freq; DT 676/596 MHz was stale beyond1lte data. Fixed dtso 3P9 endpoint link-frequencies to 1027000000.
+- OFFLINE_TESTED: dtso compiles (dtc exit 0); camera overlay applies over merged boot-appended DTB (fdtoverlay exit 0, 4 CSIS, then vendor entry9 re-applies exit 0) but NOT over sda12 base FDT alone (FDT_ERR_NOTFOUND for regulator fixup labels that only exist after entry9). Vendor entry9 itself uses target-path="/" in 9 fragments (Session-7 diagnosis wrong).
+- OPEN: overlay clocks point at non-existent `isppre_clock`/`exynos_dm`; s5k-cis.c pinctrl contract ("default"/"camera-on" on adapter) vs vendor adapter states (default/on_i2c/off_i2c) + child sensor-mclk states; CSIS reg/irq/phy cross-check vs live vendor nodes; 4HA native driver absent. No flash, no probe, no frame.

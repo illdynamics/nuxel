@@ -260,7 +260,13 @@
 			s5k3p9_out: endpoint {
 				remote-endpoint = <&csis3_ep>;
 				data-lanes = <1 2 3 4>;
-				link-frequencies = /bits/ 64 <676000000 596000000>;
+				/* Vendor 3P9 mipi_speed=2054 Mbps/lane (fimc-is-device-module-3p9.c);
+				 * DDR link freq = mipi_speed/2 = 1027 MHz, matching the
+				 * driver s5k3p9_modes[0].link_freq. The old
+				 * 676/596 MHz values were from the beyond1lte
+				 * reference and made s5k_check_hwcfg reject the
+				 * endpoint (v4l2_link_freq_to_bitmap EINVAL). */
+				link-frequencies = /bits/ 64 <1027000000>;
 			};
 		};
 	};
