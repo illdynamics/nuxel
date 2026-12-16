@@ -54,21 +54,13 @@ if ! python3 /usr/lib/nuxel/nuxel-bcm4375-patchram.py; then
 fi
 write_state attaching "btattach starting"
 
-# btattach remains the foreground owner of the UART.  Capture its stderr
-# without hiding it, and publish attached only after the kernel reports a
-# real HCI device index.
-LOG_FILE="$STATE_DIR/btattach.log"
-: >"$LOG_FILE"
-btattach -B /dev/ttySAC1 -P h4 -S 115200 2>&1 | while IFS= read -r line; do
-  printf '%s\n' "$line"
-  printf '%s\n' "$line" >>"$LOG_FILE"
-  case "$line" in
-    *"Device index"*"attached"*) write_state attached "$line" ;;
-  esac
-done &
-ATTACH_PID=$!
-trap 'kill "$ATTACH_PID" 2>/dev/null || true' HUP INT TERM
-wait "$ATTACH_PID"
-rc=$?
-write_state failed "btattach exited rc=$rc"
-exit "$rc"
+# btattach is the foreground owner of the UART.  It must BE the unit's main
+# process: systemd delivers SIGTERM to the main PID only.  The previous
+# pipeline + background subshell left btattach as an orphaned grandchild, so
+# `systemctl stop nuxel-bluetooth` waited out the 15 s stop timeout, aborted
+# the cgroup, and Restart=on-failure started the transport AGAIN right after
+# the owner had switched Bluetooth OFF.  btattach handles SIGTERM and exits 0
+# (detaching the line discipline and removing hci0), so `exec` is both the
+# simple and the correct lifecycle.  Only the stage is published here; the
+# power lifecycle waits on the real /sys/class/bluetooth/hci* node.
+exec btattach -B /dev/ttySAC1 -P h4 -S 115200

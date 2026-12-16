@@ -212,3 +212,14 @@ def test_chg_event_rssi_without_decimal_is_parsed_signed():
     p = BluetoothManagerProvider()
     d = p._devices_from_stdout("[CHG] Device AA:BB:CC:DD:EE:FF RSSI: 0xffffffb7")[0]
     assert d["rssi"] == -73
+
+
+def test_bluetooth_helper_execs_btattach_as_the_unit_main_process():
+    up = (ROOT / "services/nuxel-s10/bin/nuxel-bluetooth-up").read_text()
+    # systemd SIGTERM only reaches the unit's main PID.  A background pipeline
+    # would orphan btattach -> stop times out -> Restart=on-failure re-attaches
+    # right after the owner turned Bluetooth OFF.
+    assert "\nexec btattach -B /dev/ttySAC1 -P h4 -S 115200\n" in up
+    assert "| while IFS= read" not in up
+    unit = (ROOT / "services/nuxel-s10/systemd/nuxel-bluetooth.service").read_text()
+    assert "Restart=on-failure" in unit
