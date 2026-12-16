@@ -170,5 +170,73 @@ class TransactionEdgeContractTests(unittest.TestCase):
 
 
 
+# ---------------------------------------------------------------------------
+# Session XII follow-up: receiver-parameter transaction driver slice
+#
+# ProgramReceiverParameters (0x54ade8) is the real driver that composes the
+# standalone acquisition transaction: it creates a GlMeSrdTransaction, runs
+# ProgramCommonJobManagers (0x54aff8), ProgramCommonParameters (0x54b2c8),
+# then ProgramSearchParameters (0x54d190) and ProgramBinningSteps (0x54d560)
+# in 28-byte / 100-byte chunks, and destroys the transaction.
+#
+# The slice below runs the *vendor machine code* with all-stub synthetic
+# interface objects and records the call order.  It never invents a value or
+# a wire byte: it proves which interface slots the driver calls, in which
+# order, and the exact byte-range arithmetic it hands to the transaction
+# builder.  The data the vendor's real interfaces would return is the
+# remaining un-emulated piece (GlMeSrdAsicConfigIfc / transport objects).
+# ---------------------------------------------------------------------------
+@unittest.skipUnless(_have_deps(), "vendor gpsd or unicorn/pyelftools absent")
+class ReceiverParametersDriverSliceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import reference_harness as rh
+        cls.rh = rh
+        cls.slice = rh.ReceiverParametersDriverSlice(GPSD)
+        cls.calls, cls.stopped_at = cls.slice.run()
+
+    def test_driver_balanced_through_common_job_managers_to_common_parameters(self):
+        # The driver is entered at 0x54ade8 and must reach the entry of
+        # ProgramCommonParameters (0x54b2c8) with the 37-call sequence.
+        self.assertEqual(self.stopped_at, 0x54B2C8)
+        self.assertEqual(len(self.calls), 37)
+
+    def test_call_order_through_transaction_interface(self):
+        lrs = [c[0] for c in self.calls]
+        self.assertEqual(lrs[:10], [
+            0x54AE38,   # iface vtable+72 -> transaction id/interface object
+            0x54AE5C,   # transaction ctor tail-call: txn iface vtable+16
+            0x54B048,   # AsicConfig vtable+64 (descriptor byte 0)
+            0x54B05C,   # AsicConfig vtable+72 (byte 1)
+            0x54B070,   # AsicConfig vtable+64 (byte 2)
+            0x54B084,   # txn iface vtable+48 -> builder stage 1
+            0x54B090,   # builder stage 1 vtable+48 -> builder stage 2
+            0x54B0A4,   # builder stage 2 vtable+32 -> emit 0x4001 descriptor
+            0x54B0BC,   # AsicConfig vtable+32 -> bool selects .rodata table
+            0x54B108,   # owner+16 vtable+712 -> bool sets byte overrides
+        ])
+
+    def test_common_job_manager_rows_are_emitted_as_nine_seven_byte_rows(self):
+        # Each loop iteration goes txn+48 / builder+48 / emit, and the emit
+        # argument is the 7-byte row at owner+0x25+7*i (i=0..8).
+        emit = [c[2] for c in self.calls if c[0] == 0x54B278]
+        self.assertEqual(len(emit), 9)
+        self.assertEqual([r - emit[0] for r in emit], [7 * i for i in range(9)])
+        owner = self.slice._drv_owner
+        self.assertEqual(emit[0], owner + 0x25)
+
+    def test_rodata_common_job_tables_are_two_variants_of_the_same_rows(self):
+        a, b = self.slice.rodata_common_job_tables()
+        self.assertEqual(len(a), 63)
+        self.assertEqual(len(b), 63)
+        # rows 0..8 are {index, u8, u8, u8, u8, u8, u8} at 7 bytes each
+        self.assertEqual([a[i * 7] for i in range(9)], list(range(9)))
+        # the two tables differ only in bytes 3 and 4 of row 2 (0x2d vs 0x0f)
+        diffs = [i for i in range(63) if a[i] != b[i]]
+        self.assertEqual(diffs, [17, 18])
+        self.assertEqual((a[17], b[17]), (0x2D, 0x0F))
+        self.assertEqual((a[18], b[18]), (0x2D, 0x0F))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

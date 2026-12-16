@@ -322,6 +322,163 @@ class GpsdSerializerHarness:
         return struct.unpack("<H", self.uc.mem_read(self.codec + CODEC_SEQ_OFF, 2))[0]
 
 
+
+# ---------------------------------------------------------------------------
+# Receiver-parameter transaction driver slice (session XII follow-up)
+#
+# `GlMeSrdReceiverParametersProgrammer::ProgramReceiverParameters` at
+# 0x54ade8 (recovered symbol from the hash-matched DTK9 `gpsd`
+# .gnu_debugdata) composes the standalone acquisition transaction.  It is
+# entered with:
+#
+#   x0 = this (GlMeSrdReceiverParametersProgrammer owner)
+#   x1 = GlMeSrdTransportIfc*
+#   x2 = GlMeSrdAsicConfigIfc const*
+#   x3/x4 = stored at owner+104 / owner+112
+#
+# Every step below is executed from the vendor machine code; only the
+# *interface objects* are synthetic.  Nothing here claims real receiver
+# values or wire payloads: the interfaces are all-stub objects, so the slice
+# records the (address-verified) call ordering and the byte-range arithmetic
+# of the transaction builder.
+#
+# Verified call order (return-site LR of each indirect interface call,
+# the same address identification used by the edge-contract tests):
+#
+#   0x54ae38  iface  vtable+72    -> next transaction id/interface (object)
+#   0x54ae5c  txn    vtable+16    -> begin (x1=1)
+#   0x54b048  asic   vtable+64    -> byte 0 of the 0x4001 descriptor
+#   0x54b05c  asic   vtable+72    -> byte 1
+#   0x54b070  asic   vtable+64    -> byte 2
+#   0x54b084  txn    vtable+48    -> builder stage 1
+#   0x54b090  builder vtable+48   -> builder stage 2
+#   0x54b0a0  builder vtable+32   -> emit descriptor (x2 = stack struct,
+#                                    first u16 = 0x4001)
+#   0x54b0bc  asic   vtable+32    -> bool selects one of two .rodata tables
+#   0x54b108  owner+16 vtable+712 -> bool sets four byte overrides at
+#                                    owner+42/+56/+63/+77/+84
+#   nine times: 0x54b254 txn vtable+48 / 0x54b260 builder vtable+48 /
+#               0x54b278 builder vtable+32, with x2 = owner+0x25 + 7*i
+#               (i = 0..8), i.e. one 7-byte row per common job manager
+#   then control reaches 0x54b2c8 = ProgramCommonParameters
+#
+# The 9x7 byte table itself is read from vendor .rodata:
+#   0x1e2523 (vtable+32 false) and 0x1e2562 (vtable+32 true).
+# ---------------------------------------------------------------------------
+
+FN_PROGRAM_RECEIVER_PARAMETERS = 0x54ADE8
+FN_PROGRAM_COMMON_JOB_MANAGERS = 0x54AFF8
+FN_PROGRAM_COMMON_PARAMETERS = 0x54B2C8
+FN_PROGRAM_SEARCH_PARAMETERS = 0x54D190
+FN_PROGRAM_BINNING_STEPS = 0x54D560
+RODATA_COMMON_JOB_TABLE_A = 0x1E2523
+RODATA_COMMON_JOB_TABLE_B = 0x1E2562
+COMMON_JOB_TABLE_ROWS = 9
+COMMON_JOB_ROW_BYTES = 7
+
+
+class ReceiverParametersDriverSlice(GpsdSerializerHarness):
+    """Bounded emulation of the 0x54ade8 standalone transaction driver.
+
+    Synthetic interface objects are all-stub (every vtable slot returns to a
+    python hook that records the call and answers).  Only the *control flow*
+    of the vendor code is exercised; no receiver state or wire byte is
+    invented.  `run()` returns a list of `(lr, x1, x2, x3, x4)` tuples for
+    each indirect call the vendor code made, plus the address at which the
+    slice stopped.
+    """
+
+    STUB_OFFSET = 0x800
+
+    def __init__(self, gpsd_path):
+        super().__init__(gpsd_path)
+        self._setup_driver_objects()
+
+    def _mkobj(self, addr):
+        vt = addr + 0x800
+        self._put64(addr, vt)
+        for slot in range(0, 0x600, 8):
+            self._put64(vt + slot, self._stub)
+        return addr
+
+    def _setup_driver_objects(self):
+        from unicorn.arm64_const import (UC_ARM64_REG_X0, UC_ARM64_REG_X1,
+                                         UC_ARM64_REG_X2, UC_ARM64_REG_X3,
+                                         UC_ARM64_REG_X4, UC_ARM64_REG_PC,
+                                         UC_ARM64_REG_LR)
+        h = self.HEAP + 0x30000
+        self._stub = self.STUBPAGE + self.STUB_OFFSET
+        self.uc.mem_write(self._stub, struct.pack("<II", 0x52800020, 0xd65f03c0))
+        self._driver_calls = []
+        self._driver_returns = {}
+        # objects laid out far apart (each reserves 0x800 for its vtable)
+        self._drv_txn_if = self._mkobj(h + 0x1000)
+        self._drv_iface = self._mkobj(h + 0x2000)
+        self._drv_asic = self._mkobj(h + 0x3000)
+        self._drv_owner = self._mkobj(h + 0x4000)
+        self._drv_counts = self._mkobj(h + 0x5000)
+        self._drv_session = self._mkobj(h + 0x6000)
+        self._drv_builder2 = self._mkobj(h + 0x7000)
+        self._drv_builder1 = self._mkobj(h + 0x8000)
+        self._put64(self._drv_owner + 8, self._drv_counts)
+        self._put64(self._drv_owner + 16, self._drv_session)
+        # interface answers (only where the vendor code dereferences a
+        # returned pointer; scalar answers default to 1 via the hook)
+        self._driver_returns[0x54AE38] = self._drv_txn_if   # iface vtable+72
+        self._driver_returns[0x54B084] = self._drv_builder1  # txn vtable+48
+        self._driver_returns[0x54B090] = self._drv_builder2  # builder vtable+48
+        self._driver_returns[0x54B254] = self._drv_builder1  # loop txn+48
+        self._driver_returns[0x54B260] = self._drv_builder2  # loop builder+48
+
+        def hook(uc, addr, size, user):
+            if addr != self._stub:
+                return
+            lr = uc.reg_read(UC_ARM64_REG_LR)
+            self._driver_calls.append((
+                lr, uc.reg_read(UC_ARM64_REG_X1), uc.reg_read(UC_ARM64_REG_X2),
+                uc.reg_read(UC_ARM64_REG_X3), uc.reg_read(UC_ARM64_REG_X4)))
+            rv = self._driver_returns.get(lr, 1)
+            uc.reg_write(UC_ARM64_REG_X0, rv & 0xFFFFFFFFFFFFFFFF)
+            uc.reg_write(UC_ARM64_REG_PC, lr)
+
+        from unicorn import UC_HOOK_CODE
+        self.uc.hook_add(UC_HOOK_CODE, hook)
+
+    def run(self, stop_at=FN_PROGRAM_COMMON_PARAMETERS, count=400000):
+        """Run the 0x54ade8 driver with synthetic interfaces.
+
+        Returns (calls, stopped_at).  `stop_at` defaults to the entry of
+        ProgramCommonParameters (0x54b2c8), which is the point where the
+        driver hands the transaction to the common-parameter builder.
+        """
+        from unicorn.arm64_const import (UC_ARM64_REG_SP, UC_ARM64_REG_LR,
+                                         UC_ARM64_REG_X0, UC_ARM64_REG_X1,
+                                         UC_ARM64_REG_X2, UC_ARM64_REG_X3,
+                                         UC_ARM64_REG_X4, UC_ARM64_REG_PC)
+        u = self.uc
+        self._driver_calls = []
+        u.reg_write(UC_ARM64_REG_SP, self.STACK + self.STACKSZ - 0x2000)
+        u.reg_write(UC_ARM64_REG_LR, self._stub)
+        u.reg_write(UC_ARM64_REG_X0, self._drv_owner)
+        u.reg_write(UC_ARM64_REG_X1, self._drv_iface)
+        u.reg_write(UC_ARM64_REG_X2, self._drv_asic)
+        u.reg_write(UC_ARM64_REG_X3, 0)
+        u.reg_write(UC_ARM64_REG_X4, 0)
+        try:
+            u.emu_start(FN_PROGRAM_RECEIVER_PARAMETERS, stop_at, count=count)
+        except Exception as exc:
+            raise HarnessError("driver slice failed at %#x: %s"
+                               % (u.reg_read(UC_ARM64_REG_PC), exc)) from exc
+        return list(self._driver_calls), u.reg_read(UC_ARM64_REG_PC)
+
+    def rodata_common_job_tables(self):
+        """Return the two .rodata 9x7 tables the driver selects between."""
+        a = bytes(self.uc.mem_read(RODATA_COMMON_JOB_TABLE_A,
+                                   COMMON_JOB_TABLE_ROWS * COMMON_JOB_ROW_BYTES))
+        b = bytes(self.uc.mem_read(RODATA_COMMON_JOB_TABLE_B,
+                                   COMMON_JOB_TABLE_ROWS * COMMON_JOB_ROW_BYTES))
+        return a, b
+
 def main(argv=None):
     import argparse
     import json

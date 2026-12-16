@@ -108,3 +108,83 @@ This is real progress on the ORDER, but the *contents* still require the
 vtable graphs of the owner object (`x20`) and the two count providers, which
 are constructed by vendor code we have not yet reconstructed. No command
 bytes are claimed; the slice above is pinned by source addresses only.
+
+## Session XII follow-up B — driver slice executed under Unicorn (`0x54ade8`)
+
+The function at `0x54ade8` is recovered from the `gpsd` `.gnu_debugdata`
+symbol table as:
+
+```
+_ZN35GlMeSrdReceiverParametersProgrammer25ProgramReceiverParametersER19GlMeSrdTransportIfcRK20GlMeSrdAsicConfigIfcPFvPvES5_
+GlMeSrdReceiverParametersProgrammer::ProgramReceiverParameters(
+    GlMeSrdTransportIfc&, GlMeSrdAsicConfigIfc const&, void(*)(void*), void*)
+```
+
+Its two interface arguments are now named: `x1 = GlMeSrdTransportIfc*`,
+`x2 = GlMeSrdAsicConfigIfc const*`.  The related symbols in the same file are:
+
+| address | symbol |
+|---|---|
+| `0x54ade8` | `GlMeSrdReceiverParametersProgrammer::ProgramReceiverParameters` |
+| `0x54aff8` | `::ProgramCommonJobManagers(GlMeSrdTransaction*, GlMeSrdAsicConfigIfc const&)` |
+| `0x54b2c8` | `::ProgramCommonParameters(GlMeSrdTransaction*)` (0x1ec8 bytes) |
+| `0x54d190` | `::ProgramSearchParameters(GlMeSrdTransaction*, u8, u8)` |
+| `0x54d560` | `::ProgramBinningSteps(GlMeSrdTransaction*, u8, u8)` |
+
+Because the transaction's serialization interface is a pointer the driver
+fills from the transport (`[txn+0x18]`), the driver can be executed end-to-end
+with **all-stub synthetic interfaces** under Unicorn.  New
+`ReceiverParametersDriverSlice` in `reference_harness.py` does that; it
+records every indirect call (`lr, x1..x4`) made by the vendor machine code
+and stops at an address of the caller's choice (default: the entry of
+`ProgramCommonParameters`, `0x54b2c8`).  `test_reference_harness.py` pins:
+
+1. the call order of the first 10 interface calls — transport `vtable+72`
+   (next transaction id/interface), the transaction constructor's
+   `vtable+16` begin, three `GlMeSrdAsicConfigIfc` byte getters
+   (`vtable+64`, `+72`, `+64`) which fill a descriptor whose first u16 is
+   `0x4001`, then the txn/builder emit (`vtable+48` / `+48` / `+32`),
+   the `.rodata` table select (`vtable+32`), and the `owner+16 vtable+712`
+   override;
+2. the `ProgramCommonJobManagers` loop emits **nine** 7-byte rows with
+   `x2 = owner + 0x25 + 7*i` (i = 0..8), i.e. the 9×7 table it copied from
+   vendor `.rodata` at `0x1e2523` (or the variant at `0x1e2562`);
+3. the two `.rodata` tables are 63 bytes each and differ only in bytes
+   17/18 of row 2 (`0x2d` vs `0x0f`), i.e. the driver chooses between two
+   variants of the same nine manager rows;
+4. the driver reaches `0x54b2c8` (ProgramCommonParameters) and stops there.
+
+The table itself (63 bytes, read from vendor `.rodata`, not invented):
+
+```
+0x1e2523: 00 02 07 6e 6e 02 00 | 01 01 06 32 32 00 00 | 02 01 05 2d 2d 01 00
+          03 01 04 55 55 00 00 | 04 00 03 6e 6e 00 00 | 05 00 02 69 69 01 00
+          06 00 01 6e 6e 02 00 | 07 00 00 00 00 00 00 | 08 00 00 00 00 00 01
+```
+
+Row 0..8: `{index, a, b, c, c, d, e}` (identical repeated byte pairs `6e 6e`,
+`32 32`, `2d 2d`, `55 55`, `69 69`).  The meaning of the columns is not
+claimed.
+
+### What is still needed for the actual acquisition wire bytes
+
+`ProgramCommonParameters` (0x54b2c8) is a 0x1ec8-byte configuration serializer
+that reads the *receiver state* through `GlMeSrdAsicConfigIfc` /
+`GlMeSrdReceiverParametersIfc` virtual accessors (vtable slots +16, +32, +80,
++120, +136, +168, +224, +304, +528, +712, +768, +784 observed) and emits
+each field through the transaction builder.  Running it under Unicorn with
+the all-stub interfaces reaches the first accessors and then a debug-log
+helper (`GlDbgMath::Log10` 0x2fb0e4 / `GlDbgMath::Logf` 0x2faf90) which is
+not available in the harness (it dereferences the process-global log object,
+which is relocation-filled and unpopulated in the mapped image).  To go
+further one must model the accessor results (a receiver-configuration data
+model) *or* stub the debug-log functions and let the serializer walk with
+zero-filled accessor structures — the next concrete step.
+
+Separately, the vendor GPS XML was recovered from the owner-local DTK9
+`vendor.raw.img` at `/etc/gnss/gps.xml` (1,847-byte config): `FrqPlan=
+"FRQ_PLAN_26MHZ_2PPM_49_152MHZ_300PPB"`, `RfType="GL_RF_4755_BRCM_EXT_LNA"`,
+`LPmode="false"`, `EnableBeidou="true"`, `EnableGalileo="true"`,
+`WarmStandbyTimeout1Seconds="10"`.  These are the vendor defaults that the
+Program* serializers would consume — not a protocol claim, a configuration
+fact.

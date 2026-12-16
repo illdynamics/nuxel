@@ -337,3 +337,43 @@ emulated); ephemeris/navigation-message wire layout (0x2001 listener / GlPeEphem
 a genuine MEIF_MEASUREMENT_MSG capture through the shared owner to confirm
 field semantics; the physical outdoor fix; production service/GeoClue/portal;
 Nuxel Maps + GNOME Maps + Weather live; offline/reboot/regression acceptance.
+
+## 2026-12-16 session XIII — driver slice executed + vendor GPS config recovered
+
+- Recovered checkpoint `8fbc7ae3`; all required commits (`7796a8ab`, `d549bcf1`,
+  `f4a1fbac`, `3e5b13cc`, `6eb31db8`, `9cdf9990`) verified as ancestors; origin
+  fetched (origin/main still `9cdf9990`, v0.9.80-beta).
+- Live handset re-verified (`root@10.11.12.99`): WIN-CLIENT hostname,
+  beyond2lte/Exynos9820, kernel `4.14.253-gf7194c1d15ed-dirty #5`.  Single
+  `nuxel-ssp-bridge.service` owner (supervisor 7264 + bridge 11914, `/dev/bbd_sensor`
+  fd 3 and `/dev/ttyBCM` fd 4), `nuxel_hub_diag` `mcu_probe=1 shutdown=0
+  resetting=0 enable=0x3`, fresh firmware (`/run/nuxel-mcu` firmware_loaded
+  true), zero failed units.  No transport opened, no reset-on-read attribute
+  read, no firmware reload, no flash.
+- Phase 2: `make -C tools/s10plus/ssp-runtime OUT=/tmp/nuxel-ssp-helpers check`
+  passes; `test_meif_measurement_layout.py` 4/4 explicitly re-run.  Decoder
+  facts preserved unchanged.
+- Phase 3 progress (commit on top of `8fbc7ae3`): `0x54ade8` is symbol-resolved
+  as `GlMeSrdReceiverParametersProgrammer::ProgramReceiverParameters(GlMeSrdTransportIfc&,
+  GlMeSrdAsicConfigIfc const&, void(*)(void*), void*)`.  New
+  `ReceiverParametersDriverSlice` in `reference_harness.py` runs the real
+  vendor machine code with all-stub synthetic interfaces and records the
+  interface call sequence; it stops at the entry of `ProgramCommonParameters`
+  (0x54b2c8).  4 new tests pin the call order, the nine 7-byte
+  `ProgramCommonJobManagers` rows (owner+0x25+7*i), the two 63-byte `.rodata`
+  table variants (differ at bytes 17/18), and the stop point.  Harness suite
+  now 11 tests (was 7); all ssp-runtime suites PASS.
+  `ProgramCommonParameters` itself is a 0x1ec8-byte state-driven serializer; it
+  reaches the first accessors under the stub interfaces and then a debug-log
+  helper (`GlDbgMath::Log10` 0x2fb0e4) unavailable without relocations — the
+  next step is to stub the debug-log entries and/or model the
+  `GlMeSrdAsicConfigIfc` accessors.
+- Recovered the vendor GPS XML from the owner-local DTK9 `vendor.raw.img`
+  (`/etc/gnss/gps.xml`, 1,847 bytes): `FrqPlan=FRQ_PLAN_26MHZ_2PPM_49_152MHZ_300PPB`,
+  `RfType=GL_RF_4755_BRCM_EXT_LNA`, `LPmode=false`, `EnableBeidou/Galileo=true`,
+  `WarmStandbyTimeout1Seconds=10` — configuration facts the Program*
+  serializers consume (not a wire-format claim).
+- Still open (unchanged): the actual serialized acquisition command bytes and
+  their order; the 0x000B absolute pseudorange/ephemeris reconstruction; any
+  hardware trial (no command sent); production service/GeoClue/portal; both
+  Maps apps; offline/reboot acceptance.
