@@ -2,6 +2,8 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+**v0.9.81-beta — Bluetooth A2DP on a full-speed UART.** The BCM4375 HCI UART was stuck at the 115200 patchram speed (11.5 KB/s), starving stereo SBC A2DP (24–43 KB/s): the owner's JBL Charge 4 sounded sped up and hiccupped every 1.5–2 s. The helper now switches the controller to 3 Mbaud with the Broadcom `0xFC18` command after patchram and attaches H4 at that speed; see [`v0.9.81 release notes`](docs/release/0.9.81-btaudio-uart-speed.md).
+
 **v0.9.80-beta — The Rotating Penguin: native Auto rotation + sensor-hub reliability.** Genuine accelerometer/gyroscope streaming through the BCM47752 SSP hub drives all four display orientations on the Samsung Galaxy S10+ without Android userspace. Measure-calibrated landscape mapping, binary Quick Settings Auto/Locked, seven advanced policies, application-scope restoration, shared GNSS-safe MCU ownership and freshness-aware recovery are complete; see [`v0.9.80 release notes`](docs/release/0.9.80-penguin-rotation.md).
 
 **v0.9.72-beta — release recovery.** Repairs false-green release skipping and allows candidate S10+ builds before physical capture, while publication still requires exact installed-image provenance. A candidate tag identifies source, not a completed release. See [`release recovery`](docs/release/0.9.72-resolve-recovery.md).

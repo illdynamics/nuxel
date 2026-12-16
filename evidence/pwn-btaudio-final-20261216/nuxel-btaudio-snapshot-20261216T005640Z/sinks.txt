@@ -1,0 +1,106 @@
+Sink #31
+	State: IDLE
+	Name: alsa_output.hw_0_1
+	Description: S10+ speaker (RDMA1, 48 kHz)
+	Driver: PipeWire
+	Sample Specification: s16le 2ch 48000Hz
+	Channel Map: front-left,front-right
+	Owner Module: 4294967295
+	Mute: no
+	Volume: front-left: 52429 /  80% / -5.81 dB,   front-right: 52429 /  80% / -5.81 dB
+	        balance 0.00
+	Base Volume: 65536 / 100% / 0.00 dB
+	Monitor Source: alsa_output.hw_0_1.monitor
+	Latency: 0 usec, configured 0 usec
+	Flags: HARDWARE DECIBEL_VOLUME LATENCY 
+	Properties:
+		factory.name = "api.alsa.pcm.sink"
+		node.name = "alsa_output.hw_0_1"
+		device.description = "S10+ speaker (RDMA1, 48 kHz)"
+		media.class = "Audio/Sink"
+		priority.session = "1000"
+		api.alsa.path = "hw:0,1"
+		audio.format = "S16LE"
+		audio.rate = "48000"
+		audio.channels = "2"
+		node.suspend-on-idle = "false"
+		node.pause-on-idle = "false"
+		node.always-process = "true"
+		session.suspend-timeout-seconds = "0"
+		factory.id = "19"
+		clock.quantum-limit = "8192"
+		device.api = "alsa"
+		node.driver = "true"
+		port.group = "stream.0"
+		node.loop.name = "data-loop.0"
+		library.name = "audioconvert/libspa-audioconvert"
+		object.id = "31"
+		object.serial = "31"
+		node.max-latency = "16384/48000"
+		api.alsa.period-size = "1024"
+		api.alsa.period-num = "32"
+		api.alsa.headroom = "0"
+	Formats:
+		pcm
+
+Sink #2305
+	State: RUNNING
+	Name: bluez_output.JBL-MAC-underscore.1
+	Description: JBL Charge 4
+	Driver: PipeWire
+	Sample Specification: s16le 2ch 48000Hz
+	Channel Map: front-left,front-right
+	Owner Module: 4294967295
+	Mute: no
+	Volume: front-left: 52429 /  80% / -5.81 dB,   front-right: 52429 /  80% / -5.81 dB
+	        balance 0.00
+	Base Volume: 65536 / 100% / 0.00 dB
+	Monitor Source: bluez_output.JBL-MAC-underscore.1.monitor
+	Latency: 0 usec, configured 0 usec
+	Flags: HARDWARE HW_VOLUME_CTRL DECIBEL_VOLUME LATENCY 
+	Properties:
+		api.bluez5.transport = ""
+		api.bluez5.profile = "a2dp-sink"
+		api.bluez5.codec = "sbc"
+		api.bluez5.address = "JBL-MAC"
+		device.routes = "1"
+		card.profile.device = "1"
+		device.id = "59"
+		factory.name = "api.bluez5.a2dp.sink"
+		spa.object.id = "1"
+		node.pause-on-idle = "false"
+		device.description = "JBL Charge 4"
+		node.name = "bluez_output.JBL-MAC-underscore.1"
+		priority.driver = "1010"
+		priority.session = "1010"
+		factory.id = "12"
+		clock.quantum-limit = "8192"
+		device.api = "bluez5"
+		media.class = "Audio/Sink"
+		media.name = "JBL Charge 4"
+		node.driver = "true"
+		port.group = "stream.0"
+		node.loop.name = "data-loop.0"
+		library.name = "audioconvert/libspa-audioconvert"
+		object.id = "58"
+		object.serial = "2305"
+		client.id = "46"
+		device.bus = "bluetooth"
+		device.name = "bluez_card.JBL-MAC-underscore"
+		device.alias = "JBL Charge 4"
+		device.vendor.id = "bluetooth:0057"
+		device.product.id = "0x1f29"
+		device.form_factor = "speaker"
+		device.string = "JBL-MAC"
+		api.bluez5.icon = "audio-card"
+		api.bluez5.path = "/org/bluez/hci0/dev_JBL-MAC-underscore"
+		api.bluez5.device = ""
+		api.bluez5.class = "0x240414"
+		api.bluez5.connection = "connected"
+		device.icon_name = "audio-speakers-bluetooth"
+		bluez5.profile = "off"
+	Ports:
+		speaker-output: Speaker (type: Speaker, priority: 0, available)
+	Active Port: speaker-output
+	Formats:
+		pcm

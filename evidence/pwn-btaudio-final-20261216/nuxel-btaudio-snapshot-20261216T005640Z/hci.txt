@@ -1,0 +1,3 @@
+total 0
+lrwxrwxrwx 1 root root 0 Dec 16 01:55 hci0 -> ../../devices/platform/10840000.uart/tty/ttySAC1/hci0
+lrwxrwxrwx 1 root root 0 Dec 16 01:57 hci0:11 -> ../../devices/platform/10840000.uart/tty/ttySAC1/hci0/hci0:11

@@ -967,7 +967,23 @@ install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-audio-route.timer "$STAG
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-mic-route.service "$STAGE/etc/systemd/system/nuxel-mic-route.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-mic-route.path "$STAGE/etc/systemd/system/nuxel-mic-route.path"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-wifi.service "$STAGE/etc/systemd/system/nuxel-wifi.service"
+install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-bluetooth-up "$STAGE/usr/lib/nuxel/nuxel-bluetooth-up"
+install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-bcm4375-patchram.py "$STAGE/usr/lib/nuxel/nuxel-bcm4375-patchram.py"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-bluetooth.service "$STAGE/etc/systemd/system/nuxel-bluetooth.service"
+# BlueZ 5.87 reads ONE /etc/bluetooth/main.conf and does not load drop-ins
+# from main.conf.d/ (its only config path is "%*s/main.conf").  Apply the
+# reviewable Nuxel policy (configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf:
+# AutoEnable=false, ControllerMode=dual, Privacy=device, ...) into the real
+# main.conf so it is effective.  Idempotent; unrelated keys are kept.
+test -f "$STAGE/etc/bluetooth/main.conf"
+python3 /nuxel/tools/s10plus/nuxel-bluez-mainconf.py \
+    "$STAGE/etc/bluetooth/main.conf" \
+    /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf
+python3 /nuxel/tools/s10plus/nuxel-bluez-mainconf.py --check \
+    "$STAGE/etc/bluetooth/main.conf" \
+    /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf
+install -m 0644 /nuxel/configs/nuxel/bluetooth/bluetooth.json "$STAGE/etc/nuxel/bluetooth/bluetooth.json"
+install -m 0644 /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf "$STAGE/etc/nuxel/bluetooth/main.conf.d/60-nuxel.conf"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-interface-state.service "$STAGE/etc/systemd/system/nuxel-interface-state.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-charger-mode-recovery.service "$STAGE/etc/systemd/system/nuxel-charger-mode-recovery.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-device-permissions.service "$STAGE/etc/systemd/system/nuxel-device-permissions.service"
