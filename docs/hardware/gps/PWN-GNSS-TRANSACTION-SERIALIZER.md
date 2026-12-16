@@ -87,8 +87,8 @@ completed (`Complete` 0x495674) and destroyed (0x495718).
 
 ```
 header[0] = payload_len & 0xff
-header[1] = (((payload_len>>2) & 0xc0) | (method_id & 0xff)
-             | ((payload_len>>5) & 0x20)) & 0xff
+header[1] = (((payload_len>>2) & 0xc0) + (method_id & 0xff)
+             + ((payload_len>>5) & 0x20)) & 0xff
 header[2] = sub_id & 0xff
 ```
 
@@ -187,3 +187,9 @@ recovered RPC catalog + the `gps.xml` values (`FrqPlan=FRQ_PLAN_26MHZ_2PPM_49_
 152MHZ_300PPB`, `RfType=GL_RF_4755_BRCM_EXT_LNA`, `LPmode=false`,
 `EnableBeidou/Galileo=true`, `WarmStandbyTimeout1Seconds=10`) fed through the
 Program* serializers, verified independently before any hardware command.
+
+## 8. Offline boundary hardening — 2026-12-16
+
+SetDacData input records and the Add() temporary header are different representations; neither is the verified final transaction bitstream. The arithmetic in the Python model is addition, not OR; these are equivalent only for non-overlapping fields. The constrained diagnostic header rejects method IDs outside five bits, lengths outside eleven bits, and invalid sub IDs rather than wrapping. In that constrained model length bits 8–9 reside in header byte 1 bits 6–7, and bit 10 resides in bit 5. The full inverse is an arithmetic check, not evidence that these lengths are accepted by the receiver. DAC records preserve unknown u8 IDs/flags for analysis, but the encoder rejects out-of-range fields and non-byte payloads. Five new synthetic tests, not vendor captures; not executed in this review. Do not send DAC records directly to hardware or treat stubbed configuration pointers as real settings.
+
+Next gates: resolve concrete builder vtable and capture complete byte output; recover actual matched stock config/NV provenance and standalone start/stop sequence; recover normal measurement clock and ephemeris semantics; integrate bounded GNSS IPC through the shared sensor owner before supervised sky acquisition. Latest agent log reports 137 runtime tests passing, but ends during diagnostic parser review without a fix. It also shows a successful 50.7s RAM firmware load after prior failures recorded in the attached state, with a different installed kernel build than the prior checkpoint. Investigate actual reboot causes and reconcile deployed hashes before claiming persistence. Finish native provider, GeoClue/portal, GPS Quick Settings, independent source preferences, real Nuxel Maps and GNOME Maps, Weather, internet-free positioning, three reboot modes and regressions. No guessed hardware commands, second transport owner, boot flash, main merge or release in this review.
