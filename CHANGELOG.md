@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-16 — v0.9.81-beta: Bluetooth A2DP audio at full UART speed
+## 2026-12-16 — v0.9.90-beta: Bluetooth A2DP audio at full UART speed
 
 Native Linux Bluetooth audio on the S10+ (beyond2lte) now has a usable A2DP
 link: the owner's JBL Charge 4 played music through Nuxel Amp, but the sound
