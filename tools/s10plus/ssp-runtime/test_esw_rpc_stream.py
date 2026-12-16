@@ -119,3 +119,52 @@ class RfSetFrequencyPlanMachineCodeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(__import__("os").path.exists(GPSD),
+                     "hash-matched gpsd artifact not present")
+class SatInitMachineCodeTests(unittest.TestCase):
+    """Vendor machine code vs model for esw_sat_rpc_init (0x49c11c)."""
+
+    SV = [0x05, 0x11, 0x2233, 0x44, 0x55]
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            cls.harness = TransactionRpcSlice(GPSD)
+        except HarnessError as exc:
+            raise unittest.SkipTest(str(exc))
+
+    def test_sat_init_matches_model(self):
+        from esw_rpc_stream import SvParamType, serialize_sat_init
+        calls = self.harness.capture_sat_init(
+            2, [self.SV], 0xAA, 0x2A55, 0xBB, 0xCC, 0xDD)
+        mid, sub, payload, ln = calls[0]
+        self.assertEqual((mid, sub), (0x6, 0x0))
+        model = serialize_sat_init(
+            2, SvParamType(sv_id=self.SV[0], b4=self.SV[1], u16=self.SV[2],
+                           b10=self.SV[3], b11=self.SV[4]),
+            0xAA, 0x2A55, 0xBB, 0xCC, 0xDD)
+        self.assertEqual(payload, model)
+        self.assertEqual(ln, 17)
+
+    def test_control_flag_bit_order(self):
+        # bit0 of the control word must land at the MSB of the emitted byte.
+        from esw_rpc_stream import SvParamType, serialize_sat_init
+        # control_flags = 0x01 -> only bit0 set -> byte must be 0x80 (MSB)
+        calls = self.harness.capture_sat_init(
+            1, [self.SV], 0x00, 0x0001, 0x00, 0x00, 0x00)
+        payload = calls[0][2]
+        # layout: [num][sv 8][flagA][control 1][3 pad][flagB flagC flagD]
+        self.assertEqual(payload[9], 0x00)  # flagA = 0
+        self.assertEqual(payload[10], 0x80)  # control: bit0 at MSB -> 0x80
+
+    def test_distinct_control_flags(self):
+        from esw_rpc_stream import SvParamType, serialize_sat_init
+        flags = 0xA5  # 10100101
+        calls = self.harness.capture_sat_init(
+            1, [[0x01, 0x00, 0x0000, 0x00, 0x00]], 0x00, flags, 0x00, 0x00, 0x00)
+        model = serialize_sat_init(
+            1, SvParamType(sv_id=1, b4=0, u16=0, b10=0, b11=0),
+            0x00, flags, 0x00, 0x00, 0x00)
+        self.assertEqual(calls[0][2], model)

@@ -170,9 +170,10 @@ class GpsdSerializerHarness:
         self._put64(pex_transport, pex_transport_vt)
         self._put64(pex_transport_vt + 0x10, self._stub_send_pex)
         u.mem_write(self._stub_send_pex, struct.pack("<I", 0xd65f03c0))
-        # TPIDR_EL0 stack-guard read [tpidr+0x28]
+        # TPIDR_EL0 stack-guard read [tpidr+0x28] (some callers use +40)
         tpidr = self.HEAP + 0x7000
         u.mem_write(tpidr + 0x28, struct.pack("<Q", 0))
+        u.mem_write(tpidr + 40, struct.pack("<Q", 0))
         u.reg_write(self._u64_const("UC_ARM64_REG_TPIDR_EL0"), tpidr)
 
     @staticmethod
@@ -216,6 +217,17 @@ class GpsdSerializerHarness:
                     uc.reg_write(UC_ARM64_REG_X0, 0)
                     uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
                     return
+                if addr == getattr(self, "_stub_maxsv", None):
+                    # max-SV query: return 0x100 (256), far above any real count
+                    uc.reg_write(UC_ARM64_REG_X0, 0x100)
+                    uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+                    return
+                if addr == getattr(self, "_stub_msg_len", None):
+                    # expected sat-init message length: 17 + 8*(num_sv-1)
+                    n = getattr(self, "_sat_num_sv", 1)
+                    uc.reg_write(UC_ARM64_REG_X0, 17 + 8 * (n - 1))
+                    uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+                    return
                 uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
                 return
             # logging predicate that is gated by a global flag: disabled.
@@ -231,6 +243,20 @@ class GpsdSerializerHarness:
             # with Python math so the vendor config arithmetic is faithful.
             if 0x2FA024 <= addr <= 0x2FBC00:
                 self._dbg_math(uc, addr)
+                return
+            # GlSignalId map (0x301cd4): reads relocation-filled .data globals
+            # (0 in the static image).  Model it as identity for GPS SV ids
+            # 1..32 (the standalone L1 acquisition path); that sub-map is
+            # separately pinned by esw_rpc_stream.glsignal_map_sv_id.
+            if addr == 0x301CD4:
+                # 0x301cd4 takes a pointer to a byte (x0 = &sv_id) and maps it
+                # to a constellation SV code.  Its .data globals are unrelocated
+                # (0), so model it as identity for GPS-range ids (1..32) and
+                # return the raw byte; the mapping sub-model is pinned elsewhere.
+                ptr = uc.reg_read(UC_ARM64_REG_X0)
+                raw = uc.mem_read(ptr, 1)[0]
+                uc.reg_write(UC_ARM64_REG_X0, raw)
+                uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
                 return
             # Reject everything outside the reviewed .text window: a
             # serializer must not wander into unemulated code.
@@ -808,10 +834,19 @@ class TransactionRpcSlice(GpsdSerializerHarness):
 
         # config ifc object: [this+8] -> cfgobj, cfgobj.vtable+408 -> >= 0x4b1
         enc = self.HEAP + 0x20000
+        enc_vt = self.HEAP + 0x20800
         cfg = self.HEAP + 0x21000
         cfg_vt = self.HEAP + 0x22000
+        self._put64(enc, enc_vt)
         self._put64(enc + 8, cfg)
         self._put64(cfg, cfg_vt)
+        # encoder vtable +24 = esw_sat_rpc_init_msg_length => 17 + 8*(n-1)
+        # (verified: 0x49c40c returns 0x11 for a single SV)
+        self._stub_msg_len = self.STUBPAGE + 0x800
+        self.uc.mem_write(self._stub_msg_len,
+                          struct.pack("<I", 0x52800100)  # mov w0,#0x8
+                          + struct.pack("<I", 0xd65f03c0))  # ret
+        self._put64(enc_vt + 24, self._stub_msg_len)
         # vtable+408 (slot 51) returns a capacity value (>=0x4b1).  Point it
         # at a value-returning stub (x0 = 0x4b1) to satisfy the guard.
         self._stub_cap = self.STUBPAGE + 0x500
@@ -859,4 +894,87 @@ class TransactionRpcSlice(GpsdSerializerHarness):
                                % (u.reg_read(UC_ARM64_REG_PC), exc)) from exc
         if not self.add_calls:
             raise HarnessError("rf_set_frequency_plan produced no Add()")
+        return list(self.add_calls)
+
+    # ------------------------------------------------------------------
+    # sat_init capture (0x49c11c)
+    #   x0=this ([this+8]=cfg ifc, vtable+376=max SV, +408=capacity)
+    #   x1=txn, w2=num_sv, x3=sv_param array (stride 12), w4=flagA,
+    #   x5=control_param (u16 at [0]), w6=flagB, w7=flagC, [sp+?]=flagD
+    # flagD is read from the 9th arg on the stack ([x29+16] in the callee
+    # frame == [sp+0] of the caller).  We pass it via the stack.
+    # ------------------------------------------------------------------
+    FN_ESW_SAT_INIT = 0x49C11C
+
+    def capture_sat_init(self, num_sv, sv_params, flag_a, control_flags,
+                         flag_b=0, flag_c=0, flag_d=0):
+        from unicorn.arm64_const import (UC_ARM64_REG_SP, UC_ARM64_REG_LR,
+                                         UC_ARM64_REG_X0, UC_ARM64_REG_X1,
+                                         UC_ARM64_REG_X2, UC_ARM64_REG_X3,
+                                         UC_ARM64_REG_X4, UC_ARM64_REG_X5,
+                                         UC_ARM64_REG_X6, UC_ARM64_REG_X7,
+                                         UC_ARM64_REG_X30, UC_ARM64_REG_PC)
+        u = self.uc
+        self.add_calls = []
+        self.completed = False
+
+        enc = self.HEAP + 0x20000
+        enc_vt = self.HEAP + 0x20800
+        cfg = self.HEAP + 0x21000
+        cfg_vt = self.HEAP + 0x22000
+        self._put64(enc, enc_vt)
+        self._put64(enc + 8, cfg)
+        self._put64(cfg, cfg_vt)
+        # encoder vtable +24 = esw_sat_rpc_init_msg_length => 17 + 8*(n-1)
+        # (verified: 0x49c40c returns 0x11 for a single SV)
+        self._stub_msg_len = self.STUBPAGE + 0x800
+        self.uc.mem_write(self._stub_msg_len,
+                          struct.pack("<I", 0x52800100)  # mov w0,#0x8
+                          + struct.pack("<I", 0xd65f03c0))  # ret
+        self._put64(enc_vt + 24, self._stub_msg_len)
+        # vtable+376 (max sv) -> large enough; vtable+408 (capacity) -> 0x4b1
+        self._stub_maxsv = self.STUBPAGE + 0x700
+        self.uc.mem_write(self._stub_maxsv, struct.pack("<I", 0x52802020)
+                          + struct.pack("<I", 0xd65f03c0))  # mov w0,#0x100; ret
+        self._put64(cfg_vt + 376, self._stub_maxsv)
+        self._stub_cap = self.STUBPAGE + 0x500
+        self.uc.mem_write(self._stub_cap, struct.pack("<I", 0x52809620)
+                          + struct.pack("<I", 0xd65f03c0))  # mov w0,#0x4b1; ret
+        self._put64(cfg_vt + 408, self._stub_cap)
+
+        # sv_param array (stride 12)
+        sv_mem = self.HEAP + 0x23000
+        for i, sv in enumerate(sv_params):
+            sv_id, b4, u16v, b10, b11 = (list(sv) + [0]*5)[:5]
+            base = sv_mem + i * 12
+            u.mem_write(base, bytes([sv_id & 0xFF]))
+            u.mem_write(base + 4, bytes([b4 & 0xFF]))
+            u.mem_write(base + 8, struct.pack("<H", u16v & 0xFFFF))
+            u.mem_write(base + 10, bytes([b10 & 0xFF]))
+            u.mem_write(base + 11, bytes([b11 & 0xFF]))
+        ctrl = self.HEAP + 0x24000
+        u.mem_write(ctrl, struct.pack("<H", control_flags & 0xFFFF))
+
+        self._sat_num_sv = num_sv
+        txn = self._make_transaction()
+        sp = self.STACK + self.STACKSZ - 0x1000
+        # place flagD at the caller-stack slot the callee reads at [x29+16]
+        u.mem_write(sp, bytes([flag_d & 0xFF, 0, 0, 0, 0, 0, 0, 0]))
+        u.reg_write(UC_ARM64_REG_SP, sp)
+        u.reg_write(UC_ARM64_REG_LR, self._stub_stop)
+        u.reg_write(UC_ARM64_REG_X0, enc)
+        u.reg_write(UC_ARM64_REG_X1, txn)
+        u.reg_write(UC_ARM64_REG_X2, num_sv & 0xFFFFFFFF)
+        u.reg_write(UC_ARM64_REG_X3, sv_mem)
+        u.reg_write(UC_ARM64_REG_X4, flag_a & 0xFFFFFFFF)
+        u.reg_write(UC_ARM64_REG_X5, ctrl)
+        u.reg_write(UC_ARM64_REG_X6, flag_b & 0xFFFFFFFF)
+        u.reg_write(UC_ARM64_REG_X7, flag_c & 0xFFFFFFFF)
+        try:
+            u.emu_start(self.FN_ESW_SAT_INIT, 0, count=120000)
+        except Exception as exc:
+            raise HarnessError("sat_init slice failed at %#x: %s"
+                               % (u.reg_read(UC_ARM64_REG_PC), exc)) from exc
+        if not self.add_calls:
+            raise HarnessError("sat_init produced no Add()")
         return list(self.add_calls)

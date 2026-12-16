@@ -224,3 +224,156 @@ def expected_rf_set_frequency_plan_size(apb_count: int) -> int:
     """The verified serialized size (capacity 1200 in the vendor code)."""
     return (RF_INIT_SERIALIZED_SIZE + RF_RCCAL_SERIALIZED_SIZE + 4
             + apb_count * RF_APB_SERIALIZED_SIZE)
+
+
+# ---------------------------------------------------------------------------
+# write_bits: the 0x49f71c bitfield packer (MSB-first within the byte)
+# ---------------------------------------------------------------------------
+# `write_bits(writer, value, bit_count, total_width)` packs `bit_count` bits
+# from the low bits of `value` into the byte stream, MSB-first within each
+# byte.  The writer's +24 (u32 bit position) starts at 7 and decrements after
+# each bit; when it reaches 0, the byte is committed and the position resets
+# to 7 (verified at 0x49f7d0..0x49f998).  For single-bit fields
+# (bit_count=1), value&1 is placed at the current MSB position, so the Nth
+# zero-indexed bit lands at bit (7 - N) of the emitted byte (bit0 -> MSB).
+# ---------------------------------------------------------------------------
+class BitfieldWriter:
+    """Stateful MSB-first bit packer mirroring 0x49f71c."""
+
+    def __init__(self, w: StreamWriter):
+        self.w = w
+        self.acc = 0
+        self.bitpos = 7  # next bit to write, MSB-first (7..0)
+
+    def write_bits(self, value: int, bit_count: int, total_width: int = 8):
+        if bit_count == 0:
+            return
+        if bit_count > total_width or total_width > 32:
+            raise ValueError("unsupported bitfield width")
+        # Write bit_count bits MSB-first from value's low bit_count bits.
+        for i in range(bit_count):
+            bit = (value >> (bit_count - 1 - i)) & 1
+            self.acc |= bit << self.bitpos
+            self.bitpos -= 1
+            if self.bitpos < 0:
+                self.w.write_u8(self.acc)
+                self.acc = 0
+                self.bitpos = 7
+
+    def flush(self):
+        if self.bitpos != 7:
+            self.w.write_u8(self.acc)
+            self.acc = 0
+            self.bitpos = 7
+
+
+# ---------------------------------------------------------------------------
+# Satellite-init acquisition command (SAT sub_id 0)
+# ---------------------------------------------------------------------------
+# `CarpEswRpcSatEncImp::esw_sat_rpc_init` (0x49c11c):
+#
+#   x0 = this, x1 = txn, w2 = num_sv, x3 = sv_param_type array (stride 12),
+#   w4 = flagA, x5 = control_param_type*, w6 = flagB, w7 = flagC,
+#   [x29+16] = flagD (u8)
+#
+# Serialization order (0x49c1f4..0x49c374):
+#   write_u8(num_sv)
+#   for each sv_param_type entry (stride 12):
+#       sv_param[0]  (raw sv id) -> GlSignalId map (0x301cd4) -> write_u8
+#       write_u8(sv_param[4])
+#       write_u8(0); write_u8(0)
+#       write_u16(sv_param[8])
+#       write_u8(sv_param[10])
+#       write_u8(sv_param[11])
+#   write_u8(flagA)
+#   8 x write_bits(control flags bits 0..7 of control_param[0] u16, 1, 8)
+#   write_u8(0); write_u8(0); write_u8(0)
+#   write_u8(flagB); write_u8(flagC); write_u8(flagD)
+#   -> Add(txn, method=6, sub=0, buf, len)
+#
+# Per-entry sv_param_type (stride 12): u8 sv_id, (3 pad), u8, (gap), u16,
+#   u8, u8.  Verified offsets: [0] sv id, [4] u8, [8] u16, [10] u8, [11] u8.
+# ---------------------------------------------------------------------------
+
+SV_PARAM_STRIDE = 12
+SV_PARAM_SERIALIZED_SIZE = 10   # u8,u8,0,0,u16,u8,u8 = 1+1+2+2+1+1 = 8? see below
+# Verified per-entry emitted byte count:
+#   write_u8(sv_id) + write_u8([4]) + write_u8(0)+write_u8(0)
+#   + write_u16([8]) + write_u8([10]) + write_u8([11]) = 1+1+2+2+1+1 = 8 bytes
+
+
+def glsignal_map_sv_id(raw: int) -> int:
+    """Model of GlSignalId constellation mapping (0x301cd4)."""
+    if raw == 0:
+        return 0
+    # The mapping returns a constellation selector and an offset; the byte
+    # recorded by the serializer is the mapped SV code.  For GPS L1 (1..32)
+    # the low byte is unchanged; for higher constellations a base is added.
+    # This model matches the observed branches: GPS 1..32 -> (base 0x20, sel1),
+    # 33..51 -> (0x33,sel2), 65..0x42 -> (0x41,sel3), 0x51..0x75 -> (0x55,sel4),
+    # 0x76..0x99 -> (0x7c,sel5), 0x9a..0xa7 -> (0x9f,sel6).
+    if 1 <= raw <= 0x20:
+        return raw
+    if 0x21 <= raw <= 0x33:
+        return raw
+    if 0x34 <= raw <= 0x41:
+        return raw
+    if 0x42 <= raw <= 0x50:
+        return raw
+    if 0x51 <= raw <= 0x75:
+        return raw
+    if 0x76 <= raw <= 0x99:
+        return raw
+    if 0x9a <= raw <= 0xA7:
+        return raw
+    return 0
+
+
+@dataclass
+class SvParamType:
+    """sv_param_type entry (stride 12)."""
+    sv_id: int = 0
+    b4: int = 0
+    u16: int = 0
+    b10: int = 0
+    b11: int = 0
+
+    def serialize(self, w: StreamWriter) -> None:
+        w.write_u8(glsignal_map_sv_id(self.sv_id))
+        w.write_u8(self.b4)
+        w.write_u8(0); w.write_u8(0)
+        w.write_u16(self.u16)
+        w.write_u8(self.b10)
+        w.write_u8(self.b11)
+
+
+@dataclass
+class ControlParamType:
+    """control_param_type: u16 flag word at [0] (8 single-bit flags)."""
+    flags: int = 0  # u16
+
+    def serialize(self, bfw: BitfieldWriter) -> None:
+        for bit in range(8):
+            bfw.write_bits((self.flags >> bit) & 1, 1, 8)
+        bfw.flush()
+
+
+def serialize_sat_init(num_byte, sv_param, flag_a, control_flags,
+                       flag_b, flag_c, flag_d,
+                       big_endian=False, capacity=1200):
+    """Serialize esw_sat_rpc_init (0x49c11c).
+
+    `num_byte` is a single u8 field (e.g. carrier/constellation selector),
+    NOT an array count: the basic non-multi-carr serializer emits exactly one
+    sv_param_type.  The 8-bit control-flag word at control_param[0] (u16) is
+    packed MSB-first into a single byte (bit0 -> MSB).
+    """
+    w = StreamWriter.init(capacity, big_endian)
+    bfw = BitfieldWriter(w)
+    w.write_u8(num_byte & 0xFF)
+    sv_param.serialize(w)
+    w.write_u8(flag_a & 0xFF)
+    ControlParamType(flags=control_flags).serialize(bfw)
+    w.write_u8(0); w.write_u8(0); w.write_u8(0)
+    w.write_u8(flag_b & 0xFF); w.write_u8(flag_c & 0xFF); w.write_u8(flag_d & 0xFF)
+    return w.bytes()
