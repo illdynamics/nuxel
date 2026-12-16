@@ -273,3 +273,33 @@ the un-recovered acquisition command ORDER and MicroNav Config argument semantic
 
 Detail: `docs/hardware/gps/PWN-GNSS-SESSION12-FOLLOWUP.md`. Still no boot
 image change, no firmware flash, no merge to main, no release bump.
+
+
+## Session XVI (2026-12-16) — shared-owner GNSS boundary + harness continuation
+
+- Shared MCU owner (`services/nuxel-orientation/nuxel_mcu_owner.py`) now tracks
+  GNSS lease state/permission/sequence, a hashed firmware-generation token
+  (boot id, load counter, updated timestamp and loaded flag), and a bounded
+  32-slot command queue with cancellation.  The GNSS lease path never calls
+  `acquire()` and never takes `/dev/ttyBCM`; the sensor supervisor remains the
+  sole transport owner.
+- `nuxel_ssp_bridge.py` has bounded MEIF receive framing/demux hooks
+  (`nuxel_meif_framing.py`) and a fail-closed verified-command transmit gate.
+  The bridge records raw MEIF frame counts/labels only; it never publishes a
+  position from an unverified frame.
+- `gnss_observation_adapter.py` adds a structural normal-MEIF summary and an
+  absolute-pseudorange reconstruction helper that requires verified receiver
+  time, satellite transmit time and integer code-phase ambiguity (the compact
+  17-bit residual still cannot pass the range gate).
+- The Unicorn reference harness now walks `ProgramCommonParameters` with
+  synthetic interface objects to `ProgramSearchParameters` (0x54d190) and pins
+  that boundary in `test_reference_harness.py`.
+- Verification: `pytest -q services/nuxel-orientation/tests` = 133 passed;
+  `make -C tools/s10plus/ssp-runtime OUT=/tmp/nuxel-ssp-helpers check` = all
+  suites passed (including 12 reference-harness tests and 13 adapter tests).
+  Live handset check: single `/dev/ttyBCM` owner (bridge 36719), `firmware_loaded`
+  true, accel/gyro fresh, `mcu_probe=1 shutdown=0 resetting=0 enable=0x3`.
+- Still gated (not claimed): real Program* transaction payload values/ordering,
+  normal 0x000b absolute clock/ambiguity/ephemeris reconstruction, supervised
+  receiver acquisition, genuine handset fix, and all downstream Maps/Weather/
+  GeoClue/offline/reboot acceptance.  No acquisition command was sent.
