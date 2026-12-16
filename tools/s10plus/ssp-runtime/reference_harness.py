@@ -571,3 +571,115 @@ def main(argv=None):
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ---------------------------------------------------------------------------
+# Transaction / RPC-encoder slice (session XII continuation)
+#
+# The acquisition command bytes are produced by the EswRpcGcm/Stm/Hrm encoders
+# (0x498d70..0x49e000) which call GlMeSrdTransaction::Add (0x49541c) with
+# (this, method_id, sub_id, payload_ptr, payload_len).  Add builds a 3-byte
+# method header (page model in meif_transaction.py) and appends it plus the
+# payload to the transaction bit-buffer.
+#
+# TransactionRpcSlice executes the real encoder machine code with a synthetic
+# GlMeSrdTransaction object and hooks Add so the exact (method_id, sub_id,
+# payload, len) sequence is captured without inventing bit-buffer state.
+# ---------------------------------------------------------------------------
+
+ADDR_GLMESRD_ADD = 0x49541C
+ADDR_GLMESRD_COMPLETE = 0x495674
+
+# RPC encoder entry points (verified boundaries from .gnu_debugdata).
+FN_ESW_GCM_GET_VERSION = 0x498D70
+FN_ESW_GCM_STANDBY = 0x4996E0
+FN_ESW_STM_ECHO = 0x499F64
+FN_ESW_GCM_RF_SET_FREQUENCY_PLAN = 0x498D88
+FN_ESW_GCM_SET_NVRAM = 0x499300
+FN_ESW_GCM_GPIO_CONFIGURE = 0x499A54
+
+
+class TransactionRpcSlice(GpsdSerializerHarness):
+    """Execute vendor ESW RPC encoders and capture their Add() calls.
+
+    `capture_adds(fn, ...)` runs `fn` with a synthetic transaction object and
+    records the sequence of (method_id, sub_id, payload, payload_len) tuples
+    the encoder passed to GlMeSrdTransaction::Add (0x49541c).  This is the
+    exact decoded acquisition command sequence; no bit-buffer byte stream is
+    fabricated.
+    """
+
+    def __init__(self, gpsd_path):
+        super().__init__(gpsd_path)
+        self._hook_add()
+
+    def _hook_add(self):
+        from unicorn import UC_HOOK_CODE
+        from unicorn.arm64_const import (UC_ARM64_REG_X0, UC_ARM64_REG_X1,
+                                         UC_ARM64_REG_X2, UC_ARM64_REG_X3,
+                                         UC_ARM64_REG_X4, UC_ARM64_REG_X30,
+                                         UC_ARM64_REG_PC)
+
+        def hook(uc, addr, size, user):
+            if addr == ADDR_GLMESRD_ADD:
+                method_id = uc.reg_read(UC_ARM64_REG_X1) & 0xFFFFFFFF
+                sub_id = uc.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
+                payload_ptr = uc.reg_read(UC_ARM64_REG_X3)
+                payload_len = uc.reg_read(UC_ARM64_REG_X4) & 0xFFFFFFFF
+                payload = b""
+                if payload_len and payload_ptr:
+                    payload = bytes(uc.mem_read(payload_ptr, payload_len))
+                self.add_calls.append((
+                    method_id, sub_id, payload, payload_len))
+                # skip the real Add body; return to caller
+                uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+                return
+            if addr == ADDR_GLMESRD_COMPLETE:
+                # Complete only flushes the bit-buffer; we record the boundary
+                # and skip (no byte stream is invented here).
+                self.completed = True
+                uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+                return
+
+        self.uc.hook_add(UC_HOOK_CODE, hook)
+
+    def _make_transaction(self):
+        """Lay out a synthetic GlMeSrdTransaction object.
+
+        Only [+24] (builder ifc pointer) is dereferenced by the RPC encoders
+        we capture; the Add body is skipped so the bit-buffer is never touched.
+        """
+        txn = self.HEAP + 0xC000
+        builder = self.HEAP + 0xD000
+        self._put64(txn + 24, builder)
+        self.uc.mem_write(txn, b"\x00" * 0x80)
+        return txn
+
+    def _run_rpc(self, fn, x1, count=20000):
+        from unicorn.arm64_const import (UC_ARM64_REG_SP, UC_ARM64_REG_LR,
+                                         UC_ARM64_REG_X0, UC_ARM64_REG_X1,
+                                         UC_ARM64_REG_X2, UC_ARM64_REG_X3)
+        u = self.uc
+        self.add_calls = []
+        self.completed = False
+        txn = self._make_transaction()
+        u.reg_write(UC_ARM64_REG_SP, self.STACK + self.STACKSZ - 0x1000)
+        u.reg_write(UC_ARM64_REG_LR, self._stub_stop)
+        u.reg_write(UC_ARM64_REG_X0, self.HEAP + 0xE000)  # synthetic encoder "this"
+        u.reg_write(UC_ARM64_REG_X1, x1)
+        u.reg_write(UC_ARM64_REG_X2, txn)
+        u.reg_write(UC_ARM64_REG_X3, 0)
+        try:
+            u.emu_start(fn, 0, count=count)
+        except Exception as exc:
+            raise HarnessError("rpc slice failed at %#x: %s"
+                               % (u.reg_read(UC_ARM64_REG_PC), exc)) from exc
+        return list(self.add_calls)
+
+    def capture_get_version(self):
+        """esw_gcm_rpc_get_version(this, txn) -> [Add(method=0, sub=0, '', 0)]."""
+        return self._run_rpc(FN_ESW_GCM_GET_VERSION, self._make_transaction())
+
+    def capture_standby(self):
+        """esw_gcm_rpc_standby(this, txn) -> [Add(method=0, sub=0xd, '', 0)]."""
+        return self._run_rpc(FN_ESW_GCM_STANDBY, self._make_transaction())

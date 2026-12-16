@@ -1,0 +1,147 @@
+# PWN GNSS — transaction serializer and ESW RPC method catalog recovered
+
+Date: 2026-12-16 (Europe/Amsterdam)
+Branch: cs/pwn-gnss-final
+Artifact: vendor `gpsd` SHA-256 502447386fbf55b7174827d61bb8f5b32d53dcbddba860ab9c79b489e98133fd
+Release: G975FXXS9DTK9, StarFlagtail GLL 477604404_456960.
+
+Every fact below is read from the matched `gpsd` AArch64 machine code (addresses
+are virtual addresses in that binary), not from symbol names alone. Offline
+static/emulated recovery only: nothing was sent to hardware.
+
+## 1. Transaction object and builder
+
+Recovered function boundaries (`.gnu_debugdata` symbol table):
+
+| function | address | size |
+|---|---|---|
+| `GlMeSrdTransactionManager::SetDacData` | 0x494c3c | 0x138 |
+| `GlMeSrdTransactionManager::SetAsicData` | 0x494bd4 | 8 |
+| `GlMeSrdTransactionManager::SendDacReliableAck` | 0x494bdc | 0x60 |
+| `GlMeSrdTransactionBuilder` ctor | 0x495318 | 0x20 |
+| `GlMeSrdTransactionBuilder::StartTransaction` | 0x495338 | 0x10 |
+| `GlMeSrdTransactionBuilder::AppendData` | 0x495348 | 0x20 |
+| `GlMeSrdTransactionBuilder::SendTransaction` | 0x495368 | 0x24 |
+| `GlMeSrdTransaction::Add` | 0x49541c | 0x94 |
+| `GlMeSrdTransaction::AddMethodHeader` | 0x4954b0 | 0x46 |
+| `GlMeSrdTransaction::AddMethodData` | 0x495520 | 0x154 |
+| `GlMeSrdTransaction::Complete` | 0x495674 | 0x94 |
+| `GlMeSrdTransaction::IsBigEndian` | 0x495708 | 0x10 |
+| `GlMeSrdTransaction::\~GlMeSrdTransaction` | 0x495718 | 0x28 |
+| `GlMeSrdNormalTransaction` ctor | 0x49538c | 0x28 |
+| `GlMeSrdReliableTransaction` ctor | 0x4953e8 | 0x34 |
+| `GlMeSrdPacketManager` ctor | 0x495740 | 0x334 |
+
+### 1a. `GlMeSrdTransaction` object layout (ctor 0x4953e8 / 0x49538c)
+
+| offset | width | field |
+|---|---|---|
+| +0 | ptr | saved_1 (reliable ctor stores x2; normal clears) |
+| +8 | ptr | saved_2 (reliable ctor stores x3; normal clears) |
+| +16 | u8 | mode flag (ctor arg w4; reliable stores 1 at +16/+17) |
+| +17 | u8 | endian flag fed to the bit-buffer (sturh 0x0001) |
+| +18 | u8 | completion guard (checked by AddMethodData/Complete) |
+| +24 | ptr | builder/bit-buffer ifc (ctor arg x1) |
+| +32 | u16 | write counter A |
+| +34 | u16 | write counter B |
+| +36 | u16 | bit accumulator |
+
+### 1b. `GlMeSrdTransactionBuilder` object layout (ctor 0x495318)
+
+| offset | width | field |
+|---|---|---|
+| +0 | ptr | vtable (`.data.rel.ro` 0x7ab7c8) |
+| +8 | ptr | `GlMeSrdPacketManager*` |
+| +16 | ptr | `EswRpcEncIf*` |
+| +24 | ptr | `GlMeSrdAsicConfigIfc const*` |
+| +32 | u8 | big-endian flag (`w4 & 1`) |
+
+`StartTransaction`/`AppendData`/`SendTransaction` dispatch on the big-endian
+flag to the packet manager (`[+8]`) tail-jump targets (0x4969c8/0x497628 etc.).
+
+## 2. Method-record wire layout ("DAC data")
+
+`GlMeSrdTransactionManager::SetDacData(this, buf, len)` (0x494c3c) is the entry
+that receives the serialized acquisition command buffer. Layout:
+
+```
+byte 0            : flags/type (bit 0 selects the reliable transaction)
+then, repeated    : record := payload_len(u8) method_id(u8) sub_id(u8) payload(payload_len)
+```
+
+The loop (0x494cd0..0x494d0c) loads, verbatim from machine code:
+
+```
+w4 = buf[off]        -> payload_len
+w1 = buf[off+1]      -> method_id
+w2 = buf[off+2]      -> sub_id
+x3 = buf + off + 3   -> payload pointer
+next_off = off + 3 + payload_len
+Add(this, method_id, sub_id, payload, payload_len)
+```
+
+Records are consumed while `next_off <= total_len`. The transaction is then
+completed (`Complete` 0x495674) and destroyed (0x495718).
+
+### 2a. `Add` builds a 3-byte method header (0x49541c)
+
+```
+header[0] = payload_len & 0xff
+header[1] = (((payload_len>>2) & 0xc0) | (method_id & 0xff)
+             | ((payload_len>>5) & 0x20)) & 0xff
+header[2] = sub_id & 0xff
+```
+
+`AddMethodData(header, 3)` then `AddMethodData(payload, payload_len)` bit-pack
+the bytes into the transaction bit-buffer (vtable slots +24/+32/+56/+352).
+`Complete` flushes the bit-buffer through vtable slot +32.
+
+## 3. ESW RPC method catalog
+
+Each `EswRpc*` encoder calls `Add(this, method_id, sub_id, payload, len)`.
+`method_id` selects the ESW family, `sub_id` the method. Every pair below was
+read from the immediate operands immediately preceding the Add/AddMethodHeader
+call (see `tools/s10plus/ssp-runtime/extract_rpc_methods.py`).
+
+| family | method_id | methods (sub_id = name) |
+|---|---|---|
+| GCM (general control) | 0x0 | 0=get_version, 1=rf_set_frequency_plan, 2=apb_masked_set_registers, 3=rf_set_nco_inc, 4=gpio_configure, 5=gpio_set, 6=gpio_get, 7=set_burst_mode, 8=set_gllrpc_priorities, 9=set_nvram, a=get_nvram, b=set_blanking, c=enable_external_LNA_control, d=standby, e=mem_dump_request, 0x11=set_glo_code_fft_table |
+| STM (stream/test) | 0x1 | 0=echo, 1=iq_dump_request |
+| HRM (hardware recovery) | 0x2 | 1=set, 4=get_next, 5=set_next, 6=set_masked, 7=set_next_masked |
+| TIM (timing) | 0x3 | 0=time_capture_arm, 1=time_capture_disarm, 2=frequency_capture_arm, 3=frequency_capture_disarm, 4=pps_setup, 5=pps_program, 7=adjust_measurement_interval, 8=set_duty_cycling, 9=set_ext_suspend_mode |
+| JD (jamming detection) | 0x4 | 1=bs_set_all, 2=tm_set_all, 3=tm_set_suspend_limits, 4=sm_set_all, 5=tp_set_all, 6=gs_set_all, 7=aid_set_all, 8=mc_gp_set_all, 9=move_sats_to_bs, a=sm_set_limits, b=move_sats_from_sniff_to_bs, c=tm_set_single_svid |
+| RM (receiver manager) | 0x5 | 0=query_resources, 1=set_limits, 2=query_loading, 3=get_usage, 4=set_search_pivot |
+| SAT (satellite) | 0x6 | 0=init, 1=set_aid_id, 2=set_aiding_control, 3=set_control_flag, 4=set_track_priority, 5=kill |
+| GEOMGR (geofence) | 0x7 | 1=set_areas, 2=unset_areas, 3=set_geo_sv_info, 4=unset_geo_sv_info, 5=set_satposmodel, 6=unset_satposmodel, 7=set_mode, 8=dump_fixes, 9=request_state, a=send_areas_state, b=send_set_of_msmsts |
+
+This catalog is the complete ESW RPC command surface. The standalone
+acquisition sequence crosses GCM (RF/general config), TIM (timing/measurement
+interval), JD (aiding), RM (receiver resource/search), and SAT (satellite
+init/search/track/kill).
+
+## 4. Relationship to the prior 0x81xx catalog
+
+The 0x81xx ids recorded earlier (PWN-GNSS-MEIF-COMMAND-ENCODER.md §6d) are the
+*MEIF envelope* ids emitted by `GlMeSrdReceiverParametersProgrammer`'s
+serialization walk (0x74acd0..0x74b1c0). The (method_id, sub_id) pairs here are
+the *ESW RPC* addressing serialized by `GlMeSrdTransaction::Add`. They are two
+distinct layers: the RPC method is the semantic command; the MEIF envelope wraps
+it for transport. The exact relationship (which 0x81xx id wraps which RPC
+method, and whether the RPC layer is itself enveloped by 0x8002) is still being
+traced and is not asserted here.
+
+## 5. What remains unrecovered
+
+- The exact `GlMeSrdTransactionBuilderIfc` bit-buffer vtable method semantics
+  (vtable +24/+32/+56/+352) — the final byte-level bit-packing, so the full
+  serialized byte stream is not yet reconstructed byte-for-byte from Add().
+- The per-command payload struct layouts (rf_init_type, sv_param_type,
+  aiding_param_type, etc.) that the stream serializers (0x49e6f0/0x49ea0c/
+  0x49ed88/0x49e70c) consume.
+- The exact ORder of `Add` calls across the `GlReqSm`/`GlMeSrdCtrlSm` state
+  machine (the transactions are built per-DAC-data; the high-level CreateMeJob
+  order is already recorded in PWN-GNSS-MEIF-COMMAND-ENCODER.md §6e).
+
+No acquisition command has been sent to the physical receiver. The solver,
+encoder, and decoder remain gated pending the recovery of the exact ordering
+and payload semantics above plus an owner-approved supervised hardware trial.
