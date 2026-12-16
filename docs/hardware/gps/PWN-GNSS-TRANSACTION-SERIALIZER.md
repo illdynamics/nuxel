@@ -145,3 +145,24 @@ traced and is not asserted here.
 No acquisition command has been sent to the physical receiver. The solver,
 encoder, and decoder remain gated pending the recovery of the exact ordering
 and payload semantics above plus an owner-approved supervised hardware trial.
+
+## 6. Payload serializer type (ESW RPC vs LBS ASN.1)
+
+The ESW RPC payloads are built by stream serializers at 0x49e6f0 (init),
+0x49e70c (length/finalize), 0x49ea0c and 0x49ed88 (field writers). These manage
+a plain cursor/buffer:
+
+| offset | width | field |
+|---|---|---|
+| +0 | u32 | write position |
+| +8 | ptr | buffer |
+| +16 | u32 | capacity |
+| +20 | u8 | endian flag |
+| +24 | ptr | (context pointer) |
+| +28 | u32 | (secondary length) |
+
+This is a fixed-width little-endian struct writer, NOT ASN.1. In contrast, the
+LBS/assistance path (`LbsAsnCodec::encode`, `asn1PD_CLBS_*`, `OSCTXT`) is ASN.1
+PER/OER and is a different subsystem. Do not conflate the two: the standalone
+acquisition commands use the ESW RPC struct writer + GlMeSrdTransaction, while
+assistance (A-GNSS/LTO/cell) uses LbsAsnCodec.
