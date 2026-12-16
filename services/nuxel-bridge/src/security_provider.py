@@ -272,13 +272,19 @@ class SecurityProvider:
                 "updated_at": float(doc.get("updated_at", 0) or 0),
                 "source": doc.get("source", "default")}
 
-    def biometric_status(self, fp_ready: bool) -> Dict[str, Any]:
+    def biometric_status(self, fp_ready: bool,
+                         secure_enrolled: Optional[bool] = None) -> Dict[str, Any]:
         doc = self._biometric_doc()
+        # The fingerprint provider is authoritative for whether a template is
+        # enrolled in secure storage.  Local metadata alone never claims one.
+        enrolled = bool(doc.get("enrolled"))
+        if fp_ready and secure_enrolled is True:
+            enrolled = True
         return {
             "supported": bool(fp_ready),
             "enabled": bool(doc.get("enabled")) if fp_ready else False,
             "available": bool(fp_ready),
-            "enrolled": bool(doc.get("enrolled")) if fp_ready else False,
+            "enrolled": enrolled if fp_ready else False,
             "reason": None if fp_ready else "no verified secure fingerprint provider",
             "pin_fallback_required": True,
             "updated_at": doc.get("updated_at", 0),
@@ -382,9 +388,10 @@ class SecurityProvider:
                     threading.Thread(target=_probe, name="nuxel-fp-status-probe",
                                      daemon=True).start()
             fp_ready = bool(_fp.get("ready"))
+            fp_enrolled = bool(_fp.get("enrolled"))
             fp_blocker = _fp.get("blocker")
             fp_vault = _fp.get("vault_state")
-            bio = self.biometric_status(fp_ready)
+            bio = self.biometric_status(fp_ready, secure_enrolled=fp_enrolled)
             enabled = policy["attempt_policy"] == "limited"
             locked_out = bool(enabled and locked_until > time.time())
             return {

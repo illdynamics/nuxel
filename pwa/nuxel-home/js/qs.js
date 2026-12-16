@@ -1648,20 +1648,42 @@ class QuickSettings {
     }
 
     async _toggleRotate() {
-        // Short tap is a predictable 90-degree clockwise LOCKED rotation.
-        // Auto is never selected by a tap: a blocked sensor must not look like
-        // a successful automatic rotation.  The seven-mode chooser is the
-        // long-press / context-menu action.
-        const cur = await this._orientationState();
-        const order = [
-            ['portrait', 0], ['landscape', 90],
-            ['reverse-portrait', 180], ['reverse-landscape', 270],
-        ];
-        let effective = Number(cur.effective_orientation);
-        if (!Number.isFinite(effective)) effective = 0;
-        const index = order.findIndex(([, deg]) => deg === ((effective % 360) + 360) % 360);
-        const next = order[(index + 1 + order.length) % order.length];
-        await this._setOrientation(next[0]);
+        // Binary toggle: AUTO <-> LOCKED.  The authoritative orientation
+        // owner performs the whole transaction (lock the exact current
+        // effective pose, or switch back to full Auto) so a rotation in
+        // flight can never be raced by a frontend read/write pair.  The
+        // seven advanced modes remain available via the long-press menu
+        // and Settings.
+        const tile = document.getElementById('qs-rotate');
+        if (tile) tile.dataset.pending = 'true';
+        try {
+            const res = await bridge.call('orientation', 'toggle', {});
+            if (!res || res.success !== true) {
+                throw new Error((res && res.error) || 'orientation backend unavailable');
+            }
+            this.orientationMode = res.mode || this.orientationMode;
+            await this._syncRotate();
+            const auto = (res.global_auto !== undefined) ? !!res.global_auto : !!res.auto;
+            const label = auto ? 'Auto' : 'Locked';
+            const deg = res.effective_orientation === undefined ? '?' : res.effective_orientation + '°';
+            const display = res.display || res.compositor || {};
+            const applied = res.applied === true || display.applied === true;
+            if (!applied) {
+                this._osdNotice('Rotation NOT applied: '
+                    + (res.last_error || display.error || 'compositor unavailable'));
+            } else {
+                const degraded = auto && res.sensor && res.sensor.available === false;
+                this._osdNotice('Rotation: ' + label + ' · ' + deg
+                    + ' · ' + (display.transform || 'transform?')
+                    + (degraded ? ' · AUTO DEGRADED: no live sensor' : ''));
+            }
+            this._hapticSwitch();
+        } catch (error) {
+            await this._syncRotate();
+            this._osdNotice('Rotation unchanged: ' + (error && error.message ? error.message : 'backend unavailable'));
+        } finally {
+            if (tile) delete tile.dataset.pending;
+        }
     }
 
     async _setOrientation(mode) {
@@ -1709,7 +1731,11 @@ class QuickSettings {
         if (!tile) return;
         const st = await this._orientationState();
         this.orientationMode = st.mode || 'portrait';
-        const auto = !!(st.auto);
+        // The binary tile reflects the GLOBAL orientation policy, never a
+        // temporary application orientation override.
+        const auto = (st.global_auto !== undefined) ? !!st.global_auto : !!(st.auto);
+        const globalMode = st.global_mode || st.mode || 'portrait';
+        this.globalOrientationMode = globalMode;
         const sensor = st.sensor;
         const sensorOk = !!(sensor && sensor.available);
         // Auto is only "enabled" (green) when a REAL sensor source is live.
@@ -1717,12 +1743,17 @@ class QuickSettings {
         tile.dataset.enabled = (auto && sensorOk) ? 'true' : 'false';
         tile.dataset.degraded = (auto && !sensorOk) ? 'true' : 'false';
         tile.dataset.mode = this.orientationMode;
+        tile.dataset.globalMode = globalMode;
         const label = tile.querySelector('.qs-label');
-        // Show the REAL selected mode (one of seven), never a bare Locked/Auto.
-        if (label) label.textContent = this._rotateModeLabel(this.orientationMode);
+        // The Quick Settings tile is a binary AUTO <-> LOCKED surface: every
+        // auto variant (auto, auto-portrait, auto-landscape) reads as Auto,
+        // every fixed mode reads as Locked.  The seven exact labels remain
+        // in long-press and Settings.
+        if (label) label.textContent = auto ? 'Auto' : 'Locked';
         const display = st.display || st.compositor || {};
         const applied = st.applied === true || display.applied === true;
         tile.title = 'Rotation: ' + (st.mode_label || this._rotateModeLabel(this.orientationMode))
+            + ' | global ' + this._rotateModeLabel(globalMode)
             + ' | effective ' + (st.effective_orientation === undefined ? '?' : st.effective_orientation + '°')
             + ' | ' + (applied ? 'APPLIED' : 'NOT APPLIED')
             + (display.output ? (' on ' + display.output) : '')
@@ -1730,7 +1761,7 @@ class QuickSettings {
             + (auto ? (' | sensor ' + (sensorOk ? 'available' : 'DEGRADED - no live sensor')) : '')
             + (st.transition_state ? (' | state ' + st.transition_state) : '')
             + (st.vnc_status ? (' | VNC ' + st.vnc_status) : '')
-            + '\nTap = rotate 90 degrees (locked), long-press = all seven modes';
+            + '\nTap = Auto/Locked, long-press = all seven modes';
     }
 
     _rotateModes() {
@@ -1908,11 +1939,12 @@ class QuickSettings {
             const st = await bridge.call('location', 'get-status', {});
             if (!st || st.success === false) throw new Error((st && (st.error || st.detail)) || 'provider unavailable');
             const state = st.state || (st.enabled ? (st.location_fix_available ? 'fixed' : 'no_fix') : 'disabled');
-            this.state.location = !!st.enabled;
+            this.state.location = st.enabled === true && st.gnss_enabled === true;
             tile.dataset.enabled = this.state.location ? 'true' : 'false';
             tile.dataset.state = state;
             const label = tile.querySelector('.qs-label');
-            if (label) label.innerHTML = this._locationLabel(st);
+            if (label) label.innerHTML = !this.state.location ? 'GPS<br>off' :
+                (st.gnss_fix === true && st.fix_kind === 'satellite' ? 'GPS<br>GNSS fix' : 'GPS<br>no satellite fix');
             const age = (typeof st.last_fix_age_s === 'number') ? (' | last provider fix ' + Math.round(st.last_fix_age_s) + ' s ago') : '';
             const acc = (typeof st.accuracy === 'number') ? (' | accuracy ±' + Math.round(st.accuracy) + ' m') : '';
             const provider = (st.provider || 'unknown') + ' (' + (st.provider_ready ? 'ready' : (st.provider_available ? 'installed, not answering' : 'unavailable')) + ')';
@@ -1922,7 +1954,7 @@ class QuickSettings {
                 + source + age + acc
                 + (st.detail ? ('\n' + st.detail) : '')
                 + (st.gnss && st.gnss.blocker ? ('\nGNSS: ' + st.gnss.blocker) : '')
-                + '\nTap = global location permission/provider ON/OFF (independent of a position fix)';
+                + '\nTap = satellite GNSS ON/OFF (network positioning is independent)';
         } catch (e) {
             this.state.location = false;
             tile.dataset.enabled = 'false';
@@ -1948,7 +1980,12 @@ class QuickSettings {
             if (check && check.denied === true) {
                 throw new Error('Location control permission is denied (enable it in Settings › Permissions)');
             }
-            const result = await bridge.call('location', 'set-enabled', { enabled: !!enabled });
+            // GNSS intent, not the global privacy switch or a raw rail write.
+            // Enabling GPS is an explicit opt-in to master location; disabling
+            // GPS preserves the independent network-location preference.
+            const policy = { gnss_enabled: !!enabled };
+            if (enabled) policy.enabled = true;
+            const result = await bridge.call('location', 'set-source-policy', policy);
             if (result && result.error_code === 'CAPABILITY_DENIED') {
                 throw new Error('Location control permission is not granted (Settings › Permissions)');
             }

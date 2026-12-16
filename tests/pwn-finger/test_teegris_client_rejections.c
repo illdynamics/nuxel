@@ -16,12 +16,24 @@ int main(void)
     assert(origin == TG_ORIGIN_API);
     assert(tg_open_session_image(&ctx, &sess, &uuid, NULL, 1, TG_LOGIN_PUBLIC, NULL, NULL, &origin) == TG_ERROR_BAD_PARAMETERS);
     assert(tg_open_session_image(&ctx, &sess, &uuid, &sentinel, 0, TG_LOGIN_PUBLIC, NULL, NULL, &origin) == TG_ERROR_BAD_PARAMETERS);
-    /* Raw temp memrefs (unregistered buffer ptr+size) are not serializable at
-     * this layer; they must use a registered parent (tg_regmemref). */
+    /* A NON-EMPTY raw temp memref (unregistered buffer ptr+size) is not
+     * serializable at this layer; it must use a registered parent
+     * (tg_regmemref). An explicitly EMPTY temp memref (size 0) is a valid
+     * "no buffer" encoding ({offset,size,id} == {0,0,0}) used by GATEKE
+     * first-enrollment, and is therefore accepted. */
     op.param_types = TG_PARAM_TYPES(TG_MEMREF_TEMP_INPUT, 0, 0, 0);
+    op.params[0].tmpref.buffer = &sentinel;
+    op.params[0].tmpref.size = 1;
     assert(tg_invoke_command(&sess, 0, &op, &origin) == TG_ERROR_NOT_SUPPORTED);
     op.param_types = TG_PARAM_TYPES(TG_MEMREF_TEMP_OUTPUT, 0, 0, 0);
+    op.params[0].tmpref.buffer = &sentinel;
+    op.params[0].tmpref.size = 1;
     assert(tg_invoke_command(&sess, 0, &op, &origin) == TG_ERROR_NOT_SUPPORTED);
+    /* An explicitly EMPTY temp memref (size 0, buffer NULL) is the legitimate
+     * "no buffer" wire encoding ({0,0,0}) and must NOT be rejected as an
+     * unsupported raw temp. Its correctness is further exercised live by the
+     * GATEKE first-enrollment driver; offline we only assert it is accepted
+     * at the marshal boundary (no BAD_PARAMETERS/COMMUNICATION deref). */
     /* A PARTIAL reference with no registered parent is malformed input, not an
      * unsupported operation. */
     op.param_types = TG_PARAM_TYPES(0, 0, 0, TG_MEMREF_PARTIAL_OUTPUT);

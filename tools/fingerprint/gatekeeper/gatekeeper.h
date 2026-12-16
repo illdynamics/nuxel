@@ -41,9 +41,25 @@
  * NOT a command magic; they are the 4-nibble TEEC parameter type bitmask.
  *   0x5557 = [MEMREF_TEMP_INOUT, MEMREF_TEMP_INPUT, TEMP_INPUT, TEMP_INPUT]
  *   0x0557 = [MEMREF_TEMP_INOUT, MEMREF_TEMP_INPUT, TEMP_INPUT, NONE]
- * Verified against both the GATEKE TA dispatch and gatekeeper.exynos9820.so. */
+ * Verified against both the GATEKE TA dispatch and gatekeeper.exynos9820.so.
+ *
+ * These two values are the CANONICAL WIRE form (what the Secure World sees in
+ * w2); tg_marshal_param reconstructs them from the caller's local encoding by
+ * normalizing PARTIAL memrefs back to TEMP. */
 #define GK_PARAM_TYPES_ENROLL 0x5557u
 #define GK_PARAM_TYPES_VERIFY 0x0557u
+
+/* Local (client-side) invoke param encoding. The gk_session shared buffers are
+ * REGISTERED shared memory, so a non-empty parameter must be declared as a
+ * PARTIAL memref and populated through tg_param.regmemref (tg_marshal_param
+ * reads the .regmemref union member ONLY for the PARTIAL branch). A first-
+ * enrollment empty current-handle/current-password is the one exception: it is
+ * a {buffer=NULL,size=0} temp memref, declared TEMP_INPUT so the marshaler
+ * encodes {offset,size,id}=={0,0,0} for that slot while still contributing the
+ * TEMP_INPUT wire nibble. */
+#define GK_PT_INOUT   TG_MEMREF_PARTIAL_INOUT  /* registered, read+write */
+#define GK_PT_IN      TG_MEMREF_PARTIAL_INPUT  /* registered, read-only  */
+#define GK_PT_EMPTY   TG_MEMREF_TEMP_INPUT     /* empty {NULL,0} temp    */
 
 /* The enroll command shared-memory buffer is 1040 bytes (0x410); verify is
  * 1049 bytes (0x419). */
@@ -64,8 +80,9 @@ typedef struct gk_session {
     tg_context ctx;
     tg_session sess;
     tg_shmem cmd;          /* 0x438 command buffer */
-    tg_shmem pwd_handle;   /* 0x40 enrolled password handle */
-    tg_shmem pwd;          /* 0x80 plaintext password (confidential; zeroed) */
+    tg_shmem pwd_handle;   /* 0x40 enrolled password handle (58-byte wire) */
+    tg_shmem pwd;          /* 0x80 current plaintext password (zeroed) */
+    tg_shmem pwd_new;      /* 0x80 desired plaintext password (zeroed) */
 } gk_session;
 
 /* Open a GATEKE TA session. On success the Secure World registers
@@ -84,10 +101,20 @@ void gk_close(gk_session *gs);
  *
  * On success, *token (if non-NULL) receives the 69-byte hw_auth_token_t minted
  * in Secure World. The caller is responsible for confidential handling. */
+/* Enroll a credential against GATEKE. Mirrors the version-compatible
+ * vendor HAL gk_enroll_handler + Gatekeeper::enroll (HIDL):
+ *   uid, current_password_handle(+len), current_password(+len),
+ *   desired_password(+len).
+ * On success, *out_handle / *out_handle_len receive the NEW enrolled password
+ * handle returned by the TA (authoritative 58-byte wire blob). Enroll returns
+ * the handle only; the hw_auth_token_t is minted separately by gk_verify.
+ * Storage-affecting: requires explicit owner approval + private PIN entry. */
 tg_result gk_enroll(gk_session *gs, uint32_t uid,
-    const void *password, uint32_t password_len,
-    const void *password_handle, uint32_t password_handle_len,
-    hw_auth_token_t *token, uint32_t *origin, int allow_live);
+    const void *current_handle, uint32_t current_handle_len,
+    const void *current_password, uint32_t current_password_len,
+    const void *desired_password, uint32_t desired_password_len,
+    void *out_handle, uint32_t *out_handle_len,
+    uint32_t *origin, int allow_live);
 
 tg_result gk_verify(gk_session *gs, uint32_t uid, uint64_t challenge,
     const void *password, uint32_t password_len,
@@ -95,3 +122,27 @@ tg_result gk_verify(gk_session *gs, uint32_t uid, uint64_t challenge,
     hw_auth_token_t *token, uint32_t *origin, int allow_live);
 
 #endif /* NUXEL_GATEKEEPER_H */
+
+/* ------------------------------------------------------------------ reply
+ * Offline, side-effect-free parsers for the TA reply buffers. These are
+ * split out so the exact byte layout (recovered from the version-compatible
+ * vendor HAL gatekeeper.exynos9820.so AND validated against a live throwaway-
+ * uid enrollment) can be unit-tested without a live TEE session. They never
+ * touch storage, credentials or the TEE.
+ *
+ * ENROLL reply layout:
+ *   cmd[ 0.. 4] = uid (echoed)
+ *   cmd[ 4.. 8] = status (0 == success, 2 == ERROR_RETRY)
+ *   cmd[ 8..12] = enrolled handle length (< 0x401)
+ *   cmd[12..16] = retry timeout (valid only when status == 2)
+ *   cmd[16..  ] = enrolled handle payload
+ *
+ * VERIFY reply layout (vendor HAL gk_verify_handler read-back):
+ *   cmd[12..16] = status (0 == success, 2 == ERROR_RETRY)
+ *   cmd[20..21] = request-re-enroll flag (u8)
+ *   cmd[21..25] = token length (u32, unaligned; 0x45 == 69 on success)
+ *   cmd[25..  ] = 69-byte hw_auth_token_t payload
+ */
+tg_result gk_parse_enroll_reply(const void *cmd, void *out_handle,
+    uint32_t *out_handle_len);
+tg_result gk_parse_verify_reply(const void *cmd, hw_auth_token_t *token);

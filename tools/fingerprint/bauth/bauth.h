@@ -48,14 +48,47 @@ enum bauth_cmd {
 
 /* TCI shared-memory gutter offsets (byte offsets within the ~3 MB fp_tci
  * buffer), as recovered from libbauthtzcommon.so. Input region occupies the
- * low addresses; the output region starts at a large split offset. */
+ * low addresses; the output region starts at a large split offset.
+ *
+ * The reply-word layout is NOT uniform across commands (confirmed by
+ * byte-exact disassembly of the vendor libbauthtzcommon wrappers):
+ *   - the reply tag word at 0x177004 equals the command id on every command
+ *     (Prepare 1, Enroll_Init 2, Enroll_Do 3, Enroll_Final 4). The vendor
+ *     wrapper returns its own error 20 (0x14) when the tag does not match;
+ *   - Prepare   : out data 0x177014, length 0x181014;
+ *   - Enroll_Do : out data 0x177024, length 0x1db024;
+ *   - the authoritative TA application status is 0x2ee008 for all commands. */
 #define BAUTH_TCI_SIZE           0x002ee00cu   /* 3,014,668 bytes */
-#define BAUTH_TCI_OUT_OFFSET     0x00177008u   /* output region base */
+#define BAUTH_TCI_OUT_OFFSET     0x00177008u   /* first reply word (out1) */
+#define BAUTH_TCI_REPLY_TAG      0x00177004u   /* reply tag == command id */
+#define BAUTH_TCI_ENTRY_OUT      0x0017700cu   /* Enroll_Do reply word 2 */
 #define BAUTH_TCI_IN_LEN_OFF     0x0000a010u   /* input payload length */
-#define BAUTH_TCI_OUT_LEN_OFF    0x0000a014u   /* output payload length */
-#define BAUTH_TCI_OUT_DATA       0x00177014u   /* output data buffer */
+#define BAUTH_TCI_OUT_DATA       0x00177014u   /* Prepare output data buffer */
+#define BAUTH_TCI_OUT_LEN_OFF    0x00181014u   /* Prepare output data length */
+#define BAUTH_TCI_ENROLL_OUT_DATA 0x00177024u  /* Enroll_Do output data buffer */
+#define BAUTH_TCI_ENROLL_OUT_LEN  0x001db024u  /* Enroll_Do output data length */
 #define BAUTH_TCI_OUT_STATUS     0x00181014u   /* result/data-length word */
 #define BAUTH_TCI_OUT_STATUS2    0x002ee008u   /* authoritative TA app status (e.g. 0=ok, 0x33=51) */
+
+/* BAuth_Identify_Init input layout, recovered byte-for-byte from the
+ * version-matched vendor libbauthtzcommon.so (BAuth_Identify_Init @ 0x4ff0)
+ * and the FINGERPRINT TA dispatch at 0x18f60:
+ *   - TCI[8] is the small operation word (1 for identify-init);
+ *   - TCI[0xc] is the user id;
+ *   - TCI[0x6410c] is checked by the TA before it validates the token; the
+ *     working value is 0x64000 (the TA does not read back this input word);
+ *   - TCI[0x64110] is the template set id, length at TCI[0x64114] (max 1024);
+ *   - TCI[0x64518] receives the 69-byte hw_auth_token_t.
+ * The earlier implementation left 0x6410c zero, so the TA rejected the request
+ * before reaching Gatekeeper validation with status2=42 (allocation failure). */
+#define BAUTH_TCI_IDENTIFY_SET_ID        0x00064110u
+#define BAUTH_TCI_IDENTIFY_SET_ID_LEN    0x00064114u
+#define BAUTH_TCI_IDENTIFY_TOKEN         0x00064518u
+#define BAUTH_TCI_IDENTIFY_OUT_CAP       0x00060000u /* vendor output capacity */
+#define BAUTH_TCI_IDENTIFY_OUT_META      0x0006410cu /* observed TA metadata capacity word */
+#define BAUTH_IDENTIFY_SET_ID_MAX        0x400u
+#define BAUTH_IDENTIFY_OUT_META_MAX      0x00064000u
+#define BAUTH_IDENTIFY_DEFAULT_USER_ID   2147483648u
 
 /* tciMessage_t header (input region, low addresses). */
 #define BAUTH_TCI_CMD            0x0000u        /* uint32 command id */
@@ -150,12 +183,26 @@ tg_result bauth_enroll_do(bauth_session *bs, const void *in, uint32_t in_len,
     void *out, uint32_t *out_len, bauth_result *res, uint32_t *origin);
 tg_result bauth_enroll_final(bauth_session *bs, void *out, uint32_t *out_len,
     bauth_result *res, uint32_t *origin);
-tg_result bauth_identify_init(bauth_session *bs, const void *challenge,
-    uint32_t challenge_len, uint32_t user_id, bauth_result *res, uint32_t *origin);
+tg_result bauth_identify_init(bauth_session *bs, const hw_auth_token_t *token,
+    const void *set_id, uint32_t set_id_len, uint32_t user_id,
+    bauth_result *res, uint32_t *origin);
 tg_result bauth_identify_do(bauth_session *bs, const void *in, uint32_t in_len,
     void *out, uint32_t *out_len, bauth_result *res, uint32_t *origin);
 tg_result bauth_identify_final(bauth_session *bs, void *out, uint32_t *out_len,
     bauth_result *res, uint32_t *origin);
 tg_result bauth_cancel(bauth_session *bs, uint32_t *origin);
+
+/* BAuth_Control_OP (command 12). The op code lives in TCI[0x0c]; the reply
+ * data lives at 0x177014 with its length at 0x271014 (recovered from the
+ * vendor libbauthtzcommon BAuth_Control_OP wrapper). */
+#define BAUTH_CMD_CONTROL_OP_TCI_OP  BAUTH_TCI_ARG0
+#define BAUTH_TCI_CTRL_OUT_DATA      0x00177014u
+#define BAUTH_TCI_CTRL_OUT_LEN       0x00271014u
+/* Pre-enroll sub-op: the framework calls preEnroll() before every enrollment
+ * to obtain the 64-bit challenge that the Gatekeeper token must bind to
+ * (TA: ctx->preEnrollChallenge.challenge == hat->challenge). Non-storage. */
+#define BAUTH_CONTROL_OP_PRE_ENROLL  43u
+tg_result bauth_control_op(bauth_session *bs, uint32_t op,
+    void *out, uint32_t *out_len, bauth_result *res, uint32_t *origin);
 
 #endif /* NUXEL_BAUTH_H */

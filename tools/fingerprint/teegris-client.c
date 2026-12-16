@@ -387,7 +387,7 @@ void tg_close_session(tg_session *sess)
  * VALUE_* and registered/temp MEMREF_*. PARTIAL memrefs are normalized to the
  * equivalent TEMP type and encoded as a shared_buffer_description
  * {offset, size, id}, exactly as drivers/misc/tzdev/teec/session.c does. */
-static tg_result tg_marshal_param(uint32_t *wire_types, struct tg_entry_param *dst,
+tg_result tg_marshal_param(uint32_t *wire_types, struct tg_entry_param *dst,
 	uint32_t type, const tg_param *src, uint32_t slot)
 {
 	(void)slot;
@@ -404,6 +404,23 @@ static tg_result tg_marshal_param(uint32_t *wire_types, struct tg_entry_param *d
 	case TG_MEMREF_TEMP_INPUT:
 	case TG_MEMREF_TEMP_OUTPUT:
 	case TG_MEMREF_TEMP_INOUT:
+		/* An explicitly empty temp memref (size 0) is a legitimate "no
+		 * buffer" encoding needed by the GATEKE first-enrollment path: the
+		 * TEE sees buffer==NULL && size==0, encoded as {offset,size,id} ==
+		 * {0,0,0}. Any non-empty raw temp memref still requires a registered
+		 * parent (tg_regmemref) and remains unsupported here. */
+		if (src->tmpref.size == 0 && src->tmpref.buffer == NULL) {
+			dst->buf.offset = 0;
+			dst->buf.size = 0;
+			dst->buf.id = 0;
+			/* An empty temp memref still carries its wire param-type
+			 * nibble (TEMP_INPUT/OUTPUT/INOUT); omit it and the TEE-side
+			 * dispatcher w2 discriminator would no longer match 0x5557 /
+			 * 0x0557. Recontribute the normalized nibble here so the
+			 * resulting req.op.param_types stays canonical. */
+			*wire_types |= ((uint32_t)tg_memref_normalize(type)) << (4 * slot);
+			return TG_SUCCESS;
+		}
 		/* Raw temp memrefs carry an unregistered buffer ptr+size; the kernel
 		 * registers them implicitly, but this client layer cannot map them to
 		 * a region id without a pre-registered parent. Require the partial or
@@ -412,16 +429,30 @@ static tg_result tg_marshal_param(uint32_t *wire_types, struct tg_entry_param *d
 	case TG_MEMREF_PARTIAL_INPUT:
 	case TG_MEMREF_PARTIAL_OUTPUT:
 	case TG_MEMREF_PARTIAL_INOUT: {
-		const tg_regmemref *mr = &src->regmemref;
-		const struct tg_shmem_imp *shm;
-		if (!mr->parent || !mr->parent->imp || !mr->size)
+		/* tg_operation is packed for the wire ABI, so the union member may
+		 * not be naturally aligned.  Copy the small reference descriptor out
+		 * before dereferencing it; this preserves the exact ABI and avoids
+		 * undefined misaligned access in strict/sanitized builds. */
+		tg_regmemref mr;
+		struct tg_shmem parent;
+		memcpy(&mr, &src->regmemref, sizeof(mr));
+		if (!mr.parent || !mr.size)
 			return TG_ERROR_BAD_PARAMETERS;
-		shm = mr->parent->imp;
-		if ((uint64_t)mr->offset + mr->size > shm->size)
+		const struct tg_shmem_imp *shm;
+		/* Copy the parent descriptor through a byte-aligned temporary;
+		 * tg_operation is packed, so the union member may be misaligned. */
+		memcpy(&parent, mr.parent, sizeof(parent));
+		if (!parent.imp)
+			return TG_ERROR_BAD_PARAMETERS;
+		shm = parent.imp;
+		/* Keep the range check and the serialized offset in 64-bit arithmetic. */
+		uint64_t rel_end = (uint64_t)mr.offset + (uint64_t)mr.size;
+		uint64_t wire_offset = (uint64_t)shm->offset + (uint64_t)mr.offset;
+		if (rel_end > shm->size || wire_offset > UINT32_MAX)
 			return TG_ERROR_BAD_PARAMETERS;
 		*wire_types |= ((uint32_t)tg_memref_normalize(type)) << (4 * slot);
-		dst->buf.offset = shm->offset + mr->offset;
-		dst->buf.size = mr->size;
+		dst->buf.offset = (uint32_t)wire_offset;
+		dst->buf.size = mr.size;
 		dst->buf.id = shm->id;
 		return TG_SUCCESS;
 	}

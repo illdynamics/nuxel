@@ -58,11 +58,17 @@ cc "${flags[@]}" -c tools/fingerprint/teegris-client.c -o "$build/client.o"
 cc "${flags[@]}" tools/fingerprint/tzts-loader.c tools/fingerprint/teegris-client.c -o "$build/loader-build-only"
 # Compile the new diagnostic sources only; never link or execute the probe.
 cc "${flags[@]}" -c tools/fingerprint/bauth/bauth.c -o "$build/bauth.o"
+cc "${flags[@]}" -c tools/fingerprint/bauth/sha256.c -o "$build/sha256.o"
 cc "${flags[@]}" -c tools/fingerprint/bauth/bauth-probe.c -o "$build/bauth-probe.o"
 # Property-service stub: compile-only (correct prop_msg ABI + validation).
 cc "${flags[@]}" -c tools/fingerprint/teecompat/propcore.c -o "$build/propcore.o"
 # Gatekeeper probe: compile-only (non-mutating session open; never executed).
 cc "${flags[@]}" -c tools/fingerprint/gatekeeper/gk-probe.c -o "$build/gk-probe.o"
+# Owner-facing credential + fingerprint drivers: compile-only (storage-affecting
+# and physical; NEVER executed by offline preflight). These must build against
+# the same client exactly as the live driver build.
+cc "${flags[@]}" tools/fingerprint/gatekeeper/gk-tool.c tools/fingerprint/gatekeeper/gatekeeper.c tools/fingerprint/bauth/bauth.c tools/fingerprint/teegris-client.c -o "$build/gk-tool-build-only"
+cc "${flags[@]}" tools/fingerprint/bauth/fp-tool.c tools/fingerprint/bauth/bauth.c tools/fingerprint/bauth/sha256.c tools/fingerprint/gatekeeper/gatekeeper.c tools/fingerprint/teegris-client.c -o "$build/fp-tool-build-only"
 compile_run context-reply tests/pwn-finger/test_context_reply.c
 compile_run context-lifecycle tests/pwn-finger/test_context_lifecycle.c
 compile_run client-abi tests/pwn-finger/test_teegris_client_abi.c
@@ -75,7 +81,7 @@ compile_run client-rejections tests/pwn-finger/test_teegris_client_rejections.c 
 compile_run memory-lifetime tests/pwn-finger/test_teegris_memory_lifetime.c tools/fingerprint/teegris-client.c -Wl,--wrap=open,--wrap=close,--wrap=ioctl,--wrap=sysconf,--wrap=mmap,--wrap=munmap
 phase=python-and-js-syntax
 export PYTHONPYCACHEPREFIX="$build/pycache"
-python3 -m py_compile services/nuxel-bridge/src/fingerprint_provider.py services/nuxel-bridge/src/security_provider.py services/nuxel-bridge/src/api.py tools/a80/fingerprint-enroll.py
+python3 -m py_compile services/nuxel-bridge/src/fingerprint_provider.py services/nuxel-bridge/src/security_provider.py services/nuxel-bridge/src/native_tee_backend.py services/nuxel-bridge/src/api.py tools/a80/fingerprint-enroll.py
 node --check pwa/nuxel-apps/settings/pwange45000-settings.js
 node --check pwa/nuxel-home/js/lockscreen-auth.js
 phase=python-regression

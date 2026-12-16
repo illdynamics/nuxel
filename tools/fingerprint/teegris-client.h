@@ -20,6 +20,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+
 /* ------------------------------------------------------------------ ioctl */
 #define TZ_IOC_MAGIC 'c'
 
@@ -100,11 +101,71 @@ struct tg_entry_param {
 } __attribute__((packed));
 _Static_assert(sizeof(struct tg_entry_param) == 12, "tg_entry_param ABI");
 
+typedef struct { uint32_t time_low; uint16_t time_mid; uint16_t time_hi_ver;
+	uint8_t clock_seq_node[8]; } tg_uuid;
+
+typedef struct { void *imp; } tg_context;
+typedef struct { void *imp; } tg_session;
+typedef struct tg_shmem { void *buffer; size_t size; uint32_t flags; void *imp; } tg_shmem;
+typedef struct { void *buffer; size_t size; } tg_tmpref;
+typedef struct { uint32_t a, b; } tg_value;
+typedef struct {
+	struct tg_shmem *parent;   /* already registered via tg_register_shared_memory */
+	uint32_t offset;           /* byte offset within parent->buffer */
+	uint32_t size;             /* length of this reference */
+} tg_regmemref;
 struct tg_operation {
 	uint32_t param_types;
 	struct tg_entry_param params[4];
 } __attribute__((packed));
 _Static_assert(sizeof(struct tg_operation) == 52, "tg_operation ABI");
+
+typedef union {
+	tg_tmpref tmpref;
+	tg_value value;
+	void *memref;              /* legacy whole-memref: tg_shmem* */
+	tg_regmemref regmemref;    /* partial/whole registered reference */
+} tg_param;
+
+#define TG_LOGIN_PUBLIC 0u
+#define TG_LOGIN_USER 1u
+#define TG_LOGIN_GROUP 2u
+#define TG_LOGIN_APPLICATION 4u
+#define TG_LOGIN_USER_APPLICATION 5u
+#define TG_LOGIN_GROUP_APPLICATION 6u
+
+#define TG_NONE 0u
+#define TG_VALUE_INPUT 1u
+#define TG_VALUE_OUTPUT 2u
+#define TG_VALUE_INOUT 3u
+#define TG_MEMREF_TEMP_INPUT 5u
+#define TG_MEMREF_TEMP_OUTPUT 6u
+#define TG_MEMREF_TEMP_INOUT 7u
+#define TG_MEMREF_PARTIAL_INPUT 0xDu
+#define TG_MEMREF_PARTIAL_OUTPUT 0xEu
+#define TG_MEMREF_PARTIAL_INOUT 0xFu
+
+
+/* Re-encode a PARTIAL type into the equivalent TEMP type (as the kernel does
+ * in tzdev_teec_operation_init when serializing a parent memref). */
+static inline uint32_t tg_memref_normalize(uint32_t t)
+{
+	switch (t) {
+	case TG_MEMREF_PARTIAL_INPUT:  return TG_MEMREF_TEMP_INPUT;
+	case TG_MEMREF_PARTIAL_OUTPUT: return TG_MEMREF_TEMP_OUTPUT;
+	case TG_MEMREF_PARTIAL_INOUT:  return TG_MEMREF_TEMP_INOUT;
+	default: return t;
+	}
+}
+
+
+
+typedef struct tg_op {
+	uint32_t started;
+	uint32_t param_types;
+	tg_param params[4];
+	void *imp;
+} tg_operation;
 
 struct tg_prepare_session {
 	struct tg_req base;
@@ -178,64 +239,8 @@ typedef uint32_t tg_result;
 #define TG_ORIGIN_TRUSTED_APP 4u
 
 /* login methods + param types (GP TEE Client spec) */
-#define TG_LOGIN_PUBLIC 0u
-#define TG_LOGIN_USER 1u
-#define TG_LOGIN_GROUP 2u
-#define TG_LOGIN_APPLICATION 4u
-#define TG_LOGIN_USER_APPLICATION 5u
-#define TG_LOGIN_GROUP_APPLICATION 6u
-
-#define TG_NONE 0u
-#define TG_VALUE_INPUT 1u
-#define TG_VALUE_OUTPUT 2u
-#define TG_VALUE_INOUT 3u
-#define TG_MEMREF_TEMP_INPUT 5u
-#define TG_MEMREF_TEMP_OUTPUT 6u
-#define TG_MEMREF_TEMP_INOUT 7u
-#define TG_MEMREF_PARTIAL_INPUT 0xDu
-#define TG_MEMREF_PARTIAL_OUTPUT 0xEu
-#define TG_MEMREF_PARTIAL_INOUT 0xFu
-
 #define TG_PARAM_TYPES(a,b,c,d) (((a)&0xF)|(((b)&0xF)<<4)|(((c)&0xF)<<8)|(((d)&0xF)<<12))
 
-typedef struct { uint32_t time_low; uint16_t time_mid; uint16_t time_hi_ver;
-	uint8_t clock_seq_node[8]; } tg_uuid;
-
-typedef struct { void *imp; } tg_context;
-typedef struct { void *imp; } tg_session;
-typedef struct tg_shmem { void *buffer; size_t size; uint32_t flags; void *imp; } tg_shmem;
-typedef struct { void *buffer; size_t size; } tg_tmpref;
-typedef struct { uint32_t a, b; } tg_value;
-typedef struct {
-	struct tg_shmem *parent;   /* already registered via tg_register_shared_memory */
-	uint32_t offset;           /* byte offset within parent->buffer */
-	uint32_t size;             /* length of this reference */
-} tg_regmemref;
-typedef union {
-	tg_tmpref tmpref;
-	tg_value value;
-	void *memref;              /* legacy whole-memref: tg_shmem* */
-	tg_regmemref regmemref;    /* partial/whole registered reference */
-} tg_param;
-
-/* Re-encode a PARTIAL type into the equivalent TEMP type (as the kernel does
- * in tzdev_teec_operation_init when serializing a parent memref). */
-static inline uint32_t tg_memref_normalize(uint32_t t)
-{
-	switch (t) {
-	case TG_MEMREF_PARTIAL_INPUT:  return TG_MEMREF_TEMP_INPUT;
-	case TG_MEMREF_PARTIAL_OUTPUT: return TG_MEMREF_TEMP_OUTPUT;
-	case TG_MEMREF_PARTIAL_INOUT:  return TG_MEMREF_TEMP_INOUT;
-	default: return t;
-	}
-}
-
-typedef struct {
-	uint32_t started;
-	uint32_t param_types;
-	tg_param params[4];
-	void *imp;
-} tg_operation;
 
 /* ------------------------------------------------- listed client entrypoints */
 tg_result tg_initialize_context(const char *name, tg_context *ctx);
@@ -257,5 +262,13 @@ void tg_close_session(tg_session *sess);
 tg_result tg_invoke_command(tg_session *sess, uint32_t cmd_id, tg_operation *op,
 	uint32_t *origin);
 void tg_request_cancellation(tg_operation *op);
+
+/* Internal marshalling helper (exposed for offline regression testing only):
+ * serialize one operation parameter into the wire entry_point_params and
+ * accumulate the normalized wire param_types. Not part of the GP client API
+ * contract; no TEE I/O is performed. */
+tg_result tg_marshal_param(uint32_t *wire_types, struct tg_entry_param *dst,
+	uint32_t type, const tg_param *src, uint32_t slot);
+
 
 #endif /* NUXEL_TEEGRIS_CLIENT_H */

@@ -63,6 +63,24 @@ int main(void)
     assert(releases == 1 && closes == 1);
     tg_shmem invalid = { .buffer = memory + 8, .size = SIZE_MAX, .flags = 1 };
     assert(tg_register_shared_memory(&ctx, &invalid) == TG_ERROR_BAD_PARAMETERS && opens == 1);
+
+    /* A partial reference whose uint32 offset+size wraps must be rejected in
+     * 64-bit arithmetic before any wire request is emitted. */
+    {
+        unsigned before_releases = releases, before_closes = closes;
+        tg_shmem region = { .buffer = memory, .size = 4096, .flags = 1 };
+        assert(tg_register_shared_memory(&ctx, &region) == TG_SUCCESS);
+        tg_session bogus = { .imp = &ctx }; /* never dereferenced on marshal reject */
+        tg_operation badop = {0};
+        badop.param_types = TG_PARAM_TYPES(TG_MEMREF_PARTIAL_INPUT, 0, 0, 0);
+        badop.params[0].regmemref.parent = &region;
+        badop.params[0].regmemref.offset = UINT32_MAX;
+        badop.params[0].regmemref.size = 2;
+        uint32_t origin = 0;
+        assert(tg_invoke_command(&bogus, 0, &badop, &origin) == TG_ERROR_BAD_PARAMETERS);
+        tg_release_shared_memory(&region);
+        assert(releases == before_releases + 1 && closes == before_closes + 1);
+    }
     tg_shmem allocated = { .size = 64, .flags = 1 };
     assert(tg_allocate_shared_memory(&ctx, &allocated) == TG_SUCCESS);
     assert(allocated.buffer == memory && maps == 1);
@@ -70,10 +88,10 @@ int main(void)
     tg_release_shared_memory(&allocated);
     assert(!allocated.buffer && !allocated.imp && unmaps == 1);
     tg_release_shared_memory(&allocated);
-    assert(unmaps == 1 && releases == 2 && closes == 2);
+    assert(unmaps == 1 && releases == 3 && closes == 3);
     reject_registration = 1;
     assert(tg_allocate_shared_memory(&ctx, &allocated) == TG_ERROR_COMMUNICATION);
-    assert(!allocated.buffer && !allocated.imp && maps == 2 && unmaps == 2 && closes == 3);
-    assert(opens == 3 && releases == 2);
+    assert(!allocated.buffer && !allocated.imp && maps == 2 && unmaps == 2 && closes == 4);
+    assert(opens == 4 && releases == 3);
     return 0;
 }

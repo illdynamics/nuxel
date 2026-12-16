@@ -42,9 +42,9 @@ static void test_constants(void)
     /* hw_auth_token_t is exactly 69 packed bytes. */
     assert(sizeof(hw_auth_token_t) == 69u);
 
-    /* The gk_session struct must hold the three vendor shared buffers. */
+    /* The gk_session struct must hold the four vendor shared buffers. */
     assert(sizeof(gk_session) >=
-        sizeof(tg_context) + sizeof(tg_session) + 3 * sizeof(tg_shmem));
+        sizeof(tg_context) + sizeof(tg_session) + 4 * sizeof(tg_shmem));
 }
 
 static void test_fail_closed(void)
@@ -67,8 +67,9 @@ static void test_fail_closed(void)
     r = gk_verify(&gs, 0, 0, NULL, 0, NULL, 0, NULL, &origin, 1);
     assert(r == TG_ERROR_BAD_PARAMETERS);
 
-    /* Enroll fails closed the same way. */
-    r = gk_enroll(&gs, 0, pw, sizeof(pw), NULL, 0, NULL, &origin, 0);
+    /* Enroll fails closed the same way (allow_live=0). */
+    uint8_t eh[0x40] = {0}; uint32_t ehl = sizeof(eh);
+    r = gk_enroll(&gs, 0, NULL, 0, NULL, 0, pw, sizeof(pw), eh, &ehl, &origin, 0);
     assert(r == TG_ERROR_ACCESS_DENIED);
 
     /* Verify with allow_live=1 but no shared buffers allocated -> BAD_STATE. */
@@ -104,12 +105,90 @@ static void test_denied_operations_preserve_buffers(void)
                      sizeof(handle), NULL, &origin, 0) == TG_ERROR_ACCESS_DENIED);
     assert(origin == TG_ORIGIN_API);
     origin = 99;
-    assert(gk_enroll(&gs, 0, input, sizeof(input), handle,
-                     sizeof(handle), NULL, &origin, 0) == TG_ERROR_ACCESS_DENIED);
+    assert(gk_enroll(&gs, 0, handle, sizeof(handle), input, sizeof(input),
+                     input, sizeof(input), NULL, NULL, &origin, 0) == TG_ERROR_ACCESS_DENIED);
     assert(origin == TG_ORIGIN_API);
     assert(memcmp(cmd, cmd_before, sizeof(cmd)) == 0);
     assert(memcmp(handle, handle_before, sizeof(handle)) == 0);
     assert(memcmp(pwd, pwd_before, sizeof(pwd)) == 0);
+}
+
+/* Response-parsing regression: the reply layout must match the
+ * version-compatible vendor HAL gatekeeper.exynos9820.so byte-for-byte.
+ * These synthetic buffers contain no real credential/token material. */
+static void test_enroll_reply_layout(void)
+{
+    uint8_t cmd[0x410];
+    uint8_t handle[0x40];
+    uint32_t hlen = sizeof(handle);
+    memset(cmd, 0, sizeof(cmd));
+
+    /* success: status@+4 = 0, handle length@+8 = 58, payload@+16. */
+    *(uint32_t *)(cmd + 4) = 0;
+    *(uint32_t *)(cmd + 8) = 0x3a;              /* 58 */
+    /* 58-byte synthetic handle payload (never real credential material). */
+    uint8_t marker[0x3a];
+    for (unsigned i = 0; i < sizeof(marker); ++i)
+        marker[i] = (uint8_t)(i + 1);
+    memcpy(cmd + 16, marker, 0x3a);
+    memset(handle, 0, sizeof(handle));
+    hlen = sizeof(handle);
+    assert(gk_parse_enroll_reply(cmd, handle, &hlen) == TG_SUCCESS);
+    assert(hlen == 0x3a);
+    assert(memcmp(handle, marker, 0x3a) == 0);
+
+    /* Non-zero status (ERROR_RETRY or failure) must be rejected, and must NOT
+     * copy the payload. */
+    memset(handle, 0x7e, sizeof(handle));
+    hlen = sizeof(handle);
+    *(uint32_t *)(cmd + 4) = 2;
+    assert(gk_parse_enroll_reply(cmd, handle, &hlen) == TG_ERROR_GENERIC);
+    assert(hlen == 0);
+
+    /* Out-of-range handle length must be rejected. */
+    *(uint32_t *)(cmd + 4) = 0;
+    *(uint32_t *)(cmd + 8) = 0x1000;            /* 4096, > 64 cap */
+    hlen = sizeof(handle);
+    assert(gk_parse_enroll_reply(cmd, handle, &hlen) == TG_ERROR_GENERIC);
+    assert(hlen == 0);
+
+    /* Too-small caller buffer must yield SHORT_BUFFER without copying. */
+    *(uint32_t *)(cmd + 8) = 0x3a;
+    memset(handle, 0x7e, sizeof(handle));
+    hlen = 0x20;                                /* 32 < 58 */
+    assert(gk_parse_enroll_reply(cmd, handle, &hlen) == TG_ERROR_SHORT_BUFFER);
+}
+
+static void test_verify_reply_layout(void)
+{
+    uint8_t cmd[0x419];
+    memset(cmd, 0, sizeof(cmd));
+
+    /* success: status@+12 = 0, token length@+21 = 69, payload@+25. */
+    *(uint32_t *)(cmd + 12) = 0;
+    uint8_t token_bytes[69];
+    memset(token_bytes, 0x5a, sizeof(token_bytes));
+    memcpy(cmd + 25, token_bytes, sizeof(token_bytes));
+    /* write the unaligned u32 length 69 at offset 21 */
+    uint32_t len = 69;
+    memcpy(cmd + 21, &len, 4);
+
+    hw_auth_token_t tok;
+    memset(&tok, 0, sizeof(tok));
+    assert(gk_parse_verify_reply(cmd, &tok) == TG_SUCCESS);
+    assert(memcmp(&tok, token_bytes, sizeof(tok)) == 0);
+
+    /* Non-zero status must reject and zero the token. */
+    memset(&tok, 0x7e, sizeof(tok));
+    *(uint32_t *)(cmd + 12) = 2;
+    assert(gk_parse_verify_reply(cmd, &tok) == TG_ERROR_GENERIC);
+
+    /* Wrong token length must reject and zero the token. */
+    *(uint32_t *)(cmd + 12) = 0;
+    uint32_t bad_len = 68;
+    memcpy(cmd + 21, &bad_len, 4);
+    memset(&tok, 0x7e, sizeof(tok));
+    assert(gk_parse_verify_reply(cmd, &tok) == TG_ERROR_GENERIC);
 }
 
 int main(void)
@@ -117,5 +196,7 @@ int main(void)
     test_constants();
     test_fail_closed();
     test_denied_operations_preserve_buffers();
+    test_enroll_reply_layout();
+    test_verify_reply_layout();
     return 0;
 }
