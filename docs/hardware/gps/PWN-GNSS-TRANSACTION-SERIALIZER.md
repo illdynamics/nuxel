@@ -166,3 +166,24 @@ LBS/assistance path (`LbsAsnCodec::encode`, `asn1PD_CLBS_*`, `OSCTXT`) is ASN.1
 PER/OER and is a different subsystem. Do not conflate the two: the standalone
 acquisition commands use the ESW RPC struct writer + GlMeSrdTransaction, while
 assistance (A-GNSS/LTO/cell) uses LbsAsnCodec.
+
+## 7. ProgramCommonParameters walkthrough boundary (session XIV follow-up)
+
+The harness now implements the GlDbgMath and GlMath floating-point wrappers
+(acos/asin/atan/atan2/cos/exp/log/log10/pow/sin/tan/ceil/floor/fmod/sqrt at
+0x2fa168..0x2fb9f4) with Python math, so the real vendor `ProgramCommonParameters`
+(0x54b2c8) machine code can be walked past its frequency/CN0 arithmetic. It
+reaches the `GlMeSrdAsicConfigIfc` accessor chain (~0x54c834+), where the
+accessors return pointers to a nested config object graph.
+
+The remaining blocker is exact: the config accessor return values are a nested
+object graph backed by the receiver's NV memory and `gps.xml`, not zero. A
+zero-filled synthetic object graph would serialize an all-zero config — NOT a
+verified standalone acquisition transaction — so it is deliberately NOT passed
+off as recovered bytes. The correct next step is either (a) model the actual
+`GlMeSrdAsicConfig` object (NV + gps.xml values) so the serialized bytes are the
+real vendor config, or (b) reconstitute the acquisition sequence from the
+recovered RPC catalog + the `gps.xml` values (`FrqPlan=FRQ_PLAN_26MHZ_2PPM_49_
+152MHZ_300PPB`, `RfType=GL_RF_4755_BRCM_EXT_LNA`, `LPmode=false`,
+`EnableBeidou/Galileo=true`, `WarmStandbyTimeout1Seconds=10`) fed through the
+Program* serializers, verified independently before any hardware command.

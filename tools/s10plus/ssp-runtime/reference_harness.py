@@ -213,12 +213,81 @@ class GpsdSerializerHarness:
                 uc.reg_write(UC_ARM64_REG_X0, 0)
                 uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
                 return
+            # GlDbgMath::dlog sink (0x2fd008): debug-only; skip entirely.
+            if addr == 0x2FD008:
+                uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+                return
+            # GlDbgMath math wrappers (direct bl, not PLT). Implement them
+            # with Python math so the vendor config arithmetic is faithful.
+            if 0x2FA024 <= addr <= 0x2FBC00:
+                self._dbg_math(uc, addr)
+                return
             # Reject everything outside the reviewed .text window: a
             # serializer must not wander into unemulated code.
             if addr < 0x275000 or addr > 0x75CD70:
                 raise HarnessError("unreviewed execution at %#x" % addr)
 
         self.uc.hook_add(UC_HOOK_CODE, hook)
+
+    # GlDbgMath direct math function -> Python math (address-verified table).
+    _DBG_MATH = {
+        0x2FA16C: ("acos", "d"), 0x2FA2A4: ("asin", "d"),
+        0x2FA3DC: ("asin", "f"), 0x2FA530: ("atan", "d"),
+        0x2FA668: ("atan2", "dd"), 0x2FA7A8: ("atan2", "ff"),
+        0x2FA928: ("cos", "d"), 0x2FAA60: ("cos", "f"),
+        0x2FABB4: ("exp", "d"), 0x2FACEC: ("exp", "f"),
+        0x2FAE58: ("log", "d"), 0x2FAF90: ("log", "f"),
+        0x2FB0E4: ("log10", "d"), 0x2FB21C: ("log10", "f"),
+        0x2FB370: ("pow", "dd"), 0x2FB4B0: ("pow", "ff"),
+        0x2FB620: ("sin", "d"), 0x2FB758: ("sin", "f"),
+        0x2FB8BC: ("tan", "d"), 0x2FB9F4: ("tan", "f"),
+        # GlMath::* 4-byte libm trampolines (they tail-jump the GlDbgMath::*)
+        0x2FA168: ("acos", "d"), 0x2FA2A0: ("asin", "d"),
+        0x2FA3D8: ("asin", "f"), 0x2FA52C: ("atan", "d"),
+        0x2FA664: ("atan2", "dd"), 0x2FA7A4: ("atan2", "ff"),
+        0x2FA924: ("cos", "d"), 0x2FAA5C: ("cos", "f"),
+        0x2FABB0: ("exp", "d"), 0x2FACE8: ("exp", "f"),
+        0x2FAE54: ("log", "d"), 0x2FAF8C: ("log", "f"),
+        0x2FB0E0: ("log10", "d"), 0x2FB218: ("log10", "f"),
+        0x2FB36C: ("pow", "dd"), 0x2FB4AC: ("pow", "ff"),
+        0x2FB61C: ("sin", "d"), 0x2FB754: ("sin", "f"),
+        0x2FA914: ("ceil", "d"), 0x2FA91C: ("ceil", "f"),
+        0x2FAE3C: ("floor", "d"), 0x2FAE44: ("floor", "f"),
+        0x2FAE4C: ("fmod", "dd"), 0x2FAE50: ("fmod", "ff"),
+        0x2FB8A8: ("sqrt", "d"), 0x2FB8B0: ("sqrt", "f"),
+        0x2FB8B8: ("tan", "d"), 0x2FB9F0: ("tan", "f"),
+    }
+    _DBG_MATH_ARGS = {"d": "D0", "f": "S0"}
+
+    def _dbg_math(self, uc, addr):
+        import math
+        import struct
+        from unicorn.arm64_const import (UC_ARM64_REG_X30, UC_ARM64_REG_PC,
+                                         UC_ARM64_REG_D0, UC_ARM64_REG_D1,
+                                         UC_ARM64_REG_S0, UC_ARM64_REG_S1)
+        fn, sig = self._DBG_MATH[addr]
+        f = getattr(math, fn)
+        D0, D1 = UC_ARM64_REG_D0, UC_ARM64_REG_D1
+        S0, S1 = UC_ARM64_REG_S0, UC_ARM64_REG_S1
+        args = []
+        for i, ch in enumerate(sig):
+            if ch == "f":
+                reg = S0 if i == 0 else S1
+                bits = uc.reg_read(reg)
+                args.append(struct.unpack("<f", struct.pack("<I", bits))[0])
+            else:
+                reg = D0 if i == 0 else D1
+                bits = uc.reg_read(reg)
+                args.append(struct.unpack("<d", struct.pack("<Q", bits))[0])
+        try:
+            rv = f(*args)
+        except (ValueError, OverflowError, ZeroDivisionError):
+            rv = float("nan")
+        if sig[0] == "f":
+            uc.reg_write(S0, struct.unpack("<I", struct.pack("<f", rv))[0])
+        else:
+            uc.reg_write(D0, struct.unpack("<Q", struct.pack("<d", rv))[0])
+        uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
 
     def _plt_call(self, uc, name):
         from unicorn.arm64_const import (UC_ARM64_REG_X0, UC_ARM64_REG_X1,
@@ -683,3 +752,4 @@ class TransactionRpcSlice(GpsdSerializerHarness):
     def capture_standby(self):
         """esw_gcm_rpc_standby(this, txn) -> [Add(method=0, sub=0xd, '', 0)]."""
         return self._run_rpc(FN_ESW_GCM_STANDBY, self._make_transaction())
+
