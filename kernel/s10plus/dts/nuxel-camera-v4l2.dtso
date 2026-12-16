@@ -402,16 +402,6 @@
 &fimc_is_sensor4 { status = "disabled"; };
 &fimc_is_sensor5 { status = "disabled"; };
 
-/* Also disable the vendor flash driver and sensor-module platform nodes so the
- * vendor FIMC framework releases the shared flash/OIS/MCLK GPIOs. The native
- * first-light path does not yet drive flash/torch, but keeping these vendor
- * owners alive while FIMC core is disabled is an inconsistent partial state. */
-&fimc_is_flash_gpio { status = "disabled"; };
-&fimc_is_sensor_2l4 { status = "disabled"; };
-&fimc_is_sensor_3m3 { status = "disabled"; };
-&fimc_is_sensor_3p9 { status = "disabled"; };
-&fimc_is_sensor_3j1 { status = "disabled"; };
-&fimc_is_sensor_4ha { status = "disabled"; };
 
 
 /* The vendor exynos-pd driver registers pd_isppre via of_genpd_add_provider_simple
