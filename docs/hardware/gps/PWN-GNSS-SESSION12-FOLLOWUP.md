@@ -188,3 +188,21 @@ Separately, the vendor GPS XML was recovered from the owner-local DTK9
 `WarmStandbyTimeout1Seconds="10"`.  These are the vendor defaults that the
 Program* serializers would consume — not a protocol claim, a configuration
 fact.
+
+### Reachability check past ProgramCommonParameters (exploratory)
+
+A scratch run (not part of `make check`) added three harness-side shims:
+`_silence_debug_log()` (point the vendor `GlDbgMath` global proxy at an empty
+object), `ret` patches at the `GlDbgMath`/log emit entries (`0x2fd008`,
+`0x2fd15c`), and math PLT leaves (`log10`, `pow`, ...) implemented in Python.
+With those, and an accessor-return page whose first word is a valid vtable
+pointer, the driver walks the whole of `ProgramCommonParameters` and enters
+`ProgramSearchParameters` (0x54d190): ~116k recorded interface calls with
+`x1 = arg index`, and the per-SV loop reaching 0x54d214 / 0x54d41c / 0x54d514
+with chunk arguments `(start=0, end=0xff, sel=0xa)`.
+
+That run is **degenerate**: the accessor answers are a zero page (no receiver
+state), the count providers return large values from that page, and the
+resulting chunk count is not the vendor's. It therefore proves reachability
+of the ProgramSearchParameters loop, not any payload or count. Stop it at the
+first landing after the desired function.  No acquisition byte is claimed.

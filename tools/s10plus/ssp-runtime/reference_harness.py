@@ -444,6 +444,59 @@ class ReceiverParametersDriverSlice(GpsdSerializerHarness):
         from unicorn import UC_HOOK_CODE
         self.uc.hook_add(UC_HOOK_CODE, hook)
 
+    # Additional PLT leaf functions reached once the logging sink is silenced.
+    _MATH1 = {"log10": "log10", "log": "log", "logf": "log", "log10f": "log10",
+              "exp": "exp", "expf": "exp", "sin": "sin", "sinf": "sin",
+              "cos": "cos", "cosf": "cos", "tan": "tan", "tanf": "tan",
+              "acos": "acos", "asin": "asin", "asinf": "asin", "atan": "atan"}
+    _MATH2 = {"pow": "pow", "powf": "pow", "atan2": "atan2", "atan2f": "atan2"}
+
+    def _silence_debug_log(self):
+        """Make the GlDbgMath global sink read as an empty object.
+
+        The vendor GlDbgMath helpers dereference the process-global proxy
+        pointer at 0x7aa7c0 and skip logging when the first word of the
+        pointed-to object is null.  Relocation-filled globals are zero in the
+        mapped image, and address 0 is mapped (the ELF header of the PIE), so
+        point the global at a zero page instead.
+        """
+        zero = self.HEAP + 0x9F000   # dedicated sink-empty page (not shared)
+        self.uc.mem_write(zero, b"\x00" * 64)
+        self.uc.mem_write(0x7AA7C0, struct.pack("<Q", zero))
+
+    def _plt_call(self, uc, name):
+        from unicorn.arm64_const import (UC_ARM64_REG_X0, UC_ARM64_REG_X1,
+                                         UC_ARM64_REG_X30, UC_ARM64_REG_PC,
+                                         UC_ARM64_REG_D0, UC_ARM64_REG_D1,
+                                         UC_ARM64_REG_S0, UC_ARM64_REG_S1)
+        import math
+        def _safe(fn, *a):
+            try:
+                return fn(*a)
+            except (ValueError, OverflowError, ZeroDivisionError):
+                return float("nan")
+        if name in self._MATH1:
+            fn = getattr(math, self._MATH1[name])
+            if name.endswith("f"):
+                a = struct.unpack("<f", struct.pack("<f", uc.reg_read(UC_ARM64_REG_S0)))[0]
+                uc.reg_write(UC_ARM64_REG_S0, struct.unpack("<I", struct.pack("<f", _safe(fn, a)))[0])
+            else:
+                uc.reg_write(UC_ARM64_REG_D0, struct.unpack("<Q", struct.pack("<d", _safe(fn, uc.reg_read(UC_ARM64_REG_D0))))[0])
+            uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+            return
+        if name in self._MATH2:
+            fn = getattr(math, self._MATH2[name])
+            if name.endswith("f"):
+                a = struct.unpack("<f", struct.pack("<f", uc.reg_read(UC_ARM64_REG_S0)))[0]
+                b = struct.unpack("<f", struct.pack("<f", uc.reg_read(UC_ARM64_REG_S1)))[0]
+                uc.reg_write(UC_ARM64_REG_S0, struct.unpack("<I", struct.pack("<f", _safe(fn, a, b)))[0])
+            else:
+                uc.reg_write(UC_ARM64_REG_D0, struct.unpack("<Q", struct.pack("<d", _safe(fn,
+                    uc.reg_read(UC_ARM64_REG_D0), uc.reg_read(UC_ARM64_REG_D1))))[0])
+            uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+            return
+        return super()._plt_call(uc, name)
+
     def run(self, stop_at=FN_PROGRAM_COMMON_PARAMETERS, count=400000):
         """Run the 0x54ade8 driver with synthetic interfaces.
 
