@@ -206,6 +206,16 @@ class GpsdSerializerHarness:
                 if addr == self._stub_stop:
                     uc.emu_stop()
                     return
+                if addr == getattr(self, "_stub_cap", None):
+                    # capacity query: return >= 0x4b1 (1201)
+                    uc.reg_write(UC_ARM64_REG_X0, 0x4b1)
+                    uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+                    return
+                if addr == getattr(self, "_stub_zero", None):
+                    # zero-returning predicate (IsBigEndian -> little-endian)
+                    uc.reg_write(UC_ARM64_REG_X0, 0)
+                    uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+                    return
                 uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
                 return
             # logging predicate that is gated by a global flag: disabled.
@@ -715,13 +725,29 @@ class TransactionRpcSlice(GpsdSerializerHarness):
     def _make_transaction(self):
         """Lay out a synthetic GlMeSrdTransaction object.
 
-        Only [+24] (builder ifc pointer) is dereferenced by the RPC encoders
-        we capture; the Add body is skipped so the bit-buffer is never touched.
+        [+24] is the builder ifc pointer; the RPC encoders call
+        GlMeSrdTransaction::IsBigEndian (0x495708) which dereferences
+        builder -> vtable -> slot +40.  Slot +40 is a byte-returning
+        "IsBigEndian" predicate; we stub it to return 0 (little-endian) so
+        the stream writer emits the same bytes as on the L1 path.  Slot +32
+        is Complete's bit-buffer flush (only reached when Add body is NOT
+        skipped), and slot +24 is the AddMethodData tail append.
         """
         txn = self.HEAP + 0xC000
         builder = self.HEAP + 0xD000
-        self._put64(txn + 24, builder)
+        builder_vt = self.HEAP + 0xD800
+        # zero first, then install pointers (avoid clobbering what we set)
         self.uc.mem_write(txn, b"\x00" * 0x80)
+        self.uc.mem_write(builder, b"\x00" * 0x100)
+        self.uc.mem_write(builder_vt, b"\x00" * 0x200)   # vtable slots 0..63
+        self._put64(txn + 24, builder)
+        self._put64(builder, builder_vt)
+        # IsBigEndian must return 0 (little-endian).  _stub_predicate returns 1,
+        # so use a dedicated zero-returning stub.
+        self._stub_zero = self.STUBPAGE + 0x600
+        self.uc.mem_write(self._stub_zero, struct.pack("<I", 0x2a1f03e0)
+                          + struct.pack("<I", 0xd65f03c0))  # mov w0,wzr; ret
+        self._put64(builder_vt + 40, self._stub_zero)  # IsBigEndian -> 0
         return txn
 
     def _run_rpc(self, fn, x1, count=20000):
@@ -753,3 +779,84 @@ class TransactionRpcSlice(GpsdSerializerHarness):
         """esw_gcm_rpc_standby(this, txn) -> [Add(method=0, sub=0xd, '', 0)]."""
         return self._run_rpc(FN_ESW_GCM_STANDBY, self._make_transaction())
 
+
+    # ------------------------------------------------------------------
+    # rf_set_frequency_plan capture (0x498d88)
+    # The serializer signature is:
+    #   x0 = this (derefs [this+8] -> GlMeSrdAsicConfigIfc, vtable+408 -> cap)
+    #   x1 = txn, x2 = rf_init_type*, x3 = rf_rccal_type*,
+    #   w4 = h (radio count), x5 = rf_apb_type array
+    # We feed synthetic structs and capture the exact Add(bytes) so the
+    # stream-writer model (esw_rpc_stream.py) is verified byte-for-byte.
+    # ------------------------------------------------------------------
+    def capture_rf_set_frequency_plan(self, rf_init_struct, rf_rccal_bytes,
+                                      rf_apb_structs):
+        """Run 0x498d88 and return the Add (method, sub, payload) it emits.
+
+        rf_init_struct: 11-element [u32 x10, u16, u8] tuple/list
+        rf_rccal_bytes: 11 raw bytes (laterally serialized with 3-byte pads)
+        rf_apb_structs: list of [b0, b1, u32] or None/[] for h=0
+        """
+        from unicorn.arm64_const import (UC_ARM64_REG_SP, UC_ARM64_REG_LR,
+                                         UC_ARM64_REG_X0, UC_ARM64_REG_X1,
+                                         UC_ARM64_REG_X2, UC_ARM64_REG_X3,
+                                         UC_ARM64_REG_X4, UC_ARM64_REG_X5,
+                                         UC_ARM64_REG_X30, UC_ARM64_REG_PC)
+        u = self.uc
+        self.add_calls = []
+        self.completed = False
+
+        # config ifc object: [this+8] -> cfgobj, cfgobj.vtable+408 -> >= 0x4b1
+        enc = self.HEAP + 0x20000
+        cfg = self.HEAP + 0x21000
+        cfg_vt = self.HEAP + 0x22000
+        self._put64(enc + 8, cfg)
+        self._put64(cfg, cfg_vt)
+        # vtable+408 (slot 51) returns a capacity value (>=0x4b1).  Point it
+        # at a value-returning stub (x0 = 0x4b1) to satisfy the guard.
+        self._stub_cap = self.STUBPAGE + 0x500
+        self.uc.mem_write(self._stub_cap, struct.pack("<I", 0x52809620)
+                          + struct.pack("<I", 0xd65f03c0))  # mov w0,#0x4b1; ret
+        self._put64(cfg_vt + 408, self._stub_cap)
+        # record the capacity stub in the driver hook handler
+        self._driver_return_hook = self._stub_cap
+
+        # synthetic struct memory
+        ri = self.HEAP + 0x23000
+        rcc = self.HEAP + 0x24000
+        # rf_init: 10 u32 @ 0,4..36, u16 @ 40, u8 @ 42
+        u32s = list(rf_init_struct[:10]) + [0] * (10 - len(rf_init_struct[:10]))
+        for i, v in enumerate(u32s):
+            u.mem_write(ri + i * 4, struct.pack("<I", v & 0xFFFFFFFF))
+        u16 = rf_init_struct[10] if len(rf_init_struct) > 10 else 0
+        u.mem_write(ri + 40, struct.pack("<H", u16 & 0xFFFF))
+        u8 = rf_init_struct[11] if len(rf_init_struct) > 11 else 0
+        u.mem_write(ri + 42, bytes([u8 & 0xFF]))
+        # rf_rccal: bytes [0..10]
+        rcc_bytes = bytes(rf_rccal_bytes[:11]) + b"\x00" * (11 - len(rf_rccal_bytes[:11]))
+        u.mem_write(rcc, rcc_bytes)
+        # rf_apb array: stride 8, [b0]u8 [b1]u8 pad pad [4]u32
+        apb_count = len(rf_apb_structs) if rf_apb_structs else 0
+        apb_mem = self.HEAP + 0x25000
+        for i, apb in enumerate(rf_apb_structs or []):
+            b0, b1, a32 = (list(apb) + [0, 0, 0])[:3]
+            u.mem_write(apb_mem + i * 8, bytes([b0 & 0xFF, b1 & 0xFF, 0, 0]))
+            u.mem_write(apb_mem + i * 8 + 4, struct.pack("<I", a32 & 0xFFFFFFFF))
+
+        txn = self._make_transaction()
+        u.reg_write(UC_ARM64_REG_SP, self.STACK + self.STACKSZ - 0x1000)
+        u.reg_write(UC_ARM64_REG_LR, self._stub_stop)
+        u.reg_write(UC_ARM64_REG_X0, enc)
+        u.reg_write(UC_ARM64_REG_X1, txn)
+        u.reg_write(UC_ARM64_REG_X2, ri)
+        u.reg_write(UC_ARM64_REG_X3, rcc)
+        u.reg_write(UC_ARM64_REG_X4, apb_count)
+        u.reg_write(UC_ARM64_REG_X5, apb_mem if apb_count else 0)
+        try:
+            u.emu_start(FN_ESW_GCM_RF_SET_FREQUENCY_PLAN, 0, count=60000)
+        except Exception as exc:
+            raise HarnessError("rf_set_frequency_plan slice failed at %#x: %s"
+                               % (u.reg_read(UC_ARM64_REG_PC), exc)) from exc
+        if not self.add_calls:
+            raise HarnessError("rf_set_frequency_plan produced no Add()")
+        return list(self.add_calls)
