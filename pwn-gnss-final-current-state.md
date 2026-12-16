@@ -377,3 +377,40 @@ Nuxel Maps + GNOME Maps + Weather live; offline/reboot/regression acceptance.
   their order; the 0x000B absolute pseudorange/ephemeris reconstruction; any
   hardware trial (no command sent); production service/GeoClue/portal; both
   Maps apps; offline/reboot acceptance.
+
+## 2026-12-16 session XIV — transaction serializer + ESW RPC catalog recovered
+
+- Live handset re-verified over ZeroTier (`root@10.11.12.99`, WIN-CLIENT spoof
+  hostname, Exynos 9820 beyond2lte, kernel `4.14.253-gf7194c1d15ed-dirty #5`).
+  The phone had been boot-looping on `nuxel-ssp-bridge` firmware flash
+  (`reliable_rpc write: Operation canceled` -> exit 70 -> rail release); on the
+  latest boot (bf315ac6) the flash succeeded after 50.7s (`rc=0`, WHOAMI 0x55,
+  `nuxel_stream accept enable=3`), and the MCU is now out of reset with fresh
+  accel+gyro streaming, a single `/dev/ttyBCM`+`/dev/bbd_sensor` owner, and zero
+  failed units.  No firmware reload, no second transport, no reset-on-read
+  attributes, no flash from this session.
+- Phase 2: `make -C tools/s10plus/ssp-runtime OUT=/tmp/nuxel-ssp-helpers check`
+  passes; `test_meif_measurement_layout.py` 4/4 re-run, decoder facts preserved.
+- Phase 3 (transaction serializer recovered, commit 7fcb356c):
+  - Recovered GlMeSrdTransaction layout and Add/AddMethodHeader/AddMethodData/
+    Complete (0x49541c/0x4954b0/0x495520/0x495674) plus SetDacData (0x494c3c)
+    method-record wire layout: `byte0 flags`, then records
+    `payload_len(u8) method_id(u8) sub_id(u8) payload(len)`.
+  - Add builds a 3-byte method header `[len&0xff, ((len>>2)&0xc0)|(method_id&0xff)
+    |((len>>5)&0x20), sub_id]`, bit-packed by AddMethodData.
+  - Recovered the complete ESW RPC (method_id, sub_id) catalog: 7 families
+    (GCM 0x0, STM 0x1, HRM 0x2, TIM 0x3, JD 0x4, RM 0x5, SAT 0x6, GEOMGR 0x7)
+    with ~70 methods, each read from immediate operands before the Add call.
+    GNSS acquisition crosses GCM (RF/freq-plan/standby), TIM (measurement
+    interval), JD (aiding), RM (receiver/search pivot/limits), SAT (init/aid/
+    track/kill).
+  - `TransactionRpcSlice` executes real `esw_gcm_rpc_get_version` and
+    `esw_gcm_rpc_standby` machine code under Unicorn and confirms the exact Add
+    sequences: get_version = (method 0, sub 0), standby = (method 0, sub 0xd).
+  - `meif_transaction.py` + `test_meif_transaction.py` (21 tests) and
+    `extract_rpc_methods.py` wired into `make check` (137 runtime tests total).
+- Still open (unchanged priority): the exact bit-buffer vtable semantics
+  (+24/+32/+56/+352) for byte-exact output, the per-command payload struct
+  layouts, the exact cross-`GlReqSm`/`GlMeSrdCtrlSm` ordering, ephemeris/nav
+  message wire layout, then the supervised acquisition trial.  No acquisition
+  command sent, no fix claimed, no merge/release.
