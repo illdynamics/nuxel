@@ -1,0 +1,2461 @@
+  [11] .rodata           PROGBITS         0000000000015f60  00015f60
+  [14] .text             PROGBITS         0000000000027000  00027000
+=== strings with offsets ===
+   843c _ZN7android15FPBAuthUserInfo17set_all_user_infoERKNS_7String8EPci
+   847e _ZN7android15FPBAuthUserInfo19reset_all_user_infoEv
+   892c _ZN7android13BAuthUserInfo17set_all_user_infoERKNS_7String8EPci
+   896c _ZN7android13BAuthUserInfo19reset_all_user_infoEv
+   ecbf BAuth_Identify_Do
+   ecd1 BAuth_Identify_Final
+   ece6 BAuth_Identify_Init
+   ee07 _ZN7android13FidoFormatter19makeSetIdentifyDataEPNS_6VectorIhEEPKhlS5_l
+  161f0 identify force close
+  164a2 BAuth_Identify_Init set_all_user_info rv : %d
+  16993 identify get_userid is wrong : %d
+  17238 identify : retrieveMetaData is not existed : %d
+  17268 identify BAUTH_OP_CODE_LATE_TEMPLATE_UPDATE fail : %d
+  17ae9 identify retrivedata fail : %d
+  17b08 identify retrivealltemplates is null
+  17c58 makeSetIdentifyData : input is invalid
+  17f67 identify send_hat_hmackey fail : %d
+  18514 FPBAuthService::getEnrolledBioIdxList set_all_user_info fail : %d
+  188c1 BAuth_Identify_Init m_template_out_idlist_len = 0
+  188f3 BAuth_Identify_Do Fail BAD_QUALITY or Identify Fail : %d 
+  18e3c create identify thread fail
+  1950b identify check_request_flag BAuthSensorControl_DeviceEnableInt Enable Error : %d
+  1a101 identify gid != m_active_group %d, %d
+  1a260 BAuth_Identify_Do Fail
+  1a68c identify retrieveMetaData SEC_AUTH_ID fail : %d
+  1b1cf identify system fail BAuthSensorControl_DeviceEnableInt Disable Error : %d
+  1bbcd identify check_file_size err : %d
+  1c0b6 the current identify thread is already terminated.. crnt = %d , old = %d 
+  1c125 BAuth_Identify_Final Fail
+  1c4d1 BAuth_Identify_Init m_identify_template_multi_in_data_len=0, reset_user_info rv : %d
+  1c526 identify BAUTH_NEED_LOOP BAuthSensorControl_DeviceEnableInt Enable Error : %d
+  1d1cc BAuth_Identify_Init Fail
+  1e140 BAuth_Identify_Init new_user_info rv : %d
+  1e5d9 identify BAUTH_OP_CODE_GET_AUTH_ID fail : %d
+=== around 17000 strings ===
+    27c Android
+   7496 {s|7
+   7560 qEsM
+   758e $n15
+   75ea JH$i
+   7604 ;=av
+   764c 6j^|
+   7739 T7*#
+   7768 6qff
+   7793 X&A:
+   77c2 '%BO|
+   785d 8|MO
+   7931 :zc*HYx
+   79b7 SLR9+t
+   79ef 8W^d
+   79f4 >3!#
+   7a31 yCz&
+   7a69 w~' 
+   7a8f BB(<!
+   7a9a jMP)
+   7aac m.?y
+   7b60 <@V\
+   7bda f@ >
+   7cd3 I((I
+   7d97 d8xr
+   7de3 |~)y
+   7e62 $N<%
+   7edc !2dTVO=][%
+   7f59 w=nk5
+   7f63 G #+
+   7f85 gp8V
+   7f93 NR(OX
+   8023 jmdU
+   8046 ,UnpW
+   8086 Kj&L
+   80b7 gag-Q
+   80cb lHsW
+   80fc TKRaN`t8
+   8159 (>Z&
+   8170 4yn-
+   8186 2+xLY
+   8192 :YW{=n<
+   819a wS<iZ
+   81ad __cxa_atexit
+   81ba __cxa_finalize
+   81c9 _ZN7android15FPBAuthUserInfo11delete_infoERKNS_7String8Ei
+   8203 _ZN7android15FPBAuthUserInfo12is_user_infoERKNS_7String8E
+   823d _ZN7android15FPBAuthUserInfo13new_user_infoERKNS_7String8E
+   8278 _ZN7android15FPBAuthUserInfo14get_templateidERKNS_7String8EiPcPi
+   82b9 _ZN7android15FPBAuthUserInfo15reset_user_infoERKNS_7String8E
+   82f6 _ZN7android15FPBAuthUserInfo16delete_user_infoERKNS_7String8E
+   8334 _ZN7android15FPBAuthUserInfo16get_req_bioindexERKNS_7String8EPi
+   8374 _ZN7android15FPBAuthUserInfo16insert_user_infoERKNS_7String8EiPci
+   83b6 _ZN7android15FPBAuthUserInfo17get_bioindex_listERKNS_7String8EPcPi
+   83f9 _ZN7android15FPBAuthUserInfo17get_template_listERKNS_7String8EPcPi
+   843c _ZN7android15FPBAuthUserInfo17set_all_user_infoERKNS_7String8EPci
+   847e _ZN7android15FPBAuthUserInfo19reset_all_user_infoEv
+   84b2 _ZN7android15FPBAuthUserInfo23get_userinfo_list_countERKNS_7String8EPi
+   84f9 _ZN7android15FPBAuthUserInfo3getERKNS_7String8EPP11_templ_info
+   8538 _ZN7android16SortedVectorImpl3addEPKv
+   855e _ZN7android16SortedVectorImpl6removeEPKv
+   8587 _ZN7android7String85clearEv
+   85a3 _ZN7android7String85setToERKS0_
+   85c3 _ZN7android7String8C1ERKS0_
+   85df _ZN7android7String8C1Ev
+   85f7 _ZN7android7String8D1Ev
+   860f _ZNK7android16SortedVectorImpl7indexOfEPKv
+   863a __android_log_assert
+   864f __android_log_print
+   8663 __stack_chk_fail
+   8674 __strrchr_chk
+   8682 __vsprintf_chk
+   8691 calloc
+   8698 free
+   869d strlen
+   86a4 _ZN7android10VectorImpl13finish_vectorEv
+   86cd _ZN7android13BAuthUserInfo11delete_infoERKNS_7String8Ei
+   8705 _ZN7android13BAuthUserInfo12is_user_infoERKNS_7String8E
+   873d _ZN7android13BAuthUserInfo13new_user_infoERKNS_7String8E
+   8776 _ZN7android13BAuthUserInfo14get_templateidERKNS_7String8EiPcPi
+   87b5 _ZN7android13BAuthUserInfo15reset_user_infoERKNS_7String8E
+   87f0 _ZN7android13BAuthUserInfo16delete_user_infoERKNS_7String8E
+   882c _ZN7android13BAuthUserInfo16get_req_bioindexERKNS_7String8EPi
+   886a _ZN7android13BAuthUserInfo16insert_user_infoERKNS_7String8EiPci
+   88aa _ZN7android13BAuthUserInfo17get_bioindex_listERKNS_7String8EPcPi
+   88eb _ZN7android13BAuthUserInfo17get_template_listERKNS_7String8EPcPi
+   892c _ZN7android13BAuthUserInfo17set_all_user_infoERKNS_7String8EPci
+   896c _ZN7android13BAuthUserInfo19reset_all_user_infoEv
+   899e _ZN7android13BAuthUserInfo23get_userinfo_list_countERKNS_7String8EPi
+   89e3 _ZN7android13BAuthUserInfo3getERKNS_7String8EPP11_templ_info
+   8a20 _ZN7android13BAuthUserInfoC1Ei
+   8a3f _ZN7android13BAuthUserInfoC1Ev
+   8a5e _ZN7android13BAuthUserInfoC2Ei
+   8a7d _ZN7android13BAuthUserInfoC2Ev
+   8a9c _ZN7android13BAuthUserInfoD0Ev
+   8abb _ZN7android13BAuthUserInfoD1Ev
+   8ada _ZN7android13BAuthUserInfoD2Ev
+   8af9 _ZN7android16SortedVectorImplC2Emj
+   8b1c _ZN7android16SortedVectorImplD2Ev
+   8b3e _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8EP11_templ_infoEEE10do_compareEPKvS8_
+   8ba0 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8EP11_templ_infoEEE10do_destroyEPvm
+   8bff _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8EP11_templ_infoEEE12do_constructEPvm
+   8c60 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8EP11_templ_infoEEE15do_move_forwardEPvPKvm
+   8cc7 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8EP11_templ_infoEEE16do_move_backwardEPvPKvm
+   8d2f _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8EP11_templ_infoEEE7do_copyEPvPKvm
+   8d8d _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8EP11_templ_infoEEE8do_splatEPvPKvm
+   8dec _ZTVN7android12SortedVectorINS_16key_value_pair_tINS_7String8EP11_templ_infoEEEE
+   8e3d _ZTVN7android13BAuthUserInfoE
+   8e5b _ZTVN7android15FPBAuthUserInfoE
+   8e7b _ZdlPv
+   8e82 _Znwm
+   8e88 memmove
+   8e90 strcmp
+   8e97 _ZN7android21FPBAuthServiceStorage10deleteCBGEENS_7String8E
+   8ed3 _ZN7android21FPBAuthServiceStorage12readMetaDataEiNS_7String8EPhPj
+   8f16 _ZN7android21FPBAuthServiceStorage13deleteCBGEAllEv
+   8f4a _ZN7android21FPBAuthServiceStorage13readATemplateERNS_7String8EjPhPj
+   8f8f _ZN7android21FPBAuthServiceStorage13writeMetaDataEiNS_7String8EPhj
+   8fd2 _ZN7android21FPBAuthServiceStorage13writeTemplateERNS_7String8EjPhj
+   9016 _ZN7android21FPBAuthServiceStorage14deleteMetadataEv
+   904b _ZN7android21FPBAuthServiceStorage14deleteTemplateENS_7String8Ej
+   908c _ZN7android21FPBAuthServiceStorage14readUserIdListEPh
+   90c2 _ZN7android21FPBAuthServiceStorage16readAllTemplatesERNS_7String8EPhPjS4_
+   910c _ZN7android21FPBAuthServiceStorage18readSensorTestDataEiPhPj
+   9149 _ZN7android21FPBAuthServiceStorage18readUserIdListSizeEPj
+   9183 _ZN7android21FPBAuthServiceStorage22deleteSensorTestResultEi
+   91c0 _ZN7android21FPBAuthServiceStorage9deleteAllEv
+   91ef _ZN7android21FPBAuthServiceStorage9deleteBDSEv
+   921e _ZN7android7String812appendFormatEPKcz
+   9245 _ZN7android7String85setToEPKc
+   9263 _ZN7android7String86appendEPKc
+   9282 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8EiEEE10do_compareEPKvS6_
+   92d7 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8EiEEE10do_destroyEPvm
+   9329 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8EiEEE12do_constructEPvm
+   937d _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8EiEEE15do_move_forwardEPvPKvm
+   93d7 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8EiEEE16do_move_backwardEPvPKvm
+   9432 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8EiEEE7do_copyEPvPKvm
+   9483 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8EiEEE8do_splatEPvPKvm
+   94d5 _ZNK7android7String86lengthEv
+   94f3 _ZTVN7android12SortedVectorINS_16key_value_pair_tINS_7String8EiEEEE
+   9537 _ZTVN7android21FPBAuthServiceStorageE
+   955d __errno
+   9565 __memcpy_chk
+   9572 __strlen_chk
+   957f access
+   9586 closedir
+   958f fclose
+   9596 fflush
+   959d fileno
+   95a4 fopen
+   95aa fread_unlocked
+   95b9 fseek
+   95bf fsync
+   95c5 ftell
+   95cb fwrite_unlocked
+   95db memset
+   95e2 mkdir
+   95e8 opendir
+   95f0 readdir
+   95f8 rename
+   95ff rewind
+   9606 rmdir
+   960c statfs
+   9613 unlink
+   961a vsnprintf
+   9624 _ZN7android16BAuthInfoStorage10deleteCBGEENS_7String8E
+   965b _ZN7android16BAuthInfoStorage13deleteCBGEAllEv
+   968a _ZN7android16BAuthInfoStorage13isExistUserIDERNS_7String8ES2_
+   96c8 _ZN7android16BAuthInfoStorage13storeMetaDataEiNS_7String8EPhj
+   9706 _ZN7android16BAuthInfoStorage13storeTemplateERNS_7String8EjPhj
+   9745 _ZN7android16BAuthInfoStorage14deleteMetadataEv
+   9775 _ZN7android16BAuthInfoStorage14deleteTemplateENS_7String8Ej
+   97b1 _ZN7android16BAuthInfoStorage16retrieveMetaDataEiNS_7String8EPhPj
+   97f3 _ZN7android16BAuthInfoStorage16retrieveTemplateERNS_7String8EjPhPj
+   9836 _ZN7android16BAuthInfoStorage18readSensorTestDataEiPhPj
+   986e _ZN7android16BAuthInfoStorage18retrieveUserIDListEPh
+   98a3 _ZN7android16BAuthInfoStorage20retrieveAllTemplatesERNS_7String8EPhPjS4_
+   98ec _ZN7android16BAuthInfoStorage22deleteSensorTestResultEi
+   9924 _ZN7android16BAuthInfoStorage22retrieveUserIDListSizeEPj
+   995d _ZN7android16BAuthInfoStorage9deleteAllEv
+   9987 _ZN7android16BAuthInfoStorage9deleteBDSEv
+   99b1 _ZN7android16BAuthInfoStorageC1Ei
+   99d3 _ZN7android16BAuthInfoStorageC1Ev
+   99f5 _ZN7android16BAuthInfoStorageC2Ei
+   9a17 _ZN7android16BAuthInfoStorageC2Ev
+   9a39 _ZN7android16BAuthInfoStorageD0Ev
+   9a5b _ZN7android16BAuthInfoStorageD1Ev
+   9a7d _ZN7android16BAuthInfoStorageD2Ev
+   9a9f _ZTVN7android16BAuthInfoStorageE
+   9ac0 _ZN7android20FPBAuthSensorControl10SensorTypeEi
+   9af0 _ZN7android20FPBAuthSensorControl11NoiseStatusEPi
+   9b22 _ZN7android20FPBAuthSensorControl12GetModelInfoEPh
+   9b55 _ZN7android20FPBAuthSensorControl12GetTSPStatusEPi
+   9b88 _ZN7android20FPBAuthSensorControl12GetWUHBCountEPi
+   9bbb _ZN7android20FPBAuthSensorControl12NoiseControlEi
+   9bed _ZN7android20FPBAuthSensorControl12SetSPIStatusEi
+   9c1f _ZN7android20FPBAuthSensorControl13SendCancelIPCEv
+   9c52 _ZN7android20FPBAuthSensorControl13SetFingerLockEi
+   9c85 _ZN7android20FPBAuthSensorControl15BAuthDeviceCtrlEi
+   9cba _ZN7android20FPBAuthSensorControl15BAuthDeviceOpenEv
+   9cef _ZN7android20FPBAuthSensorControl15GetSensorOrientEPi
+   9d25 _ZN7android20FPBAuthSensorControl16BAuthDeviceCloseEv
+   9d5b _ZN7android20FPBAuthSensorControl16BAuthDeviceReadyEi
+   9d91 _ZN7android20FPBAuthSensorControl16BAuthDeviceResetEv
+   9dc7 _ZN7android20FPBAuthSensorControl16SendCancelSignalEv
+   9dfd _ZN7android20FPBAuthSensorControl17BAuthDeviceResumeEv
+   9e34 _ZN7android20FPBAuthSensorControl18BAuthDeviceSpiCtrlEi
+   9e6c _ZN7android20FPBAuthSensorControl18BAuthDeviceSuspendEv
+   9ea4 _ZN7android20FPBAuthSensorControl18BAuthDeviceWaitIPCEii
+   9edd _ZN7android20FPBAuthSensorControl18BAuthDeviceWaitIntEii
+   9f16 _ZN7android20FPBAuthSensorControl19BAuthPostDeviceCtrlEv
+   9f4f _ZN7android20FPBAuthSensorControl20BAuthDeviceEnableIPCEi
+   9f89 _ZN7android20FPBAuthSensorControl20BAuthDeviceEnableIntEi
+   9fc3 _ZN7android20FPBAuthSensorControl20BAuthDevicePowerCtrlEi
+   9ffd _ZN7android20FPBAuthSensorControl21BAuthDeviceCpuSpeedUpEi
+   a038 _ZN7android20FPBAuthSensorControl21BAuthregisterCallbackEPFiPvES1_
+   a07b _ZN7android20FPBAuthSensorControl22read_sysfs_siop_statusEv
+   a0b7 _ZN7android20FPBAuthSensorControl23write_sysfs_siop_statusEv
+   a0f4 _ZN7android20FPBAuthSensorControlC1Ev
+   a11a _ZN7android20FPBAuthSensorControlC2Ev
+   a140 _ZTVN7android20FPBAuthSensorControlE
+   a165 __open_2
+   a16e __write_chk
+   a17a atoi
+   a17f close
+   a185 fpDeviceClose
+   a193 fpDeviceCpuSpeedup
+   a1a6 fpDeviceEnableInt
+   a1b8 fpDeviceLDOCtrl
+   a1c8 fpDeviceOpen
+   a1d5 fpDevicePowerCtrl
+   a1e7 fpDeviceReset
+   a1f5 fpDeviceResume
+   a204 fpDeviceSensorType
+   a217 fpDeviceSetFingerLock
+   a22d fpDeviceSpiCtl
+   a23c fpDeviceSuspend
+   a24c fpDeviceWaitInt
+   a25c fpGetSensorOrient
+   a26e fpRegisterCallback
+   a281 fpSendCancelSignal
+   a294 fpSetSPIStatus
+   a2a3 getpid
+   a2aa property_get
+   a2b7 read
+   a2bc sched_setaffinity
+   a2ce _ZN7android22FPDLBAuthSensorControl10SensorTypeEi
+   a300 _ZN7android22FPDLBAuthSensorControl11NoiseStatusEPi
+   a334 _ZN7android22FPDLBAuthSensorControl12GetModelInfoEPh
+   a369 _ZN7android22FPDLBAuthSensorControl12GetTSPStatusEPi
+   a39e _ZN7android22FPDLBAuthSensorControl12GetWUHBCountEPi
+   a3d3 _ZN7android22FPDLBAuthSensorControl12NoiseControlEi
+   a407 _ZN7android22FPDLBAuthSensorControl12SetSPIStatusEi
+   a43b _ZN7android22FPDLBAuthSensorControl13SendCancelIPCEv
+   a470 _ZN7android22FPDLBAuthSensorControl13SetFingerLockEi
+   a4a5 _ZN7android22FPDLBAuthSensorControl15BAuthDeviceCtrlEi
+   a4dc _ZN7android22FPDLBAuthSensorControl15BAuthDeviceOpenEv
+   a513 _ZN7android22FPDLBAuthSensorControl15GetSensorOrientEPi
+   a54b _ZN7android22FPDLBAuthSensorControl16BAuthDeviceCloseEv
+   a583 _ZN7android22FPDLBAuthSensorControl16BAuthDeviceReadyEi
+   a5bb _ZN7android22FPDLBAuthSensorControl16BAuthDeviceResetEv
+   a5f3 _ZN7android22FPDLBAuthSensorControl16SendCancelSignalEv
+   a62b _ZN7android22FPDLBAuthSensorControl17BAuthDeviceResumeEv
+   a664 _ZN7android22FPDLBAuthSensorControl18BAuthDeviceSpiCtrlEi
+   a69e _ZN7android22FPDLBAuthSensorControl18BAuthDeviceSuspendEv
+   a6d8 _ZN7android22FPDLBAuthSensorControl18BAuthDeviceWaitIPCEii
+   a713 _ZN7android22FPDLBAuthSensorControl18BAuthDeviceWaitIntEii
+   a74e _ZN7android22FPDLBAuthSensorControl19BAuthPostDeviceCtrlEv
+   a789 _ZN7android22FPDLBAuthSensorControl20BAuthDeviceEnableIPCEi
+   a7c5 _ZN7android22FPDLBAuthSensorControl20BAuthDeviceEnableIntEi
+   a801 _ZN7android22FPDLBAuthSensorControl20BAuthDevicePowerCtrlEi
+   a83d _ZN7android22FPDLBAuthSensorControl21BAuthDeviceCpuSpeedUpEi
+   a87a _ZN7android22FPDLBAuthSensorControl21BAuthregisterCallbackEPFiPvES1_
+   a8bf _ZN7android22FPDLBAuthSensorControl22read_sysfs_siop_statusEv
+   a8fd _ZN7android22FPDLBAuthSensorControl23write_sysfs_siop_statusEv
+   a93c _ZN7android22FPDLBAuthSensorControlC1Ev
+   a964 _ZN7android22FPDLBAuthSensorControlC2Ev
+   a98c _ZTVN7android22FPDLBAuthSensorControlE
+   a9b3 egisFpDeviceCPUSpeedup
+   a9ca egisFpDeviceClose
+   a9dc egisFpDeviceEEPROMEnable
+   a9f5 egisFpDeviceEnableInt
+   aa0b egisFpDeviceOpen
+   aa1c egisFpDevicePowerCtrl
+   aa32 egisFpDevicePowerCtrl_ET510
+   aa4e egisFpDeviceReset
+   aa60 egisFpDeviceSetClock
+   aa75 egisFpDeviceWaitInt
+   aa89 egisfpDeviceSensorType
+   aaa0 egisfpDeviceSetFingerLock
+   aaba egisfpGetSensorOrient
+   aad0 egisfpRegisterCallback
+   aae7 egisfpSetSPIStatus
+   aafa _ZN7android23FPGDXBAuthSensorControl10SensorTypeEi
+   ab2d _ZN7android23FPGDXBAuthSensorControl11NoiseStatusEPi
+   ab62 _ZN7android23FPGDXBAuthSensorControl12GetModelInfoEPh
+   ab98 _ZN7android23FPGDXBAuthSensorControl12GetTSPStatusEPi
+   abce _ZN7android23FPGDXBAuthSensorControl12GetWUHBCountEPi
+   ac04 _ZN7android23FPGDXBAuthSensorControl12NoiseControlEi
+   ac39 _ZN7android23FPGDXBAuthSensorControl12SetSPIStatusEi
+   ac6e _ZN7android23FPGDXBAuthSensorControl13SendCancelIPCEv
+   aca4 _ZN7android23FPGDXBAuthSensorControl13SetFingerLockEi
+   acda _ZN7android23FPGDXBAuthSensorControl15BAuthDeviceCtrlEi
+   ad12 _ZN7android23FPGDXBAuthSensorControl15BAuthDeviceOpenEv
+   ad4a _ZN7android23FPGDXBAuthSensorControl15GetSensorOrientEPi
+   ad83 _ZN7android23FPGDXBAuthSensorControl16BAuthDeviceCloseEv
+   adbc _ZN7android23FPGDXBAuthSensorControl16BAuthDeviceReadyEi
+   adf5 _ZN7android23FPGDXBAuthSensorControl16BAuthDeviceResetEv
+   ae2e _ZN7android23FPGDXBAuthSensorControl16SendCancelSignalEv
+   ae67 _ZN7android23FPGDXBAuthSensorControl17BAuthDeviceResumeEv
+   aea1 _ZN7android23FPGDXBAuthSensorControl18BAuthDeviceSpiCtrlEi
+   aedc _ZN7android23FPGDXBAuthSensorControl18BAuthDeviceSuspendEv
+   af17 _ZN7android23FPGDXBAuthSensorControl18BAuthDeviceWaitIPCEii
+   af53 _ZN7android23FPGDXBAuthSensorControl18BAuthDeviceWaitIntEii
+   af8f _ZN7android23FPGDXBAuthSensorControl19BAuthPostDeviceCtrlEv
+   afcb _ZN7android23FPGDXBAuthSensorControl20BAuthDeviceEnableIPCEi
+   b008 _ZN7android23FPGDXBAuthSensorControl20BAuthDeviceEnableIntEi
+   b045 _ZN7android23FPGDXBAuthSensorControl20BAuthDevicePowerCtrlEi
+   b082 _ZN7android23FPGDXBAuthSensorControl21BAuthDeviceCpuSpeedUpEi
+   b0c0 _ZN7android23FPGDXBAuthSensorControl21BAuthregisterCallbackEPFiPvES1_
+   b106 _ZN7android23FPGDXBAuthSensorControl22read_sysfs_siop_statusEv
+   b145 _ZN7android23FPGDXBAuthSensorControl23write_sysfs_siop_statusEv
+   b185 _ZN7android23FPGDXBAuthSensorControlC1Ev
+   b1ae _ZN7android23FPGDXBAuthSensorControlC2Ev
+   b1d7 _ZTVN7android23FPGDXBAuthSensorControlE
+   b1ff gfCpuSpeedup
+   b20c gfDeviceClose
+   b21a gfDeviceCtrl
+   b227 gfDeviceEnableInt
+   b239 gfDeviceOpen
+   b246 gfDevicePowerCtrl
+   b258 gfDeviceReset
+   b266 gfDeviceSpiCtr
+   b275 gfDeviceWaitInt
+   b285 gfGetModelInfo
+   b294 gfGetSensorOrient
+   b2a6 gfRegisterCallback
+   b2b9 gfSendCancelSignal
+   b2cc gfSensorType
+   b2d9 gfSetFingerLock
+   b2e9 gfSetSPIStatus
+   b2f8 _ZN7android26FPGDXOPTBAuthSensorControl10SensorTypeEi
+   b32e _ZN7android26FPGDXOPTBAuthSensorControl11NoiseStatusEPi
+   b366 _ZN7android26FPGDXOPTBAuthSensorControl12GetModelInfoEPh
+   b39f _ZN7android26FPGDXOPTBAuthSensorControl12GetTSPStatusEPi
+   b3d8 _ZN7android26FPGDXOPTBAuthSensorControl12GetWUHBCountEPi
+   b411 _ZN7android26FPGDXOPTBAuthSensorControl12NoiseControlEi
+   b449 _ZN7android26FPGDXOPTBAuthSensorControl12SetSPIStatusEi
+   b481 _ZN7android26FPGDXOPTBAuthSensorControl13SendCancelIPCEv
+   b4ba _ZN7android26FPGDXOPTBAuthSensorControl13SetFingerLockEi
+   b4f3 _ZN7android26FPGDXOPTBAuthSensorControl15BAuthDeviceCtrlEi
+   b52e _ZN7android26FPGDXOPTBAuthSensorControl15BAuthDeviceOpenEv
+   b569 _ZN7android26FPGDXOPTBAuthSensorControl15GetSensorOrientEPi
+   b5a5 _ZN7android26FPGDXOPTBAuthSensorControl16BAuthDeviceCloseEv
+   b5e1 _ZN7android26FPGDXOPTBAuthSensorControl16BAuthDeviceReadyEi
+   b61d _ZN7android26FPGDXOPTBAuthSensorControl16BAuthDeviceResetEv
+   b659 _ZN7android26FPGDXOPTBAuthSensorControl16SendCancelSignalEv
+   b695 _ZN7android26FPGDXOPTBAuthSensorControl17BAuthDeviceResumeEv
+   b6d2 _ZN7android26FPGDXOPTBAuthSensorControl18BAuthDeviceSpiCtrlEi
+   b710 _ZN7android26FPGDXOPTBAuthSensorControl18BAuthDeviceSuspendEv
+   b74e _ZN7android26FPGDXOPTBAuthSensorControl18BAuthDeviceWaitIPCEii
+   b78d _ZN7android26FPGDXOPTBAuthSensorControl18BAuthDeviceWaitIntEii
+   b7cc _ZN7android26FPGDXOPTBAuthSensorControl19BAuthPostDeviceCtrlEv
+   b80b _ZN7android26FPGDXOPTBAuthSensorControl20BAuthDeviceEnableIPCEi
+   b84b _ZN7android26FPGDXOPTBAuthSensorControl20BAuthDeviceEnableIntEi
+   b88b _ZN7android26FPGDXOPTBAuthSensorControl20BAuthDevicePowerCtrlEi
+   b8cb _ZN7android26FPGDXOPTBAuthSensorControl21BAuthDeviceCpuSpeedUpEi
+   b90c _ZN7android26FPGDXOPTBAuthSensorControl21BAuthregisterCallbackEPFiPvES1_
+   b955 _ZN7android26FPGDXOPTBAuthSensorControl22read_sysfs_siop_statusEv
+   b997 _ZN7android26FPGDXOPTBAuthSensorControl23write_sysfs_siop_statusEv
+   b9da _ZN7android26FPGDXOPTBAuthSensorControlC1Ev
+   ba06 _ZN7android26FPGDXOPTBAuthSensorControlC2Ev
+   ba32 _ZTVN7android26FPGDXOPTBAuthSensorControlE
+   ba5d gfOptCpuSpeedup
+   ba6d gfOptDeviceClose
+   ba7e gfOptDeviceCtrl
+   ba8e gfOptDeviceEnableInt
+   baa3 gfOptDeviceOpen
+   bab3 gfOptDevicePowerCtrl
+   bac8 gfOptDeviceReset
+   bad9 gfOptDeviceSpiCtr
+   baeb gfOptDeviceWaitInt
+   bafe gfOptGetModelInfo
+   bb10 gfOptGetSensorOrient
+   bb25 gfOptRegisterCallback
+   bb3b gfOptSendCancelSignal
+   bb51 gfOptSensorType
+   bb61 gfOptSetFingerLock
+   bb74 gfOptSetSPIStatus
+   bb86 QFPControl_DeviceClose
+   bb9d QFPControl_DeviceCpuSpeedup
+   bbb9 QFPControl_DeviceEnableIPC
+   bbd4 QFPControl_DeviceEnableInt
+   bbef QFPControl_DeviceGetModelInfo
+   bc0d QFPControl_DeviceGetTSPStatus
+   bc2b QFPControl_DeviceGetWUHBCount
+   bc49 QFPControl_DeviceNoiseControl
+   bc67 QFPControl_DeviceNoiseGetFlag
+   bc85 QFPControl_DeviceNoiseStatus
+   bca2 QFPControl_DeviceOpen
+   bcb8 QFPControl_DevicePowerCtrl
+   bcd3 QFPControl_DeviceReset
+   bcea QFPControl_DeviceSpiCtrl
+   bd03 QFPControl_DeviceWaitAbort
+   bd1e QFPControl_DeviceWaitIPC
+   bd37 QFPControl_DeviceWaitIPCAbort
+   bd55 QFPControl_DeviceWaitInt
+   bd6e _ZN7android22FPQCBAuthSensorControl10SensorTypeEi
+   bda0 _ZN7android22FPQCBAuthSensorControl11NoiseStatusEPi
+   bdd4 _ZN7android22FPQCBAuthSensorControl12GetModelInfoEPh
+   be09 _ZN7android22FPQCBAuthSensorControl12GetTSPStatusEPi
+   be3e _ZN7android22FPQCBAuthSensorControl12GetWUHBCountEPi
+   be73 _ZN7android22FPQCBAuthSensorControl12NoiseControlEi
+   bea7 _ZN7android22FPQCBAuthSensorControl12SetSPIStatusEi
+   bedb _ZN7android22FPQCBAuthSensorControl13SendCancelIPCEv
+   bf10 _ZN7android22FPQCBAuthSensorControl13SetFingerLockEi
+   bf45 _ZN7android22FPQCBAuthSensorControl15BAuthDeviceCtrlEi
+   bf7c _ZN7android22FPQCBAuthSensorControl15BAuthDeviceOpenEv
+   bfb3 _ZN7android22FPQCBAuthSensorControl15GetSensorOrientEPi
+   bfeb _ZN7android22FPQCBAuthSensorControl16BAuthDeviceCloseEv
+   c023 _ZN7android22FPQCBAuthSensorControl16BAuthDeviceReadyEi
+   c05b _ZN7android22FPQCBAuthSensorControl16BAuthDeviceResetEv
+   c093 _ZN7android22FPQCBAuthSensorControl16SendCancelSignalEv
+   c0cb _ZN7android22FPQCBAuthSensorControl17BAuthDeviceResumeEv
+   c104 _ZN7android22FPQCBAuthSensorControl18BAuthDeviceSpiCtrlEi
+   c13e _ZN7android22FPQCBAuthSensorControl18BAuthDeviceSuspendEv
+   c178 _ZN7android22FPQCBAuthSensorControl18BAuthDeviceWaitIPCEii
+   c1b3 _ZN7android22FPQCBAuthSensorControl18BAuthDeviceWaitIntEii
+   c1ee _ZN7android22FPQCBAuthSensorControl19BAuthPostDeviceCtrlEv
+   c229 _ZN7android22FPQCBAuthSensorControl20BAuthDeviceEnableIPCEi
+   c265 _ZN7android22FPQCBAuthSensorControl20BAuthDeviceEnableIntEi
+   c2a1 _ZN7android22FPQCBAuthSensorControl20BAuthDevicePowerCtrlEi
+   c2dd _ZN7android22FPQCBAuthSensorControl21BAuthDeviceCpuSpeedUpEi
+   c31a _ZN7android22FPQCBAuthSensorControl21BAuthregisterCallbackEPFiPvES1_
+   c35f _ZN7android22FPQCBAuthSensorControl22read_sysfs_siop_statusEv
+   c39d _ZN7android22FPQCBAuthSensorControl23write_sysfs_siop_statusEv
+   c3dc _ZN7android22FPQCBAuthSensorControlC1Ev
+   c404 _ZN7android22FPQCBAuthSensorControlC2Ev
+   c42c _ZTVN7android22FPQCBAuthSensorControlE
+   c453 _ZN7android25FPEGOPTBAuthSensorControl10SensorTypeEi
+   c488 _ZN7android25FPEGOPTBAuthSensorControl11NoiseStatusEPi
+   c4bf _ZN7android25FPEGOPTBAuthSensorControl12GetModelInfoEPh
+   c4f7 _ZN7android25FPEGOPTBAuthSensorControl12GetTSPStatusEPi
+   c52f _ZN7android25FPEGOPTBAuthSensorControl12GetWUHBCountEPi
+   c567 _ZN7android25FPEGOPTBAuthSensorControl12NoiseControlEi
+   c59e _ZN7android25FPEGOPTBAuthSensorControl12SetSPIStatusEi
+   c5d5 _ZN7android25FPEGOPTBAuthSensorControl13SendCancelIPCEv
+   c60d _ZN7android25FPEGOPTBAuthSensorControl13SetFingerLockEi
+   c645 _ZN7android25FPEGOPTBAuthSensorControl15BAuthDeviceCtrlEi
+   c67f _ZN7android25FPEGOPTBAuthSensorControl15BAuthDeviceOpenEv
+   c6b9 _ZN7android25FPEGOPTBAuthSensorControl15GetSensorOrientEPi
+   c6f4 _ZN7android25FPEGOPTBAuthSensorControl16BAuthDeviceCloseEv
+   c72f _ZN7android25FPEGOPTBAuthSensorControl16BAuthDeviceReadyEi
+   c76a _ZN7android25FPEGOPTBAuthSensorControl16BAuthDeviceResetEv
+   c7a5 _ZN7android25FPEGOPTBAuthSensorControl16SendCancelSignalEv
+   c7e0 _ZN7android25FPEGOPTBAuthSensorControl17BAuthDeviceResumeEv
+   c81c _ZN7android25FPEGOPTBAuthSensorControl18BAuthDeviceSpiCtrlEi
+   c859 _ZN7android25FPEGOPTBAuthSensorControl18BAuthDeviceSuspendEv
+   c896 _ZN7android25FPEGOPTBAuthSensorControl18BAuthDeviceWaitIPCEii
+   c8d4 _ZN7android25FPEGOPTBAuthSensorControl18BAuthDeviceWaitIntEii
+   c912 _ZN7android25FPEGOPTBAuthSensorControl19BAuthPostDeviceCtrlEv
+   c950 _ZN7android25FPEGOPTBAuthSensorControl20BAuthDeviceEnableIPCEi
+   c98f _ZN7android25FPEGOPTBAuthSensorControl20BAuthDeviceEnableIntEi
+   c9ce _ZN7android25FPEGOPTBAuthSensorControl20BAuthDevicePowerCtrlEi
+   ca0d _ZN7android25FPEGOPTBAuthSensorControl21BAuthDeviceCpuSpeedUpEi
+   ca4d _ZN7android25FPEGOPTBAuthSensorControl21BAuthregisterCallbackEPFiPvES1_
+   ca95 _ZN7android25FPEGOPTBAuthSensorControl22read_sysfs_siop_statusEv
+   cad6 _ZN7android25FPEGOPTBAuthSensorControl23write_sysfs_siop_statusEv
+   cb18 _ZN7android25FPEGOPTBAuthSensorControlC1Ev
+   cb43 _ZN7android25FPEGOPTBAuthSensorControlC2Ev
+   cb6e _ZTVN7android25FPEGOPTBAuthSensorControlE
+   cb98 egisFpOptDeviceCPUSpeedup
+   cbb2 egisFpOptDeviceClose
+   cbc7 egisFpOptDeviceEEPROMEnable
+   cbe3 egisFpOptDeviceEnableInt
+   cbfc egisFpOptDeviceOpen
+   cc10 egisFpOptDevicePowerCtrl
+   cc29 egisFpOptDeviceReset
+   cc3e egisFpOptDeviceSetClock
+   cc56 egisFpOptDeviceWaitInt
+   cc6d egisfpOptDeviceSensorType
+   cc87 egisfpOptDeviceSetFingerLock
+   cca4 egisfpOptGetModelInfo
+   ccba egisfpOptGetSensorOrient
+   ccd3 egisfpOptRegisterCallback
+   cced egisfpOptSendCancelSignal
+   cd07 egisfpOptSetSPIStatus
+   cd1d _ZN7android18BAuthSensorControl29BAuthSensorControl_DeviceCtrlEi
+   cd5e _ZN7android18BAuthSensorControl29BAuthSensorControl_DeviceOpenEv
+   cd9f _ZN7android18BAuthSensorControl29BAuthSensorControl_SensorTypeEi
+   cde0 _ZN7android18BAuthSensorControl30BAuthSensorControl_DeviceCloseEv
+   ce22 _ZN7android18BAuthSensorControl30BAuthSensorControl_DeviceReadyEi
+   ce64 _ZN7android18BAuthSensorControl30BAuthSensorControl_DeviceResetEv
+   cea6 _ZN7android18BAuthSensorControl30BAuthSensorControl_NoiseStatusEPi
+   cee9 _ZN7android18BAuthSensorControl31BAuthSensorControl_DeviceResumeEv
+   cf2c _ZN7android18BAuthSensorControl31BAuthSensorControl_GetModelInfoEPh
+   cf70 _ZN7android18BAuthSensorControl31BAuthSensorControl_GetTSPStatusEPi
+   cfb4 _ZN7android18BAuthSensorControl31BAuthSensorControl_GetWUHBCountEPi
+   cff8 _ZN7android18BAuthSensorControl31BAuthSensorControl_NoiseControlEi
+   d03b _ZN7android18BAuthSensorControl31BAuthSensorControl_SetSPIStatusEi
+   d07e _ZN7android18BAuthSensorControl32BAuthSensorControl_DeviceSpiCtrlEi
+   d0c2 _ZN7android18BAuthSensorControl32BAuthSensorControl_DeviceSuspendEv
+   d106 _ZN7android18BAuthSensorControl32BAuthSensorControl_DeviceWaitIPCEii
+   d14b _ZN7android18BAuthSensorControl32BAuthSensorControl_DeviceWaitIntEii
+   d190 _ZN7android18BAuthSensorControl32BAuthSensorControl_SendCancelIPCEv
+   d1d4 _ZN7android18BAuthSensorControl32BAuthSensorControl_SetFingerLockEi
+   d218 _ZN7android18BAuthSensorControl33BAuthSensorControl_PostDeviceCtrlEv
+   d25d _ZN7android18BAuthSensorControl34BAuthSensorControl_DeviceEnableIPCEi
+   d2a3 _ZN7android18BAuthSensorControl34BAuthSensorControl_DeviceEnableIntEi
+   d2e9 _ZN7android18BAuthSensorControl34BAuthSensorControl_DevicePowerCtrlEi
+   d32f _ZN7android18BAuthSensorControl34BAuthSensorControl_GetSensorOrientEPi
+   d376 _ZN7android18BAuthSensorControl35BAuthSensorControl_DeviceCpuSpeedUpEi
+   d3bd _ZN7android18BAuthSensorControl35BAuthSensorControl_SendCancelSignalEv
+   d404 _ZN7android18BAuthSensorControl35BAuthSensorControl_registerCallbackEPFiPvES1_
+   d453 _ZN7android18BAuthSensorControlC1Eii
+   d478 _ZN7android18BAuthSensorControlC1Ev
+   d49c _ZN7android18BAuthSensorControlC2Eii
+   d4c1 _ZN7android18BAuthSensorControlC2Ev
+   d4e5 _ZN7android18BAuthSensorControlD0Ev
+   d509 _ZN7android18BAuthSensorControlD1Ev
+   d52d _ZN7android18BAuthSensorControlD2Ev
+   d551 _ZTVN7android18BAuthSensorControlE
+   d574 _ZN7android17FPBAuthSensorTest10sensortestEPNS_14FPBAuthServiceEii
+   d5b7 _ZN7android17FPBAuthSensorTest18controlop_callbackEPvjPhjS2_Pj
+   d5f6 _ZN7android17FPBAuthSensorTestC1Ev
+   d619 _ZN7android17FPBAuthSensorTestC2Ev
+   d63c _ZTVN7android17FPBAuthSensorTestE
+   d65e egisFpSensorTest
+   d66f gdxFpSensorTest
+   d67f qbtFpSensorTest
+   d68f synaFpSensorTest
+   d6a0 _ZN7android15BAuthSensorTest10sensortestEPNS_14FPBAuthServiceEii
+   d6e1 _ZN7android15BAuthSensorTestC1Ei
+   d702 _ZN7android15BAuthSensorTestC1Ev
+   d723 _ZN7android15BAuthSensorTestC2Ei
+   d744 _ZN7android15BAuthSensorTestC2Ev
+   d765 _ZN7android15BAuthSensorTestD0Ev
+   d786 _ZN7android15BAuthSensorTestD1Ev
+   d7a7 _ZN7android15BAuthSensorTestD2Ev
+   d7c8 _ZTVN7android15BAuthSensorTestE
+   d7e8 _ZN7android13BAuthOpResult10getRetTypeEv
+   d811 _ZN7android13BAuthOpResult11getRetValueEv
+   d83b _ZN7android13BAuthOpResult15KEY_IMAGE_WIDTHE
+   d868 _ZN7android13BAuthOpResult16KEY_IMAGE_HEIGHTE
+   d896 _ZN7android13BAuthOpResult17KEY_IMAGE_QUALITYE
+   d8c5 _ZN7android13BAuthOpResult19KEY_FAIL_ENROLL_CNTE
+   d8f6 _ZN7android13BAuthOpResult20KEY_TOTAL_ENROLL_CNTE
+   d928 _ZN7android13BAuthOpResult21KEY_ENROLL_PERCENTAGEE
+   d95b _ZN7android13BAuthOpResult22KEY_SUCCESS_ENROLL_CNTE
+   d98f _ZN7android13BAuthOpResult3getERKNS_7String8E
+   d9bd _ZN7android13BAuthOpResult3getEi
+   d9de _ZN7android13BAuthOpResult3setERKNS_7String8ERS1_
+   da10 _ZN7android13BAuthOpResult5startEv
+   da33 _ZN7android13BAuthOpResult8getCountEv
+   da59 _ZN7android13BAuthOpResult8nextItemERNS_7String8ES2_
+   da8e _ZN7android13BAuthOpResultC1Eii
+   daae _ZN7android13BAuthOpResultC1Ev
+   dacd _ZN7android13BAuthOpResultC2Eii
+   daed _ZN7android13BAuthOpResultC2Ev
+   db0c _ZN7android7String8C1EPKc
+   db26 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8ES2_EEE10do_compareEPKvS6_
+   db7d _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8ES2_EEE10do_destroyEPvm
+   dbd1 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8ES2_EEE12do_constructEPvm
+   dc27 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8ES2_EEE15do_move_forwardEPvPKvm
+   dc83 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8ES2_EEE16do_move_backwardEPvPKvm
+   dce0 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8ES2_EEE7do_copyEPvPKvm
+   dd33 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8ES2_EEE8do_splatEPvPKvm
+   dd87 _ZTVN7android12SortedVectorINS_16key_value_pair_tINS_7String8ES2_EEEE
+   ddcd _ZTVN7android13BAuthOpResultE
+   ddeb _ZN7android6Worker4joinEv
+   de05 _ZN7android6Worker5startEv
+   de20 _ZN7android6Worker6cancelEv
+   de3c _ZN7android6Worker6isDoneEv
+   de58 _ZN7android6Worker7taskingEPv
+   de76 _ZN7android6WorkerC1EPNS_4TaskE
+   de96 _ZN7android6WorkerC1Ev
+   dead _ZN7android6WorkerC2EPNS_4TaskE
+   decd _ZN7android6WorkerC2Ev
+   dee4 _ZN7android6WorkerD0Ev
+   defb _ZN7android6WorkerD1Ev
+   df12 _ZN7android6WorkerD2Ev
+   df29 _ZTVN7android6WorkerE
+   df3f pthread_create
+   df4e pthread_detach
+   df5d pthread_join
+   df6a usleep
+   df71 SHA256_Final
+   df7e SHA256_Init
+   df8a SHA256_Update
+   df98 _ZN7android12BAuthService10getVersionEPNS_7String8E
+   dfcc _ZN7android12BAuthService10pre_enrollEv
+   dff4 _ZN7android12BAuthService10sensortestEi
+   e01c _ZN7android12BAuthService10update_sidE15hw_auth_token_t
+   e054 _ZN7android12BAuthService11get_auth_idEv
+   e07d _ZN7android12BAuthService11post_enrollEv
+   e0a6 _ZN7android12BAuthService11pre_prepareEv
+   e0cf _ZN7android12BAuthService11processFIDOEPhiS1_Pi
+   e0ff _ZN7android12BAuthService12getTaVersionEPNS_7String8E
+   e135 _ZN7android12BAuthService12set_passwordENS_7String8ES1_
+   e16d _ZN7android12BAuthService13getSensorInfoEPNS_7String8E
+   e1a4 _ZN7android12BAuthService14isEnrolledUserENS_7String8Ei
+   e1dc _ZN7android12BAuthService15addWorkerToListEv
+   e209 _ZN7android12BAuthService15getSensorStatusEPi
+   e237 _ZN7android12BAuthService15navigation_modeEjj
+   e265 _ZN7android12BAuthService15resetWorkerListEi
+   e292 _ZN7android12BAuthService15verify_passwordENS_7String8ES1_
+   e2cd _ZN7android12BAuthService16legacy_enumerateEv
+   e2fb _ZN7android12BAuthService16setEnrollSessionEj
+   e329 _ZN7android12BAuthService16set_active_groupEjPh
+   e359 _ZN7android12BAuthService16updateWorkerListEv
+   e387 _ZN7android12BAuthService17setNotifyCallbackEPFvPK15fingerprint_msgE
+   e3cc _ZN7android12BAuthService18removeEnrolledUserENS_7String8E
+   e407 _ZN7android12BAuthService19getEnrolledMetaDataENS_7String8EPS1_
+   e447 _ZN7android12BAuthService19getSensorTestResultEPhPj
+   e47b _ZN7android12BAuthService20getEnrollRepeatCountEPi
+   e4ae _ZN7android12BAuthService21getEnrolledBioIdxListENS_7String8EiPS1_
+   e4f1 _ZN7android12BAuthService21getEnrolledTemplateIdENS_7String8EiPhPS1_
+   e536 _ZN7android12BAuthService21getEnrolledUserIdListEPNS_7String8E
+   e575 _ZN7android12BAuthService22removeEnrolledTemplateEji
+   e5aa _ZN7android12BAuthService5resetEi
+   e5cc _ZN7android12BAuthService6cancelEv
+   e5ef _ZN7android12BAuthService6enrollEP15hw_auth_token_tjj
+   e625 _ZN7android12BAuthService7prepareEii
+   e64a _ZN7android12BAuthService7requestEjPhjS1_jj
+   e676 _ZN7android12BAuthService8identifyEmj
+   e69c _ZN7android12BAuthService9cbge_modeEv
+   e6c2 _ZN7android12BAuthService9controlOpEjPhS1_jS1_Pj
+   e6f3 _ZN7android12BAuthService9getRBinfoEPNS_7String8E
+   e725 _ZN7android12BAuthServiceC1Ev
+   e743 _ZN7android12BAuthServiceC2Ev
+   e761 _ZN7android12BAuthServiceD0Ev
+   e77f _ZN7android12BAuthServiceD1Ev
+   e79d _ZN7android12BAuthServiceD2Ev
+   e7bb _ZN7android14FPBAuthService10sensortestEiiPNS_4TaskE
+   e7f0 _ZN7android14FPBAuthService10update_cidEv
+   e81a _ZN7android14FPBAuthService13recovery_modeEiiiPNS_4TaskE
+   e853 _ZN7android14FPBAuthService13set_asp_levelEi
+   e880 _ZN7android14FPBAuthService14is_new_matcherEv
+   e8ae _ZN7android14FPBAuthService14set_force_cbgeEv
+   e8dc _ZN7android14FPBAuthService14update_matcherEv
+   e90a _ZN7android14FPBAuthService15set_enroll_typeEi
+   e939 _ZN7android14FPBAuthService18get_security_levelEv
+   e96b _ZN7android14FPBAuthService19is_template_changedEv
+   e99e _ZN7android14FPBAuthService25setTadownloadCompleteFlagEb
+   e9d7 _ZN7android14FPBAuthService27set_wireless_charger_statusEi
+   ea12 _ZN7android14FPBAuthService9force_qdbEv
+   ea3a _ZN7android14FPBAuthServiceC1Ev
+   ea5a _ZN7android18wakeupNotiCallbackEPv
+   ea7d _ZN7android7String85setToEPKcm
+   ea9c _ZTVN7android12BAuthServiceE
+   eab9 _ZTVN7android7NewTaskINS_14FPBAuthServiceENS_7String8EmiiiEE
+   eaf6 _ZTVN7android7NewTaskINS_14FPBAuthServiceEP15hw_auth_token_tNS_7String8EjiiEE
+   eb44 _ZTVN7android7NewTaskINS_14FPBAuthServiceEiiiiiEE
+   eb76 _ZTVN7android7NewTaskINS_14FPBAuthServiceEjiiiiEE
+   eba8 __fread_chk
+   ebb4 cbge_start
+   ebbf malloc
+   ebc6 memcmp
+   ebcd memcpy
+   ebd4 pthread_mutex_lock
+   ebe7 pthread_mutex_unlock
+   ebfc remove
+   ec03 timer_create
+   ec10 timer_delete
+   ec1d timer_settime
+   ec2b BAuth_Cancel
+   ec38 BAuth_Close
+   ec44 BAuth_Control_OP
+   ec55 BAuth_Enroll_Do
+   ec65 BAuth_Enroll_Final
+   ec78 BAuth_Enroll_Init
+   ec8a BAuth_GetK_From_KM
+   ec9d BAuth_Get_Ta_Version
+   ecb2 BAuth_Hat_OP
+   ecbf BAuth_Identify_Do
+   ecd1 BAuth_Identify_Final
+   ece6 BAuth_Identify_Init
+   ecfa BAuth_Mutex_Ctl
+   ed0a BAuth_Open
+   ed15 BAuth_Prepare
+   ed23 BAuth_SessionClose
+   ed36 BAuth_SessionOpen
+   ed48 BAuth_Template_Migration
+   ed61 BAuth_Try_Mutex_Ctl
+   ed75 BAuth_Type_Check
+   ed86 _ZN7android10VectorImpl13editArrayImplEv
+   edaf _ZN7android10VectorImplC2Emj
+   edcc _ZN7android10VectorImplD2Ev
+   ede8 _ZN7android12INT64_TO_ARREmPhj
+   ee07 _ZN7android13FidoFormatter19makeSetIdentifyDataEPNS_6VectorIhEEPKhlS5_l
+   ee4f _ZN7android13FidoFormatter20makeSetChallengeDataEPNS_6VectorIhEEPKhl
+   ee94 _ZN7android13FidoFormatter24makeGetWrappedObjectDataEPNS_6VectorIhEEPKhlS5_l
+   eee1 _ZN7android14ARRAY_TO_INT32EPjPhj
+   ef03 _ZN7android14ARRAY_TO_INT64EPmPhj
+   ef25 _ZN7android14FPBAuthService10getVersionEPNS_7String8E
+   ef5b _ZN7android14FPBAuthService10kill_timerEv
+   ef85 _ZN7android14FPBAuthService10pre_enrollEv
+   efaf _ZN7android14FPBAuthService10update_bdsEv
+   efd9 _ZN7android14FPBAuthService10update_sidE15hw_auth_token_t
+   f013 _ZN7android14FPBAuthService11cancel_naviEv
+   f03e _ZN7android14FPBAuthService11get_auth_idEv
+   f069 _ZN7android14FPBAuthService11get_user_idEPNS_7String8Ei
+   f0a1 _ZN7android14FPBAuthService11post_enrollEv
+   f0cc _ZN7android14FPBAuthService11processFIDOEPhiS1_Pi
+   f0fe _ZN7android14FPBAuthService11update_cbgeEv
+   f129 _ZN7android14FPBAuthService12check_opcodeERjiiij
+   f15a _ZN7android14FPBAuthService12create_timerEv
+   f186 _ZN7android14FPBAuthService12getTaVersionEPNS_7String8E
+   f1be _ZN7android14FPBAuthService12noiseControlEi
+   f1ea _ZN7android14FPBAuthService12set_passwordENS_7String8ES1_
+   f224 _ZN7android14FPBAuthService12validate_cidEv
+   f250 _ZN7android14FPBAuthService13getBGEFromEFSEv
+   f27d _ZN7android14FPBAuthService13getBauthClassEv
+   f2aa _ZN7android14FPBAuthService13getSensorInfoEPNS_7String8E
+   f2e3 _ZN7android14FPBAuthService13get_fp_threadEv
+   f310 _ZN7android14FPBAuthService13new_cbge_modeEiPNS_4TaskE
+   f347 _ZN7android14FPBAuthService14common_prepareEi
+   f375 _ZN7android14FPBAuthService14fpSessionCloseEv
+   f3a3 _ZN7android14FPBAuthService14isEnrollStatusEv
+   f3d1 _ZN7android14FPBAuthService14isEnrolledUserENS_7String8Ei
+   f40b _ZN7android14FPBAuthService14readSensorTypeEPi
+   f43a _ZN7android14FPBAuthService14set_mWkr_countEi
+   f468 _ZN7android14FPBAuthService15fidoSetIdentifyEjPhS1_jS1_Pj
+   f4a2 _ZN7android14FPBAuthService15getCalibFromEFSEv
+   f4d1 _ZN7android14FPBAuthService15getSensorStatusEPi
+   f501 _ZN7android14FPBAuthService15is_Snsr_changedEv
+   f530 _ZN7android14FPBAuthService15navigation_modeEjiPNS_4TaskE
+   f56a _ZN7android14FPBAuthService15optHbmInterruptEj
+   f599 _ZN7android14FPBAuthService15set_noise_timerEi
+   f5c8 _ZN7android14FPBAuthService15verify_passwordENS_7String8ES1_
+   f605 _ZN7android14FPBAuthService16getAdditionalLogEv
+   f635 _ZN7android14FPBAuthService16kill_noise_timerEv
+   f665 _ZN7android14FPBAuthService16legacy_enumerateEv
+   f695 _ZN7android14FPBAuthService16optSetForceCloseEv
+   f6c5 _ZN7android14FPBAuthService16setEnrollSessionEj
+   f6f5 _ZN7android14FPBAuthService16set_active_groupEjPh
+   f727 _ZN7android14FPBAuthService16set_cancel_flagsEv
+   f757 _ZN7android14FPBAuthService17cancel_flag_clearEv
+   f788 _ZN7android14FPBAuthService17check_cancel_flagEv
+   f7b9 _ZN7android14FPBAuthService17load_gdxopt_calibEv
+   f7ea _ZN7android14FPBAuthService17request_enumerateEP21fingerprint_finger_idPj
+   f834 _ZN7android14FPBAuthService17setNotifyCallbackEPFvPK15fingerprint_msgE
+   f87b _ZN7android14FPBAuthService18check_db_snsr_typeEi
+   f8ad _ZN7android14FPBAuthService18check_request_flagEv
+   f8df _ZN7android14FPBAuthService18pre_common_prepareEiiPNS_4TaskE
+   f91c _ZN7android14FPBAuthService18register_noti_funcEPFiPvES1_
+   f956 _ZN7android14FPBAuthService18removeEnrolledUserENS_7String8E
+   f993 _ZN7android14FPBAuthService19getEnrolledMetaDataENS_7String8EPS1_
+   f9d5 _ZN7android14FPBAuthService19getSensorTestResultEPhPj
+   fa0b _ZN7android14FPBAuthService19sensortest_callbackEjPvj
+   fa41 _ZN7android14FPBAuthService19set_lcd_pannel_typeEv
+   fa74 _ZN7android14FPBAuthService19set_ta_loading_typeEi
+   faa7 _ZN7android14FPBAuthService19update_gdxopt_calibEv
+   fada _ZN7android14FPBAuthService20check_gpio_snsr_nameEPi
+   fb0f _ZN7android14FPBAuthService20check_gpio_snsr_typeEv
+   fb43 _ZN7android14FPBAuthService20getEnrollRepeatCountEPi
+   fb78 _ZN7android14FPBAuthService21getEnrolledBioIdxListENS_7String8EiPS1_
+   fbbd _ZN7android14FPBAuthService21getEnrolledTemplateIdENS_7String8EiPhPS1_
+   fc04 _ZN7android14FPBAuthService21getEnrolledUserIdListEPNS_7String8E
+   fc45 _ZN7android14FPBAuthService21getGDXOptCalibFromEFSEv
+   fc7a _ZN7android14FPBAuthService21noiseControl_force_onEv
+   fcaf _ZN7android14FPBAuthService21sensor_device_controlEi
+   fce4 _ZN7android14FPBAuthService22removeEnrolledTemplateENS_7String8Ei
+   fd26 _ZN7android14FPBAuthService24getEnrolledRawTemplateIdENS_7String8EiPh
+   fd6c _ZN7android14FPBAuthService24request_set_active_groupEiPc
+   fda6 _ZN7android14FPBAuthService25enroll_timeout_fail_eventEv
+   fddf _ZN7android14FPBAuthService25is_navigation_mode_enableEPi
+   fe19 _ZN7android14FPBAuthService26post_sensor_device_controlEv
+   fe53 _ZN7android14FPBAuthService28set_fp_sensor_operating_typeEi
+   fe8f _ZN7android14FPBAuthService29check_navi_setting_app_enableEi
+   fecc _ZN7android14FPBAuthService5resetEv
+   fef0 _ZN7android14FPBAuthService6cancelEv
+   ff15 _ZN7android14FPBAuthService6enrollEP15hw_auth_token_tNS_7String8EjiPNS_4TaskE
+   ff63 _ZN7android14FPBAuthService7prepareEii
+   ff8a _ZN7android14FPBAuthService7requestEj
+   ffb0 _ZN7android14FPBAuthService8identifyENS_7String8EmiPNS_4TaskE
+   ffee _ZN7android14FPBAuthService8load_bdsEv
+  10015 _ZN7android14FPBAuthService8us_sleepEj
+  1003c _ZN7android14FPBAuthService9controlOpEjPhS1_jS1_Pj
+  1006f _ZN7android14FPBAuthService9load_cbgeEv
+  10097 _ZN7android14FPBAuthService9set_timerEi
+  100bf _ZN7android14FPBAuthServiceC2Ev
+  100df _ZN7android14FPBAuthServiceD0Ev
+  100ff _ZN7android14FPBAuthServiceD1Ev
+  1011f _ZN7android14FPBAuthServiceD2Ev
+  1013f _ZN7android14dummy_callbackEPK15fingerprint_msg
+  1016f _ZN7android14fp_sig_handlerEi
+  1018d _ZN7android14sp_report_raceEv
+  101ab _ZN7android15FidoFixedBuffer7getDataEv
+  101d2 _ZN7android15FidoFixedBuffer7getSizeEv
+  101f9 _ZN7android15checkSensorTypeEPNS_14FPBAuthServiceE
+  1022c _ZN7android15check_file_sizeEPhj
+  1024d _ZN7android15gFPBAuthServiceE
+  1026b _ZN7android15g_fp_sigbus_newE
+  10289 _ZN7android16gBAuthSensorTestE
+  102a8 _ZN7android16g_fp_sigsegv_newE
+  102c7 _ZN7android16g_fp_sigterm_newE
+  102e6 _ZN7android16send_hat_hmackeyEPNS_14FPBAuthServiceE
+  1031a _ZN7android17gBAuthInfoStorageE
+  1033a _ZN7android18FidoSessionManager11getInstanceEv
+  10369 _ZN7android18FidoSessionManager18getPrepareIdentifyEv
+  1039f _ZN7android18FidoSessionManager18setPrepareIdentifyEPKhjS2_j
+  103dc _ZN7android18FidoSessionManager19getFinalizeIdentifyEPKhj
+  10416 _ZN7android18FidoSessionManager19setFinalizeIdentifyEPKhj
+  10450 _ZN7android18FidoSessionManager20getAlternativeVerifyEPKhj
+  1048b _ZN7android19check_image_qualityEj
+  104ae _ZN7android19gBAuthSensorControlE
+  104d0 _ZN7android19g_fp_sigbus_defaultE
+  104f2 _ZN7android20g_fp_sigsegv_defaultE
+  10515 _ZN7android20g_fp_sigterm_defaultE
+  10538 _ZN7android23register_signal_handlerEv
+  1055f _ZN7android23sp_report_stack_pointerEv
+  10586 _ZN7android24finger_image_quality_mapE
+  105ad _ZN7android24read_sysfs_sensor_statusEPi
+  105d6 _ZN7android2spINS_18FidoSessionManagerEE5clearEv
+  10607 _ZN7android2spINS_18FidoSessionManagerEEaSEPS1_
+  10637 _ZNK7android6VectorIhE10do_destroyEPvm
+  1065e _ZNK7android6VectorIhE12do_constructEPvm
+  10687 _ZNK7android6VectorIhE15do_move_forwardEPvPKvm
+  106b6 _ZNK7android6VectorIhE16do_move_backwardEPvPKvm
+  106e6 _ZNK7android6VectorIhE7do_copyEPvPKvm
+  1070c _ZNK7android6VectorIhE8do_splatEPvPKvm
+  10733 _ZNK7android7RefBase9decStrongEPKv
+  10756 _ZNK7android7RefBase9incStrongEPKv
+  10779 _ZTVN7android14FPBAuthServiceE
+  10798 _ZTVN7android6VectorIhEE
+  107b1 _ZdaPv
+  107b8 _Znam
+  107be __strncpy_chk
+  107cc fp_destroying
+  107da gettimeofday
+  107e7 localtime
+  107f1 pthread_mutex_trylock
+  10807 raise
+  1080d sigaction
+  10817 sigaddset
+  10821 sigemptyset
+  1082d strnlen
+  10835 strtok
+  1083c time
+  10841 _ZN7android10VectorImpl16editItemLocationEm
+  1086d _ZN7android10VectorImpl5clearEv
+  1088d _ZN7android11FidoSession22getPrepareVerifyLockedEv
+  108c0 _ZN7android11FidoSession24getPrepareIdentifyLockedEv
+  108f5 _ZN7android11FidoSession24setPrepareIdentifyLockedEPKhj
+  1092d _ZN7android11FidoSession25getFinalizeIdentifyLockedEv
+  10963 _ZN7android11FidoSession25setFinalizeIdentifyLockedEPKhj
+  1099c _ZN7android11FidoSession26getAlternativeVerifyLockedEv
+  109d3 _ZN7android11FidoSession26setAlternativeVerifyLockedEPKhj
+  10a0d _ZN7android11FidoSessionC1Ev
+  10a2a _ZN7android18FidoSessionManager15sSessionManagerE
+  10a5c _ZN7android18FidoSessionManager16getPrepareVerifyEPKhj
+  10a93 _ZN7android18FidoSessionManager16getPrepareVerifyEv
+  10ac7 _ZN7android18FidoSessionManager18getPrepareIdentifyEPKhj
+  10b00 _ZN7android18FidoSessionManager20setAlternativeVerifyEPKhj
+  10b3b _ZN7android18FidoSessionManager9mSessionsE
+  10b66 _ZN7android18FidoSessionManagerC1Ev
+  10b8a _ZN7android18FidoSessionManagerC2Ev
+  10bae _ZN7android18FidoSessionManagerD0Ev
+  10bd2 _ZN7android18FidoSessionManagerD1Ev
+  10bf6 _ZN7android18FidoSessionManagerD2Ev
+  10c1a _ZN7android2spINS_18FidoSessionManagerEED2Ev
+  10c47 _ZN7android7RefBase10onFirstRefEv
+  10c69 _ZN7android7RefBase13onLastWeakRefEPKv
+  10c90 _ZN7android7RefBase15onLastStrongRefEPKv
+  10cb9 _ZN7android7RefBase20onIncStrongAttemptedEjPKv
+  10ce8 _ZN7android7RefBaseC2Ev
+  10d00 _ZN7android7RefBaseD2Ev
+  10d18 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8ENS_2spINS_11FidoSessionEEEEEE10do_compareEPKvS9_
+  10d86 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8ENS_2spINS_11FidoSessionEEEEEE10do_destroyEPvm
+  10df1 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8ENS_2spINS_11FidoSessionEEEEEE12do_constructEPvm
+  10e5e _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8ENS_2spINS_11FidoSessionEEEEEE15do_move_forwardEPvPKvm
+  10ed1 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8ENS_2spINS_11FidoSessionEEEEEE16do_move_backwardEPvPKvm
+  10f45 _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8ENS_2spINS_11FidoSessionEEEEEE7do_copyEPvPKvm
+  10faf _ZNK7android12SortedVectorINS_16key_value_pair_tINS_7String8ENS_2spINS_11FidoSessionEEEEEE8do_splatEPvPKvm
+  1101a _ZNK7android18FidoSessionManager26isIdentifySessionSupportedEv
+  11059 _ZNK7android18FidoSessionManager6getKeyEPKhj
+  11086 _ZTVN7android12SortedVectorINS_16key_value_pair_tINS_7String8ENS_2spINS_11FidoSessionEEEEEEE
+  110e3 _ZTVN7android18FidoSessionManagerE
+  11106 pthread_mutex_destroy
+  1111c pthread_mutex_init
+  1112f _ZN7android11FidoSession11changeStateENS_2spINS0_9BaseStateEEE
+  1116e _ZN7android11FidoSession15GetPrepareState12stateEnteredEv
+  111a8 _ZN7android11FidoSession15GetPrepareState22getPrepareVerifyLockedEv
+  111ec _ZN7android11FidoSession15GetPrepareState24getPrepareIdentifyLockedEv
+  11232 _ZN7android11FidoSession15GetPrepareStateC1EPS0_
+  11263 _ZN7android11FidoSession15GetPrepareStateC2EPS0_
+  11294 _ZN7android11FidoSession15GetPrepareStateD0Ev
+  112c2 _ZN7android11FidoSession15GetPrepareStateD1Ev
+  112f0 _ZN7android11FidoSession15GetPrepareStateD2Ev
+  1131e _ZN7android11FidoSession15SetPrepareState12stateEnteredEv
+  11358 _ZN7android11FidoSession15SetPrepareState24setPrepareIdentifyLockedEPKhj
+  113a1 _ZN7android11FidoSession15SetPrepareStateC1EPS0_
+  113d2 _ZN7android11FidoSession15SetPrepareStateC2EPS0_
+  11403 _ZN7android11FidoSession15SetPrepareStateD0Ev
+  11431 _ZN7android11FidoSession15SetPrepareStateD1Ev
+  1145f _ZN7android11FidoSession15SetPrepareStateD2Ev
+  1148d _ZN7android11FidoSession16GetFinalizeState12stateEnteredEv
+  114c8 _ZN7android11FidoSession16GetFinalizeState25getFinalizeIdentifyLockedEv
+  11510 _ZN7android11FidoSession16GetFinalizeStateC1EPS0_
+  11542 _ZN7android11FidoSession16GetFinalizeStateC2EPS0_
+  11574 _ZN7android11FidoSession16GetFinalizeStateD0Ev
+  115a3 _ZN7android11FidoSession16GetFinalizeStateD1Ev
+  115d2 _ZN7android11FidoSession16GetFinalizeStateD2Ev
+  11601 _ZN7android11FidoSession16SetFinalizeState12stateEnteredEv
+  1163c _ZN7android11FidoSession16SetFinalizeState25setFinalizeIdentifyLockedEPKhj
+  11687 _ZN7android11FidoSession16SetFinalizeStateC1EPS0_
+  116b9 _ZN7android11FidoSession16SetFinalizeStateC2EPS0_
+  116eb _ZN7android11FidoSession16SetFinalizeStateD0Ev
+  1171a _ZN7android11FidoSession16SetFinalizeStateD1Ev
+  11749 _ZN7android11FidoSession16SetFinalizeStateD2Ev
+  11778 _ZN7android11FidoSession19GetAlternativeState12stateEnteredEv
+  117b6 _ZN7android11FidoSession19GetAlternativeState24getPrepareIdentifyLockedEv
+  11800 _ZN7android11FidoSession19GetAlternativeState26getAlternativeVerifyLockedEv
+  1184c _ZN7android11FidoSession19GetAlternativeStateC1EPS0_
+  11881 _ZN7android11FidoSession19GetAlternativeStateC2EPS0_
+  118b6 _ZN7android11FidoSession19GetAlternativeStateD0Ev
+  118e8 _ZN7android11FidoSession19GetAlternativeStateD1Ev
+  1191a _ZN7android11FidoSession19GetAlternativeStateD2Ev
+  1194c _ZN7android11FidoSession19SetAlternativeState12stateEnteredEv
+  1198a _ZN7android11FidoSession19SetAlternativeState26setAlternativeVerifyLockedEPKhj
+  119d9 _ZN7android11FidoSession19SetAlternativeStateC1EPS0_
+  11a0e _ZN7android11FidoSession19SetAlternativeStateC2EPS0_
+  11a43 _ZN7android11FidoSession19SetAlternativeStateD0Ev
+  11a75 _ZN7android11FidoSession19SetAlternativeStateD1Ev
+  11aa7 _ZN7android11FidoSession19SetAlternativeStateD2Ev
+  11ad9 _ZN7android11FidoSession9BaseState22getPrepareVerifyLockedEv
+  11b16 _ZN7android11FidoSession9BaseState24getPrepareIdentifyLockedEv
+  11b55 _ZN7android11FidoSession9BaseState24setPrepareIdentifyLockedEPKhj
+  11b97 _ZN7android11FidoSession9BaseState25getFinalizeIdentifyLockedEv
+  11bd7 _ZN7android11FidoSession9BaseState25setFinalizeIdentifyLockedEPKhj
+  11c1a _ZN7android11FidoSession9BaseState26getAlternativeVerifyLockedEv
+  11c5b _ZN7android11FidoSession9BaseState26setAlternativeVerifyLockedEPKhj
+  11c9f _ZN7android11FidoSession9BaseStateC2EPS0_
+  11cc9 _ZN7android11FidoSession9BaseStateD0Ev
+  11cf0 _ZN7android11FidoSession9BaseStateD1Ev
+  11d17 _ZN7android11FidoSession9BaseStateD2Ev
+  11d3e _ZN7android11FidoSessionC2Ev
+  11d5b _ZN7android11FidoSessionD0Ev
+  11d78 _ZN7android11FidoSessionD1Ev
+  11d95 _ZN7android11FidoSessionD2Ev
+  11db2 _ZN7android15FidoFixedBufferC1EPKhl
+  11dd6 _ZTVN7android11FidoSession15GetPrepareStateE
+  11e03 _ZTVN7android11FidoSession15SetPrepareStateE
+  11e30 _ZTVN7android11FidoSession16GetFinalizeStateE
+  11e5e _ZTVN7android11FidoSession16SetFinalizeStateE
+  11e8c _ZTVN7android11FidoSession19GetAlternativeStateE
+  11ebd _ZTVN7android11FidoSession19SetAlternativeStateE
+  11eee _ZTVN7android11FidoSession9BaseStateE
+  11f14 _ZTVN7android11FidoSessionE
+  11f30 __cxa_pure_virtual
+  11f43 _ZN7android15FidoFixedBufferC2EPKhl
+  11f67 _ZN7android15FidoFixedBufferD0Ev
+  11f88 _ZN7android15FidoFixedBufferD1Ev
+  11fa9 _ZN7android15FidoFixedBufferD2Ev
+  11fca _ZTVN7android15FidoFixedBufferE
+  11fea _ZN7android10VectorImpl11appendArrayEPKvm
+  12014 _ZN7android10VectorImpl3addEPKv
+  12034 _ZN7android13FidoFormatter17makeIsIdValidDataEPNS_6VectorIhEEPKhl
+  12076 object
+  1207d ss_fingerprint_authenticate
+  12099 ss_fingerprint_cancel
+  120af ss_fingerprint_close
+  120c4 ss_fingerprint_enroll
+  120da ss_fingerprint_enumerate
+  120f3 ss_fingerprint_get_auth_id
+  1210e ss_fingerprint_open
+  12122 ss_fingerprint_post_enroll
+  1213d ss_fingerprint_pre_enroll
+  12157 ss_fingerprint_remove
+  1216d ss_fingerprint_request
+  12184 ss_fingerprint_set_active_group
+  121a4 ss_set_notify_callback
+  121bb ioctl
+  121c1 pthread_cond_destroy
+  121d6 pthread_cond_init
+  121e8 pthread_cond_signal
+  121fc pthread_cond_timedwait
+  12213 pthread_cond_wait
+  12225 egisfpDeviceDrdyEventRegister
+  12243 egisfpDeviceDrdySignalHandler
+  12261 output_nw_egis_log
+  12274 poll
+  12279 stat
+  1227e __strncpy_chk2
+  1228d bind
+  12292 clock_gettime
+  122a0 fun_DeviceClose
+  122b0 fun_DeviceCtrl
+  122bf fun_DeviceEnableInt
+  122d3 fun_DeviceOpen
+  122e2 fun_DevicePowerCtrl
+  122f6 fun_DeviceReset
+  12306 fun_DeviceSpiCtr
+  12317 fun_DeviceWaitInt
+  12329 fun_device_disable
+  1233c fun_device_enable
+  1234e fun_device_remove
+  12360 fun_netlink_recv
+  12371 g_fd
+  12376 gf_hal_device_disable
+  1238c gf_hal_device_enable
+  123a1 gf_hal_device_remove
+  123b6 gf_hal_netlink_recv
+  123ca pthread_exit
+  123d7 recvmsg
+  123df sem_destroy
+  123eb sem_init
+  123f4 sem_post
+  123fd sem_timedwait
+  1240b sem_wait
+  12414 sendmsg
+  1241c socket
+  12423 strerror
+  1242c QFPControl_DeviceCtrl
+  12442 QFPControl_DeviceResume
+  1245a QFPControl_DeviceSensorType
+  12476 QFPControl_DeviceSetFingerLock
+  12495 QFPControl_DeviceSuspend
+  124ae eventfd
+  124b6 getTimeMs
+  124c0 readFdEvent
+  124cc readIpcEvent
+  124d9 write
+  124df egisFpOptDevicePowerCtrl_ET510
+  124fe egisfpOptDeviceDrdyEventRegister
+  1251f egisfpOptDeviceDrdySignalHandler
+  12540 output_nw_egis_opt_log
+  12557 fun_opt_DeviceClose
+  1256b fun_opt_DeviceCtrl
+  1257e fun_opt_DeviceEnableInt
+  12596 fun_opt_DeviceOpen
+  125a9 fun_opt_DevicePowerCtrl
+  125c1 fun_opt_DeviceReset
+  125d5 fun_opt_DeviceSpiCtr
+  125ea fun_opt_DeviceWaitInt
+  12600 fun_opt_device_disable
+  12617 fun_opt_device_enable
+  1262d fun_opt_device_remove
+  12643 fun_opt_netlink_recv
+  12658 g_opt_fd
+  12661 gf_opt_hal_device_disable
+  1267b gf_opt_hal_device_enable
+  12694 gf_opt_hal_device_remove
+  126ad __bss_start
+  126b9 _edata
+  126c0 _end
+  126c5 liblog.so
+  126cf LIBLOG
+  126d6 libc.so
+  126de LIBC
+  126e3 LIBC_N
+  126ea LIBC_P
+  126f1 libutils.so
+  126fd libcutils.so
+  1270a libbinder.so
+  12717 libbauthtzcommon.so
+  1272b libsynaFpSensorTestNwd.so
+  12745 libegis_fp_normal_sensor_test.so
+  12766 libgf_in_system_lib.so
+  1277d libqfp_sensortest.so
+  12792 libcrypto.so
+  1279f libc++.so
+  127a9 libm.so
+  127b1 libdl.so
+  127ba libbauthserver.so
+  127d0 APS2
+  15f60 dummy_templateiddummy_templateid
+  15f81 readAllTemplates fileSize is wrong, fileSize : %d, size in header : %d, index : %d
+  15fd7 BAuthDeviceOpen open failed
+  15ff3 BAuthDeviceOpen sys call failed
+  16013 BAuthDeviceSpiCtrl sys call failed
+  16036 vendor/samsung/frameworks/fingerprintd/SEC_FINGER/FPHAL/common/FPGDXOPTBAuthSensorControl.cpp
+  16094 request() REQUEST_GET_UNIQUE_ID mServiceCore is NULL
+  160c9 /data/vendor/biometrics/ta/bta
+  160e8 w error
+  160f0 create sensortest thread fail
+  1610e tl %d so %d
+  1611a CASE 12
+  16122 ~FPBAuthService : Sensor Device SpiCtrl on Success
+  16155 BAUTH_OP_CODE_WAIT_INTERRUPT BAuthSensorControl_DeviceEnableInt Disable Error : %d
+  161a8 enroll system fail BAuthSensorControl_DeviceEnableInt Enable Error : %d
+  161f0 identify force close
+  16205 BAuth_GetK_From_KM fail : %d
+  16222 update_sid storeMetaData fail
+  16240 rtrsbds
+  16248 ipcprb %d
+  16252 gcr %d %d
+  1625c recovery_mode fail : %d
+  16274 Session still opened
+  16289 optHbmInterrupt fail
+  1629e poll error
+  162a9 %d GF_IOC_INIT ioctl failed
+  162c5 no device=%s
+  162d2 QFPControl_DeviceNoiseStatus
+  162ef writeTemplate fopen is null : %d
+  16310  FPBAuthServiceStorage::readCALIBRATIONEFSMetaData fileopen error : %d
+  16357 %s/meta/dbias.dat
+  16369 /switch
+  16371 BAuthDeviceReset device_handle is Null BAuthDeviceOpen again failed : %d
+  163ba read_sysfs_siop_status read error
+  163dc enter getSensorStatus() shutdown
+  163fd [fp_sigh] BAuthSensorControl_DeviceEnableInt Disable Success
+  1643a Sensor Device Control Fail
+  16455 check_opcode prepare hmac error
+  16475 BAuthSensorControl_DeviceReset Canceled : %d
+  164a2 BAuth_Identify_Init set_all_user_info rv : %d
+  164d0 ltu %d %d
+  164da set_active_group enumerate error
+  164fb getEnrolledTemplateId BAUTH_OP_CODE_GET_TEMPL_ID fail : %d
+  16536 FPBAuthServiceStorage::readCalibDataInEFS %s isn't exist
+  1656f FP Sensor is recovery mode %d, %d, %d, %d
+  16599 cosm
+  1659e controlOp : GWOVP failed : %d
+  165bc gsl %d %d
+  165c6 FPBAuthService::set_noise_timer timer_settime fail
+  165f9 qskcu
+  165ff sensor_type error : %d
+  16616 FPBAuthService::enrollTimerHandler call cancel functions
+  1664f setAlternativeVerify : session is not available
+  1667f BaseState : getPrepareIdentifyLocked not supported
+  166b2 makeIsIdValidData : input is invalid
+  166d7 efprc : cc 
+  166e7 /data/vendor/biometrics/bk
+  16704 readAllTemplates fopen is null : %d, index : %d
+  16734 [%s] done
+  1673e FPBAuthServiceStorage::readDBIASEFSMetaData file isn't exist
+  1677b /calib.dat
+  16786 /ALD_%s.dat
+  16792 %s/meta/bk
+  1679d ROOT DIR is not existed
+  167b5 BAuthDeviceCtrl sys call failed
+  167d5 BAuthDeviceSpiCtrl device_handle is Null
+  167fe BAuthDeviceEnableInt sys call failed
+  16823 BAuthSensorType %d sys call failed
+  16846 BAuthDeviceReady device_handle is NULL
+  1686d GetTSPStatus sys call failed
+  1688a bauth_service
+  16898 User_%d
+  168a0 DONE
+  168a5 function failed : raise
+  168bd fp_sig_handler check_file_size err : %d
+  168e5 calib buffer error
+  168f8 BAUTH_OP_CODE_WAIT_INTERRUPT BAuthSensorControl_DeviceWaitInt Error 
+  1693d  BAUTH_OP_CODE_NOTIFY_REMOVE_FINGER BAuthSensorControl_DeviceEnableInt Disable Error 
+  16993 identify get_userid is wrong : %d
+  169b5 retrieveUserIDList Fail : %d
+  169d2 BAuth_Type_Check Fail first
+  169ee w%d, s%d
+  169f7 %d err=%s, errno=%d
+  16a0b %d command
+  16a16 %d GF_IOC_EXIT ioctl failed
+  16a32  FPBAuthServiceStorage::readATemplate fileopen error : %d
+  16a6c  FPBAuthServiceStorage::readCALIBRATIONMetaData SNSR_TYPE fileopen error : %d
+  16aba  FPBAuthServiceStorage::readSNRLOGMetaData fileread error : %d
+  16af9 failWrite - delete new file FAILED
+  16b1c writePASSWORDMetaData fopen error %d: 
+  16b43 [fp_sigh] : %d
+  16b52 [fp_sigh] Sensor Device SpiCtrl on Success
+  16b7d [fp_sigh] BAuth_Cancel Fail
+  16b99 [fp_sigh] BAuth_SessionClose Fail
+  16bbe set_active_group storeTemplate fail : %d
+  16be7 getEnrolledTemplateId send_storepath error : %d
+  16c17 readSensorType error
+  16c2c check_gpio_snsr_name open error
+  16c4c send_hat_hmackey error : %d
+  16c68 ucid fail %d
+  16c75 getPrepareIdentify : not availble for the anonymous session
+  16cb1 FidoSession
+  16cbd setAlternativeVerifyLocked : mState is invalid
+  16cec /dev/goodix_fp
+  16cfb %d CtrlState: %d
+  16d0c DeviceWaitAbort cancel req
+  16d27 QFPControl_DeviceWaitInt Exit with %d
+  16d4d QFPControl_DeviceReset
+  16d64 QFPControl_DeviceCpuSpeedup %d
+  16d83 QFPControl_DeviceSetFingerLock %d
+  16da5 gfOptGetSensorOrient
+  16dba  FPBAuthServiceStorage::readBDSMetaData fileopen error : %d
+  16df6 bauth_FPBAuthSensorControl
+  16e11 BAuthDeviceReset sys call failed  rv : %d
+  16e3b BAuthDeviceWaitInt device_handle is NULL BAuthDeviceOpen again failed : %d
+  16e86 BAuthDeviceWaitIPC sys call failed : %d
+  16eae BAuthDevicePowerCtrl call failed  rv : %d
+  16ed8 ~FPBAuthService : storeMetaData Fail : %d
+  16f02 RESUME IDENTIFY
+  16f12 BAuth_Enroll_Do Fail BAD_QUALITY or Enroll Fail : %d 
+  16f48 BAuth_Enroll_Do Fail
+  16f5d iil : %d
+  16f66 request send_hat_hmackey fail : %d
+  16f89 request : retrieveMetaData(SEC_AUTH_ID) is not existed : %d
+  16fc5 is_Snsr_changed retrieveMetaData fail : %d
+  16ff0 s_type read error
+  17002 makeGetWrappedObjectData : input is invalid
+  1702e sss : %d
+  17037  fd poll error %d
+  17049 gfOptSetSPIStatus
+  1705b %.*s, %d
+  17064 %s/%s/%s_%dtmpl.dat
+  1707b %s/info/%s/sec_auth_id.dat
+  17096 identify_image_quality
+  170ad no empty space on the list
+  170c8 ta version: %s, length = %d
+  170e4 pre_prepare_Handler fp pointer is null
+  1710b CASE 2
+  17112 [fp_sigh] Sensor Device SpiCtrl on Fail
+  1713a [fp_sigh] Sensor Device SpiCtrl off Success
+  17166 %d %s
+  1716c lgrtc
+  17172 RESET check_file_size err : %d
+  17191 cso : %d
+  1719a Dncdc %d
+  171a3 the current enroll thread is already terminated.. crnt = %d , old = %d 
+  171eb enroll storeMetaData fail : %d
+  1720a COMPLETE_ENROLL_PERCENTAGE storeMetaData fail
+  17238 identify : retrieveMetaData is not existed : %d
+  17268 identify BAUTH_OP_CODE_LATE_TEMPLATE_UPDATE fail : %d
+  1729e get_auth_id->get_user_id fail : %d
+  172c1 pre_wce %lld
+  172ce FPBAuthServiceStorage::readBGEDataInEFS %s isn't exist
+  17305 retrieveMetaData Success
+  1731e navi : %d, %d, %d, %d
+  17334 ro.build.type
+  17342 tare
+  17347 fpSessionClose BAUTH_OP_CODE_SEND_SECAUTH_ID_DATA Fail
+  1737e FPBAuthService::timerHandler fp pointer is null
+  173ae setPrepareIdentify : token is invalid
+  173d4 getPrepareIdentify : session is not available
+  17402 getFinalizeIdentifyLocked : mState is invalid
+  17430 /dev/vfsspi
+  1743c fpDeviceDrdySignalHandler call fail
+  17460 %d sem_post
+  1746c gfprc : rc 
+  17478 writeTemplate no free space to store template
+  174a6 User ID is not existed
+  174bd  FPBAuthServiceStorage::readCALIBRATIONMetaData VERSION fileread error : %d %d %d
+  1750f [%s] fileopen error : %d
+  17528 %s/egoptbds.dat
+  17538 %s/switch
+  17542 /data/vendor/fpSnrTest/fp_qbt1000_normalscan.txt
+  17573 %s/type
+  1757b BAuthPostDeviceCtrl device_handle is Null
+  175a5 BAuthregisterCallback sys call failed
+  175cb BAuthDeviceCpuSpeedUp device_handle is NULL BAuthDeviceOpen again failed : %d
+  17619 egisfpGetSensorOrient device_handle is NULL BAuthDeviceOpen again failed : %d
+  17667 total_enroll_cnt
+  17678 /data/vendor/biometrics/ta/
+  17694 ~FPBAuthService : storeMetaData Success
+  176bc ~FPBAuthService : Destroy
+  176d6 lgrtcl %d
+  176e0 BAUTH_OP_CODE_WAIT_INTERRUPT m_cancel_flag : %d
+  17710 BAuth_Enroll_Do storeTemplate fail
+  17733 removeEnrolledTemplate send_storepath error : %d
+  17764 %s/meta/calib.dat
+  17776 FPBAuthServiceStorage::readGDXOptCalibData %s isn't exist
+  177b0 et : %d
+  177b8 %02d-%02d-%02d-%02d-%02d-%03d
+  177d8 getVersion fail : %d
+  177ed %d failed, ret=%d
+  177ff gfCpuSpeedup
+  1780c gfGetSensorOrient
+  1781e  open error %d on ipc cancel
+  1783b  failed to open %s
+  1784e /data/vendor/biometrics/meta
+  1786b BAuthPostDeviceCtrl sys call failed
+  1788f BAuthDeviceReset device_handle is NULL
+  178b6 const VALUE &android::KeyedVector<android::String8, android::String8>::valueFor(const KEY &) const [KEY = android::String8, VALUE = android::String8]
+  1794c removeEnrolledTemplate() mServiceCore is NULL
+  1797a vendor/samsung/frameworks/fingerprintd/SEC_FINGER/FPHAL/server/FPBAuthService.cpp
+  179cc FAIL TO GET CALIB FROM EFS
+  179e7 CASE 10
+  179ef BAuthSensorControl_GetSensorOrient failed : %d
+  17a1e acsf %d
+  17a26 ~FPBAuthService : BAuth_Cancel Fail
+  17a4a ~FPBAuthService : Sensor Device SpiCtrl off Success
+  17a7e BAuthSessionOpen Fail
+  17a94 srwf %d ct %d cf %d prf %d
+  17aaf Canceld Navigation mode
+  17ac7 enroll send_hat_hmackey fail : %d
+  17ae9 identify retrivedata fail : %d
+  17b08 identify retrivealltemplates is null
+  17b2d SI failed
+  17b37 set_active_group controlOp fail : %d
+  17b5c sensortest err : %d
+  17b70 setEnrollSession BAuth_Control_OP fail : %d
+  17b9c wwipc skip
+  17ba7 conm
+  17bac controlOp : IIV failed : %d
+  17bc8 PF51
+  17bcd read SNSR Type success but file has wrong data
+  17bfc getFinalizeIdentify : token is invalid
+  17c23 BaseState : setAlternativeVerifyLocked not supported
+  17c58 makeSetIdentifyData : input is invalid
+  17c7f DeviceEnableInt %d %d %d %d
+  17c9b  read fd cancel count %lu
+  17cb5 readFdEvent: polling again as no event on sensor or cancel
+  17cf0  read ipc sensor %d
+  17d04 unsupported control : %d
+  17d1d cannot restore origianl file
+  17d3a  FPBAuthServiceStorage::readSEC_AUTH_IDMetaData fileopen error : %d
+  17d7e BAuthDeviceClose sys call failed
+  17d9f BAuthDeviceSuspend sys call failed
+  17dc2 SendCancelSignal device_handle is Null
+  17de9 vendor/samsung/frameworks/fingerprintd/SEC_FINGER/FPHAL/common/FPQCBAuthSensorControl.cpp
+  17e43 removeEnrolledTemplate() PAUSE  is enabled
+  17e6e pre_prepare_Timer sequence : set_timer fail
+  17e9a create navigation_mode thread fail
+  17ebd ro.product.vendor.name
+  17ed4 register_noti_func callback register fail c_p = 0x%p, pContext = 0x%p
+  17f1a controlOp : common_prepare fail , opcode = %d, cnt = %d
+  17f52 ifc : %d %d
+  17f5e cOp : %d
+  17f67 identify send_hat_hmackey fail : %d
+  17f8b cfcbe
+  17f91 /data/vendor/biometrics/fp/User_%d
+  17fb4 set_active_group check_file_size err : %d
+  17fde psteci
+  17fe5 retrieveTemplate Fail : %d
+  18000 %s/meta/bge_00000000.dat
+  18019 getVersion BAuth_Control_OP fail : %d
+  1803f getSensorStatus BAuth_Control_OP SENSOR_WORKING : %d
+  18074 Navigation do Fail
+  18087 gwoci
+  1808d is_Snsr_changed retrieveMetaData fail again: %d
+  180bd FPBAuthService::timerHandler fp is different to gFPBAuthService
+  180fd %d route=%u
+  18109 %d pthread_create failed
+  18122 %d sem wait
+  1812e /dev/qbt2000_ipc
+  1813f QFPControl_DeviceWaitInt Entry!!!
+  18161 QFPControl_DeviceEnableIPC %d
+  1817f QFPControl_DeviceNoiseControl %d
+  181a0 vendor/samsung/frameworks/fingerprintd/SEC_FINGER/FPHAL/common/FPBAuthUserInfo.cpp
+  181f3 const VALUE &android::KeyedVector<android::String8, _templ_info *>::valueFor(const KEY &) const [KEY = android::String8, VALUE = _templ_info *]
+  18283 don't update and keep preious template
+  182aa /data/vendor/biometrics
+  182c2 /efs/biometrics
+  182d2 BAuthDevicePowerCtrl sys call failed
+  182f7 BAuthDevicePowerCtrl device_handle is NULL BAuthDeviceOpen again failed : %d
+  18344 vendor/samsung/frameworks/fingerprintd/SEC_FINGER/FPHAL/common/Worker.cpp
+  1838e Start getSensorStatus() recovery mode
+  183b4 sys/class/fingerprint/fingerprint/rb
+  183d9 CASE 9
+  183e4 ~FPBAuthService : set_cancel_flags and sleep n seconds
+  1841b ~FPBAuthService : BAuthSensorControl_DeviceEnableInt Disable Error : %d
+  18463 [fp_sigh] storeMetaData Fail : %d
+  18485 [%s] m_cbge_out_data_len : %d
+  184a3 enroll check_file_size err : %d
+  184c3 set_active_group storeMetaData fail : %d
+  184ec update_sid : retrieveMetaData fail : %d
+  18514 FPBAuthService::getEnrolledBioIdxList set_all_user_info fail : %d
+  18556 getSensorStatus BAuth_Control_OP fail : %d
+  18581 recovery mode : %d
+  18594 PF20 failed
+  185a0 controlOp : SET_IDENTIFY failed : %d
+  185c5 nntu %d
+  185cd getAlternativeVerify : session is not available
+  185fd %d Failed to close device (%s) :%s
+  18620 gfSensorType
+  1862d gfSetSPIStatus
+  1863c /data/vendor/biometrics/type
+  18659 ro.hardware.chipname
+  1866e GetSensorOrient device_handle is Null BAuthDeviceOpen again failed : %d
+  186b6 BAuthDeviceCtrl sys call failed  rv : %d
+  186df dscc %d
+  186e7 /data/vendor/fpSnrTest/
+  186ff request() failed : %d
+  18715 CASE 8
+  1871c ~FPBAuthService : Navigation mode Cancel Fail
+  1874a ~FPBAuthService : retrieveMetaData is not existed : %d
+  18781 [fp_sigh] Sensor Device SpiCtrl off Fail
+  187aa retrieveMetaData is not existed : %d
+  187cf load CBGE data again to local memory
+  187f4 done
+  187f9 BAUTH_OP_CODE_NOTIFY_REMOVE_FINGER BAuthSensorControl_DeviceEnableInt Error : %d
+  1884a mBAuthUserInfo new_user_info fail : %d
+  18871 enroll get_userid is wrong : %d
+  18891 BAuthSensorControl_DeviceReset Error 
+  188b7 wci %d %d
+  188c1 BAuth_Identify_Init m_template_out_idlist_len = 0
+  188f3 BAuth_Identify_Do Fail BAD_QUALITY or Identify Fail : %d 
+  1892d Version file isn't exist or version is mismatch %s / %d / %d
+  1896a set_active_group retrieveMetaData SEC_AUTH_ID fail : %d
+  189a2 update_sid BAUTH_OP_CODE_GET_AUTH_ID fail : %d
+  189d1 getEnrolledTemplateId BAUTH_OP_CODE_GET_TEMPL_ID fail for tigerservice : %d
+  18a1d getEnrolledTemplateId m_template_out_idlist_len : %d
+  18a52 FPBAuthServiceStorage::readGDXOptCalibData %s is exist
+  18a89 controlOp : SC failed : %d
+  18aa4 [START] controlOp : GWOVP
+  18abe mBAuthSensorControl->BAuthSensorControl_SensorType(sensor_type) Fail
+  18b07 adlg rn
+  18b0f ncmi : %s, ncpf : %d
+  18b24 getPrepareVerify : session is not available
+  18b50 BaseState : getFinalizeIdentifyLocked not supported
+  18b84 %d get time failed
+  18b97 [%s] GF_IOC_SPEEDUP ioctl failed
+  18bb8 [%s] GF_IOC_GET_ORIENT ioctl failed
+  18bdc QFPControl_DeviceWaitIPC Exit with unknown result %d
+  18c11 QFPControl_DeviceEnableInt %d
+  18c2f gfOptSensorType
+  18c42 /data/vendor/fpSnrTest/egis_sensor_test_NS.log
+  18c71 /egoptbds.dat
+  18c7f BAuthDeviceOpen mBAuthSensorControlHandle is NULL
+  18cb1 BAuthDeviceReset device_handle is Null
+  18cd8 BAuthDeviceWaitInt device_handle is Null BAuthDeviceOpen again failed : %d
+  18d23 SetFingerLock device_handle is Null BAuthDeviceOpen again failed : %d
+  18d69 BAuthDevicePowerCtrl sys call failed  rv : %d
+  18d97 vendor/samsung/frameworks/fingerprintd/SEC_FINGER/FPHAL/common/FPGDXBAuthSensorControl.cpp
+  18df2 prepare :: mTimer create error)
+  18e12 BAUTH_RESULT_ERROR_NOT_EXIST_SERVICE_CORE
+  18e3c create identify thread fail
+  18e58 [%s] none
+  18e62 FAIL GET BGE BIN FROM EFS : %d
+  18e81 BAuthSensorControl_DeviceReset Canceld : %d
+  18ead BAuthSensorControl_DeviceWaitIPC Error : %d
+  18ed9 SI21
+  18ede FPBAuth->mBAuthSensorControl is null
+  18f03 ucid done
+  18f0d DeviceWaitInt poll trigger
+  18f28 efprc : rc 
+  18f34 [%s] sensorType: %d
+  18f48  read error %d on ipc sensor
+  18f65 QFPControl_DeviceSpiCtrl %d
+  18f81  FPBAuthServiceStorage::readATemplate ftell error : %d %d
+  18fbb FPBAuthServiceStorage::readCALIBRATIONMetaData SNSR_TYPE file isn't exist
+  19005  FPBAuthServiceStorage::readCALIBRATIONMetaData fileopen error : %d
+  19049  FPBAuthServiceStorage::readPASSWORDMetaData fileread error : %d
+  1908a  FPBAuthServiceStorage::readCIDEFSMetaData fileopen error : %d
+  190c9 /sys/class/lcd/panel
+  190de FPBAuthServiceStorage::readCIDLCDMetaData file isn't exist
+  19119 FPBAuthServiceStorage::readSensorTestData SNSR_TYPE file Size is bigger than buffer %d %d
+  19173 FPBAuthServiceStorage::readSensorTestData SNSR_TYPE fileread error : %d %d %d
+  191c1 /cell_id
+  191ca BAuthDeviceCtrl device_handle is Null BAuthDeviceOpen again failed : %d
+  19212 BAuthDeviceSpiCtrl device_handle is Null BAuthDeviceOpen again failed : %d
+  1925d BAuthDeviceCpuSpeedUp device_handle is Null BAuthDeviceOpen again failed : %d
+  192ab SensorType device_handle is Null BAuthDeviceOpen again failed : %d
+  192ee in read write_sysfs_siop_status read error
+  19319 identify_image_width
+  1932e request() not defined status : %d
+  19350 rpn %s
+  19357 ~FPBAuthService : BAuthSensorControl_DeviceEnableIPC Disable Success
+  1939c [fp_sigh] BAuthSensorControl_DeviceEnableInt Enable Error : %d
+  193db Post Sensor Device Control Fail
+  193fb BAuthSessionOpen Skip
+  19411 mBAuthSensorControl->BAuthSensorControl_SensorType(BAUTH_SENSOR_FAILED_UNAVAILABLE) Fail
+  1946a BAUTH_OP_CODE_WAIT_INTERRUPT BAuthSensorControl_DeviceEnableInt Enable Error : %d
+  194bc BAUTH_OP_CODE_NOTIFY_REMOVE_FINGER BAuthSensorControl_DeviceWaitInt Error : %d
+  1950b identify check_request_flag BAuthSensorControl_DeviceEnableInt Enable Error : %d
+  1955c set_active_group get_userid is wrong : %d
+  19586 check_gpio_snsr_name in sensortest error : %d
+  195b4 BAuth PreDecrypt Fail
+  195ca SI20
+  195cf /sys/class/fingerprint/fingerprint/type_check
+  195fd FPBAuthService::enrollTimerHandler fp is different to gFPBAuthService
+  19643 (FPLOG)
+  1964b %d goodix HAL version:%s
+  19664 gscs : %d
+  1966e  read error %d on ipc cancel
+  1968b bauth_FPBAuthUserInfo
+  196a1 %s/cbge_%s.dat
+  196b0  FPBAuthServiceStorage::readTASMetaData fileread error : %d
+  196ec  FPBAuthServiceStorage::readGDXCALIBDATAMetaData fileopen error : %d
+  19731 /type_check.dat
+  19741 BAuthDeviceResume device_handle is Null BAuthDeviceOpen again failed : %d
+  1978b BAuthDevicePowerCtrl device_handle is Null
+  197b6 BAuthDeviceCpuSpeedUp device_handle is Null
+  197e2 BAuthDeviceSpiCtrl device_handle is NULL BAuthDeviceOpen again failed : %d
+  1982d SensorType device_handle is NULL
+  1984e mServiceCore is null
+  19863 request() the add of c_outBuf is NULL
+  19889 int err. %d
+  19895 navigaton start request fails %d
+  198b6 tasv %d %d %d
+  198c4 ~FPBAuthService : BAuth_SessionClose Fail
+  198ee ~FPBAuthService : BAuthSensorControl_DeviceEnableIPC Disable Error : %d
+  19936 lcd_type open error
+  1994a nothing to cancel
+  1995c BAuthSensorControl_DeviceReset Error : %d
+  19986 enroll check_request_flag BAuthSensorControl_DeviceEnableInt Enable Error : %d
+  199d5 COMPLETE_ENROLL_PERCENTAGE BAUTH_OP_CODE_SAVE_SECAUTH_ID fail : %d
+  19a18 BAuthSensorControl_DeviceReset Error
+  19a3d pre_opcode = %d , opcode = %d , timeout = %d , 
+  19a6d BAUTH_OP_CODE_REMOVE_TEMPLATE fail : %d
+  19a95 request_enumerate getebil error : %d
+  19aba getEnrolledBioIdxList send_storepath error : %d
+  19aea fccb
+  19aef gsi %d, %d
+  19afd SI11
+  19b02 FPBAuthService::kill_noise_timer m_NoiseTimerId == 0
+  19b37 fprc : cc 
+  19b42 %d thread finish.
+  19b54 %d EnableState: %d
+  19b67 [%s], no device=%s
+  19b7a  returning indication %d
+  19b93 unknown ipc sensor result %d
+  19bb0  write error %d on ipc cancel
+  19bce QFPControl_DeviceWaitInt exit with unknown result %d
+  19c03 writeTemplate check statfs failed : %d
+  19c2a %s/meta/gf_cali_data.bin
+  19c43 BAuthDeviceCpuSpeedUp %d sys call failed rv : %d
+  19c74 BAuthregisterCallback device_handle is NULL
+  19ca0 bauth_FPQCBAuthSensorControl
+  19cbd identify_image_height
+  19cd3 CASE 5
+  19cda Sensor Device SpiCtrl on Fail
+  19cf8 common_prepare BAuthSensorControl_DeviceEnableInt Enable Error : %d
+  19d3c storeMetaData Fail : %d
+  19d54 FP Sensor is out of order %d, %d, %d, %d
+  19d7d get_user_id m_active_group error
+  19d9e (store_path == NULL) || (strlen(store_path)>BAUTH_MAX_STOREPATH_LEN)
+  19de3 retrieveAllTemplates fail : %d
+  19e02 getEnrolledBioIdxList all wrong template
+  19e2b FPBAuthService : readSensorTestData error %d
+  19e58 navigation mode is already working.. nd cnt (%d)
+  19e89 request send_storepath error : %d
+  19eab setPrepareIdentify failed : %d
+  19eca recovery_mode :: finally recovery fail
+  19ef1 type pointer is null
+  19f06 skfqtimeout
+  19f12 VALUE &android::KeyedVector<android::String8, android::sp<android::FidoSession> >::editValueFor(const KEY &) [KEY = android::String8, VALUE = android::sp<android::FidoSession>]
+  19fc3  write error %d on fd cancel
+  19fe0 gfOptCpuSpeedup
+  19ff0 gfOptSetFingerLock
+  1a003  FPBAuthServiceStorage::readCALIBRATIONMetaData fileread error : %d %d %d
+  1a04d %s/gdxrtcalib.dat
+  1a05f function failed : mkdir
+  1a077 read_sysfs_siop_status open error
+  1a099 write_sysfs_siop_status open error
+  1a0bc BAuthDeviceWaitInt sys call failed : %d
+  1a0e4 GetWUHBCount sys call failed
+  1a101 identify gid != m_active_group %d, %d
+  1a127 request() outBuf = %s or length = %d
+  1a14c request() process fido fail : %d
+  1a16d inp error
+  1a177 wakeupNotiCallback gFPBAuthService is NULL.. bfp = 0x%p
+  1a1af User_0
+  1a1b6 [fp_sigh] set_cancel_flags and sleep n seconds
+  1a1e5 [%s] done l:%d r:%d
+  1a1f9 check_cancel_flag BAuthSensorControl_DeviceEnableInt Enable Error : %d
+  1a240 setFinalizeIdentify failed : %d
+  1a260 BAuth_Identify_Do Fail
+  1a277 getEnrolledBioIdxList get_bio_index_list error : %d
+  1a2ab nd cnt (%d)
+  1a2b7 request get_userid is wrong : %d
+  1a2d8 SI10
+  1a2dd FPBAuthService::set_timer timer create fail
+  1a309 ecid fail %d
+  1a316 DeviceEEPROMEnable end
+  1a32d %s: key not found
+  1a33f  FPBAuthServiceStorage::readCALIBRATIONMetaData VERSION fileopen error : %d
+  1a38b  FPBAuthServiceStorage::readPASSWORDMetaData fileread error : %d %d %d
+  1a3d2 %s/meta/cell_id
+  1a3e2 /data/vendor/fpSnrTest/gf_un_touch_test.txt
+  1a40e write version MetaData fopen error %d: 
+  1a436 /cbge_%s.dat
+  1a443 function failed : rmdir
+  1a45b BAuthDeviceResume sys call failed
+  1a47d sched_setaffinity Failed to pin CPU
+  1a4a2 /sys/power/cpufreq_max_limit
+  1a4bf BAuthDeviceOpen sys call failed rv : %d 
+  1a4e8 BAuthDeviceReset device_handle is NULL BAuthDeviceOpen again failed : %d
+  1a531 SetFingerLock device_handle is NULL
+  1a555 SetFingerLock device_handle is NULL BAuthDeviceOpen again failed : %d
+  1a59b NoiseControl sys call failed
+  1a5b8 create recovery thread fail
+  1a5d4 enroll resume fail : %d 
+  1a5ed cancel failed m_cancel_flag : %d
+  1a60e BAUTH_OP_CODE_WAIT_INTERRUPT error (%d)
+  1a636 BAuthSensorControl_DevicePowerCtrl Error : %d
+  1a664 BAuth_Enroll_Do storeTemplate fail : %d
+  1a68c identify retrieveMetaData SEC_AUTH_ID fail : %d
+  1a6bc getEnrolledBioIdxList reset_user_info rv : %d
+  1a6ea efs/biometrics
+  1a6f9 getSensorInfo BAuth_Control_OP fail : %d
+  1a722 [START] controlOp : GWO
+  1a73a getFinalizeIdentify failed
+  1a755 skip cleanup here %d
+  1a76a tares
+  1a770 fpSessionClose send_storepath error : %d
+  1a799 fpSessionClose get_userid is wrong : %d
+  1a7c1 check_db_snsr_type fail : %d
+  1a7de read_sysfs_sensor_status error
+  1a7fd check_gpio_snsr_type open error
+  1a81d cawd
+  1a822 skfq
+  1a827 getPrepareIdentifyLocked : mState is invalid
+  1a854 getPrepareVerifyLocked : mState is invalid
+  1a87f close power fail
+  1a890 sigaction() failed
+  1a8a6  Finger down 
+  1a8b4 readIpcEvent: polling again as no event on sensor or cancel
+  1a8f0 QBT2000_SENSOR_RESET : %d
+  1a90a QBT2000_NC : %d %d
+  1a91d  FPBAuthServiceStorage::readDBIASEFSMetaData fileopen error : %d
+  1a95e writePOSTPREPAREMetaData fopen error %d: 
+  1a988 read_sysfs_siop_status failed : %d
+  1a9ab BAuthDeviceEnableInt device_handle is NULL
+  1a9d6 CASE 3
+  1a9dd CASE 7
+  1a9e8 rptcb
+  1a9ee BAuthSensorControl_SetFingerLock(0) fail : %d
+  1aa1c get_aid val : %llu
+  1aa2f update_sid send_hat_hmackey fail : %d
+  1aa55 preci
+  1aa5b FPBAuthServiceStorage::readCBGEData %s is exist
+  1aa8b /data/vendor/fpSnrTest
+  1aaa2 abfc %d
+  1aaaa scbtz
+  1aab0 FPBAuthService::PF : input is invalid
+  1aad6 scci
+  1aadb adlg : [s] %d %d %s
+  1aaef ecid skip
+  1aaf9 getPrepareVerify : not availble for the anonymous session
+  1ab33 [%s] GF_IOC_SET_LOCKSCREEN ioctl failed
+  1ab5b UserID Directory is not existed
+  1ab7b /data/vendor/fpSnrTest/SynSnsrTest.log
+  1aba2 BAuthDeviceWaitInt sys call failed
+  1abc5 BAuthDeviceWaitInt device_handle is NULL
+  1abee SetSPIStatus device_handle is NULL BAuthDeviceOpen again failed : %d
+  1ac33 BAuthDeviceCtrl sys call failed rv : %d 
+  1ac5c synaFpSensorTest BAUTH_RESULT_SENSORTEST_UNAVALILABLE
+  1ac92 create enroll thread fail
+  1acac request() rv is not success
+  1acc8 ~FPBAuthService : BAuthSensorControl_DeviceEnableInt Disable Success
+  1ad0d [fp_sigh] fp_sig_handler unknown handler : %d
+  1ad3b [%s] gone r:%d
+  1ad4a Enroll_Timer sequence : create_timer fail
+  1ad74 enroll BAUTH_OP_CODE_GET_AUTH_ID fail : %d
+  1ad9f BAuth_Enroll_Final Fail
+  1adb7 iae %d %d %d
+  1adc4 retriveTemplate fail but remove: %d
+  1ade8 %s/meta/cbge_%d.dat
+  1adfc [%s] done l: %d r:%d
+  1ae11 wwipc skip fcbg
+  1ae21 [START] controlOp : SC
+  1ae38 PF20
+  1ae3d fpSessionClose send_hat_hmackey fail : %d
+  1ae67 notify NULL
+  1ae73 BAuth_Type_Check Fail second
+  1ae90 setFinalizeIdentifyLocked : mState is invalid
+  1aebe getAlternativeVerifyLocked : mState is invalid
+  1aeed BaseState : getPrepareVerifyLocked not supported
+  1af1e fpDeviceDrdySignalHandler send callback : 
+  1af49 %s/meta/cbge_%s.dat
+  1af5d  FPBAuthServiceStorage::readGDXOPTCALIBEFSMetaData fileopen error : %d
+  1afa4 FPBAuthServiceStorage::readSensorTestData SNSR_TYPE file isn't exist
+  1afe9 /sec_auth_id.dat
+  1affa /info.dat
+  1b004 BAuthDeviceReset sys call failed
+  1b025 bauth_FPDLBAuthSensorControl
+  1b042 BAuthDeviceCtrl device_handle is NULL BAuthDeviceOpen again failed : %d
+  1b08a GetModelInfo sys call failed
+  1b0a7 sensortest default cmd : %d
+  1b0c3 function failed : usleep
+  1b0dc vendor/samsung/frameworks/fingerprintd/SEC_FINGER/FPHAL/server/BAuthService.cpp
+  1b12c invalid userid
+  1b13d m fail
+  1b144 REQUEST_VENDOR_GOODIX_CALIBRATION create sensortest thread fail
+  1b184 CASE 1
+  1b18b tfc %d
+  1b192 check_opcode func_ret_val error = %d
+  1b1b7 Command is invalid : %d
+  1b1cf identify system fail BAuthSensorControl_DeviceEnableInt Disable Error : %d
+  1b21a legacy_enumerate bioidxList.length==0 or 1
+  1b245 request_enumerate DB error
+  1b260 getEnrolledBioIdxList num templates is in DB is 0
+  1b292 dfe %d
+  1b299 controlOp : Unknown command : %d
+  1b2ba controlOp failed : %d
+  1b2d0 FidoSessionManager is NULL
+  1b2eb PF50
+  1b2f0 thread id : %d, preenroll_flag : %d, nd cnt : %d, cso : %d, et : %d
+  1b334 eoskcu
+  1b33b %d, %d
+  1b342 adlg %d failed %d
+  1b354 BaseState : getAlternativeVerifyLocked not supported
+  1b389 vendor/samsung/frameworks/fingerprintd/SEC_FINGER/FPHAL/egis/egis_fp_normal.c
+  1b3d7 %d invalid param
+  1b3e8 %d ClockState: %d
+  1b3fa QFPControl_DevicePowerCtrl %d
+  1b418 %s/%s
+  1b41e /%s_%dtmpl.dat
+  1b42d FPBAuthServiceStorage::readCALIBRATIONMetaData VERSION file isn't exist
+  1b475  FPBAuthServiceStorage::readCALIBRATIONEFSMetaData fileread error : %d %d %d
+  1b4c2  FPBAuthServiceStorage::readSNRLOGMetaData fileopen error : %d
+  1b501 %s/%s/info
+  1b50c /gdxrtcalib.dat
+  1b51c %s_%dtmpl.dat
+  1b52a SetSPIStatus device_handle is Null
+  1b54d BAuthDeviceReady device_handle is NULL BAuthDeviceOpen again failed : %d
+  1b596 bauth_Worker
+  1b5a3 navigaton end request fails %d
+  1b5c2 ~FPBAuthService : process will killed
+  1b5e8 gBAuthSensorControl is null
+  1b604 %d %d
+  1b60a CANCELED!!!
+  1b616 abcb ccd
+  1b623 request_set_active_group buf is not null but length is 0
+  1b65c getEnrolledTemplateId retrieveTemplate m_template_in_data_len : %d
+  1b69f Navigation Init Fail
+  1b6b4 fpSessionClose : retrieveMetaData(SEC_AUTH_ID) is not existed : %d
+  1b6f7 read SNSR Type file second try fail : %d
+  1b720 diffcidl %d %d
+  1b72f setPrepareIdentifyLocked : mState is invalid
+  1b75c /dev/esfp0
+  1b767 egisfpDeviceDrdyEventRegister failed %d
+  1b78f %d got irq
+  1b79a unknown fd sensor result %d
+  1b7b6 QFPControl_DeviceSensorType %d
+  1b7d5 writeTemplate backup failed : %d
+  1b7f6 %s/type_check.dat
+  1b808  FPBAuthServiceStorage::readSEC_AUTH_IDMetaData fileread error : %d %d %d
+  1b852  FPBAuthServiceStorage::readTASMetaData fileopen error : %d
+  1b88e writeSEC_AUTH_IDMetaData fopen error %d: 
+  1b8b8 BAuthDeviceResume device_handle is Null
+  1b8e0 BAuthDevicePowerCtrl device_handle is Null BAuthDeviceOpen again failed : %d
+  1b92d NoiseStatus sys call failed
+  1b949 success_enroll_cnt
+  1b95c 0.0.0.0
+  1b964 BAuthService::getRBinfo fileSize negative value error %d
+  1b99d navigation mode resume fail in the LCD ON : %d 
+  1b9cd o err
+  1b9d3 mi %s
+  1b9d9 [fp_sigh] storeMetaData Success
+  1b9f9 common_prepare m_sensor_recovery_status : %d
+  1ba2a common_prepare check_file_size err : %d
+  1ba52 ugcl %d
+  1ba5a cancel clear failed m_cancel_flag : %d
+  1ba81 check_opcode status = %d, opcode = %d, func_ret_val = %d, function_status = %d, timeout = %d
+  1bade BAUTH_OP_CODE_WAIT_INTERRUPT BAuthSensorControl_DeviceEnableInt Disable Error 
+  1bb2d enroll BAUTH_RET_REQUEST_PAUSE BAuthSensorControl_DeviceEnableInt Enable Error : %d
+  1bb81 enroll BAUTH_NEED_LOOP BAuthSensorControl_DeviceEnableInt Enable Error : %d
+  1bbcd identify check_file_size err : %d
+  1bbef set_active_group storeMetaData(secure_id) fail : %d
+  1bc23 set_active_group BAUTH_OP_CODE_GET_AUTH_ID fail : %d
+  1bc58 legacy_enumerate DB error
+  1bc72 Sensor is changed..
+  1bc86 exit the navigation mode by the out_of_order.....
+  1bcb8 swipc
+  1bcbe request BAUTH_OP_CODE_SEND_SECAUTH_ID_DATA Fail
+  1bcee controlOp : GWO failed : %d
+  1bd0a PF11
+  1bd0f Current Snsr : %d, Before Snsr : %d
+  1bd33 is_Snsr_changed read SNSR Type success but file has wrong data
+  1bd72 %d, no device=%s
+  1bd83 QFPControl_DeviceNoiseGetFlag
+  1bda1  FPBAuthServiceStorage::readATemplate fileread error : %d
+  1bddb readATemplate fileSize is wrong, fileSize : %d, size in header : %d
+  1be1f [%s] fileread error : %d
+  1be38  FPBAuthServiceStorage::readGDXCALIBDATAMetaData fileread error : %d
+  1be7d  FPBAuthServiceStorage::readDBIASEFSMetaData fileread error : %d %d %d
+  1bec4 writeCALIBRATIONMetaData fopen error %d: 
+  1beee BAuthDeviceClose device_handle is Null
+  1bf15 vendor/samsung/frameworks/fingerprintd/SEC_FINGER/FPHAL/common/FPDLBAuthSensorControl.cpp
+  1bf6f BAuthDeviceSpiCtrl sys call failed rv : %d
+  1bf9a BAuthDeviceEnableInt sys call failed  rv : %d
+  1bfc8 SensorType device_handle is NULL BAuthDeviceOpen again failed : %d
+  1c00b vendor/samsung/frameworks/fingerprintd/SEC_FINGER/FPHAL/common/FPEGOPTBAuthSensorControl.cpp
+  1c068 FAIL TO GET BGE FROM EFS
+  1c081 wc - cbdf %d
+  1c08e enroll hat is 0
+  1c09e sfqdbtz : timestamp:%ld
+  1c0b6 the current identify thread is already terminated.. crnt = %d , old = %d 
+  1c100 BAuth_IDENTIFY_Do storeTemplate fail
+  1c125 BAuth_Identify_Final Fail
+  1c143 PF10
+  1c148 vcidc
+  1c14e getAlternativeVerify : token is invalid
+  1c176 BaseState : setPrepareIdentifyLocked not supported
+  1c1a9 %d GF_IOC_REMOVE ioctl failed
+  1c1c7  read fd sensor %d
+  1c1da QBT2000_NS : %d %d
+  1c1ed /data/vendor/biometrics/fp
+  1c208 %s/calib.dat
+  1c215  FPBAuthServiceStorage::readBDSMetaData fileread error : %d
+  1c251  FPBAuthServiceStorage::readCIDEFSMetaData fileread error : %d %d %d
+  1c296 writeMetaData backup failed : %d
+  1c2b7 %s/info/%s
+  1c2c2 BAuthDeviceCpuSpeedUp %d sys call failed
+  1c2eb BAuthDeviceCpuSpeedUp device_handle is NULL
+  1c317 egisfpGetSensorOrient device_handle is Null
+  1c343 bauth_FPGDXOPTBAuthSensorControl
+  1c364 already closed
+  1c373 request() set_active_group length error = %d
+  1c3a0 request() request_enumerate fail - please check parameter
+  1c3da SNR DONE
+  1c3e3 ta val fail
+  1c3ef /data/vendor/biometrics/ta/dta
+  1c40e GDX_CAL DONE
+  1c41b getSensorInfo is blocked by request()
+  1c441 callback not registered
+  1c459 Post Sensor Device SpiCtrl on Fail
+  1c47c update_cbge m_sensor_recovery_status : %d
+  1c4a6 lbl %d
+  1c4ad done l:%d r:%d
+  1c4bc [%s] reset gone r:%d
+  1c4d1 BAuth_Identify_Init m_identify_template_multi_in_data_len=0, reset_user_info rv : %d
+  1c526 identify BAUTH_NEED_LOOP BAuthSensorControl_DeviceEnableInt Enable Error : %d
+  1c574 active_group path is diff : %s
+  1c593 delete_info Fail : %d
+  1c5a9 gebil %d
+  1c5b2 Not define request status : %d
+  1c5d1 controlOp : get_sensor_status fail , opode = %d, cnt = %d
+  1c60b PF50 failed
+  1c61b %d Failed to open device (%s) :%s
+  1c63d %d PowerState: %d
+  1c64f qfp-vendorlib
+  1c65d /dev/qbt2000_fd
+  1c66d ipc poll errors, sensor=%x, cancel=%x
+  1c693 /data/vendor
+  1c6a0 restore - delete new file FAILED
+  1c6c1 writeGDXOPTCALIBRATIONMetaData fopen error %d: 
+  1c6f1 BAuthDeviceCtrl device_handle is Null
+  1c717 BAuthDeviceEnableInt device_handle is Null
+  1c742 SensorType device_handle is Null
+  1c763 GetSensorOrient sys call failed
+  1c783 BAuthDeviceCtrl device_handle is NULL
+  1c7a9 BAuthDeviceSpiCtrl device_handle is NULL
+  1c7d2 egisfpGetSensorOrient sys call failed
+  1c7f8 enroll gid != m_active_group %d, %d
+  1c81c cbts
+  1c821 s_type failed : %d
+  1c834 mBAuthSensorControl is null
+  1c850 controlOp : common_prepare fail cnt = %d, timeout = %d
+  1c887 common_prepare Fail : %d
+  1c8a0 load_cbge m_sensor_recovery_status : %d
+  1c8cb BAuthSensorControl_DevicePowerCtrl Fail
+  1c8f3 post_wce 0
+  1c8fe deleteTemplate Fail : %d
+  1c917 the setting value is different
+  1c936 cbmd
+  1c93b prev_reqUserID : %s
+  1c94f pd %d
+  1c955 FPBAuthService::set_timer timer_settime fail
+  1c982 fpSessionClose check_file_size err : %d
+  1c9aa al : %d
+  1c9b2 wcs : %d
+  1c9bb fcbs
+  1c9c0 rtaD
+  1c9c5 setPrepareIdentify : key is invalid
+  1c9ed  read error %d on fd cancel
+  1ca09  read error %d on fd sensor
+  1ca25 QBT2000_NF : %d %d
+  1ca38 bauth_FPBAuthServiceStorage
+  1ca54 vendor/samsung/frameworks/fingerprintd/SEC_FINGER/FPHAL/common/FPBAuthServiceStorage.cpp
+  1caad FPBAuthServiceStorage::readTASMetaData file isn't exist
+  1cae5 %s/meta
+  1caed BAuthDeviceWaitInt device_handle is Null
+  1cb16 SetFingerLock device_handle is Null
+  1cb3a BAuthregisterCallback device_handle is Null BAuthDeviceOpen again failed : %d
+  1cb88 BAuthDeviceClose device_handle is NULL
+  1cbaf BAuthDeviceCtrl sys call failed rv : %d
+  1cbd7 GetModelInfo device_handle is NULL BAuthDeviceOpen again failed : %d
+  1cc1c bauth_FPBAuthSensorTest
+  1cc34 sensortest-unknown sensor name : %d
+  1cc58  BAuthService::getRBinfo fileread error : %d %d %d
+  1cc8b ~FPBAuthService : Sensor Device SpiCtrl on Fail
+  1ccbe cosi
+  1ccc3 BAuth_Hat_OP fail rv : %d
+  1ccdd mBAuthUserInfo get_req_bioindex fail : %d, reqBioIdx : %d
+  1cd17 %d failed
+  1cd21 cbd %d %d %d
+  1cd31 toil : %s, %d
+  1cd43 set_active_group BAUTH_OP_CODE_SAVE_SECAUTH_ID fail : %d
+  1cd7c persbds
+  1cd84 userIdList allocation fail
+  1cd9f Navigation final Fail
+  1cdb5 recovery_mode success 
+  1cdcc pcf : 0x101%d, %d ,%d ,%d ,%d ,%d ,%d, %s
+  1cdf6 BAuth_SessionClose Fail
+  1ce0e sfqdbtz
+  1ce16 getFinalizeIdentify : session is not available
+  1ce45 %d done
+  1ce4d  open error %d on fd cancel
+  1ce69  Finger up 
+  1ce75 QFPControl_DeviceWaitIPC exit with %d
+  1ce9b invalid param
+  1ceac FPBAuthServiceStorage::readAllTemplates fileoread error : %d, index : %d
+  1cef5  FPBAuthServiceStorage::readCALIBRATIONMetaData SNSR_TYPE fileread error : %d
+  1cf43 %s/%s/info/info.dat
+  1cf57 %s/meta/egis_calibration_data.bin
+  1cf79  FPBAuthServiceStorage::readGDXOPTCALIBEFSMetaData fileread error : %d %d %d
+  1cfc6 %s/cell_id
+  1cfd1 data/vendor/biometrics/log
+  1cfec BAuthDeviceSuspend device_handle is Null BAuthDeviceOpen again failed : %d
+  1d037 BAuthDeviceEnableInt device_handle is Null BAuthDeviceOpen again failed : %d
+  1d084 BAuthDevicePowerCtrl device_handle is NULL
+  1d0af removeEnrolledTemplate() GID is not match reqGid= %d, cur GID = %d
+  1d0f2 create cbge_mode thread fail
+  1d10f bauth_FPBAuthService
+  1d128 ~FPBAuthService check_file_size err : %d
+  1d151 ~FPBAuthService : Sensor Device SpiCtrl off Fail
+  1d182 [fp_sigh] COMPLETED
+  1d19d BAuthSessionClose Fail
+  1d1b4 fpop : %d
+  1d1be T %d
+  1d1c3 HD - acb
+  1d1cc BAuth_Identify_Init Fail
+  1d1e5 request_set_active_group gid not match actvie gid = %d , gid = %d 
+  1d228 update_sid get_userid is wrong : %d
+  1d250 getEnrolledBioIdxList templates in DB has wrong length
+  1d287 getEnrolledTemplateId retrieveTemplate fail : %d
+  1d2b8 FPBAuthServiceStorage::readCalibData %s is exist
+  1d2e9 BAUTH_OP_CODE_GET_SENSOR_STATUS BAuthSensorControl_DeviceEnableInt Enable Error : %d
+  1d33e rbt %s
+  1d345 PF21
+  1d34a FPBAuthService::PF : No way to return output
+  1d377 FPBAuthService::set_timer timer re-create fail
+  1d3a6 store SNSR Type file fail : %d
+  1d3c5 read_sysfs_sensor_status open error
+  1d3e9 /sys/class/fingerprint/fingerprint/adm
+  1d410 s_name failed
+  1d41e rtaS
+  1d423 nco %d
+  1d42a ccid fail %d
+  1d437 diffcidb %s %s
+  1d446 FidoSessionManager
+  1d459 makeSetChallengeData : input is invalid
+  1d481 makeSetChallengeData : field is invalid %d, %d
+  1d4b0 QFPControl_DeviceGetModelInfo
+  1d4d1 [%s] fileread error : %d %d %d
+  1d4f0  FPBAuthServiceStorage::readCIDLCDMetaData fileopen error : %d
+  1d52f FPBAuthServiceStorage::readSensorTestData SNSR_TYPE error : %d
+  1d56e %s/%s/
+  1d575 BAuthDeviceSuspend device_handle is Null
+  1d59e SetSPIStatus sys call failed
+  1d5bb SetSPIStatus device_handle is Null BAuthDeviceOpen again failed : %d
+  1d600 BAuthDeviceClose sys call failed  rv : %d
+  1d62b check_file_size templ_size = %d, in_templ_len : %d
+  1d65e Sensor Device Open Fail
+  1d676 CASE 6
+  1d67d [fp_sigh] Sensor Device Close Success
+  1d6a3 Sensor Device SpiCtrl - check power_ctl_flag fail = %d
+  1d6da Sensor Device SpiCtrl off Fail
+  1d6f9 check_cancel_flag : %d
+  1d710 please check initialize
+  1d728 SEC_AUTH_ID file isn't exist
+  1d745 request_enumerate bioidxList.length==0 or 1
+  1d771 storeMetaData Success
+  1d787 FPBAuthService::set_noise_timer fail
+  1d7ac m_SnsrType is not available m_SnsrType : %d
+  1d7d8 read_sysfs_sensor_status read error
+  1d7fc /sys/class/fingerprint/fingerprint/name
+  1d824 s_type failed %s
+  1d835 adlg : [e] %d %d
+  1d846 FPBAuthService::enrollTimerHandler fp pointer is null
+  1d87c getAlternativeVerify : key is invalid
+  1d8a2 fprc : rc 
+  1d8ad %d remove
+  1d8b7 fd poll errors, sensor=%x, cancel=%x
+  1d8dc QFPControl_DeviceWaitIPC Entry!!!
+  1d902 FPBAuthServiceStorage::readCIDEFSMetaData file isn't exist
+  1d93d SetFingerLock %d sys call failed
+  1d95e key_enroll_percentage
+  1d974 Optical sensor rb fileopen error : %d
+  1d99a req(%d)
+  1d9a2 request() mServiceCore == NULL
+  1d9c1 request() (inBuf == NULL) || (inBuf_len == 0)
+  1d9ef inp null
+  1d9f8 ~FPBAuthService : Cancel
+  1da11 [fp_sigh] retrieveMetaData is not existed : %d
+  1da40 [fp_sigh] Sensor Device Close Fail
+  1da67 BAuth_Open Fail
+  1da77 wce %d %d    %lld
+  1da89 Enroll_Timer sequence : set_timer fail
+  1dab0 m_reqUserID : %s, < reqUserID : %s
+  1dad3 getEnrolledUserIdList is not existed
+  1daf8 wwipc
+  1dafe BAuthSessionOpen Fail : %d
+  1db19 getKey : Token is invalid
+  1db33 getFinalizeIdentify : key is invalid
+  1db58 BaseState : setFinalizeIdentifyLocked not supported
+  1db8c %d.%d.%d.%d DeviceSetClock %d
+  1dbaa  failed to close %s
+  1dbbe  read ipc cancel count %lu
+  1dbdd %s/%s/%s
+  1dbe6  FPBAuthServiceStorage::readAllTemplates fileoread error : %d, index : %d
+  1dc30 %s/info/%s/version.dat
+  1dc47 %s/egis_sensor_test_SNR.log
+  1dc63 BAuthregisterCallback device_handle is NULL BAuthDeviceOpen again failed : %d
+  1dcb1 scc %d
+  1dcb8 navigation mode resume fail : %d 
+  1dcda request() update sid inbuf is null (%s) or size is 0 (%d)
+  1dd14 CASE 4
+  1dd1b CASE 11
+  1dd23 sys/class/lcd/panel/lcd_type
+  1dd40 nugc
+  1dd45 tfd %d %d %d
+  1dd52  BAUTH_OP_CODE_NOTIFY_REMOVE_FINGER BAuthSensorControl_DeviceEnableInt Disable Error
+  1dda7 temperature open error
+  1ddbe request BAuth_Control_OP fail : %d
+  1dde1 predecrypt retrivealltemplates is null
+  1de08 gcs %d %d
+  1de12 FidoSessionManager::getInstance failed
+  1de39 getAlternativeVerify failed
+  1de55 goskcu
+  1de5c FPBAuth is Null
+  1de6c makeGetWrappedObjectData : field is invalid %d, %d
+  1de9f %d pid=%d
+  1dea9 gfprc : cc 
+  1deb5  ipc poll error %d
+  1decc FPBAuthServiceStorage::readSensorTestData SNSR_TYPE fileopen error : %d
+  1df14 write SNSR type MetaData fopen error %d: 
+  1df3e cbge_%s removed : %d
+  1df53 vendor/samsung/frameworks/fingerprintd/SEC_FINGER/FPHAL/common/FPBAuthSensorControl.cpp
+  1dfab BAuthDevicePowerCtrl_ET510 sys call failed  rv : %d
+  1dfdf BAuthDeviceEnableInt device_handle is NULL BAuthDeviceOpen again failed : %d
+  1e02c vendor/samsung/frameworks/fingerprintd/SEC_FINGER/FPHAL/common/FPBAuthSensorTest.cpp
+  1e081 fail_enroll_cnt
+  1e091 pre_prepare_Timer sequence : create_timer fail
+  1e0c0 BAuthSensorControl is null
+  1e0db BAuthSensorControl_registerCallback Fail.. %d
+  1e109 Sensor Device SpiCtrl on Fail before the wait isr
+  1e13b sawd
+  1e140 BAuth_Identify_Init new_user_info rv : %d
+  1e16a pre_enroll fail rv : %d
+  1e184 gofcl %d
+  1e18d exit the CBGE mode by the out_of_order.....
+  1e1b9 controlOp : get_sensor_status fail cnt = %d
+  1e1e5 FPBAuthService::create_timer fail
+  1e207 FPBAUTH setNotifyCallback
+  1e221 check_db_snsr_type 2nd fail : %d
+  1e242 sensor_type 2nd error : %d
+  1e25d adlg : [%03d] %02x %02x %02x %02x %02x %02x %02x %02x
+  1e294 DeviceEEPROMEnable start tz %d
+  1e2b3 gf_hal
+  1e2ba %d handle=%p
+  1e2c7 %d status=%d, interrupt status=%d
+  1e2e9 gfSetFingerLock
+  1e2f9 FPBAuthServiceStorage::readATemplate fileread error : %d
+  1e332 data/vendor/fpSnrTest
+  1e348 /version.dat
+  1e355 writeCIDEFSMetaData fopen error %d: 
+  1e37a BAuthPostDeviceCtrl device_handle is Null BAuthDeviceOpen again failed : %d
+  1e3c6 write_sysfs_siop_status failed : %d
+  1e3ea BAuthregisterCallback device_handle is Null
+  1e416 GetSensorOrient device_handle is Null
+  1e43c bauth_FPGDXBAuthSensorControl
+  1e45a bauth_FPEGOPTBAuthSensorControl
+  1e47a GetModelInfo device_handle is Null
+  1e49d synaFpSensorTest BAUTH_RESULT_SENSORTEST_GEN_BAD_PARAM
+  1e4d4 request() inBuf_len is overflow.. %d
+  1e4f9 h nsame
+  1e501 ~FPBAuthService : Sensor Device Close Fail
+  1e52c ~FPBAuthService : Sensor Device Close Success
+  1e55a [fp_sigh] Navigation mode Cancel Fail
+  1e580 common_prepare hmac error
+  1e59a ad %d
+  1e5a0 /sys/class/power_supply/battery/temp
+  1e5c5 common_prepare fail
+  1e5d9 identify BAUTH_OP_CODE_GET_AUTH_ID fail : %d
+  1e606 set_active_group storeMetadata fail : %d
+  1e62f set_active_group retrieveTemplate Fail : %d
+  1e65b update_sid BAuth_Hat_OP fail : %d
+  1e67d getEnrolledTemplateId (appId== NULL) || (strlen(appId)> BAUTH_MAX_ID_LEN)
+  1e6c7 getEnrollRepeatCount BAuth_Control_OP fail : %d
+  1e6f7 The navigation mode thread is already runnning
+  1e726 many threads are created ..
+  1e742 icd %d
+  1e749 BAuthSensorControl_SetFingerLock fail : %d
+  1e774 wrong opCode: %d
+  1e785 FidoFormatter
+  1e793 fingerprint module already exist
+  1e7b4 scs : %d
+  1e7bd %d nlh out of memory
+  1e7d2 %dfailed. err=%s, erron=%d
+  1e7ed V1.0.6
+  1e7f4 [%s] GD_IOC_SET_SPI_STATUS ioctl failed
+  1e81c vendor/samsung/frameworks/fingerprintd/SEC_FINGER/FPHAL/egisoptical/egisopt_fp_normal.c
+  1eadb  6%*
+  1eba8 Fail
+  1ec25 VIPER
+  1eca2 RAPTER
+  1ed1f ET320
+  1ed9c VIPER_WOG
+  1ee19 NAMSAN
+  1ee96 GW32J
+  1ef13 QBT2000
+  1ef90 ET713
+  1f00d GW95
+  27567 *	|@
+  276d7 oi~@
+  2856f RsR)
+  28697 RsR)
+  287ab RsR)
+  28b88 HK@9
+  28ef7 4HK@9
+  2937f 4hK@9
+  2983c +yhxJ	
+  2a83b *)a"
+  2a844 +yhxJ	
+  2a983 RsR)
+  2ab4b RsR)
+  2ad47 RsR)
+  2af0f RsR)
+  2b0d7 RsR)
+  2b2a7 RsR)
+  2b477 RsR)
+  2b647 RsR)
+  2b817 RsR)
+  2b9df RsR)
+  2bbe7 RsR)
+  2bf77 RsR)
+  2c08b RsR)
+  2c117 RsR)
+  2c22b RsR)
+  2c2b7 RsR)
+  2c3cb RsR)
+  2c457 RsR)
+  2c56b RsR)
+  2c5f7 RsR)
+  2c70b RsR)
+  2c797 RsR)
+  2c8ab RsR)
+  2c937 RsR)
+  2ca4b RsR)
+  2cad7 RsR)
+  2cbeb RsR)
+  2cc77 RsR)
+  2cd8b RsR)
+  2ce17 RsR)
+  2cf2b RsR)
+  2cfb7 RsR)
+  2d0cb RsR)
+  2df7c hK@9
+  2e95b rNA@
+  2ec13 RsN=
+  2ed83 RsN=
+  2eed3 RsN=
+  2f023 RsN=
+  2f17b RsN=
+  2f2d3 RsN=
+  2f423 RsN=
+  2f57b RsN=
+  2f6d3 RsN=
+  2f833 RsN=
+  2f947 Th2@9
+  2f9bc +ih8J	
+  2fb5b 5h2@9
+  2fc5b RsN=
+  2fe63 RsN=
+  302d7 RsN=
+  30433 RsN=
+  305d3 RsN=
+  30893 rNA@
+  30e03 RsV<
+  30e8f RsV<
+  30fdf RsV<
+  31227 Th2@9
+  3129c +ih8J	
+  3139b 5h2@9
+  314b7 RsV<
+  3160f RsV<
+  31b17 RsV<
+  31c6b RsV<
+  31dcb RsV<
+  32067 rNA@
+  321bf Rs^6
+  3229f Rs^6
+  3237f Rs^6
+  32473 Rs^6
+  325b7 Rs^6
+  3269b Rs^6
+  32783 Rs^6
+  32877 Rs^6
+  329a3 Th2@9
+  32a18 +ih8J	
+  32ab7 5h2@9
+  32b67 Rs^6
+  32c4f Rs^6
+  32f83 Rs^6
+  33067 Rs^6
+  33157 Rs^6
+  33247 Rs^6
+  334c7 rNA@
+  33e1b Th2@9
+  33e90 +ih8J	
+  33f2f 5h2@9
+  34943 rNA@
+  3583f Th2@9
+  358b4 +ih8J	
+  35953 5h2@9
+  36a93 rNA@
+  3743f Th2@9
+  374b4 +ih8J	
+  375b3 5h2@9
+  3825c +ih8J	
+  3858f kJ	@
+  385b7 R)9#
+  385c8 +yhxJ	
+  38b23 R!p0
+  398cf T`N@
+  398fb T`R@
+  39927 T`V@
+  39953 T`Z@
+  3997f T`^@
+  3a84f *!("
+  3ba57 ohb@
+  3d37f RBH8
+  3d3f7 ohb@
+  3da5c _k98
+  3dab4 +yhxJ	
+  3e381 jh8?
+  3eb73 *!("
+  3f0bf *!("
+  3f58f *!("
+  3fb39 jh8?
+  41bb7 R!("
+  42370 +ih8J	
+  4258c +ih8J	
+  42850 +ih8J	
+  42a90 )Hb8)
+  42a9c (Hh8	
+  42aac (Hh8	
+  42abc (Hh8(
+  42af1 	@9I
+  42b54 )H(8
+  42b5c +H*8I
+  42b6c (H"8
+  42b74 *H)8J
+  42b7c (H+8H
+  42b8c  H,8)H(8+H*8
+  42d97 <)k(x
+  42db7 R?k(
+  42e0b r?k(
+  42e20 ?k)x
+  42e2f < k(
+  434db *BX'
+  435e0 c3X9d7X9e;X9
+  43991 S@9)
+  43a01 S@9k
+  43a19 S@9k
+  43a35 S@9j
+  43a75 S@9lF
+  43ac1 S@9k
+  43efb r	i*
+  43f3b r	i*
+  44003 RBtB
+  4440f rhjh
+  4441b T {A
+  444ff RBx(
+  44603 RB,2
+  44847 RB`;
+  449bb RB()
+  44d75 ycx)	
+  45b93 RBx=
+  45fc5 zK9h
+  463d9 vK95
+  46c2c +yhxJ	
+  46c58 +yhxJ	
+  46db1 zK9(G
+  480df RBx(
+  483db R)A@
+  48563 RBx(
+  4872f RBx(
+  48790 #sK9
+  48798 ${K9
+  487a0 %wK9!<
+  48adb rBP?
+  48c0b RBH-
+  490a7 RBd'
+  4925f r`jh
+  497b7 r`jh
+  4a3f9 #@yj
+  4ae9f rhjh
+  4af0b r9S?
+  4aff7 RBP?
+  4b543 r	hh
+  4b663 rfjh
+  4c43b Rcji
+  4c45b rcjh
+  4c87c +ih8J	
+  4d11b RB\4
+  4ed2b rhjh
+  4ed3b rhjh
+  4f4a8 jih8)	
+  50b0f 4()@
+  51c4f RBD"
+  527ab r kh
+  52c4f r!D>
+  538df rcjh
+  54563 rcjh
+  54853 Th7H
+  55383 RBT*
+  5575b RB@	
+  55ed3 4('@
+  56467 RBP?
+  570f6 @9lF
+  57a17 T		@
+  57f97 T		@
+  58ede A)s>
+  59cd7 TH'D
+  59d8b 4hB@
+  59e27 TH'D
+  59f9f *H+D
+  59fd7 TH'D
+  5a217 4hB@
+  5a28f TH+D
+  5a297 4H'D
+  5a904 +ih8J	
+  5afa7 RB<%
+  5b560 +yhxJ	
+  5b83f RBx=
+  5b91f RBx=
+  5bbdb RBx=
+  5bc4b RBx=
+  5bcbb RBx=
+  5bd2b RBx=
+  5bd9b RBx=
+  5c113 RBx=
+  5c187 RBx=
+  5c1fb RBx=
+  5c37b *B 8
+  5c3d7 *BH	
+  5f66f rhR(
+  5f6f3 rhR(
+  5f86b rhR(
+  5f9af rhjh
+  5f9ef RBt 
+  5fc0b r	h(
+  6058b rhjh
+  605b2 A)	W
+  64333 RBx<
+  64d01 ;@9h
+  64dcb Rc0.
+  65121 3@9h
+  6547d W[9`
+  655cb RBP?
+  656eb RBP?
+  65727 RBX(
+  659a3 RBP?
+  65a6b RBP?
+  66245 #@yh
+  6664d ;@9H
+  6687d ;@9H
+  66907 RBL.
+  66ad4 +ih8J	
+  66bab *Bp/
+  67369 #@yh
+  67bc3 Rc0.
+  68011 3@9h
+  68263 RBP?
+  68313 RBP?
+  6834f RBX(
+  684bb RBP?
+  68693 RBP?
+  6874b RBP?
+  68f95 #@yh
+  6d3b9 .init_array
+  6d3c5 .fini_array
+  6d3d1 .text
+  6d3d7 .got
+  6d3dc .note.android.ident
+  6d3f0 .got.plt
+  6d3f9 .rela.plt
+  6d403 .bss
+  6d408 .dynstr
+  6d410 .eh_frame_hdr
+  6d41e .gnu.version_r
+  6d42d .data.rel.ro
+  6d43a .relr.dyn
+  6d444 .rela.dyn
+  6d44e .gnu.version
+  6d45b .dynsym
+  6d463 .gnu.hash
+  6d46d .eh_frame
+  6d477 .note.gnu.build-id
+  6d48a .dynamic
+  6d493 .shstrtab
+  6d49d .rodata
+  6d4a5 .gnu_debugdata
+  6d4b4 .data
+  6d4bb 7zXZ
+  6d521 $4aj
+  6d548 7OVb
+  6d581 8){Y
+  6d668 \#qm
+  6d66d CQu-uAh
+  6d67b }6fC
+  6d694 {"HB
+  6d6b7 !/A 
+  6d6cb 6=w>
+  6d6e9 -6\G
+  6d6f8 yx:H
+  6d705 V!a?
+  6d728 MABE
+  6d753 LAwxr
+  6d760 .R`|
+  6d77f Fi[e
+  6d796 9t33
+  6d7d6 iMZN4
+  6d7eb qUr?
+  6d816 #*	i'
+  6d839 <"qQ?oI
+  6d876 7}cX
+  6d8c6 pEHz
+  6d8df fDSb
+  6d8f0 0W[E
+  6d96c s;S)&
+  6d9e6 VGAF
+  6d9fd tVb,
+  6da17 !.xr
+  6da2d F@']
+  6da62 w"HS
+  6db04 r4M;H
+  6dbb0 e,,/
+  6dd4f YY0j
+  6dd7f :$ F
+  6ddb2 m?V?b
+  6dea1 vy4nb
+  6dece PJL7
+  6df20 n+$8Y,W	
+  6e02b }K0-
+  6e05d /]YJ
+  6e0e8 cV{n
+  6e187 V-ZB
+  6e1c1 mQ>_
+  6e22b /C\:
+  6e2b0 I6,$
+  6e43e }B|m@
+  6e44b L-|}
+  6e479 @K.B.

@@ -653,6 +653,7 @@
          secure provider on this build) the press takes the owner straight to
          the PIN screen instead of a dead status line. */
       if (!fp.enrolled) {
+        this._fpPulse('unavailable');
         if (this.status && this.status.pin_fallback_set) {
           this._fpMessage('No fingerprint registered — use PIN');
           this.showPinFallback();
@@ -662,6 +663,7 @@
         return;
       }
       if (!fp.provider_ready) {
+        this._fpPulse('unavailable');
         if (this.status && this.status.pin_fallback_set) {
           this._fpMessage('Scanner unavailable — use PIN');
           this.showPinFallback();
@@ -672,37 +674,92 @@
       }
       this._fpInFlight = true;
       const generation = this._panelGeneration;
+      /* Blue Pulse (Section 2 correction): submitting the RPC is NOT physical
+       * contact, so we do NOT breathe here.  `waiting` is a static "armed"
+       * halo; only a genuine backend acquisition/contact event (which the
+       * single-shot authenticate path cannot emit) may promote it to the
+       * breathing `acquiring` state. */
       this.fpRing.classList.add('scanning');
-      this._fpMessage('Hold on the scanner…');
+      this._fpPulse('waiting');
+      this._fpMessage('Waiting for the scanner…');
       bridgeCall('fingerprint', 'authenticate', { unlock: true, mode: 'lockscreen' })
         .then((res) => {
           if (generation !== this._panelGeneration || !this.panelOpen) return res;
           if (res && res.success === true && res.unlocked === true) {
             this.fpRing.classList.add('accepted');
+            this._fpPulse('matched');
             this._fpMessage('Accepted');
-            return new Promise(resolve => global.setTimeout(resolve, 1000)).then(() => {
-              if (generation === this._panelGeneration && this.panelOpen && this.onUnlock)
-                return this.onUnlock({ via: 'fingerprint', result: res });
-            });
+            if (generation === this._panelGeneration && this.panelOpen && this.onUnlock)
+              return this.onUnlock({ via: 'fingerprint', result: res });
             return res;
           }
           this.fpRing.classList.remove('accepted');
+          /* A blocked/unavailable result (e.g. production unlock disabled, no
+           * secure provider) is NOT a recognition rejection: stop the
+           * animation and paint `unavailable`, not the red `rejected` pulse.
+           * Only a genuine "not recognised" reply maps to `rejected`. */
+          const isUnavailable = !!(res && (res.blocker || (res.success === false &&
+            /unavailable|provider|disabled|secure/.test(String(res.error || '')))));
+          if (isUnavailable) {
+            this._fpPulse('unavailable');
+            this._error('');
+            this._fpMessage(res.blocker ? 'Fingerprint unavailable — use PIN'
+              : 'Scanner unavailable — use PIN');
+            if (this.status && this.status.pin_fallback_set) this.showPinFallback();
+            return res;
+          }
+          this._fpPulse('rejected');
           this._shake(this.fpRing);
           this._error('Try again.');
-          this._fpMessage(res && res.blocker ? 'Fingerprint unavailable — use PIN'
-            : 'Not recognised — try again or use PIN');
+          this._fpMessage('Not recognised — try again or use PIN');
           buzz(30);
           return res;
         })
-        .catch(() => this._fpMessage('Scanner error — use PIN'))
+        .catch(() => {
+          /* Backend / transport failure: stop the animation and fail closed
+           * to `unavailable` (never manufacture a rejection or a match). */
+          this.fpRing.classList.remove('accepted');
+          this._fpPulse('unavailable');
+          this._fpMessage('Scanner error — use PIN');
+          if (this.status && this.status.pin_fallback_set) this.showPinFallback();
+        })
         .then(() => {
           this._fpInFlight = false;
           this.fpRing.classList.remove('scanning');
+          this._fpPulseFromStatus();
         });
     }
 
     _fpMessage(text) {
       if (this.fpStatus) this.fpStatus.textContent = text;
+    }
+
+    /* Blue Pulse (presentation only): drive the .nuxel-fp-pulse visual
+     * lifecycle from the same genuine backend/status state.  It never
+     * manufactures acquisition, contact or a match; only the bridge
+     * fingerprint/authenticate result (or a true provider-unavailable state)
+     * changes these values. */
+    _fpPulse(visual) {
+      if (!this.fpRing) return;
+      const visible = (this.effectiveMode === 'fingerprint' && this.panelOpen &&
+                       this.fpEl && !this.fpEl.hidden);
+      this.fpRing.dataset.fpVisual = visual || 'unavailable';
+      this.fpRing.dataset.fpVisible = visible ? 'true' : 'false';
+    }
+
+    _fpPulseFromStatus() {
+      if (!this.fpRing) return;
+      const fp = (this.status && this.status.fingerprint) || {};
+      if (!fp.provider_ready || !fp.enrolled) {
+        this._fpPulse('unavailable');
+      } else {
+        /* `scanning` only ever means "RPC submitted, awaiting backend"; it is
+         * NOT genuine sensor acquisition, so it maps to the static `waiting`
+         * state, never the breathing `acquiring` state. */
+        this._fpPulse(this.fpRing.classList.contains('accepted') ? 'matched'
+          : this.fpRing.classList.contains('scanning') ? 'waiting'
+          : 'ready');
+      }
     }
 
     /* --------------------------------------------------------------- setup */
@@ -906,6 +963,8 @@
       this.patternEl.hidden = mode !== 'pattern';
       this.pinpad.hidden = mode !== 'pin';
       this.fpEl.hidden = mode !== 'fingerprint';
+      if (mode === 'fingerprint') this._fpPulseFromStatus();
+      else this._fpPulse('unavailable');
       this.pinFallback.hidden = mode === 'pin';
       if (mode === 'pattern') this.pinFallback.hidden = false;
       if (mode === 'fingerprint') this.pinFallback.hidden = false;
@@ -941,6 +1000,8 @@
       this._fpTimer = null;
       this.el.dataset.mode = this.effectiveMode;
       if (this.fpRing) this.fpRing.classList.remove('accepted');
+      if (this.effectiveMode === 'fingerprint') this._fpPulseFromStatus();
+      else this._fpPulse('unavailable');
       this.el.classList.toggle('lockscreen-auth-closed', !this.panelOpen);
       /* A closed panel shows NONE of its surfaces: [hidden] on each surface is
          the authoritative switch (CSS is only the second guard), so the keypad
@@ -953,7 +1014,6 @@
       try { if (this.onPanelMode) this.onPanelMode(this.panelOpen, this.effectiveMode); } catch (e) {}
       if (this.panelOpen && this.effectiveMode === 'fingerprint') {
         this.tryFingerprint();
-        this._fpTimer = global.setInterval(() => this.tryFingerprint(), 1500);
       }
     }
 

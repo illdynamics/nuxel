@@ -92,6 +92,11 @@ class Capability(str, Enum):
     # Location policy
     LOCATION_MANAGE = 'location:manage'
 
+    # Owner-facing fingerprint enrollment.  This is NOT unlock authority;
+    # production biometric unlock stays separately gated and disabled until
+    # genuine enrollment and matching are qualified.
+    FINGERPRINT_ENROLL = 'fingerprint:enroll'
+
     # Secrets / system keyring.  Deliberately narrow:
     #   secrets:manage               -> Nuxel Vault's own collection items
     #   secrets:authenticator-unlock -> Authenticator's one named credential
@@ -322,6 +327,14 @@ CAPABILITY_INFO = {
         'persistent': True,
         'prompt': 'Allow this app to manage the system location policy?',
         'portal_type': 'location',
+    },
+    Capability.FINGERPRINT_ENROLL: {
+        'name': 'Fingerprint Enrollment',
+        'description': 'Allows the authenticated Settings surface to initiate owner-authorized fingerprint enrollment',
+        'risk': 'high',
+        'persistent': True,
+        'prompt': 'Allow Settings to initiate fingerprint enrollment?',
+        'portal_type': 'fingerprint',
     },
     Capability.SECRETS_MANAGE: {
         'name': 'Manage Nuxel Vault',

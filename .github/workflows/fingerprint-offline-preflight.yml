@@ -1,0 +1,55 @@
+name: Fingerprint offline preflight
+
+# Separate from release workflows. No device or hardware access.
+on:
+  push:
+    branches: [cs/pwn-finger-breakthrough]
+    paths:
+      - 'tools/fingerprint/**'
+      - 'tests/pwn-finger/**'
+      - 'services/nuxel-bridge/src/**'
+      - 'pwa/nuxel-apps/settings/**'
+      - 'pwa/nuxel-home/js/**'
+      - 'tests/pwnage110000/**'
+      - 'tests/pwnage_a80/**'
+      - 'tests/pwnage_a84/**'
+      - 'tests/v086/**'
+      - 'tests/perf02/**'
+      - 'tests/package*.json'
+      - '.github/workflows/fingerprint-offline-preflight.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fingerprint-offline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    name: Offline fixtures (sanitizer ${{ matrix.sanitizer }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: ['0', 'ubsan']
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-pytest build-essential
+          npm --prefix tests ci --ignore-scripts --no-fund --no-audit
+      - name: Run offline-only fixture suite
+        shell: bash
+        env:
+          FP_SANITIZE: ${{ matrix.sanitizer }}
+        run: |
+          set -euo pipefail
+          # Select the distro Python whose pytest package was installed above.
+          export PATH="/usr/bin:$PATH"
+          bash tools/fingerprint/offline-preflight.sh
+      - name: Lockscreen mode reconciliation
+        run: node tests/pwnage110000/test_lockscreen_mode_reconcile.js

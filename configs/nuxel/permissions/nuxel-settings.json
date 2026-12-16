@@ -33,5 +33,11 @@
     "granted_at": 0,
     "portal_type": "bluetooth",
     "source": "first-party-system-grant: Settings Bluetooth connect (37000)"
+  },
+  "fingerprint_enroll": {
+    "duration": "always",
+    "granted_at": 0,
+    "portal_type": "fingerprint",
+    "source": "owner-only first-party grant: Settings owner-facing fingerprint enrollment"
   }
 }

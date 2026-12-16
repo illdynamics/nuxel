@@ -240,3 +240,13 @@ work
 /--help
 /NUXEL-CRYSTAL-CLEAR-PENGUIN-v0.9.62-beta.md
 /nuxel-mobile.md
+
+# pwn-finger session scratch (docs + build artifacts + extracted firmware)
+*.o
+.routeb-work/
+nuxel-pwn-fp-work/
+/finger-bam*.md
+/finger-hybrid*.md
+/firmware-finger.md
+/normal-world.md
+/pwn-finger-bam.md

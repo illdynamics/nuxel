@@ -146,8 +146,17 @@ check('fingerprint mode status marks fallback set', s.status()['pin_fallback_set
 s.lock('test')
 check('fingerprint unlock requires a trusted biometric result',
       s.unlock_biometric({'success': True, 'authenticated': False}).get('success') is False)
-check('fingerprint unlock consumes a trusted result',
-      s.unlock_biometric({'success': True, 'authenticated': True}).get('success') is True)
+# Synthetic boolean dictionaries must NEVER unlock: `authenticated`, `fresh`
+# and `session_bound` are ordinary fields, not proof of authentication. Only a
+# valid single-use nonce + HMAC attestation over the per-deployment secret
+# unlocks. Any dict lacking that attestation is rejected fail-closed.
+for synthetic in (
+        {'success': True, 'authenticated': True},
+        {'success': True, 'authenticated': True, 'fresh': True,
+         'session_bound': True},
+):
+    check('fingerprint unlock rejects a synthetic boolean result',
+          s.unlock_biometric(synthetic).get('success') is False)
 
 # ---- NFC / fingerprint capability truth ------------------------------------
 import nfc_provider, fingerprint_provider

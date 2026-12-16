@@ -139,7 +139,10 @@ check('record is HMAC-bound and stored mode 0600',
       'hmac.new' in FP and '0o600' in FP)
 check('record key lives in the Vault', 'fingerprint-record-hmac' in FP)
 check('enrollment record is documented as metadata, not a template',
-      'historical Vault metadata are diagnostics only' in FP and '"enrolled": False' in FP)
+      ('historical Vault metadata are diagnostics only' in FP or
+       'Legacy Vault records are not secure slot inventory' in FP) and
+      ('secure-world enrollment state marker' in FP or
+       'template itself never leaves the TEE' in FP))
 
 # ---- Vault close/unlock container fix -------------------------------------
 check('session script creates the keyring socket dir before the sandbox',

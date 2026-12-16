@@ -1,0 +1,38 @@
+{
+  "scope": "offline allowlisted inventory; no compatibility or authorization claim",
+  "artifacts": {
+    "build.prop": {
+      "state": "present",
+      "bytes": 4624,
+      "sha256": "fb2758e75015c8775b4003cf5bc0da95ff7b0693821a55f559f0115c4e3f699d"
+    },
+    "etc/init/teegris_v3.rc": {
+      "state": "present",
+      "bytes": 896,
+      "sha256": "b5995dafd91128e971edd0b6098d9145c35b2468eb46d81e1517183a6fa0ad64"
+    },
+    "bin/tzdaemon": {
+      "state": "present",
+      "bytes": 59152,
+      "sha256": "0553e045c471156d8cbe7b809cc7840a968d4c55c90a62070f45a74aa7d07f1e"
+    },
+    "bin/tzts_daemon": {
+      "state": "present",
+      "bytes": 22168,
+      "sha256": "c7c9349af9d491811d57b45285cee570f97c59a094590b65fb8c22a9a3495762"
+    },
+    "lib64/libteecl.so": {
+      "state": "present",
+      "bytes": 42456,
+      "sha256": "ec5e6817918e3fd1ada206f2f7058ebd9c117f281f4fb6f50e66e4018f923a96"
+    },
+    "lib64/libiwt.so": {
+      "state": "present",
+      "bytes": 25288,
+      "sha256": "24b689b702f7a561123b6e56d6eee430f3593a5b803298b333fce517d121b811"
+    },
+    "tee/00000000-0000-0000-0000-46494e474502": {
+      "state": "missing"
+    }
+  }
+}
