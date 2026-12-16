@@ -121,9 +121,6 @@ class TransactionRpcSliceTests(unittest.TestCase):
         self.assertEqual(adds, [(0, 0x0D, b"", 0)])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class RpcCatalogTests(unittest.TestCase):
     """The ESW RPC (method_id, sub_id) catalog recovered from immediates."""
@@ -148,3 +145,53 @@ class RpcCatalogTests(unittest.TestCase):
     def test_unknown_is_not_guessed(self):
         self.assertNotIn(mt.rpc_name(0xEE, 0xEE), ("", None))
         self.assertTrue(mt.rpc_name(0xEE, 0xEE).startswith("unknown"))
+
+
+class StrictTransactionTests(unittest.TestCase):
+    def test_header_full_inverse_fixed_vectors(self):
+        for method, sub, length, expected in (
+            (7, 0xAB, 0x100, b"\x00\x47\xab"),
+            (3, 0x01, 0x400, b"\x00\x23\x01"),
+            (0x1F, 0xFF, 0x7FF, b"\xff\xff\xff"),
+        ):
+            self.assertEqual(mt._method_header(method, sub, length), expected)
+            self.assertEqual(mt.decode_method_header_full(expected),
+                             (method, sub, length))
+
+    def test_header_rejects_overlapping_or_wrapped_fields(self):
+        for args in ((32, 0, 0), (0, 256, 0), (0, 0, 2048),
+                     (-1, 0, 0), (0, -1, 0), (0, 0, -1), (True, 0, 0)):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                mt._method_header(*args)
+
+    def test_dac_rejects_wrapped_flags_and_fields(self):
+        for flags in (-1, 256, True, 1.5):
+            with self.assertRaises(ValueError):
+                mt.encode_dac_data(flags, [])
+        for method, sub in ((-1, 0), (0, -1), (256, 0), (0, 256)):
+            with self.assertRaises(ValueError):
+                mt.MethodRecord(method, sub, b"")
+        with self.assertRaises(ValueError):
+            mt.encode_dac_data(0, [mt.MethodRecord(0, 0, bytes(256))])
+        r = mt.MethodRecord(0, 0, b"")
+        r.method_id = -1
+        with self.assertRaises(ValueError):
+            mt.encode_dac_data(0, [r])
+
+    def test_rejects_non_byte_payload(self):
+        for payload in (3, [0, 1], "abc"):
+            with self.assertRaises(ValueError):
+                mt.MethodRecord(0, 0, payload)
+            with self.assertRaises(ValueError):
+                mt.parse_dac_data(payload)
+
+    def test_dac_preserves_unknown_u8_record_and_flags(self):
+        raw = bytes.fromhex("ff 01 ee ab 42")
+        flags, records = mt.parse_dac_data(raw)
+        self.assertEqual(mt.encode_dac_data(flags, records), raw)
+        with self.assertRaises(ValueError):
+            records[0].header()
+
+
+if __name__ == "__main__":
+    unittest.main()
