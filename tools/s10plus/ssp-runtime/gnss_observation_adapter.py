@@ -197,3 +197,58 @@ def pseudorange_from_transmit_receive_times(
     return dt * C_LIGHT
 
 
+
+
+# ---------------------------------------------------------------------------
+# Normal MEIF 0x000b bridge (structural only)
+# ---------------------------------------------------------------------------
+LOCKOUT_SECONDS = 0.080  # nominal GPS MEO light time 63..85 ms
+
+
+def reconstruct_absolute_pseudorange_m(
+    *,
+    receiver_time_s,
+    satellite_transmit_time_s,
+    integer_code_phase_ms,
+    expected_min_m: float = 18.0e6,
+    expected_max_m: float = 42.0e6,
+) -> float:
+    """Combine absolute epoch and integer code phase into one pseudorange.
+
+    All three inputs must already be verified from the receiver's normal
+    measurement path.  This function deliberately refuses missing/unknown
+    provenance: it cannot turn a compact 17-bit residual into a range.
+    """
+    if not all(math.isfinite(float(x)) for x in
+               (receiver_time_s, satellite_transmit_time_s, integer_code_phase_ms)):
+        raise ValueError("non-finite pseudorange reconstruction input")
+    dt = float(receiver_time_s) - float(satellite_transmit_time_s)
+    if not (0.0 < dt < 0.5):
+        raise ValueError("receive/transmit time delta outside physical envelope")
+    # integer_code_phase_ms is the whole-millisecond code-phase ambiguity;
+    # the sub-ms word is carried in satellite_transmit_time_s.
+    p = (dt * 1000.0 + float(integer_code_phase_ms)) * 1e-3 * C_LIGHT
+    if not plausible_absolute_pseudorange_m(p):
+        raise MeasurementNotAbsoluteError(
+            "reconstructed pseudorange %.3f m outside physical range" % p)
+    return p
+
+
+def normal_meif_raw_to_struct(raw_message):
+    """Return a diagnostic summary of a bounded 0x000b parser result.
+
+    This is intentionally not a solver observation: clock/week/ambiguity and
+    ephemeris provenance are still required before ``NormalizedObservation``
+    may be constructed.
+    """
+    return {
+        "message_id": 0x000B,
+        "declared_length": getattr(raw_message, "declared_length", None),
+        "sequence": getattr(raw_message, "sequence", None),
+        "completion_word": getattr(raw_message, "completion_word", None),
+        "receiver_time_raw": getattr(raw_message, "receiver_time_raw", None),
+        "blocks": len(getattr(raw_message, "blocks", ()) or ()),
+        "satellites": sum(len(getattr(b, "satellites", ()) or ())
+                          for b in (getattr(raw_message, "blocks", ()) or ())),
+        "absolute_fields_resolved": False,
+    }

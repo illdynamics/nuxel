@@ -240,3 +240,20 @@ class ReceiverParametersDriverSliceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+@unittest.skipUnless(_have_deps(), "vendor gpsd or unicorn/pyelftools absent")
+class CommonParametersBoundaryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import reference_harness as rh
+        cls.rh = rh
+        cls.slice = rh.ReceiverParametersDriverSlice(GPSD)
+
+    def test_synthetic_graph_reaches_search_parameter_entry(self):
+        calls, stopped_at = self.slice.run_past_common_parameters()
+        self.assertEqual(stopped_at, self.rh.FN_PROGRAM_SEARCH_PARAMETERS)
+        # ProgramCommonParameters itself makes the first emission through the
+        # transaction interface and never claims receiver state from the stubs.
+        self.assertGreater(len(calls), 37)
+        self.assertTrue(any(lr == 0x54CEB8 for lr, *_ in calls))

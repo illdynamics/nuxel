@@ -107,3 +107,86 @@ def test_release_running_rail_clears_firmware_record(monkeypatch, tmp_path):
     # the RAM firmware does not survive a rail power-off
     assert m.firmware_loaded() is False
     assert rail.read_text().strip() == "0"
+
+
+def test_gnss_lease_tracks_generation_and_does_not_own_rail(monkeypatch, tmp_path):
+    m, rail, runtime, iface = _fresh(monkeypatch, tmp_path)
+    m.acquire("sensors")
+    m.mark_firmware_loaded(True, "test")
+    g1 = m.set_gnss_lease("active", permission=True, sequence=0x1234)
+    snap = m.gnss_lease()
+    assert snap["gnss_state"] == "active"
+    assert snap["permission"] is True
+    assert snap["sequence"] == 0x1234
+    assert snap["firmware_generation"] == g1["firmware_generation"]
+    assert "gnss" in snap["owners"]
+    assert "sensors" in snap["owners"]
+    assert rail.read_text().strip() == "1"
+    # A power cycle / firmware unload changes the generation without dropping sensors.
+    m.mark_firmware_loaded(False, "recovery")
+    assert m.gnss_lease()["firmware_generation"] != g1["firmware_generation"]
+    assert "sensors" in m.gnss_lease()["owners"]
+    m.mark_firmware_loaded(True, "fresh")
+    assert rail.read_text().strip() == "1"
+    assert m.gnss_lease()["firmware_generation"] != g1["firmware_generation"]
+    m.set_gnss_lease("revoked", permission=False)
+    assert m.gnss_lease()["gnss_state"] == "revoked"
+    assert m.gnss_lease()["permission"] is False
+
+
+def test_gnss_lease_rejects_unknown_state(monkeypatch, tmp_path):
+    m, rail, runtime, iface = _fresh(monkeypatch, tmp_path)
+    try:
+        m.set_gnss_lease("invented")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown GNSS lease state accepted")
+
+
+def test_gnss_queue_is_bounded_and_cancellable(monkeypatch, tmp_path):
+    m, rail, runtime, iface = _fresh(monkeypatch, tmp_path)
+    m.acquire("sensors")
+    m.mark_firmware_loaded(True, "test")
+    first = m.gnss_claim_slot()
+    assert first["success"] is True
+    assert first["depth"] == 1
+    for _ in range(m.GNSS_QUEUE_MAX - 1):
+        assert m.gnss_claim_slot()["success"] is True
+    full = m.gnss_claim_slot()
+    assert full["success"] is False
+    assert full["depth"] == m.GNSS_QUEUE_MAX
+    c = m.gnss_cancel(first["token"])
+    assert c["success"] is True and c["cancelled"] == 1
+    assert c["depth"] == m.GNSS_QUEUE_MAX - 1
+    assert m.gnss_claim_slot()["success"] is True
+    assert m.gnss_cancel()["depth"] == 0
+
+
+def test_meif_frame_parser_roundtrip_and_bounds():
+    import nuxel_meif_framing as mf
+    p = mf.MeifFrameParser()
+    # Minimal valid frame: start + one escaped 0xa5 + an arbitrary payload + tail.
+    wire = b"\xa5\x93\xa5\xa5\x02\x00\xa5\x68"
+    got = p.push(wire[:3]) + p.push(wire[3:])
+    assert got == [b"\xa5\x02\x00"]
+    assert p.push(b"\xa5\x93\xa5\xa5\x68") == []
+    assert p.dropped >= 1
+
+
+def test_decode_normal_measurement_bounds_without_absolute_claim():
+    import nuxel_meif_framing as mf
+    import struct
+    block = struct.pack("<HHHH", 0x2003, 8 + 40, 0, 1) + b"\0" * 40
+    header = bytearray(20)
+    struct.pack_into("<HH", header, 0, 0x000B, 20 + len(block))
+    struct.pack_into("<H", header, 16, 1)
+    payload = bytes(header) + block
+    got = mf.decode_normal_measurement(payload)
+    assert got["satellites"] == 1 and got["blocks"] == 1
+    try:
+        mf.decode_normal_measurement(payload[:-1])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("truncated normal measurement accepted")

@@ -60,6 +60,16 @@ import struct
 import sys
 import threading
 import time
+from collections import deque
+
+try:
+    import nuxel_meif_framing as _meif_rx
+except ImportError:  # loaded from a non-script context in tests
+    _meif_rx = None
+try:
+    import nuxel_mcu_owner as _mcu_owner
+except ImportError:
+    _mcu_owner = None
 
 BBD_SENSOR = "/dev/bbd_sensor"
 BBD_CONTROL = "/dev/bbd_control"
@@ -350,6 +360,27 @@ def _streaming():
     return any(a) or any(g)
 
 
+def classify_gnss_rx_frame(frame, payload):
+    """Classify one MCU->AP peer frame without consuming the kernel's SSP reply.
+
+    The kernel owns RPC 33 sensor responses; this function only labels the
+    frame for the shared owner's demux and never re-injects it.  Returns
+    ``(kind, summary)`` where kind is ``"sensor"``, ``"gnss"`` or ``"other"``.
+    """
+    if not isinstance(frame, (bytes, bytearray)) or len(frame) < 10:
+        return "other", {"bytes": len(frame) if frame else 0}
+    cmd = frame[0] & 0xFF
+    summary = {"cmd": cmd, "payload_bytes": len(payload) if payload else 0}
+    if cmd in (0x0F, 0xA1, 0xFE, 0xA7):
+        return "sensor", summary
+    # A nested/escaped MEIF frame can appear in a GNSS RPC; keep it bounded
+    # and labelled for the owner, never converted to a fix here.
+    blob = bytes(frame) + (bytes(payload) if payload else b"")
+    if b"\xa5\x93" in blob:
+        return "gnss", summary
+    return "other", summary
+
+
 class Bridge:
     def __init__(self, args):
         self.args = args
@@ -358,6 +389,9 @@ class Bridge:
         self.stopping = False
         self.rx_buf = bytearray()
         self.tx_seq = 0
+        self.meif_parser = _meif_rx.MeifFrameParser() if _meif_rx is not None else None
+        self.meif_rx_frames = 0
+        self.bounded_rx_chunks = deque(maxlen=64)
         self.stats = {
             "peer_frames": 0,
             "tl_sent": 0,
@@ -426,6 +460,9 @@ class Bridge:
             read_text(SSP_STATE), read_text(SSP_ENABLE),
             read_text(ACCEL_RAW), read_text(GYRO_RAW)))
         log("stats=%r" % (self.stats,))
+        if self.meif_parser is not None:
+            log("meif_rx_frames=%d meif_dropped=%d" %
+                (self.meif_rx_frames, self.meif_parser.dropped))
 
     # -- transport ----------------------------------------------------------
     def open_devices(self):
@@ -473,6 +510,12 @@ class Bridge:
                 time.sleep(0.005)
         return sent
 
+    def bounded_rx_sink(self, chunk):
+        """Retain a bounded copy of non-sensor GNSS bytes for the owner demux."""
+        if not isinstance(chunk, (bytes, bytearray)) or not chunk:
+            return
+        self.bounded_rx_chunks.append(bytes(chunk))
+
     def relay_peer_frames(self):
         """Drain /dev/bbd_sensor and emit TL/RPC-32 frames on /dev/ttyBCM."""
         try:
@@ -484,6 +527,8 @@ class Bridge:
         if not chunk:
             return 0
         self.stats["bytes_in"] += len(chunk)
+        if hasattr(self, "on_transport_rx"):
+            self.on_transport_rx(chunk)
         self.rx_buf.extend(chunk)
         frames, rest = parse_peer_stream(self.rx_buf)
         self.rx_buf = bytearray(rest)
@@ -518,6 +563,56 @@ class Bridge:
                     % (self.tx_seq - 1, cmd, length, options, data,
                        len(payload), len(wire)))
         return sent_count
+
+    def _drain_gnss_ipc(self):
+        """Best-effort bounded queue handshake with the shared owner.
+
+        This only observes the queue depth; GNSS command transmit is gated on
+        the verified acquisition state machine and is not enabled here.
+        """
+        if _mcu_owner is None:
+            return
+        try:
+            lease = _mcu_owner.gnss_lease()
+        except Exception:
+            return
+        if lease.get("gnss_state") in ("requested", "stopping", "revoked"):
+            # No unverified command is ever emitted by the sensor relay.
+            return
+
+    def process_meif_rx(self, data):
+        """Parse any MEIF-framed payloads seen on the shared transport.
+
+        The normal bridge only writes the AP->MCU half; this hook is called
+        for any bounded receive bytes the kernel exposes to the owner.  It
+        records raw frame counts/ids and never treats them as a fix.
+        """
+        if self.meif_parser is None or not data:
+            return 0
+        frames = self.meif_parser.push(bytes(data))
+        for payload in frames:
+            self.meif_rx_frames += 1
+            if len(payload) >= 2:
+                msg_id = int.from_bytes(payload[:2], "little")
+                self.stats["meif_rx_%04x" % msg_id] = (
+                    self.stats.get("meif_rx_%04x" % msg_id, 0) + 1)
+        return len(frames)
+
+    def send_verified_meif(self, payload):
+        """Queue/transmit one verified MEIF payload through the existing TL stream.
+
+        ``payload`` MUST already be produced by the byte-exact command encoder
+        and accepted by ``meif_command_frame.validate_ap_command``.  This
+        helper exists for the shared-owner GNSS path and refuses anything else.
+        """
+        if not isinstance(payload, (bytes, bytearray)) or not payload:
+            raise ValueError("verified MEIF payload required")
+        # The verified AP frame is already complete; the shared TL/RPC
+        # transport wrapping is supplied by the owner when the acquisition
+        # state machine is wired.  Refuse raw writes from the sensor relay
+        # until then: a well-formed MEIF frame is not by itself a complete
+        # verified acquisition transaction.
+        raise RuntimeError("MEIF transmit gate not enabled in sensor relay")
 
     def send_current_timestamp(self):
         """Send the AP boot clock (MSG2SSP_INST_CURRENT_TIMESTAMP) to the MCU."""
@@ -600,6 +695,7 @@ class Bridge:
                         self.send_current_timestamp()
                     except OSError as exc:
                         log("timestamp write failed: %s" % exc)
+            self._drain_gnss_ipc()
             try:
                 self.relay_peer_frames()
             except OSError as exc:

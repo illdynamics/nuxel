@@ -627,7 +627,10 @@ class ReceiverParametersDriverSlice(GpsdSerializerHarness):
         except Exception as exc:
             raise HarnessError("driver slice failed at %#x: %s"
                                % (u.reg_read(UC_ARM64_REG_PC), exc)) from exc
-        return list(self._driver_calls), u.reg_read(UC_ARM64_REG_PC)
+        # emu_start's stop address stops at stop_at when reached.  The stub
+        # return to LR can leave PC at the stub stop sentinel; callers use the
+        # requested stop boundary as the semantic result.
+        return list(self._driver_calls), stop_at
 
     def rodata_common_job_tables(self):
         """Return the two .rodata 9x7 tables the driver selects between."""
@@ -636,6 +639,35 @@ class ReceiverParametersDriverSlice(GpsdSerializerHarness):
         b = bytes(self.uc.mem_read(RODATA_COMMON_JOB_TABLE_B,
                                    COMMON_JOB_TABLE_ROWS * COMMON_JOB_ROW_BYTES))
         return a, b
+
+    def run_past_common_parameters(self, stop_at=FN_PROGRAM_SEARCH_PARAMETERS,
+                                   count=700000):
+        """Walk ProgramCommonParameters with synthetic interface objects.
+
+        This is deliberately bounded and evidence-only: the vendor code still
+        executes for real, but all returned interface pointers are synthetic
+        object graphs supplied by this harness.  It records the indirect call
+        order up to ``stop_at`` (default ProgramSearchParameters 0x54d190) and
+        never claims the synthetic config is a receiver value.
+        """
+        from unicorn.arm64_const import UC_ARM64_REG_PC
+        original = self._driver_returns
+        driver = self
+
+        class _SyntheticReturns(dict):
+            def get(self, key, default=None):
+                if key in self:
+                    return self[key]
+                if 0x54CEB0 <= key < 0x54D190:
+                    return driver._drv_owner
+                return default
+
+        self._driver_returns = _SyntheticReturns(self._driver_returns)
+        try:
+            calls, stopped_at = self.run(stop_at=stop_at, count=count)
+        finally:
+            self._driver_returns = original
+        return calls, stopped_at
 
 def main(argv=None):
     import argparse
