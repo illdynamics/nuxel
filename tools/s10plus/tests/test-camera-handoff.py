@@ -31,6 +31,11 @@ def tree(native=False, duplicate=False, missing_supply=False):
     name, addr, supplies, _ = gate.MODELS['2l4']
     props = {'reg': prop((addr,)), 'compatible': prop(strings=('samsung,s5k2l4' if native else 'samsung,exynos5-fimc-is-cis-2l4',)),
              'reset-gpios': prop((1, 0, 1)), 'clocks': prop((1, 0)), 'clock-names': prop(strings=('mclk',))}
+    if native:
+        # Native s5k-cis.c prefers the sensor node's own default/camera-on
+        # pinctrl states (commit f6dc4feb); the vendor baseline has on_i2c/
+        # off_i2c on the adapter instead.
+        props['pinctrl-names'] = prop(strings=('default', 'camera-on'))
     for key in supplies:
         props[key + '-supply'] = prop((1,))
     if missing_supply:
