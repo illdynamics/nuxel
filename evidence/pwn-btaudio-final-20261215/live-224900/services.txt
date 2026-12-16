@@ -1,0 +1,81 @@
+● nuxel-bluetooth.service - Nuxel BCM4375 Bluetooth HCI bring-up (patchram + H4 attach)
+     Loaded: loaded (/etc/systemd/system/nuxel-bluetooth.service; static)
+    Drop-In: /usr/lib/systemd/system/service.d
+             └─10-timeout-abort.conf
+     Active: active (running) since Tue 2026-12-15 23:41:48 CET; 7min ago
+ Invocation: 8644244a13aa4bb0a476afa0b38e23c2
+   Main PID: 7230 (btattach)
+      Tasks: 1 (limit: 8168)
+     Memory: 1.4M
+     CGroup: /system.slice/nuxel-bluetooth.service
+             └─7230 btattach -B /dev/ttySAC1 -P h4 -S 115200
+
+Dec 15 23:41:51 WIN-CLIENT nuxel-bluetooth-up[7903]: download_minidrv 0 00
+Dec 15 23:41:54 WIN-CLIENT nuxel-bluetooth-up[7903]: progress 200 ok 200 fail 0
+Dec 15 23:41:57 WIN-CLIENT nuxel-bluetooth-up[7903]: progress 400 ok 400 fail 0
+Dec 15 23:42:00 WIN-CLIENT nuxel-bluetooth-up[7903]: progress 600 ok 600 fail 0
+Dec 15 23:42:02 WIN-CLIENT nuxel-bluetooth-up[7903]: progress 800 ok 800 fail 0
+Dec 15 23:42:05 WIN-CLIENT nuxel-bluetooth-up[7903]: progress 1000 ok 1000 fail 0
+Dec 15 23:42:07 WIN-CLIENT nuxel-bluetooth-up[7903]: progress 1200 ok 1200 fail 0
+Dec 15 23:42:08 WIN-CLIENT nuxel-bluetooth-up[7903]: patchram_done ok 1247 fail 0 elapsed 16.74
+Dec 15 23:42:08 WIN-CLIENT nuxel-bluetooth-up[7903]: final_reset 0 00
+Dec 15 23:49:00 WIN-CLIENT systemd[1]: nuxel-bluetooth.service: Failed to get CPU usage: No such file or directory
+
+● bluetooth.service - Bluetooth service
+     Loaded: loaded (/usr/lib/systemd/system/bluetooth.service; disabled; preset: enabled)
+    Drop-In: /usr/lib/systemd/system/service.d
+             └─10-timeout-abort.conf
+     Active: active (running) since Tue 2026-12-15 23:41:49 CET; 7min ago
+ Invocation: d7a074f45c9144468d54771bedc4e29a
+       Docs: man:bluetoothd(8)
+   Main PID: 7239 (bluetoothd)
+     Status: "Running"
+      Tasks: 1 (limit: 8168)
+     Memory: 3.3M
+     CGroup: /system.slice/bluetooth.service
+             └─7239 /usr/libexec/bluetooth/bluetoothd
+
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSource/opus_g
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSink/sbc
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSource/sbc
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSource/faststream
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSource/faststream_duplex
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSink/opus_05
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSource/opus_05
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSink/opus_05_duplex
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSource/opus_05_duplex
+Dec 15 23:49:00 WIN-CLIENT systemd[1]: bluetooth.service: Failed to get CPU usage: No such file or directory
+
+● nuxel-audio-session.service - Nuxel standalone PipeWire/WirePlumber audio session
+     Loaded: loaded (/etc/systemd/system/nuxel-audio-session.service; static)
+    Drop-In: /etc/systemd/system/nuxel-audio-session.service.d
+             └─10-stop-bound.conf
+             /usr/lib/systemd/system/service.d
+             └─10-timeout-abort.conf
+     Active: active (running) since Tue 2026-12-15 23:41:44 CET; 7min ago
+ Invocation: eaa684eb8c4e4194a89dcdd9e2b20702
+       Docs: file:/usr/share/doc/nuxel/AUDIO.md
+   Main PID: 5674 (nuxel-audio-ses)
+      Tasks: 15 (limit: 8168)
+     Memory: 22M
+     CGroup: /system.slice/nuxel-audio-session.service
+             ├─ 5674 /bin/sh /usr/lib/nuxel/nuxel-audio-session.sh
+             ├─ 8076 pipewire
+             ├─ 8094 /bin/sh /usr/lib/nuxel/nuxel-audio-session.sh
+             ├─ 8098 /bin/sh /usr/lib/nuxel/nuxel-audio-session.sh
+             ├─ 8099 pipewire-pulse
+             ├─ 8100 /bin/sh /usr/lib/nuxel/nuxel-audio-session.sh
+             ├─ 8101 wireplumber -p main-systemwide
+             ├─25912 sleep 5
+             └─26074 sleep 2
+
+Dec 15 23:41:44 WIN-CLIENT systemd[1]: Started nuxel-audio-session.service - Nuxel standalone PipeWire/WirePlumber audio session.
+Dec 15 23:41:54 WIN-CLIENT nuxel-audio-session.sh[5674]: 2026-12-15T22:41:54Z nuxel-audio-session: session bus not ready; continuing without it
+Dec 15 23:41:54 WIN-CLIENT pipewire[8076]: spa.dbus: Failed to connect to session bus: Failed to connect to socket /run/nuxel-wayland/bus: No such file or directory
+Dec 15 23:41:54 WIN-CLIENT pipewire[8076]: mod.portal: Failed to connect to session bus: Input/output error
+Dec 15 23:41:54 WIN-CLIENT nuxel-audio-session.sh[5674]: 2026-12-15T22:41:54Z nuxel-audio-session: pipewire socket granted to the session user (ACL)
+Dec 15 23:41:54 WIN-CLIENT nuxel-audio-session.sh[5674]: 2026-12-15T22:41:54Z nuxel-audio-session: pipewire core ready pid=8076
+Dec 15 23:41:54 WIN-CLIENT nuxel-audio-session.sh[8094]: 2026-12-15T22:41:54Z nuxel-audio-session: pipewire socket granted to the session user (ACL)
+Dec 15 23:41:54 WIN-CLIENT pipewire-pulse[8099]: spa.dbus: Failed to connect to session bus: Failed to connect to socket /run/nuxel-wayland/bus: No such file or directory
+Dec 15 23:48:51 WIN-CLIENT systemd[1]: nuxel-audio-session.service: Failed to get CPU usage: No such file or directory
+Dec 15 23:49:00 WIN-CLIENT systemd[1]: nuxel-audio-session.service: Failed to get CPU usage: No such file or directory

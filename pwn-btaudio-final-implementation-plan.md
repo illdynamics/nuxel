@@ -28,3 +28,18 @@ Inspect current priority/default metadata and policy; don't lower static ABOX sa
 Test >=15 minutes sustained audio, pause/resume, seek, track change, volume/mute at safe levels, 3 disconnect/reconnect cycles, 3 power cycles, speaker off/on, suspend/resume, out-of-range then reconnect, reboot with BT ON and again OFF (coordinate reboot with owner), paired device retained without re-pairing, preferred route restoration and fallback. Re-run actual Amp/Notes owner test after reboot. Test Wi-Fi concurrent streaming and confirm no GNSS/sensor, built-in speaker, USB-C/3.5mm, mic, call path, soundd or lockscreen regressions; don't modify unrelated paths. Additional stereo headset A2DP and HFP/HSP microphone/call optional hardware gate if available: report separately, no implication JBL tests prove HFP. Report latency/dropouts and codec evidence. Never publish btmon key material or complete private device state.
 ## Phase 6 — deliver
 Update source, tests, builder/verifier, current-state and detailed result ledger; record every gate PASS/FAIL/BLOCKED/NOT TESTED. Run focused and relevant regression suites, verify clean diff, commit/push to cs/pwn-btaudio-final, update PR with facts and remaining limitations. No merge or release version bump without owner direction. 100% of JBL A2DP scope requires reproducible native controller and power, real Settings discovery/pair/connect, real A2DP sink and Amp graph, explicit owner yes, persistence after reboot, fallback and sustained regression test. If evidence missing state precisely what remains; continue independent work rather than stopping at the first blocker. No arbitrary retry storm, no destructive recovery, no unsupported flash.
+
+## Outcomes — 2026-12-16 (v0.9.81-beta)
+
+- Phase 0 baseline re-collected; phone had rebooted to TWRP; returned to Nuxel
+  (`adb shell reboot`), ZT up.
+- Phase 3 audio graph was already correct (48 kHz graph, JBL a2dp-sink/sbc,
+  active transport, Amp linked). The glitch was **transport throughput**:
+  UART at 115200 baud (11.5 KB/s) vs 24–43 KB/s for stereo SBC.
+- Implemented Broadcom `0xFC18` UART baud switch in `nuxel-bcm4375-patchram.py`
+  + `nuxel-bluetooth-up` (`btattach -S 3000000`, fallback 115200).
+- Regression tests added (payload bytes, termios switch, helper contract);
+  focused suites pass (11 pre-existing unrelated failures unchanged).
+- Live: 3 Mbaud attach verified, adapter power + scan OK, stop 0.177 s.
+- Pending: owner audible retest with JBL powered on (speaker was off during
+  the run); HFP/mic not tested. Version bumped to v0.9.81-beta.

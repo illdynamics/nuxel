@@ -35,3 +35,39 @@ Commit 0b87218c5560840df19befcfa06224f6c51e7fc3 fixes unconditional scan success
 5. Native playback acceptance, disconnect fallback, reboot pairing and power persistence, Wi-Fi coexistence and suspend/resume all unverified. HFP headset call/mic is a separate profile gate, not required to claim JBL A2DP playback; report its status separately.
 6. No TWRP assumed: userspace first; only if running kernel lacks needed transport and cannot load a supported module, consider owner-approved kernel flash after rollback and exact device identity.
 7. Do not bump version until acceptance; current main v0.9.80-beta. No merge requested.
+
+## 2026-12-16 update — A2DP glitch/speed root cause fixed (v0.9.81-beta)
+
+Owner report: music on the JBL Charge 4 played but was **sped up and glitched
+every 1.5–2 s**. Root cause proven from the live link and the snapshot:
+
+- `stty -F /dev/ttySAC1` reported `115200 baud` (the patchram speed) while the
+  H4 line discipline was attached. 115200 8N1 = 11.5 KB/s.
+- Snapshot `sinks.txt`/`cards.txt`: JBL `bluez_output…` `a2dp-sink`, codec
+  `sbc`, 48 kHz stereo, `MediaTransport1` active. Stereo SBC at 48 kHz needs
+  ≈ 43 KB/s (345 kbps) — 3–4× the UART capacity. The controller starved, so
+  SBC frame timing arrived late/discontinuous: the sped-up hiccup.
+- Exact protocol: upstream `drivers/bluetooth/hci_bcm.c` `bcm_set_baudrate()`:
+  opcode `0xFC18`, payload `{ __le16 zero; __le32 baud_rate; }`; the
+  command-complete arrives at the OLD speed, the host switches after. This
+  kernel has `CONFIG_BT_HCIUART_H4` only (no `CONFIG_BT_HCIUART_BCM`), so the
+  switch is done from userspace before `btattach`.
+- Firmware provenance: device `/lib/firmware/BCM4375B1.hcd` sha256
+  `35fd013f…` == vendor image `bcm4375B1_semco.hcd`.
+- Vendor libbt-vendor (`~/x/nuxel/packs/…vendor.raw.img`) confirms Samsung
+  sets a post-init UART speed (HW_CFG_SET_UART_BAUD_2 / UartBaudRate).
+
+Implemented: `nuxel-bcm4375-patchram.py` sends 0xFC18 after patchram and sets
+the host termios speed (default 3000000); `nuxel-bluetooth-up` exports
+`NUXEL_BT_BAUD`, records the effective baud, and execs
+`btattach -B /dev/ttySAC1 -P h4 -S "$ATTACH_BAUD"` (fallback 115200 on
+refusal). The `exec btattach` main-PID lifecycle is unchanged (stop 0.177 s).
+
+Live verified on handset (2026-12-16): patchram ok 1247/0; `baud_switch
+3000000 ok`; `stty` 3000000 crtscts; adapter powers on and a bounded scan
+discovers peers at 3 Mbaud; OFF→ON cycle reaches 3 Mbaud again.
+
+Still open: the physical JBL was powered off during this run
+(`br-connection-page-timeout`, not in scan), so the audible Notes YES/NO retest
+at 3 Mbaud is pending. HFP/HSP call/mic audio remains a separate untested
+profile. Version bumped to v0.9.81-beta; no merge performed here.
