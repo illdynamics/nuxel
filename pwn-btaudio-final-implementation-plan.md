@@ -29,7 +29,7 @@ Test >=15 minutes sustained audio, pause/resume, seek, track change, volume/mute
 ## Phase 6 — deliver
 Update source, tests, builder/verifier, current-state and detailed result ledger; record every gate PASS/FAIL/BLOCKED/NOT TESTED. Run focused and relevant regression suites, verify clean diff, commit/push to cs/pwn-btaudio-final, update PR with facts and remaining limitations. No merge or release version bump without owner direction. 100% of JBL A2DP scope requires reproducible native controller and power, real Settings discovery/pair/connect, real A2DP sink and Amp graph, explicit owner yes, persistence after reboot, fallback and sustained regression test. If evidence missing state precisely what remains; continue independent work rather than stopping at the first blocker. No arbitrary retry storm, no destructive recovery, no unsupported flash.
 
-## Outcomes — 2026-12-16 (v0.9.81-beta)
+## Outcomes — 2026-12-16 (v0.9.90-beta)
 
 - Phase 0 baseline re-collected; phone had rebooted to TWRP; returned to Nuxel
   (`adb shell reboot`), ZT up.
@@ -42,4 +42,4 @@ Update source, tests, builder/verifier, current-state and detailed result ledger
   focused suites pass (11 pre-existing unrelated failures unchanged).
 - Live: 3 Mbaud attach verified, adapter power + scan OK, stop 0.177 s.
 - Pending: owner audible retest with JBL powered on (speaker was off during
-  the run); HFP/mic not tested. Version bumped to v0.9.81-beta.
+  the run); HFP/mic not tested. Version bumped to v0.9.90-beta.

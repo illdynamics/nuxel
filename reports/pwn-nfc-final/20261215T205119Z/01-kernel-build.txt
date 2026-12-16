@@ -1,0 +1,23 @@
+kernel artifacts
+-rw-r--r--  1 wicked  staff    44M Dec 15 21:50 kernel/s10plus/.build/out/arch/arm64/boot/Image
+-rw-r--r--  1 wicked  staff    16M Dec 15 21:50 kernel/s10plus/.build/out/arch/arm64/boot/Image.gz
+-rwxr-xr-x  1 wicked  staff   295M Dec 15 21:50 kernel/s10plus/.build/out/vmlinux
+
+76cb0c8f923e4d740a3c4c155fe0ab48ed8d6d9fc8d3551e6b22bdff4252fcc6  kernel/s10plus/.build/out/arch/arm64/boot/Image.gz
+61c2deb53f03b30f98e37c13af3fdab94e913a7552ba591cb620524f8fa40628  kernel/s10plus/.build/out/vmlinux
+
+NFC config
+CONFIG_NFC=y
+CONFIG_NFC_NCI=y
+CONFIG_SEC_NFC=y
+CONFIG_NFC_S3FWRN5=y
+CONFIG_NFC_S3FWRN5_I2C=y
+
+verify-kernel-nfc
+[ok] CONFIG_NFC=y
+[ok] CONFIG_NFC_NCI=y
+[ok] CONFIG_NFC_S3FWRN5=y
+[ok] CONFIG_NFC_S3FWRN5_I2C=y
+[ok] s3fwrn5_i2c.o
+DT sources checked: 10
+kernel NFC: PASS — S3FWRN5/S3NRN82 NCI driver, real 7-0027 node

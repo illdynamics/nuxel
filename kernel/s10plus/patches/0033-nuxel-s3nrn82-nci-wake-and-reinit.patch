@@ -1,0 +1,94 @@
+diff --git a/drivers/nfc/s3fwrn5/i2c.c b/drivers/nfc/s3fwrn5/i2c.c
+--- a/drivers/nfc/s3fwrn5/i2c.c
++++ b/drivers/nfc/s3fwrn5/i2c.c
+@@ -84,15 +84,14 @@
+ 	struct s3fwrn5_i2c_phy *phy = phy_id;
+ 
+ 	/*
+-	 * NUXEL (beyond2lte): FIRM high selects the bootloader, so it must
+-	 * NEVER be used as a wake line.  The stand-alone S3FWRN5 has a
+-	 * dedicated FW_WAKE pin and uses this path.  Driving it after a
+-	 * set_mode(NCI) would drop the part back into FW mode (visible as
+-	 * "CORE_RESET never answered" when testing this board).
+-	 */
+-	if (phy->board_pins)
+-		return;
+-
++	 * NUXEL (beyond2lte): on this board the FIRM pin is the bootloader
++	 * strap only while the rail is being powered up (set_mode() samples
++	 * it there).  After the part has booted into NCI, the same line is
++	 * the wake signal: mainline s3fwrn5_nci_open() calls set_wake(true)
++	 * right after set_mode(NCI) and Samsung's sec_nfc uses SEC_NFC_WAKEUP
++	 * (pdata->wake = pdata->firm) before the first NCI write.  Without
++	 * this edge the S3NRN82 stays asleep and never answers CORE_RESET.
++	 */
+ 	mutex_lock(&phy->mutex);
+ 	gpio_set_value(phy->gpio_fw_wake, wake);
+ 	msleep(S3FWRN5_EN_WAIT_TIME/2);
+diff --git a/drivers/nfc/s3fwrn5/core.c b/drivers/nfc/s3fwrn5/core.c
+--- a/drivers/nfc/s3fwrn5/core.c
++++ b/drivers/nfc/s3fwrn5/core.c
+@@ -190,22 +190,37 @@
+ 	struct s3fwrn5_info *info = nci_get_drvdata(ndev);
+ 	int ret, i;
+ 
+-	/*
+-	 * NUXEL (S3NRN82): hold the rail and the 26 MHz reference for the
+-	 * whole setup.  Firmware flash writes and the NCI switch must not see
+-	 * the clock gated between frames, and the controller keeps its
+-	 * bootloader session between UPDATE_SECTOR frames.
+-	 */
+-	s3fwrn5_session_begin(info);
+-
+-	ret = info->force_fw_update ? s3fwrn5_firmware_update(info) : 0;
+-	if (ret < 0)
+-		goto out;
+-
+-	/* NCI core reset */
+-
+-	s3fwrn5_set_mode(info, S3FWRN5_MODE_NCI);
+-	s3fwrn5_set_wake(info, true);
++	if (info->force_fw_update) {
++		/*
++		 * NUXEL (S3NRN82): hold the rail and the 26 MHz reference
++		 * for the whole setup.  Firmware flash writes and the NCI
++		 * switch must not see the clock gated between frames, and
++		 * the controller keeps its bootloader session between
++		 * UPDATE_SECTOR frames.
++		 */
++		s3fwrn5_session_begin(info);
++
++		ret = s3fwrn5_firmware_update(info);
++		if (ret < 0)
++			goto out;
++
++		/* firmware_update ends in COLD: bring the part back to NCI */
++		s3fwrn5_set_mode(info, S3FWRN5_MODE_NCI);
++		s3fwrn5_set_wake(info, true);
++	} else {
++		/*
++		 * NUXEL (S3NRN82): no firmware download.  Mainline repeats
++		 * CORE_RESET / CORE_INIT here after its version check on a
++		 * freshly re-powered part; do the same with the vendor power
++		 * sequence: VEN off -> VEN on with FIRM low (NCI runtime) ->
++		 * wake (FIRM high) -> CORE_RESET.  The session hold used for a
++		 * flash leaves the rail off in this path (the held set_mode()
++		 * only toggles FIRM), which is why the reset timed out -110.
++		 */
++		s3fwrn5_set_mode(info, S3FWRN5_MODE_COLD);
++		s3fwrn5_set_mode(info, S3FWRN5_MODE_NCI);
++		s3fwrn5_set_wake(info, true);
++	}
+ 
+ 	/*
+ 	 * NUXEL: the part only leaves the bootloader after a completed flash
+@@ -251,7 +266,8 @@
+ 			"CORE_INIT failed: %d\n", ret);
+ 
+ out:
+-	s3fwrn5_session_end(info);
++	if (info->force_fw_update)
++		s3fwrn5_session_end(info);
+ 	return ret;
+ }
+ 

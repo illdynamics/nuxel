@@ -551,16 +551,20 @@
       "record_verdict": null,
       "verdict": "NEEDS_OWNER_TEST",
       "hardware_present": true,
-      "blocked_by": null,
+      "blocked_by": "physical Pixel HCE RF coupling / passive NTAG fixture and coordinated BOOT restore",
       "evidence": [
         "configs/nuxel/",
-        "docs/beta-finalization/preflight/live/batch-1-identity.out"
+        "docs/beta-finalization/preflight/live/batch-1-identity.out",
+        "reports/pwn-nfc-final/20261216T023212Z/pwn-nfc-final-results.md",
+        "reports/pwn-nfc-final/20261215T212827Z/02-nci-core-reset-init-success.md"
       ],
       "hardware_evidence": [
-        "no nfc/nci device node or rfkill entry observed in the preflight"
+        "kernel #5 live boot: /sys/class/nfc/nfc0 -> i2c-7/7-0027, s3fwrn5_i2c; CORE_RESET/CORE_INIT and RF_DISCOVER accepted",
+        "prior Pixel HCE run: GET_DEVICE/DEV_UP/START_POLL OK, RF POLL ARMED, GET_TARGET NO_TAG",
+        "current session handset: kernel #9 BOOT 3032ad... was observed instead of NFC-proven #5 429386...; recovery 4cc71d62... unchanged"
       ],
-      "owner_action": "Offer an NFC tag to the phone's antenna area; checklist section 12",
-      "notes": "No NFC controller interface was found in the live preflight, and no NCI-capable device node is created, so tag poll/read/write cannot be claimed. Payment and secure-element use (Google Pay, bank wallets) is explicitly not supported and not implied. Basic tag support is the beta target, pending a real controller path."
+      "owner_action": "Restore verified NFC-proven BOOT 429386ff... or a consolidated v0.9.90 BOOT, then run bounded Pixel HCE ten-tap and two benign NTAG213/215/216 acceptance tests.",
+      "notes": "Native S3NRN82 NCI wake/re-power, persistent AF_NFC APDU sessions, Type-2 READ session lifecycle and fail-closed permissions are implemented and offline-tested (46 NFC/HCE tests). No physical Pixel or passive-tag success is claimed for v0.9.90-beta; Payment/eSE programming and unsupported card emulation are out of scope."
     },
     {
       "id": "timekeeping",

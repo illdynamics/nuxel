@@ -36,7 +36,7 @@ Commit 0b87218c5560840df19befcfa06224f6c51e7fc3 fixes unconditional scan success
 6. No TWRP assumed: userspace first; only if running kernel lacks needed transport and cannot load a supported module, consider owner-approved kernel flash after rollback and exact device identity.
 7. Do not bump version until acceptance; current main v0.9.80-beta. No merge requested.
 
-## 2026-12-16 update — A2DP glitch/speed root cause fixed (v0.9.81-beta)
+## 2026-12-16 update — A2DP glitch/speed root cause fixed (v0.9.90-beta)
 
 Owner report: music on the JBL Charge 4 played but was **sped up and glitched
 every 1.5–2 s**. Root cause proven from the live link and the snapshot:
@@ -70,4 +70,4 @@ discovers peers at 3 Mbaud; OFF→ON cycle reaches 3 Mbaud again.
 Still open: the physical JBL was powered off during this run
 (`br-connection-page-timeout`, not in scan), so the audible Notes YES/NO retest
 at 3 Mbaud is pending. HFP/HSP call/mic audio remains a separate untested
-profile. Version bumped to v0.9.81-beta; no merge performed here.
+profile. Version bumped to v0.9.90-beta; no merge performed here.
