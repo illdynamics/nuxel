@@ -193,3 +193,55 @@ Program* serializers, verified independently before any hardware command.
 SetDacData input records and the Add() temporary header are different representations; neither is the verified final transaction bitstream. The arithmetic in the Python model is addition, not OR; these are equivalent only for non-overlapping fields. The constrained diagnostic header rejects method IDs outside five bits, lengths outside eleven bits, and invalid sub IDs rather than wrapping. In that constrained model length bits 8–9 reside in header byte 1 bits 6–7, and bit 10 resides in bit 5. The full inverse is an arithmetic check, not evidence that these lengths are accepted by the receiver. DAC records preserve unknown u8 IDs/flags for analysis, but the encoder rejects out-of-range fields and non-byte payloads. Five new synthetic tests, not vendor captures; not executed in this review. Do not send DAC records directly to hardware or treat stubbed configuration pointers as real settings.
 
 Next gates: resolve concrete builder vtable and capture complete byte output; recover actual matched stock config/NV provenance and standalone start/stop sequence; recover normal measurement clock and ephemeris semantics; integrate bounded GNSS IPC through the shared sensor owner before supervised sky acquisition. Latest agent log reports 137 runtime tests passing, but ends during diagnostic parser review without a fix. It also shows a successful 50.7s RAM firmware load after prior failures recorded in the attached state, with a different installed kernel build than the prior checkpoint. Investigate actual reboot causes and reconcile deployed hashes before claiming persistence. Finish native provider, GeoClue/portal, GPS Quick Settings, independent source preferences, real Nuxel Maps and GNOME Maps, Weather, internet-free positioning, three reboot modes and regressions. No guessed hardware commands, second transport owner, boot flash, main merge or release in this review.
+=======
+
+## 9. Session XV — ESW RPC struct stream writer + two command serializers byte-exact verified
+
+The remaining "unrecovered" item from §5 — the exact byte-level bit-packing —
+is now resolved for the two highest-priority acquisition commands, verified
+byte-for-byte against the real vendor machine code running under Unicorn.
+
+### 8a. Stream writer (0x49e6f0 family)
+
+| fn | address | semantics |
+|---|---|---|
+| stream_init | 0x49e6f0 | (writer, buffer, capacity u32, endian flag u8); pos=0 |
+| finalize | 0x49e70c | returns u32 byte count |
+| write_u8 | 0x49ea0c | 1 byte |
+| write_u16 | 0x49eab8 | little: lo,hi; big: hi,lo |
+| write_u32 | 0x49eba0 | little: b0,b1,b2,b3; big: b3,b2,b1,b0 |
+| write_bits | 0x49f71c | (writer, value, nbits, width); MSB-first within byte; bit0 -> MSB |
+
+Writer layout: +0 u32 pos, +8 ptr buffer, +16 u32 capacity, +20 u8 endian flag,
++24 ptr context, +28 u32 secondary len. Endianness = IsBigEndian (builder ifc
+vtable +40); observed little-endian on the G975FDTK9 L1 path.
+
+### 8b. gcm_rf_set_frequency_plan (0x498d88; method 0x00, sub 0x01)
+
+Emitted payload = rf_init(44B) + rf_rccal(24B) + u32 h + h * rf_apb(8B):
+
+- rf_init_type: 10 x u32 (off 0..36), u16 (40), u8 (42), pad (43).
+- rf_rccal_type: 24-byte interleave `r0,0,0,0, r1,r2,0,0, r3,r4,0,0, r5,r6,0,0,
+  r7,r8,0,0, r9,r10,0,0` (NOT 11 x 4-byte padding — recovered from the machine
+  code, this subtle interleave was initially mis-decoded and caught by the
+  byte-exact harness).
+- rf_apb_type (stride 8): u8, u8, 2 pad, u32.
+
+### 8c. esw_sat_rpc_init (0x49c11c; method 0x06, sub 0x00)
+
+Emitted payload = u8 count + sv_param(8B) + u8 flagA + control_byte(1B) + 3 pad
++ u8 flagB + u8 flagC + u8 flagD:
+
+- The first u8 is a single selector field, NOT an array count: the basic
+  (non-multi-carr) serializer emits exactly one sv_param_type.
+- sv_param_type (stride 12): u8 sv_id (GlSignalId remapped), u8 [4], 2 pad,
+  u16 [8], u8 [10], u8 [11] -> 8 bytes on the wire.
+- control_param_type: u16 [0] holds 8 single-bit flags; packed MSB-first so
+  flag bit0 -> bit7 (MSB) of the emitted control byte.
+- Expected message length = 17 bytes for one SV (0x49c40c returns 0x11).
+
+Both serializers are byte-exact verified by `test_esw_rpc_stream.py`
+(6 machine-code assertions total) using the hash-matched `gpsd` under Unicorn.
+Still open: the gps.xml FrqPlan/RfType -> rf_init_type/rf_rccal_type field-value
+mapping and the remaining Program*/RM/TIM/JD serializers, plus the
+cross-GlReqSm ordering. No command has been sent to hardware.

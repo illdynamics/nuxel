@@ -414,3 +414,38 @@ Nuxel Maps + GNOME Maps + Weather live; offline/reboot/regression acceptance.
   layouts, the exact cross-`GlReqSm`/`GlMeSrdCtrlSm` ordering, ephemeris/nav
   message wire layout, then the supervised acquisition trial.  No acquisition
   command sent, no fix claimed, no merge/release.
+
+## 2026-12-16 session XV — Phase 1/2 re-verified + two acquisition serializers byte-exact recovered
+
+- Live handset re-verified over ZeroTier (`root@10.11.12.99`, WIN-CLIENT spoof
+  hostname, beyond2lte/Exynos9820, kernel 4.14.253-g73727632c863-dirty #9).
+  `nuxel-ssp-bridge.service` active (Main PID 8960 supervisor + 12299 bridge),
+  single owner of `/dev/ttyBCM`+`/dev/bbd_sensor` (kind `ssp-sensors`), WHOAMI
+  0x55, firmware loaded (`/run/nuxel-mcu/state.json` firmware_loaded true),
+  `enable=0x3`, rail 1, `nuxel-orientationd` active (auto-rotation), zero failed
+  units.  Accel (iio:device1) + gyro (iio:device4)/uncal_gyro (iio:device5)
+  present with buffered IIO streams.  No transport opened, no reset-on-read
+  attribute read, no firmware reload, no flash.
+- Phase 2: `make -C tools/s10plus/ssp-runtime OUT=/tmp/nuxel-ssp-helpers check`
+  passes; `test_meif_measurement_layout.py` 4/4 re-run; corrected measurement
+  facts preserved verbatim.
+- Phase 3 (two commits `a5292c37`, `4c0acf2b`): recovered the ESW RPC struct
+  stream writer (0x49e6f0/49e70c/49ea0c/49eab8/49eba0) and the MSB-first
+  bitfield packer (0x49f71c), and byte-exact verified TWO acquisition serializers
+  against the hash-matched gpsd running under Unicorn:
+  - `gcm_rf_set_frequency_plan` (0x498d88, method 0/sub 1): 44B rf_init + 24B
+    rf_rccal interleave + u32 h + h*8B rf_apb.  The 24-byte rccal interleave
+    (`r0,0,0,0, r1,r2,0,0, ...`) was initially mis-decoded by static analysis
+    and corrected by the byte-exact harness.
+  - `esw_sat_rpc_init` (0x49c11c, method 6/sub 0): 17-byte payload, single
+    sv_param_type + 8-bit control word packed MSB-first (bit0 -> MSB).
+  New `esw_rpc_stream.py` + `test_esw_rpc_stream.py` (12 tests, 6 machine-code
+  byte-exact), wired into make check (149 runtime tests). See
+  PWN-GNSS-TRANSACTION-SERIALIZER.md §8.
+- Still open (unchanged priority): gps.xml FrqPlan/RfType -> rf_init_type/
+  rf_rccal_type field-VALUE mapping (the struct layouts are now verified, the
+  numeric values still need the GlMeSrdAsicConfig accessor + NV/gps.xml chain),
+  the remaining Program*/RM/TIM/JD serializers, the cross-GlReqSm/GlMeSrdCtrlSm
+  command ORDER, normal-measurement absolute pseudorange/ephemeris reconstruction,
+  the supervised hardware acquisition trial, and all app/provider/offline/reboot
+  acceptance.  No acquisition command sent, no fix claimed, no merge/release.
