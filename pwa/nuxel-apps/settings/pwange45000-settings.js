@@ -244,7 +244,6 @@
 
   // ---- fingerprint --------------------------------------------------------
   var fpState = null;
-  var fpCeremony = null;
   function renderFp(st) {
     if (!st || st.success === false) {
       setText('fp-state', 'Fingerprint provider unavailable' + (st && st.error ? ': ' + st.error : ''));
@@ -256,20 +255,17 @@
       sensor_type: st.sensor && st.sensor.sensor_type, enrollment_record: st.enrollment_record,
       vault_state: st.vault_state, provider: st.provider, blocker: st.blocker
     }));
-    setText('fp-detail', st.blocker || (st.vault_state === 'ready'
-      ? 'Vault ready. Enrollment can be completed.'
-      : 'Set the Vault password before enrolling a fingerprint.'));
+    setText('fp-detail', st.blocker || (st.ready && st.enrollment_supported === true
+      ? 'Secure enrollment is available. Confirm your identity to begin.'
+      : 'Secure enrollment is unavailable. PIN remains available.'));
     renderFpSecurity(st);
   }
   function renderFpSecurity(st) {
     st = st || fpState;
     if (!st) return;
-    var record = (st.enrollment_record_verified === true) ? 'verified in Vault'
-      : (st.enrollment_record === true ? 'record present (Vault locked)'
-        : (st.vault_state === 'ready' ? 'none' : 'not verifiable until the Vault is unlocked'));
     var state = {
       state: st.state, eligible: st.enrollment_supported, enrolled: st.enrolled,
-      record: record, vault: st.vault_state, scanner_ready: st.ready,
+      slots: st.slots || [], scanner_ready: st.ready,
       unlock_supported: st.unlock_supported, blocker: st.blocker
     };
     setText('sec-fp-state', json(state));
@@ -279,13 +275,13 @@
        discover at the lock screen. */
     if (start) {
       start.textContent = st.enrolled ? 'Re-enroll fingerprint' : 'Set up fingerprint';
-      start.disabled = !(st.ready && st.vault_state === 'ready');
+      start.disabled = !(st.ready && st.enrollment_supported === true);
       start.title = st.ready ? '' : 'No secure fingerprint provider is available on this build';
     }
     var enable = $('sec-fp-unlock-enable');
-    if (enable) enable.disabled = !(st.ready && st.enrolled && st.vault_state === 'ready');
+    if (enable) enable.disabled = !(st.ready && st.enrolled && st.unlock_supported === true);
     var del = $('sec-fp-delete');
-    if (del) del.disabled = !st.enrolled;
+    if (del) del.disabled = !(st.enrolled && st.deletion_supported === true);
   }
   function loadFp() {
     var t = loadToken.fp = Date.now();
@@ -295,99 +291,23 @@
       if (loadToken.fp === t) renderFp({ success: false, error: String(err && err.message || err) });
     });
   }
-  /* Open the Vault from Settings.  A refusal is shown, never swallowed: the
-     owner must know the Vault did not open and why. */
-  function openVaultForFp(target) {
-    var id = target || 'org.nuxel.Vault';
-    try {
-      if (window.NuxelBridge && typeof window.NuxelBridge.activateApp === 'function') {
-        Promise.resolve(window.NuxelBridge.activateApp(id, 'fingerprint-setup'))
-          .then(function (r) {
-            if (r && r.success === false) setText('sec-fp-result', 'Could not open ' + id + ': ' + (r.error || 'refused'));
-          }, function (e) {
-            setText('sec-fp-result', 'Could not open ' + id + ': ' + ((e && (e.detail || e.message)) || e));
-          });
-      } else {
-        setText('sec-fp-result', 'Open the Vault app from Home to set/unlock the master password.');
-      }
-    } catch (e) {
-      setText('sec-fp-result', 'Could not open the Vault: ' + e);
-    }
-  }
   function startFpEnrollment() {
-    /* The Vault requirement is checked FIRST and stated explicitly: no master
-       password -> say so and offer the Vault; locked -> say so and unlock it. */
-    var vaultErr = fpState && fpState.vault_state && fpState.vault_state !== 'ready'
-      ? fpState.vault_state : null;
-    if (vaultErr) {
-      var vmsg = vaultErr === 'set_vault_password'
-        ? 'Set a Vault master password first: enrollments are stored in the Vault.'
-        : 'Unlock the Vault first: enrollments are stored in the Vault.';
-      setText('sec-fp-result', vmsg + ' Hint: your lockscreen PIN entered twice also works (e.g. 3838 → 38383838).');
-      openVaultForFp();
-      return;
-    }
-    if (fpState && fpState.ready !== true) {
-      setText('sec-fp-result', 'Enrollment needs a working scanner: '
-        + ((fpState.blocker) || 'the secure fingerprint provider is unavailable on this build.'));
-      return;
-    }
-    setText('sec-fp-result', 'Starting the secure enrollment ceremony…');
-    call('fingerprint', 'ceremony-start', { label: 'Fingerprint' }).then(function (r) {
-      if (!r || r.success !== true) {
-        var msg = (r && (r.detail || r.error)) || 'unavailable';
-        setText('sec-fp-result', 'Enrollment refused: ' + msg);
-        if (r && (r.error === 'vault_locked' || r.error === 'vault_password_required' || r.error === 'vault_unavailable')) {
-          setText('sec-fp-result', 'Enrollment refused: ' + msg + ' Hint: your lockscreen PIN entered twice also works (e.g. 3838 → 38383838).');
-          if (r.guidance && r.guidance.open_app) openVaultForFp(r.guidance.open_app);
-        }
-        return;
-      }
-      fpCeremony = r;
-      var box = $('sec-fp-ceremony');
-      if (box) box.hidden = false;
-      var commit = $('sec-fp-commit'); if (commit) commit.disabled = true;
-      setText('sec-fp-ceremony-status', '0 / 2 touches — ' + (r.instruction || ''));
-    });
-  }
-  function fpTouch(edge) {
-    if (!fpCeremony) { setText('sec-fp-result', 'Start the enrollment first.'); return; }
-    call('fingerprint', 'ceremony-touch', { edge: edge, token: fpCeremony.token }).then(function (r) {
-      if (!r || r.success !== true) {
-        setText('sec-fp-ceremony-status', 'Touch refused: ' + ((r && (r.detail || r.error)) || 'unknown'));
-        return;
-      }
-      setText('sec-fp-ceremony-status', r.edges + ' / 2 edge-to-edge touches');
-      var commit = $('sec-fp-commit'); if (commit) commit.disabled = !r.enough;
-      var lab = $('sec-fp-edge-label'); if (lab) lab.textContent = 'Touch at an edge';
-    });
-  }
-  function fpCommit() {
-    if (!fpCeremony) return;
-    call('fingerprint', 'ceremony-commit', { token: fpCeremony.token }).then(function (r) {
-      if (r && r.success === true) {
-        setText('sec-fp-result', 'Fingerprint registered in the Vault (record only; template stays in the TEE).');
-        fpCeremony = null;
-        var box = $('sec-fp-ceremony'); if (box) box.hidden = true;
-        call('security', 'set-biometric-unlock', { enrolled: true }).then(function (){
-          loadSecurity(); loadFp();
-        });
-      } else {
-        setText('sec-fp-ceremony-status', 'Enrollment failed: ' + ((r && (r.detail || r.error)) || 'unknown'));
-      }
-    });
+    // The historic UI-reported two-touch ceremony is not biometric enrollment.
+    setText('sec-fp-result', 'Secure fingerprint enrollment is unavailable on this build. Use PIN.');
   }
   function fpDelete() {
-    call('fingerprint', 'delete', {}).then(function () {
-      call('security', 'set-biometric-unlock', { enrolled: false }).then(function () {
-        setText('sec-fp-result', 'Fingerprint record removed from the Vault.');
-        loadSecurity(); loadFp();
-      });
+    call('fingerprint', 'delete', {}).then(function (r) {
+      if (!r || r.success !== true || r.deleted !== true) {
+        setText('sec-fp-result', 'Secure deletion unavailable: ' + ((r && (r.detail || r.error)) || 'unknown'));
+        return;
+      }
+      setText('sec-fp-result', 'Secure fingerprint deleted.');
+      loadSecurity(); loadFp();
     });
   }
   function fpEnableUnlock() {
     call('security', 'set-biometric-unlock', { enabled: true }).then(function (r) {
-      if (r && r.success === false) {
+      if (!r || r.success !== true) {
         setText('sec-fp-result', 'Refused: ' + ((r && (r.detail || r.error)) || 'unknown'));
       } else {
         setText('sec-fp-result', 'Fingerprint is now set. When the scanner provider is available the lockscreen shows it; the PIN button stays below it.');
@@ -574,7 +494,7 @@
   var patternPin = null;
   function presetValue(kind) {
     var pin = $('sec-pin'), p2 = $('sec-pin2');
-    var def = (kind === 'pattern' || kind === 'fingerprint') ? '3838' : '';
+    var def = '';
     var v = pin && pin.value ? pin.value : def;
     var v2 = p2 && p2.value ? p2.value : v;
     return { v: v, v2: v2 };
@@ -787,19 +707,12 @@
   wire('sec-policy-unlimited', function () { setPolicy('unlimited'); });
   wire('sec-policy-limited', function () { setPolicy('limited'); });
   wire('sec-fp-start', startFpEnrollment);
-  wire('sec-fp-commit', fpCommit);
   wire('sec-fp-delete', fpDelete);
   wire('sec-fp-unlock-enable', fpEnableUnlock);
-  wire('sec-fp-vault', function () { if (window.NuxelBridge && window.NuxelBridge.activateApp) window.NuxelBridge.activateApp('org.nuxel.Vault', 'fingerprint'); });
   wire('fp-security-tab', function () {
     var tab = document.querySelector('.tab[data-tab="security"]');
     if (tab) tab.click();
   });
-  document.querySelectorAll('#sec-fp-ceremony [data-edge]').forEach(function (b) {
-    b.addEventListener('click', function () { fpTouch(b.dataset.edge); });
-  });
-  var oval = $('sec-fp-oval');
-  if (oval) oval.addEventListener('click', function () { fpTouch(oval.dataset.edge || 'left'); });
   wire('software-refresh', loadSoftware);
   wire('software-open', openSoftware);
 })();

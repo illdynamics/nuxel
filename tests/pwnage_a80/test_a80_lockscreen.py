@@ -60,17 +60,25 @@ check('PIN button wired', 'lockscreen-pin-fallback' in AUTH and 'showPinFallback
 check('direct lockhead swipe releases a swipe lock through the provider',
       "opts.direct === true && swipeLock" in (ROOT / 'pwa/nuxel-home/js/security-lock.js').read_text() and
       "'security', 'unlock'" in (ROOT / 'pwa/nuxel-home/js/security-lock.js').read_text())
-check('boot always arms the lock before the overlay decision',
-      "security/lock, reason 'boot'" in APP and 'lockscreen:boot-lock-request' in APP)
-check('auth sync fails closed instead of painting the swipe glass',
-      "auth-status-fallback keep=" in AUTH and "mode = last || 'pin';" in AUTH)
+check('boot reconciles authoritative state without relocking a warm reload',
+      "sec.call('security', 'ensure-state', {})" in APP and
+      "typeof st.locked !== 'boolean'" in APP and
+      "bootEpoch !== (this._lockStateEpoch || 0)" in APP and
+      "lockscreen:boot-authority-unlocked" in APP)
+check('auth sync rejects invalid observations without inventing a mode',
+      "if (!validSecurityStatus(st)) return 'unknown';" in AUTH and
+      "!validSecurityStatus(st)) return null;" in AUTH and
+      "this.swipeDirect = mode === 'swipe';" in AUTH)
 check('PIN button needs a stored PIN fallback',
       'if (!this.pinFallbackSet)' in AUTH)
 check('lock method switch is one step with its credential (provider)',
-      'A86: selecting a lock METHOD must never leave that method without a' in SEC and
-      'self.apply_preset("pin", secret, confirm' in SEC)
+      'result = self._store_pin(secret, kw.get("secret_confirm"), kw.get("current_secret"))' in SEC and
+      'return self.set_mode("pin", current_secret=candidate)' in SEC and
+      'if mode != "swipe" and not doc.get("fallback_pin_verifier"):' in SEC)
 check('lock method switch is one step with its credential (settings)',
-      'A86: choosing a lock METHOD always establishes' in SETJS)
+      "'apply-preset', { preset: 'pin', secret: v, secret_confirm: v2" in SETJS and
+      "if (!st.pin_fallback_set)" in SETJS and
+      "'set-mode', { mode: 'pin', secret: ''" in SETJS)
 check('boot lock publisher is packaged and mapped',
       'tools/s10plus/a45/nuxel-security-state-rpc' in (ROOT / 'tools/s10plus/a43/package-live.py').read_text() and
       '"/usr/lib/nuxel/nuxel-security-state-rpc"' in (ROOT / 'scripts/nuxel-deploy-live.py').read_text())
@@ -88,7 +96,10 @@ check('pin pad present', 'id="lockscreen-pinpad"' in HTML)
 check('pin pad has 0-9 keys', all(('data-pin="%d"' % i) in HTML for i in range(10)))
 check('pin pad has enter/delete/cancel',
       all(x in HTML for x in ('lockscreen-pin-enter', 'lockscreen-pin-del', 'lockscreen-pin-cancel')))
-check('pin submits the credential to the bridge', "'unlock', { secret }" in AUTH)
+check('keypad submits an explicitly typed PIN to the authoritative bridge',
+      "kind === 'pin' ? 'pin' : ''" in AUTH and
+      "{ secret, verify_as: verifyAs }" in AUTH and
+      "bridgeCall('security', 'unlock', params)" in AUTH)
 
 # ---- fingerprint presentation ---------------------------------------------
 check('fingerprint overlay present', 'id="lockscreen-fingerprint"' in HTML)
@@ -118,16 +129,17 @@ check('policy is owner-switchable', 'set_attempt_policy' in SEC and 'sec-policy-
 check('unlimited policy is selectable in Settings', 'sec-policy-limited' in SET)
 
 # ---- fingerprint: Vault record + honest fail-closed ------------------------
-check('fingerprint requires the Vault record', 'vault_guard' in FP)
+check('ordinary Vault is not an authentication prerequisite',
+      '"vault_state": "not_required"' in FP)
 check('fingerprint refuses match without the TEE',
       'secure_provider_unavailable' in FP and 'authenticated": False' in FP)
-check('enrollment ceremony needs two edge touches',
-      'edges_needed' in FP and 'edge' in FP)
+check('touchscreen enrollment is refused',
+      'def cer_touch' in FP and 'return self._refuse_enroll()' in FP and 'edges_needed' not in FP)
 check('record is HMAC-bound and stored mode 0600',
       'hmac.new' in FP and '0o600' in FP)
 check('record key lives in the Vault', 'fingerprint-record-hmac' in FP)
 check('enrollment record is documented as metadata, not a template',
-      'template_stored": False' in FP)
+      'historical Vault metadata are diagnostics only' in FP and '"enrolled": False' in FP)
 
 # ---- Vault close/unlock container fix -------------------------------------
 check('session script creates the keyring socket dir before the sandbox',
@@ -212,11 +224,15 @@ check('keypad no longer dedups by per-contact pointerId',
 check('keypad keeps the keyboard path', "'keydown'" in _pin_code)
 # Executable regression: a full touch press (pointerdown, touchstart, pointerup,
 # touchend, click) appends exactly one digit, as do per-contact pointerIds.
-import shutil as _shutil, subprocess as _sp
+import os as _os, shutil as _shutil, subprocess as _sp
 _node = _shutil.which('node')
+_env = dict(_os.environ)
+# jsdom is a test-only devDependency installed by `npm --prefix tests ci`;
+# the subprocess must resolve it from the repo test node_modules directory.
+_env['NODE_PATH'] = str(ROOT / 'tests' / 'node_modules') + _os.pathsep + _env.get('NODE_PATH', '')
 if _node:
     _r = _sp.run([_node, str(ROOT / 'tests/pwnage_a80/keypad_press_simulation.js')],
-                 capture_output=True, text=True, timeout=60)
+                 capture_output=True, text=True, timeout=60, env=_env)
     check('keypad press simulation (jsdom) passes', _r.returncode == 0,
           _r.stdout[-400:] + _r.stderr[-400:])
 else:

@@ -23,7 +23,7 @@
  *
  * Setup: a pattern must be drawn twice (identical) before any change is sent;
  * the bridge repeats that refusal server-side.  A fingerprint must first be
- * registered through the guarded enrollment ceremony (Vault required).
+ * registered through authorized secure enrollment with PIN fallback.
  */
 (function (global) {
   'use strict';
@@ -34,10 +34,6 @@
     x: 50 + (i % 3) * 100, y: 50 + Math.floor(i / 3) * 100,
   }));
   const MIN_PIN = 4;
-  /* Master-password hint for the owner: the S10+ lockscreen PIN is the same
-     four digits used twice (3838 -> 38383838).  Only a wrong-password error is
-     annotated; the value is never sent anywhere and no attempt is made here. */
-  const PIN_HINT = 'Hint: the Vault password can be your lockscreen PIN entered twice (e.g. 3838 → 38383838).';
   /* The S10+ scanner is the oval under the bottom third of the panel.  These
      proportions come from /sys/class/fingerprint/fingerprint/position
      (13.77,0.00,9.00,4.00,14.80,14.80,13.00,13.00,5.00) and match the area

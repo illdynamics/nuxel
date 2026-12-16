@@ -1,0 +1,134 @@
+{
+  "schema": "nuxel.fingerprint-compatibility-matrix/1",
+  "recorded_utc": "2026-12-14",
+  "reference": "G975FXXS9DTK9 (Android 10, opened 2020-12-21)",
+  "candidate": "G975FXXSEFUL1 (Android 11, opened 2021-12-22)",
+  "preamble": "byte equality is identity evidence only; it does NOT prove runtime compatibility, signature acceptance, ABI, or authorization",
+  "tool": "tools/fingerprint/compare-vendor-inputs.py (allowlist extended to named non-sensitive artifacts)",
+  "components": {
+    "bin/tzdaemon": {
+      "result": "IDENTICAL",
+      "sha256": "0553e045c471156d8cbe7b809cc7840a968d4c55c90a62070f45a74aa7d07f1e",
+      "bytes": 59152,
+      "note": "trusted-storage init service UNCHANGED"
+    },
+    "bin/tzts_daemon": {
+      "result": "IDENTICAL",
+      "sha256": "c7c9349af9d491811d57b45285cee570f97c59a094590b65fb8c22a9a3495762",
+      "bytes": 22168,
+      "note": "secure-driver loader UNCHANGED"
+    },
+    "lib64/libteecl.so": {
+      "result": "IDENTICAL",
+      "sha256": "ec5e6817918e3fd1ada206f2f7058ebd9c117f281f4fb6f50e66e4018f923a96",
+      "bytes": 42456
+    },
+    "lib64/libiwt.so": {
+      "result": "IDENTICAL",
+      "sha256": "24b689b702f7a561123b6e56d6eee430f3593a5b803298b333fce517d121b811",
+      "bytes": 25288
+    },
+    "etc/init/teegris_v3.rc": {
+      "result": "IDENTICAL",
+      "sha256": "b5995dafd91128e971edd0b6098d9145c35b2468eb46d81e1517183a6fa0ad64",
+      "bytes": 896
+    },
+    "bin/tz_message_receiver": {
+      "result": "ABSENT_BOTH",
+      "note": "debug-only, not in production vendor"
+    },
+    "build.prop": {
+      "result": "CHANGED",
+      "eful1_fingerprint": "samsung/beyond2ltexx/beyond2:11/RP1A.200720.012/G975FXXSEFUL1:user/release-keys"
+    },
+    "lib64/libbauthtzcommon.so": {
+      "result": "CHANGED",
+      "dtk9": {
+        "bytes": 40272,
+        "sha256": "002d40aad8e71310d9c3a333cf6131c823423ab188a6ec30e6933c01188a76ea"
+      },
+      "eful1": {
+        "bytes": 36616,
+        "sha256": "8f234b76f000d72332d08c631b29705049a25a7d5b77c3991e37aa8c8751c744"
+      }
+    },
+    "lib64/libbauthserver.so": {
+      "result": "CHANGED",
+      "dtk9": {
+        "bytes": 462864,
+        "sha256": "5777f5612758ca7ec2697b12d5c90352ca6ce099fca9be40eecb3522b08d5cb3"
+      },
+      "eful1": {
+        "bytes": 453600,
+        "sha256": "83b83a967ce575c8b89bb99608ee8de9545fa23dcee58d669ff0376c2be3d931"
+      }
+    },
+    "lib64/hw/fingerprint.default.so": {
+      "result": "CHANGED",
+      "dtk9": {
+        "bytes": 15344
+      },
+      "eful1": {
+        "bytes": 11680,
+        "sha256": "ead32e2af4bc1fd555c12291120fd7af19e42cb13987e60e2b3fa0e437b8e354"
+      }
+    },
+    "tee/fingerprint_ta_46494e474502": {
+      "result": "CHANGED",
+      "dtk9": {
+        "bytes": 2844141,
+        "sha256": "6dde50a963812a230d1d0f11abfa98d960b523461eb6bacd7fd55402d6d028ca"
+      },
+      "eful1": {
+        "bytes": 3480597,
+        "sha256": "01301b31da70fb91282dc29cd4fa2e4958eeb723077f959f8fae8e9dde00dc8e"
+      }
+    }
+  },
+  "storage_driver_tas": {
+    "SST": {
+      "result": "CHANGED",
+      "dtk9": {
+        "bytes": 14653,
+        "sha256": "7843d2672d7886268d7756e278fe087c34d0e4c8fb546e2df8e364149a0de9ec"
+      },
+      "eful1": {
+        "bytes": 59817,
+        "sha256": "5bbf3b16b6f56eccba24d31445e9d5d24b8d2127fe7c130a3dff8f3930c07e7d"
+      }
+    },
+    "MSTmst": {
+      "result": "IDENTICAL",
+      "sha256": "ec1f6515f9441807a1752214bff02e277790ed161994fa28979a3d53c89f3714",
+      "bytes": 18925
+    },
+    "Sboxdv": {
+      "result": "CHANGED",
+      "dtk9": {
+        "bytes": 27041,
+        "sha256": "80c911c192934b16ac9f072ecf249700e5e1f2101d7096694201a46ad56f2849"
+      },
+      "eful1": {
+        "bytes": 27041,
+        "sha256": "ae8bc356d355ca96a7366341c24c9681ffd7b374c85532654b37ba92442acb2c"
+      }
+    },
+    "VLTKDV": {
+      "result": "CHANGED",
+      "dtk9": {
+        "bytes": 6541,
+        "sha256": "3f240dd9b3b229fe8083a88d2890154f91d432bc1d537d977182cec53ac31b7b"
+      },
+      "eful1": {
+        "bytes": 6437,
+        "sha256": "238f31a82572a36fa7afb53d9c424cd4e50ac3c783016ff41108abe6b3b61b9b"
+      }
+    }
+  },
+  "conclusions": {
+    "normal_world_storage_service": "tzdaemon, tzts_daemon, libteecl, libiwt, and teegris_v3.rc are BYTE-IDENTICAL between DTK9 and EFUL1; the trusted-storage backing ABI (normal-world side) did not change across Android 10 -> 11",
+    "secure_world_changed": "fingerprint TA, SST, Sboxdv and VLTKDV changed; MSTmst identical; SST grew ~4x",
+    "daemon_model": "confirms tzdaemon = storage init, tzts_daemon = driver loader, no tsdaemon service in either generation",
+    "fingerprint_ta": "changed 2.84MB -> 3.48MB, SEC3 format in both; EFUL1 is the matching generation for the live bootloader"
+  }
+}

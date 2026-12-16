@@ -293,6 +293,13 @@ class SecurityProvider:
         with self._lock:
             st = self._status_locked()
             fp = st.get("fingerprint") or {}
+            if enrolled is True:
+                return {"success": False, "error": "secure_enrollment_required"}
+            if enabled is False and enrolled in (None, False):
+                doc = self._biometric_doc()
+                doc.update({"enabled": False, "enrolled": False, "updated_at": time.time(), "source": "user"})
+                _atomic_json(self.biometric_path, doc, 0o600)
+                return {"success": True, **self.biometric_status(False)}
             if not fp.get("provider_ready"):
                 return {"success": False, "error": "fingerprint_provider_unavailable",
                         "detail": "no verified secure fingerprint provider exists for this sensor",
@@ -704,26 +711,15 @@ class SecurityProvider:
             return {"success": True, "unlocked": True, "locked": False, "via": via}
 
     def unlock_biometric(self, result: Dict[str, Any]) -> Dict[str, Any]:
-        """Consume a token minted by the trusted biometric broker."""
+        """Fail closed until a trusted, session-bound secure broker exists.
+
+        A dictionary, even one supplied by an internal caller, is not a
+        verified secure-world assertion. This path must never mutate lock
+        state or consume PIN attempts in response to untrusted input.
+        """
         with self._lock:
-            cred = _read_json(self.cred_path)
-            state = self._status_locked()
-            if cred.get("mode") != "fingerprint":
-                return {"success": False, "error": "biometric_mode_not_active", "locked": True}
-            if state["rate_limit"]["locked_out"]:
-                return {"success": False, "error": "rate_limited", "locked": True,
-                        "remaining_s": state["rate_limit"]["remaining_s"]}
-            ok = isinstance(result, dict) and result.get("success") is True \
-                and result.get("authenticated") is True
-            if not ok:
-                r = self._record_failure()
-                return {"success": False, "error": "biometric_rejected",
-                        "failures": r["failures"], "locked": True}
-            cred["failures"] = 0
-            cred["locked_until"] = 0
-            _atomic_json(self.cred_path, cred)
-            self._write_state(False, "biometric-verified")
-            return {"success": True, "unlocked": True, "locked": False, "via": "fingerprint"}
+            return {"success": False, "error": "secure_provider_unavailable",
+                    "locked": bool(self._state().get("locked", True))}
 
     def lock(self, reason: str = "manual") -> Dict[str, Any]:
         with self._lock:
@@ -764,14 +760,16 @@ def handle(verb: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
         return p.unlock(str(params.get("secret", "")),
                         verify_as=str(params.get("verify_as") or ""))
     if verb == "unlock-biometric":
-        return p.unlock_biometric(params.get("biometric_result"))
+        return {"success": False, "error": "internal_biometric_operation"}
     if verb == "set-attempt-policy":
         return p.set_attempt_policy(params.get("policy"))
     if verb in ("biometric-status", "biometric-get"):
         return p.biometric_status(p.status().get("fingerprint", {}).get("provider_ready", False))
     if verb in ("set-biometric-unlock", "biometric-set"):
-        return p.set_biometric(enabled=bool(params.get("enabled", False)),
-                               enrolled=params.get("enrolled"))
+        enabled, enrolled = params.get("enabled"), params.get("enrolled")
+        if any(v is not None and type(v) is not bool for v in (enabled, enrolled)):
+            return {"success": False, "error": "invalid_biometric_parameters"}
+        return p.set_biometric(enabled=enabled, enrolled=enrolled)
     if verb == "set-pattern":
         return p.set_pattern(str(params.get("pattern", params.get("secret", ""))),
                              params.get("pattern_confirm", params.get("secret_confirm")),
