@@ -427,3 +427,69 @@ def test_start_poll_tolerates_dev_up_ealready_after_daemon_restart(monkeypatch):
     out = ctrl.start_poll(timeout_s=1.0)
     assert calls[0] == kn.NFC_CMD_DEV_UP and kn.NFC_CMD_START_POLL in calls
     assert out["polling"] is True and ctrl.polling is True
+
+
+def test_final_policy_rejects_expired_consumed_and_allows_once_only_when_consuming(tmp_path, monkeypatch):
+    from nuxel_nfc import policy
+    monkeypatch.setattr(policy, "PERMISSIONS_DIR", str(tmp_path))
+    path = tmp_path / "org.nuxel.Test.json"
+    path.write_text(json.dumps({"nfc": {"granted_at": 1, "duration": "always",
+                                        "portal_type": "nfc", "expires_at": 1}}))
+    assert not policy.authorize("org.nuxel.Test", "scan")["allowed"]
+    path.write_text(json.dumps({"nfc": {"granted_at": 1, "duration": "once",
+                                        "portal_type": "nfc"}}))
+    assert not policy.authorize("org.nuxel.Test", "scan")["allowed"]
+    v = policy.authorize("org.nuxel.Test", "scan", consume_once=True)
+    assert v["allowed"] and v["source"] == "one-shot"
+    path.write_text(json.dumps({"nfc": {"granted_at": 1, "duration": "always",
+                                        "portal_type": "nfc", "consumed": True}}))
+    assert not policy.authorize("org.nuxel.Test", "scan")["allowed"]
+
+
+def test_persistent_type2_session_uses_one_activation_and_dynamic_pages(monkeypatch):
+    from nuxel_nfc import kernel_nci as kn
+    from nuxel_nfc.daemon import NfcDaemon
+    from nuxel_nfc import defs
+    msg = defs.text_record("hi")
+    tlv = bytes([0x03, len(msg)]) + msg + b"\xFE"
+    # One TLV across pages 4..6 (12 bytes). The native AF_NFC READ (0x30) of a
+    # Type-2 page returns a 16-byte window: the requested page first, followed
+    # by the next three pages. Model that faithfully; the daemon keeps one
+    # activation and takes chunk[:4] page-by-page.
+    pages = {}
+    for i, off in enumerate(range(0, len(tlv), 4)):
+        pages[4 + i] = tlv[off:off + 4].ljust(4, b"\x00")
+    class Session:
+        def __init__(self):
+            self.calls = []
+            self.closed = False
+        def call(self, frame):
+            self.calls.append(frame)
+            if frame == b"\x30\x03":
+                # CC: magic 0xE1, version, size=0x06*8=48 bytes (12 pages), access 0.
+                return bytes([0xE1, 0x10, 0x06, 0x00]) + b"\x00" * 12
+            if len(frame) == 2 and frame[0] == 0x30 and frame[1] >= 0x04:
+                page = frame[1]
+                return b"".join(pages.get(page + i, b"\x00" * 4) for i in range(4))
+            raise AssertionError(frame)
+        def close(self):
+            self.closed = True
+    class FakeKernel:
+        def __init__(self):
+            self.session = Session()
+            self.selected = None
+        def targets(self, timeout_s):
+            return [{"target_index": 7, "protocols": kn.NFC_PROTO_MIFARE_MASK,
+                     "uid": "04:11:22:33"}]
+        def set_target(self, idx, proto, uid):
+            self.selected = (idx, proto, uid)
+        def open_session(self, timeout_s=1.5):
+            return self.session
+        def close(self): pass
+    fake = FakeKernel()
+    d = NfcDaemon(kernel=fake, root="/tmp", state_path="/tmp/nfc-persist-test.json")
+    d.state = "READY"
+    out = d.scan(timeout_s=1, read_ndef=True)
+    assert out["success"] and out["tag"]["ndef"]["records"][0]["preview"] == "hi"
+    assert fake.session.calls[:2] == [b"\x30\x03", b"\x30\x04"]
+    assert fake.session.closed is True

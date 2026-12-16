@@ -83,6 +83,72 @@ int main(int argc, char **argv) {
     int fd, got, batch, i;
     long timeout_us;
 
+    if (argc == 6 && strcmp(argv[5], "--session") == 0) {
+        /* Interactive session mode: one AF_NFC activation, newline-delimited
+           hex commands on stdin, one hex response per line on stdout.  Used
+           by the production Type-2 reader so dynamically chosen READ frames
+           stay on the same target activation. */
+        if (parse_u32(argv[1], &dev_idx) || parse_u32(argv[2], &target_idx) ||
+            parse_u32(argv[3], &protocol)) {
+            fprintf(stderr, "invalid session arguments\n");
+            return 64;
+        }
+        errno = 0;
+        timeout_s = strtod(argv[4], &end);
+        if (errno || !end || *end || !isfinite(timeout_s) || timeout_s <= 0.0 || timeout_s > 30.0) {
+            fprintf(stderr, "invalid timeout\n");
+            return 64;
+        }
+        timeout_us = (long)(timeout_s * 1000000.0);
+        if (timeout_us < 50000) timeout_us = 50000;
+        fd = socket(AF_NFC, SOCK_SEQPACKET, NFC_SOCKPROTO_RAW);
+        if (fd < 0) {
+            fprintf(stderr, "socket(AF_NFC) failed: %s\n", strerror(errno));
+            return 1;
+        }
+        memset(&addr, 0, sizeof(addr));
+        addr.sa_family = AF_NFC;
+        addr.dev_idx = dev_idx;
+        addr.target_idx = target_idx;
+        addr.nfc_protocol = protocol;
+        if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+            fprintf(stderr, "AF_NFC connect failed: %s\n", strerror(errno));
+            close(fd);
+            return 1;
+        }
+        for (;;) {
+            char line[4096];
+            if (!fgets(line, sizeof(line), stdin)) break;
+            size_t l = strlen(line);
+            while (l && (line[l-1] == '\n' || line[l-1] == '\r')) line[--l] = 0;
+            if (!l) continue;
+            if (parse_hex(line, tx, sizeof(tx), &tx_len)) {
+                fprintf(stderr, "invalid session APDU\n");
+                close(fd); return 64;
+            }
+            tv.tv_sec = timeout_us / 1000000;
+            tv.tv_usec = timeout_us % 1000000;
+            if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) < 0) {
+                fprintf(stderr, "setsockopt failed: %s\n", strerror(errno));
+                close(fd); return 1;
+            }
+            if (send(fd, tx, tx_len, 0) != (ssize_t)tx_len) {
+                fprintf(stderr, "AF_NFC send failed: %s\n", strerror(errno));
+                close(fd); return 1;
+            }
+            got = (int)recv(fd, rx, sizeof(rx), MSG_TRUNC);
+            if (got < 1 || got > (int)sizeof(rx)) {
+                fprintf(stderr, "AF_NFC session receive failed: %s\n", strerror(errno));
+                close(fd); return 1;
+            }
+            for (int j = 0; j < got; j++) printf("%02x", (unsigned)rx[j]);
+            if (putchar('\n') == EOF || fflush(stdout) == EOF) {
+                close(fd); return 1;
+            }
+        }
+        close(fd);
+        return 0;
+    }
     if (argc < 6 || argc > 13) {
         fprintf(stderr, "usage: %s DEV_IDX TARGET_IDX PROTOCOL TIMEOUT_S APDU_HEX [APDU_HEX ...]\n", argv[0]);
         return 64;
@@ -178,11 +244,14 @@ int main(int argc, char **argv) {
        per line, and never advances after a non-9000 ISO-DEP status word. */
     if (batch) {
         int j;
+        if (got < 3 || rx[got-2] != 0x90 || rx[got-1] != 0x00) {
+            close(fd);
+            return 1;
+        }
         for (j = 0; j < got; j++) printf("%02x", (unsigned)rx[j]);
         if (putchar('\n') == EOF || fflush(stdout) == EOF) {
             close(fd); return 1;
         }
-        if (got < 3 || rx[got-2] != 0x90 || rx[got-1] != 0x00) break;
     } else if (write(STDOUT_FILENO, rx, (size_t)got) != got) {
         fprintf(stderr, "write stdout failed\n");
         close(fd);

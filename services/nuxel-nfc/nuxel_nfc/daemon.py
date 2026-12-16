@@ -16,6 +16,7 @@ import secrets
 import socket
 import stat
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -56,6 +57,27 @@ def _atomic_json(path, doc, mode=0o600):
             os.unlink(tmp)
         except OSError:
             pass
+
+
+def _consume_once_grant(app_id):
+    """Atomically consume one-shot nfc permission via the canonical permD CLI."""
+    candidates = (
+        "/usr/bin/nuxel-permd.py",
+        "/usr/lib/nuxel/nuxel-permissions/nuxel-permd.py",
+    )
+    tool = next((x for x in candidates if os.path.isfile(x)), None)
+    if not tool:
+        return False, "nuxel-permd unavailable"
+    try:
+        proc = subprocess.run(
+            [sys.executable, tool, "check", str(app_id), "nfc"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=3.0,
+            check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, "nuxel-permd failed: %s" % exc
+    if proc.returncode == 0:
+        return True, "once-consumed"
+    return False, (proc.stdout + proc.stderr).decode("utf-8", "replace").strip()
 
 
 class NfcDaemon:
@@ -280,7 +302,16 @@ class NfcDaemon:
         deadline = time.monotonic() + timeout_s
         targets = []
         while time.monotonic() < deadline:
-            time.sleep(settle)
+            if self._cancel.is_set():
+                self.last_error = "CANCELLED"
+                self.state = "READY"
+                self.last_scan_finished = time.time()
+                self._write_state()
+                return {"success": False, "schema": STATUS_SCHEMA,
+                        "state": "READY", "error": "scan cancelled",
+                        "error_code": "CANCELLED", "tag": None,
+                        "tag_test_supported": True}
+            time.sleep(min(settle, 0.25))
             targets = ctrl.targets(timeout_s=min(2.0, max(0.2, deadline - time.monotonic())))
             if targets:
                 break
@@ -335,7 +366,53 @@ class NfcDaemon:
                         "physical_verified": False,
                         "note": "ISO-DEP target discovered; test AID exchange is separate"}
             try:
-                info, msg, err = nci.read_type2_ndef_info(active, timeout_s=1.5)
+                if hasattr(active, "open_session"):
+                    # One AF_NFC activation for the complete dynamic Type-2 read.
+                    session = active.open_session(timeout_s=1.5)
+                    try:
+                        cc = session.call(b"\x30\x03")
+                        if len(cc) < 16 or cc[0] != 0xE1:
+                            raise nci.NciError("not a Type 2 tag: CC magic 0x%02x" % (cc[0] if cc else 0), "TYPE2_NOT_NDEF")
+                        capacity = max(0, min(int(cc[2]) * 8, nci.TYPE2_MAX_MESSAGE))
+                        access = cc[3] if len(cc) > 3 else 0
+                        read_only = bool(access & 0x0F) or bool(access & 0xF0)
+                        info = nci.Type2TagInfo(capacity, writable=not read_only, read_only=read_only)
+                        blob = bytearray()
+                        pages_needed = max(1, (capacity + 3) // 4)
+                        for page in range(4, 4 + pages_needed):
+                            if self._cancel.is_set():
+                                raise nci.NciError("scan cancelled", "CANCELLED")
+                            chunk = session.call(bytes([0x30, page & 0xFF]))
+                            if len(chunk) < 4:
+                                raise nci.NciError("short READ at page %d" % page, "TYPE2_SHORT_READ")
+                            blob.extend(chunk[:4])
+                    finally:
+                        session.close()
+                    msg = None
+                    err = None
+                    i = 0
+                    while i < len(blob):
+                        t = blob[i]
+                        if t == 0x00:
+                            i += 1; continue
+                        if t == 0xFE:
+                            break
+                        if i + 1 >= len(blob):
+                            raise nci.NciError("truncated TLV", "TYPE2_MALFORMED")
+                        ln = blob[i+1]; i += 2
+                        if ln == 0xFF:
+                            if i + 2 > len(blob):
+                                raise nci.NciError("truncated long TLV", "TYPE2_MALFORMED")
+                            ln = int.from_bytes(blob[i:i+2], "big"); i += 2
+                        if i + ln > len(blob):
+                            raise nci.NciError("TLV length exceeds tag data", "TYPE2_MALFORMED")
+                        if t == 0x03:
+                            msg = bytes(blob[i:i+ln]); break
+                        i += ln
+                    if msg is None:
+                        err = "TYPE2_NO_NDEF"
+                else:
+                    info, msg, err = nci.read_type2_ndef_info(active, timeout_s=1.5)
                 tag["type2"] = {"capacity_bytes": info.capacity_bytes,
                                 "read_only": info.read_only,
                                 "writable": info.writable}
@@ -532,7 +609,20 @@ class NfcDaemon:
         # Per-app authorization: the daemon runs as root and owns /dev/nfc0,
         # so the ONLY thing stopping any local app from reading the owner's
         # tags is this check against the shared permission store.
-        verdict = policy.authorize(app_id, verb)
+        # One-shot grants are consumed atomically only for tag verbs, never
+        # for status/enable/disable or clear/cancel.  The canonical permD CLI
+        # owns the store lock and records the one-time consumption.
+        consume = False
+        if verb in ("scan", "test-tag", "read", "read-tag", "write", "write-tag"):
+            verdict = policy.authorize(app_id, verb, consume_once=True)
+            if verdict.get("allowed") and verdict.get("source") == "one-shot":
+                consume = True
+        else:
+            verdict = policy.authorize(app_id, verb)
+        if verdict.get("allowed") and consume:
+            ok, detail = _consume_once_grant(app_id)
+            if not ok:
+                verdict = {"allowed": False, "reason": detail, "source": "once-consume"}
         if not verdict.get("allowed"):
             return {"success": False, "error": "nfc_permission_denied",
                     "error_code": "EPERM", "app_id": app_id,

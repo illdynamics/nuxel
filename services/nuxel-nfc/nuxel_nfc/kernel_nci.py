@@ -564,3 +564,86 @@ class KernelNci:
                 (len(replies) < len(frames) and replies[-1][-2:] == b"\x90\x00")):
             raise KernelNciError("incomplete or inconsistent APDU batch", "NFC_SHORT_READ")
         return replies
+
+
+    def open_session(self, timeout_s=1.5):
+        """Open one bounded interactive AF_NFC session and return an object.
+
+        The object has ``call(frame)`` (returns one response payload) and
+        ``close()``.  The native helper keeps one connected socket for the
+        entire session, so dynamically chosen Type-2 READ pages share a single
+        target activation.  ``close()`` is idempotent and always releases the
+        target through the kernel raw-socket destructor path.
+        """
+        return _NativeNfcSession(self, timeout_s=timeout_s)
+
+
+class _NativeNfcSession:
+    def __init__(self, ctrl, timeout_s=1.5):
+        import math
+        import subprocess
+        if ctrl.target_idx is None or ctrl.dev_idx is None:
+            raise KernelNciError("no selected target", "NFC_NOT_ACTIVATED")
+        if ctrl.target_protocol not in (NFC_PROTO_ISO14443, NFC_PROTO_ISO14443_B,
+                                        NFC_PROTO_MIFARE):
+            raise KernelNciError("unsupported target protocol", "NFC_BAD_PROTOCOL")
+        timeout_s = float(timeout_s)
+        if not math.isfinite(timeout_s) or not 0.05 <= timeout_s <= 30.0:
+            raise KernelNciError("invalid session timeout", "INVALID_TIMEOUT")
+        helper = os.environ.get("NUXEL_NFC_AID_HELPER", NATIVE_AID_HELPER)
+        try:
+            self.proc = subprocess.Popen(
+                [helper, str(ctrl.dev_idx), str(ctrl.target_idx),
+                 str(ctrl.target_protocol), "%.3f" % timeout_s, "--session"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE)
+        except FileNotFoundError as exc:
+            raise KernelNciError("native helper missing", "NFC_HELPER_MISSING") from exc
+        self.closed = False
+
+    def call(self, frame):
+        if self.closed:
+            raise KernelNciError("AF_NFC session is closed", "NFC_NOT_ACTIVATED")
+        frame = bytes(frame)
+        if not 1 <= len(frame) <= 1024:
+            raise KernelNciError("invalid session frame", "INVALID_LENGTH")
+        if self.proc.poll() is not None:
+            raise KernelNciError("native AF_NFC session closed early",
+                                 "NFC_TRANSCEIVE_FAILED")
+        try:
+            self.proc.stdin.write((frame.hex() + "\n").encode("ascii"))
+            self.proc.stdin.flush()
+            line = self.proc.stdout.readline()
+        except (OSError, BrokenPipeError) as exc:
+            raise KernelNciError("native AF_NFC session closed",
+                                 "NFC_TRANSCEIVE_FAILED") from exc
+        if not line:
+            raise KernelNciError("native AF_NFC target removed", "NFC_TARGET_LOST")
+        try:
+            raw = bytes.fromhex(line.decode("ascii").strip())
+        except (ValueError, UnicodeError) as exc:
+            raise KernelNciError("invalid session framing", "NFC_SHORT_READ") from exc
+        if len(raw) < 2:
+            raise KernelNciError("short session response", "NFC_SHORT_READ")
+        return raw[NFC_HEADER_SIZE:]
+
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        try:
+            if self.proc.stdin:
+                self.proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            self.proc.wait(timeout=0.5)
+        except Exception:
+            try:
+                self.proc.kill()
+            except OSError:
+                pass
+            try:
+                self.proc.wait(timeout=1.0)
+            except Exception:
+                pass
