@@ -1036,17 +1036,28 @@ static int s5k_probe(struct i2c_client *client)
 			return dev_err_probe(dev, PTR_ERR(s->mux), "mux\n");
 	}
 
-	s->pins = pinctrl_get(client->adapter->dev.parent);
-	if (IS_ERR(s->pins))
-		return dev_err_probe(dev, PTR_ERR(s->pins), "pinctrl\n");
+	/* Prefer the sensor node's own pin states (the rev26 board exposes
+	 * the MCLK pin there as pinctrl-0/1). Fall back to the I2C adapter
+	 * parent for the legacy s10-linux layout.
+	 */
+	s->pins = pinctrl_get(dev);
+	if (IS_ERR(s->pins)) {
+		s->pins = pinctrl_get(client->adapter->dev.parent);
+		if (IS_ERR(s->pins))
+			return dev_err_probe(dev, PTR_ERR(s->pins), "pinctrl\n");
+	}
 	ret = devm_add_action_or_reset(dev, s5k_pinctrl_put, s->pins);
 	if (ret)
 		return ret;
 	s->pins_idle = pinctrl_lookup_state(s->pins, "default");
+	if (IS_ERR(s->pins_idle))
+		s->pins_idle = pinctrl_lookup_state(s->pins, "pin0");
 	s->pins_active = pinctrl_lookup_state(s->pins, "camera-on");
+	if (IS_ERR(s->pins_active))
+		s->pins_active = pinctrl_lookup_state(s->pins, "pin1");
 	if (IS_ERR(s->pins_idle) || IS_ERR(s->pins_active))
 		return dev_err_probe(dev, -EINVAL,
-				     "adapter needs \"default\" and \"camera-on\" pin states\n");
+				     "sensor/adapter needs default+active pin states\n");
 
 	/* All resources acquired. Logical one asserts the active-low reset. */
 	ret = gpiod_direction_output(s->reset, 1);

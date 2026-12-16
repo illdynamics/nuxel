@@ -246,14 +246,21 @@ static int ak7374_probe(struct i2c_client *client)
 		vcm->vddio = NULL;
 	}
 
-	vcm->pins = pinctrl_get(client->adapter->dev.parent);
-	if (IS_ERR(vcm->pins))
-		return dev_err_probe(dev, PTR_ERR(vcm->pins), "pinctrl\n");
+	vcm->pins = pinctrl_get(dev);
+	if (IS_ERR(vcm->pins)) {
+		vcm->pins = pinctrl_get(client->adapter->dev.parent);
+		if (IS_ERR(vcm->pins))
+			return dev_err_probe(dev, PTR_ERR(vcm->pins), "pinctrl\n");
+	}
 	vcm->pins_idle = pinctrl_lookup_state(vcm->pins, "default");
+	if (IS_ERR(vcm->pins_idle))
+		vcm->pins_idle = pinctrl_lookup_state(vcm->pins, "pin0");
 	vcm->pins_active = pinctrl_lookup_state(vcm->pins, "camera-on");
+	if (IS_ERR(vcm->pins_active))
+		vcm->pins_active = pinctrl_lookup_state(vcm->pins, "pin1");
 	if (IS_ERR(vcm->pins_idle) || IS_ERR(vcm->pins_active))
 		return dev_err_probe(dev, -EINVAL,
-				      "adapter needs \"default\" and \"camera-on\" pin states\n");
+				      "actuator/adapter needs default+active pin states\n");
 
 	v4l2_i2c_subdev_init(&vcm->sd, client, &ak7374_ops);
 	vcm->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
