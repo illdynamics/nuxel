@@ -57,6 +57,12 @@ ADDR_SET_DAC_DATA = 0x494C3C
 # Append path (vtable +24/+32/+56/+352 on the builder ifc).
 
 
+def _uint(value, maximum, name):
+    if type(value) is not int or not 0 <= value <= maximum:
+        raise ValueError("%s outside 0..%d" % (name, maximum))
+    return value
+
+
 def _method_header(method_id, sub_id, payload_len):
     """Reconstruct the 3-byte method header written by Add (0x49541c).
 
@@ -66,6 +72,10 @@ def _method_header(method_id, sub_id, payload_len):
                                                      + method_id + ((len>>5)&0x20))
         [sp+6] = strb w2                  -> sub_id & 0xff
     """
+    # Constrained pre-pack model only; no firmware acceptance claim.
+    _uint(method_id, 0x1F, "method id")
+    _uint(sub_id, 0xFF, "sub id")
+    _uint(payload_len, 0x7FF, "payload length")
     b0 = payload_len & 0xFF
     b1 = (((payload_len >> 2) & 0xC0) + (method_id & 0xFF)
           + ((payload_len >> 5) & 0x20)) & 0xFF
@@ -74,13 +84,10 @@ def _method_header(method_id, sub_id, payload_len):
 
 
 def decode_method_header(hdr):
-    """Inverse of _method_header for a 3-byte header (diagnostic only).
+    """Historical diagnostic API: method low five bits, sub ID, length low byte.
 
-    Because the length high bits (>>2&0xc0, >>5&0x20) are folded into byte 1
-    alongside the method-id low byte, the inverse is ambiguous for method ids >
-    0xff.  This returns the low-byte method id and sub id plus the length low
-    byte; the length high bits are not reconstructible without the outer
-    record.
+    See decode_method_header_full for the constrained pre-pack model.
+    Neither function decodes the final transaction bitstream.
     """
     if len(hdr) != 3:
         raise ValueError("method header is 3 bytes")
@@ -90,14 +97,23 @@ def decode_method_header(hdr):
     return method_id_low, sub_id, length_low
 
 
+def decode_method_header_full(hdr):
+    """Inverse of the constrained temporary header, NOT final wire framing."""
+    method_id, sub_id, length_low = decode_method_header(hdr)
+    length = length_low | ((hdr[1] & 0xC0) << 2) | ((hdr[1] & 0x20) << 5)
+    return method_id, sub_id, length
+
+
 class MethodRecord:
     """One decoded acquisition method from a DAC-data buffer."""
 
     __slots__ = ("method_id", "sub_id", "payload")
 
     def __init__(self, method_id, sub_id, payload):
-        self.method_id = method_id
-        self.sub_id = sub_id
+        self.method_id = _uint(method_id, 0xFF, "method id")
+        self.sub_id = _uint(sub_id, 0xFF, "sub id")
+        if not isinstance(payload, (bytes, bytearray, memoryview)):
+            raise ValueError("payload must be bytes-like")
         self.payload = bytes(payload)
 
     def header(self):
@@ -121,8 +137,9 @@ def parse_dac_data(buf):
     not align to a complete record raises ValueError.  This mirrors the vendor
     loop bounds: records are consumed while next_off <= total_len.
     """
-    if not buf:
-        raise ValueError("empty DAC data")
+    if not isinstance(buf, (bytes, bytearray, memoryview)) or not buf:
+        raise ValueError("DAC data must be nonempty bytes-like input")
+    buf = bytes(buf)
     flags = buf[0]
     total = len(buf)
     records = []
@@ -147,14 +164,16 @@ def parse_dac_data(buf):
 
 def encode_dac_data(flags, records):
     """Inverse of parse_dac_data (strict, no padding invented)."""
-    out = bytearray((flags & 0xFF,))
+    out = bytearray((_uint(flags, 0xFF, "flags"),))
     for r in records:
+        if not isinstance(r, MethodRecord):
+            raise ValueError("expected MethodRecord")
+        if not isinstance(r.payload, (bytes, bytearray, memoryview)):
+            raise ValueError("payload must be bytes-like")
         payload = bytes(r.payload)
-        if r.method_id > 0xFF or r.sub_id > 0xFF or len(payload) > 0xFF:
-            raise ValueError("method id/sub id/payload length exceed u8")
-        out.append(len(payload) & 0xFF)
-        out.append(r.method_id & 0xFF)
-        out.append(r.sub_id & 0xFF)
+        out.append(_uint(len(payload), 0xFF, "DAC payload length"))
+        out.append(_uint(r.method_id, 0xFF, "method id"))
+        out.append(_uint(r.sub_id, 0xFF, "sub id"))
         out.extend(payload)
     return bytes(out)
 
