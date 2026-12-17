@@ -231,6 +231,11 @@ struct s5k {
 	struct pinctrl_state *i2c_on, *i2c_off;
 	struct gpio_desc *reset;
 	struct clk *xclk;
+	/* GATE_DFTMUX_TOP_CIS_CLKn: the DFTMUX QCH gate that routes the
+	 * CIS_CLKn VCLK out to the physical sensor MCLK pin. The vendor
+	 * FIMC-IS mclk_on() enables this gate alongside CIS_CLKn; without it
+	 * the sensor never sees a clock and NAKs on I2C. */
+	struct clk *mclk_mux;
 
 	struct v4l2_ctrl_handler ctrl_handler;
 	struct v4l2_ctrl *link_freq;
@@ -368,6 +373,11 @@ static int s5k_power_on(struct device *dev)
 
 	if (m->reset_before_clk)
 		gpiod_set_value_cansleep(s->reset, 0);
+	if (!IS_ERR_OR_NULL(s->mclk_mux)) {
+		ret = clk_prepare_enable(s->mclk_mux);
+		if (ret)
+			goto err_reset;
+	}
 	ret = clk_prepare_enable(s->xclk);
 	if (ret)
 		goto err_reset;
@@ -407,6 +417,8 @@ static int s5k_power_off(struct device *dev)
 
 	gpiod_set_value_cansleep(s->reset, 1);
 	clk_disable_unprepare(s->xclk);
+	if (!IS_ERR_OR_NULL(s->mclk_mux))
+		clk_disable_unprepare(s->mclk_mux);
 	if (pinctrl_select_state(s->pins, s->pins_idle))
 		dev_err(dev, "failed to restore idle pins\n");
 	if (!IS_ERR_OR_NULL(s->i2c_pins) && !IS_ERR_OR_NULL(s->i2c_off))
@@ -1006,6 +1018,20 @@ static int s5k_probe(struct i2c_client *client)
 	s->xclk = devm_clk_get(dev, "mclk");
 	if (IS_ERR(s->xclk))
 		return dev_err_probe(dev, PTR_ERR(s->xclk), "mclk\n");
+	/* Optional DFTMUX gate; required on exynos9820 to actually drive the
+	 * sensor MCLK pin. Tolerate its absence on other boards. */
+	s->mclk_mux = devm_clk_get(dev, "mclk-mux");
+	if (IS_ERR(s->mclk_mux)) {
+		/* The gate is optional on boards without a DFTMUX; on exynos9820
+		 * it is mandatory to drive the sensor MCLK pin. EPROBE_DEFER must
+		 * propagate so the clock provider is retried; other errors are
+		 * tolerated so a missing cell does not block non-9820 boards. */
+		if (PTR_ERR(s->mclk_mux) == -EPROBE_DEFER)
+			return dev_err_probe(dev, PTR_ERR(s->mclk_mux), "mclk-mux defer\n");
+		dev_info(dev, "no mclk-mux (%ld); sensor MCLK gating may be incomplete\n",
+			 PTR_ERR(s->mclk_mux));
+		s->mclk_mux = NULL;
+	}
 	if (clk_get_rate(s->xclk) != S5K_XCLK_FREQ)
 		return dev_err_probe(dev, -EINVAL, "mclk must be %u Hz\n",
 				     S5K_XCLK_FREQ);

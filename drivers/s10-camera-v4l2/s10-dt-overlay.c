@@ -29,6 +29,9 @@ static char *overlay_file = "camera-runtime.dtbo";
 module_param(overlay_file, charp, 0444);
 MODULE_PARM_DESC(overlay_file, "firmware name of the overlay dtbo to apply");
 
+/* Overlay id returned by of_overlay_create(), for teardown on unload. */
+static int applied_overlay_id = -1;
+
 static int __init s10_dt_overlay_init(void)
 {
 	const struct firmware *fw;
@@ -65,6 +68,7 @@ static int __init s10_dt_overlay_init(void)
 		release_firmware(fw);
 		return id;
 	}
+	applied_overlay_id = id;
 	pr_info("s10-dt-overlay: overlay applied, id=%d\n", id);
 
 	release_firmware(fw);
@@ -73,6 +77,18 @@ static int __init s10_dt_overlay_init(void)
 
 static void __exit s10_dt_overlay_exit(void)
 {
+	int ret;
+
+	if (applied_overlay_id >= 0) {
+		ret = of_overlay_destroy(applied_overlay_id);
+		if (ret)
+			pr_err("s10-dt-overlay: of_overlay_destroy(%d) failed: %d\n",
+			       applied_overlay_id, ret);
+		else
+			pr_info("s10-dt-overlay: overlay %d destroyed\n",
+				applied_overlay_id);
+		applied_overlay_id = -1;
+	}
 	pr_info("s10-dt-overlay: unloaded\n");
 }
 

@@ -267,8 +267,8 @@
 		pinctrl-names = "default", "camera-on";
 		pinctrl-0 = <&sensor_mclk0_out>;
 		pinctrl-1 = <&sensor_mclk0_fn>;
-		clocks = <&clock 157>;
-		clock-names = "mclk";
+		clocks = <&clock 157>, <&clock 151>;
+		clock-names = "mclk", "mclk-mux";
 		orientation = <3>;
 		status = "okay";
 
@@ -295,8 +295,8 @@
 		pinctrl-names = "default", "camera-on";
 		pinctrl-0 = <&sensor_mclk0_out>;
 		pinctrl-1 = <&sensor_mclk0_fn>;
-		clocks = <&clock 157>;
-		clock-names = "mclk";
+		clocks = <&clock 157>, <&clock 151>;
+		clock-names = "mclk", "mclk-mux";
 		status = "okay";
 
 		port {
@@ -322,8 +322,8 @@
 		pinctrl-names = "default", "camera-on";
 		pinctrl-0 = <&sensor_mclk3_out>;
 		pinctrl-1 = <&sensor_mclk3_fn>;
-		clocks = <&clock 160>;
-		clock-names = "mclk";
+		clocks = <&clock 160>, <&clock 154>;
+		clock-names = "mclk", "mclk-mux";
 		status = "okay";
 
 		port {
@@ -351,8 +351,8 @@
 		pinctrl-names = "default", "camera-on";
 		pinctrl-0 = <&sensor_mclk1_out>;
 		pinctrl-1 = <&sensor_mclk1_fn>;
-		clocks = <&clock 158>;
-		clock-names = "mclk";
+		clocks = <&clock 158>, <&clock 152>;
+		clock-names = "mclk", "mclk-mux";
 		status = "okay";
 
 		port {
@@ -377,8 +377,8 @@
 		pinctrl-names = "default", "camera-on";
 		pinctrl-0 = <&sensor_mclk1_out>;
 		pinctrl-1 = <&sensor_mclk1_fn>;
-		clocks = <&clock 158>;
-		clock-names = "mclk";
+		clocks = <&clock 158>, <&clock 152>;
+		clock-names = "mclk", "mclk-mux";
 		/* Native 4HA driver and shared-channel arbitration are still
 		 * required before this node may be enabled. */
 		status = "disabled";
