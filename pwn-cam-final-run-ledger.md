@@ -519,3 +519,30 @@ and DQBUF. Remaining open items: 3M3 subcam-mux binding, 4HA native role, dmesg 
 session). Flash count in this mission: 0. BAM-O-METER (subjective): 8/10 — three of four
 RGB sensors ACK and bind natively for the first time; actual test evidence above stands
 on its own.
+
+### ONYX MISSION 01 re-run — ALREADY_VERIFIED (2026-12-17 ~20:53–20:57 CET)
+
+Re-execution of mission 01 confirmed the audit above was already complete at HEAD
+`8750e23c` (== origin/cs/pwn-cam-final, fetch clean, ahead/behind 0/0). Verification
+only; zero hardware writes, no module loads, no reboots.
+
+- Live liveness probe (ssh nuxel-s10, read-only): `4.14.253-g73727632c863-dirty` (#13)
+  still running; uptime 7h08m at 20:54 CET => boot ~13:47 CET (matches audit);
+  `nuxel-camera-native.service` enabled; failed units = 0; camera nodes present in
+  /proc/device-tree. No drift since the 20:45 audit; full inventory not repeated per
+  contract ("do not repeat completed inventory").
+- PR #126 verified open and unmerged via gh api (head `cs/pwn-cam-final`, title "PWN CAM
+  FINAL: native camera preparation and fail-closed DT gates"). Kept open.
+- Main divergence unchanged: merge base `9cdf9990`; origin/main +2 (`8a9d0a1a` #129 nfc
+  v0.9.90-beta, `2631d400` #135 btaudio v0.9.81-beta). No merge performed.
+- Dirty work preserved untouched: modified `pwn-cam-final.md` (+493/-217), untracked
+  ONYX-CAMERA-MISSIONS/, cam.md, nuxel-cam2.md. Only the three status markdown files
+  were committed by this re-run (reconfirmation notes).
+- Coordination: no other agent sessions active; the only live "cyba" processes are this
+  session's llama-server (alias cyba) and its run-log tee
+  (ONYX-CAMERA-MISSIONS/cyba256-01-onyx-baseline-reconciliation-run.log).
+
+Result: MISSION 01 = ALREADY_VERIFIED (PASS recorded at `8750e23c`). Next gate unchanged:
+MISSION 02 rebuild + overlay regeneration. Reboot count since handoff: 1 (prior session).
+Flash count in this re-run: 0. BAM-O-METER (subjective): 8/10 — baseline held stable
+across an independent re-check; no new hardware milestone, evidence above stands alone.

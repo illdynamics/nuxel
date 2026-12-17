@@ -26,6 +26,19 @@ MISSION 02 (rebuild HEAD modules + regenerate overlay against exact ABI), then M
 ONYX MISSION 01 section for full evidence. Subjective BAM-O-METER 8/10; actual test
 results: verification-only mission, zero hardware writes.
 
+### Mission 01 reconfirmation (2026-12-17 ~20:55 CET, ALREADY_VERIFIED)
+
+Re-run of ONYX mission 01 found the audit already complete at HEAD `8750e23c`
+(== origin/cs/pwn-cam-final; fetch clean). Read-only liveness probe (ssh nuxel-s10):
+kernel `4.14.253-g73727632c863-dirty` (#13) still running, uptime 7h08m at 20:54 CET
+(boot ~13:47 CET, consistent with the audit), `nuxel-camera-native.service` enabled,
+failed units = 0, camera DT nodes present — no drift since the 20:45 audit; full
+inventory not repeated per contract. PR #126 confirmed open/unmerged via gh api. Main
+divergence unchanged (merge base `9cdf9990`; main +2: `8a9d0a1a` #129, `2631d400`
+#135). Dirty owner edits and untracked ONYX docs preserved untouched. No concurrent
+agent sessions. Next gate unchanged: MISSION 02 (rebuild HEAD modules + regenerate
+runtime overlay against exact #13 ABI), then MISSION 03 bounded rear-RAW first light.
+
 ## 2026-12-17 12:50 CET — runtime overlay breakthrough (agent-log reconciliation)
 
 Latest supplied run ledger supersedes the #9 baseline below. Reported live kernel #13 (Image hash prefix 82002a4f, BOOT 7565422b), original DTB abc9d45d and DTBO de3bc025 restored after fourth DTBO hang. CONFIG_OF_OVERLAY=y, FIMC_IS2=n, camera_class stub. Runtime overlay applied id=0; three native CSIS receivers bound after endpoint lanes and shared PHY mapping changes. Sensor probes fail: 2L4 0-0010, 3P9 1-002d, 3J1 2-0010 NACK; 3M3 6-002d timeout. Adapter on_i2c pinctrl now enables transactions; 26 MHz request and AF rail did not resolve failure. No successful chip ID, no physical frames, no verified application capture. 4HA native support remains open. Runtime activation is not persistent. Agent reports commits 210cef8d and d0db9552 plus ledger commit pushed. These are supplied-run observations, not a new live audit.
