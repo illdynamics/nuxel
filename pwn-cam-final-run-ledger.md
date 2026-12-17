@@ -923,3 +923,52 @@ average (~13), rootfs at 92%.
 BAM-O-METER (subjective): **7/10** — the baseline is now accurate and the panic has a precise source-level
 root cause with a concrete fix path, but no frame exists yet and the device lost its boot persistence. Actual
 test evidence above stands on its own (25/25 offline gates, read-only live audit).
+
+### ONYX MISSION 02 (re-verification) — ALREADY_VERIFIED at d0d34fe2 (2026-12-18 ~00:05–00:10 CET)
+
+Prerequisite satisfied: MISSION 01 = PASS at `775640ae` (re-run #4, ledger above). Mission 02 was
+already completed and committed as `d0d34fe2` ("DFTMUX modules rebuilt and qualified against #13
+ABI"); this run re-verified rather than repeated the inventory.
+
+**Repo / PR state.** HEAD `775640ae0ac4b7e9f7ce45de51a4f0806b14aa24` == origin/cs/pwn-cam-final
+(`git fetch --all --prune` clean). PR #126 via `gh api`: state=**open**, mergedAt=null — kept
+open/unmerged. Dirty work preserved untouched: modified `pwn-cam-final.md`, untracked
+ONYX-CAMERA-MISSIONS/, cam.md, nuxel-cam2.md.
+
+**Commit review (tasks).** No driver source changed after `3e6782ad` (`git log 3e6782ad..HEAD --
+drivers/s10-camera-v4l2 kernel/s10plus/dts services/nuxel-s10 tools/s10plus` empty), so HEAD is the
+current equivalent of `ddbf39c8`, `8287fe41` and `3e6782ad`. HEAD source sha256 prefixes match the
+mission-02 device-staged values exactly: s5k-cis.c `44d6c5d2`, exynos9820-csis.c `eff73f26`,
+s10-dt-overlay.c `009cd0e2`.
+
+**Mapping re-verified from HEAD sources.** `kernel/s10plus/dts/nuxel-camera-v4l2.dtso` header:
+CIS_CLK0..4 = 157..161, DFTMUX MUX_CIS_CLK0..4 = 151..155; rear main clocks = `<&clock 157>,
+<&clock 151>` with `clock-names = "mclk", "mclk-mux"` (mux index 0); 3M3 shares 157+151/mux 0,
+3P9 = 160+154/mux 3, front 3J1/4HA = 158+152/mux 1 — consistent with the mission-02 live-tree table.
+`s5k-cis.c:47` `S5K_XCLK_FREQ 26000000`, enforced at `:395-396` (`clk_set_rate` + rate check);
+the HEAD-required provenance string "missing required mclk-mux (check live overlay)" is present at
+`:1075`. Overlay tooling lives at `kernel/s10plus/dts/merged/mk_runtime_overlay.py`.
+
+**Live drift delta (read-only, ssh root@10.11.12.99, 00:07–00:09 CET).** No drift since the
+`775640ae` checkpoint inventory: same boot (uptime 58 min ⇒ boot 23:09 Dec 17), kernel #13 still
+`4.14.253-g73727632c863-dirty`. All five installed .ko match the mission-02 qualified table exactly
+(sha prefix / size): s5k-cis `b587968b…`/334992, exynos9820-csis `5ef47b24…`/427376, s10-dt-overlay
+`56d560ca…`/64272, ak7374 `30e7dee9…`/250592, s10-isppre-hold `45bb0da1…`/173528 (mtime Dec 17
+22:53). Installed vermagic of s5k-cis and exynos9820-csis == running kernel; depends
+`mux-core,v4l2-fwnode` and `videobuf2-dma-contig,v4l2-fwnode` as qualified. Deployed overlay
+`/lib/firmware/camera-runtime.dtbo` = `5bf9e6e9…`, 13064 B (the mission-02 rear-only blob), still
+unapplied: live DT has zero camera nodes, no `/dev/media*`, and none of the modules are loaded.
+Approval manifest `/etc/nuxel/camera/runtime-approved.json` remains **0 bytes**.
+
+**Build.** Not required — the qualified HEAD artifacts are already installed and hash-identical;
+no rebuild was performed. No deployment (acceptance gate). Reboot count this mission: **0**. Flash
+count: **0**. Hardware writes: **0**.
+
+Result: MISSION 02 = **ALREADY_VERIFIED** at `d0d34fe2` (qualified artifacts live and drift-free;
+test evidence stands from the original PASS entry). Remaining blockers carried unchanged: sensor
+entity.links list-init panic on activation (root cause + fix path in mission-01 re-run #4), empty
+approval manifest, lost boot persistence. Next gate: MISSION 03 re-run — link-list fix, rebuild,
+regenerate manifest, guarded activation on a clean boot.
+
+BAM-O-METER (subjective): **7/10** — qualification is solid and drift-free, but the stack still
+panics on activation and no frame exists; the score reflects carried blockers, not this run's tests.

@@ -361,3 +361,19 @@ Next gate: MISSION 03 bounded rear-RAW first light. It requires a **clean boot**
 a tree that already has camera nodes), so swapping the rebuilt modules + rear-only blob needs an
 owner-coordinated reboot; backups for rollback are at `/root/cam-m02-backup-20261217/`. Reboots this
 mission: 0. Flashes: 0. Hardware writes: 0. Camera remains PARTIAL — no frame, no DQBUF, no preview.
+
+## ONYX MISSION 02 re-verification (2026-12-18 ~00:05–00:10 CET) — ALREADY_VERIFIED at d0d34fe2
+
+Mission 02 was already completed (`d0d34fe2`); this run verified zero drift instead of repeating it.
+HEAD `775640ae` == origin/cs/pwn-cam-final; PR #126 open/unmerged. No driver source changed after
+`3e6782ad`, so HEAD is the current equivalent of ddbf39c8/8287fe41/3e6782ad; HEAD source sha256
+prefixes match the mission-02 staged values (s5k-cis.c `44d6c5d2`, exynos9820-csis.c `eff73f26`,
+s10-dt-overlay.c `009cd0e2`). Mapping reconfirmed from HEAD: rear main 2L4/3M3 = CIS_CLK0 **157** +
+DFTMUX **151** (mux 0), 3P9 = 160+154 (mux 3), front 3J1/4HA = 158+152 (mux 1); MCLK enforced at
+exactly 26 MHz (`s5k-cis.c:47,395-396`). Live delta (read-only): same boot as the checkpoint, kernel
+#13 unchanged; all five installed .ko hash/size-identical to the qualified table (s5k-cis `b587968b`,
+csis `5ef47b24`, dt-overlay `56d560ca`, ak7374 `30e7dee9`, isppre-hold `45bb0da1`); vermagic and deps
+match; rear-only overlay `5bf9e6e9` (13064 B) deployed but unapplied; modules unloaded; approval
+manifest still 0 bytes. No rebuild, no deployment, 0 reboots, 0 flashes, 0 hardware writes. Carried
+blockers: sensor entity.links list-init panic on activation (fix path documented), empty manifest,
+lost boot persistence. Next gate: MISSION 03 re-run.

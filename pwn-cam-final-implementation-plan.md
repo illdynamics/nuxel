@@ -186,3 +186,13 @@ This swap needs explicit owner approval and a coordinated reboot.
 Carried blockers unchanged: 3M3 `6-002d` unbound via subcam-mux; bind-at-boot persistence unproven;
 dmesg ring wrap hides probe logs (use bounded capture, not widening); rootfs 92% (9.2G free) constrains
 captures; load average ~12 unexplained.
+
+## Mission 02 re-verification (2026-12-18) — ALREADY_VERIFIED at d0d34fe2
+
+No rebuild needed: the mission-02 qualified artifacts are installed on-device and hash-identical to
+the ledger table, vermagic matches kernel #13, and live state shows zero drift since the `775640ae`
+checkpoint (same boot, modules unloaded, overlay unapplied, manifest empty). Mapping and 26 MHz
+enforcement reconfirmed from HEAD sources. Next gate remains MISSION 03 re-run: fix the sensor
+entity.links list-init defect (`csis_notify_bound` → `media_create_pad_link` on an uninitialized
+link head), rebuild exynos9820-csis (and s5k-cis if touched) against #13, regenerate a non-empty
+approval manifest, then guarded activation on a clean boot. Rollback remains `/root/cam-m02-backup-20261217/`.
