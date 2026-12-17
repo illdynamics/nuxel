@@ -1,5 +1,7 @@
 # A52 Camera — Evidence Index
 
+> 2026-12-17: Historical A52 record below. Current result is PARTIAL / native activation BLOCKED, with zero verified physical frames. See [current camera evidence](../../pwn-cam-final-current-state.md). Offline application tests do not prove public-portal compliance, hardware privacy, persistence, or physical capture. Do not use historical partition paths or flash instructions without fresh mapping, signed artifacts and owner approval.
+
 **Date:** 2026-10-22 (Europe/Amsterdam)
 **Host:** macOS (Apple T6000), USB Live Console at `/dev/cu.usbmodem201`
 **Device:** Samsung Galaxy S10+ SM-G975F "beyond2lte", Exynos 9820, Linux 4.14.253 aarch64

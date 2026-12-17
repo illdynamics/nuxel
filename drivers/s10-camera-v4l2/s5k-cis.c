@@ -84,6 +84,7 @@ struct s5k_model {
 	u8 orientation;
 	const char * const *supplies;
 	unsigned int num_supplies;
+	unsigned int retention_uv;
 	int mux_state;
 	bool reset_before_clk;
 	unsigned int exposure_min, exposure_margin;
@@ -113,7 +114,7 @@ static const char * const s5k3j1_supplies[] = {
 	"pre", "avdd", "iovdd", "dvdd",
 };
 static const char * const s5k2l4_supplies[] = {
-	"retention", "avdd28", "avdd24", "core", "iovdd", "vddq",
+	"retention", "avdd28", "avdd24", "core", "af", "iovdd", "vddq",
 };
 
 #define MODE(_w, _h, _llp, _fll, _pclk, _link, _cx, _cy, _cw, _ch) { \
@@ -203,6 +204,8 @@ static const struct s5k_model s5k2l4_model = {
 	.mbus_code = S5K_MBUS_CODE,
 	.orientation = 0x03,
 	.supplies = s5k2l4_supplies, .num_supplies = ARRAY_SIZE(s5k2l4_supplies),
+	/* rev26 vendor NORMAL ON and HW INIT request 1.025 V. */
+	.retention_uv = 1025000,
 	.mux_state = -1,
 	.reset_before_clk = false,
 	.exposure_min = 16, .exposure_margin = 48,
@@ -221,8 +224,18 @@ struct s5k {
 	bool mux_selected;
 	struct pinctrl *pins;
 	struct pinctrl_state *pins_idle, *pins_active;
+	/* I2C adapter bus pinctrl: on_i2c muxes the bus pins to the I2C
+	 * function; the adapter's own "default" state is the GPIO-input
+	 * recovery state, so the sensor selects on_i2c explicitly. */
+	struct pinctrl *i2c_pins;
+	struct pinctrl_state *i2c_on, *i2c_off;
 	struct gpio_desc *reset;
 	struct clk *xclk;
+	/* GATE_DFTMUX_TOP_CIS_CLKn: the DFTMUX QCH gate that routes the
+	 * CIS_CLKn VCLK out to the physical sensor MCLK pin. The vendor
+	 * FIMC-IS mclk_on() enables this gate alongside CIS_CLKn; without it
+	 * the sensor never sees a clock and NAKs on I2C. */
+	struct clk *mclk_mux;
 
 	struct v4l2_ctrl_handler ctrl_handler;
 	struct v4l2_ctrl *link_freq;
@@ -317,6 +330,13 @@ static int s5k_write_table(struct s5k *s, const struct s5k_reg *t, size_t n)
 
 /* ---------------------------------------------------------------- power */
 
+/* The first probe uses the 2L4 HW_INIT sequence without OIS control.
+ * Do not let another sensor park shared MCLK0 or seize the sub-camera mux.
+ * Expanding coverage requires an explicit module load choice. */
+static bool rear_only = true;
+module_param(rear_only, bool, 0444);
+MODULE_PARM_DESC(rear_only, "Restrict probing to rear main 2L4");
+
 static int s5k_power_on(struct device *dev)
 {
 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
@@ -332,36 +352,72 @@ static int s5k_power_on(struct device *dev)
 	}
 
 	for (i = 0; i < m->num_supplies; i++) {
+		/* Set the dedicated retention rail before enabling it. Refuse
+		 * power-up if the PMIC cannot honor the vendor voltage.
+		 */
+		if (m->retention_uv && !strcmp(s->supplies[i].supply, "retention")) {
+			ret = regulator_set_voltage(s->supplies[i].consumer,
+						    m->retention_uv, m->retention_uv);
+			if (ret) {
+				dev_err(dev, "retention voltage %u uV: %d\n",
+					m->retention_uv, ret);
+				goto err_supplies;
+			}
+		}
 		ret = regulator_enable(s->supplies[i].consumer);
 		if (ret) {
 			dev_err(dev, "supply %s: %d\n", s->supplies[i].supply, ret);
 			goto err_supplies;
 		}
 		s->enabled++;
-		usleep_range(500, 1000);
+		if (!strcmp(s->supplies[i].supply, "vddq"))
+			usleep_range(1000, 1500);
+		else
+			usleep_range(500, 1000);
 	}
 
+	ret = pinctrl_select_state(s->i2c_pins, s->i2c_on);
+	if (ret)
+		goto err_bus;
 	ret = pinctrl_select_state(s->pins, s->pins_active);
 	if (ret)
-		goto err_supplies;
+		goto err_reset;
 	udelay(10);
 
 	if (m->reset_before_clk)
 		gpiod_set_value_cansleep(s->reset, 0);
+
+	/* Exynos9820 is_sensor_mclk_on: CIS clock, divider, then DFTMUX.
+	 * The pre-enable cached rate is not a valid hardware check. */
 	ret = clk_prepare_enable(s->xclk);
 	if (ret)
 		goto err_reset;
+	ret = clk_set_rate(s->xclk, S5K_XCLK_FREQ);
+	if (!ret && clk_get_rate(s->xclk) != S5K_XCLK_FREQ)
+		ret = -ERANGE;
+	if (ret) {
+		dev_err(dev, "cannot establish 26 MHz MCLK: %d\n", ret);
+		goto err_clk;
+	}
+	ret = clk_prepare_enable(s->mclk_mux);
+	if (ret) {
+		dev_err(dev, "DFTMUX enable: %d\n", ret);
+		goto err_clk;
+	}
 	if (!m->reset_before_clk) {
-		usleep_range(1000, 1500);
+		usleep_range(1500, 2000);
 		gpiod_set_value_cansleep(s->reset, 0);
 	}
-
 	usleep_range(20000, 22000);
 	return 0;
 
+err_clk:
+	clk_disable_unprepare(s->xclk);
 err_reset:
 	gpiod_set_value_cansleep(s->reset, 1);
 	pinctrl_select_state(s->pins, s->pins_idle);
+err_bus:
+	pinctrl_select_state(s->i2c_pins, s->i2c_off);
 err_supplies:
 	while (s->enabled)
 		regulator_disable(s->supplies[--s->enabled].consumer);
@@ -378,9 +434,12 @@ static int s5k_power_off(struct device *dev)
 	struct s5k *s = to_s5k(sd);
 
 	gpiod_set_value_cansleep(s->reset, 1);
+	clk_disable_unprepare(s->mclk_mux);
 	clk_disable_unprepare(s->xclk);
 	if (pinctrl_select_state(s->pins, s->pins_idle))
 		dev_err(dev, "failed to restore idle pins\n");
+	if (pinctrl_select_state(s->i2c_pins, s->i2c_off))
+		dev_err(dev, "failed to restore I2C pins\n");
 	while (s->enabled)
 		regulator_disable(s->supplies[--s->enabled].consumer);
 	if (s->mux_selected) {
@@ -533,9 +592,15 @@ static int s5k_check_id(struct s5k *s)
 	int ret;
 
 	ret = s5k_read16(s, S5K_REG_MODEL, &model);
-	ret = ret ?: s5k_read16(s, S5K_REG_REVISION, &revision);
-	if (ret)
+	if (ret) {
+		dev_err(&s->client->dev, "%s: model read failed: %d\n", m->name, ret);
 		return ret;
+	}
+	ret = s5k_read16(s, S5K_REG_REVISION, &revision);
+	if (ret) {
+		dev_err(&s->client->dev, "%s: revision read failed: %d\n", m->name, ret);
+		return ret;
+	}
 	dev_info(&s->client->dev, "%s: model %#06x revision %#06x\n", m->name,
 		 model, revision);
 	if ((m->model_id && model != m->model_id) || revision != m->revision) {
@@ -613,11 +678,16 @@ static void s5k_stop_streaming(struct s5k *s)
 static int s5k_s_stream(struct v4l2_subdev *sd, int enable)
 {
 	struct s5k *s = to_s5k(sd);
+	int ret = 0;
 
+	/* __v4l2_ctrl_handler_setup requires the handler lock. */
+	mutex_lock(s->ctrl_handler.lock);
 	if (enable)
-		return s5k_start_streaming(s);
-	s5k_stop_streaming(s);
-	return 0;
+		ret = s5k_start_streaming(s);
+	else
+		s5k_stop_streaming(s);
+	mutex_unlock(s->ctrl_handler.lock);
+	return ret;
 }
 
 static int s5k_enum_mbus_code(struct v4l2_subdev *sd,
@@ -683,12 +753,15 @@ static int s5k_get_fmt(struct v4l2_subdev *sd, struct v4l2_subdev_pad_config *cf
 {
 	struct s5k *s = to_s5k(sd);
 
-	if (cfg) {
+	if (fmt->which == V4L2_SUBDEV_FORMAT_TRY) {
+		if (!cfg)
+			return -EINVAL;
 		fmt->format = *v4l2_subdev_get_try_format(sd, cfg, 0);
 		return 0;
 	}
-	/* ACTIVE: reconstruct from the current mode */
+	mutex_lock(s->ctrl_handler.lock);
 	s5k_fill_format(s, s->mode, &fmt->format);
+	mutex_unlock(s->ctrl_handler.lock);
 	return 0;
 }
 
@@ -697,21 +770,37 @@ static int s5k_set_fmt(struct v4l2_subdev *sd, struct v4l2_subdev_pad_config *cf
 {
 	struct s5k *s = to_s5k(sd);
 	const struct s5k_mode *mode;
-
-	if (fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE &&
-	    media_pad_is_streaming(&s->pad))
-		return s5k_get_fmt(sd, cfg, fmt);
+	unsigned int i;
+	int ret = 0;
 
 	mode = s5k_find_mode(s, fmt->format.width, fmt->format.height);
 	s5k_fill_format(s, mode, &fmt->format);
-
-	if (cfg) {
+	if (fmt->which == V4L2_SUBDEV_FORMAT_TRY) {
+		if (!cfg)
+			return -EINVAL;
 		*v4l2_subdev_get_try_format(sd, cfg, 0) = fmt->format;
-	} else if (fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE && mode != s->mode) {
+		return 0;
+	}
+	mutex_lock(s->ctrl_handler.lock);
+	if (media_pad_is_streaming(&s->pad)) {
+		ret = -EBUSY;
+		goto out;
+	}
+	for (i = 0; i < s->num_link_freqs; i++)
+		if (s->link_freq_menu[i] == mode->link_freq)
+			break;
+	if (i == s->num_link_freqs) {
+		ret = -EINVAL;
+		goto out;
+	}
+	ret = __v4l2_ctrl_s_ctrl(s->link_freq, i);
+	if (!ret && mode != s->mode) {
 		s->mode = mode;
 		s5k_mode_ranges(s, mode);
 	}
-	return 0;
+out:
+	mutex_unlock(s->ctrl_handler.lock);
+	return ret;
 }
 
 static int s5k_get_selection(struct v4l2_subdev *sd,
@@ -809,9 +898,10 @@ static int s5k_check_hwcfg(struct s5k *s)
 	ret = v4l2_link_freq_to_bitmap(dev, ep->link_frequencies,
 				       ep->nr_of_link_frequencies,
 				       s->link_freq_menu, n, &bitmap);
-	if (ret)
-		dev_err(dev, "link frequency %lld Hz is required\n",
-			s->link_freq_menu[0]);
+	if (ret || bitmap != BIT(n) - 1) {
+		dev_err(dev, "endpoint must describe every selectable link frequency\n");
+		ret = -EINVAL;
+	}
 out:
 	v4l2_fwnode_endpoint_free(ep);
 	return ret;
@@ -957,6 +1047,9 @@ static int s5k_probe(struct i2c_client *client)
 	struct s5k *s;
 	int i, ret;
 
+	if (rear_only && of_device_get_match_data(dev) != &s5k2l4_model)
+		return -ENODEV;
+
 	s = devm_kzalloc(dev, sizeof(*s), GFP_KERNEL);
 	if (!s)
 		return -ENOMEM;
@@ -976,23 +1069,45 @@ static int s5k_probe(struct i2c_client *client)
 	s->xclk = devm_clk_get(dev, "mclk");
 	if (IS_ERR(s->xclk))
 		return dev_err_probe(dev, PTR_ERR(s->xclk), "mclk\n");
-	if (clk_get_rate(s->xclk) != S5K_XCLK_FREQ)
-		return dev_err_probe(dev, -EINVAL, "mclk must be %u Hz\n",
-				     S5K_XCLK_FREQ);
+	s->mclk_mux = devm_clk_get(dev, "mclk-mux");
+	if (IS_ERR(s->mclk_mux))
+		return dev_err_probe(dev, PTR_ERR(s->mclk_mux),
+				     "missing required mclk-mux (check live overlay)\n");
 
 	s->supplies = devm_kcalloc(dev, s->model->num_supplies,
 				   sizeof(*s->supplies), GFP_KERNEL);
 	if (!s->supplies)
 		return -ENOMEM;
-	for (i = 0; i < s->model->num_supplies; i++)
+	/* Never power a sensor with missing explicit board supply bindings:
+	 * the downstream regulator core can otherwise return dummy regulators.
+	 */
+	for (i = 0; i < s->model->num_supplies; i++) {
+		char property[48];
+		struct device_node *rail;
+
 		s->supplies[i].supply = s->model->supplies[i];
+		snprintf(property, sizeof(property), "%s-supply",
+			 s->supplies[i].supply);
+		rail = of_parse_phandle(dev->of_node, property, 0);
+		if (!rail)
+			return dev_err_probe(dev, -EINVAL,
+					     "missing explicit %s\n", property);
+		if (!of_device_is_available(rail)) {
+			of_node_put(rail);
+			return dev_err_probe(dev, -EINVAL,
+					     "disabled %s provider\n", property);
+		}
+		of_node_put(rail);
+	}
 	ret = devm_regulator_bulk_get(dev, s->model->num_supplies, s->supplies);
 	if (ret)
 		return dev_err_probe(dev, ret, "supplies\n");
 
-	s->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
+	s->reset = devm_gpiod_get(dev, "reset", GPIOD_ASIS);
 	if (IS_ERR(s->reset))
 		return dev_err_probe(dev, PTR_ERR(s->reset), "reset GPIO\n");
+	if (!gpiod_is_active_low(s->reset))
+		return dev_err_probe(dev, -EINVAL, "reset must be active low\n");
 
 	if (s->model->mux_state >= 0) {
 		s->mux = devm_mux_control_get(dev, NULL);
@@ -1000,18 +1115,36 @@ static int s5k_probe(struct i2c_client *client)
 			return dev_err_probe(dev, PTR_ERR(s->mux), "mux\n");
 	}
 
-	s->pins = pinctrl_get(client->adapter->dev.parent);
+	s->pins = pinctrl_get(dev);
 	if (IS_ERR(s->pins))
-		return dev_err_probe(dev, PTR_ERR(s->pins), "pinctrl\n");
+		return dev_err_probe(dev, PTR_ERR(s->pins), "MCLK pinctrl\n");
 	ret = devm_add_action_or_reset(dev, s5k_pinctrl_put, s->pins);
 	if (ret)
 		return ret;
 	s->pins_idle = pinctrl_lookup_state(s->pins, "default");
 	s->pins_active = pinctrl_lookup_state(s->pins, "camera-on");
 	if (IS_ERR(s->pins_idle) || IS_ERR(s->pins_active))
-		return dev_err_probe(dev, -EINVAL,
-				     "adapter needs \"default\" and \"camera-on\" pin states\n");
+		return dev_err_probe(dev, -EINVAL, "MCLK pin states\n");
 
+	/* Tie this reference to the sensor lifetime, not the long-lived
+	 * adapter. Repeated failed probes must not accumulate references. */
+	if (!client->adapter->dev.parent)
+		return -ENODEV;
+	s->i2c_pins = pinctrl_get(client->adapter->dev.parent);
+	if (IS_ERR(s->i2c_pins))
+		return dev_err_probe(dev, PTR_ERR(s->i2c_pins), "I2C pinctrl\n");
+	ret = devm_add_action_or_reset(dev, s5k_pinctrl_put, s->i2c_pins);
+	if (ret)
+		return ret;
+	s->i2c_on = pinctrl_lookup_state(s->i2c_pins, "on_i2c");
+	s->i2c_off = pinctrl_lookup_state(s->i2c_pins, "off_i2c");
+	if (IS_ERR(s->i2c_on) || IS_ERR(s->i2c_off))
+		return dev_err_probe(dev, -EINVAL, "I2C on/off pin states\n");
+
+	/* All resources acquired. Logical one asserts the active-low reset. */
+	ret = gpiod_direction_output(s->reset, 1);
+	if (ret)
+		return dev_err_probe(dev, ret, "assert reset\n");
 	ret = s5k_power_on(dev);
 	if (ret)
 		return ret;

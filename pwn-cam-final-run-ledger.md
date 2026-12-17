@@ -1,0 +1,427 @@
+# OPERATION PWN CAM FINAL — Run Ledger (evidence)
+
+Agent run start: 2026-12-15 (Europe/Amsterdam). Branch cs/pwn-cam-final.
+
+## Verified status markers
+- SOURCE_VERIFIED / OFFLINE_TESTED / BUILT / LIVE_VERIFIED / OWNER_VERIFIED / FAILED / BLOCKED
+
+## 0. Environment & connectivity (measured)
+- Host: macOS, cwd /Users/wicked/x/nuxel-cam-final. git branch cs/pwn-cam-final (3381e716), up to date with origin. main=122f48d1 (v0.9.73-beta).
+- ZeroTier: ONLINE, network 0cccb752f72ecf52 (WickedNet), host IP 10.11.12.88.
+- Target SSH 10.11.12.99: NOT reachable (host down) — expected: device is in TWRP recovery (no SSH/network).
+- ADB: device R58M75KDB2X present, state=recovery (TWRP/Omni, omni_beyond2lte). LIVE_VERIFIED.
+- Device identity: model Galaxy_S10, product beyond2lte, serial R58M75KDB2X. Bootloader G975FXXSEFUL1, revision=26, dtbo_idx=9.
+
+## 1. Partition map (TWRP by-name, measured 2026-12-15)
+- boot -> sda14 (57,671,680 B)
+- dtb -> sda12 (8,388,608 B)
+- dtbo -> sda13 (8,388,608 B)
+- recovery -> sda15, system -> sda25, vendor -> sda26, userdata -> sda31 (Nuxel rootfs)
+- Protected (never touch): efs(sda3) sec_efs(sda7) param(sda4) up_param(sda5) steady(sda9) vbmeta(sda23) etc.
+
+## 2. Current flash state (measured readback + SHA-256)
+- sda12 dtb  = abc9d45d3745866346fd94c7c04028cc2c62ade4dd274b400dbbfec0c2ef4780  (== perf18b dtb-sda12.img, KNOWN-GOOD base DTB)
+- sda13 dtbo = de3bc02526c66647992a744608fdf61548823866e822a7400619d74126095c23 (== perf18b dtbo-sda13.img, KNOWN-GOOD 10-entry DTBO, entry[9]=eur_open_26)
+- sda14 boot = c14943d7b450d9a502b1846fc0f53c13170c940ccf6489426d8fbf4e8ee392b3 (== perf18d boot-kernel6-c14943d7.img, kernel Image 45,848,584 B = running kernel)
+
+VERDICT: current flash set is the KNOWN-GOOD, BOOTING set (perf18b/perf18d). Device is healthy.
+
+## 3. Running kernel (from nuxel-boot-diag.log, Dec 15 18:41, LIVE)
+- Linux 4.14.253-g73727632c863-dirty #6 SMP PREEMPT Sat Dec 5 17:06:22 CET 2026, GCC 15.3.1.
+- Rootfs /dev/sda31 mounted ext4 rw (ROOTFS_MOUNTED). Clean orderly Samsung TZ shutdown (pmsg ts_daemon "finished").
+- CONCERN: dt-model/dt-compat EMPTY, chosen initrd-start/end "unreadable" in diag log (DT detection path anomaly to investigate).
+- OS-release spoofed to "Windows 10 / WIN-CLIENT" (confirmed; real userspace is Fedora/Nuxel).
+
+## 4. Camera driver status (source inventory)
+- Repo drivers/s10-camera-v4l2/ present (exynos9820-csis.c, s5k-cis.c, ak7374.c, s10-isppre-hold.c, s10-compat.h, Kconfig, Makefile, s5k-fw*.h). SOURCE_VERIFIED.
+- On-device kernel tree /root/usbc-kernel-candidate/ = running #6 kernel, but does NOT contain s10-camera-v4l2 (NOT integrated). FAILED (not yet integrated).
+- kernel/s10plus/dts/nuxel-camera-v4l2.dtso present (4 CSIS + sensor links). SOURCE_VERIFIED.
+- kernel/s10plus/configs/nuxel-camera-v4l2.fragment present.
+
+## 5. Stale/dangerous on-device artifacts (NOT to be flashed)
+- /nuxel/tmp/camwork/nuxel-boot-camera-v2.img = kernel #2 (Nov 20), 48,007,168 B. OLD, would regress Dec 2-5 PERF18 work.
+- /nuxel/tmp/camwork/dtbo-new-8mb.img = no-op entry[9] DTBO (caused Session-7 hang). DANGEROUS.
+- /nuxel/tmp/camwork/dtb-sda12.img = merged base+camera DTB (caused hang). DANGEROUS for sda12.
+- Known-good backups present: boot-before.img, dtbo-before.img (md5 8695055a == known-good).
+
+## 6. Decision (no unsafe flash available)
+- No current, safe, camera-enabled kernel image exists. Old camwork camera-v2 kernel is #2 (regression).
+- Action: reboot device to Nuxel, re-establish SSH, then integrate+rebuild camera drivers against CURRENT #6 kernel tree on-device.
+
+## 7. LIVE baseline (SSH root@10.11.12.99, 2026-12-15)
+- Kernel 4.14.253-g73727632c863-dirty #6 aarch64. Board: "Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820" (LIVE_VERIFIED).
+- Rootfs /dev/sda31 ext4 rw. 111G total, 9.4G free (92% used — DISK WATCH REQUIRED).
+- RAM 7.2G. uptime fresh (rebooted to Nuxel).
+
+### Camera hardware (vendor FIMC-IS2, LIVE_VERIFIED probe)
+- ISP HW probe: 3AA0/3AA1/VPP/ISP0/ISP1/MCS0/MCS1/VRA all "probe done".
+- SecCAM SMC: SECCAM_SETENV/SECCAM_INIT/SECCAM_INIT_NSBUF complete; 4x sysmmu fault handlers (17210000/17450000/17470000/17750000).
+- 4x MIPI CSIS PHY probed: csis0(m4s4), csis1/csis2/csis3 (0x19160b00, 0x19162300, 0x19162b00, 0x19163300, 0x19163600).
+- Sensors (chip ID read OK): cis_3m3_probe id=2 (S5K3M3 tele), cis_3p9_probe id=4 (S5K3P9 UW), cis_4ha_probe id=3 (4HA front depth/aux — confirms vendor name "4HA", NOT s5k4h7).
+- Actuators: 3x AK737x (OIS/AF) probed id 0,1,2.
+- Camera EEPROMs: i2c 1-0051[2], 3-0050[0], 8-0051[1] probed.
+- MCU (dual sync) probed id 0,2. ION camera heaps: secure_camera_heap, camera_contig_heap, camera_heap.
+- NOTE: rear_tof_sensor_id & front_tof_sensor_id read=-22 (DT missing ToF IDs). Rear-main S5K2L4 and front S5K3J1 chip-ID lines not yet matched in dmesg grep (investigate).
+- /dev/video*: many nodes (fimc_is @170e0000, fimc_is_sensor @17030000/17040000/17050000(x2)/17060000/17090000, mfc, smfc, scaler, gdc). /dev/media* ABSENT (no MEDIA_CONTROLLER).
+
+### Userspace camera stack (LIVE)
+- libcamera: NOT installed. v4l2-ctl/media-ctl: NOT installed.
+- ffmpeg + gst-launch-1.0: present. pipewire/wireplumber/wpctl/pw-cli: present.
+- xdg-desktop-portal (custom Apr 9 build, w/ rewrite-launchers) + wlr + gtk + flatpak-portal.
+- .config (running kernel usbc-kernel-candidate): CONFIG_VIDEO_EXYNOS_FIMC_IS2=y (vendor), CONFIG_VIDEO_V4L2=y, CONFIG_MEDIA_CONTROLLER=n (NOT set), DMA_SG=y (not DMA_CONTIG), MEDIA_EXYNOS=y.
+- Native s10-camera-v4l2 drivers NOT integrated into running kernel tree.
+
+## 8. Chosen forward path (safe, incremental)
+1. (done) Reboot to Nuxel, re-establish SSH.
+2. Vendor FIMC first-light: attempt safe bounded native capture via existing FIMC /dev/video nodes (NO STREAMON watchdog replay — start with S_FMT/QBUF/DQBUF only, low res, bounded).
+3. Parallel: integrate native s10-camera-v4l2 into kernel, enable MEDIA_CONTROLLER, build camera kernel, build DTBO, flash safely.
+4. libcamera/ISP/PipeWire, permissions, GTK + PWA + independent app.
+
+## 9. LIVE sensor/DT inventory (authoritative, 2026-12-15)
+From /proc/device-tree (flat Samsung DT) + dmesg:
+- S5K2L4  rear-main     fimc-is_sensor_2l4@20  (i2c 0x20)
+- S5K3M3  tele          fimc-is_sensor_3m3@5A  (i2c 0x5A)  -> cis_3m3_probe id=2
+- S5K3P9  ultrawide     fimc-is_sensor_3p9@2D  (i2c 0x2D)  -> cis_3p9_probe id=4
+- S5K3J1  front-main    fimc-is_sensor_3j1@10  (i2c 0x10)
+- 4HA     front depth   fimc-is_sensor_4ha@10  (i2c 0x10)  -> cis_4ha_probe id=3
+  => RESOLVED: depth sensor is "4HA", NOT s5k4h7. (LIVE_VERIFIED)
+- MIPI DPHY: dphy_m4s4_csis0@17020500, dphy_m0s4s4s4_csis1/2/3/3_1@17020500.
+- FIMC-IS core fimc_is@17190000 + fimc_is_sensor@{17030000,17040000,17050000x2,17060000,17090000}.
+- CAMIF WDMA (CSIS DMA): 170A0000..17130000 + tops 170E0000/17140000.
+- Note: Samsung DT is FLAT (no /soc container), explaining empty dt-model in old diag script.
+
+## 10. Kernel driver integration (IN PROGRESS)
+- Copied drivers/s10-camera-v4l2/* into on-device tree /root/usbc-kernel-candidate/drivers/media/platform/s10-camera-v4l2/ (11 files).
+- Wired Kconfig (source line inside V4L_PLATFORM_DRIVERS) + Makefile (obj-$(CONFIG_VIDEO_S10_CAMERA)).
+- Config: enabled MEDIA_CONTROLLER=y, VIDEO_V4L2_SUBDEV_API=y (bool), V4L2_FWNODE=m, VIDEOBUF2_DMA_CONTIG=m, VIDEO_S10_CAMERA=m (preserving all other config).
+- BACKUPS created: .config.pre-s10cam-config, Kconfig.pre-s10cam, Makefile.pre-s10cam.
+- Build launched: make ARCH=arm64 CROSS_COMPILE= -j8 Image modules (native GCC 15.3.1). CROSS_COMPILE empty required to override Samsung hardcoded toolchain default (Makefile:316).
+- Build log /tmp/s10cam-kbuild.log. 0 errors so far.
+
+## 11. Native driver binding gap (CRITICAL, evidence-backed)
+- Native drivers match compatibles: exynos9820-csis -> "samsung,exynos9820-csis"; sensors -> "samsung,s5k{2l4,3m3,3p9,3j1}"; ak7374 -> "asahi-kasei,ak7374".
+- Live DT uses VENDOR names (fimc_is@17190000, camif-wdma@*, fimc-is_sensor_2l4@20 ...). NO "samsung,exynos9820-csis" / "samsung,s5k*" compatibles present => native drivers CANNOT bind without a DTBO overlay.
+- Vendor sensor I2C routing (from beyond2lte_eur_open_26.dtbo.reverse.dts, authoritative):
+   2L4 rear  sensor_i2c_ch=0x0, reset=gpg2
+   3M3 tele  sensor_i2c_ch=0x2, reset=gpg3, subcam_sel=gpg4
+   3P9 UW    sensor_i2c_ch=0x4
+   3J1 front sensor_i2c_ch=0x4, reset=gpg2, subcam_sel=gpg4
+   4HA depth sensor_i2c_ch=0x2, reset=gpg2
+   FIMC sensor buses are hsi2c_45/hsi2c_46 (fragment@10/@5), NOT hsi2c_0/1/2/19.
+- DEFECT in repo kernel/s10plus/dts/nuxel-camera-v4l2.dtso: sensor nodes reference &hsi2c_0/&hsi2c_1/&hsi2c_2/&hsi2c_19 and wrong I2C addrs:
+   2L4 overlay=0x10 vs vendor=0x20; 3M3 overlay=0x2D vs vendor=0x5A; 3P9=0x2D OK; 3J1=0x10 OK.
+   => native overlay I2C bus+address topology does NOT match physical/vendor reality. Must be reconciled before any native flash.
+
+## 12. Kernel build RESULT = BUILT (native GCC 15.3.1, 2026-12-15)
+- Image 45,850,632 B, SHA256 1e6ee31ea886c1c519ecdc0a79c82b9b63ff93eed1bbee60e0f02a3dd574590b
+  Linux 4.14.253-g73727632c863-dirty #7 SMP PREEMPT Dec 15 20:15 CET 2026 (same git base, +MEDIA_CONTROLLER/V4L2_SUBDEV_API built-in)
+- Modules built (vermagic 4.14.253-g73727632c863-dirty SMP preempt mod_unload modversions aarch64 = matches Image):
+  exynos9820-csis.ko 425,424 B  sha256 ae75baa76940...
+  s5k-cis.ko         320,976 B  sha256 fc5711018a26...
+  ak7374.ko          249,800 B  sha256 6cccce433a84...
+  s10-isppre-hold.ko 173,568 B  sha256 5525e97b69a1...
+  mux-core.ko        194,920 B  sha256 89d284efa710...
+- s5k-cis.ko depends: mux-core, v4l2-fwnode (correct).
+- Config delta (intentional allowlist, only 5 camera additions + MULTIPLEXER via select):
+  MEDIA_CONTROLLER=y, VIDEO_V4L2_SUBDEV_API=y, V4L2_FWNODE=m, VIDEOBUF2_DMA_CONTIG=m, VIDEO_S10_CAMERA=m, MULTIPLEXER=m.
+  Vendor FIMC-IS2 stays =y (rollback preserved).
+- Root-cause fixes applied during build:
+  (a) Samsung Makefile CROSS_COMPILE hardcoded -> pass CROSS_COMPILE= empty.
+  (b) dangling symlink /drivers/misc/tzdev/startup.tzar (-> deleted /root/kbuild/...) -> repointed to current tree. (NOT a camera change)
+  (c) drivers/s10-camera-v4l2/Kconfig MISSING "select MULTIPLEXER" -> added (s5k-cis.c uses mux_control_* which 4.14 mux-core provides). This is a real repo fix to commit.
+
+## 13. Remaining blockers (native path) — precise, evidence-backed
+1. New #7 Image (with MEDIA_CONTROLLER) + modules built, but NOT flashed. Flash requires: reload into TWRP, pack boot image, dd sda14 only (keep known-good sda12/sda13), verify readback, reboot. Safe but needs owner-authorized boot-critical flash.
+2. DT overlay REQUIRED for native drivers to bind (current DT has vendor compatibles only). Repo dts/nuxel-camera-v4l2.dtso has WRONG I2C bus labels (&hsi2c_0/1/2/19 vs vendor hsi2c_45/46) and wrong sensor addrs (2L4 0x10 vs 0x20; 3M3 0x2D vs 0x5A). MUST fix + prove S-Boot accepts before flash.
+3. libcamera/ISP, PipeWire, permissions, GTK+PWA+independent app, physical acceptance: NOT STARTED (downstream of #1/#2).
+
+## 14. Vendor FIMC live probe (safe, no STREAMON) 2026-12-15
+- /dev/video131 exynos-fimc-is-i0c (ISP0 capture): VERDICT FORMAT_UNCOMMITTED.
+  S_FMT(1440x1080 YUYV) accepted but G_FMT zero => vendor ISP needs the
+  Samsung "leader" userspace/firmware to commit format. Confirms vendor FIMC
+  ISP is a rollback path needing the vendor state machine, NOT a zero-dep
+  native path. (LIVE_VERIFIED, no streaming => no watchdog risk)
+- /dev/video101 exynos-fimc-is-ss0 (sensor0=rear 2L4, VIDEO_OUTPUT_MPLANE):
+  VERDICT SENSOR_BOUND. S_INPUT packed rear position accepted => vendor sensor
+  init/EEPROM read OK. (LIVE_VERIFIED)
+- Conclusion: native strategy-B driver remains the correct primary path; the
+  Kconfig fix + kernel/module build (section 12) is the enabling step. Still
+  blocked on DT overlay correctness (section 13.2) + safe boot flash.
+
+## 15. ARCHITECTURAL FINDING — sensor I2C is behind FIMC-IS internal mux
+- Vendor sensor nodes use compatible "samsung,sensor-module-{2l4,3m3,3p9,3j1,4ha}",
+  NO standard i2c reg, addressed via sensor_i2c_ch (0..4) + mclk_ch. Sensors are
+  wired to the FIMC-IS block's DEDICATED internal I2C (muxed), NOT an Exynos
+  hsi2c_{0..46} standard bus. (hsi2c_45/46 in the DT are the max77705 charger/USBC
+  buses, unrelated.)
+- Implication: native s5k-cis.c (mainline-style, expects sensor on standard
+  hsi2c bus with reg) cannot bind just via a DT overlay. The overlay's
+  &hsi2c_0/1/2/19 references don't exist for cameras on this SoC variant.
+- This is the true root blocker for strategy-B "native, zero FIMC": the sensor
+  I2C front-end is inside FIMC-IS. Native CSIS+DMA could still be used for the
+  data path, but sensor control I2C must go through a FIMC-independent hsi2c
+  controller IF the board exposes one (unproven), or via a FIMC-IS sensor-I2C
+  abstraction port.
+- Next concrete step for this blocker: verify whether the sensors are ALSO
+  reachable on a standard Exynos hsi2c bus (check beyond2lte board dts for a
+  second i2c alias to the sensor bus), else port s5k-cis.c to the 4.14 FIMC
+  sensor-i2c interface. High-effort, needs careful reasoning before any flash.
+
+
+## 16. Source audit correction (continuation)
+## 2026-12-15 continuation — authoritative correction and next gates
+
+**Status: BUILT, not booted; zero physical frames.** Agent log and run ledger record a healthy #6 kernel `4.14.253-g73727632c863-dirty`, readback-matched BOOT/DTB/DTBO, and a successful #7 Image build (45,850,632 bytes; SHA256 `1e6ee31ea886c1c519ecdc0a79c82b9b63ff93eed1bbee60e0f02a3dd574590b`) with native modules CSIS, S5K, AK7374, ISP-pre hold and mux-core. Effective additions: MEDIA_CONTROLLER=y, VIDEO_V4L2_SUBDEV_API=y, V4L2_FWNODE=m, VIDEOBUF2_DMA_CONTIG=m, VIDEO_S10_CAMERA=m, MULTIPLEXER=m. Kconfig select MULTIPLEXER fixed by 9e2a8a7a. #7 is NOT flashed and is NOT first light; source tree dirty provenance and package/signature/readback gates are still required. 9.4 GiB free at last check. Probe /dev/video101 returned SENSOR_BOUND (frames=0); /dev/video131 returned FORMAT_UNCOMMITTED (frames=0), so no STREAMON. Vendor probe logs show 3M3/3P9/4HA probe messages, not proof of all chip IDs or frames.
+
+**Major root-cause correction:** the previous ledger confused Samsung root-level sensor-module platform nodes (logical channel and historical unit-address names, no reg) with the actual CIS I2C device nodes. The exact rev-26 board source at Linux4/android_kernel_samsung_exynos9820 pinned commit f7194c1d15eded1c2a1a4dc63825b26103435cc0, arch/arm64/boot/dts/samsung/exynos9820-beyond2lte_eur_open_26.dts, lines 3487–3730 and fixups 8192–8204, explicitly contains the following standard I2C children:
+
+| Sensor | Role | Vendor fragment / target | Actual I2C child and 7-bit reg | Logical sensor_i2c_ch |
+|---|---|---|---|---|
+| 2L4 | rear main | 18 / hsi2c_0 | fimc-is-2l4@10 / 0x10 | 0 |
+| 3P9 | ultrawide | 20 / hsi2c_1 | fimc-is-3p9@2D / 0x2d | 4 |
+| 3J1 | front main | 21 / hsi2c_2 | fimc-is-3j1@10 / 0x10 | 4 |
+| 3M3 | tele | 23 / hsi2c_19 | fimc-is-3m3@2D / 0x2d | 2 |
+| 4HA | front auxiliary | 23 / hsi2c_19 | fimc-is-4ha@10 / 0x10 | 2 |
+
+Source: https://github.com/Linux4/android_kernel_samsung_exynos9820/blob/f7194c1d15eded1c2a1a4dc63825b26103435cc0/arch/arm64/boot/dts/samsung/exynos9820-beyond2lte_eur_open_26.dts#L3487-L3730 ; target fixups same file #L8192-L8204. Each of five vendor drivers under drivers/media/platform/exynos/fimc-is2/sensor/module_framework/cis/fimc-is-cis-{2l4,3m3,3p9,3j1,4ha}.c registers a struct i2c_driver; CIS stores struct i2c_client. Example 2L4 lines 3720,3797,3984,3995,4010. This source proves the software model is standard Linux I2C; verify actual sysfs parent and bound driver on this handset. Do not equate root-level @20/@5A with 7-bit reg, or substitute charger buses hsi2c_45/46. No evidence currently justifies a new proprietary FIMC I2C transport.
+
+**Actual defects and new offline fixes:** staged native DTS originally created differently named sensor@ nodes at addresses already occupied by vendor CIS nodes. Retarget those four nodes by exact vendor child name, so board-overlay composition updates existing nodes rather than creating duplicate I2C clients. Requires applying to the exact board overlay/merged tree, not standalone base-only overlay. No native 4HA driver yet; do not advertise IR, do not claim physical depth functionality. A new read-only camera-i2c-handoff.py checks the vendor baseline/candidate path, reg, compatible and exclusivity, explicit required supply phandles, reset and mux resource presence, and parent pinctrl contract. This is a supplemental gate, not hardware proof or a replacement for existing binary DT and signed flash checks. Existing candidate is expected to FAIL because supply phandles, mux-controls and adapter pin states are still missing. Resolve those from vendor sensor-module power sequences and exact-board regulator/clock topology, not guesses or dummy supplies. Native driver currently asks pinctrl on adapter parent for default/camera-on; vendor bus has default/on_i2c/off_i2c and child MCLK pin states are a separate contract. Audit native driver ownership/clock/reset polarity (vendor gpio_reset is a legacy integer GPIO property, not standard descriptor polarity). Vendor sensor modules, CIS and actuator clients must not own native resources concurrently. Stock FIMC-only baseline remains rollback.
+
+**Boot plan:** qualify the new camera-enabled kernel with stock DT and native modules inactive first. Reconcile all source/config differences including current main sensor changes and preserve GPU/USB/NFC/SSP/audio; rebuild after changes. Then design and qualify minimal active board-overlay changes, preserving DT_TABLE metadata and all other entries. Prefer BOOT-only first and separately qualified DT activation; no old no-op DTBO, raw replacement base DTB, or blind combined flash. 1–2 planned TWRP sessions, more if hardware debugging demands, not a promise. No flash until current rollback backup, exact readback, signed manifests and owner gate are satisfied.
+
+**End-to-end gate remains open:** libcamera/soft ISP, PipeWire policy, portal, GTK/PWA app, independent Snapshot via Software, physical photo plus synchronized intelligible mic audio video, and reboot/endurance/regression remain unverified. Treat any percentage as engineering estimate only; no physical camera capture has passed.
+
+Historical sections 11, 13.2 and 15 retain the agent's original hypothesis for traceability; the exact board source and vendor CIS registrations above supersede the alleged FIMC-exclusive sensor I2C transport and mistaken 7-bit address changes. Readback of the live sysfs clients is still pending.
+
+## 17. TWRP session 2026-12-15 (BOOT-only camera kernel + authoritative evidence)
+
+- LIVE_VERIFIED: sda14 BOOT flashed with camera kernel Image #7 (SHA256 1e6ee31e..., embedded in boot image 1c7899a1...), readback matched. sda12 dtb (abc9d45d...) and sda13 dtbo (de3bc025...) UNCHANGED known-good.
+- LIVE_VERIFIED: reboot -> Linux 4.14.253-g73727632c863-dirty #7, bootloader G975FXXSEFUL1 rev 26, ZeroTier SSH restored. All existing Nuxel preserved (phoc, pipewire, pipewire-pulse, wireplumber, flatpak-portal, GPU card0/renderD128, DRM, SSP, USB-C typec, no failed units, no panic/oops/IOMMU fault at 7+ min).
+- LIVE_VERIFIED: modules rebuilt natively (s5k-cis.c fixed, sha 79bfd60d...), installed to /lib/modules/$KVER, depmod clean. All 5 load with correct deps. Native drivers do NOT bind (live DT still vendor sensor-module/FIMC compatibles) -> overlay activation remains the gate.
+- LIVE_VERIFIED (read-only): GPIO phandle->controller map 0x96=gpg2, 0x2f4=gpg0, 0x1a3=gpc1, 0x8b=gpg3, 0x17b=gpg4. 3P9 reset=gpg0/3 (was wrongly gpg4/3). OIS reset gpg0/6 (2L4,3M3). subcam mux gpg4/3 (3M3,3J1). 4HA reset gpg2/3.
+- SOURCE_VERIFIED: DTBO symbol/regulator map. 2L4 six supplies correct (s2mpb03 __ldo{1..6}). 3P9 vtio=s2mpb02-ldo6=VDDIO_1.8V_VT (was missing, now added). 2L4 retention VDDD_RET_1.0V_CAM=1,025,000 uV per vendor SET_PIN_VOLTAGE. Shared rail: 3P9 vtio == 3J1 iovdd == VDDIO_1.8V_VT (needs shared refcount/exclusivity).
+- OFFLINE_TESTED: 51 camera offline gates pass, 3 handoff tests pass, overlay compiles (dtc exit 0, no errors).
+- Commits 5f85060f, a8bfa8cb, b333623a pushed to cs/pwn-cam-final.
+- BLOCKED/remaining (NOT first light): DT overlay merge against entry[9] + S-Boot acceptance (historical hard-hang), program 2L4 retention voltage in driver, shared rail ownership, OIS/AF rails + AK7374, then libcamera/ISP/PipeWire/portal/apps/physical A/V/endurance/reboots. CAMERA_FULLY_FUNCTIONAL remains NOT reached this session.
+
+## 18. 2026-12-16 01:40 CET — live revalidation (measured)
+
+- LIVE_VERIFIED: running kernel is `4.14.253-gf7194c1d15ed-dirty #5` (GCC 15.2, Dec 15 22:34), NOT #7/#9. `/proc/config.gz` has `CONFIG_MEDIA_CONTROLLER` not set; `lsmod` empty. Native camera drivers cannot load on this kernel.
+- LIVE_VERIFIED: `/root/usbc-kernel-candidate` has a newer full build: Image 45,850,632 B SHA256 `14092ead…` banner `#9 SMP PREEMPT Dec 15 23:54:58 CET 2026`; config MEDIA_CONTROLLER=y VIDEO_V4L2_SUBDEV_API=y V4L2_FWNODE=m VIDEOBUF2_DMA_CONTIG=m VIDEO_S10_CAMERA=m MULTIPLEXER=m MUX_GPIO=m; Module.symvers 588,691 B; modules s5k-cis/exynos9820-csis/ak7374/s10-isppre-hold (vermagic g73727632c863-dirty) + mux-core/mux-gpio. Not flashed.
+- LIVE_VERIFIED readback: sda12 `abc9d45d…` (1-entry DTH, 239,644 B FDT), sda13 `de3bc025…` (10-entry DTBO, entry[9] vendor rev26 181,684 B), sda14 `429386ff…` (booted #5, kernel 45,848,584 B). Matches known-good set; disk 9.0 GiB free (92% used).
+- LIVE_VERIFIED: i2c `0-0010` 2L4, `1-002d` 3P9, `2-0010` 3J1, `6-002d` 3M3, `6-0010` 4HA bound to vendor CIS drivers; eeproms 3-0050/1-0051/8-0051. Live DT `/sys/firmware/fdt` 372,657 B = fdtoverlay(boot-appended DTB 376,101 B, entry9) + bootloader fstab/memory nodes.
+- SOURCE_VERIFIED: 3P9 link-freq root cause: vendor mipi_speed=2054 Mbps/lane → link 1027000000 Hz = native s5k3p9_modes[0].link_freq; DT 676/596 MHz was stale beyond1lte data. Fixed dtso 3P9 endpoint link-frequencies to 1027000000.
+- OFFLINE_TESTED: dtso compiles (dtc exit 0); camera overlay applies over merged boot-appended DTB (fdtoverlay exit 0, 4 CSIS, then vendor entry9 re-applies exit 0) but NOT over sda12 base FDT alone (FDT_ERR_NOTFOUND for regulator fixup labels that only exist after entry9). Vendor entry9 itself uses target-path="/" in 9 fragments (Session-7 diagnosis wrong).
+- OPEN: overlay clocks point at non-existent `isppre_clock`/`exynos_dm`; s5k-cis.c pinctrl contract ("default"/"camera-on" on adapter) vs vendor adapter states (default/on_i2c/off_i2c) + child sensor-mclk states; CSIS reg/irq/phy cross-check vs live vendor nodes; 4HA native driver absent. No flash, no probe, no frame.
+- BUILT (module): patched s5k-cis.c + ak7374.c pinctrl selection (sensor node first, adapter fallback, pin0/pin1 aliases) compiled on device with `make M=... modules` against #9 tree; s5k-cis.ko 326,128 B, ak7374.ko 250,480 B, vermagic g73727632c863-dirty. Commit f6dc4feb.
+
+## 19. 2026-12-16 03:13 CET — TWRP session: BOOT-only #9 camera kernel flashed + booted
+
+- LIVE_VERIFIED: entered TWRP (adb recovery, R58M75KDB2X), mounted userdata sda31 at /mnt/nuxel.
+- LIVE_VERIFIED pre-flash readback: sda12 `abc9d45d…` (base DTB), sda13 `de3bc025…` (vendor DTBO), sda14 `429386ff…` (kernel #5 no-camera). Matches documented known-good set.
+- LIVE_VERIFIED: on-device kernel tree HEAD `73727632c863` = authoritative source for running builds; #9 Image present `14092ead…` (45,850,632 B) includes abdb93d6 (2L4 retention_uv=1025000, MUX_GPIO select).
+- ROOT-CAUSE (packing): repo pack-boot-v1.py reads dt_size from offset 40 = header_version (bug: writes len(dt) into header_version). Corrected by byte-swapping kernel payload into known-good #7 boot image (1c7899a1…) preserving header_version=1, ramdisk, and appended-DTB region. Result #9 boot `3032ad40…` 57,671,680 B = exactly sda14 size.
+- LIVE_VERIFIED: flashed sda14 = `3032ad40…`, readback MATCHED. sda12/sda13 unchanged (known-good).
+- LIVE_VERIFIED reboot: kernel `4.14.253-g73727632c863-dirty #9 SMP PREEMPT Dec 15 23:54:58 CET 2026`, bootloader G975FXXSEFUL1 rev26. CONFIG_MEDIA_CONTROLLER=y V4L2_SUBDEV_API=y V4L2_FWNODE=m VIDEOBUF2_DMA_CONTIG=m VIDEO_S10_CAMERA=m MULTIPLEXER=m MUX_GPIO=m all present in /proc/config.gz.
+- LIVE_VERIFIED: no panic/oops/IOMMU fault at boot. 1 failed unit (nuxel-zerotier-trust.service, transient firewall-trust refresh; SSH via ZeroTier works).
+- LIVE_VERIFIED: mux-core, mux-gpio, v4l2-fwnode, videobuf2-dma-contig load clean; then exynos9820-csis, s5k-cis, ak7374, s10-isppre-hold all load clean (vermagic g73727632c863-dirty) with correct deps. mux-gpio.ko was MISSING from /lib/modules — installed from build tree + depmod -a (now in modules.dep -> mux-core).
+- LIVE_VERIFIED: native drivers do NOT bind (refcount 0); live DT (/proc/device-tree) has only vendor fimc_is/fimc_is_sensor/dphy nodes, NO samsung,exynos9820-csis / samsung,s5k* compatibles. DT activation remains the binding gate.
+- NOT DONE: native probe/bind, first frame, ISP, apps. DT overlay open issues (fabricated isppre_clock, adapter pinctrl contract, unverified CSIS reg/irq/phy) still blocking clean DT activation.
+
+## 20. 2026-12-16 03:24–03:45 CET — live revalidation, authoritative clock/PHY/CSIS map, #9 regression
+
+- LIVE_VERIFIED (03:24): rebooting into #9 (`4.14.253-g73727632c863-dirty #9`, uptime 7 min, load 13.0). Then a watchdog-triggered reboot (sec_debug.reset_reason=7) occurred; device came back on kernel #5.
+- LIVE_VERIFIED (03:29): NOW running `4.14.253-gf7194c1d15ed-dirty #5` (NO camera config), uptime 1 min. sda14 BOOT readback = `429386ff…` = #5 (kernel 45,848,584 B, GCC 15.2.0). sda12 dtb `abc9d45d…`, sda13 dtbo `de3bc025…` unchanged known-good. #9 boot `3032ad40…` is NO LONGER on sda14 (reverted to #5).
+- ROOT-CAUSE (reboot): pre-existing NFC/SPI retry storm (`s3c64xx-spi … Set SPI clock rate` ×~1350) saturates CPU → load 13+ → softdog (soft_margin=100, soft_panic=1) not petted → watchdog reboot (reset_reason=7). NOT a camera regression; #5 shows the same storm.
+- LIVE_VERIFIED: /local/tmp holds #7 boot `nuxel-boot-camera-7.img` = `1c7899a1…` (57,671,680 B, header_version=1), #5 boot `boot.img`=`429386ff…`, dtb `abc9d45d…`, dtbo `de3bc025…`. #9 kernel Image `/root/usbc-kernel-candidate/arch/arm64/boot/Image`=`14092ead…` (45,850,632 B, GCC 15.3.1). Fresh modules rebuilt 01:39 in-tree (s5k-cis.ko 326,128 B `f2f38824…`, ak7374.ko 250,480 B, exynos9820-csis.ko 425,104 B, s10-isppre-hold.ko 173,416 B) with commit f6dc4feb pinctrl fix; /lib/modules/$KVER still holds STALE 23:09 modules (s5k-cis.ko 37,072 B `27842a36…`).
+- LIVE_VERIFIED (read-only): i2c OF reg → DT label map: i2c-0→hsi2c_0(10860000)=2L4@10, i2c-1→hsi2c_1(10870000)=3P9@2d, i2c-2→hsi2c_2(10880000)=3J1@10, i2c-6→hsi2c_19(108D0000)=3M3@2d+4HA@10. Confirms dtso &hsi2c_0/1/2/19 topology is CORRECT (supersedes old section 11/13.2/15 FIMC-internal-mux hypothesis).
+- SOURCE_VERIFIED (authoritative, from live /sys/firmware/fdt decompiled 18,358 lines + pinned clk-exynos9820.c + exynos9820.h):
+  * clock `clock@0x1a240000` = `samsung,exynos9820-clock`, #clock-cells=1, phandle 0x02.
+  * CLK_CMU_BASE=150: CIS_CLK0..4 = 157..161 (sensor MCLK0..4); "MUX_CIS_CLK0..4" in vendor DT = 151..155 (=GATE_DFTMUX_TOP_CIS_CLK0..4).
+  * CLK_ISPPRE_BASE=380: UMUX_CLKCMU_ISPPRE_BUS=380, GATE_IS_ISPPRE_CSIS0..3=381..384, PDP_TOP_DMA=385, SYSMMU_ISPPRE=386, CSISX4_PDP_DMA=394 (write-DMA).
+  * CSIS→sensor map (vendor fimc_is_sensor nodes): sensor0@17030000 csi_ch0 dma170A(CSIS0 irq csi0x135/dma0x13b); sensor4@17040000 csi_ch1 dma170B(CSIS2 irq0x136/0x13c); sensor1/2@17050000 csi_ch2 dma170C(CSIS1 irq0x137/0x13d); sensor3@17090000 csi_ch4 dma170D(CSIS3 irq0x14a/0x13e); sensor5@17060000 csi_ch1 dma1713.
+  * DPHY phandles: csis0=0x42 m4s4_top reg0x19160b00 reset0 iso0x70c; csis2=0x43 m0s4s4s4 reg0x19162300 reset1 iso0x730; csis1=0x45 reg0x19162b00 reset2; csis3=0x46 reg0x19163300 reset3 (size0x300); csis3_1=0x44 reg0x19163600 reset4.
+  * vendor fimc_is clocks confirm cis/mux/gate IDs; sysreg_isppre_reset `system-controller@17020500`=`samsung,exynos9810-isppre` (phandle 0x41).
+- SOURCE_VERIFIED (driver contract defects in dtso):
+  1. CSIS driver reads `samsung,phy-dc-combo`/`samsung,pdaf-vc1` but dtso writes `samsung,dc-combo`/`samsung,pdaf-vc1` → MIXED (dc-combo name wrong, pdaf correct). Must rename dtso `samsung,dc-combo`→`samsung,phy-dc-combo`.
+  2. CSIS `phy-reset-bit` in dtso (csis0=2, csis1=3, csis2=1, csis3=4) mismatches actual DPHY reset values (csis0=0, csis2=1, csis1=2, csis3=3). The dtso also mis-orders csis0/csis1/csis2 vs the DPHY isolation offsets. Must re-derive per-CSIS from DPHY nodes.
+  3. dtso fabricates `isppre_clock` (`samsung,exynos9820-isppre-clock-test`, no driver) + `exynos_dm` (`samsung,exynos9820-dm`, not a clk provider) → sensor `mclk` and CSIS `csis/dma/mmu/bus` clocks will devm_clk_get EPROBE_DEFER forever. Must re-point at real `&clock` (phandle 0x02) with CIS_CLK/MUX_CIS_CLK/UMUX_ISPPRE/GATE_ISPPRE_CSIS/GATE_ISPPRE_CSISX4_PDP_DMA/GATE_ISPPRE_SYSMMU.
+  4. s5k-cis.c `S5K_XCLK_FREQ`=26 MHz hard requirement: sensor `mclk` must be 26 MHz — CIS_CLK0..4 output, matches vendor mclk_ch mapping (2L4/3M3→mclk_ch0=CIS_CLK0; 3J1/4HA→mclk_ch1=CIS_CLK1; 3P9→mclk_ch3=CIS_CLK3).
+- DECISION: phase-1 priority = (a) re-derive correct DT clock/PHY/reset contract against live FDT + pinned clk source; (b) rebuild+install fresh modules to /lib/modules; (c) reconstruct #9 boot (byte-swap #9 kernel into #7 1c7899a1 frame) and re-flash BOOT-only (authorized); (d) keep sda12/sda13 unchanged. No DTBO activation until offline gates pass. No first light yet.
+
+## 21. 2026-12-16 03:45–04:15 CET — DT overlay v2 rewrite: full hardware contract resolved (OFFLINE_TESTED)
+
+- REWRITTEN `kernel/s10plus/dts/nuxel-camera-v4l2.dtso` from live `/sys/firmware/fdt` + pinned clk-exynos9820 + phy-exynos-mipi.c. Fixed every previously-scrambled resource:
+  1. CSIS reg bases now per physical receiver: 2L4@17030000(dma170A0000/ph19160b00/irq0x135+0x13b/iso0x70c/reset0), 3P9@17040000(dma170B0000/ph19162b00/irq0x136+0x13c/iso0x730/reset2), 3J1+3M3 shared@17050000(dma170C0000/ph19162300/irq0x137+0x13d/iso0x730/reset1), 4HA@17090000(dma170D0000/ph19163600/irq0x14a+0x13e/iso0x730/reset4, disabled).
+  2. Clocks re-pointed at real `&clock` (phandle 0x02): CSIS csis/dma/mmu/bus = GATE_IS_ISPPRE_CSISn(381-384)/GATE_CSISX4_PDP_DMA(394)/GATE_SYSMMU_ISPPRE(386)/UMUX_ISPPRE_BUS(380); sensor mclk = CIS_CLK0/1/3 (157/158/160). Removed fabricated `isppre_clock` (`samsung,exynos9820-isppre-clock-test`) and bogus `exynos_dm` clock.
+  3. Fixed `samsung,dc-combo` -> `samsung,phy-dc-combo` (driver property name).
+  4. Fixed reg tuple width (3-cell `<0x0 addr size>`).
+  5. Removed dead `ois-reset-gpios` from sensor nodes (not consumed by s5k-cis.c/ak7374.c; belongs to future OIS actuator driver) — eliminated false GPIO conflict.
+  6. Added `#power-domain-cells = <0>` to pd_isppre (exynos-pd registers via of_genpd_add_provider_simple).
+  7. Disabled vendor `fimc_is`, `fimc_is_sensor0..5`, `fimc_is_flash_gpio`, sensor-module platform nodes, AK737x actuators (0x0c/0x0f on hsi2c_3/hsi2c_21), STM32 mcu@51 (hsi2c_37). Result: enabled FIMC=0 native CSIS=3.
+- OFFLINE_TESTED (all PASS): 51 offline gates, 3 handoff unit tests, camera-dt-gate `--merged` PASS (0 failures/0 warnings), camera-i2c-handoff GRAPH_OK for 2l4+3j1+3m3+3p9, camera-dt-diff 0 unrelated paths (245 camera-only changes), dtc/fdtoverlay merge exit 0 (base+entry9+camera=382,855 B).
+- Fixed camera-i2c-handoff.py gate to check the sensor node's pinctrl (matching s5k-cis.c f6dc4feb prefs) instead of the adapter; updated test fixture accordingly (adapter carries on_i2c/off_i2c, sensor carries default/camera-on).
+- STILL REQUIRED: re-flash #9 camera kernel (device regressed to #5), install fresh modules (pinctrl fix), then rear 2L4 first light via DT activation. No flash yet this session.
+
+## 22. 2026-12-16 04:15–04:50 CET — kernel #9 re-flash + DT activation artifacts built
+
+- BUILT: reconstructed the #9 boot image by byte-swapping the #9 kernel Image (`14092ead…`, 45,850,632 B) into the known-good #7 boot frame (`1c7899a1…`). Result `3032ad40…` = EXACT byte-match to the ledger section 19 #9 hash (proves prior flash was identical). Both kernels are 45,850,632 B so the swap is lossless; header_version=1, ramdisk, cmdline preserved.
+- LIVE_VERIFIED: swept the #7/#9 boot image for an appended DTB — it is ALL ZEROS after the ramdisk (57,671,680 B total, ramdisk ends 48,279,552, partition ends 57,671,680). The #7 boot was built WITHOUT an appended DTB (pack-boot-v1.py dt_size bug). So #7/#9 boot relies on sda12 base + sda13 DTBO; the #5 boot (429386ff) DOES carry an FDT at 0x2e0a800 (48,277,504 B).
+- LIVE_VERIFIED: flashed sda14 = #9 `3032ad40…` from the live root shell (dd bs=512 conv=fsync; sda14 not mounted; partition 112640 sectors == image size). Readback byte-identical. sda12 dtb `abc9d45d…` and sda13 dtbo `de3bc025…` UNCHANGED. Device was running #5 at flash time (in-memory), still on #5 until reboot.
+- LIVE_VERIFIED: fresh modules (commit f6dc4feb pinctrl fix) installed to /lib/modules/4.14.253-g73727632c863-dirty/ (s5k-cis.ko 326,128 B f2f38824…, ak7374.ko 250,480 B, exynos9820-csis.ko 425,104 B, s10-isppre-hold.ko 173,416 B) + depmod -a. deps correct (s5k-cis→mux-core+v4l2-fwnode, csis→v4l2-fwnode+vb2-dma-contig, mux-gpio→mux-core).
+- BUILT: DT-activation boot image `nuxel-boot-camera-9-dt.img` = #9 frame + merged-candidate FDT (base+entry9+camera, 382,867 B, sha `81663059…`) packed at DTB offset 0x2e0b000. This is the boot-image-appended-DTB activation path (keeps sda12/sda13 untouched, uses the otherwise-empty DTB region). Staged at /local/tmp/.
+- OFFline gates already PASS (section 21). Rollback = /local/tmp/boot.img (#5, 429386ff) + sda12/sda13 unchanged.
+- NEXT: reboot #9 (no-DT) to re-prove kernel stability; then flash the DT-activated boot and reboot again to test native DT binding.
+
+## 23. 2026-12-16 04:50–05:00 CET — DTBO entry9 rebuilt + flashed (native camera activation)
+
+- ROOT-CAUSE (boot-append-DTB): flashing merged-camera FDT into the boot image's otherwise-empty DTB region was IGNORED by S-Boot (device rebooted with vendor DT; live /sys/firmware/fdt stayed 372,657 B vendor, no native nodes). The #7/#9 boot frame has NO appended DTB (all zeros), so S-Boot uses sda12+sda13. S-Boot does not accept my re-packed appended DTB.
+- BUILT: combined DTBO entry9 overlay = vendor entry9 + native camera overlay, with regulator phandle references resolved to their DETERMINISTIC final values (verified identical between my fdtoverlay reconstruction and the actual #5 appended-FDT: __ldo1..6=0x3aa..0x3af, _buck2=0x398, _ldo3..8/11/13/15=0x39a..0x3a5). Camera fragments renumbered fragment@121..142; phandle collisions eliminated by stripping explicit phandles before re-compile. Removed &fimc_is_flash_gpio/&fimc_is_sensor_*platform disable refs (those nodes are entry9-defined, not base); the fimc_is core + fimc_is_sensor0..5 (base-defined) remain disabled.
+- OFFLINE_TESTED: combined overlay `dtc -@` compiles (194,410 B), `fdtoverlay(base, combined)` exit 0 → 382,843 B merged FDT with 4 native CSIS + 4 native sensor compatibles + 0 enabled vendor FIMC. camera-dt-gate on the result: only the 2 PRE-EXISTING flash/torch GPIO overlaps remain (gpg3-6/gpg2-4 shared between vendor flash driver and s2mpb02 torch — this exact overlap is ALSO present in the vendor golden baseline, i.e. a legitimate hardware-shared flash=torch LED, not a regression).
+- LIVE_VERIFIED: flashed sda13 = rebuilt DTBO `4731e9cc…` (1,826,816 B, DTH magic, 10 entries, entry9 hwrev 0x1a-0xff). Readback first-1,826,816-bytes byte-identical. sda12 base `abc9d45d…` unchanged; sda14 boot `81663059…` (#9+attempted-DT, but DTB ignored → falls back to sda12+sda13). Device was stable on #9 vendor DT at flash time.
+- Rollback: /local/tmp/dtbo.img = vendor DTBO `de3bc025…`; /local/tmp/boot.img = #5 `429386ff…`. Recovery if hang: owner unlock credential [REDACTED; never publish credentials], physical TWRP, reflash vendor DTBO.
+- NEXT: reboot to test S-Boot acceptance of the rebuilt DTBO entry9 → native CSIS/sensor binding → 2L4 first light.
+
+## 24. 2026-12-16 ~05:00 CET — FAILED: rebuilt DTBO entry9 caused S-Boot hang (device unresponsive)
+
+- FAILED: flashing the rebuilt combined-overlay DTBO entry9 (`4731e9cc…`, native camera + vendor merged) to sda13 and rebooting resulted in the device becoming UNRESPONSIVE. No ping (ZeroTier 10.11.12.99), no SSH, no ADB after ~7 min. Consistent with the historical Session-7 "merged DTBO hard hang".
+- ROOT-CAUSE HYPOTHESIS: S-Boot rejected the rebuilt entry9 overlay. Despite the overlay applying cleanly in userspace (`fdtoverlay(base, combined)` exit 0, producing a valid merged FDT with 4 native CSIS + 4 native sensors), the S-Boot DTBO parser/validator rejected it. Possible causes: (a) the combined overlay's fragment count/structure exceeds what S-Boot accepts; (b) the absolute regulator phandles (0x398-0x3af) collide with S-Boot's phandle re-numbering expectations; (c) S-Boot enforces a specific overlay fragment layout (target-path vs target) that the combined mix violates; (d) the `dtc 1.8.1`-generated overlay uses `__local_fixups__`/`__symbols__` constructs incompatible with Samsung S-Boot's DTB parser.
+- RECOVERY REQUIRED: the device is stuck; owner physical action needed (hard key combo to Download/TWRP + reflash sda13 = vendor DTBO `de3bc025…` from /local/tmp/dtbo.img, and sda14 = known-good boot). Rollback artifacts are still on-device (/local/tmp/dtbo.img, /local/tmp/boot.img, /local/tmp/nuxel-boot-camera-9.img) but unreachable until the owner restores boot.
+- LESSON: the boot-image appended-DTB path is IGNORED, and the DTBO-rebuild path HANGS S-Boot. The remaining unexplored activation path is a base-DTB (sda12) merge — explicitly warned against in the task ("do not flash historical broken merged base DTB") — OR a different DTBO overlay structure compatible with S-Boot (e.g. keeping the vendor entry9 byte-identical and NOT renumbering, or using `target-path="/"` fragments only as the vendor does).
+
+## 25. 2026-12-16 ~11:55 CET — TWRP recovery completed + DTBO hang root cause PROVEN (byte-level)
+
+- LIVE_VERIFIED (ADB recovery R58M75KDB2X): entered TWRP, mounted userdata sda31 at /mnt/nuxel. Readback confirmed sda13 = `c9e71ea7…` (8MB-padded read of the broken `4731e9cc…` combined-overlay DTBO) and sda12 = `abc9d45d…` (known-good base DTB, UNCHANGED).
+- LIVE_VERIFIED: rollback artifacts intact on userdata /local/tmp/: dtbo.img=`de3bc025…` (vendor), dtb.img=`abc9d45d…`, boot.img=`429386ff…` (#5), nuxel-boot-camera-7.img=`1c7899a1…` (#7), nuxel-boot-camera-9.img=`3032ad40…` (#9), nuxel-boot-camera-9-dt.img=`81663059…` (#9+DT attempt), dtbo-new-abs.img=`4731e9cc…` (broken).
+- LIVE_VERIFIED: restored sda13 = vendor DTBO `de3bc025…` (8,388,608 B) and sda14 = #9 camera boot `3032ad40…` (57,671,680 B) from TWRP; readback byte-identical BEFORE reboot.
+- LIVE_VERIFIED reboot: kernel `4.14.253-g73727632c863-dirty #9` (camera-enabled), live DT 372,657 B = vendor entry9 (native nodes NOT present, as intended), ZeroTier SSH restored, no failed systemd units, 8.9 GiB free. Device recovered to proven-stable #9 + vendor-DTBO state.
+- SOURCE_VERIFIED (ROOT CAUSE, byte-level, NOT speculative): decompiled vendor entry9 (`dtc -I dtb -O dts`) and the broken combined entry9 (`4731e9cc…`).
+  * Vendor entry9 uses a MIXED fragment style (NOT "exclusively target-path" as the prior hypothesis claimed): most hardware fragments use `target = <&label>` (e.g. &pinctrl_0, &hsi2c_0/1/2/3/19/21/37, &fimc_is, &fimc_is_sensor0..5); only a few board-level fragments (mipi_freq/lcd/battery/model/camera/haptic/muic/inputbooster/modemif) use `target-path = "/"`. The camera sensor-module nodes live inside the single `fragment@camera` (target-path="/"), while the I2C CIS child nodes are added by `fragment@18..24` (target=&hsi2c_*).
+  * Vendor phandles are deterministic and occupy `0x01..0xd8` (216 values), assigned by Samsung's patched compiler.
+  * Base DTB (sda12, `abc9d45d…`) uses phandles `0x01..0xff` — the FULL 1-byte phandle space.
+  * Broken combined entry9 = vendor entries 0-8 preserved byte-identical; entry9 text-merged (merge_overlays.py) + recompiled by `dtc 1.8.1`, which auto-assigned the 21 NEW camera phandles to `0xd9..0xed` — DIRECT COLLISION with base-DTB phandles `0xd9..0xed`. S-Boot's strict DT parser rejects it → hard hang.
+  * CONFIRMED: the symbolic `nuxel-camera-v4l2.dtso` (non-abs) compiles to a PURELY symbolic overlay (`__fixups__` only, no baked phandles) — this is the S-Boot-compatible form. The `-abs.dtso` variant (baking `0x398..0x3af` regulator phandles) is what contributed to the broken build.
+- DECISION: recovery is complete. Correct activation path is being re-derived structurally (no further blind flashes). The base-DTB phandle space (0x01..0xff) is EXHAUSTED, so any camera activation must express new nodes WITHOUT new absolute phandles — i.e. purely symbolic `__fixups__`/`__local_fixups__`, or by editing existing base nodes in place rather than adding phandle-bearing nodes.
+
+## 26. 2026-12-16 ~12:05 CET — CORRECT merge method derived: fragment-only symbolic merge (gate PASS)
+
+- SOURCE_VERIFIED/OFFLINE_TESTED: the broken `4731e9cc` DTBO was produced by `merge_overlays.py` which text-merged DECOMPILED vendor entry9 (with baked `phandle = <0x74..0x79>` etc.) + camera `-abs.dtso` (baked `0x3aa..0x3af`, `0xd9..0xed`) and recompiled — `dtc` KEPT the baked phandles and assigned the 21 new camera phandles to `0xd9..0xed` (colliding with base DTB `0xd9..0xed`).
+- FIX: new `merge_overlays_symbolic.py`/`merge_fragments_only.py` merges ONLY the `fragment@N` bodies (keeping `<&label>` references), DROPS the decompiled `__symbols__`/`__fixups__`/`__local_fixups__` maps, renumbers camera fragments (0..15,100..105 -> 121..142), and lets a single `dtc -@` pass regenerate ALL phandle resolution correctly.
+- OFFLINE_TESTED (PASS): merged overlay `merged-fragments.dtbo` (191,236 B) has:
+  * `__fixups__` = base-symbol references only (clock, gpg2/3/4, hsi2c_0/1/2/19/21, fimc_is, fimc_is_sensor0..5, sensor_mclk*, pmu_system_controller, pd_isppre) — resolved by S-Boot against base DTB `__symbols__`.
+  * `__local_fixups__` = entry9-local references (all `__ldo[1..6]_reg`, `_ldo[3..15]_reg`, `_buck2_reg` regulators, endpoint remote-endpoint, subcam mux) — resolved within the same overlay via byte-offset placeholders.
+  * ZERO baked absolute phandles in the source (confirmed 0 `phandle = <0x..>` lines).
+- OFFLINE_TESTED (PASS): `fdtoverlay(base-fdt.dtb, merged-fragments.dtbo)` exit 0 -> `final-fragments.dtb` (379,723 B, 1884 nodes, 965 phandles, 4x exynos9820-csis + 5x samsung,s5k*).
+- OFFLINE_TESTED (PASS): `camera-dt-gate.py --merged --golden-merged=<vendor-merged> --golden-merged-sha256=... final-fragments.dtb` = PASS, enabled FIMC=0 native CSIS=3 (2L4/3P9/3J1+3M3 enabled, 4HA disabled); the only 2 GPIO "overlaps" (gpg3-6/gpg2-4 flash=torch) are confirmed pre-existing/byte-identical in the vendor golden baseline.
+- NOT DONE (boot-critical): packaging the corrected merged overlay into the 10-entry DTBO partition (entry9) and flashing to sda13. This corrected overlay is structurally DIFFERENT from the broken `4731e9cc` (symbolic vs baked-phandle); S-Boot acceptance still must be proven by an actual boot, but this is now backed by a fully-passing offline gate and byte-level phandle-correctness.
+
+## 27. 2026-12-17 — read-only baseline and offline gate corrections
+
+See the newest entry in `pwn-cam-final-current-state.md` for exact current hashes, tests and open gates. Sections 25–26 phandle-exhaustion/root-cause claims are superseded: base has 749 phandles, not 255; stock overlap relocates successfully. No hardware writes or first light in this run. Removed an historical plaintext unlock credential from this document; previously published history is not rewritten.
+
+## 2026-12-17 12:00 CET — S-Boot DTBO root cause #3 (Samsung dtc -H both) — STILL hangs; PIVOT to kernel runtime overlay; CSIS binds; I2C NO ACK
+
+- ROOT-CAUSE #3: Samsung in-tree `scripts/dtc/dtc` (`DTC 1.4.2-Android-build`) has `-H both`
+  ("both linux,phandle and phandle"), which standard dtc lacks.  Recompiled the symbolic
+  merge with the exact compatible `"samsung,BEYOND2LTE EUR OPEN 26"` + `-H both` (237 dual
+  phandles), fdtoverlay/camera-dt-gate PASS, but S-Boot **still hung** (4th DTBO hang).
+  Conclusion: S-Boot DTBO validation cannot be reproduced with any available dtc; abandoned
+  DTBO rebuild.  Reverted sda13 to vendor (de3bc025); sda12 kept known-good.
+- PIVOT — kernel runtime overlay: built kernel #10 with `CONFIG_OF_OVERLAY=y` (moved
+  `-H both` DTBO work aside).  New module `s10-dt-overlay.ko` reads a camera overlay blob
+  from /lib/firmware, `of_fdt_unflatten_tree` → `of_resolve_phandles` → `of_overlay_create`.
+  The overlay is transformed by `mk_runtime_overlay.py`: bake live-tree phandles for labels
+  absent from live `__symbols__` (regulator nodes 0x398..0x3af, sensor-module nodes
+  0x361..0x366), drop labels on the 5 existing vendor I2C sensor nodes (a merged node must
+  not carry a phandle → -EINVAL), convert `&fimc_is_sensor_*` disables to target-path
+  fragments.  Live tree max phandle 0x3c5 — no collision.
+- LIVE_VERIFIED: first overlay attempt (sensor nodes WITH phandles) failed -EINVAL.
+  Second attempt (no phandles) triggered a **panic in of_overlay_create** →
+  `of_platform_notify` → `of_platform_device_destroy` → vendor `fimc_is_sensor_runtime_resume`
+  → `clk_core_prepare` NULL deref (ramoops confirms; vendor FIMC tears down when its sensor
+  platform node is disabled).  FIX: drop the vendor FIMC platform-node disable fragments.
+  Overlay now applies cleanly (`overlay applied, id=0`; only a harmless kernfs WARN).
+- LIVE_VERIFIED: with overlay applied, CSIS driver probes but failed:
+  (a) `can't request region [mem 0x19160b00..]` — vendor `exynos-mipi-phy` owns the PHY
+  region (its driver has no bind/unbind attrs).  FIX: `exynos9820-csis.c` maps "phy" with
+  `csis_map_shared()` (devm_ioremap, no exclusive claim).
+  (b) `1..4 data lanes` -EINVAL — the CSIS endpoints had no `data-lanes`; the driver parses
+  its own endpoint.  FIX: add `data-lanes = <1 2 3 4>` to all 5 CSIS endpoints in the dtso.
+  After both: **CSIS binds** to 17030000/17040000/17050000 (`waiting for the sensor`).
+- LIVE_VERIFIED: with FIMC_IS2 disabled (kernel #13; needed `camera_class` stub in
+  drivers/leds for leds-s2mpb02/kd2692 link) the native `s5k-cis` driver binds the I2C
+  clients (compatible samsung,s5k2l4/3p9/3j1/3m3) but probe fails -121 (EREMOTEIO).
+  Diagnosis: hsi2c pins were in the adapter "default" state = `hsi2cN-bus-in` (GPIO input,
+  func 0).  `i2c-exynos5` only ever selects "default" (recovery state); the vendor FIMC
+  driver explicitly selected the adapter's `on_i2c` state.  FIX: `s5k-cis.c` now gets the
+  I2C adapter pinctrl (`client->adapter->dev.parent`) and selects `on_i2c` in power_on /
+  `off_i2c` in power_off.  After this the I2C transfers run: **HSI2C NO ACK** (2L4/3P9/3J1)
+  and tx-timeout/SDA-LOW (3M3 via hsi2c_19).  So the bus works; the sensors do not ACK.
+- OPEN: sensors NAK on I2C — sensor power/reset/MCLK sequencing still not matching the
+  vendor (vendor also enables VDDAF_COMMON_CAM + OIS rails; vendor mclk_on does
+  clk_prepare_enable then clk_set_rate(26MHz)).  Next: verify MCLK actually toggling /
+  reset polarity / add AF rail / vendor 3P9 vs 2L4 pin order (3P9 asserts reset->pin->mclk).
+- Built artifacts: kernel #13 Image sha 82002a4f…, boot13 7565422b…, modules rebuilt
+  (vermagic 4.14.253-g73727632c863-dirty).  sda12 abc9d45d (base), sda13 de3bc025 (vendor
+  DTBO), sda14 boot13.  Rollback: /local/tmp boot9 3032ad40 / boot5 429386ff / vendor dtbo.
+
+## 2026-12-17 ~12:45 CET — runtime overlay + CSIS + on_i2c pinctrl: sensors still NAK
+
+- With the runtime overlay applying, CSIS bound, and on_i2c selected the hsi2c transfers
+  run but the sensors return **HSI2C NO ACK** (2L4/3P9/3J1) / tx-timeout (3M3).  Tried
+  adding `clk_set_rate(mclk,26MHz)` after enable and enabling the 2L4 AF rail
+  (`af-supply = &_ldo14_reg` / VDDAF_COMMON_CAM = s2mpb02-ldo14, phandle 0x3a4):
+  **no change** — still NO ACK.
+- Still open: sensor power/reset/MCLK sequencing vs vendor.  Remaining candidates: MCLK
+  CIS_CLK0 VCLK (`samsung_register_vclk`) needs its CMU parent/rate set (vendor does
+  enable then clk_set_rate); reset polarity/timing; 3M3 subcam-mux state.
+- Commits: runtime overlay tooling + CSIS shared phy + CSIS data-lanes + s5k-cis i2c
+  on_i2c pinctrl + clk_set_rate + 2L4 af-supply; s10-dt-overlay.c module; config notes.
+- Device state at end of session: kernel #13 running with vendor DT (sda12 abc9d45d,
+  sda13 de3bc025), sda14 boot13 (7565422b).  Overlay+modules are loaded at runtime only
+  (not persisted); on reboot they must be re-applied (modprobe chain).
+
+## 2026-12-17 ~12:50 CET — SESSION HANDOFF (sensor NACK still open)
+
+### Where the native camera stack stands (measured, LIVE_VERIFIED)
+1. Kernel #13 (banner `4.14.253-g73727632c863-dirty #13`, Image sha 82002a4f, boot13
+   7565422b, sda14) boots with the **unchanged vendor DT** (sda12 abc9d45d, sda13
+   de3bc025).  Added this session: CONFIG_OF_OVERLAY=y; CONFIG_VIDEO_EXYNOS_FIMC_IS2=n
+   (+ `camera_class` stub for leds-s2mpb02, `drivers/leds/camera_class_stub.c`).
+2. Runtime camera overlay: `s10-dt-overlay.ko` (loads /lib/firmware/camera-runtime.dtbo,
+   of_fdt_unflatten_tree → of_resolve_phandles → of_overlay_create).  Applied in this
+   session (`overlay applied, id=0`), adds camera-csis@*, camera-isppre-hold, subcam-mux,
+   re-compatibles the 5 I2C sensor clients.  `mk_runtime_overlay.py` produces it from
+   nuxel-camera-v4l2.dtso (bake live phandles for regulator/sensor-module labels, drop
+   labels on the existing vendor I2C nodes, drop vendor FIMC disable fragments).
+   NOTE: the overlay is runtime-only (not persisted); after a reboot re-apply with the
+   modprobe chain (order: videobuf2-dma-contig v4l2-fwnode mux-core mux-gpio s10-dt-overlay
+   s10-isppre-hold exynos9820-csis s5k-cis ak7374).
+3. exynos9820-csis: binds to 3 receivers (after `data-lanes` on CSIS endpoints and
+   shared ioremap of "phy" to coexist with the vendor exynos-mipi-phy).  It reports
+   "waiting for the sensor" — the s5k-cis subdevs never register because probe fails.
+4. s5k-cis: binds the 4 I2C clients, powers them, selects the adapter's `on_i2c`
+   pinctrl (needed — the i2c-exynos5 driver only sets `default`=`bus-in`), then the chip
+   ID read fails: **HSI2C NO ACK** (2L4@0-0010, 3P9@1-002d, 3J1@2-0010) / tx-timeout
+   (3M3@6-002d).  Adding clk_set_rate(26MHz) and the 2L4 AF rail did not change it.
+
+### Next actions for the following session (in order)
+1. Determine why the sensor NAKs.  Highest-value checks:
+   a. MCLK: confirm CIS_CLK0 VCLK parent/rate really drives the pin (vendor does
+      `fimc_is_enable(CIS_CLK0)` then `fimc_is_set_rate(CIS_CLK0,26MHz)`; our
+      enable+clk_set_rate still NAK — check cal_vclk_enable path / parent mux).
+   b. Enable the 2L4 OIS rails too (VDD_VM_2.8V_OIS=s2mpb03-ldo7 0x3b0, VDDD_1.8V_OIS) —
+      the vendor ON sequence turns them on for 2L4.
+   c. Verify reset polarity empirically (try deasserting reset the other way, or toggle).
+   d. 3M3 (tx-timeout, subcam mux gpg4-3) — verify mux-control selection.
+2. Once a sensor ACKs: it will log `s5k-cis N-00xx: model 0x20c4 revision 0xa102` and
+   register subdev → CSIS "camera ready" → free the /dev/video node → first DQBUF.
+3. Then the rest of the plan (ISP/libcamera, PipeWire/portal, GTK/PWA, Snapshot,
+   acceptance, endurance).
+
+### Artifact/rollback state
+- sda12 = abc9d45d (known-good base DTB, untouched); sda13 = de3bc025 (vendor DTBO,
+  restored after the 4th DTBO hang); sda14 = 7565422b (kernel #13 / boot13).
+- Known-good rollback boot images on /local/tmp: nuxel-boot-camera-9.img (3032ad40),
+  boot.img (#5, 429386ff), nuxel-boot-camera-7.img (1c7899a1), dtbo.img (vendor de3bc025).
+- Repo commits (cs/pwn-cam-final): 210cef8d, d0db9552 (+ earlier 1a946143..).

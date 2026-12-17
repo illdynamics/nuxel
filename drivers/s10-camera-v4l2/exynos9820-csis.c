@@ -551,8 +551,8 @@ static void csis_fill_format(struct v4l2_mbus_framefmt *f, u32 code, u32 w, u32 
 	f->xfer_func = V4L2_XFER_FUNC_NONE;
 }
 
-/* get the active OR try sink format; 4.14 passes pad_config for TRY,
- * NULL for ACTIVE. */
+/* Downstream subdev ioctls pass the filehandle pad config even for
+ * ACTIVE requests. Only use the per-handle copy for explicit TRY. */
 static struct v4l2_mbus_framefmt *csis_get_sink_fmt(struct csis *c,
 						    struct v4l2_subdev_pad_config *cfg)
 {
@@ -563,13 +563,11 @@ static struct v4l2_mbus_framefmt *csis_get_sink_fmt(struct csis *c,
 
 static int csis_init_cfg(struct v4l2_subdev *sd, struct v4l2_subdev_pad_config *cfg)
 {
-	struct csis *c = sd_to_csis(sd);
 	unsigned int i;
 
 	for (i = 0; i < CSIS_NUM_PADS; i++)
 		csis_fill_format(v4l2_subdev_get_try_format(sd, cfg, i),
 				 MEDIA_BUS_FMT_SGRBG10_1X10, 2304, 1728);
-	c->fmt_sink = *v4l2_subdev_get_try_format(sd, cfg, CSIS_PAD_SINK);
 	return 0;
 }
 
@@ -577,6 +575,11 @@ static int csis_enum_mbus_code(struct v4l2_subdev *sd, struct v4l2_subdev_pad_co
 			       struct v4l2_subdev_mbus_code_enum *code)
 {
 	struct csis *c = sd_to_csis(sd);
+
+	if (code->which != V4L2_SUBDEV_FORMAT_TRY)
+		cfg = NULL;
+	else if (!cfg)
+		return -EINVAL;
 
 	if (code->pad == CSIS_PAD_SRC) {
 		if (code->index)
@@ -594,6 +597,11 @@ static int csis_enum_frame_size(struct v4l2_subdev *sd, struct v4l2_subdev_pad_c
 				struct v4l2_subdev_frame_size_enum *fse)
 {
 	struct csis *c = sd_to_csis(sd);
+
+	if (fse->which != V4L2_SUBDEV_FORMAT_TRY)
+		cfg = NULL;
+	else if (!cfg)
+		return -EINVAL;
 
 	if (fse->index || !csis_find_code(fse->code))
 		return -EINVAL;
@@ -618,6 +626,11 @@ static int csis_get_fmt(struct v4l2_subdev *sd, struct v4l2_subdev_pad_config *c
 {
 	struct csis *c = sd_to_csis(sd);
 
+	if (fmt->which != V4L2_SUBDEV_FORMAT_TRY)
+		cfg = NULL;
+	else if (!cfg)
+		return -EINVAL;
+
 	if (fmt->pad == CSIS_PAD_SRC) {
 		fmt->format = *csis_get_sink_fmt(c, cfg);
 		return 0;
@@ -634,11 +647,21 @@ static int csis_set_fmt(struct v4l2_subdev *sd, struct v4l2_subdev_pad_config *c
 	struct v4l2_mbus_framefmt *sink, *src;
 	u32 w, h;
 
+	if (fmt->which != V4L2_SUBDEV_FORMAT_TRY)
+		cfg = NULL;
+	else if (!cfg)
+		return -EINVAL;
+
 	if (fmt->pad == CSIS_PAD_SRC)
 		return csis_get_fmt(sd, cfg, fmt);
 
-	if (c->running && fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE)
-		return -EBUSY;
+	if (!cfg) {
+		mutex_lock(&c->lock);
+		if (c->running || vb2_is_busy(&c->queue)) {
+			mutex_unlock(&c->lock);
+			return -EBUSY;
+		}
+	}
 
 	f = csis_find_code(fmt->format.code) ?: &csis_formats[0];
 	w = clamp(ALIGN(fmt->format.width, CSIS_WIDTH_ALIGN), CSIS_MIN_WIDTH, CSIS_MAX_WIDTH);
@@ -653,6 +676,8 @@ static int csis_set_fmt(struct v4l2_subdev *sd, struct v4l2_subdev_pad_config *c
 	if (src != sink)
 		*src = *sink;
 	fmt->format = *sink;
+	if (!cfg)
+		mutex_unlock(&c->lock);
 	return 0;
 }
 
@@ -1210,7 +1235,10 @@ static int csis_probe(struct platform_device *pdev)
 	c->regs = csis_map(pdev, "csis");
 	c->top = csis_map_shared(pdev, "dma-top");
 	c->rst = csis_map_shared(pdev, "phy-reset");
-	c->phy = csis_map(pdev, "phy");
+	/* The vendor exynos-mipi-phy driver owns the PHY region (it cannot be
+	 * unbound via sysfs).  Map the PHY window shared (ioremap without an
+	 * exclusive region claim) so the native CSIS can drive the DPHY directly. */
+	c->phy = csis_map_shared(pdev, "phy");
 	c->dma = csis_map(pdev, "dma");
 	if (IS_ERR(c->regs) || IS_ERR(c->top) || IS_ERR(c->rst) || IS_ERR(c->phy) ||
 	    IS_ERR(c->dma))

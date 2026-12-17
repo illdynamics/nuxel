@@ -246,6 +246,15 @@ class OfflineGateTests(unittest.TestCase):
     def test_18_valid_dtbo_selected(self):
         r=self.runpy('camera-dt-gate.py','--board-rev','26','--dtbo-idx','1',self.dtbo)
         self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+    def test_vendor_platform_module_conflicts_with_native_csis(self):
+        for model in ('2l4', '3m3', '3p9', '3j1', '4ha'):
+            with self.subTest(model=model):
+                n = copy.deepcopy(self.nodes)
+                path = '/fimc-is_sensor_' + model + '@10'
+                n[path] = {'compatible': string('samsung,sensor-module-' + model)}
+                self.dt(n)
+                n[path]['status'] = string('disabled')
+                self.dt(n, accepted=True)
     def test_19_wrong_dtbo_selected(self):
         r=self.runpy('camera-dt-gate.py','--board-rev','26','--dtbo-idx','0',self.dtbo)
         self.assertNotEqual(r.returncode,0,r.stdout+r.stderr)

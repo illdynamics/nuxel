@@ -3350,12 +3350,13 @@ class NuxelBridgeService(dbus.service.Object):
             except OSError:
                 nodes = []
         # capture_verified is NEVER claimed without a real decoded frame.
-        private = False
+        # A missing or unreadable privacy policy must not advertise access.
+        private = True
         try:
             if privacy_provider is not None:
-                private = bool(privacy_provider.get_provider().camera_status().get("blocked"))
+                private = privacy_provider.camera_capture_blocked()
         except Exception:
-            private = False
+            logger.exception("Camera privacy policy unavailable")
         return {
             "success": True,
             "camera_present": len(nodes) > 0,
@@ -3402,12 +3403,14 @@ class NuxelBridgeService(dbus.service.Object):
         # PWNAGE-52000: the camera privacy gate is enforced before a new
         # capture can be stored.  Existing captures remain readable.
         try:
-            if privacy_provider is not None and privacy_provider.camera_capture_blocked():
-                return json.dumps({'success': False,
-                                   'error': 'Camera privacy gate is blocking capture',
-                                   'error_code': 'CAMERA_PRIVACY_BLOCKED'})
+            blocked = privacy_provider is None or privacy_provider.camera_capture_blocked()
         except Exception:
-            pass
+            logger.exception("Camera privacy policy unavailable")
+            blocked = True
+        if blocked:
+            return json.dumps({'success': False,
+                               'error': 'Camera privacy gate is blocking capture',
+                               'error_code': 'CAMERA_PRIVACY_BLOCKED'})
         try:
             import base64
             data = base64.b64decode(data_b64)

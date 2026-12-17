@@ -1,0 +1,28 @@
+name: Camera offline gates
+on:
+  pull_request:
+    paths:
+      - 'drivers/s10-camera-v4l2/**'
+      - 'kernel/s10plus/dts/**'
+      - 'tools/s10plus/**'
+      - '.github/workflows/camera-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install host DT tools
+        run: sudo apt-get update && sudo apt-get install -y device-tree-compiler openssl
+      - name: Synthetic boot, DT, trust and packaging regressions
+        run: |
+          python3 tools/s10plus/tests/test-camera-offline-gates.py -v
+          python3 tools/s10plus/tests/test-camera-handoff.py -v
+          python3 tools/s10plus/tests/test-camera-dtbo-pack.py -v
+      - name: Check patch whitespace
+        run: |
+          git show --check --oneline HEAD -- .github/workflows/camera-offline.yml tools/s10plus/camera-dtbo-pack.py tools/s10plus/fdt_binary.py tools/s10plus/tests/test-camera-dtbo-pack.py
+          git show --check --oneline HEAD^ -- kernel/s10plus/dts/nuxel-camera-v4l2.dtso tools/s10plus/camera-dt-gate.py tools/s10plus/tests/test-camera-offline-gates.py pwn-cam-final-current-state.md pwn-cam-final-run-ledger.md docs/a52-camera README.md
