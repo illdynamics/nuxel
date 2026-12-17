@@ -1,5 +1,40 @@
 # PWN CAM FINAL — current state and branch reconciliation
 
+
+## 2026-12-17 ~23:55 CET — ONYX MISSION 01 re-run #4 baseline reconciliation (PASS; supersedes the 20:45 entry below)
+
+Read-only live audit at source SHA `d0d34fe2` (== origin/cs/pwn-cam-final, fetch clean). **Material drift
+found**: the ledger's MISSION 02 checkpoint ("no deployment") was stale. A concurrent agent (`onyx768-03`,
+log ended 23:26) deployed the mission-02 artifacts and rebooted twice without committing or writing a ledger
+entry. Live state now: kernel **#13** still running (`4.14.253-g73727632c863-dirty`, built 12:05 CET), current
+boot **23:09:12 CET**; model string confirms rev26 BEYOND2LTE; boot-critical partitions unchanged (sda12
+`abc9d45d`, sda13 `de3bc025`, sda14 `7565422b`). Installed modules **are** the qualified HEAD artifacts
+(s5k-cis `b587968b`, csis `5ef47b24`, dt-overlay `56d560ca`, ak7374 `30e7dee9`, isppre `45bb0da1`; vermagic
+matches the running kernel) but **none are loaded**; deployed overlay is now the rear-only blob `5bf9e6e9`
+(13064 B), not applied this boot, live DT clean. All five I2C clients present and unbound (`6-0010` included —
+its earlier absence was an old-overlay artifact). No `/dev/media*` and no CSIS capture nodes this boot; the
+"video0/1/2 = exynos9820-csis" state is void. **Persistence regression**: `nuxel-camera-native.service` was
+deleted, so nothing auto-loads the camera stack at boot (only static `nuxel-camera-runtime`, not enabled).
+**Approval manifest `/etc/nuxel/camera/runtime-approved.json` is 0 bytes** (truncated 23:08:30 during a hang),
+so mission 03's written-manifest state is not live. Health: battery 100% Full/Good, thermals ≤44 °C, 9.1G free
+(92%), zero failed units; load average still ~13 (unexplained). Baseline correction: `/sys/firmware/fdt` sha is
+non-deterministic per boot (third distinct value at identical size) — use size/structure/model, not the hash.
+
+**New blocker, root-caused:** activating the stack panics the kernel. Verified from pstore `dmesg-ramoops-0`:
+`s5k_probe` reaches `v4l2_async_register_subdev` (so power-on, DFTMUX MCLK and the 2L4 chip-ID read **work**),
+then `csis_notify_bound → media_create_pad_link → media_add_link → __list_add_valid` data-aborts. Cause: the
+sensor subdev is never registered into a media device (`s5k-cis.c:1053/1161/1163/1173`; `v4l2-async.c:276-306`
+does no entity registration), so its `entity.links` stays zeroed while the only list init lives in
+`media_device_register_entity()` (`media-device.c:575`). Fix path for mission 03 re-run: register the remote
+subdev via `v4l2_device_register_subdev(&c->v4l2_dev, sd)` in `csis_notify_bound` before linking. Build env
+verified fresh (native GCC 15.3.1 aarch64, tree `/root/usbc-kernel-candidate`, utsrelease #13, Module.symvers;
+LD/OBJDUMP/NM/AR/STRIP override still required). Tests: host gates **24 passed / 1 failed** (`test_abi` needs
+Linux headers) and the ABI gate re-run natively on device => **PASS**, i.e. effective **25/25**. PR #126 open,
+unmerged (mergeStateStatus=DIRTY vs main's +2; `is_draft` is now null). Main's newer commits touch no camera
+paths. Dirty owner edits and untracked ONYX docs preserved. Next gate: MISSION 03 re-run (link-list fix →
+rebuild/re-qualify → regenerate manifest → guarded activation on a clean boot). Subjective BAM-O-METER 7/10;
+actual test results above stand on their own (verification-only mission, zero hardware writes, 0 reboots).
+
 ## 2026-12-17 ~20:45 CET — ONYX MISSION 01 baseline reconciliation (PASS; supersedes 12:50 entry below)
 
 Read-only live audit at source SHA `3e6782ad` (branch up to date with origin; main +2

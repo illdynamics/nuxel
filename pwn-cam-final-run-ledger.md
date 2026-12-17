@@ -795,3 +795,131 @@ elevated load average (~12), rootfs at 92%.
 BAM-O-METER (subjective): **8/10** — the build blocker was real and is now documented with a working
 invocation, and three modules plus two overlays are genuinely qualified; but nothing has touched
 hardware yet, so no frame exists. Actual test evidence above stands on its own.
+
+### ONYX MISSION 01 re-run #4 — BASELINE RECONCILIATION — PASS with material live drift (2026-12-17 ~23:29–23:55 CET)
+
+Fourth execution of mission 01. Unlike runs #1–#3 (ALREADY_VERIFIED), this run found **real
+drift**: the ledger's latest checkpoint (MISSION 02 PASS, "no deployment") is stale relative to
+the device. A concurrent agent (`onyx768-03`, guarded-runtime-deployment, log ended 23:26 CET)
+deployed the mission-02 artifacts and rebooted twice; it committed nothing and never wrote a
+ledger entry, so no document recorded any of it until now.
+
+**Repo / PR state (fresh).** HEAD `d0d34fe204e09bd40f76de4403b8415aeb0ce5d0` == origin/cs/pwn-cam-final
+(`git fetch --all --prune` clean). `git rev-list --left-right --count origin/main...HEAD` = **2 / 35**
+(merge-base `9cdf9990`; main's +2 are `8a9d0a1a` #129 NFC v0.9.90-beta and `2631d400` #135 BTAUDIO
+v0.9.81-beta). **No camera-path overlap**: `git diff --name-only HEAD...origin/main | grep -iE
+"camera|csis|s5k"` returns nothing, so no coordination conflict with main's newer work. PR #126 via
+`gh api`: state=**open**, mergedAt=null, mergeStateStatus=DIRTY — kept open/unmerged per contract.
+Correction to prior entries: `is_draft` now returns **null** (not draft); earlier ledger said isDraft=true.
+Dirty work preserved untouched: modified `pwn-cam-final.md` (+493/−217) and untracked
+ONYX-CAMERA-MISSIONS/ (2.1M), cam.md, nuxel-cam2.md. Only the three status markdown files were committed.
+
+**Live inventory (read-only, ssh root@10.11.12.99, 23:36–23:45 CET).**
+- Model: DT `model` = "Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820" (rev26 confirmed).
+  `/sys/devices/soc0/model` is empty — use the DT string, not soc0.
+- Kernel **#13 still running**: `4.14.253-g73727632c863-dirty SMP PREEMPT Thu Dec 17 12:05:15 CET 2026`.
+  Current boot **23:09:12 CET** (uptime 27 min at 23:36). Boots today per `journalctl --list-boots`:
+  `-3` 12:45→13:46, `-2` 13:47→22:54, `-1` **22:54:31→23:06:30** (ended by a kernel panic), `0` 23:09:12→now.
+- Config (`/proc/config.gz`): `CONFIG_OF_OVERLAY=y`, `CONFIG_VIDEO_EXYNOS=y`, MFC/GDC/TSMUX/REPEATER=y,
+  `# CONFIG_VIDEO_EXYNOS_FIMC_IS2 is not set`. Unchanged from the #13 baseline.
+- **Boot-critical partitions unchanged** (read-only sha256 prefixes): sda12 `abc9d45d`, sda13 `de3bc025`,
+  sda14 `7565422b` — equal to the known-good set. No boot writes since handoff.
+- **Installed modules are now the mission-02 qualified HEAD artifacts** (mtime 22:53), hashes match the
+  ledger table exactly: s5k-cis `b587968b`, exynos9820-csis `5ef47b24`, s10-dt-overlay `56d560ca`,
+  ak7374 `30e7dee9`, s10-isppre-hold `45bb0da1`. vermagic of installed s5k-cis =
+  `4.14.253-g73727632c863-dirty SMP preempt mod_unload modversions aarch64` == running kernel.
+  **None are loaded on the current boot** (`lsmod` shows no s5k/csis/overlay/isppre/mux entries).
+- **Deployed overlay replaced**: `/lib/firmware/camera-runtime.dtbo` = `5bf9e6e9…`, 13064 B (the mission-02
+  rear-only blob), superseding `b15248c1…`, 13006 B, mtime 13:41. Not applied this boot; live DT has
+  **zero** camera-* / subcam-mux nodes (`/sys/firmware/devicetree/base` clean).
+- I2C clients: all five present and **UNBOUND** — `0-0010`, `1-002d`, `2-0010`, `6-0010`, `6-002d`.
+  Baseline correction: `6-0010` (4HA) exists on a clean boot; its earlier absence was an artifact of the
+  old overlay applied at boot, as mission 03 concluded.
+- V4L2 inventory this boot: **no `/dev/media*`**, and no CSIS capture nodes — `/dev/video6..12`, `video50`,
+  `video155` are the in-kernel Exynos multimedia devices only (s5p-mfc, jpeg, gdc, scaler). The
+  "video0/1/2 = exynos9820-csis capture" state from earlier entries is **not current**.
+- **Persistence regression**: `nuxel-camera-native.service` was disabled *and deleted* by mission 03
+  (copy kept in `/root/cam-m03-rollback-20261217/`). Only `nuxel-camera-runtime.service` (**static, not
+  enabled**) and `nuxel-camera-portal.service` (disabled) remain. The camera stack therefore does **not**
+  auto-load at boot any more — the ledger's "persisted via nuxel-camera-native.service" claim is void.
+- **Approval manifest is empty**: `/etc/nuxel/camera/runtime-approved.json` = **0 bytes**, birth/modify
+  `23:08:30`. Mission 03 recorded writing a 694 B manifest (`4a48f6e8…`); it was truncated during the
+  hang that followed. Guarded activation will fail closed on an empty JSON, so mission 03's "manifest
+  written" state is not live and must be regenerated before any re-activation.
+- pstore: `dmesg-ramoops-0` (27218 B, 23:08) holds the panic; `pmsg-ramoops-0` (4479 B, 23:09). No other entries.
+- Health: battery **100% Full / Good** (Mains); thermal BIG 42 °C, MID 44, LITTLE 44, G3D 36, ISP 36, ac 31.3,
+  batt 28.9; rootfs `/dev/sda31` 98G used / **9.1G free (92%)**; MemFree 5.0G of 7.6G; `systemctl --failed` = **0**.
+  Load average still **13.04/13.37/11.43** — elevated and still unexplained (carried, not investigated).
+- Baseline correction on FDT identity: `/sys/firmware/fdt` sha256 is now `9f129c3a…`, the **third distinct
+  value across boots** (`eac8233a` pre-reboot, `06f3c6f8` after the first reboot) at identical size
+  (372657 B). The blob sha is non-deterministic per boot — never use it as a baseline identity proof; use
+  size + unflattened structure + model string instead.
+
+**New blocker, root-caused with evidence: kernel panic on sensor async registration.**
+Verified directly from `/sys/fs/pstore/dmesg-ramoops-0` (not taken on trust):
+```
+el1_da → do_translation_fault → die → panic
+__list_add_valid+0x18/0x84
+media_add_link+0x4c/0x88
+media_create_pad_link+0x54/0x144
+csis_notify_bound+0x34/0x48 [exynos9820_csis]
+v4l2_async_test_notify+0x120 / v4l2_async_register_subdev+0x84/0x108
+s5k_probe+0x8e8/0xb18 [s5k_cis] → i2c_device_probe → s5k_driver_init → modprobe finit_module
+```
+Positive signal: `s5k_probe` reached async registration, so power-on, the DFTMUX MCLK gate and the
+**chip-ID read on 2L4 succeeded** — the `ddbf39c8` fix is functionally alive. The failure is in media-graph
+link creation, not sensor I2C.
+
+Mechanism (exact source locations):
+- `drivers/s10-camera-v4l2/s5k-cis.c:1053` allocates the context with `devm_kzalloc` → `s->sd.entity.links`
+  starts as `{NULL, NULL}`; `:1161` sets `entity.function`, `:1163` calls `media_entity_pads_init()`,
+  `:1173` calls `v4l2_async_register_subdev(&s->sd)`. It **never** calls `v4l2_device_register_subdev()` and
+  never sets `s->sd.v4l2_dev`.
+- `drivers/media/v4l2-core/v4l2-async.c:276-306` — `v4l2_async_register_subdev()` only matches notifiers; it
+  performs no entity registration.
+- The only `INIT_LIST_HEAD(&entity->links)` is in `media_device_register_entity()`
+  (`drivers/media/media-device.c:559`, list init at `:575`), reached from
+  `v4l2_device_register_subdev()` (`drivers/media/v4l2-core/v4l2-device.c:154-189`) when `v4l2_dev->mdev` is set.
+- So the sensor entity's link list is never initialized, and `csis_notify_bound`
+  (`drivers/s10-camera-v4l2/exynos9820-csis.c:1091-1097`) → `csis_create_sensor_link` (`:1078-1088`) →
+  `media_create_pad_link(&sensor_entity, 0, &c->sd.entity, 0)` → `media_add_link(&source->links)`
+  (`drivers/media/media-entity.c:689`, helper at `:634-645` doing `list_add_tail(&link->list, head)`)
+  dereferences the zeroed head → NULL data abort.
+- Contrast that confirms it: CSIS's own entities survive because probe calls
+  `v4l2_device_register_subdev(&c->v4l2_dev, &c->sd)` with `c->v4l2_dev.mdev = &c->mdev` set beforehand;
+  the remote sensor gets no such treatment. Note CSIS also defers `media_device_register()` to
+  `csis_notify_complete` (`exynos9820-csis.c:1105-1119`), i.e. after all bound callbacks.
+
+**Proposed next experiment (mission 03 re-run, not executed here).** In `csis_notify_bound`, register the
+remote subdev into CSIS's v4l2 device before creating the link — `v4l2_device_register_subdev(&c->v4l2_dev, sd)`
+(and unregister on unbind) — or have `s5k_probe` associate its subdev with the host `v4l2_dev`. Rebuild
+exynos9820-csis (and s5k-cis if touched) from `/root/usbc-kernel-candidate` against the same ABI using the
+mission-02 workaround (`make -C … M=<dir> CC=gcc LD=ld OBJDUMP=objdump NM=nm AR=ar STRIP=strip modules`),
+re-qualify vermagic + sha256, regenerate a non-empty approval manifest, then activate on a clean boot.
+
+**Build environment (verified fresh, native Linux only).** On-device tree `/root/usbc-kernel-candidate`:
+GCC **15.3.1 20260722 (Red Hat 15.3.1-1)** aarch64; `include/generated/utsrelease.h` =
+`"4.14.253-g73727632c863-dirty"`; `Module.symvers` present (591343 B, 12:09); `make kernelversion` prints
+4.14.253 but still fails on the missing kbuild-default Android toolchain path
+(`./toolchain/gcc-cfp/.../aarch64-linux-android-gcc`) — the LD/OBJDUMP/NM/AR/STRIP override remains required.
+Device-staged sources match HEAD exactly: s5k-cis.c `44d6c5d2`, exynos9820-csis.c `eff73f26`,
+s10-dt-overlay.c `009cd0e2`. Observation (not a blocker): the tree reports UTS_RELEASE 4.14.253 but carries a
+post-5.15-style media API (`media_create_pad_links()`, `u16` pad arguments).
+
+**Tests (fresh at HEAD `d0d34fe2`).** Host: `python3 -m pytest tools/s10plus/tests/test-camera-{handoff,runtime,first-light,dtbo-pack}.py -q`
+=> **24 passed, 1 failed**; the only failure is `test-camera-first-light.py::TestLight::test_abi`
+(`fatal error: 'linux/videodev2.h' file not found` — Linux-only by design). That gate was re-run natively on
+device against the #13 uapi headers using the test's own generated source
+(`gcc -x c -fsyntax-only -I include/uapi -I include -I arch/arm64/include -`) => **PASS**.
+Effective offline gate result: **25/25**. No hardware experiment was performed by this mission.
+
+Result: MISSION 01 = **PASS** (baseline reconciled; ledger corrected against live state). Reboot count this
+mission: **0** (the two reboots belong to the concurrent mission-03 run, boot `-1` at 22:54:31 and the panic
+reboot at 23:09:12). Flash count: **0**. Hardware writes: **0**. Next gate: MISSION 03 re-run — fix the
+sensor-entity link-list defect above, rebuild/re-qualify, regenerate the approval manifest, then guarded
+activation on a clean boot. Open items carried: 3M3 subcam-mux binding (untested since the panic), empty
+approval manifest, loss of boot persistence for the camera stack, dmesg wrap hiding probe logs, elevated load
+average (~13), rootfs at 92%.
+BAM-O-METER (subjective): **7/10** — the baseline is now accurate and the panic has a precise source-level
+root cause with a concrete fix path, but no frame exists yet and the device lost its boot persistence. Actual
+test evidence above stands on its own (25/25 offline gates, read-only live audit).

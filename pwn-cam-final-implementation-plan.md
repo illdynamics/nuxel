@@ -2,6 +2,17 @@
 
 This addendum supersedes any older instruction to flash a modified DTBO or assume #9 is running. Read current-state and run ledger first. Preserve existing plan below.
 
+**ONYX MISSION 01 re-run #4 (2026-12-17 ~23:55 CET, PASS — supersedes the entries below):** step 1 is
+re-verified at HEAD `d0d34fe2` with material corrections. Steps 2–3 are **partially done by a concurrent agent**:
+the mission-02 qualified modules (`b587968b`, `5ef47b24`, `56d560ca`, `30e7dee9`, `45bb0da1`) and the rear-only
+overlay blob `5bf9e6e9` are installed/deployed on device, but nothing is loaded, the DT tree is clean, boot
+persistence was deleted (`nuxel-camera-native.service` removed) and `/etc/nuxel/camera/runtime-approved.json`
+is **0 bytes**. Activation panics: `csis_notify_bound → media_create_pad_link → media_add_link` dereferences a
+never-initialized sensor `entity.links`. Remaining step-3 work is therefore the link-list fix in
+`exynos9820-csis.c` (register the remote subdev before linking), rebuild + requalification against the #13 ABI,
+manifest regeneration and guarded activation on a clean boot. No boot-critical writes pending; no owner action
+required yet for this mission.
+
 **ONYX MISSION 01 status (2026-12-17 ~20:45 CET, PASS):** step 1 complete — baseline at
 `3e6782ad` verified live and recorded (run-ledger "ONYX MISSION 01" section). Kernel #13
 running; boot-critical hashes unchanged; runtime overlay applied and now persisted via
