@@ -402,7 +402,14 @@
 &fimc_is_sensor4 { status = "disabled"; };
 &fimc_is_sensor5 { status = "disabled"; };
 
-
+/* These separate root-level platform modules also belong to FIMC-IS2.
+ * Disabling the core/receiver nodes does not disable their siblings. Symbols
+ * are supplied by the selected vendor board overlay, so compose after it. */
+&fimc_is_sensor_2l4 { status = "disabled"; };
+&fimc_is_sensor_3m3 { status = "disabled"; };
+&fimc_is_sensor_3p9 { status = "disabled"; };
+&fimc_is_sensor_3j1 { status = "disabled"; };
+&fimc_is_sensor_4ha { status = "disabled"; };
 
 /* The vendor exynos-pd driver registers pd_isppre via of_genpd_add_provider_simple
  * (implicit #power-domain-cells=0); declare it explicitly so the standard

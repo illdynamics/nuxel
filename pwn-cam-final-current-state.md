@@ -1,5 +1,48 @@
 # PWN CAM FINAL — current state and branch reconciliation
 
+## 2026-12-17 — fresh read-only audit; #9 running, camera activation remains NO-GO
+
+This entry supersedes conflicting historical baselines below. **Overall PARTIAL / boot-critical work BLOCKED; zero physical frames verified.** No phone writes, module loads, camera-node opens, streaming, reboot or flash in this run.
+
+- **LIVE_VERIFIED:** strict existing-key SSH; beyond2lte rev26; running `4.14.253-g73727632c863-dirty #9`. Full current BOOT/DTB/DTBO/RECOVERY and active FDT captured off-device using `scripts/camera_readback_host.py`, with source-before/source-after/host hashes equal. Kernel sysfs `PARTNAME` independently identifies the partitions; by-name links/lsblk labels are absent. Private evidence: `~/Nuxel-private-camera-recovery/readback-20261217T1001Z/`; diagnostics and reconciliation: sibling `audit-20261217T095947Z/`. Do not commit these directories.
+- BOOT SHA256 `a408554a415e8bb12a588d67068b9a157091eeb3cb13c187da50f5fd2b58081f`, 57,671,680 bytes. Embedded raw Image SHA256 `14092ead87fc8fcfd89845611187582495c58d79f767b4acfed4f913ef4f0644` (#9). BOOT is **not** the old `3032ad40…` image. It contains an appended 383,179-byte camera FDT (`e7e91bd82efc3f33bcdf7ea0cd696ff360b317e29a2cfe01c2f694477e0dfcf5`, four native CSIS nodes); active FDT has **zero** native CSIS nodes. Exact bootloader tree-selection proof remains open.
+- DTB SHA256 `abc9d45d3745866346fd94c7c04028cc2c62ade4dd274b400dbbfec0c2ef4780`; DTBO `de3bc02526c66647992a744608fdf61548823866e822a7400619d74126095c23`; each 8,388,608 bytes. RECOVERY `4cc71d6277e020cdec729b85934cfb6111e9abee8db2fbcc344aad3173335d87`, 67,633,152 bytes. Active FDT `c11ffb1be532b80689123c5de604e4cb13e757206eca591e917f8798713ac97f`, 372,657 bytes. Readback is **not** signed authorization or newly tested recovery.
+- **Health NOT fully qualified:** ~10.5h uptime, load ~13, 12 D-state threads (mostly TZ workers plus other kernel workers), two failed units including a fingerprint owner-window service. These are observations, not a proven camera regression or proof every D-state kernel worker is abnormal. Battery 33%, 28.3°C; phone free space 9.4GiB, host 26GiB. No native media nodes. ADB/Heimdall available on host, but no current ADB device; physical recovery was not exercised. Owner coordination requested before live changes because other phone work may be active.
+
+### Corrected DT evidence and tested fixes
+
+**SOURCE_VERIFIED/OFFLINE_TESTED:** the prior claim that base phandles exhaust an 8-bit space and prove the S-Boot hang is false. Current base has **749** phandles (max 749/0x2ed), vendor overlay 216; all 216 numbers overlap before relocation. Stock `fdtoverlay(base, entry9)` succeeds, yielding 944 unique phandles (max 965). Upstream libfdt relocates overlay phandles/local references; overlapping input numbers alone do not prove a collision. See [libfdt overlay implementation](https://github.com/dgibson/dtc/blob/main/libfdt/fdt_overlay.c). S-Boot hang root cause and compatibility of rebuilt overlays remain **UNPROVEN**. The untracked `fix_sboot_compatible.py` was left untouched; its bootloader claims are not certified.
+
+- Fixed graph gate blind spot: `samsung,sensor-module-*` platform devices are vendor FIMC owners too. Original candidate passed the old gate despite five enabled vendor modules; strengthened gate rejects it. Disable the five exact board-overlay module symbols in the symbolic camera DTS. The corrected sequential merge SHA256 is `982dbb0d9b1327c38c6335da83a0f692c076e88ffb98d2989478a72bb45a0ab1`; graph reports FIMC=0/native CSIS=3, and 2L4/3J1/3M3/3P9 I2C handoff passes. This is **not a deployable combined Samsung overlay** or sensor power/stream qualification.
+- Binary FDT parser now rejects conflicting `phandle`/`linux,phandle` aliases.
+- Replaced the legacy hardcoded DTBO repacker with a refusal pointing to `tools/s10plus/camera-dtbo-pack.py`. New explicit offline tool preserves full partition size, other entries, offsets, extended metadata and exact board identity; refuses overwrite, unknown nonzero trailer on changed payloads, and unsupported layouts. Current DTBO has 2,262 nonzero bytes in the first 4,000 bytes after its declared container end: do not silently discard or overwrite them. An exact unchanged-entry9 packing reproduces the full partition hash byte-for-byte, including this trailer. Changed candidate packaging remains blocked pending trailer analysis.
+- Added source-only CI for boot/DT/trust, handoff and packaging regressions. Local: **52 offline-gate tests + 3 handoff tests + 10 packaging tests pass**; A52 bridge/media/frontend/portal/diagnostic suite passes. Historical portal tests do not establish standards compliance or hardware enforcement. Clean kernel compilation, modpost, live load/unload, provider/portal runtime and all physical acceptance remain unverified in this run.
+
+### Failed gates and reproducible evidence
+
+Commands, JSON and compiler diagnostics are retained in the private evidence directories. Initial new packer test `test_exact_noop` failed because it rounded an unchanged unaligned container total; fixed to retain total when payload fits, then all ten tests passed. First real no-op packing rejected nonzero trailer; permit byte-identical payload only, retain rejection for changed payload; real no-op now exact. Old candidate fails strengthened exclusivity; corrected candidate passes. `camera-dt-diff.py --baseline vendor-merged.dtb --candidate camera-merged.dtb` rejects 239 unapproved changes: no audited exact-property allowlist was supplied, and no blanket exception was added. Final semantic-delta/release/S-Boot gates remain open. The final corrected tree versus active-tree `dt-merge-verify.py` run rejects 518 unapproved semantic deltas (includes bootloader additions); `camera-release-gate.py` rejects the unsigned raw capture with missing mandatory signed options. These are expected fail-closed results, not release passes. Pytest also passes all 13 packaging/handoff tests; shellcheck passes the A52 runner.
+
+Repository start `625804bb`; fetched all remotes; local `main` is stale (`122f48d1`), `origin/main=8a9d0a1a`. Inspected all 168 remote refs via path-limited history, stable patch identities and per-file comparison, including generic branch names; retained newer driver/gate code instead of wholesale old-branch merges. Private `patch-identity.json` records comparisons. Existing unrelated branch ancestry and owner edits (`pwn-cam-final.md`, untracked helper) preserved. No version/tag/merge.
+
+### Required gates still open
+
+| Gate | Current evidence/status |
+|---|---|
+| Fresh backups / boot container | LIVE_VERIFIED readbacks; OFFLINE_TESTED raw Image/header/container; recovery trial and owner-signed manifest BLOCKED |
+| Exact boot DT selection / S-Boot candidate | BLOCKED: appended camera tree differs from active vendor tree; no validated activation artifact |
+| Camera semantic delta / container trailer | FAILED/OPEN: exact allowlist and nonzero trailer analysis required |
+| Kernel clean build / module ABI / failure paths | Historical #9 build only; fresh reproducible qualification NOT TESTED |
+| Five sensors / DQBUF / processed preview | NOT VERIFIED, no native binding or physical frames |
+| Controls / AF / OIS / flash / auxiliary | NOT VERIFIED; 4HA native driver absent |
+| GTK / PWA / independent app still and microphone video, each lens | NOT TESTED; no recorded media PASS |
+| Public portal / per-client restrictions / privacy revoke | NOT VERIFIED; existing offline tests insufficient |
+| Gallery persistence / A/V sync / endurance / suspend / reboots | NOT TESTED |
+| GPU/audio/phone/NFC/network regression | Full functional/owner baseline NOT TESTED |
+| Release-ready packaging / fresh install / remote CI | NOT VERIFIED; new CI definition only until remote execution |
+
+Next owner inputs: confirm maintenance/physical availability and whether concurrent phone work is active; identify existing approved camera trust registration/public key and independently verified public fingerprint (no secret contents). No request to flash is pending. Engineering must first finish boot-selection/trailer analysis, minimal rear-only DT/resource audit, semantic delta and fresh build; then present exact bytes and recovery plan for owner signature and explicit boot-critical approval. Do not retry vendor STREAMON or any historical failed DTBO.
+
+
 ## 2026-12-16 01:40 CET — live revalidation: running #5 (not #7), #9 built on disk; 3P9 link-freq root cause; overlay contract gaps
 
 **Revalidated live (SSH root@10.11.12.99, uptime ~1 h):**
