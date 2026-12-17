@@ -224,6 +224,11 @@ struct s5k {
 	bool mux_selected;
 	struct pinctrl *pins;
 	struct pinctrl_state *pins_idle, *pins_active;
+	/* I2C adapter bus pinctrl: on_i2c muxes the bus pins to the I2C
+	 * function; the adapter's own "default" state is the GPIO-input
+	 * recovery state, so the sensor selects on_i2c explicitly. */
+	struct pinctrl *i2c_pins;
+	struct pinctrl_state *i2c_on, *i2c_off;
 	struct gpio_desc *reset;
 	struct clk *xclk;
 
@@ -371,6 +376,11 @@ static int s5k_power_on(struct device *dev)
 		gpiod_set_value_cansleep(s->reset, 0);
 	}
 
+	if (!IS_ERR_OR_NULL(s->i2c_pins) && !IS_ERR_OR_NULL(s->i2c_on)) {
+		ret = pinctrl_select_state(s->i2c_pins, s->i2c_on);
+		if (ret)
+			goto err_reset;
+	}
 	usleep_range(20000, 22000);
 	return 0;
 
@@ -396,6 +406,8 @@ static int s5k_power_off(struct device *dev)
 	clk_disable_unprepare(s->xclk);
 	if (pinctrl_select_state(s->pins, s->pins_idle))
 		dev_err(dev, "failed to restore idle pins\n");
+	if (!IS_ERR_OR_NULL(s->i2c_pins) && !IS_ERR_OR_NULL(s->i2c_off))
+		pinctrl_select_state(s->i2c_pins, s->i2c_off);
 	while (s->enabled)
 		regulator_disable(s->supplies[--s->enabled].consumer);
 	if (s->mux_selected) {
@@ -1058,6 +1070,21 @@ static int s5k_probe(struct i2c_client *client)
 	if (IS_ERR(s->pins_idle) || IS_ERR(s->pins_active))
 		return dev_err_probe(dev, -EINVAL,
 				     "sensor/adapter needs default+active pin states\n");
+
+	/* I2C adapter bus pins: on_i2c is the active I2C function mux. */
+	s->i2c_pins = devm_pinctrl_get(client->adapter->dev.parent);
+	if (!IS_ERR(s->i2c_pins)) {
+		s->i2c_on = pinctrl_lookup_state(s->i2c_pins, "on_i2c");
+		if (IS_ERR(s->i2c_on))
+			s->i2c_on = NULL;
+		s->i2c_off = pinctrl_lookup_state(s->i2c_pins, "off_i2c");
+		if (IS_ERR(s->i2c_off))
+			s->i2c_off = NULL;
+		dev_info(dev, "i2c pinctrl: on=%s off=%s\n",
+			 s->i2c_on ? "yes" : "no", s->i2c_off ? "yes" : "no");
+	} else {
+		dev_info(dev, "no i2c adapter pinctrl (%ld)\n", PTR_ERR(s->i2c_pins));
+	}
 
 	/* All resources acquired. Logical one asserts the active-low reset. */
 	ret = gpiod_direction_output(s->reset, 1);

@@ -102,6 +102,7 @@
 						reg = <0>;
 						csis_2l4_ep: endpoint {
 							remote-endpoint = <&s5k2l4_out>;
+							data-lanes = <1 2 3 4>;
 						};
 					};
 				};
@@ -140,6 +141,7 @@
 						reg = <0>;
 						csis_3p9_ep: endpoint {
 							remote-endpoint = <&s5k3p9_out>;
+							data-lanes = <1 2 3 4>;
 						};
 					};
 				};
@@ -178,12 +180,14 @@
 						reg = <0>;
 						csis_3j1_ep: endpoint {
 							remote-endpoint = <&s5k3j1_out>;
+							data-lanes = <1 2 3 4>;
 						};
 					};
 					port@1 {
 						reg = <1>;
 						csis_3m3_ep: endpoint {
 							remote-endpoint = <&s5k3m3_out>;
+							data-lanes = <1 2 3 4>;
 						};
 					};
 				};
@@ -222,6 +226,7 @@
 						reg = <0>;
 						csis_4ha_ep: endpoint {
 							remote-endpoint = <&s5k4ha_out>;
+							data-lanes = <1 2 3 4>;
 						};
 					};
 				};

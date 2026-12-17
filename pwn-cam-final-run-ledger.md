@@ -318,3 +318,49 @@ Historical sections 11, 13.2 and 15 retain the agent's original hypothesis for t
 ## 27. 2026-12-17 — read-only baseline and offline gate corrections
 
 See the newest entry in `pwn-cam-final-current-state.md` for exact current hashes, tests and open gates. Sections 25–26 phandle-exhaustion/root-cause claims are superseded: base has 749 phandles, not 255; stock overlap relocates successfully. No hardware writes or first light in this run. Removed an historical plaintext unlock credential from this document; previously published history is not rewritten.
+
+## 2026-12-17 12:00 CET — S-Boot DTBO root cause #3 (Samsung dtc -H both) — STILL hangs; PIVOT to kernel runtime overlay; CSIS binds; I2C NO ACK
+
+- ROOT-CAUSE #3: Samsung in-tree `scripts/dtc/dtc` (`DTC 1.4.2-Android-build`) has `-H both`
+  ("both linux,phandle and phandle"), which standard dtc lacks.  Recompiled the symbolic
+  merge with the exact compatible `"samsung,BEYOND2LTE EUR OPEN 26"` + `-H both` (237 dual
+  phandles), fdtoverlay/camera-dt-gate PASS, but S-Boot **still hung** (4th DTBO hang).
+  Conclusion: S-Boot DTBO validation cannot be reproduced with any available dtc; abandoned
+  DTBO rebuild.  Reverted sda13 to vendor (de3bc025); sda12 kept known-good.
+- PIVOT — kernel runtime overlay: built kernel #10 with `CONFIG_OF_OVERLAY=y` (moved
+  `-H both` DTBO work aside).  New module `s10-dt-overlay.ko` reads a camera overlay blob
+  from /lib/firmware, `of_fdt_unflatten_tree` → `of_resolve_phandles` → `of_overlay_create`.
+  The overlay is transformed by `mk_runtime_overlay.py`: bake live-tree phandles for labels
+  absent from live `__symbols__` (regulator nodes 0x398..0x3af, sensor-module nodes
+  0x361..0x366), drop labels on the 5 existing vendor I2C sensor nodes (a merged node must
+  not carry a phandle → -EINVAL), convert `&fimc_is_sensor_*` disables to target-path
+  fragments.  Live tree max phandle 0x3c5 — no collision.
+- LIVE_VERIFIED: first overlay attempt (sensor nodes WITH phandles) failed -EINVAL.
+  Second attempt (no phandles) triggered a **panic in of_overlay_create** →
+  `of_platform_notify` → `of_platform_device_destroy` → vendor `fimc_is_sensor_runtime_resume`
+  → `clk_core_prepare` NULL deref (ramoops confirms; vendor FIMC tears down when its sensor
+  platform node is disabled).  FIX: drop the vendor FIMC platform-node disable fragments.
+  Overlay now applies cleanly (`overlay applied, id=0`; only a harmless kernfs WARN).
+- LIVE_VERIFIED: with overlay applied, CSIS driver probes but failed:
+  (a) `can't request region [mem 0x19160b00..]` — vendor `exynos-mipi-phy` owns the PHY
+  region (its driver has no bind/unbind attrs).  FIX: `exynos9820-csis.c` maps "phy" with
+  `csis_map_shared()` (devm_ioremap, no exclusive claim).
+  (b) `1..4 data lanes` -EINVAL — the CSIS endpoints had no `data-lanes`; the driver parses
+  its own endpoint.  FIX: add `data-lanes = <1 2 3 4>` to all 5 CSIS endpoints in the dtso.
+  After both: **CSIS binds** to 17030000/17040000/17050000 (`waiting for the sensor`).
+- LIVE_VERIFIED: with FIMC_IS2 disabled (kernel #13; needed `camera_class` stub in
+  drivers/leds for leds-s2mpb02/kd2692 link) the native `s5k-cis` driver binds the I2C
+  clients (compatible samsung,s5k2l4/3p9/3j1/3m3) but probe fails -121 (EREMOTEIO).
+  Diagnosis: hsi2c pins were in the adapter "default" state = `hsi2cN-bus-in` (GPIO input,
+  func 0).  `i2c-exynos5` only ever selects "default" (recovery state); the vendor FIMC
+  driver explicitly selected the adapter's `on_i2c` state.  FIX: `s5k-cis.c` now gets the
+  I2C adapter pinctrl (`client->adapter->dev.parent`) and selects `on_i2c` in power_on /
+  `off_i2c` in power_off.  After this the I2C transfers run: **HSI2C NO ACK** (2L4/3P9/3J1)
+  and tx-timeout/SDA-LOW (3M3 via hsi2c_19).  So the bus works; the sensors do not ACK.
+- OPEN: sensors NAK on I2C — sensor power/reset/MCLK sequencing still not matching the
+  vendor (vendor also enables VDDAF_COMMON_CAM + OIS rails; vendor mclk_on does
+  clk_prepare_enable then clk_set_rate(26MHz)).  Next: verify MCLK actually toggling /
+  reset polarity / add AF rail / vendor 3P9 vs 2L4 pin order (3P9 asserts reset->pin->mclk).
+- Built artifacts: kernel #13 Image sha 82002a4f…, boot13 7565422b…, modules rebuilt
+  (vermagic 4.14.253-g73727632c863-dirty).  sda12 abc9d45d (base), sda13 de3bc025 (vendor
+  DTBO), sda14 boot13.  Rollback: /local/tmp boot9 3032ad40 / boot5 429386ff / vendor dtbo.

@@ -1210,7 +1210,10 @@ static int csis_probe(struct platform_device *pdev)
 	c->regs = csis_map(pdev, "csis");
 	c->top = csis_map_shared(pdev, "dma-top");
 	c->rst = csis_map_shared(pdev, "phy-reset");
-	c->phy = csis_map(pdev, "phy");
+	/* The vendor exynos-mipi-phy driver owns the PHY region (it cannot be
+	 * unbound via sysfs).  Map the PHY window shared (ioremap without an
+	 * exclusive region claim) so the native CSIS can drive the DPHY directly. */
+	c->phy = csis_map_shared(pdev, "phy");
 	c->dma = csis_map(pdev, "dma");
 	if (IS_ERR(c->regs) || IS_ERR(c->top) || IS_ERR(c->rst) || IS_ERR(c->phy) ||
 	    IS_ERR(c->dma))
