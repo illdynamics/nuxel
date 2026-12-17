@@ -380,3 +380,48 @@ See the newest entry in `pwn-cam-final-current-state.md` for exact current hashe
 - Device state at end of session: kernel #13 running with vendor DT (sda12 abc9d45d,
   sda13 de3bc025), sda14 boot13 (7565422b).  Overlay+modules are loaded at runtime only
   (not persisted); on reboot they must be re-applied (modprobe chain).
+
+## 2026-12-17 ~12:50 CET — SESSION HANDOFF (sensor NACK still open)
+
+### Where the native camera stack stands (measured, LIVE_VERIFIED)
+1. Kernel #13 (banner `4.14.253-g73727632c863-dirty #13`, Image sha 82002a4f, boot13
+   7565422b, sda14) boots with the **unchanged vendor DT** (sda12 abc9d45d, sda13
+   de3bc025).  Added this session: CONFIG_OF_OVERLAY=y; CONFIG_VIDEO_EXYNOS_FIMC_IS2=n
+   (+ `camera_class` stub for leds-s2mpb02, `drivers/leds/camera_class_stub.c`).
+2. Runtime camera overlay: `s10-dt-overlay.ko` (loads /lib/firmware/camera-runtime.dtbo,
+   of_fdt_unflatten_tree → of_resolve_phandles → of_overlay_create).  Applied in this
+   session (`overlay applied, id=0`), adds camera-csis@*, camera-isppre-hold, subcam-mux,
+   re-compatibles the 5 I2C sensor clients.  `mk_runtime_overlay.py` produces it from
+   nuxel-camera-v4l2.dtso (bake live phandles for regulator/sensor-module labels, drop
+   labels on the existing vendor I2C nodes, drop vendor FIMC disable fragments).
+   NOTE: the overlay is runtime-only (not persisted); after a reboot re-apply with the
+   modprobe chain (order: videobuf2-dma-contig v4l2-fwnode mux-core mux-gpio s10-dt-overlay
+   s10-isppre-hold exynos9820-csis s5k-cis ak7374).
+3. exynos9820-csis: binds to 3 receivers (after `data-lanes` on CSIS endpoints and
+   shared ioremap of "phy" to coexist with the vendor exynos-mipi-phy).  It reports
+   "waiting for the sensor" — the s5k-cis subdevs never register because probe fails.
+4. s5k-cis: binds the 4 I2C clients, powers them, selects the adapter's `on_i2c`
+   pinctrl (needed — the i2c-exynos5 driver only sets `default`=`bus-in`), then the chip
+   ID read fails: **HSI2C NO ACK** (2L4@0-0010, 3P9@1-002d, 3J1@2-0010) / tx-timeout
+   (3M3@6-002d).  Adding clk_set_rate(26MHz) and the 2L4 AF rail did not change it.
+
+### Next actions for the following session (in order)
+1. Determine why the sensor NAKs.  Highest-value checks:
+   a. MCLK: confirm CIS_CLK0 VCLK parent/rate really drives the pin (vendor does
+      `fimc_is_enable(CIS_CLK0)` then `fimc_is_set_rate(CIS_CLK0,26MHz)`; our
+      enable+clk_set_rate still NAK — check cal_vclk_enable path / parent mux).
+   b. Enable the 2L4 OIS rails too (VDD_VM_2.8V_OIS=s2mpb03-ldo7 0x3b0, VDDD_1.8V_OIS) —
+      the vendor ON sequence turns them on for 2L4.
+   c. Verify reset polarity empirically (try deasserting reset the other way, or toggle).
+   d. 3M3 (tx-timeout, subcam mux gpg4-3) — verify mux-control selection.
+2. Once a sensor ACKs: it will log `s5k-cis N-00xx: model 0x20c4 revision 0xa102` and
+   register subdev → CSIS "camera ready" → free the /dev/video node → first DQBUF.
+3. Then the rest of the plan (ISP/libcamera, PipeWire/portal, GTK/PWA, Snapshot,
+   acceptance, endurance).
+
+### Artifact/rollback state
+- sda12 = abc9d45d (known-good base DTB, untouched); sda13 = de3bc025 (vendor DTBO,
+  restored after the 4th DTBO hang); sda14 = 7565422b (kernel #13 / boot13).
+- Known-good rollback boot images on /local/tmp: nuxel-boot-camera-9.img (3032ad40),
+  boot.img (#5, 429386ff), nuxel-boot-camera-7.img (1c7899a1), dtbo.img (vendor de3bc025).
+- Repo commits (cs/pwn-cam-final): 210cef8d, d0db9552 (+ earlier 1a946143..).
