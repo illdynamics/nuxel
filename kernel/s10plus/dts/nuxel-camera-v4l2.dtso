@@ -263,6 +263,7 @@
 		core-supply = <&__ldo1_reg>;
 		iovdd-supply = <&__ldo3_reg>;
 		vddq-supply = <&__ldo2_reg>;
+		af-supply = <&_ldo14_reg>;
 		pinctrl-names = "default", "camera-on";
 		pinctrl-0 = <&sensor_mclk0_out>;
 		pinctrl-1 = <&sensor_mclk0_fn>;

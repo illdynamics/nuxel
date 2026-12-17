@@ -15,7 +15,7 @@ keep_fimc_disable = '--keep-fimc-disable' in sys.argv
 ph = {
  '__ldo1_reg':0x3aa,'__ldo2_reg':0x3ab,'__ldo3_reg':0x3ac,'__ldo4_reg':0x3ad,'__ldo5_reg':0x3ae,'__ldo6_reg':0x3af,
  '_buck2_reg':0x398,'_ldo3_reg':0x39a,'_ldo4_reg':0x39b,'_ldo5_reg':0x39c,'_ldo6_reg':0x39d,'_ldo7_reg':0x39e,
- '_ldo8_reg':0x39f,'_ldo11_reg':0x3a1,'_ldo13_reg':0x3a3,'_ldo15_reg':0x3a5,
+ '_ldo8_reg':0x39f,'_ldo11_reg':0x3a1,'_ldo13_reg':0x3a3,'_ldo14_reg':0x3a4,'_ldo15_reg':0x3a5,
  'fimc_is_sensor_2l4':0x361,'fimc_is_sensor_3m3':0x362,'fimc_is_sensor_3p9':0x363,'fimc_is_sensor_3j1':0x365,'fimc_is_sensor_4ha':0x366,
 }
 # the &fimc_is_sensor_* are used in '&fimc_is_sensor_2l4 { status="disabled"; };' node-ref form too.

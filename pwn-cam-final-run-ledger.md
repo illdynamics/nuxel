@@ -364,3 +364,19 @@ See the newest entry in `pwn-cam-final-current-state.md` for exact current hashe
 - Built artifacts: kernel #13 Image sha 82002a4f…, boot13 7565422b…, modules rebuilt
   (vermagic 4.14.253-g73727632c863-dirty).  sda12 abc9d45d (base), sda13 de3bc025 (vendor
   DTBO), sda14 boot13.  Rollback: /local/tmp boot9 3032ad40 / boot5 429386ff / vendor dtbo.
+
+## 2026-12-17 ~12:45 CET — runtime overlay + CSIS + on_i2c pinctrl: sensors still NAK
+
+- With the runtime overlay applying, CSIS bound, and on_i2c selected the hsi2c transfers
+  run but the sensors return **HSI2C NO ACK** (2L4/3P9/3J1) / tx-timeout (3M3).  Tried
+  adding `clk_set_rate(mclk,26MHz)` after enable and enabling the 2L4 AF rail
+  (`af-supply = &_ldo14_reg` / VDDAF_COMMON_CAM = s2mpb02-ldo14, phandle 0x3a4):
+  **no change** — still NO ACK.
+- Still open: sensor power/reset/MCLK sequencing vs vendor.  Remaining candidates: MCLK
+  CIS_CLK0 VCLK (`samsung_register_vclk`) needs its CMU parent/rate set (vendor does
+  enable then clk_set_rate); reset polarity/timing; 3M3 subcam-mux state.
+- Commits: runtime overlay tooling + CSIS shared phy + CSIS data-lanes + s5k-cis i2c
+  on_i2c pinctrl + clk_set_rate + 2L4 af-supply; s10-dt-overlay.c module; config notes.
+- Device state at end of session: kernel #13 running with vendor DT (sda12 abc9d45d,
+  sda13 de3bc025), sda14 boot13 (7565422b).  Overlay+modules are loaded at runtime only
+  (not persisted); on reboot they must be re-applied (modprobe chain).

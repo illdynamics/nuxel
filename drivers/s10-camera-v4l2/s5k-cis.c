@@ -114,7 +114,7 @@ static const char * const s5k3j1_supplies[] = {
 	"pre", "avdd", "iovdd", "dvdd",
 };
 static const char * const s5k2l4_supplies[] = {
-	"retention", "avdd28", "avdd24", "core", "iovdd", "vddq",
+	"retention", "avdd28", "avdd24", "core", "iovdd", "vddq", "af",
 };
 
 #define MODE(_w, _h, _llp, _fll, _pclk, _link, _cx, _cy, _cw, _ch) { \
@@ -371,6 +371,9 @@ static int s5k_power_on(struct device *dev)
 	ret = clk_prepare_enable(s->xclk);
 	if (ret)
 		goto err_reset;
+	/* The vendor CIS mclk path enables then programs the exact 26 MHz rate;
+	 * the reported cached rate alone does not guarantee the divider is set. */
+	clk_set_rate(s->xclk, S5K_XCLK_FREQ);
 	if (!m->reset_before_clk) {
 		usleep_range(1000, 1500);
 		gpiod_set_value_cansleep(s->reset, 0);
