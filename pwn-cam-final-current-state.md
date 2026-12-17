@@ -1,5 +1,11 @@
 # PWN CAM FINAL — current state and branch reconciliation
 
+## 2026-12-17 12:50 CET — runtime overlay breakthrough (agent-log reconciliation)
+
+Latest supplied run ledger supersedes the #9 baseline below. Reported live kernel #13 (Image hash prefix 82002a4f, BOOT 7565422b), original DTB abc9d45d and DTBO de3bc025 restored after fourth DTBO hang. CONFIG_OF_OVERLAY=y, FIMC_IS2=n, camera_class stub. Runtime overlay applied id=0; three native CSIS receivers bound after endpoint lanes and shared PHY mapping changes. Sensor probes fail: 2L4 0-0010, 3P9 1-002d, 3J1 2-0010 NACK; 3M3 6-002d timeout. Adapter on_i2c pinctrl now enables transactions; 26 MHz request and AF rail did not resolve failure. No successful chip ID, no physical frames, no verified application capture. 4HA native support remains open. Runtime activation is not persistent. Agent reports commits 210cef8d and d0db9552 plus ledger commit pushed. These are supplied-run observations, not a new live audit.
+
+Next: revalidate #13 and current branch, compare exact vendor MCLK parent/gate/pin and power sequence including OIS rails, reset polarity and mux; audit shared PHY ownership, overlay lifecycle and ABI. Prioritize rear-main first light. No TWRP now; only consider a qualified owner-approved BOOT change if built-in changes are necessary. Never repeat failed DTBO experiments. Software HTTP 401 and stale Calls launchers are separate unverified userspace issues. See implementation plan for acceptance. Estimated engineering progress 63%, subjective, not a release gate.
+
 ## 2026-12-17 — fresh read-only audit; #9 running, camera activation remains NO-GO
 
 This entry supersedes conflicting historical baselines below. **Overall PARTIAL / boot-critical work BLOCKED; zero physical frames verified.** No phone writes, module loads, camera-node opens, streaming, reboot or flash in this run.
