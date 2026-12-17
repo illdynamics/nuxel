@@ -149,3 +149,29 @@ max77705 CCIC/SPI spam hides probe evidence — add bounded capture rather than 
 (d) rootfs at 92% with only 9.2G free constrains kernel rebuilds and media captures;
 (e) load average ~13 unexplained. No boot-critical flash is planned for mission 02: modules +
 guarded runtime overlay only, with verified backups and rollback before any deploy.
+
+## MISSION 02 COMPLETE — qualified artifacts for mission 03 (2026-12-17)
+
+Done, so mission 03 must not redo it:
+- Modules rebuilt on device from HEAD `6c74bd6b` against #13 ABI. Qualified hashes: s5k-cis
+  `b587968b…`, exynos9820-csis `5ef47b24…`, s10-dt-overlay `56d560ca…` (plus ak7374 `30e7dee9`,
+  s10-isppre-hold `45bb0da1`). vermagic matches the running kernel; 0 unresolved symbols; 0 build errors.
+- **Build invocation to reuse** (the Android-toolchain default breaks modpost):
+  `make -C /root/usbc-kernel-candidate M=/root/usbc-kernel-candidate/drivers/media/platform/s10-camera-v4l2 CC=gcc LD=ld OBJDUMP=objdump NM=nm AR=ar STRIP=strip modules`
+- Overlays ready at `/root/cam-m02-runtime.dtbo` (all sensors, `f7d0fbaa…`) and
+  `/root/cam-m02-runtime-rear.dtbo` (**rear-only**, 3J1 disabled, `5bf9e6e9…`). Regeneration recipe:
+  unflatten `/sys/firmware/fdt` (device dtc has no `-O fs`; use `/root/fdt_unflatten.py`) →
+  `mk_runtime_overlay.py <dtso> out.dts --live-tree <base dir>` → `dtc -I dts -O dtb -@`.
+- Verified clock map for mission 03 probing: rear main 2L4 = CIS_CLK0 **157** + DFTMUX **151**, tele
+  3M3 = same, UW 3P9 = 160+154; MCLK must be exactly 26 MHz (driver enforces `-ERANGE`).
+
+Mission 03 plan: deploy the three rebuilt .ko to `/lib/modules/$(uname -r)/extra/` and install the
+rear-only blob as `/lib/firmware/camera-runtime.dtbo`, then reboot for a **clean** tree (overlay apply
+and `nuxel-camera-runtime` both refuse an already-overlaid tree), modprobe the chain, and run bounded
+rear-RAW capture. Rollback: restore from `/root/cam-m02-backup-20261217/` (`ko-installed/*` + original
+dtbo). Boot-critical exposure is limited to modules + runtime overlay; **no DTB/DTBO partition flash**.
+This swap needs explicit owner approval and a coordinated reboot.
+
+Carried blockers unchanged: 3M3 `6-002d` unbound via subcam-mux; bind-at-boot persistence unproven;
+dmesg ring wrap hides probe logs (use bounded capture, not widening); rootfs 92% (9.2G free) constrains
+captures; load average ~12 unexplained.

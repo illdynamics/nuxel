@@ -673,3 +673,125 @@ Open items: 3M3 subcam-mux binding, bind-at-boot persistence gap, dmesg wrap (ma
 spam) hiding probe logs, elevated load average, rootfs at 92%.
 BAM-O-METER (subjective): 8/10 — baseline held and was made more accurate; no new hardware
 milestone. Actual test evidence above stands on its own (14/15 host gates, live #13 read-only).
+
+### ONYX MISSION 02 — DFTMUX module build and qualification — PASS (2026-12-17 ~21:53–22:25 CET)
+
+Prerequisite satisfied: MISSION 01 = ALREADY_VERIFIED (PASS at `8750e23c`, reconfirmed at
+`8efc8668` with three corrections). No deployment performed.
+
+**Repo / PR state.** HEAD `6c74bd6b9635b80c4a98ad9ef507838efd8c18c6` == origin/cs/pwn-cam-final
+(fetch clean). `git rev-list --left-right --count origin/main...HEAD` = **2 / 34**. PR #126 via
+`gh api`: state=OPEN, mergedAt=null, isDraft=true, mergeStateStatus=DIRTY — kept open/unmerged.
+Dirty work preserved untouched: modified `pwn-cam-final.md`, untracked ONYX-CAMERA-MISSIONS/,
+cam.md, nuxel-cam2.md. Only the three status markdown files were committed by this run.
+
+**Commit review (tasks).** `ddbf39c8` enables the DFTMUX MCLK gate (`mclk-mux`, clock IDs
+151-154 = vendor "MUX_CIS_CLKn") alongside CIS_CLKn 157-160 to route VCLK to the physical sensor
+MCLK pin; `8287fe41` adds rev26 runtime guards, fixes 2L4 clock sequencing and active V4L2 mode
+negotiation (and rewrites s10-dt-overlay.c — HEAD has **no module_exit**, overlay id is only logged);
+`3e6782ad` matches 4.14 sensor device nodes, balances endpoint references and adds bounded rear RAW
+diagnostics. No driver source changed after `3e6782ad` (only docs commits `8750e23c`, `e47d10ce`,
+`8efc8668`, `6c74bd6b`), so HEAD **is** the current equivalent of all three.
+
+**CIS/DFTMUX mapping — VERIFIED against the live tree (offline merge simulation).** Clock phandle
+`0x02` = clock-controller@0x1a240000:
+
+| sensor | clocks (phandle, cell) | mux index | status (rear-only blob) |
+|---|---|---|---|
+| 2L4 rear main | 157 + **151** (CIS_CLK0 + DFTMUX MUX0) | 0 | okay |
+| 3M3 rear tele | 157 + **151** | 0 | okay |
+| 3P9 rear UW | 160 + 154 (CIS_CLK3 + MUX3) | 3 | okay |
+| 3J1 front main | 158 + 152 (CIS_CLK1 + MUX1) | 1 | disabled |
+| 4HA front aux | 158 + 152 | 1 | disabled |
+
+All five carry `clock-names = "mclk", "mclk-mux"`. Rear main IDs **157/151** confirmed, and 26 MHz is
+enforced in code (`S5K_XCLK_FREQ 26000000`, `clk_set_rate` + rate check returning `-ERANGE`).
+
+**Installed-module provenance (by content, not filename).** Installed `s5k-cis.ko` sha `8a3b9fb1…`
+(mtime 13:45) contains the string `"no mclk-mux (%ld); sensor MCLK gating may be incomplete"` — the
+**ddbf39c8-era OPTIONAL** mux path — and does NOT contain HEAD's `"missing required mclk-mux (check
+live overlay)"`. Device sources diverge from HEAD for exactly three files: s5k-cis.c `3447eeb1` vs
+`44d6c5d2`, exynos9820-csis.c `b0fdea70` vs `eff73f26`, s10-dt-overlay.c `003b2896` vs `009cd0e2`;
+the staged Makefile is also the OLD unconditional variant and s10-compat.h `e8dd05df` ≠ HEAD
+`6ec64101`. ak7374.c (`474445ae`) and s10-isppre-hold.c (`b8970b07`) DO match HEAD. Conclusion: the
+installed set predates `8287fe41`/`3e6782ad`; rebuild of the three was required.
+
+**Build (native Linux, no Android HAL/Bionic).** Verified backup taken first at
+`/root/cam-m02-backup-20261217/` = `staged-srcdir-pre-mission02.tgz` + `ko-installed/` copies of all
+five installed .ko (hashes match live: ak7374 `e9be76ae`, csis `c4f4bac1`, dt-overlay `e1f59d13`,
+isppre `5525e97b`, s5k-cis `8a3b9fb1`) + the deployed `camera-runtime.dtbo`. HEAD sources staged to
+`/root/usbc-kernel-candidate/drivers/media/platform/s10-camera-v4l2/`; worktree confirmed identical
+to HEAD (`git diff --stat HEAD -- drivers/s10-camera-v4l2 kernel/s10plus/dts services/nuxel-s10
+tools/s10plus` empty).
+- **Attempt 1 — BLOCKER (resolved):** `make -C /root/usbc-kernel-candidate M=<dir> CC=gcc modules`
+  compiled cleanly but died at modpost/link with `Error 127`: kbuild defaults OBJDUMP/LD to
+  `./toolchain/gcc-cfp/gcc-cfp-jopp-only/aarch64-linux-android-4.9/bin/aarch64-linux-android-{objdump,ld}`,
+  which do not exist on device (`make kernelversion` prints the same missing-toolchain error).
+- **Attempt 2 — SUCCESS:** identical command plus `LD=ld OBJDUMP=objdump NM=nm AR=ar STRIP=strip`.
+  Native gcc 15.3.1 (Red Hat 15.3.1-1) aarch64; ABI proof `include/generated/utsrelease.h` =
+  `"4.14.253-g73727632c863-dirty"`, Module.symvers present, `make kernelversion` = 4.14.253. Logs:
+  `/root/cam-m02-build.log` (attempt 1), `/root/cam-m02-build2.log` (success).
+
+**Qualified artifacts.** All five report vermagic
+`4.14.253-g73727632c863-dirty SMP preempt mod_unload modversions aarch64` == the running kernel:
+
+| module | sha256 (prefix) | size | depends | undef syms resolved vs Module.symvers (10758 exports) |
+|---|---|---|---|---|
+| s5k-cis.ko | `b587968b` | 334992 | mux-core, v4l2-fwnode | 77 / **0 unresolved** |
+| exynos9820-csis.ko | `5ef47b24` | 427376 | videobuf2-dma-contig, v4l2-fwnode | 102 / **0 unresolved** |
+| s10-dt-overlay.ko | `56d560ca` | 64272 | (none) | 13 / **0 unresolved** |
+| ak7374.ko | `30e7dee9` | 250592 | (none) | 36 / **0 unresolved** |
+| s10-isppre-hold.ko | `45bb0da1` | 173528 | (none) | 6 / **0 unresolved** |
+
+Build log scan: **0 errors**. The only diagnostics are benign `-Wcompare-distinct-pointer-types` from
+the `clamp()` expansion at `exynos9820-csis.c:949` (signed/unsigned compare inside min/max macros).
+Provenance re-proved on the new binary: `"missing required mclk-mux (check live overlay)"` present,
+old `"no mclk-mux"` string gone.
+
+**Clock balance — verified in source.** `s5k_power_on`: mux select → supplies → i2c pinctrl on →
+pins_active → (`reset_before_clk`?) → `clk_prepare_enable(xclk)` → `clk_set_rate(26 MHz)` + rate check
+(`-ERANGE`, "cannot establish 26 MHz MCLK") → `clk_prepare_enable(mclk_mux)` → reset deassert → ~20 ms.
+Error path `err_clk` disables xclk (mux not yet enabled at that point). `s5k_power_off`: reset assert →
+`clk_disable_unprepare(mclk_mux)` → `clk_disable_unprepare(xclk)` → idle pins → regulator unwind →
+mux deselect. **Balanced**, with mux/regulator unwound on both paths.
+
+**Reference cleanup (3e6782ad) — verified.** `csis_parse_dt()` takes the remote via
+`fwnode_graph_get_remote_port_parent(ep)` and releases it through
+`devm_add_action_or_reset(c->dev, csis_put_remote, remote)`; a `count != c->nr_sensors` consistency
+check fails closed; the `err_ep` path resets. The 4.14 iterator-consumes-reference subtlety is
+documented in-source.
+
+**Overlays regenerated against the verified live tree.** Base = `/sys/firmware/fdt` (boot DTB,
+372657 B). Device `dtc 1.7.2` and kernel-tree `dtc 1.4.2-Android-build` both reject `-O fs`, so the
+blob was unflattened to a device-tree directory with a native Python FDT parser
+(`/root/fdt_unflatten.py`). Base validated: model == rev26 string, **zero** camera-csis/subcam-mux/
+camera-isppre-hold nodes (clean), 73 `regulator-name` properties. `mk_runtime_overlay.py` render
+succeeded: rails baked to live phandles (`0x3aa`–`0x3af`, matching the runtime-overlay-readme table),
+**0** leftover `&label` regulator refs, all five CIS labels stripped.
+- All-sensor blob `/root/cam-m02-runtime.dtbo` sha256 `f7d0fbaa10cf9163…`, 13060 B.
+- **Rear-only** blob `/root/cam-m02-runtime-rear.dtbo` sha256 `5bf9e6e90f4d6ed2…`, 13064 B: front main
+  3J1 forced to `status = "disabled"` (4HA is already disabled by the dtso source); rear 2L4/3M3/3P9 okay.
+- Loader compatibility proven offline: magic `d00dfeed`, **fdt_totalsize == file size** for both
+  (`s10-dt-overlay.c` requires exact equality), `__symbols__` present in both; `fdtoverlay` merge against
+  `/sys/firmware/fdt` succeeds and yields all six required paths (camera-isppre-hold, subcam-mux,
+  camera-csis@17030000/17040000/17050000/17090000). Merged rear-only tree shows the clock table above.
+- Deployed `/lib/firmware/camera-runtime.dtbo` (`b15248c1…`, 13006 B) left **untouched**; live modules
+  still loaded from the old binaries; no module load/unload, no reboot, no flash, zero hardware writes.
+
+**Tests.** `python3 -m pytest tools/s10plus/tests/test-camera-{handoff,runtime,first-light,dtbo-pack}.py -q`
+=> **24 passed, 1 failed**. The single failure is `test-camera-first-light.py::TestLight::test_abi`
+(`fatal error: 'linux/videodev2.h' file not found`) — Linux-only by design. That gate was then run
+**natively on device** using the test's own generated source against the #13 uapi headers
+(`gcc -x c -fsyntax-only -I include/uapi -I include -I arch/arm64/include /root/cam-m02-abi.c`) => **PASS**.
+Effective offline gate result: **25/25**.
+
+Result: MISSION 02 = **PASS** (qualified artifacts + test results; no deployment, per acceptance gate).
+Reboot count this mission: **0**. Flash count: **0**. Hardware writes: **0**.
+Next mission: MISSION 03 — bounded rear-RAW first light using the rebuilt modules and the rear-only
+blob. Note it needs a **clean boot** to apply (both `nuxel-camera-runtime` and `s10-dt-overlay.c` refuse
+a tree that already carries camera nodes), so the runtime swap requires owner-coordinated reboot.
+Open items carried: 3M3 subcam-mux binding, bind-at-boot persistence gap, dmesg wrap hiding probe logs,
+elevated load average (~12), rootfs at 92%.
+BAM-O-METER (subjective): **8/10** — the build blocker was real and is now documented with a working
+invocation, and three modules plus two overlays are genuinely qualified; but nothing has touched
+hardware yet, so no frame exists. Actual test evidence above stands on its own.

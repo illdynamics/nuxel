@@ -283,3 +283,46 @@ Next gate: MISSION 02 rebuild all three modules from HEAD against the exact #13 
 regenerate the runtime overlay; then MISSION 03 bounded rear-RAW first light. Reboots since
 handoff: 1 (prior session). Flashes this mission: 0. Camera remains PARTIAL — no frame, no
 DQBUF, no preview proven.
+
+## ONYX MISSION 02 — DFTMUX module build and qualification (2026-12-17, PASS)
+
+Prerequisite: MISSION 01 ALREADY_VERIFIED. HEAD `6c74bd6b` == origin/cs/pwn-cam-final; main +2 /
+branch +34 unique; PR #126 OPEN, unmerged, draft, mergeStateStatus=DIRTY. Dirty work preserved.
+
+**Build is now DONE and qualified (offline).** The three divergent modules were rebuilt on device from
+HEAD against the exact #13 ABI (`utsrelease.h` = `4.14.253-g73727632c863-dirty`, native gcc 15.3.1):
+
+- s5k-cis.ko `b587968b…` (334992 B, depends mux-core,v4l2-fwnode)
+- exynos9820-csis.ko `5ef47b24…` (427376 B, depends videobuf2-dma-contig,v4l2-fwnode)
+- s10-dt-overlay.ko `56d560ca…` (64272 B, no deps); ak7374 `30e7dee9`, s10-isppre-hold `45bb0da1` rebuilt too.
+
+All five vermagic == running kernel; **0 unresolved symbols** vs Module.symvers (10758 exports);
+build log has 0 errors (only benign `clamp()` `-Wcompare-distinct-pointer-types` at csis.c:949).
+
+**Build blocker resolved and recorded.** kbuild defaults OBJDUMP/LD to a missing Android toolchain
+(`./toolchain/gcc-cfp/.../aarch64-linux-android-{objdump,ld}`) → `Error 127` at modpost. Working
+invocation: `make -C /root/usbc-kernel-candidate M=<cam dir> CC=gcc LD=ld OBJDUMP=objdump NM=nm AR=ar
+STRIP=strip modules`.
+
+**Provenance (content-based) of the previously installed set:** old s5k-cis.ko (`8a3b9fb1`) carried the
+ddbf39c8-era *optional* `"no mclk-mux"` string, not HEAD's required variant → it predated
+`8287fe41`/`3e6782ad`. Staged Makefile was also the old unconditional one. Now replaced in the build tree;
+**live modules are still the old ones (no deployment)**.
+
+**Mapping verified against the live tree:** 2L4/3M3 → CIS_CLK0 **157** + DFTMUX **151** (mux 0);
+3P9 → 160+154 (mux 3); front 3J1/4HA → 158+152 (mux 1). Rear main 157/151 at 26 MHz confirmed in code.
+
+**Overlays regenerated** from HEAD dtso (`d1dd2a1c`) + `mk_runtime_overlay.py` (`d6fafc1b`) against the
+verified clean base `/sys/firmware/fdt`: all-sensor `/root/cam-m02-runtime.dtbo` (`f7d0fbaa…`, 13060 B)
+and **rear-only** `/root/cam-m02-runtime-rear.dtbo` (`5bf9e6e9…`, 13064 B, front main 3J1 disabled).
+Both pass magic + `fdt_totalsize == size` + `__symbols__`; `fdtoverlay` merge yields all six required
+paths. Deployed blob `b15248c1…` untouched.
+
+**Tests:** host pytest (handoff/runtime/first-light/dtbo-pack) = **24 passed, 1 failed**; the failure is
+the Linux-only `test_abi`, which was re-run natively on device against #13 uapi headers => PASS
+(**effective 25/25**).
+
+Next gate: MISSION 03 bounded rear-RAW first light. It requires a **clean boot** (overlay apply refuses
+a tree that already has camera nodes), so swapping the rebuilt modules + rear-only blob needs an
+owner-coordinated reboot; backups for rollback are at `/root/cam-m02-backup-20261217/`. Reboots this
+mission: 0. Flashes: 0. Hardware writes: 0. Camera remains PARTIAL — no frame, no DQBUF, no preview.
