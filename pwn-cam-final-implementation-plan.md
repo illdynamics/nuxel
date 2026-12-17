@@ -121,3 +121,31 @@ Repeat 20 open/close, 20 lens switches, 5 photo bursts, 5 start/stop videos, 10m
 Maintain detailed final gate table: boot/DT and rollback, module ABI, each sensor, first DQBUF, processed preview, photos, A/V recordings per app/lens, flash/focus/controls, permissions, gallery persistence, endurance, regression, reproducible clean build/packaging. Each PASS needs exact artifact and evidence. If any required gate remains unverified, overall result is PARTIAL/FAILED/BLOCKED, never CAMERA_FULLY_FUNCTIONAL. Work through every actionable blocker, not merely document it; owner-dependent physical tasks should be specific and resume from saved state. Do not declare first light as completion. Update current-state, docs/a52-camera, README/status and deployment/rollback instructions with measured results only. Ensure build/release payload maps include fresh camera binaries, services, policies, firmware generation and package deps without leaking proprietary blobs. Run existing camera/bridge/frontend/portal/DT/boot/release tests, new regressions, shellcheck/pytest and applicable CI. Review git diff --check and camera-only scope. Commit and push cs/pwn-cam-final, update existing PR with test matrix, exact failed/blocked gates if any, recovery instructions and evidence paths. Leave PR unmerged until owner reviews real hardware acceptance. No arbitrary version/tag changes. Finish only when target is genuinely satisfied or a concrete external physical dependency prevents safe further progress.
 
 Reference: upstream camera portal XML https://github.com/flatpak/xdg-desktop-portal/blob/main/data/org.freedesktop.portal.Camera.xml ; libcamera pipeline guide https://docs.libcamera.org/master/guides/pipeline-handler.html ; pinned native comparator and exact-device topology references in pwn/VERIFIED_PUBLIC_REFERENCES.md.
+
+## Mission 02 entry point (recorded by ONYX mission 01 re-run #3, 2026-12-17 21:50 CET)
+
+Verified prerequisites for the rebuild, so mission 02 does not re-derive them:
+- Target ABI is proven from `/root/usbc-kernel-candidate/include/generated/utsrelease.h`
+  (`4.14.253-g73727632c863-dirty`) — **not** `kernel/release`, which does not exist on device.
+  Module.symvers is present; GCC 15.3.1 (Red Hat) aarch64 builds natively there.
+- Staging path for camera sources: `/root/usbc-kernel-candidate/drivers/media/platform/s10-camera-v4l2/`
+  (repo source lives at `drivers/s10-camera-v4l2/`; `kernel/s10plus/build-kernel.sh --drivers`).
+- All three modules must be rebuilt, because every deployed one predates HEAD: s5k-cis.c
+  (`3447eeb1` -> `44d6c5d2`), exynos9820-csis.c (`b0fdea70` -> `eff73f26`), s10-dt-overlay.c
+  (`003b2896` -> `009cd0e2`). Installed .ko set to replace: s5k-cis, exynos9820-csis,
+  s10-dt-overlay (ak7374/mux-core/mux-gpio/s10-isppre-hold unchanged in source but rebuild for
+  a single consistent Module.symvers pass).
+- Overlay regeneration is required: HEAD `kernel/s10plus/dts/nuxel-camera-v4l2.dtso` (`d1dd2a1c`)
+  and `kernel/s10plus/dts/merged/mk_runtime_overlay.py` (`d6fafc1b`) postdate the live blob
+  `camera-runtime.dtbo` (`b15248c1…`). Regenerate offline, then qualify before any deploy.
+- Host gate baseline to match after changes: `tools/s10plus/tests/test-camera-handoff.py`,
+  `test-camera-runtime.py`, `test-camera-first-light.py` = 14 passed / 1 failed (`test_abi`
+  needs Linux `<linux/videodev2.h>`; run it on device or under a Linux sysroot).
+
+Carried blockers into mission 02/03: (a) S5K3M3 tele at `6-002d` unbound via subcam-mux;
+(b) sensor bind-at-boot persistence is unproven — `nuxel-camera-start` modprobes but never
+binds, and dmesg carries no camera lines to confirm boot-time probe; (c) dmesg ring wrap from
+max77705 CCIC/SPI spam hides probe evidence — add bounded capture rather than widening it;
+(d) rootfs at 92% with only 9.2G free constrains kernel rebuilds and media captures;
+(e) load average ~13 unexplained. No boot-critical flash is planned for mission 02: modules +
+guarded runtime overlay only, with verified backups and rollback before any deploy.

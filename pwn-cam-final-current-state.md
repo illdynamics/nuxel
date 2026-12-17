@@ -244,3 +244,42 @@ Overlay fixes applied (commit 5f85060f): 3P9 reset gpg4->gpg0 pin3; added OIS re
 Regulator map (DTBO symbols -> board rail): s2mpb03 -> 2L4 (__ldo{1..6}_reg = core/vddq/iovdd/retention/avdd24/avdd28). All six 2L4 supplies in overlay are CORRECT. s2mpb02 -> 3P9 pre=_buck2_reg, avdd=_ldo15_reg(VDDA_2.8V_WIDESUB), dvdd=_ldo4_reg(VDDD_1.05V_WIDESUB), iovdd=_ldo8_reg(VDDIO_1.8V_WIDESUB), **vtio=_ldo6_reg(VDDIO_1.8V_VT) — STILL MISSING in overlay** (must add before 3P9 activation). 2L4 retention = s2mpb03-ldo4 VDDD_RET_1.0V_CAM, vendor SET_PIN_VOLTAGE 1,025,000 uV (min 0.7V/max 1.025V) — confirmed; driver does not yet program the retention voltage, only 1.025V via vendor sequence.
 
 REMAINING for native first light (NOT done, NOT flashed): add 3P9 vtio=_ldo6_reg; program 2L4 retention 1.025V; reconcile shared VDDIO_1.8V_VT (3P9 vtio == 3J1 iovdd == shared front rail) with shared refcounts; reconcile OIS/AF rails (VDDAF_COMMON_CAM, VDD_VM_2.8V_OIS, VDDD_1.8V_OIS) with AK7374 ownership; complete DT overlay merge against entry[9] and prove S-Boot acceptance (the historical hard-hang); then libcamera/ISP, PipeWire policy, portal permissions, GTK/PWA/independent app, physical A/V acceptance, endurance, 3 reboots. All still PARTIAL/NO-GO.
+
+## 2026-12-17 21:35–21:50 CET — ONYX mission 01 re-run #3 (read-only baseline, HEAD `8efc8668`)
+
+Status **ALREADY_VERIFIED** (original PASS recorded at `8750e23c`). No hardware changes.
+
+- Live kernel still **#13** `4.14.253-g73727632c863-dirty` (built 12:05:15 CET); boot ~13:47
+  CET (uptime 7h52). Model `/proc/device-tree/model` = "Samsung BEYOND2LTE EUR OPEN 26 board
+  based on EXYNOS9820" => SM-G975F rev26. Config: OF_OVERLAY=y, VIDEO_S10_CAMERA=m,
+  MULTIPLEXER=m, MUX_GPIO=m.
+- Module ABI verified live: vermagic `4.14.253-g73727632c863-dirty … aarch64` matches the
+  running kernel; s5k_cis / exynos9820_csis / ak7374 / s10_dt_overlay initstate=live.
+- Runtime overlay applied and unchanged (`camera-runtime.dtbo` sha256 `b15248c1…`); DT nodes
+  camera-csis@1703/1704/1705/1709, camera-isppre-hold, subcam-mux present. Persistence unit
+  `nuxel-camera-native.service` enabled + active (oneshot, RemainAfterExit=yes).
+- **Correction:** the on-device build tree has NO `kernel/release`; exact ABI proof is
+  `include/generated/utsrelease.h` = `4.14.253-g73727632c863-dirty`, Module.symvers present,
+  GCC 15.3.1 (Red Hat) aarch64 at `/root/usbc-kernel-candidate`.
+- **Correction:** all three deployed camera sources predate HEAD — s5k-cis.c `3447eeb1` vs
+  `44d6c5d2`, exynos9820-csis.c `b0fdea70` vs `eff73f26`, s10-dt-overlay.c `003b2896` vs
+  `009cd0e2`. Mission 02 rebuild is therefore still fully pending, not partially deployed.
+- **Correction:** sensor bindings (0-0010 S5K2L4, 1-002d S5K3P9, 2-0010 S5K3J1 -> s5k-cis;
+  6-002d S5K3M3 still unbound) have **no proven bind time**: dmesg ring (8577 lines) contains
+  no camera lines at all (max77705 CCIC + SPI clock spam), and sysfs attribute mtimes refresh
+  on read, giving contradictory values. Whether bindings survive reboot is UNRESOLVED —
+  `nuxel-camera-start` only modprobes and never binds an i2c device explicitly.
+- V4L2: video0/1/2 = `exynos9820-csis capture`; coexisting in-kernel Exynos nodes (s5p-mfc,
+  exynos-jpeg, camerapp-gdc:m2m, exynos5-scaler:m2m). Still **no /dev/media\*** nodes.
+- Health: battery 100% Full; thermal BIG 43 C; rootfs 92% used (**9.2G free**); pstore has no
+  crash entries; failed units = 0; load average ~13 (elevated, unexplained — flagged).
+- Host gates re-run fresh at HEAD: `tools/s10plus/tests/test-camera-{handoff,runtime,first-light}.py`
+  => **14 passed / 1 failed**; the failure is `test_abi` (`linux/videodev2.h` missing on macOS,
+  Linux-only by design). Not a regression.
+- Repo: HEAD == origin/cs/pwn-cam-final; merge base with main `9cdf9990`, main +2 (#129 nfc,
+  #135 btaudio), branch +33 unique. PR #126 open/unmerged (draft). Dirty work preserved.
+
+Next gate: MISSION 02 rebuild all three modules from HEAD against the exact #13 ABI and
+regenerate the runtime overlay; then MISSION 03 bounded rear-RAW first light. Reboots since
+handoff: 1 (prior session). Flashes this mission: 0. Camera remains PARTIAL — no frame, no
+DQBUF, no preview proven.

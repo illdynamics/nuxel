@@ -577,3 +577,99 @@ then MISSION 03 bounded rear-RAW first light. Reboot count since handoff: 1 (pri
 session). Flash count in this run: 0. BAM-O-METER (subjective): 8/10 — baseline stable
 across a second independent re-check; no new hardware milestone, evidence above stands
 on its own.
+
+### ONYX MISSION 01 re-run #3 — ALREADY_VERIFIED (2026-12-17 ~21:35–21:50 CET)
+
+Fourth execution of mission 01. Audit already complete at `8750e23c` and reconfirmed
+twice; HEAD unchanged at `8efc8668` (== origin/cs/pwn-cam-final, fetch clean). This run
+added three **corrections** to the recorded baseline plus fresh host-gate evidence.
+Read-only only: zero hardware writes, no module loads/unloads, no reboots, no flashes.
+
+- Repo: HEAD `8efc86681e8554da34ddc219d53adf8c066242a9` == origin; merge base with
+  origin/main still `9cdf9990`; `git rev-list --left-right --count origin/main...HEAD`
+  = **2 / 33** (main-only: `8a9d0a1a` #129 nfc v0.9.90-beta, `2631d400` #135 btaudio
+  v0.9.81-beta). No merge/rebase performed. PR #126 via `gh api`: state=open,
+  merged=false, draft=true, head=cs/pwn-cam-final, base=main; kept open/unmerged.
+- Dirty work preserved untouched: modified `pwn-cam-final.md`, untracked
+  ONYX-CAMERA-MISSIONS/, cam.md, nuxel-cam2.md. Only the three status markdown files
+  were committed by this run.
+
+**Live liveness probe (ssh root@10.11.12.99, read-only, 21:39 CET)**
+- Kernel `4.14.253-g73727632c863-dirty #13 SMP PREEMPT Thu Dec 17 12:05:15 CET 2026` —
+  still #13, no replacement. Uptime 7h52 (28369 s) => boot ~13:47 CET, matches audit.
+- Model from /proc/device-tree/model: `Samsung BEYOND2LTE EUR OPEN 26 board based on
+  EXYNOS9820`; compatible `samsung,armv8samsung,exynos9820` => SM-G975F rev26 confirmed.
+- Config (live /proc/config.gz): CONFIG_OF_OVERLAY=y, CONFIG_VIDEO_S10_CAMERA=m,
+  CONFIG_MULTIPLEXER=m, CONFIG_MUX_GPIO=m; no VIDEO_S5K_CIS/VIDEO_EXYNOS_FIMC_IS2 symbol.
+- Modules loaded: ak7374, s5k_cis, exynos9820_csis, s10_isppre_hold, mux_gpio, mux_core,
+  v4l2_fwnode, videobuf2_dma_contig, s10_dt_overlay; initstate=live for s5k_cis,
+  exynos9820_csis, ak7374, s10_dt_overlay. vermagic `4.14.253-g73727632c863-dirty SMP
+  preempt mod_unload modversions aarch64` => ABI match with running kernel.
+- Installed .ko (sha256 prefix / mtime): s5k-cis `8a3b9fb1`/13:45, s10-dt-overlay
+  `e1f59d13`/13:45, exynos9820-csis `c4f4bac1`/12:09, ak7374 `e9be76ae`/12:09,
+  s10-isppre-hold `5525e97b`/12:09, mux-gpio `39a68c9d`/12:09, mux-core `258bd19f`/12:09.
+- Runtime overlay APPLIED and unchanged: /proc/device-tree has camera-csis@17030000,
+  @17040000, @17050000, @17090000, camera-isppre-hold, subcam-mux; blob
+  `/lib/firmware/camera-runtime.dtbo` sha256 `b15248c1c8a4...` identical to recorded.
+- Persistence: `nuxel-camera-native.service` enabled + active (Type=oneshot with
+  RemainAfterExit=yes, so `is-active` reports "active"); `/usr/local/sbin/nuxel-camera-start`
+  guards on the existing camera-csis node and modprobes the chain; journal has **no**
+  retained entries ("-- No entries --") for this unit.
+
+**Correction 1 — build environment path.** The ledger's earlier claim that
+`/root/usbc-kernel-candidate/kernel/release` reads `4.14.253-g73727632c863-dirty` is WRONG:
+`ls` => "No such file or directory". Exact ABI proof is instead
+`include/generated/utsrelease.h` => `#define UTS_RELEASE "4.14.253-g73727632c863-dirty"`,
+plus Module.symvers present, `make kernelversion` = 4.14.253, GCC 15.3.1 (Red Hat
+15.3.1-1) aarch64. Camera sources staged at
+`/root/usbc-kernel-candidate/drivers/media/platform/s10-camera-v4l2/`.
+
+**Correction 2 — ALL THREE deployed sources diverge from HEAD, not just s5k-cis.c.**
+Device vs HEAD sha256: `s5k-cis.c` `3447eeb1…` vs `44d6c5d2…`; `exynos9820-csis.c`
+`b0fdea70…` vs `eff73f26…`; `s10-dt-overlay.c` `003b2896…` vs `009cd0e2…`. So the entire
+live module set predates `ddbf39c8`/`8287fe41`/`3e6782ad`; mission 02 must rebuild all
+three and regenerate the overlay (HEAD dtso `d1dd2a1c`, mk_runtime_overlay.py `d6fafc1b`).
+
+**Correction 3 — sensor bind time is NOT proven.** Bindings exist: `0-0010` (S5K2L4),
+`1-002d` (S5K3P9), `2-0010` (S5K3J1) all symlinked to the `s5k-cis` driver; `6-002d`
+(S5K3M3 tele) still UNBOUND. But dmesg holds 8577 lines with **zero** camera/s5k/csis/
+isppre/mclk entries — the ring is dominated by `max77705 CCIC_SYSFS_PROP_STATE` and
+`s3c64xx-spi ... Set SPI clock rate: 25000000(100000000)` spam. sysfs attribute mtimes
+refresh on read and returned contradictory values across two reads (driver symlinks showed
+19:49/19:51 via `ls -l`, then ctime 21:40:12 via `stat`), so they are not reliable bind-time
+evidence. Bind-at-boot vs manual runtime bind remains UNRESOLVED; `nuxel-camera-start`
+only modprobes and does not explicitly bind any i2c device.
+
+- V4L2 inventory (fresh): video0/1/2 = `exynos9820-csis capture` (native CSIS); coexisting
+  in-kernel Exynos multimedia nodes s5p-mfc-dec0, s5p-mfc-enc0 (+secure variants),
+  s5p-mfc-enc-otf0/-otf-secure0, exynos-jpeg, camerapp-gdc:m2m, exynos5-scaler:m2m.
+  **No /dev/media\* nodes.**
+- Health: battery 100% Full (Mains); thermal BIG 43 C, MID 40, LITTLE 39, G3D 37, ISP 36,
+  ac 31.9, batt 29.7; rootfs `/dev/sda31` 98G used / **9.2G free (92%)**; pstore only
+  dmesg-ramoops-0 (11:50) + pmsg-ramoops-0 (13:46), no crash entries; `systemctl --failed`
+  = 0 units. Load average **13.14/12.58/12.47** — elevated and unexplained; not investigated
+  (outside this mission's read-only baseline scope) but flagged for the next mission.
+
+**Host gates re-run fresh at HEAD `8efc8668` (not historical):**
+`python3 -m pytest tools/s10plus/tests/test-camera-handoff.py tools/s10plus/tests/test-camera-runtime.py
+tools/s10plus/tests/test-camera-first-light.py -q` => **14 passed, 1 failed** in 1.44 s.
+The single failure is `test-camera-first-light.py::TestLight::test_abi` —
+`fatal error: 'linux/videodev2.h' file not found` (macOS has no Linux V4L2 headers; the test
+is Linux-only by design, covered by the native device build). Path correction: these tests
+live in `tools/s10plus/tests/`, not `tests/`.
+
+- Coordination: parallel agent run `cyba768-02` (mission 02 DFTMUX module build and
+  qualification) terminated mid-run at ~21:28 after gathering source hashes — it committed
+  nothing and deployed nothing, so HEAD and live state are unchanged by it. Only this
+  session's agents were active (llama-server alias `onyx` + codex); no conflicting writer.
+
+Result: MISSION 01 = **ALREADY_VERIFIED** (PASS recorded at `8750e23c`, reconfirmed here at
+`8efc8668` with three baseline corrections). Reboot count since handoff: 1 (prior session,
+13:47 CET boot). Flash count in this mission: 0. Hardware writes: 0. Next gate unchanged:
+MISSION 02 — rebuild s5k-cis + exynos9820-csis + s10-dt-overlay from HEAD against the exact
+#13 ABI (`utsrelease.h` proof above), regenerate `camera-runtime.dtbo` with the updated
+`mk_runtime_overlay.py`, qualify offline; then MISSION 03 bounded rear-RAW first light.
+Open items: 3M3 subcam-mux binding, bind-at-boot persistence gap, dmesg wrap (max77705/SPI
+spam) hiding probe logs, elevated load average, rootfs at 92%.
+BAM-O-METER (subjective): 8/10 — baseline held and was made more accurate; no new hardware
+milestone. Actual test evidence above stands on its own (14/15 host gates, live #13 read-only).
