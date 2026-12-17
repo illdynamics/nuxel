@@ -546,3 +546,34 @@ Result: MISSION 01 = ALREADY_VERIFIED (PASS recorded at `8750e23c`). Next gate u
 MISSION 02 rebuild + overlay regeneration. Reboot count since handoff: 1 (prior session).
 Flash count in this re-run: 0. BAM-O-METER (subjective): 8/10 — baseline held stable
 across an independent re-check; no new hardware milestone, evidence above stands alone.
+
+### ONYX MISSION 01 re-run #2 — ALREADY_VERIFIED (2026-12-17 ~21:22–21:30 CET)
+
+Third execution of mission 01. Audit already complete at `8750e23c` and reconfirmed at
+HEAD `e47d10ce` (== origin/cs/pwn-cam-final; fetch clean, no new branch commits since).
+Verification only: zero hardware writes, no module loads, no reboots, no flashes.
+
+- Repo: HEAD `e47d10ce` == origin; merge base with origin/main still `9cdf9990`; main +2
+  (`8a9d0a1a` #129 nfc v0.9.90-beta, `2631d400` #135 btaudio v0.9.81-beta), branch +32
+  unique (rev-list --left-right 2/32). PR #126 OPEN/unmerged via gh api; note
+  mergeStateStatus=DIRTY — the branch conflicts with main's +2 and will need a rebase
+  before merge, but per contract it stays open/unmerged. Dirty work preserved untouched:
+  modified `pwn-cam-final.md` (+493/-217 owner rewrite), untracked ONYX-CAMERA-MISSIONS/,
+  cam.md, nuxel-cam2.md. Only the three status markdown files committed by this run.
+- Live liveness probe (ssh nuxel-s10, read-only, 21:23 CET): kernel
+  `4.14.253-g73727632c863-dirty` (#13) still running; uptime 7h37m => boot ~13:47 CET
+  (matches audit); load avg ~12; `nuxel-camera-native.service` enabled + active/exited;
+  failed units = 0; camera DT nodes present in /proc/device-tree (camera-csis@1703/1704/
+  1705/1709, camera-isppre-hold); `/lib/firmware/camera-runtime.dtbo` sha256 prefix
+  `b15248c1` identical to the recorded blob. No drift since the 20:45 audit / 20:57
+  re-run; full inventory not repeated per contract.
+- Coordination: no other agent sessions active (ps verified); the only cyba processes are
+  this session's llama-server and its run-log tee (ONYX-CAMERA-MISSIONS/cyba768-01).
+
+Result: MISSION 01 = ALREADY_VERIFIED (PASS recorded at `8750e23c`, reconfirmed at
+`e47d10ce`). Next gate unchanged: MISSION 02 rebuild from HEAD (`8287fe41`/`3e6782ad`)
+against exact #13 ABI + regenerate runtime overlay with updated `mk_runtime_overlay.py`;
+then MISSION 03 bounded rear-RAW first light. Reboot count since handoff: 1 (prior
+session). Flash count in this run: 0. BAM-O-METER (subjective): 8/10 — baseline stable
+across a second independent re-check; no new hardware milestone, evidence above stands
+on its own.

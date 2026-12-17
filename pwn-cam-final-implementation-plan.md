@@ -22,6 +22,13 @@ Read-only liveness probe confirms no drift since the audit: kernel #13 still run
 regenerate runtime overlay with updated `mk_runtime_overlay.py`); no boot-critical writes
 pending and no owner action required yet.
 
+**ONYX MISSION 01 re-verification #2 (2026-12-17 ~21:25 CET, ALREADY_VERIFIED):** second
+re-run again found step 1 complete at HEAD `e47d10ce` (pushed; PR #126 open/unmerged,
+mergeStateStatus=DIRTY vs main's +2 — rebase before any merge). Read-only liveness probe
+confirms no drift: kernel #13 running (uptime 7h37m), persistence service enabled, zero
+failed units, overlay blob unchanged. Steps 2–3 remain the next gate as MISSION 02; no
+boot-critical writes pending and no owner action required yet.
+
 1. Fetch main and branch, compare camera-specific changes and preserve concurrent subsystem work. Revalidate #13, effective config, exact ABI, active FDT, backups and phone health. No boot-critical writes now.
 2. Audit runtime overlay generator and loader: bind to exact baseline FDT and board identity, validate all phandles, resources, endpoints and exclusivity, reject incompatible trees; ensure one-time application, safe failure and lifecycle. Audit shared PHY MMIO ownership and camera_class stub. Do not unload a live overlay with bound consumers.
 3. Rear 2L4 first: reconstruct vendor power/reset/pinctrl/clock sequence from pinned source; inspect actual CCF/CAL parent, rate and enable state, physical MCLK if measurable, required OIS/AF rails, voltage and delay constraints. No blind GPIO toggles, arbitrary register writes or regulator voltage guesses. Compare successful vendor sequence with native implementation. Instrument bounded chip-ID transactions and cleanup. Resolve 3M3 mux separately. Rebuild exact-ABI modules, test and repeat. If built-in change truly required, prepare verified rollback and request owner approval for minimal BOOT deployment only; no historical DTBO retries.

@@ -39,6 +39,17 @@ divergence unchanged (merge base `9cdf9990`; main +2: `8a9d0a1a` #129, `2631d400
 agent sessions. Next gate unchanged: MISSION 02 (rebuild HEAD modules + regenerate
 runtime overlay against exact #13 ABI), then MISSION 03 bounded rear-RAW first light.
 
+### Mission 01 re-verification #2 (2026-12-17 ~21:25 CET, ALREADY_VERIFIED)
+
+Third execution found mission 01 already complete at HEAD `e47d10ce` (== origin; fetch
+clean). Read-only liveness probe (ssh nuxel-s10, 21:23 CET): kernel #13 still running
+(uptime 7h37m, boot ~13:47 CET), persistence service enabled + active/exited, failed
+units = 0, camera DT nodes present, runtime-overlay blob prefix `b15248c1` unchanged —
+no drift since the 20:45 audit; full inventory not repeated per contract. PR #126 OPEN/
+unmerged (mergeStateStatus=DIRTY vs main's +2; rebase needed before merge, kept open per
+contract). No other agents active. Next gate unchanged: MISSION 02 rebuild + overlay
+regeneration against exact #13 ABI, then MISSION 03 bounded rear-RAW first light.
+
 ## 2026-12-17 12:50 CET — runtime overlay breakthrough (agent-log reconciliation)
 
 Latest supplied run ledger supersedes the #9 baseline below. Reported live kernel #13 (Image hash prefix 82002a4f, BOOT 7565422b), original DTB abc9d45d and DTBO de3bc025 restored after fourth DTBO hang. CONFIG_OF_OVERLAY=y, FIMC_IS2=n, camera_class stub. Runtime overlay applied id=0; three native CSIS receivers bound after endpoint lanes and shared PHY mapping changes. Sensor probes fail: 2L4 0-0010, 3P9 1-002d, 3J1 2-0010 NACK; 3M3 6-002d timeout. Adapter on_i2c pinctrl now enables transactions; 26 MHz request and AF rail did not resolve failure. No successful chip ID, no physical frames, no verified application capture. 4HA native support remains open. Runtime activation is not persistent. Agent reports commits 210cef8d and d0db9552 plus ledger commit pushed. These are supplied-run observations, not a new live audit.
