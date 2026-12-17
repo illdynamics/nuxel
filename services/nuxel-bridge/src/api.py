@@ -16,6 +16,7 @@ import json
 import mimetypes
 import re
 import uuid
+import tempfile
 import hmac
 import hashlib
 import time
@@ -840,6 +841,7 @@ KNOWN_FLATPAK_IDS = {
     "org.signal.Signal", "com.stremio.Stremio",
 }
 FLATPAK_CATEGORY = {
+    "org.gnome.Snapshot": "media",
     "org.mozilla.firefox": "tools",
     "org.videolan.VLC": "media",
     "org.signal.Signal": "communication",
@@ -908,11 +910,65 @@ AUTHORITY_RPC_VERBS = {'requestcapability', 'revokeall', 'grant', 'decideapprova
                        'rollbackaction', 'setenabled', 'setmode'}
 
 
+SOFTWARE_ID = 'org.gnome.Software'
+SOFTWARE_ROUTES = frozenset('/api/v1/' + suffix for suffix in (
+    'flatpak/install', 'flatpak/uninstall', 'flatpak/job', 'apps/exec'))
+FLATPAK_MUTATIONS = ('install', 'update', 'uninstall')
+FLATPAK_MANAGERS = ('org.nuxel.Nuxtore', 'org.nuxel.NuxTore', 'org.nuxel.Home',
+                   'nuxel-settings', SOFTWARE_ID)
+
+
+def _start_software(cmd, runtime='/run/nuxel'):
+    """Only for the fixed, native Software binary. PID 1 copies the credential
+    before exec. The launcher secret and bearer never enter argv or environment.
+    """
+    if not any(arg.startswith('--uid=') and arg[6:] not in ('', '0', 'root') for arg in cmd):
+        raise OSError('Software requires a session user')
+    token = str(uuid.uuid4())
+    now = time.time()
+    for old, session in list(SESSION_TOKENS.items()):
+        if session.get('expires', 0) < now:
+            SESSION_TOKENS.pop(old, None)
+    with tempfile.NamedTemporaryFile(mode='w', dir=runtime) as credential:
+        credential.write(token)
+        credential.flush()
+        SESSION_TOKENS[token] = dict(app_id=SOFTWARE_ID, created=now,
+                                     expires=now + SESSION_TTL_SECONDS,
+                                     issuer='native-software')
+        # --no-block would race unlink of the one-shot credential source.
+        args = [cmd[0], '--service-type=exec',
+                '--property=LoadCredential=nuxel-software.token:' + credential.name]
+        args.extend(arg for arg in cmd[1:] if arg != '--no-block')
+        try:
+            proc = subprocess.run(args, capture_output=True, timeout=15)
+        except (OSError, subprocess.TimeoutExpired):
+            SESSION_TOKENS.pop(token, None)
+            raise
+        if proc.returncode:
+            SESSION_TOKENS.pop(token, None)
+        return proc
+
+
+def _flatpak_result(verb, params):
+    result = flatpak_provider.handle(verb, params)
+    # A queued job may outlive multiple Home refreshes. Invalidate again
+    # after verification, including the cached argv of a removed app.
+    if isinstance(result, dict) and result.get('success') and (
+            verb in FLATPAK_MUTATIONS or
+            (verb == 'job' and result.get('state') in ('completed', 'removed', 'done'))):
+        _FLATPAK_LIST_CACHE.update(installed=None, at=0.0)
+        with _LAUNCH_PLAN_LOCK:
+            _LAUNCH_PLAN_CACHE.clear()
+    return result
+
+
 def _is_authority_rpc(body):
     if not isinstance(body, dict):
         return True
     ns = str(body.get('namespace') or '').lower()
     verb = str(body.get('verb') or '').lower()
+    if ns == 'flatpak' and verb in FLATPAK_MUTATIONS:
+        return True
     return ns in AUTHORITY_RPC_NAMESPACES or verb in AUTHORITY_RPC_VERBS
 
 
@@ -1240,6 +1296,10 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         # Per-session token registry
         session = SESSION_TOKENS.get(token)
         if session is not None:
+            if session.get('issuer') == 'native-software' and (
+                    self.command != 'POST' or
+                    urlparse(self.path).path.rstrip('/') not in SOFTWARE_ROUTES):
+                return False
             if session.get("expires", 0) < time.time():
                 # Expired — drop it
                 SESSION_TOKENS.pop(token, None)
@@ -1449,10 +1509,12 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         kept = []
         for app in static:
             aid = app.get("id")
-            if aid in dynamic:
+            if aid == 'org.gnome.Calls' or aid in dynamic:
                 continue
             kept.append(app)
         for aid, entry in dynamic.items():
+            if aid == 'org.gnome.Calls':
+                continue
             prev = next((a for a in static if a.get("id") == aid), {})
             merged = dict(prev)
             merged.update(entry)
@@ -1680,9 +1742,6 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "org.nuxel.CameraNative": [
             "/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py",
         ],
-        "org.gnome.Snapshot": [
-            "/usr/sbin/snapshot",
-        ],
         # Core communication apps (PWNAGE-30000).  These were previously only
         # resolved through the registry fallback, so a missing/not-yet-installed
         # binary surfaced as a generic launch failure in the launcher.
@@ -1719,6 +1778,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     # registry id).
     NATIVE_SURFACE_ID = {
         "org.gnome.Software": "nuxel-software",
+        "nuxel-camera": "org.nuxel.CameraNative",
         "org.mozilla.firefox": "org.mozilla.firefox",
         "org.videolan.VLC": "mpv",
         "org.nuxel.MediaPlayer": "mpv",
@@ -1733,7 +1793,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     }
 
     # Apps that must write user-owned data (contacts, call log, message store)
-    # are launched as the real session user.  Browser/camera need root-owned
+    # are launched as the real session user.  Browser tools need root-owned
     # /run state/FIFOs and keep the session's existing root launch context.
     NATIVE_AS_SESSION_USER = {
         "nuxel-contacts", "nuxel-messages", "nuxel-dialer",
@@ -1746,7 +1806,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "org.gnome.FileRoller", "org.gnome.Loupe",
         "org.gnome.Papers", "org.gnome.SystemMonitor",
         "org.nuxel.PerformanceCenter",
-        "org.gnome.Software",
+        "org.gnome.Software", "org.nuxel.CameraNative", "nuxel-camera",
         "org.nuxel.Doom.Chocolate",
         # Native media players: user data (library DB, settings, playlists),
         # the per-user session bus (MPRIS) and PipeWire live under nuxel.
@@ -2113,7 +2173,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 logger.warning("flatpak launch probe failed for %s: %s", target_id, exc)
         # PWNAGE-96000: never bypass the Firefox wrapper.  It selects Flatpak
         # only when the render-health gate says Flatpak paints on this device.
-        if target_id == "org.mozilla.firefox":
+        if target_id in ("org.mozilla.firefox", SOFTWARE_ID):
             flatpak_argv = None
         is_flatpak = bool(flatpak_argv)
         # Resolve the registry entry ONCE.  The previous path loaded the
@@ -2197,7 +2257,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         # Session-user apps use the standard per-user runtime so dconf and
         # other $XDG_RUNTIME_DIR consumers work; the session script creates it
         # and symlinks the Phoc socket from /run/nuxel-wayland.  Root-owned
-        # native tools (browser/camera) keep the compositor runtime directly.
+        # native tools (browser) keep the compositor runtime directly.
         runtime = "/run/user/1000" if as_user else "/run/nuxel-wayland"
         # Flatpak apps get the per-user portal bus.  Legacy native apps keep the
         # root session bus they have always used, avoiding a regression in the
@@ -2272,7 +2332,10 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         self._apply_app_default_orientation(target_id)
         t_exec_request = time.monotonic()
         try:
-            proc = subprocess.run(cmd, capture_output=True, timeout=15)
+            if target_id == SOFTWARE_ID and argv == ["/usr/lib/nuxel/nuxel-software"]:
+                proc = _start_software(cmd)
+            else:
+                proc = subprocess.run(cmd, capture_output=True, timeout=15)
         except (OSError, subprocess.TimeoutExpired) as exc:
             logger.error("native launch failed for %s: %s", target_id, exc)
             return ({"success": False, "error": "launch_failed",
@@ -6827,16 +6890,11 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             if flatpak_provider is None:
                 return {'success': False, 'error': 'flatpak provider unavailable',
                         'error_code': 'PROVIDER_UNAVAILABLE'}
-            # NuxTore and Home are the only local surfaces allowed to mutate
-            # Flatpak installations. Launch/list/status stay readable.
-            _owner_ok = app_id in ("org.nuxel.Nuxtore", "org.nuxel.NuxTore",
-                                   "org.nuxel.Home", "nuxel-settings",
-                                   "org.gnome.Software")
-            if verb in ('install', 'update', 'uninstall') and not _owner_ok:
+            if verb in FLATPAK_MUTATIONS and app_id not in FLATPAK_MANAGERS:
                 return {'success': False, 'error': 'capability_denied',
                         'detail': 'only Software, NuxTore or Home may change Flatpak installations'}
             try:
-                return flatpak_provider.handle(verb, params if isinstance(params, dict) else {})
+                return _flatpak_result(verb, params if isinstance(params, dict) else {})
             except Exception as exc:  # noqa: BLE001
                 logger.warning('flatpak RPC %s failed: %s', verb, exc)
                 return {'success': False, 'error': str(exc),
@@ -7608,20 +7666,18 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 self._send_json({'success': False, 'error': 'unknown flatpak verb',
                                  'verb': verb}, 404)
                 return
-            payload = body if isinstance(body, dict) else {}
-            if verb in ('install', 'update', 'uninstall'):
-                _owner = payload.get('caller') or app_id
-                if _owner not in ('org.nuxel.Nuxtore', 'org.nuxel.NuxTore',
-                                  'org.nuxel.Home', 'nuxel-settings',
-                                  'org.gnome.Software'):
-                    self._send_json({'success': False, 'error': 'capability_denied',
-                                     'detail': 'only Software, NuxTore or Home may change Flatpak installations'}, 403)
+            # app_id has already been bound to the session. A package
+            # target is never a caller, and a caller field grants no authority.
+            if verb in FLATPAK_MUTATIONS:
+                issuer = (self._session_token() or {}).get('issuer')
+                if (app_id not in FLATPAK_MANAGERS or
+                        issuer not in ('native-software', 'nuxel-launcher')):
+                    self._send_json({'success': False, 'error': 'capability_denied'}, 403)
                     return
-            _result = flatpak_provider.handle(verb, payload)
-            if verb in ('install', 'update', 'uninstall') and isinstance(_result, dict) and _result.get('success'):
-                _FLATPAK_LIST_CACHE['installed'] = None
-                _FLATPAK_LIST_CACHE['at'] = 0.0
-            self._send_json(_result)
+            payload = dict(body)
+            payload.pop('caller', None)
+            payload['app_id'] = payload.pop('target', None)
+            self._send_json(_flatpak_result(verb, payload))
 
         elif path == '/api/v1/file-handlers/open':
             target = str(body.get('app_id') or '')
@@ -7659,6 +7715,11 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         elif path == '/api/v1/apps/exec':
             # Launch a native app from the fixed allowlist / canonical registry.
             target = body.get('target') or body.get('app_target')
+            if (self._session_token() or {}).get('issuer') == 'native-software':
+                if (flatpak_provider is None or not isinstance(target, str) or
+                        not flatpak_provider.get_provider().is_installed(target)):
+                    self._send_json({'success': False, 'error': 'not_installed'}, 403)
+                    return
             result, code = self._exec_native_app(target)
             self._send_json(result, code)
 

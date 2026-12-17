@@ -47,7 +47,7 @@
     var opts = { method: method, cache: 'no-store', headers: {} };
     if (method === 'POST') {
       opts.headers['Content-Type'] = 'application/json';
-      opts.body = JSON.stringify(Object.assign({ caller: APP_ID, app_id: APP_ID }, params));
+      opts.body = JSON.stringify(Object.assign({}, params, { target: params.app_id, app_id: APP_ID }));
     } else {
       var qs = new URLSearchParams(params).toString();
       if (qs) url += '?' + qs;

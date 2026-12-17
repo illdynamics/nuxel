@@ -1,32 +1,9 @@
 #!/usr/bin/env python3
-"""Nuxel Camera Portal backend.
-
-Implements a PRIVATE Nuxel camera broker on ``org.nuxel.Camera`` (NOT the
-standard ``org.freedesktop.portal.Camera`` name, which it must never hijack).
-It exposes narrowly-scoped capture verbs and an honest ``IsCameraPresent``
-status. When no capture device exists it reports NO_CAMERA and never
-substitutes a synthetic ``videotestsrc`` as a real camera.
-
-Two backends:
-
-* **VM / synthetic** — when no real camera is present (e.g. the ARM64 UTM/Fedora
-  VM), a GStreamer ``videotestsrc`` color-bar node is published on the session
-  PipeWire socket so the Chain
-  ``PWA -> HTTP API -> nuxel-bridge -> xdg-desktop-portal -> Camera backend``
-  still works end to end.
-* **hardware** — on the S10+ the backend publishes a real FIMC-IS capture node.
-  These are Samsung MPLANE + EXT_PIX_FORMAT nodes; the node and its raw fourcc
-  are DISCOVERED from /sys/class/video4linux (exynos-fimc-is*) and never
-  assumed to be /dev/video0. GStreamer's ``v4l2src`` only handles the standard
-  ioctl path, so the discovery helper reports the node/format and the capture
-  tool is ``nuxel-fimc-capture`` (tools/s10plus/fimc-capture).
-
-Requirements: ``python3-gi``, ``python3-gst`` and the ``GstPipeWire`` plugin.
-The systemd unit ships as ``shell/nuxel-camera-portal/systemd/nuxel-camera-portal.service``.
-
-Design notes live in ``docs/camera-geolocation-design.md``.
+"""Private org.nuxel.Camera diagnostics and explicitly requested VM fixtures.
+Production apps use xdg-desktop-portal and the qualified native provider.
+Vendor FIMC discovery is inventory only. Generic V4L2 streaming on those
+nodes is unsupported and has previously triggered a watchdog.
 """
-
 from __future__ import annotations
 
 import argparse
@@ -34,7 +11,7 @@ import json
 import logging
 import os
 import sys
-import uuid
+import subprocess
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -47,8 +24,8 @@ log = logging.getLogger("nuxel-camera-portal")
 # The org.nuxel.Camera interface is declared from a D-Bus
 # introspection XML string (see _CAMERA_INTROSPECTION_XML below) that is parsed
 # into a Gio.DBusNodeInfo. The object is then exported with
-# Gio.DBusConnection.register_object(DBUS_PATH, node_info,
-# _method_call_closure) — the second positional argument is the node info and
+# Gio.DBusConnection.register_object(DBUS_PATH, node_info.interfaces[0],
+# _method_call_closure) — the second positional argument is the interface info and
 # the third is a PyGObject method-call closure, NOT a bare Python object.
 #
 # Camera: org.nuxel.Camera
@@ -99,14 +76,18 @@ def discover_fimc_nodes(sys_class="/sys/class/video4linux"):
 class CameraBackend:
     """Owns a GStreamer pipeline that publishes a PipeWire camera node."""
 
-    def __init__(self, synthetic: bool = True, video_source: str | None = None):
+    def __init__(self, synthetic: bool = False, video_source: str | None = None):
         self.synthetic = synthetic
         self.node_id = 0
         self.session_label = None
         self._pipeline = None
         self._bus_watch_id = 0
-        self._source = "synthetic-colorbar" if synthetic else (video_source or "/dev/video0")
+        self._source = "synthetic-colorbar" if synthetic else "unverified"
         self._gst_error = None
+        self._has_gst = False
+        if not synthetic:
+            self._gst_error = "No qualified provider in private diagnostic broker"
+            return
         try:
             import gi
             gi.require_version("Gst", "1.0")
@@ -120,43 +101,11 @@ class CameraBackend:
             self._gst_error = str(exc)
             return
 
-        if synthetic:
-            # GStreamer videotestsrc -> PipeWire sink (color bars for the VM)
-            pipestr = (
-                "videotestsrc ! video/x-raw,format=NV12,width=1920,height=1080,"
-                "framerate=30/1 ! videoconvert ! queue ! "
-                "pipewiresink name=pwsink node.name=org.nuxel.Camera.synthetic"
-            )
-            self._source = "synthetic-colorbar"
-        else:
-            # Hardware: only a discovered exynos-fimc-is MPLANE node is used.
-            # v4l2src speaks the standard ioctl dialect and these nodes reject
-            # it (ENOTTY), so the pipeline is only built when an explicit node
-            # AND a raw fourcc the driver accepts were supplied; otherwise the
-            # backend stays honest and does not start.
-            device = video_source
-            if not device:
-                cands = discover_fimc_nodes()
-                device = cands[0]["node"] if cands else None
-            if not device:
-                log.error("no exynos-fimc-is capture node discovered; refusing "
-                          "to guess /dev/video0 (NO_CAMERA)")
-                self._pipeline = None
-                self._source = "no-fimc-node"
-                return
-            fourcc = os.environ.get("NUXEL_CAMERA_FOURCC", "YUYV")
-            if fourcc not in FIMC_RAW_FOURCCS:
-                log.error("unsupported FIMC-IS raw fourcc %r; no pipeline", fourcc)
-                self._pipeline = None
-                self._source = device
-                return
-            pipestr = (
-                f"v4l2src device={device} io-mode=mmap ! "
-                f"video/x-raw,format={fourcc},width=1440,height=1080,"
-                "framerate=30/1 ! queue ! "
-                "pipewiresink name=pwsink node.name=org.nuxel.Camera.main"
-            )
-            self._source = device
+        pipestr = (
+            "videotestsrc ! video/x-raw,format=NV12,width=640,height=480,"
+            "framerate=30/1 ! queue ! pipewiresink name=pwsink mode=provide "
+            'stream-properties="props,node.name=org.nuxel.Camera.synthetic,media.class=Video/Source"'
+        )
 
         try:
             self._pipeline = self.Gst.parse_launch(pipestr)
@@ -179,45 +128,31 @@ class CameraBackend:
         if self._pipeline is None:
             return
         self._pipeline.set_state(self.Gst.State.NULL)
+        self.node_id = 0
         if self._bus_watch_id:
             self._bus_watch_id = 0
 
     def get_node_id(self) -> int:
-        """Return the PipeWire node id of the camera sink, if discoverable.
-
-        Once the pipeline is PLAYING the ``pipewiresink`` element has registered
-        the node with the session PipeWire daemon and exposes the resulting node
-        id via its ``node.id`` GObject property. Read that value (rather than a
-        hardcoded constant) and cache it on ``self.node_id``.
-        """
-        if self._pipeline is None:
+        """Resolve the opt-in VM stream by name. Zero is never a handle."""
+        if self._pipeline is None or not self.synthetic:
             return 0
-        sink = self._pipeline.get_by_name("pwsink")
-        if sink is None:
-            return self.node_id
+        self.node_id = 0
         try:
-            node_id = sink.get_property("node.id")
-            if node_id:
-                self.node_id = int(node_id)
-            else:
-                log.debug("pipewiresink node.id not populated yet")
-        except Exception as exc:  # pragma: no cover - binder/plugin dependent
-            log.debug("PipeWire node.id discovery failed: %s", exc)
+            graph = json.loads(subprocess.check_output(["pw-dump"], timeout=2))
+            matches = [item["id"] for item in graph if item.get("type") == "PipeWire:Interface:Node"
+                       and ((item.get("info") or {}).get("props") or {}).get("node.name")
+                       == "org.nuxel.Camera.synthetic"]
+            if len(matches) == 1:
+                self.node_id = int(matches[0])
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
         return self.node_id
 
     def available_state(self) -> dict:
         return {
-            "cameras": [
-                {
-                    "id": "synthetic" if self.synthetic else "main",
-                    "source": self._source,
-                    "synthetic": self.synthetic,
-                    "fimc_node": None if self.synthetic else self._source,
-                    "raw_fourcc": None if self.synthetic else os.environ.get("NUXEL_CAMERA_FOURCC", "YUYV"),
-                    "capabilities": ["camera:capture", "camera:preview"],
-                }
-            ],
-            "active": self.node_id != 0 or self._has_gst,
+            "cameras": [{"id": "synthetic", "synthetic": True}] if self.synthetic else [],
+            "active": self.get_node_id() > 0,
+            "capture_verified": False,
             "gst_ok": bool(getattr(self, "_has_gst", False)),
             "gst_error": getattr(self, "_gst_error", None),
         }
@@ -241,18 +176,8 @@ def _run_dbus_service(backend: CameraBackend, system_bus: bool = False):
 
     bus_type = Gio.BusType.SYSTEM if system_bus else Gio.BusType.SESSION
     bus = Gio.bus_get_sync(bus_type, None)
-    # Allow replacing any previous instance.
-    request_name_flags = (
-        Gio.BusNameOwnerFlags.ALLOW_REPLACEMENT
-        | Gio.BusNameOwnerFlags.REPLACE
-    )
-    owner_id = bus.own_name_on_connection(
-        DBUS_NAME,
-        0,
-        request_name_flags,
-        None,
-        None,
-    )
+    owner_id = Gio.bus_own_name_on_connection(bus, DBUS_NAME, Gio.BusNameOwnerFlags.NONE,
+                                               None, None)
     # Expose the backend to the method-call closure (the closure is stateless
     # and looks up the current backend each call).
     global _BACKEND
@@ -264,7 +189,7 @@ def _run_dbus_service(backend: CameraBackend, system_bus: bool = False):
     node_info = Gio.DBusNodeInfo.new_for_xml(_CAMERA_INTROSPECTION_XML)
     bus.register_object(
         DBUS_PATH,
-        node_info,
+        node_info.interfaces[0],
         _method_call_closure,
     )
     log.info("Camera portal '%s' on %s bus registered", DBUS_NAME, bus_type)
@@ -293,7 +218,11 @@ def _run_dbus_service(backend: CameraBackend, system_bus: bool = False):
         backend.node_id = backend.get_node_id()
         log.info("Camera PipeWire node id discovered: %d", backend.node_id)
 
-    loop.run()
+    try:
+        loop.run()
+    finally:
+        backend.stop()
+        Gio.bus_unown_name(owner_id)
 
 
 # D-Bus introspection XML describing org.nuxel.Camera.
@@ -332,7 +261,7 @@ class CameraPortalNode:
 
     Rather than being passed as the raw object, this class is driven by the
     module-level :func:`_method_call_closure` which is registered via
-    Gio.DBusConnection.register_object(DBUS_PATH, node_info, closure). Each
+    Gio.DBusConnection.register_object(DBUS_PATH, node_info.interfaces[0], closure). Each
     method handler returns exactly the values the declared D-Bus out
     signature expects (a single value for RunCamera, not a 2-tuple).
     """
@@ -349,8 +278,12 @@ class CameraPortalNode:
         # documents that the RunCamera response carries the node_id). The handle
         # is encoded as a D-Bus object path carrying that node id, which both
         # satisfies the declared `o` out signature and exposes the node id.
-        self._backend.start()
+        if not self._backend.start():
+            raise RuntimeError("NO_CAMERA")
         node_id = self._backend.get_node_id()
+        if not node_id:
+            self._backend.stop()
+            raise RuntimeError("No PipeWire source")
         self._handle = f"/org/nuxel/camera/{node_id}"
         return self._handle
 
@@ -406,21 +339,15 @@ def _method_call_closure(
         node = CameraPortalNode(backend if backend is not None else CameraBackend())
 
         if interface_name != "org.nuxel.Camera":
-            invocation.return_error(
-                GLib.Error(
-                    "org.freedesktop.DBus.Error.UnknownMethod",
-                    "Unknown method %s on %s" % (method_name, interface_name),
-                )
-            )
+            invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method_name)
             return
-
         if method_name == "IsCameraPresent":
-            present = (not backend.synthetic) and _v4l2_nodes_present() and bool(discover_fimc_nodes())
-            invocation.return_value(GLib.Variant("b", present))
-        if method_name == "RunCamera":
+            # Never advertise a VM fixture or an unverified hardware inventory.
+            invocation.return_value(GLib.Variant("(b)", (False,)))
+        elif method_name == "RunCamera":
             handle = node.run_camera()
             # Declared out signature: `o` (a single D-Bus object path).
-            invocation.return_value(GLib.Variant("o", handle))
+            invocation.return_value(GLib.Variant("(o)", (handle,)))
         elif method_name == "Release":
             node.release()
             invocation.return_value(None)
@@ -437,7 +364,7 @@ def _method_call_closure(
                     variant_dict[key] = GLib.Variant("as", [str(v) for v in value])
                 else:
                     variant_dict[key] = GLib.Variant("s", str(value))
-            invocation.return_value(GLib.Variant("a{sv}", variant_dict))
+            invocation.return_value(GLib.Variant("(a{sv})", (variant_dict,)))
         elif method_name == "Subscribe":
             on_changed = ""
             if parameters is not None and parameters.n_children() > 0:
@@ -448,20 +375,10 @@ def _method_call_closure(
             node.unsubscribe()
             invocation.return_value(None)
         else:
-            invocation.return_error(
-                GLib.Error(
-                    "org.freedesktop.DBus.Error.UnknownMethod",
-                    "Unknown method %s" % method_name,
-                )
-            )
-    except Exception as exc:  # pragma: no cover - defensive error reply
+            invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method_name)
+    except Exception as exc:
         log.error("Method-call dispatch failed for %s: %s", method_name, exc)
-        try:
-            invocation.return_error(
-                GLib.Error("org.nuxel.Camera.Error.Failed", str(exc))
-            )
-        except Exception:
-            pass
+        invocation.return_dbus_error("org.nuxel.Camera.Error.Failed", str(exc))
 
 
 def main(argv=None):
@@ -482,12 +399,12 @@ def main(argv=None):
     parser.add_argument(
         "--hardware",
         action="store_true",
-        help="Publish the real camera node (mustang Phase 2).",
+        help="Report hardware availability without opening a device.",
     )
     parser.add_argument(
         "--video-source",
         default=None,
-        help="v4l2 device for hardware mode (default /dev/video0).",
+        help="Reserved for a qualified provider. No device is opened.",
     )
     parser.add_argument(
         "--system-bus",
@@ -501,12 +418,14 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
 
+    synthetic = bool(args.synthetic or args.test_source)
+    if synthetic and (args.hardware or args.video_source or args.system_bus):
+        parser.error("test source requires an isolated session")
     if args.once:
-        backend = CameraBackend(synthetic=not args.hardware, video_source=args.video_source)
+        backend = CameraBackend(synthetic=synthetic, video_source=args.video_source)
         print(json.dumps({"status": "ok", **backend.available_state()}))
         return 0
 
-    synthetic = bool(args.synthetic or args.test_source)
     backend = CameraBackend(synthetic=synthetic, video_source=args.video_source)
     _run_dbus_service(backend, system_bus=args.system_bus)
     return 0

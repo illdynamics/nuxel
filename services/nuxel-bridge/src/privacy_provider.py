@@ -53,6 +53,7 @@ def _atomic_json(path: str, doc: Dict[str, Any]) -> None:
 
 def _pactl_env() -> Dict[str, str]:
     env = dict(os.environ)
+    env["LC_ALL"] = "C"
     env.setdefault("XDG_RUNTIME_DIR", RUNTIME_DIR)
     env.setdefault("PULSE_SERVER", "unix:%s/pulse/native" % RUNTIME_DIR)
     return env
@@ -248,6 +249,24 @@ class PrivacyProvider:
         self._watcher = threading.Thread(target=self._watch_loop, name="nuxel-mic-privacy-watch",
                                          daemon=True)
         self._watcher.start()
+
+    def recording_source(self):
+        """Refuse monitors, muted inputs and an absent or ambiguous policy."""
+        doc = _read_json(MIC_DOC)
+        if not (doc.get("enabled") is True or
+                ("enabled" not in doc and doc.get("muted") is False)):
+            return None
+        default = _run(["pactl", "get-default-source"])
+        if isinstance(default, Exception) or default.returncode:
+            return None
+        device = default.stdout.strip()
+        rows, err = self._sources()
+        if err or not device or not any(r["name"] == device and not r["monitor"] for r in rows):
+            return None
+        muted = _run(["pactl", "get-source-mute", device])
+        if isinstance(muted, Exception) or muted.returncode or muted.stdout.strip() != "Mute: no":
+            return None
+        return device
 
     def microphone_status(self) -> Dict[str, Any]:
         pref = self.preference()

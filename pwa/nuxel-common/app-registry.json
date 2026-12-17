@@ -1,6 +1,6 @@
 {
   "schema": "nuxel.app-registry/1",
-  "registry_version": 23,
+  "registry_version": 24,
   "bridge_version": "1",
   "bridge_version_pin": "pwa/nuxel-common/bridge-version.json",
   "url_base": "http://127.0.0.1:8000",
@@ -93,15 +93,16 @@
       "native_binary": "/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py",
       "binary_source": "shell/nuxel-camera-native",
       "desktop_entry": "shell/nuxel-camera-native/org.nuxel.CameraNative.desktop",
-      "description": "Camera UI with honest hardware status; backend capture is deferred",
+      "description": "Nuxel Camera with gated preview, photos and microphone video",
       "capabilities": [
         "camera:capture",
-        "camera:preview"
+        "camera:preview",
+        "microphone"
       ],
       "bridge_version": "1",
       "docked": false,
       "status": "implemented",
-      "implementation_note": "Custom Nuxel Camera native app (GTK4); hardware capture remains subject to the Exynos FIMC-IS pipeline."
+      "implementation_note": "GTK4 capture requires a verified native camera stream."
     },
     {
       "id": "org.nuxel.Mail",
@@ -619,29 +620,6 @@
       "install_source": "/usr/lib/nuxel/nuxel-flatpak-signal",
       "binary_source": "services/nuxel-s10/bin/nuxel-flatpak-signal",
       "icon_origin": "flatpak"
-    },
-    {
-      "id": "org.gnome.Calls",
-      "name": "Calls",
-      "icon": "\ud83d\udcde",
-      "iconAsset": "/api/v1/apps/icon/org.gnome.Calls",
-      "color": "#3584e4",
-      "category": "communication",
-      "type": "native",
-      "url": "org.gnome.Calls://",
-      "native_binary": "/usr/lib/nuxel/nuxel-flatpak-calls",
-      "desktop_entry": "shell/config/org.gnome.Calls.desktop",
-      "description": "GNOME Calls (Flathub Flatpak, aarch64) \u2014 dial and receive calls alongside the Nuxel Phone app",
-      "capabilities": [
-        "network:outbound",
-        "storage:persistent"
-      ],
-      "bridge_version": "1",
-      "docked": true,
-      "install_source": "/usr/lib/nuxel/nuxel-flatpak-calls",
-      "binary_source": "services/nuxel-s10/bin/nuxel-flatpak-calls",
-      "icon_origin": "flatpak",
-      "runtime_state": "Flatpak org.gnome.Calls 51.1 on org.gnome.Platform 50; call state on the session bus (org.gnome.Calls)"
     },
     {
       "id": "com.stremio.Stremio",

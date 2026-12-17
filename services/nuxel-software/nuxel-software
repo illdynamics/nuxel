@@ -49,21 +49,42 @@ def _run(argv, timeout=120):
         return 127, str(exc)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
 def _post(path, payload, timeout=30):
-    data = json.dumps(payload).encode("utf-8")
+    # The Home launcher passes a scoped, expiring credential to this unit.
+    # Never forward a bearer to a proxy, redirect or child command.
+    directory = os.environ.get("CREDENTIALS_DIRECTORY")
+    try:
+        if not directory:
+            raise OSError
+        with open(os.path.join(directory, "nuxel-software.token"), encoding="ascii") as fh:
+            token = fh.read(128).strip()
+        if not re.fullmatch(r"[a-f0-9-]{36}", token):
+            raise OSError
+    except (OSError, UnicodeError):
+        return {"success": False, "error": "Open Software from Nuxel Home to authorize changes."}
+    data = json.dumps(dict(payload, app_id=CALLER)).encode("utf-8")
     req = urllib.request.Request(
-        BRIDGE + path,
-        data=data,
-        headers={"Content-Type": "application/json"},
+        BRIDGE + path, data=data,
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
         method="POST",
     )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as res:
-            body = res.read().decode("utf-8", "replace")
-            doc = json.loads(body) if body else {}
+        with opener.open(req, timeout=timeout) as res:
+            doc = json.loads(res.read().decode("utf-8", "replace"))
             if not isinstance(doc, dict):
                 return {"success": False, "error": "invalid bridge response"}
             return doc
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        if exc.code == 401:
+            return {"success": False, "error": "Local session expired. Close Software and reopen it from Home."}
+        return {"success": False, "error": "Local bridge refused request (HTTP %d)" % exc.code}
     except (OSError, ValueError, urllib.error.URLError) as exc:
         return {"success": False, "error": str(exc)}
 
@@ -517,12 +538,12 @@ class SoftwareWindow(Gtk.Window):
         # Flatpak mutations are owned by the privileged Nuxel bridge.
         if action == "install":
             result = _post("/flatpak/install", {
-                "caller": CALLER, "app_id": pkg["id"],
+                "target": pkg["id"],
                 "remote": "flathub", "scope": "system",
             })
         else:
             result = _post("/flatpak/uninstall", {
-                "caller": CALLER, "app_id": pkg["id"], "scope": "system",
+                "target": pkg["id"], "scope": "system",
             })
         if result.get("success") and result.get("job"):
             result = self._poll_job(result["job"])
@@ -531,18 +552,20 @@ class SoftwareWindow(Gtk.Window):
     def _poll_job(self, job_id):
         last = {}
         for _ in range(900):
-            last = _post("/flatpak/job", {"caller": CALLER, "job_id": job_id})
+            last = _post("/flatpak/job", {"job_id": job_id})
             if not last.get("success"):
                 return last
             state = last.get("state")
-            if state in ("done", "failed"):
+            if state in ("failed", "cancelled"):
+                return {"success": False, "error": last.get("message") or last.get("error") or state}
+            if state in ("done", "completed", "removed"):
                 return last
             time.sleep(1)
-        return {"success": False, "error": "job timeout", "detail": str(last)}
+        return {"success": False, "error": "job timeout", "detail": "Refresh the app list to check the transaction."}
 
     def _finish_action(self, result, pkg, action):
         if result.get("success"):
-            detail = result.get("log_tail") or result.get("detail") or result.get("outcome") or "done"
+            detail = result.get("message") or result.get("detail") or result.get("outcome") or "done"
             text = "%s %s: %s" % (action.capitalize(), pkg["name"], str(detail)[-1200:])
         else:
             text = "%s failed for %s: %s" % (

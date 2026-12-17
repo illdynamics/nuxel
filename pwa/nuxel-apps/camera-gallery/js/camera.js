@@ -16,7 +16,7 @@
   'use strict';
 
   var APP_ID = (document.querySelector('meta[name="nuxel-app-id"]') || {}).content
-    || 'org.nuxel.Camera';
+    || 'nuxel-camera';
 
   var els = {};
   var state = {
@@ -87,7 +87,7 @@
   async function checkHardware() {
     var res = await bridgeCall('camera', 'status', {}, { camera_present: false, capture_verified: false });
     state.hardware = (res && res.camera_present) ? 'present' : 'absent';
-    state.captureVerified = !!(res && res.capture_verified);
+    state.captureVerified = !!(res && res.capture_verified === true && res.privacy_blocked === false);
     state.diagnostics = res || {};
     // A65-12: concise top-level truth. The raw V4L2/FIMC-IS audit is moved to
     // the collapsible "Technical diagnostics" panel so the viewfinder never
@@ -185,23 +185,50 @@
     return next;
   }
 
+  var generation = 0;
+  var suspended = false;
   async function startCamera() {
-    if (state.permission === 'denied') return false;
+    if (document.hidden || suspended || state.permission !== 'granted' || !state.captureVerified) return false;
+    var request = ++generation;
     try {
       var constraints = { video: {}, audio: state.mode === 'video' };
+      if (constraints.audio) {
+        var permission = await bridgeCall('permissions', 'request', { capability: 'microphone' }, null);
+        if (request !== generation) return false;
+        if (!permission || permission.state !== 'granted') throw new Error('Microphone permission denied');
+      }
       if (state.selectedDeviceId) {
         constraints.video = { deviceId: { exact: state.selectedDeviceId } };
       } else {
         constraints.video = { width: { ideal: 1280 }, height: { ideal: 720 } };
       }
+      if (state._facingFallback && !state.selectedDeviceId) {
+        constraints.video.facingMode = { ideal: state._facingFallback };
+      }
       var stream = await navigator.mediaDevices.getUserMedia(constraints);
+      if (request !== generation || document.hidden || suspended) {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        return false;
+      }
       // Stop any previous stream only after the new one is ready.
       stopStream();
       state.stream = stream;
+      if (!stream.getVideoTracks().length || (constraints.audio && !stream.getAudioTracks().length)) {
+        throw new Error('Missing camera or microphone track');
+      }
+      stream.getTracks().forEach(function (t) {
+        t.addEventListener('ended', function () {
+          if (state.stream !== stream) return;
+          stopRecording(true); stopStream();
+          setStatus('Camera or microphone disconnected', 'error');
+        });
+      });
       var video = $('video-preview');
       if (video) {
         video.srcObject = stream;
-        await video.play().catch(function () {});
+        video.muted = true;
+        await video.play();
+        if (state.stream !== stream) return false;
         video.classList.remove('hidden');
       }
       var ph = $('viewfinder-placeholder');
@@ -214,6 +241,7 @@
       updateIndicator();
       return true;
     } catch (e) {
+      if (request !== generation && state.stream !== stream) return false;
       setStatus('Camera not available: ' + (e && e.message ? e.message : e), 'error');
       stopStream();
       return false;
@@ -221,6 +249,7 @@
   }
 
   function stopStream() {
+    generation++;
     if (state.stream) {
       try { state.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
       state.stream = null;
@@ -297,6 +326,12 @@
   // ---- video --------------------------------------------------------------
   async function startRecording() {
     if (!state.stream) return;
+    if (!state.stream.getAudioTracks().some(function (t) {
+      return t.readyState === 'live' && t.enabled && !t.muted;
+    })) {
+      setStatus('Live microphone required for video', 'error');
+      return;
+    }
     var mime = pickRecorderMime();
     var rec;
     try {
@@ -306,10 +341,27 @@
       return;
     }
     var chunks = [];
-    rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+    var bytes = 0, discarded = false;
+    rec.ondataavailable = function (ev) {
+      if (!ev.data || !ev.data.size || discarded) return;
+      bytes += ev.data.size;
+      if (bytes > 32 * 1024 * 1024) {
+        discarded = true;
+        chunks.length = 0;
+        if (state.recorder === rec) stopRecording(true);
+        setStatus('Recording exceeded size limit', 'error');
+        return;
+      }
+      chunks.push(ev.data);
+      if (bytes >= 30 * 1024 * 1024 && state.recorder === rec) stopRecording(false);
+    };
     rec.onerror = function () { setStatus('Recording error', 'error'); stopRecording(true); };
     rec.onstop = async function () {
-      var type = rec.mimeType || mime || 'video/webm';
+      if (discarded || !bytes) return;
+      var type = (rec.mimeType || mime || '').split(';')[0];
+      if (!['video/webm', 'video/mp4'].includes(type)) {
+        setStatus('Unsupported recording format', 'error'); return;
+      }
       var blob = new Blob(chunks, { type: type });
       var buf = await blob.arrayBuffer();
       var data_b64 = base64FromBuffer(new Uint8Array(buf));
@@ -322,7 +374,8 @@
     state.recorder = rec;
     state.recording = true;
     state.recordStart = Date.now();
-    rec.start(1000);
+    try { rec.start(1000); }
+    catch (e) { stopRecording(true); setStatus('Recording failed to start', 'error'); return; }
     updateModeUI(); updateIndicator();
     state.recordTimerId = setInterval(function () {
       var el = $('record-time');
@@ -334,7 +387,7 @@
   }
 
   function pickRecorderMime() {
-    var candidates = ['video/mp4', 'video/webm', 'video/webm;codecs=vp8'];
+    var candidates = ['video/webm;codecs=vp8,opus', 'video/mp4', 'video/webm'];
     if (!window.MediaRecorder) return null;
     for (var i = 0; i < candidates.length; i++) {
       try { if (MediaRecorder.isTypeSupported(candidates[i])) return candidates[i]; } catch (e) {}
@@ -398,7 +451,9 @@
 
     var sw = $('switch-camera');
     if (sw) sw.addEventListener('click', async function () {
+      if (state.busy || state.recording) return;
       var next = await nextFacing();
+      if (state.busy || state.recording || document.hidden || suspended) return;
       stopStream();
       if (next && next.deviceId) state.selectedDeviceId = next.deviceId;
       else if (next && next.facing) {
@@ -406,19 +461,7 @@
         state.selectedDeviceId = null;
         state._facingFallback = next.facing;
       }
-      if (state.selectedDeviceId) await startCamera();
-      else {
-        // facing-mode fallback path
-        try {
-          var s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: state._facingFallback || 'environment' } });
-          stopStream();
-          state.stream = s;
-          var video = $('video-preview');
-          video.srcObject = s; await video.play().catch(function(){}); video.classList.remove('hidden');
-          $('viewfinder-placeholder').classList.add('hidden');
-          updateIndicator();
-        } catch (e) { setStatus('Camera switch failed: ' + (e.message || e), 'error'); }
-      }
+      await startCamera();
     });
 
     var sm = $('switch-mode');
@@ -444,12 +487,19 @@
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) { stopRecording(true); stopStream(); }
     });
+    window.addEventListener('message', function (ev) {
+      if (ev.source !== window.parent || ev.origin !== window.location.origin || !ev.data) return;
+      if (ev.data.type === 'nuxel:suspend') {
+        suspended = true; stopRecording(true); stopStream();
+      } else if (ev.data.type === 'nuxel:resume') suspended = false;
+    });
     window.addEventListener('pagehide', function () { stopRecording(true); stopStream(); });
     window.addEventListener('beforeunload', function () { stopRecording(true); stopStream(); });
   }
 
   async function init() {
     els = {};
+    bindEvents();
     await requestPermission();
     if (state.permission === 'denied') {
       setStatus('Camera permission denied — no camera is activated. Grant access in Settings \u2192 Privacy \u2192 Camera.', 'error');
@@ -457,11 +507,10 @@
     }
     var hw = await checkHardware();
     if (state.hardware === 'absent') {
-      setStatus('Camera hardware unavailable (NO_CAMERA). The S10+ FIMC-IS camera stack is not accessible through a standard Linux capture path.', 'error');
+      setStatus('Camera hardware unavailable (NO_CAMERA). Check the native provider and privacy settings.', 'error');
     } else if (!state.captureVerified) {
-      setStatus('Camera hardware is enumerated but capture is NOT verified on this device (vendor FIMC-IS interface). Live preview may be unavailable.', 'warn');
+      setStatus('Native camera stream has not been verified.', 'warn');
     }
-    bindEvents();
     updateModeUI();
     refreshThumbnail();
     // Attempt a real preview; an honest error replaces the placeholder on failure.

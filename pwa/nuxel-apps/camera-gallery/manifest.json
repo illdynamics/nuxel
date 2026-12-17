@@ -27,7 +27,7 @@
     "capabilities": [
       "camera:capture",
       "camera:preview",
-      "camera:read"
+      "microphone"
     ],
     "app_type": "camera",
     "offline_first": true,
@@ -43,6 +43,6 @@
       "camera.delete",
       "camera.status"
     ],
-    "hardware_dependency": "camera (S10+ FIMC-IS enumerated; capture HARDWARE_BLOCKED without vendor HAL — see docs/a52-camera/)"
+    "hardware_dependency": "Verified native camera stream, camera portal and microphone access"
   }
 }

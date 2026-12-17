@@ -1,4 +1,0 @@
-[portal]
-DBusName=org.freedesktop.impl.portal.desktop.nuxel
-Interfaces=org.freedesktop.impl.portal.Camera;
-UseIn=Nuxel;

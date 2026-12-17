@@ -145,7 +145,7 @@
     ],
     "userspace_chain": [
       "V4L2 capture node (this tool enumerates it)",
-      "PipeWire camera node (published by the camera portal)",
+      "Qualified processed PipeWire Video/Source with media.role Camera",
       "xdg-desktop-portal Camera interface (org.freedesktop.portal.Camera)",
       "camera-gallery app (pwa/nuxel-apps/camera-gallery) via getUserMedia -> the portal's node",
       "shared gallery/storage path (pwa/nuxel-apps/photos) for browsing captures"

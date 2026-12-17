@@ -95,6 +95,8 @@ dnf -y --installroot="$STAGE" --releasever=43 --use-host-config \
     mesa-dri-drivers mesa-libEGL mesa-libgbm libinput \
     gtk3 webkit2gtk4.1 gtk4 libadwaita glib-networking libproxy \
     pipewire wireplumber pipewire-utils alsa-lib mpg123 mpv \
+    pipewire-gstreamer gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good \
+    flatpak pulseaudio-utils \
     polkit nftables upower greetd \
     wlr-randr xrandr \
     iproute procps-ng kmod e2fsprogs acl \
@@ -945,6 +947,18 @@ install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-usb-mode.sh "$STAGE/usr/lib/
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-usb-net-monitor.sh "$STAGE/usr/lib/nuxel/nuxel-usb-net-monitor.sh"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-mtp-server "$STAGE/usr/lib/nuxel/nuxel-mtp-server"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-vlc-fallback "$STAGE/usr/lib/nuxel/nuxel-vlc-fallback"
+install -Dm0755 /nuxel/shell/nuxel-camera-native/nuxel_camera_native.py \
+    "$STAGE/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py"
+install -Dm0644 /nuxel/shell/nuxel-camera-native/org.nuxel.CameraNative.desktop \
+    "$STAGE/usr/share/applications/org.nuxel.CameraNative.desktop"
+install -Dm0644 /nuxel/assets/app-icons/128/nuxel-camera-appicon.png \
+    "$STAGE/usr/share/icons/hicolor/128x128/apps/org.nuxel.CameraNative.png"
+install -Dm0644 /nuxel/shell/config/org.gnome.Calls.desktop "$STAGE/usr/share/applications/org.gnome.Calls.desktop"
+# Disabled unless an exact, locally tested rev26 probe has been approved.
+install -Dm0755 /nuxel/services/nuxel-s10/bin/nuxel-camera-runtime "$STAGE/usr/lib/nuxel/nuxel-camera-runtime"
+for unit in nuxel-camera-runtime.service nuxel-camera-runtime.timer; do
+  install -Dm0644 "/nuxel/services/nuxel-s10/systemd/$unit" "$STAGE/usr/lib/systemd/system/$unit"
+done
 install -m 0755 /nuxel/services/nuxel-software/nuxel-software "$STAGE/usr/lib/nuxel/nuxel-software"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-gps-status "$STAGE/usr/local/bin/nuxel-gps-status"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-audio-status "$STAGE/usr/local/bin/nuxel-audio-status"

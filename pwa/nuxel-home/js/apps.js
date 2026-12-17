@@ -7,7 +7,7 @@
 // REGISTRY_VERSION that the launcher publishes on its evidence channel and that
 // tools/s10plus/a33/tests/launcher-registry-test.js asserts ("org.nuxel.Terminal"
 // and "nuxel-settings" present, every PWA served under /pwa/nuxel-apps/).
-const NUXEL_REGISTRY_VERSION = 23;
+const NUXEL_REGISTRY_VERSION = 24;
 
 const NUXEL_APPS = {
     // Native shell apps
@@ -135,7 +135,7 @@ const NUXEL_APPS = {
         nativeAppId: 'org.nuxel.CameraNative',
         native_binary: '/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py',
         description: 'Nuxel Camera — honest hardware status + capture',
-        capabilities: ['camera:capture', 'camera:preview'],
+        capabilities: ['camera:capture', 'camera:preview', 'microphone'],
         docked: false,
     },
 
@@ -377,14 +377,6 @@ const NUXEL_APPS = {
         description: 'Signal Desktop (Flatpak aarch64; unprivileged Bubblewrap sandbox)',
         capabilities: ['network:outbound', 'storage:persistent'], docked: false,
     },
-    'org.gnome.Calls': {
-        id: 'org.gnome.Calls', name: 'Calls', icon: '📞', color: '#3584e4',
-        category: 'communication', type: 'native',
-        url: 'org.gnome.Calls://',
-        native_binary: '/usr/lib/nuxel/nuxel-flatpak-calls',
-        description: 'GNOME Calls (Flathub Flatpak, aarch64) — dial/receive calls alongside Phone',
-        capabilities: ['network:outbound', 'storage:persistent'], docked: true,
-    },
     'com.stremio.Stremio': {
         id: 'com.stremio.Stremio', name: 'Stremio', icon: '🍿', color: '#7b5cff',
         category: 'media', type: 'native',
@@ -563,7 +555,6 @@ const NUXEL_APP_ICON_ASSETS = {
     'org.nuxel.PenguInterface': '/assets/nuxel-app-penguinterface.png?v=p54000',
     'org.nuxel.SnekByte': '/assets/nuxel-applications-icon-pack/01-02_snekbyte.png?v=a63',
     'org.signal.Signal': '/assets/nuxel-applications-icon-pack/01-06_pixel-envelope.png',
-    'org.gnome.Calls': '/assets/branding/nuxel-applications-icon-pack/01-08_phone.png',
     'org.videolan.VLC': '/assets/native-app-icons/vlc.png?v=p50000',
 };
 
@@ -821,6 +812,11 @@ class AppRegistry {
          * can be pinned from Home Settings -> Dock (or unpinned again). */
         this.dockDefaults = ['nuxel-dialer', 'nuxel-messages', 'org.nuxel.Terminal', 'org.nuxel.PenGuru'];
         this._loadState();
+        // Keep legacy Calls out of old user snapshots without disturbing Phone.
+        const stale = 'org.gnome.Calls';
+        this.userApps.delete(stale);
+        this.recentApps = this.recentApps.filter(id => id !== stale);
+        if (this.dockIds) this.dockIds = this.dockIds.filter(id => id !== stale);
     }
 
     /* ---- dock pins (Home setting; not an app property) --------------------
@@ -882,7 +878,7 @@ class AppRegistry {
             this.lastRegistryDelta = { added: 0, removed: 0, updated: 0, changed: false };
             return 0;
         }
-        const incoming = doc.apps;
+        const incoming = doc.apps.filter(app => app.id !== 'org.gnome.Calls');
         const flatpakIncomplete = doc.flatpak && doc.flatpak.available === false;
         let changed = false;
         let added = 0, removed = 0, updated = 0;

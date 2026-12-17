@@ -1,18 +1,15 @@
 #!/usr/bin/env python3
-"""nuxel-camera-native — a genuinely Nuxel-owned native GTK4 Camera application.
-
-It is NOT a webview and NOT the standard org.freedesktop.portal.Camera surface.
-It is an independently launchable native window with its own application id,
-adaptive touch UI and an HONEST hardware-status card.  It never draws a fake
-live preview: if no capture backend exists, the viewfinder states exactly that
-and gives the reproducible reason.
-
-Capture (when a real backend exists) is delegated to the Nuxel bridge media
-store (`org.nuxel.Bridge` `camera.capture`), never to an unreviewed root call.
+"""GTK4 Camera. Only a verified provider may supply the preview.
+Photos and finalized VP8/Opus clips go to the common bridge media store.
 """
 from __future__ import annotations
 
+import base64
 import json
+from pathlib import Path
+import tempfile
+import threading
+import time
 import os
 import subprocess
 import sys
@@ -27,24 +24,68 @@ try:
 except (ValueError, ImportError):
     Adw = None
     _HAS_ADW = False
-from gi.repository import Gio, GLib, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk
 
 APP_ID = "org.nuxel.CameraNative"
 TOPOLOGY_PATH = "/var/lib/nuxel/camera-topology.json"
 
-# The FIMC-IS nodes are Samsung MPLANE + EXT_PIX_FORMAT: generic v4l2src /
-# v4l2-ctl get ENOTTY because they never select the multi-plane ioctl path, so
-# /dev/video* enumeration is NOT evidence of a capture frame. A real frame is
-# measured by `nuxel-fimc-capture` (tools/s10plus/fimc-capture) and published
-# by the camera portal; this app only renders a stream that is already proven.
-FIMC_BLOCK_NOTE = (
-    "Exynos FIMC-IS capture needs its MPLANE ioctl path and ISP firmware. "
-    "No proven live stream yet; diagnostics show the exact failing stage "
-    "(run: nuxel-camera-diag.sh status)."
+CALLER = "nuxel-camera"  # permission/launcher id, distinct from the GTK surface
+STREAM_NODE = "org.nuxel.Camera.main"
+# Bound the in-memory base64 transfer well below the system bus message cap.
+MAX_CLIP = 32 * 1024 * 1024
+
+# Never interpolate external names or paths into a gst-launch description.
+PREVIEW = (
+    "pipewiresrc name=camera ! videoconvert ! video/x-raw,format=I420 ! tee name=t "
+    "t. ! queue leaky=downstream max-size-buffers=1 ! jpegenc quality=90 ! "
+    "appsink name=frames max-buffers=1 drop=true sync=false wait-on-eos=false"
 )
-# PipeWire node names published by the camera portal backend.
-STREAM_NODE_ENV = "NUXEL_CAMERA_STREAM_NODE"
-STREAM_NODE_DEFAULT = "org.nuxel.Camera.main"
+RECORD = (
+    " t. ! queue ! videoscale ! video/x-raw,width=960,pixel-aspect-ratio=1/1 ! "
+    "vp8enc deadline=1 cpu-used=8 threads=3 target-bitrate=2500000 keyframe-max-dist=60 ! "
+    "queue ! mux. pulsesrc name=mic ! queue ! audioconvert ! audioresample ! "
+    "audio/x-raw,rate=48000,channels=1 ! opusenc ! queue ! mux. "
+    "webmmux name=mux ! filesink name=clip"
+)
+
+
+def bridge_call(method, *args):
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    params = GLib.Variant("(" + "s" * (1 + len(args)) + ")", (CALLER, *args))
+    raw = bus.call_sync("org.nuxel.Bridge", "/org/nuxel/Bridge", "org.nuxel.Bridge",
+                        method, params, None, Gio.DBusCallFlags.NONE,
+                        125000 if method == "RequestCapability" else 15000, None)
+    return json.loads(raw.unpack()[0])
+
+
+def authorize(record):
+    for cap in (["camera:capture", "microphone"] if record else ["camera:capture"]):
+        if bridge_call("RequestCapability", cap).get("state") != "granted":
+            raise RuntimeError(f"Permission denied for {cap}")
+    return live_source(record)
+
+
+def live_source(record):
+    status = bridge_call("CameraStatus")
+    if (status.get("capture_verified") is not True or status.get("privacy_blocked") is not False
+            or not bridge_call("CheckPermission", "camera:capture").get("granted")):
+        raise RuntimeError("Camera unavailable or permission revoked")
+    if not record:
+        return None
+    device = bridge_call("CameraRecordingSource").get("device")
+    if not device or device.endswith(".monitor"):
+        raise RuntimeError("No permitted microphone. Check microphone privacy and input routing.")
+    return device
+
+
+def save(kind, data):
+    if not data or len(data) > (MAX_CLIP if kind == "video" else 16 * 1024 * 1024):
+        raise RuntimeError("Capture empty or too large")
+    mime = "image/jpeg" if kind == "photo" else "video/webm"
+    reply = bridge_call("CameraCapture", kind, mime, base64.b64encode(data).decode("ascii"))
+    if not reply.get("success"):
+        raise RuntimeError(reply.get("error", "Could not save capture"))
+    return reply["capture"]["name"]
 
 
 def read_topology() -> dict:
@@ -59,13 +100,7 @@ def read_topology() -> dict:
 def bridge_camera_status() -> dict:
     """Best-effort read of the authoritative bridge camera status."""
     try:
-        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
-        proxy = Gio.DBusProxy.new_sync(
-            bus, Gio.DBusProxyFlags.NONE, None,
-            "org.nuxel.Bridge", "/org/nuxel/Bridge", "org.nuxel.Bridge", None)
-        raw = proxy.call_sync("CameraStatus", GLib.Variant("(s)", ("org.nuxel.CameraNative",)),
-                              Gio.DBusCallFlags.NONE, 5000, None)
-        return json.loads(raw.unpack()[0])
+        return bridge_call("CameraStatus")
     except Exception:
         return {}
 
@@ -82,8 +117,10 @@ def hardware_summary() -> dict:
             "blocked": True,
         }
     present = bool(status.get("camera_present"))
-    verified = bool(status.get("capture_verified"))
-    reason = status.get("detail") or (FIMC_BLOCK_NOTE if present else "No camera device")
+    verified = present and status.get("capture_verified") is True and status.get("privacy_blocked") is False
+    reason = status.get("detail") or "Waiting for a verified native camera source"
+    if status.get("privacy_blocked") is not False:
+        reason = "Camera privacy is blocking access"
     return {
         "present": present,
         "capture_verified": verified,
@@ -99,6 +136,13 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         # A65-15: drop the redundant per-app titlebar; global navigation + the
         # in-window Close button remain the escape paths.
         self.set_decorated(False)
+        self._generation = 0
+        self._stream = self._temp = self._frame = None
+        self._poll_id = 0
+        self._recording = self._finishing = self._pending = False
+        self._status_id = GLib.timeout_add_seconds(15, self._refresh_status_line)
+        self.connect("close-request", self._on_close)
+        self.connect("notify::is-active", self._focus_changed)
         self._build()
 
     def _build(self):
@@ -135,29 +179,27 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         content.append(system_bar)
         home.connect("clicked", lambda _b: self._go_home())
         close.connect("clicked", lambda _b: self.close())
-        self.connect("close-request", self._on_close)
-        GLib.timeout_add_seconds(15, self._refresh_status_line)
-
-        # Viewfinder. Only a proven stream is rendered: when the portal has
-        # published a PipeWire node (the FIMC-IS probe already passed) we embed
-        # a Gtk.Picture fed by a gst pipewiresrc; otherwise the card states the
-        # exact reason. Never a synthetic videotestsrc in the real app.
-        viewfinder, self._stream = self._build_viewfinder(hw)
-        content.append(viewfinder)
-
-        # Honest status card (A65-12): concise top-level truth. The verbose
-        # V4L2/FIMC-IS audit is moved into the collapsible diagnostics below.
-        status_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        status_box.add_css_class("card")
-        if hw["present"]:
-            if hw["capture_verified"]:
-                status_box.append(Gtk.Label(label="Camera ready."))
-            else:
-                status_box.append(Gtk.Label(
-                    label="Camera hardware detected, but live preview is not available on this kernel."))
-        else:
-            status_box.append(Gtk.Label(label="Camera hardware not detected."))
-        content.append(status_box)
+        self._picture = Gtk.Picture()
+        self._picture.set_vexpand(True)
+        self._picture.set_can_shrink(True)
+        content.append(self._picture)
+        self._message = Gtk.Label(label="Open the camera to preview" if hw["capture_verified"]
+                                  else hw["reason"])
+        self._message.set_wrap(True)
+        content.append(self._message)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row.set_halign(Gtk.Align.CENTER)
+        self._open = Gtk.Button(label="Preview")
+        self._photo = Gtk.Button(label="Photo")
+        self._video = Gtk.Button(label="Record video")
+        self._open.connect("clicked", lambda *_: self._request(False))
+        self._photo.connect("clicked", self._take_photo)
+        self._video.connect("clicked", self._toggle_video)
+        for button in (self._open, self._photo, self._video):
+            row.append(button)
+        content.append(row)
+        self._verified = hw["capture_verified"]
+        self._buttons()
 
         # Collapsible technical diagnostics (the FIMC-IS/68-node detail).
         expander = Gtk.Expander(label="Technical diagnostics")
@@ -171,10 +213,11 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         btn_row.set_halign(Gtk.Align.CENTER)
         retry = Gtk.Button(label="Retry camera")
+        self._retry = retry
         retry.connect("clicked", lambda _b: self._refresh())
         btn_row.append(retry)
         photos = Gtk.Button(label="Open Photos")
-        photos.connect("clicked", lambda _b: self._open_photos())
+        photos.connect("clicked", lambda _b: self._open_photos() if not self._recording else None)
         btn_row.append(photos)
         close = Gtk.Button(label="Close")
         close.connect("clicked", lambda _b: self.close())
@@ -182,50 +225,161 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         content.append(btn_row)
 
     # -- real stream ----------------------------------------------------------
-    def _stream_node(self) -> str:
-        return os.environ.get(STREAM_NODE_ENV) or STREAM_NODE_DEFAULT
+    def _buttons(self):
+        available = not self._pending and not self._finishing
+        self._open.set_sensitive(available and self._verified and not self._stream)
+        self._photo.set_sensitive(available and self._frame is not None and not self._recording)
+        self._video.set_sensitive(available and (self._frame is not None or self._recording))
+        self._video.set_label("Stop" if self._recording else "Record video")
+        if hasattr(self, "_retry"):
+            self._retry.set_sensitive(available and not self._recording)
 
-    def _build_viewfinder(self, hw):
-        """Return (widget, stream_state).
+    def _async(self, work, done):
+        generation = self._generation
 
-        A live frame requires both: the bridge reports capture-verified hardware
-        AND the portal published a PipeWire node. Anything less is an honest
-        static card; the GStreamer pipeline is torn down on window close.
-        """
-        node = self._stream_node()
-        if not hw.get("capture_verified"):
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-            box.set_vexpand(True)
-            box.add_css_class("card")
-            icon = Gtk.Label(label="\U0001F4F7")
-            icon.add_css_class("title-1")
-            box.append(icon)
-            box.append(Gtk.Label(label="Camera viewfinder"))
-            box.append(Gtk.Label(label="No live stream: " + (hw.get("reason") or "camera not verified")))
-            return box, None
+        def deliver(value, error):
+            if self._generation == generation:
+                if error:
+                    self._fail(error)
+                else:
+                    done(value)
+            return False
+
+        def worker():
+            try:
+                result = work()
+            except Exception as exc:
+                GLib.idle_add(deliver, None, str(exc) or "Camera operation failed")
+            else:
+                GLib.idle_add(deliver, result, None)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _request(self, record):
+        self._stop_stream()
+        self._pending = True
+        self._buttons()
+        self._message.set_text("Checking permission…")
+        self._async(lambda: authorize(record), self._start)
+
+    def _start(self, mic):
+        self._pending = False
+        if not self.is_active():
+            self._fail("Return to Camera and tap Preview")
+            return
         try:
-            import gi as _gi
-            _gi.require_version("Gst", "1.0")
-            _gi.require_version("GstVideo", "1.0")
-            from gi.repository import Gst
+            gi.require_version("Gst", "1.0")
+            gi.require_version("GstApp", "1.0")
+            from gi.repository import Gst, GstApp  # noqa: F401
             Gst.init(None)
-            pic = Gtk.Picture()
-            pic.set_vexpand(True)
-            pic.set_size_request(-1, 520)
-            pipeline = Gst.parse_launch(
-                "pipewiresrc path=%s ! videoconvert ! gtk4paintablesink name=sink" % node)
-            sink = pipeline.get_by_name("sink")
-            paintable = sink.get_property("paintable")
-            if paintable is not None:
-                pic.set_paintable(paintable)
-            pipeline.set_state(Gst.State.PLAYING)
-            return pic, pipeline
-        except Exception as exc:  # noqa: BLE001 - report, never fake
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-            box.add_css_class("card")
-            box.append(Gtk.Label(label="Camera detected; stream backend unavailable"))
-            box.append(Gtk.Label(label=str(exc)))
-            return box, None
+            self._gst = Gst
+            self._mic = mic
+            self._recording = bool(mic)
+            self._stream = Gst.parse_launch(PREVIEW + (RECORD if mic else ""))
+            self._stream.get_by_name("camera").set_property("target-object", STREAM_NODE)
+            if mic:
+                self._temp = tempfile.TemporaryDirectory(prefix="nuxel-camera-")
+                self._file = Path(self._temp.name) / "clip.webm"
+                self._stream.get_by_name("clip").set_property("location", str(self._file))
+                self._stream.get_by_name("mic").set_property("device", mic)
+            self._frames = self._stream.get_by_name("frames")
+            if self._stream.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+                raise RuntimeError("Could not start camera stream")
+            self._last_frame = self._started = self._checked = time.monotonic()
+            self._checking = False
+            self._poll_id = GLib.timeout_add(50, self._poll)
+            self._message.set_text("Waiting for camera frames…")
+            self._buttons()
+        except Exception as exc:
+            self._fail(str(exc))
+
+    def _poll(self):
+        try:
+            return self._poll_stream()
+        except Exception as exc:
+            self._fail(str(exc))
+            return False
+
+    def _poll_stream(self):
+        gst = self._gst
+        msg = self._stream.get_bus().pop_filtered(gst.MessageType.ERROR | gst.MessageType.EOS)
+        if msg:
+            if msg.type == gst.MessageType.ERROR:
+                raise RuntimeError(msg.parse_error()[0].message)
+            if not self._finishing or self._frame is None:
+                raise RuntimeError("Camera ended before recording finished")
+            self._stream.set_state(gst.State.NULL)
+            if not self._file.is_file() or self._file.stat().st_size > MAX_CLIP:
+                raise RuntimeError("Invalid clip size")
+            data = self._file.read_bytes()
+            self._stop_stream()
+            self._save("video", data)
+            return False
+        now = time.monotonic()
+        if self._finishing:
+            if now - self._finishing > 8:
+                raise RuntimeError("Video finalization timed out")
+            return True
+        sample = self._frames.try_pull_sample(0)
+        if sample:
+            buf = sample.get_buffer()
+            self._frame = buf.extract_dup(0, buf.get_size())
+            self._picture.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(self._frame)))
+            self._last_frame = now
+            self._buttons()
+            if not self._pending:
+                self._message.set_text(("Recording with microphone  %ds" % (now - self._started))
+                                      if self._recording else "Live preview")
+        if now - self._last_frame > 5:
+            raise RuntimeError("Camera frames stalled")
+        if not self._checking and now - self._checked > 1:
+            self._checking = True
+            self._async(lambda: live_source(self._recording), self._policy_checked)
+        if now - self._checked > 5:
+            raise RuntimeError("Privacy check timed out")
+        if self._recording and (now - self._started > 75 or
+                                (self._file.exists() and self._file.stat().st_size > MAX_CLIP - 2097152)):
+            self._toggle_video()
+        return True
+
+    def _policy_checked(self, mic):
+        if mic != self._mic:
+            self._fail("Microphone routing changed")
+            return
+        self._checking = False
+        self._checked = time.monotonic()
+
+    def _take_photo(self, *_):
+        if self._frame and time.monotonic() - self._last_frame < 1:
+            self._save("photo", self._frame)
+
+    def _save(self, kind, data):
+        self._pending = True
+        self._buttons()
+        self._message.set_text("Saving…")
+
+        def saved(name):
+            self._pending = False
+            self._buttons()
+            self._message.set_text("Saved " + name)
+        self._async(lambda: save(kind, data), saved)
+
+    def _toggle_video(self, *_):
+        if not self._recording:
+            self._request(True)
+        elif not self._finishing:
+            self._finishing = time.monotonic()
+            self._buttons()
+            self._message.set_text("Finishing video…")
+            if not self._stream.send_event(self._gst.Event.new_eos()):
+                self._fail("Failed to finish video")
+
+    def _fail(self, text):
+        self._stop_stream()
+        self._message.set_text(text)
+
+    def _focus_changed(self, *_):
+        if not self.is_active() and self._stream:
+            self._fail("Camera paused. Unfinished video discarded.")
 
     def _status_line(self) -> str:
         try:
@@ -247,16 +401,27 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         return True
 
     def _on_close(self, *_):
+        if self._status_id:
+            GLib.source_remove(self._status_id)
+            self._status_id = 0
         self._stop_stream()
         return False
 
     def _stop_stream(self):
-        if getattr(self, "_stream", None) is not None:
-            try:
-                self._stream.set_state(__import__("gi").repository.Gst.State.NULL)
-            except Exception:  # noqa: BLE001
-                pass
+        self._generation += 1
+        if self._poll_id:
+            GLib.source_remove(self._poll_id)
+            self._poll_id = 0
+        if self._stream is not None:
+            self._stream.set_state(self._gst.State.NULL)
             self._stream = None
+        if self._temp:
+            self._temp.cleanup()
+            self._temp = None
+        self._frame = self._frames = None
+        self._picture.set_paintable(None)
+        self._pending = self._recording = self._finishing = False
+        self._buttons()
 
     def _go_home(self):
         env = dict(os.environ)

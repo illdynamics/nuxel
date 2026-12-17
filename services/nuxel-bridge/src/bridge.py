@@ -3365,15 +3365,28 @@ class NuxelBridgeService(dbus.service.Object):
             "error": None if nodes else "NO_CAMERA",
             "source": source,
             "video_node_count": len(nodes),
-            "detail": ("V4L2 nodes enumerated (%d); the Exynos FIMC-IS vendor "
-                       "interface does not expose standard capture (see "
-                       "docs/a52-camera/MEDIA-PIPELINE-ANALYSIS.md)" % len(nodes))
-                       if nodes else "no /dev/video* node visible to the bridge",
+            "detail": ("V4L2 nodes enumerated (%d). Waiting for a verified native "
+                       "camera stream." % len(nodes)) if nodes else "No video node visible to the bridge",
         }
 
     @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
     def CameraStatus(self, app_id):
         return json.dumps(self._camera_status_payload())
+
+    def _camera_recording_source(self, app_id):
+        if not privacy_provider or not self._check_capability(app_id, 'microphone'):
+            return None
+        try:
+            if not privacy_provider.camera_capture_blocked():
+                return privacy_provider.get_provider().recording_source()
+        except Exception:
+            logger.exception("Camera recording input unavailable")
+        return None
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def CameraRecordingSource(self, app_id):
+        device = self._camera_recording_source(app_id)
+        return json.dumps({'success': bool(device), 'device': device})
 
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
     def CameraListCaptures(self, app_id, kind):
@@ -3411,9 +3424,17 @@ class NuxelBridgeService(dbus.service.Object):
             return json.dumps({'success': False,
                                'error': 'Camera privacy gate is blocking capture',
                                'error_code': 'CAMERA_PRIVACY_BLOCKED'})
+        if kind == 'video' and not self._camera_recording_source(app_id):
+            return json.dumps({'success': False, 'error': 'Microphone unavailable or blocked',
+                               'error_code': 'MICROPHONE_BLOCKED'})
+        mime = str(mime or '').split(';', 1)[0].strip().lower()
+        if (kind not in ('photo', 'video') or
+                (kind == 'video' and mime not in ('video/mp4', 'video/webm')) or
+                (kind == 'photo' and mime not in ('image/jpeg', 'image/png', 'image/webp'))):
+            return json.dumps({'success': False, 'error': 'Unsupported capture type'})
         try:
             import base64
-            data = base64.b64decode(data_b64)
+            data = base64.b64decode(data_b64, validate=True)
         except Exception as exc:
             return json.dumps({'success': False, 'error': 'invalid payload encoding: %s' % exc})
         cap = media_store.MAX_PHOTO_BYTES if kind == 'photo' else media_store.MAX_VIDEO_BYTES

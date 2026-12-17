@@ -376,6 +376,75 @@ def test_live_http_identity():
         check(status == 200 and bool(bootstrap.get('token')),
               'first-party app bootstraps a token (%s %s)' % (status, bootstrap.get('error')))
         self_token = bootstrap.get('token')
+        # Drive the actual GTK worker through this HTTP server. Only PID 1,
+        # GI widgets and the package transaction are replaced in this test.
+        from pathlib import Path
+        import runpy
+        from unittest.mock import patch
+        sys.modules['gi'].require_version = lambda *_: None
+        sys.modules['gi.repository'].Gtk = types.SimpleNamespace(Window=object)
+        sys.modules['gi.repository'].Pango = types.SimpleNamespace()
+        client = runpy.run_path(os.path.join(REPO, 'services/nuxel-software/nuxel-software'))
+        client['_post'].__globals__['BRIDGE'] = base + '/api/v1'
+        seen, results = [], []
+        target = 'org.gnome.Snapshot'
+        outcome = 'completed'
+
+        def fake_provider(verb, params):
+            seen.append((verb, params))
+            if verb == 'job':
+                return {'success': True, 'state': outcome}
+            return {'success': True, 'job': '0011223344556677'}
+
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, CREDENTIALS_DIRECTORY=d), \
+                patch.object(api, 'flatpak_provider', types.SimpleNamespace(handle=fake_provider)):
+            cred = Path(d) / 'nuxel-software.token'
+            check(not client['_post']('/flatpak/install', {'target': target})['success'],
+                  'Software fails closed outside its transient unit')
+
+            def pid1(args, **kw):
+                name = next(arg.split(':', 1)[1] for arg in args if arg.startswith('--property=LoadCredential='))
+                token = Path(name).read_text()
+                check('--no-block' not in args and '--service-type=exec' in args and
+                      token not in str(args) and Path(name).stat().st_mode & 0o777 == 0o600,
+                      'Software credential is private and copied before cleanup')
+                cred.write_text(token)
+                return types.SimpleNamespace(returncode=0)
+
+            with patch.object(api.subprocess, 'run', pid1):
+                api._start_software(['systemd-run', '--no-block', '--uid=nuxel',
+                                     '/usr/lib/nuxel/nuxel-software'], d)
+            check(list(Path(d).iterdir()) == [cred], 'credential source was unlinked')
+            auth = {'Authorization': 'Bearer ' + cred.read_text()}
+            status, _ = call('/api/v1/rpc', {'app_id': api.SOFTWARE_ID}, auth)
+            check(status == 401, 'Software bearer cannot access unrelated routes')
+            status, _ = call('/api/v1/flatpak/install', {'app_id': target}, auth)
+            check(status == 403, 'package cannot replace the Software caller')
+            status, _ = call('/api/v1/flatpak/install', {'app_id': 'org.nuxel.Terminal',
+                'caller': api.SOFTWARE_ID, 'target': target}, {'Authorization': 'Bearer ' + self_token})
+            check(status == 403 and not seen, 'forged Software caller never reaches provider')
+            window = object.__new__(client['SoftwareWindow'])
+            window._finish_action = lambda result, *_: results.append(result)
+            pkg = {'id': target, 'kind': 'flatpak'}
+            window._action_worker(pkg, 'install')
+            check(seen[0] == ('install', {'app_id': target, 'scope': 'system', 'remote': 'flathub'})
+                  and seen[1][0] == 'job' and results[-1].get('state') == 'completed',
+                  'Software authenticates, installs Snapshot and recognizes completed jobs')
+            api._FLATPAK_LIST_CACHE['installed'] = {'apps': []}
+            info = {'apps': [{'id': 'org.gnome.Calls'}, {'id': 'nuxel-dialer'}]}
+            api.BridgeAPIHandler._merge_flatpak_entries(None, info, {
+                target: {'id': target}, 'org.gnome.Calls': {'id': 'org.gnome.Calls'}})
+            check([app['id'] for app in info['apps']] == ['nuxel-dialer', target],
+                  'registry keeps Nuxel Phone and Snapshot while hiding legacy Calls')
+            outcome = 'removed'
+            window._poll_job('0011223344556677')
+            check(api._FLATPAK_LIST_CACHE['installed'] is None, 'terminal job invalidates Home cache')
+            outcome = 'failed'
+            window._action_worker(pkg, 'install')
+            check(not results[-1]['success'], 'job lookup success cannot mask transaction failure')
+            api.SESSION_TOKENS[cred.read_text()]['expires'] = 0
+            check('expired' in client['_post']('/flatpak/install', {'target': target})['error'],
+                  'expired Software credential requires reopening')
         status, body = call('/api/v1/apps/activate',
                             {'app_id': 'org.nuxel.Home', 'target': 'org.nuxel.Terminal'},
                             {'Authorization': 'Bearer ' + self_token})
