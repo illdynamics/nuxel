@@ -425,3 +425,97 @@ See the newest entry in `pwn-cam-final-current-state.md` for exact current hashe
 - Known-good rollback boot images on /local/tmp: nuxel-boot-camera-9.img (3032ad40),
   boot.img (#5, 429386ff), nuxel-boot-camera-7.img (1c7899a1), dtbo.img (vendor de3bc025).
 - Repo commits (cs/pwn-cam-final): 210cef8d, d0db9552 (+ earlier 1a946143..).
+
+## ONYX MISSION 01 — BASELINE RECONCILIATION (2026-12-17 ~20:30–20:45 CET) — PASS
+
+Read-only reconciliation of branch + live device after the 12:50 handoff. No hardware
+changes, no flashes, no reboots, no module loads in this mission. Source SHA at entry:
+`3e6782ad7500bb76d154fb8ee2cfa949479d9eae` (cs/pwn-cam-final, up to date with origin).
+
+### Repo reconciliation (LIVE_VERIFIED via git)
+- HEAD `3e6782ad` == `origin/cs/pwn-cam-final`; fetch clean. Merge base with
+  `origin/main` = `9cdf9990` (v0.9.80-beta); branch is +30 unique commits, main has +2
+  since merge base (`2631d400` #135 btaudio v0.9.81-beta, `8a9d0a1a` #129 nfc
+  v0.9.90-beta). No merge performed; PR #126 stays open/unmerged.
+- New commits since the 12:50 handoff ledger entry: `fe41d207` (handoff ledger),
+  `ddbf39c8` (DFTMUX MCLK gate — root cause of sensor I2C NO ACK), `a9042d1b` +
+  `57321e41` (docs), `8287fe41` (rev26 probe guards, 2L4 clock sequencing, active V4L2
+  mode negotiation, new nuxel-camera-runtime service/timer + camera-first-light tooling),
+  `47a0e660` (gated GTK photo/mic video, Software auth fix, drawer refresh, portal
+  ownership), `3e6782ad` (4.14 sensor device-node matching, endpoint balance, bounded
+  rear RAW diagnostics).
+- Dirty work preserved untouched: modified `pwn-cam-final.md` (+493/-217 owner/agent
+  rewrite "ULTRA BAM"), untracked `ONYX-CAMERA-MISSIONS/`, `cam.md`, `nuxel-cam2.md`.
+  Only the three status markdown files were committed by this mission.
+
+### Live device (LIVE_VERIFIED, SSH root@10.11.12.99 via nuxel-s10 alias)
+- Identity: SM-G975F beyond2lte; DT model `Samsung BEYOND2LTE EUR OPEN 26 board based on
+  EXYNOS9820` (rev26 confirmed); soc0 Exynos.
+- Kernel: **#13 still running, not replaced** — `4.14.253-g73727632c863-dirty #13 SMP
+  PREEMPT Thu Dec 17 12:05:15 CET 2026` aarch64; uptime 6h45m at audit => booted ~13:46
+  CET today (one reboot since the handoff, performed by the prior session alongside the
+  13:45 module install). Load avg ~14 (consistent with historical TZ/D-state workers).
+- Config (/proc/config.gz): CONFIG_OF_OVERLAY=y, MEDIA_CONTROLLER=y,
+  VIDEO_V4L2_SUBDEV_API=y, V4L2_FWNODE=m, VIDEOBUF2_DMA_CONTIG=m,
+  VIDEO_EXYNOS_FIMC_IS2 unset, VIDEO_S10_CAMERA=m, MULTIPLEXER=m, MUX_GPIO=m. Matches #13.
+- Boot-critical partitions (read-only sha256, prefix): sda12 `abc9d45d37458663` (base
+  DTB), sda13 `de3bc02526c66647` (vendor DTBO), sda14 `7565422bf0a454f2` (boot13). All
+  equal the ledger known-good set — **no boot-critical drift since handoff**.
+- Persistence SUPERSEDES the "runtime-only" note: new enabled oneshot unit
+  `/etc/systemd/system/nuxel-camera-native.service` (active/exited since 13:47:18 CET)
+  runs `/usr/local/sbin/nuxel-camera-start`, which idempotently applies the runtime DT
+  overlay via `modprobe s10_dt_overlay` (guards on existing camera-csis@17030000 node)
+  and loads the driver chain. Overlay re-applies automatically across reboots now.
+- Runtime overlay APPLIED: live /proc/device-tree contains camera-csis@1703/1704/1705/
+  1709, camera-isppre-hold, subcam-mux; blob `/lib/firmware/camera-runtime.dtbo` sha256
+  prefix `b15248c1`. Note: `mk_runtime_overlay.py` changed in `8287fe41` AFTER this blob
+  was generated — regenerate before next deploy (mission 02/03).
+- Modules loaded (lsmod): s5k_cis, exynos9820_csis, ak7374, s10_isppre_hold, mux_gpio,
+  mux_core, v4l2_fwnode, videobuf2_dma_contig, s10_dt_overlay — all vermagic
+  `4.14.253-g73727632c863-dirty` (ABI match), installed under /lib/modules/$KVER/extra/.
+- Module provenance: `s5k-cis.ko` + `s10-dt-overlay.ko` timestamps 13:45:27, built from
+  source sha256 prefix `3447eeb1` == git `ddbf39c8` version (byte-verified against the
+  on-device tree /root/usbc-kernel-candidate). HEAD's newer s5k-cis.c (`44d6c5d2`, from
+  `8287fe41`/`3e6782ad`) is **NOT deployed** — source-only until mission 02 rebuild.
+- Sensor binding = probe success (chip-ID ACK), a milestone past the NACK handoff:
+  s5k-cis bound to `0-0010` (S5K2L4 rear main), `1-002d` (S5K3P9 UW), `2-0010` (S5K3J1
+  front). `6-002d` (S5K3M3 tele) still UNBOUND — subcam-mux/tx-timeout path open. The
+  DFTMUX MCLK gate (`ddbf39c8`) is confirmed effective on live hardware.
+- V4L2: /dev/video0/1/2 = `exynos9820-csis capture` (1703/1704/1705 platform devices
+  bound to exynos9820-csis). CSIS registers capture at probe with an async notifier
+  ("waiting for the sensor"); actual CSIS<->sensor link state is not visible in sysfs and
+  dmesg ring wrapped (SSP_MCU spam) — confirm "camera ready" via bounded first-light tool.
+  No /dev/media* nodes yet. v4l2-ctl/media-ctl not installed on device.
+- Health: battery 100% Full (Mains); thermal BIG 41C / MID 39 / LITTLE 39 / G3D 37 / ISP
+  37 / ac 32 / batt 30; rootfs 92% used, 9.2G free; `systemctl --failed` = **0 units**
+  (previous fingerprint owner-window failure no longer present); pstore has only
+  dmesg-ramoops-0 (11:50) + pmsg-ramoops-0 (13:46), no crash entries since boot.
+
+### Build environment (SOURCE_VERIFIED)
+- Native on-device build tree `/root/usbc-kernel-candidate`: kernel.release
+  `4.14.253-g73727632c863-dirty`, Module.symvers present, GCC 15.3.1 (Red Hat, aarch64).
+  Camera sources staged at `drivers/media/platform/s10-camera-v4l2/` (repo path is
+  `drivers/s10-camera-v4l2/`; kernel/s10plus/build-kernel.sh stages via --drivers).
+- `/root/camera-artifacts.txt` is historical (dated 2026-11-20) — not current proof.
+- Host gates at HEAD: pytest test-camera-handoff + test-camera-runtime +
+  test-camera-first-light = **14/15 pass on macOS**; `test_abi` fails only because it
+  compiles against `<linux/videodev2.h>` (Linux-only by design; native device build
+  covers it). Not a regression.
+
+### Coordination state
+- No other agent processes active at audit time (ps verified); parallel ONYX runs
+  `cyba-*`/`ovah-*` finished 19:24–20:25 CET and left logs in ONYX-CAMERA-MISSIONS/
+  (untracked, preserved). ovah-01 (~19:50) independently observed #13 + the three
+  s5k-cis bindings but terminated mid-audit; this mission completes that verification.
+
+### Result / next gate
+MISSION 01 = PASS (baseline verified and recorded; no new hardware experiments).
+Next unresolved gate = MISSION 02: rebuild modules from HEAD (`8287fe41`/`3e6782ad`
+guards + RAW diagnostics) against exact #13 ABI, regenerate the runtime overlay with the
+updated `mk_runtime_overlay.py`, qualify offline; then MISSION 03 deploys and runs bounded
+rear-RAW first light (`tools/s10plus/camera-first-light.py`) to prove CSIS<->sensor link
+and DQBUF. Remaining open items: 3M3 subcam-mux binding, 4HA native role, dmesg wrap
+(SSP spam) obscuring probe logs on next boot. Reboot count since handoff: 1 (prior
+session). Flash count in this mission: 0. BAM-O-METER (subjective): 8/10 — three of four
+RGB sensors ACK and bind natively for the first time; actual test evidence above stands
+on its own.

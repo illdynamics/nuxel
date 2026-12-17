@@ -2,6 +2,18 @@
 
 This addendum supersedes any older instruction to flash a modified DTBO or assume #9 is running. Read current-state and run ledger first. Preserve existing plan below.
 
+**ONYX MISSION 01 status (2026-12-17 ~20:45 CET, PASS):** step 1 complete — baseline at
+`3e6782ad` verified live and recorded (run-ledger "ONYX MISSION 01" section). Kernel #13
+running; boot-critical hashes unchanged; runtime overlay applied and now persisted via
+`nuxel-camera-native.service`; s5k-cis probe succeeded on 2L4/3P9/3J1 (DFTMUX MCLK gate
+`ddbf39c8` effective); 3M3 unbound. Deployed modules correspond to `ddbf39c8`, NOT HEAD:
+steps 2–3 must rebuild from `8287fe41`/`3e6782ad` against exact #13 ABI and regenerate
+the runtime overlay with the updated `mk_runtime_overlay.py` before any deployment
+(mission 02), then bounded rear-RAW first light (mission 03,
+`tools/s10plus/camera-first-light.py`) to prove CSIS<->sensor link + DQBUF. Host gates:
+14/15 offline tests pass at HEAD (`test_abi` is Linux-only by design). No boot-critical
+writes pending; no owner action required yet.
+
 1. Fetch main and branch, compare camera-specific changes and preserve concurrent subsystem work. Revalidate #13, effective config, exact ABI, active FDT, backups and phone health. No boot-critical writes now.
 2. Audit runtime overlay generator and loader: bind to exact baseline FDT and board identity, validate all phandles, resources, endpoints and exclusivity, reject incompatible trees; ensure one-time application, safe failure and lifecycle. Audit shared PHY MMIO ownership and camera_class stub. Do not unload a live overlay with bound consumers.
 3. Rear 2L4 first: reconstruct vendor power/reset/pinctrl/clock sequence from pinned source; inspect actual CCF/CAL parent, rate and enable state, physical MCLK if measurable, required OIS/AF rails, voltage and delay constraints. No blind GPIO toggles, arbitrary register writes or regulator voltage guesses. Compare successful vendor sequence with native implementation. Instrument bounded chip-ID transactions and cleanup. Resolve 3M3 mux separately. Rebuild exact-ABI modules, test and repeat. If built-in change truly required, prepare verified rollback and request owner approval for minimal BOOT deployment only; no historical DTBO retries.

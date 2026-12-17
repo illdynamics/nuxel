@@ -1,5 +1,31 @@
 # PWN CAM FINAL — current state and branch reconciliation
 
+## 2026-12-17 ~20:45 CET — ONYX MISSION 01 baseline reconciliation (PASS; supersedes 12:50 entry below)
+
+Read-only live audit at source SHA `3e6782ad` (branch up to date with origin; main +2
+since merge base, no merge). Kernel **#13 still running** (`4.14.253-g73727632c863-dirty
+#13`, built 12:05 CET today), booted ~13:46 CET; boot-critical partitions unchanged
+(sda12 `abc9d45d…`, sda13 `de3bc025…`, sda14 `7565422b…` — read-only hashes equal the
+known-good set). **Milestone past the NACK handoff:** the DFTMUX MCLK gate (`ddbf39c8`)
+is live and effective — runtime overlay applied, `s5k-cis` probe SUCCEEDED (chip-ID ACK)
+on 2L4 `0-0010`, 3P9 `1-002d` and 3J1 `2-0010`; CSIS capture nodes /dev/video0/1/2 exist
+for 1703/1704/1705. 3M3 `6-002d` still unbound (subcam-mux open). Persistence now exists:
+enabled oneshot `nuxel-camera-native.service` (`/usr/local/sbin/nuxel-camera-start`)
+re-applies overlay + module chain at boot (active since 13:47:18 CET), superseding the
+"runtime-only" note. Installed s5k-cis.ko/s10-dt-overlay.ko were built 13:45 from source
+hash `3447eeb1` == git `ddbf39c8`; HEAD's newer driver changes (`8287fe41`, `3e6782ad`)
+are **source-only, not deployed**, and `/lib/firmware/camera-runtime.dtbo` predates the
+updated `mk_runtime_overlay.py`. Health: battery 100% Full, thermals ≤41°C, 9.2G free,
+zero failed units, no pstore crashes since boot; dmesg ring wraps on SSP_MCU spam so
+probe/"camera ready" logs must be re-captured via bounded first-light tooling. Build env:
+native on-device tree `/root/usbc-kernel-candidate` (GCC 15.3.1 aarch64, Module.symvers);
+host offline gates 14/15 pass at HEAD (`test_abi` needs Linux headers — by design). No
+other agents active; dirty owner edits and untracked ONYX docs preserved. Next gate =
+MISSION 02 (rebuild HEAD modules + regenerate overlay against exact ABI), then MISSION 03
+(bounded rear-RAW first light via `tools/s10plus/camera-first-light.py`). See run-ledger
+ONYX MISSION 01 section for full evidence. Subjective BAM-O-METER 8/10; actual test
+results: verification-only mission, zero hardware writes.
+
 ## 2026-12-17 12:50 CET — runtime overlay breakthrough (agent-log reconciliation)
 
 Latest supplied run ledger supersedes the #9 baseline below. Reported live kernel #13 (Image hash prefix 82002a4f, BOOT 7565422b), original DTB abc9d45d and DTBO de3bc025 restored after fourth DTBO hang. CONFIG_OF_OVERLAY=y, FIMC_IS2=n, camera_class stub. Runtime overlay applied id=0; three native CSIS receivers bound after endpoint lanes and shared PHY mapping changes. Sensor probes fail: 2L4 0-0010, 3P9 1-002d, 3J1 2-0010 NACK; 3M3 6-002d timeout. Adapter on_i2c pinctrl now enables transactions; 26 MHz request and AF rail did not resolve failure. No successful chip ID, no physical frames, no verified application capture. 4HA native support remains open. Runtime activation is not persistent. Agent reports commits 210cef8d and d0db9552 plus ledger commit pushed. These are supplied-run observations, not a new live audit.
