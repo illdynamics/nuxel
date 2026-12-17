@@ -10,8 +10,7 @@
  * boot, against the already-merged live vendor device tree.
  *
  * Usage:
- *   insmod s10-dt-overlay.ko overlay_file=camera-runtime.dtbo
- *   (or default firmware name "camera-runtime.dtbo")
+ *   modprobe s10_dt_overlay (once per clean boot)
  *
  * The overlay blob is read with request_firmware_direct(), unflattened with
  * of_fdt_unflatten_tree(), resolved against the live /__symbols__ with
@@ -25,75 +24,71 @@
 #include <linux/of_fdt.h>
 #include <linux/slab.h>
 
-static char *overlay_file = "camera-runtime.dtbo";
-module_param(overlay_file, charp, 0444);
-MODULE_PARM_DESC(overlay_file, "firmware name of the overlay dtbo to apply");
+#include <linux/sizes.h>
+#include <linux/libfdt.h>
 
-/* Overlay id returned by of_overlay_create(), for teardown on unload. */
-static int applied_overlay_id = -1;
+/* In this 4.14 implementation unflattened properties refer to blob memory.
+ * Keep both allocations for the lifetime of the live tree. No module_exit:
+ * detaching instantiated I2C clients and the ISPPRE hold is not supported. */
+static const struct firmware *overlay_fw;
+static void *overlay_mem;
 
 static int __init s10_dt_overlay_init(void)
 {
-	const struct firmware *fw;
-	struct device_node *overlay = NULL;
-	void *mem;
+	static const char * const paths[] = {
+		"/camera-isppre-hold", "/subcam-mux", "/camera-csis@17030000",
+		"/camera-csis@17040000", "/camera-csis@17050000", "/camera-csis@17090000",
+	};
+	struct device_node *node, *overlay = NULL;
+	const char *model;
+	unsigned int i;
 	int ret;
-	int id;
 
-	ret = request_firmware_direct(&fw, overlay_file, NULL);
-	if (ret) {
-		pr_err("s10-dt-overlay: request_firmware_direct(%s) failed: %d\n",
-		       overlay_file, ret);
+	node = of_find_node_by_path("/");
+	if (!node)
+		return -ENODEV;
+	ret = of_property_read_string(node, "model", &model);
+	of_node_put(node);
+	if (IS_ENABLED(CONFIG_VIDEO_EXYNOS_FIMC_IS2) || ret ||
+	    strcmp(model, "Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820"))
+		return -ENODEV;
+	for (i = 0; i < ARRAY_SIZE(paths); i++) {
+		node = of_find_node_by_path(paths[i]);
+		if (node) {
+			of_node_put(node);
+			pr_err("s10-dt-overlay: %s exists, refusing duplicate apply\n", paths[i]);
+			return -EBUSY;
+		}
+	}
+	ret = request_firmware_direct(&overlay_fw, "camera-runtime.dtbo", NULL);
+	if (ret)
 		return ret;
-	}
-	pr_info("s10-dt-overlay: loaded %s (%zu bytes)\n", overlay_file, fw->size);
-
-	mem = of_fdt_unflatten_tree((const unsigned long *)fw->data, NULL, &overlay);
-	if (!overlay) {
-		pr_err("s10-dt-overlay: of_fdt_unflatten_tree failed\n");
-		release_firmware(fw);
-		return -EINVAL;
-	}
-
+	ret = -EINVAL;
+	if (overlay_fw->size < sizeof(struct fdt_header) ||
+	    overlay_fw->size > SZ_1M ||
+	    fdt_magic(overlay_fw->data) != FDT_MAGIC ||
+	    fdt_totalsize(overlay_fw->data) != overlay_fw->size)
+		goto fail;
+	overlay_mem = of_fdt_unflatten_tree((const unsigned long *)overlay_fw->data,
+					    NULL, &overlay);
+	if (!overlay_mem || !overlay)
+		goto fail;
 	ret = of_resolve_phandles(overlay);
-	if (ret) {
-		pr_err("s10-dt-overlay: of_resolve_phandles failed: %d\n", ret);
-		release_firmware(fw);
-		return ret;
-	}
-
-	id = of_overlay_create(overlay);
-	if (id < 0) {
-		pr_err("s10-dt-overlay: of_overlay_create failed: %d\n", id);
-		release_firmware(fw);
-		return id;
-	}
-	applied_overlay_id = id;
-	pr_info("s10-dt-overlay: overlay applied, id=%d\n", id);
-
-	release_firmware(fw);
+	if (ret)
+		goto fail;
+	ret = of_overlay_create(overlay);
+	if (ret < 0)
+		goto fail;
+	pr_info("s10-dt-overlay: applied id=%d until reboot\n", ret);
 	return 0;
+
+fail:
+	pr_err("s10-dt-overlay: camera-runtime.dtbo rejected: %d\n", ret);
+	kfree(overlay_mem);
+	release_firmware(overlay_fw);
+	return ret;
 }
-
-static void __exit s10_dt_overlay_exit(void)
-{
-	int ret;
-
-	if (applied_overlay_id >= 0) {
-		ret = of_overlay_destroy(applied_overlay_id);
-		if (ret)
-			pr_err("s10-dt-overlay: of_overlay_destroy(%d) failed: %d\n",
-			       applied_overlay_id, ret);
-		else
-			pr_info("s10-dt-overlay: overlay %d destroyed\n",
-				applied_overlay_id);
-		applied_overlay_id = -1;
-	}
-	pr_info("s10-dt-overlay: unloaded\n");
-}
-
 module_init(s10_dt_overlay_init);
-module_exit(s10_dt_overlay_exit);
 
 MODULE_DESCRIPTION("Nuxel S10+ runtime camera device-tree overlay loader");
 MODULE_LICENSE("GPL");

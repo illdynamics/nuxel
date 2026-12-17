@@ -1,0 +1,135 @@
+#!/usr/bin/python3
+"""One-shot, explicitly approved #13 rear-main probe. Never unload or flash."""
+import argparse
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import time
+
+DT = Path('/sys/firmware/devicetree/base')
+BUS = Path('/sys/bus')
+MODULE = Path('/sys/module')
+APPROVAL = Path('/etc/nuxel/camera/runtime-approved.json')
+MODEL = b'Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820\0'
+MODULES = ('s10-isppre-hold', 's10-dt-overlay', 'exynos9820-csis', 's5k-cis')
+SENSOR = 'b9a47b96c8068aebd0d386c942a53f63c78a17218edb08969374dad395a61239'
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def digest(path):
+    st = path.stat()
+    require(st.st_uid == 0 and not st.st_mode & 0o022 and st.st_size > 0,
+            f'untrusted file {path}')
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def config_check(data):
+    lines = set(data.splitlines())
+    for name in ('OF_OVERLAY', 'OF_DYNAMIC', 'OF_RESOLVE', 'MEDIA_CONTROLLER',
+                 'VIDEO_V4L2_SUBDEV_API', 'MODULES'):
+        require(f'CONFIG_{name}=y' in lines, f'need {name}=y')
+    require(not any(s.startswith('CONFIG_VIDEO_EXYNOS_FIMC_IS2=') and s.endswith(('=y', '=m'))
+                    for s in lines), 'vendor FIMC conflict')
+    require('CONFIG_VIDEO_S10_CAMERA=y' not in lines, 'expected loadable drivers')
+
+
+def bound(bus, device, driver):
+    link = BUS / bus / 'devices' / device / 'driver'
+    return link.is_symlink() and link.resolve(strict=True).name == driver
+
+
+def clean():
+    require((DT / 'model').read_bytes() == MODEL, 'wrong model')
+    require(not any(DT.glob('camera-csis@*')) and not (DT / 'camera-isppre-hold').exists()
+            and not (DT / 'subcam-mux').exists(), 'partial or old overlay, need clean boot')
+    for name in MODULES:
+        require(not (MODULE / name.replace('-', '_')).exists(), f'{name} already loaded')
+    for device in ('0-0010', '1-002d', '2-0010', '6-002d', '6-0010'):
+        client = BUS / 'i2c/devices' / device
+        require(client.is_dir() and not (client / 'driver').is_symlink(),
+                f'missing or owned client {device}')
+    require(not Path('/etc/systemd/system/nuxel-camera-native.service').exists(),
+            'retire the ad hoc startup unit first')
+
+
+def manifest():
+    clean()
+    kernel = os.uname()
+    require(kernel.release == '4.14.253-g73727632c863-dirty' and kernel.version.startswith('#13 '),
+            'unexpected kernel, requalify before changing baseline')
+    with gzip.open('/proc/config.gz', 'rb') as f:
+        config = f.read()
+    config_check(config.decode())
+    result = {'release': kernel.release, 'version': kernel.version,
+              'config': hashlib.sha256(config).hexdigest()}
+    for name in MODULES:
+        path = Path(subprocess.check_output(['modinfo', '-n', name], text=True).strip())
+        magic = subprocess.check_output(['modinfo', '-F', 'vermagic', str(path)], text=True)
+        require(magic.split(' ', 1)[0] == kernel.release, f'{name} release mismatch')
+        result[name] = digest(path)
+    fw = Path('/lib/firmware')
+    result['overlay'] = digest(fw / 'camera-runtime.dtbo')
+    result['2l4'] = digest(fw / 'samsung/s10/s5k2l4.s5k')
+    require(result['2l4'] == SENSOR, 'unexpected sensor data')
+    return result
+
+
+def check_overlay():
+    node = BUS / 'i2c/devices/0-0010/of_node'
+    require((node / 'compatible').read_bytes() == b'samsung,s5k2l4\0', 'wrong live client')
+    require((node / 'clock-names').read_bytes() == b'mclk\0mclk-mux\0', 'stale clock names')
+    clock_path = (DT / '__symbols__/clock').read_bytes().rstrip(b'\0').decode()
+    clock = DT / clock_path.lstrip('/')
+    provider = (clock / 'phandle').read_bytes()
+    require(len(provider) == 4 and (node / 'clocks').read_bytes() ==
+            provider + struct.pack('>I', 157) + provider + struct.pack('>I', 151),
+            'wrong live CIS/DFTMUX clocks')
+    require((node / 'reset-gpios').read_bytes()[4:] == struct.pack('>II', 6, 1),
+            'wrong reset pin or polarity')
+    for name in ('retention', 'avdd28', 'avdd24', 'core', 'af', 'iovdd', 'vddq'):
+        require(len((node / (name + '-supply')).read_bytes()) == 4, f'missing {name}')
+
+
+def wait_driver(bus, name, driver):
+    for _ in range(50):
+        if bound(bus, name, driver):
+            return
+        time.sleep(0.1)
+    raise ValueError(f'{name} did not bind {driver}, inspect current boot journal')
+
+
+def load():
+    digest(APPROVAL)
+    require(manifest() == json.loads(APPROVAL.read_bytes()), 'approval mismatch')
+    # No forced probes, retries, destructive detach, or unconditional success.
+    for name in ('mux-gpio', 's10-isppre-hold', 's10-dt-overlay'):
+        subprocess.run(['modprobe', name], check=True)
+    check_overlay()
+    wait_driver('platform', 'camera-isppre-hold', 's10-isppre-hold')
+    subprocess.run(['modprobe', 'exynos9820-csis'], check=True)
+    wait_driver('platform', '17030000.camera-csis', 'exynos9820-csis')
+    subprocess.run(['modprobe', 's5k-cis', 'rear_only=1'], check=True)
+    wait_driver('i2c', '0-0010', 's5k-cis')
+    print('2L4 driver bound. Capture remains unverified.')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--apply', action='store_true', help='load a previously approved stack')
+    args = parser.parse_args()
+    try:
+        if args.apply:
+            load()
+        else:
+            print(json.dumps(manifest(), indent=2, sort_keys=True))
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        sys.exit(f'camera runtime stopped: {exc}')

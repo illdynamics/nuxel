@@ -130,6 +130,7 @@ static inline s64 v4l2_get_link_freq(struct media_pad *pad,
 {
 	struct v4l2_subdev *sd = media_entity_to_v4l2_subdev(pad->entity);
 	struct v4l2_ctrl *ctrl;
+	s32 index;
 
 	(void)multiplier;
 	(void)bpp;
@@ -138,7 +139,15 @@ static inline s64 v4l2_get_link_freq(struct media_pad *pad,
 	ctrl = v4l2_ctrl_find(sd->ctrl_handler, V4L2_CID_LINK_FREQ);
 	if (!ctrl)
 		return -ENOENT;
-	return v4l2_ctrl_g_ctrl_int64(ctrl);
+	/* LINK_FREQ is an integer menu. The control value indexes an
+	 * immutable table of Hz values. The INTEGER64 getter warns on this
+	 * type in downstream 4.14 and cannot resolve the menu. */
+	if (ctrl->type != V4L2_CTRL_TYPE_INTEGER_MENU || !ctrl->qmenu_int)
+		return -EINVAL;
+	index = v4l2_ctrl_g_ctrl(ctrl);
+	if (index < 0 || index < ctrl->minimum || index > ctrl->maximum)
+		return -ERANGE;
+	return ctrl->qmenu_int[index];
 }
 
 /* link-freq menu -> bitmap; returns 0 when >=1 advertised freq matches. */

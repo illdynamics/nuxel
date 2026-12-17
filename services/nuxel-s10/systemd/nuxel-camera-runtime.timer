@@ -1,0 +1,10 @@
+[Unit]
+Description=Deferred Nuxel camera probe after boot (opt in)
+ConditionPathExists=/etc/nuxel/camera/runtime-approved.json
+
+[Timer]
+OnBootSec=90s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

@@ -27,10 +27,10 @@ def prop(cells=(), strings=()):
 
 
 def tree(native=False, duplicate=False, missing_supply=False):
-    parent = N(path='/i2c@0', parent=None, props={'pinctrl-names': prop(strings=('default', 'camera-on'))}, children={})
+    parent = N(path='/i2c@0', parent=None, props={'pinctrl-names': prop(strings=('on_i2c', 'off_i2c'))}, children={})
     name, addr, supplies, _ = gate.MODELS['2l4']
     props = {'reg': prop((addr,)), 'compatible': prop(strings=('samsung,s5k2l4' if native else 'samsung,exynos5-fimc-is-cis-2l4',)),
-             'reset-gpios': prop((1, 0, 1)), 'clocks': prop((1, 0)), 'clock-names': prop(strings=('mclk',))}
+             'reset-gpios': prop((1, 0, 1)), 'clocks': prop((1, 157, 1, 151)), 'clock-names': prop(strings=('mclk', 'mclk-mux'))}
     if native:
         # Native s5k-cis.c prefers the sensor node's own default/camera-on
         # pinctrl states (commit f6dc4feb); the vendor baseline has on_i2c/
@@ -54,6 +54,9 @@ class Tests(unittest.TestCase):
         self.assertTrue(gate.check(tree(), tree(True, duplicate=True), ['2l4']))
         self.assertTrue(gate.check(tree(), tree(True, missing_supply=True), ['2l4']))
         self.assertTrue(gate.check(tree(), tree(), ['2l4']))
+        stale = tree(True)
+        stale.nodes['/i2c@0/fimc-is-2l4@10'].props['clocks'] = prop((1, 157))
+        self.assertTrue(gate.check(tree(), stale, ['2l4']))
         wrong_polarity = tree(True)
         wrong_polarity.nodes['/i2c@0/fimc-is-2l4@10'].props['reset-gpios'] = prop((1, 0, 0))
         self.assertTrue(gate.check(tree(), wrong_polarity, ['2l4']))

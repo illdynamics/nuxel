@@ -1,0 +1,11 @@
+[Unit]
+Description=Nuxel rev26 rear camera probe on an approved kernel
+After=multi-user.target
+ConditionPathExists=/etc/nuxel/camera/runtime-approved.json
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/nuxel/nuxel-camera-runtime --apply
+TimeoutStartSec=60

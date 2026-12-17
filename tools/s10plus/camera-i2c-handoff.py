@@ -77,13 +77,13 @@ def check(old, new, models):
         reset = cells(after, 'reset-gpios')
         if len(reset) != 3 or not (reset[2] & 1):
             errors.append(f'{model}: reset GPIO must be explicitly active low')
-        if 'mclk' not in strings(after, 'clock-names'):
-            errors.append(f'{model}: missing mclk clock name')
-        # Native s5k-cis.c (commit f6dc4feb) prefers the sensor node's own
-        # pinctrl states ("default"/"camera-on"), falling back to the adapter
-        # parent. The rev26 sensor child carries sensor-mclk out/fn states; the
-        # adapter carries on_i2c/off_i2c (I2C pin mux), a different contract.
-        # Require the sensor node itself to expose default+camera-on.
+        index = {'2l4': 0, '3m3': 0, '3j1': 1, '3p9': 3}[model]
+        clocks = cells(after, 'clocks')
+        if (strings(after, 'clock-names') != ['mclk', 'mclk-mux'] or
+                len(clocks) != 4 or clocks != [clocks[0], 157 + index, clocks[0], 151 + index]):
+            errors.append(f'{model}: expected CIS_CLK{index} and DFTMUX{index} on one provider')
+        if not {'on_i2c', 'off_i2c'} <= set(strings(after.parent, 'pinctrl-names')):
+            errors.append(f'{model}: adapter lacks I2C pin states')
         if not {'default', 'camera-on'} <= set(strings(after, 'pinctrl-names')):
             errors.append(f'{model}: sensor node lacks native driver pinctrl contract (default/camera-on)')
     return errors
