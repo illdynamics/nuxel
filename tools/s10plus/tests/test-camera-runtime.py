@@ -89,6 +89,65 @@ class Runtime(unittest.TestCase):
             with self.assertRaises(ValueError):
                 runtime.config_check(bad)
 
+    def test_async_graph(self):
+        src = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
+        parser = src[src.index('static void csis_put_remote'):src.index('static void __iomem *csis_map(')]
+        c = self.root / 'graph.c'
+        c.write_text(r"""
+#include <assert.h>
+#include <errno.h>
+#include <stdlib.h>
+struct fwnode_handle {int refs, id;};
+struct v4l2_fwnode_endpoint {struct {struct {int num_data_lanes;} mipi_csi2;} bus;};
+struct v4l2_async_subdev {int match_type; struct {struct {void *fwnode;} fwnode;} match;};
+struct csis {unsigned lanes,nr_sensors; void *dev;
+    struct {struct v4l2_async_subdev **subdevs; int num_subdevs,bound,unbind,complete;} notifier;};
+static struct fwnode_handle nodes[2]={{0,0},{0,1}}, sensors[2];
+static int fail;
+static void fwnode_handle_put(struct fwnode_handle *n){assert(n->refs==1);n->refs--;}
+static struct fwnode_handle *fwnode_graph_get_next_endpoint(void *d,struct fwnode_handle *n){
+    int i=n ? n->id+1 : 0;
+    if(n)fwnode_handle_put(n);
+    if(i==2)return NULL;
+    nodes[i].refs++;
+    return &nodes[i];
+}
+static struct fwnode_handle *fwnode_graph_get_remote_port_parent(struct fwnode_handle *n){
+    assert(n->refs==1);
+    sensors[n->id].refs++;
+    return &sensors[n->id];
+}
+#define dev_fwnode(d) (d)
+#define dev_err_probe(d,e,...) (e)
+#define devm_kcalloc(d,n,s,g) calloc(n,s)
+#define devm_kzalloc(d,s,g) calloc(1,s)
+#define devm_add_action_or_reset(d,f,r) (0)
+#define v4l2_fwnode_endpoint_parse(ep,x) ((x)->bus.mipi_csi2.num_data_lanes=(fail && (ep)->id ? 0 : 4),0)
+#define V4L2_ASYNC_MATCH_FWNODE 1
+#define csis_notify_bound 1
+#define csis_notify_unbind 2
+#define csis_notify_complete 3
+""" + parser + r"""
+int main(void){
+    for(fail=0;fail<=1;fail++){
+        struct csis c={0};
+        assert(csis_parse_dt(&c)==(fail ? -EINVAL : 0));
+        assert(c.nr_sensors==2-fail);
+        assert(nodes[0].refs==0 && nodes[1].refs==0);
+        for(int i=0;i<c.nr_sensors;i++){
+            struct v4l2_async_subdev *a=c.notifier.subdevs[i];
+            assert(a->match.fwnode.fwnode==&sensors[i]);
+            csis_put_remote(&sensors[i]);
+            free(a);
+        }
+        free(c.notifier.subdevs);
+    }
+    return 0;
+}
+""")
+        subprocess.run(['cc', '-Werror', '-o', str(c.with_suffix('')), str(c)], check=True)
+        subprocess.run([str(c.with_suffix(''))], check=True)
+
     def test_downstream_controls(self):
         src = (ROOT / 'drivers/s10-camera-v4l2/s10-compat.h').read_text()
         helper = src[src.index('static inline s64 v4l2_get_link_freq'):src.index('/* link-freq menu')]

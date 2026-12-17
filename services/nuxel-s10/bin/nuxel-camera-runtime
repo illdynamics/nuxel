@@ -119,7 +119,10 @@ def load():
     wait_driver('platform', '17030000.camera-csis', 'exynos9820-csis')
     subprocess.run(['modprobe', 's5k-cis', 'rear_only=1'], check=True)
     wait_driver('i2c', '0-0010', 's5k-cis')
-    print('2L4 driver bound. Capture remains unverified.')
+    names = [p.read_text().strip() for p in Path('/sys/class/video4linux').glob('v4l-subdev*/name')]
+    for name in ('s5k2l4 0-0010', 'csis-17030000.camera-csis'):
+        require(names.count(name) == 1, f'{name} subdevice missing or ambiguous, inspect async match')
+    print('2L4 bound and subdevices registered. Capture remains unverified.')
 
 
 if __name__ == '__main__':

@@ -686,7 +686,7 @@ static int csis_s_stream(struct v4l2_subdev *sd, int enable)
 	struct csis *c = sd_to_csis(sd);
 
 	if (enable)
-		return c->running ? 0 : 0; /* actual enable handled at start_streaming */
+		return c->running ? 0 : -EPIPE; /* enable belongs to vb2 */
 	return 0;
 }
 
@@ -729,6 +729,7 @@ static int csis_start_streaming(struct csis *c)
 
 	c->cur_slot = 0;
 	c->sequence = 0;
+	c->frame_ts = 0;
 	c->frame_error = false;
 	c->n_done = c->n_dropped = c->n_errors = c->n_csis_errors = 0;
 
@@ -934,6 +935,8 @@ static const struct vb2_ops csis_vb2_ops = {
 	.queue_setup = csis_vb2_queue_setup,
 	.buf_prepare = csis_vb2_buf_prepare,
 	.buf_queue = csis_vb2_buf_queue,
+	.wait_prepare = vb2_ops_wait_prepare,
+	.wait_finish = vb2_ops_wait_finish,
 	.start_streaming = csis_vb2_start_streaming,
 	.stop_streaming = csis_vb2_stop_streaming,
 };
@@ -1119,86 +1122,79 @@ static int csis_notify_complete(struct v4l2_async_notifier *n)
 	return 0;
 }
 
+static void csis_put_remote(void *data)
+{
+	fwnode_handle_put(data);
+}
+
 static int csis_parse_dt(struct csis *c)
 {
-	struct fwnode_handle *fwnode;
-	int ret = 0;
+	struct fwnode_handle *ep = NULL;
+	unsigned int count = 0;
+	int ret;
 
-	c->lanes = 0;
-	c->nr_sensors = 0;
-	c->notifier.subdevs = NULL;
-	c->notifier.num_subdevs = 0;
-
-	/* Pre-count endpoints to size the subdevs array (4.14 has no
-	 * fwnode_graph_for_each_endpoint() macro). */
-	fwnode = fwnode_graph_get_next_endpoint(dev_fwnode(c->dev), NULL);
-	while (fwnode) {
-		c->nr_sensors++;
-		fwnode_handle_put(fwnode);
-		fwnode = fwnode_graph_get_next_endpoint(dev_fwnode(c->dev), fwnode);
-	}
-
-	if (!c->nr_sensors)
+	/* The 4.14 OF iterator consumes the previous reference. Only an
+	 * early exit from the loop requires a separate put of ep. */
+	while ((ep = fwnode_graph_get_next_endpoint(dev_fwnode(c->dev), ep)))
+		count++;
+	if (!count)
 		return dev_err_probe(c->dev, -EINVAL, "no sensor endpoint in the device tree\n");
 
-	c->notifier.subdevs = devm_kcalloc(c->dev, c->nr_sensors,
+	c->notifier.subdevs = devm_kcalloc(c->dev, count,
 					   sizeof(*c->notifier.subdevs), GFP_KERNEL);
 	if (!c->notifier.subdevs)
 		return -ENOMEM;
 
-	c->nr_sensors = 0;
-	fwnode = fwnode_graph_get_next_endpoint(dev_fwnode(c->dev), NULL);
-	while (fwnode) {
-		struct v4l2_fwnode_endpoint ep = { };
+	while ((ep = fwnode_graph_get_next_endpoint(dev_fwnode(c->dev), ep))) {
+		struct v4l2_fwnode_endpoint desc = { };
 		struct fwnode_handle *remote;
-		struct fwnode_handle *next = fwnode_graph_get_next_endpoint(dev_fwnode(c->dev), fwnode);
 		struct v4l2_async_subdev *asd;
+		unsigned int lanes;
 
-		ret = v4l2_fwnode_endpoint_parse(fwnode, &ep);
-		if (ret) {
-			dev_err_probe(c->dev, ret, "cannot parse the endpoint\n");
-			fwnode_handle_put(fwnode);
-			fwnode = next;
-			break;
-		}
-		if (ep.bus.mipi_csi2.num_data_lanes < 1 || ep.bus.mipi_csi2.num_data_lanes > 4 ||
-		    (c->lanes && c->lanes != ep.bus.mipi_csi2.num_data_lanes)) {
-			ret = dev_err_probe(c->dev, -EINVAL,
-					    "1..4 data lanes, the same for all sensors\n");
-			fwnode_handle_put(fwnode);
-			fwnode = next;
-			break;
-		}
-		c->lanes = ep.bus.mipi_csi2.num_data_lanes;
-
-		remote = fwnode_graph_get_remote_endpoint(fwnode);
-		if (!remote) {
-			fwnode_handle_put(fwnode);
-			fwnode = next;
+		if (c->nr_sensors >= count) {
 			ret = -EINVAL;
-			break;
+			goto err_ep;
 		}
+		ret = v4l2_fwnode_endpoint_parse(ep, &desc);
+		if (ret)
+			goto err_ep;
+		lanes = desc.bus.mipi_csi2.num_data_lanes;
+		if (lanes < 1 || lanes > 4 || (c->lanes && c->lanes != lanes)) {
+			ret = -EINVAL;
+			goto err_ep;
+		}
+		c->lanes = lanes;
 		asd = devm_kzalloc(c->dev, sizeof(*asd), GFP_KERNEL);
 		if (!asd) {
-			fwnode_handle_put(remote);
-			fwnode_handle_put(fwnode);
-			fwnode = next;
 			ret = -ENOMEM;
-			break;
+			goto err_ep;
 		}
+
+		/* v4l2-async.c matches pointer identity against dev_fwnode(sd->dev).
+		 * Matching the child endpoint would wait forever after a good ID. */
+		remote = fwnode_graph_get_remote_port_parent(ep);
+		if (!remote) {
+			ret = -ENOLINK;
+			goto err_ep;
+		}
+		ret = devm_add_action_or_reset(c->dev, csis_put_remote, remote);
+		if (ret)
+			goto err_ep;
 		asd->match_type = V4L2_ASYNC_MATCH_FWNODE;
 		asd->match.fwnode.fwnode = remote;
 		c->notifier.subdevs[c->notifier.num_subdevs++] = asd;
 		c->nr_sensors++;
-		fwnode_handle_put(fwnode);
-		fwnode = next;
 	}
-	if (ret)
-		return ret;
+	if (count != c->nr_sensors)
+		return -EINVAL;
 	c->notifier.bound = csis_notify_bound;
 	c->notifier.unbind = csis_notify_unbind;
 	c->notifier.complete = csis_notify_complete;
 	return 0;
+
+err_ep:
+	fwnode_handle_put(ep);
+	return dev_err_probe(c->dev, ret, "invalid sensor endpoint\n");
 }
 
 static void __iomem *csis_map(struct platform_device *pdev, const char *name)
@@ -1319,7 +1315,7 @@ static int csis_probe(struct platform_device *pdev)
 	c->queue.timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC | V4L2_BUF_FLAG_TSTAMP_SRC_SOE;
 	c->queue.lock = &c->lock;
 	c->queue.dev = dev;
-	c->queue.min_buffers_needed = 1;
+	c->queue.min_buffers_needed = CSIS_NUM_SLOTS;
 	ret = vb2_queue_init(&c->queue);
 	if (ret)
 		goto err_entity;

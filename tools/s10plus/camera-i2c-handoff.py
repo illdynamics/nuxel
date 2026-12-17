@@ -10,7 +10,7 @@ import sys
 import dt_graph as dg
 
 MODELS = {
-    '2l4': ('fimc-is-2l4@10', 0x10, ('retention', 'avdd28', 'avdd24', 'core', 'iovdd', 'vddq'), False),
+    '2l4': ('fimc-is-2l4@10', 0x10, ('retention', 'avdd28', 'avdd24', 'core', 'af', 'iovdd', 'vddq'), False),
     '3p9': ('fimc-is-3p9@2D', 0x2d, ('pre', 'avdd', 'dvdd', 'iovdd', 'vtio'), False),
     '3j1': ('fimc-is-3j1@10', 0x10, ('pre', 'avdd', 'iovdd', 'dvdd'), True),
     '3m3': ('fimc-is-3m3@2D', 0x2d, ('pre', 'avdd', 'dvdd', 'iovdd'), True),
