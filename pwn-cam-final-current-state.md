@@ -1,3 +1,15 @@
+## 2026-12-18 ~18:11 CET — ONYX MISSION 10 prerequisite gate (BLOCKED before implementation)
+
+**Prerequisite:** Mission 10 (remaining S5K4HA) requires Mission 09 PASS or ALREADY_VERIFIED with evidence. Mission 09 is recorded **BLOCKED at its prerequisite gate** (and Mission 08/07 remain BLOCKED), with no later qualification evidence, so Mission 10 stops here without implementation.
+
+**Read-only verification:** HEAD `68732d4f587732b14aed3875045469c63f5d788d` == `origin/cs/pwn-cam-final`; PR #126 open/draft/unmerged. Live kernel `4.14.253-g73727632c863-dirty #16`, boot `f33e7f18-8c34-4953-a52c-cbfb8e909cff`; `CmaTotal=360448 kB`; camera runtime active; `s5k-cis` bound only to `0-0010`; `1-002d`, `2-0010`, `6-002d` and `6-0010` unbound (`6-0010` absent from sysfs; live DT `hsi2c@108D0000/fimc-is-4ha@10` exists with `samsung,s5k4ha`, `reg=<0x10>`, `status=disabled`). Installed CSIS v12 `c1a50173…`, sensor `0940d56d…`, 2L4 firmware `b9a47b96…` and manifest unchanged; no `s5k4ha.s5k` firmware exists. No source, module, overlay, firmware, manifest or partition was changed.
+
+**Source-only preflight (not implemented/qualified):** stock `fimc-is-device-module-4ha.c:42-100` and `fimc-is-cis-4ha-setA.h:458,536` define 2-lane 977 Mbps (`278.2 MHz` pixel rate) VC_ONLY PD_NONE modes up to 3104x2326; `fimc-is-cis-4ha.h:25-26` native 3104x2326; model id read at 0x0000 and 8-bit revision at 0x0002. Native `s5k-cis.c` has no 4HA model; `exynos9820-csis.c:1065-1073` only admits S5K2L4 mode5; `kernel/s10plus/dts/nuxel-camera-v4l2.dtso:198,368-395` keeps CSIS/4HA disabled but declares 4 lanes and `598000000` link (conflicts with stock 2-lane/977 MHz), reset `gpg2 3`, `CIS_CLK1`/`DFTMUX1` 158/152 and shared `buck2/ldo11/ldo3/ldo7`.
+
+**Tests:** offline only — camera handoff/runtime/first-light/dtbo-pack `29 passed`; camera offline gates `52 OK`; CSIS IRQ model `PASS`. No chip-ID read, probe/force, I2C scan, GPIO/regulator/mux action, build, deploy, capture, reboot or flash. Reboots/flashes **0/0**. Device healthy on #16, runtime active.
+
+**Result: MISSION 10 = BLOCKED at prerequisite gate.** Next: obtain Mission 09 PASS/ALREADY_VERIFIED (and its Mission 08/07 prerequisites) with real RAW evidence, then implement/qualify S5K4HA. BAM-O-METER (subjective, separate): **N/A (gate stop)**.
+
 # PWN CAM FINAL — current state and branch reconciliation
 
 

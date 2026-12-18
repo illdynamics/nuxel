@@ -1,3 +1,12 @@
+## 2026-12-18 — MISSION 10 prerequisite gate (BLOCKED, not started)
+
+- Mission 10 prerequisite requires Mission 09 PASS or ALREADY_VERIFIED with evidence; Mission 09 is BLOCKED at its own prerequisite gate (Mission 08/07 BLOCKED), so no Mission 10 implementation was started.
+- Read-only verification at HEAD `68732d4f`: PR #126 open/unmerged; kernel #16, runtime active, `s5k-cis` bound only to `0-0010`; 4HA live DT node `fimc-is-4ha@10` present with `status=disabled`, `reg=<0x10>`, no sysfs `6-0010` client, no 4HA media entity or RAW artifact; no `s5k4ha.s5k` firmware. Offline camera gates: 29 pytest passed, 52 offline-gate tests OK, CSIS IRQ model PASS. Reboots/flashes 0/0.
+- Source notes only: stock 4HA module/cis headers declare 2-lane 977 Mbps VC_ONLY PD_NONE (up to 3104x2326, 278.2 MHz pixel rate) and read model 0x0000 / revision 0x0002; native overlay currently puts CSIS/4HA `status=disabled` with 4 lanes and 598 MHz link (`nuxel-camera-v4l2.dtso:198,368-395`), and native `s5k-cis.c` has no 4HA model while `exynos9820-csis.c` only admits 2L4 mode5. No code, module, overlay, firmware, manifest, probe, capture, GPIO/regulator action, reboot or flash was performed.
+- [x] Verify prerequisite absence and record read-only gate evidence.
+- [ ] Obtain Mission 09 PASS/ALREADY_VERIFIED (and Mission 08/07 prerequisites), then start Mission 10: reconcile 2-lane 977 MHz stock 4HA contract vs overlay, add native model + firmware container + guarded CSIS stream path, qualify CIS1/DFTMUX1/shared resources, chip ID, graph and physical RAW frames.
+- Next mission remains blocked on the prerequisite chain: resolve Mission 07, then 08, then 09; do not start Mission 10 work early.
+
 ## 2026-12-18 — MISSION 09 prerequisite gate (BLOCKED, not started)
 
 - Mission 09 prerequisite requires Mission 08 PASS or ALREADY_VERIFIED with evidence; Mission 08 is BLOCKED (its own Mission 07 gate), so no Mission 09 implementation was started.
