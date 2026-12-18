@@ -1,3 +1,26 @@
+## 2026-12-18 22:50 CET — FIRST SIGHT: color pipeline + 401 verified live
+
+Rear-main restored and re-verified on #16 (120 RAW frames gaps=0 dma/receiver
+errors=0, 24.04 FPS). New native provider `shell/nuxel-camera-portal/
+nuxel_camera_provider.py` publishes a genuine PipeWire Video/Source node
+(NV12 2016x1512 30fps, media.role=Camera) from the physical S5K2L4 via a software
+ISP (appsrc→bayer2rgb→videoconvert→NV12→pipewiresink); measured 14.88 FPS
+processed. `capture_photo()` produces a genuine 209KB 1512x2016 JPEG.
+`nuxel_camera_portal_impl.py` (standard org.freedesktop.impl.portal.Camera) fixed
+to detect `exynos9820-csis capture` (was matching only `fimc-is` -> false NO_CAMERA);
+verified `IsCameraPresent=true`, 3 capture nodes.
+
+Software 401 root cause fixed + deployed (bridge api.py 0.9.80 + Software 0.8.7 via
+canonical live-deploy): `native-software` issuer via `_start_software`/
+`LoadCredential`; unauthenticated=401, self-bootstrap=403, Security G0 ALL PASS.
+TLS/GPG untouched.
+
+Remaining (owner-visible, device session locked): install org.gnome.Snapshot via
+Software GUI; wire provider into app shutter; launcher icons + stale GNOME Calls
+removal; Gallery indexing; reboot persistence; optical color/orientation check.
+See docs/camera/first-sight-progress.md. No success markers beyond the RAW/auth
+mechanism emitted. Mission 07 remains paused.
+
 
 ## 2026-12-18 21:20 CET — First Sight reconciliation (BLOCKED)
 

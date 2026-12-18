@@ -1,3 +1,25 @@
+## 2026-12-18 22:50 CET — FIRST SIGHT: verified progress + remaining plan
+
+DONE (live-verified this mission):
+- [x] Rear-main RAW restored on #16 (120 frames gaps=0, dma/receiver errors=0, 24 FPS).
+- [x] Native color provider (RAW10→bayer2rgb→NV12→PipeWire Video/Source Camera;
+      14.88 FPS processed; genuine JPEG still via capture_photo()).
+- [x] Standard portal detection fixed (exynos9820-csis, IsCameraPresent=true).
+- [x] Software 401 fixed + deployed (native-software issuer + LoadCredential;
+      401 unauth, 403 self-bootstrap, Security G0 ALL PASS).
+
+REMAINING (owner-visible; device session locked blocks GUI launch):
+- [ ] Install org.gnome.Snapshot through the visible Software GUI.
+- [ ] Wire provider into Nuxel Camera shutter (call capture_photo() -> save to
+      /var/lib/nuxel/media/pictures/Nuxel Camera/ and register via bridge
+      camera.capture media_store).
+- [ ] Ensure nuxel-camera-portal-impl + provider start on demand (systemd user
+      units) for GNOME Camera + Nuxel Camera.
+- [ ] Launcher icons (both apps), remove stale GNOME Calls entries (Nuxel Phone stays).
+- [ ] Gallery indexing of both apps' photos; reboot persistence; alternating
+      open/preview/capture/close cycles; optical color/orientation check.
+- [ ] Commit + push final state, update PR #126.
+
 
 ## 2026-12-18 21:20 CET — First Sight reconciliation (BLOCKED)
 
