@@ -1,5 +1,5 @@
 [Unit]
-Description=Nuxel native Broadcom BBD/LHD GNSS bridge (beyond2lte BCM4773)
+Description=Nuxel native Broadcom BBD/LHD GNSS bridge (beyond2lte BCM47752)
 Documentation=file:///usr/share/doc/nuxel/docs/hardware/gps/GPS-IMPLEMENTATION.md
 After=systemd-udevd.service
 Before=nuxel-bridge.service

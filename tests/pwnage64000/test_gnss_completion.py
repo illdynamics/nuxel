@@ -49,6 +49,35 @@ def test_strict_firmware_rejects_generic_and_wrong_bcm(tmp_path):
     assert gi.firmware_identity_verified(found) is False
 
 
+def test_chip_identity_is_bcm47752_not_bcm4773(tmp_path):
+    """R1 regression: silicon is BCM47752KUB1G (AsicVersion 0x004775B0)."""
+    # SOC and inventory must name the real silicon, with the legacy DT codename
+    # retained only as provenance.
+    assert "BCM47752" in gi.SOC
+    inv = gi.provider_inventory(str(tmp_path))
+    assert inv["protocol"] == "broadcom-bbd-lhd-rpc"
+    # The legacy vendor firmware basename is still matched (it is the Samsung
+    # codename), not rejected as a wrong chip.
+    root = str(tmp_path)
+    touch(root, "lib/firmware/gnss/bcm4773_sensorhub.patch")
+    found = gi.firmware(root)
+    assert "bcm4773_sensorhub.patch" in [f["basename"] for f in found]
+
+
+def test_wrong_chip_47755_still_rejected_47752_not(tmp_path):
+    """47752 is the correct family; 47755 (larger device) remains rejected."""
+    root = str(tmp_path)
+    touch(root, "lib/firmware/bcm47755_sensorhub.patch")
+    touch(root, "lib/firmware/gnss/bcm47752_sensorhub.patch")
+    found = gi.firmware(root)
+    names = sorted(f["basename"] for f in found)
+    # 47752 is the correct silicon family and is accepted (sensorhub+patch
+    # heuristic); 47755 (different/larger device) is rejected by the rejects
+    # filter.
+    assert "bcm47755_sensorhub.patch" not in names
+    assert names == ["bcm47752_sensorhub.patch"]
+
+
 def test_verified_hash_promotes_identity_but_not_load(tmp_path):
     root = str(tmp_path)
     p = touch(root, "lib/firmware/gnss/bcm4773_sensorhub.patch", b"payload")

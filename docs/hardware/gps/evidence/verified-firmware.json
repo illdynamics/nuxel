@@ -2,7 +2,7 @@
   "device_model": "Samsung Galaxy S10+ SM-G975F",
   "codename": "beyond2lte",
   "soc": "Exynos 9820",
-  "chip": "BCM4773 (AsicVersion=0x004775B0)",
+  "chip": "BCM47752 (AsicVersion=0x004775B0, DT compatible ssp,BCM4773)",
   "source": "kernel-embedded (CONFIG_BCM_GPS_SPI_DRIVER=y), served read-only via /dev/bbd_patch",
   "kernel": "4.14.253 #2 SMP PREEMPT aarch64 GNU/Linux (2026-11-09)",
   "firmware_name": "bcm_sensorhub_a1",
@@ -22,5 +22,7 @@
   },
   "verification_method": "read-only /dev/bbd_patch from the live target; SHA-256 double-checked; filename/AsicVersion/provenance confirmed",
   "loaded_into_chip": false,
-  "status": "VERIFIED_PROVENANCE_PRESENT_IN_KERNEL (not yet loaded by userspace lhd replacement)"
+  "status": "VERIFIED_PROVENANCE_PRESENT_IN_KERNEL (not yet loaded by userspace lhd replacement)",
+  "chip_silicon": "BCM47752KUB1G",
+  "dt_compatible": "ssp,BCM4773"
 }

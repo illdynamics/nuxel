@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Canonical BCM4773 (beyond2lte) GNSS inventory for the Nuxel location stack.
+"""Canonical BCM47752 (beyond2lte) GNSS inventory for the Nuxel location stack.
 
-Single source of truth for *what* a beyond2lte BCM4773 BBD/LHD path is, so the
+Single source of truth for *what* a beyond2lte BCM47752 BBD/LHD path is, so the
 provider (:mod:`hw_providers.GnssProvider`), the bridge
 (:meth:`bridge.Bridge._gnss_hardware`) and the ``nuxel-gnss-diag.sh`` tool all
 agree on node/firmware/vendor classification instead of each keeping a subtly
@@ -13,7 +13,7 @@ Design rules (see full-pwnage-64000 §3/§7):
   sensor-hub patch **loader** character-device, NOT firmware. A loader node is
   never counted as firmware present.
 * Firmware matching is strict. A random ``gps.bin`` / ``gnss.bin`` / ``ssp*`` /
-  unrelated modem blob must not satisfy the BCM4773 requirement. Only files whose
+  unrelated modem blob must not satisfy the BCM47752 requirement. Only files whose
   basename is in :data:`FIRMWARE_BASENAMES` (device-specific BBD sensor-hub
   patches) or that match a known-good SHA-256 are considered candidates; every
   other file on disk is ignored.
@@ -32,7 +32,7 @@ import os
 PROTOCOL = "broadcom-bbd-lhd-rpc"
 DEVICE_MODEL = "Samsung Galaxy S10+ SM-G975F"
 CODENAME = "beyond2lte"
-SOC = "Exynos 9820 (BCM4773 integrated GNSS, BBD/LHD RPC transport)"
+SOC = "Exynos 9820 (BCM47752 integrated GNSS, DT compatible ssp,BCM4773, BBD/LHD RPC transport)"
 
 # Transport/control nodes. A readable node is hardware evidence only; never a fix.
 BBD_TRANSPORT_NODE = "/dev/ttyBCM"
@@ -61,7 +61,7 @@ VENDOR_FILES = {
 
 # Device-specific BBD sensor-hub patch firmware *basenames*. Only these basenames
 # (or an exact verified hash) count as candidate firmware; everything else on
-# disk is ignored so unrelated blobs cannot masquerade as the BCM4773 patch.
+# disk is ignored so unrelated blobs cannot masquerade as the BCM47752 patch.
 FIRMWARE_BASENAMES = (
     "bcm_sensorhub_a1.patch",
     "bcm4773_sensorhub.patch",
@@ -166,9 +166,12 @@ def firmware(root="/", hashes=None):
             is_loader = any(low == os.path.basename(n).lower() for n in LOADER_NODES)
             if is_loader:
                 continue
-            # Reject other BCM chips by name so a bcm47752/bcm47755 image cannot
-            # satisfy the BCM4773 requirement.
-            rejects = any(chip in low for chip in ("47752", "47755"))
+            # R1: the actual silicon is BCM47752KUB1G (AsicVersion 0x004775B0 ==
+            # 0x4775).  The historical "bcm4773_sensorhub.patch" basename is the
+            # Samsung DT codename, not a second chip.  Reject only 47755 (a
+            # different, larger device); 47752 is the correct family and may
+            # match the strict basename/sensorhub heuristic above.
+            rejects = any(chip in low for chip in ("47755",))
             # Strict baseline match: an exact known basename, or a sensorhub
             # .patch/.bin payload (never a generic gps*/gnss*/ssp* blob).
             strict = (low in FIRMWARE_BASENAMES
@@ -213,16 +216,16 @@ def provider_inventory(root="/"):
 
     # First failing dependency, in stage order.
     if not nodes and not bound:
-        blocker = "no BCM4773 BBD node and no %s SPI binding" % SPI_DRIVER_NAME
+        blocker = "no BCM47752 BBD node and no %s SPI binding" % SPI_DRIVER_NAME
     elif not fw:
-        blocker = ("no compatible BCM4773 BBD sensor-hub patch firmware "
+        blocker = ("no compatible BCM47752 BBD sensor-hub patch firmware "
                    "(expected e.g. /system/bin/bcm_sensorhub_a1.patch; "
                    "/dev/bbd_patch is a loader, not firmware)")
     elif not complete:
         missing = [k for k, v in vend.items() if not v]
         blocker = "vendor BBD/LHD runtime missing: " + ", ".join(missing)
     else:
-        blocker = ("BCM4773 BBD/LHD stack present but not initialized; no fix verified")
+        blocker = ("BCM47752 BBD/LHD stack present but not initialized; no fix verified")
 
     return {
         "protocol": PROTOCOL,
@@ -274,7 +277,7 @@ def bridge_inventory(root="/"):
     elif not bound:
         blocker = "no %s SPI driver binding" % SPI_DRIVER_NAME
     if blocker is None and not fw:
-        blocker = ("no compatible BCM4773 BBD sensor-hub patch firmware "
+        blocker = ("no compatible BCM47752 BBD sensor-hub patch firmware "
                    "(vendor lhd expects /dev/bbd_patch)")
     if blocker is None and not complete:
         missing = [k for k, v in vend.items() if not v and k != "complete"]
@@ -284,7 +287,7 @@ def bridge_inventory(root="/"):
         blocker = ("driver bound but /dev is private to the bridge; no BBD/LHD "
                    "userspace provider is wired")
     if blocker is None:
-        blocker = ("BCM4773 BBD/LHD userspace provider is not wired "
+        blocker = ("BCM47752 BBD/LHD userspace provider is not wired "
                    "(stock gpsd cannot decode this RPC protocol)")
 
     return {
