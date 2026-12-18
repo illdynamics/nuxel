@@ -296,3 +296,51 @@ needing careful CH1 config / VC routing, and the naive CH1 enable is a panic haz
 **Artifacts:** module v9 `bb829575…` (verbatim 25ebe652→bb829575), overlay v9 `50427cb4…`
 (5bf9e6e9→50427cb4). Rollback under `/root/cam-m05-clock-rollback/` on device. Reboots this
 session: 2 (1 controlled deploy, 1 watchdog from the pdaf_vc1=1 experiment). Flashes: 0.
+
+
+## Astra reconciliation and source audit — 2026-12-18 (no capture)
+
+Reconciled HEAD `34935a48173cb2e36d108ae3a2a7ec3d2e8d11a7`, branch
+`cs/pwn-cam-final`; PR #126 remains OPEN/draft. Existing untracked work preserved.
+SSH confirms kernel #13 and boot `a7e67882-ed88-43ad-a59f-65e1c900a817`,
+no camera/CMU modules loaded, native service inactive, no failed systemd units.
+Installed CSIS SHA256 `bb8295756df5045ea56bd18e9388885675b58cf64580db33aaeb2b2c6a059c39`;
+overlay `50427cb4d347b316d8d548348e2d38e4cd804a34c5e781372d47a881be226be2`.
+Rollback directory verified: v8 module `25ebe652d2ab32dc2566b4f27a2fbcda4a0b32e511e980d0fa1b52288c67095b`,
+overlay `5bf9e6e90f4d6ed25907073c72ce4d6667a6edf6ca662ca65c2f26d09bd3fed3`,
+manifest `b4eec08ed00be2ff5725a80ffcd2932edcc3fa934513f0ca5bd0188ad1e7259d`.
+
+Read `/root/cmupeek/cmu_set.c`: diagnostic helper has no runtime-PM ownership,
+no coordination with CAL/DVFS locking, no parent-rate validation, no restoration
+on partial failure, and returns -EINVAL even after successful writes. Partial
+ioremap failure also leaves the successful mapping unfreed. Its measured success
+is preserved as evidence, but it is NOT a reproducible production clock lifecycle.
+Do not install it as a boot service. A private driver mutex alone cannot serialize
+against the clock provider/firmware. Clock integration remains unresolved.
+
+Stock source inspected directly in `/root/usbc-kernel-candidate/drivers/media/platform/exynos/fimc-is2/`:
+`module_framework/modules/fimc-is-device-module-2l4.c` mode 5 specifies
+2016x1512@30, four lanes at 1352 Mbps, CSI_MODE_VC_ONLY, PD_MOD3;
+VC0 RAW10 2016x1512 and VC1 RAW10 2016x378. VC1 output is
+HW_FORMAT_UNKNOWN/VC_NOTHING/0x0. This distinction does not by itself prove
+that the incoming VC1 packets can be discarded. `sensor/csi2/fimc-is-hw-csi-v5_2.c`
+`csi_hw_s_config()` selects dual pixels for VC0 and quad pixels for VC1 with
+PD_MOD3. Native optional CH1 config already uses quad pixels/RAW10/map1 and
+height/4; simply enabling it again is not a new correction.
+Stock modes 12 and 13 declare PD_NONE but change resolution/frame rate/lane speed;
+they are not evidence of a safe PDAF-disable bit for mode5.
+
+Native IRQ audit: receiver acknowledges SRC0/SRC1 before accounting, fails after
+256 errors, masks receiver and DMA interrupts, and calls vb2_queue_error.
+DMA acknowledges only when DMA_IRQ_MASK matches and fails after 16 errors.
+The prior watchdog proves these bounds are insufficient evidence of safe IRQ
+quiescence. Pending: audit shared DMA status ownership, masked-pending behavior,
+concurrent receiver/DMA handlers, and acknowledgement readback against stock.
+No new channel configuration is qualified for deployment.
+
+No modules built/deployed, no register writes, no capture, no reboot or flash in
+this audit. Zero physical DQBUF remains the exact acceptance blocker. Next work:
+resolve provider-owned clock lifecycle and IRQ quiescence, then complete stock
+routing/DMA comparison before selecting a minimal correction and ABI build.
+Optical participation and all physical acceptance checks remain pending.
+Mission 06 not started.
