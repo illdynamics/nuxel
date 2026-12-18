@@ -253,3 +253,46 @@ No runtime writes, capture attempts, reboots or flashes in this intervention. Ex
 
 ### MISSION 05 (Astra) — BLOCKED, 2026-12-18
 v6 SRAM 0x280, v7 SysMMU + ISPPRE glue (SC_CON2=0), v8 lazy scratch (CMA -ENOMEM fix). Remaining blocker isolated to missing 400 MHz ISPPRE bus parent: `MUX_CLKCMU_ISPPRE_BUS_USER` undefined in `drivers/clk/samsung/clk-exynos9820.c`. Next: enumerate real `clk_get_parent` chain for clock 380; if no 400 MHz parent, register the ISPPRE bus mux/divider and retry; also verify `GATE_IS_ISPPRE_PDP_TOP_DMA` (385) enablement for the 0x170e0000 top block. Reboot/flash +1/0 this intervention.
+
+
+## 2026-12-18 ~11:35 CET — MISSION 05 clock-tree root-cause REVISED + hardware-verified (BLOCKED, next blocker = VC1 PDAF)
+
+**Prior hypothesis was WRONG and is now corrected.** The previous ledger claimed
+`MUX_CLKCMU_ISPPRE_BUS_USER` is "undefined" in the clock driver. It is fully defined
+(cmucal-node.h:296, cmucal-node.c:1188) with parents {OSCCLK_ISPPRE=26 MHz, CLKCMU_ISPPRE_BUS}.
+The downstream Nuxel clock driver registers everything as CAL VCLKs (samsung_register_vclk →
+cal_clk_* → vclk.c/ra.c), not standard CCF muxes. cal_clk_is_enabled() is a hardcoded 0 stub.
+
+**Hardware-verified register state (new read-only `cmu_peek.ko`, ioremap of documented CMU windows):**
+- VDDI mux `MUX_CLKCMU_ISPPRE_BUS` (CMU_CMU 0x1a240000+0x1094) = 0x03 → SEL[1:0]=3 → PLL_SHARED2_DIV2 = 400 MHz (already correct).
+- `CLKCMU_ISPPRE_BUS` divider (0x1a241884) DIVRATIO[3:0]=15 → ÷16 = 25 MHz (stale/default, WRONG).
+- `GATE_CLKCMU_ISPPRE_BUS` (0x1a2420a0) CG_VAL=1 (clock flowing).
+- USER mux `MUX_CLKCMU_ISPPRE_BUS_USER` (CMU_ISPPRE 0x17000000+0x100) MUX_SEL[4]=0 → **OSCCLK_ISPPRE 26 MHz (WRONG)**.
+
+So every ISPPRE ACLK (CSIS0, PDP_TOP_DMA=385, SYSMMU=386, CSISX4_PDP_DMA=394) descended from the
+OSC at 26 MHz. `clk_set_rate(380, 400 MHz)` is a semantic no-op: clock 380's calid is
+`MUX_CLKCMU_ISPPRE_BUS_USER`, whose `ra_set_mux_rate` only sees OSC(26) and the ÷16 bus(25) — never
+400 MHz — so it "approximately selects" and returns 0 with no change. The DVFS path that would program
+DIVRATIO/USER_SEL (ACPM `dvfs_int`) is not exposed to modules (cal_dfs_set_rate/cal_clk_* have no
+EXPORT_SYMBOL and no Module.symvers entry); devfreq shows `int`@200 MHz and `intcam`@630 MHz but the
+ISPPRE bus mux/divider never follow it (vendor FIMC-IS2 disabled, so nothing exercised this domain).
+
+**Two fixes applied and tested (both module+overlay, NO flash):**
+1. Added `GATE_IS_ISPPRE_PDP_TOP_DMA` (385) to driver clock list + both dtsos (commit 8d27e769). It is
+   a distinct required gate (ACLK_PDP_TOP_DMA). Live overlay now carries `csis dma top_dma mmu bus`.
+2. Corrected the bus via a source-verified register write (`cmu_set.ko`): DIVRATIO 15→0 and USER mux
+   bit4 0→1. All five clocks then read **400 MHz**.
+
+**Result after fixes:** ERR_OVER (src0 bit4) is GONE. New, different error: `src1=0x200` =
+`ERR_LOST_FE_CH1` (VC1 lost frame end) — the S5K2L4 mode5 native stream includes a VC1 PDAF stream
+(2016×378) that the receiver does not consume. Enabling `pdaf_vc1=1` at 400 MHz produced a CSIS
+interrupt storm (irq 162 = 518 hits) → watchdog panic (pstore `dmesg-ramoops-0`, sec_debug magic
+0x66262564, upload cause 0xc8). DO NOT repeat `pdaf_vc1=1`; the device rebooted clean and healthy.
+
+**Status:** clock-tree blocker RESOLVED (hardware-verified 400 MHz, ERR_OVER eliminated). Physical
+first light NOT yet achieved — remaining blocker is the VC1 PDAF receiver framing (ERR_LOST_FE_CH1),
+needing careful CH1 config / VC routing, and the naive CH1 enable is a panic hazard.
+
+**Artifacts:** module v9 `bb829575…` (verbatim 25ebe652→bb829575), overlay v9 `50427cb4…`
+(5bf9e6e9→50427cb4). Rollback under `/root/cam-m05-clock-rollback/` on device. Reboots this
+session: 2 (1 controlled deploy, 1 watchdog from the pdaf_vc1=1 experiment). Flashes: 0.
