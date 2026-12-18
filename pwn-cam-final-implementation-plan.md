@@ -7,7 +7,7 @@
 - [ ] S5K3P9 implementation, build/deploy, independent chip ID/graph/RAW frames, rear-main regression, and clean shutdown (not started).
 
 
-## 2026-12-18 — MISSION 06 implementation status (BLOCKED)
+## 2026-12-18 — MISSION 06 implementation status (BLOCKED pending owner flash)
 
 - [x] Read Mission 05 PASS evidence and preserve dirty work; no inventory repeat.
 - [x] Tighten rear-main diagnostic: 3-slot capture cycle, exact SHA-256/timestamps, monotonic+SOE flags, 10-bit GRBG bounds/distribution, CMA preflight, private report cleanup.
@@ -15,7 +15,10 @@
 - [x] Native Linux build against exact #13 ABI; vermagic and symbol resolution verified; install v12 module with rollback and approval manifest update.
 - [x] Bounded host tests: 29 pytest cases pass; CSIS fault-injection harness PASS.
 - [x] Physical attempts and failure isolation: 2-slot drop signature reproduced; post-fix CMA preflight/log shows `CmaFree=0`, `used=11631/16384`, `maxchunk=4704`; controlled reboot did not change boot allocation; zero flash.
-- [ ] Repeatable physical capture acceptance: blocked on global CMA at boot; no resource leak detected in camera path.
+- [x] ROOT-CAUSE the CMA blocker: global default CMA (64 MiB) exhausted/fragmented at boot by DRM/GPU udmabuf; no loadable-module fix (see docs/camera/mission06-cma-root-cause.md).
+- [x] Build + qualify the boot fix: `CONFIG_CMA_SIZE_MBYTES 64->128`; native rebuild (Image `b32cfbd5…`, vermagic unchanged); repack BOOT candidate `7a3c9c58…` + rollback `7565422b…` to `/root/cam-m06-cma128/`.
+- [ ] OWNER APPROVAL + flash `sda14` + reboot + verify `CmaTotal=131072 kB`.
+- [ ] Repeatable physical capture acceptance (Phase 6: 1/8/30/120 frames, 10x STREAMON/OFF, 60s).
 - [ ] Do not start Mission 07.
 
 # Runtime-overlay finalization addendum — 2026-12-17

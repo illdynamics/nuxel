@@ -1,3 +1,30 @@
+## 2026-12-18 ~15:15 CET — ONYX MISSION 06 CMA root-cause + boot fix (BLOCKED pending owner flash)
+
+Mission 06 remains **BLOCKED** (not PASS), now with the blocker fully root-caused
+and a qualified boot fix built, byte-verified, and staged — but **not flashed**.
+
+**HEAD:** `4663e148` on `cs/pwn-cam-final` (world state: this commit; PR #126 open/unmerged).
+
+**Root cause:** native CSIS `vb2_dma_contig` -> `dma_alloc_coherent` -> global default
+CMA (64 MiB, `CONFIG_CMA_SIZE_MBYTES=64`). The global pool is exhausted/fragmented at
+boot by the DRM/GPU udmabuf stack (`nr_free_cma=3`, `cma-reserved used=11631/16384`),
+so the camera's 6 MiB coherent allocation fails (`cma_alloc ... ret: -12`, `maxchunk=4704`
+is a bitmap red herring). No loadable-module fix exists (no exported `cma_*`/CMA-redirect
+symbols; runtime overlay cannot create reserved-memory). Full analysis: `docs/camera/mission06-cma-root-cause.md`.
+
+**Fix (built, not flashed):** `CONFIG_CMA_SIZE_MBYTES 64 -> 128` in `nuxel-drm-kbase.fragment`,
+`nuxel-all.fragment`, `live-required.config`; native on-device rebuild (Image `b32cfbd5…`,
+UTS_RELEASE unchanged `4.14.253-g73727632c863-dirty`, module vermagic preserved). BOOT
+candidate `boot-cma128.img` `7a3c9c58…` and rollback `boot-rollback.img` `7565422b…`
+staged at `/root/cam-m06-cma128/`; target `sda14` (BOOT-only; db/dtbo/recovery untouched).
+
+**Reboots/flashes this mission: 0/0.** No capture attempt, no boot-partition write.
+Health: SSH/kernel #13 intact, no panic.
+
+**Next:** owner approval to flash the qualified BOOT candidate, reboot, verify
+`CmaTotal=131072 kB`, then Phase-6 physical repeatable-capture acceptance.
+BAM-O-METER (subjective): 7/10.
+
 # PWN CAM FINAL — current state and branch reconciliation
 
 ## 2026-12-18 ~14:42 CET — ONYX MISSION 07 prerequisite gate (BLOCKED before implementation)

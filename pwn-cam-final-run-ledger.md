@@ -169,6 +169,26 @@ From /proc/device-tree (flat Samsung DT) + dmesg:
 
 
 ## 16. Source audit correction (continuation)
+## 2026-12-18 ~15:15 CET — MISSION 06 CMA/DMA root-cause + boot fix (BLOCKED awaiting owner flash)
+
+**Prerequisite:** MISSION 05 physical first-light PASS (verified). Branch `cs/pwn-cam-final` HEAD now `4663e148` (this commit).
+
+**DEFINITIVE ROOT CAUSE (evidence-backed).** The native CSIS driver allocates capture buffers via `vb2_dma_contig` -> `dma_alloc_coherent(dev)` -> `dma_alloc_from_contiguous(dev)` -> `cma_alloc(dev_get_cma_area(dev))`. The CSIS platform device has `dev->cma_area == NULL` (created by runtime overlay, no reserved-memory association), so it resolves to the **global default CMA** (64 MiB, `CONFIG_CMA_SIZE_MBYTES=64`). That pool is consumed at boot by the DRM/GPU udmabuf stack and fragmented: `cma-reserved used=11631/16384 pages` (~45.4 MiB), `/proc/zoneinfo nr_free_cma=3`, while `cma-crypto_heap` (24 MiB) and `cma-vstream_heap` (72 MiB) sit unused. Therefore `dma_alloc_coherent(6,096,384)` returns `-12` and the debugfs `maxchunk=4704` is a bitmap-count red herring (those pages are pinned/unmovable).
+
+**SSH-only exhausted with proof.** `mm/cma.c` exports no `cma_*` accessors; `dma_contiguous_default_area` is absent from `Module.symvers`; `arch/arm64/mm/dma-mapping.c` exports no coherent-alloc redirect; and a runtime `of_overlay_create()` cannot instantiate `reserved-memory` (early-boot `RESERVEDMEM_OF_DECLARE` only). No loadable-module fix is possible. Full analysis: `docs/camera/mission06-cma-root-cause.md`.
+
+**Permanent correction (built, qualified, NOT flashed).** Enlarge the global default CMA 64 -> 128 MiB via `CONFIG_CMA_SIZE_MBYTES` (smallest upstream-aligned change; CMA is reusable so no RAM is deducted; no exported-symbol CRC or vermagic change). Native on-device rebuild from `/root/usbc-kernel-candidate` (== running #13 tree, commit `73727632c863`): new `Image` `b32cfbd52821098a09ce9895eae90790105ad98eecfa2a10ae239d9dcb006817` (43,831,304 B), UTS_RELEASE unchanged `4.14.253-g73727632c863-dirty`, so CSIS v12 `c1a50173…`/s5k-cis `0940d56d…` remain loadable. Repacked BOOT candidate and rollback staged at `/root/cam-m06-cma128/`:
+- `boot-cma128.img` SHA256 `7a3c9c581059cdd5e81308aa74c789853476e86a866a20f6eb455aabe4643ba8` (57,671,680 B; byte-diff vs known-good confined to kernel payload 16,779,543..37,334,210).
+- `boot-rollback.img` SHA256 `7565422bf0a454f2385a04d0cdaeac7020e8fd472bdc19afdd1050d0df9f7c20` == live `sda14` (dd-verified).
+Target partition `sda14` (`boot`, PARTNAME via sysfs uevent); DTB `sda12`/DTBO `sda13`/recovery `sda15` untouched. Device BEYOND2LTE EUR OPEN 26/EXYNOS9820, battery 100% Full.
+
+**Source changes (committed 4663e148).** `nuxel-drm-kbase.fragment`, `nuxel-all.fragment`, `live-required.config`: `CMA_SIZE_MBYTES 64->128`; new `docs/camera/mission06-cma-root-cause.md`. Host pytest `test-camera-{first-light,handoff,runtime,dtbo-pack}` = 29 passed; `verify-kernel-config.py` parity gate PASS; `git diff --check` clean.
+
+**NOT flashing without owner approval.** The mission requires explicit artifact-specific owner approval for boot-critical partition writes; authorization for controlled reboots/TWRP does not imply flash authorization. Reboots/flashes this mission: **0/0**. No capture attempt, no boot-partition write.
+
+**Result: MISSION 06 = BLOCKED (pending owner flash + physical re-qualification).** The fix is fully built and qualified; physical repeatable-capture acceptance (Phase 6) requires flashing the candidate. Next: obtain owner approval to flash `sda14`, reboot, verify `CmaTotal=131072 kB`, then run bounded physical capture (single -> 8 -> 30 -> 120 -> 10x STREAMON/OFF -> 60s). BAM-O-METER (subjective, separate): **7/10** — root-caused to the exact allocator line and produced a qualified, byte-verified, reversible boot artifact; acceptance still gated on the physical flash.
+
+
 ## 2026-12-15 continuation — authoritative correction and next gates
 
 **Status: BUILT, not booted; zero physical frames.** Agent log and run ledger record a healthy #6 kernel `4.14.253-g73727632c863-dirty`, readback-matched BOOT/DTB/DTBO, and a successful #7 Image build (45,850,632 bytes; SHA256 `1e6ee31ea886c1c519ecdc0a79c82b9b63ff93eed1bbee60e0f02a3dd574590b`) with native modules CSIS, S5K, AK7374, ISP-pre hold and mux-core. Effective additions: MEDIA_CONTROLLER=y, VIDEO_V4L2_SUBDEV_API=y, V4L2_FWNODE=m, VIDEOBUF2_DMA_CONTIG=m, VIDEO_S10_CAMERA=m, MULTIPLEXER=m. Kconfig select MULTIPLEXER fixed by 9e2a8a7a. #7 is NOT flashed and is NOT first light; source tree dirty provenance and package/signature/readback gates are still required. 9.4 GiB free at last check. Probe /dev/video101 returned SENSOR_BOUND (frames=0); /dev/video131 returned FORMAT_UNCOMMITTED (frames=0), so no STREAMON. Vendor probe logs show 3M3/3P9/4HA probe messages, not proof of all chip IDs or frames.
