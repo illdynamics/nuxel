@@ -82,5 +82,39 @@ class TestPhotoRotation(unittest.TestCase):
             "clockwise")
 
 
+class TestVerifiedMarker(unittest.TestCase):
+    def test_marker_roundtrip(self):
+        import json, tempfile
+        # Patch the marker location to a temp file (never touch /run in tests).
+        old = p.VERIFIED_MARKER
+        tmp = tempfile.mkdtemp(prefix="nuxel-marker-test-")
+        p.VERIFIED_MARKER = os.path.join(tmp, "provider-verified.json")
+        try:
+            raw = bytes(range(256)) * (p.RAW_SIZE // 256)
+            # pad/truncate is not valid; use exact RAW_SIZE bytes.
+            raw = raw[:p.RAW_SIZE].ljust(p.RAW_SIZE, b"\x00")
+            p.write_verified_marker(7, 123456789, raw)
+            with open(p.VERIFIED_MARKER) as fh:
+                doc = json.load(fh)
+            self.assertTrue(doc["verified"])
+            self.assertEqual(doc["seq"], 7)
+            self.assertEqual(doc["framesize"], p.RAW_SIZE)
+            self.assertEqual(doc["width"], p.WIDTH)
+            self.assertEqual(len(doc["sha256"]), 64)
+            p.clear_verified_marker()
+            self.assertFalse(os.path.exists(p.VERIFIED_MARKER))
+        finally:
+            p.VERIFIED_MARKER = old
+
+    def test_marker_clear_is_idempotent(self):
+        import tempfile
+        old = p.VERIFIED_MARKER
+        p.VERIFIED_MARKER = os.path.join(tempfile.mkdtemp(prefix="nuxel-marker-"), "nope.json")
+        try:
+            p.clear_verified_marker()  # nothing to clear; must not raise
+        finally:
+            p.VERIFIED_MARKER = old
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

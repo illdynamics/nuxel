@@ -1,0 +1,17 @@
+// Scoped: allow only the camera portal (session user "nuxel") and the bridge
+// ("nuxel-bridge") to start/stop the single native rear-main camera provider
+// unit.  No other systemd unit is exposed by this rule, and every request still
+// first passes the canonical camera permission gate in the portal impl.
+polkit.addRule(function(action, subject) {
+    if (action.id !== 'org.freedesktop.systemd1.manage-units') {
+        return polkit.Result.NOT_HANDLED;
+    }
+    var unit = action.lookup('unit');
+    if (unit !== 'nuxel-camera-provider.service') {
+        return polkit.Result.NOT_HANDLED;
+    }
+    if (subject.user === 'nuxel' || subject.user === 'nuxel-bridge') {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

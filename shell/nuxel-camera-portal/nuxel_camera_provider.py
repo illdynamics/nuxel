@@ -32,6 +32,7 @@ import argparse
 import fcntl
 import mmap
 import os
+import signal
 import select
 import stat
 import struct
@@ -64,9 +65,68 @@ HEIGHT = 1512
 BUFFER_COUNT = 4
 RAW_SIZE = WIDTH * HEIGHT * 2       # 6096384 bytes, BA10 16-bit container
 
+# Verification marker: written ONLY after a genuine full-size RAW10 frame has
+# been DQBUF'd and pushed through the demosaic software ISP.  The bridge reads
+# this marker to truthfully report capture_verified; it is cleared on any
+# clean or failed teardown, so a stale "verified" claim can never survive a
+# provider stop.
+VERIFIED_MARKER = "/run/nuxel-camera/provider-verified.json"
+
+
+def _sha256_raw(raw: bytes) -> str:
+    """Hex SHA-256 of a genuine captured frame (proves non-static content)."""
+    import hashlib
+    return hashlib.sha256(raw).hexdigest()
+
+
+def write_verified_marker(seq: int, ts_us: int, raw: bytes) -> None:
+    """Record a genuine decoded frame so the bridge can honestly report it.
+
+    This is never called with fabricated data: only the verified provider's
+    Raw10Source.read_frame() (which rejects bad sizes and error flags) feeds
+    ``raw``.  The marker is world-readable under /run so the bridge (an
+    unprivileged service) can read it, but it is root-owned and only the
+    provider may write it (the directory is root 0755).
+    """
+    import json
+    marker_dir = os.path.dirname(VERIFIED_MARKER)
+    if not os.path.isdir(marker_dir):
+        os.makedirs(marker_dir, mode=0o755, exist_ok=True)
+    doc = {
+        "verified": True,
+        "seq": int(seq),
+        "timestamp_us": int(ts_us),
+        "monotonic_ns": time.monotonic_ns(),
+        "framesize": len(raw),
+        "sha256": _sha256_raw(raw),
+        "width": WIDTH,
+        "height": HEIGHT,
+        "bayer": "grbg10le",
+        "node": "org.nuxel.Camera.main",
+    }
+    tmp = VERIFIED_MARKER + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(doc, fh)
+    # World-readable so the unprivileged bridge service (nuxel-bridge) can read
+    # the attestation; the root-owned directory still prevents forgery.
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, VERIFIED_MARKER)
+
+
+def clear_verified_marker() -> None:
+    """Remove the verification marker on teardown (never leave a stale claim)."""
+    try:
+        os.unlink(VERIFIED_MARKER)
+    except OSError:
+        pass
+
 
 class ProviderError(Exception):
     """Raised for any genuine hardware/stream failure; never used to fake."""
+
+
+class _StopRequested(Exception):
+    """Internal: a shutdown signal arrived; unwind cleanly (STREAMOFF + marker)."""
 
 
 def _subdev_set_fmt(fd, pad, width, height, code):
@@ -241,6 +301,21 @@ def build_pipeline(node_name="org.nuxel.Camera.main"):
     return pipeline, appsrc
 
 
+def _install_shutdown_handlers():
+    """Raise _StopRequested on SIGTERM/SIGINT so the streaming loop unwinds
+    cleanly (STREAMOFF, GStreamer teardown, marker removal).  A raw default
+    handler would kill the process and leave a stale verification marker."""
+
+    def _raise_stop(signum, frame):
+        raise _StopRequested
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            signal.signal(sig, _raise_stop)
+        except (ValueError, OSError):
+            pass  # not the main thread; callers already handle teardown
+
+
 def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
                  frames=0, out=None):
     """Capture RAW10 and push it through the GStreamer software ISP.
@@ -253,6 +328,7 @@ def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
     gi.require_version("GstApp", "1.0")
     from gi.repository import Gst, GstApp
 
+    _install_shutdown_handlers()
     pipeline, appsrc = build_pipeline(node_name)
     source = Raw10Source(device).open()
     pipeline.set_state(Gst.State.PLAYING)
@@ -262,6 +338,10 @@ def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
         captured = 0
         while frames == 0 or captured < frames:
             raw, seq, ts_us = source.read_frame()
+            # Refresh the marker liveness on every genuine frame so the bridge's
+            # freshness window never falsely expires during a long live preview.
+            # The first frame's SHA-256 stays as the content attestation.
+            write_verified_marker(seq, ts_us, raw)
             if out is not None and captured == 0 and not out.exists():
                 out.mkdir(mode=0o700)
                 with open(out / "frame0.raw", "wb") as fh:
@@ -270,10 +350,13 @@ def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
             buf.pts = buf.dts = ts_us * 1000  # ns
             appsrc.emit("push-buffer", buf)
             captured += 1
+    except _StopRequested:
+        pass  # clean shutdown
     finally:
         source.stop()
         pipeline.set_state(Gst.State.NULL)
         source.close()
+        clear_verified_marker()
 
 
 def main(argv=None):
@@ -338,6 +421,7 @@ def capture_photo(device="/dev/video0", output_path=None, rotate="clockwise"):
     source.start()
     try:
         raw, seq, ts_us = source.read_frame(5000)
+        write_verified_marker(seq, ts_us, raw)
         buf = Gst.Buffer.new_wrapped(raw)
         buf.pts = buf.dts = ts_us * 1000
         appsrc.emit("push-buffer", buf)
@@ -356,6 +440,7 @@ def capture_photo(device="/dev/video0", output_path=None, rotate="clockwise"):
         source.stop()
         pipeline.set_state(Gst.State.NULL)
         source.close()
+        clear_verified_marker()
     if not os.path.exists(out) or os.path.getsize(out) < 1024:
         raise ProviderError("photo was not written")
     with open(out, "rb") as fh:

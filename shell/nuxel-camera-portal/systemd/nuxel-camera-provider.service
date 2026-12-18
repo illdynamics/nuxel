@@ -1,0 +1,60 @@
+# Nuxel native rear-main camera provider (qualified S5K2L4 -> software ISP).
+#
+# Publishes the genuine PipeWire camera node ``org.nuxel.Camera.main`` ONLY from
+# the physical /dev/video0 (``exynos9820-csis``, BA10/GRBG10, 2016x1512) via the
+# software-ISP demosaic pipeline.  It is the single root producer of the verified
+# rear-main stream; it never touches unqualified sensors or vendor FIMC/MFC nodes,
+# never uses v4l2src/videotestsrc, and writes a fresh verification marker that the
+# bridge reads to truthfully report capture_verified.
+#
+# Runs as root to open the root-only /dev/video0 capture node.  It is started
+# on demand by the camera portal impl when an authorized foreground camera app
+# opens the portal, and it stays bounded: no Camera service means the sensor
+# stays runtime-suspended and no stream is published.
+#
+# Idle-stop: the provider exits cleanly (STREAMOFF + marker removal) when its
+# controlling unit is stopped.  The portal impl stops this unit when the last
+# camera client releases, so the sensor re-suspends and no node lingers.
+
+[Unit]
+Description=Nuxel native rear-main camera provider (S5K2L4 software ISP)
+Documentation=file:///usr/share/doc/nuxel/camera-provider.md
+After=nuxel-camera-runtime.service nuxel-audio-session.service
+Requires=nuxel-camera-runtime.service nuxel-audio-session.service
+Wants=nuxel-audio-session.service
+
+[Service]
+Type=simple
+# /dev/video0 is root-owned (crw------- 1 root root); only root may drive the
+# qualified native capture node.  The session user never gets direct /dev here.
+ExecStart=/usr/libexec/nuxel/nuxel_camera_provider.py
+# PipeWire core socket + session runtime.
+Environment=XDG_RUNTIME_DIR=/run/nuxel-wayland
+Environment=PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland
+Environment=PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native
+# The provider is a genuine hardware stream; a crash is a real failure worth a
+# bounded retry, never an infinite hot loop.
+Restart=on-failure
+RestartSec=3
+# Do not let a wedged provider spin forever; give it a bounded start window.
+TimeoutStartSec=30
+TimeoutStopSec=10
+
+# The provider only needs: /dev/video0 + v4l-subdev*, PipeWire runtime, and the
+# verification marker dir.  It must not write outside these.  ProtectSystem is
+# thus strict, but the marker dir + PipeWire runtime must remain writable.
+ProtectSystem=strict
+ReadOnlyPaths=/usr /etc
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+PrivateDevices=no
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/run/nuxel-camera /run/nuxel-wayland /run/user/1000
+
+[Install]
+WantedBy=multi-user.target

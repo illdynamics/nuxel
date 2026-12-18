@@ -97,6 +97,50 @@ def camera_present():
     return bool(discover_capture_nodes())
 
 
+PROVIDER_UNIT = "nuxel-camera-provider.service"
+_ACTIVE_CLIENTS: "set[str]" = set()
+
+
+def _systemctl(*args: str) -> bool:
+    """Best-effort bounded systemctl call; never raises into camera flow."""
+    import subprocess
+    try:
+        subprocess.run(
+            ["systemctl", *args, PROVIDER_UNIT],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=10, check=False)
+        return True
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _ensure_provider(app_id: str) -> None:
+    """Start the qualified provider on first authorized camera open.
+
+    The provider is the single root producer of the genuine node; it only
+    publishes ``org.nuxel.Camera.main`` from real S5K2L4 DQBUFs.  Starting it
+    here (not at boot) keeps the sensor runtime-suspended when no camera app is
+    foreground, and every caller has already passed the camera permission gate.
+    """
+    if app_id in _ACTIVE_CLIENTS:
+        return
+    _ACTIVE_CLIENTS.add(app_id)
+    _systemctl("start")
+
+
+def _release_provider(app_id: str) -> None:
+    """Stop the provider when the last camera client releases.
+
+    The provider stops cleanly (STREAMOFF + verified-marker removal), so the
+    sensor returns to runtime-suspended and no stale ``capture_verified`` claim
+    can outlive a closing camera app.
+    """
+    if app_id in _ACTIVE_CLIENTS:
+        _ACTIVE_CLIENTS.discard(app_id)
+    if not _ACTIVE_CLIENTS:
+        _systemctl("stop")
+
+
 def _granted(app_id: str) -> bool:
     """Return True only when the canonical camera permission is granted.
 
@@ -173,6 +217,7 @@ def main(argv=None):
             if not _granted(app_id):
                 _log("AccessCamera %s: denied (no camera grant)" % app_id)
                 return dbus.UInt32(1), dbus.Dictionary({}, signature="sv")
+            _ensure_provider(app_id)
             _log("AccessCamera %s: granted" % app_id)
             return dbus.UInt32(0), dbus.Dictionary({}, signature="sv")
 
