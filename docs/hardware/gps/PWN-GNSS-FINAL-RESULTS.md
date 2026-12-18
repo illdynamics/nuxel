@@ -31,6 +31,43 @@ physically blocking facts are:
 Therefore **no receiver-originated fix is claimed**, and no application was made
 to display a fabricated or network-derived coordinate as satellite GNSS.
 
+## Session XIX (2026-12-18) — config graph resolution progress
+
+Baseline `65d209c8`, final HEAD `6a6be0a2` (incremental, pushed). No hardware
+acquisition was run; the owner-authorization gate remains absent.
+
+Recovered and verified this session (all from the matched gpsd machine code +
+rodata and driven through real vendor functions under a relocated Unicorn
+image — nothing guessed, nothing fabricated):
+
+- Real beyond2lte `gps.xml` + `gps.cer` extracted from the matched DTK9
+  `vendor.raw.img` (owner-local, not committed).
+- gps.xml -> enum: RfType `GL_RF_4755_BRCM_EXT_LNA` = 0x23, FrqPlan
+  `FRQ_PLAN_26MHZ_2PPM_49_152MHZ_300PPB` = 0x2f, MultiCarrRFMode
+  `GL_MULTI_CARR_RF_MODE_L1` = 0x1 (`asic_config_tables.py`).
+- Config accessor chain verified: GetRfType=0x23, GetHwAsicVersion=0x4775b0,
+  GetNumMemoryBins=110, GetMILengthsMs=1000, parallel acq/trk/snf=16/48/20.
+- FrqPlan 0x2f -> clock 49,152,000 Hz + 2 ppm/300 ppb, verified
+  SetClockFrequency->GetClockFrequencyHz = 49152000.
+
+Corrected this session: `GetSampleClockHz` returns a double in D0 (not an int
+pointer); `SetConfigParameters` does not populate RfType/FrqPlan (those come
+from GlSettingsImpl::SetRfType/SetFrequencyPlan).
+
+Remaining (still NOT fabricated): the full GlReqSm/GlMeSrdCtrlSm interface graph
+for a complete `ProgramReceiverParameters` walk, the firmware capability-gated
+resource limits (`GetMaxNumSats`/`GetMaxNumCarriers`), and the CNTIN config.
+
+### Live hardware snapshot (read-only, 2026-12-18)
+
+- Handset reachable; model `BEYOND2LTE ... EXYNOS9820`; kernel
+  `4.14.253-g73727632c863-dirty`.
+- Exactly one `/dev/ttyBCM` owner: `nuxel-ssp-bridge` PID 12788 (active).
+- `/run/nuxel/ssp-06_01/gnss-owner-authorized` absent -> no acquisition authorized.
+- `firmware_loaded` marker absent (RAM-resident firmware volatile; not loaded).
+- `nuxel-gnss-lhd.service` inactive; `/dev/bbd_sensor`/`bbd_patch`/`bbd_control`
+  present.
+
 ## Verified live state (2026-12-15)
 
 | Probe | Result | Classification |
