@@ -1816,3 +1816,22 @@ apps publish the node on demand, add a shutter capture control to Nuxel Camera,
 install GNOME Camera via Software (needs unlocked session), launcher icons/Calls
 removal, Gallery integration, reboot persistence, owner-visible color/orientation
 verification, and commit/push.
+
+## 2026-12-18 ~23:00 CET — First Sight intermission summary (control returned to owner)
+
+Committed + pushed to `cs/pwn-cam-final` (HEAD `a881bbb1` == origin), PR #126 open:
+- `042026aa` provider (RAW10→NV12 PipeWire + capture_photo + offline test)
+- `54ac4a3b` standard portal detection fix (fimc-is → exynos9820-csis)
+- `fc5b92ab` current-state + plan update
+- `a881bbb1` owner ceremony doc
+
+Device left clean: camera runtime active (timer-enabled), sensor+CSIS suspended,
+dma/receiver errors=0, no failed units, bridge auth 401 enforced. Mission 07
+preserved (not resumed; export-recovery work + untracked notes intact).
+
+Honest status — see docs/camera/first-sight-progress.md and
+first-sight-owner-ceremony.md. Core blockers solved + verified (colour pipeline,
+401). Remaining = GUI install of Snapshot, app shutter wiring, launcher/icons,
+Gallery, reboot persistence, optical color check — all require an unlocked
+device session and owner-visible verification. No final success markers beyond
+the RAW/auth/portal mechanism are emitted.
