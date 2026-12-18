@@ -709,3 +709,47 @@ guarded-deploy). Flashes: 0.
 **Remaining:** owner optical review of `/root/cam-m11-8f/` (and `/root/cam-m11-final/`)
 to confirm the scene visually (the 8 unique samples already prove non-static content).
 Mission 06 not started.
+
+
+## 2026-12-18 ~17:00 CET — MISSION 06 CMA256 BUILD QUALIFIED (awaiting owner flash approval)
+
+**Owner decision: 256 MiB default CMA (supersedes the 128 MiB candidate from 4663e148).**
+The previously staged 128 MiB candidate (`/root/cam-m06-cma128/`) has NOT been flashed and
+will NOT be flashed. A new 256 MiB candidate is built and fully qualified on-device, staged at
+`/root/cam-m06-cma256/`, and copied to the Mac for independent hash verification.
+
+**Why 256 MiB instead of 128 MiB:** owner requested the larger pool for Missions 06-20 headroom
+(five sensors full-res RAW + ISP RGB/YUV working buffers + DMA-BUF/PipeWire sharing + MFC encode).
+128 MiB covered the measured ~46 MiB display + ~26 MiB camera peak with modest margin; 256 MiB
+provides comfortable headroom for simultaneous multi-sensor/ISP/encode while keeping the
+display/GPU udmabuf model untouched. No hardware conflict: 256 MiB is 3.4% of the ~7.2 GiB
+available RAM and carves from the top of the Normal zone (~8 GiB spanned), fully clear of the
+fixed DT reserved-memory carveouts (camera 440 MiB ION, secure_camera 34 MiB, camera_contig 14 MiB,
+el2/modem secure regions) and the 32-bit DMA window.
+
+**Build tree:** `/root/usbc-kernel-candidate` (HEAD `73727632c863`, verified == running #13 tree:
+its `.config` differs from running `/proc/config.gz` by exactly one line).
+Single config change only: `CONFIG_CMA_SIZE_MBYTES=64 -> 256` (`CONFIG_CMA_SIZE_SEL_MBYTES=y`).
+UTS_RELEASE / vermagic unchanged: `4.14.253-g73727632c863-dirty SMP preempt mod_unload modversions aarch64`.
+Module.symvers unchanged; no exported-symbol CRC change; installed CSIS v12 `c1a50173…` /
+s5k-cis `0940d56d…` remain loadable with no rebuild.
+
+**Artifacts (staged /root/cam-m06-cma256/ + Mac /tmp/cma256-staging/):**
+- `Image-cma256` 43,831,304 B, SHA256 `3f3af3fcd05a8262e99e3036f254170b08977dcb0df42f67ef1ee2b966c9e602`
+- `boot-cma256.img` 57,671,680 B, SHA256 `7d25e1ff6efae58a29f6b3249259225eaf1e11e304d1ae6fcc8693f45070ba96`
+- `boot-rollback.img` 57,671,680 B, SHA256 `7565422bf0a454f2385a04d0cdaeac7020e8fd472bdc19afdd1050d0df9f7c20` == live `/dev/sda14`
+- Plus `SHA256SUMS`, `build-manifest.txt`, `config-delta.txt`, `kernel-config-cma256`.
+
+Effective config delta verified: ONLY `CONFIG_CMA_SIZE_MBYTES 64 -> 256` (config-delta.txt).
+`build-cma256.img` header byte-identical to the verified 128 candidate donor; byte-diff vs 128
+candidate is 35 bytes (the CMA constant + embedded IKCONFIG text). Kernel payload embedded in the
+BOOT image verified to equal `Image-cma256` (hash match). Embedded IKCONFIG extract confirms
+`CONFIG_CMA_SIZE_MBYTES=256`.
+
+Expected post-flash: `/proc/meminfo CmaTotal = 262144 kB` (256 MiB); aggregate CMA
+(~cma-reserved 256 + crypto 24 + vstream 72) ≈ 360448 kB. Three ~6 MiB rear-main RAW buffers
+will allocate reliably.
+
+**Status: BUILD COMPLETE, NOT FLASHED.** Awaiting owner artifact-specific approval per the
+boot-critical gate. Reboots this session: 0. Flashes: 0. Device healthy throughout (SSH #13,
+battery 100% Full, no failed units, no panic).

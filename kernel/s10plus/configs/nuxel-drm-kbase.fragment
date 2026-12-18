@@ -28,12 +28,14 @@ CONFIG_DRM_VGEM=y
 CONFIG_DMA_SHARED_BUFFER=y
 CONFIG_DMA_CMA=y
 CONFIG_CMA=y
-# Global default CMA doubled from 64 MiB: the display/GPU udmabuf stack
-# consumes ~46 MiB at boot and leaves the camera vb2_dma_contig path
-# with no contiguous headroom (Mission 06 CMA blocker). 128 MiB covers
-# display + five-sensor full-res RAW + ISP/encode working buffers. CMA
-# memory is reusable, so this does not reserve RAM away from the system.
-CONFIG_CMA_SIZE_MBYTES=128
+# Global default CMA quadrupled from 64 MiB to 256 MiB (owner target): the
+# display/GPU udmabuf stack consumes ~46 MiB at boot and leaves the camera
+# vb2_dma_contig path with no contiguous headroom (Mission 06 CMA blocker).
+# 256 MiB covers display + five-sensor full-res RAW + ISP/encode working
+# buffers with headroom for Missions 07-20; the other CMA pools (crypto 24 MiB
+# + vstream 72 MiB) are unchanged, giving ~352 MiB aggregate CMA. CMA memory is
+# reusable, so this does not reserve RAM away from the system.
+CONFIG_CMA_SIZE_MBYTES=256
 CONFIG_SYNC_FILE=y
 CONFIG_UDMABUF=y
 

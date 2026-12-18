@@ -174,3 +174,21 @@ Mission 05 physical first-light procedure is repeatable. No other kernel
 behaviour changes (single config integer; no exported-symbol CRC change, no
 vermagi change, no DTB/DTBO change). CMA memory is reusable, so the extra
 64 MiB is not removed from the system RAM budget.
+
+## Update 2026-12-18 ~17:00 CET — owner target 256 MiB (supersedes 128)
+
+Owner selected 256 MiB default CMA instead of the 128 MiB sizing recorded above. The 128 MiB
+candidate was not flashed. A 256 MiB candidate was built from the verified `/root/usbc-kernel-candidate`
+tree with a single config delta (`CONFIG_CMA_SIZE_MBYTES 64->256`) and staged at
+`/root/cam-m06-cma256/` (copied to Mac `/tmp/cma256-staging/`). Size basis: 256 MiB default covers
+display/GPU (~46 MiB) + five-sensor full-res RAW + ISP/encode working buffers + DMA-BUF/PipeWire +
+MFC with substantial headroom for Missions 07-20. Aggregate CMA becomes ~352 MiB (256 default +
+24 crypto + 72 vstream), matching the owners requested layout. Memory-layout safety: 256 MiB is
+3.4% of ~7.2 GiB available RAM, carved from the top of the Normal zone, clear of all fixed DT
+reserved-memory carveouts and the 32-bit DMA window.
+
+Final artifacts:
+- Image-cma256  `3f3af3fcd05a8262e99e3036f254170b08977dcb0df42f67ef1ee2b966c9e602` (43,831,304 B)
+- boot-cma256.img `7d25e1ff6efae58a29f6b3249259225eaf1e11e304d1ae6fcc8693f45070ba96` (57,671,680 B)
+- boot-rollback.img `7565422bf0a454f2385a04d0cdaeac7020e8fd472bdc19afdd1050d0df9f7c20`
+Target partition `sda14` (boot), 57,671,680 B. Awaiting owner approval before flash.

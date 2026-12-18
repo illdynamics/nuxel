@@ -411,3 +411,19 @@ guarded-deploy). Flashes: 0.
 **Remaining:** owner optical review of `/root/cam-m11-8f/` (and `/root/cam-m11-final/`)
 to confirm the scene visually (the 8 unique samples already prove non-static content).
 Mission 06 not started.
+
+
+## 2026-12-18 ~17:00 CET — CMA256 final build (owner target, supersedes 128)
+
+Owner selected 256 MiB default CMA instead of the 128 MiB prepared in 4663e148. The 128 MiB
+candidate is retained as a sibling artifact but will not be flashed. The 256 MiB build was
+produced from the verified `/root/usbc-kernel-candidate` tree (HEAD `73727632c863`) with a
+single config delta `CONFIG_CMA_SIZE_MBYTES 64->256` (verified one-line diff via
+`config-delta.txt`). Incremental rebuild (`make ARCH=arm64 CROSS_COMPILE= -j8 Image`) reused
+the #13 object store; no full clean rebuild. Repacked BOOT via the proven byte-swap: the new
+Image swapped into the verified `boot-rollback.img` donor frame (header_version=1, page 2048),
+preserving ramdisk/cmdline/append region; byte-diff vs the verified 128 candidate is 35 bytes.
+
+Deployment remains BOOT-only (`sda14`), TWRP `adb` + `dd`, no DTB/DTBO/recovery/EFS/vbmeta
+writes. Recovery path: `boot-rollback.img` sha256 `7565422b…` == live sda14. Artifact-specific
+owner approval required before flash.

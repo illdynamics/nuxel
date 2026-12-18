@@ -1475,3 +1475,17 @@ Board/source preflight recorded for the eventual rerun (source only, no implemen
 Installed firmware hashes: `s5k3p9.s5k=23632888525d5cb24cf3a4fdb5cede3065eb7f445e291a9aa3f3bf7dde662a9c`, `s5k2l4.s5k=b9a47b96c8068aebd0d386c942a53f63c78a17218edb08969374dad395a61239`; CSIS v12 `c1a50173a9861fca23f5f1124a49420aa5bc00a522e46419d4222b0ffc9c3cca`; s5k-cis `0940d56ded5a47bbb9c35148452c465960f5bf98705bdf41afff71914ea213c5`. Reboots/flashes: 0/0. Health: SSH/kernel intact, no new failed units or panic.
 
 **Result: BLOCKED at prerequisite gate.** No S5K3P9 chip-ID, graph, RAW-frame, rear-main-regression or shutdown claim. Next action: fix/qualify the Mission 06 boot-time CMA blocker through approved boot-memory work, obtain Mission 06 PASS/ALREADY_VERIFIED, then start Mission 07. BAM-O-METER (subjective, separate): 5/10.
+
+
+## 2026-12-18 ~17:00 CET — CMA256 build + qualification (no flash yet)
+
+Owner selected 256 MiB default CMA. Built new kernel Image + BOOT candidate from
+`/root/usbc-kernel-candidate` (verified == running #13 tree; single config delta
+`CONFIG_CMA_SIZE_MBYTES 64->256`). Reused incremental build; vermagic unchanged.
+Artifacts (staged /root/cam-m06-cma256/ + Mac /tmp/cma256-staging/):
+- Image-cma256  `3f3af3fc…` (43,831,304 B)
+- boot-cma256.img `7d25e1ff…` (57,671,680 B)
+- boot-rollback.img `7565422b…` (57,671,680 B) == live /dev/sda14
+- config-delta: ONLY CMA_SIZE 64->256
+Host tests: 29 passed. git diff --check clean. Kernel payload-in-BOOT hash matches Image.
+Embedded IKCONFIG confirms CMA=256. Reboots 0, flashes 0. Awaiting owner approval.
