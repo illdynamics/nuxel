@@ -1613,3 +1613,18 @@ untouched). Rollback `7565422b…` available but NOT needed. Battery 100%. No pa
 **Result: MISSION_06_PASS.** Mission 07 not started (handled by Flash Thinking).
 BAM-O-METER: **10/10** — CMA256 flashed once, 4× CMA live-verified, zero-frame-drop 30 FPS
 RAW capture proven, reboot-persistent, no rollback needed.
+
+## 2026-12-18 21:20 CET — First Sight reconciliation (BLOCKED)
+
+Fresh read-only audit found #16 running but runtime inactive; installed sensor and
+CSIS modules differ from approval hashes, and unqualified 1-002d is bound alongside
+0-0010. Qualified backups remain at /root/cam-m07-pre-live/. Device writes are
+paused pending confirmation of exclusive access; no candidate artifacts changed.
+Local POST /api/v1/flatpak/install returns 401 with auth_present=False: deployed
+Software has no bearer and deployed bridge lacks the repository credential launcher.
+Self-bootstrap is not a valid replacement for scoped mutation authority. Snapshot
+Flatpak is absent in system and nuxel-user scopes; native Snapshot 49 RPM exists.
+Security G0 offline suite ALL PASS; no GUI/capture/reboot qualification. Reboots/
+flashes 0/0. Missions 12–16 gain no physical acceptance; Mission 07 stays paused.
+See docs/camera/first-sight-intermission-reconciliation.md for exact hashes, HTTP
+evidence, recovery sequence and limitations. No success markers emitted.
