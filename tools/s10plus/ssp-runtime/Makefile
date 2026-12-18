@@ -32,3 +32,4 @@ check:
 	python3 -m unittest -v test_meif_transaction.py
 	python3 -m unittest -v test_esw_rpc_stream.py
 	python3 -m unittest -v test_meif_measurement_layout.py
+	python3 -m unittest -v test_asic_config_harness.py

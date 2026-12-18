@@ -119,3 +119,38 @@ Next focus: implement hardware-denied reference harness in bounded slices (emula
 ## Session XII — normal measurement layout and final integration gate
 
 Agent checkpoint 3e5b13cc: solver qualification (d549bcf1), offline serializer harness (f4a1fbac), receive catalog and normal measurement structure. Agent reports 105 runtime and 79 location/map checks; ALGO reference agreement 0.731/0.529/0.784 m, not handset accuracy. Main's merged sensor PR #128 (9cdf9990) must be reconciled in the local checkout before modifying shared ownership; preserve existing live sensor service. No full acquisition sequence or handset satellite observation/fix yet. New review adds a diagnostic parser for normal 0x000b, fixed synthetic fixtures and corrected signedness/scales. Read the updated measurement document. Next priority is capture of actual transaction-builder inputs and outputs, including constructor/Complete lifecycle (0x4953e8/0x495674), receiver configuration and start/stop, and genuine measurement/navigation input. Never infer absolute range from the raw time words alone. Compare independent vendor captures and native output; integrate with the shared owner and only then conduct supervised outdoor acquisition. Complete provider/GeoClue/portal, independent source controls, real GPS tile lifecycle, both actual Maps apps, Weather, offline and reboot acceptance. No main merge, flash or release in this review.
+
+## Session XVIII (2026-12-18) — relocated-vtable loader unlocks config construction
+
+Baseline `e38933ac`. The precise Session XVII blocker ("ProgramReceiverParameters
+reaches 0x54d710 with zero `GlMeSrdTransaction::Add()` calls because
+`GlMeSrdAsicConfigIfc` is stubbed") is mechanically explained: the reference
+harness never applied the 12,634 `R_AARCH64_RELATIVE` relocations in gpsd's
+`.rela.dyn`, so every `.data.rel.ro` vtable slot was a zero placeholder.
+`gnss_elf_reloc.py` now applies them, and `asic_config_harness.py` executes the
+*real* `GlMeSrdAsicConfig` ctor (0x4a6538), `SetRfType` (0x4a6a38) and the
+gps.xml parser `SetConfigParameters` (0x4a8c68) under Unicorn with the real
+vtable graph. 5 new offline tests pass; all prior suites remain green.
+
+### Immediate next gates (offline, no hardware needed)
+
+1. Map gps.xml + NV values through each `GlMeSrdAsicConfigIfc` accessor into the
+   concrete serializer input structs (`rf_init_type`, `rf_rccal_type`, search,
+   binning, TRM/JD/RM) that `ProgramCommonParameters` (0x54b2c8, 0x1ec8) and
+   `ProgramSearchParameters` (0x54d190) emit.  The config *object* now
+   constructs; the accessor→field→wire value mapping is the remaining piece to
+   turn constructor output into nonzero `Add()` payloads.
+2. Recover the `GL_RF_TYPE` / `GL_FRQ_PLAN` enum numeric values (strings are at
+   gpsd rodata 0x5baac/0x5babc/0xdd9d0) so `SetRfType` can be driven with the
+   gps.xml `RfType="GL_RF_4755_BRCM_EXT_LNA"` value rather than a guessed index.
+3. Trace the cross-state-machine ORDER (`GlReqSm` 0x3a5a64 → `GlMeSrdCtrlSm` →
+   `GlMeSrdAcqMgrSm` → `Program*`) and the actual transactional send/ACK/NACK
+   boundary through `GlMeSrdTransactionManager::SetDacData` (0x494c3c).
+
+### Hardware gates (unchanged, blocked on owner + outdoor)
+
+- `/run/nuxel/ssp-06_01/gnss-owner-authorized` is **absent**; owner has not
+  authorized acquisition.  The phone must also be moved outdoors with open sky.
+- Measurement → absolute pseudorange, ephemeris decode, native SPP fix, GeoClue/
+  portal, GPS Quick Setting lifecycle, both Maps apps, Weather, and the three
+  reboot modes remain gated on a real owner-mediated acquisition trace.

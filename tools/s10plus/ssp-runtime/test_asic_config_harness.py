@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Offline verification of the relocated-vtable GlMeSrdAsicConfig harness.
+
+These tests prove the *root cause* of Session XVII's zero-Add() blocker and its
+fix: the earlier reference harness loaded the matched DTK9 gpsd by copying
+PT_LOAD segments verbatim, which left every .data.rel.ro vtable slot as an
+all-zero relocation placeholder.  With R_AARCH64_RELATIVE relocations applied
+(gnss_elf_reloc), the real vtable/function pointers are populated, so the
+actual vendor ``GlMeSrdAsicConfig`` construction path executes under Unicorn
+without synthetic interface stubs.
+
+Skipped when the owner-local gpsd artifact or unicorn/pyelftools are absent.
+Nothing here opens a device or transmits to hardware.
+"""
+import os
+import struct
+import unittest
+
+GPSD = os.path.expanduser("~/nuxel-gnss-artifacts-DTK9/gpsd")
+GPS_XML = "/tmp/gps.xml"
+
+
+def _have_all():
+    try:
+        import unicorn  # noqa: F401
+        import elftools  # noqa: F401
+    except ImportError:
+        return False
+    return os.path.exists(GPSD)
+
+
+@unittest.skipUnless(_have_all(), "vendor gpsd or analysis deps absent")
+class RelocatingLoaderTests(unittest.TestCase):
+    def test_relocations_are_applied_and_vtable_is_populated(self):
+        import gnss_elf_reloc as gr
+        mem, phdrs, data = gr.load_image(os.path.expanduser(
+            "~/nuxel-gnss-artifacts-DTK9/gpsd"))
+        lo = min(p["vaddr"] & ~0xFFF for p in phdrs if p["type"] == 1)
+        # The static GlMeSrdAsicConfigIfc vtable (0x7ab888) must no longer be
+        # all zeros after relocation.  Its slot 2 is a secondary vtable pointer
+        # (0x79eda0), not a leaf function; assert it is a real mapped pointer.
+        slot2 = struct.unpack_from("<Q", mem, 0x7AB888 + 16 - lo)[0]
+        self.assertNotEqual(slot2, 0)
+        self.assertTrue(0x70000 <= slot2 <= 0x800000)
+
+    def test_unrelocated_image_leaves_vtable_zero(self):
+        # Regression pin: the OLD loader (no relocations) leaves the vtable null.
+        import gnss_elf_reloc as gr
+        data, phdrs, by_name, relas = gr._read_elf(os.path.expanduser(
+            "~/nuxel-gnss-artifacts-DTK9/gpsd"))
+        lo = min(p["vaddr"] & ~0xFFF for p in phdrs if p["type"] == 1)
+        hi = max((p["vaddr"] + p["memsz"] + 0xFFF) & ~0xFFF
+                 for p in phdrs if p["type"] == 1)
+        mem = bytearray(hi - lo)
+        for p in phdrs:
+            if p["type"] != 1:
+                continue
+            base = p["vaddr"] - lo
+            src = data[p["offset"]:p["offset"] + p["filesz"]]
+            mem[base:base + p["filesz"]] = src
+        slot2 = struct.unpack_from("<Q", mem, 0x7AB888 + 16 - lo)[0]
+        self.assertEqual(slot2, 0)  # unrelocated placeholder, exactly the bug
+
+
+@unittest.skipUnless(_have_all(), "vendor gpsd or analysis deps absent")
+class AsicConfigConstructionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from asic_config_harness import AsicConfigHarness
+        cls.Harness = AsicConfigHarness
+        cls.h = AsicConfigHarness(GPSD)
+
+    def test_constructor_runs_and_stores_real_vtable(self):
+        obj = self.h.construct_asic_config()
+        vtable = struct.unpack("<Q", self.h.read_cfg_bytes(obj, 8))[0]
+        # The ctor stores the relocated GlMeSrdAsicConfig vtable (base 0x7ab888
+        # adjusted by the interface offset); assert it is a real mapped pointer,
+        # not zero and within the image.
+        self.assertNotEqual(vtable, 0)
+        self.assertTrue(0x70000 <= vtable <= 0x800000)
+
+    def test_rf_type_setter_stores_enum(self):
+        obj = self.h.construct_asic_config()
+        for ev in (0x0, 0x12, 0x1E):
+            self.h.set_rf_type(obj, ev)
+            raw = self.h.read_cfg_bytes(obj)
+            rf = struct.unpack_from("<I", raw, 828)[0]
+            self.assertEqual(rf, ev)
+
+    def test_config_parameters_parses_gps_xml(self):
+        if not os.path.exists(GPS_XML):
+            self.skipTest("gps.xml fixture not present")
+        obj = self.h.construct_asic_config()
+        with open(GPS_XML, "rb") as f:
+            xml = f.read()
+        # Must return without an unhandled PLT/execution fault.
+        self.h.set_config_parameters(obj, xml)
+        # The parsed config must at least be readable (a 1024-byte object).
+        raw = self.h.read_cfg_bytes(obj, 1024)
+        self.assertEqual(len(raw), 1024)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

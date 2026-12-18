@@ -398,3 +398,88 @@ test RINEX or fabricated position was substituted. No acquisition command was
 sent to hardware. No second `/dev/ttyBCM` owner, no reset-on-read sysfs access,
 no rail manipulation, no firmware/boot flash. The branch is not merged to
 main and the version is not bumped.
+
+## Session XVIII (2026-12-18) — relocated-vtable config construction breakthrough (Breakthrough A)
+
+### Root cause of the Session XVII zero-`Add()` blocker — now fixed at the loader
+
+The Session XVII handoff reported `ProgramReceiverParameters` reaches 0x54d710
+but produces **zero** `GlMeSrdTransaction::Add()` calls because the
+`GlMeSrdAsicConfigIfc` accessors were stubbed (zero/empty).  The exact
+mechanical cause is now identified and removed:
+
+- The matched DTK9 `gpsd` is a static PIE whose `.data.rel.ro` vtables and
+  `.got` hold **R_AARCH64_RELATIVE** dynamic relocations (12,634 of them).
+- The prior reference harness (`reference_harness.py`) loaded the image by
+  copying PT_LOAD segments verbatim and **never applied those relocations**, so
+  every vtable slot resolved to a zero placeholder.  That is why every real
+  accessor/serializer short-circuited and the driver had to fall back to
+  synthetic interface objects.
+
+### What was implemented
+
+- `tools/s10plus/ssp-runtime/gnss_elf_reloc.py` — relocation-aware PIE loader.
+  Applies all `R_AARCH64_RELATIVE` relocations (and enumerates
+  `R_AARCH64_GLOB_DAT` / `R_AARCH64_ABS64` / `R_AARCH64_JUMP_SLOT`) so the real
+  `.data.rel.ro` vtables and `.got` pointers are populated.  Verified
+  `GlMeSrdAsicConfigIfc` vtable slot 2 now resolves (was 0 before, is a mapped
+  secondary-vtable pointer after).
+- `tools/s10plus/ssp-runtime/asic_config_harness.py` — executes the *real*
+  vendor configuration-construction path under AArch64 Unicorn with the
+  relocated vtable graph (no synthetic stubs):
+  - `GlMeSrdAsicConfig::GlMeSrdAsicConfig(unsigned)` — 0x4a6538
+  - `GlMeSrdAsicConfig::SetRfType(GL_RF_TYPE)` — 0x4a6a38
+  - `GlMeSrdAsicConfig::SetConfigParameters(const char*)` — 0x4a8c68 (the
+    gps.xml parser)
+  Handles the libc PLT leaves (`memcpy`/`memset`/`strlen`/`strcmp`/`strncmp`/
+  `memcmp`/`strchr`/`strstr`/`strtoul`/`strtod`, `__stack_chk_fail`) and the
+  GlDbgMath math/log wrappers required by the config arithmetic.
+- `tools/s10plus/ssp-runtime/test_asic_config_harness.py` — 5 offline tests
+  pinning: relocations fill the vtable (and the unrelocated image leaves it 0,
+  the exact prior bug); the ctor runs and stores the real vtable; `SetRfType`
+  stores the enum at offset +828; `SetConfigParameters` parses the recovered
+  gps.xml without fault.
+
+### Verified offline results this session
+
+| Test | Result | Classification |
+|---|---|---|
+| `make -C tools/s10plus/ssp-runtime check` (incl. new config harness) | PASS (all suites) | HOST_TESTED |
+| `make -C tools/s10plus/ssp-native all check` | PASS (8+2; 1 skip: no host boot_id) | HOST_TESTED |
+| `services/nuxel-gnss/tests` | 20 passed | HOST_TESTED |
+| `services/nuxel-orientation/tests` | 137 passed | HOST_TESTED |
+| location/policy/maps/gnss-provider/completion/mcu-ownership pytest | 84 passed | HOST_TESTED |
+| Real `GlMeSrdAsicConfig` ctor + `SetRfType` + gps.xml parse under Unicorn | executes, enum stored, parser runs | SOURCE_VERIFIED (offline) |
+
+### Live handset state (2026-12-18)
+
+- Reachable over ZeroTier; kernel `4.14.253-g73727632c863-dirty`; boot_id
+  `a7e67882-ed88-43ad-a59f-65e1c900a817` (new boot since Session XVII).
+- Exactly one `/dev/ttyBCM` + `/dev/bbd_sensor` owner:
+  `nuxel-ssp-bridge` (pid 12469, child of supervisor, `--no-bringup`).
+- `firmware_loaded=true` ("fresh firmware initialize_mcu ok").
+- `nuxel-gnss-lhd.service` still `inactive`/`disabled` and condition-gated.
+- **Authorization gate `/run/nuxel/ssp-06_01/gnss-owner-authorized` is ABSENT**
+  (owner has not authorized hardware acquisition).  No acquisition command was
+  sent; no hardware transaction attempted.
+
+### Still blocked (unchanged, not claimed)
+
+1. **Serializer payload values (Breakthrough A/B).** The config *object* now
+   constructs correctly, but the remaining work is mapping the gps.xml values +
+   NV defaults through each `GlMeSrdAsicConfigIfc` accessor into the concrete
+   `rf_init_type` / `rf_rccal_type` / search / binning / TRM / JD / RM structs
+   the `Program*` serializers consume, plus the cross-state-machine ORDER
+   (`GlReqSm` / `GlMeSrdCtrlSm` / `GlMeSrdAcqMgrSm`).  Two serializers
+   (`rf_set_frequency_plan`, `sat_init`) remain byte-exact verified; the full
+   standalone acquisition transaction is not yet reproduced byte-for-byte.
+2. **Hardware acquisition (Breakthrough C/D/E).** Gated on absent owner
+   authorization + the phone being moved outdoors with open sky.  Measurement →
+   absolute pseudorange/ephemeris reconstruction and the native SPP fix remain
+   gated on real receiver observations.
+
+No marker beyond the relocated-vtable breakthrough is emitted: BAM-A (config
+graph resolved) is genuine at the *object-construction* level but the full
+serializer → `Add()` byte stream is not yet reproduced, so BAM-A is NOT claimed
+as complete.  Nothing was fabricated; no coordinate, ACK, measurement, or
+receiver state was invented.
