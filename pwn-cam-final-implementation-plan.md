@@ -1,3 +1,10 @@
+## 2026-12-18 — MISSION 08 prerequisite gate (BLOCKED, not started)
+
+- Mission 08 prerequisite requires Mission 07 PASS or ALREADY_VERIFIED with evidence; Mission 07 is BLOCKED (see MISSION 07 entries below/above) with zero S5K3P9 silicon evidence.
+- Read-only verification only: HEAD `724035ab` == origin, kernel #16, runtime active, `s5k-cis` bound only to `0-0010`; `1-002d` (3P9) and `6-002d` (3M3) unbound; no 3P9 graph/entity/RAW artifact. Reboots/flashes 0/0.
+- No Mission 08 implementation, build, deploy, probe, GPIO/regulator action or capture performed. Stopped at the prerequisite gate.
+- Next action: resolve Mission 07 blocker to PASS/ALREADY_VERIFIED, then start Mission 08 (lens assignment + 6-002d mapping, mux/pinctrl/shared CIS0/DFTMUX0/reset/AF-OIS/power sequencing, chip ID, graph, real RAW frames, previous-sensor retest, safe bus/resource release).
+
 ## 2026-12-18 — MISSION 07 prerequisite gate (BLOCKED, not started)
 
 ## 2026-12-18 — MISSION 07 S5K3P9 implementation status (BLOCKED)

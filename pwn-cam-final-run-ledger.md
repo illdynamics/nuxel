@@ -6,6 +6,21 @@ Agent run start: 2026-12-15 (Europe/Amsterdam). Branch cs/pwn-cam-final.
 - SOURCE_VERIFIED / OFFLINE_TESTED / BUILT / LIVE_VERIFIED / OWNER_VERIFIED / FAILED / BLOCKED
 
 
+## 2026-12-18 ~18:05 CET — ONYX MISSION 08 REAR TELEPHOTO S5K3M3 PREREQUISITE GATE (BLOCKED, not started)
+
+MISSION 08 was stopped before implementation because its prerequisite is not met: Mission 07 (S5K3P9 rear ultrawide) is recorded **BLOCKED** (see the 18:05 MISSION 07 entry above), not PASS or ALREADY_VERIFIED. Per the contract ("Mission 07 PASS or ALREADY_VERIFIED with evidence. If absent, stop rather than assume"), no Mission 08 work was done.
+
+**Read-only verification that no later Mission 07 evidence exists:**
+- `git fetch origin` -> `origin/cs/pwn-cam-final` is `724035ab1513351d4e2a57d82f7142ec886ea515` == local HEAD (`cs/pwn-cam-final`, PR #126 open/unmerged). No later commit, branch, or uncommitted tracked change records a 3P9 qualification PASS; only untracked scratch/log files exist (preserved untouched).
+- Ledger/current-state/implementation-plan `grep` for `3P9 PASS`, `S5K3P9 verified`, `1-002d bound`, `2026-12-18` entries after 18:05: none. Latest Mission 07 entries say BLOCKED.
+- Live SSH (`root@10.11.12.99`, kernel `4.14.253-g73727632c863-dirty #16`, `CmaTotal=360448 kB`, `CmaFree=0 kB`): `lsmod` shows `s5k_cis 32768 1`, `v4l2_fwnode`, `mux_core`, `mux_gpio`, `videobuf2_dma_contig`; `s5k-cis` driver binds **only** `0-0010` (S5K2L4). I2C devices `1-002d` (`hsi2c@10870000/fimc-is-3p9@2D`, status okay) and `6-002d` (`hsi2c@108D0000/fimc-is-3m3@2D`) exist but have **no driver bound** (`readlink .../driver` -> none). `/dev/media0`/`v4l-subdev0..1`/`video0..2` present, no 3P9 entity or DQBUF artifact. `nuxel-camera-runtime` active, journal: "2L4 bound and subdevices registered". Installed `s5k-cis.ko` sha256 `0940d56d…` (unchanged), `exynos9820-csis.ko` `c1a50173…` (unchanged), `runtime-approved.json` `7c8715e0…`-class baseline unchanged. `/root/cam-m07-*` logs and `/root/cam-m07-pre/` backups exist; `/root/cam-m08/` only contains 14:50 read-only capture notes (`6-002d-node.txt`, `clients.txt`, `cma.txt`, `cmdline.txt`, `interrupts.txt`, `meminfo.txt`), not a qualification.
+
+**No Mission 08 action taken (gate discipline):** no S5K3M3 chip-ID read, no 6-002d probe/force, no I2C scan, no GPIO/reset/AF-OIS/power toggle, no module build, no deployment, no capture, no reboot or flash. Only read-only SSH/sysfs/dmesg/git queries. Device healthy on #16, camera runtime active, no new panic/failed units.
+
+**Reboots/flashes this mission: 0/0.**
+
+**Result: MISSION 08 = BLOCKED at prerequisite gate.** Next action: resolve the Mission 07 blocker (exact-tree `Module.symvers` provenance for `MULTIPLEXER=m` / `V4L2_FWNODE=m`, then a pinned 3P9 2304x1728/1027 MHz CSIS stream path and bounded physical 3P9 qualification), obtain Mission 07 PASS/ALREADY_VERIFIED with evidence, then start Mission 08. BAM-O-METER (subjective, separate from tests): **N/A (gate stop)**.
+
 ## 2026-12-18 ~18:05 CET — ONYX MISSION 07 REAR ULTRAWIDE S5K3P9 (BLOCKED, no silicon claim)
 
 **Prerequisite and baseline:** Mission 06 PASS is recorded in this ledger (CMA256 + physical rear-main acceptance). HEAD `ef8dbe55ca6e25016140de3d67e0661736893879` on `cs/pwn-cam-final`, PR #126 open/unmerged. Live SSH confirmed kernel `4.14.253-g73727632c863-dirty #16`, `CmaTotal=360448 kB`, camera runtime active, `s5k2l4 0-0010` bound, `1-002d` unbound, CSIS v12 `c1a50173…`, sensor `0940d56d…`, overlay `50427cb4…`, `s5k3p9.s5k` `23632888…`. No inventory was repeated beyond targeted source/DT checks.

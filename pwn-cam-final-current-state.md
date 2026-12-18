@@ -1,5 +1,15 @@
 # PWN CAM FINAL — current state and branch reconciliation
 
+## 2026-12-18 ~18:05 CET — ONYX MISSION 08 prerequisite gate (BLOCKED before implementation)
+
+**Prerequisite:** Mission 08 (rear telephoto S5K3M3) requires Mission 07 PASS or ALREADY_VERIFIED with evidence. Mission 07 is recorded **BLOCKED** in the ledger and current state (S5K3P9 build/ABI symbol blocker, zero 3P9 silicon evidence), not PASS/ALREADY_VERIFIED, so Mission 08 stops here without implementation.
+
+**Read-only verification:** HEAD `724035ab1513351d4e2a57d82f7142ec886ea515` == `origin/cs/pwn-cam-final` (PR #126 open/unmerged); no later commit or tracked change records a 3P9 qualification. Live SSH: kernel `4.14.253-g73727632c863-dirty #16`, `CmaTotal=360448 kB`, `CmaFree=0 kB`, camera runtime active, `s5k-cis` bound only to `0-0010` (S5K2L4); `1-002d` (`fimc-is-3p9@2D`) and `6-002d` (`fimc-is-3m3@2D`) have no driver bound; installed `s5k-cis.ko` `0940d56d…`, `exynos9820-csis.ko` `c1a50173…`, `runtime-approved.json` unchanged. `/root/cam-m07-*` + `/root/cam-m07-pre/` are the only 07 artifacts; `/root/cam-m08/` holds 14:50 read-only capture notes, not a qualification.
+
+**Mission 08 actions:** read-only SSH/sysfs/dmesg/git only. No chip-ID read, probe/force, I2C scan, GPIO/reset/AF-OIS/power toggle, module build, deploy, capture, reboot or flash. Reboots/flashes 0/0. Device healthy on #16, runtime active.
+
+**Result: MISSION 08 = BLOCKED at prerequisite gate.** Next: resolve Mission 07 (regenerate exact-tree `Module.symvers` for `MULTIPLEXER=m`/`V4L2_FWNODE=m`, reject modpost warnings, add pinned 3P9 2304x1728/1027 MHz CSIS path, bounded 3P9 ID/graph/RAW/clean-shutdown qualification) to PASS/ALREADY_VERIFIED, then start Mission 08. BAM-O-METER (subjective, separate from tests): **N/A (gate stop; no Mission 08 work performed)**.
+
 ## 2026-12-18 ~18:05 CET — ONYX MISSION 07 S5K3P9 qualification (BLOCKED)
 
 **Prerequisite:** Mission 06 PASS is present in the ledger (physical rear-main RAW acceptance, CMA256, reboot-persistent). Current HEAD is `ef8dbe55ca6e25016140de3d67e0661736893879` on `cs/pwn-cam-final`; PR #126 remains open/unmerged.
