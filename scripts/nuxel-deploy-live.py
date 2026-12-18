@@ -419,6 +419,8 @@ def targets_for(source: str):
         return [("/usr/libexec/nuxel/nuxel-ssp-bridge", 0o755)]
     if source == "services/nuxel-orientation/nuxel_mcu_owner.py":
         return [("/usr/libexec/nuxel/nuxel_mcu_owner.py", 0o644)]
+    if source == "services/nuxel-orientation/nuxel_meif_framing.py":
+        return [("/usr/libexec/nuxel/nuxel_meif_framing.py", 0o644)]
     if source == "services/nuxel-orientation/nuxel_mcu_supervisor.py":
         return [("/usr/libexec/nuxel/nuxel-mcu-supervisor", 0o755)]
     if source.startswith("services/nuxel-orientation/systemd/"):

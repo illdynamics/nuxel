@@ -316,3 +316,39 @@ The receiver-parameters boundary remains after the 10 genuine Add() calls:
 `GlMeSrdReceiverParameters` vtable 0x79dfb0, `+0x78` = `GetAllCnstlTrkParams`
 (0x4837f0) → `rRxIfc` (0x475924) builds the inline `GlMeRxParam4755Imp` from
 the static default blob 0x7916f0 → `GlMeRxParamStd` vtable 0x791580.
+
+---
+
+## 12. Session XXII — receiver-parameter object graph boundary pinned
+
+The Session XX/XXI "receiver-parameter object graph" is now reduced to an
+exact mechanical description; it is no longer an unknown dispatch.
+
+`ProgramCommonParameters` (0x54b2c8) reaches the receiver-parameters interface
+at `[this+8]` (0x54b324) and calls its vtable slot `+0x78` (0x54b338), then
+reads the u16 at `+0x18` of the returned record (0x54b33c `ldr h14,[x0,#0x18]`).
+
+`GlMeSrdReceiverParameters` vtable 0x79dfb0 slot `+0x78` = 0x4837f0, a forwarder
+that calls `rRxIfc()` (0x475924) then dispatches the returned adapter's own
+vtable slot `+0x78`.  `rRxIfc()` returns `[this+8]`, lazily building the inline
+`GlMeRxParam4755Imp` adapter from the static default blob 0x7916f0 (a flat
+packed parameter block, not the `GlMeRxParams` layout).
+
+The `GlMeRxParamStd` adapter (vtable 0x791580) slot `+0x78` = 0x476da8 is the
+actual `GetAllCnstlTrkParams`:
+
+```
+rx_type      = [this+8][0]                    ; must be < 5
+dataobj      = [this+0x10]                     ; the GlMeRxParams data object
+array_base   = dataobj[+0x30]                  ; per-constellation trk array
+return array_base + 0x38 + (constellation * 0xc8)   ; 0xc8 = 200-byte stride
+```
+
+So the `+0x18` halfword read at 0x54b33c is one field of a 200-byte
+per-constellation tracking-parameter record.  The remaining gap is therefore a
+*payload value* reconstruction (populating `dataobj[+0x30]` from the static
+default blob 0x7916f0 and gps.xml), not a missing object or an unknown vtable
+dispatch.  No such bytes were fabricated this session; the verified surface
+remains the ten genuine JD `Add` records and the byte-exact
+`rf_set_frequency_plan` / `sat_init` serializers, now assembled by
+`services/nuxel-gnss/src/nuxel_gnss_transaction.py`.

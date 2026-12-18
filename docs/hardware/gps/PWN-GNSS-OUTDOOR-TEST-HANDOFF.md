@@ -1,129 +1,122 @@
-# PWN GNSS — Outdoor test handoff (after Session XXI)
+# PWN GNSS — Outdoor test handoff (after Session XXII)
 
-**STATUS: DO NOT RUN AN OUTDOOR ACQUISITION YET.**
-The outdoor runner (`--preflight` / `--dry-run` / `--outdoor`) does **not**
-exist yet: it is blocked on the remaining offline reverse-engineering gates.
-This document is the truthful next-session handoff for closing them.
+Date: 2026-12-18
+Branch: `cs/pwn-gnss-final` (PR #127)
+Device: SM-G975F / beyond2lte / Exynos 9820 / BCM47752KUB1G, ASIC `0x004775B0`
 
-## Exact branch and commit
+## Status
 
-- Branch: `cs/pwn-gnss-final` (PR #127, OPEN, not merged)
-- Starting commit of Session XXI: `2d596c2a12fcb3ce81760021e9f2a329f83d3c01`
-- Ending commit: `git log -1` on `cs/pwn-gnss-final` after the Session XXI push
-- Readiness doc: `docs/hardware/gps/PWN-GNSS-SESSION-XXI-OUTDOOR-READINESS.md`
+The native acquisition *infrastructure* (lifecycle state machine, verified
+minimum transaction assembly, three-mode outdoor runner, shared-owner
+deployment) is **deployed and preflight-verified**.  The receiver-parameter
+*payload* serializers (full common/search/tracking bytes) and CNTIN/RF-calibration
+values are **not yet recovered**, so a complete acquisition command set cannot
+yet be truthfully declared.  **Do NOT run outdoor acquisition until the command
+payload set is completed and the owner creates the authorization marker.**
 
-## What is DONE (use it, don't redo it)
+## Branch and commit
 
-1. **The Pike unlock (RF 0x23).**  The beyond2lte gps.xml literal
-   `GL_RF_4755_BRCM_EXT_LNA` (0x23) is the vendor's own alias for
-   `GL_RF_4755_BRCM` (0x22) — normalized in `GlDbgCodec::Write(GL_RF_TYPE)`
-   (0x2e75b0), `GlDbgCodec::Read(GL_RF_TYPE)` (0x2db148) and
-   `GlPeAsicCfgData::Deserialize` (0x3e491c..0x3e4940).  The production branch
-   is therefore **Pike (BCM47752), family 3, 70 sats, 3 carriers**.
-   `asic_config_tables.normalize_rf_type_for_config(0x23) == 0x22`.
-   Do not hardcode 70/3: the harness derives them by executing the real
-   `SetRfType` on the normalized enum.
-2. **Real config object + 10 genuine `GlMeSrdTransaction::Add()` calls** with
-   the Pike config (`acquisition_driver_harness.run_receiver_parameters_real`).
-3. **Receiver-parameters class mapping** (see readiness doc): object vtable
-   `0x79dfb0` (`GlMeSrdReceiverParameters`), `GlMeRxParamStd` vtable `0x791580`,
-   `rRxIfc()` (0x475924) building the inline `GlMeRxParam4755Imp` from the
-   vendor static default blob at `0x7916f0`, and the exact `+0x78` slot
-   (`GetAllCnstlTrkParams`, 0x4837f0).
-4. Two byte-exact serializers: `rf_set_frequency_plan` and `sat_init`.
+- Branch: `cs/pwn-gnss-final` (PR #127, OPEN)
+- Starting commit: `b9beda23e27289cacfda419b30435d9ef8d4b019`
+- Ending commit: `git log -1` on `cs/pwn-gnss-final`
+- Readiness doc: `docs/hardware/gps/PWN-GNSS-SESSION-XXII-OUTDOOR-READINESS.md`
 
-## What is OPEN before the outdoor test can be authorized
+## Installed components (hash-verified equal to local checkout)
 
-| Gate | Exact blocker |
-|---|---|
-| G1 receiver-parameters graph | Build the `GlMeRxParams` data-model object (`[GlMeRxParamStd+16]`); then re-run `0x54ade8` and capture the next `Add()` set after 0x54b33c |
-| G2 CNTIN | Drive `GlMeSrdCntIn` (0x509090) / `SetCntinConfiguration` (0x4a88b4); recover `[+0x38]/[+0x3c]/[+0x3e]` |
-| G3 serializers | Recover payload structs for the remaining RM/TIM/JD/SAT/GEOMGR commands emitted by `Program*` |
-| G4 order + start/stop | Recover `GlReqSm`/`GlMeSrdCtrlSm`/`GlMeSrdAcqMgrSm` ordering + start/stop transactions |
-| G5 ACK/NACK/cancel | Implement bounded ACK/NACK, timeout, cancellation, safe lease release |
-| G6 deployment parity | Install the repo `nuxel-ssp-bridge` (has GNSS lease code) — installed is Dec 15 pre-GNSS (sha256 7309aceb… vs local 2d63cb1d…); requires explicit owner approval for the restart |
-| G7 runner | Create the single runner with `--preflight` (read-only), `--dry-run` (offline, never transmits), `--outdoor` (explicitly authorized) |
-
-## Exact commands that work today (offline, hardware-denied)
-
-Rebuild and re-run the offline evidence:
-
-```bash
-cd ~/x/nuxel-pwn-gnss-final
-
-# 1. All python suites (must stay green)
-pytest -q \
-  services/nuxel-orientation/tests \
-  services/nuxel-gnss/tests \
-  tests/pwnage42000/test_gnss_provider.py \
-  tests/pwnage64000/test_gnss_completion.py \
-  tests/a72/test_location_provider.py \
-  tests/a72/test_location_source_policy.py \
-  tests/a72/test_maps_location_integration.py \
-  tests/pwnage42000/test_mcu_shared_ownership.py
-
-# 2. Offline vendor-reference harness (needs owner-local gpsd + gps.xml + unicorn)
-make -C tools/s10plus/ssp-runtime OUT=/tmp/nuxel-ssp-helpers check
-make -C tools/s10plus/ssp-native   OUT=/tmp/ssp-offline      all check
-
-# 3. Reproduce the Pike unlock / RF normalization and 10 Add() calls
-cd tools/s10plus/ssp-runtime
-python3 -m unittest -v test_asic_config_tables test_acquisition_driver_harness
+```
+/usr/libexec/nuxel/nuxel-ssp-bridge             (has GNSS lease + MEIF demux)
+/usr/libexec/nuxel/nuxel_mcu_owner.py           (has set_gnss_lease/gnss_lease/…)
+/usr/libexec/nuxel/nuxel_meif_framing.py
+/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_acquisition.py
+/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_transaction.py
+/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py
 ```
 
-`capture_config_accessors()` (in `acquisition_driver_harness.py`) prints the
-real accessor values; `run_receiver_parameters_real("production")` returns
-`(adds, completed, err, family)` with `family == 3`.
+Backups: `/var/lib/nuxel/live-deploy/rollback-pre-gnss-xxii/`
 
-## Read-only handset preflight (no mutation)
+## Test runner
+
+Path on the handset: `/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py`
+
+Three modes (exactly one of):
+
+```bash
+# 1. Read-only preflight (never transmits, never touches rail/ttyBCM)
+python3 /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py --preflight
+
+# 2. Offline transaction dry-run (assembles + rehearses, never transmits)
+python3 /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py --dry-run
+
+# 3. Explicitly-authorized outdoor acquisition (FAIL CLOSED without the gate)
+python3 /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py --outdoor \
+    --duration 60 --capture-dir /run/nuxel/gnss-capture
+```
+
+Default (no mode) exits 2 with the help text; it never transmits.
+
+## Exact preflight command (read-only)
 
 ```bash
 ssh -i ~/.ssh/wicked_wqn_id_rsa -o IdentitiesOnly=yes root@10.11.12.99 \
-  'cat /run/nuxel-mcu/state.json; echo; cat /run/nuxel-mcu/owners/sensors.json; echo; \
-   fuser /dev/ttyBCM /dev/bbd_sensor; echo; \
-   test -e /run/nuxel/ssp-06_01/gnss-owner-authorized && echo AUTHORIZED || echo NO-AUTH-MARKER; \
-   python3 - <<PY
-for p in ("/sys/class/sensors/accelerometer_sensor/raw_data", "/sys/class/sensors/gyro_sensor/raw_data"):
-    print(p, open(p).read().strip())
-PY'
+  'python3 /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py --preflight'
 ```
 
-Do **not** read factory/reset sysfs attributes (`mcu_reset`, `mcu_test`,
-`mcu_sleep_test`), do not open `/dev/ttyBCM`, do not touch the rail.
+## Exact dry-run command (offline, never transmits)
 
-## Authorization procedure (for the eventual outdoor session — NOT now)
+```bash
+ssh -i ~/.ssh/wicked_wqn_id_rsa -o IdentitiesOnly=yes root@10.11.12.99 \
+  'python3 /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py --dry-run'
+```
 
-- The gate is `/run/nuxel/ssp-06_01/gnss-owner-authorized` (must exist for
-  acquisition).  It is ABSENT now; **do not create it in the preparation
-  session**.
-- Creating it is the owner's explicit act for a bounded outdoor acquisition
-  window after G1–G7 are closed.
+## Acquisition authorization procedure (owner act — NOT performed this session)
 
-## Safe cancellation / stop / cleanup (design — must be implemented in G5)
+The gate is `/run/nuxel/ssp-06_01/gnss-owner-authorized`.  It is **absent**.
+Creating it is the owner's explicit authorization for a *bounded* outdoor
+acquisition window.  The runner never creates it; the owner (or an explicitly
+authorized agent) must:
 
-- Stop = send the acquisition-stop transaction through the shared owner, wait
-  for ACK, then release the GNSS lease (`nuxel_mcu_owner.set_gnss_lease("idle")`)
-  and verify no `/run/nuxel-mcu` gnss lease remains and `fuser /dev/ttyBCM` still
-  shows only `nuxel-ssp-bridge`.
-- On any partial failure: cancel queue slot (`gnss_cancel`), release lease,
-  re-check sensor samples.
+```bash
+mkdir -p /run/nuxel/ssp-06_01 && touch /run/nuxel/ssp-06_01/gnss-owner-authorized
+```
 
-## Next gates for the next agent (in order)
+and remove it afterwards (`rm /run/nuxel/ssp-06_01/gnss-owner-authorized`).
 
-1. G1: construct the real `GlMeRxParams` graph (follow `rRxIfc`, 0x475924, and
-   the `GlMeRxParamStd` getters at 0x475f2c..0x477b5c) and re-run 0x54ade8.
-2. G2: CNTIN (0x509090, 0x4a88b4).
-3. G3: remaining serializers.
-4. G4: ordering + start/stop.
-5. G5: ACK/NACK/cancel.
-6. G6: deployment (needs explicit owner approval).
-7. G7: write and test the outdoor runner; then and only then request
-   authorization for the outdoor acquisition.
+## Expected receiver responses (recovered, not fabricated)
 
-## Do not repeat
+- MEIF ACK  = message id 0x0000 (`MEIF_ACK_MSG`)
+- MEIF NACK = message id 0x0001 (`MEIF_NACK_MSG`)
+- MEIF ERROR = message id 0x0002 (`MEIF_ERROR_MSG`)
+- Normal measurement = 0x000b; data = 0x000c (NOT ACKs).
 
-- Do not re-derive the RF 0x23 → 0x22 normalization (done: this doc).
-- Do not re-run the `SetRfType` switch probe to "discover" 0x23 is unhandled
-  (done: Session XX/XXI).
-- Do not treat the 10 Add() calls as a complete acquisition transaction.
-- Do not claim BAM-A/BAM-B/BAM-RUNNER/BAM-DEPLOY/ULTIMATE yet.
+The lifecycle module (`nuxel_gnss_acquisition.py`) matches ACK/NACK/ERROR and
+rejects a measurement as a stale/unexpected response.  A real receiver ACK has
+**not** been observed (no acquisition run), so do not emit "RECEIVER
+ACKNOWLEDGED" until a genuine 0x0000 is captured.
+
+## Capture paths
+
+`--outdoor --capture-dir DIR` writes `DIR/manifest.json` (started_at, boot_id,
+duration, mode, authorized).  Raw MEIF frames are counted by the bridge's
+`process_meif_rx` (`meif_rx_%04x` stats keys) and are the raw source for the
+downstream measurement decoder.  Preserve the capture dir before reboot
+(`/run` is tmpfs).
+
+## Known remaining live-only dependencies
+
+- The full common/search/tracking parameter payloads (behind the
+  `GetAllCnstlTrkParams` boundary) are not yet reduced.
+- CNTIN and RF-calibration values are not yet recovered.
+- Absolute pseudorange reconstruction, ephemeris/navigation-message decode and
+  a native first fix require genuine outdoor observations.
+
+## Do not run the outdoor acquisition in the next session until
+
+1. The remaining command payload serializers are recovered and byte-exact
+   verified against the vendor gpsd (see `PWN-GNSS-TRANSACTION-SERIALIZER.md`).
+2. The owner creates the authorization marker for a bounded window.
+
+## Subsequence acceptance workflow (after a genuine first fix — NOT this session)
+
+GPS Quick Settings toggle, independent GNSS/network location settings, GeoClue,
+GNOME Maps, Nuxel Maps, Weather, and reboot persistence tests remain post-fix
+acceptance and are not performed here.

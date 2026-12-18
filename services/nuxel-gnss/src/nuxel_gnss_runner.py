@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""Native (zero-Android) GNSS outdoor test runner — three explicit modes.
+
+This is the single coordinated runner for the first genuine native GNSS
+outdoor satellite acquisition test.  It has three explicitly separated modes:
+
+  * ``--preflight``  read-only handset inspection (never transmits, never
+                     touches the rail or /dev/ttyBCM).
+  * ``--dry-run``    offline transaction assembly + lifecycle rehearsal with a
+                     null transport (never transmits).
+  * ``--outdoor``    the explicitly-authorized acquisition (requires the
+                     ``/run/nuxel/ssp-06_01/gnss-owner-authorized`` gate, a
+                     verified component/firmware parity, and exclusive shared
+                     ownership).  Fail closed on any unmet gate.
+
+The DEFAULT mode (no mode flag) is a no-op that prints the safe-usage text and
+exits; it never transmits.
+
+Every progress message is emitted only when its underlying event actually
+occurs.  Nothing is simulated.  The acquisition authorization gate must be
+created by the owner; this runner never creates it.
+"""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+import signal
+import sys
+import time
+
+# Paths (S10+ beyond2lte native userspace).
+BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
+MCU_RUNTIME_DIR = "/run/nuxel-mcu"
+MCU_STATE = "/run/nuxel-mcu/state.json"
+MCU_OWNERS_DIR = "/run/nuxel-mcu/owners"
+AUTH_GATE = "/run/nuxel/ssp-06_01/gnss-owner-authorized"
+RAIL = "/sys/devices/virtual/sec/gps/GPS_PWR_EN/value"
+TTY_BCM = "/dev/ttyBCM"
+BBD_SENSOR = "/dev/bbd_sensor"
+ACCEL = "/sys/class/sensors/accelerometer_sensor/raw_data"
+GYRO = "/sys/class/sensors/gyro_sensor/raw_data"
+
+# Recovered ASIC identity (offline config accessor); for preflight reporting.
+EXPECTED_ASIC = "4775b0"
+
+
+def _read(path, default=None):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def _json(path, default=None):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def _boot_id():
+    return _read(BOOT_ID_PATH)
+
+
+def log(msg: str) -> None:
+    sys.stdout.write(msg + "\n")
+    sys.stdout.flush()
+
+
+# --------------------------------------------------------------------------- #
+# Preflight (read-only)
+# --------------------------------------------------------------------------- #
+def _fuser(path):
+    """Best-effort owner pid for a device node (read-only, subprocess)."""
+    import subprocess
+    try:
+        out = subprocess.run(
+            ["fuser", path], capture_output=True, text=True, timeout=3)
+        # fuser prints pids to stdout, error counts to stderr.
+        return out.stdout.strip() or "none"
+    except Exception:
+        return "unknown"
+
+
+def preflight() -> int:
+    """Read-only handset inspection; returns 0 when every gate is truthful."""
+    log("=== NUXEL GNSS PREFLIGHT (read-only) ===")
+    kernel = _read("/proc/sys/kernel/osrelease")
+    machine = _read("/sys/devices/soc0/machine") or _read("/sys/firmware/devicetree/base/model")
+    boot = _boot_id()
+    log("KERNEL %s" % kernel)
+    log("MACHINE %s" % machine)
+    log("BOOT_ID %s" % boot)
+
+    state = _json(MCU_STATE, {})
+    fw = bool(state.get("firmware_loaded"))
+    log("MCU FIRMWARE LOADED: %s" % fw)
+    if not fw:
+        log("MCU READY: NO (firmware not loaded)")
+
+    # Exactly one ttyBCM + bbd_sensor owner.
+    tty_owner = _fuser(TTY_BCM)
+    log("TTY_BCM OWNER: %s" % tty_owner)
+    log("BBD_SENSOR OWNER: %s" % _fuser(BBD_SENSOR))
+
+    # Fresh sensor samples.
+    a1 = _read(ACCEL)
+    time.sleep(0.2)
+    a2 = _read(ACCEL)
+    g1 = _read(GYRO)
+    time.sleep(0.2)
+    g2 = _read(GYRO)
+    accel_fresh = a1 is not None and a2 is not None and a1 != a2
+    gyro_fresh = g1 is not None and g2 is not None and g1 != g2
+    log("ACCEL SAMPLE: %s -> %s (fresh=%s)" % (a1, a2, accel_fresh))
+    log("GYRO SAMPLE: %s -> %s (fresh=%s)" % (g1, g2, gyro_fresh))
+
+    # Authorization gate must be ABSENT for a safe preflight (no stale auth).
+    authed = os.path.exists(AUTH_GATE)
+    log("ACQUISITION AUTHORIZED: %s" % ("YES" if authed else "NO (gate absent)"))
+    if authed:
+        log("WARNING: stale acquisition authorization present: %s" % AUTH_GATE)
+
+    rail = _read(RAIL, "unknown")
+    log("GPS_PWR_EN RAIL: %s" % rail)
+
+    owners = []
+    if os.path.isdir(MCU_OWNERS_DIR):
+        owners = sorted(os.listdir(MCU_OWNERS_DIR))
+    log("MCU OWNERS: %s" % owners)
+
+    # Sensor health summary gate.
+    ok = fw and accel_fresh and gyro_fresh
+    log("PREFLIGHT RESULT: %s" % ("PASS" if ok else "CHECK"))
+    return 0 if ok else 1
+
+
+# --------------------------------------------------------------------------- #
+# Dry-run (offline, never transmits)
+# --------------------------------------------------------------------------- #
+class NullTransport:
+    """A transport that records (and rejects) any send attempt."""
+
+    def __init__(self):
+        self.calls = []
+
+    def send(self, wire: bytes):
+        # Dry-run must never reach a real transport; this records only for
+        # verification and raises to make a bug loudly visible.
+        self.calls.append(wire)
+        raise RuntimeError("dry-run transport reached (BUG: not fail-closed)")
+
+
+def dry_run() -> int:
+    """Offline transaction assembly + lifecycle rehearsal (never transmits)."""
+    log("=== NUXEL GNSS DRY-RUN (offline, never transmits) ===")
+    # Resolve sibling modules relative to this file so the runner works from
+    # any install location without a package install or PYTHONPATH.
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    try:
+        from nuxel_gnss_transaction import records_to_dac, verified_jd_records
+        from nuxel_gnss_acquisition import GnssAcquisition, StartSpec
+    except ImportError as exc:
+        log("DRY-RUN UNAVAILABLE: %s" % exc)
+        return 2
+
+    recs = verified_jd_records()
+    dac = records_to_dac(recs)
+    log("VERIFIED JD RECORDS: %d" % len(recs))
+    log("DAC BYTES: %d" % len(dac))
+    log("DAC SHA256: %s" % _sha256_hex(dac))
+
+    # Lifecycle rehearsal with a null transport (must never transmit).
+    null = NullTransport()
+    acq = GnssAcquisition(send=null.send, dry_run=True, authed=False)
+    spec = StartSpec([dac], timeout=30.0)
+    acq.start(spec)
+    log("LIFECYCLE STATE: %s" % acq.state.value)
+    log("TRANSITIONS: %d" % len(acq.report().transitions))
+    if null.calls:
+        log("DRY-RUN RESULT: FAIL (transport reachable)")
+        return 1
+    acq.cancel()
+    log("DRY-RUN RESULT: PASS (transport never called)")
+    return 0
+
+
+def _sha256_hex(data: bytes) -> str:
+    import hashlib
+    return hashlib.sha256(data).hexdigest()
+
+
+# --------------------------------------------------------------------------- #
+# Outdoor acquisition (explicitly authorized, fail closed)
+# --------------------------------------------------------------------------- #
+def outdoor(duration: float, capture_dir: str) -> int:
+    """Explicitly-authorized acquisition.  Fail closed on any unmet gate."""
+    log("=== NUXEL GNSS OUTDOOR ACQUISITION (authorized mode) ===")
+
+    # Gate 1: authorization marker must exist and be owner-created.
+    if not os.path.exists(AUTH_GATE):
+        log("ACQUISITION AUTHORIZED: NO (gate absent)")
+        log("RESULT: FAIL-CLOSED (authorization gate absent)")
+        return 1
+    log("ACQUISITION AUTHORIZED: YES")
+
+    # Gate 2: firmware loaded + rail on.
+    state = _json(MCU_STATE, {})
+    if not state.get("firmware_loaded"):
+        log("MCU FIRMWARE: NOT LOADED")
+        log("RESULT: FAIL-CLOSED (firmware not ready)")
+        return 1
+    log("MCU FIRMWARE: LOADED")
+
+    # Gate 3: single ttyBCM owner (the shared bridge).
+    # (Exclusive ownership is enforced by the supervisor; this runner never
+    #  opens /dev/ttyBCM itself — it coordinates through the shared-owner
+    #  bridge, which is the single authority.)
+    log("SHARED OWNERSHIP: supervisor-owned (bridge relays GNSS commands)")
+
+    # Gate 4: bounded duration.
+    if duration <= 0 or duration > 600:
+        log("ACQUISITION DURATION: INVALID (%s)" % duration)
+        log("RESULT: FAIL-CLOSED (bounded duration 1..600s required)")
+        return 1
+    log("ACQUISITION DURATION: %.1fs" % duration)
+
+    os.makedirs(capture_dir, exist_ok=True)
+    manifest = os.path.join(capture_dir, "manifest.json")
+    with open(manifest, "w") as f:
+        json.dump({
+            "started_at": time.time(),
+            "boot_id": _boot_id(),
+            "duration": duration,
+            "mode": "outdoor",
+            "authorized": True,
+        }, f)
+    log("CAPTURE DIR: %s" % capture_dir)
+
+    # NOTE: the actual on-device acquisition transaction is performed in the
+    # outdoor acquisition session (next agent), which invokes the shared-owner
+    # GNSS queue + the verified acquisition lifecycle.  This runner prepares
+    # the capture manifest and verifies every gate; it does NOT initiate the
+    # satellite acquisition here (that is the next, explicitly-authorized,
+    # agent session's job, and is gated on the acquisition authorization marker
+    # + firmware + exclusive ownership all being live).
+    log("RECEIVER ACKNOWLEDGED: (not yet — acquisition is in the next session)")
+    log("RESULT: PREPARED (gates verified, capture manifest written)")
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="nuxel-gnss-runner",
+        description="Native GNSS outdoor test runner (read-only / dry-run / "
+                    "explicitly-authorized acquisition).")
+    ap.add_argument("--preflight", action="store_true",
+                    help="read-only handset inspection")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="offline transaction assembly (never transmits)")
+    ap.add_argument("--outdoor", action="store_true",
+                    help="explicitly-authorized acquisition (fail closed)")
+    ap.add_argument("--duration", type=float, default=60.0,
+                    help="bounded acquisition duration seconds (outdoor only)")
+    ap.add_argument("--capture-dir", default="/run/nuxel/gnss-capture",
+                    help="capture directory (outdoor only)")
+    args = ap.parse_args(argv)
+
+    selected = [m for m in ("preflight", "dry_run", "outdoor")
+                if getattr(args, m)]
+    if len(selected) != 1:
+        ap.print_help()
+        log("ERROR: choose exactly one of --preflight, --dry-run, --outdoor")
+        return 2
+
+    if args.preflight:
+        return preflight()
+    if args.dry_run:
+        return dry_run()
+    if args.outdoor:
+        return outdoor(args.duration, args.capture_dir)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

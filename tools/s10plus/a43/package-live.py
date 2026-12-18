@@ -148,6 +148,11 @@ items.update({
     'services/nuxel-orientation/nuxel_ssp_bridge.py',
     'services/nuxel-orientation/nuxel_mcu_owner.py',
     'services/nuxel-orientation/nuxel_mcu_supervisor.py',
+    'services/nuxel-orientation/nuxel_meif_framing.py',
+    # Native GNSS acquisition stack (zero Android userspace dependency).
+    'services/nuxel-gnss/src/nuxel_gnss_acquisition.py',
+    'services/nuxel-gnss/src/nuxel_gnss_transaction.py',
+    'services/nuxel-gnss/src/nuxel_gnss_runner.py',
     'services/nuxel-orientation/systemd/nuxel-orientationd.service',
     'services/nuxel-orientation/systemd/nuxel-ssp-bridge.service',
     'configs/nuxel/orientation/orientation.json',
