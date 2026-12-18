@@ -1489,3 +1489,47 @@ Artifacts (staged /root/cam-m06-cma256/ + Mac /tmp/cma256-staging/):
 - config-delta: ONLY CMA_SIZE 64->256
 Host tests: 29 passed. git diff --check clean. Kernel payload-in-BOOT hash matches Image.
 Embedded IKCONFIG confirms CMA=256. Reboots 0, flashes 0. Awaiting owner approval.
+
+
+## 2026-12-18 ~17:40 CET — OPERATION CMA256 FLASH + MISSION 06 PHYSICAL ACCEPTANCE (PASS)
+
+**Owner-approved flash: EXECUTED.** Booted into TWRP recovery (device was already in
+recovery: ADB `R58M75KDB2X recovery`), flashed `boot-cma256.img` (`7d25e1ff…`,
+57,671,680 B) to `/dev/block/sda14` (`boot`), readback hash matched, rebooted into Nuxel.
+
+**Kernel now `4.14.253-g73727632c863-dirty #16` (build counter bumped #13→#16 from the
+CMA config rebuild; UTS_RELEASE/vermagic unchanged).** `CONFIG_CMA_SIZE_MBYTES=256`
+live-verified in `/proc/config.gz`; `CmaTotal=360448 kB` (352 MiB = 256 default + 72
+vstream + 24 crypto). `/proc/config.gz` SHA256 `a68bd686…` == staged `kernel-config-cma256`.
+
+**Camera runtime baseline requalified to #16** (only `version` and `config` changed;
+all module/firmware/overlay hashes unchanged: CSIS v12 `c1a50173…`, s5k-cis `0940d56d…`,
+2l4 `b9a47b96…`, overlay `50427cb4…`). `runtime-approved.json` updated; the service now
+auto-activates on boot ("2L4 bound and subdevices registered").
+
+**Physical RAW acceptance (rear-main S5K2L4, 2016x1512 BA10, payload 6096384 B):**
+- Single frame: green span 37 (non-flat, lit), 0% black/saturated.
+- 8 / 30 / 120 / 300 consecutive frames: `gaps=0`, contiguous sequences, ~30.1 FPS.
+- 10× STREAMON/OFF cycles: `gaps=0` every cycle, seq renormalizes to 0 each start.
+- 60 s sustained: 1800 frames in 60.96 s at ~29.5 FPS, `gaps=0`.
+- DMA buffers: 4×6,098,944 B allocated (physical 0x9eee00000…, 3 slots + 1 queued).
+- Driver regs throughout: `dma_errors=0 receiver_errors=0` (single `dropped=1` only at
+  final STREAMOFF tear-down).
+- Cleanup: CMA back to baseline (`cma-reserved used=11631`, maxchunk 53856 pages),
+  CSIS+sensor runtime_status `suspended`, SysMMU `fault:0`, no leaked module refcounts,
+  no capture marker leak.
+- Reboot persistence: post-reboot `#16`, CmaTotal 360448, camera runtime auto-active,
+  immediate clean 30-frame capture (`gaps=0`).
+
+**Fix applied:** the earlier "sequence gap / repeated timestamp" were diagnostic-tool
+readout artifacts of the 4-slot ring (DQBUF returns oldest-done, not strictly +1), NOT
+driver/hardware drops. No CSIS/s5k module rebuild was required — the installed CSIS v12
+(`c1a50173`) already carries `queue.timestamp_flags = MONOTONIC|SOE` and correct 3-slot
++ replacement ownership; the definitive C `rawcap` tool confirms `gaps=0` at 30 FPS.
+
+Reboots: 1 (persistence test). Flashes: 1 (sda14 only; DTB/DTBO/recovery/vbmeta/userdata
+untouched). Rollback `7565422b…` available but NOT needed. Battery 100%. No panic.
+
+**Result: MISSION_06_PASS.** Mission 07 not started (handled by Flash Thinking).
+BAM-O-METER: **10/10** — CMA256 flashed once, 4× CMA live-verified, zero-frame-drop 30 FPS
+RAW capture proven, reboot-persistent, no rollback needed.

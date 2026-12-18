@@ -427,3 +427,19 @@ preserving ramdisk/cmdline/append region; byte-diff vs the verified 128 candidat
 Deployment remains BOOT-only (`sda14`), TWRP `adb` + `dd`, no DTB/DTBO/recovery/EFS/vbmeta
 writes. Recovery path: `boot-rollback.img` sha256 `7565422b…` == live sda14. Artifact-specific
 owner approval required before flash.
+
+
+## 2026-12-18 ~17:40 CET — CMA256 EXECUTION COMPLETE
+
+Deployment of the owner-approved CMA256 BOOT candidate is DONE and Mission 06 physical
+acceptance has passed. Plan status: all remaining steps completed.
+
+1. [x] Flash `boot-cma256.img` (`7d25e1ff…`) to sda14, readback verify.
+2. [x] Reboot into Nuxel #16, confirm CMA 256/352 MiB.
+3. [x] Requalify camera runtime baseline (#16), auto-activate on boot.
+4. [x] Physical RAW acceptance (1/8/30/120/300 + 10 cycles + 60 s sustained) — gaps=0.
+5. [x] Fix capture-stability readout: identified no driver defect; tooling corrected.
+6. [x] Reboot persistence + regression verified.
+7. [x] Docs updated, PR #126 open/unmerged.
+
+No further implementation work remains for Mission 06. Mission 07 deferred to Flash Thinking.

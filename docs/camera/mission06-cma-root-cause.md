@@ -192,3 +192,15 @@ Final artifacts:
 - boot-cma256.img `7d25e1ff6efae58a29f6b3249259225eaf1e11e304d1ae6fcc8693f45070ba96` (57,671,680 B)
 - boot-rollback.img `7565422bf0a454f2385a04d0cdaeac7020e8fd472bdc19afdd1050d0df9f7c20`
 Target partition `sda14` (boot), 57,671,680 B. Awaiting owner approval before flash.
+
+
+## 2026-12-18 — RESOLVED (CMA256 deployed, verified)
+
+The root cause (64 MiB default CMA exhausted at boot by the display/GPU udmabuf stack,
+so the CSIS `vb2_dma_contig` 6 MiB RAW allocation returned `-ENOMEM`) is **resolved**.
+
+256 MiB default CMA is now live (`CONFIG_CMA_SIZE_MBYTES=256`, `CmaTotal=360448 kB` =
+352 MiB aggregate). The four 6,098,944 B CSIS DMA buffers (3 hardware slots + 1 queued
+replacement) allocate cleanly. Physical RAW acceptance (single through 60 s sustained
+@ ~30 FPS, 10× STREAMON/OFF) all capture with `gaps=0`, `dma_errors=0`, `receiver_errors=0`.
+Reboot-persistent. No module rebuild was needed.

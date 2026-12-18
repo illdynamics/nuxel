@@ -753,3 +753,20 @@ will allocate reliably.
 **Status: BUILD COMPLETE, NOT FLASHED.** Awaiting owner artifact-specific approval per the
 boot-critical gate. Reboots this session: 0. Flashes: 0. Device healthy throughout (SSH #13,
 battery 100% Full, no failed units, no panic).
+
+
+## 2026-12-18 ~17:40 CET — CMA256 DEPLOYED, MISSION 06 ACCEPTED (CURRENT)
+
+- **Kernel:** `4.14.253-g73727632c863-dirty #16` (was #13) — the only delta is the
+  owner-approved `CONFIG_CMA_SIZE_MBYTES 64->256`; UTS_RELEASE/vermagic/symvers unchanged.
+- **BOOT:** `/dev/sda14` holds `boot-cma256.img` (`7d25e1ff…`), readback-verified.
+  Rollback `boot-rollback.img` (`7565422b…`) kept staged (not needed).
+- **CMA live:** CmaTotal 360448 kB (352 MiB); areas `cma-reserved` 65536 pages (256 MiB),
+  `cma-vstream_hea` 18432 (72 MiB), `cma-crypto_heap` 6144 (24 MiB).
+- **Camera:** runtime-approved.json requalified to #16 (config `a68bd686…`); modules
+  unchanged (CSIS v12 `c1a50173…`, s5k-cis `0940d56d…`); service auto-activates on boot.
+- **Physical RAW:** rear-main S5K2L4 2016x1512 BA10 fully qualified — single/8/30/120/300
+  frames, 10× cycles, 60 s sustained (1800 frames @ ~30 FPS) all `gaps=0`,
+  `dma_errors=0 receiver_errors=0`.
+- **Health:** battery 100%, no failed units, no panic. Reboots 1, flashes 1.
+- **Next:** Mission 07 (Flash Thinking will drive Missions 07–20). PR #126 open/unmerged.
