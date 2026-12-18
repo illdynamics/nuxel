@@ -1443,3 +1443,15 @@ Mission 06 not started.
 **Result: BLOCKED** — repeatable physical RAW capture is not yet qualified because the global DMA-CMA pool is exhausted at boot before the camera allocates anything. Mission 07 not started.
 
 BAM-O-METER (subjective, separate): **6/10** — fixed a concrete 2-slot ownership/stability defect and added strong capture diagnostics, but cannot claim acceptance while CMA allocation fails.
+
+---
+
+## 2026-12-18 ~14:42 CET — ONYX MISSION 07 PREREQUISITE GATE (BLOCKED)
+
+Mission 07 was stopped before implementation because its prerequisite is not met: Mission 06 remains **BLOCKED** (recorded above), not PASS or ALREADY_VERIFIED. Live read-only verification at HEAD `41a9723c00feea5eedc396fad3f9e538224d8b97` confirms kernel `4.14.253-g73727632c863-dirty #13`, camera runtime active with only `s5k2l4 0-0010` bound and `1-002d` unbound, `/dev/media0` and video0-2 present, and unchanged boot CMA exhaustion (`CmaFree 0 kB`, `cma-reserved used=11631/16384`, `maxchunk=4704 pages`). No capture, rebuild, deployment, register write, GPIO toggle, reboot or flash was performed in Mission 07.
+
+Board/source preflight recorded for the eventual rerun (source only, no implementation): live `hsi2c@10870000/fimc-is-3p9@2D` preserves `reg=0x2d`, `samsung,s5k3p9`, clocks `CIS_CLK3` (160) + `DFTMUX3` (154), reset `gpg0 3 1`, and supplies `pre=buck2`, `avdd=ldo15`, `dvdd=ldo4`, `iovdd=ldo8`, `vtio=ldo6`; stock rev26 DTS lists id 4, `mclk_ch=3`, `sensor_i2c_ch=4`, `gpio_mclk=gpc1 7 1`, `gpio_reset=gpg0 3 1`. Vendor `fimc-is-device-module-3p9.c:42-115,220-255` documents 4-lane 2054 Mbps/lane VC_ONLY PD_NONE modes 4608x3456 and 2304x1728 and the reset-low -> rails (VTIO conditional on `power_seq_id=1`) -> I2C -> reset-high -> MCLK sequence. Native `s5k-cis.c` carries the same five explicit supply names and 1027 MHz link frequency, but power-on ordering/delay must be reconciled before activation.
+
+Installed firmware hashes: `s5k3p9.s5k=23632888525d5cb24cf3a4fdb5cede3065eb7f445e291a9aa3f3bf7dde662a9c`, `s5k2l4.s5k=b9a47b96c8068aebd0d386c942a53f63c78a17218edb08969374dad395a61239`; CSIS v12 `c1a50173a9861fca23f5f1124a49420aa5bc00a522e46419d4222b0ffc9c3cca`; s5k-cis `0940d56ded5a47bbb9c35148452c465960f5bf98705bdf41afff71914ea213c5`. Reboots/flashes: 0/0. Health: SSH/kernel intact, no new failed units or panic.
+
+**Result: BLOCKED at prerequisite gate.** No S5K3P9 chip-ID, graph, RAW-frame, rear-main-regression or shutdown claim. Next action: fix/qualify the Mission 06 boot-time CMA blocker through approved boot-memory work, obtain Mission 06 PASS/ALREADY_VERIFIED, then start Mission 07. BAM-O-METER (subjective, separate): 5/10.

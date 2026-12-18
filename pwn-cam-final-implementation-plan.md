@@ -1,3 +1,12 @@
+## 2026-12-18 — MISSION 07 prerequisite gate (BLOCKED, not started)
+
+- [x] Read Mission 06 checkpoint and verify it is BLOCKED, not PASS/ALREADY_VERIFIED.
+- [x] Confirm live HEAD/kernel/camera state read-only; preserve dirty work.
+- [x] Record board/source evidence for 3P9 mapping, CIS3/DFTMUX3 clocks, reset, VTIO and shared rails.
+- [ ] Mission 06 repeatable physical capture gate (blocked on boot-time global CMA exhaustion; requires approved boot-memory fix).
+- [ ] S5K3P9 implementation, build/deploy, independent chip ID/graph/RAW frames, rear-main regression, and clean shutdown (not started).
+
+
 ## 2026-12-18 — MISSION 06 implementation status (BLOCKED)
 
 - [x] Read Mission 05 PASS evidence and preserve dirty work; no inventory repeat.
