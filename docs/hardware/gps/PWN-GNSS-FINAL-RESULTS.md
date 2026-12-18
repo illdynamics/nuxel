@@ -303,3 +303,98 @@ image change, no firmware flash, no merge to main, no release bump.
   normal 0x000b absolute clock/ambiguity/ephemeris reconstruction, supervised
   receiver acquisition, genuine handset fix, and all downstream Maps/Weather/
   GeoClue/offline/reboot acceptance.  No acquisition command was sent.
+
+## Session XVII (2026-12-18) — first-fix execution: reconcile + identity + exact blocker
+
+### A1 — branch reconciliation and live-state verification
+
+- `origin/main` advanced by two commits since the handoff baseline: `2631d400`
+  (PWN-BTAUDIO-FINAL, #135) and `8a9d0a1a` (PWN NFC FINAL, #129). Both are
+  independent feature branches; they touch `services/nuxel-bridge/src/*`
+  (`api.py`, `bridge.py`, `hw_providers.py`, `portal.py`), `pwa/.../settings`,
+  the systemd units, and the v0.9.81→v0.9.90 version lockstep.
+- Reconciled with a clean merge (`44d83f20`). No textual conflicts: git
+  auto-merged `api.py`, `bridge.py`, `hw_providers.py`, `portal.py`,
+  `settings/index.html`, `build-phone-rootfs-inside-fedora.sh`,
+  `nuxel-deploy-live.py`, `verify-fedora-phone-rootfs.py`. Post-merge inspection
+  confirms all GNSS machinery survived: `LocationSetSourcePolicy`, the
+  `gnss_enabled`/`network_enabled`/`assistance_enabled` policy fields,
+  `GnssProvider`, `location_source_policy.py` and the GeoClue source-config
+  path are all present. `VERSION` resolves to `v0.9.90-beta`.
+- Live handset re-verified (during the session the device rebooted: boot_id
+  `52a20b70…` → `6f72858f…`; kernel `4.14.253-g73727632c863-dirty #13`):
+  exactly one `/dev/ttyBCM` owner (`nuxel-ssp-bridge`, child of
+  `nuxel-mcu-supervisor`), `nuxel-mcu/state.json` `firmware_loaded=true`
+  (`"fresh firmware initialize_mcu ok"`), `owners/sensors.json` named
+  `sensors`/`ssp-sensors` at pid 9842 (post-reboot), `nuxel-gnss-lhd.service`
+  disabled and condition-gated behind
+  `/run/nuxel/ssp-06_01/gnss-owner-authorized`.
+
+### Hardware identity correction (root cause R1)
+
+The GNSS receiver is **BCM47752KUB1G**, not BCM4773. Live `mcu_name` is
+`BCM47752KUB1G`; the firmware AsicVersion `0x004775B0` decodes to `0x4775`
+(BCM4775x family). The historical `BCM4773` string is the Samsung DT compatible
+codename (`ssp,BCM4773`) and the legacy firmware basename
+`bcm4773_sensorhub.patch`, not a second chip.
+
+Corrected across `gnss_inventory.py`, `hw_providers.GnssProvider`,
+`configs/nuxel/gnss/gnss.json`, `verified-firmware.json`, the systemd unit
+description and the affected tests. New regression tests pin the identity and
+the 47752/47755 firmware matching (47752 accepted as the correct family, 47755
+still rejected as the wrong/larger device). No firmware-matching policy
+loosening beyond the correct family; fail-closed behaviour and the legacy
+vendor basename are preserved.
+
+### Test results this session
+
+| Test | Result |
+|---|---|
+| `make -C tools/s10plus/ssp-runtime OUT=/tmp/nuxel-ssp-helpers check` | PASS (all suites) |
+| `make -C tools/s10plus/ssp-native OUT=/tmp/ssp-offline all check` | PASS (8+2+2+guard; 1 skipped: no live boot_id on host) |
+| `pytest -q services/nuxel-orientation/tests` | 137 passed |
+| `services/nuxel-gnss/tests` | 20 passed |
+| `tests/a72/test_location_provider.py` + `test_location_source_policy.py` + `test_maps_location_integration.py` + `pwnage42000/test_gnss_provider.py` + `pwnage64000/test_gnss_completion.py` + `pwnage42000/test_mcu_shared_ownership.py` | 102 passed |
+| Post-identity-fix: `pwnage42000/test_gnss_provider.py` + `pwnage64000/test_gnss_completion.py` + `services/nuxel-gnss/tests` + `a72` + `mcu_shared_ownership` | 63 passed |
+| `pwnage64000/test_gnss_completion.py` (with new R1 regressions) | 12 passed |
+
+### Exact remaining blockers (unchanged, now precisely pinned)
+
+1. **Acquisition transaction bytes (A2).** `ProgramReceiverParameters`
+   (0x54ade8) → `ProgramCommonParameters` (0x54b2c8, 0x1ec8 bytes) →
+   `ProgramSearchParameters` (0x54d190) → `ProgramBinningSteps` (0x54d560)
+   drive the ESW RPC encoder set.  When the harness runs the driver with the
+   all-stub `GlMeSrdAsicConfigIfc`, it reaches 0x54d710 but produces **zero**
+   `GlMeSrdTransaction::Add` calls — the serializers short-circuit because the
+   config accessors return stub (zero/empty) values.  The serialized bytes are
+   therefore **not** recoverable without modelling the real
+   `GlMeSrdAsicConfig` object graph backed by `/etc/gnss/gps.xml` + NV
+   (`FrqPlan=FRQ_PLAN_26MHZ_2PPM_49_152MHZ_300PPB`,
+   `RfType=GL_RF_4755_BRCM_EXT_LNA`, `LPmode=false`, `EnableBeidou/Galileo=true`,
+   `WarmStandbyTimeout1Seconds=10`).  Two serializers
+   (`rf_set_frequency_plan`, `sat_init`) are already byte-exact verified; the
+   remaining Tim/RM/JD/SAT/HRM serializers and the cross-state-machine ORDER
+   remain unrecovered.  No acquisition command was sent.
+
+2. **Measurement → absolute pseudorange (A2).** `MEIF_MEASUREMENT_MSG`
+   handler (0x47ee28) confirmed to decode block types `0x2001/0x2002/0x2003`
+   with constellation remap `wire_id>>13` and time scale `/1000` (ms) plus
+   `2.0`/`0.125` scale factors; `MEIF_DATA_MSG` (0x47f6d0) is the ephemeris
+   path.  The 0x2003 satellite record carries `time_integer`/`time_fraction`
+   words (receiver-referenced, not absolute GPS week/TOW) and the compact
+   17-bit residual is a phase delta, not an absolute range.  The receiver
+   reference epoch (GPS week/TOW), satellite transmit time, integer code-phase
+   ambiguity and the ephemeris decode are still unproduced, so no
+   `NormalizedObservation` can be built and no solver fix claimed.
+
+3. **Downstream** (native provider→GeoClue/portal, GPS Quick Setting real
+   lifecycle, both Maps apps, Weather, network/GNSS-only, offline sky, three
+   reboot modes) remain gated on 1 and 2.
+
+### Not claimed
+
+No receiver-originated fix exists. No synthetic frame, network coordinate,
+test RINEX or fabricated position was substituted. No acquisition command was
+sent to hardware. No second `/dev/ttyBCM` owner, no reset-on-read sysfs access,
+no rail manipulation, no firmware/boot flash. The branch is not merged to
+main and the version is not bumped.
