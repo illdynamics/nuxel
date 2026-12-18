@@ -1,3 +1,12 @@
+## 2026-12-18 — MISSION 09 prerequisite gate (BLOCKED, not started)
+
+- Mission 09 prerequisite requires Mission 08 PASS or ALREADY_VERIFIED with evidence; Mission 08 is BLOCKED (its own Mission 07 gate), so no Mission 09 implementation was started.
+- Read-only verification at HEAD `3176fa14`: PR #126 open/unmerged; kernel #16, runtime active, `s5k-cis` bound only to `0-0010`; `2-0010` (3J1) unbound with live DT `status=disabled`; no 3J1 media entity or frame artifact. Offline camera gates: 29 pytest passed, 52 offline-gate tests OK, CSIS IRQ model PASS. Reboots/flashes 0/0.
+- Source notes only: 3J1 is mapped to `hsi2c_2@10` with `CIS_CLK1`/`DFTMUX1` 158/152, reset `gpg2 5`, shared `gpg4 3` subcam mux and `buck2/ldo13/ldo6/ldo5`; `s5k-cis.c:1054-1055` currently rejects non-2L4 probes and `exynos9820-csis.c:1059-1073` has only the 2L4 mode5 stream contract. No code, module, overlay, manifest, probe, capture, GPIO/regulator action, reboot or flash was performed.
+- [x] Verify prerequisite absence and record read-only gate evidence.
+- [ ] Obtain Mission 08 PASS/ALREADY_VERIFIED (and Mission 07/Mission 06 prerequisites), then start Mission 09 S5K3J1 work.
+- Next mission remains the prerequisite failure chain: resolve Mission 07, then Mission 08; do not start Mission 09 work early.
+
 ## 2026-12-18 — MISSION 08 prerequisite gate (BLOCKED, not started)
 
 - Mission 08 prerequisite requires Mission 07 PASS or ALREADY_VERIFIED with evidence; Mission 07 is BLOCKED (see MISSION 07 entries below/above) with zero S5K3P9 silicon evidence.

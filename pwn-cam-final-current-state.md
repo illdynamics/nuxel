@@ -1,5 +1,16 @@
 # PWN CAM FINAL — current state and branch reconciliation
 
+
+## 2026-12-18 ~18:15 CET — ONYX MISSION 09 prerequisite gate (BLOCKED before implementation)
+
+**Prerequisite:** Mission 09 (front S5K3J1) requires Mission 08 PASS or ALREADY_VERIFIED with evidence. Mission 08 is recorded **BLOCKED** in the ledger/current state (stopped because Mission 07 is BLOCKED), with no later qualification evidence, so Mission 09 stops here without implementation.
+
+**Read-only verification:** HEAD `3176fa145f582208f5d4e55ae27112dacbb5585c` == `origin/cs/pwn-cam-final`; PR #126 open/draft/unmerged. Live kernel `4.14.253-g73727632c863-dirty #16`, boot `f33e7f18-8c34-4953-a52c-cbfb8e909cff`; runtime active; `s5k-cis` bound only to `0-0010`; `2-0010` (3J1) unbound and its live DT node `status=disabled`; `1-002d`, `6-002d`, `6-0010` unbound. `/dev/media0` contains only the 2L4/CSIS0 graph. Read-only source notes: `s5k-cis.c:1054-1055` filters non-2L4 probes; `s5k3j1_model` (`:182-194`) and overlay `:341-366` map 3J1 to `hsi2c_2@10`, `CIS_CLK1`/`DFTMUX1` 158/152, reset `gpg2 5`, shared `subcam_mux` `gpg4 3`, and supplies `buck2/ldo13/ldo6/ldo5`; `exynos9820-csis.c:1059-1073` has only the 2L4 mode5 stream contract. No source, module, overlay or manifest changed.
+
+**Tests:** offline only — camera handoff/runtime/first-light/dtbo-pack `29 passed`; camera offline gates `52 OK`; CSIS IRQ model `PASS`. No chip-ID read, probe/force, I2C scan, GPIO/regulator/mux action, build, deploy, capture, reboot or flash. Reboots/flashes **0/0**. Device healthy on #16, runtime active.
+
+**Result: MISSION 09 = BLOCKED at prerequisite gate.** Next: obtain Mission 08 PASS/ALREADY_VERIFIED (and its Mission 07/Mission 06 prerequisites) before starting S5K3J1 qualification. BAM-O-METER (subjective, separate): **N/A (gate stop)**.
+
 ## 2026-12-18 ~18:05 CET — ONYX MISSION 08 prerequisite gate (BLOCKED before implementation)
 
 **Prerequisite:** Mission 08 (rear telephoto S5K3M3) requires Mission 07 PASS or ALREADY_VERIFIED with evidence. Mission 07 is recorded **BLOCKED** in the ledger and current state (S5K3P9 build/ABI symbol blocker, zero 3P9 silicon evidence), not PASS/ALREADY_VERIFIED, so Mission 08 stops here without implementation.
