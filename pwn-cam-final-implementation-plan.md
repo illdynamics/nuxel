@@ -1,3 +1,14 @@
+## 2026-12-18 — MISSION 06 implementation status (BLOCKED)
+
+- [x] Read Mission 05 PASS evidence and preserve dirty work; no inventory repeat.
+- [x] Tighten rear-main diagnostic: 3-slot capture cycle, exact SHA-256/timestamps, monotonic+SOE flags, 10-bit GRBG bounds/distribution, CMA preflight, private report cleanup.
+- [x] Fix CSIS slot ownership from two to three hardware slots; add 3-slot rotation and repeated-cycle software regressions.
+- [x] Native Linux build against exact #13 ABI; vermagic and symbol resolution verified; install v12 module with rollback and approval manifest update.
+- [x] Bounded host tests: 29 pytest cases pass; CSIS fault-injection harness PASS.
+- [x] Physical attempts and failure isolation: 2-slot drop signature reproduced; post-fix CMA preflight/log shows `CmaFree=0`, `used=11631/16384`, `maxchunk=4704`; controlled reboot did not change boot allocation; zero flash.
+- [ ] Repeatable physical capture acceptance: blocked on global CMA at boot; no resource leak detected in camera path.
+- [ ] Do not start Mission 07.
+
 # Runtime-overlay finalization addendum — 2026-12-17
 
 

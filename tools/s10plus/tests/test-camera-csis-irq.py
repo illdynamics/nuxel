@@ -55,6 +55,8 @@ typedef int irqreturn_t;
 #define VB2_BUF_STATE_DONE 1
 #define VB2_BUF_STATE_ERROR 2
 #define CSIS_BUS_HZ 400000000UL
+#define CAL_ISPPRE_BUS_DIV 0x05000033
+#define CAL_ISPPRE_BUS_USER 0x040100ce
 enum { C_CSIS, C_DMA, C_TOP_DMA, C_MMU, C_BUS, C_NUM };
 static unsigned vc0_pixel_mode = 1, interleave = 2;
 struct list_head { struct list_head *next, *prev; };
@@ -74,6 +76,7 @@ struct clk { unsigned long rate; int enables, fail; };
 struct device { void *data; };
 struct csis {
     struct device *dev;
+    unsigned long old_div_rate, old_mux_rate;
     void *regs, *dma;
     struct clk *clk[C_NUM];
     unsigned long old_bus_rate;
@@ -82,12 +85,13 @@ struct csis {
     int irq_csis, irq_dma, qlock, queue;
     unsigned num_slots, cur_slot, sequence;
     struct list_head queued;
-    struct csis_buffer *slot[2];
+    struct csis_buffer *slot[3];
     bool frame_error, frame_active;
     u64 frame_ts;
     unsigned long n_done, n_dropped, n_errors, n_csis_errors, n_rx_frames;
     u32 last_dma, last_dma_error, last_rx0, last_rx1;
 };
+static struct clk clocks[C_NUM];
 static struct csis *active;
 static u32 rx[512], dma[512];
 static int depth[2], mmio_reads, done_count, snapshot_count;
@@ -117,12 +121,25 @@ static void vb2_buffer_done(struct vb2_buf *b, int state) {
 static u64 ktime_get_ns(void) { return 1000000000; }
 static void udelay(int us) { (void)us; }
 static void *dev_get_drvdata(struct device *d) { return d->data; }
-static unsigned long clk_get_rate(struct clk *c) { return c->rate; }
+static unsigned long ra_mux_rate = 26000000;
+static unsigned long clk_get_rate(struct clk *c) {
+    if (c == clocks + C_BUS && ra_mux_rate != 26000000) return ra_mux_rate;
+    return c->rate;
+}
 static int clk_prepare_enable(struct clk *c) {
     if (c->fail) return -EIO;
     c->enables++; return 0;
 }
 static void clk_disable_unprepare(struct clk *c) { assert(c->enables > 0); c->enables--; }
+static unsigned ra_recalc_rate(unsigned id) {
+    if (id == CAL_ISPPRE_BUS_DIV) return 26000000;
+    if (id == CAL_ISPPRE_BUS_USER) return ccf_noop ? 26000000 : CSIS_BUS_HZ;
+    return 26000000;
+}
+static int ra_set_rate(unsigned id, unsigned hz) {
+    if (id == CAL_ISPPRE_BUS_USER && !ccf_noop) ra_mux_rate = hz;
+    return 0;
+}
 static int clk_set_rate(struct clk *c, unsigned long hz) {
     if (!ccf_noop) c->rate = hz;
     return 0;
@@ -130,7 +147,6 @@ static int clk_set_rate(struct clk *c, unsigned long hz) {
 #define dev_err(...) ((void)0)
 '''
 cases = r'''
-static struct clk clocks[C_NUM];
 static struct device dev;
 static struct csis c;
 static struct csis_buffer buffers[3];
@@ -144,7 +160,7 @@ static void reset(void) {
     for (int i=0; i<3; i++) buffers[i].dma=0x12000000+i*0x2000000;
     c.slot[0]=&buffers[0]; c.slot[1]=&buffers[1];
     for (int i=0; i<C_NUM; i++) { c.clk[i]=&clocks[i]; clocks[i].rate=CSIS_BUS_HZ; }
-    ccf_noop=false; done_count=mmio_reads=snapshot_count=0;
+    ccf_noop=false; ra_mux_rate=26000000; done_count=mmio_reads=snapshot_count=0;
 }
 static void dma_event(u32 bits, unsigned slot) {
     dma[DMA_INT_SRC/4] |= bits;
@@ -181,6 +197,17 @@ int main(void) {
     reset(); dma_event(DMA_INT_FRM_START,31); assert(c.fatal_error && !done_count);
     reset(); dma_event(DMA_INT_FRM_START,0); dma_event(DMA_INT_FRM_START,1);
     assert(c.fatal_error && !done_count);
+
+    reset();
+    /* Three hardware slots: after slot 0 completes, the fifth queued buffer
+       must replace the just-finished slot in the same completion. */
+    reset(); c.num_slots=3; c.slot[2]=&buffers[2];
+    c.slot[0]=&buffers[0]; c.slot[1]=&buffers[1];
+    enqueue(&c.queued, &buffers[2].list);
+    assert(c.num_slots==3 && c.slot[2]!=NULL);
+    dma_event(DMA_INT_FRM_START,0); dma_event(DMA_INT_FRM_END,0);
+    assert(done_count==1 && c.sequence==1 && c.slot[0]==&buffers[2]);
+    assert(c.slot[1]==&buffers[1] && c.slot[2]==&buffers[2]);
 
     reset(); c.mode5=true; csis_csi_enable(&c,2016,1512);
     assert(rx[0x40/4]==0x10ac && rx[0x44/4]==((1512U<<16)|2016));

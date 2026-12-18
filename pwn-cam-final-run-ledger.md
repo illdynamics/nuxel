@@ -1416,3 +1416,30 @@ guarded-deploy). Flashes: 0.
 **Remaining:** owner optical review of `/root/cam-m11-8f/` (and `/root/cam-m11-final/`)
 to confirm the scene visually (the 8 unique samples already prove non-static content).
 Mission 06 not started.
+
+## 2026-12-18 ~14:40 CET — ONYX MISSION 06 RAW CAPTURE STABILITY (BLOCKED)
+
+**Prerequisite:** MISSION 05 physical first light PASS (see preceding checkpoint). Branch `cs/pwn-cam-final`, PR #126 remains open/unmerged.
+
+**Source changes (committed with this entry after verification):**
+- `drivers/s10-camera-v4l2/exynos9820-csis.c` `CSIS_NUM_SLOTS 2 -> 3`, aligning hardware frame pointers with the already-qualified three-buffer VB2 CMA allocation. This prevents the observed ping-pong reuse where `sequence=6 done=2 dropped=4` produced repeated/stale frames under a valid 3-buffer queue.
+- `tools/s10plus/camera-first-light.py` adds bounded `--cycles`, exact per-frame `frame_sha256` and timestamps, V4L2 monotonic + SOE flag checks, right-aligned 10-bit GRBG bounds/channel ranges/saturation-black fractions, CMA preflight, capture-marker cleanup and private report handling.
+- `tools/s10plus/tests/test-camera-first-light.py`, `test-camera-csis-irq.py`: portable UAPI include path, updated clock/rate model and 3-slot rotation/repeated-cycle tests.
+
+**Artifacts and build (native Linux only):**
+- Build: `make -C /root/usbc-kernel-candidate M=/root/cam-m05-astra-v10 CC=gcc LD=ld OBJDUMP=objdump NM=nm AR=ar STRIP=strip modules` -> rc 0, log `/root/cam-m06-build.log`.
+- Vermagic: `4.14.253-g73727632c863-dirty SMP preempt mod_unload modversions aarch64`; 123 unresolved symbol names all matched `Module.symvers`.
+- CSIS v12 `c1a50173a9861fca23f5f1124a49420aa5bc00a522e46419d4222b0ffc9c3cca` (468248 B), installed to `/lib/modules/4.14.253-g73727632c863-dirty/extra/exynos9820-csis.ko`; `/etc/nuxel/camera/runtime-approved.json` updated to exact hash (SHA `89173dec4c33cc9cd5fc28912a665f358c638c2086d7046035f89713b07639`).
+- Rollback saved before install: `/root/cam-m06-pre/exynos9820-csis.ko.v11` (`85e6059419da50c22431fdb3a5e3de8e14686f3dc1a2d0abbcbe0b5b4ff1ef2c`) and `/root/cam-m06-pre/runtime-approved.json.v11` (`87c5dd35c0e93ba94dfc88bd2b03a1f700b6d3b0e4b9872ca88e9a057b462c9a`).
+
+**Tests (evidence):**
+- Host: `python3 -m pytest tools/s10plus/tests/test-camera-first-light.py tools/s10plus/tests/test-camera-handoff.py tools/s10plus/tests/test-camera-runtime.py tools/s10plus/tests/test-camera-dtbo-pack.py -q` -> **29 passed**; `python3 tools/s10plus/tests/test-camera-csis-irq.py` -> **PASS: IRQ storm bounds, W1C ownership, starvation, timestamps, mode5, clock unwind**.
+- Physical pre-fix (v11, 8 frames, 3 buffers): diagnostic failed `sequence gap or repeated timestamp`; CSIS debugfs `sequence=6 done=2 dropped=4 dma_errors=0 receiver_errors=0 rx_ends=6`. This is a real stability failure, not a green result.
+- Physical post-fix (v12): fails before STREAMON with exact diagnostic `insufficient CMA for 3 buffers: {'total_kb': 163840, 'free_kb': 0, 'cma_reserved_used_pages': 11631, 'cma_reserved_maxchunk_pages': 4704}`; `dmesg`: `cma: cma_alloc: alloc failed, req-size: 1489 pages, ret: -12`, `exynos9820-csis ... dma_alloc_coherent of size 6098944 failed`. `/sys/kernel/debug/cma/cma-reserved/used=11631`, `count=16384`, `maxchunk=4704`; `CmaFree=0`; ION heaps report zero buffers in all dedicated heaps except system 37752 kB. The `camera_contig` 14 MiB reserved region is separate from global `cma-reserved` 64 MiB; the blocker is boot CMA exhaustion, not a camera refcount leak.
+- Recovery attempts: stopped Wayland/PWA process tree and session services (no CMA release); one controlled reboot (`reboot`) restored kernel #13 and camera module but the same `used=11631`, `maxchunk=4704` remained before camera usage. No camera STREAMON was claimed.
+
+**Reboots/flashes:** reboot count **+1** (controlled post-fix verification; session total 1 in Mission 06), flash count **0**, no boot-partition writes. Health after reboot: SSH, kernel #13, camera runtime active, no panic; host tests rerun PASS.
+
+**Result: BLOCKED** — repeatable physical RAW capture is not yet qualified because the global DMA-CMA pool is exhausted at boot before the camera allocates anything. Mission 07 not started.
+
+BAM-O-METER (subjective, separate): **6/10** — fixed a concrete 2-slot ownership/stability defect and added strong capture diagnostics, but cannot claim acceptance while CMA allocation fails.

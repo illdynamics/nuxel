@@ -150,7 +150,7 @@ module_param(interleave, uint, 0644);
 #define CSIS_PAD_SINK		0
 #define CSIS_PAD_SRC		1
 #define CSIS_NUM_PADS		2
-#define CSIS_NUM_SLOTS		2
+#define CSIS_NUM_SLOTS		3
 /* The DMA top is shared by all receiver instances. Serialize streams until
  * a common resource manager can arbitrate SRAM, clocks and routing. */
 static DEFINE_MUTEX(csis_stream_lock);

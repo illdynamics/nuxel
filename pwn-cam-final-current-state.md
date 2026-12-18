@@ -1,5 +1,28 @@
 # PWN CAM FINAL — current state and branch reconciliation
 
+## 2026-12-18 ~14:40 CET — ONYX MISSION 06 RAW CAPTURE STABILITY (BLOCKED)
+
+**Prerequisite:** MISSION 05 PASS verified in the ledger (genuine physical 2016x1512 BA10 first light). No inventory was repeated.
+
+**Implementation (source + native Linux module):**
+- `drivers/s10-camera-v4l2/exynos9820-csis.c`: changed `CSIS_NUM_SLOTS` from 2 to 3 so the three already-qualified VB2 buffers map 1:1 to hardware frame slots; the temporary two-slot/queued-replacement model was causing repeating full-frame/slot overlap and sequence gaps in repeated runs.
+- `tools/s10plus/camera-first-light.py`: added bounded repeated capture cycles, exact per-frame SHA-256 and timestamp lists, monotonic+SOE flag validation, right-aligned 10-bit GRBG/Bayer distribution checks, CMA preflight, active-capture marker cleanup, and no-Git private reports.
+- `tools/s10plus/tests/test-camera-first-light.py` and `test-camera-csis-irq.py`: updated UAPI include path, clock/rate mocks, slot-rotation and repeated-cycle regression cases.
+- Native build on the #13 build tree succeeded (`make -C /root/usbc-kernel-candidate M=/root/cam-m05-astra-v10 ... modules`), vermagic `4.14.253-g73727632c863-dirty SMP preempt mod_unload modversions aarch64`, 123 unresolved symbol names all present in `Module.symvers`.
+- CSIS v12 module `c1a50173a9861fca23f5f1124a49420aa5bc00a522e46419d4222b0ffc9c3cca` (468248 B) installed to `/lib/modules/.../extra/exynos9820-csis.ko`; runtime approval manifest updated to the same hash. Rollback v11 `85e6059419da50c22431fdb3a5e3de8e14686f3dc1a2d0abbcbe0b5b4ff1ef2c` and manifest saved under `/root/cam-m06-pre/`.
+
+**Proof and test results:**
+- Host tests: `python3 -m pytest tools/s10plus/tests/test-camera-first-light.py tools/s10plus/tests/test-camera-handoff.py tools/s10plus/tests/test-camera-runtime.py tools/s10plus/tests/test-camera-dtbo-pack.py -q` => **29 passed**; `python3 tools/s10plus/tests/test-camera-csis-irq.py` => **PASS** (IRQ storm bounds, W1C ownership, starvation, timestamps, mode5, clock unwind, 3-slot rotation).
+- Physical attempt before CMA exhaustion (v11, pre-fix): `frames=8` returned `sequence gap or repeated timestamp`; driver debugfs counters showed `sequence=6 done=2 dropped=4 dma_errors=0 receiver_errors=0 rx_ends=6`, proving the two-slot overlap/reuse defect rather than a diagnostic error.
+- After loading v12, the same bounded test failed before STREAMON with `insufficient CMA for 3 buffers: {'total_kb': 163840, 'free_kb': 0, 'cma_reserved_used_pages': 11631, 'cma_reserved_maxchunk_pages': 4704}`; kernel log: `cma: cma_alloc: alloc failed, req-size: 1489 pages, ret: -12`, `dma_alloc_coherent of size 6098944 failed`. This persisted after stopping the Wayland/PWA process tree and after one controlled reboot (reboot count +1, flash count 0). Boot logs/`/proc/meminfo` show global `cma-reserved` 64 MiB with `used=11631/16384` and `maxchunk=4704` pages; `/sys/kernel/debug/ion/heaps/*` shows zero active ION buffers in all heaps except `ion_system_heap` 37752 kB. The dedicated `camera_contig` reserved-memory node is a separate 14 MiB CMA heap (`0x98200000, 0xe00000`); this is a kernel memory-layout/boot-state blocker, not camera-buffer leakage.
+- No physical repeated capture acceptance was obtained after the change. The first-light artifact retained from Mission 05 remains `/root/cam-m11-8f/` (6096384 B, SHA `6ddeb64e…`), explicitly not a Mission 06 pass.
+
+**Remaining blocker:** global CMA exhaustion at boot (`CmaFree=0`, `used=11631/16384`, `maxchunk=4704`) before camera STREAMON. Next experiment: audit/qualify the kernel CMA reservation and camera coherent-DMA ownership (including the separate `camera_contig` ION heap versus `fimc_is`/other boot consumers), then obtain owner approval for any boot-critical DT/kernel change; do not bypass with speculative register writes or a boot flash. Dev health: SSH/kernel #13 intact, camera runtime active, no panic; reboot #14/0 flash.
+
+**Result: MISSION 06 = BLOCKED.** Next mission is **MISSION 07** only after this gate is resolved; not started here.
+
+BAM-O-METER (subjective): **6/10** — found and fixed a real two-slot stability bug, added exact capture qualification, and isolated the remaining failure to a boot-time CMA budget; no acceptance pass claimed.
+
 
 ## 2026-12-18 ~02:15 CET — ONYX MISSION 04 rear-main chip ID (PASS; supersedes the entries below)
 
