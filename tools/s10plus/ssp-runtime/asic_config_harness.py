@@ -187,7 +187,7 @@ class AsicConfigHarness:
     def _plt_call(self, uc, name):
         from unicorn.arm64_const import (
             UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2,
-            UC_ARM64_REG_X30, UC_ARM64_REG_PC,
+            UC_ARM64_REG_X3, UC_ARM64_REG_X4, UC_ARM64_REG_X30, UC_ARM64_REG_PC,
         )
         if name == "memset":
             ptr = uc.reg_read(UC_ARM64_REG_X0)
@@ -200,6 +200,24 @@ class AsicConfigHarness:
             src = uc.reg_read(UC_ARM64_REG_X1)
             n = uc.reg_read(UC_ARM64_REG_X2)
             uc.mem_write(dst, bytes(uc.mem_read(src, n)))
+            uc.reg_write(UC_ARM64_REG_X0, dst)
+        elif name == "__strncpy_chk2":
+            dst, src, count, dst_size, src_size = [uc.reg_read(r) for r in (
+                UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2,
+                UC_ARM64_REG_X3, UC_ARM64_REG_X4)]
+            if count > dst_size or count > 0x100000:
+                raise ValueError("checked string copy exceeds destination/budget")
+            data = bytearray()
+            for offset in range(count):
+                if offset >= src_size:
+                    raise ValueError("checked string copy exceeds source")
+                byte = bytes(uc.mem_read(src + offset, 1))
+                data.extend(byte)
+                if byte == b"\x00":
+                    data.extend(bytes(count - len(data)))
+                    break
+            if data:
+                uc.mem_write(dst, bytes(data))
             uc.reg_write(UC_ARM64_REG_X0, dst)
         elif name == "strlen":
             ptr = uc.reg_read(UC_ARM64_REG_X0)

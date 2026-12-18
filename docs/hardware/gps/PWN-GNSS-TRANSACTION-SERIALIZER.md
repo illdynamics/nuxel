@@ -370,3 +370,45 @@ data, absolute pseudoranges, handset fix, app acceptance or reboot qualification
 were obtained. Earlier readiness and completion estimates are superseded by
 these explicit gates. Next: initialized RF subtype/reference-clock and CNTIN
 caller values, common serializers, full start/stop ordering and owner IPC loop.
+
+
+## Session XXIV — common serializers and timing caller recovery (2026-12-18)
+
+Reconciled local and remote HEAD at d7912fbd; preserved the pre-existing
+frequency-plan test edit and owner-local mission/log files. Owner confirmed
+exclusive hardware coordination. Read-only handset baseline: boot
+f33e7f18-8c34-4953-a52c-cbfb8e909cff, kernel build #16, firmware loaded/serial 2,
+sole ttyBCM and bbd_sensor owner PID 12827, fresh accel/gyro, orientation active,
+no failed units, diagnostic authorization absent.
+
+Implemented native Pike common (JD 4/15, 904 wire bytes from 876 ABI bytes)
+and band-noise (JD 4/14, 52 bytes) serializers. Field order, widths, unsigned
+bit patterns, endian selection and zero padding follow reference functions
+0x4a0458 and 0x4a0a6c plus helpers 0x49add8/0x49ae44. Both match real input/output
+from the bounded receiver walk. Sixteen additional differential cases execute
+the actual encoders with original/zero/all-ones/seeded-random structs in both
+byte orders. These synthetic cases test encoding, NOT production values.
+No vendor payload buffers or tables were committed.
+
+Timing correction: completed the actual GlSettingsImpl constructor 0x386e6c
+by modelling bounded __strncpy_chk2, then executed SetFrequencyPlan 0x387300
+with plan 0x2f. Settings +0x50=26000000, +0x58=2e-6,
++0x60=49152000, +0x68=300e-9, +0x70=1, +0x72=1000.
+Bounded execution of GlReqSm::SetAsicParams 0x3a460c..0x3a46d0 and
+0x3a482c..0x3a4870 captures real caller arguments:
+- SetRefClockParams 0x4814d4: (26000000, 2000, 300).
+- SetCntInClockParams 0x48157c: (49152000, 300, 1000).
+The receiver interface is a capture boundary; full engine initialization is
+not claimed. Earlier setter/getter tests passing 49152000 to SetClockFrequency
+were NOT propagation evidence: GetClockFrequencyHz reads the reference-clock
+field, which this caller supplies as 26 MHz. Preserve both clocks distinctly.
+CNTIN wire encoding, overrides, and mandatory acquisition placement remain open.
+
+Remaining blocking gates: full production configuration (including RF subtype,
+calibration inputs and tracking requirements), CNTIN wire serialization,
+complete start/stop ordering and owner IPC acquisition loop. The common
+serializer gap is closed; the complete production-parameter gate is not.
+No acquisition ACK, satellite/navdata, absolute pseudoranges, genuine fix,
+provider/Maps/UI acceptance or reboot qualification exists. No BAM gate emitted.
+An exact-device stock startup capture/runtime-config backup was requested as
+additional evidence; offline caller recovery continued without waiting for it.

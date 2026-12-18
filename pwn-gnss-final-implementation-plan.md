@@ -49,3 +49,15 @@ data, absolute pseudoranges, handset fix, app acceptance or reboot qualification
 were obtained. Earlier readiness and completion estimates are superseded by
 these explicit gates. Next: initialized RF subtype/reference-clock and CNTIN
 caller values, common serializers, full start/stop ordering and owner IPC loop.
+
+
+## Session XXIV (2026-12-18)
+
+Native 904-byte common and 52-byte band-noise serializers now match the
+reference walk and differential encoder tests. Real settings construction and
+bounded SetAsicParams execution distinguish 26 MHz reference clock from
+49.152 MHz CNTIN; the former 49.152 MHz SetClockFrequency round trip was not
+production propagation evidence. Full production RF/CNTIN wire/transaction
+and live acquisition remain blocked. No new measurement, navigation, provider,
+Maps, UI or reboot acceptance. See the Session XXIV section in
+`docs/hardware/gps/PWN-GNSS-TOTAL-BLOQQAHGEDDON-FINAL-ACCEPTANCE.md`.

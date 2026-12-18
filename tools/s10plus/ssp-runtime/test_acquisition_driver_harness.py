@@ -182,6 +182,67 @@ class AcquisitionDriverHarnessTests(unittest.TestCase):
         self.assertIn("instruction budget exhausted", err)
         self.assertFalse(h._returned)
 
+    def test_pike_common_serializers_match_reference(self):
+        import sys
+        import random
+        from pathlib import Path
+        from unicorn import UC_HOOK_CODE
+        from unicorn.arm64_const import (
+            UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2,
+            UC_ARM64_REG_X30, UC_ARM64_REG_PC)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3] /
+                              "services/nuxel-gnss/src"))
+        from nuxel_gnss_transaction import (
+            serialize_common_parameters, serialize_band_noise_parameters)
+        encoders = {0x4A0458: (876, serialize_common_parameters, 15, 904),
+                    0x4A0A6C: (52, serialize_band_noise_parameters, 14, 52)}
+        h = type(self.h)(GPSD)
+        calls = []
+        def capture(uc, addr, size, user):
+            if addr in encoders:
+                regs = [uc.reg_read(r) for r in
+                        (UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2)]
+                calls.append((addr, regs, bytes(uc.mem_read(regs[2], encoders[addr][0]))))
+        hook = h.uc.hook_add(UC_HOOK_CODE, capture)
+        try:
+            adds, completed, err, _ = h.run_receiver_parameters_real(
+                "production", receiver_adapter=True)
+        finally:
+            h.uc.hook_del(hook)
+        self.assertIsNone(err)
+        self.assertTrue(completed)
+        self.assertEqual(len(calls), 2)
+        for addr, regs, raw in calls:
+            length, encode, sub, wire_length = encoders[addr]
+            self.assertEqual(encode(raw, big_endian=True).payload,
+                             next(p for m, s, p, n in adds if s == sub))
+            # The captured input was in the programmer's stack frame. A fresh
+            # direct call uses that stack again, so replay from separate memory.
+            regs[2] = h.HEAP + 0xD0000
+            # Differential encoder-only cases, explicitly synthetic input.
+            # Override only IsBigEndian; execute all actual serialization code.
+            for endian in (False, True):
+                def set_endian(uc, pc, size, user):
+                    if pc == 0x495708:
+                        uc.reg_write(UC_ARM64_REG_X0, int(endian))
+                        uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+                endian_hook = h.uc.hook_add(UC_HOOK_CODE, set_endian)
+                try:
+                    rng = random.Random(47752)
+                    for data in (raw, bytes(length), b"\xff" * length,
+                                 bytes(rng.randrange(256) for _ in range(length))):
+                        h.uc.mem_write(regs[2], data)
+                        h.add_calls.clear()
+                        self.assertIsNone(h._call_fn(addr, *regs))
+                        native = encode(data, big_endian=endian)
+                        self.assertEqual(len(native.payload), wire_length)
+                        self.assertEqual(h.add_calls, [(4, sub, native.payload, wire_length)])
+                finally:
+                    h.uc.hook_del(endian_hook)
+            for invalid in (raw[:-1], raw + b"\x00", bytearray(raw)):
+                with self.assertRaises(ValueError):
+                    encode(invalid)
+
     def test_ext_lna_literal_yields_no_transactions(self):
         # The session XIX construct (SetRfType(0x23)) leaves the asic family at
         # 0, so the EswRpc encoder is never built and no Add() is emitted.

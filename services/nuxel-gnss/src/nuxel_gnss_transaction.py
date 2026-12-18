@@ -164,3 +164,87 @@ def serialize_binning_parameters(record: bytes) -> RpcRecord:
     if not isinstance(record, bytes) or len(record) != 6:
         raise ValueError("binning parameter struct must be exactly 6 bytes")
     return RpcRecord(JD, 1, record + b"\x00\x00")
+
+
+def serialize_band_noise_parameters(record: bytes, *, big_endian=False) -> RpcRecord:
+    """Pike 0x4a0a6c: thirteen unsigned 32-bit words, JD 4/14.
+
+    This converts supplied ARM64 struct fields, not board calibration values.
+    """
+    import struct
+    if not isinstance(record, bytes) or len(record) != 52:
+        raise ValueError("band noise parameter struct must be exactly 52 bytes")
+    return RpcRecord(JD, 14, struct.pack(
+        (">" if big_endian else "<") + "13I", *struct.unpack("<13I", record)))
+
+
+def serialize_common_parameters(record: bytes, *, big_endian=False) -> RpcRecord:
+    """Pike 0x4a0458: 876-byte ABI input to 904-byte JD 4/15 payload.
+
+    All scalar fields are unsigned bit patterns; no numeric defaults are
+    supplied. Production initialization and transaction placement are separate
+    gates. Carp uses a different encoder and is deliberately unsupported here.
+    """
+    import struct
+    if not isinstance(record, bytes) or len(record) != 876:
+        raise ValueError("Pike common parameter struct must be exactly 876 bytes")
+    out = bytearray()
+    endian = ">" if big_endian else "<"
+
+    def scalar(width, offset):
+        value = 0 if offset is None else struct.unpack_from("<" + width, record, offset)[0]
+        out.extend(struct.pack(endian + width, value))
+
+    for kind, base in _PIKE_COMMON_LAYOUT:
+        if kind == "item":  # 0x49add8: six input bytes to eight wire bytes
+            for width, offset in (("H", 2), ("B", 0), ("B", 1), ("B", 4)):
+                scalar(width, base + offset)
+            out.extend(b"\x00" * 3)
+        elif kind == "group":  # 0x49ae44 with w2=1 (Pike)
+            for row in range(7):
+                for offset in (6, 14, 8, 18):
+                    scalar("H", base + row * 16 + offset)
+                for offset in (10, 11, 12, 13, 16, 20):
+                    scalar("B", base + row * 16 + offset)
+                out.extend(b"\x00" * 2)
+            scalar("I", base + 120)
+            out.extend(record[base:base + 6])
+            out.extend(b"\x00" * 2)
+        else:
+            scalar(kind, base)
+    return RpcRecord(JD, 15, bytes(out))
+
+
+# Pike common-parameter field order: 0x4a04d0..0x4a0a20.
+# (unsigned width, ARM64 struct offset); None denotes a wire zero pad.
+# group/item expand the independently recovered helpers 0x49ae44/0x49add8.
+_PIKE_COMMON_LAYOUT = (
+    ('H', 0x0), ('B', 0x2), ('B', None), ('H', 0xc),
+    ('H', 0x4), ('H', 0x8), ('B', 0xa), ('B', 0x6),
+    ('group', 0x10), ('B', 0x8c), ('B', 0x8d), ('B', None),
+    ('B', None), ('B', 0x8f), ('B', 0x90), ('B', None),
+    ('B', None), ('B', 0x92), ('B', 0x93), ('B', None),
+    ('B', None), ('I', 0x98), ('item', 0x9c), ('item', 0xa2),
+    ('item', 0xa8), ('item', 0xae), ('group', 0xb4), ('B', 0x130),
+    ('B', 0x131), ('B', None), ('B', None), ('I', 0x134),
+    ('item', 0x138), ('item', 0x13e), ('group', 0x144), ('B', 0x1c0),
+    ('B', 0x1c1), ('B', None), ('B', None), ('I', 0x1c4),
+    ('I', 0x1c8), ('I', 0x1cc), ('I', 0x1d0), ('I', 0x1d4),
+    ('I', 0x1d8), ('I', 0x1dc), ('I', 0x1e0), ('I', 0x1e4),
+    ('I', 0x1e8), ('I', 0x1ec), ('I', 0x1f0), ('I', 0x1f4),
+    ('I', 0x1f8), ('item', 0x1fc), ('item', 0x202), ('item', 0x208),
+    ('item', 0x20e), ('group', 0x214), ('B', 0x290), ('B', 0x291),
+    ('B', None), ('B', None), ('B', 0x293), ('B', 0x294),
+    ('B', None), ('B', None), ('B', 0x296), ('B', 0x297),
+    ('B', None), ('B', None), ('I', 0x29c), ('H', 0x2a0),
+    ('B', 0x2a2), ('B', 0x2a3), ('H', 0x2a4), ('H', 0x2ac),
+    ('H', 0x2a6), ('H', 0x2b0), ('B', 0x2a8), ('B', 0x2a9),
+    ('B', 0x2aa), ('B', 0x2ab), ('B', 0x2ae), ('B', None),
+    ('B', None), ('B', None), ('item', 0x2b4), ('item', 0x2ba),
+    ('group', 0x2c0), ('B', 0x33c), ('B', 0x33d), ('B', None),
+    ('B', None), ('B', 0x33f), ('B', 0x340), ('B', None),
+    ('B', None), ('B', 0x342), ('B', 0x343), ('B', None),
+    ('B', None), ('I', 0x348), ('item', 0x34c), ('item', 0x352),
+    ('item', 0x358), ('item', 0x35e), ('B', 0x364), ('B', 0x365),
+    ('H', 0x366), ('H', 0x368), ('B', None), ('B', None),
+)

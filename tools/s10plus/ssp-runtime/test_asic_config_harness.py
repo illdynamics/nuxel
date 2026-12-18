@@ -101,8 +101,65 @@ class AsicConfigConstructionTests(unittest.TestCase):
         hw = self.h.uc.reg_read(UC_ARM64_REG_X0)
         self.assertEqual(hw & 0xFFFFFF, 0x4775B0)
 
+    def test_frequency_plan_execution_distinguishes_both_clocks(self):
+        # Execute SetFrequencyPlan itself, rather than supplying a number to
+        # SetClockFrequency and merely observing it returned unchanged.
+        from acquisition_driver_harness import AcquisitionDriverHarness
+        h = AcquisitionDriverHarness(GPSD)
+        settings = h.HEAP + 0xC0000
+        self.assertIsNone(h._call_fn(0x386E6C, settings))
+        self.assertTrue(h._returned)
+        self.assertIsNone(h._call_fn(0x387300, settings, 0x2F))
+        self.assertTrue(h._returned)
+        raw = bytes(h.uc.mem_read(settings, 0x78))
+        self.assertEqual(struct.unpack_from("<I", raw, 0x10)[0], 0x2F)
+        self.assertEqual(struct.unpack_from("<I", raw, 0x50)[0], 26000000)
+        self.assertEqual(struct.unpack_from("<I", raw, 0x60)[0], 49152000)
+        self.assertAlmostEqual(struct.unpack_from("<d", raw, 0x58)[0], 2e-6)
+        self.assertAlmostEqual(struct.unpack_from("<d", raw, 0x68)[0], 300e-9)
+        self.assertEqual(raw[0x70], 1)
+        self.assertEqual(struct.unpack_from("<H", raw, 0x72)[0], 1000)
+        # Proves distinct configuration slots, not propagation into ASIC
+        # config or production CNTIN values (those remain unrecovered).
+
+    def test_set_asic_params_clock_dispatch_uses_distinct_settings_fields(self):
+        from acquisition_driver_harness import AcquisitionDriverHarness
+        from unicorn import UC_HOOK_CODE
+        from unicorn.arm64_const import (
+            UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2,
+            UC_ARM64_REG_X3, UC_ARM64_REG_X30, UC_ARM64_REG_PC)
+        h = AcquisitionDriverHarness(GPSD)
+        settings, req, receiver = [h.HEAP + n for n in (0xC0000, 0xD0000, 0xE0000)]
+        self.assertIsNone(h._call_fn(0x386E6C, settings))
+        self.assertIsNone(h._call_fn(0x387300, settings, 0x2F))
+        h.uc.mem_write(req + 0xD90, struct.pack("<Q", settings))
+        h.uc.mem_write(req + 0x138, struct.pack("<Q", receiver))
+        h.uc.mem_write(receiver, struct.pack("<Q", 0x79DCE0))
+        calls = []
+        stops = []
+        def capture(uc, pc, size, user):
+            if pc in (0x4814D4, 0x48157C):
+                calls.append((pc, tuple(uc.reg_read(r) for r in
+                                       (UC_ARM64_REG_X1, UC_ARM64_REG_X2, UC_ARM64_REG_X3))))
+                uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+            elif pc in (0x3A46D0, 0x3A4870):
+                stops.append(pc)
+                uc.emu_stop()
+        hook = h.uc.hook_add(UC_HOOK_CODE, capture)
+        try:
+            # Bounded caller slices; receiver setters are capture boundaries,
+            # not claims of a constructed complete engine or wire transaction.
+            h._call_fn(0x3A460C, req)
+            self.assertEqual(stops, [0x3A46D0])
+            h.uc.emu_start(0x3A482C, 0, count=10000)
+            self.assertEqual(stops, [0x3A46D0, 0x3A4870])
+        finally:
+            h.uc.hook_del(hook)
+        self.assertEqual(calls, [(0x4814D4, (26000000, 2000, 300)),
+                                (0x48157C, (49152000, 300, 1000))])
+
     def test_frq_plan_clock_frequency_materializes_to_49_152_mhz(self):
-        """FrqPlan 0x2f -> SetClockFrequency(49152000) -> GetClockFrequencyHz."""
+        """Setter/getter round trip only; not frequency-plan propagation proof."""
         import asic_config_tables as act
         obj = self.h.construct_asic_config(0x004775B0)
         self.h.drive_real_config(obj)
