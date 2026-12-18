@@ -853,3 +853,22 @@ battery 100% Full, no failed units, no panic).
   `dma_errors=0 receiver_errors=0`.
 - **Health:** battery 100%, no failed units, no panic. Reboots 1, flashes 1.
 - **Next:** Mission 07 (Flash Thinking will drive Missions 07–20). PR #126 open/unmerged.
+
+## 2026-12-18 ~23:05 CET — First Sight: provider wired + honest capture_verified (latest)
+
+See run ledger ~23:00 entry. Core camera integration is now code-complete and
+live-verified on #16: root provider service publishes org.nuxel.Camera.main from
+genuine S5K2L4 RAW10 (~28 FPS, changing frame sha256), bridge truthfully flips
+capture_verified true/false on a fresh per-frame marker, portal impl (`exynos9820-csis`)
+deployed and starts the provider on AccessCamera. Camera runtime remains the
+qualified rear-main-only baseline (0-0010 bound, unqualified sensors unbound,
+CMA 352 MiB). Stale GNOME Calls removed from device registry + launcher.
+
+Deployed-artifact drift note: the device bridge.py is 0.9.73-based (api.py is
+0.9.80); the repo HEAD bridge.py is 0.9.80. This session applied SURGICAL patches
+to the deployed 0.9.73 bridge (marker read + provider-on-grant) rather than force
+deploying the whole 0.9.80 bridge.py (unrelated 47a0e660 changes). The canonical
+bridge.py (0.9.80, committed) carries the equivalent changes via camera_capture_blocked().
+
+Still open (owner/GUI): Snapshot install through Software, first-use camera consent,
+optical color/orientation, reboot persistence, alternating preview/capture cycles.

@@ -527,3 +527,33 @@ acceptance has passed. Plan status: all remaining steps completed.
 7. [x] Docs updated, PR #126 open/unmerged.
 
 No further implementation work remains for Mission 06. Mission 07 deferred to Flash Thinking.
+
+## First Sight execution plan (fresh session, 2026-12-18 ~22:40 CET)
+
+Carried state re-verified live (see ledger entry). The two hardest blockers (color
+pipeline + 401) are solved and re-confirmed. Remaining work is integration + owner-visible.
+
+### Phase A — wire the verified provider end-to-end (headless-verifiable)
+1. Deploy repo `nuxel_camera_portal_impl.py` (54ac4a3b) to
+   `/usr/libexec/nuxel/nuxel-camera-portal-impl`; verify `IsCameraPresent`/`--selftest`
+   reports `present=True` + `exynos9820-csis capture` (not fimc-is).
+2. Add an on-demand provider launcher that publishes `org.nuxel.Camera.main` only when
+   an authorized foreground camera app opens the portal (bounded, session-scoped,
+   fails closed). The provider already handles RAW10->NV12 + capture_photo; wire it
+   to /usr/libexec/nuxel and a systemd helper (not root-only manual run).
+3. Make bridge `_camera_status_payload()` gate `capture_verified` on a real,
+   provider-written verification marker (a genuine decoded frame present), never
+   hardcode False and never fabricate True. Keep `privacy_blocked` honest.
+4. Verify RAW (120 frames gaps=0) + processed (node published, JPEG) live; browserless.
+
+### Phase B — launcher, icons, stale Calls, Gallery, provisioning
+5. Ensure Nuxel Camera + GNOME Camera launcher icons visible; remove stale GNOME Calls
+   from on-disk registry + provisioning (bridge already filters it from served list).
+6. Confirm Gallery indexes photos from both apps via canonical media_store (already
+   wired in bridge CameraCapture); add Snapshot pictures-subdir discovery if needed.
+
+### Phase C — Software install + owner-visible ceremony
+7. Install org.gnome.Snapshot via authenticated Nuxel Software (positive/negative auth).
+8. Reboot persistence: runtime auto-activate, icons persist, both apps preview+photo.
+
+No boot/flash writes. Controlled reboot only if a clean overlay state is required.

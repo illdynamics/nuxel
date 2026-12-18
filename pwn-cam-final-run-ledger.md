@@ -1835,3 +1835,95 @@ first-sight-owner-ceremony.md. Core blockers solved + verified (colour pipeline,
 Gallery, reboot persistence, optical color check — all require an unlocked
 device session and owner-visible verification. No final success markers beyond
 the RAW/auth/portal mechanism are emitted.
+
+## 2026-12-18 ~22:35 CET — First Sight: fresh-session re-verification + integration mapping
+
+Re-entered the mission against the live device (root@10.11.12.99, kernel #16,
+`4.14.253-g73727632c863-dirty`, CmaTotal=360448 kB, boot 21:38). Re-verified the
+carried state is live and mapped the exact remaining integration surface.
+
+**Re-verified live (this fresh session, independent of prior logs):**
+- Camera runtime `nuxel-camera-runtime` active; `s5k-cis` bound ONLY to `0-0010`
+  (S5K2L4). `1-002d`/`2-0010`/`6-002d`/`6-0010` unbound. `/dev/media0`,
+  `video0/1/2`, `v4l-subdev0=csis-17030000`, `v4l-subdev1=s5k2l4 0-0010` present.
+- Bridge deployed at `0.9.80-beta` (`native-software` issuer + `LoadCredential`
+  present); unauthenticated `POST /api/v1/flatpak/status` -> `401 {"error":"unauthorized"}` (auth enforced).
+- `org.gnome.Snapshot` flatpak NOT installed (only native `snapshot-49.0-1.fc43.aarch64` RPM).
+- Live processed pipeline re-confirmed: `nuxel_camera_provider.py --frames 8` exit 0;
+  `capture_photo()` produced a genuine 210,643-byte JPEG (SOI `ffd8`) from the
+  physical S5K2L4. No fake frames, no v4l2src, no videotestsrc.
+- Graphical session ACTIVE: `nuxel-wayland.service` (phoc + WebKit shell), PipeWire
+  (`pipewire`, `pipewire-pulse`, `wireplumber -p main-systemwide`) with
+  `PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland`. `grim` screenshot works (720x1520).
+
+**Remaining integration surface (exact, mapped):**
+1. Deployed `/usr/libexec/nuxel/nuxel-camera-portal-impl` is the OLD `fimc-is`
+   matcher (Dec 7); repo `54ac4a3b` fixed it to `exynos9820-csis` + `CAMERA_NODE_NAME`
+   but it is NOT yet deployed to the device. Must deploy.
+2. Nothing starts `nuxel_camera_provider.py` on demand; the `org.nuxel.Camera.main`
+   PipeWire node is only published when the provider is run manually (as root).
+   The portal impl only opens the PipeWire fd — it does not launch the provider.
+3. Bridge `_camera_status_payload()` (bridge.py:3329) hardcodes `capture_verified: False`
+   ("NEVER claimed without a real decoded frame"). The Nuxel Camera app gates its
+   preview buttons on `CameraStatus.capture_verified is True`, so the app is fully
+   implemented but sits blocked on an honest bridge signal that has no producer.
+4. On-disk registry `/etc/nuxel/app-registry/app_registry.json` still declares
+   `org.gnome.Calls` (docked=true, flatpak 51.1). Bridge `_merge_flatpak_entries`
+   already filters Calls out of the served list; the provisioning source must also
+   drop it so it cannot return. No `org.gnome.Calls.desktop` present on disk (already gone).
+5. Nuxel Camera app (`shell/nuxel-camera-native/nuxel_camera_native.py`) is complete:
+   preview (`pipewiresrc target-object=org.nuxel.Camera.main`), photo (`CameraCapture`),
+   video (`CameraCapture` with mic), permission (`RequestCapability`/`CheckPermission`),
+   privacy gate, Gallery ("Open Photos"). It just needs capture_verified + node.
+
+**Plan (Phase A = headless-verifiable):** deploy fixed portal impl; add a bounded
+on-demand provider launcher (systemd socket/helper) that publishes `org.nuxel.Camera.main`
+only when an authorized foreground camera app requests it; make bridge
+`capture_verified` truthfully gate on "qualified provider published a real decoded
+frame" (provider sets a verified marker, bridge reads it — never fabricate). Then
+Phase B (launcher/icons/Calls/Gallery/provisioning) and Phase C (Snapshot via
+Software, owner-visible). No partition writes; controlled reboot only when needed.
+
+## 2026-12-18 ~23:00 CET — First Sight: provider service + honest capture_verified VERIFIED live
+
+Completed and live-verified the missing integration between the already-verified
+color pipeline and the apps/bridge. Commits `cbf28022` + `5004d01b`.
+
+**Deployed + verified (this session, on #16):**
+- New root systemd unit `nuxel-camera-provider.service` (+ scoped polkit rule
+  `50-nuxel-camera-provider.rules`: only `nuxel`/`nuxel-bridge` may manage this
+  ONE unit) + idempotent installer `install-camera-provider.sh`.
+- Provider now writes/refreshes `/run/nuxel-camera/provider-verified.json` on
+  every genuine DQBUF'd RAW10 frame (sha256 + monotonic liveness), and handles
+  SIGTERM/SIGINT for clean teardown (STREAMOFF + marker removal).
+- Fixed portal impl (`exynos9820-csis` matcher + `org.nuxel.Camera.main` node) is
+  now DEPLOYED to `/usr/libexec/nuxel/nuxel-camera-portal-impl` (was stale
+  `fimc-is` → NO_CAMERA). `--selftest` = present=True, 3 capture nodes. Portal
+  impl starts/stops the provider on AccessCamera grant (ref-counted).
+- Deployed bridge `_camera_status_payload` now reads the marker: capture_verified
+  flips true only on a fresh marker (≤20 s monotonic age, 64-hex sha256, valid
+  framesize) and always honours privacy_blocked. `CameraStatus` added evidence
+  fields `verified_node` + `verified_frame_sha256`.
+- Bridge `RequestCapability(camera:capture|camera:preview)` starts the provider.
+
+**Live acceptance (measured, headless):**
+- provider start: PipeWire node `org.nuxel.Camera.main` (Video/Source,
+  media.role=Camera); marker seq advanced 710 in 25 s (~28 FPS), sha256 changed
+  between runs → genuine non-static scene content.
+- `CameraStatus` provider-running → capture_verified=TRUE (node + frame sha256).
+  provider-stopped → capture_verified=FALSE, verified_node=null.
+- 22 s sustained preview still capture_verified=true (marker refresh beats TTL).
+- Clean stop: node released, marker CLEARED, sensor runtime_status=suspended,
+  no stale claim.
+- bridge-camera suite 24/24 PASS; Security G0 ALL PASS; provider tests 8/8.
+
+**Stale GNOME Calls / registry:**
+- On-device `/etc/nuxel/app-registry/app_registry.json` was v23 (51 apps, still
+  had org.gnome.Calls). Deployed canonical v24 (50 apps, no Calls, no Snapshot)
+  with backup. Removed stale `/usr/lib/nuxel/nuxel-flatpak-calls` wrapper
+  (backed up). Flatpak `org.gnome.Calls` already uninstalled; no Calls desktop
+  entry on disk. Nuxel Phone/dialer/radiod/oFono untouched.
+
+**Remaining (owner/GUI-gated):** Snapshot install via Software; first-use camera
+permission consent + optical color/orientation; reboot persistence; 5-cycle
+alternating preview/capture. See first-sight-owner-ceremony.md.
