@@ -87,6 +87,20 @@ class AsicConfigConstructionTests(unittest.TestCase):
             rf = struct.unpack_from("<I", raw, 828)[0]
             self.assertEqual(rf, ev)
 
+    def test_drive_real_config_resolves_rf_type_and_asic_version(self):
+        """The real beyond2lte config drive sets RfType=0x23 (4755 EXT_LNA)."""
+        obj = self.h.construct_asic_config(0x004775B0)
+        self.h.drive_real_config(obj)
+        # GetRfType accessor (0x4a6d98) must now return 0x23.
+        self.h._run_fn(0x4A6D98, obj, 0, count=200000)
+        from unicorn.arm64_const import UC_ARM64_REG_X0
+        rf = self.h.uc.reg_read(UC_ARM64_REG_X0)
+        self.assertEqual(rf, 0x23)
+        # GetHwAsicVersion (0x4a71d0) must return the BCM47752 image version.
+        self.h._run_fn(0x4A71D0, obj, 0, count=200000)
+        hw = self.h.uc.reg_read(UC_ARM64_REG_X0)
+        self.assertEqual(hw & 0xFFFFFF, 0x4775B0)
+
     def test_config_parameters_parses_gps_xml(self):
         if not os.path.exists(GPS_XML):
             self.skipTest("gps.xml fixture not present")

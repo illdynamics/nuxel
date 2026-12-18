@@ -154,3 +154,36 @@ vtable graph. 5 new offline tests pass; all prior suites remain green.
 - Measurement → absolute pseudorange, ephemeris decode, native SPP fix, GeoClue/
   portal, GPS Quick Setting lifecycle, both Maps apps, Weather, and the three
   reboot modes remain gated on a real owner-mediated acquisition trace.
+
+## Session XIX (2026-12-18) — real gps.xml + enum value mapping recovered (Gate A in progress)
+
+Baseline `65d209c8`. Extracted the *real* beyond2lte `/etc/gnss/gps.xml`
+(1847 B) from the matched G975FXXS9DTK9 `vendor.raw.img` (debugfs 1.47.4) into
+the owner-local artifact dir (NOT committed). Resolved the gps.xml attribute
+strings to their numeric enum values using the *actual* string->enum tables
+embedded in gpsd `.data.rel.ro` (recovered, not guessed):
+
+- `RfType = GL_RF_4755_BRCM_EXT_LNA`            -> `GL_RF_TYPE = 0x23`
+- `FrqPlan = FRQ_PLAN_26MHZ_2PPM_49_152MHZ_300PPB` -> `GL_FREQ_PLAN = 0x2f`
+- `MultiCarrRFMode = GL_MULTI_CARR_RF_MODE_L1`  -> enum `0x1`
+- `MultiCarrLnaMask = L1_EXT_ON`                -> bitmask (GpsReadMultiCarrLnaMask 0x2b4788)
+
+New `asic_config_tables.py` reads the RF-type (base 0x787620), frequency-plan
+(base 0x787870) and multi-carrier-mode (base 0x7881f0) tables from the
+relocated image and `test_asic_config_tables.py` pins the three enum
+resolutions. `asic_config_harness.py::drive_real_config` now applies the real
+ASIC identity + RF type, and a new test proves `GetRfType -> 0x23` and
+`GetHwAsicVersion -> 0x4775b0` after the drive (previously both were 0).
+
+Key correction confirmed dynamically: `SetConfigParameters` (gps.xml parser)
+does NOT populate RfType/FrqPlan; those come from the GL settings layer
+(`GlSettingsImpl::SetRfType` 0x3894b0 / `SetFrequencyPlan` 0x387300).  The
+config object has `SetRfType(0x4a6a38)`, `SetClockFrequency(0x4a88c4)`,
+`SetCntinConfiguration(0x4a88b4)` but no own frequency-plan setter; FrqPlan is
+materialized by `SetHwAsicVersion(0x4a7210)` + RF init register tables.
+
+Still open (offline): drive `GlMeSrdRfInit4755::GetRfInit` (0x4baffc; RF version
+at `[this+0x840]`, output `rf_init_type` at `[this+4]`) and the rccal table to
+emit real `rf_init_type`/`rf_rccal_type`, then feed them through the already
+byte-exact `esw_gcm_rpc_rf_set_frequency_plan` (0x498d88) to capture nonzero
+`GlMeSrdTransaction::Add()` bytes. Hardware gates unchanged (owner absent).

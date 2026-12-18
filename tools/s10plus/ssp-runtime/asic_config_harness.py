@@ -46,6 +46,14 @@ FN_GET_CLOCK_FREQUENCY_HZ = 0x4A88D0
 # 0x400 (1024) is a conservative, verified-safe allocation.
 ASIC_CONFIG_SIZE = 0x400
 
+# gps.xml -> enum values recovered from the matched gpsd string tables
+# (see asic_config_tables.py).  Samsung beyond2lte gps.xml resolves:
+#   RfType       = GL_RF_4755_BRCM_EXT_LNA          -> 0x23
+#   FrqPlan      = FRQ_PLAN_26MHZ_2PPM_49_152MHZ_300PPB -> 0x2f
+#   MultiCarrRFMode = GL_MULTI_CARR_RF_MODE_L1      -> 0x1
+ENUM_GL_RF_TYPE_4755_EXT_LNA = 0x23
+ASIC_VERSION_BCM47752 = 0x004775B0
+
 # GlDbgMath logging sinks (dereference the process-global proxy, absent in a
 # relocated static image).  Stubbed so the config loader's debug arithmetic
 # still evaluates (the math PLT leaves are handled by the harness) without
@@ -373,6 +381,20 @@ class AsicConfigHarness:
         addr = self.HEAP + 0x20000
         self.uc.mem_write(addr, xml_bytes + b"\x00")
         self._run_fn(FN_SET_CONFIG_PARAMETERS, obj, addr, count=2000000)
+        return obj
+
+    def drive_real_config(self, obj: int) -> int:
+        """Apply the real beyond2lte gps.xml ASIC identity to the config object.
+
+        Executes the vendor sequence a native acquisition must perform on the
+        BCM47752: set the hardware ASIC version, then set the RF type to the
+        gps.xml GL_RF_4755_BRCM_EXT_LNA (enum 0x23).  SetConfigParameters
+        (the parser) does NOT populate RfType/FrqPlan by itself; they come
+        from the GL settings layer, so they are driven explicitly here.
+        """
+        self._run_fn(FN_SET_HW_ASIC_VERSION, obj,
+                     ASIC_VERSION_BCM47752 & 0xFFFFFFFF, count=2000000)
+        self.set_rf_type(obj, ENUM_GL_RF_TYPE_4755_EXT_LNA)
         return obj
 
     def read_cfg_bytes(self, obj: int, n: int = ASIC_CONFIG_SIZE) -> bytes:
