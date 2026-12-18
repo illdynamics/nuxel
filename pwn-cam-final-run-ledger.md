@@ -972,3 +972,136 @@ regenerate manifest, guarded activation on a clean boot.
 
 BAM-O-METER (subjective): **7/10** — qualification is solid and drift-free, but the stack still
 panics on activation and no frame exists; the score reflects carried blockers, not this run's tests.
+
+### ONYX MISSION 03 (re-run) — GUARDED RUNTIME DEPLOYMENT — PASS, rear-main live (2026-12-18 ~00:15–01:20 CET)
+
+Prerequisite satisfied: the ledger's latest checkpoint is MISSION 02 = **ALREADY_VERIFIED** at `d0d34fe2`
+(re-verification entry above), with test evidence. Mission 02 was not repeated; its inventory was reused.
+
+**Repo / PR state.** HEAD `11e837021ce2ee2d03bb4a897b2619d74c2a8d19` == origin/cs/pwn-cam-final
+(`git fetch --all --prune` clean). `git rev-list --left-right --count origin/main...HEAD` = **2 / 37**. PR #126
+via `gh api`: state=**open**, mergedAt=null, is_draft=null — kept open/unmerged. Dirty work preserved untouched:
+modified `pwn-cam-final.md`, untracked ONYX-CAMERA-MISSIONS/, cam.md, nuxel-cam2.md.
+
+**Starting live state (read-only, ssh root@10.11.12.99, 00:16 CET).** Boot `-1` ended by panic at 23:06:30;
+current boot `0` started 23:09:12. Kernel **#13** `4.14.253-g73727632c863-dirty SMP PREEMPT Thu Dec 17 12:05:15`.
+Model string confirms rev26 BEYOND2LTE/EXYNOS9820. Boot-critical partitions unchanged (read-only sha prefixes):
+sda12 `abc9d45d`, sda13 `de3bc025`, sda14 `7565422b`. Installed modules were the mission-02 set (s5k-cis
+`b587968b`, csis `5ef47b24`, dt-overlay `56d560ca`, ak7374 `30e7dee9`, isppre `45bb0da1`), **none loaded**; live
+DT clean (no camera-csis@*, no camera-isppre-hold, no subcam-mux); all five I2C clients present and unbound;
+deployed overlay already the rear-only blob `5bf9e6e9` (13064 B), unapplied. Approval manifest **0 bytes**.
+Config gates verified from `/proc/config.gz`: OF_OVERLAY/OF_DYNAMIC/OF_RESOLVE/MEDIA_CONTROLLER/
+VIDEO_V4L2_SUBDEV_API/MODULES all `=y`, `# CONFIG_VIDEO_EXYNOS_FIMC_IS2 is not set`, VIDEO_S10_CAMERA=m.
+
+**Attempt 1 — BLOCKER (root-caused, then fixed).** Built HEAD plus the mission-01 proposed fix
+(`v4l2_device_register_subdev(&c->v4l2_dev, sd)` inside `csis_notify_bound`) natively on device:
+`make ARCH=arm64 CROSS_COMPILE= M=drivers/media/platform/s10-camera-v4l2 CC=gcc LD=ld OBJDUMP=objdump NM=nm
+AR=ar STRIP=strip modules` (exit 0, log `/root/cam-m03-build.log`). Installed, regenerated the manifest
+(694 B) and ran `systemctl start nuxel-camera-runtime`. **No panic** — real progress: overlay applied, three CSIS
+bound, but `camera runtime stopped: 0-0010 did not bind s5k-cis` (exit 1). Kernel evidence:
+```
+s5k-cis 0-0010: s5k2l4: model 0x20c4 revision 0xa102      <- chip ID read OK, DFTMUX MCLK gate works
+s5k-cis: probe of 0-0010 failed with error -22
+```
+Root cause (exact source): `drivers/media/v4l2-core/v4l2-async.c` — `v4l2_async_test_notify()` calls
+`notifier->bound(...)` **and then** `v4l2_device_register_subdev(notifier->v4l2_dev, sd)`. Pre-registering in the
+bound callback makes that second call hit `if (!v4l2_dev || !sd || sd->v4l2_dev || !sd->name[0]) return -EINVAL`
+(`drivers/media/v4l2-core/v4l2-device.c`). So the mission-01 fix was wrong for this tree.
+
+**Attempt 2 — SUCCESS.** Restructured to match the tree's ordering: `csis_notify_bound()` now only records the
+remote in a new `c->remotes[]` array and defensively does `INIT_LIST_HEAD(&sd->entity.links)`; the sensor→sink
+link is created in **`csis_notify_complete()` after `media_device_register()`**, which is the point where every
+remote entity has been registered (`media_device_register_entity()`, `drivers/media/media-device.c:575`, runs
+`INIT_LIST_HEAD(&entity->links)` and attaches graph objects). Added stage-level probe diagnostics to
+`s5k-cis.c` (control setup / media pad init / async registration each log their own error) plus a defensive
+`v4l2_device_unregister_subdev(sd)` in `s5k_remove`. Rebuilt (`/root/cam-m03-build2.log`, exit 0, 0 errors).
+
+**Qualified artifacts (all vermagic `4.14.253-g73727632c863-dirty SMP preempt mod_unload modversions aarch64`
+== running kernel; 0 undefined symbols unresolved against 10758 Module.symvers exports).**
+
+| module | sha256 (prefix) | size | depends |
+|---|---|---|---|
+| s5k-cis.ko | `0940d56d` | 336640 | mux-core, v4l2-fwnode |
+| exynos9820-csis.ko | `87f878ce` | 429184 | videobuf2-dma-contig, v4l2-fwnode |
+| s10-dt-overlay.ko | `539ef471` | 64160 | (none) |
+| ak7374.ko | `f32f09bc` | 250480 | (none) |
+| s10-isppre-hold.ko | `561e4a41` | 173416 | (none) |
+
+Build identity was proved on the installed binaries, not assumed: `strings` shows the new diagnostics
+(`%s: control setup failed: %d`, `%s: media pad init failed: %d`, `%s: async subdev registration failed: %d`) and
+the new CSIS messages (`more sensors bound than endpoints were parsed`, `cannot link %s to the sink pad: %d`).
+
+**Rollback staged before deployment.** `/root/cam-m03b-rollback-20261217/` holds the pre-deploy .ko set
+(`PRE-HASHES.txt`: ak7374 `30e7dee9`, csis `5ef47b24`, mux-gpio `39a68c9d`, dt-overlay `56d560ca`, isppre
+`45bb0da1`, s5k-cis `b587968b`), `camera-runtime.dtbo.pre-m03b`, the old 0-byte manifest, and a README with the
+exact restore commands. No boot partition was touched; no flash performed.
+
+**Reboot (1, controlled normal).** A retry needs a clean boot because `clean()` in the runtime script requires an
+unloaded stack and a DT without camera nodes, and `s10-isppre-hold` states "this module cannot be unloaded".
+`shutdown -r now` at 00:56 → new boot `724d2cc9e958…` at **00:56:29 CET**, same kernel #13. Post-reboot clean
+state re-verified read-only before activation: DT clean, no modules loaded, all five I2C clients unbound.
+
+**Guarded activation — PASS.** Manifest regenerated through the legitimate workflow (`nuxel-camera-runtime` with
+no args) and installed as `/etc/nuxel/camera/runtime-approved.json`, 694 B, mode 644, root:root, sha prefix
+`b4eec08ed00be2ff`; it digests release `#13 SMP PREEMPT Thu Dec 17 12:05:15 CET 2026`, config
+`01fb3a8d…`, overlay `5bf9e6e9…`, sensor FW `b9a47b96…` and the four manifest modules (`s5k-cis 0940d56d…`,
+csis `87f878ce…`, dt-overlay `539ef471…`, isppre `561e4a41…`). Then:
+```
+systemctl start nuxel-camera-runtime   -> SYSTEMCTL_EXIT=0
+nuxel-camera-runtime[36251]: 2L4 bound and subdevices registered. Capture remains unverified.
+systemd[1]: Finished nuxel-camera-runtime.service.
+```
+Unit state: `active (exited)`, ExecStart status=0/SUCCESS, invocation `5a74be3b3b8645c19e4b7b8b2ce02f59`.
+
+**Live result (bounded capture).** Kernel log for this boot:
+```
+s10-isppre-hold camera-isppre-hold: ISPPRE power domain held on (this module cannot be unloaded)
+gpio-mux subcam-mux: 2-way mux-controller registered
+exynos9820-csis 17030000/17040000/17050000.camera-csis: waiting for the sensor (...)
+s5k-cis 0-0010: s5k2l4: model 0x20c4 revision 0xa102
+exynos9820-csis 17030000.camera-csis: camera ready: video0
+```
+- Modules loaded: `s5k_cis`(refcount 1), `exynos9820_csis`, `v4l2_fwnode`, `videobuf2_dma_contig`,
+  `s10_dt_overlay`, `s10_isppre_hold`, `mux_gpio`, `mux_core`.
+- DT now carries camera-csis@17030000/17040000/17050000/17090000, camera-isppre-hold (applied by the loader at
+  insmod; recorded once, no duplicate probe attempted).
+- `/dev/media0` exists (**first media device on this platform**); `v4l-subdev0 = csis-17030000.camera-csis`,
+  `v4l-subdev1 = s5k2l4 0-0010`; capture nodes video0/1/2 = `exynos9820-csis capture`.
+- I2C: `0-0010 BOUND -> s5k-cis`; `1-002d`, `2-0010`, `6-002d`, `6-0010` unbound.
+- **No panic, no oops**; pstore holds only the older 23:08 ramoops record plus this boot's pmsg.
+
+**Tests.** Host: `python3 -m pytest tools/s10plus/tests/test-camera-{handoff,runtime,first-light,dtbo-pack}.py -q`
+=> **24 passed, 1 failed**. The failure is the Linux-only `test_camera-first-light.py::TestLight::test_abi`
+(`fatal error: 'linux/videodev2.h' file not found` on macOS); re-run natively against the #13 uapi headers with
+the test's own generated source (`gcc -x c -fsyntax-only -I include/uapi -I include -I arch/arm64/include
+/root/cam-m03-abi.c`) => **PASS** (exit 0, only the benign userspace-header warning). Effective offline result:
+**25/25**. One gate needed a stub update, not a code fix: `test-camera-runtime.py::Runtime::test_async_graph`
+compiles an extracted slice of `exynos9820-csis.c` against a minimal `struct csis`, which lacked the new
+`remotes`/`max_sensors` members; the stub now declares them and asserts `c.max_sensors == 2`.
+
+**Remaining blockers (carried, not resolved by this mission).**
+1. `s5k-cis 6-002d: Error applying setting, reverse things back` then `probe of 6-002d failed with error -22`,
+   even though `rear_only=Y` (`/sys/module/s5k_cis/parameters/rear_only` = Y) and the node's compatible is
+   exactly `samsung,s5k3m3`. Per `drivers/s10-camera-v4l2/s5k-cis.c:1054` that client should have returned
+   `-ENODEV` before any pinctrl work. Note `1-002d` (`samsung,s5k3p9`) *was* correctly excluded, so the filter is
+   selectively ineffective — unresolved after this mission's attempts; it does not affect rear-main.
+   Proposed next experiment: add an entry-point `dev_info` in `s5k_probe` printing `rear_only` and
+   `of_device_get_match_data(dev)`'s model name, then re-probe on a clean boot to see which client takes which path.
+2. `camera-csis@17090000` is `status = "disabled"` **and** carries compatible `samsung,exynos982-csis` (missing
+   the `0`), so only 3 of 4 CSIS instances create platform devices/bind. Overlay source defect in
+   `kernel/s10plus/dts/nuxel-camera-v4l2.dtso`.
+3. Boot persistence still absent: `nuxel-camera-runtime.service` is static and not enabled, its timer is not
+   enabled, and `nuxel-camera-native.service` remains retired — nothing loads the stack automatically after a
+   reboot. Left unchanged deliberately (preserves current boot behaviour); mission 18 territory.
+4. **Capture unverified**: no frame has been read. `/dev/media0`, the CSIS capture nodes and the bound sensor are
+   prerequisites only.
+
+Result: MISSION 03 = **PASS** (guarded activation succeeded; acceptance gate met). Reboot count this mission:
+**1**. Flash count: **0**. Hardware writes: runtime DT overlay applied at module load, ISPPRE power domain held
+on, sensor powered on and chip-ID read over I2C — no boot-partition or storage writes. Health preserved: 0 failed
+units, SSH/Wi-Fi/modem/display untouched, 9.1G free (92%), MemFree ~4.8G, load average ~13 (still unexplained).
+Next mission: **MISSION 04** — bounded rear-RAW first light on `video0`/`media0` (S_FMT/QBUF/DQBUF only, no vendor
+STREAMON replay), then the three carried defects above.
+BAM-O-METER (subjective): **8/10** — the panic is genuinely gone and a real media device with a bound rear sensor
+exists for the first time, but capture is still unproven, one secondary client misbehaves under `rear_only`, and
+the stack still does not survive a reboot on its own. Actual test evidence above stands on its own.

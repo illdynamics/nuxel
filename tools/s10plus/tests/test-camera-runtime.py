@@ -100,7 +100,9 @@ class Runtime(unittest.TestCase):
 struct fwnode_handle {int refs, id;};
 struct v4l2_fwnode_endpoint {struct {struct {int num_data_lanes;} mipi_csi2;} bus;};
 struct v4l2_async_subdev {int match_type; struct {struct {void *fwnode;} fwnode;} match;};
-struct csis {unsigned lanes,nr_sensors; void *dev;
+struct v4l2_subdev {int id;};
+struct csis {unsigned lanes,nr_sensors,max_sensors; void *dev;
+    struct v4l2_subdev **remotes;
     struct {struct v4l2_async_subdev **subdevs; int num_subdevs,bound,unbind,complete;} notifier;};
 static struct fwnode_handle nodes[2]={{0,0},{0,1}}, sensors[2];
 static int fail;
@@ -133,6 +135,8 @@ int main(void){
         struct csis c={0};
         assert(csis_parse_dt(&c)==(fail ? -EINVAL : 0));
         assert(c.nr_sensors==2-fail);
+        /* max_sensors is the parsed endpoint count, set before any matching. */
+        assert(c.max_sensors==2 && c.remotes!=NULL);
         assert(nodes[0].refs==0 && nodes[1].refs==0);
         for(int i=0;i<c.nr_sensors;i++){
             struct v4l2_async_subdev *a=c.notifier.subdevs[i];
@@ -141,6 +145,7 @@ int main(void){
             free(a);
         }
         free(c.notifier.subdevs);
+        free(c.remotes);
     }
     return 0;
 }

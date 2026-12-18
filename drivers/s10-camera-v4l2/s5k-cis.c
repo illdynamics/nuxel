@@ -555,6 +555,10 @@ static int s5k_init_controls(struct s5k *s)
 				    S5K_GAIN_MIN, S5K_GAIN_MAX, 1, 0x80);
 	if (hdl->error) {
 		ret = hdl->error;
+		dev_err(&s->client->dev, "%s: control init failed (%d): %s\n", m->name, ret,
+			!s->link_freq ? "link-freq" : !s->pixel_rate ? "pixel-rate" :
+			!s->hblank ? "hblank" : !s->vblank ? "vblank" :
+			!s->exposure ? "exposure" : !s->gain ? "analogue-gain" : "unknown");
 		goto err;
 	}
 
@@ -1154,15 +1158,19 @@ static int s5k_probe(struct i2c_client *client)
 		goto err_power_off;
 
 	ret = s5k_init_controls(s);
-	if (ret)
+	if (ret) {
+		dev_err(dev, "%s: control setup failed: %d\n", s->model->name, ret);
 		goto err_power_off;
+	}
 
 	s->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
 	s->sd.entity.function = MEDIA_ENT_F_CAM_SENSOR;
 	s->pad.flags = MEDIA_PAD_FL_SOURCE;
 	ret = media_entity_pads_init(&s->sd.entity, 1, &s->pad);
-	if (ret)
+	if (ret) {
+		dev_err(dev, "%s: media pad init failed: %d\n", s->model->name, ret);
 		goto err_ctrls;
+	}
 
 	pm_runtime_set_active(dev);
 	pm_runtime_get_noresume(dev);
@@ -1171,8 +1179,10 @@ static int s5k_probe(struct i2c_client *client)
 	pm_runtime_use_autosuspend(dev);
 
 	ret = v4l2_async_register_subdev(&s->sd);
-	if (ret)
+	if (ret) {
+		dev_err(dev, "%s: async subdev registration failed: %d\n", s->model->name, ret);
 		goto err_subdev;
+	}
 
 	pm_runtime_put_autosuspend(dev);
 	return 0;
@@ -1197,6 +1207,11 @@ static int s5k_remove(struct i2c_client *client)
 	struct device *dev = &client->dev;
 
 	v4l2_async_unregister_subdev(sd);
+	/* The CSIS host registers this subdev into its own v4l2 device on async
+	 * bind. Drop that registration if it is still held so unloading this module
+	 * cannot leave a dangling media entity in the host's media device. */
+	if (sd->v4l2_dev)
+		v4l2_device_unregister_subdev(sd);
 	media_entity_cleanup(&sd->entity);
 	v4l2_ctrl_handler_free(&s->ctrl_handler);
 

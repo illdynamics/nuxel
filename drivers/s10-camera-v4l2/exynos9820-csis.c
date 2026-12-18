@@ -168,6 +168,10 @@ struct csis {
 
 	struct media_device mdev;
 	struct v4l2_device v4l2_dev;
+	/* Remotes bound through the async notifier, linked once their media
+	 * entities are registered (see csis_notify_complete). */
+	struct v4l2_subdev **remotes;
+	unsigned int max_sensors, nr_bound;
 	struct v4l2_async_notifier notifier;
 	struct v4l2_subdev sd;
 	struct media_pad pads[CSIS_NUM_PADS];
@@ -1088,27 +1092,52 @@ static int csis_create_sensor_link(struct v4l2_subdev *sd, struct media_pad *sin
 	return 0;
 }
 
+/*
+ * Record the remote. v4l2_async_test_notify() registers it into our v4l2 device
+ * only *after* this callback returns, and that registration is what runs
+ * INIT_LIST_HEAD(&entity->links) inside media_device_register_entity(). The
+ * sensor allocates its entity with devm_kzalloc(), so before that point
+ * entity.links is a zeroed pair of pointers and any media_add_link() on it
+ * aborts. Initialise the head here as well, so linking can never hit a NULL
+ * head even if the ordering ever changes; the real links are created in
+ * csis_notify_complete(), once every remote entity is registered.
+ */
 static int csis_notify_bound(struct v4l2_async_notifier *n, struct v4l2_subdev *sd,
 			     struct v4l2_async_subdev *asd)
 {
 	struct csis *c = container_of(n, struct csis, notifier);
 
-	return csis_create_sensor_link(sd, &c->pads[CSIS_PAD_SINK],
-					c->nr_sensors == 1 ?
-					MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE : 0);
+	if (c->nr_bound >= c->max_sensors) {
+		dev_err(c->dev, "more sensors bound than endpoints were parsed\n");
+		return -EINVAL;
+	}
+	c->remotes[c->nr_bound++] = sd;
+	INIT_LIST_HEAD(&sd->entity.links);
+	return 0;
 }
 
 static void csis_notify_unbind(struct v4l2_async_notifier *n, struct v4l2_subdev *sd,
 			       struct v4l2_async_subdev *asd)
 {
 	struct csis *c = container_of(n, struct csis, notifier);
+	unsigned int i;
 
+	for (i = 0; i < c->nr_bound; i++) {
+		if (c->remotes[i] == sd) {
+			c->remotes[i] = NULL;
+			break;
+		}
+	}
+	/* test_notify() registered the remote into our v4l2 device; drop it before
+	 * the media device goes away. */
+	v4l2_device_unregister_subdev(sd);
 	csis_unregister(c);
 }
 
 static int csis_notify_complete(struct v4l2_async_notifier *n)
 {
 	struct csis *c = container_of(n, struct csis, notifier);
+	unsigned int i;
 	int ret;
 
 	ret = v4l2_device_register_subdev_nodes(&c->v4l2_dev);
@@ -1117,6 +1146,23 @@ static int csis_notify_complete(struct v4l2_async_notifier *n)
 	ret = media_device_register(&c->mdev);
 	if (ret)
 		return ret;
+
+	/* Links are created only now: every remote entity is registered, so its link
+	 * list is initialised and its graph objects belong to this media device. */
+	for (i = 0; i < c->nr_bound; i++) {
+		struct v4l2_subdev *sd = c->remotes[i];
+
+		if (!sd)
+			continue;
+		ret = csis_create_sensor_link(sd, &c->pads[CSIS_PAD_SINK],
+					      c->nr_sensors == 1 ?
+					      MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE : 0);
+		if (ret && ret != -EEXIST) {
+			dev_err(c->dev, "cannot link %s to the sink pad: %d\n", sd->name, ret);
+			return ret;
+		}
+	}
+
 	c->registered = true;
 	dev_info(c->dev, "camera ready: %s\n", video_device_node_name(&c->vdev));
 	return 0;
@@ -1144,6 +1190,11 @@ static int csis_parse_dt(struct csis *c)
 					   sizeof(*c->notifier.subdevs), GFP_KERNEL);
 	if (!c->notifier.subdevs)
 		return -ENOMEM;
+
+	c->remotes = devm_kcalloc(c->dev, count, sizeof(*c->remotes), GFP_KERNEL);
+	if (!c->remotes)
+		return -ENOMEM;
+	c->max_sensors = count;
 
 	while ((ep = fwnode_graph_get_next_endpoint(dev_fwnode(c->dev), ep))) {
 		struct v4l2_fwnode_endpoint desc = { };

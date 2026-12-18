@@ -1,6 +1,50 @@
 # PWN CAM FINAL — current state and branch reconciliation
 
 
+## 2026-12-18 ~01:15 CET — ONYX MISSION 03 guarded runtime deployment (PASS; supersedes the entries below)
+
+**Rear-main is live.** Guarded activation through the existing approval workflow succeeded on a clean boot:
+`nuxel-camera-runtime --apply` exited **0**, the unit is `active (exited)`, and the kernel logged
+`s5k-cis 0-0010: s5k2l4: model 0x20c4 revision 0xa102` followed by
+`exynos9820-csis 17030000.camera-csis: camera ready: video0`. Live state now has **/dev/media0**,
+`v4l-subdev0 = csis-17030000.camera-csis`, `v4l-subdev1 = s5k2l4 0-0010` and three
+`exynos9820-csis capture` nodes (video0/1/2). **No kernel panic** — the mission-01 blocker is fixed.
+
+**Source change (committed).** `drivers/s10-camera-v4l2/exynos9820-csis.c`: remotes are recorded in a new
+`c->remotes[]` array at bind, their `entity.links` head is initialised defensively, and the sensor→sink pad
+link is created in **`csis_notify_complete()` after entity registration** instead of in `csis_notify_bound`.
+This matters because this tree's `v4l2_async_test_notify()` (`drivers/media/v4l2-core/v4l2-async.c`) calls
+`v4l2_device_register_subdev()` *after* the `bound` callback, and `media_device_register_entity()`
+(`drivers/media/media-device.c:575`) is what runs `INIT_LIST_HEAD(&entity->links)`. Registering inside
+`notify_bound` (the mission-01 proposed fix) makes that second call fail with `-EINVAL`, which is exactly the
+first activation attempt's failure. `s5k-cis.c` gained stage-level probe diagnostics plus a defensive
+`v4l2_device_unregister_subdev()` on remove.
+
+**Artifacts (installed, vermagic == running kernel `4.14.253-g73727632c863-dirty`).** s5k-cis `0940d56d`
+(336640 B), exynos9820-csis `87f878ce` (429184 B), s10-dt-overlay `539ef471` (64160 B), ak7374 `f32f09bc`
+(250480 B), s10-isppre-hold `561e4a41` (173416 B); mux-gpio `39a68c9d` unchanged. Both rebuilt modules resolve
+**0 undefined symbols** against 10758 Module.symvers exports; build logs `/root/cam-m03-build.log`,
+`/root/cam-m03-build2.log` (exit 0, only benign `clamp()` signedness warnings). Overlay is the mission-02
+rear-only blob `5bf9e6e9` (13064 B), applied at runtime by `s10-dt-overlay.ko`. Approval manifest regenerated:
+`/etc/nuxel/camera/runtime-approved.json` = 694 B, mode 644, root-owned (`b4eec08ed00be2ff…`), digesting the new
+module hashes. Rollback staged at `/root/cam-m03b-rollback-20261217/` (pre-deploy .ko set + overlay + old
+manifest). Boot-critical partitions untouched: sda12 `abc9d45d`, sda13 `de3bc025`, sda14 `7565422b`.
+
+**Tests.** Host gates **24 passed / 1 failed**; the single failure is the Linux-only `test_abi`
+(`linux/videodev2.h` missing on macOS), re-run natively against the #13 uapi headers => **PASS**, i.e. effective
+**25/25**. `test-camera-runtime.py::test_async_graph` needed its `struct csis` stub extended for the new
+`remotes`/`max_sensors` fields (stub staleness, not a behaviour regression).
+
+**Open items.** (1) `6-002d` (`samsung,s5k3m3`) probed despite `rear_only=Y` and failed `-EINVAL` after a
+pinctrl rollback — the filter at `s5k-cis.c:1054` should have returned `-ENODEV`; unresolved, needs an
+entry-point probe log. (2) `camera-csis@17090000` is `status="disabled"` **and** carries compatible
+`samsung,exynos982-csis` (missing the `0`), so only 3 of 4 CSIS instances bind. (3) Boot persistence still
+absent: `nuxel-camera-runtime.service` is static/not enabled and its timer is not enabled, so nothing loads the
+stack automatically after a reboot. (4) Capture itself remains unverified — no frame has been read yet.
+Reboots this mission: **1** (controlled normal reboot; required because `s10-isppre-hold` cannot be unloaded).
+Flashes: **0**. Health preserved: 0 failed units, SSH/Wi-Fi/modem untouched, 9.1G free (92%), load ~13.
+
+
 ## 2026-12-17 ~23:55 CET — ONYX MISSION 01 re-run #4 baseline reconciliation (PASS; supersedes the 20:45 entry below)
 
 Read-only live audit at source SHA `d0d34fe2` (== origin/cs/pwn-cam-final, fetch clean). **Material drift

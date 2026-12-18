@@ -1,5 +1,19 @@
 # Runtime-overlay finalization addendum — 2026-12-17
 
+
+**ONYX MISSION 03 (2026-12-18 ~01:15 CET, PASS):** step 3 is now **done and live**. The link-list defect is
+fixed in `exynos9820-csis.c` by creating the sensor→CSIS-sink link in `csis_notify_complete()` (after
+`v4l2_async_test_notify()` has registered each remote entity), not in `csis_notify_bound`; modules were rebuilt
+natively against the #13 ABI, re-qualified (vermagic match, 0 unresolved symbols) and installed. The approval
+manifest was regenerated non-empty (694 B, root:root 644) and guarded activation via
+`systemctl start nuxel-camera-runtime` succeeded on a clean boot after one controlled normal reboot: rear-main
+2L4 bound (`model 0x20c4 revision 0xa102`), `/dev/media0` created, `s5k2l4 0-0010` subdev registered. Rollback
+is staged at `/root/cam-m03b-rollback-20261217/`. No boot-critical writes were performed and no owner action is
+required for this mission. Next work is **mission 04**: bounded rear-RAW first light (S_FMT/QBUF/DQBUF only, no
+vendor STREAMON replay) against `video0`, plus cleanup of the three carried defects — the `rear_only` filter not
+excluding `6-002d` (s5k3m3), the disabled/mis-compatibled `camera-csis@17090000`, and the missing boot
+persistence for the camera stack.
+
 This addendum supersedes any older instruction to flash a modified DTBO or assume #9 is running. Read current-state and run ledger first. Preserve existing plan below.
 
 **ONYX MISSION 01 re-run #4 (2026-12-17 ~23:55 CET, PASS — supersedes the entries below):** step 1 is
