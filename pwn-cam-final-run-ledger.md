@@ -1614,6 +1614,79 @@ untouched). Rollback `7565422b…` available but NOT needed. Battery 100%. No pa
 BAM-O-METER: **10/10** — CMA256 flashed once, 4× CMA live-verified, zero-frame-drop 30 FPS
 RAW capture proven, reboot-persistent, no rollback needed.
 
+---
+
+## OPERATION PENGUIN FIRST SIGHT — INTERMISSION BAM (2026-12-18 ~20:00 CET)
+
+### Phase 1 — Preserve & discovery (read-only, zero device writes so far)
+
+Branch `cs/pwn-cam-final` @ HEAD `8aaeaa4c` == origin; PR #126 open. Mission 07
+export-recovery work preserved (no overwrite). Untracked files (astra*.md, cam*.md,
+mission05/06fix*.md, cma-bamageddon*.md, bam-cam.md, ONYX-CAMERA-MISSIONS/) left
+intact.
+
+**Live device verified (read-only):** Nuxel S10+, kernel
+`4.14.253-g73727632c863-dirty #16` (CMA256, `CmaTotal=360448 kB`, `CmaFree=21360 kB`).
+Camera runtime `nuxel-camera-runtime` = `inactive` (but media nodes present from a
+prior activation). `/dev/media0` + `/dev/video0,1,2` (`exynos9820-csis capture`) +
+`/dev/v4l-subdev1` (`s5k2l4 0-0010`) present. Approval manifest unchanged and
+consistent (csis `c1a50173…`, s5k-cis `0940d56d…`, 2l4 fw `b9a47b96…`).
+`/dev/v4l-subdev3` = `s5k3p9 1-002d` present but NOT to be activated (unqualified).
+
+**Running userspace stack:** phoc compositor, PipeWire 1.4.11, WirePlumber 0.5.14,
+xdg-desktop-portal + -gtk (running under `runuser -u nuxel`). No `nuxel_camera_portal_impl`
+service running. `org.nuxel.CameraNative.desktop` (Nuxel Camera, GTK4 py),
+`org.nuxel.Photos.desktop` (Gallery PWA), `org.gnome.Snapshot.desktop` present.
+
+**Pre-existing load:** ksoftirqd/%CPU ~92 + nuxel-ssp-bridge 38% (pre-existing SSP/MCU
+busy-loop, NOT camera-related; noted, out of scope).
+
+### Camera pipeline discovery (root-caused, no writes)
+
+1. **No libcamera installed.** GStreamer 1.26.11 has `bayer2rgb`, `camerabin`,
+   `pipewiresrc/sink`, `gtk4paintablesink`. `ffmpeg`/`ffprobe` present.
+2. **v4l2src is DELIBERATELY disabled:** `/usr/lib64/gstreamer-1.0/libgstvideo4linux2.so.nuxel-disabled`
+   (and `libgstv4l2codecs.so.nuxel-disabled`) — guard scripts `tools/s10plus/a29/nuxel-gstreamer-guard.sh`
+   + `a61/nuxel-mfc-image-verify.sh` rename these to protect the vendor FIMC-IS/MFC
+   MPLANE nodes from generic v4l2src panics (PWNAGE-61000). Tests assert disabled.
+3. **The rear-main CSIS path IS standard-V4L2-compatible (unlike FIMC-IS).** `tools/s10plus/camera-first-light.py`
+   proves `/dev/video0` (`exynos9820-csis capture`) answers `QUERYCAP`, `S_FMT`/`GET_FMT`
+   (fourcc `BA10` = SGRBG10_1X10, 2016x1512, right-aligned 10-bit in 16-bit container),
+   `REQBUFS/QUERYBUF/QBUF/DQBUF/STREAMON/OFF` — the exact path Missions 05/06 qualified
+   (8 unique RAW10 frames, ~34 FPS, sha `6ddeb64e…`). This is NOT the blocked vendor FIMC
+   MPLANE node (video110/111/112); those are a separate dead-end (A52/A53 docs).
+4. **Camera portal `_impl.py` node-name bug:** `discover_fimc_capture_nodes()` matches
+   driver sysfs name containing `"fimc-is"`, but the qualified node is named
+   `exynos9820-csis capture` → `camera_present()` returns False → apps report NO_CAMERA.
+5. **Nuxel Camera app** is a GTK4 Python app that polls bridge `CameraStatus` and, only
+   when `capture_verified`, embeds `pipewiresrc → videoconvert → gtk4paintablesink`.
+   No capture button; relies on a published PipeWire video node.
+
+### Flatpak 401 root cause (reproduced on device)
+
+Reproduced exactly: `curl http://127.0.0.1:8080/api/v1/flatpak/status` → `HTTP 401`
+`{"error":"unauthorized"}`. The Nuxel HTTP bridge (`nuxel-http-bridge.service`, root,
+127.0.0.1:8080, `HTTP_MODE=production`, no static `TOKEN_FILE`) requires a Bearer token
+for all `/api/v1/*` routes; it issues per-session tokens only via ungated
+`POST /api/v1/auth/token`. The device's deployed `nuxel-software` is `0.7.9-beta`
+(584 lines) which sends NO `Authorization` header at all → bridge 401. The repo's
+`services/nuxel-software/nuxel-software` is `0.8.7-beta` (607 lines) which instead reads
+`$CREDENTIALS_DIRECTORY/nuxel-software.token`, but the `systemd-run` transient unit that
+launches it (User=nuxel) never provisions `CREDENTIALS_DIRECTORY`, so it always falls
+into "Open Software from Nuxel Home" / 401. Flathub itself is fine: `flatpak update`
+succeeded (multiple runtimes updated). `org.gnome.Snapshot` Flatpak is NOT installed
+(system or nuxel-user scope); only native RPM `snapshot-49.0-1.fc43.aarch64` is present.
+
+### Plan
+- Phase 4 first (self-contained): make nuxel-software obtain a per-session bearer via
+  `/api/v1/auth/token` (or a properly-provisioned credential) instead of the broken
+  credential-file path; keep loopback auth, never disable TLS/GPG.
+- Phase 2/3: implement a native RAW10→RGB GStreamer provider (v4l2-compatible CSIS node
+  via a guarded source + `bayer2rgb`/`videoconvert`) published through PipeWire; fix the
+  portal node-name match; wire Nuxel Camera preview/capture.
+- Phase 5: GNOME Snapshot via the standard camera portal (already installed as Flatpak).
+- Phase 6/7: owner-first-sight ceremony + persistence; Phase 8: commit to PR #126.
+
 ## 2026-12-18 21:20 CET — First Sight reconciliation (BLOCKED)
 
 Fresh read-only audit found #16 running but runtime inactive; installed sensor and
@@ -1628,3 +1701,118 @@ Security G0 offline suite ALL PASS; no GUI/capture/reboot qualification. Reboots
 flashes 0/0. Missions 12–16 gain no physical acceptance; Mission 07 stays paused.
 See docs/camera/first-sight-intermission-reconciliation.md for exact hashes, HTTP
 evidence, recovery sequence and limitations. No success markers emitted.
+
+## 2026-12-18 21:45 CET — First Sight: rear-main RAW restoration VERIFIED live
+
+Fresh live state (post-reconciliation): kernel #16, `CmaTotal=360448`, runtime
+`active (exited)`, modules loaded with hashes MATCHING the approval manifest
+(s5k-cis `0940d56d…`, exynos9820-csis `c1a50173…`). Only rear-main bound:
+`0-0010` (s5k2l4) + `csis-17030000.camera-csis`; NO unqualified `1-002d` subdev.
+`/dev/video0/1/2` = `exynos9820-csis capture`.
+
+**Critical discovery:** `nuxel-camera-runtime --apply` only loads modules and
+binds subdevices; it does NOT negotiate the media-bus/video format. `camera-m05-negotiate`
+(`tools/s10plus/camera-m05-negotiate.c`, compiled at `/root/cam-m05-negotiate`) is a
+REQUIRED separate step: it S_FMTs the sensor pad to SGRBG10_1X10 2016x1512, the CSIS
+sink/source pads, and the video node to `BA10` 2016x1512 (bytesperline 4032,
+sizeimage 6096384). Without it, STREAMON returns EPIPE and QUERYBUF length is wrong.
+
+**Live RAW acceptance (this session):**
+- `camera-raw-acceptance.py --frames 120` succeeded: 120/120 unique frames, BA10
+  2016x1512, bytesperline 4032, sizeimage 6096384, dma_errors=0, receiver_errors=0.
+- `rawcap 120 4 /dev/video0` (C tool, no per-frame hashing): **120 measured frames,
+  gaps=0, 24.04 FPS** (150 total incl. 30-frame ramp; first_seq 0 → last_seq 149).
+- Post-capture: sensor + CSIS both `suspended` (clean runtime PM), debugfs
+  `dma_errors=0 receiver_errors=0 fatal=0`, no failed systemd units, no kernel
+  panic/SysMMU fault.
+
+Rear-main S5K2L4 genuine RAW10 capture is restored and re-verified live on #16.
+This satisfies the RAW-capture half of `FIRST_SIGHT_REAR_MAIN_RESTORED`; the full
+marker also requires the processed preview path (not yet built). Reboots/flashes 0/0.
+Next: build the native RAW10→RGB userspace provider (Phase 2/3), deploy the
+matched Software credential fix (Phase 3) and install GNOME Camera via Software.
+
+## 2026-12-18 ~22:10 CET — First Sight: native RAW10→NV12 PipeWire provider WORKS live
+
+Built `shell/nuxel-camera-portal/nuxel_camera_provider.py`: a genuine native
+provider that opens `/dev/video0` (`exynos9820-csis`), negotiates the sensor/CSIS
+subdev + video format (SGRBG10/GRBG 10-bit 2016x1512 == fourcc `BA10`), REQBUFS/
+QBUF/STREAMON, DQBUF raw frames, and pushes them through
+`appsrc caps=video/x-bayer,format=grbg10le ! bayer2rgb ! videoconvert ! NV12 !
+queue ! pipewiresink mode=provide`.
+
+**Live verified on #16:** PipeWire node `org.nuxel.Camera.main` (id=58) published
+with `media.class=Video/Source`, format `NV12`, size 2016x1512, framerate 30/1.
+Genuine RAW10 frames from the physical S5K2L4 flow through a software ISP
+(bayer2rgb demosaic) to NV12 color. No v4l2src, no fake frames, no libhybris.
+
+Clean shutdown: sensor+CSIS both `suspended` after teardown, `dma_errors=0
+receiver_errors=0 fatal=0`, PipeWire node removed. Backpressure is bounded
+(queue max-size-buffers=2 leaky=downstream).
+
+Corrected V4L2 constants during bring-up: `V4L2_PIX_FMT_SGRBG10 = 0x30314142`
+("BA10"), subdev S_FMT/G_FMT ioctls `0xC0585605/0xC0585604`, sizeof(v4l2_subdev_format)
+88 bytes. Sensor Bayer pattern is GRBG (confirmed by camera-first-light Bayer
+distribution + driver csis_formats mapping SGRBG10_1X10 ↔ SGRBG10).
+
+Still to do: measured processed FPS, orientation/rotation, AE/AWB/color tuning,
+gate the provider behind the standard camera portal permission, wire Nuxel Camera
+preview+capture, deploy 401 fix, install GNOME Camera, launcher icons, Gallery
+integration, reboot persistence.
+
+## 2026-12-18 ~22:25 CET — First Sight: Software 401 fix DEPLOYED + security verified
+
+Deployed the repo's matched client/bridge set (already committed at HEAD `8aaeaa4c`)
+via the canonical live-deploy tool (scoped `--only-source`):
+- `services/nuxel-bridge/src/api.py` (0.9.80-beta) -> `/usr/lib/nuxel/nuxel-bridge/api.py`
+  (adds `_start_software`/`LoadCredential=nuxel-software.token`, `SOFTWARE_ID`,
+  `native-software` issuer, `FLATPAK_MUTATIONS` gate, org.gnome.Calls removal,
+  org.gnome.Snapshot native-launch mapping).
+- `services/nuxel-software/nuxel-software` (0.8.7-beta) -> `/usr/lib/nuxel/nuxel-software`
+  (reads the provisioned `$CREDENTIALS_DIRECTORY/nuxel-software.token` bearer).
+Rollback: `/var/lib/nuxel/live-deploy/rollback-20261218T205327Z`. Bridge restarted
+cleanly; deployed hashes verified (`4818e148…` api.py, `2f66544a…` software).
+
+**Root cause (confirmed):** the deployed bridge (0.9.73) was missing the
+`native-software` credential launcher, and the deployed Software (0.7.9) sent no
+bearer, so every Flatpak mutation hit the local bridge's 401. Not a Flathub failure.
+
+**Security verified live:**
+- Unauthenticated `POST /api/v1/flatpak/install` -> `HTTP 401 {"error":"unauthorized"}`.
+- Self-bootstrapped (`self-bootstrap` issuer) token for `org.gnome.Software` ->
+  `HTTP 403 {"success":false,"error":"capability_denied"}`. Unrestricted
+  self-bootstrap is NOT a valid mutation authority (matches mission constraint).
+- Only the `native-software`/`nuxel-launcher` issuer (minted by `_start_software`
+  via LoadCredential) may mutate Flatpak.
+- `test-security-g0.py` -> **ALL PASS** (incl. "Software authenticates, installs
+  Snapshot and recognizes completed jobs", "registry keeps Nuxel Phone and Snapshot
+  while hiding legacy Calls", "credential private/copied before cleanup", "expired
+  credential requires reopening").
+
+Remaining for full acceptance: GUI Software install of `org.gnome.Snapshot` through
+the visible app requires an unlocked session (`/apps/exec` returns `session_locked`
+while the device is locked) — deferred to the owner-visible ceremony. Mechanism and
+security are verified; TLS/GPG untouched.
+
+## 2026-12-18 ~22:45 CET — First Sight: full RAW10→JPEG still + video pipeline verified
+
+Extended the provider with `media.role=Camera` on the PipeWire node and a
+`capture_photo()` path (one RAW frame → `bayer2rgb → videoconvert → videoflip →
+jpegenc quality=90 → filesink`). Verified live:
+- Genuine JPEG produced from the physical S5K2L4: 209718 bytes, SOI `ffd8`,
+  ffprobe `codec_name=mjpeg width=1512 height=2016 pix_fmt=gbrp` (portrait after
+  90° clockwise rotation of the 2016x1512 landscape source).
+- Decoded pixel sampling: min=15 max=48 mean=18.1 (non-flat real content; low
+  brightness because the lens is covered/face-down during headless test). Not a
+  blank/fake frame.
+
+Processed preview throughput measured: **14.88 FPS** (software `bayer2rgb`
+demosaic of 2016x1512 GRBG10 on the Exynos 9820, bounded by CPU + pre-existing
+ksoftirqd/SSP load). Raw sensor rate is 24-30 FPS (rawcap `gaps=0` @ 24.04 FPS).
+
+Still to do: fix the deployed `nuxel-camera-portal-impl` node-name match
+(`"fimc-is"` → `"exynos9820-csis"`), wire the provider into the portal/broker so
+apps publish the node on demand, add a shutter capture control to Nuxel Camera,
+install GNOME Camera via Software (needs unlocked session), launcher icons/Calls
+removal, Gallery integration, reboot persistence, owner-visible color/orientation
+verification, and commit/push.
