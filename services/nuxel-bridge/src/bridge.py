@@ -2833,6 +2833,8 @@ class NuxelBridgeService(dbus.service.Object):
         # Request through portal
         granted = self._request_capability_via_portal(app_id, capability)
         if granted:
+            if capability in ('camera:capture', 'camera:preview'):
+                self._camera_provider_control(True)
             return json.dumps({'success': True, 'state': 'granted', 'capability': capability})
         else:
             return json.dumps({'success': False, 'state': 'denied', 'capability': capability})
@@ -2847,6 +2849,37 @@ class NuxelBridgeService(dbus.service.Object):
         """Check if an app has a specific capability (non-interactive)."""
         granted = self._check_capability(app_id, capability)
         return json.dumps({'app_id': app_id, 'capability': capability, 'granted': granted})
+
+    @staticmethod
+    def _camera_provider_control(start: bool) -> bool:
+        """Best-effort start/stop of the qualified native camera provider unit.
+
+        The provider is the single root producer of the genuine rear-main node;
+        starting it here (on the first camera capability grant) keeps the sensor
+        runtime-suspended until an authorized app actually opens the camera.  A
+        scoped polkit rule grants only nuxel-bridge/nuxel this exact unit, so
+        this never escalates into arbitrary service management.  Any failure is
+        non-fatal to the permission flow (the app polls CameraStatus and will
+        still report the honest unverified state).
+        """
+        import subprocess
+        try:
+            cmd = ["/usr/bin/systemctl", "--no-block",
+                   "start" if start else "stop",
+                   "nuxel-camera-provider.service"]
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=10, check=False)
+            return True
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+    def _camera_grants(self, app_id):
+        """True when an app holds camera:capture or camera:preview."""
+        try:
+            return (self._check_capability(app_id, 'camera:capture') or
+                    self._check_capability(app_id, 'camera:preview'))
+        except Exception:
+            return False
     
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
