@@ -290,3 +290,22 @@ Still open: the `GlMeRxParams` object graph (boundary mapped: vtable 0x79dfb0,
 0x791580, rRxIfc 0x475924, static blob 0x7916f0), CNTIN, remaining serializers,
 start/stop, ACK/NACK, the deployment disparity (installed bridge predates the
 GNSS lease code) and the outdoor runner.  Outdoor readiness NOT claimed.
+
+## Session XXII (2026-12-18) — receiver graph pinned + native lifecycle/runner deployed
+
+Baseline `b9beda23`, ending `86689940`.  No acquisition (auth gate absent).
+
+- **Receiver graph pinned** (not a blocker anymore): `GetAllCnstlTrkParams`
+  (0x79dfb0+0x78 → rRxIfc 0x475924 → GlMeRxParamStd 0x791580+0x78 = 0x476da8)
+  returns `dataobj[+0x30] + 0x38 + constellation*0xc8`.  Remaining gap is the
+  *payload value* reconstruction, not a missing dispatch (see
+  PWN-GNSS-TRANSACTION-SERIALIZER.md §12).
+- **New native modules** (zero Android deps): `nuxel_gnss_acquisition.py`
+  (bounded start/stop/ACK/NACK/timeout/cancel lifecycle), `nuxel_gnss_transaction.py`
+  (10 genuine JD records + byte-exact rf/sat surfaces; DAC == reference), and
+  `nuxel_gnss_runner.py` (preflight/dry-run/outdoor, fail-closed).  25 new tests.
+- **Deployed + live-verified**: updated bridge/mcu_owner/meif_framing + 3 GNSS
+  modules; firmware + sensors re-verified post targeted restart; GNSS lease idle.
+- **Still open (block first genuine fix)**: full common/search/tracking payload
+  serializers; CNTIN; RF calibration.  These are payload-value reductions now
+  precisely located.  See PWN-GNSS-SESSION-XXII-OUTDOOR-READINESS.md.
