@@ -338,16 +338,24 @@ class AcquisitionDriverHarness(AsicConfigHarness):
 
         Returns (adds, completed, err, chip_type_value).  `chip_type` selects
         the SetRfType branch used to populate the config:
-          'pike'   -> GL_RF_4755_BRCM (0x22), asic family 3 (BCM47752)
-          'ext_lna'-> GL_RF_4755_BRCM_EXT_LNA (0x23), the gps.xml literal,
-                      which SetRfType does NOT handle (family stays 0)
+          'pike'       -> GL_RF_4755_BRCM (0x22), asic family 3 (BCM47752)
+          'ext_lna'    -> GL_RF_4755_BRCM_EXT_LNA (0x23), the gps.xml literal,
+                          which SetRfType does NOT handle (family stays 0)
+          'production' -> the real beyond2lte path: gps.xml 0x23 normalized to
+                          0x22 by the vendor's own GlDbgCodec /
+                          GlPeAsicCfgData::Deserialize behaviour (see
+                          asic_config_tables.normalize_rf_type_for_config).
+                          Drives SetRfType(0x22) -> Pike family 3.
         No value is fabricated: Add() calls are captured from the real
         GlMeSrdTransaction::Add (0x49541c).
         """
+        from asic_config_tables import normalize_rf_type_for_config
         if chip_type == "pike":
             rf_enum = 0x22
         elif chip_type == "ext_lna":
             rf_enum = 0x23
+        elif chip_type == "production":
+            rf_enum = normalize_rf_type_for_config(0x23)
         else:
             raise ValueError("unknown chip_type %r" % (chip_type,))
         cfg = self.construct_asic_config(self.asic_version)

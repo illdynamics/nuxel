@@ -45,6 +45,44 @@ ENUM_GL_MULTI_CARR_RF_MODE = 0x1  # GL_MULTI_CARR_RF_MODE_L1
 # ASIC identity passed to the config ctor.
 ASIC_VERSION_BCM47752 = 0x004775B0
 
+# Session XXI — RF-type normalization (the "Pike unlock").
+#
+# The beyond2lte gps.xml literal GL_RF_4755_BRCM_EXT_LNA resolves to 0x23.
+# GlMeSrdAsicConfig::SetRfType (0x4a6a38) does NOT handle 0x23 (the jump table
+# at 0x156414 over 0x12..0x24 routes 0x23 to the "not supported" log at
+# 0x4a6be0, leaving the asic family 0).  The vendor *itself* normalizes 0x23
+# to 0x22 (GL_RF_4755_BRCM) at the settings/asic-config boundary:
+#
+#   GlDbgCodec::Write(GL_RF_TYPE const&)   0x2e74f8 @ 0x2e75b0:
+#       cmp w8,#0x23 ; mov w8,#0x22 ; str -> rewrites 0x23 to 0x22
+#   GlDbgCodec::Read(GL_RF_TYPE&)          0x2db0dc @ 0x2db148:
+#       same 0x23 -> 0x22 rewrite
+#   GlPeAsicCfgData::Deserialize           0x3e47b0 @ 0x3e491c..0x3e4940:
+#       w8 = byte & 0xff ; ldrb w9,[x20,#12] ;
+#       if (w9 < 5 && w8 == 0x23) w8 = 0x22 ; str [x19,#104]
+#
+# So the production 4755 branch is the 0x22 Pike branch (family 3, 70 sats,
+# 3 carriers), and the external-LNA behaviour comes from the LNA mask
+# (MultiCarrLnaMask = L1_EXT_ON -> GlSettingsImpl::SetLnaMask @ +68 ->
+# GlSettingsImpl::ExternalLna (0x3890f8) tests (lnaMask & 3) when rfType==0x22;
+# SetPikeLnaMask 0x4ad494 -> [+836], [+23]).
+RF_4755_BRCM = 0x22
+RF_4755_BRCM_1P3V = 0x24
+RF_4755_BRCM_EXT_LNA = 0x23
+
+
+def normalize_rf_type_for_config(rf_type: int, *, pike_flag: int = 0) -> int:
+    """Mirror the vendor's 0x23 -> 0x22 RF-type normalization.
+
+    The matched gpsd rewrites GL_RF_4755_BRCM_EXT_LNA (0x23) to
+    GL_RF_4755_BRCM (0x22) in GlDbgCodec::Read/Write(GL_RF_TYPE) and in
+    GlPeAsicCfgData::Deserialize (the latter guarded by a "w9 < 5" flag).
+    Returns the value that reaches GlMeSrdAsicConfig::SetRfType.
+    """
+    if rf_type == RF_4755_BRCM_EXT_LNA and pike_flag < 5:
+        return RF_4755_BRCM
+    return rf_type
+
 # FrqPlan materialization, recovered from GlSettingsImpl::SetFrequencyPlan
 # (0x387300) jump-table branch for FRQ_PLAN_26MHZ_2PPM_49_152MHZ_300PPB (0x2f):
 #   clock frequency = 49,152,000 Hz (0x2EE0000), 2 ppm + 300 ppb coefficients.

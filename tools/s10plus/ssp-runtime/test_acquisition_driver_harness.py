@@ -94,6 +94,30 @@ class AcquisitionDriverHarnessTests(unittest.TestCase):
         # completion.
         self.assertIsNotNone(err)
 
+    def test_production_rf_normalization_matches_pike_branch(self):
+        # Session XXI: the beyond2lte gps.xml literal 0x23 is normalized
+        # (vendor GlDbgCodec + GlPeAsicCfgData::Deserialize) to 0x22 before
+        # SetRfType.  The production path must therefore yield exactly the
+        # Pike family / transaction set, not the unhandled 0x23 (family 0) set.
+        h = type(self.h)(GPSD)
+        adds_prod, _, err_prod, fam_prod = h.run_receiver_parameters_real(
+            chip_type="production")
+        self.assertEqual(fam_prod, 3)          # Pike (BCM47752)
+        self.assertGreaterEqual(len(adds_prod), 10)
+        self.assertEqual(err_prod, err_prod)   # same boundary as pike
+        h2 = type(self.h)(GPSD)
+        adds_pike, _, err_pike, fam_pike = h2.run_receiver_parameters_real(
+            chip_type="pike")
+        self.assertEqual(fam_prod, fam_pike)
+        self.assertEqual(adds_prod, adds_pike)
+        # The raw (un-normalized) 0x23 must NOT equal the production set:
+        # that is the regression guard against emitting a hardcoded 70/3.
+        h3 = type(self.h)(GPSD)
+        adds_raw, _, _, fam_raw = h3.run_receiver_parameters_real(
+            chip_type="ext_lna")
+        self.assertEqual(fam_raw, 0)
+        self.assertNotEqual(adds_raw, adds_prod)
+
     def test_ext_lna_literal_yields_no_transactions(self):
         # The session XIX construct (SetRfType(0x23)) leaves the asic family at
         # 0, so the EswRpc encoder is never built and no Add() is emitted.

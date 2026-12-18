@@ -291,3 +291,28 @@ graph.  That is the next required object to construct.
 Separately, `SetRfType(0x23)` (the gps.xml EXT_LNA literal) leaves the asic
 family at 0 and the EswRpc encoder unbuilt, so the same walk emits zero Add().
 The EXT_LNA -> Pike normalization is an open resolution point.
+
+---
+
+## 11. Session XXI — RF 0x23 → 0x22 vendor normalization (the Pike unlock)
+
+The beyond2lte gps.xml literal `GL_RF_4755_BRCM_EXT_LNA` (0x23) is normalized to
+`GL_RF_4755_BRCM` (0x22) by the vendor itself at the settings/asic-config codec
+boundary:
+
+| Site | Address | Evidence |
+|---|---|---|
+| `GlDbgCodec::Write(GL_RF_TYPE const&)` | 0x2e74f8 @ 0x2e75b0 | `cmp w8,#0x23; mov w8,#0x22; str` |
+| `GlDbgCodec::Read(GL_RF_TYPE&)` | 0x2db0dc @ 0x2db148 | same rewrite |
+| `GlPeAsicCfgData::Deserialize` | 0x3e47b0 @ 0x3e491c..0x3e4940 | `ldrb w9,[x20,#12]; cmp w9,#5; ccmp w8,#0x23,#0,cc; csel w8,w11(0x22),w8,eq` |
+
+Hence the production branch is the 0x22 Pike branch (family 3, 70 sats,
+3 carriers); `GlSettingsImpl::ExternalLna()` (0x3890f8) gets the LNA mask
+(`MultiCarrLnaMask = L1_EXT_ON`) only on 0x22 (`ldrb [x0,#68] & 3`).
+`asic_config_tables.normalize_rf_type_for_config(0x23) == 0x22`, and the
+acquisition harness `chip_type="production"` drives the normalized path.
+
+The receiver-parameters boundary remains after the 10 genuine Add() calls:
+`GlMeSrdReceiverParameters` vtable 0x79dfb0, `+0x78` = `GetAllCnstlTrkParams`
+(0x4837f0) → `rRxIfc` (0x475924) builds the inline `GlMeRxParam4755Imp` from
+the static default blob 0x7916f0 → `GlMeRxParamStd` vtable 0x791580.

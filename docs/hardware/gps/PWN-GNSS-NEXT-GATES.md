@@ -272,3 +272,21 @@ Test-fixture note: `test_lhd_response.py` needs the owner-local matched vendor
 `lhd` binary at `packs/sensors/acquired/vendor-bin-hw-lhd` (sha256 6362e80d…,
 318024 B; `packs/` is gitignored).  When present: 57 passed, 1 skipped; when
 absent the suite now skips with an explicit fixture reason instead of failing.
+
+## Session XXI (2026-12-18) — Pike unlock: RF 0x23 → 0x22 normalization
+
+Baseline `2d596c2a`.  The Session XX open question "does the vendor normalize
+EXT_LNA to the base 4755 type?" is **answered yes**: matched gpsd rewrites
+`GL_RF_4755_BRCM_EXT_LNA` (0x23) → `GL_RF_4755_BRCM` (0x22) in
+`GlDbgCodec::Write/Read(GL_RF_TYPE)` (0x2e75b0 / 0x2db148) and in
+`GlPeAsicCfgData::Deserialize` (0x3e491c..0x3e4940).  The production branch is
+the 0x22 Pike branch (family 3, 70 sats, 3 carriers); external LNA comes from
+the LNA mask on 0x22.  `asic_config_tables.normalize_rf_type_for_config` and
+`acquisition_driver_harness.run_receiver_parameters_real("production")`
+implement it; tests pin it (`test_rf_type_0x23_normalizes_to_0x22_pike_branch`,
+`test_production_rf_normalization_matches_pike_branch`).
+
+Still open: the `GlMeRxParams` object graph (boundary mapped: vtable 0x79dfb0,
+0x791580, rRxIfc 0x475924, static blob 0x7916f0), CNTIN, remaining serializers,
+start/stop, ACK/NACK, the deployment disparity (installed bridge predates the
+GNSS lease code) and the outdoor runner.  Outdoor readiness NOT claimed.
