@@ -31,3 +31,21 @@ Update current-state doc after each verified milestone and write docs/hardware/g
 
 ## 8. Shared SSP branch work recovered (mandatory early checkpoint)
 The GNSS branch imports the four native downloader/test files from cs/pwn-sens-final at cd0621b0005d0f5577d9e33ed9c64d554a591b1c; inspect these against main, run the extended Makefile check and review live mode safety. Read cs/ssp reports/SSP-06_01-GNSS-SERVICE-REMEDIATION.md, SSP-06_01-MCU-ROOT-CAUSE.md, SSP-06_01-STAGE-06-HANDOFF.md, SSP-05_16-GNSS-POWER-TIMELINE.md and timing/authorization/recovery reports. Fetch the exact source branches, not stale merge-base files. Do not merge the entire sensors branch; coordinate with its agent and reuse proven common lower-layer changes as a single owner. The new persistent unit condition mirrors prior live remediation: runtime authorization file absent by default and no auto-retry. Verify installed unit/hash, disabled state, no boot rail access or READY and no stale bytecode; never auto-create the authorization marker. Treat Stage 06_01 as ROM first light NOT_RUN. Separate S1 ROM-only from S2 download/start, get scoped approval, record correct recovery limits, validate actual ROM and application responses. MCU handshake is not sufficient proof; reconcile report disagreement. Do not write nuxel_bringup or cold-cycle regulator speculatively; audit actual kernel recovery side effects. Work through remaining native acquisition/position tasks even if physical trial awaits approval; do not activate RF/flash or bypass the gate by assuming a prior report authorizes this session.
+
+
+## Session XXIII correction and checkpoint (2026-12-18)
+
+See `docs/hardware/gps/PWN-GNSS-TOTAL-BLOQQAHGEDDON-FINAL-ACCEPTANCE.md`
+for the current acceptance ledger. The real receiver adapter address point is
+0x791570; +0x78 is 0x476cdc (array-base accessor), not 0x476da8.
+Fixing the overly broad math hook and executing rRxIfc lets the bounded
+receiver-parameter slice complete with 271 Add records. Native search/binning
+serializers match all 259 reference outputs; the ten-record native prefix now
+also matches after fixing a missing byte. This does NOT verify full production
+initialization, CNTIN, RF calibration, acquisition ordering or tracking needs.
+The outdoor runner was preparation-only and has no acquisition loop; it now
+fails explicitly even with authorization. No genuine measurements, navigation
+data, absolute pseudoranges, handset fix, app acceptance or reboot qualification
+were obtained. Earlier readiness and completion estimates are superseded by
+these explicit gates. Next: initialized RF subtype/reference-clock and CNTIN
+caller values, common serializers, full start/stop ordering and owner IPC loop.

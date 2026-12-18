@@ -18,7 +18,7 @@ order the real vendor receiver-parameter programmer emits):
        (the point where Session XX/XXI stopped at the receiver-parameters
        object graph ``GetAllCnstlTrkParams`` vtable+0x78).
     3. ``ProgramSearchParameters`` (0x54d190)   per parallel-acquisition channel.
-    4. ``ProgramTrackingParameters`` (0x54d560) per parallel-tracking channel.
+    4. ``ProgramBinningSteps`` (0x54d560) for the binning-step table.
 
   ``GlMeSrdAsicConfig`` (ctor 0x4a6538) selectors produce the RF frequency-plan
   and satellite-init serializers (verified byte-exact in esw_rpc_stream):
@@ -78,7 +78,7 @@ _JD_SM_SET_ALL_ROWS = [
     bytes.fromhex("0500000269690100"),
     bytes.fromhex("060000016e6e0200"),
     bytes.fromhex("0700000000000000"),
-    bytes.fromhex("08000000000001"),
+    bytes.fromhex("0800000000000001"),
 ]
 
 def verified_jd_records() -> List[RpcRecord]:
@@ -130,3 +130,37 @@ def records_to_dac(records: List[RpcRecord]) -> bytes:
         out.append(r.sub_id)
         out.extend(r.payload)
     return bytes(out)
+
+
+def serialize_search_parameters(record: bytes, *, big_endian=False) -> RpcRecord:
+    """Encode a 20-byte sp_param_type input (reference encoder 0x49ab78).
+
+    Input halfwords use the reference ARM64 little-endian struct ABI. Scalar
+    wire halfwords follow the transaction endian flag; packed fields are
+    MSB-first. This encodes supplied fields, not production defaults.
+    """
+    import struct
+    if not isinstance(record, bytes) or len(record) != 20:
+        raise ValueError("search parameter struct must be exactly 20 bytes")
+    half = lambda offset: struct.unpack_from("<H", record, offset)[0]
+    scalar = struct.pack(">HHH" if big_endian else "<HHH",
+                         half(4), half(8), half(12))
+    a, b = half(14), half(18)
+    packed_a = ((a & 7) << 13) | (a >> 3)
+    packed_b = ((record[17] & 15) << 12) | ((b & 1023) << 2) | ((b >> 10) & 3)
+    flags = record[10]
+    payload = (record[:2] + scalar + struct.pack(">HH", packed_a, packed_b)
+               + bytes([record[6], ((record[2] & 31) << 3) | (record[2] >> 5),
+                        ((flags & 15) << 4) | (((flags >> 4) & 1) << 3)
+                        | (((flags >> 5) & 3) << 1) | (flags >> 7), record[16]]))
+    return RpcRecord(JD, 0, payload)
+
+
+def serialize_binning_parameters(record: bytes) -> RpcRecord:
+    """Encode six unsigned bs_param_type bytes and two required zero pads.
+
+    Reference encoder 0x49b980; JD method 4/submethod 1, eight wire bytes.
+    """
+    if not isinstance(record, bytes) or len(record) != 6:
+        raise ValueError("binning parameter struct must be exactly 6 bytes")
+    return RpcRecord(JD, 1, record + b"\x00\x00")

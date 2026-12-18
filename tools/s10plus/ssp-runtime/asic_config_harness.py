@@ -156,7 +156,7 @@ class AsicConfigHarness:
                 return
             # GlDbgMath / GlMath FP helpers (direct bl range): they are
             # implemented with Python math to keep the config arithmetic valid.
-            if 0x2FA000 <= addr <= 0x2FBC00:
+            if addr in self._DBG_MATH:
                 self._dbg_math(uc, addr)
                 return
             # The harness-owned stub page (0x6000000..0x6002000) is used by

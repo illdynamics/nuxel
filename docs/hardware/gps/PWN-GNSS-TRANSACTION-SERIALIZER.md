@@ -352,3 +352,21 @@ dispatch.  No such bytes were fabricated this session; the verified surface
 remains the ten genuine JD `Add` records and the byte-exact
 `rf_set_frequency_plan` / `sat_init` serializers, now assembled by
 `services/nuxel-gnss/src/nuxel_gnss_transaction.py`.
+
+
+## Session XXIII correction and checkpoint (2026-12-18)
+
+See `docs/hardware/gps/PWN-GNSS-TOTAL-BLOQQAHGEDDON-FINAL-ACCEPTANCE.md`
+for the current acceptance ledger. The real receiver adapter address point is
+0x791570; +0x78 is 0x476cdc (array-base accessor), not 0x476da8.
+Fixing the overly broad math hook and executing rRxIfc lets the bounded
+receiver-parameter slice complete with 271 Add records. Native search/binning
+serializers match all 259 reference outputs; the ten-record native prefix now
+also matches after fixing a missing byte. This does NOT verify full production
+initialization, CNTIN, RF calibration, acquisition ordering or tracking needs.
+The outdoor runner was preparation-only and has no acquisition loop; it now
+fails explicitly even with authorization. No genuine measurements, navigation
+data, absolute pseudoranges, handset fix, app acceptance or reboot qualification
+were obtained. Earlier readiness and completion estimates are superseded by
+these explicit gates. Next: initialized RF subtype/reference-clock and CNTIN
+caller values, common serializers, full start/stop ordering and owner IPC loop.

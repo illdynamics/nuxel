@@ -104,7 +104,7 @@ class AcquisitionDriverHarnessTests(unittest.TestCase):
             chip_type="production")
         self.assertEqual(fam_prod, 3)          # Pike (BCM47752)
         self.assertGreaterEqual(len(adds_prod), 10)
-        self.assertEqual(err_prod, err_prod)   # same boundary as pike
+        self.assertIsNotNone(err_prod)   # same boundary as pike
         h2 = type(self.h)(GPSD)
         adds_pike, _, err_pike, fam_pike = h2.run_receiver_parameters_real(
             chip_type="pike")
@@ -117,6 +117,70 @@ class AcquisitionDriverHarnessTests(unittest.TestCase):
             chip_type="ext_lna")
         self.assertEqual(fam_raw, 0)
         self.assertNotEqual(adds_raw, adds_prod)
+
+    def test_real_receiver_adapter_completes_parameter_walk(self):
+        import collections
+        import hashlib
+        import struct
+        h = type(self.h)(GPSD)
+        adds, completed, err, family = h.run_receiver_parameters_real(
+            "production", receiver_adapter=True)
+        self.assertIsNone(err)
+        self.assertTrue(completed)
+        self.assertEqual(family, 3)
+        self.assertEqual(collections.Counter((m, s, n) for m, s, p, n in adds), {
+            (4, 2, 8): 1, (4, 4, 8): 9, (4, 15, 904): 1,
+            (4, 14, 52): 1, (4, 0, 16): 114, (4, 1, 8): 145})
+        # Digest of actual matched-reference Add arguments; no vendor buffer
+        # is stored in this repository. This pins the bounded slice only.
+        digest = hashlib.sha256(b"".join(
+            struct.pack("<III", m, s, n) + p for m, s, p, n in adds)).hexdigest()
+        self.assertEqual(digest,
+            "b5d6ddfed6d3c9dcd41c2806e3ebd31bc10cfaf5a663f4f9f661b637d41153cb")
+        # The adapter's address point is 0x791570, not 0x791580.
+        self.assertEqual(struct.unpack("<Q", h.uc.mem_read(
+            0x791570 + 0x78, 8))[0], 0x476CDC)
+
+    def test_native_search_binning_and_prefix_match_reference(self):
+        import sys
+        from pathlib import Path
+        from unicorn import UC_HOOK_CODE
+        from unicorn.arm64_const import UC_ARM64_REG_X2
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3] /
+                              "services/nuxel-gnss/src"))
+        from nuxel_gnss_transaction import (
+            serialize_search_parameters, serialize_binning_parameters,
+            verified_jd_records)
+        h = type(self.h)(GPSD)
+        inputs = []
+        def capture(uc, addr, size, user):
+            if addr in (0x49AB78, 0x49B980):
+                inputs.append((addr, bytes(uc.mem_read(
+                    uc.reg_read(UC_ARM64_REG_X2),
+                    20 if addr == 0x49AB78 else 6))))
+        hook = h.uc.hook_add(UC_HOOK_CODE, capture)
+        try:
+            adds, completed, err, _ = h.run_receiver_parameters_real(
+                "production", receiver_adapter=True)
+        finally:
+            h.uc.hook_del(hook)
+        self.assertIsNone(err)
+        self.assertTrue(completed)
+        records = [serialize_search_parameters(raw, big_endian=True)
+                   if addr == 0x49AB78 else serialize_binning_parameters(raw)
+                   for addr, raw in inputs]
+        self.assertEqual(len(records), 259)
+        self.assertEqual([(r.method_id, r.sub_id, r.payload) for r in records],
+                         [(m, s, p) for m, s, p, n in adds if s in (0, 1)])
+        self.assertEqual([(r.method_id, r.sub_id, r.payload)
+                          for r in verified_jd_records()],
+                         [(m, s, p) for m, s, p, n in adds[:10]])
+
+    def test_instruction_budget_exhaustion_is_an_error(self):
+        h = type(self.h)(GPSD)
+        err = h._call_fn(0x475924, h.HEAP + 0x80000, count=1)
+        self.assertIn("instruction budget exhausted", err)
+        self.assertFalse(h._returned)
 
     def test_ext_lna_literal_yields_no_transactions(self):
         # The session XIX construct (SetRfType(0x23)) leaves the asic family at

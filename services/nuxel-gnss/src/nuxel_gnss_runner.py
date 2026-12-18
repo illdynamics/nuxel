@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import json
+import math
 import os
 import signal
 import sys
@@ -222,37 +223,20 @@ def outdoor(duration: float, capture_dir: str) -> int:
     # (Exclusive ownership is enforced by the supervisor; this runner never
     #  opens /dev/ttyBCM itself — it coordinates through the shared-owner
     #  bridge, which is the single authority.)
-    log("SHARED OWNERSHIP: supervisor-owned (bridge relays GNSS commands)")
+    log("SHARED OWNERSHIP: not qualified by this preparation runner")
 
     # Gate 4: bounded duration.
-    if duration <= 0 or duration > 600:
+    if not math.isfinite(duration) or duration <= 0 or duration > 600:
         log("ACQUISITION DURATION: INVALID (%s)" % duration)
         log("RESULT: FAIL-CLOSED (bounded duration 1..600s required)")
         return 1
     log("ACQUISITION DURATION: %.1fs" % duration)
 
-    os.makedirs(capture_dir, exist_ok=True)
-    manifest = os.path.join(capture_dir, "manifest.json")
-    with open(manifest, "w") as f:
-        json.dump({
-            "started_at": time.time(),
-            "boot_id": _boot_id(),
-            "duration": duration,
-            "mode": "outdoor",
-            "authorized": True,
-        }, f)
-    log("CAPTURE DIR: %s" % capture_dir)
-
-    # NOTE: the actual on-device acquisition transaction is performed in the
-    # outdoor acquisition session (next agent), which invokes the shared-owner
-    # GNSS queue + the verified acquisition lifecycle.  This runner prepares
-    # the capture manifest and verifies every gate; it does NOT initiate the
-    # satellite acquisition here (that is the next, explicitly-authorized,
-    # agent session's job, and is gated on the acquisition authorization marker
-    # + firmware + exclusive ownership all being live).
-    log("RECEIVER ACKNOWLEDGED: (not yet — acquisition is in the next session)")
-    log("RESULT: PREPARED (gates verified, capture manifest written)")
-    return 0
+    # Do not advertise readiness or create a misleading capture manifest.
+    # The complete verified transaction and shared-owner acquisition loop are
+    # still missing. Authorization alone cannot make this mode operational.
+    log("RESULT: FAIL-CLOSED (complete production transaction and acquisition loop unavailable)")
+    return 2
 
 
 def main(argv=None) -> int:

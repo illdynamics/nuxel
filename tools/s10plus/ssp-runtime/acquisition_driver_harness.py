@@ -276,6 +276,8 @@ class AcquisitionDriverHarness(AsicConfigHarness):
             err = "%r at %#x" % (exc, uc.reg_read(UC_ARM64_REG_PC))
         finally:
             uc.hook_del(hd)
+        if err is None and not self._returned:
+            err = "instruction budget exhausted at %#x" % uc.reg_read(UC_ARM64_REG_PC)
         return err
 
     def probe_rf_type_switch(self):
@@ -327,13 +329,32 @@ class AcquisitionDriverHarness(AsicConfigHarness):
         prog = HEAP + heap_off
         recv = HEAP + heap_off + 0x1000
         self.uc.mem_write(prog, b"\x00" * 0x200)
-        self.uc.mem_write(recv, b"\x00" * 0x2000)
+        if recv_params is None:
+            self.uc.mem_write(recv, b"\x00" * 0x2000)
+        else:
+            recv = recv_params
         err = self._call_fn(FN_RP_PROGRAMMER_CTOR, prog, recv, cfg, 1,
                             count=4000000)
         return prog, recv, err
 
+    def construct_receiver_adapter(self, cfg, heap_off=0x80000):
+        """Execute rRxIfc and its integrity checks against the real config.
+
+        Only the outer interface header is supplied: relocated vtable, null
+        lazy adapter, and config reference. rRxIfc (0x475924) writes the entire
+        inline adapter and points it at the relocated chip-specific tables.
+        This is a bounded function slice, not a full production initialization.
+        No parameter fields or accessor return values are substituted.
+        """
+        recv = self.HEAP + heap_off
+        self.uc.mem_write(recv, b"\x00" * 0x100)
+        self._put64(recv, 0x79DFB0)
+        self._put64(recv + 0x10, cfg)
+        err = self._call_fn(0x475924, recv)
+        return recv, err
+
     def run_receiver_parameters_real(self, chip_type="pike",
-                                     count=80000000):
+                                     count=80000000, receiver_adapter=False):
         """Drive the real 0x54ade8 walk with the real object graph.
 
         Returns (adds, completed, err, chip_type_value).  `chip_type` selects
@@ -367,7 +388,12 @@ class AcquisitionDriverHarness(AsicConfigHarness):
         mgr, err = self.construct_real_transaction_manager(cfg)
         if err:
             return [], False, "manager ctor: %s" % err, family
-        prog, recv, err = self.construct_real_programmer(cfg, None)
+        recv = None
+        if receiver_adapter:
+            recv, err = self.construct_receiver_adapter(cfg)
+            if err:
+                return [], False, "receiver adapter: %s" % err, family
+        prog, recv, err = self.construct_real_programmer(cfg, recv)
         if err:
             return [], False, "programmer ctor: %s" % err, family
         self.add_calls = []

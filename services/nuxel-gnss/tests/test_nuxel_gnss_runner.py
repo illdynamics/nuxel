@@ -36,6 +36,16 @@ class TestOutdoorFailClosed(unittest.TestCase):
         finally:
             runner.AUTH_GATE = real
 
+    def test_authorization_cannot_turn_incomplete_runner_into_success(self):
+        from unittest.mock import patch
+        with patch.object(runner.os.path, "exists", return_value=True), \
+             patch.object(runner, "_json", return_value={"firmware_loaded": True}), \
+             patch.object(runner.os, "makedirs") as mkdir:
+            self.assertEqual(runner.outdoor(60, "/unused"), 2)
+            mkdir.assert_not_called()
+            for duration in (float("nan"), float("inf"), -1, 601):
+                self.assertEqual(runner.outdoor(duration, "/unused"), 1)
+
     def test_outdoor_invalid_duration_fails(self):
         # Authorization gate check comes first; simulate auth present.
         real = runner.AUTH_GATE
