@@ -84,7 +84,7 @@ CHECK(V4L2_PIX_FMT_SGRBG10 == v4l2_fourcc('B','A','1','0'));
                 light.capture(10, 1, buffers=1)
         self.assertEqual(calls, [light.REQBUFS])
 
-    def test_single_buffer_timeout_unwinds(self):
+    def test_single_buffer_never_streams(self):
         calls = []
 
         def ioctl(fd, op, arg):
@@ -95,10 +95,9 @@ CHECK(V4L2_PIX_FMT_SGRBG10 == v4l2_fourcc('B','A','1','0'));
         with mock.patch.object(light.fcntl, 'ioctl', ioctl), mock.patch.object(light.mmap, 'mmap'), \
              mock.patch.object(light, 'allowed'), mock.patch.object(light.select, 'poll') as poll:
             poll.return_value.poll.return_value = []
-            with self.assertRaisesRegex(ValueError, 'timeout'):
+            with self.assertRaisesRegex(ValueError, 'queued replacement'):
                 light.capture(10, 1, buffers=1)
-        self.assertEqual(calls.count(light.QBUF), 1)
-        self.assertEqual(calls[-2:], [light.STREAMON, light.STREAMOFF])
+        self.assertEqual(calls, [light.REQBUFS])
 
     def test_timeout_unwinds(self):
         calls = []

@@ -84,13 +84,13 @@ def diagnostic(raw, width=W, height=H):
     return out, [low, high]
 
 
-def capture(fd, frames, buffers=2):
-    # Two capture buffers plus the driver's separate scratch fit the measured
-    # reserved CMA pool. REQBUFS is authoritative; never alias DMA buffers.
+def capture(fd, frames, buffers=3):
+    # Two hardware slots and a queued replacement fit the measured CMA pool.
+    # The driver retains a slot on starvation; no separate scratch allocation.
     req = bytearray(struct.pack('<5I', buffers, 1, 1, 0, 0))
     fcntl.ioctl(fd, REQBUFS, req)
     count, = struct.unpack_from('<I', req)
-    require(1 <= count <= buffers, 'not enough DMA slots')
+    require(3 <= count <= buffers, 'need two DMA slots and a queued replacement')
     maps = []
     previous = None
     samples = set()
@@ -137,7 +137,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--device', required=True)
     parser.add_argument('--frames', type=int, choices=(1, 2, 8, 300), required=True)
-    parser.add_argument('--buffers', type=int, choices=range(1, 7), default=2)
+    parser.add_argument('--buffers', type=int, choices=range(3, 7), default=3)
     parser.add_argument('--output', type=Path, required=True, help='new private directory')
     parser.add_argument('--yes', required=True, action='store_true', help='owner present and ready')
     args = parser.parse_args()

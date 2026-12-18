@@ -6,9 +6,8 @@
  * Media graph: sensor [0] ---> [0] csis [1] ---> [0] video capture node.
  *
  * The write DMA has a ring of address slots; each finished slot is handed
- * back to userspace and re-armed with the next queued buffer (or a scratch
- * buffer when userspace is too slow; the frame is then dropped and the
- * sequence number skips).
+ * back to userspace only after a replacement is armed. On starvation the
+ * slot remains owned by the driver, the frame is dropped and sequence skips.
  *
  * s10-isppre-hold.ko retains the qualified runtime power-domain lifetime.
  * The downstream kernel restores CMU state through CAL/pmucal on power-up.
@@ -48,9 +47,24 @@
 
 #define DRV_NAME "exynos9820-csis"
 
-static unsigned long bus_hz = 400000000;
-module_param(bus_hz, ulong, 0644);
-MODULE_PARM_DESC(bus_hz, "ISPPRE bus rate while streaming (200 MHz is too slow, the DMA overflows)");
+#define CSIS_BUS_HZ 400000000UL
+
+/* The downstream clk-exynos9820 omits the ISPPRE bus divider (CLKCMU_ISPPRE_BUS)
+ * and drives "UMUX_CLKCMU_ISPPRE_BUS" (clock 380) through a user mux whose only
+ * high-rate parent is that divider. At power-on the divider stays at /16 and the
+ * user mux selects OSC, so every ISPPRE ACLK runs at 26 MHz and the receiver
+ * overflows. The built-in CCF clock (VCLK) cannot reach the divider, but the
+ * documented CAL RA entry point (ra_set_rate) is exported and programs exactly
+ * the mux/divider fields the CCF provider itself uses. The divider is not driven
+ * by any DVFS governor in this kernel (verified), so this is the supported,
+ * provider-consistent way to request the source-verified 400 MHz (PLL_SHARED2_DIV2)
+ * before streaming, with restore on suspend. */
+extern int ra_set_rate(unsigned int id, unsigned int rate);
+extern unsigned int ra_recalc_rate(unsigned int id);
+
+#define CAL_ISPPRE_BUS_DIV    0x05000033 /* CLKCMU_ISPPRE_BUS divider */
+#define CAL_ISPPRE_BUS_USER   0x040100ce /* MUX_CLKCMU_ISPPRE_BUS_USER */
+#define CAL_ISPPRE_OSC_HZ     26000000UL
 static unsigned int settle;
 module_param(settle, uint, 0644);
 MODULE_PARM_DESC(settle, "D-PHY T_HS_SETTLE override (0: Samsung's table for the lane rate)");
@@ -60,9 +74,6 @@ MODULE_PARM_DESC(dc_combo, "D/C-combo PHY lane setup: -1 from the device tree, 0
 static unsigned int vc0_pixel_mode = 1;
 module_param(vc0_pixel_mode, uint, 0644);
 MODULE_PARM_DESC(vc0_pixel_mode, "CSIS image channel pixels per clock: 0 single, 1 dual (Samsung), 2 quad");
-static int pdaf_vc1 = -1;
-module_param(pdaf_vc1, int, 0644);
-MODULE_PARM_DESC(pdaf_vc1, "Configure the PDAF channel VC1 (quad pixel, height/4): -1 from the device tree, 0 off, 1 on");
 /* Keep the previously bounded 10 KiB split. The downstream dynamic 0x480
  * setting caused a hang in Mission 05 and is not qualified for this path. */
 static unsigned int sram_split = 0x280;
@@ -120,12 +131,14 @@ module_param(interleave, uint, 0644);
 #define   DMA_INT_FRM_END	BIT(8)
 #define   DMA_INT_ERROR		BIT(12)
 #define   DMA_INT_ABORT_DONE	BIT(16)
-#define   DMA_INT_OVERLAP	GENMASK(23, 20)
+#define   DMA_INT_OVERLAP	BIT(20) /* only VC0 belongs to this capture queue */
+#define   DMA_INT_DROP		BIT(24)
+#define DMA_OWNED_STATUS		(DMA_IRQ_MASK | DMA_INT_ABORT_DONE | BIT(0))
 #define DMA_CMN_CTRL		0x414
 #define DMA_ERR_CODE            0x418
 #define DMA_OTF_FORMAT		0x41c
 #define DMA_IRQ_MASK		(DMA_INT_FRM_START | DMA_INT_FRM_END | \
-				 DMA_INT_ERROR | DMA_INT_OVERLAP)
+				 DMA_INT_ERROR | DMA_INT_OVERLAP | DMA_INT_DROP)
 
 /* ---- CSISX4 PDP DMA top -------------------------------------------------- */
 #define TOP_ARB_PRI		0x00
@@ -137,7 +150,7 @@ module_param(interleave, uint, 0644);
 #define CSIS_PAD_SINK		0
 #define CSIS_PAD_SRC		1
 #define CSIS_NUM_PADS		2
-#define CSIS_NUM_SLOTS		3
+#define CSIS_NUM_SLOTS		2
 /* The DMA top is shared by all receiver instances. Serialize streams until
  * a common resource manager can arbitrate SRAM, clocks and routing. */
 static DEFINE_MUTEX(csis_stream_lock);
@@ -182,11 +195,12 @@ struct csis {
 	struct regmap *pmu;
 	u32 pmu_phy_offset, phy_reset_bit;
 	bool phy_dc_combo;
-	bool pdaf_vc1;
+	bool mode5;
 	unsigned int lanes, nr_sensors;
 	struct clk *clk[C_NUM];
 	unsigned long old_bus_rate;
 	bool rate_set;
+	unsigned long old_div_rate, old_mux_rate;
 	int irq_csis, irq_dma;
 
 	struct media_device mdev;
@@ -212,14 +226,10 @@ struct csis {
 	spinlock_t qlock;
 	struct list_head queued;
 	struct csis_buffer *slot[CSIS_NUM_SLOTS];
-	void *scratch;
-	dma_addr_t scratch_dma, scratch_phys;
-	bool scratch_mapped;
-	size_t scratch_size;
 	unsigned int cur_slot;
 	u64 frame_ts;
 	u32 sequence;
-	bool frame_error;
+	bool frame_error, frame_active, irqs_quiesced;
 	bool running;
 
 	unsigned long n_done, n_dropped, n_errors, n_csis_errors;
@@ -376,29 +386,50 @@ static int csis_runtime_resume(struct device *dev)
 	struct csis *c = dev_get_drvdata(dev);
 	int ret, i;
 
+	/* genpd has powered ISPPRE before this callback. Program the ISPPRE
+	 * bus divider then the user mux through the exported CAL RA entry point
+	 * so all ISPPRE ACLKs reach the source-verified 400 MHz. Record the prior
+	 * rates for exact restore on suspend. */
+	c->old_bus_rate = clk_get_rate(c->clk[C_BUS]);
+	c->old_div_rate = ra_recalc_rate(CAL_ISPPRE_BUS_DIV);
+	c->old_mux_rate = ra_recalc_rate(CAL_ISPPRE_BUS_USER);
 	ret = clk_prepare_enable(c->clk[C_BUS]);
 	if (ret)
 		return ret;
-	c->old_bus_rate = clk_get_rate(c->clk[C_BUS]);
-	if (bus_hz && bus_hz != c->old_bus_rate) {
-		ret = clk_set_rate(c->clk[C_BUS], bus_hz);
-		if (ret)
-			dev_warn(dev, "cannot set the bus clock to %lu Hz: %d\n",
-				 bus_hz, ret);
-		else
-			c->rate_set = true;
+	c->rate_set = true;
+	ret = ra_set_rate(CAL_ISPPRE_BUS_DIV, CSIS_BUS_HZ);
+	if (!ret)
+		ret = ra_set_rate(CAL_ISPPRE_BUS_USER, CSIS_BUS_HZ);
+	if (ret || ra_recalc_rate(CAL_ISPPRE_BUS_USER) != CSIS_BUS_HZ ||
+	    clk_get_rate(c->clk[C_BUS]) != CSIS_BUS_HZ) {
+		dev_err(dev, "STREAMON blocked: ISPPRE bus=%lu needs %lu Hz (ra=%d div=%u mux=%u)\n",
+			clk_get_rate(c->clk[C_BUS]), CSIS_BUS_HZ, ret,
+			ra_recalc_rate(CAL_ISPPRE_BUS_DIV), ra_recalc_rate(CAL_ISPPRE_BUS_USER));
+		ret = ret ?: -ERANGE;
+		i = C_CSIS;
+		goto err;
 	}
 	for (i = C_CSIS; i <= C_MMU; i++) {
 		ret = clk_prepare_enable(c->clk[i]);
 		if (ret)
 			goto err;
 	}
+	for (i = C_CSIS; i <= C_MMU; i++) {
+		if (clk_get_rate(c->clk[i]) != CSIS_BUS_HZ) {
+			ret = -ERANGE;
+			i = C_MMU + 1;
+			goto err;
+		}
+	}
 	return 0;
 err:
 	while (i-- > C_CSIS)
 		clk_disable_unprepare(c->clk[i]);
-	if (c->rate_set)
+	if (c->rate_set) {
+		ra_set_rate(CAL_ISPPRE_BUS_USER, c->old_mux_rate);
+		ra_set_rate(CAL_ISPPRE_BUS_DIV, c->old_div_rate);
 		clk_set_rate(c->clk[C_BUS], c->old_bus_rate);
+	}
 	c->rate_set = false;
 	clk_disable_unprepare(c->clk[C_BUS]);
 	return ret;
@@ -411,8 +442,11 @@ static int csis_runtime_suspend(struct device *dev)
 
 	for (i = C_MMU; i >= C_CSIS; i--)
 		clk_disable_unprepare(c->clk[i]);
-	if (c->rate_set)
+	if (c->rate_set) {
+		ra_set_rate(CAL_ISPPRE_BUS_USER, c->old_mux_rate);
+		ra_set_rate(CAL_ISPPRE_BUS_DIV, c->old_div_rate);
 		clk_set_rate(c->clk[C_BUS], c->old_bus_rate);
+	}
 	c->rate_set = false;
 	clk_disable_unprepare(c->clk[C_BUS]);
 	return 0;
@@ -518,15 +552,23 @@ static void csis_csi_enable(struct csis *c, u32 width, u32 height)
 
 	writel((min(vc0_pixel_mode, 2U) << 12) | (MIPI_DT_RAW10 << 2), c->regs + CSIS_ISP_CONFIG_CH0);
 	writel((height << 16) | width, c->regs + CSIS_ISP_RESOL_CH0);
-	if (pdaf_vc1 < 0 ? c->pdaf_vc1 : pdaf_vc1) {
+	if (c->mode5) {
+		/* Stock config_module_2l4[5]: PD_MOD3, VC_ONLY. VC1 is
+		 * received at 2016x378 but VC_NOTHING has no DMA consumer.
+		 * Configure all inputs: reset CH2/3 mappings alias VC0. */
 		writel(ISP_QUAD_PIXEL | (MIPI_DT_RAW10 << 2) | 1, c->regs + CSIS_ISP_CONFIG_CH1);
-		writel(((height / 4) << 16) | width, c->regs + CSIS_ISP_RESOL_CH1);
+		writel((378 << 16) | 2016, c->regs + CSIS_ISP_RESOL_CH1);
+		for (i = 2; i < 4; i++) {
+			writel(ISP_DUAL_PIXEL | (0x3f << 2) | i,
+			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
+			writel(0, c->regs + CSIS_ISP_RESOL_CH0 + 0x10 * i);
+		}
 	}
 
 	writel(readl(c->regs + CSIS_INT_SRC0), c->regs + CSIS_INT_SRC0);
 	writel(readl(c->regs + CSIS_INT_SRC1), c->regs + CSIS_INT_SRC1);
-	writel(CSIS_ERR_MASK0, c->regs + CSIS_INT_MSK0);
-	writel(CSIS_ERR_MASK1, c->regs + CSIS_INT_MSK1);
+	writel(0, c->regs + CSIS_INT_MSK0);
+	writel(0, c->regs + CSIS_INT_MSK1);
 
 	rmw(c->regs + CSIS_CMN_CTRL, CMN_UPDATE_SHADOW, CMN_UPDATE_SHADOW);
 	rmw(c->regs + CSIS_CMN_CTRL, CMN_PHY_SEL, 0);
@@ -555,7 +597,8 @@ static void csis_dma_abort(struct csis *c)
 			break;
 		udelay(10);
 	}
-	writel(src, c->dma + DMA_INT_SRC);
+	writel(src & DMA_OWNED_STATUS, c->dma + DMA_INT_SRC);
+	readl(c->dma + DMA_INT_SRC);
 	writel(0, c->dma + DMA_CMN_CTRL);
 }
 
@@ -578,8 +621,9 @@ static void csis_dma_start(struct csis *c, u32 width)
 
 	writel(0, c->dma + DMA_OTF_FORMAT);
 	writel(0, c->dma + DMA_DATA_CTRL); /* OTF input path (stock: CSIS_REG_DMA_INPUT_OTF=0) */
-	writel(DMA_IRQ_MASK, c->dma + DMA_INT_MASK);
-	writel(readl(c->dma + DMA_INT_SRC), c->dma + DMA_INT_SRC);
+	writel(0, c->dma + DMA_INT_MASK);
+	writel(readl(c->dma + DMA_INT_SRC) & DMA_OWNED_STATUS, c->dma + DMA_INT_SRC);
+	readl(c->dma + DMA_INT_SRC);
 	/* All advertised formats use 10 valid bits in a 16-bit container. */
 	writel(0, c->dma + DMA_FMT);
 	writel(width, c->dma + DMA_RESOL);
@@ -587,7 +631,7 @@ static void csis_dma_start(struct csis *c, u32 width)
 	writel(0, c->dma + DMA_FCNTSEQ);
 	rmw(c->dma + DMA_CTRL, DMA_UPDT_FRAMEPTR, 0);
 	for (i = 0; i < c->num_slots; i++) {
-		dma_addr_t addr = c->slot[i] ? c->slot[i]->dma : c->scratch_dma;
+		dma_addr_t addr = c->slot[i]->dma;
 
 		writel(lower_32_bits(addr), c->dma + DMA_ADDR(i));
 	}
@@ -596,8 +640,8 @@ static void csis_dma_start(struct csis *c, u32 width)
 	 * write-only commands, not a readable bitmap of available buffers. */
 	rmw(c->dma + DMA_CTRL, DMA_ENABLE | DMA_UPDT_PTR_EN | DMA_UPDT_FRAMEPTR,
 	    DMA_ENABLE | DMA_UPDT_PTR_EN);
-	dev_info(c->dev, "dma addresses: slot0=%pad scratch=%pad bus=%lu csis=%lu dma=%lu top_dma=%lu mmu=%lu\n",
-		 c->slot[0] ? &c->slot[0]->dma : &c->scratch_dma, &c->scratch_dma,
+	dev_info(c->dev, "dma addresses: slot0=%pad bus=%lu csis=%lu dma=%lu top_dma=%lu mmu=%lu\n",
+		 &c->slot[0]->dma,
 		 clk_get_rate(c->clk[C_BUS]), clk_get_rate(c->clk[C_CSIS]),
 		 clk_get_rate(c->clk[C_DMA]), clk_get_rate(c->clk[C_TOP_DMA]),
 		 clk_get_rate(c->clk[C_MMU]));
@@ -641,14 +685,43 @@ static void csis_snapshot(struct csis *c)
 		c->diag_top[i] = readl(c->top + i * 4);
 }
 
+/* qlock serializes the two handlers, buffer ownership and fatal transition.
+ * Mask the interrupt controller too: a stuck level must not starve STREAMOFF.
+ * Both IRQs are exclusive (not IRQF_SHARED). Balance this depth on restart. */
+static void csis_quiesce_irqs(struct csis *c)
+{
+	if (c->irqs_quiesced)
+		return;
+	c->irqs_quiesced = true;
+	disable_irq_nosync(c->irq_csis);
+	disable_irq_nosync(c->irq_dma);
+}
+
+static void csis_sync_irqs(struct csis *c)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&c->qlock, flags);
+	csis_quiesce_irqs(c);
+	spin_unlock_irqrestore(&c->qlock, flags);
+	synchronize_irq(c->irq_csis);
+	synchronize_irq(c->irq_dma);
+}
+
 static void csis_fail_stream(struct csis *c)
 {
-	csis_snapshot(c);
+	if (c->fatal_error)
+		return;
 	c->fatal_error = true;
+	csis_quiesce_irqs(c);
 	writel(0, c->regs + CSIS_INT_MSK0);
 	writel(0, c->regs + CSIS_INT_MSK1);
 	writel(0, c->dma + DMA_INT_MASK);
+	readl(c->dma + DMA_INT_MASK);
+	readl(c->regs + CSIS_INT_MSK1);
 	rmw(c->dma + DMA_CTRL, DMA_ENABLE | DMA_UPDT_PTR_EN, 0);
+	rmw(c->regs + CSIS_CMN_CTRL, CMN_CSI_EN, 0);
+	csis_snapshot(c);
 	vb2_queue_error(&c->queue);
 }
 
@@ -658,44 +731,57 @@ static irqreturn_t csis_dma_irq(int irq, void *data)
 {
 	struct csis *c = data;
 	struct csis_buffer *done = NULL;
-	u32 src = readl(c->dma + DMA_INT_SRC);
+	u32 src;
 	unsigned long flags;
 	bool err;
 
-	if (!(src & (DMA_IRQ_MASK)))
-		return IRQ_NONE;
+	spin_lock_irqsave(&c->qlock, flags);
+	if (!c->running || c->fatal_error)
+		goto out;
+	src = readl(c->dma + DMA_INT_SRC) & DMA_OWNED_STATUS;
+	/* The bank contains four VCs. Do not clear another VC's status.
+	 * Abort/line status is owned even though it is not normally unmasked. */
 	writel(src, c->dma + DMA_INT_SRC);
+	readl(c->dma + DMA_INT_SRC); /* flush the posted W1C */
+	if (!(src & (DMA_IRQ_MASK | DMA_INT_ABORT_DONE))) {
+		csis_fail_stream(c); /* asserted exclusive IRQ with no owned cause */
+		goto out;
+	}
 
-	if (src & (DMA_INT_ERROR | DMA_INT_OVERLAP)) {
+	if (src & (DMA_INT_ERROR | DMA_INT_OVERLAP | DMA_INT_DROP | DMA_INT_ABORT_DONE)) {
 		c->frame_error = true;
 		c->last_dma = src;
 		c->last_dma_error = readl(c->dma + DMA_ERR_CODE);
-		if (++c->n_errors >= 16) {
-			csis_fail_stream(c);
-			return IRQ_HANDLED;
-		}
+		c->n_errors++;
+		/* DMA ownership is ambiguous after any error; return no good frame. */
+		csis_fail_stream(c);
+		goto out;
 	}
 
-	if ((src & DMA_INT_FRM_END) && !c->fatal_error) {
+	if (src & DMA_INT_FRM_END) {
 		unsigned int slot = c->cur_slot;
 		struct csis_buffer *next;
-		dma_addr_t addr;
 
-		spin_lock_irqsave(&c->qlock, flags);
+		if (!c->frame_active || !c->frame_ts || slot >= c->num_slots) {
+			csis_fail_stream(c);
+			goto out;
+		}
 		done = c->slot[slot];
 		next = list_first_entry_or_null(&c->queued, struct csis_buffer, list);
 		if (next) {
 			list_del(&next->list);
-			addr = next->dma;
+			c->slot[slot] = next;
+			writel(lower_32_bits(next->dma), c->dma + DMA_ADDR(slot));
+			readl(c->dma + DMA_ADDR(slot));
 		} else {
-			addr = c->scratch_dma;
+			/* Retain the completed buffer as DMA-owned and drop this frame.
+			 * Never arm address zero or return a still-armed buffer to VB2. */
+			done = NULL;
 		}
-		c->slot[slot] = next;
-		writel(lower_32_bits(addr), c->dma + DMA_ADDR(slot));
-		spin_unlock_irqrestore(&c->qlock, flags);
 
 		err = c->frame_error;
 		c->frame_error = false;
+		c->frame_active = false;
 		if (done) {
 			done->vb.vb2_buf.timestamp = c->frame_ts;
 			done->vb.sequence = c->sequence;
@@ -710,48 +796,61 @@ static irqreturn_t csis_dma_irq(int irq, void *data)
 	}
 
 	if (src & DMA_INT_FRM_START) {
+		if (c->frame_active) {
+			csis_fail_stream(c);
+			goto out;
+		}
 		c->cur_slot = FIELD_GET(DMA_ACT_FRAMEPTR, readl(c->dma + DMA_ACT_CTRL));
 		if (c->cur_slot >= c->num_slots) {
 			csis_fail_stream(c);
-			return IRQ_HANDLED;
+			goto out;
 		}
 		c->frame_ts = ktime_get_ns();
+		c->frame_active = true;
 	}
+out:
+	spin_unlock_irqrestore(&c->qlock, flags);
 	return IRQ_HANDLED;
 }
 
 static irqreturn_t csis_csi_irq(int irq, void *data)
 {
 	struct csis *c = data;
-	u32 src0 = readl(c->regs + CSIS_INT_SRC0);
-	u32 src1 = readl(c->regs + CSIS_INT_SRC1);
+	u32 src0, src1;
 	u32 frame_ev, err0;
+	unsigned long flags;
 
-	if (!src0 && !src1)
-		return IRQ_NONE;
+	spin_lock_irqsave(&c->qlock, flags);
+	if (!c->running || c->fatal_error)
+		goto out;
+	src0 = readl(c->regs + CSIS_INT_SRC0);
+	src1 = readl(c->regs + CSIS_INT_SRC1);
 	writel(src0, c->regs + CSIS_INT_SRC0);
 	writel(src1, c->regs + CSIS_INT_SRC1);
+	readl(c->regs + CSIS_INT_SRC0);
+	readl(c->regs + CSIS_INT_SRC1);
+	if (!(src0 & CSIS_ERR_MASK0) && !(src1 & CSIS_ERR_MASK1)) {
+		csis_fail_stream(c);
+		goto out;
+	}
 
 	/* Stock v5_2 unmasks receiver FRAMEEND/FRAMESTART lane 0 (SRC0 bits
 	 * 20 and 24): frame boundaries independent of the DMA write path. */
 	frame_ev = src0 & 0x00f00000;
 	err0 = src0 & 0x000fff1f;
 
-	if (frame_ev) {
+	if (frame_ev)
 		c->n_rx_frames++;
-		if (!(c->n_rx_frames % 512))
-			dev_info(c->dev, "receiver frame boundaries: %lu\n", c->n_rx_frames);
-	}
 	if (err0 || (src1 & CSIS_ERR_MASK1)) {
 		c->last_rx0 = src0;
 		c->last_rx1 = src1;
 		c->frame_error = true;
-		if (!(c->n_csis_errors++ % 256))
-			dev_warn_ratelimited(c->dev, "receiver error src0=%08x src1=%08x (%lu so far)\n",
-					     err0, src1, c->n_csis_errors);
+		c->n_csis_errors++;
 	}
-	if (c->n_csis_errors >= 256)
+	if (c->n_csis_errors >= 16)
 		csis_fail_stream(c);
+out:
+	spin_unlock_irqrestore(&c->qlock, flags);
 	return IRQ_HANDLED;
 }
 
@@ -963,16 +1062,23 @@ static int csis_start_streaming(struct csis *c)
 		return link_freq ? link_freq : -EINVAL;
 	}
 
+	c->mode5 = of_device_is_compatible(
+		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
+		"samsung,s5k2l4") && fmt->width == 2016 && fmt->height == 1512 &&
+		link_freq == 676000000 && c->lanes == 4;
+	/* Only this source-backed physical contract is qualified for Mission 05.
+	 * Do not silently apply height/4 or experimental routing to other modes. */
+	if (!c->mode5 || vc0_pixel_mode != 1 || interleave != 2)
+		return -EOPNOTSUPP;
 	if (!mutex_trylock(&csis_stream_lock))
 		return -EBUSY;
 	ret = pm_runtime_resume_and_get(c->dev);
 	if (ret < 0)
 		goto err_unlock;
 
-	/* Count queued buffers first so num_slots and the scratch fallback are
-	 * consistent: a slot with no real queued buffer must have a valid
-	 * scratch DMA address, but every slot backed by a queued buffer never
-	 * consumes scratch. */
+	/* Two hardware slots plus one queued replacement fit in the already
+	 * qualified three-buffer CMA budget. No fourth scratch allocation.
+	 * On starvation the IRQ retains ownership of a slot and drops it. */
 	spin_lock_irqsave(&c->qlock, flags);
 	{
 		struct csis_buffer *tmp;
@@ -980,47 +1086,23 @@ static int csis_start_streaming(struct csis *c)
 		list_for_each_entry(tmp, &c->queued, list)
 			i++;
 	}
-	c->num_slots = clamp(i, 1u, (unsigned int)CSIS_NUM_SLOTS);
-	/* Fill the ring slots from the queue head. */
-	for (i = 0; i < CSIS_NUM_SLOTS; i++) {
-		c->slot[i] = list_first_entry_or_null(&c->queued, struct csis_buffer, list);
-		if (c->slot[i])
-			list_del(&c->slot[i]->list);
+	if (i < CSIS_NUM_SLOTS + 1) {
+		spin_unlock_irqrestore(&c->qlock, flags);
+		ret = -ENOBUFS;
+		goto err_pm;
+	}
+	c->num_slots = CSIS_NUM_SLOTS;
+	for (i = 0; i < c->num_slots; i++) {
+		c->slot[i] = list_first_entry(&c->queued, struct csis_buffer, list);
+		list_del(&c->slot[i]->list);
 	}
 	spin_unlock_irqrestore(&c->qlock, flags);
-
-	/* Fallback scratch only when some slot is left empty. Three 6 MiB
-	 * buffers already saturate the ~18 MiB runtime CMA maxchunk, so a
-	 * separate scratch allocation would otherwise make STREAMON fail. */
-	c->scratch = NULL;
-	c->scratch_mapped = false;
-	c->scratch_dma = 0;
-	for (i = 0; i < c->num_slots; i++) {
-		if (c->slot[i])
-			continue;
-		c->scratch_size = c->fmt.sizeimage;
-		c->scratch = dma_alloc_coherent(c->dev, c->scratch_size,
-						&c->scratch_phys, GFP_KERNEL);
-		if (!c->scratch) {
-			ret = -ENOMEM;
-			goto err_slots;
-		}
-		c->scratch_dma = CSIS_IOVA_BASE;
-		ret = iommu_map(c->domain, c->scratch_dma, c->scratch_phys,
-			PAGE_ALIGN(c->scratch_size), IOMMU_WRITE);
-		if (ret)
-			goto err_slots;
-		c->scratch_mapped = true;
-		dev_info(c->dev, "scratch: physical=%pad iova=%pad size=%zu\n",
-			 &c->scratch_phys, &c->scratch_dma, c->scratch_size);
-		break;
-	}
-
 
 	c->cur_slot = 0;
 	c->sequence = 0;
 	c->frame_ts = 0;
 	c->frame_error = false;
+	c->frame_active = false;
 	c->n_done = c->n_dropped = c->n_errors = c->n_csis_errors = 0;
 	c->n_rx_frames = 0;
 	c->fatal_error = false;
@@ -1034,9 +1116,15 @@ static int csis_start_streaming(struct csis *c)
 		goto err_slots;
 	csis_dma_start(c, fmt->width);
 	csis_csi_enable(c, fmt->width, fmt->height);
-	c->running = true;
 	enable_irq(c->irq_dma);
 	enable_irq(c->irq_csis);
+	spin_lock_irqsave(&c->qlock, flags);
+	c->running = true;
+	c->irqs_quiesced = false;
+	writel(DMA_IRQ_MASK, c->dma + DMA_INT_MASK);
+	writel(CSIS_ERR_MASK0, c->regs + CSIS_INT_MSK0);
+	writel(CSIS_ERR_MASK1, c->regs + CSIS_INT_MSK1);
+	spin_unlock_irqrestore(&c->qlock, flags);
 
 	/* Start the sensor (remote subdev) */
 	ret = v4l2_subdev_call(media_entity_to_v4l2_subdev(remote->entity),
@@ -1048,8 +1136,7 @@ static int csis_start_streaming(struct csis *c)
 	return 0;
 
 err_hw:
-	disable_irq(c->irq_csis);
-	disable_irq(c->irq_dma);
+	csis_sync_irqs(c);
 	c->running = false;
 	csis_csi_disable(c);
 	csis_dma_stop(c);
@@ -1066,14 +1153,6 @@ err_slots:
 			c->slot[i] = NULL;
 		}
 	spin_unlock_irqrestore(&c->qlock, flags);
-	if (c->scratch_mapped) {
-		iommu_unmap(c->domain, c->scratch_dma, PAGE_ALIGN(c->scratch_size));
-		c->scratch_mapped = false;
-	}
-	if (c->scratch) {
-		dma_free_coherent(c->dev, c->scratch_size, c->scratch, c->scratch_phys);
-		c->scratch = NULL;
-	}
 err_pm:
 	pm_runtime_put(c->dev);
 err_unlock:
@@ -1092,8 +1171,7 @@ static void csis_stop_streaming(struct csis *c)
 				 video, s_stream, 0);
 	msleep(40);
 
-	disable_irq(c->irq_csis);
-	disable_irq(c->irq_dma);
+	csis_sync_irqs(c);
 	c->running = false;
 	csis_csi_disable(c);
 	csis_dma_stop(c);
@@ -1116,14 +1194,6 @@ static void csis_stop_streaming(struct csis *c)
 		dev_info(c->dev, "%lu frames, %lu dropped, %lu DMA errors, %lu receiver errors\n",
 			 c->n_done, c->n_dropped, c->n_errors, c->n_csis_errors);
 
-	if (c->scratch_mapped) {
-		iommu_unmap(c->domain, c->scratch_dma, PAGE_ALIGN(c->scratch_size));
-		c->scratch_mapped = false;
-	}
-	if (c->scratch) {
-		dma_free_coherent(c->dev, c->scratch_size, c->scratch, c->scratch_phys);
-		c->scratch = NULL;
-	}
 	pm_runtime_put(c->dev);
 	mutex_unlock(&csis_stream_lock);
 }
@@ -1623,6 +1693,7 @@ static int csis_probe(struct platform_device *pdev)
 	mutex_init(&c->lock);
 	spin_lock_init(&c->qlock);
 	INIT_LIST_HEAD(&c->queued);
+	c->irqs_quiesced = true;
 
 	c->regs = csis_map(pdev, "csis");
 	c->top = csis_map_shared(pdev, "dma-top");
@@ -1661,7 +1732,6 @@ static int csis_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, -EINVAL,
 				     "samsung,pmu-phy-offset / samsung,phy-reset-bit missing\n");
 	c->phy_dc_combo = of_property_read_bool(dev->of_node, "samsung,phy-dc-combo");
-	c->pdaf_vc1 = of_property_read_bool(dev->of_node, "samsung,pdaf-vc1");
 	c->pmu = syscon_regmap_lookup_by_phandle(dev->of_node, "samsung,pmu-syscon");
 	if (IS_ERR(c->pmu))
 		return dev_err_probe(dev, PTR_ERR(c->pmu), "PMU syscon\n");
@@ -1731,7 +1801,7 @@ static int csis_probe(struct platform_device *pdev)
 	c->queue.timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC | V4L2_BUF_FLAG_TSTAMP_SRC_SOE;
 	c->queue.lock = &c->lock;
 	c->queue.dev = dev;
-	c->queue.min_buffers_needed = 1;
+	c->queue.min_buffers_needed = CSIS_NUM_SLOTS + 1;
 	ret = vb2_queue_init(&c->queue);
 	if (ret)
 		goto err_entity;
