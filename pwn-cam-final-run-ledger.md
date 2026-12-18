@@ -1105,3 +1105,137 @@ STREAMON replay), then the three carried defects above.
 BAM-O-METER (subjective): **8/10** — the panic is genuinely gone and a real media device with a bound rear sensor
 exists for the first time, but capture is still unproven, one secondary client misbehaves under `rear_only`, and
 the stack still does not survive a reboot on its own. Actual test evidence above stands on its own.
+
+### ONYX MISSION 04 (2026-12-18 ~01:24–02:20 CET) — REAR-MAIN SENSOR CHIP ID — PASS
+
+Prerequisite satisfied: the ledger's latest checkpoint is MISSION 03 = **PASS** ("GUARDED RUNTIME DEPLOYMENT —
+rear-main live", entry above), with test evidence. Mission 03's inventory was reused, not repeated.
+
+**Repo / PR state.** HEAD `4172c8fc883b4e91b43b418e86d7eaa100fd2a38` == `origin/cs/pwn-cam-final` after
+`git fetch --all --prune`. `git rev-list --left-right --count origin/main...HEAD` = **2 / 38**. PR #126 via `gh api`:
+state=**open**, mergedAt=null, draft=true — kept open/unmerged. Dirty work preserved untouched: modified
+`pwn-cam-final.md`, untracked ONYX-CAMERA-MISSIONS/, cam.md, nuxel-cam2.md.
+
+**Starting live state (read-only, ssh root@10.11.12.99, 01:24 CET).** Same boot as mission 03
+(`724d2cc9-e958-45db-ad84-f0e09e80bcd7`, up 28 min), kernel **#13** `4.14.253-g73727632c863-dirty SMP PREEMPT
+Thu Dec 17 12:05:15 CET 2026`. The mission-03 stack is still up: unit `active (exited)`, `ExecMainStatus=0`,
+invocation `5a74be3b3b8645c19e4b7b8b2ce02f59`; modules s5k_cis(refcount 1), exynos9820_csis, v4l2_fwnode,
+videobuf2_dma_contig, s10_dt_overlay, s10_isppre_hold, mux_gpio, mux_core; `/dev/media0` + video0/1/2 present;
+`v4l-subdev0 = csis-17030000.camera-csis`, `v4l-subdev1 = s5k2l4 0-0010`; I2C `0-0010 -> s5k-cis`, the other four
+clients unbound. Installed hashes unchanged from the mission-03 qualified table: s5k-cis `0940d56d`/336640,
+exynos9820-csis `87f878ce`/429184, s10-dt-overlay `539ef471`/64160, ak7374 `f32f09bc`/250480,
+s10-isppre-hold `561e4a41`/173416, mux-gpio `39a68c9d`/167512. Overlay `5bf9e6e9`; manifest 694 B.
+
+**Diagnostic obstacle (root-caused, not worked around).** `dmesg | grep -i camera` returned nothing: the ring has
+wrapped (8630 lines) — the carried "dmesg wrap" defect. The evidence was recovered from the **persistent journal**
+instead (`journalctl -k -b 0`), which still holds this boot:
+```
+Dec 18 01:07:59 kernel: s5k-cis 0-0010: s5k2l4: model 0x20c4 revision 0xa102
+Dec 18 01:07:59 kernel: exynos9820-csis 17030000.camera-csis: camera ready: video0
+```
+
+**Attempt 1 — userspace chip-ID re-read (initially failed, then PASS).** The first `i2ctransfer` reads of the ID
+registers on `/dev/i2c-0` at `0x10` returned `Error: Sending messages failed: Remote I/O error`, three times.
+Root cause found in source and confirmed live: the sensor is runtime-**suspended**
+(`/sys/bus/i2c/devices/0-0010/power/runtime_status = suspended`, control `auto`), so `s5k_power_off()`
+(`drivers/s10-camera-v4l2/s5k-cis.c:431`) had run — it disables both clocks, restores idle MCLK pinctrl, selects
+`off_i2c` on the adapter's pins and drops all rails. Resuming through the driver's own bounded runtime-PM path
+(`echo on > /sys/bus/i2c/devices/0-0010/power/control`; ops registered at `s5k-cis.c:1235`,
+`SET_RUNTIME_PM_OPS(s5k_power_off, s5k_power_on, NULL)`) made it `active`, and the reads then succeeded:
+```
+i2ctransfer -f -y 0 w2@0x10 0x00 0x00 r2  ->  0x20 0xc4     model  = 0x20c4 (big-endian)
+i2ctransfer -f -y 0 w2@0x10 0x00 0x02 r2  ->  0xa1 0x02     revision = 0xa102
+try1/try2/try3 (reg 0x0000)            ->  0x20 0xc4, 0x20 0xc4, 0x20 0xc4   (stable)
+```
+This is independent of the driver's in-memory `s5k_model` table: the bytes come off the wire. Selectivity on bus 0
+proves the ACK is sensor-specific rather than a stuck bus — `w2@0x11 … r2` and `w2@0x2d … r2` both return
+`Error: Sending messages failed: No such device or address`. Runtime PM was restored to its original state
+(`control=auto`, `runtime_status=suspended`) after evidence collection.
+
+**Genuineness corroboration (three independent sources agree on 0x20c4/0xa102).**
+- Silicon: the two reads above, plus the kernel's own `s5k_check_id()` (`s5k-cis.c:592-617`) which read
+  `S5K_REG_MODEL`/`S5K_REG_REVISION` over real `i2c_transfer` (`:268`) and would have failed the probe with
+  `-ENODEV` on any mismatch.
+- Vendor setfile: `pwn/s5k-firmware-out/s5k2l4.s5k` (sha256 `b9a47b96c806…`, == `S5K2L4_FW_SHA256` at
+  `drivers/s10-camera-v4l2/s5k-fw-manifest.h:5`) begins `53 31 30 53 35 4b 31 00 01 00 c4 20 02 a1` — "S10S5K1"
+  then model `0x20c4`, revision `0xa102`.
+- DT identity: the client's node is still vendor-named `/hsi2c@10860000/fimc-is-2l4@10` with compatible
+  `samsung,s5k2l4`; bus enumeration shows only this sensor on hsi2c@10860000.
+
+**Rail evidence while powered.** All seven supplies demanded by `s5k2l4_supplies[]` came up at exactly the vendor
+voltages, and the retention rail matches `.retention_uv = 1025000`:
+`VDDD_RET_1.0V_CAM=1025000`, `VDDA_2.8V_CAM=2800000`, `VDDA_2.4V_CAM=2400000`, `VDDD_1.0V_CAM=1050000`,
+`VDDAF_COMMON_CAM=3300000`, `VDDIO_1.8V_CAM=1800000`, `VDDQ_1.1V_CAM=1100000`. Power-up order follows
+`s5k_power_on()` (`:340-424`): retention voltage set before enable, per-rail delays (1000–1500 µs after vddq),
+I2C pinctrl `on_i2c`, MCLK pin state, CIS clock enable + `clk_set_rate(26 MHz)` with `-ERANGE` verification, then
+DFTMUX, then reset deassert (`reset_before_clk = false` for 2L4) and a 20 ms settle.
+
+**Sensor subdevice registration (acceptance gate, second half).** New bounded tool
+`tools/s10plus/camera-media-topology.c` — opens one `/dev/mediaN`, enumerates entities with
+`MEDIA_IOC_ENUM_ENTITIES` and pads/links with `MEDIA_IOC_ENUM_LINKS`; read-only, no STREAMON, no QBUF. Built
+natively on device (gcc 15.3.1) against the running kernel's own uapi header:
+`gcc -O2 -Wall -I/root/usbc-kernel-candidate/include/uapi -I …/include -I …/arch/arm64/include` => exit 0, binary
+sha256 `186a60a845806573d797743273bd526d7dba1cac9554d99861a579418970d529`. Output:
+```
+entity 1:  'csis-17030000.camera-csis' type=0x00020000 pads=2
+           link: src e1 p1 (flags 0x6) -> sink e4 p0 (flags 0x5)
+entity 4:  'exynos9820-csis capture'   type=0x00010001 pads=1
+entity 10: 's5k2l4 0-0010'             type=0x00020001 (MEDIA_ENT_F_CAM_SENSOR) pads=1
+           link: src e10 p0 (flags 0x2 = SOURCE) -> sink e1 p0
+entities enumerated: 3
+```
+The sensor is a registered CAM_SENSOR entity whose source pad links into the CSIS sink — the graph the mission-03
+`csis_notify_complete()` fix was meant to create. `/sys/class/video4linux/v4l-subdev1/name` = `s5k2l4 0-0010`.
+
+**Build.** No kernel rebuild or deployment: the qualified mission-03 artifacts are installed and hash-identical, so
+none were touched. Device-staged `s5k-cis.c` sha prefix `d59a3a18` == HEAD's file (verified by hashing both). The
+only build this mission was the userspace topology tool above.
+
+**Tests.** Host: `python3 -m pytest tools/s10plus/tests/test-camera-{handoff,runtime,first-light,dtbo-pack,media}.py -q`
+=> **29 passed, 1 failed**. The single failure is the Linux-only `test_camera-first-light.py::TestLight::test_abi`
+(`fatal error: 'linux/videodev2.h' file not found` on macOS). Re-run natively against the #13 uapi headers using
+the test's own generated source (`gcc -x c -fsyntax-only -I include/uapi -I include -I arch/arm64/include
+/root/cam-m04-abi.c`) => **PASS** (exit 0, only the benign kernel-header warning). Effective offline result:
+**30/30**. The new tool compiles clean under `-Wall`.
+
+**Escalation — `6-002d` (3M3) probe path is inconsistent; four distinct evidence-backed observations.**
+1. Boot 01:07:59: `s5k-cis 6-002d: Error applying setting, reverse things back` then
+   `probe of 6-002d failed with error -22`. The message text comes from `drivers/pinctrl/core.c:1243`
+   (`unapply_new_state:` path), i.e. a pinctrl state application failure — which is *after* the filter.
+2. Manual sysfs bind at 01:49:05 reproduced exactly the same pair of lines for `6-002d`.
+3. A bind at 02:10:11 returned silent `-ENODEV` (`bash: echo: write error: No such device`) — the behaviour the
+   filter predicts.
+4. Sibling clients behave as predicted: binds of `1-002d` (`samsung,s5k3p9`, has of_node) and `6-0010` (**no**
+   of_node at all, like `2-0010`) are silently rejected with no probe log.
+
+The filter is provably compiled into the running module — disassembly of `s5k_probe` in the installed
+`s5k-cis.ko` (`/lib/modules/4.14.253-g73727632c863-dirty/extra/s5k-cis.ko`, mtime 00:55:41) shows
+`tbz w0,#0 → skip`, `bl of_device_get_match_data`, `cmp x0, &s5k2l4_model`, `b.ne → -ENODEV path`, and the staged
+source matches HEAD (`d59a3a18`). Live DT for bus 6: `fimc-is-3m3@2D` (okay, compatible `samsung,s5k3m3`, supplies
+pre/avdd/dvdd/iovdd, `mux-controls` present) and `fimc-is-4ha@10` (**disabled**, compatible `samsung,s5k4ha`, which
+has no entry in `s5k_of_match[]` at `s5k-cis.c:1225-1230`). Per the contract this blocker is escalated rather than
+retried. **Proposed next experiment (mission 05):** add an entry-point `dev_info` in `s5k_probe` printing
+`rear_only`, `of_device_get_match_data(dev)->name`, adapter id and client address; rebuild natively with the
+mission-02 invocation (`make -C /root/usbc-kernel-candidate M=… CC=gcc LD=ld OBJDUMP=objdump NM=nm AR=ar STRIP=strip modules`),
+qualify vermagic + sha256, then `rmmod exynos9820-csis s5k_cis` (CSIS refcount is 0; `s10-isppre-hold` cannot be
+unloaded but is independent) and re-insmod **without a reboot**, binding each of the five clients to record which
+path each takes.
+
+**Observation, not a blocker.** MCLK rate cannot be measured live: `/sys/kernel/debug/clk/` does not exist (no
+CONFIG_CLK_DEBUG), so the 26 MHz claim rests on the in-driver enforcement (`s5k-cis.c:395-398`, `clk_set_rate` +
+`clk_get_rate` check returning `-ERANGE`) plus the functional proof that I2C ACKed and returned a correct ID.
+
+**Result: MISSION 04 = PASS** — genuine S5K2L4 identification at `0-0010` (model `0x20c4`, revision `0xa102`)
+confirmed by kernel log, by an independent userspace I2C read repeated three times, and corroborated by the vendor
+setfile header; sensor subdevice registration confirmed as a CAM_SENSOR media entity linked into the CSIS graph.
+Reboot count this mission: **0**. Flash count: **0**. Hardware writes: none to boot partitions or storage — the
+sensor was powered on/off through its own runtime-PM path and read over I2C only (no sensor register writes).
+Health preserved: 0 failed units, no new pstore records (only the older 23:08 ramoops and 00:56 pmsg), SSH/Wi-Fi/
+modem/display untouched, load average ~13 unchanged. Capture remains unverified — `/dev/media0` and the bound sensor
+are prerequisites only. Next mission: **MISSION 05** — bounded rear-RAW first light on `video0`/`media0`
+(S_FMT/QBUF/DQBUF only, no vendor STREAMON replay), then the escalated `6-002d` probe-path experiment and the two
+carried DT defects (`camera-csis@17090000` disabled + `samsung,exynos982-csis` typo; absent boot persistence).
+BAM-O-METER (subjective): **8/10** — the chip ID is now proven off the wire and not merely asserted by a log line,
+and the media graph is verified entity-by-entity, but no frame has been read, one secondary client's probe path is
+still self-contradictory, and the stack still does not survive a reboot on its own. Actual test evidence above
+stands on its own (30/30 offline gates, live reads measured).

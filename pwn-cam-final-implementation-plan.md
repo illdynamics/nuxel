@@ -210,3 +210,35 @@ enforcement reconfirmed from HEAD sources. Next gate remains MISSION 03 re-run: 
 entity.links list-init defect (`csis_notify_bound` → `media_create_pad_link` on an uninitialized
 link head), rebuild exynos9820-csis (and s5k-cis if touched) against #13, regenerate a non-empty
 approval manifest, then guarded activation on a clean boot. Rollback remains `/root/cam-m02-backup-20261217/`.
+
+## Mission 04 COMPLETE — genuine rear-main chip ID proven (2026-12-18 ~02:15 CET)
+
+Acceptance gate met at `0-0010`: model `0x20c4`, revision `0xa102`, confirmed twice by independent routes — the
+boot-time kernel log recovered from the persistent journal (`journalctl -k -b 0`, because the dmesg ring wrapped),
+and a direct userspace read over `/dev/i2c-0` after resuming the sensor through its own runtime-PM path:
+`w2@0x10 0x00 0x00 r2 -> 0x20 0xc4`, `w2@0x10 0x00 0x02 r2 -> 0xa1 0x02`, stable x3, with `0x11`/`0x2d` on bus 0
+returning ENXIO (so the ACK is sensor-specific). The setfile header of `s5k2l4.s5k` carries the same two values.
+
+Subdevice registration is proven at graph level by the new bounded tool
+`tools/s10plus/camera-media-topology.c`: entity 10 `'s5k2l4 0-0010'`, type `0x00020001` (CAM_SENSOR), one source
+pad linked to the CSIS sink pad of entity 1, which in turn links to `'exynos9820-csis capture'`.
+
+**Diagnostic recipe worth reusing.** When probe logs are missing from dmesg, read `journalctl -k -b <boot>`; and
+when a userspace I2C read returns EIO on a bound sensor, check `/sys/bus/i2c/devices/<dev>/power/runtime_status`
+first — a suspended sensor has MCLK gated and I2C pinctrl in `off_i2c`, so `echo on > …/power/control` is the
+correct bounded way to make the bus live again (restore with `auto`).
+
+**Escalation carried to mission 05 (`6-002d` probe path).** The `rear_only` filter at `s5k-cis.c:1054` should return
+`-ENODEV` for the 3M3 client, and the installed binary provably contains that branch (disassembly of `s5k_probe`:
+`tbz rear_only` → `bl of_device_get_match_data` → `cmp` vs `&s5k2l4_model` → `b.ne` to `-ENODEV`). Yet the same
+client produced `-EINVAL` with a pinctrl rollback (`drivers/pinctrl/core.c:1243`) at boot and again on a manual
+bind at 01:49:05, while a bind at 02:10:11 was silently rejected. Next experiment: add an entry-point `dev_info`
+in `s5k_probe` printing `rear_only`, `of_device_get_match_data(dev)->name`, adapter id and client address; rebuild
+natively with the mission-02 invocation, qualify vermagic + sha256, then `rmmod exynos9820-csis s5k_cis` (CSIS
+refcount is 0) and re-insmod without a reboot to record which path each of the five clients takes.
+
+Unchanged carried items: `camera-csis@17090000` disabled with compatible `samsung,exynos982-csis`; no boot
+persistence (static unit, timer disabled); **capture still unverified**. Reboots this mission 0, flashes 0.
+
+Next gate: MISSION 05 — bounded rear-RAW first light on `video0`/`media0` (S_FMT/QBUF/DQBUF only, no vendor
+STREAMON replay), then the escalated probe-path experiment and the two DT defects.

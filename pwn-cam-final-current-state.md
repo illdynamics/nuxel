@@ -1,6 +1,86 @@
 # PWN CAM FINAL — current state and branch reconciliation
 
 
+## 2026-12-18 ~02:15 CET — ONYX MISSION 04 rear-main chip ID (PASS; supersedes the entries below)
+
+**Acceptance gate met with fresh, independent evidence.** The rear main at `0-0010` is a genuine S5K2L4 and its
+subdevice is genuinely registered. Mission 03 already achieved this at activation time; this mission re-proved it
+by two routes that do not depend on the driver's in-memory model table:
+
+1. **Boot-time kernel evidence recovered from the persistent journal.** The dmesg ring has wrapped (8630 lines,
+   zero camera entries — the carried "dmesg wrap" defect), so `journalctl -k -b 0` was used instead:
+   `Dec 18 01:07:59 kernel: s5k-cis 0-0010: s5k2l4: model 0x20c4 revision 0xa102`, then
+   `exynos9820-csis 17030000.camera-csis: camera ready: video0`. Unit state `active (exited)`,
+   `ExecMainStatus=0`, invocation `5a74be3b3b8645c19e4b7b8b2ce02f59`.
+2. **Userspace I2C re-read, independent of the driver.** The first attempt failed with `Remote I/O error` because
+   the sensor was runtime-**suspended** (`/sys/bus/i2c/devices/0-0010/power/runtime_status = suspended`), so
+   `s5k_power_off()` (`drivers/s10-camera-v4l2/s5k-cis.c:431`) had gated MCLK and set I2C pinctrl to `off_i2c`.
+   Resuming through the driver's own bounded path (`echo on > …/power/control`, runtime ops registered at
+   `s5k-cis.c:1235`) made it active, and then:
+   ```
+   i2ctransfer -f -y 0 w2@0x10 0x00 0x00 r2  ->  0x20 0xc4     (model, big-endian)
+   i2ctransfer -f -y 0 w2@0x10 0x00 0x02 r2  ->  0xa1 0x02     (revision)
+   ```
+   stable across three consecutive reads. Selectivity check on bus 0: `0x11` and `0x2d` both return
+   `No such device or address`, so the ACK at `0x10` is sensor-specific, not a bus artifact. Runtime PM was then
+   restored to its original `auto`/suspended state.
+
+**Corroboration that 0x20c4 really is S5K2L4.** The vendor-derived setfile `pwn/s5k-firmware-out/s5k2l4.s5k`
+(sha256 `b9a47b96…`, == `S5K2L4_FW_SHA256` at `drivers/s10-camera-v4l2/s5k-fw-manifest.h:5`) begins
+`53 31 30 53 35 4b 31 00 01 00 c4 20 02 a1` — ASCII "S10S5K1" followed by model `0x20c4` and revision `0xa102`,
+i.e. the same values the silicon returns. The DT node is still vendor-named `/hsi2c@10860000/fimc-is-2l4@10`
+with compatible `samsung,s5k2l4`. All seven rails came up at exactly the voltages `s5k2l4_supplies[]` demands:
+`VDDD_RET_1.0V_CAM=1025000` (matches `.retention_uv = 1025000`), `VDDA_2.8V_CAM=2800000`, `VDDA_2.4V_CAM=2400000`,
+`VDDD_1.0V_CAM=1050000`, `VDDAF_COMMON_CAM=3300000`, `VDDIO_1.8V_CAM=1800000`, `VDDQ_1.1V_CAM=1100000`.
+
+**Sensor subdevice registration proven by graph enumeration.** New bounded tool
+`tools/s10plus/camera-media-topology.c` (compiled natively on device, gcc 15.3.1, binary sha `186a60a8…`, built
+against `/root/usbc-kernel-candidate/include/uapi/linux/media.h`) enumerates `/dev/media0` via
+`MEDIA_IOC_ENUM_ENTITIES`/`MEDIA_IOC_ENUM_LINKS`:
+```
+entity 1:  'csis-17030000.camera-csis'   type=0x00020000  pads=2
+           link: src e1 p1 -> sink e4 p0
+entity 4:  'exynos9820-csis capture'     type=0x00010001  pads=1
+entity 10: 's5k2l4 0-0010'               type=0x00020001 (MEDIA_ENT_F_CAM_SENSOR)  pads=1
+           link: src e10 p0 (SOURCE) -> sink e1 p0
+```
+So the sensor is a registered CAM_SENSOR entity whose source pad links into the CSIS sink — exactly the graph the
+mission-03 `csis_notify_complete()` fix was supposed to create. `/sys/class/video4linux/v4l-subdev1/name` =
+`s5k2l4 0-0010`.
+
+**Artifacts unchanged (no rebuild, no deploy).** Installed set still matches the mission-03 qualified table:
+s5k-cis `0940d56d`, exynos9820-csis `87f878ce`, s10-dt-overlay `539ef471`, ak7374 `f32f09bc`,
+s10-isppre-hold `561e4a41`, mux-gpio `39a68c9d`; overlay `5bf9e6e9` (13064 B); manifest 694 B. Device-staged
+`s5k-cis.c` sha prefix `d59a3a18` == HEAD. Boot partitions untouched; no flash.
+
+**Tests.** Host: `python3 -m pytest tools/s10plus/tests/test-camera-{handoff,runtime,first-light,dtbo-pack,media}.py -q`
+=> **29 passed, 1 failed**; the only failure is the Linux-only `test_camera-first-light.py::TestLight::test_abi`
+(`fatal error: 'linux/videodev2.h' file not found` on macOS). Re-run natively against the #13 uapi headers using
+the test's own generated source (`gcc -x c -fsyntax-only -I include/uapi -I include -I arch/arm64/include`) =>
+**PASS** (exit 0). Effective offline result: **30/30**. The new topology tool compiles clean with `-Wall`.
+
+**Carried blocker #1 sharpened and escalated (`6-002d` / 3M3).** Four distinct evidence-backed observations now
+contradict each other, so this is escalated rather than retried: boot-time `s5k-cis 6-002d: Error applying
+setting, reverse things back` + `probe of 6-002d failed with error -22` (01:07:59); a manual sysfs bind at
+01:49:05 reproduced the identical `-22`; a bind at 02:10:11 returned silent `-ENODEV` (`write error: No such
+device`). Sibling binds `1-002d` (3P9) and `6-0010` (no of_node) are silently rejected, as the filter predicts.
+The installed module provably contains the filter — disassembly of `s5k_probe` shows `tbz rear_only`,
+`bl of_device_get_match_data`, `cmp` against `&s5k2l4_model`, `b.ne` to the `-ENODEV` path — and the staged
+source matches HEAD. Bus 6 carries `fimc-is-3m3@2D` (okay, `samsung,s5k3m3`) plus `fimc-is-4ha@10` (**disabled**,
+compatible `samsung,s5k4ha`, which is absent from `s5k_of_match[]`).
+
+**Other carried items.** MCLK rate is not measurable live (`/sys/kernel/debug/clk` absent — no CONFIG_CLK_DEBUG);
+it is enforced in-driver at exactly 26 MHz with `-ERANGE` (`s5k-cis.c:395-398`) and the successful ID read is the
+functional proof. `camera-csis@17090000` still disabled with compatible `samsung,exynos982-csis`. Boot persistence
+still absent (static unit, timer not enabled). **Capture remains unverified** — no frame has been read.
+
+Reboots this mission: **0**. Flashes: **0**. Hardware writes: sensor powered on/off through runtime PM only; I2C
+reads only, no sensor register writes. Health preserved: 0 failed units, no new pstore records (only the older
+23:08 ramoops and 00:56 pmsg), SSH/Wi-Fi/modem untouched, load average ~13 unchanged.
+
+Next mission: **MISSION 05** — bounded rear-RAW first light on `video0`/`media0` (S_FMT/QBUF/DQBUF only), plus the
+escalated `6-002d` probe-path experiment and the two carried DT defects.
+
 ## 2026-12-18 ~01:15 CET — ONYX MISSION 03 guarded runtime deployment (PASS; supersedes the entries below)
 
 **Rear-main is live.** Guarded activation through the existing approval workflow succeeded on a clean boot:
