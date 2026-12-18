@@ -245,3 +245,49 @@ Both serializers are byte-exact verified by `test_esw_rpc_stream.py`
 Still open: the gps.xml FrqPlan/RfType -> rf_init_type/rf_rccal_type field-value
 mapping and the remaining Program*/RM/TIM/JD serializers, plus the
 cross-GlReqSm ordering. No command has been sent to hardware.
+
+---
+
+## 10. Session XX — real object-graph walk emits real Add() calls
+
+The prior "zero Add()" blocker was never actually exercised: the Session XIX
+`run_receiver_parameters()` harness crashed on an unimported register
+(`NameError: UC_ARM64_REG_X3`) and, after that, the hand-encoded ARM64 stub for
+`iface->vtable[+0x48]` used the wrong `movk` opcode (0xF2A00000 = 32-bit w0
+instead of 0xF2800000 = x0), truncating the returned builder pointer to 0x140.
+Fixed.  Even so, the synthetic builder had empty vtable slots.
+
+The real product uses a `GlMeSrdTransactionManager` (ctor 0x494a98) which
+constructs the real GlMeSrdTransactionBuilder (+0x20), GlMeSrdPacketManager
+(+0x48), EswRpcEnc (+0x3ba0) and GllRpcDec (+0x3c40) with the relocated
+vtables (manager primary vtable 0x79e450, slot +0x48 = GetTransactionBuilderIfc
+0x495310; builder vtable 0x79e530) and a real
+`GlMeSrdReceiverParametersProgrammer` (ctor 0x5497d4).  `acquisition_driver_harness.py`
+now builds both and drives the real 0x54ade8 walk.
+
+With the Pike asic family (SetRfType 0x22/0x24, family 3) it emits 10 genuine
+`GlMeSrdTransaction::Add` calls before the next real dependency:
+
+```
+method 0x4 (JD) sub 0x2 (tm_set_all)  payload 01 40 30 14 30 00 00 00
+method 0x4 (JD) sub 0x4 (sm_set_all)  00 00 02 07 6e 6e 02 00      (0x6e=110 memory bins)
+                                      01 00 01 06 32 32 00 00
+                                      02 00 01 05 2d 2d 01 00
+                                      03 00 01 04 55 55 00 00
+                                      04 00 00 03 6e 6e 00 00
+                                      05 00 00 02 69 69 01 00
+                                      06 00 00 01 6e 6e 02 00
+                                      07 00 00 00 00 00 00 00
+                                      08 00 00 00 00 00 01
+```
+
+`Add` builds the 3-byte header (§2a) with `header[0]=len&0xff`; the first
+record has length 8 and method 4, sub 2.
+
+It then stops in `ProgramCommonParameters` (0x54b2c8) at 0x54b330 calling
+`[GlMeReceiverParametersIfc vtable+0x78]` — the receiver-parameters/NV object
+graph.  That is the next required object to construct.
+
+Separately, `SetRfType(0x23)` (the gps.xml EXT_LNA literal) leaves the asic
+family at 0 and the EswRpc encoder unbuilt, so the same walk emits zero Add().
+The EXT_LNA -> Pike normalization is an open resolution point.

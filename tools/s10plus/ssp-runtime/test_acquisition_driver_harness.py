@@ -9,6 +9,10 @@ import unittest
 
 GPSD = os.path.expanduser("~/nuxel-gnss-artifacts-DTK9/gpsd")
 GPS_XML = os.environ.get("GPS_XML", "/tmp/gps.xml")
+if not os.path.exists(GPS_XML):
+    _alt = os.path.expanduser("~/nuxel-gnss-artifacts-DTK9/gps.xml")
+    if os.path.exists(_alt):
+        GPS_XML = _alt
 
 
 def _have_all():
@@ -43,14 +47,61 @@ class AcquisitionDriverHarnessTests(unittest.TestCase):
         self.assertEqual(acc["GetMaxNumParallelTrks"], 0x30)  # 48
         self.assertEqual(acc["GetMaxNumParallelSnfs"], 0x14)  # 20
 
-    def test_firmware_gated_limits_stay_zero_without_firmware(self):
-        # These limits are populated by the firmware capability report
-        # (bri_wait4asic_ready), not by offline construction; they must NOT be
-        # fabricated.  Asserting zero here pins the honest boundary.
+    def test_limits_are_populated_by_the_rf_type_branch_not_firmware(self):
+        # Session XX correction: GetMaxNumSats / GetMaxNumCarriers are NOT
+        # firmware-capability gated.  They are populated by SetRfType's per-chip
+        # branch (Pike: GetMaxNumSats=70, GetMaxNumCarriers=3).  They read 0
+        # only because SetRfType(0x23) -- the beyond2lte gps.xml literal
+        # GL_RF_4755_BRCM_EXT_LNA -- is NOT handled by the switch (family 0).
         acc = self.h.capture_config_accessors()
         self.assertEqual(acc["GetMaxNumSats"], 0)
         self.assertEqual(acc["GetMaxNumCarriers"], 0)
+        # Clock is 0 here because SetFrequencyPlan was not driven by this
+        # accessor capture (the 49.152 MHz value comes through SetClockFrequency).
         self.assertEqual(acc["GetClockFrequencyHz"], 0)
+
+    def test_rf_type_switch_has_no_ext_lna_branch_and_pike_fills_limits(self):
+        # Drive SetRfType over the GL_RF_TYPE enum table and read the asic
+        # family [+8] plus the MaxSats/MaxCarriers accessors.
+        sw = self.h.probe_rf_type_switch()
+        # GL_RF_4755_BRCM_EXT_LNA = 0x23 -> unhandled: family 0, no limits.
+        self.assertEqual(sw[0x23], (0, 0, 0))
+        # GL_RF_4755_BRCM (0x22) and GL_RF_4755_BRCM_1P3V (0x24) -> Pike (3)
+        # with the full 47752 parameter set.
+        self.assertEqual(sw[0x22], (3, 70, 3))
+        self.assertEqual(sw[0x24], (3, 70, 3))
+        # 4753 family -> Carp (2), 4752 family -> Sardine (1).
+        self.assertEqual(sw[0x19][0], 2)
+        self.assertEqual(sw[0x15][0], 1)
+
+    def test_real_object_graph_emits_real_add_calls_with_pike_config(self):
+        # Real GlMeSrdTransactionManager + GlMeSrdReceiverParametersProgrammer
+        # over the real relocated config.  With the Pike family the real
+        # 0x54ade8 walk emits GlMeSrdTransaction::Add calls (non-empty real
+        # payloads derived from the config: e.g. memory bins 110 = 0x6e).
+        h = type(self.h)(GPSD)
+        adds, completed, err, family = h.run_receiver_parameters_real(
+            chip_type="pike")
+        self.assertEqual(family, 3)
+        self.assertGreaterEqual(len(adds), 10)
+        # first real Add: method 0x4 (JD) sub 0x2 (tm_set_all)
+        m, s, payload, plen = adds[0]
+        self.assertEqual((m, s, plen), (0x4, 0x2, 8))
+        # later real payloads include the GetNumMemoryBins() value 0x6e (110)
+        self.assertTrue(any(0x6E in a[2] for a in adds))
+        # The walk then reaches the next genuine dependency boundary: the
+        # GlMeReceiverParametersIfc virtual at vtable+0x78, not a fabricated
+        # completion.
+        self.assertIsNotNone(err)
+
+    def test_ext_lna_literal_yields_no_transactions(self):
+        # The session XIX construct (SetRfType(0x23)) leaves the asic family at
+        # 0, so the EswRpc encoder is never built and no Add() is emitted.
+        h = type(self.h)(GPSD)
+        adds, completed, err, family = h.run_receiver_parameters_real(
+            chip_type="ext_lna")
+        self.assertEqual(family, 0)
+        self.assertEqual(len(adds), 0)
 
 
 if __name__ == "__main__":

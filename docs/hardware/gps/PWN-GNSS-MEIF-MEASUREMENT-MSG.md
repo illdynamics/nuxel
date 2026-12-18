@@ -115,3 +115,13 @@ confirmed against a live vendor capture.
 The wire record begins eight bytes into 0x2003; the vendor uses an interior pointer at +0x18. At 0x47f2a8–0x47f2d0 both time words are converted unsigned, at 0x47f3b0–0x47f3d0 the signed integer is scaled by 2^-13 (0x3f20000000000000), and at 0x47f3f8–0x47f418 the second signed integer is scaled by 2^-16/c. At 0x47f4ac–0x47f4c8 the 0x2002 word is converted unsigned and scaled by 2^-16, not 2^-32. At 0x47f580 the header +6 word is checked for 1 before the listener callback; its full semantics are still unknown. These are arithmetic and control-flow facts, not proof of units or GPS time provenance.
 
 `meif_measurement_layout.py` now extracts the raw structure from an isolated MEIF payload, with block/count/record bounds and no guessed padding. It deliberately does not resolve a pseudorange, map constellation selectors to PRNs, interpret validity, or produce a solver observation. The header length convention remains to be verified against actual captures; the parser preserves it and requires the externally delimited bytes to be fully consumed by the blocks. Synthetic fixtures are not handset captures. Do not deploy this as a GNSS provider.
+
+## 5. Session XX status (2026-12-18)
+
+No new measurement-codec work this session: the measurement/absolute-pseudorange
+blocker is unchanged and still requires real receiver observations.  The
+session's acquisition-transaction deliverable is blocked upstream (see
+`PWN-GNSS-SESSION-XX-OUTDOOR-READINESS.md`): the real object-graph walk emits
+10 Add() calls with a Pike config then needs the GlMeReceiverParametersIfc
+graph, and the gps.xml EXT_LNA RF type (0x23) is not handled by SetRfType.
+No fabricated observations, no invented time fields, no network coordinates.

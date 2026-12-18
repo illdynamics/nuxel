@@ -31,6 +31,116 @@ physically blocking facts are:
 Therefore **no receiver-originated fix is claimed**, and no application was made
 to display a fabricated or network-derived coordinate as satellite GNSS.
 
+## Session XX (2026-12-18) — capability/atomic-config correction + real object-graph walk
+
+Baseline `dba6741e`.  No hardware acquisition was run; the owner-authorization
+gate remains absent.  No BAM-A/B/C/D marker is emitted: the ASIC config graph
+is **not** fully resolved (see the RF-type finding) and the acquisition
+transaction sequence is not complete.
+
+### Correction of the Session XIX "firmware-gated" capability claim
+
+Session XIX reported `GetMaxNumSats` / `GetMaxNumCarriers` as firmware-capability
+gated by `bri_wait4asic_ready`.  Session XX drove `SetRfType` over the whole
+`GL_RF_TYPE` enum table and read the accessors directly: the limits are
+**populated by the per-chip `SetRfType` branch**, not by a firmware report:
+
+| RfType enum | asic family (`[cfg+8]`) | GetMaxNumSats | GetMaxNumCarriers |
+|---|---|---|---|
+| 0x22 GL_RF_4755_BRCM | 3 (Pike) | 70 | 3 |
+| 0x23 GL_RF_4755_BRCM_EXT_LNA | **0 (unhandled)** | 0 | 0 |
+| 0x24 GL_RF_4755_BRCM_1P3V | 3 (Pike) | 70 | 3 |
+
+(0x19 GL_RF_4753_BRCM -> family 2 Carp, sats 61; 0x15 GL_RF_4752_* -> family 1
+Sardine, sats 70.)
+
+The beyond2lte `gps.xml` literal `RfType="GL_RF_4755_BRCM_EXT_LNA"` = 0x23 is
+**not handled** by `GlMeSrdAsicConfig::SetRfType`'s switch (table at
+0x156414): idx 17 jumps to 0x4a6be0, the "not supported" log path, leaving the
+asic family at 0.  With asic family 0, `MakeEswRpcEncoderImp` (0x4986c8) never
+builds the EswRpc encoder and `ProgramReceiverParameters` emits **zero**
+`GlMeSrdTransaction::Add` calls (`UcError at 0x498c8c`).
+
+Therefore the Session XIX construct (`SetRfType(0x23)`) was producing an
+*unpopulated* config, not a real one.  Choosing 0x22/0x24 (Pike, BCM47752
+`make-pike ... 4775_B0`) populates the full config and lets the real driver
+walk.  Whether the real product normalizes EXT_LNA -> base RF type before
+`SetRfType` is not yet established: this is an open resolution point, not a
+fabricated value.
+
+### Real transaction-manager object graph
+
+The Session XIX harness used a hand-built synthetic interface whose vtable was
+filled by a stub.  Two bugs in that stub meant the walk never ran: X3/X4 were
+not imported (`NameError`), and `movk` was encoded with the wrong opcode so the
+returned builder pointer was truncated to 0x140.  Fixed here.
+
+Rather than a synthetic interface, Session XX constructs the **real**
+`GlMeSrdTransactionManager` (ctor 0x494a98) — which builds the real
+`GlMeSrdTransactionBuilder` (+0x20), `GlMeSrdPacketManager` (+0x48),
+`EswRpcEnc` (+0x3ba0) and `GllRpcDec` (+0x3c40) with relocated vtables — and
+the real `GlMeSrdReceiverParametersProgrammer` (ctor 0x5497d4), then runs the
+real `ProgramReceiverParameters` (0x54ade8).
+
+With the Pike config the real driver emits **10 genuine Add() calls** before
+hitting the next dependency:
+
+- `method 0x4 (=JD) sub 0x2 (=tm_set_all)` payload `0140301430000000`
+- `method 0x4 sub 0x4 (=sm_set_all)` payloads incl. `000002076e6e0200`
+  (0x6e = 110 = the real `GetNumMemoryBins()` value), then 6-byte SV rows,
+  and a final zero row.
+
+The walk then stops at the `GlMeReceiverParametersIfc` vtable call
+(`[receiver_params vtable+0x78]`) in `ProgramCommonParameters` (0x54b330).
+That receiver-parameters object graph is the next real dependency; it is not
+fabricated.
+
+### Offline test results (this session)
+
+- `pytest` main suites (orientation/gnss/provider/completion/location/maps/mcu):
+  **241 passed** (same as Session XIX baseline).
+- `make -C tools/s10plus/ssp-runtime OUT=/tmp/nuxel-ssp-helpers check`: all
+  unittest suites pass, incl. **6 passed** `test_acquisition_driver_harness.py`
+  (4 prior + 2 new: RF-switch probe, real Add() walk, EXT_LNA zero-Add).
+- `make -C tools/s10plus/ssp-native OUT=/tmp/ssp-offline all check`: passes
+  (8 watchdog, lease 1 skip/no host boot_id, guard T1-T2 PASS/others skip).
+- Node: `tests/pwnage42000/test_geolocation_shim.js` ALL PASS,
+  `tests/a72/test_maps_core.mjs` 17 passed.  Some unrelated `pwa/nuxel-home`
+  Node tests fail from a pre-existing missing-DOM harness (`document.body`
+  undefined) — not touched by this session.
+- 56 `test_lhd_response.py` failures explained: the suite requires the
+  owner-local matched vendor `lhd` binary at
+  `packs/sensors/acquired/vendor-bin-hw-lhd` (sha256 6362e80d…, 318024 B;
+  `packs/` is .gitignored, artifact not committed).  With the artifact placed
+  there: **57 passed, 1 skipped**; without it the suite now skips with an
+  explicit fixture reason instead of 56 indistinguishable failures.
+
+### Live handset state (read-only this session)
+
+- Reachable; kernel `4.14.253-g73727632c863-dirty`; boot_id
+  `463c2a87-4a53-4c0f-9b83-c6957602f4e7`.
+- Exactly one `/dev/ttyBCM` + `/dev/bbd_sensor` owner: `nuxel-ssp-bridge`
+  (PID 12668, `--no-bringup`, child of `nuxel-mcu-supervisor`).
+- `/run/nuxel-mcu/state.json`: `firmware_loaded: true`
+  (`"fresh firmware initialize_mcu ok"`, same boot_id); owner `sensors.json`
+  registered.  The previous "marker absent" was a different marker path
+  (`/run/nuxel/ssp-06_01/…`); supervisor state.json was present.
+- `/run/nuxel/ssp-06_01/gnss-owner-authorized` absent -> no acquisition
+  authorized; no hardware transaction sent.
+
+### Still blocked (honest)
+
+- RF-type resolution for the S10+ gps.xml EXT_LNA literal (0x23) vs Pike
+  (0x22/0x24).  Must be resolved from vendor evidence before claiming config
+  resolution.
+- The `GlMeReceiverParametersIfc` object graph (receiver parameters/NV) needed
+  by `ProgramCommonParameters` for the remaining Add() calls.
+- Firmware capability source: with Pike the limits come from the chip branch;
+  whether a firmware capability report also carries any value remains to be
+  traced from `bri_wait4asic_ready`'s real flow.
+- CNTIN, RF calibration, remaining serializers, start/stop, ACK/NACK; none are
+  recovered yet.
+
 ## Session XIX (2026-12-18) — config graph resolution progress
 
 Baseline `65d209c8`, final HEAD `6a6be0a2` (incremental, pushed). No hardware

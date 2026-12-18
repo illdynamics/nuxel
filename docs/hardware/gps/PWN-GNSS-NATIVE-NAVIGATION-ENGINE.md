@@ -85,3 +85,10 @@ solver, not a guessed or fabricated computation.
 * Production service / GeoClue / portal / Maps integration and privacy gates.
 
 No hardware was touched; no Broadcom binary participates in this solver.
+
+## Session XX status (2026-12-18)
+
+No change to the native navigation engine this session.  It remains exercised
+by offline unit tests only (`test_gnss_navigation.py`); it cannot produce a fix
+until genuine MEIF observations with absolute pseudorange/time are decoded from
+real receiver data.  See `PWN-GNSS-SESSION-XX-OUTDOOR-READINESS.md`.

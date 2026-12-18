@@ -31,6 +31,27 @@ ADDR_ADD = 0x49541C
 ADDR_COMPLETE = 0x495674
 FN_PROGRAM_RECEIVER_PARAMETERS = 0x54ADE8
 
+# Real object-graph constructors recovered from the matched DTK9 gpsd
+# (.gnu_debugdata demangled symbols):
+#   GlMeSrdTransactionManager(GlMeSrdTransportCallbackIf&, GlMeSrdAsicConfigIfc const&, GlEventPump*)
+#       -- builds the real GlMeSrdTransactionBuilder (+0x20), GlMeSrdPacketManager (+0x48),
+#          EswRpcEnc (+0x3ba0) and GllRpcDec (+0x3c40) with relocated vtables.
+#   GlMeSrdReceiverParametersProgrammer(GlMeReceiverParametersIfc&, GlMeSrdAsicConfigIfc const&, bool)
+#       -- stores receiver-params ifc at +8, asic config ifc at +0x10, bool at +0x65.
+FN_TXN_MANAGER_CTOR = 0x494A98
+FN_RP_PROGRAMMER_CTOR = 0x5497D4
+
+# GlMeSrdAsicConfig::[+8] "asic family" enum, set *only* by SetRfType's switch.
+# Session XX verified by direct execution of SetRfType over the GL_RF_TYPE
+# enum table that the gps.xml value GL_RF_4755_BRCM_EXT_LNA = 0x23 hits the
+# "not supported" log branch (0x4a6be0) and leaves the family at 0; the
+# Pike (BCM47752) family is selected by 0x22 (GL_RF_4755_BRCM) or 0x24
+# (GL_RF_4755_BRCM_1P3V).  IsPikeAsicType()==1 then populates the full
+# per-chip parameter set, including GetMaxNumSats=70 / GetMaxNumCarriers=3.
+ASIC_FAMILY_SARDINE = 1
+ASIC_FAMILY_CARP = 2
+ASIC_FAMILY_PIKE = 3
+
 # Accessors the Program* serializers consume, with their recovered addresses
 # (demangled from gpsd .gnu_debugdata, see extend_gnss_symbols.py).
 ACCESSORS = {
@@ -51,6 +72,8 @@ ACCESSORS = {
     0x4AD22C: "GetCarrierSupported",
     0x4AD7F4: "IsMultiCarrSatSupported",
 }
+
+ACCESSORS_INV = {v: k for k, v in ACCESSORS.items()}
 
 
 class AcquisitionDriverHarness(AsicConfigHarness):
@@ -110,6 +133,10 @@ class AcquisitionDriverHarness(AsicConfigHarness):
         import os
         p = os.path.expanduser(
             os.environ.get("GPS_XML", "/tmp/gps.xml"))
+        if not os.path.exists(p):
+            alt = os.path.expanduser("~/nuxel-gnss-artifacts-DTK9/gps.xml")
+            if os.path.exists(alt):
+                p = alt
         with open(p, "rb") as f:
             return f.read()
 
@@ -122,7 +149,8 @@ class AcquisitionDriverHarness(AsicConfigHarness):
         """
         from unicorn.arm64_const import (UC_ARM64_REG_SP, UC_ARM64_REG_LR,
                                          UC_ARM64_REG_X0, UC_ARM64_REG_X1,
-                                         UC_ARM64_REG_X2, UC_ARM64_REG_PC,
+                                         UC_ARM64_REG_X2, UC_ARM64_REG_X3,
+                                         UC_ARM64_REG_X4, UC_ARM64_REG_PC,
                                          UC_ARM64_REG_X30)
         uc = self.uc
         self.add_calls = []
@@ -144,18 +172,38 @@ class AcquisitionDriverHarness(AsicConfigHarness):
         self._put64(builder, builder_vt)
 
         # iface vtable+0x48 -> builder; builder vtable+40 -> little-endian 0.
+        #
+        # Two different consumers:
+        #   iface->vtable[+0x48]()  is called with x0=iface and must RETURN a
+        #       pointer to the GlMeSrdTransactionBuilderIfc-style object.
+        #   builder->vtable[+0x10]() is called from the reliable-transaction
+        #       ctor (0x495418) as a void 'init/reset' step.
+        # The ARM64 stub must encode `movz x0, #lo ; movk x0, #hi, lsl #16`.
+        # NOTE: movk uses bits 5..20 for the imm16 (not bits 0..15); the
+        # Session XIX encoding put hi in bits 0..15 of movk, so x0 came back
+        # as 0x140 instead of 0x300042800 and the next br jumped into data.
         stub_ret = self.STUBPAGE + 0x100
-        hi = (builder >> 16) & 0xFFFF
-        lo = builder & 0xFFFF
+        # Encode the full 64-bit builder address (movz + 3 movk).  ARM64:
+        #   movz x0, #imm16          = 0xD2800000 | imm16<<5 | Rd
+        #   movk x0, #imm16, lsl hw  = 0xF2800000 | hw<<21 | imm16<<5 | Rd
+        # (0xF2A00000 is movk for 32-bit w0; x0 needs sf=1 => 0xF2800000.)
+        movz = 0xD2800000 | ((builder & 0xFFFF) << 5)
+        m1 = 0xF2800000 | (1 << 21) | (((builder >> 16) & 0xFFFF) << 5)
+        m2 = 0xF2800000 | (2 << 21) | (((builder >> 32) & 0xFFFF) << 5)
+        m3 = 0xF2800000 | (3 << 21) | (((builder >> 48) & 0xFFFF) << 5)
         uc.mem_write(stub_ret,
-                     struct.pack("<I", 0xD2800000 | lo)
-                     + struct.pack("<I", 0xF2A00000 | hi)
-                     + struct.pack("<I", 0xD65F03C0))
+                     struct.pack("<I", movz) + struct.pack("<I", m1)
+                     + struct.pack("<I", m2) + struct.pack("<I", m3)
+                     + struct.pack("<I", 0xD65F03C0))  # ret
         self._put64(iface_vt + 0x48, stub_ret)
         stub_zero = self.STUBPAGE + 0x140
         uc.mem_write(stub_zero, struct.pack("<I", 0x2A1F03E0)
                      + struct.pack("<I", 0xD65F03C0))
         self._put64(builder_vt + 40, stub_zero)
+        # builder vtable+0x10: called by the reliable-transaction ctor
+        # (0x495418 br x2).  Real builder's slot does a virtual init; model as
+        # a no-op ret for the bounded walk (documented, not a value).
+        self._put64(builder_vt + 0x10, stub_zero)
 
         stop = self.STUBPAGE + 0x20
         uc.mem_write(stop, b"\x00" * 16)
@@ -184,6 +232,141 @@ class AcquisitionDriverHarness(AsicConfigHarness):
             self.uc.hook_del(h)
         return list(self.add_calls), self.completed, err
 
+
+
+    # -- Session XX: real transaction-manager / programmer object graph ------
+    # The Session XIX `run_receiver_parameters()` used a hand-built fake
+    # "iface" whose vtable was a stub.  Two encoding bugs in that stub made it
+    # crash before the walk began (X3/X4 not imported; `movk` encoded with the
+    # wrong opcode, so the builder pointer was truncated to 0x140), and even
+    # after fixing those the builder had empty vtable slots.  The real product
+    # constructs a GlMeSrdTransactionManager whose ctor builds the
+    # GlMeSrdTransactionBuilder / GlMeSrdPacketManager / EswRpcEnc / GllRpcDec
+    # objects with the relocated vtables.  `run_real_object_graph()` does that
+    # and drives the real 0x54ade8 walk with the real programmer object.
+
+    def _call_fn(self, fn, x0, x1=0, x2=0, x3=0, x4=0, count=4000000):
+        """Run `fn` at fresh SP with the given args; return (err, returned)."""
+        from unicorn import UC_HOOK_CODE
+        from unicorn.arm64_const import (
+            UC_ARM64_REG_SP, UC_ARM64_REG_LR, UC_ARM64_REG_X0,
+            UC_ARM64_REG_X1, UC_ARM64_REG_X2, UC_ARM64_REG_X3,
+            UC_ARM64_REG_X4, UC_ARM64_REG_PC,
+        )
+        uc = self.uc
+        uc.reg_write(UC_ARM64_REG_SP, self.STACK + self.STACKSZ - 0x8000)
+        stop = self.STUBPAGE + 0x40
+        uc.mem_write(stop, b"\x00" * 16)
+        uc.reg_write(UC_ARM64_REG_LR, stop)
+        for reg, val in ((UC_ARM64_REG_X0, x0), (UC_ARM64_REG_X1, x1),
+                         (UC_ARM64_REG_X2, x2), (UC_ARM64_REG_X3, x3),
+                         (UC_ARM64_REG_X4, x4)):
+            uc.reg_write(reg, val)
+        self._returned = False
+
+        def ret_hook(uc_, addr, sz, user):
+            if stop <= addr < stop + 16:
+                self._returned = True
+                uc_.emu_stop()
+        hd = uc.hook_add(UC_HOOK_CODE, ret_hook)
+        err = None
+        try:
+            uc.emu_start(fn, 0, count=count)
+        except Exception as exc:  # noqa: BLE001 - reported, never hidden
+            err = "%r at %#x" % (exc, uc.reg_read(UC_ARM64_REG_PC))
+        finally:
+            uc.hook_del(hd)
+        return err
+
+    def probe_rf_type_switch(self):
+        """Drive SetRfType over the GL_RF_TYPE enum and record the family.
+
+        Returns {enum: (asic_family_at_+8, max_sats, max_carriers)}.  This is
+        the Session XX evidence that 0x23 (GL_RF_4755_BRCM_EXT_LNA, the real
+        beyond2lte gps.xml value) is *not* handled by SetRfType's switch while
+        0x22/0x24 (the 4755 Pike family) are.
+        """
+        from unicorn.arm64_const import UC_ARM64_REG_X0
+        out = {}
+        for rft in range(0x12, 0x12 + 0x13):
+            obj = self.construct_asic_config(self.asic_version)
+            self._run_fn(FN_SET_HW_ASIC_VERSION, obj, self.asic_version,
+                         count=2000000)
+            self.set_rf_type(obj, rft)
+            fam = struct.unpack("<I", self.uc.mem_read(obj + 8, 4))[0]
+            self._run_fn(ACCESSORS_INV["GetMaxNumSats"], obj, 0, count=400000)
+            sats = self.uc.reg_read(UC_ARM64_REG_X0)
+            self._run_fn(ACCESSORS_INV["GetMaxNumCarriers"], obj, 0,
+                         count=400000)
+            carr = self.uc.reg_read(UC_ARM64_REG_X0)
+            out[rft] = (fam, sats, carr)
+        return out
+
+    def construct_real_transaction_manager(self, cfg, heap_off=0x50000):
+        """Construct the real GlMeSrdTransactionManager over `cfg`."""
+        HEAP = self.HEAP
+        mgr = HEAP + heap_off
+        cb_obj = mgr + 0x6000
+        pump_obj = mgr + 0x7000
+        self.uc.mem_write(mgr, b"\x00" * 0x5000)
+        self.uc.mem_write(cb_obj, b"\x00" * 0x1000)
+        self.uc.mem_write(pump_obj, b"\x00" * 0x1000)
+        err = self._call_fn(FN_TXN_MANAGER_CTOR, mgr, cb_obj, cfg, pump_obj,
+                            count=4000000)
+        return mgr, err
+
+    def construct_real_programmer(self, cfg, recv_params, heap_off=0x58000):
+        """Construct the real GlMeSrdReceiverParametersProgrammer over `cfg`.
+
+        `recv_params` is a GlMeReceiverParametersIfc* (see the Session XX
+        boundary: constructing it needs the receiver-parameters object graph
+        that ProgramCommonParameters calls at vtable+0x78).  Pass a zeroed
+        object to record that exact boundary without fabricating values.
+        """
+        HEAP = self.HEAP
+        prog = HEAP + heap_off
+        recv = HEAP + heap_off + 0x1000
+        self.uc.mem_write(prog, b"\x00" * 0x200)
+        self.uc.mem_write(recv, b"\x00" * 0x2000)
+        err = self._call_fn(FN_RP_PROGRAMMER_CTOR, prog, recv, cfg, 1,
+                            count=4000000)
+        return prog, recv, err
+
+    def run_receiver_parameters_real(self, chip_type="pike",
+                                     count=80000000):
+        """Drive the real 0x54ade8 walk with the real object graph.
+
+        Returns (adds, completed, err, chip_type_value).  `chip_type` selects
+        the SetRfType branch used to populate the config:
+          'pike'   -> GL_RF_4755_BRCM (0x22), asic family 3 (BCM47752)
+          'ext_lna'-> GL_RF_4755_BRCM_EXT_LNA (0x23), the gps.xml literal,
+                      which SetRfType does NOT handle (family stays 0)
+        No value is fabricated: Add() calls are captured from the real
+        GlMeSrdTransaction::Add (0x49541c).
+        """
+        if chip_type == "pike":
+            rf_enum = 0x22
+        elif chip_type == "ext_lna":
+            rf_enum = 0x23
+        else:
+            raise ValueError("unknown chip_type %r" % (chip_type,))
+        cfg = self.construct_asic_config(self.asic_version)
+        self._run_fn(FN_SET_HW_ASIC_VERSION, cfg, self.asic_version,
+                     count=2000000)
+        self.set_rf_type(cfg, rf_enum)
+        self.set_config_parameters(cfg, self._load_gps_xml())
+        family = struct.unpack("<I", self.uc.mem_read(cfg + 8, 4))[0]
+        mgr, err = self.construct_real_transaction_manager(cfg)
+        if err:
+            return [], False, "manager ctor: %s" % err, family
+        prog, recv, err = self.construct_real_programmer(cfg, None)
+        if err:
+            return [], False, "programmer ctor: %s" % err, family
+        self.add_calls = []
+        self.completed = False
+        err = self._call_fn(FN_PROGRAM_RECEIVER_PARAMETERS, prog, mgr, cfg,
+                            0, 0, count=count)
+        return list(self.add_calls), self.completed, err, family
 
 if __name__ == "__main__":
     import json

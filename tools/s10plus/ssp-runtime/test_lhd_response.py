@@ -11,6 +11,20 @@ from replay_lhd_response import OWNER, INIT_INTERFACE, PLATFORM
 from check_protocol_replay import frame
 
 BINARY = Path(__file__).resolve().parents[3] / 'packs/sensors/acquired/vendor-bin-hw-lhd'
+# This suite executes the *matched* vendor lhd code under a replay harness; it
+# cannot run without the owner-local G975FXXS9DTK9 `lhd` artifact (sha256
+# 6362e80d1f2ae37c76dd5f468bf08abacb89e1c2d2b80976d5b1c3abbf761dfe,
+# 318024 B).  That artifact is deliberately not committed (proprietary vendor
+# binary, and packs/ is .gitignored).  When it is absent the dependency is
+# reported as a skip with this explicit reason instead of 56 indistinguishable
+# failures.  Restore it by copying the owner-local extraction
+# (~/nuxel-gnss-artifacts-DTK9/lhd) to BINARY.
+_FIXTURE_REASON = (
+    'owner-local matched vendor lhd artifact missing at %s '
+    '(G975FXXS9DTK9 lhd sha256 6362e80d...; not committed -- packs/ is ignored); '
+    'this suite requires the real vendor binary' % BINARY
+)
+_HAVE_FIXTURE = BINARY.is_file()
 VALUES = (0x12345678, 0x9abcdef0, 0x13579bdf)
 BODY = struct.pack('<III', *VALUES)
 
@@ -19,6 +33,7 @@ def kinds(result):
     return [e['kind'] for e in result['events']]
 
 
+@unittest.skipUnless(_HAVE_FIXTURE, _FIXTURE_REASON)
 class SyncInitializerTests(unittest.TestCase):
     RESPONSE = bytes([1, 1, 10, 20, 30, 40, 50, 60])  # SYNTHETIC, not ROM evidence
 
@@ -122,6 +137,7 @@ class SyncInitializerTests(unittest.TestCase):
             r.receive(self.RESPONSE)
 
 
+@unittest.skipUnless(_HAVE_FIXTURE, _FIXTURE_REASON)
 class ReliableQueueTests(unittest.TestCase):
     def test_original_allocator_and_cumulative_ack(self):
         r = ReliableReplay(BINARY)
@@ -234,6 +250,7 @@ class ReliableQueueTests(unittest.TestCase):
         self.assertNotIn('transport_send_boundary', kinds(result))
 
 
+@unittest.skipUnless(_HAVE_FIXTURE, _FIXTURE_REASON)
 class PatchRecordTests(unittest.TestCase):
     @staticmethod
     def record(data=b'abc', address=0x12345678):
@@ -301,6 +318,7 @@ class PatchRecordTests(unittest.TestCase):
         self.assertEqual(result['final_parser_state'], 0)
 
 
+@unittest.skipUnless(_HAVE_FIXTURE, _FIXTURE_REASON)
 class OriginalDecoderTests(unittest.TestCase):
     def test_identity_relocations_and_range_hashes(self):
         result = inspect(BINARY)
@@ -401,6 +419,7 @@ class OriginalDecoderTests(unittest.TestCase):
             Replay(BINARY).run(rpc_record(3, BODY), budget=1)
 
 
+@unittest.skipUnless(_HAVE_FIXTURE, _FIXTURE_REASON)
 class OriginalTransportTests(unittest.TestCase):
     def wire(self, sequence=0, flags=0, details=b'', payload=None):
         if payload is None:
@@ -469,6 +488,7 @@ class OriginalTransportTests(unittest.TestCase):
         self.assertIn('version_callback', kinds(result))
 
 
+@unittest.skipUnless(_HAVE_FIXTURE, _FIXTURE_REASON)
 class FinalVersionTests(unittest.TestCase):
     def test_success_and_failure_both_enter_done(self):
         for asic, expected in ((0x4775b0, True), (0x44775b0, True),
@@ -518,6 +538,7 @@ class FinalVersionTests(unittest.TestCase):
         self.assertEqual(replay.word(PLATFORM + 18824), 0xfffffff0)
 
 
+@unittest.skipUnless(_HAVE_FIXTURE, _FIXTURE_REASON)
 class InternalSyncTests(unittest.TestCase):
     REPLY = bytes([1, 1, 10, 20, 30, 40, 50, 60])
 

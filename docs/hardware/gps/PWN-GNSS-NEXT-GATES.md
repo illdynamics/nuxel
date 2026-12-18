@@ -239,3 +239,36 @@ and pinned by `test_asic_config_harness.py::test_frq_plan_clock_frequency_...`.
 Remaining config-graph gaps (still not fabricated): the count-in (CNTIN) fields
 (`SetCntinConfiguration` 0x4a88b4 -> [+0x38]/[+0x3c]/[+0x3e]) and the
 firmware-capability resource limits (`GetMaxNumSats`/`GetMaxNumCarriers`).
+
+### Session XX — capability claim CORRECTED + real object-graph walk
+
+The last paragraph above is **superseded**.  `GetMaxNumSats` (0x4ad95c, reads
+`[cfg+0x34f]`) and `GetMaxNumCarriers` (0x4ada4c, reads `[cfg+0x351]`) are NOT
+firmware-capability gated.  They are populated by the per-chip branch of
+`GlMeSrdAsicConfig::SetRfType` (0x4a6a38):
+
+  0x22 GL_RF_4755_BRCM          -> asic family 3 (Pike)  sats 70 carriers 3
+  0x24 GL_RF_4755_BRCM_1P3V     -> asic family 3 (Pike)  sats 70 carriers 3
+  0x23 GL_RF_4755_BRCM_EXT_LNA  -> NOT HANDLED, family 0, sats 0 carriers 0
+
+The beyond2lte gps.xml literal `GL_RF_4755_BRCM_EXT_LNA` is 0x23 and hits the
+"not supported" log path (0x4a6be0).  With family 0 no EswRpc encoder is built
+(0x4986c8) and `ProgramReceiverParameters` emits zero `Add()` calls.  Whether
+the real product normalizes EXT_LNA to the base 4755 RF type before
+`SetRfType` is unresolved — do not claim BAM-A until it is.
+
+The harness now constructs the real `GlMeSrdTransactionManager` (0x494a98) and
+real `GlMeSrdReceiverParametersProgrammer` (0x5497d4) and runs the real
+0x54ade8 walk.  With Pike it emits 10 real `Add()` calls (method 0x4 sub 0x2
+`0140301430000000`, then sub 0x4 sm_set_all rows incl. 0x6e=110 memory bins),
+then stops at the `GlMeReceiverParametersIfc` virtual `[vtable+0x78]` in
+`ProgramCommonParameters` (0x54b330).  That receiver-parameters object graph is
+the next dependency (not fabricated).
+
+CNTIN (`SetCntinConfiguration` 0x4a88b4), RF calibration, the remaining
+serializers, start/stop and ACK/NACK remain open.
+
+Test-fixture note: `test_lhd_response.py` needs the owner-local matched vendor
+`lhd` binary at `packs/sensors/acquired/vendor-bin-hw-lhd` (sha256 6362e80d…,
+318024 B; `packs/` is gitignored).  When present: 57 passed, 1 skipped; when
+absent the suite now skips with an explicit fixture reason instead of failing.
