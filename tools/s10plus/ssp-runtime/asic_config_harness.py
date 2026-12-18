@@ -159,7 +159,12 @@ class AsicConfigHarness:
             if 0x2FA000 <= addr <= 0x2FBC00:
                 self._dbg_math(uc, addr)
                 return
-            # Anything leaving the reviewed .text boundary is a real error.
+            # The harness-owned stub page (0x6000000..0x6002000) is used by
+            # subclasses (acquisition_driver_harness) to hold return-value and
+            # stop sentinels; allow it.  Anything else outside the reviewed
+            # .text boundary is a real error.
+            if self.STUBPAGE <= addr < self.STUBPAGE + 0x2000:
+                return
             if addr < 0x274000 or addr > 0x75CE00:
                 raise RuntimeError("unreviewed execution at %#x" % addr)
 

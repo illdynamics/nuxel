@@ -187,3 +187,35 @@ at `[this+0x840]`, output `rf_init_type` at `[this+4]`) and the rccal table to
 emit real `rf_init_type`/`rf_rccal_type`, then feed them through the already
 byte-exact `esw_gcm_rpc_rf_set_frequency_plan` (0x498d88) to capture nonzero
 `GlMeSrdTransaction::Add()` bytes. Hardware gates unchanged (owner absent).
+
+### Session XIX continued — real-config accessor graph captured (Gate A boundary pinned)
+
+The `acquisition_driver_harness.py::capture_config_accessors()` drives the real
+config (ctor + SetHwAsicVersion(0x004775B0) + SetRfType(0x23) +
+SetConfigParameters(gps.xml)) and records each serializer-input accessor.
+Verified real values after offline construction:
+
+- `GetRfType = 0x23`, `GetHwAsicVersion = 0x4775b0`,
+  `GetImageAsicVersion = 0x4775b0` (BCM47752 confirmed).
+- `GetNumMemoryBins = 0x6e` (110), `GetMILengthsMs = 0x3e8` (1000 ms),
+  `GetMaxNumParallelAcqs = 0x10` (16), `GetMaxNumParallelTrks = 0x30` (48),
+  `GetMaxNumParallelSnfs = 0x14` (20).
+- `IsMiniMe = 0`, `IsMultiCarrSatSupported = 0`.
+
+Firmware-capability-gated (stay zero without a live ASIC capability report, and
+are deliberately NOT fabricated):
+
+- `GetMaxNumSats = 0`, `GetMaxNumCarriers = 0`,
+  `GetClockFrequencyHz = 0` (via `[+0x1c]`, set by `SetClockFrequency` 0x4a88c4),
+  `GetSampleClockHz = 0.0` (a *double* returned in D0 from `[+0x30]`, NOT an
+  integer pointer — prior readings misread X0).
+
+Setter signatures recovered for the remaining config graph:
+  `SetClockFrequency(this, u32 clock_hz, u16)` -> [+0x1c], [+0x20]  (0x4a88c4)
+  `SetCntinConfiguration(this, u32, u16, u16)` -> [+0x38], [+0x3c], [+0x3e]  (0x4a88b4)
+
+The FrqPlan `FRQ_PLAN_26MHZ_2PPM_49_152MHZ_300PPB` (0x2f) -> clock/cntin values
+are materialized by the ASIC-init path, not by the config ctor/setters.  The full
+0x54ade8 programmer walk additionally requires the GlReqSm/GlMeSrdCtrlSm
+interface graph (its indirect dispatch reaches a deep .data.rel.ro vtable at
+0x7a9278); that remains the next offline slice, still never fabricated.
