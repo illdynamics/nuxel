@@ -1,5 +1,12 @@
 ## 2026-12-18 — MISSION 07 prerequisite gate (BLOCKED, not started)
 
+## 2026-12-18 — MISSION 07 S5K3P9 implementation status (BLOCKED)
+
+- Board mapping, CIS3/DFTMUX3, reset, VTIO/shared rails and vendor power contract were reconciled against live rev26 DT and stock source. No board mismatch.
+- Native deployable path remains blocked: 3P9 probe is excluded by `rear_only`; CSIS `csis_start_streaming()` is hard-coded to 2L4 mode5; rebuilt `s5k-cis` fails modpost/module ABI qualification with undefined mux/fwnode symbols because the exact-tree `Module.symvers` lacks those exports.
+- No 3P9 chip ID, graph, real RAW frame, or rear-main regression was claimed. Backups are in `/root/cam-m07-pre/`; boot partitions untouched.
+- Next experiment: fix/regenerate exact-tree export metadata, reject modpost warnings, add the pinned 3P9 stream contract, then resume bounded physical acceptance.
+
 - [x] Read Mission 06 checkpoint and verify it is BLOCKED, not PASS/ALREADY_VERIFIED.
 - [x] Confirm live HEAD/kernel/camera state read-only; preserve dirty work.
 - [x] Record board/source evidence for 3P9 mapping, CIS3/DFTMUX3 clocks, reset, VTIO and shared rails.

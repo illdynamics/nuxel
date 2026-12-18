@@ -1,31 +1,28 @@
-## 2026-12-18 ~15:15 CET — ONYX MISSION 06 CMA root-cause + boot fix (BLOCKED pending owner flash)
-
-Mission 06 remains **BLOCKED** (not PASS), now with the blocker fully root-caused
-and a qualified boot fix built, byte-verified, and staged — but **not flashed**.
-
-**HEAD:** `4663e148` on `cs/pwn-cam-final` (world state: this commit; PR #126 open/unmerged).
-
-**Root cause:** native CSIS `vb2_dma_contig` -> `dma_alloc_coherent` -> global default
-CMA (64 MiB, `CONFIG_CMA_SIZE_MBYTES=64`). The global pool is exhausted/fragmented at
-boot by the DRM/GPU udmabuf stack (`nr_free_cma=3`, `cma-reserved used=11631/16384`),
-so the camera's 6 MiB coherent allocation fails (`cma_alloc ... ret: -12`, `maxchunk=4704`
-is a bitmap red herring). No loadable-module fix exists (no exported `cma_*`/CMA-redirect
-symbols; runtime overlay cannot create reserved-memory). Full analysis: `docs/camera/mission06-cma-root-cause.md`.
-
-**Fix (built, not flashed):** `CONFIG_CMA_SIZE_MBYTES 64 -> 128` in `nuxel-drm-kbase.fragment`,
-`nuxel-all.fragment`, `live-required.config`; native on-device rebuild (Image `b32cfbd5…`,
-UTS_RELEASE unchanged `4.14.253-g73727632c863-dirty`, module vermagic preserved). BOOT
-candidate `boot-cma128.img` `7a3c9c58…` and rollback `boot-rollback.img` `7565422b…`
-staged at `/root/cam-m06-cma128/`; target `sda14` (BOOT-only; db/dtbo/recovery untouched).
-
-**Reboots/flashes this mission: 0/0.** No capture attempt, no boot-partition write.
-Health: SSH/kernel #13 intact, no panic.
-
-**Next:** owner approval to flash the qualified BOOT candidate, reboot, verify
-`CmaTotal=131072 kB`, then Phase-6 physical repeatable-capture acceptance.
-BAM-O-METER (subjective): 7/10.
-
 # PWN CAM FINAL — current state and branch reconciliation
+
+## 2026-12-18 ~18:05 CET — ONYX MISSION 07 S5K3P9 qualification (BLOCKED)
+
+**Prerequisite:** Mission 06 PASS is present in the ledger (physical rear-main RAW acceptance, CMA256, reboot-persistent). Current HEAD is `ef8dbe55ca6e25016140de3d67e0661736893879` on `cs/pwn-cam-final`; PR #126 remains open/unmerged.
+
+**Live verification (read-only except reversible runtime files, zero boots):** `ssh nuxel-s10`: kernel `4.14.253-g73727632c863-dirty #16`, `CmaTotal=360448 kB`, `CmaFree=8 kB`, runtime service active, `/dev/media0` and `/dev/v4l-subdev0..1` present, `s5k2l4 0-0010` bound to `s5k-cis`, `1-002d` unbound. Camera runtime parameters: `rear_only=Y`. Installed CSIS v12 `c1a50173…`, sensor `s5k-cis` `0940d56d…`, overlay `50427cb4…`, `s5k3p9.s5k` `23632888…`.
+
+**Board and vendor-source mapping reconciled (SOURCE_VERIFIED):**
+- `hsi2c@10870000/fimc-is-3p9@2D` is the physically unique 3P9 client: compatible `samsung,s5k3p9`, `reg=0x2d`, active-low `reset-gpios=<&gpg0 3 1>`.
+- Native clock contract is `CIS_CLK3` (160) and `DFTMUX3` (154), matching the live DT clocks `<&clock 160>, <&clock 154>` and `clock-names = "mclk", "mclk-mux"`.
+- All five supplies are explicit: `pre=_buck2` (VDD_EXT_1P3_PB02), `avdd=_ldo15` (VDDA_2.8V_WIDESUB), `dvdd=_ldo4` (VDDD_1.05V_WIDESUB), `iovdd=_ldo8` (VDDIO_1.8V_WIDESUB), and `vtio=_ldo6` (VDDIO_1.8V_VT). 3P9 shares the `_buck2` pre-rail and the VTIO/VDDIO rail with other camera sensors; no concurrent ownership was exercised.
+- Vendor `fimc-is-device-module-3p9.c` power sequence matches active-low reset, all rails including conditional VTIO, `on_i2c`, reset deassert, MCLK/DFTMUX enable, and ~26 MHz sensor clock; modes are 4-lane, 2054 Mbps/lane (`1027000000 Hz` link), VC_ONLY, PD_NONE. The native `s5k3p9_modes[0]` uses the same 1,027 MHz link and 559,619,048 pixel rate; the installed 3P9 firmware header matches native model `0x3109`, revision `0xa101`. No new board/clock/regulator mismatch was found.
+
+**Native implementation gaps found (not deployed):**
+1. `drivers/s10-camera-v4l2/s5k-cis.c:1054` currently rejects every non-2L4 client when `rear_only=1`; an on-device candidate that adds 3P9 to this filter was built, but is not loadable/deployable because of the ABI/symbol blocker below.
+2. `drivers/s10-camera-v4l2/exynos9820-csis.c` `csis_start_streaming()` accepts only the 2L4 mode5 contract (`samsung,s5k2l4`, 2016x1512, 676 MHz). Its 3P9 2304x1728/1027 MHz path is not qualified and `STREAMON` would return `-EOPNOTSUPP`.
+3. The source candidate for the 3P9 probe filter and the unchanged driver built as a module, but `modpost` reports six undefined mux/fwnode symbols (`devm_mux_control_get`, `mux_control_select`, `mux_control_deselect`, `v4l2_fwnode_endpoint_parse`, `v4l2_fwnode_endpoint_alloc_parse`, `v4l2_fwnode_endpoint_free`) plus the CSIS `vb2_dma_contig_memops` warning; `/root/usbc-kernel-candidate/Module.symvers` lacks those entries while the installed dependency modules contain the versioned CRCs. No candidate was installed or loaded.
+4. No 3P9 graph entity (the only graph is `s5k2l4 0-0010` -> CSIS0), no genuine 3P9 chip-ID read, no 3P9 RAW frame, and no 3P9 STREAMON/OFF shutdown test exist. Rear-main was not re-run this mission.
+
+**Tests:** host camera handoff/runtime/first-light/dtbo-pack/diagnostic suites passed (29 passed in this run; see ledger for exact commands). Device module builds exited 0 but are **FAILED post-build qualification** because of 7 undefined-symbol warnings. No new runtime install was made; backups remain in `/root/cam-m07-pre/`. Live CSIS/sensor/overlay/runtime hashes were rechecked unchanged after the failed qualification attempts.
+
+**Reboots/flashes this mission: 0/0.** No boot-critical write, no register write, no GPIO/regulator toggle, no forced probe, no frame capture, no privacy/security gate changes. Device remains healthy on #16 with runtime active.
+
+**Remaining blocker:** produce a cleanly linked, hash-qualified `s5k-cis` (and a separately source-backed CSIS 3P9 stream path), then re-run the guarded runtime and bounded physical tests. Escalation and exact commands are in the ledger. **Result: MISSION 07 = BLOCKED.** BAM-O-METER (subjective, separate): **6/10** — board mapping and native contract were reconciled and the exact deployment blocker was isolated, but no 3P9 silicon or frame was qualified.
 
 ## 2026-12-18 ~14:42 CET — ONYX MISSION 07 prerequisite gate (BLOCKED before implementation)
 
