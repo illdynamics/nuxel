@@ -344,3 +344,47 @@ resolve provider-owned clock lifecycle and IRQ quiescence, then complete stock
 routing/DMA comparison before selecting a minimal correction and ABI build.
 Optical participation and all physical acceptance checks remain pending.
 Mission 06 not started.
+
+
+## 2026-12-18 ~12:56 CET — MISSION 05 PHYSICAL FIRST LIGHT (PASS)
+
+**Genuine physical S5K2L4 RAW10 first light achieved.** The complete chain is now
+verified end-to-end on the unchanged #13 kernel, with no boot-partition flash.
+
+**Root cause of the final blocker (corrected from the prior "ERR_LOST_FE_CH1" label).**
+`src1=0x200` is `HRESOL_MISMATCH` on receiver CH1 (SRC1[11:8] in
+`sensor/csi2/fimc-is-hw-csi-v5_2.h`), not "lost frame end". The S5K2L4 mode5 native
+stream emits VC0 image (2016x1512 dual) + VC1 PDAF (2016x378 quad); the receiver must
+configure all four CH inputs (stock `csi_hw_s_config`). The prior watchdog came from
+the naive `pdaf_vc1=1` + unmanaged ISPPRE bus, both now removed.
+
+**Clock lifecycle fixed without a flash.** The downstream Exynos9820 clock binding omits
+the ISPPRE bus divider, so `clk_exynos9820` drives clock 380 (UMUX_CLKCMU_ISPPRE_BUS) via
+a user mux whose only high-rate parent is the orphaned divider (DIVRATIO=15 -> 25 MHz).
+No CCF clock, devfreq node write, or `cal_clk_setrate`/`cal_dfs_set_rate` export can reach
+it (`dvfs_int` min_freq is read-only; the DVFS LUT leaves this domain at power-on default).
+The fix uses the exported CAL RA entry point (`ra_set_rate`, `ra_recalc_rate`,
+EXPORT_SYMBOL_GPL) to program the divider (`CLKCMU_ISPPRE_BUS = 0x05000033`) then the user
+mux (`MUX_CLKCMU_ISPPRE_BUS_USER = 0x040100ce`) to the source-verified 400 MHz
+(PLL_SHARED2_DIV2 = 800/2), with prior-rate save/restore and partial-failure unwind under
+the driver's stream lock. This is the documented provider API, not a raw register write.
+
+**Measured physical acceptance:**
+- `dma addresses: slot0=0x12000000 bus=400000000 csis=400000000 dma=400000000 top_dma=400000000 mmu=400000000`
+  (all five ISPPRE clocks at 400 MHz, ERR_OVER eliminated).
+- 8-frame capture: `frames=8 unique_samples=8 elapsed_us=233272 last_sequence=7`,
+  geometry 2016x1512 BA10, green_range [60,154], sha256 `6ddeb64e…` — 8 distinct,
+  sequentially-numbered, ~34 fps frames with changing optical content.
+- Single-frame probe: 6096384-byte payload (== sizeimage), 1008x756 preview.
+- Clean STREAMOFF: runtime_status returns to "suspended", no CSIS/DMA/receiver errors,
+  no leaked buffer refcount (exynos9820-csis refcount 0), no watchdog/panic.
+- Device healthy: 100% battery, /dev/media0 + video0 intact, all services running.
+
+**Artifacts:** CSIS v11 `85e60594…` (v10 17518c97 -> v11), overlay v9 `50427cb4…` unchanged,
+manifest updated; rollback at `/root/cam-m11-rollback/exynos9820-csis.ko.v10` plus earlier
+`/root/cam-m05-clock-rollback/`. Reboots this session: 2 (one manual-reload cleanup, one
+guarded-deploy). Flashes: 0.
+
+**Remaining:** owner optical review of `/root/cam-m11-8f/` (and `/root/cam-m11-final/`)
+to confirm the scene visually (the 8 unique samples already prove non-static content).
+Mission 06 not started.
