@@ -1,3 +1,17 @@
+## 2026-12-18 — Mission 07 conquest: dependency export recovery, still BLOCKED
+
+Fresh #16 rear-main baseline delivered 150 buffers (120 + 30 warmup), gaps=0,
+DMA/receiver errors=0, sensor suspended, CMA used/maxchunk=11631/53856.
+Recovered missing modular exports using exact-tree modpost on isolated retained
+objects. Baseline native sensor and CSIS builds now have no undefined-symbol
+warnings; all versioned imports match supplied kernel/dependency tables and
+vermagic matches. Added fail-closed CRC checker and two passing tests.
+See docs/camera/mission07-export-recovery.md for commands, hashes and limitations.
+No camera module, firmware, overlay, approval manifest or partition deployed.
+Reboots/flashes 0/0. S5K3P9 stream implementation and physical acceptance remain
+unfinished; no chip ID or RAW frame obtained. MISSION_07_BLOCKED. Next: finish
+runtime-provider qualification and source-backed 3P9 contract before deployment.
+
 ## 2026-12-18 — MISSION 10 prerequisite gate (BLOCKED, not started)
 
 - Mission 10 prerequisite requires Mission 09 PASS or ALREADY_VERIFIED with evidence; Mission 09 is BLOCKED at its own prerequisite gate (Mission 08/07 BLOCKED), so no Mission 10 implementation was started.
