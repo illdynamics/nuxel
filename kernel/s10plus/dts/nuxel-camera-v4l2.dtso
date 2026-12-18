@@ -90,8 +90,8 @@
 				samsung,pmu-phy-offset = <0x70c>;
 				samsung,phy-reset-bit = <0>;
 				power-domains = <&pd_isppre>;
-				clock-names = "csis", "dma", "mmu", "bus";
-				clocks = <&clock 381>, <&clock 394>,
+				clock-names = "csis", "dma", "top_dma", "mmu", "bus";
+				clocks = <&clock 381>, <&clock 394>, <&clock 385>,
 				         <&clock 386>, <&clock 380>;
 				status = "okay";
 
@@ -129,8 +129,8 @@
 				samsung,phy-reset-bit = <2>;
 				samsung,phy-dc-combo;
 				power-domains = <&pd_isppre>;
-				clock-names = "csis", "dma", "mmu", "bus";
-				clocks = <&clock 382>, <&clock 394>,
+				clock-names = "csis", "dma", "top_dma", "mmu", "bus";
+				clocks = <&clock 382>, <&clock 394>, <&clock 385>,
 				         <&clock 386>, <&clock 380>;
 				status = "okay";
 
@@ -168,8 +168,8 @@
 				samsung,phy-reset-bit = <1>;
 				samsung,phy-dc-combo;
 				power-domains = <&pd_isppre>;
-				clock-names = "csis", "dma", "mmu", "bus";
-				clocks = <&clock 383>, <&clock 394>,
+				clock-names = "csis", "dma", "top_dma", "mmu", "bus";
+				clocks = <&clock 383>, <&clock 394>, <&clock 385>,
 				         <&clock 386>, <&clock 380>;
 				status = "okay";
 
@@ -214,8 +214,8 @@
 				samsung,phy-reset-bit = <4>;
 				samsung,phy-dc-combo;
 				power-domains = <&pd_isppre>;
-				clock-names = "csis", "dma", "mmu", "bus";
-				clocks = <&clock 393>, <&clock 394>,
+				clock-names = "csis", "dma", "top_dma", "mmu", "bus";
+				clocks = <&clock 393>, <&clock 394>, <&clock 385>,
 				         <&clock 386>, <&clock 380>;
 				status = "disabled";
 

@@ -150,7 +150,7 @@ static DEFINE_MUTEX(csis_stream_lock);
 #define CSIS_IOVA_BASE 0x10000000UL
 #define CSIS_IOVA_STRIDE SZ_32M
 
-enum { C_CSIS, C_DMA, C_MMU, C_BUS, C_NUM };
+enum { C_CSIS, C_DMA, C_TOP_DMA, C_MMU, C_BUS, C_NUM };
 
 struct csis_format {
 	u32 mbus_code;
@@ -596,10 +596,11 @@ static void csis_dma_start(struct csis *c, u32 width)
 	 * write-only commands, not a readable bitmap of available buffers. */
 	rmw(c->dma + DMA_CTRL, DMA_ENABLE | DMA_UPDT_PTR_EN | DMA_UPDT_FRAMEPTR,
 	    DMA_ENABLE | DMA_UPDT_PTR_EN);
-	dev_info(c->dev, "dma addresses: slot0=%pad scratch=%pad bus=%lu csis=%lu dma=%lu mmu=%lu\n",
+	dev_info(c->dev, "dma addresses: slot0=%pad scratch=%pad bus=%lu csis=%lu dma=%lu top_dma=%lu mmu=%lu\n",
 		 c->slot[0] ? &c->slot[0]->dma : &c->scratch_dma, &c->scratch_dma,
 		 clk_get_rate(c->clk[C_BUS]), clk_get_rate(c->clk[C_CSIS]),
-		 clk_get_rate(c->clk[C_DMA]), clk_get_rate(c->clk[C_MMU]));
+		 clk_get_rate(c->clk[C_DMA]), clk_get_rate(c->clk[C_TOP_DMA]),
+		 clk_get_rate(c->clk[C_MMU]));
 	c->start_ctrl = readl(c->dma + DMA_CTRL);
 	c->start_active = readl(c->dma + DMA_ACT_CTRL);
 	dev_info(c->dev, "dma start: slots=%u ctrl=%08x active=%08x mux=%08x split=%08x\n",
@@ -1609,7 +1610,7 @@ static void __iomem *csis_map_shared(struct platform_device *pdev, const char *n
 
 static int csis_probe(struct platform_device *pdev)
 {
-	static const char * const clk_names[C_NUM] = { "csis", "dma", "mmu", "bus" };
+	static const char * const clk_names[C_NUM] = { "csis", "dma", "top_dma", "mmu", "bus" };
 	struct device *dev = &pdev->dev;
 	struct csis *c;
 	int ret, i;
