@@ -670,6 +670,19 @@ install -d "$STAGE/usr/lib/nuxel/nuxel-nfc/nuxel_nfc" "$STAGE/usr/libexec/nuxel"
 install -m 0644 /nuxel/services/nuxel-nfc/nuxel_nfc/*.py \
     "$STAGE/usr/lib/nuxel/nuxel-nfc/nuxel_nfc/"
 install -m 0755 /nuxel/services/nuxel-nfc/nuxel-nfc "$STAGE/usr/libexec/nuxel/nuxel-nfc"
+# Build from current source inside the ARM64 Fedora container. A clean
+# checkout has no developer-built helper and NFC data I/O requires it.
+gcc -O2 -Wall -Wextra -Werror -std=c11 \
+    -o "$B/nuxel-nfc-aid" /nuxel/tools/nuxel-nfc-hce/nuxel-nfc-aid.c
+file "$B/nuxel-nfc-aid" | grep -q 'ARM aarch64' || {
+  echo 'ERROR: NFC helper is not an ARM64 ELF' >&2; exit 1; }
+install -m 0755 "$B/nuxel-nfc-aid" "$STAGE/usr/libexec/nuxel/nuxel-nfc-aid"
+install -m 0644 /nuxel/services/nuxel-nfc/nfcd-preflight.py \
+    "$STAGE/usr/lib/nuxel/nuxel-nfc/nfcd-preflight.py"
+install -m 0644 /nuxel/services/nuxel-nfc/nfc_provider.py \
+    "$STAGE/usr/lib/nuxel/nuxel-nfc/nfc_provider.py"
+test -x "$STAGE/usr/libexec/nuxel/nuxel-nfc-aid" || {
+  echo 'ERROR: NFC helper missing from staged rootfs' >&2; exit 1; }
 ln -sfn /usr/libexec/nuxel/nuxel-nfc "$STAGE/usr/bin/nuxel-nfc"
 install -m 0644 /nuxel/services/nuxel-nfc/systemd/nuxel-nfcd.service \
     "$STAGE/etc/systemd/system/nuxel-nfcd.service"
@@ -967,7 +980,23 @@ install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-audio-route.timer "$STAG
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-mic-route.service "$STAGE/etc/systemd/system/nuxel-mic-route.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-mic-route.path "$STAGE/etc/systemd/system/nuxel-mic-route.path"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-wifi.service "$STAGE/etc/systemd/system/nuxel-wifi.service"
+install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-bluetooth-up "$STAGE/usr/lib/nuxel/nuxel-bluetooth-up"
+install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-bcm4375-patchram.py "$STAGE/usr/lib/nuxel/nuxel-bcm4375-patchram.py"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-bluetooth.service "$STAGE/etc/systemd/system/nuxel-bluetooth.service"
+# BlueZ 5.87 reads ONE /etc/bluetooth/main.conf and does not load drop-ins
+# from main.conf.d/ (its only config path is "%*s/main.conf").  Apply the
+# reviewable Nuxel policy (configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf:
+# AutoEnable=false, ControllerMode=dual, Privacy=device, ...) into the real
+# main.conf so it is effective.  Idempotent; unrelated keys are kept.
+test -f "$STAGE/etc/bluetooth/main.conf"
+python3 /nuxel/tools/s10plus/nuxel-bluez-mainconf.py \
+    "$STAGE/etc/bluetooth/main.conf" \
+    /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf
+python3 /nuxel/tools/s10plus/nuxel-bluez-mainconf.py --check \
+    "$STAGE/etc/bluetooth/main.conf" \
+    /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf
+install -m 0644 /nuxel/configs/nuxel/bluetooth/bluetooth.json "$STAGE/etc/nuxel/bluetooth/bluetooth.json"
+install -m 0644 /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf "$STAGE/etc/nuxel/bluetooth/main.conf.d/60-nuxel.conf"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-interface-state.service "$STAGE/etc/systemd/system/nuxel-interface-state.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-charger-mode-recovery.service "$STAGE/etc/systemd/system/nuxel-charger-mode-recovery.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-device-permissions.service "$STAGE/etc/systemd/system/nuxel-device-permissions.service"

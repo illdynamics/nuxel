@@ -206,6 +206,19 @@
       <div id="bt-device-actions" class="row"></div>
       <p id="bt-action-result" class="hint">—</p>
     </div>
+
+    <div class="card" id="bt-audio-card">
+      <h3>Media audio output</h3>
+      <p class="hint">The same nuxel-soundd route as Nuxel Amp, Quick Settings and the Sound tab.
+        Selecting a Bluetooth output here is persisted by its stable device identity, and
+        the built-in speaker is the automatic fallback when it disconnects.</p>
+      <div class="row">
+        <button id="bt-audio-refresh">Refresh audio outputs</button>
+      </div>
+      <pre id="bt-audio-state" class="state" role="status" aria-live="polite">Reading audio outputs…</pre>
+      <div id="bt-audio-devices" class="row wrap" role="radiogroup" aria-label="Media audio outputs"></div>
+      <p id="bt-audio-detail" class="hint">—</p>
+    </div>
   </section>
 
   <!-- ── DISPLAYS (29000 / PWNAGE-52000) ───────────────────────────────── -->

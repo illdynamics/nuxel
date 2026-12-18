@@ -1,0 +1,869 @@
+=== DISK ===
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda31      111G   98G  9.0G  92% /
+/dev/sda31      111G   98G  9.0G  92% /
+tmpfs           1.4G  2.2M  1.4G   1% /run
+tmpfs           3.5G  4.7M  3.5G   1% /tmp
+=== UNITS ===
+● nuxel-bluetooth.service - Nuxel BCM4375 Bluetooth HCI bring-up (patchram + H4 attach)
+     Loaded: loaded (/etc/systemd/system/nuxel-bluetooth.service; static)
+    Drop-In: /usr/lib/systemd/system/service.d
+             └─10-timeout-abort.conf
+     Active: active (running) since Wed 2026-12-16 01:44:44 CET; 7min ago
+ Invocation: 81bed8eb179149dba1b29a0f3b07aba3
+   Main PID: 137147 (btattach)
+      Tasks: 1 (limit: 8168)
+     Memory: 1.1M
+     CGroup: /system.slice/nuxel-bluetooth.service
+             └─137147 btattach -B /dev/ttySAC1 -P h4 -S 115200
+
+Dec 16 01:44:53 WIN-CLIENT nuxel-bluetooth-up[137251]: progress 400 ok 400 fail 0
+Dec 16 01:44:55 WIN-CLIENT nuxel-bluetooth-up[137251]: progress 600 ok 600 fail 0
+Dec 16 01:44:58 WIN-CLIENT nuxel-bluetooth-up[137251]: progress 800 ok 800 fail 0
+Dec 16 01:45:00 WIN-CLIENT nuxel-bluetooth-up[137251]: progress 1000 ok 1000 fail 0
+Dec 16 01:45:03 WIN-CLIENT nuxel-bluetooth-up[137251]: progress 1200 ok 1200 fail 0
+Dec 16 01:45:03 WIN-CLIENT nuxel-bluetooth-up[137251]: patchram_done ok 1247 fail 0 elapsed 17.25
+Dec 16 01:45:04 WIN-CLIENT nuxel-bluetooth-up[137251]: final_reset 0 00
+Dec 16 01:46:47 WIN-CLIENT systemd[1]: nuxel-bluetooth.service: Failed to get CPU usage: No such file or directory
+Dec 16 01:52:10 WIN-CLIENT systemd[1]: nuxel-bluetooth.service: Failed to get CPU usage: No such file or directory
+Dec 16 01:52:14 WIN-CLIENT systemd[1]: nuxel-bluetooth.service: Failed to get CPU usage: No such file or directory
+
+● bluetooth.service - Bluetooth service
+     Loaded: loaded (/usr/lib/systemd/system/bluetooth.service; disabled; preset: enabled)
+    Drop-In: /usr/lib/systemd/system/service.d
+             └─10-timeout-abort.conf
+     Active: active (running) since Wed 2026-12-16 01:45:04 CET; 7min ago
+ Invocation: cb6b2aafbce544c692f9a63d069ffaea
+       Docs: man:bluetoothd(8)
+   Main PID: 138053 (bluetoothd)
+     Status: "Running"
+      Tasks: 1 (limit: 8168)
+     Memory: 1.7M
+     CGroup: /system.slice/bluetooth.service
+             └─138053 /usr/libexec/bluetooth/bluetoothd
+
+Dec 16 01:48:27 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1547 disconnected from D-Bus
+Dec 16 01:48:47 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1554 disconnected from D-Bus
+Dec 16 01:48:47 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1563
+Dec 16 01:48:47 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1563 disconnected from D-Bus
+Dec 16 01:48:47 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1564
+Dec 16 01:48:47 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1564 disconnected from D-Bus
+Dec 16 01:48:49 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1565
+Dec 16 01:49:49 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1565 disconnected from D-Bus
+Dec 16 01:52:10 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1624 disconnected from D-Bus
+Dec 16 01:52:14 WIN-CLIENT systemd[1]: bluetooth.service: Failed to get CPU usage: No such file or directory
+
+● nuxel-audio-session.service - Nuxel standalone PipeWire/WirePlumber audio session
+     Loaded: loaded (/etc/systemd/system/nuxel-audio-session.service; static)
+    Drop-In: /etc/systemd/system/nuxel-audio-session.service.d
+             └─10-stop-bound.conf
+             /usr/lib/systemd/system/service.d
+             └─10-timeout-abort.conf
+     Active: active (running) since Wed 2026-12-16 01:33:13 CET; 19min ago
+ Invocation: 6b9d4e285b694498be66706b16aa54d4
+       Docs: file:/usr/share/doc/nuxel/AUDIO.md
+   Main PID: 110590 (nuxel-audio-ses)
+      Tasks: 15 (limit: 8168)
+     Memory: 14.1M
+     CGroup: /system.slice/nuxel-audio-session.service
+             ├─110590 /bin/sh /usr/lib/nuxel/nuxel-audio-session.sh
+             ├─110596 pipewire
+             ├─110608 /bin/sh /usr/lib/nuxel/nuxel-audio-session.sh
+             ├─110612 /bin/sh /usr/lib/nuxel/nuxel-audio-session.sh
+             ├─110613 pipewire-pulse
+             ├─110614 /bin/sh /usr/lib/nuxel/nuxel-audio-session.sh
+             ├─110617 wireplumber -p main-systemwide
+             ├─148591 sleep 5
+             └─148666 sleep 2
+
+Dec 16 01:33:13 WIN-CLIENT systemd[1]: Started nuxel-audio-session.service - Nuxel standalone PipeWire/WirePlumber audio session.
+Dec 16 01:33:13 WIN-CLIENT nuxel-audio-session.sh[110590]: 2026-12-16T00:33:13Z nuxel-audio-session: pipewire socket granted to the session user (ACL)
+Dec 16 01:33:13 WIN-CLIENT nuxel-audio-session.sh[110590]: 2026-12-16T00:33:13Z nuxel-audio-session: pipewire core ready pid=110596
+Dec 16 01:33:13 WIN-CLIENT nuxel-audio-session.sh[110608]: 2026-12-16T00:33:13Z nuxel-audio-session: pipewire socket granted to the session user (ACL)
+Dec 16 01:52:14 WIN-CLIENT systemd[1]: nuxel-audio-session.service: Failed to get CPU usage: No such file or directory
+
+● nuxel-audio-route.service - Nuxel S10+ ABOX playback route (RDMA1 -> UAIF1/SIFS1)
+     Loaded: loaded (/etc/systemd/system/nuxel-audio-route.service; enabled; preset: disabled)
+    Drop-In: /usr/lib/systemd/system/service.d
+             └─10-timeout-abort.conf
+     Active: active (exited) since Wed 2026-12-16 00:32:38 CET; 1h 19min ago
+ Invocation: 93ca853e7f31486a9394d63445e9624b
+   Main PID: 6670 (code=exited, status=0/SUCCESS)
+=== UNIT FILES ===
+# /etc/systemd/system/nuxel-bluetooth.service
+[Unit]
+Description=Nuxel BCM4375 Bluetooth HCI bring-up (patchram + H4 attach)
+After=systemd-modules-load.service local-fs.target
+Before=bluetooth.service
+# No Wants=bluetooth.service: BlueZ is on-demand and nuxel-interface-state
+# restores the owner's persisted ON/OFF choice.  Attaching HCI here keeps the
+# controller available without powering a default-off radio every boot.
+ConditionPathExists=/dev/ttySAC1
+ConditionPathExists=/lib/firmware/BCM4375B1.hcd
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/nuxel/nuxel-bluetooth-up
+Restart=on-failure
+RestartSec=3
+
+# Deliberately no [Install] section: this transport is started by
+# nuxel-interface-state (or the Bluetooth toggle) only when the persisted
+# desired state is ON.
+
+# /usr/lib/systemd/system/service.d/10-timeout-abort.conf
+# This file is part of the systemd package.
+# See https://fedoraproject.org/wiki/Changes/Shorter_Shutdown_Timer.
+#
+# To facilitate debugging when a service fails to stop cleanly,
+# TimeoutStopFailureMode=abort is set to "crash" services that fail to stop in
+# the time allotted. This will cause the service to be terminated with SIGABRT
+# and a coredump to be generated.
+#
+# To undo this configuration change, create a mask file:
+#   sudo mkdir -p /etc/systemd/system/service.d
+#   sudo ln -sv /dev/null /etc/systemd/system/service.d/10-timeout-abort.conf
+
+[Service]
+TimeoutStopFailureMode=abort
+
+# /usr/lib/systemd/system/bluetooth.service
+[Unit]
+Description=Bluetooth service
+Documentation=man:bluetoothd(8)
+ConditionPathIsDirectory=/sys/class/bluetooth
+
+[Service]
+Type=dbus
+BusName=org.bluez
+ExecStart=/usr/libexec/bluetooth/bluetoothd
+NotifyAccess=main
+#WatchdogSec=10
+#Restart=on-failure
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+LimitNPROC=1
+
+# Filesystem lockdown
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+StateDirectory=bluetooth
+StateDirectoryMode=0700
+ConfigurationDirectory=bluetooth
+ConfigurationDirectoryMode=0555
+
+# Execute Mappings
+MemoryDenyWriteExecute=true
+
+# Privilege escalation
+NoNewPrivileges=true
+
+# Real-time
+RestrictRealtime=true
+
+[Install]
+WantedBy=bluetooth.target
+Alias=dbus-org.bluez.service
+
+# /usr/lib/systemd/system/service.d/10-timeout-abort.conf
+# This file is part of the systemd package.
+# See https://fedoraproject.org/wiki/Changes/Shorter_Shutdown_Timer.
+#
+# To facilitate debugging when a service fails to stop cleanly,
+# TimeoutStopFailureMode=abort is set to "crash" services that fail to stop in
+# the time allotted. This will cause the service to be terminated with SIGABRT
+# and a coredump to be generated.
+#
+# To undo this configuration change, create a mask file:
+#   sudo mkdir -p /etc/systemd/system/service.d
+#   sudo ln -sv /dev/null /etc/systemd/system/service.d/10-timeout-abort.conf
+
+[Service]
+TimeoutStopFailureMode=abort
+
+# /etc/systemd/system/nuxel-audio-session.service
+[Unit]
+Description=Nuxel standalone PipeWire/WirePlumber audio session
+Documentation=file:/usr/share/doc/nuxel/AUDIO.md
+After=local-fs.target
+StartLimitIntervalSec=60
+StartLimitBurst=8
+
+[Service]
+Type=simple
+Environment=XDG_RUNTIME_DIR=/run/nuxel-wayland
+Environment=PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/nuxel-wayland/bus
+Environment=PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native
+ExecStart=/usr/lib/nuxel/nuxel-audio-session.sh
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=8
+KillMode=control-group
+SendSIGKILL=yes
+StandardOutput=journal
+StandardError=journal
+
+# PWNAGE-89000: audio-session is pulled in by nuxel-soundd (and the deferred
+# boot cue/ABOX path), but it is not a user-visible boot prerequisite.  Keeping
+# it out of multi-user.target.wants prevents the target from serializing behind
+# the two ABOX-triggered PipeWire restarts.  Playback/alarm readiness continues
+# in the background and soundd accepts/queues cues meanwhile.
+[Install]
+
+# /etc/systemd/system/nuxel-audio-session.service.d/10-stop-bound.conf
+# PWNAGE-62000: measured reboot evidence showed the shell exiting but PipeWire
+# children ignoring SIGTERM, consuming the full 4 s final-sigterm timeout.
+# Stop this unit's exact cgroup with a bounded TERM->KILL helper.  This is a
+# unit-specific bound; global systemd timeouts are untouched.
+[Service]
+TimeoutStopSec=2
+ExecStop=/usr/lib/nuxel/nuxel-audio-stop.sh
+KillMode=control-group
+SendSIGKILL=yes
+
+# /usr/lib/systemd/system/service.d/10-timeout-abort.conf
+# This file is part of the systemd package.
+# See https://fedoraproject.org/wiki/Changes/Shorter_Shutdown_Timer.
+#
+# To facilitate debugging when a service fails to stop cleanly,
+# TimeoutStopFailureMode=abort is set to "crash" services that fail to stop in
+# the time allotted. This will cause the service to be terminated with SIGABRT
+# and a coredump to be generated.
+#
+# To undo this configuration change, create a mask file:
+#   sudo mkdir -p /etc/systemd/system/service.d
+#   sudo ln -sv /dev/null /etc/systemd/system/service.d/10-timeout-abort.conf
+
+[Service]
+TimeoutStopFailureMode=abort
+
+# /etc/systemd/system/nuxel-audio-route.service
+[Unit]
+Description=Nuxel S10+ ABOX playback route (RDMA1 -> UAIF1/SIFS1)
+After=sound.target nuxel-audio-session.service
+Wants=nuxel-audio-session.service
+ConditionPathExists=/dev/snd/controlC0
+StartLimitIntervalSec=0
+# The route script verifies calliope_version=MUB0 itself and defers if the
+# ABOX reload has not finished.  Do NOT order this unit after
+# nuxel-abox-firmware-reload.service: that unit runs after nuxel-wayland, which
+# wants this one, so the edge would create a boot-order cycle.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/nuxel/nuxel-audio-route.sh
+RemainAfterExit=yes
+Restart=no
+TimeoutStartSec=45
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=nuxel-wayland.service
+
+# /usr/lib/systemd/system/service.d/10-timeout-abort.conf
+# This file is part of the systemd package.
+# See https://fedoraproject.org/wiki/Changes/Shorter_Shutdown_Timer.
+#
+# To facilitate debugging when a service fails to stop cleanly,
+# TimeoutStopFailureMode=abort is set to "crash" services that fail to stop in
+# the time allotted. This will cause the service to be terminated with SIGABRT
+# and a coredump to be generated.
+#
+# To undo this configuration change, create a mask file:
+#   sudo mkdir -p /etc/systemd/system/service.d
+#   sudo ln -sv /dev/null /etc/systemd/system/service.d/10-timeout-abort.conf
+
+[Service]
+TimeoutStopFailureMode=abort
+=== BLUEZ CONFIG ===
+/etc/bluetooth/input.conf:[General]
+/etc/bluetooth/main.conf:[General]
+/etc/bluetooth/main.conf:Name = Nuxel
+/etc/bluetooth/main.conf:Class = 0x5A020C
+/etc/bluetooth/main.conf:ControllerMode = dual
+/etc/bluetooth/main.conf:FastConnectable = false
+/etc/bluetooth/main.conf:Privacy = device
+/etc/bluetooth/main.conf:Experimental = true
+/etc/bluetooth/main.conf:JustWorksRepairing = confirm
+/etc/bluetooth/main.conf:MultiProfile = off
+/etc/bluetooth/main.conf:[BR]
+/etc/bluetooth/main.conf:[LE]
+/etc/bluetooth/main.conf:[GATT]
+/etc/bluetooth/main.conf:[ChannelSounding]
+/etc/bluetooth/main.conf:[CSIS]
+/etc/bluetooth/main.conf:[AVDTP]
+/etc/bluetooth/main.conf:[AVRCP]
+/etc/bluetooth/main.conf:[Policy]
+/etc/bluetooth/main.conf:AutoEnable = false
+/etc/bluetooth/main.conf:ReconnectAttempts = 3
+/etc/bluetooth/main.conf:ReconnectIntervals = 1,2,4
+/etc/bluetooth/main.conf:[AdvMon]
+/etc/bluetooth/network.conf:[General]
+=== AUDIO ENV ===
+=== WIREPLUMBER CONF ===
+/etc/wireplumber/wireplumber.conf.d/99-nuxel-s10.conf:2:# The static sink is created by /etc/pipewire/pipewire.conf.d/50-nuxel-s10-alsa.conf
+/etc/wireplumber/wireplumber.conf.d/99-nuxel-s10.conf:3:# as node.name=alsa_output.hw_0_1.  Match by the stable node-name prefix so a
+/etc/wireplumber/wireplumber.conf.d/99-nuxel-s10.conf:7:monitor.alsa.rules = [
+/etc/wireplumber/wireplumber.conf.d/99-nuxel-s10.conf:10:      { node.name = "~alsa_output.*" }
+/etc/wireplumber/wireplumber.conf.d/99-nuxel-s10.conf:17:        api.alsa.period-size = 1024
+/etc/wireplumber/wireplumber.conf.d/99-nuxel-s10.conf:18:        api.alsa.headroom = 0
+/usr/share/wireplumber/wireplumber.conf.d/alsa-vm.conf:3:monitor.alsa.rules = [
+/usr/share/wireplumber/wireplumber.conf.d/alsa-vm.conf:8:        node.name = "~alsa_input.pci.*"
+/usr/share/wireplumber/wireplumber.conf.d/alsa-vm.conf:12:        node.name = "~alsa_output.pci.*"
+/usr/share/wireplumber/wireplumber.conf.d/alsa-vm.conf:18:        api.alsa.period-size   = 1024
+/usr/share/wireplumber/wireplumber.conf.d/alsa-vm.conf:19:        api.alsa.headroom      = 2048
+/usr/share/wireplumber/wireplumber.conf.d/alsa-vm.conf:28:        node.name = "~alsa_input.pci.*"
+/usr/share/wireplumber/wireplumber.conf.d/alsa-vm.conf:32:        node.name = "~alsa_output.pci.*"
+/usr/share/wireplumber/wireplumber.conf.d/alsa-vm.conf:38:        api.alsa.period-size   = 1024
+/usr/share/wireplumber/wireplumber.conf.d/alsa-vm.conf:39:        api.alsa.headroom      = 8192
+/usr/share/wireplumber/scripts/client/access-default.lua:24:  elseif access == "unrestricted" or access == "default" then
+/usr/share/wireplumber/scripts/client/access-default.lua:41:  elseif access == "default" then
+/usr/share/wireplumber/scripts/client/access-default.lua:52:    if (matched > 0 and mprops["default_permissions"]) then
+/usr/share/wireplumber/scripts/client/access-default.lua:53:      return mprops["default_permissions"], mprops["access"]
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:7:-- hook to make sure the user preferred device(default.configured.*) in other
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:8:-- words currently selected device is given higher priority
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:10:-- state-default-nodes.lua also does find out the default node out of the user
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:11:-- preferences(current and past), however it doesn't give any higher priority to
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:14:log = Log.open_topic ("s-default-nodes")
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:19:  name = "default-nodes/find-selected-default-node",
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:22:      Constraint { "event.type", "=", "select-default-node" },
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:33:    local selected_prio = event:get_data ("selected-node-priority") or 0
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:38:    local def_node_type = props ["default-node.type"]
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:40:    local metadata = metadata_om:lookup { Constraint { "metadata.name", "=", "default" } }
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:41:    local obj = metadata:find (0, "default.configured." .. def_node_type)
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:52:      local priority = nutils.get_session_priority (node_props)
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:55:        priority = 30000 + priority
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:57:        if priority > selected_prio then
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:59:          selected_prio = priority
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua:62:          event:set_data ("selected-node-priority", selected_prio)
+/usr/share/wireplumber/scripts/default-nodes/rescan.lua:8:-- rescan and pushes "select-default-node" event for each of the media_classes
+/usr/share/wireplumber/scripts/default-nodes/rescan.lua:12:log = Log.open_topic ("s-default-nodes")
+/usr/share/wireplumber/scripts/default-nodes/rescan.lua:17:  name = "default-nodes/rescan-trigger",
+/usr/share/wireplumber/scripts/default-nodes/rescan.lua:31:      Constraint { "metadata.name", "=", "default" },
+/usr/share/wireplumber/scripts/default-nodes/rescan.lua:32:      Constraint { "event.subject.key", "c", "default.configured.audio.sink",
+/usr/share/wireplumber/scripts/default-nodes/rescan.lua:33:          "default.configured.audio.source", "default.configured.video.source"
+/usr/share/wireplumber/scripts/default-nodes/rescan.lua:43:    source:call ("schedule-rescan", "default-nodes")
+/usr/share/wireplumber/scripts/default-nodes/rescan.lua:47:-- pushes "select-default-node" event for each of the media_classes
+/usr/share/wireplumber/scripts/default-nodes/rescan.lua:49:  name = "default-nodes/rescan",
+/usr/share/wireplumber/scripts/default-nodes/rescan.lua:52:      Constraint { "event.type", "=", "rescan-for-default-nodes" },
+/usr/share/wireplumber/scripts/default-nodes/rescan.lua:60:    log:trace ("re-evaluating default nodes")
+/usr/share/wireplumber/scripts/default-nodes/rescan.lua:83:  local event = source:call ("create-event", "select-default-node", nil, {
+/usr/share/wireplumber/scripts/default-nodes/rescan.lua:84:      ["default-node.type"] = def_node_type,
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:7:log = Log.open_topic ("s-default-nodes")
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:12:  name = "default-nodes/find-best-default-node",
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:13:  after = { "default-nodes/find-selected-default-node",
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:14:            "default-nodes/find-stored-default-node" },
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:17:      Constraint { "event.type", "=", "select-default-node" },
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:22:    local def_node_type = props ["default-node.type"]
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:24:    local selected_prio = event:get_data ("selected-node-priority") or 0
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:25:    local selected_route_prio = event:get_data ("selected-route-priority") or 0
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:28:    -- A very high priority node is already selected, so we can skip this hook
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:39:      -- Highest priority node wins
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:40:      local priority = nutils.get_session_priority (node_props)
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:41:      local route_priority = nutils.get_route_priority (node_props)
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:50:          priority > selected_prio or
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:51:          (priority == selected_prio and route_priority > selected_route_prio)
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:53:        selected_prio = priority
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:54:        selected_route_prio = route_priority
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:61:    event:set_data ("selected-node-priority", selected_prio)
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua:62:    event:set_data ("selected-route-priority", selected_route_prio)
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:7:-- the script states the default nodes from the user preferences, it has hooks
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:10:-- state file during the bootup, finally it has a hook which finds a default
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:13:log = Log.open_topic ("s-default-nodes")
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:21:find_stored_default_node_hook = SimpleEventHook {
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:22:  name = "default-nodes/find-stored-default-node",
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:25:      Constraint { "event.type", "=", "select-default-node" },
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:31:    local selected_prio = event:get_data ("selected-node-priority") or 0
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:39:    local stored = collectStored (props ["default-node.type"])
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:47:          local priority = nutils.get_session_priority (node_props)
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:48:          priority = priority + 20001 - i
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:50:          if priority > selected_prio then
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:51:            selected_prio = priority
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:61:      event:set_data ("selected-node-priority", selected_prio)
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:67:store_configured_default_nodes_hook = SimpleEventHook {
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:68:  name = "default-nodes/store-configured-default-nodes",
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:72:      Constraint { "metadata.name", "=", "default" },
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:73:      Constraint { "event.subject.key", "c", "default.configured.audio.sink",
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:74:          "default.configured.audio.source", "default.configured.video.source"
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:80:    -- get the part after "default.configured." (= 19 chars)
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:117:  name = "default-nodes/metadata-added",
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:121:      Constraint { "metadata.name", "=", "default" },
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:128:    local metadata = om:lookup { Constraint { "metadata.name", "=", "default" } }
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:131:      local v = state_table ["default.configured." .. t]
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:133:        metadata:set (0, "default.configured." .. t, "Spa:String:JSON",
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:143:  local key_base = "default.configured." .. def_node_type
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:159:  local key_base = "default.configured." .. def_node_type
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:182:    state = State ("default-nodes")
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:184:    find_stored_default_node_hook:register ()
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:185:    store_configured_default_nodes_hook:register ()
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:190:    find_stored_default_node_hook:remove ()
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:191:    store_configured_default_nodes_hook:remove ()
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:196:Settings.subscribe ("node.restore-default-targets", function ()
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:197:  toggleState (Settings.get_boolean ("node.restore-default-targets"))
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua:199:toggleState (Settings.get_boolean ("node.restore-default-targets"))
+/usr/share/wireplumber/scripts/default-nodes/apply-default-node.lua:7:log = Log.open_topic ("s-default-nodes")
+/usr/share/wireplumber/scripts/default-nodes/apply-default-node.lua:10:  name = "default-nodes/apply-default-node",
+/usr/share/wireplumber/scripts/default-nodes/apply-default-node.lua:11:  after = { "default-nodes/find-best-default-node",
+/usr/share/wireplumber/scripts/default-nodes/apply-default-node.lua:12:            "default-nodes/find-selected-default-node",
+/usr/share/wireplumber/scripts/default-nodes/apply-default-node.lua:13:            "default-nodes/find-stored-default-node" },
+/usr/share/wireplumber/scripts/default-nodes/apply-default-node.lua:16:      Constraint { "event.type", "=", "select-default-node" },
+/usr/share/wireplumber/scripts/default-nodes/apply-default-node.lua:22:    local def_node_type = props ["default-node.type"]
+/usr/share/wireplumber/scripts/default-nodes/apply-default-node.lua:26:    local metadata = om:lookup { Constraint { "metadata.name", "=", "default" } }
+/usr/share/wireplumber/scripts/default-nodes/apply-default-node.lua:32:      local key = "default." .. def_node_type
+/usr/share/wireplumber/scripts/default-nodes/apply-default-node.lua:34:      log:info ("set default node for " .. key .. " " .. selected_node)
+/usr/share/wireplumber/scripts/default-nodes/apply-default-node.lua:39:      metadata:set (0, "default." .. def_node_type, nil, nil)
+/usr/share/wireplumber/scripts/linking/find-best-target.lua:19:            "linking/find-default-target" },
+/usr/share/wireplumber/scripts/linking/find-best-target.lua:38:    local target_priority = 0
+/usr/share/wireplumber/scripts/linking/find-best-target.lua:54:      local priority = tonumber (target_props ["priority.session"]) or 0
+/usr/share/wireplumber/scripts/linking/find-best-target.lua:86:      log:debug ("... priority:" .. tostring (priority) .. ", plugged:" .. tostring (plugged))
+/usr/share/wireplumber/scripts/linking/find-best-target.lua:89:      -- (priority > target_priority) --> pick the highest priority linkable(node)
+/usr/share/wireplumber/scripts/linking/find-best-target.lua:91:      -- (priority == target_priority and plugged > target_plugged) --> pick the
+/usr/share/wireplumber/scripts/linking/find-best-target.lua:94:          priority > target_priority or
+/usr/share/wireplumber/scripts/linking/find-best-target.lua:95:          (priority == target_priority and plugged > target_plugged)) then
+/usr/share/wireplumber/scripts/linking/find-best-target.lua:99:        target_priority = priority
+/usr/share/wireplumber/scripts/linking/rescan.lua:152:    -- Don't handle device nodes or special nodes that might become default targets
+/usr/share/wireplumber/scripts/linking/rescan.lua:226:    -- on any "default" target changed
+/usr/share/wireplumber/scripts/linking/rescan.lua:229:      Constraint { "metadata.name", "=", "default" },
+/usr/share/wireplumber/scripts/linking/rescan.lua:230:      Constraint { "event.subject.key", "c", "default.audio.source",
+/usr/share/wireplumber/scripts/linking/rescan.lua:231:          "default.audio.sink", "default.video.source" },
+/usr/share/wireplumber/scripts/linking/rescan.lua:271:  name = "linking/bluez-session-item-removed",
+/usr/share/wireplumber/scripts/linking/rescan.lua:276:      Constraint { "device.api", "=", "bluez5" },
+/usr/share/wireplumber/scripts/linking/rescan.lua:308:          Constraint { "metadata.name", "=", "default" },
+/usr/share/wireplumber/scripts/linking/get-filter-from-target.lua:19:            "linking/find-default-target",
+/usr/share/wireplumber/scripts/linking/get-filter-from-target.lua:65:    -- default filter, but only if target was not defined
+/usr/share/wireplumber/scripts/linking/get-filter-from-target.lua:75:        log:info (si, "... got default filter for given target")
+/usr/share/wireplumber/scripts/linking/find-default-target.lua:7:-- Check if default nodes can be picked up as target node.
+/usr/share/wireplumber/scripts/linking/find-default-target.lua:13:  name = "linking/find-default-target",
+/usr/share/wireplumber/scripts/linking/find-default-target.lua:51:        string.format ("... default target picked: %s (%s), can_passthrough:%s",
+/usr/share/wireplumber/scripts/linking/rescan-media-role-links.lua:70:    Constraint { "metadata.name", "=", "default" },
+/usr/share/wireplumber/scripts/linking/rescan-media-role-links.lua:91:      -- on default metadata suspend.playback changed
+/usr/share/wireplumber/scripts/linking/rescan-media-role-links.lua:93:      Constraint { "metadata.name", "=", "default" },
+/usr/share/wireplumber/scripts/linking/find-defined-target.lua:10:-- 2. "target.node"/"target.object" in the default metadata
+/usr/share/wireplumber/scripts/linking/find-defined-target.lua:37:        cutils.get_default_metadata_object ()
+/usr/share/wireplumber/scripts/linking/mpris-pause.lua:108:-- * event_priority(node-removed, session-item-removed) >  event_priority(link-removed)
+/usr/share/wireplumber/scripts/linking/link-target.lua:87:          ["policy.role-based.priority"] = target_props["policy.role-based.priority"],
+/usr/share/wireplumber/scripts/linking/link-target.lua:88:          ["policy.role-based.action.same-priority"] = target_props["policy.role-based.action.same-priority"],
+/usr/share/wireplumber/scripts/linking/link-target.lua:89:          ["policy.role-based.action.lower-priority"] = target_props["policy.role-based.action.lower-priority"],
+/usr/share/wireplumber/scripts/linking/prepare-link.lua:39:        -- Check this also here, in case in default targets changed
+/usr/share/wireplumber/scripts/linking/prepare-link.lua:40:        if Settings.get_boolean ("linking.follow-default-target") and
+/usr/share/wireplumber/scripts/node/find-media-role-default-volume.lua:8:-- Select the media role default volume
+/usr/share/wireplumber/scripts/node/find-media-role-default-volume.lua:18:  local default_role = Settings.get ("node.stream.default-media-role")
+/usr/share/wireplumber/scripts/node/find-media-role-default-volume.lua:19:  if default_role then
+/usr/share/wireplumber/scripts/node/find-media-role-default-volume.lua:20:    default_role = default_role:parse()
+/usr/share/wireplumber/scripts/node/find-media-role-default-volume.lua:31:     local prio = tonumber(ni_props ["policy.role-based.priority"])
+/usr/share/wireplumber/scripts/node/find-media-role-default-volume.lua:33:     -- Use the node that handles the default_role as fallback
+/usr/share/wireplumber/scripts/node/find-media-role-default-volume.lua:35:     if best_role == nil and roles and default_role then
+/usr/share/wireplumber/scripts/node/find-media-role-default-volume.lua:38:         if default_role == v then
+/usr/share/wireplumber/scripts/node/find-media-role-default-volume.lua:55:  local metadata = cutils.get_default_metadata_object ()
+/usr/share/wireplumber/scripts/node/find-media-role-default-volume.lua:76:  name = "node/find-media-role-default-volume",
+/usr/share/wireplumber/scripts/node/state-stream.lua:106:            Constraint { "metadata.name", "=", "default" }
+/usr/share/wireplumber/scripts/node/state-stream.lua:206:      Constraint { "metadata.name", "=", "default" },
+/usr/share/wireplumber/scripts/node/state-stream.lua:339:  local str = node.properties["state.default-volume"]
+/usr/share/wireplumber/scripts/node/state-stream.lua:343:    def_vol = Settings.get_float ("node.stream.default-capture-volume")
+/usr/share/wireplumber/scripts/node/state-stream.lua:345:    def_vol = Settings.get_float ("node.stream.default-playback-volume")
+/usr/share/wireplumber/scripts/node/state-stream.lua:358:        -- choice (which is either the default in an enum or range, or may just happen to be the
+/usr/share/wireplumber/scripts/node/state-stream.lua:366:  log:info (node, "using default volume: " .. tostring(def_vol) ..
+/usr/share/wireplumber/scripts/node/create-item.lua:44:      (factory_name == "api.alsa.pcm.sink" or factory_name == "api.bluez5.a2dp.sink") and
+/usr/share/wireplumber/scripts/node/create-item.lua:48:  -- set the default media.role, if configured
+/usr/share/wireplumber/scripts/node/create-item.lua:49:  -- avoid Settings.get_string(), as it will parse the default "null" value
+/usr/share/wireplumber/scripts/node/create-item.lua:51:  local default_role = Settings.get ("node.stream.default-media-role")
+/usr/share/wireplumber/scripts/node/create-item.lua:52:  if default_role then
+/usr/share/wireplumber/scripts/node/create-item.lua:53:    default_role = default_role:parse()
+/usr/share/wireplumber/scripts/node/create-item.lua:54:    properties ["media.role"] = properties ["media.role"] or default_role
+/usr/share/wireplumber/scripts/device/state-profile.lua:134:    state = State ("default-profile")
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:9:-- Based on bluez-autoswitch in media-session
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:20:-- We switch to the highest priority profile that has an Input route available.
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:120:          if found_profile == nil or found_profile.priority < p.priority then
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:138:          if found_profile == nil or found_profile.priority < p.priority then
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:169:  -- Get saved headset profile if any, otherwise find the highest priority one
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:219:  -- Get saved non-headset profile if any, otherwise find the highest priority one
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:266:    local e = source:call ("create-event", "autoswitch-bluez-headset-profile", nil, nil)
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:290:    local e = source:call ("create-event", "autoswitch-bluez-a2dp-profile", nil, nil)
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:313:      Constraint { "bluez5.loopback", "=", "true", type = "pw" }
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:335:          Constraint { "bluez5.loopback", "!", "true", type = "pw" },
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:355:    Constraint { "bluez5.loopback", "!", "true", type = "pw" }
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:372:      Constraint { "event.type", "=", "autoswitch-bluez-headset-profile" },
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:399:      Constraint { "event.type", "=", "autoswitch-bluez-a2dp-profile" },
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:445:        Constraint { "bluez5.loopback", "=", "true", type = "pw" }
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:478:      Constraint { "bluez5.loopback", "!", "true", type = "pw" },
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:508:  name = "bluez-loopback-state-changed@autoswitch-bluetooth-profile",
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:514:      Constraint { "bluez5.loopback", "=", "true", type = "pw" }
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:535:  name = "bluez-loopback-added@autoswitch-bluetooth-profile",
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:541:      Constraint { "bluez5.loopback", "=", "true", type = "pw" }
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:551:  name = "bluez-profile-changed@autoswitch-bluetooth-profile",
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua:556:      Constraint { "device.api", "=", "bluez5" },
+/usr/share/wireplumber/scripts/device/find-best-profile.lua:35:    -- Takes absolute priority if available or unknown
+/usr/share/wireplumber/scripts/device/find-best-profile.lua:48:          if best_profile == nil or profile.priority > best_profile.priority then
+/usr/share/wireplumber/scripts/device/find-best-profile.lua:52:          if unk_profile == nil or profile.priority > unk_profile.priority then
+/usr/share/wireplumber/scripts/device/select-routes.lua:6:-- Based on default-routes.c from pipewire-media-session
+/usr/share/wireplumber/scripts/device/find-best-routes.lua:6:-- Based on default-routes.c from pipewire-media-session
+/usr/share/wireplumber/scripts/device/find-best-routes.lua:11:-- find the best route for a given device_id, based on availability and priority
+/usr/share/wireplumber/scripts/device/find-best-routes.lua:55:              if (best_avail == nil or ri.priority > best_avail.priority) then
+/usr/share/wireplumber/scripts/device/find-best-routes.lua:58:            elseif best_unk == nil or ri.priority > best_unk.priority then
+/usr/share/wireplumber/scripts/device/find-voice-call-profile.lua:15:alsa_devs_om = ObjectManager {
+=== WIREPLUMBER FILES ===
+/etc/wireplumber/wireplumber.conf.d/10-nuxel-systemwide.conf
+/etc/wireplumber/wireplumber.conf.d/99-nuxel-no-v4l2.conf
+/etc/wireplumber/wireplumber.conf.d/99-nuxel-s10.conf
+/usr/share/wireplumber/scripts/client/access-default.lua
+/usr/share/wireplumber/scripts/client/access-portal.lua
+/usr/share/wireplumber/scripts/client/access-snap.lua
+/usr/share/wireplumber/scripts/default-nodes/apply-default-node.lua
+/usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua
+/usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua
+/usr/share/wireplumber/scripts/default-nodes/rescan.lua
+/usr/share/wireplumber/scripts/default-nodes/state-default-nodes.lua
+/usr/share/wireplumber/scripts/device/apply-profile.lua
+/usr/share/wireplumber/scripts/device/apply-routes.lua
+/usr/share/wireplumber/scripts/device/automute-alsa-routes.lua
+/usr/share/wireplumber/scripts/device/autoswitch-bluetooth-profile.lua
+/usr/share/wireplumber/scripts/device/find-best-profile.lua
+/usr/share/wireplumber/scripts/device/find-best-routes.lua
+/usr/share/wireplumber/scripts/device/find-preferred-profile.lua
+/usr/share/wireplumber/scripts/device/find-voice-call-profile.lua
+/usr/share/wireplumber/scripts/device/select-profile.lua
+/usr/share/wireplumber/scripts/device/select-routes.lua
+/usr/share/wireplumber/scripts/device/state-profile.lua
+/usr/share/wireplumber/scripts/device/state-routes.lua
+/usr/share/wireplumber/scripts/fallback-sink.lua
+/usr/share/wireplumber/scripts/lib/audio-group-utils.lua
+/usr/share/wireplumber/scripts/lib/common-utils.lua
+/usr/share/wireplumber/scripts/lib/device-info-cache.lua
+/usr/share/wireplumber/scripts/lib/filter-utils.lua
+/usr/share/wireplumber/scripts/lib/linking-utils.lua
+/usr/share/wireplumber/scripts/lib/monitor-utils.lua
+/usr/share/wireplumber/scripts/lib/node-utils.lua
+/usr/share/wireplumber/scripts/linking/find-audio-group-target.lua
+/usr/share/wireplumber/scripts/linking/find-best-target.lua
+/usr/share/wireplumber/scripts/linking/find-default-target.lua
+/usr/share/wireplumber/scripts/linking/find-defined-target.lua
+/usr/share/wireplumber/scripts/linking/find-filter-target.lua
+/usr/share/wireplumber/scripts/linking/find-media-role-sink-target.lua
+/usr/share/wireplumber/scripts/linking/find-media-role-target.lua
+/usr/share/wireplumber/scripts/linking/find-user-target.lua.example
+/usr/share/wireplumber/scripts/linking/get-filter-from-target.lua
+/usr/share/wireplumber/scripts/linking/link-target.lua
+/usr/share/wireplumber/scripts/linking/mpris-pause.lua
+/usr/share/wireplumber/scripts/linking/prepare-link.lua
+/usr/share/wireplumber/scripts/linking/rescan-media-role-links.lua
+/usr/share/wireplumber/scripts/linking/rescan-on-linkable.lua
+/usr/share/wireplumber/scripts/linking/rescan.lua
+/usr/share/wireplumber/scripts/metadata.lua
+/usr/share/wireplumber/scripts/monitors/alsa-midi.lua
+/usr/share/wireplumber/scripts/monitors/alsa.lua
+/usr/share/wireplumber/scripts/monitors/bluez-midi.lua
+/usr/share/wireplumber/scripts/monitors/bluez.lua
+/usr/share/wireplumber/scripts/monitors/libcamera/create-device.lua
+/usr/share/wireplumber/scripts/monitors/libcamera/create-node.lua
+/usr/share/wireplumber/scripts/monitors/libcamera/enumerate-device.lua
+/usr/share/wireplumber/scripts/monitors/libcamera/name-device.lua
+/usr/share/wireplumber/scripts/monitors/libcamera/name-node.lua
+/usr/share/wireplumber/scripts/monitors/v4l2/create-device.lua
+/usr/share/wireplumber/scripts/monitors/v4l2/create-node.lua
+/usr/share/wireplumber/scripts/monitors/v4l2/enumerate-device.lua
+/usr/share/wireplumber/scripts/monitors/v4l2/name-device.lua
+/usr/share/wireplumber/scripts/monitors/v4l2/name-node.lua
+/usr/share/wireplumber/scripts/node/audio-group.lua
+/usr/share/wireplumber/scripts/node/create-item.lua
+/usr/share/wireplumber/scripts/node/filter-forward-format.lua
+/usr/share/wireplumber/scripts/node/filter-graph.lua
+/usr/share/wireplumber/scripts/node/find-media-role-default-volume.lua
+/usr/share/wireplumber/scripts/node/software-dsp.lua
+/usr/share/wireplumber/scripts/node/state-stream.lua
+/usr/share/wireplumber/scripts/node/suspend-node.lua
+/usr/share/wireplumber/scripts/session-services.lua
+/usr/share/wireplumber/scripts/sm-objects.lua
+/usr/share/wireplumber/wireplumber.conf
+/usr/share/wireplumber/wireplumber.conf.d/alsa-vm.conf
+=== BLUEZ ENDPOINTS ===
+└─ /org
+  └─ /org/bluez
+    └─ /org/bluez/hci0
+=== BLUETOOTH DEVICES ===
+=== AUDIO CLIENTS ===
+29 PipeWire:Interface:Node None Dummy-Driver None
+30 PipeWire:Interface:Node None Freewheel-Driver None
+31 PipeWire:Interface:Node Audio/Sink alsa_output.hw_0_1 None
+47 PipeWire:Interface:Node Midi/Bridge bluez_midi.server None
+51 PipeWire:Interface:Node Stream/Output/Audio pw-cat None
+=== AUDIO LOGS ===
+Dec 16 01:31:08 WIN-CLIENT systemd[1]: nuxel-audio-session.service: Failed to get CPU usage: No such file or directory
+Dec 16 01:32:28 WIN-CLIENT systemd-coredump[108709]: Process 8271 (wireplumber) of user 0 dumped core.
+                                                     
+                                                     Module libpipewire-module-spa-node-factory.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libspa-codec-bluez5-g722.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libspa-codec-bluez5-lc3.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libspa-codec-bluez5-opus-g.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libopus.so.0 from rpm opus-1.5.2-3.fc43.aarch64
+                                                     Module libspa-codec-bluez5-opus.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libspa-codec-bluez5-sbc.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libldacBT_abr.so.2 from rpm libldac-2.0.2.3-18.fc43.aarch64
+                                                     Module libldacBT_enc.so.2 from rpm libldac-2.0.2.3-18.fc43.aarch64
+                                                     Module libspa-codec-bluez5-ldac.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libspa-codec-bluez5-faststream.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libfdk-aac.so.2 from rpm fdk-aac-free-2.0.0-16.fc43.aarch64
+                                                     Module libspa-codec-bluez5-aac.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module liblc3.so.1 from rpm liblc3-1.1.3-5.fc43.aarch64
+                                                     Module libusb-1.0.so.0 from rpm libusb1-1.0.30-1.fc43.aarch64
+                                                     Module libbluetooth.so.3 from rpm bluez-5.87+1.git8750129efca8-1.fc43.aarch64
+                                                     Module libsbc.so.1 from rpm sbc-2.0-7.fc43.aarch64
+                                                     Module libspa-bluez5.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libpipewire-module-adapter.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libpipewire-module-client-node.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libwireplumber-module-file-monitor-api.so from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Module libudev.so.1 from rpm systemd-258.11-1.fc43.aarch64
+                                                     Module libasound.so.2 from rpm alsa-lib-1.2.16.1-1.fc43.aarch64
+                                                     Module libspa-alsa.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libpipewire-module-client-device.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libwireplumber-module-standard-event-source.so from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Module libwireplumber-module-si-node.so from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Module libwireplumber-module-si-audio-adapter.so from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Module libwireplumber-module-mixer-api.so from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Module libwireplumber-module-mpris.so from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Module libwireplumber-module-si-standard-link.so from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Module libwireplumber-module-default-nodes-api.so from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Module libwireplumber-module-notifications-api.so from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Module libwireplumber-module-modem-manager.so from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Module libwireplumber-module-dbus-connection.so from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Module libp11-kit.so.0 from rpm p11-kit-0.26.5-1.fc43.aarch64
+                                                     Module libdconfsettings.so from rpm dconf-0.49.0-1.fc43.aarch64
+                                                     Module liblua-5.4.so from rpm lua-5.4.8-4.fc43.aarch64
+                                                     Module libwireplumber-module-lua-scripting.so from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Module libwireplumber-module-log-settings.so from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Module libwireplumber-module-settings.so from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Module libpipewire-module-metadata.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libpipewire-module-protocol-native.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libpipewire-module-rt.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libcap.so.2 from rpm libcap-2.76-4.fc43.aarch64
+                                                     Module libsystemd.so.0 from rpm systemd-258.11-1.fc43.aarch64
+                                                     Module libdbus-1.so.3 from rpm dbus-1.16.2-1.fc43.aarch64
+                                                     Module libspa-dbus.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libspa-support.so from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libblkid.so.1 from rpm util-linux-2.41.6-1.fc43.aarch64
+                                                     Module libselinux.so.1 from rpm libselinux-3.9-5.fc43.aarch64
+                                                     Module libmount.so.1 from rpm util-linux-2.41.6-1.fc43.aarch64
+                                                     Module libz.so.1 from rpm zlib-ng-2.3.3-2.fc43.aarch64
+                                                     Module libpcre2-8.so.0 from rpm pcre2-10.47-1.fc43.aarch64
+                                                     Module libffi.so.8 from rpm libffi-3.5.2-1.fc43.aarch64
+                                                     Module libgio-2.0.so.0 from rpm glib2-2.86.5-1.fc43.aarch64
+                                                     Module libgmodule-2.0.so.0 from rpm glib2-2.86.5-1.fc43.aarch64
+                                                     Module libpipewire-0.3.so.0 from rpm pipewire-1.4.11-1.fc43.aarch64
+                                                     Module libglib-2.0.so.0 from rpm glib2-2.86.5-1.fc43.aarch64
+                                                     Module libgobject-2.0.so.0 from rpm glib2-2.86.5-1.fc43.aarch64
+                                                     Module libwireplumber-0.5.so.0 from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Module wireplumber from rpm wireplumber-0.5.14-1.fc43.aarch64
+                                                     Stack trace of thread 8271:
+                                                     #0  0x0000007fb2d90d1c __pthread_kill_implementation (libc.so.6 + 0x90d1c)
+                                                     #1  0x0000007fb2d3b6bc raise (libc.so.6 + 0x3b6bc)
+                                                     #2  0x0000007fb2d25d48 abort (libc.so.6 + 0x25d48)
+                                                     #3  0x0000007fb2d837fc __libc_message_impl (libc.so.6 + 0x837fc)
+                                                     #4  0x0000007fb2d9c9dc malloc_printerr (libc.so.6 + 0x9c9dc)
+                                                     #5  0x0000007fb2d9d2ac unlink_chunk.isra.0 (libc.so.6 + 0x9d2ac)
+                                                     #6  0x0000007fb2d9d43c malloc_consolidate (libc.so.6 + 0x9d43c)
+                                                     #7  0x0000007fb2d9e57c _int_free_maybe_consolidate.part.0 (libc.so.6 + 0x9e57c)
+                                                     #8  0x0000007fb2d9ea38 _int_free_chunk (libc.so.6 + 0x9ea38)
+                                                     #9  0x0000007fb2f72230 pw_unload_spa_handle (libpipewire-0.3.so.0 + 0x62230)
+                                                     #10 0x0000007fb2f6ecd0 pw_impl_node_destroy (libpipewire-0.3.so.0 + 0x5ecd0)
+                                                     #11 0x0000007fb321e5f4 wp_impl_node_finalize (libwireplumber-0.5.so.0 + 0x2e5f4)
+                                                     #12 0x0000007fb31928e8 g_object_unref (libgobject-2.0.so.0 + 0x228e8)
+                                                     #13 0x0000007fb31aee04 g_value_unset (libgobject-2.0.so.0 + 0x3ee04)
+                                                     #14 0x0000007fb1359300 _wplua_gvalue_userdata___gc (libwireplumber-module-lua-scripting.so + 0x19300)
+                                                     #15 0x0000007fb12e7fcc luaD_precall (liblua-5.4.so + 0x17fcc)
+                                                     #16 0x0000007fb12e8e88 dothecall (liblua-5.4.so + 0x18e88)
+                                                     #17 0x0000007fb12e4008 luaD_rawrunprotected (liblua-5.4.so + 0x14008)
+                                                     #18 0x0000007fb12e5980 luaD_pcall.constprop.0 (liblua-5.4.so + 0x15980)
+                                                     #19 0x0000007fb12e5ba8 GCTM (liblua-5.4.so + 0x15ba8)
+                                                     #20 0x0000007fb12e76d8 luaC_freeallobjects (liblua-5.4.so + 0x176d8)
+                                                     #21 0x0000007fb12ef3ec close_state (liblua-5.4.so + 0x1f3ec)
+                                                     #22 0x0000007fb32325c8 wp_plugin_deactivate (libwireplumber-0.5.so.0 + 0x425c8)
+                                                     #23 0x0000007fb3222374 wp_object_dispose (libwireplumber-0.5.so.0 + 0x32374)
+                                                     #24 0x0000007fb3192778 g_object_unref (libgobject-2.0.so.0 + 0x22778)
+                                                     #25 0x0000007fb320f1d0 wp_core_dispose (libwireplumber-0.5.so.0 + 0x1f1d0)
+                                                     #26 0x0000007fb3192778 g_object_unref (libgobject-2.0.so.0 + 0x22778)
+                                                     #27 0x0000005561947b58 main (wireplumber + 0x1b58)
+                                                     #28 0x0000007fb2d2655c __libc_start_call_main (libc.so.6 + 0x2655c)
+                                                     #29 0x0000007fb2d2663c __libc_start_main@@GLIBC_2.34 (libc.so.6 + 0x2663c)
+                                                     #30 0x0000005561947f70 _start (wireplumber + 0x1f70)
+                                                     
+                                                     Stack trace of thread 8288:
+                                                     #0  0x0000007fb2d98868 __syscall_cancel_arch (libc.so.6 + 0x98868)
+                                                     #1  0x0000007fb2d8b17c __internal_syscall_cancel (libc.so.6 + 0x8b17c)
+                                                     #2  0x0000007fb2d8b1d0 __syscall_cancel (libc.so.6 + 0x8b1d0)
+                                                     #3  0x0000007fb2def22c ppoll (libc.so.6 + 0xef22c)
+                                                     #4  0x0000007fb30556f0 g_main_context_iterate_unlocked.isra.0 (libglib-2.0.so.0 + 0x656f0)
+                                                     #5  0x0000007fb30557b8 g_main_context_iteration (libglib-2.0.so.0 + 0x657b8)
+                                                     #6  0x0000007fb3055814 glib_worker_main (libglib-2.0.so.0 + 0x65814)
+                                                     #7  0x0000007fb307ead0 g_thread_proxy (libglib-2.0.so.0 + 0x8ead0)
+                                                     #8  0x0000007fb2d8ee74 start_thread (libc.so.6 + 0x8ee74)
+                                                     #9  0x0000007fb2df9b2c thread_start (libc.so.6 + 0xf9b2c)
+                                                     
+                                                     Stack trace of thread 8289:
+                                                     #0  0x0000007fb2df78e4 syscall (libc.so.6 + 0xf78e4)
+                                                     #1  0x0000007fb307f964 g_cond_wait (libglib-2.0.so.0 + 0x8f964)
+                                                     #2  0x0000007fb3016b94 g_async_queue_pop_intern_unlocked (libglib-2.0.so.0 + 0x26b94)
+                                                     #3  0x0000007fb3085014 g_thread_pool_spawn_thread (libglib-2.0.so.0 + 0x95014)
+                                                     #4  0x0000007fb307ead0 g_thread_proxy (libglib-2.0.so.0 + 0x8ead0)
+                                                     #5  0x0000007fb2d8ee74 start_thread (libc.so.6 + 0x8ee74)
+                                                     #6  0x0000007fb2df9b2c thread_start (libc.so.6 + 0xf9b2c)
+                                                     
+                                                     Stack trace of thread 8314:
+                                                     #0  0x0000007fb2d98868 __syscall_cancel_arch (libc.so.6 + 0x98868)
+                                                     #1  0x0000007fb2d8b17c __internal_syscall_cancel (libc.so.6 + 0x8b17c)
+                                                     #2  0x0000007fb2d8b1d0 __syscall_cancel (libc.so.6 + 0x8b1d0)
+                                                     #3  0x0000007fb2def22c ppoll (libc.so.6 + 0xef22c)
+                                                     #4  0x0000007fb30556f0 g_main_context_iterate_unlocked.isra.0 (libglib-2.0.so.0 + 0x656f0)
+                                                     #5  0x0000007fb30558b8 g_main_loop_run (libglib-2.0.so.0 + 0x658b8)
+                                                     #6  0x0000007fb2be9c44 gdbus_shared_thread_func.lto_priv.0 (libgio-2.0.so.0 + 0x129c44)
+                                                     #7  0x0000007fb307ead0 g_thread_proxy (libglib-2.0.so.0 + 0x8ead0)
+                                                     #8  0x0000007fb2d8ee74 start_thread (libc.so.6 + 0x8ee74)
+                                                     #9  0x0000007fb2df9b2c thread_start (libc.so.6 + 0xf9b2c)
+                                                     
+                                                     Stack trace of thread 8301:
+                                                     #0  0x0000007fb2d9886c __syscall_cancel_arch (libc.so.6 + 0x9886c)
+                                                     #1  0x0000007fb2d8b17c __internal_syscall_cancel (libc.so.6 + 0x8b17c)
+                                                     #2  0x0000007fb2d8b1d0 __syscall_cancel (libc.so.6 + 0x8b1d0)
+                                                     #3  0x0000007fb2dfa084 epoll_pwait (libc.so.6 + 0xfa084)
+                                                     #4  0x0000007fb27d6cdc impl_pollfd_wait (libspa-support.so + 0x16cdc)
+                                                     #5  0x0000007fb27c295c loop_iterate (libspa-support.so + 0x295c)
+                                                     #6  0x0000007fb2f33dcc do_loop (libpipewire-0.3.so.0 + 0x23dcc)
+                                                     #7  0x0000007fb2d8ee74 start_thread (libc.so.6 + 0x8ee74)
+                                                     #8  0x0000007fb2df9b2c thread_start (libc.so.6 + 0xf9b2c)
+                                                     ELF object binary architecture: AARCH64
+Dec 16 01:32:28 WIN-CLIENT nuxel-audio-session.sh[8269]: /usr/lib/nuxel/nuxel-audio-session.sh: line 97:  8271 Aborted                    (core dumped) wireplumber -p main-systemwide >> /run/nuxel-wireplumber.out 2>&1
+Dec 16 01:32:38 WIN-CLIENT systemd[1]: nuxel-audio-session.service: Failed to get CPU usage: No such file or directory
+Dec 16 01:33:12 WIN-CLIENT systemd[1]: Stopping nuxel-audio-session.service - Nuxel standalone PipeWire/WirePlumber audio session...
+Dec 16 01:33:13 WIN-CLIENT systemd[1]: nuxel-audio-session.service: Deactivated successfully.
+Dec 16 01:33:13 WIN-CLIENT systemd[1]: Stopped nuxel-audio-session.service - Nuxel standalone PipeWire/WirePlumber audio session.
+Dec 16 01:33:13 WIN-CLIENT systemd[1]: Started nuxel-audio-session.service - Nuxel standalone PipeWire/WirePlumber audio session.
+Dec 16 01:33:13 WIN-CLIENT nuxel-audio-session.sh[110590]: 2026-12-16T00:33:13Z nuxel-audio-session: pipewire socket granted to the session user (ACL)
+Dec 16 01:33:13 WIN-CLIENT nuxel-audio-session.sh[110590]: 2026-12-16T00:33:13Z nuxel-audio-session: pipewire core ready pid=110596
+Dec 16 01:33:13 WIN-CLIENT nuxel-audio-session.sh[110608]: 2026-12-16T00:33:13Z nuxel-audio-session: pipewire socket granted to the session user (ACL)
+Dec 16 01:52:14 WIN-CLIENT systemd[1]: nuxel-audio-session.service: Failed to get CPU usage: No such file or directory
+=== BLUEZ LOGS ===
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: No IRK stored
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: src/adapter.c:generate_and_write_irk() Failed to open crypto
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Battery Provider Manager created
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Ranging Provider Manager created
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: profiles/audio/bap.c:bap_adapter_probe() BAP requires ISO Socket which is not enabled
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: bap: Operation not supported (95)
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: src/profile.c:ext_start_servers() RFCOMM server failed for Hands-Free Voice gateway: socket(STREAM, RFCOMM): Protocol not supported (93)
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: src/profile.c:ext_start_servers() RFCOMM server failed for Hands-Free unit: socket(STREAM, RFCOMM): Protocol not supported (93)
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Failed to Read Adv Monitor Features with status 0x01
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/ldac
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/aac
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/aac
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/opus_g
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/opus_g
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/sbc
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/sbc
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/faststream
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/faststream_duplex
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/opus_05
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/opus_05
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/opus_05_duplex
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/opus_05_duplex
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Adv Monitor app :1.1455 disconnected from D-Bus
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Adv Monitor app :1.1456 disconnected from D-Bus
+Dec 16 01:44:30 WIN-CLIENT bluetoothd[132486]: Path / reserved for Adv Monitor app :1.1457
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Adv Monitor app :1.1457 disconnected from D-Bus
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Adv Monitor app :1.1460 disconnected from D-Bus
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Path / reserved for Adv Monitor app :1.1461
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Adv Monitor app :1.1461 disconnected from D-Bus
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Adv Monitor app :1.1462 disconnected from D-Bus
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Path / reserved for Adv Monitor app :1.1463
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Adv Monitor app :1.1463 disconnected from D-Bus
+Dec 16 01:44:31 WIN-CLIENT systemd[1]: Stopping bluetooth.service - Bluetooth service...
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Terminating
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/ldac
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/aac
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/aac
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/opus_g
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/opus_g
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/sbc
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/sbc
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/faststream
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/faststream_duplex
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/opus_05
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/opus_05
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/opus_05_duplex
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Endpoint unregistered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/opus_05_duplex
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Destroy Adv Monitor Manager
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Battery Provider Manager destroyed
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Ranging Provider Manager destroyed
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Stopping SDP server
+Dec 16 01:44:31 WIN-CLIENT bluetoothd[132486]: Exit
+Dec 16 01:44:31 WIN-CLIENT systemd[1]: bluetooth.service: Deactivated successfully.
+Dec 16 01:44:31 WIN-CLIENT systemd[1]: Stopped bluetooth.service - Bluetooth service.
+Dec 16 01:45:04 WIN-CLIENT systemd[1]: Starting bluetooth.service - Bluetooth service...
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Bluetooth daemon 5.87
+Dec 16 01:45:04 WIN-CLIENT systemd[1]: Started bluetooth.service - Bluetooth service.
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Starting SDP server
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: profiles/network/bnep.c:bnep_init() kernel lacks bnep-protocol support
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Bluetooth management interface 1.14 initialized
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: src/adapter.c:reset_adv_monitors_complete() Failed to reset Adv Monitors: Unknown Command (0x01)
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: src/adapter.c:load_irk() Unable to load key file from /var/lib/bluetooth/ADAPTER-MAC/identity: (No such file or directory)
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: No IRK stored
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: src/adapter.c:generate_and_write_irk() Failed to open crypto
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Battery Provider Manager created
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Ranging Provider Manager created
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: profiles/audio/bap.c:bap_adapter_probe() BAP requires ISO Socket which is not enabled
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: bap: Operation not supported (95)
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Failed to Read Adv Monitor Features with status 0x01
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: src/profile.c:ext_start_servers() RFCOMM server failed for Hands-Free Voice gateway: socket(STREAM, RFCOMM): Protocol not supported (93)
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: src/profile.c:ext_start_servers() RFCOMM server failed for Hands-Free unit: socket(STREAM, RFCOMM): Protocol not supported (93)
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/ldac
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/aac
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/aac
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/opus_g
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/opus_g
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/sbc
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/sbc
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/faststream
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/faststream_duplex
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/opus_05
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/opus_05
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSink/opus_05_duplex
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Endpoint registered: sender=:1.1181 path=/MediaEndpoint/A2DPSource/opus_05_duplex
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1478 disconnected from D-Bus
+Dec 16 01:45:04 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1479
+Dec 16 01:45:05 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1479 disconnected from D-Bus
+Dec 16 01:45:05 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1480 disconnected from D-Bus
+Dec 16 01:45:08 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1482
+Dec 16 01:45:23 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1482 disconnected from D-Bus
+Dec 16 01:45:23 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1487
+Dec 16 01:45:23 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1487 disconnected from D-Bus
+Dec 16 01:46:20 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1507 disconnected from D-Bus
+Dec 16 01:46:20 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1508 disconnected from D-Bus
+Dec 16 01:46:20 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1509 disconnected from D-Bus
+Dec 16 01:46:47 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1519 disconnected from D-Bus
+Dec 16 01:46:47 WIN-CLIENT systemd[1]: bluetooth.service: Failed to get CPU usage: No such file or directory
+Dec 16 01:46:50 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1520
+Dec 16 01:47:16 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1520 disconnected from D-Bus
+Dec 16 01:47:16 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1529
+Dec 16 01:47:16 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1529 disconnected from D-Bus
+Dec 16 01:47:18 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1530
+Dec 16 01:47:58 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1530 disconnected from D-Bus
+Dec 16 01:47:58 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1542
+Dec 16 01:48:08 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1542 disconnected from D-Bus
+Dec 16 01:48:08 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1547
+Dec 16 01:48:23 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1552 disconnected from D-Bus
+Dec 16 01:48:25 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1553 disconnected from D-Bus
+Dec 16 01:48:27 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1554
+Dec 16 01:48:27 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1547 disconnected from D-Bus
+Dec 16 01:48:47 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1554 disconnected from D-Bus
+Dec 16 01:48:47 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1563
+Dec 16 01:48:47 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1563 disconnected from D-Bus
+Dec 16 01:48:47 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1564
+Dec 16 01:48:47 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1564 disconnected from D-Bus
+Dec 16 01:48:49 WIN-CLIENT bluetoothd[138053]: Path / reserved for Adv Monitor app :1.1565
+Dec 16 01:49:49 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1565 disconnected from D-Bus
+Dec 16 01:52:10 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1624 disconnected from D-Bus
+Dec 16 01:52:14 WIN-CLIENT systemd[1]: bluetooth.service: Failed to get CPU usage: No such file or directory
+Dec 16 01:52:14 WIN-CLIENT bluetoothd[138053]: Adv Monitor app :1.1626 disconnected from D-Bus
+=== BT KERNEL ===

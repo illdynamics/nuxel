@@ -144,6 +144,8 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-nfc/nfcd-preflight.py", 0o755)]
     if source == "services/nuxel-nfc/nuxel-nfc":
         return [("/usr/bin/nuxel-nfc", 0o755)]
+    if source == "tools/nuxel-nfc-hce/nuxel-nfc-aid":
+        return [("/usr/libexec/nuxel/nuxel-nfc-aid", 0o755)]
     if source == "services/nuxel-nfc/90-nuxel-nfc.rules":
         return [("/usr/lib/udev/rules.d/90-nuxel-nfc.rules", 0o644)]
     if source.startswith("services/nuxel-nfc/systemd/"):

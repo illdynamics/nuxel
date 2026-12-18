@@ -6,7 +6,11 @@ Before=bluetooth.service
 # restores the owner's persisted ON/OFF choice.  Attaching HCI here keeps the
 # controller available without powering a default-off radio every boot.
 ConditionPathExists=/dev/ttySAC1
-ConditionPathExists=/lib/firmware/BCM4375B1.hcd
+# The HCD firmware is checked by the helper itself: it selects the canonical
+# /lib/firmware/BCM4375B1.hcd (or a legacy install path of the same file) and
+# exits non-zero with a clear state when none exists.  systemd conditions are
+# ANDed and a "|"-prefixed ConditionPathExists is a trigger, not an OR, so a
+# three-way filename OR cannot be expressed here.
 StartLimitIntervalSec=120
 StartLimitBurst=3
 

@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-12-16 — v0.9.90-beta: Bluetooth A2DP audio at full UART speed
+
+Native Linux Bluetooth audio on the S10+ (beyond2lte) now has a usable A2DP
+link: the owner's JBL Charge 4 played music through Nuxel Amp, but the sound
+was sped up and glitched every ~1.5-2 s. Root cause: the BCM4375 HCI UART ran
+at the 115200 baud patchram speed. 115200 8N1 carries 11.5 KB/s while stereo
+SBC A2DP needs 24-43 KB/s, so the controller starved and the stream stuttered.
+
+- **BCM4375 UART speed switch (`nuxel-bcm4375-patchram.py`, `nuxel-bluetooth-up`):**
+  after the HCD download the helper sends the Broadcom HCI update-UART-baud
+  command `0xFC18` (payload `le16 zero; le32 baud_rate`, exact format from the
+  kernel's `bcm_set_baudrate`), waits for the command-complete at the old
+  speed, sets the host tty speed (default 3 Mbaud) and `btattach -P h4 -S`
+  attaches at that speed. If the controller refuses the switch the helper
+  falls back to the patchram speed; `NUXEL_BT_BAUD=115200` forces the legacy
+  path for debugging.
+- **Fast, clean OFF:** the helper still `exec`s `btattach` as the unit main
+  PID, so Bluetooth OFF stops in well under a second and never re-attaches.
+- **Firmware provenance:** the installed `/lib/firmware/BCM4375B1.hcd` is
+  byte-identical to the vendor image's `bcm4375B1_semco.hcd`
+  (sha256 35fd013f…).
+- **Tests:** payload/termios unit tests and helper-contract regression tests
+  in `tests/pwnage37000/test_btaudio_final.py`; Bluetooth diagnostic suite and
+  the wizard JS harness still pass.
+
 ## 2026-12-15 — v0.9.80-beta: native sensor-hub Auto rotation + binary Auto/Locked
 
 - **Native BCM47752 accelerometer + gyroscope path:** the production
