@@ -242,3 +242,14 @@ persistence (static unit, timer disabled); **capture still unverified**. Reboots
 
 Next gate: MISSION 05 — bounded rear-RAW first light on `video0`/`media0` (S_FMT/QBUF/DQBUF only, no vendor
 STREAMON replay), then the escalated probe-path experiment and the two DT defects.
+
+
+### Astra live reconciliation — 2026-12-18
+Kernel #13 remains live over SSH; no modules loaded, runtime service inactive, no media node. Read-only runtime manifest passes clean-state checks. Installed CSIS v7 SHA256 is d12d3f2cc677c8c47ca96dd5282bd671d06585534a5d2721d6c11d0eebfb2bfc, whereas runtime-approved.json requires 87f878ce018be752211274b5f0c86b96afb024b609d84bd9d49a36f8938e35c4. Other manifest fields match. Do not bypass this gate or fabricate approval.
+
+CMA diagnosis corrected: CmaFree=0 is not proof of DMA ownership exhaustion. Debugfs cma-reserved: count=16384, used=11631, maxchunk=4704 pages; crypto and vstream pools report used=0. DMA-BUF lists 178 udmabuf objects totaling 123572224 bytes; ownership by processes remains unresolved. ISPPRE reports off-0; applicability of the hold driver's power-cycle warning to this downstream kernel needs verification before touching registers.
+
+No runtime writes, capture attempts, reboots or flashes in this intervention. Existing source changes preserved. First light remains unverified. Next: audit exact downstream routing and power-domain implementation, qualify corrected module, restore approval-compatible runtime through the existing workflow, then bounded capture. Mission 06 not started.
+
+### MISSION 05 (Astra) — BLOCKED, 2026-12-18
+v6 SRAM 0x280, v7 SysMMU + ISPPRE glue (SC_CON2=0), v8 lazy scratch (CMA -ENOMEM fix). Remaining blocker isolated to missing 400 MHz ISPPRE bus parent: `MUX_CLKCMU_ISPPRE_BUS_USER` undefined in `drivers/clk/samsung/clk-exynos9820.c`. Next: enumerate real `clk_get_parent` chain for clock 380; if no 400 MHz parent, register the ISPPRE bus mux/divider and retry; also verify `GATE_IS_ISPPRE_PDP_TOP_DMA` (385) enablement for the 0x170e0000 top block. Reboot/flash +1/0 this intervention.

@@ -501,3 +501,14 @@ match; rear-only overlay `5bf9e6e9` (13064 B) deployed but unapplied; modules un
 manifest still 0 bytes. No rebuild, no deployment, 0 reboots, 0 flashes, 0 hardware writes. Carried
 blockers: sensor entity.links list-init panic on activation (fix path documented), empty manifest,
 lost boot persistence. Next gate: MISSION 03 re-run.
+
+
+### Astra live reconciliation — 2026-12-18
+Kernel #13 remains live over SSH; no modules loaded, runtime service inactive, no media node. Read-only runtime manifest passes clean-state checks. Installed CSIS v7 SHA256 is d12d3f2cc677c8c47ca96dd5282bd671d06585534a5d2721d6c11d0eebfb2bfc, whereas runtime-approved.json requires 87f878ce018be752211274b5f0c86b96afb024b609d84bd9d49a36f8938e35c4. Other manifest fields match. Do not bypass this gate or fabricate approval.
+
+CMA diagnosis corrected: CmaFree=0 is not proof of DMA ownership exhaustion. Debugfs cma-reserved: count=16384, used=11631, maxchunk=4704 pages; crypto and vstream pools report used=0. DMA-BUF lists 178 udmabuf objects totaling 123572224 bytes; ownership by processes remains unresolved. ISPPRE reports off-0; applicability of the hold driver's power-cycle warning to this downstream kernel needs verification before touching registers.
+
+No runtime writes, capture attempts, reboots or flashes in this intervention. Existing source changes preserved. First light remains unverified. Next: audit exact downstream routing and power-domain implementation, qualify corrected module, restore approval-compatible runtime through the existing workflow, then bounded capture. Mission 06 not started.
+
+### MISSION 05 (Astra) — BLOCKED, 2026-12-18
+Boot #6 (`52a20b70`), kernel #13. Installed CSIS v8 `25ebe652` (rollback chain m03-orig 87f878ce → v1 f5a01650 → v2 d6e12ec0 → v3 5d7308fe → v4 772afcda → v5 c728853e → v6 963ddeed → v7 b89cb3e2). NEGOTIATE_OK (SGRBG10 2016×1512, BA10 stride 4032, sizeimage 6096384, LINK_FREQ 676 MHz=1352 Mbps/lane, 4 lanes). v8 fixed the CMA/-ENOMEM STREAMON failure (lazy scratch). Blocker: CSIS receiver `ERR_OVER` (src0 bit4) storm ~50 kHz → 0 FRAMEEND → 0 DQBUF. Root cause: `UMUX_CLKCMU_ISPPRE_BUS` (clock 380) parent `MUX_CLKCMU_ISPPRE_BUS_USER` is undefined in clk-exynos9820.c, so the ISPPRE domain runs at 26 MHz instead of 400 MHz and the receiver FIFO cannot drain. Escalated. Reboots +1 (vclk debugfs WDT), flashes 0. Camera: PARTIAL (negotiates + streams, no frame).

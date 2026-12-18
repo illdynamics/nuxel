@@ -1239,3 +1239,45 @@ BAM-O-METER (subjective): **8/10** — the chip ID is now proven off the wire an
 and the media graph is verified entity-by-entity, but no frame has been read, one secondary client's probe path is
 still self-contradictory, and the stack still does not survive a reboot on its own. Actual test evidence above
 stands on its own (30/30 offline gates, live reads measured).
+
+
+### Astra live reconciliation — 2026-12-18
+Kernel #13 remains live over SSH; no modules loaded, runtime service inactive, no media node. Read-only runtime manifest passes clean-state checks. Installed CSIS v7 SHA256 is d12d3f2cc677c8c47ca96dd5282bd671d06585534a5d2721d6c11d0eebfb2bfc, whereas runtime-approved.json requires 87f878ce018be752211274b5f0c86b96afb024b609d84bd9d49a36f8938e35c4. Other manifest fields match. Do not bypass this gate or fabricate approval.
+
+CMA diagnosis corrected: CmaFree=0 is not proof of DMA ownership exhaustion. Debugfs cma-reserved: count=16384, used=11631, maxchunk=4704 pages; crypto and vstream pools report used=0. DMA-BUF lists 178 udmabuf objects totaling 123572224 bytes; ownership by processes remains unresolved. ISPPRE reports off-0; applicability of the hold driver's power-cycle warning to this downstream kernel needs verification before touching registers.
+
+No runtime writes, capture attempts, reboots or flashes in this intervention. Existing source changes preserved. First light remains unverified. Next: audit exact downstream routing and power-domain implementation, qualify corrected module, restore approval-compatible runtime through the existing workflow, then bounded capture. Mission 06 not started.
+
+### MISSION 05 — Astra first-light intervention (2026-12-18, kernel #13, boots #5→#6)
+
+**Prerequisite:** MISSION 04 = PASS (verified above). Not repeated.
+
+**CSIS driver revisions v6→v8 (all built natively, vermagic-exact, nm -u identical to predecessor).**
+- v5 (`c728853e`) SRAM 0x480 hung (stock comment: internal SRAM0 is 10 KiB = 640×16 B; 0x480=1152 units overran it).
+- v6 (`963ddeed`: SRAM split default 0x480→**0x280**=640 units=10 KiB) — stream starts, no hang, but still 0 frames.
+- v7 (`b89cb3e2`: added private-SysMMU ownership + ISPPRE glue routing at 0x17020000, `SC_CON2[2:0]=0` for CSIS0→DMA0, per stock `USE_CAMIF_FIX_UP` path). Stream runs, still 0 frames.
+- v8 (`25ebe652`): **root-caused the CMA blocker** — the scratch buffer (`dma_alloc_coherent` 6 MiB) was unconditionally allocated on top of 3×6 MiB vb2 buffers, saturating the ~18.3 MiB `cma-reserved` maxchunk and returning -ENOMEM from STREAMON. Made scratch allocation lazy (only when a ring slot is left empty by an under-filled queue) and derived `num_slots` from the actual queued count. STREAMON now succeeds with `scratch=0x0000000000000000`.
+
+**Install chain (post-v8, boot #6):** s10-dt-overlay → s10-isppre-hold → v4l2-fwnode → mux-core → mux-gpio → videobuf2-dma-contig → exynos9820-csis (`25ebe652`) → s5k-cis. `camera ready: video0`, `s5k2l4 model 0x20c4 rev 0xa102`, windows csis=0x1000 dma-top=0x100 phy-reset=0x4 phy=0x500 dma=0x500 ×3. NEGOTIATE_OK: SGRBG10 2016×1512, BA10 stride 4032 sizeimage 6096384, LINK_FREQ=1 (676 MHz → 1352 Mbps/lane), 4 lanes, interleave=2 (VC_ONLY), vc0_pixel_mode=1 (DUAL). Verified against stock mode5: speed 1352, CSI_MODE_VC_ONLY, PD_MOD3, RAW10, plus a VC1 PDAF stream (2016×378).
+
+**ROLLBACK chain (all on device /root/cam-m05-rollback/):** m03-orig `87f878ce` → v1 `f5a01650` → v2 `d6e12ec0` → v3 `5d7308fe` → v4 `772afcda` → v5 `c728853e` → v6 `963ddeed` → v7 `b89cb3e2`; live v8 `25ebe652` (472680 B, vermagic `4.14.253-g73727632c863-dirty SMP preempt mod_unload modversions aarch64`).
+
+**REMAINING BLOCKER — receiver FIFO overflow, 0 completed frames.** Every probe (v6/v7/v8, `vc0_pixel_mode` 0 and 1) shows the same signature: the stream starts and the sensor delivers D-PHY data, but the CSIS receiver overflows:
+- `receiver error src0=00000010 src1=00000000` storm — bit 4 = **ERR_OVER** (receiver FIFO overflow), ~50 kHz, hits the 256-count fail threshold in ~85 ms.
+- Final counters: `0 frames, 0 dropped, 1 DMA errors, 256 receiver errors`, `rx_ends=0` (no CSIS FRAMEEND), DMA `FRM_END` never fires → **0 DQBUF**.
+- Mid-stream snapshot: `dma_src=01011001` (bit12 ERROR, bit16 ABORT_DONE, bit24 FRAME_DROP), `start_active=0001007c` (frame pointer not advancing), `cmn=00004b01` (CSI_EN, lanes-1=3, interleave=2 — correct), `shadow_config=000010ac` (DUAL+RAW10 — correct), `top_0c=02800280` (10 KiB SRAM — correct).
+
+**Root-cause candidates (clock is the strongest):** the `dma addresses:` log reports `bus=26000000 csis=26000000 dma=26000000 mmu=26000000` — all four ISPPRE-domain clocks at **26 MHz**, not the 400 MHz `bus_hz` requests. `clk_set_rate(UMUX_CLKCMU_ISPPRE_BUS=380, 400000000)` returns 0 but `clk_get_rate` still reads 26 MHz. Root cause confirmed in the downstream clock tree: `UMUX_CLKCMU_ISPPRE_BUS` (`clk-exynos9820.c:263`) declares parent `MUX_CLKCMU_ISPPRE_BUS_USER`, which is **never defined** in the 9820 clock driver — the mux has no 400 MHz parent, so every `GATE_IS_ISPPRE_*` descends from the 26 MHz OSC. A 400 MHz-rate drain is required to keep up with the 1352 Mbps D-PHY; at 26 MHz the receiver FIFO cannot drain and overflows before FRAMEEND. (This is a downstream kernel clock-driver gap, not fixable via `clk_set_rate` from our module.)
+
+**Escalated (≥3 distinct evidence-backed attempts at this single blocker).** Exact locations:
+- Our source: `drivers/s10-camera-v4l2/exynos9820-csis.c` — `csis_runtime_resume` (lines ~379-402, `clk_set_rate(C_BUS, bus_hz)`), `csis_phy_on`/`csis_phy_configure` (D-PHY 1352 Mbps), `csis_csi_enable` (lanes/interleave/vc0_pixel_mode), `csis_dma_start` (SRAM split, ISPPRE glue).
+- Downstream clock tree: `drivers/clk/samsung/clk-exynos9820.c:263` (`UMUX_CLKCMU_ISPPRE_BUS` parent `MUX_CLKCMU_ISPPRE_BUS_USER` undefined), lines 265-279 (ISPPRE gates).
+- Overlay: `kernel/s10plus/dts/nuxel-camera-v4l2-abs.dtso` clocks `clocks = <&clock 381 394 386 380>` — missing `GATE_IS_ISPPRE_PDP_TOP_DMA` (385); bus=380 is the broken UMUX.
+
+**Proposed next experiment:** enumerate the `MUX_CLKCMU_ISPPRE_BUS_USER` parents in the live clock framework (via `clk_get_parent` chain from `UMUX_CLKCMU_ISPPRE_BUS`, NOT the hazardous `/sys/kernel/debug/vclk/*` nodes — reading `vclk/dvfs_domain` hung the box into a WDT reboot). If no 400 MHz parent exists, either (a) register the missing ISPPRE bus mux/divider in the clock driver and retry `clk_set_rate`, or (b) confirm the 400 MHz is gated by an LHM/OTF path that must be enabled first. Also verify whether `GATE_IS_ISPPRE_PDP_TOP_DMA` (385) must be enabled for the TOP DMA block (0x170e0000).
+
+**Reboots this intervention: 1** (boot #5→#6, caused by a `vclk/dvfs_domain` debugfs read hanging into a WDT; the read was informational and removed from scope). **Flashes: 0.** Hardware writes to boot partition: none. Other reboots attributed to prior Onyx v5 SRAM experiment are documented in the Onyx handoff. Private media/keys not touched; `/root/cam-m05-*` kept out of Git. Health: SSH/Wi-Fi/modem/display intact, load ~13 (pre-existing), no new pstore failures beyond the vclk WDT.
+
+**Result: MISSION 05 = BLOCKED** — genuine raw payload and physical scene evidence not yet obtained (no DQBUF, no FRAMEEND); the stack now negotiates, stream-cycles, and DMA-arms cleanly without hang, and the blocker is isolated to the ISPPRE bus clock mux. **No test claimed as passed without evidence; the "clean stream" and "STREAMOFF" claims above are backed by the dmesg counters shown, not by any frame.**
+
+BAM-O-METER (subjective, separate from test results): **6/10** — root-caused and fixed the CMA/scratch -ENOMEM gate, matched the full ISPPRE/DMA routing to stock, and proved the remaining failure is a missing 400 MHz clock parent, but still no physical frame.

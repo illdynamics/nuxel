@@ -84,11 +84,13 @@ def diagnostic(raw, width=W, height=H):
     return out, [low, high]
 
 
-def capture(fd, frames):
-    req = bytearray(struct.pack('<5I', 6, 1, 1, 0, 0))
+def capture(fd, frames, buffers=2):
+    # Two capture buffers plus the driver's separate scratch fit the measured
+    # reserved CMA pool. REQBUFS is authoritative; never alias DMA buffers.
+    req = bytearray(struct.pack('<5I', buffers, 1, 1, 0, 0))
     fcntl.ioctl(fd, REQBUFS, req)
     count, = struct.unpack_from('<I', req)
-    require(3 <= count <= 6, 'not enough DMA slots')
+    require(1 <= count <= buffers, 'not enough DMA slots')
     maps = []
     previous = None
     samples = set()
@@ -134,7 +136,8 @@ def capture(fd, frames):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--device', required=True)
-    parser.add_argument('--frames', type=int, choices=(1, 300), required=True)
+    parser.add_argument('--frames', type=int, choices=(1, 2, 8, 300), required=True)
+    parser.add_argument('--buffers', type=int, choices=range(1, 7), default=2)
     parser.add_argument('--output', type=Path, required=True, help='new private directory')
     parser.add_argument('--yes', required=True, action='store_true', help='owner present and ready')
     args = parser.parse_args()
@@ -153,7 +156,7 @@ def main():
     try:
         require(stat.S_ISCHR(os.fstat(fd).st_mode), 'expected character device')
         check_device(fd)
-        raw, result = capture(fd, args.frames)
+        raw, result = capture(fd, args.frames, args.buffers)
     finally:
         os.close(fd)
     ppm, result['green_range'] = diagnostic(raw)

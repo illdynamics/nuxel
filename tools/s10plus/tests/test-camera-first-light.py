@@ -71,6 +71,35 @@ CHECK(V4L2_PIX_FMT_SGRBG10 == v4l2_fourcc('B','A','1','0'));
                 light.check_device(5)
             self.assertEqual(ioctl.call_count, 1)
 
+    def test_allocation_failure_never_streams(self):
+        calls = []
+
+        def ioctl(fd, op, arg):
+            calls.append(op)
+            if op == light.REQBUFS:
+                raise OSError(12, 'Cannot allocate memory')
+
+        with mock.patch.object(light.fcntl, 'ioctl', ioctl):
+            with self.assertRaises(OSError):
+                light.capture(10, 1, buffers=1)
+        self.assertEqual(calls, [light.REQBUFS])
+
+    def test_single_buffer_timeout_unwinds(self):
+        calls = []
+
+        def ioctl(fd, op, arg):
+            calls.append(op)
+            if op == light.QUERYBUF:
+                struct.pack_into('<I', arg, 72, light.N)
+
+        with mock.patch.object(light.fcntl, 'ioctl', ioctl), mock.patch.object(light.mmap, 'mmap'), \
+             mock.patch.object(light, 'allowed'), mock.patch.object(light.select, 'poll') as poll:
+            poll.return_value.poll.return_value = []
+            with self.assertRaisesRegex(ValueError, 'timeout'):
+                light.capture(10, 1, buffers=1)
+        self.assertEqual(calls.count(light.QBUF), 1)
+        self.assertEqual(calls[-2:], [light.STREAMON, light.STREAMOFF])
+
     def test_timeout_unwinds(self):
         calls = []
 
