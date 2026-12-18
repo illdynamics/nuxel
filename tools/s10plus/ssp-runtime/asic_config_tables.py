@@ -45,6 +45,13 @@ ENUM_GL_MULTI_CARR_RF_MODE = 0x1  # GL_MULTI_CARR_RF_MODE_L1
 # ASIC identity passed to the config ctor.
 ASIC_VERSION_BCM47752 = 0x004775B0
 
+# FrqPlan materialization, recovered from GlSettingsImpl::SetFrequencyPlan
+# (0x387300) jump-table branch for FRQ_PLAN_26MHZ_2PPM_49_152MHZ_300PPB (0x2f):
+#   clock frequency = 49,152,000 Hz (0x2EE0000), 2 ppm + 300 ppb coefficients.
+# Verified: SetClockFrequency(config, 0x2EE0000) -> GetClockFrequencyHz() ==
+# 49152000.  The FrqPlan name is a literal encoding of the clock values.
+CLOCK_HZ_26MHZ_49_152MHZ_300PPB = 0x2EE0000  # 49.152 MHz
+
 
 def _read_cstr(mem, lo, va, maxlen=96):
     data = bytes(mem[va - lo:va - lo + maxlen])
@@ -90,6 +97,7 @@ def resolve(gpsd_path: str) -> dict:
         "freq_plan_26mhz_49_152mhz_300ppb": ENUM_GL_FREQ_PLAN,
         "multi_carr_rf_mode_l1": ENUM_GL_MULTI_CARR_RF_MODE,
         "asic_version_bcm47752": ASIC_VERSION_BCM47752,
+        "clock_hz_26mhz_49_152mhz_300ppb": CLOCK_HZ_26MHZ_49_152MHZ_300PPB,
     }
 
 

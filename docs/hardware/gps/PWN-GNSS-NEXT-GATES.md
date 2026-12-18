@@ -219,3 +219,23 @@ are materialized by the ASIC-init path, not by the config ctor/setters.  The ful
 0x54ade8 programmer walk additionally requires the GlReqSm/GlMeSrdCtrlSm
 interface graph (its indirect dispatch reaches a deep .data.rel.ro vtable at
 0x7a9278); that remains the next offline slice, still never fabricated.
+
+### Session XIX continued — FrqPlan -> clock materialization recovered
+
+`GlSettingsImpl::SetFrequencyPlan` (0x387300) uses a 52-entry jump table (base
+0x1311f0, halfword offsets) over the GL_FREQ_PLAN enum.  For the beyond2lte
+`FRQ_PLAN_26MHZ_2PPM_49_152MHZ_300PPB` (0x2f -> index 46 -> branch 0x3877e0):
+
+  clock frequency = 0x2EE0000 = 49,152,000 Hz (49.152 MHz)
+  2 ppm coefficient  = 2e-06 (double)
+  300 ppb coefficient = 3e-07 (double)
+
+The FrqPlan name is a literal encoding of these values.  Verified end-to-end:
+`SetClockFrequency(config, 0x2EE0000)` (0x4a88c4) -> `GetClockFrequencyHz()`
+(0x4a88d0) == 49152000, closing the `[+0x1c]` clock-frequency gap noted above.
+This is recorded in `asic_config_tables.py` (`CLOCK_HZ_26MHZ_49_152MHZ_300PPB`)
+and pinned by `test_asic_config_harness.py::test_frq_plan_clock_frequency_...`.
+
+Remaining config-graph gaps (still not fabricated): the count-in (CNTIN) fields
+(`SetCntinConfiguration` 0x4a88b4 -> [+0x38]/[+0x3c]/[+0x3e]) and the
+firmware-capability resource limits (`GetMaxNumSats`/`GetMaxNumCarriers`).

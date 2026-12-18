@@ -101,6 +101,18 @@ class AsicConfigConstructionTests(unittest.TestCase):
         hw = self.h.uc.reg_read(UC_ARM64_REG_X0)
         self.assertEqual(hw & 0xFFFFFF, 0x4775B0)
 
+    def test_frq_plan_clock_frequency_materializes_to_49_152_mhz(self):
+        """FrqPlan 0x2f -> SetClockFrequency(49152000) -> GetClockFrequencyHz."""
+        import asic_config_tables as act
+        obj = self.h.construct_asic_config(0x004775B0)
+        self.h.drive_real_config(obj)
+        # SetClockFrequency(this, w1=clock_hz, w2=u16)
+        self.h._run_fn(0x4A88C4, obj, act.CLOCK_HZ_26MHZ_49_152MHZ_300PPB,
+                       count=100000)
+        self.h._run_fn(0x4A88D0, obj, 0, count=100000)
+        from unicorn.arm64_const import UC_ARM64_REG_X0
+        self.assertEqual(self.h.uc.reg_read(UC_ARM64_REG_X0), 0x2EE0000)
+
     def test_config_parameters_parses_gps_xml(self):
         if not os.path.exists(GPS_XML):
             self.skipTest("gps.xml fixture not present")
