@@ -8,15 +8,15 @@ RUNTIME=${XDG_RUNTIME_DIR:-/run/nuxel-wayland}
 export XDG_RUNTIME_DIR="$RUNTIME"
 export PIPEWIRE_RUNTIME_DIR="$RUNTIME"
 export PULSE_SERVER="${PULSE_SERVER:-unix:$RUNTIME/pulse/native}"
-export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$RUNTIME/bus}"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1000/bus"
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 log() { printf '%s nuxel-audio-session: %s\n' "$(date -u +%FT%TZ)" "$*"; }
 
 # The session bus is created by nuxel-session.sh before the launcher starts.
 n=0
-while [ ! -S "$RUNTIME/bus" ] && [ "$n" -lt 100 ]; do n=$((n+1)); sleep 0.1; done
-[ -S "$RUNTIME/bus" ] || log "session bus not ready; continuing without it"
+while [ ! -S /run/user/1000/bus ] && [ "$n" -lt 100 ]; do n=$((n+1)); sleep 0.1; done
+[ -S /run/user/1000/bus ] || log "session bus not ready; continuing without it"
 
 chgrp -R audio /dev/snd 2>/dev/null || true
 chmod -R g+rw /dev/snd 2>/dev/null || true
@@ -37,6 +37,11 @@ grant_session_socket() {
   setfacl -m u:nuxel:rw "$RUNTIME/pipewire-0" 2>/dev/null || true
   [ -S "$RUNTIME/pipewire-0-manager" ] && setfacl -m u:nuxel:rw "$RUNTIME/pipewire-0-manager" 2>/dev/null || true
   setfacl -m u:nuxel:x "$RUNTIME" 2>/dev/null || true
+  # Publish the standard runtime location already declared by native clients
+  # and Flatpak manifests; keep the server's existing per-user socket ACL.
+  if [ -d /run/user/1000 ] && [ ! -e /run/user/1000/pipewire-0 ] && [ ! -L /run/user/1000/pipewire-0 ]; then
+    ln -s "$RUNTIME/pipewire-0" /run/user/1000/pipewire-0
+  fi
   log "pipewire socket granted to the session user (ACL)"
 }
 

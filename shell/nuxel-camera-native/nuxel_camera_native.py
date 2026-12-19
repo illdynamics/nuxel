@@ -14,6 +14,10 @@ import os
 import subprocess
 import sys
 
+# Temporary per-application renderer until the handset GTK GL path is qualified.
+# Explicit launcher settings can select GL for qualification.
+os.environ.setdefault("GSK_RENDERER", "cairo")
+
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -36,7 +40,7 @@ MAX_CLIP = 32 * 1024 * 1024
 
 # Never interpolate external names or paths into a gst-launch description.
 PREVIEW = (
-    "pipewiresrc name=camera ! videoconvert ! video/x-raw,format=I420 ! tee name=t "
+    "pipewiresrc name=camera ! video/x-raw,format=NV12,width=2016,height=1512,framerate=30/1 ! videoconvert ! video/x-raw,format=I420 ! tee name=t "
     "t. ! queue leaky=downstream max-size-buffers=1 ! jpegenc quality=90 ! "
     "appsink name=frames max-buffers=1 drop=true sync=false wait-on-eos=false"
 )
@@ -166,7 +170,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         # surface and cannot render the PWA DOM status bar.  Keep the same
         # truthful status and a guaranteed exit here; the layer-shell nav dock
         # remains the authoritative Back/Home/Recents control.
-        system_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        system_bar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         title = Gtk.Label(label="Nuxel Camera")
         title.set_xalign(0.0)
         self.status_label = Gtk.Label(label=self._status_line())
@@ -187,7 +191,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                                   else hw["reason"])
         self._message.set_wrap(True)
         content.append(self._message)
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         row.set_halign(Gtk.Align.CENTER)
         self._open = Gtk.Button(label="Preview")
         self._photo = Gtk.Button(label="Photo")
@@ -210,7 +214,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         content.append(expander)
 
         # Actions: bounded Retry, Photos, and an explicit Close escape.
-        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        btn_row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         btn_row.set_halign(Gtk.Align.CENTER)
         retry = Gtk.Button(label="Retry camera")
         self._retry = retry
@@ -460,6 +464,7 @@ class CameraNativeApp(Gtk.Application):
     def do_activate(self):
         win = CameraNativeWindow(self)
         win.present()
+        GLib.idle_add(lambda: (win._request(False), False)[1])
 
 
 def main():

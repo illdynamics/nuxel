@@ -71,6 +71,7 @@ RAW_SIZE = WIDTH * HEIGHT * 2       # 6096384 bytes, BA10 16-bit container
 # clean or failed teardown, so a stale "verified" claim can never survive a
 # provider stop.
 VERIFIED_MARKER = "/run/nuxel-camera/provider-verified.json"
+VERIFIED_TTL_SECONDS = 15   # a live marker is fresh and decays after teardown
 
 
 def _sha256_raw(raw: bytes) -> str:
@@ -286,14 +287,16 @@ def build_pipeline(node_name="org.nuxel.Camera.main"):
         "video/x-bayer,format=grbg10le,width=%d,height=%d,framerate=30/1"
         % (WIDTH, HEIGHT))
     pipeline = Gst.parse_launch(
-        "appsrc name=src is-live=true block=false max-bytes=0 "
+        "appsrc name=src is-live=true format=time block=false max-buffers=2 leaky-type=2 max-bytes=0 "
         "caps=video/x-bayer,format=grbg10le,width=%d,height=%d,framerate=30/1 "
         "! bayer2rgb ! videoconvert ! "
-        "video/x-raw,format=NV12,width=%d,height=%d "
-        "! queue max-size-buffers=2 leaky=downstream "
-        "! pipewiresink name=pwsink mode=provide "
+        "video/x-raw,format=NV12,width=%d,height=%d,framerate=30/1 "
+        "! identity name=processed ! queue max-size-buffers=2 leaky=downstream "
+        "! pipewiresink name=pwsink mode=provide use-bufferpool=false sync=false "
         "stream-properties=\"props,node.name=%s,media.class=Video/Source,"
-        "media.role=Camera\""
+        "media.role=Camera,device.api=v4l2,api.v4l2.path=/dev/video0,"
+        "api.v4l2.cap.driver=exynos9820-csis,api.v4l2.cap.card=Nuxel-RearMain,"
+        "node.description=Nuxel-Camera\""
         % (WIDTH, HEIGHT, WIDTH, HEIGHT, node_name))
     appsrc = pipeline.get_by_name("src")
     if appsrc is None:
@@ -330,25 +333,50 @@ def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
 
     _install_shutdown_handlers()
     pipeline, appsrc = build_pipeline(node_name)
-    source = Raw10Source(device).open()
-    pipeline.set_state(Gst.State.PLAYING)
-    source.start()
+    import threading
+    pending = {}
+    pending_lock = threading.Lock()
 
+    def processed_frame(pad, info):
+        buf = info.get_buffer()
+        with pending_lock:
+            frame = pending.pop(buf.pts, None) if buf else None
+        if frame is not None:
+            write_verified_marker(*frame)
+        return Gst.PadProbeReturn.OK
+
+    pipeline.get_by_name("processed").get_static_pad("src").add_probe(
+        Gst.PadProbeType.BUFFER, processed_frame)
+    clear_verified_marker()
+    source = Raw10Source(device)
     try:
+        source.open()
+        if pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+            raise ProviderError("provider pipeline could not start")
+        source.start()
         captured = 0
+        first_ts = None
         while frames == 0 or captured < frames:
             raw, seq, ts_us = source.read_frame()
-            # Refresh the marker liveness on every genuine frame so the bridge's
-            # freshness window never falsely expires during a long live preview.
-            # The first frame's SHA-256 stays as the content attestation.
-            write_verified_marker(seq, ts_us, raw)
+            msg = pipeline.get_bus().pop_filtered(Gst.MessageType.ERROR)
+            if msg:
+                raise ProviderError(str(msg.parse_error()[0]))
+            if first_ts is None:
+                first_ts = ts_us
+            pts = (ts_us - first_ts) * 1000
+            with pending_lock:
+                pending[pts] = (seq, ts_us, raw)
+                while len(pending) > 4:
+                    del pending[next(iter(pending))]
             if out is not None and captured == 0 and not out.exists():
                 out.mkdir(mode=0o700)
                 with open(out / "frame0.raw", "wb") as fh:
                     fh.write(raw)
             buf = Gst.Buffer.new_wrapped(raw)
-            buf.pts = buf.dts = ts_us * 1000  # ns
-            appsrc.emit("push-buffer", buf)
+            buf.pts = buf.dts = pts
+            buf.duration = Gst.SECOND // 30
+            if appsrc.emit("push-buffer", buf) != Gst.FlowReturn.OK:
+                raise ProviderError("provider rejected captured frame")
             captured += 1
     except _StopRequested:
         pass  # clean shutdown
@@ -421,7 +449,6 @@ def capture_photo(device="/dev/video0", output_path=None, rotate="clockwise"):
     source.start()
     try:
         raw, seq, ts_us = source.read_frame(5000)
-        write_verified_marker(seq, ts_us, raw)
         buf = Gst.Buffer.new_wrapped(raw)
         buf.pts = buf.dts = ts_us * 1000
         appsrc.emit("push-buffer", buf)
