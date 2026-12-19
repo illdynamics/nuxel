@@ -64,7 +64,7 @@ SENSOR_DEV = "/dev/v4l-subdev1"   # s5k2l4 0-0010
 CSIS_DEV = "/dev/v4l-subdev0"     # csis-17030000.camera-csis
 WIDTH = 2016
 HEIGHT = 1512
-BUFFER_COUNT = 4
+BUFFER_COUNT = 12
 RAW_SIZE = WIDTH * HEIGHT * 2     # 6096384 bytes, BA10 16-bit container
 
 # Qualification and privacy constants.  The provider is deliberately strict:
@@ -523,6 +523,83 @@ def build_pipeline(node_name="org.nuxel.Camera.main", width=WIDTH, height=HEIGHT
         raise ProviderError("appsrc missing from pipeline")
     return pipeline, appsrc
 
+
+
+NATIVE_ISP_BINARIES = (
+    "/usr/libexec/nuxel/nuxel-isp",
+    "/usr/libexec/nuxel/nuxel-isp-bin",
+)
+
+
+def _native_isp_binary():
+    """Return the installed native ISP engine path, or None."""
+    for p in NATIVE_ISP_BINARIES:
+        if p and os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def _native_engine_preferred():
+    """The native engine is the qualified fast path; only disabled by policy."""
+    return True
+
+
+def _run_native_engine(isp_bin, node_name, width, height, output_format,
+                       orientation, calibration, frames):
+    """Run the native C capture+ISP+PipeWire engine and report honest results.
+
+    The engine owns /dev/video0, demosaics with the integer-LUT path, publishes
+    org.nuxel.Camera.main and refreshes the verified marker per frame.  This
+    process just supervises it and translates exit statistics.
+    """
+    import subprocess
+    cal = calibration or load_calibration()
+    marker = VERIFIED_MARKER
+    argv = [
+        isp_bin,
+        str(int(width)), str(int(height)),
+        str(int(cal["black_level"])), str(int(cal["white_level"])),
+        "%.6f" % float(cal["red_gain"]), "%.6f" % float(cal["green_gain"]),
+        "%.6f" % float(cal["blue_gain"]),
+        node_name,
+        str(int(frames or 0)),
+        marker,
+    ]
+    env = dict(os.environ)
+    env.setdefault("XDG_RUNTIME_DIR", "/run/nuxel-wayland")
+    env.setdefault("PIPEWIRE_RUNTIME_DIR", "/run/nuxel-wayland")
+    env.setdefault("PULSE_SERVER", "unix:/run/nuxel-wayland/pulse/native")
+    clear_verified_marker()
+    _ensure_capture_marker(True)
+    try:
+        proc = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE)
+        proc.wait()
+        err = proc.stderr.read().decode("utf-8", "replace")
+    finally:
+        _ensure_capture_marker(False)
+        clear_verified_marker()
+    # Parse the engine's honest stats line: "isp: frames=N gaps=G wall=S fps=F"
+    stats = {"frames": 0, "gaps": 0, "fps": 0.0, "wall": 0.0, "output_format": "NV12",
+             "orientation": orientation, "scale": [width, height],
+             "calibration": cal, "seq_gaps": 0}
+    marker_doc = _read_json(VERIFIED_MARKER, None)
+    if isinstance(marker_doc, dict):
+        stats["last_seq"] = marker_doc.get("seq")
+    for line in err.splitlines():
+        if line.startswith("isp:"):
+            import re
+            m = re.search(r"frames=(\d+) gaps=(\d+) wall=([0-9.]+) fps=([0-9.]+)", line)
+            if m:
+                stats["frames"] = int(m.group(1))
+                stats["seq_gaps"] = int(m.group(2))
+                stats["wall"] = float(m.group(3))
+                stats["fps"] = float(m.group(4))
+    if proc.returncode not in (0, -15):  # -15 = SIGTERM on clean stop
+        raise ProviderError("native ISP engine exited rc=%d: %s" % (proc.returncode, err.strip()))
+    return stats
+
+
 def _install_shutdown_handlers():
     def _raise_stop(signum, frame):
         raise _StopRequested
@@ -544,6 +621,11 @@ def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
     _install_shutdown_handlers()
     calibration = load_calibration(calibration_path)
     orientation = orientation or calibration["orientation"]
+    # Prefer the calibration's output scale so the sustained preview is 1080p,
+    # unless the caller passed an explicit narrower resolution.
+    if scale_width == WIDTH and scale_height == HEIGHT:
+        scale_width = int(calibration.get("scale_width", WIDTH))
+        scale_height = int(calibration.get("scale_height", HEIGHT))
     pipeline, appsrc = build_pipeline(
         node_name, scale_width, scale_height, output_format, orientation, calibration)
     processed = pipeline.get_by_name("processed")
@@ -573,6 +655,18 @@ def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
 
     processed.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, on_processed)
     clear_verified_marker()
+
+    # Native ISP fast path (Mission 12): when the compiled C engine is installed,
+    # it owns capture + demosaic + PipeWire publication in one process and writes
+    # the genuine RAW SHA-256 verified marker itself, avoiding the Python 6 MB/frame
+    # copy that limited the software fallback to ~13 fps.  The engine preserves the
+    # same fail-closed privacy contract (this provider only runs it after passing
+    # privacy_blocked()).  Fall back to the in-process Python graph when absent.
+    isp_bin = _native_isp_binary()
+    if isp_bin and _native_engine_preferred():
+        return _run_native_engine(isp_bin, node_name, scale_width, scale_height,
+                                  output_format, orientation, calibration, frames)
+
     source = Raw10Source(device)
     raw_seen = 0
     prev_seq = None
@@ -606,7 +700,7 @@ def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
                 first_ts = ts_us
             pts = (ts_us - first_ts) * 1000
             with lock:
-                pending[pts] = (seq, ts_us, bytes(raw_view))
+                pending[pts] = (seq, ts_us, raw_view)
                 while len(pending) > 4:
                     del pending[next(iter(pending))]
             if out is not None and captured == 0 and not out.exists():

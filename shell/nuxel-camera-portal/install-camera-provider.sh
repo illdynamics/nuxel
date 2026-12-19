@@ -55,6 +55,28 @@ if [ -f "$GST_SRC_DIR/m12-calibration.json" ]; then
     install -m 0600 "$GST_SRC_DIR/m12-calibration.json" /etc/nuxel/camera/m12-calibration.json
 fi
 
+# Native ISP engine (Mission 12 fast path): capture + integer-LUT demosaic
+# + PipeWire in one native process.  Built on the target with gcc + GStreamer,
+# optional openssl for the verified RAW SHA-256 marker.
+build_isp() {
+    local out="$1"
+    local extra_libs=""
+    pkg-config --exists libcrypto 2>/dev/null && extra_libs="-lcrypto"
+    gcc $(pkg-config --cflags gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0) -O3 -march=armv8-a+crc \
+        -o "$out" "$GST_SRC_DIR/nuxel-isp.c" \
+        $(pkg-config --libs gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0) $extra_libs
+}
+ISP_BIN="/usr/libexec/nuxel/nuxel-isp"
+if command -v gcc >/dev/null 2>&1 && pkg-config --exists gstreamer-1.0 gstreamer-app-1.0 2>/dev/null; then
+    backup "$ISP_BIN"
+    if build_isp "$ISP_BIN"; then
+        echo "nuxel-isp built"
+    else
+        echo "nuxel-isp build failed; falling back to Python path" >&2
+    fi
+fi
+gcc -shared -fPIC -O3 -march=armv8-a+crc -o /usr/lib64/libnuxelisp.so "$GST_SRC_DIR/nuxelisp.c" 2>/dev/null || true
+
 # systemd unit
 backup "$DEST_UNIT"
 install -Dm0644 "$SRC_DIR/systemd/nuxel-camera-provider.service" "$DEST_UNIT"

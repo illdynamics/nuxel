@@ -19,6 +19,9 @@ struct _NuxelBayer {
     GstPad *sinkpad, *srcpad;
     int black_level, white_level;
     double red_gain, green_gain, blue_gain;
+    /* Precomputed linearization LUTs (fixed-point, 8-bit output). */
+    guint8 lr[1024], lg[1024], lb[1024];
+    gboolean luts_dirty;
 };
 struct _NuxelBayerClass { GstElementClass parent_class; };
 
@@ -30,48 +33,73 @@ static GstStaticPadTemplate src_tpl = GST_STATIC_PAD_TEMPLATE("src", GST_PAD_SRC
                     "height=(int)[16,8192], framerate=(fraction)[0/1,240/1]"));
 enum { PROP_0, PROP_BLACK_LEVEL, PROP_WHITE_LEVEL, PROP_RED_GAIN, PROP_GREEN_GAIN, PROP_BLUE_GAIN };
 
-static guint8 c8(double x) { return x <= 0.0 ? 0 : x >= 255.0 ? 255 : (guint8)(x + 0.5); }
+static guint8 c8i(int x) { return x <= 0 ? 0 : (x >= 255 ? 255 : (guint8)x); }
+static guint16 r16le(const guint8 *p) { return (guint16)(p[0] | ((guint16)p[1] << 8)); }
+static guint16 r16be(const guint8 *p) { return (guint16)(((guint16)p[0] << 8) | p[1]); }
 static guint16 r16(const guint8 *p, gboolean be) {
-    return be ? (guint16)(((guint16)p[0] << 8) | p[1]) : (guint16)(p[0] | ((guint16)p[1] << 8));
+    return be ? r16be(p) : r16le(p);
 }
 
+static void rebuild_luts(NuxelBayer *self) {
+    int black = self->black_level, white = self->white_level;
+    gint64 rg = (gint64)(self->red_gain   * 65536.0 + 0.5);
+    gint64 gg = (gint64)(self->green_gain * 65536.0 + 0.5);
+    gint64 bg = (gint64)(self->blue_gain  * 65536.0 + 0.5);
+    int range = white - black;
+    if (range < 1) range = 1;
+    for (int v = 0; v < 1024; v++) {
+        int d = v - black;
+        int rv = d <= 0 ? 0 : (int)((d * rg) / (range * 256));
+        int gv = d <= 0 ? 0 : (int)((d * gg) / (range * 256));
+        int bv = d <= 0 ? 0 : (int)((d * bg) / (range * 256));
+        self->lr[v] = c8i(rv);
+        self->lg[v] = c8i(gv);
+        self->lb[v] = c8i(bv);
+    }
+    self->luts_dirty = FALSE;
+}
+
+/* Verified GRBG mapping preserved byte-for-byte from the integer conversion;
+ * only the arithmetic changed from double to LUT-based fixed point. */
 static void demosaic(const guint8 *src, gint stride, guint8 *dst, gint ds,
-                     gint w, gint h, gint black, gint white,
-                     double rg, double gg, double bg, gboolean be) {
-    double inv = 255.0 / (double)(white - black);
+                     gint w, gint h,
+                     const guint8 *lr, const guint8 *lg, const guint8 *lb,
+                     gboolean be) {
     for (int y = 0; y < h; y++) {
         int y0 = y ? y - 1 : y, y1 = y + 1 < h ? y + 1 : y;
         for (int x = 0; x < w; x++) {
             int x0 = x ? x - 1 : x, x1 = x + 1 < w ? x + 1 : x;
             guint16 c = r16(src + (gsize)y * stride + (gsize)x * 2, be);
-            double r, gr, b;
+            int rr, gg, bb;
             if (!(y & 1) && !(x & 1)) { /* G in GRBG */
-                gr = c;
-                r = r16(src + (gsize)y * stride + (gsize)x1 * 2, be);
-                b = r16(src + (gsize)y1 * stride + (gsize)x * 2, be);
+                gg = lg[c];
+                rr = lr[r16(src + (gsize)y * stride + (gsize)x1 * 2, be)];
+                bb = lb[r16(src + (gsize)y1 * stride + (gsize)x * 2, be)];
             } else if (!(y & 1) && (x & 1)) { /* R */
-                r = c;
-                gr = (r16(src + (gsize)y * stride + (gsize)x0 * 2, be) +
-                      r16(src + (gsize)y * stride + (gsize)x1 * 2, be) +
-                      r16(src + (gsize)y0 * stride + (gsize)x * 2, be) +
-                      r16(src + (gsize)y1 * stride + (gsize)x * 2, be) + 2) >> 2;
-                b = r16(src + (gsize)y1 * stride + (gsize)x0 * 2, be);
+                rr = lr[c];
+                int gavg = (r16(src + (gsize)y * stride + (gsize)x0 * 2, be) +
+                            r16(src + (gsize)y * stride + (gsize)x1 * 2, be) +
+                            r16(src + (gsize)y0 * stride + (gsize)x * 2, be) +
+                            r16(src + (gsize)y1 * stride + (gsize)x * 2, be) + 2) >> 2;
+                gg = lg[gavg];
+                bb = lb[r16(src + (gsize)y1 * stride + (gsize)x0 * 2, be)];
             } else if ((y & 1) && !(x & 1)) { /* B */
-                b = c;
-                gr = (r16(src + (gsize)y * stride + (gsize)x0 * 2, be) +
-                      r16(src + (gsize)y * stride + (gsize)x1 * 2, be) +
-                      r16(src + (gsize)y0 * stride + (gsize)x * 2, be) +
-                      r16(src + (gsize)y1 * stride + (gsize)x * 2, be) + 2) >> 2;
-                r = r16(src + (gsize)y0 * stride + (gsize)x1 * 2, be);
+                bb = lb[c];
+                int gavg = (r16(src + (gsize)y * stride + (gsize)x0 * 2, be) +
+                            r16(src + (gsize)y * stride + (gsize)x1 * 2, be) +
+                            r16(src + (gsize)y0 * stride + (gsize)x * 2, be) +
+                            r16(src + (gsize)y1 * stride + (gsize)x * 2, be) + 2) >> 2;
+                gg = lg[gavg];
+                rr = lr[r16(src + (gsize)y0 * stride + (gsize)x1 * 2, be)];
             } else { /* G */
-                gr = c;
-                r = r16(src + (gsize)y0 * stride + (gsize)x * 2, be);
-                b = r16(src + (gsize)y * stride + (gsize)x0 * 2, be);
+                gg = lg[c];
+                rr = lr[r16(src + (gsize)y0 * stride + (gsize)x * 2, be)];
+                bb = lb[r16(src + (gsize)y * stride + (gsize)x0 * 2, be)];
             }
             guint8 *d = dst + (gsize)y * ds + (gsize)x * 4;
-            d[0] = c8((r - black) * inv * rg);
-            d[1] = c8((gr - black) * inv * gg);
-            d[2] = c8((b - black) * inv * bg);
+            d[0] = rr;
+            d[1] = gg;
+            d[2] = bb;
             d[3] = 255;
         }
     }
@@ -100,10 +128,10 @@ static GstFlowReturn chain(GstPad *pad, GstObject *parent, GstBuffer *in) {
         if (out) gst_buffer_unref(out); gst_buffer_unmap(in, &im);
         gst_caps_unref(ic); gst_caps_unref(oc); gst_buffer_unref(in); return GST_FLOW_ERROR;
     }
+    if (self->luts_dirty) rebuild_luts(self);
     demosaic(im.data, GST_VIDEO_INFO_PLANE_STRIDE(&ii, 0), om.data,
              out_stride, GST_VIDEO_INFO_WIDTH(&ii),
-             GST_VIDEO_INFO_HEIGHT(&ii), self->black_level, self->white_level,
-             self->red_gain, self->green_gain, self->blue_gain, be);
+             GST_VIDEO_INFO_HEIGHT(&ii), self->lr, self->lg, self->lb, be);
     gst_buffer_unmap(in, &im); gst_buffer_unmap(out, &om);
     gst_buffer_copy_into(out, in, GST_BUFFER_COPY_METADATA, 0, -1);
     gst_caps_unref(ic); gst_caps_unref(oc); gst_buffer_unref(in);
@@ -137,11 +165,11 @@ static gboolean sink_event(GstPad *pad, GstObject *parent, GstEvent *event) {
 static void set_prop(GObject *o, guint id, const GValue *v, GParamSpec *p) {
     NuxelBayer *self = NUXEL_BAYER(o); (void)p;
     switch (id) {
-    case PROP_BLACK_LEVEL: self->black_level = (int)CLAMP(g_value_get_int(v), 0, 1023); break;
-    case PROP_WHITE_LEVEL: self->white_level = (int)CLAMP(g_value_get_int(v), self->black_level + 1, 1023); break;
-    case PROP_RED_GAIN: self->red_gain = CLAMP(g_value_get_double(v), 0.25, 4.0); break;
-    case PROP_GREEN_GAIN: self->green_gain = CLAMP(g_value_get_double(v), 0.25, 4.0); break;
-    case PROP_BLUE_GAIN: self->blue_gain = CLAMP(g_value_get_double(v), 0.25, 4.0); break;
+    case PROP_BLACK_LEVEL: self->black_level = (int)CLAMP(g_value_get_int(v), 0, 1023); self->luts_dirty = TRUE; break;
+    case PROP_WHITE_LEVEL: self->white_level = (int)CLAMP(g_value_get_int(v), self->black_level + 1, 1023); self->luts_dirty = TRUE; break;
+    case PROP_RED_GAIN: self->red_gain = CLAMP(g_value_get_double(v), 0.25, 4.0); self->luts_dirty = TRUE; break;
+    case PROP_GREEN_GAIN: self->green_gain = CLAMP(g_value_get_double(v), 0.25, 4.0); self->luts_dirty = TRUE; break;
+    case PROP_BLUE_GAIN: self->blue_gain = CLAMP(g_value_get_double(v), 0.25, 4.0); self->luts_dirty = TRUE; break;
     }
 }
 static void get_prop(GObject *o, guint id, GValue *v, GParamSpec *p) {
@@ -159,6 +187,7 @@ static void instance_init(GTypeInstance *inst, gpointer klass) {
     NuxelBayer *self = (NuxelBayer *)inst;
     self->black_level = 64; self->white_level = 1023;
     self->red_gain = self->green_gain = self->blue_gain = 1.0;
+    self->luts_dirty = TRUE;
     self->sinkpad = gst_pad_new_from_static_template(&sink_tpl, "sink");
     self->srcpad = gst_pad_new_from_static_template(&src_tpl, "src");
     gst_pad_use_fixed_caps(self->srcpad);
