@@ -195,6 +195,7 @@ def encode_dac_data(flags, records):
 #   0xa get_nvram              0xb set_blanking
 #   0xc enable_ext_lna_control 0xd standby
 #   0xe mem_dump_request       0x11 set_glo_code_fft_table
+#   0x12 rf_set_frequency_plan_multi_carr (Pike 0x4a0d74)
 # family 0x1 STM (stream/test)
 #   0x0 echo                    0x1 iq_dump_request
 # family 0x2 HRM (hardware recovery/register)
@@ -240,6 +241,7 @@ ESW_RPC_METHODS = {
     (0x0, 0xD): "gcm_standby",
     (0x0, 0xE): "gcm_mem_dump_request",
     (0x0, 0x11): "gcm_set_glo_code_fft_table",
+    (0x0, 0x12): "gcm_rf_set_frequency_plan_multi_carr",
     (0x1, 0x0): "stm_echo",
     (0x1, 0x1): "stm_iq_dump_request",
     (0x2, 0x1): "hrm_set",
