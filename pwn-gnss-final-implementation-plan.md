@@ -126,3 +126,32 @@ adb shell "reboot"
 - If it fails to boot: Vol Up + Bixby + Power back to TWRP, then flash
   `/root/gnss-op29/boot-restore.img` to the same partition (identical commands,
   substituting the file and SHA `7d25e1ff...`). Capture pstore/dmesg evidence.
+
+## Session XXXII (Operation XXXII) checkpoint
+
+### Completed this operation (committed + pushed)
+- Recovered the Pike/BCM47752 **multi-carrier** RF frequency plan
+  (`PikeEswRpcGcmEncImp::esw_gcm_rpc_rf_set_frequency_plan_multi_carr` 0x4a0d74,
+  GCM sub_id 0x12) — the production path the prior single-carrier (sub_id 1)
+  work did not cover.  Complete wire format byte-exact recovered.
+- Recovered the RF calibration constants (relocated-image execution):
+  rf_init_type 44B, rf_rccal 11B (26 MHz ref clock + 0xD0640000), analog-radio
+  APB entry, ref/CNTIN clock production values.
+- Identified the RF init subtype gate (GlMeSrdAsicConfig +0x14) as firmware
+  NV-RAM-gated (not settable by any software path in the binary).
+- Implemented: `esw_rpc_stream` multi-carrier serializer + tests,
+  `nuxel_rf_config.py` native constants + tests, `nuxel_gnss_init.py` init
+  orchestration state machine + tests, catalog + transaction corrections.
+
+### Next decisive gate (unchanged blocker, now precisely characterized)
+The receiver-parameter DAC records (`records_to_dac`) and the multi-carrier RF
+plan + sat-init records must be wrapped in the **MEIF 0x8002 envelope for the
+receiver-parameter/ASIC-data message** (via `GlMeMeifCodec::EncodeData` 0x48637c
+/ `GlMeSrdPacketManager` 0x495a74/0x4969c8), NOT the get_version envelope
+already recovered.  Recovering this distinct envelope wrapping + the genuine
+NV-RAM RF subtype ([cfg+0x14]) response through the shared owner is the precise
+remaining prerequisite before the physical receiver can be initialized and a
+genuine RPC-30/31 application payload can be captured.
+
+All live GNSS, four-source privacy, application and reboot-persistence gates
+remain unverified.  No fabricated acceptance is claimed.
