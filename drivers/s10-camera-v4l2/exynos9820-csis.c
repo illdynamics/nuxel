@@ -195,7 +195,7 @@ struct csis {
 	struct regmap *pmu;
 	u32 pmu_phy_offset, phy_reset_bit;
 	bool phy_dc_combo;
-	bool mode5;
+	bool mode5, mode3p9;
 	unsigned int lanes, nr_sensors;
 	struct clk *clk[C_NUM];
 	unsigned long old_bus_rate;
@@ -560,6 +560,15 @@ static void csis_csi_enable(struct csis *c, u32 width, u32 height)
 		writel((378 << 16) | 2016, c->regs + CSIS_ISP_RESOL_CH1);
 		for (i = 2; i < 4; i++) {
 			writel(ISP_DUAL_PIXEL | (0x3f << 2) | i,
+			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
+			writel(0, c->regs + CSIS_ISP_RESOL_CH0 + 0x10 * i);
+		}
+	} else if (c->mode3p9) {
+		/* Stock config_module_3p9[10]: VC_ONLY, PD_NONE. Only VC0
+		 * carries RAW10; the other three inputs are HW_FORMAT_UNKNOWN
+		 * (0x3f) with zero resolution, mapped as identity channels. */
+		for (i = 1; i < 4; i++) {
+			writel((0x3f << 2) | i,
 			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
 			writel(0, c->regs + CSIS_ISP_RESOL_CH0 + 0x10 * i);
 		}
@@ -1066,9 +1075,12 @@ static int csis_start_streaming(struct csis *c)
 		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
 		"samsung,s5k2l4") && fmt->width == 2016 && fmt->height == 1512 &&
 		link_freq == 676000000 && c->lanes == 4;
-	/* Only this source-backed physical contract is qualified for Mission 05.
-	 * Do not silently apply height/4 or experimental routing to other modes. */
-	if (!c->mode5 || vc0_pixel_mode != 1 || interleave != 2)
+	c->mode3p9 = of_device_is_compatible(
+		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
+		"samsung,s5k3p9") && fmt->width == 2304 && fmt->height == 1728 &&
+		link_freq == 1027000000 && c->lanes == 4;
+	/* Only source-backed physical contracts are accepted here. */
+	if ((!c->mode5 && !c->mode3p9) || vc0_pixel_mode != 1 || interleave != 2)
 		return -EOPNOTSUPP;
 	if (!mutex_trylock(&csis_stream_lock))
 		return -EBUSY;

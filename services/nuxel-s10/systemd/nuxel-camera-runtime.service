@@ -7,5 +7,5 @@ Conflicts=shutdown.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/lib/nuxel/nuxel-camera-runtime --apply
+ExecStart=/usr/lib/nuxel/nuxel-camera-runtime --apply --rear-extra
 TimeoutStartSec=60

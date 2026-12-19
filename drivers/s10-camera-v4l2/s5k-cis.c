@@ -335,7 +335,12 @@ static int s5k_write_table(struct s5k *s, const struct s5k_reg *t, size_t n)
  * Expanding coverage requires an explicit module load choice. */
 static bool rear_only = true;
 module_param(rear_only, bool, 0444);
-MODULE_PARM_DESC(rear_only, "Restrict probing to rear main 2L4");
+MODULE_PARM_DESC(rear_only, "Restrict probing to rear main 2L4 (default)");
+
+/* 3P9 is qualified only on the rev26 1-002d physical board node. */
+static bool rear_extra;
+module_param(rear_extra, bool, 0444);
+MODULE_PARM_DESC(rear_extra, "Allow rear auxiliary sensors on their explicit board nodes");
 
 static int s5k_power_on(struct device *dev)
 {
@@ -1051,7 +1056,9 @@ static int s5k_probe(struct i2c_client *client)
 	struct s5k *s;
 	int i, ret;
 
-	if (rear_only && of_device_get_match_data(dev) != &s5k2l4_model)
+	if (rear_only && of_device_get_match_data(dev) != &s5k2l4_model &&
+	    !(rear_extra && of_device_get_match_data(dev) == &s5k3p9_model &&
+	      client->addr == 0x2d))
 		return -ENODEV;
 
 	s = devm_kzalloc(dev, sizeof(*s), GFP_KERNEL);

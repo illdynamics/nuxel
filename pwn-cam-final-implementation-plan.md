@@ -1,3 +1,38 @@
+## 2026-12-19 ~11:00 CET — ONYX MISSION 07 S5K3P9 PHYSICAL ACCEPTANCE: PASS
+
+**MISSION_07_PASS.** Completed the S5K3P9 rear ultrawide qualification on the live
+rev26 handset (kernel `4.14.253-g73727632c863-dirty #16`, CmaTotal 360448 kB,
+0 reboots / 0 flashes; uptime unchanged across the session).
+
+- **Genuine silicon ID:** `s5k-cis 1-002d: s5k3p9: model 0x3109 revision 0xa101`
+  from the source-backed `S5K_REG_MODEL=0x0000` / revision read, matching
+  `s5k3p9_model`.
+- **Independent media graph:** `/dev/media1` = `s5k3p9 1-002d → csis-17040000 → capture`;
+  `/dev/media0` = S5K2L4 unchanged.
+- **Mode (source vs live):** 2304x1728, `MEDIA_BUS_FMT_SGRBG10_1X10` (0x300a),
+  fourcc BA10, stride 4608, sizeimage 7962624, link 1027000000 Hz, 4 lanes,
+  expected 60.04 fps from `llp*fll` (5088×1832); CSIS `mode3p9` contract validated.
+- **262 gaps were measurement overhead, not HW drops:** the earlier run hashed
+  full 7.96 MB frames in Python inside the loop (18.09 fps). Lightweight C
+  `rawcap3` (zero frame copy in loop) on the same path: 1/8/30/120/300 frames,
+  10× STREAMON/OFF and 60 s sustained = **3600 frames, 0 gaps, 60.04 fps**,
+  dma_errors=0 receiver_errors=0, no SysMMU faults, PM suspended, CMA baseline.
+- **Artifacts:** 3P9-capable `s5k-cis.ko 7b2393f5…`, `exynos9820-csis.ko af2b5ee6…`
+  installed (vermagic exact, 0 undefined modpost, CRC check pass); approval
+  manifest `2165e9e5…` adds the 3P9 firmware hash; `/usr/lib/nuxel/nuxel-camera-runtime`
+  now supports `--rear-extra` (default stays rear-main-only) and the unit runs it.
+- **Clean shutdown + regression:** 3P9 STREAMOFF, buffers released, PM suspended,
+  CMA 11631; rear-main S5K2L4 re-run 120 frames 0 gaps 30.08 fps; First Sight
+  provider `capture_verified=true`, portal present=True, 3 capture nodes; bridge
+  auth and Software fixes untouched.
+- Source: `drivers/.../s5k-cis.c d27626f1…`, `exynos9820-csis.c 12dd65bb…`;
+  report `docs/camera/mission07-s5k3p9-acceptance.md`.
+- Remaining (not M07 gates): reboot persistence of `--rear-extra` not exercised
+  (owner-gated); owner-visible colour/orientation + First Sight GUI ceremony.
+- **MISSION_08_READY: YES** (Mission 07 PASS; Mission 08 not started here).
+- BAM-O-METER: **9/10** — full physical matrix + stability root-cause + regression;
+  only reboot-persistence and owner-visible colour remain (both owner-gated).
+
 ## 2026-12-18 22:50 CET — FIRST SIGHT: verified progress + remaining plan
 
 DONE (live-verified this mission):

@@ -18,6 +18,7 @@ APPROVAL = Path('/etc/nuxel/camera/runtime-approved.json')
 MODEL = b'Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820\0'
 MODULES = ('s10-isppre-hold', 's10-dt-overlay', 'exynos9820-csis', 's5k-cis')
 SENSOR = 'b9a47b96c8068aebd0d386c942a53f63c78a17218edb08969374dad395a61239'
+SENSOR_3P9 = '23632888525d5cb24cf3a4fdb5cede3065eb7f445e291a9aa3f3bf7dde662a9c'
 
 
 def require(ok, message):
@@ -80,6 +81,10 @@ def manifest():
     result['overlay'] = digest(fw / 'camera-runtime.dtbo')
     result['2l4'] = digest(fw / 'samsung/s10/s5k2l4.s5k')
     require(result['2l4'] == SENSOR, 'unexpected sensor data')
+    fw3p9 = fw / 'samsung/s10/s5k3p9.s5k'
+    if fw3p9.exists():
+        result['3p9'] = digest(fw3p9)
+        require(result['3p9'] == SENSOR_3P9, 'unexpected 3p9 sensor data')
     return result
 
 
@@ -107,9 +112,14 @@ def wait_driver(bus, name, driver):
     raise ValueError(f'{name} did not bind {driver}, inspect current boot journal')
 
 
-def load():
+def load(rear_extra=False):
     digest(APPROVAL)
-    require(manifest() == json.loads(APPROVAL.read_bytes()), 'approval mismatch')
+    approval = json.loads(APPROVAL.read_bytes())
+    require(manifest() == approval, 'approval mismatch')
+    if rear_extra and '3p9' not in approval:
+        raise ValueError('3P9 artifacts are not in the approved manifest')
+    if rear_extra and not Path('/lib/firmware/samsung/s10/s5k3p9.s5k').exists():
+        raise ValueError('3P9 firmware missing')
     # No forced probes, retries, destructive detach, or unconditional success.
     for name in ('mux-gpio', 's10-isppre-hold', 's10-dt-overlay'):
         subprocess.run(['modprobe', name], check=True)
@@ -117,21 +127,31 @@ def load():
     wait_driver('platform', 'camera-isppre-hold', 's10-isppre-hold')
     subprocess.run(['modprobe', 'exynos9820-csis'], check=True)
     wait_driver('platform', '17030000.camera-csis', 'exynos9820-csis')
-    subprocess.run(['modprobe', 's5k-cis', 'rear_only=1'], check=True)
+    if rear_extra:
+        subprocess.run(['modprobe', 's5k-cis', 'rear_only=1', 'rear_extra=1'], check=True)
+    else:
+        subprocess.run(['modprobe', 's5k-cis', 'rear_only=1'], check=True)
     wait_driver('i2c', '0-0010', 's5k-cis')
+    expected = ['s5k2l4 0-0010', 'csis-17030000.camera-csis']
+    if rear_extra:
+        require(bound('i2c', '1-002d', 's5k-cis'), '3P9 did not bind 1-002d (needs s5k3p9 model 0x3109)')
+        expected += ['s5k3p9 1-002d', 'csis-17040000.camera-csis']
     names = [p.read_text().strip() for p in Path('/sys/class/video4linux').glob('v4l-subdev*/name')]
-    for name in ('s5k2l4 0-0010', 'csis-17030000.camera-csis'):
+    for name in expected:
         require(names.count(name) == 1, f'{name} subdevice missing or ambiguous, inspect async match')
-    print('2L4 bound and subdevices registered. Capture remains unverified.')
+    print('Rear-main bound and subdevices registered. Capture remains unverified.'
+          + (' Rear-extra 3P9 bound.' if rear_extra else ''))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true', help='load a previously approved stack')
+    parser.add_argument('--rear-extra', action='store_true',
+                        help='also bind the qualified rear auxiliary S5K3P9 (rev26 1-002d)')
     args = parser.parse_args()
     try:
         if args.apply:
-            load()
+            load(rear_extra=args.rear_extra)
         else:
             print(json.dumps(manifest(), indent=2, sort_keys=True))
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
