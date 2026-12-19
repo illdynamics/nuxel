@@ -536,11 +536,14 @@ class AcquisitionDriverHarness(AsicConfigHarness):
             if addr == ADDR_COMPLETE:
                 self.completed = True
                 return  # do NOT short-circuit; let Complete flush
-            if addr == 0x496dfc:  # SendTransaction transport-send call site
+            if addr == 0x496e00:  # the `blr x8` transport-send (buffer/len set)
                 x1 = uc_.reg_read(UC_ARM64_REG_X1)
                 x2 = uc_.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
                 sends.append((x1, x2, bytes(uc_.mem_read(x1, x2))))
-                uc_.reg_write(UC_ARM64_REG_PC, uc_.reg_read(UC_ARM64_REG_X30))
+                # Skip the blr entirely: continue at the next instruction
+                # (0x496e04), NOT the stale LR (which is SendTransaction's
+                # own return address).
+                uc_.reg_write(UC_ARM64_REG_PC, 0x496e04)
                 return
         hd = self.uc.hook_add(UC_HOOK_CODE, capture_hook)
         try:
