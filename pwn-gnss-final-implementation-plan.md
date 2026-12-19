@@ -155,3 +155,35 @@ genuine RPC-30/31 application payload can be captured.
 
 All live GNSS, four-source privacy, application and reboot-persistence gates
 remain unverified.  No fabricated acceptance is claimed.
+
+## Operation XXXIII session-1 checkpoint (2026-12-19 21:25 CET)
+
+### Resolved this session
+- MEIF 0x8002 receiver-parameter envelope: 3-layer structure verified byte-exact
+  (GlMeSrdPacketManager 0xe0 packet -> EncodeData 0x8002 -> WrapPacketAndSend
+  0x93a5). Implemented nuxel_meif_8002.py + differential test_meif_8002_envelope.py
+  (proves byte-exact equality with EncodeData machine code for DAC streams).
+- NV-RAM RF subtype (Bri_RequestNvRamWord7 0x4878d8): recovered exact word-7
+  records (13B/9B/9B Pike + 10B single) + 0x80 selector + serializer 0x48e330
+  contract. Implemented nuxel_rf_subtype.py (fail-closed).
+- Transport: GnssTransport.send_init_request (0x8002-wrapped DAC via RPC-30).
+- Init orchestration: NVRAM_SUBTYPE lifecycle stage + envelope-wrapped emit.
+
+### Precise next executable action (unchanged blocker, now narrowed)
+1. Recover the ESW RPC bit-level packing semantics: GlMeSrdTransactionBuilderIfc
+   bit-buffer vtable +24(0x495348 AppendData)/+56(0x285948 returns [obj+24])/
+   +352(0x498d50 returns obj+0x48)/+32(0x495368 SendTransaction) — nested
+   accessor -> buffer -> bit-writer object graph. Capture the Complete() flush
+   output in acquisition_driver_harness (hook 0x495674) to obtain the exact
+   transaction bitstream for the 271 DAC records, then reconcile with
+   records_to_dac (byte-stream input) vs the bit-packed wire output.
+2. Determine whether the 0x8002 inner payload is the raw ESW RPC Add() DAC
+   stream or additionally wrapped in a 0x81xx receiver-parameter message id
+   header (0x81xx ids queued by GlMeSrdReceiverParametersProgrammer 0x5d0094).
+3. Determine the NV-RAM query's exact firmware RPC channel (Bri path uses
+   transport vtable +40 via [this+136], distinct from RPC-30; gcm_get_nvram is
+   ESW method 0x00/sub 0x0A only post-app).
+4. Wire the recovered init sequence live through the shared owner, deploy, and
+   capture the genuine RPC-30/31 application response.
+
+No live handset mutation this session; kernel #17 unchanged.
