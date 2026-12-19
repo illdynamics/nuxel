@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Native (zero-Android) GNSS outdoor test runner — three explicit modes.
+"""Native (zero-Android) GNSS live qualification runner — three explicit modes.
 
 This is the single coordinated runner for the first genuine native GNSS
-outdoor satellite acquisition test.  It has three explicitly separated modes:
+satellite acquisition test at the current handset placement.  It has three explicitly separated modes:
 
   * ``--preflight``  read-only handset inspection (never transmits, never
                      touches the rail or /dev/ttyBCM).
   * ``--dry-run``    offline transaction assembly + lifecycle rehearsal with a
                      null transport (never transmits).
-  * ``--outdoor``    the explicitly-authorized acquisition (requires the
+  * ``--acquire``    the explicitly-authorized acquisition (requires the
                      ``/run/nuxel/ssp-06_01/gnss-owner-authorized`` gate, a
                      verified component/firmware parity, and exclusive shared
                      ownership).  Fail closed on any unmet gate.
@@ -198,11 +198,11 @@ def _sha256_hex(data: bytes) -> str:
 
 
 # --------------------------------------------------------------------------- #
-# Outdoor acquisition (explicitly authorized, fail closed)
+# Live acquisition (explicitly authorized, fail closed)
 # --------------------------------------------------------------------------- #
-def outdoor(duration: float, capture_dir: str) -> int:
+def acquire(duration: float, capture_dir: str) -> int:
     """Explicitly-authorized acquisition.  Fail closed on any unmet gate."""
-    log("=== NUXEL GNSS OUTDOOR ACQUISITION (authorized mode) ===")
+    log("=== NUXEL GNSS LIVE ACQUISITION (authorized mode) ===")
 
     # Gate 1: authorization marker must exist and be owner-created.
     if not os.path.exists(AUTH_GATE):
@@ -239,36 +239,39 @@ def outdoor(duration: float, capture_dir: str) -> int:
     return 2
 
 
+# Compatibility for existing callers; placement is never an acceptance gate.
+outdoor = acquire
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         prog="nuxel-gnss-runner",
-        description="Native GNSS outdoor test runner (read-only / dry-run / "
+        description="Native GNSS live qualification runner (read-only / dry-run / "
                     "explicitly-authorized acquisition).")
     ap.add_argument("--preflight", action="store_true",
                     help="read-only handset inspection")
     ap.add_argument("--dry-run", action="store_true",
                     help="offline transaction assembly (never transmits)")
-    ap.add_argument("--outdoor", action="store_true",
+    ap.add_argument("--acquire", "--outdoor", dest="acquire", action="store_true",
                     help="explicitly-authorized acquisition (fail closed)")
     ap.add_argument("--duration", type=float, default=60.0,
-                    help="bounded acquisition duration seconds (outdoor only)")
+                    help="bounded acquisition duration seconds (acquisition only)")
     ap.add_argument("--capture-dir", default="/run/nuxel/gnss-capture",
-                    help="capture directory (outdoor only)")
+                    help="capture directory (acquisition only)")
     args = ap.parse_args(argv)
 
-    selected = [m for m in ("preflight", "dry_run", "outdoor")
+    selected = [m for m in ("preflight", "dry_run", "acquire")
                 if getattr(args, m)]
     if len(selected) != 1:
         ap.print_help()
-        log("ERROR: choose exactly one of --preflight, --dry-run, --outdoor")
+        log("ERROR: choose exactly one of --preflight, --dry-run, --acquire")
         return 2
 
     if args.preflight:
         return preflight()
     if args.dry_run:
         return dry_run()
-    if args.outdoor:
-        return outdoor(args.duration, args.capture_dir)
+    if args.acquire:
+        return acquire(args.duration, args.capture_dir)
     return 2
 
 

@@ -71,3 +71,11 @@ class TestOutdoorFailClosed(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_acquire_cli_and_legacy_alias(monkeypatch):
+    calls = []
+    monkeypatch.setattr(runner, "acquire", lambda duration, capture: calls.append((duration, capture)) or 2)
+    for flag in ("--acquire", "--outdoor"):
+        assert runner.main([flag, "--duration", "12"]) == 2
+    assert calls == [(12.0, "/run/nuxel/gnss-capture")] * 2

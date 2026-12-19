@@ -479,3 +479,24 @@ production propagation evidence. Full production RF/CNTIN wire/transaction
 and live acquisition remain blocked. No new measurement, navigation, provider,
 Maps, UI or reboot acceptance. See the Session XXIV section in
 `docs/hardware/gps/PWN-GNSS-TOTAL-BLOQQAHGEDDON-FINAL-ACCEPTANCE.md`.
+
+
+## Session XXVII checkpoint (2026-12-19)
+
+Baseline local/remote/PR #127 HEAD verified as
+`2bd6324c58e8c10da044b7608249c0d04f275f5c`. Existing untracked mission
+notes preserved. `_drain_gnss_ipc` observes leases only;
+`send_verified_meif` still refuses transmission. No transport implementation
+or live acceptance is claimed by this checkpoint. The documented RPC/MEIF
+envelope remains unresolved; the refusal gate is retained.
+
+Runner now exposes reception-independent `--acquire`, retaining `--outdoor`
+as a compatibility alias with identical behavior. Neither requires relocation.
+The active plan uses the current indoor placement and distinguishes recorded
+movement regression from physical verification. Runner regression: 7 passed
+(`python3 -m pytest -q services/nuxel-gnss/tests/test_nuxel_gnss_runner.py`).
+No handset mutation or deployment occurred; runtime and rollback state were
+not revalidated. Next executable work: recover and independently validate the
+version-request RPC/MEIF/TL envelope, implement correlated shared-owner IPC,
+and exercise negative-response and firmware-generation tests before deployment.
+All live GNSS, four-source, application and persistence gates remain unverified.
