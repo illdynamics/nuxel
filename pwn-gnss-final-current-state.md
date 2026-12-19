@@ -765,3 +765,40 @@ production daemon/GeoClue/Settings/QS/Maps/Weather/reboot matrix.
 - No live handset mutation; kernel #17 unchanged; bridge active single owner.
 
 Commits this session: 2177cae1, 41c567de, 0f796296 (pushed).
+
+### Operation XXXIII session-1 final ledger (21:30 CET)
+
+**Verified facts:**
+- MEIF 0x8002 envelope: 3-layer (0xe0 inner → 0x8002 → 0x93a5) verified byte-exact
+  against EncodeData (0x48637c) machine code for DAC streams (test_meif_8002_envelope).
+- NV-RAM word7 records + 0x80 selector recovered byte-exact (Bri_RequestNvRamWord7).
+- PacketManager object layout pinned: builder=mgr+0x20 (vtable 0x79e530),
+  PacketManager=mgr+0x48 (vtable 0x79e580), output buffer +0x10aa, cursor +0x1690.
+- Get_version envelope (version_meif) reproduces all 3 layers byte-exact.
+
+**Disproved:**
+- "Distinct receiver-parameter 0x8002 envelope" — same envelope as get_version,
+  only the inner payload differs.
+- PacketManager output at wrong offset (+0x48 as pointer) — correct is builder+8.
+
+**Current blocker (precisely characterized):**
+- The exact bit-packed ESW RPC wire bytes inside the 0xe0 inner packet. The
+  acquisition harness captures the 271 Add() records (semantic content) but uses
+  a synthetic builder ifc, so Complete dispatches to a heap stub (0x300052fb8)
+  instead of the real PacketManager SendTransaction (0x496c64). Capturing the
+  final bitstream requires wiring the real builder vtable 0x79e530 into the
+  harness's SetDacData transaction path.
+
+**Next decisive experiment:**
+- In acquisition_driver_harness, supply the real builder ifc (mgr+0x20 with
+  vtable 0x79e530, which dispatches StartTransaction 0x495338 / AppendData
+  0x495348 / SendTransaction 0x495368 → PacketManager 0x496c64/0x4977a8) to the
+  transaction's [transaction+24], then capture the transport send (buffer, len)
+  at 0x496e00 to obtain the exact 271-record bitstream.
+
+**Commit set this session (all pushed):** 2177cae1, 41c567de, 0f796296, 933ca126,
+  192c97bd, 33b8efe3, 01035375, f5799380, 1715d52f.
+
+**Test status:** services/nuxel-gnss 114 pass; services/nuxel-orientation 146 pass;
+  ssp-runtime make check OK (14 modules); location/provider 58 pass; Node geo 6 + maps 17 pass.
+  Kernel #17 unchanged; no live handset mutation.
