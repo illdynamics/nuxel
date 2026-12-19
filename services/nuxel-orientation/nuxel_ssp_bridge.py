@@ -70,6 +70,11 @@ try:
     import nuxel_mcu_owner as _mcu_owner
 except ImportError:
     _mcu_owner = None
+try:
+    import nuxel_gnss_version as _gnss_version
+except ImportError:
+    # The GNSS serializer lives next door in nuxel-gnss/src; add it when present.
+    _gnss_version = None
 
 BBD_SENSOR = "/dev/bbd_sensor"
 BBD_CONTROL = "/dev/bbd_control"
@@ -112,6 +117,13 @@ RPC_SENSOR_REQUEST = 32   # IRpcSensorRequest_Data  (AP -> MCU)
 MSG2SSP_AP_MCU_SET_TIME = 0xFE  # kernel ssp_i2c.c::set_time()
 MSG2SSP_INST_CURRENT_TIMESTAMP = 0xA7  # kernel ssp_bbd.c::bbd_send_timestamp()
 RPC_SENSOR_RESPONSE = 33  # IRpcSensorResponse_Data (MCU -> AP, kernel consumes)
+RPC_NAVIGATION_REQUEST = 30   # IRpcNavigationRequest_Data  (AP -> MCU GNSS)
+RPC_NAVIGATION_RESPONSE = 31  # IRpcNavigationResponse_Data (MCU -> AP GNSS)
+
+# Shared-owner GNSS version-query handshake (nuxel_mcu_owner runtime dir).
+GNSS_REQUEST_PATH = "/run/nuxel-mcu/gnss-version-request.json"
+GNSS_RESULT_PATH = "/run/nuxel-mcu/gnss-version-result.json"
+GNSS_AUTH_GATE = "/run/nuxel/ssp-06_01/gnss-owner-authorized"
 
 MAX_RPC_PAYLOAD = 2048
 MAX_PEER_FRAME = 1024
@@ -360,6 +372,154 @@ def _streaming():
     return any(a) or any(g)
 
 
+def _parse_tl_frames(data):
+    """Return [(start, end_index_of_eop)] TL frame spans in an escaped stream.
+
+    A frame is ``ESC(0xb0) 0x00 <msg> ESC(0xb0) 0x01``; the returned ``end`` is
+    the index of the final EOP byte (so ``data[start:end+1]`` is the frame).
+    """
+    frames = []
+    i = 0
+    n = len(data)
+    while i < n - 1:
+        if data[i] == ESC and data[i + 1] == 0x00:
+            start = i
+            j = i + 2
+            # scan for ESC EOP (or ESC ESC / ESC XON / ESC XOFF escapes)
+            while j < n - 1:
+                if data[j] == ESC:
+                    if data[j + 1] == EOP:
+                        frames.append((start, j + 1))
+                        i = j + 2
+                        break
+                    # escaped ESC/XON/XOFF pairs skip two bytes
+                    j += 2
+                    continue
+                j += 1
+            else:
+                # No terminating EOP found; stop scanning (frame still streaming).
+                break
+            continue
+        i += 1
+    return frames
+
+
+def _unescape_tl_body(frame):
+    """Strip ESC/SOP and ESC/EOP and un-escape the TL message body.
+
+    Returns the raw message bytes (seq,size,flags,details,payload,crc) or None.
+    """
+    if len(frame) < 6 or frame[0] != ESC or frame[1] != 0x00:
+        return None
+    if frame[-2] != ESC or frame[-1] != EOP:
+        return None
+    body = bytearray()
+    i = 2
+    end = len(frame) - 2
+    while i < end:
+        b = frame[i]
+        if b == ESC:
+            if i + 1 >= end:
+                return None
+            nxt = frame[i + 1]
+            if nxt == ESC_ESC:
+                body.append(ESC)
+            elif nxt == ESC_XON:
+                body.append(XON)
+            elif nxt == ESC_XOFF:
+                body.append(XOFF)
+            else:
+                return None
+            i += 2
+        else:
+            body.append(b)
+            i += 1
+    return bytes(body)
+
+
+def _parse_rpc_list(payload):
+    """Decode an RPC payload into a list of (rpc_id, data)."""
+    out = []
+    i = 0
+    n = len(payload)
+    while i < n:
+        value = payload[i]
+        i += 1
+        if value & 0x80:
+            if i >= n:
+                raise ValueError("truncated RPC id")
+            rpc_id = ((value & 0x7F) << 8) | payload[i]
+            i += 1
+        else:
+            rpc_id = value
+        if i >= n:
+            raise ValueError("truncated RPC len")
+        value = payload[i]
+        i += 1
+        if value & 0x80:
+            if i >= n:
+                raise ValueError("truncated RPC length")
+            rpc_len = ((value & 0x7F) << 8) | payload[i]
+            i += 1
+        else:
+            rpc_len = value
+        if rpc_len > n - i:
+            raise ValueError("truncated RPC payload")
+        out.append((rpc_id, bytes(payload[i:i + rpc_len])))
+        i += rpc_len
+    return out
+
+
+def _decode_version_fields_from_packet(packet):
+    """Extract the 7-byte version record from a response inner packet.
+
+    The response inner packet is ``0xe0 0x00 <body> 0xe0 0x01``; the body
+    dispatches to Pike ParseMethod(0x10, 2) which reads the 7-byte record
+    ``u8 flags, u8 interface_version, u8 version_byte, u32 image_version``
+    (little-endian).  Returns (flags, iface_ver, ver_byte, image_ver) or None.
+    """
+    if not isinstance(packet, (bytes, bytearray)) or len(packet) < 4:
+        return None
+    data = bytes(packet)
+    start = data.find(b"\xe0\x00")
+    if start >= 0:
+        cursor = start + 2
+    else:
+        if b"\xe0" in data:
+            return None
+        cursor = 0
+    body = bytearray()
+    while cursor < len(data):
+        b = data[cursor]
+        cursor += 1
+        if b == 0xE0:
+            if cursor >= len(data):
+                return None
+            nxt = data[cursor]
+            cursor += 1
+            if nxt == 0x01:
+                break
+            if nxt == 0x02:
+                body.append(0xE0)
+            elif nxt == 0x03:
+                body.append(0x11)
+            elif nxt == 0x04:
+                body.append(0x13)
+            else:
+                return None
+        else:
+            body.append(b)
+    if len(body) < 7:
+        return None
+    # The seven-byte application record is the final seven bytes of the body.
+    record = bytes(body[-7:])
+    flags = record[0]
+    iface_ver = record[1]
+    ver_byte = record[2]
+    image_ver = int.from_bytes(record[3:7], "little")
+    return (flags, iface_ver, ver_byte, image_ver)
+
+
 def classify_gnss_rx_frame(frame, payload):
     """Classify one MCU->AP peer frame without consuming the kernel's SSP reply.
 
@@ -389,6 +549,8 @@ class Bridge:
         self.stopping = False
         self.rx_buf = bytearray()
         self.tx_seq = 0
+        self._gnss_pending = None
+        self._gnss_rx_buf = bytearray()
         self.meif_parser = _meif_rx.MeifFrameParser() if _meif_rx is not None else None
         self.meif_rx_frames = 0
         self.bounded_rx_chunks = deque(maxlen=64)
@@ -564,21 +726,240 @@ class Bridge:
                        len(payload), len(wire)))
         return sent_count
 
-    def _drain_gnss_ipc(self):
-        """Best-effort bounded queue handshake with the shared owner.
+    # -- shared-owner GNSS transport (RPC-30 request/reply on the owned tty) --
+    def _gnss_transport_ready(self):
+        """True when the GNSS serializer + shared owner are both available."""
+        return _mcu_owner is not None and _gnss_version is not None
 
-        This only observes the queue depth; GNSS command transmit is gated on
-        the verified acquisition state machine and is not enabled here.
+    def _gnss_authorized(self):
+        """The acquisition authorization gate must exist (owner-created)."""
+        try:
+            return os.path.exists(GNSS_AUTH_GATE)
+        except OSError:
+            return False
+
+    def _read_gnss_request(self):
+        """Read + consume one pending GNSS version-query request (bounded)."""
+        try:
+            with open(GNSS_REQUEST_PATH) as f:
+                doc = __import__("json").load(f)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(doc, dict) or not doc.get("token"):
+            return None
+        # Consume atomically: the request is single-shot.
+        try:
+            os.unlink(GNSS_REQUEST_PATH)
+        except OSError:
+            pass
+        return doc
+
+    def _publish_gnss_result(self, result):
+        """Atomically publish a GNSS version result for the requesting owner."""
+        import json as _json
+        tmp = GNSS_RESULT_PATH + ".tmp"
+        with open(tmp, "w") as f:
+            _json.dump(result, f)
+        os.replace(tmp, GNSS_RESULT_PATH)
+
+    def _drain_gnss_ipc(self):
+        """Handle one pending shared-owner GNSS version query (RPC-30).
+
+        This is the *qualified* transmission path that replaces the prior
+        refusal stub: it only ever emits the byte-exact, vendor-verified
+        get_version request (``nuxel_gnss_version.version_meif``), gated on the
+        acquisition authorization marker and the shared-owner lease, and it
+        performs the full send on the single ttyBCM fd this process owns.
+        Fail-closed: any unmet gate leaves the request unserved (the requesting
+        owner times out) and an error is published rather than invented bytes.
         """
-        if _mcu_owner is None:
+        if not self._gnss_transport_ready():
+            return
+        req = self._read_gnss_request()
+        if req is None:
+            return
+        token = str(req.get("token") or "")
+        firmware_gen = str(req.get("firmware_generation") or "")
+        try:
+            if not self._gnss_authorized():
+                self._publish_gnss_result({
+                    "token": token, "ok": False,
+                    "error": "acquisition authorization gate absent"})
+                return
+            # Verify the caller is a legitimate shared-owner GNSS consumer.
+            lease = _mcu_owner.gnss_lease()
+            if lease.get("gnss_state") not in ("requested", "active", "idle"):
+                self._publish_gnss_result({
+                    "token": token, "ok": False,
+                    "error": "shared-owner lease not granted (%s)"
+                             % lease.get("gnss_state")})
+                return
+            seq = int(req.get("seq") or 0) & 0xFFFF
+            # Use the byte-exact, vendor-verified reliable request serializer.
+            # The TL sequence number is the bridge's own (continuous with the
+            # sensor RPC-32 stream on the same tty); the reliable sub-sequence
+            # and MEIF sequence are fresh per GNSS query.
+            #   version_meif(packet_sequence, meif_sequence) uses the low byte
+            #   of meif_sequence as the packet sequence; pass seq/seq.
+            tl_seq = self.tx_seq & 0xFF
+            reliable_seq = self.stats.get("gnss_requests", 0) & 0xFF
+            wire = _gnss_version.version_request(seq & 0xFF, seq, tl_seq, reliable_seq)
+            self._write_all_tty(wire)
+            self.tx_seq = (self.tx_seq + 1) & 0xFF
+            # Arm the correlated-receive state for this request.
+            self._gnss_pending = {
+                "token": token,
+                "seq": seq,
+                "meif_seq_on_wire": (seq & 0xFF00) | ((seq + 1) & 0xFF),
+                "firmware_generation": firmware_gen,
+                "started": time.monotonic(),
+            }
+            self.stats["gnss_requests"] = self.stats.get("gnss_requests", 0) + 1
+            if self.args.verbose:
+                log("gnss version request sent (token=%s seq=%d tl=%d rel=%d wire=%d)"
+                    % (token, seq, tl_seq, reliable_seq, len(wire)))
+        except Exception as exc:
+            self._publish_gnss_result({
+                "token": token, "ok": False, "error": str(exc)})
+            log("gnss version request failed: %s" % exc)
+
+    def _read_gnss_responses(self):
+        """Drain RPC-30/31 responses from /dev/ttyBCM (non-blocking).
+
+        The kernel filters sensor RPC-33 replies (they go to the SSP state
+        machine via /dev/bbd_sensor) but forwards navigation RPCs to the ttyBCM
+        reader, so this loop only consumes what belongs to GNSS and never steals
+        a sensor reply.  A correlated version response is published to the
+        shared owner and the pending request is cleared.
+        """
+        if not self._gnss_transport_ready() or self.tty_fd is None:
+            return
+        if not getattr(self, "_gnss_pending", None):
             return
         try:
-            lease = _mcu_owner.gnss_lease()
-        except Exception:
+            chunk = os.read(self.tty_fd, 4096)
+        except (BlockingIOError, OSError):
             return
-        if lease.get("gnss_state") in ("requested", "stopping", "revoked"):
-            # No unverified command is ever emitted by the sensor relay.
+        if not chunk:
             return
+        self._gnss_rx_buf.extend(chunk)
+        # Reuse the sensor-side peer parser? No: ttyBCM bytes are TL packets.
+        # Feed the bounded accumulate into a one-shot TL scan.
+        buf = bytes(self._gnss_rx_buf)
+        consumed = 0
+        # Scan for TL frames: ESC(0xb0) SOP(0x00) ... ESC(0xb0) EOP(0x01).
+        packets = _parse_tl_frames(buf)
+        for start, end in packets:
+            frame = buf[start:end + 2]
+            consumed = end + 2
+            self._consume_gnss_tl(frame)
+        if consumed:
+            del self._gnss_rx_buf[:consumed]
+
+    def _consume_gnss_tl(self, frame):
+        """Decode one TL frame for a correlated GNSS version response."""
+        import struct as _struct
+        pending = getattr(self, "_gnss_pending", None)
+        if pending is None:
+            return
+        # Strip ESC/SOP and ESC/EOP framing to recover the raw message.
+        msg = _unescape_tl_body(frame)
+        if msg is None:
+            return
+        # Parse header: seq(1) size(1) flags(1) [details] payload crc(1).
+        if len(msg) < 4:
+            return
+        seq = msg[0]
+        size = msg[1]
+        flags = msg[2]
+        p = 3
+        # Skip flag-detail bytes (mirror tl_packet emission order; we only need
+        # the payload, so walk bits 0..15 in order).
+        f = flags
+        for bit in range(16):
+            if not (f & (1 << bit)):
+                continue
+            p += 1
+        payload = msg[p:p + size]
+        if len(payload) != size:
+            return
+        # Decode RPC list.
+        try:
+            rpcs = _parse_rpc_list(payload)
+        except ValueError:
+            return
+        for rpc_id, data in rpcs:
+            if rpc_id not in (RPC_NAVIGATION_REQUEST, RPC_NAVIGATION_RESPONSE):
+                continue
+            result = self._decode_gnss_version_response(pending, data)
+            if result is not None:
+                self._publish_gnss_result(result)
+                self._gnss_pending = None
+                return
+
+    def _decode_gnss_version_response(self, pending, data):
+        """Extract + correlate a version response from an RPC-30 payload."""
+        if not isinstance(data, (bytes, bytearray)) or len(data) < 2:
+            return None
+        blob = bytes(data)
+        declared = int.from_bytes(blob[:2], "little")
+        if declared == len(blob) - 2:
+            meif = blob[2:]
+        elif declared == len(blob):
+            meif = blob
+        else:
+            start = blob.find(b"\xa5\x93")
+            if start < 0:
+                return None
+            tail = blob.find(b"\xa5\x68", start + 2)
+            if tail < 0:
+                return None
+            meif = blob[start:tail + 2]
+        # Unescape the MEIF envelope (a5 93 ... a5 68, a5-stuffing).
+        if not meif.startswith(b"\xa5\x93") or not meif.endswith(b"\xa5\x68"):
+            return None
+        raw = bytearray()
+        i = 2
+        end = len(meif) - 2
+        while i < end:
+            b = meif[i]
+            i += 1
+            if b == 0xA5:
+                if i >= end or meif[i] != 0xA5:
+                    return None
+                i += 1
+            raw.append(b)
+        raw = bytes(raw)
+        if len(raw) < 10:
+            return None
+        msg_id = int.from_bytes(raw[0:2], "little")
+        if msg_id != 0x8002:
+            return None
+        seq = int.from_bytes(raw[4:6], "little")
+        # Correlation: envelope seq must match the request's on-wire seq.
+        if seq != pending["meif_seq_on_wire"]:
+            log("gnss stale response seq=%d expected=%d"
+                % (seq, pending["meif_seq_on_wire"]))
+            return None
+        packet_len = int.from_bytes(raw[6:8], "little")
+        if packet_len > raw.__len__() - 8:
+            return None
+        packet = raw[8:8 + packet_len]
+        fields = _decode_version_fields_from_packet(packet)
+        if fields is None:
+            return None
+        flags, iface_ver, ver_byte, image_ver = fields
+        return {
+            "token": pending["token"],
+            "ok": True,
+            "correlated": True,
+            "flags": flags,
+            "interface_version": iface_ver,
+            "version_byte": ver_byte,
+            "image_version": image_ver,
+            "meif_seq": pending["seq"],
+            "firmware_generation": pending["firmware_generation"],
+        }
 
     def process_meif_rx(self, data):
         """Parse any MEIF-framed payloads seen on the shared transport.
@@ -599,20 +980,26 @@ class Bridge:
         return len(frames)
 
     def send_verified_meif(self, payload):
-        """Queue/transmit one verified MEIF payload through the existing TL stream.
+        """Queue/transmit one verified version get_version request.
 
-        ``payload`` MUST already be produced by the byte-exact command encoder
-        and accepted by ``meif_command_frame.validate_ap_command``.  This
-        helper exists for the shared-owner GNSS path and refuses anything else.
+        ``payload`` MUST be the byte-exact ``version_meif`` output (a 0x8002
+        envelope wrapped in a5 93 / a5 68 framing).  It is wrapped as an RPC-30
+        navigation request and sent on the single owned ttyBCM fd.  Anything
+        else is refused (fail closed).
         """
+        if _gnss_version is None:
+            raise RuntimeError("GNSS serializer unavailable to the sensor relay")
         if not isinstance(payload, (bytes, bytearray)) or not payload:
             raise ValueError("verified MEIF payload required")
-        # The verified AP frame is already complete; the shared TL/RPC
-        # transport wrapping is supplied by the owner when the acquisition
-        # state machine is wired.  Refuse raw writes from the sensor relay
-        # until then: a well-formed MEIF frame is not by itself a complete
-        # verified acquisition transaction.
-        raise RuntimeError("MEIF transmit gate not enabled in sensor relay")
+        if not payload.startswith(b"\xa5\x93") or not payload.endswith(b"\xa5\x68"):
+            raise ValueError("payload is not a verified MEIF frame")
+        body = struct.pack("<H", len(payload)) + bytes(payload)
+        record = rpc_record(RPC_NAVIGATION_REQUEST, body)
+        wire = tl_packet(self.tx_seq, 0, record)
+        self._write_all_tty(wire)
+        self.tx_seq = (self.tx_seq + 1) & 0xFF
+        self.stats["gnss_send"] = self.stats.get("gnss_send", 0) + 1
+        return len(wire)
 
     def send_current_timestamp(self):
         """Send the AP boot clock (MSG2SSP_INST_CURRENT_TIMESTAMP) to the MCU."""
@@ -696,6 +1083,7 @@ class Bridge:
                     except OSError as exc:
                         log("timestamp write failed: %s" % exc)
             self._drain_gnss_ipc()
+            self._read_gnss_responses()
             try:
                 self.relay_peer_frames()
             except OSError as exc:

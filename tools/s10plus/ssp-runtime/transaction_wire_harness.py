@@ -72,6 +72,73 @@ class TransactionWireHarness(GpsdSerializerHarness):
             raise HarnessError('expected one packet callback')
         return self.captured[0]
 
+    def enable_meif_transport(self):
+        """Execute the real packet callback and MEIF routing, offline only.
+
+        Layout comes from 0x48088c: transport callback at receiver+0x17198,
+        CtrlSm at +0x1eca8, codec at CtrlSm+0x11c0 (0x4ffb10).
+        The config's MEIF-enabled predicate is explicitly synthetic/true.
+        Capture remains at GlPeIf +0x70, NOT the ttyBCM boundary.
+        """
+        import struct
+        def pointer(address):
+            return struct.unpack('<Q', self.uc.mem_read(address, 8))[0]
+
+        receiver = self.HEAP + 0x40000
+        manager = self.HEAP + 0x30000
+        callback = self.HEAP + 0x29000
+        callback_vt = self.HEAP + 0x2a000
+        transport_callback = receiver + 0x17198
+        self.codec = receiver + 0x1fe68
+        # Use relocated vendor vtables, including their actual slot targets.
+        transport_vt = pointer(0x7ab640) + 16
+        self._put64(transport_callback, transport_vt)
+        self._put64(transport_callback + 8, receiver)
+        if pointer(transport_vt + 24) != 0x483540:
+            raise HarnessError('unexpected transport callback vtable')
+        self._put64(callback_vt + 24, 0x494a6c)
+        self._put64(callback + 8, manager)
+        self._put64(manager + 0x3b48, transport_callback)
+        terminal = self.HEAP + 0x5000
+        self._put64(receiver + 8, terminal)
+        self.call(0x486108, self.codec, 0, self.HEAP + 0x1000, terminal)
+        if pointer(pointer(self.codec) + 24) != 0x48637c:
+            raise HarnessError('unexpected MEIF encoder vtable')
+
+    def decode_version_fields(self, payload):
+        """Run Pike ParseMethod(0x10, 2) on synthetic test input.
+
+        Captures both registered Misc callbacks. This is a decoder oracle,
+        never a receiver response or a request-correlation oracle.
+        """
+        from unicorn import UC_HOOK_CODE
+        from unicorn import arm64_const as r
+        if not isinstance(payload, bytes) or len(payload) != 7:
+            raise ValueError('version fields require exactly seven bytes')
+        parser = self.HEAP + 0x70000
+        manager = self.HEAP + 0x71000
+        listener = self.HEAP + 0x76000
+        vtable = self.HEAP + 0x77000
+        buffer = self.HEAP + 0x78000
+        sink = self.STUBPAGE + 0x900
+        self.call(0x4a1ef0, parser, manager)
+        self._put64(manager + 15192, listener)
+        self._put64(manager + 15200, listener)
+        self._put64(listener, vtable)
+        self._put64(vtable + 32, sink)
+        self.uc.mem_write(buffer, payload)
+        captured = []
+        def capture(uc, address, size, data):
+            if address == sink:
+                captured.append(tuple(uc.reg_read(getattr(r, 'UC_ARM64_REG_X%d' % i))
+                                      for i in range(1, 5)))
+        handle = self.uc.hook_add(UC_HOOK_CODE, capture)
+        try:
+            self.call(0x4a1f04, parser, 0x10, 2, buffer, len(payload))
+        finally:
+            self.uc.hook_del(handle)
+        return captured
+
 
 if __name__ == '__main__':
     import argparse
