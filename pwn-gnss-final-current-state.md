@@ -674,3 +674,38 @@ tables 0xe2140/0xe2390.) rf_rccal (11B) + rf_apb arrays remain to recover.
 
 No gate emitted; no fix/fabrication claimed. Offline analysis only. See
 docs/hardware/gps/PWN-GNSS-OP31-ROOT-CAUSE.md.
+
+## Session XXXII (2026-12-19, Operation XXXII) — multi-carrier RF recovered + native constants
+
+- Live handset re-verified: kernel #17 (`4.14.253-g73727632c863-dirty`, boot
+  `a32a8f0f`), CMA256, bridge active (single owner), `gnss_requests=2`
+  `gnss_rx_packets=2` `gnss_rx_rpcs=0` (transport ACK only, app uninitialized).
+- **Multi-carrier RF frequency plan recovered** (the production Pike path the
+  prior sessions missed): `PikeEswRpcGcmEncImp::esw_gcm_rpc_rf_set_frequency_plan_multi_carr`
+  (0x4a0d74) uses **GCM sub_id 0x12**, not the single-carrier Carp sub_id 1.
+  Complete wire format recovered byte-exact: multi_carr_rf_init_type (13 u32 +
+  u16 + u8 + pad = 56B) + rf_rccal (24B interleave) + radio count/mode/flag
+  (4B) + rf_multi_carr_apb array (stride 8: b0,pad,reg u16,value u32).
+  See docs/hardware/gps/PWN-GNSS-MULTICARR-RF-RECOVERED.md.
+- **RF calibration constants recovered** (relocated-image execution, not
+  guessed): rf_init_type 44B `df3cc67e...22686300`, rf_rccal 11B
+  `1a000064d0000000000000` (rccal[0]=26 from 26 MHz ref clock, 0xD0640000
+  constant), analog-radio APB entry (0xe0 0xef 0x80).  Ref/CNTIN clock values
+  confirmed (26 MHz ref / 49.152 MHz CNTIN, 2000ppm+300ppb / 300+1000ms).
+- **RF init subtype gate identified**: `GlMeSrdAsicConfig` field +0x14 (ctor
+  sentinel 0xff) selects the RF version and hence the exact rf_apb register
+  set; it is only written by firmware NV-RAM bring-up
+  (`Bri_RequestNvRamWord7` during `GlMeSrdAsicinit::InitializeAsic`), not by
+  any software SetRfType/SetHwAsicVersion/SetConfigParameters path.  This is
+  the precise reason a genuine NV-RAM response through the shared MCU owner is
+  still required before deterministic rf_apb selection on the physical device.
+- Implemented: `esw_rpc_stream` multi-carrier serializer + 6 tests (18/18);
+  `nuxel_rf_config.py` native constants + 5 tests; `nuxel_gnss_transaction`
+  corrected to sub_id 0x12.  ssp-runtime `make check` 185 pass (1 skip);
+  services/nuxel-gnss 72 pass.  Commits 8a2f4150, 58c974fd, 7912c45f pushed.
+
+Remaining gates (unchanged priority): native init orchestration assembling the
+verified SetAsicParams + 271-record receiver parameters + multi-carrier RF plan
++ esw_sat_rpc_init + gcm_get_version sequence; deploy + genuine RPC-30/31
+application response; satellite acquisition + measurement decode + native fix;
+production daemon/GeoClue/Settings/QS/Maps/Weather/reboot matrix.
