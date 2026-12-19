@@ -123,3 +123,69 @@ result without stealing RPC-33 sensor traffic.
   (only for any future authorized BOOT flash; not flashed here).
 - Source-level rollback is the parent commits of the changed files; untracked
   mission notes were not modified.
+
+## 2026-12-19 16:10 CET — bootloop recovery in TWRP (verified)
+
+The handset was found in TWRP recovery after the prior session's BOOT flash
+(`boot-cma256-gnssrx.img`, SHA256 `49e9caa82383ecbf74a3ae88aa5725a3b1a41382798cacf9f5aa2eb6e0dc7470`).
+The image had booted sufficiently to reach the initramfs (post-handoff report
+15:39) but not a stable display: the native Wayland/decon session lost the
+framebuffer lock to a lingering `phoc` process (`FB_OWNER_BUSY`), and the
+kernel's compiled-in `CONFIG_CMA_SIZE_MBYTES=64` / effective 24576+262144+73728
+kB CMA layout differed from the required CMA256 configuration.
+
+Recovery evidence:
+- ADB recovery connected as `R58M75KDB2X`, device `beyond2lte`, TWRP 3.7.0_9-2.
+- BOOT mapping rechecked from `/sys/class/block/sda14/uevent`: `PARTNAME=boot`,
+  `DEVNAME=sda14`, 57671680 bytes (55 MiB).
+- Before-flash BOOT SHA256 re-read as `49e9caa8...` (same as prior candidate).
+- Verified rollback image `/mnt/root/gnss-op29/boot-live-before.img` (also
+  `cam-m06-cma256/boot-cma256.img`, `release/s10plus/nuxel-installed-s10plus-boot.img.gz`
+  decompressed) SHA256 `7d25e1ff6efae58a29f6b3249259225eaf1e11e304d1ae6fcc8693f45070ba96`.
+- ADB `exec-out` pulled and re-pushed the image to `/tmp/boot-to-flash-push.img`,
+  SHA256 re-verified; flashed only `/dev/block/by-name/boot` (sda14) with
+  `dd bs=1M conv=fsync`, synced, read back the partition and byte-compared it
+  against the image: exact match. No other partition, Download Mode, or
+  persistent state was touched.
+
+Post-recovery boot (Nuxel kernel `4.14.253-g73727632c863-dirty #16`, CMA
+`CONFIG_CMA_SIZE_MBYTES=256`, effective CMA `CmaTotal: 360448 kB` and
+`cma-reserved` size 65536 pages) then exposed a display-only issue: the
+graphics-safe latch was absent and the boot-time Wayland GPU wrapper selected
+the native-decon path while a stale `phoc`/foreign lock state made the
+`nuxel-wl-fb` bridge exit `FB_OWNER_BUSY`; the resulting panel was not usable.
+Targeted recovery: stop/restart `nuxel-wayland`, remove the transient
+`/run/nuxel-gpu-fallback` marker and `/run/nuxel-fb-owner.lock` (run/
+temporary), reset-failed, and restart `nuxel-wayland`. The live state now
+reports: kernel #16, CMA256/360448 kB, one framebuffer writer (`phoc`,
+native-decon), `/run/nuxel-zc-present.json` `completed` increasing,
+`display_on=true`, `secure_authorized=true`, `failed_commits=0`,
+`fence_timeouts=0`, `/run/nuxel-gpu-session-probe.json` `ready:true`
+`renderer: Mali-G76 MC12 (Panfrost)`, launcher `NUXEL_HOME_READY`, backlight
+`brightness=24300`, and SSH active on `10.11.12.99`. Sensors stream through
+the single `nuxel-ssp-bridge` owner PID 12682 (fds `/dev/bbd_sensor` and
+`/dev/ttyBCM`), `firmware_loaded=true`, `nuxel_stream accepted (enable=3)`.
+The camera, telephony, networking and fingerprint services were not modified
+by this recovery.
+
+Live GNSS attempt after recovery (single ttyBCM owner preserved, no second
+transport opened): the installed bridge (`nuxel-ssp-bridge`, SHA256
+`fe9ff377...`) has the file-IPC RPC-30 version path and was given a one-shot
+`gnss-version-request.json` token `op29-version-7-1` after adding the
+temporary `/run/nuxel/ssp-06_01/gnss-owner-authorized` gate and an active
+shared-owner GNSS lease (firmware generation
+`47115874-53f3-419e-be38-d3d9d191d7e6:1:2:1797692384288295`). Result:
+`{"token":"op29-version-7-1","ok":false,"error":"version response timeout"}`.
+The controlled RPC-30 request was sent on the owner fd, but /dev/ttyBCM
+remained `rx=0` and `[SSPBBD] peer_rx_packets` was absent from the live diag
+line, proving the running #16 kernel does not yet carry the non-sensor TL
+receive demultiplexing patch (the source patch exists only in
+`/root/kbuild-clean` and the non-booting `gnss-op29` candidate). No RPC-30
+application response is claimed; the GNSS application transport gate remains
+OPEN.
+
+Immediate next executable work: reconcile the non-booting `gnss-op29` kernel
+candidate (fix its decompression/header or module ABI mismatch), rebuild the
+BOOT image with the verified receive demux and CMA256 source config, and
+repeat the TWRP-only BOOT verification/flash and post-boot #16-style health
+checks before retrying the RPC-30 handshake.
