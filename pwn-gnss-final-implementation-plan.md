@@ -1,0 +1,88 @@
+# OPERATION PWN GNSS FINAL — agent execution contract
+
+## Mission and authority
+Work only in cs/pwn-gnss-final, based on main 122f48d1cfc6ac2787bf14fdcdfb71334e24bf6f, current-state document pwn-gnss-final-current-state.md. Continue from actual checkout, inspect concurrent changes. Deliver genuinely native satellite positioning on SM-G975F/beyond2lte, no Android userspace runtime dependency in production. No fake fixes, no IP/Wi-Fi as GNSS, no mock-as-live, no bypass of permissions, no disabling failing tests to pass. Fix discovered blockers and iterate until gates pass, not just produce reports. When physical access, lawful owner-only artifacts or explicit approval for dangerous operations is unavailable, pursue all other independent work, preserve a precise reproducible blocker and never claim PASS. Do not merge main, tag or version bump without owner authorization; keep PR updated.
+
+## 0. Baseline, audit and preservation
+Fetch all refs/tags, verify clean worktree, pin main/branch SHAs, enumerate open PRs and all unmerged refs (including generic SSP branches). Use git log --left-right --cherry-pick, git diff with merge base, path-scoped diff plus grep of GNSS/BBD/SSP/GeoClue/location symbols. Recover only missing, reviewed GNSS-relevant hunks or commits with provenance. Do not wholesale merge stale R25 (only PROMPT-R25.md; incorporate its requirements here). Locate moved reports via git log --all --name-only and history. Check manifests, packaging, kernel tree sources/config/DT, boot and device live hashes, /proc/version, target model, SPI binding, GPIO/regulator/IRQ ownership, device nodes and logs, permissions, service states. No blind opening of BBD devices. Preserve current boot image and exact rollback instructions, verify recovery console, remote access and userspace rollback before any writes. Coordinate shared SSP ownership with parallel sensors work. Never touch modem/EFS/radio/bootloader or unrelated branches. Explicit owner approval before kernel/boot flash, risky power/reset or physical steps; no destructive test. Keep stock artifacts owner-local, provenance/hash and legal-use only; no proprietary binaries or private tracks in Git.
+
+## 1. Firmware and protocol truth
+Resolve BCM4773 historical labels vs BCM47752 newer module documentation using matching stock firmware, DT compatible, actual ASIC revision, embedded header and verified hash. Check docs/hardware/gps/{GPS-BLOCKERS,GPS-TEST-REPORT,GPS-IMPLEMENTATION}.md, services/nuxel-gnss/README.md, tools/s10plus/ssp-runtime/README.md, tools/s10plus/ssp-native, pwn-ssp, moved reports and kernel drivers/sensorhub/brcm/bbdpl. The old missing-firmware diagnostic is not sufficient. Make inventory distinct for embedded blob present/identity verified, actual download, operation ACK, firmware running, receiver started and fix valid. Keep host and device provenance separate and fail closed.
+Use matched owner stock artifacts (lhd, gpsd, libwrappergps, configs, sensor HAL and dependencies as available) solely for lawful offline analysis or strictly isolated hardware-denied reference experiments. Inspect hashes, ELF imports, namespace and ABI closure. Reuse inspect_lhd_init.py and replay_lhd_response.py and exact-source native decoder. Recover request/response RPC IDs, length/endian, record sequence and validation, synchronization, reliable queue ACK vs application completion, state/version checks, patch chunks, startup/stop and error semantics. Use independently verified vectors, replay and negative tests; distinguish malformed callbacks that mutate state from actual accepted response. No guessed RPC, no arbitrary firmware writes, no speculative READY; document sources and invariants. A missing artifact must be actively searched in owner-authorized local stock images/backups and repo history; do not download mismatched firmware or share it publicly.
+
+## 2. Native MCU bring-up
+Build and run make -C tools/s10plus/ssp-native OUT=/tmp/ssp-offline all check and make -C tools/s10plus/ssp-runtime OUT=/tmp/nuxel-ssp-helpers all check; run check_protocol_replay.py and matching Unicorn tests per README; adjust for actual checkout. Implement only proven initialization operations in native Linux code. Retain refusal gate for incomplete protocol. Add single owner of BBD transport and GPS power shared with SSP, process lock, bounded nonblocking RX/TX, cancellation, retry budget/backoff, watchdog, safe cleanup and state restoration. Verify operation acknowledgements, sequence and timeout handling before moving to next stage. Add device mock/socketpair tests, malformed CRC/length/ACK tests, simulated disconnect and power failure. After rollback and approved hardware trial, capture before/after rail, IRQ, SPI counters, MCU chip ID, mcu_test, patch acceptance, actual bidirectional frames and journal. If silent, troubleshoot DT pinmux/regulator/reset/IRQ/wake, transport ownership, runtime power and kernel LHD reset handshake; compare stock boot and matched driver source, change the minimum proven kernel code only if necessary. Do not bypass reset gating blindly. Verify sensors not regressed, boot stable, power restored. Repeat safe bounded sessions until MCU ready or reproducible physical constraint; no falsely successful READY.
+
+## 3. Native GNSS acquisition and position
+Recover verified GNSS core start/stop, acquisition, assistance, solution and satellite status formats from matched protocol evidence. Implement decoder and producer with explicit provenance, valid fix type, finite/range-checked coordinates, nonnegative accuracy, receiver UTC/monotonic age, speed/course/altitude when available, satellite data only when actually measured. No zero/default coordinate, guessed timestamp, derived satellite count, or stale data as fresh. Keep 0,0 valid when actually received. Reject invalid flags, malformed data, replayed or implausibly future timestamps; tolerate no-sky and warm/cold start. Transport framing ACK is not fix. Use source-verified NMEA only after native decode if providing standards adapter; never attach stock gpsd to binary ttyBCM. Expose bounded native service, least privilege and protected socket/DBus, health/stage/last error, private logs, demand leases, refcounts and restart recovery. Connect source to GeoClue/portal via supported local mechanism (verify installed version and interface; local network-NMEA may be viable if authenticated/local-only and sourced solely from native decoder, not external network). Keep direct trusted GNSS provenance for Nuxel bridge, never infer from GeoClue Description/accuracy. Ensure native apps also use real provider. Do not implement parallel fake GeoClue service or unrestricted D-Bus. Package fresh source builds, units, dependencies, SELinux, manifests, clean image install and upgrade/rollback.
+
+## 4. Independent source policy and privacy
+Add persisted master location, standalone GPS/GNSS, internet/network location, optional separate assistance switch (default OFF when testing pure satellite). Preserve existing user's network setting on migration; GNSS opt-in and fail closed when unknown. Master OFF overrides both, source OFF revokes affected leases and invalidates caches/results/in-flight generation, no background starts from status polls. Policy changes authorized location:manage, read coordinates only consented location:read, native and Flatpak portal clients honor same policy; prevent direct GeoClue bypass and unauthenticated producer injection. Stop network source in GNSS-only mode at provider level, not just filter UI; disable Wi-Fi scans, IP/cell geolocation, SUPL/A-GNSS downloads and any location-provider outbound traffic in strict mode, keep map/weather content networking separately controlled. Avoid disrupting SSH or unrelated connectivity; use per-service deny/monitoring then owner-approved airplane/offline tests. Source mode matrix: master OFF neither; GNSS ON network OFF fresh satellite only; GNSS OFF network ON fresh approximate network only; both ON prefer valid GNSS with explicit fallback provenance; both OFF no provider. Unknown/mixed/conflicting sources cannot be satellite proof. Add source change race, stale cache, concurrent leases, app restart/revoke, upgrades/reboot, direct native/portal access and deny tests. Expose Settings Location & GPS toggles, Quick Settings master, source indicator, accuracy/fix age, searching/no fix/unavailable/error and diagnostic readiness. No private coordinates in unauthenticated status. Ensure no silent reenable on reboot.
+
+## 5. Apps — real UI
+Nuxel Maps: use actual Locate button, fresh GNSS-only fix, marker/accuracy circle, source and age; confirm repeated stationary updates and use independent recorded fixtures for movement regression; stop after watch closes/revocation. Cache map tiles before offline tests, attribution preserved; map data requests independent of internet positioning, obey cache-only mode. Nuxel Weather: Use my current location, consume same fresh satellite fix and verify request uses it (owner-local redacted evidence), show GNSS provenance; forecast requires network unless cached, never fallback to IP location in GNSS-only. With internet location OFF but forecast content allowed, verify real forecast. With network fully off, honest forecast offline state and still valid coordinate; no fake forecast. Third-party app: use Nuxel Software UI to find/install GNOME Maps (org.gnome.Maps if available for actual aarch64 remote), non-Google GTK/Flatpak; if unavailable choose another actual GTK/Flatpak map client that supports live GeoClue location, document why and package/architecture. Inspect Flatpak permissions, use standard portal/GeoClue and consent, click current location, prove GNSS-only result matches receiver, revoke while active, app closed stops lease. Do not hardcode coordinates or use test overrides. Demonstrate all three in foreground; capture screenshots with coordinates redacted and timestamps/source/accuracy preserved.
+
+## 6. Mandatory tests and live GNSS acceptance
+Run services/nuxel-gnss/tests, tests/a72/test_location_provider.py and test_maps_location_integration.py, tests/pwnage42000/test_gnss_provider.py, tests/pwnage64000/test_gnss_completion.py, Node tests/pwnage42000/test_geolocation_shim.js and tests/a72/test_maps_core.mjs, A33 GNSS diagnostic fixtures, complete relevant bridge/portal/permd and packaging CI. Review changed source-label tests for other GeoClue consumers. Add hardware protocol fixture suite, source-mode matrix, negative source spoof/mixed, time/accuracy, failure/recovery, concurrency, policy/cache/lease tests. Log exact commands, versions, exit codes and artifact hashes. Separate SOURCE_VERIFIED, HOST_TESTED, BUILT, DEPLOYED, LIVE_HARDWARE, OWNER_VERIFIED, BLOCKED, NOT_TESTED.
+At the authorized current indoor handset placement: disable network location and assistance, invalidate caches, establish no location-provider outbound traffic (packet counters/redacted capture, no personal data); if needed disconnect Wi-Fi/data without losing recovery path. Record native receiver solution and same fresh position through all three apps. Target cold TTFF <=300s, warm <=60s, accuracy <=50m (historic acceptance targets, record actual and investigate failures); repeat at least three cold/warm cycles, recorded independent movement fixtures (report replay separately from physical verification), no-sky behavior, revocation, source switch, simultaneous apps, restart, suspend/resume and 3 reboots. Independent known reference comparison; exact coordinates only in restricted owner-local logs. Prove GNSS-only with networking unavailable, not merely UI switch. Repeat network-only and both-off negative controls; restore original connectivity and policy with owner consent. Validate Wi-Fi, cellular, calls/SMS, audio, graphics, sensors, battery and boot regressions. Genuine receiver evidence is mandatory; retain unverified gates honestly. Outdoor placement and owner relocation are not prerequisites. Continue independent acceptance work when live evidence is unavailable.
+
+## 7. Finish
+Update current-state doc after each verified milestone and write docs/hardware/gps/PWN-GNSS-FINAL-RESULTS.md with matrix, provenance, observed stage, root causes, fixes, commands, test results, redacted artifacts and rollback. Correct conflicting historical status without erasing history. Update README/features/docs only to actual evidence. Inspect git diff, no unrelated changes/secrets, run all applicable CI, git add explicit files, commit and push to cs/pwn-gnss-final, update existing PR with test matrix. Do not merge or publish release until explicitly requested and owner verification complete. Iterate on every safe actionable blocker. Final answer must clearly state which gates passed and remaining constraints. Completion is not a running daemon; it is independently verified native satellite fix in all three apps and enforced source controls.
+
+## 8. Shared SSP branch work recovered (mandatory early checkpoint)
+The GNSS branch imports the four native downloader/test files from cs/pwn-sens-final at cd0621b0005d0f5577d9e33ed9c64d554a591b1c; inspect these against main, run the extended Makefile check and review live mode safety. Read cs/ssp reports/SSP-06_01-GNSS-SERVICE-REMEDIATION.md, SSP-06_01-MCU-ROOT-CAUSE.md, SSP-06_01-STAGE-06-HANDOFF.md, SSP-05_16-GNSS-POWER-TIMELINE.md and timing/authorization/recovery reports. Fetch the exact source branches, not stale merge-base files. Do not merge the entire sensors branch; coordinate with its agent and reuse proven common lower-layer changes as a single owner. The new persistent unit condition mirrors prior live remediation: runtime authorization file absent by default and no auto-retry. Verify installed unit/hash, disabled state, no boot rail access or READY and no stale bytecode; never auto-create the authorization marker. Treat Stage 06_01 as ROM first light NOT_RUN. Separate S1 ROM-only from S2 download/start, get scoped approval, record correct recovery limits, validate actual ROM and application responses. MCU handshake is not sufficient proof; reconcile report disagreement. Do not write nuxel_bringup or cold-cycle regulator speculatively; audit actual kernel recovery side effects. Work through remaining native acquisition/position tasks even if physical trial awaits approval; do not activate RF/flash or bypass the gate by assuming a prior report authorizes this session.
+
+
+## Session XXIII correction and checkpoint (2026-12-18)
+
+See `docs/hardware/gps/PWN-GNSS-TOTAL-BLOQQAHGEDDON-FINAL-ACCEPTANCE.md`
+for the current acceptance ledger. The real receiver adapter address point is
+0x791570; +0x78 is 0x476cdc (array-base accessor), not 0x476da8.
+Fixing the overly broad math hook and executing rRxIfc lets the bounded
+receiver-parameter slice complete with 271 Add records. Native search/binning
+serializers match all 259 reference outputs; the ten-record native prefix now
+also matches after fixing a missing byte. This does NOT verify full production
+initialization, CNTIN, RF calibration, acquisition ordering or tracking needs.
+The outdoor runner was preparation-only and has no acquisition loop; it now
+fails explicitly even with authorization. No genuine measurements, navigation
+data, absolute pseudoranges, handset fix, app acceptance or reboot qualification
+were obtained. Earlier readiness and completion estimates are superseded by
+these explicit gates. Next: initialized RF subtype/reference-clock and CNTIN
+caller values, common serializers, full start/stop ordering and owner IPC loop.
+
+
+## Session XXIV (2026-12-18)
+
+Native 904-byte common and 52-byte band-noise serializers now match the
+reference walk and differential encoder tests. Real settings construction and
+bounded SetAsicParams execution distinguish 26 MHz reference clock from
+49.152 MHz CNTIN; the former 49.152 MHz SetClockFrequency round trip was not
+production propagation evidence. Full production RF/CNTIN wire/transaction
+and live acquisition remain blocked. No new measurement, navigation, provider,
+Maps, UI or reboot acceptance. See the Session XXIV section in
+`docs/hardware/gps/PWN-GNSS-TOTAL-BLOQQAHGEDDON-FINAL-ACCEPTANCE.md`.
+
+
+## Session XXIX (2026-12-19)
+
+- Verified live handset baseline, BOOT partition identity (`sda14`, PARTNAME
+  boot, 56 MiB), live BOOT SHA256 and rollback SHA256; preserved CMA and other
+  agents' work. No kernel/BOOT mutation occurred.
+- Confirmed from the running kernel source and live dmesg that the remaining
+  transport blocker is `bcm_on_packet_received()` routing non-sensor TL
+  replies to `bbd_nuxel_peer_rx()`/`callback_bbd_on_packet()` instead of the
+  userspace ttyBCM owner. `rx=0` and zero `Nuxel peer rx` prove the GNSS
+  application receive path is not qualified.
+- Implemented the userspace receive demultiplexer in the sole ttyBCM owner
+  using `nuxel_bbd_tl.TransportLayerParser` (fragment/concatenation/multi-RPC
+  safe), RPC-30/31 dispatch by verified RPC id, bounded payload-free
+  diagnostics, non-blocking poll wakeups, shared-owner version IPC client
+  (`SharedOwnerVersionClient`), gated `--version-query` runner command and
+  supervisor robustness. Added regression tests; 212 Python tests pass and
+  ssp-runtime `make check` passes.
+- Next executable gate: implement and deploy the kernel non-sensor TL receive
+  route to ttyBCM/the shared owner, rebuild the compatible running-kernel
+  candidate, verify CMA256 if retained in the candidate config, prepare a
+  verified BOOT image and execute the supervised TWRP/recovery flash. No
+  RPC-30 response, RF/CNTIN acceptance, satellite observation, fix, provider,
+  Maps, Settings, suspend/resume or reboot qualification was obtained.

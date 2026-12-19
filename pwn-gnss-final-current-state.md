@@ -1,0 +1,544 @@
+# PWN GNSS FINAL — current state (2026-12-13)
+
+## Scope and evidence
+Baseline main 122f48d1cfc6ac2787bf14fdcdfb71334e24bf6f, v0.9.73-beta, tree c206b0677378675cd842b5255d0e8279fd51700b. Target SM-G975F/beyond2lte Exynos 9820. GitHub recursive tree: 24,991 entries, not truncated. Relevant source files and historic evidence inspected through GitHub, not a local full clone/build. No handset access, no newly observed fix, no flash. The legacy branch nuxel/r25-gps-gnss-openstreetmaps is diverged (2 ahead, 683 behind; merge base e2aaf66951570a8e86211cb8b48060e6cd6773dd); only unique file PROMPT-R25.md, planning only. Relevant requirements carried forward in the mission rather than merging stale history. Sole open PR at inspection #123, release/v0.9.71-beta, 39 filenames and no GNSS/GPS/location/maps/weather/SSP/GeoClue filename matches. Other generically named branches still require local all-ref content audit before claiming exhaustive coverage. No main modifications.
+
+## Evidence chronology and real blockers
+- docs/beta-finalization/live/PWNAGE-64000-GNSS-REPORT.md and diagnostics/pwnage-91000/hardware/gnss-status.txt report /dev/ttyBCM, SPI17.0 bound to brcm gps spi, /dev/bbd_patch loader, no NMEA, no consumer, BLOCKED_FIRMWARE. Historical, not current truth.
+- docs/hardware/gps/GPS-TEST-REPORT.md sections 2 and 6: kernel embedded patch read from /dev/bbd_patch 897113 bytes, AsicVersion 0x004775B0, Name bcm_sensorhub_a1, decoded length 438895; file SHA-256 0b53f3b04bfb3d5c19727aac1e33e7a44693a2c01be37bfd1ea3b0ef4e859d72; blob SHA-256 56e8b1ea4b34077f0c5c31b54c8619343d95d4f109c8ae54b99ed54a6b1e6d2d. Historical power 0→1→0, open transport, control writes, hardware rev AP=2 HW=1. These do NOT prove patch acceptance or running firmware.
+- docs/hardware/gps/GPS-BLOCKERS.md B0 (2026-11-12): zero bytes in 3 s passive receive window, SPI counters zero, TX frames no RX, mcu_test NG,NG,NG, reset reports lhd is NULL or resetting, opening bbd_sensor and writing ESW:READY did not fix; chip-ID retries, ssp_down true. B1: proprietary initialization/acquisition and solution RPC semantics missing. B2 outdoor tests not reached. Old suggestion of Android compatibility is NOT a production option for this mission.
+- services/nuxel-gnss/README.md is newer: labels BCM47752, says matched Samsung lhd/runtime recovered for isolated analysis; run_session returns INITIALIZATION_PROTOCOL_UNVERIFIED before touching hardware, exit 2 accepted by optional service. Historical BCM4773 labels are inconsistent with newer analysis. Do not equate chip marketing family, DT name and ASIC identity; resolve on exact board and matched firmware.
+- tools/s10plus/ssp-runtime/README.md documents static initializer inspection, exact matched binary, strict hardware-denied trial, Unicorn synthetic callback and wire replay, version comparison and DONE cleanup, F1 record serializer and reliable queue, synchronization continuation. Simulated ACK or queue drain does not prove MCU acceptance. No live hardware mode in that trial. References reports/SSP-PROTOCOL-CONTRACT-2026-11-17.md and reports/SSP-FIRST-LIGHT-FINAL-RECOVERY.md; the former returned 404 on main, locate moved reports in checkout or history. Recover local owner-only artifacts; do not assume public binaries exist.
+- Native BBD helpers services/nuxel-gnss/src/nuxel_bbd_tl.py, nuxel_control.py, nuxel_lhd.py; tests for framing, firmware parser, protocol gate. tools/s10plus/ssp-native/Makefile and tools/s10plus/ssp-runtime contain additional shared work. /dev/ttyBCM is binary BBD, not NMEA. Do not run generic gpsd against it.
+- services/nuxel-bridge/src/gnss_inventory.py still has BCM4773-only labels, empty verified hash table, rejects names containing 47752, treats /dev/bbd_patch only as loader and reports missing standalone firmware. It correctly distinguishes file presence from accepted firmware but fails to describe known historical embedded patch evidence. Canonical inventory must use exact device identity and safe verified metadata, not read hardware from the sandboxed bridge or blindly trust cached historical evidence. configs/nuxel/gnss/gnss.json and tools/s10plus/a33/nuxel-gnss-diag.sh share legacy taxonomy. Inventory still reports fix_supported false; correct until native provider proven.
+- services/nuxel-bridge/src/bridge.py LocationConnector holds a single global location policy at /var/lib/nuxel/permissions/location-policy.json, GeoClue client, cached fix and acquisition leases. GeoClueConnector uses free-text Description for source identification; before this prep GPS substrings won over network words. Source-only correction on this branch prevents free text alone establishing GNSS and gives known network evidence precedence. New native trusted adapter required.
+- pwa/nuxel-common/geolocation.js and maps-core.js previously allowed conflicting network/satellite flags to present a GNSS fix. Prep normalizes network evidence ahead of satellite flags, with regression cases in tests/pwnage42000/test_geolocation_shim.js. tests/a72/test_location_provider.py adds a classifier test. These are source changes only, not executed or built here. Run complete suite and review other consumers.
+- services/nuxel-s10/geoclue/geoclue.conf enables IP + Wi-Fi, disables network-nmea/modem GPS/3g/static source. configs/s10plus/geoclue/geoclue.conf is another configuration; resolve deployment precedence. Existing per-app permissions, native GeoClue agent and policy must remain intact. Global on/off is not independent source control.
+- Settings pwa/nuxel-apps/settings/location-maps.js renders diagnostics, acquisition and tile config; independent source controls missing. pwa/nuxel-apps/maps/js/maps.js and pwa/nuxel-apps/weather/js/weather.js use shared geolocation/bridge. Map tile network and forecast HTTP are different from network location. Historic November 12 Maps used network_wifi ±25000 m and Weather loaded live forecast; permissions and lease fixes verified then. No satellite coordinates proved.
+- Historic test report cites 67 Python + 35 Node tests (historical counts, not a current run). Existing tests/a72/test_location_provider.py, test_maps_location_integration.py, test_maps_core.mjs, tests/pwnage42000/test_gnss_provider.py, test_geolocation_shim.js, tests/pwnage64000/test_gnss_completion.py, services/nuxel-gnss/tests, A33 fixtures. Re-run and distinguish fixture from live tests.
+- Third-party app via Software, system-wide permission enforcement, standalone GPS policy, assisted GNSS isolation, cold/warm fix, physical movement, suspend/resume and reboot all remain unverified.
+
+## Completion gates
+G0 baseline identity/rollback; G1 verified matching patch and protocol semantics; G2 real acknowledged firmware init and stable MCU; G3 real receiver-originated solution; G4 native daemon/provider/leases; G5 independent privacy policy across bridge and native clients; G6 Maps, Weather and third-party maps live; G7 cold/warm/movement/offline/revocation/reboot/regressions. Only G0 historical inventory and portions of G1 transport have evidence. No claim of current hardware completion. See pwn-gnss-final-implementation-plan.md.
+
+## Follow-up cross-branch SSP audit and selective import
+Branch cs/ssp is 21 commits ahead / 474 behind main (compare capped at 300 files); ds/ssp is 6 ahead / 474 behind; feat/ssp is 1 ahead / 476 behind and planning-only filename. Current parallel cs/pwn-sens-final snapshot cd0621b0005d0f5577d9e33ed9c64d554a591b1c is 2 ahead / 0 behind, 197 changes. This is the preferred source of shared native tooling, not a wholesale merge. Four files imported byte-for-byte from that pinned snapshot: tools/s10plus/ssp-native/Makefile, tools/s10plus/ssp-native/nuxel_bbd_flash.c, tools/s10plus/ssp-native/tests/test_nuxel_bbd_flash.c, tools/s10plus/ssp-native/tests/test_nuxel_bbd_negative.c. This includes the distinct ROM-only probe, full download boundary, negative tests and Makefile gate. They are experimental tools and NOT auto-started or physically verified. Do not execute live modes without separate owner permission and prior kernel/transport safety audit. Other SSP changes (especially old 0023/0025/0027/0028/0029 kernel patches and orientation service) are not blindly imported; main already contains a native downloader and patch history, and parallel sensor work owns that integration.
+
+Read cs/ssp reports SSP-06_01-GNSS-SERVICE-REMEDIATION.md, SSP-06_01-MCU-ROOT-CAUSE.md, SSP-06_01-STAGE-06-HANDOFF.md and SSP-05_16-GNSS-POWER-TIMELINE.md. On 2026-11-23 the older deployed LHD had asserted GPS_PWR_EN for ~24 seconds at boot and sent synthetic ESW:READY; it was replaced with the fail-closed code, disabled, and gated by a runtime authorization file. Historical live proof: exit 2, no hardware calls, rail 0, no tty/control/sensor holders, no failed units; rollback hashes verified. The change was device-local, not reflected in the main unit. This branch adds the same missing start condition and disables automatic retries in the unit itself. Do not enable the authorization file automatically; retain boot-safe policy and check packaging/install presets. Unit and imported tools are not executed here.
+
+SSP report root-cause and handoff disagree about whether MCU_REQ/RESP is a readiness signal: root-cause notes SPI I/O aborts before handshake; final handoff explicitly classifies it as per-burst preamble, not proof of ROM readiness. Treat latter as conservative constraint, verify exact deployed kernel. Stage 06_01 reports native downloader RPC ids 0/3/5/46/55 and structural patch verification, but ROM identity and post-download version were NOT_RUN. Unknowns: RF rail/ROM-ready settle, autobaud 32 vs 36, domain sharing and recovery of actual MCU state. Do not infer firmware first light. Separate approved ROM identity test (S1) from actual patch/application start (S2); no exploratory regulator cold-cycle; no automatic nuxel_bringup sysfs path (historic patch could cold-cycle regulator). The final report requires valid ROM id-3 GetVersion and post-download ASIC 0x4775b0 with owner health check. These gates are shared with sensor work; coordinate before deploying conflicting kernel or opening transport.
+
+## 2026-12-15 execution checkpoint (live handset + policy implementation)
+
+- Live SSH to `root@10.11.12.99` verified the target as SM-G975F/beyond2lte
+  (`Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820`), kernel
+  `4.14.253-g73727632c863-dirty #6`. Required device nodes and `spi17.0 -> brcm gps spi`
+  are present. `nuxel-gnss-lhd.service` is disabled/inactive with condition unmet;
+  no `/dev/ttyBCM` holder; MCU remains `mcu_probe=1 shutdown=1 resetting=1`,
+  `sensor_state=0x3feff`, enable `0x0`; no live GNSS fix.
+- Fixed a live userspace-state defect: `nuxel-interface-state.service` had restored
+  `gps=on` from `/var/lib/nuxel/interfaces.json` despite location policy OFF,
+  asserting `GPS_PWR_EN=1` at boot. Set persisted GPS intent off, verified rail `0`,
+  and hardened `services/nuxel-s10/bin/nuxel-interface-state` to fail closed unless
+  both master and `gnss_enabled` policy are enabled. No hardware trial or flash.
+- Implemented independent persisted policy switches in the bridge: master,
+  standalone GNSS, internet location, assisted GNSS (`set_source_policy`,
+  `LocationSetSourcePolicy`, source filtering, cache/lease invalidation), wired
+  Settings controls and HTTP API mapping, plus scoped root helper
+  `services/nuxel-bridge/src/location_source_policy.py` for GeoClue IP/Wi-Fi
+  provider flags. GeoClue currently still has IP/Wi-Fi enabled until the helper/unit
+  is deployed; strict provider-side enforcement is not yet live-verified.
+- Deployed userspace bridge/API/interface-state/Settings files to the handset with
+  rollback snapshot under `/var/lib/nuxel/pwn-gnss-final/rollback-20261215T1225Z/`;
+  bridge active, status reports location disabled/no coordinate, rail `0`.
+- Offline validation: native SSP Makefile check PASS; runtime helpers check PASS;
+  protocol replay PASS (simulated `hardware_verified=false`); 57 passed/1 skipped
+  hash-matched `lhd` Unicorn tests; 20 nuxel-gnss tests; 64 bridge/location/maps
+  pytest tests including 10 new source-policy tests; Node geolocation (23) and
+  maps-core (17) checks PASS.
+- Remaining gate is unchanged: no owner-approved S1/S2 MCU trial, no physical
+  GetVersion/download acceptance, no recovered GNSS acquisition/position RPC
+  contract, no receiver-originated fix, and no application acceptance pass. See
+  `docs/hardware/gps/PWN-GNSS-FINAL-RESULTS.md` for full matrix and rollback.
+
+## 2026-12-15 session 2 — provider-side source enforcement live-verified
+
+- Regression found on the branch: `tests/a72/test_location_provider.py` had
+  8 failures after `4f82a406` tightened unknown-source handling. A legacy
+  master-only toggle (`set_enabled(True)` on a document with no independent
+  source keys) lost its historical internet-location meaning. Fixed in
+  `LocationConnector._write_policy` (only a legacy document gains
+  `network_enabled=True`; explicit source preferences are never rewritten) and
+  covered by two new tests. Whole relevant suite now 94 passed.
+- Root GeoClue reconciliation is now real and live-verified on the handset:
+  - `services/nuxel-bridge/src/location_source_policy.py` was rewritten to
+    verify the effective on-disk `[ip]`/`[wifi]` `enable=` readback (success
+    only when it matches the persisted policy), offer `--check`, and
+    `systemctl try-restart` a *running* geoclue after an actual change.
+  - New `nuxel-geoclue-source-config.path` systemd unit triggers the root-owned
+    helper whenever the unprivileged bridge atomically replaces
+    `/var/lib/nuxel/permissions/location-policy.json`; the `.service` oneshot
+    is boot-ordered `Before=geoclue.service nuxel-bridge.service`.
+  - `bridge.GeoClueConnector._apply_source_config` no longer assumes its own
+    (unprivileged) write: `source_policy_enforced` is derived from effective
+    readback with a bounded (1.5 s) convergence wait.
+  - Packaged in `images/s10plus/build-phone-rootfs-inside-fedora.sh`,
+    `scripts/nuxel-deploy-live.py`, `tools/s10plus/verify-fedora-phone-rootfs.py`.
+  - Live on the handset: deployed with rollback under
+    `/var/lib/nuxel/pwn-gnss-final/rollback-20261215T113253Z/`, units enabled and
+    `nuxel-geoclue-source-config.path` active, `NRestarts=0`.
+    `LocationSetSourcePolicy` network→gnss-only and gnss-only→network both
+    returned `source_policy_enforced: true`, the helper journal showed
+    `changed:true` with effective readback, and `/etc/geoclue/geoclue.conf`
+    followed the policy (`enable=true`↔`false`). Policy was restored to the
+    pre-session `{"enabled": false}` state afterwards; rail remains `0`,
+    `nuxel-gnss-lhd` inactive, MCU still `mcu_probe=1 shutdown=1 resetting=1`,
+    no failed units.
+- Matching vendor artifacts now extracted from the owner-local Android 10
+  G975FXXS9DTK9 `vendor.img`: the hash-matched `lhd`
+  (`6362e80d…`, the Unicorn-tested binary) plus the matching `gpsd`
+  (`50244738…`) and `libwrappergps.so`. Architecture established: `lhd` owns
+  the BBD transport; the position engine (`GlPe*`) and `ME2PE_*` measurement
+  stream decoding live in `gpsd` (aarch64 only, not used in production). The
+  ME2PE message-id/format decode remains unrecovered — no guessed decoder was
+  merged.
+- Handset availability: the handset rebooted once mid-session (12:23 local,
+  not caused by any command in this session); it was reachable again and every
+  probe was re-verified after the reboot.
+
+## 2026-12-15 session 8 — MEIF compact-measurement listener resolved (offline)
+
+- Recovered the checkpoint (`4746bbf2`), verified live handset reachability
+  (`root@10.11.12.99`, beyond2lte/Exynos9820, kernel 4.14.253-g73727632c863-dirty).
+  The sensor agent's `nuxel-ssp-bridge.service` is the active shared-MCU owner
+  (firmware RAM-loaded `WHOAMI 0x55`, `nuxel_stream enable=3`, rail=1, stable
+  after an earlier recovery loop). No GNSS/SPP hardware trial was run.
+- Resolved the 0x8001 compact-measurement listener by tracing constructor call
+  sites, vtables and ELF relocations in the hash-matched `gpsd`
+  (SHA-256 50244738…):
+  - codec stores its `GlPe<If>&` (3rd ctor arg) at `this+0xc28`; the handler's
+    indirect vtable call slot `+0x18` reaches `GlPosEng::SetBlobData`
+    (vtable @0x78e218, called slot @+0x28), not a listener.
+  - `GlPosEng::SetBlobData` -> `GlPeBatchMgr::ProcessBlobData` (0x3ce60c),
+    dispatched by 3-bit `MEIF_BATCH_BLOB_TYPE` to `DecodeGnssBlob` (0),
+    `DecodeNoMotionBlob` (2), `DecodePositionBlob` (3), `DecodeSensorBlob` (5),
+    host/MCU time-delta (6); 1=WiFi unsupported.
+  - Bit order is LSB-first across little-endian u32 words (GlBitBuffer::GetU
+    0x34af48); GetS is two's-complement.
+  - Recovered the enum name tables (BATCH_BLOB_TYPE @0x78e0e8, reason
+    @0x78e120) and the byte jump table @0x131ea8.
+  - Recovered the full DecodeGnssBlob layout: header GetU(4 num SV)/GetU(32
+    batch time)/GetU(30 epoch A)/GetU(27 epoch B); per-SV 6(SV code),6(flags),
+    5(CN0*2),24s(code-phase/doppler *3/1e9, GPS SV 1..32 only or SV 52..65
+    alternate),5(uncertainty),17s(pseudorange /1e10),4((v+1)*1e-9). Both 24-bit
+    reads are mutually-exclusive constellation paths, verified from the two
+    b.hi guards (0x3cebb4 / 0x3cec08).
+  - Verified `.rodata` scaling constants: 1000.0, 1e9, 1e10, c=299792448.0 m/s,
+    0.001, 1e-9.
+- Implemented `tools/s10plus/ssp-runtime/meif_codec.py` (bounds-checked native
+  decoder) and `test_meif_codec.py` (18 passing offline tests), wired into the
+  ssp-runtime Makefile `check` target. New validated doc
+  `docs/hardware/gps/PWN-GNSS-MEIF-CODEC-LISTENER-RESOLVED.md`.
+- Committed as `3f7b1e61` on cs/pwn-gnss-final. No push yet (pending review of
+  remaining session work), no merge, no flash, no position claimed.
+
+Still open: acquisition start/stop RPC contract (GlMeSrdAcqMgr/GlReqSm side),
+the exact numeric semantics of the 32/30/27-bit header time fields and the
+flag-word bit meanings (require genuine vectors), native navigation engine
+integration, and the physical S2/powered acquisition session (owner-authorized
+but requires sensor-agent coordination and is not yet exercised).
+
+## 2026-12-15 session 10 — host->firmware MEIF command encoder implemented (offline)
+
+- Recovered the checkpoint `7c6ad25f` (fast-forward from `80c3795e` through
+  `545da57a`), verified all five matched vendor artifacts
+  (`~/nuxel-gnss-artifacts-DTK9/`) hash-identical via
+  `verify_gnss_artifacts.py` (lhd 6362e80d…, gpsd 50244738…, libwrappergps
+  4e362933…, gps.default.so, android.hardware.gnss@2.0-impl.so).
+- Live handset `root@10.11.12.99` (WIN-CLIENT spoof hostname, beyond2lte /
+  Exynos 9820, kernel 4.14.253-g73727632c863-dirty) reachable over ZeroTier.
+  The sensor agent's `nuxel-ssp-bridge.service` is the active single
+  `/dev/ttyBCM`+`/dev/bbd_sensor` owner (pid 68232); `GPS_PWR_EN=1`, MCU
+  `mcu_probe=1 shutdown=0 resetting=0 enable=0x3`, live accel+gyro. No second
+  transport was opened, no firmware re-supplied, no reset-on-read attributes
+  read during passive work.
+- Implemented the exact host->firmware command encoder from direct disassembly
+  of `gpsd` (GlMeMeifCodec): `WrapPacketAndSend` 0x485b08 (frame `a5 93`,
+  0xa5 byte-stuffing, `a5 68` tail), `SendMicroNavConfig` 0x8183 (18-byte,
+  +0x114 byte-sum checksum), `SetHeartbeat` 0x8185 (14-byte, +0x112 checksum),
+  and `EncodeData` 0x8002 envelope (vtable-dispatched, no direct caller).
+  New `tools/s10plus/ssp-runtime/meif_command_frame.py` +
+  `test_meif_command_frame.py` (16 passing fixed-byte tests), wired into the
+  ssp-runtime Makefile check.
+- Answered Phase 3 definitively: `DecodePositionBlob` (0x3cf0fc) decodes a
+  MicroNav low-power batching/geofence `GlMicroNavFixStatus`, NOT general
+  autonomous PVT; the three 32-bit coordinate words are stored raw (0x30be84
+  is a plain `array[selector]=raw` store) and converted elsewhere; general
+  continuous navigation is host-side `GlPosEng` (GlPeLsq/GlPeKF) consuming raw
+  `BLOB_GNSS_MEAS`. No general on-chip PVT shortcut exists.
+- New doc `docs/hardware/gps/PWN-GNSS-MEIF-COMMAND-ENCODER.md` records the
+  exact wire format and the Phase 3 conclusion.
+
+Still open and unchanged in priority order: the exact `j`/`t` MicroNav Config
+payload words and the complete minimal acquisition command ORDER (GlReqSm /
+GlMeSrdCtrlSm / GlMeSrdAcqMgr / GlMeSrdReceiverParametersProgrammer vtable
+trace), normal continuous measurement decoding (ephemeris / absolute
+pseudorange / receiver time — the 17-bit residual is NOT a pseudorange), the
+native host navigation engine (RTKLIB adapter or reimplementation), the
+physical powered acquisition trial through the single shared owner, production
+service/GeoClue/portal integration, both Maps applications, offline sky test,
+reboot persistence, and regression. No hardware command was sent, no fix
+claimed, no merge/release.
+
+## 2026-12-15 session IX — full MEIF send-direction catalog + transport path verified (offline)
+
+- Checkpoint `7c6ad25f` confirmed (matches `origin/cs/pwn-gnss-final`); all five
+  DTK9 artifacts hash-verified via `verify_gnss_artifacts.py` (identity ok,
+  `hardware_verified=false`). Sensor infrastructure live on handset: `nuxel-ssp-bridge`
+  active (supervisor 67109 + bridge 68232), single owner of `/dev/ttyBCM` and
+  `/dev/bbd_sensor`, MCU `whoami 0x55`, `enable=0x3`, rail 1, fresh accel+gyro.
+  No second transport opened, no hardware trial, no fix claimed.
+- Recovered the complete send-direction MEIF message-id catalog by cross-referencing
+  immediate `mov wN,#0x81xx` constants against producer-family symbol boundaries in
+  the matched `gpsd`. Three families own the ids:
+  - `GlPePexHostEncoder` (0x47d490..0x47e2f8): 0x8181/0x8182 (SendMicroNavLto),
+    0x8183 (SendMicroNavConfig), 0x8187 (SendAsstTime), 0x818b (SendAsstPos),
+    0x818c (SendMicroNavFixStatus), 0x818e (SendReqInfo/SendUtcTimeAiding),
+    0x81d0 (SendNvMemInfoToMicroNav).
+  - `GlMeMeifCodec` (0x485b08..0x487528): 0x8002/0x8004, 0x8183, 0x8185, 0x818c.
+  - `GlMeSrdReceiverParametersProgrammer` (0x5497d4..): 0x8101..0x81f9 receiver
+    search/track/common parameter blocks, funnelled through transaction helper
+    0x5d0094 (serialization walk 0x74acd0..0x74b1c0). 0x81b5 (27 refs) left UNKNOWN.
+  New modules `meif_message_catalog.py` + 6 tests, wired into ssp-runtime `make check`
+  (all pass). Documented in PWN-GNSS-MEIF-COMMAND-ENCODER.md §6.
+- Established the `j`/`t` MicroNav Config args are opaque passthrough values:
+  `GlPePexHostEncoder::SendMicroNavConfig(j,t)` (0x47d974) stores them verbatim;
+  they are produced by `GlReqSm` (not the encoder). `GlDineCtrl::SetSensorHubConfig`
+  (0x4815f8) masks t with 0xffffffe8 (low 3 bits cleared) — recorded fact, semantic
+  not yet reduced. No bit-level j/t meaning claimed.
+- Confirmed the transport path: `gpsd` (GlPe position engine + GlMeMeifCodec) ->
+  `GlLhdInterface::SendMessage` (lhd 0x1b17c) -> `LhdAsicCom` -> `/dev/ttyBCM`.
+  `lhd` is the BBD transport owner; the MeifCodec `WrapPacketAndSend` vtable slot
+  +112 (0x5d0094 analogue) is the final send callback. BBD TL/RPC framing over
+  ttyBCM is already handled by the shared sensor bridge/loader (nuxel_bbd_flash.c
+  TL/RPC CRC-8), so GNSS must multiplex over the same owner rather than re-own it.
+
+Still open (unchanged priority): the exact acquisition ORDER and receiver/aiding
+argument values (GlReqSm + GlMeSrdUpstreamMgr + GlMeSrdReceiverParametersProgrammer
+vtable trace end-to-end), normal continuous measurement decoding, the host-side
+navigation solver (RTKLIB or reimplementation), and the physical powered
+acquisition trial through the single shared owner. No hardware command sent, no
+merge/release.
+
+## 2026-12-15 session Xi — native GPS SPP navigation engine COMPLETE + validated (Phase 4 done)
+
+- Recovered checkpoint `296e86f6`, verified all required commits
+  (`a4152536`/`382e9226`/`a879b513`/`77c78a29`/`296e86f6`) and the parallel
+  sensor branch `cs/pwn-sens-final` at `280174d6`/`d02d3e14`.
+- Live handset `root@10.11.12.99` reachable over ZeroTier; `nuxel-ssp-bridge`
+  service is the single active MCU owner (firmware loaded, WHOAMI 0x55,
+  `enable=0x3`, rail 1), accel + gyro streaming fresh samples, `--failed` empty.
+  The working MCU foundation was NOT disturbed; no firmware reload, no second
+  `/dev/ttyBCM` transport, no flash.
+- Vendor artifacts re-verified (`identity_verified=true`): lhd 6362e80d…,
+  gpsd 50244738…, libwrappergps 4e362933…, plus the two GNSS HAL libs.
+- **PHASE 4 COMPLETE — native GPS single-point-positioning navigation engine**:
+  new `tools/s10plus/ssp-runtime/gnss_navigation.py` implements WGS-84
+  conversions, GPS LNAV Kepler orbits (Table 20-IV), satellite clock +
+  relativity + TGD, Sagnac, Klobuchar (semi-circles, 1-day wrap), Saastamoinen
+  (standard atmosphere), transmit-time/light-time iteration, and weighted
+  least-squares with receiver-clock state + LM damping + cold start.
+- **Independently validated against RTKLIB `rnx2rtkp`** (built from source) on
+  public IGS ALGO station data (2026 DOY 345).  Satellite ECEF position and
+  clock were confirmed bit-for-bit identical to RTKLIB `eph2pos`/`geodist`;
+  the solved position agrees with RTKLIB's independent solution to **0.8 m
+  3-D** (post-fit RMS 0.66 m, 11 SV).  The critical missing term was the
+  transmit-time (light-time) iteration — before it, agreement was ~45 m; after,
+  sub-metre.
+- Observation normalization adapter `gnss_observation_adapter.py`: explicit
+  epistemic gate that range-checks every field and refuses to treat the compact
+  17-bit residual / code-phase word as an absolute pseudorange (Phase 5 adapter
+  half).
+- Tests: 10 navigation + 9 adapter tests added, wired into ssp-runtime
+  `make check` (85 total across 7 modules). Full regression re-verified:
+  76 Python location/maps/GNSS tests, ssp-native build/check, Node geolocation
+  and maps-core all PASS. No regressions.
+- Committed `a0830721` (navigation engine) and `0ee658b3` (adapter) on
+  `cs/pwn-gnss-final`; no push yet, no merge, no release.
+
+### Status of the Definition of Done (updated)
+
+- [x] Native navigation engine tested against independent data (Phase 4 done).
+- [ ] Native acquisition commands verified (still gated on wire-level recovery).
+- [ ] Genuine satellite measurements captured (still needs supervised hardware).
+- [ ] First genuine native satellite position (needs 2+3 above).
+- [ ] Persistent GNSS service / Maps / Weather / settings / reboot (downstream).
+
+### Next decisive blockers (require either deep protocol recovery or owner action)
+
+1. Recover the actual wire-level acquisition ORDER + argument bytes via the
+   hardware-denied reference harness (intercept `GlMeMeifCodec::WrapPacketAndSend`
+   0x485b08 in `gpsd` / `GlLhdInterface::SendMessage` in `lhd`), not more static
+   symbol catalogs.
+2. Recover the NORMAL `MEIF_MEASUREMENT_MSG` absolute-pseudorange + ephemeris +
+   receiver-time semantics (the 17-bit residual is NOT a range).
+3. Then: supervised powered acquisition through the single shared owner, capture
+   genuine observations, feed the normalized observations into the now-complete
+   solver, and obtain the first real fix.  If a clear-sky outdoor test is needed,
+   the owner must place the phone outdoors with the fallback PIN 3838 available.
+
+## 2026-12-15 session XII — solver qualification + vendor serializer harness + measurement-message recovery
+
+- Recovered checkpoint `7796a8ab` (all five required commits verified,
+  `origin/cs/pwn-gnss-final`); fetched origin and reviewed merged sensor PR #128
+  (`9cdf9990`, v0.9.80-beta). Live handset re-verified: WIN-CLIENT, beyond2lte
+  Exynos9820, kernel 4.14.253-g73727632c863-dirty; `nuxel-ssp-bridge` active
+  (supervisor + bridge), single `/dev/ttyBCM` holder (pid 12153), rail 1,
+  WHOAMI 0x55, accel+gyro streaming; no failed units. No firmware reload, no
+  second owner, no reset-on-read attributes touched, no boot image change.
+- **PHASE 2 solver hardening** (commit `d549bcf1`): `gnss_navigation.py`
+  now rejects singular/rank-deficient normal matrices (scale-invariant
+  condition gate, no Cholesky pivot clamping, no silent regularization), rejects
+  non-finite inputs and duplicate PRNs, enforces the configured elevation mask
+  from iteration 3 onward, adds residual outlier rejection + GDOP gate,
+  computes real weighted-corrected DOP/sigma. RINEX2/3 parser fixes: TGD parsed
+  in both formats (RINEX2 previously uninitialized), real TOC/week, full GPS
+  week, SV health, fit interval, IODC; malformed records rejected. ALGO
+  integration test asserts decoded epoch count (no vacuous pass). Result:
+  ALGO first epoch 0.731 m, next 0.529 m, 0.784 m 3D vs RTKLIB; 34 navigation
+  tests + 13 adapter tests pass.
+- **PHASE 3 hardware-denied reference harness** (commit `f4a1fbac`):
+  `reference_harness.py` emulates the matched vendor `gpsd` serializer
+  machine code under AArch64 Unicorn (SendMicroNavConfig 0x487208, SetHeartbeat
+  0x48735c, EncodeData 0x48637c; PEX SendMicroNavConfig 0x47d974, SendAsstTime
+  0x47dbd0) with synthetic object layouts and an intercepted transport send.
+  All three codec serializers matched our encoder byte-for-byte after fixing
+  two real 0x8002 EncodeData bugs: checksum now sums the whole envelope header
+  + payload + pad (not payload only), and total_len is rounded up to even with
+  payload zero-padding. Sequence-advance confirmed (0x12ff->0x1200,
+  0xffff->0xff00); PEX path uses an 8-bit seq (0x0018xx). `test_reference_harness.py`
+  wired into `make check` (105 ssp-runtime tests pass).
+- **MEIF receive catalog + measurement-message structure** (this commit):
+  recovered the full GlPe_MeIfImpl::ProcessData (0x47aaf8) receive-direction
+  dispatch (ids 0x00..0x16 at table 0x154bbc) and MeIfMsgId2Str names: notable
+  **0x0b = MEIF_MEASUREMENT_MSG -> meif_measurement_message 0x47ee28**, plus
+  0x0c MEIF_DATA_MSG, 0x08 CONFIG_VALUES, 0x14-0x16 ASIC/platf. Documented the
+  normal measurement message layout: header (u32 receiver time at +8, u16 block
+  count at +0x10), blocks 0x2001/0x2002/0x2003, per-SV entry stride 0x28 with
+  verified field offsets (SV id, flags, 64-bit fixed-point received satellite
+  time, C/N0-like power, Doppler-like f32, range uncertainties). The absolute
+  pseudorange still must be reconstructed (the 17-bit compact residual is not a
+  range). New doc: docs/hardware/gps/PWN-GNSS-MEIF-MEASUREMENT-MSG.md.
+
+Still open (unchanged priority): exact acquisition command ordering + receiver
+parameter payload semantics (the transactional state machine
+GlMeSrdCtrlSm/AcqMgrSm + ProgramCommonParameters is not yet end-to-end
+emulated); ephemeris/navigation-message wire layout (0x2001 listener / GlPeEphemerisMgr);
+a genuine MEIF_MEASUREMENT_MSG capture through the shared owner to confirm
+field semantics; the physical outdoor fix; production service/GeoClue/portal;
+Nuxel Maps + GNOME Maps + Weather live; offline/reboot/regression acceptance.
+
+## 2026-12-16 session XIII — driver slice executed + vendor GPS config recovered
+
+- Recovered checkpoint `8fbc7ae3`; all required commits (`7796a8ab`, `d549bcf1`,
+  `f4a1fbac`, `3e5b13cc`, `6eb31db8`, `9cdf9990`) verified as ancestors; origin
+  fetched (origin/main still `9cdf9990`, v0.9.80-beta).
+- Live handset re-verified (`root@10.11.12.99`): WIN-CLIENT hostname,
+  beyond2lte/Exynos9820, kernel `4.14.253-gf7194c1d15ed-dirty #5`.  Single
+  `nuxel-ssp-bridge.service` owner (supervisor 7264 + bridge 11914, `/dev/bbd_sensor`
+  fd 3 and `/dev/ttyBCM` fd 4), `nuxel_hub_diag` `mcu_probe=1 shutdown=0
+  resetting=0 enable=0x3`, fresh firmware (`/run/nuxel-mcu` firmware_loaded
+  true), zero failed units.  No transport opened, no reset-on-read attribute
+  read, no firmware reload, no flash.
+- Phase 2: `make -C tools/s10plus/ssp-runtime OUT=/tmp/nuxel-ssp-helpers check`
+  passes; `test_meif_measurement_layout.py` 4/4 explicitly re-run.  Decoder
+  facts preserved unchanged.
+- Phase 3 progress (commit on top of `8fbc7ae3`): `0x54ade8` is symbol-resolved
+  as `GlMeSrdReceiverParametersProgrammer::ProgramReceiverParameters(GlMeSrdTransportIfc&,
+  GlMeSrdAsicConfigIfc const&, void(*)(void*), void*)`.  New
+  `ReceiverParametersDriverSlice` in `reference_harness.py` runs the real
+  vendor machine code with all-stub synthetic interfaces and records the
+  interface call sequence; it stops at the entry of `ProgramCommonParameters`
+  (0x54b2c8).  4 new tests pin the call order, the nine 7-byte
+  `ProgramCommonJobManagers` rows (owner+0x25+7*i), the two 63-byte `.rodata`
+  table variants (differ at bytes 17/18), and the stop point.  Harness suite
+  now 11 tests (was 7); all ssp-runtime suites PASS.
+  `ProgramCommonParameters` itself is a 0x1ec8-byte state-driven serializer; it
+  reaches the first accessors under the stub interfaces and then a debug-log
+  helper (`GlDbgMath::Log10` 0x2fb0e4) unavailable without relocations — the
+  next step is to stub the debug-log entries and/or model the
+  `GlMeSrdAsicConfigIfc` accessors.
+- Recovered the vendor GPS XML from the owner-local DTK9 `vendor.raw.img`
+  (`/etc/gnss/gps.xml`, 1,847 bytes): `FrqPlan=FRQ_PLAN_26MHZ_2PPM_49_152MHZ_300PPB`,
+  `RfType=GL_RF_4755_BRCM_EXT_LNA`, `LPmode=false`, `EnableBeidou/Galileo=true`,
+  `WarmStandbyTimeout1Seconds=10` — configuration facts the Program*
+  serializers consume (not a wire-format claim).
+- Still open (unchanged): the actual serialized acquisition command bytes and
+  their order; the 0x000B absolute pseudorange/ephemeris reconstruction; any
+  hardware trial (no command sent); production service/GeoClue/portal; both
+  Maps apps; offline/reboot acceptance.
+
+## 2026-12-16 session XIV — transaction serializer + ESW RPC catalog recovered
+
+- Live handset re-verified over ZeroTier (`root@10.11.12.99`, WIN-CLIENT spoof
+  hostname, Exynos 9820 beyond2lte, kernel `4.14.253-gf7194c1d15ed-dirty #5`).
+  The phone had been boot-looping on `nuxel-ssp-bridge` firmware flash
+  (`reliable_rpc write: Operation canceled` -> exit 70 -> rail release); on the
+  latest boot (bf315ac6) the flash succeeded after 50.7s (`rc=0`, WHOAMI 0x55,
+  `nuxel_stream accept enable=3`), and the MCU is now out of reset with fresh
+  accel+gyro streaming, a single `/dev/ttyBCM`+`/dev/bbd_sensor` owner, and zero
+  failed units.  No firmware reload, no second transport, no reset-on-read
+  attributes, no flash from this session.
+- Phase 2: `make -C tools/s10plus/ssp-runtime OUT=/tmp/nuxel-ssp-helpers check`
+  passes; `test_meif_measurement_layout.py` 4/4 re-run, decoder facts preserved.
+- Phase 3 (transaction serializer recovered, commit 7fcb356c):
+  - Recovered GlMeSrdTransaction layout and Add/AddMethodHeader/AddMethodData/
+    Complete (0x49541c/0x4954b0/0x495520/0x495674) plus SetDacData (0x494c3c)
+    method-record wire layout: `byte0 flags`, then records
+    `payload_len(u8) method_id(u8) sub_id(u8) payload(len)`.
+  - Add builds a 3-byte method header `[len&0xff, ((len>>2)&0xc0)|(method_id&0xff)
+    |((len>>5)&0x20), sub_id]`, bit-packed by AddMethodData.
+  - Recovered the complete ESW RPC (method_id, sub_id) catalog: 7 families
+    (GCM 0x0, STM 0x1, HRM 0x2, TIM 0x3, JD 0x4, RM 0x5, SAT 0x6, GEOMGR 0x7)
+    with ~70 methods, each read from immediate operands before the Add call.
+    GNSS acquisition crosses GCM (RF/freq-plan/standby), TIM (measurement
+    interval), JD (aiding), RM (receiver/search pivot/limits), SAT (init/aid/
+    track/kill).
+  - `TransactionRpcSlice` executes real `esw_gcm_rpc_get_version` and
+    `esw_gcm_rpc_standby` machine code under Unicorn and confirms the exact Add
+    sequences: get_version = (method 0, sub 0), standby = (method 0, sub 0xd).
+  - `meif_transaction.py` + `test_meif_transaction.py` (21 tests) and
+    `extract_rpc_methods.py` wired into `make check` (137 runtime tests total).
+- Still open (unchanged priority): the exact bit-buffer vtable semantics
+  (+24/+32/+56/+352) for byte-exact output, the per-command payload struct
+  layouts, the exact cross-`GlReqSm`/`GlMeSrdCtrlSm` ordering, ephemeris/nav
+  message wire layout, then the supervised acquisition trial.  No acquisition
+  command sent, no fix claimed, no merge/release.
+
+## 2026-12-16 session XV — Phase 1/2 re-verified + two acquisition serializers byte-exact recovered
+
+- Live handset re-verified over ZeroTier (`root@10.11.12.99`, WIN-CLIENT spoof
+  hostname, beyond2lte/Exynos9820, kernel 4.14.253-g73727632c863-dirty #9).
+  `nuxel-ssp-bridge.service` active (Main PID 8960 supervisor + 12299 bridge),
+  single owner of `/dev/ttyBCM`+`/dev/bbd_sensor` (kind `ssp-sensors`), WHOAMI
+  0x55, firmware loaded (`/run/nuxel-mcu/state.json` firmware_loaded true),
+  `enable=0x3`, rail 1, `nuxel-orientationd` active (auto-rotation), zero failed
+  units.  Accel (iio:device1) + gyro (iio:device4)/uncal_gyro (iio:device5)
+  present with buffered IIO streams.  No transport opened, no reset-on-read
+  attribute read, no firmware reload, no flash.
+- Phase 2: `make -C tools/s10plus/ssp-runtime OUT=/tmp/nuxel-ssp-helpers check`
+  passes; `test_meif_measurement_layout.py` 4/4 re-run; corrected measurement
+  facts preserved verbatim.
+- Phase 3 (two commits `a5292c37`, `4c0acf2b`): recovered the ESW RPC struct
+  stream writer (0x49e6f0/49e70c/49ea0c/49eab8/49eba0) and the MSB-first
+  bitfield packer (0x49f71c), and byte-exact verified TWO acquisition serializers
+  against the hash-matched gpsd running under Unicorn:
+  - `gcm_rf_set_frequency_plan` (0x498d88, method 0/sub 1): 44B rf_init + 24B
+    rf_rccal interleave + u32 h + h*8B rf_apb.  The 24-byte rccal interleave
+    (`r0,0,0,0, r1,r2,0,0, ...`) was initially mis-decoded by static analysis
+    and corrected by the byte-exact harness.
+  - `esw_sat_rpc_init` (0x49c11c, method 6/sub 0): 17-byte payload, single
+    sv_param_type + 8-bit control word packed MSB-first (bit0 -> MSB).
+  New `esw_rpc_stream.py` + `test_esw_rpc_stream.py` (12 tests, 6 machine-code
+  byte-exact), wired into make check (149 runtime tests). See
+  PWN-GNSS-TRANSACTION-SERIALIZER.md §8.
+- Still open (unchanged priority): gps.xml FrqPlan/RfType -> rf_init_type/
+  rf_rccal_type field-VALUE mapping (the struct layouts are now verified, the
+  numeric values still need the GlMeSrdAsicConfig accessor + NV/gps.xml chain),
+  the remaining Program*/RM/TIM/JD serializers, the cross-GlReqSm/GlMeSrdCtrlSm
+  command ORDER, normal-measurement absolute pseudorange/ephemeris reconstruction,
+  the supervised hardware acquisition trial, and all app/provider/offline/reboot
+  acceptance.  No acquisition command sent, no fix claimed, no merge/release.
+
+
+## Session XXIII correction and checkpoint (2026-12-18)
+
+See `docs/hardware/gps/PWN-GNSS-TOTAL-BLOQQAHGEDDON-FINAL-ACCEPTANCE.md`
+for the current acceptance ledger. The real receiver adapter address point is
+0x791570; +0x78 is 0x476cdc (array-base accessor), not 0x476da8.
+Fixing the overly broad math hook and executing rRxIfc lets the bounded
+receiver-parameter slice complete with 271 Add records. Native search/binning
+serializers match all 259 reference outputs; the ten-record native prefix now
+also matches after fixing a missing byte. This does NOT verify full production
+initialization, CNTIN, RF calibration, acquisition ordering or tracking needs.
+The outdoor runner was preparation-only and has no acquisition loop; it now
+fails explicitly even with authorization. No genuine measurements, navigation
+data, absolute pseudoranges, handset fix, app acceptance or reboot qualification
+were obtained. Earlier readiness and completion estimates are superseded by
+these explicit gates. Next: initialized RF subtype/reference-clock and CNTIN
+caller values, common serializers, full start/stop ordering and owner IPC loop.
+
+
+## Session XXIV (2026-12-18)
+
+Native 904-byte common and 52-byte band-noise serializers now match the
+reference walk and differential encoder tests. Real settings construction and
+bounded SetAsicParams execution distinguish 26 MHz reference clock from
+49.152 MHz CNTIN; the former 49.152 MHz SetClockFrequency round trip was not
+production propagation evidence. Full production RF/CNTIN wire/transaction
+and live acquisition remain blocked. No new measurement, navigation, provider,
+Maps, UI or reboot acceptance. See the Session XXIV section in
+`docs/hardware/gps/PWN-GNSS-TOTAL-BLOQQAHGEDDON-FINAL-ACCEPTANCE.md`.
+
+
+## Session XXVII checkpoint (2026-12-19)
+
+Baseline local/remote/PR #127 HEAD verified as
+`2bd6324c58e8c10da044b7608249c0d04f275f5c`. Existing untracked mission
+notes preserved. `_drain_gnss_ipc` observes leases only;
+`send_verified_meif` still refuses transmission. No transport implementation
+or live acceptance is claimed by this checkpoint. The documented RPC/MEIF
+envelope remains unresolved; the refusal gate is retained.
+
+Runner now exposes reception-independent `--acquire`, retaining `--outdoor`
+as a compatibility alias with identical behavior. Neither requires relocation.
+The active plan uses the current indoor placement and distinguishes recorded
+movement regression from physical verification. Runner regression: 7 passed
+(`python3 -m pytest -q services/nuxel-gnss/tests/test_nuxel_gnss_runner.py`).
+No handset mutation or deployment occurred; runtime and rollback state were
+not revalidated. Next executable work: recover and independently validate the
+version-request RPC/MEIF/TL envelope, implement correlated shared-owner IPC,
+and exercise negative-response and firmware-generation tests before deployment.
+All live GNSS, four-source, application and persistence gates remain unverified.
+
+
+## Session XXIX (2026-12-19) — Operation XXIX transport work
+
+Live baseline re-verified at `042dcd8d` on SM-G975F beyond2lte with running
+kernel `4.14.253-g73727632c863-dirty #16` (boot ID
+`d9293f06-36d2-4498-9929-24ce7d2badbe`). BOOT mapping verified from
+`/sys/class/block/sda14/uevent` (`PARTNAME=boot`, 8:14, 56 MiB; `ANDROID!`
+header). Live BOOT SHA256
+`7d25e1ff6efae58a29f6b3249259225eaf1e11e304d1ae6fcc8693f45070ba96`;
+verified rollback image `/root/cam-m06-cma256/boot-rollback.img`
+SHA256 `7565422bf0a454f2385a04d0cdaeac7020e8fd472bdc19afdd1050d0df9f7c20`.
+Running kernel config `CONFIG_CMA_SIZE_MBYTES=64`; `/proc/meminfo` CmaTotal
+360448 kB across crypto_heap/reserved/vstream (the separate
+`/root/usbc-kernel-candidate` tree has CMA256 but was not used for flashing).
+
+The running kernel source confirms the receive blocker: `bbd_rpc_lh.c` sends
+RPC-33 sensor replies to `bbd_sensor_write()` and returns `sensor > 0`, while
+all non-sensor RPCs (RPC-30/31 GNSS and RPC-3 firmware) fall through to
+`bcm_on_packet_received()`. `bcm_gps_spi.c::bcm_on_packet_received()` calls
+`bbd_nuxel_peer_rx()` when a peer is active, which invokes
+`callback_bbd_on_packet()` (SSP `ssp_msg` parser), so GNSS TL replies vanish
+instead of reaching `ttyBCM`. Live counters (`tx > 20000`, `rx=0`; no
+`Nuxel peer rx`) confirm this. No kernel patch was applied or flashed in this
+run; no TWRP operation was possible because no verified new BOOT image was
+built.
+
+Userspace work completed: shared-owner bridge now uses the bounded
+`nuxel_bbd_tl.TransportLayerParser` for receive (fragmented/concatenated/multi
+RPC safe), dispatches only RPC-30/31 by verified RPC id, preserves kernel
+RPC-33 sensor handling, adds bounded payload-free RX diagnostics and
+`/run/nuxel-ssp-bridge/stats.json`, and wakes on either `bbd_sensor` or
+`ttyBCM` with `poll`. Added `SharedOwnerVersionClient` / strict
+`version_result()` IPC in `nuxel_gnss_transport.py`, gated `--version-query`
+in `nuxel_gnss_runner.py`, and supervisor subprocess hardening. Added
+fragment/concatenation/stale-RPC and IPC timeout tests; **212 passed** across
+`services/nuxel-gnss/tests` and `services/nuxel-orientation/tests`, plus
+`ssp-runtime make check` passes. No live RPC-30 response, RF/CNTIN acceptance,
+satellite observation, fix, provider/Maps/Settings/reboot qualification was
+obtained; all remain explicit open gates. See
+`docs/beta-finalization/live/OPERATION-XXIX-TRANSPORT-LEDGER.md` for the full
+evidence and rollback record.

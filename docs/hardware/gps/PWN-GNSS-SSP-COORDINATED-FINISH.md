@@ -1,0 +1,13 @@
+# GNSS + SSP coordinated finish (2026-12-15)
+
+PR #127 GNSS; PR #128 SSP. Sensor report at 381dd13e: 94 orientation tests pass; TX reaches SPI, RX zero, all-ones HSI, no ROM response. Running rootfs reports v0.9.69-beta, not current source. GNSS prior PR report: receiver uninitialized, acquisition/solution RPC unresolved. No shared hardware success.
+
+New source-only boot changes: install GeoClue helper at actual ExecStart path, enable unit, require successful boot reconciliation before GeoClue starts. Missing policy applies OFF; missing/duplicate IP/Wi-Fi enable keys refuse enforcement; unique atomic temp replacement. Runtime privileged reconciliation, service reload and direct third-party client revocation still outstanding. Check config precedence and SELinux labeling before deployment.
+
+## Finish contract
+- Coordinate one shared BCM47752 transport/power owner with SSP. GNSS OFF stops satellite acquisition and publication, not necessarily common power if a verified sensor lease requires it. No parallel physical trials. Reconcile deployed hashes without overwriting other missions.
+- Recover matched gpsd/libwrappergps acquisition and solution RPC evidence offline. Separate explicit S1 and S2 approvals and verified recovery per existing plan. No guessed protocol, fabricated fixes, fake ESW:READY, force rail cycling or boot writes.
+- Complete runtime policy reconciliation via tightly scoped privileged service, acknowledged effective configuration and client invalidation/reconnect. On restrictive changes stop/revoke disallowed providers before announcing success, including direct GeoClue/portal clients; handle races and restart.
+- Master Location, GNSS satellite, Internet location (Wi-Fi/IP; mobile data is a bearer), optional assisted GNSS preference. Separate Wi-Fi/IP and cell-tower switches only if independently supported and enforced. Do not expose unsupported toggles as functional. No unsolicited network submissions. GPS QS OFF preserves network preference; ON requests native receiver, shows searching/blocked/fixed truthfully. Persist choices atomically; test boot on/off and runtime changes.
+- Both GNOME Maps and Nuxel Maps must acquire fresh receiver-origin coordinates in foreground, via real native provider and appropriate GeoClue/portal permissions. Test sky view, assistance/network disabled (cached maps OK), network-only, all-off, stale fix invalidation, actual movement, permission revocation, provider crash/restart, three reboots and suspend/resume. Do not store exact private coordinates in public evidence.
+- Regression: sensor Auto-only and gyro/accel while GNSS is toggled, graphics/touch, calls/SMS, networking and boot. Source/build/deployed hashes, logs, measured fixes, acceptance matrix. No merge/release.

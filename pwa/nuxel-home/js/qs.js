@@ -1939,11 +1939,12 @@ class QuickSettings {
             const st = await bridge.call('location', 'get-status', {});
             if (!st || st.success === false) throw new Error((st && (st.error || st.detail)) || 'provider unavailable');
             const state = st.state || (st.enabled ? (st.location_fix_available ? 'fixed' : 'no_fix') : 'disabled');
-            this.state.location = !!st.enabled;
+            this.state.location = st.enabled === true && st.gnss_enabled === true;
             tile.dataset.enabled = this.state.location ? 'true' : 'false';
             tile.dataset.state = state;
             const label = tile.querySelector('.qs-label');
-            if (label) label.innerHTML = this._locationLabel(st);
+            if (label) label.innerHTML = !this.state.location ? 'GPS<br>off' :
+                (st.gnss_fix === true && st.fix_kind === 'satellite' ? 'GPS<br>GNSS fix' : 'GPS<br>no satellite fix');
             const age = (typeof st.last_fix_age_s === 'number') ? (' | last provider fix ' + Math.round(st.last_fix_age_s) + ' s ago') : '';
             const acc = (typeof st.accuracy === 'number') ? (' | accuracy ±' + Math.round(st.accuracy) + ' m') : '';
             const provider = (st.provider || 'unknown') + ' (' + (st.provider_ready ? 'ready' : (st.provider_available ? 'installed, not answering' : 'unavailable')) + ')';
@@ -1953,7 +1954,7 @@ class QuickSettings {
                 + source + age + acc
                 + (st.detail ? ('\n' + st.detail) : '')
                 + (st.gnss && st.gnss.blocker ? ('\nGNSS: ' + st.gnss.blocker) : '')
-                + '\nTap = global location permission/provider ON/OFF (independent of a position fix)';
+                + '\nTap = satellite GNSS ON/OFF (network positioning is independent)';
         } catch (e) {
             this.state.location = false;
             tile.dataset.enabled = 'false';
@@ -1979,7 +1980,12 @@ class QuickSettings {
             if (check && check.denied === true) {
                 throw new Error('Location control permission is denied (enable it in Settings › Permissions)');
             }
-            const result = await bridge.call('location', 'set-enabled', { enabled: !!enabled });
+            // GNSS intent, not the global privacy switch or a raw rail write.
+            // Enabling GPS is an explicit opt-in to master location; disabling
+            // GPS preserves the independent network-location preference.
+            const policy = { gnss_enabled: !!enabled };
+            if (enabled) policy.enabled = true;
+            const result = await bridge.call('location', 'set-source-policy', policy);
             if (result && result.error_code === 'CAPABILITY_DENIED') {
                 throw new Error('Location control permission is not granted (Settings › Permissions)');
             }

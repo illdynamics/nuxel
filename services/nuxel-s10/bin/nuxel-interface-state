@@ -180,6 +180,17 @@ def cmd_set(args):
     return 0 if ok and persisted else 1
 
 
+def _location_policy_allows_gnss():
+    """GNSS rail restore is fail-closed unless the master and GNSS source are on."""
+    try:
+        with open(LOCATION_POLICY, "r", encoding="utf-8") as fh:
+            doc = json.load(fh)
+        return (doc.get("enabled", False) is True and
+                doc.get("gnss_enabled", False) is True)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def cmd_restore(_args):
     """Apply persisted intent without rewriting the document."""
     desired = desired_status()
@@ -189,6 +200,11 @@ def cmd_restore(_args):
     for name in interface_state.INTERFACES:
         entry = desired.get(name, {})
         enabled = bool(entry.get("enabled", interface_state.DEFAULTS[name]))
+        if name == "gps" and enabled and not _location_policy_allows_gnss():
+            # The rail is not an independent always-on radio: it must follow
+            # the location privacy/source policy and must never be restored by
+            # a stale interfaces.json value after the user turned location off.
+            enabled = False
         result = apply_one(name, enabled)
         ok = result.get("success") is not False
         if not ok:
