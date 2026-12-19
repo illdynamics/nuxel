@@ -70,6 +70,13 @@ try:
     import nuxel_mcu_owner as _mcu_owner
 except ImportError:
     _mcu_owner = None
+# The GNSS serializer (nuxel_gnss_version) depends on nuxel_bbd_tl; both live
+# alongside the other GNSS modules.  Add the native GNSS module dir to the import
+# path when it exists so this process can build the verified version request.
+_GNSS_SRC_DIRS = ("/usr/lib/nuxel/nuxel-gnss",)
+for _d in _GNSS_SRC_DIRS:
+    if os.path.isdir(_d) and _d not in sys.path:
+        sys.path.insert(0, _d)
 try:
     import nuxel_gnss_version as _gnss_version
 except ImportError:
