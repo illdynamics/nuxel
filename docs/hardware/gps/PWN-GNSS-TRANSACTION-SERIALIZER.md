@@ -412,3 +412,21 @@ No acquisition ACK, satellite/navdata, absolute pseudoranges, genuine fix,
 provider/Maps/UI acceptance or reboot qualification exists. No BAM gate emitted.
 An exact-device stock startup capture/runtime-config backup was requested as
 additional evidence; offline caller recovery continued without waiting for it.
+
+
+## Session XXXIII insight — PacketManager output buffer confirmed (2026-12-19)
+
+The GlMeSrdTransactionManager ctor (0x494a98) embeds the builder at mgr+0x20
+(vtable 0x79e530) and the PacketManager at mgr+0x48 (vtable 0x79e580, builder's
+[+8]). The PacketManager's flushed output buffer starts at pm+0x10aa
+(0x300050048+0x10aa = 0x3000510f2 in the harness) and the write-end cursor is
+stored at pm+0x1690. SendTransaction (0x496c64 little-endian) uses
+x20 = this+0x10aa as the buffer base and [this+0x1690] as the end cursor; it
+appends the 0xe0/0x01 EOP marker then emits via the transport vtable slot +24.
+
+The existing acquisition_driver_harness short-circuits GlMeSrdTransaction::Complete
+(0x495674) with a stop hook, so the 271 Add() records are captured but the final
+bit-packed flush (Complete -> SendTransaction -> PacketManager buffer) is not
+executed during the walk. To capture the exact receiver-parameter inner packet
+bytes, Complete must be allowed to execute with a stubbed transport send
+(vtable +24 on [pm+152]) so the real bit-packer writes the 0xe0-framed body.

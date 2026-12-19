@@ -402,6 +402,74 @@ class AcquisitionDriverHarness(AsicConfigHarness):
                             0, 0, count=count)
         return list(self.add_calls), self.completed, err, family
 
+    def run_receiver_parameters_real_with_bitstream(self, chip_type="pike",
+                                                    count=80000000,
+                                                    receiver_adapter=False):
+        """As run_receiver_parameters_real, but also returns the flushed
+        PacketManager inner-packet bitstream (5-tuple: adds, completed, err,
+        family, bitstream_bytes)."""
+        from asic_config_tables import normalize_rf_type_for_config
+        if chip_type == "pike":
+            rf_enum = 0x22
+        elif chip_type == "ext_lna":
+            rf_enum = 0x23
+        elif chip_type == "production":
+            rf_enum = normalize_rf_type_for_config(0x23)
+        else:
+            raise ValueError("unknown chip_type %r" % (chip_type,))
+        cfg = self.construct_asic_config(self.asic_version)
+        self._run_fn(FN_SET_HW_ASIC_VERSION, cfg, self.asic_version,
+                     count=2000000)
+        self.set_rf_type(cfg, rf_enum)
+        self.set_config_parameters(cfg, self._load_gps_xml())
+        family = struct.unpack("<I", self.uc.mem_read(cfg + 8, 4))[0]
+        mgr, err = self.construct_real_transaction_manager(cfg)
+        if err:
+            return [], False, "manager ctor: %s" % err, family, b""
+        recv = None
+        if receiver_adapter:
+            recv, err = self.construct_receiver_adapter(cfg)
+            if err:
+                return [], False, "receiver adapter: %s" % err, family, b""
+        prog, recv, err = self.construct_real_programmer(cfg, recv)
+        if err:
+            return [], False, "programmer ctor: %s" % err, family, b""
+        self.add_calls = []
+        self.completed = False
+        err = self._call_fn(FN_PROGRAM_RECEIVER_PARAMETERS, prog, mgr, cfg,
+                            0, 0, count=count)
+        bitstream = self.capture_packet_manager_output(mgr)
+        return list(self.add_calls), self.completed, err, family, bitstream
+
+    def capture_packet_manager_output(self, mgr: int) -> bytes:
+        """Read the PacketManager's flushed inner-packet buffer after the walk.
+
+        The transaction manager builds the GlMeSrdPacketManager at +0x48; its
+        output buffer starts at +0x10aa and the current write end is tracked at
+        +0x1690 (a pointer). SendTransaction (0x496c64) uses x20 = this+0x10aa
+        and the end = [this+0x1690]. Returns the flushed 0xe0-framed inner
+        packet bytes produced by the real machine code (may be empty if the
+        walk did not complete a transaction).
+        """
+        # The transaction manager embeds the builder at mgr+0x20 (vtable
+        # 0x79e530); the builder's +8 is the PacketManager (verified: the ctor
+        # writes the PacketManager pointer into mgr+0x28 == mgr+0x48).
+        builder = mgr + 0x20
+        pm = struct.unpack("<Q", self.uc.mem_read(builder + 8, 8))[0]
+        if not pm:
+            return b""
+        start = pm + 0x10aa
+        # The written-end pointer lives at +0x1690 (x19+5776); if null, fall
+        # back to a bounded read of the buffer.
+        endp = struct.unpack("<Q", self.uc.mem_read(pm + 0x1690, 8))[0]
+        if endp and endp >= start:
+            n = endp - start
+        else:
+            n = 0
+        if n <= 0 or n > 0x1000:
+            return b""
+        return bytes(self.uc.mem_read(start, n))
+
 if __name__ == "__main__":
     import json
     import os
