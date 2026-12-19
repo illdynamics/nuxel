@@ -154,6 +154,13 @@ class AsicConfigHarness:
                 uc.reg_write(UC_ARM64_REG_X0, self.HEAP + 0x3F040)
                 uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
                 return
+            if addr == 0x2FCD80:
+                # GlDbgMath debug-counter logging helper (0x2fcd80): it
+                # dereferences the debug global proxy (null in the relocated
+                # image) and would call through a null vtable. Skip it — it is
+                # debug-only and never affects the serialized transaction.
+                uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+                return
             # GlDbgMath / GlMath FP helpers (direct bl range): they are
             # implemented with Python math to keep the config arithmetic valid.
             if addr in self._DBG_MATH:
