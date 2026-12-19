@@ -213,11 +213,12 @@
 				samsung,pmu-phy-offset = <0x730>;
 				samsung,phy-reset-bit = <4>;
 				samsung,phy-dc-combo;
+				samsung,phy-split-2lane;
 				power-domains = <&pd_isppre>;
 				clock-names = "csis", "dma", "top_dma", "mmu", "bus";
 				clocks = <&clock 393>, <&clock 394>, <&clock 385>,
 				         <&clock 386>, <&clock 380>;
-				status = "disabled";
+				status = "okay";
 
 				ports {
 					#address-cells = <1>;
@@ -226,7 +227,8 @@
 						reg = <0>;
 						csis_4ha_ep: endpoint {
 							remote-endpoint = <&s5k4ha_out>;
-							data-lanes = <1 2 3 4>;
+							/* Stock fimc-is-device-module-4ha.c: 2 data lanes. */
+							data-lanes = <1 2>;
 						};
 					};
 				};
@@ -365,7 +367,7 @@
 	};
 };
 
-&hsi2c_19 {  /* front auxiliary 4HA (depth/aux, NOT IR) — no native driver yet */
+&hsi2c_19 {  /* front auxiliary 4HA (depth/aux, NOT IR) */
 	s5k4ha: fimc-is-4ha@10 {
 		compatible = "samsung,s5k4ha";
 		reg = <0x10>;
@@ -379,15 +381,17 @@
 		pinctrl-1 = <&sensor_mclk1_fn>;
 		clocks = <&clock 158>, <&clock 152>;
 		clock-names = "mclk", "mclk-mux";
-		/* Native 4HA driver and shared-channel arbitration are still
-		 * required before this node may be enabled. */
-		status = "disabled";
+		/* Stock fimc-is-device-module-4ha.c: 2-lane, mipi_speed 977 Mbit/s
+		 * -> 488.5 MHz DDR link, CIS_CLK1/DFTMUX1 shared with the front
+		 * main 3J1; the three FRONTSUB rails are vendor-name supplies
+		 * resolved in the driver. */
+		status = "okay";
 
 		port {
 			s5k4ha_out: endpoint {
 				remote-endpoint = <&csis_4ha_ep>;
-				data-lanes = <1 2 3 4>;
-				link-frequencies = /bits/ 64 <598000000>;
+				data-lanes = <1 2>;
+				link-frequencies = /bits/ 64 <488500000>;
 			};
 		};
 	};

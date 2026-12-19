@@ -195,7 +195,8 @@ struct csis {
 	struct regmap *pmu;
 	u32 pmu_phy_offset, phy_reset_bit;
 	bool phy_dc_combo;
-	bool mode5, mode3p9, mode3m3, mode3j1;
+	bool phy_split_2lane;
+	bool mode5, mode3p9, mode3m3, mode3j1, mode4ha;
 	unsigned int lanes, nr_sensors;
 	struct clk *clk[C_NUM];
 	unsigned long old_bus_rate;
@@ -511,6 +512,59 @@ static void csis_phy_configure(struct csis *c, u32 speed)
 	}
 }
 
+/* Vendor 0502_0003 "split 2-lane" D-PHY layout for the 4HA receiver
+ * (CSI_ID_E, m0s4s4s4_mod). Unlike the 4-lane layout above, the clock-lane
+ * SC_* block lives at regs + 0x500 and the two data lanes SD0/SD1 start at
+ * regs + 0x000/0x100, and SD_ANA_CON2 (+0x010) must set RESETN_CFG_SEL
+ * (bit 15) and RXDDRCLKHS_SEL (bit 7). Source: phy-exynos-mipi.c
+ * __set_phy_cfg_0502_0003_dphy / csi_hw_s_phy_set (instance == CSI_ID_E). */
+static void csis_phy_configure_split2(struct csis *c, u32 speed)
+{
+	u32 hs_settle = settle ?: csis_settle_for(speed);
+	void __iomem *regs = c->phy;
+	u32 settle_clk_sel = 1, skew_delay_sel = 0, skew_cal_en = 0, t_clk_miss = 3;
+	u32 clk_div, clk = speed > 4500 ? 0x8000 : 0x9000;
+	u32 ana1 = speed > 4500 ? 0x8260 : speed == 4500 ? 0x9260 : 0x9000;
+	int i;
+
+	if (speed >= 1500) {
+		settle_clk_sel = 0;
+		skew_cal_en = 1;
+		if (speed < 4000)
+			skew_delay_sel = speed >= 3000 ? 1 : speed >= 2000 ? 2 : 3;
+	}
+	/* SC_* clock-lane block at +0x500. */
+	writel(0x00000001, regs + 0x0500);
+	writel(0x00001450, regs + 0x0504);
+	writel(speed > 4500 ? 0 : 4, regs + 0x0508);
+	writel(clk, regs + 0x050c);
+	writel(0x00000005, regs + 0x0510);
+	clk_div = max(0, (int)(5 - DIV_ROUND_UP(((t_clk_miss - 1) * speed) >> 2, 26)));
+	phy_bits(regs + 0x0510, 8, 2, clk_div);
+	writel(0x00000600, regs + 0x0514);
+	writel(0x00000301, regs + 0x0530);
+
+	/* SD0/SD1 data lanes at +0x000/+0x100 (2 lanes). */
+	for (i = 0; i < 2; i++) {
+		void __iomem *l = regs + i * 0x100;
+
+		writel(0x00000001, l + 0x0000);
+		writel(0x00001450, l + 0x0004);
+		writel(speed > 4500 ? 0 : 4, l + 0x0008);
+		writel(ana1, l + 0x000c);
+		writel(0x00000005, l + 0x0010);
+		phy_bits(l + 0x0010, 8, 2, skew_delay_sel);
+		phy_bits(l + 0x0010, 15, 1, 1); /* RESETN_CFG_SEL */
+		phy_bits(l + 0x0010, 7, 1, 1);  /* RXDDRCLKHS_SEL */
+		writel(0x00000600, l + 0x0014);
+		phy_bits(l + 0x0030, 0, 8, hs_settle);
+		phy_bits(l + 0x0030, 8, 1, settle_clk_sel);
+		writel(0x00000003, l + 0x0034);
+		phy_bits(l + 0x0040, 0, 1, skew_cal_en);
+		writel(0x0000081a, l + 0x0050);
+	}
+}
+
 static int csis_phy_on(struct csis *c, u32 speed)
 {
 	int ret;
@@ -522,7 +576,10 @@ static int csis_phy_on(struct csis *c, u32 speed)
 	udelay(10);
 	writel(readl(c->rst) | BIT(c->phy_reset_bit), c->rst);
 	udelay(10);
-	csis_phy_configure(c, speed);
+	if (c->phy_split_2lane)
+		csis_phy_configure_split2(c, speed);
+	else
+		csis_phy_configure(c, speed);
 	return 0;
 }
 
@@ -563,11 +620,12 @@ static void csis_csi_enable(struct csis *c, u32 width, u32 height)
 			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
 			writel(0, c->regs + CSIS_ISP_RESOL_CH0 + 0x10 * i);
 		}
-	} else if (c->mode3p9 || c->mode3j1) {
-		/* Stock config_module_3p9[10] / config_module_3j1[2]:
-		 * VC_ONLY, PD_NONE. Only VC0 carries RAW10; the other three
-		 * inputs are HW_FORMAT_UNKNOWN (0x3f) with zero resolution,
-		 * mapped as identity channels. */
+	} else if (c->mode3p9 || c->mode3j1 || c->mode4ha) {
+		/* Stock config_module_3p9[10] / config_module_3j1[2] /
+		 * config_module_4ha[0..6]: VC_ONLY, PD_NONE. Only VC0
+		 * carries RAW10; the other three inputs are HW_FORMAT_UNKNOWN
+		 * (0x3f) with zero resolution, mapped as identity channels.
+		 * 4HA is 2 lanes; the lane count is taken from c->lanes. */
 		for (i = 1; i < 4; i++) {
 			writel((0x3f << 2) | i,
 			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
@@ -1105,9 +1163,16 @@ static int csis_start_streaming(struct csis *c)
 		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
 		"samsung,s5k3j1") && fmt->width == 1824 && fmt->height == 1368 &&
 		link_freq == 903500000 && c->lanes == 4;
+	/* Stock config_module_4ha[0]: 3104x2326, 2 data lanes, mipi_speed 977
+	 * Mbit/s per lane -> 488.5 MHz DDR link frequency (V4L2 half-rate),
+	 * CSI_MODE_VC_ONLY, PD_NONE (fimc-is-device-module-4ha.c). */
+	c->mode4ha = of_device_is_compatible(
+		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
+		"samsung,s5k4ha") && fmt->width == 3104 && fmt->height == 2326 &&
+		link_freq == 488500000 && c->lanes == 2;
 	/* Only source-backed physical contracts are accepted here. */
-	if ((!c->mode5 && !c->mode3p9 && !c->mode3m3 && !c->mode3j1) ||
-	    vc0_pixel_mode != 1 || interleave != 2)
+	if ((!c->mode5 && !c->mode3p9 && !c->mode3m3 && !c->mode3j1 &&
+	     !c->mode4ha) || vc0_pixel_mode != 1 || interleave != 2)
 		return -EOPNOTSUPP;
 	if (!mutex_trylock(&csis_stream_lock))
 		return -EBUSY;
@@ -1678,7 +1743,9 @@ static bool csis_endpoint_supported(struct fwnode_handle *ep)
 		    (of_device_is_compatible(np, "samsung,s5k3m3") &&
 		     csis_policy_armed("s5k_cis_rear_tele_armed")) ||
 		    (of_device_is_compatible(np, "samsung,s5k3j1") &&
-		     csis_policy_armed("s5k_cis_front_main_armed")));
+		     csis_policy_armed("s5k_cis_front_main_armed")) ||
+		    (of_device_is_compatible(np, "samsung,s5k4ha") &&
+		     csis_policy_armed("s5k_cis_front_aux_armed")));
 	fwnode_handle_put(remote);
 	return ok;
 }
@@ -1830,6 +1897,7 @@ static int csis_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, -EINVAL,
 				     "samsung,pmu-phy-offset / samsung,phy-reset-bit missing\n");
 	c->phy_dc_combo = of_property_read_bool(dev->of_node, "samsung,phy-dc-combo");
+	c->phy_split_2lane = of_property_read_bool(dev->of_node, "samsung,phy-split-2lane");
 	c->pmu = syscon_regmap_lookup_by_phandle(dev->of_node, "samsung,pmu-syscon");
 	if (IS_ERR(c->pmu))
 		return dev_err_probe(dev, PTR_ERR(c->pmu), "PMU syscon\n");

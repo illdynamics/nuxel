@@ -82,6 +82,15 @@ struct s5k_model {
 	u16 model_id;
 	u16 revision;
 	u32 native_width, native_height;
+	/* Source-backed MIPI data lanes (0 = default 4). */
+	u8 data_lanes;
+	/* Optional vendor rev register override (DT rev_reg: addr, bytes, value).
+	 * 0 = read the default 16-bit revision at S5K_REG_REVISION and compare
+	 * the full word. The rev26 S5K4HA node declares rev_reg = <0x18 0x01
+	 * 0x04>: an 8-bit read at 0x0018 that must equal 0x04. */
+	u16 rev_addr;
+	u8 rev_bytes;
+	u8 rev_value;
 	u32 mbus_code;
 	u8 orientation;
 	const char * const *supplies;
@@ -144,6 +153,23 @@ static const char * const s5k3j1_supplies[] = {
 static const u16 s5k3j1_supply_delays[] = {
 	0, 0, 0, 0, 2000, 100, 0, 100, 100,
 };
+/* Stock fimc-is-device-module-4ha.c NORMAL ON (rev26):
+ * sen_rst low -> VDDA_2.8V_FRONTSUB -> VDDD_1.2V_FRONTSUB
+ * -> VDDIO_1.8V_FRONTSUB (+2000 us) -> on_i2c -> MCLK (+1000 us)
+ * -> sen_rst high (+2000 us). The three FRONTSUB rails are typeless on the
+ * rev26 sensor-module node (no <name>-supply phandles), resolved by exact
+ * vendor regulator name and fail-closed on a dummy. The board-level pre
+ * (VDD_EXT_1P3_PB02) and sensor-node avdd/dvdd/iovdd phandles are the four
+ * node supplies already carried by the rev26 4HA overlay node. */
+static const char * const s5k4ha_supplies[] = {
+	"pre", "avdd", "dvdd", "iovdd",
+	"VDDA_2.8V_FRONTSUB", "VDDD_1.2V_FRONTSUB", "VDDIO_1.8V_FRONTSUB",
+};
+/* Per-rail settle delays (us) following stock 4HA NORMAL ON: pre 0, avdd 0,
+ * dvdd 0, iovdd 0, VDDA_FRONTSUB 0, VDDD_FRONTSUB 0, VDDIO_FRONTSUB 2000. */
+static const u16 s5k4ha_supply_delays[] = {
+	0, 0, 0, 0, 0, 0, 2000,
+};
 static const char * const s5k2l4_supplies[] = {
 	"retention", "avdd28", "avdd24", "core", "af", "iovdd", "vddq",
 };
@@ -171,6 +197,26 @@ static const struct s5k_mode s5k3j1_modes[] = {
 	     164, 0, 3648, 2736),
 	MODE(1824, 1368, 18752, 1431, 806000000, 903500000,
 	     164, 0, 3648, 2736),
+};
+
+/* Stock fimc-is-cis-4ha-setA.h pllinfos: mipi_datarate 977 Mbit/s per lane
+ * -> V4L2 link frequency 488.5 MHz DDR (vendor module cfg mipi_speed 977),
+ * 278.2 MHz pixel clock, 2 data lanes; sensor_4ha_* geometry (16x10 margins). */
+static const struct s5k_mode s5k4ha_modes[] = {
+	MODE(3104, 2326, 4880, 2375, 278200000, 488500000,
+	     88, 68, 3104, 2326),
+	MODE(2744, 2056, 4336, 2138, 278200000, 488500000,
+	     268, 204, 2744, 2056),
+	MODE(3104, 1746, 4880, 2368, 278200000, 488500000,
+	     88, 358, 3104, 1746),
+	MODE(3104, 1746, 4880, 1898, 278200000, 488500000,
+	     88, 358, 3104, 1746),
+	MODE(3104, 1472, 4880, 2368, 278200000, 488500000,
+	     88, 496, 3104, 1472),
+	MODE(2328, 2328, 4880, 2368, 278200000, 488500000,
+	     476, 68, 2328, 2328),
+	MODE(768, 576, 3688, 628, 278200000, 488500000,
+	     104, 80, 3104, 2328),
 };
 
 static const struct s5k_mode s5k2l4_modes[] = {
@@ -232,6 +278,29 @@ static const struct s5k_model s5k3j1_model = {
 	.reset_before_clk = true,
 	.exposure_min = 2, .exposure_margin = 4,
 	.modes = s5k3j1_modes, .num_modes = ARRAY_SIZE(s5k3j1_modes),
+};
+
+static const struct s5k_model s5k4ha_model = {
+	.name = "s5k4ha",
+	.firmware_name = "samsung/s10/s5k4ha.s5k",
+	.firmware_sha256 = S5K4HA_FW_SHA256,
+	/* The vendor 4HA container carries the dual-sync master table (id 1)
+	 * but the native streaming path does not write it (probe-only). */
+	.has_master = false,
+	/* Genuine silicon read on the rev26 6-0010 handset: model register
+	 * 0x0000 returns 0x48ab, and the vendor rev_reg <0x18,1,0x04> returns
+	 * 0x04 (the generic 0x0002 revision reads 0). */
+	.model_id = 0x48ab, .revision = 0x0004,
+	.native_width = 3104, .native_height = 2326,
+	.data_lanes = 2,
+	.rev_addr = 0x0018, .rev_bytes = 1, .rev_value = 0x04,
+	.mbus_code = S5K_MBUS_CODE,
+	.supplies = s5k4ha_supplies, .num_supplies = ARRAY_SIZE(s5k4ha_supplies),
+	.supply_delays = s5k4ha_supply_delays,
+	.mux_state = -1,
+	.reset_before_clk = true,
+	.exposure_min = 4, .exposure_margin = 6,
+	.modes = s5k4ha_modes, .num_modes = ARRAY_SIZE(s5k4ha_modes),
 };
 
 static const struct s5k_model s5k2l4_model = {
@@ -402,6 +471,14 @@ static bool front_main;
 module_param(front_main, bool, 0644);
 MODULE_PARM_DESC(front_main, "Allow the front S5K3J1 on rev26 2-0010 only");
 
+/* 4HA is the front auxiliary/depth sensor on the rev26 6-0010 board node
+ * (I2C adapter 6, address 0x10). It shares CIS_CLK1/DFTMUX1 (gpc1-5) with
+ * the front main 3J1, so only one of them may be powered at a time; the
+ * guarded runtime serializes the hand-off through CIS_CLK1. */
+static bool front_aux;
+module_param(front_aux, bool, 0644);
+MODULE_PARM_DESC(front_aux, "Allow the front auxiliary S5K4HA on rev26 6-0010 only");
+
 /* The shared csis2 receiver (17050000) serves both the front 3J1 and the
  * rear tele 3M3. 4.14 v4l2-async only calls notifier->complete() when every
  * listed endpoint is bound, so the CSIS driver must wait only for the
@@ -418,6 +495,12 @@ bool s5k_cis_rear_tele_armed(void)
 	return rear_tele;
 }
 EXPORT_SYMBOL_GPL(s5k_cis_rear_tele_armed);
+
+bool s5k_cis_front_aux_armed(void)
+{
+	return front_aux;
+}
+EXPORT_SYMBOL_GPL(s5k_cis_front_aux_armed);
 
 /* Serializes power-on..power-off across sensors that share CIS_CLK0/DFTMUX0
  * (2L4 and 3M3). Only one of them may own the clock/mux/power window. */
@@ -719,6 +802,32 @@ static int s5k_check_id(struct s5k *s)
 		dev_err(&s->client->dev, "%s: model read failed: %d\n", m->name, ret);
 		return ret;
 	}
+	if (m->rev_addr) {
+		/* Vendor rev_reg contract: read rev_bytes (1 or 2) at rev_addr
+		 * and require the exact value. */
+		if (m->rev_bytes == 1) {
+			u8 r8;
+
+			ret = s5k_read(s, m->rev_addr, &r8, 1);
+			revision = r8;
+		} else {
+			ret = s5k_read16(s, m->rev_addr, &revision);
+		}
+		if (ret) {
+			dev_err(&s->client->dev, "%s: rev_reg read failed: %d\n",
+				m->name, ret);
+			return ret;
+		}
+		dev_info(&s->client->dev, "%s: model %#06x rev_reg[%#06x]=%#06x\n",
+			 m->name, model, m->rev_addr, revision);
+		if (revision != m->rev_value) {
+			dev_err(&s->client->dev,
+				"sensor %#06x rev_reg=%#06x is not supported (need %#06x)\n",
+				model, revision, m->rev_value);
+			return -ENODEV;
+		}
+		return 0;
+	}
 	ret = s5k_read16(s, S5K_REG_REVISION, &revision);
 	if (ret) {
 		dev_err(&s->client->dev, "%s: revision read failed: %d\n", m->name, ret);
@@ -997,8 +1106,13 @@ static int s5k_check_hwcfg(struct s5k *s)
 	if (IS_ERR(ep))
 		return dev_err_probe(dev, PTR_ERR(ep), "cannot parse endpoint\n");
 
-	if (ep->bus.mipi_csi2.num_data_lanes != 4) {
-		ret = dev_err_probe(dev, -EINVAL, "only 4 data lanes are supported\n");
+	/* Source-backed lane contracts: 4HA is a 2-lane sensor
+	 * (fimc-is-device-module-4ha.c: 2-lane 977 Mbps/lane), all other
+	 * qualified models use 4 lanes (data_lanes == 0 -> 4). */
+	if (ep->bus.mipi_csi2.num_data_lanes != (m->data_lanes ?: 4)) {
+		ret = dev_err_probe(dev, -EINVAL,
+				    "expected %u data lanes\n",
+				    m->data_lanes ?: 4);
 		goto out;
 	}
 
@@ -1176,7 +1290,9 @@ static int s5k_probe(struct i2c_client *client)
 	    !(rear_tele && of_device_get_match_data(dev) == &s5k3m3_model &&
 	      client->addr == 0x2d && i2c_adapter_id(client->adapter) == 6) &&
 	    !(front_main && of_device_get_match_data(dev) == &s5k3j1_model &&
-	      client->addr == 0x10 && i2c_adapter_id(client->adapter) == 2))
+	      client->addr == 0x10 && i2c_adapter_id(client->adapter) == 2) &&
+	    !(front_aux && of_device_get_match_data(dev) == &s5k4ha_model &&
+	      client->addr == 0x10 && i2c_adapter_id(client->adapter) == 6))
 		return -ENODEV;
 
 	s = devm_kzalloc(dev, sizeof(*s), GFP_KERNEL);
@@ -1386,6 +1502,7 @@ static const struct of_device_id s5k_of_match[] = {
 	{ .compatible = "samsung,s5k3p9", .data = &s5k3p9_model },
 	{ .compatible = "samsung,s5k3m3", .data = &s5k3m3_model },
 	{ .compatible = "samsung,s5k3j1", .data = &s5k3j1_model },
+	{ .compatible = "samsung,s5k4ha", .data = &s5k4ha_model },
 	{ .compatible = "samsung,s5k2l4", .data = &s5k2l4_model },
 	{ }
 };
@@ -1413,3 +1530,4 @@ MODULE_FIRMWARE("samsung/s10/s5k3p9.s5k");
 MODULE_FIRMWARE("samsung/s10/s5k3m3.s5k");
 MODULE_FIRMWARE("samsung/s10/s5k3j1.s5k");
 MODULE_FIRMWARE("samsung/s10/s5k2l4.s5k");
+MODULE_FIRMWARE("samsung/s10/s5k4ha.s5k");

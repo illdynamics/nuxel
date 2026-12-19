@@ -80,7 +80,7 @@ struct csis {
     void *regs, *dma;
     struct clk *clk[C_NUM];
     unsigned long old_bus_rate;
-    bool rate_set, running, fatal_error, irqs_quiesced, mode5, mode3p9, mode3m3, mode3j1;
+    bool rate_set, running, fatal_error, irqs_quiesced, mode5, mode3p9, mode3m3, mode3j1, mode4ha;
     unsigned lanes;
     int irq_csis, irq_dma, qlock, queue;
     unsigned num_slots, cur_slot, sequence;
@@ -239,6 +239,17 @@ int main(void) {
     assert(rx[0x70/4]==0xff && rx[0x74/4]==0);
     assert(!rx[CSIS_INT_MSK0/4] && !rx[CSIS_INT_MSK1/4]);
 
+    /* 4HA config_module_4ha[0]: VC_ONLY/PD_NONE, VC0 RAW10 3104x2326,
+       2 data lanes (lane number field = lanes-1 = 1) and CH1-3 unknown. */
+    reset(); c.mode4ha=true; c.lanes=2; csis_csi_enable(&c,3104,2326);
+    assert(rx[0x40/4]==0x10ac && rx[0x44/4]==((2326U<<16)|3104));
+    assert(rx[0x50/4]==0xfd && rx[0x54/4]==0);
+    assert(rx[0x60/4]==0xfe && rx[0x64/4]==0);
+    assert(rx[0x70/4]==0xff && rx[0x74/4]==0);
+    assert(((rx[0x04/4]>>8)&3)==1);
+    assert((rx[0x704/4]&0x1e)==0x06);
+    assert(!rx[CSIS_INT_MSK0/4] && !rx[CSIS_INT_MSK1/4]);
+
     reset(); ccf_noop=true; clocks[C_BUS].rate=26000000;
     assert(csis_runtime_resume(&dev)==-ERANGE && !c.rate_set);
     for (int i=0;i<C_NUM;i++) assert(clocks[i].enables==0);
@@ -249,7 +260,7 @@ int main(void) {
     assert(csis_runtime_resume(&dev)==0);
     assert(csis_runtime_suspend(&dev)==0 && clocks[C_BUS].rate==26000000);
     for (int i=0;i<C_NUM;i++) assert(clocks[i].enables==0);
-    puts("PASS: IRQ storm bounds, W1C ownership, starvation, timestamps, mode5/3p9/3m3/3j1, clock unwind");
+    puts("PASS: IRQ storm bounds, W1C ownership, starvation, timestamps, mode5/3p9/3m3/3j1/4ha, clock unwind");
 }
 '''
 

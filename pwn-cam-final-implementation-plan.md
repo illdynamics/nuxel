@@ -1,3 +1,33 @@
+## 2026-12-19 ~14:40 CET — MISSION 10 S5K4HA front auxiliary — PASS
+
+- [x] Prerequisite: Mission 09 PASS verified (HEAD de145589).
+- [x] 4HA source contract: `hsi2c_19@10` adapter 6 addr 0x10 (6-0010),
+  CIS_CLK1/DFTMUX1 (158/152, shared with 3J1), reset gpg2 3, no subcam mux,
+  rails pre/avdd/dvdd/iovdd + VDDA_2.8V/VDDD_1.2V/VDDIO_1.8V_FRONTSUB
+  (vendor-name, fail-closed); model 0x48ab, rev_reg 0x18=0x04.
+- [x] Add 4HA model + 7 source-backed modes to `s5k-cis.c`; rev_reg override;
+  2-lane contract; `front_aux` 0644 policy (6-0010 only); exported
+  `s5k_cis_front_aux_armed()`.
+- [x] Add `samsung,phy-split-2lane` split-2-lane D-PHY (0502_0003) and
+  `mode4ha` (3104x2326, 488.5 MHz link, 2 lanes, VC_ONLY/PD_NONE) to
+  `exynos9820-csis.c`; policy-aware endpoint filter includes 4HA.
+- [x] Fix link frequency: 977 MHz -> 488.5 MHz (vendor mipi_speed 977 Mbit/s
+  per lane); this was the physical ERRSOTSYNCHS root cause.
+- [x] `s5k-fw.h` modes 1..7; `s5k-fw-manifest.h` 4HA digest; runtime
+  `--front-aux` / `--front-aux-restore` / `--apply --rear-extra --front-aux`
+  + `--rear-tele` clean boot; overlay 4HA + csis 17090000 enabled.
+- [x] Build/qualify both modules (0 undefined, CRC match, vermagic exact),
+  refresh overlay + manifest; backups `/root/cam-m10-pre/`, `/root/cam-m10-pre2/`.
+- [x] Live: chip ID 0x48ab/rev_reg 0x04, media2 graph, 8/30/120/300, 10x
+  cycles, 1800 frames sustained 24.02 fps 0 gaps, 0 errors, rawdump optical.
+- [x] Regression: 2L4 31.05 fps, 3P9 61.04 fps, 3M3 30.28 fps, 3J1 30.52 fps;
+  final boot front-aux; rails 0 users, CMA 11631, SysMMU fault 0, 0 failed.
+- [x] Docs: mission10 acceptance report + ledger/state/plan.
+- [ ] Mission 11 (switching/shared resources) — not started; next boundary.
+- Next: Mission 11 camera switching and shared resources (MCLK/I2C/mux/PHY/
+  regulators/receivers arbitration), Mission 12 native image processing,
+  Mission 18 persistence. PR #126 open/unmerged.
+
 ## 2026-12-19 ~12:15 CET — MISSION 09 S5K3J1 front main — PASS
 
 - [x] Prerequisite: Mission 08 PASS verified (HEAD d20f3bae).

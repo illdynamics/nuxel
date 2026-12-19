@@ -389,12 +389,15 @@ class TelephotoPolicy(unittest.TestCase):
         self.assertIn('ISP_DUAL_PIXEL | (MIPI_DT_RAW10 << 2) | 1', cs)
         self.assertIn('(736 << 16) | 128', cs)
         # Mission 09 qualifies the front S5K3J1 on the same csis2 receiver
-        # (Aux), so the shared notifier must wait for it; the 4HA endpoint is
-        # the still-unqualified one that must not hold complete() open.
+        # (Aux), so the shared notifier must wait for it. Mission 10 adds the
+        # S5K4HA on its own receiver (17090000); every endpoint is gated by
+        # its explicit policy getter so an unarmed endpoint never holds
+        # notifier complete() open.
         supported = cs[cs.index('csis_endpoint_supported'):cs.index('csis_parse_dt')]
         self.assertIn('static bool csis_endpoint_supported(struct fwnode_handle *ep)', cs)
         self.assertIn('"samsung,s5k3j1"', supported)
-        self.assertNotIn('"samsung,s5k4ha"', supported)
+        self.assertIn('of_device_is_compatible(np, "samsung,s5k4ha") &&', supported)
+        self.assertIn('csis_policy_armed("s5k_cis_front_aux_armed")', supported)
 
     def test_front_s5k3j1_policy(self):
         """Offline checks for the guarded rev26 2-0010 S5K3J1 contract."""
@@ -419,9 +422,47 @@ class TelephotoPolicy(unittest.TestCase):
         cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
         self.assertIn('"samsung,s5k3j1") && fmt->width == 1824 && fmt->height == 1368 &&', cs)
         self.assertIn('link_freq == 903500000 && c->lanes == 4', cs)
-        self.assertIn('} else if (c->mode3p9 || c->mode3j1) {', cs)
+        self.assertIn('} else if (c->mode3p9 || c->mode3j1 || c->mode4ha) {', cs)
         # Runtime hand-off: 2-0010 is the physical client name for adapter 2.
         rt = (ROOT / 'services/nuxel-s10/bin/nuxel-camera-runtime').read_text()
         self.assertIn("front_shared_clock_param", rt)
         self.assertIn("'2-0010'", rt)
         self.assertIn("'front_main'", rt)
+
+
+class FrontAuxPolicy(unittest.TestCase):
+    """Offline checks for the guarded rev26 6-0010 S5K4HA contract."""
+
+    def test_s5k4ha_model_and_power_contract(self):
+        src = (ROOT / 'drivers/s10-camera-v4l2/s5k-cis.c').read_text()
+        # Stock fimc-is-device-module-4ha.c NORMAL ON: node rails, then the
+        # three vendor FRONTSUB rails resolved by exact regulator name.
+        self.assertIn('"VDDA_2.8V_FRONTSUB", "VDDD_1.2V_FRONTSUB", '
+                      '"VDDIO_1.8V_FRONTSUB",', src)
+        self.assertIn('.supply_delays = s5k4ha_supply_delays', src)
+        model = src[src.index('static const struct s5k_model s5k4ha_model'):
+                    src.index('static const struct s5k_model s5k2l4_model')]
+        self.assertIn('.model_id = 0x48ab', model)
+        self.assertIn('.data_lanes = 2', model)
+        self.assertIn('.rev_addr = 0x0018, .rev_bytes = 1, .rev_value = 0x04', model)
+        self.assertIn('.reset_before_clk = true', model)
+        self.assertIn('.has_master = false', model)
+        # 4HA may only be activated on the exact rev26 adapter-6/address-0x10
+        # endpoint (6-0010) and only with the explicit front_aux policy.
+        self.assertIn('front_aux && of_device_get_match_data(dev) == &s5k4ha_model &&', src)
+        self.assertIn('client->addr == 0x10 && i2c_adapter_id(client->adapter) == 6', src)
+        self.assertIn('module_param(front_aux, bool, 0644)', src)
+        # 977 Mbit/s per lane -> the V4L2 half-rate DDR link frequency.
+        self.assertIn('278200000, 488500000,', src)
+        self.assertNotIn('278200000, 977000000', src)
+        cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
+        self.assertIn('"samsung,s5k4ha") && fmt->width == 3104 && fmt->height == 2326 &&', cs)
+        self.assertIn('link_freq == 488500000 && c->lanes == 2', cs)
+        self.assertIn('samsung,phy-split-2lane', cs)
+        self.assertIn('csis_phy_configure_split2', cs)
+        self.assertIn('csis_policy_armed("s5k_cis_front_aux_armed")', cs)
+        rt = (ROOT / 'services/nuxel-s10/bin/nuxel-camera-runtime').read_text()
+        self.assertIn("'front_aux'", rt)
+        self.assertIn("'6-0010'", rt)
+        self.assertIn("SENSOR_4HA = '07cb8b887dd8bef20594874d7e37b2ffd07869d5911694978b839536720ac48d'", rt)
+        self.assertIn('--front-aux-restore', rt)

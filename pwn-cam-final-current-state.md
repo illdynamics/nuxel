@@ -1,3 +1,53 @@
+## 2026-12-19 ~14:40 CET — ONYX MISSION 10 S5K4HA FRONT AUXILIARY CAMERA: PASS (latest)
+
+**MISSION_10_PASS.** The fifth sensor (Samsung S5K4HA front auxiliary on rev26
+`6-0010`, I2C adapter 6 / hsi2c_19 addr 0x10) was physically qualified on the
+live handset (kernel `4.14.253-g73727632c863-dirty #16`, 0 flashes, 4
+controlled reboots). See `docs/camera/mission10-s5k4ha-acceptance.md`.
+
+- **Root cause fixed:** the half-finished M10 candidate declared the 4HA link
+  at 977 MHz instead of the vendor half-rate 488.5 MHz (mipi_speed 977 Mbit/s
+  per lane, 2 lanes). The native CSIS computes speed = 2 x link_freq, so the
+  0502_0003 split-2-lane PHY was programmed for 1954 Mbps and the receiver
+  raised ERRSOTSYNCHS (`rx1=0x40`, `PHY_STATUS=0xF0`) -> 16 receiver errors,
+  0 frames. Corrected to 488.5 MHz in `s5k4ha_modes`, the CSIS `mode4ha`
+  contract and the DT endpoint; stream then succeeded with 0 errors.
+- **Silicon:** `s5k-cis 6-0010: s5k4ha: model 0x48ab rev_reg[0x0018]=0x0004`.
+- **Graph:** `/dev/media2` = `s5k4ha 6-0010 -> csis-17090000.camera-csis ->
+  exynos9820-csis capture` (video2); `/dev/v4l-subdev4` = csis-17090000,
+  `/dev/v4l-subdev5` = s5k4ha. media0 (2L4) and media1 (3P9) unchanged.
+- **Mode:** 3104x2326 SGRBG10 -> BA10 stride 6208 sizeimage 14439808; 2 data
+  lanes, 488.5 MHz link, VC_ONLY/PD_NONE; 278.2 MHz pclk, llp 4880, fll 2375
+  -> 24.0 fps expected, 24.02 measured (seven source-backed modes modelled).
+- **Acceptance:** 8/30/120/300 frames, 10x STREAMON/OFF (8 each), 1800
+  measured frames sustained (1830 got, 30 ramp) = 0 gaps, 24.02 fps ts,
+  0 timeouts/badbuf/errbuf, dma_errors=0 receiver_errors=0, done=1830
+  dropped=1 (ramp), no SysMMU fault; rawdump 8 unique frames (RAW10 23..365,
+  mean ~71.3, 45 %+ temporal change); preview saved outside Git
+  (`/root/cam-m10-final/optical/`).
+- **Root causes resolved (implementation):** 4HA model (2 lanes, rev_reg
+  0x18 = 4, has_master=false), 7 modes, `front_aux` 0644 policy (exact rev26
+  6-0010), FRONTSUB rails by vendor name + delays, split-2-lane D-PHY
+  (`samsung,phy-split-2lane`), `mode4ha` (3104x2326, 488.5 MHz, 2 lanes),
+  `s5k-fw.h` modes 1..7, 4HA firmware digest, runtime `--front-aux` /
+  `--front-aux-restore` / `--apply --rear-extra --front-aux`, `load()` also
+  accepts `--rear-tele`.
+- **Artifacts:** s5k-cis.ko `b3daa3e1…`, exynos9820-csis.ko `cc00e8c2…`,
+  overlay `8a352a39…`, runtime-approved.json `28a3bd21…` (adds 4ha fw
+  07cb8b88…), runtime `e02e2254…`; sources s5k-cis.c `bb862e2e…`,
+  exynos9820-csis.c `64303e53…`, s5k-fw.h `7cc48545…`, dtso `19c88d41…`;
+  build 0 undefined, CRCs all match, vermagic exact; rollback
+  `/root/cam-m10-pre/` (M09) and `/root/cam-m10-pre2/` (first 4HA candidate).
+- **Regression:** 2L4 30 fr 0 gaps 31.05 fps; 3P9 60 fr 0 gaps 61.04 fps;
+  3M3 120 fr 0 gaps 30.28 fps (rear-tele boot + hand-off); 3J1 120 fr 0 gaps
+  30.52 fps (front-main boot); final boot returned to front-aux; rails 0
+  users, CMA 11631, SysMMU fault 0, 0 failed units.
+- **Policy:** `front_aux` 0644 exact 6-0010 only; unit runs `--apply
+  --rear-extra --front-aux`; boot-persistence = Mission 18; 3M3/3J1/4HA
+  shared clock/CSIS2 arbitration = Mission 11; colour/orientation = Mission
+  12; only mode 0 physically streamed.
+- BAM-O-METER: 9/10.
+
 ## 2026-12-19 ~12:15 CET — ONYX MISSION 09 S5K3J1 FRONT CAMERA: PASS (latest)
 
 **MISSION_09_PASS.** The front main camera (Samsung S5K3J1 on rev26 `2-0010`,

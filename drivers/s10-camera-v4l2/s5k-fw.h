@@ -49,8 +49,10 @@ static inline int s5k_fw_validate(const u8 *p, size_t size, u16 model,
 	size_t cursor, i, j;
 	unsigned int tables;
 
+	/* One global, 1..7 source-backed modes (S5K4HA setA has seven), and an
+	 * optional trailing master table. */
 	if (!view || !p || size < S5K_FW_HEADER || size > S5K_FW_MAX_SIZE ||
-	    modes < 1 || modes > 2 || (master != 0 && master != 1))
+	    modes < 1 || modes > 7 || (master != 0 && master != 1))
 		return -EINVAL;
 	if (memcmp(p, "S10S5K1\0", 8) || s5k_fw_u16(p + 8) != 1 ||
 	    s5k_fw_u16(p + 10) != model || s5k_fw_u16(p + 12) != revision ||

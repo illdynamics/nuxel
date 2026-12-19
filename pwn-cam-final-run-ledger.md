@@ -2062,3 +2062,53 @@ rev26 handset (kernel `4.14.253-g73727632c863-dirty #16`, CmaTotal 360448 kB,
   colour/orientation = Mission 12; 3648x2736 mode not physically streamed.
 - BAM-O-METER: 8/10. MISSION_10_READY: NO (Mission 10 not started per contract).
 
+## 2026-12-19 ~14:40 CET — ONYX MISSION 10 S5K4HA FRONT AUXILIARY CAMERA: PASS
+
+**MISSION_10_PASS** (full report `docs/camera/mission10-s5k4ha-acceptance.md`).
+
+- **Prerequisite:** Mission 09 PASS (HEAD `de145589`) verified. A half-finished
+  M10 candidate (modules, 4HA bound, media2 graph, no frames: receiver
+  `ERRSOTSYNCHS` rx1=0x40, 16 errors) was live at session start; kept as
+  `/root/cam-m10-pre2/`.
+- **Physical root cause:** 4HA V4L2 link frequency was 977 MHz instead of the
+  vendor half-rate 488.5 MHz (`fimc-is-device-module-4ha.c` mipi_speed 977
+  Mbit/s per lane, 2 lanes). CSIS computes speed = 2 x link_freq -> PHY
+  programmed for 1954 Mbps instead of 977 -> no HS sync. Fixed in
+  `s5k4ha_modes`, `mode4ha` contract and DT endpoint.
+- **Implementation:** `s5k-cis.c` 4HA model (0x48ab, 2 lanes, rev_reg 0x18=4,
+  has_master=false), 7 modes, rev_reg override, `front_aux` policy (exact
+  6-0010), FRONTSUB rails by vendor name + delays; `exynos9820-csis.c`
+  `samsung,phy-split-2lane` (0502_0003) + `mode4ha`; `s5k-fw.h` modes 1..7;
+  4HA firmware digest; runtime `--front-aux` / `--front-aux-restore` /
+  `--apply --rear-extra --front-aux` + `--rear-tele` clean-boot load; overlay
+  4HA + csis 17090000 enabled. s5k4ha.s5k 2097 B `07cb8b88…` from pinned
+  `fimc-is-cis-4ha-setA.h`.
+- **Silicon:** `s5k-cis 6-0010: s5k4ha: model 0x48ab rev_reg[0x0018]=0x0004`.
+  Graph `/dev/media2` = `s5k4ha 6-0010 -> csis-17090000.camera-csis ->
+  capture` (video2); subdev4 = csis-17090000, subdev5 = s5k4ha.
+- **Mode:** 3104x2326 SGRBG10 -> BA10 stride 6208 sizeimage 14439808; 2 lanes,
+  488.5 MHz link, VC_ONLY/PD_NONE; 278.2 MHz pclk -> 24.0 fps expected.
+- **Acceptance (rawcap3):** 8/30/120/300 frames (24.0-24.8 fps), 10x
+  STREAMON/OFF (8 each, 0 gaps), 1800 measured sustained (1830 got, 30 ramp)
+  = 0 gaps, 24.02 fps ts, 0 timeouts/badbuf/errbuf, dma_errors=0
+  receiver_errors=0, done=1830 dropped=1 (ramp), no SysMMU fault. rawdump 8
+  unique frames (14439808 B, RAW10 23..365, mean ~71.3, 45 %+ temporal
+  change); preview outside Git (`/root/cam-m10-final/optical/`).
+- **Regression:** 2L4 30 fr 31.05 fps; 3P9 60 fr 61.04 fps; 3M3 120 fr
+  30.28 fps (rear-tele boot + hand-off); 3J1 120 fr 30.52 fps (front-main
+  boot); final boot back to front-aux: 4HA 8 fr, 2L4 30 fr, 3P9 60 fr; rails 0
+  users, CMA 11631, SysMMU fault 0, 0 failed units.
+- **Artifacts:** s5k-cis.ko `b3daa3e1…`, exynos9820-csis.ko `cc00e8c2…`,
+  overlay `8a352a39…`, runtime-approved.json `28a3bd21…`, runtime
+  `e02e2254…`; sources s5k-cis.c `bb862e2e…`, exynos9820-csis.c `64303e53…`,
+  s5k-fw.h `7cc48545…`, dtso `19c88d41…`; build 0 undefined, CRCs match,
+  vermagic exact; rollback `/root/cam-m10-pre/` (M09), `/root/cam-m10-pre2/`.
+- **Policy:** `front_aux` 0644 exact 6-0010 only; unit runs `--apply
+  --rear-extra --front-aux` (2L4 + 3P9 + 4HA). Note: after Mission 09's
+  policy-aware CSIS2 filter, the M08 `--rear-tele` hot hand-off only works
+  when the boot armed `rear_tele` (used for the 3M3 regression boot); switching
+  arbitration = Mission 11.
+- **Reboots/flashes: 4/0.** Remaining: switching/shared resources (M11),
+  colour/orientation (M12), persistence (M18), other 4HA modes
+  format-only.
+- BAM-O-METER: 9/10. MISSION_11_READY: YES (not started per contract).

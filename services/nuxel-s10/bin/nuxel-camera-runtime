@@ -21,6 +21,7 @@ SENSOR = 'b9a47b96c8068aebd0d386c942a53f63c78a17218edb08969374dad395a61239'
 SENSOR_3P9 = '23632888525d5cb24cf3a4fdb5cede3065eb7f445e291a9aa3f3bf7dde662a9c'
 SENSOR_3M3 = 'd7241d42d337511c98c7bc51a1d2f5aa3ba9fea4c21f04242f83cb2dc9dc5134'
 SENSOR_3J1 = 'ef8decfa6393ee9729d725e5fb2aa366391accde0d8bc24ac309041320c85c89'
+SENSOR_4HA = '07cb8b887dd8bef20594874d7e37b2ffd07869d5911694978b839536720ac48d'
 
 
 def require(ok, message):
@@ -95,6 +96,10 @@ def manifest():
     if fw3j1.exists():
         result['3j1'] = digest(fw3j1)
         require(result['3j1'] == SENSOR_3J1, 'unexpected 3j1 sensor data')
+    fw4ha = fw / 'samsung/s10/s5k4ha.s5k'
+    if fw4ha.exists():
+        result['4ha'] = digest(fw4ha)
+        require(result['4ha'] == SENSOR_4HA, 'unexpected 4ha sensor data')
     return result
 
 
@@ -122,7 +127,7 @@ def wait_driver(bus, name, driver):
     raise ValueError(f'{name} did not bind {driver}, inspect current boot journal')
 
 
-def load(rear_extra=False, front_main=False):
+def load(rear_extra=False, rear_tele=False, front_main=False, front_aux=False):
     digest(APPROVAL)
     approval = json.loads(APPROVAL.read_bytes())
     require(manifest() == approval, 'approval mismatch')
@@ -130,9 +135,15 @@ def load(rear_extra=False, front_main=False):
         raise ValueError('3P9 artifacts are not in the approved manifest')
     if rear_extra and not Path('/lib/firmware/samsung/s10/s5k3p9.s5k').exists():
         raise ValueError('3P9 firmware missing')
+    if rear_tele:
+        require('3m3' in approval, '3M3 firmware is not in the approved manifest')
+        require(Path('/lib/firmware/samsung/s10/s5k3m3.s5k').exists(), '3M3 firmware missing')
     if front_main:
         require('3j1' in approval, '3J1 firmware is not in the approved manifest')
         require(Path('/lib/firmware/samsung/s10/s5k3j1.s5k').exists(), '3J1 firmware missing')
+    if front_aux:
+        require('4ha' in approval, '4HA firmware is not in the approved manifest')
+        require(Path('/lib/firmware/samsung/s10/s5k4ha.s5k').exists(), '4HA firmware missing')
     # No forced probes, retries, destructive detach, or unconditional success.
     for name in ('mux-gpio', 's10-isppre-hold', 's10-dt-overlay'):
         subprocess.run(['modprobe', name], check=True)
@@ -148,27 +159,41 @@ def load(rear_extra=False, front_main=False):
     s5k_params = ['modprobe', 's5k-cis', 'rear_only=1']
     if rear_extra:
         s5k_params.append('rear_extra=1')
+    if rear_tele:
+        s5k_params.append('rear_tele=1')
     if front_main:
         s5k_params.append('front_main=1')
+    if front_aux:
+        s5k_params.append('front_aux=1')
     subprocess.run(s5k_params, check=True)
     wait_driver('i2c', '0-0010', 's5k-cis')
     if rear_extra:
         wait_driver('i2c', '1-002d', 's5k-cis')
+    if rear_tele:
+        wait_driver('i2c', '6-002d', 's5k-cis')
     if front_main:
         wait_driver('i2c', '2-0010', 's5k-cis')
+    if front_aux:
+        wait_driver('i2c', '6-0010', 's5k-cis')
     subprocess.run(['modprobe', 'exynos9820-csis'], check=True)
     wait_driver('platform', '17030000.camera-csis', 'exynos9820-csis')
     expected = ['s5k2l4 0-0010', 'csis-17030000.camera-csis']
     if rear_extra:
         expected += ['s5k3p9 1-002d', 'csis-17040000.camera-csis']
+    if rear_tele:
+        expected += ['s5k3m3 6-002d', 'csis-17050000.camera-csis']
     if front_main:
         expected += ['s5k3j1 2-0010', 'csis-17050000.camera-csis']
+    if front_aux:
+        expected += ['s5k4ha 6-0010', 'csis-17090000.camera-csis']
     names = [p.read_text().strip() for p in Path('/sys/class/video4linux').glob('v4l-subdev*/name')]
     for name in expected:
         require(names.count(name) == 1, f'{name} subdevice missing or ambiguous, inspect async match')
     print('Rear-main bound and subdevices registered. Capture remains unverified.'
           + (' Rear-extra 3P9 bound.' if rear_extra else '')
-          + (' Front-main 3J1 bound.' if front_main else ''))
+          + (' Rear-tele 3M3 bound.' if rear_tele else '')
+          + (' Front-main 3J1 bound.' if front_main else '')
+          + (' Front-aux 4HA bound.' if front_aux else ''))
 
 
 def verify_loaded():
@@ -198,6 +223,8 @@ def verify_loaded():
         require(digest(fw / 'samsung/s10/s5k3m3.s5k') == approval.get('3m3'), '3m3 firmware mismatch')
     if '3j1' in approval:
         require(digest(fw / 'samsung/s10/s5k3j1.s5k') == approval.get('3j1'), '3j1 firmware mismatch')
+    if '4ha' in approval:
+        require(digest(fw / 'samsung/s10/s5k4ha.s5k') == approval.get('4ha'), '4ha firmware mismatch')
     return approval
 
 
@@ -232,6 +259,15 @@ def front_shared_clock_param(enable):
     this only arms the module parameter)."""
     path = MODULE / 's5k_cis' / 'parameters' / 'front_main'
     require(path.exists(), 'installed s5k-cis has no front_main policy')
+    write_sysfs(path, 'Y' if enable else 'N')
+
+
+def front_aux_param(enable):
+    """Guard the 6-0010 S5K4HA probe behind the module's explicit front_aux
+    policy (the exact adapter-6/address-0x10/model check lives in the
+    driver; this only arms the module parameter)."""
+    path = MODULE / 's5k_cis' / 'parameters' / 'front_aux'
+    require(path.exists(), 'installed s5k-cis has no front_aux policy')
     write_sysfs(path, 'Y' if enable else 'N')
 
 
@@ -310,6 +346,41 @@ def rear_tele_restore():
     print('Rear-tele stopped; 2L4 restored and holds CIS_CLK0/DFTMUX0.')
 
 
+def front_aux():
+    """Guarded rev26 front auxiliary S5K4HA activation on the 6-0010 endpoint.
+
+    The 4HA shares CIS_CLK1/DFTMUX1 (gpc1-5) with the front main 3J1 and is
+    a separate physical sensor on hsi2c_19. Only one of the two may hold the
+    shared clock, so the 3J1 (even if currently bound) is unbound first.
+    The driver verifies the chip ID; this only arms the exact-endpoint
+    policy and binds the rev26 client."""
+    approval = verify_loaded()
+    require('4ha' in approval, '4HA firmware is not in the approved manifest')
+    require(not bound('i2c', '6-0010', 's5k-cis'), '6-0010 is already bound')
+    front_aux_param(True)
+    if bound('i2c', '2-0010', 's5k-cis'):
+        write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', '2-0010')
+        wait_unbound('2-0010')
+    write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', '6-0010')
+    wait_driver('i2c', '6-0010', 's5k-cis')
+    names = subdev_names()
+    require(names.count('s5k4ha 6-0010') == 1, 's5k4ha subdevice missing after bind')
+    require(any(n.startswith('csis-17090000') for n in names), '4HA CSIS subdevice missing')
+    print('Front-aux 4HA bound on 6-0010 (CIS_CLK1/DFTMUX1, 2 lanes, 977 MHz).')
+
+
+def front_aux_restore():
+    """Stop the 4HA and disarm its policy, then hand CIS_CLK1 back to 3J1."""
+    approval = verify_loaded()
+    require('4ha' in approval, '4HA firmware is not in the approved manifest')
+    if bound('i2c', '6-0010', 's5k-cis'):
+        write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', '6-0010')
+        wait_unbound('6-0010')
+    front_aux_param(False)
+    require(not bound('i2c', '6-0010', 's5k-cis'), '6-0010 still bound after restore')
+    print('Front-aux 4HA stopped and 6-0010 unbound.')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true', help='load a previously approved stack')
@@ -324,10 +395,15 @@ if __name__ == '__main__':
                              'or hand CIS_CLK1/DFTMUX1 to the already-qualified stack')
     parser.add_argument('--front-main-restore', action='store_true',
                         help='unbind the front S5K3J1 and disarm the front policy')
+    parser.add_argument('--front-aux', action='store_true',
+                        help='hand CIS_CLK1/DFTMUX1 to the qualified front auxiliary S5K4HA (6-0010)')
+    parser.add_argument('--front-aux-restore', action='store_true',
+                        help='unbind the front auxiliary S5K4HA and disarm its policy')
     args = parser.parse_args()
     try:
         if args.apply:
-            load(rear_extra=args.rear_extra, front_main=args.front_main)
+            load(rear_extra=args.rear_extra, rear_tele=args.rear_tele,
+                 front_main=args.front_main, front_aux=args.front_aux)
         elif args.rear_tele:
             rear_tele()
         elif args.rear_tele_restore:
@@ -336,6 +412,10 @@ if __name__ == '__main__':
             front_main()
         elif args.front_main_restore:
             front_main_restore()
+        elif args.front_aux:
+            front_aux()
+        elif args.front_aux_restore:
+            front_aux_restore()
         else:
             print(json.dumps(manifest(), indent=2, sort_keys=True))
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
