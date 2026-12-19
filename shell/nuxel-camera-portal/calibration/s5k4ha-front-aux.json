@@ -1,8 +1,8 @@
 {
   "sensor": "S5K4HA",
   "role": "front_aux",
-  "subdev": "/dev/v4l-subdev5",
-  "capture": "/dev/video2",
+  "subdev": "/dev/v4l-subdev6",
+  "capture": "/dev/video3",
   "bayer": "grbg10le",
   "width": 3104,
   "height": 2326,
@@ -24,9 +24,10 @@
   "gain_max": 512,
   "gain_default": 128,
   "gain": 128,
-  "exposure_measured": "4-2369 step1 def912",
+  "exposure_measured": "4-2369 step1 def912 (live)",
   "gain_measured": "32-512 step1 def128",
+  "csis": "17090000.camera-csis",
   "calibrated": false,
   "mirror": true,
-  "note": "sensor control ranges measured live; front mirror preview + save orientation; 24fps native; visual pending"
+  "note": "front mirror preview + save orientation; 24fps native; visual pending lith scene"
 }

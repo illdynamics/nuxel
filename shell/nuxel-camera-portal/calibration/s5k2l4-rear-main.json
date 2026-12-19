@@ -24,8 +24,9 @@
   "gain_max": 512,
   "gain_default": 128,
   "gain": 128,
-  "exposure_measured": "16-25232 step1 def12139",
+  "exposure_measured": "16-25232 step1 def12139 (live)",
   "gain_measured": "32-512 step1 def128",
+  "csis": "17030000.camera-csis",
   "calibrated": false,
-  "note": "sensor control ranges measured live 2026-12-19; visual black/white/gain pending lit scene"
+  "note": "sensor control ranges measured live 2026-12-19; visual black/white/gain pending lith scene"
 }
