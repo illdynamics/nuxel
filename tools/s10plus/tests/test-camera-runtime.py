@@ -98,6 +98,7 @@ class Runtime(unittest.TestCase):
 #include <errno.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include <string.h>
 struct fwnode_handle {int refs, id;};
 struct v4l2_fwnode_endpoint {struct {struct {int num_data_lanes;} mipi_csi2;} bus;};
 struct v4l2_async_subdev {int match_type; struct {struct {void *fwnode;} fwnode;} match;};
@@ -120,12 +121,23 @@ static struct fwnode_handle *fwnode_graph_get_remote_port_parent(struct fwnode_h
     sensors[n->id].refs++;
     return &sensors[n->id];
 }
-static int unsupported;
+static int front_armed, tele_armed;
+static bool policy_front(void){ return front_armed; }
+static bool policy_tele(void){ return tele_armed; }
+static void *__symbol_get(const char *name){
+    if (!strcmp(name, "s5k_cis_front_main_armed")) return (void *)policy_front;
+    if (!strcmp(name, "s5k_cis_rear_tele_armed")) return (void *)policy_tele;
+    return NULL;
+}
+static void __symbol_put(const char *name){ (void)name; }
 struct device_node { int id; };
 static struct device_node of_nodes[2]={{0},{1}};
 static struct device_node *to_of_node(struct fwnode_handle *n){ return &of_nodes[n->id]; }
+/* node 0 models the 3M3 endpoint (needs the rear_tele policy); node 1 models
+   the 3J1 endpoint (needs the front_main policy). */
 static int of_device_is_compatible(struct device_node *np, const char *compat){
-    return np->id != 1 || !unsupported;
+    if (np->id == 0) return !strcmp(compat, "samsung,s5k3m3");
+    return !strcmp(compat, "samsung,s5k3j1");
 }
 #define dev_fwnode(d) (d)
 #define dev_err_probe(d,e,...) (e)
@@ -139,6 +151,7 @@ static int of_device_is_compatible(struct device_node *np, const char *compat){
 #define csis_notify_complete 3
 """ + parser + r"""
 int main(void){
+    front_armed=1; tele_armed=1;
     for(fail=0;fail<=1;fail++){
         struct csis c={0};
         assert(csis_parse_dt(&c)==(fail ? -EINVAL : 0));
@@ -155,19 +168,31 @@ int main(void){
         free(c.notifier.subdevs);
         free(c.remotes);
     }
-    /* An endpoint of an unqualified front sensor (e.g. s5k3j1 sharing the
-       csis2 node with the 3M3) must not hold the async notifier open. */
+    /* The shared csis2 (17050000) only waits for the policy that is armed:
+       front-only (3J1), tele-only (3M3), or both. */
+    fail=0;
     {
         struct csis c={0};
-        unsupported=1;
-        assert(csis_parse_dt(&c)==0);
-        assert(c.nr_sensors==1 && c.max_sensors==1 && c.lanes==4);
-        assert(c.notifier.num_subdevs==1);
+        front_armed=1; tele_armed=0;
+        assert(csis_parse_dt(&c)==0 && c.nr_sensors==1);
+        assert(c.notifier.subdevs[0]->match.fwnode.fwnode==&sensors[1]);
+        csis_put_remote(&sensors[1]); free(c.notifier.subdevs[0]);
+        free(c.notifier.subdevs); free(c.remotes);
+    }
+    {
+        struct csis c={0};
+        front_armed=0; tele_armed=1;
+        assert(csis_parse_dt(&c)==0 && c.nr_sensors==1);
         assert(c.notifier.subdevs[0]->match.fwnode.fwnode==&sensors[0]);
-        csis_put_remote(&sensors[0]);
-        free(c.notifier.subdevs[0]);
-        free(c.notifier.subdevs);
-        free(c.remotes);
+        csis_put_remote(&sensors[0]); free(c.notifier.subdevs[0]);
+        free(c.notifier.subdevs); free(c.remotes);
+    }
+    {
+        struct csis c={0};
+        front_armed=1; tele_armed=1;
+        assert(csis_parse_dt(&c)==0 && c.nr_sensors==2);
+        for (int i=0;i<2;i++){ csis_put_remote(&sensors[i]); free(c.notifier.subdevs[i]); }
+        free(c.notifier.subdevs); free(c.remotes);
     }
     return 0;
 }
@@ -363,8 +388,40 @@ class TelephotoPolicy(unittest.TestCase):
         self.assertIn('link_freq == 598000000 && c->lanes == 4', cs)
         self.assertIn('ISP_DUAL_PIXEL | (MIPI_DT_RAW10 << 2) | 1', cs)
         self.assertIn('(736 << 16) | 128', cs)
-        # Unqualified front sensors are not waited for by the shared csis2
-        # notifier (otherwise complete() would never run for the 3M3).
+        # Mission 09 qualifies the front S5K3J1 on the same csis2 receiver
+        # (Aux), so the shared notifier must wait for it; the 4HA endpoint is
+        # the still-unqualified one that must not hold complete() open.
+        supported = cs[cs.index('csis_endpoint_supported'):cs.index('csis_parse_dt')]
         self.assertIn('static bool csis_endpoint_supported(struct fwnode_handle *ep)', cs)
-        self.assertNotIn('"samsung,s5k3j1"', cs[cs.index('csis_endpoint_supported'):
-                                                 cs.index('csis_parse_dt')])
+        self.assertIn('"samsung,s5k3j1"', supported)
+        self.assertNotIn('"samsung,s5k4ha"', supported)
+
+    def test_front_s5k3j1_policy(self):
+        """Offline checks for the guarded rev26 2-0010 S5K3J1 contract."""
+        src = (ROOT / 'drivers/s10-camera-v4l2/s5k-cis.c').read_text()
+        # Stock fimc-is-device-module-3j1.c NORMAL ON rails (node phandles
+        # first, then the vendor typeless VT/FRONTSUB rails, fail-closed).
+        self.assertIn('"VDDA_2.95V_VT", "VDDD_1.05V_VT", "VDDIO_1.8V_VT",\n'
+                      '\t"VDDIO_1.8V_FRONTSUB", "VDDIO_1.8V_SUB",',
+                      src)
+        self.assertIn('.supply_delays = s5k3j1_supply_delays', src)
+        # 3J1 may only be activated on the exact rev26 adapter-2 address-0x10
+        # endpoint (2-0010), and only with the explicit front_main policy.
+        self.assertIn('front_main && of_device_get_match_data(dev) == &s5k3j1_model &&', src)
+        self.assertIn('client->addr == 0x10 && i2c_adapter_id(client->adapter) == 2', src)
+        self.assertIn('module_param(front_main, bool, 0644)', src)
+        # The 3J1 .s5k "master" table is the vendor AF init, not written by
+        # the native stream path.
+        self.assertIn('.has_master = false,', src[src.index('static const struct s5k_model s5k3j1_model'):
+                                                  src.index('static const struct s5k_model s5k2l4_model')])
+        # 3J1 CSIS stream contract is source-backed (config_module_3j1[2]),
+        # VC_ONLY/PD_NONE sharing the 3P9 receiver register model.
+        cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
+        self.assertIn('"samsung,s5k3j1") && fmt->width == 1824 && fmt->height == 1368 &&', cs)
+        self.assertIn('link_freq == 903500000 && c->lanes == 4', cs)
+        self.assertIn('} else if (c->mode3p9 || c->mode3j1) {', cs)
+        # Runtime hand-off: 2-0010 is the physical client name for adapter 2.
+        rt = (ROOT / 'services/nuxel-s10/bin/nuxel-camera-runtime').read_text()
+        self.assertIn("front_shared_clock_param", rt)
+        self.assertIn("'2-0010'", rt)
+        self.assertIn("'front_main'", rt)

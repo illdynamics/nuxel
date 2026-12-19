@@ -52,12 +52,25 @@ static inline int s5k_fw_validate(const u8 *p, size_t size, u16 model,
 	if (!view || !p || size < S5K_FW_HEADER || size > S5K_FW_MAX_SIZE ||
 	    modes < 1 || modes > 2 || (master != 0 && master != 1))
 		return -EINVAL;
-	tables = 1 + modes + master;
 	if (memcmp(p, "S10S5K1\0", 8) || s5k_fw_u16(p + 8) != 1 ||
 	    s5k_fw_u16(p + 10) != model || s5k_fw_u16(p + 12) != revision ||
-	    s5k_fw_u16(p + 14) != tables || s5k_fw_u16(p + 18) ||
-	    s5k_fw_u32(p + 20) != size)
+	    s5k_fw_u16(p + 18) || s5k_fw_u32(p + 20) != size)
 		return -EINVAL;
+	/* The container declares its own table count in the header: one
+	 * global table, one per mode, and optionally a master table. The
+	 * vendor 3J1 blob carries its AF-init table (id 1) even though the
+	 * native driver does not consume it (has_master = false), so the
+	 * header count is 1 + modes + 1 there. Accept the header count only
+	 * when it is one of the two source-backed layouts and the trailing
+	 * table IDs match: 1 + modes (no master) or 2 + modes (with master). */
+	tables = s5k_fw_u16(p + 14);
+	if (tables != 1 + modes && tables != 2 + modes)
+		return -EINVAL;
+	if (tables == 1 + modes && master)
+		return -EINVAL; /* a master model requires the master table */
+	/* A declared master table (2 + modes) is part of the container and is
+	 * validated, but whether the driver consumes it is the model's
+	 * has_master choice, not a property of the file format. */
 	v.data = p;
 	v.size = size;
 	v.tables = tables;

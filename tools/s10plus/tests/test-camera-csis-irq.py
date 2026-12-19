@@ -80,7 +80,7 @@ struct csis {
     void *regs, *dma;
     struct clk *clk[C_NUM];
     unsigned long old_bus_rate;
-    bool rate_set, running, fatal_error, irqs_quiesced, mode5, mode3p9, mode3m3;
+    bool rate_set, running, fatal_error, irqs_quiesced, mode5, mode3p9, mode3m3, mode3j1;
     unsigned lanes;
     int irq_csis, irq_dma, qlock, queue;
     unsigned num_slots, cur_slot, sequence;
@@ -222,6 +222,15 @@ int main(void) {
     assert(rx[0x60/4]==0xfe && rx[0x64/4]==0);
     assert(rx[0x70/4]==0xff && rx[0x74/4]==0);
 
+    /* 3J1 config_module_3j1[2]: VC_ONLY/PD_NONE shares the 3P9 register model
+       at 1824x1368 (VC0 RAW10; CH1-3 HW_FORMAT_UNKNOWN, zero resolution). */
+    reset(); c.mode3j1=true; csis_csi_enable(&c,1824,1368);
+    assert(rx[0x40/4]==0x10ac && rx[0x44/4]==((1368U<<16)|1824));
+    assert(rx[0x50/4]==0xfd && rx[0x54/4]==0);
+    assert(rx[0x60/4]==0xfe && rx[0x64/4]==0);
+    assert(rx[0x70/4]==0xff && rx[0x74/4]==0);
+    assert(!rx[CSIS_INT_MSK0/4] && !rx[CSIS_INT_MSK1/4]);
+
     /* 3M3 mode 5: VC1 RAW10 PDAF tail 128x736 double-pixel, VC2/3 unknown. */
     reset(); c.mode3m3=true; csis_csi_enable(&c,2016,1512);
     assert(rx[0x40/4]==0x10ac && rx[0x44/4]==((1512U<<16)|2016));
@@ -240,7 +249,7 @@ int main(void) {
     assert(csis_runtime_resume(&dev)==0);
     assert(csis_runtime_suspend(&dev)==0 && clocks[C_BUS].rate==26000000);
     for (int i=0;i<C_NUM;i++) assert(clocks[i].enables==0);
-    puts("PASS: IRQ storm bounds, W1C ownership, starvation, timestamps, mode5, clock unwind");
+    puts("PASS: IRQ storm bounds, W1C ownership, starvation, timestamps, mode5/3p9/3m3/3j1, clock unwind");
 }
 '''
 

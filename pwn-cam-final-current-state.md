@@ -1,3 +1,33 @@
+## 2026-12-19 ~12:15 CET — ONYX MISSION 09 S5K3J1 FRONT CAMERA: PASS (latest)
+
+**MISSION_09_PASS.** The front main camera (Samsung S5K3J1 on rev26 `2-0010`,
+I2C adapter 2 addr 0x10) was physically qualified on the live handset
+(kernel `4.14.253-g73727632c863-dirty #16`, 0 flashes, 3 controlled reboots).
+See `docs/camera/mission09-s5k3j1-acceptance.md`.
+
+- **Silicon:** `s5k-cis 2-0010: s5k3j1: model 0x30a1 revision 0xa101`.
+- **Graph:** `/dev/media2` = `s5k3j1 2-0010 -> csis-17050000.camera-csis ->
+  exynos9820-csis capture` (video2); media0 (2L4) and media1 (3P9) unchanged.
+- **Mode:** 1824x1368 SGRBG10 -> BA10 stride 3648 sizeimage 4990464; link
+  903.5 MHz, 4 lanes, VC_ONLY/PD_NONE; 30.06 fps expected, 30.28 measured.
+- **Acceptance:** 1/8/30/120/300 frames, 10x STREAMON/OFF, 60 s sustained =
+  1800 frames, **0 gaps, 30.28 fps**, 0 errors; rawdump 8 unique frames, RAW10
+  59..163, 76.5 % temporal change.
+- **Root causes fixed:** 3J1 `.s5k` tables=4 validation; 3J1 NORMAL ON rails
+  (VDDA_2.95V_VT, VDDD_1.05V_VT, VDDIO_1.8V_VT, VDDIO_1.8V_FRONTSUB,
+  VDDIO_1.8V_SUB) + mux delay; shared CSIS2 notifier policy-aware endpoint
+  filter (`__symbol_get` of `s5k_cis_*_armed`); `mode3j1` contract; runtime
+  `--front-main` loads s5k-cis with policy armed before CSIS probes.
+- **Artifacts:** s5k-cis.ko `2aecef1b…`, exynos9820-csis.ko `0ef85c0a…`,
+  overlay `12f9c630…`, manifest `f362d746…`, runtime `821fd0dd…`; rollback
+  `/root/cam-m09-pre/`.
+- **Regression:** 2L4 30.20 fps, 3P9 60.37 fps, 3J1 re-run 30.30 fps; rails
+  0 users, PM suspended, SysMMU fault 0, 0 failed units.
+- **Remaining:** default boot stays 2L4+3P9 (front via `--front-main`); 3M3/3J1
+  shared mux + CSIS2 switching = Mission 11; colour/orientation = Mission 12;
+  boot persistence = Mission 18; 3648x2736 not streamed. Reboots 3, flashes 0.
+- BAM-O-METER: 8/10.
+
 ## 2026-12-19 ~11:35 CET — ONYX MISSION 08 S5K3M3 REAR TELEPHOTO: PASS
 
 **MISSION_08_PASS.** The third rear eye (Samsung S5K3M3 on rev26 `6-002d`) was

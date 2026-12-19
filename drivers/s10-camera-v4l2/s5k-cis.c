@@ -128,8 +128,21 @@ static const char * const s5k3m3_supplies[] = {
 static const u16 s5k3m3_supply_delays[] = {
 	0, 0, 0, 2000, 100, 0, 100, 100, 100,
 };
+/* Stock fimc-is-device-module-3j1.c NORMAL ON (rev26 power_seq_id = 1):
+ * PB02 -> subcam_sel high -> VDDA_2.8V_SUB -> VDDD_1.05V_SUB -> VDDA_2.95V_VT
+ * -> VDDD_1.05V_VT -> VDDIO_1.8V_VT -> VDDIO_1.8V_FRONTSUB -> VDDIO_1.8V_SUB
+ * -> on_i2c -> MCLK -> sen_rst high. The four node-phandle rails are first;
+ * the five remaining are the vendor-only typeless rails (by-name, fail-closed
+ * on a dummy) shared with the 3M3 front-sub power contract. */
 static const char * const s5k3j1_supplies[] = {
 	"pre", "avdd", "iovdd", "dvdd",
+	"VDDA_2.95V_VT", "VDDD_1.05V_VT", "VDDIO_1.8V_VT",
+	"VDDIO_1.8V_FRONTSUB", "VDDIO_1.8V_SUB",
+};
+/* Per-rail settle delays (us): PB02 0, VDDA 0, VDDIO 0, VDDD 0, VDDA_VT 2000,
+ * VDDD_VT 100, VDDIO_VT 0, VDDIO_FRONTSUB 100, VDDIO_SUB 100. */
+static const u16 s5k3j1_supply_delays[] = {
+	0, 0, 0, 0, 2000, 100, 0, 100, 100,
 };
 static const char * const s5k2l4_supplies[] = {
 	"retention", "avdd28", "avdd24", "core", "af", "iovdd", "vddq",
@@ -205,12 +218,17 @@ static const struct s5k_model s5k3j1_model = {
 	.name = "s5k3j1",
 	.firmware_name = "samsung/s10/s5k3j1.s5k",
 	.firmware_sha256 = S5K3J1_FW_SHA256,
-	.has_master = true,
+	/* The 3J1 .s5k carries a second "master" table holding the vendor AF
+	 * init writes; the vendor CIS driver does not write it at stream start,
+	 * so the native path must not either. */
+	.has_master = false,
 	.model_id = 0x30a1, .revision = 0xa101,
 	.native_width = 3976, .native_height = 2736,
 	.mbus_code = S5K_MBUS_CODE,
 	.supplies = s5k3j1_supplies, .num_supplies = ARRAY_SIZE(s5k3j1_supplies),
+	.supply_delays = s5k3j1_supply_delays,
 	.mux_state = 0,
+	.mux_delay_us = 2000,
 	.reset_before_clk = true,
 	.exposure_min = 2, .exposure_margin = 4,
 	.modes = s5k3j1_modes, .num_modes = ARRAY_SIZE(s5k3j1_modes),
@@ -376,6 +394,30 @@ MODULE_PARM_DESC(rear_extra, "Allow rear auxiliary sensors on their explicit boa
 static bool rear_tele;
 module_param(rear_tele, bool, 0644);
 MODULE_PARM_DESC(rear_tele, "Allow the rear telephoto S5K3M3 on rev26 6-002d only");
+
+/* 3J1 is the front camera on the rev26 2-0010 board node (I2C adapter 2,
+ * address 0x10). It owns CIS_CLK1/DFTMUX1 (exclusive, gpc1-5) and the shared
+ * sub-camera select mux gpg4-3 (state 0). */
+static bool front_main;
+module_param(front_main, bool, 0644);
+MODULE_PARM_DESC(front_main, "Allow the front S5K3J1 on rev26 2-0010 only");
+
+/* The shared csis2 receiver (17050000) serves both the front 3J1 and the
+ * rear tele 3M3. 4.14 v4l2-async only calls notifier->complete() when every
+ * listed endpoint is bound, so the CSIS driver must wait only for the
+ * endpoint(s) whose policy is actually armed at probe time. These getters
+ * expose the live policy without giving CSIS a dependency on the internals. */
+bool s5k_cis_front_main_armed(void)
+{
+	return front_main;
+}
+EXPORT_SYMBOL_GPL(s5k_cis_front_main_armed);
+
+bool s5k_cis_rear_tele_armed(void)
+{
+	return rear_tele;
+}
+EXPORT_SYMBOL_GPL(s5k_cis_rear_tele_armed);
 
 /* Serializes power-on..power-off across sensors that share CIS_CLK0/DFTMUX0
  * (2L4 and 3M3). Only one of them may own the clock/mux/power window. */
@@ -1132,7 +1174,9 @@ static int s5k_probe(struct i2c_client *client)
 	    !(rear_extra && of_device_get_match_data(dev) == &s5k3p9_model &&
 	      client->addr == 0x2d) &&
 	    !(rear_tele && of_device_get_match_data(dev) == &s5k3m3_model &&
-	      client->addr == 0x2d && i2c_adapter_id(client->adapter) == 6))
+	      client->addr == 0x2d && i2c_adapter_id(client->adapter) == 6) &&
+	    !(front_main && of_device_get_match_data(dev) == &s5k3j1_model &&
+	      client->addr == 0x10 && i2c_adapter_id(client->adapter) == 2))
 		return -ENODEV;
 
 	s = devm_kzalloc(dev, sizeof(*s), GFP_KERNEL);

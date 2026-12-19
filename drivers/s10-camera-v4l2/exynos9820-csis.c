@@ -195,7 +195,7 @@ struct csis {
 	struct regmap *pmu;
 	u32 pmu_phy_offset, phy_reset_bit;
 	bool phy_dc_combo;
-	bool mode5, mode3p9, mode3m3;
+	bool mode5, mode3p9, mode3m3, mode3j1;
 	unsigned int lanes, nr_sensors;
 	struct clk *clk[C_NUM];
 	unsigned long old_bus_rate;
@@ -563,10 +563,11 @@ static void csis_csi_enable(struct csis *c, u32 width, u32 height)
 			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
 			writel(0, c->regs + CSIS_ISP_RESOL_CH0 + 0x10 * i);
 		}
-	} else if (c->mode3p9) {
-		/* Stock config_module_3p9[10]: VC_ONLY, PD_NONE. Only VC0
-		 * carries RAW10; the other three inputs are HW_FORMAT_UNKNOWN
-		 * (0x3f) with zero resolution, mapped as identity channels. */
+	} else if (c->mode3p9 || c->mode3j1) {
+		/* Stock config_module_3p9[10] / config_module_3j1[2]:
+		 * VC_ONLY, PD_NONE. Only VC0 carries RAW10; the other three
+		 * inputs are HW_FORMAT_UNKNOWN (0x3f) with zero resolution,
+		 * mapped as identity channels. */
 		for (i = 1; i < 4; i++) {
 			writel((0x3f << 2) | i,
 			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
@@ -1098,8 +1099,14 @@ static int csis_start_streaming(struct csis *c)
 		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
 		"samsung,s5k3m3") && fmt->width == 2016 && fmt->height == 1512 &&
 		link_freq == 598000000 && c->lanes == 4;
+	/* Stock config_module_3j1[2]: 1824x1368, 4 lanes, 1807 Mbps/lane
+	 * (903.5 MHz DDR link), VC_ONLY, PD_NONE. */
+	c->mode3j1 = of_device_is_compatible(
+		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
+		"samsung,s5k3j1") && fmt->width == 1824 && fmt->height == 1368 &&
+		link_freq == 903500000 && c->lanes == 4;
 	/* Only source-backed physical contracts are accepted here. */
-	if ((!c->mode5 && !c->mode3p9 && !c->mode3m3) ||
+	if ((!c->mode5 && !c->mode3p9 && !c->mode3m3 && !c->mode3j1) ||
 	    vc0_pixel_mode != 1 || interleave != 2)
 		return -EOPNOTSUPP;
 	if (!mutex_trylock(&csis_stream_lock))
@@ -1633,10 +1640,29 @@ static void csis_put_remote(void *data)
 	fwnode_handle_put(data);
 }
 
-/* Native CSIS routes only the qualified rear sensors. The shared csis2 node
- * (17050000) also lists the unqualified front s5k3j1 endpoint; waiting for a
- * subdevice that the native policy will never probe would keep the async
- * notifier from completing and no media graph would ever be registered. */
+/* The s5k-cis driver exports the live policy booleans; csis may load before
+ * s5k-cis, so resolve them on demand (NULL = module not loaded = policy off)
+ * instead of hard-linking, which would create a load-order dependency. */
+typedef bool (*s5k_policy_fn)(void);
+
+static bool csis_policy_armed(const char *symbol)
+{
+	s5k_policy_fn fn = (s5k_policy_fn)__symbol_get(symbol);
+	bool armed;
+
+	if (!fn)
+		return false;
+	armed = fn();
+	__symbol_put(symbol);
+	return armed;
+}
+
+/* Native CSIS routes only the qualified sensors. The shared csis2 node
+ * (17050000) lists both the front 3J1 and the rear tele 3M3 endpoints; 4.14
+ * v4l2-async only calls notifier->complete() after EVERY listed endpoint is
+ * bound, so the notifier must wait only for the policy that is actually
+ * armed (front_main and/or rear_tele). An unarmed endpoint is not waited
+ * for; otherwise a valid graph could never complete. 4HA stays unsupported. */
 static bool csis_endpoint_supported(struct fwnode_handle *ep)
 {
 	struct fwnode_handle *remote;
@@ -1649,7 +1675,10 @@ static bool csis_endpoint_supported(struct fwnode_handle *ep)
 	np = to_of_node(remote);
 	ok = np && (of_device_is_compatible(np, "samsung,s5k2l4") ||
 		    of_device_is_compatible(np, "samsung,s5k3p9") ||
-		    of_device_is_compatible(np, "samsung,s5k3m3"));
+		    (of_device_is_compatible(np, "samsung,s5k3m3") &&
+		     csis_policy_armed("s5k_cis_rear_tele_armed")) ||
+		    (of_device_is_compatible(np, "samsung,s5k3j1") &&
+		     csis_policy_armed("s5k_cis_front_main_armed")));
 	fwnode_handle_put(remote);
 	return ok;
 }

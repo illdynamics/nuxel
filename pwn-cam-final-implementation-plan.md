@@ -1,3 +1,27 @@
+## 2026-12-19 ~12:15 CET — MISSION 09 S5K3J1 front main — PASS
+
+- [x] Prerequisite: Mission 08 PASS verified (HEAD d20f3bae).
+- [x] 3J1 source contract: `hsi2c_2@10` adapter 2 addr 0x10, CIS_CLK1/DFTMUX1
+  (158/152, exclusive), reset gpg2 5, shared subcam mux gpg4 3 (state 0),
+  rails pre/avdd/iovdd/dvdd + vendor VT/FRONTSUB/SUB rails.
+- [x] Fix .s5k container validator (tables=4 3J1 layout) in `s5k-fw.h`.
+- [x] Fix 3J1 NORMAL ON supplies/delays/mux delay; has_master=false.
+- [x] Policy-aware CSIS2 endpoint filter via exported s5k_cis_*_armed getters.
+- [x] Add `mode3j1` (1824x1368, 903.5 MHz, VC_ONLY/PD_NONE).
+- [x] Runtime: `front_main` policy, `--front-main` / `--front-main-restore`,
+  `--apply --front-main` load order (s5k-cis with policy before CSIS probe).
+- [x] Build/qualify both modules (0 undefined, CRC match, vermagic exact) and
+  refresh overlay + manifest; backups in `/root/cam-m09-pre/`.
+- [x] Live: chip ID 0x30a1/0xa101, media2 graph, 1/8/30/120/300, 10x cycles,
+  60 s = 1800 frames 0 gaps 30.28 fps, rawdump optical 8 frames.
+- [x] Regression: 2L4 30.20 fps, 3P9 60.37 fps, 3J1 30.30 fps; front restore/rearm.
+- [x] Docs: mission09 acceptance report + ledger/state/plan.
+- [ ] Mission 10 (4HA) — not started; next mission beyond this boundary.
+- Next: Mission 10 remaining S5K4HA (owner/next-run gated), Mission 11
+  switching/shared resources (3M3<->3J1 subcam mux + CSIS2), Mission 12
+  colour/orientation, Mission 18 persistence. PR #126 open/unmerged.
+
+
 ## 2026-12-19 ~11:35 CET — ONYX MISSION 08 S5K3M3 REAR TELEPHOTO: PASS
 
 - Resolved the three separate telephoto blockers: pinctrl claim on shared

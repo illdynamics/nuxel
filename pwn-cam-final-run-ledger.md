@@ -2001,3 +2001,64 @@ rev26 handset (kernel `4.14.253-g73727632c863-dirty #16`, CmaTotal 360448 kB,
   switching = Mission 11; owner colour/orientation = Mission 12.
 - BAM-O-METER: 8/10. MISSION_09_READY: NO (Mission 09 not started per contract).
 
+## 2026-12-19 ~12:15 CET — ONYX MISSION 09 S5K3J1 FRONT CAMERA: PASS
+
+**MISSION_09_PASS** (full report `docs/camera/mission09-s5k3j1-acceptance.md`).
+
+- **Prerequisite:** Mission 08 PASS (HEAD `d20f3bae`, ledger/current-state) verified.
+  HEAD on entry `d20f3baed29d4aa283d8c0a83721d7b997a55e70`; PR #126 open/unmerged.
+- **Root causes fixed (3 code changes + runtime order):**
+  1. `s5k-fw.h` rejected the vendor 3J1 `.s5k` (header `tables=4`, AF-init
+     `0x0001` table, `has_master=false`): the validator now accepts the two
+     source-backed table layouts (1+modes or 2+modes), validates every table ID,
+     and still requires the master table for a `has_master` model.
+  2. 3J1 NORMAL ON power/reset contract added to `s5k-cis.c`: vendor rails
+     `VDDA_2.95V_VT`, `VDDD_1.05V_VT`, `VDDIO_1.8V_VT`, `VDDIO_1.8V_FRONTSUB`,
+     `VDDIO_1.8V_SUB` by exact name (fail-closed), vendor settle delays (2000 us
+     VDDA_VT; 100 us VDDD_VT/FRONTSUB/SUB), `mux_delay_us=2000` (subcam mux
+     state 0), `reset_before_clk=true` (gpg2 5 active-low); `has_master=false`.
+  3. Shared `camera-csis@17050000` notifier waited for both 3J1 and 3M3
+     endpoints (4.14 v4l2-async needs all bound; 3M3 is excluded while 2L4
+     holds CIS_CLK0; zero-armed parse failed CSIS probe). Fixed with exported
+     `s5k_cis_front_main_armed()`/`s5k_cis_rear_tele_armed()` policy getters
+     resolved by `csis_endpoint_supported()` via `__symbol_get`; the notifier
+     waits only for the armed endpoint(s). 4HA stays unsupported.
+  4. `exynos9820-csis.c` `mode3j1`: `samsung,s5k3j1`, 1824x1368, link 903.5 MHz,
+     4 lanes, VC_ONLY/PD_NONE — shares the qualified 3P9 VC_ONLY register model.
+  5. `nuxel-camera-runtime`: `front_main` 0644 exact rev26 2-0010 policy,
+     `--front-main` / `--front-main-restore`, `--apply --front-main` loads
+     `s5k-cis` with the policy armed BEFORE CSIS probes (notifier parsed armed),
+     3J1 firmware digest added to the manifest check.
+- **Silicon:** `s5k-cis 2-0010: s5k3j1: model 0x30a1 revision 0xa101`
+  (genuine ID read). `exynos9820-csis 17050000.camera-csis: camera ready: video2`.
+- **Graph:** `/dev/media2` = `s5k3j1 2-0010 -> csis-17050000.camera-csis ->
+  exynos9820-csis capture` (video2). `/dev/media0` 2L4 and `/dev/media1` 3P9
+  unchanged. `/dev/v4l-subdev4` = csis-17050000, `/dev/v4l-subdev5` = s5k3j1.
+- **Mode:** 1824x1368 SGRBG10 (0x300a) -> BA10 stride 3648 sizeimage 4990464;
+  link 903.5 MHz, 4 lanes, VC_ONLY/PD_NONE; source llp 18752 / fll 1431 / pclk
+  806 MHz -> 30.06 fps expected. 3648x2736 mode format-negotiated only.
+- **Acceptance (rawcap3):** 1, 8 (30.67 fps), 30 (30.47), 120 (30.28), 300
+  (30.28), 10x STREAMON/OFF (8 each, rc 0), 60 s sustained = 1800 measured
+  frames (1830 got, 30 ramp), 0 gaps, 30.28 fps ts, 0 timeouts/badbuf/errbuf,
+  dma_errors=0, receiver_errors=0, done=1830 dropped=1 (ramp), no SysMMU fault.
+- **Optical (rawdump 8):** 4990464 B each, RAW10 59..163, mean 67.0..67.4,
+  oor=0, changed 1909698..1919997 (76.5 %); preview saved outside Git
+  (`/root/cam-m09-final/optical/`).
+- **Regression:** 2L4 30 fr 0 gaps 30.20 fps (mode5 2016x1512); 3P9 60 fr 0 gaps
+  60.37 fps; 3J1 re-run 120 fr 0 gaps 30.30 fps; `--front-main-restore` then
+  `--front-main` hot rebind clean. Rails 0 users, 3J1 PM suspended, 0 failed
+  units, no new pstore record.
+- **Artifacts:** s5k-cis.ko `2aecef1b…`, exynos9820-csis.ko `0ef85c0a…`,
+  overlay `12f9c630…`, runtime-approved.json `f362d746…` (adds 3j1 fw
+  ef8decfa…), runtime `821fd0dd…`; sources s5k-cis.c `a2022010…`,
+  exynos9820-csis.c `d2734c53…`, s5k-fw.h `6251895b…`; build 0 undefined, CRCs
+  all match, vermagic exact; rollback `/root/cam-m09-pre/`.
+- **Policy:** `front_main` 0644 exact 2-0010 only; `--front-main` /
+  `--front-main-restore`; default boot remains 2L4+3P9 (timer re-enabled after
+  the session); front activation via `--apply --rear-extra --front-main` (clean
+  boot) or `--front-main` hot.
+- **Reboots/flashes: 3/0.** Remaining: boot-persistence policy = Mission 18;
+  3M3<->3J1 shared subcam mux / CSIS2 switching = Mission 11; owner
+  colour/orientation = Mission 12; 3648x2736 mode not physically streamed.
+- BAM-O-METER: 8/10. MISSION_10_READY: NO (Mission 10 not started per contract).
+
