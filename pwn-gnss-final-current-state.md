@@ -709,3 +709,59 @@ verified SetAsicParams + 271-record receiver parameters + multi-carrier RF plan
 + esw_sat_rpc_init + gcm_get_version sequence; deploy + genuine RPC-30/31
 application response; satellite acquisition + measurement decode + native fix;
 production daemon/GeoClue/Settings/QS/Maps/Weather/reboot matrix.
+
+## Operation XXXIII (Session 1, 2026-12-19 21:20 CET) — both protocol bloqqahs recovered
+
+### Blocker #1 resolved — MEIF 0x8002 initialization envelope verified byte-exact
+- Confirmed the complete 3-layer nesting with machine-code evidence (not guessed):
+  1. INNER  GlMeSrdPacketManager 0xe0 packet (`e0 00 | escaped(body) | e0 01`,
+             0xe0/0x11/0x13 escaped as e0 02/03/04; body = tx_seq + payload + CRC-8).
+  2. MIDDLE GlMeMeifCodec::EncodeData 0x8002 envelope (0x48637c):
+             +0 u16 0x8002 | +2 u16 total | +4 u16 next_meif | +6 u16 declared
+             +8 payload | byte-sum checksum.
+  3. OUTER  GlMeMeifCodec::WrapPacketAndSend 0x93a5 (`a5 93 | 0xa5-stuffed | a5 68`).
+- The existing get_version envelope (version_meif) already implements all three
+  layers byte-exact; the "distinct receiver-parameter envelope" is the SAME
+  envelope with a different inner payload. Implemented nuxel_meif_8002.py
+  (build_inner_packet / build_8002_envelope / build_full_meif_8002) generalizing
+  to arbitrary DAC payloads; differential test (test_meif_8002_envelope.py) proves
+  byte-exact equality with the vendor EncodeData under Unicorn for a 190-byte
+  receiver-param stream + zeros (3 tests).
+
+### Blocker #2 recovered — NV-RAM RF subtype (Bri_RequestNvRamWord7)
+- Recovered the exact word-7 request records from gpsd rodata (byte-exact):
+    Pike family 3: fe 00 fd 43 6c 00 00 c0 07 00 00 00 fc (13B)
+                   ff 00 fd 09 6c 00 00 c0 fc (9B)
+                   ff 00 fd 09 68 00 00 c0 fc (9B)
+    single-radio:  fe 00 fd 00 1b 07 00 00 00 fc (10B)
+  plus the 16-byte 0x80-filled selector word in the complete bri_wait4version
+  ordering (word7 -> 0x80 word -> word7). Serializer 0x48e330 uses the same
+  0xe0 byte-stuffing. Implemented nuxel_rf_subtype.py with a fail-closed query
+  (RfSubtypeQuery) that refuses the 0xff sentinel and only accepts a genuine
+  firmware-originated 5-bit subtype. 11 tests.
+
+### Integration
+- nuxel_gnss_init.py now has NVRAM_SUBTYPE/SUBTYPE_RESOLVED lifecycle stages,
+  query_nvram_subtype() and on_nvram_subtype(), and emit_init_records() wraps the
+  DAC in the 0x8002 envelope (no more bare DAC writes).
+- GnssTransport.send_init_request() emits the 0x8002-wrapped DAC as an RPC-30
+  reliable request through the shared owner (authorization + single-flight +
+  short-write-fatal + correlated application completion only). 4 tests.
+
+### Next precise gap (unchanged blocker now narrowly characterized)
+- The exact inner-packet header for receiver-parameter vs get_version: whether
+  the 0x8002 payload is the raw ESW RPC Add() DAC stream, or additionally carries
+  a 0x81xx receiver-parameter message id header. The 0x81xx ids (GlMeSrdReceiver
+  ParametersProgrammer, 0x5d0094 queued) are a candidate second addressing layer.
+- The NV-RAM query's exact firmware RPC channel (Bri path uses transport vtable
+  slot +40 through [this+136], NOT the RPC-30 MEIF envelope; gcm_get_nvram is
+  ESW method 0x00/sub 0x0A post-app).
+- Live wiring of the recovered sequence on the handset (remains gated on the
+  above + shared-owner coordination).
+
+### Test status
+- services/nuxel-gnss: 114 passed (was 80).
+- ssp-runtime make check: all OK (incl. new differential test_meif_8002_envelope).
+- No live handset mutation; kernel #17 unchanged; bridge active single owner.
+
+Commits this session: 2177cae1, 41c567de, 0f796296 (pushed).
