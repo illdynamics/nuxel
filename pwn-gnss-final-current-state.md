@@ -542,3 +542,66 @@ satellite observation, fix, provider/Maps/Settings/reboot qualification was
 obtained; all remain explicit open gates. See
 `docs/beta-finalization/live/OPERATION-XXIX-TRANSPORT-LEDGER.md` for the full
 evidence and rollback record.
+
+## Session XXX (2026-12-19 17:05 CET) — corrected GNSS kernel built + Quick Settings global master fixed
+
+### Reconcile (PHASE A)
+- Live handset re-verified over SSH (`root@10.11.12.99`, WIN-CLIENT hostname):
+  beyond2lte/Exynos9820, kernel `4.14.253-g73727632c863-dirty #16`, boot ID
+  `452eb42e-efee-4e3f-ac35-e6388d14a240`, `CONFIG_CMA_SIZE_MBYTES=256`,
+  CmaTotal 360448 kB. Single `/dev/ttyBCM`+`/dev/bbd_sensor` owner PID 12923
+  (nuxel-ssp-bridge), firmware loaded (WHOAMI healthy), accel+gyro streaming,
+  GPS_PWR_EN hi, battery 100% Full, no critical failed units.
+- Confirmed the failed gnss-op29 candidate's actual root causes:
+  1. `CONFIG_CMA_SIZE_MBYTES=64` (config reset vs required 256).
+  2. Build hit `-Werror=strict-prototypes` because the KCFLAGS warning
+     relaxation was lost (build3.log), i.e. the build never completed cleanly.
+  3. The display/framebuffer lock (`FB_OWNER_BUSY`) at first boot was a
+     separate post-kernel issue, not the GNSS patch itself.
+
+### Kernel fix (PHASE B/C completed offline)
+- Applied the GNSS non-sensor RX demux patch to the COREECT build tree
+  `/root/usbc-kernel-candidate` (HEAD 73727632c863, CMA256, the tree that
+  produced the working #16 kernel), NOT the divergent kbuild-clean tree.
+- Rebuilt natively (GCC 15.3.1) with the exact working KCFLAGS recipe:
+  `make ARCH=arm64 CROSS_COMPILE= -j8 Image` -> BUILD_EXIT=0.
+  New Image SHA `3750e877258d389cf9621c582d2ddbee4ab68263643450dd073b18192e972c51`
+  (43896840 bytes, +64 KiB vs working 43831304). GNSS diag strings confirmed.
+- BOOT image built with the general v1 container builder
+  `tools/s10plus/pack-boot-v1.py` (size grew, so the equal-size
+  swap-kernel.py is not applicable): kernel+ramdisk repacked, addresses
+  preserved (kernel 0x10008000 / ramdisk 0x11000000 / tags 0x10000100).
+  Candidate `boot-to-flash.img` SHA `d3430cb7f84b1cb01cfb0cfa0f2de053d64210387782b22556d1f55191abce1f`.
+  Rollback `boot-restore.img` == known-good #16 `boot-cma256.img` SHA
+  `7d25e1ff6efae58a29f6b3249259225eaf1e11e304d1ae6fcc8693f45070ba96`.
+  Structural unpack verification PASSED (kernel+ramdisk byte-equal to source).
+- Added the GNSS demux patch to the repo as tracked
+  `kernel/s10plus/patches/0034-nuxel-bbd-nonsensor-rx-demux.patch` + `.required`
+  (commit c7d476f3, pushed).
+
+### Quick Settings global master switch (PHASE H) — FIXED
+- Pre-fix, the QS location tile was a satellite-only toggle: state was
+  `st.enabled && st.gnss_enabled`, and toggling mutated `gnss_enabled` only,
+  leaving the network provider and master switch active when "off".
+- Fixed pwa/nuxel-home/js/qs.js: tile now reflects `st.enabled` (global
+  master), toggling sets only `enabled`, preserving gnss/network/assistance
+  preferences. Label GPS -> Location; tooltip states global master semantics.
+- New test test-qs-location-master-switch.js: 7 assertions pass (commit
+  1fc033ef). Existing location tests (44 passed), maps/GNSS tests (37 passed).
+
+### BLOCKER — physical TWRP entry required for the BOOT flash (PHASE C)
+- The phone is USB-connected but enumerates as `acm,cdc_ethernet` (Live
+  Console), NOT ADB. No adbd in Nuxel; `adb devices` (host) is empty.
+- TWRP entry is the hardware key combo (Vol Up + Bixby + Power), which
+  requires owner physical interaction. No software BCB write tool exists in
+  the repo, and improvising a `param`/`misc` BCB mutation is outside the
+  proven recovery surface.
+- Once in TWRP (ADB `R58M75KDB2X`), flash is `dd of=/dev/block/by-name/boot`
+  (sda14, verified) with the verified candidate + rollback both on handset
+  (`/root/gnss-op29/boot-to-flash.img`, `/root/gnss-op29/boot-restore.img`).
+
+### Remaining open gates (unchanged until kernel is flashed)
+- Genuine RPC-30 application response (needs the patched kernel).
+- RF/CNTIN acceptance, satellite observations, first native fix.
+- Live Maps/Weather/third-party acceptance, full privacy matrix, reboot
+  persistence.
