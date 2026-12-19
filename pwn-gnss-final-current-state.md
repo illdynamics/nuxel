@@ -629,3 +629,48 @@ evidence and rollback record.
   navigation data/absolute pseudoranges and native fix; provider/GeoClue,
   location privacy controls, Settings/Quick Settings, Nuxel Maps, GNOME Maps,
   Weather; three-reboot persistence/regressions. No READY/fix fabricated.
+
+## Session XXXII (2026-12-19, Operation XXXI) — root cause + RF recovery (offline)
+
+- Live handset re-verified: kernel #17 (`4.14.253-g73727632c863-dirty`, boot
+  `a32a8f0f`), CMA256 (CmaTotal 360448 kB), MCU firmware loaded (WHOAMI 0x55,
+  serial 2), single bridge owner, sensors live, no failed units.
+- Kernel RX demux confirmed live: `peer_rx_packets=2 peer_rx_bytes=20
+  peer_rx_dropped=0`. SPI `tx=123072 rx=0`; `rx` counts MCU-initiated
+  standalone transfers only.
+- Bridge stats: `gnss_requests=2`, `gnss_rx_packets=2`, `gnss_rx_rpcs=0`,
+  `last_rx_rpc=null`; `recent_packets` = 2x pure transport ACK (payload 0).
+
+### Definitive root cause (Blocker #1)
+The GNSS application (MEIF 0x8002 responder, RPC-30/31) is NOT answering
+because it has never been initialized. The bridge sends a bare
+`gcm_get_version` with no preceding receiver initialization; the sensor-hub
+firmware ACKs transport reliably (2 ACK packets) but the uninitialized GNSS
+app emits no application payload. Four prior hypotheses disproven with kernel
+source (`bbd.c`/`ssp_bbd.c`/`bcm_gps_spi.c`) and live counters:
+- `GPSD:CORE_ON` only sets the kernel `IsGpsWorking` debug flag (no MCU cmd).
+- `ESW:READY` only marks the sensor hub ready (WHOAMI), not the GNSS app.
+- RX demux and serialization are BOTH correct (patch live; `test_version_wire`
+  proves `version_request` == reference `RpcTxNavigationEncoder` byte-for-byte).
+
+### RF init constants recovered (Blocker #2 progress)
+`GlMeSrdRfInit4755::GetRfInit` (0x4baffc) writes CONSTANT `.rodata` register
+tables (not runtime NV calibration), so the Pike/BCM47752 RF init values are
+statically recoverable. Genuine 44-byte `rf_init_type` recovered for the 4755
+branch (RF version 4, family 3):
+  `df3cc67e8457e9c1bc4fc4528bec2e90e77f5d04b30e0000`
+  `eccbb12756c8ea88dc8f1577002b2d0022686300`
+(Dumped from relocated-image execution, not guessed; values trace to rodata
+tables 0xe2140/0xe2390.) rf_rccal (11B) + rf_apb arrays remain to recover.
+
+### Remaining (ordered, all serializers byte-exact verified already)
+1. Recover rf_rccal + rf_apb from the RfInit4755 object graph.
+2. Implement native init orchestration (SetAsicParams RF26MHz+CNTIN49.152MHz
+   -> ProgramReceiverParameters 271 records -> gcm_rf_set_frequency_plan ->
+   esw_sat_rpc_init -> gcm_get_version).
+3. Deploy + live acceptance (genuine RPC-30/31 application payload).
+4. Acquisition start/stop + measurement decode -> native fix (nav engine done).
+5. Production stack (daemon/GeoClue/Settings/QS/Maps/Weather/reboot matrix).
+
+No gate emitted; no fix/fabrication claimed. Offline analysis only. See
+docs/hardware/gps/PWN-GNSS-OP31-ROOT-CAUSE.md.
