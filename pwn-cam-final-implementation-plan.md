@@ -1,3 +1,42 @@
+## 2026-12-19 — Mission 11 continuation: initialization fix, BLOCKED
+
+This entry supersedes the older repeated "latest" labels below. Mission 10
+PASS remains the prerequisite evidence; Mission 11 acceptance is not met.
+Entry source HEAD `274648dbb5449f9169ecb4607a4a81d08e791a96`, branch
+`cs/pwn-cam-final`; PR #126 verified OPEN/unmerged.
+
+Fixed an uninitialized `ret` in `csis_vb2_start_streaming()` at
+`drivers/s10-camera-v4l2/exynos9820-csis.c:1485`: the idle-entity path read it
+before assignment. It now starts at zero. This is a definite source defect,
+not a demonstrated explanation for all historical `STREAMON: Broken pipe`
+failures. Source SHA256 after fix:
+`3d8ce5b8adc60915d54e4ef44c7ac3a96d8b4b066f73278837e81f641926d88b`.
+
+Validation this continuation: 41 pytest passed, 52 offline gate tests OK,
+`git diff --check` clean. Native build attempted in isolated module directory
+`/root/cam-m11-ret-init-274648db`, but stopped with exit 143 and an empty log:
+other make processes (25708, 53245, 54030, 61152) were concurrently using
+`/root/usbc-kernel-candidate`. Only our exact-argv-verified make PID 62378
+was terminated. No new module, ABI qualification, deployment or physical
+capture result is claimed. Other builds and untracked bam-cam files preserved.
+
+Live SSH verified kernel `4.14.253-g73727632c863-dirty #16`, boot ID
+`452eb42e-efee-4e3f-ac35-e6388d14a240` (unchanged); runtime active/exited 0,
+media0/1/2 present. NetworkManager-wait-online remains failed. Presence of
+nodes and successful runtime activation do not establish camera health.
+All ten files in `/root/cam-m11-pre/SHA256SUMS` verified OK; installed recovery
+artifacts unchanged (full hashes in Mission 11 escalation report).
+No live reload, rebind, capture or privacy/security changes. Reboots/flashes
+issued this continuation: **0/0**; no new boot observed.
+
+Next: coordinate exclusive use of the #16 build tree, build/qualify the fix,
+and arrange the escalated bounded graph/format diagnosis with the owner
+before disruptive live work. Historical -32 is EPIPE, not EBUSY; the kernel
+clears entity pipes during failure unwind, so null pipes after failure are
+not proof of a lifetime defect. Repeated switches, concurrent hardware clients,
+and the control-validation matrix remain unaccepted. Stay on Mission 11;
+do not start Mission 12. Subjective BAM-O-METER: **4/10**.
+
 ## 2026-12-19 16:40 CET — Mission 11 resumed: recovery checkpoint BLOCKED
 
 Mission 10 PASS prerequisite confirmed. Entry source HEAD

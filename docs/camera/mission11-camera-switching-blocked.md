@@ -174,3 +174,92 @@ overwritten again until that recovery check is complete.
 
 **BAM-O-METER: 4/10** — source breadth and offline fault coverage are good,
 but the physical acceptance gate and safe final handset state are not met.
+
+## 2026-12-19 — Mission 11 continuation: initialization fix, BLOCKED
+
+This entry supersedes the older repeated "latest" labels below. Mission 10
+PASS remains the prerequisite evidence; Mission 11 acceptance is not met.
+Entry source HEAD `274648dbb5449f9169ecb4607a4a81d08e791a96`, branch
+`cs/pwn-cam-final`; PR #126 verified OPEN/unmerged.
+
+Fixed an uninitialized `ret` in `csis_vb2_start_streaming()` at
+`drivers/s10-camera-v4l2/exynos9820-csis.c:1485`: the idle-entity path read it
+before assignment. It now starts at zero. This is a definite source defect,
+not a demonstrated explanation for all historical `STREAMON: Broken pipe`
+failures. Source SHA256 after fix:
+`3d8ce5b8adc60915d54e4ef44c7ac3a96d8b4b066f73278837e81f641926d88b`.
+
+Validation this continuation: 41 pytest passed, 52 offline gate tests OK,
+`git diff --check` clean. Native build attempted in isolated module directory
+`/root/cam-m11-ret-init-274648db`, but stopped with exit 143 and an empty log:
+other make processes (25708, 53245, 54030, 61152) were concurrently using
+`/root/usbc-kernel-candidate`. Only our exact-argv-verified make PID 62378
+was terminated. No new module, ABI qualification, deployment or physical
+capture result is claimed. Other builds and untracked bam-cam files preserved.
+
+Live SSH verified kernel `4.14.253-g73727632c863-dirty #16`, boot ID
+`452eb42e-efee-4e3f-ac35-e6388d14a240` (unchanged); runtime active/exited 0,
+media0/1/2 present. NetworkManager-wait-online remains failed. Presence of
+nodes and successful runtime activation do not establish camera health.
+All ten files in `/root/cam-m11-pre/SHA256SUMS` verified OK; installed recovery
+artifacts unchanged (full hashes in Mission 11 escalation report).
+No live reload, rebind, capture or privacy/security changes. Reboots/flashes
+issued this continuation: **0/0**; no new boot observed.
+
+Next: coordinate exclusive use of the #16 build tree, build/qualify the fix,
+and arrange the escalated bounded graph/format diagnosis with the owner
+before disruptive live work. Historical -32 is EPIPE, not EBUSY; the kernel
+clears entity pipes during failure unwind, so null pipes after failure are
+not proof of a lifetime defect. Repeated switches, concurrent hardware clients,
+and the control-validation matrix remain unaccepted. Stay on Mission 11;
+do not start Mission 12. Subjective BAM-O-METER: **4/10**.
+
+### Corrected diagnosis and next experiment
+
+Read-only comparison with the actual #16 kernel source found:
+
+- `/root/usbc-kernel-candidate/drivers/media/media-entity.c:453` returns
+  `-EBUSY` for a conflicting non-null pipeline; this is not the recorded -32.
+- Lines 493–500 propagate a link-validator error; lines 529–532 decrement
+  stream counts and clear entity pipes on failure. The earlier report's
+  assertion that null pipes imply pipeline lifetime corruption is unsupported.
+- Local `exynos9820-csis.c:1652` (`csis_video_link_validate`) returns `-EPIPE`
+  on format mismatch. The subdevice validator at line 1359 is another
+  possible source; neither has yet been isolated by live evidence.
+- Local `exynos9820-csis.c:1485` used an indeterminate `ret` before the
+  pipeline call. The one-line initialization fix is offline-tested only.
+
+No further live retry was made against the escalated blocker. Next experiment,
+after build coordination and owner coordination for disruptive operations:
+qualify a candidate against the unchanged #16 configuration/export tables;
+first collect enabled graph links and ACTIVE sensor/CSIS/video formats, then
+use one bounded start with validator-specific diagnostics if necessary. Keep
+all format validation and privacy gates enabled. Do not clear more graph state
+or repeat reload loops on the basis of post-unwind null pointers. Retain the
+verified Mission 10 rollback; no artifact approval is implied by this report.
+
+Commands/evidence for this continuation:
+
+```sh
+python3 -m pytest tools/s10plus/tests/test-camera-runtime.py tools/s10plus/tests/test-camera-csis-irq.py tools/s10plus/tests/test-camera-first-light.py tools/s10plus/tests/test-camera-handoff.py tools/s10plus/tests/test-camera-dtbo-pack.py -q
+python3 tools/s10plus/tests/test-camera-offline-gates.py -q
+git diff --check
+# Native handset, attempted build only (terminated, exit 143):
+make -C /root/usbc-kernel-candidate ARCH=arm64 CROSS_COMPILE=aarch64-redhat-linux- M=/root/cam-m11-ret-init-274648db CC=aarch64-redhat-linux-gcc LD=ld OBJDUMP=objdump NM=nm KCFLAGS="-Werror=uninitialized -Werror=maybe-uninitialized" modules
+# Read-only rollback verification on handset:
+sha256sum -c /root/cam-m11-pre/SHA256SUMS
+```
+
+Installed hashes re-read over verified SSH (not new build artifacts):
+
+| Artifact | SHA256 |
+|---|---|
+| s5k-cis.ko | `8b10992c578369ec86960b4147a95ba200200075a182c1ee856a8c2dd31f967c` |
+| exynos9820-csis.ko | `d028d2a9c2d9ae521968d314d67ca1d3e4ee84a302250a50b7cfdd94d79483c2` |
+| camera-runtime.dtbo | `8a352a39f261e1492214e90902332365fa75cde3fd6fbed95c7b6ec09206e906` |
+| runtime-approved.json | `f740496fa87df3fe222c27c6bea26b635e79ac4dee69968a8e2bd868d56f21a1` |
+| nuxel-camera-runtime | `be6dce550788e5ce3a4d74b30a858559846d4b3ea6bb1171ef080f4e6b9808ed` |
+
+The initial remote `rg` read failed because rg is unavailable on the handset;
+the bounded source read was completed with grep/sed. Neither media-ctl nor
+v4l2-ctl was found on PATH; no new graph ioctl or capture was attempted.

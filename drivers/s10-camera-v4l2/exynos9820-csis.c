@@ -1482,7 +1482,7 @@ static int csis_prepare_entity_pipes(struct csis *c)
 static int csis_vb2_start_streaming(struct vb2_queue *q, unsigned int count)
 {
 	struct csis *c = vb2_get_drv_priv(q);
-	int ret;
+	int ret = 0;
 
 	/* Every entity linked into this graph must receive the SAME 4.14
 	 * media_pipeline pointer; using one vdev-only handle made STOP and the
