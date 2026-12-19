@@ -36,9 +36,6 @@
 #include <sys/mman.h>
 #include <linux/videodev2.h>
 
-#define W 2016
-#define H 1512
-#define RAW ((size_t)W * H * 2)
 #define NBUF 12
 
 static volatile sig_atomic_t stop = 0;
@@ -66,7 +63,7 @@ static void build_lut(int black, int white, double rg, double gg, double bg) {
     }
 }
 
-static void write_marker(uint64_t seq, const uint8_t *raw, size_t rawlen) {
+static void write_marker(uint64_t seq, const uint8_t *raw, size_t rawlen, int w, int h) {
     if (!marker_path) return;
     unsigned char md[SHA256_DIGEST_LENGTH];
     SHA256(raw, rawlen, md);
@@ -77,12 +74,12 @@ static void write_marker(uint64_t seq, const uint8_t *raw, size_t rawlen) {
     int n = snprintf(buf, sizeof(buf),
         "{\"verified\":true,\"seq\":%llu,\"framesize\":%zu,\"sha256\":\"%s\","
         "\"width\":%d,\"height\":%d,\"bayer\":\"grbg10le\",\"node\":\"org.nuxel.Camera.main\"}",
-        (unsigned long long)seq, rawlen, hex, W, H);
+        (unsigned long long)seq, rawlen, hex, w, h);
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd >= 0) { if (write(fd, buf, n) == n) { close(fd); rename(tmp, marker_path); } else close(fd); }
 }
 
-static void demosaic_nv12(const uint8_t *s, int stride, uint8_t *d) {
+static void demosaic_nv12(const uint8_t *s, int stride, uint8_t *d, int W, int H) {
     uint8_t *y = d, *uv = d + (size_t)W * H;
     for (int yy = 0; yy < H; yy++) {
         int y0 = yy ? yy - 1 : yy, y1 = yy + 1 < H ? yy + 1 : yy;
@@ -122,6 +119,9 @@ static void cleanup_v4l2(int fd, void **m, size_t *l, unsigned n) {
 int main(int argc, char **argv) {
     int ow = argc > 1 ? atoi(argv[1]) : 1920;
     int oh = argc > 2 ? atoi(argv[2]) : 1080;
+    int iw = argc > 11 ? atoi(argv[11]) : 2016;
+    int ih = argc > 12 ? atoi(argv[12]) : 1512;
+    const char *dev = argc > 13 ? argv[13] : "/dev/video0";
     int black = argc > 3 ? atoi(argv[3]) : 64;
     int white = argc > 4 ? atoi(argv[4]) : 1023;
     double rg = argc > 5 ? atof(argv[5]) : 1.0;
@@ -147,10 +147,10 @@ int main(int argc, char **argv) {
         "! pipewiresink name=pw mode=provide use-bufferpool=false sync=false "
         "processing-deadline=0 "
         "stream-properties=\"props,node.name=%s,media.class=Video/Source,"
-        "media.role=Camera,device.api=v4l2,api.v4l2.path=/dev/video0,"
-        "api.v4l2.cap.driver=exynos9820-csis,api.v4l2.cap.card=Nuxel-RearMain,"
+        "media.role=Camera,device.api=v4l2,api.v4l2.path=%s,"
+        "api.v4l2.cap.driver=exynos9820-csis,api.v4l2.cap.card=Nuxel-Camera,"
         "node.description=Nuxel-Camera\"",
-        W, H, ow, oh, node);
+        iw, ih, ow, oh, node, dev);
     pipeline = gst_parse_launch(desc, NULL);
     if (!pipeline) { fprintf(stderr, "pipeline parse failed\n"); return 1; }
     appsrc = gst_bin_get_by_name(GST_BIN(pipeline), "src");
@@ -159,10 +159,10 @@ int main(int argc, char **argv) {
 
     gst_element_set_state(pipeline, GST_STATE_PLAYING);
 
-    int fd = open("/dev/video0", O_RDWR | O_NONBLOCK);
+    int fd = open(dev, O_RDWR | O_NONBLOCK);
     if (fd < 0) { perror("open"); gst_element_set_state(pipeline, GST_STATE_NULL); gst_object_unref(pipeline); return 1; }
     struct v4l2_format f = {0}; f.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-    f.fmt.pix.width = W; f.fmt.pix.height = H; f.fmt.pix.pixelformat = V4L2_PIX_FMT_SGRBG10; f.fmt.pix.field = V4L2_FIELD_NONE;
+    f.fmt.pix.width = iw; f.fmt.pix.height = ih; f.fmt.pix.pixelformat = V4L2_PIX_FMT_SGRBG10; f.fmt.pix.field = V4L2_FIELD_NONE;
     if (ioctl(fd, VIDIOC_S_FMT, &f) < 0) { perror("S_FMT"); cleanup_v4l2(fd, NULL, NULL, 0); return 1; }
     struct v4l2_requestbuffers r = {0}; r.count = NBUF; r.type = V4L2_BUF_TYPE_VIDEO_CAPTURE; r.memory = V4L2_MEMORY_MMAP;
     if (ioctl(fd, VIDIOC_REQBUFS, &r) < 0 || r.count < 2) { perror("REQBUFS"); cleanup_v4l2(fd, NULL, NULL, 0); return 1; }
@@ -179,8 +179,9 @@ int main(int argc, char **argv) {
     if (ioctl(fd, VIDIOC_STREAMON, &type) < 0) { perror("STREAMON"); cleanup_v4l2(fd, m, l, r.count); return 1; }
 
     struct pollfd p = { .fd = fd, .events = POLLIN };
-    uint8_t *scratch = aligned_alloc(64, RAW);
-    uint8_t *nv12 = aligned_alloc(64, (size_t)W * H * 3 / 2);
+    size_t raw_sz = (size_t)iw * ih * 2;
+    uint8_t *scratch = aligned_alloc(64, raw_sz);
+    uint8_t *nv12 = aligned_alloc(64, (size_t)iw * ih * 3 / 2);
     if (!scratch || !nv12) { fprintf(stderr, "alloc failed\n"); cleanup_v4l2(fd, m, l, r.count); return 1; }
 
     uint64_t frames = 0, gaps = 0; int last_seq = -1;
@@ -193,16 +194,16 @@ int main(int argc, char **argv) {
         if (ioctl(fd, VIDIOC_DQBUF, &b) < 0) { if (errno == EAGAIN) continue; break; }
         if (last_seq >= 0 && (int)b.sequence != last_seq + 1) gaps += (int)b.sequence - last_seq - 1;
         last_seq = b.sequence;
-        if (b.bytesused == RAW && !(b.flags & V4L2_BUF_FLAG_ERROR)) {
-            memcpy(scratch, m[b.index], RAW);
-            if (marker_path) write_marker(b.sequence, scratch, RAW);
-            demosaic_nv12(scratch, W * 2, nv12);
+        if (b.bytesused == raw_sz && !(b.flags & V4L2_BUF_FLAG_ERROR)) {
+            memcpy(scratch, m[b.index], raw_sz);
+            if (marker_path) write_marker(b.sequence, scratch, raw_sz, iw, ih);
+            demosaic_nv12(scratch, iw * 2, nv12, iw, ih);
             if (frames == 0) t0 = (double)gst_util_get_timestamp() / GST_SECOND;
-            GstBuffer *gbuf = gst_buffer_new_allocate(NULL, (size_t)W * H * 3 / 2, NULL);
+            GstBuffer *gbuf = gst_buffer_new_allocate(NULL, (size_t)iw * ih * 3 / 2, NULL);
             if (gbuf) {
                 GstMapInfo mi;
                 if (gst_buffer_map(gbuf, &mi, GST_MAP_WRITE)) {
-                    memcpy(mi.data, nv12, (size_t)W * H * 3 / 2);
+                    memcpy(mi.data, nv12, (size_t)iw * ih * 3 / 2);
                     gst_buffer_unmap(gbuf, &mi);
                 }
                 GST_BUFFER_PTS(gbuf) = (GstClockTime)((double)(frames) * GST_SECOND / 30.0);
