@@ -11,8 +11,12 @@ import unittest
 
 from esw_rpc_stream import (
     RfInitType, RfRccalType, RfApbType,
+    MultiCarrRfInitType, RfMultiCarrApbType,
     serialize_rf_set_frequency_plan,
     expected_rf_set_frequency_plan_size,
+    serialize_rf_set_frequency_plan_multi_carr,
+    expected_rf_set_frequency_plan_multi_carr_size,
+    GCM_SUB_RF_SET_FREQUENCY_PLAN_MULTI_CARR,
     StreamWriter,
 )
 from reference_harness import TransactionRpcSlice, HarnessError
@@ -115,6 +119,67 @@ class RfSetFrequencyPlanMachineCodeTests(unittest.TestCase):
             RfRccalType(bytes_=rc),
             [RfApbType(b0=0x01, b1=0x02, u32=0x01020304)])
         self.assertEqual(payload, model)
+
+
+class MultiCarrRfFrequencyPlanTests(unittest.TestCase):
+    """Deterministic byte-exact model tests for the multi-carrier path.
+
+    The Pike/BCM47752 (EnableGalileo/Beidou) RF frequency plan uses sub_id 0x12
+    (PikeEswRpcGcmEncImp 0x4a0d74), recovered from the machine code.  These
+    tests pin the recovered wire format and the recovered RF calibration
+    constant vectors (rf_rccal and the analog-radio APB regs) so any regression
+    in the native serializer or the recovered constants is caught offline.
+    """
+
+    def test_multi_carr_sub_id(self):
+        self.assertEqual(GCM_SUB_RF_SET_FREQUENCY_PLAN_MULTI_CARR, 0x12)
+
+    def test_multi_carr_init_serialized_size(self):
+        w = StreamWriter.init(1200, False)
+        MultiCarrRfInitType().serialize(w)
+        self.assertEqual(len(w.bytes()), 56)
+
+    def test_expected_multi_carr_size(self):
+        self.assertEqual(expected_rf_set_frequency_plan_multi_carr_size(0), 84)
+        self.assertEqual(expected_rf_set_frequency_plan_multi_carr_size(4), 116)
+
+    def test_recovered_rccal_vector(self):
+        # rccal[0] = round(26 MHz / 1e6) = 26 = 0x1a; the 0xD0640000 constant
+        # (stur x8 at [sp,#0x41]) follows in little-endian.
+        rcc = RfRccalType(bytes_=[0x1A, 0x00, 0x00, 0x64, 0xD0, 0x00,
+                                   0x00, 0x00, 0x00, 0x00, 0x00])
+        w = StreamWriter.init(1200, False)
+        rcc.serialize(w)
+        self.assertEqual(w.bytes(), bytes.fromhex('1a0000000000000064d00000000000000000000000000000'))
+
+    def test_recovered_analog_apb_vector(self):
+        # GetAnalogRadioRegisters recovered entries (b0=0xe0).
+        apbs = [RfMultiCarrApbType(0xE0, 0x004A, 0x00000000),
+                RfMultiCarrApbType(0xE0, 0x004D, 0x00000000),
+                RfMultiCarrApbType(0xE0, 0x004F, 0x00000000),
+                RfMultiCarrApbType(0xE0, 0x004E, 0x00000001)]
+        w = StreamWriter.init(1200, False)
+        for a in apbs:
+            a.serialize(w)
+        self.assertEqual(w.bytes(), bytes.fromhex(
+            "e0004a00" "00000000"
+            "e0004d00" "00000000"
+            "e0004f00" "00000000"
+            "e0004e00" "01000000"))
+
+    def test_multi_carr_full_payload_structure(self):
+        ri = MultiCarrRfInitType()
+        rcc = RfRccalType(bytes_=[0x1A, 0, 0, 0x64, 0xD0, 0, 0, 0, 0, 0, 0])
+        apbs = [RfMultiCarrApbType(0xE0, 0x004A, 0),
+                RfMultiCarrApbType(0xE0, 0x004D, 0),
+                RfMultiCarrApbType(0xE0, 0x004F, 0),
+                RfMultiCarrApbType(0xE0, 0x004E, 1)]
+        out = serialize_rf_set_frequency_plan_multi_carr(
+            ri, rcc, 4, 0, 1, apbs)
+        self.assertEqual(len(out), 116)
+        # metadata word: count=4, mode=0, flag=1, pad=0
+        self.assertEqual(out[80:84], bytes.fromhex("04000100"))
+        self.assertEqual(out[56:80], bytes.fromhex('1a0000000000000064d00000000000000000000000000000'))
 
 
 if __name__ == "__main__":

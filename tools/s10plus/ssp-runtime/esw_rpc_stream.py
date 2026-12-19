@@ -268,6 +268,107 @@ class BitfieldWriter:
 
 
 # ---------------------------------------------------------------------------
+# Multi-carrier RF frequency plan (GCM sub_id 0x12) — Pike/BCM47752
+# ---------------------------------------------------------------------------
+# 
+# (0x4a0d74).  This is the *production* RF path for the Pike/BCM47752 with
+# EnableGalileo/Beidou=true (gps.xml): it uses sub_id 0x12, NOT the
+# single-carrier sub_id 1 (CarpEswRpcGcmEncImp 0x498d88).
+#
+#   x0=this ([this+8] -> GlMeSrdAsicConfigIfc, vtable+0x198 -> capacity)
+#   x1=txn, x2=multi_carr_rf_init_type*, x3=rf_rccal_type*,
+#   w4=h (radio count), x5=rf_multi_carr_apb_type*,
+#   w6=radio_mode_type (u8), w7=flag (u8)
+#
+# Serialization order (exact, 0x4a0e0c..0x4a0f98):
+#   multi_carr_rf_init_type (x25):
+#     13 x write_u32 (offsets 0,4,...,0x30)
+#     1 x write_u16  (offset 0x38)
+#     1 x write_u8   (offset 0x3a)
+#     1 x write_u8   0 (pad)
+#   rf_rccal_type (x24): identical 24-byte interleave as single-carrier
+#     (rccal[0], pad,pad,pad, rccal[1],rccal[2],pad,pad, ..., rccal[9],rccal[10])
+#   write_u8(h)        (radio count)
+#   write_u8(radio_mode)
+#   write_u8(flag)
+#   write_u8(0) pad
+#   for each of h entries (stride 8 on input):
+#       write_u8(b0); write_u8(0); write_u16(reg); write_u32(value)
+#   Add(txn, method 0, sub 0x12, buf, len)
+# ---------------------------------------------------------------------------
+
+RF_MULTI_CARR_INIT_U32_FIELDS = 13
+RF_MULTI_CARR_INIT_SERIALIZED_SIZE = (RF_MULTI_CARR_INIT_U32_FIELDS * 4) + 2 + 1 + 1  # 56
+
+GCM_SUB_RF_SET_FREQUENCY_PLAN_MULTI_CARR = 0x12
+
+
+@dataclass
+class MultiCarrRfInitType:
+    """multi_carr_rf_init_type (13 u32 + u16 + u8 + pad = 56 bytes on wire)."""
+    u32s: List[int] = field(default_factory=lambda: [0] * RF_MULTI_CARR_INIT_U32_FIELDS)
+    u16: int = 0
+    u8: int = 0
+
+    def serialize(self, w: StreamWriter) -> None:
+        for i in range(RF_MULTI_CARR_INIT_U32_FIELDS):
+            w.write_u32(self.u32s[i])
+        w.write_u16(self.u16)
+        w.write_u8(self.u8)
+        w.write_u8(0)
+
+
+@dataclass
+class RfMultiCarrApbType:
+    """rf_multi_carr_apb_type: u8 b0, pad u8, u16 reg, u32 value (stride 8)."""
+    b0: int = 0
+    reg: int = 0
+    value: int = 0
+
+    def serialize(self, w: StreamWriter) -> None:
+        w.write_u8(self.b0 & 0xFF)
+        w.write_u8(0)
+        w.write_u16(self.reg & 0xFFFF)
+        w.write_u32(self.value & 0xFFFFFFFF)
+
+
+def serialize_rf_set_frequency_plan_multi_carr(
+        rf_init: MultiCarrRfInitType,
+        rf_rccal: RfRccalType,
+        radio_count: int,
+        radio_mode: int,
+        flag: int,
+        rf_apbs: Optional[List[RfMultiCarrApbType]],
+        big_endian: bool = False,
+        capacity: int = 1200,
+) -> bytes:
+    """Produce the exact vendor payload for the multi-carrier RF frequency plan.
+
+    `rf_apbs` may be None (then h=0 and no APB array) or a list of
+    RfMultiCarrApbType; `radio_count` (h) is emitted explicitly and only
+    reads rf_apbs when nonzero, matching the vendor (0x4a1028 ands w21,#0xff).
+    """
+    w = StreamWriter.init(capacity, big_endian)
+    rf_init.serialize(w)
+    rf_rccal.serialize(w)
+    h = radio_count & 0xFF
+    w.write_u8(h)
+    w.write_u8(radio_mode & 0xFF)
+    w.write_u8(flag & 0xFF)
+    w.write_u8(0)
+    if rf_apbs is not None:
+        for apb in rf_apbs:
+            apb.serialize(w)
+    return w.bytes()
+
+
+def expected_rf_set_frequency_plan_multi_carr_size(apb_count: int) -> int:
+    """Verified serialized size for the multi-carrier path."""
+    return (RF_MULTI_CARR_INIT_SERIALIZED_SIZE + RF_RCCAL_SERIALIZED_SIZE + 4
+            + apb_count * RF_APB_SERIALIZED_SIZE)
+
+
+# ---------------------------------------------------------------------------
 # Satellite-init acquisition command (SAT sub_id 0)
 # ---------------------------------------------------------------------------
 # `CarpEswRpcSatEncImp::esw_sat_rpc_init` (0x49c11c):
