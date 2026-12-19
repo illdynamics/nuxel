@@ -544,12 +544,13 @@ static struct s5k *s5k_stream_owner;
 
 static void s5k_arbitration_release(struct s5k *s)
 {
+	mutex_lock(&s5k_arbitration_lock);
 	if (s->stream_active) {
 		s->stream_active = false;
 		if (s5k_stream_owner == s)
 			s5k_stream_owner = NULL;
-		mutex_unlock(&s5k_arbitration_lock);
 	}
+	mutex_unlock(&s5k_arbitration_lock);
 }
 
 static int s5k_arbitration_acquire(struct s5k *s)
@@ -562,6 +563,9 @@ static int s5k_arbitration_acquire(struct s5k *s)
 	}
 	s5k_stream_owner = s;
 	s->stream_active = true;
+	/* STREAMOFF/close may run on another task. A mutex cannot be held
+	 * across the stream lifetime; the protected owner records that lease. */
+	mutex_unlock(&s5k_arbitration_lock);
 	return 0;
 }
 
@@ -804,11 +808,17 @@ static int s5k_init_controls(struct s5k *s)
 	unsigned int hblank = mode->line_length - mode->width;
 	unsigned int exp_max = mode->frame_length - m->exposure_margin;
 	int ret;
+	unsigned int link_index;
 
+	for (link_index = 0; link_index < s->num_link_freqs; link_index++)
+		if (s->link_freq_menu[link_index] == mode->link_freq)
+			break;
+	if (link_index == s->num_link_freqs)
+		return -EINVAL;
 	v4l2_ctrl_handler_init(hdl, 9);
 
 	s->link_freq = v4l2_ctrl_new_int_menu(hdl, NULL, V4L2_CID_LINK_FREQ,
-					      s->num_link_freqs - 1, 0,
+					      s->num_link_freqs - 1, link_index,
 					      s->link_freq_menu);
 	if (s->link_freq)
 		s->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
@@ -1033,7 +1043,7 @@ err_rpm:
 	return ret;
 }
 
-static void s5k_stop_streaming(struct s5k *s)
+static int s5k_stop_streaming(struct s5k *s)
 {
 	struct device *dev = &s->client->dev;
 	int ret;
@@ -1044,7 +1054,12 @@ static void s5k_stop_streaming(struct s5k *s)
 	if (ret)
 		dev_err(dev, "sensor stop not confirmed: %d\n", ret);
 
-	pm_runtime_put_autosuspend(dev);
+	/* Bus 6 and the front clock are shared. Finish power-off, including
+	 * I2C pinctrl and mux release, before another sensor can acquire them. */
+	pm_runtime_put_sync_suspend(dev);
+	if (!pm_runtime_suspended(dev))
+		return ret ?: -EBUSY;
+	return ret;
 }
 
 static int s5k_s_stream(struct v4l2_subdev *sd, int enable)
@@ -1062,8 +1077,9 @@ static int s5k_s_stream(struct v4l2_subdev *sd, int enable)
 		else
 			ret = s5k_start_streaming(s);
 	} else if (s->stream_active) {
-		s5k_stop_streaming(s);
-		s5k_arbitration_release(s);
+		ret = s5k_stop_streaming(s);
+		if (pm_runtime_suspended(&s->client->dev))
+			s5k_arbitration_release(s);
 	}
 	mutex_unlock(s->ctrl_handler.lock);
 	return ret;
@@ -1426,7 +1442,14 @@ static int s5k_probe(struct i2c_client *client)
 	ret = s5k_load_firmware(s, of_device_get_match_data(dev));
 	if (ret)
 		return dev_err_probe(dev, ret, "sensor runtime data unavailable or invalid\n");
-	s->mode = &s->model->modes[0];
+	/* Rebinding must restore a stream-qualified format, not a full-size
+	 * enumeration-only mode that the receiver cannot start. */
+	for (i = 0; i < s->model->num_modes; i++)
+		if (s->model->modes[i].stream_mode)
+			break;
+	if (i == s->model->num_modes)
+		return -EOPNOTSUPP;
+	s->mode = &s->model->modes[i];
 	v4l2_i2c_subdev_init(&s->sd, client, &s5k_subdev_ops);
 	snprintf(s->sd.name, sizeof(s->sd.name), "%s %d-%04x", s->model->name,
 		 i2c_adapter_id(client->adapter), client->addr);

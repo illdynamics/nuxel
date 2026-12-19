@@ -1,3 +1,28 @@
+## 2026-12-19 — ONYX MISSION 11 camera switching: PASS
+
+**MISSION_11_PASS** — all supported switches, concurrent-client rejection,
+crash recovery, control validation and final regression passed on the rev26
+live handset (kernel #16, boot `452eb42e-efee-4e3f-ac35-e6388d14a240`). Latest
+accepted source state includes shared MCLK/I2C/mux/PHY/regulator/receiver
+arbitration, kernel handoff fencing, runtime exclusive `--switchable` /
+`--switch --command` leases and safe rollback. See
+`docs/camera/mission11-camera-switching-acceptance.md`.
+
+- Prior evidence preserved: live switching matrix **60/60 directed switches,
+  63 captures, 0 gaps, CMA 11631**.
+- Final pass: concurrent clients rejected while owner completed 300 frames;
+  crashed parent kept inherited worker lease authoritative; recovery capture
+  passed; all five sensors passed exposure/gain round-trip/restore, range
+  clamping and absent unsupported AF/stabilization/flash/orientation controls;
+  one full 20-edge regression route passed 21 captures with 0 gaps and CMA
+  11631. No camera-originated WARNING/BUG; final status idle.
+- Artifacts: `s5k-cis.ko 55c3b031…`, `exynos9820-csis.ko 854db7db…`,
+  runtime `dffb65c1…`, manifest `d6a81b88…`; all exact #16 vermagic and CRC
+  checks pass. Offline: **43 pytest passed**, **52 offline gate tests OK**.
+- Reboots/flashes: **0/0** in this completion pass. PR #126 open/unmerged.
+- Next boundary: **Mission 12** (colour/orientation); do not start it here.
+- BAM-O-METER: **10/10**.
+
 ## 2026-12-19 — Mission 11 continuation: initialization fix, BLOCKED
 
 This entry supersedes the older repeated "latest" labels below. Mission 10

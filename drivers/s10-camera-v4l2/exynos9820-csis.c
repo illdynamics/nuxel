@@ -155,6 +155,58 @@ module_param(interleave, uint, 0644);
 /* The DMA top is shared by all receiver instances. Serialize streams until
  * a common resource manager can arbitrate SRAM, clocks and routing. */
 static DEFINE_MUTEX(csis_stream_lock);
+static struct csis *csis_stream_owner;
+static bool csis_handoff, csis_stop_failed;
+
+/* Fence STREAMON before media graph traversal as well as before clocks/PHY.
+ * The runtime holds its flock across this bounded bind transaction. */
+static int csis_set_handoff(const char *val, const struct kernel_param *kp)
+{
+	bool requested;
+	int ret = kstrtobool(val, &requested);
+
+	if (ret)
+		return ret;
+	mutex_lock(&csis_stream_lock);
+	if (csis_stop_failed)
+		ret = -EIO;
+	else if (csis_stream_owner)
+		ret = -EBUSY;
+	else
+		csis_handoff = requested;
+	mutex_unlock(&csis_stream_lock);
+	return ret;
+}
+
+static const struct kernel_param_ops csis_handoff_ops = {
+	.set = csis_set_handoff,
+	.get = param_get_bool,
+};
+module_param_cb(handoff, &csis_handoff_ops, &csis_handoff, 0600);
+MODULE_PARM_DESC(handoff, "Fence streams during an idle sensor binding transaction");
+
+static int csis_claim_stream(struct csis *c)
+{
+	int ret = 0;
+
+	mutex_lock(&csis_stream_lock);
+	if (csis_stop_failed)
+		ret = -EIO;
+	else if (csis_handoff || csis_stream_owner)
+		ret = -EBUSY;
+	else
+		csis_stream_owner = c;
+	mutex_unlock(&csis_stream_lock);
+	return ret;
+}
+
+static void csis_release_stream(struct csis *c)
+{
+	mutex_lock(&csis_stream_lock);
+	if (csis_stream_owner == c)
+		csis_stream_owner = NULL;
+	mutex_unlock(&csis_stream_lock);
+}
 
 #define CSIS_MIN_WIDTH		64
 #define CSIS_MAX_WIDTH		4608
@@ -186,6 +238,13 @@ struct csis_buffer {
 };
 #define to_csis_buffer(v) container_of(v, struct csis_buffer, vb)
 
+/* One notifier per alternative endpoint: 4.14 complete() otherwise waits
+ * for both 3M3 and 3J1, although only one may own the shared receiver. */
+struct csis_route {
+	struct v4l2_async_notifier notifier;
+	struct csis *csis;
+};
+
 struct csis {
 	struct device *dev;
 	struct device *dma_master, *sysmmu;
@@ -212,6 +271,8 @@ struct csis {
 	struct v4l2_subdev **remotes;
 	unsigned int max_sensors, nr_bound;
 	struct v4l2_async_notifier notifier;
+	struct csis_route *routes;
+	unsigned int registered_routes;
 	struct v4l2_subdev sd;
 	struct media_pad pads[CSIS_NUM_PADS];
 	/* 4.14 has no subdev active-state tracking; keep the sink format here. */
@@ -221,15 +282,6 @@ struct csis {
 	struct video_device vdev;
 	struct media_pad vdev_pad;
 	struct media_pipeline vdev_pipe;
-	/* Per-entity media_pipeline handles are the 4.14 storage contract:
-	 * every entity pointing at a pipeline MUST carry the same pointer.
-	 * A single handle owned only by vdev_pipe is invisible to the sensor
-	 * and CSIS entities, so __media_pipeline_start sets their .pipe to it
-	 * while teardown later dereferences a different/NULL pointer.  Allocate
-	 * an array indexed by mdev entity internal_idx (one + the largest id)
-	 * so every entity in this media_device receives one coherent handle. */
-	struct media_pipeline *entity_pipes;
-	unsigned int entity_pipe_count;
 	struct vb2_queue queue;
 	struct mutex lock;		/* video node and vb2 */
 	struct v4l2_pix_format fmt;
@@ -1109,7 +1161,7 @@ static int csis_set_fmt(struct v4l2_subdev *sd, struct v4l2_subdev_pad_config *c
 	}
 
 	f = csis_find_code(fmt->format.code) ?: &csis_formats[0];
-	w = clamp(ALIGN(fmt->format.width, CSIS_WIDTH_ALIGN), CSIS_MIN_WIDTH, CSIS_MAX_WIDTH);
+	w = clamp_t(u32, ALIGN(fmt->format.width, CSIS_WIDTH_ALIGN), CSIS_MIN_WIDTH, CSIS_MAX_WIDTH);
 	h = clamp_t(u32, fmt->format.height, CSIS_MIN_HEIGHT, CSIS_MAX_HEIGHT);
 
 	sink = csis_get_sink_fmt(c, cfg);
@@ -1184,8 +1236,6 @@ static int csis_start_streaming(struct csis *c)
 	if ((!c->mode5 && !c->mode3p9 && !c->mode3m3 && !c->mode3j1 &&
 	     !c->mode4ha) || vc0_pixel_mode != 1 || interleave != 2)
 		return -EOPNOTSUPP;
-	if (!mutex_trylock(&csis_stream_lock))
-		return -EBUSY;
 	ret = pm_runtime_resume_and_get(c->dev);
 	if (ret < 0)
 		goto err_unlock;
@@ -1275,7 +1325,6 @@ err_slots:
 err_pm:
 	pm_runtime_put(c->dev);
 err_unlock:
-	mutex_unlock(&csis_stream_lock);
 	return ret;
 }
 
@@ -1284,10 +1333,17 @@ static void csis_stop_streaming(struct csis *c)
 	struct media_pad *remote = media_pad_remote_pad_unique(&c->pads[CSIS_PAD_SINK]);
 	unsigned long flags;
 	unsigned int i;
+	int ret = -ENOLINK;
 
 	if (!IS_ERR(remote))
-		v4l2_subdev_call(media_entity_to_v4l2_subdev(remote->entity),
-				 video, s_stream, 0);
+		ret = v4l2_subdev_call(media_entity_to_v4l2_subdev(remote->entity),
+				     video, s_stream, 0);
+	if (ret) {
+		dev_err(c->dev, "sensor shutdown failed: %d; handoff fenced\n", ret);
+		mutex_lock(&csis_stream_lock);
+		csis_stop_failed = true;
+		mutex_unlock(&csis_stream_lock);
+	}
 	msleep(40);
 
 	csis_sync_irqs(c);
@@ -1319,7 +1375,6 @@ static void csis_stop_streaming(struct csis *c)
 			 c->n_done, c->n_dropped, c->n_errors, c->n_csis_errors);
 
 	pm_runtime_put(c->dev);
-	mutex_unlock(&csis_stream_lock);
 }
 
 static const struct v4l2_subdev_video_ops csis_video_ops = {
@@ -1442,81 +1497,19 @@ static void csis_return_buffers(struct csis *c, enum vb2_buffer_state state)
 	}
 }
 
-static struct media_pipeline *csis_entity_pipe(struct csis *c,
-						 struct media_entity *entity)
-{
-	unsigned int idx = entity->internal_idx;
-
-	if (!c->entity_pipes || idx >= c->entity_pipe_count)
-		return NULL;
-	return &c->entity_pipes[idx];
-}
-
-/* 4.14's core expects an entity owner to supply a media_pipeline that is
- * shared by all of its entities.  The downstream tree has no entity state
- * allocation helper, so allocate one slot per internal entity ID after the
- * first media device is registered and size it whenever the IDA grows. */
-static int csis_prepare_entity_pipes(struct csis *c)
-{
-	unsigned int need = c->mdev.entity_internal_idx_max + 1;
-	struct media_pipeline *pipes;
-	unsigned int i;
-
-	if (need <= c->entity_pipe_count)
-		return 0;
-	pipes = kvzalloc(need * sizeof(*pipes), GFP_KERNEL);
-	if (!pipes)
-		return -ENOMEM;
-	for (i = 0; i < need; i++) {
-		if (i < c->entity_pipe_count)
-			pipes[i] = c->entity_pipes[i];
-		else
-			pipes[i].graph.ent_enum.idx_max = 0;
-	}
-	kvfree(c->entity_pipes);
-	c->entity_pipes = pipes;
-	c->entity_pipe_count = need;
-	return 0;
-}
-
 static int csis_vb2_start_streaming(struct vb2_queue *q, unsigned int count)
 {
 	struct csis *c = vb2_get_drv_priv(q);
-	int ret = 0;
+	int ret = csis_claim_stream(c);
 
-	/* Every entity linked into this graph must receive the SAME 4.14
-	 * media_pipeline pointer; using one vdev-only handle made STOP and the
-	 * next STREAMON dereference a pipeline whose entity ownership differed.
-	 * Build/refresh the array while mdev->graph_mutex guards topology. */
-	mutex_lock(&c->mdev.graph_mutex);
-	{
-		struct media_entity *entity;
-
-		/* v4l2_device_unregister_subdev() on 4.14 removes an entity
-		 * without clearing its .pipe.  After a sensor unbind/rebind the
-		 * new graph otherwise hits WARN_ON(entity->pipe && != pipe) and
-		 * returns -EBUSY although every entity has stream_count 0.
-		 * Never disturb a live stream: only clear genuinely idle slots. */
-		media_device_for_each_entity(entity, &c->mdev) {
-			if (entity->stream_count)
-				ret = -EBUSY;
-			else
-				entity->pipe = NULL;
-		}
-	}
-	if (!ret)
-		ret = csis_prepare_entity_pipes(c);
-	mutex_unlock(&c->mdev.graph_mutex);
-	if (!ret)
-		ret = video_device_pipeline_start(&c->vdev,
-						 csis_entity_pipe(c, &c->vdev.entity));
-	if (ret) {
-		dev_err(c->dev, "cannot start the pipeline: %d (vdev_count=%d vdev_pipe=%px vdev_pipeptr=%px csis_count=%d csis_pipe=%px csis_sink_flags=%#x links=%u)\n",
-			ret, c->vdev.entity.stream_count, c->vdev.entity.pipe,
-			c->vdev_pipe.graph.ent_enum.bmap,
-			c->sd.entity.stream_count, c->sd.entity.pipe,
-			c->pads[CSIS_PAD_SINK].flags, c->sd.entity.num_links);
+	if (ret)
 		goto err_buffers;
+	/* The media core shares this stable handle with every graph entity,
+	 * validates enabled links, and clears the pointers on stop/unwind. */
+	ret = video_device_pipeline_start(&c->vdev, &c->vdev_pipe);
+	if (ret) {
+		dev_err(c->dev, "cannot start the pipeline: %d\n", ret);
+		goto err_owner;
 	}
 	ret = csis_start_streaming(c);
 	if (ret)
@@ -1525,6 +1518,8 @@ static int csis_vb2_start_streaming(struct vb2_queue *q, unsigned int count)
 
 err_pipeline:
 	video_device_pipeline_stop(&c->vdev);
+err_owner:
+	csis_release_stream(c);
 err_buffers:
 	csis_return_buffers(c, VB2_BUF_STATE_QUEUED);
 	return ret;
@@ -1537,6 +1532,7 @@ static void csis_vb2_stop_streaming(struct vb2_queue *q)
 	csis_stop_streaming(c);
 	video_device_pipeline_stop(&c->vdev);
 	csis_return_buffers(c, VB2_BUF_STATE_ERROR);
+	csis_release_stream(c);
 }
 
 static const struct vb2_ops csis_vb2_ops = {
@@ -1555,7 +1551,7 @@ static void csis_try_pix(struct v4l2_pix_format *p)
 	const struct csis_format *f = csis_find_fourcc(p->pixelformat) ?: &csis_formats[0];
 
 	p->pixelformat = f->fourcc;
-	p->width = clamp(ALIGN(p->width, CSIS_WIDTH_ALIGN), CSIS_MIN_WIDTH, CSIS_MAX_WIDTH);
+	p->width = clamp_t(u32, ALIGN(p->width, CSIS_WIDTH_ALIGN), CSIS_MIN_WIDTH, CSIS_MAX_WIDTH);
 	p->height = clamp_t(u32, p->height, CSIS_MIN_HEIGHT, CSIS_MAX_HEIGHT);
 	p->field = V4L2_FIELD_NONE;
 	p->colorspace = V4L2_COLORSPACE_RAW;
@@ -1710,11 +1706,11 @@ static int csis_create_sensor_link(struct v4l2_subdev *sd, struct media_pad *sin
 static int csis_notify_bound(struct v4l2_async_notifier *n, struct v4l2_subdev *sd,
 			     struct v4l2_async_subdev *asd)
 {
-	struct csis *c = container_of(n, struct csis, notifier);
+	struct csis *c = container_of(n, struct csis_route, notifier)->csis;
 
-	if (c->nr_bound >= c->max_sensors) {
-		dev_err(c->dev, "more sensors bound than endpoints were parsed\n");
-		return -EINVAL;
+	if (c->nr_bound) {
+		dev_err(c->dev, "receiver already has a sensor; hand off the peer first\n");
+		return -EBUSY;
 	}
 	c->remotes[c->nr_bound++] = sd;
 	INIT_LIST_HEAD(&sd->entity.links);
@@ -1724,7 +1720,7 @@ static int csis_notify_bound(struct v4l2_async_notifier *n, struct v4l2_subdev *
 static void csis_notify_unbind(struct v4l2_async_notifier *n, struct v4l2_subdev *sd,
 			       struct v4l2_async_subdev *asd)
 {
-	struct csis *c = container_of(n, struct csis, notifier);
+	struct csis *c = container_of(n, struct csis_route, notifier)->csis;
 	unsigned int i;
 
 	for (i = 0; i < c->nr_bound; i++) {
@@ -1750,9 +1746,27 @@ static void csis_notify_unbind(struct v4l2_async_notifier *n, struct v4l2_subdev
 
 static int csis_notify_complete(struct v4l2_async_notifier *n)
 {
-	struct csis *c = container_of(n, struct csis, notifier);
+	struct csis *c = container_of(n, struct csis_route, notifier)->csis;
+	struct v4l2_subdev_format fmt = { .which = V4L2_SUBDEV_FORMAT_ACTIVE };
+	const struct csis_format *format;
 	unsigned int i;
 	int ret;
+
+	if (c->nr_bound != 1 || vb2_is_busy(&c->queue))
+		return -EBUSY;
+	ret = v4l2_subdev_call(c->remotes[0], pad, get_fmt, NULL, &fmt);
+	if (ret)
+		return ret;
+	format = csis_find_code(fmt.format.code);
+	if (!format)
+		return -EINVAL;
+	/* A new sensor has its qualified default mode. Align all three
+	 * ACTIVE formats before publishing the graph; retain link validation. */
+	c->fmt_sink = fmt.format;
+	c->fmt.width = fmt.format.width;
+	c->fmt.height = fmt.format.height;
+	c->fmt.pixelformat = format->fourcc;
+	csis_try_pix(&c->fmt);
 
 	ret = v4l2_device_register_subdev_nodes(&c->v4l2_dev);
 	if (ret)
@@ -2103,15 +2117,35 @@ static int csis_probe(struct platform_device *pdev)
 	ret = csis_parse_dt(c);
 	if (ret)
 		goto err_reg_video;
-	ret = v4l2_async_notifier_register(&c->v4l2_dev, &c->notifier);
-	if (ret)
+	c->routes = devm_kcalloc(dev, c->nr_sensors, sizeof(*c->routes), GFP_KERNEL);
+	if (!c->routes) {
+		ret = -ENOMEM;
 		goto err_reg_video;
+	}
+	for (i = 0; i < c->nr_sensors; i++) {
+		struct csis_route *route = &c->routes[i];
+
+		route->csis = c;
+		route->notifier.subdevs = &c->notifier.subdevs[i];
+		route->notifier.num_subdevs = 1;
+		route->notifier.bound = csis_notify_bound;
+		route->notifier.unbind = csis_notify_unbind;
+		route->notifier.complete = csis_notify_complete;
+		ret = v4l2_async_notifier_register(&c->v4l2_dev, &route->notifier);
+		if (ret)
+			goto err_notifiers;
+		c->registered_routes++;
+	}
 	dev_info(dev, "shared stream owner arbitration enabled (one camera at a time)\n");
 	c->dbg = debugfs_create_dir(dev_name(dev), NULL);
 	debugfs_create_file("regs", 0444, c->dbg, c, &csis_regs_fops);
 	dev_info(dev, "waiting for the sensor (needs s10-isppre-hold.ko to keep the ISPPRE domain on)\n");
 	return 0;
 
+err_notifiers:
+	while (c->registered_routes)
+		v4l2_async_notifier_unregister(&c->routes[--c->registered_routes].notifier);
+	csis_unregister(c);
 err_reg_video:
 	video_unregister_device(&c->vdev);
 err_reg_sd:
@@ -2133,7 +2167,8 @@ static int csis_remove(struct platform_device *pdev)
 
 	debugfs_remove_recursive(c->dbg);
 
-	v4l2_async_notifier_unregister(&c->notifier);
+	while (c->registered_routes)
+		v4l2_async_notifier_unregister(&c->routes[--c->registered_routes].notifier);
 	csis_unregister(c);
 	video_unregister_device(&c->vdev);
 	v4l2_device_unregister_subdev(&c->sd);
@@ -2141,9 +2176,6 @@ static int csis_remove(struct platform_device *pdev)
 	media_entity_cleanup(&c->sd.entity);
 	v4l2_device_unregister(&c->v4l2_dev);
 	media_device_cleanup(&c->mdev);
-	kvfree(c->entity_pipes);
-	c->entity_pipes = NULL;
-	c->entity_pipe_count = 0;
 	return 0;
 }
 

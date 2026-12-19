@@ -388,7 +388,11 @@ class SwitchArbitration(unittest.TestCase):
         self.saved = (runtime.SWITCH_DIR, runtime.SWITCH_MUTEX, runtime.SWITCH_OWNER, runtime.SWITCH_UID, runtime.BUS,
                       runtime.MODULE, runtime.verify_loaded, runtime.subdev_names,
                       runtime.write_sysfs, runtime.wait_driver, runtime.wait_unbound,
-                      runtime.bound)
+                      runtime.bound, runtime.open_camera_clients)
+        runtime.open_camera_clients = lambda: []
+        fence = root / 'module/exynos9820_csis/parameters'
+        fence.mkdir(parents=True)
+        (fence / 'handoff').write_text('N\n')
         runtime.SWITCH_DIR = str(root / 'run')
         runtime.SWITCH_UID = os.getuid()
         runtime.SWITCH_MUTEX = str(root / 'run/switch.lock')
@@ -426,7 +430,7 @@ class SwitchArbitration(unittest.TestCase):
     def tearDown(self):
         for key, value in zip(('SWITCH_DIR', 'SWITCH_MUTEX', 'SWITCH_OWNER', 'SWITCH_UID', 'BUS', 'MODULE',
                                'verify_loaded', 'subdev_names', 'write_sysfs',
-                               'wait_driver', 'wait_unbound', 'bound'), self.saved):
+                               'wait_driver', 'wait_unbound', 'bound', 'open_camera_clients'), self.saved):
             setattr(runtime, key, value)
 
     def test_switch_helpers_are_permission_neutral(self):
@@ -447,7 +451,7 @@ class SwitchArbitration(unittest.TestCase):
         self.assertIn('mutex_trylock(&s5k_arbitration_lock)', src)
         self.assertIn('static struct s5k *s5k_stream_owner;', src)
         self.assertIn('s->mclk_mux_enabled', src)
-        self.assertIn('s5k_stop_streaming(s);\n\t\ts5k_arbitration_release(s);', src)
+        self.assertIn('pm_runtime_put_sync_suspend(dev)', src)
         self.assertIn('if (s->stream_active)\n\t\t\tret = -EBUSY;', src)
         self.assertIn('s5k_arbitration_release(s);\n\t\treturn ret;', src)
         cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
@@ -483,11 +487,12 @@ static int lock_held, pmget, pmput, fail;
 static int ctrl_held;
 #define to_s5k(sd) ((sd)->s)
 static int s5k_start_streaming(struct s5k *s);
-static void s5k_stop_streaming(struct s5k *s);
+static int s5k_stop_streaming(struct s5k *s);
 #define DEFINE_MUTEX(x) int x
 #define mutex_trylock(m) ((void)(m), lock_held ? 0 : (lock_held = 1, 1))
 #define mutex_unlock(m) do { if ((void *)(m) == (void *)&s5k_arbitration_lock) { assert(lock_held); lock_held = 0; } else { if ((void *)(m) == (void *)&ctrl_held) { assert(ctrl_held); ctrl_held = 0; } } } while (0)
-#define mutex_lock(m) do { assert(!ctrl_held); ctrl_held = 1; } while (0)
+#define mutex_lock(m) do { if ((void *)(m) == (void *)&s5k_arbitration_lock) { assert(!lock_held); lock_held=1; } else { assert(!ctrl_held); ctrl_held=1; } } while (0)
+#define pm_runtime_suspended(d) (1)
 #define i2c_adapter_id(a) ((a)->nr)
 #define dev_err(...) ((void)0)
 #define pm_runtime_resume_and_get(d) (pmget++, fail == 1 ? -EIO : 0)
@@ -502,7 +507,7 @@ int main(void) {
     struct v4l2_subdev a = {&sa}, b = {&sb};
     sa.ctrl_handler.lock = sb.ctrl_handler.lock = &ctrl_held;
     sa.sd = a; sb.sd = b; sa.model = sb.model = &m; sa.mode = sb.mode = &mo;
-    assert(s5k_s_stream(&a, 1) == 0 && lock_held && sa.stream_active);
+    assert(s5k_s_stream(&a, 1) == 0 && !lock_held && sa.stream_active);
     assert(s5k_s_stream(&b, 1) == -EBUSY && sa.stream_active);
     assert(s5k_s_stream(&a, 1) == -EBUSY && sa.stream_active);
     assert(s5k_s_stream(&a, 0) == 0 && !lock_held && !sa.stream_active);
@@ -511,12 +516,12 @@ int main(void) {
         assert(pmget == pmput);
     }
     fail = 0;
-    assert(s5k_s_stream(&b, 1) == 0 && lock_held && sb.stream_active);
+    assert(s5k_s_stream(&b, 1) == 0 && !lock_held && sb.stream_active);
     assert(s5k_s_stream(&b, 0) == 0 && !lock_held && !sb.stream_active);
     return 0;
 }
 """
-        mid = '''\nstatic int s5k_start_streaming(struct s5k *s) {\n    int ret = s5k_arbitration_acquire(s); if (ret) return ret;\n    pmget++; if (fail == 1) { pmput++; s5k_arbitration_release(s); return -EIO; }\n    if (fail == 2) { pmput++; s5k_arbitration_release(s); return -EIO; }\n    if (fail == 3) { pmput++; s5k_arbitration_release(s); return -EIO; }\n    return 0;\n}\nstatic void s5k_stop_streaming(struct s5k *s) { pmput++; }\n'''
+        mid = '''\nstatic int s5k_start_streaming(struct s5k *s) {\n    int ret = s5k_arbitration_acquire(s); if (ret) return ret;\n    pmget++; if (fail == 1) { pmput++; s5k_arbitration_release(s); return -EIO; }\n    if (fail == 2) { pmput++; s5k_arbitration_release(s); return -EIO; }\n    if (fail == 3) { pmput++; s5k_arbitration_release(s); return -EIO; }\n    return 0;\n}\nstatic int s5k_stop_streaming(struct s5k *s) { pmput++; return 0; }\n'''
         c.write_text(head + lk + '\n' + mid + sstream + tail)
         subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-o', str(c.with_suffix('')), str(c)], check=True)
         subprocess.run([str(c.with_suffix(''))], check=True)
@@ -576,54 +581,67 @@ int main(void) {
         self.assertEqual(self.bound, {'0-0010', '1-002d', '6-0010'})
         self.assertFalse(runtime.switch_status()['busy'])
 
-    def test_pipeline_handle_is_reinitialised_only_when_idle(self):
-        # A pipeline handle left unused at .streaming_count == 0 after
-        # unbind/rebind must rebuild its graph arena; a held handle is not
-        # disturbed and gets the core EBUSY result.
+    def test_pipeline_wrapper_preserves_core_ownership(self):
         hdr = (ROOT / 'drivers/s10-camera-v4l2/s10-compat.h').read_text()
         st = hdr.index('static inline int video_device_pipeline_start')
-        en = hdr.index('\n}\n', st) + 3
-        fn = hdr[st:en]
+        fn = hdr[st:hdr.index('\n}\n', st) + 3]
         c = self.root / 'pipeline.c'
         c.write_text(r'''
 #include <assert.h>
-#include <string.h>
-struct media_entity_enum { void *bmap; };
-struct media_graph { struct media_entity_enum ent_enum; int top; };
-struct media_pipeline { int streaming_count; struct media_graph graph; };
-struct media_entity { int busy; int stream_count; struct media_pipeline *pipe; };
-struct video_device { struct media_entity entity; struct media_pipeline pipe; };
-static int starts, cleanup, busy;
-static void media_entity_enum_cleanup(struct media_entity_enum *e) { assert(e->bmap); cleanup++; e->bmap=0; }
-static int media_pipeline_start(struct media_entity *entity, struct media_pipeline *pipe) {
-    starts++;
-    if (busy) { pipe->streaming_count = 1; return -16; }
-    pipe->streaming_count=1;
-    pipe->graph.ent_enum.bmap=(void*)0x1;
-    entity->pipe=pipe;
-    entity->stream_count=1;
-    return 0;
+struct media_pipeline { int streaming_count; void *bitmap; };
+struct media_entity { struct media_pipeline *pipe; };
+struct video_device { struct media_entity entity; };
+static int result;
+static struct media_pipeline *observed;
+static int media_pipeline_start(struct media_entity *e, struct media_pipeline *p) {
+    observed=p; if (!result) e->pipe=p; return result;
 }
 ''' + fn + r'''
 int main(void) {
     struct video_device v={0};
-    struct media_pipeline p={.graph.ent_enum.bmap=(void*)0x2};
-    assert(video_device_pipeline_start(&v,&p)==0);
-    assert(cleanup==1 && starts==1 && v.pipe.streaming_count==1 && v.pipe.graph.ent_enum.bmap);
-    assert(&v.pipe == v.entity.pipe && v.pipe.graph.ent_enum.bmap);
-    p.streaming_count=0; v.entity.stream_count=0; v.entity.pipe=NULL;
-    busy=1;
+    struct media_pipeline p={1,(void*)1};
+    assert(!video_device_pipeline_start(&v,&p));
+    assert(observed==&p && v.entity.pipe==&p);
+    result=-16;
     assert(video_device_pipeline_start(&v,&p)==-16);
-    assert(v.pipe.streaming_count==1);
-    v.pipe.streaming_count=0; v.pipe.graph.ent_enum.bmap=NULL;
-    busy=0;
-    assert(video_device_pipeline_start(&v,&p)==0);
-    assert(v.pipe.graph.ent_enum.bmap && v.entity.pipe==&v.pipe);
+    assert(p.streaming_count==1 && p.bitmap==(void*)1 && v.entity.pipe==&p);
     return 0;
 }
 ''')
         subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-o', str(c.with_suffix('')), str(c)], check=True)
         subprocess.run([str(c.with_suffix(''))], check=True)
+
+    def test_open_client_or_missing_fence_refuses_before_mutation(self):
+        self.bound.update(('0-0010', '1-002d', '6-0010'))
+        before = self.bound.copy()
+        runtime.open_camera_clients = lambda: [123]
+        with self.assertRaisesRegex(ValueError, 'close native camera clients'):
+            runtime.acquire_switch('rear_tele')
+        self.assertEqual(self.bound, before)
+        fence = runtime.MODULE / 'exynos9820_csis/parameters/handoff'
+        self.assertEqual(fence.read_text(), 'N\n')
+        fence.unlink()
+        with self.assertRaisesRegex(ValueError, 'lacks the kernel handoff fence'):
+            runtime.acquire_switch('rear_tele')
+        self.assertEqual(self.bound, before)
+        self.assertFalse(runtime.switch_status()['busy'])
+
+    def test_shared_receiver_peer_rollback(self):
+        self.bound.update(('0-0010', '1-002d', '2-0010'))
+        before = self.bound.copy()
+        original = runtime.write_sysfs
+        def fail_bind(path, value):
+            if path.name == 'bind' and value == '6-002d':
+                raise OSError('injected tele bind failure')
+            original(path, value)
+        runtime.write_sysfs = fail_bind
+        with self.assertRaisesRegex(OSError, 'injected tele bind failure'):
+            runtime.acquire_switch('rear_tele')
+        self.assertEqual(self.bound, before)
+        runtime.write_sysfs = original
+        lease = runtime.acquire_switch('rear_tele')
+        self.assertEqual(self.bound, {'1-002d', '6-002d'})
+        runtime.release_switch(lease, 'rear_tele')
 
     def test_csis_shared_sink_link_is_enabled(self):
         cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
@@ -639,7 +657,7 @@ int main(void) {
         self.assertNotIn('chown', src)
         self.assertNotIn('os.system', src)
         self.assertIn('--status', src)
-        self.assertIn('exclusive switch lease', src)
+        self.assertIn('pass_fds=(lease.fileno(),)', src)
 
 
 if __name__ == '__main__':
