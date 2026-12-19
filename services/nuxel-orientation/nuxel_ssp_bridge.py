@@ -813,13 +813,14 @@ class Bridge:
             wire = _gnss_version.version_request(seq & 0xFF, seq, tl_seq, reliable_seq)
             self._write_all_tty(wire)
             self.tx_seq = (self.tx_seq + 1) & 0xFF
-            # Arm the correlated-receive state for this request.
+            # Arm the correlated-receive state for this request (bounded).
             self._gnss_pending = {
                 "token": token,
                 "seq": seq,
                 "meif_seq_on_wire": (seq & 0xFF00) | ((seq + 1) & 0xFF),
                 "firmware_generation": firmware_gen,
                 "started": time.monotonic(),
+                "deadline": time.monotonic() + 10.0,
             }
             self.stats["gnss_requests"] = self.stats.get("gnss_requests", 0) + 1
             if self.args.verbose:
@@ -841,7 +842,17 @@ class Bridge:
         """
         if not self._gnss_transport_ready() or self.tty_fd is None:
             return
-        if not getattr(self, "_gnss_pending", None):
+        pending = getattr(self, "_gnss_pending", None)
+        if not pending:
+            return
+        # Bounded deadline: a request that never correlates publishes a timeout
+        # result instead of hanging indefinitely.
+        if time.monotonic() > pending["deadline"]:
+            self._publish_gnss_result({
+                "token": pending["token"], "ok": False,
+                "error": "version response timeout"})
+            log("gnss version response timeout (token=%s)" % pending["token"])
+            self._gnss_pending = None
             return
         try:
             chunk = os.read(self.tty_fd, 4096)

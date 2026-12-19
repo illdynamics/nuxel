@@ -70,3 +70,69 @@ def decode_version_fields(method_id, sub_id, payload):
     if not isinstance(payload, bytes) or len(payload) != 7:
         raise ValueError('version fields require exactly seven bytes')
     return VersionFields(*struct.unpack('<BBBI', payload))
+
+
+# ---------------------------------------------------------------------------
+# Firmware GetVersion (RPC-0 -> RPC-3) — the genuine runtime version envelope.
+#
+# This is the CORRECT BCM47752 firmware version query, distinct from the GNSS
+# application ``gcm_get_version`` (RPC-30, family 0x00 sub 0x00) above.  The
+# latter requires the GNSS core to be booted (GPSD:CORE_ON + GNSS firmware
+# download) and is used for acquisition; the former is answered by the
+# sensor-hub firmware and is the "genuine version response" the transport
+# milestone requires.
+#
+# Recovered from the matched lhd/gpsd (see nuxel_bbd_flash.c) and captured
+# GENUINELY on the BCM47752 in this session (hardware, correlated via sync
+# token + reliable ACK):
+#
+#   request : reliable TL packet, RPC id 0, EMPTY body
+#             (autobaud 32 x 0x80 + internal sync {0x00,token} first)
+#   response: RPC id 3, payload = 3 x LE32
+#             ROM  phase: b0 75 47 00 7c 52 04 00 00 00 00 00
+#                         w0=0x004775b0 w1=0x0004527c w2=0x00000000
+#             app  phase: b0 75 47 00 1f 43 06 00 00 00 00 00
+#                         w0=0x004775b0 w1=0x0006431f w2=0x00000000
+# ---------------------------------------------------------------------------
+
+RPC_GET_VERSION = 0           # firmware GetVersion request (empty body)
+RPC_GET_VERSION_RESPONSE = 3  # firmware GetVersion response (3 x LE32)
+
+EXPECTED_ASIC_VERSION = 0x004775B0
+
+
+def firmware_get_version_request(tl_sequence, reliable_sequence):
+    """Build the reliable RPC-0 GetVersion request (autobaud+sync preceded)."""
+    _sequence(tl_sequence, 255)
+    _sequence(reliable_sequence, 255)
+    record = build_rpc_packet(RPC_GET_VERSION, b"")
+    return build_frame(tl_sequence, record, FLAG_RELIABLE_PACKET,
+                       {FLAG_RELIABLE_PACKET: reliable_sequence})
+
+
+@dataclass(frozen=True)
+class FirmwareVersion:
+    """A genuine BCM47752 firmware GetVersion response (RPC id 3).
+
+    ``asic`` is the ASIC word (0x004775b0 for the BCM47752), ``image`` is the
+    firmware/ROM image version word, and ``original`` is the reserved word.
+    """
+
+    asic: int
+    image: int
+    original: int
+
+
+def decode_firmware_version(rpc_id, payload):
+    """Decode an RPC-3 GetVersion response payload (3 x LE32), fail closed.
+
+    Strict: only RPC id 3 with an exactly-12-byte payload is a valid version
+    response.  Anything else raises ValueError; a decoded record alone does not
+    establish correlation (the transport supplies that via sync + reliable ACK).
+    """
+    if rpc_id != RPC_GET_VERSION_RESPONSE:
+        raise ValueError("not a firmware GetVersion response")
+    if not isinstance(payload, bytes) or len(payload) != 12:
+        raise ValueError("GetVersion response requires exactly 12 bytes")
+    w0, w1, w2 = struct.unpack("<III", payload)
+    return FirmwareVersion(asic=w0, image=w1, original=w2)
