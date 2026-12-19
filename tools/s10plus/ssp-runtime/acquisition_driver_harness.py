@@ -107,7 +107,7 @@ class AcquisitionDriverHarness(AsicConfigHarness):
                 self.completed = True
                 uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
                 return
-        self.uc.hook_add(UC_HOOK_CODE, hook)
+        self._add_complete_hook = self.uc.hook_add(UC_HOOK_CODE, hook)
 
     def construct_real_config(self) -> int:
         """Build the real beyond2lte config object (ctr + identity + gps.xml)."""
@@ -469,6 +469,89 @@ class AcquisitionDriverHarness(AsicConfigHarness):
         if n <= 0 or n > 0x1000:
             return b""
         return bytes(self.uc.mem_read(start, n))
+
+    def run_receiver_parameters_capture_transport(self, chip_type="production",
+                                                   count=80000000,
+                                                   receiver_adapter=True):
+        """Drive the walk capturing the FINAL transport send (buffer, length).
+
+        Unlike run_receiver_parameters_real, this does NOT short-circuit
+        GlMeSrdTransaction::Complete: Complete runs for real and flushes the
+        bit-packed body through SendTransaction (0x496c64) to the transport
+        send (vtable +24 on [pm+152]). The transport send is stubbed to capture
+        (buffer_ptr, length) without emitting hardware bytes.
+
+        Returns (adds, completed, err, family, send_captures) where
+        send_captures is a list of (buffer_ptr, length, bytes) tuples.
+        """
+        from unicorn import UC_HOOK_CODE
+        from unicorn.arm64_const import (UC_ARM64_REG_X0, UC_ARM64_REG_X1,
+                                         UC_ARM64_REG_X2, UC_ARM64_REG_X3,
+                                         UC_ARM64_REG_X4, UC_ARM64_REG_X30,
+                                         UC_ARM64_REG_PC)
+        from asic_config_tables import normalize_rf_type_for_config
+        if chip_type == "pike":
+            rf_enum = 0x22
+        elif chip_type == "ext_lna":
+            rf_enum = 0x23
+        elif chip_type == "production":
+            rf_enum = normalize_rf_type_for_config(0x23)
+        else:
+            raise ValueError("unknown chip_type %r" % (chip_type,))
+        cfg = self.construct_asic_config(self.asic_version)
+        self._run_fn(FN_SET_HW_ASIC_VERSION, cfg, self.asic_version,
+                     count=2000000)
+        self.set_rf_type(cfg, rf_enum)
+        self.set_config_parameters(cfg, self._load_gps_xml())
+        family = struct.unpack("<I", self.uc.mem_read(cfg + 8, 4))[0]
+        mgr, err = self.construct_real_transaction_manager(cfg)
+        if err:
+            return [], False, "manager ctor: %s" % err, family, []
+        recv = None
+        if receiver_adapter:
+            recv, err = self.construct_receiver_adapter(cfg)
+            if err:
+                return [], False, "receiver adapter: %s" % err, family, []
+        prog, recv, err = self.construct_real_programmer(cfg, recv)
+        if err:
+            return [], False, "programmer ctor: %s" % err, family, []
+        self.add_calls = []
+        self.completed = False
+        sends = []
+
+        # Remove the short-circuit Add/Complete hook so the real bit-packer
+        # executes; install a non-short-circuiting Add-capture + transport
+        # send capture hook instead.
+        self.uc.hook_del(self._add_complete_hook)
+
+        def capture_hook(uc_, addr, sz, user):
+            if addr == ADDR_ADD:
+                m = uc_.reg_read(UC_ARM64_REG_X1) & 0xFFFFFFFF
+                sp_ = uc_.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
+                pp = uc_.reg_read(UC_ARM64_REG_X3)
+                pl = uc_.reg_read(UC_ARM64_REG_X4) & 0xFFFFFFFF
+                p = bytes(uc_.mem_read(pp, pl)) if pl and pp else b""
+                self.add_calls.append((m, sp_, p, pl))
+                return  # do NOT short-circuit; let Add execute
+            if addr == ADDR_COMPLETE:
+                self.completed = True
+                return  # do NOT short-circuit; let Complete flush
+            if addr == 0x496dfc:  # SendTransaction transport-send call site
+                x1 = uc_.reg_read(UC_ARM64_REG_X1)
+                x2 = uc_.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
+                sends.append((x1, x2, bytes(uc_.mem_read(x1, x2))))
+                uc_.reg_write(UC_ARM64_REG_PC, uc_.reg_read(UC_ARM64_REG_X30))
+                return
+        hd = self.uc.hook_add(UC_HOOK_CODE, capture_hook)
+        try:
+            err = self._call_fn(FN_PROGRAM_RECEIVER_PARAMETERS, prog, mgr, cfg,
+                                0, 0, count=count)
+        finally:
+            self.uc.hook_del(hd)
+            # Re-install the short-circuit hook for subsequent runs.
+            self._install_add_hook()
+        return list(self.add_calls), self.completed, err, family, sends
+
 
 if __name__ == "__main__":
     import json
