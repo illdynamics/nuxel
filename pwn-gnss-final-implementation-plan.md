@@ -86,3 +86,43 @@ Maps, UI or reboot acceptance. See the Session XXIV section in
   verified BOOT image and execute the supervised TWRP/recovery flash. No
   RPC-30 response, RF/CNTIN acceptance, satellite observation, fix, provider,
   Maps, Settings, suspend/resume or reboot qualification was obtained.
+
+## Session XXX (2026-12-19 17:10 CET) — TWRP flash handoff (exact commands)
+
+### Candidate and rollback (already on handset, verified)
+- Candidate BOOT: `/root/gnss-op29/boot-to-flash.img`
+  SHA256 `d3430cb7f84b1cb01cfb0cfa0f2de053d64210387782b22556d1f55191abce1f`
+- Rollback BOOT (known-good #16 CMA256): `/root/gnss-op29/boot-restore.img`
+  SHA256 `7d25e1ff6efae58a29f6b3249259225eaf1e11e304d1ae6fcc8693f45070ba96`
+- Target partition: `sda14` / `/dev/block/by-name/boot` (PARTNAME=boot, 57671680 B).
+
+### Owner physical action (required — only outstanding blocker)
+1. With the handset powered on, hold **Volume Up + Bixby + Power** until TWRP
+   (3.7.0_9-2) starts. This is the only verified recovery entry; there is no
+   software BCB tool and the phone is not exposing ADB in normal Nuxel mode.
+2. Once TWRP boots, the host `adb devices` must show `R58M75KDB2X` (beyond2lte).
+
+### Flash commands (execute once TWRP ADB is reachable, from the macOS host)
+```bash
+adb push boot-to-flash.img /tmp/boot-to-flash.img
+adb shell "sha256sum /tmp/boot-to-flash.img"   # must equal d3430cb7...
+# verify by-name mapping is sda14 before writing:
+adb shell "readlink -f /dev/block/by-name/boot"
+adb shell "dd if=/tmp/boot-to-flash.img of=/dev/block/by-name/boot bs=1M conv=fsync && sync"
+# readback + byte-compare:
+adb shell "dd if=/dev/block/by-name/boot bs=1M | sha256sum"   # must equal d3430cb7...
+adb shell "reboot"
+```
+
+### Post-boot acceptance (normal Nuxel must boot)
+- SSH `root@10.11.12.99` reachable; `uname -r` expected
+  `4.14.253-g73727632c863-dirty` (version unchanged, patch is source-only).
+- `CONFIG_CMA_SIZE_MBYTES=256` / CmaTotal 360448 kB (confirm via /proc/config.
+- `dmesg | grep -i "nuxel diag"` must include `peer_rx_packets=` line (proves
+  patched kernel is running).
+- GPU/display, camera, sensors/auto-rotation, networking/telephony all healthy.
+
+### Failure branch
+- If it fails to boot: Vol Up + Bixby + Power back to TWRP, then flash
+  `/root/gnss-op29/boot-restore.img` to the same partition (identical commands,
+  substituting the file and SHA `7d25e1ff...`). Capture pstore/dmesg evidence.
