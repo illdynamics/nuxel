@@ -1,0 +1,21 @@
+{
+  "sensor": "S5K3P9",
+  "role": "rear_wide",
+  "bayer": "grbg10le",
+  "width": 2304,
+  "height": 1728,
+  "fps": 60,
+  "black_level": 64,
+  "white_level": 1023,
+  "red_gain": 1.0,
+  "green_gain": 1.0,
+  "blue_gain": 1.0,
+  "orientation": "clockwise",
+  "scale_width": 1920,
+  "scale_height": 1080,
+  "output_format": "NV12",
+  "exposure": 12139,
+  "gain": 128,
+  "calibrated": false,
+  "note": "visual black/white/gain pending; prior 'all white' was a dark-scene calibration misapplication"
+}

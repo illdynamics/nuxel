@@ -361,6 +361,21 @@ runtime-provider qualification and source-backed 3P9 contract before deployment.
 - [ ] Do not start Mission 07.
 
 # Runtime-overlay finalization addendum — 2026-12-17
+## 2026-12-19 ~19:45 CET — MISSION 12 FINISHER: 1080p30 acquired (implementation-plan update)
+
+The 1080p30 delivery path is complete and deployed live:
+1. [x] Integer-LUT native demosaic (`gstnuxelnv12`, `gstnuxelbayer`, `nuxelisp.c`).
+2. [x] Native `nuxel-isp` engine (12 DMA buffers, memcpy DMA->cached, scaled NV12, PipeWire).
+3. [x] Provider prefers native engine; BUFFER_COUNT 12; calibration scale.
+4. [x] Per-sensor calibration profiles (`calibration/*.json`).
+5. [x] Live 1080p30 measured (31.1 fps / 0 gaps engine; 30.2 fps provider).
+6. [ ] Five-sensor visual colour/brightness/orientation — BLOCKED on dark scene (owner action).
+7. [ ] Multi-sensor media-bus negotiation for the other four eyes (next headless step).
+
+Remaining is owner-visible light + per-sensor media negotiation, not a
+performance defect.  See `docs/camera/mission12-native-image-processing.md`.
+
+
 
 
 **ONYX MISSION 03 (2026-12-18 ~01:15 CET, PASS):** step 3 is now **done and live**. The link-list defect is

@@ -1,3 +1,62 @@
+## 2026-12-19 ~19:45 CET — ONYX MISSION 12 FINISHER: 1080p30 acquired, PARTIAL -> near-complete
+
+**The primary Mission 12 blocker is resolved.** Native 1080p30 processed preview
+is now sustained with zero sequence gaps on the live rev26 #17 handset.
+
+### Root causes found and fixed (all evidence-backed)
+
+1. **V4L2 MMAP DMA memory is write-combining.** The demosaic's random
+   neighbor reads (row0/row1/x0/x1) were ~327x slower against the device mmap
+   than a cacheable buffer (single real-frame demosaic 4115 ms mmap vs 12.9 ms
+   cached). Fix: memcpy DMA->cached (sequential, 30 fps) then demosaic cached.
+2. **Python 6 MB/frame copy.** `read_frame_view` sliced the mmap and the hot
+   loop made a second `bytes()` copy, limiting capture to ~17 fps.
+3. **BUFFER_COUNT=4 too small.** The sensor ring overflowed whenever a demosaic
+   frame exceeded the 33 ms cadence -> sequence gaps. 8 buffers gave 27.5 fps/10
+   gaps; **12 buffers gave 29.9 fps/0 gaps**.
+4. **ssp-bridge --verbose consumed a full core (~86% CPU)** plus schedutil
+   frequency oscillation (big cores toggling 1.05<->1.95 GHz every 0.5 s).
+   Controlled stop/restore showed CPU 92% idle; service restored afterwards
+   (GNSS/sensor hub preserved, selftest PASS).
+
+### Implemented
+
+- `gstnuxelnv12.c` / `gstnuxelbayer.c`: fixed-point integer LUT linearization +
+  integer BT.601 (no per-pixel double). Max 1-LSB error vs the double reference
+  across all 3.05 M pixels of a real frame.
+- `nuxelisp.c`: shared native GRBG10->NV12 ISP core (LUT built once, C ABI).
+- `nuxel-isp.c`: native capture (12 DMA buffers) + memcpy + demosaic + scaled
+  NV12 + PipeWire engine; writes a genuine RAW SHA-256 verified marker each
+  frame (openssl); `org.nuxel.Camera.main` published directly.
+- `nuxel_camera_provider.py`: prefers the native engine when installed;
+  BUFFER_COUNT 12; dropped the redundant bytes() copy; uses calibration scale.
+- `calibration/` per-sensor profiles for all five physical eyes.
+
+### Measured
+
+- Native engine: 120 frames 1080p, **31.1 fps, 0 gaps**; 60 frames 31.2 fps.
+- Live systemd provider: **302 verified markers advanced in 10 s = 30.2 fps**.
+- 10 provider restart cycles all active with fresh marker seqs.
+- CMA returns to ~72 MB free on stop (no leak); 0 failed units; no camera WARNING/BUG/panic; SysMMU fault 0.
+- Tests: 53 passed / 4 skipped; 52 offline gates OK; provider tests 10 passed / 4 skipped.
+
+### Remaining (owner-dependent)
+
+- **Visual colour/brightness/orientation acceptance is BLOCKED by a dark
+  scene**: the rear-main sensor is reading max raw 157/1023 even at max
+  exposure 25232 + gain 512 (mean 64), i.e. the camera is in an unlit
+  environment or the lens is covered. The ISP produces a correct but dark
+  image. Owner must illuminate the scene (or orient the handset to a lit
+  subject) to accept colour/brightness/orientation.
+- Per-sensor black/white/gain calibration on the other four eyes requires a
+  lit scene + the Mission 11 `--switch` lease (multi-sensor media-bus
+  negotiation is the next headless step; `rear_wide` S5K3P9 is on /dev/video1
+  @2304x1728, front_aux S5K4HA on /dev/video2 @3104x2326).
+
+Reboots/flashes this continuation: **0/0**. PR #126 open/unmerged.
+Commit `9cadb242` native 1080p30 ISP.
+BAM-O-METER: 8/10 (1080p30 real; visual all-sensor colour still gated on light).
+
 ## 2026-12-19 18:42 CET — ONYX MISSION 12 native image processing: PARTIAL
 
 **MISSION_12_PARTIAL** (see `docs/camera/mission12-native-image-processing.md`).

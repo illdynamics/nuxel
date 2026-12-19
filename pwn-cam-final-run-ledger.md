@@ -112,6 +112,41 @@ MISSION 10 was stopped before any implementation because its prerequisite is not
 **Result: MISSION 10 = BLOCKED at prerequisite gate.** Next prerequisite action: resolve Mission 09 (and its Mission 08/07 prerequisites) to PASS/ALREADY_VERIFIED with real RAW evidence, then start S5K4HA implementation (reconcile 2-lane 977 MHz stock contract vs overlay 4-lane/598 MHz, add native model/firmware container and guarded CSIS stream contract, qualify CIS1/DFTMUX1 and shared resources, chip ID, graph, physical frames). BAM-O-METER (subjective, separate from tests): **N/A (gate stop; no Mission 10 hardware work)**.
 
 # OPERATION PWN CAM FINAL — Run Ledger (evidence)
+## 2026-12-19 ~19:45 CET — MISSION 12 FINISHER: 1080p30 acquired, visual colour gated on light
+
+Entry HEAD `ede62580` -> work commit `9cadb242` (native 1080p30 ISP). Mission 11
+PASS prerequisite re-verified. Kernel #17, boot unchanged.
+
+Performance root-cause and fix (evidence-backed, all measured live):
+- V4L2 MMAP DMA is write-combining; demosaic random neighbor reads ~327x slower
+  than cacheable (4115 ms vs 12.9 ms per real frame). memcpy DMA->cached fixed it.
+- Python 6 MB copy/slice + redundant bytes() limited capture to ~17 fps; removed.
+- BUFFER_COUNT 4 -> 12 fixed the sensor ring overflow (gaps). 8 bufs=27.5fps/10
+  gaps, 12 bufs=29.9fps/0 gaps.
+- ssp-bridge --verbose ~86% CPU + schedutil oscillation; controlled stop/restore
+  showed 92% idle; service restored (GNSS/sensor-hub preserved).
+
+Result:
+- nuxel-isp native engine: 120 frames 1080p 31.1 fps 0 gaps; 60 frames 31.2 fps.
+- Live systemd provider: 302 verified markers / 10 s = 30.2 fps; 10 restart
+  cycles active; CMA returns to ~72 MB free; 0 failed units; no camera WARNING/BUG/panic.
+- Tests: 53 passed / 4 skipped; 52 offline gates OK; provider tests 10/4.
+
+Deployed artifacts (live):
+- /usr/libexec/nuxel/nuxel-isp 9954625f...
+- /usr/libexec/nuxel/nuxel_camera_provider.py 425a4f16...
+- /usr/lib64/gstreamer-1.0/libgstnuxelnv12.so 8a7178aa...
+- /usr/lib64/gstreamer-1.0/libgstnuxelbayer.so 669074c4...
+- /usr/lib64/libnuxelisp.so e8f666a8...
+
+Remaining: five-sensor visual colour/brightness/orientation acceptance is
+BLOCKED on a dark scene (rear-main RAW peaks 157/1023 at max exposure+gain).
+Owner must illuminate or orient the handset to a lit subject.
+
+Reboots/flashes: 0/0. PR #126 open/unmerged. BAM-O-METER 8/10.
+No Mission 13 work started.
+
+
 
 Agent run start: 2026-12-15 (Europe/Amsterdam). Branch cs/pwn-cam-final.
 

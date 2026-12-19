@@ -1,0 +1,22 @@
+{
+  "sensor": "S5K3J1",
+  "role": "front_main",
+  "bayer": "grbg10le",
+  "width": 1824,
+  "height": 1368,
+  "fps": 30,
+  "black_level": 64,
+  "white_level": 1023,
+  "red_gain": 1.0,
+  "green_gain": 1.0,
+  "blue_gain": 1.0,
+  "orientation": "counterclockwise",
+  "scale_width": 1080,
+  "scale_height": 1920,
+  "output_format": "NV12",
+  "exposure": 12139,
+  "gain": 128,
+  "calibrated": false,
+  "mirror": true,
+  "note": "front: mirror preview + save orientation; visual pending"
+}
