@@ -1,3 +1,25 @@
+## 2026-12-19 15:20 CET — ONYX MISSION 11 CAMERA SWITCHING: BLOCKED (latest)
+
+**MISSION_11_BLOCKED.** Prerequisite Mission 10 PASS was verified at entry
+HEAD `94fc497579e90d51d9312af8ed98cbc2042eec8e` on kernel #16. Implemented
+source-only arbitration and switch helpers in `s5k-cis.c`, `exynos9820-csis.c`
+and `services/nuxel-s10/bin/nuxel-camera-runtime`; built candidate modules
+against `/root/usbc-kernel-candidate` (0 undefined modpost, exact #16 vermagic,
+CRC tables check) and passed 38 pytest + 52 offline gate tests.
+
+Physical gate did **not** pass. Mission 11 module candidates on the live
+handset returned `STREAMON: Broken pipe` / CSIS
+`cannot start the pipeline: -32` on video0/video1/video2 before switching;
+the diagnostic snapshot showed `vdev_pipe=0`, no stream counts and connected
+remote `s5k2l4 0-0010`. The device then became unreachable by SSH during
+bounded diagnostics (last observed boot `ed530fa2-b240-44a9-8354-027c237ffdce`).
+Session reboot/flash count: 0/0 intentional (health incident unresolved).
+Pre-session rollback is `/root/cam-m11-pre/`; no Mission 11 acceptance claim,
+no boot flash, no security/privacy changes. Full escalation and exact source
+hashes are in `docs/camera/mission11-camera-switching-blocked.md`. Next: owner
+restore/check handset health, inspect last-boot/pstore and media pipeline
+lifetime, then resume Mission 11 (do not start Mission 12).
+
 ## 2026-12-19 ~14:40 CET — ONYX MISSION 10 S5K4HA FRONT AUXILIARY CAMERA: PASS (latest)
 
 **MISSION_10_PASS.** The fifth sensor (Samsung S5K4HA front auxiliary on rev26

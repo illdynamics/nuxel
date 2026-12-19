@@ -73,6 +73,9 @@ struct s5k_mode {
 	struct v4l2_rect crop;
 	const struct s5k_reg *regs;
 	unsigned int num_regs;
+	/* Entered only by the static switch allowlist below. A mode parsed
+	 * from .s5k remains available to TRY but cannot start hardware. */
+	bool stream_mode;
 };
 
 struct s5k_model {
@@ -104,8 +107,10 @@ struct s5k_model {
 	bool reset_before_clk;
 	/* Vendor 3M3 NORMAL ON releases the OIS MCU reset after sensor reset. */
 	const char *ois_reset_node;
-	/* CIS_CLK/DFTMUX pair is shared with the rear main sensor (CIS_CLK0). */
+	/* CIS_CLK/DFTMUX pair is shared with another sensor. The name is also the
+	 * physical resource class used by the driver arbitration lock. */
 	bool shared_mclk;
+	const char *mclk_resource;
 	unsigned int exposure_min, exposure_margin;
 
 	const struct s5k_reg *global;
@@ -180,22 +185,36 @@ static const char * const s5k2l4_supplies[] = {
 	.crop = { .left = _cx, .top = _cy, .width = _cw, .height = _ch }, \
 }
 
+/* Full native-size modes are negotiated for format validation only until
+ * separately qualified. Only mode entries explicitly marked below may start
+ * hardware; the .s5k mode table itself is not a switch qualification. */
+#define MODE_ENUM(_w, _h, _llp, _fll, _pclk, _link, _cx, _cy, _cw, _ch) \
+	{ .width = _w, .height = _h, .line_length = _llp, .frame_length = _fll, \
+	  .pixel_rate = _pclk, .link_freq = _link, \
+	  .crop = { .left = _cx, .top = _cy, .width = _cw, .height = _ch }, \
+	  .stream_mode = false }
+#define MODE_STREAM(_w, _h, _llp, _fll, _pclk, _link, _cx, _cy, _cw, _ch) \
+	{ .width = _w, .height = _h, .line_length = _llp, .frame_length = _fll, \
+	  .pixel_rate = _pclk, .link_freq = _link, \
+	  .crop = { .left = _cx, .top = _cy, .width = _cw, .height = _ch }, \
+	  .stream_mode = true }
+
 static const struct s5k_mode s5k3p9_modes[] = {
-	MODE(2304, 1728, 5088, 1832, 559619048, 1027000000,
+	MODE_STREAM(2304, 1728, 5088, 1832, 559619048, 1027000000,
 	     0, 0, 4608, 3456),
 };
 
 static const struct s5k_mode s5k3m3_modes[] = {
-	MODE(4032, 3024, 4712, 3400, 481000000, 598000000,
+	MODE_ENUM(4032, 3024, 4712, 3400, 481000000, 598000000,
 	     96, 56, 4032, 3024),
-	MODE(2016, 1512, 9768, 1639, 481000000, 598000000,
+	MODE_STREAM(2016, 1512, 9768, 1639, 481000000, 598000000,
 	     96, 56, 4032, 3024),
 };
 
 static const struct s5k_mode s5k3j1_modes[] = {
-	MODE(3648, 2736, 9384, 2864, 807720000, 903500000,
+	MODE_ENUM(3648, 2736, 9384, 2864, 807720000, 903500000,
 	     164, 0, 3648, 2736),
-	MODE(1824, 1368, 18752, 1431, 806000000, 903500000,
+	MODE_STREAM(1824, 1368, 18752, 1431, 806000000, 903500000,
 	     164, 0, 3648, 2736),
 };
 
@@ -203,7 +222,7 @@ static const struct s5k_mode s5k3j1_modes[] = {
  * -> V4L2 link frequency 488.5 MHz DDR (vendor module cfg mipi_speed 977),
  * 278.2 MHz pixel clock, 2 data lanes; sensor_4ha_* geometry (16x10 margins). */
 static const struct s5k_mode s5k4ha_modes[] = {
-	MODE(3104, 2326, 4880, 2375, 278200000, 488500000,
+	MODE_STREAM(3104, 2326, 4880, 2375, 278200000, 488500000,
 	     88, 68, 3104, 2326),
 	MODE(2744, 2056, 4336, 2138, 278200000, 488500000,
 	     268, 204, 2744, 2056),
@@ -220,9 +239,9 @@ static const struct s5k_mode s5k4ha_modes[] = {
 };
 
 static const struct s5k_mode s5k2l4_modes[] = {
-	MODE(4032, 3024, 11392, 12640, 4321776000LL, 923000000,
+	MODE_ENUM(4032, 3024, 11392, 12640, 4321776000LL, 923000000,
 	     0, 0, 4032, 3024),
-	MODE(2016, 1512, 5696, 25280, 4321776000LL, 676000000,
+	MODE_STREAM(2016, 1512, 5696, 25280, 4321776000LL, 676000000,
 	     0, 0, 4032, 3024),
 };
 
@@ -256,6 +275,7 @@ static const struct s5k_model s5k3m3_model = {
 	.reset_before_clk = false,
 	.ois_reset_node = "/fimc-is_sensor_3m3@5A",
 	.shared_mclk = true,
+	.mclk_resource = "CIS_CLK0/DFTMUX0",
 	.exposure_min = 7, .exposure_margin = 28,
 	.modes = s5k3m3_modes, .num_modes = ARRAY_SIZE(s5k3m3_modes),
 };
@@ -318,6 +338,7 @@ static const struct s5k_model s5k2l4_model = {
 	.mux_state = -1,
 	.reset_before_clk = false,
 	.shared_mclk = true,
+	.mclk_resource = "CIS_CLK0/DFTMUX0",
 	.exposure_min = 16, .exposure_margin = 48,
 	.modes = s5k2l4_modes, .num_modes = ARRAY_SIZE(s5k2l4_modes),
 };
@@ -344,7 +365,8 @@ struct s5k {
 	 * 8 ms after sensor reset). Legacy integer GPIO: raw physical level. */
 	int ois_reset;
 	bool ois_reset_valid;
-	bool shared_mclk_held;
+	bool stream_active;
+	bool mclk_mux_enabled;
 	struct clk *xclk;
 	/* GATE_DFTMUX_TOP_CIS_CLKn: the DFTMUX QCH gate that routes the
 	 * CIS_CLKn VCLK out to the physical sensor MCLK pin. The vendor
@@ -502,9 +524,46 @@ bool s5k_cis_front_aux_armed(void)
 }
 EXPORT_SYMBOL_GPL(s5k_cis_front_aux_armed);
 
-/* Serializes power-on..power-off across sensors that share CIS_CLK0/DFTMUX0
- * (2L4 and 3M3). Only one of them may own the clock/mux/power window. */
-static DEFINE_MUTEX(s5k_shared_mclk_lock);
+/* CSIS2 must parse both of its board endpoints once either shared policy is
+ * armed; an absent front/tele endpoint at stream start is still rejected by
+ * s5k_check_endpoint() (bus/address plus model) and the explicit bind policy. */
+bool s5k_cis_shared_tele_front_armed(void)
+{
+	return rear_tele || front_main;
+}
+EXPORT_SYMBOL_GPL(s5k_cis_shared_tele_front_armed);
+
+/* One lock class covers every shared fixed resource: CIS_CLK0/DFTMUX0
+ * (2L4, 3M3), CIS_CLK1/DFTMUX1 (3J1, 4HA), the subcamera selector and the
+ * shared CSIS2 receiver. The 3P9 has an independent receiver/clock but is
+ * covered too because the camera provider uses one CMA stream at a time.
+ * A second client is rejected by the streaming owner; it never waits while
+ * holding a V4L2 device lock. */
+static DEFINE_MUTEX(s5k_arbitration_lock);
+static struct s5k *s5k_stream_owner;
+
+static void s5k_arbitration_release(struct s5k *s)
+{
+	if (s->stream_active) {
+		s->stream_active = false;
+		if (s5k_stream_owner == s)
+			s5k_stream_owner = NULL;
+		mutex_unlock(&s5k_arbitration_lock);
+	}
+}
+
+static int s5k_arbitration_acquire(struct s5k *s)
+{
+	if (!mutex_trylock(&s5k_arbitration_lock))
+		return -EBUSY;
+	if (s5k_stream_owner) {
+		mutex_unlock(&s5k_arbitration_lock);
+		return -EBUSY;
+	}
+	s5k_stream_owner = s;
+	s->stream_active = true;
+	return 0;
+}
 
 static int s5k_power_on(struct device *dev)
 {
@@ -513,11 +572,8 @@ static int s5k_power_on(struct device *dev)
 	const struct s5k_model *m = s->model;
 	int i, ret;
 
-	if (m->shared_mclk) {
-		mutex_lock(&s5k_shared_mclk_lock);
-		s->shared_mclk_held = true;
-	}
-
+	if ((!!s->mux) != (m->mux_state >= 0))
+		return -EINVAL;
 	if (s->mux) {
 		ret = mux_control_select(s->mux, m->mux_state);
 		if (ret)
@@ -580,11 +636,16 @@ static int s5k_power_on(struct device *dev)
 		dev_err(dev, "cannot establish 26 MHz MCLK: %d\n", ret);
 		goto err_clk;
 	}
+	/* If the DFTMUX gate enable fails, its consumer reference was not
+	 * acquired. Do not call clk_disable_unprepare() on that failed handle;
+	 * only disable it in the common unwind after a successful enable. */
 	ret = clk_prepare_enable(s->mclk_mux);
 	if (ret) {
 		dev_err(dev, "DFTMUX enable: %d\n", ret);
-		goto err_clk;
+		clk_disable_unprepare(s->xclk);
+		goto err_reset;
 	}
+	s->mclk_mux_enabled = true;
 	if (!m->reset_before_clk) {
 		usleep_range(1500, 2000);
 		gpiod_set_value_cansleep(s->reset, 0);
@@ -601,6 +662,10 @@ static int s5k_power_on(struct device *dev)
 	return 0;
 
 err_clk:
+	if (s->mclk_mux_enabled) {
+		clk_disable_unprepare(s->mclk_mux);
+		s->mclk_mux_enabled = false;
+	}
 	clk_disable_unprepare(s->xclk);
 err_reset:
 	gpiod_set_value_cansleep(s->reset, 1);
@@ -615,10 +680,6 @@ err_supplies:
 		s->mux_selected = false;
 	}
 err_mux_lock:
-	if (s->shared_mclk_held) {
-		s->shared_mclk_held = false;
-		mutex_unlock(&s5k_shared_mclk_lock);
-	}
 	return ret;
 }
 
@@ -644,10 +705,6 @@ static int s5k_power_off(struct device *dev)
 		dev_err(dev, "failed to restore I2C pins\n");
 	while (s->enabled)
 		regulator_disable(s->supplies[--s->enabled].consumer);
-	if (s->shared_mclk_held) {
-		s->shared_mclk_held = false;
-		mutex_unlock(&s5k_shared_mclk_lock);
-	}
 	return 0;
 }
 
@@ -844,6 +901,50 @@ static int s5k_check_id(struct s5k *s)
 	return 0;
 }
 
+/* A switchable sensor is identified by the exact board endpoint at probe:
+ * the bus/address match alone is insufficient if the DT compatible changed.
+ * Re-check at stream start so stale bindings fail closed after an overlay
+ * replacement instead of driving an unrelated client. */
+static int s5k_check_endpoint(struct s5k *s)
+{
+	struct device *dev = &s->client->dev;
+	const struct s5k_model *m = s->model;
+	unsigned int adapter = i2c_adapter_id(s->client->adapter);
+	bool match;
+
+	/* s5k_load_firmware() gives each probe a kmemdup of the model, so the
+	 * static pointer identity is not available here; the source-backed
+	 * model_id and the exact board client/adapter tuple form the contract. */
+	switch (m->model_id) {
+	case 0x20c4: /* S5K2L4 rear-main */
+		match = s->client->addr == 0x10 && adapter == 0;
+		break;
+	case 0x3109: /* S5K3P9 rear-ultrawide */
+		match = s->client->addr == 0x2d && adapter == 1;
+		break;
+	case 0x30d3: /* S5K3M3 rear-tele */
+		match = s->client->addr == 0x2d && adapter == 6 &&
+			(s->mux && m->mux_state == 1 && m->shared_mclk);
+		break;
+	case 0x30a1: /* S5K3J1 front-main */
+		match = s->client->addr == 0x10 && adapter == 2 &&
+			(s->mux && m->mux_state == 0 && m->mux_delay_us == 2000);
+		break;
+	case 0x48ab: /* S5K4HA front-aux */
+		match = s->client->addr == 0x10 && adapter == 6 &&
+			(!s->mux && m->mux_state < 0 && m->data_lanes == 2);
+		break;
+	default:
+		match = false;
+	}
+	if (!match) {
+		dev_err(dev, "%s: endpoint %u-%04x does not match the qualified board\n",
+			m->name, adapter, s->client->addr);
+		return -ENODEV;
+	}
+	return 0;
+}
+
 static int s5k_start_streaming(struct s5k *s)
 {
 	const struct s5k_model *m = s->model;
@@ -851,9 +952,19 @@ static int s5k_start_streaming(struct s5k *s)
 	u16 val;
 	int ret;
 
-	ret = pm_runtime_resume_and_get(dev);
-	if (ret < 0)
+	if (!s->mode->stream_mode || !s->mode->regs || !s->mode->num_regs)
+		return -EOPNOTSUPP;
+	ret = s5k_check_endpoint(s);
+	if (ret)
 		return ret;
+	ret = s5k_arbitration_acquire(s);
+	if (ret)
+		return ret;
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret < 0) {
+		s5k_arbitration_release(s);
+		return ret;
+	}
 
 	ret = s5k_check_id(s);
 	if (ret)
@@ -890,6 +1001,7 @@ static int s5k_start_streaming(struct s5k *s)
 
 err_rpm:
 	pm_runtime_put_sync(dev);
+	s5k_arbitration_release(s);
 	return ret;
 }
 
@@ -912,12 +1024,19 @@ static int s5k_s_stream(struct v4l2_subdev *sd, int enable)
 	struct s5k *s = to_s5k(sd);
 	int ret = 0;
 
-	/* __v4l2_ctrl_handler_setup requires the handler lock. */
+	/* __v4l2_ctrl_handler_setup requires the handler lock. A released
+	 * previous stream keeps its V4L2 lock order: CSIS stops before this
+	 * subdev is asked to stop, so ownership is handed back only here. */
 	mutex_lock(s->ctrl_handler.lock);
-	if (enable)
-		ret = s5k_start_streaming(s);
-	else
+	if (enable) {
+		if (s->stream_active)
+			ret = -EBUSY;
+		else
+			ret = s5k_start_streaming(s);
+	} else if (s->stream_active) {
 		s5k_stop_streaming(s);
+		s5k_arbitration_release(s);
+	}
 	mutex_unlock(s->ctrl_handler.lock);
 	return ret;
 }
@@ -1394,6 +1513,8 @@ static int s5k_probe(struct i2c_client *client)
 		if (IS_ERR(s->mux))
 			return dev_err_probe(dev, PTR_ERR(s->mux), "mux\n");
 	}
+	if ((!!s->mux) != (s->model->mux_state >= 0))
+		return dev_err_probe(dev, -EINVAL, "missing required shared mux\n");
 
 	s->pins = pinctrl_get(dev);
 	if (IS_ERR(s->pins))

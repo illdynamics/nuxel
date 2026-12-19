@@ -1241,7 +1241,12 @@ static int csis_start_streaming(struct csis *c)
 
 err_hw:
 	csis_sync_irqs(c);
+	/* Never publish the next streaming client until the IRQ owner has
+	 * observed running=false; otherwise the next STREAMON could be raced by
+	 * an old DMA/CISIS handler after its resources were reinitialised. */
+	spin_lock_irqsave(&c->qlock, flags);
 	c->running = false;
+	spin_unlock_irqrestore(&c->qlock, flags);
 	csis_csi_disable(c);
 	csis_dma_stop(c);
 	csis_dma_abort(c);
@@ -1276,7 +1281,12 @@ static void csis_stop_streaming(struct csis *c)
 	msleep(40);
 
 	csis_sync_irqs(c);
+	/* Never publish the next streaming client until the IRQ owner has
+	 * observed running=false; otherwise the next STREAMON could be raced by
+	 * an old DMA/CISIS handler after its resources were reinitialised. */
+	spin_lock_irqsave(&c->qlock, flags);
 	c->running = false;
+	spin_unlock_irqrestore(&c->qlock, flags);
 	csis_csi_disable(c);
 	csis_dma_stop(c);
 	csis_dma_abort(c);
@@ -1572,7 +1582,7 @@ static int csis_video_link_validate(struct media_link *link)
 	if (f->width != c->fmt.width || f->height != c->fmt.height ||
 	    !csis_find_code(f->code) ||
 	    csis_find_code(f->code)->fourcc != c->fmt.pixelformat) {
-		dev_dbg(c->dev, "video format %ux%u %p4cc does not match pipeline %ux%u code %#x\n",
+		dev_err(c->dev, "video format %ux%u %p4cc does not match pipeline %ux%u code %#x\n",
 			c->fmt.width, c->fmt.height, &c->fmt.pixelformat,
 			f->width, f->height, f->code);
 		return -EPIPE;
@@ -1733,17 +1743,21 @@ static bool csis_endpoint_supported(struct fwnode_handle *ep)
 	struct fwnode_handle *remote;
 	struct device_node *np;
 	bool ok;
+	bool shared_policy;
 
 	remote = fwnode_graph_get_remote_port_parent(ep);
 	if (!remote)
 		return false;
 	np = to_of_node(remote);
+	/* Both 3M3 and 3J1 endpoints are physically on CSIS2; parse them as a
+	 * pair whenever the boot policy arms either shared endpoint. The peer
+	 * remains unbound while inactive (v4l2-async list only), so this does not
+	 * make a non-selected camera appear in the media graph. */
+	shared_policy = csis_policy_armed("s5k_cis_shared_tele_front_armed");
 	ok = np && (of_device_is_compatible(np, "samsung,s5k2l4") ||
 		    of_device_is_compatible(np, "samsung,s5k3p9") ||
-		    (of_device_is_compatible(np, "samsung,s5k3m3") &&
-		     csis_policy_armed("s5k_cis_rear_tele_armed")) ||
-		    (of_device_is_compatible(np, "samsung,s5k3j1") &&
-		     csis_policy_armed("s5k_cis_front_main_armed")) ||
+		    (of_device_is_compatible(np, "samsung,s5k3m3") && shared_policy) ||
+		    (of_device_is_compatible(np, "samsung,s5k3j1") && shared_policy) ||
 		    (of_device_is_compatible(np, "samsung,s5k4ha") &&
 		     csis_policy_armed("s5k_cis_front_aux_armed")));
 	fwnode_handle_put(remote);
@@ -2005,6 +2019,7 @@ static int csis_probe(struct platform_device *pdev)
 	ret = v4l2_async_notifier_register(&c->v4l2_dev, &c->notifier);
 	if (ret)
 		goto err_reg_video;
+	dev_info(dev, "shared stream owner arbitration enabled (one camera at a time)\n");
 	c->dbg = debugfs_create_dir(dev_name(dev), NULL);
 	debugfs_create_file("regs", 0444, c->dbg, c, &csis_regs_fops);
 	dev_info(dev, "waiting for the sensor (needs s10-isppre-hold.ko to keep the ISPPRE domain on)\n");

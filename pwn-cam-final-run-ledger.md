@@ -2112,3 +2112,32 @@ rev26 handset (kernel `4.14.253-g73727632c863-dirty #16`, CmaTotal 360448 kB,
   colour/orientation (M12), persistence (M18), other 4HA modes
   format-only.
 - BAM-O-METER: 9/10. MISSION_11_READY: YES (not started per contract).
+
+
+## 2026-12-19 15:20 CET — ONYX MISSION 11 CAMERA SWITCHING: BLOCKED
+
+**MISSION_11_BLOCKED.** Prerequisite Mission 10 PASS verified at entry HEAD
+`94fc497579e90d51d9312af8ed98cbc2042eec8e`; branch `cs/pwn-cam-final`, PR
+#126 open/unmerged; kernel #16. Source-only implementation: explicit
+`s5k-cis` stream-owner mutex and endpoint/stream-mode guards, clock-unwind
+fix, CSIS `running=false` locking under `qlock`, shared CSIS2 endpoint
+policy parse, and five-sensor `nuxel-camera-runtime --switch/--status` lease
+helpers. Offline evidence: **38 pytest passed**, **52 offline gate tests OK**,
+`git diff --check` clean; candidates compiled in
+`/root/cam-m11-switch-candidate` against `/root/usbc-kernel-candidate` with
+0 undefined modpost, exact #16 vermagic and matching CRC import tables.
+
+Physical baseline before change (entry artifacts): 2L4 60 frames 30.10 fps,
+3P9 120 frames 60.20 fps, 4HA 60 frames 24.05 fps, all zero gaps. On the
+Mission 11 candidates the live gate failed before switching: `/dev/video0`,
+`/dev/video1` and `/dev/video2` returned `STREAMON: Broken pipe`; dmesg
+`exynos9820-csis ... cannot start the pipeline: -32`, diagnostic snapshot
+`vdev_pipe=0 vdev_pipeptr=0 vdev_count=0 csis_count=0 remote=s5k2l4 0-0010`.
+The handset then stopped answering SSH during diagnostics; last observed
+boot `ed530fa2-b240-44a9-8354-027c237ffdce`. No intentional reboot, flash,
+boot/DTB/DTBO change, privacy/security change or physical switching success
+is claimed. Rollback `/root/cam-m11-pre/`; exact source SHA and escalation in
+`docs/camera/mission11-camera-switching-blocked.md`. **0/0 reboot/flash
+(intentional)**; handset health recovery unverified. BAM-O-METER **4/10**.
+Next: owner/SSH restore, clean-boot media-pipeline lifetime diagnosis, then
+Mission 11 re-entry; do not start Mission 12.

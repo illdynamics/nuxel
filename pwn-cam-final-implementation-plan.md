@@ -1,3 +1,25 @@
+## 2026-12-19 15:20 CET — MISSION 11 switching: BLOCKED (latest)
+
+- [x] Read Mission 10 PASS checkpoint and verify entry HEAD/kernel/runtime.
+- [x] Implemented source-level stream ownership arbitration, exact endpoint
+  checks, stream-mode allowlist, clock unwind fix, CSIS `running=false`
+  locking, policy-aware shared CSIS2 endpoint parse, and runtime five-sensor
+  switch lease/status helpers.
+- [x] Offline tests: 38 pytest pass; 52 offline gate tests OK; native Linux
+  candidate build qualified (0 undefined modposts, exact vermagic, CRC match).
+- [x] Baseline before change: 2L4 60 fr, 3P9 120 fr, 4HA 60 fr all with zero
+  gaps and entry artifact hashes.
+- [ ] Physical switching acceptance: blocked. Mission 11 candidate returned
+  `STREAMON: Broken pipe` / `cannot start the pipeline: -32` on
+  video0/video1/video2 before any switch; status snapshot had no V4L2 stream
+  counts and remote `s5k2l4 0-0010`. SSH/host health then dropped during
+  diagnostics (last boot `ed530fa2-b240-44a9-8354-027c237ffdce`); owner
+  recovery/health check and clean-boot pipeline diagnosis required.
+- [x] Escalation written to `docs/camera/mission11-camera-switching-blocked.md`;
+  rollback `/root/cam-m11-pre/`, source hashes recorded there.
+- Next: do not begin Mission 12 until Mission 11 acceptance is revisited. PR
+  #126 remains open/unmerged. Reboots/flashes **0/0 intentional**.
+
 ## 2026-12-19 ~14:40 CET — MISSION 10 S5K4HA front auxiliary — PASS
 
 - [x] Prerequisite: Mission 09 PASS verified (HEAD de145589).

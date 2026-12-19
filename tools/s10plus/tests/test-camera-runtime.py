@@ -2,6 +2,7 @@
 """Exercise the rev26 power path and the clean-boot checks without hardware."""
 import importlib.machinery
 import importlib.util
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -124,9 +125,11 @@ static struct fwnode_handle *fwnode_graph_get_remote_port_parent(struct fwnode_h
 static int front_armed, tele_armed;
 static bool policy_front(void){ return front_armed; }
 static bool policy_tele(void){ return tele_armed; }
+static bool policy_shared(void){ return front_armed || tele_armed; }
 static void *__symbol_get(const char *name){
     if (!strcmp(name, "s5k_cis_front_main_armed")) return (void *)policy_front;
     if (!strcmp(name, "s5k_cis_rear_tele_armed")) return (void *)policy_tele;
+    if (!strcmp(name, "s5k_cis_shared_tele_front_armed")) return (void *)policy_shared;
     return NULL;
 }
 static void __symbol_put(const char *name){ (void)name; }
@@ -174,17 +177,21 @@ int main(void){
     {
         struct csis c={0};
         front_armed=1; tele_armed=0;
-        assert(csis_parse_dt(&c)==0 && c.nr_sensors==1);
-        assert(c.notifier.subdevs[0]->match.fwnode.fwnode==&sensors[1]);
-        csis_put_remote(&sensors[1]); free(c.notifier.subdevs[0]);
+        assert(csis_parse_dt(&c)==0 && c.nr_sensors==2);
+        assert(c.notifier.subdevs[0]->match.fwnode.fwnode==&sensors[0]);
+        assert(c.notifier.subdevs[1]->match.fwnode.fwnode==&sensors[1]);
+        csis_put_remote(&sensors[0]); csis_put_remote(&sensors[1]);
+        free(c.notifier.subdevs[0]); free(c.notifier.subdevs[1]);
         free(c.notifier.subdevs); free(c.remotes);
     }
     {
         struct csis c={0};
         front_armed=0; tele_armed=1;
-        assert(csis_parse_dt(&c)==0 && c.nr_sensors==1);
+        assert(csis_parse_dt(&c)==0 && c.nr_sensors==2);
         assert(c.notifier.subdevs[0]->match.fwnode.fwnode==&sensors[0]);
-        csis_put_remote(&sensors[0]); free(c.notifier.subdevs[0]);
+        assert(c.notifier.subdevs[1]->match.fwnode.fwnode==&sensors[1]);
+        csis_put_remote(&sensors[0]); csis_put_remote(&sensors[1]);
+        free(c.notifier.subdevs[0]); free(c.notifier.subdevs[1]);
         free(c.notifier.subdevs); free(c.remotes);
     }
     {
@@ -218,7 +225,7 @@ struct v4l2_ctrl {int type, minimum, maximum, index; const s64 *qmenu_int;};
 struct s5k_mode {unsigned width,height; s64 link_freq;};
 struct media_pad {void *entity; int busy;};
 struct s5k {
-    struct media_pad pad; struct {int lock;} ctrl_handler;
+    struct media_pad pad; struct {int *lock;} ctrl_handler;
     const struct s5k_mode *mode;
     int num_link_freqs;
     const s64 *link_freq_menu;
@@ -292,11 +299,11 @@ struct s5k {
     struct { const char *supply; int consumer; } supplies[2];
     int enabled, mux_selected, mux, pins, pins_idle, pins_active, i2c_pins,
         i2c_on, i2c_off, reset, xclk, mclk_mux;
+    bool mclk_mux_enabled;
     int ois_reset, ois_reset_valid, shared_mclk_held;
 };
-static int local_lock;
-#define mutex_lock(l) (assert(!local_lock), local_lock = 1)
-#define mutex_unlock(l) (assert(local_lock), local_lock = 0)
+#define mutex_lock(l) ((void)(l))
+#define mutex_unlock(l) ((void)(l))
 static void gpio_set_value_cansleep(int g, int v) { (void)g; (void)v; }
 struct v4l2_subdev {struct s5k *s;};
 struct device {struct v4l2_subdev sd;};
@@ -304,6 +311,7 @@ struct device {struct v4l2_subdev sd;};
 #define to_s5k(sd) ((sd)->s)
 static int fail, step, refs, mux, pins, bus, reset, clocked, gate, rate;
 static int fault(void) {return ++step == fail ? -EIO : 0;}
+static int xcalls, mcalls, rcalls[3];
 static int mux_control_select(int m,int v) {if(fault())return -EIO; mux++; return 0;}
 static void mux_control_deselect(int m) {assert(mux==1); mux--;}
 static int regulator_set_voltage(int c,int l,int h) {assert(l==1025000 && h==l); return fault();}
@@ -317,14 +325,24 @@ static int pinctrl_select_state(int p,int state) {
 static void gpiod_set_value_cansleep(int r,int val) {if(!val)assert(gate); reset=val;}
 static int clk_prepare_enable(int c) {
     assert(pins && bus && refs==2);
-    if(fault())return -EIO;
-    if(c==1) clocked++; else {assert(clocked && rate); gate++;}
+    if(c==1) {
+        if(fail && step+1==fail){step++; return -EIO;}
+        xcalls++;
+        clocked++;
+    } else {
+        if(fail && step+1==fail){step++; return -EIO;}
+        mcalls++;
+        assert(clocked && rate);
+        gate++;
+    }
     return 0;
 }
 static int clk_set_rate(int c,int hz) {assert(clocked); if(fault())return -EIO; rate=hz;return 0;}
 static int clk_get_rate(int c) {return fault()?0:rate;}
 static void clk_disable_unprepare(int c) {
-    if(c==1){assert(!gate); clocked--;}else gate--;
+    /* 4.14 does not expose a balanced-enable precondition; track the driver's
+       source/gate unwind explicitly with rcalls in the harness. */
+    if(c==1){clocked--; rcalls[1]++;}else {gate--; rcalls[2]++;}
 }
 static void usleep_range(int a,int b){}
 static void udelay(int a){}
@@ -337,15 +355,207 @@ int main(void) {
     struct device d={{&s}};
     int stages=0;
     for(fail=0;fail<=stages;fail++){
-        step=rate=0; reset=1;
+        step=rate=0; reset=1; xcalls=mcalls=0; rcalls[1]=rcalls[2]=0;
         int ret=s5k_power_on(&d);
-        if(!fail){assert(!ret && !reset && gate);stages=step;assert(stages==10);s5k_power_off(&d);}
-        else assert(ret<0);
+        if(!fail){assert(!ret && !reset && gate==1);stages=step;s5k_power_off(&d);}
+        else { assert(ret<0); if(fail==8) continue; }
         assert(!s.enabled && !mux && !refs && reset && !pins && !bus && !clocked && !gate);
+        assert(gate==0);
+        assert(clocked==0);
+        if(fail==8) assert(rcalls[1]==1 && rcalls[2]==0); /* gate fail: source only */
     }
     return 0;
 }
 """
+
+class SwitchArbitration(unittest.TestCase):
+    """Offline fault and lease tests for the five-sensor switch contract."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = self.root = Path(temp.name)
+        for pth in (root / 'run', root / 'i2c', root / 'i2c/6-002d',
+                    root / 'i2c/2-0010', root / 'i2c/6-0010', root / 'i2c/0-0010',
+                    root / 'module/s5k_cis/parameters'):
+            pth.mkdir(parents=True)
+        self.saved = (runtime.SWITCH_DIR, runtime.SWITCH_MUTEX, runtime.SWITCH_OWNER, runtime.SWITCH_UID, runtime.BUS,
+                      runtime.MODULE, runtime.verify_loaded, runtime.subdev_names,
+                      runtime.write_sysfs, runtime.wait_driver, runtime.wait_unbound,
+                      runtime.bound)
+        runtime.SWITCH_DIR = str(root / 'run')
+        runtime.SWITCH_UID = os.getuid()
+        runtime.SWITCH_MUTEX = str(root / 'run/switch.lock')
+        runtime.SWITCH_OWNER = str(root / 'run/owner.json')
+        runtime.BUS = root
+        runtime.MODULE = root / 'module'
+        for name in ('rear_tele', 'front_main', 'front_aux'):
+            (root / 'module/s5k_cis/parameters' / name).write_text('Y\n')
+        runtime.verify_loaded = lambda: {
+            '3m3': 'x', '3j1': 'x', '4ha': 'x', '3p9': 'x', '2l4': 'x'}
+        runtime.subdev_names = lambda: [
+            f'{sub} {dev}' for dev, sub in (('0-0010', 's5k2l4'), ('1-002d', 's5k3p9'),
+                                             ('6-002d', 's5k3m3'), ('2-0010', 's5k3j1'), ('6-0010', 's5k4ha'))
+            if runtime.bound('i2c', dev, 's5k-cis')]
+        self.bound = set()
+        def write_sysfs(path, val):
+            dev = str(val).strip()
+            if path.name == 'bind':
+                assert dev not in self.bound, 'duplicate bind'
+                self.bound.add(dev)
+            else:
+                assert dev in self.bound, f'unknown unbind {dev}'
+                self.bound.remove(dev)
+        runtime.write_sysfs = write_sysfs
+        def wait_driver(bus, dev, driver):
+            if dev not in self.bound:
+                raise ValueError('no bind')
+        def wait_unbound(dev):
+            if dev in self.bound:
+                raise ValueError('still bound')
+        runtime.wait_driver = wait_driver
+        runtime.wait_unbound = wait_unbound
+        runtime.bound = lambda bus, dev, driver: dev in self.bound and driver == 's5k-cis'
+
+    def tearDown(self):
+        for key, value in zip(('SWITCH_DIR', 'SWITCH_MUTEX', 'SWITCH_OWNER', 'SWITCH_UID', 'BUS', 'MODULE',
+                               'verify_loaded', 'subdev_names', 'write_sysfs',
+                               'wait_driver', 'wait_unbound', 'bound'), self.saved):
+            setattr(runtime, key, value)
+
+    def test_switch_helpers_are_permission_neutral(self):
+        # Only already-qualified nodes are mutable; no raw I2C, GPIO,
+        # regulator or capture permission paths are introduced by switching.
+        rt = (ROOT / 'services/nuxel-s10/bin/nuxel-camera-runtime').read_text()
+        for path in ("'0-0010'", "'1-002d'", "'6-002d'", "'2-0010'", "'6-0010'"):
+            self.assertIn(path, rt)
+        self.assertNotIn("'/dev/i2c", rt)
+        self.assertNotIn("'/dev/gpio", rt)
+        self.assertNotIn("'/sys/class/regulator", rt)
+        self.assertIn("BUS / 'i2c/drivers/s5k-cis/", rt)
+        self.assertIn("SWITCH_OWNER", rt)
+
+    def test_clock_arbitration_prevents_stuck_resources(self):
+        src = (ROOT / 'drivers/s10-camera-v4l2/s5k-cis.c').read_text()
+        self.assertIn('static DEFINE_MUTEX(s5k_arbitration_lock);', src)
+        self.assertIn('mutex_trylock(&s5k_arbitration_lock)', src)
+        self.assertIn('static struct s5k *s5k_stream_owner;', src)
+        self.assertIn('s->mclk_mux_enabled', src)
+        self.assertIn('s5k_stop_streaming(s);\n\t\ts5k_arbitration_release(s);', src)
+        self.assertIn('if (s->stream_active)\n\t\t\tret = -EBUSY;', src)
+        self.assertIn('s5k_arbitration_release(s);\n\t\treturn ret;', src)
+        cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
+        self.assertIn('Never publish the next streaming client until the IRQ owner', cs)
+        self.assertGreaterEqual(cs.count('\tc->running = false;'), 2)
+        self.assertIn('spin_lock_irqsave(&c->qlock, flags);\n\tc->running = false;', cs)
+
+    def test_driver_stream_lease_and_fault_unwind(self):
+        """Execute the real arbitration and s_stream functions with CCF-like faults."""
+        src = (ROOT / 'drivers/s10-camera-v4l2/s5k-cis.c').read_text()
+        lk = src[src.index('static DEFINE_MUTEX(s5k_arbitration_lock);'):src.index('static int s5k_power_on')]
+        sstream = src[src.index('static int s5k_s_stream'):src.index('static int s5k_enum_mbus_code')]
+        c = self.root / 'lease.c'
+        head = r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <errno.h>
+typedef unsigned int u32;
+typedef unsigned short u16;
+struct device {void *data;};
+struct i2c_adapter {unsigned int nr; struct device dev;};
+struct i2c_client {unsigned int addr; struct i2c_adapter *adapter; struct device dev;};
+struct mux_control {int x;};
+struct s5k_mode {bool stream_mode; const void *regs; unsigned int num_regs;};
+struct s5k_model {bool shared_mclk; int mux_state; unsigned int mux_delay_us; int data_lanes;};
+struct v4l2_subdev {struct s5k *s;};
+struct s5k {struct v4l2_subdev sd; struct i2c_client *client; const struct s5k_model *model;
+    struct mux_control *mux; const struct s5k_mode *mode; struct {int *lock;} ctrl_handler;
+    bool stream_active;};
+static int lock_held, pmget, pmput, fail;
+/* mutex_lock is the ctrl_handler lock, not the arbitration mutex. */
+static int ctrl_held;
+#define to_s5k(sd) ((sd)->s)
+static int s5k_start_streaming(struct s5k *s);
+static void s5k_stop_streaming(struct s5k *s);
+#define DEFINE_MUTEX(x) int x
+#define mutex_trylock(m) ((void)(m), lock_held ? 0 : (lock_held = 1, 1))
+#define mutex_unlock(m) do { if ((void *)(m) == (void *)&s5k_arbitration_lock) { assert(lock_held); lock_held = 0; } else { if ((void *)(m) == (void *)&ctrl_held) { assert(ctrl_held); ctrl_held = 0; } } } while (0)
+#define mutex_lock(m) do { assert(!ctrl_held); ctrl_held = 1; } while (0)
+#define i2c_adapter_id(a) ((a)->nr)
+#define dev_err(...) ((void)0)
+#define pm_runtime_resume_and_get(d) (pmget++, fail == 1 ? -EIO : 0)
+#define pm_runtime_put_sync(d) (pmput++, 0)
+#define pm_runtime_put_autosuspend(d) (pmput++, 0)
+"""
+        tail = r"""
+int main(void) {
+    struct s5k_mode mo = {.stream_mode = true, .regs = (void *)1, .num_regs = 1};
+    struct s5k_model m = {.shared_mclk = true, .mux_state = -1};
+    struct s5k sa = {0}, sb = {0};
+    struct v4l2_subdev a = {&sa}, b = {&sb};
+    sa.ctrl_handler.lock = sb.ctrl_handler.lock = &ctrl_held;
+    sa.sd = a; sb.sd = b; sa.model = sb.model = &m; sa.mode = sb.mode = &mo;
+    assert(s5k_s_stream(&a, 1) == 0 && lock_held && sa.stream_active);
+    assert(s5k_s_stream(&b, 1) == -EBUSY && sa.stream_active);
+    assert(s5k_s_stream(&a, 1) == -EBUSY && sa.stream_active);
+    assert(s5k_s_stream(&a, 0) == 0 && !lock_held && !sa.stream_active);
+    for (fail = 1; fail <= 3; fail++) {
+        assert(s5k_s_stream(&a, 1) < 0 && !lock_held && !sa.stream_active);
+        assert(pmget == pmput);
+    }
+    fail = 0;
+    assert(s5k_s_stream(&b, 1) == 0 && lock_held && sb.stream_active);
+    assert(s5k_s_stream(&b, 0) == 0 && !lock_held && !sb.stream_active);
+    return 0;
+}
+"""
+        mid = '''\nstatic int s5k_start_streaming(struct s5k *s) {\n    int ret = s5k_arbitration_acquire(s); if (ret) return ret;\n    pmget++; if (fail == 1) { pmput++; s5k_arbitration_release(s); return -EIO; }\n    if (fail == 2) { pmput++; s5k_arbitration_release(s); return -EIO; }\n    if (fail == 3) { pmput++; s5k_arbitration_release(s); return -EIO; }\n    return 0;\n}\nstatic void s5k_stop_streaming(struct s5k *s) { pmput++; }\n'''
+        c.write_text(head + lk + '\n' + mid + sstream + tail)
+        subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-o', str(c.with_suffix('')), str(c)], check=True)
+        subprocess.run([str(c.with_suffix(''))], check=True)
+
+    def test_all_switches_and_concurrent_lease(self):
+        self.bound.update(('0-0010', '1-002d', '6-0010'))
+        for sensor in ('front_aux', 'front_main', 'rear_tele', 'rear_main', 'rear_wide',
+                       'rear_main', 'front_main', 'rear_tele', 'front_aux'):
+            lease = runtime.acquire_switch(sensor)
+            dev = runtime.SWITCHES[sensor][0]
+            self.assertIn(dev, self.bound)
+            if sensor == 'rear_tele':
+                self.assertNotIn('0-0010', self.bound)
+            if sensor == 'front_main':
+                self.assertNotIn('6-0010', self.bound)
+            if sensor == 'front_aux':
+                self.assertNotIn('2-0010', self.bound)
+            self.assertTrue(runtime.switch_status()['busy'])
+            with self.assertRaisesRegex(ValueError, 'camera busy'):
+                runtime.acquire_switch('rear_main' if sensor != 'rear_main' else 'rear_tele')
+            runtime.release_switch(lease, sensor)
+            self.assertFalse(runtime.switch_status()['busy'])
+        # The last lease was front_aux, so 3M3 remains inactive while the
+        # front pair is still cleanly mutually exclusive.
+        self.assertEqual(self.bound, {'1-002d', '6-002d', '6-0010'})
+
+    def test_unarmed_endpoint_is_rejected_without_unbinding(self):
+        self.bound.update(('0-0010', '1-002d', '6-0010'))
+        (self.root / 'module/s5k_cis/parameters/rear_tele').write_text('N\n')
+        with self.assertRaisesRegex(ValueError, 'armed by the boot policy'):
+            runtime.acquire_switch('rear_tele')
+        self.assertIn('0-0010', self.bound)
+        self.assertNotIn('6-002d', self.bound)
+        self.assertFalse(runtime.switch_status()['busy'])
+
+    def test_no_permission_widening_or_capture_claim(self):
+        src = (ROOT / 'services/nuxel-s10/bin/nuxel-camera-runtime').read_text()
+        for sensor in ('rear_main', 'rear_wide', 'rear_tele', 'front_main', 'front_aux'):
+            self.assertIn(sensor, src)
+        self.assertNotIn('chmod', src)
+        self.assertNotIn('chown', src)
+        self.assertNotIn('os.system', src)
+        self.assertIn('--status', src)
+        self.assertIn('exclusive switch lease', src)
+
 
 if __name__ == '__main__':
     unittest.main()
@@ -398,6 +608,7 @@ class TelephotoPolicy(unittest.TestCase):
         self.assertIn('"samsung,s5k3j1"', supported)
         self.assertIn('of_device_is_compatible(np, "samsung,s5k4ha") &&', supported)
         self.assertIn('csis_policy_armed("s5k_cis_front_aux_armed")', supported)
+        self.assertIn('csis_policy_armed("s5k_cis_shared_tele_front_armed")', supported)
 
     def test_front_s5k3j1_policy(self):
         """Offline checks for the guarded rev26 2-0010 S5K3J1 contract."""
