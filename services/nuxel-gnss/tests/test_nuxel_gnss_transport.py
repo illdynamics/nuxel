@@ -21,6 +21,8 @@ from nuxel_gnss_transport import (
     VERSION_RESPONSE_METHOD,
 )
 from nuxel_gnss_version import version_request, version_meif, decode_version_fields
+from nuxel_gnss_transaction import records_to_dac, RpcRecord, verified_jd_records, GCM, SAT
+from nuxel_meif_8002 import build_full_meif_8002
 from nuxel_bbd_tl import (
     build_frame,
     build_rpc_packet,
@@ -248,6 +250,44 @@ class SharedOwnerClientTests(unittest.TestCase):
             c._sleep = lambda _: None
             out = c.request_version(token="t2", seq=1, timeout=1)
             assert out["ok"] is False and out["correlated"] is False
+
+
+class TestSendInitRequest(unittest.TestCase):
+    def test_init_request_emits_0x8002_envelope(self):
+        recs = verified_jd_records()
+        recs.append(RpcRecord(GCM, 0x12, b"\x00" * 56))
+        recs.append(RpcRecord(SAT, 0x00, b"\x11" * 17))
+        dac = records_to_dac(recs)
+        buf, transmit, _ = _tty_loopback()
+        t = GnssTransport(transmit, firmware_generation="gen0")
+        p = t.send_init_request(init_payload=dac, authorization_valid=lambda: True)
+        self.assertEqual(len(buf["tx"]), 1)
+        self.assertEqual(p.kind, "init")
+        wire = buf["tx"][0]
+        self.assertGreater(len(wire), len(dac))
+        self.assertIn(b"\x02\x80", wire)
+
+    def test_init_request_refused_without_auth(self):
+        buf, transmit, _ = _tty_loopback()
+        t = GnssTransport(transmit, firmware_generation="gen0")
+        with self.assertRaises(UnsupportedOperationError):
+            t.send_init_request(init_payload=b"\x01\x02",
+                                authorization_valid=lambda: False)
+        self.assertEqual(buf["tx"], [])
+
+    def test_init_request_requires_payload(self):
+        buf, transmit, _ = _tty_loopback()
+        t = GnssTransport(transmit, firmware_generation="gen0")
+        with self.assertRaises(TransportError):
+            t.send_init_request(init_payload=b"", authorization_valid=lambda: True)
+
+    def test_init_request_single_flight(self):
+        buf, transmit, _ = _tty_loopback()
+        t = GnssTransport(transmit, firmware_generation="gen0")
+        t.send_init_request(init_payload=b"\x01", authorization_valid=lambda: True)
+        with self.assertRaises(TransportError):
+            t.send_init_request(init_payload=b"\x02", authorization_valid=lambda: True)
+
 
 
 if __name__ == '__main__':

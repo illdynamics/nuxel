@@ -52,6 +52,7 @@ this module — not a raw write — is the qualified transmission path.
 """
 from __future__ import annotations
 
+import struct
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
@@ -69,6 +70,7 @@ from nuxel_gnss_version import (
     decode_version_fields,
     VersionFields,
 )
+from nuxel_meif_8002 import build_full_meif_8002
 
 # RPC ids on the TL transport (bbd_rpc_lh.c enum + recovered lhd/gpsd usage).
 RPC_NAVIGATION_REQUEST = 30          # IRpcNavigationRequest_Data  (AP -> MCU GNSS)
@@ -287,6 +289,74 @@ class GnssTransport:
         pending = PendingRequest(
             token="r%d" % self._token_counter,
             kind="version",
+            tl_seq=tl_seq,
+            reliable_seq=reliable_seq,
+            meif_seq=meif_seq,
+            meif_seq_on_wire=meif_seq_on_wire,
+            started=started,
+            deadline=started + timeout,
+            firmware_generation=self._firmware_generation,
+        )
+        self._pending = pending
+        return pending
+
+    def send_init_request(
+        self,
+        *,
+        init_payload: bytes,
+        authorization_valid,
+        timeout: float = 10.0,
+    ) -> PendingRequest:
+        """Emit the qualified receiver-init sequence (0x8002-wrapped DAC).
+
+        ``init_payload`` is the DAC record stream (receiver-parameter + RF +
+        sat-init records, produced by ``nuxel_gnss_transaction.records_to_dac``).
+        It is wrapped in the complete MEIF 0x8002 receiver-parameter envelope
+        (nuxel_meif_8002.build_full_meif_8002) and emitted as an RPC-30 reliable
+        request through the shared owner.  The request is then correlated like
+        a version request; reaching application completion still requires a
+        genuine correlated RPC-31 application payload.
+
+        Fail-closed: authorization must be satisfied; a short write or an
+        in-flight request is refused, never silently retried.
+        """
+        if not callable(authorization_valid):
+            raise TransportError("authorization_valid callable required")
+        if not authorization_valid():
+            self._last_error = "init request refused: gate not satisfied"
+            raise UnsupportedOperationError(self._last_error)
+        if self._pending is not None:
+            self._last_error = "a request is already in flight"
+            raise TransportError(self._last_error)
+        if not isinstance(init_payload, bytes) or not init_payload:
+            self._last_error = "init payload must be non-empty bytes"
+            raise TransportError(self._last_error)
+        if not (timeout > 0 and timeout <= 600):
+            self._last_error = "init timeout outside (0, 600]s"
+            raise TransportError(self._last_error)
+
+        tl_seq = self.state.take_tl()
+        reliable_seq = self.state.take_reliable()
+        meif_seq = self.state.take_meif()
+
+        # The receiver-init MEIF 0x8002 frame (layers 1..3) then RPC-30 TL
+        # reliable wrapping (layer 4), exactly as for get_version.
+        meif = build_full_meif_8002(meif_seq & 0xFF, meif_seq, init_payload)
+        record = build_rpc_packet(RPC_NAVIGATION_REQUEST,
+                                 struct.pack('<H', len(meif)) + meif)
+        wire = build_frame(tl_seq, record, FLAG_RELIABLE_PACKET,
+                           {FLAG_RELIABLE_PACKET: reliable_seq})
+        accepted = self._transmit(wire)
+        if accepted != len(wire):
+            self._last_error = "short init transmit (%d of %d bytes)" % (accepted, len(wire))
+            raise TransportError(self._last_error)
+
+        self._token_counter += 1
+        started = self._clock()
+        meif_seq_on_wire = (meif_seq & 0xff00) | ((meif_seq + 1) & 0xff)
+        pending = PendingRequest(
+            token="i%d" % self._token_counter,
+            kind="init",
             tl_seq=tl_seq,
             reliable_seq=reliable_seq,
             meif_seq=meif_seq,
