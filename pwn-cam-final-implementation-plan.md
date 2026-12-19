@@ -1,3 +1,17 @@
+## 2026-12-19 18:42 CET — Mission 12 status: PARTIAL
+
+- [x] Evaluate paths: native V4L2/CSIS + GStreamer software ISP selected;
+      no libcamera installed, no Android HAL/vendor FIMC/MFC path used.
+- [x] Calibrated native Bayer demosaic (`nuxelnv12`, `nuxelbayer2rgb`),
+      black level/RGB gain, exposure/gain wiring, orientation/scale/RGB-YUV/
+      JPEG still, bounds, fail-closed privacy marker.
+- [x] Real decoded JPEG (1512x2016, changing hash); live PipeWire node and
+      verified marker refreshed.
+- [x] Tests: 53 passed/4 skipped; 52 offline gate tests; CSIS IRQ PASS.
+- [ ] 1080p30 sustained: BLOCKED (12.95 processed callback fps, sequence
+      gaps); next experiment is lighter native/GPU NV12/DMA-BUF path.
+- [ ] Owner-visible preview + all-sensor color/orientation/AF/A-V matrix.
+
 ## 2026-12-19 — ONYX MISSION 11 camera switching: PASS
 
 **MISSION_11_PASS** — all supported switches, concurrent-client rejection,

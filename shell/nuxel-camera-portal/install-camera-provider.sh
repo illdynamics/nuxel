@@ -27,6 +27,34 @@ backup() {
 backup "$DEST_BIN"
 install -Dm0755 "$SRC_DIR/nuxel_camera_provider.py" "$DEST_BIN"
 
+# Native calibrated GStreamer ISP plugins (built against the target's
+# GStreamer headers; skipped with a clear message if gcc/pkg-config absent).
+GST_DIR="/usr/lib64/gstreamer-1.0"
+GST_SRC_DIR="$SRC_DIR"
+if command -v gcc >/dev/null 2>&1 && pkg-config --exists gstreamer-1.0 gstreamer-video-1.0 2>/dev/null; then
+    mkdir -p "$GST_DIR"
+    backup "$GST_DIR/libgstnuxelbayer.so"
+    backup "$GST_DIR/libgstnuxelnv12.so"
+    gcc $(pkg-config --cflags gstreamer-1.0 gstreamer-video-1.0) -shared -fPIC -O3 \
+        -o "$GST_DIR/libgstnuxelbayer.so" "$GST_SRC_DIR/gstnuxelbayer.c" \
+        $(pkg-config --libs gstreamer-1.0 gstreamer-video-1.0)
+    gcc $(pkg-config --cflags gstreamer-1.0 gstreamer-video-1.0) -shared -fPIC -O3 \
+        -o "$GST_DIR/libgstnuxelnv12.so" "$GST_SRC_DIR/gstnuxelnv12.c" \
+        $(pkg-config --libs gstreamer-1.0 gstreamer-video-1.0)
+elif [ -f "$GST_SRC_DIR/gstnuxelnv12.so" ]; then
+    install -Dm0755 "$GST_SRC_DIR/gstnuxelnv12.so" "$GST_DIR/libgstnuxelnv12.so"
+    install -Dm0755 "$GST_SRC_DIR/gstnuxelbayer.so" "$GST_DIR/libgstnuxelbayer.so"
+else
+    echo "nuxel camera provider: native GStreamer plugins not built (no gcc/pkg-config)" >&2
+fi
+
+# Calibration defaults (root-owned; provider falls back safely if absent).
+if [ -f "$GST_SRC_DIR/m12-calibration.json" ]; then
+    mkdir -p /etc/nuxel/camera
+    backup /etc/nuxel/camera/m12-calibration.json
+    install -m 0600 "$GST_SRC_DIR/m12-calibration.json" /etc/nuxel/camera/m12-calibration.json
+fi
+
 # systemd unit
 backup "$DEST_UNIT"
 install -Dm0644 "$SRC_DIR/systemd/nuxel-camera-provider.service" "$DEST_UNIT"

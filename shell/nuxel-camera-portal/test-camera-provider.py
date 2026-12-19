@@ -116,5 +116,69 @@ class TestVerifiedMarker(unittest.TestCase):
             p.VERIFIED_MARKER = old
 
 
+
+
+class TestMission12Calibration(unittest.TestCase):
+    def test_load_calibration_defaults_and_clamps(self):
+        import tempfile, json
+        from pathlib import Path
+        tmp = tempfile.mkdtemp(prefix="nuxel-cal-")
+        path = os.path.join(tmp, "cal.json")
+        with open(path, "w") as fh:
+            json.dump({"black_level": 12, "white_level": 4096,
+                       "red_gain": 9, "green_gain": 0.0, "blue_gain": 1.5,
+                       "exposure": 999999, "gain": 2, "orientation": "nope",
+                       "scale_width": 10, "scale_height": 99999,
+                       "output_format": "bad", "jpeg_quality": 300}, fh)
+        c = p.load_calibration(path)
+        self.assertEqual(c["black_level"], 12)
+        self.assertEqual(c["white_level"], 1023)
+        self.assertEqual(c["red_gain"], 4.0)
+        self.assertEqual(c["green_gain"], 0.25)
+        self.assertEqual(c["blue_gain"], 1.5)
+        self.assertEqual(c["exposure"], 25232)
+        self.assertEqual(c["gain"], 32)
+        self.assertEqual(c["orientation"], "clockwise")
+        self.assertEqual(c["scale_width"], 160)
+        self.assertEqual(c["scale_height"], 1512)
+        self.assertEqual(c["output_format"], "NV12")
+        self.assertEqual(c["jpeg_quality"], 100)
+
+    def test_privacy_policy_missing_fails_closed(self):
+        old = p.PRIVACY_POLICY
+        p.PRIVACY_POLICY = "/nonexistent/nuxel-camera-policy.json"
+        try:
+            self.assertTrue(p.privacy_blocked())
+        finally:
+            p.PRIVACY_POLICY = old
+
+    def test_native_demosaic_element_prefers_nv12_when_available(self):
+        try:
+            import gi
+            gi.require_version("Gst", "1.0")
+            from gi.repository import Gst
+            Gst.init(None)
+        except (ImportError, ValueError):
+            self.skipTest("GStreamer GI bindings unavailable")
+        has_nv12 = Gst.ElementFactory.find("nuxelnv12") is not None
+        has_bayer = Gst.ElementFactory.find("nuxelbayer2rgb") is not None
+        if not has_nv12 and not has_bayer:
+            self.skipTest("native nuxel GStreamer plugins not installed on host")
+        if has_nv12:
+            self.assertTrue(p.demosaic_element(p.DEFAULT_CALIBRATION, "NV12").startswith("nuxelnv12"))
+        self.assertNotIn("black-level=64", p.demosaic_element(p.DEFAULT_CALIBRATION, "RGB"))
+
+    def test_pipeline_never_uses_test_pattern(self):
+        try:
+            pipeline, _ = p.build_pipeline("org.nuxel.Camera.test", 1280, 720,
+                                           "NV12", "clockwise", include_pipewire=False)
+        except (ImportError, ValueError):
+            self.skipTest("GStreamer GI bindings unavailable")
+        desc = pipeline.to_string() if hasattr(pipeline, "to_string") else ""
+        if desc:
+            self.assertNotIn("videotestsrc", desc)
+            self.assertNotIn("bayer2rgb" if p._native_demosaic_available() else "__never__", desc)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

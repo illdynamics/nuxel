@@ -1,3 +1,19 @@
+## 2026-12-19 18:42 CET — ONYX MISSION 12 native image processing: PARTIAL
+
+**MISSION_12_PARTIAL** (see `docs/camera/mission12-native-image-processing.md`).
+Mission 11 PASS prerequisite re-verified.  Live kernel #17, boot
+`a32a8f0f-1093-40e6-87a4-05d4d46ddeb0`.  Deployed calibrated software-ISP
+provider, `libgstnuxelbayer.so`, `libgstnuxelnv12.so`,
+`/etc/nuxel/camera/m12-calibration.json`; provider active, PipeWire
+`org.nuxel.Camera.main` published, verified marker refreshed from RAW10.
+Real decoded JPEG 1512x2016 (sha256 `1bf366b2…`; second capture differs).
+Raw baseline 30.05 fps/0 gaps.  1080p software fallback 12.95 callback fps
+with sequence gaps under load ~15, so **1080p30 is not qualified**.  Tests
+53 passed/4 skipped; 52 offline gates; IRQ PASS.  Reboots/flashes 0/0.
+Remaining: lighter native/GPU NV12 path for sustained 1080p30, owner-visible
+preview and all-sensor GUI media matrix.  BAM-O-METER 6/10.  No Mission 13
+work started.
+
 ## 2026-12-19 — ONYX MISSION 11 camera switching: PASS
 
 **MISSION_11_PASS** — all supported switches, concurrent-client rejection,

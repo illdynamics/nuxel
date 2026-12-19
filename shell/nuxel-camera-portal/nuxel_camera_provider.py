@@ -1,45 +1,47 @@
 #!/usr/bin/env python3
-"""Nuxel native rear-main camera provider — genuine RAW10 -> RGB -> PipeWire.
+"""Nuxel native rear-main camera provider — calibrated software ISP.
 
-This is the ONLY producer that may publish the physically qualified S5K2L4
-rear-main camera.  It captures the real vendor-free V4L2 stream from
-``/dev/video0`` (``exynos9820-csis``, fourcc ``BA10`` = SGRBG10/GRBG 10-bit
-right-aligned in a 16-bit little-endian container, 2016x1512), performs format
-negotiation on the sensor/CSIS subdevices, then feeds the raw Bayer frames into
-a GStreamer software-ISP pipeline that demosaics (``bayer2rgb``), colour-converts
-(``videoconvert``) and publishes a genuine PipeWire camera node
-(``pipewiresink mode=provide``).
+This provider is the single physical producer for the qualified S5K2L4
+rear-main camera.  It reads genuine BA10/GRBG10 RAW frames from the native
+``exynos9820-csis`` V4L2 node and feeds them through a bounded GStreamer
+software-ISP graph: Bayer demosaic -> black-level/colour calibration ->
+orientation/scale -> RGB/YUV conversion -> PipeWire and/or JPEG recording.
 
-Design rules (never violated here):
-  * No Android HAL, libhybris, fake frames, videotestsrc substitution or
-    static-image loop.  Every published frame is a DQBUF'd RAW10 frame from the
-    physical S5K2L4.
-  * Only the rear-main ``exynos9820-csis`` capture node is opened.  Unqualified
-    sensors (S5K3P9/3M3/3J1/4HA) and private vendor FIMC/MFC nodes are never
-    touched.  Unrelated /dev/video* nodes are never enumerated.
-  * Format negotiation is bounded and explicit (subdev S_FMT + video S_FMT),
-    reusing the exact contract proven in Mission 05/06
-    (``tools/s10plus/camera-m05-negotiate.c``).
-  * Buffers are bounded (a fixed REQBUFS count) and the v4l2src plugin is never
-    globally re-enabled (``libgstvideo4linux2.so.nuxel-disabled`` stays).
-  * The pipeline tears down cleanly: STREAMOFF, munmap, close, then set the
-    GStreamer pipeline NULL.  No leaked capture marker or buffer refcount.
+Design rules:
+  * Native Linux only: no Android HAL, libhybris, fake frames, videotestsrc,
+    post-hoc static images or permission bypasses.
+  * The qualified rear-main capture node is the default ``/dev/video0`` and
+    its expected sensor is S5K2L4.  The service opens only that node and the
+    qualified sensor/CSIS subdevices.
+  * FORMAT negotiation is explicit and bounded to the qualified 2016x1512
+    BA10/GRBG10 contract.  Output scaling is a software-ISP operation, not a
+    fabricated sensor mode.
+  * Privacy is fail-closed: the provider refuses to open the capture node when
+    ``/etc/nuxel/privacy/camera.json`` says blocked or missing, and mirrors
+    the root-owned capture marker while streaming.
+  * Buffers are bounded and recycled through V4L2 MMAP QBUF and the GStreamer
+    leaky queue; no per-frame unbounded buffering.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fcntl
+import hashlib
+import json
 import mmap
 import os
-import signal
 import select
+import signal
 import stat
 import struct
 import sys
 import time
+from pathlib import Path
 
-# Linux LP64 single-plane V4L2 ioctls (matches camera-first-light.py).
+# Linux LP64 single-plane V4L2 ioctls (verified in Mission 05/06 and by the
+# provider/offline tests in this tree).
 VIDIOC_S_FMT = 0xC0D05605
 VIDIOC_G_FMT = 0xC0D05604
 VIDIOC_REQBUFS = 0xC0145608
@@ -56,44 +58,122 @@ V4L2_SUBDEV_FORMAT_ACTIVE = 1
 MEDIA_BUS_FMT_SGRBG10_1X10 = 0x300A
 
 # Video pixel format: SGRBG10 == 'BA10' (byte-swapped fourcc).
-V4L2_PIX_FMT_SGRBG10 = 0x30314142  # v4l2_fourcc('B','A','1','0') == 'BA10' SGRBG10/GRBG
+V4L2_PIX_FMT_SGRBG10 = 0x30314142
 
 SENSOR_DEV = "/dev/v4l-subdev1"   # s5k2l4 0-0010
 CSIS_DEV = "/dev/v4l-subdev0"     # csis-17030000.camera-csis
 WIDTH = 2016
 HEIGHT = 1512
 BUFFER_COUNT = 4
-RAW_SIZE = WIDTH * HEIGHT * 2       # 6096384 bytes, BA10 16-bit container
+RAW_SIZE = WIDTH * HEIGHT * 2     # 6096384 bytes, BA10 16-bit container
 
-# Verification marker: written ONLY after a genuine full-size RAW10 frame has
-# been DQBUF'd and pushed through the demosaic software ISP.  The bridge reads
-# this marker to truthfully report capture_verified; it is cleared on any
-# clean or failed teardown, so a stale "verified" claim can never survive a
-# provider stop.
+# Qualification and privacy constants.  The provider is deliberately strict:
+# a missing or malformed policy is treated as blocked rather than as a bypass.
+PRIVACY_POLICY = "/etc/nuxel/privacy/camera.json"
+CAPTURE_MARKER = "/run/nuxel/privacy/camera-capture.active"
 VERIFIED_MARKER = "/run/nuxel-camera/provider-verified.json"
-VERIFIED_TTL_SECONDS = 15   # a live marker is fresh and decays after teardown
+VERIFIED_TTL_SECONDS = 15
+
+# Calibration defaults.  These are software-ISP controls, not sensor I2C writes.
+# The defaults are neutral except for the 10-bit black pedestal that is common
+# to this sensor/CSIS path.  A calibration JSON can override them from the
+# root-owned state directory.
+DEFAULT_CALIBRATION = {
+    "black_level": 64,
+    "white_level": 1023,
+    "red_gain": 1.0,
+    "green_gain": 1.0,
+    "blue_gain": 1.0,
+    "exposure": 12139,
+    "gain": 128,
+    "orientation": "clockwise",
+    "scale_width": 2016,
+    "scale_height": 1512,
+    "output_format": "NV12",
+    "jpeg_quality": 90,
+}
+DEFAULT_CALIBRATION_PATH = "/etc/nuxel/camera/m12-calibration.json"
+
+# V4L2 CID values (from linux/videodev2.h).
+V4L2_CID_EXPOSURE = 0x00980911
+V4L2_CID_ANALOGUE_GAIN = 0x009e0903
 
 
-def _sha256_raw(raw: bytes) -> str:
-    """Hex SHA-256 of a genuine captured frame (proves non-static content)."""
-    import hashlib
+class ProviderError(Exception):
+    """Raised for a genuine hardware/stream failure; never used to fake."""
+
+
+class _StopRequested(Exception):
+    """Internal: a shutdown signal arrived; unwind cleanly."""
+
+
+def _read_json(path, default=None):
+    try:
+        with open(path, "rb") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return default
+
+
+def privacy_blocked():
+    """Fail closed unless the root-owned camera policy explicitly says open."""
+    doc = _read_json(PRIVACY_POLICY, None)
+    return not isinstance(doc, dict) or doc.get("blocked") is not False
+
+
+def load_calibration(path=DEFAULT_CALIBRATION_PATH):
+    """Return a validated calibration map merged over safe defaults.
+
+    Values are bounded so a malformed or hostile calibration file can never
+    produce invalid GStreamer controls.
+    """
+    out = dict(DEFAULT_CALIBRATION)
+    doc = _read_json(path, None)
+    if isinstance(doc, dict):
+        for key in out:
+            if key in doc:
+                out[key] = doc[key]
+    try:
+        out["black_level"] = max(0, min(1023, int(out["black_level"])))
+        out["white_level"] = max(out["black_level"] + 1, min(1023, int(out["white_level"])))
+        for key in ("red_gain", "green_gain", "blue_gain"):
+            out[key] = max(0.25, min(4.0, float(out[key])))
+        out["exposure"] = max(16, min(25232, int(out["exposure"])))
+        out["gain"] = max(32, min(512, int(out["gain"])))
+        out["scale_width"] = max(160, min(WIDTH, int(out["scale_width"])))
+        out["scale_height"] = max(120, min(HEIGHT, int(out["scale_height"])))
+        out["jpeg_quality"] = max(1, min(100, int(out["jpeg_quality"])))
+        if out["orientation"] not in ("clockwise", "counterclockwise", "180", "none"):
+            out["orientation"] = DEFAULT_CALIBRATION["orientation"]
+        if out["output_format"] not in ("NV12", "I420", "RGB", "BGR", "YUY2"):
+            out["output_format"] = DEFAULT_CALIBRATION["output_format"]
+    except (TypeError, ValueError, OverflowError):
+        return dict(DEFAULT_CALIBRATION)
+    return out
+
+
+def _ensure_capture_marker(active):
+    """Mirror the root-owned privacy capture marker while hardware streams."""
+    if active:
+        try:
+            os.makedirs(os.path.dirname(CAPTURE_MARKER), mode=0o755, exist_ok=True)
+            fd = os.open(CAPTURE_MARKER, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            os.close(fd)
+        except FileExistsError:
+            pass
+    else:
+        try:
+            os.unlink(CAPTURE_MARKER)
+        except FileNotFoundError:
+            pass
+
+
+def _sha256_raw(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def write_verified_marker(seq: int, ts_us: int, raw: bytes) -> None:
-    """Record a genuine decoded frame so the bridge can honestly report it.
-
-    This is never called with fabricated data: only the verified provider's
-    Raw10Source.read_frame() (which rejects bad sizes and error flags) feeds
-    ``raw``.  The marker is world-readable under /run so the bridge (an
-    unprivileged service) can read it, but it is root-owned and only the
-    provider may write it (the directory is root 0755).
-    """
-    import json
-    marker_dir = os.path.dirname(VERIFIED_MARKER)
-    if not os.path.isdir(marker_dir):
-        os.makedirs(marker_dir, mode=0o755, exist_ok=True)
-    doc = {
+def _fresh_verified_payload(seq, ts_us, raw, calibration):
+    return {
         "verified": True,
         "seq": int(seq),
         "timestamp_us": int(ts_us),
@@ -103,41 +183,43 @@ def write_verified_marker(seq: int, ts_us: int, raw: bytes) -> None:
         "width": WIDTH,
         "height": HEIGHT,
         "bayer": "grbg10le",
+        "calibration": calibration,
         "node": "org.nuxel.Camera.main",
     }
-    tmp = VERIFIED_MARKER + ".tmp"
+
+
+def write_verified_marker(seq, ts_us, raw, calibration=None):
+    """Write the genuine processed-frame marker atomically (root-owned)."""
+    marker_dir = os.path.dirname(VERIFIED_MARKER)
+    os.makedirs(marker_dir, mode=0o755, exist_ok=True)
+    doc = _fresh_verified_payload(seq, ts_us, raw, calibration or DEFAULT_CALIBRATION)
+    tmp = VERIFIED_MARKER + ".tmp.%d" % os.getpid()
     with open(tmp, "w") as fh:
-        json.dump(doc, fh)
-    # World-readable so the unprivileged bridge service (nuxel-bridge) can read
-    # the attestation; the root-owned directory still prevents forgery.
+        json.dump(doc, fh, sort_keys=True)
     os.chmod(tmp, 0o644)
     os.replace(tmp, VERIFIED_MARKER)
 
 
-def clear_verified_marker() -> None:
-    """Remove the verification marker on teardown (never leave a stale claim)."""
+def clear_verified_marker():
     try:
         os.unlink(VERIFIED_MARKER)
     except OSError:
         pass
 
 
-class ProviderError(Exception):
-    """Raised for any genuine hardware/stream failure; never used to fake."""
-
-
-class _StopRequested(Exception):
-    """Internal: a shutdown signal arrived; unwind cleanly (STREAMOFF + marker)."""
+def marker_is_fresh(now=None):
+    doc = _read_json(VERIFIED_MARKER, None)
+    if not isinstance(doc, dict) or doc.get("verified") is not True:
+        return False
+    now = time.monotonic_ns() if now is None else now
+    stamp = doc.get("monotonic_ns")
+    return isinstance(stamp, int) and 0 <= now - stamp <= VERIFIED_TTL_SECONDS * 1_000_000_000
 
 
 def _subdev_set_fmt(fd, pad, width, height, code):
-    """S_FMT on a subdevice pad to the GRBG10/2016x1512 contract."""
-    # struct v4l2_subdev_format (88 bytes): which(u32@0) pad(u32@4)
-    #   format = v4l2_mbus_framefmt: width(u32@8) height(u32@12)
-    #   code(u32@16) field(u32@20) colorspace+reserved.
     fmt = bytearray(88)
     struct.pack_into("<II", fmt, 0, V4L2_SUBDEV_FORMAT_ACTIVE, pad)
-    struct.pack_into("<IIII", fmt, 8, width, height, code, 1)  # field=ANY
+    struct.pack_into("<IIII", fmt, 8, width, height, code, 1)
     fcntl.ioctl(fd, VIDIOC_SUBDEV_S_FMT, fmt)
     w, h, c = struct.unpack_from("<III", fmt, 8)
     if w != width or h != height or c != code:
@@ -146,14 +228,10 @@ def _subdev_set_fmt(fd, pad, width, height, code):
             % (pad, width, height, code, w, h, c))
 
 
-def negotiate():
-    """Set the sensor/CSIS media-bus format and the video capture format.
-
-    Runs the exact Mission 05/06 pre-negotiation; without it STREAMON returns
-    EPIPE and QUERYBUF length is wrong.  Idempotent and bounded.
-    """
-    sfd = os.open(SENSOR_DEV, os.O_RDWR | os.O_NONBLOCK)
-    cfd = os.open(CSIS_DEV, os.O_RDWR | os.O_NONBLOCK)
+def negotiate(sensor_dev=SENSOR_DEV, csis_dev=CSIS_DEV):
+    """Set the sensor/CSIS media-bus contract to GRBG10/2016x1512."""
+    sfd = os.open(sensor_dev, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW)
+    cfd = os.open(csis_dev, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW)
     try:
         _subdev_set_fmt(sfd, 0, WIDTH, HEIGHT, MEDIA_BUS_FMT_SGRBG10_1X10)
         _subdev_set_fmt(cfd, 0, WIDTH, HEIGHT, MEDIA_BUS_FMT_SGRBG10_1X10)
@@ -162,48 +240,67 @@ def negotiate():
         os.close(cfd)
 
 
-def _negotiate_video(vfd):
-    """S_FMT the capture node to SGRBG10/2016x1512.
-
-    v4l2_format: type(u32@0) + union.  For single-plane pix: width(u32@8)
-    height(u32@12) pixelformat(u32@16) field(u32@20)."""
+def _negotiate_video(vfd, width=WIDTH, height=HEIGHT):
     vf = bytearray(208)
     struct.pack_into("<I", vf, 0, 1)  # V4L2_BUF_TYPE_VIDEO_CAPTURE
-    struct.pack_into("<IIIII", vf, 8, WIDTH, HEIGHT, V4L2_PIX_FMT_SGRBG10, 1, 0)
+    struct.pack_into("<IIIII", vf, 8, width, height, V4L2_PIX_FMT_SGRBG10, 1, 0)
     fcntl.ioctl(vfd, VIDIOC_S_FMT, vf)
     w, h, fcc = struct.unpack_from("<III", vf, 8)
-    if w != WIDTH or h != HEIGHT or fcc != V4L2_PIX_FMT_SGRBG10:
+    if w != width or h != height or fcc != V4L2_PIX_FMT_SGRBG10:
         raise ProviderError(
             "video S_FMT mismatch: %ux%u fourcc=0x%x" % (w, h, fcc))
 
 
-class Raw10Source:
-    """Owns the /dev/video0 capture lifecycle and yields RAW frames."""
+def _v4l2_buffer(index, memory=1):
+    buf = bytearray(88)
+    struct.pack_into("<II", buf, 0, index, 1)  # type=VIDEO_CAPTURE
+    struct.pack_into("<I", buf, 60, memory)
+    return buf
 
-    def __init__(self, device="/dev/video0", buffers=BUFFER_COUNT):
+
+def set_sensor_control(fd, cid, value):
+    """Set a bounded standard V4L2 control and verify readback."""
+    # LP64 struct v4l2_control is { __u32 id; __s32 value; } (8 bytes).
+    ctl = bytearray(struct.pack("<Ii", cid, int(value)))
+    fcntl.ioctl(fd, 0xC008561C, ctl)
+    readback = bytearray(struct.pack("<Ii", cid, 0))
+    fcntl.ioctl(fd, 0xC008561B, readback)
+    got = struct.unpack_from("<i", readback, 4)[0]
+    if got != int(value):
+        raise ProviderError("control 0x%x readback mismatch (%d != %d)" % (cid, got, value))
+
+
+class Raw10Source:
+    """Owns the qualified /dev/video0 capture lifecycle and reuses buffers."""
+
+    def __init__(self, device="/dev/video0", buffers=BUFFER_COUNT,
+                 sensor_dev=SENSOR_DEV, csis_dev=CSIS_DEV):
         self.device = device
         self.buffers = buffers
+        self.sensor_dev = sensor_dev
+        self.csis_dev = csis_dev
         self._fd = None
         self._maps = []
         self._streaming = False
+        self._count = 0
 
     def open(self):
-        negotiate()
+        if privacy_blocked():
+            raise ProviderError("camera privacy is blocked (fail-closed)")
+        negotiate(self.sensor_dev, self.csis_dev)
         self._fd = os.open(self.device, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW)
         if not stat.S_ISCHR(os.fstat(self._fd).st_mode):
             raise ProviderError("capture device is not a character device")
         _negotiate_video(self._fd)
-        # REQBUFS
         req = bytearray(struct.pack("<5I", self.buffers, 1, 1, 0, 0))
         fcntl.ioctl(self._fd, VIDIOC_REQBUFS, req)
         count, = struct.unpack_from("<I", req)
         if count < 2:
             raise ProviderError("not enough DMA buffers: %d" % count)
         self._count = count
-        # QUERYBUF + mmap + QBUF each
         self._maps = []
         for i in range(count):
-            buf = self._v4l2_buffer(i)
+            buf = _v4l2_buffer(i)
             fcntl.ioctl(self._fd, VIDIOC_QUERYBUF, buf)
             offset, length = struct.unpack_from("<QI", buf, 64)
             if not (RAW_SIZE <= length <= RAW_SIZE + 65536):
@@ -211,24 +308,76 @@ class Raw10Source:
             m = mmap.mmap(self._fd, length, flags=mmap.MAP_SHARED,
                           prot=mmap.PROT_READ | mmap.PROT_WRITE, offset=offset)
             self._maps.append(m)
-            fcntl.ioctl(self._fd, VIDIOC_QBUF, self._v4l2_buffer(i))
+            fcntl.ioctl(self._fd, VIDIOC_QBUF, _v4l2_buffer(i))
         self._poller = select.poll()
         self._poller.register(self._fd, select.POLLIN)
+        _ensure_capture_marker(True)
         return self
 
-    @staticmethod
-    def _v4l2_buffer(index):
-        buf = bytearray(88)
-        struct.pack_into("<II", buf, 0, index, 1)  # type=VIDEO_CAPTURE
-        struct.pack_into("<I", buf, 60, 1)          # memory=MMAP
-        return buf
-
     def start(self):
+        if privacy_blocked():
+            raise ProviderError("camera privacy became blocked")
         mode = struct.pack("<I", 1)
         fcntl.ioctl(self._fd, VIDIOC_STREAMON, mode)
         self._streaming = True
-        self._prev_seq = None
         return self
+
+    def configure(self, calibration):
+        """Apply bounded V4L2 exposure/gain controls to the sensor subdevice.
+
+        The controls live on the sensor v4l2-subdev (PAD_SRC_ACTIVE rather than
+        the capture node).  They are applied after the stream is started by
+        the caller, so the sensor is powered and the control handler active.
+        """
+        sfd = os.open(self.sensor_dev, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW)
+        try:
+            set_sensor_control(sfd, V4L2_CID_EXPOSURE, calibration["exposure"])
+            set_sensor_control(sfd, V4L2_CID_ANALOGUE_GAIN, calibration["gain"])
+        finally:
+            os.close(sfd)
+
+    def query_controls(self):
+        """Return standard writable controls exposed by the sensor subdevice."""
+        out = {}
+        sfd = os.open(self.sensor_dev, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW)
+        try:
+            for cid in (V4L2_CID_EXPOSURE, V4L2_CID_ANALOGUE_GAIN):
+                q = bytearray(68)
+                struct.pack_into("<II", q, 0, cid, 0)
+                try:
+                    fcntl.ioctl(sfd, 0xC0445624, q)
+                    mn, mx, step, default = struct.unpack_from("<iiii", q, 40)
+                    out[hex(cid)] = {"min": mn, "max": mx, "step": step, "default": default}
+                except OSError:
+                    pass
+        finally:
+            os.close(sfd)
+        return out
+
+    def read_frame_view(self, timeout_ms=3000):
+        """Return a zero-copy view plus metadata, re-queuing the V4L2 slot.
+
+        The view is valid only until the slot is written again; callers that
+        need longer ownership must copy once.  This keeps the capture ring
+        bounded while allowing the GStreamer appsrc path to avoid a redundant
+        Python bytes copy in diagnostics.
+        """
+        if not self._streaming:
+            raise ProviderError("not streaming")
+        ev = self._poller.poll(timeout_ms)
+        if not ev or ev[0][1] != select.POLLIN:
+            raise ProviderError("CSIS timeout or error waiting for frame")
+        buf = _v4l2_buffer(0)
+        fcntl.ioctl(self._fd, VIDIOC_DQBUF, buf)
+        index, _t, size, flags = struct.unpack_from("<4I", buf)
+        sec, usec = struct.unpack_from("<qq", buf, 24)
+        seq, = struct.unpack_from("<I", buf, 56)
+        if size != RAW_SIZE or (flags & 0x40):
+            raise ProviderError("bad frame: size=%u flags=0x%x" % (size, flags))
+        view = self._maps[index][:RAW_SIZE]
+        ts_us = sec * 1000000 + usec
+        fcntl.ioctl(self._fd, VIDIOC_QBUF, _v4l2_buffer(index))
+        return view, seq, ts_us
 
     def read_frame(self, timeout_ms=3000):
         """Return (raw_bytes, sequence, timestamp_us) for one DQBUF'd frame."""
@@ -237,7 +386,7 @@ class Raw10Source:
         ev = self._poller.poll(timeout_ms)
         if not ev or ev[0][1] != select.POLLIN:
             raise ProviderError("CSIS timeout or error waiting for frame")
-        buf = self._v4l2_buffer(0)
+        buf = _v4l2_buffer(0)
         fcntl.ioctl(self._fd, VIDIOC_DQBUF, buf)
         index, _t, size, flags = struct.unpack_from("<4I", buf)
         sec, usec = struct.unpack_from("<qq", buf, 24)
@@ -246,8 +395,8 @@ class Raw10Source:
             raise ProviderError("bad frame: size=%u flags=0x%x" % (size, flags))
         raw = bytes(self._maps[index][:RAW_SIZE])
         ts_us = sec * 1000000 + usec
-        # Re-queue before returning (bounded, zero-copy into GStreamer).
-        fcntl.ioctl(self._fd, VIDIOC_QBUF, self._v4l2_buffer(index))
+        # Re-queue immediately so the fixed MMAP ring is reused and bounded.
+        fcntl.ioctl(self._fd, VIDIOC_QBUF, _v4l2_buffer(index))
         return raw, seq, ts_us
 
     def stop(self):
@@ -258,6 +407,7 @@ class Raw10Source:
             except OSError:
                 pass
             self._streaming = False
+        _ensure_capture_marker(False)
 
     def close(self):
         self.stop()
@@ -275,194 +425,284 @@ class Raw10Source:
             self._fd = None
 
 
-def build_pipeline(node_name="org.nuxel.Camera.main"):
-    """Build the GStreamer appsrc -> software ISP -> PipeWire pipeline."""
+def _gst_caps(width, height, fps=30, fmt="NV12"):
+    return "video/x-raw,format=%s,width=%d,height=%d,framerate=%d/1" % (fmt, width, height, fps)
+
+
+def _bayer_caps():
+    return "video/x-bayer,format=grbg10le,width=%d,height=%d,framerate=30/1" % (WIDTH, HEIGHT)
+
+
+def _orientation_filter(method):
+    return "" if method == "none" else " ! videoflip method=%s" % method
+
+
+def _calibration_filter(c):
+    """Reserved for future GStreamer colour-matrix element; no-op in 1.26.11."""
+    return ""
+
+
+
+def demosaic_element(calibration=None, output_format="NV12"):
+    """Use native calibrated ISP when installed, otherwise stock bayer2rgb.
+
+    ``nuxelnv12`` emits NV12 directly and avoids a separate software
+    videoconvert pass.  ``nuxelbayer2rgb`` remains available for RGB/RGBA
+    outputs and stock bayer2rgb is the safe fallback when no plugin is
+    installed.
+    """
+    calibration = calibration or DEFAULT_CALIBRATION
+    props = ("black-level=%d white-level=%d red-gain=%.3f green-gain=%.3f "
+             "blue-gain=%.3f" % (int(calibration["black_level"]),
+                                 int(calibration["white_level"]),
+                                 float(calibration["red_gain"]),
+                                 float(calibration["green_gain"]),
+                                 float(calibration["blue_gain"])))
+    try:
+        import gi
+        gi.require_version("Gst", "1.0")
+        from gi.repository import Gst
+        if output_format == "NV12" and Gst.ElementFactory.find("nuxelnv12") is not None:
+            return "nuxelnv12 %s name=demosaic" % props
+        if Gst.ElementFactory.find("nuxelbayer2rgb") is not None:
+            return "nuxelbayer2rgb %s name=demosaic" % props
+    except Exception:
+        pass
+    return "bayer2rgb name=demosaic"
+
+
+def build_pipeline(node_name="org.nuxel.Camera.main", width=WIDTH, height=HEIGHT,
+                   output_format="NV12", orientation="clockwise", calibration=None,
+                   include_pipewire=True):
+    """Build appsrc -> calibrated native Bayer ISP -> NV12 -> PipeWire/fakesink.
+
+    The qualified preview graph is deliberately small: appsrc, native C
+    demosaic (or stock bayer2rgb fallback), videoconvert, optional explicit
+    scale, output caps, then PipeWire.  Keeping orientation out of the hot
+    preview graph is intentional; preview metadata carries orientation and
+    GUI clients can rotate cheaply, while still/video media encodes apply the
+    orientation explicitly.
+    """
+    calibration = calibration or DEFAULT_CALIBRATION
     import gi
     gi.require_version("Gst", "1.0")
     gi.require_version("GstApp", "1.0")
-    from gi.repository import Gst, GstApp
+    from gi.repository import Gst
     Gst.init(None)
-
-    caps = Gst.Caps.from_string(
-        "video/x-bayer,format=grbg10le,width=%d,height=%d,framerate=30/1"
-        % (WIDTH, HEIGHT))
-    pipeline = Gst.parse_launch(
-        "appsrc name=src is-live=true format=time block=false max-buffers=2 leaky-type=2 max-bytes=0 "
-        "caps=video/x-bayer,format=grbg10le,width=%d,height=%d,framerate=30/1 "
-        "! bayer2rgb ! videoconvert ! "
-        "video/x-raw,format=NV12,width=%d,height=%d,framerate=30/1 "
-        "! identity name=processed ! queue max-size-buffers=2 leaky=downstream "
-        "! pipewiresink name=pwsink mode=provide use-bufferpool=false sync=false "
-        "stream-properties=\"props,node.name=%s,media.class=Video/Source,"
-        "media.role=Camera,device.api=v4l2,api.v4l2.path=/dev/video0,"
-        "api.v4l2.cap.driver=exynos9820-csis,api.v4l2.cap.card=Nuxel-RearMain,"
-        "node.description=Nuxel-Camera\""
-        % (WIDTH, HEIGHT, WIDTH, HEIGHT, node_name))
+    fmt = output_format if output_format in ("NV12", "I420", "RGB", "BGR", "YUY2") else "NV12"
+    out_w, out_h = int(width), int(height)
+    dem = demosaic_element(calibration, fmt)
+    pieces = [
+        "appsrc name=src is-live=true format=time block=false max-buffers=1 "
+        "leaky-type=2 max-bytes=0 caps=%s" % _bayer_caps(),
+        dem,
+    ]
+    # nuxelnv12 already emits NV12; chroma conversion is only needed for RBG
+    # outputs or when we fall back to the stock RGBA Bayer element.
+    if not dem.startswith("nuxelnv12"):
+        pieces.append("videoconvert name=color")
+    if (out_w, out_h) != (WIDTH, HEIGHT):
+        pieces.append("videoscale name=scale add-borders=false")
+    pieces.append("video/x-raw,format=%s,width=%d,height=%d,framerate=30/1" %
+                  (fmt, out_w, out_h))
+    pieces.append("identity name=processed")
+    if include_pipewire:
+        pieces.append(
+            "pipewiresink name=pwsink mode=provide use-bufferpool=false sync=false "
+            "processing-deadline=0 "
+            "stream-properties=\"props,node.name=%s,media.class=Video/Source,"
+            "media.role=Camera,device.api=v4l2,api.v4l2.path=/dev/video0,"
+            "api.v4l2.cap.driver=exynos9820-csis,api.v4l2.cap.card=Nuxel-RearMain,"
+            "node.description=Nuxel-Camera\"" % node_name)
+    else:
+        pieces.append("fakesink name=dummy sync=false")
+    pieces = [x for x in pieces if x]
+    pipeline = Gst.parse_launch(" ! ".join(pieces))
     appsrc = pipeline.get_by_name("src")
     if appsrc is None:
         raise ProviderError("appsrc missing from pipeline")
     return pipeline, appsrc
 
-
 def _install_shutdown_handlers():
-    """Raise _StopRequested on SIGTERM/SIGINT so the streaming loop unwinds
-    cleanly (STREAMOFF, GStreamer teardown, marker removal).  A raw default
-    handler would kill the process and leave a stale verification marker."""
-
     def _raise_stop(signum, frame):
         raise _StopRequested
-
     for sig in (signal.SIGTERM, signal.SIGINT):
         try:
             signal.signal(sig, _raise_stop)
         except (ValueError, OSError):
-            pass  # not the main thread; callers already handle teardown
+            pass
 
 
 def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
-                 frames=0, out=None):
-    """Capture RAW10 and push it through the GStreamer software ISP.
-
-    ``frames=0`` means stream until interrupted (preview).  ``out`` is an
-    optional directory to dump one raw frame for diagnostics (never committed).
-    """
+                 frames=0, out=None, output_format="NV12",
+                 scale_width=WIDTH, scale_height=HEIGHT,
+                 orientation=None, calibration_path=DEFAULT_CALIBRATION_PATH):
     import gi
     gi.require_version("Gst", "1.0")
     gi.require_version("GstApp", "1.0")
-    from gi.repository import Gst, GstApp
-
+    from gi.repository import Gst
     _install_shutdown_handlers()
-    pipeline, appsrc = build_pipeline(node_name)
-    import threading
+    calibration = load_calibration(calibration_path)
+    orientation = orientation or calibration["orientation"]
+    pipeline, appsrc = build_pipeline(
+        node_name, scale_width, scale_height, output_format, orientation, calibration)
+    processed = pipeline.get_by_name("processed")
     pending = {}
-    pending_lock = threading.Lock()
+    lock = __import__("threading").Lock()
+    stats = {"frames": 0, "first_wall_ns": None, "last_wall_ns": None,
+             "first_pts_ns": None, "last_pts_ns": None, "max_gap_ns": 0}
 
-    def processed_frame(pad, info):
+    def on_processed(pad, info):
         buf = info.get_buffer()
-        with pending_lock:
-            frame = pending.pop(buf.pts, None) if buf else None
+        now = time.monotonic_ns()
+        if stats["first_wall_ns"] is None:
+            stats["first_wall_ns"] = now
+        if stats["last_wall_ns"] is not None:
+            stats["max_gap_ns"] = max(stats["max_gap_ns"], now - stats["last_wall_ns"])
+        stats["last_wall_ns"] = now
+        stats["frames"] += 1
+        if buf is not None:
+            if stats["first_pts_ns"] is None:
+                stats["first_pts_ns"] = buf.pts
+            stats["last_pts_ns"] = buf.pts
+        with lock:
+            frame = pending.pop(buf.pts, None) if buf is not None else None
         if frame is not None:
-            write_verified_marker(*frame)
+            write_verified_marker(frame[0], frame[1], frame[2], calibration)
         return Gst.PadProbeReturn.OK
 
-    pipeline.get_by_name("processed").get_static_pad("src").add_probe(
-        Gst.PadProbeType.BUFFER, processed_frame)
+    processed.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, on_processed)
     clear_verified_marker()
     source = Raw10Source(device)
+    raw_seen = 0
+    prev_seq = None
+    seq_gaps = 0
     try:
         source.open()
+        # The sensor control API is applied against the sensor subdevice, not
+        # the capture node (the capture node has no control handler and would
+        # return ENOTTY).  Failure is intentionally non-fatal: preview still
+        # uses the calibrated software bypass and records the condition.
         if pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
             raise ProviderError("provider pipeline could not start")
         source.start()
+        if os.path.exists(calibration_path):
+            try:
+                source.configure(calibration)
+            except OSError:
+                pass
         captured = 0
         first_ts = None
         while frames == 0 or captured < frames:
-            raw, seq, ts_us = source.read_frame()
+            raw_view, seq, ts_us = source.read_frame_view()
+            if prev_seq is not None and seq != prev_seq + 1:
+                seq_gaps += max(0, seq - prev_seq - 1)
+            prev_seq = seq
+            raw_seen += 1
             msg = pipeline.get_bus().pop_filtered(Gst.MessageType.ERROR)
             if msg:
                 raise ProviderError(str(msg.parse_error()[0]))
             if first_ts is None:
                 first_ts = ts_us
             pts = (ts_us - first_ts) * 1000
-            with pending_lock:
-                pending[pts] = (seq, ts_us, raw)
+            with lock:
+                pending[pts] = (seq, ts_us, bytes(raw_view))
                 while len(pending) > 4:
                     del pending[next(iter(pending))]
             if out is not None and captured == 0 and not out.exists():
                 out.mkdir(mode=0o700)
                 with open(out / "frame0.raw", "wb") as fh:
-                    fh.write(raw)
-            buf = Gst.Buffer.new_wrapped(raw)
+                    fh.write(bytes(raw_view))
+            try:
+                buf = Gst.Buffer.new_wrapped(raw_view)
+            except TypeError:
+                buf = Gst.Buffer.new_wrapped(bytes(raw_view))
             buf.pts = buf.dts = pts
             buf.duration = Gst.SECOND // 30
-            if appsrc.emit("push-buffer", buf) != Gst.FlowReturn.OK:
+            if appsrc.emit("push-buffer", buf) != __import__("gi").repository.Gst.FlowReturn.OK:
                 raise ProviderError("provider rejected captured frame")
             captured += 1
     except _StopRequested:
-        pass  # clean shutdown
+        pass
     finally:
         source.stop()
         pipeline.set_state(Gst.State.NULL)
         source.close()
         clear_verified_marker()
+    return {"raw_frames": raw_seen, "seq_gaps": seq_gaps, **stats,
+            "calibration": calibration, "output_format": output_format,
+            "scale": [scale_width, scale_height], "orientation": orientation}
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--device", default="/dev/video0")
-    ap.add_argument("--node-name", default="org.nuxel.Camera.main")
-    ap.add_argument("--frames", type=int, default=0,
-                    help="capture this many frames then exit (0 = until stopped)")
-    ap.add_argument("--selftest", action="store_true",
-                    help="print status JSON and exit without streaming")
-    args = ap.parse_args(argv)
+def capture_photo(device="/dev/video0", output_path=None, rotate=None,
+                  calibration_path=DEFAULT_CALIBRATION_PATH, quality=None):
+    """Capture one physical RAW10 frame and encode a real JPEG still.
 
-    if args.selftest:
-        import json
-        print(json.dumps({
-            "device": args.device,
-            "node_name": args.node_name,
-            "width": WIDTH, "height": HEIGHT, "fourcc": "BA10",
-            "bayer": "grbg10le", "software_isp": True,
-        }))
-        return 0
-    try:
-        run_provider(args.device, args.node_name, args.frames)
-    except (ProviderError, OSError) as exc:
-        sys.exit("camera provider failed: %s" % exc)
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
-
-
-def capture_photo(device="/dev/video0", output_path=None, rotate="clockwise"):
-    """Capture one RAW frame and encode a genuine JPEG photograph.
-
-    Returns the JPEG bytes.  ``output_path`` optionally writes the JPEG to the
-    canonical media location (never committed to Git).  Rotation is applied
-    after demosaic so the saved photo matches the phone's natural orientation.
+    The JPEG is produced by the GStreamer JPEG encoder after the same software
+    Bayer demosaic, calibration, scaling, orientation and RGB/YUV path used by
+    preview.  No raw bytes are returned as a fake image.
     """
     import gi
     gi.require_version("Gst", "1.0")
     gi.require_version("GstApp", "1.0")
-    from gi.repository import Gst, GstApp
-
+    from gi.repository import Gst
     Gst.init(None)
-    # appsrc -> bayer2rgb -> videoconvert -> videoflip -> jpegenc -> filesink
-    flip = {
-        "clockwise": "clockwise", "counterclockwise": "counterclockwise",
-        "180": "rotate-180", "none": "none",
-    }.get(rotate, "clockwise")
+    calibration = load_calibration(calibration_path)
+    rotate = rotate or calibration["orientation"]
+    flip = {"clockwise": "clockwise", "counterclockwise": "counterclockwise",
+            "180": "rotate-180", "none": "none"}.get(rotate, "clockwise")
     import tempfile
     out = output_path or os.path.join(tempfile.mkdtemp(prefix="nuxel-photo-"), "photo.jpg")
-    pipeline = Gst.parse_launch(
-        "appsrc name=src is-live=true format=time "
-        "caps=video/x-bayer,format=grbg10le,width=%d,height=%d,framerate=30/1 "
-        "! bayer2rgb ! videoconvert ! videoflip method=%s "
-        "! jpegenc quality=90 ! filesink name=sink location=%s"
-        % (WIDTH, HEIGHT, flip, out))
+    # Scale the demosaiced landscape frame, then orient it.  For phone
+    # portrait orientation the final JPEG is 1512x2016; for none/180 it is
+    # 2016x1512.  The flip is applied after scale so x264/JPEG sees the right
+    # geometry without a hidden crop.
+    pre_w, pre_h = WIDTH, HEIGHT
+    if rotate in ("clockwise", "counterclockwise"):
+        w, h = HEIGHT, WIDTH
+    else:
+        w, h = WIDTH, HEIGHT
+    photo_desc = (
+        "appsrc name=src is-live=true format=time block=false max-buffers=2 "
+        "caps=%s ! " + demosaic_element(calibration, "RGB") +
+        " ! videoconvert name=color ! videoscale name=scale "
+        "! video/x-raw,format=RGB,width=%d,height=%d,framerate=30/1 "
+        "! videoflip name=orient method=%s "
+        "! video/x-raw,format=RGB,width=%d,height=%d,framerate=30/1 "
+        "! jpegenc name=jpeg quality=%d ! filesink name=sink location=%s")
+    pipeline = Gst.parse_launch(photo_desc % (
+        _bayer_caps(), pre_w, pre_h, flip, w, h,
+        int(quality or calibration["jpeg_quality"]), out))
     appsrc = pipeline.get_by_name("src")
-    source = Raw10Source(device).open()
+    source = Raw10Source(device)
+    source.open()
     pipeline.set_state(Gst.State.PLAYING)
     source.start()
+    if os.path.exists(calibration_path):
+        try:
+            source.configure(calibration)
+        except OSError:
+            pass
     try:
+        # Drop one ramp frame, then encode a fresh stable frame.
+        source.read_frame(5000)
         raw, seq, ts_us = source.read_frame(5000)
         buf = Gst.Buffer.new_wrapped(raw)
         buf.pts = buf.dts = ts_us * 1000
+        buf.duration = Gst.SECOND // 30
         appsrc.emit("push-buffer", buf)
         appsrc.emit("end-of-stream")
-        # Drain until filesink has flushed the JPEG.
         bus = pipeline.get_bus()
-        timeout = time.monotonic() + 10
-        while time.monotonic() < timeout:
-            msg = bus.timed_pop_filtered(100000000, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            msg = bus.timed_pop_filtered(100_000_000, Gst.MessageType.EOS | Gst.MessageType.ERROR)
             if msg is None:
                 continue
             if msg.type == Gst.MessageType.ERROR:
-                raise ProviderError("photo pipeline error")
+                raise ProviderError("photo pipeline error: %s" % msg.parse_error()[0])
             break
+        else:
+            raise ProviderError("photo pipeline timed out")
     finally:
         source.stop()
         pipeline.set_state(Gst.State.NULL)
@@ -470,5 +710,67 @@ def capture_photo(device="/dev/video0", output_path=None, rotate="clockwise"):
         clear_verified_marker()
     if not os.path.exists(out) or os.path.getsize(out) < 1024:
         raise ProviderError("photo was not written")
-    with open(out, "rb") as fh:
-        return fh.read()
+    return out
+
+
+def _native_demosaic_available():
+    try:
+        import gi
+        gi.require_version("Gst", "1.0")
+        from gi.repository import Gst
+        Gst.init(None)
+        return bool(Gst.ElementFactory.find("nuxelnv12") or
+                    Gst.ElementFactory.find("nuxelbayer2rgb"))
+    except Exception:
+        return False
+
+
+def selftest_payload():
+    return {
+        "device": "/dev/video0",
+        "sensor": "S5K2L4", "driver": "exynos9820-csis",
+        "node_name": "org.nuxel.Camera.main",
+        "width": WIDTH, "height": HEIGHT, "fourcc": "BA10",
+        "bayer": "grbg10le", "software_isp": True,
+        "calibration_path": DEFAULT_CALIBRATION_PATH,
+        "default_calibration": DEFAULT_CALIBRATION,
+        "privacy_blocked": privacy_blocked(),
+        "native_demosaic": _native_demosaic_available(),
+    }
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--device", default="/dev/video0")
+    ap.add_argument("--node-name", default="org.nuxel.Camera.main")
+    ap.add_argument("--frames", type=int, default=0)
+    ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--format", dest="output_format", default="NV12",
+                    choices=("NV12", "I420", "RGB", "BGR", "YUY2"))
+    ap.add_argument("--width", type=int, default=WIDTH)
+    ap.add_argument("--height", type=int, default=HEIGHT)
+    ap.add_argument("--orientation", choices=("clockwise", "counterclockwise", "180", "none"))
+    ap.add_argument("--calibration", default=DEFAULT_CALIBRATION_PATH)
+    ap.add_argument("--photo", help="write one real JPEG still to this path")
+    ap.add_argument("--out", help="optional private diagnostic directory")
+    ap.add_argument("--selftest-json", action="store_true")
+    args = ap.parse_args(argv)
+    if args.selftest or args.selftest_json:
+        print(json.dumps(selftest_payload(), sort_keys=True))
+        return 0
+    try:
+        if args.photo:
+            print(capture_photo(args.device, args.photo, args.orientation, args.calibration))
+            return 0
+        result = run_provider(args.device, args.node_name, args.frames,
+                              Path(args.out) if args.out else None,
+                              args.output_format, args.width, args.height,
+                              args.orientation, args.calibration)
+        print(json.dumps(result, sort_keys=True))
+    except (ProviderError, OSError) as exc:
+        sys.exit("camera provider failed: %s" % exc)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,3 +1,28 @@
+## 2026-12-19 18:42 CET — ONYX MISSION 12 native image processing: PARTIAL
+
+**MISSION_12_PARTIAL.** Entry HEAD `e06aeb6e85ab0a1a71b1accd7a94e8636e11b695`
+(branch `cs/pwn-cam-final`, PR #126 open/unmerged); Mission 11 PASS
+prerequisite confirmed.  Live handset kernel `4.14.253-g73727632c863-dirty #17`,
+boot `a32a8f0f-1093-40e6-87a4-05d4d46ddeb0`, runtime active.  Added calibrated
+software ISP provider and native GStreamer GRBG10→NV12 (`nuxelnv12`) and
+GRBG10→RGBA (`nuxelbayer2rgb`) elements.  No kernel/DT/flash changes.
+
+Physical evidence: real decoded JPEG 1512x2016 RGB (sha256 `1bf366b2…`);
+second capture hash `4d462811…` differs (changing physical content).  Live
+provider active; `org.nuxel.Camera.main` Video/Source/Camera published;
+verified marker refreshed from 6096384-byte RAW10.  Raw `rawcap3`: 30.05 fps
+wall / 30.27 fps timestamp, 0 gaps.  Calibrated 1080p run: 120 raw → 94
+processed callbacks, 97 sequence gaps, 12.95 callback fps, 7.182 s wall;
+2016x1512 60→38, 1280x720 60→42, 960x540 60→49.  Thermal 72/64/63/58/59 →
+75/66/66/59/61 °C.  **1080p30 sustained BLOCKED** by measured CPU/load
+(~15, pre-existing ssp-bridge ~98% CPU).
+
+Tests: **53 passed, 4 skipped**; offline gates **52 OK**; CSIS IRQ PASS;
+`git diff --check` clean.  Deployed hashes: provider `f7f611cb…`, nuxelbayer
+`d996f1e8…`, nuxelnv12 `0aead13f…`, calibration `ae578162…`; rollback in
+`/root/cam-m12-work/`.  Reboots/flashes: **0/0**.  Mission 13 not started.
+Subjective **BAM-O-METER: 6/10**.
+
 ## 2026-12-19 — ONYX MISSION 11 camera switching: PASS
 
 **MISSION_11_PASS** — all supported switches, concurrent-client rejection,
