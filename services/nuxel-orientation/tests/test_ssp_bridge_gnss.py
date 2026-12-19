@@ -202,3 +202,20 @@ def test_tty_rx_demux_rejects_stale_and_non_gnss_without_result(tmp_path):
     assert b._drain_gnss_tty_rx() == 1
     assert b._gnss_pending is not None
     assert not os.path.exists(bridge.GNSS_RESULT_PATH)
+
+
+def test_expired_pending_query_publishes_timeout_without_rx(tmp_path):
+    """No payload-bearing RPC for a query must not wedge the single-pending slot."""
+    b = _make_bridge(str(tmp_path))
+    bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "result.json")
+    b._gnss_pending = {
+        "token": "t-timeout", "seq": 9, "meif_seq_on_wire": 10,
+        "firmware_generation": "gen-1",
+        "deadline": __import__("time").monotonic() - 1,
+    }
+    assert b._expire_gnss_pending() is True
+    result = json.load(open(bridge.GNSS_RESULT_PATH))
+    assert result == {"token": "t-timeout", "ok": False,
+                      "error": "version response timeout"}
+    assert b._gnss_pending is None
+    assert b._expire_gnss_pending() is False

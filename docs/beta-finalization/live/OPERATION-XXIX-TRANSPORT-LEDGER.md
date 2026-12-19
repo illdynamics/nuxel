@@ -189,3 +189,62 @@ candidate (fix its decompression/header or module ABI mismatch), rebuild the
 BOOT image with the verified receive demux and CMA256 source config, and
 repeat the TWRP-only BOOT verification/flash and post-boot #16-style health
 checks before retrying the RPC-30 handshake.
+
+## 2026-12-19 18:20 CET — OPERATION XXX post-TWRP flash live continuation
+
+### Flashed BOOT and booted verification (completed)
+- TWRP ADB verified device `R58M75KDB2X` (`beyond2lte`, TWRP `3.7.0_9-2`,
+  UID 0); BOOT mapping `/dev/block/by-name/boot -> sda14`,
+  `PARTNAME=boot`, 57671680 bytes.
+- Candidate `/root/gnss-op29/boot-to-flash.img` SHA256
+  `d3430cb7f84b1cb01cfb0cfa0f2de053d64210387782b22556d1f55191abce1f`
+  and rollback `/root/gnss-op29/boot-restore.img` SHA256
+  `7d25e1ff6efae58a29f6b3249259225eaf1e11e304d1ae6fcc8693f45070ba96`
+  were hash-verified in TWRP before writing.
+- Only `/dev/block/by-name/boot` was written with `dd bs=1M conv=fsync`.
+  Full partition readback SHA256 was
+  `bf716751890ef20ea5ab0445d36389ab2de63e3442bb1bd19552f1dcbb4a5ded`;
+  its first 46325761 bytes hash to the exact candidate, and all trailing
+  partition bytes are zero.
+- Normal Nuxel boot succeeded with kernel
+  `4.14.253-g73727632c863-dirty #17`, `CONFIG_CMA_SIZE_MBYTES=256`,
+  `/proc/meminfo` `CmaTotal: 360448 kB`, and patched dmesg lines
+  `[SSPBBD] nuxel diag: ... peer_rx_packets=... peer_rx_bytes=...`.
+- SSH/ZeroTier and Wi-Fi/USB networking up; camera runtime + provider active
+  and producing verified real frames (2016x1512 `grbg10le`, frame hash
+  changing); GPU Panfrost `Mali-G76 MC12` ready with display commits healthy;
+  accelerometer and gyro streaming fresh samples; orientation service active;
+  no failed systemd units. Camera baseline was corrected only for the
+  approved kernel build tag `#17` after confirming component hashes unchanged.
+- Rollback image remained untouched and accessible during recovery.
+
+### GNSS application transport result (still blocked)
+- The patched kernel receive demux is live. Shared-owner RPC-30 requests are
+  emitted on `/dev/ttyBCM` by the sole bridge; MCU returns TL reliable ACKs
+  but **no RPC-30/31 application payload**. Repeated post-flash queries
+  (tokens `opxxx-vq-41`, `opxxx-vq-42`) timed out; bridge stats show
+  `gnss_rx_packets` and `gnss_rx_rpcs=0`, `last_rx_rpc=null`, with only
+  empty ACK frames in `recent_packets`.
+- `GPSD:CORE_ON` (manual control) makes the kernel report `GPS: true`, but
+  does not produce an application response. The RF/CNTIN blockers remain:
+  the real object-graph walk (`271` Add calls with the adapter) is a bounded
+  production-parameter slice only; CNTIN caller values `(49152000, 300, 1000)`
+  and RF calibration/plan transaction placement remain unrecovered, and the
+  normal measurement/navigation-data decode is not yet qualified against live
+  receiver output.
+- Therefore no satellite acquisition, genuine native fix, provider/GeoClue
+  outcome, Nuxel/GNOME Maps or Settings acceptance, or reboot lifecycle
+  acceptance is claimed. No fake fix, ACK, or READY was emitted.
+
+### Deployed fix and validation
+- Synced the deployment-side GNSS pending-timeout fix into tracked bridge
+  source: `_expire_gnss_pending()` publishes a bounded timeout and clears
+  `_gnss_pending` even when no payload-bearing RPC arrives; called each event
+  loop and before RX dispatch. Added regression test. Installed bridge
+  SHA256 `9a0724f0f0abe0ee0f1e4e91b80d8e8beab28ed39aec33d7f0cf222b7559a8b8`
+  with backup at
+  `/root/opxxx-rollback-20261219T174357Z/after-gnss-sync/nuxel-ssp-bridge.pre-sync`.
+- Targeted bridge restart reloaded firmware (serial 2, fresh
+  `initialize_mcu ok`); single `/dev/ttyBCM`+`/dev/bbd_sensor` owner retained.
+- Validation: **213 passed** (`services/nuxel-gnss/tests` +
+  `services/nuxel-orientation/tests`); `ssp-runtime make check` all suites OK.

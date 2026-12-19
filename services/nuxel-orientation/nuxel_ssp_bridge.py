@@ -732,17 +732,33 @@ class Bridge:
                 self._consume_gnss_tl_packet(pkt, rpc_id, rpc_data)
         return handled
 
+    def _expire_gnss_pending(self):
+        """Publish one timeout when an in-flight GNSS query passes its deadline.
+
+        The bridge services IPC and RX on the same event loop.  A request that
+        receives no payload-bearing RPC must still be finalized when its
+        deadline expires; otherwise the next shared-owner query is refused by
+        the single-pending-request invariant.  Timeout is an explicit failed
+        result, never a receiver response or a correlated success.
+        """
+        pending = getattr(self, "_gnss_pending", None)
+        if pending is None or time.monotonic() <= pending["deadline"]:
+            return False
+        try:
+            self._publish_gnss_result({
+                "token": pending["token"], "ok": False,
+                "error": "version response timeout"})
+            log("gnss version response timeout (token=%s)" % pending["token"])
+        finally:
+            self._gnss_pending = None
+        return True
+
     def _consume_gnss_tl_packet(self, pkt, rpc_id, data):
         """Feed one verified RPC-30/31 record to the active GNSS request."""
         pending = getattr(self, "_gnss_pending", None)
         if pending is None:
             return
-        if time.monotonic() > pending["deadline"]:
-            self._publish_gnss_result({
-                "token": pending["token"], "ok": False,
-                "error": "version response timeout"})
-            log("gnss version response timeout (token=%s)" % pending["token"])
-            self._gnss_pending = None
+        if self._expire_gnss_pending():
             return
         result = self._decode_gnss_version_response(pending, data)
         if result is not None:
@@ -1077,6 +1093,7 @@ class Bridge:
                     except OSError as exc:
                         log("timestamp write failed: %s" % exc)
             self._drain_gnss_ipc()
+            self._expire_gnss_pending()
             self._flush_status()
             try:
                 self._drain_gnss_tty_rx()
