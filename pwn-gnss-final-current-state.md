@@ -605,3 +605,27 @@ evidence and rollback record.
 - RF/CNTIN acceptance, satellite observations, first native fix.
 - Live Maps/Weather/third-party acceptance, full privacy matrix, reboot
   persistence.
+
+## Session XXXI (2026-12-19 18:20 CET) — post-flash verification and remaining GNSS blocker
+
+- The prepared BOOT candidate (`d3430cb7f84b1cb01cfb0cfa0f2de053d64210387782b22556d1f55191abce1f`)
+  was flashed BOOT-only in TWRP, read back, and the handset booted normally
+  into Nuxel (`4.14.253-g73727632c863-dirty #17`, `CONFIG_CMA_SIZE_MBYTES=256`,
+  `CmaTotal: 360448 kB`, SSH healthy, single bridge owner, Wi-Fi/USB/ZeroTier
+  networking, camera real-frame provider, Panfrost GPU/display, fresh
+  accelerometer/gyro, orientation active, no failed units). See the appended
+  Operation XXIX ledger for exact hashes and evidence.
+- The patched kernel receive demux is confirmed live (`peer_rx_packets=`,
+  `peer_rx_bytes=`, `peer_rx_dropped=0`). RPC-30 queries are transmitted by
+  the sole bridge and the MCU returns TL reliable ACKs, but there is still no
+  RPC-30/31 application payload (`gnss_rx_rpcs=0`, `last_rx_rpc=null`); even
+  after `GPSD:CORE_ON` makes the kernel report `GPS: true`, a fresh query
+  times out. This is the current GNSS application-transport blocker.
+- Synced the bridge pending-timeout fix into tracked source and deployed it
+  (`9a0724f0...` installed); regression 213 passed and `ssp-runtime make check`
+  OK. Commit `3633fea3` pushed.
+- Remaining open gates: RPC-30 application response; RF/CNTIN production
+  transaction placement and calibration; genuine satellite observations,
+  navigation data/absolute pseudoranges and native fix; provider/GeoClue,
+  location privacy controls, Settings/Quick Settings, Nuxel Maps, GNOME Maps,
+  Weather; three-reboot persistence/regressions. No READY/fix fabricated.
