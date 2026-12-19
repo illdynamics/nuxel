@@ -96,6 +96,7 @@ class Runtime(unittest.TestCase):
         c.write_text(r"""
 #include <assert.h>
 #include <errno.h>
+#include <stdbool.h>
 #include <stdlib.h>
 struct fwnode_handle {int refs, id;};
 struct v4l2_fwnode_endpoint {struct {struct {int num_data_lanes;} mipi_csi2;} bus;};
@@ -104,7 +105,7 @@ struct v4l2_subdev {int id;};
 struct csis {unsigned lanes,nr_sensors,max_sensors; void *dev;
     struct v4l2_subdev **remotes;
     struct {struct v4l2_async_subdev **subdevs; int num_subdevs,bound,unbind,complete;} notifier;};
-static struct fwnode_handle nodes[2]={{0,0},{0,1}}, sensors[2];
+static struct fwnode_handle nodes[2]={{0,0},{0,1}}, sensors[2]={{0,0},{0,1}};
 static int fail;
 static void fwnode_handle_put(struct fwnode_handle *n){assert(n->refs==1);n->refs--;}
 static struct fwnode_handle *fwnode_graph_get_next_endpoint(void *d,struct fwnode_handle *n){
@@ -118,6 +119,13 @@ static struct fwnode_handle *fwnode_graph_get_remote_port_parent(struct fwnode_h
     assert(n->refs==1);
     sensors[n->id].refs++;
     return &sensors[n->id];
+}
+static int unsupported;
+struct device_node { int id; };
+static struct device_node of_nodes[2]={{0},{1}};
+static struct device_node *to_of_node(struct fwnode_handle *n){ return &of_nodes[n->id]; }
+static int of_device_is_compatible(struct device_node *np, const char *compat){
+    return np->id != 1 || !unsupported;
 }
 #define dev_fwnode(d) (d)
 #define dev_err_probe(d,e,...) (e)
@@ -144,6 +152,20 @@ int main(void){
             csis_put_remote(&sensors[i]);
             free(a);
         }
+        free(c.notifier.subdevs);
+        free(c.remotes);
+    }
+    /* An endpoint of an unqualified front sensor (e.g. s5k3j1 sharing the
+       csis2 node with the 3M3) must not hold the async notifier open. */
+    {
+        struct csis c={0};
+        unsupported=1;
+        assert(csis_parse_dt(&c)==0);
+        assert(c.nr_sensors==1 && c.max_sensors==1 && c.lanes==4);
+        assert(c.notifier.num_subdevs==1);
+        assert(c.notifier.subdevs[0]->match.fwnode.fwnode==&sensors[0]);
+        csis_put_remote(&sensors[0]);
+        free(c.notifier.subdevs[0]);
         free(c.notifier.subdevs);
         free(c.remotes);
     }
@@ -238,13 +260,19 @@ SHIM = r"""
 #include <string.h>
 #define S5K_XCLK_FREQ 26000000
 #define dev_err(...) ((void)0)
-struct s5k_model { int mux_state, num_supplies, retention_uv, reset_before_clk; };
+struct s5k_model { int mux_state, num_supplies, retention_uv, reset_before_clk;
+                    int mux_delay_us, shared_mclk; const unsigned short *supply_delays; };
 struct s5k {
     struct s5k_model *model;
     struct { const char *supply; int consumer; } supplies[2];
     int enabled, mux_selected, mux, pins, pins_idle, pins_active, i2c_pins,
         i2c_on, i2c_off, reset, xclk, mclk_mux;
+    int ois_reset, ois_reset_valid, shared_mclk_held;
 };
+static int local_lock;
+#define mutex_lock(l) (assert(!local_lock), local_lock = 1)
+#define mutex_unlock(l) (assert(local_lock), local_lock = 0)
+static void gpio_set_value_cansleep(int g, int v) { (void)g; (void)v; }
 struct v4l2_subdev {struct s5k *s;};
 struct device {struct v4l2_subdev sd;};
 #define dev_get_drvdata(dev) (&(dev)->sd)
@@ -296,3 +324,47 @@ int main(void) {
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TelephotoPolicy(unittest.TestCase):
+    """Offline checks for the guarded rev26 S5K3M3 hand-off contract."""
+
+    def test_exact_endpoint_and_vendor_power_contract(self):
+        src = (ROOT / 'drivers/s10-camera-v4l2/s5k-cis.c').read_text()
+        # 3M3 supply order mirrors stock fimc-is-device-module-3m3.c NORMAL ON.
+        self.assertIn('"pre", "avdd", "dvdd",\n\t"VDDAF_2.8V_SUB", '
+                      '"VDD_VM_2.8V_OIS", "VDDD_1.8V_OIS",\n\t"VDDIO_1.8V_CAM", '
+                      '"VDDIO_1.8V_FRONTSUB", "iovdd",', src)
+        self.assertIn('.supply_delays = s5k3m3_supply_delays', src)
+        self.assertIn('.mux_delay_us = 2000', src)
+        self.assertIn('.ois_reset_node = "/fimc-is_sensor_3m3@5A"', src)
+        self.assertIn('.shared_mclk = true', src)
+        # 3M3 may only be activated on the exact rev26 adapter-6 address-0x2d
+        # endpoint, and only with the explicit rear_tele policy.
+        self.assertIn('rear_tele && of_device_get_match_data(dev) == &s5k3m3_model &&',
+                      src)
+        self.assertIn('client->addr == 0x2d && i2c_adapter_id(client->adapter) == 6',
+                      src)
+        self.assertIn('module_param(rear_tele, bool, 0644)', src)
+        # The runtime arms the module policy and only hands the shared pin
+        # over after unbinding the 2L4 owner.
+        rt = (ROOT / 'services/nuxel-s10/bin/nuxel-camera-runtime').read_text()
+        self.assertIn("write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', '0-0010')", rt)
+        self.assertIn("write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', '6-002d')", rt)
+        self.assertIn("require(not bound('i2c', '6-002d', 's5k-cis'), '6-002d is already bound')",
+                      rt)
+        self.assertIn("tele_shared_clock_param(True)", rt)
+        self.assertIn("tele_shared_clock_param(False)", rt)
+        self.assertIn("SENSOR_3M3 = 'd7241d42d337511c98c7bc51a1d2f5aa3ba9fea4c21f04242f83cb2dc9dc5134'", rt)
+        # 3M3 CSIS stream contract is source-backed (config_module_3m3[5]).
+        cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
+        self.assertIn('"samsung,s5k3m3") && fmt->width == 2016 && fmt->height == 1512 &&',
+                      cs)
+        self.assertIn('link_freq == 598000000 && c->lanes == 4', cs)
+        self.assertIn('ISP_DUAL_PIXEL | (MIPI_DT_RAW10 << 2) | 1', cs)
+        self.assertIn('(736 << 16) | 128', cs)
+        # Unqualified front sensors are not waited for by the shared csis2
+        # notifier (otherwise complete() would never run for the 3M3).
+        self.assertIn('static bool csis_endpoint_supported(struct fwnode_handle *ep)', cs)
+        self.assertNotIn('"samsung,s5k3j1"', cs[cs.index('csis_endpoint_supported'):
+                                                 cs.index('csis_parse_dt')])

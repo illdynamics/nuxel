@@ -80,7 +80,7 @@ struct csis {
     void *regs, *dma;
     struct clk *clk[C_NUM];
     unsigned long old_bus_rate;
-    bool rate_set, running, fatal_error, irqs_quiesced, mode5;
+    bool rate_set, running, fatal_error, irqs_quiesced, mode5, mode3p9, mode3m3;
     unsigned lanes;
     int irq_csis, irq_dma, qlock, queue;
     unsigned num_slots, cur_slot, sequence;
@@ -214,6 +214,20 @@ int main(void) {
     assert(rx[0x50/4]==0x20ad && rx[0x54/4]==((378U<<16)|2016));
     assert(rx[0x60/4]==0x10fe && rx[0x64/4]==0);
     assert(rx[0x70/4]==0x10ff && rx[0x74/4]==0);
+    assert(!rx[CSIS_INT_MSK0/4] && !rx[CSIS_INT_MSK1/4]);
+
+    reset(); c.mode3p9=true; csis_csi_enable(&c,2304,1728);
+    assert(rx[0x40/4]==0x10ac && rx[0x44/4]==((1728U<<16)|2304));
+    assert(rx[0x50/4]==0xfd && rx[0x54/4]==0);
+    assert(rx[0x60/4]==0xfe && rx[0x64/4]==0);
+    assert(rx[0x70/4]==0xff && rx[0x74/4]==0);
+
+    /* 3M3 mode 5: VC1 RAW10 PDAF tail 128x736 double-pixel, VC2/3 unknown. */
+    reset(); c.mode3m3=true; csis_csi_enable(&c,2016,1512);
+    assert(rx[0x40/4]==0x10ac && rx[0x44/4]==((1512U<<16)|2016));
+    assert(rx[0x50/4]==(0x1000|0xac|1) && rx[0x54/4]==((736U<<16)|128));
+    assert(rx[0x60/4]==0xfe && rx[0x64/4]==0);
+    assert(rx[0x70/4]==0xff && rx[0x74/4]==0);
     assert(!rx[CSIS_INT_MSK0/4] && !rx[CSIS_INT_MSK1/4]);
 
     reset(); ccf_noop=true; clocks[C_BUS].rate=26000000;

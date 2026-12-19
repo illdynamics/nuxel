@@ -19,7 +19,9 @@
 #include <crypto/sha.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
+#include <linux/gpio.h>
 #include <linux/i2c.h>
+#include <linux/of_gpio.h>
 #include <linux/module.h>
 #include <linux/mux/consumer.h>
 #include <linux/of.h>
@@ -84,9 +86,17 @@ struct s5k_model {
 	u8 orientation;
 	const char * const *supplies;
 	unsigned int num_supplies;
+	/* Optional per-supply settle delay (microseconds) in supply order. */
+	const u16 *supply_delays;
 	unsigned int retention_uv;
 	int mux_state;
+	/* Optional settle delay after selecting the sub-camera mux. */
+	u16 mux_delay_us;
 	bool reset_before_clk;
+	/* Vendor 3M3 NORMAL ON releases the OIS MCU reset after sensor reset. */
+	const char *ois_reset_node;
+	/* CIS_CLK/DFTMUX pair is shared with the rear main sensor (CIS_CLK0). */
+	bool shared_mclk;
 	unsigned int exposure_min, exposure_margin;
 
 	const struct s5k_reg *global;
@@ -108,7 +118,15 @@ static const char * const s5k3p9_supplies[] = {
 	"pre", "avdd", "dvdd", "iovdd", "vtio",
 };
 static const char * const s5k3m3_supplies[] = {
-	"pre", "avdd", "dvdd", "iovdd",
+	"pre", "avdd", "dvdd",
+	"VDDAF_2.8V_SUB", "VDD_VM_2.8V_OIS", "VDDD_1.8V_OIS",
+	"VDDIO_1.8V_CAM", "VDDIO_1.8V_FRONTSUB", "iovdd",
+};
+/* Stock fimc-is-device-module-3m3.c NORMAL ON settle delays (us), one per
+ * entry above: PB02 0, VDDA 0, VDDD 0, VDDAF 2000, VM_OIS 100, VDDD_OIS 0,
+ * VDDIO_CAM 100, VDDIO_FRONTSUB 100, VDDIO_SUB 100. */
+static const u16 s5k3m3_supply_delays[] = {
+	0, 0, 0, 2000, 100, 0, 100, 100, 100,
 };
 static const char * const s5k3j1_supplies[] = {
 	"pre", "avdd", "iovdd", "dvdd",
@@ -173,8 +191,12 @@ static const struct s5k_model s5k3m3_model = {
 	.native_width = 4208, .native_height = 3120,
 	.mbus_code = S5K_MBUS_CODE,
 	.supplies = s5k3m3_supplies, .num_supplies = ARRAY_SIZE(s5k3m3_supplies),
+	.supply_delays = s5k3m3_supply_delays,
 	.mux_state = 1,
+	.mux_delay_us = 2000,
 	.reset_before_clk = false,
+	.ois_reset_node = "/fimc-is_sensor_3m3@5A",
+	.shared_mclk = true,
 	.exposure_min = 7, .exposure_margin = 28,
 	.modes = s5k3m3_modes, .num_modes = ARRAY_SIZE(s5k3m3_modes),
 };
@@ -208,6 +230,7 @@ static const struct s5k_model s5k2l4_model = {
 	.retention_uv = 1025000,
 	.mux_state = -1,
 	.reset_before_clk = false,
+	.shared_mclk = true,
 	.exposure_min = 16, .exposure_margin = 48,
 	.modes = s5k2l4_modes, .num_modes = ARRAY_SIZE(s5k2l4_modes),
 };
@@ -230,6 +253,11 @@ struct s5k {
 	struct pinctrl *i2c_pins;
 	struct pinctrl_state *i2c_on, *i2c_off;
 	struct gpio_desc *reset;
+	/* Optional vendor OIS MCU reset (rev26 3M3 NORMAL ON releases it high
+	 * 8 ms after sensor reset). Legacy integer GPIO: raw physical level. */
+	int ois_reset;
+	bool ois_reset_valid;
+	bool shared_mclk_held;
 	struct clk *xclk;
 	/* GATE_DFTMUX_TOP_CIS_CLKn: the DFTMUX QCH gate that routes the
 	 * CIS_CLKn VCLK out to the physical sensor MCLK pin. The vendor
@@ -342,6 +370,17 @@ static bool rear_extra;
 module_param(rear_extra, bool, 0444);
 MODULE_PARM_DESC(rear_extra, "Allow rear auxiliary sensors on their explicit board nodes");
 
+/* 3M3 is qualified only on the rev26 6-002d physical board node. It shares
+ * CIS_CLK0/DFTMUX0 (gpc1-4) with the rear-main 2L4, so the guarded runtime
+ * hands the shared clock pin over by unloading 2L4 before this probe. */
+static bool rear_tele;
+module_param(rear_tele, bool, 0644);
+MODULE_PARM_DESC(rear_tele, "Allow the rear telephoto S5K3M3 on rev26 6-002d only");
+
+/* Serializes power-on..power-off across sensors that share CIS_CLK0/DFTMUX0
+ * (2L4 and 3M3). Only one of them may own the clock/mux/power window. */
+static DEFINE_MUTEX(s5k_shared_mclk_lock);
+
 static int s5k_power_on(struct device *dev)
 {
 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
@@ -349,11 +388,18 @@ static int s5k_power_on(struct device *dev)
 	const struct s5k_model *m = s->model;
 	int i, ret;
 
+	if (m->shared_mclk) {
+		mutex_lock(&s5k_shared_mclk_lock);
+		s->shared_mclk_held = true;
+	}
+
 	if (s->mux) {
 		ret = mux_control_select(s->mux, m->mux_state);
 		if (ret)
-			return ret;
+			goto err_mux_lock;
 		s->mux_selected = true;
+		if (m->mux_delay_us)
+			usleep_range(m->mux_delay_us, m->mux_delay_us + 100);
 	}
 
 	for (i = 0; i < m->num_supplies; i++) {
@@ -375,10 +421,15 @@ static int s5k_power_on(struct device *dev)
 			goto err_supplies;
 		}
 		s->enabled++;
-		if (!strcmp(s->supplies[i].supply, "vddq"))
+		if (m->supply_delays) {
+			if (m->supply_delays[i])
+				usleep_range(m->supply_delays[i],
+					     m->supply_delays[i] + 100);
+		} else if (!strcmp(s->supplies[i].supply, "vddq")) {
 			usleep_range(1000, 1500);
-		else
+		} else {
 			usleep_range(500, 1000);
+		}
 	}
 
 	ret = pinctrl_select_state(s->i2c_pins, s->i2c_on);
@@ -413,7 +464,15 @@ static int s5k_power_on(struct device *dev)
 		usleep_range(1500, 2000);
 		gpiod_set_value_cansleep(s->reset, 0);
 	}
-	usleep_range(20000, 22000);
+	if (s->ois_reset_valid) {
+		/* Stock 3M3 NORMAL ON: sen_rst high + 8 ms, then ois_rst high
+		 * (raw high = deasserted) + 20 ms. */
+		usleep_range(8000, 8100);
+		gpio_set_value_cansleep(s->ois_reset, 1);
+		usleep_range(20000, 22000);
+	} else {
+		usleep_range(20000, 22000);
+	}
 	return 0;
 
 err_clk:
@@ -430,6 +489,11 @@ err_supplies:
 		mux_control_deselect(s->mux);
 		s->mux_selected = false;
 	}
+err_mux_lock:
+	if (s->shared_mclk_held) {
+		s->shared_mclk_held = false;
+		mutex_unlock(&s5k_shared_mclk_lock);
+	}
 	return ret;
 }
 
@@ -438,7 +502,15 @@ static int s5k_power_off(struct device *dev)
 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
 	struct s5k *s = to_s5k(sd);
 
+	/* Stock power-off: sub-camera select low first, then resets, then the
+	 * clock, bus pin state and rails in reverse enable order. */
+	if (s->mux_selected) {
+		mux_control_deselect(s->mux);
+		s->mux_selected = false;
+	}
 	gpiod_set_value_cansleep(s->reset, 1);
+	if (s->ois_reset_valid)
+		gpio_set_value_cansleep(s->ois_reset, 0);
 	clk_disable_unprepare(s->mclk_mux);
 	clk_disable_unprepare(s->xclk);
 	if (pinctrl_select_state(s->pins, s->pins_idle))
@@ -447,9 +519,9 @@ static int s5k_power_off(struct device *dev)
 		dev_err(dev, "failed to restore I2C pins\n");
 	while (s->enabled)
 		regulator_disable(s->supplies[--s->enabled].consumer);
-	if (s->mux_selected) {
-		mux_control_deselect(s->mux);
-		s->mux_selected = false;
+	if (s->shared_mclk_held) {
+		s->shared_mclk_held = false;
+		mutex_unlock(&s5k_shared_mclk_lock);
 	}
 	return 0;
 }
@@ -1058,7 +1130,9 @@ static int s5k_probe(struct i2c_client *client)
 
 	if (rear_only && of_device_get_match_data(dev) != &s5k2l4_model &&
 	    !(rear_extra && of_device_get_match_data(dev) == &s5k3p9_model &&
-	      client->addr == 0x2d))
+	      client->addr == 0x2d) &&
+	    !(rear_tele && of_device_get_match_data(dev) == &s5k3m3_model &&
+	      client->addr == 0x2d && i2c_adapter_id(client->adapter) == 6))
 		return -ENODEV;
 
 	s = devm_kzalloc(dev, sizeof(*s), GFP_KERNEL);
@@ -1091,34 +1165,69 @@ static int s5k_probe(struct i2c_client *client)
 		return -ENOMEM;
 	/* Never power a sensor with missing explicit board supply bindings:
 	 * the downstream regulator core can otherwise return dummy regulators.
-	 */
+	 * A supply is resolved either from the sensor node's <name>-supply
+	 * phandle, or -- for the rev26 3M3 AF/OIS/IO rails that the native
+	 * node does not carry as phandles -- by the exact vendor regulator
+	 * name from the stock NORMAL ON sequence. The optional getter rejects
+	 * a missing rail instead of returning a dummy regulator. */
 	for (i = 0; i < s->model->num_supplies; i++) {
 		char property[48];
 		struct device_node *rail;
+		struct regulator *reg;
 
 		s->supplies[i].supply = s->model->supplies[i];
 		snprintf(property, sizeof(property), "%s-supply",
 			 s->supplies[i].supply);
 		rail = of_parse_phandle(dev->of_node, property, 0);
-		if (!rail)
-			return dev_err_probe(dev, -EINVAL,
-					     "missing explicit %s\n", property);
-		if (!of_device_is_available(rail)) {
+		if (rail) {
+			if (!of_device_is_available(rail)) {
+				of_node_put(rail);
+				return dev_err_probe(dev, -EINVAL,
+						     "disabled %s provider\n",
+						     property);
+			}
 			of_node_put(rail);
-			return dev_err_probe(dev, -EINVAL,
-					     "disabled %s provider\n", property);
+			reg = devm_regulator_get(dev, s->supplies[i].supply);
+		} else {
+			reg = devm_regulator_get_optional(dev,
+							  s->supplies[i].supply);
 		}
-		of_node_put(rail);
+		if (IS_ERR(reg))
+			return dev_err_probe(dev, PTR_ERR(reg),
+					     "missing supply %s\n",
+					     s->supplies[i].supply);
+		s->supplies[i].consumer = reg;
 	}
-	ret = devm_regulator_bulk_get(dev, s->model->num_supplies, s->supplies);
-	if (ret)
-		return dev_err_probe(dev, ret, "supplies\n");
 
 	s->reset = devm_gpiod_get(dev, "reset", GPIOD_ASIS);
 	if (IS_ERR(s->reset))
 		return dev_err_probe(dev, PTR_ERR(s->reset), "reset GPIO\n");
 	if (!gpiod_is_active_low(s->reset))
 		return dev_err_probe(dev, -EINVAL, "reset must be active low\n");
+
+	/* Stock 3M3 NORMAL ON also releases the OIS MCU reset after sensor
+	 * reset. The rev26 board keeps that GPIO on the vendor sensor-module
+	 * node (gpio_ois_reset = <&gpg0 6 1>); read it from that pinned node
+	 * instead of guessing a controller/pin here. */
+	if (s->model->ois_reset_node) {
+		struct device_node *mod = of_find_node_by_path(s->model->ois_reset_node);
+		enum of_gpio_flags oflags = 0;
+		int gpio;
+
+		if (!mod)
+			return dev_err_probe(dev, -ENODEV, "missing %s\n",
+					     s->model->ois_reset_node);
+		gpio = of_get_named_gpio_flags(mod, "gpio_ois_reset", 0, &oflags);
+		of_node_put(mod);
+		if (gpio < 0)
+			return dev_err_probe(dev, gpio, "ois reset GPIO\n");
+		ret = devm_gpio_request_one(dev, gpio, GPIOF_OUT_INIT_LOW,
+					    "s5k-ois-reset");
+		if (ret)
+			return dev_err_probe(dev, ret, "ois reset request\n");
+		s->ois_reset = gpio;
+		s->ois_reset_valid = true;
+	}
 
 	if (s->model->mux_state >= 0) {
 		s->mux = devm_mux_control_get(dev, NULL);

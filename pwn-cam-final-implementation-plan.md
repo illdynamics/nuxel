@@ -1,3 +1,23 @@
+## 2026-12-19 ~11:35 CET — ONYX MISSION 08 S5K3M3 REAR TELEPHOTO: PASS
+
+- Resolved the three separate telephoto blockers: pinctrl claim on shared
+  CIS_CLK0 (gpc1-4) at bind time (ownership, serialized hand-off), the missing
+  vendor NORMAL ON rails/OIS reset (by-name vendor rails, mux/OIS timings),
+  and the shared csis2 async notifier waiting on the excluded 3J1 endpoint.
+- Implemented `s5k-cis rear_tele` (exact 6-002d only) + runtime `--rear-tele` /
+  `--rear-tele-restore` hand-off (verify loaded manifest, unbind 2L4, bind 3M3);
+  CSIS `mode3m3` (2016x1512, link 598 MHz, 4 lanes, VC_ONLY/PD_NONE, CH1 PDAF
+  tail 128x736); CSIS unbind/rebind media-core fixes (`nr_bound` compaction,
+  keep media device registered — fixes the `media_gobj_create` panic).
+- Built natively (0 undefined modpost, CRCs match, vermagic exact), deployed
+  via the guarded manifest (`runtime-approved.json` adds `3m3`).
+- Physical: chip ID 0x30d3/0xa301, CSIS 17050000 / video2; 1/8/30/120/300 +
+  10 cycles + 60 s (1800 frames, 0 gaps, 30.05 fps), 0 dma/receiver errors;
+  8 unique raw frames; 2L4 30.05 fps / 3P9 60.20 fps / 3M3 30.08 fps
+  regression all 0 gaps; PM suspended, CMA 11631.
+- Reboots/flashes: 1/0 (one accidental panic during development, fixed).
+- Next: Mission 09 not started (per contract); Mission 11 lens switching.
+
 ## 2026-12-19 ~11:00 CET — ONYX MISSION 07 S5K3P9 PHYSICAL ACCEPTANCE: PASS
 
 **MISSION_07_PASS.** Completed the S5K3P9 rear ultrawide qualification on the live

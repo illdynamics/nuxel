@@ -195,7 +195,7 @@ struct csis {
 	struct regmap *pmu;
 	u32 pmu_phy_offset, phy_reset_bit;
 	bool phy_dc_combo;
-	bool mode5, mode3p9;
+	bool mode5, mode3p9, mode3m3;
 	unsigned int lanes, nr_sensors;
 	struct clk *clk[C_NUM];
 	unsigned long old_bus_rate;
@@ -568,6 +568,19 @@ static void csis_csi_enable(struct csis *c, u32 width, u32 height)
 		 * carries RAW10; the other three inputs are HW_FORMAT_UNKNOWN
 		 * (0x3f) with zero resolution, mapped as identity channels. */
 		for (i = 1; i < 4; i++) {
+			writel((0x3f << 2) | i,
+			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
+			writel(0, c->regs + CSIS_ISP_RESOL_CH0 + 0x10 * i);
+		}
+	} else if (c->mode3m3) {
+		/* Stock config_module_3m3[5] (2016x1512): VC_ONLY, PD_NONE.
+		 * VC0 RAW10 2016x1512; VC1 RAW10 PDAF tail 128x736 (DUAL
+		 * pixel because PD_NONE does not select QUAD); VC2/VC3
+		 * HW_FORMAT_UNKNOWN with zero resolution. */
+		writel(ISP_DUAL_PIXEL | (MIPI_DT_RAW10 << 2) | 1,
+		       c->regs + CSIS_ISP_CONFIG_CH1);
+		writel((736 << 16) | 128, c->regs + CSIS_ISP_RESOL_CH1);
+		for (i = 2; i < 4; i++) {
 			writel((0x3f << 2) | i,
 			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
 			writel(0, c->regs + CSIS_ISP_RESOL_CH0 + 0x10 * i);
@@ -1079,8 +1092,15 @@ static int csis_start_streaming(struct csis *c)
 		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
 		"samsung,s5k3p9") && fmt->width == 2304 && fmt->height == 1728 &&
 		link_freq == 1027000000 && c->lanes == 4;
+	/* Stock config_module_3m3[5]: 2016x1512, 4 lanes, 1196 Mbps/lane
+	 * (598 MHz DDR link), CSI_MODE_VC_ONLY, PD_NONE. */
+	c->mode3m3 = of_device_is_compatible(
+		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
+		"samsung,s5k3m3") && fmt->width == 2016 && fmt->height == 1512 &&
+		link_freq == 598000000 && c->lanes == 4;
 	/* Only source-backed physical contracts are accepted here. */
-	if ((!c->mode5 && !c->mode3p9) || vc0_pixel_mode != 1 || interleave != 2)
+	if ((!c->mode5 && !c->mode3p9 && !c->mode3m3) ||
+	    vc0_pixel_mode != 1 || interleave != 2)
 		return -EOPNOTSUPP;
 	if (!mutex_trylock(&csis_stream_lock))
 		return -EBUSY;
@@ -1551,14 +1571,23 @@ static void csis_notify_unbind(struct v4l2_async_notifier *n, struct v4l2_subdev
 
 	for (i = 0; i < c->nr_bound; i++) {
 		if (c->remotes[i] == sd) {
-			c->remotes[i] = NULL;
+			/* Compact so a later rebind can reuse the slot: the guarded
+			 * rear-tele hand-off unbinds one sensor and binds another on
+			 * the same receiver, and a stale nr_bound would reject it
+			 * with "more sensors bound than endpoints were parsed". */
+			c->remotes[i] = c->remotes[c->nr_bound - 1];
+			c->remotes[--c->nr_bound] = NULL;
 			break;
 		}
 	}
 	/* test_notify() registered the remote into our v4l2 device; drop it before
-	 * the media device goes away. */
+	 * the media device goes away. Keep the media device itself registered:
+	 * the 4.14 media core cannot re-register the CSIS entity (its pads' graph
+	 * objects are destroyed by media_device_unregister and not restored by
+	 * media_device_register), so a later rebind through the shared-clock
+	 * hand-off would BUG_ON(!mdev) in media_gobj_create. The unbind already
+	 * unregistered the sensor entity and removed its links. */
 	v4l2_device_unregister_subdev(sd);
-	csis_unregister(c);
 }
 
 static int csis_notify_complete(struct v4l2_async_notifier *n)
@@ -1570,9 +1599,13 @@ static int csis_notify_complete(struct v4l2_async_notifier *n)
 	ret = v4l2_device_register_subdev_nodes(&c->v4l2_dev);
 	if (ret)
 		return ret;
-	ret = media_device_register(&c->mdev);
-	if (ret)
-		return ret;
+	/* The media device stays registered across a sensor unbind/rebind
+	 * hand-off (see csis_notify_unbind); only register it the first time. */
+	if (!c->registered) {
+		ret = media_device_register(&c->mdev);
+		if (ret)
+			return ret;
+	}
 
 	/* Links are created only now: every remote entity is registered, so its link
 	 * list is initialised and its graph objects belong to this media device. */
@@ -1600,6 +1633,27 @@ static void csis_put_remote(void *data)
 	fwnode_handle_put(data);
 }
 
+/* Native CSIS routes only the qualified rear sensors. The shared csis2 node
+ * (17050000) also lists the unqualified front s5k3j1 endpoint; waiting for a
+ * subdevice that the native policy will never probe would keep the async
+ * notifier from completing and no media graph would ever be registered. */
+static bool csis_endpoint_supported(struct fwnode_handle *ep)
+{
+	struct fwnode_handle *remote;
+	struct device_node *np;
+	bool ok;
+
+	remote = fwnode_graph_get_remote_port_parent(ep);
+	if (!remote)
+		return false;
+	np = to_of_node(remote);
+	ok = np && (of_device_is_compatible(np, "samsung,s5k2l4") ||
+		    of_device_is_compatible(np, "samsung,s5k3p9") ||
+		    of_device_is_compatible(np, "samsung,s5k3m3"));
+	fwnode_handle_put(remote);
+	return ok;
+}
+
 static int csis_parse_dt(struct csis *c)
 {
 	struct fwnode_handle *ep = NULL;
@@ -1609,9 +1663,10 @@ static int csis_parse_dt(struct csis *c)
 	/* The 4.14 OF iterator consumes the previous reference. Only an
 	 * early exit from the loop requires a separate put of ep. */
 	while ((ep = fwnode_graph_get_next_endpoint(dev_fwnode(c->dev), ep)))
-		count++;
+		if (csis_endpoint_supported(ep))
+			count++;
 	if (!count)
-		return dev_err_probe(c->dev, -EINVAL, "no sensor endpoint in the device tree\n");
+		return dev_err_probe(c->dev, -EINVAL, "no supported sensor endpoint in the device tree\n");
 
 	c->notifier.subdevs = devm_kcalloc(c->dev, count,
 					   sizeof(*c->notifier.subdevs), GFP_KERNEL);
@@ -1629,6 +1684,8 @@ static int csis_parse_dt(struct csis *c)
 		struct v4l2_async_subdev *asd;
 		unsigned int lanes;
 
+		if (!csis_endpoint_supported(ep))
+			continue;
 		if (c->nr_sensors >= count) {
 			ret = -EINVAL;
 			goto err_ep;

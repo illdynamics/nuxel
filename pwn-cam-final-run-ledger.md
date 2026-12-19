@@ -1963,4 +1963,41 @@ rev26 handset (kernel `4.14.253-g73727632c863-dirty #16`, CmaTotal 360448 kB,
 - BAM-O-METER: **9/10** — full physical matrix + stability root-cause + regression;
   only reboot-persistence and owner-visible colour remain (both owner-gated).
 
+## 2026-12-19 ~11:35 CET — ONYX MISSION 08 S5K3M3 REAR TELEPHOTO: PASS
+
+**MISSION_08_PASS** (full report `docs/camera/mission08-s5k3m3-acceptance.md`).
+
+- **Root causes:** (1) pinctrl `Error applying setting`/-EINVAL =
+  `samsung-pinctrl: pin gpc1-4 already requested by 0-0010; cannot claim for
+  6-002d` at `pinctrl_bind_pins` (shared CIS_CLK0; ownership, not electrical);
+  (2) historic I2C timeout/SDA-low = adapter pins in `bus-in` before `on_i2c` +
+  incomplete power, not reproduced; (3) stock 3M3 NORMAL ON needs VDDAF_2.8V_SUB,
+  VDD_VM_2.8V_OIS, VDDD_1.8V_OIS, VDDIO_1.8V_CAM, VDDIO_1.8V_FRONTSUB and OIS
+  reset gpg0/6 + delays (added; by-name rails); (4) csis2 notifier waited on the
+  excluded 3J1 endpoint (filtered to s5k2l4/3p9/3m3); (5) CSIS unbind/rebind:
+  `nr_bound` not released, and `media_gobj_create BUG_ON(!mdev)` panic on the
+  first restore (ramoops Panic#2) -> one reboot; fixed by keeping the media
+  device registered and registering it once.
+- **Silicon:** `s5k-cis 6-002d: s5k3m3: model 0x30d3 revision 0xa301`;
+  `csis-17050000 camera ready: video2`; media `s5k3m3 6-002d -> csis-17050000 ->
+  capture`; /dev/video2.
+- **Mode:** 2016x1512 SGRBG10 (0x300a) BA10 stride 4032 sizeimage 6096384;
+  link 598 MHz, 4 lanes, VC_ONLY/PD_NONE; 481 MHz/9768/1639 -> 30.04 fps.
+- **Acceptance (rawcap3):** 1, 8, 30 (30.13), 120 (30.07), 300 (30.05), 10x
+  STREAMON/OFF (8 each, 0 gaps), 60 s = 1800 frames 30.05 fps: 0 gaps, 0
+  timeouts/badbuf/errbuf, 0 dma/receiver errors, done=1800, no SysMMU fault.
+  rawdump: 8 unique frames (6096384 B), RAW10 54–89, 74.9 % temporal change;
+  preview saved outside Git (/root/cam-m08-final/optical/).
+- **Regression:** 2L4 120 fr 0 gaps 30.05 fps; 3P9 120 fr 0 gaps 60.20 fps;
+  3M3 again 120 fr 0 gaps 30.08 fps; 2L4 30 fr 30.19 fps. PM suspended; all
+  camera rails users=0; CMA used=11631 maxchunk=53856; 0 failed units.
+- **Artifacts:** s5k-cis.ko c1166dee…, exynos9820-csis.ko ce7f206b…,
+  runtime-approved.json 936766fa… (adds 3m3 fw d7241d42…), runtime 3f4e6f14…;
+  sources s5k-cis.c b64ee498…, exynos9820-csis.c fa0e105c…; build 0 undefined,
+  CRCs all match, vermagic exact; rollback /root/cam-m08-pre/.
+- **Policy:** `rear_tele` 0644 exact 6-002d only; `--rear-tele` /
+  `--rear-tele-restore`; shared_mclk mutex; default boot remains 2L4+3P9.
+- **Reboots/flashes: 1/0.** Remaining: sequential-only shared clock; lens
+  switching = Mission 11; owner colour/orientation = Mission 12.
+- BAM-O-METER: 8/10. MISSION_09_READY: NO (Mission 09 not started per contract).
 

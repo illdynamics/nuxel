@@ -19,6 +19,7 @@ MODEL = b'Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820\0'
 MODULES = ('s10-isppre-hold', 's10-dt-overlay', 'exynos9820-csis', 's5k-cis')
 SENSOR = 'b9a47b96c8068aebd0d386c942a53f63c78a17218edb08969374dad395a61239'
 SENSOR_3P9 = '23632888525d5cb24cf3a4fdb5cede3065eb7f445e291a9aa3f3bf7dde662a9c'
+SENSOR_3M3 = 'd7241d42d337511c98c7bc51a1d2f5aa3ba9fea4c21f04242f83cb2dc9dc5134'
 
 
 def require(ok, message):
@@ -85,6 +86,10 @@ def manifest():
     if fw3p9.exists():
         result['3p9'] = digest(fw3p9)
         require(result['3p9'] == SENSOR_3P9, 'unexpected 3p9 sensor data')
+    fw3m3 = fw / 'samsung/s10/s5k3m3.s5k'
+    if fw3m3.exists():
+        result['3m3'] = digest(fw3m3)
+        require(result['3m3'] == SENSOR_3M3, 'unexpected 3m3 sensor data')
     return result
 
 
@@ -143,15 +148,120 @@ def load(rear_extra=False):
           + (' Rear-extra 3P9 bound.' if rear_extra else ''))
 
 
+def verify_loaded():
+    """Re-check the running stack against the approved manifest.
+
+    The one-shot --apply path can only run on a clean boot, so a runtime
+    hand-off verifies the loaded modules, kernel and firmware directly
+    instead of calling manifest() (which requires an unloaded stack)."""
+    approval = json.loads(APPROVAL.read_bytes())
+    digest(APPROVAL)
+    kernel = os.uname()
+    require(approval.get('release') == kernel.release and
+            approval.get('version') == kernel.version, 'running kernel is not the approved one')
+    with gzip.open('/proc/config.gz', 'rb') as f:
+        config = f.read()
+    require(hashlib.sha256(config).hexdigest() == approval.get('config'), 'kernel config changed')
+    for name in ('s10-isppre-hold', 's10-dt-overlay', 'exynos9820-csis', 's5k-cis'):
+        path = Path(subprocess.check_output(['modinfo', '-n', name], text=True).strip())
+        require(path.is_file() and digest(path) == approval.get(name),
+                f'{name} does not match the approved artifact')
+    fw = Path('/lib/firmware')
+    require(digest(fw / 'camera-runtime.dtbo') == approval.get('overlay'), 'overlay mismatch')
+    require(digest(fw / 'samsung/s10/s5k2l4.s5k') == approval.get('2l4'), '2l4 firmware mismatch')
+    if '3p9' in approval:
+        require(digest(fw / 'samsung/s10/s5k3p9.s5k') == approval.get('3p9'), '3p9 firmware mismatch')
+    if '3m3' in approval:
+        require(digest(fw / 'samsung/s10/s5k3m3.s5k') == approval.get('3m3'), '3m3 firmware mismatch')
+    return approval
+
+
+def subdev_names():
+    return [p.read_text().strip() for p in Path('/sys/class/video4linux').glob('v4l-subdev*/name')]
+
+
+def wait_unbound(device):
+    for _ in range(50):
+        if not (BUS / 'i2c/devices' / device / 'driver').is_symlink():
+            return
+        time.sleep(0.1)
+    raise ValueError(f'{device} did not unbind, inspect the kernel journal')
+
+
+def write_sysfs(path, value):
+    Path(path).write_text(value + '\n')
+
+
+def tele_shared_clock_param(enable):
+    """Guard the 6-002d S5K3M3 probe behind the module's explicit rear_tele
+    policy (the exact adapter-6/address-0x2d/model check lives in the
+    driver; this only arms the module parameter)."""
+    path = MODULE / 's5k_cis' / 'parameters' / 'rear_tele'
+    require(path.exists(), 'installed s5k-cis has no rear_tele policy')
+    write_sysfs(path, 'Y' if enable else 'N')
+
+
+def rear_tele():
+    """Serialized CIS_CLK0/DFTMUX0 hand-off from the rear-main S5K2L4 to the
+    rear-telephoto S5K3M3 on the qualified rev26 6-002d node.
+
+    The two sensors share CIS_CLK0/DFTMUX0 (gpc1-4), so only one may hold the
+    pin. The 2L4 is unbound first so its pinctrl claim is released, then the
+    3M3 is bound through the driver's exact-endpoint policy."""
+    approval = verify_loaded()
+    require('3m3' in approval, '3M3 firmware is not in the approved manifest')
+    require(bound('i2c', '1-002d', 's5k-cis'), 'the approved stack is not loaded (1-002d unbound)')
+    require(not bound('i2c', '6-002d', 's5k-cis'), '6-002d is already bound')
+    tele_shared_clock_param(True)
+    try:
+        if bound('i2c', '0-0010', 's5k-cis'):
+            write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', '0-0010')
+            wait_unbound('0-0010')
+        write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', '6-002d')
+        wait_driver('i2c', '6-002d', 's5k-cis')
+    finally:
+        pass
+    require(bound('i2c', '1-002d', 's5k-cis'), '3P9 lost its binding')
+    names = subdev_names()
+    require(names.count('s5k3m3 6-002d') == 1, 's5k3m3 subdevice missing after hand-off')
+    require(any(n.startswith('csis-17050000') for n in names), '3M3 CSIS subdevice missing')
+    print('Rear-tele 3M3 bound on 6-002d (CIS_CLK0/DFTMUX0 handed off from 2L4).')
+
+
+def rear_tele_restore():
+    """Stop telephoto ownership and hand CIS_CLK0/DFTMUX0 back to the 2L4."""
+    approval = verify_loaded()
+    require('3m3' in approval, '3M3 firmware is not in the approved manifest')
+    if bound('i2c', '6-002d', 's5k-cis'):
+        write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', '6-002d')
+        wait_unbound('6-002d')
+    tele_shared_clock_param(False)
+    if not bound('i2c', '0-0010', 's5k-cis'):
+        write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', '0-0010')
+        wait_driver('i2c', '0-0010', 's5k-cis')
+    require(bound('i2c', '0-0010', 's5k-cis'), '2L4 did not return')
+    names = subdev_names()
+    require(names.count('s5k2l4 0-0010') == 1, 's5k2l4 subdevice missing after restore')
+    print('Rear-tele stopped; 2L4 restored and holds CIS_CLK0/DFTMUX0.')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true', help='load a previously approved stack')
     parser.add_argument('--rear-extra', action='store_true',
                         help='also bind the qualified rear auxiliary S5K3P9 (rev26 1-002d)')
+    parser.add_argument('--rear-tele', action='store_true',
+                        help='hand CIS_CLK0/DFTMUX0 from 2L4 to the qualified S5K3M3 (6-002d)')
+    parser.add_argument('--rear-tele-restore', action='store_true',
+                        help='stop the telephoto hand-off and restore the rear-main 2L4')
     args = parser.parse_args()
     try:
         if args.apply:
             load(rear_extra=args.rear_extra)
+        elif args.rear_tele:
+            rear_tele()
+        elif args.rear_tele_restore:
+            rear_tele_restore()
         else:
             print(json.dumps(manifest(), indent=2, sort_keys=True))
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:

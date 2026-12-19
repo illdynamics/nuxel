@@ -1,3 +1,56 @@
+## 2026-12-19 ~11:35 CET — ONYX MISSION 08 S5K3M3 REAR TELEPHOTO: PASS
+
+**MISSION_08_PASS.** The third rear eye (Samsung S5K3M3 on rev26 `6-002d`) was
+physically qualified on the live handset (kernel `4.14.253-g73727632c863-dirty
+#16`, CmaTotal 360448 kB, CMA used=11631 baseline, 0 flashes; 1 accidental
+reboot — see below). See `docs/camera/mission08-s5k3m3-acceptance.md`.
+
+- **Silicon:** `s5k-cis 6-002d: s5k3m3: model 0x30d3 revision 0xa301` (genuine
+  read via `S5K_REG_MODEL`, matches the pinned model contract / `.s5k` container).
+- **Graph:** `/dev/media0` (live) `s5k3m3 6-002d -> csis-17050000.camera-csis ->
+  capture`, video node `/dev/video2` (resolved from topology).
+- **Mode:** 2016x1512, `MEDIA_BUS_FMT_SGRBG10_1X10` (0x300a) -> BA10 (SGRBG10
+  16-bit), stride 4032, sizeimage 6096384; link 598 MHz (1196 Mbps/lane, 4
+  lanes), VC_ONLY/PD_NONE, ppclk 481 MHz, llp 9768, fll 1639 -> 30.04 fps.
+- **Acceptance (rawcap3, zero-copy):** 1/8/30/120/300 frames, 10x
+  STREAMON/OFF, 60 s sustained = 1800 frames, **0 gaps, 30.05 fps**,
+  timeouts/badbuf/errbuf 0, dma/receiver errors 0, no SysMMU faults, PM
+  suspended, CMA 11631. 8/8 unique raw frames (6096384 B), RAW10 in range
+  (54–89), 74.9 % temporal pixel change.
+- **Root causes resolved:** (1) pinctrl -EINVAL was the shared CIS_CLK0 pin
+  gpc1-4 claimed by 0-0010 (2L4) at `pinctrl_bind_pins` before the 3M3 probe —
+  an ownership conflict, not electrical; (2) historic I2C timeout/SDA-low was
+  the pre-`on_i2c` adapter pin state / incomplete power, not reproduced;
+  (3) the native 3M3 power sequence missed the stock NORMAL ON rails
+  `VDDAF_2.8V_SUB`, `VDD_VM_2.8V_OIS`, `VDDD_1.8V_OIS`, `VDDIO_1.8V_CAM`,
+  `VDDIO_1.8V_FRONTSUB` and the OIS reset (`gpg0/6`), now added with the
+  vendor delays; (4) CSIS notifier waited for the excluded 3J1 endpoint on the
+  shared csis2 node (filtered); (5) CSIS unbind/rebind bugs (`nr_bound` not
+  released; media-core `media_gobj_create BUG_ON(!mdev)` panic on the first
+  restore attempt, caused 1 reboot) — fixed by keeping the media device
+  registered and only registering it once.
+- **Guarded policy:** `s5k-cis rear_tele` (0644, exact 6-002d model/addr/adapter
+  only) + runtime `--rear-tele` (verify loaded manifest, arm `rear_tele`,
+  unbind 0-0010 to release the shared pin, bind 6-002d) and
+  `--rear-tele-restore`; default `--apply --rear-extra` stays 2L4+3P9.
+  `shared_mclk` mutex serializes the CIS_CLK0/DFTMUX0 power window.
+- **Artifacts:** `s5k-cis.ko c1166dee…`, `exynos9820-csis.ko ce7f206b…`,
+  `runtime-approved.json 936766fa…` (adds `3m3` fw), runtime `3f4e6f14…`,
+  overlay `50427cb4…`, firmware `3m3 d7241d42…`; sources `s5k-cis.c b64ee498…`,
+  `exynos9820-csis.c fa0e105c…`. Build: 0 undefined modpost, CRC all match,
+  vermagic exact. Rollback `/root/cam-m08-pre/`.
+- **Triple-eye regression (sequential):** 2L4 120 frames 0 gaps 30.05 fps
+  (post-restore), 3P9 120 frames 0 gaps 60.20 fps, 3M3 again 120 frames
+  0 gaps 30.08 fps, 2L4 30 frames 30.19 fps. Rails disabled/users=0,
+  sensors+CSIS suspended, no failed units.
+- **Reboots/flashes:** 1 / 0 (accidental panic on first restore attempt,
+  fixed; boot runtime re-applied the new manifest cleanly).
+- **Remaining:** telephoto is sequential (shared CIS_CLK0); lens switching and
+  owner-visible colour/orientation are Mission 11/12; `--rear-tele` is a
+  runtime one-shot (boot unit stays 2L4+3P9).
+- BAM-O-METER: **8/10** — full physical matrix and regressions, offset by the
+  accidental panic-reboot and the sequential-only shared-clock ownership.
+
 ## 2026-12-19 ~11:00 CET — ONYX MISSION 07 S5K3P9 PHYSICAL ACCEPTANCE: PASS
 
 **MISSION_07_PASS.** Completed the S5K3P9 rear ultrawide qualification on the live
