@@ -2200,4 +2200,3 @@ in `docs/camera/mission11-camera-switching-blocked.md`: owner confirms handset
 health/recovery before coordinated clean-boot graph diagnosis; do not repeat
 reload/rebind failures. Next mission remains Mission 11, not Mission 12.
 Subjective BAM-O-METER: 4/10; physical acceptance remains BLOCKED.
-
