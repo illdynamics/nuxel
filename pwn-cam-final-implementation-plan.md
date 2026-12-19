@@ -1,3 +1,27 @@
+## 2026-12-19 16:40 CET — Mission 11 resumed: recovery checkpoint BLOCKED
+
+Mission 10 PASS prerequisite confirmed. Entry source HEAD
+`75c8c2634d2da87487c242c2e57ab8ccdff7f7f6`; branch `cs/pwn-cam-final`;
+PR #126 verified OPEN, unmerged. Untracked bam-cam files preserved.
+Read-only SSH succeeded using strict host verification: kernel
+`4.14.253-g73727632c863-dirty #16`, boot ID
+`452eb42e-efee-4e3f-ac35-e6388d14a240`, uptime 7 minutes.
+Runtime active since 16:33:35 CET, ExecStart `--apply --rear-extra --front-aux`
+exited 0. NetworkManager-wait-online is failed; pstore lists pmsg-ramoops-0
+(contents not inspected). Runtime activation is not streaming acceptance.
+
+Checks: `uname -a`, boot ID, uptime, `systemctl --failed`, runtime status and
+ExecStart, bounded dmesg tail/filter, and `gh pr view 126`. No capture tests,
+builds, deployments or artifact changes this continuation; prior artifact
+hashes and test results remain historical, not revalidated. Reboots/flashes
+issued: 0/0; a different boot from the previous checkpoint was observed.
+Remaining blocker: video0/video2 media-pipeline failure and unresolved handset
+health incidents from the preceding attempts. Follow the existing escalation
+in `docs/camera/mission11-camera-switching-blocked.md`: owner confirms handset
+health/recovery before coordinated clean-boot graph diagnosis; do not repeat
+reload/rebind failures. Next mission remains Mission 11, not Mission 12.
+Subjective BAM-O-METER: 4/10; physical acceptance remains BLOCKED.
+
 ## 2026-12-19 16:35 CET — MISSION 11 recovery attempt: BLOCKED (latest)
 
 - [x] Reaped the interrupted Mission 11 state; verified Mission 10 PASS
