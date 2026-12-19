@@ -44,6 +44,11 @@ NV_RAM_WORD7_PIKE_RECORDS = (
 # Single-radio family 1 record (10 bytes):
 NV_RAM_WORD7_SINGLE_RECORD = bytes.fromhex("fe00fd001b07000000fc")
 
+# The 0x80-filled 16-byte word selectors issued between the word-7 reads in the
+# complete bri_wait4version wrapper (0x487838): `mov x8,#0x8080...8080` +
+# `stp x8,x8,[sp,#8]`, len 0x10. This is the firmware opcode/selector word.
+NV_RAM_WORD_SELECTOR_80 = bytes([0x80] * 16)
+
 
 # ---------------------------------------------------------------------------
 # Request serialization (0x48e330) + escape table (identical to PacketManager)
@@ -98,6 +103,14 @@ class NvRamQueryPlan:
     @classmethod
     def pike(cls) -> "NvRamQueryPlan":
         return cls(list(NV_RAM_WORD7_PIKE_RECORDS))
+
+    @classmethod
+    def pike_full(cls) -> "NvRamQueryPlan":
+        """The complete bri_wait4version ordering: word7 + 0x80 word + word7."""
+        return cls([NV_RAM_WORD7_PIKE_RECORDS[0],
+                    NV_RAM_WORD_SELECTOR_80,
+                    NV_RAM_WORD7_PIKE_RECORDS[1],
+                    NV_RAM_WORD7_PIKE_RECORDS[2]])
 
     @classmethod
     def single(cls) -> "NvRamQueryPlan":

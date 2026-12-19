@@ -54,3 +54,20 @@ The 0xfe/0xff prefix and 0xfc suffix are NV-RAM record type markers; the middle
 bytes are the word address/selector. Sequence counter at Bri obj +776
 increments per request word. The RF subtype is DERIVED from the firmware
 response (routed through InitializeAsic), NOT guessed or hardcoded.
+
+## Additional NV-RAM init-sequence detail (bri_wait4version wrapper 0x487838)
+
+The caller of Bri_RequestNvRamWord7 (function at 0x487838) issues the
+*complete* NV-RAM initialization sequence in this exact order:
+
+  1. 0x487858  Bri_RequestNvRamWord7  (the word-7 records above)
+  2. 0x4878a8  serializer 0x48e330 with a 16-byte record filled with 0x80:
+              `80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80`
+              (this is a distinct NV-RAM word read, `mov x8,#0x8080...8080`
+              + `stp x8,x8,[sp,#8]`, len w2=0x10)
+  3. 0x4878b0  Bri_RequestNvRamWord7 again (second word-7 read)
+
+This is the RF-subtype materialization chain: the word-7 reads + the 0x80
+word populate the config fields (including GlMeSrdAsicConfig +0x14) that select
+the RF version and hence the exact rf_apb register set.  The 0x80-filled word
+is a firmware opcode/selector, not a software value.

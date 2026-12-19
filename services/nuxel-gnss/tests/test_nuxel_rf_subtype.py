@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from nuxel_rf_subtype import (
     NV_RAM_WORD7_PIKE_RECORDS,
     NV_RAM_WORD7_SINGLE_RECORD,
+    NV_RAM_WORD_SELECTOR_80,
     NvRamQueryPlan,
     RfSubtypeQuery,
     RfSubtypeState,
@@ -47,6 +48,14 @@ class TestQuery(unittest.TestCase):
         plan = NvRamQueryPlan.pike()
         self.assertEqual(len(plan.records), 3)
         self.assertEqual(len(plan.serialize()), 3)
+
+    def test_pike_full_plan_includes_80_selector(self):
+        plan = NvRamQueryPlan.pike_full()
+        self.assertEqual(plan.records[1], NV_RAM_WORD_SELECTOR_80)
+        self.assertEqual(len(plan.records), 4)
+
+    def test_80_selector_is_all_80(self):
+        self.assertEqual(NV_RAM_WORD_SELECTOR_80, bytes([0x80] * 16))
 
     def test_issue_dry_run_never_sends(self):
         q = RfSubtypeQuery()
