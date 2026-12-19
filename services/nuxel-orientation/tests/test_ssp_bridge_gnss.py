@@ -60,20 +60,9 @@ def test_send_verified_meif_emits_rpc30():
         assert n > 0
         os.lseek(b.tty_fd, 0, os.SEEK_SET)
         wire = os.read(b.tty_fd, n)
-        frames = bridge._parse_tl_frames(wire)
-        assert len(frames) == 1
-        start, end = frames[0]
-        msg = bridge._unescape_tl_body(wire[start:end + 1])
-        # header: seq(1) size(1) flags(1) [details] payload crc
-        size = msg[1]
-        flags = msg[2]
-        p = 3
-        f = flags
-        for bit in range(16):
-            if f & (1 << bit):
-                p += 1
-        payload = msg[p:p + size]
-        rpcs = bridge._parse_rpc_list(payload)
+        parsed = bridge._gnss_tl.TransportLayerParser().push(wire)
+        assert len(parsed) == 1
+        rpcs = bridge._gnss_tl.parse_rpc_payload(parsed[0]["payload"])
         assert rpcs[0][0] == 30, rpcs[0][0]
 
 
@@ -153,3 +142,63 @@ def test_stale_meif_seq_rejected_in_response():
         rpc_data = struct.pack("<H", len(meif)) + meif
         result = b._decode_gnss_version_response(pending, rpc_data)
         assert result is None
+
+
+def _response_meif(seq, fields):
+    body = bytes(fields[:3]) + struct.pack("<I", fields[3])
+    packet = b"\xe0\x00" + body + b"\xe0\x01"
+    length = (len(packet) + 9) & ~1
+    envelope = struct.pack("<HHHH", 0x8002, length, seq, len(packet)) + packet
+    envelope = envelope.ljust(length, b"\0")
+    envelope += struct.pack("<H", sum(envelope) & 0xFFFF)
+    return b"\xa5\x93" + envelope.replace(b"\xa5", b"\xa5\xa5") + b"\xa5\x68"
+
+
+def test_tty_rx_demux_correlates_rpc30_across_fragments_and_concatenation(tmp_path):
+    b = _make_bridge(str(tmp_path))
+    bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "result.json")
+    b._gnss_pending = {
+        "token": "t-rx", "seq": 7, "meif_seq_on_wire": 8,
+        "firmware_generation": "gen-1", "deadline": __import__("time").monotonic() + 5,
+    }
+    meif = _response_meif(8, (0x01, 0x02, 0x03, 0x04050607))
+    body = struct.pack("<H", len(meif)) + meif
+    record = bridge.rpc_record(bridge.RPC_NAVIGATION_RESPONSE, body)
+    # A non-GNSS RPC in the same TL packet must be separated by RPC id, not
+    # by scanning for a byte signature.
+    record2 = bridge.rpc_record(3, b"\x00" * 12)
+    wire = bridge._gnss_tl.build_frame(9, record + record2, 0)
+    # split at every possible boundary to prove the incremental parser.
+    for cut in range(1, len(wire)):
+        b._gnss_rx_buf = bytearray()
+        b._gnss_pending = {
+            "token": "t-rx", "seq": 7, "meif_seq_on_wire": 8,
+            "firmware_generation": "gen-1",
+            "deadline": __import__("time").monotonic() + 5,
+        }
+        for chunk in (wire[:cut], wire[cut:]):
+            os.write(b.tty_fd, chunk)
+            os.lseek(b.tty_fd, 0, os.SEEK_SET)
+            b._drain_gnss_tty_rx()
+            os.lseek(b.tty_fd, 0, os.SEEK_END)
+        result = json.load(open(bridge.GNSS_RESULT_PATH))
+        assert result["token"] == "t-rx" and result["ok"] is True
+        assert result["image_version"] == 0x04050607
+
+
+def test_tty_rx_demux_rejects_stale_and_non_gnss_without_result(tmp_path):
+    b = _make_bridge(str(tmp_path))
+    bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "result.json")
+    b._gnss_pending = {
+        "token": "t-stale", "seq": 7, "meif_seq_on_wire": 8,
+        "firmware_generation": "gen-1", "deadline": __import__("time").monotonic() + 5,
+    }
+    stale = _response_meif(99, (1, 2, 3, 4))
+    wire = bridge._gnss_tl.build_frame(
+        1, bridge.rpc_record(bridge.RPC_NAVIGATION_RESPONSE,
+                             struct.pack("<H", len(stale)) + stale), 0)
+    os.write(b.tty_fd, wire)
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    assert b._drain_gnss_tty_rx() == 1
+    assert b._gnss_pending is not None
+    assert not os.path.exists(bridge.GNSS_RESULT_PATH)

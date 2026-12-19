@@ -577,3 +577,123 @@ class GnssTransport:
 
     def last_version(self) -> Optional[VersionResult]:
         return self._results[-1] if self._results else None
+
+
+# --------------------------------------------------------------------------- #
+# Shared-owner version-query client (single /dev/ttyBCM owner is nuxel-ssp-bridge)
+# --------------------------------------------------------------------------- #
+class SharedOwnerVersionClient:
+    """Bounded file-IPC client for the bridge's RPC-30 version transaction.
+
+    The bridge remains the *only* process that opens /dev/ttyBCM.  A GNSS
+    consumer (nuxel-gnss-runner or the location provider) writes one small
+    atomic request file in ``/run/nuxel-mcu``; the bridge validates the
+    acquisition gate and shared-owner lease, emits the byte-exact
+    ``version_request`` on its owned fd, and publishes a correlated result.
+    Every failure is explicit and bounded; no sequence or response is invented.
+    """
+
+    def __init__(
+        self,
+        request_path: str = "/run/nuxel-mcu/gnss-version-request.json",
+        result_path: str = "/run/nuxel-mcu/gnss-version-result.json",
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
+        self.request_path = request_path
+        self.result_path = result_path
+        self._clock = clock
+        self._sleep = sleep
+
+    def request_version(
+        self,
+        *,
+        token: str,
+        seq: int,
+        firmware_generation: str = "",
+        timeout: float = 10.0,
+    ) -> Dict:
+        """Ask the shared owner for one version transaction and wait bounded.
+
+        Returns the bridge's result document.  A successful result always has
+        ``ok == True`` and ``correlated == True``; timeout/refusal is a
+        structured ``ok == False`` document, never a fabricated response.
+        """
+        import json
+        import os
+
+        if not token or not isinstance(token, str):
+            raise TransportError("token required")
+        if type(seq) is not int or not 0 <= seq <= 0xFFFF:
+            raise TransportError("seq outside 0..65535")
+        if not (0 < timeout <= 600):
+            raise TransportError("timeout outside (0, 600]s")
+        os.makedirs(os.path.dirname(self.request_path), exist_ok=True)
+        # A stale result must not satisfy a new request.
+        try:
+            os.unlink(self.result_path)
+        except OSError:
+            pass
+        doc = {
+            "token": token,
+            "seq": seq,
+            "firmware_generation": str(firmware_generation or ""),
+        }
+        tmp = self.request_path + ".tmp.%d" % os.getpid()
+        with open(tmp, "w") as fh:
+            json.dump(doc, fh)
+        os.replace(tmp, self.request_path)
+        deadline = self._clock() + timeout
+        while self._clock() < deadline:
+            try:
+                with open(self.result_path) as fh:
+                    result = json.load(fh)
+            except (OSError, ValueError):
+                result = None
+            if isinstance(result, dict) and result.get("token") == token:
+                return result
+            self._sleep(0.01)
+        return {
+            "token": token,
+            "ok": False,
+            "correlated": False,
+            "error": "shared-owner version response timeout",
+        }
+
+
+def version_result(data: Dict) -> Optional[VersionResult]:
+    """Strictly convert a bridge result document into ``VersionResult``.
+
+    Only a correlated success is converted; refusals/timeouts return None.
+    The caller must still verify firmware generation against the live owner.
+    """
+    if not isinstance(data, dict) or data.get("ok") is not True:
+        return None
+    if data.get("correlated") is not True:
+        return None
+    try:
+        fields = VersionFields(
+            flags=int(data["flags"]),
+            interface_version=int(data["interface_version"]),
+            version_byte=int(data["version_byte"]),
+            image_version=int(data["image_version"]),
+        )
+        if not (0 <= fields.flags <= 0xFF
+                and 0 <= fields.interface_version <= 0xFF
+                and 0 <= fields.version_byte <= 0xFF
+                and 0 <= fields.image_version <= 0xFFFFFFFF):
+            return None
+        return VersionResult(
+            fields=fields,
+            flags=fields.flags,
+            interface_version=fields.interface_version,
+            version_byte=fields.version_byte,
+            image_version=fields.image_version,
+            tl_seq=int(data.get("tl_seq", 0)),
+            reliable_seq=int(data.get("reliable_seq", 0)),
+            meif_seq=int(data.get("meif_seq", 0)),
+            firmware_generation=str(data.get("firmware_generation", "")),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None

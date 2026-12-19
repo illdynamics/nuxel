@@ -500,3 +500,45 @@ not revalidated. Next executable work: recover and independently validate the
 version-request RPC/MEIF/TL envelope, implement correlated shared-owner IPC,
 and exercise negative-response and firmware-generation tests before deployment.
 All live GNSS, four-source, application and persistence gates remain unverified.
+
+
+## Session XXIX (2026-12-19) — Operation XXIX transport work
+
+Live baseline re-verified at `042dcd8d` on SM-G975F beyond2lte with running
+kernel `4.14.253-g73727632c863-dirty #16` (boot ID
+`d9293f06-36d2-4498-9929-24ce7d2badbe`). BOOT mapping verified from
+`/sys/class/block/sda14/uevent` (`PARTNAME=boot`, 8:14, 56 MiB; `ANDROID!`
+header). Live BOOT SHA256
+`7d25e1ff6efae58a29f6b3249259225eaf1e11e304d1ae6fcc8693f45070ba96`;
+verified rollback image `/root/cam-m06-cma256/boot-rollback.img`
+SHA256 `7565422bf0a454f2385a04d0cdaeac7020e8fd472bdc19afdd1050d0df9f7c20`.
+Running kernel config `CONFIG_CMA_SIZE_MBYTES=64`; `/proc/meminfo` CmaTotal
+360448 kB across crypto_heap/reserved/vstream (the separate
+`/root/usbc-kernel-candidate` tree has CMA256 but was not used for flashing).
+
+The running kernel source confirms the receive blocker: `bbd_rpc_lh.c` sends
+RPC-33 sensor replies to `bbd_sensor_write()` and returns `sensor > 0`, while
+all non-sensor RPCs (RPC-30/31 GNSS and RPC-3 firmware) fall through to
+`bcm_on_packet_received()`. `bcm_gps_spi.c::bcm_on_packet_received()` calls
+`bbd_nuxel_peer_rx()` when a peer is active, which invokes
+`callback_bbd_on_packet()` (SSP `ssp_msg` parser), so GNSS TL replies vanish
+instead of reaching `ttyBCM`. Live counters (`tx > 20000`, `rx=0`; no
+`Nuxel peer rx`) confirm this. No kernel patch was applied or flashed in this
+run; no TWRP operation was possible because no verified new BOOT image was
+built.
+
+Userspace work completed: shared-owner bridge now uses the bounded
+`nuxel_bbd_tl.TransportLayerParser` for receive (fragmented/concatenated/multi
+RPC safe), dispatches only RPC-30/31 by verified RPC id, preserves kernel
+RPC-33 sensor handling, adds bounded payload-free RX diagnostics and
+`/run/nuxel-ssp-bridge/stats.json`, and wakes on either `bbd_sensor` or
+`ttyBCM` with `poll`. Added `SharedOwnerVersionClient` / strict
+`version_result()` IPC in `nuxel_gnss_transport.py`, gated `--version-query`
+in `nuxel_gnss_runner.py`, and supervisor subprocess hardening. Added
+fragment/concatenation/stale-RPC and IPC timeout tests; **212 passed** across
+`services/nuxel-gnss/tests` and `services/nuxel-orientation/tests`, plus
+`ssp-runtime make check` passes. No live RPC-30 response, RF/CNTIN acceptance,
+satellite observation, fix, provider/Maps/Settings/reboot qualification was
+obtained; all remain explicit open gates. See
+`docs/beta-finalization/live/OPERATION-XXIX-TRANSPORT-LEDGER.md` for the full
+evidence and rollback record.

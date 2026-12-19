@@ -61,3 +61,28 @@ production propagation evidence. Full production RF/CNTIN wire/transaction
 and live acquisition remain blocked. No new measurement, navigation, provider,
 Maps, UI or reboot acceptance. See the Session XXIV section in
 `docs/hardware/gps/PWN-GNSS-TOTAL-BLOQQAHGEDDON-FINAL-ACCEPTANCE.md`.
+
+
+## Session XXIX (2026-12-19)
+
+- Verified live handset baseline, BOOT partition identity (`sda14`, PARTNAME
+  boot, 56 MiB), live BOOT SHA256 and rollback SHA256; preserved CMA and other
+  agents' work. No kernel/BOOT mutation occurred.
+- Confirmed from the running kernel source and live dmesg that the remaining
+  transport blocker is `bcm_on_packet_received()` routing non-sensor TL
+  replies to `bbd_nuxel_peer_rx()`/`callback_bbd_on_packet()` instead of the
+  userspace ttyBCM owner. `rx=0` and zero `Nuxel peer rx` prove the GNSS
+  application receive path is not qualified.
+- Implemented the userspace receive demultiplexer in the sole ttyBCM owner
+  using `nuxel_bbd_tl.TransportLayerParser` (fragment/concatenation/multi-RPC
+  safe), RPC-30/31 dispatch by verified RPC id, bounded payload-free
+  diagnostics, non-blocking poll wakeups, shared-owner version IPC client
+  (`SharedOwnerVersionClient`), gated `--version-query` runner command and
+  supervisor robustness. Added regression tests; 212 Python tests pass and
+  ssp-runtime `make check` passes.
+- Next executable gate: implement and deploy the kernel non-sensor TL receive
+  route to ttyBCM/the shared owner, rebuild the compatible running-kernel
+  candidate, verify CMA256 if retained in the candidate config, prepare a
+  verified BOOT image and execute the supervised TWRP/recovery flash. No
+  RPC-30 response, RF/CNTIN acceptance, satellite observation, fix, provider,
+  Maps, Settings, suspend/resume or reboot qualification was obtained.

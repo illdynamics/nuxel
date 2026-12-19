@@ -79,9 +79,11 @@ for _d in _GNSS_SRC_DIRS:
         sys.path.insert(0, _d)
 try:
     import nuxel_gnss_version as _gnss_version
+    import nuxel_bbd_tl as _gnss_tl
 except ImportError:
     # The GNSS serializer lives next door in nuxel-gnss/src; add it when present.
     _gnss_version = None
+    _gnss_tl = None
 
 BBD_SENSOR = "/dev/bbd_sensor"
 BBD_CONTROL = "/dev/bbd_control"
@@ -379,104 +381,6 @@ def _streaming():
     return any(a) or any(g)
 
 
-def _parse_tl_frames(data):
-    """Return [(start, end_index_of_eop)] TL frame spans in an escaped stream.
-
-    A frame is ``ESC(0xb0) 0x00 <msg> ESC(0xb0) 0x01``; the returned ``end`` is
-    the index of the final EOP byte (so ``data[start:end+1]`` is the frame).
-    """
-    frames = []
-    i = 0
-    n = len(data)
-    while i < n - 1:
-        if data[i] == ESC and data[i + 1] == 0x00:
-            start = i
-            j = i + 2
-            # scan for ESC EOP (or ESC ESC / ESC XON / ESC XOFF escapes)
-            while j < n - 1:
-                if data[j] == ESC:
-                    if data[j + 1] == EOP:
-                        frames.append((start, j + 1))
-                        i = j + 2
-                        break
-                    # escaped ESC/XON/XOFF pairs skip two bytes
-                    j += 2
-                    continue
-                j += 1
-            else:
-                # No terminating EOP found; stop scanning (frame still streaming).
-                break
-            continue
-        i += 1
-    return frames
-
-
-def _unescape_tl_body(frame):
-    """Strip ESC/SOP and ESC/EOP and un-escape the TL message body.
-
-    Returns the raw message bytes (seq,size,flags,details,payload,crc) or None.
-    """
-    if len(frame) < 6 or frame[0] != ESC or frame[1] != 0x00:
-        return None
-    if frame[-2] != ESC or frame[-1] != EOP:
-        return None
-    body = bytearray()
-    i = 2
-    end = len(frame) - 2
-    while i < end:
-        b = frame[i]
-        if b == ESC:
-            if i + 1 >= end:
-                return None
-            nxt = frame[i + 1]
-            if nxt == ESC_ESC:
-                body.append(ESC)
-            elif nxt == ESC_XON:
-                body.append(XON)
-            elif nxt == ESC_XOFF:
-                body.append(XOFF)
-            else:
-                return None
-            i += 2
-        else:
-            body.append(b)
-            i += 1
-    return bytes(body)
-
-
-def _parse_rpc_list(payload):
-    """Decode an RPC payload into a list of (rpc_id, data)."""
-    out = []
-    i = 0
-    n = len(payload)
-    while i < n:
-        value = payload[i]
-        i += 1
-        if value & 0x80:
-            if i >= n:
-                raise ValueError("truncated RPC id")
-            rpc_id = ((value & 0x7F) << 8) | payload[i]
-            i += 1
-        else:
-            rpc_id = value
-        if i >= n:
-            raise ValueError("truncated RPC len")
-        value = payload[i]
-        i += 1
-        if value & 0x80:
-            if i >= n:
-                raise ValueError("truncated RPC length")
-            rpc_len = ((value & 0x7F) << 8) | payload[i]
-            i += 1
-        else:
-            rpc_len = value
-        if rpc_len > n - i:
-            raise ValueError("truncated RPC payload")
-        out.append((rpc_id, bytes(payload[i:i + rpc_len])))
-        i += rpc_len
-    return out
-
-
 def _decode_version_fields_from_packet(packet):
     """Extract the 7-byte version record from a response inner packet.
 
@@ -561,6 +465,24 @@ class Bridge:
         self.meif_parser = _meif_rx.MeifFrameParser() if _meif_rx is not None else None
         self.meif_rx_frames = 0
         self.bounded_rx_chunks = deque(maxlen=64)
+        self.bounded_rx_packets = deque(maxlen=64)
+        # Single TL demultiplexer for the shared /dev/ttyBCM stream.  The
+        # kernel's bbd_rpc_lh.c already validates CRC, reliable sequence and
+        # RPC framing, then hands *all* non-sensor packets (RPC-30/31 GNSS,
+        # firmware RPC-3, etc.) to this owner.  Parsing them with the same
+        # state machine here is the receive-side half of the native peer
+        # contract; it avoids scanning for byte patterns and survives arbitrary
+        # chunk boundaries and concatenated packets.
+        self._gnss_tl_parser = (_gnss_tl.TransportLayerParser()
+                                  if _gnss_tl is not None else None)
+        self._gnss_tl_packets = 0
+        self._gnss_tl_bad = 0
+        self._gnss_gnss_packets = 0
+        self._gnss_gnss_rpcs = 0
+        self._gnss_other_packets = 0
+        self._gnss_last_rx_rpc = None
+        self._tty_rx_seen = 0
+        self._status_path = os.path.join(os.path.dirname(PHASE_PATH), "stats.json")
         self.stats = {
             "peer_frames": 0,
             "tl_sent": 0,
@@ -568,6 +490,8 @@ class Bridge:
             "write_errors": 0,
             "bytes_in": 0,
             "bytes_out": 0,
+            "gnss_rx_packets": 0,
+            "gnss_rx_rpcs": 0,
         }
         self.last_stat = time.monotonic()
 
@@ -734,6 +658,97 @@ class Bridge:
         return sent_count
 
     # -- shared-owner GNSS transport (RPC-30 request/reply on the owned tty) --
+    def _drain_gnss_tty_rx(self):
+        """Drain /dev/ttyBCM and demultiplex by verified TL/RPC semantics.
+
+        With the native peer attached, the kernel's BBD transport decoder has
+        already checked TL CRC/flags/reliable sequence and stripped sensor RPC
+        33 before calling ``bcm_on_packet_received``.  It forwards the complete
+        TL stream to this owner.  We consume it through the same bounded TL
+        parser used for serialization, then dispatch by RPC id: RPC-30/31 are
+        GNSS, everything else remains diagnostic/other.  This never inspects
+        payload byte signatures and never consumes sensor traffic (the kernel
+        delivers that through the SSP state machine).
+        """
+        if self.tty_fd is None or _gnss_tl is None:
+            return 0
+        try:
+            chunk = os.read(self.tty_fd, 4096)
+        except BlockingIOError:
+            return 0
+        except OSError as exc:
+            # ttyBCM can return EIO from the character driver when the peer's
+            # ISR/workqueue has no kernel userspace reader left; that is a
+            # transport status, not an unhandled process crash.  Bounded
+            # diagnostics let the supervisor recover instead of respawning in
+            # a tight loop.
+            self.stats["rx_errors"] = self.stats.get("rx_errors", 0) + 1
+            if self.args.verbose and self.stats["rx_errors"] <= 8:
+                log("ttyBCM read error (will retry bounded): %s" % exc)
+            return 0
+        if not chunk:
+            return 0
+        self._tty_rx_seen += len(chunk)
+        packets = self._gnss_tl_parser.push(chunk)
+        self._gnss_tl_bad = self._gnss_tl_parser.garbage_bytes
+        self.bounded_rx_sink(chunk)
+        if hasattr(self, "on_transport_rx"):
+            self.on_transport_rx(chunk)
+        handled = 0
+        for pkt in packets:
+            self._gnss_tl_packets += 1
+            # bounded, payload-free receipt evidence for transport debugging
+            self.bounded_rx_packets.append({
+                "seq_id": pkt.get("seq_id"),
+                "flags": pkt.get("flags"),
+                "payload_size": pkt.get("payload_size"),
+                "reliable": bool(pkt.get("reliable")),
+                "reliable_seq": pkt.get("reliable_seq"),
+                "ack": bool(pkt.get("ack")),
+                "ack_seq": pkt.get("ack_seq"),
+                "reliable_ack_seq": pkt.get("reliable_ack_seq"),
+                "reliable_nack_seq": pkt.get("reliable_nack_seq"),
+            })
+            self.stats["gnss_rx_packets"] = self._gnss_tl_packets
+            self.stats["tty_rx_bytes"] = self._tty_rx_seen
+            if pkt.get("internal"):
+                self._gnss_other_packets += 1
+                continue
+            try:
+                rpcs = _gnss_tl.parse_rpc_payload(pkt["payload"])
+            except ValueError:
+                self._gnss_tl_bad += 1
+                continue
+            for rpc_id, rpc_data in rpcs:
+                self._gnss_last_rx_rpc = rpc_id
+                if rpc_id not in (RPC_NAVIGATION_REQUEST,
+                                  RPC_NAVIGATION_RESPONSE):
+                    self._gnss_other_packets += 1
+                    continue
+                self._gnss_gnss_rpcs += 1
+                self.stats["gnss_rx_rpcs"] = self._gnss_gnss_rpcs
+                self._gnss_gnss_packets += 1
+                handled += 1
+                self._consume_gnss_tl_packet(pkt, rpc_id, rpc_data)
+        return handled
+
+    def _consume_gnss_tl_packet(self, pkt, rpc_id, data):
+        """Feed one verified RPC-30/31 record to the active GNSS request."""
+        pending = getattr(self, "_gnss_pending", None)
+        if pending is None:
+            return
+        if time.monotonic() > pending["deadline"]:
+            self._publish_gnss_result({
+                "token": pending["token"], "ok": False,
+                "error": "version response timeout"})
+            log("gnss version response timeout (token=%s)" % pending["token"])
+            self._gnss_pending = None
+            return
+        result = self._decode_gnss_version_response(pending, data)
+        if result is not None:
+            self._publish_gnss_result(result)
+            self._gnss_pending = None
+
     def _gnss_transport_ready(self):
         """True when the GNSS serializer + shared owner are both available."""
         return _mcu_owner is not None and _gnss_version is not None
@@ -768,6 +783,24 @@ class Bridge:
         with open(tmp, "w") as f:
             _json.dump(result, f)
         os.replace(tmp, GNSS_RESULT_PATH)
+
+    def _poll_tty_readable(self):
+        """Wait for either a peer frame or a ttyBCM receive packet.
+
+        Polling the tty before sleeping keeps the receive loop from adding an
+        avoidable wire-latency delay.  It is non-blocking and bounded.
+        """
+        if not hasattr(os, "poll"):
+            return
+        try:
+            poller = __import__("select").poll()
+            if self.sensor_fd is not None:
+                poller.register(self.sensor_fd, 1)
+            if self.tty_fd is not None:
+                poller.register(self.tty_fd, 1)
+            poller.poll(2)
+        except (OSError, ValueError):
+            pass
 
     def _drain_gnss_ipc(self):
         """Handle one pending shared-owner GNSS version query (RPC-30).
@@ -830,90 +863,6 @@ class Bridge:
             self._publish_gnss_result({
                 "token": token, "ok": False, "error": str(exc)})
             log("gnss version request failed: %s" % exc)
-
-    def _read_gnss_responses(self):
-        """Drain RPC-30/31 responses from /dev/ttyBCM (non-blocking).
-
-        The kernel filters sensor RPC-33 replies (they go to the SSP state
-        machine via /dev/bbd_sensor) but forwards navigation RPCs to the ttyBCM
-        reader, so this loop only consumes what belongs to GNSS and never steals
-        a sensor reply.  A correlated version response is published to the
-        shared owner and the pending request is cleared.
-        """
-        if not self._gnss_transport_ready() or self.tty_fd is None:
-            return
-        pending = getattr(self, "_gnss_pending", None)
-        if not pending:
-            return
-        # Bounded deadline: a request that never correlates publishes a timeout
-        # result instead of hanging indefinitely.
-        if time.monotonic() > pending["deadline"]:
-            self._publish_gnss_result({
-                "token": pending["token"], "ok": False,
-                "error": "version response timeout"})
-            log("gnss version response timeout (token=%s)" % pending["token"])
-            self._gnss_pending = None
-            return
-        try:
-            chunk = os.read(self.tty_fd, 4096)
-        except (BlockingIOError, OSError):
-            return
-        if not chunk:
-            return
-        self._gnss_rx_buf.extend(chunk)
-        # Reuse the sensor-side peer parser? No: ttyBCM bytes are TL packets.
-        # Feed the bounded accumulate into a one-shot TL scan.
-        buf = bytes(self._gnss_rx_buf)
-        consumed = 0
-        # Scan for TL frames: ESC(0xb0) SOP(0x00) ... ESC(0xb0) EOP(0x01).
-        packets = _parse_tl_frames(buf)
-        for start, end in packets:
-            frame = buf[start:end + 2]
-            consumed = end + 2
-            self._consume_gnss_tl(frame)
-        if consumed:
-            del self._gnss_rx_buf[:consumed]
-
-    def _consume_gnss_tl(self, frame):
-        """Decode one TL frame for a correlated GNSS version response."""
-        import struct as _struct
-        pending = getattr(self, "_gnss_pending", None)
-        if pending is None:
-            return
-        # Strip ESC/SOP and ESC/EOP framing to recover the raw message.
-        msg = _unescape_tl_body(frame)
-        if msg is None:
-            return
-        # Parse header: seq(1) size(1) flags(1) [details] payload crc(1).
-        if len(msg) < 4:
-            return
-        seq = msg[0]
-        size = msg[1]
-        flags = msg[2]
-        p = 3
-        # Skip flag-detail bytes (mirror tl_packet emission order; we only need
-        # the payload, so walk bits 0..15 in order).
-        f = flags
-        for bit in range(16):
-            if not (f & (1 << bit)):
-                continue
-            p += 1
-        payload = msg[p:p + size]
-        if len(payload) != size:
-            return
-        # Decode RPC list.
-        try:
-            rpcs = _parse_rpc_list(payload)
-        except ValueError:
-            return
-        for rpc_id, data in rpcs:
-            if rpc_id not in (RPC_NAVIGATION_REQUEST, RPC_NAVIGATION_RESPONSE):
-                continue
-            result = self._decode_gnss_version_response(pending, data)
-            if result is not None:
-                self._publish_gnss_result(result)
-                self._gnss_pending = None
-                return
 
     def _decode_gnss_version_response(self, pending, data):
         """Extract + correlate a version response from an RPC-30 payload."""
@@ -1038,6 +987,33 @@ class Bridge:
         self.stats["time_sync"] = self.stats.get("time_sync", 0) + 1
         log("sent MSG2SSP_AP_MCU_SET_TIME (rpc32 tl seq=%d)" % (self.tx_seq - 1))
 
+    def _flush_status(self):
+        """Bounded, token-free observability for the shared-owner RX path."""
+        now = time.monotonic()
+        if now - getattr(self, "_last_status_flush", 0.0) < 1.0:
+            return
+        self._last_status_flush = now
+        try:
+            import json as _json
+            doc = {
+                "updated": time.time(),
+                "tx_seq": self.tx_seq,
+                "stats": dict(self.stats),
+                "tl_packets": self._gnss_tl_packets,
+                "tl_bad": self._gnss_tl_bad,
+                "gnss_rpcs": self._gnss_gnss_rpcs,
+                "other_packets": self._gnss_other_packets,
+                "last_rx_rpc": self._gnss_last_rx_rpc,
+                "pending": bool(self._gnss_pending),
+                "recent_packets": list(self.bounded_rx_packets)[-8:],
+            }
+            tmp = self._status_path + ".tmp"
+            with open(tmp, "w") as fh:
+                _json.dump(doc, fh)
+            os.replace(tmp, self._status_path)
+        except OSError:
+            pass
+
     def _enospc(self, exc):
         return isinstance(exc, OSError) and exc.errno == errno.ENOSPC
 
@@ -1101,8 +1077,9 @@ class Bridge:
                     except OSError as exc:
                         log("timestamp write failed: %s" % exc)
             self._drain_gnss_ipc()
-            self._read_gnss_responses()
+            self._flush_status()
             try:
+                self._drain_gnss_tty_rx()
                 self.relay_peer_frames()
             except OSError as exc:
                 log("transport error: %s" % exc)
@@ -1139,7 +1116,7 @@ class Bridge:
                     blocked_logged = True
                 elif self.args.verbose:
                     self.dump_state("periodic")
-            time.sleep(0.002)
+            self._poll_tty_readable()
 
         self.close_devices()
         write_phase("stopped")

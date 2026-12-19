@@ -198,6 +198,63 @@ def _sha256_hex(data: bytes) -> str:
 
 
 # --------------------------------------------------------------------------- #
+# Shared-owner GNSS application version transaction
+# --------------------------------------------------------------------------- #
+def version_query(seq: int = 0, timeout: float = 10.0) -> int:
+    """Ask the sole /dev/ttyBCM owner for one correlated RPC-30 version reply.
+
+    This is a narrow application-transport qualification operation: it sends
+    nothing itself, never opens /dev/ttyBCM, and only requests the bridge's
+    byte-exact vendor serializer.  The result is truthfully reported as absent
+    / failed / correlated; no firmware-loader response is substituted for a
+    GNSS application response.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    try:
+        from nuxel_gnss_transport import (SharedOwnerVersionClient,
+                                           version_result)
+        from nuxel_mcu_owner import firmware_generation
+    except ImportError as exc:
+        log("VERSION QUERY UNAVAILABLE: %s" % exc)
+        return 2
+    if not os.path.exists(AUTH_GATE):
+        log("VERSION QUERY REFUSED: owner authorization gate absent (%s)"
+            % AUTH_GATE)
+        return 1
+    if not os.path.exists(MCU_STATE) or not _json(MCU_STATE, {}).get(
+            "firmware_loaded"):
+        log("VERSION QUERY REFUSED: MCU firmware not loaded")
+        return 1
+    if not (0 <= seq <= 0xFFFF):
+        log("VERSION QUERY REFUSED: sequence outside 0..65535")
+        return 1
+    token = "v-%d-%d" % (seq, int(time.time() * 1000))
+    generation = ""
+    try:
+        generation = firmware_generation()
+    except Exception:
+        pass
+    client = SharedOwnerVersionClient()
+    result = client.request_version(token=token, seq=seq,
+                                    firmware_generation=generation,
+                                    timeout=timeout)
+    vr = version_result(result)
+    if vr is None:
+        log("VERSION QUERY RESULT: NO CORRELATED GNSS APPLICATION RESPONSE "
+            "(error=%s)" % result.get("error", "refused/unclassified"))
+        return 1
+    log("VERSION QUERY RESULT: CORRELATED GNSS APPLICATION RESPONSE")
+    log("  flags=%d interface_version=%d version_byte=%d image_version=0x%08x"
+        % (vr.flags, vr.interface_version, vr.version_byte, vr.image_version))
+    log("  meif_seq=%d tl_seq=%d reliable_seq=%d firmware_generation=%s"
+        % (vr.meif_seq, vr.tl_seq, vr.reliable_seq, vr.firmware_generation))
+    log("VERSION QUERY RESULT: PASS")
+    return 0
+
+
+# --------------------------------------------------------------------------- #
 # Live acquisition (explicitly authorized, fail closed)
 # --------------------------------------------------------------------------- #
 def acquire(duration: float, capture_dir: str) -> int:
@@ -253,17 +310,22 @@ def main(argv=None) -> int:
                     help="offline transaction assembly (never transmits)")
     ap.add_argument("--acquire", "--outdoor", dest="acquire", action="store_true",
                     help="explicitly-authorized acquisition (fail closed)")
+    ap.add_argument("--version-query", action="store_true",
+                    help="send one gated RPC-30 application version query through the sole owner")
+    ap.add_argument("--seq", type=int, default=0,
+                    help="RPC/MEIF sequence for --version-query")
     ap.add_argument("--duration", type=float, default=60.0,
                     help="bounded acquisition duration seconds (acquisition only)")
     ap.add_argument("--capture-dir", default="/run/nuxel/gnss-capture",
                     help="capture directory (acquisition only)")
     args = ap.parse_args(argv)
 
-    selected = [m for m in ("preflight", "dry_run", "acquire")
+    selected = [m for m in ("preflight", "dry_run", "acquire", "version_query")
                 if getattr(args, m)]
     if len(selected) != 1:
         ap.print_help()
-        log("ERROR: choose exactly one of --preflight, --dry-run, --acquire")
+        log("ERROR: choose exactly one of --preflight, --dry-run, --acquire, "
+        "--version-query")
         return 2
 
     if args.preflight:
@@ -272,6 +334,8 @@ def main(argv=None) -> int:
         return dry_run()
     if args.acquire:
         return acquire(args.duration, args.capture_dir)
+    if args.version_query:
+        return version_query(args.seq)
     return 2
 
 

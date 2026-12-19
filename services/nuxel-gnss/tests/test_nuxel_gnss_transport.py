@@ -6,6 +6,8 @@ generation/lease contract is exercised without any device access.
 """
 import sys
 import unittest
+import os
+import os
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
@@ -200,6 +202,52 @@ class TestAckNackError(unittest.TestCase):
         results = t.feed_bytes(tl)
         self.assertEqual(results, [])
         self.assertIsNotNone(t.pending, 'malformed response must not clear pending')
+
+
+class SharedOwnerClientTests(unittest.TestCase):
+    def test_client_writes_request_and_reads_matching_result(self):
+        import json, os, tempfile, threading, time
+        from nuxel_gnss_transport import SharedOwnerVersionClient, version_result
+        with tempfile.TemporaryDirectory() as d:
+            req = os.path.join(d, "request.json")
+            res = os.path.join(d, "result.json")
+            client = SharedOwnerVersionClient(req, res, sleep=time.sleep)
+            def fake_bridge():
+                for _ in range(500):
+                    if os.path.exists(req):
+                        with open(req) as f:
+                            doc = json.load(f)
+                        os.unlink(req)
+                        with open(res, "w") as f:
+                            json.dump({"token": doc["token"], "ok": True,
+                                       "correlated": True, "flags": 1,
+                                       "interface_version": 2, "version_byte": 3,
+                                       "image_version": 4, "tl_seq": 5,
+                                       "reliable_seq": 6, "meif_seq": 7,
+                                       "firmware_generation": doc["firmware_generation"]}, f)
+                        return
+                    time.sleep(0.005)
+            t = threading.Thread(target=fake_bridge)
+            t.start()
+            out = client.request_version(token="t1", seq=9,
+                                         firmware_generation="g1", timeout=2)
+            t.join()
+            assert out["ok"] is True and out["token"] == "t1"
+            vr = version_result(out)
+            assert vr is not None and vr.image_version == 4
+
+    def test_client_timeout_never_fabricates(self):
+        import tempfile
+        from nuxel_gnss_transport import SharedOwnerVersionClient
+        with tempfile.TemporaryDirectory() as d:
+            c = SharedOwnerVersionClient(os.path.join(d, "q"), os.path.join(d, "r"),
+                                         sleep=lambda _: None)
+            # Inject a deterministic clock: first call returns 0, then 10s.
+            seq = iter([0.0, 10.0])
+            c._clock = lambda: next(seq)
+            c._sleep = lambda _: None
+            out = c.request_version(token="t2", seq=1, timeout=1)
+            assert out["ok"] is False and out["correlated"] is False
 
 
 if __name__ == '__main__':
