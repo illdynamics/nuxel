@@ -22,8 +22,13 @@ order the real vendor receiver-parameter programmer emits):
 
   ``GlMeSrdAsicConfig`` (ctor 0x4a6538) selectors produce the RF frequency-plan
   and satellite-init serializers (verified byte-exact in esw_rpc_stream):
-    gcm_rf_set_frequency_plan (method 0x00, sub 0x01)
-    esw_sat_rpc_init         (method 0x06, sub 0x00)
+    gcm_rf_set_frequency_plan_multi_carr (method 0x00, sub 0x12)  # Pike/BCM47752
+    esw_sat_rpc_init                    (method 0x06, sub 0x00)
+
+  NOTE (Operation XXXII): the Pike family (EnableGalileo/Beidou=true) uses the
+  *multi-carrier* RF frequency plan (PikeEswRpcGcmEncImp 0x4a0d74, sub 0x12),
+  not the single-carrier CarpEswRpcGcmEncImp sub 0x01 recovered earlier.  See
+  docs/hardware/gps/PWN-GNSS-MULTICARR-RF-RECOVERED.md.
 
 Be honest about the boundary: the ten JD ``Add`` payloads are byte-exact
 captures from the real object-graph walk (Session XX).  The RF/sat serializers
@@ -43,7 +48,8 @@ GCM = 0x00
 JD = 0x04
 SAT = 0x06
 
-GCM_RF_SET_FREQUENCY_PLAN = (GCM, 0x01)
+GCM_RF_SET_FREQUENCY_PLAN = (GCM, 0x01)  # single-carrier (Carp 0x498d88)
+GCM_RF_SET_FREQUENCY_PLAN_MULTI_CARR = (GCM, 0x12)  # Pike 0x4a0d74 (production)
 JD_TM_SET_ALL = (JD, 0x02)
 JD_SM_SET_ALL = (JD, 0x04)
 SAT_INIT = (SAT, 0x00)
