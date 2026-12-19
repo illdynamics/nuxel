@@ -3,6 +3,7 @@
 Assembles the complete verified initialization lifecycle recovered against the
 hash-matched DTK9 ``gpsd``, in the authoritative reference order:
 
+  0. NV-RAM RF subtype query (Bri_RequestNvRamWord7 -> genuine firmware reply)
   1. SetAsicParams          (local config: 26 MHz ref clock + 49.152 MHz CNTIN)
   2. ProgramReceiverParameters (JD receiver/search params -> ESW RPC records)
   3. gcm_rf_set_frequency_plan_multi_carr (GCM 0/0x12, Pike/BCM47752)
@@ -41,6 +42,12 @@ from nuxel_gnss_transaction import (
     verified_jd_records,
     records_to_dac,
 )
+from nuxel_meif_8002 import build_full_meif_8002
+from nuxel_rf_subtype import (
+    NvRamQueryPlan,
+    RfSubtypeQuery,
+    RfSubtypeState,
+)
 from nuxel_rf_config import (
     RF_REF_CLOCK_HZ, RF_REF_CLOCK_COEFF_PPM, RF_REF_CLOCK_COEFF_PPB,
     CNTIN_CLOCK_HZ, CNTIN_COEFF_300, CNTIN_MI_LENGTH_MS,
@@ -51,6 +58,8 @@ class InitStage(enum.Enum):
     """Receiver initialization stages, in authoritative reference order."""
 
     IDLE = "idle"
+    NVRAM_SUBTYPE = "nvram_subtype"              # firmware NV-RAM word7 query
+    SUBTYPE_RESOLVED = "subtype_resolved"        # genuine firmware-originated subtype
     SET_ASIC_PARAMS = "set_asic_params"          # local config (not MCU)
     PROGRAM_RECEIVER_PARAMS = "program_receiver_parameters"
     RF_FREQUENCY_PLAN = "rf_frequency_plan"
@@ -118,6 +127,16 @@ class InitPlan:
         """Encode the init records as the DAC data the shared owner consumes."""
         return records_to_dac(self.all_records())
 
+    def to_meif_8002(self, packet_sequence: int, meif_sequence: int) -> bytes:
+        """Wrap the init DAC stream in the complete MEIF 0x8002 frame (layers 1..3).
+
+        This is the *production* envelope for receiver-parameter/ASIC data
+        (GlMeSrdPacketManager 0xe0 packet -> 0x8002 -> 0x93a5), distinct from a
+        bare DAC write.  The RPC-30 TL reliable wrapping (layer 4) is applied by
+        the transport (nuxel_bbd_tl.build_frame), as for get_version.
+        """
+        return build_full_meif_8002(packet_sequence, meif_sequence, self.to_dac())
+
 
 class InitMachine:
     """Bounded, fail-closed initialization state machine.
@@ -153,23 +172,60 @@ class InitMachine:
         """Apply the recovered ASIC params (local config only, no MCU tx)."""
         self._record(InitStage.SET_ASIC_PARAMS, repr(params.as_dict()))
 
-    def emit_init_records(self, plan: InitPlan) -> None:
-        """Transmit steps 2..4 (receiver params + RF + sat init) via send.
+    def query_nvram_subtype(self, family: str = "pike") -> None:
+        """Issue the NV-RAM word-7 query for the RF init subtype (fail closed).
 
-        A live emit requires authorization; a dry run never transmits.
+        This is the Bri_RequestNvRamWord7 lifecycle step that materializes the
+        GlMeSrdAsicConfig +0x14 RF subtype.  A live query requires
+        authorization and a send callback; a dry run records the plan without
+        transmitting.  The subtype itself is only accepted from a genuine
+        firmware-originated response via ``on_nvram_subtype``.
+        """
+        if not self._dry_run and not self._authed:
+            self._record(InitStage.ERROR, "NV-RAM query not authorized")
+            raise RuntimeError("NV-RAM query not authorized")
+        plan = (NvRamQueryPlan.pike() if family == "pike"
+                else NvRamQueryPlan.single())
+        bodies = plan.serialize()
+        self._record(InitStage.NVRAM_SUBTYPE,
+                     "%d NV-RAM word records (%d stuffed bytes)"
+                     % (len(bodies), sum(len(b) for b in bodies)))
+        if self._dry_run:
+            return
+        for body in bodies:
+            self._send(body)
+
+    def on_nvram_subtype(self, subtype: int) -> None:
+        """A genuine firmware-originated RF subtype (writes config +0x14)."""
+        if not 0 <= subtype <= 0x1F or subtype == 0xFF:
+            self._record(InitStage.ERROR, "invalid NV-RAM RF subtype %d" % subtype)
+            raise ValueError("invalid NV-RAM RF subtype")
+        self._record(InitStage.SUBTYPE_RESOLVED, "RF subtype 0x%02x" % subtype)
+
+    def emit_init_records(self, plan: InitPlan, *,
+                           packet_sequence: int = 0,
+                           meif_sequence: int = 0) -> None:
+        """Transmit steps 2..4 wrapped in the MEIF 0x8002 envelope.
+
+        A live emit requires authorization; a dry run never transmits.  The
+        receiver-parameter/RF/sat records are wrapped in the production
+        receiver-parameter/ASIC-data envelope (nuxel_meif_8002), NOT sent as a
+        bare DAC write.
         """
         if not self._dry_run and not self._authed:
             self._record(InitStage.ERROR, "init not authorized")
             raise RuntimeError("init not authorized")
         dac = plan.to_dac()
+        frame = plan.to_meif_8002(packet_sequence, meif_sequence)
         for stage in (InitStage.PROGRAM_RECEIVER_PARAMS,
                       InitStage.RF_FREQUENCY_PLAN,
                       InitStage.SAT_INIT):
-            self._record(stage, "%d bytes DAC" % len(dac))
+            self._record(stage, "%d bytes DAC -> %d-byte 0x8002 frame"
+                         % (len(dac), len(frame)))
         if self._dry_run:
             self._record(InitStage.SET_ASIC_PARAMS, "dry-run: no transmit")
             return
-        self._send(dac)
+        self._send(frame)
 
     def on_transport_ack(self) -> None:
         """Record a transport ACK WITHOUT advancing to application-ready."""

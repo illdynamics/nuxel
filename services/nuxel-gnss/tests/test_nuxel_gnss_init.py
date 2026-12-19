@@ -84,6 +84,48 @@ class TestInitMachine(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             m.emit_init_records(plan)
 
+    def test_emit_wraps_dac_in_0x8002_envelope(self):
+        sent = []
+        m = InitMachine(sent.append, authed=True)
+        plan = InitPlan(AsicParams(), rf_payload=_dummy_payload(),
+                        sat_payload=b"\x02")
+        m.emit_init_records(plan, packet_sequence=0, meif_sequence=0)
+        self.assertEqual(len(sent), 1)
+        frame = sent[0]
+        # The production envelope is 0x93a5-framed, NOT a bare DAC write.
+        self.assertTrue(frame.startswith(b"\xa5\x93"))
+        self.assertTrue(frame.endswith(b"\xa5\x68"))
+        self.assertIn(b"\x02\x80", frame)   # 0x8002 message id (LE)
+
+    def test_nvram_query_dry_run_never_transmits(self):
+        sent = []
+        m = InitMachine(sent.append, dry_run=True, authed=True)
+        m.query_nvram_subtype("pike")
+        self.assertEqual(sent, [])
+        self.assertEqual(m.stage, InitStage.NVRAM_SUBTYPE)
+
+    def test_nvram_query_live_sends_records(self):
+        sent = []
+        m = InitMachine(sent.append, authed=True)
+        m.query_nvram_subtype("pike")
+        self.assertEqual(len(sent), 3)
+        self.assertEqual(m.stage, InitStage.NVRAM_SUBTYPE)
+
+    def test_nvram_query_requires_auth(self):
+        m = InitMachine(lambda b: None, authed=False)
+        with self.assertRaises(RuntimeError):
+            m.query_nvram_subtype("pike")
+
+    def test_nvram_subtype_resolution_advances(self):
+        m = InitMachine(dry_run=True)
+        m.on_nvram_subtype(0x14)
+        self.assertEqual(m.stage, InitStage.SUBTYPE_RESOLVED)
+
+    def test_nvram_subtype_rejects_sentinel(self):
+        m = InitMachine(dry_run=True)
+        with self.assertRaises(ValueError):
+            m.on_nvram_subtype(0xFF)
+
 
 if __name__ == "__main__":
     unittest.main()
