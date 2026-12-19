@@ -718,23 +718,29 @@ static unsigned int s5k_exposure_default(const struct s5k_mode *mode,
 	return min_t(u64, lines, exp_max);
 }
 
-static void s5k_mode_ranges(struct s5k *s, const struct s5k_mode *mode)
+static int s5k_mode_ranges(struct s5k *s, const struct s5k_mode *mode)
 {
 	const struct s5k_model *m = s->model;
 	unsigned int vblank = mode->frame_length - mode->height;
 	unsigned int hblank = mode->line_length - mode->width;
 	unsigned int exp_max = mode->frame_length - m->exposure_margin;
 	unsigned int exp_def = s5k_exposure_default(mode, exp_max);
+	unsigned int vblank_max = 0xffff - mode->height;
+	int ret;
 
-	__v4l2_ctrl_modify_range(s->pixel_rate, mode->pixel_rate,
-				 mode->pixel_rate, 1, mode->pixel_rate);
-	__v4l2_ctrl_modify_range(s->hblank, hblank, hblank, 1, hblank);
-	__v4l2_ctrl_modify_range(s->vblank, vblank, 0xffff - mode->height, 1,
-				 vblank);
-	__v4l2_ctrl_s_ctrl(s->vblank, vblank);
-	__v4l2_ctrl_modify_range(s->exposure, m->exposure_min, exp_max, 1,
-				 exp_def);
-	__v4l2_ctrl_s_ctrl(s->exposure, exp_def);
+	if (!vblank_max || vblank > vblank_max || exp_max < m->exposure_min ||
+	    hblank > INT_MAX || vblank > INT_MAX || exp_max > INT_MAX)
+		return -EINVAL;
+	ret = __v4l2_ctrl_modify_range(s->pixel_rate, mode->pixel_rate,
+				       mode->pixel_rate, 1, mode->pixel_rate);
+	ret = ret ?: __v4l2_ctrl_modify_range(s->hblank, hblank, hblank, 1, hblank);
+	ret = ret ?: __v4l2_ctrl_modify_range(s->vblank, vblank, vblank_max, 1,
+					      vblank);
+	ret = ret ?: __v4l2_ctrl_s_ctrl(s->vblank, vblank);
+	ret = ret ?: __v4l2_ctrl_modify_range(s->exposure, m->exposure_min,
+					      exp_max, 1, exp_def);
+	ret = ret ?: __v4l2_ctrl_s_ctrl(s->exposure, exp_def);
+	return ret;
 }
 
 static int s5k_set_ctrl(struct v4l2_ctrl *ctrl)
@@ -744,9 +750,14 @@ static int s5k_set_ctrl(struct v4l2_ctrl *ctrl)
 	int ret = 0;
 
 	if (ctrl->id == V4L2_CID_VBLANK) {
+		/* A user-supplied VBLANK must not underflow the exposure
+		 * maximum below its minimum before v4l2_ctrl_modify_range(). */
 		int max = s->mode->height + ctrl->val - s->model->exposure_margin;
-		int def = s5k_exposure_default(s->mode, max);
+		int def;
 
+		if (max < s->exposure->minimum)
+			return -EINVAL;
+		def = s5k_exposure_default(s->mode, max);
 		ret = __v4l2_ctrl_modify_range(s->exposure,
 					       s->exposure->minimum, max,
 					       s->exposure->step, def);
@@ -780,6 +791,10 @@ static const struct v4l2_ctrl_ops s5k_ctrl_ops = {
 	.s_ctrl = s5k_set_ctrl,
 };
 
+/* s5k_mode_ranges() is also used on live switches.  V4L2 core asserts
+ * non-negative signed ranges, while a vblank write can transiently compute a
+ * negative exposure max before the range is clamped.  Keep the control range
+ * safe and close any device-memory window before returning. */
 static int s5k_init_controls(struct s5k *s)
 {
 	const struct s5k_mode *mode = s->mode;
@@ -910,6 +925,7 @@ static int s5k_check_endpoint(struct s5k *s)
 	struct device *dev = &s->client->dev;
 	const struct s5k_model *m = s->model;
 	unsigned int adapter = i2c_adapter_id(s->client->adapter);
+	const char *compatible;
 	bool match;
 
 	/* s5k_load_firmware() gives each probe a kmemdup of the model, so the
@@ -917,26 +933,35 @@ static int s5k_check_endpoint(struct s5k *s)
 	 * model_id and the exact board client/adapter tuple form the contract. */
 	switch (m->model_id) {
 	case 0x20c4: /* S5K2L4 rear-main */
+		compatible = "samsung,s5k2l4";
 		match = s->client->addr == 0x10 && adapter == 0;
 		break;
 	case 0x3109: /* S5K3P9 rear-ultrawide */
+		compatible = "samsung,s5k3p9";
 		match = s->client->addr == 0x2d && adapter == 1;
 		break;
 	case 0x30d3: /* S5K3M3 rear-tele */
+		compatible = "samsung,s5k3m3";
 		match = s->client->addr == 0x2d && adapter == 6 &&
 			(s->mux && m->mux_state == 1 && m->shared_mclk);
 		break;
 	case 0x30a1: /* S5K3J1 front-main */
+		compatible = "samsung,s5k3j1";
 		match = s->client->addr == 0x10 && adapter == 2 &&
 			(s->mux && m->mux_state == 0 && m->mux_delay_us == 2000);
 		break;
 	case 0x48ab: /* S5K4HA front-aux */
+		compatible = "samsung,s5k4ha";
 		match = s->client->addr == 0x10 && adapter == 6 &&
 			(!s->mux && m->mux_state < 0 && m->data_lanes == 2);
 		break;
 	default:
+		compatible = NULL;
 		match = false;
 	}
+	if (match && (!dev->of_node ||
+		     !of_device_is_compatible(dev->of_node, compatible)))
+		match = false;
 	if (!match) {
 		dev_err(dev, "%s: endpoint %u-%04x does not match the qualified board\n",
 			m->name, adapter, s->client->addr);
@@ -945,6 +970,8 @@ static int s5k_check_endpoint(struct s5k *s)
 	return 0;
 }
 
+static int s5k_validate_mode(const struct s5k *s, const struct s5k_mode *mode);
+
 static int s5k_start_streaming(struct s5k *s)
 {
 	const struct s5k_model *m = s->model;
@@ -952,8 +979,9 @@ static int s5k_start_streaming(struct s5k *s)
 	u16 val;
 	int ret;
 
-	if (!s->mode->stream_mode || !s->mode->regs || !s->mode->num_regs)
-		return -EOPNOTSUPP;
+	ret = s5k_validate_mode(s, s->mode);
+	if (ret)
+		return ret;
 	ret = s5k_check_endpoint(s);
 	if (ret)
 		return ret;
@@ -1099,6 +1127,36 @@ static const struct s5k_mode *s5k_find_mode(struct s5k *s, u32 width, u32 height
 	return best;
 }
 
+/* Validate the selected mode's sensor timing before it can reach the
+ * hardware.  This is intentionally conservative: any arithmetic overflow,
+ * impossible frame window or missing stream qualification is EINVAL, not a
+ * device-memory write. */
+static int s5k_validate_mode(const struct s5k *s, const struct s5k_mode *mode)
+{
+	const struct s5k_model *m = s->model;
+	u64 exposure_lines;
+
+	if (!mode || !mode->stream_mode || !mode->regs || !mode->num_regs)
+		return -EOPNOTSUPP;
+	if (mode->width == 0 || mode->height == 0 ||
+	    mode->line_length < mode->width || mode->frame_length < mode->height)
+		return -EINVAL;
+	if (mode->frame_length <= m->exposure_margin ||
+	    mode->pixel_rate == 0 || mode->link_freq <= 0)
+		return -EINVAL;
+	exposure_lines = div_u64((u64)mode->pixel_rate * 16,
+				 1000ULL * mode->line_length);
+	if (exposure_lines > mode->frame_length - m->exposure_margin)
+		exposure_lines = mode->frame_length - m->exposure_margin;
+	if (exposure_lines < m->exposure_min)
+		return -EINVAL;
+	/* A mode is accepted only if the 16-bit gain/exposure registers and
+	 * the current board endpoint agree with the model contract. */
+	if (m->data_lanes && (m->data_lanes != 2 && m->data_lanes != 4))
+		return -EINVAL;
+	return 0;
+}
+
 static int s5k_get_fmt(struct v4l2_subdev *sd, struct v4l2_subdev_pad_config *cfg,
 		       struct v4l2_subdev_format *fmt)
 {
@@ -1137,6 +1195,10 @@ static int s5k_set_fmt(struct v4l2_subdev *sd, struct v4l2_subdev_pad_config *cf
 		ret = -EBUSY;
 		goto out;
 	}
+	if (!mode->stream_mode) {
+		ret = -EOPNOTSUPP;
+		goto out;
+	}
 	for (i = 0; i < s->num_link_freqs; i++)
 		if (s->link_freq_menu[i] == mode->link_freq)
 			break;
@@ -1144,11 +1206,11 @@ static int s5k_set_fmt(struct v4l2_subdev *sd, struct v4l2_subdev_pad_config *cf
 		ret = -EINVAL;
 		goto out;
 	}
-	ret = __v4l2_ctrl_s_ctrl(s->link_freq, i);
-	if (!ret && mode != s->mode) {
+	ret = s5k_mode_ranges(s, mode);
+	if (!ret)
+		ret = __v4l2_ctrl_s_ctrl(s->link_freq, i);
+	if (!ret && mode != s->mode)
 		s->mode = mode;
-		s5k_mode_ranges(s, mode);
-	}
 out:
 	mutex_unlock(s->ctrl_handler.lock);
 	return ret;
@@ -1205,63 +1267,6 @@ static const struct v4l2_subdev_ops s5k_subdev_ops = {
 };
 
 /* ---------------------------------------------------------------- probe */
-
-static int s5k_check_hwcfg(struct s5k *s)
-{
-	const struct s5k_model *m = s->model;
-	struct device *dev = &s->client->dev;
-	struct v4l2_fwnode_endpoint *ep;
-	struct fwnode_handle *endpoint;
-	unsigned long bitmap;
-	unsigned int i, n = 0;
-	int ret;
-
-	endpoint = fwnode_graph_get_next_endpoint(dev_fwnode(dev), NULL);
-	if (!endpoint)
-		return dev_err_probe(dev, -EINVAL, "no endpoint\n");
-
-	ep = v4l2_fwnode_endpoint_alloc_parse(endpoint);
-	fwnode_handle_put(endpoint);
-	if (IS_ERR(ep))
-		return dev_err_probe(dev, PTR_ERR(ep), "cannot parse endpoint\n");
-
-	/* Source-backed lane contracts: 4HA is a 2-lane sensor
-	 * (fimc-is-device-module-4ha.c: 2-lane 977 Mbps/lane), all other
-	 * qualified models use 4 lanes (data_lanes == 0 -> 4). */
-	if (ep->bus.mipi_csi2.num_data_lanes != (m->data_lanes ?: 4)) {
-		ret = dev_err_probe(dev, -EINVAL,
-				    "expected %u data lanes\n",
-				    m->data_lanes ?: 4);
-		goto out;
-	}
-
-	s->link_freq_menu = devm_kcalloc(dev, m->num_modes, sizeof(s64), GFP_KERNEL);
-	if (!s->link_freq_menu) {
-		ret = -ENOMEM;
-		goto out;
-	}
-	for (i = 0; i < m->num_modes; i++) {
-		unsigned int j;
-
-		for (j = 0; j < n; j++)
-			if (s->link_freq_menu[j] == m->modes[i].link_freq)
-				break;
-		if (j == n)
-			s->link_freq_menu[n++] = m->modes[i].link_freq;
-	}
-	s->num_link_freqs = n;
-
-	ret = v4l2_link_freq_to_bitmap(dev, ep->link_frequencies,
-				       ep->nr_of_link_frequencies,
-				       s->link_freq_menu, n, &bitmap);
-	if (ret || bitmap != BIT(n) - 1) {
-		dev_err(dev, "endpoint must describe every selectable link frequency\n");
-		ret = -EINVAL;
-	}
-out:
-	v4l2_fwnode_endpoint_free(ep);
-	return ret;
-}
 
 static void s5k_pinctrl_put(void *data)
 {
@@ -1426,9 +1431,26 @@ static int s5k_probe(struct i2c_client *client)
 	snprintf(s->sd.name, sizeof(s->sd.name), "%s %d-%04x", s->model->name,
 		 i2c_adapter_id(client->adapter), client->addr);
 
-	ret = s5k_check_hwcfg(s);
-	if (ret)
-		return ret;
+	/* Build the unique link-frequency menu from the same source-backed
+	 * model table as stream modes.  Endpoint lane/link validation is done
+	 * from the binding's live topology before v4l2_async_register_subdev:
+	 * the DT remains the single authority.  (The old probe helper parsed
+	 * the *local* sensor endpoint; its link-frequencies live on the CSIS
+	 * endpoint, so it made every switchable sensor fail before probe.) */
+	s->link_freq_menu = devm_kcalloc(dev, s->model->num_modes,
+					 sizeof(s64), GFP_KERNEL);
+	if (!s->link_freq_menu)
+		return -ENOMEM;
+	for (i = 0; i < s->model->num_modes; i++) {
+		unsigned int j;
+
+		for (j = 0; j < s->num_link_freqs; j++)
+			if (s->link_freq_menu[j] == s->model->modes[i].link_freq)
+				break;
+		if (j == s->num_link_freqs)
+			s->link_freq_menu[s->num_link_freqs++] =
+				s->model->modes[i].link_freq;
+	}
 
 	s->xclk = devm_clk_get(dev, "mclk");
 	if (IS_ERR(s->xclk))

@@ -1,3 +1,45 @@
+## 2026-12-19 16:35 CET — MISSION 11 recovery attempt: BLOCKED (latest)
+
+**MISSION_11_BLOCKED.** Resumed the interrupted Mission 11 on kernel #16 from
+HEAD `f90ae146a6a7f9b64a6b3c64a4e8e4516ff87b8d`. Mission 10 PASS remains the
+latest accepted gate; no switching acceptance is claimed.
+
+- Verified the live handset had recovered (`boot_id 47115874…`, runtime failed
+  with approval mismatch, no camera modules loaded). Built recovery modules in
+  `/root/cam-m11-recovery-build`; exact installed candidates are `s5k-cis.ko`
+  `8b10992c…` and `exynos9820-csis.ko` `d028d2a9…` (vermagic exact, CRC check
+  pass, manifest `f740496f…`). 0 flashes.
+- Fixed the probe `-EBUSY` blocker for 3P9/4HA: `s5k_check_hwcfg()` parsed the
+  local sensor endpoint while link-frequency lists live on the CSIS endpoint;
+  the probe now derives the menu from the model allowlist. `s5k_check_endpoint`
+  also verifies live compatible plus adapter/address; full-size modes remain
+  TRY-only and mode-range programming is transactional.
+- Fixed CSIS media-pipeline 4.14 compatibility: shared multi-sensor links are
+  enabled in `notify_complete`; canonical `video_device.pipe` is used and the
+  per-entity pipeline array is sized from `entity_internal_idx_max`; idle
+  stale entity pipe fields are cleared.
+- Runtime now fences old `--front-main`/`--front-aux`/`--rear-tele` restore
+  paths while a switch lease is live, uses the same boot lease for `--apply`,
+  and restores the previous endpoint if a new bind fails.
+- Live before the handset dropped: recovery module loaded 2L4 `0-0010`, 3P9
+  `1-002d`, 4HA `6-0010` (genuine model reads; `6-002d` deliberately failed
+  shared pin claim). 3P9 `video1` streamed 8/8 frames, 0 gaps, 62 fps, and
+  30/30 frames in a second run. 2L4 `video0` and 4HA `video2` still returned
+  `STREAMON: Broken pipe`; the new diagnostic shows `vdev_pipe` and entity
+  pipes null after failure. The handset stopped responding by SSH again after
+  the last bounded tests; final state is unverified. Reboots/flashes for this
+  attempt: **0/0 intentional** (reboot count in this session includes
+  uncontrolled recovery boots observed at 16:17, 16:20, 16:27; do not count
+  as acceptance).
+- Offline evidence at current tree: `41 pytest passed`, `52 offline gate tests
+  OK`, `git diff --check` clean. Source hashes: `s5k-cis.c 5274efd9…`,
+  `exynos9820-csis.c bf79cc42…`, `s10-compat.h 36fcd386…`, runtime
+  `be6dce55…` (the last two rebuilt/deployed before final handset drop).
+- Remaining blocker: repeated live module reload/rebind still leaves the
+  sensor/CSIS media graph unable to start `video0/video2`; 3P9 works. Need
+  owner/SSH restore and a clean-boot graph lifetime test before further
+  switching attempts. Do not start Mission 12. PR #126 open/unmerged.
+
 ## 2026-12-19 15:20 CET — ONYX MISSION 11 CAMERA SWITCHING: BLOCKED (latest)
 
 **MISSION_11_BLOCKED.** Prerequisite Mission 10 PASS was verified at entry

@@ -82,7 +82,31 @@ static inline struct media_pad *media_pad_remote_pad_first(struct media_pad *pad
 static inline int video_device_pipeline_start(struct video_device *vdev,
 					      struct media_pipeline *pipe)
 {
-	return media_pipeline_start(&vdev->entity, pipe);
+	/* 4.14 keeps the canonical storage in video_device.pipe (the field
+	 * media_device_get_topology() exports).  A private media_pipeline on
+	 * the driver struct leaves vdev->pipe empty.  Reinitialise only an
+	 * unused pipe's graph walk; a held pipe is never reset and must return
+	 * -EBUSY from the core. */
+	if (!pipe->streaming_count) {
+		if (pipe->graph.ent_enum.bmap)
+			media_entity_enum_cleanup(&pipe->graph.ent_enum);
+		memset(&pipe->graph, 0, sizeof(pipe->graph));
+	}
+	{
+		int ret;
+
+		/* Always use the canonical video_device.pipe, not a second
+		 * driver-side handle. On every healthy stop streaming_count is
+		 * zero and the old graph arena is released. */
+		vdev->pipe = *pipe;
+		ret = media_pipeline_start(&vdev->entity, &vdev->pipe);
+		if (ret && !vdev->pipe.streaming_count) {
+			if (vdev->pipe.graph.ent_enum.bmap)
+				media_entity_enum_cleanup(&vdev->pipe.graph.ent_enum);
+			memset(&vdev->pipe.graph, 0, sizeof(vdev->pipe.graph));
+		}
+		return ret;
+	}
 }
 
 static inline void video_device_pipeline_stop(struct video_device *vdev)

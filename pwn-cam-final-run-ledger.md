@@ -1,3 +1,38 @@
+
+
+## 2026-12-19 16:35 CET — ONYX MISSION 11 RECOVERY ATTEMPT: BLOCKED
+
+**MISSION_11_BLOCKED.** Entry contract preserved; Mission 10 PASS is still
+the prerequisite/latest accepted gate. HEAD at work start was
+`f90ae146a6a7f9b64a6b3c64a4e8e4516ff87b8d` (branch `cs/pwn-cam-final`, PR #126
+open/unmerged), kernel `4.14.253-g73727632c863-dirty #16`.
+
+Recovery source/build work completed: fixed `s5k_check_hwcfg()` local-endpoint
+misparse by building link-frequency menus from the allowlisted model table in
+probe; hardened endpoint compatible/adapter checks; made full-size modes
+TRY-only and mode-range updates transactional; enabled multi-sensor CSIS links;
+adopted canonical `video_device.pipe`, per-entity pipeline arrays and idle
+stale-pipe clearing; added runtime lease fencing for old restore paths,
+--apply boot lease and failed-bind rollback. New recovery build
+`/root/cam-m11-recovery-build` produced candidates with exact #16 vermagic and
+zero undefined modpost; deployed hashes `s5k-cis.ko 8b10992c…`,
+`exynos9820-csis.ko d028d2a9…`, manifest `f740496f…`, runtime
+`be6dce55…`. Offline: **41 pytest passed**, **52 gate tests OK**,
+`git diff --check` clean. Source hashes: `s5k-cis.c 5274efd9…`,
+`exynos9820-csis.c bf79cc42…`, `s10-compat.h 36fcd386…`.
+
+Physical evidence: live handset recovered at boot
+`47115874-53f3-419e-be38-d3d9d191d7e6`; recovery stack loaded genuine model
+reads for 2L4/3P9/4HA and media0/1/2 nodes. 3P9 `video1` passed 30 frames,
+0 gaps, 62 fps; 2L4 `video0` and 4HA `video2` failed at STREAMON `-EPIPE`
+with `vdev_pipe` and entity pipes null. The handset later stopped answering
+SSH (`Host is down` / timeouts); final state unverified. Reboots/flashes
+**0/0 intentional** in this recovery attempt; observed uncontrolled recovery
+boots occurred at 16:17, 16:20 and 16:27 (not acceptance). No switching or
+concurrent-client physical matrix passed. Escalation: diagnose media-pipeline
+lifetime under a clean boot before any further switch tests; do not claim
+acceptance or start Mission 12. BAM-O-METER: **5/10** (build/source/recovery
+progress, physical gate and final health fail).
 ## 2026-12-18 — Mission 07 conquest: dependency export recovery, still BLOCKED
 
 Fresh #16 rear-main baseline delivered 150 buffers (120 + 30 warmup), gaps=0,

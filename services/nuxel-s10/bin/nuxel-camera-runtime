@@ -343,7 +343,22 @@ def _bound_sensors():
 
 
 def _require_idle():
-    """Used by old one-shot restore flags: never modify an active stream."""
+    """Refuse every old hot-restore path while a switch lease is live.
+
+    The owner file is audit state and may survive a killed process; the
+    inherited flock is the authoritative liveness check.  In particular, do
+    not let an old restore flag unbind a resource underneath a streaming
+    client.  A stale owner record without a held flock is not a reason to
+    block a verified clean restart."""
+    lock_path = Path(SWITCH_MUTEX)
+    if lock_path.exists():
+        _lock_dir()
+        with open(lock_path, 'a+') as lock:
+            try:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ValueError('camera busy: another streaming client owns the stack')
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
     require(not switch_json(), 'camera stream is active; stop its client first')
 
 
@@ -362,6 +377,8 @@ def acquire_switch(sensor):
     except BlockingIOError:
         lock.close()
         raise ValueError('camera busy: another streaming client owns the stack')
+    moved = None
+    active = inactive = None
     try:
         approval = verify_loaded()
         require(subdev in ('s5k2l4', 's5k3p9', 's5k3m3', 's5k3j1', 's5k4ha'),
@@ -392,6 +409,7 @@ def acquire_switch(sensor):
             if bound('i2c', inactive, 's5k-cis'):
                 write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', inactive)
                 wait_unbound(inactive)
+                moved = inactive
             if not bound('i2c', active, 's5k-cis'):
                 write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', active)
                 wait_driver('i2c', active, 's5k-cis')
@@ -404,6 +422,7 @@ def acquire_switch(sensor):
             if bound('i2c', inactive, 's5k-cis'):
                 write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', inactive)
                 wait_unbound(inactive)
+                moved = inactive
             if not bound('i2c', active, 's5k-cis'):
                 write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', active)
                 wait_driver('i2c', active, 's5k-cis')
@@ -427,7 +446,17 @@ def acquire_switch(sensor):
         path = Path(SWITCH_OWNER)
         path.write_text(json.dumps(owner, sort_keys=True) + '\n')
         return lock
-    except (OSError, ValueError, subprocess.CalledProcessError):
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        # If the new endpoint failed to bind, put the exact previously
+        # qualified peer back.  A failed unbind leaves no ownership change;
+        # do not touch a different endpoint.  This rollback is best effort and
+        # a failure is reported in the exception chain (never claimed fixed).
+        if moved and active and not bound('i2c', active, 's5k-cis'):
+            try:
+                write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', moved)
+                wait_driver('i2c', moved, 's5k-cis')
+            except (OSError, ValueError, subprocess.CalledProcessError) as rb:
+                raise ValueError(f'{exc}; rollback bind {moved} failed: {rb}') from exc
         lock.close()
         raise
 
@@ -466,6 +495,7 @@ def front_main():
     sub-camera select mux (gpg4-3, state 0). It does not share the rear clock,
     so the rear-main 2L4 stays bound. This only arms the module policy and
     binds the exact rev26 client; the driver verifies the chip ID."""
+    _require_idle()
     approval = verify_loaded()
     require('3j1' in approval, '3J1 firmware is not in the approved manifest')
     require(not bound('i2c', '2-0010', 's5k-cis'), '2-0010 is already bound')
@@ -480,6 +510,7 @@ def front_main():
 
 def front_main_restore():
     """Stop front S5K3J1 ownership and disarm the policy."""
+    _require_idle()
     approval = verify_loaded()
     require('3j1' in approval, '3J1 firmware is not in the approved manifest')
     if bound('i2c', '2-0010', 's5k-cis'):
@@ -497,6 +528,7 @@ def rear_tele():
     The two sensors share CIS_CLK0/DFTMUX0 (gpc1-4), so only one may hold the
     pin. The 2L4 is unbound first so its pinctrl claim is released, then the
     3M3 is bound through the driver's exact-endpoint policy."""
+    _require_idle()
     approval = verify_loaded()
     require('3m3' in approval, '3M3 firmware is not in the approved manifest')
     require(bound('i2c', '1-002d', 's5k-cis'), 'the approved stack is not loaded (1-002d unbound)')
@@ -519,6 +551,7 @@ def rear_tele():
 
 def rear_tele_restore():
     """Stop telephoto ownership and hand CIS_CLK0/DFTMUX0 back to the 2L4."""
+    _require_idle()
     approval = verify_loaded()
     require('3m3' in approval, '3M3 firmware is not in the approved manifest')
     if bound('i2c', '6-002d', 's5k-cis'):
@@ -542,6 +575,7 @@ def front_aux():
     shared clock, so the 3J1 (even if currently bound) is unbound first.
     The driver verifies the chip ID; this only arms the exact-endpoint
     policy and binds the rev26 client."""
+    _require_idle()
     approval = verify_loaded()
     require('4ha' in approval, '4HA firmware is not in the approved manifest')
     require(not bound('i2c', '6-0010', 's5k-cis'), '6-0010 is already bound')
@@ -559,6 +593,7 @@ def front_aux():
 
 def front_aux_restore():
     """Stop the 4HA and disarm its policy, then hand CIS_CLK1 back to 3J1."""
+    _require_idle()
     approval = verify_loaded()
     require('4ha' in approval, '4HA firmware is not in the approved manifest')
     if bound('i2c', '6-0010', 's5k-cis'):
@@ -605,8 +640,17 @@ if __name__ == '__main__':
             # inherited fd (flock shared across fork) fences a new stream.
             release_switch(lease, args.switch)
         elif args.apply:
-            load(rear_extra=args.rear_extra, rear_tele=args.rear_tele,
-                 front_main=args.front_main, front_aux=args.front_aux)
+            # A clean boot is still an activation boundary: fence it with the
+            # same lease so a concurrently started streaming client cannot
+            # observe a partially loaded/probing camera stack.
+            _lock_dir()
+            with open(SWITCH_MUTEX, 'a+') as boot_lock:
+                try:
+                    fcntl.flock(boot_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise ValueError('camera busy: another streaming client owns the stack')
+                load(rear_extra=args.rear_extra, rear_tele=args.rear_tele,
+                     front_main=args.front_main, front_aux=args.front_aux)
         elif args.rear_tele:
             rear_tele()
         elif args.rear_tele_restore:

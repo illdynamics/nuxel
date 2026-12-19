@@ -1,3 +1,25 @@
+## 2026-12-19 16:35 CET — MISSION 11 recovery attempt: BLOCKED (latest)
+
+- [x] Reaped the interrupted Mission 11 state; verified Mission 10 PASS
+  prerequisite, branch/HEAD, PR #126, kernel #16, live recovery and exact
+  recovery build artifacts.
+- [x] Fixed local endpoint/link-frequency probe validation, shared-link enable,
+  canonical 4.14 `video_device.pipe` handling, per-entity pipeline allocation,
+  idle stale-pipe cleanup, transactional mode ranges, and runtime lease fencing
+  / failed-bind rollback; added offline regression tests.
+- [x] Native Linux candidate build (`/root/cam-m11-recovery-build`): both
+  modules 0 undefined modpost, exact #16 vermagic, CRC imports pass, deployed
+  candidate hashes recorded; `41 pytest passed`, `52 offline gate tests OK`.
+- [x] Bounded physical recovery checks: genuine 2L4/3P9/4HA IDs and media
+  nodes; 3P9 30-frame run 0 gaps 62 fps; 2L4 and 4HA still fail `STREAMON`
+  before sensor start (`vdev_pipe`/entity pipes null). SSH then dropped again;
+  final handset state unverified.
+- [ ] Mission 11 switching matrix / repeated switches / concurrent clients:
+  blocked on media graph lifetime (`video0/video2`), not passed.
+- Next: owner/SSH restore and clean-boot pipeline diagnosis; do not start
+  Mission 12. Reboots/flashes **0/0 intentional** for this recovery attempt;
+  uncontrolled recovery boots observed separately.
+
 ## 2026-12-19 15:20 CET — MISSION 11 switching: BLOCKED (latest)
 
 - [x] Read Mission 10 PASS checkpoint and verify entry HEAD/kernel/runtime.

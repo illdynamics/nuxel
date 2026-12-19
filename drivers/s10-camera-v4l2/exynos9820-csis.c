@@ -23,6 +23,7 @@
 #include <linux/of_platform.h>
 #include <linux/ktime.h>
 #include <linux/mfd/syscon.h>
+#include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
@@ -220,6 +221,15 @@ struct csis {
 	struct video_device vdev;
 	struct media_pad vdev_pad;
 	struct media_pipeline vdev_pipe;
+	/* Per-entity media_pipeline handles are the 4.14 storage contract:
+	 * every entity pointing at a pipeline MUST carry the same pointer.
+	 * A single handle owned only by vdev_pipe is invisible to the sensor
+	 * and CSIS entities, so __media_pipeline_start sets their .pipe to it
+	 * while teardown later dereferences a different/NULL pointer.  Allocate
+	 * an array indexed by mdev entity internal_idx (one + the largest id)
+	 * so every entity in this media_device receives one coherent handle. */
+	struct media_pipeline *entity_pipes;
+	unsigned int entity_pipe_count;
 	struct vb2_queue queue;
 	struct mutex lock;		/* video node and vb2 */
 	struct v4l2_pix_format fmt;
@@ -1432,14 +1442,80 @@ static void csis_return_buffers(struct csis *c, enum vb2_buffer_state state)
 	}
 }
 
+static struct media_pipeline *csis_entity_pipe(struct csis *c,
+						 struct media_entity *entity)
+{
+	unsigned int idx = entity->internal_idx;
+
+	if (!c->entity_pipes || idx >= c->entity_pipe_count)
+		return NULL;
+	return &c->entity_pipes[idx];
+}
+
+/* 4.14's core expects an entity owner to supply a media_pipeline that is
+ * shared by all of its entities.  The downstream tree has no entity state
+ * allocation helper, so allocate one slot per internal entity ID after the
+ * first media device is registered and size it whenever the IDA grows. */
+static int csis_prepare_entity_pipes(struct csis *c)
+{
+	unsigned int need = c->mdev.entity_internal_idx_max + 1;
+	struct media_pipeline *pipes;
+	unsigned int i;
+
+	if (need <= c->entity_pipe_count)
+		return 0;
+	pipes = kvzalloc(need * sizeof(*pipes), GFP_KERNEL);
+	if (!pipes)
+		return -ENOMEM;
+	for (i = 0; i < need; i++) {
+		if (i < c->entity_pipe_count)
+			pipes[i] = c->entity_pipes[i];
+		else
+			pipes[i].graph.ent_enum.idx_max = 0;
+	}
+	kvfree(c->entity_pipes);
+	c->entity_pipes = pipes;
+	c->entity_pipe_count = need;
+	return 0;
+}
+
 static int csis_vb2_start_streaming(struct vb2_queue *q, unsigned int count)
 {
 	struct csis *c = vb2_get_drv_priv(q);
 	int ret;
 
-	ret = video_device_pipeline_start(&c->vdev, &c->vdev_pipe);
+	/* Every entity linked into this graph must receive the SAME 4.14
+	 * media_pipeline pointer; using one vdev-only handle made STOP and the
+	 * next STREAMON dereference a pipeline whose entity ownership differed.
+	 * Build/refresh the array while mdev->graph_mutex guards topology. */
+	mutex_lock(&c->mdev.graph_mutex);
+	{
+		struct media_entity *entity;
+
+		/* v4l2_device_unregister_subdev() on 4.14 removes an entity
+		 * without clearing its .pipe.  After a sensor unbind/rebind the
+		 * new graph otherwise hits WARN_ON(entity->pipe && != pipe) and
+		 * returns -EBUSY although every entity has stream_count 0.
+		 * Never disturb a live stream: only clear genuinely idle slots. */
+		media_device_for_each_entity(entity, &c->mdev) {
+			if (entity->stream_count)
+				ret = -EBUSY;
+			else
+				entity->pipe = NULL;
+		}
+	}
+	if (!ret)
+		ret = csis_prepare_entity_pipes(c);
+	mutex_unlock(&c->mdev.graph_mutex);
+	if (!ret)
+		ret = video_device_pipeline_start(&c->vdev,
+						 csis_entity_pipe(c, &c->vdev.entity));
 	if (ret) {
-		dev_err(c->dev, "cannot start the pipeline: %d\n", ret);
+		dev_err(c->dev, "cannot start the pipeline: %d (vdev_count=%d vdev_pipe=%px vdev_pipeptr=%px csis_count=%d csis_pipe=%px csis_sink_flags=%#x links=%u)\n",
+			ret, c->vdev.entity.stream_count, c->vdev.entity.pipe,
+			c->vdev_pipe.graph.ent_enum.bmap,
+			c->sd.entity.stream_count, c->sd.entity.pipe,
+			c->pads[CSIS_PAD_SINK].flags, c->sd.entity.num_links);
 		goto err_buffers;
 	}
 	ret = csis_start_streaming(c);
@@ -1693,12 +1769,20 @@ static int csis_notify_complete(struct v4l2_async_notifier *n)
 	 * list is initialised and its graph objects belong to this media device. */
 	for (i = 0; i < c->nr_bound; i++) {
 		struct v4l2_subdev *sd = c->remotes[i];
+		u32 flags;
 
 		if (!sd)
 			continue;
-		ret = csis_create_sensor_link(sd, &c->pads[CSIS_PAD_SINK],
-					      c->nr_sensors == 1 ?
-					      MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE : 0);
+		/* On a multi-endpoint receiver, exactly one active first-route
+		 * edge must connect the pipeline.  Earlier rebind/hand-off paths
+		 * created all sensor links disabled and never enabled the selected
+		 * pair, so STREAMON failed before .s_stream was called.  A newly
+		 * bound sensor is authoritative; old peers are disconnected by
+		 * v4l2_device_unregister_subdev in csis_notify_unbind. */
+		flags = c->nr_sensors == 1 ?
+			(MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE) :
+			MEDIA_LNK_FL_ENABLED;
+		ret = csis_create_sensor_link(sd, &c->pads[CSIS_PAD_SINK], flags);
 		if (ret && ret != -EEXIST) {
 			dev_err(c->dev, "cannot link %s to the sink pad: %d\n", sd->name, ret);
 			return ret;
@@ -1945,6 +2029,9 @@ static int csis_probe(struct platform_device *pdev)
 	strscpy(c->mdev.model, "Exynos 9820 camera", sizeof(c->mdev.model));
 	snprintf(c->mdev.bus_info, sizeof(c->mdev.bus_info), "platform:%s", dev_name(dev));
 	media_device_init(&c->mdev);
+	/* A loadable driver can be unloaded/reloaded while the platform device
+	 * stays.  The previous mdev->devnode is released by csis_remove when
+	 * the module unloads; never reuse a stale media registration handle. */
 	c->v4l2_dev.mdev = &c->mdev;
 	ret = v4l2_device_register(dev, &c->v4l2_dev);
 	if (ret)
@@ -2054,6 +2141,9 @@ static int csis_remove(struct platform_device *pdev)
 	media_entity_cleanup(&c->sd.entity);
 	v4l2_device_unregister(&c->v4l2_dev);
 	media_device_cleanup(&c->mdev);
+	kvfree(c->entity_pipes);
+	c->entity_pipes = NULL;
+	c->entity_pipe_count = 0;
 	return 0;
 }
 

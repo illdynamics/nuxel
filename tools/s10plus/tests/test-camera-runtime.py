@@ -222,7 +222,7 @@ typedef int s32;
 #define V4L2_CID_LINK_FREQ 1
 #define V4L2_SUBDEV_FORMAT_TRY 0
 struct v4l2_ctrl {int type, minimum, maximum, index; const s64 *qmenu_int;};
-struct s5k_mode {unsigned width,height; s64 link_freq;};
+struct s5k_mode {unsigned width,height; s64 link_freq; int stream_mode;};
 struct media_pad {void *entity; int busy;};
 struct s5k {
     struct media_pad pad; struct {int *lock;} ctrl_handler;
@@ -234,7 +234,7 @@ struct s5k {
 struct v4l2_subdev {struct s5k *s; struct v4l2_ctrl *ctrl_handler;};
 struct v4l2_subdev_pad_config {struct s5k_mode tried;};
 struct v4l2_subdev_format {int which; struct s5k_mode format;};
-static const struct s5k_mode options[]={{4032,3024,923000000},{2016,1512,676000000}};
+static const struct s5k_mode options[]={{4032,3024,923000000,0},{2016,1512,676000000,1}};
 #define media_entity_to_v4l2_subdev(e) (e)
 #define v4l2_ctrl_find(h,id) (h)
 #define v4l2_ctrl_g_ctrl(c) ((c)->index)
@@ -244,9 +244,10 @@ static const struct s5k_mode options[]={{4032,3024,923000000},{2016,1512,6760000
 #define v4l2_subdev_get_try_format(sd,c,p) (&(c)->tried)
 #define s5k_find_mode(s,w,h) (&options[(w)==2016])
 #define s5k_fill_format(s,m,f) (*(f)=*(m))
-#define s5k_mode_ranges(s,m) ((void)0)
 #define mutex_lock(l) ((void)0)
 #define mutex_unlock(l) ((void)0)
+static int range_result;
+#define s5k_mode_ranges(s,m) (range_result)
 """ + helper + modes + r"""
 int main(void) {
     const s64 menu[]={923000000,676000000};
@@ -267,6 +268,11 @@ int main(void) {
     assert(s5k_set_fmt(&sd,&file,&fmt)==-EBUSY && s.mode==options+1);
     freq.index=2;
     assert(v4l2_get_link_freq(&s.pad,10,8)==-ERANGE);
+    /* A range-programming failure must not commit the new active mode or
+       advance the link-frequency control. */
+    s.pad.busy=0; s.mode=options; freq.index=0; range_result=-EINVAL;
+    fmt.which=1; fmt.format.width=2016; fmt.format.height=1512;
+    assert(s5k_set_fmt(&sd,&file,&fmt)==-EINVAL && s.mode==options && freq.index==0);
     return 0;
 }
 """)
@@ -545,6 +551,85 @@ int main(void) {
         self.assertIn('0-0010', self.bound)
         self.assertNotIn('6-002d', self.bound)
         self.assertFalse(runtime.switch_status()['busy'])
+
+    def test_old_restore_cannot_unbind_live_lease_and_rolls_back_failed_bind(self):
+        """A live flock fences old hand-off flags; a failed switch bind restores peer."""
+        self.bound.update(('0-0010', '1-002d', '6-0010'))
+        lease = runtime.acquire_switch('front_aux')
+        with self.assertRaisesRegex(ValueError, 'camera busy'):
+            runtime._require_idle()
+        runtime.release_switch(lease, 'front_aux')
+        runtime._require_idle()
+
+        # Simulate the new endpoint bind rejecting before it becomes bound.
+        old_write = runtime.write_sysfs
+        def fail_bind(path, val):
+            if path.name == 'bind' and str(val).strip() == '6-002d':
+                raise OSError('injected bind failure')
+            old_write(path, val)
+        runtime.write_sysfs = fail_bind
+        try:
+            with self.assertRaisesRegex(OSError, 'injected bind failure'):
+                runtime.acquire_switch('rear_tele')
+        finally:
+            runtime.write_sysfs = old_write
+        self.assertEqual(self.bound, {'0-0010', '1-002d', '6-0010'})
+        self.assertFalse(runtime.switch_status()['busy'])
+
+    def test_pipeline_handle_is_reinitialised_only_when_idle(self):
+        # A pipeline handle left unused at .streaming_count == 0 after
+        # unbind/rebind must rebuild its graph arena; a held handle is not
+        # disturbed and gets the core EBUSY result.
+        hdr = (ROOT / 'drivers/s10-camera-v4l2/s10-compat.h').read_text()
+        st = hdr.index('static inline int video_device_pipeline_start')
+        en = hdr.index('\n}\n', st) + 3
+        fn = hdr[st:en]
+        c = self.root / 'pipeline.c'
+        c.write_text(r'''
+#include <assert.h>
+#include <string.h>
+struct media_entity_enum { void *bmap; };
+struct media_graph { struct media_entity_enum ent_enum; int top; };
+struct media_pipeline { int streaming_count; struct media_graph graph; };
+struct media_entity { int busy; int stream_count; struct media_pipeline *pipe; };
+struct video_device { struct media_entity entity; struct media_pipeline pipe; };
+static int starts, cleanup, busy;
+static void media_entity_enum_cleanup(struct media_entity_enum *e) { assert(e->bmap); cleanup++; e->bmap=0; }
+static int media_pipeline_start(struct media_entity *entity, struct media_pipeline *pipe) {
+    starts++;
+    if (busy) { pipe->streaming_count = 1; return -16; }
+    pipe->streaming_count=1;
+    pipe->graph.ent_enum.bmap=(void*)0x1;
+    entity->pipe=pipe;
+    entity->stream_count=1;
+    return 0;
+}
+''' + fn + r'''
+int main(void) {
+    struct video_device v={0};
+    struct media_pipeline p={.graph.ent_enum.bmap=(void*)0x2};
+    assert(video_device_pipeline_start(&v,&p)==0);
+    assert(cleanup==1 && starts==1 && v.pipe.streaming_count==1 && v.pipe.graph.ent_enum.bmap);
+    assert(&v.pipe == v.entity.pipe && v.pipe.graph.ent_enum.bmap);
+    p.streaming_count=0; v.entity.stream_count=0; v.entity.pipe=NULL;
+    busy=1;
+    assert(video_device_pipeline_start(&v,&p)==-16);
+    assert(v.pipe.streaming_count==1);
+    v.pipe.streaming_count=0; v.pipe.graph.ent_enum.bmap=NULL;
+    busy=0;
+    assert(video_device_pipeline_start(&v,&p)==0);
+    assert(v.pipe.graph.ent_enum.bmap && v.entity.pipe==&v.pipe);
+    return 0;
+}
+''')
+        subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-o', str(c.with_suffix('')), str(c)], check=True)
+        subprocess.run([str(c.with_suffix(''))], check=True)
+
+    def test_csis_shared_sink_link_is_enabled(self):
+        cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
+        block = cs[cs.index('static int csis_notify_complete'):cs.index('static void csis_put_remote')]
+        self.assertIn('MEDIA_LNK_FL_ENABLED', block)
+        self.assertIn('csis_create_sensor_link(sd, &c->pads[CSIS_PAD_SINK], flags)', block)
 
     def test_no_permission_widening_or_capture_claim(self):
         src = (ROOT / 'services/nuxel-s10/bin/nuxel-camera-runtime').read_text()
