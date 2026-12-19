@@ -116,28 +116,179 @@ static void cleanup_v4l2(int fd, void **m, size_t *l, unsigned n) {
     close(fd);
 }
 
+
+/* ---- Bounded native auto-exposure / auto-white-balance --------------------
+ * Mission 12 Phase 2.  Uses the sensor's real V4L2 controls (exposure,
+ * analogue gain) and genuine black-level-subtracted channel statistics.
+ * Bounded and hysteresis-guarded: no oscillation, no clipping beyond the
+ * sensor's reported range, no aggressive brightness multipliers.  In a dark
+ * scene it ramps exposure then gain to their maxima and holds (bounded).
+ */
+
+static int sctrl(int sfd, unsigned id, int *val, int set) {
+    struct v4l2_control c; memset(&c, 0, sizeof(c));
+    c.id = id; if (set) c.value = *val;
+    int r = ioctl(sfd, set ? VIDIOC_S_CTRL : VIDIOC_G_CTRL, &c);
+    if (r == 0 && !set) *val = c.value;
+    return r;
+}
+
+static int query_range(int sfd, unsigned id, int *mn, int *mx, int *def) {
+    struct v4l2_queryctrl q; memset(&q, 0, sizeof(q));
+    q.id = id;
+    if (ioctl(sfd, VIDIOC_QUERYCTRL, &q) != 0) return -1;
+    *mn = q.minimum; *mx = q.maximum; *def = q.default_value;
+    return 0;
+}
+
+/* Black-level-subtracted channel statistics for one GRBG10 frame.
+ * Sums R (even,odd), G (both greens), B (odd,even), and a robust mean
+ * (black subtracted, clipped >= 0). */
+typedef struct { double r, g, b; uint64_t n; } chan_stats;
+static chan_stats frame_stats(const uint8_t *raw, int w, int h, int black) {
+    chan_stats st; memset(&st, 0, sizeof(st));
+    uint64_t rs=0, gs=0, bs=0, rn=0, gn=0, bn=0;
+    for (int y = 0; y < h; y++) {
+        const uint8_t *row = raw + (size_t)y * (size_t)w * 2;
+        for (int x = 0; x < w; x++) {
+            uint16_t v = (uint16_t)(row[x*2] | (row[x*2+1] << 8)) & 0x3ff;
+            int d = (int)v - black; if (d < 0) d = 0;
+            if (!(y & 1) && !(x & 1)) { gs += d; gn++; }
+            else if (!(y & 1) && (x & 1)) { rs += d; rn++; }
+            else if ((y & 1) && !(x & 1)) { bs += d; bn++; }
+            else { gs += d; gn++; }
+        }
+    }
+    st.r = rn ? (double)rs / rn : 0.0;
+    st.g = gn ? (double)gs / gn : 0.0;
+    st.b = bn ? (double)bs / bn : 0.0;
+    st.n = (uint64_t)w * h;
+    (void)st.n;
+    return st;
+}
+
+/* AE state persists across the capture loop. */
+typedef struct {
+    int emin, emax, gmin, gmax;
+    int exposure, gain;
+    int enabled;
+    double target_g;   /* target green mean (black-subtracted) */
+    double cur_rg, cur_gg, cur_bg;
+    uint64_t ae_updates;
+} AEState;
+
+static int ae_init(AEState *ae, int sfd, int enable) {
+    memset(ae, 0, sizeof(*ae));
+    ae->enabled = enable;
+    if (!enable) return 0;
+    if (query_range(sfd, V4L2_CID_EXPOSURE, &ae->emin, &ae->emax, &ae->exposure) != 0) return -1;
+    if (query_range(sfd, V4L2_CID_ANALOGUE_GAIN, &ae->gmin, &ae->gmax, &ae->gain) != 0) return -1;
+    if (sctrl(sfd, V4L2_CID_EXPOSURE, &ae->exposure, 0) != 0) return -1;
+    if (sctrl(sfd, V4L2_CID_ANALOGUE_GAIN, &ae->gain, 0) != 0) return -1;
+    /* Target ~12% of the (1023-black) range for comfortable indoor exposure. */
+    ae->target_g = (1023.0 - 64.0) * 0.12;
+    ae->cur_rg = ae->cur_gg = ae->cur_bg = 1.0;
+    ae->ae_updates = 0;
+    return 0;
+}
+
+/* Bounded AE: adjust exposure first (fine), then gain (coarse), with 5%
+ * dead-band hysteresis.  Returns updated exposure/gain. */
+static void ae_update(AEState *ae, int sfd, chan_stats st) {
+    if (!ae->enabled) return;
+    double mean = st.g;
+    double lo = ae->target_g * 0.95, hi = ae->target_g * 1.05;
+    if (mean > hi && ae->exposure > ae->emin) {
+        /* too bright: reduce exposure proportionally, then gain */
+        int ne = (int)(ae->exposure * ae->target_g / mean);
+        if (ne < ae->emin) ne = ae->emin;
+        if (ne >= ae->exposure && ae->gain > ae->gmin) {
+            int ng = ae->gain - (ae->gain >> 3); if (ng < ae->gmin) ng = ae->gmin;
+            if (ng != ae->gain) { ae->gain = ng; sctrl(sfd, V4L2_CID_ANALOGUE_GAIN, &ae->gain, 1); }
+        } else if (ne != ae->exposure) {
+            ae->exposure = ne; sctrl(sfd, V4L2_CID_EXPOSURE, &ae->exposure, 1);
+        }
+    } else if (mean < lo && (ae->exposure < ae->emax || ae->gain < ae->gmax)) {
+        /* too dark: raise exposure first to max, then gain to max */
+        if (ae->exposure < ae->emax) {
+            int ne = (int)(ae->exposure * ae->target_g / (mean > 1.0 ? mean : 1.0));
+            if (ne <= ae->exposure) ne = ae->exposure + 1;
+            if (ne > ae->emax) ne = ae->emax;
+            if (ne != ae->exposure) { ae->exposure = ne; sctrl(sfd, V4L2_CID_EXPOSURE, &ae->exposure, 1); }
+        } else if (ae->gain < ae->gmax) {
+            int ng = ae->gain + (ae->gain >> 2); if (ng > ae->gmax) ng = ae->gmax;
+            if (ng <= ae->gain) ng = ae->gain + 1;
+            if (ng > ae->gmax) ng = ae->gmax;
+            if (ng != ae->gain) { ae->gain = ng; sctrl(sfd, V4L2_CID_ANALOGUE_GAIN, &ae->gain, 1); }
+        }
+    }
+    /* Bounded AWB: grey-world using the green channel as reference. */
+    double gr = st.g, rr = st.r, bb = st.b;
+    if (gr > 4.0 && rr > 0.0 && bb > 0.0) {
+        double trg = gr / rr, tbg = gr / bb;
+        if (trg < 0.5) trg = 0.5; if (trg > 2.0) trg = 2.0;
+        if (tbg < 0.5) tbg = 0.5; if (tbg > 2.0) tbg = 2.0;
+        /* gentle EMA toward target to avoid colour pumping */
+        ae->cur_rg += 0.1 * (trg - ae->cur_rg);
+        ae->cur_bg += 0.1 * (tbg - ae->cur_bg);
+        if (ae->cur_rg < 0.5) ae->cur_rg = 0.5; if (ae->cur_rg > 2.0) ae->cur_rg = 2.0;
+        if (ae->cur_bg < 0.5) ae->cur_bg = 0.5; if (ae->cur_bg > 2.0) ae->cur_bg = 2.0;
+    }
+    ae->ae_updates++;
+}
+
 int main(int argc, char **argv) {
-    int ow = argc > 1 ? atoi(argv[1]) : 1920;
-    int oh = argc > 2 ? atoi(argv[2]) : 1080;
-    int iw = argc > 11 ? atoi(argv[11]) : 2016;
-    int ih = argc > 12 ? atoi(argv[12]) : 1512;
-    const char *dev = argc > 13 ? argv[13] : "/dev/video0";
-    int black = argc > 3 ? atoi(argv[3]) : 64;
-    int white = argc > 4 ? atoi(argv[4]) : 1023;
-    double rg = argc > 5 ? atof(argv[5]) : 1.0;
-    double gg = argc > 6 ? atof(argv[6]) : 1.0;
-    double bg = argc > 7 ? atof(argv[7]) : 1.0;
-    const char *node = argc > 8 ? argv[8] : "org.nuxel.Camera.main";
-    int max_frames = argc > 9 ? atoi(argv[9]) : 0;
-    marker_path = argc > 10 ? argv[10] : NULL;
-    if (ow < 160 || ow > 4096 || oh < 120 || oh > 4096) { fprintf(stderr, "bad output dims\n"); return 2; }
+    /* Separate the engine's own flags from the positional capture/config
+     * arguments so --ae/--subdev never shift the positional indices. */
+    int ae_enable = 0;
+    const char *subdev_path = "/dev/v4l-subdev1";
+    char **pos = calloc(argc + 1, sizeof(char *));
+    int npos = 0;
+    for (int a = 1; a < argc; a++) {
+        if (strcmp(argv[a], "--ae") == 0) { ae_enable = 1; }
+        else if (strcmp(argv[a], "--subdev") == 0 && a + 1 < argc) { subdev_path = argv[++a]; }
+        else { pos[npos++] = argv[a]; }
+    }
+    int ow = npos > 0 ? atoi(pos[0]) : 1920;
+    int oh = npos > 1 ? atoi(pos[1]) : 1080;
+    int black = npos > 2 ? atoi(pos[2]) : 64;
+    int white = npos > 3 ? atoi(pos[3]) : 1023;
+    double rg = npos > 4 ? atof(pos[4]) : 1.0;
+    double gg = npos > 5 ? atof(pos[5]) : 1.0;
+    double bg = npos > 6 ? atof(pos[6]) : 1.0;
+    const char *node = npos > 7 ? pos[7] : "org.nuxel.Camera.main";
+    int max_frames = npos > 8 ? atoi(pos[8]) : 0;
+    marker_path = npos > 9 ? pos[9] : NULL;
+    int iw = npos > 10 ? atoi(pos[10]) : 2016;
+    int ih = npos > 11 ? atoi(pos[11]) : 1512;
+    const char *dev = npos > 12 ? pos[12] : "/dev/video0";
+    if (ow < 160 || ow > 4096 || oh < 120 || oh > 4096) { fprintf(stderr, "bad output dims\n"); free(pos); return 2; }
 
     signal(SIGTERM, on_sig);
     signal(SIGINT, on_sig);
     signal(SIGPIPE, SIG_IGN);
     build_lut(black, white, rg, gg, bg);
 
-    gst_init(&argc, &argv);
+    /* AE/AWB: open the sensor subdevice and query its real control ranges. */
+    AEState ae;
+    int sfd = -1;
+    if (ae_enable) {
+        sfd = open(subdev_path, O_RDWR | O_NONBLOCK);
+        if (sfd < 0 || ae_init(&ae, sfd, 1) != 0) {
+            fprintf(stderr, "ae: subdev %s unavailable; AE disabled\n", subdev_path);
+            if (sfd >= 0) close(sfd);
+            sfd = -1; ae.enabled = 0;
+        } else {
+            fprintf(stderr, "ae: sensor exp=[%d,%d] gain=[%d,%d] cur exp=%d gain=%d\n",
+                    ae.emin, ae.emax, ae.gmin, ae.gmax, ae.exposure, ae.gain);
+        }
+    } else {
+        memset(&ae, 0, sizeof(ae));
+    }
+
+    /* The engine's own --ae/--subdev flags are consumed above; do not hand
+     * argv to GStreamer (its GOption parse would try to interpret them). */
+    gst_init(NULL, NULL);
     char desc[1280];
     snprintf(desc, sizeof(desc),
         "appsrc name=src is-live=true format=time block=false max-buffers=2 "
@@ -197,6 +348,12 @@ int main(int argc, char **argv) {
         if (b.bytesused == raw_sz && !(b.flags & V4L2_BUF_FLAG_ERROR)) {
             memcpy(scratch, m[b.index], raw_sz);
             if (marker_path) write_marker(b.sequence, scratch, raw_sz, iw, ih);
+            if (ae.enabled && sfd >= 0 && (frames % 15) == 0) {
+                chan_stats st = frame_stats(scratch, iw, ih, black);
+                ae_update(&ae, sfd, st);
+                /* Rebuild the software gains from the converged grey-world AWB. */
+                build_lut(black, white, ae.cur_rg, 1.0, ae.cur_bg);
+            }
             demosaic_nv12(scratch, iw * 2, nv12, iw, ih);
             if (frames == 0) t0 = (double)gst_util_get_timestamp() / GST_SECOND;
             GstBuffer *gbuf = gst_buffer_new_allocate(NULL, (size_t)iw * ih * 3 / 2, NULL);
@@ -228,5 +385,7 @@ int main(int argc, char **argv) {
     gst_object_unref(pipeline);
     cleanup_v4l2(fd, m, l, r.count);
     free(scratch); free(nv12);
+    if (sfd >= 0) close(sfd);
+    free(pos);
     return 0;
 }

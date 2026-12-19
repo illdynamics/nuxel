@@ -1,6 +1,8 @@
 {
   "sensor": "S5K2L4",
   "role": "rear_main",
+  "subdev": "/dev/v4l-subdev1",
+  "capture": "/dev/video0",
   "bayer": "grbg10le",
   "width": 2016,
   "height": 1512,
@@ -14,8 +16,16 @@
   "scale_width": 1920,
   "scale_height": 1080,
   "output_format": "NV12",
+  "exposure_min": 16,
+  "exposure_max": 25232,
+  "exposure_default": 12139,
   "exposure": 12139,
+  "gain_min": 32,
+  "gain_max": 512,
+  "gain_default": 128,
   "gain": 128,
+  "exposure_measured": "16-25232 step1 def12139",
+  "gain_measured": "32-512 step1 def128",
   "calibrated": false,
-  "note": "visual black/white/gain pending a lit scene"
+  "note": "sensor control ranges measured live 2026-12-19; visual black/white/gain pending lit scene"
 }

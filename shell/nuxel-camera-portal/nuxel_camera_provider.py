@@ -91,6 +91,9 @@ DEFAULT_CALIBRATION = {
     "scale_height": 1512,
     "output_format": "NV12",
     "jpeg_quality": 90,
+    "auto_exposure": False,
+    "auto_white_balance": False,
+    "subdev": SENSOR_DEV,
 }
 DEFAULT_CALIBRATION_PATH = "/etc/nuxel/camera/m12-calibration.json"
 
@@ -565,6 +568,11 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
         str(int(frames or 0)),
         marker,
     ]
+    # Bounded native AE/AWB (Mission 12 Phase 2): opt-in via calibration so
+    # the measured sensor ranges drive the real V4L2 exposure/gain controls.
+    if cal.get("auto_exposure") or cal.get("auto_white_balance"):
+        argv += ["--ae"]
+        argv += ["--subdev", str(cal.get("subdev", SENSOR_DEV))]
     env = dict(os.environ)
     env.setdefault("XDG_RUNTIME_DIR", "/run/nuxel-wayland")
     env.setdefault("PIPEWIRE_RUNTIME_DIR", "/run/nuxel-wayland")

@@ -54,6 +54,15 @@ if [ -f "$GST_SRC_DIR/m12-calibration.json" ]; then
     backup /etc/nuxel/camera/m12-calibration.json
     install -m 0600 "$GST_SRC_DIR/m12-calibration.json" /etc/nuxel/camera/m12-calibration.json
 fi
+# Per-sensor calibration profiles (qualification metadata for all five eyes).
+if [ -d "$GST_SRC_DIR/calibration" ]; then
+    mkdir -p /etc/nuxel/camera/calibration
+    for prof in "$GST_SRC_DIR"/calibration/*.json; do
+        [ -f "$prof" ] || continue
+        backup "/etc/nuxel/camera/calibration/$(basename "$prof")"
+        install -m 0600 "$prof" "/etc/nuxel/camera/calibration/$(basename "$prof")"
+    done
+fi
 
 # Native ISP engine (Mission 12 fast path): capture + integer-LUT demosaic
 # + PipeWire in one native process.  Built on the target with gcc + GStreamer,

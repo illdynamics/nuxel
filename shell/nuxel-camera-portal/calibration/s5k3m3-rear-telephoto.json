@@ -1,6 +1,8 @@
 {
   "sensor": "S5K3M3",
   "role": "rear_tele",
+  "subdev": "/dev/v4l-subdev-3m3",
+  "capture": "/dev/video0",
   "bayer": "grbg10le",
   "width": 2016,
   "height": 1512,
@@ -14,8 +16,16 @@
   "scale_width": 1920,
   "scale_height": 1080,
   "output_format": "NV12",
+  "exposure_min": null,
+  "exposure_max": null,
+  "exposure_default": null,
   "exposure": 12139,
+  "gain_min": 32,
+  "gain_max": 512,
+  "gain_default": 128,
   "gain": 128,
+  "exposure_measured": "pending --switchable boot (shares CIS_CLK0 with 2L4)",
+  "gain_measured": "pending --switchable boot",
   "calibrated": false,
-  "note": "visual black/white/gain pending; prior 'washed out grey' was a dark-scene calibration misapplication"
+  "note": "requires --apply --switchable boot to bind 6-002d; ranges pending measurement"
 }

@@ -1,6 +1,8 @@
 {
   "sensor": "S5K4HA",
   "role": "front_aux",
+  "subdev": "/dev/v4l-subdev5",
+  "capture": "/dev/video2",
   "bayer": "grbg10le",
   "width": 3104,
   "height": 2326,
@@ -14,9 +16,17 @@
   "scale_width": 1080,
   "scale_height": 1920,
   "output_format": "NV12",
-  "exposure": 12139,
+  "exposure_min": 4,
+  "exposure_max": 2369,
+  "exposure_default": 912,
+  "exposure": 912,
+  "gain_min": 32,
+  "gain_max": 512,
+  "gain_default": 128,
   "gain": 128,
+  "exposure_measured": "4-2369 step1 def912",
+  "gain_measured": "32-512 step1 def128",
   "calibrated": false,
   "mirror": true,
-  "note": "front: mirror preview + save orientation; 24 fps native; visual pending"
+  "note": "sensor control ranges measured live; front mirror preview + save orientation; 24fps native; visual pending"
 }

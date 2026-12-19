@@ -1,6 +1,8 @@
 {
   "sensor": "S5K3J1",
   "role": "front_main",
+  "subdev": "/dev/v4l-subdev-3j1",
+  "capture": "/dev/video1",
   "bayer": "grbg10le",
   "width": 1824,
   "height": 1368,
@@ -14,9 +16,17 @@
   "scale_width": 1080,
   "scale_height": 1920,
   "output_format": "NV12",
+  "exposure_min": null,
+  "exposure_max": null,
+  "exposure_default": null,
   "exposure": 12139,
+  "gain_min": 32,
+  "gain_max": 512,
+  "gain_default": 128,
   "gain": 128,
+  "exposure_measured": "pending --switchable boot (shares CIS_CLK1 with 4HA)",
+  "gain_measured": "pending --switchable boot",
   "calibrated": false,
   "mirror": true,
-  "note": "front: mirror preview + save orientation; visual pending"
+  "note": "requires --apply --switchable boot to bind 2-0010; ranges pending measurement"
 }
