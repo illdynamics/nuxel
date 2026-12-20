@@ -310,7 +310,7 @@ class GnssTransport:
         """Emit the qualified receiver-init sequence (0x8002-wrapped DAC).
 
         ``init_payload`` is the DAC record stream (receiver-parameter + RF +
-        sat-init records, produced by ``nuxel_gnss_transaction.records_to_dac``).
+        sat-init records, produced by ``nuxel_gnss_transaction.records_to_wire``).
         It is wrapped in the complete MEIF 0x8002 receiver-parameter envelope
         (nuxel_meif_8002.build_full_meif_8002) and emitted as an RPC-30 reliable
         request through the shared owner.  The request is then correlated like
