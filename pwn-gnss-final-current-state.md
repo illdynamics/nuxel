@@ -920,3 +920,78 @@ Settings/QS, Maps/Weather or reboot gate was obtained.
 
 Tests: 125 nuxel-gnss, 151 nuxel-orientation, ssp-runtime make check OK
 (esw_rpc_stream 21).  Commits c6049c43, e148ed4b pushed.
+
+## Operation XXXVI (2026-12-20) — Pike SAT 6/6, GCM 0x14 DR serializer, live init execution and RX forensics
+
+### Reconcile
+- Local/remote HEAD started at `858f518c`; dirty tree contained only pre-existing
+  owner mission notes. Handset reachable at `root@10.11.12.99`, kernel
+  `4.14.253-g73727632c863-dirty #17`, boot `10b94685…`, BCM47752 firmware loaded
+  with `WHOAMI 0x55`, bridge the single `/dev/ttyBCM` owner, sensors fresh.
+- The source serializer in `tools/s10plus/ssp-runtime/esw_rpc_stream.py` recovered
+  SAT 6/6; the native production module/runner did not yet have a SAT builder or
+  sender. The prior 7 receiver-parameter + RF transactions had been reliably ACKed
+  but there was no RPC-31 application response.
+
+### Implemented / deployed
+- Added the native Pike SAT 6/6 serializer, capacity profile and artifact:
+  `production_sat_init_payload()` emits 70 Pike SV slots (`GetMaxNumSats()==70`),
+  L1 multi-carrier mode (3 carriers), zero-cold aiding/control fields, 580-byte
+  payload, 583-byte wire with method header `44 86 06`. The recovered method
+  header and the 28-byte synthetic vector are regression-tested; the vector is
+  byte-identical to the vendor 0x49f9c0 execution.
+- Added `nuxel_gnss_sat_transaction.json`, `--sat-send`, and
+  `--init-send --with-sat`. Changed the init-plan SAT record selector to SAT 6/6
+  (`SAT_INIT_MULTI_CARR`). Deployed the native transaction/runner/SAT artifact
+  to `/usr/lib/nuxel/nuxel-gnss/` with rollback under
+  `/var/lib/nuxel/live-deploy/gnss-op36-safety/`.
+- Recovered GCM 0x14 as
+  `PikeEswRpcGcmEncImp::esw_gcm_rpc_rf_set_dr_init` (0x4a10c0): payload = u8 h,
+  u8 radio_mode, u8 flag, u8 pad, then h x (u8 b0, u8 pad, u16 reg, u32 value),
+  called from `GlMeSrdAsicinit::ProgramDRRegisters` (0x48ca7c). Added the native
+  `serialize_rf_set_dr_init()` model. It is a companion digital-radio init step,
+  not the RF frequency plan (GCM 0/0x12); its exact production register table
+  remains gated on the real RF subtype/NV state and was not sent.
+
+### Live results (same boot, kernel #17)
+- `--sat-send --seq 38` transmitted the 583-byte SAT 6/6 transaction; the shared
+  owner reports reliable ACK (`rel_ack`), and the bridge source shows the
+  expected 15/1000-byte MEIF chunk reassembly path (620-byte envelope). No
+  RPC-31 application payload (`gnss_rx_rpcs=0`).
+- Full `--init-send --with-rf --with-sat --seq 41` transmitted all 7 receiver
+  parameter transactions, GCM 0/0x12 RF plan, and SAT 6/6 transaction. All 9
+  logical requests were reliably ACKed by the transport (seq 1..11 including
+  the known first-frame retry), but still produced zero RPC-31 application
+  payloads. This is transport acceptance only, never application readiness.
+- Added bounded payload-free/raw RX diagnostics to the shared owner
+  (`payload_hex`, bounded raw file under `/run/nuxel-ssp-bridge/`). No raw
+  application payload has arrived; the 12 received TL packets are transport
+  ACK frames with `payload_size=0`, and kernel peer RX counters are nonzero with
+  `peer_rx_dropped=0`. SPI standalone `rx=0` remains expected for MCU-initiated
+  transfers; it is not a substitute for RPC-31 evidence.
+- A bridge restart reflashed firmware (serial 2) and reset the reliable sequence
+  to 1; sequence synchronization recovered correctly. The `sensors` lease held
+  the rail on through the session; no last-consumer release occurred during the
+  active experiments.
+
+### Tests / commits
+- Native GNSS unit tests: 127 passed (added SAT builder/artifact tests); combined
+  GNSS + bridge/location tests: 162 passed. Commits:
+  `4fd94b59` (SAT 6/6 builder/runner), `0cd1af23` (GCM 0x14 serializer + bounded
+  raw RX diagnostics), `fba876ca` (wire-format documentation correction).
+
+### Remaining blockers (unchanged acceptance matrix)
+- No verified correlated RPC-31 application response (A04), no receiver
+  initialization proof, no satellite observations (A05/A06), no fix (A07).
+- The 70-slot SAT parameter profile is a capacity/state-derived candidate;
+  production per-SV aid/control values and exact vendor transaction ordering
+  have not been captured under a running initialized receiver. No RPC-31
+  silence root cause has yet been proven beyond transport ACK vs application
+  initialization; continue with a verified response-producing query and
+  full `esw_wait4initasic` lifecycle recovery.
+- RF subtype remains unresolved from actual firmware NV-RAM response; the
+  `GetRfInit(3)` payload is a verified table but not proof of this handset's
+  final subtype. Do not alter NV-RAM/calibration.
+- A08-A36 remain unverified: satellite-derived coordinates, native provider,
+  GeoClue/D-Bus/bridge, Settings/QS privacy matrix, Maps/Weather/UI,
+  concurrency/idle/power/suspend/reboot/persistence, and regression packaging.
