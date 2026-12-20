@@ -2348,3 +2348,75 @@ clears entity pipes during failure unwind, so null pipes after failure are
 not proof of a lifetime defect. Repeated switches, concurrent hardware clients,
 and the control-validation matrix remain unaccepted. Stay on Mission 11;
 do not start Mission 12. Subjective BAM-O-METER: **4/10**.
+
+
+## 2026-12-20 ~15:00 CET — ONYX Mission 12 continuation: PipeWire provide-mode wedge root cause (BLOCKED, no PASS claimed)
+
+Entry state: local HEAD = origin/cs/pwn-cam-final `3c2555b6` (clean tree
+except untracked notes); handset `nuxel-s10` kernel
+`4.14.253-g73727632c863-dirty #17` booted 13:53 CET, `nuxel-camera-runtime
+--status` bound `front_main, rear_main, rear_wide`, no camera services
+running, 0 failed units.  This continuation did **not** change any committed
+source, any installed binary, the kernel, the boot chain or any partition.
+Reboots/flashes issued: **0/0**.
+
+### Front-main delivery stall reproduced and root-caused to the PipeWire
+### provide-mode buffer-return path (upstream open issue #5378)
+
+Reproduction (front_main, native `nuxel-isp` via `--switch front_main
+--command`, consumer `pipecount.py`): consumer receives ~30.0 fps for
+4.5–28.6 s (`front 775/25.8 s`, `rear_main 776/25.8 s` etc.), then stops
+while the ISP keeps producing 30.4 fps (`isp: frames=... gaps=0`); the stall
+is NOT specific to front_main (rear_main stalled in 25.8 s without `--ae` in
+the same session).
+
+Evidence chain:
+- eu-stack at stall: `nuxel-isp` main thread in the capture loop (memcpy),
+  GStreamer `src:src` thread parked in `gst_pipewire_sink_render ->
+  gst_buffer_pool_acquire_buffer -> acquire_buffer -> g_cond_wait`.
+- Producer GST debug: after the last `queued pwbuffer`/`on_process signal`
+  no further events; one `WARN pipewirepool: failed to dequeue buffer:
+  Device or resource busy` (EBUSY) immediately before the park.
+- Consumer GST debug: `popped buffer (nil)` then blocked in
+  `pw_thread_loop_wait` (no error, node still `running`).
+- Instrumented libpipewire 1.4.11 (device build, `/root/pipewire-1.4.11-patch`):
+  `pw_stream_dequeue_buffer` returns NULL with `errno=EBUSY` because
+  `spa_meta_busy.count` is 1 on the buffer (snapshot: all 8 buffers
+  `busy=1`), while both sides' INC/DEC accounting is balanced
+  (provider `pw_stream_dequeue_buffer` INC / `queue_buffer` DEC equal;
+  consumer `impl_node_process_input` INC / `queue_buffer` DEC equal; no
+  `PIN-DOUBLE`, no underflow).  `impl_port_reuse_buffer` is never called
+  (daemon `schedule_mix_reuse_buffer` is a `FIXME send reuse buffer to peer`).
+- Upstream: pipewire issue #5378 "pipewiresink mode=provide: node
+  permanently stops producing ... (1.0.5 → git master)" describes the same
+  wedge (provider thread parked in `acquire_buffer`, buffers never returned,
+  "looks daemon-side", still open).  Master-only Nov 2026 stream fixes
+  (e0c984695 direction-aware reuse_buffer, f91b98a81 bounds, dfbb263e7 busy
+  balance) were backported into a rebuilt libpipewire 1.4.11 and did **not**
+  remove the wedge (repro still stalls at 22.9 s).
+- A native `pw_stream` video-source publisher (canonical `video-src` pattern,
+  `PW_STREAM_FLAG_DRIVER|MAP_BUFFERS`, thread loop, process callback copies
+  into a dequeue'd pw_buffer) avoids the *permanent* wedge (consumer ran the
+  full 59.9 s) but still hit the same stale busy counts: 550 queued vs 362
+  `pw_stream_dequeue_buffer` EBUSY drops → 18–21 delivered fps, not
+  qualified.  The experimental source is preserved at
+  `/root/cam-m12-final/onyx-wedge/nuxel-isp.pwstream.c` (SHA
+  `5611d91b…`) and was NOT deployed; the repo `nuxel-isp.c` is unchanged
+  from `3c2555b6`.
+
+Side observations (unchanged from previous reports): `nuxel-ssp-bridge`
+spins ~100 % of one core (`poller.poll(2)` busy-wait in the GNSS Op XXXIV
+bridge; GNSS branch `cs/pwn-gnss-final` still has `poller.poll(2)`);
+`nuxel-audio-session.service` was restarted several times during this
+investigation and is active again; daemon env restored (no PIPEWIRE_DEBUG);
+libpipewire system files untouched (`/usr/lib64/libpipewire-0.3.so.0.1411.0`
+original SHA `14f7aa4e…`, rollback copy in `/root/cam-m12-onyx/rollback/`).
+
+Device left clean: no `nuxel-isp`/`pipecount` processes, `/run/nuxel-camera`
+owner cleared, runtime `busy:false`, 0 failed units, `/dev/video0..3`
+present; stock provider re-checked on rear_main: 20 s, 600 buffers, 30.0 fps
+(3 gaps > 45 ms).
+
+**MISSION_12 status: BLOCKED** (front-main/sustained-consumer gates remain
+unmet; no optical/live-preview acceptance attempted this continuation).
+Subjective BAM-O-METER: **8/10** (no change).

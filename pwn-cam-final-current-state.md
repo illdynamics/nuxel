@@ -1300,3 +1300,20 @@ bridge.py (0.9.80, committed) carries the equivalent changes via camera_capture_
 
 Still open (owner/GUI): Snapshot install through Software, first-use camera consent,
 optical color/orientation, reboot persistence, alternating preview/capture cycles.
+
+
+## 2026-12-20 ~15:00 CET — ONYX Mission 12 continuation (BLOCKED)
+
+Front-main PipeWire stall root-caused to the PipeWire 1.4.11 provide-mode
+buffer-reuse accounting (`spa_meta_busy.count` stuck at 1 → `pw_stream_dequeue_buffer`
+EBUSY → `GstPipeWirePool.acquire_buffer` parks in `g_cond_wait`); see
+`docs/camera/mission12-front-main-wedge-investigation.md` and the 2026-12-20
+run-ledger entry.  The stall is not front-main-specific (rear_main stalls the
+same way in the same session) and persists with the upstream master-only
+stream fixes backported; a native `pw_stream` publisher avoids the permanent
+wedge but loses ~40 % frames to the same EBUSY (18–21 fps).  Upstream issue
+#5378 (open) describes the wedge.  No committed source/deployment changed
+this continuation; device left clean (audio session restarted and active,
+runtime idle, 0 failed units).  MISSION_12 remains BLOCKED — the front-main
+stall, sustained 30 fps consumer delivery, five-eye optical colour and live
+preview gates are not satisfied.  BAM-O-METER: 8/10.
