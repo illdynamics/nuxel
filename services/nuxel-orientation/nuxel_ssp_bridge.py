@@ -762,6 +762,7 @@ class Bridge:
                 "ack_seq": pkt.get("ack_seq"),
                 "reliable_ack_seq": pkt.get("reliable_ack_seq"),
                 "reliable_nack_seq": pkt.get("reliable_nack_seq"),
+                "payload_hex": bytes(pkt.get("payload") or b"")[:160].hex(),
             })
             self.stats["gnss_rx_packets"] = self._gnss_tl_packets
             self.stats["tty_rx_bytes"] = self._tty_rx_seen
@@ -769,6 +770,18 @@ class Bridge:
             if pkt.get("internal"):
                 self._gnss_other_packets += 1
                 continue
+            if pkt.get("payload_size", 0) > 0 and not pkt.get("ack"):
+                self._gnss_event(ev="raw_rx", seq_id=pkt.get("seq_id"),
+                                 flags=pkt.get("flags"),
+                                 payload_size=pkt.get("payload_size"),
+                                 payload_hex=bytes(pkt.get("payload") or b"")[:256].hex())
+                try:
+                    raw_path = "/run/nuxel-ssp-bridge/gnss-rx-%d.bin" % int(time.monotonic() * 1000)
+                    with open(raw_path, "wb") as _rf:
+                        _rf.write(bytes(pkt.get("payload") or b"")[:4096])
+                    self.stats["gnss_last_raw_path"] = raw_path
+                except OSError:
+                    pass
             try:
                 rpcs = _gnss_tl.parse_rpc_payload(pkt["payload"])
             except ValueError:
