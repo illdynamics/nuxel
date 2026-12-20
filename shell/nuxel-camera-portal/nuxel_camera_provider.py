@@ -573,6 +573,17 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
     if cal.get("auto_exposure") or cal.get("auto_white_balance"):
         argv += ["--ae"]
         argv += ["--subdev", str(cal.get("subdev", SENSOR_DEV))]
+    # Deliberate frame-rate conversion (Mission 12 Phase D): when the sensor
+    # mode runs faster than the 30 fps preview cadence (S5K3P9: 60 fps) the
+    # engine decimates source frames and accounts for them as intentional
+    # conversions instead of letting the 12-slot ring overflow into sequence
+    # gaps.
+    try:
+        src_fps = int(cal.get("fps", 0) or 0)
+    except (TypeError, ValueError):
+        src_fps = 0
+    if src_fps > 30:
+        argv += ["--src-fps", str(src_fps)]
     env = dict(os.environ)
     env.setdefault("XDG_RUNTIME_DIR", "/run/nuxel-wayland")
     env.setdefault("PIPEWIRE_RUNTIME_DIR", "/run/nuxel-wayland")
@@ -588,7 +599,8 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
         _ensure_capture_marker(False)
         clear_verified_marker()
     # Parse the engine's honest stats line: "isp: frames=N gaps=G wall=S fps=F"
-    stats = {"frames": 0, "gaps": 0, "fps": 0.0, "wall": 0.0, "output_format": "NV12",
+    stats = {"frames": 0, "gaps": 0, "converted": 0, "src_frames": 0, "src_fps": 0,
+             "fps": 0.0, "wall": 0.0, "output_format": "NV12",
              "orientation": orientation, "scale": [width, height],
              "calibration": cal, "seq_gaps": 0}
     marker_doc = _read_json(VERIFIED_MARKER, None)
@@ -597,12 +609,26 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
     for line in err.splitlines():
         if line.startswith("isp:"):
             import re
-            m = re.search(r"frames=(\d+) gaps=(\d+) wall=([0-9.]+) fps=([0-9.]+)", line)
+            m = re.search(
+                r"frames=(\d+) gaps=(\d+) converted=(\d+) src_frames=(\d+) "
+                r"src_fps=(\d+) step=(\d+) wall=([0-9.]+) fps=([0-9.]+)", line)
             if m:
                 stats["frames"] = int(m.group(1))
                 stats["seq_gaps"] = int(m.group(2))
-                stats["wall"] = float(m.group(3))
-                stats["fps"] = float(m.group(4))
+                stats["gaps"] = int(m.group(2))
+                stats["converted"] = int(m.group(3))
+                stats["src_frames"] = int(m.group(4))
+                stats["src_fps"] = int(m.group(5))
+                stats["step"] = int(m.group(6))
+                stats["wall"] = float(m.group(7))
+                stats["fps"] = float(m.group(8))
+            else:
+                m = re.search(r"frames=(\d+) gaps=(\d+) wall=([0-9.]+) fps=([0-9.]+)", line)
+                if m:
+                    stats["frames"] = int(m.group(1))
+                    stats["seq_gaps"] = int(m.group(2))
+                    stats["wall"] = float(m.group(3))
+                    stats["fps"] = float(m.group(4))
     if proc.returncode not in (0, -15):  # -15 = SIGTERM on clean stop
         raise ProviderError("native ISP engine exited rc=%d: %s" % (proc.returncode, err.strip()))
     return stats
