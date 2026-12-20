@@ -869,6 +869,31 @@ class Bridge:
                 % (pending.get("chunk_index", 0), reliable_seq, tl_seq,
                    len(chunk)))
 
+    def _gnss_send_nvram_record(self, pending, record_bytes, reliable_seq):
+        """Emit one 0x48e330-stuffed BRI NV-RAM record as a reliable RPC-30.
+
+        The BRI layer serializer (Bri_RequestNvRamWord7 -> 0x48e330) produces
+        the raw 0xe0-stuffed record; it is NOT MEIF 0x8002-wrapped.  It is
+        carried in the same RPC-30 navigation channel (u16 len + record) as
+        the verified ESW stream.
+        """
+        tl_seq = self.tx_seq & 0xFF
+        record = _gnss_tl.build_rpc_packet(
+            RPC_NAVIGATION_REQUEST,
+            struct.pack("<H", len(record_bytes)) + record_bytes)
+        wire = _gnss_tl.build_frame(tl_seq, record, F_RELIABLE,
+                                    {F_RELIABLE: reliable_seq})
+        self._write_all_tty(wire)
+        self.tx_seq = (self.tx_seq + 1) & 0xFF
+        self.stats["gnss_last_reliable_seq"] = reliable_seq
+        self._gnss_event(ev="tx_nvram", rel=reliable_seq, tl=tl_seq,
+                         idx=pending.get("chunk_index", 0),
+                         n=len(record_bytes))
+        if self.args.verbose:
+            log("gnss nvram record %d sent (rel=%d tl=%d len=%d)"
+                % (pending.get("chunk_index", 0), reliable_seq, tl_seq,
+                   len(record_bytes)))
+
     def _gnss_handle_transport_ack(self, pkt):
         """Track the MCU's TL reliable ACK/NACK for the shared session.
 
@@ -908,6 +933,16 @@ class Bridge:
                 else:
                     # all chunks accepted: application response should follow
                     pending["deadline"] = time.monotonic() + 10.0
+            nv = (pending or {}).get("nvram_chunks") if pending else None
+            if nv and pending.get("kind") == "nvram":
+                ci = pending.get("chunk_index", 0)
+                if ci + 1 < len(nv):
+                    pending["chunk_index"] = ci + 1
+                    pending["reliable_seq"] = nxt
+                    pending["retried"] = False
+                    self._gnss_send_nvram_record(pending, nv[ci + 1], nxt)
+                else:
+                    pending["deadline"] = time.monotonic() + 10.0
             return
         # NACK: the peer reports the last reliable sequence it accepted.
         nxt = (int(rel_nack) + 1) & 0xFF
@@ -930,6 +965,14 @@ class Bridge:
             if pending.get("kind") == "init" and pending.get("init_chunks"):
                 ci = pending.get("chunk_index", 0)
                 chunk = pending["init_chunks"][ci]
+                record = _gnss_tl.build_rpc_packet(
+                    RPC_NAVIGATION_REQUEST,
+                    struct.pack("<H", len(chunk)) + chunk)
+                wire = _gnss_tl.build_frame(
+                    tl_seq, record, F_RELIABLE, {F_RELIABLE: nxt})
+            elif pending.get("kind") == "nvram" and pending.get("nvram_chunks"):
+                ci = pending.get("chunk_index", 0)
+                chunk = pending["nvram_chunks"][ci]
                 record = _gnss_tl.build_rpc_packet(
                     RPC_NAVIGATION_REQUEST,
                     struct.pack("<H", len(chunk)) + chunk)
@@ -986,6 +1029,8 @@ class Bridge:
             return
         if pending.get("kind") == "init":
             result = self._decode_gnss_init_response(pending, data)
+        elif pending.get("kind") == "nvram":
+            result = self._decode_gnss_nvram_response(pending, data)
         else:
             result = self._decode_gnss_version_response(pending, data)
         if result is not None:
@@ -1056,6 +1101,39 @@ class Bridge:
             packet_len = int.from_bytes(raw[6:8], "little")
             out["packet_len"] = packet_len
             out["packet_hex"] = raw[8:8 + min(packet_len, 2048)].hex()
+        return out
+
+    def _decode_gnss_nvram_response(self, pending, data):
+        """Correlate a firmware bridge reply to the NV-RAM word-7 query.
+
+        The reply to a BRI-layer query is a firmware-originated raw record
+        (0xfe/0xfd framed word data, the same shape the vendor's word-7
+        receive state machine 0x487b00 / 0x48e4b0 parses).  No MEIF envelope
+        is assumed.  A correlated reply is captured raw and the candidate
+        subtype byte is surfaced only when it passes the same strict frame
+        checks the vendor parser applies; otherwise the result is a raw-only
+        observation, never a subtype.
+        """
+        if not isinstance(data, (bytes, bytearray)) or len(data) < 4:
+            return None
+        blob = bytes(data)
+        out = {
+            "token": pending["token"],
+            "kind": "nvram",
+            "ok": True,
+            "correlated": True,
+            "firmware_generation": pending.get("firmware_generation"),
+            "nvram_rx_len": len(blob),
+            "nvram_rx_hex": blob[:512].hex(),
+        }
+        # The vendor word-7 reply (0x48e4b0) is 0xfe .. 0xfc, with the subtype
+        # byte at record offset 3 (after fe 00 fd) for the family-3 Pike path.
+        if blob[0] == 0xFE and len(blob) >= 6 and blob[-1] == 0xFC:
+            cand = blob[3] & 0x1F
+            out["nvram_frame"] = "word7"
+            out["nf_subtype_candidate"] = cand
+        else:
+            out["nvram_frame"] = "raw"
         return out
 
     def _gnss_transport_ready(self):
@@ -1165,7 +1243,31 @@ class Bridge:
             kind = str(req.get("kind") or "version")
             tl_seq = self.tx_seq & 0xFF
             reliable_seq = self._gnss_reliable_seq & 0xFF
-            if kind == "init":
+            if kind == "nvram":
+                # Bri_RequestNvRamWord7 (0x4878d8) read-only NV-RAM word-7 query.
+                # Each record is the 0x48e330 0xe0-stuffed BRI request; the BRI
+                # layer is NOT MEIF 0x8002-wrapped (section 13 of
+                # PWN-GNSS-TRANSACTION-SERIALIZER.md).  Records are emitted
+                # one per reliable RPC-30 (u16 len + record) with ACK chaining.
+                try:
+                    recs = [bytes.fromhex(str(r)) for r in (req.get("records_hex") or [])]
+                except (ValueError, TypeError):
+                    recs = []
+                if not recs or any(not r for r in recs):
+                    self._publish_gnss_result({
+                        "token": token, "ok": False,
+                        "error": "nvram records_hex missing/invalid"})
+                    return
+                nvram_chunks = recs
+                init_meif = None
+                init_chunks = None
+                chunk0 = nvram_chunks[0]
+                record = _gnss_tl.build_rpc_packet(
+                    RPC_NAVIGATION_REQUEST,
+                    struct.pack("<H", len(chunk0)) + chunk0)
+                wire = _gnss_tl.build_frame(
+                    tl_seq, record, F_RELIABLE, {F_RELIABLE: reliable_seq})
+            elif kind == "init":
                 # Receiver-parameter transaction(s) from the recovered vendor
                 # walk: ``wire_hex`` is the records_to_wire stream of one
                 # GlMeSrdTransaction (one Complete per transaction).  It is
@@ -1223,6 +1325,7 @@ class Bridge:
                 "wire_len": len(wire),
                 "init_meif": init_meif,
                 "init_chunks": init_chunks,
+                "nvram_chunks": (nvram_chunks if kind == "nvram" else None),
                 "chunk_index": 0,
                 "meif_seq_on_wire": (seq & 0xFF00) | ((seq + 1) & 0xFF),
                 "firmware_generation": firmware_gen,

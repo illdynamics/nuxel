@@ -771,6 +771,38 @@ class SharedOwnerVersionClient:
         }, timeout=timeout)
 
 
+    def request_nvram(
+        self,
+        *,
+        token: str,
+        seq: int,
+        records: List[bytes],
+        firmware_generation: str = "",
+        timeout: float = 10.0,
+    ) -> Dict:
+        """Ask the shared owner for one BRI-layer NV-RAM word-7 read.
+
+        ``records`` are the 0x48e330-stuffed BRI records (NOT MEIF-wrapped).
+        The bridge emits them as reliable RPC-30 and captures any
+        firmware-originated reply; a timeout/refusal is a structured failed
+        document, never a fabricated subtype.
+        """
+        if not token or not isinstance(token, str):
+            raise TransportError("token required")
+        if type(seq) is not int or not 0 <= seq <= 0xFFFF:
+            raise TransportError("seq outside 0..65535")
+        if not records or not all(isinstance(r, (bytes, bytearray)) and r
+                                  for r in records):
+            raise TransportError("nvram records required")
+        return self.request_document({
+            "token": token,
+            "kind": "nvram",
+            "seq": seq,
+            "records_hex": [bytes(r).hex() for r in records],
+            "firmware_generation": str(firmware_generation or ""),
+        }, timeout=timeout)
+
+
 def version_result(data: Dict) -> Optional[VersionResult]:
     """Strictly convert a bridge result document into ``VersionResult``.
 

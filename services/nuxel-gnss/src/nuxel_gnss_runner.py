@@ -453,6 +453,62 @@ def init_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False
     return 0 if ok else 1
 
 
+def nvram_send(seq: int = 0, timeout: float = 10.0) -> int:
+    """Send the BRI-layer NV-RAM word-7 read (Bri_RequestNvRamWord7) via the owner.
+
+    Records are the 0x48e330 0xe0-stuffed BRI requests in the recovered
+    bri_wait4version order (word7 record 1, 0x80 selector word, word7 record 2,
+    word7 record 3; NvRamQueryPlan.pike_full).  They are NOT MEIF-wrapped; the
+    shared owner carries each as a reliable RPC-30 and captures any
+    firmware-originated reply.  The RF subtype is only reported from a genuine
+    reply, never guessed.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    _owner_dir = "/usr/libexec/nuxel"
+    if os.path.isdir(_owner_dir) and _owner_dir not in sys.path:
+        sys.path.insert(0, _owner_dir)
+    try:
+        from nuxel_gnss_transport import SharedOwnerVersionClient
+        from nuxel_mcu_owner import firmware_generation
+        from nuxel_rf_subtype import NvRamQueryPlan
+    except ImportError as exc:
+        log("NVRAM SEND UNAVAILABLE: %s" % exc)
+        return 2
+    if not os.path.exists(AUTH_GATE):
+        log("NVRAM SEND REFUSED: owner authorization gate absent (%s)" % AUTH_GATE)
+        return 1
+    if not os.path.exists(MCU_STATE) or not _json(MCU_STATE, {}).get(
+            "firmware_loaded"):
+        log("NVRAM SEND REFUSED: MCU firmware not loaded")
+        return 1
+    generation = ""
+    try:
+        generation = firmware_generation()
+    except Exception:
+        pass
+    records = NvRamQueryPlan.pike_full().serialize()
+    token = "nvram-%d-%d" % (seq, int(time.time() * 1000))
+    client = SharedOwnerVersionClient()
+    result = client.request_nvram(token=token, seq=seq, records=records,
+                                  firmware_generation=generation,
+                                  timeout=timeout)
+    log("NVRAM SEND RESULT: %s" % json.dumps(
+        {k: result.get(k) for k in ("ok", "correlated", "error", "nvram_frame",
+                                    "nvram_rx_len", "nvram_rx_hex",
+                                    "nf_subtype_candidate")}, sort_keys=True))
+    ok = isinstance(result, dict) and result.get("correlated") is True
+    if not ok:
+        log("NVRAM SEND: NO CORRELATED FIRMWARE REPLY (error=%s)"
+            % result.get("error", "none"))
+        return 1
+    cand = result.get("nf_subtype_candidate")
+    if cand is not None:
+        log("NVRAM SEND: firmware reply subtype candidate=0x%02x" % cand)
+    return 0
+
+
 def dr_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False) -> int:
     """Send the verified GCM 0/0x14 ProgramDRRegisters transaction.
 
@@ -550,6 +606,8 @@ def main(argv=None) -> int:
                     help="with --init-send: append the verified Pike SAT init transaction (SAT 6/6)")
     ap.add_argument("--sat-send", action="store_true",
                     help="send the verified Pike satellite-init transaction (SAT 6/6)")
+    ap.add_argument("--nvram-send", action="store_true",
+                    help="send the BRI-layer NV-RAM word-7 read via the sole owner")
     ap.add_argument("--seq", type=int, default=0,
                     help="RPC/MEIF sequence for --version-query")
     ap.add_argument("--duration", type=float, default=60.0,
@@ -559,7 +617,8 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     selected = [m for m in ("preflight", "dry_run", "acquire", "version_query",
-                            "init_send", "rf_send", "dr_send", "sat_send")
+                            "init_send", "rf_send", "dr_send", "sat_send",
+                            "nvram_send")
                 if getattr(args, m)]
     if len(selected) != 1:
         ap.print_help()
@@ -584,6 +643,8 @@ def main(argv=None) -> int:
         return dr_send(args.seq, args.duration)
     if args.sat_send:
         return sat_send(args.seq, args.duration)
+    if args.nvram_send:
+        return nvram_send(args.seq, args.duration)
     return 2
 
 

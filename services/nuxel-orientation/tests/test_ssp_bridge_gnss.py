@@ -404,3 +404,80 @@ def test_init_large_meif_is_chunked_at_1000_bytes(tmp_path):
         os.environ.pop("NUXEL_MCU_RUNTIME_DIR", None)
     else:
         os.environ["NUXEL_MCU_RUNTIME_DIR"] = old_env
+
+
+def _make_nvram_request(records_hex, token="t-nvram", seq=0):
+    return {"token": token, "kind": "nvram", "seq": seq,
+            "records_hex": list(records_hex), "firmware_generation": "g1"}
+
+
+def test_drain_gnss_ipc_nvram_sends_raw_bri_rpc30(tmp_path):
+    """A BRI NV-RAM word-7 record is sent raw (no MEIF envelope) as reliable RPC-30."""
+    b = _make_bridge(str(tmp_path))
+    bridge.GNSS_REQUEST_PATH = os.path.join(str(tmp_path), "req.json")
+    bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "res.json")
+    bridge.GNSS_RELIABLE_PATH = os.path.join(str(tmp_path), "rel.json")
+    bridge.GNSS_AUTH_GATE = os.path.join(str(tmp_path), "auth")
+    open(bridge.GNSS_AUTH_GATE, "w").close()
+    old_env = os.environ.get("NUXEL_MCU_RUNTIME_DIR")
+    os.environ["NUXEL_MCU_RUNTIME_DIR"] = os.path.join(str(tmp_path), "mcu")
+    b._gnss_reliable_seq = 3
+    rec1 = bytes.fromhex("fe00fd436c0000c007000000fc")
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_nvram_request([rec1.hex()]), fh)
+    b._drain_gnss_ipc()
+    assert b._gnss_pending["kind"] == "nvram"
+    assert b._gnss_pending["nvram_chunks"] == [rec1]
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    sent = os.read(b.tty_fd, 8192)
+    pkts = bridge._gnss_tl.TransportLayerParser().push(sent)
+    assert len(pkts) == 1 and pkts[0]["reliable_seq"] == 3
+    rpcs = bridge._gnss_tl.parse_rpc_payload(pkts[0]["payload"])
+    assert rpcs[0][0] == 30
+    body = rpcs[0][1]
+    assert struct.unpack("<H", body[:2])[0] == len(body) - 2
+    assert body[2:] == rec1                      # NOT MEIF-wrapped
+    if old_env is None:
+        os.environ.pop("NUXEL_MCU_RUNTIME_DIR", None)
+    else:
+        os.environ["NUXEL_MCU_RUNTIME_DIR"] = old_env
+
+
+def test_nvram_reliable_ack_chains_next_record_then_correlates_raw_reply(tmp_path):
+    import time as _time
+    b = _make_bridge(str(tmp_path))
+    bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "res.json")
+    bridge.GNSS_RELIABLE_PATH = os.path.join(str(tmp_path), "rel.json")
+    recs = [b"\x11\x22\x33\x44", b"\x55\x66\x77\x88"]
+    b._gnss_pending = {
+        "token": "t-nvram", "kind": "nvram", "seq": 7, "tl_seq": 10,
+        "reliable_seq": 4, "retried": False, "wire_len": 0,
+        "init_meif": None, "init_chunks": None, "nvram_chunks": recs,
+        "chunk_index": 0, "firmware_generation": "g1",
+        "started": _time.monotonic(), "deadline": _time.monotonic() + 30,
+    }
+    ack = bridge._gnss_tl.build_frame(
+        11, b"", bridge.F_ACK | bridge.F_REL_ACK,
+        {bridge.F_ACK: 10, bridge.F_REL_ACK: 4})
+    os.write(b.tty_fd, ack)
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    b._drain_gnss_tty_rx()
+    # next record emitted at reliable seq 5
+    os.lseek(b.tty_fd, 0, os.SEEK_SET) if False else None
+    assert b._gnss_pending["chunk_index"] == 1
+    assert b._gnss_reliable_seq == 5
+    # feed a correlated RPC-31 firmware reply: 0xfe .. 0xfc word frame.
+    # Drop the record we just wrote (the fake tty is a plain file shared for
+    # R/W) and start reading only at the reply frame.
+    reply = bytes.fromhex("fe00fd45a1a2a3a4fc")
+    rpc31 = bridge._gnss_tl.build_rpc_packet(31, reply)
+    frame = bridge._gnss_tl.build_frame(12, rpc31, 0, {})
+    start = os.lseek(b.tty_fd, 0, os.SEEK_END)
+    os.write(b.tty_fd, frame)
+    os.lseek(b.tty_fd, start, os.SEEK_SET)
+    b._drain_gnss_tty_rx()
+    res = json.load(open(bridge.GNSS_RESULT_PATH))
+    assert res["ok"] is True and res["correlated"] is True
+    assert res["kind"] == "nvram" and res["nvram_frame"] == "word7"
+    assert res["nf_subtype_candidate"] == (0x45 & 0x1F)
+    assert res["nvram_rx_hex"] == reply.hex()
