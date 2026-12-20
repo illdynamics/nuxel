@@ -17,9 +17,10 @@ class TestMeif8002MatchesVersionOracle(unittest.TestCase):
     """The generalized envelope must reproduce the verified version_meif bytes."""
 
     def test_get_version_payload_byte_exact(self):
-        # version_meif(0,0) == a5 93 02 80 12 00 01 00 0a 00 e0 00 00 00 00 00 00 00 00 e0 01 60 02 a5 68
+        # version_meif(0,0) is the get_version transaction: one empty Add
+        # (method 0, sub 0, len 0) -> wire header 00 00 00, u16 LE tx_seq 0.
         ref = version_meif(0, 0)
-        gen = build_full_meif_8002(0, 0, b"\x00\x00\x00\x00")
+        gen = build_full_meif_8002(0, 0, b"\x00\x00\x00")
         self.assertEqual(gen, ref)
         self.assertTrue(gen.startswith(b"\xa5\x93"))
         self.assertTrue(gen.endswith(b"\xa5\x68"))
@@ -27,7 +28,7 @@ class TestMeif8002MatchesVersionOracle(unittest.TestCase):
     def test_sequence_transform_matches_oracle(self):
         # The next_meif low-byte wrap transform must match version_meif.
         ref = version_meif(0, 0x12ff)   # low byte wraps 0xff -> 0x00
-        gen = build_full_meif_8002(0, 0x12ff, b"\x00\x00\x00\x00")
+        gen = build_full_meif_8002(0, 0x12ff, b"\x00\x00\x00")
         self.assertEqual(gen, ref)
 
 
@@ -48,8 +49,11 @@ class TestInnerPacket(unittest.TestCase):
         self.assertIn(b"\xe0\x04", pkt)
 
     def test_packet_sequence_range(self):
+        # u16 LE sequence: 0..65535 accepted, 65536 rejected
+        p = build_inner_packet(0x1234, b"\x00")
+        self.assertIn(b"\x34\x12", p)
         with self.assertRaises(ValueError):
-            build_inner_packet(256, b"\x00")
+            build_inner_packet(0x10000, b"\x00")
 
 
 class Test8002Envelope(unittest.TestCase):

@@ -71,17 +71,25 @@ def _escape_inner(body: bytes) -> bytes:
 def build_inner_packet(packet_sequence: int, payload: bytes) -> bytes:
     """Build the GlMeSrdPacketManager 0xe0-framed inner packet.
 
-    The body is ``tx_seq(u8) + payload + crc8`` where crc8 is the nibble-swapped
-    CRC-8 over the body-so-far (matching nuxel_bbd_tl.crc8_packet on
-    ``[packet_sequence] + payload``).  This mirrors version_meif's
-    ``bytes([packet_sequence,0,0,0,0]) + crc8`` for the version case
-    (payload = four zero bytes there); here payload is the DAC record stream.
+    The body is ``tx_seq(u16 LE) + payload + crc8`` where crc8 is the
+    nibble-swapped CRC-8 over the body-so-far (matching nuxel_bbd_tl.crc8_packet).
+
+    The 16-bit little-endian sequence was verified against the vendor
+    ``GlMeSrdPacketManager::SendPacket`` machine code (TransactionWireHarness):
+    consecutive normal transactions emit ``e0 00 | 00 00 | <wire> | crc |
+    e0 01``, ``e0 00 | 01 00 | <wire> | crc | e0 01``, ``e0 00 | 02 00 | ...``.
+    The single-byte form (``tx_seq u8``) dropped the zero high byte and shifted
+    every following byte by one, so the peer could not parse the record stream.
+
+    A get_version transaction's wire is one empty Add (method 0, sub 0, len 0)
+    = ``00 00 00`` (the 3-byte method header); with tx_seq=0 the body bytes are
+    ``00 00 00 00 00 + crc(0)`` - exactly version_meif's 5+1 zero body.
     """
-    if not 0 <= packet_sequence <= 0xFF:
-        raise ValueError("packet sequence outside u8")
+    if not 0 <= packet_sequence <= 0xFFFF:
+        raise ValueError("packet sequence outside u16")
     if not isinstance(payload, bytes):
         raise TypeError("payload must be bytes")
-    body_without_crc = bytes([packet_sequence]) + payload
+    body_without_crc = struct.pack("<H", packet_sequence) + payload
     crc = crc8_packet(body_without_crc)
     body = body_without_crc + bytes([crc])
     return INNER_SOP + _escape_inner(body) + INNER_EOP

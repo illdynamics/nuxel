@@ -1111,8 +1111,9 @@ class Bridge:
                         "token": token, "ok": False,
                         "error": "init transaction wire_hex missing/invalid"})
                     return
-                meif = _gnss_meif.build_full_meif_8002(seq & 0xFF, seq,
-                                                       wire_payload)
+                # the inner PacketManager tx_seq is u16 LE (verified vendor
+                # machine code: e0 00 | 01 00 | wire | crc | e0 01)
+                meif = _gnss_meif.build_full_meif_8002(seq, seq, wire_payload)
                 init_chunks = [meif[i:i + GNSS_RPC30_CHUNK]
                                for i in range(0, len(meif), GNSS_RPC30_CHUNK)]
                 init_meif = meif
