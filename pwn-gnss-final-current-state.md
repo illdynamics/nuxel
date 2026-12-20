@@ -995,3 +995,45 @@ Tests: 125 nuxel-gnss, 151 nuxel-orientation, ssp-runtime make check OK
 - A08-A36 remain unverified: satellite-derived coordinates, native provider,
   GeoClue/D-Bus/bridge, Settings/QS privacy matrix, Maps/Weather/UI,
   concurrency/idle/power/suspend/reboot/persistence, and regression packaging.
+
+## Operation XXXVII (2026-12-20) — lifecycle table, DR profile, and live verification
+
+### Recovered from the hash-matched DTK9 gpsd
+- `GlMeSrdAsicinit` (ctor 0x487490, table 0x7ab6c8) has 16 QHsm dispatch
+  entries; the recovery path is initial(0x48818c) → bri_startup_asic →
+  bri_wait4flowcontrol → bri_wait4version → loading → bri_wait4bri →
+  bri_wait4asic_ready → bri_doubleClkRate → esw_wait4version →
+  bri_wait4patchload → bri_wait4RetentionCheck → bri_wait4patchblockload →
+  bri_normalClkRate → esw_loading → esw_wait4initasic (0x48bb84).
+- `esw_wait4initasic` has a 12-entry detail switch at 0x48bc04/0x48bc7c.
+  The flags at `[this+0x29c]` set by details 1/4/5/6/9/10 are
+  0x002/0x010/0x020/0x040/0x200(after 3 hits)/0x400; completion gate at
+  0x48c210 requires `(flags & 0x52)==0x52` and `(flags & 0x400)` or
+  `config+0x17`.  Machine-readable transition table:
+  `services/nuxel-gnss/src/nuxel_gnss_lifecycle_transitions.json` and
+  native model `nuxel_gnss_lifecycle.py`.
+- `ProgramDRRegisters` (0x48ca7c) executed against the real beyond2lte
+  `GlMeSrdAsicConfig` (RfType normalized 0x22, gps.xml loaded) emits the exact
+  GCM 0/0x14 payload `00000000` (radio_count 0, mode 0, flag 0) and wire
+  `04 00 14 00 00 00 00`; added `nuxel_gnss_dr_transaction.json`,
+  `production_dr_init_payload()`, and `--with-dr`/`--dr-send`.
+- `Bri_RequestNvRamWord7` (0x4878d8) execution against the real config emits
+  the three Pike records 13/9/9 bytes through 0x48e330 unchanged; exposed in
+  `nuxel_gnss_nvram.py`.
+- `InitMachine.emit_init_records` now keeps one vendor Complete per logical
+  transaction (params, RF 0/0x12, DR 0/0x14, SAT 6/6) and the runner emits
+  RF → DR → SAT in production order.
+
+### Live execution (same boot `10b94685`, kernel #17, bridge active)
+- After a fresh bridge firmware load the bridge and MCU exchanged reliable
+  ACKs; version query (seq 201) was reliably ACKed (rel 1), then the full
+  init stream (params + RF + DR + SAT, seq 210) transmitted 10 logical
+  transactions / 13 MEIF chunks, all transport-ACKed (reliable seq 2..14);
+  version query at reliable 14 was also ACKed. `gnss_rx_rpcs=0`,
+  `last_rx_rpc=null`, all 14 received TL packets pure ACK payload=0.
+- Shared reliable-sequence handling now detects a new firmware generation
+  per request (boot id + serial + load timestamp), resetting to reliable 1
+  after a reload rather than trusting the stale per-boot file.
+- No correlated application response yet; no BAM beyond BAM 0.  A04/A05 etc.
+  remain unverified.
+
