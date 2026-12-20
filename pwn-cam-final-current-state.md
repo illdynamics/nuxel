@@ -1,3 +1,35 @@
+## 2026-12-20 18:55 CET — PIPEWIRE PUNISHER MK III continuation (BLOCKED, handset healthy)
+
+HEAD `7ea1d1b6` (+ this docs checkpoint); kernel #17; boot
+`25f346df-7bc4-4b4a-b511-b4f7c117e7c7`; 0 failed units; system stack restored
+to stock PipeWire 1.4.11 (`/usr/lib64/libpipewire-0.3.so.0.1411.0`), audio
+session active and `pw-play` OK. The earlier experimental drop-in
+`20-pw-fix-test.conf` was moved to `/root/pw-fix/20-pw-fix-test.conf.saved`.
+
+Findings this continuation:
+- Isolated 1.6.12 stack built at `/root/pw1612/` (meson, `/root/pw1612/inst`,
+  private runtime `/root/pw1612/run2`). With the stock config the daemon runs
+  and `pw-dump`/`pw-cli` work; **client-node export does not complete in any
+  no-session-manager stack** (the provider node stays suspended; no links;
+  `param_changed`/`process` never fire). Same on stock 1.4.11 with a private
+  runtime dir — so an isolated full-stack camera reproducer needs the real
+  WirePlumber session manager and was not qualified live without touching the
+  production stack.
+- The 1.4.11 patched daemon (reliable tee + 3 stream backports) still wedges:
+  front_main 30 s gave 900 buffers/30.0 fps (clean), then 60 s wedged at
+  521 buffers / 17.3 s at 30.06 fps. `port_check_reliable`'s reliable-tee is
+  not reached for exported client-node ports: `module-client-node` calls
+  `pw_impl_port_set_mix(port, &p->mix_node, ...)` which replaces the port's
+  default `impl->mix_node`, so `impl_mix_process`/`impl_mix_port_reuse_buffer`
+  (`-ENOTSUP`) run instead.
+- Master 1.6.12 `schedule_mix_input()` differs from 1.4.11 by preserving
+  `io->buffer_id` across the two-cycle async ring; that is the next daemon
+  patch candidate (see run-ledger for the exact next experiment).
+
+MISSION_12 remains **BLOCKED** (no 60 s repeatable front/rear delivery; no
+optical/preview/10-min gates attempted). Detail:
+`pwn-cam-final-run-ledger.md` 18:55 entry. BAM-O-METER 8/10.
+
 ## 2026-12-20 03:20 CET — ONYX MISSION 12 FINISHER (continuation): five-sensor hand-off + endurance verified
 
 HEAD `bcf7453f` (3 commits ahead of origin, all Mission 12 finisher work:

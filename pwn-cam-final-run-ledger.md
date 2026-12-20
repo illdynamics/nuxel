@@ -2420,3 +2420,77 @@ present; stock provider re-checked on rear_main: 20 s, 600 buffers, 30.0 fps
 **MISSION_12 status: BLOCKED** (front-main/sustained-consumer gates remain
 unmet; no optical/live-preview acceptance attempted this continuation).
 Subjective BAM-O-METER: **8/10** (no change).
+
+## 2026-12-20 18:55 CET — PIPE-WIRE PUNISHER MK III continuation: isolated 1.6.12 stack + async-ring trace, still BLOCKED
+
+Continuation from `7ea1d1b6`. Handset healthy and unchanged (single boot
+`25f346df-7bc4-4b4a-b511-b4f7c117e7c7`, kernel #17, 0 failed units, all five
+video nodes present). No commit of experimental work (this entry only).
+
+What was attempted (each with hypothesis -> test -> measured result):
+
+1. **Complete upstream 1.6.12 stack (`/root/pw1612/`)** — full 1.6.12
+   daemon/client/modules/spa built with meson into `/root/pw1612/inst`,
+   run on a private `PIPEWIRE_RUNTIME_DIR=/root/pw1612/run2` with a minimal
+   config derived from the installed `share/pipewire/pipewire.conf`.
+   - First run failed because the earlier custom `core.name = pipewire-iso`
+     config let the daemon accept clients but never arm client I/O; the stock
+     config with a private runtime dir in `pipewire-0` works (`pw-dump`,
+     `pw-cli ls Node` OK).
+   - **Isolated client-node export does not complete** in any
+     no-session-manager stack (`pw-dump` lists the provider node, the node
+     stays `suspended`, never reaches `running`; `gst` provide-mode sink
+     thinks it is PREROLLED in its log but the node never exports; `pw-cli ls
+     Link` empty, `param_changed`/`process` never fire). Same result for the
+     stock system binary on a private runtime dir **and** for the 1.4.11
+     `/root/pw-fix` build: this is a limitation of running a PipeWire daemon
+     without the system WirePlumber/session-manager path, not a 1.6.12
+     regression (the system WirePlumber `main-systemwide` fails to start on a
+     private runtime dir because it needs the device dbus and still does not
+     link the two client nodes; `pw-link` is not present in 1.6.12).
+   - Conclusion: an isolated 1.6.12 *full-stack* camera reproducer could not
+     be qualified on this handset without touching the live stack; 1.6.12
+     reliable-tee remains untested against the real producer/consumer.
+   - Source-tree note: reinstalling from the host `pw1612.tar.gz` copy required
+     `touch`ing all sources because the object files were newer than the
+     restored pristine tree; the 1.6.12 build is clean upstream again (the
+     prior debug `fprintf`s were removed).
+
+2. **1.4.11 vs 1.6.12 `module-client-node` / `impl-port.c` diff (master
+   buffer_id hypothesis)** — master 1.6.12 `schedule_mix_input()` does:
+   `uint32_t buffer_id = io->buffer_id; *io = *mix->io[cycle];
+   mix->io[cycle]->buffer_id = buffer_id; mix->io[cycle]->status = NEED_DATA;`
+   while 1.4.11 only does `*io = *mix->io[cycle]; mix->io[cycle]->status =
+   NEED_DATA;`. The patched 1.4.11 build in `/root/pw-fix/build` (reliable tee
+   + 3 stream backports) was re-tested live after restoring the drop-in:
+   front_main 30 s delivered **900 buffers / 30.0 fps / 0 PTS jumps** (one
+   clean run), then a 60 s run wedged at **521 buffers / 17.3 s** (30.06 fps
+   until stall) — the wedge is not removed and its latency is variable
+   (17-30 s+). The reliable-tee path (`port_check_reliable` /
+   `schedule_tee_node_reliable`) is wired only into the port's default
+   `impl->mix_node`; for exported client-node ports `pw_impl_port_set_mix()`
+   is called with `module-client-node`'s own `p->mix_node`
+   (`impl_mix_process`/`impl_mix_port_reuse_buffer` -> `-ENOTSUP`), so the
+   reliable-tee implementation never executes on the camera provider port.
+   That matches the mission's suspicion (item 12 of the brief).
+
+3. **Handset hygiene** — restored the stock audio stack (moved the
+   experimental `20-pw-fix-test.conf` drop-in to
+   `/root/pw-fix/20-pw-fix-test.conf.saved`, daemon-reloaded and restarted
+   `nuxel-audio-session`; daemon now maps `/usr/lib64/libpipewire-0.3.so.0.1411.0`
+   only). `pw-play` 1 s tone exits 0; WirePlumber + pipewire-pulse active; 0
+   failed units. No isolated daemons running; no `nuxel-isp`/`pipecount`
+   processes; `/root/pw1612/` and `/root/pw-fix/` kept for continuation.
+
+Exact next experiment (not yet run): patch the **daemon-side exported-port
+mix** (`module-client-node/client-node.c` `impl_mix_process` /
+`impl_mix_port_reuse_buffer` and/or `impl_mix_port_set_io` async-ring slot
+bookkeeping) to carry the master `buffer_id` semantics on the actual client
+node path, build `/root/pw-fix` 1.4.11, deploy with the rollback copy
+(`/root/cam-m12-onyx/rollback/libpipewire-0.3.so.0.1411.0.orig`) and re-run
+`qualsensor-rel.py front_main 60` x3. Alternatively a full matched-stack
+1.6.12 *live* test with a verified rollback (system WirePlumber must be the
+session manager) to see whether 1.6.12's `mix_process` semantics really fix
+the wedge. Follow with the full 26-gate Mission 12 list (five-camera 60 s,
+3x front + 3x rear 60 s, 10 min 1080p, memory lifecycle, optical, previews,
+20 transitions / 50 cycles, audio regression, docs, commit+push).
