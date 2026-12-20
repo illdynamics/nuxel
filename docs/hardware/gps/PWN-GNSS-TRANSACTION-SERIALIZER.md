@@ -550,3 +550,12 @@ is `transaction_wire_harness.py` (synthetic builder + `_stub_send` at callback
 vtable+24).  Fixing the acquisition harness requires wiring `cb_obj.vtable+24`
 to a capture stub AND stubbing the chunk/event ctors (0x3e16fc, 0x39bb84) the
 way transaction_wire_harness does.
+
+Follow-up (same session): the faulting region is actually libc++
+`std::vector` growth (`_ZNSt3__16vector...__push_back_slow_path`, the
+0x3e16fc..0x3e18xx cluster) reached while the PacketManager grows its chunk
+arena during the 271-record flush — a harness heap-layout issue, not a protocol
+question.  The wire format itself is fully determined by the Add disassembly
+(§12c) and is implemented + cross-verified in `records_to_wire`.  The remaining
+byte-exact 271-record capture is confirmation only, not a blocker for the
+wire-format correction.
