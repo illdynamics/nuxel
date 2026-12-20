@@ -119,3 +119,22 @@ sent ESW/MEIF class records (RPC-30) and only got transport ACKs.
 - Note: bridge D-Bus RevokeCapability cannot write root-owned grant files (0640,
   bridge is uid nuxel-bridge); the API permissions facade calls permD (root)
   and is the working writer. Not changed here (out of scope).
+
+## Final state (boot 25f346df, uptime ~4114s)
+- policy restored owner original: {"assistance_enabled":false,"enabled":true,
+  "gnss_enabled":true,"network_enabled":false}; geoclue.conf ip/wifi false;
+  state no_fix; active_clients 0.
+- services: nuxel-ssp-bridge active (firmware loaded serial 2, fresh),
+  nuxel-bridge active, nuxel-wayland active, geoclue inactive; 0 failed units.
+- grant store org.nuxel.Maps keys: ['location','location:manage','location:read'].
+- deployed hashes (sha256):
+916280cc69fd0be2bc46625f8d6340123e6dd3847e0ab0b1fac38e83f7aeed20  /usr/libexec/nuxel/nuxel-ssp-bridge
+a64389b231bd6b7d832d5dd669da592e0521ebd8b765bcce4b835e7bb5077977  /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py
+97fc730251a45cdde9d74b465a3146688edcebbb54a335cc97824cb0a43c9abf  /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_transport.py
+efc2ec98c9c47018cb0b3529014e76f93c86ef8764197fb04987deb4c90b5863  /usr/lib/nuxel/nuxel-bridge/bridge.py
+d2186324b17f313fa3db8e3e8662363d0a0be964c1e4ad080443d66b930d54fb  /usr/lib/nuxel/nuxel-permissions/nuxel-permd.py
+- commits: 58637f41 (gnss nvram BRI), 5fdd7c6c (permissions delegate revoke),
+  fd5957a4 (docs ledger); pushed; PR #127 commented.
+- unresolved: BAM >0 (no RPC-31 app reply; BRI-layer startup still missing),
+  QS long-press deep link live UI proof, GNOME Maps/Weather live, GrapheneOS
+  settings audit, suspend/reboot ON persistence, assisted operation.
