@@ -3111,9 +3111,25 @@ class NuxelBridgeService(dbus.service.Object):
         ``system_inspect`` record (or vice versa) behind.
         """
         canonical = resolve_capability(capability)
+        is_delegate = isinstance(capability, str) and capability != canonical
+        # A delegate token (e.g. ``location:read``) is an independent per-app
+        # switch that permD and the bridge gate evaluate on its own record.
+        # Revoking one delegate must NOT collateral-delete its sibling
+        # delegates (``location:manage``) or an unrelated canonical resource.
+        # Only the canonical revoke (capability == canonical) clears the whole
+        # capability family (resource + all its delegates).
         if app_id in self.capability_grants:
-            for key in (capability, canonical):
-                self.capability_grants[app_id].pop(key, None)
+            grants_mem = self.capability_grants[app_id]
+            grants_mem.pop(capability, None)
+            if is_delegate:
+                resource = grants_mem.get(canonical)
+                if isinstance(resource, dict) and resource.get('delegate') == capability:
+                    grants_mem.pop(canonical, None)
+            else:
+                grants_mem.pop(canonical, None)
+                for key in list(grants_mem):
+                    if isinstance(key, str) and resolve_capability(key) == canonical:
+                        grants_mem.pop(key, None)
         # Remove from disk
         safe_id = app_id.replace('/', '_').replace('..', '_')
         path = os.path.join(PERMISSIONS_DIR, f"{safe_id}.json")
@@ -3122,13 +3138,37 @@ class NuxelBridgeService(dbus.service.Object):
                 with open(path) as f:
                     grants = json.load(f)
                 changed = False
-                for key in list(grants):
-                    if key in (capability, canonical) or resolve_capability(key) == canonical:
-                        del grants[key]
+                if capability in grants:
+                    del grants[capability]
+                    changed = True
+                resource = grants.get(canonical)
+                if is_delegate:
+                    # Drop the resource record only when this delegate owned
+                    # it; a sibling delegate's record stays untouched.
+                    if isinstance(resource, dict) and resource.get('delegate') == capability:
+                        del grants[canonical]
                         changed = True
+                else:
+                    if canonical in grants:
+                        del grants[canonical]
+                        changed = True
+                    for key in list(grants):
+                        if key == capability:
+                            continue
+                        if isinstance(key, str) and resolve_capability(key) == canonical:
+                            del grants[key]
+                            changed = True
                 if changed:
-                    with open(path, 'w') as f:
+                    tmp = path + '.tmp'
+                    with open(tmp, 'w') as f:
                         json.dump(grants, f, indent=2)
+                        f.flush()
+                        os.fsync(f.fileno())
+                    try:
+                        os.chmod(tmp, 0o640)
+                    except OSError:
+                        pass
+                    os.replace(tmp, path)
             except (json.JSONDecodeError, OSError):
                 pass
         self.PermissionChanged(json.dumps({

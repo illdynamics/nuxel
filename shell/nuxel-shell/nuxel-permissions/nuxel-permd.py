@@ -633,15 +633,44 @@ class Store(object):
         return record
 
     def revoke(self, app_id, capability, reason="user"):
+        """Revoke one grant.
+
+        A delegate token (``location:read`` / ``location:manage``) is an
+        independent per-app switch: revoking it removes its own delegate
+        record and leaves the sibling delegates intact.  Revoking the canonical
+        capability (``location``) clears the whole family (resource record and
+        every delegate record that resolves to it).
+        """
         cap_id, why = self.registry.resolve(capability)
         if cap_id is None:
             raise UnsupportedCapability(why)
         grants = self.get_grants(app_id)
-        existed = cap_id in grants
-        grants.pop(cap_id, None)
+        is_delegate = capability != cap_id
+        existed = capability in grants
+        grants.pop(capability, None)
+        if is_delegate:
+            resource = grants.get(cap_id)
+            if isinstance(resource, dict) and resource.get("delegate") == capability:
+                grants.pop(cap_id, None)
+                existed = True
+        else:
+            if cap_id in grants:
+                grants.pop(cap_id, None)
+                existed = True
+            for key in list(grants):
+                if key != cap_id and self.registry.resolve(key)[0] == cap_id:
+                    grants.pop(key, None)
+                    existed = True
         self.write_grants(app_id, grants)
         state = self.get_state(app_id)
-        state.setdefault("grants", {}).pop(cap_id, None)
+        state_grants = state.setdefault("grants", {})
+        state_grants.pop(cap_id, None)
+        if is_delegate:
+            state_grants.pop(capability, None)
+        else:
+            for key in list(state_grants):
+                if key == cap_id or self.registry.resolve(key)[0] == cap_id:
+                    state_grants.pop(key, None)
         self.write_state(app_id, state)
         self.audit("revoke", app_id, cap_id, reason=reason, existed=existed)
         return existed
