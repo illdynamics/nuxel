@@ -886,3 +886,37 @@ Settings/QS, Maps/Weather or reboot gate was obtained.
 ### Commits this operation
 - 4abed136 gnss: unblock TL reliable sequence + vendor 1000-byte MEIF RPC-30 chunking
 - b036edc5 gnss: correct inner PacketManager tx_seq to u16 LE (vendor-verified)
+
+## Operation XXXV (2026-12-20) — 14-u32 multi-carrier rf_init + Pike sat-init format (SAT 6/6)
+
+### Findings (Unicorn-verified against hash-matched DTK9 gpsd)
+- The production multi-carrier `multi_carr_rf_init_type` is **14 u32** words
+  (0x4a0e0c loads offsets 0..52), then u16@56 and u8@58 — not 13 u32.  The
+  whole 59-byte struct is `GlMeSrdRfInit4755::GetRfInit(3)` at RF version
+  3/4 (26 MHz ref clock, RF subtype 1..3).  Recovered production values:
+  u32 = 7ec63cdf c1e95784 52c44fbc 902eec8b 045d7fe7 00000eb3 27b1cbec
+  88eac856 77158fdc 002d2b00 00636822 01070108 00010002 00003030;
+  u16 0x21a1; u8 3.  (u32[9] is 0x002D2B00 — the earlier 0x002B2D00 was a
+  byte-order typo, fixed in RF_INIT_U32S too.)
+- `GetESWRadioMode(GL_MULTI_CARR_RF_MODE_L1)` = 0; `[asic_config+553]` = 1;
+  debug poke AR/DR list empty → h = 0.  Native serializer now byte-exact
+  against the vendor 88-byte GCM 0/0x12 payload.
+- Pike satellite init is `PikeEswRpcSatEncImp::esw_sat_rpc_init_multi_carr`
+  (0x49f9c0) = **method 6, sub 6** (Carp 6/0 is not the BCM47752 path).
+  Byte-exact serializer added (verified under Unicorn).
+- Added `nuxel_gnss_rf_transaction.json` (91B wire) + `--rf-send` /
+  `--init-send --with-rf` in the native runner.
+
+### Live (boot 10b94685, kernel #17)
+- Handset rebooted (6d9d40be → 10b94685); bridge active, firmware reloaded
+  fresh (serial 2).  Deployed updated runner/rf_config/rf_transaction.json.
+  Owner-authorization marker created (`/run/nuxel/ssp-06_01/gnss-owner-authorized`).
+- `--init-send --with-rf` → 7 receiver-parameter txns + RF txn reliably
+  ACKed (rel seq 1..10 after reboot).  **gnss_rx_rpcs = 0** still: no RPC-31.
+- SAT init transaction not yet sent (production params still to assemble).
+- Bridge was stopped once at 13:59 by a consumer release (`rail powered off
+  by release`); restarted with `systemctl start nuxel-ssp-bridge` (firmware
+  reloaded fresh).
+
+Tests: 125 nuxel-gnss, 151 nuxel-orientation, ssp-runtime make check OK
+(esw_rpc_stream 21).  Commits c6049c43, e148ed4b pushed.
