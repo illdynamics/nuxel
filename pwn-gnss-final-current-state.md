@@ -846,3 +846,43 @@ Commits this session: 2177cae1, 41c567de, 0f796296 (pushed).
 No live handset mutation beyond the foundation restore (bridge restart,
 already-authorized service restart).  No fix claimed for the application
 protocol; no hardware command sent this session.
+
+## Operation XXXIV (2026-12-20) — TL reliable sequence + vendor chunking + u16 inner seq
+
+### Session outcome (live evidence, same boot 6d9d40be, kernel #17)
+- Reconciled deployed bridge/gnss modules vs repo source; deployed the Op
+  XXXIII + XXXIV GNSS sources (incl. `nuxel_meif_8002`, `nuxel_rf_*`,
+  `nuxel_gnss_init_transactions.json`, `nuxel_gnss_transport` fix).
+- First live `--version-query`: MCU replied `flags=9` (F_ACK|F_REL_NACK,
+  detail 0) — not a simple ACK. Root cause: the TL reliable sequence is ONE
+  shared session counter; the firmware loader ends at reliable seq 0, so the
+  next accepted sequence is 1, and the bridge had been sending 0.
+- Fixed in the bridge (`gnss-reliable-seq.json` per-boot next-seq; ACK detail
+  d -> next d+1; NACK detail d -> retry once at d+1). Live: seq 1 accepted
+  (`flags=5`, reliable_ack_seq=1).
+- Second blocker: the lhd RPC-30 path drops any RPC record >= 0x400 bytes
+  (lhd 0x3e514) and chunks the a5 MEIF stream into <= 0x3e8-byte RPC-30
+  messages (lhd 0x36068 loop). The bridge sent the 1111-byte txn as one
+  RPC-30 (no ACK, no NACK). Fixed: chunk the MEIF frame at 1000 bytes; each
+  chunk is an own reliable RPC-30; next chunk follows the previous ACK.
+- Added `--init-send` + `request_init` IPC and the 7 verified
+  `GlMeSrdTransaction`s (Complete boundaries [12,41,70,99,126,227,271],
+  digest b5d6dd.. identical to the vendor walk).
+- Third correction: the inner PacketManager tx_seq is u16 LE (TransactionWire
+  Harness: e0 00 | 01 00 | wire | crc | e0 01). `build_inner_packet` was u8;
+  fixed and redeployed.
+- Live after all fixes: all 7 receiver-parameter transactions / 9 chunks
+  reliable-ACKed by the BCM47752 (reliable seq 1..9). `gcm_get_version`
+  reliable-ACKed. Still **no RPC-31 application payload** (`gnss_rx_rpcs=0`).
+
+### Remaining blocker (precise)
+The GNSS receiver application still gives no application-layer response after
+the 271-record receiver-parameter walk. Not yet sent: the multi-carrier RF
+frequency plan (GCM 0/0x12; multi_carr rf_init is 13 u32 + u16 + u8 — only 10
+u32 recovered from GetRfInit) and `esw_sat_rpc_init` (SAT 6/0). SetAsicParams
+is local-only. No application response, satellite observation, fix, provider,
+Settings/QS, Maps/Weather or reboot gate was obtained.
+
+### Commits this operation
+- 4abed136 gnss: unblock TL reliable sequence + vendor 1000-byte MEIF RPC-30 chunking
+- b036edc5 gnss: correct inner PacketManager tx_seq to u16 LE (vendor-verified)
