@@ -43,7 +43,7 @@ class TestInitPlan(unittest.TestCase):
         self.assertEqual(recs[-2].sub_id, 0x12)
         # SAT record
         self.assertEqual(recs[-1].method_id, SAT)
-        self.assertEqual(recs[-1].sub_id, 0x00)
+        self.assertEqual(recs[-1].sub_id, 0x06)
 
     def test_to_dac_encoding(self):
         plan = InitPlan(AsicParams(), rf_payload=_dummy_payload(),

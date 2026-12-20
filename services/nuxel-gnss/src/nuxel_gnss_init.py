@@ -38,6 +38,7 @@ from nuxel_gnss_transaction import (
     GCM, JD, SAT,
     GCM_RF_SET_FREQUENCY_PLAN_MULTI_CARR,
     SAT_INIT,
+    SAT_INIT_MULTI_CARR,
     RpcRecord,
     verified_jd_records,
     records_to_dac,
@@ -53,6 +54,7 @@ from nuxel_rf_config import (
     RF_REF_CLOCK_HZ, RF_REF_CLOCK_COEFF_PPM, RF_REF_CLOCK_COEFF_PPB,
     CNTIN_CLOCK_HZ, CNTIN_COEFF_300, CNTIN_MI_LENGTH_MS,
 )
+from nuxel_gnss_transaction import RpcRecord
 
 
 class InitStage(enum.Enum):
@@ -121,8 +123,13 @@ class InitPlan:
         out.extend(self.receiver_param_records)
         out.append(RpcRecord(GCM, GCM_RF_SET_FREQUENCY_PLAN_MULTI_CARR[1],
                              self.rf_payload))
-        out.append(RpcRecord(SAT, SAT_INIT[1], self.sat_payload))
+        out.append(RpcRecord(SAT, SAT_INIT_MULTI_CARR[1], self.sat_payload))
         return out
+
+    def production_sat_payload(self) -> bytes:
+        """Return the recovered Pike 70-slot SAT 6/6 payload."""
+        from nuxel_gnss_transaction import production_sat_init_payload
+        return production_sat_init_payload()
 
     def to_dac(self) -> bytes:
         """Encode the init records as SetDacData DAC-feed data (u8 lengths).

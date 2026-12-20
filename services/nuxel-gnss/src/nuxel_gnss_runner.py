@@ -269,6 +269,8 @@ INIT_TXNS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 RF_TXN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "nuxel_gnss_rf_transaction.json")
+SAT_TXN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "nuxel_gnss_sat_transaction.json")
 
 
 def _send_wire_transactions(txns, seq, timeout, stop_on_timeout, label):
@@ -343,8 +345,31 @@ def rf_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False) 
     return 0 if ok else 1
 
 
+def sat_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False) -> int:
+    """Send the verified Pike multi-carrier satellite init transaction (SAT 6/6)."""
+    import json
+    if not os.path.exists(AUTH_GATE):
+        log("SAT SEND REFUSED: owner authorization gate absent (%s)" % AUTH_GATE)
+        return 1
+    if not os.path.exists(MCU_STATE) or not _json(MCU_STATE, {}).get(
+            "firmware_loaded"):
+        log("SAT SEND REFUSED: MCU firmware not loaded")
+        return 1
+    try:
+        with open(SAT_TXN_PATH) as fh:
+            txns = [json.load(fh)]
+    except (OSError, ValueError, KeyError) as exc:
+        log("SAT SEND UNAVAILABLE: %s" % exc)
+        return 2
+    ok, total = _send_wire_transactions(txns, seq, timeout, stop_on_timeout,
+                                        "sat")
+    log("SAT SEND SUMMARY: %d/%d transactions got a correlated application response"
+        % (ok, total))
+    return 0 if ok else 1
+
+
 def init_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False,
-              with_rf: bool = False) -> int:
+              with_rf: bool = False, with_sat: bool = False) -> int:
     """Send the recovered receiver-parameter transactions through the sole owner.
 
     Each transaction is one vendor ``GlMeSrdTransaction`` (one ``Complete``):
@@ -394,6 +419,12 @@ def init_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False
                 txns = list(txns) + [json.load(fh)]
         except (OSError, ValueError, KeyError) as exc:
             log("INIT SEND: could not load RF transaction: %s" % exc)
+    if with_sat:
+        try:
+            with open(SAT_TXN_PATH) as fh:
+                txns = list(txns) + [json.load(fh)]
+        except (OSError, ValueError, KeyError) as exc:
+            log("INIT SEND: could not load SAT transaction: %s" % exc)
     for i, txn in enumerate(txns):
         wire = bytes.fromhex(txn["wire_hex"])
         token = "init-%d-%d-%d" % (seq, i, int(time.time() * 1000))
@@ -480,6 +511,10 @@ def main(argv=None) -> int:
                     help="with --init-send: append the verified multi-carrier RF frequency plan transaction")
     ap.add_argument("--rf-send", action="store_true",
                     help="send the verified multi-carrier RF frequency-plan transaction (GCM 0/0x12)")
+    ap.add_argument("--with-sat", action="store_true",
+                    help="with --init-send: append the verified Pike SAT init transaction (SAT 6/6)")
+    ap.add_argument("--sat-send", action="store_true",
+                    help="send the verified Pike satellite-init transaction (SAT 6/6)")
     ap.add_argument("--seq", type=int, default=0,
                     help="RPC/MEIF sequence for --version-query")
     ap.add_argument("--duration", type=float, default=60.0,
@@ -489,7 +524,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     selected = [m for m in ("preflight", "dry_run", "acquire", "version_query",
-                            "init_send", "rf_send")
+                            "init_send", "rf_send", "sat_send")
                 if getattr(args, m)]
     if len(selected) != 1:
         ap.print_help()
@@ -506,9 +541,11 @@ def main(argv=None) -> int:
     if args.version_query:
         return version_query(args.seq)
     if args.init_send:
-        return init_send(args.seq, args.duration, with_rf=args.with_rf)
+        return init_send(args.seq, args.duration, with_rf=args.with_rf, with_sat=args.with_sat)
     if args.rf_send:
         return rf_send(args.seq, args.duration)
+    if args.sat_send:
+        return sat_send(args.seq, args.duration)
     return 2
 
 

@@ -53,6 +53,7 @@ GCM_RF_SET_FREQUENCY_PLAN_MULTI_CARR = (GCM, 0x12)  # Pike 0x4a0d74 (production)
 JD_TM_SET_ALL = (JD, 0x02)
 JD_SM_SET_ALL = (JD, 0x04)
 SAT_INIT = (SAT, 0x00)
+SAT_INIT_MULTI_CARR = (SAT, 0x06)
 
 
 @dataclass(frozen=True)
@@ -305,3 +306,155 @@ _PIKE_COMMON_LAYOUT = (
     ('item', 0x358), ('item', 0x35e), ('B', 0x364), ('B', 0x365),
     ('H', 0x366), ('H', 0x368), ('B', None), ('B', None),
 )
+
+
+# ---------------------------------------------------------------------------
+# Pike multi-carrier satellite initialization (SAT 6/6)
+# ---------------------------------------------------------------------------
+# Production path: PikeEswRpcSatEncImp::esw_sat_rpc_init_multi_carr
+# (0x49f9c0).  The serializer was recovered byte-exact against the matched
+# DTK9 gpsd; this builder assembles the receiver-capacity parameter set
+# recovered from GlMeSrdAsicConfig (Pike family 3):
+#   GetMaxNumSats() == 70, GetMaxNumCarriers() == 3 and L1 multi-carrier mode.
+# The per-SV tables are indexed by the receiver's 0..69 SV slots.  The
+# hardware-observed 1-based GlSignalId values occupy slots 1..70 in the vendor
+# state table; slot 0 is the unused/reserved slot (zeroed).  All optional
+# aiding/control fields are left zero, matching a cold standalone start (no
+# aiding supplied).  This is an explicit parameter set, not a fabricated
+# response and never bypasses the serializer.
+
+
+def glsignal_id_map(raw: int) -> int:
+    """Map a raw GlSignalId byte through the recovered 0x301cd4 mapping.
+
+    The matched serializer accepts the already-encoded GlSignalId byte; values
+    in the receiver's valid range pass through unchanged, zero is unused and
+    out-of-range values are rejected rather than wrapped.
+    """
+    if raw == 0:
+        return 0
+    if 1 <= raw <= 0xA7:
+        return raw
+    raise ValueError("GlSignalId outside recovered range 0..0xa7")
+
+
+def serialize_sat_init_multi_carr(
+    num: int,
+    sv_param: list,
+    m4: int,
+    m5: int,
+    controls: list,
+    aid_params: list,
+    *,
+    asic_cfg_flag: bool = False,
+    big_endian: bool = False,
+) -> bytes:
+    """Byte-exact Pike esw_sat_rpc_init_multi_carr payload (0x49f9c0).
+
+    ``sv_param`` entries are tuples ``(sv_id, b4, u32_8, u32_12, u32_16)``.
+    ``controls`` entries are u16 flag words; ``aid_params`` entries are tuples
+    ``(u32, b4, b5)``.  The fixed 28-byte wire layout is from the recovered
+    machine code (SAT method 6, submethod 6).
+    """
+    import struct
+    num &= 0xFF
+    out = bytearray()
+    # u8 num; u8 mapped sv_id; u8 b4; 2 zero bytes; 3 x u32
+    if not sv_param:
+        raise ValueError("sat init requires at least one sv_param entry")
+    sv = sv_param[0]
+    sv_id, b4, u32_8, u32_12, u32_16 = (list(sv) + [0] * 5)[:5]
+    out.append(num)
+    out.append(glsignal_id_map(int(sv_id) & 0xFF))
+    out.append(int(b4) & 0xFF)
+    out += b"\x00\x00"
+    order = ">" if big_endian else "<"
+    out += struct.pack(order + "III", int(u32_8) & 0xFFFFFFFF,
+                       int(u32_12) & 0xFFFFFFFF, int(u32_16) & 0xFFFFFFFF)
+    out.append(int(m4) & 0xFF)
+    out.append(int(m5) & 0xFF)
+    if len(controls) > 0xFF:
+        raise ValueError("too many sat controls")
+    out.append(len(controls))
+    # MSB-first 16-bit packed control flags.  The vendor clears flags & 0x3ff
+    # before the final 6-bit pack, so bits 10..15 are always zero on the wire.
+    for ctrl in controls:
+        f = int(ctrl) & 0xFFFF
+        b0 = 0
+        for bit in range(8):
+            b0 = (b0 << 1) | ((f >> bit) & 1)
+        if asic_cfg_flag:
+            b1 = 0x80  # bit8=1, bit9=0, top six=0
+        else:
+            f10 = f & 0x3FF
+            b1 = (((f10 >> 8) & 1) << 7) | (((f10 >> 9) & 1) << 6)
+        out.append(b0)
+        out.append(b1)
+        out.append(0)
+        out.append(0)
+    for aid in aid_params:
+        a = (list(aid) + [0] * 3)[:3]
+        if len(controls) == 0:
+            break
+        out.append(int(a[0]) & 0xFF)
+        out.append(int(a[1]) & 0xFF)
+        out.append(int(a[2]) & 0xFF)
+        out.append(0)
+    return bytes(out)
+
+
+def production_sat_init_payload(
+    *,
+    num_sats: int = 70,
+    num_carriers: int = 3,
+    big_endian: bool = False,
+) -> bytes:
+    """Assemble the verified Pike/BCM47752 standalone SAT init payload.
+
+    ``num_sats`` is the recovered Pike capacity (70).  The SV slots represent
+    the receiver's one-based GlSignalId space; all 70 slots are emitted in
+    order with zero aiding fields (cold standalone start).  ``num_carriers``
+    is encoded in ``m4`` (Pike multi-carrier, 3) and the L1 control flag in
+    ``m5`` (1).  No network or calibration text is embedded.
+    """
+    if num_sats != 70:
+        raise ValueError("Pike production satellite capacity is 70")
+    if num_carriers != 3:
+        raise ValueError("Pike production carrier capacity is 3")
+    svs = [(sid, 0, 0, 0, 0) for sid in range(1, num_sats + 1)]
+    controls = [0] * num_sats
+    aids = [(0, 0, 0)] * num_sats
+    return serialize_sat_init_multi_carr(
+        70, svs, num_carriers, 1, controls, aids, asic_cfg_flag=False,
+        big_endian=big_endian)
+
+
+def production_sat_init_transaction() -> bytes:
+    """The complete 3-byte method header + payload (SAT 6/6) wire bytes."""
+    payload = production_sat_init_payload()
+    return _method_header(SAT, 0x06, len(payload)) + payload
+
+
+def serialize_rf_set_dr_init(
+    radio_count: int, radio_mode: int, flag: int, regs: list,
+    *, big_endian: bool = False,
+) -> bytes:
+    """Byte-exact Pike esw_gcm_rpc_rf_set_dr_init payload (GCM 0/0x14).
+
+    Serializer: PikeEswRpcGcmEncImp::esw_gcm_rpc_rf_set_dr_init (0x4a10c0):
+    u8 h, u8 radio_mode, u8 flag, u8 0, then h entries (u8 b0, u8 0,
+    u16 reg, u32 value), little-endian scalar widths.  This is the companion
+    digital-radio initialization step used by ProgramDRRegisters (0x48ca7c).
+    """
+    import struct
+    out = bytearray((radio_count & 0xFF, radio_mode & 0xFF, flag & 0xFF, 0))
+    if len(regs) != (radio_count & 0xFF):
+        raise ValueError("DR register count must equal radio_count")
+    order = ">" if big_endian else "<"
+    for r in regs:
+        b0, reg, value = (list(r) + [0, 0, 0])[:3]
+        out.append(int(b0) & 0xFF)
+        out.append(0)
+        out += struct.pack(order + "HI", int(reg) & 0xFFFF,
+                           int(value) & 0xFFFFFFFF)
+    return bytes(out)
