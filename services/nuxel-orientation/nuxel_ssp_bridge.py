@@ -147,6 +147,7 @@ GNSS_AUTH_GATE = "/run/nuxel/ssp-06_01/gnss-owner-authorized"
 # the same TL session rather than restarting at 0 (which the MCU rejects with
 # F_ACK|F_REL_NACK carrying its last accepted sequence).
 GNSS_RELIABLE_PATH = "/run/nuxel-mcu/gnss-reliable-seq.json"
+GNSS_RELIABLE_GEN_PATH = "/run/nuxel-mcu/gnss-reliable-gen.txt"
 # Vendor lhd RPC-30 chunking: the MEIF byte stream (a5 93 ... a5 68) is cut
 # into <= 0x3e8-byte chunks (lhd 0x36068..0x36178: `cmp w8,#0x3e8; csel`),
 # each carried as its own RPC-30 message; the RPC engine rejects any RPC
@@ -503,6 +504,22 @@ def _gnss_reliable_store(value):
         pass
 
 
+def _gnss_reliable_generation():
+    """Return the boot id + firmware load serial for sequence-reuse checks.
+
+    The reliable counter is per-boot and per firmware load.  Resetting it only
+    after observing that the MCU state file changed to a new firmware load
+    avoids reusing an old reliable sequence inside the same firmware session.
+    """
+    import json as _json
+    try:
+        with open("/run/nuxel-mcu/state.json") as f:
+            st = _json.load(f)
+        return "%s:%s" % (st.get("boot_id", ""), st.get("serial", ""))
+    except (OSError, ValueError, TypeError):
+        return ""
+
+
 class Bridge:
     def __init__(self, args):
         self.args = args
@@ -513,6 +530,20 @@ class Bridge:
         self.tx_seq = 0
         self._gnss_pending = None
         self._gnss_reliable_seq = _gnss_reliable_load()
+        self._gnss_reliable_gen = _gnss_reliable_generation()
+        try:
+            with open(GNSS_RELIABLE_GEN_PATH) as _gf:
+                prev_gen = _gf.read().strip()
+        except OSError:
+            prev_gen = ""
+        if self._gnss_reliable_gen and prev_gen != self._gnss_reliable_gen:
+            # New boot / fresh firmware load: the MCU loader ends at seq 0.
+            self._gnss_reliable_seq = 1
+            try:
+                with open(GNSS_RELIABLE_GEN_PATH, "w") as _gf:
+                    _gf.write(self._gnss_reliable_gen)
+            except OSError:
+                pass
         self._gnss_rx_buf = bytearray()
         self.meif_parser = _meif_rx.MeifFrameParser() if _meif_rx is not None else None
         self.meif_rx_frames = 0
