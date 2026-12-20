@@ -802,3 +802,47 @@ Commits this session: 2177cae1, 41c567de, 0f796296 (pushed).
 **Test status:** services/nuxel-gnss 114 pass; services/nuxel-orientation 146 pass;
   ssp-runtime make check OK (14 modules); location/provider 58 pass; Node geo 6 + maps 17 pass.
   Kernel #17 unchanged; no live handset mutation.
+
+## Operation XXXIII (Session 2, 2026-12-20) — transaction wire format + transport chain recovered
+
+### Reconciled live handset
+- On arrival the handset had REBOOTED since session 1 (boot ID `6d9d40be`,
+  booted Dec 19 21:23) and `nuxel-ssp-bridge` was `inactive/dead` with
+  firmware `rail powered off by release`.  This was a clean shutdown (systemd
+  `Result=success`), not a crash.  Restarted the bridge; verified the working
+  foundation restored: firmware loaded (`fresh firmware initialize_mcu ok`,
+  serial 2), rail 1, MCU `mcu_probe=1 shutdown=0 resetting=0 enable=0x3`,
+  fresh accel+gyro samples, zero failed units.  Kernel #17 unchanged.
+
+### Blocker resolved precisely — transaction wire format
+- Recovered (disassembly + `.rela.dyn`, byte-exact) the complete builder
+  vtable 0x79e530 and the transport-send object chain (Complete →
+  SendTransaction → PacketManager flush → `[pm+152]`=mgr+0x10 forwarder →
+  `[mgr+0x3b48]`=cb_obj → cb_obj.vtable[+24](buf,len)).  See
+  PWN-GNSS-TRANSACTION-SERIALIZER.md §12.
+- **Corrected the native serializer**: `records_to_dac` (the SetDacData DAC
+  feed, u8 lengths + leading flags byte) was being wrapped straight into the
+  0x8002 envelope — WRONG.  The wire format is the bit-packed 3-byte method
+  header (`_method_header`: 11-bit length, 5-bit method) + payload, with no
+  per-record flags byte.  Added `records_to_wire`/`to_wire`; the 0x8002 inner
+  payload now uses the wire format, notably so the 904-byte common-params
+  record (JD 4/15, exceeds the u8 DAC length) is representable.
+- `_method_header` byte-exact matches meif_transaction._method_header across
+  the full 5-bit method × 11-bit length space.  121 nuxel-gnss tests pass
+  (was 114); ssp-runtime make check OK.  Committed `87566a7e`.
+
+### Next precise gap (unchanged, now narrowed)
+1. The acquisition-harness transport-capture still faults after 12 Add records
+   because the PacketManager chunk-queue ctor (0x3e1710) nested callback is
+   unwired (documented root cause §12e).  Fixing it (wire cb_obj.vtable+24 +
+   stub 0x3e1710/0x39bb84) would capture the exact 271-record 0xe0 inner
+   packet for final byte-exact confirmation of records_to_wire.
+2. Live wiring of the recovered init sequence through the shared owner to
+   obtain a genuine RPC-30/31 application response (still the primary live
+   blocker; transport ACKs only, app uninitialized).
+3. NV-RAM subtype query's exact firmware RPC channel (Bri path transport
+   vtable +40 vs RPC-30), before deterministic rf_apb selection.
+
+No live handset mutation beyond the foundation restore (bridge restart,
+already-authorized service restart).  No fix claimed for the application
+protocol; no hardware command sent this session.
