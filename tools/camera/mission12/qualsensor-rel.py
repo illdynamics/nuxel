@@ -22,8 +22,9 @@ SENSORS = {
                   "w": 3104, "h": 2326, "fps": 24, "rotate": "counterclockwise", "mirror": True},
 }
 RUNTIME = "/usr/lib/nuxel/nuxel-camera-runtime"
-ISP = "/root/pw-fix/nuxel-isp-rel"
-PIPECOUNT = "/root/cam-m12-final/pipecount.py"
+ISP = os.environ.get("NUXEL_ISP", "/usr/libexec/nuxel/nuxel-isp")
+PIPECOUNT = str(Path(__file__).with_name("gst-count.py"))
+NATIVE_COUNT = os.environ.get("NUXEL_NATIVE_COUNT")
 ENV = dict(os.environ, XDG_RUNTIME_DIR="/run/nuxel-wayland",
            PIPEWIRE_RUNTIME_DIR="/run/nuxel-wayland",
            PULSE_SERVER="unix:/run/nuxel-wayland/pulse/native")
@@ -86,7 +87,7 @@ def run_preview(role, spec, seconds, marker):
             isp.kill(); out, err = "", ""
         return {"role": role, "ok": False, "error": "pipewire node missing", "isp_err": err[-500:]}
     try:
-        cons = subprocess.run(["python3", PIPECOUNT, str(seconds)],
+        cons = subprocess.run(([NATIVE_COUNT, str(seconds)] if NATIVE_COUNT else ["python3", PIPECOUNT, str(seconds)]),
                               env=ENV, capture_output=True, text=True, timeout=seconds + 15)
     except subprocess.TimeoutExpired:
         cons = subprocess.CompletedProcess([], 124, "", "consumer timed out")
@@ -111,8 +112,8 @@ def run_preview(role, spec, seconds, marker):
     for line in err.splitlines():
         if line.startswith("isp:"):
             isp_stats = line
-    return {"role": role, "ok": bool(stats.get("buffers", 0) > 0),
-            "consumer": stats, "isp": isp_stats, "rc": isp.returncode}
+    return {"role": role, "ok": bool(isp.returncode == 0 and stats.get("buffers", 0) >= seconds * 29.5 and stats.get("invalid_pts", 0) == 0 and stats.get("duplicate_pts", stats.get("dup_pts", 0)) == 0),
+            "consumer": stats, "isp": isp_stats, "rc": isp.returncode, "isp_stderr": err, "consumer_stderr": cons.stderr}
 
 
 def main():
@@ -136,7 +137,7 @@ def main():
                 res = run_preview(r, spec, 3.0, marker)
                 out["cycles"].append({"sensor": r, "cycle": i, "ok": res["ok"], "buffers": res.get("consumer", {}).get("buffers", 0)})
                 print(json.dumps({"cycle": i, "sensor": r, "ok": res["ok"]}), flush=True)
-    open("/root/cam-m12-final/endurance2/qualsensor-%s.json" % (role or "all"), "w").write(json.dumps(out, indent=1))
+    Path("qualsensor-%s.json" % (role or "all")).write_text(json.dumps(out, indent=1))
     print("DONE")
 
 

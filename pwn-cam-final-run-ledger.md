@@ -2511,3 +2511,36 @@ session manager) to see whether 1.6.12's `mix_process` semantics really fix
 the wedge. Follow with the full 26-gate Mission 12 list (five-camera 60 s,
 3x front + 3x rear 60 s, 10 min 1080p, memory lifecycle, optical, previews,
 20 transitions / 50 cycles, audio regression, docs, commit+push).
+
+## 2026-12-20 20:40 CET — PIPEWIRE EXTERMINATOR: wedge eliminated, native publisher deployed
+
+**PIPEWIRE_WEDGE_PERMANENTLY_FIXED (hotfix scope only; full Mission 12 stays
+open).** Handset boot `25f346df`, kernel #17, stock PipeWire 1.4.11.
+
+1. Baseline re-confirmed on the live system: installed GStreamer
+   `pipewiresink mode=provide` publisher wedged at 13.6 s (409 buffers of
+   60 s) while ISP processed 1828 frames / 0 source gaps.
+2. The native `pw_stream` publisher in `shell/nuxel-camera-portal/nuxel-isp.c`
+   (DRIVER | MAP_BUFFERS | RT_PROCESS, trigger-driven, bounded 8-slot SPSC
+   staging ring, retries on EBUSY without blocking or bypassing busy checks)
+   was built against the 1.4.11 headers and deployed as
+   `/usr/libexec/nuxel/nuxel-isp` (sha256 `f87de537...`).
+3. `install-camera-provider.sh` now builds the native publisher reproducibly
+   on the rootfs (`PIPEWIRE_INCLUDE_DIR` fallback when pkg-config
+   libpipewire-0.3 is absent; links `/usr/lib64/libpipewire-0.3.so.0`).
+4. Qualification (stock daemon, GStreamer `pipewiresrc` consumer):
+   - 3 x front_main 60 s: 1816 / 1816 / 1810 buffers, 30.28 / 30.28 / 30.18 fps,
+     full 60 s, 0 EBUSY (PTS jumps only match ISP source gaps).
+   - 3 x rear_main 60 s: 1799 / 1795 / 1801 buffers, 30.03 / 30.00 / 30.03 fps,
+     full 60 s, 0 EBUSY.
+   - 600 s front_main 1080p: 18157 buffers, 30.26 fps, 0 invalid/dup PTS,
+     ISP 18171 frames / 3 source gaps, pw_nobuf=0, pw_nobuf_busy=0, ISP VmRSS
+     64 MB / 3 threads, temp 48-59 C, no OOM.
+   - Reconnect (3 x 10 s with unclean consumer kill), switching
+     tele->front->rear_main->front->tele->rear_main, audio playback+capture all
+     pass; 0 failed units; GNSS/SSP untouched.
+5. Evidence: `evidence/mission12-pipewire-exterminator/`. Docs updated.
+
+Next (not this hotfix): remaining Mission 12 gates — optical/colour
+calibration, 5 live previews, 25 photographs, 50 cycles/20 transitions,
+five-camera endurance, final docs packaging.

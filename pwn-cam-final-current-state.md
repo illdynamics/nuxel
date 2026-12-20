@@ -1,3 +1,30 @@
+## 2026-12-20 20:40 CET — PIPEWIRE EXTERMINATOR: wedge fixed and deployed (HOTFIX)
+
+**PIPEWIRE_WEDGE_PERMANENTLY_FIXED.** The GStreamer `pipewiresink mode=provide`
+camera publisher (installed `/usr/libexec/nuxel/nuxel-isp`, sha `7e87c537`) was
+replaced with the native `pw_stream` publisher from the repo
+(`shell/nuxel-camera-portal/nuxel-isp.c`, installed by the fixed
+`install-camera-provider.sh`, installed sha `f87de537fb65c20cac1206a9e11f0f968b5b0ccba46d9225431b4ba2d2c6b425`).
+
+Evidence (stock PipeWire 1.4.11 daemon unmodified, boot `25f346df`, kernel #17):
+- Baseline GStreamer publisher, front_main: 409 buffers then permanent stall
+  at 13.6 s while ISP processed 1828 frames (0 gaps).
+- Native publisher, installed artifact: 3 x front_main 60 s (1816/1816/1810
+  buffers, 30.28/30.28/30.18 fps) + 3 x rear_main 60 s (1799/1795/1801,
+  30.03/30.00/30.03 fps), all full 60 s, `pw_nobuf_busy=0` (no EBUSY).
+- 600 s front_main 1080p NV12: 18157 consumer buffers, 30.26 fps, 0 invalid/dup
+  PTS, ISP 18171 frames / 3 source gaps, `pw_nobuf=0 pw_nobuf_busy=0`; ISP
+  VmRSS 64 MB, 3 threads, no OOM, temp 48-59 C.
+- Consumer disconnect/reconnect (unclean kill x3) and switching
+  tele->front->rear_main->front->tele->rear_main all pass at ~30 fps.
+- Audio playback+capture OK, 0 failed units, no stale processes, GNSS/SSP
+  bridge untouched.
+
+Evidence files: `evidence/mission12-pipewire-exterminator/`. Remaining
+Mission 12 items (optical colour/calibration, previews, 25 photos, 50 cycles,
+full five-camera 10-min endurance, docs) are NOT part of this hotfix and stay
+open. PR #126 open/unmerged.
+
 ## 2026-12-20 — Astra async-ring experiment failed; stock restored
 
 Mission 12 incomplete. Exact ISP executable/marker cleanup fixed and deployed;

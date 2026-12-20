@@ -64,25 +64,59 @@ if [ -d "$GST_SRC_DIR/calibration" ]; then
     done
 fi
 
-# Native ISP engine (Mission 12 fast path): capture + integer-LUT demosaic
-# + PipeWire in one native process.  Built on the target with gcc + GStreamer,
-# optional openssl for the verified RAW SHA-256 marker.
+# Native ISP: V4L2 capture, bounded staging and synchronous PipeWire delivery.
+# Build completely before replacing the installed executable.  The target rootfs
+# ships the PipeWire runtime library without development headers; the headers
+# may come from pkg-config (libpipewire-0.3) or from a source/staging include
+# tree given as PIPEWIRE_INCLUDE_DIR (containing pipewire-0.3/ and spa-0.2/).
+find_pw_include() {
+    if [ -n "${PIPEWIRE_INCLUDE_DIR:-}" ] && \
+       [ -f "$PIPEWIRE_INCLUDE_DIR/pipewire-0.3/pipewire/pipewire.h" ] && \
+       [ -f "$PIPEWIRE_INCLUDE_DIR/spa-0.2/spa/param/video/format-utils.h" ]; then
+        echo "$PIPEWIRE_INCLUDE_DIR"; return 0
+    fi
+    for d in /root/pw-fix/stage/root/pw-fix/inst/include \
+             /root/pw1612/inst/include /usr/include /usr/local/include; do
+        [ -f "$d/pipewire-0.3/pipewire/pipewire.h" ] && \
+        [ -f "$d/spa-0.2/spa/param/video/format-utils.h" ] && { echo "$d"; return 0; }
+    done
+    return 1
+}
+find_pw_lib() {
+    if pkg-config --exists libpipewire-0.3 2>/dev/null; then
+        echo "-lpipewire-0.3"; return 0
+    fi
+    for l in /usr/lib64/libpipewire-0.3.so.0 /usr/lib/aarch64-linux-gnu/libpipewire-0.3.so.0 \
+             /lib64/libpipewire-0.3.so.0; do
+        [ -e "$l" ] && { echo "$l"; return 0; }
+    done
+    return 1
+}
 build_isp() {
-    local out="$1"
-    local extra_libs=""
-    pkg-config --exists libcrypto 2>/dev/null && extra_libs="-lcrypto"
-    gcc $(pkg-config --cflags gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0) -O3 -march=armv8-a+crc \
-        -o "$out" "$GST_SRC_DIR/nuxel-isp.c" \
-        $(pkg-config --libs gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0) $extra_libs
+    local pwinc pwlib pwflags=""
+    pwinc=$(find_pw_include) || return 1
+    pwlib=$(find_pw_lib) || return 1
+    if pkg-config --exists libpipewire-0.3 2>/dev/null; then pwflags="$(pkg-config --cflags libpipewire-0.3)"; else pwflags="-I$pwinc/pipewire-0.3 -I$pwinc/spa-0.2"; fi
+    gcc -O3 -march=armv8-a+crc -pthread $pwflags $(pkg-config --cflags libcrypto) \
+        -o "$1" "$GST_SRC_DIR/nuxel-isp.c" \
+        $pwlib $(pkg-config --libs libcrypto) -lm
 }
 ISP_BIN="/usr/libexec/nuxel/nuxel-isp"
-if command -v gcc >/dev/null 2>&1 && pkg-config --exists gstreamer-1.0 gstreamer-app-1.0 2>/dev/null; then
-    backup "$ISP_BIN"
-    if build_isp "$ISP_BIN"; then
-        echo "nuxel-isp built"
+if command -v gcc >/dev/null 2>&1 && pkg-config --exists libcrypto 2>/dev/null && find_pw_include >/dev/null; then
+    ISP_STAGE=$(mktemp "${ISP_BIN}.XXXXXX")
+    if build_isp "$ISP_STAGE"; then
+        backup "$ISP_BIN"
+        chmod 0755 "$ISP_STAGE"
+        mv -f "$ISP_STAGE" "$ISP_BIN"
+        echo "nuxel-isp built (native PipeWire, $(readelf -d "$ISP_BIN" 2>/dev/null | grep -o 'libpipewire-0.3.so.0' | head -1))"
     else
-        echo "nuxel-isp build failed; falling back to Python path" >&2
+        rm -f "$ISP_STAGE"
+        echo "nuxel-isp build failed; installed executable preserved" >&2
+        exit 1
     fi
+else
+    echo "nuxel-isp requires gcc, libcrypto and PipeWire (libpipewire-0.3) development headers (set PIPEWIRE_INCLUDE_DIR if not in /usr/include)" >&2
+    exit 1
 fi
 gcc -shared -fPIC -O3 -march=armv8-a+crc -o /usr/lib64/libnuxelisp.so "$GST_SRC_DIR/nuxelisp.c" 2>/dev/null || true
 

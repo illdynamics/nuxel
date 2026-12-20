@@ -17,10 +17,17 @@ Audio playback/capture and remaining gates not rerun. No pass claimed.
 
 # Mission 12 — front-main PipeWire stall: root-cause investigation (2026-12-20)
 
-Status: **BLOCKED** — root cause located in PipeWire 1.4.11's provide-mode
-buffer-reuse accounting; a permanent, upstream-level fix is not available in
-the shipped stack (upstream issue #5378 is open, fix is master-only and
-insufficient — see below).
+Status: **RESOLVED 2026-12-20** — the GStreamer `pipewiresink mode=provide`
+publisher was replaced by the native `pw_stream` publisher already in
+`shell/nuxel-camera-portal/nuxel-isp.c`; deployed as
+`/usr/libexec/nuxel/nuxel-isp` through `install-camera-provider.sh`.
+Repeatable 60 s front/rear delivery (~30 fps, ~1800 buffers), switching,
+consumer disconnect/reconnect and a 600 s 1080p endurance run all pass on the
+stock PipeWire 1.4.11 daemon without the wedge. See
+`evidence/mission12-pipewire-exterminator/`.
+
+Original investigation (below) documents the provide-mode stall and the failed
+upstream backports.
 
 ## Symptom
 

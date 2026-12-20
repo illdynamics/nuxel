@@ -2,12 +2,13 @@
  * nuxel-isp — native capture + calibrated software ISP + PipeWire publisher.
  *
  * Mission 12 hot path.  Opens only the qualified exynos9820-csis /dev/video0
- * capture node (S5K2L4, 2016x1512 BA10/GRBG10), memcpy's each DMA frame into
+ * capture node (S5K2L4, 2016x1512 BA10/GRBG10), copies each DMA frame into
  * a cached scratch buffer (the device MMAP is write-combining and random
  * neighbor reads are pathological), runs the integer-LUT demosaic to NV12,
- * downscales to the configured output, and pushes through a GStreamer
- * appsrc -> (videoscale) -> pipewiresink graph to publish
- * org.nuxel.Camera.main.
+ * downscales to the configured output, and publishes org.nuxel.Camera.main
+ * through a native PipeWire source. Capture and ISP run on the acquisition
+ * thread; a bounded SPSC queue transfers finished frames to the data-loop
+ * callback. Only that callback dequeues, fills and queues PipeWire buffers.
  *
  * 12 DMA buffers are used: 4 is too small and the sensor ring overflows
  * whenever a demosaic frame exceeds the 33 ms cadence, which caused the
@@ -20,8 +21,12 @@
  * Usage:
  *   nuxel-isp [width] [height] [black white rg gg bg] [node-name] [frames] [marker]
  */
-#include <gst/gst.h>
-#include <gst/app/gstappsrc.h>
+#include <pipewire/pipewire.h>
+#include <spa/param/video/format-utils.h>
+#include <spa/param/buffers.h>
+#include <spa/pod/builder.h>
+#include <spa/buffer/meta.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -146,8 +151,218 @@ static void demosaic_nv12_scaled(const uint8_t *s, int stride, uint8_t *d,
     }
 }
 
-static GstElement *pipeline = NULL;
-static GstElement *appsrc = NULL;
+/* Native publication: trigger-driven synchronous data-loop processing.
+ * No capture, demosaic, allocation, logging or mutex waits in process(). */
+static struct pw_thread_loop *pw_loop = NULL;
+static struct pw_context *pw_context = NULL;
+static struct pw_core *pw_core = NULL;
+static struct pw_stream *pw_stream = NULL;
+static struct spa_hook pw_stream_listener;
+
+/* Single capture-thread producer, single RT callback consumer. A slot is
+ * immutable from release-publishing head until acquire-observing tail. */
+#define PUB_SLOTS 8
+static uint8_t *pub_frame;
+static size_t pub_size;
+static uint64_t pub_sequences[PUB_SLOTS];
+static int64_t pub_times[PUB_SLOTS];
+static unsigned pub_head, pub_tail;
+static uint64_t pub_full, pub_inactive, pub_stale;
+static unsigned pub_active, pub_generation;
+static unsigned pub_generations[PUB_SLOTS];
+static int pub_ow = 1920, pub_oh = 1080;
+static uint64_t pub_nobuf = 0;            /* triggers where no pw_buffer was available */
+static uint64_t pub_nobuf_busy = 0;       /* consumer still owns the buffer */
+static uint64_t pub_nobuf_empty = 0;      /* ... because the pool was empty */
+static uint64_t pub_queued = 0;           /* pw_buffers successfully queued */
+static uint64_t pub_triggers = 0;
+
+static void pw_on_state_changed(void *userdata, enum pw_stream_state old,
+                                enum pw_stream_state state, const char *error) {
+    (void)userdata; (void)old;
+    if (state == PW_STREAM_STATE_STREAMING) {
+        __atomic_add_fetch(&pub_generation, 1, __ATOMIC_RELEASE);
+        __atomic_store_n(&pub_active, 1, __ATOMIC_RELEASE);
+    } else __atomic_store_n(&pub_active, 0, __ATOMIC_RELEASE);
+    if (state == PW_STREAM_STATE_ERROR && error)
+        fprintf(stderr, "pw_stream error: %s\n", error);
+}
+
+/* Negotiate the buffer contract after the consumer picks the NV12 format:
+ * 8 buffers (the count the working graph used), a single contiguous block
+ * holding the whole NV12 frame (odd rows of 4:2:0 packed after the Y plane,
+ * as negotiated with pipewiresrc;
+ * both planes share one contiguous data block. */
+static void pw_on_param_changed(void *userdata, uint32_t id, const struct spa_pod *param) {
+    (void)userdata;
+    if (param == NULL || id != SPA_PARAM_Format) return;
+    uint8_t buffer[1024];
+    struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
+    const struct spa_pod *params[3];
+    uint32_t n = 0;
+    size_t ysize = (size_t)pub_ow * pub_oh;
+    size_t uvsize = ysize / 2;
+    params[n++] = spa_pod_builder_add_object(&b,
+        SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers,
+        SPA_PARAM_BUFFERS_buffers, SPA_POD_CHOICE_RANGE_Int(8, 2, 32),
+        SPA_PARAM_BUFFERS_blocks,  SPA_POD_Int(1),
+        SPA_PARAM_BUFFERS_size,    SPA_POD_Int((int32_t)(ysize + uvsize)),
+        SPA_PARAM_BUFFERS_stride,  SPA_POD_Int(pub_ow),
+        SPA_PARAM_BUFFERS_dataType, SPA_POD_CHOICE_FLAGS_Int((1 << SPA_DATA_MemFd) |
+                                                              (1 << SPA_DATA_MemPtr)));
+    params[n++] = spa_pod_builder_add_object(&b,
+        SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
+        SPA_PARAM_META_type, SPA_POD_Id(SPA_META_Header),
+        SPA_PARAM_META_size, SPA_POD_Int(sizeof(struct spa_meta_header)));
+    params[n++] = spa_pod_builder_add_object(&b,
+        SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
+        SPA_PARAM_META_type, SPA_POD_Id(SPA_META_VideoCrop),
+        SPA_PARAM_META_size, SPA_POD_Int(sizeof(struct spa_meta_region)));
+    pw_stream_update_params(pw_stream, params, n);
+}
+
+/* Called on the PipeWire data loop before the triggered cycle consumes
+ * the queued frame. A busy buffer remains owned by its consumer. */
+static void pw_on_process(void *userdata) {
+    (void)userdata;
+    __atomic_add_fetch(&pub_triggers, 1, __ATOMIC_RELAXED);
+    unsigned tail = __atomic_load_n(&pub_tail, __ATOMIC_RELAXED);
+    unsigned head = __atomic_load_n(&pub_head, __ATOMIC_ACQUIRE);
+    unsigned generation = __atomic_load_n(&pub_generation, __ATOMIC_ACQUIRE);
+    while (tail != head && pub_generations[tail % PUB_SLOTS] != generation) {
+        tail++; pub_stale++;
+        __atomic_store_n(&pub_tail, tail, __ATOMIC_RELEASE);
+    }
+    if (tail == head) return;
+    struct pw_buffer *b = pw_stream_dequeue_buffer(pw_stream);
+    if (b == NULL) {
+        __atomic_add_fetch(&pub_nobuf, 1, __ATOMIC_RELAXED);
+        if (errno == EBUSY) __atomic_add_fetch(&pub_nobuf_busy, 1, __ATOMIC_RELAXED);
+        else __atomic_add_fetch(&pub_nobuf_empty, 1, __ATOMIC_RELAXED);
+        return;
+    }
+    struct spa_buffer *buf = b->buffer;
+    struct spa_data *d = &buf->datas[0];
+    size_t framesz = (size_t)pub_ow * pub_oh * 3 / 2;
+    if (d->data == NULL || d->chunk == NULL) { pw_stream_queue_buffer(pw_stream, b); return; }
+    d->chunk->offset = 0;
+    d->chunk->stride = pub_ow;
+    d->chunk->size = (uint32_t)framesz;
+    uint8_t *dst = (uint8_t *)d->data + d->chunk->offset;
+    unsigned slot = tail % PUB_SLOTS;
+    memcpy(dst, pub_frame + slot * pub_size, framesz);
+    uint64_t seq = pub_sequences[slot];
+    int64_t pts = pub_times[slot];
+    struct spa_meta_header *h = spa_buffer_find_meta_data(buf, SPA_META_Header, sizeof(*h));
+    if (h) {
+        h->flags = 0;
+        h->offset = 0;
+        h->pts = pts;
+        h->dts_offset = 0;
+        h->seq = seq;
+    }
+    __atomic_add_fetch(&pub_queued, 1, __ATOMIC_RELAXED);
+    pw_stream_queue_buffer(pw_stream, b);
+    __atomic_store_n(&pub_tail, tail + 1, __ATOMIC_RELEASE);
+}
+
+static const struct pw_stream_events pw_stream_events = {
+    PW_VERSION_STREAM_EVENTS,
+    .state_changed = pw_on_state_changed,
+    .param_changed = pw_on_param_changed,
+    .process = pw_on_process,
+};
+
+/* Create the org.nuxel.Camera.main Video/Source node (no data flow yet). */
+static int pw_publisher_start(const char *node_name, const char *dev,
+                              int ow, int oh, int iw, int ih) {
+    pub_ow = ow; pub_oh = oh;
+    pub_size = (size_t)ow * oh * 3 / 2;
+    pub_frame = calloc(PUB_SLOTS, pub_size);
+    if (!pub_frame) return -1;
+    pub_head = pub_tail = 0;
+    pw_init(NULL, NULL);
+    /* A pw_thread_loop owns the connection: the core/registry/node-export
+     * exchanges need a running loop, exactly like the pipewire video-src
+     * example and the GStreamer pipewire core. */
+    pw_loop = pw_thread_loop_new("nuxel-isp-pw", NULL);
+    if (!pw_loop) return -1;
+    pw_context = pw_context_new(pw_thread_loop_get_loop(pw_loop), NULL, 0);
+    if (!pw_context) return -1;
+
+    pw_core = pw_context_connect(pw_context, NULL, 0);
+    if (!pw_core) return -1;
+    struct pw_properties *props = pw_properties_new(
+        PW_KEY_NODE_NAME, node_name,
+        PW_KEY_NODE_DESCRIPTION, "Nuxel-Camera",
+        PW_KEY_MEDIA_CLASS, "Video/Source",
+        PW_KEY_MEDIA_ROLE, "Camera",
+        PW_KEY_DEVICE_API, "v4l2",
+        "api.v4l2.path", dev,
+        "api.v4l2.cap.driver", "exynos9820-csis",
+        "api.v4l2.cap.card", "Nuxel-Camera",
+        PW_KEY_NODE_SUPPORTS_REQUEST, "1",
+        NULL);
+    pw_stream = pw_stream_new(pw_core, "nuxel-isp", props);
+    if (!pw_stream) return -1;
+    pw_thread_loop_lock(pw_loop);
+    pw_stream_add_listener(pw_stream, &pw_stream_listener, &pw_stream_events, NULL);
+    pw_thread_loop_unlock(pw_loop);
+    uint8_t buffer[1024];
+    struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
+    struct spa_rectangle size = SPA_RECTANGLE((uint32_t)ow, (uint32_t)oh);
+    struct spa_fraction fps = SPA_FRACTION(30, 1);
+    const struct spa_pod *params[1];
+    params[0] = spa_pod_builder_add_object(&b,
+        SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
+        SPA_FORMAT_mediaType,    SPA_POD_Id(SPA_MEDIA_TYPE_video),
+        SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
+        SPA_FORMAT_VIDEO_format, SPA_POD_Id(SPA_VIDEO_FORMAT_NV12),
+        SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
+        SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps));
+    pw_thread_loop_lock(pw_loop);
+    int crc = pw_stream_connect(pw_stream, PW_DIRECTION_OUTPUT, PW_ID_ANY,
+                                PW_STREAM_FLAG_DRIVER | PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_RT_PROCESS,
+                                params, 1);
+    pw_thread_loop_unlock(pw_loop);
+    if (crc < 0)
+        return -1;
+    if (pw_thread_loop_start(pw_loop) < 0) return -1;
+    (void)iw; (void)ih;
+    return 0;
+}
+
+/* Publish a finished NV12 frame: copy it into the shared publish slot and
+ * trigger one graph cycle.  Never blocks on the pool. */
+static void pw_publisher_push(const uint8_t *nv12, uint64_t seq, int64_t pts) {
+    if (!__atomic_load_n(&pub_active, __ATOMIC_ACQUIRE)) { pub_inactive++; return; }
+    unsigned generation = __atomic_load_n(&pub_generation, __ATOMIC_ACQUIRE);
+    unsigned head = __atomic_load_n(&pub_head, __ATOMIC_RELAXED);
+    unsigned tail = __atomic_load_n(&pub_tail, __ATOMIC_ACQUIRE);
+    if (head - tail == PUB_SLOTS) { pub_full++; }
+    else {
+        unsigned slot = head % PUB_SLOTS;
+        memcpy(pub_frame + slot * pub_size, nv12, pub_size);
+        pub_generations[slot] = generation;
+        pub_sequences[slot] = seq;
+        pub_times[slot] = pts;
+        __atomic_store_n(&pub_head, head + 1, __ATOMIC_RELEASE);
+    }
+    pw_thread_loop_lock(pw_loop);
+    pw_stream_trigger_process(pw_stream);
+    pw_thread_loop_unlock(pw_loop);
+}
+
+static void pw_publisher_stop(void) {
+    if (pw_loop) pw_thread_loop_stop(pw_loop);
+    if (pw_loop) pw_thread_loop_lock(pw_loop);
+    if (pw_stream) { pw_stream_destroy(pw_stream); pw_stream = NULL; }
+    if (pw_core) { pw_core_disconnect(pw_core); pw_core = NULL; }
+    if (pw_loop) pw_thread_loop_unlock(pw_loop);
+    if (pw_context) { pw_context_destroy(pw_context); pw_context = NULL; }
+    if (pw_loop) { pw_thread_loop_destroy(pw_loop); pw_loop = NULL; }
+    if (pub_frame) { free(pub_frame); pub_frame = NULL; }
+}
 
 static void cleanup_v4l2(int fd, void **m, size_t *l, unsigned n) {
     unsigned type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -277,6 +492,12 @@ static void ae_update(AEState *ae, int sfd, chan_stats st) {
     ae->ae_updates++;
 }
 
+static double mono_now(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
 int main(int argc, char **argv) {
     /* Separate the engine's own flags from the positional capture/config
      * arguments so --ae/--subdev never shift the positional indices. */
@@ -328,52 +549,19 @@ int main(int argc, char **argv) {
         memset(&ae, 0, sizeof(ae));
     }
 
-    /* The engine's own --ae/--subdev flags are consumed above; do not hand
-     * argv to GStreamer (its GOption parse would try to interpret them). */
-    gst_init(NULL, NULL);
     /* When the preview is smaller than the captured mode the demosaic is
      * performed directly on the output grid (see demosaic_nv12_scaled) so
-     * the GStreamer videoscale stage is not needed: the 4HA 3104x2326 mode
-     * was 44 ms/frame through the full-res path, below its 24 fps source. */
+     * no separate videoscale stage is needed: the 4HA 3104x2326 mode was
+     * 44 ms/frame through the full-res path, below its 24 fps source. */
     int direct = (ow != iw || oh != ih);
-    char desc[1280];
-    if (direct) {
-        snprintf(desc, sizeof(desc),
-            "appsrc name=src is-live=true format=time block=false max-buffers=2 "
-            "leaky-type=2 max-bytes=0 "
-            "caps=video/x-raw,format=NV12,width=%d,height=%d,framerate=30/1 "
-            "! pipewiresink name=pw mode=provide use-bufferpool=false sync=false "
-            "processing-deadline=0 "
-            "stream-properties=\"props,node.name=%s,media.class=Video/Source,"
-            "media.role=Camera,device.api=v4l2,api.v4l2.path=%s,"
-            "api.v4l2.cap.driver=exynos9820-csis,api.v4l2.cap.card=Nuxel-Camera,"
-            "node.description=Nuxel-Camera\"",
-            ow, oh, node, dev);
-    } else {
-        snprintf(desc, sizeof(desc),
-            "appsrc name=src is-live=true format=time block=false max-buffers=2 "
-            "leaky-type=2 max-bytes=0 "
-            "caps=video/x-raw,format=NV12,width=%d,height=%d,framerate=30/1 "
-            "! videoconvert ! videoscale add-borders=false "
-            "! video/x-raw,format=NV12,width=%d,height=%d,framerate=30/1 "
-            "! pipewiresink name=pw mode=provide use-bufferpool=false sync=false "
-            "processing-deadline=0 "
-            "stream-properties=\"props,node.name=%s,media.class=Video/Source,"
-            "media.role=Camera,device.api=v4l2,api.v4l2.path=%s,"
-            "api.v4l2.cap.driver=exynos9820-csis,api.v4l2.cap.card=Nuxel-Camera,"
-            "node.description=Nuxel-Camera\"",
-            iw, ih, ow, oh, node, dev);
+    if (pw_publisher_start(node, dev, ow, oh, iw, ih) != 0) {
+        fprintf(stderr, "pw publisher start failed\n");
+        free(pos);
+        return 1;
     }
-    pipeline = gst_parse_launch(desc, NULL);
-    if (!pipeline) { fprintf(stderr, "pipeline parse failed\n"); return 1; }
-    appsrc = gst_bin_get_by_name(GST_BIN(pipeline), "src");
-    if (!appsrc) { fprintf(stderr, "appsrc missing\n"); gst_object_unref(pipeline); return 1; }
-    g_object_set(appsrc, "stream-type", 0, NULL); /* GST_APP_STREAM_TYPE_STREAM */
-
-    gst_element_set_state(pipeline, GST_STATE_PLAYING);
 
     int fd = open(dev, O_RDWR | O_NONBLOCK);
-    if (fd < 0) { perror("open"); gst_element_set_state(pipeline, GST_STATE_NULL); gst_object_unref(pipeline); return 1; }
+    if (fd < 0) { perror("open"); pw_publisher_stop(); free(pos); return 1; }
     struct v4l2_format f = {0}; f.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     f.fmt.pix.width = iw; f.fmt.pix.height = ih; f.fmt.pix.pixelformat = V4L2_PIX_FMT_SGRBG10; f.fmt.pix.field = V4L2_FIELD_NONE;
     if (ioctl(fd, VIDIOC_S_FMT, &f) < 0) { perror("S_FMT"); cleanup_v4l2(fd, NULL, NULL, 0); return 1; }
@@ -439,45 +627,36 @@ int main(int argc, char **argv) {
                 /* Rebuild the software gains from the converged grey-world AWB. */
                 build_lut(black, white, ae.cur_rg, 1.0, ae.cur_bg);
             }
-            int outw = direct ? ow : iw;
-            int outh = direct ? oh : ih;
             if (direct)
                 demosaic_nv12_scaled(scratch, iw * 2, nv12, iw, ih, ow, oh);
             else
                 demosaic_nv12(scratch, iw * 2, nv12, iw, ih);
-            if (frames == 0) t0 = (double)gst_util_get_timestamp() / GST_SECOND;
-            GstBuffer *gbuf = gst_buffer_new_allocate(NULL, (size_t)outw * outh * 3 / 2, NULL);
-            if (gbuf) {
-                GstMapInfo mi;
-                if (gst_buffer_map(gbuf, &mi, GST_MAP_WRITE)) {
-                    memcpy(mi.data, nv12, (size_t)outw * outh * 3 / 2);
-                    gst_buffer_unmap(gbuf, &mi);
-                }
-                GST_BUFFER_PTS(gbuf) = (GstClockTime)((double)(frames) * GST_SECOND / 30.0);
-                GST_BUFFER_DURATION(gbuf) = GST_SECOND / 30;
-                if (gst_app_src_push_buffer(GST_APP_SRC(appsrc), gbuf) != GST_FLOW_OK) {
-                    gst_buffer_unref(gbuf);
-                    break;
-                }
-            }
+            if (frames == 0) t0 = mono_now();
+            pw_publisher_push(nv12, b.sequence, (int64_t)b.timestamp.tv_sec * 1000000000 + (int64_t)b.timestamp.tv_usec * 1000);
             frames++;
         }
         if (ioctl(fd, VIDIOC_QBUF, &b) < 0) { break; }
     }
-    double t1 = (double)gst_util_get_timestamp() / GST_SECOND;
+    pw_publisher_stop();
+    double t1 = mono_now();
     double wall = frames > 0 ? (t1 - t0) : 0.0;
     fprintf(stderr, "isp: frames=%llu gaps=%llu converted=%llu src_frames=%llu "
-            "src_fps=%d step=%d wall=%.3fs fps=%.1f\n",
+            "src_fps=%d step=%d wall=%.3fs fps=%.1f "
+            "pw_triggers=%llu pw_queued=%llu pw_nobuf=%llu pw_nobuf_busy=%llu pw_nobuf_empty=%llu\n",
             (unsigned long long)frames, (unsigned long long)gaps,
             (unsigned long long)converted, (unsigned long long)src_frames,
-            src_fps, step, wall, wall > 0 ? frames / wall : 0.0);
+            src_fps, step, wall, wall > 0 ? frames / wall : 0.0,
+            (unsigned long long)__atomic_load_n(&pub_triggers, __ATOMIC_RELAXED),
+            (unsigned long long)__atomic_load_n(&pub_queued, __ATOMIC_RELAXED),
+            (unsigned long long)__atomic_load_n(&pub_nobuf, __ATOMIC_RELAXED),
+            (unsigned long long)__atomic_load_n(&pub_nobuf_busy, __ATOMIC_RELAXED),
+            (unsigned long long)__atomic_load_n(&pub_nobuf_empty, __ATOMIC_RELAXED));
 
-    if (appsrc) { gst_app_src_end_of_stream(GST_APP_SRC(appsrc)); gst_object_unref(appsrc); appsrc = NULL; }
-    gst_element_set_state(pipeline, GST_STATE_NULL);
-    gst_object_unref(pipeline);
+    fprintf(stderr, "pub: full=%llu pending=%u inactive=%llu stale=%llu\n", (unsigned long long)pub_full, pub_head-pub_tail, (unsigned long long)pub_inactive, (unsigned long long)pub_stale);
     cleanup_v4l2(fd, m, l, r.count);
     free(scratch); free(nv12);
     if (sfd >= 0) close(sfd);
     free(pos);
+    pw_deinit();
     return 0;
 }
