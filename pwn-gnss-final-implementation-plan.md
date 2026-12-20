@@ -187,3 +187,34 @@ remain unverified.  No fabricated acceptance is claimed.
    capture the genuine RPC-30/31 application response.
 
 No live handset mutation this session; kernel #17 unchanged.
+
+## Operation XXXIII session-2 checkpoint (2026-12-20)
+
+### Resolved this session (committed + pushed)
+1. **Transaction wire format recovered** (resolves the long-standing §5
+   "bit-buffer vtable semantics" gap in PWN-GNSS-TRANSACTION-SERIALIZER.md):
+   builder vtable 0x79e530 full slot map, Complete→SendTransaction→PacketManager
+   flush→forwarder(mgr+0x10)→[mgr+0x3b48]=cb_obj→cb_obj.vtable[+24] send chain,
+   and AddMethodData's 16-bit-accumulator bit-packing (5-bit method / 11-bit
+   length).  See PWN-GNSS-TRANSACTION-SERIALIZER.md §12.
+2. **Corrected the native serializer**: `records_to_dac` (SetDacData u8-length
+   DAC feed with leading flags byte) was wrongly wrapped into the 0x8002
+   envelope.  Added `records_to_wire` + byte-exact `_method_header`; the 0x8002
+   inner payload now carries the wire format, so the 904-byte common-params
+   record (JD 4/15) is representable.  121 nuxel-gnss tests (was 114).
+3. **NV-RAM transport channel resolved**: `[this+136].vtable[+40]` send
+   (distinct from the MEIF codec→cb_obj[+24] path).  PWN-GNSS-TRANSACTION-
+   SERIALIZER.md §13.
+4. Reconciled the live handset (restored nuxel-ssp-bridge after the session-1
+   reboot; firmware/sensors/cameras re-verified, zero failed units).
+
+### Precise next executable action
+- The acquisition-harness 271-record byte-exact capture faults in libc++ vector
+  growth (not protocol) — confirmation only, non-blocking for the wire format.
+- **Live gate unchanged**: wire the recovered init sequence (NV-RAM query via
+  [this+136].vtable[+40] + SetAsicParams + records_to_wire 0x8002 + RF + sat +
+  get_version) through the shared owner, and capture a genuine correlated
+  RPC-30/31 application payload.  Transport ACKs alone do not qualify.
+
+No live GNSS fix, satellite observation, provider/GeoClue, Settings/QS, Maps,
+Weather, or reboot-persistence gate was obtained; none is claimed.
