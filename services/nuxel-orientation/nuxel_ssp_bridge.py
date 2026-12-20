@@ -515,7 +515,8 @@ def _gnss_reliable_generation():
     try:
         with open("/run/nuxel-mcu/state.json") as f:
             st = _json.load(f)
-        return "%s:%s" % (st.get("boot_id", ""), st.get("serial", ""))
+        return "%s:%s:%s" % (st.get("boot_id", ""), st.get("serial", ""),
+                             st.get("updated_at", ""))
     except (OSError, ValueError, TypeError):
         return ""
 
