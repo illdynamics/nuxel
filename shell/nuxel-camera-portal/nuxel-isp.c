@@ -340,6 +340,7 @@ int main(int argc, char **argv) {
     if (direct) {
         snprintf(desc, sizeof(desc),
             "appsrc name=src is-live=true format=time block=false max-buffers=2 "
+            "leaky-type=2 max-bytes=0 "
             "caps=video/x-raw,format=NV12,width=%d,height=%d,framerate=30/1 "
             "! pipewiresink name=pw mode=provide use-bufferpool=false sync=false "
             "processing-deadline=0 "
@@ -351,6 +352,7 @@ int main(int argc, char **argv) {
     } else {
         snprintf(desc, sizeof(desc),
             "appsrc name=src is-live=true format=time block=false max-buffers=2 "
+            "leaky-type=2 max-bytes=0 "
             "caps=video/x-raw,format=NV12,width=%d,height=%d,framerate=30/1 "
             "! videoconvert ! videoscale add-borders=false "
             "! video/x-raw,format=NV12,width=%d,height=%d,framerate=30/1 "
