@@ -219,3 +219,188 @@ def test_expired_pending_query_publishes_timeout_without_rx(tmp_path):
                       "error": "version response timeout"}
     assert b._gnss_pending is None
     assert b._expire_gnss_pending() is False
+
+
+def test_reliable_nack_retries_once_at_reported_base_plus_one(tmp_path):
+    """The MCU NACK detail is its last-accepted reliable seq (vendor 0x40674).
+
+    A bridge whose first reliable sequence is stale (e.g. it restarted after a
+    firmware load) must continue at the peer's base+1 and retry the same
+    correlated request exactly once.
+    """
+    b = _make_bridge(str(tmp_path))
+    bridge.GNSS_RELIABLE_PATH = os.path.join(str(tmp_path), "reliable.json")
+    b._gnss_reliable_seq = 0
+    b._gnss_pending = {
+        "token": "t-nack", "seq": 7, "tl_seq": 170, "reliable_seq": 0,
+        "retried": False, "meif_seq_on_wire": 8,
+        "firmware_generation": "gen-1",
+        "deadline": __import__("time").monotonic() + 5,
+    }
+    # F_ACK (bit0, detail = acked packet seq) | F_REL_NACK (bit3, detail = 0).
+    nack = bridge._gnss_tl.build_frame(
+        200, b"", bridge.F_ACK | bridge.F_REL_NACK,
+        {bridge.F_ACK: 170, bridge.F_REL_NACK: 0})
+    os.write(b.tty_fd, nack)
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    b._drain_gnss_tty_rx()
+    assert b._gnss_reliable_seq == 1
+    assert b._gnss_pending["reliable_seq"] == 1
+    assert b._gnss_pending["retried"] is True
+    # The retried request was written to the tty with reliable seq 1.
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    sent = os.read(b.tty_fd, 4096)
+    pkts = bridge._gnss_tl.TransportLayerParser().push(sent)
+    assert len(pkts) >= 1 and pkts[-1]["reliable_seq"] == 1
+    assert pkts[-1]["flags"] & bridge.F_RELIABLE
+    # A second NACK must not loop (retried already True).
+    os.lseek(b.tty_fd, 0, os.SEEK_END)
+    nack2 = bridge._gnss_tl.build_frame(
+        201, b"", bridge.F_ACK | bridge.F_REL_NACK,
+        {bridge.F_ACK: 171, bridge.F_REL_NACK: 0})
+    os.write(b.tty_fd, nack2)
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    b._drain_gnss_tty_rx()
+    assert b.stats.get("gnss_reliable_retry") == 1
+
+
+def test_reliable_ack_advances_shared_session_seq(tmp_path):
+    """A reliable ACK detail pins the next sequence (detail+1 mod 256)."""
+    b = _make_bridge(str(tmp_path))
+    bridge.GNSS_RELIABLE_PATH = os.path.join(str(tmp_path), "reliable.json")
+    b._gnss_reliable_seq = 0
+    ack = bridge._gnss_tl.build_frame(
+        10, b"", bridge.F_ACK | bridge.F_REL_ACK,
+        {bridge.F_ACK: 170, bridge.F_REL_ACK: 1})
+    os.write(b.tty_fd, ack)
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    b._drain_gnss_tty_rx()
+    assert b._gnss_reliable_seq == 2
+    assert json.load(open(bridge.GNSS_RELIABLE_PATH))["next"] == 2
+
+
+def _make_init_request(tmp, wire_hex, token="t-init", seq=0, kind="init"):
+    return {"token": token, "kind": kind, "seq": seq,
+            "wire_hex": wire_hex, "firmware_generation": "g1"}
+
+
+def test_drain_gnss_ipc_init_sends_8002_wrapped_rpc30(tmp_path):
+    """An init request emits one 0x8002-wrapped RPC-30 reliable transaction."""
+    import time as _time
+    b = _make_bridge(str(tmp_path))
+    bridge.GNSS_REQUEST_PATH = os.path.join(str(tmp_path), "req.json")
+    bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "res.json")
+    bridge.GNSS_RELIABLE_PATH = os.path.join(str(tmp_path), "rel.json")
+    bridge.GNSS_AUTH_GATE = os.path.join(str(tmp_path), "auth")
+    open(bridge.GNSS_AUTH_GATE, "w").close()
+    # the shared-owner lease reads /run/nuxel-mcu; redirect it for the test
+    old_env = os.environ.get("NUXEL_MCU_RUNTIME_DIR")
+    os.environ["NUXEL_MCU_RUNTIME_DIR"] = os.path.join(str(tmp_path), "mcu")
+    b._gnss_reliable_seq = 5
+    # a 2-record wire stream (2y method/sub/payload each)
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "services/nuxel-gnss/src"))
+    from nuxel_gnss_transaction import RpcRecord, records_to_wire
+    wire = records_to_wire([RpcRecord(4, 2, b"\x01" * 8), RpcRecord(4, 4, b"\x02" * 8)])
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_init_request(str(tmp_path), wire.hex()), fh)
+    b._drain_gnss_ipc()
+    assert b._gnss_pending is not None
+    assert b._gnss_pending["kind"] == "init"
+    assert b._gnss_pending["reliable_seq"] == 5
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    sent = os.read(b.tty_fd, 8192)
+    pkts = bridge._gnss_tl.TransportLayerParser().push(sent)
+    assert len(pkts) == 1
+    pkt = pkts[0]
+    assert pkt["reliable_seq"] == 5 and pkt["flags"] & bridge.F_RELIABLE
+    rpcs = bridge._gnss_tl.parse_rpc_payload(pkt["payload"])
+    assert rpcs[0][0] == 30
+    body = rpcs[0][1]
+    assert struct.unpack("<H", body[:2])[0] == len(body) - 2
+    meif = body[2:]
+    assert meif.startswith(b"\xa5\x93") and meif.endswith(b"\xa5\x68")
+    # unescape the a5 stuffing -> envelope msg id 0x8002
+    raw = meif[2:-2].replace(b"\xa5\xa5", b"\xa5")
+    assert struct.unpack("<H", raw[:2])[0] == 0x8002
+    if old_env is None:
+        os.environ.pop("NUXEL_MCU_RUNTIME_DIR", None)
+    else:
+        os.environ["NUXEL_MCU_RUNTIME_DIR"] = old_env
+
+
+def test_init_correlated_response_is_captured_raw(tmp_path):
+    """A correlated RPC-31 response to an init txn is captured (never invented)."""
+    b = _make_bridge(str(tmp_path))
+    bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "res.json")
+    b._gnss_pending = {
+        "token": "t-init", "kind": "init", "seq": 3, "tl_seq": 10,
+        "reliable_seq": 5, "retried": False,
+        "meif_seq_on_wire": 4, "firmware_generation": "g1",
+        "deadline": __import__("time").monotonic() + 5,
+    }
+    meif = _response_meif(4, (0x11, 0x22, 0x33, 0x04050607))
+    wire = bridge._gnss_tl.build_frame(
+        11, bridge.rpc_record(bridge.RPC_NAVIGATION_RESPONSE,
+                              struct.pack("<H", len(meif)) + meif), 0)
+    os.write(b.tty_fd, wire)
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    b._drain_gnss_tty_rx()
+    result = json.load(open(bridge.GNSS_RESULT_PATH))
+    assert result["ok"] is True and result["correlated"] is True
+    assert result["kind"] == "init"
+    assert result["meif_msg_id"] == 0x8002
+    assert result["rpc31_hex"]
+
+
+def test_init_large_meif_is_chunked_at_1000_bytes(tmp_path):
+    """Vendor lhd chunks the a5 MEIF stream into <=1000-byte RPC-30 pieces."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "services/nuxel-gnss/src"))
+    from nuxel_gnss_transaction import RpcRecord, records_to_wire
+    b = _make_bridge(str(tmp_path))
+    bridge.GNSS_REQUEST_PATH = os.path.join(str(tmp_path), "req.json")
+    bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "res.json")
+    bridge.GNSS_RELIABLE_PATH = os.path.join(str(tmp_path), "rel.json")
+    bridge.GNSS_AUTH_GATE = os.path.join(str(tmp_path), "auth")
+    open(bridge.GNSS_AUTH_GATE, "w").close()
+    old_env = os.environ.get("NUXEL_MCU_RUNTIME_DIR")
+    os.environ["NUXEL_MCU_RUNTIME_DIR"] = os.path.join(str(tmp_path), "mcu")
+    b._gnss_reliable_seq = 7
+    # 101 x 8-byte records -> wire 1111 -> meif 1136 -> 2 chunks (1000 + 136)
+    wire = records_to_wire([RpcRecord(4, 1, b"\x07" * 8) for _ in range(101)])
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump({"token": "t-chunk", "kind": "init", "seq": 3,
+                   "wire_hex": wire.hex(), "firmware_generation": "g"}, fh)
+    b._drain_gnss_ipc()
+    assert b._gnss_pending["chunk_index"] == 0
+    assert len(b._gnss_pending["init_chunks"]) == 2
+    assert len(b._gnss_pending["init_chunks"][0]) == 1000
+    assert 0 < len(b._gnss_pending["init_chunks"][1]) < 1000
+    # the first chunk went out
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    sent = os.read(b.tty_fd, 8192)
+    pkts = bridge._gnss_tl.TransportLayerParser().push(sent)
+    assert len(pkts) == 1 and pkts[0]["reliable_seq"] == 7
+    rpcs = bridge._gnss_tl.parse_rpc_payload(pkts[0]["payload"])
+    assert rpcs[0][0] == 30
+    assert struct.unpack("<H", rpcs[0][1][:2])[0] == 1000
+    # a reliable ACK for chunk 0 must trigger chunk 1 at reliable seq 8
+    ack = bridge._gnss_tl.build_frame(
+        20, b"", bridge.F_ACK | bridge.F_REL_ACK,
+        {bridge.F_ACK: 1, bridge.F_REL_ACK: 7})
+    os.write(b.tty_fd, ack)
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    b._drain_gnss_tty_rx()
+    assert b._gnss_pending["chunk_index"] == 1
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    sent2 = os.read(b.tty_fd, 8192)
+    pkts2 = bridge._gnss_tl.TransportLayerParser().push(sent2)
+    tx = [p for p in pkts2 if p.get("reliable")][-1]
+    assert tx["reliable_seq"] == 8
+    rpcs2 = bridge._gnss_tl.parse_rpc_payload(tx["payload"])
+    assert struct.unpack("<H", rpcs2[0][1][:2])[0] == len(b._gnss_pending["init_chunks"][1])
+    if old_env is None:
+        os.environ.pop("NUXEL_MCU_RUNTIME_DIR", None)
+    else:
+        os.environ["NUXEL_MCU_RUNTIME_DIR"] = old_env

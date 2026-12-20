@@ -80,10 +80,15 @@ for _d in _GNSS_SRC_DIRS:
 try:
     import nuxel_gnss_version as _gnss_version
     import nuxel_bbd_tl as _gnss_tl
+    try:
+        import nuxel_meif_8002 as _gnss_meif
+    except ImportError:
+        _gnss_meif = None
 except ImportError:
     # The GNSS serializer lives next door in nuxel-gnss/src; add it when present.
     _gnss_version = None
     _gnss_tl = None
+    _gnss_meif = None
 
 BBD_SENSOR = "/dev/bbd_sensor"
 BBD_CONTROL = "/dev/bbd_control"
@@ -133,6 +138,21 @@ RPC_NAVIGATION_RESPONSE = 31  # IRpcNavigationResponse_Data (MCU -> AP GNSS)
 GNSS_REQUEST_PATH = "/run/nuxel-mcu/gnss-version-request.json"
 GNSS_RESULT_PATH = "/run/nuxel-mcu/gnss-version-result.json"
 GNSS_AUTH_GATE = "/run/nuxel/ssp-06_01/gnss-owner-authorized"
+# The MCU's transport-layer reliable receive state is shared by every RPC
+# carried on /dev/ttyBCM (the firmware loader's MemoryWrite queue and the
+# GNSS RPC-30 channel live in the same TL session).  After a fresh firmware
+# load + application start the loader's last reliable packet was the
+# post-start GetVersion at sequence 0, so the next reliable sequence the MCU
+# accepts is 1.  Persist the next value per boot so a bridge restart continues
+# the same TL session rather than restarting at 0 (which the MCU rejects with
+# F_ACK|F_REL_NACK carrying its last accepted sequence).
+GNSS_RELIABLE_PATH = "/run/nuxel-mcu/gnss-reliable-seq.json"
+# Vendor lhd RPC-30 chunking: the MEIF byte stream (a5 93 ... a5 68) is cut
+# into <= 0x3e8-byte chunks (lhd 0x36068..0x36178: `cmp w8,#0x3e8; csel`),
+# each carried as its own RPC-30 message; the RPC engine rejects any RPC
+# record >= 0x400 bytes (lhd 0x3e514 `cmp w10,#0x400; b.lo`).  A larger MEIF
+# frame sent as one RPC-30 is silently dropped by the peer (no ACK, no NACK).
+GNSS_RPC30_CHUNK = 1000
 
 MAX_RPC_PAYLOAD = 2048
 MAX_PEER_FRAME = 1024
@@ -452,6 +472,37 @@ def classify_gnss_rx_frame(frame, payload):
     return "other", summary
 
 
+def _gnss_reliable_load():
+    """Read the next reliable sequence for the shared TL session.
+
+    The value is per-boot (tmpfs); the default 1 continues after the firmware
+    loader's post-start GetVersion at reliable sequence 0.  A NACK from the
+    MCU always overrides this via its reported last-accepted value.
+    """
+    try:
+        import json as _json
+        with open(GNSS_RELIABLE_PATH) as f:
+            doc = _json.load(f)
+        v = int(doc.get("next"))
+        if 0 <= v <= 255:
+            return v
+    except (OSError, ValueError, TypeError):
+        pass
+    return 1
+
+
+def _gnss_reliable_store(value):
+    """Persist the next reliable sequence (best effort, atomic)."""
+    try:
+        import json as _json
+        tmp = GNSS_RELIABLE_PATH + ".tmp"
+        with open(tmp, "w") as f:
+            _json.dump({"next": int(value) & 0xFF}, f)
+        os.replace(tmp, GNSS_RELIABLE_PATH)
+    except OSError:
+        pass
+
+
 class Bridge:
     def __init__(self, args):
         self.args = args
@@ -461,11 +512,14 @@ class Bridge:
         self.rx_buf = bytearray()
         self.tx_seq = 0
         self._gnss_pending = None
+        self._gnss_reliable_seq = _gnss_reliable_load()
         self._gnss_rx_buf = bytearray()
         self.meif_parser = _meif_rx.MeifFrameParser() if _meif_rx is not None else None
         self.meif_rx_frames = 0
         self.bounded_rx_chunks = deque(maxlen=64)
         self.bounded_rx_packets = deque(maxlen=64)
+        # bounded GNSS transaction timeline (tx / ack / nack / retry / timeout)
+        self.gnss_events = deque(maxlen=64)
         # Single TL demultiplexer for the shared /dev/ttyBCM stream.  The
         # kernel's bbd_rpc_lh.c already validates CRC, reliable sequence and
         # RPC framing, then hands *all* non-sensor packets (RPC-30/31 GNSS,
@@ -711,6 +765,7 @@ class Bridge:
             })
             self.stats["gnss_rx_packets"] = self._gnss_tl_packets
             self.stats["tty_rx_bytes"] = self._tty_rx_seen
+            self._gnss_handle_transport_ack(pkt)
             if pkt.get("internal"):
                 self._gnss_other_packets += 1
                 continue
@@ -732,6 +787,116 @@ class Bridge:
                 self._consume_gnss_tl_packet(pkt, rpc_id, rpc_data)
         return handled
 
+    def _gnss_event(self, **kw):
+        kw["t"] = time.monotonic()
+        self.gnss_events.append(kw)
+
+    def _gnss_send_init_chunk(self, pending, chunk, reliable_seq):
+        """Emit one MEIF chunk as an RPC-30 reliable packet (vendor chunking).
+
+        Each chunk is ``u16(len) + chunk`` inside an RPC-30 record, exactly as
+        ``lhd RpcTxNavigationEncoder::Data`` serializes one <=1000-byte piece
+        of the a5-framed MEIF stream.
+        """
+        tl_seq = self.tx_seq & 0xFF
+        record = _gnss_tl.build_rpc_packet(
+            RPC_NAVIGATION_REQUEST, struct.pack("<H", len(chunk)) + chunk)
+        wire = _gnss_tl.build_frame(tl_seq, record, F_RELIABLE,
+                                    {F_RELIABLE: reliable_seq})
+        self._write_all_tty(wire)
+        self.tx_seq = (self.tx_seq + 1) & 0xFF
+        self.stats["gnss_last_reliable_seq"] = reliable_seq
+        self._gnss_event(ev="tx_chunk", rel=reliable_seq, tl=tl_seq,
+                         idx=pending.get("chunk_index", 0), n=len(chunk))
+        if self.args.verbose:
+            log("gnss init chunk %d sent (rel=%d tl=%d len=%d)"
+                % (pending.get("chunk_index", 0), reliable_seq, tl_seq,
+                   len(chunk)))
+
+    def _gnss_handle_transport_ack(self, pkt):
+        """Track the MCU's TL reliable ACK/NACK for the shared session.
+
+        The MCU transport acknowledges a reliable packet with
+        ``F_ACK|F_REL_ACK`` whose detail is the reliable sequence it accepted,
+        or rejects an out-of-sequence packet with ``F_ACK|F_REL_NACK`` whose
+        detail is the last reliable sequence it accepted.  Both details pin
+        the next sequence the peer will accept: detail + 1 (mod 256).  The
+        vendor reliable queue semantics (lhd 0x40674) confirm this: a NACK
+        retires the prefix through the reported base and resends the suffix.
+        """
+        pending = getattr(self, "_gnss_pending", None)
+        rel_ack = pkt.get("reliable_ack_seq")
+        rel_nack = pkt.get("reliable_nack_seq")
+        if rel_ack is None and rel_nack is None:
+            return
+        if rel_ack is not None:
+            # The peer accepted a reliable packet: the session's next sequence
+            # is one past what it last accepted.
+            self._gnss_event(ev="rel_ack", seq=int(rel_ack),
+                             ack_seq=pkt.get("ack_seq"))
+            nxt = (int(rel_ack) + 1) & 0xFF
+            if nxt != self._gnss_reliable_seq:
+                self._gnss_reliable_seq = nxt
+                _gnss_reliable_store(nxt)
+                self.stats["gnss_reliable_seq"] = nxt
+            # Chunked init transaction: after the peer's reliable ACK for the
+            # current chunk, send the next chunk (vendor lhd 0x36068 loop).
+            chunks = (pending or {}).get("init_chunks") if pending else None
+            if chunks and pending.get("kind") == "init":
+                ci = pending.get("chunk_index", 0)
+                if ci + 1 < len(chunks):
+                    pending["chunk_index"] = ci + 1
+                    pending["reliable_seq"] = nxt
+                    pending["retried"] = False
+                    self._gnss_send_init_chunk(pending, chunks[ci + 1], nxt)
+                else:
+                    # all chunks accepted: application response should follow
+                    pending["deadline"] = time.monotonic() + 10.0
+            return
+        # NACK: the peer reports the last reliable sequence it accepted.
+        nxt = (int(rel_nack) + 1) & 0xFF
+        self._gnss_event(ev="rel_nack", base=int(rel_nack),
+                         ack_seq=pkt.get("ack_seq"))
+        self.stats["gnss_reliable_nack"] = int(rel_nack)
+        if nxt != self._gnss_reliable_seq:
+            self._gnss_reliable_seq = nxt
+            _gnss_reliable_store(nxt)
+            self.stats["gnss_reliable_seq"] = nxt
+        if pending is None or pending.get("retried"):
+            return
+        # Our reliable sequence was out of sequence: the transport told us the
+        # peer's base, so retry the SAME pending request exactly once at the
+        # sequence the peer expects (never an unbounded loop).
+        pending["retried"] = True
+        pending["reliable_seq"] = nxt
+        try:
+            tl_seq = self.tx_seq & 0xFF
+            if pending.get("kind") == "init" and pending.get("init_chunks"):
+                ci = pending.get("chunk_index", 0)
+                chunk = pending["init_chunks"][ci]
+                record = _gnss_tl.build_rpc_packet(
+                    RPC_NAVIGATION_REQUEST,
+                    struct.pack("<H", len(chunk)) + chunk)
+                wire = _gnss_tl.build_frame(
+                    tl_seq, record, F_RELIABLE, {F_RELIABLE: nxt})
+            else:
+                wire = _gnss_version.version_request(
+                    pending["seq"] & 0xFF, pending["seq"], tl_seq, nxt)
+            self._write_all_tty(wire)
+            self.tx_seq = (self.tx_seq + 1) & 0xFF
+            pending["deadline"] = time.monotonic() + 10.0
+            self.stats["gnss_reliable_retry"] = (
+                self.stats.get("gnss_reliable_retry", 0) + 1)
+            self._gnss_event(ev="retry", rel=nxt, tl=tl_seq)
+            if self.args.verbose:
+                log("gnss reliable NACK base=%d -> retry reliable_seq=%d tl=%d"
+                    % (rel_nack, nxt, tl_seq))
+        except OSError as exc:
+            self._publish_gnss_result({
+                "token": pending["token"], "ok": False,
+                "error": "reliable retry write failed: %s" % exc})
+            self._gnss_pending = None
+
     def _expire_gnss_pending(self):
         """Publish one timeout when an in-flight GNSS query passes its deadline.
 
@@ -745,6 +910,9 @@ class Bridge:
         if pending is None or time.monotonic() <= pending["deadline"]:
             return False
         try:
+            self._gnss_event(ev="timeout", kind=pending.get("kind"),
+                             seq=pending.get("seq"),
+                             rel=pending.get("reliable_seq"))
             self._publish_gnss_result({
                 "token": pending["token"], "ok": False,
                 "error": "version response timeout"})
@@ -760,10 +928,79 @@ class Bridge:
             return
         if self._expire_gnss_pending():
             return
-        result = self._decode_gnss_version_response(pending, data)
+        if pending.get("kind") == "init":
+            result = self._decode_gnss_init_response(pending, data)
+        else:
+            result = self._decode_gnss_version_response(pending, data)
         if result is not None:
             self._publish_gnss_result(result)
             self._gnss_pending = None
+
+    def _decode_gnss_init_response(self, pending, data):
+        """Correlate a response to an init transaction and record it raw.
+
+        The init transactions are ESW RPC records inside the same 0x8002
+        envelope as get_version.  Any correlated RPC-31 payload is captured
+        (bounded) as evidence; its semantics are then decoded offline.  A
+        response is only accepted when its envelope sequence matches the
+        request's on-wire sequence.  No payload is ever fabricated.
+        """
+        if not isinstance(data, (bytes, bytearray)) or len(data) < 2:
+            return None
+        blob = bytes(data)
+        declared = int.from_bytes(blob[:2], "little")
+        if declared == len(blob) - 2:
+            meif = blob[2:]
+        elif declared == len(blob):
+            meif = blob
+        else:
+            start = blob.find(b"\xa5\x93")
+            if start < 0:
+                return None
+            tail = blob.find(b"\xa5\x68", start + 2)
+            if tail < 0:
+                return None
+            meif = blob[start:tail + 2]
+        if not meif.startswith(b"\xa5\x93") or not meif.endswith(b"\xa5\x68"):
+            return None
+        raw = bytearray()
+        i = 2
+        end = len(meif) - 2
+        while i < end:
+            b = meif[i]
+            i += 1
+            if b == 0xA5:
+                if i >= end or meif[i] != 0xA5:
+                    return None
+                i += 1
+            raw.append(b)
+        raw = bytes(raw)
+        if len(raw) < 2:
+            return None
+        msg_id = int.from_bytes(raw[0:2], "little")
+        seq = int.from_bytes(raw[4:6], "little") if len(raw) >= 8 else None
+        if seq is not None and seq != pending.get("meif_seq_on_wire"):
+            log("gnss init stale response seq=%s expected=%s"
+                % (seq, pending.get("meif_seq_on_wire")))
+            return None
+        out = {
+            "token": pending["token"],
+            "kind": "init",
+            "ok": True,
+            "correlated": True,
+            "meif_msg_id": msg_id,
+            "meif_seq": seq,
+            "meif_seq_on_wire": pending.get("meif_seq_on_wire"),
+            "firmware_generation": pending.get("firmware_generation"),
+            "rpc31_len": len(blob),
+            # bounded raw capture (the strongest evidence: decoded offline)
+            "rpc31_hex": blob[:2048].hex(),
+        }
+        if msg_id == 0x8002 and len(raw) >= 10:
+            packet_len = int.from_bytes(raw[6:8], "little")
+            out["packet_len"] = packet_len
+            out["packet_hex"] = raw[8:8 + min(packet_len, 2048)].hex()
+        return out
 
     def _gnss_transport_ready(self):
         """True when the GNSS serializer + shared owner are both available."""
@@ -851,34 +1088,84 @@ class Bridge:
                              % lease.get("gnss_state")})
                 return
             seq = int(req.get("seq") or 0) & 0xFFFF
-            # Use the byte-exact, vendor-verified reliable request serializer.
-            # The TL sequence number is the bridge's own (continuous with the
-            # sensor RPC-32 stream on the same tty); the reliable sub-sequence
-            # and MEIF sequence are fresh per GNSS query.
-            #   version_meif(packet_sequence, meif_sequence) uses the low byte
-            #   of meif_sequence as the packet sequence; pass seq/seq.
+            kind = str(req.get("kind") or "version")
             tl_seq = self.tx_seq & 0xFF
-            reliable_seq = self.stats.get("gnss_requests", 0) & 0xFF
-            wire = _gnss_version.version_request(seq & 0xFF, seq, tl_seq, reliable_seq)
+            reliable_seq = self._gnss_reliable_seq & 0xFF
+            if kind == "init":
+                # Receiver-parameter transaction(s) from the recovered vendor
+                # walk: ``wire_hex`` is the records_to_wire stream of one
+                # GlMeSrdTransaction (one Complete per transaction).  It is
+                # wrapped in the 0x8002 envelope exactly as the PacketManager
+                # -> EncodeData -> WrapPacketAndSend chain does.
+                if _gnss_meif is None:
+                    self._publish_gnss_result({
+                        "token": token, "ok": False,
+                        "error": "nuxel_meif_8002 unavailable"})
+                    return
+                try:
+                    wire_payload = bytes.fromhex(str(req.get("wire_hex") or ""))
+                except ValueError:
+                    wire_payload = b""
+                if not wire_payload:
+                    self._publish_gnss_result({
+                        "token": token, "ok": False,
+                        "error": "init transaction wire_hex missing/invalid"})
+                    return
+                meif = _gnss_meif.build_full_meif_8002(seq & 0xFF, seq,
+                                                       wire_payload)
+                init_chunks = [meif[i:i + GNSS_RPC30_CHUNK]
+                               for i in range(0, len(meif), GNSS_RPC30_CHUNK)]
+                init_meif = meif
+                chunk0 = init_chunks[0]
+                record = _gnss_tl.build_rpc_packet(
+                    RPC_NAVIGATION_REQUEST,
+                    struct.pack("<H", len(chunk0)) + chunk0)
+                wire = _gnss_tl.build_frame(
+                    tl_seq, record, F_RELIABLE, {F_RELIABLE: reliable_seq})
+            else:
+                # Use the byte-exact, vendor-verified reliable request serializer.
+                # The TL sequence number is the bridge's own (continuous with the
+                # sensor RPC-32 stream on the same tty); the reliable sub-sequence
+                # and MEIF sequence are fresh per GNSS query.
+                #   version_meif(packet_sequence, meif_sequence) uses the low byte
+                #   of meif_sequence as the packet sequence; pass seq/seq.
+                kind = "version"
+                init_meif = None
+                init_chunks = None
+                wire = _gnss_version.version_request(seq & 0xFF, seq, tl_seq, reliable_seq)
             self._write_all_tty(wire)
             self.tx_seq = (self.tx_seq + 1) & 0xFF
             # Arm the correlated-receive state for this request (bounded).
+            # ``reliable_seq`` is the TL reliable sequence this request carries;
+            # the MCU's reliable ACK/NACK details are correlated against it.
             self._gnss_pending = {
                 "token": token,
+                "kind": kind,
                 "seq": seq,
+                "tl_seq": tl_seq,
+                "reliable_seq": reliable_seq,
+                "retried": False,
+                "wire_len": len(wire),
+                "init_meif": init_meif,
+                "init_chunks": init_chunks,
+                "chunk_index": 0,
                 "meif_seq_on_wire": (seq & 0xFF00) | ((seq + 1) & 0xFF),
                 "firmware_generation": firmware_gen,
                 "started": time.monotonic(),
                 "deadline": time.monotonic() + 10.0,
             }
             self.stats["gnss_requests"] = self.stats.get("gnss_requests", 0) + 1
+            self.stats["gnss_last_reliable_seq"] = reliable_seq
+            self.stats["gnss_last_kind"] = kind
+            self._gnss_event(ev="tx", kind=kind, seq=seq, rel=reliable_seq,
+                             tl=tl_seq, wire=len(wire))
             if self.args.verbose:
-                log("gnss version request sent (token=%s seq=%d tl=%d rel=%d wire=%d)"
-                    % (token, seq, tl_seq, reliable_seq, len(wire)))
+                log("gnss %s request sent (token=%s seq=%d tl=%d rel=%d wire=%d)"
+                    % (kind, token, seq, tl_seq, reliable_seq, len(wire)))
         except Exception as exc:
             self._publish_gnss_result({
                 "token": token, "ok": False, "error": str(exc)})
-            log("gnss version request failed: %s" % exc)
+            log("gnss request failed: %s" % exc)
 
     def _decode_gnss_version_response(self, pending, data):
         """Extract + correlate a version response from an RPC-30 payload."""
@@ -1022,6 +1309,7 @@ class Bridge:
                 "last_rx_rpc": self._gnss_last_rx_rpc,
                 "pending": bool(self._gnss_pending),
                 "recent_packets": list(self.bounded_rx_packets)[-8:],
+                "gnss_events": list(self.gnss_events)[-32:],
             }
             tmp = self._status_path + ".tmp"
             with open(tmp, "w") as fh:

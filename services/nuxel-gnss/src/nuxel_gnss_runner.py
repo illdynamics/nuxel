@@ -212,6 +212,12 @@ def version_query(seq: int = 0, timeout: float = 10.0) -> int:
     here = os.path.dirname(os.path.abspath(__file__))
     if here not in sys.path:
         sys.path.insert(0, here)
+    # The shared-owner module is deployed alongside the bridge at
+    # /usr/libexec/nuxel on the handset; make it importable from here too so
+    # the runner never depends on the caller's PYTHONPATH.
+    _owner_dir = "/usr/libexec/nuxel"
+    if os.path.isdir(_owner_dir) and _owner_dir not in sys.path:
+        sys.path.insert(0, _owner_dir)
     try:
         from nuxel_gnss_transport import (SharedOwnerVersionClient,
                                            version_result)
@@ -252,6 +258,79 @@ def version_query(seq: int = 0, timeout: float = 10.0) -> int:
         % (vr.meif_seq, vr.tl_seq, vr.reliable_seq, vr.firmware_generation))
     log("VERSION QUERY RESULT: PASS")
     return 0
+
+
+# --------------------------------------------------------------------------- #
+# Shared-owner receiver-parameter initialization transactions
+# --------------------------------------------------------------------------- #
+INIT_TXNS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "nuxel_gnss_init_transactions.json")
+
+
+def init_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False) -> int:
+    """Send the recovered receiver-parameter transactions through the sole owner.
+
+    Each transaction is one vendor ``GlMeSrdTransaction`` (one ``Complete``):
+    the offline-verified 271-record walk splits at Add counts
+    [12, 41, 70, 99, 126, 227, 271].  The bridge wraps each wire stream in the
+    0x8002 envelope and emits it as an RPC-30 reliable request.  A correlated
+    RPC-31 application response is recorded as evidence; a transport ACK alone
+    is NOT success.
+    """
+    import json
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    _owner_dir = "/usr/libexec/nuxel"
+    if os.path.isdir(_owner_dir) and _owner_dir not in sys.path:
+        sys.path.insert(0, _owner_dir)
+    try:
+        from nuxel_gnss_transport import SharedOwnerVersionClient
+        from nuxel_mcu_owner import firmware_generation
+    except ImportError as exc:
+        log("INIT SEND UNAVAILABLE: %s" % exc)
+        return 2
+    if not os.path.exists(AUTH_GATE):
+        log("INIT SEND REFUSED: owner authorization gate absent (%s)" % AUTH_GATE)
+        return 1
+    if not os.path.exists(MCU_STATE) or not _json(MCU_STATE, {}).get(
+            "firmware_loaded"):
+        log("INIT SEND REFUSED: MCU firmware not loaded")
+        return 1
+    try:
+        with open(INIT_TXNS_PATH) as fh:
+            doc = json.load(fh)
+        txns = doc["transactions"]
+    except (OSError, ValueError, KeyError) as exc:
+        log("INIT SEND UNAVAILABLE: %s" % exc)
+        return 2
+    generation = ""
+    try:
+        generation = firmware_generation()
+    except Exception:
+        pass
+    client = SharedOwnerVersionClient()
+    ok = 0
+    for i, txn in enumerate(txns):
+        wire = bytes.fromhex(txn["wire_hex"])
+        token = "init-%d-%d-%d" % (seq, i, int(time.time() * 1000))
+        result = client.request_init(token=token, seq=(seq + i) & 0xFFFF,
+                                     wire=wire, firmware_generation=generation,
+                                     timeout=timeout)
+        correlated = isinstance(result, dict) and result.get("correlated") is True
+        log("INIT TXN %d/%d: n=%d wire=%d -> %s"
+            % (i + 1, len(txns), txn.get("n"), len(wire),
+               "CORRELATED RESPONSE (msg_id=%s)" % result.get("meif_msg_id")
+               if correlated else "no application response (%s)"
+               % result.get("error", "none")))
+        if correlated:
+            ok += 1
+            log("  rpc31_hex=%s" % str(result.get("rpc31_hex", ""))[:400])
+        elif stop_on_timeout:
+            break
+    log("INIT SEND SUMMARY: %d/%d transactions got a correlated application response"
+        % (ok, len(txns)))
+    return 0 if ok else 1
 
 
 # --------------------------------------------------------------------------- #
@@ -312,6 +391,8 @@ def main(argv=None) -> int:
                     help="explicitly-authorized acquisition (fail closed)")
     ap.add_argument("--version-query", action="store_true",
                     help="send one gated RPC-30 application version query through the sole owner")
+    ap.add_argument("--init-send", action="store_true",
+                    help="send the recovered receiver-parameter init transactions through the sole owner")
     ap.add_argument("--seq", type=int, default=0,
                     help="RPC/MEIF sequence for --version-query")
     ap.add_argument("--duration", type=float, default=60.0,
@@ -320,7 +401,8 @@ def main(argv=None) -> int:
                     help="capture directory (acquisition only)")
     args = ap.parse_args(argv)
 
-    selected = [m for m in ("preflight", "dry_run", "acquire", "version_query")
+    selected = [m for m in ("preflight", "dry_run", "acquire", "version_query",
+                            "init_send")
                 if getattr(args, m)]
     if len(selected) != 1:
         ap.print_help()
@@ -336,6 +418,8 @@ def main(argv=None) -> int:
         return acquire(args.duration, args.capture_dir)
     if args.version_query:
         return version_query(args.seq)
+    if args.init_send:
+        return init_send(args.seq, args.duration)
     return 2
 
 

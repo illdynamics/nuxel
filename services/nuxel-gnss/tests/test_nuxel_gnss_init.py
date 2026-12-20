@@ -129,3 +129,48 @@ class TestInitMachine(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestInitTransactionsArtifact(unittest.TestCase):
+    """The 7 vendor GlMeSrdTransaction chunks (Complete boundaries) pinned."""
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        p = Path(__file__).resolve().parents[1] / "src" / "nuxel_gnss_init_transactions.json"
+        cls.doc = json.load(open(p))
+
+    def _parse_wire(self, w):
+        out = []
+        i = 0
+        while i < len(w):
+            b0, b1, b2 = w[i], w[i + 1], w[i + 2]
+            ln = b0 | ((b1 >> 6) << 8) | (((b1 >> 5) & 1) << 10)
+            m = b1 & 0x1F
+            out.append((m, b2, w[i + 3:i + 3 + ln], ln))
+            i += 3 + ln
+        return out
+
+    def test_seven_transactions_match_vendor_walk_digest(self):
+        import hashlib
+        import struct
+        recs = []
+        for t in self.doc["transactions"]:
+            recs += self._parse_wire(bytes.fromhex(t["wire_hex"]))
+        self.assertEqual(len(recs), 271)
+        self.assertEqual([t["n"] for t in self.doc["transactions"]],
+                         [12, 29, 29, 29, 27, 101, 44])
+        digest = hashlib.sha256(b"".join(
+            struct.pack("<III", m, s, n) + p for m, s, p, n in recs)).hexdigest()
+        # pinned in test_acquisition_driver_harness.py (the real walk)
+        self.assertEqual(digest,
+            "b5d6ddfed6d3c9dcd41c2806e3ebd31bc10cfaf5a663f4f9f661b637d41153cb")
+
+    def test_each_transaction_wire_matches_records_to_wire(self):
+        from nuxel_gnss_transaction import RpcRecord, records_to_wire
+        for t in self.doc["transactions"]:
+            w = bytes.fromhex(t["wire_hex"])
+            recs = self._parse_wire(w)
+            rebuilt = records_to_wire([RpcRecord(m, s, p) for m, s, p, _ in recs])
+            self.assertEqual(rebuilt, w)
+            self.assertEqual(len(w), t["wire_len"])

@@ -676,27 +676,19 @@ class SharedOwnerVersionClient:
         self._clock = clock
         self._sleep = sleep
 
-    def request_version(
-        self,
-        *,
-        token: str,
-        seq: int,
-        firmware_generation: str = "",
-        timeout: float = 10.0,
-    ) -> Dict:
-        """Ask the shared owner for one version transaction and wait bounded.
+    def request_document(self, doc: Dict, *, timeout: float = 10.0) -> Dict:
+        """Submit one shared-owner GNSS request document and wait bounded.
 
-        Returns the bridge's result document.  A successful result always has
-        ``ok == True`` and ``correlated == True``; timeout/refusal is a
-        structured ``ok == False`` document, never a fabricated response.
+        The bridge consumes the request file atomically and publishes a
+        result document carrying the same ``token``.  Failure is always an
+        explicit structured result, never a fabricated response.
         """
         import json
         import os
 
+        token = doc.get("token")
         if not token or not isinstance(token, str):
             raise TransportError("token required")
-        if type(seq) is not int or not 0 <= seq <= 0xFFFF:
-            raise TransportError("seq outside 0..65535")
         if not (0 < timeout <= 600):
             raise TransportError("timeout outside (0, 600]s")
         os.makedirs(os.path.dirname(self.request_path), exist_ok=True)
@@ -705,11 +697,6 @@ class SharedOwnerVersionClient:
             os.unlink(self.result_path)
         except OSError:
             pass
-        doc = {
-            "token": token,
-            "seq": seq,
-            "firmware_generation": str(firmware_generation or ""),
-        }
         tmp = self.request_path + ".tmp.%d" % os.getpid()
         with open(tmp, "w") as fh:
             json.dump(doc, fh)
@@ -728,8 +715,60 @@ class SharedOwnerVersionClient:
             "token": token,
             "ok": False,
             "correlated": False,
-            "error": "shared-owner version response timeout",
+            "error": "shared-owner response timeout",
         }
+
+    def request_version(
+        self,
+        *,
+        token: str,
+        seq: int,
+        firmware_generation: str = "",
+        timeout: float = 10.0,
+    ) -> Dict:
+        """Ask the shared owner for one version transaction and wait bounded.
+
+        Returns the bridge's result document.  A successful result always has
+        ``ok == True`` and ``correlated == True``; timeout/refusal is a
+        structured ``ok == False`` document, never a fabricated response.
+        """
+        if not token or not isinstance(token, str):
+            raise TransportError("token required")
+        if type(seq) is not int or not 0 <= seq <= 0xFFFF:
+            raise TransportError("seq outside 0..65535")
+        return self.request_document({
+            "token": token,
+            "seq": seq,
+            "firmware_generation": str(firmware_generation or ""),
+        }, timeout=timeout)
+
+    def request_init(
+        self,
+        *,
+        token: str,
+        seq: int,
+        wire: bytes,
+        firmware_generation: str = "",
+        timeout: float = 10.0,
+    ) -> Dict:
+        """Ask the shared owner to emit one receiver-parameter init transaction.
+
+        ``wire`` is the records_to_wire stream of one vendor GlMeSrdTransaction
+        (one Complete per transaction; see nuxel_gnss_init).  The bridge wraps
+        it in the 0x8002 envelope and transmits it as an RPC-30 reliable
+        request through the single /dev/ttyBCM owner.
+        """
+        if not isinstance(wire, (bytes, bytearray)) or not wire:
+            raise TransportError("init wire bytes required")
+        if type(seq) is not int or not 0 <= seq <= 0xFFFF:
+            raise TransportError("seq outside 0..65535")
+        return self.request_document({
+            "token": token,
+            "kind": "init",
+            "seq": seq,
+            "wire_hex": bytes(wire).hex(),
+            "firmware_generation": str(firmware_generation or ""),
+        }, timeout=timeout)
 
 
 def version_result(data: Dict) -> Optional[VersionResult]:
