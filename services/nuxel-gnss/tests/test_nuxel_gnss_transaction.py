@@ -10,8 +10,10 @@ from nuxel_gnss_transaction import (
     JD,
     SAT,
     RpcRecord,
+    _method_header,
     minimum_start_records,
     records_to_dac,
+    records_to_wire,
     verified_jd_records,
 )
 
@@ -64,6 +66,54 @@ class TestDacEncoding(unittest.TestCase):
     def test_payload_too_large_rejected(self):
         with self.assertRaises(ValueError):
             records_to_dac([RpcRecord(0, 0, b"\x00" * 256)])
+
+
+class TestMethodHeader(unittest.TestCase):
+    def test_short_payload_header_is_identity(self):
+        # For len<0x80 and method<0x20 the bit-packed header degenerates to
+        # [len, method, sub] (the same bytes the u8 DAC feed would carry).
+        self.assertEqual(_method_header(0x04, 0x02, 8), bytes((8, 0x04, 0x02)))
+
+    def test_method_low_five_bits(self):
+        self.assertEqual(_method_header(0x04, 0x02, 0)[1], 0x04)
+
+    def test_length_bits_8_9_packed_into_byte1_high(self):
+        # len 0x100 => bits 8..9 (=0b01) -> byte1 bits 6..7 => 0x40.
+        hdr = _method_header(0x00, 0x00, 0x100)
+        self.assertEqual(hdr[0], 0x00)          # len & 0xff
+        self.assertEqual(hdr[1] & 0xC0, 0x40)   # (len>>2)&0xc0 == 0x40
+        self.assertEqual(hdr[1] & 0x1F, 0x00)   # method 0
+
+    def test_length_bit_10_packed_into_byte1_bit5(self):
+        # len 0x400 => bit 10 set => byte1 bit 5 => 0x20.
+        hdr = _method_header(0x00, 0x00, 0x400)
+        self.assertEqual(hdr[1] & 0x20, 0x20)
+
+    def test_length_range_enforced(self):
+        with self.assertRaises(ValueError):
+            _method_header(0x00, 0x00, 0x800)     # 2048 > 0x7ff
+        with self.assertRaises(ValueError):
+            _method_header(0x20, 0x00, 0)         # method > 0x1f
+
+
+class TestWireEncoding(unittest.TestCase):
+    def test_wire_has_no_flags_byte(self):
+        recs = [RpcRecord(JD, 0x02, bytes.fromhex("0140301430000000"))]
+        wire = records_to_wire(recs)
+        # header(3) + 8-byte payload; no leading flags byte.
+        self.assertEqual(len(wire), 3 + 8)
+        self.assertEqual(wire[:3], bytes((8, JD, 0x02)))
+
+    def test_wire_matches_add_header_for_large_payload(self):
+        # A 904-byte common-params payload is representable in the 11-bit wire
+        # header but NOT in the u8 DAC feed.
+        recs = [RpcRecord(JD, 15, b"\x00" * 904)]
+        wire = records_to_wire(recs)
+        self.assertEqual(wire[:3], _method_header(JD, 15, 904))
+        self.assertEqual(len(wire), 3 + 904)
+        # And the DAC feed genuinely rejects it (documented limitation).
+        with self.assertRaises(ValueError):
+            records_to_dac(recs)
 
 
 if __name__ == "__main__":

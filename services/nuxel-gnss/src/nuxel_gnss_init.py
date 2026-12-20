@@ -41,6 +41,7 @@ from nuxel_gnss_transaction import (
     RpcRecord,
     verified_jd_records,
     records_to_dac,
+    records_to_wire,
 )
 from nuxel_meif_8002 import build_full_meif_8002
 from nuxel_rf_subtype import (
@@ -124,18 +125,32 @@ class InitPlan:
         return out
 
     def to_dac(self) -> bytes:
-        """Encode the init records as the DAC data the shared owner consumes."""
+        """Encode the init records as SetDacData DAC-feed data (u8 lengths).
+
+        This is the SetDacData *input* representation; it is NOT the wire
+        format.  See records_to_dac and records_to_wire for the distinction.
+        """
         return records_to_dac(self.all_records())
 
-    def to_meif_8002(self, packet_sequence: int, meif_sequence: int) -> bytes:
-        """Wrap the init DAC stream in the complete MEIF 0x8002 frame (layers 1..3).
+    def to_wire(self) -> bytes:
+        """Encode the init records in the final transaction wire format.
 
-        This is the *production* envelope for receiver-parameter/ASIC data
-        (GlMeSrdPacketManager 0xe0 packet -> 0x8002 -> 0x93a5), distinct from a
-        bare DAC write.  The RPC-30 TL reliable wrapping (layer 4) is applied by
-        the transport (nuxel_bbd_tl.build_frame), as for get_version.
+        Each Add() emits the 3-byte bit-packed method header + payload; this is
+        the byte stream the PacketManager 0xe0-frames for the 0x8002 envelope.
+        No per-record flags byte is present (unlike the DAC feed).
         """
-        return build_full_meif_8002(packet_sequence, meif_sequence, self.to_dac())
+        return records_to_wire(self.all_records())
+
+    def to_meif_8002(self, packet_sequence: int, meif_sequence: int) -> bytes:
+        """Wrap the init records in the complete MEIF 0x8002 frame (layers 1..3).
+
+        The inner payload is the *wire* transaction stream (records_to_wire),
+        not the SetDacData DAC feed.  The RPC-30 TL reliable wrapping (layer 4)
+        is applied by the transport (nuxel_bbd_tl.build_frame), as for
+        get_version.
+        """
+        return build_full_meif_8002(packet_sequence, meif_sequence,
+                                    self.to_wire())
 
 
 class InitMachine:
@@ -215,13 +230,13 @@ class InitMachine:
         if not self._dry_run and not self._authed:
             self._record(InitStage.ERROR, "init not authorized")
             raise RuntimeError("init not authorized")
-        dac = plan.to_dac()
+        wire = plan.to_wire()
         frame = plan.to_meif_8002(packet_sequence, meif_sequence)
         for stage in (InitStage.PROGRAM_RECEIVER_PARAMS,
                       InitStage.RF_FREQUENCY_PLAN,
                       InitStage.SAT_INIT):
-            self._record(stage, "%d bytes DAC -> %d-byte 0x8002 frame"
-                         % (len(dac), len(frame)))
+            self._record(stage, "%d wire-record bytes -> %d-byte 0x8002 frame"
+                         % (len(wire), len(frame)))
         if self._dry_run:
             self._record(InitStage.SET_ASIC_PARAMS, "dry-run: no transmit")
             return

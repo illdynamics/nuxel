@@ -430,3 +430,123 @@ bit-packed flush (Complete -> SendTransaction -> PacketManager buffer) is not
 executed during the walk. To capture the exact receiver-parameter inner packet
 bytes, Complete must be allowed to execute with a stubbed transport send
 (vtable +24 on [pm+152]) so the real bit-packer writes the 0xe0-framed body.
+
+---
+
+## 12. Session XXXIII-2 — bit-buffer vtable + transport-send chain recovered byte-exact
+
+2026-12-20 (Operation XXXIII, session 2).  This section resolves §5's first
+"unrecovered" bullet (the vtable +24/+32/+56/+352 semantics) and recovers the
+complete transport-send object chain from disassembly.
+
+### 12a. Builder vtable 0x79e530 (all slots, relocated values)
+
+Read from `.rela.dyn` (R_AARCH64_RELATIVE) applied at 0x79e530:
+
+| slot | addr | relocated target | role |
+|---|---|---|---|
+| +0 | 0x79e530 | 0x275050 | RTTI (typeinfo terminator) |
+| +8 | 0x79e538 | 0x275050 | RTTI |
+| +16 | 0x79e540 | 0x495338 | StartTransaction |
+| +24 | 0x79e548 | 0x495348 | AppendData |
+| +32 | 0x79e550 | 0x495368 | SendTransaction (Complete calls this) |
+| +40 | 0x79e558 | 0x495384 | IsBigEndian (`ldrb [x0,#32]; ret`) |
+| +48 | 0x79e560 | 0x285910 | (unused in walk) |
+| +56 | 0x79e568 | 0x285948 | accessor: `ldr x0,[x0,#24]; ret` => [builder+24] |
+
+The four dispatch slots (+16/+24/+32/+40) are THIN FORWARDERS: each does
+`ldr x0,[x0,#8]` (load `[builder+8]` = GlMeSrdPacketManager*) then tail-jumps
+to the packet-manager implementation (0x4969c8/0x497628 start, 0x496a98/
+0x497674 append, 0x496c64/0x4977a8 send), selected by `tbz w1,#0` (the reliable
+transport flag).  `builder+24` (reachable via slot +56) is the
+GlMeSrdAsicConfigIfc const*.
+
+The builder object itself is `mgr+0x20` (vtable 0x79e530), constructed by
+builder-ctor 0x495318 called from the transaction-manager ctor 0x494a98.
+
+### 12b. Complete → SendTransaction → PacketManager → transport send chain
+
+`Complete` (0x495674) for the already-started transaction:
+
+```
+4956d8: ldr x0,[x19,#24]      ; [txn+24] = builder
+4956e8: ldr x8,[x0]           ; builder vtable
+4956ec: ldr x8,[x8,#32]       ; slot +32 = SendTransaction (0x495368)
+4956f0: blr x8
+```
+
+`SendTransaction` (0x495368) is itself a forwarder: `ldr x0,[x0,#8]` = pm, then
+bit0=0 -> 0x496c64, bit0=1 -> 0x4977a8.  The 0x496c64 path ends with:
+
+```
+496dec: ldr x0,[x19,#152]     ; [pm+152] = forwarder (== mgr+0x10)
+496df0: mov x1,x20             ; buffer = pm + 0x10aa
+496df4: mov w2,w22             ; length = [pm+0x1690] - (pm+0x10aa)
+496df8: ldr x8,[x0]            ; forwarder vtable
+496dfc: ldr x8,[x8,#24]        ; slot +24 = send
+496e00: blr x8
+```
+
+The forwarder (`[pm+152]` == `mgr+0x10`, vtable at `.rela.dyn` 0x7ab7a8 ->
+0x79e418) slot +24 = 0x494a6c:
+
+```
+494a6c: ldr x8,[x0,#8]          ; [forwarder+8] == [mgr+0x18] == mgr (self)
+494a74: ldr x0,[x8,#15176]      ; [mgr+0x3b48] = cb_obj (the real transport cb)
+494a78: ldr x8,[x0]             ; cb_obj vtable
+494a7c: ldr x3,[x8,#24]         ; slot +24 = real transport send
+494a80: br x3                   ; tail-call cb_obj.send(buf, len)
+```
+
+`[mgr+0x3b48] = cb_obj` is written by the manager ctor at 0x494b44
+(`str x21,[x22,#15176]`, x21 = the ctor's x1 = GlMeSrdTransportCallbackIf&).
+So the ENTIRE send chain is: PacketManager.flush -> forwarder(mgr+0x10) ->
+mgr+0x3b48 (cb_obj) -> cb_obj.vtable[+24](buffer, length).
+
+### 12c. AddMethodData bit-level packing (0x495520)
+
+`Add` (0x49541c) builds the 3-byte header §2a and calls
+`AddMethodData(txn, header, 3)` then `AddMethodData(txn, payload, len)`.
+`AddMethodData` (0x495520) is a genuine BIT packer, not a byte copy:
+
+- A 16-bit accumulator lives at `[txn+36]` (`strh`).
+- The first header byte's length high-bits are folded in:
+  `and w10,w8,#0xc0; and w8,w8,#0x20; lsr w10,w10,#6; lsl w8,w8,#5;
+   bfi w8,w10,#8,#2; add w8,w8,w9; strh w8,[txn,#36]` (0x4955c0..0x4955d8).
+- Dispatch through the builder ifc vtable:
+  - slot +56 (0x285948) `ldr x0,[x0,#24]; ret` -> resolves [builder+24]
+  - slot +352 (0x498d50 region) `add x0,x0,#0x48; ret` -> sub-object accessor
+    (returns the bit-buffer writer one level deeper)
+  - slot +24 (0x495348) final tail `br x4` (AppendData)
+- The method id is masked to 5 bits (`and w23,w9,#0x1f` at 0x4955e8) before the
+  +352 dispatch.
+
+This confirms §2a's header model: `len` occupies bits 0..7 in byte 0 and bits
+8..9 (via `>>2 &0xc0`) plus bit 10 (via `>>5 &0x20`) in byte 1's high bits;
+`method_id` occupies byte 1's low 5 bits; `sub_id` is byte 2.  Wire length
+range is 0..0x7ff (2047).
+
+### 12d. SetDacData consumes `flags | [len(u8) method(u8) sub(u8) payload]`
+
+`SetDacData` (0x494c3c) loop reads `buf[off]=len, buf[off+1]=method,
+buf[off+2]=sub`, payload at `off+3`, then `Add(...)` and `next=off+3+len`.
+This is exactly `records_to_dac` in `nuxel_gnss_transaction.py`.  The DAC FEED
+length field is a single byte (255 max); the WIRE header (§12c) supports 11-bit
+lengths (2047).  **Open**: a single `serialize_common_parameters` record is
+904 bytes (JD 4/15), which exceeds the u8 DAC-feed length — the 271-record walk
+must either split such records or route them outside the u8 DAC path; not yet
+determined from machine code.
+
+### 12e. Harness transport-capture gap (root cause)
+
+`run_receiver_parameters_capture_transport` (in acquisition_driver_harness.py)
+creates the real ctor graph correctly — builder vtable 0x79e530 and
+`[mgr+0x3b48]=cb_obj` are both verified present — but it passes a ZEROED
+`cb_obj` (its vtable at [cb_obj] is 0), and the transport-flush path also
+reaches the PacketManager chunk-queue ctor (0x3e16fc / 0x3e1710) whose nested
+callback is unwired, so the walk faults with `unreviewed execution at heap
+0x300052fb8` after 12 Add records.  The proven minimal pattern that DOES flush
+is `transaction_wire_harness.py` (synthetic builder + `_stub_send` at callback
+vtable+24).  Fixing the acquisition harness requires wiring `cb_obj.vtable+24`
+to a capture stub AND stubbing the chunk/event ctors (0x3e16fc, 0x39bb84) the
+way transaction_wire_harness does.

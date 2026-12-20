@@ -120,6 +120,57 @@ def minimum_start_records(
     return out
 
 
+
+
+def _method_header(method_id: int, sub_id: int, payload_len: int) -> bytes:
+    """The exact 3-byte bit-packed method header built by Add (0x49541c).
+
+    header[0] = payload_len & 0xff
+    header[1] = (((payload_len >> 2) & 0xc0) + (method_id & 0x1f)
+                 + ((payload_len >> 5) & 0x20)) & 0xff
+    header[2] = sub_id & 0xff
+
+    This is the *wire* header: the payload length occupies 11 bits (8 in byte 0,
+    bits 8..9 in byte 1 bits 6..7, bit 10 in byte 1 bit 5) and the method id
+    occupies byte 1 bits 0..4.  Recovered byte-exact from the Add disassembly
+    (0x495438..0x495470, Session XXXIII-2).  It supports payload lengths up to
+    0x7ff (2047), unlike the u8 DAC-feed length used by records_to_dac.
+    """
+    if not 0 <= method_id <= 0x1F:
+        raise ValueError("method_id outside the 5-bit wire field (0..0x1f)")
+    if not 0 <= sub_id <= 0xFF:
+        raise ValueError("sub_id outside u8")
+    if not 0 <= payload_len <= 0x7FF:
+        raise ValueError("payload length outside the 11-bit wire field (0..0x7ff)")
+    b0 = payload_len & 0xFF
+    b1 = (((payload_len >> 2) & 0xC0) + (method_id & 0x1F)
+          + ((payload_len >> 5) & 0x20)) & 0xFF
+    b2 = sub_id & 0xFF
+    return bytes((b0, b1, b2))
+
+
+def records_to_wire(records: List[RpcRecord]) -> bytes:
+    """Encode records in the *final* transaction wire format (no flags byte).
+
+    Each ``GlMeSrdTransaction::Add(method, sub, payload, len)`` call emits the
+    3-byte bit-packed method header (``_method_header``) followed by the payload
+    bytes.  This is the byte stream the PacketManager 0xe0-frames for the
+    0x8002 envelope - *not* the SetDacData DAC feed.
+
+    This is distinct from ``records_to_dac``, which is the SetDacData INPUT
+    (``flags | [len(u8) method(u8) sub(u8) payload]``): the DAC feed uses an 8-bit
+    length (max 255) and carries a leading flags byte, while the wire format uses
+    the 11-bit length header and has no per-record flags byte.  The receiver-
+    parameter 0x8002 envelope must carry ``records_to_wire`` output, not the DAC
+    feed (see PWN-GNSS-TRANSACTION-SERIALIZER.md section 12).
+    """
+    out = bytearray()
+    for r in records:
+        out += _method_header(r.method_id, r.sub_id, len(r.payload))
+        out += r.payload
+    return bytes(out)
+
+
 def records_to_dac(records: List[RpcRecord]) -> bytes:
     """Encode records as DAC data for GlMeSrdTransactionManager::SetDacData.
 
