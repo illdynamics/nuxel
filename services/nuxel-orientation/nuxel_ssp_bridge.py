@@ -520,6 +520,17 @@ def _gnss_reliable_generation():
         return ""
 
 
+def _gnss_reliable_generation_cached(bridge):
+    gen = getattr(bridge, "_gnss_reliable_gen", "")
+    if gen:
+        return gen
+    try:
+        with open(GNSS_RELIABLE_GEN_PATH) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 class Bridge:
     def __init__(self, args):
         self.args = args
@@ -1131,6 +1142,24 @@ class Bridge:
                     "error": "shared-owner lease not granted (%s)"
                              % lease.get("gnss_state")})
                 return
+            # A firmware reload starts a new TL reliable session at seq 1.
+            # The bridge may stay alive across a supervisor reload, so recheck
+            # the firmware generation on every request, not just at startup.
+            gen_now = _gnss_reliable_generation()
+            _prev_gen = ""
+            try:
+                with open(GNSS_RELIABLE_GEN_PATH) as _gf:
+                    _prev_gen = _gf.read().strip()
+            except OSError:
+                pass
+            if gen_now and gen_now != _prev_gen:
+                self._gnss_reliable_seq = 1
+                setattr(self, "_gnss_reliable_gen", gen_now)
+                try:
+                    with open(GNSS_RELIABLE_GEN_PATH, "w") as _gf:
+                        _gf.write(gen_now)
+                except OSError:
+                    pass
             seq = int(req.get("seq") or 0) & 0xFFFF
             kind = str(req.get("kind") or "version")
             tl_seq = self.tx_seq & 0xFF
