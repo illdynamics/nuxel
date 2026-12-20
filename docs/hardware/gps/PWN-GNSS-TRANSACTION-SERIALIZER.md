@@ -559,3 +559,31 @@ question.  The wire format itself is fully determined by the Add disassembly
 (§12c) and is implemented + cross-verified in `records_to_wire`.  The remaining
 byte-exact 271-record capture is confirmation only, not a blocker for the
 wire-format correction.
+
+---
+
+## 13. Session XXXIII-2 — NV-RAM query transport channel resolved
+
+`Bri_RequestNvRamWord7` (0x4878d8) selects the record set from `[this+152]` ->
+`[+8]` (the ASIC/RF word at cfg+8): value 2/3/4 -> Pike 3 records (13B+9B+9B),
+value 1 -> single-radio 10B record.  Each record is passed to the serializer
+0x48e330 for 0xe0 byte-stuffing, then sent via:
+
+```
+48e458: ldr x0, [x19, #136]   ; [this+136] = the NV-RAM/lower-layer transport
+48e45c: mov x1, x21            ; stuffed buffer
+48e460: mov w2, w20            ; length
+48e46c: ldr x8, [x0]           ; transport vtable
+48e470: ldr x8, [x8, #40]      ; vtable slot +40
+48e474: blr x8                 ; send(buffer, len)
+```
+
+So the NV-RAM subtype query uses a **distinct transport** — `[this+136]` vtable
+slot +40 — NOT the MEIF 0x8002/RPC-30 channel (which is codec -> forwarder ->
+cb_obj.vtable[+24], §12b).  This resolves the checkpoint's "exact firmware RPC
+channel" question: the NV-RAM query is a lower-layer transport write
+(`[this+136].vtable[+40]`), while gcm_get_nvram (ESW method 0x00/sub 0x0A) is
+the post-app NV read.  The native `serialize_nvram_word_request` (0xe0 stuffing)
+matches the 0x48e330 escape table; the remaining live step is routing the
+stuffed request through the shared owner's lower-layer transport object, not the
+MEIF envelope.
