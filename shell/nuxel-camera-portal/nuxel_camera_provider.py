@@ -590,12 +590,34 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
     env.setdefault("PULSE_SERVER", "unix:/run/nuxel-wayland/pulse/native")
     clear_verified_marker()
     _ensure_capture_marker(True)
+    proc = None
+    stopped = False
     try:
         proc = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE)
-        proc.wait()
+        try:
+            proc.wait()
+        except _StopRequested:
+            # SIGTERM/SIGINT arrived while the engine was streaming: shut the
+            # child down cleanly and exit 0 (systemd must not mark the unit
+            # failed just because the last camera client released it).
+            stopped = True
+            if proc.poll() is None:
+                proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                proc.kill()
+                proc.wait()
         err = proc.stderr.read().decode("utf-8", "replace")
     finally:
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                proc.kill()
+                proc.wait()
         _ensure_capture_marker(False)
         clear_verified_marker()
     # Parse the engine's honest stats line: "isp: frames=N gaps=G wall=S fps=F"
@@ -629,7 +651,7 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
                     stats["seq_gaps"] = int(m.group(2))
                     stats["wall"] = float(m.group(3))
                     stats["fps"] = float(m.group(4))
-    if proc.returncode not in (0, -15):  # -15 = SIGTERM on clean stop
+    if not stopped and proc.returncode not in (0, -15):  # -15 = SIGTERM on clean stop
         raise ProviderError("native ISP engine exited rc=%d: %s" % (proc.returncode, err.strip()))
     return stats
 
