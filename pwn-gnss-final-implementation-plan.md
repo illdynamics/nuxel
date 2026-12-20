@@ -218,3 +218,29 @@ No live handset mutation this session; kernel #17 unchanged.
 
 No live GNSS fix, satellite observation, provider/GeoClue, Settings/QS, Maps,
 Weather, or reboot-persistence gate was obtained; none is claimed.
+
+
+## Operation XXXVI (2026-12-20) — execution ledger
+
+- Objective: finish Pike SAT 6/6 parameter builder, GCM 0x14 DR init,
+  esw_wait4initasic ordering, execute verified init on physical BCM47752 and
+  break RPC-31 silence.
+- Verified facts: native SAT 6/6 builder emits 580B payload/583B wire; artifact
+  pinned; GCM 0x14 serializer is `esw_gcm_rpc_rf_set_dr_init` (0x4a10c0) with
+  `ProgramDRRegisters` caller; 127 GNSS + 162 combined location tests pass;
+  deployed runner/transaction/SAT artifact. Live full init (7 params + RF 0x12
+  + SAT 6/6) got reliable ACKs for every request (seq 1..11, known retry) on
+  boot 10b94685; no RPC-31 payload (`gnss_rx_rpcs=0`); kernel peer RX counters
+  12 packets/120 bytes, dropped 0; raw RX capture added.
+- Current hypothesis: transport and RX demux are working; receiver app still
+  refuses application output because the complete vendor lifecycle/parameter
+  state (NV-RAM subtype, exact SAT aid/control arrays, DR init, ordering) is
+  not yet reproduced. `esw_wait4initasic` (0x48bb84) dispatch has 12 states;
+  `ProgramDRRegisters` (0x48ca7c) and `ProgramRfFrequencyPlanPike` (0x48d33c)
+  are required downstream of firmware-version/NV events.
+- Last experiment: `--init-send --with-rf --with-sat --seq 41` on handset.
+  Result: 9/9 transport ACKs, 0 application responses; bridge raw RX has only
+  zero-payload ACKs.
+- Next executable: recover an actual RPC-31 response-producing query and exact
+  GCM 0x14 DR table/profile from real RF init state; validate production SAT
+  aid/control values; then integrate acquisition start/stop. Do not claim A04.
