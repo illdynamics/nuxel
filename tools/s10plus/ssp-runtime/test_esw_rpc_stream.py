@@ -10,6 +10,8 @@ invented.  No device is opened.
 import unittest
 
 from esw_rpc_stream import (
+    SvParamMultiCarrType, ControlParamMultiCarrType, SatAidParamType,
+    SAT_SUB_INIT_MULTI_CARR, serialize_sat_init_multi_carr,
     RfInitType, RfRccalType, RfApbType,
     MultiCarrRfInitType, RfMultiCarrApbType,
     serialize_rf_set_frequency_plan,
@@ -214,6 +216,27 @@ class MultiCarrRfFrequencyPlanTests(unittest.TestCase):
         self.assertEqual(out[60:84], bytes.fromhex('1a0000000000000064d00000000000000000000000000000'))
 
 
+
+class PikeSatInitMultiCarrTests(unittest.TestCase):
+    """Byte-exact model of PikeEswRpcSatEncImp::esw_sat_rpc_init_multi_carr
+    (0x49f9c0): method 6, sub 6 (NOT the Carp single-carrier 6/0)."""
+
+    def test_sub_id_is_6(self):
+        self.assertEqual(SAT_SUB_INIT_MULTI_CARR, 0x06)
+
+    def test_vendor_capture_exact(self):
+        # Captured by executing 0x49f9c0 under Unicorn (method 6 sub 6, 28B):
+        #   num=1, sv_id=5 b4=0x11 u32=0x22222222/0x33333333/0x44444444,
+        #   m4=2, m5=3, one control flags=0x23A5, aid u32=0xAABBCCDD b4=0x11 b5=0x22
+        sv = SvParamMultiCarrType(sv_id=5, b4=0x11, u32_8=0x22222222,
+                                  u32_12=0x33333333, u32_16=0x44444444)
+        ctl = [ControlParamMultiCarrType(flags=0x23A5)]
+        aid = [SatAidParamType(u32=0xAABBCCDD, b4=0x11, b5=0x22)]
+        out = serialize_sat_init_multi_carr(1, sv, 2, 3, ctl, aid)
+        self.assertEqual(out.hex(),
+            "0105110000" "22222222" "33333333" "44444444" "020301"
+            "a5c00000" "dd112200")
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -265,3 +288,4 @@ class SatInitMachineCodeTests(unittest.TestCase):
             1, SvParamType(sv_id=1, b4=0, u16=0, b10=0, b11=0),
             0x00, flags, 0x00, 0x00, 0x00)
         self.assertEqual(calls[0][2], model)
+

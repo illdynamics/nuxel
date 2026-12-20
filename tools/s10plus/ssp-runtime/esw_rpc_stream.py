@@ -484,3 +484,120 @@ def serialize_sat_init(num_byte, sv_param, flag_a, control_flags,
     w.write_u8(0); w.write_u8(0); w.write_u8(0)
     w.write_u8(flag_b & 0xFF); w.write_u8(flag_c & 0xFF); w.write_u8(flag_d & 0xFF)
     return w.bytes()
+
+
+# ---------------------------------------------------------------------------
+# Pike multi-carrier satellite init (SAT sub_id 0x06) — BCM47752 production
+# ---------------------------------------------------------------------------
+# `PikeEswRpcSatEncImp::esw_sat_rpc_init_multi_carr` (0x49f9c0, 0x408 bytes).
+# Signature (from the prologue):
+#   x0  = this (encoder ifc; [this+8] -> asic config ifc)
+#   x1  = GlMeSrdTransaction* (txn)
+#   w2  = num (u8)
+#   x3  = sv_param_multi_carr_type const*  (stride 20: u8 sv_id, pad, u32 +4,
+#                                          u32 +8, u32 +12, u32 +16)
+#   w4  = m4 (u8)
+#   w5  = m5 (u8)
+#   w6  = num_controls (u8)
+#   x7  = control_param_type const* (u16 flags word)
+#   [x29+16] = sat_init_aid_param_type const* (stride 8: u32, u8, u8, pad)
+#
+# Serialization order (0x49fad4..0x49fd90):
+#   write_u8(num)
+#   write_u8(glsignal_map(sv.sv_id)); write_u8(sv.b4 & 0xff)
+#   write_u8(0); write_u8(0)
+#   write_u32(sv.u32_8); write_u32(sv.u32_12); write_u32(sv.u32_16)
+#   write_u8(m4); write_u8(m5); write_u8(num_controls)
+#   for i in range(num_controls):                # control flag bits
+#       8 x write_bits(bit 0..7 of control[i].flags, 1, 8)
+#       if asic_config.vtable[+656]():           # vtable+0x290 predicate
+#           write_bits(1, 1, 8); write_bits(0, 1, 8)
+#       else:
+#           write_bits(bit8); write_bits(bit9)
+#       write_bits(flags >> 10, 6, 8)
+#       write_u8(0); write_u8(0)
+#   for i in range(num_controls):                # aid params (stride 8)
+#       write_u8(aid.u32 low byte); write_u8(aid.b4); write_u8(aid.b5)
+#       write_u8(0)
+#   Add(txn, method=6, sub=6, buf, len)        # <- sub 6 for Pike multi-carr
+
+SAT_SUB_INIT_MULTI_CARR = 0x06
+SV_PARAM_MULTI_CARR_STRIDE = 20
+SAT_AID_PARAM_STRIDE = 8
+
+
+@dataclass
+class SvParamMultiCarrType:
+    """sv_param_multi_carr_type (stride 20): u8 sv_id, u32 b4, u32 u8/u12/u16."""
+    sv_id: int = 0
+    b4: int = 0
+    u32_8: int = 0
+    u32_12: int = 0
+    u32_16: int = 0
+
+
+@dataclass
+class ControlParamMultiCarrType:
+    """control_param_type: u16 flags (8 bits + 2 bits + 6 bits)."""
+    flags: int = 0
+
+
+@dataclass
+class SatAidParamType:
+    """sat_init_aid_param_type (stride 8): u32, u8, u8, pad."""
+    u32: int = 0
+    b4: int = 0
+    b5: int = 0
+
+
+def serialize_sat_init_multi_carr(
+        num: int,
+        sv_param: SvParamMultiCarrType,
+        m4: int,
+        m5: int,
+        controls: List[ControlParamMultiCarrType],
+        aid_params: List[SatAidParamType],
+        asic_cfg_flag: bool = False,
+        big_endian: bool = False,
+        capacity: int = 1200,
+) -> bytes:
+    """Byte-exact model of Pike esw_sat_rpc_init_multi_carr (0x49f9c0)."""
+    w = StreamWriter.init(capacity, big_endian)
+    w.write_u8(num & 0xFF)
+    w.write_u8(glsignal_map_sv_id(sv_param.sv_id))
+    w.write_u8(sv_param.b4 & 0xFF)
+    w.write_u8(0)
+    w.write_u8(0)
+    w.write_u32(sv_param.u32_8)
+    w.write_u32(sv_param.u32_12)
+    w.write_u32(sv_param.u32_16)
+    w.write_u8(m4 & 0xFF)
+    w.write_u8(m5 & 0xFF)
+    n = len(controls) & 0xFF
+    w.write_u8(n)
+    if n:
+        bfw = BitfieldWriter(w)
+        for ctrl in controls:
+            f = ctrl.flags & 0xFFFF
+            for bit in range(8):
+                bfw.write_bits((f >> bit) & 1, 1, 8)
+            # vendor masks the stored u16 to 10 bits here (0x3ff): bit8,
+            # bit9 survive; the following (f >> 10) 6-bit field is therefore
+            # always 0 (the top 6 bits were cleared).
+            f &= 0x3FF
+            if asic_cfg_flag:
+                bfw.write_bits(1, 1, 8)
+                bfw.write_bits(0, 1, 8)
+            else:
+                bfw.write_bits((f >> 8) & 1, 1, 8)
+                bfw.write_bits((f >> 9) & 1, 1, 8)
+            bfw.write_bits(f >> 10, 6, 8)
+            bfw.flush()
+            w.write_u8(0)
+            w.write_u8(0)
+        for aid in aid_params:
+            w.write_u8(aid.u32 & 0xFF)
+            w.write_u8(aid.b4 & 0xFF)
+            w.write_u8(aid.b5 & 0xFF)
+            w.write_u8(0)
+    return w.bytes()
