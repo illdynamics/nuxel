@@ -544,9 +544,30 @@ int main(void) {
                 runtime.acquire_switch('rear_main' if sensor != 'rear_main' else 'rear_tele')
             runtime.release_switch(lease, sensor)
             self.assertFalse(runtime.switch_status()['busy'])
-        # The last lease was front_aux, so 3M3 remains inactive while the
-        # front pair is still cleanly mutually exclusive.
-        self.assertEqual(self.bound, {'1-002d', '6-002d', '6-0010'})
+        # The last lease was front_aux; the restore-complement must have
+        # re-bound the default rear-main (2L4) so a displaced sensor is never
+        # left unbound, while 3M3 stays inactive and the front pair remains
+        # mutually exclusive.
+        self.assertEqual(self.bound, {'0-0010', '1-002d', '6-0010'})
+
+    def test_tele_front_main_front_aux_restores_rear_main(self):
+        """Phase E: tele -> front_main -> front_aux must restore the default
+        conflict-free set instead of leaving rear_main unbound."""
+        self.bound.update(('0-0010', '1-002d', '6-0010'))
+        for sensor in ('rear_tele', 'front_main', 'front_aux'):
+            lease = runtime.acquire_switch(sensor)
+            self.assertIn(runtime.SWITCHES[sensor][0], self.bound)
+            runtime.release_switch(lease, sensor)
+        self.assertIn('0-0010', self.bound, 'rear_main must be restored')
+        self.assertIn('1-002d', self.bound)
+        self.assertIn('6-0010', self.bound)
+        self.assertNotIn('6-002d', self.bound)
+        self.assertNotIn('2-0010', self.bound)
+        # And the restored set is the same as the boot default after the next
+        # switch cycle too (restoration is idempotent).
+        lease = runtime.acquire_switch('front_aux')
+        runtime.release_switch(lease, 'front_aux')
+        self.assertEqual(self.bound, {'0-0010', '1-002d', '6-0010'})
 
     def test_unarmed_endpoint_is_rejected_without_unbinding(self):
         self.bound.update(('0-0010', '1-002d', '6-0010'))

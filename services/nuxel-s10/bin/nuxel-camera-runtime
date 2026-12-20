@@ -371,6 +371,63 @@ SWITCH_CONFLICTS = {
     'front_main': ('rear_tele', 'front_aux'), 'front_aux': ('front_main',),
 }
 
+# The boot `--apply --switchable` policy arms every qualified endpoint.  The
+# default bound set is rear_main + rear_wide + one front sensor.  A plain
+# conflict-unbind left a displaced rear_main unbound forever after the
+# tele -> front_main -> front_aux chain: the front_main acquire unbound
+# rear_tele (its conflict) but never re-bound the 2L4 that the earlier tele
+# acquire had displaced.  Re-assert the always-on default pair here so the
+# state converges back to the boot default without any manual restore.
+DEFAULT_BOUND = ('rear_main', 'rear_wide')
+
+
+def _desired_bound(selected):
+    """The non-conflicting default endpoints that must be bound with ``selected``."""
+    desired = {selected}
+    for sensor in DEFAULT_BOUND:
+        if (sensor not in SWITCH_CONFLICTS.get(selected, ())
+                and selected not in SWITCH_CONFLICTS.get(sensor, ())):
+            desired.add(sensor)
+    return desired
+
+
+def _restore_complement(selected):
+    """Re-bind the always-on default pair when ``selected`` allows it.
+
+    Runs while the handoff fence is still asserted.  A previously selected,
+    now-idle sensor (e.g. rear_tele after front_aux is chosen) can block the
+    default pair even though it is not in the new selection's own conflict
+    list; unbind such a blocker so the state converges to the boot default
+    {rear_main, rear_wide, <selected front>}.  Returns the endpoints newly
+    bound and the endpoints unbound (both for rollback).
+    """
+    desired = _desired_bound(selected)
+    bound_now = set(_bound_sensors())
+    newly_bound, newly_unbound = [], []
+    # Release any armed, idle endpoint that blocks the desired default set.
+    for sensor in ('rear_tele', 'front_main', 'front_aux', 'rear_main', 'rear_wide'):
+        if sensor in desired or sensor not in bound_now or sensor == selected:
+            continue
+        if any(sensor in SWITCH_CONFLICTS.get(other, ()) or other in SWITCH_CONFLICTS.get(sensor, ())
+               for other in desired):
+            device = SWITCHES[sensor][0]
+            write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', device)
+            wait_unbound(device)
+            bound_now.discard(sensor)
+            newly_unbound.append(device)
+    for sensor in ('rear_main', 'rear_wide'):
+        if sensor not in desired or sensor in bound_now:
+            continue
+        if any(sensor in SWITCH_CONFLICTS.get(other, ()) or other in SWITCH_CONFLICTS.get(sensor, ())
+               for other in bound_now):
+            continue
+        device = SWITCHES[sensor][0]
+        write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', device)
+        wait_driver('i2c', device, 's5k-cis')
+        bound_now.add(sensor)
+        newly_bound.append(device)
+    return newly_unbound, newly_bound
+
 
 def handoff_fence(enable):
     path = MODULE / 'exynos9820_csis/parameters/handoff'
@@ -410,6 +467,8 @@ def acquire_switch(sensor):
         lock.close()
         raise ValueError('camera busy: another streaming client owns the stack')
     moved = []
+    restored_unbound = []
+    restored = []
     added = False
     fenced = False
     rollback_failed = False
@@ -433,6 +492,9 @@ def acquire_switch(sensor):
             write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', sysdev)
             added = True
             wait_driver('i2c', sysdev, 's5k-cis')
+        # Restore the armed, non-conflicting complement (boot default set)
+        # so a displaced sensor is never left unbound after a switch.
+        restored_unbound, restored = _restore_complement(sensor)
         actual = set(_bound_sensors())
         for selected in actual:
             require(not actual.intersection(SWITCH_CONFLICTS[selected]),
@@ -448,12 +510,23 @@ def acquire_switch(sensor):
         return lock
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         try:
+            # Undo the complement bindings first, then the selected bind...
+            for device in reversed(restored):
+                if bound('i2c', device, 's5k-cis'):
+                    write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', device)
+                    wait_unbound(device)
             if added and bound('i2c', sysdev, 's5k-cis'):
                 write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', sysdev)
                 wait_unbound(sysdev)
+            for device in reversed(restored_unbound):
+                if not bound('i2c', device, 's5k-cis'):
+                    write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', device)
+                    wait_driver('i2c', device, 's5k-cis')
+            # ...then restore the endpoints the switch displaced.
             for device in reversed(moved):
-                write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', device)
-                wait_driver('i2c', device, 's5k-cis')
+                if not bound('i2c', device, 's5k-cis'):
+                    write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', device)
+                    wait_driver('i2c', device, 's5k-cis')
         except (OSError, ValueError, subprocess.CalledProcessError) as rb:
             rollback_failed = True
             raise ValueError(f'{exc}; rollback failed, streams remain fenced: {rb}') from exc
