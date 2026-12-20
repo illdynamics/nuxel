@@ -1104,3 +1104,55 @@ Tests: 125 nuxel-gnss, 151 nuxel-orientation, ssp-runtime make check OK
   wedge; logic covered by source-contract + backend tests).
 - GNOME Maps live location to a fix; Weather live fix with network on.
 - Reboot/suspend persistence for the master switch and location tab.
+
+## Operation XXXIX (2026-12-20) — interrupted OFF test resumed, BRI NV-RAM read wired, delegate revoke scoped
+
+### Resume — interrupted reboot test (boot 25f346df, kernel #17, 17:50 CET)
+- Arrived with boot `25f346df-7bc4-4b4a-b511-b4f7c117e7c7` (fresh 16:50:13 CET),
+  policy `{enabled:false, gnss_enabled:true, network_enabled:false,
+  assistance_enabled:false}` (the intentional OP38 test OFF; original gnss_only
+  per OP38 evidence). Bridge active, firmware loaded serial 2, owners ['sensors'].
+- OFF survived reboot by evidence: LocationGetStatus state=disabled/fix_valid
+  false/lat-lon null/active_clients 0; GetLocation + LocationAcquire ->
+  LOCATION_DISABLED; geoclue.conf [ip]/[wifi] enable=false; GeoClue started
+  16:51:01 "No sources enabled", restarted 16:51:06/21, idle-shutdown 16:52:21;
+  no maps/LocationGet call and no transient acquisition in the boot journal.
+- Restored owner original gnss_only via LocationSetSourcePolicy (supported API).
+
+### Hardware — first missing event and the BRI NV-RAM read
+- Static (hash-matched DTK9 gpsd 502447..933fd): the whole BRI layer
+  (GetOutOfLegacy, flow control, HW version, patch/retention, clock rates) goes
+  through the 0x48e330 0xe0-stuffer to `[this+136].vtable[+40]`, NOT the MEIF
+  0x8002 envelope; Bri_RequestNvRamWord7 uses that serializer and its answer is
+  parsed by 0x487b00/0x48e4b0 (0xfe..0xfc; subtype byte 0x80/0x86 at +749).
+  esw_wait4initasic needs detail bits 0x2/0x10/0x40 (mask 0x52) + 0x400 from
+  firmware events; none observed. MEIF SetInputPacket map re-validated
+  (0x00 ACK, 0x01 NACK, 0x02 ERROR, 0x04 STATE_REPORT, 0x0d DEBUG, 0x8001
+  compactmeas, 0x8002 PASS_THRU, 0x8004 DAC, 0x8100/1/2/0xa2).
+- Wired `kind=nvram` in the shared owner (bridge) + SharedOwnerVersionClient
+  .request_nvram + runner --nvram-send (NvRamQueryPlan.pike_full: word7 13B,
+  0x80 word 16B, word7 9B, word7 9B). Deployed (backup op39-*Z); live
+  --nvram-send --seq 320 (boot 25f346df, firmware reload serial 2): 4 reliable
+  ACKs (rel 1..4) then only payload-0 ACKs; gnss_rx_rpcs=0, kernel peer_rx 4
+  packets / 40 bytes / 0 dropped. No firmware application reply (BAM 0 only).
+- Conclusion: the ESW/BRI channel acknowledges transport but the receiver app
+  remains silent; the first required firmware-originated event is still the
+  BRI-layer start / NV-RAM reply. No readiness bit forced, no reply invented.
+
+### App/privacy — master OFF and delegate permissions (live)
+- network_only: LocationAcquire -> GeoClue network_wifi 25000 m fresh.
+- master OFF: state disabled, LOCATION_DISABLED to two authorized clients,
+  geoclue.conf ip/wifi false, geoclue inactive, no cached lat/lon/active clients.
+  Restored gnss_only (policy file + conf off + state no_fix).
+- RevokeCapability collateral fix: bridge and permD now treat a delegate revoke
+  as its own switch (sibling location:manage survives); canonical revoke clears
+  the family. Live permD deny/revoke/re-grant of location:read verified; bridge
+  CheckPermission false + CAPABILITY_DENIED while denied, true after re-grant;
+  Maps grants end [location, location:manage, location:read]. Tests: 28 permD
+  tests + test-revoke-delegate.py; 150 gnss/orientation tests pass.
+- UI note: nuxel-wl-snapshot wlr-screencopy wedged phoc (EGL fence); systemctl
+  restart nuxel-wayland recovered, snapshot works after. pwa-host control FIFO
+  found (/run/nuxel-pwa-host.cmd), state log /run/nuxel-home.state.
+- Still unverified: QS tap/long-press live UI proof, Gnome Maps/Weather live,
+  4 GrapheneOS-style setting controls audit, GNSS reply/init/satellites/fix
+  (A04..A08), suspend/reboot persistence of the master switch beyond the OFF case.
