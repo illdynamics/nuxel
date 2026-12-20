@@ -267,7 +267,84 @@ INIT_TXNS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                               "nuxel_gnss_init_transactions.json")
 
 
-def init_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False) -> int:
+RF_TXN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "nuxel_gnss_rf_transaction.json")
+
+
+def _send_wire_transactions(txns, seq, timeout, stop_on_timeout, label):
+    """Send a list of {"n"?, "wire_hex"} transactions through the sole owner.
+
+    Returns (ok_count, total_count).  A transport ACK alone is never counted;
+    only a correlated application response (result["correlated"]) is success.
+    """
+    import json as _json  # noqa: F401  (kept for parity with init_send)
+    _owner_dir = "/usr/libexec/nuxel"
+    if os.path.isdir(_owner_dir) and _owner_dir not in sys.path:
+        sys.path.insert(0, _owner_dir)
+    from nuxel_gnss_transport import SharedOwnerVersionClient
+    from nuxel_mcu_owner import firmware_generation
+    generation = ""
+    try:
+        generation = firmware_generation()
+    except Exception:
+        pass
+    client = SharedOwnerVersionClient()
+    ok = 0
+    for i, txn in enumerate(txns):
+        wire = bytes.fromhex(txn["wire_hex"])
+        token = "%s-%d-%d-%d" % (label, seq, i, int(time.time() * 1000))
+        result = client.request_init(token=token, seq=(seq + i) & 0xFFFF,
+                                     wire=wire, firmware_generation=generation,
+                                     timeout=timeout)
+        correlated = isinstance(result, dict) and result.get("correlated") is True
+        log("%s TXN %d/%d: n=%s wire=%d -> %s"
+            % (label.upper(), i + 1, len(txns), txn.get("n"),
+               len(wire),
+               "CORRELATED RESPONSE (msg_id=%s)" % result.get("meif_msg_id")
+               if correlated else "no application response (%s)"
+               % result.get("error", "none")))
+        if correlated:
+            ok += 1
+            log("  rpc31_hex=%s" % str(result.get("rpc31_hex", ""))[:400])
+        elif stop_on_timeout:
+            break
+    return ok, len(txns)
+
+
+def rf_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False) -> int:
+    """Send the verified multi-carrier RF frequency-plan transaction (GCM 0/0x12).
+
+    Wire bytes were produced by executing the vendor Pike serializer
+    (PikeEswRpcGcmEncImp::esw_gcm_rpc_rf_set_frequency_plan_multi_carr 0x4a0d74)
+    under Unicorn with the recovered production values; the resulting
+    88-byte payload (wire 91B = 3-byte method header + payload) is pinned in
+    nuxel_gnss_rf_transaction.json.  Sent through the same shared-owner
+    RPC-30 + 0x8002 envelope path as the receiver-parameter transactions.
+    """
+    import json
+    if not os.path.exists(AUTH_GATE):
+        log("RF SEND REFUSED: owner authorization gate absent (%s)" % AUTH_GATE)
+        return 1
+    if not os.path.exists(MCU_STATE) or not _json(MCU_STATE, {}).get(
+            "firmware_loaded"):
+        log("RF SEND REFUSED: MCU firmware not loaded")
+        return 1
+    try:
+        with open(RF_TXN_PATH) as fh:
+            doc = json.load(fh)
+        txns = [doc]
+    except (OSError, ValueError, KeyError) as exc:
+        log("RF SEND UNAVAILABLE: %s" % exc)
+        return 2
+    ok, total = _send_wire_transactions(txns, seq, timeout, stop_on_timeout,
+                                        "rf")
+    log("RF SEND SUMMARY: %d/%d transactions got a correlated application response"
+        % (ok, total))
+    return 0 if ok else 1
+
+
+def init_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False,
+              with_rf: bool = False) -> int:
     """Send the recovered receiver-parameter transactions through the sole owner.
 
     Each transaction is one vendor ``GlMeSrdTransaction`` (one ``Complete``):
@@ -311,6 +388,12 @@ def init_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False
         pass
     client = SharedOwnerVersionClient()
     ok = 0
+    if with_rf:
+        try:
+            with open(RF_TXN_PATH) as fh:
+                txns = list(txns) + [json.load(fh)]
+        except (OSError, ValueError, KeyError) as exc:
+            log("INIT SEND: could not load RF transaction: %s" % exc)
     for i, txn in enumerate(txns):
         wire = bytes.fromhex(txn["wire_hex"])
         token = "init-%d-%d-%d" % (seq, i, int(time.time() * 1000))
@@ -318,7 +401,7 @@ def init_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False
                                      wire=wire, firmware_generation=generation,
                                      timeout=timeout)
         correlated = isinstance(result, dict) and result.get("correlated") is True
-        log("INIT TXN %d/%d: n=%d wire=%d -> %s"
+        log("INIT TXN %d/%d: n=%s wire=%d -> %s"
             % (i + 1, len(txns), txn.get("n"), len(wire),
                "CORRELATED RESPONSE (msg_id=%s)" % result.get("meif_msg_id")
                if correlated else "no application response (%s)"
@@ -393,6 +476,10 @@ def main(argv=None) -> int:
                     help="send one gated RPC-30 application version query through the sole owner")
     ap.add_argument("--init-send", action="store_true",
                     help="send the recovered receiver-parameter init transactions through the sole owner")
+    ap.add_argument("--with-rf", action="store_true",
+                    help="with --init-send: append the verified multi-carrier RF frequency plan transaction")
+    ap.add_argument("--rf-send", action="store_true",
+                    help="send the verified multi-carrier RF frequency-plan transaction (GCM 0/0x12)")
     ap.add_argument("--seq", type=int, default=0,
                     help="RPC/MEIF sequence for --version-query")
     ap.add_argument("--duration", type=float, default=60.0,
@@ -402,7 +489,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     selected = [m for m in ("preflight", "dry_run", "acquire", "version_query",
-                            "init_send")
+                            "init_send", "rf_send")
                 if getattr(args, m)]
     if len(selected) != 1:
         ap.print_help()
@@ -419,7 +506,9 @@ def main(argv=None) -> int:
     if args.version_query:
         return version_query(args.seq)
     if args.init_send:
-        return init_send(args.seq, args.duration)
+        return init_send(args.seq, args.duration, with_rf=args.with_rf)
+    if args.rf_send:
+        return rf_send(args.seq, args.duration)
     return 2
 
 

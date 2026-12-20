@@ -297,15 +297,21 @@ class BitfieldWriter:
 #   Add(txn, method 0, sub 0x12, buf, len)
 # ---------------------------------------------------------------------------
 
-RF_MULTI_CARR_INIT_U32_FIELDS = 13
-RF_MULTI_CARR_INIT_SERIALIZED_SIZE = (RF_MULTI_CARR_INIT_U32_FIELDS * 4) + 2 + 1 + 1  # 56
+# The multi-carrier serializer (0x4a0e0c..0x4a0ed4) reads FOURTEEN u32 words
+# at struct offsets 0,4,...,0x34 (52), then u16 at +0x38 (56), then u8 at
+# +0x3a (58), then writes one zero pad.  This is the exact layout produced by
+# GlMeSrdRfInit4755::GetRfInit (0x4baffc): struct at [this+4], u32s 0..13,
+# u16 at +56, u8 at +58 (the GetRfInit argument).  The earlier 13-u32 model
+# under-counted the table by one word (0x00003030).
+RF_MULTI_CARR_INIT_U32_FIELDS = 14
+RF_MULTI_CARR_INIT_SERIALIZED_SIZE = (RF_MULTI_CARR_INIT_U32_FIELDS * 4) + 2 + 1 + 1  # 60
 
 GCM_SUB_RF_SET_FREQUENCY_PLAN_MULTI_CARR = 0x12
 
 
 @dataclass
 class MultiCarrRfInitType:
-    """multi_carr_rf_init_type (13 u32 + u16 + u8 + pad = 56 bytes on wire)."""
+    """multi_carr_rf_init_type (14 u32 + u16 + u8 + pad = 60 bytes on wire)."""
     u32s: List[int] = field(default_factory=lambda: [0] * RF_MULTI_CARR_INIT_U32_FIELDS)
     u16: int = 0
     u8: int = 0

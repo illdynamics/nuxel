@@ -135,13 +135,14 @@ class MultiCarrRfFrequencyPlanTests(unittest.TestCase):
         self.assertEqual(GCM_SUB_RF_SET_FREQUENCY_PLAN_MULTI_CARR, 0x12)
 
     def test_multi_carr_init_serialized_size(self):
+        # 14 u32 (56B) + u16 (2B) + u8 (1B) + pad (1B) = 60B (vendor 0x4a0e0c).
         w = StreamWriter.init(1200, False)
         MultiCarrRfInitType().serialize(w)
-        self.assertEqual(len(w.bytes()), 56)
+        self.assertEqual(len(w.bytes()), 60)
 
     def test_expected_multi_carr_size(self):
-        self.assertEqual(expected_rf_set_frequency_plan_multi_carr_size(0), 84)
-        self.assertEqual(expected_rf_set_frequency_plan_multi_carr_size(4), 116)
+        self.assertEqual(expected_rf_set_frequency_plan_multi_carr_size(0), 88)
+        self.assertEqual(expected_rf_set_frequency_plan_multi_carr_size(4), 120)
 
     def test_recovered_rccal_vector(self):
         # rccal[0] = round(26 MHz / 1e6) = 26 = 0x1a; the 0xD0640000 constant
@@ -167,6 +168,37 @@ class MultiCarrRfFrequencyPlanTests(unittest.TestCase):
             "e0004f00" "00000000"
             "e0004e00" "01000000"))
 
+    def test_recovered_production_multi_carr_payload(self):
+        # Byte-exact vendor capture: running PikeEswRpcGcmEncImp::
+        # esw_gcm_rpc_rf_set_frequency_plan_multi_carr (0x4a0d74) under
+        # Unicorn with the recovered production values produces this exact
+        # 88-byte payload (method 0, sub 0x12).  The rf_init is 14 u32
+        # (GetRfInit v3/4) + u16 0x21a1 + u8 3, the rccal interleave from the
+        # 26 MHz ref clock, h=0 (no debug AR/DR pokes), radio_mode=0
+        # (GetESWRadioMode(GL_MULTI_CARR_RF_MODE_L1)), flag=1.
+        import os as _os, sys as _sys
+        _svc = _os.path.join(_os.path.dirname(__file__), "..", "..", "..",
+                             "services", "nuxel-gnss", "src")
+        if _os.path.isdir(_svc) and _svc not in _sys.path:
+            _sys.path.insert(0, _svc)
+        from nuxel_rf_config import (
+            RF_MULTI_CARR_INIT_U32S, RF_MULTI_CARR_INIT_U16,
+            RF_MULTI_CARR_INIT_U8, RF_RCCAL_BYTES,
+            RF_MULTI_CARR_RADIO_MODE_L1, RF_MULTI_CARR_FLAG,
+        )
+        ri = MultiCarrRfInitType(
+            u32s=list(RF_MULTI_CARR_INIT_U32S),
+            u16=RF_MULTI_CARR_INIT_U16, u8=RF_MULTI_CARR_INIT_U8)
+        rcc = RfRccalType(bytes_=list(RF_RCCAL_BYTES))
+        out = serialize_rf_set_frequency_plan_multi_carr(
+            ri, rcc, 0, RF_MULTI_CARR_RADIO_MODE_L1, RF_MULTI_CARR_FLAG, None)
+        self.assertEqual(out.hex(),
+            "df3cc67e8457e9c1bc4fc4528bec2e90"
+            "e77f5d04b30e0000eccbb12756c8ea88"
+            "dc8f1577002b2d002268630008010701"
+            "0200010030300000a12103"
+            "001a0000000000000064d0000000000000000000000000000000000100")
+
     def test_multi_carr_full_payload_structure(self):
         ri = MultiCarrRfInitType()
         rcc = RfRccalType(bytes_=[0x1A, 0, 0, 0x64, 0xD0, 0, 0, 0, 0, 0, 0])
@@ -176,10 +208,10 @@ class MultiCarrRfFrequencyPlanTests(unittest.TestCase):
                 RfMultiCarrApbType(0xE0, 0x004E, 1)]
         out = serialize_rf_set_frequency_plan_multi_carr(
             ri, rcc, 4, 0, 1, apbs)
-        self.assertEqual(len(out), 116)
-        # metadata word: count=4, mode=0, flag=1, pad=0
-        self.assertEqual(out[80:84], bytes.fromhex("04000100"))
-        self.assertEqual(out[56:80], bytes.fromhex('1a0000000000000064d00000000000000000000000000000'))
+        self.assertEqual(len(out), 120)
+        # metadata word: count=4, mode=0, flag=1, pad=0 (after 60B rf_init + 24B rccal)
+        self.assertEqual(out[84:88], bytes.fromhex("04000100"))
+        self.assertEqual(out[60:84], bytes.fromhex('1a0000000000000064d00000000000000000000000000000'))
 
 
 if __name__ == "__main__":

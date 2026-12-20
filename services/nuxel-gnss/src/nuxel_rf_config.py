@@ -29,7 +29,7 @@ RF_INIT_TYPE_BYTES = bytes.fromhex(
 
 RF_INIT_U32S = (
     0x7EC63CDF, 0xC1E95784, 0x52C44FBC, 0x902EEC8B, 0x045D7FE7,
-    0x00000EB3, 0x27B1CBEC, 0x88EAC856, 0x77158FDC, 0x002B2D00,
+    0x00000EB3, 0x27B1CBEC, 0x88EAC856, 0x77158FDC, 0x002D2B00,
 )
 RF_INIT_U16 = 0x6822
 RF_INIT_U8 = 0x63
@@ -70,12 +70,45 @@ def rf_rccal_list() -> list:
     return list(RF_RCCAL_BYTES)
 
 
-def rf_init_multi_carr_u32s() -> list:
-    """Return the recovered rf_init u32 prefix for the multi-carrier struct.
+# ---------------------------------------------------------------------------
+# Multi-carrier rf_init (the production BCM47752 / Pike path).
+#
+# Recovered byte-exact by executing GlMeSrdRfInit4755 ctor (0x4baf6c) +
+# GetRfInit (0x4baffc) under Unicorn against the hash-matched DTK9 gpsd, with
+# rf version 3 or 4 (the version the ProgramRfFrequencyPlanPike caller selects
+# for the 26 MHz reference clock / RF subtype 1..3 -- see 0x48d3e8..0x48d430).
+#
+# The struct is FOURTEEN u32 words (not 13), then u16 at +56, u8 at +58:
+#   0x7ec63cdf 0xc1e95784 0x52c44fbc 0x902eec8b 0x045d7fe7 0x00000eb3
+#   0x27b1cbec 0x88eac856 0x77158fdc 0x002d2b00 0x00636822 0x01070108
+#   0x00010002 0x00003030 ; u16 0x21a1 ; u8 = GetRfInit argument (3).
+# The u8 is the GetRfInit argument the vendor passes (3); the pad is 0.
+# ---------------------------------------------------------------------------
+RF_MULTI_CARR_INIT_U32S = (
+    0x7EC63CDF, 0xC1E95784, 0x52C44FBC, 0x902EEC8B, 0x045D7FE7,
+    0x00000EB3, 0x27B1CBEC, 0x88EAC856, 0x77158FDC, 0x002D2B00,
+    0x00636822, 0x01070108, 0x00010002, 0x00003030,
+)
+RF_MULTI_CARR_INIT_U16 = 0x21A1
+RF_MULTI_CARR_INIT_U8 = 3          # the GetRfInit(3) argument, stored at +58
 
-    The multi-carrier rf_init has 13 u32 slots; the first 10 are the recovered
-    single-carrier rf_init u32s, the remaining 3 are firmware/NV-gated and are
-    NOT fabricated here (returned as an explicit under-populated list that the
-    caller must complete from genuine NV-RAM before transmission).
+# radio_mode_type = GlMeSrdRfInit4755::GetESWRadioMode(GL_MULTI_CARR_RF_MODE_L1)
+# = 0 (verified by executing 0x4bcd48 with the gps.xml MultiCarrRFMode=L1 = 1).
+RF_MULTI_CARR_RADIO_MODE_L1 = 0
+# cfg+553 flag (GlMeSrdAsicConfig::SetConfigParameters sets it from gps.xml; the
+# beyond2lte gps.xml leaves it 1). Emitted as the serializer's w7 flag.
+RF_MULTI_CARR_FLAG = 1
+# Multi-carrier APB register list: GlMeSrdAsicConfig::GetDebugPokeArDrRegs
+# returns 0 entries unless a debug override is configured (it is empty in
+# production), so radio_count h = 0 and no APB array is emitted.
+RF_MULTI_CARR_APB_ENTRIES = ()
+
+
+def rf_init_multi_carr_u32s() -> list:
+    """Return the 14 recovered multi-carrier rf_init u32 words (production).
+
+    Dumped from relocated-image execution of GlMeSrdRfInit4755::GetRfInit
+    (0x4baffc) at RF version 3/4 with the 26 MHz reference clock (the version
+    ProgramRfFrequencyPlanPike selects for the beyond2lte frequency plan).
     """
-    return list(RF_INIT_U32S)
+    return list(RF_MULTI_CARR_INIT_U32S)
