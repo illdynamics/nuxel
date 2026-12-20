@@ -37,13 +37,12 @@ class TestInitPlan(unittest.TestCase):
                         sat_payload=b"\x02")
         recs = plan.all_records()
         # verified JD prefix is 10 records (1 tm_set_all + 9 sm_set_all)
-        self.assertEqual(len(recs), 10 + 2)
-        # RF record uses the multi-carrier sub_id 0x12
-        self.assertEqual(recs[-2].method_id, GCM)
-        self.assertEqual(recs[-2].sub_id, 0x12)
-        # SAT record
-        self.assertEqual(recs[-1].method_id, SAT)
-        self.assertEqual(recs[-1].sub_id, 0x06)
+        self.assertEqual(len(recs), 10 + 3)
+        # RF, DR and SAT remain three independent logical records.
+        self.assertEqual((recs[-3].method_id, recs[-3].sub_id), (GCM, 0x12))
+        self.assertEqual((recs[-2].method_id, recs[-2].sub_id), (GCM, 0x14))
+        self.assertEqual(recs[-2].payload, b"\x00\x00\x00\x00")
+        self.assertEqual((recs[-1].method_id, recs[-1].sub_id), (SAT, 0x06))
 
     def test_to_dac_encoding(self):
         plan = InitPlan(AsicParams(), rf_payload=_dummy_payload(),
@@ -56,6 +55,23 @@ class TestInitPlan(unittest.TestCase):
 
 
 class TestInitMachine(unittest.TestCase):
+    def test_dr_init_artifact_matches(self):
+        import hashlib, json
+        doc = json.load(open(Path(__file__).resolve().parents[1] / "src" /
+                             "nuxel_gnss_dr_transaction.json"))
+        wire = bytes.fromhex("04001400000000")
+        self.assertEqual(bytes.fromhex(doc["wire_hex"]), wire)
+        self.assertEqual(doc["wire_sha256"], hashlib.sha256(wire).hexdigest())
+        self.assertEqual(doc["payload_sha256"],
+                         hashlib.sha256(b"\x00\x00\x00\x00").hexdigest())
+
+    def test_dr_init_payload_is_vendor_exact(self):
+        from nuxel_gnss_transaction import (production_dr_init_payload,
+                                             production_dr_init_transaction)
+        self.assertEqual(production_dr_init_payload(), b"\x00\x00\x00\x00")
+        self.assertEqual(production_dr_init_transaction(),
+                         bytes.fromhex("04001400000000"))
+
     def test_dry_run_never_transmits(self):
         sent = []
         m = InitMachine(sent.append, dry_run=True, authed=True)
@@ -90,12 +106,12 @@ class TestInitMachine(unittest.TestCase):
         plan = InitPlan(AsicParams(), rf_payload=_dummy_payload(),
                         sat_payload=b"\x02")
         m.emit_init_records(plan, packet_sequence=0, meif_sequence=0)
-        self.assertEqual(len(sent), 1)
-        frame = sent[0]
-        # The production envelope is 0x93a5-framed, NOT a bare DAC write.
-        self.assertTrue(frame.startswith(b"\xa5\x93"))
-        self.assertTrue(frame.endswith(b"\xa5\x68"))
-        self.assertIn(b"\x02\x80", frame)   # 0x8002 message id (LE)
+        # One vendor Complete per logical transaction: parameters, RF, DR, SAT.
+        self.assertEqual(len(sent), 4)
+        for frame in sent:
+            self.assertTrue(frame.startswith(b"\xa5\x93"))
+            self.assertTrue(frame.endswith(b"\xa5\x68"))
+            self.assertIn(b"\x02\x80", frame)   # 0x8002 message id (LE)
 
     def test_nvram_query_dry_run_never_transmits(self):
         sent = []

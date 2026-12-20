@@ -50,6 +50,7 @@ SAT = 0x06
 
 GCM_RF_SET_FREQUENCY_PLAN = (GCM, 0x01)  # single-carrier (Carp 0x498d88)
 GCM_RF_SET_FREQUENCY_PLAN_MULTI_CARR = (GCM, 0x12)  # Pike 0x4a0d74 (production)
+GCM_RF_SET_DR_INIT = (GCM, 0x14)  # Pike 0x4a10c0 (ProgramDRRegisters)
 JD_TM_SET_ALL = (JD, 0x02)
 JD_SM_SET_ALL = (JD, 0x04)
 SAT_INIT = (SAT, 0x00)
@@ -433,6 +434,27 @@ def production_sat_init_transaction() -> bytes:
     """The complete 3-byte method header + payload (SAT 6/6) wire bytes."""
     payload = production_sat_init_payload()
     return _method_header(SAT, 0x06, len(payload)) + payload
+
+
+def production_dr_init_payload() -> bytes:
+    """Return the vendor-exact GCM 0/0x14 ProgramDRRegisters payload.
+
+    Executed byte-exact against the hash-matched DTK9 gpsd with the running
+    beyond2lte GlMeSrdAsicConfig graph (RfType normalized 0x22, gps.xml loaded):
+    ProgramDRRegisters (0x48ca7c) produces zero debug AR/DR register overrides
+    and zero digital-radio table entries for the current frequency plan, so the
+    serialized PikeEswRpcGcmEncImp::esw_gcm_rpc_rf_set_dr_init payload is the
+    four bytes [radio_count=0, radio_mode=0, flag=0, pad=0].  This is not an
+    arbitrary zero table: it is the serializer's exact output for the real
+    config graph.
+    """
+    return serialize_rf_set_dr_init(0, 0, 0, [])
+
+
+def production_dr_init_transaction() -> bytes:
+    """Complete GCM 0/0x14 wire record (3-byte method header + payload)."""
+    payload = production_dr_init_payload()
+    return _method_header(GCM, GCM_RF_SET_DR_INIT[1], len(payload)) + payload
 
 
 def serialize_rf_set_dr_init(

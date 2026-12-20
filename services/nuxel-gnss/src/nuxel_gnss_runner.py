@@ -271,6 +271,8 @@ RF_TXN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "nuxel_gnss_rf_transaction.json")
 SAT_TXN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                             "nuxel_gnss_sat_transaction.json")
+DR_TXN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "nuxel_gnss_dr_transaction.json")
 
 
 def _send_wire_transactions(txns, seq, timeout, stop_on_timeout, label):
@@ -369,7 +371,8 @@ def sat_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False)
 
 
 def init_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False,
-              with_rf: bool = False, with_sat: bool = False) -> int:
+              with_rf: bool = False, with_sat: bool = False,
+              with_dr: bool = False) -> int:
     """Send the recovered receiver-parameter transactions through the sole owner.
 
     Each transaction is one vendor ``GlMeSrdTransaction`` (one ``Complete``):
@@ -413,18 +416,21 @@ def init_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False
         pass
     client = SharedOwnerVersionClient()
     ok = 0
-    if with_rf:
+    # Production order from esw_wait4initasic: receiver parameters, RF
+    # frequency plan (GCM 0/0x12), ProgramDRRegisters (GCM 0/0x14), SAT 6/6.
+    optional = [
+        (with_rf, RF_TXN_PATH, "RF"),
+        (with_dr, DR_TXN_PATH, "DR"),
+        (with_sat, SAT_TXN_PATH, "SAT"),
+    ]
+    for enabled, path, label in optional:
+        if not enabled:
+            continue
         try:
-            with open(RF_TXN_PATH) as fh:
+            with open(path) as fh:
                 txns = list(txns) + [json.load(fh)]
         except (OSError, ValueError, KeyError) as exc:
-            log("INIT SEND: could not load RF transaction: %s" % exc)
-    if with_sat:
-        try:
-            with open(SAT_TXN_PATH) as fh:
-                txns = list(txns) + [json.load(fh)]
-        except (OSError, ValueError, KeyError) as exc:
-            log("INIT SEND: could not load SAT transaction: %s" % exc)
+            log("INIT SEND: could not load %s transaction: %s" % (label, exc))
     for i, txn in enumerate(txns):
         wire = bytes.fromhex(txn["wire_hex"])
         token = "init-%d-%d-%d" % (seq, i, int(time.time() * 1000))
@@ -445,6 +451,31 @@ def init_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False
     log("INIT SEND SUMMARY: %d/%d transactions got a correlated application response"
         % (ok, len(txns)))
     return 0 if ok else 1
+
+
+def dr_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False) -> int:
+    """Send the verified GCM 0/0x14 ProgramDRRegisters transaction.
+
+    Payload is the vendor-exact four-byte ProgramDRRegisters output recovered
+    by executing 0x48ca7c + 0x4a10c0 against the real beyond2lte config graph.
+    """
+    import json
+    if not os.path.exists(AUTH_GATE):
+        log("DR SEND REFUSED: owner authorization gate absent (%s)" % AUTH_GATE)
+        return 1
+    if not os.path.exists(MCU_STATE) or not _json(MCU_STATE, {}).get(
+            "firmware_loaded"):
+        log("DR SEND REFUSED: MCU firmware not loaded")
+        return 1
+    try:
+        with open(DR_TXN_PATH) as fh:
+            doc = json.load(fh)
+        txns = [doc]
+    except (OSError, ValueError, KeyError) as exc:
+        log("DR SEND UNAVAILABLE: %s" % exc)
+        return 2
+    ok, total = _send_wire_transactions(txns, seq, timeout, stop_on_timeout, "dr")
+    return 0 if ok == total else 1
 
 
 # --------------------------------------------------------------------------- #
@@ -511,6 +542,10 @@ def main(argv=None) -> int:
                     help="with --init-send: append the verified multi-carrier RF frequency plan transaction")
     ap.add_argument("--rf-send", action="store_true",
                     help="send the verified multi-carrier RF frequency-plan transaction (GCM 0/0x12)")
+    ap.add_argument("--with-dr", action="store_true",
+                    help="with --init-send: append the verified ProgramDRRegisters transaction (GCM 0/0x14)")
+    ap.add_argument("--dr-send", action="store_true",
+                    help="send the verified ProgramDRRegisters transaction (GCM 0/0x14)")
     ap.add_argument("--with-sat", action="store_true",
                     help="with --init-send: append the verified Pike SAT init transaction (SAT 6/6)")
     ap.add_argument("--sat-send", action="store_true",
@@ -524,7 +559,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     selected = [m for m in ("preflight", "dry_run", "acquire", "version_query",
-                            "init_send", "rf_send", "sat_send")
+                            "init_send", "rf_send", "dr_send", "sat_send")
                 if getattr(args, m)]
     if len(selected) != 1:
         ap.print_help()
@@ -541,9 +576,12 @@ def main(argv=None) -> int:
     if args.version_query:
         return version_query(args.seq)
     if args.init_send:
-        return init_send(args.seq, args.duration, with_rf=args.with_rf, with_sat=args.with_sat)
+        return init_send(args.seq, args.duration, with_rf=args.with_rf,
+                         with_dr=args.with_dr, with_sat=args.with_sat)
     if args.rf_send:
         return rf_send(args.seq, args.duration)
+    if args.dr_send:
+        return dr_send(args.seq, args.duration)
     if args.sat_send:
         return sat_send(args.seq, args.duration)
     return 2

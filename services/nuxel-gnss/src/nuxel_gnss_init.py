@@ -7,8 +7,9 @@ hash-matched DTK9 ``gpsd``, in the authoritative reference order:
   1. SetAsicParams          (local config: 26 MHz ref clock + 49.152 MHz CNTIN)
   2. ProgramReceiverParameters (JD receiver/search params -> ESW RPC records)
   3. gcm_rf_set_frequency_plan_multi_carr (GCM 0/0x12, Pike/BCM47752)
-  4. esw_sat_rpc_init       (SAT 6/0)
-  5. gcm_get_version        (RPC-30, already byte-exact)
+  4. gcm_rf_set_dr_init     (GCM 0/0x14, vendored ProgramDRRegisters 00000000)
+  5. esw_sat_rpc_init_multi_carr (SAT 6/6)
+  6. gcm_get_version        (RPC-30, already byte-exact)
 
 The state machine here is *explicit* about the two distinct acceptance classes:
 
@@ -37,6 +38,8 @@ from typing import Callable, List, Optional, Tuple
 from nuxel_gnss_transaction import (
     GCM, JD, SAT,
     GCM_RF_SET_FREQUENCY_PLAN_MULTI_CARR,
+    GCM_RF_SET_DR_INIT,
+    production_dr_init_payload,
     SAT_INIT,
     SAT_INIT_MULTI_CARR,
     RpcRecord,
@@ -66,6 +69,7 @@ class InitStage(enum.Enum):
     SET_ASIC_PARAMS = "set_asic_params"          # local config (not MCU)
     PROGRAM_RECEIVER_PARAMS = "program_receiver_parameters"
     RF_FREQUENCY_PLAN = "rf_frequency_plan"
+    DR_INIT = "dr_init"
     SAT_INIT = "sat_init"
     GET_VERSION = "get_version"
     APPLICATION_READY = "application_ready"      # only after correlated payload
@@ -123,6 +127,8 @@ class InitPlan:
         out.extend(self.receiver_param_records)
         out.append(RpcRecord(GCM, GCM_RF_SET_FREQUENCY_PLAN_MULTI_CARR[1],
                              self.rf_payload))
+        out.append(RpcRecord(GCM, GCM_RF_SET_DR_INIT[1],
+                             production_dr_init_payload()))
         out.append(RpcRecord(SAT, SAT_INIT_MULTI_CARR[1], self.sat_payload))
         return out
 
@@ -138,6 +144,12 @@ class InitPlan:
         format.  See records_to_dac and records_to_wire for the distinction.
         """
         return records_to_dac(self.all_records())
+
+    def receiver_records_wire(self) -> bytes:
+        """The verified 271-record receiver-parameter wire stream (no RF/DR/SAT)."""
+        out = list(verified_jd_records())
+        out.extend(self.receiver_param_records)
+        return records_to_wire(out)
 
     def to_wire(self) -> bytes:
         """Encode the init records in the final transaction wire format.
@@ -158,6 +170,10 @@ class InitPlan:
         """
         return build_full_meif_8002(packet_sequence, meif_sequence,
                                     self.to_wire())
+
+
+def _record_wire(method_id: int, sub_id: int, payload: bytes) -> bytes:
+    return records_to_wire([RpcRecord(method_id, sub_id, payload)])
 
 
 class InitMachine:
@@ -237,17 +253,33 @@ class InitMachine:
         if not self._dry_run and not self._authed:
             self._record(InitStage.ERROR, "init not authorized")
             raise RuntimeError("init not authorized")
-        wire = plan.to_wire()
-        frame = plan.to_meif_8002(packet_sequence, meif_sequence)
-        for stage in (InitStage.PROGRAM_RECEIVER_PARAMS,
-                      InitStage.RF_FREQUENCY_PLAN,
-                      InitStage.SAT_INIT):
+        # The vendor ProgramRfFrequencyPlanPike and ProgramDRRegisters each
+        # start an independent transaction (one Complete -> one 0x8002 frame),
+        # so keep the logical transaction boundaries intact instead of fusing
+        # RF, DR and SAT into a single Complete.
+        groups = [
+            (InitStage.PROGRAM_RECEIVER_PARAMS, plan.receiver_records_wire()),
+            (InitStage.RF_FREQUENCY_PLAN,
+             _record_wire(GCM, GCM_RF_SET_FREQUENCY_PLAN_MULTI_CARR[1], plan.rf_payload)),
+            (InitStage.DR_INIT,
+             _record_wire(GCM, GCM_RF_SET_DR_INIT[1], production_dr_init_payload())),
+            (InitStage.SAT_INIT,
+             _record_wire(SAT, SAT_INIT_MULTI_CARR[1], plan.sat_payload)),
+        ]
+        frames = []
+        for stage, wire in groups:
+            frame = build_full_meif_8002(packet_sequence, meif_sequence, wire)
+            frames.append((stage, wire, frame))
+            packet_sequence = (packet_sequence + 1) & 0xFFFF
+            meif_sequence = (meif_sequence + 1) & 0xFFFF
+        for stage, wire, frame in frames:
             self._record(stage, "%d wire-record bytes -> %d-byte 0x8002 frame"
                          % (len(wire), len(frame)))
         if self._dry_run:
             self._record(InitStage.SET_ASIC_PARAMS, "dry-run: no transmit")
             return
-        self._send(frame)
+        for _stage, _wire, frame in frames:
+            self._send(frame)
 
     def on_transport_ack(self) -> None:
         """Record a transport ACK WITHOUT advancing to application-ready."""
