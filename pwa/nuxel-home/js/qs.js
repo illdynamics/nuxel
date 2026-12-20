@@ -2217,3 +2217,56 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     window.qs = new QuickSettings();
 });
+
+/* OPERATION XXXVIII A73/27000: Quick Settings Location tile long-press opens
+ * the Nuxel Settings Location tab.  Tap still toggles the master location
+ * switch; long-press (600 ms) or context menu opens Settings on the location
+ * panel, selecting the same tab the user would tap.  Uses the global
+ * appRegistry / nuxel fallbacks so it works on whichever launcher build is
+ * installed. */
+(function () {
+  'use strict';
+  function openLocationSettings() {
+    try {
+      if (window.nuxel && typeof window.nuxel.openSettingsTab === 'function') {
+        window.nuxel.openSettingsTab('location');
+        return;
+      }
+    } catch (e) {}
+    try {
+      if (window.appRegistry && typeof window.appRegistry.launchApp === 'function') {
+        window.appRegistry.launchApp('nuxel-settings');
+      }
+    } catch (e) {}
+    try {
+      document.dispatchEvent(new CustomEvent('nuxel:open-settings-tab', { detail: { tab: 'location' }, bubbles: true }));
+    } catch (e) {}
+    try {
+      var frame = document.querySelector('iframe.pwa-frame[title="Settings"]');
+      if (frame && frame.contentWindow) {
+        frame.contentWindow.postMessage({ type: 'nuxel:open-settings-tab', tab: 'location' }, window.location.origin);
+      }
+    } catch (e) {}
+  }
+  function wire() {
+    var tile = document.getElementById('qs-location');
+    if (!tile || tile.dataset.longpressWired === '1') return;
+    tile.dataset.longpressWired = '1';
+    var timer = null, fired = false;
+    function arm() { fired = false; if (timer) clearTimeout(timer); timer = setTimeout(function () { fired = true; tile.dataset.longpress = 'true'; setTimeout(function () { delete tile.dataset.longpress; }, 400); openLocationSettings(); }, 600); }
+    function disarm() { if (timer) { clearTimeout(timer); timer = null; } }
+    tile.addEventListener('contextmenu', function (ev) { ev.preventDefault(); openLocationSettings(); });
+    tile.addEventListener('pointerdown', arm);
+    tile.addEventListener('pointerup', disarm);
+    tile.addEventListener('pointerleave', disarm);
+    tile.addEventListener('pointercancel', disarm);
+    tile.addEventListener('touchstart', arm, { passive: true });
+    tile.addEventListener('touchend', disarm);
+    tile.addEventListener('touchcancel', disarm);
+    tile.addEventListener('click', function (ev) {
+      if (fired || tile.dataset.longpress === 'true') { ev.preventDefault(); ev.stopImmediatePropagation(); }
+    }, true);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
+  else wire();
+})();

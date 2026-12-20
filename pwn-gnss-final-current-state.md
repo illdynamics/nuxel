@@ -1037,3 +1037,70 @@ Tests: 125 nuxel-gnss, 151 nuxel-orientation, ssp-runtime make check OK
 - No correlated application response yet; no BAM beyond BAM 0.  A04/A05 etc.
   remain unverified.
 
+## Operation XXXVIII (2026-12-20) — network positioning live (APP BAM 1), QS master switch + location deep link
+
+### Live findings (same boot `10b94685`, kernel #17, handset 10.11.12.99)
+- **Internet/IP positioning works end-to-end on the physical handset.**
+  With the authoritative policy at `enabled=true, network_enabled=true`
+  (gnss/assistance off), the root source helper converged
+  `geoclue.conf [ip]/[wifi] enable=true`, GeoClue restarted and returned a
+  genuine fresh fix through the bridge for `org.nuxel.Maps`:
+  `source=network_wifi`, `source_detail="ipf fallback (from WiFi data)"`,
+  `kind=network`, `accuracy=25000 m`, provider timestamp, `fix_freshness=fresh`
+  (evidence: `evidence/op38/app-bam1-netloc-*.txt`, coordinates redacted).
+  Lantern: this is GeoClue IP/WiFi positioning, never labelled GNSS.
+- **Master OFF enforced across providers.** `LocationSetEnabled false` ->
+  state `disabled`, `GetLocation` returns `LOCATION_DISABLED`, the path unit
+  re-ran the root helper and `geoclue.conf` flipped `ip/wifi enable=false`,
+  GeoClue went idle. The persisted source preferences (`network_enabled=true`)
+  stayed intact underneath the master. Restoring the owner's original policy
+  (`gnss_only`) restored `geoclue.conf enable=false` and GeoClue reports
+  "No sources enabled".
+- **Permission revocation enforced live.** `RevokeCapability(org.nuxel.Maps,
+  location:read)` -> `GetLocation` returns `CAPABILITY_DENIED`; re-grant via
+  the stored record restored `CheckPermission=true`.
+  (Side finding: `RevokeCapability` of a delegate capability currently clears
+  every key whose canonical capability matches — a delegate is removed along
+  with the grant. This is pre-existing and was undone by re-writing the
+  canonical record; flagged for follow-up.)
+- **GNSS receiver unchanged (BAM 0 only).** A fresh `--version-query --seq 310`
+  again produced a transport ACK-only TL packet (`gnss_rx_packets` 2->,
+  `gnss_rx_rpcs=0`, `tty_rx_bytes=20`, `last_rx_rpc=null`). Still no correlated
+  RPC-31 application payload; no receiver-init, satellite or fix evidence.
+- **GNOME Maps 51.3 installed** from flathub (`org.gnome.Maps`, aarch64,
+  Version 51.3). It launches a `Maps` window; the session exposes the
+  xdg-desktop-portal `org.freedesktop.portal.Location` interface. A portal
+  consent dialog appeared and the app's GL DRM access is limited (`/dev/dri`
+  root-only); GNOME Maps location was not exercised through to a fix.
+- **Session note.** `/dev/uinput` (the `nuxel-touch-inject` virtual device)
+  release wedges `phoc` in `evdev_release -> synchronize_rcu` (D state); a
+  `systemctl restart nuxel-wayland.service` recovers the UI and leaves the
+  SSP bridge, sensors and GNSS state intact. `ydotool` (persistent virtual
+  pointer) does not wedge and was used for input. Avoid `/dev/uinput` on this
+  kernel.
+
+### Implemented / deployed
+- Quick Settings Location tile: **global master switch** restored (tile state
+  = `enabled`, toggle writes only `{enabled}`, provider preferences persist),
+  plus **long-press / contextmenu opens the Settings Location tab**.
+  Deployed `/usr/share/nuxel/pwa/nuxel-home/js/qs.js` from the handset's
+  newer deployed copy (fingerprint overlay era) merged with the master +
+  long-press change; backup at `/var/backups/nuxel/op38-pwa-20261220T163328Z`.
+- Launcher `openSettingsTab(tab)` + `window.nuxelHome` + `nuxel:open-settings-tab`
+  listener; Settings PWA selects a tab from the relay or `#tab-<id>` and
+  refreshes the Location tab (`window.NuxelLocationTabRefresh`).
+- Tests: `tests/pwnage140000/test_location_deeplink.py` (5). Existing suites:
+  134 nuxel-gnss, 86 location/provider/maps/permissions, Node maps-core /
+  geolocation shim / QS gesture all pass. `test_topbar_contrast` fails at
+  clean HEAD too (pre-existing, unrelated).
+
+### Still unverified
+- A04/A05/A06/A07/A08 (correlated receiver application response, receiver
+  init, satellites, satellite fix, tracked updates); BAM 1..5 hardware gates
+  remain blocked on the receiver application-layer silence.
+- Assisted GNSS / SUPL / provider selection beyond the persisted
+  `assistance_enabled` preference.
+- Live UI interaction proof of the QS tap/long-press (blocked on uinput
+  wedge; logic covered by source-contract + backend tests).
+- GNOME Maps live location to a fix; Weather live fix with network on.
+- Reboot/suspend persistence for the master switch and location tab.

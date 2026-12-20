@@ -382,6 +382,38 @@ class NuxelHome {
         return true;
     }
 
+    // OPERATION XXXVIII A73/27000: open Nuxel Settings on a named tab
+    // (Quick Settings Location long-press).  Launches or resumes the Settings
+    // surface then posts the tab selection to its frame; the Settings PWA
+    // selects the tab exactly as if the user clicked it.
+    openSettingsTab(tab) {
+        const app = (window.appRegistry && window.appRegistry.getApp)
+            ? window.appRegistry.getApp('nuxel-settings') : null;
+        if (!app) return false;
+        const deliver = () => {
+            const surface = this.appSurfaces.get(app.id);
+            const target = surface && surface.frame;
+            if (!target || !target.contentWindow) return false;
+            try {
+                target.contentWindow.postMessage({ type: 'nuxel:open-settings-tab', tab: tab || 'location' },
+                                                 window.location.origin);
+                return true;
+            } catch (e) { return false; }
+        };
+        const existing = this.appSurfaces.get(app.id);
+        if (existing && existing.frame) {
+            this._resumeApp(app);
+            deliver();
+            return true;
+        }
+        try { window.appRegistry.launchApp(app.id); } catch (e) { return false; }
+        let tries = 0;
+        const timer = setInterval(() => {
+            if (deliver() || ++tries > 60) clearInterval(timer);
+        }, 100);
+        return true;
+    }
+
     _resumeApp(app) {
         const surface = app && this.appSurfaces.get(app.id);
         if (!surface) return false;
@@ -656,6 +688,11 @@ class NuxelHome {
         document.addEventListener('pwa:open', (event) => {
             const { app, url } = event.detail;
             this._openPwa(app, url);
+        });
+
+        // Deep link into a Settings tab (Quick Settings Location long-press).
+        document.addEventListener('nuxel:open-settings-tab', (event) => {
+            if (event && event.detail && event.detail.tab) this.openSettingsTab(event.detail.tab);
         });
 
         // Handle native launch events
@@ -2640,6 +2677,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     } catch (e) {}
     window.nuxel = new NuxelHome();
+    try { window.nuxelHome = window.nuxel; } catch (e) {}
     /* Same-origin PWA iframes (and hardware-button remapping) resolve the
        launcher controller through window.root in the Nuxel builds.  The
        native host's `launch <id>` hook runs window.appRegistry.launchApp(),

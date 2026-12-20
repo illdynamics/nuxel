@@ -289,6 +289,10 @@
     restoreDefault: restoreDefault,
     mapsConfig: mapsConfig
   };
+  // Called by settings.js when the Location tab is selected (tab click or
+  // QS long-press deep-link) so the panel always shows a live readback the
+  // moment it becomes visible, not the previous tab's cached numbers.
+  window.NuxelLocationTabRefresh = function () { try { refreshLocation(); } catch (e) {} };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
   else bind();

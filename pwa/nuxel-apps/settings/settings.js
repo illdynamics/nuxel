@@ -29,16 +29,37 @@
   var cfgSet = function (n, t) { return call('config.set', { name: n, text: t }); };
 
   // ---------- tabs ----------
+  // Deep-linkable tab selection: Quick Settings long-press on the Location
+  // tile posts {type:'nuxel:open-settings-tab', tab:'location'} to this frame;
+  // the launcher's Settings launch can also carry a #tab-<id> fragment.  Both
+  // paths select the same tab the user could click, and a missing tab is
+  // ignored (never throws into the host frame).
+  function selectTab(id) {
+    if (!id) return false;
+    var t = document.querySelector('.tab[data-tab="' + String(id).replace(/"/g, '') + '"]');
+    if (!t) return false;
+    t.click();
+    return true;
+  }
   document.querySelectorAll('.tab').forEach(function (t) {
     t.addEventListener('click', function () {
       document.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('active'); });
       document.querySelectorAll('.panel').forEach(function (x) { x.classList.remove('active'); });
       t.classList.add('active');
-      document.getElementById('tab-' + t.dataset.tab).classList.add('active');
+      if (t.dataset.tab === 'location') { try { if (window.NuxelLocationTabRefresh) window.NuxelLocationTabRefresh(); } catch (e) {} }
       try { t.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); }
       catch (e) { try { t.scrollIntoView(false); } catch (e2) {} }
     });
   });
+  window.addEventListener('message', function (ev) {
+    var d = ev && ev.data;
+    if (!d || typeof d !== 'object') return;
+    if (d.type === 'nuxel:open-settings-tab' && d.tab) selectTab(d.tab);
+  });
+  (function () {
+    var m = /(?:^|[#&])tab-([a-z0-9_-]+)/i.exec(String(window.location.hash || '') + '&' + String(window.location.search || ''));
+    if (m) selectTab(m[1]);
+  })();
   // ---------- power tab (battery modes + power menu) ----------
   // The table and the profiles are the SAME documents the hardware menu and
   // nuxel-power-diag.sh read.  A click asks the host for the logical action; the
