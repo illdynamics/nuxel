@@ -1,0 +1,12 @@
+--- a/src/pipewire/impl-port.c
++++ b/src/pipewire/impl-port.c
+@@ -378,7 +378,9 @@
+ 		pw_log_trace_fp("%p: mix input %d %p->%p status:%d id:%d cycle:%d", this,
+ 				mix->port.port_id, mix->io[cycle], io,
+ 				mix->io[cycle]->status, mix->io[cycle]->buffer_id, cycle);
++		uint32_t buffer_id = io->buffer_id;
+ 		*io = *mix->io[cycle];
++		mix->io[cycle]->buffer_id = buffer_id;
+ 		mix->io[cycle]->status = SPA_STATUS_NEED_DATA;
+ 		break;
+ 	}

@@ -1,3 +1,20 @@
+## 2026-12-20 — Astra async-ring experiment failed; stock restored
+
+Mission 12 incomplete. Exact ISP executable/marker cleanup fixed and deployed;
+consumer timeout cleanup added. Smoke: 300 frames/10 s, clean exit.
+Stock front-main: 1752 buffers/60 s, 29.2 FPS, 68 source gaps.
+Async-ring candidate built and tested: client-only 365 buffers before stall at
+12.13 s (1829 captured, zero gaps); matched daemon/client 358 before stall at
+11.90 s (1831 captured, zero gaps). Candidate is NOT a permanent correction.
+First incorrect ownership transition remains unproven. Recovered 1.6.12 does
+contain pw-link, contrary to previous notes.
+
+Evidence: evidence/mission12-astra-ring/. Harness and experimental patch:
+tools/camera/mission12/. Stock restored; override absent; WirePlumber and
+pipewire-pulse running; zero failed units; no ISP worker; boot unchanged.
+No reboot, partition write, optical acceptance or endurance breakthrough.
+Audio playback/capture and remaining gates not rerun. No pass claimed.
+
 ## 2026-12-20 18:55 CET — PIPEWIRE PUNISHER MK III continuation (BLOCKED, handset healthy)
 
 HEAD `7ea1d1b6` (+ this docs checkpoint); kernel #17; boot
