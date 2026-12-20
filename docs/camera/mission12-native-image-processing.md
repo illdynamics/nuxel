@@ -47,20 +47,52 @@ unlit environment (rear-main RAW peaks at 157/1023 even at max exposure+gain).
 |---|---|---|---|---|---|---|
 | S5K2L4 | rear_main | video0 | 2016x1512 | GRBG | 30 | dark-scene (needs light) |
 | S5K3P9 | rear_wide | video1 | 2304x1728 | GRBG | 60 | pending light |
-| S5K3M3 | rear_tele | video0* | 2016x1512 | GRBG | 30 | pending light + hand-off |
-| S5K3J1 | front_main | (*) | 1824x1368 | GRBG | 30 | pending light + hand-off |
-| S5K4HA | front_aux | video2 | 3104x2326 | GRBG | 24 | pending light |
+| S5K3M3 | rear_tele | video2* | 2016x1512 | GRBG | 30 | pending light + hand-off |
+| S5K3J1 | front_main | video2* | 1824x1368 | GRBG | 30 | pending light + hand-off |
+| S5K4HA | front_aux | video3 | 3104x2326 | GRBG | 24 | pending light |
 
-All five are SGRBG10/GRBG (same demosaic mapping). (*) telephoto/front-main
-require the Mission 11 clock/mux hand-off (`--rear-tele`, `--front-main`).
+All five are SGRBG10/GRBG (same demosaic mapping). (*) telephoto and front-main
+share the `csis-17050000` receiver (`/dev/video2`) and require the
+`--switch rear_tele` / `--switch front_main` lease hand-off; front_aux streams
+from `/dev/video3` over `csis-17090000`.  This corrects the pre-`bcf7453f`
+mapping that had hard-coded tele/front-main to the wrong nodes.
 Unsupported controls (documented, Mission 11): AF, stabilization, flash,
 dynamic orientation; only exposure, analogue gain, vertical blank are writable.
+
+## Five-sensor native hand-off verification (live #17, 2026-12-20, 0 reboot/flash)
+
+Headless native-ISP capture through the switchable-armed stack (default boot
+binds 2L4 + 3P9 + 4HA; tele/front-main via `--switch` lease):
+
+| Sensor | Node | Frames | Gaps | FPS | SHA marker |
+|---|---|---|---|---|---|
+| S5K2L4 rear_main  | /dev/video0 | 15 | 0 | 39.4 | verified |
+| S5K3P9 rear_wide  | /dev/video1 | 15 | 3 | 38.5 | verified |
+| S5K3M3 rear_tele  | /dev/video2 (lease) | 15 | 0 | 39.2 | verified |
+| S5K3J1 front_main | /dev/video2 (lease) | 15 | 0 | 38.2 | verified |
+| S5K4HA front_aux  | /dev/video3 | 15 | 0 | 22.5 | verified |
+
+Endurance (rear_main 2L4 primary path): 900 frames 1080p, **0 gaps, 30.1 fps**
+sustained; a 1800-frame run reached seq 1464 before the bounded `timeout` cut
+it (capture itself had 0 gaps).  `SysMMU fault: 0` throughout; CMA returns on
+stop; 0 failed units; no camera-originated WARNING/BUG/panic (the single live
+`__enable_irq` WARNING is a pre-existing non-camera IRQ warning from a python
+daemon).
+
+Switch-lease recovery note: `--switch` deliberately defers unbinding of the
+displaced clock-sharing peer to the next acquire (see `release_switch`), so a
+`rear_tele -> front_main -> front_aux` sequence leaves `rear_main` unbound.
+`--apply --switchable` then reports "partial or old overlay, need clean boot";
+the correct non-reboot recovery is `--rear-tele-restore` (re-binds 2L4 and
+returns the default 2L4+3P9+4HA set verified live).
 
 ## Remaining blocker (owner-dependent)
 
 Illumination of the scene (or orienting the handset to a lit subject) so the
 colour/brightness/orientation of the five processed outputs can be genuinely
-accepted.  No fabricating owner confirmation.
+accepted.  No fabricating owner confirmation.  Minor non-blocking nuance: the
+rear_wide 3P9 2304x1728 demosaic occasionally exceeds the 33 ms cadence
+(3 gaps / 15 frames) at 38.5 fps processed.
 
-**Verdict: 1080p30 + proper native ISP PASS; five-sensor visual colour
-acceptance BLOCKED on light.  BAM-O-METER: 8/10.**
+**Verdict: 1080p30 + native ISP PASS; five-sensor hand-off + endurance
+verified; visual colour acceptance BLOCKED on light.  BAM-O-METER: 8/10.**

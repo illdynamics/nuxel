@@ -1,3 +1,36 @@
+## 2026-12-20 03:20 CET — ONYX MISSION 12 FINISHER (continuation): five-sensor hand-off + endurance verified
+
+HEAD `bcf7453f` (3 commits ahead of origin, all Mission 12 finisher work:
+`aa4cd1b3` bounded native AE/AWB, `057790e3` arm-all-five `--apply --switchable`,
+`bcf7453f` corrected per-sensor capture-node/CSIS mapping).  Live kernel
+`4.14.253-g73727632c863-dirty #17`, new boot `6d9d40be-0971-4102-9f91-b53288bbcf27`
+(handset rebooted since the prior 21:15 CET checkpoint).  Reboots/flashes issued
+this continuation: **0/0**.
+
+Live verified (all evidence-backed, headless):
+- **SSP bridge CPU is resolved.** No `ssp-bridge` userspace hog; kernel `ssp_*`
+  threads idle at 0%.  The persistent load ~12-15 is the 8 D-state
+  `tz_worker_thread` (TrustZone) kernel threads, not CPU consumption; current
+  runnable tasks ~2 of 575.  Not a camera defect.
+- **Five-sensor native hand-off matrix PASS** (native ISP, SHA-marked, 15 fr each):
+  2L4 video0 39.4fps/0gaps, 3P9 video1 38.5fps/3gaps, 3M3 video2(lease)
+  39.2fps/0gaps, 3J1 video2(lease) 38.2fps/0gaps, 4HA video3 22.5fps/0gaps.
+- **1080p30 endurance** (rear_main 2L4): 900 frames 0 gaps 30.1 fps; a 1800-frame
+  run reached seq 1464 before the bounded `timeout` (capture itself 0 gaps).
+  SysMMU fault 0, CMA returns on stop, 0 failed units, no camera WARNING/BUG.
+- **Switch-lease recovery:** `--switch` defers unbinding to next acquire, so
+  tele->front_main->front_aux leaves rear_main unbound; `--apply --switchable`
+  then demands a clean boot, but `--rear-tele-restore` restores the default
+  2L4+3P9+4HA set live (verified, no reboot).
+- Offline provider tests 10 passed / 4 skipped; `git diff --check` clean.
+
+Remaining (owner-dependent): visual colour/brightness/orientation acceptance on
+all five eyes still requires a lit scene (rear-main RAW reads black-level 64 in
+the unlit environment).  Rear_wide 3P9 occasionally exceeds the 33 ms cadence
+(3 gaps/15 fr) at 38.5 fps processed — non-blocking nuance.
+BAM-O-METER: **8/10**.  Projected Mission 12 completion: ~90% (visual acceptance
+is the only owner-gated item).
+
 ## 2026-12-19 ~19:45 CET — ONYX MISSION 12 FINISHER: 1080p30 acquired, PARTIAL -> near-complete
 
 **The primary Mission 12 blocker is resolved.** Native 1080p30 processed preview

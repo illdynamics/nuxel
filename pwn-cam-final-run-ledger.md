@@ -1,3 +1,27 @@
+## 2026-12-20 03:20 CET — ONYX MISSION 12 FINISHER (continuation): five-sensor hand-off + endurance
+
+- **Entry HEAD** `bcf7453f` (3 commits ahead of `origin/cs/pwn-cam-final`); branch
+  `cs/pwn-cam-final`; PR #126 open/unmerged; kernel #17, boot
+  `6d9d40be-0971-4102-9f91-b53288bbcf27` (new since prior checkpoint).
+- **SSP bridge:** idle; prior 98% CPU report stale.  Load ~12-15 from 8 D-state
+  `tz_worker_thread` kernel threads (TrustZone), runnable ~2/575.  Non-camera.
+- **Offline:** provider suite 10 passed / 4 skipped; `git diff --check` clean.
+- **Five-sensor native hand-off (live, 15 fr, SHA marker each):**
+  2L4 video0 39.4/0, 3P9 video1 38.5/3, 3M3 video2 39.2/0, 3J1 video2 38.2/0,
+  4HA video3 22.5/0 (fps/gaps).  Tele & front-main via `--switch` lease on
+  shared `csis-17050000` (`/dev/video2`).
+- **Endurance:** rear_main 900 fr 0 gaps 30.1 fps; 1800-fr run cut by bounded
+  timeout at seq 1464 (0 gaps during capture).  SysMMU fault 0; 0 failed units;
+  no camera WARNING/BUG/panic.
+- **Switch-lease recovery finding:** `--switch` defers peer unbind to next
+  acquire; `--apply --switchable` after a tele->front_main->front_aux chain
+  reports "partial or old overlay, need clean boot"; `--rear-tele-restore`
+  recovers the default 2L4+3P9+4HA set live (no reboot).
+- **Reboots/flashes this continuation: 0/0.**
+- Remaining: owner-lit visual colour/brightness/orientation acceptance (5 eyes);
+  rear_wide 3P9 cadence nuance (3 gaps/15 fr).
+- BAM-O-METER: **8/10**.
+
 ## 2026-12-19 18:42 CET — ONYX MISSION 12 native image processing: PARTIAL
 
 **MISSION_12_PARTIAL.** Entry HEAD `e06aeb6e85ab0a1a71b1accd7a94e8636e11b695`
