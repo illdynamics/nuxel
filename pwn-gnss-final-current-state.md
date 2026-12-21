@@ -1245,3 +1245,8 @@ Tests: 125 nuxel-gnss, 151 nuxel-orientation, ssp-runtime make check OK
 - 0035 `nuxel_bringup` on a resetting instance clears resetting (no EBUSY)
   but initialize_mcu -> reading ID -1 -> power-cycle retry kills RAM
   firmware -> EIO; recovery requires flash.
+- E9d (11:16): RPC-1 probe → RPC-4 @56ms → same RPC-24 loop/storm/reset →
+  any answered TL RPC request stalls the hub (not id-specific).
+- Checkpoint 2 (11:18): healthy instance restored (flash 11:16:29→11:17:20,
+  WHOAMI ok, stream accepted, gen a731a89b:1:1797848240.24, shutdown=0
+  resetting=0, accel live); no probe sent.

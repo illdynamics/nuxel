@@ -173,3 +173,21 @@
    callback via [this+0x10].vtable[+24] with (ptr, size, filled, remain,
    avail, x)) to learn the AP action that completes the 222-byte navigation
    data transaction (size=0xde, filled=0, remain=0, avail=0).
+
+## E9d — RPC-1 probe also stalls the hub (11:16)
+- On the fresh 11:15:11 instance: kind=probe rpc_id=1 (reliable):
+  RPC-4 (4B zeros) @56ms, then the same RPC-24 `de00…` loop → storm at
+  5152.28 → check_wait_event 5154.79 → reset_mcu.
+- => any TL RPC request that the MCU answers (id 0 or id 1) puts the MCU
+  into the RPC-24 "rpc_engine.cpp size=222" announcement loop and the
+  sensor bypass stream stops.  The stall is a property of the MCU's
+  navigation-data transaction handshake with the AP, not of a specific id.
+
+## Checkpoint 2 (11:18 CET) — healthy instance restored after E9d
+- `systemctl restart nuxel-ssp-bridge` 11:16:29→11:17:20 (flash rc=0, WHOAMI
+  0x55, stream accepted) -> shutdown=0 resetting=0 enable=0x3, accel live,
+  gen a731a89b:1:1797848240.24, bridge b206a501…, no probe sent.
+- E9d recorded: RPC-1 probe (→RPC-4) stalls the hub the same way as RPC-0.
+- Chain for next session: reproduce on fresh instance -> test RPC-58
+  (GetVersionExt, still works?) -> kernel TL ACK transmit (0036) ->
+  vendor RPC-24 callback decode.
