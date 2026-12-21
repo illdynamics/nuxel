@@ -611,6 +611,9 @@ class Bridge:
         self._gnss_other_packets = 0
         self._gnss_last_rx_rpc = None
         self._tty_rx_seen = 0
+        # monotonic time of the last relayed kernel SSP peer frame; the
+        # periodic timestamp is gated on it (drain ordering, see run()).
+        self._last_peer_frame_t = 0.0
         self._status_path = os.path.join(os.path.dirname(PHASE_PATH), "stats.json")
         self.stats = {
             "peer_frames": 0,
@@ -778,6 +781,7 @@ class Bridge:
             self.stats["peer_frames"] += 1
             self.stats["tl_sent"] += 1
             self.stats["bytes_out"] += len(wire)
+            self._last_peer_frame_t = time.monotonic()
             sent_count += 1
             if self.args.verbose:
                 log("peer->tl seq=%d cmd=0x%02x len=%d opt=0x%04x data=0x%08x "
@@ -842,6 +846,7 @@ class Bridge:
             self.stats["gnss_rx_packets"] = self._gnss_tl_packets
             self.stats["tty_rx_bytes"] = self._tty_rx_seen
             self._gnss_handle_transport_ack(pkt)
+            self._gnss_send_tl_ack(pkt)
             if pkt.get("internal"):
                 self._gnss_other_packets += 1
                 continue
@@ -906,6 +911,63 @@ class Bridge:
     def _gnss_event(self, **kw):
         kw["t"] = time.monotonic()
         self.gnss_events.append(kw)
+
+    def _gnss_send_tl_ack(self, pkt):
+        """Emit the TL-level ACK the vendor TransportLayer would send back.
+
+        The kernel's bbd_rpc_lh.c parser (receive half of the vendor
+        TransportLayer) computes the ACK/NACK flag set for every decoded MCU
+        packet but never transmits it; the native bridge historically only
+        *read* the MCU's ACKs for its own RPC-30 probes.  So every MCU->AP
+        packet (RPC-3 replies, RPC-24 notifications, RPC-33 sensor
+        responses, ...) went unacknowledged and the MCU's reliable window
+        reported ReliableAvailableSize=0 in its RPC-24 notifications.
+
+        Mirrors TransportLayer::PacketReceived's reply policy:
+          * reliable packet  -> F_PACKET_ACK | F_RELIABLE_ACK (detail = the
+            received seq_id / reliable seq, sent every time so a retransmit
+            after a lost ACK is re-acknowledged);
+          * other payload    -> F_PACKET_ACK with detail = the received seq_id;
+          * bare ACK packets -> no reply (avoids an ACK loop).
+
+        Only packets the shared owner actually decodes are acked: the kernel
+        consumes RPC-33 before forwarding to ttyBCM, so sensor traffic is
+        not covered here (kernel 0036 must own that half).
+        """
+        if _gnss_tl is None or self.tty_fd is None:
+            return False
+        try:
+            seq = int(pkt.get("seq_id"))
+        except (TypeError, ValueError):
+            return False
+        flags = _gnss_tl.FLAG_PACKET_ACK
+        details = {_gnss_tl.FLAG_PACKET_ACK: seq & 0xFF}
+        reliable_seq = pkt.get("reliable_seq")
+        if pkt.get("reliable") and reliable_seq is not None:
+            flags |= _gnss_tl.FLAG_RELIABLE_ACK
+            details[_gnss_tl.FLAG_RELIABLE_ACK] = int(reliable_seq) & 0xFF
+        elif pkt.get("ack") and not pkt.get("payload_size"):
+            # A pure ACK needs no acknowledgement of its own.
+            return False
+        try:
+            wire = _gnss_tl.build_frame(self.tx_seq & 0xFF, b"", flags, details)
+            self._write_all_tty(wire)
+        except (OSError, ValueError) as exc:
+            self.stats["tl_ack_errors"] = self.stats.get("tl_ack_errors", 0) + 1
+            if self.args.verbose and self.stats["tl_ack_errors"] <= 8:
+                log("TL ack write failed: %s" % exc)
+            return False
+        self.tx_seq = (self.tx_seq + 1) & 0xFF
+        self.stats["tl_acks_sent"] = self.stats.get("tl_acks_sent", 0) + 1
+        self._gnss_event(ev="tl_ack", seq=seq,
+                         reliable=bool(pkt.get("reliable")),
+                         reliable_seq=(int(reliable_seq) & 0xFF
+                                       if reliable_seq is not None else None))
+        if self.args.verbose:
+            log("TL ack sent for seq=%d (reliable=%s rel=%s) tl=%d"
+                % (seq, bool(pkt.get("reliable")), reliable_seq,
+                   (self.tx_seq - 1) & 0xFF))
+        return True
 
     def _gnss_send_init_chunk(self, pending, chunk, reliable_seq):
         """Emit one MEIF chunk as an RPC-30 reliable packet (vendor chunking).
@@ -1442,8 +1504,16 @@ class Bridge:
                 init_chunks = None
                 nvram_chunks = None
                 record = _gnss_tl.build_rpc_packet(rpc_id, wire_payload)
-                wire = _gnss_tl.build_frame(
-                    tl_seq, record, F_RELIABLE, {F_RELIABLE: reliable_seq})
+                # Default is the vendor reliable request; a probe may ask
+                # for a plain (non-reliable) TL frame to discriminate MCU
+                # reliable-transaction bookkeeping from plain framing
+                # (`"reliable": false`).
+                reliable = bool(req.get("reliable", True))
+                if reliable:
+                    wire = _gnss_tl.build_frame(
+                        tl_seq, record, F_RELIABLE, {F_RELIABLE: reliable_seq})
+                else:
+                    wire = _gnss_tl.build_frame(tl_seq, record, 0, {})
             elif kind == "init":
                 # Receiver-parameter transaction(s) from the recovered vendor
                 # walk: ``wire_hex`` is the records_to_wire stream of one
@@ -1498,6 +1568,8 @@ class Bridge:
                 "seq": seq,
                 "tl_seq": tl_seq,
                 "reliable_seq": reliable_seq,
+                "reliable": (bool(req.get("reliable", True))
+                             if kind == "probe" else True),
                 "retried": False,
                 "wire_len": len(wire),
                 "init_meif": init_meif,
@@ -1631,6 +1703,29 @@ class Bridge:
         self.stats["gnss_send"] = self.stats.get("gnss_send", 0) + 1
         return len(wire)
 
+    def should_send_timestamp(self):
+        """True when the periodic AP clock frame may be emitted now.
+
+        Transport-ownership rule (Op XL-B, single ttyBCM TL owner): the
+        synthetic MSG2SSP_INST_CURRENT_TIMESTAMP frame is a bridge-owned TL
+        frame on the shared AP<->MCU sequence domain.  It must never be
+        interleaved with the kernel SSP state machine's own SSP frames
+        (relayed RPC-32 SensorRequests / kernel AP2HUB registers, whose
+        completions the kernel is waiting for via RPC-33) or with an
+        in-flight shared-owner GNSS (RPC-30) request.  Sending the clock
+        only when the kernel stream has been quiet for a short grace period
+        keeps the wire ordering: drain kernel frames -> clock -> next tick.
+
+        The MCU still receives the AP clock (ACC/Gyro bypass samples need a
+        non-zero AP timestamp), it just never lands inside a kernel
+        transaction or a pending GNSS request.
+        """
+        if getattr(self, "_gnss_pending", None) is not None:
+            return False
+        quiet_s = float(getattr(self, "timestamp_min_quiet", 1.0))
+        return (time.monotonic() - getattr(self, "_last_peer_frame_t", 0.0)) \
+            >= quiet_s
+
     def send_current_timestamp(self):
         """Send the AP boot clock (MSG2SSP_INST_CURRENT_TIMESTAMP) to the MCU."""
         frame = current_timestamp_ssp_msg()
@@ -1720,6 +1815,11 @@ class Bridge:
         blocked_logged = False
         time_sync_done = False
         last_ts = 0.0
+        try:
+            self.timestamp_min_quiet = float(os.environ.get(
+                "NUXEL_SSP_TIMESTAMP_MIN_QUIET_S", "1.0"))
+        except ValueError:
+            self.timestamp_min_quiet = 1.0
         # Idle backoff for the shared owner (bounded, overridable for tests).
         try:
             self.idle_poll_ms = int(float(os.environ.get(
@@ -1738,18 +1838,6 @@ class Bridge:
                     time_sync_done = True
                 except OSError as exc:
                     log("time sync write failed: %s" % exc)
-            # Relay the kernel's AP->MCU SSP instructions to the MCU as proper
-            # TL/RPC-32 SensorRequest envelopes.  The kernel's own TL decoder
-            # consumes the MCU replies (RPC 33) and feeds the SSP state machine,
-            # so this loop is exactly one direction.
-            if self.args.timestamp_interval > 0:
-                now = time.monotonic()
-                if now - last_ts >= self.args.timestamp_interval:
-                    last_ts = now
-                    try:
-                        self.send_current_timestamp()
-                    except OSError as exc:
-                        log("timestamp write failed: %s" % exc)
             self._drain_gnss_ipc()
             self._expire_gnss_pending()
             self._flush_status()
@@ -1770,6 +1858,21 @@ class Bridge:
                     log("reopen failed: %s" % exc2)
                     write_phase("blocked", str(exc2))
                     return 3
+
+            # Periodic AP clock.  Emitted only after the relay above drained
+            # every queued kernel SSP frame and only while the shared owner
+            # has no GNSS request pending (see should_send_timestamp), so the
+            # synthetic frame never interleaves with the kernel SSP frames
+            # whose completions it waits for.
+            if self.args.timestamp_interval > 0:
+                now = time.monotonic()
+                if (now - last_ts >= self.args.timestamp_interval
+                        and self.should_send_timestamp()):
+                    last_ts = now
+                    try:
+                        self.send_current_timestamp()
+                    except OSError as exc:
+                        log("timestamp write failed: %s" % exc)
 
             if (worker is not None and not worker.is_alive()
                     and "reported" not in result and "ok" in result):

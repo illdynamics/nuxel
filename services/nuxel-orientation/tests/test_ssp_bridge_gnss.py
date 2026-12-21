@@ -743,3 +743,135 @@ def test_decode_known_rpc_covers_observed_bodies():
     e = bridge._decode_known_rpc(
         0x3B, b"\xb0\x75\x47\x00" + b"Broadcom 4775.B0 BCM4775_B0_LIB ver. 283260\x00")
     assert e and "Broadcom 4775.B0" in e["version_text"]
+
+
+def test_periodic_timestamp_waits_for_quiet_kernel_stream(tmp_path):
+    """Op XL-B: the timestamp frame must not interleave with kernel SSP TL.
+
+    While a kernel relayed peer frame is recent (a kernel SSP transaction is
+    in flight) or a GNSS request is pending, the bridge-synthesised
+    MSG2SSP_INST_CURRENT_TIMESTAMP must not be emitted: it would consume a
+    reliable TL sequence detail and move the MCU reliable window off the
+    kernel's, breaking RPC-33 completion matching (bbd_do_transfer timeout
+    -> reset_mcu loop).
+    """
+    import time as _time
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        b.timestamp_min_quiet = 1.0
+        b._last_peer_frame_t = _time.monotonic()   # kernel frame just relayed
+        assert b.should_send_timestamp() is False
+        # GNSS request pending: also refused
+        b._last_peer_frame_t = _time.monotonic() - 5.0
+        b._gnss_pending = {"token": "t", "deadline": _time.monotonic() + 10}
+        assert b.should_send_timestamp() is False
+        # idle: allowed
+        b._gnss_pending = None
+        assert b.should_send_timestamp() is True
+
+
+def test_timestamp_gating_blocks_interleave_after_relay(tmp_path):
+    """relay_peer_frames() refreshes the quiet timer so a timestamp cannot
+    follow a relayed kernel frame back-to-back in the same loop iteration."""
+    import time as _time
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        b.timestamp_min_quiet = 1.0
+        # One kernel peer frame: [u16 total][9-byte ssp_msg][payload]; total
+        # counts the 9-byte header + payload (matches nuxel_bbd_peer_send).
+        # The bridge reads sensor_fd directly (os.read non-blocking on the
+        # device node); a pipe exercises the same read+parse+relay path.
+        hdr = struct.pack("<BHH", 0x0F, 1, 0) + struct.pack("<I", 0)
+        body = hdr + b"\x01"
+        peer = struct.pack("<H", len(body)) + body
+        rfd, wfd = os.pipe()
+        b.sensor_fd = rfd
+        os.write(wfd, peer)
+        _time.sleep(0.02)
+        before = b.stats.get("peer_frames", 0)
+        n = b.relay_peer_frames()
+        os.close(wfd)
+        assert n == 1, n
+        assert b.stats["peer_frames"] == before + 1
+        assert b.should_send_timestamp() is False
+        # The relayed frame must be an RPC-32 TL packet, not a timestamp.
+        raw = os.pread(b.tty_fd, 4096, 0)
+        assert raw.startswith(b"\xb0\x00")
+
+
+def _tl_packet_bytes(seq, payload=b"", flags=0, details=None):
+    return bridge._gnss_tl.build_frame(seq, payload, flags, details or {})
+
+
+def test_tl_ack_sent_for_payload_packet(tmp_path):
+    """Op XL-B E9b: the shared owner must ACK every decoded MCU TL packet.
+
+    The kernel TL parser computes F_PACKET_ACK but never transmits it; the
+    vendor TransportLayer sent the ACK.  Without it the MCU's reliable
+    window reports ReliableAvailableSize=0.
+    """
+    with tempfile.TemporaryDirectory() as d:
+        # RX data preloaded in the file; os.read consumes it at offset 0 and
+        # the ACK write appends after it.
+        payload = b"\x18\x05hello\x00\x00"
+        wire = _tl_packet_bytes(49, payload)
+        b = _make_bridge(d, tty_data=wire)
+        assert b._drain_gnss_tty_rx() == 0     # RPC-24-like, not GNSS
+        assert b.stats.get("tl_acks_sent", 0) == 1
+        raw = os.pread(b.tty_fd, 4096, 0)
+        assert raw.startswith(wire)
+        ack = bridge._gnss_tl.TransportLayerParser().push(raw[len(wire):])
+        assert len(ack) == 1 and ack[0]["ack_seq"] == 49
+
+
+def test_tl_ack_frame_shape(tmp_path):
+    """_gnss_send_tl_ack emits F_PACKET_ACK(detail=seq); reliable adds F_REL_ACK."""
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        # 1) plain payload packet at seq 49
+        pkt = {"seq_id": 49, "reliable": False, "ack": False, "payload_size": 7}
+        assert b._gnss_send_tl_ack(pkt) is True
+        p = bridge._gnss_tl.TransportLayerParser()
+        raw = os.pread(b.tty_fd, 4096, 0)
+        out = p.push(raw)
+        assert len(out) == 1
+        a = out[0]
+        assert a["ack"] is True and a["ack_seq"] == 49
+        assert a["payload_size"] == 0 and not a["reliable"]
+
+        # 2) reliable packet at seq 50 / rel 7 -> F_PACKET_ACK + F_REL_ACK
+        pkt = {"seq_id": 50, "reliable": True, "reliable_seq": 7,
+               "ack": False, "payload_size": 5}
+        assert b._gnss_send_tl_ack(pkt) is True
+        raw = os.pread(b.tty_fd, 4096, 0)
+        out = p.push(raw)[-1]
+        assert out["ack"] is True and out["ack_seq"] == 50
+        assert out["reliable_ack_seq"] == 7
+
+        # 3) bare ACK -> no reply (loop avoidance)
+        before = b.stats.get("tl_acks_sent", 0)
+        assert b._gnss_send_tl_ack({"seq_id": 51, "ack": True, "ack_seq": 49,
+                                    "payload_size": 0, "reliable": False}) is False
+        assert b.stats.get("tl_acks_sent", 0) == before
+
+
+def test_probe_non_reliable_option_emits_plain_tl_frame(tmp_path):
+    """E9c: a probe can ask for a plain (non-reliable) TL frame.
+
+    Discriminates MCU reliable-transaction bookkeeping (the observed
+    RPC-24 ReliableAvailableSize=0 stall) from plain RPC-30 framing.
+    """
+    b, old_env = _bri_bridge(tmp_path)
+    req = _make_probe_request(0)
+    req["reliable"] = False
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(req, fh)
+    b._drain_gnss_ipc()
+    assert b._gnss_pending["kind"] == "probe"
+    assert b._gnss_pending["reliable"] is False
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    pkts = bridge._gnss_tl.TransportLayerParser().push(os.read(b.tty_fd, 8192))
+    assert len(pkts) == 1
+    assert pkts[0]["reliable"] is False and pkts[0]["flags"] == 0
+    assert bridge._gnss_tl.parse_rpc_payload(pkts[0]["payload"])[0][0] == 0
+    _restore_env(old_env)
