@@ -2775,3 +2775,38 @@ daylight optics `DEFERRED_BY_OWNER`.
   at final check. The original 600-second and cycle failures remain recorded.
 - Evidence: `evidence/mission12-reconnect-live/`. Engineering PASS unclaimed;
   optical daylight qualification remains `DEFERRED_BY_OWNER`.
+
+## 2026-12-21 (evening) — Mission 12 reconnect: root cause established, publisher-side remedies exhausted
+
+Handset healthy on the same #18 boot `acc5a30a…`; pipewire (8285), pipewire-pulse
+(8309), WirePlumber (9335) running; no stale camera workers; only the
+pre-existing NetworkManager-wait-online unit failed. Installed ISP, still lib,
+runtime, approval and profile hashes unchanged.
+
+- Established the exact failure: `spa_meta_busy.count` is client-managed shared
+  memory (publisher's MAP_BUFFERS pool), written only by libpipewire
+  `stream.c` (stack 1.4.11) at four sites. An uncleanly SIGTERM-killed GStreamer
+  consumer orphans its `impl_node_process_input` INC for every in-flight buffer;
+  `count` is stuck at 1 (and 2 on double-claim), so the publisher gets EBUSY
+  from `pw_stream_dequeue_buffer` forever. Full detail and line references are
+  in `docs/camera/mission12-reconnect-escalation.md`.
+- Confirmed the native control has ~0 busy because it returns each buffer
+  synchronously (at most one in flight at kill time), while GStreamer parks
+  many buffers in its pipeline and pool.
+- Built and live-tested five distinct publisher-side reconnect remedies against
+  uniquely named isolated rear-main sources; all failed the 29.4 FPS gate:
+  full in-process teardown+rebuild (same node name), the same guarded against a
+  recreation storm, and a distinct-client-name reconstruction (fresh session per
+  rebuild) delivered only 4.7 FPS / 393 EBUSY after reconnects. Even where the
+  first rebuild allocated fresh busy atoms, subsequent reconnects still leaked
+  again, so renegotiation does not retire the reference.
+- Ruled out a server-side `module-client-node` retire: the server client-node is
+  a transparent proxy that copies `spa_meta` descriptors but never dereferences
+  `spa_meta_busy` (`metas[].data` unpatched; `clear_buffer` only clears datas
+  and unrefs memblocks). Only a client can retire the reference, but the
+  consuming client is dead on hard kill. `clear_buffers` is byte-identical in
+  1.4.11 and 1.6.12 (upstream #5378, open).
+- No production binary, libpipewire, GStreamer plugin, boot or flash changed.
+  Experimental binaries remain under `/root/cam-m12-final/rebuild/` (outside
+  git). Documentation-only escalation updated; engineering PASS still unclaimed;
+  daylight optics `DEFERRED_BY_OWNER`.

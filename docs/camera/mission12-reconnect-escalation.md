@@ -111,3 +111,65 @@ client-node and link removal sequence, or provide a stream lifecycle
 transition proven safe under immediate repeated reconnect. It must pass
 repeated GStreamer and native trials before production installation or long
 endurance qualification. Mission 12 engineering remains blocked.
+
+## Root cause: orphaned spa_meta_busy reference on unclean consumer exit (2026-12-21)
+
+Definitive tracing on the approved #18 kernel, boot `acc5a30a…`, isolated
+uniquely named rear-main sources, established the exact ownership transition:
+
+- `spa_meta_busy.count` is a shared-memory atomic owned by the publisher's
+  `MAP_BUFFERS` exported pool, written ONLY by client-side `libpipewire`
+  `stream.c` at exactly four sites (stock 1.4.11):
+  - `pw_stream_dequeue_buffer()` (OUTPUT) INC on dequeue, EBUSY if `INC>1`
+    (stream.c:2469-2474);
+  - `pw_stream_queue_buffer()` (any) DEC (stream.c:2498-2499);
+  - `impl_node_process_input()` (INPUT) INC when a buffer arrives
+    (stream.c:1042-1043);
+  - `pw_stream_return_buffer()` (any) DEC (stream.c:2540-2542).
+- The publisher (OUTPUT driver) balances INC(dequeue)/DEC(queue). The consumer
+  (INPUT) balances INC(receive)/DEC(return). On a SIGTERM kill the GStreamer
+  process dies before its `pw_stream_destroy`/`clear_buffers` runs, so the
+  consumer's `impl_node_process_input` INC for every in-flight buffer is
+  orphaned; `count` stays 1 (and reaches 2 when the publisher re-dequeues while
+  the consumer claim is still outstanding, matching the observed `:2` entries).
+- `clear_buffers()` in stream.c (client INPUT) only DECs buffers still sitting
+  in the `dequeued` queue (stream.c:845-849), so it misses buffers already
+  handed to the (now dead) application. The server-side counterpart
+  `module-client-node/client-node.c` `clear_buffer`/`clear_buffers`
+  (client-node.c:273-295) unrefs memblocks and clears datas only and never
+  touches `spa_meta_busy`. Nothing ever retires the orphaned reference; the
+  publisher then returns EBUSY from `pw_stream_dequeue_buffer` forever.
+- The native control consumer returns each buffer synchronously in its process
+  callback, so at most one buffer can be in flight at kill time, which is why
+  it reproduces zero busy events while GStreamer (which parks many buffers in
+  its pipeline and buffer pool) leaks many.
+
+Publisher-side recovery experiments (this execution) were ruled out on
+evidence:
+
+- A full in-process exporter teardown+rebuild (destroy pw_stream/context/loop,
+  recreate under the same node name) does allocate fresh `spa_meta_busy` atoms
+  on the FIRST rebuild (addresses differ), but a second rebuild reuses the
+  cached atom set; more importantly the reconnect STILL accumulates hundreds of
+  EBUSY returns and ~9-27 FPS, so renegotiation does not retire the stuck
+  reference. A naive `STREAMING->PAUSED` latch also produces a recreation
+  storm (WirePlumber relink churn) unless guarded, and even a distinct-client
+  reconstruction (fresh client name/session per rebuild) delivered only
+  ~4.7 FPS with 393 EBUSY after the second/third reconnects.
+- A server-side retirement in `module-client-node` is not reachable: the
+  server's client-node is a transparent forwarding proxy that copies
+  `struct spa_meta` descriptors but never dereferences `spa_meta_busy` (its
+  `metas[].data` is null/unpatched; `clear_buffer` only clears datas and unrefs
+  memblocks). The busy atomic is managed exclusively by the two client
+  processes' `libpipewire stream.c`, so only a client can retire it — and the
+  consuming client is gone on a hard kill.
+- This is upstream PipeWire issue #5378, unfixed in both 1.4.11 and the 1.6.12
+  tree present on the handset (stream.c and client-node.c are byte-identical in
+  the relevant `clear_buffers`/`clear_buffer` paths).
+
+The next correction must therefore live in client-side `libpipewire stream.c`
+(the surviving publisher's copy) or in the GStreamer plugin's teardown, and
+must retire the consumer-held busy reference through an ownership-correct
+transition rather than zeroing the counter by hand. It must still pass
+repeated GStreamer and native trials. See the run ledger for the live
+measurements.
