@@ -337,18 +337,51 @@ def test_internal_sync_frame_roundtrip_and_flags():
 
 
 def test_internal_sync_response_parse_and_reject():
+    """Field layout pinned to the matched lhd opcode-1 apply path (0x40a9c)."""
     import nuxel_bbd_tl as tl
     resp = tl.parse_internal_sync_response(bytes([1, 2, 3, 4, 5, 6, 7, 8]))
     assert resp is not None
-    assert resp["token"] == 2
-    assert resp["token"] == 2
-    assert resp["f428"] == 3
-    assert resp["f430"] == 4
-    assert resp["f431"] == 5
-    assert resp["next_packet_seq"] == 7   # d[5]=6 -> +1
-    assert resp["next_reliable_send"] == 8  # d[6]=7 -> +1
-    assert resp["next_reliable_receive"] == 7
+    assert resp["token"] == 2                       # d[1] token echo
+    # +0xc56 (OUTBOUND packet seq) comes from d[2], per strb w9 = w21 + 1.
+    assert resp["outbound_packet_seq_minus_one"] == 3
+    assert resp["next_packet_seq"] == 4             # d[2]=3 -> +1
+    assert resp["discarded"] == 4                   # d[3] read and discarded
+    # Both reliable bases derive from the single d[4] byte.
+    assert resp["reliable_base_byte"] == 5
+    assert resp["next_reliable_send"] == 6          # d[4]=5 -> +1
+    assert resp["next_reliable_receive"] == 5
+    assert resp["f428"] == 6                        # d[5] -> our +0x428
+    assert resp["f431_minus_one"] == 6              # d[6]=7 -> -1
     # wrong opcode / wrong length fail closed
     assert tl.parse_internal_sync_response(bytes([0, 1, 2, 3, 4, 5, 6, 7])) is None
     assert tl.parse_internal_sync_response(bytes([1, 2, 3])) is None
     assert tl.parse_internal_sync_response(b"") is None
+
+
+def test_internal_sync_response_live_captured_bases():
+    """Regression on the values captured live from the SM-G975F MCU.
+
+    The handset answered the opcode-0 request with packet_seq_byte=213 and a
+    reliable base byte of 0 (evidence/opxlv/SYNC-EXPERIMENT-RESULT.md).  Under the
+    verified layout d[2] is the outbound packet-sequence base, so the owner must
+    transmit from 214 -- not continue on its own stale counter.
+    """
+    import nuxel_bbd_tl as tl
+    # [opcode=1, token=1, +0x428=213, discarded, +0x431=0, ...]
+    resp = tl.parse_internal_sync_response(bytes([1, 1, 213, 0, 0, 0, 0, 0]))
+    assert resp is not None
+    assert resp["token"] == 1
+    assert resp["outbound_packet_seq_minus_one"] == 213
+    assert resp["next_packet_seq"] == 214           # MCU expects AP packets from 214
+    assert resp["reliable_base_byte"] == 0
+    assert resp["next_reliable_send"] == 1          # first reliable packet is seq 1
+    assert resp["next_reliable_receive"] == 0
+
+
+def test_internal_sync_response_sequence_wraparound():
+    """d[2]=255 wraps the outbound sequence to 0, matching u8 strb semantics."""
+    import nuxel_bbd_tl as tl
+    resp = tl.parse_internal_sync_response(bytes([1, 9, 255, 0, 255, 0, 0, 0]))
+    assert resp["next_packet_seq"] == 0
+    assert resp["next_reliable_send"] == 0
+

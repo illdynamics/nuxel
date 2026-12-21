@@ -521,13 +521,33 @@ def build_internal_sync_frame(tl_seq: int, token: int) -> bytes:
 def parse_internal_sync_response(payload: bytes):
     """Decode an 8-byte internal sync response (opcode 1).
 
-    Matched DTK9 lhd 0x40b10 builds this 8-byte response (opcode 1) in field
-    order ``[opcode, token, +0x428, +0x430, +0x431, +0xc56 (packet seq),
-    +0x34f0 (reliable send base), +0x34f1 (next reliable receive)]``, and the
-    receive path (0x408c0) applies them with the mutation map
-    ``0xc56 = byte5+1, 0x34f0 = byte6+1, 0x34f1 = byte6, 0x428 = byte3,
-    0x431 = byte4-1``.  Field names below reflect that recovered layout; the
-    two reserved bytes are carried without a proprietary interpretation.
+    Verified against the hash-matched DTK9 ``lhd`` (SHA-256 ``6362e80d...``).
+
+    Build side (``0x40b10``) appends one byte per field taken from lhd's own
+    state: ``token``, ``+0x428(1064)``, ``+0x430(1072)``, ``+0x431(1073)``,
+    ``+0xc56`` (the OUTBOUND TL packet-sequence counter), ``+0x34f0`` (reliable
+    send base) and ``+0x34f1`` (next reliable receive).  With the opcode byte
+    that makes the 8-byte wire record:
+
+        [opcode=1, token, +0x428, +0x430, +0x431, +0xc56, +0x34f0, +0x34f1]
+
+    Receive side (``0x408c0`` opcode-1 target) installs a byte cursor over
+    ``payload[1..7]`` via ``0x410a0``/``0x410cc`` and reads six bytes into
+    ``w22=token``, ``w21=d[2]``, ``(d[3] read and discarded)``, ``w20=d[4]``,
+    ``w23=d[5]``, ``w24=d[6]``.  The apply block at ``0x40a9c..0x40aec`` writes,
+    gated on sync-active (``+0x350d``) and a matching token echo:
+
+        +0xc56 (outbound packet seq) = d[2] + 1     (strb w9 = w21 + 1)
+        +0x34f0 (reliable send base) = d[4] + 1     (strb w10 = w20 + 1)
+        +0x34f1 (next reliable recv) = d[4]         (strb w20)
+        +0x428 (1064)                = d[5]         (strb w23)
+        +0x431 (1073)                = d[6] - 1     (sub w13, w24, #1)
+
+    The peer's ``+0x428`` byte is therefore the base of OUR outbound
+    packet-sequence domain, and its ``+0x431`` byte carries both reliable bases.
+    An earlier revision read the packet sequence from ``d[5]`` and the reliable
+    bases from ``d[6]``; that layout is wrong and left the owner transmitting on
+    a stale outbound sequence while the MCU expected a much higher one.
 
     Returns a dict or None when the payload is not a well-formed sync response.
     """
@@ -536,17 +556,20 @@ def parse_internal_sync_response(payload: bytes):
         return None
     return {
         "opcode": d[0],
+        # Token echo; the receiver ignores a response whose token does not match.
         "token": d[1],
-        "f428": d[2],
-        "f430": d[3],
-        "f431": d[4],
-        # packet sequence: the receiver sets its counter to (d[5] + 1) mod 256.
-        "packet_seq_minus_one": d[5],
-        "next_packet_seq": (d[5] + 1) & 0xFF,
-        # reliable send base: the receiver sets its base to (d[6] + 1) mod 256
-        # and its next-reliable-receive to d[6].
-        "reliable_send_base_minus_one": d[6],
-        "next_reliable_send": (d[6] + 1) & 0xFF,
-        "next_reliable_receive": d[6],
+        # Peer +0x428: base of our OUTBOUND TL packet-sequence domain (lhd 0xc56).
+        "outbound_packet_seq_minus_one": d[2],
+        "next_packet_seq": (d[2] + 1) & 0xFF,
+        # Read and discarded by the vendor receive path.
+        "discarded": d[3],
+        # Peer +0x431: both reliable bases derive from this single byte.
+        "reliable_base_byte": d[4],
+        "next_reliable_send": (d[4] + 1) & 0xFF,
+        "next_reliable_receive": d[4],
+        # Peer +0x430 -> our +0x428.
+        "f428": d[5],
+        # Peer byte -> our +0x431 minus one.
+        "f431_minus_one": (d[6] - 1) & 0xFF,
         "reserved": d[7],
     }

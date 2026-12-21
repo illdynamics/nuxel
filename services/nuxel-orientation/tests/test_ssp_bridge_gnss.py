@@ -1041,8 +1041,81 @@ def test_tl_sync_response_completes_session():
         assert b._gnss_tl_sync_active is False
         assert b._gnss_tl_sync.get("response") is not None
         assert b._gnss_tl_sync["response"]["token"] == 2
-        assert b._gnss_tl_sync["response"]["next_packet_seq"] == 7
-        assert b._gnss_tl_sync["response"]["next_reliable_send"] == 8
+        # Verified layout: outbound packet seq from d[2]=3, reliable bases from
+        # d[4]=5 (matched lhd apply path 0x40a9c..0x40aec).
+        assert b._gnss_tl_sync["response"]["next_packet_seq"] == 4
+        assert b._gnss_tl_sync["response"]["next_reliable_send"] == 6
+
+
+def test_tl_sync_response_applies_bases_to_owner_sequence_state():
+    """The sync bases must be APPLIED, not merely recorded.
+
+    Live evidence (evidence/opxlv/SYNC-EXPERIMENT-RESULT.md): the MCU answered
+    with packet_seq_byte=213 while the owner transmitted RPC-0 on its own stale
+    counter at TL seq 147.  The vendor apply path seeds +0xc56 (the OUTBOUND
+    packet-sequence domain) from d[2]+1 and both reliable bases from d[4].
+    """
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        # Owner starts on an arbitrary stale counter, as the shared sensor stream
+        # leaves it in production.
+        b.tx_seq = 147
+        b._gnss_reliable_seq = 1
+        b._gnss_tl_send_sync("gen-live")
+        token = b._gnss_tl_sync_token
+        assert b._gnss_tl_sync_active is True
+        resp = bytes([1, token, 213, 0, 0, 0, 0, 0])
+        b._gnss_handle_internal_message({
+            "payload": resp, "payload_size": 8, "flags": 0x380,
+            "seq_id": 0, "internal": True, "ignore_seqid": True})
+        # Outbound TL packet sequence is seeded to the MCU-reported base + 1.
+        assert b.tx_seq == 214
+        # Reliable send base comes from d[4]=0 -> next reliable packet is seq 1.
+        assert b._gnss_reliable_seq == 1
+        # The session's receive-side reliable base is seeded too.
+        assert b._gnss_tl_session.reliable_seq == 0
+        ev = [e for e in b.gnss_events if e.get("ev") == "tl_sync_rx"]
+        assert ev and ev[-1]["applied"] is True
+
+
+def test_tl_sync_response_token_mismatch_does_not_mutate_sequence():
+    """A stale/foreign sync response is recorded but never applied.
+
+    The vendor gates the apply on a matching token echo (0x40ab0), so an unrelated
+    opcode-1 packet must not rebase the owner's sequence state.
+    """
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        b.tx_seq = 147
+        b._gnss_reliable_seq = 3
+        b._gnss_tl_send_sync("gen-live")
+        # Sending the sync request itself consumes one outbound sequence.
+        after_sync_tx = b.tx_seq
+        assert after_sync_tx == 148
+        token = b._gnss_tl_sync_token
+        resp = bytes([1, (token + 5) & 0xFF, 213, 0, 9, 0, 0, 0])
+        b._gnss_handle_internal_message({
+            "payload": resp, "payload_size": 8, "flags": 0x380,
+            "seq_id": 0, "internal": True, "ignore_seqid": True})
+        assert b.tx_seq == after_sync_tx
+        assert b._gnss_reliable_seq == 3
+        ev = [e for e in b.gnss_events if e.get("ev") == "tl_sync_rx"]
+        assert ev and ev[-1]["applied"] is False
+        assert any(e.get("ev") == "tl_sync_token_mismatch"
+                   for e in b.gnss_events)
+
+
+def test_tl_sync_response_without_outstanding_request_is_not_applied():
+    """Vendor gate 1: only an outstanding sync may rebase the session."""
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        b.tx_seq = 20
+        resp = bytes([1, 7, 200, 0, 4, 0, 0, 0])
+        b._gnss_handle_internal_message({
+            "payload": resp, "payload_size": 8, "flags": 0x380,
+            "seq_id": 0, "internal": True, "ignore_seqid": True})
+        assert b.tx_seq == 20
+        assert b._gnss_tl_sync["response"] is not None
 
 
 def test_tl_sync_ignores_non_sync_internal():

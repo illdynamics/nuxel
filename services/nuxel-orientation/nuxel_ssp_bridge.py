@@ -1162,10 +1162,19 @@ class Bridge:
     def _gnss_handle_internal_message(self, pkt):
         """Handle an internal TL message (INTERNAL flag).
 
-        The only internal message the firmware emits that the shared owner
-        must act on is the opcode-1 sync response (8 bytes).  Record its
-        reliable bases against the active sync and mark the session
-        synchronized.  Other internal opcodes are bounded observations only.
+        The only internal message the firmware emits that the shared owner must
+        act on is the opcode-1 sync response (8 bytes).  Its bases are APPLIED to
+        this owner's sequence state exactly as the matched DTK9 lhd applies them
+        at ``0x40a9c..0x40aec``:
+
+            outbound packet seq (+0xc56) = d[2] + 1
+            reliable send base (+0x34f0) = d[4] + 1
+            next reliable receive(+0x34f1) = d[4]
+
+        The vendor gates the apply on sync-active and a matching token echo, so
+        this does the same: a response whose token is not the outstanding one is
+        recorded but never mutates sequence state.  Other internal opcodes are
+        bounded observations only.
         """
         self._gnss_other_packets += 1
         synced = _gnss_tl.parse_internal_sync_response(
@@ -1174,18 +1183,49 @@ class Bridge:
             self._gnss_event(ev="tl_internal",
                              payload_hex=bytes(pkt.get("payload") or b"")[:64].hex())
             return
+        # Vendor gate 1: only an outstanding sync may be answered.
+        token_ok = (self._gnss_tl_sync_active
+                    and synced["token"] == self._gnss_tl_sync_token)
+        active_gen = self._gnss_tl_sync_generation
         self._gnss_tl_sync_active = False
         self._gnss_tl_sync["response"] = synced
         self._gnss_tl_sync["answered"] = time.monotonic()
         self.stats["tl_sync_done"] = self.stats.get("tl_sync_done", 0) + 1
+
+        applied = {}
+        if token_ok:
+            # Vendor gate 2 equivalent: seed the owner's single outbound TL
+            # packet-sequence domain from the peer's reported base.  Without this
+            # the owner keeps transmitting on its own stale counter (observed live:
+            # RPC-0 sent at TL seq 147 while the MCU context was ~213/216).
+            prev_tx = self.tx_seq & 0xFF
+            self.tx_seq = synced["next_packet_seq"]
+            applied["tx_seq"] = (prev_tx, self.tx_seq)
+            # Reliable bases: send base and next-receive both derive from d[4].
+            rel_prev = self._gnss_reliable_seq & 0xFF
+            self._gnss_reliable_seq = synced["next_reliable_send"]
+            _gnss_reliable_store(self._gnss_reliable_seq)
+            applied["reliable_seq"] = (rel_prev, self._gnss_reliable_seq)
+            # Receive-side reliable base for the session's duplicate detection.
+            if self._gnss_tl_session is not None:
+                self._gnss_tl_session.reliable_seq = synced[
+                    "next_reliable_receive"] & 0xFF
+            self.stats["gnss_reliable_seq"] = self._gnss_reliable_seq
+        else:
+            self._gnss_event(ev="tl_sync_token_mismatch",
+                             token=synced["token"],
+                             expected=self._gnss_tl_sync_token,
+                             active=self._gnss_tl_sync_active)
+
         self._gnss_event(ev="tl_sync_rx", token=synced["token"],
+                         applied=token_ok, generation=active_gen,
                          next_packet_seq=synced["next_packet_seq"],
                          next_reliable_send=synced["next_reliable_send"],
                          next_reliable_receive=synced["next_reliable_receive"],
-                         f428=synced["f428"], f430=synced["f430"],
-                         f431=synced["f431"])
+                         f428=synced["f428"],
+                         f431_minus_one=synced["f431_minus_one"])
         if getattr(self.args, "verbose", False):
-            log("TL internal sync response: %s" % synced)
+            log("TL internal sync response: %s applied=%s" % (synced, token_ok))
 
     def _gnss_handle_transport_ack(self, pkt):
         """Track the MCU's TL reliable ACK/NACK for the shared session.
