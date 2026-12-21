@@ -147,3 +147,29 @@
 - After the probe-induced reset, bypass data stays frozen (same accel vector
   for >30s) — the MCU never resumes bypass on its own. Lane: the MCU needs
   the AP to act on RPC-24 (or the transaction to be completed/aborted).
+
+## Final state at checkpoint (11:16 CET)
+- Healthy instance restored: `systemctl restart nuxel-ssp-bridge` -> fresh
+  flash 11:14:19→11:15:09 (rc=0, WHOAMI 0x55, nuxel_stream accepted),
+  shutdown=0 resetting=0, enable=0x3, accel/gyro live, firmware gen
+  `a731a89b...:1:1797848109.96`, bridge b206a501… (repo HEAD 5ec9da87).
+- No RPC-30 probe sent after this restart (instance clean, ready for the
+  next experiment).
+- Deployed bridge sha256 b206a5013c94fa2ee007f27da9758fc0266b2e7a653b7bdfde8375b8a1a219c8
+  (== repo services/nuxel-orientation/nuxel_ssp_bridge.py). Backups:
+  .bak-opxlb-1048 (a4072652), .bak-opxlb-1107 (timestamp-gating), .bak-opxlb-1113 (TL-ACK+e88fa740).
+- Repo: commits 741d57cb (bridge: timestamp gating + TL ACK + non-reliable
+  probe option + tests) and 5ec9da87 (docs/ledger + patch 0035 tracked).
+
+## Open question / next experiments (for the next session)
+1. E9d: with a fresh instance, send RPC-1 (id 1 -> RPC-4 known) / RPC-58
+   first: do those ALSO stall the bypass stream, or only RPC-30?  (RPC-1/58
+   were reached in Onyx's sweeps before the probe? sweep2 saw id1 -> rpc-4.)
+2. E9e: implement the kernel-side TL ACK/NACK transmit (bbd_rpc_lh.c) so the
+   RPC-33 sensor responses are ACKed too (bridge-side ACK of non-sensor
+   packets alone did not prevent the stall).  Needs kernel rebuild + boot
+   flash (verify flash path first).
+3. E9f: decode vendor lhd's RPC-24 receive callback (0x3d364 id 0x18 ->
+   callback via [this+0x10].vtable[+24] with (ptr, size, filled, remain,
+   avail, x)) to learn the AP action that completes the 222-byte navigation
+   data transaction (size=0xde, filled=0, remain=0, avail=0).

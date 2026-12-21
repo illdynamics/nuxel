@@ -1231,3 +1231,17 @@ Tests: 125 nuxel-gnss, 151 nuxel-orientation, ssp-runtime make check OK
   Next: E9b bridge TL-ACK experiment, then kernel 0036 ACK path.
 - Evidence: evidence/opxl-b/FLASH-SESSION-1.md, /tmp/opxlb-dmesg.log (device),
   evidence/opxl-b/20261221-1055/nuxel_ssp_bridge.patched.py.
+
+### Flash session 1 checkpoint (11:16 CET)
+- Healthy instance restored after E9b/E9c: fresh flash 11:14:19→11:15:09
+  (rc=0, WHOAMI 0x55, stream accepted), shutdown=0 resetting=0, enable=0x3,
+  accel/gyro live, gen a731a89b:1:1797848109.96.  Bridge deployed
+  b206a501… (HEAD 5ec9da87: timestamp gating, TL ACK for decoded non-sensor
+  packets, non-reliable probe option, tests).  No probe sent after restart.
+- E9b (bridge TL-ACK for non-sensor packets) and E9c (non-reliable probe) both
+  reproduced the RPC-30 stall: RPC-3 reply, RPC-24 (size=222, filled=0,
+  remain=0, ReliableAvailableSize=0) loop, `RX length … 0` storm,
+  check_wait_event reset; bypass data freezes afterwards.
+- 0035 `nuxel_bringup` on a resetting instance clears resetting (no EBUSY)
+  but initialize_mcu -> reading ID -1 -> power-cycle retry kills RAM
+  firmware -> EIO; recovery requires flash.
