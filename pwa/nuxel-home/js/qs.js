@@ -254,6 +254,11 @@ class QuickSettings {
 
     _normalizeLabels() {
         Object.keys(this._labelNames).forEach((id) => {
+            // The location tile's label is owned by _syncLocation (off / on /
+            // GNSS fix / searching states carry a second line).  Normalizing it
+            // here would stomp the state suffix on every mutation because the
+            // panel-wide MutationObserver fires on our own write.
+            if (id === 'location') return;
             const label = document.querySelector('#qs-' + id + ' .qs-label');
             if (label && label.textContent !== this._labelNames[id]) label.textContent = this._labelNames[id];
         });

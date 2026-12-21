@@ -41,3 +41,27 @@
 1. After worker death+restart (~01:27): read /var/lib/nuxel/evidence/opxl/deaths.log + newest death-snapshot; identify killer timing correlation.
 2. Data-channel hunt on fresh instance: RPC-30 with u16-prefixed MEIF 0x8002 envelope single record (kind=init wire from nuxel_gnss_init_transactions.json txn[0]); then ids 64-127 len-0 sweep; then word7 record as RPC-31 payload; watch for any non-24 reply or size/filled/remain data chunks.
 3. UI pass (independent): ydotool QS tap + long-press Location, /run/nuxel-home.state evidence.
+
+## Op XL continuation (2026-12-21 ~04:20–05:00 CET)
+
+### Identity / state recheck
+- boot_id 25f346df-7bc4-4b4a-b511-b4f7c117e7c7 unchanged (up 11:41 at 04:31). HEAD ccabb23b == origin. Worker pid 1009671 stable since 02:36 (no rc=-9 deaths this window). Camera operator idle (no matrix-meta/camera-runtime).
+- Policy restore target unchanged: gnss_only master ON {"enabled":true,"gnss_enabled":true,"network_enabled":false,"assistance_enabled":false}.
+
+### UI track — dead QS master switch FIXED + all physical gates proven
+1. **Root cause of dead tap**: device /usr/lib/nuxel/nuxel-bridge/api.py (b23702ee, v0.9.80-beta era) lacked ("location","set-source-policy") mapping; repo api.py (v0.9.90-beta) has it. Surgical patch deployed: map entry after set-enabled + LocationSetSourcePolicy builder lambda mirroring repo line 3786. New device hash 68cb70b0b5d044a228ec28f317b654d8bb4e65f6f638e408aaccd0f7919203c6; backup /var/backups/nuxel/opxl-20261221T033246Z/api.py.pre-opxl-patch. nuxel-http-bridge restarted (pid 1242854, :8080). Divergence note: device api.py keeps flatpak/Software routes of the older build; repo restructured them — wholesale deploy avoided.
+2. **Endpoint proof**: bootstrap token as nuxel-settings (org.nuxel.Home is LAUNCHER_ONLY; registry ids in /etc/nuxel/app-registry/app_registry.json). POST /api/v1/rpc body {app_id, namespace:"location", verb:"set-source-policy", params:{enabled:false}} -> success, policy doc flipped enabled=false (updated 1797824454). org.nuxel.Maps location.request while OFF -> LOCATION_DISABLED denial, no cached coords. ON restore via endpoint preserved gnss_only exactly.
+3. **Physical tap master OFF** (uinput event12, dev 3698,420 = css 325,78): single tap -> policy enabled=false (updated 1797824644), tile dataset.enabled=false + state=disabled synced from backend. No Unknown-RPC toast.
+4. **Label defect found+fixed**: _syncLocation writes "Location<br>off" but panel-wide MutationObserver -> _normalizeLabels stomped it back to plain "Location" on every mutation (tracked code, device and repo identical). Fix in pwa/nuxel-home/js/qs.js: skip id 'location' in _normalizeLabels (label owned by state sync). Deployed device qs.js hash 610c0eeba224a4c98c900507fb72dc4781164d931b77380aa975293ca6a16dc4 (backup /var/backups/nuxel/opxl-<ts>/qs.js.pre-opxl-label-fix). Post-reload probe: labelHtml "Location<br>off" persists.
+5. **Lockscreen**: PWA reload re-locked device; mode=pattern (/var/lib/nuxel/security/lock.json, scrypt n=2^14 r=8 p=1). Provider unlock accepts owner fallback PIN 3838 (A84 pin-fallback path) — SecurityProvider().unlock("3838", verify_as="pin") -> {success:true, via:"pin-fallback"}; PWA released via action unlock. lockHidden=true restored.
+6. **Long-press 900ms -> Settings Location tab**: app:launch id=nuxel-settings LAUNCHING->ACTIVE (~350ms), iframe http://127.0.0.1:8000/pwa/nuxel-apps/settings/index.html opened, tabs probe shows "location:tab active", policy byte-identical (no toggle), tile click swallowed by capture-phase handler.
+7. **Physical tap master ON**: policy enabled=true gnss_only preserved (updated 1797825698), tile enabled=true state=no_fix labelHtml "Location<br>on". Single EVT click x=325 y=77.
+8. Touchd: single FIFO write per gesture (burst of 3 fired 3 taps -> toggle race). pwa-host still needs burst writes (two-reader race).
+
+### MCU/BRI state after master ON
+- ssp stats: tx_seq=73, bytes_in=466 frozen, gnss_rx_packets=0, gnss_rx_rpcs=0. /run/nuxel-mcu/state.json firmware_loaded=true serial=2 boot_id matches. Master ON does not auto-acquire; no D-Bus bridge journal activity beyond policy write. Hardware GNSS reply still absent — E6 raw-BRI + RPC-24 credit are next.
+
+### Next executable commands
+1. E6: send e0-stuffed pike_full trio (fe00fd436c0000c007000000fc + 9B fc variants) as RAW TL reliable frame body WITHOUT RPC-30 varint wrapper; capture bounded pre-filter RX; compare vs rpc_engine-loop. Family bytes [this+0x2e0]/[this+0x2e1] candidates fe/fd from stuffed bytes.
+2. Bridge transport: implement AP-side credit/ack/window-advance on RPC-24 receipt (lhd does this; our _handle_rpc drops all non-30/31). Retest word7-on-id-30 fresh generation -> expect NV-RAM reply (RPC-31?).
+3. Startup ordering trace via gpsd artifacts: flow control -> HW version -> patch/retention -> ASIC ready -> clocks -> app activation -> subscriptions; esw mask 0x52+0x400.
