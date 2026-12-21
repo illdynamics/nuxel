@@ -227,3 +227,14 @@ not revalidated. Next executable work: recover and independently validate the
 version-request RPC/MEIF/TL envelope, implement correlated shared-owner IPC,
 and exercise negative-response and firmware-generation tests before deployment.
 All live GNSS, four-source, application and persistence gates remain unverified.
+# Operation XLII gate update (2026-12-21)
+
+PR #127 remains **blocked** at sustained transport. A single genuine RPC-3
+reply is established, but no two consecutive correlated exchanges without a
+sensor-hub reset have been observed. Consequently satellite visibility,
+receiver-derived fix, Nuxel Maps, independent Maps and Weather live acceptance
+remain unverified. The post-ACK result-file absence in XLI was an 8-second
+client wait against a 10-second bridge deadline, not a zero-byte receiver
+response. Current handset firmware and sensor streaming are healthy; this
+checkpoint did not flash or restart the shared owner. Exact follow-up and
+rollback conditions are in `evidence/opxli/LEDGER.md`.

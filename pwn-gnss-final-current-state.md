@@ -1,5 +1,17 @@
 # PWN GNSS FINAL — current state (2026-12-13)
 
+## Operation XLII continuation (2026-12-21)
+
+The handset currently runs kernel #18 with MCU firmware loaded (boot
+`a1f27aaa-596c-4e5f-9879-a151ba3b46e2`, serial 2), an active shared SSP
+bridge and no GNSS acquisition. The prior post-ACK result-file absence was
+caused by an 8-second client poll against the bridge's 10-second probe window;
+it is not evidence of a zero-byte firmware response. The XLI log still shows
+only one correlated RPC-3 per healthy firmware instance, followed by RPC-24
+notifications and the SSI RX-zero storm. No sustained transport BAM or
+satellite first light has been demonstrated. See `evidence/opxli/LEDGER.md`
+for the bounded next experiment and exact rollback gate.
+
 ## Scope and evidence
 Baseline main 122f48d1cfc6ac2787bf14fdcdfb71334e24bf6f, v0.9.73-beta, tree c206b0677378675cd842b5255d0e8279fd51700b. Target SM-G975F/beyond2lte Exynos 9820. GitHub recursive tree: 24,991 entries, not truncated. Relevant source files and historic evidence inspected through GitHub, not a local full clone/build. No handset access, no newly observed fix, no flash. The legacy branch nuxel/r25-gps-gnss-openstreetmaps is diverged (2 ahead, 683 behind; merge base e2aaf66951570a8e86211cb8b48060e6cd6773dd); only unique file PROMPT-R25.md, planning only. Relevant requirements carried forward in the mission rather than merging stale history. Sole open PR at inspection #123, release/v0.9.71-beta, 39 filenames and no GNSS/GPS/location/maps/weather/SSP/GeoClue filename matches. Other generically named branches still require local all-ref content audit before claiming exhaustive coverage. No main modifications.
 

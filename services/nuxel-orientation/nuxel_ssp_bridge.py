@@ -984,7 +984,9 @@ class Bridge:
             return False
         self.tx_seq = (self.tx_seq + 1) & 0xFF
         self.stats["tl_acks_sent"] = self.stats.get("tl_acks_sent", 0) + 1
-        self._gnss_event(ev="tl_ack", seq=ack_seq, flags=flags)
+        self._gnss_event(ev="tl_ack", seq=ack_seq, flags=flags,
+                         details={str(k): v for k, v in details.items()},
+                         tx_seq=(self.tx_seq - 1) & 0xFF, wire_hex=wire.hex())
         if getattr(self.args, "verbose", False):
             log("TL ack intent sent for seq=%d flags=0x%x tl=%d"
                 % (ack_seq, flags, (self.tx_seq - 1) & 0xFF))
@@ -1168,6 +1170,9 @@ class Bridge:
         try:
             if pending.get("kind") == "probe":
                 replies = pending.get("probe_rx") or []
+                expected_rpc = pending.get("expected_rpc_id")
+                matched = (expected_rpc is not None and any(
+                    reply.get("rpc_id") == expected_rpc for reply in replies))
                 self._gnss_event(ev="timeout", kind="probe",
                                  req_rpc=pending.get("bri_rpc_id"),
                                  replies=len(replies))
@@ -1175,7 +1180,13 @@ class Bridge:
                     "token": pending["token"],
                     "kind": "probe",
                     "ok": True,
-                    "correlated": bool(replies),
+                    "correlated": matched,
+                    "response_observed": bool(replies),
+                    "timed_out": True,
+                    "expected_rpc_id": expected_rpc,
+                    "tl_seq": pending.get("tl_seq"),
+                    "reliable_seq": pending.get("reliable_seq"),
+                    "wire_hex": pending.get("wire_hex"),
                     "req_rpc_id": pending.get("bri_rpc_id"),
                     "replies": replies,
                     "firmware_generation": pending.get(
@@ -1429,6 +1440,13 @@ class Bridge:
             # The bridge may stay alive across a supervisor reload, so recheck
             # the firmware generation on every request, not just at startup.
             gen_now = _gnss_reliable_generation()
+            if firmware_gen and gen_now and firmware_gen != gen_now:
+                self._publish_gnss_result({
+                    "token": token, "ok": False,
+                    "error": "firmware generation changed",
+                    "firmware_generation": gen_now})
+                return
+            firmware_gen = gen_now or firmware_gen
             _prev_gen = ""
             try:
                 with open(GNSS_RELIABLE_GEN_PATH) as _gf:
@@ -1517,6 +1535,14 @@ class Bridge:
                 # timeout publishes an explicit empty-reply result, never a
                 # fabricated response.
                 rpc_id = int(req.get("rpc_id", 0))
+                expected_rpc_id = req.get("expected_rpc_id")
+                if expected_rpc_id is not None:
+                    expected_rpc_id = int(expected_rpc_id)
+                    if not (0 <= expected_rpc_id <= 0x7FFF):
+                        self._publish_gnss_result({
+                            "token": token, "ok": False,
+                            "error": "expected_rpc_id outside 0..32767"})
+                        return
                 if not (0 <= rpc_id <= 0x7FFF):
                     self._publish_gnss_result({
                         "token": token, "ok": False,
@@ -1604,6 +1630,8 @@ class Bridge:
                              if kind == "probe" else True),
                 "retried": False,
                 "wire_len": len(wire),
+                "wire_hex": wire.hex(),
+                "expected_rpc_id": (expected_rpc_id if kind == "probe" else None),
                 "init_meif": init_meif,
                 "init_chunks": init_chunks,
                 "nvram_chunks": (nvram_chunks
@@ -1621,8 +1649,10 @@ class Bridge:
             self.stats["gnss_requests"] = self.stats.get("gnss_requests", 0) + 1
             self.stats["gnss_last_reliable_seq"] = reliable_seq
             self.stats["gnss_last_kind"] = kind
-            self._gnss_event(ev="tx", kind=kind, seq=seq, rel=reliable_seq,
-                             tl=tl_seq, wire=len(wire))
+            self._gnss_event(ev="tx", kind=kind, token=token,
+                             firmware_generation=firmware_gen,
+                             seq=seq, rel=reliable_seq, tl=tl_seq,
+                             wire_len=len(wire), wire_hex=wire.hex())
             if self.args.verbose:
                 log("gnss %s request sent (token=%s seq=%d tl=%d rel=%d wire=%d)"
                     % (kind, token, seq, tl_seq, reliable_seq, len(wire)))

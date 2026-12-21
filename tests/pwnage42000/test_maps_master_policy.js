@@ -47,7 +47,10 @@ async function run(statuses, opts = {}) {
   assert.equal(revoked.state.state, 'disabled');
   const denied = await run([{enabled:true}], {deny:true});
   assert.equal(denied.calls.filter(c=>c[1]==='acquire').length, 0);
-  const core = require(process.argv[3] || path.join(__dirname, '../../pwa/nuxel-common/maps-core.js'));
+  // maps-core.js lives in a package with type=module; its classic-script UMD
+  // branch publishes on globalThis when loaded by Node from this path.
+  require(process.argv[3] || path.join(__dirname, '../../pwa/nuxel-common/maps-core.js'));
+  const core = globalThis.NuxelMapsCore;
   const contradictory = core.providerView({enabled:false, state:'fixed', latitude:51, longitude:5,
     last_fix_timestamp:Date.now()/1000, gnss_fix:true}, Date.now()/1000);
   assert.equal(contradictory.state, 'disabled');

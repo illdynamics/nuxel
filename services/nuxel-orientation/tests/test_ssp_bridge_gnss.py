@@ -641,9 +641,11 @@ def test_poll_fallback_sleeps_when_registration_fails(tmp_path):
     assert getattr(b, "_poll_err_count", 0) >= 1
 
 
-def _make_probe_request(rpc_id, payload_hex="", token="t-probe", wait=5):
+def _make_probe_request(rpc_id, payload_hex="", token="t-probe", wait=5,
+                        expected_rpc_id=None):
     return {"token": token, "kind": "probe", "seq": 0, "rpc_id": rpc_id,
-            "payload_hex": payload_hex, "u16_prefix": True, "wait": wait}
+            "payload_hex": payload_hex, "u16_prefix": True, "wait": wait,
+            "expected_rpc_id": expected_rpc_id}
 
 
 def test_probe_request_emits_single_rpc_record(tmp_path):
@@ -667,7 +669,7 @@ def test_probe_correlates_any_reply_id_and_publishes_on_expiry(tmp_path):
     """Every non-sensor reply inside the probe window is collected raw."""
     b, old_env = _bri_bridge(tmp_path)
     with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
-        json.dump(_make_probe_request(2), fh)
+        json.dump(_make_probe_request(2, expected_rpc_id=5), fh)
     b._drain_gnss_ipc()
     assert b._gnss_pending["kind"] == "probe"
     # the fake tty is a plain file: skip past the TX request frame so RX only
@@ -693,6 +695,8 @@ def test_probe_correlates_any_reply_id_and_publishes_on_expiry(tmp_path):
     b._expire_gnss_pending()
     res = json.load(open(bridge.GNSS_RESULT_PATH))
     assert res["ok"] is True and res["correlated"] is True
+    assert res["response_observed"] is True and res["timed_out"] is True
+    assert res["expected_rpc_id"] == 5
     assert res["kind"] == "probe"
     assert res["req_rpc_id"] == 2
     assert {r["rpc_id"] for r in res["replies"]} == {5, 24}
@@ -730,6 +734,25 @@ def test_probe_timeout_publishes_explicit_empty_reply(tmp_path):
     assert res["token"] == "t-probe-empty"
     assert res["ok"] is True and res["correlated"] is False
     assert res["replies"] == []
+    _restore_env(old_env)
+
+
+def test_probe_notification_does_not_count_as_correlated_reply(tmp_path):
+    b, old_env = _bri_bridge(tmp_path)
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_probe_request(0, expected_rpc_id=3), fh)
+    b._drain_gnss_ipc()
+    pos = os.lseek(b.tty_fd, 0, os.SEEK_END)
+    notification = bridge._gnss_tl.build_rpc_packet(24, b"\x00" * 10)
+    os.write(b.tty_fd, bridge._gnss_tl.build_frame(0, notification, 0, {}))
+    os.lseek(b.tty_fd, pos, os.SEEK_SET)
+    b._drain_gnss_tty_rx()
+    b._gnss_pending["deadline"] = 0.0
+    b._expire_gnss_pending()
+    res = json.load(open(bridge.GNSS_RESULT_PATH))
+    assert res["response_observed"] is True
+    assert res["correlated"] is False
+    assert res["replies"][0]["rpc_id"] == 24
     _restore_env(old_env)
 
 
