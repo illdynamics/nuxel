@@ -1040,6 +1040,40 @@ class Bridge:
         self._gnss_tl_sync = {}
         self._gnss_deferred = None
 
+    def _expire_gnss_sync(self):
+        """Bound the TL internal-sync handshake.
+
+        If the MCU never answers the opcode-0 sync request, clear the active
+        flag and let the deferred request re-fire (the sync gate retries with
+        a fresh token).  Bound total attempts so a permanently-silent MCU can
+        never spin the owner in a sync loop; publish a fail-closed result for
+        the deferred request once it is abandoned.
+        """
+        if not self._gnss_tl_sync_active:
+            return
+        started = self._gnss_tl_sync.get("started", time.monotonic())
+        if time.monotonic() - started < 2.0:
+            return
+        attempts = self._gnss_tl_sync.get("attempts", 0)
+        self._gnss_event(ev="tl_sync_timeout", token=self._gnss_tl_sync_token,
+                         attempts=attempts)
+        self._gnss_tl_sync_active = False
+        if attempts >= 5:
+            # The MCU never synchronizes; fail closed rather than loop.
+            deferred = self._gnss_deferred
+            self._gnss_deferred = None
+            if deferred is not None:
+                self._publish_gnss_result({
+                    "token": str(deferred.get("token") or ""),
+                    "ok": False,
+                    "error": "TL internal sync response absent (attempts >= 5)"})
+            self._gnss_tl_sync = {}
+            self._gnss_tl_sync_generation = ""
+            return
+        # Retry on the next _drain_gnss_ipc pass via the deferred request.
+        # Reset the generation so the sync gate re-fires (sends a fresh sync).
+        self._gnss_tl_sync_generation = ""
+
     def _gnss_send_init_chunk(self, pending, chunk, reliable_seq):
         """Emit one MEIF chunk as an RPC-30 reliable packet (vendor chunking).
 
@@ -2042,6 +2076,7 @@ class Bridge:
                     log("time sync write failed: %s" % exc)
             self._drain_gnss_ipc()
             self._expire_gnss_pending()
+            self._expire_gnss_sync()
             self._flush_status()
             try:
                 self._drain_gnss_tty_rx()

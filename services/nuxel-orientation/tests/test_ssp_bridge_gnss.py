@@ -1065,3 +1065,33 @@ def test_reset_generation_clears_sync_state():
         assert b._gnss_tl_sync_active is False
         assert b._gnss_tl_sync_generation == ""
         assert b._gnss_tl_sync == {}
+
+
+def test_sync_timeout_clears_active_and_bounded():
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        bridge.GNSS_RESULT_PATH = os.path.join(d, "res.json")
+        b._gnss_tl_send_sync("gen-1")
+        assert b._gnss_tl_sync_active is True
+        # simulate an aged sync with one attempt already banked
+        import time as _t
+        b._gnss_tl_sync["started"] = _t.monotonic() - 5.0
+        b._expire_gnss_sync()
+        assert b._gnss_tl_sync_active is False
+        assert b._gnss_tl_sync_generation == ""  # gate re-fires
+
+
+def test_sync_timeout_fails_closed_after_five_attempts():
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        bridge.GNSS_RESULT_PATH = os.path.join(d, "res.json")
+        b._gnss_deferred = {"token": "tk"}
+        b._gnss_tl_sync_active = True
+        b._gnss_tl_sync = {"started": __import__("time").monotonic() - 5.0,
+                           "attempts": 5}
+        b._expire_gnss_sync()
+        assert b._gnss_deferred is None
+        assert b._gnss_tl_sync_generation == ""
+        import json as _j
+        res = _j.load(open(bridge.GNSS_RESULT_PATH))
+        assert res["ok"] is False and "sync" in res["error"]
