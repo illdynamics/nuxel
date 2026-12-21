@@ -1,0 +1,71 @@
+nuxel: SSP reset must not SIGKILL the native transport peer
+
+The vendor BBD "lhd killer" (bbd_mcu_reset) delivers a SIGKILL to the
+/dev/bbd_sensor owner when the sensor-hub state machine decides to reset
+the MCU.  Under the native BBD peer that owner is the nuxel-ssp-bridge:
+the single ttyBCM transport owner that also carries the GNSS stream.  A
+kernel reset therefore killed the transport owner (observed live: bridge
+exits rc=-9 at the same second as [SSP]: reset_mcu), and recovery then
+dead-ended on the sticky data->resetting flag (nuxel_ssp_bringup_hw
+returned -EBUSY), forcing a full ~50 s firmware reload for every reset.
+
+Two corrections in the same ownership contract:
+
+1. bbd.c bbd_mcu_reset(): when the native peer is active, do not signal
+   the peer.  The peer is the transport owner, not a restartable vendor
+   daemon; the kernel's own reset path (ssp_enable(false), pending list
+   cleanup) plus the native bring-up ABI is the recovery.  Keep the
+   vendor lhd-killer behaviour when no native peer is attached.
+
+2. ssp_bbd.c nuxel_ssp_bringup_hw(): the explicit bring-up is the
+   recovery point that clears data->resetting further down; refusing it
+   with -EBUSY while resetting only dead-ends the recovery (the flag is
+   cleared only by a later successful initialize_mcu).  Drop the
+   early -EBUSY and let the existing clear + initialize_mcu run, so an
+   in-place recovery works without a firmware reload.
+
+diff --git a/drivers/sensorhub/brcm/bbdpl/bbd.c b/drivers/sensorhub/brcm/bbdpl/bbd.c
+--- a/drivers/sensorhub/brcm/bbdpl/bbd.c
++++ b/drivers/sensorhub/brcm/bbdpl/bbd.c
+@@ -477,7 +477,18 @@ int bbd_mcu_reset(bool IsNoResp)
+ 	if (bbd.ssp_cb && bbd.ssp_cb->on_mcu_reset)
+ 		bbd.ssp_cb->on_mcu_reset(bbd.ssp_priv, IsNoResp);
+ 
++	/*
++	 * Nuxel PWNAGE-SSP: with the native BBD peer attached, the
++	 * /dev/bbd_sensor owner is the nuxel-ssp-bridge -- the single
++	 * ttyBCM transport owner, not a restartable vendor lhd.  Killing
++	 * it turned every kernel reset into a transport-owner death
++	 * (rc=-9) followed by an unrecoverable bring-up (sticky
++	 * data->resetting -> -EBUSY) and a ~50 s firmware reload.  Keep
++	 * the peer alive and let the native bring-up ABI drive recovery.
++	 */
++	if (bbd_nuxel_peer_active())
++		return 0;
++
+ 	if (bbd.lk.enabled) {
+ 		int ret;
+ 		/* to fix lhd hang issue, we don't use lhd's control interface to reset mcu.  */
+diff --git a/drivers/sensorhub/brcm/ssp_bbd.c b/drivers/sensorhub/brcm/ssp_bbd.c
+--- a/drivers/sensorhub/brcm/ssp_bbd.c
++++ b/drivers/sensorhub/brcm/ssp_bbd.c
+@@ -101,10 +101,15 @@ int nuxel_ssp_bringup_hw(void)
+ 		pr_err("[SSPBBD] Nuxel bring-up: probe not complete\n");
+ 		return -EAGAIN;
+ 	}
+-	if (data->resetting) {
+-		pr_err("[SSPBBD] Nuxel bring-up: MCU is already resetting\n");
+-		return -EBUSY;
+-	}
++	/*
++	 * Nuxel: this is the explicit recovery point and it clears
++	 * data->resetting below.  Refusing with -EBUSY while the sticky
++	 * reset flag is set dead-ends recovery: the flag is only cleared
++	 * by a later successful initialize_mcu(), which the early return
++	 * prevents.  Log the state and continue into clear + initialize.
++	 */
++	if (data->resetting)
++		pr_info("[SSPBBD] Nuxel bring-up: clearing sticky resetting flag\n");
+ 
+ 	clean_pending_list(data);
+ 	/*

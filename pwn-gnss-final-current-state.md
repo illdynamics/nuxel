@@ -1156,3 +1156,78 @@ Tests: 125 nuxel-gnss, 151 nuxel-orientation, ssp-runtime make check OK
 - Still unverified: QS tap/long-press live UI proof, Gnome Maps/Weather live,
   4 GrapheneOS-style setting controls audit, GNSS reply/init/satellites/fix
   (A04..A08), suspend/reboot persistence of the master switch beyond the OFF case.
+
+## Operation XL-B (2026-12-21, Flash) — handover reconcile + decisive trigger isolated
+
+### Reconcile at handover (~09:06 CET)
+- Inherited boot 25f346df (up 16:22), kernel #17, HEAD e312214e. `nuxel-ssp-bridge`
+  inactive since 08:27:25; /run/nuxel-mcu/state.json firmware_loaded=false (release).
+  Kernel SSP state: `shutdown=1 resetting=1 enable=0x3` (stuck from E8h/E8i/E8j).
+- E8i did NOT complete: probe B (t+8.5s) and C (t+18.9s) were RPC-3-absent; `nuxel_bringup=1`
+  was EBUSY. E8j (last, 09:02) same shape (B t+9s OK, C/D/E/F absent, reset_mcu x2).
+  No Onyx experiment processes alive (deathwatch/snapshot/touchd are passive monitors).
+
+### Recovery of stable MCU operation (supervisor-driven, no overrides)
+- `systemctl start nuxel-ssp-bridge` -> supervisor saw the stale `resetting=1` flag,
+  adoption failed (nuxel_bringup EBUSY), flash failed (ttyBCM held by its own fresh peer),
+  exited for systemd restart; the restart's restart-path re-flashed cleanly (flash rc=0
+  50.5s) and `initialize_mcu` returned WHOAMI 0x55 -> **stable**: shutdown=0 resetting=0,
+  enable=0x3, fresh accel+gyro, 0 timeouts / 0 resets for minutes.
+- In that stable state a shared-owner probe reproduced the genuine firmware reply:
+  `--rpc-probe --probe-ids 0,1` -> **RPC-0 -> RPC-3 12B `b07547001f43060000000000` @4ms**
+  (then only autonomous RPC-24 `rpc_engine.cpp` 36B notifications). Second probe after
+  ~4 min healthy: RPC-3 @1ms. So the firmware RPC-3 path is real and reachable with the
+  shared owner in a healthy instance (no reload needed).
+
+### Decisive trigger isolated — the GNSS probe kills the SSP bypass stream
+- Timeline on the healthy 09:21:11 instance: no GNSS traffic -> stable 4 minutes
+  (RX-zero lines 0, resets 0). Sending ONE RPC-30 probe (RPC-0) at 09:25:07 ->
+  within <1 s `bcm_ssi_rx @ RX length is still read to 0. Set 254` storm begins, the
+  kernel's `SSP_MCU ... Sensor_Bypass` bypass stream stops (~09:25:08), `check_wait_event`
+  (7 s no-event watchdog) fires at 09:25:15 -> `reset_mcu` -> ssp_enable(false) ->
+  `resetting=1` (sticky) -> nuxel_bringup EBUSY -> supervisor flash-reload cycle.
+  The 09:17 instance behaved identically (probe 09:19:22 -> storm 09:19:23 -> reset 09:19:31).
+- The kernel `bcm_rxtx_work_func` spins on the stuck `host_req` with 0-length SSI reads
+  (SPI clock-set rate jumps ~8/s -> 100-300/s; "load average 13").
+- Therefore Onyx's "3-6 s survival window after flash" is exactly this: the probe is
+  answered (RPC-3) and then the MCU stops the bypass stream / the link goes incoherent.
+  It is NOT a timer and NOT the kernel polling loop itself (killing polling changed nothing).
+
+### Direction (next)
+- The MCU's RPC-24 notifications (`rpc_engine.cpp`, `pvt_api_internal.cpp`) correlate with
+  the GNSS app being engaged. In vendor lhd the RPC-24 handler (0x3d388, id 0x18) reads
+  five fields (size/filled/remain/ReliableAvailableSize via vtable+0x70, a byte via +0x48
+  and a pointer via +0x78) and calls the navigation-data sender (0x35ef4, chunk loop
+  1000 B via vtable+0x48) — i.e. the AP must act on the notification (send the next
+  chunk / advance the window). Our bridge drops all non-30/31 RPCs -> the MCU's
+  transaction stalls -> bypass stream dies -> watchdog reset.
+- Implement AP-side RPC-24 handling (credit/window advance + next-chunk send) in the
+  shared owner, keep sensors alive, then re-probe RPC-0/58 and the BRI/MEIF init.
+
+### Flash session 1 (2026-12-21 ~10:44–11:10 CET) — kernel #18, timestamp gating, ACK gap found
+- Live at session start: boot a731a89b (booted ~09:50), kernel `#18`
+  (4.14.253-g73727632c863-dirty; #17 + untracked patch 0035
+  nuxel-ssp-reset-peer-ownership, built 09:48). Supervisor flashed cleanly
+  09:51:27→09:52:18 (rc=0, WHOAMI 0x55), stable; `nuxel-ssp-bridge` active.
+  E8i/E8j had NOT completed (B/C probes RPC-3-absent). No Onyx experiments alive.
+- Re-ran E9a on the healthy instance (10:51): ONE shared-owner `kind=probe`
+  rpc_id=0 → RPC-3 `b07547001f43060000000000` @1ms + rel_ack @1ms. Within ~1s
+  the `bcm_ssi_rx @ RX length is still read to 0. Set 254` storm starts (0-length
+  SSI reads, host_req stuck high), bypass data (0x37) stops, 7s later
+  `check_wait_event` → reset_mcu → shutdown=1 resetting=1. 0035 keeps the
+  bridge alive (no SIGKILL). No `completion is timeout` in this session's log.
+- Deployed bridge ordering fix (ca7b6d49…, backup .bak-opxlb-1048): relay the
+  kernel peer frames BEFORE the periodic timestamp, and only emit the
+  synthetic MSG2SSP_INST_CURRENT_TIMESTAMP when no GNSS request is pending and
+  no kernel peer frame was relayed for ≥1s (NUXEL_SSP_TIMESTAMP_MIN_QUIET_S).
+  Tests added; 168 orientation tests pass. This is a safety/ownership change;
+  it did NOT prevent the probe desync (a storm still happened).
+- ACK gap (matched source, bbd_rpc_lh.c): the kernel TL parser computes
+  usAckFlags (F_PACKET_ACK / F_RELIABLE_ACK / F_RELIABLE_NACK) but never sends
+  any ACK frame; the bridge also only reads MCU ACKs and never sends TL ACKs.
+  Vendor lhd's TransportLayer had a Tx half. RPC-24 payloads report
+  ReliableAvailableSize=0. Candidate root cause of the MCU stall: AP never
+  ACKs the MCU's TL packets (RPC-3 replies, RPC-24 notifications, RPC-33).
+  Next: E9b bridge TL-ACK experiment, then kernel 0036 ACK path.
+- Evidence: evidence/opxl-b/FLASH-SESSION-1.md, /tmp/opxlb-dmesg.log (device),
+  evidence/opxl-b/20261221-1055/nuxel_ssp_bridge.patched.py.
