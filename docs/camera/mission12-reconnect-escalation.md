@@ -147,15 +147,15 @@ uniquely named rear-main sources, established the exact ownership transition:
 Publisher-side recovery experiments (this execution) were ruled out on
 evidence:
 
-- A full in-process exporter teardown+rebuild (destroy pw_stream/context/loop,
-  recreate under the same node name) does allocate fresh `spa_meta_busy` atoms
-  on the FIRST rebuild (addresses differ), but a second rebuild reuses the
-  cached atom set; more importantly the reconnect STILL accumulates hundreds of
-  EBUSY returns and ~9-27 FPS, so renegotiation does not retire the stuck
-  reference. A naive `STREAMING->PAUSED` latch also produces a recreation
-  storm (WirePlumber relink churn) unless guarded, and even a distinct-client
-  reconstruction (fresh client name/session per rebuild) delivered only
-  ~4.7 FPS with 393 EBUSY after the second/third reconnects.
+- Six distinct publisher-side remedies were built and live-tested against
+  uniquely named isolated sources; all fail the 29.4 FPS gate and still leak
+  busy references (27-393 EBUSY): in-place disconnect/connect, full
+  teardown+rebuild (same node), the same guarded against a recreation storm,
+  teardown+rebuild with a fresh distinct client name per rebuild (~4.7 FPS /
+  393 EBUSY), and bare `pw_stream_set_active(false)/true` reactivation (which
+  self-re-triggers into a 94-recreation storm at 4.9 FPS). A full rebuild does
+  allocate fresh busy atoms on its first pass, but subsequent reconnects leak
+  again, so renegotiation alone does not retire the reference.
 - A server-side retirement in `module-client-node` is not reachable: the
   server's client-node is a transparent forwarding proxy that copies
   `struct spa_meta` descriptors but never dereferences `spa_meta_busy` (its

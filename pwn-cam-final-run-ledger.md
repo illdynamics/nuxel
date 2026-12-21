@@ -2793,13 +2793,15 @@ runtime, approval and profile hashes unchanged.
 - Confirmed the native control has ~0 busy because it returns each buffer
   synchronously (at most one in flight at kill time), while GStreamer parks
   many buffers in its pipeline and pool.
-- Built and live-tested five distinct publisher-side reconnect remedies against
-  uniquely named isolated rear-main sources; all failed the 29.4 FPS gate:
-  full in-process teardown+rebuild (same node name), the same guarded against a
-  recreation storm, and a distinct-client-name reconstruction (fresh session per
-  rebuild) delivered only 4.7 FPS / 393 EBUSY after reconnects. Even where the
-  first rebuild allocated fresh busy atoms, subsequent reconnects still leaked
-  again, so renegotiation does not retire the reference.
+- Built and live-tested six distinct publisher-side reconnect remedies against
+  uniquely named isolated rear-main sources; all failed the 29.4 FPS gate and
+  still leaked busy references (27-393 EBUSY): in-place disconnect/connect, full
+  in-process teardown+rebuild (same node), the same guarded against a recreation
+  storm, a distinct-client-name reconstruction (fresh session per rebuild,
+  4.7 FPS / 393 EBUSY), and bare `pw_stream_set_active(false)/true` reactivation
+  (94-recreation storm, 4.9 FPS). Even where a rebuild allocated fresh busy
+  atoms, subsequent reconnects leaked again, so renegotiation does not retire
+  the reference.
 - Ruled out a server-side `module-client-node` retire: the server client-node is
   a transparent proxy that copies `spa_meta` descriptors but never dereferences
   `spa_meta_busy` (`metas[].data` unpatched; `clear_buffer` only clears datas
