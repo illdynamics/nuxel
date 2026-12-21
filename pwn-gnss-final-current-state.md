@@ -1350,3 +1350,31 @@ Kernel journal causality: first reset at 18:18:37 preceded impossible FC
 second reset followed 18:19:37. The FC path has a false-success return
 bug, but chronology rules it out as the initial trigger in this trial.
 See `evidence/opxlv/RPC24-CONTRACT.md`.
+
+## Operation XLV — TL internal-sync experiment result (2026-12-21)
+
+Deployed the matched-lhd TL internal-sync handshake (commits 2c5bbab0,
+1264b7a3, 3900dd69; bridge sha256 51bbe74d…, tl 76981873…; rollback
+/var/lib/nuxel/pwn-gnss-final/rollback-20261221T183210Z). Bounded live RPC-0
+probe against a freshly re-flashed healthy MCU (WHOAMI 0x55, stream accepted,
+shutdown=0 resetting=0).
+
+GENUINE RESULT: the firmware DOES answer the internal sync request (opcode-0)
+with the 8-byte opcode-1 response (token echoed, packet-seq byte 213,
+reliable-send-base byte 0). The sync handshake is therefore real and
+necessary, but NOT sufficient: after the acknowledged RPC-0, the firmware
+still emits the rpc_engine.cpp:222 assertion loop, the SSI RX-zero storm and
+the watchdog reset recur exactly as before. The RPC-3 version reply still
+arrives (correct asic id b0754700, 4 ms).
+
+Disassembly of lhd 0x40b10 corrected the opcode-1 field layout: the
+reliable-send-base byte is 0, so the bridge's reliable seq 1 was correct.
+The internal-sync hypothesis for the assert is falsified. The remaining
+defect is the firmware's own post-answer assert, whose predicate is in the
+closed ROM; the fixed diagnostic word 0x008fae78 observed across two
+generations is recorded for further reverse engineering.
+
+Framing, ACK policy, reliable sequence, and internal sync have now each been
+eliminated as the assert trigger. Handset was restored healthy afterward
+(shutdown=0 resetting=0, no storm, no reset). No transport BAM or satellite
+first light is claimed.
