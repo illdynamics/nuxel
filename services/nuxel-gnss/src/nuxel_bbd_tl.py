@@ -39,6 +39,16 @@ FLAG_EXTENDED = 1 << 7
 FLAG_INTERNAL_PACKET = 1 << 8
 FLAG_IGNORE_SEQID = 1 << 9
 
+# Internal TL message opcodes (matched DTK9 lhd internal-message decoder 0x407f0).
+# The AP performs a transport-layer internal sync BEFORE any RPC so the MCU's
+# RpcEngine establishes its reliable send/receive bases.  Without it the MCU
+# RpcEngine asserts rpc_engine.cpp:222 on the first answered RPC (see
+# evidence/opxlv/TL-INTERNAL-SYNC-CONTRACT.md).
+TL_INTERNAL_OPCODE_SYNC_REQUEST = 0x00
+TL_INTERNAL_OPCODE_SYNC_RESPONSE = 0x01
+# Sync request TL flags: INTERNAL | IGNORE_SEQID (matched lhd 0x3f1c4 w1=0x300).
+TL_INTERNAL_SYNC_FLAGS = FLAG_INTERNAL_PACKET | FLAG_IGNORE_SEQID
+
 # CRC-8 table (GlUtlCrc::ucCrcTable) - exact copy from bbd_rpc_lh.c
 CRC_TABLE = (
     0x00, 0x4d, 0x9a, 0xd7, 0x79, 0x34, 0xe3, 0xae, 0xf2, 0xbf, 0x68, 0x25, 0x8b, 0xc6, 0x11, 0x5c,
@@ -486,3 +496,46 @@ def parse_rpc_payload(payload: bytes):
         out.append((rpc_id, bytes(payload[i:i + rpc_len])))
         i += rpc_len
     return out
+
+
+def build_internal_sync_request(token: int) -> bytes:
+    """Build the 2-byte TL internal sync request payload (opcode 0 + token).
+
+    Matched DTK9 lhd 0x3f1c0..0x3f1e4: the sync request is the internal TL
+    message ``[0x00, token]`` sent with flags
+    INTERNAL|IGNORE_SEQID (0x300), not an RPC record.  ``token`` is a u8 that
+    increments per sync attempt and is echoed back by the MCU.
+    """
+    return bytes((TL_INTERNAL_OPCODE_SYNC_REQUEST, token & 0xFF))
+
+
+def build_internal_sync_frame(tl_seq: int, token: int) -> bytes:
+    """Build a complete outbound TL frame carrying an internal sync request."""
+    payload = build_internal_sync_request(token)
+    return build_frame(tl_seq & 0xFF, payload, TL_INTERNAL_SYNC_FLAGS, {
+        FLAG_INTERNAL_PACKET: 0,
+        FLAG_IGNORE_SEQID: 0,
+    })
+
+
+def parse_internal_sync_response(payload: bytes):
+    """Decode an 8-byte internal sync response (opcode 1).
+
+    Matched DTK9 lhd inspect (internal-message decoder 0x407f0, opcode 1):
+    ``[opcode, token, next_packet_minus_one, discarded, reliable_send_base,
+    received_packet_base, next_reliable_receive, discarded]``.  Returns a dict
+    or None when the payload is not a well-formed sync response.
+    """
+    d = bytes(payload or b"")
+    if len(d) != 8 or d[0] != TL_INTERNAL_OPCODE_SYNC_RESPONSE:
+        return None
+    return {
+        "opcode": d[0],
+        "token": d[1],
+        "next_packet_minus_one": d[2],
+        "discarded": d[3],
+        "reliable_send_base": d[4],
+        "received_packet_base": d[5],
+        "next_reliable_receive": d[6],
+        "discarded2": d[7],
+    }

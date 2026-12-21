@@ -51,6 +51,16 @@ def _make_bridge(tmp, tty_data=b""):
     return b
 
 
+def _presync(b, gen="g1"):
+    """Mark the bridge's TL session synchronized for a test generation.
+
+    The TL internal-sync handshake (matched DTK9 lhd) gates the first RPC;
+    tests exercising RPC-30 send mechanics pre-mark the session to bypass it.
+    """
+    b._gnss_tl_sync_generation = gen
+    b._gnss_tl_sync_active = False
+
+
 def test_send_verified_meif_emits_rpc30():
     with tempfile.TemporaryDirectory() as d:
         b = _make_bridge(d)
@@ -297,6 +307,7 @@ def test_drain_gnss_ipc_init_sends_8002_wrapped_rpc30(tmp_path):
     old_env = os.environ.get("NUXEL_MCU_RUNTIME_DIR")
     os.environ["NUXEL_MCU_RUNTIME_DIR"] = os.path.join(str(tmp_path), "mcu")
     b._gnss_reliable_seq = 5
+    _presync(b)
     # a 2-record wire stream (2y method/sub/payload each)
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "services/nuxel-gnss/src"))
@@ -367,6 +378,7 @@ def test_init_large_meif_is_chunked_at_1000_bytes(tmp_path):
     old_env = os.environ.get("NUXEL_MCU_RUNTIME_DIR")
     os.environ["NUXEL_MCU_RUNTIME_DIR"] = os.path.join(str(tmp_path), "mcu")
     b._gnss_reliable_seq = 7
+    _presync(b, "g")
     # 101 x 8-byte records -> wire 1111 -> meif 1136 -> 2 chunks (1000 + 136)
     wire = records_to_wire([RpcRecord(4, 1, b"\x07" * 8) for _ in range(101)])
     with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
@@ -422,6 +434,7 @@ def test_drain_gnss_ipc_nvram_sends_raw_bri_rpc30(tmp_path):
     old_env = os.environ.get("NUXEL_MCU_RUNTIME_DIR")
     os.environ["NUXEL_MCU_RUNTIME_DIR"] = os.path.join(str(tmp_path), "mcu")
     b._gnss_reliable_seq = 3
+    _presync(b)
     rec1 = bytes.fromhex("fe00fd436c0000c007000000fc")
     with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
         json.dump(_make_nvram_request([rec1.hex()]), fh)
@@ -1001,3 +1014,54 @@ def test_internal_ignore_ack_intent_is_suppressed(tmp_path):
                                        {bridge.F_ACK: 1}, pkt=pkt) is False
         assert b.stats.get("tl_acks_sent", 0) == 0
         assert any(e.get("ev") == "tl_ack_suppressed" for e in b.gnss_events)
+
+
+def test_tl_sync_send_writes_internal_request():
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        assert b._gnss_tl_send_sync("gen-1") is True
+        assert b._gnss_tl_sync_active is True
+        os.lseek(b.tty_fd, 0, os.SEEK_SET)
+        wire = os.read(b.tty_fd, 4096)
+        pkt, = bridge._gnss_tl.TransportLayerParser().push(wire)
+        assert pkt["internal"] is True
+        assert pkt["ignore_seqid"] is True
+        assert pkt["payload"] == bytes([0, b._gnss_tl_sync_token])
+
+
+def test_tl_sync_response_completes_session():
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        b._gnss_tl_send_sync("gen-1")
+        assert b._gnss_tl_sync_active is True
+        resp = bytes([1, 2, 3, 4, 5, 6, 7, 8])
+        b._gnss_handle_internal_message({
+            "payload": resp, "payload_size": 8, "flags": 0x380,
+            "seq_id": 0, "internal": True, "ignore_seqid": True})
+        assert b._gnss_tl_sync_active is False
+        assert b._gnss_tl_sync.get("response") is not None
+        assert b._gnss_tl_sync["response"]["token"] == 2
+        assert b._gnss_tl_sync["response"]["reliable_send_base"] == 5
+
+
+def test_tl_sync_ignores_non_sync_internal():
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        # A non-sync internal payload is observed, not treated as a sync reply.
+        b._gnss_handle_internal_message({
+            "payload": b"\x05other", "payload_size": 0, "flags": 0x300,
+            "seq_id": 0, "internal": True, "ignore_seqid": True})
+        assert b._gnss_tl_sync.get("response") is None
+
+
+def test_reset_generation_clears_sync_state():
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        b._gnss_tl_send_sync("gen-1")
+        b._gnss_handle_internal_message({
+            "payload": bytes([1, 1, 0, 0, 0, 0, 0, 0]), "payload_size": 8,
+            "flags": 0x380, "seq_id": 0, "internal": True, "ignore_seqid": True})
+        b.reset_gnss_tl_generation()
+        assert b._gnss_tl_sync_active is False
+        assert b._gnss_tl_sync_generation == ""
+        assert b._gnss_tl_sync == {}

@@ -651,6 +651,14 @@ class Bridge:
         self._gnss_other_packets = 0
         self._gnss_last_rx_rpc = None
         self._tty_rx_seen = 0
+        # TL internal-sync state (matched DTK9 lhd).  The MCU RpcEngine must be
+        # synchronized (opcode-0 request / opcode-1 response) before any RPC is
+        # sent, otherwise it asserts rpc_engine.cpp:222 on the first answer.
+        self._gnss_tl_sync_active = False
+        self._gnss_tl_sync_token = 0
+        self._gnss_deferred = None
+        self._gnss_tl_sync_generation = ""
+        self._gnss_tl_sync = {}
         # monotonic time of the last relayed kernel SSP peer frame; the
         # periodic timestamp is gated on it (drain ordering, see run()).
         self._last_peer_frame_t = 0.0
@@ -911,7 +919,7 @@ class Bridge:
             self.stats["tty_rx_bytes"] = self._tty_rx_seen
             self._gnss_handle_transport_ack(pkt)
             if pkt.get("internal"):
-                self._gnss_other_packets += 1
+                self._gnss_handle_internal_message(pkt)
                 continue
             if pkt.get("payload_size", 0) > 0 and not pkt.get("ack"):
                 self._gnss_event(ev="raw_rx", seq_id=pkt.get("seq_id"),
@@ -1025,6 +1033,12 @@ class Bridge:
         """Invalidate all TL sequence/reliability state for a new MCU generation."""
         if self._gnss_tl_session is not None:
             self._gnss_tl_session.new_generation()
+        # A fresh firmware generation must re-synchronize the internal TL
+        # session before the next RPC (matched DTK9 lhd startup sequence).
+        self._gnss_tl_sync_active = False
+        self._gnss_tl_sync_generation = ""
+        self._gnss_tl_sync = {}
+        self._gnss_deferred = None
 
     def _gnss_send_init_chunk(self, pending, chunk, reliable_seq):
         """Emit one MEIF chunk as an RPC-30 reliable packet (vendor chunking).
@@ -1072,6 +1086,71 @@ class Bridge:
             log("gnss nvram record %d sent (rel=%d tl=%d len=%d)"
                 % (pending.get("chunk_index", 0), reliable_seq, tl_seq,
                    len(record_bytes)))
+
+    def _gnss_tl_send_sync(self, generation=""):
+        """Perform the TL internal-sync handshake (matched DTK9 lhd).
+
+        The MCU RpcEngine asserts rpc_engine.cpp:222 on the first RPC it
+        answers when its transport session was never synchronized.  lhd sends
+        an internal TL message ``[0x00, token]`` with flags
+        INTERNAL|IGNORE_SEQID (0x300 wire: EXTENDED|INTERNAL|IGNORE_SEQID)
+        before any RPC, then uses the 8-byte opcode-1 reply to seed the
+        reliable send/receive bases.  This emits exactly that request using
+        the owner's single outbound sequence.  Idempotent: a sync is only
+        outstanding once per firmware generation.
+        """
+        if _gnss_tl is None or self.tty_fd is None:
+            return False
+        gen = generation or _gnss_reliable_generation()
+        if self._gnss_tl_sync_active and self._gnss_tl_sync_generation == gen:
+            return True
+        self._gnss_tl_sync_token = (self._gnss_tl_sync_token + 1) & 0xFF
+        tl_seq = self.tx_seq & 0xFF
+        wire = _gnss_tl.build_internal_sync_frame(tl_seq, self._gnss_tl_sync_token)
+        self._write_all_tty(wire)
+        self.tx_seq = (self.tx_seq + 1) & 0xFF
+        self._gnss_tl_sync_active = True
+        self._gnss_tl_sync_generation = gen
+        self._gnss_tl_sync = {
+            "token": self._gnss_tl_sync_token,
+            "tl_seq": tl_seq,
+            "started": time.monotonic(),
+            "attempts": self._gnss_tl_sync.get("attempts", 0) + 1,
+        }
+        self.stats["tl_sync_sent"] = self.stats.get("tl_sync_sent", 0) + 1
+        self._gnss_event(ev="tl_sync_tx", token=self._gnss_tl_sync_token,
+                         tl=tl_seq, generation=gen, wire_hex=wire.hex())
+        if getattr(self.args, "verbose", False):
+            log("TL internal sync sent (token=%d tl=%d gen=%s)"
+                % (self._gnss_tl_sync_token, tl_seq, gen))
+        return True
+
+    def _gnss_handle_internal_message(self, pkt):
+        """Handle an internal TL message (INTERNAL flag).
+
+        The only internal message the firmware emits that the shared owner
+        must act on is the opcode-1 sync response (8 bytes).  Record its
+        reliable bases against the active sync and mark the session
+        synchronized.  Other internal opcodes are bounded observations only.
+        """
+        self._gnss_other_packets += 1
+        synced = _gnss_tl.parse_internal_sync_response(
+            bytes(pkt.get("payload") or b"")) if _gnss_tl is not None else None
+        if synced is None:
+            self._gnss_event(ev="tl_internal",
+                             payload_hex=bytes(pkt.get("payload") or b"")[:64].hex())
+            return
+        self._gnss_tl_sync_active = False
+        self._gnss_tl_sync["response"] = synced
+        self._gnss_tl_sync["answered"] = time.monotonic()
+        self.stats["tl_sync_done"] = self.stats.get("tl_sync_done", 0) + 1
+        self._gnss_event(ev="tl_sync_rx", token=synced["token"],
+                         next_packet_minus_one=synced["next_packet_minus_one"],
+                         reliable_send_base=synced["reliable_send_base"],
+                         received_packet_base=synced["received_packet_base"],
+                         next_reliable_receive=synced["next_reliable_receive"])
+        if getattr(self.args, "verbose", False):
+            log("TL internal sync response: %s" % synced)
 
     def _gnss_handle_transport_ack(self, pkt):
         """Track the MCU's TL reliable ACK/NACK for the shared session.
@@ -1448,6 +1527,16 @@ class Bridge:
             return
         req = self._read_gnss_request()
         if req is None:
+            # A deferred request completes after the TL internal sync response.
+            if self._gnss_deferred is not None and not self._gnss_tl_sync_active:
+                import json as _json
+                try:
+                    with open(GNSS_REQUEST_PATH + ".tmp", "w") as _df:
+                        _json.dump(self._gnss_deferred, _df)
+                    os.replace(GNSS_REQUEST_PATH + ".tmp", GNSS_REQUEST_PATH)
+                    self._gnss_deferred = None
+                except OSError:
+                    pass
             return
         token = str(req.get("token") or "")
         firmware_gen = str(req.get("firmware_generation") or "")
@@ -1491,6 +1580,27 @@ class Bridge:
                 except OSError:
                     pass
             seq = int(req.get("seq") or 0) & 0xFFFF
+            # TL internal sync gate (matched DTK9 lhd): the MCU RpcEngine must
+            # be synchronized before any RPC is sent.  On a fresh firmware
+            # generation, send the opcode-0 sync request, defer this request,
+            # and process it only after the opcode-1 sync response arrives.
+            # Skip the gate when no real firmware generation is known (the
+            # transport owner is not actually driving a live MCU session).
+            if firmware_gen and (
+                    self._gnss_tl_sync_generation != firmware_gen
+                    or self._gnss_tl_sync_active):
+                if (self._gnss_tl_sync_active
+                        and self._gnss_tl_sync_generation == firmware_gen):
+                    # A sync is already in flight; defer until it completes.
+                    self._gnss_deferred = req
+                    return
+                self._gnss_deferred = req
+                if not self._gnss_tl_send_sync(firmware_gen):
+                    self._gnss_deferred = None
+                    self._publish_gnss_result({
+                        "token": token, "ok": False,
+                        "error": "TL internal sync send unavailable"})
+                return
             kind = str(req.get("kind") or "version")
             tl_seq = self.tx_seq & 0xFF
             reliable_seq = self._gnss_reliable_seq & 0xFF

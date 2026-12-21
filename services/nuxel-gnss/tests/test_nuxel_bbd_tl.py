@@ -313,3 +313,39 @@ def test_xli_golden_wire_vector_kernel_sample_escape_crc():
     pkt, = tl.TransportLayerParser().push(wire)
     assert pkt["seq_id"] == 0x2A and pkt["reliable_seq"] == 7
     assert pkt["payload"] == b"\xb0\x11\x13ABC"
+
+
+def test_internal_sync_request_payload():
+    import nuxel_bbd_tl as tl
+    assert tl.build_internal_sync_request(1) == b"\x00\x01"
+    assert tl.build_internal_sync_request(0x10) == b"\x00\x10"
+    # token is a u8; values wrap into the low byte
+    assert tl.build_internal_sync_request(0x123) == b"\x00\x23"
+
+
+def test_internal_sync_frame_roundtrip_and_flags():
+    import nuxel_bbd_tl as tl
+    wire = tl.build_internal_sync_frame(37, 1)
+    pkt, = tl.TransportLayerParser().push(wire)
+    assert pkt["internal"] is True
+    assert pkt["ignore_seqid"] is True
+    assert pkt["reliable"] is False
+    assert pkt["payload"] == b"\x00\x01"
+    # wire flags carry EXTENDED|INTERNAL|IGNORE_SEQID (0x380 with EXTENDED)
+    assert pkt["flags"] & tl.FLAG_INTERNAL_PACKET
+    assert pkt["flags"] & tl.FLAG_IGNORE_SEQID
+
+
+def test_internal_sync_response_parse_and_reject():
+    import nuxel_bbd_tl as tl
+    resp = tl.parse_internal_sync_response(bytes([1, 2, 3, 4, 5, 6, 7, 8]))
+    assert resp is not None
+    assert resp["token"] == 2
+    assert resp["next_packet_minus_one"] == 3
+    assert resp["reliable_send_base"] == 5
+    assert resp["received_packet_base"] == 6
+    assert resp["next_reliable_receive"] == 7
+    # wrong opcode / wrong length fail closed
+    assert tl.parse_internal_sync_response(bytes([0, 1, 2, 3, 4, 5, 6, 7])) is None
+    assert tl.parse_internal_sync_response(bytes([1, 2, 3])) is None
+    assert tl.parse_internal_sync_response(b"") is None
