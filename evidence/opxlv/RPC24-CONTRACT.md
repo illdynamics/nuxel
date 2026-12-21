@@ -77,3 +77,16 @@ zero-length storm messages and zero reset_mcu messages. `mcu_test` reported
 `BCM47752KUB1G,NG,OK`, which is recorded without treating it as complete
 GNSS health. The diagnostic source change needs a coordinated bridge restart
 before it can be called deployed.
+
+## Kernel journal causality check
+
+Read-only inspection of the Dec 21 failed-trial journal found an SSI
+flow-control anomaly: `bcm_ssi_tx @ FC Bwritten 65535 of 30` at 18:19:16
+and 18:20:41. The first `check_wait_event`/`reset_mcu` was earlier, at
+18:18:37. The recorded RX-zero storm began at 18:19:29 and totaled 2140
+messages through 18:19:36 before another reset at 18:19:37. Therefore
+this FC error is a real kernel fault path, but it does not explain the
+first reset in this trial. `bcm_ssi_tx` breaks on `Bwritten > Mwrite` while
+retaining the SPI success return code; a future scoped patch should return
+an error and retain unaccepted TX bytes. That change alone cannot be
+claimed as the RPC-24 root-cause fix. No kernel changes or flash performed.

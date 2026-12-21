@@ -1344,3 +1344,9 @@ zero reset_mcu journal entries over five minutes. `mcu_test` said
 BCM47752KUB1G,NG,OK. The source diagnostic correction is not deployed;
 shared-hardware coordination remains pending. Current requested regression
 suite: 407 passed; focused bridge/TL cases: 61 passed.
+
+Kernel journal causality: first reset at 18:18:37 preceded impossible FC
+`Bwritten 65535 of 30` at 18:19:16; RX-zero storm began 18:19:29 and a
+second reset followed 18:19:37. The FC path has a false-success return
+bug, but chronology rules it out as the initial trigger in this trial.
+See `evidence/opxlv/RPC24-CONTRACT.md`.
