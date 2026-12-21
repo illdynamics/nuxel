@@ -1,0 +1,130 @@
+diff --git a/shell/nuxel-camera-portal/nuxel-isp.c b/shell/nuxel-camera-portal/nuxel-isp.c
+index 91459f73..7115ac60 100644
+--- a/shell/nuxel-camera-portal/nuxel-isp.c
++++ b/shell/nuxel-camera-portal/nuxel-isp.c
+@@ -211,14 +211,39 @@ static uint64_t pub_nobuf_busy = 0;       /* consumer still owns the buffer */
+ static uint64_t pub_nobuf_empty = 0;      /* ... because the pool was empty */
+ static uint64_t pub_queued = 0;           /* pw_buffers successfully queued */
+ static uint64_t pub_triggers = 0;
++/* Opt-in ownership trace for isolated reconnect qualification. The stream
++ * callbacks and process callback run on the PipeWire data loop. */
++static struct pw_buffer *pub_trace_buffers[32];
++static unsigned pub_trace_count;
++static int pub_trace;
++static unsigned pub_recreate_pending;
++
++static void pw_on_add_buffer(void *userdata, struct pw_buffer *b) {
++    (void)userdata;
++    if (pub_trace_count < 32) pub_trace_buffers[pub_trace_count++] = b;
++    if (pub_trace) fprintf(stderr, "pw_add buffer=%p busy=%p\n", (void *)b,
++        (void *)spa_buffer_find_meta_data(b->buffer, SPA_META_Busy, sizeof(struct spa_meta_busy)));
++}
++
++static void pw_on_remove_buffer(void *userdata, struct pw_buffer *b) {
++    (void)userdata;
++    if (pub_trace) fprintf(stderr, "pw_remove buffer=%p\n", (void *)b);
++    for (unsigned i = 0; i < pub_trace_count; i++)
++        if (pub_trace_buffers[i] == b) pub_trace_buffers[i] = NULL;
++}
+ 
+ static void pw_on_state_changed(void *userdata, enum pw_stream_state old,
+                                 enum pw_stream_state state, const char *error) {
+     (void)userdata; (void)old;
++    if (pub_trace) fprintf(stderr, "pw_state %s -> %s\n", pw_stream_state_as_string(old), pw_stream_state_as_string(state));
+     if (state == PW_STREAM_STATE_STREAMING) {
+         __atomic_add_fetch(&pub_generation, 1, __ATOMIC_RELEASE);
+         __atomic_store_n(&pub_active, 1, __ATOMIC_RELEASE);
+-    } else __atomic_store_n(&pub_active, 0, __ATOMIC_RELEASE);
++    } else {
++        __atomic_store_n(&pub_active, 0, __ATOMIC_RELEASE);
++        if (old == PW_STREAM_STATE_STREAMING && state == PW_STREAM_STATE_PAUSED)
++            __atomic_store_n(&pub_recreate_pending, 1, __ATOMIC_RELEASE);
++    }
+     if (state == PW_STREAM_STATE_ERROR && error)
+         fprintf(stderr, "pw_stream error: %s\n", error);
+ }
+@@ -272,7 +297,18 @@ static void pw_on_process(void *userdata) {
+     struct pw_buffer *b = pw_stream_dequeue_buffer(pw_stream);
+     if (b == NULL) {
+         __atomic_add_fetch(&pub_nobuf, 1, __ATOMIC_RELAXED);
+-        if (errno == EBUSY) __atomic_add_fetch(&pub_nobuf_busy, 1, __ATOMIC_RELAXED);
++        if (errno == EBUSY) {
++            uint64_t nbusy = __atomic_add_fetch(&pub_nobuf_busy, 1, __ATOMIC_RELAXED);
++            if (pub_trace && (nbusy <= 8 || nbusy % 100 == 0)) {
++                fprintf(stderr, "pw_busy event=%llu generation=%u", (unsigned long long)nbusy, generation);
++                for (unsigned i = 0; i < pub_trace_count; i++) {
++                    struct pw_buffer *pb = pub_trace_buffers[i];
++                    struct spa_meta_busy *busy = pb ? spa_buffer_find_meta_data(pb->buffer, SPA_META_Busy, sizeof(*busy)) : NULL;
++                    if (busy) fprintf(stderr, " %u:%u", i, __atomic_load_n(&busy->count, __ATOMIC_RELAXED));
++                }
++                fputc('\n', stderr);
++            }
++        }
+         else __atomic_add_fetch(&pub_nobuf_empty, 1, __ATOMIC_RELAXED);
+         return;
+     }
+@@ -305,12 +341,15 @@ static const struct pw_stream_events pw_stream_events = {
+     PW_VERSION_STREAM_EVENTS,
+     .state_changed = pw_on_state_changed,
+     .param_changed = pw_on_param_changed,
++    .add_buffer = pw_on_add_buffer,
++    .remove_buffer = pw_on_remove_buffer,
+     .process = pw_on_process,
+ };
+ 
+ /* Create the org.nuxel.Camera.main Video/Source node (no data flow yet). */
+ static int pw_publisher_start(const char *node_name, const char *dev,
+                               int ow, int oh, int iw, int ih) {
++    pub_trace = getenv("NUXEL_PW_TRACE") != NULL;
+     pub_ow = ow; pub_oh = oh;
+     pub_size = (size_t)ow * oh * 3 / 2;
+     pub_frame = calloc(PUB_SLOTS, pub_size);
+@@ -399,6 +438,35 @@ static void pw_publisher_stop(void) {
+     if (pub_frame) { free(pub_frame); pub_frame = NULL; }
+ }
+ 
++/* A disconnect can leave consumer-owned busy references in the exported
++ * buffers. Reconnect the same stream after its last link pauses, which lets
++ * PipeWire retire that buffer set through its normal removal path. */
++static int pw_publisher_reconnect(void) {
++    uint8_t buffer[1024];
++    struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
++    struct spa_rectangle size = SPA_RECTANGLE((uint32_t)pub_ow, (uint32_t)pub_oh);
++    struct spa_fraction fps = SPA_FRACTION(30, 1);
++    const struct spa_pod *params[1];
++    params[0] = spa_pod_builder_add_object(&b,
++        SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
++        SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video),
++        SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
++        SPA_FORMAT_VIDEO_format, SPA_POD_Id(SPA_VIDEO_FORMAT_NV12),
++        SPA_FORMAT_VIDEO_size, SPA_POD_Rectangle(&size),
++        SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps));
++    pw_thread_loop_lock(pw_loop);
++    int rc = pw_stream_disconnect(pw_stream);
++    pw_thread_loop_unlock(pw_loop);
++    /* Let the server retire the exported node before reusing its name. */
++    usleep(100000);
++    pw_thread_loop_lock(pw_loop);
++    if (rc >= 0) rc = pw_stream_connect(pw_stream, PW_DIRECTION_OUTPUT, PW_ID_ANY,
++        PW_STREAM_FLAG_DRIVER | PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_RT_PROCESS,
++        params, 1);
++    pw_thread_loop_unlock(pw_loop);
++    return rc;
++}
++
+ static void cleanup_v4l2(int fd, void **m, size_t *l, unsigned n) {
+     unsigned type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+     ioctl(fd, VIDIOC_STREAMOFF, &type);
+@@ -654,6 +722,12 @@ int main(int argc, char **argv) {
+     }
+     int slot_cnt = 0;
+     while (!stop && (max_frames == 0 || (int64_t)frames < max_frames)) {
++        if (__atomic_exchange_n(&pub_recreate_pending, 0, __ATOMIC_ACQ_REL)) {
++            if (pw_publisher_reconnect() != 0) {
++                fprintf(stderr, "pw publisher reconnect failed\n");
++                break;
++            }
++        }
+         int pr = poll(&p, 1, 3000);
+         if (pr < 0) { if (errno == EINTR) continue; break; }
+         if (pr == 0) { break; }

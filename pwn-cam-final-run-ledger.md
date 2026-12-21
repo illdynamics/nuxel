@@ -2757,3 +2757,22 @@ the pre-existing NetworkManager-wait-online unit was failed. No production
 change, reboot, flash or PipeWire replacement. Engineering PASS remains
 blocked by final-artifact GStreamer endurance/reconnect and failed cycles;
 daylight optics `DEFERRED_BY_OWNER`.
+## 2026-12-21 — Mission 12 live ownership trace
+
+- Confirmed stock artifacts on the handset: ISP `e7927f89…`, GStreamer
+  PipeWire plugin `7d0f31e1…`, libpipewire `14f7aa4e…`; kernel #18 unchanged.
+- Ran a no-exit GStreamer control (300/10 s, zero EBUSY, zero physical gaps)
+  and a three-exit stock replay (138/10 s, 195 EBUSY, 41 physical gaps).
+- Compiled an opt-in buffer identity trace. Several of eight exported buffers
+  retained busy count 1 after GStreamer exited; the stream paused and resumed
+  with the same buffer set.
+- Built and isolated three lifecycle candidates. In-place reconnect passed
+  once at 300/10 s with zero EBUSY but failed on repeat at 74/10 s and zero
+  frames; full recreation and a delayed variant also failed. All candidate
+  code was removed from production source, with no handset installation.
+- Native control after three exits delivered 292/10 s, 8 publisher busy returns,
+  14 physical gaps; strict gate failed. No active qualification worker remained
+  at final check. The original 600-second and cycle failures remain recorded.
+- Evidence: `evidence/mission12-reconnect-live/`. Engineering PASS unclaimed;
+  optical daylight qualification remains `DEFERRED_BY_OWNER`.
+

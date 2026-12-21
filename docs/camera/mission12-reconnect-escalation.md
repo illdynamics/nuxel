@@ -77,3 +77,37 @@ physical sequence gaps. An isolated 60-second run without the Camera app
 had 1,666 buffers / 27.77 FPS and 133 physical gaps, with zero publisher
 EBUSY. The earlier five 600-second baseline runs predate this ISP artifact
 and cannot qualify the installed implementation.
+
+## Buffer ownership trace and rejected lifecycle candidates, 2026-12-21
+
+On the approved #18 kernel, an isolated source with the stock installed ISP
+delivered 300/10 s at 30.0 FPS with no prior consumer exit, zero publisher
+EBUSY and zero physical gaps. Three SIGTERM consumer exits followed by a fresh
+GStreamer consumer delivered only 138/10 s at 14.09 FPS, with 195 publisher
+EBUSY returns and 41 physical gaps. Production artifacts were unchanged.
+
+An opt-in publisher trace recorded each `pw_buffer` and its `spa_meta_busy`
+count. After GStreamer exits, several of the eight exported buffers retain a
+busy count of 1 through hundreds of later publish attempts. The source
+transitions `STREAMING -> PAUSED -> STREAMING` while reusing the same buffer
+set. A fresh native control delivered 292/10 s with 8 publisher busy returns
+and 14 physical gaps; this is below the strict 29.4 FPS gate. The trace
+establishes retained references as the first observed divergence, without
+proving whether GStreamer teardown or PipeWire client-node removal fails to
+release them.
+
+Three isolated publisher lifecycle variants were compiled and tested: full
+stream recreation, in-place `pw_stream_disconnect()`/`connect()`, and in-place
+reconnect with a 100 ms retirement delay. The in-place variant passed once
+after three exits (300/10 s, zero EBUSY, zero missing PTS) but failed on
+repeat (74/10 s, 294 EBUSY); a traced repeat delivered zero frames. The delay
+variant also delivered zero frames. Full recreation likewise left the new
+source inactive. These variants are unqualified and were removed from the
+production source; the installed ISP remains SHA256 `e7927f89…`. Logs and
+the unqualified candidate diff are in `evidence/mission12-reconnect-live/`.
+
+The next correction must retire consumer-held references through PipeWire's
+client-node and link removal sequence, or provide a stream lifecycle
+transition proven safe under immediate repeated reconnect. It must pass
+repeated GStreamer and native trials before production installation or long
+endurance qualification. Mission 12 engineering remains blocked.

@@ -1619,3 +1619,17 @@ auxiliary 6/10 and 9/10. Startup latency was 0.078–0.250 s. The selected
 private manifest has 25/25 logged unique RAW/JPEG pairs. The final ISP's
 GStreamer endurance and reconnect failures remain; engineering PASS is not
 established. Daylight optical qualification is `DEFERRED_BY_OWNER`.
+# 2026-12-21 live reconnect continuation
+
+Isolated publisher tracing confirmed that after GStreamer consumer termination,
+several exported buffers keep `spa_meta_busy.count=1` across later publish
+attempts. A no-exit GStreamer control delivered 300/10 s with zero EBUSY;
+three exits reduced the stock publisher to 138/10 s and 195 EBUSY. Stream
+recreation and two in-place reconnect variants were built and tested in
+isolation. One in-place trial passed, then repeated trials failed at 74/10 s
+and zero frames. No candidate was installed. Native control delivered 292/10 s
+with 8 busy events, below the strict rate gate. Production ISP remains
+`e7927f89cd7960412bfe3148518611572a6a86e33aa5d25787f6accd5380fe9f`.
+Reconnect, final-artifact endurance and cycle gates remain open; daylight
+optics remain `DEFERRED_BY_OWNER`. See the reconnect escalation and
+`evidence/mission12-reconnect-live/`.
