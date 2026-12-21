@@ -2775,4 +2775,3 @@ daylight optics `DEFERRED_BY_OWNER`.
   at final check. The original 600-second and cycle failures remain recorded.
 - Evidence: `evidence/mission12-reconnect-live/`. Engineering PASS unclaimed;
   optical daylight qualification remains `DEFERRED_BY_OWNER`.
-

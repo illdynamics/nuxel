@@ -1,0 +1,10 @@
+{"consumer_rc": 0, "consumer_stderr": "state=connecting error=\nstate=paused error=\nstate=streaming error=\nsequence_gaps=7 sequence_duplicates=0\nstate=paused error=\nstate=unconnected error=\n", "killed": [{"consumer_rc": -15, "iteration": 0, "publisher_alive": true}, {"consumer_rc": -15, "iteration": 1, "publisher_alive": true}, {"consumer_rc": -15, "iteration": 2, "publisher_alive": true}], "node_name": "org.nuxel.Camera.m12native1797877530", "publisher_alive": true, "reconnected": {"buffers": 292, "busy": 0, "delivered_fps_wall": 29.2, "duplicate_pts": 0, "duration": 10.0, "invalid_pts": 0, "max_gap_ms": 104.188, "null": 0, "pts_gaps": 4, "sequence_duplicates": 0, "sequence_gaps": 7, "tail_s": 0.019}}
+{"publisher_rc": 0, "publisher_stderr": "ae: sensor exp=[16,25232] gain=[32,512] cur exp=20029 gain=512\nisp: frames=553 gaps=14 converted=0 src_frames=553 src_fps=0 step=1 wall=18.775s fps=29.5 pw_triggers=553 pw_queued=545 pw_nobuf=8 pw_nobuf_busy=8 pw_nobuf_empty=0\npub: full=1 pending=7 inactive=0 stale=0\n"}
+Traceback (most recent call last):
+  File "/root/cam-m12-final/qual-final/reconnect-final.py", line 78, in <module>
+    main()
+    ~~~~^^
+  File "/root/cam-m12-final/qual-final/reconnect-final.py", line 64, in main
+    assert stats.get("fps", stats.get("delivered_fps_wall", 0)) >= 29.4
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

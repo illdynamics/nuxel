@@ -1,0 +1,10 @@
+{"consumer_rc": 0, "consumer_stderr": "", "killed": [{"consumer_rc": -15, "iteration": 0, "publisher_alive": true}, {"consumer_rc": -15, "iteration": 1, "publisher_alive": true}, {"consumer_rc": -15, "iteration": 2, "publisher_alive": true}], "node_name": "org.nuxel.Camera.m12delay1797877479", "publisher_alive": true, "reconnected": {"backward_pts": 0, "buffers": 0, "delivered_fps_wall": 0.0, "dup_pts": 0, "dur": 10.0, "elapsed": 0.0, "first_pts": null, "first_wall": null, "format": null, "fps": 0.0, "gap_count_45ms": 0, "height": null, "invalid_pts": 0, "last_pts": null, "last_wall": null, "max_gap_ms": 0.0, "nominal_fps": 30.0, "period_ms": 33.333333333333336, "prev_pts": null, "pts_delta_min_ms": 1000000000.0, "pts_jumps": 0, "pts_max_delta_ms": 0.0, "pts_missing_frames": 0, "t_s": 12276.41561895, "width": null}}
+{"publisher_rc": 0, "publisher_stderr": "ae: sensor exp=[16,25232] gain=[32,512] cur exp=14499 gain=512\nisp: frames=420 gaps=159 converted=0 src_frames=420 src_fps=0 step=1 wall=19.255s fps=21.8 pw_triggers=0 pw_queued=0 pw_nobuf=0 pw_nobuf_busy=0 pw_nobuf_empty=0\npub: full=4 pending=8 inactive=408 stale=0\n"}
+Traceback (most recent call last):
+  File "/root/cam-m12-final/qual-final/reconnect-final.py", line 78, in <module>
+    main()
+    ~~~~^^
+  File "/root/cam-m12-final/qual-final/reconnect-final.py", line 63, in main
+    assert final.returncode == 0 and stats.get("buffers", 0) > 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
