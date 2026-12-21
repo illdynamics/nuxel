@@ -303,7 +303,8 @@
     if (staleSeconds === null) staleSeconds = 600;
     now = finiteNumber(now) === null ? Date.now() / 1000 : now;
     var st = status && typeof status === 'object' ? status : {};
-    var state = normalizeProviderState(st.state);
+    // Master privacy OFF overrides stale or contradictory provider state.
+    var state = st.enabled === false ? 'disabled' : normalizeProviderState(st.state);
     var ts = finiteNumber(st.last_fix_timestamp);
     if (ts === null) ts = finiteNumber(st.fix_timestamp);
     if (ts !== null && ts > 1e12) ts = ts / 1000; // tolerate a millisecond timestamp
