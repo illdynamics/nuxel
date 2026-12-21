@@ -50,7 +50,9 @@ def _kill_worker(marker):
             argv = (proc / "cmdline").read_bytes().split(b"\x00")
         except OSError:
             continue
-        if argv and argv[0] == os.fsencode(ISP) and os.fsencode(marker) in argv:
+        # A wrapper may exec the installed engine, changing argv[0].  Keep the
+        # unique lease marker as the guard so cleanup reaches that child.
+        if argv and argv[0] in (os.fsencode(ISP), b"/usr/libexec/nuxel/nuxel-isp") and os.fsencode(marker) in argv:
             try:
                 os.kill(int(proc.name), 15)
             except OSError:
@@ -112,7 +114,9 @@ def run_preview(role, spec, seconds, marker):
     for line in err.splitlines():
         if line.startswith("isp:"):
             isp_stats = line
-    return {"role": role, "ok": bool(isp.returncode == 0 and stats.get("buffers", 0) >= seconds * 29.5 and stats.get("invalid_pts", 0) == 0 and stats.get("duplicate_pts", stats.get("dup_pts", 0)) == 0),
+    # The harness deliberately ends the persistent publisher with SIGTERM.
+    # Its -15 exit status is expected after a successful measured interval.
+    return {"role": role, "ok": bool(isp.returncode in (0, -15) and stats.get("buffers", 0) >= seconds * min(fps, 30) * 0.98 and stats.get("invalid_pts", 0) == 0 and stats.get("duplicate_pts", stats.get("dup_pts", 0)) == 0),
             "consumer": stats, "isp": isp_stats, "rc": isp.returncode, "isp_stderr": err, "consumer_stderr": cons.stderr}
 
 

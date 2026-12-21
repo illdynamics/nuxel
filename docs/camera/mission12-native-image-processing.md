@@ -96,3 +96,40 @@ rear_wide 3P9 2304x1728 demosaic occasionally exceeds the 33 ms cadence
 
 **Verdict: 1080p30 + native ISP PASS; five-sensor hand-off + endurance
 verified; visual colour acceptance BLOCKED on light.  BAM-O-METER: 8/10.**
+
+## 2026-12-21 — Mission 12 five-eye maximum-control continuation and saturated-workload qualification
+
+The persistent native rawdump remains installed at SHA256
+`af12897f3fd92c585cedcad8e77fce01769913ee7692b8751d18f92b0e91e456`.
+`capture-exposed.py` now queries the real V4L2 exposure and analogue-gain ranges,
+sets their reported maxima for a settled four-frame still, and restores the
+original controls. All five Mission 11 switch leases captured genuine RAW10 and
+encoded decoded 1080x1920 JPEGs. Private files remain on the handset under
+`/root/cam-m12-final/optical/*-max*`. Visual inspection: rear eyes show the
+physical display and keyboard; front eyes show a wall, portrait and dark room.
+Rear main at exposure 25232 and gain 512 had RAW mean 162.1/1023 but most of
+the frame stayed dark; the bright display clipped. The other maximum-control
+JPEGs had mean RGB near 18–22/255. Lighting and subject limit colour and
+focus acceptance; maximum sensor controls cannot resolve this scene.
+
+Five physical 5-second NV12 previews through the production ISP and real
+PipeWire/GStreamer consumer delivered 12.6, 10.4, 10.2, 21.0 and 7.6 FPS
+(rear main, rear wide, rear tele, front main, front aux). All had zero duplicate
+PTS. Physical ISP sequence gaps were 89, 197, 94, 41 and 77 respectively.
+A separate 10-second rear-main production run delivered 75 frames (7.5 FPS)
+with 215 physical sequence gaps and zero publisher no-buffer events. A guarded
+SCHED_FIFO/5 experiment delivered 104 frames (10.4 FPS) and 200 gaps, so
+scheduler priority alone does not restore 30 FPS and was not installed.
+
+The concurrent GNSS-agent kernel build remained active at `make -j8`; sampled
+load average 24–27, 25–42 compiler/build processes, thermals 79–84 C, and
+CPU6 frequency as low as 1.04 GHz. This is measured CPU/thermal contention,
+not a demonstrated PipeWire regression. The production ISP binary remains
+`f87de537fb65c20cac1206a9e11f0f968b5b0ccba46d9225431b4ba2d2c6b425`.
+The candidate early-QBUF build remains isolated, since it did not establish an
+improvement. Fixed the qualification harness to follow an exec wrapper's child
+on cleanup and to recognize expected SIGTERM and each sensor's actual FPS.
+After testing, no ISP process remained; PipeWire `pw-dump` succeeded, audio
+services were active and no systemd units failed. GNSS/build jobs were untouched.
+1080p30 under this concurrent workload and lit-scene optical acceptance are not
+established. No MISSION_12_PASS claimed.
