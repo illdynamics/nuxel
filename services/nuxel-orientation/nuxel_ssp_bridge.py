@@ -133,7 +133,7 @@ def _decode_known_rpc(rpc_id, data):
     Evidence-based only (OP XL live response map); never invents fields:
       RPC-3  GetVersion reply        -> asic id LE32 first word (0x004775B0)
       RPC-59 GetVersionExt reply     -> embedded ASCII library version string
-      RPC-24 transaction notification-> trailing NUL source-file name
+      RPC-24 firmware diagnostic  -> source file, line and diagnostic words
     """
     data = bytes(data or b"")
     if not data:
@@ -148,22 +148,23 @@ def _decode_known_rpc(rpc_id, data):
             if s:
                 out["version_text"] = s[:160]
         elif rpc_id == 0x18:
-            tx = decode_rpc24_transaction(data)
-            if tx is not None:
-                out.update(tx)
+            diagnostic = decode_rpc24_diagnostic(data)
+            if diagnostic is not None:
+                out.update(diagnostic)
     except Exception:
         pass
     return out
 
 
-def decode_rpc24_transaction(data):
-    """Decode the vendor lhd RPC-24 navigation-data transaction notification.
+def decode_rpc24_diagnostic(data):
+    """Decode the firmware diagnostic delivered on RPC-24.
 
-    Matched vendor lhd 0x3d388 (id 0x18) reads five LE16 fields in order
-    (size, filled, remain, reliable_available, reserved) and a trailing
-    zero-terminated source name from the 36-byte rpc_engine.cpp variant.
-    The handler at 0x380b4 forwards these fields; it does not require an
-    immediate data echo.  Return None for malformed/short bodies.
+    Matched DTK9 lhd dispatch 0x3d3a4 reads five LE16 words and a source
+    string. Its vtable callback 0x380b4 passes them to 0x3a4b4 as line,
+    Arg2, Arg3, Arg4 and timestamp. The callback formats the assert/log
+    record (format string at 0x90cf); it does not advance a transaction.
+    The separate ``ReliableAvailableSize`` string at 0x905a belongs to the
+    AP navigation-data sender at 0x36198, not this received payload.
     """
     d = bytes(data or b"")
     if len(d) < 10:
@@ -182,12 +183,14 @@ def decode_rpc24_transaction(data):
                 j -= 1
             source = tail[j:start + 4].decode("ascii", "replace")
             break
+    if source is None:
+        return None
     return {
-        "size": vals[0],
-        "filled": vals[1],
-        "remain": vals[2],
-        "reliable_available": vals[3],
-        "reserved": vals[4],
+        "line": vals[0],
+        "arg2": vals[1],
+        "arg3": vals[2],
+        "arg4": vals[3],
+        "timestamp": vals[4],
         "source": source,
         "raw_len": len(d),
     }
@@ -950,13 +953,11 @@ class Bridge:
                                 "started", time.monotonic())) * 1000),
                         }
                         if rpc_id == 0x18:
-                            decoded_tx = decode_rpc24_transaction(rpc_data)
-                            if decoded_tx is not None:
-                                entry["rpc24"] = decoded_tx
-                                self.stats["rpc24_size"] = decoded_tx["size"]
-                                self.stats["rpc24_filled"] = decoded_tx["filled"]
-                                self.stats["rpc24_remain"] = decoded_tx["remain"]
-                                self.stats["rpc24_reliable_available"] = decoded_tx["reliable_available"]
+                            diagnostic = decode_rpc24_diagnostic(rpc_data)
+                            if diagnostic is not None:
+                                entry["rpc24"] = diagnostic
+                                self.stats["rpc24_line"] = diagnostic["line"]
+                                self.stats["rpc24_source"] = diagnostic["source"]
                         rx_list.append(entry)
                     continue
                 if rpc_id not in (RPC_NAVIGATION_REQUEST,
@@ -991,12 +992,10 @@ class Bridge:
         not allocate wire sequence numbers.  This function uses the one
         outbound TL sequence allocator owned by the bridge.
 
-        Firmware notifications marked INTERNAL or IGNORE_SEQID are addressed
-        to a receive-side stream decoder.  They are not part of the peer's
-        sequencing domain and must not be acknowledged by the transport.  The
-        live BCM47752 RPC-24 burst uses flags 0x280, so emitting a TL ACK for
-        each notification merely interleaves another frame into the kernel
-        SSP transaction stream.
+        Firmware notifications with IGNORE_SEQID do not advance the packet
+        sequence domain. The observed RPC-24 flags are 0x280 (EXTENDED plus
+        IGNORE_SEQID), without INTERNAL. Preserve the XLIV suppression until
+        a matched vendor transmit trace establishes an alternative policy.
         """
         if pkt is not None and (pkt.get("internal") or pkt.get("ignore_seqid")):
             self._gnss_event(ev="tl_ack_suppressed", seq=ack_seq, flags=flags,

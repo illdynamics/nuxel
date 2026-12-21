@@ -1303,3 +1303,44 @@ Tests: 125 nuxel-gnss, 151 nuxel-orientation, ssp-runtime make check OK
   was in `shutdown=1 resetting=1`, so the next executable action is
   `systemctl restart nuxel-ssp-bridge` to re-flash and return to
   `shutdown=0 resetting=0` before resuming RPC-24 transaction recovery.
+
+
+## Operation XLV correction (2026-12-21)
+
+The matched owner-local DTK9 lhd receive path proves RPC-24 is an assertion
+record. `0xde` is firmware source line 222 in `rpc_engine.cpp`; the following
+words are diagnostic arguments and timestamp. The distinct AP send-path log
+string `ReliableAvailableSize` does not describe this RPC-24 payload. The
+pre-existing source correction in `nuxel_ssp_bridge.py` now decodes that
+record, and malformed records without a source name fail closed. No credit,
+next-chunk or reliable-queue action is justified by RPC-24 itself.
+
+The observed TL flags 0x280 are EXTENDED|IGNORE_SEQID, without INTERNAL.
+An earlier regression constructed 0x380 and checked only a 0x280 bitmask;
+the regression now constructs and asserts the exact observed 0x280 flags.
+The XLIV ACK suppression is preserved. Its live test did not prevent the
+SSI zero-length storm; no transport BAM follows from ACK policy alone.
+
+Current read-only handset state: boot acc5a30a-2d49-4a83-9819-2b08867fb0f9,
+kernel #18, firmware loaded serial 2, active SSP/Nuxel/orientation services,
+MCU test BCM47752KUB1G,NG,OK, deployed bridge hash b9aafd740680c1bae54b16df6f55c2afab7fdafdcc35d4a3807aaeef0590b952.
+No pending GNSS request in status. No GNSS request, service restart, firmware
+reload, kernel flash or reboot was performed in this correction pass.
+
+Actual remaining root cause: firmware assert at rpc_engine.cpp:222 is genuine,
+but its source predicate is unavailable; the matched lhd confirms only how
+the AP receives the diagnostic. Kernel bcm_ssi_rx reads a zero SSI length,
+substitutes 254, and repeats while HOST_REQ remains high. Evidence does not
+establish whether firmware asserted HOST_REQ due to its internal error,
+malformed AP startup state, or an independent SSI flow-control fault.
+Do not send a guessed navigation chunk or claim a corrected transaction.
+Shared-hardware coordination was requested before any physical experiment.
+
+XLV additional verification: exact /dev/bbd_patch export and decoded blob
+matched pinned hashes. The blob contains `patch_rpc_engine.cpp`, not the
+base firmware's rpc_engine.cpp:222 assertion predicate. Read-only phone
+check found sole ttyBCM/bbd_sensor owner PID 319106, zero SSI-zero storm and
+zero reset_mcu journal entries over five minutes. `mcu_test` said
+BCM47752KUB1G,NG,OK. The source diagnostic correction is not deployed;
+shared-hardware coordination remains pending. Current requested regression
+suite: 407 passed; focused bridge/TL cases: 61 passed.

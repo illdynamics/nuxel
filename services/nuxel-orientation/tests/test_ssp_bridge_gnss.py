@@ -896,22 +896,24 @@ def test_probe_non_reliable_option_emits_plain_tl_frame(tmp_path):
     _restore_env(old_env)
 
 
-def test_xli_rpc24_transaction_decoder_positive_and_negative():
-    """Matched lhd 0x3d388 notification: five LE16 fields + source name."""
+def test_xlv_rpc24_diagnostic_decoder_positive_and_negative():
+    """Matched lhd 0x3d388 diagnostic: line, arguments, source name."""
     # rpc_engine.cpp 36B variant observed live: de00 0000 0000 0000 0000
     vec = (b"\xde\x00" + b"\x00" * 8 + b"\x00" + b"\x9e\xde\xfb\x00\x8f\xae\x78"
            + b"\x0f" + b"rpc_engine.cpp\x00")
-    out = bridge.decode_rpc24_transaction(vec)
-    assert out["size"] == 0xde and out["filled"] == 0 and out["remain"] == 0
-    assert out["reliable_available"] == 0 and out["source"] == "rpc_engine.cpp"
+    out = bridge.decode_rpc24_diagnostic(vec)
+    assert out["line"] == 0xde and out["arg2"] == out["arg3"] == 0
+    assert out["arg4"] == out["timestamp"] == 0
+    assert out["source"] == "rpc_engine.cpp"
     # pvt_api_internal.cpp 42B variant with 0x4a size
     vec2 = (b"\x4a\x00" + b"\x00" * 8 + b"\x00" + b"\x48\xae\x8f\x00"
             + b"\x0f" + b"pvt_api_internal.cpp\x00")
-    out2 = bridge.decode_rpc24_transaction(vec2)
-    assert out2["size"] == 0x4a and out2["source"] == "pvt_api_internal.cpp"
+    out2 = bridge.decode_rpc24_diagnostic(vec2)
+    assert out2["line"] == 0x4a and out2["source"] == "pvt_api_internal.cpp"
     # malformed / short bodies fail closed
-    assert bridge.decode_rpc24_transaction(b"") is None
-    assert bridge.decode_rpc24_transaction(b"\xde\x00\x00") is None
+    assert bridge.decode_rpc24_diagnostic(b"") is None
+    assert bridge.decode_rpc24_diagnostic(b"\xde\x00\x00") is None
+    assert bridge.decode_rpc24_diagnostic(b"\x00" * 36) is None
 
 
 def test_xli_bridge_single_ack_owner_no_duplicate_ack(tmp_path):
@@ -957,8 +959,8 @@ def test_xli_poll_hangup_and_invalid_fds_do_not_busy_spin(tmp_path):
         b.sensor_fd = None
 
 
-def test_rpc24_internal_ignore_notification_never_emits_tl_ack(tmp_path):
-    """A live RPC-24 burst carries INTERNAL|IGNORE_SEQID (flags 0x280).
+def test_rpc24_ignore_notification_never_emits_tl_ack(tmp_path):
+    """A live RPC-24 burst carries IGNORE_SEQID (encoded flags 0x280).
 
     Those packets belong to the receiver stream decoder, not the peer TL
     sequencing domain.  The bridge must decode them without emitting a TL
@@ -966,15 +968,17 @@ def test_rpc24_internal_ignore_notification_never_emits_tl_ack(tmp_path):
     """
     with tempfile.TemporaryDirectory() as d:
         b = _make_bridge(d)
-        ign = bridge._gnss_tl.FLAG_INTERNAL_PACKET | bridge._gnss_tl.FLAG_IGNORE_SEQID
+        ign = bridge._gnss_tl.FLAG_IGNORE_SEQID
         rpc24 = bridge.rpc_record(24, b"\xde\x00" + b"\x00" * 8 +
                                   b"\x0f" + b"rpc_engine.cpp\x00")
         # The real notification has flags 0x280 and a 38-byte payload.
         wire = bridge._gnss_tl.build_frame(
             0, rpc24, ign,
-            {bridge._gnss_tl.FLAG_INTERNAL_PACKET: 0,
-             bridge._gnss_tl.FLAG_IGNORE_SEQID: 0})
-        assert bridge._gnss_tl.TransportLayerParser().push(wire)[0]["flags"] & 0x280 == 0x280
+            {bridge._gnss_tl.FLAG_IGNORE_SEQID: 0})
+        parsed = bridge._gnss_tl.TransportLayerParser().push(wire)[0]
+        assert parsed["flags"] == 0x280
+        assert parsed["ignore_seqid"] is True
+        assert parsed["internal"] is False
         os.lseek(b.tty_fd, 0, os.SEEK_SET)
         os.write(b.tty_fd, wire)
         os.lseek(b.tty_fd, 0, os.SEEK_SET)
@@ -984,8 +988,7 @@ def test_rpc24_internal_ignore_notification_never_emits_tl_ack(tmp_path):
         os.lseek(b.tty_fd, len(wire), os.SEEK_SET)
         assert os.read(b.tty_fd, 4096) == b""
         # The packet is still counted as an observed RX notification, not
-        # silently lost (INTERNAL packets are handled before the raw_rx
-        # event branch in the bridge).
+        # silently lost.
         assert b._gnss_tl_packets == 1
         assert b._gnss_other_packets == 1
 
@@ -993,7 +996,7 @@ def test_rpc24_internal_ignore_notification_never_emits_tl_ack(tmp_path):
 def test_internal_ignore_ack_intent_is_suppressed(tmp_path):
     with tempfile.TemporaryDirectory() as d:
         b = _make_bridge(d)
-        pkt = {"internal": True, "ignore_seqid": True, "flags": 0x280}
+        pkt = {"internal": False, "ignore_seqid": True, "flags": 0x280}
         assert b._gnss_emit_ack_intent(1, bridge.F_ACK,
                                        {bridge.F_ACK: 1}, pkt=pkt) is False
         assert b.stats.get("tl_acks_sent", 0) == 0
