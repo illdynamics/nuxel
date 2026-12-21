@@ -173,3 +173,143 @@ def test_restart_after_partial_or_overflow():
 if __name__ == "__main__":
     import pytest
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+# ---- Operation XLI: complete TL contract / golden vectors -----------------
+
+def _session_process(session, seq, payload=b"", flags=0, details=None):
+    wire = tl.build_frame(seq, payload, flags, details or {})
+    return session.process(wire)
+
+
+def test_xli_session_golden_vectors_identity_ack_order_duplicate_nack():
+    """Golden vectors pinned to bbd_rpc_lh.c TransportLayer_PacketReceived."""
+    s = tl.TransportLayerSession()
+    # fresh reliable seq 1 -> accept + immediate PACKET_ACK|RELIABLE_ACK
+    rel = tl.FLAG_RELIABLE_PACKET
+    accepted, intents = _session_process(s, 10, b"one", rel, {rel: 1})
+    assert [p["payload"] for p in accepted] == [b"one"]
+    seq, flags, details = intents[0]
+    assert seq == 10 and flags == (tl.FLAG_PACKET_ACK | tl.FLAG_RELIABLE_ACK)
+    assert details == {tl.FLAG_PACKET_ACK: 10, tl.FLAG_RELIABLE_ACK: 1}
+    # exact duplicate -> no re-delivery, re-ACK
+    accepted, intents = _session_process(s, 10, b"one", rel, {rel: 1})
+    assert accepted == []
+    assert intents[0][1] & tl.FLAG_RELIABLE_ACK
+    # next reliable seq 2
+    accepted, intents = _session_process(s, 11, b"two", rel, {rel: 2})
+    assert [p["payload"] for p in accepted] == [b"two"]
+    # reliable gap (seq 5) -> PACKET_ACK|NACK detail = last accepted (2)
+    accepted, intents = _session_process(s, 12, b"gap", rel, {rel: 5})
+    assert accepted == []
+    assert intents[0][1] == (tl.FLAG_PACKET_ACK | tl.FLAG_RELIABLE_NACK)
+    assert intents[0][2][tl.FLAG_RELIABLE_NACK] == 2
+
+
+def test_xli_session_out_of_order_packet_sequence_and_ignore_seqid():
+    s = tl.TransportLayerSession()
+    accepted, intents = _session_process(s, 1, b"a")
+    assert accepted and intents == []
+    # jump 1 -> 4 without IGNORE_SEQID: 2 missing packets (2,3) accounted
+    accepted, intents = _session_process(s, 4, b"b")
+    assert accepted and s.rx_packet_lost == 2
+    # IGNORE_SEQID packet does not add loss but still advances last seq
+    ign = tl.FLAG_IGNORE_SEQID
+    accepted, intents = _session_process(s, 40, b"c", ign, {ign: 0})
+    assert accepted and s.rx_packet_lost == 2 and s.last_rx_seq == 40
+    accepted, intents = _session_process(s, 41, b"d")
+    assert accepted and s.rx_packet_lost == 2
+
+
+def test_xli_session_ack_only_frames_do_not_accumulate_delayed_ack():
+    s = tl.TransportLayerSession()
+    for seq in range(50):
+        accepted, intents = _session_process(s, seq, b"", tl.FLAG_PACKET_ACK,
+                                             {tl.FLAG_PACKET_ACK: seq})
+        assert accepted and intents == []
+    assert s.ack_received == 50 and s.delay_ack_count == 0
+    # payload packet that ALSO contains a packet ACK still counts as outstanding
+    accepted, intents = _session_process(
+        s, 50, b"z", tl.FLAG_PACKET_ACK, {tl.FLAG_PACKET_ACK: 1})
+    assert accepted and intents == [] and s.delay_ack_count == 1
+
+
+def test_xli_session_delayed_ack_threshold_exact_200():
+    s = tl.TransportLayerSession()
+    for seq in range(200):
+        _, intents = _session_process(s, seq, b"x")
+        assert intents == []
+    _, intents = _session_process(s, 200, b"x")
+    assert intents == [(200, tl.FLAG_PACKET_ACK, {tl.FLAG_PACKET_ACK: 200})]
+    assert s.delay_ack_count == 0
+
+
+def test_xli_session_wraparound_and_generation_reset():
+    s = tl.TransportLayerSession()
+    rel = tl.FLAG_RELIABLE_PACKET
+    # Start the reliable counter at its vendor-compatible last base=1 by
+    # accepting the initial sequence, then walk it through wraparound.
+    for seq in range(1, 256):
+        _session_process(s, seq & 0xFF, b"w", rel, {rel: seq})
+    assert s.reliable_seq == 255
+    # packet seq wraps 255 -> 0 and reliable seq 255 -> 0
+    accepted, intents = _session_process(s, 0, b"c", rel, {rel: 0})
+    assert accepted and intents[0][2][tl.FLAG_RELIABLE_ACK] == 0
+    assert s.rx_packet_lost == 0
+    # new firmware generation drops all sequence/reliability expectations
+    s.new_generation()
+    assert s.last_rx_seq is None and s.reliable_seq == 0
+    # New generation's first packet is sequence 0; its first reliable frame
+    # is sequence 1 (per the vendor's initial 0 sentinel).
+    accepted, intents = _session_process(s, 1, b"c", rel, {rel: 1})
+    assert accepted and intents[0][2][tl.FLAG_RELIABLE_ACK] == 1
+    assert s.rx_packet_lost == 0
+
+
+def test_xli_session_internal_packet_and_sensor_navigation_interleave():
+    s = tl.TransportLayerSession()
+    # Sensor (RPC-33) and navigation (RPC-31) payloads interleaved on one TL
+    # stream; ACK policy is independent of RPC id and internal packets still
+    # get a single ACK intent (not filtered before policy).
+    sensor = tl.build_rpc_packet(33, b"\x04\x00abcd")
+    nav = tl.build_rpc_packet(31, b"nav")
+    rel = tl.FLAG_RELIABLE_PACKET
+    a, i1 = _session_process(s, 1, sensor, rel, {rel: 1})
+    b, i2 = _session_process(s, 2, nav, rel, {rel: 2})
+    assert len(a) == len(b) == 1
+    assert i1[0][2][tl.FLAG_RELIABLE_ACK] == 1
+    assert i2[0][2][tl.FLAG_RELIABLE_ACK] == 2
+    # internal packet at seq 3 (unreliable, below delayed threshold) -> no ACK
+    integ = tl.FLAG_INTERNAL_PACKET
+    c, i3 = _session_process(s, 3, b"", integ, {integ: 0})
+    assert len(c) == 1 and i3 == []
+
+
+def test_xli_session_ack_after_reliable_gap_keeps_last_accepted_base():
+    s = tl.TransportLayerSession()
+    rel = tl.FLAG_RELIABLE_PACKET
+    _session_process(s, 1, b"a", rel, {rel: 1})
+    accepted, intents = _session_process(s, 2, b"gap", rel, {rel: 9})
+    assert accepted == []
+    nack = intents[0]
+    assert nack[1] & tl.FLAG_RELIABLE_NACK
+    assert nack[2][tl.FLAG_RELIABLE_NACK] == 1
+    # retransmission of the same reliable seq 2 is accepted
+    accepted, intents = _session_process(s, 3, b"b", rel, {rel: 2})
+    assert [p["payload"] for p in accepted] == [b"b"]
+    assert intents[0][2][tl.FLAG_RELIABLE_ACK] == 2
+
+
+def test_xli_golden_wire_vector_kernel_sample_escape_crc():
+    """Pinned golden wire vector: build_frame output is byte-stable and
+    decodes back to the same body (CRC nibble swap + B0 stuffing)."""
+    wire = tl.build_frame(0x2A, b"\xb0\x11\x13ABC", tl.FLAG_RELIABLE_PACKET,
+                          {tl.FLAG_RELIABLE_PACKET: 0x07})
+    assert wire == bytes.fromhex(
+        "b000" "2a06" "0207"    # seq=42 size=6 flags=2 detail=7
+        "b003b004b005414243"   # payload with B0/11/13 escaped
+        "ab"                    # CRC (nibble-swapped)
+        "b001")
+    pkt, = tl.TransportLayerParser().push(wire)
+    assert pkt["seq_id"] == 0x2A and pkt["reliable_seq"] == 7
+    assert pkt["payload"] == b"\xb0\x11\x13ABC"

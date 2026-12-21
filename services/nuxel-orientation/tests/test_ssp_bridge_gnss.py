@@ -804,55 +804,51 @@ def _tl_packet_bytes(seq, payload=b"", flags=0, details=None):
 
 
 def test_tl_ack_sent_for_payload_packet(tmp_path):
-    """Op XL-B E9b: the shared owner must ACK every decoded MCU TL packet.
+    """TransportLayerSession emits PACKET_ACK after the delayed-ACK threshold.
 
-    The kernel TL parser computes F_PACKET_ACK but never transmits it; the
-    vendor TransportLayer sent the ACK.  Without it the MCU's reliable
-    window reports ReliableAvailableSize=0.
+    Mirrors bbd_rpc_lh.c: ordinary payload packets use delayed ACK (>200
+    outstanding packets); reliable frames are ACKed immediately.
     """
     with tempfile.TemporaryDirectory() as d:
-        # RX data preloaded in the file; os.read consumes it at offset 0 and
-        # the ACK write appends after it.
-        payload = b"\x18\x05hello\x00\x00"
-        wire = _tl_packet_bytes(49, payload)
-        b = _make_bridge(d, tty_data=wire)
-        assert b._drain_gnss_tty_rx() == 0     # RPC-24-like, not GNSS
+        b = _make_bridge(d)
+        # 200 payload packets: no wire ACK yet (delayed policy).
+        for seq in range(200):
+            frame = _tl_packet_bytes(seq % 256, b"x")
+            accepted, intents = b._gnss_tl_session.process(frame)
+            for ack_seq, flags, details in intents:
+                b._gnss_emit_ack_intent(ack_seq, flags, details)
+        assert b.stats.get("tl_acks_sent", 0) == 0
+        # 201st packet crosses >200 threshold -> delayed PACKET_ACK detail=seq.
+        frame = _tl_packet_bytes(200, b"x")
+        accepted, intents = b._gnss_tl_session.process(frame)
+        assert len(intents) == 1 and intents[0][0] == 200
+        b._gnss_emit_ack_intent(*intents[0])
         assert b.stats.get("tl_acks_sent", 0) == 1
-        raw = os.pread(b.tty_fd, 4096, 0)
-        assert raw.startswith(wire)
-        ack = bridge._gnss_tl.TransportLayerParser().push(raw[len(wire):])
-        assert len(ack) == 1 and ack[0]["ack_seq"] == 49
 
 
-def test_tl_ack_frame_shape(tmp_path):
-    """_gnss_send_tl_ack emits F_PACKET_ACK(detail=seq); reliable adds F_REL_ACK."""
+def test_tl_ack_reliable_duplicate_and_nack(tmp_path):
+    """Reliable frames: ACK, duplicate re-ACK without re-processing, gap NACK."""
     with tempfile.TemporaryDirectory() as d:
         b = _make_bridge(d)
-        # 1) plain payload packet at seq 49
-        pkt = {"seq_id": 49, "reliable": False, "ack": False, "payload_size": 7}
-        assert b._gnss_send_tl_ack(pkt) is True
-        p = bridge._gnss_tl.TransportLayerParser()
-        raw = os.pread(b.tty_fd, 4096, 0)
-        out = p.push(raw)
-        assert len(out) == 1
-        a = out[0]
-        assert a["ack"] is True and a["ack_seq"] == 49
-        assert a["payload_size"] == 0 and not a["reliable"]
-
-        # 2) reliable packet at seq 50 / rel 7 -> F_PACKET_ACK + F_REL_ACK
-        pkt = {"seq_id": 50, "reliable": True, "reliable_seq": 7,
-               "ack": False, "payload_size": 5}
-        assert b._gnss_send_tl_ack(pkt) is True
-        raw = os.pread(b.tty_fd, 4096, 0)
-        out = p.push(raw)[-1]
-        assert out["ack"] is True and out["ack_seq"] == 50
-        assert out["reliable_ack_seq"] == 7
-
-        # 3) bare ACK -> no reply (loop avoidance)
-        before = b.stats.get("tl_acks_sent", 0)
-        assert b._gnss_send_tl_ack({"seq_id": 51, "ack": True, "ack_seq": 49,
-                                    "payload_size": 0, "reliable": False}) is False
-        assert b.stats.get("tl_acks_sent", 0) == before
+        rel_flags = bridge._gnss_tl.FLAG_RELIABLE_PACKET
+        pkt_rel = _tl_packet_bytes(10, b"abc", rel_flags,
+                                   {rel_flags: 1})
+        accepted, intents = b._gnss_tl_session.process(pkt_rel)
+        assert [p["payload"] for p in accepted] == [b"abc"]
+        assert intents and intents[0][1] & bridge._gnss_tl.FLAG_RELIABLE_ACK
+        assert intents[0][1] & bridge._gnss_tl.FLAG_PACKET_ACK
+        # exact duplicate: accepted list empty (do not process twice), re-ACK
+        accepted, intents = b._gnss_tl_session.process(pkt_rel)
+        assert accepted == []
+        assert intents and intents[0][1] & bridge._gnss_tl.FLAG_RELIABLE_ACK
+        # wrong reliable sequence: NACK with last accepted reliable seq
+        pkt_gap = _tl_packet_bytes(11, b"xyz", rel_flags,
+                                   {rel_flags: 3})
+        accepted, intents = b._gnss_tl_session.process(pkt_gap)
+        assert accepted == []
+        assert intents and intents[0][1] & bridge._gnss_tl.FLAG_RELIABLE_NACK
+        assert intents[0][2][bridge._gnss_tl.FLAG_RELIABLE_NACK] == 1
+        assert bridge._gnss_tl.FLAG_PACKET_ACK in intents[0][2]
 
 
 def test_probe_non_reliable_option_emits_plain_tl_frame(tmp_path):
@@ -875,3 +871,64 @@ def test_probe_non_reliable_option_emits_plain_tl_frame(tmp_path):
     assert pkts[0]["reliable"] is False and pkts[0]["flags"] == 0
     assert bridge._gnss_tl.parse_rpc_payload(pkts[0]["payload"])[0][0] == 0
     _restore_env(old_env)
+
+
+def test_xli_rpc24_transaction_decoder_positive_and_negative():
+    """Matched lhd 0x3d388 notification: five LE16 fields + source name."""
+    # rpc_engine.cpp 36B variant observed live: de00 0000 0000 0000 0000
+    vec = (b"\xde\x00" + b"\x00" * 8 + b"\x00" + b"\x9e\xde\xfb\x00\x8f\xae\x78"
+           + b"\x0f" + b"rpc_engine.cpp\x00")
+    out = bridge.decode_rpc24_transaction(vec)
+    assert out["size"] == 0xde and out["filled"] == 0 and out["remain"] == 0
+    assert out["reliable_available"] == 0 and out["source"] == "rpc_engine.cpp"
+    # pvt_api_internal.cpp 42B variant with 0x4a size
+    vec2 = (b"\x4a\x00" + b"\x00" * 8 + b"\x00" + b"\x48\xae\x8f\x00"
+            + b"\x0f" + b"pvt_api_internal.cpp\x00")
+    out2 = bridge.decode_rpc24_transaction(vec2)
+    assert out2["size"] == 0x4a and out2["source"] == "pvt_api_internal.cpp"
+    # malformed / short bodies fail closed
+    assert bridge.decode_rpc24_transaction(b"") is None
+    assert bridge.decode_rpc24_transaction(b"\xde\x00\x00") is None
+
+
+def test_xli_bridge_single_ack_owner_no_duplicate_ack(tmp_path):
+    """The session emits one ACK intent per reliable packet; bridge never
+    adds a second ACK through a separate experimental policy path."""
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        rel = bridge._gnss_tl.FLAG_RELIABLE_PACKET
+        wire = _tl_packet_bytes(5, b"\x18\x01x", rel, {rel: 1})
+        os.lseek(b.tty_fd, 0, os.SEEK_SET)
+        os.write(b.tty_fd, wire)
+        os.lseek(b.tty_fd, 0, os.SEEK_SET)
+        b._drain_gnss_tty_rx()
+        raw = os.pread(b.tty_fd, 4096, 0)
+        pkts = bridge._gnss_tl.TransportLayerParser().push(raw)
+        ack_pkts = [p for p in pkts if p.get("ack") or p.get("reliable_ack_seq") is not None]
+        assert len(ack_pkts) == 1
+        assert ack_pkts[0]["seq_id"] == 0  # the ACK is the first bridge TX
+        assert ack_pkts[0]["ack_seq"] == 5
+        assert ack_pkts[0]["reliable_ack_seq"] == 1
+
+
+def test_xli_poll_hangup_and_invalid_fds_do_not_busy_spin(tmp_path):
+    """select.poll regression: hung-up/closed FDs never turn the owner loop
+    into a busy poll and still honour the idle interval."""
+    import time as _time
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        rfd, wfd = os.pipe()
+        os.close(wfd)                    # rfd is now permanently POLLHUP
+        b.sensor_fd = rfd
+        t0 = _time.monotonic()
+        b._poll_tty_readable(40, force=True)
+        elapsed = _time.monotonic() - t0
+        os.close(rfd)
+        b.sensor_fd = None
+        assert elapsed >= 0.030, elapsed
+        # an invalid/closed fd must be caught (os.fstat) and fall back to sleep
+        b.sensor_fd = 999999
+        t0 = _time.monotonic()
+        b._poll_tty_readable(30)
+        assert _time.monotonic() - t0 >= 0.020
+        b.sensor_fd = None

@@ -148,14 +148,49 @@ def _decode_known_rpc(rpc_id, data):
             if s:
                 out["version_text"] = s[:160]
         elif rpc_id == 0x18:
-            blob = data.rstrip(b"\x00")
-            parts = blob.rsplit(b"\x00", 1)
-            cand = parts[-1]
-            if cand and all(32 <= b < 127 for b in cand):
-                out["source"] = cand.decode("ascii")[:64]
+            tx = decode_rpc24_transaction(data)
+            if tx is not None:
+                out.update(tx)
     except Exception:
         pass
     return out
+
+
+def decode_rpc24_transaction(data):
+    """Decode the vendor lhd RPC-24 navigation-data transaction notification.
+
+    Matched vendor lhd 0x3d388 (id 0x18) reads five LE16 fields in order
+    (size, filled, remain, reliable_available, reserved) and a trailing
+    zero-terminated source name from the 36-byte rpc_engine.cpp variant.
+    The handler at 0x380b4 forwards these fields; it does not require an
+    immediate data echo.  Return None for malformed/short bodies.
+    """
+    d = bytes(data or b"")
+    if len(d) < 10:
+        return None
+    vals = [int.from_bytes(d[i:i + 2], "little") for i in range(0, 10, 2)]
+    # NUL-terminated source string after the fixed field block; observed
+    # vectors carry a 9-byte tag then u8 length + name.
+    source = None
+    for i in range(10, len(d)):
+        tail = d[i:]
+        if b".cpp\x00" in tail or b".cpp" in tail:
+            start = tail.find(b".cpp")
+            # walk backwards over printable filename bytes
+            j = start
+            while j > 0 and 32 <= tail[j - 1] < 127:
+                j -= 1
+            source = tail[j:start + 4].decode("ascii", "replace")
+            break
+    return {
+        "size": vals[0],
+        "filled": vals[1],
+        "remain": vals[2],
+        "reliable_available": vals[3],
+        "reserved": vals[4],
+        "source": source,
+        "raw_len": len(d),
+    }
 
 
 RPC_SENSOR_REQUEST = 32   # IRpcSensorRequest_Data  (AP -> MCU)
@@ -603,6 +638,8 @@ class Bridge:
         # chunk boundaries and concatenated packets.
         self._gnss_tl_parser = (_gnss_tl.TransportLayerParser()
                                   if _gnss_tl is not None else None)
+        self._gnss_tl_session = (_gnss_tl.TransportLayerSession(
+            self._gnss_tl_parser) if _gnss_tl is not None else None)
         self._gnss_tl_packets = 0
         self._gnss_tl_bad = 0
         self._gnss_gnss_packets = 0
@@ -822,11 +859,19 @@ class Bridge:
         if not chunk:
             return 0
         self._tty_rx_seen += len(chunk)
-        packets = self._gnss_tl_parser.push(chunk)
+        if self._gnss_tl_session is not None:
+            packets, ack_intents = self._gnss_tl_session.process(chunk)
+        else:
+            packets, ack_intents = [], []
         self._gnss_tl_bad = self._gnss_tl_parser.garbage_bytes
         self.bounded_rx_sink(chunk)
         if hasattr(self, "on_transport_rx"):
             self.on_transport_rx(chunk)
+        # Exactly one ACK policy for the shared owner: the session above
+        # decided whether this packet needs PACKET_ACK / RELIABLE_ACK / NACK.
+        # Transmit those intents using the owner's single outbound sequence.
+        for _ack_seq, _ack_flags, _ack_details in ack_intents:
+            self._gnss_emit_ack_intent(_ack_seq, _ack_flags, _ack_details)
         handled = 0
         for pkt in packets:
             self._gnss_tl_packets += 1
@@ -846,7 +891,6 @@ class Bridge:
             self.stats["gnss_rx_packets"] = self._gnss_tl_packets
             self.stats["tty_rx_bytes"] = self._tty_rx_seen
             self._gnss_handle_transport_ack(pkt)
-            self._gnss_send_tl_ack(pkt)
             if pkt.get("internal"):
                 self._gnss_other_packets += 1
                 continue
@@ -882,13 +926,22 @@ class Bridge:
                     # apart from autonomous bursts offline.  Raw capture only.
                     rx_list = pending_now.setdefault("probe_rx", [])
                     if len(rx_list) < 16:
-                        rx_list.append({
+                        entry = {
                             "rpc_id": rpc_id,
                             "n": len(rpc_data),
                             "hex": bytes(rpc_data)[:512].hex(),
                             "dt_ms": int((time.monotonic() - pending_now.get(
                                 "started", time.monotonic())) * 1000),
-                        })
+                        }
+                        if rpc_id == 0x18:
+                            decoded_tx = decode_rpc24_transaction(rpc_data)
+                            if decoded_tx is not None:
+                                entry["rpc24"] = decoded_tx
+                                self.stats["rpc24_size"] = decoded_tx["size"]
+                                self.stats["rpc24_filled"] = decoded_tx["filled"]
+                                self.stats["rpc24_remain"] = decoded_tx["remain"]
+                                self.stats["rpc24_reliable_available"] = decoded_tx["reliable_available"]
+                        rx_list.append(entry)
                     continue
                 if rpc_id not in (RPC_NAVIGATION_REQUEST,
                                   RPC_NAVIGATION_RESPONSE):
@@ -912,62 +965,35 @@ class Bridge:
         kw["t"] = time.monotonic()
         self.gnss_events.append(kw)
 
-    def _gnss_send_tl_ack(self, pkt):
-        """Emit the TL-level ACK the vendor TransportLayer would send back.
+    def _gnss_emit_ack_intent(self, ack_seq, flags, details):
+        """Transmit one session-owned TL acknowledgement intent.
 
-        The kernel's bbd_rpc_lh.c parser (receive half of the vendor
-        TransportLayer) computes the ACK/NACK flag set for every decoded MCU
-        packet but never transmits it; the native bridge historically only
-        *read* the MCU's ACKs for its own RPC-30 probes.  So every MCU->AP
-        packet (RPC-3 replies, RPC-24 notifications, RPC-33 sensor
-        responses, ...) went unacknowledged and the MCU's reliable window
-        reported ReliableAvailableSize=0 in its RPC-24 notifications.
-
-        Mirrors TransportLayer::PacketReceived's reply policy:
-          * reliable packet  -> F_PACKET_ACK | F_RELIABLE_ACK (detail = the
-            received seq_id / reliable seq, sent every time so a retransmit
-            after a lost ACK is re-acknowledged);
-          * other payload    -> F_PACKET_ACK with detail = the received seq_id;
-          * bare ACK packets -> no reply (avoids an ACK loop).
-
-        Only packets the shared owner actually decodes are acked: the kernel
-        consumes RPC-33 before forwarding to ttyBCM, so sensor traffic is
-        not covered here (kernel 0036 must own that half).
+        The session (TransportLayerSession) is the sole policy owner and does
+        not allocate wire sequence numbers.  This function uses the one
+        outbound TL sequence allocator owned by the bridge.
         """
         if _gnss_tl is None or self.tty_fd is None:
-            return False
-        try:
-            seq = int(pkt.get("seq_id"))
-        except (TypeError, ValueError):
-            return False
-        flags = _gnss_tl.FLAG_PACKET_ACK
-        details = {_gnss_tl.FLAG_PACKET_ACK: seq & 0xFF}
-        reliable_seq = pkt.get("reliable_seq")
-        if pkt.get("reliable") and reliable_seq is not None:
-            flags |= _gnss_tl.FLAG_RELIABLE_ACK
-            details[_gnss_tl.FLAG_RELIABLE_ACK] = int(reliable_seq) & 0xFF
-        elif pkt.get("ack") and not pkt.get("payload_size"):
-            # A pure ACK needs no acknowledgement of its own.
             return False
         try:
             wire = _gnss_tl.build_frame(self.tx_seq & 0xFF, b"", flags, details)
             self._write_all_tty(wire)
         except (OSError, ValueError) as exc:
             self.stats["tl_ack_errors"] = self.stats.get("tl_ack_errors", 0) + 1
-            if self.args.verbose and self.stats["tl_ack_errors"] <= 8:
+            if getattr(self.args, "verbose", False) and self.stats["tl_ack_errors"] <= 8:
                 log("TL ack write failed: %s" % exc)
             return False
         self.tx_seq = (self.tx_seq + 1) & 0xFF
         self.stats["tl_acks_sent"] = self.stats.get("tl_acks_sent", 0) + 1
-        self._gnss_event(ev="tl_ack", seq=seq,
-                         reliable=bool(pkt.get("reliable")),
-                         reliable_seq=(int(reliable_seq) & 0xFF
-                                       if reliable_seq is not None else None))
-        if self.args.verbose:
-            log("TL ack sent for seq=%d (reliable=%s rel=%s) tl=%d"
-                % (seq, bool(pkt.get("reliable")), reliable_seq,
-                   (self.tx_seq - 1) & 0xFF))
+        self._gnss_event(ev="tl_ack", seq=ack_seq, flags=flags)
+        if getattr(self.args, "verbose", False):
+            log("TL ack intent sent for seq=%d flags=0x%x tl=%d"
+                % (ack_seq, flags, (self.tx_seq - 1) & 0xFF))
         return True
+
+    def reset_gnss_tl_generation(self):
+        """Invalidate all TL sequence/reliability state for a new MCU generation."""
+        if self._gnss_tl_session is not None:
+            self._gnss_tl_session.new_generation()
 
     def _gnss_send_init_chunk(self, pending, chunk, reliable_seq):
         """Emit one MEIF chunk as an RPC-30 reliable packet (vendor chunking).
@@ -1318,7 +1344,7 @@ class Bridge:
             _json.dump(result, f)
         os.replace(tmp, GNSS_RESULT_PATH)
 
-    def _poll_tty_readable(self, timeout_ms=2):
+    def _poll_tty_readable(self, timeout_ms=2, force=False):
         """Wait for either a peer frame or a ttyBCM receive packet.
 
         Polling the tty before sleeping keeps the receive loop from adding an
@@ -1349,12 +1375,18 @@ class Bridge:
             if not fds:
                 time.sleep(timeout_ms / 1000.0)
                 return
+            t0 = time.monotonic()
             events = poller.poll(timeout_ms)
-            if not events and timeout_ms > 0:
-                # Permanently-readable/hung-up character devices can make poll
-                # return immediately; still honour the idle interval so an idle
-                # shared owner never spins.
-                pass
+            # Permanently-readable/hung-up character devices and POLLHUP can
+            # make poll return immediately.  Never busy-spin: if it returned
+            # before the idle interval and the only events are HUP/ERR (no
+            # readable bytes), sleep the remainder.  A real readable event is
+            # handled right away (low latency).
+            readable = any(ev & 0x0001 for _fd, ev in events)
+            if (force or not readable) and timeout_ms > 0:
+                remaining = timeout_ms / 1000.0 - (time.monotonic() - t0)
+                if remaining > 0:
+                    time.sleep(remaining)
         except Exception as exc:
             self._poll_err_count = getattr(self, "_poll_err_count", 0) + 1
             if self.args.verbose and self._poll_err_count <= 5:

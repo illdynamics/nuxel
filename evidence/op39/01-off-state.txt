@@ -1,0 +1,56 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+=== boot ===
+25f346df-7bc4-4b4a-b511-b4f7c117e7c7
+2444.55 14696.74
+ 17:30:51 up 40 min,  0 user,  load average: 13.28, 13.31, 12.49
+=== policy ===
+{"assistance_enabled": false, "enabled": false, "gnss_enabled": true, "network_enabled": false, "updated": 1797781767.870043}
+=== geoclue.conf ip/wifi ===
+[ip]
+enable=false
+method=ichnaea
+--
+[wifi]
+enable=false
+submit-data=false
+=== services ===
+active
+active
+inactive
+inactive
+=== bridge sockets ===
+total 44
+drwxr-xr-x.  4 root  root                 420 Dec 20 17:30 .
+drwxr-xr-x. 30 root  root                1760 Dec 20 17:30 ..
+-rw-r--r--.  1 root  root                2853 Dec 20 17:30 audio-outputs.json
+srw-------.  1 root  root                   0 Dec 20 16:51 clockd.sock
+-rw-r--r--.  1 root  root                 786 Dec 20 16:51 clockd.state
+-rw-------.  1 root  root                 577 Dec 20 16:51 graphics-gpu-probe.json
+-rw-r--r--.  1 root  root                 488 Dec 20 17:27 home-transition.json
+-rw-r--r--.  1 root  root                  56 Dec 20 16:51 live-console-session
+-rw-r--r--.  1 root  root                   0 Dec 20 17:30 lock-watch.pid
+-rw-r--r--.  1 root  root                   6 Dec 20 16:51 navdock.pid
+drwx------.  2 nuxel nuxel                 80 Dec 20 16:51 nfc
+drwx------.  2 root  root                  60 Dec 20 17:27 security
+-rw-r--r--.  1 root  root                 133 Dec 20 17:30 shell-chrome.json
+-rw-r--r--.  1 root  root                   0 Dec 20 16:51 shell-chrome.lock
+-rw-r--r--.  1 root  root                   5 Dec 20 16:51 shell-chrome.owner
+srw-rw----.  1 root  nuxel-notifications    0 Dec 20 16:51 soundd.sock
+-rw-r--r--.  1 root  root                 361 Dec 20 17:30 statusbar-model.json
+-rw-r--r--.  1 root  root                   0 Dec 20 17:30 topbar.pid
+-rw-r--r--.  1 root  root                  64 Dec 20 17:30 usb-audio.json
+-rw-r--r--.  1 root  root                  75 Dec 20 16:51 usb-net.state
+-rw-r--r--.  1 root  root                   0 Dec 20 16:51 usb-network.lock
+=== processes ===
+nuxel-b+    5349  0.0  0.3  47268 25992 ?        Ss   16:50   0:00 /usr/bin/python3 /usr/lib/nuxel/nuxel-bridge/geoclue_agent.py
+nuxel-b+    7735  0.3  0.5 133152 38420 ?        Ss   16:51   0:07 /usr/bin/python3 /usr/lib/nuxel/nuxel-bridge/bridge.py
+root       11251  7.3  0.9 858248 75296 ?        Ssl  16:51   2:53 /usr/bin/python3 /usr/lib/nuxel/nuxel-bridge/api.py
+root       14043 98.9  0.2  24292 17756 ?        R    16:52  38:08 /usr/bin/python3 /usr/libexec/nuxel/nuxel-ssp-bridge --no-bringup --verbose --time-sync-trigger /run/nuxel-mcu/time-sync --timestamp-interval 0.5
