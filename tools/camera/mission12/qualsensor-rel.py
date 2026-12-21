@@ -28,6 +28,26 @@ NATIVE_COUNT = os.environ.get("NUXEL_NATIVE_COUNT")
 ENV = dict(os.environ, XDG_RUNTIME_DIR="/run/nuxel-wayland",
            PIPEWIRE_RUNTIME_DIR="/run/nuxel-wayland",
            PULSE_SERVER="unix:/run/nuxel-wayland/pulse/native")
+PROFILE_NAMES = {
+    "rear_main": "s5k2l4-rear-main.json", "rear_wide": "s5k3p9-rear-ultrawide.json",
+    "rear_tele": "s5k3m3-rear-telephoto.json", "front_main": "s5k3j1-front-main.json",
+    "front_aux": "s5k4ha-front-aux.json",
+}
+PROFILE_DIR = Path("/etc/nuxel/camera/calibration")
+
+
+def profile_for(role, spec):
+    path = PROFILE_DIR / PROFILE_NAMES[role]
+    cal = json.loads(path.read_text())
+    if (cal.get("role") != role or cal.get("sensor") != spec["sensor"] or
+            cal.get("capture") != spec["dev"] or cal.get("bayer") != "grbg10le" or
+            (cal.get("width"), cal.get("height")) != (spec["w"], spec["h"])):
+        raise ValueError("profile identity/mode mismatch: " + str(path))
+    black, white = int(cal["black_level"]), int(cal["white_level"])
+    gains = [float(cal[k]) for k in ("red_gain", "green_gain", "blue_gain")]
+    if not (0 <= black < white <= 1023 and all(0.25 <= g <= 4.0 for g in gains)):
+        raise ValueError("invalid profile levels/gains: " + str(path))
+    return cal
 
 
 def subdev_node(role):
@@ -61,8 +81,10 @@ def _kill_worker(marker):
 
 def run_preview(role, spec, seconds, marker):
     dev = spec["dev"]; w = spec["w"]; h = spec["h"]; fps = spec["fps"]
+    cal = profile_for(role, spec)
     argv = [RUNTIME, "--switch", role, "--command", ISP,
-            "1920", "1080", "64", "1023", "1.0", "1.0", "1.0",
+            "1920", "1080", str(cal["black_level"]), str(cal["white_level"]),
+            str(cal["red_gain"]), str(cal["green_gain"]), str(cal["blue_gain"]),
             "org.nuxel.Camera.main", "0", marker, str(w), str(h), dev]
     sub = subdev_node(role)
     if sub:
@@ -89,7 +111,9 @@ def run_preview(role, spec, seconds, marker):
             isp.kill(); out, err = "", ""
         return {"role": role, "ok": False, "error": "pipewire node missing", "isp_err": err[-500:]}
     try:
-        cons = subprocess.run(([NATIVE_COUNT, str(seconds)] if NATIVE_COUNT else ["python3", PIPECOUNT, str(seconds)]),
+        nominal = min(fps, 30)
+        cons = subprocess.run(([NATIVE_COUNT, str(seconds)] if NATIVE_COUNT else
+                              ["python3", PIPECOUNT, str(seconds), "org.nuxel.Camera.main", str(nominal)]),
                               env=ENV, capture_output=True, text=True, timeout=seconds + 15)
     except subprocess.TimeoutExpired:
         cons = subprocess.CompletedProcess([], 124, "", "consumer timed out")
@@ -116,8 +140,14 @@ def run_preview(role, spec, seconds, marker):
             isp_stats = line
     # The harness deliberately ends the persistent publisher with SIGTERM.
     # Its -15 exit status is expected after a successful measured interval.
-    return {"role": role, "ok": bool(isp.returncode in (0, -15) and stats.get("buffers", 0) >= seconds * min(fps, 30) * 0.98 and stats.get("invalid_pts", 0) == 0 and stats.get("duplicate_pts", stats.get("dup_pts", 0)) == 0),
-            "consumer": stats, "isp": isp_stats, "rc": isp.returncode, "isp_stderr": err, "consumer_stderr": cons.stderr}
+    # ok requires: the ISP exited cleanly (0 or the expected SIGTERM -15), the
+    # consumer itself exited cleanly, and enough real buffers arrived with no
+    # invalid/duplicate/backward PTS.  A non-zero consumer rc or an error
+    # string on the consumer's stderr fails the interval.
+    consumer_ok = (cons.returncode == 0)
+    return {"role": role, "ok": bool(isp.returncode in (0, -15) and consumer_ok and stats.get("buffers", 0) >= seconds * min(fps, 30) * 0.98 and stats.get("invalid_pts", 0) == 0 and stats.get("duplicate_pts", stats.get("dup_pts", 0)) == 0 and stats.get("backward_pts", 0) == 0),
+            "consumer": stats, "isp": isp_stats, "rc": isp.returncode,
+            "consumer_rc": cons.returncode, "isp_stderr": err, "consumer_stderr": cons.stderr}
 
 
 def checkpoint(path, state):
@@ -168,12 +198,33 @@ def main():
         checkpoint(output, out)
         print(json.dumps({"sensor": r, "consumer": res.get("consumer", {}), "isp": res.get("isp")}, sort_keys=True), flush=True)
         if cycles:
+            cycle_seconds = float(os.environ.get("NUXEL_CYCLE_SECONDS", "3.0"))
             for i in range(cycles):
-                res = run_preview(r, spec, float(os.environ.get("NUXEL_CYCLE_SECONDS", "3.0")), marker)
-                out["cycles"].append({"sensor": r, "cycle": i, "ok": res["ok"], "buffers": res.get("consumer", {}).get("buffers", 0), "result": res})
+                res = run_preview(r, spec, cycle_seconds, marker)
+                cons = res.get("consumer", {})
+                # Explicit startup latency and steady-state rate, so a short
+                # 3-second cycle that misses the raw frame-count threshold only
+                # because of node startup is reported honestly and separately
+                # from the original `ok` verdict.
+                startup_s = (cons.get("first_wall") - cons.get("t_s")) if (
+                    cons.get("first_wall") is not None and cons.get("t_s") is not None) else None
+                steady_fps = cons.get("fps")
+                nominal = min(spec["fps"], 30)
+                steady_ok = bool(res["ok"] or (
+                    steady_fps is not None and steady_fps >= nominal * 0.98
+                    and cons.get("invalid_pts", 0) == 0
+                    and cons.get("dup_pts", 0) == 0
+                    and cons.get("backward_pts", 0) == 0
+                    and res.get("consumer_rc", 0) == 0
+                    and res.get("rc") in (0, -15)))
+                rec = {"sensor": r, "cycle": i, "ok": res["ok"], "steady_ok": steady_ok,
+                       "buffers": cons.get("buffers", 0), "startup_s": startup_s,
+                       "steady_fps": steady_fps, "result": res}
+                out["cycles"].append(rec)
                 checkpoint(output, out)
                 print(json.dumps({"cycle": i, "sensor": r, "ok": res["ok"],
-                                  "buffers": res.get("consumer", {}).get("buffers", 0),
+                                  "steady_ok": steady_ok, "buffers": cons.get("buffers", 0),
+                                  "startup_s": startup_s, "steady_fps": steady_fps,
                                   "error": res.get("error"), "rc": res.get("rc")}), flush=True)
     out["complete"] = True  # Completed execution, not a PASS verdict.
     checkpoint(output, out)

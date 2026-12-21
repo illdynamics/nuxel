@@ -16,15 +16,23 @@ Gst.init(None)
 def main():
     duration = float(sys.argv[1]) if len(sys.argv) > 1 else 10.0
     node = sys.argv[2] if len(sys.argv) > 2 else "org.nuxel.Camera.main"
+    # Nominal delivered frame rate: 30/1 for the four 30 fps eyes, 24/1 for
+    # the S5K4HA front auxiliary.  PTS gap math must use the real cadence, not
+    # a hard-coded 33.333 ms period.
+    nominal_fps = float(sys.argv[3]) if len(sys.argv) > 3 else 30.0
+    if nominal_fps <= 0:
+        nominal_fps = 30.0
+    period_ms = 1000.0 / nominal_fps
     desc = ("pipewiresrc name=src target-object=%s "
-            "! video/x-raw,format=NV12,width=1920,height=1080,framerate=30/1 "
+            "! video/x-raw,format=NV12,width=1920,height=1080 "
             "! appsink name=sink max-buffers=4 drop=false sync=false emit-signals=true" % node)
     pipe = Gst.parse_launch(desc)
     src = pipe.get_by_name("src")
     sink = pipe.get_by_name("sink")
     stats = {"buffers": 0, "first_wall": None, "last_wall": None, "first_pts": None,
              "last_pts": None, "max_gap_ms": 0.0, "gap_count_45ms": 0,
-             "dup_pts": 0, "invalid_pts": 0, "prev_pts": None, "width": None, "height": None,
+             "dup_pts": 0, "invalid_pts": 0, "backward_pts": 0, "prev_pts": None,
+             "nominal_fps": nominal_fps, "period_ms": period_ms, "width": None, "height": None,
              "format": None, "dur": duration, "t_s": time.monotonic(),
              "pts_missing_frames": 0, "pts_jumps": 0, "pts_max_delta_ms": 0.0,
              "pts_delta_min_ms": 1e9}
@@ -54,13 +62,15 @@ def main():
                 if pts == stats["prev_pts"]:
                     stats["dup_pts"] += 1
                 d = (pts - stats["prev_pts"]) / 1e6
-                if d > 0:
+                if d < 0:
+                    stats["backward_pts"] += 1
+                elif d > 0:
                     if d > stats["pts_max_delta_ms"]:
                         stats["pts_max_delta_ms"] = d
                     if d < stats["pts_delta_min_ms"]:
                         stats["pts_delta_min_ms"] = d
-                    # 30fps -> 33.333ms; a delta of k*33.333 means k-1 frames absent
-                    k = int(round(d / 33.3333))
+                    # a delta of k nominal periods means k-1 frames absent
+                    k = int(round(d / period_ms))
                     if k > 1:
                         stats["pts_jumps"] += 1
                         stats["pts_missing_frames"] += (k - 1)

@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdlib.h>
+#include "nuxel-tone-curve.h"
 
 typedef struct NuxelIsp {
     uint8_t lr[1024], lg[1024], lb[1024];
@@ -46,9 +47,13 @@ void nuxel_isp_set_cal(NuxelIsp *isp, int black, int white,
     int64_t bg = (int64_t)(blue_gain  * 65536.0 + (blue_gain  >= 0 ? 0.5 : -0.5));
     for (int v = 0; v < 1024; v++) {
         int d = v - black;
-        isp->lr[v] = c8i(d <= 0 ? 0 : (int)((d * rg) / (range * 256)));
-        isp->lg[v] = c8i(d <= 0 ? 0 : (int)((d * gg) / (range * 256)));
-        isp->lb[v] = c8i(d <= 0 ? 0 : (int)((d * bg) / (range * 256)));
+        int r = c8i(d <= 0 ? 0 : (int)((d * rg) / (range * 256)));
+        int g = c8i(d <= 0 ? 0 : (int)((d * gg) / (range * 256)));
+        int b = c8i(d <= 0 ? 0 : (int)((d * bg) / (range * 256)));
+        /* Same gamma-2.2 display curve as the live engine. */
+        isp->lr[v] = nuxel_tone_curve[r];
+        isp->lg[v] = nuxel_tone_curve[g];
+        isp->lb[v] = nuxel_tone_curve[b];
     }
 }
 

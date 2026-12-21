@@ -46,7 +46,10 @@ class Native(unittest.TestCase):
                 'pipewiresrc name=camera', 'videotestsrc num-buffers=60 pattern=ball').replace(
                 'pulsesrc name=mic', 'audiotestsrc num-buffers=94 samplesperbuffer=1024').replace(
                 'filesink name=clip', 'filesink name=clip location=' + str(clip))
-            lib = C.CDLL(ctypes.util.find_library("gstreamer-1.0"))
+            gst_library = ctypes.util.find_library("gstreamer-1.0")
+            if not gst_library:
+                self.skipTest("GStreamer C library unavailable on this host")
+            lib = C.CDLL(gst_library)
             ptr = C.c_void_p
             lib.gst_init(None, None)
             lib.gst_parse_launch.restype = ptr

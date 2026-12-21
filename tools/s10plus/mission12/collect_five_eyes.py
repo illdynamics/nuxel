@@ -26,7 +26,8 @@ SENSORS = {
 RUNTIME = "/usr/lib/nuxel/nuxel-camera-runtime"
 RAW2JPEG = "/root/cam-m12-final/raw2jpeg.py"
 RAWX = "/usr/local/libexec/nuxel-camera-rawdump"
-OUT = "/root/cam-m12-final/optical"
+CAPTURE_AE = "/root/cam-m12-final/capture-ae.py"
+OUT = os.environ.get("NUXEL_M12_OUT", "/root/cam-m12-final/optical")
 CALIBRATION_DIR = "/etc/nuxel/camera/calibration"
 
 def sha(p):
@@ -69,18 +70,25 @@ def main():
             "rear_main": "rear-main", "rear_wide": "rear-ultrawide",
             "rear_tele": "rear-telephoto", "front_main": "front-main",
             "front_aux": "front-aux"}[r] + ".json")
-        encode_env = dict(os.environ, NUXEL_M12_CALIBRATION=calibration)
+        encode_env = dict(os.environ, NUXEL_M12_CALIBRATION=calibration,
+                          NUXEL_M12_ROLE=r)
         raw = os.path.join(OUT, s["label"] + ".raw")
         jpg = os.path.join(OUT, s["label"] + ".jpg")
-        # capture RAW under the switch lease
-        cmd = [RUNTIME, "--switch", r, "--command", RAWX, "1", "4", s["dev"], raw]
-        rc = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=True)
+        # capture a settled, auto-exposure-converged RAW under the switch lease
+        cmd = [RUNTIME, "--switch", r, "--command", CAPTURE_AE, s["sub"], s["dev"],
+               raw, "4", str(s["w"]), str(s["h"])]
+        rc = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=True)
         if rc.returncode != 0 or not os.path.exists(raw + "_0.raw"):
             print(json.dumps({"role": r, "error": rc.stderr[-400:]})); continue
+        ae = {}
+        for line in rc.stdout.splitlines():
+            if line.startswith("{"):
+                try: ae = json.loads(line)
+                except ValueError: pass
         os.replace(raw + "_0.raw", raw)
         sub = subdev_node(s["sub"])
-        exp = ctl(sub, V4L2_CID_EXPOSURE) if sub else None
-        gain = ctl(sub, V4L2_CID_ANALOGUE_GAIN) if sub else None
+        exp = ae.get("final", {}).get("exposure", ctl(sub, V4L2_CID_EXPOSURE) if sub else None)
+        gain = ae.get("final", {}).get("gain", ctl(sub, V4L2_CID_ANALOGUE_GAIN) if sub else None)
         # raw2jpeg
         subprocess.run(["python3", RAW2JPEG, raw, str(s["w"]), str(s["h"]), jpg,
                         s["orientation"], "true" if s["mirror"] else "false"],
@@ -90,8 +98,9 @@ def main():
         for i in range(n_photos):
             jp = os.path.join(OUT, "%s-%02d.jpg" % (s["label"], i + 1))
             rwr = os.path.join(OUT, "%s-%02d.raw" % (s["label"], i + 1))
-            cmd = [RUNTIME, "--switch", r, "--command", RAWX, "1", "4", s["dev"], rwr]
-            photo_capture = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=True)
+            cmd = [RUNTIME, "--switch", r, "--command", CAPTURE_AE, s["sub"], s["dev"],
+                   rwr, "1", str(s["w"]), str(s["h"])]
+            photo_capture = subprocess.run(cmd, capture_output=True, text=True, timeout=90, check=True)
             os.replace(rwr + "_0.raw", rwr)
             subprocess.run(["python3", RAW2JPEG, rwr, str(s["w"]), str(s["h"]), jp,
                             s["orientation"], "true" if s["mirror"] else "false"],
@@ -102,7 +111,7 @@ def main():
                            "capture_log": photo_capture.stdout})
         meta = {"role": r, "sensor": s["sensor"], "device": s["dev"], "subdev": sub,
                 "raw_width": s["w"], "raw_height": s["h"], "fps": s["fps"],
-                "exposure": exp, "gain": gain,
+                "exposure": exp, "gain": gain, "ae": ae,
                 "calibration": calibration, "calibration_sha256": sha(calibration),
                 "orientation": s["orientation"], "mirror": s["mirror"],
                 "capture_log": rc.stdout, "raw": raw, "raw_sha256": sha(raw), "raw_bytes": os.path.getsize(raw),

@@ -40,6 +40,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <linux/videodev2.h>
+#include "nuxel-tone-curve.h"
 
 #define NBUF 12
 
@@ -51,6 +52,11 @@ static uint8_t c8i(int x) { return x <= 0 ? 0 : (x >= 255 ? 255 : (uint8_t)x); }
 static uint16_t R16(const uint8_t *p) { return (uint16_t)(p[0] | ((uint16_t)p[1] << 8)); }
 
 static uint8_t lr[1024], lg[1024], lb[1024];
+/* The sensor output is linear in scene radiance; a plain linear stretch makes
+ * a correctly exposed mid-grey scene (~12-18 % linear) look dark on an sRGB
+ * display.  The shared gamma-2.2 table (nuxel-tone-curve.h) is applied in the
+ * LUTs, built once per calibration / AE update, so the per-pixel hot path
+ * stays pure integer table lookups. */
 static void build_lut(int black, int white, double rg, double gg, double bg) {
     int range = white - black;
     if (range < 1) range = 1;
@@ -62,9 +68,10 @@ static void build_lut(int black, int white, double rg, double gg, double bg) {
         int r = d <= 0 ? 0 : (int)((d * rq) / (range * 256));
         int g = d <= 0 ? 0 : (int)((d * gq) / (range * 256));
         int b = d <= 0 ? 0 : (int)((d * bq) / (range * 256));
-        lr[v] = r > 255 ? 255 : (uint8_t)r;
-        lg[v] = g > 255 ? 255 : (uint8_t)g;
-        lb[v] = b > 255 ? 255 : (uint8_t)b;
+        if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255;
+        lr[v] = nuxel_tone_curve[r];
+        lg[v] = nuxel_tone_curve[g];
+        lb[v] = nuxel_tone_curve[b];
     }
 }
 
@@ -111,18 +118,46 @@ static void demosaic_nv12(const uint8_t *s, int stride, uint8_t *d, int W, int H
     }
 }
 
-/* Demosaic directly onto the output grid (nearest-neighbour sample of the
- * source grid).  Used when the captured mode is larger than the preview
- * (e.g. S5K4HA 3104x2326, S5K3P9 2304x1728 -> 1920x1080): the full-res
- * demosaic plus a downstream videoscale spent ~44 ms/frame on 4HA, which
- * made a 24 fps source unattainable.  Sampling on the output grid has the
- * same integer-LUT/BT.601 maths and bounding, just fewer output points.
- * ``W``/``H`` are the source RAW dimensions, ``OW``/``OH`` the output. */
+/* Aspect-preserving centre-crop geometry.  The source modes are 4:3
+ * (2016x1512, 2304x1728, 1824x1368, 3104x2326) while the preview is 16:9
+ * (1920x1080).  Mapping X and Y independently stretches the picture; instead
+ * centre-crop the source to the output aspect ratio (keeping every sampled
+ * column, cropping rows) and scale both axes by the same factor.  Crop
+ * offsets and sizes are kept even so the GRBG Bayer parity of every sampled
+ * pixel is preserved.  When the output is taller than the source aspect
+ * (e.g. portrait), the crop is applied on width.
+ * Returns (crop_x, crop_y, crop_w, crop_h) within the source bounds.  The
+ * geometry is a pure function so it can be tested without capture hardware. */
+static void aspect_crop(int W, int H, int OW, int OH,
+                        int *crop_x, int *crop_y, int *crop_w, int *crop_h) {
+    int cw = W, ch = H, cx = 0, cy = 0;
+    if ((int64_t)W * OH > (int64_t)OW * H) {
+        /* source is wider than the output aspect: crop width, full height */
+        cw = (int)(((int64_t)H * OW + OH / 2) / OH);
+        cw &= ~1;
+        if (cw < 2) cw = 2;
+        if (cw > W) cw = W & ~1;
+        cx = ((W - cw) / 2) & ~1;
+        if (cx < 0) cx = 0;
+    } else if ((int64_t)W * OH < (int64_t)OW * H) {
+        /* source is taller than the output aspect: crop height, full width */
+        ch = (int)(((int64_t)W * OH + OW / 2) / OW);
+        ch &= ~1;
+        if (ch < 2) ch = 2;
+        if (ch > H) ch = H & ~1;
+        cy = ((H - ch) / 2) & ~1;
+        if (cy < 0) cy = 0;
+    }
+    *crop_x = cx; *crop_y = cy; *crop_w = cw; *crop_h = ch;
+}
+
 static void demosaic_nv12_scaled(const uint8_t *s, int stride, uint8_t *d,
                                  int W, int H, int OW, int OH) {
     uint8_t *y = d, *uv = d + (size_t)OW * OH;
+    int crop_x, crop_y, crop_w, crop_h;
+    aspect_crop(W, H, OW, OH, &crop_x, &crop_y, &crop_w, &crop_h);
     for (int oy = 0; oy < OH; oy++) {
-        int sy = (int)(((int64_t)oy * H) / OH);
+        int sy = crop_y + (int)(((int64_t)oy * crop_h) / OH);
         if (sy >= H) sy = H - 1;
         int y0 = sy ? sy - 1 : sy, y1 = sy + 1 < H ? sy + 1 : sy;
         const uint8_t *row = s + (size_t)sy * stride, *row0 = s + (size_t)y0 * stride,
@@ -130,7 +165,7 @@ static void demosaic_nv12_scaled(const uint8_t *s, int stride, uint8_t *d,
         uint8_t *yd = y + (size_t)oy * OW;
         uint8_t *uvd = uv + (size_t)(oy / 2) * OW;
         for (int ox = 0; ox < OW; ox++) {
-            int sx = (int)(((int64_t)ox * W) / OW);
+            int sx = crop_x + (int)(((int64_t)ox * crop_w) / OW);
             if (sx >= W) sx = W - 1;
             int x0 = sx ? sx - 1 : sx, x1 = sx + 1 < W ? sx + 1 : sx;
             uint16_t c = R16(row + sx * 2) & 0x3ff;
@@ -448,46 +483,63 @@ static int ae_init(AEState *ae, int sfd, int enable) {
 }
 
 /* Bounded AE: adjust exposure first (fine), then gain (coarse), with 5%
- * dead-band hysteresis.  Returns updated exposure/gain. */
+ * dead-band hysteresis.  Writes are verified: state only follows a control
+ * write that the driver accepted, so a failed/clamped ioctl cannot desync
+ * the software state from the hardware.  The bright branch reduces exposure
+ * and/or gain even when exposure has already reached its minimum (the old
+ * condition ``exposure > emin`` froze gain-down at the floor and left bright
+ * scenes permanently over-exposed). */
+static void ae_write(AEState *ae, int sfd, unsigned id, int *field, int target) {
+    if (target == *field) return;
+    int v = target;
+    if (sctrl(sfd, id, &v, 1) != 0) return;
+    /* VIDIOC_S_CTRL does not populate our caller's value. Read back the
+     * driver's accepted setting before updating software state. */
+    if (sctrl(sfd, id, &v, 0) == 0) *field = v;
+}
+
 static void ae_update(AEState *ae, int sfd, chan_stats st) {
     if (!ae->enabled) return;
     double mean = st.g;
     double lo = ae->target_g * 0.95, hi = ae->target_g * 1.05;
-    if (mean > hi && ae->exposure > ae->emin) {
-        /* too bright: reduce exposure proportionally, then gain */
+    if (mean > hi && (ae->exposure > ae->emin || ae->gain > ae->gmin)) {
+        /* Too bright: reduce exposure proportionally first.  If exposure is
+         * already at its minimum (or the proportional step would not move
+         * it), reduce gain instead. */
         int ne = (int)(ae->exposure * ae->target_g / mean);
         if (ne < ae->emin) ne = ae->emin;
-        if (ne >= ae->exposure && ae->gain > ae->gmin) {
-            int ng = ae->gain - (ae->gain >> 3); if (ng < ae->gmin) ng = ae->gmin;
-            if (ng != ae->gain) { ae->gain = ng; sctrl(sfd, V4L2_CID_ANALOGUE_GAIN, &ae->gain, 1); }
-        } else if (ne != ae->exposure) {
-            ae->exposure = ne; sctrl(sfd, V4L2_CID_EXPOSURE, &ae->exposure, 1);
+        if (ne < ae->exposure) {
+            ae_write(ae, sfd, V4L2_CID_EXPOSURE, &ae->exposure, ne);
+        } else if (ae->gain > ae->gmin) {
+            int ng = ae->gain - (ae->gain >> 3);
+            if (ng < ae->gmin) ng = ae->gmin;
+            ae_write(ae, sfd, V4L2_CID_ANALOGUE_GAIN, &ae->gain, ng);
         }
     } else if (mean < lo && (ae->exposure < ae->emax || ae->gain < ae->gmax)) {
-        /* too dark: raise exposure first to max, then gain to max */
+        /* Too dark: raise exposure first toward max, then gain toward max. */
         if (ae->exposure < ae->emax) {
             int ne = (int)(ae->exposure * ae->target_g / (mean > 1.0 ? mean : 1.0));
             if (ne <= ae->exposure) ne = ae->exposure + 1;
             if (ne > ae->emax) ne = ae->emax;
-            if (ne != ae->exposure) { ae->exposure = ne; sctrl(sfd, V4L2_CID_EXPOSURE, &ae->exposure, 1); }
+            ae_write(ae, sfd, V4L2_CID_EXPOSURE, &ae->exposure, ne);
         } else if (ae->gain < ae->gmax) {
-            int ng = ae->gain + (ae->gain >> 2); if (ng > ae->gmax) ng = ae->gmax;
+            int ng = ae->gain + (ae->gain >> 2);
             if (ng <= ae->gain) ng = ae->gain + 1;
             if (ng > ae->gmax) ng = ae->gmax;
-            if (ng != ae->gain) { ae->gain = ng; sctrl(sfd, V4L2_CID_ANALOGUE_GAIN, &ae->gain, 1); }
+            ae_write(ae, sfd, V4L2_CID_ANALOGUE_GAIN, &ae->gain, ng);
         }
     }
     /* Bounded AWB: grey-world using the green channel as reference. */
     double gr = st.g, rr = st.r, bb = st.b;
     if (gr > 4.0 && rr > 0.0 && bb > 0.0) {
         double trg = gr / rr, tbg = gr / bb;
-        if (trg < 0.5) trg = 0.5; if (trg > 2.0) trg = 2.0;
-        if (tbg < 0.5) tbg = 0.5; if (tbg > 2.0) tbg = 2.0;
+        if (trg < 0.5) trg = 0.5; if (trg > 3.0) trg = 3.0;
+        if (tbg < 0.5) tbg = 0.5; if (tbg > 3.0) tbg = 3.0;
         /* gentle EMA toward target to avoid colour pumping */
         ae->cur_rg += 0.1 * (trg - ae->cur_rg);
         ae->cur_bg += 0.1 * (tbg - ae->cur_bg);
-        if (ae->cur_rg < 0.5) ae->cur_rg = 0.5; if (ae->cur_rg > 2.0) ae->cur_rg = 2.0;
-        if (ae->cur_bg < 0.5) ae->cur_bg = 0.5; if (ae->cur_bg > 2.0) ae->cur_bg = 2.0;
+        if (ae->cur_rg < 0.5) ae->cur_rg = 0.5; if (ae->cur_rg > 3.0) ae->cur_rg = 3.0;
+        if (ae->cur_bg < 0.5) ae->cur_bg = 0.5; if (ae->cur_bg > 3.0) ae->cur_bg = 3.0;
     }
     ae->ae_updates++;
 }

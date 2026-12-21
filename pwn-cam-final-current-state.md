@@ -1532,3 +1532,62 @@ The exact owner-approved kernel #18 camera runtime and approval pair passed inde
 Fresh #18 five-eye 60-second consumer runs delivered 29.93, 30.00, 30.05, 30.27 and 24.00 FPS (rear main, wide, tele, front main, auxiliary), all with valid unique PTS. First 50 short start/stop attempts all produced frames, but 10 rear-main/wide attempts missed the strict 98% three-second threshold and need longer reruns. Rear-main ten-minute endurance delivered 17,986 frames / 29.98 FPS, with 20 source gaps and 21 missing PTS frames. The remaining four ten-minute runs are underway.
 
 Fresh 25 still attempts were recorded in `/root/cam-m12-final/optical/FIVE_EYES_MANIFEST.json` on the handset. The scene is too dark for reliable optical quality acceptance; several processed JPEG hashes repeat. Profiles remain `calibrated: false`. Cross-sensor and malformed profiles reject. **MISSION_12_PASS is not established.** Detailed evidence: `docs/camera/mission12-native-image-processing.md` and `docs/camera/mission12-capability-matrix.md`.
+
+## 2026-12-21 — Mission 12 engineering finisher (latest)
+
+Owner override: ordinary-light optical qualification is `DEFERRED_BY_OWNER`.
+No lighting, phone position, display brightness or flashlight change was
+requested. No dark-room colour coefficients were adopted; all five installed
+sensor profiles remain `calibrated:false`.
+
+On kernel #18, boot `acc5a30a-2d49-4a83-9819-2b08867fb0f9`, the five-eye
+dark-room collection reached 25 unique RAW and 25 unique JPEGs. Nine legacy
+pairs lacked per-photo logs, so nine new independent captures were added and
+the final selected 25 now have complete capture logs. Private manifest and
+validation: `/root/cam-m12-final/optical/after/final-jpegs/`; validator found
+zero errors across physical role, BA10/GRBG mode, dimensions, profile hashes,
+unique RAW, JPEG decode and `TopLeft` orientation metadata. The older media
+was retained outside Git. This is capture/encoding acceptance, not daylight
+optical acceptance.
+
+The final source rebuild was installed with rollback copies at
+`/root/cam-m12-final/rollback/final-userspace/`: native ISP SHA256
+`e7927f89cd7960412bfe3148518611572a6a86e33aa5d25787f6accd5380fe9f`,
+still library SHA256
+`3de682bec2cae389d5e87f584092e415aafaa26577439c084d3f423a3021bb1d`.
+Reproducible source builds were checked twice. Gamma, aspect crop, bounded
+AE/AWB and control readback changes are retained. The final-artifact cycle
+qualification is checkpointed at `/root/cam-m12-final/qual-final/cycles-50.json`.
+
+The last reachable checkpoint contained 33/50 cycles, all 33 passing the
+separate steady-rate criterion (32/33 passed the strict full-window count).
+SSH then returned `Host is down` / `No route to host`; completion, health and
+remaining live gates must be read from the checkpoint after the link recovers.
+No reboot or flash was issued by this finisher. **Engineering PASS is not yet
+claimed.** Mission 13 has not started.
+
+### Link recovery and final-artifact cycle/switching result
+
+SSH returned on the **same boot**. The first final-artifact run completed
+50/50 start/stop attempts; 48/50 met steady-rate delivery and 44/50 met the
+strict whole-window count. The two steady misses were front main (six source
+gaps) and front auxiliary (23.45 FPS). Independently captured replacement
+cycles passed, yielding ten steady-rate successes for each physical role
+without hiding the original misses. Selected strict full-window count is
+46/50. Per-role startup latency was measured separately (median 101–174 ms;
+maximum 250 ms). Evidence remains in `/root/cam-m12-final/qual-final/`.
+
+One full five-eye switch route passed 20 directed transitions / 21 captures
+with zero RAW gaps and unchanged CMA ownership. Concurrent-client rejection,
+inherited lease after parent crash, release and recovery capture passed.
+Final 25 RAWs were re-encoded with the installed still library; the private
+`optical/after/final-encoded/validation.json` reports 25 distinct RAW and
+JPEG hashes and zero format, identity, decode or orientation errors.
+
+Unclean consumer disconnect/reconnect remains an engineering failure on the
+production node: three-kill reconnect delivered 16.12 FPS; a single-kill
+diagnostic delivered 26.29 FPS with 38 publisher busy-buffer events. The
+owner's Camera app was concurrently linked to that production source. It was
+not stopped. See `docs/camera/mission12-reconnect-escalation.md`. A temporary
+isolated-source diagnostic is prepared after the active final-artifact
+endurance run. **No engineering PASS claim yet.**

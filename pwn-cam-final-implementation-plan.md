@@ -962,3 +962,30 @@ acceptance. The camera overlay remained blocked by the exact #18 approval gate.
 ## Solar BNE #18 execution state (2026-12-21)
 
 The exact version-gated #18 runtime and approval pair were independently qualified, installed and tied to repository deploy sources. Camera activation, five physical switch leases, five fresh 60-second previews and 25 still capture attempts are complete. Rear-main ten-minute endurance passed the delivered-rate requirement at 29.98 FPS; four ten-minute sensors, strict short-cycle reruns, recovery, native consumer, display and final system regressions remain to execute. The physical scene is dark, so optical calibration and owner-visible colour/motion acceptance remain open; no profile is marked calibrated. Continue independent gates and record actual results in the Mission 12 report. No reboot/flash or GNSS change was issued.
+
+## 2026-12-21 owner override and final-artifact continuation
+
+Normal-light optical calibration is `DEFERRED_BY_OWNER`. The five per-sensor
+profiles remain `calibrated:false`; the daylight-only follow-up is
+`docs/camera/mission12-daylight-follow-up.md`. No owner action is requested in
+the current dark room.
+
+Engineering source now shares one gamma table between native live preview and
+the still library; performs aspect-preserving centre crop; checks V4L2 control
+readback and bounds AE/AWB; selects and validates per-role profiles; preserves
+EXIF Orientation=1 after pixel rotation; and checkpoints/validates private
+capture provenance. Installed native ISP and still library are
+`e7927f89cd7960412bfe3148518611572a6a86e33aa5d25787f6accd5380fe9f`
+and `3de682bec2cae389d5e87f584092e415aafaa26577439c084d3f423a3021bb1d`.
+Rollback copies are under `/root/cam-m12-final/rollback/final-userspace/`.
+
+The selected dark-room set is 25/25 logged, unique RAW/JPEG pairs with identity,
+BA10/GRBG, dimension, profile, hash and independent decode validation. The
+five-eye baseline 600-second results remain version-specific evidence and
+must not be cited as final-artifact endurance. A final-artifact 50-cycle run
+was started with separate startup and sustained-rate metrics; the last
+reachable checkpoint was 33/50, all 33 steady-rate passes. The SSH link then
+went down. Once it returns, inspect the checkpoint and camera lease, then
+finish remaining cycles, switching/concurrency/recovery, final 600-second
+endurance, app/privacy/system regression and health checks without repeating
+valid completed work. Do not start Mission 13.

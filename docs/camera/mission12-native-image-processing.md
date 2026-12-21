@@ -183,3 +183,46 @@ The paired files were installed atomically at `/usr/lib/nuxel/nuxel-camera-runti
 Fresh 60-second GStreamer consumer results on #18: rear main 1,796 buffers / 29.93 FPS / 0 source gaps; rear wide 1,800 / 30.00 / 1 (60 FPS source deliberately decimated); rear telephoto 1,803 / 30.05 / 0; front main 1,816 / 30.27 / 0; front auxiliary 1,440 / 24.00 / 0 (physical 24 FPS mode). All had zero invalid or duplicate PTS and zero PipeWire no-buffer events. Detailed JSON is `/root/cam-m12-final/kernel18-qualification/five-eye-60s-50cycles.json` on the handset. The first 50 three-second start/stop attempts all produced frames, but rear main and rear wide each had five attempts below the harness's 98% short-interval frame-count threshold (84–88 versus 90 expected); those roles need longer reruns.
 
 Five fresh RAW frames and 25 independent still capture attempts produced 1080 × 1920 JPEGs under `/root/cam-m12-final/optical/`, with hashes and physical paths in its private `FIVE_EYES_MANIFEST.json`. The rear RAW samples cluster around black level 64/1023, and several processed JPEG hashes repeat. Visual inspection found dark, essentially featureless images, so colour, orientation, detail and motion remain **unaccepted**. The profiles remain `calibrated: false`; no arbitrary gains were applied. Cross-sensor and malformed profiles were rejected. A lit physical scene and direct visual observation are required for optical acceptance; all other safely independent qualification continues.
+
+## 2026-12-21 — dark-room engineering continuation
+
+The owner deliberately deferred normal-light visual qualification. Status is
+`OPTICAL_DAYLIGHT_QUALIFICATION=DEFERRED_BY_OWNER`; no installed sensor profile
+is marked calibrated. This does not accept natural colour, scene brightness,
+focus, visual geometry or live display quality. The eventual daylight checks
+are isolated in `docs/camera/mission12-daylight-follow-up.md`.
+
+The shared `nuxel-tone-curve.h` gives both native live ISP and still processing
+the same bounded gamma table. The live path now centre-crops to preserve source
+aspect ratio before 1080p output, and AE reads back accepted exposure/gain
+controls, including gain reduction at minimum exposure. AWB gains remain
+bounded. The still encoder validates role, Bayer format, dimensions and gain
+bounds; it rejects empty and same-dimension foreign profiles. Rotated pixels
+are encoded with explicit EXIF Orientation 1 (TopLeft).
+
+The corrected native binaries were rebuilt twice on target with matching
+repeat hashes and installed: ISP
+`e7927f89cd7960412bfe3148518611572a6a86e33aa5d25787f6accd5380fe9f`,
+still library
+`3de682bec2cae389d5e87f584092e415aafaa26577439c084d3f423a3021bb1d`.
+Rollback files remain under `/root/cam-m12-final/rollback/final-userspace/`.
+The approved #18 runtime and manifest are unchanged. Stock PipeWire remains
+in use; no rejected publisher experiment was installed.
+
+Private `/root/cam-m12-final/optical/after/final-jpegs/` contains the selected
+25 independent logged RAW/JPEG pairs. `validation.json` reports 25 distinct
+RAW hashes and JPEG hashes, 5 per physical role, correct BA10/GRBG mode and
+unpacked 16-bit stride, zero out-of-range RAW samples, matching installed
+sensor profiles, successful 1080x1920 JPEG decoding and TopLeft orientation.
+Nine additional logged captures replaced legacy pairs with missing individual
+logs; those older pairs remain intact outside Git. Dark photographs prove
+capture and encoding operation only.
+
+Saved baseline 600-second runs were independently checked: rear main
+17,986/29.98 FPS, rear wide 17,999/30.00, rear telephoto 18,024/30.04,
+front main 18,141/30.24, front auxiliary 14,402/24.005 with zero physical
+source gaps. These were on pre-final native artifacts and are **not** final
+artifact endurance evidence. The final-artifact cycle checkpoint last read
+33/50 (all 33 steady delivery, 32 strict full-window); SSH then became
+unreachable. Final-artifact endurance, full cycles and remaining live
+regressions require checkpoint recovery before engineering PASS can be claimed.

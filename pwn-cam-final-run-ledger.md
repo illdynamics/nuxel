@@ -2684,3 +2684,45 @@ acceptance. The camera overlay remained blocked by the exact #18 approval gate.
 - Five fresh 60-second real GStreamer consumers on #18: rear main 1796 / 29.93 FPS / 0 source gaps; rear wide 1800 / 30.00 / 1 gap with deliberate 60→30 decimation; rear tele 1803 / 30.05 / 0; front main 1816 / 30.27 / 0; front aux 1440 / 24.00 / 0. No invalid/duplicate PTS or publisher no-buffer events. JSON: `/root/cam-m12-final/kernel18-qualification/five-eye-60s-50cycles.json`.
 - Fifty 3-second starts all streamed, but rear main and wide each only 5/10 met the 98% frame-count threshold (84–88 on misses); other roles 10/10. Longer rerun pending. Rear-main 600-second run: 17986 delivered, 29.98 FPS, 20 physical gaps, 21 missing PTS frames, no publisher no-buffer events. Four other long runs underway. Concurrent second-client lease rejected cleanly.
 - Five fresh RAW and 25 independent still capture attempts in `/root/cam-m12-final/optical/FIVE_EYES_MANIFEST.json`. Rear RAW near black 64/1023, repeated JPEG hashes and dark visual content mean no optical acceptance. Installed profiles remain `calibrated: false`; cross-sensor/malformed profile negatives passed. Host camera suite: 114 passed, 4 skipped, one target-only GStreamer encoder failed on macOS due missing `gst_init`; target rerun pending. No reboot/flash issued; same boot and zero failed systemd units sampled. Mission remains BLOCKED pending all remaining gates and lit-scene optical proof.
+
+## 2026-12-21 — Mission 12 owner-deferred optics, engineering finisher
+
+- Owner explicitly deferred normal-light visual qualification. No lighting,
+  display brightness, flashlight or phone position changes; no colour
+  coefficients inferred from dark-room captures. Five profiles remain
+  `calibrated:false`. Follow-up: `docs/camera/mission12-daylight-follow-up.md`.
+- Boot observed `acc5a30a-2d49-4a83-9819-2b08867fb0f9`, same #18 kernel.
+  No reboot or flash issued. Existing approved runtime/manifest hashes remained
+  `20be9688a83b2e2c977140ddafa27a1518c09bf7471b7335b36ee336ec749e61`
+  and `9bd17bba1cf46f4d28916c066a50af01fa54f7c7ea0d6abb09e6108c5f667e39`.
+- Verified saved five baseline 600-second runs: rear main 17,986/29.98 FPS;
+  rear wide 17,999/30.00; rear telephoto 18,024/30.04; front main
+  18,141/30.24; front auxiliary 14,402/24.005 with zero source gaps. Rear
+  main/wide evidence is in `kernel18-qualification/five-eye-600s.log`, the
+  other three in `qual-bam2/*600*.json`. These precede final rebuild.
+- Recovered the interrupted private collector without overwriting existing
+  pairs. Its 25 unique RAW/JPEG pairs passed hash/size/decode validation, but
+  nine preserved photos lacked individual capture logs. Added nine genuine
+  logged captures; selected manifest now has 25/25 complete logs, 25 unique
+  RAW hashes, 25 unique JPEG hashes, BA10/GRBG, dimensions, profile identity,
+  zero out-of-range RAW samples, decoded 1080x1920 JPEGs and EXIF TopLeft.
+  Private evidence: `/root/cam-m12-final/optical/after/final-jpegs/`.
+- Rebuilt native ISP and still library twice from tracked source; source
+  builds were byte-identical across repeats. Installed hashes
+  `e7927f89cd7960412bfe3148518611572a6a86e33aa5d25787f6accd5380fe9f`
+  and `3de682bec2cae389d5e87f584092e415aafaa26577439c084d3f423a3021bb1d`.
+  Previous installed binaries backed up in `rollback/final-userspace/`.
+  Installer now fails visibly if libnuxelisp compilation fails.
+- Target native app encoder regression: 2/2 passed. Host targeted regression:
+  40 passed, 5 skipped (GStreamer library absent on macOS, with target pass
+  retained); offline continuation 5 passed, 1 Linux-only skip. Malformed
+  empty profile and same-size rear-tele-on-rear-main profile were both rejected
+  on target with no JPEG output. Non-root `/dev/video0` open denied; video0–3
+  remain 0600 root:root. Audio and camera runtime services sampled active;
+  NetworkManager-wait-online remained the pre-existing failed unit.
+- Final-artifact 50-cycle run checkpointed at
+  `/root/cam-m12-final/qual-final/cycles-50.json`: last reachable sample
+  33/50 cycles, 32 strict full-window passes, 33 steady-rate passes with
+  startup measured separately. SSH then returned `Host is down` and `No route
+  to host`; completion and remaining live gates unverified. No engineering
+  PASS claim or Mission 13 start.

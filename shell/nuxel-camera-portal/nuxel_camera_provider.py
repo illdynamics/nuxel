@@ -547,6 +547,25 @@ def _native_engine_preferred():
     return True
 
 
+def _resolve_sensor_subdev(cal):
+    """Return the live /dev/v4l-subdevN for a calibration profile's sensor."""
+    sensor = str(cal.get("sensor", "")).strip().lower()
+    if sensor:
+        try:
+            for node in sorted(os.listdir("/sys/class/video4linux")):
+                if not node.startswith("v4l-subdev"):
+                    continue
+                try:
+                    label = open("/sys/class/video4linux/%s/name" % node).read()
+                except OSError:
+                    continue
+                if label.startswith(sensor + " "):
+                    return "/dev/" + node
+        except OSError:
+            pass
+    return str(cal.get("subdev", SENSOR_DEV))
+
+
 def _run_native_engine(isp_bin, node_name, width, height, output_format,
                        orientation, calibration, frames):
     """Run the native C capture+ISP+PipeWire engine and report honest results.
@@ -570,9 +589,12 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
     ]
     # Bounded native AE/AWB (Mission 12 Phase 2): opt-in via calibration so
     # the measured sensor ranges drive the real V4L2 exposure/gain controls.
+    # The sensor subdevice number depends on which sensors are currently
+    # bound, so resolve it by name when the profile names the sensor; only
+    # fall back to the recorded path when no name matches.
     if cal.get("auto_exposure") or cal.get("auto_white_balance"):
         argv += ["--ae"]
-        argv += ["--subdev", str(cal.get("subdev", SENSOR_DEV))]
+        argv += ["--subdev", _resolve_sensor_subdev(cal)]
     # Deliberate frame-rate conversion (Mission 12 Phase D): when the sensor
     # mode runs faster than the 30 fps preview cadence (S5K3P9: 60 fps) the
     # engine decimates source frames and accounts for them as intentional

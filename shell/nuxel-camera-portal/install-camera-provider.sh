@@ -118,7 +118,17 @@ else
     echo "nuxel-isp requires gcc, libcrypto and PipeWire (libpipewire-0.3) development headers (set PIPEWIRE_INCLUDE_DIR if not in /usr/include)" >&2
     exit 1
 fi
-gcc -shared -fPIC -O3 -march=armv8-a+crc -o /usr/lib64/libnuxelisp.so "$GST_SRC_DIR/nuxelisp.c" 2>/dev/null || true
+LIB_STAGE=$(mktemp /usr/lib64/libnuxelisp.so.XXXXXX)
+if gcc -shared -fPIC -O3 -march=armv8-a+crc -o "$LIB_STAGE" "$GST_SRC_DIR/nuxelisp.c"; then
+    backup /usr/lib64/libnuxelisp.so
+    chmod 0755 "$LIB_STAGE"
+    mv -f "$LIB_STAGE" /usr/lib64/libnuxelisp.so
+else
+    rm -f "$LIB_STAGE"
+    echo "libnuxelisp build failed; installed library preserved" >&2
+    exit 1
+fi
+install -Dm0644 "$GST_SRC_DIR/nuxel-tone-curve.h" /usr/include/nuxel/nuxel-tone-curve.h
 
 # systemd unit
 backup "$DEST_UNIT"
