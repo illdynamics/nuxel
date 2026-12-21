@@ -138,9 +138,11 @@ def main():
         print(json.dumps({"sensor": r, "consumer": res.get("consumer", {}), "isp": res.get("isp")}, sort_keys=True), flush=True)
         if cycles:
             for i in range(cycles):
-                res = run_preview(r, spec, 3.0, marker)
+                res = run_preview(r, spec, float(os.environ.get("NUXEL_CYCLE_SECONDS", "3.0")), marker)
                 out["cycles"].append({"sensor": r, "cycle": i, "ok": res["ok"], "buffers": res.get("consumer", {}).get("buffers", 0)})
-                print(json.dumps({"cycle": i, "sensor": r, "ok": res["ok"]}), flush=True)
+                print(json.dumps({"cycle": i, "sensor": r, "ok": res["ok"],
+                                  "buffers": res.get("consumer", {}).get("buffers", 0),
+                                  "error": res.get("error"), "rc": res.get("rc")}), flush=True)
     Path("qualsensor-%s.json" % (role or "all")).write_text(json.dumps(out, indent=1))
     print("DONE")
 

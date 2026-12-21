@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""One-shot, explicitly approved #17 rear-main probe. Never unload or flash."""
+"""One-shot, explicitly approved kernel rear-main probe. Never unload or flash."""
 import argparse
 import fcntl
 import gzip
@@ -70,7 +70,7 @@ def clean():
 def manifest():
     clean()
     kernel = os.uname()
-    require(kernel.release == '4.14.253-g73727632c863-dirty' and kernel.version.startswith('#17 '),
+    require(kernel.release == '4.14.253-g73727632c863-dirty' and kernel.version == '#18 SMP PREEMPT Mon Dec 21 09:47:22 CET 2026',
             'unexpected kernel, requalify before changing baseline')
     with gzip.open('/proc/config.gz', 'rb') as f:
         config = f.read()

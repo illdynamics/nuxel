@@ -958,3 +958,7 @@ encoded with the matching profiles and decoded as 1080x1920 RGB JPEGs; a
 mismatched profile was correctly rejected. These installed profiles are still
 marked `calibrated: false`; successful decoding does not assert optical colour
 acceptance. The camera overlay remained blocked by the exact #18 approval gate.
+
+## Solar BNE #18 execution state (2026-12-21)
+
+The exact version-gated #18 runtime and approval pair were independently qualified, installed and tied to repository deploy sources. Camera activation, five physical switch leases, five fresh 60-second previews and 25 still capture attempts are complete. Rear-main ten-minute endurance passed the delivered-rate requirement at 29.98 FPS; four ten-minute sensors, strict short-cycle reruns, recovery, native consumer, display and final system regressions remain to execute. The physical scene is dark, so optical calibration and owner-visible colour/motion acceptance remain open; no profile is marked calibrated. Continue independent gates and record actual results in the Mission 12 report. No reboot/flash or GNSS change was issued.

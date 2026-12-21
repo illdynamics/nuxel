@@ -263,6 +263,7 @@ items.update({
     'services/nuxel-software/nuxel-software',
     'shell/config/org.gnome.Calls.desktop',
     'services/nuxel-s10/bin/nuxel-camera-runtime',
+    'configs/nuxel/camera/runtime-approved.json',
     'services/nuxel-s10/systemd/nuxel-camera-runtime.service',
     'services/nuxel-s10/systemd/nuxel-camera-runtime.timer',
     'shell/nuxel-camera-native/nuxel_camera_native.py',

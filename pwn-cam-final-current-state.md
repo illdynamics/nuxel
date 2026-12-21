@@ -1524,3 +1524,11 @@ encoded with the matching profiles and decoded as 1080x1920 RGB JPEGs; a
 mismatched profile was correctly rejected. These installed profiles are still
 marked `calibrated: false`; successful decoding does not assert optical colour
 acceptance. The camera overlay remained blocked by the exact #18 approval gate.
+
+## 2026-12-21 — Solar BNE live #18 continuation
+
+The exact owner-approved kernel #18 camera runtime and approval pair passed independent image, manifest, module CRC and rollback verification and are installed. The guarded service activated `/dev/video0..3`; all five physical switch leases captured fresh RAW10. Installed hashes: runtime `20be9688a83b2e2c977140ddafa27a1518c09bf7471b7335b36ee336ec749e61`, approval `9bd17bba1cf46f4d28916c066a50af01fa54f7c7ea0d6abb09e6108c5f667e39`, ISP `f87de537fb65c20cac1206a9e11f0f968b5b0ccba46d9225431b4ba2d2c6b425`. Repository source and deploy payload match the installed pair. Boot `a731a89b-2236-4b69-b39e-dccccf27fcdf`; no reboot or flash issued.
+
+Fresh #18 five-eye 60-second consumer runs delivered 29.93, 30.00, 30.05, 30.27 and 24.00 FPS (rear main, wide, tele, front main, auxiliary), all with valid unique PTS. First 50 short start/stop attempts all produced frames, but 10 rear-main/wide attempts missed the strict 98% three-second threshold and need longer reruns. Rear-main ten-minute endurance delivered 17,986 frames / 29.98 FPS, with 20 source gaps and 21 missing PTS frames. The remaining four ten-minute runs are underway.
+
+Fresh 25 still attempts were recorded in `/root/cam-m12-final/optical/FIVE_EYES_MANIFEST.json` on the handset. The scene is too dark for reliable optical quality acceptance; several processed JPEG hashes repeat. Profiles remain `calibrated: false`. Cross-sensor and malformed profiles reject. **MISSION_12_PASS is not established.** Detailed evidence: `docs/camera/mission12-native-image-processing.md` and `docs/camera/mission12-capability-matrix.md`.

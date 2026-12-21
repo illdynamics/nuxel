@@ -2,7 +2,7 @@
 """Mission 12 five-eye photo evidence collector.
 
 For each physical sensor: acquire the runtime switch lease, capture a genuine
-RAW10 frame (via the persistent native rawdump), convert it with the native ISP with unqualified default calibration
+RAW10 frame (via the persistent native rawdump), convert it with the native ISP with the matching sensor profile
 (raw2jpeg: native demosaic + scale + orientation + front mirror), keep the RAW and
 the JPEG, and record the sensor identity, node, resolution, exposure/gain
 controls, frame sequence, timestamp and SHA-256 hashes.
@@ -89,15 +89,17 @@ def main():
         photos = []
         for i in range(n_photos):
             jp = os.path.join(OUT, "%s-%02d.jpg" % (s["label"], i + 1))
-            rwr = raw + ".tmp%02d" % i
+            rwr = os.path.join(OUT, "%s-%02d.raw" % (s["label"], i + 1))
             cmd = [RUNTIME, "--switch", r, "--command", RAWX, "1", "4", s["dev"], rwr]
-            subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=True)
+            photo_capture = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=True)
             os.replace(rwr + "_0.raw", rwr)
             subprocess.run(["python3", RAW2JPEG, rwr, str(s["w"]), str(s["h"]), jp,
                             s["orientation"], "true" if s["mirror"] else "false"],
                            env=encode_env, capture_output=True, text=True, timeout=60, check=True)
-            os.unlink(rwr)
-            photos.append({"path": jp, "sha256": sha(jp), "bytes": os.path.getsize(jp)})
+            photos.append({"path": jp, "sha256": sha(jp), "bytes": os.path.getsize(jp),
+                           "raw": rwr, "raw_sha256": sha(rwr),
+                           "raw_bytes": os.path.getsize(rwr),
+                           "capture_log": photo_capture.stdout})
         meta = {"role": r, "sensor": s["sensor"], "device": s["dev"], "subdev": sub,
                 "raw_width": s["w"], "raw_height": s["h"], "fps": s["fps"],
                 "exposure": exp, "gain": gain,
