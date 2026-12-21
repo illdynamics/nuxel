@@ -133,3 +133,43 @@ After testing, no ISP process remained; PipeWire `pw-dump` succeeded, audio
 services were active and no systemd units failed. GNSS/build jobs were untouched.
 1080p30 under this concurrent workload and lit-scene optical acceptance are not
 established. No MISSION_12_PASS claimed.
+
+## 2026-12-21 10:44 CET — Kernel #18 camera runtime guard
+
+The concurrent GNSS work booted kernel `#18 SMP PREEMPT Mon Dec 21 09:47:22 CET 2026`.
+The camera runtime intentionally rejects any kernel except approved #17, so
+`/dev/video0..3` are absent and live camera tests cannot run. The native RAW
+helper was reproducibly rebuilt and installed with the unchanged hash
+`af12897f3fd92c585cedcad8e77fce01769913ee7692b8751d18f92b0e91e456`.
+A new capture request stopped at the runtime guard before accessing hardware.
+
+Read-only requalification found the #18 decompressed kernel config hash, all
+four camera module hashes, firmware hashes and overlay hash exactly equal to
+the #17 approval manifest. Only the exact `uname().version` differs. Backups
+of the runtime and approval manifest are at
+`/root/cam-m12-final/rollback/kernel18-gate/`; candidate files in that same
+directory change the runtime's exact kernel version check and approval JSON
+version only. The candidate `manifest()` succeeds and exactly matches its
+candidate approval JSON. Neither candidate was installed; no overlay was
+loaded. The running GNSS kernel image at
+`/root/gnss-op29/Image-gnssrx-opxlb` has SHA256
+`f23d5451180684e24a68577ebace6c1d2816e6e453846bed6b2dae785b4a6b12`.
+
+With the GNSS build no longer occupying the CPUs and the handset cooled to
+32–41 C, an offline native ISP demosaic of the previously captured genuine
+rear-main RAW took 11.16 ms mean over the final ten runs. That supports the
+previous saturation/thermal contention explanation but does not substitute
+for a live #18 preview qualification. The camera approval gate remains active
+pending artifact-specific authorization.
+
+## Offline per-sensor still calibration correction on kernel #18
+
+The still decoder previously hard-coded black 64, white 1023 and unit RGB gains
+for every sensor. It now reads the selected installed per-sensor JSON profile,
+validates Bayer phase and dimensions, bounds the black/white/gain values and
+passes those values to the native ISP. The collector records the profile path
+and hash in its private manifest. All five previously captured physical RAWs
+encoded with the matching profiles and decoded as 1080x1920 RGB JPEGs; a
+mismatched profile was correctly rejected. These installed profiles are still
+marked `calibrated: false`; successful decoding does not assert optical colour
+acceptance. The camera overlay remained blocked by the exact #18 approval gate.

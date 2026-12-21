@@ -26,7 +26,17 @@ def main():
     lib.nuxel_isp_free.argtypes = [ctypes.c_void_p]
     lib.nuxel_isp_demosaic.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int,
                                      ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
-    isp = lib.nuxel_isp_new(64, 1023, 1.0, 1.0, 1.0)
+    calibration_path = os.environ.get("NUXEL_M12_CALIBRATION")
+    calibration = json.load(open(calibration_path)) if calibration_path else {}
+    if calibration and (calibration.get("bayer") != "grbg10le" or
+                        (calibration.get("width"), calibration.get("height")) != (w, h)):
+        raise ValueError("calibration does not match the captured RAW frame")
+    black = int(calibration.get("black_level", 64))
+    white = int(calibration.get("white_level", 1023))
+    gains = [float(calibration.get(k, 1.0)) for k in ("red_gain", "green_gain", "blue_gain")]
+    if not (0 <= black < white <= 1023 and all(0.1 <= g <= 8.0 for g in gains)):
+        raise ValueError("invalid calibration range")
+    isp = lib.nuxel_isp_new(black, white, *gains)
     if not isp:
         raise RuntimeError("native ISP allocation failed")
     output = ctypes.create_string_buffer(w*h*3//2)

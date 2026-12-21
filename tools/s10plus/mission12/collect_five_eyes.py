@@ -27,6 +27,7 @@ RUNTIME = "/usr/lib/nuxel/nuxel-camera-runtime"
 RAW2JPEG = "/root/cam-m12-final/raw2jpeg.py"
 RAWX = "/usr/local/libexec/nuxel-camera-rawdump"
 OUT = "/root/cam-m12-final/optical"
+CALIBRATION_DIR = "/etc/nuxel/camera/calibration"
 
 def sha(p):
     return hashlib.sha256(open(p, "rb").read()).hexdigest()
@@ -64,6 +65,11 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     for r in roles:
         s = SENSORS[r]
+        calibration = os.path.join(CALIBRATION_DIR, s["sub"] + "-" + {
+            "rear_main": "rear-main", "rear_wide": "rear-ultrawide",
+            "rear_tele": "rear-telephoto", "front_main": "front-main",
+            "front_aux": "front-aux"}[r] + ".json")
+        encode_env = dict(os.environ, NUXEL_M12_CALIBRATION=calibration)
         raw = os.path.join(OUT, s["label"] + ".raw")
         jpg = os.path.join(OUT, s["label"] + ".jpg")
         # capture RAW under the switch lease
@@ -78,7 +84,7 @@ def main():
         # raw2jpeg
         subprocess.run(["python3", RAW2JPEG, raw, str(s["w"]), str(s["h"]), jpg,
                         s["orientation"], "true" if s["mirror"] else "false"],
-                       capture_output=True, text=True, timeout=60, check=True)
+                       env=encode_env, capture_output=True, text=True, timeout=60, check=True)
         # repeated photos: capture n_photos raw -> jpeg into optical for genuine set
         photos = []
         for i in range(n_photos):
@@ -89,12 +95,13 @@ def main():
             os.replace(rwr + "_0.raw", rwr)
             subprocess.run(["python3", RAW2JPEG, rwr, str(s["w"]), str(s["h"]), jp,
                             s["orientation"], "true" if s["mirror"] else "false"],
-                           capture_output=True, text=True, timeout=60, check=True)
+                           env=encode_env, capture_output=True, text=True, timeout=60, check=True)
             os.unlink(rwr)
             photos.append({"path": jp, "sha256": sha(jp), "bytes": os.path.getsize(jp)})
         meta = {"role": r, "sensor": s["sensor"], "device": s["dev"], "subdev": sub,
                 "raw_width": s["w"], "raw_height": s["h"], "fps": s["fps"],
                 "exposure": exp, "gain": gain,
+                "calibration": calibration, "calibration_sha256": sha(calibration),
                 "orientation": s["orientation"], "mirror": s["mirror"],
                 "capture_log": rc.stdout, "raw": raw, "raw_sha256": sha(raw), "raw_bytes": os.path.getsize(raw),
                 "jpeg": jpg, "jpeg_sha256": sha(jpg), "jpeg_bytes": os.path.getsize(jpg),
