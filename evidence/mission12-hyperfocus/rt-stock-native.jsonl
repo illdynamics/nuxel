@@ -1,0 +1,8 @@
+state=connecting error=
+state=paused error=
+state=streaming error=
+sequence_gaps=0 sequence_duplicates=0
+state=paused error=
+state=unconnected error=
+
+{"run": 1, "consumer_kind": "native", "role": "front_main", "ok": true, "consumer": {"buffers": 1812, "duration": 60.0, "delivered_fps_wall": 30.2, "invalid_pts": 0, "duplicate_pts": 0, "pts_gaps": 0, "null": 0, "busy": 0, "max_gap_ms": 102.053, "tail_s": 0.001}, "isp": "isp: frames=1815 gaps=0 converted=0 src_frames=1815 src_fps=0 step=1 wall=59.895s fps=30.3 pw_triggers=1813 pw_queued=1813 pw_nobuf=0 pw_nobuf_busy=0 pw_nobuf_empty=0", "rc": 0, "isp_stderr": "ae: sensor exp=[2,1427] gain=[32,512] cur exp=1427 gain=512\nisp: frames=1815 gaps=0 converted=0 src_frames=1815 src_fps=0 step=1 wall=59.895s fps=30.3 pw_triggers=1813 pw_queued=1813 pw_nobuf=0 pw_nobuf_busy=0 pw_nobuf_empty=0\npub: full=0 pending=2\n", "consumer_stderr": "state=connecting error=\nstate=paused error=\nstate=streaming error=\nsequence_gaps=0 sequence_duplicates=0\nstate=paused error=\nstate=unconnected error=\n"}

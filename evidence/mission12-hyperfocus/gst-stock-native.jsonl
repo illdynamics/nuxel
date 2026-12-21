@@ -1,0 +1,8 @@
+state=connecting error=
+state=paused error=
+state=streaming error=
+sequence_gaps=0 sequence_duplicates=1807
+state=paused error=
+state=unconnected error=
+
+{"run": 1, "consumer_kind": "native", "role": "front_main", "ok": true, "consumer": {"buffers": 1808, "duration": 60.0, "delivered_fps_wall": 30.133, "invalid_pts": 0, "duplicate_pts": 0, "pts_gaps": 0, "null": 0, "busy": 0, "max_gap_ms": 104.024, "tail_s": 0.012}, "isp": "", "rc": 1, "isp_stderr": "ae: sensor exp=[2,1427] gain=[32,512] cur exp=1427 gain=512\n\n(nuxel-isp-rel:348677): GStreamer-CRITICAL **: 19:50:17.971: gst_buffer_remove_memory_range: assertion 'gst_buffer_is_writable (buffer)' failed\ncamera runtime stopped: capture worker exited -11\n", "consumer_stderr": "state=connecting error=\nstate=paused error=\nstate=streaming error=\nsequence_gaps=0 sequence_duplicates=1807\nstate=paused error=\nstate=unconnected error=\n"}

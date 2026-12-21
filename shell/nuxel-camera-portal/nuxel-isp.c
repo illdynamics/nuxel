@@ -586,7 +586,7 @@ int main(int argc, char **argv) {
     if (!scratch || !nv12) { fprintf(stderr, "alloc failed\n"); cleanup_v4l2(fd, m, l, r.count); return 1; }
 
     uint64_t frames = 0, gaps = 0, converted = 0, src_frames = 0; int last_seq = -1;
-    double t0 = 0;
+    double t0 = 0, processing_s = 0, processing_max_s = 0;
     /* Deliberate frame-rate conversion.  A physical source that runs faster
      * than the 30 fps preview cadence (S5K3P9: 60 fps) would fill the 12-slot
      * DMA ring while the integer-LUT demosaic is still working, and the
@@ -619,7 +619,12 @@ int main(int argc, char **argv) {
         }
         slot_cnt = 0;
         if (b.bytesused == raw_sz && !(b.flags & V4L2_BUF_FLAG_ERROR)) {
+            double processing_start = mono_now();
             memcpy(scratch, m[b.index], raw_sz);
+            struct v4l2_buffer captured = b;
+            /* DMA ownership ends after the copy; processing uses scratch only. */
+            if (ioctl(fd, VIDIOC_QBUF, &b) < 0) break;
+            b = captured; /* QBUF may clear the capture timestamp and sequence. */
             if (marker_path) write_marker(b.sequence, scratch, raw_sz, iw, ih);
             if (ae.enabled && sfd >= 0 && (frames % 15) == 0) {
                 chan_stats st = frame_stats(scratch, iw, ih, black);
@@ -633,9 +638,11 @@ int main(int argc, char **argv) {
                 demosaic_nv12(scratch, iw * 2, nv12, iw, ih);
             if (frames == 0) t0 = mono_now();
             pw_publisher_push(nv12, b.sequence, (int64_t)b.timestamp.tv_sec * 1000000000 + (int64_t)b.timestamp.tv_usec * 1000);
+            double processing_dt = mono_now() - processing_start;
+            processing_s += processing_dt;
+            if (processing_dt > processing_max_s) processing_max_s = processing_dt;
             frames++;
-        }
-        if (ioctl(fd, VIDIOC_QBUF, &b) < 0) { break; }
+        } else if (ioctl(fd, VIDIOC_QBUF, &b) < 0) { break; }
     }
     pw_publisher_stop();
     double t1 = mono_now();
@@ -652,6 +659,7 @@ int main(int argc, char **argv) {
             (unsigned long long)__atomic_load_n(&pub_nobuf_busy, __ATOMIC_RELAXED),
             (unsigned long long)__atomic_load_n(&pub_nobuf_empty, __ATOMIC_RELAXED));
 
+    fprintf(stderr, "processing: mean_ms=%.3f max_ms=%.3f\n", frames ? processing_s * 1000 / frames : 0, processing_max_s * 1000);
     fprintf(stderr, "pub: full=%llu pending=%u inactive=%llu stale=%llu\n", (unsigned long long)pub_full, pub_head-pub_tail, (unsigned long long)pub_inactive, (unsigned long long)pub_stale);
     cleanup_v4l2(fd, m, l, r.count);
     free(scratch); free(nv12);
