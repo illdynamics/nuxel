@@ -341,9 +341,12 @@ def test_internal_sync_response_parse_and_reject():
     resp = tl.parse_internal_sync_response(bytes([1, 2, 3, 4, 5, 6, 7, 8]))
     assert resp is not None
     assert resp["token"] == 2
-    assert resp["next_packet_minus_one"] == 3
-    assert resp["reliable_send_base"] == 5
-    assert resp["received_packet_base"] == 6
+    assert resp["token"] == 2
+    assert resp["f428"] == 3
+    assert resp["f430"] == 4
+    assert resp["f431"] == 5
+    assert resp["next_packet_seq"] == 7   # d[5]=6 -> +1
+    assert resp["next_reliable_send"] == 8  # d[6]=7 -> +1
     assert resp["next_reliable_receive"] == 7
     # wrong opcode / wrong length fail closed
     assert tl.parse_internal_sync_response(bytes([0, 1, 2, 3, 4, 5, 6, 7])) is None

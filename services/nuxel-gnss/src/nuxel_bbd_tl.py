@@ -521,10 +521,15 @@ def build_internal_sync_frame(tl_seq: int, token: int) -> bytes:
 def parse_internal_sync_response(payload: bytes):
     """Decode an 8-byte internal sync response (opcode 1).
 
-    Matched DTK9 lhd inspect (internal-message decoder 0x407f0, opcode 1):
-    ``[opcode, token, next_packet_minus_one, discarded, reliable_send_base,
-    received_packet_base, next_reliable_receive, discarded]``.  Returns a dict
-    or None when the payload is not a well-formed sync response.
+    Matched DTK9 lhd 0x40b10 builds this 8-byte response (opcode 1) in field
+    order ``[opcode, token, +0x428, +0x430, +0x431, +0xc56 (packet seq),
+    +0x34f0 (reliable send base), +0x34f1 (next reliable receive)]``, and the
+    receive path (0x408c0) applies them with the mutation map
+    ``0xc56 = byte5+1, 0x34f0 = byte6+1, 0x34f1 = byte6, 0x428 = byte3,
+    0x431 = byte4-1``.  Field names below reflect that recovered layout; the
+    two reserved bytes are carried without a proprietary interpretation.
+
+    Returns a dict or None when the payload is not a well-formed sync response.
     """
     d = bytes(payload or b"")
     if len(d) != 8 or d[0] != TL_INTERNAL_OPCODE_SYNC_RESPONSE:
@@ -532,10 +537,16 @@ def parse_internal_sync_response(payload: bytes):
     return {
         "opcode": d[0],
         "token": d[1],
-        "next_packet_minus_one": d[2],
-        "discarded": d[3],
-        "reliable_send_base": d[4],
-        "received_packet_base": d[5],
+        "f428": d[2],
+        "f430": d[3],
+        "f431": d[4],
+        # packet sequence: the receiver sets its counter to (d[5] + 1) mod 256.
+        "packet_seq_minus_one": d[5],
+        "next_packet_seq": (d[5] + 1) & 0xFF,
+        # reliable send base: the receiver sets its base to (d[6] + 1) mod 256
+        # and its next-reliable-receive to d[6].
+        "reliable_send_base_minus_one": d[6],
+        "next_reliable_send": (d[6] + 1) & 0xFF,
         "next_reliable_receive": d[6],
-        "discarded2": d[7],
+        "reserved": d[7],
     }

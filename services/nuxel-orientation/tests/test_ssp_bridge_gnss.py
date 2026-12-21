@@ -1041,7 +1041,8 @@ def test_tl_sync_response_completes_session():
         assert b._gnss_tl_sync_active is False
         assert b._gnss_tl_sync.get("response") is not None
         assert b._gnss_tl_sync["response"]["token"] == 2
-        assert b._gnss_tl_sync["response"]["reliable_send_base"] == 5
+        assert b._gnss_tl_sync["response"]["next_packet_seq"] == 7
+        assert b._gnss_tl_sync["response"]["next_reliable_send"] == 8
 
 
 def test_tl_sync_ignores_non_sync_internal():

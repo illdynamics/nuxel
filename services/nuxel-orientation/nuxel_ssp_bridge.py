@@ -1179,10 +1179,11 @@ class Bridge:
         self._gnss_tl_sync["answered"] = time.monotonic()
         self.stats["tl_sync_done"] = self.stats.get("tl_sync_done", 0) + 1
         self._gnss_event(ev="tl_sync_rx", token=synced["token"],
-                         next_packet_minus_one=synced["next_packet_minus_one"],
-                         reliable_send_base=synced["reliable_send_base"],
-                         received_packet_base=synced["received_packet_base"],
-                         next_reliable_receive=synced["next_reliable_receive"])
+                         next_packet_seq=synced["next_packet_seq"],
+                         next_reliable_send=synced["next_reliable_send"],
+                         next_reliable_receive=synced["next_reliable_receive"],
+                         f428=synced["f428"], f430=synced["f430"],
+                         f431=synced["f431"])
         if getattr(self.args, "verbose", False):
             log("TL internal sync response: %s" % synced)
 

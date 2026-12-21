@@ -74,3 +74,25 @@ E9b (TL ACK), E9c (non-reliable probe) and the XLIV ACK suppression already
 ruled those out. The correction is to perform the internal sync first, verify
 the sync response, and only then send the version/application RPCs that the
 firmware answers.
+
+## Field-layout correction (from the 0x40b10 send path)
+
+The sync response is 8 bytes built by lhd 0x40b10 in this exact order:
+
+    [opcode=1, token, +0x428, +0x430, +0x431, +0xc56 (packet seq),
+     +0x34f0 (reliable send base), +0x34f1 (next reliable receive)]
+
+The receive path (0x408c0 opcode 1) applies them with:
+    +0xc56 = packet_seq_byte + 1
+    +0x34f0 = reliable_send_base_byte + 1
+    +0x34f1 = reliable_send_base_byte
+    +0x428 = the +0x428 byte, +0x431 = the +0x431 byte - 1
+
+The live experiment returned packet_seq_byte=213 and
+reliable_send_base_byte=0. With the corrected layout this means the firmware's
+next inbound packet sequence is 214 and its next reliable send base is 1.
+The bridge already sent RPC-0 with reliable seq 1 (correct), but its
+TransportLayerSession receive sequence was unseeded (expected 1), so the
+RPC-3 reply that arrived at packet seq 216 was a 69-packet gap and was not
+correlated. The remaining correction is to seed the receive packet sequence
+from packet_seq_byte so the owner accepts the reply. See SYNC-EXPERIMENT-RESULT.md.
