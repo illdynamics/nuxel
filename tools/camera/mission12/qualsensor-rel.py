@@ -6,7 +6,7 @@ For each sensor: acquire the runtime switch lease, run nuxel-isp for the
 sensor mode (calibrated), consume org.nuxel.Camera.main via pipecount for
 <seconds>, then release the lease.  Emits JSON per sensor.
 """
-import json, os, subprocess, sys, time
+import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 
 SENSORS = {
@@ -120,6 +120,28 @@ def run_preview(role, spec, seconds, marker):
             "consumer": stats, "isp": isp_stats, "rc": isp.returncode, "isp_stderr": err, "consumer_stderr": cons.stderr}
 
 
+def checkpoint(path, state):
+    """Persist completed intervals even if the agent or later interval dies."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix="." + path.name + "-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w") as stream:
+            json.dump(state, stream, indent=1)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
 def main():
     args = sys.argv[1:]
     if args and args[0].replace(".", "", 1).isdigit():
@@ -129,21 +151,32 @@ def main():
     seconds = float(rest[0]) if len(rest) > 0 else 60.0
     cycles = int(rest[1]) if len(rest) > 1 else 0
     roles = list(SENSORS) if (role is None or role == "all") else [role]
-    out = {"results": [], "cycles": []}
+    output = Path(os.environ.get("NUXEL_QUAL_OUTPUT", "qualsensor-%s.json" % (role or "all")))
+    # An explicit output path must be new: never replace evidence from a prior run.
+    if "NUXEL_QUAL_OUTPUT" in os.environ and output.exists():
+        raise FileExistsError(str(output))
+    out = {"results": [], "cycles": [], "complete": False,
+           "requested_roles": roles, "requested_seconds": seconds,
+           "requested_cycles": cycles,
+           "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip()}
+    checkpoint(output, out)
     for r in roles:
         spec = SENSORS[r]
         marker = "/run/nuxel-camera/qual-%s.marker" % r
         res = run_preview(r, spec, seconds, marker)
         out["results"].append(res)
+        checkpoint(output, out)
         print(json.dumps({"sensor": r, "consumer": res.get("consumer", {}), "isp": res.get("isp")}, sort_keys=True), flush=True)
         if cycles:
             for i in range(cycles):
                 res = run_preview(r, spec, float(os.environ.get("NUXEL_CYCLE_SECONDS", "3.0")), marker)
-                out["cycles"].append({"sensor": r, "cycle": i, "ok": res["ok"], "buffers": res.get("consumer", {}).get("buffers", 0)})
+                out["cycles"].append({"sensor": r, "cycle": i, "ok": res["ok"], "buffers": res.get("consumer", {}).get("buffers", 0), "result": res})
+                checkpoint(output, out)
                 print(json.dumps({"cycle": i, "sensor": r, "ok": res["ok"],
                                   "buffers": res.get("consumer", {}).get("buffers", 0),
                                   "error": res.get("error"), "rc": res.get("rc")}), flush=True)
-    Path("qualsensor-%s.json" % (role or "all")).write_text(json.dumps(out, indent=1))
+    out["complete"] = True  # Completed execution, not a PASS verdict.
+    checkpoint(output, out)
     print("DONE")
 
 
