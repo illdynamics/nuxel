@@ -955,3 +955,46 @@ def test_xli_poll_hangup_and_invalid_fds_do_not_busy_spin(tmp_path):
         b._poll_tty_readable(30)
         assert _time.monotonic() - t0 >= 0.020
         b.sensor_fd = None
+
+
+def test_rpc24_internal_ignore_notification_never_emits_tl_ack(tmp_path):
+    """A live RPC-24 burst carries INTERNAL|IGNORE_SEQID (flags 0x280).
+
+    Those packets belong to the receiver stream decoder, not the peer TL
+    sequencing domain.  The bridge must decode them without emitting a TL
+    ACK that would interleave an extra AP->MCU frame.
+    """
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        ign = bridge._gnss_tl.FLAG_INTERNAL_PACKET | bridge._gnss_tl.FLAG_IGNORE_SEQID
+        rpc24 = bridge.rpc_record(24, b"\xde\x00" + b"\x00" * 8 +
+                                  b"\x0f" + b"rpc_engine.cpp\x00")
+        # The real notification has flags 0x280 and a 38-byte payload.
+        wire = bridge._gnss_tl.build_frame(
+            0, rpc24, ign,
+            {bridge._gnss_tl.FLAG_INTERNAL_PACKET: 0,
+             bridge._gnss_tl.FLAG_IGNORE_SEQID: 0})
+        assert bridge._gnss_tl.TransportLayerParser().push(wire)[0]["flags"] & 0x280 == 0x280
+        os.lseek(b.tty_fd, 0, os.SEEK_SET)
+        os.write(b.tty_fd, wire)
+        os.lseek(b.tty_fd, 0, os.SEEK_SET)
+        b._drain_gnss_tty_rx()
+        assert b.stats.get("tl_acks_sent", 0) == 0
+        # No outbound frame may appear after consuming the notification.
+        os.lseek(b.tty_fd, len(wire), os.SEEK_SET)
+        assert os.read(b.tty_fd, 4096) == b""
+        # The packet is still counted as an observed RX notification, not
+        # silently lost (INTERNAL packets are handled before the raw_rx
+        # event branch in the bridge).
+        assert b._gnss_tl_packets == 1
+        assert b._gnss_other_packets == 1
+
+
+def test_internal_ignore_ack_intent_is_suppressed(tmp_path):
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        pkt = {"internal": True, "ignore_seqid": True, "flags": 0x280}
+        assert b._gnss_emit_ack_intent(1, bridge.F_ACK,
+                                       {bridge.F_ACK: 1}, pkt=pkt) is False
+        assert b.stats.get("tl_acks_sent", 0) == 0
+        assert any(e.get("ev") == "tl_ack_suppressed" for e in b.gnss_events)

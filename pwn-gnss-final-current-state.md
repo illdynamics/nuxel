@@ -1262,3 +1262,44 @@ Tests: 125 nuxel-gnss, 151 nuxel-orientation, ssp-runtime make check OK
 - Checkpoint 2 (11:18): healthy instance restored (flash 11:16:29→11:17:20,
   WHOAMI ok, stream accepted, gen a731a89b:1:1797848240.24, shutdown=0
   resetting=0, accel live); no probe sent.
+
+## Operation XLIV continuation (2026-12-21 18:45 CET)
+
+- Recovered the live handset after the previous session had already rebooted
+  (boot `acc5a30a-2d49-4a83-9819-2b08867fb0f9`, kernel
+  `4.14.253-g73727632c863-dirty #18`, firmware serial 2, shared owner and
+  sensors active). Backed up the deployed bridge and deployed commit 685f372d
+  with the bounded-event observable (`689b7122...`).
+- Executed the corrected-deadline experiment (10-second window, 20-second
+  client poll): RPC-0 → RPC-3 `b07547001f43060000000000` at 1-4 ms with the
+  correct firmware generation. On the same instance the RPC-1 → RPC-4 reply
+  (`00000000`) and RPC-58 → RPC-59 (155-byte Broadcom 4775.B0 version) were
+  also captured. Every answered navigation RPC was followed within <1 s by
+  repeated 36-byte RPC-24 `rpc_engine.cpp` notifications (flags 0x280,
+  size=222, filled=0, remain=0, ReliableAvailableSize=0) and then the
+  `bcm_ssi_rx @ RX length is still read to 0` storm and MCU reset. This
+  reproduces E9 on a fresh generation and proves the collapse is not
+  generation- or deadline-specific.
+- Root-cause refinement from matched lhd: the RPC-24 notification uses TL
+  INTERNAL|IGNORE_SEQID (`flags 0x280`). The bridge's ACK-intent path was
+  transmitting a TL ACK for those packets, interleaving an extra AP->MCU
+  frame. Added suppression of ACK intents for INTERNAL/IGNORE_SEQID packets,
+  reliable matching of ACK intents to their source packet, and immediate
+  bounded status flush for non-completed notification bursts. Offline:
+  40 orientation GNSS tests pass, including the live-format RPC-24 suppression
+  regression; deployed bridge sha256 `b9aafd74...` with rollback
+  `/var/lib/nuxel/pwn-gnss-final/rollback-20261221T173848Z/nuxel-ssp-bridge`.
+- Live re-test after that deployment: the one RPC-0 request still received
+  RPC-3 + 11 RPC-24 notifications and still entered the same SSI storm and
+  reset. The ACK suppression eliminated one ACK interleave but did not cure
+  the MCU-side navigation-data transaction stall. Remaining blocker is now
+  isolated to the RPC-24 navigation-data credit/transaction state (vendor
+  `OnRpcTxNavigationDataTransactionNotification` / `RpcEngine` reliable
+  window), not framing, reliable sequence allocation, the 8s client deadline,
+  or ACKing internal notifications.
+- No satellite measurement, genuine fix, provider/app live acceptance or
+  production persistence gate passed. The handset's supervisor/firmware path
+  remains intact and no acquisition is active; after the final probe the MCU
+  was in `shutdown=1 resetting=1`, so the next executable action is
+  `systemctl restart nuxel-ssp-bridge` to re-flash and return to
+  `shutdown=0 resetting=0` before resuming RPC-24 transaction recovery.

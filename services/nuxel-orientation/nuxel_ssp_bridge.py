@@ -870,7 +870,23 @@ class Bridge:
         # Exactly one ACK policy for the shared owner: the session above
         # decided whether this packet needs PACKET_ACK / RELIABLE_ACK / NACK.
         # Transmit those intents using the owner's single outbound sequence.
-        for _ack_seq, _ack_flags, _ack_details in ack_intents:
+        # Only the packets accepted by TransportLayerSession can produce an
+        # intent; correlate each intent back to its decoded pkt so INTERNAL
+        # and IGNORE_SEQID notifications are never answered with a TL ACK.
+        # Matching by the acknowledged seq_id (rather than zipping the two
+        # lists) keeps the association correct when a burst contains several
+        # packets and some are filtered by the session policy.
+        pending_acks = list(ack_intents)
+        for _pkt in packets:
+            _seq_for_intent = _pkt.get("seq_id")
+            for _idx, _ack in enumerate(pending_acks):
+                _ack_seq, _ack_flags, _ack_details = _ack
+                if _ack_seq == _seq_for_intent:
+                    self._gnss_emit_ack_intent(
+                        _ack_seq, _ack_flags, _ack_details, pkt=_pkt)
+                    pending_acks.pop(_idx)
+                    break
+        for _ack_seq, _ack_flags, _ack_details in pending_acks:
             self._gnss_emit_ack_intent(_ack_seq, _ack_flags, _ack_details)
         handled = 0
         for pkt in packets:
@@ -964,14 +980,28 @@ class Bridge:
     def _gnss_event(self, **kw):
         kw["t"] = time.monotonic()
         self.gnss_events.append(kw)
+        # Keep the bounded diagnostic timeline visible even when a request
+        # never completes (for example an RPC-24 notification burst).
+        self._flush_status(force=True)
 
-    def _gnss_emit_ack_intent(self, ack_seq, flags, details):
+    def _gnss_emit_ack_intent(self, ack_seq, flags, details, pkt=None):
         """Transmit one session-owned TL acknowledgement intent.
 
         The session (TransportLayerSession) is the sole policy owner and does
         not allocate wire sequence numbers.  This function uses the one
         outbound TL sequence allocator owned by the bridge.
+
+        Firmware notifications marked INTERNAL or IGNORE_SEQID are addressed
+        to a receive-side stream decoder.  They are not part of the peer's
+        sequencing domain and must not be acknowledged by the transport.  The
+        live BCM47752 RPC-24 burst uses flags 0x280, so emitting a TL ACK for
+        each notification merely interleaves another frame into the kernel
+        SSP transaction stream.
         """
+        if pkt is not None and (pkt.get("internal") or pkt.get("ignore_seqid")):
+            self._gnss_event(ev="tl_ack_suppressed", seq=ack_seq, flags=flags,
+                             pkt_flags=pkt.get("flags"))
+            return False
         if _gnss_tl is None or self.tty_fd is None:
             return False
         try:
@@ -1807,10 +1837,11 @@ class Bridge:
         self.stats["time_sync"] = self.stats.get("time_sync", 0) + 1
         log("sent MSG2SSP_AP_MCU_SET_TIME (rpc32 tl seq=%d)" % (self.tx_seq - 1))
 
-    def _flush_status(self):
+    def _flush_status(self, force=False):
         """Bounded, token-free observability for the shared-owner RX path."""
         now = time.monotonic()
-        if now - getattr(self, "_last_status_flush", 0.0) < 1.0:
+        if (not force and
+                now - getattr(self, "_last_status_flush", 0.0) < 1.0):
             return
         self._last_status_flush = now
         try:
