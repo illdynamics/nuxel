@@ -127,6 +127,37 @@ F_EXT = 1 << 7
 F_INTERNAL = 1 << 8
 F_IGN_SEQ = 1 << 9
 
+def _decode_known_rpc(rpc_id, data):
+    """Best-effort decode of observed MCU reply/notification bodies.
+
+    Evidence-based only (OP XL live response map); never invents fields:
+      RPC-3  GetVersion reply        -> asic id LE32 first word (0x004775B0)
+      RPC-59 GetVersionExt reply     -> embedded ASCII library version string
+      RPC-24 transaction notification-> trailing NUL source-file name
+    """
+    data = bytes(data or b"")
+    if not data:
+        return None
+    out = {"rpc": rpc_id, "len": len(data)}
+    try:
+        if rpc_id == 0x03 and len(data) >= 4:
+            out["asic_id"] = "0x%08x" % int.from_bytes(data[:4], "little")
+        elif rpc_id == 0x3B:
+            text = bytes(b for b in data if 32 <= b < 127)
+            s = text.decode("ascii", "replace").strip()
+            if s:
+                out["version_text"] = s[:160]
+        elif rpc_id == 0x18:
+            blob = data.rstrip(b"\x00")
+            parts = blob.rsplit(b"\x00", 1)
+            cand = parts[-1]
+            if cand and all(32 <= b < 127 for b in cand):
+                out["source"] = cand.decode("ascii")[:64]
+    except Exception:
+        pass
+    return out
+
+
 RPC_SENSOR_REQUEST = 32   # IRpcSensorRequest_Data  (AP -> MCU)
 MSG2SSP_AP_MCU_SET_TIME = 0xFE  # kernel ssp_i2c.c::set_time()
 MSG2SSP_INST_CURRENT_TIMESTAMP = 0xA7  # kernel ssp_bbd.c::bbd_send_timestamp()
@@ -576,6 +607,7 @@ class Bridge:
         self._gnss_tl_bad = 0
         self._gnss_gnss_packets = 0
         self._gnss_gnss_rpcs = 0
+        self._gnss_rx_rpc_any = 0
         self._gnss_other_packets = 0
         self._gnss_last_rx_rpc = None
         self._tty_rx_seen = 0
@@ -830,11 +862,39 @@ class Bridge:
             except ValueError:
                 self._gnss_tl_bad += 1
                 continue
+            pending_now = getattr(self, "_gnss_pending", None) or {}
             for rpc_id, rpc_data in rpcs:
                 self._gnss_last_rx_rpc = rpc_id
+                self.stats["last_rx_rpc"] = rpc_id
+                self._gnss_rx_rpc_any += 1
+                self.stats["gnss_rx_rpc_any"] = self._gnss_rx_rpc_any
+                if pending_now.get("kind") == "probe" and rpc_id not in (
+                        RPC_SENSOR_REQUEST, RPC_SENSOR_RESPONSE):
+                    # Probe endpoint mapping: collect every non-sensor reply
+                    # record inside the probe window.  Spontaneous RPC-24
+                    # notifications also land here; the result carries them all
+                    # with arrival deltas so request-driven replies can be told
+                    # apart from autonomous bursts offline.  Raw capture only.
+                    rx_list = pending_now.setdefault("probe_rx", [])
+                    if len(rx_list) < 16:
+                        rx_list.append({
+                            "rpc_id": rpc_id,
+                            "n": len(rpc_data),
+                            "hex": bytes(rpc_data)[:512].hex(),
+                            "dt_ms": int((time.monotonic() - pending_now.get(
+                                "started", time.monotonic())) * 1000),
+                        })
+                    continue
                 if rpc_id not in (RPC_NAVIGATION_REQUEST,
                                   RPC_NAVIGATION_RESPONSE):
                     self._gnss_other_packets += 1
+                    decoded = _decode_known_rpc(rpc_id, rpc_data)
+                    ev = {"ev": "rx_rpc_other", "rpc": rpc_id,
+                          "n": len(rpc_data),
+                          "hex": bytes(rpc_data)[:64].hex()}
+                    if decoded:
+                        ev["decoded"] = decoded
+                    self._gnss_event(**ev)
                     continue
                 self._gnss_gnss_rpcs += 1
                 self.stats["gnss_rx_rpcs"] = self._gnss_gnss_rpcs
@@ -970,12 +1030,21 @@ class Bridge:
                     struct.pack("<H", len(chunk)) + chunk)
                 wire = _gnss_tl.build_frame(
                     tl_seq, record, F_RELIABLE, {F_RELIABLE: nxt})
-            elif pending.get("kind") == "nvram" and pending.get("nvram_chunks"):
+            elif pending.get("kind") in ("nvram", "bri") and pending.get("nvram_chunks"):
                 ci = pending.get("chunk_index", 0)
                 chunk = pending["nvram_chunks"][ci]
-                record = _gnss_tl.build_rpc_packet(
-                    RPC_NAVIGATION_REQUEST,
-                    struct.pack("<H", len(chunk)) + chunk)
+                if pending.get("kind") == "bri":
+                    payload = (struct.pack("<H", len(chunk))
+                               if pending.get("bri_u16_prefix", True) else b"") + chunk
+                    if pending.get("bri_rpc_id", RPC_NAVIGATION_REQUEST) is None:
+                        record = payload
+                    else:
+                        record = _gnss_tl.build_rpc_packet(
+                            int(pending["bri_rpc_id"]), payload)
+                else:
+                    record = _gnss_tl.build_rpc_packet(
+                        RPC_NAVIGATION_REQUEST,
+                        struct.pack("<H", len(chunk)) + chunk)
                 wire = _gnss_tl.build_frame(
                     tl_seq, record, F_RELIABLE, {F_RELIABLE: nxt})
             else:
@@ -1009,6 +1078,22 @@ class Bridge:
         if pending is None or time.monotonic() <= pending["deadline"]:
             return False
         try:
+            if pending.get("kind") == "probe":
+                replies = pending.get("probe_rx") or []
+                self._gnss_event(ev="timeout", kind="probe",
+                                 req_rpc=pending.get("bri_rpc_id"),
+                                 replies=len(replies))
+                self._publish_gnss_result({
+                    "token": pending["token"],
+                    "kind": "probe",
+                    "ok": True,
+                    "correlated": bool(replies),
+                    "req_rpc_id": pending.get("bri_rpc_id"),
+                    "replies": replies,
+                    "firmware_generation": pending.get(
+                        "firmware_generation"),
+                })
+                return True
             self._gnss_event(ev="timeout", kind=pending.get("kind"),
                              seq=pending.get("seq"),
                              rel=pending.get("reliable_seq"))
@@ -1029,7 +1114,7 @@ class Bridge:
             return
         if pending.get("kind") == "init":
             result = self._decode_gnss_init_response(pending, data)
-        elif pending.get("kind") == "nvram":
+        elif pending.get("kind") in ("nvram", "bri"):
             result = self._decode_gnss_nvram_response(pending, data)
         else:
             result = self._decode_gnss_version_response(pending, data)
@@ -1119,7 +1204,7 @@ class Bridge:
         blob = bytes(data)
         out = {
             "token": pending["token"],
-            "kind": "nvram",
+            "kind": pending.get("kind") or "nvram",
             "ok": True,
             "correlated": True,
             "firmware_generation": pending.get("firmware_generation"),
@@ -1171,23 +1256,48 @@ class Bridge:
             _json.dump(result, f)
         os.replace(tmp, GNSS_RESULT_PATH)
 
-    def _poll_tty_readable(self):
+    def _poll_tty_readable(self, timeout_ms=2):
         """Wait for either a peer frame or a ttyBCM receive packet.
 
         Polling the tty before sleeping keeps the receive loop from adding an
         avoidable wire-latency delay.  It is non-blocking and bounded.
+
+        ``timeout_ms`` is the idle wait.  The relay loop calls this with a short
+        timeout while work is flowing and a longer one when the shared owner is
+        idle; without that backoff an idle owner spins at ~500 Hz and pins a
+        core (observed live: 100% CPU for >60 min with no peer frames).
         """
-        if not hasattr(os, "poll"):
-            return
+        # ``os.poll`` does not exist on Linux; polling lives in the select
+        # module.  The old hasattr(os, "poll") guard was always False here, so
+        # this returned instantly every iteration and the idle backoff never
+        # slept (observed live: relay loop at ~2600 Hz / 100% CPU with zero
+        # ppoll syscalls in strace).  Use select.poll directly and guarantee a
+        # sleep fallback whenever polling cannot run or returns instantly.
         try:
             poller = __import__("select").poll()
+            fds = []
             if self.sensor_fd is not None:
+                os.fstat(self.sensor_fd)  # stale/closed fd -> OSError fallback
                 poller.register(self.sensor_fd, 1)
+                fds.append(self.sensor_fd)
             if self.tty_fd is not None:
+                os.fstat(self.tty_fd)
                 poller.register(self.tty_fd, 1)
-            poller.poll(2)
-        except (OSError, ValueError):
-            pass
+                fds.append(self.tty_fd)
+            if not fds:
+                time.sleep(timeout_ms / 1000.0)
+                return
+            events = poller.poll(timeout_ms)
+            if not events and timeout_ms > 0:
+                # Permanently-readable/hung-up character devices can make poll
+                # return immediately; still honour the idle interval so an idle
+                # shared owner never spins.
+                pass
+        except Exception as exc:
+            self._poll_err_count = getattr(self, "_poll_err_count", 0) + 1
+            if self.args.verbose and self._poll_err_count <= 5:
+                log("tty poll failed (%s); falling back to sleep" % exc)
+            time.sleep(timeout_ms / 1000.0)
 
     def _drain_gnss_ipc(self):
         """Handle one pending shared-owner GNSS version query (RPC-30).
@@ -1267,6 +1377,73 @@ class Bridge:
                     struct.pack("<H", len(chunk0)) + chunk0)
                 wire = _gnss_tl.build_frame(
                     tl_seq, record, F_RELIABLE, {F_RELIABLE: reliable_seq})
+            elif kind == "bri":
+                # Raw BRI-layer records exactly as the vendor GlMeSrdAsicinit
+                # hands them to its transport (0x48e330 0xe0-stuffer ->
+                # [this+136].vtable[+40] Send).  gpsd does NOT wrap them in a
+                # MEIF envelope; production puts them on a pipe owned by lhd,
+                # whose RpcEngine frames them onto the wire.  The RPC id and the
+                # u16 length prefix are therefore *unproven* for this channel, so
+                # both are request-selectable here to isolate the endpoint:
+                #   rpc_id=null -> no RPC record header at all (bare payload)
+                #   rpc_id=N    -> one {RpcId,RpcLen,data} record with id N
+                #   u16_prefix  -> vendor-style u16 LE length before the record
+                try:
+                    recs = [bytes.fromhex(str(r)) for r in (req.get("records_hex") or [])]
+                except (ValueError, TypeError):
+                    recs = []
+                if not recs or any(not r for r in recs):
+                    self._publish_gnss_result({
+                        "token": token, "ok": False,
+                        "error": "bri records_hex missing/invalid"})
+                    return
+                rpc_id = req.get("rpc_id", RPC_NAVIGATION_REQUEST)
+                u16_prefix = bool(req.get("u16_prefix", True))
+                if rpc_id is not None and not 0 <= int(rpc_id) <= 0x7FFF:
+                    self._publish_gnss_result({
+                        "token": token, "ok": False,
+                        "error": "rpc_id outside 0..32767"})
+                    return
+                nvram_chunks = recs
+                init_meif = None
+                init_chunks = None
+                chunk0 = recs[0]
+                payload = (struct.pack("<H", len(chunk0)) + chunk0) if u16_prefix else chunk0
+                if rpc_id is None:
+                    record = payload
+                else:
+                    record = _gnss_tl.build_rpc_packet(int(rpc_id), payload)
+                wire = _gnss_tl.build_frame(
+                    tl_seq, record, F_RELIABLE, {F_RELIABLE: reliable_seq})
+            elif kind == "probe":
+                # Bare RPC endpoint-mapping probe: one reliable frame carrying
+                # one {RpcId,RpcLen,payload} record with an arbitrary id and an
+                # optional payload.  Every non-sensor reply record inside the
+                # bounded window is collected (RX loop) and published on expiry;
+                # timeout publishes an explicit empty-reply result, never a
+                # fabricated response.
+                rpc_id = int(req.get("rpc_id", 0))
+                if not (0 <= rpc_id <= 0x7FFF):
+                    self._publish_gnss_result({
+                        "token": token, "ok": False,
+                        "error": "rpc_id outside 0..32767"})
+                    return
+                try:
+                    payload = bytes.fromhex(str(req.get("payload_hex") or ""))
+                except ValueError:
+                    self._publish_gnss_result({
+                        "token": token, "ok": False,
+                        "error": "probe payload_hex invalid"})
+                    return
+                u16_prefix = bool(req.get("u16_prefix", True))
+                wire_payload = ((struct.pack("<H", len(payload)) + payload)
+                                if u16_prefix else payload)
+                init_meif = None
+                init_chunks = None
+                nvram_chunks = None
+                record = _gnss_tl.build_rpc_packet(rpc_id, wire_payload)
+                wire = _gnss_tl.build_frame(
+                    tl_seq, record, F_RELIABLE, {F_RELIABLE: reliable_seq})
             elif kind == "init":
                 # Receiver-parameter transaction(s) from the recovered vendor
                 # walk: ``wire_hex`` is the records_to_wire stream of one
@@ -1325,12 +1502,17 @@ class Bridge:
                 "wire_len": len(wire),
                 "init_meif": init_meif,
                 "init_chunks": init_chunks,
-                "nvram_chunks": (nvram_chunks if kind == "nvram" else None),
+                "nvram_chunks": (nvram_chunks
+                                 if kind in ("nvram", "bri") else None),
+                "bri_rpc_id": (rpc_id if kind in ("bri", "probe") else None),
+                "bri_u16_prefix": bool(u16_prefix) if kind == "bri" else True,
                 "chunk_index": 0,
                 "meif_seq_on_wire": (seq & 0xFF00) | ((seq + 1) & 0xFF),
                 "firmware_generation": firmware_gen,
                 "started": time.monotonic(),
-                "deadline": time.monotonic() + 10.0,
+                "deadline": time.monotonic() + (
+                    float(req.get("wait") or 10.0) if kind == "probe"
+                    else 10.0),
             }
             self.stats["gnss_requests"] = self.stats.get("gnss_requests", 0) + 1
             self.stats["gnss_last_reliable_seq"] = reliable_seq
@@ -1538,7 +1720,17 @@ class Bridge:
         blocked_logged = False
         time_sync_done = False
         last_ts = 0.0
+        # Idle backoff for the shared owner (bounded, overridable for tests).
+        try:
+            self.idle_poll_ms = int(float(os.environ.get(
+                "NUXEL_SSP_IDLE_POLL_MS", "50")))
+        except ValueError:
+            self.idle_poll_ms = 50
+        if self.idle_poll_ms < 2:
+            self.idle_poll_ms = 2
         while not self.stopping:
+            before = (self.tx_seq, self.stats.get("peer_frames", 0),
+                      self._gnss_tl_packets, len(self.rx_buf))
             if (self.args.time_sync_trigger and not time_sync_done
                     and os.path.exists(self.args.time_sync_trigger)):
                 try:
@@ -1599,7 +1791,23 @@ class Bridge:
                     blocked_logged = True
                 elif self.args.verbose:
                     self.dump_state("periodic")
-            self._poll_tty_readable()
+            # Adaptive wait: poll tightly while the owner is doing work, and
+            # back off when it is idle so an idle shared MCU does not burn a
+            # core.  ``before``/``after`` compare every counter this loop can
+            # advance; any change means real work happened this iteration.
+            after = (self.tx_seq, self.stats.get("peer_frames", 0),
+                     self._gnss_tl_packets, len(self.rx_buf))
+            if after != before:
+                self._poll_tty_readable(2)
+            else:
+                wait_start = time.monotonic()
+                self._poll_tty_readable(self.idle_poll_ms)
+                # Hard floor: even if poll returns instantly (hung-up fds or a
+                # swallowed exception), an idle shared owner must not spin.
+                remaining_ms = self.idle_poll_ms - \
+                    (time.monotonic() - wait_start) * 1000.0
+                if remaining_ms > 0:
+                    time.sleep(remaining_ms / 1000.0)
 
         self.close_devices()
         write_phase("stopped")

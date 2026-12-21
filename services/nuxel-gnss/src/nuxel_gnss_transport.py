@@ -802,6 +802,81 @@ class SharedOwnerVersionClient:
             "firmware_generation": str(firmware_generation or ""),
         }, timeout=timeout)
 
+    def request_bri(
+        self,
+        *,
+        token: str,
+        seq: int,
+        records: List[bytes],
+        rpc_id: Optional[int] = 30,
+        u16_prefix: bool = True,
+        firmware_generation: str = "",
+        timeout: float = 10.0,
+    ) -> Dict:
+        """Ask the shared owner to emit raw BRI-layer records.
+
+        The vendor ``GlMeSrdAsicinit`` hands its 0xe0-stuffed BRI records straight
+        to the transport (0x48e330 -> ``[this+136].vtable[+40]`` Send) with no
+        MEIF envelope.  Production delivers them over a pipe owned by ``lhd``,
+        whose RpcEngine frames them onto the wire, so neither the RPC id nor the
+        u16 length prefix is proven for this channel.  Both are selectable here:
+        ``rpc_id=None`` emits no RPC record header at all (bare TL payload).
+        """
+        if not token or not isinstance(token, str):
+            raise TransportError("token required")
+        if type(seq) is not int or not 0 <= seq <= 0xFFFF:
+            raise TransportError("seq outside 0..65535")
+        if not records or not all(isinstance(r, (bytes, bytearray)) and r
+                                  for r in records):
+            raise TransportError("bri records required")
+        if rpc_id is not None and not (0 <= int(rpc_id) <= 0x7FFF):
+            raise TransportError("rpc_id outside 0..32767")
+        return self.request_document({
+            "token": token,
+            "kind": "bri",
+            "seq": seq,
+            "records_hex": [bytes(r).hex() for r in records],
+            "rpc_id": (None if rpc_id is None else int(rpc_id)),
+            "u16_prefix": bool(u16_prefix),
+            "firmware_generation": str(firmware_generation or ""),
+        }, timeout=timeout)
+
+    def request_probe(
+        self,
+        *,
+        token: str,
+        rpc_id: int,
+        payload: bytes = b"",
+        u16_prefix: bool = True,
+        wait: float = 4.0,
+        firmware_generation: str = "",
+        timeout: Optional[float] = None,
+    ) -> Dict:
+        """Ask the shared owner to emit one bare RPC endpoint-mapping probe.
+
+        A single reliable TL frame carrying one {RpcId,RpcLen,payload} record
+        with an arbitrary id.  The bridge collects every non-sensor reply
+        record inside a bounded window (``wait`` seconds) and publishes them
+        raw on expiry; timeout is an explicit empty-reply result, never a
+        fabricated response.  Used to map which RPC ids the running firmware
+        application actually answers (OP XL live evidence: version family
+        replies with request id + 3).
+        """
+        if not token or not isinstance(token, str):
+            raise TransportError("token required")
+        if not (0 <= int(rpc_id) <= 0x7FFF):
+            raise TransportError("rpc_id outside 0..32767")
+        return self.request_document({
+            "token": token,
+            "kind": "probe",
+            "seq": 0,
+            "rpc_id": int(rpc_id),
+            "payload_hex": bytes(payload).hex(),
+            "u16_prefix": bool(u16_prefix),
+            "wait": float(wait),
+            "firmware_generation": str(firmware_generation or ""),
+        }, timeout=(timeout if timeout is not None else wait + 2.0))
+
 
 def version_result(data: Dict) -> Optional[VersionResult]:
     """Strictly convert a bridge result document into ``VersionResult``.

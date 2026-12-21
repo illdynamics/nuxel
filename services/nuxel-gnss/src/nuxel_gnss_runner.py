@@ -453,6 +453,96 @@ def init_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False
     return 0 if ok else 1
 
 
+def bri_sweep(seq: int = 0, timeout: float = 6.0) -> int:
+    """Isolate the BRI endpoint by varying framing on vendor-exact records.
+
+    Static evidence (hash-matched DTK9 gpsd 50244738...): GlMeSrdAsicinit hands
+    its 0xe0-stuffed BRI records straight to ``[this+136].vtable[+40]`` Send via
+    the 0x48e330 stuffer, with no MEIF envelope.  gps.xml sets PortName="lhd" and
+    gpsd/lhd exchange bytes over named pipes (/.pipe.gpsd_to_lhd), so lhd's
+    RpcEngine — not gpsd — decides the wire RPC id.  That id is unproven, so this
+    sweep changes exactly one variable per transmission:
+
+      A rpc_id=30 + u16 len prefix   (the OP XXXIX baseline)
+      B rpc_id=30, no u16 prefix     (record is the whole RPC payload)
+      C rpc_id=None                  (no RPC record header; bare TL payload)
+      D/E/F rpc_id=5/46/55 + u16     (downloader-family ids)
+
+    Every variant sends the same vendor record, so any difference in the inbound
+    TL traffic is attributable to framing alone.  A pure ACK is recorded as such;
+    only a non-ACK RPC payload counts as a reply.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    _owner_dir = "/usr/libexec/nuxel"
+    if os.path.isdir(_owner_dir) and _owner_dir not in sys.path:
+        sys.path.insert(0, _owner_dir)
+    try:
+        from nuxel_gnss_transport import SharedOwnerVersionClient
+        from nuxel_mcu_owner import firmware_generation
+    except ImportError as exc:
+        log("BRI SWEEP UNAVAILABLE: %s" % exc)
+        return 2
+    if not os.path.exists(AUTH_GATE):
+        log("BRI SWEEP REFUSED: owner authorization gate absent (%s)" % AUTH_GATE)
+        return 1
+    if not os.path.exists(MCU_STATE) or not _json(MCU_STATE, {}).get(
+            "firmware_loaded"):
+        log("BRI SWEEP REFUSED: MCU firmware not loaded")
+        return 1
+    generation = ""
+    try:
+        generation = firmware_generation()
+    except Exception:
+        pass
+
+    # Vendor-exact records recovered from gpsd .rodata / inline immediates.
+    # Bri_RequestDebugSfr (0x489a08), asic family 2/3/4 -> rodata 0x155680 + 0xfc:
+    debug_sfr_pike = bytes.fromhex("ff00fd0954 0a00c0fc".replace(" ", ""))
+    # Bri_RequestDebugSfr, family 1 (single radio) inline immediates:
+    debug_sfr_single = bytes.fromhex("ff00fd1f" "95fc")
+    # Second BRI request in the same cluster (rodata 0x155776 + 0xfc):
+    sibling_pike = bytes.fromhex("ff00fd05" "55aa00ff" "fc")
+
+    variants = [
+        ("A", debug_sfr_pike, 30, True),
+        ("B", debug_sfr_pike, 30, False),
+        ("C", debug_sfr_pike, None, True),
+        ("D", debug_sfr_pike, 5, True),
+        ("E", debug_sfr_pike, 46, True),
+        ("F", sibling_pike, 30, True),
+        ("G", debug_sfr_single, 1, True),
+    ]
+    client = SharedOwnerVersionClient()
+    summary = []
+    for tag, rec, rpc_id, prefix in variants:
+        token = "bri%s-%d-%d" % (tag, seq, int(time.time() * 1000))
+        result = client.request_bri(token=token, seq=seq, records=[rec],
+                                   rpc_id=rpc_id, u16_prefix=prefix,
+                                   firmware_generation=generation,
+                                   timeout=timeout)
+        row = {
+            "tag": tag,
+            "record": rec.hex(),
+            "rpc_id": rpc_id,
+            "u16_prefix": prefix,
+            "ok": bool(result.get("ok")),
+            "correlated": bool(result.get("correlated")),
+            "error": result.get("error"),
+            "rx_len": result.get("nvram_rx_len", 0),
+            "rx_hex": result.get("nvram_rx_hex", ""),
+        }
+        summary.append(row)
+        log("BRI %s: %s" % (tag, json.dumps(row, sort_keys=True)))
+    replies = [r for r in summary if r["correlated"] or r["rx_len"]]
+    log("BRI SWEEP SUMMARY: %d variants, %d with firmware-originated bytes"
+        % (len(summary), len(replies)))
+    for r in replies:
+        log("  reply %s rpc_id=%s rx=%s" % (r["tag"], r["rpc_id"], r["rx_hex"]))
+    return 0 if replies else 1
+
+
 def nvram_send(seq: int = 0, timeout: float = 10.0) -> int:
     """Send the BRI-layer NV-RAM word-7 read (Bri_RequestNvRamWord7) via the owner.
 
@@ -579,6 +669,107 @@ def acquire(duration: float, capture_dir: str) -> int:
 # Compatibility for existing callers; placement is never an acceptance gate.
 outdoor = acquire
 
+# --------------------------------------------------------------------------- #
+# RPC endpoint-mapping probe sweep (OP XL)
+# --------------------------------------------------------------------------- #
+
+PROBE_EVIDENCE_DIR = "/var/lib/nuxel/evidence/opxl"
+
+
+def _parse_id_spec(spec):
+    """Parse '0-63', '1,5,9' or mixed into a bounded list of RPC ids."""
+    ids = []
+    for part in str(spec).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            lo_s, hi_s = part.split("-", 1)
+            lo, hi = int(lo_s, 0), int(hi_s, 0)
+            if lo > hi:
+                lo, hi = hi, lo
+            ids.extend(range(lo, min(hi, lo + 255) + 1))
+        else:
+            ids.append(int(part, 0))
+    return [i for i in ids if 0 <= i <= 0x7FFF][:512]
+
+
+def rpc_probe(ids_spec, payload_hex="", wait=3.0):
+    """Map which RPC ids the running firmware application answers.
+
+    Each id is sent as one bare reliable RPC record through the sole shared
+    owner.  The bridge collects every non-sensor reply inside a bounded window;
+    spontaneous RPC-24 notifications are carried too and flagged offline by
+    their repeating id/period, never silently merged into a request reply.
+    """
+    _owner_dir = "/usr/libexec/nuxel"
+    if os.path.isdir(_owner_dir) and _owner_dir not in sys.path:
+        sys.path.insert(0, _owner_dir)
+    try:
+        from nuxel_gnss_transport import SharedOwnerVersionClient
+        from nuxel_mcu_owner import firmware_generation
+    except ImportError as exc:
+        log("RPC PROBE UNAVAILABLE: %s" % exc)
+        return 2
+    if not os.path.exists(AUTH_GATE):
+        log("RPC PROBE REFUSED: owner authorization gate absent (%s)"
+            % AUTH_GATE)
+        return 1
+    if not os.path.exists(MCU_STATE) or not _json(MCU_STATE, {}).get(
+            "firmware_loaded"):
+        log("RPC PROBE REFUSED: MCU firmware not loaded")
+        return 1
+    ids = _parse_id_spec(ids_spec)
+    if not ids:
+        log("RPC PROBE REFUSED: empty id spec %r" % (ids_spec,))
+        return 2
+    try:
+        payload = bytes.fromhex(payload_hex) if payload_hex else b""
+    except ValueError:
+        log("RPC PROBE REFUSED: payload_hex invalid")
+        return 2
+    generation = ""
+    try:
+        generation = firmware_generation()
+    except Exception:
+        pass
+    client = SharedOwnerVersionClient()
+    rows = []
+    correlated = 0
+    for rid in ids:
+        token = "probe-%d-%d" % (rid, int(time.time() * 1000))
+        result = client.request_probe(token=token, rpc_id=rid,
+                                      payload=payload, wait=wait)
+        row = {"rpc_id": rid}
+        replies = result.get("replies") or []
+        if result.get("correlated"):
+            correlated += 1
+            row["replies"] = replies
+            summary = ", ".join("rpc-%d(%dB@%dms)" % (r.get("rpc_id"),
+                                                      r.get("n", 0),
+                                                      r.get("dt_ms", -1))
+                                for r in replies)
+            log("PROBE rpc-%d -> REPLIES: %s" % (rid, summary))
+        else:
+            row["error"] = result.get("error", "no reply")
+            log("PROBE rpc-%d -> no reply (%s)" % (rid, row["error"]))
+        rows.append(row)
+    out_path = os.path.join(PROBE_EVIDENCE_DIR,
+                            "rpc-sweep-%d.json" % int(time.time()))
+    try:
+        os.makedirs(PROBE_EVIDENCE_DIR, exist_ok=True)
+        with open(out_path, "w") as fh:
+            json.dump({"boot_probe": True, "ids": ids,
+                       "payload_hex": payload.hex(), "wait": wait,
+                       "correlated_count": correlated,
+                       "rows": rows}, fh, indent=1)
+        log("RPC PROBE evidence written to %s" % out_path)
+    except OSError as exc:
+        log("RPC PROBE evidence write failed: %s" % exc)
+    log("RPC PROBE SUMMARY: %d/%d ids produced replies" % (correlated, len(ids)))
+    return 0 if correlated else 1
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         prog="nuxel-gnss-runner",
@@ -606,8 +797,20 @@ def main(argv=None) -> int:
                     help="with --init-send: append the verified Pike SAT init transaction (SAT 6/6)")
     ap.add_argument("--sat-send", action="store_true",
                     help="send the verified Pike satellite-init transaction (SAT 6/6)")
+    ap.add_argument("--bri-sweep", action="store_true",
+                    help="vary BRI framing (RPC id / u16 prefix / bare payload) "
+                         "on vendor-exact records to isolate the endpoint")
     ap.add_argument("--nvram-send", action="store_true",
                     help="send the BRI-layer NV-RAM word-7 read via the sole owner")
+    ap.add_argument("--rpc-probe", action="store_true",
+                    help="map which RPC ids the running firmware answers "
+                         "(bare reliable records through the sole owner)")
+    ap.add_argument("--probe-ids", default="0-63",
+                    help="comma/range id spec for --rpc-probe (default 0-63)")
+    ap.add_argument("--probe-payload", default="",
+                    help="optional hex payload inside each probe record")
+    ap.add_argument("--probe-wait", type=float, default=3.0,
+                    help="per-probe reply collection window seconds (<=10)")
     ap.add_argument("--seq", type=int, default=0,
                     help="RPC/MEIF sequence for --version-query")
     ap.add_argument("--duration", type=float, default=60.0,
@@ -618,7 +821,7 @@ def main(argv=None) -> int:
 
     selected = [m for m in ("preflight", "dry_run", "acquire", "version_query",
                             "init_send", "rf_send", "dr_send", "sat_send",
-                            "nvram_send")
+                            "bri_sweep", "nvram_send", "rpc_probe")
                 if getattr(args, m)]
     if len(selected) != 1:
         ap.print_help()
@@ -643,8 +846,13 @@ def main(argv=None) -> int:
         return dr_send(args.seq, args.duration)
     if args.sat_send:
         return sat_send(args.seq, args.duration)
+    if args.bri_sweep:
+        return bri_sweep(args.seq, min(args.duration, 8.0))
     if args.nvram_send:
         return nvram_send(args.seq, args.duration)
+    if args.rpc_probe:
+        return rpc_probe(args.probe_ids, args.probe_payload,
+                         min(max(args.probe_wait, 0.5), 10.0))
     return 2
 
 

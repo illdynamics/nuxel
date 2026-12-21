@@ -292,3 +292,118 @@ class TestSendInitRequest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SharedOwnerNvramBriTests(unittest.TestCase):
+    def test_request_nvram_returns_kind_nvram_document(self):
+        """Regression: request_bri was inserted into request_nvram's body and
+        dropped its return (client got None).  The nvram path must submit a
+        kind=nvram document with the record hex."""
+        import json, os, tempfile, threading, time
+        from nuxel_gnss_transport import SharedOwnerVersionClient
+        with tempfile.TemporaryDirectory() as d:
+            req = os.path.join(d, "request.json")
+            res = os.path.join(d, "result.json")
+            client = SharedOwnerVersionClient(req, res, sleep=time.sleep)
+            seen = {}
+
+            def fake_bridge():
+                for _ in range(500):
+                    if os.path.exists(req):
+                        with open(req) as f:
+                            doc = json.load(f)
+                        seen.update(doc)
+                        os.unlink(req)
+                        with open(res, "w") as f:
+                            json.dump({"token": doc["token"], "ok": True,
+                                       "correlated": False}, f)
+                        return
+                    time.sleep(0.005)
+
+            t = threading.Thread(target=fake_bridge)
+            t.start()
+            out = client.request_nvram(token="nv1", seq=7,
+                                       records=[b"\xff\x00\xfd\x09\x54\x0a\x00\xc0\xfc"],
+                                       firmware_generation="g1", timeout=2)
+            t.join()
+            assert out["ok"] is True and out["token"] == "nv1"
+            assert seen.get("kind") == "nvram"
+            assert seen.get("records_hex") == ["ff00fd0954 0a00c0fc".replace(" ", "")]
+
+    def test_request_bri_returns_kind_bri_document(self):
+        import json, os, tempfile, threading, time
+        from nuxel_gnss_transport import SharedOwnerVersionClient
+        with tempfile.TemporaryDirectory() as d:
+            req = os.path.join(d, "request.json")
+            res = os.path.join(d, "result.json")
+            client = SharedOwnerVersionClient(req, res, sleep=time.sleep)
+            seen = {}
+
+            def fake_bridge():
+                for _ in range(500):
+                    if os.path.exists(req):
+                        with open(req) as f:
+                            doc = json.load(f)
+                        seen.update(doc)
+                        os.unlink(req)
+                        with open(res, "w") as f:
+                            json.dump({"token": doc["token"], "ok": True,
+                                       "correlated": False}, f)
+                        return
+                    time.sleep(0.005)
+
+            t = threading.Thread(target=fake_bridge)
+            t.start()
+            out = client.request_bri(token="bri1", seq=8,
+                                     records=[b"\xff\x00\xfd\x1f\x95\xfc"],
+                                     rpc_id=None, u16_prefix=True,
+                                     firmware_generation="g1", timeout=2)
+            t.join()
+            assert out["ok"] is True and out["token"] == "bri1"
+            assert seen.get("kind") == "bri"
+            assert seen.get("rpc_id") is None
+
+
+def test_request_probe_returns_kind_probe_document():
+    """request_probe submits a kind=probe document with id/payload/wait."""
+    import json, os, tempfile, threading, time
+    from nuxel_gnss_transport import SharedOwnerVersionClient
+    with tempfile.TemporaryDirectory() as d:
+        req = os.path.join(d, "request.json")
+        res = os.path.join(d, "result.json")
+        client = SharedOwnerVersionClient(req, res, sleep=time.sleep)
+        seen = {}
+
+        def fake_bridge():
+            for _ in range(500):
+                if os.path.exists(req):
+                    with open(req) as f:
+                        doc = json.load(f)
+                    seen.update(doc)
+                    os.unlink(req)
+                    with open(res, "w") as f:
+                        json.dump({"token": doc["token"], "ok": True,
+                                   "correlated": False}, f)
+                    return
+                time.sleep(0.005)
+
+        t = threading.Thread(target=fake_bridge)
+        t.start()
+        out = client.request_probe(token="p1", rpc_id=30, payload=b"\xfe\xfc",
+                                   wait=2.0)
+        t.join()
+        assert out["ok"] is True and out["token"] == "p1"
+        assert seen.get("kind") == "probe"
+        assert seen.get("rpc_id") == 30
+        assert seen.get("payload_hex") == "fefc"
+        assert seen.get("wait") == 2.0
+
+
+def test_request_probe_rejects_bad_rpc_id():
+    from nuxel_gnss_transport import SharedOwnerVersionClient, TransportError
+    client = SharedOwnerVersionClient("/tmp/x-req.json", "/tmp/x-res.json")
+    try:
+        client.request_probe(token="p2", rpc_id=0x8001)
+        raise AssertionError("expected TransportError")
+    except TransportError:
+        pass

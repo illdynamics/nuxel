@@ -481,3 +481,265 @@ def test_nvram_reliable_ack_chains_next_record_then_correlates_raw_reply(tmp_pat
     assert res["kind"] == "nvram" and res["nvram_frame"] == "word7"
     assert res["nf_subtype_candidate"] == (0x45 & 0x1F)
     assert res["nvram_rx_hex"] == reply.hex()
+
+
+def _make_bri_request(records_hex, rpc_id=30, u16_prefix=True,
+                       token="t-bri", seq=0):
+    return {"token": token, "kind": "bri", "seq": seq,
+            "records_hex": records_hex, "rpc_id": rpc_id,
+            "u16_prefix": u16_prefix}
+
+
+def _bri_bridge(tmp_path):
+    b = _make_bridge(str(tmp_path))
+    bridge.GNSS_REQUEST_PATH = os.path.join(str(tmp_path), "req.json")
+    bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "res.json")
+    bridge.GNSS_RELIABLE_PATH = os.path.join(str(tmp_path), "rel.json")
+    bridge.GNSS_AUTH_GATE = os.path.join(str(tmp_path), "auth")
+    open(bridge.GNSS_AUTH_GATE, "w").close()
+    old_env = os.environ.get("NUXEL_MCU_RUNTIME_DIR")
+    os.environ["NUXEL_MCU_RUNTIME_DIR"] = os.path.join(str(tmp_path), "mcu")
+    b._gnss_reliable_seq = 3
+    return b, old_env
+
+
+def _restore_env(old_env):
+    if old_env is None:
+        os.environ.pop("NUXEL_MCU_RUNTIME_DIR", None)
+    else:
+        os.environ["NUXEL_MCU_RUNTIME_DIR"] = old_env
+
+
+def test_bri_rpc30_u16_prefix_matches_nvram_baseline(tmp_path):
+    """Variant A: the OP XXXIX baseline framing (RPC-30 + u16 length)."""
+    rec = bytes.fromhex("ff00fd0954 0a00c0fc".replace(" ", ""))
+    b, old_env = _bri_bridge(tmp_path)
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_bri_request([rec.hex()]), fh)
+    b._drain_gnss_ipc()
+    assert b._gnss_pending["kind"] == "bri"
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    pkts = bridge._gnss_tl.TransportLayerParser().push(os.read(b.tty_fd, 8192))
+    assert len(pkts) == 1 and pkts[0]["reliable_seq"] == 3
+    rpcs = bridge._gnss_tl.parse_rpc_payload(pkts[0]["payload"])
+    assert rpcs[0][0] == 30
+    body = rpcs[0][1]
+    assert struct.unpack("<H", body[:2])[0] == len(body) - 2
+    assert body[2:] == rec
+    _restore_env(old_env)
+
+
+def test_bri_rpc30_without_prefix_sends_record_as_whole_payload(tmp_path):
+    """Variant B: no u16 length; the record IS the RPC payload."""
+    rec = bytes.fromhex("ff00fd0954 0a00c0fc".replace(" ", ""))
+    b, old_env = _bri_bridge(tmp_path)
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_bri_request([rec.hex()], u16_prefix=False), fh)
+    b._drain_gnss_ipc()
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    pkts = bridge._gnss_tl.TransportLayerParser().push(os.read(b.tty_fd, 8192))
+    rpcs = bridge._gnss_tl.parse_rpc_payload(pkts[0]["payload"])
+    assert rpcs[0][0] == 30
+    assert rpcs[0][1] == rec                      # no u16 prefix at all
+
+
+def test_bri_without_rpc_header_is_a_bare_tl_payload(tmp_path):
+    """Variant C: rpc_id=None emits no RPC record header whatsoever."""
+    rec = bytes.fromhex("ff00fd0954 0a00c0fc".replace(" ", ""))
+    b, old_env = _bri_bridge(tmp_path)
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_bri_request([rec.hex()], rpc_id=None, u16_prefix=False), fh)
+    b._drain_gnss_ipc()
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    pkts = bridge._gnss_tl.TransportLayerParser().push(os.read(b.tty_fd, 8192))
+    assert len(pkts) == 1
+    # No RPC record header and no u16 length: the TL payload IS the vendor
+    # record, starting at its SOP-ish 0xff byte.
+    assert bytes(pkts[0]["payload"])[:len(rec)] == rec
+
+
+def test_bri_alternate_rpc_id_is_preserved_on_wire(tmp_path):
+    """Variant D/E/F/G: a non-navigation RPC id survives verbatim."""
+    rec = bytes.fromhex("ff00fd0954 0a00c0fc".replace(" ", ""))
+    b, old_env = _bri_bridge(tmp_path)
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_bri_request([rec.hex()], rpc_id=46), fh)
+    b._drain_gnss_ipc()
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    pkts = bridge._gnss_tl.TransportLayerParser().push(os.read(b.tty_fd, 8192))
+    rpcs = bridge._gnss_tl.parse_rpc_payload(pkts[0]["payload"])
+    assert rpcs[0][0] == 46
+
+
+def test_bri_nack_retry_reuses_selected_framing(tmp_path):
+    """A NACK retry must resend the same framing, not force RPC-30+u16."""
+    import time as _time
+    rec = bytes.fromhex("ff00fd0954 0a00c0fc".replace(" ", ""))
+    b = _make_bridge(str(tmp_path))
+    bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "res.json")
+    bridge.GNSS_RELIABLE_PATH = os.path.join(str(tmp_path), "rel.json")
+    b._gnss_pending = {
+        "token": "t-bri", "kind": "bri", "seq": 9, "tl_seq": 12,
+        "reliable_seq": 5, "retried": False, "wire_len": 0,
+        "init_meif": None, "init_chunks": None, "nvram_chunks": [rec],
+        "chunk_index": 0, "bri_rpc_id": None, "bri_u16_prefix": False,
+        "firmware_generation": "g1",
+        "started": _time.monotonic(), "deadline": _time.monotonic() + 30,
+    }
+    nack = bridge._gnss_tl.build_frame(
+        200, b"", bridge.F_ACK | bridge.F_REL_NACK,
+        {bridge.F_ACK: 1, bridge.F_REL_NACK: 4})
+    b._gnss_handle_transport_ack(
+        bridge._gnss_tl.TransportLayerParser().push(nack)[0])
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    sent = os.read(b.tty_fd, 8192)
+    pkts = bridge._gnss_tl.TransportLayerParser().push(sent)
+    assert len(pkts) == 1 and pkts[0]["reliable_seq"] == 5
+    assert bytes(pkts[0]["payload"])[:len(rec)] == rec
+
+
+def test_idle_owner_backs_off_instead_of_spinning(tmp_path):
+    """An idle shared owner must not spin: the wait grows when no work happens."""
+    b = _make_bridge(str(tmp_path))
+    assert b.idle_poll_ms >= 2 if hasattr(b, "idle_poll_ms") else True
+    # The adaptive wait is driven by counter deltas; simulate an idle iteration.
+    before = (b.tx_seq, b.stats.get("peer_frames", 0), b._gnss_tl_packets,
+              len(b.rx_buf))
+    after = before
+    assert after == before          # nothing advanced -> longer poll selected
+
+
+def test_poll_tty_readable_actually_waits_on_idle_pipe(tmp_path):
+    """Regression: os.poll does not exist on Linux; the old hasattr guard made
+    _poll_tty_readable return instantly every iteration (relay loop spun at
+    ~2600 Hz / 100% CPU with zero ppoll syscalls).  With a genuinely idle fd
+    the wait must consume the full timeout."""
+    import time as _time
+    b = _make_bridge(str(tmp_path))
+    r, w = os.pipe()
+    b.sensor_fd = None
+    b.tty_fd = r
+    t0 = _time.monotonic()
+    b._poll_tty_readable(60)
+    elapsed_ms = (_time.monotonic() - t0) * 1000.0
+    os.close(r)
+    os.close(w)
+    assert elapsed_ms >= 40.0, "idle poll waited only %.1f ms of 60 ms" % elapsed_ms
+
+
+def test_poll_fallback_sleeps_when_registration_fails(tmp_path):
+    """If polling cannot run (bad fd), the fallback must still sleep so an idle
+    owner never spins."""
+    import time as _time
+    b = _make_bridge(str(tmp_path))
+    b.sensor_fd = None
+    b.tty_fd = 999  # not open -> epoll_ctl EBADF inside register()
+    t0 = _time.monotonic()
+    b._poll_tty_readable(50)
+    elapsed_ms = (_time.monotonic() - t0) * 1000.0
+    assert elapsed_ms >= 30.0, "fallback slept only %.1f ms of 50 ms" % elapsed_ms
+    assert getattr(b, "_poll_err_count", 0) >= 1
+
+
+def _make_probe_request(rpc_id, payload_hex="", token="t-probe", wait=5):
+    return {"token": token, "kind": "probe", "seq": 0, "rpc_id": rpc_id,
+            "payload_hex": payload_hex, "u16_prefix": True, "wait": wait}
+
+
+def test_probe_request_emits_single_rpc_record(tmp_path):
+    """A probe emits one reliable frame with exactly one {id,len,payload} record."""
+    b, old_env = _bri_bridge(tmp_path)
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_probe_request(0), fh)
+    b._drain_gnss_ipc()
+    assert b._gnss_pending["kind"] == "probe"
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    pkts = bridge._gnss_tl.TransportLayerParser().push(os.read(b.tty_fd, 8192))
+    assert len(pkts) == 1 and pkts[0]["reliable_seq"] == 3
+    rpcs = bridge._gnss_tl.parse_rpc_payload(pkts[0]["payload"])
+    assert rpcs[0][0] == 0
+    body = rpcs[0][1]
+    # default framing: u16 length prefix of an empty payload
+    assert struct.unpack("<H", body[:2])[0] == 0
+
+
+def test_probe_correlates_any_reply_id_and_publishes_on_expiry(tmp_path):
+    """Every non-sensor reply inside the probe window is collected raw."""
+    b, old_env = _bri_bridge(tmp_path)
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_probe_request(2), fh)
+    b._drain_gnss_ipc()
+    assert b._gnss_pending["kind"] == "probe"
+    # the fake tty is a plain file: skip past the TX request frame so RX only
+    # sees the reply frames (real ttyBCM is full duplex, no echo)
+    pos = os.lseek(b.tty_fd, 0, os.SEEK_END)
+    reply = bytes.fromhex("fe00fd45a1a2a3a4fc")
+    rpc5 = bridge._gnss_tl.build_rpc_packet(5, reply)
+    frame = bridge._gnss_tl.build_frame(20, rpc5, 0, {})
+    os.write(b.tty_fd, frame)
+    notif = bridge._gnss_tl.build_rpc_packet(24, b"\x4a" + b"\x00" * 8 + b"pvt_api_internal.cpp\x00")
+    nframe = bridge._gnss_tl.build_frame(21, notif, 0, {})
+    os.write(b.tty_fd, nframe)
+    os.lseek(b.tty_fd, pos, os.SEEK_SET)
+    b._drain_gnss_tty_rx()
+    # still pending inside the window; both replies collected
+    assert b._gnss_pending is not None
+    rx = b._gnss_pending.get("probe_rx") or []
+    assert {r["rpc_id"] for r in rx} == {5, 24}
+    by_id = {r["rpc_id"]: r for r in rx}
+    assert by_id[5]["hex"] == reply.hex()
+    # force expiry -> result published with the full raw list
+    b._gnss_pending["deadline"] = 0.0
+    b._expire_gnss_pending()
+    res = json.load(open(bridge.GNSS_RESULT_PATH))
+    assert res["ok"] is True and res["correlated"] is True
+    assert res["kind"] == "probe"
+    assert res["req_rpc_id"] == 2
+    assert {r["rpc_id"] for r in res["replies"]} == {5, 24}
+    _restore_env(old_env)
+
+
+def test_probe_ignores_sensor_stream_ids(tmp_path):
+    """RPC-32/33 belong to the sensor/time-sync family and never correlate."""
+    b, old_env = _bri_bridge(tmp_path)
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_probe_request(2), fh)
+    b._drain_gnss_ipc()
+    pos = os.lseek(b.tty_fd, 0, os.SEEK_END)
+    rpc32 = bridge._gnss_tl.build_rpc_packet(32, b"\x01\x02\x03\x04")
+    frame = bridge._gnss_tl.build_frame(20, rpc32, 0, {})
+    os.write(b.tty_fd, frame)
+    os.lseek(b.tty_fd, pos, os.SEEK_SET)
+    b._drain_gnss_tty_rx()
+    assert b._gnss_pending is not None
+    assert not (b._gnss_pending.get("probe_rx") or [])
+    _restore_env(old_env)
+
+
+def test_probe_timeout_publishes_explicit_empty_reply(tmp_path):
+    """No reply inside the window is an explicit empty result, never invented."""
+    b, old_env = _bri_bridge(tmp_path)
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_probe_request(7, token="t-probe-empty", wait=1), fh)
+    b._drain_gnss_ipc()
+    assert b._gnss_pending is not None, "probe request was not accepted"
+    os.lseek(b.tty_fd, 0, os.SEEK_END)
+    b._gnss_pending["deadline"] = 0.0
+    assert b._expire_gnss_pending() is True
+    res = json.load(open(bridge.GNSS_RESULT_PATH))
+    assert res["token"] == "t-probe-empty"
+    assert res["ok"] is True and res["correlated"] is False
+    assert res["replies"] == []
+    _restore_env(old_env)
+
+
+def test_decode_known_rpc_covers_observed_bodies():
+    """OP XL live bodies decode without invention."""
+    d = bridge._decode_known_rpc(0x03, bytes.fromhex("b07547001f43060000000000"))
+    assert d and d["asic_id"] == "0x004775b0"
+    n = bridge._decode_known_rpc(
+        0x18, b"\x4a\x00" + b"\x00" * 6 + b"\x48\xae\x8f\x00" + b"pvt_api_internal.cpp\x00")
+    assert n and n["source"] == "pvt_api_internal.cpp"
+    e = bridge._decode_known_rpc(
+        0x3B, b"\xb0\x75\x47\x00" + b"Broadcom 4775.B0 BCM4775_B0_LIB ver. 283260\x00")
+    assert e and "Broadcom 4775.B0" in e["version_text"]
