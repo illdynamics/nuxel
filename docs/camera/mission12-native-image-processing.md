@@ -238,3 +238,23 @@ zero errors. Normal-light optical calibration is `DEFERRED_BY_OWNER`; all
 profiles remain `calibrated:false`. The final ISP's rear-main 600-second
 GStreamer delivery fell to 22.89 FPS, so earlier baseline endurance does not
 qualify this artifact. See the reconnect escalation report.
+
+## Recovered final-artifact cycle result
+
+The previously interrupted private `/root/cam-m12-final/qual-final/cycles-50.json`
+is now confirmed complete on boot `acc5a30a-2d49-4a83-9819-2b08867fb0f9`.
+All 50 starts delivered real frames. Strict six-second full-window acceptance
+passed 44/50; separate steady-rate acceptance passed 47/50. Strict/steady by
+eye: rear main 9/10 and 10/10; rear wide 10/10 and 10/10; rear telephoto
+10/10 and 10/10; front main 9/10 and 9/10; front auxiliary 6/10 and 9/10.
+Startup latency ranged 0.078–0.250 s. The front-auxiliary 15-second repair
+passed, while the front-main six-second repair failed. This preserves the
+original failures and does not count the job as 50 successful cycles.
+
+The selected private manifest, rather than the earlier `after/validation.json`,
+is the authority for 25 logged unique final RAW/JPEG pairs. Those prove
+capture and encoding under current dark conditions. The final installed ISP
+`e7927f89…` still fails GStreamer reconnect and rear-main 600-second
+endurance (22.89 FPS); the five earlier 600-second rates belong to the prior
+ISP. `MISSION_12_ENGINEERING_PASS` remains unclaimed. Normal-light optical
+qualification is `DEFERRED_BY_OWNER`, with all profiles `calibrated:false`.

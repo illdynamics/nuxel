@@ -46,3 +46,14 @@ achieved about 29.98, 30.00, 30.04, 30.24 and 24.005 FPS for rear main,
 rear wide, rear tele, front main and front aux respectively. These predate
 the installed ISP `e7927f89…`. Its rear-main 600-second result is 22.89 FPS
 and its GStreamer reconnect regression fails; engineering endurance is open.
+
+The recovered final-artifact checkpoint contains 50/50 starts with frames,
+44/50 strict full-window passes and 47/50 separate steady-rate passes.
+Per-eye strict/steady counts are rear main 9/10 and 10/10, rear ultrawide
+10/10 and 10/10, rear telephoto 10/10 and 10/10, front main 9/10 and 9/10,
+front auxiliary 6/10 and 9/10. Measured startup latency is 0.078–0.250 s.
+These are final ISP `e7927f89…` results; the five baseline 600-second FPS
+figures in the table above belong to the earlier ISP. The final ISP rear-main
+600-second GStreamer run failed at 22.89 FPS. Capture/encoding is verified
+at 25/25 selected logged pairs; engineering endurance and full cycle
+acceptance are open. Normal-light optics remain `DEFERRED_BY_OWNER`.

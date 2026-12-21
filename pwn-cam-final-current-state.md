@@ -1607,3 +1607,15 @@ minimal native consumer reached 29.6 FPS and zero busy events. See
 `docs/camera/mission12-reconnect-escalation.md`. No production binary,
 PipeWire, GNSS service, camera app, boot or flash was changed during this
 comparison. Engineering PASS is not established.
+
+### Final checkpoint recovered, 2026-12-21
+
+The private final-artifact cycle job completed on boot
+`acc5a30a-2d49-4a83-9819-2b08867fb0f9`: 50/50 starts delivered frames,
+47/50 passed steady rate, and 44/50 passed the strict six-second window.
+Strict/steady passes by role: rear main 9/10 and 10/10; rear wide 10/10 and
+10/10; rear telephoto 10/10 and 10/10; front main 9/10 and 9/10; front
+auxiliary 6/10 and 9/10. Startup latency was 0.078–0.250 s. The selected
+private manifest has 25/25 logged unique RAW/JPEG pairs. The final ISP's
+GStreamer endurance and reconnect failures remain; engineering PASS is not
+established. Daylight optical qualification is `DEFERRED_BY_OWNER`.

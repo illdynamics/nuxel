@@ -24,3 +24,9 @@ optical checks on the already deployed five-eye stack:
 
 The dark-room capture collection proves capture and encoding functionality
 only; it does not satisfy this optical gate.
+
+Engineering qualification is still open independently of daylight: the
+final-artifact GStreamer endurance/reconnect regression and failed strict
+start/stop cycles must be fixed before claiming
+`MISSION_12_ENGINEERING_PASS`. Daylight follow-up should reuse completed
+capture provenance and processing tests without repeating the full mission.

@@ -2739,3 +2739,21 @@ Camera app is not the sole cause; GStreamer input ownership is implicated but
 first wrong transition is unproven. Offline continuation tests 5 passed,
 1 platform skip. All test workers exited, same boot, camera and audio
 services active. No production modification; owner daylight gate deferred.
+
+## 2026-12-21 — final checkpoint recovery
+
+Read-only inspection confirmed `qual-final/cycles-50.json` `complete:true`
+on boot `acc5a30a-2d49-4a83-9819-2b08867fb0f9`. Fifty starts delivered
+frames; strict full-window passes 44/50, separate steady-rate passes 47/50.
+Per-role strict/steady: rear main 9/10, 10/10; rear wide 10/10, 10/10; rear
+telephoto 10/10, 10/10; front main 9/10, 9/10; front auxiliary 6/10, 9/10.
+Startup latency 0.078–0.250 s. Saved front-auxiliary 15 s repair passed;
+saved front-main six-second repair failed. The private selected manifest has
+25 logged unique RAW/JPEG pairs. Host continuation suite: 5 passed, 1
+platform skip; provider suite: 10 passed, 4 platform skips. Installed ISP
+and still-library hashes remained `e7927f89…` and `3de682be…`; same #18
+boot. Idle CmaFree 105244 kB and MemAvailable 5849408 kB at sample. Only
+the pre-existing NetworkManager-wait-online unit was failed. No production
+change, reboot, flash or PipeWire replacement. Engineering PASS remains
+blocked by final-artifact GStreamer endurance/reconnect and failed cycles;
+daylight optics `DEFERRED_BY_OWNER`.

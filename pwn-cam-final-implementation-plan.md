@@ -1004,3 +1004,15 @@ Correct the first mismatched transition, then rerun the six final-artifact
 60-second runs, five 600-second runs, reconnect and application compatibility.
 Keep the 25 logged dark-room captures as encoding evidence; normal-light
 visual calibration is `DEFERRED_BY_OWNER`.
+
+### Recovered final-artifact checkpoint, 2026-12-21
+
+The private 50-cycle checkpoint is complete: all starts delivered frames,
+47 steady-rate passes, 44 strict full-window passes, and startup separately
+measured at 0.078–0.250 s. The final ISP's rear-main 600 s GStreamer run
+delivered 13,736 buffers (22.89 FPS); isolated GStreamer reconnect failed
+while native PipeWire reconnect passed. Trace actual GStreamer/PipeWire busy
+reference transitions, correct the first mismatch, then rerun the affected
+final-artifact endurance, failed cycles, reconnect and app compatibility.
+The selected 25 captures and five baseline 600 s tests remain saved; avoid
+unnecessary repeats. Daylight-only optics remain `DEFERRED_BY_OWNER`.
