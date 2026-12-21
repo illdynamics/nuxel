@@ -148,10 +148,11 @@ int main(void) {
 #include <string.h>
 #define V4L2_CID_EXPOSURE 0x00980911
 #define V4L2_CID_ANALOGUE_GAIN 0x009e0903
-static int fake_exposure = 16, fake_gain = 512;
+static int fake_exposure = 16, fake_gain = 512, fail_writes = 0;
 static int sctrl(int sfd, unsigned id, int *val, int set) {
     (void)sfd;
     if (!set) { *val = (id == V4L2_CID_EXPOSURE) ? fake_exposure : fake_gain; return 0; }
+    if (fail_writes) return -1;
     if (id == V4L2_CID_EXPOSURE) fake_exposure = *val;
     else fake_gain = *val;
     return 0;
@@ -169,6 +170,13 @@ int main(void) {
     chan_stats bright = { 200.0, 900.0, 200.0, 0 };   /* far above target */
     ae_update(&ae, 0, bright);
     printf("%d %d %d %d\n", ae.exposure, ae.gain, fake_exposure, fake_gain);
+    ae.exposure = ae.emin; ae.gain = 512; fake_exposure = ae.emin; fake_gain = 512;
+    fail_writes = 1;
+    ae_update(&ae, 0, bright);
+    printf("%d %d %d %d\n", ae.exposure, ae.gain, fake_exposure, fake_gain);
+    chan_stats skewed = { 1.0, 115.0, 1000.0, 0 };
+    for (int i = 0; i < 100; ++i) ae_update(&ae, 0, skewed);
+    printf("%.4f %.4f\n", ae.cur_rg, ae.cur_bg);
     return 0;
 }
 """
@@ -178,11 +186,17 @@ int main(void) {
             cpath.write_text(harness)
             subprocess.run([cc, "-O2", "-o", str(exe), str(cpath)], check=True)
             out = subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout
-        exp, gain, fake_exp, fake_gain = map(int, out.split())
+        parts = out.split()
+        exp, gain, fake_exp, fake_gain, exp_failed, gain_failed, fake_exp_failed, fake_gain_failed = map(int, parts[:8])
         self.assertEqual(exp, fake_exp)      # state matches hardware
         self.assertEqual(gain, fake_gain)
         self.assertLess(gain, 512)           # gain came down even at emin exposure
         self.assertEqual(exp, 16)            # exposure stayed at its floor
+        self.assertEqual((exp_failed, gain_failed), (fake_exp_failed, fake_gain_failed))
+        self.assertEqual(gain_failed, 512)   # rejected write cannot advance state
+        red_gain, blue_gain = map(float, parts[8:])
+        self.assertAlmostEqual(red_gain, 3.0, delta=0.01)
+        self.assertAlmostEqual(blue_gain, 0.5, delta=0.01)
 
 
 if __name__ == "__main__":

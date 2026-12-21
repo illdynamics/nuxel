@@ -1591,3 +1591,19 @@ owner's Camera app was concurrently linked to that production source. It was
 not stopped. See `docs/camera/mission12-reconnect-escalation.md`. A temporary
 isolated-source diagnostic is prepared after the active final-artifact
 endurance run. **No engineering PASS claim yet.**
+
+### 2026-12-21 isolated reconnect comparison (latest)
+
+Owner-deferred daylight optical qualification remains `DEFERRED_BY_OWNER`.
+The private final still validation reports 25/25 logged independent RAW/JPEG
+pairs with zero errors; this is capture/encoding evidence only. Installed ISP
+and still-library hashes remain `e7927f89…` and `3de682be…` on boot
+`acc5a30a-2d49-4a83-9819-2b08867fb0f9`. Final-artifact rear-main
+600-second delivery failed at 13,736 frames / 22.89 FPS with 3,100 EBUSY
+returns. With a uniquely named physical source excluding the owner's Camera
+app, three unclean GStreamer disconnects left 17.7 FPS and 146 busy events;
+GStreamer without its buffer pool reached 24.2 FPS and 57 busy events; a
+minimal native consumer reached 29.6 FPS and zero busy events. See
+`docs/camera/mission12-reconnect-escalation.md`. No production binary,
+PipeWire, GNSS service, camera app, boot or flash was changed during this
+comparison. Engineering PASS is not established.

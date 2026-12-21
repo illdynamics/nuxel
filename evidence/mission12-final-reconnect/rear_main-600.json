@@ -1,0 +1,50 @@
+{
+ "results": [
+  {
+   "role": "rear_main",
+   "ok": false,
+   "consumer": {
+    "backward_pts": 0,
+    "buffers": 13736,
+    "delivered_fps_wall": 22.893333333333334,
+    "dup_pts": 0,
+    "dur": 600.0,
+    "elapsed": 599.952579109,
+    "first_pts": 29970885,
+    "first_wall": 9884.059718584,
+    "format": "NV12",
+    "fps": 22.895142846788946,
+    "gap_count_45ms": 2382,
+    "height": 1080,
+    "invalid_pts": 0,
+    "last_pts": 599328685885,
+    "last_wall": 10484.012297693,
+    "max_gap_ms": 491.66219200014893,
+    "nominal_fps": 30.0,
+    "period_ms": 33.333333333333336,
+    "prev_pts": 599328685885,
+    "pts_delta_min_ms": 28.678,
+    "pts_fps": 22.9184539466266,
+    "pts_jumps": 1295,
+    "pts_max_delta_ms": 300.125,
+    "pts_missing_frames": 4252,
+    "pts_span_s": 599.298715,
+    "t_s": 9883.969585353,
+    "width": 1920
+   },
+   "isp": "isp: frames=16848 gaps=1159 converted=0 src_frames=16848 src_fps=0 step=1 wall=600.306s fps=28.1 pw_triggers=16844 pw_queued=13744 pw_nobuf=3100 pw_nobuf_busy=3100 pw_nobuf_empty=0",
+   "rc": 0,
+   "consumer_rc": 0,
+   "isp_stderr": "ae: sensor exp=[16,25232] gain=[32,512] cur exp=25232 gain=512\nisp: frames=16848 gaps=1159 converted=0 src_frames=16848 src_fps=0 step=1 wall=600.306s fps=28.1 pw_triggers=16844 pw_queued=13744 pw_nobuf=3100 pw_nobuf_busy=3100 pw_nobuf_empty=0\npub: full=3093 pending=7 inactive=4 stale=0\n",
+   "consumer_stderr": ""
+  }
+ ],
+ "cycles": [],
+ "complete": true,
+ "requested_roles": [
+  "rear_main"
+ ],
+ "requested_seconds": 600.0,
+ "requested_cycles": 0,
+ "boot_id": "acc5a30a-2d49-4a83-9819-2b08867fb0f9"
+}

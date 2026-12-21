@@ -6,7 +6,7 @@ Counts actual delivered buffers (appsink), wall-clock inter-frame gaps,
 PTS continuity and duplicate-PTS frames.  Used for the Mission 12 endurance
 qualification.
 """
-import json, sys, time
+import json, os, sys, time
 import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import Gst, GLib
@@ -23,9 +23,10 @@ def main():
     if nominal_fps <= 0:
         nominal_fps = 30.0
     period_ms = 1000.0 / nominal_fps
-    desc = ("pipewiresrc name=src target-object=%s "
+    source_props = os.environ.get("NUXEL_GST_SOURCE_PROPS", "")
+    desc = ("pipewiresrc name=src target-object=%s %s "
             "! video/x-raw,format=NV12,width=1920,height=1080 "
-            "! appsink name=sink max-buffers=4 drop=false sync=false emit-signals=true" % node)
+            "! appsink name=sink max-buffers=4 drop=false sync=false emit-signals=true" % (node, source_props))
     pipe = Gst.parse_launch(desc)
     src = pipe.get_by_name("src")
     sink = pipe.get_by_name("sink")

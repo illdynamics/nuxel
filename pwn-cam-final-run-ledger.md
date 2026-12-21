@@ -2726,3 +2726,16 @@ acceptance. The camera overlay remained blocked by the exact #18 approval gate.
   startup measured separately. SSH then returned `Host is down` and `No route
   to host`; completion and remaining live gates unverified. No engineering
   PASS claim or Mission 13 start.
+
+## 2026-12-21 — isolated physical reconnect discrimination
+
+Recovered completed 25/25 final logged still pairs and final-artifact
+qualification. Final ISP SHA `e7927f89…`; rear-main 600 s failed 13,736
+buffers / 22.89 FPS, 3,100 publisher EBUSY and 1,159 source gaps. Repeated
+three unclean consumer exits on uniquely named physical sources: default
+GStreamer reconnect 177/10 s, 146 publisher busy; no-pool/copy GStreamer
+242/10 s, 57 busy; native pw_stream consumer 296/10 s, zero busy. Thus owner
+Camera app is not the sole cause; GStreamer input ownership is implicated but
+first wrong transition is unproven. Offline continuation tests 5 passed,
+1 platform skip. All test workers exited, same boot, camera and audio
+services active. No production modification; owner daylight gate deferred.

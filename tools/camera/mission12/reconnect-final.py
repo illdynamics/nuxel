@@ -27,6 +27,10 @@ def main():
     isp = subprocess.Popen(argv, env=q.ENV, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, text=True)
     killed = []
+    native = os.environ.get("NUXEL_RECONNECT_NATIVE")
+    def consumer_argv(duration):
+        return ([native, str(duration), node_name] if native else
+                ["python3", str(here / "gst-count.py"), str(duration), node_name, "30"])
     try:
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
@@ -39,8 +43,7 @@ def main():
         else:
             raise RuntimeError("PipeWire camera node missing")
         for i in range(int(os.environ.get("NUXEL_RECONNECT_KILLS", "3"))):
-            consumer = subprocess.Popen(["python3", str(here / "gst-count.py"), "30",
-                node_name, "30"], env=q.ENV,
+            consumer = subprocess.Popen(consumer_argv(30), env=q.ENV,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             time.sleep(3)
             consumer.terminate()
@@ -49,8 +52,7 @@ def main():
                            "publisher_alive": isp.poll() is None})
             if isp.poll() is not None:
                 raise RuntimeError("publisher exited after consumer disconnect")
-        final = subprocess.run(["python3", str(here / "gst-count.py"), "10",
-            node_name, "30"], env=q.ENV,
+        final = subprocess.run(consumer_argv(10), env=q.ENV,
             capture_output=True, text=True, timeout=25)
         stats = next((json.loads(line) for line in final.stdout.splitlines()
                       if line.startswith("{")), {})
@@ -59,7 +61,7 @@ def main():
                           "consumer_stderr": final.stderr[-500:],
                           "publisher_alive": isp.poll() is None}, sort_keys=True), flush=True)
         assert final.returncode == 0 and stats.get("buffers", 0) > 0
-        assert stats.get("fps", 0) >= 29.4
+        assert stats.get("fps", stats.get("delivered_fps_wall", 0)) >= 29.4
         assert stats.get("invalid_pts", 0) == stats.get("dup_pts", 0) == stats.get("backward_pts", 0) == 0
     finally:
         q._kill_worker(marker)

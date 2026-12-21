@@ -36,3 +36,13 @@ all 25 RAW and JPEG hashes are distinct. These facts qualify capture/encoding,
 not colour or visual detail. The five 600-second figures are saved baseline
 evidence from the prior installed binaries; final-artifact endurance remains
 open after SSH went down during a 50-cycle qualification.
+
+## 2026-12-21 final artifact qualification status
+
+All five eyes have five validated, independently logged dark-room RAW/JPEG
+pairs (25 total). This verifies capture and encoding, with normal-light
+optical quality `DEFERRED_BY_OWNER`. Five earlier 600-second baseline runs
+achieved about 29.98, 30.00, 30.04, 30.24 and 24.005 FPS for rear main,
+rear wide, rear tele, front main and front aux respectively. These predate
+the installed ISP `e7927f89…`. Its rear-main 600-second result is 22.89 FPS
+and its GStreamer reconnect regression fails; engineering endurance is open.

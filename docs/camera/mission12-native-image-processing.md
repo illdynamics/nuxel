@@ -226,3 +226,15 @@ artifact endurance evidence. The final-artifact cycle checkpoint last read
 33/50 (all 33 steady delivery, 32 strict full-window); SSH then became
 unreachable. Final-artifact endurance, full cycles and remaining live
 regressions require checkpoint recovery before engineering PASS can be claimed.
+
+## Final artifact boundary, 2026-12-21
+
+The installed ISP `e7927f89…` and still library `3de682be…` encoded and
+independently decoded 25 selected physical RAWs (five per sensor) under the
+owner's dark-room conditions. Private validation reports 25 distinct RAW and
+JPEG hashes, five capture logs per role, correct role/profile identity,
+BA10/GRBG dimensions, 1080×1920 JPEG output and TopLeft orientation with
+zero errors. Normal-light optical calibration is `DEFERRED_BY_OWNER`; all
+profiles remain `calibrated:false`. The final ISP's rear-main 600-second
+GStreamer delivery fell to 22.89 FPS, so earlier baseline endurance does not
+qualify this artifact. See the reconnect escalation report.

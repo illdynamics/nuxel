@@ -989,3 +989,18 @@ went down. Once it returns, inspect the checkpoint and camera lease, then
 finish remaining cycles, switching/concurrency/recovery, final 600-second
 endurance, app/privacy/system regression and health checks without repeating
 valid completed work. Do not start Mission 13.
+
+## 2026-12-21 remaining engineering gate
+
+The installed final ISP does not pass sustained GStreamer delivery or unclean
+reconnect. The isolated physical comparison in
+`docs/camera/mission12-reconnect-escalation.md` implicates GStreamer input
+buffer return or its interaction with stock PipeWire: native consumer 29.6 FPS
+and zero busy events after three exits, default GStreamer 17.7 FPS and 146
+busy events, GStreamer no-pool/copy 24.2 FPS and 57 busy events. Instrument
+`gstpipewiresrc` buffer acquire/release and the matching `spa_meta_busy`
+reference transitions on the actually linked exported client-node path.
+Correct the first mismatched transition, then rerun the six final-artifact
+60-second runs, five 600-second runs, reconnect and application compatibility.
+Keep the 25 logged dark-room captures as encoding evidence; normal-light
+visual calibration is `DEFERRED_BY_OWNER`.

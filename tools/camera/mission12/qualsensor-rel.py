@@ -82,10 +82,11 @@ def _kill_worker(marker):
 def run_preview(role, spec, seconds, marker):
     dev = spec["dev"]; w = spec["w"]; h = spec["h"]; fps = spec["fps"]
     cal = profile_for(role, spec)
+    node_name = os.environ.get("NUXEL_QUAL_NODE", "org.nuxel.Camera.main")
     argv = [RUNTIME, "--switch", role, "--command", ISP,
             "1920", "1080", str(cal["black_level"]), str(cal["white_level"]),
             str(cal["red_gain"]), str(cal["green_gain"]), str(cal["blue_gain"]),
-            "org.nuxel.Camera.main", "0", marker, str(w), str(h), dev]
+            node_name, "0", marker, str(w), str(h), dev]
     sub = subdev_node(role)
     if sub:
         argv += ["--ae", "--subdev", sub]
@@ -99,7 +100,7 @@ def run_preview(role, spec, seconds, marker):
         if isp.poll() is not None:
             break
         r = subprocess.run(["pw-dump"], env=ENV, capture_output=True, text=True, timeout=5)
-        if "org.nuxel.Camera.main" in r.stdout:
+        if node_name in r.stdout:
             node_ready = True
             break
         time.sleep(0.2)
@@ -113,7 +114,7 @@ def run_preview(role, spec, seconds, marker):
     try:
         nominal = min(fps, 30)
         cons = subprocess.run(([NATIVE_COUNT, str(seconds)] if NATIVE_COUNT else
-                              ["python3", PIPECOUNT, str(seconds), "org.nuxel.Camera.main", str(nominal)]),
+                              ["python3", PIPECOUNT, str(seconds), node_name, str(nominal)]),
                               env=ENV, capture_output=True, text=True, timeout=seconds + 15)
     except subprocess.TimeoutExpired:
         cons = subprocess.CompletedProcess([], 124, "", "consumer timed out")

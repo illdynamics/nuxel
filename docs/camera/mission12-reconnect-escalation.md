@@ -47,3 +47,33 @@ Do not reset busy counts by hand or reintroduce the rejected early-QBUF,
 timestamp, ring or PipeWire publisher experiments.
 
 The failure is independent of the owner-deferred daylight optical gate.
+
+## Isolated consumer comparison, 2026-12-21
+
+The owner Camera app was excluded by publishing a uniquely named physical
+rear-main source for each test. Three independently launched consumers were
+terminated after 3 seconds, followed by a fresh 10-second consumer. All used
+the installed ISP `e7927f89…`, stock PipeWire and the same boot
+`acc5a30a-2d49-4a83-9819-2b08867fb0f9`.
+
+| Consumer after three exits | Delivered / 10 s | Publisher busy | Publish ring full | Physical frames / gaps |
+| --- | ---: | ---: | ---: | ---: |
+| GStreamer `pipewiresrc` default | 177 / 17.7 FPS | 146 | 138 | 562 / 14 |
+| GStreamer `use-bufferpool=false always-copy=true` | 242 / 24.2 FPS | 57 | 50 | 541 / 38 |
+| Minimal native `pw_stream` input, immediate release | 296 / 29.6 FPS | 0 | 0 | 563 / 5 |
+
+The native consumer delivered 296 unique buffers with zero duplicate or
+invalid PTS and zero consumer busy returns. The GStreamer failure therefore
+persists without the Camera app and follows consumer choice. Disabling the
+GStreamer buffer pool reduces but does not eliminate the producer's busy
+references. This narrows the defect to GStreamer input ownership or its
+interaction with stock PipeWire, but still does not identify the first wrong
+reference transition. Do not patch counts by hand. Raw logs are in
+`evidence/mission12-final-reconnect/`; all test publishers exited cleanly.
+
+A final-artifact rear-main 600-second GStreamer run also failed at 13,736
+consumer buffers / 22.89 FPS, 3,100 publisher EBUSY returns and 1,159
+physical sequence gaps. An isolated 60-second run without the Camera app
+had 1,666 buffers / 27.77 FPS and 133 physical gaps, with zero publisher
+EBUSY. The earlier five 600-second baseline runs predate this ISP artifact
+and cannot qualify the installed implementation.
