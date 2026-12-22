@@ -112,3 +112,19 @@
 - Handset LEFT HEALTHY. Next experiment must: (1) rail-cycle fresh MCU,
   (2) unlock, (3) BRI startup v94, (4) init txn0 -> observe NACK, and determine
   whether the "unexpected serial" is the INNER e0 tx_seq vs 0x8002 next_meif.
+
+## E23 (wide serial sweep) — order-of-operations insight
+- Fresh MCU (gen :1), unlock0 -> RPC-3 + IMMEDIATE :222 assert storm
+  (de000000... rpc_engine.cpp, ptr=0x8FAE78, ts 9699bbd3). BRI startup then
+  did NOT restore response; alive0 + all serial sweeps silent.
+- Contrast E20 (gen :2, prior unlock cycles): unlock was CLEAN (no assert),
+  BRI startup activated receiver, init -> MEIF NACK.
+- KEY: :222 assert fires on the ASIC-app RPCs (0/1/30) when the receiver app
+  is NOT yet initialized. Correct vendor order is BRI startup FIRST (ASIC
+  register init via RPC-6/55/52), then unlock/GetVersion/GetState/SetPe2MeData.
+- E20's success was partly accidental (prior state left receiver semi-init);
+  E20/E22/E23 all did unlock-first (wrong order).
+
+## Next (E24): BRI startup FIRST, then probe
+- Fresh MCU -> bri_startup_asic v94 (RPC-6/55/2/52) FIRST -> then RPC-0/1/58
+  -> then init RPC-30, observe whether receiver answers without :222 assert.
