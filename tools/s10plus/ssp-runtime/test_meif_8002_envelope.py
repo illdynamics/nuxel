@@ -64,5 +64,33 @@ class TestMeif8002Differential(unittest.TestCase):
                 self.assertEqual(gen, ref, "n=%d seq=%#x" % (n, seq))
 
 
+@unittest.skipUnless(os.path.exists(GPSD), "DTK9 gpsd not present")
+class TestReceiverParameterPacketManagerDifferential(unittest.TestCase):
+    """Vendor ProgramReceiverParameters + SendReliableElement vs native."""
+
+    def test_all_seven_transactions_inner_packet_bytes_exact(self):
+        import json
+        from acquisition_driver_harness import AcquisitionDriverHarness
+        from nuxel_meif_8002 import build_inner_packet
+        h = AcquisitionDriverHarness(GPSD)
+        adds, completed, err, family, sends = (
+            h.run_receiver_parameters_capture_transport(count=80000000))
+        self.assertIsNone(err)
+        self.assertTrue(completed)
+        self.assertEqual(len(adds), 271)
+        self.assertEqual(len(sends), 7)
+        with open(Path(__file__).resolve().parents[3] / "services" /
+                  "nuxel-gnss" / "src" /
+                  "nuxel_gnss_init_transactions.json") as fh:
+            txns = json.load(fh)["transactions"]
+        for i, (_ptr, _length, vendor_inner) in enumerate(sends):
+            wire = bytes.fromhex(txns[i]["wire_hex"])
+            native_inner = build_inner_packet(
+                i, wire, element_type=1, element_id=i)
+            self.assertEqual(
+                native_inner, vendor_inner,
+                "receiver-parameter transaction %d inner packet mismatch" % i)
+
+
 if __name__ == "__main__":
     unittest.main()

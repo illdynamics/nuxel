@@ -235,6 +235,7 @@ GNSS_AUTH_GATE = "/run/nuxel/ssp-06_01/gnss-owner-authorized"
 GNSS_RELIABLE_PATH = "/run/nuxel-mcu/gnss-reliable-seq.json"
 GNSS_RELIABLE_GEN_PATH = "/run/nuxel-mcu/gnss-reliable-gen.txt"
 GNSS_MEIF_SEQ_PATH = "/run/nuxel-mcu/gnss-meif-seq.json"
+GNSS_PACKET_SEQ_PATH = "/run/nuxel-mcu/gnss-packet-seq.json"
 # Vendor lhd RPC-30 chunking: the MEIF byte stream (a5 93 ... a5 68) is cut
 # into <= 0x3e8-byte chunks (lhd 0x36068..0x36178: `cmp w8,#0x3e8; csel`),
 # each carried as its own RPC-30 message; the RPC engine rejects any RPC
@@ -663,12 +664,13 @@ def _gnss_meif_load(generation):
 
 
 def _gnss_meif_store(generation, value):
-    """Keep the next host serial across a bridge restart, per reload.
+    """Persist the pre-send codec counter for this firmware generation.
 
-    The value stored is the next pre-send counter.  ``build_full_meif_8002``
-    consumes that counter and places ``(seq & 0xff00) | ((seq + 1) & 0xff)`` in
-    the envelope; after a frame is emitted, that on-wire value is the next
-    pre-send counter (matching GlMeMeifCodec EncodeData).
+    The stored value is codec state before the next ``EncodeData`` call.
+    ``build_full_meif_8002`` consumes that counter and places
+    ``(seq & 0xff00) | ((seq + 1) & 0xff)`` in the envelope, then the next
+    pre-send state is that same on-wire value because the vendor's increment
+    is low-byte-only (codec ``+0xc20``; EncodeData 0x48637c).
     """
     try:
         import json as _json
@@ -676,6 +678,37 @@ def _gnss_meif_store(generation, value):
         with open(tmp, "w") as f:
             _json.dump({"generation": generation, "next": int(value) & 0xFFFF}, f)
         os.replace(tmp, GNSS_MEIF_SEQ_PATH)
+    except OSError:
+        pass
+
+
+def _gnss_packet_state_load(generation):
+    """Return ``(packet_seq, reliable_element_id)`` for this firmware load."""
+    try:
+        import json as _json
+        with open(GNSS_PACKET_SEQ_PATH) as f:
+            doc = _json.load(f)
+        ps = doc.get("packet_seq")
+        eid = doc.get("element_id")
+        if (doc.get("generation") == generation and type(ps) is int
+                and 0 <= ps <= 0xFF and type(eid) is int
+                and 0 <= eid <= 0xFF):
+            return ps, eid
+    except (OSError, ValueError, TypeError):
+        pass
+    return 0, 0
+
+
+def _gnss_packet_state_store(generation, packet_seq, element_id):
+    """Persist independent PacketManager/element counters for this load."""
+    try:
+        import json as _json
+        tmp = GNSS_PACKET_SEQ_PATH + ".tmp"
+        with open(tmp, "w") as f:
+            _json.dump({"generation": generation,
+                        "packet_seq": int(packet_seq) & 0xFF,
+                        "element_id": int(element_id) & 0xFF}, f)
+        os.replace(tmp, GNSS_PACKET_SEQ_PATH)
     except OSError:
         pass
 
@@ -753,6 +786,8 @@ class Bridge:
         self._gnss_reliable_gen = _gnss_reliable_generation()
         self._gnss_meif_gen = self._gnss_reliable_gen
         self._gnss_meif_seq = _gnss_meif_load(self._gnss_meif_gen)
+        (self._gnss_packet_seq,
+         self._gnss_element_id) = _gnss_packet_state_load(self._gnss_meif_gen)
         try:
             with open(GNSS_RELIABLE_GEN_PATH) as _gf:
                 prev_gen = _gf.read().strip()
@@ -1382,33 +1417,55 @@ class Bridge:
             log("TL internal sync response: %s applied=%s" % (synced, token_ok))
 
     def _gnss_sync_meif_serial(self, reply):
-        """Apply a receiver ``unexpected serial`` NACK detail to the next host serial.
+        """Apply the matched vendor host rule for a MEIF "unexpected serial" NACK.
 
-        Matched DTK9 gpsd ``GlMeMeifCodec::meif_nack_msg`` (0x47ed7c) parses
-        reason 0's detail from the host envelope's next_meif low byte; the
-        next encoded frame consumes the incrementing codec serial (detail+1,
-        preserving the high byte, exactly like EncodeData).  A MEIF NACK is
-        application-level backpressure, not a transport resend; it must leave
-        the transport reliable sequence untouched.
+        Disassembly of the hash-matched DTK9 ``gpsd`` ``GlMeMeifCodec::
+        SetInputPacket`` (0x486584) shows the exact host reaction:
+
+            ldrb w21, [x19, #6]        ; body[0] = reason
+            tst  w21, #0xff
+            b.ne done                  ; only reason == 0 is handled
+            ldrb w8, [x19, #5]         ; byte at MEIF buffer offset 5
+            strb w8, [x20, #0xc20]     ; codec transmit-sequence low byte
+
+        The received MEIF header is ``u16 msg_id (0..1) | u16 length (2..3)
+        | u16 sequence (4..5) | body (6..)``, so ``[x19, #5]`` is the high
+        byte of the reply's sequence u16 (the bridge parses that u16 as
+        ``rx_serial``).  This is the receiver's "chip received sequence"
+        byte logged by the same function as ``ME2PESEQ ... chip rcvd seq``.
+
+        The vendor host does NOT use the NACK ``detail`` byte for the
+        ``GlMeMeifCodec::EncodeData`` sequence counter; the detail is only
+        the rejected host low byte.  The separate ``GlPe_MeIfImpl`` field
+        ``+0x26`` (``GetSerial``/``meif_nack_msg`` 0x47ed7c) is an unrelated
+        PeMeIf-originated serial domain and must not be confused with the
+        0x8002 codec state at codec+0xc20.
+
+        The bridge therefore sets the low byte of the persisted pre-send
+        MEIF state to ``(rx_serial >> 8) & 0xff`` for a reason-0 NACK.  The
+        next EncodeData advances that byte by one (the vendor transform
+        ``(seq & ~0xff) | ((seq + 1) & 0xff)``), so the next wire value is
+        ``chip_rcvd_seq + 1``.
         """
         if not isinstance(reply, dict) or reply.get("msg_id") != 1:
             return None
         body = _parse_meif_nack_body(reply.get("body") or b"")
         if body is None or body[0] != 0:
             return None
-        detail = int(body[1]) & 0xFF
-        # The NACK detail is the low byte the receiver rejected (the request's
-        # next_meif).  The next accepted frame advances that low byte by one:
-        # the final piece of a 1000+94 transaction reports detail 0 while the
-        # receiver expects 1; the next envelope's on-wire seq is then 1.
-        new_next = (int(self._gnss_meif_seq) & 0xFF00) | ((detail + 1) & 0xFF)
+        # Vendor SetInputPacket: codec+0xc20 low byte = received buffer[5],
+        # which is the high byte of the u16 the bridge calls rx_serial.
+        rx_serial = int(reply.get("rx_serial") or 0) & 0xFFFF
+        chip_rcvd_seq = (rx_serial >> 8) & 0xFF
+        new_next = (int(self._gnss_meif_seq) & 0xFF00) | chip_rcvd_seq
         if new_next != self._gnss_meif_seq:
             self._gnss_meif_seq = new_next
             _gnss_meif_store(self._gnss_meif_gen, new_next)
-            self.stats["gnss_meif_reported_next"] = new_next
-        self._gnss_event(ev="meif_serial_nack", detail=detail,
-                         rx_serial=reply.get("rx_serial"),
-                         next_meif=new_next)
+            self.stats["gnss_meif_reported_serial"] = chip_rcvd_seq
+        self._gnss_event(ev="meif_serial_nack",
+                         detail=int(body[1]) & 0xFF,
+                         rx_serial=rx_serial,
+                         chip_rcvd_seq=chip_rcvd_seq,
+                         next_meif_pre_send=new_next)
         return new_next
 
     def _gnss_handle_transport_ack(self, pkt):
@@ -1885,6 +1942,8 @@ class Bridge:
             if firmware_gen != self._gnss_meif_gen:
                 self._gnss_meif_gen = firmware_gen
                 self._gnss_meif_seq = _gnss_meif_load(firmware_gen)
+                (self._gnss_packet_seq,
+                 self._gnss_element_id) = _gnss_packet_state_load(firmware_gen)
             kind = str(req.get("kind") or "version")
             if kind not in ("nvram", "bri", "probe", "init"):
                 kind = "version"
@@ -2082,7 +2141,16 @@ class Bridge:
                 # MEIF parser is incremental and accepts its chunks across
                 # consecutive RPC-30 records.  The 0x8002 declared length and
                 # checksum remain on the full frame; never truncate them.
-                frame = _gnss_meif.build_full_meif_8002(seq, seq, wire_payload)
+                # The matched receiver-parameter service uses
+                # GlMeSrdPacketManager::SendReliableElement (0x4979f4):
+                # [packet_seq=u8][element_type=0x01][element_id=u8][wire].
+                # The vendor executable harness confirms the 0x01/0x00 prefix
+                # before the 1072-byte record stream and CRC 0x6e.
+                pseq = int(self._gnss_packet_seq) & 0xFF
+                eid = int(self._gnss_element_id) & 0xFF
+                frame = _gnss_meif.build_full_meif_8002(
+                    pseq, seq, wire_payload,
+                    element_type=0x01, element_id=eid)
                 if len(frame) > 0x8000:
                     self._publish_gnss_result({
                         "token": token, "ok": False,
@@ -2112,7 +2180,9 @@ class Bridge:
                 kind = "version"
                 init_meif = None
                 init_chunks = None
-                wire = _gnss_version.version_request(seq & 0xFF, seq, tl_seq, reliable_seq)
+                pseq = int(self._gnss_packet_seq) & 0xFF
+                wire = _gnss_version.version_request(
+                    pseq, seq, tl_seq, reliable_seq)
             old_pending = self._gnss_pending
             if old_pending is not None:
                 # A new request supersedes any unresolved in-flight query.
@@ -2128,6 +2198,16 @@ class Bridge:
                 # several <=1000-byte RPC-30 pieces.
                 self._gnss_meif_seq = (seq & 0xFF00) | ((seq + 1) & 0xFF)
                 _gnss_meif_store(firmware_gen, self._gnss_meif_seq)
+                # PacketManager sequence is independent of the MEIF codec
+                # serial.  A normal transaction consumes one PacketManager
+                # packet; SendReliableElement also consumes one element id.
+                self._gnss_packet_seq = (int(self._gnss_packet_seq) + 1) & 0xFF
+                if kind == "init":
+                    self._gnss_element_id = (
+                        int(self._gnss_element_id) + 1) & 0xFF
+                _gnss_packet_state_store(
+                    firmware_gen, self._gnss_packet_seq,
+                    self._gnss_element_id)
             self.tx_seq = (self.tx_seq + 1) & 0xFF
             if kind != "probe" or bool(req.get("reliable", True)):
                 # Vendor TL semantics: every reliable transmission consumes one
@@ -2171,7 +2251,7 @@ class Bridge:
                 "started": time.monotonic(),
                 "deadline": time.monotonic() + (
                     float(req.get("wait") or 10.0) if kind == "probe"
-                    else 10.0),
+                    else min(60.0, max(1.0, float(req.get("wait") or 10.0)))),
             }
             self.stats["gnss_requests"] = self.stats.get("gnss_requests", 0) + 1
             self.stats["gnss_last_reliable_seq"] = reliable_seq

@@ -18,7 +18,9 @@ class TestMeif8002MatchesVersionOracle(unittest.TestCase):
 
     def test_get_version_payload_byte_exact(self):
         # version_meif(0,0) is the get_version transaction: one empty Add
-        # (method 0, sub 0, len 0) -> wire header 00 00 00, u16 LE tx_seq 0.
+        # (method 0, sub 0, len 0) -> wire header 00 00 00; PacketManager
+        # sequence byte 0 + StartPacket state byte 0 produce the same all-zero
+        # body as the vendor 10-byte get_version packet.
         ref = version_meif(0, 0)
         gen = build_full_meif_8002(0, 0, b"\x00\x00\x00")
         self.assertEqual(gen, ref)
@@ -48,12 +50,32 @@ class TestInnerPacket(unittest.TestCase):
         self.assertIn(b"\xe0\x03", pkt)
         self.assertIn(b"\xe0\x04", pkt)
 
-    def test_packet_sequence_range(self):
-        # u16 LE sequence: 0..65535 accepted, 65536 rejected
-        p = build_inner_packet(0x1234, b"\x00")
-        self.assertIn(b"\x34\x12", p)
+    def test_packet_sequence_range_and_reliable_element_header(self):
+        # One-byte PacketManager sequence (0..255); receiver-parameter sends
+        # use SendReliableElement's [0x01, element_id] prefix captured from the
+        # matched vendor executable.
+        p = build_inner_packet(0x34, b"\x00")
+        self.assertTrue(p.startswith(b"\xe0\x00\x34\x00"))
         with self.assertRaises(ValueError):
-            build_inner_packet(0x10000, b"\x00")
+            build_inner_packet(0x100, b"\x00")
+        p2 = build_inner_packet(0, b"ABC", element_type=1, element_id=7)
+        self.assertTrue(p2.startswith(b"\xe0\x00\x00\x01\x07" + b"ABC"))
+
+    def test_first_receiver_parameter_vendor_prefix_and_crc(self):
+        # Exact first bytes / checksum recovered by executing the matched
+        # DTK9 gpsd 271-record ProgramReceiverParameters + SendReliableElement
+        # path under Unicorn (offline).
+        from nuxel_gnss_transaction import RpcRecord, records_to_wire
+        recs = [RpcRecord(4, 2, bytes.fromhex("0140301430000000")),
+                RpcRecord(4, 4, bytes.fromhex("000002076e6e0200"))]
+        wire = records_to_wire(recs)
+        inner = build_inner_packet(0, wire, element_type=1, element_id=0)
+        self.assertTrue(inner.startswith(b"\xe0\x00\x00\x01\x00\x08\x04\x02"))
+        self.assertTrue(inner.endswith(b"\xe0\x01"))
+        # CRC is over packet seq + reliable-element header + Add wire.  The
+        # byte immediately before EOP is the CRC (even if its value is 0).
+        from nuxel_bbd_tl import crc8_packet
+        self.assertEqual(inner[-3], crc8_packet(bytes([0, 1, 0]) + wire))
 
 
 class Test8002Envelope(unittest.TestCase):

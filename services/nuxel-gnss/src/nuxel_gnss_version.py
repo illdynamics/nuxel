@@ -22,6 +22,9 @@ def version_meif(packet_sequence, meif_sequence):
     """
     _sequence(packet_sequence, 255)
     _sequence(meif_sequence, 65535)
+    # Matched PacketManager normal-transaction body: one-byte sequence,
+    # StartPacket's zero state byte, the 3-byte empty-Add wire (00 00 00), and
+    # CRC8.  This coincidentally equals six zero bytes at sequence 0.
     body = bytes([packet_sequence, 0, 0, 0, 0])
     body += bytes([crc8_packet(body)])
     escaped = b''.join({0xe0: b'\xe0\x02', 0x11: b'\xe0\x03',

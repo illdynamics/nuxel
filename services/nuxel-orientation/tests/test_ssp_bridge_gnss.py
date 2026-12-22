@@ -1375,40 +1375,46 @@ def test_meif_nack_body_uses_wire_reason_detail_not_le16_swap():
         assert out2["meif_nack_detail"] == 0x6c
 
 
-def test_meif_serial_nack_detail_updates_next_persisted_serial():
-    """Matched meif_nack_msg reason-0 copies request seq to codec +0x26."""
+def test_meif_serial_nack_uses_vendor_chip_rcvd_seq_byte():
+    """Matched gpsd SetInputPacket 0x486ac0: codec+0xc20 = msg[5] on reason 0.
+
+    The NACK detail echoes the rejected host low byte; it is NOT the value
+    the host retries.  The receiver's "chip rcvd seq" is msg[5], the high
+    byte of the reply's rx_serial u16.  The next EncodeData advances the
+    low byte by one, so the next wire value is chip_rcvd_seq + 1.
+    """
     with tempfile.TemporaryDirectory() as d:
         b = _make_bridge(d)
         bridge.GNSS_MEIF_SEQ_PATH = os.path.join(d, "meif.json")
-        bridge._gnss_meif_store("g1", 7)
         b._gnss_meif_gen = "g1"
-        b._gnss_meif_seq = 7
-        reply = {"msg_id": 1, "rx_serial": 0x0102, "body": b"\x00\x07"}
+        b._gnss_meif_seq = 4
+        # NACK 0x0300 with rx_serial 0x0104 -> chip rcvd seq byte = 0x01.
+        reply = {"msg_id": 1, "rx_serial": 0x0104, "body": b"\x00\x03"}
         got = b._gnss_sync_meif_serial(reply)
-        assert got == 8
-        assert b._gnss_meif_seq == 8
-        assert json.load(open(bridge.GNSS_MEIF_SEQ_PATH))["next"] == 8
-        # A successful send advances the persisted counter; a later NACK is
-        # authoritative for the receiver-reported next serial.
-        reply2 = {"msg_id": 1, "rx_serial": 0x0103, "body": b"\x01\x6c"}
+        assert got == 1
+        assert b._gnss_meif_seq == 1
+        assert json.load(open(bridge.GNSS_MEIF_SEQ_PATH))["next"] == 1
+        assert b.stats["gnss_meif_reported_serial"] == 1
+        # Non-serial NACK reasons (e.g. illegal length 1/0x6c) leave state.
+        reply2 = {"msg_id": 1, "rx_serial": 0x0104, "body": b"\x01\x6c"}
         assert b._gnss_sync_meif_serial(reply2) is None
-        assert b._gnss_meif_seq == 8
+        assert b._gnss_meif_seq == 1
 
 
-def test_meif_envelope_sequence_is_not_silently_rewound():
-    """A MEIF NACK detail is applied as next-host serial, not as a TL seq."""
+def test_meif_nack_serial_rewind_advances_on_next_encode():
     with tempfile.TemporaryDirectory() as d:
         b = _make_bridge(d)
+        bridge.GNSS_MEIF_SEQ_PATH = os.path.join(d, "meif.json")
         b._gnss_meif_gen = "g1"
-        b._gnss_meif_seq = 6
-        b._gnss_sync_meif_serial({"msg_id": 1, "rx_serial": 2,
-                                   "body": b"\x00\x05"})
-        assert b._gnss_meif_seq == 6
-        # The next build uses the reported next value and puts detail+1 in
-        # the outer envelope, matching EncodeData.
+        b._gnss_meif_seq = 4
+        b._gnss_sync_meif_serial({"msg_id": 1, "rx_serial": 0x0104,
+                                   "body": b"\x00\x03"})
+        assert b._gnss_meif_seq == 1
         frame = bridge._gnss_meif.build_full_meif_8002(
-            b._gnss_meif_seq, b._gnss_meif_seq, b"\x00\x00\x00\x00")
-        assert b"\x07\x00" in frame[6:12]
+            b._gnss_meif_seq, b._gnss_meif_seq, b"\x00\x00\x00")
+        raw = frame[2:-2].replace(b"\xa5\xa5", b"\xa5")
+        # pre-send 1 -> on-wire next_meif = 2 (chip_rcvd_seq + 1)
+        assert raw[4:6] == b"\x02\x00"
 
 
 def test_probe_u16_prefix_with_empty_payload_is_refused(tmp_path):
@@ -1488,3 +1494,55 @@ def test_probe_u16_prefix_is_allowed_on_navigation_rpc(tmp_path):
     assert b._gnss_pending is not None
     assert b._gnss_pending["token"] == "t-nav-u16"
     _restore_env(old_env)
+
+
+def test_packet_manager_and_element_counters_are_independent(tmp_path):
+    """The vendor's PacketManager sequence and reliable-element id are not
+    the MEIF codec sequence.  A get_version consumes packet seq 0, while the
+    first receiver-parameter transaction after it still uses element id 0."""
+    from unittest import mock
+    old_paths = (bridge.GNSS_PACKET_SEQ_PATH, bridge.GNSS_REQUEST_PATH,
+                 bridge.GNSS_RESULT_PATH)
+    bridge.GNSS_PACKET_SEQ_PATH = os.path.join(str(tmp_path), "pkt.json")
+    bridge.GNSS_REQUEST_PATH = os.path.join(str(tmp_path), "req.json")
+    bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "res.json")
+    try:
+        b = _make_bridge(str(tmp_path))
+        b._gnss_meif_gen = "g1"
+        b._gnss_packet_seq = 0
+        b._gnss_element_id = 0
+        _presync(b, "g1")
+        with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+            json.dump({"token": "v0", "kind": "version", "seq": 0,
+                       "firmware_generation": "g1"}, fh)
+        # Stub the write and keep the pending slot from blocking the test.
+        import time as _time
+        b._gnss_tl_sync_generation = "g1"
+        b._gnss_reliable_gen = "g1"
+        b._gnss_reliable_seq = 1
+        with mock.patch.object(b, "_write_all_tty", return_value=1), \
+             mock.patch.object(b, "_expire_gnss_pending", return_value=False):
+            b._drain_gnss_ipc()
+        wire = b._gnss_pending["wire_hex"]
+        # version_meif(0, meif=0) has packet seq 0 in the inner body.
+        assert "0a00e000000000000000" in wire
+        b._gnss_pending = None
+        # init transaction 0 must still use element id 0 and packet seq 1,
+        # not reuse or skip the element id because of get_version.
+        wire2 = bytes.fromhex(__import__("json").load(
+            open(bridge._gnss_meif.__file__.replace("nuxel_meif_8002.py", "nuxel_gnss_init_transactions.json"))
+        )["transactions"][0]["wire_hex"])
+        with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+            json.dump({"token": "i0", "kind": "init", "seq": 0,
+                       "wire_hex": wire2.hex(), "firmware_generation": "g1"}, fh)
+        with mock.patch.object(b, "_write_all_tty", return_value=1), \
+             mock.patch.object(b, "_expire_gnss_pending", return_value=False):
+            b._drain_gnss_ipc()
+        assert b._gnss_element_id == 1
+        assert b._gnss_packet_seq == 2
+        # get_version advanced the MEIF codec serial from 0 to 1, so this
+        # init transaction's outer next_meif is 2 (low-byte wrapped).
+        assert b._gnss_pending["meif_seq_on_wire"] == 2
+    finally:
+        (bridge.GNSS_PACKET_SEQ_PATH, bridge.GNSS_REQUEST_PATH,
+         bridge.GNSS_RESULT_PATH) = old_paths

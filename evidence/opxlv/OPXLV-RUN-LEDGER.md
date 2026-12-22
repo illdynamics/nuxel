@@ -466,3 +466,70 @@ So the receiver's serial-acceptance predicate is not the simple
 apparently only accepts a specific serial state that is not derived from the
 NACK.  This remains the blocker for init0 acceptance, and is NOT caused by
 the RPC-24 assertion (eliminated) or by reliable transport (clean).
+
+## Operation L session 1 (2026-12-22 23:30–24:10 CET) — vendor NACK sync rule recovered from gpsd machine code
+
+### Breakthrough: exact vendor host reaction to a reason-0 MEIF NACK
+
+Disassembly of the hash-matched DTK9 ``gpsd`` ``GlMeMeifCodec::SetInputPacket``
+(0x486584) shows the host's complete reaction to an "unexpected serial" NACK
+at 0x486a80..0x486ac0:
+
+    ldrb w21, [x19, #6]      ; body[0] = NACK reason
+    tst  w21, #0xff
+    b.ne done                ; non-zero reason: no codec change
+    ldrb w8, [x19, #5]       ; MEIF buffer byte 5 (high byte of u16 @4)
+    strb w8, [x20, #0xc20]   ; GlMeMeifCodec transmit-sequence LOW byte
+
+The received MEIF header is ``u16 msg_id | u16 length | u16 seq | body`` so
+buffer byte 5 is the high byte of the reply's sequence field (the u16 the
+bridge calls ``rx_serial``).  The same byte is logged by ``SetInputPacket`` as
+``ME2PESEQ ... chip rcvd seq: %02X`` — the receiver's "chip received host
+sequence" byte.
+
+Consequences (supersedes the "rewind to NACK detail" rule from 38daa6e4):
+
+- the NACK ``detail`` byte (body[1]) only echoes the **rejected** host low
+  byte; it is NOT the value to retry;
+- the vendor host does **not** derive the 0x8002 codec sequence from the
+  NACK detail at all; it sets codec+0xc20 (low byte) to the "chip rcvd seq"
+  byte and ``EncodeData`` then advances that byte by one, i.e. the next wire
+  value is ``chip_rcvd_seq + 1``;
+- the ``GlPe_MeIfImpl`` ``+0x26`` field (``GetSerial`` 0x47b808 and
+  ``meif_nack_msg`` 0x47ed7c) is a *separate* PeMeIf-originated serial domain
+  and does not drive ``EncodeData``.
+
+### Correction implemented and deployed
+
+- ``nuxel_ssp_bridge._gnss_sync_meif_serial`` now mirrors the vendor:
+  on reason 0 it sets the pre-send codec low byte to ``(rx_serial >> 8) & 0xff``
+  (the reply's ``chip rcvd seq`` byte), not to the NACK detail.
+- ``SharedOwnerVersionClient.request_version``/``request_init`` accept an
+  optional ``wait`` (bounded 1..60 s) so a long receiver response window can
+  be observed; the bridge honours it for version/init.
+- Regression tests updated to the matched-vendor rule; full GNSS+orientation
+  suite: 353 passed.
+- Deployed bridge sha256 4888feef…; transport ce163847…
+
+### Physical observations (same handset, kernel #18, boot acc5a30a…)
+
+- Fresh generation after supervised reload `:2:1797979886.2055376`: activation
+  chain reproduced (state -> RPC-4; passctrl -> ACK+STATE; nvram_outer ->
+  NACK 0x016c); version 0x8002 at wire next_meif 1..4 got NO reply (silence,
+  no NACK) within 7 s each.
+- Fresh generation `:2:1797980083.9711938`: same activation; version 0x8002
+  with 30 s receive window: no reply at all (timeout after 10 s bridge cap
+  then, after `wait` plumbing: 30 s window, still silent).
+- In the earlier "solar" 0x1007 trial the receiver had returned
+  MEIF ERROR 0x1007 (sub_block 0x8002, byte offset 0) for a host wire 3 that
+  matched "chip rcvd seq" 3, i.e. a serial-passing frame reached the MEIF
+  application layer there.  With the activation passctrl chain the receiver
+  instead NACKs or stays silent.
+
+### Current blocker (unchanged classification)
+
+Genuine MEIF 0x8002 application acceptance after the activation chain is still
+not obtained: the receiver either NACKs reason 0 (echo of our wire value,
+chip rcvd seq 0) or is silent on 0x8002 frames.  The vendor sync rule is now
+correct in production code and deployed.  Receiver initialization, satellite
+first light, fix, provider/app/privacy/reboot gates all remain unclaimed.

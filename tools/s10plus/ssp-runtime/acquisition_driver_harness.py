@@ -518,6 +518,7 @@ class AcquisitionDriverHarness(AsicConfigHarness):
         self.add_calls = []
         self.completed = False
         sends = []
+        self.last_capture_append_calls = []
 
         # Remove the short-circuit Add/Complete hook so the real bit-packer
         # executes; install a non-short-circuiting Add-capture + transport
@@ -525,6 +526,16 @@ class AcquisitionDriverHarness(AsicConfigHarness):
         self.uc.hook_del(self._add_complete_hook)
 
         def capture_hook(uc_, addr, sz, user):
+            # The generic harness leaves the process-wide debug logger at
+            # 0x7aa7b0 null, so the real PacketManager's constructor-time
+            # timestamp helper (2fcd6c: ldr x0,[0x7aa7b0]; ldr x8,[x0,#0x30])
+            # would call address 0 and obscure the transaction output.  The
+            # logger is a non-protocol dependency; skip that helper exactly as
+            # the existing harness skips 2fd008/2fd15c.
+            if addr == 0x2FCD6C:
+                from unicorn.arm64_const import UC_ARM64_REG_X30, UC_ARM64_REG_PC
+                uc_.reg_write(UC_ARM64_REG_PC, uc_.reg_read(UC_ARM64_REG_X30))
+                return
             if addr == ADDR_ADD:
                 m = uc_.reg_read(UC_ARM64_REG_X1) & 0xFFFFFFFF
                 sp_ = uc_.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
@@ -536,14 +547,27 @@ class AcquisitionDriverHarness(AsicConfigHarness):
             if addr == ADDR_COMPLETE:
                 self.completed = True
                 return  # do NOT short-circuit; let Complete flush
+            if addr == 0x496a98:
+                n_ = uc_.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
+                p_ = uc_.reg_read(UC_ARM64_REG_X1)
+                pm_ = uc_.reg_read(UC_ARM64_REG_X0)
+                cursor_ = struct.unpack(
+                    "<Q", uc_.mem_read(pm_ + 0x1690, 8))[0]
+                before_ = bytes(uc_.mem_read(pm_ + 0x10aa, 12))
+                self.last_capture_append_calls.append(
+                    (len(self.last_capture_append_calls), n_,
+                     bytes(uc_.mem_read(p_, n_)),
+                     cursor_, before_))
+                return
             if addr == 0x496e00:  # the `blr x8` transport-send (buffer/len set)
+                from unicorn.arm64_const import UC_ARM64_REG_PC as _PC
                 x1 = uc_.reg_read(UC_ARM64_REG_X1)
                 x2 = uc_.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
                 sends.append((x1, x2, bytes(uc_.mem_read(x1, x2))))
                 # Skip the blr entirely: continue at the next instruction
                 # (0x496e04), NOT the stale LR (which is SendTransaction's
                 # own return address).
-                uc_.reg_write(UC_ARM64_REG_PC, 0x496e04)
+                uc_.reg_write(_PC, 0x496e04)
                 return
         hd = self.uc.hook_add(UC_HOOK_CODE, capture_hook)
         try:

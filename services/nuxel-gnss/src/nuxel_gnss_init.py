@@ -268,7 +268,9 @@ class InitMachine:
         ]
         frames = []
         for stage, wire in groups:
-            frame = build_full_meif_8002(packet_sequence, meif_sequence, wire)
+            frame = build_full_meif_8002(
+                packet_sequence & 0xFF, meif_sequence, wire,
+                element_type=0x01, element_id=packet_sequence & 0xFF)
             frames.append((stage, wire, frame))
             packet_sequence = (packet_sequence + 1) & 0xFFFF
             meif_sequence = (meif_sequence + 1) & 0xFFFF

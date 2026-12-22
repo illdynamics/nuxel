@@ -13,7 +13,8 @@ Three layers (all byte-exact verified against the hash-matched DTK9 gpsd):
   1. INNER   GlMeSrdPacketManager 0xe0-framed packet
              ``e0 00 | escaped(body) | e0 01``
              0xe0 escape: 0xe0->e0 02, 0x11->e0 03, 0x13->e0 04
-             body = tx_seq(u8) + payload + crc8(body + crc placeholder)
+             body = packet_seq(u8) + element_type(u8, 0x01 for
+             SendReliableElement) + element_id(u8) + payload + crc8(body)
   2. MIDDLE  GlMeMeifCodec::EncodeData 0x8002 envelope (0x48637c)
              +0 u16 0x8002 | +2 u16 total_len | +4 u16 next_meif | +6 u16 declared
              +8 payload | +8+len u16 checksum (byte-sum)
@@ -68,28 +69,44 @@ def _escape_inner(body: bytes) -> bytes:
     return bytes(out)
 
 
-def build_inner_packet(packet_sequence: int, payload: bytes) -> bytes:
+def build_inner_packet(packet_sequence: int, payload: bytes,
+                       *, element_type: int = None,
+                       element_id: int = None) -> bytes:
     """Build the GlMeSrdPacketManager 0xe0-framed inner packet.
 
-    The body is ``tx_seq(u16 LE) + payload + crc8`` where crc8 is the
-    nibble-swapped CRC-8 over the body-so-far (matching nuxel_bbd_tl.crc8_packet).
+    Matched DTK9 ``GlMeSrdPacketManager`` output is not a u16 sequence: it is
+    ``e0 00 | packet_seq(u8) | payload | crc8 | e0 01``.  The full 271-record
+    receiver-parameter transaction additionally uses ``SendReliableElement``
+    (0x4979f4), which prepends ``element_type=0x01`` and a one-byte
+    ``element_id`` (starting at 0) before the 1072-byte Add wire.  The vendor
+    capture therefore begins
+    ``e0 00 00 01 00 <1072-byte wire> 6e e0 01`` for the first transaction.
 
-    The 16-bit little-endian sequence was verified against the vendor
-    ``GlMeSrdPacketManager::SendPacket`` machine code (TransactionWireHarness):
-    consecutive normal transactions emit ``e0 00 | 00 00 | <wire> | crc |
-    e0 01``, ``e0 00 | 01 00 | <wire> | crc | e0 01``, ``e0 00 | 02 00 | ...``.
-    The single-byte form (``tx_seq u8``) dropped the zero high byte and shifted
-    every following byte by one, so the peer could not parse the record stream.
-
-    A get_version transaction's wire is one empty Add (method 0, sub 0, len 0)
-    = ``00 00 00`` (the 3-byte method header); with tx_seq=0 the body bytes are
-    ``00 00 00 00 00 + crc(0)`` - exactly version_meif's 5+1 zero body.
+    A get_version request is the plain GlMeSrdTransaction path: its packet
+    body is ``packet_seq(u8) + 0x00 + Add wire + crc8``.  It is all zeros for
+    an empty Add, which is why the older u16 model happened to match that one
+    vector.  The real 1072-byte receiver-parameter capture is decisive:
+    ``e0 00 00 01 00 08 04 02 ... 6e e0 01`` and CRC-8 over the one-byte
+    PacketManager sequence, the reliable-element header and Add wire is 0x6e.
     """
-    if not 0 <= packet_sequence <= 0xFFFF:
-        raise ValueError("packet sequence outside u16")
+    if not 0 <= packet_sequence <= 0xFF:
+        raise ValueError("packet sequence outside u8")
     if not isinstance(payload, bytes):
         raise TypeError("payload must be bytes")
-    body_without_crc = struct.pack("<H", packet_sequence) + payload
+    body_without_crc = bytes([packet_sequence & 0xFF])
+    if element_type is not None or element_id is not None:
+        if element_type is None or element_id is None:
+            raise ValueError("reliable element requires type and id")
+        if not 0 <= element_type <= 0xFF or not 0 <= element_id <= 0xFF:
+            raise ValueError("reliable element type/id outside u8")
+        body_without_crc += bytes([element_type, element_id])
+    else:
+        # Normal GlMeSrdTransaction path: StartPacket (0x4969c8) appends one
+        # zero state byte between the PacketManager sequence byte and the Add
+        # record stream.  GetVersion is all zeros so this byte had been
+        # conflated with a second sequence byte.
+        body_without_crc += b"\x00"
+    body_without_crc += payload
     crc = crc8_packet(body_without_crc)
     body = body_without_crc + bytes([crc])
     return INNER_SOP + _escape_inner(body) + INNER_EOP
@@ -118,7 +135,8 @@ def build_8002_envelope(inner_packet: bytes, meif_sequence: int) -> bytes:
 
 
 def build_full_meif_8002(packet_sequence: int, meif_sequence: int,
-                         payload: bytes) -> bytes:
+                         payload: bytes, *, element_type: int = None,
+                         element_id: int = None) -> bytes:
     """Produce the complete 3-layer MEIF 0x8002 wire frame (layers 1..3).
 
     ``payload`` is the ESW RPC DAC record stream (the receiver-parameter /
@@ -126,7 +144,8 @@ def build_full_meif_8002(packet_sequence: int, meif_sequence: int,
     GlMeMeifCodec::WrapPacketAndSend would emit for this command (before the
     RPC-30 TL reliable wrapping applied by nuxel_bbd_tl.build_frame).
     """
-    inner = build_inner_packet(packet_sequence, payload)
+    inner = build_inner_packet(packet_sequence, payload,
+                               element_type=element_type, element_id=element_id)
     envelope = build_8002_envelope(inner, meif_sequence)
     # WrapPacketAndSend: a5 93 | 0xa5 byte-stuffed | a5 68
     return b"\xa5\x93" + envelope.replace(b"\xa5", b"\xa5\xa5") + b"\xa5\x68"

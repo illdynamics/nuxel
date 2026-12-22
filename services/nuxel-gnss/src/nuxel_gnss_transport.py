@@ -341,7 +341,9 @@ class GnssTransport:
 
         # The receiver-init MEIF 0x8002 frame (layers 1..3) then RPC-30 TL
         # reliable wrapping (layer 4), exactly as for get_version.
-        meif = build_full_meif_8002(meif_seq & 0xFF, meif_seq, init_payload)
+        meif = build_full_meif_8002(
+            meif_seq & 0xFF, meif_seq, init_payload,
+            element_type=0x01, element_id=meif_seq & 0xFF)
         record = build_rpc_packet(RPC_NAVIGATION_REQUEST,
                                  struct.pack('<H', len(meif)) + meif)
         wire = build_frame(tl_seq, record, FLAG_RELIABLE_PACKET,
@@ -725,22 +727,27 @@ class SharedOwnerVersionClient:
         seq: int,
         firmware_generation: str = "",
         timeout: float = 10.0,
+        wait: Optional[float] = None,
     ) -> Dict:
         """Ask the shared owner for one version transaction and wait bounded.
 
         Returns the bridge's result document.  A successful result always has
         ``ok == True`` and ``correlated == True``; timeout/refusal is a
         structured ``ok == False`` document, never a fabricated response.
+        ``wait`` optionally sets the owner's receive window (1..60 s).
         """
         if not token or not isinstance(token, str):
             raise TransportError("token required")
         if type(seq) is not int or not 0 <= seq <= 0xFFFF:
             raise TransportError("seq outside 0..65535")
-        return self.request_document({
+        doc = {
             "token": token,
             "seq": seq,
             "firmware_generation": str(firmware_generation or ""),
-        }, timeout=timeout)
+        }
+        if wait is not None:
+            doc["wait"] = float(wait)
+        return self.request_document(doc, timeout=timeout)
 
     def request_init(
         self,
@@ -750,6 +757,7 @@ class SharedOwnerVersionClient:
         wire: bytes,
         firmware_generation: str = "",
         timeout: float = 10.0,
+        wait: Optional[float] = None,
     ) -> Dict:
         """Ask the shared owner to emit one receiver-parameter init transaction.
 
@@ -762,13 +770,16 @@ class SharedOwnerVersionClient:
             raise TransportError("init wire bytes required")
         if type(seq) is not int or not 0 <= seq <= 0xFFFF:
             raise TransportError("seq outside 0..65535")
-        return self.request_document({
+        doc = {
             "token": token,
             "kind": "init",
             "seq": seq,
             "wire_hex": bytes(wire).hex(),
             "firmware_generation": str(firmware_generation or ""),
-        }, timeout=timeout)
+        }
+        if wait is not None:
+            doc["wait"] = float(wait)
+        return self.request_document(doc, timeout=timeout)
 
 
     def request_nvram(
