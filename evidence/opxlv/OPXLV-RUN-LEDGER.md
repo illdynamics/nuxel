@@ -328,3 +328,14 @@ the following:
 - boot acc5a30a-2d49-4a83-9819-2b08867fb0f9, kernel #18, firmware_loaded=true,
   generation `:2:1797943959.8372161`, serial 2; no reset_mcu since reload; no
   failed units; owner active. No source patch deployed; 345 Python tests pass.
+
+## Operation XLVIII session 1b — corrective note (serial NACK classification)
+
+On re-reading the captures, the reply to a host `next_meif` value `X` has body
+bytes `00 X` on the wire (u16 LE 0xXX00 = reason 0, detail X), and the
+receiver's `rx_serial` in the same reply is its own firmware counter (e.g.
+0x0108). The "-1" observation is the bridge's existing rule: a NACK reports
+reason 0 + the low byte the host sent, while the next accepted small frame is
+the one carrying the receiver's next value seen in the RPC-31 header. This
+note supersedes any wording that implied a one-shot "detail 1 → accepted at 1"
+proof; the exact firmware acceptance predicate is still to be reduced.
