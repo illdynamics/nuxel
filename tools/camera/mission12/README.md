@@ -17,3 +17,38 @@ last delivery at 12.13 seconds, while physical capture processed 1829 frames wit
 zero source gaps. Candidate library SHA-256:
 `0c2addfbf9f75f807effb92de64933ceeabad6c9539b997e77b02c8ae5ba7556`.
 No busy checks or reference counts were bypassed.
+
+## 2026-12-22 ownership-safety qualification helpers
+
+These three helpers proved the server-side `module-client-node` dead-consumer
+busy-retirement correction (see `docs/camera/mission12-reconnect-escalation.md`)
+on the final installed artifacts:
+
+- `multi-consumer.py` — starts one isolated publisher and two concurrent
+  consumers (a GStreamer `pipewiresrc` consumer and a minimal native
+  `pw_stream` consumer), SIGKILLs one, and verifies the survivor keeps
+  full-rate clean delivery across and after the kill; then five alternating
+  hard kills plus a fresh consumer, and a graceful SIGTERM plus a fresh
+  consumer.  Proves the retirement does not clobber a live consumer's
+  reference (count>1) and that `EBUSY` default contention is intact.
+- `link-removal-test.py` (with `native-reconnect.c`) — disconnect the link
+  (`pw_stream_disconnect()`) while the client object stays alive, renegotiate
+  caps (`pw_stream_update_params`), reconnect for several generations, then a
+  fresh GStreamer consumer.  Exercises link removal, buffer renegotiation,
+  old-generation retirement and reconnection.
+- `native-reconnect.c` — the native consumer used by the link-removal test;
+  negotiates `SPA_META_Header` so PTS/sequence continuity is checked per
+  generation.
+
+Build `native-reconnect.c` against the handset's libpipewire-0.3 from the
+staged PipeWire headers, e.g.:
+
+    gcc -O2 -I/root/pw-fix/stage/root/pw-fix/inst/include/pipewire-0.3 \
+        -I/root/pw-fix/stage/root/pw-fix/inst/include/spa-0.2 \
+        -o native-reconnect native-reconnect.c /usr/lib64/libpipewire-0.3.so.0
+
+The reconnect escalation's "BLOCKED" labels describe the 2026-12-21 state
+before the `module-client-node` correction; that correction, its tracked
+patch (`shell/nuxel-camera-portal/pipewire/`), the installer
+(`shell/nuxel-camera-portal/install-pipewire-client-node.sh`) and the 2026-12-22
+qualification results supersede them.

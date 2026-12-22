@@ -2812,3 +2812,78 @@ runtime, approval and profile hashes unchanged.
   Experimental binaries remain under `/root/cam-m12-final/rebuild/` (outside
   git). Documentation-only escalation updated; engineering PASS still unclaimed;
   daylight optics `DEFERRED_BY_OWNER`.
+
+## 2026-12-22 — FLASHAGEDDON: ownership correction installed; final-artifact qualification
+
+Entry state: HEAD `793493d3`, branch `cs/pwn-cam-final`, PR #126 open/unmerged;
+kernel `4.14.253-g73727632c863-dirty #18`, boot
+`acc5a30a-2d49-4a83-9819-2b08867fb0f9` (unchanged all session). Untracked
+`evidence/mission12-solargeddon/` and the session prompt were retained.
+
+### Reconnect correction and its safety
+
+- Preserved the 2026-12-21 winning module (`fa91d1f9…`, `retire_dead_input_mixes`
+  with load/store) and hardened it to a compare-exchange
+  (`SPA_ATOMIC_CAS(busy->count, 1u, 0u)`) so a live second consumer's
+  concurrent increment can never be overwritten.  Rebuilt from pristine
+  PipeWire 1.4.11 (`49a6cf6e…` tarball) with the same meson feature set as the
+  stock module: `libpipewire-module-client-node.so`
+  `743dccca05d1747d8d1bdebb755799cf7e659b14c5c4c59806d1f78e08f3df1e`
+  (Build ID `ae6a6de7…`).  Installed atomically after backing up the prior
+  module under `/root/nuxel-camera-rollback/`; restarted
+  `nuxel-audio-session.service`; verified the running daemon maps the new
+  module inode/Build ID.  Tracked: `shell/nuxel-camera-portal/pipewire/0001-client-node-retire-dead-consumer-busy.patch`
+  + `install-pipewire-client-node.sh`.  A rebuild from the same source is
+  `.text`-byte-identical (only Build ID/paths differ).  Stock core
+  (`14f7aa4e…`), stock `libgstpipewire.so` (`7d0f31e1…`), ISP (`e7927f89…`),
+  still lib (`3de682be…`) unchanged.
+- Reconnect matrix (isolated source, 3 consumer SIGKILLs, fresh 10 s
+  GStreamer): 300/300/299/302/240 buffers, 30.0/30.0/29.9/30.2/24.0 FPS, zero
+  busy, zero dup/invalid/backward PTS.
+- Ownership safety: two concurrent consumers, SIGKILL one → survivor
+  full-rate clean (native 354/12 s @29.5; gst 359/12 s @29.9), zero busy;
+  five alternating hard kills → fresh gst 360/12 s @30.0; graceful SIGTERM →
+  fresh native 358/12 s; link removal while client alive + caps renegotiation
+  + 4 reconnect generations → zero invalid PTS, then fresh gst 300/10 s @30.0.
+  Evidence: `evidence/mission12-solargeddon/runs/`.
+
+### Final-artifact matrices
+
+- 60 s matrix (5/5): rear main 1801/30.02, rear wide 1801/30.02, rear tele
+  1803/30.05, front main 1814/30.23, front aux 1440/24.00.
+- 50-cycle matrix (50/50 strict + 50/50 steady): all roles 10/10, on
+  `/root/cam-m12-final/qual-cas-final/cycles-50.json`.  First attempt had one
+  transient strict miss (front main cycle 2: 176 buffers in 6 s, 18 gaps
+  >45 ms, 29.43 FPS, during system load ~14) — kept as
+  `runs/cycles-50-cas-attempt1-49of50.json`; a front-main rerun was 10/10 at
+  30.44 FPS; the complete matrix was rerun clean 50/50.
+- 600 s endurance (5/5) on the final stack: results are recorded here as each
+  role completes (see below).
+- Switching regression (20 directed transitions), concurrency rejection,
+  inherited-lease recovery and system regressions are re-run after endurance;
+  results appended below.
+- Daylight optical qualification: `PENDING_PHYSICAL_LIGHT` (max exposure+gain
+  rear-main green mean ~53–62/1023, target 115).  No `calibrated:true` written.
+  See `docs/camera/mission12-daylight-follow-up.md`.
+
+### 2026-12-22 final endurance, switching and system regressions
+
+- 600 s endurance (5/5 PASS, 3000 s total, one camera at a time, 1080p NV12):
+  rear main 18007 / 30.01 FPS / 1 PTS missing; rear wide 18008 / 30.01 / 3
+  (36038 physical source frames @60, step 2); rear tele 18017 / 30.03 / 10;
+  front main 18159 / 30.27 / 3; front aux 14402 / 24.00 / 2.  All zero
+  dup/invalid/backward PTS, `pw_nobuf_busy=0`, `pw_nobuf_empty=0`.  Thermal
+  64-67 C, nuxel-isp ~90 % CPU / ~65 MB RSS, CMA 4.5 MB in use (124 MB free
+  after), SysMMU fault 0, no camera kernel warnings.
+- 20 directed switching transitions (21 captures): PASS, CMA 11631 unchanged,
+  zero gaps.  Concurrent-client rejection + inherited-lease recovery: PASS.
+  Negative profiles (cross-sensor, empty, bad range) rejected fail-closed.
+- System regressions: boot ID `acc5a30a…` unchanged, kernel #18; 0 new failed
+  units (pre-existing `NetworkManager-wait-online` only, NM active/connected);
+  audio playback rc=0 + monitor capture peak 6400; GNSS/SSP bridge active
+  (one pre-existing MCU timeout transient around 13:51 auto-recovered,
+  peer_rx_packets growing, dropped 0); ModemManager + fingerprint runtime
+  active; wifi 192.168.178.167; SSH healthy; camera portal inactive by design
+  (session-scoped, Mission 13); /dev/video* root-only; no stale workers/leases.
+- Daylight optical qualification remains `PENDING_PHYSICAL_LIGHT`; profiles
+  `calibrated:false`.  No reboot/flash in Mission 12.

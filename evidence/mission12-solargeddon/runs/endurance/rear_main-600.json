@@ -1,0 +1,50 @@
+{
+ "results": [
+  {
+   "role": "rear_main",
+   "ok": true,
+   "consumer": {
+    "backward_pts": 0,
+    "buffers": 18007,
+    "delivered_fps_wall": 30.011666666666667,
+    "dup_pts": 0,
+    "dur": 600.0,
+    "elapsed": 599.965425301998,
+    "first_pts": 20254885,
+    "first_wall": 75679.736485331,
+    "format": "NV12",
+    "fps": 30.013396173514522,
+    "gap_count_45ms": 282,
+    "height": 1080,
+    "invalid_pts": 0,
+    "last_pts": 599985509885,
+    "last_wall": 76279.701910633,
+    "max_gap_ms": 148.54215300874785,
+    "nominal_fps": 30.0,
+    "period_ms": 33.333333333333336,
+    "prev_pts": 599985509885,
+    "pts_delta_min_ms": 17.452,
+    "pts_fps": 30.01173792972395,
+    "pts_jumps": 1,
+    "pts_max_delta_ms": 70.538,
+    "pts_missing_frames": 1,
+    "pts_span_s": 599.965255,
+    "t_s": 75679.639229869,
+    "width": 1920
+   },
+   "isp": "isp: frames=18016 gaps=0 converted=0 src_frames=18016 src_fps=0 step=1 wall=600.220s fps=30.0 pw_triggers=18008 pw_queued=18008 pw_nobuf=0 pw_nobuf_busy=0 pw_nobuf_empty=0",
+   "rc": 0,
+   "consumer_rc": 0,
+   "isp_stderr": "ae: sensor exp=[16,25232] gain=[32,512] cur exp=12139 gain=128\nisp: frames=18016 gaps=0 converted=0 src_frames=18016 src_fps=0 step=1 wall=600.220s fps=30.0 pw_triggers=18008 pw_queued=18008 pw_nobuf=0 pw_nobuf_busy=0 pw_nobuf_empty=0\npub: full=0 pending=0 inactive=8 stale=0\n",
+   "consumer_stderr": "PROBE_CLIENT_START None\nREG=/usr/lib64/gstreamer-1.0/libgstpipewire.so\n"
+  }
+ ],
+ "cycles": [],
+ "complete": true,
+ "requested_roles": [
+  "rear_main"
+ ],
+ "requested_seconds": 600.0,
+ "requested_cycles": 0,
+ "boot_id": "acc5a30a-2d49-4a83-9819-2b08867fb0f9"
+}

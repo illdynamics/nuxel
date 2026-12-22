@@ -1016,3 +1016,24 @@ reference transitions, correct the first mismatch, then rerun the affected
 final-artifact endurance, failed cycles, reconnect and app compatibility.
 The selected 25 captures and five baseline 600 s tests remain saved; avoid
 unnecessary repeats. Daylight-only optics remain `DEFERRED_BY_OWNER`.
+
+## 2026-12-22 — final state: ownership correction integrated and requalified
+
+The reconnect/ownership correction is now permanent and qualified on the final
+artifacts (see `docs/camera/mission12-reconnect-escalation.md` and
+`docs/camera/mission12-native-image-processing.md`):
+
+- tracked PipeWire patch + installer: `shell/nuxel-camera-portal/pipewire/0001-client-node-retire-dead-consumer-busy.patch`,
+  `shell/nuxel-camera-portal/install-pipewire-client-node.sh`;
+  installed `libpipewire-module-client-node.so` `743dccca…`;
+- final-artifact reconnect 5/5 PASS; buffer-ownership safety + multi-consumer
+  PASS; 60 s matrix 5/5 PASS; 50-cycle 50/50 strict+steady PASS; 600 s
+  endurance 5/5 PASS (3000 s); 20 directed switching transitions PASS;
+  system regressions PASS;
+- downstream Mission 13 handover: `docs/camera/mission12-mission13-handover.md`.
+
+Open, physical-access only: `OPTICAL_DAYLIGHT_QUALIFICATION` is
+`PENDING_PHYSICAL_LIGHT` (unlit scene, rear-main green mean ~53–62/1023 at
+max exposure+gain vs 115 target).  All profiles `calibrated:false`.
+`MISSION_12_ENGINEERING_PASS` is established; unconditional `MISSION_12_PASS`
+awaits the daylight optical gate.

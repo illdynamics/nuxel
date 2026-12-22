@@ -1,0 +1,91 @@
+{
+ "role": "rear_main",
+ "node": "org.nuxel.Camera.linktest",
+ "native_reconnect_rc": 0,
+ "native_reconnect_stderr": "state unconnected -> connecting \nstate connecting -> paused \nstate paused -> streaming \nstate streaming -> paused \nstate paused -> unconnected \nstate unconnected -> connecting \nstate connecting -> paused \nstate paused -> streaming \nstate streaming -> paused \nstate paused -> unconnected \nstate unconnected -> connecting \nstate connecting -> paused \nstate paused -> streaming \nstate streaming -> paused \nstate paused -> unconnected \nstate unconnected -> connecting \nstate connecting -> paused \nstate paused -> streaming \nstate streaming -> paused \nstate paused -> unconnected \n",
+ "native_reconnect": {
+  "generations": 4,
+  "per_generation": [
+   {
+    "gen": 0,
+    "frames": 35,
+    "invalid": 0,
+    "duplicates": 0,
+    "pts_gaps": 1,
+    "nulls": 0,
+    "busy": 0,
+    "seq_gaps": 0,
+    "seq_dup": 0
+   },
+   {
+    "gen": 1,
+    "frames": 43,
+    "invalid": 0,
+    "duplicates": 0,
+    "pts_gaps": 1,
+    "nulls": 0,
+    "busy": 0,
+    "seq_gaps": 0,
+    "seq_dup": 0
+   },
+   {
+    "gen": 2,
+    "frames": 42,
+    "invalid": 0,
+    "duplicates": 0,
+    "pts_gaps": 1,
+    "nulls": 0,
+    "busy": 0,
+    "seq_gaps": 0,
+    "seq_dup": 0
+   },
+   {
+    "gen": 3,
+    "frames": 42,
+    "invalid": 0,
+    "duplicates": 0,
+    "pts_gaps": 1,
+    "nulls": 0,
+    "busy": 0,
+    "seq_gaps": 0,
+    "seq_dup": 0
+   }
+  ],
+  "tail_s": 0.031
+ },
+ "all_generations_delivered": true,
+ "fresh_gst": {
+  "backward_pts": 0,
+  "buffers": 300,
+  "delivered_fps_wall": 30.0,
+  "dup_pts": 0,
+  "dur": 10.0,
+  "elapsed": 9.951614955003606,
+  "first_pts": 23069923,
+  "first_wall": 74124.254844251,
+  "format": "NV12",
+  "fps": 30.145860883530464,
+  "gap_count_45ms": 21,
+  "height": 1080,
+  "invalid_pts": 0,
+  "last_pts": 9985526923,
+  "last_wall": 74134.206459206,
+  "max_gap_ms": 105.70719200768508,
+  "nominal_fps": 30.0,
+  "period_ms": 33.333333333333336,
+  "prev_pts": 9985526923,
+  "pts_delta_min_ms": 32.981,
+  "pts_fps": 30.012676591728322,
+  "pts_jumps": 0,
+  "pts_max_delta_ms": 33.652,
+  "pts_missing_frames": 0,
+  "pts_span_s": 9.962457,
+  "t_s": 74124.131934444,
+  "width": 1920
+ },
+ "fresh_gst_ok": true,
+ "publisher_alive": true,
+ "ok": true,
+ "isp_stats": "isp: frames=535 gaps=0 converted=0 src_frames=535 src_fps=0 step=1 wall=17.724s fps=30.2 pw_triggers=463 pw_queued=463 pw_nobuf=0 pw_nobuf_busy=0 pw_nobuf_empty=0",
+ "publisher_rc": 0
+}

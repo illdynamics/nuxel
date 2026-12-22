@@ -1,0 +1,67 @@
+From: Nuxel Camera Mission 12 <camera@nuxel.local>
+Subject: [PATCH] module-client-node: retire orphaned spa_meta_busy reference on dead consumer
+
+A consumer killed without cleanup (SIGKILL/SIGTERM) cannot run the final
+pw_stream_return_buffer()/pw_stream_queue_buffer() decrements for the
+spa_meta_busy shared-memory reference it incremented in
+impl_node_process_input().  Nothing else ever retires that orphan, so the
+surviving producer's pw_stream_dequeue_buffer() returns EBUSY forever and
+the processed camera stream decays to ~11-14 FPS on reconnect.
+
+The server's module-client-node still owns the exact exported input mix
+descriptors for the dead endpoint at client_node_resource_destroy().
+Retire only a stable count==1 reference (that dead endpoint's own claim)
+via a compare-exchange so any live second consumer's concurrent increment
+is never overwritten.  A count > 1 leaves the normal EBUSY contract intact.
+
+Upstream: PipeWire 1.4.11 (libpipewire-module-client-node.so).
+Cleanly re-applied to the upstream tree with: patch -p1
+---
+--- a/src/modules/module-client-node/client-node.c
++++ b/src/modules/module-client-node/client-node.c
+@@ -1232,6 +1232,37 @@
+ 	struct spa_source *source = user_data;
+ 	spa_loop_remove_source(loop, source);
+ 	return 0;
++}
++
++/* Retire the shared-memory busy references owned by an exported input client
++ * after the server has destroyed that client's resource.  A SIGKILLed
++ * consumer cannot run its final pw_stream_return_buffer/pw_stream_queue_buffer
++ * decrements.  The server still has the exact input mix descriptors here, so
++ * only the remaining count==1 references of that dead client are retired; any
++ * second live owner leaves the producer's normal EBUSY ownership check intact. */
++static void retire_dead_input_mixes(struct impl *impl)
++{
++	uint32_t pid, mi, i;
++	for (pid = 0; pid < 2; pid++) {
++		struct port *port = pw_map_lookup(&impl->ports[pid], 0);
++		if (port == NULL || port->direction != SPA_DIRECTION_INPUT)
++			continue;
++		for (mi = 0; mi < pw_map_get_size(&port->mix); mi++) {
++			struct mix *mix = pw_map_lookup(&port->mix, mi);
++			if (mix == NULL)
++				continue;
++			for (i = 0; i < mix->n_buffers && i < MAX_BUFFERS; i++) {
++				struct spa_meta_busy *busy = spa_buffer_find_meta_data(&mix->buffers[i].buffer, SPA_META_Busy, sizeof(*busy));
++				/* Retire exactly the dead endpoint's own reference.  A
++				 * compare-exchange guarantees a live second consumer's
++				 * concurrent increment is never overwritten: if the
++				 * counter is not still 1 the reference is left for the
++				 * normal producer EBUSY path. */
++				if (busy != NULL)
++					(void) SPA_ATOMIC_CAS(busy->count, 1u, 0u);
++			}
++		}
++	}
+ }
+ 
+ static void client_node_resource_destroy(void *data)
+@@ -1244,6 +1275,7 @@
+ 	impl->resource = this->resource = NULL;
+ 	spa_hook_remove(&impl->resource_listener);
+ 	spa_hook_remove(&impl->object_listener);
++	retire_dead_input_mixes(impl);
+ 
+ 	if (impl->data_source.fd != -1) {
+ 		spa_loop_invoke(impl->data_loop,

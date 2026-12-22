@@ -258,3 +258,51 @@ capture and encoding under current dark conditions. The final installed ISP
 endurance (22.89 FPS); the five earlier 600-second rates belong to the prior
 ISP. `MISSION_12_ENGINEERING_PASS` remains unclaimed. Normal-light optical
 qualification is `DEFERRED_BY_OWNER`, with all profiles `calibrated:false`.
+
+## Final artifact boundary, 2026-12-22 (ownership correction installed)
+
+The final-artifact reconnect regression is **resolved**.  A server-side
+`module-client-node` correction retires the orphaned `spa_meta_busy` reference
+of a dead consumer at `client_node_resource_destroy()`, with a
+compare-exchange that only converts a stable `count == 1` (that endpoint's own
+claim) to 0.  The stock core `libpipewire-0.3.so.0`, the stock GStreamer
+pipewire plugin, the native ISP, the still library and all sensor profiles are
+unchanged.  Full detail: `docs/camera/mission12-reconnect-escalation.md`.
+
+Final installed artifact hashes (boot `acc5a30a-2d49-4a83-9819-2b08867fb0f9`,
+kernel `4.14.253-g73727632c863-dirty #18`):
+
+| Artifact | SHA256 |
+| --- | --- |
+| `nuxel-isp` | `e7927f89cd7960412bfe3148518611572a6a86e33aa5d25787f6accd5380fe9f` |
+| `libnuxelisp.so` | `3de682bec2cae389d5e87f584092e415aafaa26577439c084d3f423a3021bb1d` |
+| `nuxel-camera-runtime` | `20be9688a83b2e2c977140ddafa27a1518c09bf7471b7335b36ee336ec749e61` |
+| `libpipewire-module-client-node.so` | `743dccca05d1747d8d1bdebb755799cf7e659b14c5c4c59806d1f78e08f3df1e` |
+| stock `libpipewire-0.3.so.0.1411.0` | `14f7aa4e2650f10b0e11a7442fc40f5a320fd1333f8caa1eaf9c4062a5ac8530` |
+| stock `libgstpipewire.so` | `7d0f31e195e027a524161640b8a6f001f56ca2cd9e3247d4ad2267433ecf499f` |
+| `runtime-approved.json` | `9bd17bba1cf46f4d28916c066a50af01fa54f7c7ea0d6abb09e6108c5f667e39` |
+
+Reconnect/ownership safety + 60 s + 50-cycle results are recorded in
+`docs/camera/mission12-capability-matrix.md`; the 600-second endurance matrix
+is re-run on this stack and recorded in the capability matrix / run ledger.
+
+### Production integration of the PipeWire correction
+
+- Patch (tracked): `shell/nuxel-camera-portal/pipewire/0001-client-node-retire-dead-consumer-busy.patch`
+- Builder/installer: `shell/nuxel-camera-portal/install-pipewire-client-node.sh`
+  (patch pristine PipeWire 1.4.11 -> meson build of only
+  `libpipewire-module-client-node.so` -> backup under
+  `/root/nuxel-camera-rollback/` -> atomic install -> restart
+  `nuxel-audio-session.service`)
+- Upstream tarball sha256: `49a6cf6ea7a34acd3a9dd05e0758ce5831f1918e1ce47b7ab66662a357045504`
+  (PipeWire 1.4.11; ABI `libpipewire-0.3.so.0.1411.0` kept)
+- Stock rollback module: `/root/nuxel-camera-rollback/libpipewire-module-client-node.so.stock-2d573667`
+  (`2d5736670a9a2d25d2ada53b40aa708dc5c8598104c6c560c86036d909ce8f9d`)
+- Runtime verification: the running `pipewire` daemon maps the installed
+  module inode; Build ID `ae6a6de745e3409974c02e0f8e67d5fb4c6cb43e` matches the
+  build output; a rebuild from the same source is `.text`-byte-identical
+  (only Build ID/build paths differ).  Cross-check the loaded module with
+  `grep client-node /proc/$(pgrep -x pipewire)/maps`.
+
+Still unqualified/unsupported in Mission 12: normal-light optical acceptance
+(`calibrated:false` profiles) and automatic Mission 13 portal/autostart work.

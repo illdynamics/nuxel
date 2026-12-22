@@ -1,10 +1,24 @@
 # Mission 12 final-artifact consumer reconnect regression
 
-Status: **BLOCKED** on 2026-12-21. The final installed native ISP is
+Status: **RESOLVED** on 2026-12-22. The installed native ISP is
+`e7927f89cd7960412bfe3148518611572a6a86e33aa5d25787f6accd5380fe9f`.
+Stock PipeWire core (`14f7aa4e2650f10b0e11a7442fc40f5a320fd1333f8caa1eaf9c4062a5ac8530`)
+and the stock GStreamer pipewire plugin
+(`7d0f31e195e027a524161640b8a6f001f56ca2cd9e3247d4ad2267433ecf499f`) remain
+installed unchanged. A single targeted production module correction is
+installed at `/usr/lib64/pipewire-0.3/libpipewire-module-client-node.so`,
+SHA256 `743dccca05d1747d8d1bdebb755799cf7e659b14c5c4c59806d1f78e08f3df1e`
+(tracked source: `shell/nuxel-camera-portal/pipewire/0001-client-node-retire-dead-consumer-busy.patch`,
+built by `shell/nuxel-camera-portal/install-pipewire-client-node.sh`).
+The escalation below is the historical 2026-12-21 record; the resolution
+section at the end supersedes its BLOCKED status.
+
+**2026-12-21 historical state (superseded, kept for traceability).**
+The final installed native ISP is
 `e7927f89cd7960412bfe3148518611572a6a86e33aa5d25787f6accd5380fe9f`;
-stock PipeWire remains installed at SHA256
+stock PipeWire remained installed at SHA256
 `14f7aa4e2650f10b0e11a7442fc40f5a320fd1333f8caa1eaf9c4062a5ac8530`.
-No PipeWire patch or experimental publisher was installed.
+No PipeWire patch or experimental publisher was installed on that date.
 
 The live final-artifact regression at
 `/root/cam-m12-final/qual-final/reconnect-final.py` started the accepted
@@ -173,3 +187,104 @@ must retire the consumer-held busy reference through an ownership-correct
 transition rather than zeroing the counter by hand. It must still pass
 repeated GStreamer and native trials. See the run ledger for the live
 measurements.
+
+## Resolution: server-side dead-consumer busy retirement (2026-12-22)
+
+### Root cause restated
+
+`spa_meta_busy.count` is shared-memory metadata owned by the producer's
+MAP_BUFFERS export and written ONLY by the two client processes'
+`libpipewire stream.c`.  On an unclean consumer exit (SIGTERM without
+cleanup, SIGKILL) the consumer cannot run its final decrements, so the
+reference it incremented in `impl_node_process_input()` is orphaned and the
+surviving producer's `pw_stream_dequeue_buffer()` returns `EBUSY` forever.
+The client-side `clear_buffers()` only decrements buffers still queued in the
+dead client, and the server's stock `clear_buffer()` never touches
+`spa_meta_busy`.  This is upstream PipeWire #5378, unchanged in 1.4.11/1.6.12.
+
+### Correction
+
+The server's `module-client-node` does hold the exact exported input mix
+descriptor for the dying consumer: `client_node_resource_destroy()` runs when
+a client's resource is torn down, *before* the node and its ports are freed,
+while the shared buffer mappings are still valid.  The correction adds
+`retire_dead_input_mixes(impl)` to `client_node_resource_destroy()` in
+`src/modules/module-client-node/client-node.c`:
+
+- it walks only INPUT-direction ports and each mix's exported buffers;
+- it finds `SPA_META_Busy` via the mix's copied `metas[]` (on the server those
+  descriptors carry the real shared-memory mapping pointers, not the NULLs
+  the protocol parser fills in for the proxy direction);
+- it retires exactly a stable `count == 1` reference (that dead endpoint's own
+  claim) with `SPA_ATOMIC_CAS(busy->count, 1u, 0u)`.
+
+The CAS is deliberate.  A count > 1 means another live consumer still owns the
+buffer on the shared output pool; the CAS fails and leaves the reference alone
+so the producer's normal `EBUSY` contract (which is how the publisher knows a
+buffer is in use) is preserved for live consumers.  Only a reference held
+solely by the dead endpoint is retired.  The retirement is idempotent (once
+retired the count is 0 and no earlier CAS can fire again) and never
+underflows (it only converts 1 -> 0, never decrements).
+
+No busy counter is zeroed by hand; no live consumer's reference is reclaimed;
+the stock core `libpipewire-0.3.so.0`, the GStreamer pipewire plugin, all
+other modules, the native ISP and the still library are untouched.
+
+### Artifact and packaging
+
+- Upstream tree: pristine PipeWire 1.4.11, libpipewire-0.3.so.0.1411.0 ABI,
+  from the hash-recorded upstream tarball
+  (`pipewire-1.4.11.tar.gz`, sha256
+  `49a6cf6ea7a34acd3a9dd05e0758ce5831f1918e1ce47b7ab66662a357045504`).
+- Patch: `shell/nuxel-camera-portal/pipewire/0001-client-node-retire-dead-consumer-busy.patch`.
+- Builder/installer: `shell/nuxel-camera-portal/install-pipewire-client-node.sh`
+  (meson, same `buildtype=debugoptimized` ABI configuration as the stock
+  module; builds only `libpipewire-module-client-node.so`; backs up the prior
+  module under `/root/nuxel-camera-rollback/`; atomic replace; restarts
+  `nuxel-audio-session.service` for daemon pickup).
+- Installed module: `/usr/lib64/pipewire-0.3/libpipewire-module-client-node.so`,
+  sha256 `743dccca05d1747d8d1bdebb755799cf7e659b14c5c4c59806d1f78e08f3df1e`,
+  Build ID `ae6a6de745e3409974c02e0f8e67d5fb4c6cb43e`.
+- Stock rollback module: `/root/nuxel-camera-rollback/libpipewire-module-client-node.so.stock-2d573667`
+  (sha256 `2d5736670a9a2d25d2ada53b40aa708dc5c8598104c6c560c86036d909ce8f9d`).
+- Verified: the running `pipewire` daemon maps the installed module inode
+  and the Build ID matches the build output; stock core/libpipewire and the
+  stock GStreamer plugin hashes are unchanged.  .text of a rebuild from the
+  same source is byte-identical (only Build ID / build paths differ).
+
+### Qualification
+
+All below were run on the installed final artifacts on boot
+`acc5a30a-2d49-4a83-9819-2b08867fb0f9`, kernel `4.14.253-g73727632c863-dirty #18`.
+
+Product reconnect matrix (isolated uniquely-named per-role source, 3
+SIGKILL-equivalent consumer terminations per physical camera then a fresh
+10-second GStreamer consumer):
+
+| Camera | Reconnect buffers / 10 s | FPS | Busy | dup/invalid/backward PTS |
+| --- | ---: | ---: | ---: | ---: |
+| Rear main S5K2L4 | 300 | 30.0 | 0 | 0/0/0 |
+| Rear ultrawide S5K3P9 | 300 | 30.0 | 0 | 0/0/0 |
+| Rear telephoto S5K3M3 | 299 | 29.9 | 0 | 0/0/0 |
+| Front main S5K3J1 | 302 | 30.2 | 0 | 0/0/0 |
+| Front auxiliary S5K4HA | 240 | 24.0 | 0 | 0/0/0 |
+
+Buffer-ownership safety (`qual-final/multi-consumer.py` and
+`qual-final/link-removal-test.py`, evidence in `evidence/mission12-solargeddon/runs/`):
+
+- two concurrent consumers (native + GStreamer) on one physical source;
+  SIGKILL one, the survivor keeps full-rate clean delivery across and after
+  the kill (native 354/12 s @ 29.5 FPS, gst 359/12 s @ 29.9 FPS, 0 busy);
+- five alternating hard kills then a fresh GStreamer consumer: 360/12 s
+  @ 30.0 FPS, 0 invalid/dup PTS, 0 busy;
+- graceful SIGTERM consumer then fresh native consumer: 358/12 s, 0 busy;
+- link removal while the client stays alive (`pw_stream_disconnect()`), caps
+  renegotiation (`pw_stream_update_params`), 4 reconnect generations all
+  receiving clean frames with 0 invalid PTS / 0 busy, and a fresh GStreamer
+  consumer afterwards at 300/10 s @ 30.0 FPS, 0 busy.
+
+The 50-cycle and 600-second matrices were re-run on these final artifacts;
+see `docs/camera/mission12-capability-matrix.md` and the run ledger for the
+exact figures.  The `EBUSY` default path is still intact for genuine
+multi-owner contention: with two live consumers, the publisher still sees the
+busy reference (count 2) and waits, as shown by the survivor-rate test.

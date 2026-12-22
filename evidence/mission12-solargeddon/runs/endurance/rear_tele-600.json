@@ -1,0 +1,50 @@
+{
+ "results": [
+  {
+   "role": "rear_tele",
+   "ok": true,
+   "consumer": {
+    "backward_pts": 0,
+    "buffers": 18017,
+    "delivered_fps_wall": 30.028333333333332,
+    "dup_pts": 0,
+    "dur": 600.0,
+    "elapsed": 599.9484372250008,
+    "first_pts": 30509885,
+    "first_wall": 76882.497031355,
+    "format": "NV12",
+    "fps": 30.030914128780402,
+    "gap_count_45ms": 423,
+    "height": 1080,
+    "invalid_pts": 0,
+    "last_pts": 599980166885,
+    "last_wall": 77482.44546858,
+    "max_gap_ms": 99.11096200812608,
+    "nominal_fps": 30.0,
+    "period_ms": 33.333333333333336,
+    "prev_pts": 599980166885,
+    "pts_delta_min_ms": 2.869,
+    "pts_fps": 30.029186265540275,
+    "pts_jumps": 7,
+    "pts_max_delta_ms": 99.986,
+    "pts_missing_frames": 10,
+    "pts_span_s": 599.949657,
+    "t_s": 76882.376211201,
+    "width": 1920
+   },
+   "isp": "isp: frames=18035 gaps=9 converted=0 src_frames=18035 src_fps=0 step=1 wall=600.471s fps=30.0 pw_triggers=18019 pw_queued=18019 pw_nobuf=0 pw_nobuf_busy=0 pw_nobuf_empty=0",
+   "rc": 0,
+   "consumer_rc": 0,
+   "isp_stderr": "isp: frames=18035 gaps=9 converted=0 src_frames=18035 src_fps=0 step=1 wall=600.471s fps=30.0 pw_triggers=18019 pw_queued=18019 pw_nobuf=0 pw_nobuf_busy=0 pw_nobuf_empty=0\npub: full=0 pending=0 inactive=16 stale=0\n",
+   "consumer_stderr": "PROBE_CLIENT_START None\nREG=/usr/lib64/gstreamer-1.0/libgstpipewire.so\n"
+  }
+ ],
+ "cycles": [],
+ "complete": true,
+ "requested_roles": [
+  "rear_tele"
+ ],
+ "requested_seconds": 600.0,
+ "requested_cycles": 0,
+ "boot_id": "acc5a30a-2d49-4a83-9819-2b08867fb0f9"
+}

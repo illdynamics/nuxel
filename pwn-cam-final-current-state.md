@@ -1633,3 +1633,83 @@ with 8 busy events, below the strict rate gate. Production ISP remains
 Reconnect, final-artifact endurance and cycle gates remain open; daylight
 optics remain `DEFERRED_BY_OWNER`. See the reconnect escalation and
 `evidence/mission12-reconnect-live/`.
+
+## 2026-12-22 — FINAL FLASHAGEDDON: reconnect ownership correction installed and qualified (latest)
+
+**PIPEWIRE_RECONNECT_CORRECTION=PASS.** The 2026-12-21 escalation's
+server-side `module-client-node` retirement is qualified and installed as the
+final production artifact.  A single tracked patch
+(`shell/nuxel-camera-portal/pipewire/0001-client-node-retire-dead-consumer-busy.patch`)
+is built by `shell/nuxel-camera-portal/install-pipewire-client-node.sh` from
+pristine PipeWire 1.4.11 and installed at
+`/usr/lib64/pipewire-0.3/libpipewire-module-client-node.so`, SHA256
+`743dccca05d1747d8d1bdebb755799cf7e659b14c5c4c59806d1f78e08f3df1e`
+(Build ID `ae6a6de745e3409974c02e0f8e67d5fb4c6cb43e`).  It adds
+`retire_dead_input_mixes()` to `client_node_resource_destroy()` in
+`src/modules/module-client-node/client-node.c`: for the dead consumer's input
+mix it retires exactly a stable `count == 1` `spa_meta_busy` reference with
+`SPA_ATOMIC_CAS(busy->count, 1u, 0u)`; a count > 1 (a live consumer holds it)
+is left for the producer's normal EBUSY contract.  The stock core
+`libpipewire-0.3.so.0` (`14f7aa4e…`), the stock GStreamer pipewire plugin
+(`7d0f31e1…`), the native ISP (`e7927f89…`) and the still library
+(`3de682be…`) are untouched.  The running `pipewire` daemon maps the
+installed module (inode + Build ID verified); the stock rollback module is
+`/root/nuxel-camera-rollback/libpipewire-module-client-node.so.stock-2d573667`
+(`2d573667…`) and the pre-CAS winning candidate is also retained.
+
+**BUFFER_OWNERSHIP_SAFETY=PASS / MULTI_CONSUMER_REGRESSION=PASS.**  On boot
+`acc5a30a-2d49-4a83-9819-2b08867fb0f9`, kernel #18:
+
+- product reconnect matrix (isolated source, 3 consumer kills then fresh
+  10 s GStreamer): 300/300/299/302/240 buffers at 30.0/30.0/29.9/30.2/24.0 FPS,
+  zero busy, zero dup/invalid/backward PTS (all five roles);
+- two concurrent consumers (native + GStreamer), SIGKILL one: survivor keeps
+  full-rate clean delivery (native 354/12 s @29.5; gst 359/12 s @29.9), zero
+  busy; five alternating hard kills then fresh GStreamer 360/12 s @30.0 FPS;
+  graceful SIGTERM then fresh native 358/12 s, zero busy;
+- link removal while the client stays alive (`pw_stream_disconnect()`), caps
+  renegotiation (`pw_stream_update_params`) and four reconnect generations:
+  all clean, zero invalid PTS, zero busy, fresh GStreamer 300/10 s @30.0 FPS.
+
+**Final-artifact 60-second matrix (5/5 PASS):** rear main 1801 / 30.02 FPS,
+rear ultrawide 1801 / 30.02, rear telephoto 1803 / 30.05, front main 1814 /
+30.23, front auxiliary 1440 / 24.00.
+
+**Final-artifact 50-cycle matrix (50/50 PASS):** all five roles 10/10
+strict full-window and 10/10 steady-rate on the final artifacts
+(`/root/cam-m12-final/qual-cas-final/cycles-50.json`).  The first attempt
+recorded one transient strict miss (front main cycle 2: 176 buffers in 6 s,
+18 gaps > 45 ms, 29.43 FPS, during a system load average ~14); a single-sensor
+front-main rerun passed 10/10 at 30.44 FPS and the complete 50-cycle matrix
+was rerun clean 50/50.  Both attempts are retained in
+`evidence/mission12-solargeddon/runs/`.
+
+**Final-artifact 600-second endurance (5/5 PASS, 3000 s):** rear main 18007
+/ 30.01 FPS / 1 PTS missing; rear wide 18008 / 30.01 / 3; rear tele 18017 /
+30.03 / 10; front main 18159 / 30.27 / 3; front aux 14402 / 24.00 / 2.  All
+zero dup/invalid/backward PTS and `pw_nobuf_busy=0`.  Thermal 64-67 C, CMA
+returns to 124 MB free, SysMMU fault 0, no camera kernel warnings.
+
+**Switching/recovery (final stack):** 20 directed transitions + 21 captures
+PASS (CMA unchanged, zero gaps); concurrent-client rejection and
+inherited-lease recovery PASS; cross-sensor/empty/range-bad profiles rejected
+fail-closed; runtime default state restored, no stale workers or leases.
+
+**System regressions PASS:** boot ID unchanged, 0 new failed units (only the
+pre-existing NetworkManager-wait-online; NM active/connected), audio playback
+and monitor capture OK, GNSS/SSP, ModemManager, fingerprint, wifi and SSH
+healthy; camera portal inactive by design (session-scoped; Mission 13).  One
+pre-existing SSPBBD MCU timeout transient near 13:51 auto-recovered; not
+camera-caused.
+
+**Production integration:** patch + installer + hashes + rollback are in
+`docs/camera/mission12-reconnect-escalation.md` and
+`docs/camera/mission12-native-image-processing.md`; Mission 13 handover is
+`docs/camera/mission12-mission13-handover.md`.
+
+**DAYLIGHT OPTICAL QUALIFICATION is `PENDING_PHYSICAL_LIGHT`.**  The withdraw
+of the earlier deferral is honoured; a fresh MAX-gain/MAX-exposure rear-main
+probe on 2026-12-22 still reaches only green mean ~53–62/1023 (target 115) in
+the unlit scene, so no `calibrated:true` profile was written.  All five
+profiles remain `calibrated:false`; 25/25 dark-room RAW/JPEG pairs remain
+capture/encoding evidence only.

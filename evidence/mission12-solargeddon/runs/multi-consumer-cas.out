@@ -1,0 +1,118 @@
+T1 {"name": "two-consumers-kill-gst-survivor-native", "survivor": {"sequence_gaps": 0, "sequence_duplicates": 0, "buffers": 354, "duration": 12.0, "delivered_fps_wall": 29.5, "invalid_pts": 0, "duplicate_pts": 0, "pts_gaps": 0, "null": 0, "busy": 0, "max_gap_ms": 120.078, "tail_s": 0.031}, "survivor_ok": true}
+T2 {"name": "two-consumers-kill-native-survivor-gst", "survivor": {"backward_pts": 0, "buffers": 359, "delivered_fps_wall": 29.916666666666668, "dup_pts": 0, "dur": 12.0, "elapsed": 11.969801145009114, "first_pts": 11160577, "first_wall": 73916.363486669, "format": "NV12", "fps": 29.992144034045825, "gap_count_45ms": 32, "height": 1080, "invalid_pts": 0, "last_pts": 11939178577, "last_wall": 73928.33
+T3 {"name": "five-hard-kills-then-fresh-gst", "fresh": {"backward_pts": 0, "buffers": 360, "delivered_fps_wall": 30.0, "dup_pts": 0, "dur": 12.0, "elapsed": 11.960287298992625, "first_pts": 29109269, "first_wall": 73934.944643387, "format": "NV12", "fps": 30.09961140568267, "gap_count_45ms": 10, "height": 1080, "invalid_pts": 0, "last_pts": 11990423269, "last_wall": 73946.904930686, "max_gap_ms": 91.
+T4 {"name": "graceful-sigterm-then-fresh-native", "fresh": {"sequence_gaps": 0, "sequence_duplicates": 0, "buffers": 358, "duration": 12.0, "delivered_fps_wall": 29.833, "invalid_pts": 0, "duplicate_pts": 0, "pts_gaps": 0, "null": 0, "busy": 0, "max_gap_ms": 113.874, "tail_s": 0.004}, "ok": true}
+{
+ "role": "rear_main",
+ "node": "org.nuxel.Camera.mctest",
+ "tests": [
+  {
+   "name": "two-consumers-kill-gst-survivor-native",
+   "survivor": {
+    "sequence_gaps": 0,
+    "sequence_duplicates": 0,
+    "buffers": 354,
+    "duration": 12.0,
+    "delivered_fps_wall": 29.5,
+    "invalid_pts": 0,
+    "duplicate_pts": 0,
+    "pts_gaps": 0,
+    "null": 0,
+    "busy": 0,
+    "max_gap_ms": 120.078,
+    "tail_s": 0.031
+   },
+   "survivor_ok": true
+  },
+  {
+   "name": "two-consumers-kill-native-survivor-gst",
+   "survivor": {
+    "backward_pts": 0,
+    "buffers": 359,
+    "delivered_fps_wall": 29.916666666666668,
+    "dup_pts": 0,
+    "dur": 12.0,
+    "elapsed": 11.969801145009114,
+    "first_pts": 11160577,
+    "first_wall": 73916.363486669,
+    "format": "NV12",
+    "fps": 29.992144034045825,
+    "gap_count_45ms": 32,
+    "height": 1080,
+    "invalid_pts": 0,
+    "last_pts": 11939178577,
+    "last_wall": 73928.333287814,
+    "max_gap_ms": 100.52253899630159,
+    "nominal_fps": 30.0,
+    "period_ms": 33.333333333333336,
+    "prev_pts": 11939178577,
+    "pts_delta_min_ms": 8.15,
+    "pts_fps": 30.01336852442711,
+    "pts_jumps": 1,
+    "pts_max_delta_ms": 58.599,
+    "pts_missing_frames": 1,
+    "pts_span_s": 11.928018,
+    "t_s": 73916.303724438,
+    "width": 1920
+   },
+   "survivor_ok": true
+  },
+  {
+   "name": "five-hard-kills-then-fresh-gst",
+   "fresh": {
+    "backward_pts": 0,
+    "buffers": 360,
+    "delivered_fps_wall": 30.0,
+    "dup_pts": 0,
+    "dur": 12.0,
+    "elapsed": 11.960287298992625,
+    "first_pts": 29109269,
+    "first_wall": 73934.944643387,
+    "format": "NV12",
+    "fps": 30.09961140568267,
+    "gap_count_45ms": 10,
+    "height": 1080,
+    "invalid_pts": 0,
+    "last_pts": 11990423269,
+    "last_wall": 73946.904930686,
+    "max_gap_ms": 91.1645000014687,
+    "nominal_fps": 30.0,
+    "period_ms": 33.333333333333336,
+    "prev_pts": 11990423269,
+    "pts_delta_min_ms": 32.992,
+    "pts_fps": 30.013424946456553,
+    "pts_jumps": 0,
+    "pts_max_delta_ms": 33.645,
+    "pts_missing_frames": 0,
+    "pts_span_s": 11.961314,
+    "t_s": 73934.821315733,
+    "width": 1920
+   },
+   "ok": true
+  },
+  {
+   "name": "graceful-sigterm-then-fresh-native",
+   "fresh": {
+    "sequence_gaps": 0,
+    "sequence_duplicates": 0,
+    "buffers": 358,
+    "duration": 12.0,
+    "delivered_fps_wall": 29.833,
+    "invalid_pts": 0,
+    "duplicate_pts": 0,
+    "pts_gaps": 0,
+    "null": 0,
+    "busy": 0,
+    "max_gap_ms": 113.874,
+    "tail_s": 0.004
+   },
+   "ok": true
+  }
+ ],
+ "ok": true,
+ "publisher_alive": true,
+ "publisher_rc": 0,
+ "isp_stderr_tail": "ae: sensor exp=[16,25232] gain=[32,512] cur exp=25232 gain=512\nisp: frames=1711 gaps=0 converted=0 src_frames=1711 src_fps=0 step=1 wall=56.943s fps=30.0 pw_triggers=1650 pw_queued=1650 pw_nobuf=0 pw_nobuf_busy=0 pw_nobuf_empty=0\npub: full=0 pending=1 inactive=59 stale=1\n",
+ "isp_stats": "isp: frames=1711 gaps=0 converted=0 src_frames=1711 src_fps=0 step=1 wall=56.943s fps=30.0 pw_triggers=1650 pw_queued=1650 pw_nobuf=0 pw_nobuf_busy=0 pw_nobuf_empty=0",
+ "boot_id": "acc5a30a-2d49-4a83-9819-2b08867fb0f9"
+}
