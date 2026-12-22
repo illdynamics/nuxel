@@ -533,3 +533,30 @@ not obtained: the receiver either NACKs reason 0 (echo of our wire value,
 chip rcvd seq 0) or is silent on 0x8002 frames.  The vendor sync rule is now
 correct in production code and deployed.  Receiver initialization, satellite
 first light, fix, provider/app/privacy/reboot gates all remain unclaimed.
+
+## Operation L session 1b — MEIF ERROR 0x1007 decoded: "Unsupported message 0x8002"
+
+- Host-side `GlPe_MeIfImpl::meif_error_msg` (0x47fd10) dispatches error codes
+  0x1001..0x1008 through a jump table; index for **0x1007** is 0x47ff08 whose
+  log format string (0x77f32) is ``Unsupported message 0x%04x received``
+  with the argument read from message offset 8 (the u16 sub-block).
+  Our captured replies carry 0x1007 + sub_block 0x8002 + u32 byte offset 0,
+  i.e. the receiver's application layer reports "**Unsupported message 0x8002**".
+- Physical reproduction on a fresh generation `:2:1797980313.2679148`:
+  - `start28` (RPC-28, payload 0x01) -> no reply (as before);
+  - then `request_version` (0x8002 get_version) at wire next_meif 1, 2, 3
+    returned genuine MEIF ERROR replies (msg 0x0002) for all three
+    consecutively, with reply seq/chip-rcvd-seq both incrementing
+    (0x0101, 0x0202, 0x0303) — i.e. the receiver's "chip rcvd seq"
+    serial gate ACCEPTED wire 1, 2 then 3 in turn, and each 0x8002 frame
+    reached the MEIF application layer, which answered
+    `0x1007 sub_block=0x8002 offset=0` ("Unsupported message 0x8002").
+  - Therefore after `start28` only (WITHOUT the passctrl/nvram chain),
+    the 0x8002 envelope passes the serial gate and is parsed; the
+    previously observed passctrl chain causes 0x8002 to be NACKed or
+    ignored instead.
+- No accepted (application) response yet: the MEIF application does not
+  recognize message id 0x8002 as a supported request — the outer 0x8002
+  "EncodeData" envelope type may not be a supported receiver message id,
+  or the receiver expects a different wrapper/id for a supported request.
+  No fix, satellite, provider or reboot gate is claimed.
