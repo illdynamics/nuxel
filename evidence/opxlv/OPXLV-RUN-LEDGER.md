@@ -145,3 +145,14 @@
 
 ## Handset state
 - Healthy after E23/E24 (firmware_loaded true, no collapse). 13 resets total.
+
+## Navigation transaction RPC family decoded (lhd RpcTxNavigationEncoder)
+- Start @0x3dae4 -> RPC-28 (0x1c), bool arg (StartTransaction).
+- BurstMode @0x3db34 -> RPC-31 (0x1f), (bool,bool,u16,u16).
+- Data @0x3dbd4 -> RPC-30 (0x1e), u16 id + blob (the chunked MEIF/BRI payload).
+- The AP must send RPC-28 Start BEFORE RPC-30 Data to establish the navigation
+  transaction; RPC-24 is the MCU's StartTransactionNotification that grants the
+  window. Our RPC-30 sends skipped the RPC-28 Start handshake.
+- This is the likely missing framing for the BRI/ESW payload: the 16x0x80+BBD
+  frame must ride inside RPC-30 Data, but only AFTER RPC-28 Start establishes
+  the transaction and the MCU returns RPC-24 notification.
