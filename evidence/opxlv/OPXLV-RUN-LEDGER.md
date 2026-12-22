@@ -1,0 +1,114 @@
+# Operation XLVI (Solarflare) — run ledger
+
+## Recovery checkpoint (2026-12-22)
+- HEAD 7dc9ec23 (cs/pwn-gnss-final, ahead of origin 2218a1b0 by 1). Uncommitted tested:
+  nuxel_gnss_runner.py, nuxel_gnss_transport.py, nuxel_mcu_owner.py, nuxel_ssp_bridge.py,
+  test_mcu_owner.py, test_ssp_bridge_gnss.py. Onyx's validated E19 work preserved.
+- Deployed handset: boot acc5a30a-2d49-4a83-9819-2b08867fb0f9, kernel #18,
+  MCU serial 2, firmware loaded, enable=0x3, 0 resets, 0 SSI-zero storms (healthy).
+- Deployed nuxel-ssp-bridge sha256 63b23a56 (self-contained; differs from split
+  working-tree source 19e59960). Deployed nuxel_mcu_owner.py 0e5257d9 == working tree.
+- Deployed runner e9d2f588, transport e3db1c36 (matches checkpoint summary).
+
+## E19 (Onyx) completed — recovered results
+- 53 probes / 157.6s. RPC-0->3, 1->4, 58->59 all correlated.
+- id=5 write verified: wrote DEADBEEF to 0x8FA800, RPC-7 read confirmed efbeadde.
+  => id=5 is MemoryWrite (flag u8&1 + addr u32 + len u16).
+- RPC-36 (ReadDataRecord) WORKS: type 0/1/2 -> RPC-38 263B (256B dump @0x8FAE78,
+  header [addr u32][len u16=256][type u8]); type 3/5 -> RPC-25 "incorrect access_size";
+  type 4 chunk=1024 -> RPC-25 "failed to send header".
+- RPC-24: assert records decoded. :222 rpc_engine.cpp / cmd.c:226 / cmd.c:276 (0x114).
+  id=48/49 -> cmd.c:276. id=6 -> HW_HARD_FAULT. ids 34/35 silent (logging candidates).
+- Reset(01) -> engine re-init, version value changes (0x0004527c vs 0x0006431f).
+- init RPC-30 ×7 -> ZERO application reply (RPC-31 never arrives). THE BLOCKER.
+
+## Root-cause refinement (this session)
+- RPC-30 (SetPe2MeData, GnssSetData) frames correct: u16(len)+chunk, 1000B chunks,
+  reliable. MEIF 0x8002 triple envelope (0xe0 inner -> 0x8002 middle -> a5 93/68 outer)
+  applied by nuxel_meif_8002.build_full_meif_8002.
+- Blocker is APPLICATION-layer: receiver app (ME/ESW) never activated. Firmware
+  strings "ME is reseting" / "SetPe2MeData IGNORED as ME is reseting" @0x81343c.
+- gps.xml: PortName=lhd, RfType=GL_RF_4755_BRCM_EXT_LNA, FRQ_PLAN_26MHZ_2PPM,
+  MultiCarrRFMode=GL_MULTI_CARR_RF_MODE_L1. ASIC family = 4755.
+- Vendor lifecycle (GlMeSrdAsicinit QHsm): initial -> bri_startup_asic -> ... ->
+  LoadAsicEswFw -> bri_startup_asic states 2-12 -> esw_wait4initasic -> completion.
+  BRI layer (flow control, hw version, patch load, clock) NOT executed natively
+  (op39 ledger confirms: only transport ACKs, payload_size 0).
+- Bri_SendAsicData @0x48e330: escape-enable flag [this+0x2e2]==0 initially -> RAW
+  bytes -> [this+0x88].vtable[0x28] Send = GnssSetData = RPC-30. BRI records are RAW.
+- bri_startup_asic_record() (nuxel_gnss_lifecycle): 16×0x80 + nested BBD frame
+  (3× RPC-6 register writes + 1× RPC-55 ServiceStart). RPC-6 addresses 0x4050F058/
+  0x4050F0C8/0x4050F040 are CarP/Pike family — MUST verify against 4755 family
+  before sending (bare id=6 caused HW_HARD_FAULT).
+
+## Next executable step (E20)
+1. Determine correct 4755-family register addresses / startup record from
+   bri_startup_asic 0x488368 + GlMeSrdAsicConfig ctor (family-aware).
+2. Send BRI startup + hw version + NVRAM word7 + flow control in vendor order via
+   kind=bri (RAW, nested BBD frame), then LoadAsicEswFw patch via bri load.
+3. Then re-probe RPC-30 init and expect RPC-31 application reply.
+
+## DECISIVE FINDING (this session): real bri_startup_asic record extracted
+- Read gpsd .rodata 0x155689 (89B) and 0x1556e2 (148B) = GlMeSrdAsicinit::bri_startup_asic
+  startup records. v94 (config+0x3b4 != 2) parses to:
+    RPC-6 len12: 0x4050F058=0x2/mask2, 0x4050F0C8=0/mask1, 0x4050F040=0x80/mask0x80
+    RPC-55 len20: ServiceStart value 0x000142EF (NOT 0x1491B in my reconstruction)
+    16x RPC-52(0x34) len2: 0003,0103,0203,...,2c05  (ASIC config records!)
+- My reconstruction's register addresses were CORRECT; ServiceStart value was WRONG
+  (0x1491B vs 0x142EF). MISSING: 16x RPC-52 config records entirely.
+- Frame: 16x0x80 autobaud + BBD frame(seq=3, flags=0, payload) ... non-reliable.
+- HW_HARD_FAULT (E17 bare id=6) was from bare RPC-6 without nested BBD frame + config.
+- RPC-52 (0x34) is the ASIC-config channel; 16 records drive RF/geometry config.
+
+## E20 BREAKTHROUGH (this session): receiver app WAKES after BRI startup
+- E20 sent bri_startup_asic (v94 148B + v59 89B exact rodata records), hwver,
+  NVRAM word7 ×3 — all via kind=bri RPC-30 (get no reply, transport-timeout).
+- BUT the final init0_reprobe (RPC-30 init txn0) returned a GENUINE MEIF NACK:
+    error="MEIF NACK 0x0600 (unexpected serial)", meif_msg_id=1,
+    rpc31=0e00 a593 0100 0800 0502 0006 1600 a568.
+- Decoded: msg_id 0x0001 (NACK), rx_serial=0x0205(517), body=0006, checksum ok.
+  NACK code 0x0600 = reason 0x00 (unexpected serial) detail 0x06.
+- Meaning: the receiver application (ME) is NOW responding to RPC-30/31 MEIF
+  traffic (it did not before the BRI startup). The remaining blocker is MEIF
+  serial alignment, NOT receiver activation.
+- gnss-meif-seq.json next=6 after E20's 7 init + 1 reprobe; gnss_rx_rpcs=5
+  (RPC-3/4/59 + NACK). The receiver expects a different MEIF serial (rx_serial 0x205).
+
+## Next: MEIF serial alignment
+- Determine correct MEIF next_meif/tx_seq/packet_sequence the receiver expects.
+- The receiver NACKs serial=6 with "unexpected serial" (detail 6). Need to map
+  the receiver's expected serial from the rx_serial echo / vendor meif_nack_msg.
+
+## E21 (serial sweep) — FAILED but diagnostic
+- Swept MEIF serial 0..7, 0x205, 0x206, 0xffff, 0x100, 0x101 after unlock only.
+  NO RPC-31 replies. The unlock (RPC-0) re-triggered rpc_engine.cpp:222 assert
+  (de000000...), putting receiver back in failure state BEFORE the sweep.
+- KEY: correct order is unlock -> BRI startup -> THEN probe (E20's order).
+  BRI startup is what activates/re-recovers the receiver after the assert.
+  E21 skipped BRI startup -> receiver never re-activated.
+
+## Next (E22): unlock -> BRI startup(v94) -> serial sweep
+- Repeat E20's successful activation, then sweep serial immediately while
+  receiver is alive (before any RPC-0 that re-triggers :222).
+
+## MEIF serial validation decoded (SetInputPacket 0x486584)
+- Checksum: byte-sum over body compared to received checksum (0x4865c8..0x486654);
+  mismatch -> NACK checksum error (our checksum was correct).
+- Serial: global [0x76056c] = receiver expected-serial counter, INITIALIZED to
+  0x100 (256). First packet: expected==0x100 -> validation SKIPPED (accept any).
+  Then our next_meif LOW byte stored to [0x76056c] (0x486668,0x4866ec).
+  Next packet: valid if our_low_byte == (expected+1)&0xff (0x486678..0x486684);
+  mismatch only increments NACK counter [0x9ab0b08], does NOT emit "unexpected
+  serial" NACK by itself.
+- The "unexpected serial" (reason 0, detail 6) NACK we received is from a
+  DIFFERENT serial check (likely the INNER e0-frame tx_seq, or the 0x8002
+  envelope next_meif vs receiver rx_serial echo).
+
+## E22 + MCU recovery
+- E21 left MCU in reset storm (6 resets, 2048 SSI-zero storms). E22 ran on the
+  degraded MCU (unlock got no RPC-3), confirming experiments must run on a
+  fresh healthy MCU. Recovered via rail cycle + bridge restart: flash rc=0
+  50.7s, WHOAMI 0x55, gen acc5a30a:1:1797937318.93, firmware_loaded, enable=3.
+- Handset LEFT HEALTHY. Next experiment must: (1) rail-cycle fresh MCU,
+  (2) unlock, (3) BRI startup v94, (4) init txn0 -> observe NACK, and determine
+  whether the "unexpected serial" is the INNER e0 tx_seq vs 0x8002 next_meif.
