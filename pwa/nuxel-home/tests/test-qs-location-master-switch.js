@@ -8,7 +8,10 @@ function check(name, cond, extra) {
   if (!cond) failures++;
 }
 const src = fs.readFileSync(path.join(__dirname, '../js/qs.js'), 'utf8');
-const classSrc = src.slice(src.indexOf('class QuickSettings'), src.lastIndexOf('document.addEventListener'));
+const classStart = src.indexOf('class QuickSettings');
+const bootStart = src.indexOf("\ndocument.addEventListener('DOMContentLoaded'", classStart);
+if (classStart < 0 || bootStart < 0) throw new Error('Quick Settings class boundary changed');
+const classSrc = src.slice(classStart, bootStart);
 
 function makeCtx(locationStatus, policyCapture) {
   const els = {};

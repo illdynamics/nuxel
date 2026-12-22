@@ -98,6 +98,24 @@ def test_firmware_state_is_per_boot_and_requires_rail(monkeypatch, tmp_path):
     assert m.firmware_loaded() is False
 
 
+def test_tl_session_generation_matches_bridge_format(monkeypatch, tmp_path):
+    """The shared owner validates every GNSS request against its own token:
+    ``boot_id:serial:updated_at`` read live from state.json.  Clients must
+    pass exactly that format -- the four-field firmware_generation() token is
+    a different string and gets refused live with "firmware generation
+    changed" even inside one stable firmware session (XLV E5 root cause)."""
+    m, rail, runtime, iface = _fresh(monkeypatch, tmp_path)
+    m.acquire("sensors")
+    m.mark_firmware_loaded(True, "test")
+    st = json.load(open(runtime / "state.json"))
+    tok = m.tl_session_generation()
+    assert tok == "%s:%s:%s" % (st["boot_id"], st["serial"], st["updated_at"])
+    parts = tok.split(":")
+    assert len(parts) == 3 and parts[0] == st["boot_id"]
+    # The lease/invalidation token is deliberately a different format.
+    assert m.firmware_generation() != tok
+
+
 def test_release_running_rail_clears_firmware_record(monkeypatch, tmp_path):
     m, rail, runtime, iface = _fresh(monkeypatch, tmp_path)
     m.acquire("sensors")

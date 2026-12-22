@@ -587,6 +587,16 @@ install -m 0755 /nuxel/services/nuxel-orientation/nuxel_ssp_bridge.py     "$STAG
 install -m 0644 /nuxel/services/nuxel-orientation/nuxel_mcu_owner.py      "$STAGE/usr/libexec/nuxel/nuxel_mcu_owner.py"
 install -m 0755 /nuxel/services/nuxel-orientation/nuxel_mcu_supervisor.py "$STAGE/usr/libexec/nuxel/nuxel-mcu-supervisor"
 install -m 0644 /nuxel/services/nuxel-orientation/systemd/nuxel-ssp-bridge.service     "$STAGE/etc/systemd/system/nuxel-ssp-bridge.service"
+# The SSP bridge is the sole physical ttyBCM owner.  Its native GNSS protocol
+# modules are importable there and by the authorized location consumer; the
+# obsolete standalone nuxel-gnss-lhd unit is deliberately not enabled.
+install -d "$STAGE/usr/lib/nuxel/nuxel-gnss"
+for _gnss_source in /nuxel/services/nuxel-gnss/src/*; do
+  case "$_gnss_source" in
+    *.py|*.json)
+      install -m 0644 "$_gnss_source" "$STAGE/usr/lib/nuxel/nuxel-gnss/$(basename "$_gnss_source")" ;;
+  esac
+done
 # SSP firmware tooling is built from source inside the ARM64 builder.
 # Package only: no firmware trial, service enable, or device access at build time.
 _ssp_build="$(mktemp -d /tmp/nuxel-ssp-tools.XXXXXX)"

@@ -202,6 +202,23 @@ def active_consumers(exclude=None):
     return sorted(n for n in owners() if n != exclude)
 
 
+def tl_session_generation():
+    """Return the TL session generation token in the shared owner's format.
+
+    The bridge validates every GNSS request against its own
+    ``_gnss_reliable_generation()`` value -- ``boot_id:serial:updated_at``
+    read live from /run/nuxel-mcu/state.json.  A client that passes a
+    differently formatted token (e.g. the four-field firmware_generation())
+    is refused with "firmware generation changed" even inside one stable
+    firmware session.  This helper is the single client-side source of the
+    exact token the owner compares against; both sides read the same state
+    record, so the strings match byte-for-byte within a generation.
+    """
+    info = firmware_state()
+    return "%s:%s:%s" % (info.get("boot_id", ""), info.get("serial", ""),
+                         info.get("updated_at", ""))
+
+
 def firmware_generation():
     """Return the current boot's firmware generation token.
 

@@ -769,8 +769,9 @@ def main(argv=None) -> int:
         'grep -q "Location control" /usr/share/nuxel/pwa/nuxel-apps/settings/apps-permissions-settings.js; '
         'test -x /usr/bin/nuxel-permd.py; '
         'systemctl is-active nuxel-permd; '
-        'test -f /usr/lib/nuxel/nuxel-gnss/nuxel_lhd.py; '
-        'test -f /etc/systemd/system/nuxel-gnss-lhd.service; '
+        'test -f /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py; '
+        'test -f /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_lifecycle.py; '
+        'systemctl is-active nuxel-ssp-bridge; '
         'systemctl is-active nuxel-bridge nuxel-http-bridge nuxel-web nuxel-soundd nuxel-clockd; '
         'echo DEVICE_VERIFY_OK'
     )

@@ -221,7 +221,7 @@ def version_query(seq: int = 0, timeout: float = 10.0) -> int:
     try:
         from nuxel_gnss_transport import (SharedOwnerVersionClient,
                                            version_result)
-        from nuxel_mcu_owner import firmware_generation
+        from nuxel_mcu_owner import firmware_generation, tl_session_generation
     except ImportError as exc:
         log("VERSION QUERY UNAVAILABLE: %s" % exc)
         return 2
@@ -239,7 +239,7 @@ def version_query(seq: int = 0, timeout: float = 10.0) -> int:
     token = "v-%d-%d" % (seq, int(time.time() * 1000))
     generation = ""
     try:
-        generation = firmware_generation()
+        generation = tl_session_generation()
     except Exception:
         pass
     client = SharedOwnerVersionClient()
@@ -286,10 +286,10 @@ def _send_wire_transactions(txns, seq, timeout, stop_on_timeout, label):
     if os.path.isdir(_owner_dir) and _owner_dir not in sys.path:
         sys.path.insert(0, _owner_dir)
     from nuxel_gnss_transport import SharedOwnerVersionClient
-    from nuxel_mcu_owner import firmware_generation
+    from nuxel_mcu_owner import firmware_generation, tl_session_generation
     generation = ""
     try:
-        generation = firmware_generation()
+        generation = tl_session_generation()
     except Exception:
         pass
     client = SharedOwnerVersionClient()
@@ -391,7 +391,7 @@ def init_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False
         sys.path.insert(0, _owner_dir)
     try:
         from nuxel_gnss_transport import SharedOwnerVersionClient
-        from nuxel_mcu_owner import firmware_generation
+        from nuxel_mcu_owner import firmware_generation, tl_session_generation
     except ImportError as exc:
         log("INIT SEND UNAVAILABLE: %s" % exc)
         return 2
@@ -411,7 +411,7 @@ def init_send(seq: int = 0, timeout: float = 10.0, stop_on_timeout: bool = False
         return 2
     generation = ""
     try:
-        generation = firmware_generation()
+        generation = tl_session_generation()
     except Exception:
         pass
     client = SharedOwnerVersionClient()
@@ -480,7 +480,7 @@ def bri_sweep(seq: int = 0, timeout: float = 6.0) -> int:
         sys.path.insert(0, _owner_dir)
     try:
         from nuxel_gnss_transport import SharedOwnerVersionClient
-        from nuxel_mcu_owner import firmware_generation
+        from nuxel_mcu_owner import firmware_generation, tl_session_generation
     except ImportError as exc:
         log("BRI SWEEP UNAVAILABLE: %s" % exc)
         return 2
@@ -493,7 +493,7 @@ def bri_sweep(seq: int = 0, timeout: float = 6.0) -> int:
         return 1
     generation = ""
     try:
-        generation = firmware_generation()
+        generation = tl_session_generation()
     except Exception:
         pass
 
@@ -561,7 +561,7 @@ def nvram_send(seq: int = 0, timeout: float = 10.0) -> int:
         sys.path.insert(0, _owner_dir)
     try:
         from nuxel_gnss_transport import SharedOwnerVersionClient
-        from nuxel_mcu_owner import firmware_generation
+        from nuxel_mcu_owner import firmware_generation, tl_session_generation
         from nuxel_rf_subtype import NvRamQueryPlan
     except ImportError as exc:
         log("NVRAM SEND UNAVAILABLE: %s" % exc)
@@ -575,7 +575,7 @@ def nvram_send(seq: int = 0, timeout: float = 10.0) -> int:
         return 1
     generation = ""
     try:
-        generation = firmware_generation()
+        generation = tl_session_generation()
     except Exception:
         pass
     records = NvRamQueryPlan.pike_full().serialize()
@@ -694,7 +694,7 @@ def _parse_id_spec(spec):
     return [i for i in ids if 0 <= i <= 0x7FFF][:512]
 
 
-def rpc_probe(ids_spec, payload_hex="", wait=3.0):
+def rpc_probe(ids_spec, payload_hex="", wait=3.0, u16_prefix=True):
     """Map which RPC ids the running firmware application answers.
 
     Each id is sent as one bare reliable RPC record through the sole shared
@@ -707,7 +707,7 @@ def rpc_probe(ids_spec, payload_hex="", wait=3.0):
         sys.path.insert(0, _owner_dir)
     try:
         from nuxel_gnss_transport import SharedOwnerVersionClient
-        from nuxel_mcu_owner import firmware_generation
+        from nuxel_mcu_owner import firmware_generation, tl_session_generation
     except ImportError as exc:
         log("RPC PROBE UNAVAILABLE: %s" % exc)
         return 2
@@ -730,7 +730,7 @@ def rpc_probe(ids_spec, payload_hex="", wait=3.0):
         return 2
     generation = ""
     try:
-        generation = firmware_generation()
+        generation = tl_session_generation()
     except Exception:
         pass
     client = SharedOwnerVersionClient()
@@ -739,20 +739,38 @@ def rpc_probe(ids_spec, payload_hex="", wait=3.0):
     for rid in ids:
         token = "probe-%d-%d" % (rid, int(time.time() * 1000))
         result = client.request_probe(token=token, rpc_id=rid,
-                                      payload=payload, wait=wait)
+                                      payload=payload, wait=wait,
+                                      u16_prefix=bool(u16_prefix),
+                                      firmware_generation=generation)
         row = {"rpc_id": rid}
         replies = result.get("replies") or []
+        app_replies = [r for r in replies if r.get("rpc_id") != 0x18]
+        rpc24_count = len(replies) - len(app_replies)
+        row["replies_observed"] = len(replies)
+        row["app_reply_count"] = len(app_replies)
+        row["rpc24_count"] = rpc24_count
+        summary = ", ".join("rpc-%d(%dB@%dms)" % (r.get("rpc_id"),
+                                                 r.get("n", 0),
+                                                 r.get("dt_ms", -1))
+                            for r in replies) or "(none)"
         if result.get("correlated"):
             correlated += 1
             row["replies"] = replies
-            summary = ", ".join("rpc-%d(%dB@%dms)" % (r.get("rpc_id"),
-                                                      r.get("n", 0),
-                                                      r.get("dt_ms", -1))
-                                for r in replies)
-            log("PROBE rpc-%d -> REPLIES: %s" % (rid, summary))
+            log("PROBE rpc-%d -> CORRELATED (%d app replies, %d rpc-24): %s"
+                % (rid, len(app_replies), rpc24_count, summary))
         else:
-            row["error"] = result.get("error", "no reply")
-            log("PROBE rpc-%d -> no reply (%s)" % (rid, row["error"]))
+            # Never report "no reply" when the window actually collected
+            # records; distinguish autonomous RPC-24 diagnostics from a true
+            # empty window.
+            if replies:
+                row["error"] = ("uncorrelated: %d app replies, %d rpc-24"
+                                % (len(app_replies), rpc24_count))
+                log("PROBE rpc-%d -> UNCORRELATED (%s)" % (rid, summary))
+            else:
+                row["error"] = result.get("error") or "no reply in window"
+                log("PROBE rpc-%d -> no reply in window%s"
+                    % (rid, (" (%d rpc-24 only)" % rpc24_count)
+                       if rpc24_count else ""))
         rows.append(row)
     out_path = os.path.join(PROBE_EVIDENCE_DIR,
                             "rpc-sweep-%d.json" % int(time.time()))
@@ -807,6 +825,9 @@ def main(argv=None) -> int:
                          "(bare reliable records through the sole owner)")
     ap.add_argument("--probe-ids", default="0-63",
                     help="comma/range id spec for --rpc-probe (default 0-63)")
+    ap.add_argument("--probe-no-u16", action="store_true",
+                    help="emit the bare {RpcId,RpcLen,payload} record without "
+                         "the vendor u16 length prefix (matches lhd AddRpc)")
     ap.add_argument("--probe-payload", default="",
                     help="optional hex payload inside each probe record")
     ap.add_argument("--probe-wait", type=float, default=3.0,
@@ -852,7 +873,8 @@ def main(argv=None) -> int:
         return nvram_send(args.seq, args.duration)
     if args.rpc_probe:
         return rpc_probe(args.probe_ids, args.probe_payload,
-                         min(max(args.probe_wait, 0.5), 10.0))
+                         min(max(args.probe_wait, 0.5), 10.0),
+                         u16_prefix=not args.probe_no_u16)
     return 2
 
 

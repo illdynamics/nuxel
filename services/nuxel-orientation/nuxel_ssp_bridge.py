@@ -159,25 +159,37 @@ def _decode_known_rpc(rpc_id, data):
 def decode_rpc24_diagnostic(data):
     """Decode the firmware diagnostic delivered on RPC-24.
 
-    Matched DTK9 lhd dispatch 0x3d3a4 reads five LE16 words and a source
-    string. Its vtable callback 0x380b4 passes them to 0x3a4b4 as line,
-    Arg2, Arg3, Arg4 and timestamp. The callback formats the assert/log
-    record (format string at 0x90cf); it does not advance a transaction.
+    Matched DTK9 lhd dispatch (RPC-24 dispatcher 0x3d364, ID 0x18 branch at
+    0x3d3a4) reads five LE32 words through vtable+112 -- line, Arg2, Arg3,
+    Arg4 and the firmware timestamp -- then a u8-length-prefixed source
+    string (pointer via vtable+120).  The interface callback at vtable+24
+    formats the assert/log record; it does not advance a transaction.
+
+    Live 36-byte rpc_engine.cpp vector, decoded exactly by this layout:
+      de000000 line=222 | 00000000 Arg2 | 00000000 Arg3 | 78ae8f00
+      Arg4=0x008fae78 | b1495868 ts=0x685849b1 | 0f "rpc_engine.cpp\0".
     The separate ``ReliableAvailableSize`` string at 0x905a belongs to the
     AP navigation-data sender at 0x36198, not this received payload.
     """
     d = bytes(data or b"")
-    if len(d) < 10:
+    if len(d) < 21:
         return None
-    vals = [int.from_bytes(d[i:i + 2], "little") for i in range(0, 10, 2)]
-    # NUL-terminated source string after the fixed field block; observed
-    # vectors carry a 9-byte tag then u8 length + name.
+    vals = [int.from_bytes(d[i:i + 4], "little") for i in range(0, 20, 4)]
+    # u8 length-prefixed NUL-terminated source string at offset 20.
     source = None
-    for i in range(10, len(d)):
-        tail = d[i:]
-        if b".cpp\x00" in tail or b".cpp" in tail:
+    srclen = d[20]
+    if srclen and len(d) >= 21 + srclen:
+        raw = d[21:21 + srclen].split(b"\x00", 1)[0]
+        if raw and all(32 <= b < 127 for b in raw):
+            source = raw.decode("ascii")
+    if source is None:
+        # Backward-compatible fallback: NUL-terminated ".cpp" scan after the
+        # fixed field block (older captures carried a different tag layout).
+        for i in range(20, len(d)):
+            tail = d[i:]
             start = tail.find(b".cpp")
-            # walk backwards over printable filename bytes
+            if start < 0:
+                continue
             j = start
             while j > 0 and 32 <= tail[j - 1] < 127:
                 j -= 1
@@ -217,6 +229,7 @@ GNSS_AUTH_GATE = "/run/nuxel/ssp-06_01/gnss-owner-authorized"
 # F_ACK|F_REL_NACK carrying its last accepted sequence).
 GNSS_RELIABLE_PATH = "/run/nuxel-mcu/gnss-reliable-seq.json"
 GNSS_RELIABLE_GEN_PATH = "/run/nuxel-mcu/gnss-reliable-gen.txt"
+GNSS_MEIF_SEQ_PATH = "/run/nuxel-mcu/gnss-meif-seq.json"
 # Vendor lhd RPC-30 chunking: the MEIF byte stream (a5 93 ... a5 68) is cut
 # into <= 0x3e8-byte chunks (lhd 0x36068..0x36178: `cmp w8,#0x3e8; csel`),
 # each carried as its own RPC-30 message; the RPC engine rejects any RPC
@@ -521,6 +534,49 @@ def _decode_version_fields_from_packet(packet):
     return (flags, iface_ver, ver_byte, image_ver)
 
 
+def _parse_gnss_meif_reply(rpc_data):
+    """Validate one firmware RPC-31 MEIF frame, including both length fields.
+
+    The sequence at MEIF offset 4 belongs to the receiver's transmit counter.
+    Live RPC-31 replies carry 0x0101, 0x0102, 0x0203 while our corresponding
+    requests carried 0x0001, 0x0001, 0x0002.  It is not a request echo.
+    """
+    if not isinstance(rpc_data, (bytes, bytearray)) or len(rpc_data) < 14:
+        return None
+    blob = bytes(rpc_data)
+    if int.from_bytes(blob[:2], "little") != len(blob) - 2:
+        return None
+    meif = blob[2:]
+    if not meif.startswith(b"\xa5\x93") or not meif.endswith(b"\xa5\x68"):
+        return None
+    raw = bytearray()
+    i = 2
+    end = len(meif) - 2
+    while i < end:
+        b = meif[i]
+        i += 1
+        if b == 0xA5:
+            if i >= end or meif[i] != 0xA5:
+                return None
+            i += 1
+        raw.append(b)
+    if len(raw) < 8 or int.from_bytes(raw[2:4], "little") != len(raw) - 2:
+        return None
+    if int.from_bytes(raw[-2:], "little") != sum(raw[:-2]) & 0xFFFF:
+        return None
+    msg_id = int.from_bytes(raw[:2], "little")
+    out = {"msg_id": msg_id, "rx_serial": int.from_bytes(raw[4:6], "little"),
+           "body": bytes(raw[6:-2])}
+    if msg_id == 0x8002:
+        if len(raw) < 10:
+            return None
+        packet_len = int.from_bytes(raw[6:8], "little")
+        if packet_len > len(raw) - 10:
+            return None
+        out["packet"] = bytes(raw[8:8 + packet_len])
+    return out
+
+
 def classify_gnss_rx_frame(frame, payload):
     """Classify one MCU->AP peer frame without consuming the kernel's SSP reply.
 
@@ -573,6 +629,32 @@ def _gnss_reliable_store(value):
         pass
 
 
+def _gnss_meif_load(generation):
+    """Return the next host MEIF serial for this firmware generation."""
+    try:
+        import json as _json
+        with open(GNSS_MEIF_SEQ_PATH) as f:
+            doc = _json.load(f)
+        value = doc.get("next")
+        if doc.get("generation") == generation and type(value) is int and 0 <= value <= 0xFFFF:
+            return value
+    except (OSError, ValueError, TypeError):
+        pass
+    return 0
+
+
+def _gnss_meif_store(generation, value):
+    """Keep the host serial across a bridge restart without crossing a reload."""
+    try:
+        import json as _json
+        tmp = GNSS_MEIF_SEQ_PATH + ".tmp"
+        with open(tmp, "w") as f:
+            _json.dump({"generation": generation, "next": int(value) & 0xFFFF}, f)
+        os.replace(tmp, GNSS_MEIF_SEQ_PATH)
+    except OSError:
+        pass
+
+
 def _gnss_reliable_generation():
     """Return the boot id + firmware load serial for sequence-reuse checks.
 
@@ -612,6 +694,8 @@ class Bridge:
         self._gnss_pending = None
         self._gnss_reliable_seq = _gnss_reliable_load()
         self._gnss_reliable_gen = _gnss_reliable_generation()
+        self._gnss_meif_gen = self._gnss_reliable_gen
+        self._gnss_meif_seq = _gnss_meif_load(self._gnss_meif_gen)
         try:
             with open(GNSS_RELIABLE_GEN_PATH) as _gf:
                 prev_gen = _gf.read().strip()
@@ -656,7 +740,12 @@ class Bridge:
         # sent, otherwise it asserts rpc_engine.cpp:222 on the first answer.
         self._gnss_tl_sync_active = False
         self._gnss_tl_sync_token = 0
-        self._gnss_deferred = None
+        # Deferred requests wait in a bounded FIFO while the TL internal sync
+        # handshake is outstanding.  A single slot silently dropped every
+        # request that arrived during an earlier sync cycle (observed live:
+        # the E6 endpoint sweep lost ids 2-4 and most of the queue to
+        # overwrites); the queue preserves arrival order instead.
+        self._gnss_deferred_q = deque(maxlen=32)
         self._gnss_tl_sync_generation = ""
         self._gnss_tl_sync = {}
         # monotonic time of the last relayed kernel SSP peer frame; the
@@ -959,6 +1048,12 @@ class Bridge:
                             "hex": bytes(rpc_data)[:512].hex(),
                             "dt_ms": int((time.monotonic() - pending_now.get(
                                 "started", time.monotonic())) * 1000),
+                            "frame": {
+                                "seq_id": pkt.get("seq_id"),
+                                "flags": pkt.get("flags"),
+                                "reliable": bool(pkt.get("reliable")),
+                                "reliable_seq": pkt.get("reliable_seq"),
+                            },
                         }
                         if rpc_id == 0x18:
                             diagnostic = decode_rpc24_diagnostic(rpc_data)
@@ -1038,7 +1133,7 @@ class Bridge:
         self._gnss_tl_sync_active = False
         self._gnss_tl_sync_generation = ""
         self._gnss_tl_sync = {}
-        self._gnss_deferred = None
+        self._gnss_deferred_q.clear()
 
     def _expire_gnss_sync(self):
         """Bound the TL internal-sync handshake.
@@ -1060,9 +1155,11 @@ class Bridge:
         self._gnss_tl_sync_active = False
         if attempts >= 5:
             # The MCU never synchronizes; fail closed rather than loop.
-            deferred = self._gnss_deferred
-            self._gnss_deferred = None
-            if deferred is not None:
+            # Retire only the oldest queued request with an explicit failed
+            # result; the remaining queue is retried on the next cycle so a
+            # burst of requests cannot be silently eaten by one dead sync.
+            if self._gnss_deferred_q:
+                deferred = self._gnss_deferred_q.popleft()
                 self._publish_gnss_result({
                     "token": str(deferred.get("token") or ""),
                     "ok": False,
@@ -1256,7 +1353,8 @@ class Bridge:
             # Chunked init transaction: after the peer's reliable ACK for the
             # current chunk, send the next chunk (vendor lhd 0x36068 loop).
             chunks = (pending or {}).get("init_chunks") if pending else None
-            if chunks and pending.get("kind") == "init":
+            if (chunks and pending.get("kind") == "init"
+                    and int(rel_ack) == pending.get("reliable_seq")):
                 ci = pending.get("chunk_index", 0)
                 if ci + 1 < len(chunks):
                     pending["chunk_index"] = ci + 1
@@ -1267,7 +1365,8 @@ class Bridge:
                     # all chunks accepted: application response should follow
                     pending["deadline"] = time.monotonic() + 10.0
             nv = (pending or {}).get("nvram_chunks") if pending else None
-            if nv and pending.get("kind") == "nvram":
+            if (nv and pending.get("kind") == "nvram"
+                    and int(rel_ack) == pending.get("reliable_seq")):
                 ci = pending.get("chunk_index", 0)
                 if ci + 1 < len(nv):
                     pending["chunk_index"] = ci + 1
@@ -1321,8 +1420,18 @@ class Bridge:
                 wire = _gnss_tl.build_frame(
                     tl_seq, record, F_RELIABLE, {F_RELIABLE: nxt})
             else:
-                wire = _gnss_version.version_request(
-                    pending["seq"] & 0xFF, pending["seq"], tl_seq, nxt)
+                # Retry the exact RPC that the peer NACKed.  Endpoint probes
+                # may carry a control command or a MEIF frame; replacing one
+                # with get_version would execute a different operation.
+                record = pending.get("probe_record")
+                if pending.get("kind") == "probe":
+                    if record is None:
+                        raise ValueError("probe retry record missing")
+                    wire = _gnss_tl.build_frame(
+                        tl_seq, record, F_RELIABLE, {F_RELIABLE: nxt})
+                else:
+                    wire = _gnss_version.version_request(
+                        pending["seq"] & 0xFF, pending["seq"], tl_seq, nxt)
             self._write_all_tty(wire)
             self.tx_seq = (self.tx_seq + 1) & 0xFF
             pending["deadline"] = time.monotonic() + 10.0
@@ -1332,7 +1441,7 @@ class Bridge:
             if self.args.verbose:
                 log("gnss reliable NACK base=%d -> retry reliable_seq=%d tl=%d"
                     % (rel_nack, nxt, tl_seq))
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             self._publish_gnss_result({
                 "token": pending["token"], "ok": False,
                 "error": "reliable retry write failed: %s" % exc})
@@ -1354,19 +1463,36 @@ class Bridge:
             if pending.get("kind") == "probe":
                 replies = pending.get("probe_rx") or []
                 expected_rpc = pending.get("expected_rpc_id")
-                matched = (expected_rpc is not None and any(
-                    reply.get("rpc_id") == expected_rpc for reply in replies))
+                # RPC-24 (0x18) notifications are autonomous firmware assert
+                # diagnostics, never request replies.  Classify them apart so
+                # an assert storm cannot masquerade as correlation and a real
+                # application reply is not discarded because expected_rpc_id
+                # was never supplied by the caller.
+                app_replies = [r for r in replies if r.get("rpc_id") != 0x18]
+                rpc24_count = len(replies) - len(app_replies)
+                if expected_rpc is not None:
+                    matched = any(r.get("rpc_id") == expected_rpc
+                                  for r in app_replies)
+                else:
+                    # No explicit expectation: correlate on any application-
+                    # family reply observed inside the probe window.
+                    matched = bool(app_replies)
                 self._gnss_event(ev="timeout", kind="probe",
                                  req_rpc=pending.get("bri_rpc_id"),
-                                 replies=len(replies))
+                                 replies=len(replies), app=len(app_replies),
+                                 rpc24=rpc24_count, matched=bool(matched))
                 self._publish_gnss_result({
                     "token": pending["token"],
                     "kind": "probe",
                     "ok": True,
                     "correlated": matched,
+                    # response_observed means the window collected records at
+                    # all; app_reply_count/rpc24_count carry the classification.
                     "response_observed": bool(replies),
                     "timed_out": True,
                     "expected_rpc_id": expected_rpc,
+                    "app_reply_count": len(app_replies),
+                    "rpc24_count": rpc24_count,
                     "tl_seq": pending.get("tl_seq"),
                     "reliable_seq": pending.get("reliable_seq"),
                     "wire_hex": pending.get("wire_hex"),
@@ -1380,9 +1506,11 @@ class Bridge:
                              seq=pending.get("seq"),
                              rel=pending.get("reliable_seq"))
             self._publish_gnss_result({
-                "token": pending["token"], "ok": False,
-                "error": "version response timeout"})
-            log("gnss version response timeout (token=%s)" % pending["token"])
+                "token": pending["token"], "kind": pending.get("kind"),
+                "ok": False, "correlated": False,
+                "error": "%s response timeout" % pending.get("kind", "GNSS")})
+            log("gnss %s response timeout (token=%s)"
+                % (pending.get("kind"), pending["token"]))
         finally:
             self._gnss_pending = None
         return True
@@ -1393,6 +1521,8 @@ class Bridge:
         if pending is None:
             return
         if self._expire_gnss_pending():
+            return
+        if pending.get("kind") in ("init", "version") and rpc_id != RPC_NAVIGATION_RESPONSE:
             return
         if pending.get("kind") == "init":
             result = self._decode_gnss_init_response(pending, data)
@@ -1405,69 +1535,56 @@ class Bridge:
             self._gnss_pending = None
 
     def _decode_gnss_init_response(self, pending, data):
-        """Correlate a response to an init transaction and record it raw.
+        """Classify an RPC-31 response; only MEIF ACK accepts the transaction."""
+        reply = _parse_gnss_meif_reply(data)
+        if reply is None:
+            return None
+        out = self._gnss_meif_result(pending, data, reply)
+        if reply["msg_id"] == 0:
+            out.update(ok=True, application_accepted=True, response_type="ack")
+        elif reply["msg_id"] == 0x8002:
+            out.update(packet_len=len(reply["packet"]),
+                       packet_hex=reply["packet"][:2048].hex(),
+                       error="unexpected MEIF data response to init")
+        elif reply["msg_id"] not in (1, 2):
+            out.update(error="unexpected MEIF message 0x%04x" % reply["msg_id"])
+        return out
 
-        The init transactions are ESW RPC records inside the same 0x8002
-        envelope as get_version.  Any correlated RPC-31 payload is captured
-        (bounded) as evidence; its semantics are then decoded offline.  A
-        response is only accepted when its envelope sequence matches the
-        request's on-wire sequence.  No payload is ever fabricated.
-        """
-        if not isinstance(data, (bytes, bytearray)) or len(data) < 2:
-            return None
-        blob = bytes(data)
-        declared = int.from_bytes(blob[:2], "little")
-        if declared == len(blob) - 2:
-            meif = blob[2:]
-        elif declared == len(blob):
-            meif = blob
-        else:
-            start = blob.find(b"\xa5\x93")
-            if start < 0:
-                return None
-            tail = blob.find(b"\xa5\x68", start + 2)
-            if tail < 0:
-                return None
-            meif = blob[start:tail + 2]
-        if not meif.startswith(b"\xa5\x93") or not meif.endswith(b"\xa5\x68"):
-            return None
-        raw = bytearray()
-        i = 2
-        end = len(meif) - 2
-        while i < end:
-            b = meif[i]
-            i += 1
-            if b == 0xA5:
-                if i >= end or meif[i] != 0xA5:
-                    return None
-                i += 1
-            raw.append(b)
-        raw = bytes(raw)
-        if len(raw) < 2:
-            return None
-        msg_id = int.from_bytes(raw[0:2], "little")
-        seq = int.from_bytes(raw[4:6], "little") if len(raw) >= 8 else None
-        if seq is not None and seq != pending.get("meif_seq_on_wire"):
-            log("gnss init stale response seq=%s expected=%s"
-                % (seq, pending.get("meif_seq_on_wire")))
-            return None
+    def _gnss_meif_result(self, pending, data, reply):
+        """Construct an observed application outcome, including negative replies."""
+        msg_id = reply["msg_id"]
         out = {
-            "token": pending["token"],
-            "kind": "init",
-            "ok": True,
-            "correlated": True,
-            "meif_msg_id": msg_id,
-            "meif_seq": seq,
-            "meif_seq_on_wire": pending.get("meif_seq_on_wire"),
+            "token": pending["token"], "kind": pending.get("kind"),
+            "ok": False, "correlated": True, "response_observed": True,
+            "application_accepted": False,
+            "meif_msg_id": msg_id, "meif_rx_serial": reply["rx_serial"],
+            "meif_tx_serial": pending.get("meif_seq_on_wire"),
             "firmware_generation": pending.get("firmware_generation"),
-            "rpc31_len": len(blob),
-            # bounded raw capture (the strongest evidence: decoded offline)
-            "rpc31_hex": blob[:2048].hex(),
+            "rpc31_len": len(data), "rpc31_hex": bytes(data)[:2048].hex(),
         }
-        if msg_id == 0x8002 and len(raw) >= 10:
-            packet_len = int.from_bytes(raw[6:8], "little")
-            out["packet_len"] = packet_len
-            out["packet_hex"] = raw[8:8 + min(packet_len, 2048)].hex()
+        body = reply["body"]
+        if msg_id == 1 and len(body) >= 2:
+            code = int.from_bytes(body[:2], "little")
+            reason = code & 0xFF
+            detail = code >> 8
+            # Matched DTK9 gpsd GlPe_MeIfImpl::meif_nack_msg table:
+            # 0 unexpected serial, 1 illegal length, 2 checksum error.
+            reason_name = {
+                0: "unexpected serial",
+                1: "illegal length",
+                2: "checksum error",
+            }.get(reason, "unknown reason")
+            out.update(response_type="nack", meif_nack_code=code,
+                       meif_nack_reason=reason,
+                       meif_nack_detail=detail,
+                       error="MEIF NACK 0x%04x (%s)" % (code, reason_name))
+        elif msg_id == 2 and len(body) >= 2:
+            code = int.from_bytes(body[:2], "little")
+            out.update(response_type="error", meif_error_code=code,
+                       error="MEIF error 0x%04x" % code)
+            if code == 0x1007 and len(body) >= 10:
+                out["error_sub_block"] = int.from_bytes(body[2:6], "little")
+                out["error_byte_offset"] = int.from_bytes(body[6:10], "little")
         return out
 
     def _decode_gnss_nvram_response(self, pending, data):
@@ -1602,14 +1719,15 @@ class Bridge:
             return
         req = self._read_gnss_request()
         if req is None:
-            # A deferred request completes after the TL internal sync response.
-            if self._gnss_deferred is not None and not self._gnss_tl_sync_active:
+            # Deferred requests complete after the TL internal sync resolves;
+            # re-inject them oldest-first so arrival order is preserved.
+            if self._gnss_deferred_q and not self._gnss_tl_sync_active:
                 import json as _json
+                deferred = self._gnss_deferred_q.popleft()
                 try:
                     with open(GNSS_REQUEST_PATH + ".tmp", "w") as _df:
-                        _json.dump(self._gnss_deferred, _df)
+                        _json.dump(deferred, _df)
                     os.replace(GNSS_REQUEST_PATH + ".tmp", GNSS_REQUEST_PATH)
-                    self._gnss_deferred = None
                 except OSError:
                     pass
             return
@@ -1654,6 +1772,9 @@ class Bridge:
                         _gf.write(gen_now)
                 except OSError:
                     pass
+            if firmware_gen != self._gnss_meif_gen:
+                self._gnss_meif_gen = firmware_gen
+                self._gnss_meif_seq = _gnss_meif_load(firmware_gen)
             seq = int(req.get("seq") or 0) & 0xFFFF
             # TL internal sync gate (matched DTK9 lhd): the MCU RpcEngine must
             # be synchronized before any RPC is sent.  On a fresh firmware
@@ -1667,16 +1788,26 @@ class Bridge:
                 if (self._gnss_tl_sync_active
                         and self._gnss_tl_sync_generation == firmware_gen):
                     # A sync is already in flight; defer until it completes.
-                    self._gnss_deferred = req
+                    self._gnss_deferred_q.append(req)
                     return
-                self._gnss_deferred = req
+                self._gnss_deferred_q.append(req)
                 if not self._gnss_tl_send_sync(firmware_gen):
-                    self._gnss_deferred = None
+                    try:
+                        self._gnss_deferred_q.pop()
+                    except IndexError:
+                        pass
                     self._publish_gnss_result({
                         "token": token, "ok": False,
                         "error": "TL internal sync send unavailable"})
                 return
             kind = str(req.get("kind") or "version")
+            if kind not in ("nvram", "bri", "probe", "init"):
+                kind = "version"
+            if kind in ("version", "init"):
+                # The codec owns this sequence, not individual clients.  A
+                # client-provided sequence was reused in XLVI and the MCU
+                # returned MEIF_NACK_UNEXPECTED_SERIAL (0x0100).
+                seq = self._gnss_meif_seq
             tl_seq = self.tx_seq & 0xFF
             reliable_seq = self._gnss_reliable_seq & 0xFF
             if kind == "nvram":
@@ -1829,8 +1960,31 @@ class Bridge:
                 init_meif = None
                 init_chunks = None
                 wire = _gnss_version.version_request(seq & 0xFF, seq, tl_seq, reliable_seq)
+            old_pending = self._gnss_pending
+            if old_pending is not None:
+                # A new request supersedes any unresolved in-flight query.
+                # Publish its bounded result now (collected replies or an
+                # explicit timeout) instead of silently dropping it when the
+                # single-pending slot is overwritten by the next request.
+                old_pending["deadline"] = 0.0
+                self._expire_gnss_pending()
             self._write_all_tty(wire)
+            if kind in ("version", "init"):
+                self._gnss_meif_seq = (seq & 0xFF00) | ((seq + 1) & 0xFF)
+                _gnss_meif_store(firmware_gen, self._gnss_meif_seq)
             self.tx_seq = (self.tx_seq + 1) & 0xFF
+            if kind != "probe" or bool(req.get("reliable", True)):
+                # Vendor TL semantics: every reliable transmission consumes one
+                # reliable sequence, so the next reliable frame carries sent+1.
+                # Without this advance a stuck base makes every subsequent
+                # reliable frame a duplicate of the first (MCU drops them
+                # unprocessed).  A later MCU reliable ACK/NACK still overrides
+                # via _gnss_handle_transport_ack.
+                nxt = (reliable_seq + 1) & 0xFF
+                if nxt != self._gnss_reliable_seq:
+                    self._gnss_reliable_seq = nxt
+                    _gnss_reliable_store(nxt)
+                    self.stats["gnss_reliable_seq"] = nxt
             # Arm the correlated-receive state for this request (bounded).
             # ``reliable_seq`` is the TL reliable sequence this request carries;
             # the MCU's reliable ACK/NACK details are correlated against it.
@@ -1845,6 +1999,7 @@ class Bridge:
                 "retried": False,
                 "wire_len": len(wire),
                 "wire_hex": wire.hex(),
+                "probe_record": record if kind == "probe" else None,
                 "expected_rpc_id": (expected_rpc_id if kind == "probe" else None),
                 "init_meif": init_meif,
                 "init_chunks": init_chunks,
@@ -1876,68 +2031,30 @@ class Bridge:
             log("gnss request failed: %s" % exc)
 
     def _decode_gnss_version_response(self, pending, data):
-        """Extract + correlate a version response from an RPC-30 payload."""
-        if not isinstance(data, (bytes, bytearray)) or len(data) < 2:
+        """Decode the version record or report the receiver's explicit refusal."""
+        reply = _parse_gnss_meif_reply(data)
+        if reply is None:
             return None
-        blob = bytes(data)
-        declared = int.from_bytes(blob[:2], "little")
-        if declared == len(blob) - 2:
-            meif = blob[2:]
-        elif declared == len(blob):
-            meif = blob
-        else:
-            start = blob.find(b"\xa5\x93")
-            if start < 0:
-                return None
-            tail = blob.find(b"\xa5\x68", start + 2)
-            if tail < 0:
-                return None
-            meif = blob[start:tail + 2]
-        # Unescape the MEIF envelope (a5 93 ... a5 68, a5-stuffing).
-        if not meif.startswith(b"\xa5\x93") or not meif.endswith(b"\xa5\x68"):
-            return None
-        raw = bytearray()
-        i = 2
-        end = len(meif) - 2
-        while i < end:
-            b = meif[i]
-            i += 1
-            if b == 0xA5:
-                if i >= end or meif[i] != 0xA5:
-                    return None
-                i += 1
-            raw.append(b)
-        raw = bytes(raw)
-        if len(raw) < 10:
-            return None
-        msg_id = int.from_bytes(raw[0:2], "little")
-        if msg_id != 0x8002:
-            return None
-        seq = int.from_bytes(raw[4:6], "little")
-        # Correlation: envelope seq must match the request's on-wire seq.
-        if seq != pending["meif_seq_on_wire"]:
-            log("gnss stale response seq=%d expected=%d"
-                % (seq, pending["meif_seq_on_wire"]))
-            return None
-        packet_len = int.from_bytes(raw[6:8], "little")
-        if packet_len > raw.__len__() - 8:
-            return None
-        packet = raw[8:8 + packet_len]
-        fields = _decode_version_fields_from_packet(packet)
+        out = self._gnss_meif_result(pending, data, reply)
+        if reply["msg_id"] in (1, 2):
+            return out
+        if reply["msg_id"] != 0x8002:
+            out["error"] = "MEIF reply 0x%04x contains no version" % reply["msg_id"]
+            return out
+        fields = _decode_version_fields_from_packet(reply["packet"])
         if fields is None:
-            return None
+            out["error"] = "MEIF data response contains no valid version record"
+            return out
         flags, iface_ver, ver_byte, image_ver = fields
-        return {
-            "token": pending["token"],
-            "ok": True,
-            "correlated": True,
+        out.update({
+            "ok": True, "application_accepted": True,
+            "response_type": "version",
             "flags": flags,
             "interface_version": iface_ver,
             "version_byte": ver_byte,
             "image_version": image_ver,
-            "meif_seq": pending["seq"],
-            "firmware_generation": pending["firmware_generation"],
-        }
+        })
+        return out
 
     def process_meif_rx(self, data):
         """Parse any MEIF-framed payloads seen on the shared transport.
@@ -2040,7 +2157,7 @@ class Bridge:
                 "other_packets": self._gnss_other_packets,
                 "last_rx_rpc": self._gnss_last_rx_rpc,
                 "pending": bool(self._gnss_pending),
-                "recent_packets": list(self.bounded_rx_packets)[-8:],
+                "recent_packets": list(self.bounded_rx_packets)[-32:],
                 "gnss_events": list(self.gnss_events)[-32:],
             }
             tmp = self._status_path + ".tmp"

@@ -135,10 +135,38 @@ def test_full_version_response_decode_roundtrip():
         assert result["interface_version"] == 0x02
         assert result["version_byte"] == 0x03
         assert result["image_version"] == 0x04050607
-        assert result["meif_seq"] == 7
+        assert result["meif_tx_serial"] == 8
+        assert result["meif_rx_serial"] == 8
 
 
-def test_stale_meif_seq_rejected_in_response():
+def test_live_rpc31_error_and_nack_are_not_timeouts_or_acceptance():
+    # Captured on the physical S10+ in XLVI.  The first two bytes in each
+    # capture are the RPC id and record length, stripped by TL demultiplexing.
+    error = bytes.fromhex(
+        "1f1a1800a593020012000101071002800000000000000000af00a568")[2:]
+    nack = bytes.fromhex("1f100e00a59301000800020100010d00a568")[2:]
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        pending = {"token": "live", "kind": "init", "seq": 0,
+                   "meif_seq_on_wire": 1, "firmware_generation": "gen"}
+        got_error = b._decode_gnss_init_response(pending, error)
+        assert got_error["ok"] is False
+        assert got_error["response_type"] == "error"
+        assert got_error["meif_error_code"] == 0x1007
+        assert got_error["error_sub_block"] == 0x8002
+        assert got_error["error_byte_offset"] == 0
+        assert got_error["meif_rx_serial"] == 0x0101
+        got_nack = b._decode_gnss_init_response(pending, nack)
+        assert got_nack["ok"] is False
+        assert got_nack["response_type"] == "nack"
+        assert got_nack["meif_nack_code"] == 0x0100
+        assert got_nack["meif_nack_reason"] == 0
+        assert got_nack["meif_nack_detail"] == 1
+        assert got_nack["meif_rx_serial"] == 0x0102
+        assert b._decode_gnss_init_response(pending, error[:-4]) is None
+
+
+def test_firmware_rx_serial_is_not_host_tx_echo():
     with tempfile.TemporaryDirectory() as d:
         b = _make_bridge(d)
         pending = {"token": "t1", "seq": 7, "meif_seq_on_wire": 8}
@@ -151,7 +179,9 @@ def test_stale_meif_seq_rejected_in_response():
         meif = b"\xa5\x93" + envelope + b"\xa5\x68"
         rpc_data = struct.pack("<H", len(meif)) + meif
         result = b._decode_gnss_version_response(pending, rpc_data)
-        assert result is None
+        assert result["ok"] is True
+        assert result["meif_tx_serial"] == 8
+        assert result["meif_rx_serial"] == 9
 
 
 def _response_meif(seq, fields):
@@ -196,14 +226,15 @@ def test_tty_rx_demux_correlates_rpc30_across_fragments_and_concatenation(tmp_pa
         assert result["image_version"] == 0x04050607
 
 
-def test_tty_rx_demux_rejects_stale_and_non_gnss_without_result(tmp_path):
+def test_tty_rx_demux_rejects_corrupt_meif_without_result(tmp_path):
     b = _make_bridge(str(tmp_path))
     bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "result.json")
     b._gnss_pending = {
         "token": "t-stale", "seq": 7, "meif_seq_on_wire": 8,
         "firmware_generation": "gen-1", "deadline": __import__("time").monotonic() + 5,
     }
-    stale = _response_meif(99, (1, 2, 3, 4))
+    stale = bytearray(_response_meif(99, (1, 2, 3, 4)))
+    stale[-3] ^= 0x01  # checksum mismatch; a serial mismatch is not stale
     wire = bridge._gnss_tl.build_frame(
         1, bridge.rpc_record(bridge.RPC_NAVIGATION_RESPONSE,
                              struct.pack("<H", len(stale)) + stale), 0)
@@ -225,8 +256,9 @@ def test_expired_pending_query_publishes_timeout_without_rx(tmp_path):
     }
     assert b._expire_gnss_pending() is True
     result = json.load(open(bridge.GNSS_RESULT_PATH))
-    assert result == {"token": "t-timeout", "ok": False,
-                      "error": "version response timeout"}
+    assert result == {"token": "t-timeout", "kind": None,
+                      "ok": False, "correlated": False,
+                      "error": "GNSS response timeout"}
     assert b._gnss_pending is None
     assert b._expire_gnss_pending() is False
 
@@ -301,6 +333,7 @@ def test_drain_gnss_ipc_init_sends_8002_wrapped_rpc30(tmp_path):
     bridge.GNSS_REQUEST_PATH = os.path.join(str(tmp_path), "req.json")
     bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "res.json")
     bridge.GNSS_RELIABLE_PATH = os.path.join(str(tmp_path), "rel.json")
+    bridge.GNSS_MEIF_SEQ_PATH = os.path.join(str(tmp_path), "meif.json")
     bridge.GNSS_AUTH_GATE = os.path.join(str(tmp_path), "auth")
     open(bridge.GNSS_AUTH_GATE, "w").close()
     # the shared-owner lease reads /run/nuxel-mcu; redirect it for the test
@@ -308,6 +341,7 @@ def test_drain_gnss_ipc_init_sends_8002_wrapped_rpc30(tmp_path):
     os.environ["NUXEL_MCU_RUNTIME_DIR"] = os.path.join(str(tmp_path), "mcu")
     b._gnss_reliable_seq = 5
     _presync(b)
+    bridge._gnss_meif_store("g1", 7)
     # a 2-record wire stream (2y method/sub/payload each)
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "services/nuxel-gnss/src"))
@@ -334,14 +368,16 @@ def test_drain_gnss_ipc_init_sends_8002_wrapped_rpc30(tmp_path):
     # unescape the a5 stuffing -> envelope msg id 0x8002
     raw = meif[2:-2].replace(b"\xa5\xa5", b"\xa5")
     assert struct.unpack("<H", raw[:2])[0] == 0x8002
+    assert struct.unpack("<H", raw[4:6])[0] == 8
+    assert bridge._gnss_meif_load("g1") == 8
     if old_env is None:
         os.environ.pop("NUXEL_MCU_RUNTIME_DIR", None)
     else:
         os.environ["NUXEL_MCU_RUNTIME_DIR"] = old_env
 
 
-def test_init_correlated_response_is_captured_raw(tmp_path):
-    """A correlated RPC-31 response to an init txn is captured (never invented)."""
+def test_init_unexpected_data_reply_is_not_application_acceptance(tmp_path):
+    """An RPC-31 data reply alone cannot claim receiver init acceptance."""
     b = _make_bridge(str(tmp_path))
     bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "res.json")
     b._gnss_pending = {
@@ -358,7 +394,7 @@ def test_init_correlated_response_is_captured_raw(tmp_path):
     os.lseek(b.tty_fd, 0, os.SEEK_SET)
     b._drain_gnss_tty_rx()
     result = json.load(open(bridge.GNSS_RESULT_PATH))
-    assert result["ok"] is True and result["correlated"] is True
+    assert result["ok"] is False and result["correlated"] is True
     assert result["kind"] == "init"
     assert result["meif_msg_id"] == 0x8002
     assert result["rpc31_hex"]
@@ -611,6 +647,31 @@ def test_bri_nack_retry_reuses_selected_framing(tmp_path):
     assert bytes(pkts[0]["payload"])[:len(rec)] == rec
 
 
+def test_probe_nack_retry_resends_same_rpc_record(tmp_path):
+    """The shared owner must not substitute a version RPC for a control RPC."""
+    import time as _time
+    b = _make_bridge(str(tmp_path))
+    bridge.GNSS_RELIABLE_PATH = os.path.join(str(tmp_path), "rel.json")
+    record = bridge._gnss_tl.build_rpc_packet(28, b"\x01")
+    b._gnss_pending = {
+        "token": "control", "kind": "probe", "seq": 0, "tl_seq": 12,
+        "reliable_seq": 5, "retried": False, "probe_record": record,
+        "firmware_generation": "g1", "deadline": _time.monotonic() + 10,
+    }
+    nack = bridge._gnss_tl.build_frame(
+        200, b"", bridge.F_ACK | bridge.F_REL_NACK,
+        {bridge.F_ACK: 12, bridge.F_REL_NACK: 4})
+    b._gnss_handle_transport_ack(
+        bridge._gnss_tl.TransportLayerParser().push(nack)[0])
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    packets = bridge._gnss_tl.TransportLayerParser().push(
+        os.read(b.tty_fd, 8192))
+    assert len(packets) == 1
+    assert packets[0]["reliable_seq"] == 5
+    assert bridge._gnss_tl.parse_rpc_payload(packets[0]["payload"]) == [
+        (28, b"\x01")]
+
+
 def test_idle_owner_backs_off_instead_of_spinning(tmp_path):
     """An idle shared owner must not spin: the wait grows when no work happens."""
     b = _make_bridge(str(tmp_path))
@@ -769,13 +830,57 @@ def test_probe_notification_does_not_count_as_correlated_reply(tmp_path):
     _restore_env(old_env)
 
 
+def test_probe_without_expected_id_correlates_on_app_reply(tmp_path):
+    """XLV correlation root cause: the runner emits probes WITHOUT
+    expected_rpc_id, so the old strict-match path published genuine replies
+    as correlated=False.  With no expectation, any application-family reply
+    in the window correlates; autonomous RPC-24 assert notifications are
+    classified separately using the verified LE32 live layout."""
+    b, old_env = _bri_bridge(tmp_path)
+    req = _make_probe_request(0)          # runner path: no expected_rpc_id
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(req, fh)
+    b._drain_gnss_ipc()
+    assert b._gnss_pending["kind"] == "probe"
+    assert b._gnss_pending.get("expected_rpc_id") is None
+    pos = os.lseek(b.tty_fd, 0, os.SEEK_END)
+    # genuine RPC-3 version-family reply (live asic-id body shape)
+    reply = bytes.fromhex("b07547001f43060000000000")
+    frame = bridge._gnss_tl.build_frame(
+        0, bridge._gnss_tl.build_rpc_packet(3, reply), 0, {})
+    os.write(b.tty_fd, frame)
+    # autonomous rpc_engine.cpp:222 assert notification, flags 0x280
+    notif = bridge._gnss_tl.build_rpc_packet(
+        24, struct.pack("<IIIII", 0xde, 0, 0, 0x008FAE78, 0x685849B1)
+        + b"\x0f" + b"rpc_engine.cpp\x00")
+    os.write(b.tty_fd, bridge._gnss_tl.build_frame(
+        1, notif, bridge._gnss_tl.FLAG_IGNORE_SEQID,
+        {bridge._gnss_tl.FLAG_IGNORE_SEQID: 0}))
+    os.lseek(b.tty_fd, pos, os.SEEK_SET)
+    b._drain_gnss_tty_rx()
+    rx = b._gnss_pending.get("probe_rx") or []
+    assert {r["rpc_id"] for r in rx} == {3, 24}
+    by_id = {r["rpc_id"]: r for r in rx}
+    diag = by_id[24].get("rpc24") or {}
+    assert diag.get("line") == 0xde and diag.get("source") == "rpc_engine.cpp"
+    assert diag.get("arg4") == 0x008FAE78
+    b._gnss_pending["deadline"] = 0.0
+    b._expire_gnss_pending()
+    res = json.load(open(bridge.GNSS_RESULT_PATH))
+    assert res["correlated"] is True
+    assert res["app_reply_count"] == 1 and res["rpc24_count"] == 1
+    assert res["response_observed"] is True
+    _restore_env(old_env)
+
+
 def test_decode_known_rpc_covers_observed_bodies():
     """OP XL live bodies decode without invention."""
     d = bridge._decode_known_rpc(0x03, bytes.fromhex("b07547001f43060000000000"))
     assert d and d["asic_id"] == "0x004775b0"
     n = bridge._decode_known_rpc(
-        0x18, b"\x4a\x00" + b"\x00" * 6 + b"\x48\xae\x8f\x00" + b"pvt_api_internal.cpp\x00")
-    assert n and n["source"] == "pvt_api_internal.cpp"
+        0x18, struct.pack("<IIIII", 0x4a, 0, 0, 0x008FAE48, 0x685849C3)
+        + b"\x15" + b"pvt_api_internal.cpp\x00")
+    assert n and n["source"] == "pvt_api_internal.cpp" and n["line"] == 0x4a
     e = bridge._decode_known_rpc(
         0x3B, b"\xb0\x75\x47\x00" + b"Broadcom 4775.B0 BCM4775_B0_LIB ver. 283260\x00")
     assert e and "Broadcom 4775.B0" in e["version_text"]
@@ -910,17 +1015,22 @@ def test_probe_non_reliable_option_emits_plain_tl_frame(tmp_path):
 
 
 def test_xlv_rpc24_diagnostic_decoder_positive_and_negative():
-    """Matched lhd 0x3d388 diagnostic: line, arguments, source name."""
-    # rpc_engine.cpp 36B variant observed live: de00 0000 0000 0000 0000
-    vec = (b"\xde\x00" + b"\x00" * 8 + b"\x00" + b"\x9e\xde\xfb\x00\x8f\xae\x78"
+    """Matched lhd dispatcher 0x3d364/0x3d388 diagnostic: five LE32 words +
+    u8-length-prefixed source string (verified against the RAM image)."""
+    # Live rpc_engine.cpp 36B vector, decoded exactly by the LE32 layout:
+    # de000000 line=222 | arg2=0 | arg3=0 | 78ae8f00 Arg4=0x008fae78 |
+    # b1495868 ts=0x685849b1 | 0f "rpc_engine.cpp\0".
+    vec = (struct.pack("<IIIII", 0xde, 0, 0, 0x008FAE78, 0x685849B1)
            + b"\x0f" + b"rpc_engine.cpp\x00")
+    assert len(vec) == 36
     out = bridge.decode_rpc24_diagnostic(vec)
     assert out["line"] == 0xde and out["arg2"] == out["arg3"] == 0
-    assert out["arg4"] == out["timestamp"] == 0
+    assert out["arg4"] == 0x008FAE78 and out["timestamp"] == 0x685849B1
     assert out["source"] == "rpc_engine.cpp"
-    # pvt_api_internal.cpp 42B variant with 0x4a size
-    vec2 = (b"\x4a\x00" + b"\x00" * 8 + b"\x00" + b"\x48\xae\x8f\x00"
-            + b"\x0f" + b"pvt_api_internal.cpp\x00")
+    # pvt_api_internal.cpp 42B variant with line=74 (0x4a).
+    vec2 = (struct.pack("<IIIII", 0x4a, 0, 0, 0x008FAE48, 0x685849C3)
+            + b"\x15" + b"pvt_api_internal.cpp\x00")
+    assert len(vec2) == 42
     out2 = bridge.decode_rpc24_diagnostic(vec2)
     assert out2["line"] == 0x4a and out2["source"] == "pvt_api_internal.cpp"
     # malformed / short bodies fail closed
@@ -982,9 +1092,10 @@ def test_rpc24_ignore_notification_never_emits_tl_ack(tmp_path):
     with tempfile.TemporaryDirectory() as d:
         b = _make_bridge(d)
         ign = bridge._gnss_tl.FLAG_IGNORE_SEQID
-        rpc24 = bridge.rpc_record(24, b"\xde\x00" + b"\x00" * 8 +
-                                  b"\x0f" + b"rpc_engine.cpp\x00")
-        # The real notification has flags 0x280 and a 38-byte payload.
+        rpc24 = bridge.rpc_record(
+            24, struct.pack("<IIIII", 0xde, 0, 0, 0x008FAE78, 0x685849B1)
+            + b"\x0f" + b"rpc_engine.cpp\x00")
+        # The real notification has flags 0x280 and a 36-byte RPC-24 body.
         wire = bridge._gnss_tl.build_frame(
             0, rpc24, ign,
             {bridge._gnss_tl.FLAG_IGNORE_SEQID: 0})
@@ -1159,13 +1270,82 @@ def test_sync_timeout_fails_closed_after_five_attempts():
     with tempfile.TemporaryDirectory() as d:
         b = _make_bridge(d)
         bridge.GNSS_RESULT_PATH = os.path.join(d, "res.json")
-        b._gnss_deferred = {"token": "tk"}
+        b._gnss_deferred_q.append({"token": "tk"})
         b._gnss_tl_sync_active = True
         b._gnss_tl_sync = {"started": __import__("time").monotonic() - 5.0,
                            "attempts": 5}
         b._expire_gnss_sync()
-        assert b._gnss_deferred is None
+        assert not b._gnss_deferred_q
         assert b._gnss_tl_sync_generation == ""
         import json as _j
         res = _j.load(open(bridge.GNSS_RESULT_PATH))
         assert res["ok"] is False and "sync" in res["error"]
+
+
+def test_deferred_queue_preserves_arrival_order(tmp_path):
+    """Requests deferred during a sync handshake queue FIFO, never overwrite.
+
+    The E6 endpoint sweep lost most probes to single-slot overwrites while the
+    TL internal sync was outstanding; the bounded FIFO must preserve arrival
+    order and re-inject oldest-first once the sync resolves.
+    """
+    b, old_env = _bri_bridge(tmp_path)
+    req_a = {"token": "tk-a", "kind": "probe", "seq": 0, "rpc_id": 2,
+             "payload_hex": "", "u16_prefix": True, "wait": 1.0,
+             "firmware_generation": "g1"}
+    req_b = {"token": "tk-b", "kind": "probe", "seq": 0, "rpc_id": 3,
+             "payload_hex": "", "u16_prefix": True, "wait": 1.0,
+             "firmware_generation": "g1"}
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(req_a, fh)
+    b._drain_gnss_ipc()
+    assert b._gnss_pending is None            # deferred during sync #1
+    assert list(b._gnss_deferred_q)[0]["token"] == "tk-a"
+    assert b._gnss_tl_sync_active is True
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(req_b, fh)
+    b._drain_gnss_ipc()                       # deferred behind the sync
+    assert [r["token"] for r in b._gnss_deferred_q] == ["tk-a", "tk-b"]
+    # The firmware answers the outstanding sync (opcode 1, token echo).
+    token = b._gnss_tl_sync_token
+    b._gnss_handle_internal_message({
+        "payload": bytes([1, token, 0, 0, 0, 0, 0, 0]), "payload_size": 8,
+        "flags": 0x380, "seq_id": 0, "internal": True, "ignore_seqid": True})
+    assert b._gnss_tl_sync_active is False
+    # The next drain re-injects the OLDEST request into the request path;
+    # the pass after that processes it (the event loop drains repeatedly).
+    b._drain_gnss_ipc()
+    b._drain_gnss_ipc()
+    assert b._gnss_pending is not None
+    assert b._gnss_pending["token"] == "tk-a"
+    assert [r["token"] for r in b._gnss_deferred_q] == ["tk-b"]
+    _restore_env(old_env)
+
+
+def test_superseded_pending_publishes_bounded_result(tmp_path):
+    """A new request force-publishes the stale pending query's result.
+
+    The single-pending slot must never silently eat an unresolved query: when
+    the next request arrives, the old one is published immediately (collected
+    replies or an explicit timeout) instead of waiting for its deadline.
+    """
+    import time as _time
+    b, old_env = _bri_bridge(tmp_path)
+    _presync(b, "g1")
+    req_a = {"token": "tk-a", "kind": "probe", "seq": 0, "rpc_id": 58,
+             "payload_hex": "", "u16_prefix": True, "wait": 30.0}
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(req_a, fh)
+    b._drain_gnss_ipc()
+    assert b._gnss_pending["token"] == "tk-a"
+    req_b = {"token": "tk-b", "kind": "probe", "seq": 0, "rpc_id": 0,
+             "payload_hex": "", "u16_prefix": True, "wait": 2.0}
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(req_b, fh)
+    b._drain_gnss_ipc()
+    assert b._gnss_pending["token"] == "tk-b"
+    import json as _j
+    res = _j.load(open(bridge.GNSS_RESULT_PATH))
+    assert res["token"] == "tk-a"
+    assert res.get("timed_out") is True and res.get("correlated") is False
+    _restore_env(old_env)

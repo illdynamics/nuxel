@@ -3174,6 +3174,9 @@ class NuxelBridgeService(dbus.service.Object):
         self.PermissionChanged(json.dumps({
             'app_id': app_id, 'capability': capability, 'state': 'revoked'
         }))
+        if capability in ('location', 'location:read'):
+            self.location.end_acquisition(app_id)
+            self.location.clear_cached_fix()
         return json.dumps({'success': True})
     
     # ---------- D-Bus: Telephony ----------
@@ -3545,10 +3548,9 @@ class NuxelBridgeService(dbus.service.Object):
     @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
     def LocationStop(self, app_id):
         """Release this client's acquisition lease (e.g. after clearWatch)."""
-        if not self._check_capability(app_id, 'location:read'):
-            return json.dumps({'success': False,
-                               'error': 'Capability not granted: location:read',
-                               'error_code': 'CAPABILITY_DENIED'})
+        # A caller may lose location:read while an acquisition is in flight.
+        # Releasing its own lease conveys no position and must still work after
+        # revocation so the last client can stop the provider immediately.
         result = self.location.end_acquisition(app_id)
         result['state'] = self.location.get_status(include_coordinates=False).get('state')
         return json.dumps(result)

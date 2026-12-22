@@ -5334,7 +5334,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     ))
 
     @staticmethod
-    def _forget_location_fix_if_needed(capability):
+    def _forget_location_fix_if_needed(capability, app_id=None):
         """Invalidate the cached position only when read/policy was revoked."""
         if capability not in ('location', 'location:read', 'location:manage'):
             return
@@ -5345,6 +5345,10 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             bus = dbus.SystemBus()
             bridge = bus.get_object('org.nuxel.Bridge', '/org/nuxel/Bridge', introspect=False)
             iface = dbus.Interface(bridge, 'org.nuxel.Bridge')
+            if app_id and capability in ('location', 'location:read'):
+                # The per-app lease must end as soon as its read grant is
+                # denied or revoked, even if the app never calls stop again.
+                iface.LocationStop(app_id, timeout=BRIDGE_DBUS_TIMEOUT_SECONDS)
             iface.ForgetLocationFix(timeout=BRIDGE_DBUS_TIMEOUT_SECONDS)
         except Exception as exc:  # noqa: BLE001
             logger.warning("could not clear cached location after revoke: %s", exc)
@@ -5456,7 +5460,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             res = self._permd(["deny", target, cap])
             out = _envelope(res)
             if out.get("success"):
-                self._forget_location_fix_if_needed(cap)
+                self._forget_location_fix_if_needed(cap, target)
             out["app_id"] = target
             out["capability"] = cap
             self._invalidate_capability_cache()
@@ -5469,7 +5473,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             res = self._permd(["revoke", target, cap])
             out = _envelope(res)
             if out.get("success"):
-                self._forget_location_fix_if_needed(cap)
+                self._forget_location_fix_if_needed(cap, target)
             out["app_id"] = target
             out["capability"] = cap
             self._invalidate_capability_cache()
@@ -5477,7 +5481,11 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         if verb == "revoke-all":
             if not is_owner:
                 return _denied("capability_denied", "only the owner may revoke permissions")
-            return _envelope(self._permd(["revoke-all", target]))
+            out = _envelope(self._permd(["revoke-all", target]))
+            if out.get("success"):
+                self._forget_location_fix_if_needed('location', target)
+            self._invalidate_capability_cache()
+            return out
         # ---- in-app consent surface (nuxel-consentd) ---------------------
         # The Home notification shade forwards the four consent buttons here.
         # Only the Home/Settings/Permission Manager surfaces may resolve a

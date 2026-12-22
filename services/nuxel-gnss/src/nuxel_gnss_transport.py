@@ -851,6 +851,7 @@ class SharedOwnerVersionClient:
         wait: float = 4.0,
         firmware_generation: str = "",
         timeout: Optional[float] = None,
+        expected_rpc_id: Optional[int] = None,
     ) -> Dict:
         """Ask the shared owner to emit one bare RPC endpoint-mapping probe.
 
@@ -875,6 +876,8 @@ class SharedOwnerVersionClient:
             "u16_prefix": bool(u16_prefix),
             "wait": float(wait),
             "firmware_generation": str(firmware_generation or ""),
+            **({"expected_rpc_id": int(expected_rpc_id)}
+               if expected_rpc_id is not None else {}),
         }, timeout=(timeout if timeout is not None else wait + 2.0))
 
 
