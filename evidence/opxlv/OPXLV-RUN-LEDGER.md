@@ -271,3 +271,60 @@
   clean gen left the transport alive (post-1 state RPC-4 answers, RPC-0 timed out once).
 - Final handset state: firmware_loaded=true, gen `:2:1797940446.5570521`, active
   shared owner, no failed units; no fix, no satellite observation.
+
+## Operation XLVIII session 1 (2026-12-22 14:05 CET) — MEIF serial reframed:
+## retry-on-0x0100 proceeds, while large init0 is silent
+
+Physical re-test on the live handset (kernel #18, boot acc5a30a…, fresh
+generation `:2:1797943959.8372161` after one supervised bridge reload) found
+the following:
+
+1. **First 0x8002 frame in a generation: NACK 0x0100, then accepted at 1.**
+   After RPC-28 Start(1) → MEIF control chain, a `version_meif`-style 0x8002
+   frame sent with `next_meif` low byte 0 got `MEIF NACK 0x0100` (unexpected
+   serial, detail 1); the SAME frame retried with `next_meif` low byte 1 was
+   accepted (genuine RPC-31 reply, msg family no longer NACK). Consecutive
+   `next_meif` 2, 3 accepted. This matches the bridge's existing NACK report
+   (reason/detail) rather than requiring a different serializer.
+2. **Repeated accepted version exchanges.** In one generation `version_meif`
+   frames at `next_meif` values 1,2,3, then 4,5,6,7, then 8..14, then 16, 0x100,
+   0x200, 0x300 were accepted at the receiver. The firmware's RPC-31
+   `rx_serial` (e.g. 0x0108, 0x0309) is firmware-generated and independent of
+   the host value; it is not a request echo.
+3. **Large init0 (1072 B receiver-parameter wire → 1094 B MEIF, chunked
+   1000+94 by the bridge) is silent, then the receiver goes quiet ~20–30 s.**
+   Reproduced on the same generation (init0 at next_meif 5, 7, 12, 13, 14, 15,
+   16, 17 silent; a following version at 10/12/13 accepted only after the
+   pause/control). Kernel reset_mcu was NOT observed in this session
+   (`dmesg` reset_mcu count 0). State RPC-1 returns after the pause.
+4. **`nvram_outer` NACK `0x016c` is illegal length, not unexpected serial.**
+   The wire body bytes are `01 6c` = little-endian 0x6c01 → reason 1 (illegal
+   length), detail 0x6c (108). The frame is a raw BRI record in an `a593`
+   outer frame, not a 0x8002 MEIF envelope (compare the control frame
+   `03 00 08 00 03 00 0a 00 18 00`). The earlier ledger's "reason 0 detail 1"
+   for `0x016c` misread the byte order.
+5. **Production serializer agreement.** `version_meif` / `build_full_meif_8002`
+   bytes were not changed or contradicted; the failures are state/sequence
+   (first-serial NACK retry and large-frame acceptance), not byte layout.
+
+### Disassembly reconciliation (matched DTK9 gpsd)
+- `meif_nack_msg` 0x47ed7c stores `req[+5]` (envelope low-byte sequence) into
+  codec TX seq `[this+0x26]` when reason 0; `SetInputPacket` 0x486584 counts
+  serial mismatches at 0x486688 and does not itself synthesize the peer NACK.
+  `EncodeData` 0x48637c uses the same `[this+0x26]` low-byte-increment rule.
+- This is consistent with the observed peer NACK detail 1 → accepted retry at 1;
+  the exact firmware-side predicate remains unavailable in the closed ROM.
+
+### Conclusion
+- The "MEIF serial unresolved" description from XLVII is superseded: serial
+  acceptance is demonstrated for repeated small 0x8002 frames once the host
+  uses the receiver-reported next value (NACK detail). No serializer patch is
+  justified by this evidence.
+- The remaining real blocker is receiver receipt of the full 1072-byte
+  receiver-parameter init0 (and its ~20–30 s quiet period), which is an ESW/
+  startup-prerequisite problem, not a serial-width problem.
+
+### Handset state at end of session
+- boot acc5a30a-2d49-4a83-9819-2b08867fb0f9, kernel #18, firmware_loaded=true,
+  generation `:2:1797943959.8372161`, serial 2; no reset_mcu since reload; no
+  failed units; owner active. No source patch deployed; 345 Python tests pass.
