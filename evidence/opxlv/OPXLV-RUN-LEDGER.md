@@ -444,3 +444,25 @@ reply body) or silently dropped; a single earlier ("solar") trial saw a
 genuine MEIF ERROR 0x1007 (sub-block 0x8002, byte offset 0) instead of a
 NACK, i.e. the receiver parsed the 0x8002 frame.  No satellite, fix, provider
 or reboot gate is claimed.
+
+### Follow-up: MEIF 0x8002 serial predicate still not reducible (X39–X44)
+
+After the fix the handset was reloaded (fresh gen `:2:1797974421.018223`) and the
+activation chain reproduced cleanly (start28 -> passctrl ACK+STATE).  Bounded
+sweeps then drove every wire `next_meif` value 0..19 (and inner packet seq
+0..3) as a version 0x8002 frame:
+
+- what 0x8002 frame we send is irrelevant to the NACK detail: the receiver
+  answers NACK reason 0 with detail == **our on-wire next_meif low byte**
+  for 0..8, then goes silent for 9..19;
+- retrying the same wire value (1) repeatedly always NACKs (detail 1), so the
+  ledger's earlier "retry at 1 accepted" observation does not reproduce;
+- the reply's `rx_serial` field increments by 1 per NACK (it is the
+  receiver's own counter, not an expectation hint);
+- the u16 high byte is ignored (wire 0x0707 gave detail 0x07).
+
+So the receiver's serial-acceptance predicate is not the simple
+"detail == expected" rule; the NACK only echoes our value.  The receiver
+apparently only accepts a specific serial state that is not derived from the
+NACK.  This remains the blocker for init0 acceptance, and is NOT caused by
+the RPC-24 assertion (eliminated) or by reliable transport (clean).
