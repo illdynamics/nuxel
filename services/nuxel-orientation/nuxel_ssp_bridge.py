@@ -84,11 +84,16 @@ try:
         import nuxel_meif_8002 as _gnss_meif
     except ImportError:
         _gnss_meif = None
+    try:
+        import nuxel_gnss_transaction as _gnss_tx
+    except ImportError:
+        _gnss_tx = None
 except ImportError:
     # The GNSS serializer lives next door in nuxel-gnss/src; add it when present.
     _gnss_version = None
     _gnss_tl = None
     _gnss_meif = None
+    _gnss_tx = None
 
 BBD_SENSOR = "/dev/bbd_sensor"
 BBD_CONTROL = "/dev/bbd_control"
@@ -681,6 +686,38 @@ def _gnss_reliable_generation_cached(bridge):
             return f.read().strip()
     except OSError:
         return ""
+
+
+def _gnss_wire_record_boundaries(wire: bytes):
+    """Return offsets immediately after each Add() record in a wire stream.
+
+    ``records_to_wire`` (GlMeSrdTransaction::Add, gpsd 0x49541c) emits a
+    three-byte bit-packed header followed by the payload.  The receiver's
+    GlMeSrdPacketManager has a 0x5d0-byte wire buffer (gpsd 0x496c24): a
+    receiver-parameter walk with 1072 bytes of records therefore cannot be
+    one Complete/flush.  The matched programmer starts a new transaction at
+    its natural 28-record and 100-record boundaries; preserve any supplied
+    record boundaries instead of splitting an escaped 0x8002 frame in the
+    middle.  Returns [] when the stream cannot be parsed (fail closed).
+    """
+    if not isinstance(wire, (bytes, bytearray)) or not wire:
+        return []
+    data = bytes(wire)
+    off = 0
+    ends = []
+    while off + 3 <= len(data):
+        h0, h1, h2 = data[off], data[off + 1], data[off + 2]
+        plen = (h0 | ((h1 & 0xC0) << 2) | ((h1 & 0x20) << 5))
+        # method id is h1 & 0x1f; sub id is h2; the 11-bit length is capped
+        # by the vendor Add implementation at 0x7ff.
+        if plen > 0x7FF:
+            return []
+        nxt = off + 3 + plen
+        if nxt > len(data):
+            return []
+        ends.append(nxt)
+        off = nxt
+    return ends if off == len(data) else []
 
 
 class Bridge:
@@ -1531,6 +1568,25 @@ class Bridge:
         else:
             result = self._decode_gnss_version_response(pending, data)
         if result is not None:
+            # An init transaction is one Complete() MEIF frame.  lhd may
+            # carry it in several <=1000-byte RPC-30 pieces, but only the
+            # completed frame's ACK is application acceptance; a timeout is
+            # an explicit failure.  Do not treat partial transport ACKs as
+            # receiver initialization.
+            if pending.get("kind") == "init":
+                pending.setdefault("chunk_results", []).append(result)
+                result = dict(result)
+                result["init_chunk_results"] = list(pending["chunk_results"])
+                result["init_chunks_total"] = len(
+                    pending.get("init_chunks") or [])
+                result["validated_records"] = len(
+                    pending.get("wire_records") or [])
+                out = result.get("ok") is True
+                if out:
+                    result["application_accepted"] = True
+                    result["response_type"] = "init_accepted"
+                elif not result.get("error"):
+                    result["error"] = "init transaction not accepted"
             self._publish_gnss_result(result)
             self._gnss_pending = None
 
@@ -1937,12 +1993,37 @@ class Bridge:
                         "token": token, "ok": False,
                         "error": "init transaction wire_hex missing/invalid"})
                     return
-                # the inner PacketManager tx_seq is u16 LE (verified vendor
-                # machine code: e0 00 | 01 00 | wire | crc | e0 01)
-                meif = _gnss_meif.build_full_meif_8002(seq, seq, wire_payload)
-                init_chunks = [meif[i:i + GNSS_RPC30_CHUNK]
-                               for i in range(0, len(meif), GNSS_RPC30_CHUNK)]
-                init_meif = meif
+                # Verify the supplied wire is a complete Add-record stream.
+                # The 1072-byte receiver-parameter group is 12 records, not
+                # an intermediate byte buffer.  The matched lhd navigation
+                # Data path carries a 0x8002 frame in <=1000-byte RPC-30
+                # pieces (lhd 0x36068; 0x3e514 rejects one RPC record >=0x400
+                # including its u16 length and record header).  Keep that
+                # exact wire contract: 1000 + 94 for the 1094-byte MEIF.
+                boundaries = _gnss_wire_record_boundaries(wire_payload)
+                if not boundaries:
+                    self._publish_gnss_result({
+                        "token": token, "ok": False,
+                        "error": "init wire_hex is not a complete record stream"})
+                    return
+                # One Complete() transaction is one 0x8002 frame.  The outer
+                # MEIF parser is incremental and accepts its chunks across
+                # consecutive RPC-30 records.  The 0x8002 declared length and
+                # checksum remain on the full frame; never truncate them.
+                frame = _gnss_meif.build_full_meif_8002(seq, seq, wire_payload)
+                if len(frame) > 0x8000:
+                    self._publish_gnss_result({
+                        "token": token, "ok": False,
+                        "error": "init transformation wire exceeds MEIF limit"})
+                    return
+                init_chunks = [frame[i:i + GNSS_RPC30_CHUNK]
+                               for i in range(0, len(frame), GNSS_RPC30_CHUNK)]
+                chunk_meta = [{"index": i, "records": len(boundaries),
+                               "wire_len": len(wire_payload),
+                               "meif_len": len(c),
+                               "chunk_len": len(c)}
+                              for i, c in enumerate(init_chunks) if i == 0]
+                init_meif = frame
                 chunk0 = init_chunks[0]
                 record = _gnss_tl.build_rpc_packet(
                     RPC_NAVIGATION_REQUEST,
@@ -1970,6 +2051,9 @@ class Bridge:
                 self._expire_gnss_pending()
             self._write_all_tty(wire)
             if kind in ("version", "init"):
+                # One MEIF 0x8002 envelope (one Complete transaction) consumes
+                # exactly one host serial, even when lhd splits its bytes into
+                # several <=1000-byte RPC-30 pieces.
                 self._gnss_meif_seq = (seq & 0xFF00) | ((seq + 1) & 0xFF)
                 _gnss_meif_store(firmware_gen, self._gnss_meif_seq)
             self.tx_seq = (self.tx_seq + 1) & 0xFF
@@ -2003,6 +2087,8 @@ class Bridge:
                 "expected_rpc_id": (expected_rpc_id if kind == "probe" else None),
                 "init_meif": init_meif,
                 "init_chunks": init_chunks,
+                "init_chunk_meta": chunk_meta if kind == "init" else None,
+                "wire_records": (boundaries if kind == "init" else None),
                 "nvram_chunks": (nvram_chunks
                                  if kind in ("nvram", "bri") else None),
                 "bri_rpc_id": (rpc_id if kind in ("bri", "probe") else None),

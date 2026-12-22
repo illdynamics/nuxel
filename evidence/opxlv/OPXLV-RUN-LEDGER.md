@@ -339,3 +339,27 @@ reason 0 + the low byte the host sent, while the next accepted small frame is
 the one carrying the receiver's next value seen in the RPC-31 header. This
 note supersedes any wording that implied a one-shot "detail 1 → accepted at 1"
 proof; the exact firmware acceptance predicate is still to be reduced.
+
+
+## Operation XLIX — init0 wire update + physical correction attempt (2026-12-22)
+
+- Corrected the bridge's handling of a full receiver-parameter transaction:
+  the 1072-byte init0 wire is now validated as 12 complete Add() records
+  (11 + 907 + 55 bytes), wrapped as the matched 1094-byte MEIF 0x8002 frame,
+  and carried as two lhd-compatible 1000 + 94-byte RPC-30 pieces.  The 0x400
+  lhd RpcEngine limit applies to each RPC record (1005/98 bytes here), not to
+  the 0x8002 MEIF byte stream.  Unparseable or over-limit record streams fail
+  closed.
+- Added regression coverage for record-stream validation, exact 1094-byte
+  frame/chunk sizes, full local suite: 404 passed.
+- Deployed bridge/init validation was executed and the physical activation
+  chain (RPC-28 Start, MEIF pass-control, NVRAM outer) was reproduced on the
+  live handset.  The 1072-byte receiver-parameter transaction accepted both
+  reliable transport pieces; the receiver returned genuine MEIF NACK
+  `0x0100` (unexpected serial) on the final 94-byte piece (`rpc31_hex` at
+  12.43 s).  This is transport acceptance, not receiver initialization;
+  serial alignment and the 20-30 s silence remain the next blocker.
+- The handset remains on kernel #18, boot `acc5a30a...`, firmware generation
+  `:2:1797943959.8372161`, shared owner active and healthy.  No satellite
+  observations, autonomous fix, provider/application acceptance, or reboot
+  acceptance is claimed.
