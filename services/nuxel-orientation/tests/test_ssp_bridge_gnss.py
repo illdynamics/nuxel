@@ -1349,3 +1349,61 @@ def test_superseded_pending_publishes_bounded_result(tmp_path):
     assert res["token"] == "tk-a"
     assert res.get("timed_out") is True and res.get("correlated") is False
     _restore_env(old_env)
+
+
+def test_meif_nack_body_uses_wire_reason_detail_not_le16_swap():
+    """Matched gpsd meif_nack_msg reads body[0]=reason, body[1]=detail.
+
+    Live receiver NACK 0x0100 is unexpected-serial (reason 0, detail 1), not
+    illegal-length.  The decoder must expose the ABI bytes in that order.
+    """
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        reply = {"msg_id": 1, "rx_serial": 0x0102, "body": b"\x00\x01"}
+        pending = {"token": "nack-wire", "kind": "version",
+                   "meif_seq_on_wire": 1, "firmware_generation": "g1"}
+        out = b._gnss_meif_result(pending, bytes.fromhex("0e00a593010008000201000100a568"), reply)
+        assert out["meif_nack_code"] == 0x0100
+        assert out["meif_nack_reason"] == 0
+        assert out["meif_nack_detail"] == 1
+        # Illegal-length example 0x6c01: reason 1 detail 0x6c.
+        out2 = b._gnss_meif_result(pending, b"", {"msg_id": 1, "rx_serial": 2,
+                                                   "body": b"\x01\x6c"})
+        assert out2["meif_nack_reason"] == 1
+        assert out2["meif_nack_detail"] == 0x6c
+
+
+def test_meif_serial_nack_detail_updates_next_persisted_serial():
+    """Matched meif_nack_msg reason-0 copies request seq to codec +0x26."""
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        bridge.GNSS_MEIF_SEQ_PATH = os.path.join(d, "meif.json")
+        bridge._gnss_meif_store("g1", 7)
+        b._gnss_meif_gen = "g1"
+        b._gnss_meif_seq = 7
+        reply = {"msg_id": 1, "rx_serial": 0x0102, "body": b"\x00\x07"}
+        got = b._gnss_sync_meif_serial(reply)
+        assert got == 8
+        assert b._gnss_meif_seq == 8
+        assert json.load(open(bridge.GNSS_MEIF_SEQ_PATH))["next"] == 8
+        # A successful send advances the persisted counter; a later NACK is
+        # authoritative for the receiver-reported next serial.
+        reply2 = {"msg_id": 1, "rx_serial": 0x0103, "body": b"\x01\x6c"}
+        assert b._gnss_sync_meif_serial(reply2) is None
+        assert b._gnss_meif_seq == 8
+
+
+def test_meif_envelope_sequence_is_not_silently_rewound():
+    """A MEIF NACK detail is applied as next-host serial, not as a TL seq."""
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        b._gnss_meif_gen = "g1"
+        b._gnss_meif_seq = 6
+        b._gnss_sync_meif_serial({"msg_id": 1, "rx_serial": 2,
+                                   "body": b"\x00\x05"})
+        assert b._gnss_meif_seq == 6
+        # The next build uses the reported next value and puts detail+1 in
+        # the outer envelope, matching EncodeData.
+        frame = bridge._gnss_meif.build_full_meif_8002(
+            b._gnss_meif_seq, b._gnss_meif_seq, b"\x00\x00\x00\x00")
+        assert b"\x07\x00" in frame[6:12]

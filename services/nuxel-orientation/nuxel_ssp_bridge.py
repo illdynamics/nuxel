@@ -582,6 +582,20 @@ def _parse_gnss_meif_reply(rpc_data):
     return out
 
 
+def _parse_meif_nack_body(body):
+    """Decode a MEIF NACK body to ``(reason, detail)`` (matched meif_nack_msg).
+
+    Matched DTK9 gpsd 0x47ed7c reads the u16 little-endian wire body as
+    ``reason = body[0], detail = body[1]``.  The historical code in this file
+    inverted the two bytes, so a real ``0x0100`` was mislabeled as reason 0
+    detail 1.  Keep the wire bytes authoritative and fail closed on short
+    payloads.
+    """
+    if not isinstance(body, (bytes, bytearray)) or len(body) < 2:
+        return None
+    return int(body[0]), int(body[1])
+
+
 def classify_gnss_rx_frame(frame, payload):
     """Classify one MCU->AP peer frame without consuming the kernel's SSP reply.
 
@@ -649,7 +663,13 @@ def _gnss_meif_load(generation):
 
 
 def _gnss_meif_store(generation, value):
-    """Keep the host serial across a bridge restart without crossing a reload."""
+    """Keep the next host serial across a bridge restart, per reload.
+
+    The value stored is the next pre-send counter.  ``build_full_meif_8002``
+    consumes that counter and places ``(seq & 0xff00) | ((seq + 1) & 0xff)`` in
+    the envelope; after a frame is emitted, that on-wire value is the next
+    pre-send counter (matching GlMeMeifCodec EncodeData).
+    """
     try:
         import json as _json
         tmp = GNSS_MEIF_SEQ_PATH + ".tmp"
@@ -1361,6 +1381,36 @@ class Bridge:
         if getattr(self.args, "verbose", False):
             log("TL internal sync response: %s applied=%s" % (synced, token_ok))
 
+    def _gnss_sync_meif_serial(self, reply):
+        """Apply a receiver ``unexpected serial`` NACK detail to the next host serial.
+
+        Matched DTK9 gpsd ``GlMeMeifCodec::meif_nack_msg`` (0x47ed7c) parses
+        reason 0's detail from the host envelope's next_meif low byte; the
+        next encoded frame consumes the incrementing codec serial (detail+1,
+        preserving the high byte, exactly like EncodeData).  A MEIF NACK is
+        application-level backpressure, not a transport resend; it must leave
+        the transport reliable sequence untouched.
+        """
+        if not isinstance(reply, dict) or reply.get("msg_id") != 1:
+            return None
+        body = _parse_meif_nack_body(reply.get("body") or b"")
+        if body is None or body[0] != 0:
+            return None
+        detail = int(body[1]) & 0xFF
+        # The NACK detail is the low byte the receiver rejected (the request's
+        # next_meif).  The next accepted frame advances that low byte by one:
+        # the final piece of a 1000+94 transaction reports detail 0 while the
+        # receiver expects 1; the next envelope's on-wire seq is then 1.
+        new_next = (int(self._gnss_meif_seq) & 0xFF00) | ((detail + 1) & 0xFF)
+        if new_next != self._gnss_meif_seq:
+            self._gnss_meif_seq = new_next
+            _gnss_meif_store(self._gnss_meif_gen, new_next)
+            self.stats["gnss_meif_reported_next"] = new_next
+        self._gnss_event(ev="meif_serial_nack", detail=detail,
+                         rx_serial=reply.get("rx_serial"),
+                         next_meif=new_next)
+        return new_next
+
     def _gnss_handle_transport_ack(self, pkt):
         """Track the MCU's TL reliable ACK/NACK for the shared session.
 
@@ -1457,9 +1507,12 @@ class Bridge:
                 wire = _gnss_tl.build_frame(
                     tl_seq, record, F_RELIABLE, {F_RELIABLE: nxt})
             else:
-                # Retry the exact RPC that the peer NACKed.  Endpoint probes
+                # Retry the exact RPC that the peer NACKed. Endpoint probes
                 # may carry a control command or a MEIF frame; replacing one
-                # with get_version would execute a different operation.
+                # with get_version would execute a different operation.  The
+                # MEIF codec allocates a serial only for a new encoded request
+                # and a transport-layer NACK is a resend, so keep the original
+                # wire record/serial unchanged.
                 record = pending.get("probe_record")
                 if pending.get("kind") == "probe":
                     if record is None:
@@ -1596,6 +1649,7 @@ class Bridge:
         if reply is None:
             return None
         out = self._gnss_meif_result(pending, data, reply)
+        self._gnss_sync_meif_serial(reply)
         if reply["msg_id"] == 0:
             out.update(ok=True, application_accepted=True, response_type="ack")
         elif reply["msg_id"] == 0x8002:
@@ -1619,10 +1673,10 @@ class Bridge:
             "rpc31_len": len(data), "rpc31_hex": bytes(data)[:2048].hex(),
         }
         body = reply["body"]
-        if msg_id == 1 and len(body) >= 2:
+        nack = _parse_meif_nack_body(body) if msg_id == 1 else None
+        if nack is not None:
+            reason, detail = nack
             code = int.from_bytes(body[:2], "little")
-            reason = code & 0xFF
-            detail = code >> 8
             # Matched DTK9 gpsd GlPe_MeIfImpl::meif_nack_msg table:
             # 0 unexpected serial, 1 illegal length, 2 checksum error.
             reason_name = {
@@ -1831,7 +1885,15 @@ class Bridge:
             if firmware_gen != self._gnss_meif_gen:
                 self._gnss_meif_gen = firmware_gen
                 self._gnss_meif_seq = _gnss_meif_load(firmware_gen)
+            kind = str(req.get("kind") or "version")
+            if kind not in ("nvram", "bri", "probe", "init"):
+                kind = "version"
+            # Host serial is owned by this one codec.  A caller-supplied
+            # sequence is diagnostic input only; the shared owner always uses
+            # its persisted next counter for the MEIF messages.
             seq = int(req.get("seq") or 0) & 0xFFFF
+            if kind in ("version", "init"):
+                seq = self._gnss_meif_seq
             # TL internal sync gate (matched DTK9 lhd): the MCU RpcEngine must
             # be synchronized before any RPC is sent.  On a fresh firmware
             # generation, send the opcode-0 sync request, defer this request,
@@ -1856,14 +1918,6 @@ class Bridge:
                         "token": token, "ok": False,
                         "error": "TL internal sync send unavailable"})
                 return
-            kind = str(req.get("kind") or "version")
-            if kind not in ("nvram", "bri", "probe", "init"):
-                kind = "version"
-            if kind in ("version", "init"):
-                # The codec owns this sequence, not individual clients.  A
-                # client-provided sequence was reused in XLVI and the MCU
-                # returned MEIF_NACK_UNEXPECTED_SERIAL (0x0100).
-                seq = self._gnss_meif_seq
             tl_seq = self.tx_seq & 0xFF
             reliable_seq = self._gnss_reliable_seq & 0xFF
             if kind == "nvram":
@@ -2122,6 +2176,7 @@ class Bridge:
         if reply is None:
             return None
         out = self._gnss_meif_result(pending, data, reply)
+        self._gnss_sync_meif_serial(reply)
         if reply["msg_id"] in (1, 2):
             return out
         if reply["msg_id"] != 0x8002:
