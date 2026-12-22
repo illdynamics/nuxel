@@ -228,3 +228,46 @@
 - This re-establishes the mandatory sustained-transport BAM on the physical
   handset, but it was small-RPC-only: receiver initialization / navigation
   traffic has NOT yet passed transport acceptance.
+
+
+## Operation XLVII session 2 (2026-12-22 13:36 CET) — activation chain REPRODUCED + MEIF serial NACK decoded
+
+### Reproduced activation (after controlled bridge reload on fresh gen :2:1797940446.5570521)
+- `e39.py` reproduced the XLV activation chain exactly, with no RPC-0/1 in between:
+  1. `start28` (RPC-28, payload 0x01, bare) -> 3 correlated RPC-31 replies:
+     MEIF ACK (msg 0x0000), MEIF NACK (msg 0x0001 body `0x016c`),
+     MEIF STATE_REPORT (msg 0x0004 body `00000a0000000000000000000000`).
+  2. `passctrl` (RPC-30 Data, MEIF_CONTROL frame `a593 0300080003000a001800 a568`,
+     carried with u16 length prefix) -> 2 correlated RPC-31 replies (ACK 0x0000, STATE 0x0004).
+  3. `nvram_outer` (RPC-30 Data, MEIF frame `a593 fe00fd436c0000c007000000fc a568`) ->
+     RPC-31 NACK (msg 0x0001, body `0x016c`).
+- Repeated the chain twice (E42): after each start28, passctrl and nvram_outer both
+  produced the same MEIF responses (ACK+STATE / NACK `0x016c`). After the chain,
+  RPC-1 state (RPC-4) still answers. So the receiver app is genuinely alive and
+  the passctrl control frame is the outer trigger.
+- Confirmed the E39 chain requires the start28 FIRST (E38 sent passctrl with no
+  preceding start28 and got zero responses; E40/E42 with start28 first -> responses).
+
+### MEIF 0x8002 version/init remains NACK unexpected serial
+- After the chain, `request_version` (get_version, 0x8002, 24-byte MEIF) gives
+  genuine NACK msg 0x0001 body `0x0600`..`0x0c00` with the MEIF sequence we sent
+  (E43/E45/E46/E48/E50/E51/E53): the NACK reason=0 (unexpected serial), and the
+  detail equals the low byte of our envelope next_meif. Every sequential value
+  tried (0..16) was rejected. Re-arming with passctrl (ack) does not reset it.
+- Static re-check of `GlMe_MeIfImpl::meif_nack_msg` (0x47ed7c): NACK body low byte
+  is reason (0..2 names); high byte is detail; on reason 0 the handler stores
+  `[x19+5]` (the request's MEIF seq high byte) into the codec TX seq `[this+0x26]`.
+  This shows the receiver tracks our serial in the envelope seq field, and the
+  NACK detail carries our sent value. The exact producer of the "unexpected
+  serial" NACK after SetInputPacket's own check (which only counts mismatches at
+  0x486688) is still not reduced; treat MEIF serial acceptance as UNRESOLVED.
+- E44/E47/E49/E52 tried inner packet_seq (0..2) and envelope seq offsets; all silent
+  (no reply at all) vs the NACKs for the bridge-allocated serial. No acceptance.
+- E43 init0 (full 1072B receiver params tx) via request_init -> NACK 0x0200 with
+  tx=2/rx=3. E40 chain + init0 -> timeout (no reply). E44 seq sweep 0,1,3,4,5 -> silent.
+
+### MCU state during the session
+- Multiple supervised reloads (each ~50.5s, WHOAMI 0x55); E35 RPC-26 Reset(01) on a
+  clean gen left the transport alive (post-1 state RPC-4 answers, RPC-0 timed out once).
+- Final handset state: firmware_loaded=true, gen `:2:1797940446.5570521`, active
+  shared owner, no failed units; no fix, no satellite observation.
