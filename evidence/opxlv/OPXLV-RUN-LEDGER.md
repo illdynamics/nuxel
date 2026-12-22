@@ -560,3 +560,24 @@ first light, fix, provider/app/privacy/reboot gates all remain unclaimed.
   "EncodeData" envelope type may not be a supported receiver message id,
   or the receiver expects a different wrapper/id for a supported request.
   No fix, satellite, provider or reboot gate is claimed.
+
+### MEIF STATE_REPORT decoded (matched gpsd meif_state_report_msg 0x47e420)
+
+The recurring RPC-31 STATE_REPORT (id 0x0004, body
+`00 00 0a 00 00 ...`) decodes against the host's `meif_state_report_msg`:
+
+- u16 at buffer offset 6 = MEIF state enum (0=MEIF_STATE_RESET, 1=SETUP,
+  2=OFF, 3=SLEEP, 4=IDLE, 5=ON, 6=POWER_SAVE, 7=TEST, 8=SHUTDOWN,
+  9=ERROR, 10=PASSTHROUGH) -> our replies show **state = 0 (MEIF_STATE_RESET)**;
+- u16 at buffer offset 8 = second enum (same name table + PASSTHROUGH) ->
+  our replies show **0x0a = PASSTHROUGH** (the state the passctrl CONTROL msg
+  requested: control body 0x000a = state 10).
+
+All recorded STATE_REPORTs in the physical evidence are identical
+(`0400 1400 0100 0000 0a00 ...`): the receiver reports current state RESET
+with requested PASSTHROUGH.  So the receiver's MEIF state machine is still in
+RESET; this is consistent with the "unsupported message 0x8002" error seen
+after start28-only (in RESET state the application does not accept the 0x8002
+envelope as a supported request).  The MEIF state must be moved out of RESET
+by the receiver's own initialization (ESW/BRI startup / MEIF state control)
+before 0x8002 transactions can be accepted.
