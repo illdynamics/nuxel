@@ -212,3 +212,19 @@
   never proven by emulation; treat RPC-28 as unverified and test the proven
   0x1e Data encoding through NavigationWireHarness for start/abort and
   chunked transactions.
+
+
+## Operation XLVII session 1b — physical transport requalification (2026-12-22 13:04 CET)
+- After E29/E31/E32 experiments the MCU was recovered by a supervised bridge restart
+  (supervisor rail-cycle + 50s RAM firmware reload; fresh gen `acc5a30a…:2:1797939805.3032632`,
+  firmware_loaded=true, serial 2, sensors enable=3).
+- `mt2_transport.py` ran 20 cycles x 6 RPCs = 120 correlated application exchanges:
+  RPC-0 -> RPC-3 (GetVersion), RPC-1 -> RPC-4 (GetState), RPC-58 -> RPC-59
+  (GetVersionExt), 306.4 s wall time, single firmware generation throughout,
+  zero RPC-24 assertions, zero SSI RX-zero storm, zero resets, shared owner
+  lease/ownership conflict-free. Accel raw data changed at all 20 checks
+  (20/20); gyro changed at 15/20 checks (the unchanged checks were while the
+  handset lay still; samples remained fresh, interface live).
+- This re-establishes the mandatory sustained-transport BAM on the physical
+  handset, but it was small-RPC-only: receiver initialization / navigation
+  traffic has NOT yet passed transport acceptance.
