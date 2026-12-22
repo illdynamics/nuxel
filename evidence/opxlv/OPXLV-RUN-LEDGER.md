@@ -128,3 +128,20 @@
 ## Next (E24): BRI startup FIRST, then probe
 - Fresh MCU -> bri_startup_asic v94 (RPC-6/55/2/52) FIRST -> then RPC-0/1/58
   -> then init RPC-30, observe whether receiver answers without :222 assert.
+
+## E24 (BRI-first full sequence) — NEGATIVE, isolates transport path
+- Full BRI sequence (v94+v59+hwver+nvram×3) sent via kind=bri (RPC-30) BEFORE
+  unlock: no reply, and unlock (RPC-0) then got NO RPC-3 (no assert either —
+  the transport was occupied/superseded). init0 silent.
+- Combined with E20/E23: the BRI records do NOT reach the receiver app via the
+  RPC-30 wrapper (kind=bri rpc_id=30). The BRI byte protocol (16x0x80 + BBD
+  frame [RPC-6/55/2/52]) is sent by gpsd via Bri_SendAsicData 0x48e330 ->
+  [this+0x88].vtable[0x28] Send = raw transport, NOT an RPC-30 record.
+- Remaining blocker: determine the exact lhd RPC/wire framing for the BRI
+  layer. Candidates: rpc_id=None (bare TL payload via request_bri), or a
+  distinct RPC id, or raw TL frame without any RPC record header.
+- E20's MEIF NACK (receiver wake) was the ONE instance the receiver answered;
+  its exact preconditions (gen :2 warm state) remain to be reproduced.
+
+## Handset state
+- Healthy after E23/E24 (firmware_loaded true, no collapse). 13 resets total.
