@@ -2010,7 +2010,25 @@ class Bridge:
                         "token": token, "ok": False,
                         "error": "probe payload_hex invalid"})
                     return
-                u16_prefix = bool(req.get("u16_prefix", True))
+                u16_prefix = bool(req.get("u16_prefix", False))
+                # Live XLIX finding (physical reproductions): a u16 length
+                # prefix on the bare query RPCs (0 GetVersion, 1 GetState,
+                # 58 GetVersionExt) deterministically drives the MCU RpcEngine
+                # into the ``rpc_engine.cpp:222`` assertion after the genuine
+                # reply, which wedges the application (no further RPC answers,
+                # sensor stream stops, MCU TX timeouts) until a firmware
+                # reload.  The same ids sent as zero-length records (no
+                # prefix) are clean and sustained (30/30 correlated, 0 RPC-24).
+                # rpc-30 navigation data keeps its vendor u16 length prefix
+                # (the activation chain is clean with it).  Fail closed rather
+                # than emit the asserting form.
+                if u16_prefix and (not payload or rpc_id in (0, 1, 58)):
+                    self._publish_gnss_result({
+                        "token": token, "ok": False,
+                        "error": ("probe u16 prefix on a query RPC would drive "
+                                  "rpc_engine.cpp:222; use u16_prefix=false "
+                                  "for zero-length query probes")})
+                    return
                 wire_payload = ((struct.pack("<H", len(payload)) + payload)
                                 if u16_prefix else payload)
                 init_meif = None

@@ -363,3 +363,84 @@ proof; the exact firmware acceptance predicate is still to be reduced.
   `:2:1797943959.8372161`, shared owner active and healthy.  No satellite
   observations, autonomous fix, provider/application acceptance, or reboot
   acceptance is claimed.
+
+
+## Operation XLIX resume — X22–X25 recovery and the rpc_engine.cpp:222 cause
+
+### Exact X22–X25 state recovered from the interrupted Flashbang run
+
+Recovered from the deepseek-think XLIX thread (thread_history) after the previous
+run was interrupted by insufficient balance.  HEAD at resume was 38daa6e4
+(MEIF NACK-driven serial sync) with pwn-gps.md uncommitted; deployed bridge
+sha256 59a24be9 == HEAD.
+
+- **X22** (fresh gen after supervised reload): `start28` -> no reply;
+  `passctrl` -> RPC-31 ACK + STATE; `nvram` -> RPC-31 NACK 0x016c (illegal
+  length); then version MEIF at meif seq 4 and 5 (wire next_meif 5 and 6)
+  -> NACK detail = our wire value (5, 6).  Zero RPC-24.  This is the
+  activation chain working cleanly on a generation that had NOT yet been
+  hit by a prefixed probe.
+- **X23**: after `start28` + `passctrl`, a `state` probe RPC-1 sent with
+  `u16_prefix=True` (payload `0000`) returned RPC-4 **and one RPC-24
+  rpc_engine.cpp:222 assertion**; the following version MEIF returned two
+  more assertions.  From here the application was wedged.
+- **X24**: after the assertion, every probe (state, start28, passctrl,
+  nvram, version) was silent with no app reply (assertions only).
+- **X25** (after a supervised MCU firmware reload, fresh generation): the
+  `state` probe again carried `u16_prefix=True`; `state` -> RPC-4 + RPC-24,
+  `start28` -> RPC-24, `passctrl` -> RPC-24 x3, `nvram` -> RPC-24 x2.
+  The assertion reproduced immediately on the fresh generation because the
+  first probe after the reload was again the prefixed `state`.
+
+### Causal isolation (physical, three independent reproductions)
+
+The recurring `rpc_engine.cpp:222` assertion is triggered by the **u16 length
+prefix on the bare query RPCs (0 GetVersion, 1 GetState, 58 GetVersionExt)**,
+not by receiver startup ordering, the reliable sequence, or the MEIF serial:
+
+1. Fresh generation: zero-length records (no u16 prefix) -> RPC-0 -> RPC-3,
+   RPC-1 -> RPC-4, RPC-58 -> RPC-59 all correlated, **0 RPC-24**.
+2. Same generation, immediately after: RPC-1 with `u16_prefix=True` (payload
+   `0000`) -> RPC-4 + **2 RPC-24**; RPC-1 with a prefixed non-empty payload
+   (`01 00 01`) -> RPC-4 + 2 RPC-24.  So any u16-prefixed payload on those
+   query ids asserts.
+3. After the assertion the MCU application is wedged: no further RPC
+   answers, the sensor stream stops, `bcm_rxtx_work_func TX WORK timeout`
+   storm, and only a supervised firmware reload recovers it.
+4. RPC-30 navigation traffic keeps its vendor u16 prefix; the activation
+   chain (RPC-28 Start -> MEIF pass-control -> NVRAM outer) is clean with it
+   (0 RPC-24, ACK/STATE/NACK replies all genuine).
+5. Sustained transport re-qualified with the zero-length form: 30/30
+   correlated exchanges across RPC-0/1/58 over 37.8 s, one firmware
+   generation, zero RPC-24, zero resets.
+
+The 120-exchange XLVII success used exactly this zero-length form
+(`u16_prefix=False, payload=b""`); the failing experiments all sent the
+prefixed empty payload on the `state` probe first.
+
+### Correction implemented
+
+- `SharedOwnerVersionClient.request_probe` default is now `u16_prefix=False`
+  (the safe zero-length record form).
+- The bridge probe path defaults `u16_prefix=False` and **fails closed** (no
+  wire emit) when a caller asks for a u16 prefix on the query ids 0/1/58 or
+  on an empty payload, with an explicit `rpc_engine.cpp:222` error.  rpc-30
+  navigation probes keep the vendor prefix.
+- `nuxel_gnss_runner.rpc_probe` default is now `u16_prefix=False`; the CLI
+  gained `--probe-u16` (opt-in unsafe) while `--probe-no-u16` stays.
+- Regression tests: prefixed query probe refused, zero-length probe emits
+  the bare record, rpc-30 prefixed probe still allowed.
+- Deployed: bridge sha256 25a429c5…, transport 3628b3e4…, runner 051c6bb1…;
+  rollback at /root/*.bak-opxlix2-20261222.  351 GNSS+orientation tests pass
+  plus 87 location-provider/Maps/completion tests.
+
+### Remaining blocker (unchanged, and now cleanly observable)
+
+Receiver init0 acceptance is still not obtained.  With the assertion
+eliminated the activation chain is reliable and the MEIF 0x8002 path is the
+only open question: after activation, every 0x8002 version/init frame at
+wire next_meif = our seq+1 is either NACKed (detail = our wire value, empty
+reply body) or silently dropped; a single earlier ("solar") trial saw a
+genuine MEIF ERROR 0x1007 (sub-block 0x8002, byte offset 0) instead of a
+NACK, i.e. the receiver parsed the 0x8002 frame.  No satellite, fix, provider
+or reboot gate is claimed.

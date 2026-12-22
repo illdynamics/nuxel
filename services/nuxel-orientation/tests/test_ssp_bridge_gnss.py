@@ -716,9 +716,9 @@ def test_poll_fallback_sleeps_when_registration_fails(tmp_path):
 
 
 def _make_probe_request(rpc_id, payload_hex="", token="t-probe", wait=5,
-                        expected_rpc_id=None):
+                        expected_rpc_id=None, u16_prefix=False):
     return {"token": token, "kind": "probe", "seq": 0, "rpc_id": rpc_id,
-            "payload_hex": payload_hex, "u16_prefix": True, "wait": wait,
+            "payload_hex": payload_hex, "u16_prefix": u16_prefix, "wait": wait,
             "expected_rpc_id": expected_rpc_id}
 
 
@@ -735,8 +735,10 @@ def test_probe_request_emits_single_rpc_record(tmp_path):
     rpcs = bridge._gnss_tl.parse_rpc_payload(pkts[0]["payload"])
     assert rpcs[0][0] == 0
     body = rpcs[0][1]
-    # default framing: u16 length prefix of an empty payload
-    assert struct.unpack("<H", body[:2])[0] == 0
+    # XLIX: the zero-length record is the safe framing (no u16 prefix); the
+    # 2-byte prefixed empty payload drove the firmware rpc_engine.cpp:222
+    # assertion on the physical MCU.
+    assert body == b""
 
 
 def test_probe_correlates_any_reply_id_and_publishes_on_expiry(tmp_path):
@@ -1291,10 +1293,10 @@ def test_deferred_queue_preserves_arrival_order(tmp_path):
     """
     b, old_env = _bri_bridge(tmp_path)
     req_a = {"token": "tk-a", "kind": "probe", "seq": 0, "rpc_id": 2,
-             "payload_hex": "", "u16_prefix": True, "wait": 1.0,
+             "payload_hex": "", "u16_prefix": False, "wait": 1.0,
              "firmware_generation": "g1"}
     req_b = {"token": "tk-b", "kind": "probe", "seq": 0, "rpc_id": 3,
-             "payload_hex": "", "u16_prefix": True, "wait": 1.0,
+             "payload_hex": "", "u16_prefix": False, "wait": 1.0,
              "firmware_generation": "g1"}
     with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
         json.dump(req_a, fh)
@@ -1333,13 +1335,13 @@ def test_superseded_pending_publishes_bounded_result(tmp_path):
     b, old_env = _bri_bridge(tmp_path)
     _presync(b, "g1")
     req_a = {"token": "tk-a", "kind": "probe", "seq": 0, "rpc_id": 58,
-             "payload_hex": "", "u16_prefix": True, "wait": 30.0}
+             "payload_hex": "", "u16_prefix": False, "wait": 30.0}
     with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
         json.dump(req_a, fh)
     b._drain_gnss_ipc()
     assert b._gnss_pending["token"] == "tk-a"
     req_b = {"token": "tk-b", "kind": "probe", "seq": 0, "rpc_id": 0,
-             "payload_hex": "", "u16_prefix": True, "wait": 2.0}
+             "payload_hex": "", "u16_prefix": False, "wait": 2.0}
     with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
         json.dump(req_b, fh)
     b._drain_gnss_ipc()
@@ -1407,3 +1409,82 @@ def test_meif_envelope_sequence_is_not_silently_rewound():
         frame = bridge._gnss_meif.build_full_meif_8002(
             b._gnss_meif_seq, b._gnss_meif_seq, b"\x00\x00\x00\x00")
         assert b"\x07\x00" in frame[6:12]
+
+
+def test_probe_u16_prefix_with_empty_payload_is_refused(tmp_path):
+    """Live XLIX: an empty 2-byte u16 length prefix on a probe record drives
+    the MCU RpcEngine into the rpc_engine.cpp:222 assertion.  The bridge must
+    never emit that form; it fails closed with an explicit error."""
+    b = _make_bridge(str(tmp_path))
+    bridge.GNSS_REQUEST_PATH = os.path.join(str(tmp_path), "req.json")
+    bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "res.json")
+    bridge.GNSS_AUTH_GATE = os.path.join(str(tmp_path), "auth")
+    open(bridge.GNSS_AUTH_GATE, "w").close()
+    old_env = os.environ.get("NUXEL_MCU_RUNTIME_DIR")
+    os.environ["NUXEL_MCU_RUNTIME_DIR"] = os.path.join(str(tmp_path), "mcu")
+    _presync(b)
+    wrote = []
+    b._write_all_tty = lambda wire: (wrote.append(wire) or len(wire))
+    req = {"token": "t-empty-prefix", "kind": "probe", "seq": 0,
+           "rpc_id": 1, "payload_hex": "", "u16_prefix": True,
+           "wait": 0.05, "firmware_generation": "g1"}
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(req, fh)
+    b._drain_gnss_ipc()
+    out = json.load(open(bridge.GNSS_RESULT_PATH))
+    assert out["token"] == "t-empty-prefix"
+    assert out["ok"] is False
+    assert "rpc_engine.cpp:222" in out["error"]
+    assert b._gnss_pending is None
+    assert wrote == []
+    if old_env is None:
+        os.environ.pop("NUXEL_MCU_RUNTIME_DIR", None)
+    else:
+        os.environ["NUXEL_MCU_RUNTIME_DIR"] = old_env
+
+
+def test_probe_zero_length_record_is_emitted_without_prefix(tmp_path):
+    """A zero-length probe record (the sustained-transport form) is emitted
+    with no u16 prefix: record bytes are exactly {rpc_id, 0x00}."""
+    b = _make_bridge(str(tmp_path))
+    bridge.GNSS_REQUEST_PATH = os.path.join(str(tmp_path), "req.json")
+    bridge.GNSS_RESULT_PATH = os.path.join(str(tmp_path), "res.json")
+    bridge.GNSS_RELIABLE_PATH = os.path.join(str(tmp_path), "rel.json")
+    bridge.GNSS_AUTH_GATE = os.path.join(str(tmp_path), "auth")
+    open(bridge.GNSS_AUTH_GATE, "w").close()
+    old_env = os.environ.get("NUXEL_MCU_RUNTIME_DIR")
+    os.environ["NUXEL_MCU_RUNTIME_DIR"] = os.path.join(str(tmp_path), "mcu")
+    _presync(b)
+    req = {"token": "t-zero-len", "kind": "probe", "seq": 0,
+           "rpc_id": 1, "payload_hex": "", "u16_prefix": False,
+           "wait": 0.05, "firmware_generation": "g1"}
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(req, fh)
+    b._drain_gnss_ipc()
+    assert b._gnss_pending is not None
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    sent = os.read(b.tty_fd, 8192)
+    pkts = bridge._gnss_tl.TransportLayerParser().push(sent)
+    assert len(pkts) == 1
+    rpcs = bridge._gnss_tl.parse_rpc_payload(pkts[0]["payload"])
+    assert rpcs == [(1, b"")]
+    if old_env is None:
+        os.environ.pop("NUXEL_MCU_RUNTIME_DIR", None)
+    else:
+        os.environ["NUXEL_MCU_RUNTIME_DIR"] = old_env
+
+
+def test_probe_u16_prefix_is_allowed_on_navigation_rpc(tmp_path):
+    """The vendor u16 length prefix stays valid for RPC-30 navigation data;
+    only the bare query ids (0/1/58) assert rpc_engine.cpp:222 with it."""
+    b, old_env = _bri_bridge(tmp_path)
+    _presync(b)
+    req = {"token": "t-nav-u16", "kind": "probe", "seq": 0, "rpc_id": 30,
+           "payload_hex": "aabb", "u16_prefix": True, "wait": 0.05,
+           "firmware_generation": "g1"}
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(req, fh)
+    b._drain_gnss_ipc()
+    assert b._gnss_pending is not None
+    assert b._gnss_pending["token"] == "t-nav-u16"
+    _restore_env(old_env)

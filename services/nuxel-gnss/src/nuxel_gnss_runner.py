@@ -694,7 +694,7 @@ def _parse_id_spec(spec):
     return [i for i in ids if 0 <= i <= 0x7FFF][:512]
 
 
-def rpc_probe(ids_spec, payload_hex="", wait=3.0, u16_prefix=True):
+def rpc_probe(ids_spec, payload_hex="", wait=3.0, u16_prefix=False):
     """Map which RPC ids the running firmware application answers.
 
     Each id is sent as one bare reliable RPC record through the sole shared
@@ -825,6 +825,11 @@ def main(argv=None) -> int:
                          "(bare reliable records through the sole owner)")
     ap.add_argument("--probe-ids", default="0-63",
                     help="comma/range id spec for --rpc-probe (default 0-63)")
+    ap.add_argument("--probe-u16", dest="probe_no_u16", action="store_false",
+                    default=True,
+                    help=("add the vendor u16 length prefix to a probe record; "
+                          "UNSAFE with an empty payload: drives the MCU "
+                          "rpc_engine.cpp:222 assertion (XLIX)"))
     ap.add_argument("--probe-no-u16", action="store_true",
                     help="emit the bare {RpcId,RpcLen,payload} record without "
                          "the vendor u16 length prefix (matches lhd AddRpc)")

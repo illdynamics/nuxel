@@ -1421,3 +1421,34 @@ first light is claimed.
   owner active, no failed units.
 - Tests re-run: 242 Python (orientation+GNSS+location provider) PASS, Node QS and
   Weather-policy PASS. No physical GNSS acceptance, fix, Maps or reboot gate passed.
+
+
+## Operation XLIX resume (2026-12-22) — rpc_engine.cpp:222 cause isolated
+
+The recurring RPC-24 `rpc_engine.cpp:222` assertion is caused by the u16
+length prefix on the bare query RPCs (0 GetVersion, 1 GetState, 58
+GetVersionExt).  Recovered X22-X25 from the interrupted Flashbang run and
+reproduced the cause three times on the physical handset:
+
+- Fresh generation, zero-length records (no u16 prefix): RPC-0 -> RPC-3,
+  RPC-1 -> RPC-4, RPC-58 -> RPC-59 all correlated, zero RPC-24.
+- Same generation then RPC-1 with `u16_prefix=True` (payload `0000`, or a
+  prefixed non-empty payload): RPC-4 + 2 RPC-24, MCU application wedged
+  (no further RPC answers, sensor stream stops, MCU TX timeouts) until a
+  supervised firmware reload.
+- RPC-30 navigation traffic keeps its vendor u16 prefix; the activation
+  chain (RPC-28 Start -> pass-control -> NVRAM outer) stays clean.
+- 30/30 correlated zero-length exchanges over 37.8 s, one generation, zero
+  RPC-24, re-qualified the sustained transport.
+
+Correction: `request_probe` default `u16_prefix=False`; bridge probe path
+defaults to no prefix and fails closed on a u16 prefix for ids 0/1/58 or an
+empty payload (explicit `rpc_engine.cpp:222` error); runner `rpc_probe`
+default no prefix, `--probe-u16` opt-in.  Deployed bridge 25a429c5…,
+transport 3628b3e4…, runner 051c6bb1…; 351 GNSS+orientation tests and 87
+location/Maps tests pass.
+
+The receiver init0 acceptance remains unresolved: after activation, 0x8002
+version/init frames are NACKed (detail = our wire next_meif) or dropped, and
+one earlier trial saw MEIF ERROR 0x1007 (sub-block 0x8002, offset 0).  No
+satellite, fix, provider or reboot gate is claimed.

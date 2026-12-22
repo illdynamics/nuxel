@@ -847,7 +847,7 @@ class SharedOwnerVersionClient:
         token: str,
         rpc_id: int,
         payload: bytes = b"",
-        u16_prefix: bool = True,
+        u16_prefix: bool = False,
         wait: float = 4.0,
         firmware_generation: str = "",
         timeout: Optional[float] = None,
