@@ -1378,3 +1378,46 @@ Framing, ACK policy, reliable sequence, and internal sync have now each been
 eliminated as the assert trigger. Handset was restored healthy afterward
 (shutdown=0 resetting=0, no storm, no reset). No transport BAM or satellite
 first light is claimed.
+
+
+## Operation XLVII recovery + live execution (2026-12-22)
+
+- Recovered exact state after `pwn-gps-run.log` (DeepSeek XLVI) + handset inspection:
+  HEAD 61c68343, uncommitted work preserved in commit 39e31d2a (tracked + .tmp-xlv-re);
+  handset boot `acc5a30a-2d49-4a83-9819-2b08867fb0f9`, kernel #18, shared owner
+  active, rail 1, sensors enable=3.
+- E26 integrity defect found and fixed: `def main():` had been inserted before the
+  probe helpers, causing `NameError: name 'main' is not defined`. Corrected script
+  (sha256 524a826d…) compiled, deployed and executed; results in
+  `.tmp-xlv-re/e26_clean.py` / `evidence/opxlv/OPXLV-RUN-LEDGER.md`.
+  E26 result: RPC-28(1) + RPC-30 v94 got transport ACKs only; state RPC-1 returned
+  RPC-4 + three RPC-24 `rpc_engine.cpp:222` assertions. No receiver activation.
+- **Sustained transport re-qualified**: 20 cycles x 6 correlated exchanges =
+  120/120 application replies (RPC-3, RPC-4, RPC-59 families) over 306.4 s on a
+  single firmware generation `acc5a30a…:2:1797939805.3032632`, zero RPC-24, zero
+  SSI RX-zero storm, zero resets, one shared owner, fresh accel 20/20 & gyro 15/20
+  (still = unchanged when stationary). This is small-RPC-only, not receiver-startup
+  qualified. Evidence: `/var/lib/nuxel/evidence/opxl/mt2-results.json`.
+- **Activation chain reproduced after a supervised reload (fresh gen
+  `:2:1797940446.5570521`)**: `start28` (RPC-28 `01`) -> RPC-31 MEIF ACK + NACK
+  `0x016c` + STATE_REPORT 0x0004; `passctrl` RPC-30 Data (MEIF control frame
+  `a593 0300080003000a001800 a568`, u16-prefixed) -> RPC-31 ACK 0x0000 + STATE;
+  `nvram_outer` RPC-30 Data (MEIF `a593 fe00fd436c0000c007000000fc a568`) -> RPC-31
+  NACK `0x016c`. Reproduced twice (E39/E41/E42). `start28` must precede the MEIF
+  control frame: E38 without it got zero responses; the chain stays responsive to
+  RPC-1 afterward.
+- **MEIF 0x8002 receiver-parameter init still NACKed (UNRESOLVED)**: after the
+  activation chain, get_version and init0 (full 1072 B receiver params) return
+  genuine NACK `msg 0x0001` with reason 0 (unexpected serial) and detail equal to
+  the low byte of our envelope `next_meif`; sequences 0..16 all rejected (E43-E55).
+  Static re-check: `meif_nack_msg` (0x47ed7c) stores request seq high byte into the
+  codec TX counter on NACK; SetInputPacket mismatch at 0x486688 only counts. Exact
+  producer remains to be disassembled; E44/E47/E49/E52 inner-seq variants were
+  silent, not accepted.
+- Kernel/state anomaly: after the E26 state probe at 12:24 three RPC-24 assertions
+  appeared and later one `reset_mcu` (dmesg 74064.3 s) occurred. All subsequent
+  hardware experiments were preceded by a supervised bridge restart/reload; final
+  handset healthy: firmware_loaded=true, serial 2, rail 1, sensors streaming, shared
+  owner active, no failed units.
+- Tests re-run: 242 Python (orientation+GNSS+location provider) PASS, Node QS and
+  Weather-policy PASS. No physical GNSS acceptance, fix, Maps or reboot gate passed.
