@@ -181,3 +181,34 @@
   alignment remain. Next experiment: on a FRESH rail cycle, send RPC-28 Start
   (bool) then RPC-30 Data(BRI v94) WITHOUT a preceding RPC-0 unlock, and observe
   RPC-24 StartTransactionNotification / RPC-31 response.
+
+
+## Operation XLVII session 1 (2026-12-22) — E26 recovered + executed, wire-space isolation
+- Recovered local uncommitted work (16 tracked files + .tmp-xlv-re + pwn-gps.md) in commit
+  39e31d2a. Handset verified reachable: SM-G975F/beyond2lte, kernel #18
+  (4.14.253-g73727632c863-dirty), boot acc5a30a…, MCU state firmware_loaded=true,
+  serial 2, updated_at 1797938051.9461231, shared bridge active (same gen as E20).
+- E26 editing defect found and corrected: `def main():` had been inserted after
+  `record()` with the probe helpers indented under `record`, so `main()` raised
+  NameError and no script ran. Fixed `.tmp-xlv-re/e26_clean.py`
+  (sha256 524a826d…), py_compile OK, deployed to the same evidence path.
+- E26 executed on the healthy handset: nav_start RPC-28(0x01) sent at TL seq 240
+  rel 1 (transport ACK, no application reply); nav_data_v94 RPC-30 at TL seq 242
+  rel 2 (transport ACK, no application reply); state RPC-1 at TL seq 244 rel 3
+  got a GENUINE correlated RPC-4 + three RPC-24 rpc_engine.cpp:222 assertions
+  (seq_id 128/0). Result: E26 genuinely executed but did not change the
+  application-layer state (receiver app not woken by raw RPC-28/30 without BRI).
+- E27 (post-sync RPC-28 without unlock) sent at rel 4..6: no application reply
+  and no RPC-24; the prev-gen receiver had already gone silent. No unlock-first.
+- E28 (raw BRI v94 as RPC-30 payload both bare and u16-prefixed) got transport
+  ACKs only, zero app replies; state afterward also silent (no assert).
+- E29 read-only MemoryRead RPC-7 diagnostics on 0x8FAE78/0x8FAB00/0x8FAE00:
+  no reply (receiver application RPC surface silent), then kernel log
+  `reset_mcu` at 74064.3s. MCU still boots/streams after the reset.
+- Key wire-level finding from recovered LHD encoder (`RpcTxNavigationEncoder`):
+  a 3-byte navigation record is `0x1e` RPC id, 1-byte RPC length, u16 LE
+  Data-id. `Start` via `0x3dae4` is actually a 2-byte payload RPC whose header
+  is `1e 02 <u16>`, whereas our E26 sent `1c 01 01` (RPC-28). The 0x1c was
+  never proven by emulation; treat RPC-28 as unverified and test the proven
+  0x1e Data encoding through NavigationWireHarness for start/abort and
+  chunked transactions.
