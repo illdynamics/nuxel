@@ -156,3 +156,28 @@
 - This is the likely missing framing for the BRI/ESW payload: the 16x0x80+BBD
   frame must ride inside RPC-30 Data, but only AFTER RPC-28 Start establishes
   the transaction and the MCU returns RPC-24 notification.
+
+## E25 (RPC-28 Nav Start handshake) — INCONCLUSIVE (MCU degraded)
+- E25 sent RPC-28 Start(bool=1) then RPC-30 Data(v94) after unlock, but the MCU
+  was already degraded from E24 (unlock returned "shared-owner response timeout").
+  No new causal evidence on the RPC-28 Start handshake.
+- MCU collapsed (19 resets); recovered via rail cycle (flash rc=0 50.5s, WHOAMI
+  0x55, firmware_loaded true, serial 2).
+
+## Key operational learning
+- Each experiment MUST start from a fresh rail cycle (the MCU degrades after
+  ~1-2 failed probe sequences and requires recovery). The "device busy" on the
+  first flash attempt is the old bridge holding /dev/ttyBCM; the supervisor's
+  second attempt succeeds (~50s).
+
+## FINAL STATUS (this session)
+- Committed + pushed 6 commits (14d34a17..da0ac48a): byte-exact bri_startup_asic
+  4755 variant, E20-E25 findings, RPC navigation transaction family decode.
+- 345 tests pass. Handset healthy (firmware_loaded true, serial 2, enable=3,
+  sensors streaming, no storm/reset after recovery).
+- Remaining blocker (precisely characterized): the receiver app wakes after the
+  BRI startup records (E20 MEIF NACK proof) but the navigation-data transaction
+  framing (RPC-28 Start -> RPC-30 Data vs raw BRI byte path) and MEIF serial
+  alignment remain. Next experiment: on a FRESH rail cycle, send RPC-28 Start
+  (bool) then RPC-30 Data(BRI v94) WITHOUT a preceding RPC-0 unlock, and observe
+  RPC-24 StartTransactionNotification / RPC-31 response.
