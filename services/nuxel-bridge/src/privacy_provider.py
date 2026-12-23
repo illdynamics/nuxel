@@ -307,14 +307,29 @@ class PrivacyProvider:
         }
 
     def _capture_inputs(self) -> list:
-        """Live capture streams (source-outputs) that are NOT our gate."""
+        """Live capture streams (source-outputs) that are NOT our gate.
+
+        ``pactl list short source-outputs`` columns are
+        ``index  source-index  client-index  ...``: field 2 is the source
+        INDEX, not its name, so the previous startswith("alsa_input.") test
+        never matched a real capture and ``capture_active`` was always false.
+        Resolve the source index against the source list and only count a
+        real (non-monitor) microphone source.
+        """
         r = _run(["pactl", "list", "short", "source-outputs"])
         if isinstance(r, Exception) or r.returncode != 0:
             return []
+        rows, err = self._sources()
+        if err or not rows:
+            return []
+        by_index = {str(row["index"]): row for row in rows}
         out = []
         for line in (r.stdout or "").splitlines():
             parts = line.split("\t")
-            if len(parts) >= 2 and parts[1].startswith("alsa_input."):
+            if len(parts) < 2:
+                continue
+            src = by_index.get(parts[1])
+            if src and not src.get("monitor"):
                 out.append(parts[0])
         return out
 
