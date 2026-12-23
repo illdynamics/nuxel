@@ -139,3 +139,25 @@ SETUP was echoed via STATE_REPORT and IDLE gave ERROR 0x8000).
 Next: the BRI/ESW bring-up does not run as a raw RPC-30 record in the vendor
 stack (gpsd<->lhd is a pipe; lhd chooses the wire RPC id), so this framing
 must be re-derived before it can be used to bring the GPS BB up.
+
+## E-opli-9 follow-up
+- 15 s after E9: CONTROL IDLE(4) and CONTROL SETUP(1) both time out.
+- Re-issuing vendor Start(1) (RPC-28) -> TL ACK only; CONTROL SETUP(1) still
+  times out.  MEIF control app stays silent; transport healthy (RPC-1->RPC-4).
+- Shared MCU healthy after the session: nuxel-ssp-bridge active,
+  nuxel-orientationd active, sensor hub accelerometer_enabled=true,
+  enable_bits=3, raw_live=true, accel/gyro fresh; nuxel-ssp-bridge owner
+  sensors only; firmware_loaded=true serial 2;
+  generation 1bef27f4-7082-432f-bf22-0ccf4bd46220:2:1798059136.8773541;
+  zero RX-zero storm.
+- To return the receiver to a clean MEIF-responsive state a supervised
+  bridge restart (firmware reload) is required (new generation).
+
+## Next justified experiment (not yet run)
+Bring the GPS baseband (ESW) up *before* asking the ME to leave SETUP.
+The vendor gpsd/lhd split means `bri_startup_asic` goes to lhd over a pipe and
+lhd chooses the wire RPC id; the raw RPC-30-wrapped 148 B stream (E-opli-9)
+silenced the MEIF app instead.  Trace lhd's RPC-id selection for the BRI
+records (which id `lhd` emits for gpsd's BRI traffic) and repeat E-opli-8 with
+that id, or find the vendor "measurement-engine load"/"passthrough
+activation" stimulus.

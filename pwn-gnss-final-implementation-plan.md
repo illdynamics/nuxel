@@ -244,3 +244,25 @@ Weather, or reboot-persistence gate was obtained; none is claimed.
 - Next executable: recover an actual RPC-31 response-producing query and exact
   GCM 0x14 DR table/profile from real RF init state; validate production SAT
   aid/control values; then integrate acquisition start/stop. Do not claim A04.
+
+## Operation LII (2026-12-23) — SETUP reached; first unresolved = SETUP->IDLE
+
+- Recovered MEIF state machine (`GlMe_PeIfImpl` in the matched BBD patch
+  ram_image): outer tbh 0x81c41a dispatched on requested state; secondary
+  tbb 0x81c464 on CURRENT state inside the IDLE handler; SETUP request
+  always -> ERROR 0x1001; OFF/SLEEP/TEST/SHUTDOWN require current IDLE;
+  ON needs IDLE or POWER_SAVE; POWER_SAVE needs ON; PASSTHROUGH(10) has a
+  dedicated path outside the tbh.  ACK (msg 0) is emitted BEFORE dispatch
+  for every control message, so ACK is receipt-only, not acceptance.
+- Physical: RPC-28 Start(1) reaches SETUP; same-state SETUP echoes a
+  provisional STATE_REPORT; CONTROL IDLE(4) from SETUP returns ERROR 0x8000
+  whose raw body is the ASCII text "GPS BB not responding -- ERR\n"
+  (GlMe_PeIfImpl::CommunicationBreakdown, ram_image 0x8146e0).  The GPS
+  baseband/ESW is not responding during that transition.
+- Sending the vendor 148 B `bri_startup_asic` stream raw as RPC-30 + u16
+  prefix silences the MEIF control app (E-opli-9) — the gpsd<->lhd pipe
+  means lhd chooses the wire RPC id for those BRI records; this framing is
+  not yet right.
+- Fixed in the native code: 0x1001 operands are two u32 words; the shared-
+  owner client skips the provisional STATE_REPORT interim document and waits
+  for the terminal reply.
