@@ -203,6 +203,9 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                                   else hw["reason"])
         self._message.set_wrap(True)
         content.append(self._message)
+        self._active_indicator = Gtk.Label(label="● Camera active")
+        self._active_indicator.set_visible(False)
+        content.append(self._active_indicator)
         row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         row.set_halign(Gtk.Align.CENTER)
         self._open = Gtk.Button(label="Preview")
@@ -243,7 +246,11 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
     # -- real stream ----------------------------------------------------------
     def _buttons(self):
         available = not self._pending and not self._finishing
-        self._open.set_sensitive(available and self._verified and not self._stream)
+        if hasattr(self, "_active_indicator"):
+            self._active_indicator.set_visible(self._stream is not None)
+        # An idle provider expires its frame marker. Opening a consumer wakes
+        # it; _policy_checked confirms the new marker before capture.
+        self._open.set_sensitive(available and not self._stream)
         self._photo.set_sensitive(available and self._frame is not None and not self._recording)
         self._video.set_sensitive(available and (self._frame is not None or self._recording))
         self._video.set_label("Stop" if self._recording else "Record video")

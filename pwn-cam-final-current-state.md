@@ -1751,3 +1751,23 @@ probe on 2026-12-22 still reaches only green mean ~53–62/1023 (target 115) in
 the unlit scene, so no `calibrated:true` profile was written.  All five
 profiles remain `calibrated:false`; 25/25 dark-room RAW/JPEG pairs remain
 capture/encoding evidence only.
+# Mission 14 checkpoint — 2026-12-24 00:05 CET — BLOCKED
+
+Mission 13 PASS is documented in the run ledger (2026-12-23 23:10 CET).
+Mission 14 source and installed app files now allow an idle verified provider to
+wake on consumer connection, require a fresh real-frame marker before PWA
+preview acceptance, close on privacy/marker loss, and show a native active
+indicator. The source and installed hashes match: native
+`6857701eb29c432ed324aa16b84c59cc52314e0105c4c61fbd9915afaf1115fe`,
+PWA JS `f61925ca44acf6db3f15c0dada43cceb80b757b68b23215f4e1530353b591d1c`,
+PWA HTML `57050dcaf9e75efae08fff607a6e64f5ee3ea27e9b966c8c5a301113383489e5`.
+Rollback copies: `/root/nuxel-camera-rollback/mission14/` on the handset.
+
+Acceptance remains blocked: a native Camera process predating deployment is
+open; no fresh GTK/PWA UI run, decoded photo, gallery persistence, orientation,
+or lens switch was verified this session. The provider publishes one role at a
+time, and changing roles via `nuxel-camera-set-role` restarts its service; do
+not invoke while the owner app is open. The only fresh bridge sample reported
+`camera_present=true`, `privacy_blocked=false`, `capture_verified=false`
+(idle marker). Kernel `4.14.253-g73727632c863-dirty #18`, boot
+`1bef27f4-7082-432f-bf22-0ccf4bd46220`; Mission 14 reboots/flashes 0/0.

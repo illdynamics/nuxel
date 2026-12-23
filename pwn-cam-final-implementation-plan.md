@@ -1059,3 +1059,18 @@ Open, physical-access only: `OPTICAL_DAYLIGHT_QUALIFICATION` is
 max exposure+gain vs 115 target).  All profiles `calibrated:false`.
 `MISSION_12_ENGINEERING_PASS` is established; unconditional `MISSION_12_PASS`
 awaits the daylight optical gate.
+# Mission 14 continuation gate — 2026-12-24
+
+1. Owner closes the existing Camera window so the installed native app can be
+   relaunched and the single-role provider can be switched without disrupting
+   an active session. Do not restart the owner process remotely.
+2. Verify fresh GTK and PWA moving preview, native and browser permission
+   denial/revocation, privacy indicator, still JPEG decode, bridge save/list,
+   Photos gallery persistence, close/release, and orientation against the
+   selected calibration profile. Record actual frame/photo evidence.
+3. Implement a coordinated lens-switch path against the qualified single-role
+   provider and re-run the five-role matrix. Current PWA `enumerateDevices()`
+   fallback cannot switch a provider that advertises only one role; native GTK
+   has no lens control yet. Switching restarts the provider service.
+4. Finish Mission 14 acceptance only after the above tests pass. Keep PR #126
+   open and unmerged, and do not start the next mission.

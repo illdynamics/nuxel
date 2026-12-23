@@ -92,10 +92,12 @@
     // A65-12: concise top-level truth. The raw V4L2/FIMC-IS audit is moved to
     // the collapsible "Technical diagnostics" panel so the viewfinder never
     // opens onto a debug wall by default.
-    if (state.hardware === 'absent') {
+    if (res && res.privacy_blocked !== false) {
+      setStatus('Camera privacy is blocking access.', 'error');
+    } else if (state.hardware === 'absent') {
       setStatus('Camera hardware not detected.', 'error');
     } else if (!state.captureVerified) {
-      setStatus('Camera hardware detected, but live preview is not available on this kernel.', 'warn');
+      setStatus('Camera ready to wake for preview.', 'info');
     } else {
       setStatus('Camera ready.', 'ok');
     }
@@ -140,9 +142,7 @@
         return;
       }
       var ok = await startCamera();
-      if (!ok && !state.captureVerified) {
-        setStatus('Camera hardware detected, but live preview is not available on this kernel.', 'warn');
-      } else if (!ok) {
+      if (!ok) {
         setStatus('Camera could not start.', 'error');
       }
     } finally {
@@ -187,8 +187,11 @@
 
   var generation = 0;
   var suspended = false;
+  var policyTimer = null;
   async function startCamera() {
-    if (document.hidden || suspended || state.permission !== 'granted' || !state.captureVerified) return false;
+    if (document.hidden || suspended || state.permission !== 'granted'
+        || state.hardware !== 'present' || !state.diagnostics
+        || state.diagnostics.privacy_blocked !== false) return false;
     var request = ++generation;
     try {
       var constraints = { video: {}, audio: state.mode === 'video' };
@@ -212,6 +215,7 @@
       }
       // Stop any previous stream only after the new one is ready.
       stopStream();
+      request = generation;
       state.stream = stream;
       if (!stream.getVideoTracks().length || (constraints.audio && !stream.getAudioTracks().length)) {
         throw new Error('Missing camera or microphone track');
@@ -231,8 +235,29 @@
         if (state.stream !== stream) return false;
         video.classList.remove('hidden');
       }
+      // The provider may have been idle with an expired marker. A real
+      // consumer wakes it; accept the preview only after fresh attestation.
+      var verified = false;
+      for (var attempt = 0; attempt < 10; attempt++) {
+        var status = await checkHardware();
+        if (state.stream !== stream || request !== generation) return false;
+        if (status && status.privacy_blocked !== false) throw new Error('Camera privacy is blocking access');
+        if (state.captureVerified) { verified = true; break; }
+        await new Promise(function (resolve) { setTimeout(resolve, 300); });
+      }
+      if (!verified) throw new Error('Camera did not deliver a verified frame');
       var ph = $('viewfinder-placeholder');
       if (ph) ph.classList.add('hidden');
+      setStatus('Live preview', 'ok');
+      policyTimer = setInterval(async function () {
+        if (state.stream !== stream) return;
+        var status = await checkHardware();
+        if (state.stream !== stream) return;
+        if (!status || status.privacy_blocked !== false || !state.captureVerified) {
+          stopRecording(true); stopStream();
+          setStatus('Camera unavailable or permission revoked', 'error');
+        } else setStatus('Live preview', 'ok');
+      }, 2000);
       // Persist the selected device for the next toggle, before teardown later.
       try {
         var track = stream.getVideoTracks()[0];
@@ -250,6 +275,7 @@
 
   function stopStream() {
     generation++;
+    if (policyTimer) { clearInterval(policyTimer); policyTimer = null; }
     if (state.stream) {
       try { state.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
       state.stream = null;
@@ -508,8 +534,8 @@
     var hw = await checkHardware();
     if (state.hardware === 'absent') {
       setStatus('Camera hardware unavailable (NO_CAMERA). Check the native provider and privacy settings.', 'error');
-    } else if (!state.captureVerified) {
-      setStatus('Native camera stream has not been verified.', 'warn');
+    } else if (hw && hw.privacy_blocked !== false) {
+      setStatus('Camera privacy is blocking access.', 'error');
     }
     updateModeUI();
     refreshThumbnail();

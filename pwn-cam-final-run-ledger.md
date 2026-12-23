@@ -2917,3 +2917,41 @@ kernel `4.14.253-g73727632c863-dirty #18`, boot
   (session-scoped, Mission 13); /dev/video* root-only; no stale workers/leases.
 - Daylight optical qualification remains `PENDING_PHYSICAL_LIGHT`; profiles
   `calibrated:false`.  No reboot/flash in Mission 12.
+# 2026-12-24 00:05 CET — ONYX MISSION 14 — BLOCKED checkpoint
+
+Prerequisite verified: 2026-12-23 23:10 CET MISSION_13_PASS entry and
+`docs/camera/mission13-camera-portal-acceptance.md`. Entry HEAD
+`1e4b60d3fe1a043b04d5c21ce2aade19345a2b05`, branch `cs/pwn-cam-final`,
+PR #126 OPEN/draft/unmerged. Untracked `mission13.md` and `pwn-cam.md`
+untouched. Kernel #18, boot `1bef27f4-7082-432f-bf22-0ccf4bd46220`.
+
+Source changes: native GTK Preview button can wake an idle provider and has an
+active-camera label; PWA accepts an idle marker only as a wake opportunity,
+requires fresh real-frame bridge verification within a bounded wait, and
+closes its stream on privacy/verification loss. Current source/installed
+SHA256: native `6857701e…`, PWA JS `f61925ca…`, HTML `57050dca…` (full hashes
+in current-state). Installed under `/usr/lib/nuxel/nuxel-camera-native/` and
+`/usr/share/nuxel/pwa/nuxel-apps/camera-gallery/`; exact prior files backed
+up under `/root/nuxel-camera-rollback/mission14/`. No provider restart.
+
+Checks: host `python3 -m py_compile` PASS; `node --check` PASS;
+`git diff --check` PASS; native test 1 PASS, 1 skipped (macOS lacks GStreamer
+C library); target Python compile PASS. Original native denial test failed
+because it assumed an idle marker must deny authorization; updated assertion
+now checks the intended unverified wake and preserves the privacy/mic denial
+checks. Installed hashes and HTTP-served PWA hashes matched source. Target bridge sample: hardware true,
+privacy false, verified false while idle; camera provider, audio session and
+bridge active. Three failed transient `run-*.service` units and the earlier
+NetworkManager-wait-online failure were observed; no unit was restarted.
+
+BLOCKED acceptance: existing native Camera PID 1232885 was already running
+from the prior installed script. Fresh UI preview/photo/gallery, orientation,
+lens switch and clean-release results are **not verified**. Exact source
+locations: `shell/nuxel-camera-native/nuxel_camera_native.py:247-254` (wake),
+`pwa/nuxel-apps/camera-gallery/js/camera.js:191-260` (wake/verification),
+`:165-185` (single-node switch fallback), and
+`shell/nuxel-camera-portal/nuxel-camera-set-role:55-68` (provider restart).
+Next experiment after owner closes the active app: relaunch installed GTK,
+open PWA in its normal shell, capture and decode one real JPEG, confirm it
+survives Photos gallery reload, close and inspect the provider lease; then
+coordinate and test role switching. Reboots 0, flashes 0. No PASS claimed.

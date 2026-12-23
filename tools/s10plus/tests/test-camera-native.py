@@ -26,13 +26,12 @@ class Native(unittest.TestCase):
                    "CheckPermission": {"granted": True}, "RequestCapability": {"state": "granted"},
                    "CameraRecordingSource": {"device": "sink.monitor"}}
         app["bridge_call"] = lambda method, *args: replies[method]
-        with self.assertRaises(RuntimeError):
-            app["authorize"](False)
+        self.assertEqual(app["authorize"](False), {"verified": False, "mic": None})
         replies["CameraStatus"]["capture_verified"] = True
         with self.assertRaises(RuntimeError):
             app["authorize"](True)
         replies["CameraRecordingSource"]["device"] = "mic0"
-        self.assertEqual(app["authorize"](True), "mic0")
+        self.assertEqual(app["authorize"](True), {"verified": True, "mic": "mic0"})
         replies["CameraStatus"]["privacy_blocked"] = True
         with self.assertRaises(RuntimeError):
             app["authorize"](True)
