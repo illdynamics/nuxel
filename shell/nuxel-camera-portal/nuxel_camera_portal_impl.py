@@ -1,9 +1,22 @@
 #!/usr/bin/env python3
 """Nuxel standard XDG Camera portal backend (``org.freedesktop.impl.portal.Camera``).
 
-This is the STANDARD freedesktop camera backend that ``xdg-desktop-portal``
-routes ``org.freedesktop.portal.Camera`` to. It is a separate service from the
-private ``org.nuxel.Camera`` broker and must never claim that private name.
+This is the Nuxel camera backend (``org.freedesktop.impl.portal.Camera``).
+
+On xdg-desktop-portal 1.20.4 the PUBLIC ``org.freedesktop.portal.Camera``
+interface is implemented by the frontend itself (src/camera.c): availability is
+the frontend's own PipeWire portal-monitor seeing a Video/Source node with
+media.role=Camera, consent is the Access backend, and OpenPipeWireRemote is
+the frontend's restricted PipeWire remote.  This backend is NOT what the
+public frontend consults for 1.20.4; its role is (a) keep the native camera
+provider running as a discovery publisher so the frontend can see the node,
+and (b) answer the impl.portal.Camera contract for callers that still ask
+this bus name directly.
+
+It owns its OWN bus name (org.freedesktop.impl.portal.desktop.nuxel.camera);
+org.freedesktop.impl.portal.desktop.nuxel belongs exclusively to the Nuxel
+FileChooser backend and must never be claimed here.  The private
+``org.nuxel.Camera`` broker is a different service and is never claimed.
 
 Contract (xdg-desktop-portal Camera.xml / desktop-portal/camera.c):
 
@@ -36,7 +49,7 @@ import json
 import os
 import sys
 
-BUS_NAME = "org.freedesktop.impl.portal.desktop.nuxel"
+BUS_NAME = "org.freedesktop.impl.portal.desktop.nuxel.camera"
 OBJECT_PATH = "/org/freedesktop/portal/desktop"
 IFACE = "org.freedesktop.impl.portal.Camera"
 SERVICE_VERSION = "1"
@@ -159,13 +172,16 @@ def _start_discovery_publisher() -> None:
 
 
 def _stop_discovery_publisher() -> None:
-    """On impl shutdown, stop the provider so no node outlives the portal.
+    """No-op on impl shutdown: the session owns the discovery publisher.
 
-    The provider (root) is the only holder of ``/dev/video0``; stopping it
-    performs STREAMOFF and clears its verification marker.  A cold sensor
-    with no stale node is the safe end state when the portal stops.
+    The provider is started by the session (nuxel-session.sh) as a node-only
+    discovery publisher; its NUXEL_CAMERA_IDLE_STREAMOFF powers the physical
+    sensor down when no consumer is linked.  The impl must not stop it on
+    exit, because the impl is now an optional compat service (the public
+    xdg-desktop-portal 1.20.4 frontend does not call impl.portal.Camera) and
+    an impl restart must not withdraw camera discovery from the frontend.
     """
-    _systemctl("stop")
+    return
 
 
 def _granted(app_id: str) -> bool:

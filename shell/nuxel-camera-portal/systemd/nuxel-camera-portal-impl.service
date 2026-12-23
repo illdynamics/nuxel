@@ -5,7 +5,7 @@ PartOf=graphical-session.target
 
 [Service]
 Type=dbus
-BusName=org.freedesktop.impl.portal.desktop.nuxel
+BusName=org.freedesktop.impl.portal.desktop.nuxel.camera
 ExecStart=/usr/libexec/nuxel/nuxel-camera-portal-impl
 Restart=on-failure
 RestartSec=2

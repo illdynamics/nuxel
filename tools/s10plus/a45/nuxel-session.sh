@@ -477,6 +477,19 @@ if [ -S /run/nuxel-wayland/pipewire-0 ]; then
   chown -h nuxel:nuxel /run/user/1000/pipewire-0-manager 2>/dev/null || true
   say "pipewire runtime sockets linked into /run/user/1000 for portal/apps"
 fi
+# MISSION-13 camera discovery: xdg-desktop-portal 1.20.4 exposes
+# org.freedesktop.portal.Camera.IsCameraPresent only from its own PipeWire
+# portal-monitor seeing a Video/Source + media.role=Camera node.  The native
+# provider publishes org.nuxel.Camera.main from the qualified physical sensor
+# and its NUXEL_CAMERA_IDLE_STREAMOFF keeps the sensor powered down until a
+# consumer links, so it is a node-only discovery publisher while idle.  Start
+# it at session start (idempotent; the camera portal impl also starts it) so the
+# public camera interface is truthful without any app opening the camera first.
+if [ -f /etc/systemd/system/nuxel-camera-provider.service ] || \
+   [ -f /lib/systemd/system/nuxel-camera-provider.service ]; then
+  systemctl --no-block start nuxel-camera-provider.service 2>/dev/null || \
+    say "camera provider start failed; camera discovery remains unavailable"
+fi
 # PWNAGE-109000 (owner: "apps do not see the microphone"): the audio server
 # runs in the ROOT compositor runtime and re-creates pulse/ on every boot.
 # Signal/Ferdium/Telegram run as uid 1000 and Electron/ZapZap through the
