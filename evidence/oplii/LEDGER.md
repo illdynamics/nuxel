@@ -126,3 +126,16 @@ pending slot was cleared on the msg-0 ack — a bridge contract issue.)
   GNSS+orientation 222 passed.
 - Deployed hash == local hash; service restarted; fresh generation serial 2;
   zero RX-zero storm; one reset_mcu at the reload (expected).
+
+## E-opli-9 (same fresh gen `...:2:1798059136.8773541`)
+Order: health -> BRI startup stream (vendor 148 B, RPC-30 + u16 prefix,
+TL reliable ACK only, no MEIF reply) -> RPC-28 Start(1) (TL ACK only) ->
+CONTROL SETUP(1) -> timeout (no STATE_REPORT) -> CONTROL IDLE(4) -> timeout.
+Follow-up 15 s later: CONTROL IDLE(4) and CONTROL SETUP(1) again timeout.
+Transport stays healthy (RPC-1->RPC-4 12 ms, zero RX-zero storm, generation
+unchanged).  So `bri_startup_asic` (RPC-6 masked writes / RPC-55 ServiceStart /
+RPC-2 / RPC-52 config) silences the MEIF control app (previously in E-opli-8
+SETUP was echoed via STATE_REPORT and IDLE gave ERROR 0x8000).
+Next: the BRI/ESW bring-up does not run as a raw RPC-30 record in the vendor
+stack (gpsd<->lhd is a pipe; lhd chooses the wire RPC id), so this framing
+must be re-derived before it can be used to bring the GPS BB up.
