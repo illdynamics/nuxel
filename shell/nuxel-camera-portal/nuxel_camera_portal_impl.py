@@ -118,9 +118,17 @@ def _ensure_provider(app_id: str) -> None:
     """Start the qualified provider on first authorized camera open.
 
     The provider is the single root producer of the genuine node; it only
-    publishes ``org.nuxel.Camera.main`` from real S5K2L4 DQBUFs.  Starting it
-    here (not at boot) keeps the sensor runtime-suspended when no camera app is
-    foreground, and every caller has already passed the camera permission gate.
+    publishes ``org.nuxel.Camera.main`` from real S5K2L4 DQBUFs.  The
+    provider is ALSO kept running as a *discovery publisher* while the
+    xdg-desktop-portal frontend is up (see ``_start_discovery_publisher``):
+    the standard frontend decides ``IsCameraPresent`` purely from its own
+    PipeWire portal-monitor connection seeing a ``Video/Source`` node with
+    ``media.role=Camera`` (xdg-desktop-portal 1.20.4 src/camera.c
+    ``global_added_cb``).  With the provider stopped, that property is
+    always false and the frontend never exposes the camera at all.  The
+    provider's ``NUXEL_CAMERA_IDLE_STREAMOFF`` keeps the physical sensor
+    powered down while no PipeWire consumer is linked, so an idle provider
+    is a node-only discovery publisher, not an active capture.
     """
     if app_id in _ACTIVE_CLIENTS:
         return
@@ -129,16 +137,35 @@ def _ensure_provider(app_id: str) -> None:
 
 
 def _release_provider(app_id: str) -> None:
-    """Stop the provider when the last camera client releases.
+    """Release a client's claim; the provider stays up for discovery.
 
-    The provider stops cleanly (STREAMOFF + verified-marker removal), so the
-    sensor returns to runtime-suspended and no stale ``capture_verified`` claim
-    can outlive a closing camera app.
+    The provider is not stopped here: the public frontend's
+    ``IsCameraPresent`` must stay truthful between camera sessions, and the
+    provider's own idle-streamoff powers the sensor down when the last
+    consumer unlinks.  The provider is stopped only when the portal impl
+    itself exits (``_stop_discovery_publisher`` on shutdown).
     """
-    if app_id in _ACTIVE_CLIENTS:
-        _ACTIVE_CLIENTS.discard(app_id)
-    if not _ACTIVE_CLIENTS:
-        _systemctl("stop")
+    _ACTIVE_CLIENTS.discard(app_id)
+
+
+def _start_discovery_publisher() -> None:
+    """Ensure the node publisher is up so the frontend can discover a camera.
+
+    Called once the impl owns its bus name (the session portal is up and
+    the system is ready to answer ``org.freedesktop.portal.Camera``).
+    Idempotent: ``systemctl start`` on an already-active unit is a no-op.
+    """
+    _systemctl("start")
+
+
+def _stop_discovery_publisher() -> None:
+    """On impl shutdown, stop the provider so no node outlives the portal.
+
+    The provider (root) is the only holder of ``/dev/video0``; stopping it
+    performs STREAMOFF and clears its verification marker.  A cold sensor
+    with no stale node is the safe end state when the portal stops.
+    """
+    _systemctl("stop")
 
 
 def _granted(app_id: str) -> bool:
@@ -245,6 +272,13 @@ def main(argv=None):
             return dbus.UInt32(int(SERVICE_VERSION))
 
     impl = CameraImpl(bus, OBJECT_PATH)
+    # Discovery publisher: the standard xdg-desktop-portal frontend derives
+    # org.freedesktop.portal.Camera.IsCameraPresent from its own PipeWire
+    # portal-monitor seeing a Video/Source + media.role=Camera node, NOT from
+    # this impl's IsCameraPresent.  Keep the node publisher up while the
+    # portal is up; its idle-streamoff keeps the sensor powered down until a
+    # consumer links.
+    _start_discovery_publisher()
     _log("READY %s %s pid=%d present=%s" % (BUS_NAME, IFACE, os.getpid(), camera_present()))
     loop = GLib.MainLoop()
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 2, loop.quit)
@@ -252,6 +286,7 @@ def main(argv=None):
     try:
         loop.run()
     finally:
+        _stop_discovery_publisher()
         del impl, name
     return 0
 
