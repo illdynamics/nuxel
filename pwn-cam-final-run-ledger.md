@@ -2955,3 +2955,28 @@ Next experiment after owner closes the active app: relaunch installed GTK,
 open PWA in its normal shell, capture and decode one real JPEG, confirm it
 survives Photos gallery reload, close and inspect the provider lease; then
 coordinate and test role switching. Reboots 0, flashes 0. No PASS claimed.
+
+## 2026-12-24 00:09 CET — Mission 14 continuation: owner window still open
+
+HEAD `c2d82ef9509b7d53682c7d1b1d4562d1afe1f81f`, branch
+`cs/pwn-cam-final`; only the pre-existing untracked `mission13.md` and
+`pwn-cam.md` are present. Mission 13 prerequisite remains recorded as PASS.
+Read-only SSH confirmed kernel `4.14.253-g73727632c863-dirty`, boot
+`1bef27f4-7082-432f-bf22-0ccf4bd46220`, and native Camera PID 1232885
+still running as `nuxel`. Native and PWA installed SHA256 remain
+`6857701eb29c432ed324aa16b84c59cc52314e0105c4c61fbd9915afaf1115fe`
+and `f61925ca44acf6db3f15c0dada43cceb80b757b68b23215f4e1530353b591d1c`.
+The provider, audio session and bridge remain running; the same four failed
+units are reported (three transient `run-*.service` units and the earlier
+NetworkManager-wait-online unit). The PWA HTML is served at localhost:8000.
+
+Source review confirms the PWA `nextFacing()` uses browser enumeration or a
+`facingMode` fallback (`camera.js:160-186`), which cannot itself switch the
+single-role provider. The privileged `nuxel-camera-set-role` helper restarts
+that provider (`:63-68`); invoking it while the owner's Camera window is open
+would interrupt the session. Requested a normal close from the owner.
+Host Python compile, Node syntax and `git diff --check` passed. No fresh UI
+preview, still decode, gallery reload, orientation, privacy revocation or
+clean-release result is claimed. No live mutation, reboot or flash in this
+continuation. Status remains BLOCKED pending the owner action; next mission
+is still Mission 14 acceptance, not Mission 15.

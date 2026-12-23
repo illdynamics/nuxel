@@ -1061,6 +1061,11 @@ max exposure+gain vs 115 target).  All profiles `calibrated:false`.
 awaits the daylight optical gate.
 # Mission 14 continuation gate — 2026-12-24
 
+At 00:09 CET the owner Camera window is still running. Continue this gate
+after a normal close; the current source review confirms browser device
+enumeration cannot switch the single-role provider, so coordinated switching
+needs a guarded backend path and a fresh physical test.
+
 1. Owner closes the existing Camera window so the installed native app can be
    relaunched and the single-role provider can be switched without disrupting
    an active session. Do not restart the owner process remotely.

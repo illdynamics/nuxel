@@ -1753,6 +1753,12 @@ profiles remain `calibrated:false`; 25/25 dark-room RAW/JPEG pairs remain
 capture/encoding evidence only.
 # Mission 14 checkpoint — 2026-12-24 00:05 CET — BLOCKED
 
+Continuation at 00:09 CET: read-only handset check still finds the owner's
+Camera process PID 1232885 on the same kernel and boot. Installed native/PWA
+hashes match source. The provider and bridge are running; no live application
+acceptance was attempted while that window remains open. Normal close was
+requested from the owner. Mission 14 remains BLOCKED; see the latest ledger.
+
 Mission 13 PASS is documented in the run ledger (2026-12-23 23:10 CET).
 Mission 14 source and installed app files now allow an idle verified provider to
 wake on consumer connection, require a fresh real-frame marker before PWA
