@@ -74,17 +74,17 @@ def _fragment_for_nfc(text):
     return None
 
 
-def check_dt():
+def check_dt(board="beyond2lte", directory=DT_DIR):
     """Return [(file, ok, detail)] for every beyond2lte DT source."""
     results = []
-    if not os.path.isdir(DT_DIR):
-        return results, "DT source directory missing: %s" % DT_DIR
-    files = sorted(f for f in os.listdir(DT_DIR)
-                   if f.startswith("exynos9820-beyond2lte_") and f.endswith(".dts"))
+    if not os.path.isdir(directory):
+        return results, "DT source directory missing: %s" % directory
+    files = sorted(f for f in os.listdir(directory)
+                   if f.startswith(f"exynos9820-{board}_") and f.endswith(".dts"))
     if not files:
-        return results, "no beyond2lte DT sources found in %s" % DT_DIR
+        return results, f"no {board} DT sources found in %s" % directory
     for name in files:
-        text = open(os.path.join(DT_DIR, name), encoding="utf-8", errors="replace").read()
+        text = open(os.path.join(directory, name), encoding="utf-8", errors="replace").read()
         frag = _fragment_for_nfc(text)
         ok = ('sec-nfc@27' in text and 'reg = <0x27>;' in text and frag is not None)
         bus = None
@@ -116,6 +116,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="verify-kernel-nfc.py")
     ap.add_argument("--build", default=os.path.join(ROOT, "kernel", "s10plus", ".build", "out"))
     ap.add_argument("--config")
+    ap.add_argument("--board", choices=["beyond1lte", "beyond2lte"], default="beyond2lte")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
@@ -146,7 +147,8 @@ def main(argv=None):
     #   * s3fwrn5_i2c only registers nfc0 after its bootloader readiness
     #     handshake, and fails probe otherwise so sec_nfc can take over.
     # The gate requires all three source-level facts.
-    nfc_dir = os.path.join(ROOT, "kernel", "s10plus", ".build", "src",
+    src = os.path.join(os.path.dirname(build), "src")
+    nfc_dir = os.path.join(src,
                            "drivers", "nfc")
     try:
         legacy_src = open(os.path.join(nfc_dir, "sec_nfc.c"),
@@ -180,7 +182,7 @@ def main(argv=None):
     if not os.path.isfile(obj):
         failures.append("driver object missing (config alone is not a driver): %s" % obj)
 
-    dt_results, dt_err = check_dt()
+    dt_results, dt_err = check_dt(args.board, os.path.join(src, "arch", "arm64", "boot", "dts", "samsung"))
     if dt_err:
         failures.append(dt_err)
     for name, ok, detail in dt_results:

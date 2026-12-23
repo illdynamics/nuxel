@@ -2,7 +2,7 @@
 # Nuxel — build images and publish a GitHub Release
 #
 # Triggers
-#   * push to main (merged PR)   -> build the S10+ phone image, from the annotated candidate tag,
+#   * push to main (merged PR)   -> build both Samsung targets, from the annotated candidate tag,
 #                                  then publish the
 #                                  GitHub release from the merge commit.  The
 #                                  release is explicitly marked "Latest" so the
@@ -13,7 +13,7 @@
 # Tag pushes deliberately do NOT trigger this workflow. main is protected and
 # requires a pull request, so the normal release route is a merged PR.
 #
-# Supported devices (for now): g7power, s10plus.
+# Release targets are g7power and beyond2lte. beyond1ltexx builds as an Actions candidate.
 #   mustang / google-pixel-10-pro-xl is intentionally NOT built here yet; it is
 #   removed from the matrix until the two bring-up phones are proven end to end.
 #
@@ -32,7 +32,7 @@
 #                                           Verify-boot-image.py-style gate:
 #                                           tools/s10plus/verify-a25-boot.py.
 #   images/s10plus/build.sh --phone-rootfs
-#                                        -> s10plus Fedora 43 ARM64 phone rootfs
+#                                        -> Exynos Fedora 43 ARM64 phone rootfs
 #                                           (arm64 container: podman + qemu binfmt)
 #                                           The container now COMPILES the
 #                                           current A34 TOUCHDOWN userspace
@@ -49,7 +49,7 @@
 #     initramfs, kernel, or images are missing/invalid, the job goes RED and the
 #     release job is skipped (a release is only ever published from a fully green
 #     build). tools/verify-artifacts.sh is the explicit gate for that.
-#   * The S10+ BOOT image is the A25 image that runs on the handset; the
+#   * The beyond2lte BOOT image is the A25 image that runs on the handset; the
 #     userspace inside USERDATA is the current A34 TOUCHDOWN set. Two boot
 #     properties
 #     are non-negotiable on this board (docs/s10plus-autonomous-boot-repair/
@@ -58,7 +58,7 @@
 #     Image has the initramfs EMBEDDED, because S-Boot advertises the initrd
 #     memory to the kernel without ever filling it. tools/s10plus/verify-a25-boot.py
 #     fails the job if either is untrue. The retired shared Plymouth/Flatpak
-#     rootfs is intentionally NOT built for s10plus (build.sh fails closed).
+#     rootfs is intentionally NOT built for Exynos (build.sh fails closed).
 # =============================================================================
 name: Release
 
@@ -72,9 +72,9 @@ on:
         required: false
         default: ''
       devices:
-        description: 'Space-separated device keys (g7power s10plus).'
+        description: 'Space-separated device keys (g7power beyond2lte beyond1ltexx).'
         required: false
-        default: 's10plus'
+        default: 'beyond2lte beyond1ltexx'
       publish:
         description: 'Publish only after physical owner acceptance and all release gates.'
         type: boolean
@@ -188,27 +188,11 @@ jobs:
               rm -f "$response"
             fi
           fi
-          # The release deliverable is the S10+ image that runs on the phone.
-          # workflow_dispatch may explicitly request g7power as well.
-          devs="$REQUESTED_DEVICES"
-          [ -n "$devs" ] || devs="s10plus"
-          # Only g7power + s10plus are supported for now.
-          allowed=" g7power s10plus "
-          filtered=""
-          for d in $devs; do
-            case "$allowed" in
-              *" $d "*)
-                case " $filtered " in
-                  *" $d "*) ;; # already selected
-                  *) filtered="${filtered} ${d}" ;;
-                esac ;;
-
-              *) echo "::warning::ignoring unsupported device '${d}' (supported: g7power s10plus)" ;;
-            esac
-          done
-          filtered="${filtered# }"
-          [ -n "${filtered}" ] || { echo "::error::no supported device requested"; exit 1; }
-          json="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1].split()))' "$filtered")"
+          # Device names are literal keys. The regular S10 is candidate-only.
+          json="$(python3 tools/exynos9820/release_devices.py "$REQUESTED_DEVICES")" || exit 1
+          if [ "$REQUESTED_PUBLISH" = true ] && [[ "$json" != *'"beyond2lte"'* ]]; then
+            echo "::error::publication requires the beyond2lte runtime proof"; exit 1
+          fi
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "devices=${json}" >> "$GITHUB_OUTPUT"
           echo "source_sha=${source_sha}" >> "$GITHUB_OUTPUT"
@@ -245,9 +229,10 @@ jobs:
           # onnxruntime pin.  Keep the builder's network/resolver hardening
           # gated here, in the cheap job, so a regression fails in a minute.
           /usr/bin/python3 -m pytest -q tests/ci/test_rootfs_pip_network.py
+          python3 tests/ci/test_exynos9820.py
           command -v bash >/dev/null && bash -n images/s10plus/build-phone-rootfs-inside-fedora.sh
 
-      - name: Verify installed-image capture before expensive S10+ builds
+      - name: Verify installed-image capture before expensive beyond2lte builds
         # Informational only. The capture is the last handset image the owner
         # recorded (tools/release/capture-installed-image.sh), and by design it
         # names the PREVIOUS version after a bump (update-installed-manifest.py
@@ -255,7 +240,7 @@ jobs:
         # 6h build for every new version (v0.9.71 run 48650385925); the record
         # gate still runs fail-closed in the release job; the build verifies
         # the source payload independently of physical acceptance.
-        if: steps.v.outputs.skip != 'true' && contains(fromJSON(steps.v.outputs.devices), 's10plus')
+        if: steps.v.outputs.skip != 'true' && contains(fromJSON(steps.v.outputs.devices), 'beyond2lte')
         run: |
           if python3 tools/release/verify-installed-image.py --quiet; then
             echo "::notice::installed-image capture matches $(cat VERSION)"
@@ -304,14 +289,14 @@ jobs:
         device: ${{ fromJSON(needs.prepare.outputs.devices) }}
     env:
       NUXEL_DEVICE: ${{ matrix.device }}
-      # S10+ board revision for the base-DTB + board-DTBO merge (fdtoverlay).
+      # beyond2lte board revision for the base-DTB + board-DTBO merge (fdtoverlay).
       # Rev 26 / EUR OPEN is the merged board DTB in the locally flashed image.
       # Ignored by the g7power job.
-      NUXEL_S10PLUS_BOARD_REV: '26'
+      NUXEL_S10PLUS_BOARD_REV: ${{ matrix.device == 'beyond2lte' && '26' || '' }}
       # Parallelism for the arm64 (qemu-emulated) C/C++ builds: whisper.cpp and
       # llama.cpp in the PenGuru runtime plus the A34 userspace. The scripts used
       # to default to -j2, which made the PenGuru build alone take ~2h and the
-      # whole S10+ job ran into its 6h timeout (run 48553832400, cancelled at
+      # whole beyond2lte job ran into its 6h timeout (run 48553832400, cancelled at
       # 6h0m16s mid-llama.cpp). 6 jobs on the 16-vCPU runner is ~3x and still
       # leaves RAM headroom for qemu's per-thread overhead.
       NUXEL_BUILD_JOBS: '6'
@@ -322,7 +307,7 @@ jobs:
           ref: ${{ needs.prepare.outputs.source_sha }}
 
       - name: Verify native GPU release assets before expensive builds
-        if: matrix.device == 's10plus'
+        if: matrix.device == 'beyond2lte' || matrix.device == 'beyond1ltexx'
         run: |
           git lfs pull --include="release/s10plus/gpu/webkit/*" --exclude=""
           (cd release/s10plus/gpu && sha256sum --strict -c SHA256SUMS)
@@ -361,10 +346,10 @@ jobs:
             ffmpeg
           python3 -c 'import pytest, PIL; print("python deps:", pytest.__version__, "Pillow", PIL.__version__)'
 
-      - name: Install arm64 emulation + podman (s10plus)
-        if: matrix.device == 's10plus'
+      - name: Install ARM64 emulation and Podman for Exynos 9820
+        if: matrix.device == 'beyond2lte' || matrix.device == 'beyond1ltexx'
         run: |
-          # The S10+ rootfs is a Fedora 43 ARM64 phone userspace built by
+          # The beyond2lte rootfs is a Fedora 43 ARM64 phone userspace built by
           # images/s10plus/build-phone-rootfs-fedora.sh, which runs
           #   podman run --platform linux/arm64 fedora:43 ...
           # On the x86_64 runner that needs podman + qemu binfmt so the arm64
@@ -395,7 +380,7 @@ jobs:
         if: matrix.device == 'g7power'
         run: |
           # The shared (device-agnostic) initramfs is the g7power chain's payload.
-          # The S10+ does NOT use it: its initramfs is built from repo sources by
+          # The beyond2lte does NOT use it: its initramfs is built from repo sources by
           # tools/s10plus/build-a25-initramfs.sh and embedded in the kernel Image,
           # because this bootloader never executes an external ramdisk.
           bash images/build.sh --initramfs-only
@@ -404,16 +389,17 @@ jobs:
         run: |
           case "${{ matrix.device }}" in
             g7power) bash kernel/g7power/build-kernel.sh --clone ;;
-            s10plus)
+            beyond2lte|beyond1ltexx)
               # The handset does NOT run the stock exynos9820-beyond2lte config.
               # PWNAGE-48000..54000 added DRM core, UDMABUF, the Mali Bifrost
               # kbase driver, user namespaces/SECCOMP/cgroups and NFC.  The
               # wrapper applies kernel/s10plus/configs/nuxel-drm-kbase.fragment
               # by default so this build reproduces the running kernel; the
               # parity gate below fails the job if it does not.
+              source tools/nuxel-device-select.sh
               bash kernel/s10plus/build-kernel.sh --clone
               python3 tools/s10plus/verify-kernel-config.py \
-                --config kernel/s10plus/.build/out/.config
+                --config "kernel/$NUXEL_DEVICE_DIR/.build/out/.config"
               ;;
             *) echo "::error::unsupported device ${{ matrix.device }}"; exit 1 ;;
           esac
@@ -422,38 +408,8 @@ jobs:
         if: matrix.device == 'g7power'
         run: bash boot/g7power/lk2nd/build-lk2nd.sh
 
-      - name: Build images (${{ matrix.device }})
-        run: |
-          case "${{ matrix.device }}" in
-            g7power)
-              bash images/g7power/build.sh --device g7power
-              ;;
-            s10plus)
-              # 1) THE A25 BOOT IMAGE — the boot image currently flashed on the
-              #    handset. repo-source initramfs -> RAW arm64 kernel Image with
-              #    the archive EMBEDDED (CONFIG_INITRAMFS_SOURCE) -> legacy v1
-              #    boot.img with the merged board DTB. The script runs
-              #    tools/s10plus/verify-a25-boot.py fail-closed before it exits 0.
-              bash images/s10plus/build-a25-boot.sh
-              # 2) The real Fedora 43 ARM64 phone userspace written to USERDATA.
-              #    Inside the arm64 container this also COMPILES the current A34
-              #    TOUCHDOWN userspace from repo sources (display bridge, PWA
-              #    host, button manager, libinput shim, snapshot tool), so CI
-              #    produces exactly the runtime the handset is running rather
-              #    than copying a developer-only build/out/s10plus/a32 tree.
-              # NUXEL_REQUIRE_KBASE=1 turns the "GPU userspace missing"
-              # warning into a hard error: release/s10plus/gpu carries the exact
-              # kbase Mesa/wlroots set running on the handset, so a release
-              # without it would silently ship llvmpipe.
-              NUXEL_REQUIRE_KBASE=1 \
-              NUXEL_S10PLUS_OUTPUT="$PWD/build/out/s10plus/nuxel-beyond2lte-rootfs-fedora-phone.img" \
-                bash images/s10plus/build.sh --device s10plus --phone-rootfs
-              ;;
-            *) echo "::error::unsupported device ${{ matrix.device }}"; exit 1 ;;
-          esac
-
-      - name: Build S10+ SMS engine and Messages app from source (s10plus)
-        if: matrix.device == 's10plus'
+      - name: Build Exynos SMS engine and Messages before staging Fedora
+        if: matrix.device == 'beyond2lte' || matrix.device == 'beyond1ltexx'
         run: |
           # The Fedora phone rootfs builder installs nuxel-radiod,
           # nuxel-radio-bridge and nuxel-messages from repo bytes; it does not
@@ -471,7 +427,7 @@ jobs:
             --entrypoint /bin/bash fedora:43 \
             -c 'set -euo pipefail
                 dnf -y install --setopt=install_weak_deps=False \
-                  gcc pkgconf-pkg-config systemd-devel sqlite-devel \
+                  git file gcc pkgconf-pkg-config systemd-devel sqlite-devel \
                   gtk4-devel libadwaita-devel json-glib-devel >/dev/null
                 cd /nuxel
                 # The checkout is owned by runner:docker; keep the code Werror
@@ -484,24 +440,52 @@ jobs:
             file "build/out/$b"
           done
 
-      - name: Lint the S10+ live payload manifest (s10plus)
-        if: matrix.device == 's10plus'
+      - name: Build images (${{ matrix.device }})
+        run: |
+          case "${{ matrix.device }}" in
+            g7power)
+              bash images/g7power/build.sh --device g7power
+              ;;
+            beyond2lte|beyond1ltexx)
+              # 1) One beyond2lte image or a set of SM-G973F candidates.
+              #    repo-source initramfs -> RAW arm64 kernel Image with
+              #    the archive EMBEDDED (CONFIG_INITRAMFS_SOURCE) -> legacy v1
+              #    boot.img with the merged board DTB. The script runs
+              #    tools/s10plus/verify-a25-boot.py fail-closed before it exits 0.
+              bash images/s10plus/build-a25-boot.sh
+              # 2) The real Fedora 43 ARM64 phone userspace written to USERDATA.
+              #    Inside the arm64 container this also COMPILES the current A34
+              #    TOUCHDOWN userspace from repo sources (display bridge, PWA
+              #    host, button manager, libinput shim, snapshot tool), so CI
+              #    builds the runtime from the selected commit.
+              # NUXEL_REQUIRE_KBASE=1 turns the "GPU userspace missing"
+              # warning into a hard error: release/s10plus/gpu carries the exact
+              # kbase Mesa/wlroots set running on the handset, so a release
+              # without it would silently ship llvmpipe.
+              NUXEL_REQUIRE_KBASE=1 \
+                bash images/s10plus/build.sh --device "$NUXEL_DEVICE" --phone-rootfs
+              ;;
+            *) echo "::error::unsupported device ${{ matrix.device }}"; exit 1 ;;
+          esac
+
+      - name: Lint the beyond2lte live payload manifest
+        if: matrix.device == 'beyond2lte'
         run: |
           # Offline replay of the payload step below: every manifest member must
           # be a real checkout file (never a gitignored build output such as
           # tools/s10plus/fimc-capture/nuxel-fimc-capture) and every member must
           # have a deploy target.  This failed open in CI once (bare
-          # AssertionError at the very end of a multi-hour S10+ build).
+          # AssertionError at the very end of a multi-hour beyond2lte build).
           python3 tools/s10plus/a43/test-live-payload-release-gate.py
 
-      - name: Build and verify the live userspace payload (s10plus)
-        if: matrix.device == 's10plus'
+      - name: Build and verify the beyond2lte live userspace payload
+        if: matrix.device == 'beyond2lte'
         run: |
           # This is the hash-manifested userspace delta used for live
           # deployment. It is generated from the exact checkout being built so
           # the release contains the same PWA/bridge bytes that are running on
           # the phone, plus the current system-monitor and navigation fixes.
-          payload="$PWD/build/out/s10plus/nuxel-${{ needs.prepare.outputs.tag }}-live-userspace.tar.gz"
+          payload="$PWD/build/out/beyond2lte/nuxel-${{ needs.prepare.outputs.tag }}-live-userspace.tar.gz"
           python3 tools/s10plus/a43/package-live.py "$payload"
           python3 tools/s10plus/a43/verify-live.py "$payload"
           # Build candidate bytes against the checkout; physical parity is
@@ -509,17 +493,17 @@ jobs:
           python3 tools/release/verify-installed-image.py --source-only --runtime-payload "$payload"
           python3 tools/s10plus/a43/test-a43-source.py
 
-      - name: Upload S10+ runtime parity proof
-        if: matrix.device == 's10plus'
+      - name: Upload beyond2lte runtime parity proof
+        if: matrix.device == 'beyond2lte'
         uses: actions/upload-artifact@v6
         with:
-          name: s10plus-runtime-proof
-          path: build/out/s10plus/nuxel-*-live-userspace.tar.gz
+          name: beyond2lte-runtime-proof
+          path: build/out/beyond2lte/nuxel-*-live-userspace.tar.gz
           if-no-files-found: error
           retention-days: 14
 
-      - name: Run current S10+ userspace regression tests
-        if: matrix.device == 's10plus'
+      - name: Run current beyond2lte userspace regression tests
+        if: matrix.device == 'beyond2lte'
         run: |
           # These drive the real shipped sources (A34 FSM, SYN_REPORT touch
           # translation, QS gesture, A33 MT parser, A40 metrics, A44 launcher
@@ -539,7 +523,7 @@ jobs:
           node tools/s10plus/a45/test-lockscreen-indicators.js
 
       - name: PWNAGE-30000 app-suite regression tests
-        if: matrix.device == 's10plus'
+        if: matrix.device == 'beyond2lte'
         run: |
           # Offline acceptance for the PWA application-suite changes: the
           # bridge persistence/mail transports, the WAV encoder, the widget
@@ -548,7 +532,7 @@ jobs:
           python3 tools/s10plus/a33/tests/test-core-apps.py --no-runtime
 
       - name: v0.8.0-beta real WAD engine + immersive chrome acceptance
-        if: matrix.device == 's10plus'
+        if: matrix.device == 'beyond2lte'
         run: |
           # The release must ship the exact Doom payload and catalogue that the
           # owner installs from NuXtore, and the immersive chrome contract.
@@ -578,10 +562,14 @@ jobs:
           test -n "$(find dist -maxdepth 1 -type f -name "nuxel-*-${{ matrix.device }}.tar.gz")" \
             || { echo "::error::no release tarball produced for ${{ matrix.device }}"; exit 1; }
 
+      - name: Record archive digest
+        run: sha256sum dist/*.tar.gz >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload device artifact
         uses: actions/upload-artifact@v6
         with:
-          name: nuxel-${{ matrix.device }}
+          # Only qualified archives match the release job's nuxel-* glob.
+          name: ${{ matrix.device == 'beyond1ltexx' && 'candidate-beyond1ltexx' || format('nuxel-{0}', matrix.device) }}
           path: dist/*.tar.gz
           if-no-files-found: error
           retention-days: 14
@@ -592,6 +580,7 @@ jobs:
     # Only publish from a fully successful build — never from a red/partial one.
     if: >-
       ${{ needs.build.result == 'success' && needs.prepare.outputs.skip != 'true' &&
+      contains(fromJSON(needs.prepare.outputs.devices), 'beyond2lte') &&
       github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish == true) }}
     permissions:
       contents: write
@@ -611,10 +600,10 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - name: Collect S10+ runtime parity proof
+      - name: Collect beyond2lte runtime parity proof
         uses: actions/download-artifact@v7
         with:
-          name: s10plus-runtime-proof
+          name: beyond2lte-runtime-proof
           path: runtime-proof
 
       - name: Verify the captured installed phone image
@@ -655,7 +644,9 @@ jobs:
         run: |
           expected="$(echo '${{ needs.prepare.outputs.devices }}' | tr -d '[]"' | tr ',' ' ')"
           missing=0
+          test ! -e "dist/nuxel-${{ needs.prepare.outputs.tag }}-beyond1ltexx.tar.gz"
           for dev in $expected; do
+            [ "$dev" != beyond1ltexx ] || continue
             if ! ls dist/nuxel-*-"${dev}".tar.gz >/dev/null 2>&1; then
               echo "::error::missing release archive for device '${dev}'"
               missing=1

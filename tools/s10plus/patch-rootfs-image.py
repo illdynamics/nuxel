@@ -42,7 +42,7 @@ def main():
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         status=pathlib.Path(tmp)/'s10plus-bringup-facts.txt'
-        status.write_text('NUXEL_DEVICE=s10plus\nNUXEL_CODENAME=beyond2lte\nMODE=phase1-hardware-bringup-only\nOS_PRODUCTION_READY=false\n')
+        status.write_text('NUXEL_DEVICE=beyond2lte\nNUXEL_CODENAME=beyond2lte\nMODE=phase1-hardware-bringup-only\nOS_PRODUCTION_READY=false\n')
         files['/etc/nuxel/s10plus-bringup-facts.txt']=status
         for target,source in files.items():
             subprocess.run([str(args.importer),str(args.output),str(source),target,

@@ -51,17 +51,28 @@ log() { printf '[a25-boot] %s\n' "$*"; }
 err() { printf '[a25-boot][error] %s\n' "$*" >&2; }
 die() { err "$*"; exit 1; }
 
-DEVICE="s10plus"
-KSRC="${ROOT}/kernel/${DEVICE}/.build/src"
-KOUT="${ROOT}/kernel/${DEVICE}/.build/out"
-OUT="${NUXEL_S10PLUS_OUT:-${ROOT}/build/out/${DEVICE}}"
+# Keep the historical standalone command for the original handset.
+export NUXEL_DEVICE="${NUXEL_DEVICE:-beyond2lte}"
+source "$ROOT/tools/nuxel-device-select.sh"
+DEVICE="$NUXEL_DEVICE_KEY"
+case "$DEVICE" in
+    beyond2lte) OUT="${NUXEL_S10PLUS_OUT:-$ROOT/build/out/$DEVICE}" ;;
+    beyond1ltexx)
+        OUT="$ROOT/build/out/$DEVICE"
+        unset NUXEL_S10PLUS_A25_CPIO NUXEL_S10PLUS_A25_DIR
+        ;;
+    *) die "unknown Exynos target" ;;
+esac
+export NUXEL_DEVICE="$DEVICE"
+KSRC="${ROOT}/kernel/${NUXEL_DEVICE_DIR}/.build/src"
+KOUT="${ROOT}/kernel/${NUXEL_DEVICE_DIR}/.build/out"
 CAND="${CAND:-A25}"
 A25_DIR="${NUXEL_S10PLUS_A25_DIR:-${ROOT}/build/out/${DEVICE}/debug-candidates/${CAND}}"
 CC_PREFIX="${CROSS_COMPILE:-aarch64-linux-gnu-}"
 JOBS="${JOBS:-$( (command -v nproc >/dev/null && nproc) || echo 4)}"
 PARTITION_BYTES="${NUXEL_BOOT_PARTITION_BYTES:-57671680}"
 
-[ -f "${KSRC}/Makefile" ] || die "kernel tree missing: ${KSRC} (run: NUXEL_DEVICE=s10plus bash kernel/s10plus/build-kernel.sh --clone)"
+[ -f "${KSRC}/Makefile" ] || die "kernel tree missing: ${KSRC} (run: NUXEL_DEVICE=$DEVICE bash kernel/s10plus/build-kernel.sh --clone)"
 [ -f "${KOUT}/.config" ]  || die "kernel .config missing: ${KOUT}/.config (run kernel/s10plus/build-kernel.sh first)"
 command -v fdtoverlay >/dev/null 2>&1 || die "fdtoverlay (device-tree-compiler) is required"
 command -v python3 >/dev/null 2>&1 || die "python3 required"
@@ -83,6 +94,7 @@ log "initramfs: $(wc -c <"${CPIO}" | tr -d ' ') bytes sha256 ${CPIO_SHA}"
 mkdir -p "${OUT}"
 
 # --- 2. board DTB (SoC base + exact hw_rev overlay) ------------------------
+if [ "$DEVICE" = beyond2lte ]; then
 BOARD_REV="${NUXEL_S10PLUS_BOARD_REV:-}"
 [[ "${BOARD_REV}" =~ ^[0-9]+$ ]] || die "NUXEL_S10PLUS_BOARD_REV must be the physical board revision (digits); refusing to guess"
 DTB_BASE="${KOUT}/arch/arm64/boot/dts/exynos/exynos9820.dtb"
@@ -94,6 +106,8 @@ _overlay="${DTB_SAMSUNG}/exynos9820-beyond2lte_eur_open_${BOARD_REV}.dtbo"
 log "merging board revision ${BOARD_REV}: $(basename "${_overlay}")"
 fdtoverlay -i "${DTB_BASE}" -o "${DTB_MERGED}" "${_overlay}" || die "device-tree merge failed"
 [ -s "${DTB_MERGED}" ] || die "merged DTB not produced"
+
+fi
 
 # --- 3. kernel with the initramfs EMBEDDED --------------------------------
 # Same relaxation as kernel/s10plus/build-kernel.sh: the 4.14 downstream tree
@@ -149,6 +163,11 @@ open(out, "wb").write(blob + b"\x00" * pad)
 print("ramdisk lzma: %d bytes (payload %d, pad %d)" % (len(blob) + pad, len(blob), pad))
 PY
 
+if [ "$DEVICE" = beyond1ltexx ]; then
+    cp -f "$CPIO" "$OUT/initramfs-A25.cpio"
+    exec python3 "$ROOT/tools/exynos9820/beyond1.py" pack
+fi
+
 INVENTORY="${ROOT}/docs/s10plus-device-inventory.md"
 [ -f "${INVENTORY}" ] || die "missing ${INVENTORY}"
 addr() { awk -v k="$1" '$0 ~ "^"k":" {print $2; exit}' "${INVENTORY}"; }
@@ -157,7 +176,7 @@ for pair in "KERNEL_ADDR:${K_ADDR}" "RAMDISK_ADDR:${R_ADDR}" "TAGS_ADDR:${T_ADDR
     [[ "${pair#*:}" =~ ^0x[0-9a-fA-F]+$ ]] || die "${pair%%:*} ('${pair#*:}') is not a hex address in ${INVENTORY}"
 done
 
-CMDLINE="buildvariant=userdebug nuxel.device=s10plus root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw"
+CMDLINE="buildvariant=userdebug nuxel.device=beyond2lte root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw"
 BOOTIMG="${OUT}/nuxel-beyond2lte-boot.img"
 log "packing ${BOOTIMG} (legacy v1 header, page 2048)"
 # --v1-spec is REQUIRED: it writes a spec-compliant boot_img_hdr_v1
@@ -171,7 +190,7 @@ python3 "${ROOT}/boot/s10plus/pack-boot-v1.sh" \
     --dtb     "${DTB_MERGED}" \
     --cmdline "${CMDLINE}" \
     --kernel-addr "${K_ADDR}" --ramdisk-addr "${R_ADDR}" --tags-addr "${T_ADDR}" \
-    --v1-spec \
+    --board beyond2lte --v1-spec \
     --output  "${BOOTIMG}"
 
 # Keep the archive next to the boot image: the verifier (and verify-artifacts.sh)
@@ -180,6 +199,7 @@ cp -f "${CPIO}" "${OUT}/initramfs-A25.cpio"
 
 # --- 5. fail-closed verification ------------------------------------------
 python3 "${ROOT}/tools/s10plus/verify-a25-boot.py" \
+    --device "$DEVICE" \
     --boot-image "${BOOTIMG}" \
     --kernel "${OUT}/Image-A25" \
     --initramfs "${CPIO}" \
@@ -190,7 +210,7 @@ BOOT_SHA="$(sha256 "${BOOTIMG}")"
 cat > "${OUT}/a25-boot.manifest.json" <<JSON
 {
   "candidate": "${CAND}",
-  "device": "s10plus",
+  "device": "beyond2lte",
   "board_rev": "${BOARD_REV}",
   "initramfs_sha256": "${CPIO_SHA}",
   "initramfs_bytes": $(wc -c <"${CPIO}" | tr -d ' '),

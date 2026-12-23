@@ -256,7 +256,11 @@ acm_ensure() {
   [ -s "$GADGET/idProduct" ] || printf '0x0104\n' > "$GADGET/idProduct" 2>/dev/null || true
   [ -s "$GADGET/strings/0x409/manufacturer" ] || printf 'Nuxel\n' > "$GADGET/strings/0x409/manufacturer" 2>/dev/null || true
   [ -s "$GADGET/strings/0x409/product" ] || printf 'S10+ console\n' > "$GADGET/strings/0x409/product" 2>/dev/null || true
-  [ -s "$GADGET/strings/0x409/serialnumber" ] || printf 'nuxel-beyond2lte\n' > "$GADGET/strings/0x409/serialnumber" 2>/dev/null || true
+  usb_board=beyond2lte
+  if grep -qx 'NUXEL_DEVICE=beyond1ltexx' /etc/nuxel/phone-runtime-status 2>/dev/null; then
+    usb_board=beyond1lte
+  fi
+  [ -s "$GADGET/strings/0x409/serialnumber" ] || printf 'nuxel-%s\n' "$usb_board" > "$GADGET/strings/0x409/serialnumber" 2>/dev/null || true
   [ -d "$GADGET/functions/$FUNC" ] || mkdir -p "$GADGET/functions/$FUNC" 2>/dev/null || true
   # The config link must point at a real function directory.
   if [ ! -e "$link" ]; then

@@ -19,7 +19,7 @@ Header layout (struct boot_img_hdr_v1, little-endian):
   page_size      = 2048
   dt_size        = <DTB size or 0>
   os_version     = 0
-  name[16]       = "nuxel-s10plus"
+  name[16]       = "beyond2lte"
   cmdline[512]   = <kernel cmdline>
   id[8]          = 0 (SHA-1 of all pages)
   extra_cmdline[1024] = ""
@@ -42,7 +42,7 @@ Usage:
       --kernel kernel/s10plus/.build/out/arch/arm64/boot/Image.gz \\
       --ramdisk boot/initramfs/initramfs.cpio.gz \\
       --dtb kernel/s10plus/.build/out/arch/arm64/boot/dts/exynos/exynos9820-beyond2lte.dtb \\
-      --cmdline "earlycon=exynos4210,0x10020000 console=ttySAC0,115200 nuxel.device=s10plus root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw" \\
+      --cmdline "earlycon=exynos4210,0x10020000 console=ttySAC0,115200 nuxel.device=beyond2lte root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw" \\
       --output /tmp/nuxel-beyond2lte-boot.img
 
   --addresses-from-device <stock-boot.img>   read kernel/ramdisk/tags load
@@ -65,7 +65,7 @@ import sys
 MAGIC = b"ANDROID!"
 PAGE_SIZE = 2048
 HEADER_SIZE = 1632
-NAME = b"nuxel-s10plus"
+NAME = b"beyond2lte"
 
 # PLACEHOLDER — verify from real device boot.img (Phase 0 inventory).
 DEFAULT_KERNEL_ADDR = 0x80008000

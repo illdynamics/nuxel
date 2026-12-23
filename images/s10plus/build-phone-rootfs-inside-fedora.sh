@@ -7,6 +7,12 @@ GPU_REQUIRED="${NUXEL_REQUIRE_KBASE:-0}"
 [ "${NUXEL_RELEASE:-0}" = "1" ] && GPU_REQUIRED=1
 GPU_MANIFEST="${NUXEL_GPU_MANIFEST:-/nuxel/release/s10plus/gpu/gpu-manifest.json}"
 [[ "$(uname -m)" == aarch64 ]] || { echo 'ERROR: expected aarch64 execution' >&2; exit 2; }
+DEVICE="${NUXEL_DEVICE:-beyond2lte}"
+case "$DEVICE" in
+    beyond2lte) BOARD=beyond2lte; PROFILE=s10plus ;;
+    beyond1ltexx) BOARD=beyond1lte; PROFILE=beyond1ltexx ;;
+    *) echo "Invalid Exynos target" >&2; exit 2 ;;
+esac
 NAME="${NUXEL_IMAGE_NAME:?}"
 MB="${NUXEL_IMAGE_MB:?}"
 [[ "$NAME" != */* && "$NAME" == *.img ]] || { echo 'ERROR: invalid image name' >&2; exit 2; }
@@ -372,12 +378,15 @@ sha256sum "$B"/nuxel-wl-fb "$B"/nuxel-wl-snapshot "$B"/nuxel-screenshot "$B"/nux
   | tee /tmp/nuxel-current-userspace.sha256
 
 # Keep Nuxel's native phone-specific bits; do not import the G7 Power staging.
-install -d "$STAGE/etc/nuxel/device/s10plus" "$STAGE/etc/udev/rules.d" \
+install -d "$STAGE/etc/nuxel/device/$DEVICE" "$STAGE/etc/udev/rules.d" \
     "$STAGE/usr/share/nuxel" "$STAGE/usr/lib/nuxel" "$STAGE/usr/bin" \
     "$STAGE/etc/systemd/system/multi-user.target.wants" "$STAGE/etc/nuxel"
-cp -a /nuxel/configs/s10plus/. "$STAGE/etc/nuxel/device/s10plus/"
-install -m 0644 /nuxel/device/s10plus/nuxel-beyond2lte.conf "$STAGE/etc/nuxel/nuxel-beyond2lte.conf"
-install -m 0644 /nuxel/device/s10plus/90-nuxel-beyond2lte.rules "$STAGE/etc/udev/rules.d/90-nuxel-beyond2lte.rules"
+if [[ "$DEVICE" == beyond2lte ]]; then
+    cp -a /nuxel/configs/s10plus/. "$STAGE/etc/nuxel/device/$DEVICE/"
+fi
+install -m 0644 "/nuxel/device/$PROFILE/nuxel-$BOARD.conf" "$STAGE/etc/nuxel/nuxel-$BOARD.conf"
+install -m 0644 "/nuxel/device/$PROFILE/90-nuxel-$BOARD.rules" "$STAGE/etc/udev/rules.d/90-nuxel-$BOARD.rules"
+install -m 0644 "/nuxel/device/$PROFILE/deviceinfo" "$STAGE/etc/nuxel/device/$DEVICE/deviceinfo"
 # The launcher is a PWA whose index.html imports `../nuxel-common/bridge.js`
 # (pwa/nuxel-common/verify-wiring.js enforces it) and whose application registry
 # (pwa/nuxel-home/js/apps.js) addresses the web apps as /pwa/nuxel-apps/... .
@@ -1505,9 +1514,9 @@ grep -q '^inet:x:3003:.*nuxel' "$STAGE/etc/group" || {
   echo 'ERROR: could not add nuxel to gid 3003 (inet)' >&2; exit 1;
 }
 mkdir -p "$STAGE/etc/nuxel"
-cat > "$STAGE/etc/nuxel/phone-runtime-status" <<'STATUS'
-NUXEL_DEVICE=s10plus
-NUXEL_CODENAME=beyond2lte
+cat > "$STAGE/etc/nuxel/phone-runtime-status" <<STATUS
+NUXEL_DEVICE=$DEVICE
+NUXEL_CODENAME=$BOARD
 BASE_OS=fedora-43-aarch64
 INIT_SYSTEM=systemd
 PYTHON3=RPM-installed
@@ -1535,7 +1544,7 @@ STATUS
 #   * systemd-udevd cannot register workers, so it forks unboundedly
 # Applied to the STAGING tree, so the shipped image needs no live fix.
 bash /nuxel/tools/s10plus/a26/nuxel-rootfs-fixes.sh --root "$STAGE"
-python3 /nuxel/tools/s10plus/verify-fedora-phone-rootfs.py --staging "$STAGE"
+python3 /nuxel/tools/s10plus/verify-fedora-phone-rootfs.py --device "$DEVICE" --staging "$STAGE"
 # Disk size must fit installed runtime before building; fail rather than truncate.
 USED_KB="$(du -sk "$STAGE" | awk '{print $1}')"
 if (( USED_KB + 512*1024 > MB*1024 )); then
@@ -1543,10 +1552,10 @@ if (( USED_KB + 512*1024 > MB*1024 )); then
   exit 1
 fi
 truncate -s "${MB}M" "$OUT"
-mkfs.ext4 -q -F -L nuxel-beyond2lte -d "$STAGE" "$OUT"
+mkfs.ext4 -q -F -L "nuxel-$BOARD" -d "$STAGE" "$OUT"
 # e2fsck -fn should exit 0 for a correct freshly-made filesystem.
 e2fsck -fn "$OUT"
-python3 /nuxel/tools/s10plus/verify-fedora-phone-rootfs.py --ext4 "$OUT"
+python3 /nuxel/tools/s10plus/verify-fedora-phone-rootfs.py --device "$DEVICE" --ext4 "$OUT"
 sha256sum "$OUT" > "${OUT}.sha256"
 echo "[nuxel] Fedora 43 aarch64 phone rootfs packaged: $OUT"
 

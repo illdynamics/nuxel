@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Nuxel S10+ Kernel Build Wrapper — Samsung Galaxy S10+ (beyond2lte)
+# Exynos 9820 kernel builder for beyond2lte and beyond1ltexx
 #
 # AUTHORITATIVE kernel source (verified 2026-10-11):
 #   https://github.com/Linux4/android_kernel_samsung_exynos9820
 #   commit f7194c1d15eded1c2a1a4dc63825b26103435cc0  (Linux 4.14.253 downstream)
-#   defconfig: exynos9820-beyond2lte_defconfig
+#   defconfig: exynos9820-beyond{1,2}lte_defconfig, selected by device
 #
 # This is the *downstream* Samsung Exynos 9820 kernel fork that the
 # postmarketOS S10 port (device-samsung-beyond1lte) actually builds and boots.
@@ -20,23 +20,23 @@
 # mainline" claim in the older bring-up docs was aspirational, not real.
 #
 # Usage:
-#   NUXEL_DEVICE=s10plus bash kernel/s10plus/build-kernel.sh [--clone] [--clean]
+#   NUXEL_DEVICE=beyond2lte bash kernel/s10plus/build-kernel.sh [--clone] [--clean]
 #       [--jobs N] [--cross <prefix>] [--fragment FILE] [--no-fragment] [--help]
 #
-# Outputs (under kernel/s10plus/.build/out/):
+# Outputs (under kernel/${NUXEL_DEVICE_DIR}/.build/out/):
 #   arch/arm64/boot/Image.gz
 #   arch/arm64/boot/dts/samsung/exynos9820-beyond2lte_eur_open_*.dtb
 #
-# Flashing is heimdall (BOOT+SYSTEM) or TWRP adb+dd — there is NO fastboot.
+# See docs/beyond1ltexx.md before any S10 hardware work.
 # =============================================================================
 set -euo pipefail
 
 NUXEL_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-DEVICE_KEY="s10plus"
+
 
 DOWNSTREAM_REPO="https://github.com/Linux4/android_kernel_samsung_exynos9820"
 DOWNSTREAM_COMMIT="f7194c1d15eded1c2a1a4dc63825b26103435cc0"
-DEFCONFIG="exynos9820-beyond2lte_defconfig"
+
 
 # The downstream Samsung Makefile hardcodes its internal Android toolchain as
 # the default CROSS_COMPILE:
@@ -94,13 +94,16 @@ done
 
 # shellcheck source=tools/nuxel-device-select.sh
 source "${NUXEL_ROOT}/tools/nuxel-device-select.sh"
-[ "${NUXEL_DEVICE_KEY}" = "s10plus" ] || {
-    echo "ERROR: kernel/s10plus/build-kernel.sh is ONLY for s10plus. Got: ${NUXEL_DEVICE_KEY}"
-    exit 1
-}
+DEVICE_KEY="$NUXEL_DEVICE_KEY"
+case "$DEVICE_KEY" in
+    beyond2lte) BOARD=beyond2lte ;;
+    beyond1ltexx) BOARD=beyond1lte ;;
+    *) echo "Expected an Exynos 9820 target" >&2; exit 1 ;;
+esac
+DEFCONFIG="exynos9820-${BOARD}_defconfig"
 
-KSRC="${NUXEL_ROOT}/kernel/s10plus/.build/src"
-KOUT="${NUXEL_ROOT}/kernel/s10plus/.build/out"
+KSRC="${NUXEL_ROOT}/kernel/${NUXEL_DEVICE_DIR}/.build/src"
+KOUT="${NUXEL_ROOT}/kernel/${NUXEL_DEVICE_DIR}/.build/out"
 
 # --- GNU host tools + macOS host-tool include fix (ported from kernel/build-kernel.sh)
 # The S10+ (Exynos 9820) downstream tree also builds *host* tools on macOS that
@@ -129,8 +132,8 @@ if [ "$(uname -s)" = "Darwin" ]; then
     HOSTCFLAGS="${HOSTCFLAGS} -I${KSRC}/include/uapi"
 fi
 export HOSTCFLAGS
-echo "[nuxel-s10plus-kernel] MAKE: ${MAKE}"
-echo "[nuxel-s10plus-kernel] HOSTCFLAGS: ${HOSTCFLAGS}"
+echo "[nuxel-${DEVICE_KEY}-kernel] MAKE: ${MAKE}"
+echo "[nuxel-${DEVICE_KEY}-kernel] HOSTCFLAGS: ${HOSTCFLAGS}"
 
 # --- toolchain flag probe -------------------------------------------------
 # Keep only the DEFAULT_KCFLAGS the selected compiler actually accepts.
@@ -142,16 +145,16 @@ for _f in ${DEFAULT_KCFLAGS}; do
     if echo | "${_CC}" "${_f}" -c -x c - -o /dev/null >/dev/null 2>&1; then
         KCFLAGS="${KCFLAGS:+${KCFLAGS} }${_f}"
     else
-        echo "[nuxel-s10plus-kernel] note: dropping flag unsupported by ${_CC}: ${_f}"
+        echo "[nuxel-${DEVICE_KEY}-kernel] note: dropping flag unsupported by ${_CC}: ${_f}"
     fi
 done
 
-echo "[nuxel-s10plus-kernel] Device: ${DEVICE_KEY} (beyond2lte, Exynos 9820)"
-echo "[nuxel-s10plus-kernel] Kernel: ${DOWNSTREAM_REPO##*/}@${DOWNSTREAM_COMMIT:0:12} (Linux 4.14.253 downstream)"
-echo "[nuxel-s10plus-kernel] Cross:   ${CROSS_COMPILE:-<native, empty>}"
-echo "[nuxel-s10plus-kernel] Defconfig: ${DEFCONFIG}"
-echo "[nuxel-s10plus-kernel] KCFLAGS: ${KCFLAGS:-<none>}"
-echo "[nuxel-s10plus-kernel] Output:  ${KOUT}"
+echo "[nuxel-${DEVICE_KEY}-kernel] Device: ${DEVICE_KEY} ($BOARD, Exynos 9820)"
+echo "[nuxel-${DEVICE_KEY}-kernel] Kernel: ${DOWNSTREAM_REPO##*/}@${DOWNSTREAM_COMMIT:0:12} (Linux 4.14.253 downstream)"
+echo "[nuxel-${DEVICE_KEY}-kernel] Cross:   ${CROSS_COMPILE:-<native, empty>}"
+echo "[nuxel-${DEVICE_KEY}-kernel] Defconfig: ${DEFCONFIG}"
+echo "[nuxel-${DEVICE_KEY}-kernel] KCFLAGS: ${KCFLAGS:-<none>}"
+echo "[nuxel-${DEVICE_KEY}-kernel] Output:  ${KOUT}"
 
 [[ $DO_CLEAN -eq 1 ]] && { echo "[kernel] Cleaning ${KOUT}"; rm -rf "${KOUT}"; }
 mkdir -p "${KOUT}"
@@ -297,7 +300,7 @@ bash "${NUXEL_ROOT}/tools/kernel-relax-werror.sh" "${KSRC}"
 # workaround.  The files are the same proprietary blobs already shipped in the
 # Nuxel rootfs /vendor/firmware and /lib/firmware; they are never downloaded
 # from a third party by the build.
-EMBED_FW_DIR="${NUXEL_EMBED_FW_DIR:-${NUXEL_ROOT}/build/out/s10plus/pwnage38000/firmware}"
+EMBED_FW_DIR="${NUXEL_EMBED_FW_DIR:-${NUXEL_ROOT}/build/out/${NUXEL_DEVICE_DIR}/pwnage38000/firmware}"
 EMBED_FW_NAMES="calliope_sram.bin calliope_sram_2.bin calliope_dram.bin calliope_dram_2.bin"
 if [ -d "$EMBED_FW_DIR" ]; then
     _fw_ok=1
@@ -310,12 +313,12 @@ if [ -d "$EMBED_FW_DIR" ]; then
             printf 'CONFIG_EXTRA_FIRMWARE="%s"\n' "$EMBED_FW_NAMES" >> "$DEFCONFIG_FILE"
         grep -q '^CONFIG_EXTRA_FIRMWARE_DIR=' "$DEFCONFIG_FILE" 2>/dev/null || \
             printf 'CONFIG_EXTRA_FIRMWARE_DIR="%s"\n' "$EMBED_FW_DIR" >> "$DEFCONFIG_FILE"
-        echo "[nuxel-s10plus-kernel] embedding ABOX Calliope core firmware from $EMBED_FW_DIR"
+        echo "[nuxel-${DEVICE_KEY}-kernel] embedding ABOX Calliope core firmware from $EMBED_FW_DIR"
     else
-        echo "[nuxel-s10plus-kernel] WARN: EMBED_FW_DIR exists but is missing core Calliope blobs; not embedding"
+        echo "[nuxel-${DEVICE_KEY}-kernel] WARN: EMBED_FW_DIR exists but is missing core Calliope blobs; not embedding"
     fi
 else
-    echo "[nuxel-s10plus-kernel] WARN: EMBED_FW_DIR $EMBED_FW_DIR does not exist; not embedding core Calliope blobs"
+    echo "[nuxel-${DEVICE_KEY}-kernel] WARN: EMBED_FW_DIR $EMBED_FW_DIR does not exist; not embedding core Calliope blobs"
 fi
 
 
@@ -345,7 +348,7 @@ cd "${KSRC}"
 # fail-closed gate that proves the built .config still has them.
 if [[ "${USE_FRAGMENT}" = "1" ]]; then
     [ -f "${FRAGMENT}" ] || { echo "[kernel] ERROR: fragment not found: ${FRAGMENT}" >&2; exit 1; }
-    echo "[nuxel-s10plus-kernel] applying capability fragment: ${FRAGMENT}"
+    echo "[nuxel-${DEVICE_KEY}-kernel] applying capability fragment: ${FRAGMENT}"
     while IFS= read -r line; do
         case "${line}" in ''|'#'*) continue ;; esac
         key="${line%%=*}"; val="${line#*=}"
@@ -366,7 +369,7 @@ if [[ "${USE_FRAGMENT}" = "1" ]]; then
     rm -f "${KOUT}/.config.bak"
     "${MAKE}" O="${KOUT}" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" \
         HOSTCFLAGS="${HOSTCFLAGS}" KCFLAGS="${KCFLAGS}" olddefconfig >/dev/null
-    echo "[nuxel-s10plus-kernel] capability fragment applied + olddefconfig"
+    echo "[nuxel-${DEVICE_KEY}-kernel] capability fragment applied + olddefconfig"
 fi
 
 # --- build ---
@@ -404,9 +407,9 @@ if [[ "${USE_FRAGMENT}" = "1" ]]; then
     fi
 fi
 ls -lh "${KOUT}/arch/arm64/boot/Image.gz" 2>/dev/null || echo "[kernel] WARN: Image.gz missing"
-find "${KOUT}/arch/arm64/boot/dts" -name 'exynos9820-beyond2lte*.dtb' 2>/dev/null || true
+find "${KOUT}/arch/arm64/boot/dts" -name "exynos9820-${BOARD}*.dtbo" 2>/dev/null || true
 
 if [[ "${USE_FRAGMENT}" = "1" ]]; then
-    python3 "${NUXEL_ROOT}/tools/s10plus/verify-kernel-nfc.py" --build "${KOUT}" --quiet
+    python3 "${NUXEL_ROOT}/tools/s10plus/verify-kernel-nfc.py" --board "$BOARD" --build "${KOUT}" --quiet
     python3 "${NUXEL_ROOT}/tools/s10plus/verify-kernel-usbnet.py" --build "${KOUT}" --quiet
 fi

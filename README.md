@@ -349,6 +349,11 @@ runtime and are launched with `flatpak run <app-id>` (see `pwa/flatpak/`).
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the component map, capability
 ownership, remote-access data flow and USB Tri-Link architecture.
 
+## Samsung image selection
+
+The regular Galaxy S10 requires [the SM-G973F candidate and its preflight](docs/beyond1ltexx.md).
+The Galaxy S10+ uses `beyond2lte`. Their BOOT images are incompatible.
+
 ## Quick Start
 
 ```bash
@@ -362,7 +367,7 @@ bash vm/phosh-phone-resolution.sh 414x896
 # Build images (requires a cross-compiler; the device key is explicit)
 NUXEL_DEVICE=mustang bash images/build.sh --quick
 NUXEL_DEVICE=g7power bash images/build.sh --quick
-NUXEL_DEVICE=s10plus bash images/build.sh --quick
+# For the Exynos phones see docs/beyond1ltexx.md and docs/s10plus-bringup.md.
 
 # Flash to hardware (per-device; requires an unlocked device)
 NUXEL_DEVICE=mustang bash boot/flash.sh --unlock --wipe
@@ -382,7 +387,7 @@ NUXEL_DEVICE=mustang bash boot/flash.sh --unlock --wipe
 | `pwa/` | Progressive Web Apps + Flatpak manifests (`pwa/flatpak/`) + PWA launcher |
 | `boot/` | Shared initramfs + per-device flash/recovery/boot config |
 | `images/` | Per-device build orchestration (kernel → rootfs → signing) |
-| `kernel/` | Per-device defconfig + patches (mustang, s10plus, g7power) |
+| `kernel/` | Per-device defconfig + patches (mustang, beyond2lte, beyond1ltexx, g7power) |
 | `configs/` | Shared security configs + per-device display/audio/touch |
 | `tools/` | Device selection, AVB key generation, image signing, boot-image tooling |
 | `vm/` | UTM VM bootstrap, phone resolution, snapshots |
@@ -485,7 +490,7 @@ read back from the owner's SM-G975F on 2026-11-01 (`2cbc5085…`, 57,671,680
 bytes) — together with a 5,873-entry hash inventory of the installed userspace
 and an `INSTALLED-IMAGES.json` provenance manifest.
 `tools/release/capture-installed-image.sh` reproduces the capture read-only.
-The separately built `nuxel-<version>-s10plus.tar.gz` contains the reproducible
+The separately built `nuxel-<version>-beyond2lte.tar.gz` contains the reproducible
 source rebuild and is explicitly labelled as such: it is not byte-identical to
 the installed image. The kbase Mesa/wlroots bytes running on the phone are
 shipped as the hash-pinned `release/s10plus/gpu/` input. See
@@ -639,16 +644,15 @@ Nuxel supports multiple hardware targets. Select via `NUXEL_DEVICE` or `--device
 | Key | Device | Codename | Completion | Status |
 |---|---|---|---:|---|
 | `mustang` | Google Pixel 10 Pro XL | mustang | **5%** | Scaffold — no boot artifact yet |
-| `s10plus` | Samsung Galaxy S10+ (Exynos) | beyond2lte | **95%** | **Boots Nuxel** — touch, Bluetooth, speaker audio, network location and fully black screen-off verified |
+| `beyond1ltexx` | Samsung Galaxy S10 (SM-G973F) | beyond1lte | Pending | [Experimental candidates](docs/beyond1ltexx.md), physical boot unverified |
+| `beyond2lte` | Samsung Galaxy S10+ (Exynos) | beyond2lte | **95%** | **Boots Nuxel** — touch, Bluetooth, speaker audio, network location and fully black screen-off verified |
 | `g7power` | Motorola Moto G7 Power (ocean) | ocean | **40%** | **Flashed to hardware** — powers on but stuck at a black/flashy screen |
 
-Every device-specific **build** artifact lives under a per-device directory
-keyed by `NUXEL_DEVICE`: `google-pixel-10-pro-xl/` (mustang), `s10plus/`,
-`g7power/` across `firmware/`, `kernel/`, `device/`, `boot/`, `configs/` and
-`images/`. `tools/nuxel-device-select.sh` resolves the key (CLI `--device` >
-`NUXEL_DEVICE` env > explicit error; aliases `s10plus|beyond2lte`,
-`g7power|ocean`) and every per-device script sources it and prints the resolved
-key before any work.
+Samsung outputs are under `build/out/beyond2lte/` or `build/out/beyond1ltexx/`.
+The selector still accepts `s10plus` for the Plus and `beyond1lte` for the S10.
+The Exynos builders share sources under the historical `s10plus/` paths.
+Captured SM-G975F images and GPU input paths retain their original names.
+Never flash those BOOT captures to a regular S10.
 
 Each device's **documentation bundle** (requirements, implementation prompt,
 quickstart, go-guide and — for the G7 Power — the on-device stock-evidence
@@ -706,7 +710,7 @@ The other two bring-up targets are the **Samsung Galaxy S10+** (Exynos 9820,
 
 ### For flashing to hardware:
 - The target device with an unlocked bootloader
-  (`mustang`/`g7power`: fastboot; `s10plus`: TWRP + Download Mode/heimdall)
+  (`mustang`/`g7power`: fastboot; `beyond2lte`: TWRP + Download Mode/heimdall)
 - Google/Samsung/Motorola factory image where applicable (for firmware extraction)
 - fastboot + adb (plus heimdall for the S10+)
 - A completed Phase 0 device inventory for the target (build gates stay closed otherwise)
@@ -757,7 +761,9 @@ scripts in `images/` and `kernel/`, not committed. To publish them on GitHub:
 
 * **Automated (recommended):** open a PR against `main`. When the PR is merged,
   [`.github/workflows/release.yml`](.github/workflows/release.yml) runs for the
-  merge commit, builds the S10+ image from repo sources, verifies the
+  merge commit and builds both Samsung targets. The SM-G973F package stays
+  in Actions as `candidate-beyond1ltexx` pending hardware testing.
+  For `beyond2lte` the workflow verifies the
   source-to-image parity gates, creates the annotated `v<VERSION>` tag, and
   publishes a GitHub release explicitly marked **Latest** (the `-beta` tag and
   title keep the beta status). The sidebar therefore shows the newest release.

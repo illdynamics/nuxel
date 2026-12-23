@@ -33,8 +33,8 @@
 #
 # Usage:
 #   tools/verify-artifacts.sh --device g7power
-#   tools/verify-artifacts.sh --device s10plus
-#   NUXEL_S10PLUS_UBOOT=1 tools/verify-artifacts.sh --device s10plus
+#   tools/verify-artifacts.sh --device beyond2lte
+#   NUXEL_S10PLUS_UBOOT=1 tools/verify-artifacts.sh --device beyond2lte
 #
 # Exit code: 0 = every required artifact present + valid; 1 = at least one
 #            check failed (details printed with ::error:: for GitHub Actions).
@@ -169,6 +169,7 @@ _require_a25_boot() {
     [ -s "${ker}" ]  || { _fail "missing A25 raw kernel Image: ${ker}"; return 1; }
     [ -s "${cpio}" ] || { _fail "missing A25 initramfs archive: ${cpio}"; return 1; }
     if python3 "${NUXEL_ROOT}/tools/s10plus/verify-a25-boot.py" \
+            --device beyond2lte \
             --boot-image "${img}" --kernel "${ker}" --initramfs "${cpio}" \
             --partition-bytes "${NUXEL_BOOT_PARTITION_BYTES:-57671680}" --quiet; then
         _ok "nuxel-beyond2lte-boot.img: A25 contract verified (raw Image, embedded initramfs, merged DTB)"
@@ -177,7 +178,11 @@ _require_a25_boot() {
     fi
 }
 
-KOUT="${NUXEL_ROOT}/kernel/${DEVICE}/.build/out"
+[ "$DEVICE" != s10plus ] || DEVICE=beyond2lte
+[ "$DEVICE" != beyond1lte ] || DEVICE=beyond1ltexx
+KDIR="$DEVICE"
+[ "$DEVICE" != beyond2lte ] || KDIR=s10plus
+KOUT="${NUXEL_ROOT}/kernel/${KDIR}/.build/out"
 OUT="${NUXEL_ROOT}/build/out/${DEVICE}"
 
 echo "== Verifying Nuxel ${DEVICE} artifacts =="
@@ -196,7 +201,12 @@ case "${DEVICE}" in
         _require_ext4_path "${OUT}/nuxel-ocean-rootfs.img" "/usr/share/plymouth/themes/nuxel/nuxel.plymouth" "nuxel-ocean-rootfs.img (plymouth theme)"
         _require_ext4_path "${OUT}/nuxel-ocean-rootfs.img" "/usr/share/plymouth/themes/nuxel/frame-0001.png" "nuxel-ocean-rootfs.img (plymouth frames)"
         ;;
-    s10plus)
+    beyond1ltexx)
+        python3 "$NUXEL_ROOT/tools/exynos9820/beyond1.py" verify || _fail "SM-G973F candidate validation failed"
+        python3 "$NUXEL_ROOT/tools/s10plus/verify-kernel-config.py" --config "$KOUT/.config" --quiet || _fail "kernel capabilities"
+        (cd "$NUXEL_ROOT/release/s10plus/gpu" && sha256sum --strict -c SHA256SUMS) || _fail "GPU input integrity"
+        ;;
+    beyond2lte)
         _require_magic "${KOUT}/arch/arm64/boot/dts/samsung/exynos9820-beyond2lte.dtb" 0 "d0 0d fe ed" "beyond2lte merged board DTB"
         # The deliverable BOOT image is the A25 image: raw arm64 Image with the
         # initramfs embedded (NOT Image.gz, NOT a container-only ramdisk).

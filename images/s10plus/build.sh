@@ -2,14 +2,14 @@
 # =============================================================================
 # Nuxel S10+ Rootfs/Boot Build Orchestration — Samsung Galaxy S10+ (beyond2lte)
 #
-# Assembles the S10+ boot images and rootfs image under build/out/s10plus/:
+# Assembles the S10+ boot images and rootfs image under build/out/beyond2lte/:
 #   * u-boot-beyond2lte.img       (U-Boot wrapped as a v1 boot.img)
 #   * nuxel-beyond2lte-boot.img   (Nuxel kernel + initramfs as a v1 boot.img)
 #   * nuxel-beyond2lte-rootfs.img (ext4 rootfs for the userdata partition)
 #   * build-manifest.json         (device key, kernel commit, build timestamp)
 #
 # Usage:
-#   NUXEL_DEVICE=s10plus bash images/s10plus/build.sh [--device s10plus] [--help] [--no-uboot]
+#   NUXEL_DEVICE=beyond2lte bash images/s10plus/build.sh [--device beyond2lte] [--help] [--no-uboot]
 #
 # Inputs required (abort with a clear message when missing):
 #   * kernel/s10plus/.build/out/arch/arm64/boot/Image.gz   (kernel/s10plus/build-kernel.sh)
@@ -22,7 +22,7 @@
 # writable during bring-up (U-Boot chainload + kernel + userspace are not yet
 # stable enough for a verified-boot chain). dm-verity/AVB is a later phase.
 #
-# This script is device-isolated: it only ever writes under build/out/s10plus/
+# This script is device-isolated: it only ever writes under build/out/beyond2lte/
 # and never touches any other device's output tree, and it never flashes
 # anything to a device (see boot/s10plus/flash.sh).
 # The S10+ (Exynos) has no Android-bootloader-mode flashing — flashing is
@@ -39,10 +39,11 @@ err()  { echo "[nuxel-s10plus-build][error] $*" >&2; }
 
 usage() {
     cat <<'EOF'
-Usage: NUXEL_DEVICE=s10plus bash images/s10plus/build.sh [--device s10plus] [--help] [--no-uboot] [--boot-images-only] [--phone-rootfs]
+Usage: NUXEL_DEVICE=beyond1ltexx bash images/s10plus/build.sh --phone-rootfs
+       NUXEL_DEVICE=beyond2lte bash images/s10plus/build.sh [--device beyond2lte] [--help] [--no-uboot] [--boot-images-only] [--phone-rootfs]
 
 Builds the S10+ (beyond2lte, Exynos 9820) boot + rootfs artifacts into
-build/out/s10plus/:
+build/out/beyond2lte/:
 
   u-boot-beyond2lte.img       U-Boot (chiffathefox/u-boot exynos9820) wrapped
                               as a legacy Android boot image header v1
@@ -77,7 +78,7 @@ Options:
   --no-uboot    skip u-boot-beyond2lte.img when u-boot.bin is absent; the
                 final summary marks the artifact set INCOMPLETE.
 
-This script is device-isolated: it only ever writes under build/out/s10plus/
+This script is device-isolated: it only ever writes under build/out/beyond2lte/
 and never touches any other device's build output.
 EOF
 }
@@ -105,15 +106,16 @@ for arg in "$@"; do
 done
 
 # ---------------------------------------------------------------------------
-# Device guard — S10+ only. Explicit selection required (env or --device);
-# the shared selector never silently guesses. After this guard,
-# ${NUXEL_DEVICE_DIR} is "s10plus" and every per-device path below is
-# derived from it, so no other device's tree can be touched.
+# Only the Fedora path is shared. Legacy U-Boot and bring-up paths are Plus-only.
 # ---------------------------------------------------------------------------
 # shellcheck source=tools/nuxel-device-select.sh
 source "${NUXEL_ROOT}/tools/nuxel-device-select.sh" "$@"
-[ "${NUXEL_DEVICE_KEY}" = "s10plus" ] || {
-    err "images/s10plus/build.sh is ONLY for s10plus. Got: ${NUXEL_DEVICE_KEY}"
+if [ "$NUXEL_DEVICE_KEY" = beyond1ltexx ] && [ "$PHONE_ROOTFS_ONLY" -eq 1 ]; then
+    export NUXEL_DEVICE="$NUXEL_DEVICE_KEY"
+    exec bash "$NUXEL_ROOT/images/s10plus/build-phone-rootfs-fedora.sh"
+fi
+[ "${NUXEL_DEVICE_KEY}" = "beyond2lte" ] || {
+    err "images/s10plus/build.sh is ONLY for beyond2lte. Got: ${NUXEL_DEVICE_KEY}"
     exit 1
 }
 
@@ -121,6 +123,7 @@ source "${NUXEL_ROOT}/tools/nuxel-device-select.sh" "$@"
 # from the old Flatpak-based staging flow below. Never let a skeleton rootfs
 # masquerade as the deliverable when building for an actual S10+.
 if [ "$PHONE_ROOTFS_ONLY" -eq 1 ]; then
+    export NUXEL_DEVICE="$NUXEL_DEVICE_KEY"
     exec bash "${NUXEL_ROOT}/images/s10plus/build-phone-rootfs-fedora.sh"
 fi
 
@@ -129,7 +132,7 @@ DEVICE_DIR="${NUXEL_DEVICE_DIR}"
 KERNEL_OUT="${NUXEL_ROOT}/kernel/${DEVICE_DIR}/.build/out"
 KSRC="${NUXEL_ROOT}/kernel/${DEVICE_DIR}/.build/src"
 UBOOT_BUILD_DIR="${NUXEL_ROOT}/kernel/${DEVICE_DIR}/.build/u-boot"
-BOOT_OUT="${NUXEL_ROOT}/build/out/${DEVICE_DIR}"
+BOOT_OUT="${NUXEL_ROOT}/build/out/${NUXEL_DEVICE_KEY}"
 ROOTFS_STAGING="${NUXEL_ROOT}/build/out/rootfs"   # images/mkrootfs.sh staging dir
 PACKER="${NUXEL_ROOT}/boot/${DEVICE_DIR}/pack-boot-v1.sh"
 
@@ -163,7 +166,7 @@ _check_s10plus_inventory
 KERNEL_IMG="${KERNEL_OUT}/arch/arm64/boot/Image.gz"
 [ -f "${KERNEL_IMG}" ] || {
     err "Kernel image not found: ${KERNEL_IMG}"
-    err "Run: NUXEL_DEVICE=s10plus bash kernel/s10plus/build-kernel.sh --clone"
+    err "Run: NUXEL_DEVICE=beyond2lte bash kernel/s10plus/build-kernel.sh --clone"
     exit 1
 }
 
@@ -212,7 +215,7 @@ if [ -z "${DTB}" ]; then
 fi
 [ -n "${DTB}" ] || {
     err "No beyond2lte DTB found under ${KERNEL_OUT}/arch/arm64/boot/dts/{samsung,exynos}/"
-    err "Run: NUXEL_DEVICE=s10plus bash kernel/s10plus/build-kernel.sh --clone"
+    err "Run: NUXEL_DEVICE=beyond2lte bash kernel/s10plus/build-kernel.sh --clone"
     exit 1
 }
 
@@ -275,7 +278,7 @@ fi
 # Legacy Android boot image header v1 (page 2048, ANDROID! magic) — the format
 # S-Boot reads. Load addresses are PLACEHOLDERs until Phase 0 inventory; the
 # packer prints a warning and supports --addresses-from-device for real values.
-CMDLINE="buildvariant=userdebug nuxel.device=s10plus root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw"
+CMDLINE="buildvariant=userdebug nuxel.device=beyond2lte root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw"
 
 log "Packing Nuxel boot image (kernel + initramfs + DTB, v1 header)..."
 python3 "${PACKER}" \
@@ -308,7 +311,7 @@ elif [ -f "${UBOOT_BIN}" ]; then
 elif [ "${UBOOT_REQUIRED}" -eq 1 ]; then
     err "U-Boot binary not found: ${UBOOT_BIN}"
     err "NUXEL_S10PLUS_UBOOT=1 requires u-boot-beyond2lte.img. Build it with:"
-    err "  NUXEL_DEVICE=s10plus bash boot/s10plus/uboot-chainload.sh"
+    err "  NUXEL_DEVICE=beyond2lte bash boot/s10plus/uboot-chainload.sh"
     exit 1
 else
     log "u-boot-beyond2lte.img not built (mainline-only artifact; not required"
@@ -324,7 +327,7 @@ if [ "${BOOT_IMAGES_ONLY}" -eq 0 ]; then
 # as-is and populates build/out/rootfs (and, when its bake step runs,
 # build/out/system.img). OpenRC is the phone-target init (pmOS-style).
 err 'Legacy S10+ Flatpak/OpenRC rootfs bake is disabled to prevent incorrect architecture/runtime artifacts.'
-err 'Build the Fedora 43 phone rootfs with: bash images/s10plus/build.sh --device s10plus --phone-rootfs'
+err 'Build the Fedora 43 phone rootfs with: bash images/s10plus/build.sh --device beyond2lte --phone-rootfs'
 err 'The new independent boot repacker is tools/s10plus/patch-boot-from-upload.py.'
 exit 2
 
@@ -337,10 +340,10 @@ if [ -d "${NUXEL_ROOT}/firmware/${DEVICE_DIR}/blobs" ]; then
     # --install honors the manifest's required/pending logic; --force-pending
     # lets already-pulled blobs land while UNKNOWN-checksum entries are only
     # reported (never fatal) during bring-up. The script self-guards on
-    # NUXEL_DEVICE_KEY==s10plus and aborts before Phase 0 inventory is filled,
+    # NUXEL_DEVICE_KEY==beyond2lte and aborts before Phase 0 inventory is filled,
     # so failures here are expected pre-inventory and are non-fatal for the
     # boot images (the rootfs just ships without firmware until then).
-    NUXEL_DEVICE=s10plus bash "${NUXEL_ROOT}/firmware/${DEVICE_DIR}/install-firmware.sh" \
+    NUXEL_DEVICE=beyond2lte bash "${NUXEL_ROOT}/firmware/${DEVICE_DIR}/install-firmware.sh" \
         --install --force-pending --rootfs-staging "${ROOTFS_STAGING}" || \
         warn "firmware install reported pending/missing blobs (expected pre-Phase-0)."
 else
@@ -474,7 +477,7 @@ _bake_rootfs_image
 else
     log "--boot-images-only: boot image(s) packed; skipping the (disabled) shared"
     log "  rootfs bake and the S10+ rootfs overlay. Build the real phone userspace"
-    log "  separately with: bash images/s10plus/build.sh --device s10plus --phone-rootfs"
+    log "  separately with: bash images/s10plus/build.sh --device beyond2lte --phone-rootfs"
 fi
 
 # --- 6. Build manifest ------------------------------------------------------
@@ -484,7 +487,7 @@ if [ -d "${KSRC}/.git" ]; then
 fi
 cat > "${BOOT_OUT}/build-manifest.json" <<JSON
 {
-  "device_key": "s10plus",
+  "device_key": "beyond2lte",
   "codename": "beyond2lte",
   "soc": "exynos9820",
   "kernel_commit": "${KERNEL_COMMIT}",
@@ -519,7 +522,7 @@ log "Done. Artifacts under ${BOOT_OUT}:"
 ls -lh "${BOOT_OUT}" | sed 's/^/  /'
 if [ "${UBOOT_REQUIRED}" -eq 1 ] && [ ! -f "${BOOT_OUT}/u-boot-beyond2lte.img" ]; then
     err "MISSING REQUIRED ARTIFACT: u-boot-beyond2lte.img (mainline set)."
-    err "Build U-Boot with: NUXEL_DEVICE=s10plus bash boot/s10plus/uboot-chainload.sh"
+    err "Build U-Boot with: NUXEL_DEVICE=beyond2lte bash boot/s10plus/uboot-chainload.sh"
     exit 1
 fi
 if [ ! -f "${BOOT_OUT}/u-boot-beyond2lte.img" ]; then

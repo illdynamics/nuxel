@@ -3,7 +3,7 @@
 # proven DPU20 fbdev panel path.
 #
 # Usage:
-#   NUXEL_DEVICE=s10plus bash kernel/s10plus/build-kernel-kbase.sh [--clone] [--clean]
+#   NUXEL_DEVICE=beyond2lte bash kernel/s10plus/build-kernel-kbase.sh [--clone] [--clean]
 #
 # This is the same build as kernel/s10plus/build-kernel.sh plus the
 # configs/nuxel-drm-kbase.fragment override and the UDMABUF backport patch.

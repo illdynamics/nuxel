@@ -10,10 +10,10 @@
 # WiFi is Samsung `bcmdhd` (NOT mainline brcmfmac). BT is `btbcm`
 # + the BCM4375 .hcd. All checksums are real sha256 values.
 #
-# Device: s10plus  codename: beyond2lte  soc: exynos9820
+# Device: beyond2lte  codename: beyond2lte  soc: exynos9820
 # Flash method: heimdall (BOOT+SYSTEM) / TWRP adb+dd (no fastboot)
 
-device: s10plus
+device: beyond2lte
 codename: beyond2lte
 soc: exynos9820
 modem: shannon_lte

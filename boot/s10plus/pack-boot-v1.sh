@@ -19,7 +19,7 @@ Header layout (struct boot_img_hdr_v1, little-endian):
   page_size      = 2048
   dt_size        = <DTB size or 0>
   os_version     = 0
-  name[16]       = "nuxel-s10plus"
+  name[16]       = "beyond2lte"
   cmdline[512]   = <kernel cmdline>
   id[8]          = 0 (SHA-1 of all pages)
   extra_cmdline[1024] = ""
@@ -42,7 +42,7 @@ Usage:
       --kernel kernel/s10plus/.build/out/arch/arm64/boot/Image.gz \\
       --ramdisk boot/initramfs/initramfs.cpio.gz \\
       --dtb kernel/s10plus/.build/out/arch/arm64/boot/dts/exynos/exynos9820-beyond2lte.dtb \\
-      --cmdline "earlycon=exynos4210,0x10020000 console=ttySAC0,115200 nuxel.device=s10plus root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw" \\
+      --cmdline "earlycon=exynos4210,0x10020000 console=ttySAC0,115200 nuxel.device=beyond2lte root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw" \\
       --output /tmp/nuxel-beyond2lte-boot.img
 
   --addresses-from-device <stock-boot.img>   read kernel/ramdisk/tags load
@@ -69,7 +69,7 @@ HEADER_SIZE = 1632
 # --v1-spec is used.  Mirrors this unit's TWRP recovery.img (0x18000171 = 12.0.0).
 HEADER_SIZE_V1 = 1648
 OS_VERSION_DEFAULT = 0x18000171
-NAME = b"nuxel-s10plus"
+NAME = b"beyond2lte"
 
 # PLACEHOLDER — verify from real device boot.img (Phase 0 inventory).
 DEFAULT_KERNEL_ADDR = 0x80008000
@@ -109,7 +109,7 @@ def addresses_from_device(stock_img, script_dir):
     return (info["kernel_addr"], info["ramdisk_addr"], info["tags_addr"])
 
 
-def pack(kernel, ramdisk, dtb, cmdline, output, kernel_addr, ramdisk_addr, tags_addr, v1_spec=False, strict=False):
+def pack(kernel, ramdisk, dtb, cmdline, output, kernel_addr, ramdisk_addr, tags_addr, v1_spec=False, strict=False, name=NAME):
     kernel_data = read_file(kernel, "kernel")
     ramdisk_data = read_file(ramdisk, "ramdisk")
     dtb_data = read_file(dtb, "dtb") if dtb else b""
@@ -140,7 +140,7 @@ def pack(kernel, ramdisk, dtb, cmdline, output, kernel_addr, ramdisk_addr, tags_
         # layout this tool shipped with put the DTB size here instead.
         (1 if v1_spec else len(dtb_data)),
         (OS_VERSION_DEFAULT if v1_spec else 0),   # offset 44: os_version
-        NAME.ljust(16, b"\x00"),
+        name.ljust(16, b"\x00"),
         cmdline_field,
         *([0] * 8),                        # id
         b"".ljust(1024, b"\x00"),          # extra_cmdline
@@ -171,7 +171,7 @@ def pack(kernel, ramdisk, dtb, cmdline, output, kernel_addr, ramdisk_addr, tags_
     print(f"  dt_size={len(dtb_data)} tags_addr=0x{tags_addr:08x} page_size={PAGE_SIZE}")
     if v1_spec:
         print(f"  header_version=1 os_version=0x{OS_VERSION_DEFAULT:08x} header_size={HEADER_SIZE_V1}")
-    print(f"  name={NAME.decode()} cmdline='{cmdline}'")
+    print(f"  name={name.decode()} cmdline='{cmdline}'")
 
 
 def main(argv):
@@ -181,6 +181,7 @@ def main(argv):
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )
+    parser.add_argument("--board", choices=["beyond1lte", "beyond2lte"])
     parser.add_argument("--kernel", help="path to the kernel image (Image.gz or u-boot.bin)")
     parser.add_argument("--ramdisk", help="path to the ramdisk (initramfs.cpio.gz; /dev/null = empty)")
     parser.add_argument("--dtb", default=None, help="optional DTB appended after the ramdisk")
@@ -238,7 +239,7 @@ def main(argv):
 
     pack(args.kernel, args.ramdisk, args.dtb, args.cmdline, args.output,
          kernel_addr, ramdisk_addr, tags_addr, v1_spec=args.v1_spec,
-         strict=args.strict)
+         strict=args.strict, name=args.board.encode("ascii") if args.board else NAME)
     return 0
 
 

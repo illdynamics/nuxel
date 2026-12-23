@@ -1,0 +1,182 @@
+"""Offline unit tests. No adb, physical storage or cross compiler needed."""
+import json
+from pathlib import Path
+import runpy
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/exynos9820"))
+sys.path.insert(0, str(ROOT / "boot/beyond1ltexx"))
+import beyond1
+import flash
+import release_devices
+
+PROFILE = runpy.run_path(str(ROOT / "tools/s10plus/verify-fedora-phone-rootfs.py"))
+
+
+def recovery():
+    info = {
+        "id -u": "0", "getprop ro.twrp.version": "3.7",
+        "getprop ro.product.device": "beyond1lte", "getprop ro.product.name": "beyond1ltexx",
+        "getprop ro.product.model": "SM-G973F", "getprop ro.hardware": "exynos9820",
+        "getprop ro.boot.verifiedbootstate": "orange", "getprop ro.bootloader": "G973FTEST",
+        "cat /proc/cmdline": "androidboot.revision=25 androidboot.bootloader=G973FTEST",
+        "cat /sys/firmware/devicetree/base/model": "Samsung BEYOND1LTE EUR OPEN 24 board based on EXYNOS9820",
+        "cat /proc/self/mountinfo": "1 0 0:1 / / rw - tmpfs tmpfs rw",
+    }
+    for part, idx in [("boot", 9), ("userdata", 28)]:
+        node = f"/dev/block/sda{idx}"
+        block = f"/sys/class/block/sda{idx}"
+        info.update({f"readlink -f {flash.UFS}/{part}": node, f"cat {block}/uevent": "PARTNAME=" + part,
+                     f"cat {block}/dev": f"8:{idx}", f"ls -A {block}/holders": "",
+                     f"blockdev --getsize64 {node}": "57671680", f"cat {block}/size": "112640"})
+    return info
+
+
+class ExynosTests(unittest.TestCase):
+    def test_release_matrix(self):
+        default = ["beyond2lte", "beyond1ltexx"]
+        self.assertEqual(release_devices.resolve(""), default)
+        self.assertEqual(release_devices.resolve("s10plus beyond1lte beyond2lte beyond1ltexx"), default)
+        self.assertEqual(release_devices.resolve("g7power"), ["g7power"])
+        for bad in ["*", "beyond0lte", "beyond1", "SM-G973U", "s10plus $(false)"]:
+            with self.assertRaises(ValueError):
+                release_devices.resolve(bad)
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertIn("candidate-beyond1ltexx", workflow)
+        self.assertIn("pattern: nuxel-*", workflow)
+        self.assertIn("matrix.device == 'beyond2lte' && '26' || ''", workflow)
+        self.assertIn("default: 'beyond2lte beyond1ltexx'", workflow)
+
+    def test_selectors(self):
+        for key in ["s10plus", "beyond2lte", "beyond1lte", "beyond1ltexx", "g7power", "mustang"]:
+            command = 'source tools/nuxel-device-select.sh --device "$1"; echo "$NUXEL_DEVICE_KEY"'
+            actual = subprocess.check_output(["bash", "-c", command, "_", key], text=True, cwd=ROOT)
+            expected = {"s10plus": "beyond2lte", "beyond1lte": "beyond1ltexx"}.get(key, key)
+            self.assertEqual(actual.splitlines()[-1], expected)
+
+    def test_interval_boundaries(self):
+        for revision in range(17, 256):
+            self.assertEqual(flash.select(revision), min(revision, 26) if revision != 25 else 24)
+        for bad in [-1, 0, 16, 256, "26", None, True]:
+            with self.assertRaises(ValueError):
+                flash.select(bad)
+
+    def test_real_partition_names_required(self):
+        lo, loader, parts = flash.inventory(recovery().__getitem__)
+        self.assertEqual((lo, loader), (24, "G973FTEST"))
+        self.assertEqual(parts["userdata"][0], "/dev/block/sda28")
+
+    def test_reject_wrong_or_uncertain_handset(self):
+        for key, value in [
+            ("id -u", "2000"), ("getprop ro.product.model", "SM-G975F"),
+            ("getprop ro.product.device", "beyond2lte"), ("getprop ro.product.name", "beyond1lte"),
+            ("getprop ro.hardware", "qcom"), ("getprop ro.boot.verifiedbootstate", "green"),
+            ("getprop ro.bootloader", "G975FTEST"), ("getprop ro.twrp.version", ""),
+            ("cat /proc/cmdline", "androidboot.bootloader=G973FTEST"),
+            ("cat /sys/firmware/devicetree/base/model", "Samsung BEYOND2LTE EUR OPEN 24 board based on EXYNOS9820"),
+            ("cat /sys/class/block/sda28/uevent", "PARTNAME=efs"),
+            ("ls -A /sys/class/block/sda28/holders", "dm-0"),
+            ("cat /sys/class/block/sda9/size", "1"),
+            ("cat /proc/self/mountinfo", "1 0 8:28 / /mnt rw - ext4 data rw"),
+            (f"readlink -f {flash.UFS}/boot", "/dev/block/sda9; reboot")]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                flash.inventory({**recovery(), key: value}.__getitem__)
+
+    @staticmethod
+    def stock_header():
+        header = bytearray(2048)
+        header[:8] = b"ANDROID!"
+        for pos, value in zip([12, 20, 32, 36, 40], (*beyond1.ADDRESSES, 2048, 1)):
+            struct.pack_into("<I", header, pos, value)
+        return header
+
+    def test_header_mismatch(self):
+        header = self.stock_header()
+        flash.check_header(header)
+        for idx in [0, 12, 20, 32, 36, 40]:
+            bad = header.copy()
+            bad[idx] ^= 1
+            with self.assertRaises(ValueError):
+                flash.check_header(bad)
+
+    def test_inventory_only_reads_boot(self):
+        args = ["flash.py", "--serial", "TEST", "--inventory-only"]
+        info = (24, "G973FTEST", {"boot": ("/dev/block/sda9", 2048)})
+        with mock.patch.object(sys, "argv", args), \
+             mock.patch.object(flash, "inventory", return_value=info), \
+             mock.patch.object(flash, "check_candidate", side_effect=AssertionError), \
+             mock.patch("subprocess.check_output", return_value=self.stock_header()) as read, \
+             mock.patch("subprocess.run", side_effect=AssertionError):
+            flash.main()
+            read.assert_called_once_with(["adb", "-s", "TEST", "exec-out", "cat",
+                                          "/dev/block/sda9"], timeout=120)
+            args.append("--write")
+            with self.assertRaises(ValueError):
+                flash.main()
+
+    def test_user_data_readback_failure_preserves_boot(self):
+        info = (24, "G973FTEST", {"boot": ("/dev/block/sda9", 2048),
+                                  "userdata": ("/dev/block/sda28", 4096)})
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            backup = folder / "backup"
+            args = ["flash.py", tmp, "--serial", "TEST", "--write", "--backup", str(backup)]
+            images = {}
+            for name in ("boot", "userdata"):
+                image = folder / name
+                image.write_bytes(name.encode())
+                images[name] = (image, beyond1.digest(image))
+            with mock.patch.object(sys, "argv", args), \
+                 mock.patch.object(sys.stdin, "isatty", return_value=True), \
+                 mock.patch("builtins.input", return_value="ERASE USERDATA AND BOOT TEST"), \
+                 mock.patch.object(flash, "inventory", return_value=info), \
+                 mock.patch.object(flash, "check_candidate", return_value=images), \
+                 mock.patch("subprocess.check_output", side_effect=[self.stock_header(), b"wrong"]), \
+                 mock.patch("subprocess.run") as write:
+                with self.assertRaisesRegex(ValueError, "userdata readback failed"):
+                    flash.main()
+                self.assertEqual(self.stock_header(), backup.read_bytes())
+                self.assertEqual(write.call_count, 1)
+                self.assertEqual(write.call_args.args[0][-1], "cat > /dev/block/sda28 && sync")
+
+    def test_candidate_rejects_relabelled_package(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "candidate.json").write_text(json.dumps({
+                "product": "beyond1ltexx", "model": "SM-G975F", "device": "beyond2lte"}))
+            with self.assertRaises(ValueError):
+                flash.check_candidate(directory, 26)
+
+    def test_offline_never_calls_adb(self):
+        with mock.patch.object(sys, "argv", ["flash.py", ".", "--offline-revision", "25"]), \
+             mock.patch.object(flash, "check_candidate") as check, \
+             mock.patch("subprocess.check_output", side_effect=AssertionError):
+            flash.main()
+            check.assert_called_once_with(Path("."), 24)
+            sys.argv.append("--write")
+            with self.assertRaises(ValueError):
+                flash.main()
+
+    def test_rootfs_profiles(self):
+        for key, board, profile in [("beyond1ltexx", "beyond1lte", "beyond1ltexx"),
+                                    ("beyond2lte", "beyond2lte", "s10plus")]:
+            src = ROOT / "device" / profile
+            files = {f"/etc/nuxel/device/{key}/deviceinfo": (src / "deviceinfo").read_bytes(),
+                     "/etc/nuxel/phone-runtime-status": f"NUXEL_DEVICE={key}\nNUXEL_CODENAME={board}\n".encode()}
+            for dest in [f"/etc/udev/rules.d/90-nuxel-{board}.rules", f"/etc/nuxel/nuxel-{board}.conf"]:
+                files[dest] = (src / Path(dest).name).read_bytes()
+            PROFILE["validate_target"](files.__getitem__, key)
+            other = "beyond2lte" if board == "beyond1lte" else "beyond1lte"
+            files[f"/etc/nuxel/nuxel-{other}.conf"] = b"wrong device"
+            with self.assertRaises(ValueError):
+                PROFILE["validate_target"](files.__getitem__, key)
+
+
+if __name__ == "__main__":
+    unittest.main()

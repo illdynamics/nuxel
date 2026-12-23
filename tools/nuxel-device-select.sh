@@ -4,7 +4,7 @@
 # After sourcing, $NUXEL_DEVICE_KEY and $NUXEL_DEVICE_DIR are exported.
 #
 # Resolution order: CLI --device flag > NUXEL_DEVICE env var > explicit error
-# (never silently guess). Aliases: s10plus|beyond2lte, g7power|ocean.
+# (never silently guess). Aliases: s10plus|beyond2lte, beyond1lte|beyond1ltexx, g7power|ocean.
 #
 # This file is a shared, device-agnostic library. No device is hardcoded as
 # a default; selection is explicit only. Every per-device script sources this
@@ -23,13 +23,14 @@ _nuxel_resolve_device() {
     done
     case "${_key}" in
         mustang)  NUXEL_DEVICE_DIR="google-pixel-10-pro-xl" ;;
-        s10plus|beyond2lte) _key="s10plus"; NUXEL_DEVICE_DIR="s10plus" ;;
+        s10plus|beyond2lte) _key="beyond2lte"; NUXEL_DEVICE_DIR="s10plus" ;;
+        beyond1lte|beyond1ltexx) _key="beyond1ltexx"; NUXEL_DEVICE_DIR="beyond1ltexx" ;;
         g7power|ocean)      _key="g7power"; NUXEL_DEVICE_DIR="g7power" ;;
         "") echo "ERROR: NUXEL_DEVICE is not set and --device was not passed." >&2
-            echo "       Valid values: mustang, s10plus, g7power" >&2
+            echo "       Valid values: mustang, beyond2lte, beyond1ltexx, g7power" >&2
             exit 1 ;;
         *) echo "ERROR: Unknown device key '${_key}'." >&2
-           echo "       Valid values: mustang, s10plus, g7power" >&2
+           echo "       Valid values: mustang, beyond2lte, beyond1ltexx, g7power" >&2
            exit 1 ;;
     esac
     export NUXEL_DEVICE_KEY="${_key}"

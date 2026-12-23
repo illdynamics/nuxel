@@ -19,7 +19,7 @@
 # exynos9820-beyond2lte_defconfig directly, not a merge.
 #
 # To actually build the kernel, run:
-#   NUXEL_DEVICE=s10plus bash kernel/s10plus/build-kernel.sh --clone
+#   NUXEL_DEVICE=beyond2lte bash kernel/s10plus/build-kernel.sh --clone
 #
 # (For reference, a build on a native aarch64 Linux host with a modern GCC
 # needs CROSS_COMPILE= and -Wno-error downgrades for the GCC 14/15 diagnostics

@@ -5,7 +5,7 @@
 # Download Mode (Odin/heimdall) only.
 #
 # Usage:
-#   NUXEL_DEVICE=s10plus bash boot/s10plus/uboot-chainload.sh [--device s10plus]
+#   NUXEL_DEVICE=beyond2lte bash boot/s10plus/uboot-chainload.sh [--device beyond2lte]
 #   --help  print this help and exit (runs offline)
 set -euo pipefail
 
@@ -25,7 +25,7 @@ PROTECTED_PARTITIONS="efs efsg persist param up_param steady keystorage carrier 
 
 usage() {
     cat <<'HELP'
-Usage: NUXEL_DEVICE=s10plus boot/s10plus/uboot-chainload.sh [--device s10plus]
+Usage: NUXEL_DEVICE=beyond2lte boot/s10plus/uboot-chainload.sh [--device beyond2lte]
 
 Clones, builds, and flashes chiffathefox/u-boot (exynos9820) to the S10+.
 Device must be in TWRP (adb connected). Flash path: TWRP adb+dd and Download
@@ -55,8 +55,8 @@ done
 # and a wrong/missing device key aborts before any build/flash output.
 # shellcheck source=tools/nuxel-device-select.sh
 source "${NUXEL_ROOT}/tools/nuxel-device-select.sh" "$@"
-[ "${NUXEL_DEVICE_KEY}" = "s10plus" ] || {
-    echo "ERROR: boot/s10plus/uboot-chainload.sh is ONLY for s10plus. Got: ${NUXEL_DEVICE_KEY}"
+[ "${NUXEL_DEVICE_KEY}" = "beyond2lte" ] || {
+    echo "ERROR: boot/s10plus/uboot-chainload.sh is ONLY for beyond2lte. Got: ${NUXEL_DEVICE_KEY}"
     exit 1
 }
 

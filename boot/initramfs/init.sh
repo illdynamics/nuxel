@@ -82,7 +82,7 @@ nuxel_marker INITRAMFS_EXECUTED
 # Nuxel initramfs init — PID 1 for the Nuxel phone OS.
 #
 # Bootstraps the Google Pixel 10 Pro XL (mustang, Tensor G5/gs501) from the
-# packaged boot image; with nuxel.device=s10plus it boots the Samsung Galaxy
+# packaged boot image; with nuxel.device=beyond2lte it boots the Samsung Galaxy
 # S10+ (Exynos 9820, beyond2lte) from its A-only UFS layout, and g7power
 # (Moto G7 Power, ocean) boots from its eMMC layout
 # (/dev/block/bootdevice/by-name; probe order root= > userdata > system_a > system).
@@ -161,6 +161,12 @@ nuxel_say "probe: /sys/class/block=$(ls /sys/class/block 2>/dev/null | wc -l | t
 # the numbers come from the live device's /dev/block/by-name and from the
 # kernel's own "VFS: Mounted root (ext4 filesystem) ... device 259:9" for
 # sda25, which fixes the extended-partition dev_t numbering (259:(part-16)).
+CMDLINE="$(cat /proc/cmdline 2>/dev/null)"
+NUXEL_TARGET=""
+if [ -f /nuxel-target ]; then
+    NUXEL_TARGET="$(cat /nuxel-target)"
+fi
+if [ "$NUXEL_TARGET" != beyond1ltexx ]; then
 for spec in "sda14 8 14" "sda31 259 15"; do
     set -- $spec
     if [ ! -b "/dev/$1" ]; then
@@ -169,6 +175,7 @@ for spec in "sda14 8 14" "sda31 259 15"; do
         fi
     fi
 done
+fi
 mkdir -p /dev/pts /dev/mapper /dev/disk/by-partlabel
 mount -t devpts none /dev/pts 2>/dev/null
 
@@ -263,6 +270,9 @@ block_by_partname() {
 # image occupies ~22 MiB of a ~55 MiB partition). Read it back from recovery:
 #   dd if=/dev/block/by-name/boot bs=512 skip=$(( $(cat /sys/class/block/sda14/size) - 128 )) 2>/dev/null | head -c 4096
 diag_raw_slot() {
+    # Only the inventoried SM-G975F has a known diagnostic slot.
+    [ "$NUXEL_TARGET" = beyond2lte ] || return 1
+    printf '%s\n' "$CMDLINE" | grep -qE '(^| )androidboot.bootloader=G975F' || return 1
     _boot="$(block_by_partname boot 2>/dev/null)" || return 1
     [ -n "${_boot}" ] || return 1
     _blk="${_boot##*/}"
@@ -353,7 +363,6 @@ if [ ! -e /bin/sh ]; then
 fi
 
 # --- parse kernel cmdline -------------------------------------------------------
-CMDLINE="$(cat /proc/cmdline 2>/dev/null)"
 SLOT="a"
 DEVICE=""
 QUIET=""
@@ -397,9 +406,44 @@ cmdline_matches_samsung() {
 # guaranteed to run on this board.
 case " ${CMDLINE} " in
     *androidboot.hardware=exynos9820*|*androidboot.bootloader=G97*)
-        DEVICE=s10plus
-        nuxel_say "identity pin: S-Boot cmdline reports exynos9820 -> DEVICE=s10plus" ;;
+        DEVICE=beyond2lte
+        nuxel_say "identity pin: S-Boot reports Exynos, checking embedded target" ;;
 esac
+# Never infer the smaller phone from the shared SoC or a partition number.
+stop_exynos_boot() {
+    nuxel_say "refusing boot: $1"
+    while :; do sleep 60; done
+}
+if [ -n "$NUXEL_TARGET" ]; then
+    active_model="$(tr -d '\0' < "${NUXEL_DT}/model" 2>/dev/null)"
+    if [ "$NUXEL_TARGET" = beyond1ltexx ]; then
+        printf '%s\n' "$CMDLINE" | grep -qE '(^| )androidboot.bootloader=G973F' ||
+            stop_exynos_boot "SM-G973F bootloader required"
+        revision=""
+        for token in $CMDLINE; do
+            case "$token" in
+                androidboot.revision=*)
+                    [ -z "$revision" ] || stop_exynos_boot "ambiguous revision"
+                    revision="${token#*=}" ;;
+            esac
+        done
+        printf '%s\n' "$revision" | grep -qxE '[1-9][0-9]{1,2}' ||
+            stop_exynos_boot "missing or invalid board revision"
+        [ "$revision" -ge 17 ] && [ "$revision" -le 255 ] ||
+            stop_exynos_boot "untested board revision range"
+        overlay="$revision"
+        [ "$revision" -ne 25 ] || overlay=24
+        [ "$revision" -lt 26 ] || overlay=26
+        [ "$active_model" = "Samsung BEYOND1LTE EUR OPEN $overlay board based on EXYNOS9820" ] ||
+            stop_exynos_boot "unexpected live board"
+        DEVICE=beyond1ltexx
+    fi
+    if [ "$NUXEL_TARGET" = beyond2lte ]; then
+        printf '%s\n' "$CMDLINE $active_model" | grep -qiE 'G973|beyond1lte' &&
+            stop_exynos_boot "beyond2lte image on S10"
+        DEVICE=beyond2lte
+    fi
+fi
 log "slot=${SLOT} device=${DEVICE:-unknown} quiet=${QUIET:-0} verity=$([ -n "${VERITY_HASH}" ] && echo on || echo off)"
 
 # A18: the Samsung ram console truncates a single printk at ~1 KiB.  That is how the
@@ -733,16 +777,17 @@ if [ -z "${DEVICE}" ]; then
     # device tree cannot be read from the initramfs.
     case " ${CMDLINE} " in
         *androidboot.hardware=exynos9820*|*androidboot.bootloader=G97*)
-            DEVICE=s10plus
-            nuxel_say "auto-detected device=s10plus from the S-Boot cmdline" ;;
+            DEVICE=beyond2lte
+            nuxel_say "auto-detected device=beyond2lte from the S-Boot cmdline" ;;
     esac
     warn "no nuxel.device= on cmdline; identifying device from the device tree"
     case "${_dt_model}" in
-        *BEYOND2LTE*|*beyond2lte*|*BEYOND1LTE*|*beyond1lte*) DEVICE=s10plus ;;
+        *BEYOND2LTE*|*beyond2lte*) DEVICE=beyond2lte ;;
+        *BEYOND1LTE*|*beyond1lte*) stop_exynos_boot "S10 requires a dedicated image" ;;
     esac
     if [ -z "${DEVICE}" ]; then
         case " ${_dt_compat} " in
-            *exynos9820*|*exynos9*) DEVICE=s10plus ;;
+            *exynos9820*|*exynos9*) DEVICE=beyond2lte ;;
         esac
     fi
     if [ -n "${DEVICE}" ]; then
@@ -762,8 +807,8 @@ fi
 # when devtmpfs has not published it yet, so its presence is a sound second
 # source of truth.
 if [ -z "${DEVICE}" ] && [ -b /dev/sda31 ]; then
-    DEVICE=s10plus
-    nuxel_say "auto-detected device=s10plus from /dev/sda31 (beyond2lte UFS layout)"
+    DEVICE=beyond2lte
+    nuxel_say "auto-detected device=beyond2lte from /dev/sda31 (beyond2lte UFS layout)"
 fi
 
 ROOT_DEV=""
@@ -778,7 +823,34 @@ nuxel_say "dispatch: DEVICE='${DEVICE}' ROOT_SPEC='${ROOT_SPEC}' ROOT_FSTYPE='${
 # chain, because toybox 0.8.14 executes an if/elif/else chain's `else`
 # branch as well when the first condition is true.  The board-specific
 # branch is deliberately first.
-if [ "${DEVICE}" = s10plus ]; then
+if [ "$DEVICE" = beyond1ltexx ]; then
+    [ "$NUXEL_TARGET" = beyond1ltexx ] || stop_exynos_boot "unmarked S10 image"
+    tries=0
+    while [ "$tries" -lt 30 ]; do
+        for partition in "$NUXEL_BLOCK_SYS"/sda*/uevent; do
+            [ -f "$partition" ] || continue
+            grep -iqx 'PARTNAME=userdata' "$partition" || continue
+            node="${partition%/uevent}"
+            node="$NUXEL_DEV/${node##*/}"
+            [ -b "$node" ] || continue
+            [ -z "$ROOT_DEV" ] || stop_exynos_boot "ambiguous USERDATA"
+            ROOT_DEV="$node"
+        done
+        [ -n "$ROOT_DEV" ] && break
+        tries=$((tries + 1))
+        sleep 1
+    done
+    [ -n "$ROOT_DEV" ] || stop_exynos_boot "missing USERDATA"
+    # Check the image before e2fsck, journal replay, or any writable mount.
+    mkdir -p /newroot
+    mount -t ext4 -o ro,noload "$ROOT_DEV" /newroot || stop_exynos_boot "expected ext4"
+    grep -qx 'NUXEL_DEVICE=beyond1ltexx' /newroot/etc/nuxel/phone-runtime-status ||
+        stop_exynos_boot "wrong USERDATA image"
+    umount /newroot || stop_exynos_boot "read-only check failed"
+    ROOT_FSTYPE=ext4
+    nuxel_marker USERDATA_DISCOVERED
+fi
+if [ "${DEVICE}" = s10plus ] || [ "$DEVICE" = beyond2lte ]; then
         # S10+ A-only UFS layout:
         # Boot -> Samsung downstream kernel Linux. Root is on USERDATA only.
         # UFS path: /dev/block/platform/13d60000.ufs/by-name/
@@ -868,15 +940,15 @@ if [ "${DEVICE}" = "" ] || [ "${DEVICE}" = mustang ] || [ "${DEVICE}" = vm ]; th
             *androidboot.hardware=exynos9820*|*androidboot.bootloader=G97*)
                 nuxel_say "refusing the generic probe on an exynos9820 board: its candidates (/dev/sdaN) are bootloader and Android partitions, not a Nuxel rootfs"
                 ROOT_DEV=""
-                DEVICE=s10plus ;;
+                DEVICE=beyond2lte ;;
         esac
 fi
-if [ "${DEVICE}" != s10plus ] && [ "${DEVICE}" != g7power ] && [ "${DEVICE}" != "" ] && [ "${DEVICE}" != mustang ] && [ "${DEVICE}" != vm ]; then
+if [ "$DEVICE" != beyond1ltexx ] && [ "$DEVICE" != beyond2lte ] && [ "${DEVICE}" != s10plus ] && [ "${DEVICE}" != g7power ] && [ "${DEVICE}" != "" ] && [ "${DEVICE}" != mustang ] && [ "${DEVICE}" != vm ]; then
         err "unknown nuxel.device='${DEVICE}' — cannot resolve a root device"
         emergency_shell
 fi
 
-force_s10plus_root
+[ "$DEVICE" = beyond1ltexx ] || force_s10plus_root
 
 if [ -z "${ROOT_DEV}" ]; then
     fail_boot "no root block device found (slot=${SLOT})"
@@ -915,7 +987,7 @@ fi
 # minimal phase-1 image safe on first mount, but for s10plus + rw kernel
 # command line prefer rw. Never turn a mount failure into a SYSTEM fallback.
 ROOT_MOUNT_MODE=ro
-if [ "$DEVICE" = s10plus ]; then
+if [ "$DEVICE" = s10plus ] || [ "$DEVICE" = beyond2lte ] || [ "$DEVICE" = beyond1ltexx ]; then
     # Fedora/systemd needs the root writable (journal, /var, /etc) and the
     # diagnostic record is written into it. This cannot come from the kernel
     # cmdline: S-Boot replaces /chosen/bootargs and drops the boot image header

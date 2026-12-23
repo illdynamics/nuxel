@@ -11,8 +11,8 @@ second_addr = 0
 tags_addr = 0x10000100
 header_version = 1
 os_version = 0x00000000  # we don't need OS version
-name = b"nuxel-s10plus"
-cmdline = b"buildvariant=userdebug nuxel.device=s10plus root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw"
+name = b"beyond2lte"
+cmdline = b"buildvariant=userdebug nuxel.device=beyond2lte root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw"
 
 ksize = len(kernel)
 rsize = len(ramdisk)

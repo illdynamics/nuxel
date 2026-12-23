@@ -7,7 +7,7 @@ OUTPUT_IMG="${2:-fixed_boot.img}"
 WORK_DIR="boot_workspace"
 
 # Default kernel command line (adjust if your pipeline injects this dynamically)
-CMDLINE="${BOOT_CMDLINE:-buildvariant=userdebug nuxel.device=s10plus root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw}"
+CMDLINE="${BOOT_CMDLINE:-buildvariant=userdebug nuxel.device=beyond2lte root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw}"
 PAGESIZE="${BOOT_PAGESIZE:-2048}"
 
 echo "==> Starting boot image repair process..."

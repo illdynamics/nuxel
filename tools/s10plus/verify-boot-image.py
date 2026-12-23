@@ -260,7 +260,14 @@ def check_dtb(dtb, gate, label="appended DTB"):
         return props
     # The pin-controller pin numbers come from the real board overlays:
     # ven=gpp6-2, firm=gpp6-3, irq=gpa1-2 (all beyond2lte revisions).
-    if ven[4:8] != b"\x00\x00\x00\x02" or firm[4:8] != b"\x00\x00\x00\x03":
+    # The first two SM-G973F overlays use GPIO expander lines 11 and 9.
+    model = props.get(("", "model"), b"").rstrip(b"\0")
+    if model in (b"Samsung BEYOND1LTE EUR OPEN 17 board based on EXYNOS9820",
+                 b"Samsung BEYOND1LTE EUR OPEN 18 board based on EXYNOS9820"):
+        expander = props.get(("hsi2c@10930000/pcal6524@22", "phandle"))
+        if not expander or ven != expander + struct.pack(">II", 11, 0) or firm != expander + struct.pack(">II", 9, 0):
+            gate.fail("%s: wrong early beyond1lte NFC expander lines" % label)
+    elif ven[4:8] != b"\x00\x00\x00\x02" or firm[4:8] != b"\x00\x00\x00\x03":
         gate.fail("%s: NFC ven/firm pins are not gpp6-2/gpp6-3" % label)
     if irq[4:8] != b"\x00\x00\x00\x02":
         gate.fail("%s: NFC IRQ pin is not gpa1-2" % label)

@@ -9,10 +9,10 @@
 # Flash via: TWRP (adb shell dd) or Download Mode (Odin/heimdall only).
 # !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 #
-# Usage: NUXEL_DEVICE=s10plus boot/s10plus/flash.sh --device s10plus [options]
+# Usage: NUXEL_DEVICE=beyond2lte boot/s10plus/flash.sh --device beyond2lte [options]
 #
 # Safety rules enforced here:
-#   * --device s10plus is REQUIRED; any other value is refused.
+#   * --device beyond2lte is REQUIRED; any other value is refused.
 #   * Device identity is verified before EVERY flash operation:
 #     ro.product.device must be beyond2lte AND ro.product.name must be
 #     beyond2ltexx (or the operator's regional variant); mismatch = refuse.
@@ -51,17 +51,17 @@ FORCE=0
 
 usage() {
     cat <<EOF
-Usage: $0 --device s10plus [options]
+Usage: $0 --device beyond2lte [options]
 
 TWRP flash sequence (adb + dd, no Android-bootloader-mode flashing):
   1. Boot the S10+ into TWRP (Vol Up + Bixby + Power).
   2. adb devices          # confirm the device is visible
-  3. $0 --device s10plus --uboot build/out/s10plus/u-boot-beyond2lte.img \\
-       --rootfs build/out/s10plus/nuxel-beyond2lte-rootfs.img
+  3. $0 --device beyond2lte --uboot build/out/beyond2lte/u-boot-beyond2lte.img \\
+       --rootfs build/out/beyond2lte/nuxel-beyond2lte-rootfs.img
   4. adb shell twrp reboot
 
 Options:
-  --device s10plus         REQUIRED. Refuses on any other value.
+  --device beyond2lte         REQUIRED. Refuses on any other value.
   --uboot <path>           Path to u-boot-beyond2lte.img (boot partition)
   --rootfs <path>          Path to Nuxel rootfs image (default partition: userdata)
   --rootfs-partition <name> Target partition for rootfs (default: userdata)
@@ -122,8 +122,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 # Validate device key
-[ "${DEVICE_KEY}" = "s10plus" ] || {
-    log_error "--device s10plus is required. Got: '${DEVICE_KEY}'"
+[ "${DEVICE_KEY}" = "s10plus" ] || [ "${DEVICE_KEY}" = "beyond2lte" ] || {
+    log_error "--device beyond2lte is required. Got: '${DEVICE_KEY}'"
     log_error "This script is ONLY for the Samsung Galaxy S10+ (beyond2lte)."
     exit 1
 }
@@ -131,8 +131,8 @@ done
 # Device guard — print the resolved key, then verify it is s10plus.
 # shellcheck source=tools/nuxel-device-select.sh
 source "${NUXEL_ROOT}/tools/nuxel-device-select.sh" --device "${DEVICE_KEY}"
-[ "${NUXEL_DEVICE_KEY}" = "s10plus" ] || {
-    log_error "Device key mismatch: expected s10plus, got ${NUXEL_DEVICE_KEY}"
+[ "${NUXEL_DEVICE_KEY}" = "beyond2lte" ] || {
+    log_error "Device key mismatch: expected beyond2lte, got ${NUXEL_DEVICE_KEY}"
     exit 1
 }
 

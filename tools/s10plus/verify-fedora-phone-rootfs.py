@@ -35,8 +35,6 @@ BINARIES=(
     '/usr/bin/mpv',
 )
 FILES=(
-    '/etc/udev/rules.d/90-nuxel-beyond2lte.rules',
-    '/etc/nuxel/nuxel-beyond2lte.conf',
     '/etc/nuxel/input/buttons.json',
     '/etc/nuxel/input/button-fsm.json',
     '/etc/nuxel/buttons/reboot-gate.json',
@@ -241,6 +239,7 @@ def read_staging(root, path):
                 changed=True
                 break
         if not changed:
+            if not p.exists(): raise FileNotFoundError(path)
             if not p.is_file(): raise ValueError('not a file: '+path)
             return p.read_bytes()
     raise ValueError('excessive symlink depth: '+path)
@@ -272,7 +271,29 @@ def read_ext4(fs, path):
     raise ValueError('excessive symlink depth: '+path)
 
 
-def validate(read):
+def validate_target(read, device):
+    board = 'beyond1lte' if device == 'beyond1ltexx' else 'beyond2lte'
+    profile = 's10plus' if device == 'beyond2lte' else device
+    status = read('/etc/nuxel/phone-runtime-status').decode().splitlines()
+    for key, value in [('NUXEL_DEVICE', device), ('NUXEL_CODENAME', board)]:
+        if [line for line in status if line.startswith(key + '=')] != [key + '=' + value]:
+            raise ValueError(f'wrong runtime target {key}, expected {value}')
+    base = pathlib.Path(__file__).resolve().parents[2] / 'device' / profile
+    for target in (f'/etc/udev/rules.d/90-nuxel-{board}.rules', f'/etc/nuxel/nuxel-{board}.conf',
+                   f'/etc/nuxel/device/{device}/deviceinfo'):
+        if read(target) != (base / pathlib.Path(target).name).read_bytes():
+            raise ValueError(f'incorrect device file {target}')
+    other = 'beyond2lte' if board == 'beyond1lte' else 'beyond1lte'
+    for path in (f'/etc/nuxel/nuxel-{other}.conf', f'/etc/udev/rules.d/90-nuxel-{other}.rules'):
+        try:
+            read(path)
+        except (KeyError, FileNotFoundError):
+            continue
+        raise ValueError('mixed Samsung profiles: ' + path)
+
+
+def validate(read, device):
+    validate_target(read, device)
     for p in BINARIES:
         b=read(p)
         if len(b)<64 or b[:4]!=b'\x7fELF' or b[4]!=2 or b[5]!=1 or struct.unpack_from('<H',b,18)[0]!=183:
@@ -294,12 +315,13 @@ def validate(read):
     status=read('/etc/nuxel/phone-runtime-status')
     for token in (b'BASE_OS=fedora-43-aarch64',b'INIT_SYSTEM=systemd',b'HARDWARE_BOOT_VERIFIED=false',b'DISPLAY_DRIVER_VERIFIED=false'):
         if token not in status:raise ValueError('incorrect runtime status '+repr(token))
-    print('PASS: Fedora RPM installed ARM64 phone binaries, systemd, Nuxel S10+ overlays')
+    print('PASS: Fedora ARM64 phone binaries, systemd, Nuxel overlays for', device)
     print('NOT VERIFIED: kernel, GPU/DRM, DTBO/hw-revision, touch or actual phone boot')
 
 
 def main():
     a=argparse.ArgumentParser()
+    a.add_argument("--device", choices=["beyond2lte", "beyond1ltexx"], default="beyond2lte")
     g=a.add_mutually_exclusive_group(required=True)
     g.add_argument('--staging',type=pathlib.Path)
     g.add_argument('--ext4',type=pathlib.Path)
@@ -308,13 +330,13 @@ def main():
         if args.staging:
             root=args.staging
             if (root/'etc/nuxel/device/g7power').exists():raise ValueError('G7Power overlay found')
-            validate(lambda p:read_staging(root,p))
+            validate(lambda p:read_staging(root,p), args.device)
         else:
             fs=Ext4(str(args.ext4))
             try:fs.resolve('/etc/nuxel/device/g7power')
             except KeyError:pass
             else:raise ValueError('G7Power overlay found')
-            validate(lambda p:read_ext4(fs,p))
+            validate(lambda p:read_ext4(fs,p), args.device)
     except (ValueError,KeyError,AssertionError,IndexError,FileNotFoundError) as e:
         print('FAIL: FEDORA PHONE RUNTIME NOT COMPLETE: '+str(e),file=sys.stderr)
         return 1

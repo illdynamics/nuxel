@@ -7,9 +7,9 @@
 #   (B) STRETCH (mainline):     S-Boot -> chiffathefox/u-boot (exynos9820) -> mainline
 #                               kernel, flashed with TWRP adb+dd to boot/userdata.
 #
-# Device key: s10plus   (tools/nuxel-device-select.sh)
+# Device key: beyond2lte   (tools/nuxel-device-select.sh)
 
-device=s10plus
+device=beyond2lte
 codename=beyond2lte
 ufs_path=/dev/block/platform/13d60000.ufs/by-name
 
@@ -28,7 +28,7 @@ tags_addr=0x10000100
 page_size=2048
 
 # Kernel cmdline for the v1 boot image.
-cmdline_base="buildvariant=userdebug nuxel.device=s10plus"
+cmdline_base="buildvariant=userdebug nuxel.device=beyond2lte"
 cmdline_root="root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw"
 
 # Kernel source (downstream, the kernel postmarketOS actually uses):

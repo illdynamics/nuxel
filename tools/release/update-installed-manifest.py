@@ -163,7 +163,7 @@ def main(argv=None) -> int:
         },
         "ci_built_image": {
             "release": version,
-            "asset": "nuxel-%s-s10plus.tar.gz" % version,
+            "asset": "nuxel-%s-beyond2lte.tar.gz" % version,
             "note": "The workflow also rebuilds the current repository sources for this release and "
                     "publishes that archive next to these captured live bytes. It is NOT byte-identical "
                     "to the installed image; the captured image above is the exact handset image.",

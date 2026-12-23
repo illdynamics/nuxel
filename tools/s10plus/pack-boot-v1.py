@@ -36,7 +36,10 @@ def main(argv=None):
     (dtlen,) = struct.unpack_from("<I", d, 40)
     if magic != b"ANDROID!" or page != PAGE or second != 0:
         raise SystemExit("unexpected Android boot v1 format")
-    if b"nuxel.device=s10plus" not in d[64:576]:
+    if dtlen <= 2:
+        raise SystemExit("use the A25 builder for spec-versioned release images")
+    devices = [arg for arg in d[64:576].split(b"\0", 1)[0].split() if arg.startswith(b"nuxel.device=")]
+    if devices not in ([b"nuxel.device=beyond2lte"], [b"nuxel.device=s10plus"]):
         raise SystemExit("donor is not a Nuxel S10+ boot image")
 
     koff = PAGE

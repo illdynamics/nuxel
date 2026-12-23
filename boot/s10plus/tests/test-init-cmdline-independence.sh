@@ -54,6 +54,8 @@ fi
 cat > "$TMP/probe.sh" <<'EOH'
 #!/bin/sh
 D="$1"; DEVDIR="$2"
+NUXEL_TARGET=beyond2lte
+CMDLINE="androidboot.bootloader=G975FTEST"
 NUXEL_DT="$D/dt"; NUXEL_BLOCK_SYS="$D/blk"; NUXEL_DEV="$DEVDIR"
 export NUXEL_DT NUXEL_BLOCK_SYS NUXEL_DEV
 . "$D/f_blocks.inc"
@@ -62,12 +64,15 @@ export NUXEL_DT NUXEL_BLOCK_SYS NUXEL_DEV
 printf 'bypartname=%s\n' "$(block_by_partname userdata)"
 printf 'rootdev=%s\n'    "$(s10plus_userdata_device)"
 printf 'rawslot=%s\n'    "$(diag_raw_slot)"
+NUXEL_TARGET=beyond1ltexx
+printf 'regular=%s\n'    "$(diag_raw_slot)"
 EOH
 
 run_detect() { # $1 dt dir  $2 block dir  $3 dev dir
   NUXEL_DT="$1" NUXEL_BLOCK_SYS="$2" NUXEL_DEV="$3" D4="$TMP" sh -c '
      export NUXEL_DT NUXEL_BLOCK_SYS NUXEL_DEV
      log(){ :; }; warn(){ :; }; err(){ :; }; diag(){ :; }; diag_environment(){ :; }
+     nuxel_say(){ :; }; CMDLINE=""; NUXEL_DT_FALLBACK="$D4/missing"
      DEVICE=""
      . "$D4/f_detect.inc"
      printf "%s" "${DEVICE}"'
@@ -78,12 +83,12 @@ echo "Nuxel S10+ init cmdline-independence test"
 echo "  init.sh: $INIT"
 
 r=$(run_detect "$TMP/dt" "$TMP/blk" "${DEVDIR:-/dev}")
-check "T1 real S-Boot cmdline + beyond2lte DTB => s10plus" "$r" "s10plus"
+check "T1 real S-Boot cmdline + beyond2lte DTB => beyond2lte" "$r" "beyond2lte"
 
 mkdir -p "$TMP/dt2"; printf '\000' > "$TMP/dt2/model"
 printf 'samsung,armv8\000samsung,exynos9820\000' > "$TMP/dt2/compatible"
 r=$(run_detect "$TMP/dt2" "$TMP/blk" "${DEVDIR:-/dev}")
-check "T2 detection from compatible only" "$r" "s10plus"
+check "T2 detection from compatible only" "$r" "beyond2lte"
 
 mkdir -p "$TMP/dt3"; printf 'Google Mustang\000' > "$TMP/dt3/model"
 printf 'google,gs501\000' > "$TMP/dt3/compatible"
@@ -95,6 +100,7 @@ if [ -n "$NODE1" ]; then
   check "T5 s10plus root resolver uses PARTNAME"     "$(probe "$DEVDIR" rootdev)"    "$DEVDIR/$NODE1"
   if [ -n "$NODE2" ]; then
     check "T6 BOOT-slack diagnostic offset" "$(probe "$DEVDIR" rawslot)" "$DEVDIR/$NODE2 $(( (112640 - 128) * 512 ))"
+    check "T6b no BOOT-slack diagnostics on the regular S10" "$(probe "$DEVDIR" regular)" ""
   else
     skp "T6 (no second block device for the BOOT-slack probe)"
   fi

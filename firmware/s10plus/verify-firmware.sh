@@ -13,14 +13,14 @@
 #                    Phase 0 inventory has not been collected yet.
 #   - required:false blobs are advisory only.
 #
-# Device guard: explicit selection required (NUXEL_DEVICE=s10plus or
-# --device s10plus); aborts for any other device key. The S10+ (Exynos)
+# Device guard: explicit selection required (NUXEL_DEVICE=beyond2lte or
+# --device beyond2lte); aborts for any other device key. The S10+ (Exynos)
 # has no Android-bootloader-mode flashing — recovery is TWRP and Download
 # Mode (Odin/heimdall) only.
 #
 # Usage:
-#   NUXEL_DEVICE=s10plus firmware/s10plus/verify-firmware.sh [--root <dir>] [--strict] [-v]
-#   firmware/s10plus/verify-firmware.sh --device s10plus --root <dir> --strict
+#   NUXEL_DEVICE=beyond2lte firmware/s10plus/verify-firmware.sh [--root <dir>] [--strict] [-v]
+#   firmware/s10plus/verify-firmware.sh --device beyond2lte --root <dir> --strict
 #
 #   --root <dir>   verify against a root directory (e.g. the rootfs staging)
 #                  rather than the live system. Default "/".
@@ -100,8 +100,8 @@ main() {
     NUXEL_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
     # shellcheck source=tools/nuxel-device-select.sh
     source "${NUXEL_ROOT}/tools/nuxel-device-select.sh" "$@"
-    [ "${NUXEL_DEVICE_KEY}" = "s10plus" ] || {
-        err "This verifier is ONLY for the Samsung Galaxy S10+ (s10plus). Got: ${NUXEL_DEVICE_KEY}"
+    [ "${NUXEL_DEVICE_KEY}" = "beyond2lte" ] || {
+        err "This verifier is ONLY for the Samsung Galaxy S10+ (beyond2lte). Got: ${NUXEL_DEVICE_KEY}"
         return 1
     }
 

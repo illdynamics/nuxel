@@ -23,7 +23,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-pytest python3-pil git
           node --version
-      - name: S10+ live payload manifest and source parity gate
+      - name: Check both Exynos 9820 targets
+        run: python3 tests/ci/test_exynos9820.py
+      - name: beyond2lte live payload manifest and source parity gate
         run: |
           # Replays the release workflow's payload step on this clean checkout:
           # a gitignored build output (nuxel-fimc-capture) once aborted the

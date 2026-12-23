@@ -11,12 +11,12 @@
 # and it does NOT need U-Boot (that is only for the mainline stretch path).
 #
 # Usage:
-#   NUXEL_DEVICE=s10plus bash boot/s10plus/flash-heimdall.sh --device s10plus \
-#       --boot  build/out/s10plus/nuxel-beyond2lte-boot.img \
-#       --rootfs build/out/s10plus/nuxel-beyond2lte-rootfs.img
+#   NUXEL_DEVICE=beyond2lte bash boot/s10plus/flash-heimdall.sh --device beyond2lte \
+#       --boot  build/out/beyond2lte/nuxel-beyond2lte-boot.img \
+#       --rootfs build/out/beyond2lte/nuxel-beyond2lte-rootfs.img
 #
 # Options:
-#   --device s10plus          REQUIRED (any other key is refused).
+#   --device beyond2lte          REQUIRED (any other key is refused).
 #   --boot <img>              v1 boot.img to flash to BOOT.
 #   --rootfs <img>            rootfs image to flash to USERDATA.
 #   --partition-kernel <n>    heimdall name for the kernel partition (default BOOT).
@@ -59,10 +59,10 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-[ "${DEVICE_KEY}" = "s10plus" ] || { err "--device s10plus is required (got '${DEVICE_KEY}')."; exit 1; }
+[ "${DEVICE_KEY}" = "s10plus" ] || [ "${DEVICE_KEY}" = "beyond2lte" ] || { err "--device beyond2lte is required (got '${DEVICE_KEY}')."; exit 1; }
 # shellcheck source=tools/nuxel-device-select.sh
 source "${NUXEL_ROOT}/tools/nuxel-device-select.sh" --device "${DEVICE_KEY}"
-[ "${NUXEL_DEVICE_KEY}" = "s10plus" ] || { err "device key mismatch"; exit 1; }
+[ "${NUXEL_DEVICE_KEY}" = "beyond2lte" ] || { err "device key mismatch"; exit 1; }
 
 # This S10+ release is scoped strictly to BOOT + USERDATA. Never use an
 # operator-supplied partition alias to bypass checks or write SYSTEM.
