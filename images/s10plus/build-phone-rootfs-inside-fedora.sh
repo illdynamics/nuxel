@@ -1137,18 +1137,10 @@ install -m 0644 /nuxel/services/nuxel-animation/systemd/nuxel-animation.service 
 install -m 0755 /nuxel/services/nuxel-animation/bin/nuxel-animation-claim \
     "$STAGE/usr/lib/nuxel/nuxel-animation-claim"
 # --- live console (briq-04b): INSTALLED, DELIBERATELY NOT ENABLED -------------
-# The console has exactly ONE owner. On this image that owner is the initramfs
-# instance of /opt/nuxel/nuxel-console, which binds the CDC-ACM gadget and holds
-# /run/nuxel-console.lock before systemd exists (boot/initramfs/init.sh).
-# The unit + its flock probe are installed so the declaration is reproducible
-# from the repository, but NO multi-user.target.wants symlink is created:
-#   * ConditionPathExists=/usr/bin/nuxel-console (absent: the console ships in
-#     the initramfs) and ExecCondition=nuxel-console-free (proves the port is
-#     free) already make a start impossible while the initramfs owner runs;
-#   * enabling it would put a second console on the same tty the moment the
-#     rootfs binary is ever added, which desynchronises the framed protocol.
-# services/nuxel-console/test-console-ownership.py asserts BOTH facts, and
-# verify-service-graph.py fails the build if an enablement line appears here.
+# build-a25-initramfs.sh packages a24-nuxel-console.c. That owner starts
+# before systemd and does not take the A33 flock. Reserve the port explicitly,
+# including on systems where the optional rootfs binary is installed later.
+touch "$STAGE/etc/nuxel/initramfs-console"
 install -m 0644 /nuxel/services/nuxel-console/systemd/nuxel-console.service \
     "$STAGE/etc/systemd/system/nuxel-console.service"
 install -m 0755 /nuxel/services/nuxel-console/bin/nuxel-console-free \

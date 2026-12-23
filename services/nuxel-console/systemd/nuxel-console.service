@@ -1,17 +1,26 @@
+# NOT ENABLED on phone images. The single-owner rule reserves the port for
+# /opt/nuxel/nuxel-console in the initramfs. That version predates the flock
+# protocol, so even installing a rootfs binary must leave this unit inactive.
 [Unit]
-Description=Nuxel live serial console (one systemd owner)
-After=systemd-tmpfiles-setup.service nuxel-console-restore.service
-Before=sshd.service nuxel-usb-ssh.service
-StartLimitIntervalSec=0
+Description=Nuxel live serial console
+ConditionPathExists=!/etc/nuxel/initramfs-console
+ConditionPathExists=/usr/bin/nuxel-console
+After=systemd-tmpfiles-setup.service
+Before=nuxel-wayland.service sshd.service
 
 [Service]
 Type=simple
+Environment=NUXEL_CONSOLE_LOCK=/run/nuxel-console.lock
+ExecCondition=/usr/lib/nuxel/nuxel-console-free
 ExecStart=/usr/bin/nuxel-console --no-gadget /
-Restart=on-failure
-RestartSec=3
+Restart=no
 TimeoutStopSec=5
 KillMode=control-group
+# A provisioned rootfs owner reuses the configured gadget without changing
+# configfs. PrivateDevices would hide the serial port and /dev/kmsg. Keep the
+# diagnostic shell's existing mount view (no ProtectKernelTunables sandbox).
 NoNewPrivileges=yes
+ReadWritePaths=/run
 
 [Install]
 WantedBy=multi-user.target

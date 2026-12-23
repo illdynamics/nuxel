@@ -86,10 +86,10 @@ def main() -> int:
     unit = open(UNIT, errors="replace").read()
     sec = sections(unit)
 
-    print("[console] the unit declares the console the way the initramfs starts it")
+    print("[console] the optional unit reuses the configured USB gadget")
     check("nuxel-console" in open(UNIT, errors="replace").read(), "the unit file exists and names the console")
-    check(values(sec.get("Service", []), "ExecStart") == ["/usr/bin/nuxel-console", "/"],
-          "ExecStart starts the console with the Fedora root as its argument (%s)"
+    check(values(sec.get("Service", []), "ExecStart") == ["/usr/bin/nuxel-console", "--no-gadget", "/"],
+          "ExecStart selects the Fedora root and cannot rebind the gadget (%s)"
           % values(sec.get("Service", []), "ExecStart"))
     after = values(sec.get("Unit", []), "After")
     before = values(sec.get("Unit", []), "Before")
@@ -100,8 +100,9 @@ def main() -> int:
           "the unit is a system unit (multi-user.target)")
 
     print("[console] one owner: the unit cannot start beside a running console")
-    check(values(sec.get("Unit", []), "ConditionPathExists") == ["/usr/bin/nuxel-console"],
-          "ConditionPathExists gates on the rootfs console binary (absent on the shipped image)")
+    check(values(sec.get("Unit", []), "ConditionPathExists") ==
+          ["!/etc/nuxel/initramfs-console", "/usr/bin/nuxel-console"],
+          "the unit needs a rootfs binary and skips images with an initramfs owner")
     check(values(sec.get("Service", []), "ExecCondition") == ["/usr/lib/nuxel/nuxel-console-free"],
           "ExecCondition runs the single-owner probe")
     check(values(sec.get("Service", []), "Restart") == ["no"],
@@ -115,17 +116,18 @@ def main() -> int:
     check(values(sec.get("Service", []), "NoNewPrivileges") == ["yes"],
           "NoNewPrivileges=yes (the console never needs escalation)")
     check(values(sec.get("Service", []), "ReadWritePaths") == ["/run"],
-          "the only writable path outside /dev/kmsg is /run")
+          "the lock directory is explicitly writable")
     for why in ("ProtectKernelTunables", "PrivateDevices", "configfs", "flock"):
         check(why in unit, "the file explains %s rather than hiding it" % why)
     active_hardening = [ln for ln in sec.get("Service", []) if "=" in ln]
     check(not any(ln.startswith("ProtectSystem=") for ln in active_hardening)
           and not any(ln.startswith("ProtectKernelTunables=") for ln in active_hardening),
-          "neither ProtectSystem= nor ProtectKernelTunables= is SET: the console must write "
-          "configfs to bind the gadget (explained in the file, not silently omitted)")
+          "the diagnostic shell retains the host mount view")
 
     print("[console] the builder installs it and does NOT enable it (no two owners)")
     builder = open(BUILDER, errors="replace").read()
+    check('touch "$STAGE/etc/nuxel/initramfs-console"' in builder.splitlines(),
+          "the builder reserves the port for the pre-flock A24 console")
     install_lines = [ln for ln in builder.splitlines()
                      if "nuxel-console.service" in ln and "install" in ln and "wants" not in ln]
     check(bool(install_lines), "the builder installs nuxel-console.service (%d line(s))" % len(install_lines))

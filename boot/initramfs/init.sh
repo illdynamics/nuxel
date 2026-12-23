@@ -417,16 +417,23 @@ stop_exynos_boot() {
 if [ -n "$NUXEL_TARGET" ]; then
     active_model="$(tr -d '\0' < "${NUXEL_DT}/model" 2>/dev/null)"
     if [ "$NUXEL_TARGET" = beyond1ltexx ]; then
-        printf '%s\n' "$CMDLINE" | grep -qE '(^| )androidboot.bootloader=G973F' ||
-            stop_exynos_boot "SM-G973F bootloader required"
-        revision=""
+        # Match the recovery preflight. Keep the key until after the duplicate
+        # check so an empty first value cannot hide a second occurrence.
+        loader_arg=""
+        revision_arg=""
         for token in $CMDLINE; do
             case "$token" in
+                androidboot.bootloader=*)
+                    [ -z "$loader_arg" ] || stop_exynos_boot "ambiguous bootloader"
+                    loader_arg="$token" ;;
                 androidboot.revision=*)
-                    [ -z "$revision" ] || stop_exynos_boot "ambiguous revision"
-                    revision="${token#*=}" ;;
+                    [ -z "$revision_arg" ] || stop_exynos_boot "ambiguous revision"
+                    revision_arg="$token" ;;
             esac
         done
+        printf '%s\n' "${loader_arg#*=}" | grep -qxE 'G973F[A-Z0-9]+' ||
+            stop_exynos_boot "SM-G973F bootloader required"
+        revision="${revision_arg#*=}"
         printf '%s\n' "$revision" | grep -qxE '[1-9][0-9]{1,2}' ||
             stop_exynos_boot "missing or invalid board revision"
         [ "$revision" -ge 17 ] && [ "$revision" -le 255 ] ||
@@ -844,7 +851,9 @@ if [ "$DEVICE" = beyond1ltexx ]; then
     # Check the image before e2fsck, journal replay, or any writable mount.
     mkdir -p /newroot
     mount -t ext4 -o ro,noload "$ROOT_DEV" /newroot || stop_exynos_boot "expected ext4"
-    grep -qx 'NUXEL_DEVICE=beyond1ltexx' /newroot/etc/nuxel/phone-runtime-status ||
+    status_file=/newroot/etc/nuxel/phone-runtime-status
+    [ "$(grep '^NUXEL_DEVICE=' "$status_file")" = NUXEL_DEVICE=beyond1ltexx ] &&
+        [ "$(grep '^NUXEL_CODENAME=' "$status_file")" = NUXEL_CODENAME=beyond1lte ] ||
         stop_exynos_boot "wrong USERDATA image"
     umount /newroot || stop_exynos_boot "read-only check failed"
     ROOT_FSTYPE=ext4

@@ -5,6 +5,11 @@ Do not use the Plus image or any installed-phone capture. The release workflow
 keeps this package in Actions until hardware testing is complete. An annotated
 tag alone does not establish that the build succeeded.
 
+**Use a trusted USB host only.** The current diagnostic initramfs starts an
+interactive root console over USB without a login. Keep the phone on a test
+bench and keep personal data off it. The separate systemd console stays
+disabled on these images. That does not disable the early USB console.
+
 | Phone | Release key | Android device | Stock product | Kernel target |
 | --- | --- | --- | --- | --- |
 | Galaxy S10, SM-G973F | `beyond1ltexx` | `beyond1lte` | `beyond1ltexx` | `exynos9820-beyond1lte_defconfig` |

@@ -99,6 +99,49 @@ class ExynosTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 flash.select(bad)
 
+    def test_initramfs_board_identity(self):
+        # Execute the shipped identity block only. Substitute a distinct stop
+        # code for PID 1's wait loop and a temporary directory for the live DT.
+        init = (ROOT / "boot/initramfs/init.sh").read_text()
+        start = init.index('if [ -n "$NUXEL_TARGET" ]; then', init.index('stop_exynos_boot()'))
+        guard = init[start:init.index('log "slot=', start)]
+        script = 'stop_exynos_boot() { exit 41; }\n' + guard + '\n[ "$DEVICE" = "$NUXEL_TARGET" ]'
+        with tempfile.TemporaryDirectory() as tmp:
+            def identify(cmdline, overlay=24, target="beyond1ltexx"):
+                model = f"Samsung BEYOND1LTE EUR OPEN {overlay} board based on EXYNOS9820"
+                (Path(tmp) / "model").write_bytes(model.encode() + b"\0")
+                env = dict(os.environ, NUXEL_TARGET=target, DEVICE="", NUXEL_DT=tmp, CMDLINE=cmdline)
+                return subprocess.run(["sh", "-c", script], cwd=tmp, env=env, timeout=5).returncode
+
+            loader = "androidboot.bootloader=G973FTEST"
+            for rev in range(17, 256):
+                line = f"root=/dev/ignored {loader} androidboot.revision={rev}"
+                self.assertEqual(identify(line, flash.select(rev)), 0, rev)
+            valid = f"{loader} androidboot.revision=25"
+            self.assertEqual(identify(valid, 26), 41)
+            self.assertEqual(identify(valid, target="beyond2lte"), 41)
+            for bad in [loader, "androidboot.revision=25", valid + " " + loader,
+                        "androidboot.revision= " + valid, valid + " androidboot.revision=26",
+                        valid + " androidboot.bootloader=G975FTEST", "androidboot.bootloader= " + valid,
+                        valid.replace("G973FTEST", "G973F"), valid.replace("G973FTEST", "G973F-bad"),
+                        valid.replace("G973FTEST", "G975FTEST"), valid.replace("25", "025"),
+                        valid.replace("25", "16"), valid.replace("25", "256")]:
+                self.assertEqual(identify(bad), 41, bad)
+
+    def test_initramfs_rejects_mixed_rootfs(self):
+        init = (ROOT / "boot/initramfs/init.sh").read_text()
+        start = init.index('    [ "$(grep \'^NUXEL_DEVICE=\'')
+        script = 'stop_exynos_boot() { exit 41; }\n' + init[start:init.index("    umount /newroot", start)]
+        device, board = "NUXEL_DEVICE=beyond1ltexx\n", "NUXEL_CODENAME=beyond1lte\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            status = Path(tmp) / "status"
+            env = dict(os.environ, status_file=str(status))
+            for content in [device + board, device, board, device * 2 + board, device + board * 2,
+                            device + board + "NUXEL_DEVICE=beyond2lte\n", device + "NUXEL_CODENAME=beyond2lte\n"]:
+                status.write_text(content)
+                rc = subprocess.run(["sh", "-c", script], env=env, timeout=5).returncode
+                self.assertEqual(rc, 0 if content == device + board else 41, content)
+
     def test_real_partition_names_required(self):
         lo, loader, parts = flash.inventory(recovery().__getitem__)
         self.assertEqual((lo, loader), (24, "G973FTEST"))
