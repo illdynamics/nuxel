@@ -294,7 +294,7 @@
   async function capturePhoto() {
     if (state.busy) return;
     var video = $('video-preview');
-    if (!state.stream || !video || !video.videoWidth) {
+    if (!state.stream || !state.captureVerified || !video || !video.videoWidth) {
       setStatus('No live camera frame to capture', 'error');
       return;
     }
@@ -311,6 +311,8 @@
         canvas.toBlob(resolve, 'image/jpeg', 0.92);
       });
       if (!blob) throw new Error('encode failed');
+      await checkHardware();
+      if (!state.stream || !state.captureVerified) throw new Error('Camera permission or verification lost');
       var buf = await blob.arrayBuffer();
       var data_b64 = base64FromBuffer(new Uint8Array(buf));
       var res = await bridgeCall('camera', 'capture', {

@@ -1777,3 +1777,7 @@ not invoke while the owner app is open. The only fresh bridge sample reported
 `camera_present=true`, `privacy_blocked=false`, `capture_verified=false`
 (idle marker). Kernel `4.14.253-g73727632c863-dirty #18`, boot
 `1bef27f4-7082-432f-bf22-0ccf4bd46220`; Mission 14 reboots/flashes 0/0.
+# Mission 14 current state — 2026-12-24 00:17 CET
+
+Mission 13 PASS preserved. Mission 14 is BLOCKED despite verified native preview, real decodable JPEG capture, durable gallery list and clean provider idle release. All five provider roles produce real decodable JPEGs, and rear_main is restored. The GTK and PWA capture paths now require bridge verification before saving. Installed hashes and exact evidence are in the latest run-ledger checkpoint. PWA physical UI and permission revocation remain unverified; in-app five-lens switching is absent. Kernel #18, boot `1bef27f4-7082-432f-bf22-0ccf4bd46220`; reboots/flashes 0/0.
+

@@ -251,7 +251,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         # An idle provider expires its frame marker. Opening a consumer wakes
         # it; _policy_checked confirms the new marker before capture.
         self._open.set_sensitive(available and not self._stream)
-        self._photo.set_sensitive(available and self._frame is not None and not self._recording)
+        self._photo.set_sensitive(available and self._verified and self._frame is not None and not self._recording)
         self._video.set_sensitive(available and (self._frame is not None or self._recording))
         self._video.set_label("Stop" if self._recording else "Record video")
         if hasattr(self, "_retry"):
@@ -298,6 +298,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             mic = spec["mic"]
             self._mic = mic
             self._recording = bool(mic)
+            self._verified = False
             self._unverified_wake = not spec.get("verified")
             self._stream = Gst.parse_launch(PREVIEW + (RECORD if mic else ""))
             self._stream.get_by_name("camera").set_property("target-object", STREAM_NODE)
@@ -385,7 +386,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         self._checked = time.monotonic()
 
     def _take_photo(self, *_):
-        if self._frame and time.monotonic() - self._last_frame < 1:
+        if self._verified and self._frame and time.monotonic() - self._last_frame < 1:
             self._save("photo", self._frame)
 
     def _save(self, kind, data):
@@ -455,6 +456,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             self._temp.cleanup()
             self._temp = None
         self._frame = self._frames = None
+        self._verified = False
         self._picture.set_paintable(None)
         self._pending = self._recording = self._finishing = False
         self._buttons()

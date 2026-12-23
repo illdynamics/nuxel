@@ -1079,3 +1079,7 @@ needs a guarded backend path and a fresh physical test.
    has no lens control yet. Switching restarts the provider service.
 4. Finish Mission 14 acceptance only after the above tests pass. Keep PR #126
    open and unmerged, and do not start the next mission.
+# Mission 14 continuation — 2026-12-24 00:17 CET
+
+Next: expose qualified provider role switching through a permission-checked bridge/portal operation that coordinates active leases, then wire native GTK and PWA selectors. Verify actual PWA preview, capture, gallery reload, orientation and permission-revocation UI on device. Retest clean release after switching. Keep Mission 12 daylight optical calibration separate. Do not claim Mission 14 PASS until those physical gates have evidence. See latest run-ledger checkpoint.
+
