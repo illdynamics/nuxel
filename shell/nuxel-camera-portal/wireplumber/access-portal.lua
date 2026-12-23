@@ -15,21 +15,24 @@ kill_streams_om = ObjectManager {
 
 function destroyClientStreams (client_id)
   local killed = 0
-  for si in kill_streams_om:iterate () do
-    local node = si:get_associated_proxy ("node")
-    if node then
-      local cid = tonumber (node.properties ["client.id"])
-      local nname = node.properties ["node.name"] or ""
-      local mclass = node.properties ["media.class"]
-      if cid == client_id and not nname:match ("^org%.nuxel%.Camera") and
-         (mclass == nil or mclass:match ("^Stream/Input/Video") or
-          mclass == "Stream/Input/Unknown" or mclass:match ("/Video$")) then
-        log:notice (si, string.format (
-            "nuxel access-portal: destroying stream %s (%s) of revoked/denied client %d",
-            tostring (nname), tostring (node.properties ["node.id"]), cid))
-        node:request_destroy ()
-        killed = killed + 1
-      end
+  -- Nuxel fix: an ObjectManager { Interest { type = "node" } } yields the
+  -- node proxies themselves, NOT WpSiLinkable objects, so the previous
+  -- si:get_associated_proxy("node") call raised "attempt to call a nil value"
+  -- and live portal streams were never torn down on revocation.  Read the
+  -- node proxy's properties directly.
+  for node in kill_streams_om:iterate () do
+    local props = node.properties
+    local cid = tonumber (props and props ["client.id"])
+    local nname = (props and props ["node.name"]) or ""
+    local mclass = props and props ["media.class"]
+    if cid == client_id and not nname:match ("^org%.nuxel%.Camera") and
+       (mclass == nil or mclass:match ("^Stream/Input/Video") or
+        mclass == "Stream/Input/Unknown" or mclass:match ("/Video$")) then
+      log:notice (node, string.format (
+          "nuxel access-portal: destroying stream %s (%s) of revoked/denied client %d",
+          tostring (nname), tostring (props and props ["node.id"]), cid))
+      node:request_destroy ()
+      killed = killed + 1
     end
   end
   return killed
@@ -100,8 +103,21 @@ function updateClientPermissions (client, permissions)
     return
   end
   if str_prop == "" then
-    log:info (client, "Ignoring portal check for non-sandboxed client")
-    setPermissions (client, true, true)
+    -- Nuxel patch: xdg-desktop-portal sets app_id "" for host (non-sandboxed)
+    -- apps; the portal permission store still records a grant/deny under the
+    -- "" identity (the frontend's own AccessCamera/OpenPipeWireRemote gate).
+    -- Previously this path unconditionally granted, so revoking the host
+    -- camera permission left a live portal-fd stream running.  Honour the
+    -- store for "" exactly like any other app_id; when the store is
+    -- unavailable (nil) keep the old permissive behaviour for host clients.
+    if permissions == nil then
+      log:info (client, "non-sandboxed client, no permission store; allowing")
+      setPermissions (client, true, true)
+      return
+    end
+    local host_allowed = hasPermission (permissions, "", "yes")
+    log:info (client, "non-sandboxed client, store decision: " .. tostring (host_allowed))
+    setPermissions (client, host_allowed, host_allowed)
     return
   end
   app_id = str_prop
@@ -165,10 +181,15 @@ if pps_plugin then
 
   pps_plugin:connect("changed", function (p, table, id, deleted, permissions)
     if table == "devices" or id == "camera" then
-      for app_id, _ in pairs(permissions) do
-        for client in clients_om:iterate {
-            Constraint { "pipewire.access.portal.app_id", "=", app_id }
-        } do
+      -- Nuxel patch: the Wp Interest Constraint { "pipewire.access.portal.app_id",
+      -- "=", "" } matches no client for the host (unidentified) app id, so a
+      -- permission change/revocation for "" never reached its portal client.
+      -- Iterate every client and compare the app id in Lua instead.
+      local want = {}
+      for app_id, _ in pairs(permissions) do want[app_id] = true end
+      for client in clients_om:iterate() do
+        local aid = client.properties["pipewire.access.portal.app_id"]
+        if aid ~= nil and want[aid] then
           updateClientPermissions (client, permissions)
         end
       end
