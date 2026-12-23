@@ -3,10 +3,10 @@
   "i": 1,
   "alive_before_kill": true,
   "fresh": {
-   "frames": 127,
-   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)24/1",
+   "frames": 158,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
    "wall_s": 6.01,
-   "fps": 21.14,
+   "fps": 26.3,
    "pts_invalid": 0,
    "pts_dup": 0,
    "pts_backward": 0
@@ -16,10 +16,10 @@
   "i": 2,
   "alive_before_kill": true,
   "fresh": {
-   "frames": 127,
-   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)24/1",
-   "wall_s": 6.0,
-   "fps": 21.17,
+   "frames": 159,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 5.97,
+   "fps": 26.64,
    "pts_invalid": 0,
    "pts_dup": 0,
    "pts_backward": 0
@@ -29,10 +29,10 @@
   "i": 3,
   "alive_before_kill": true,
   "fresh": {
-   "frames": 127,
-   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)24/1",
-   "wall_s": 6.01,
-   "fps": 21.12,
+   "frames": 157,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 5.96,
+   "fps": 26.33,
    "pts_invalid": 0,
    "pts_dup": 0,
    "pts_backward": 0
@@ -42,10 +42,10 @@
   "i": 4,
   "alive_before_kill": true,
   "fresh": {
-   "frames": 127,
-   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)24/1",
-   "wall_s": 6.01,
-   "fps": 21.14,
+   "frames": 156,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 6.0,
+   "fps": 26.0,
    "pts_invalid": 0,
    "pts_dup": 0,
    "pts_backward": 0
@@ -55,10 +55,10 @@
   "i": 5,
   "alive_before_kill": true,
   "fresh": {
-   "frames": 127,
-   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)24/1",
-   "wall_s": 6.02,
-   "fps": 21.11,
+   "frames": 155,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 6.0,
+   "fps": 25.84,
    "pts_invalid": 0,
    "pts_dup": 0,
    "pts_backward": 0
@@ -68,10 +68,10 @@
   "i": 6,
   "alive_before_kill": true,
   "fresh": {
-   "frames": 126,
-   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)24/1",
-   "wall_s": 6.0,
-   "fps": 20.99,
+   "frames": 158,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 6.02,
+   "fps": 26.26,
    "pts_invalid": 0,
    "pts_dup": 0,
    "pts_backward": 0
@@ -81,10 +81,10 @@
   "i": 7,
   "alive_before_kill": true,
   "fresh": {
-   "frames": 127,
-   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)24/1",
-   "wall_s": 6.01,
-   "fps": 21.15,
+   "frames": 155,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 5.99,
+   "fps": 25.86,
    "pts_invalid": 0,
    "pts_dup": 0,
    "pts_backward": 0
@@ -94,10 +94,10 @@
   "i": 8,
   "alive_before_kill": true,
   "fresh": {
-   "frames": 127,
-   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)24/1",
-   "wall_s": 6.0,
-   "fps": 21.16,
+   "frames": 159,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 6.02,
+   "fps": 26.41,
    "pts_invalid": 0,
    "pts_dup": 0,
    "pts_backward": 0
@@ -107,10 +107,10 @@
   "i": 9,
   "alive_before_kill": true,
   "fresh": {
-   "frames": 127,
-   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)24/1",
+   "frames": 158,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
    "wall_s": 5.98,
-   "fps": 21.23,
+   "fps": 26.42,
    "pts_invalid": 0,
    "pts_dup": 0,
    "pts_backward": 0
@@ -120,10 +120,10 @@
   "i": 10,
   "alive_before_kill": true,
   "fresh": {
-   "frames": 127,
-   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)24/1",
-   "wall_s": 5.98,
-   "fps": 21.22,
+   "frames": 159,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 5.99,
+   "fps": 26.55,
    "pts_invalid": 0,
    "pts_dup": 0,
    "pts_backward": 0

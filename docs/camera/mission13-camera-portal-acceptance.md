@@ -173,4 +173,9 @@ d891cfc0…  /etc/wireplumber/wireplumber.conf.d/20-nuxel-camera-portal.conf
 04dc6654…  /usr/lib/nuxel/nuxel-bridge/privacy_provider.py
 ```
 
+Re-qualified on the final artifact set after the last patch (access-portal.lua,
+privacy_provider.py): restart+consent 10/10 (fresh app_ids -> real PhoshAgent
+prompt), frontend restart 10/10, consumer crash 10/10; five-sensor 8 s smoke
+5/5; 3-app smoke 3/3.
+
 Evidence: `evidence/mission13-last-portal/`.
