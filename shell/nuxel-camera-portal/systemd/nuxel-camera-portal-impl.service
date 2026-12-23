@@ -1,0 +1,19 @@
+[Unit]
+Description=Nuxel standard XDG Camera portal backend (org.freedesktop.impl.portal.Camera)
+Documentation=file:///usr/share/doc/nuxel/camera-provider.md
+PartOf=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.impl.portal.desktop.nuxel
+ExecStart=/usr/libexec/nuxel/nuxel-camera-portal-impl
+Restart=on-failure
+RestartSec=2
+User=nuxel
+Group=nuxel
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+Environment=PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland
+
+[Install]
+WantedBy=graphical-session.target

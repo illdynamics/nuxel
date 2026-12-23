@@ -81,12 +81,20 @@ static void write_marker(uint64_t seq, const uint8_t *raw, size_t rawlen, int w,
     SHA256(raw, rawlen, md);
     char hex[65];
     for (int i = 0; i < (int)sizeof(md); i++) sprintf(hex + i * 2, "%02x", md[i]);
+    /* MISSION-13: stamp CLOCK_MONOTONIC so the bridge's fresh-marker TTL check
+     * (services/nuxel-bridge/src/bridge.py VERIFIED_TTL_NS) can distinguish a
+     * live attestation from a stale one left by a torn-down engine generation. */
+    struct timespec mono_ts;
+    clock_gettime(CLOCK_MONOTONIC, &mono_ts);
+    unsigned long long mono_ns = (unsigned long long)mono_ts.tv_sec * 1000000000ULL
+                               + (unsigned long long)mono_ts.tv_nsec;
     char tmp[512], buf[1024];
     snprintf(tmp, sizeof(tmp), "%s.tmp", marker_path);
     int n = snprintf(buf, sizeof(buf),
         "{\"verified\":true,\"seq\":%llu,\"framesize\":%zu,\"sha256\":\"%s\","
-        "\"width\":%d,\"height\":%d,\"bayer\":\"grbg10le\",\"node\":\"org.nuxel.Camera.main\"}",
-        (unsigned long long)seq, rawlen, hex, w, h);
+        "\"width\":%d,\"height\":%d,\"bayer\":\"grbg10le\",\"monotonic_ns\":%llu,"
+        "\"node\":\"org.nuxel.Camera.main\"}",
+        (unsigned long long)seq, rawlen, hex, w, h, mono_ns);
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd >= 0) { if (write(fd, buf, n) == n) { close(fd); rename(tmp, marker_path); } else close(fd); }
 }
@@ -206,6 +214,7 @@ static uint64_t pub_full, pub_inactive, pub_stale;
 static unsigned pub_active, pub_generation;
 static unsigned pub_generations[PUB_SLOTS];
 static int pub_ow = 1920, pub_oh = 1080;
+static int pub_fps_num = 30;   /* output cadence numerator (front_aux: 24) */
 static uint64_t pub_nobuf = 0;            /* triggers where no pw_buffer was available */
 static uint64_t pub_nobuf_busy = 0;       /* consumer still owns the buffer */
 static uint64_t pub_nobuf_empty = 0;      /* ... because the pool was empty */
@@ -346,7 +355,7 @@ static int pw_publisher_start(const char *node_name, const char *dev,
     uint8_t buffer[1024];
     struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
     struct spa_rectangle size = SPA_RECTANGLE((uint32_t)ow, (uint32_t)oh);
-    struct spa_fraction fps = SPA_FRACTION(30, 1);
+    struct spa_fraction fps = SPA_FRACTION(pub_fps_num, 1);
     const struct spa_pod *params[1];
     params[0] = spa_pod_builder_add_object(&b,
         SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
@@ -415,19 +424,45 @@ static void cleanup_v4l2(int fd, void **m, size_t *l, unsigned n) {
  * scene it ramps exposure then gain to their maxima and holds (bounded).
  */
 
+/* The exynos9820 s5k-cis subdevs reject the standard VIDIOC_QUERYCTRL /
+ * G_CTRL / S_CTRL encodings with ENOTTY but accept the control ioctls that
+ * Mission 12's capture-ae.py qualified on this exact driver: query is
+ * _IOWR('V',0x24,68-byte payload) reading min/max/step/default at offset 40,
+ * get/set are _IOWR/_IOW('V',0x1b/0x1c,struct v4l2_control).  Try the standard
+ * encodings first (other kernels/drivers may implement them), then fall back to
+ * the qualified exynos numbers. */
+#define NX_SCTRL_GET 0xC008561B
+#define NX_SCTRL_SET 0xC008561C
+#define NX_QUERY_EXT 0xC0445624
+
 static int sctrl(int sfd, unsigned id, int *val, int set) {
     struct v4l2_control c; memset(&c, 0, sizeof(c));
     c.id = id; if (set) c.value = *val;
     int r = ioctl(sfd, set ? VIDIOC_S_CTRL : VIDIOC_G_CTRL, &c);
-    if (r == 0 && !set) *val = c.value;
+    if (r == 0 && !set) { *val = c.value; return 0; }
+    /* Qualified exynos9820 fallback: 8-byte {u32 id; s32 value}. */
+    unsigned char buf[8];
+    memcpy(buf, &id, 4);
+    if (set) { int v = *val; memcpy(buf + 4, &v, 4); }
+    r = ioctl(sfd, set ? NX_SCTRL_SET : NX_SCTRL_GET, buf);
+    if (r == 0 && !set) *val = *(int *)(buf + 4);
     return r;
 }
 
 static int query_range(int sfd, unsigned id, int *mn, int *mx, int *def) {
     struct v4l2_queryctrl q; memset(&q, 0, sizeof(q));
     q.id = id;
-    if (ioctl(sfd, VIDIOC_QUERYCTRL, &q) != 0) return -1;
-    *mn = q.minimum; *mx = q.maximum; *def = q.default_value;
+    if (ioctl(sfd, VIDIOC_QUERYCTRL, &q) == 0) {
+        *mn = q.minimum; *mx = q.maximum; *def = q.default_value;
+        return 0;
+    }
+    /* Qualified exynos9820 fallback: 120-byte payload, id at 0,
+     * min/max/step/default s32s at offset 40 (capture-ae.py layout). */
+    unsigned char buf[128]; memset(buf, 0, sizeof(buf));
+    memcpy(buf, &id, 4);
+    if (ioctl(sfd, NX_QUERY_EXT, buf) != 0) return -1;
+    int vals[4]; memcpy(vals, buf + 40, sizeof(vals));
+    *mn = vals[0]; *mx = vals[1]; *def = vals[3];
     return 0;
 }
 
@@ -550,11 +585,60 @@ static double mono_now(void) {
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
+/* Recycle the full V4L2 lifecycle inside a running generation: STREAMOFF,
+ * munmap every slot, close the capture fd, reopen, S_FMT GRBG10, REQBUFS,
+ * QUERYBUF/mmap/QBUF every slot and STREAMON.  The published PipeWire node
+ * and AE state are untouched, so linked consumers resume seamlessly -- the
+ * proven path from the Mission 13 idle-resume work (queued-buffer STREAMON
+ * never recovers DMA on this driver; a fresh fd lifecycle does).  Returns the
+ * new fd, or -1 on failure. */
+static int v4l2_recycle(int fd, const char *dev, void **m, size_t *l,
+                        unsigned char *queued, struct v4l2_requestbuffers *r,
+                        int iw, int ih) {
+    unsigned t = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    ioctl(fd, VIDIOC_STREAMOFF, &t); /* idempotent safety */
+    for (unsigned i = 0; i < r->count && i < 64; i++) {
+        if (m[i] && m[i] != MAP_FAILED) munmap(m[i], l[i]);
+        m[i] = NULL; l[i] = 0; queued[i] = 0;
+    }
+    close(fd);
+    int nfd = open(dev, O_RDWR | O_NONBLOCK);
+    if (nfd < 0) { perror("isp: recycle reopen"); return -1; }
+    struct v4l2_format f2 = {0}; f2.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    f2.fmt.pix.width = iw; f2.fmt.pix.height = ih;
+    f2.fmt.pix.pixelformat = V4L2_PIX_FMT_SGRBG10; f2.fmt.pix.field = V4L2_FIELD_NONE;
+    struct v4l2_requestbuffers rr = {0};
+    rr.count = NBUF; rr.type = V4L2_BUF_TYPE_VIDEO_CAPTURE; rr.memory = V4L2_MEMORY_MMAP;
+    if (ioctl(nfd, VIDIOC_S_FMT, &f2) != 0 || ioctl(nfd, VIDIOC_REQBUFS, &rr) != 0 || rr.count < 2) {
+        perror("isp: recycle S_FMT/REQBUFS rejected"); close(nfd); return -1;
+    }
+    int ok = 1;
+    for (unsigned i = 0; i < rr.count && i < 64; i++) {
+        struct v4l2_buffer b2 = {0}; b2.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        b2.memory = V4L2_MEMORY_MMAP; b2.index = i;
+        if (ioctl(nfd, VIDIOC_QUERYBUF, &b2) < 0) { ok = 0; break; }
+        m[i] = mmap(NULL, b2.length, PROT_READ | PROT_WRITE, MAP_SHARED, nfd, b2.m.offset);
+        if (m[i] == MAP_FAILED) { perror("isp: recycle mmap"); ok = 0; break; }
+        l[i] = b2.length;
+        struct v4l2_buffer qb = b2;
+        if (ioctl(nfd, VIDIOC_QBUF, &qb) < 0) { ok = 0; break; }
+        queued[i] = 1;
+    }
+    if (!ok || ioctl(nfd, VIDIOC_STREAMON, &t) != 0) {
+        perror("isp: recycle STREAMON incomplete"); close(nfd); return -1;
+    }
+    r->count = rr.count;
+    fprintf(stderr, "isp: V4L2 fd recycled in-generation (%u bufs)\n", rr.count);
+    return nfd;
+}
+
 int main(int argc, char **argv) {
     /* Separate the engine's own flags from the positional capture/config
      * arguments so --ae/--subdev never shift the positional indices. */
     int ae_enable = 0;
     int src_fps = 0;             /* physical source fps hint (0 = none) */
+    int out_fps = 30;            /* published output cadence (front_aux: 24) */
+    int idle_streamoff = 0;      /* hardware power-gating grace seconds (0 = off) */
     const char *subdev_path = "/dev/v4l-subdev1";
     char **pos = calloc(argc + 1, sizeof(char *));
     int npos = 0;
@@ -562,6 +646,8 @@ int main(int argc, char **argv) {
         if (strcmp(argv[a], "--ae") == 0) { ae_enable = 1; }
         else if (strcmp(argv[a], "--subdev") == 0 && a + 1 < argc) { subdev_path = argv[++a]; }
         else if (strcmp(argv[a], "--src-fps") == 0 && a + 1 < argc) { src_fps = atoi(argv[++a]); }
+        else if (strcmp(argv[a], "--out-fps") == 0 && a + 1 < argc) { out_fps = atoi(argv[++a]); }
+        else if (strcmp(argv[a], "--idle-streamoff") == 0 && a + 1 < argc) { idle_streamoff = atoi(argv[++a]); }
         else { pos[npos++] = argv[a]; }
     }
     int ow = npos > 0 ? atoi(pos[0]) : 1920;
@@ -578,6 +664,8 @@ int main(int argc, char **argv) {
     int ih = npos > 11 ? atoi(pos[11]) : 1512;
     const char *dev = npos > 12 ? pos[12] : "/dev/video0";
     if (ow < 160 || ow > 4096 || oh < 120 || oh > 4096) { fprintf(stderr, "bad output dims\n"); free(pos); return 2; }
+    if (out_fps < 1 || out_fps > 240) { fprintf(stderr, "bad --out-fps\n"); free(pos); return 2; }
+    pub_fps_num = out_fps;
 
     signal(SIGTERM, on_sig);
     signal(SIGINT, on_sig);
@@ -628,8 +716,10 @@ int main(int argc, char **argv) {
         l[i] = b.length;
         if (ioctl(fd, VIDIOC_QBUF, &b) < 0) { perror("QBUF"); cleanup_v4l2(fd, m, l, r.count); return 1; }
     }
+    unsigned char queued[64]; memset(queued, 0, sizeof(queued));
     unsigned type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     if (ioctl(fd, VIDIOC_STREAMON, &type) < 0) { perror("STREAMON"); cleanup_v4l2(fd, m, l, r.count); return 1; }
+    for (unsigned i = 0; i < r.count && i < 64; i++) queued[i] = 1;
 
     struct pollfd p = { .fd = fd, .events = POLLIN };
     size_t raw_sz = (size_t)iw * ih * 2;
@@ -653,20 +743,130 @@ int main(int argc, char **argv) {
         if (step < 1) step = 1;
     }
     int slot_cnt = 0;
+    /* MISSION-13 stall recovery: a capture stall recycles the V4L2 fd inside
+     * the running generation instead of exiting, so the published PipeWire
+     * node survives and linked portal consumers resume seamlessly.  Bounded:
+     * more than 5 consecutive recoveries without frame progress ends the
+     * generation for the provider's fresh-engine restart. */
+    int starve_recycles = 0;
+    uint64_t src_at_recycle = 0;
+    /* Consumer-aware hardware gating (Mission 13): the published node stays
+     * alive for portal discovery, but the physical sensor only streams while a
+     * PipeWire consumer is linked.  After --idle-streamoff seconds without any
+     * active consumer the VB2 queue is drained and STREAMOFF powers the sensor
+     * down; when a consumer links again the buffers are re-queued and STREAMON
+     * resumes capture.  Without the flag the qualified Mission 12 behaviour
+     * (sensor streams for the whole engine lifetime) is preserved. */
+    int timeouts = 0;
+    unsigned eagain = 0;        /* consecutive readable-but-no-buffer DQBUF spins */
+    int streaming = 1;
+    double idle_since = mono_now();
     while (!stop && (max_frames == 0 || (int64_t)frames < max_frames)) {
+        if (idle_streamoff > 0) {
+            int active = __atomic_load_n(&pub_active, __ATOMIC_ACQUIRE);
+            if (active) {
+                idle_since = mono_now();
+                if (!streaming) {
+                    /* Consumer relinked after an idle hardware power-down.
+                     * Every in-generation STREAMON trick fails on this driver
+                     * (observed live); what demonstrably works is a full V4L2
+                     * lifecycle, so recycle the capture fd inside the running
+                     * generation.  The published PipeWire node and AE state are
+                     * untouched, so consumers resume seamlessly. */
+                    int nfd = v4l2_recycle(fd, dev, m, l, queued, &r, iw, ih);
+                    if (nfd < 0) {
+                        streaming = 1; /* wedge guard recycles the generation */
+                        fprintf(stderr, "isp: resume reopen failed; relying on starvation-guard recycle\n");
+                    } else {
+                        fd = nfd;
+                        p.fd = fd;
+                        streaming = 1;
+                        fprintf(stderr, "isp: consumer linked; V4L2 fd recycled + STREAMON (%u bufs)\n", r.count);
+                    }
+                }
+            } else {
+                double now2 = mono_now();
+                if (streaming && now2 - idle_since >= (double)idle_streamoff) {
+                    unsigned t2 = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+                    /* Keep every buffer queued across the power-down.  This
+                     * driver rejects REQBUFS realloc on an open fd, and a full
+                     * drain followed by plain STREAMON never resumes capture
+                     * (observed live: DQBUF EAGAIN forever).  Queued buffers
+                     * survive STREAMOFF here, so resume is just STREAMON. */
+                    ioctl(fd, VIDIOC_STREAMOFF, &t2);
+                    streaming = 0;
+                    fprintf(stderr, "isp: no consumers for %ds; sensor STREAMOFF\n", idle_streamoff);
+                }
+            }
+        }
+        if (!streaming) {
+            /* Sensor is powered down (consumer-aware gating).  Polling a
+             * STREAMOFF capture fd reports POLLERR/hangup on this driver and
+             * would end the generation, so idle generations simply wait and
+             * re-check consumer linkage instead. */
+            usleep(100 * 1000);
+            continue;
+        }
         int pr = poll(&p, 1, 3000);
         if (pr < 0) { if (errno == EINTR) continue; break; }
-        if (pr == 0) { break; }
         struct v4l2_buffer b = {0}; b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE; b.memory = V4L2_MEMORY_MMAP;
-        if (ioctl(fd, VIDIOC_DQBUF, &b) < 0) { if (errno == EAGAIN) continue; break; }
+        if (ioctl(fd, VIDIOC_DQBUF, &b) < 0) {
+            /* MISSION-13: a capture stall recycles the V4L2 fd inside this
+             * generation instead of exiting.  The published PipeWire node stays
+             * alive, so linked portal consumers (Snapshot/Cosmic/Nuxel Camera)
+             * keep their links and resume seamlessly when DMA returns; only a
+             * recycle failure or >5 consecutive recoveries without frame
+             * progress ends the generation for the provider's fresh-engine
+             * restart (bounded Mission 12 crash-recovery semantics). */
+            if (errno != EAGAIN) {
+                int nfd = v4l2_recycle(fd, dev, m, l, queued, &r, iw, ih);
+                if (nfd < 0) break;
+                fd = nfd; p.fd = fd; timeouts = 0; eagain = 0;
+                starve_recycles++; src_at_recycle = src_frames;
+                if (starve_recycles > 5) break;
+                continue;
+            }
+            if (pr > 0) {
+                /* The fd reports readable but no buffer ever completes: the
+                 * driver is in a hangup-like state.  Back off and count it as
+                 * starvation; after the bounded budget, recycle the fd in place. */
+                usleep(50 * 1000);
+                if (++eagain >= 20) {
+                    eagain = 0;
+                    if (++timeouts >= 6) {
+                        int nfd = v4l2_recycle(fd, dev, m, l, queued, &r, iw, ih);
+                        timeouts = 0;
+                        if (nfd < 0) break;
+                        fd = nfd; p.fd = fd;
+                        starve_recycles++; src_at_recycle = src_frames;
+                        if (starve_recycles > 5) break;
+                    }
+                }
+            } else {
+                /* Genuine capture starvation: after 10 consecutive 3 s timeouts
+                 * (30 s), recycle the fd in place instead of exiting. */
+                if (++timeouts >= 10) {
+                    int nfd = v4l2_recycle(fd, dev, m, l, queued, &r, iw, ih);
+                    timeouts = 0;
+                    if (nfd < 0) break;
+                    fd = nfd; p.fd = fd;
+                    starve_recycles++; src_at_recycle = src_frames;
+                    if (starve_recycles > 5) break;
+                }
+            }
+            continue;
+        }
+        eagain = 0; timeouts = 0;
+        queued[b.index] = 0;
         if (last_seq >= 0 && (int)b.sequence != last_seq + 1) gaps += (int)b.sequence - last_seq - 1;
         last_seq = b.sequence;
         src_frames++;
+        if (src_frames != src_at_recycle) { starve_recycles = 0; src_at_recycle = src_frames; }
         slot_cnt++;
         if (slot_cnt < step) {
             /* intentional source frame: requeue immediately, do not demosaic */
             converted++;
-            if (ioctl(fd, VIDIOC_QBUF, &b) < 0) break;
+            if (ioctl(fd, VIDIOC_QBUF, &b) == 0) queued[b.index] = 1; else break;
             continue;
         }
         slot_cnt = 0;
@@ -687,14 +887,16 @@ int main(int argc, char **argv) {
             pw_publisher_push(nv12, b.sequence, (int64_t)b.timestamp.tv_sec * 1000000000 + (int64_t)b.timestamp.tv_usec * 1000);
             frames++;
         }
-        if (ioctl(fd, VIDIOC_QBUF, &b) < 0) { break; }
+        if (ioctl(fd, VIDIOC_QBUF, &b) == 0) queued[b.index] = 1; else break;
     }
     pw_publisher_stop();
     double t1 = mono_now();
     double wall = frames > 0 ? (t1 - t0) : 0.0;
-    fprintf(stderr, "isp: frames=%llu gaps=%llu converted=%llu src_frames=%llu "
+    char statsline[512];
+    snprintf(statsline, sizeof(statsline),
+            "isp: frames=%llu gaps=%llu converted=%llu src_frames=%llu "
             "src_fps=%d step=%d wall=%.3fs fps=%.1f "
-            "pw_triggers=%llu pw_queued=%llu pw_nobuf=%llu pw_nobuf_busy=%llu pw_nobuf_empty=%llu\n",
+            "pw_triggers=%llu pw_queued=%llu pw_nobuf=%llu pw_nobuf_busy=%llu pw_nobuf_empty=%llu",
             (unsigned long long)frames, (unsigned long long)gaps,
             (unsigned long long)converted, (unsigned long long)src_frames,
             src_fps, step, wall, wall > 0 ? frames / wall : 0.0,
@@ -703,12 +905,22 @@ int main(int argc, char **argv) {
             (unsigned long long)__atomic_load_n(&pub_nobuf, __ATOMIC_RELAXED),
             (unsigned long long)__atomic_load_n(&pub_nobuf_busy, __ATOMIC_RELAXED),
             (unsigned long long)__atomic_load_n(&pub_nobuf_empty, __ATOMIC_RELAXED));
+    /* stderr for the live journal; stdout duplicate for the provider's
+     * supervisor to parse after exit (its engine-stderr pipe is inherited). */
+    fprintf(stderr, "%s\n", statsline);
+    fprintf(stdout, "%s\n", statsline);
+    fflush(stdout);
 
     fprintf(stderr, "pub: full=%llu pending=%u inactive=%llu stale=%llu\n", (unsigned long long)pub_full, pub_head-pub_tail, (unsigned long long)pub_inactive, (unsigned long long)pub_stale);
     cleanup_v4l2(fd, m, l, r.count);
     free(scratch); free(nv12);
     if (sfd >= 0) close(sfd);
     free(pos);
-    pw_deinit();
-    return 0;
+    /* pw_publisher_stop() already destroyed the stream, core, context and loop
+     * and freed the publish slots.  pipewire 0.3.x's pw_deinit() aborts with a
+     * heap double-free on this target after that teardown (observed as "double
+     * free or corruption (out)" + core dump).  The process is exiting anyway;
+     * skip the library deinit and let the kernel reclaim the remainder. */
+    fflush(stderr);
+    _exit(0);
 }

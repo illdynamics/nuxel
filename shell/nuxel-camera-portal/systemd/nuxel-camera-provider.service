@@ -1,11 +1,15 @@
-# Nuxel native rear-main camera provider (qualified S5K2L4 -> software ISP).
+# Nuxel native camera provider — five qualified physical sensors -> software ISP.
 #
-# Publishes the genuine PipeWire camera node ``org.nuxel.Camera.main`` ONLY from
-# the physical /dev/video0 (``exynos9820-csis``, BA10/GRBG10, 2016x1512) via the
-# software-ISP demosaic pipeline.  It is the single root producer of the verified
-# rear-main stream; it never touches unqualified sensors or vendor FIMC/MFC nodes,
-# never uses v4l2src/videotestsrc, and writes a fresh verification marker that the
-# bridge reads to truthfully report capture_verified.
+# Publishes the genuine PipeWire camera node ``org.nuxel.Camera.main`` from one
+# leased physical sensor per service generation (Mission 13 role architecture):
+# rear_main S5K2L4 (/dev/video0), rear_wide S5K3P9 (/dev/video1), rear_tele
+# S5K3M3, front_main S5K3J1 and front_aux S5K4HA, each selected via
+# NUXEL_CAMERA_ROLE and leased through nuxel-camera-runtime so conflicting
+# endpoints sharing CIS clocks / the sub-camera mux are never forced online at
+# the same time.  The provider never touches unqualified sensors or vendor
+# FIMC/MFC nodes, never uses v4l2src/videotestsrc, and writes a fresh
+# verification marker that the bridge reads to truthfully report
+# capture_verified.
 #
 # Runs as root to open the root-only /dev/video0 capture node.  It is started
 # on demand by the camera portal impl when an authorized foreground camera app
@@ -17,7 +21,7 @@
 # camera client releases, so the sensor re-suspends and no node lingers.
 
 [Unit]
-Description=Nuxel native rear-main camera provider (S5K2L4 software ISP)
+Description=Nuxel native camera provider (five-sensor software ISP)
 Documentation=file:///usr/share/doc/nuxel/camera-provider.md
 After=nuxel-camera-runtime.service nuxel-audio-session.service
 Requires=nuxel-camera-runtime.service nuxel-audio-session.service
@@ -29,6 +33,14 @@ Type=simple
 # qualified native capture node.  The session user never gets direct /dev here.
 ExecStart=/usr/libexec/nuxel/nuxel_camera_provider.py
 # PipeWire core socket + session runtime.
+# Sensor role selection: exactly one qualified physical sensor is leased per
+# generation.  nuxel-camera-set-role rewrites this drop-in and restarts.
+Environment=NUXEL_CAMERA_ROLE=rear_main
+# Consumer-aware hardware gating: the published node stays alive for portal
+# discovery, but the physical sensor streams only while a PipeWire consumer is
+# linked; after this many idle seconds the VB2 is drained and STREAMOFF powers
+# the sensor down.  Set to 0 for the always-on Mission 12 behaviour.
+Environment=NUXEL_CAMERA_IDLE_STREAMOFF=5
 Environment=XDG_RUNTIME_DIR=/run/nuxel-wayland
 Environment=PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland
 Environment=PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native
@@ -49,7 +61,13 @@ ProtectHome=yes
 PrivateTmp=yes
 NoNewPrivileges=yes
 PrivateDevices=no
-ProtectKernelModules=yes
+# The provider's runtime lease transaction queries installed module paths
+# (modinfo) and drives i2c bind/unbind + CIS clock fences through sysfs.
+# ProtectKernelModules=yes makes kmod unable to resolve the qualified stack's
+# .ko files inside this unit's namespace (verified: modinfo "Module not found"
+# under the property), which kills every engine generation.  No module is ever
+# loaded or unloaded by this service; s5k-cis driver binding is not module
+# loading, so the gate is dropped here with evidence rather than worked around.
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
 LockPersonality=yes

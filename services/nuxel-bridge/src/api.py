@@ -2294,7 +2294,13 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                ("--setenv=PULSE_SERVER=unix:/run/user/0/pulse/native"
                 if is_flatpak else
                 "--setenv=PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native"),
-               "--setenv=PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland",
+               # MISSION-13: PipeWire clients resolve the core socket through
+               # PIPEWIRE_RUNTIME_DIR.  Flatpak sandboxes only mount the user's
+               # /run/user/1000 tree (and the session script links pipewire-0
+               # there), so flatpak apps must use that path; native apps keep
+               # the real compositor runtime directory directly.
+               ("--setenv=PIPEWIRE_RUNTIME_DIR=/run/user/1000" if is_flatpak
+                else "--setenv=PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland"),
                "--setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                "--setenv=HOME=%s" % home,
                "--setenv=XDG_DATA_HOME=%s/.local/share" % home]

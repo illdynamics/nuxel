@@ -40,7 +40,11 @@ MAX_CLIP = 32 * 1024 * 1024
 
 # Never interpolate external names or paths into a gst-launch description.
 PREVIEW = (
-    "pipewiresrc name=camera ! video/x-raw,format=NV12,width=2016,height=1512,framerate=30/1 ! videoconvert ! video/x-raw,format=I420 ! tee name=t "
+    # MISSION-13: the provider publishes 1920x1080 NV12 at the role's cadence
+    # (rear roles ~30 fps, front_aux 24 fps); negotiating fixed caps here broke
+    # every role but the old hardcoded rear-main mode.  Match format only and
+    # let GStreamer adapt geometry/cadence from the node's real caps.
+    "pipewiresrc name=camera ! video/x-raw,format=NV12 ! videoconvert ! video/x-raw,format=I420 ! tee name=t "
     "t. ! queue leaky=downstream max-size-buffers=1 ! jpegenc quality=90 ! "
     "appsink name=frames max-buffers=1 drop=true sync=false wait-on-eos=false"
 )
@@ -71,15 +75,22 @@ def authorize(record):
 
 def live_source(record):
     status = bridge_call("CameraStatus")
-    if (status.get("capture_verified") is not True or status.get("privacy_blocked") is not False
+    if (status.get("privacy_blocked") is not False
             or not bridge_call("CheckPermission", "camera:capture").get("granted")):
         raise RuntimeError("Camera unavailable or permission revoked")
-    if not record:
-        return None
-    device = bridge_call("CameraRecordingSource").get("device")
-    if not device or device.endswith(".monitor"):
-        raise RuntimeError("No permitted microphone. Check microphone privacy and input routing.")
-    return device
+    mic = None
+    if record:
+        device = bridge_call("CameraRecordingSource").get("device")
+        if not device or device.endswith(".monitor"):
+            raise RuntimeError("No permitted microphone. Check microphone privacy and input routing.")
+        mic = device
+    # MISSION-13 wake semantics: the provider STREAMOFFs the sensor after 5 s
+    # without a consumer, which leaves the bridge verification marker stale even
+    # though capture works.  Refusing here deadlocks the idle case (only a real
+    # consumer connection wakes the engine and refreshes the marker).  Report the
+    # verified flag instead; _start opens the stream first and confirms once real
+    # frames flow.
+    return {"verified": status.get("capture_verified") is True, "mic": mic}
 
 
 def save(kind, data):
@@ -144,6 +155,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         self._stream = self._temp = self._frame = None
         self._poll_id = 0
         self._recording = self._finishing = self._pending = False
+        self._unverified_wake = False
         self._status_id = GLib.timeout_add_seconds(15, self._refresh_status_line)
         self.connect("close-request", self._on_close)
         self.connect("notify::is-active", self._focus_changed)
@@ -265,7 +277,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         self._message.set_text("Checking permission…")
         self._async(lambda: authorize(record), self._start)
 
-    def _start(self, mic):
+    def _start(self, spec):
         self._pending = False
         if not self.is_active():
             self._fail("Return to Camera and tap Preview")
@@ -276,8 +288,10 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             from gi.repository import Gst, GstApp  # noqa: F401
             Gst.init(None)
             self._gst = Gst
+            mic = spec["mic"]
             self._mic = mic
             self._recording = bool(mic)
+            self._unverified_wake = not spec.get("verified")
             self._stream = Gst.parse_launch(PREVIEW + (RECORD if mic else ""))
             self._stream.get_by_name("camera").set_property("target-object", STREAM_NODE)
             if mic:
@@ -335,6 +349,8 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                                       if self._recording else "Live preview")
         if now - self._last_frame > 5:
             raise RuntimeError("Camera frames stalled")
+        if self._unverified_wake and now - self._started > 10:
+            raise RuntimeError("Camera unavailable")
         if not self._checking and now - self._checked > 1:
             self._checking = True
             self._async(lambda: live_source(self._recording), self._policy_checked)
@@ -345,10 +361,19 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             self._toggle_video()
         return True
 
-    def _policy_checked(self, mic):
-        if mic != self._mic:
+    def _policy_checked(self, spec):
+        if spec.get("mic") != self._mic:
             self._fail("Microphone routing changed")
             return
+        verified = bool(spec.get("verified"))
+        if not verified and not self._unverified_wake:
+            self._fail("Camera unavailable or permission revoked")
+            return
+        if verified and self._unverified_wake and self._frame is not None:
+            # Real frames are flowing and the bridge marker refreshed from them:
+            # the wake is confirmed by genuine capture, not assumed.
+            self._unverified_wake = False
+            self._verified = True
         self._checking = False
         self._checked = time.monotonic()
 

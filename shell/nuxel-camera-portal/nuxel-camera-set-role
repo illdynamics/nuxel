@@ -1,0 +1,64 @@
+#!/usr/bin/python3
+"""Switch the Nuxel camera provider to one of the five qualified sensor roles.
+
+Writes the role drop-in for nuxel-camera-provider.service, daemon-reloads and
+restarts the unit.  The new generation leases the selected physical sensor
+through nuxel-camera-runtime; conflicting endpoints are unbound by the runtime's
+guarded switch transaction, never forced online simultaneously.
+"""
+import argparse
+import os
+import subprocess
+import sys
+
+ROLES = ("rear_main", "rear_wide", "rear_tele", "front_main", "front_aux")
+UNIT = "nuxel-camera-provider.service"
+DROPIN_DIR = "/etc/systemd/system/%s.d" % UNIT
+DROPIN = DROPIN_DIR + "/role.conf"
+CALIBRATION_DIR = "/etc/nuxel/camera/calibration"
+PROFILES = {
+    "rear_main": "s5k2l4-rear-main.json",
+    "rear_wide": "s5k3p9-rear-ultrawide.json",
+    "rear_tele": "s5k3m3-rear-telephoto.json",
+    "front_main": "s5k3j1-front-main.json",
+    "front_aux": "s5k4ha-front-aux.json",
+}
+
+
+def current_role():
+    try:
+        out = subprocess.run(["systemctl", "show", UNIT, "--property=Environment"],
+                             capture_output=True, text=True, check=True).stdout
+    except subprocess.CalledProcessError:
+        return None
+    for part in out.split():
+        if part.startswith("NUXEL_CAMERA_ROLE="):
+            return part.split("=", 1)[1] or None
+    return None
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("role", nargs="?", choices=ROLES)
+    ap.add_argument("--show", action="store_true", help="print the active role")
+    args = ap.parse_args(argv)
+    if args.show:
+        print(current_role() or "rear_main (unit default)")
+        return 0
+    if not args.role:
+        ap.error("a role is required unless --show is given")
+    profile = os.path.join(CALIBRATION_DIR, PROFILES[args.role])
+    if not os.path.isfile(profile):
+        sys.exit("role %s has no calibration profile at %s" % (args.role, profile))
+    os.makedirs(DROPIN_DIR, mode=0o755, exist_ok=True)
+    with open(DROPIN, "w") as fh:
+        fh.write("# Written by nuxel-camera-set-role; do not edit by hand.\n"
+                 "[Service]\nEnvironment=NUXEL_CAMERA_ROLE=%s\n" % args.role)
+    subprocess.run(["systemctl", "daemon-reload"], check=True)
+    subprocess.run(["systemctl", "restart", UNIT], check=True)
+    print("camera provider role set to %s (%s)" % (args.role, profile))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

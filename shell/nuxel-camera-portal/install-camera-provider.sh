@@ -130,6 +130,20 @@ else
 fi
 install -Dm0644 "$GST_SRC_DIR/nuxel-tone-curve.h" /usr/include/nuxel/nuxel-tone-curve.h
 
+# Standard XDG Camera portal backend (one org.freedesktop.portal.Camera
+# implementation, backed by the canonical camera grant + the root provider).
+STAMP="${STAMP:-$(date +%Y%m%dT%H%M%S)}"
+DEST_CAMERA_IMPL="/usr/libexec/nuxel/nuxel-camera-portal-impl"
+backup "$DEST_CAMERA_IMPL"
+install -Dm0755 "$SRC_DIR/nuxel_camera_portal_impl.py" "$DEST_CAMERA_IMPL"
+install -Dm0644 "$SRC_DIR/xdg-desktop-portal/nuxel-camera.portal"     /usr/share/xdg-desktop-portal/portals/nuxel-camera.portal
+install -Dm0644 "$SRC_DIR/dbus/org.freedesktop.impl.portal.desktop.nuxel-camera.service"     /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.nuxel-camera.service
+install -Dm0644 "$SRC_DIR/systemd/nuxel-camera-portal-impl.service"     /etc/systemd/user/nuxel-camera-portal-impl.service
+
+# Role-selection CLI (root): rewrites the provider role drop-in and restarts.
+install -Dm0755 "$SRC_DIR/nuxel-camera-set-role" /usr/lib/nuxel/nuxel-camera-set-role
+ln -sfn /usr/lib/nuxel/nuxel-camera-set-role /usr/bin/nuxel-camera-set-role
+
 # systemd unit
 backup "$DEST_UNIT"
 install -Dm0644 "$SRC_DIR/systemd/nuxel-camera-provider.service" "$DEST_UNIT"
@@ -143,6 +157,11 @@ mkdir -p /run/nuxel-camera
 chmod 0755 /run/nuxel-camera
 
 systemctl daemon-reload
+# If xdg-desktop-portal was started before the camera portal descriptor existed,
+# it caches only a stubbed camera portal until it is restarted.  Restart the
+# session frontend after installing the descriptor (never the user's shells).
+systemctl --user daemon-reload 2>/dev/null || true
+systemctl --user restart xdg-desktop-portal.service 2>/dev/null || true
 
 if [ "${1:-}" = "--boot" ]; then
     systemctl enable nuxel-camera-provider.service

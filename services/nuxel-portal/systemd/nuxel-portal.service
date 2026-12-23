@@ -16,6 +16,10 @@ Type=simple
 ExecStart=/usr/bin/nuxel-portal
 Restart=on-failure
 RestartSec=5
+# MISSION 13: controlled restart/recovery qualification performs several
+# restart cycles in a row; do not trip the systemd 5-per-10s default limit.
+StartLimitIntervalSec=120
+StartLimitBurst=30
 # MEASURED (2026-08-19): the portal must run as the graphical 'nuxel' user
 # (uid 1000).  It forwards every consent request to org.nuxel.PhoshAgent on the
 # SESSION bus, and the user bus rejects cross-uid connections while root cannot
@@ -32,7 +36,13 @@ SupplementaryGroups=nuxel-notifications
 # Security hardening for portal daemon
 # relaxed from strict to full — GTK4/Wayland/DBus need /usr access
 ProtectSystem=full
-ProtectHome=yes
+# MISSION 13 (root cause): with this systemd 258 on the S10+ kernel, a
+# ProtectHome=yes unit receives an inaccessible /home mount that also makes
+# the per-user D-Bus socket inaccessible to nuxel-portal (PhoshAgent setup
+# then fails with EACCES and consent auto-denies).  read-only is the smallest
+# least-privilege correction endorsed by the consent agent, which already runs
+# under this setting and successfully claims org.nuxel.PhoshAgent.
+ProtectHome=read-only
 PrivateTmp=yes
 NoNewPrivileges=yes
 PrivateDevices=no
@@ -43,8 +53,13 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 RestrictRealtime=yes
 LockPersonality=yes
 
-# Portal needs D-Bus, GTK4, libadwaita, Wayland, and /var/lib/nuxel
-ReadWritePaths=/var/lib/nuxel/permissions /run/user
+# Portal needs D-Bus, GTK4, libadwaita, Wayland, and /var/lib/nuxel.
+# MISSION 13 (PWNAGE-M13): the portal is a system service that talks to the
+# user's persistent session bus.  Declare the exact per-user runtime directory
+# writable (systemd 258 creates a private rw bind); the old parent-path
+# `/run/user` did not make the nested /run/user/1000 visible.  Keep this path
+# before /var so the order is stable when units are regenerated.
+ReadWritePaths=/run/user/1000 /var/lib/nuxel/permissions
 ReadOnlyPaths=/etc/dbus-1 /usr/share
 
 # Session-bus access (the Phosh agent lives on the user bus).

@@ -643,6 +643,30 @@ def _serve(bus, bus_name, ttl=DEFAULT_TTL_SECONDS, buses=None):
     return bus_name_obj
 
 
+def _watch_ownership(claimed, loop):
+    """A recreated bus (session restart, dbus reload) leaves this process
+    holding a dead connection while systemd still reports it 'running': every
+    consent request then silently auto-denies on the portal's timeout and the
+    user never sees a prompt.  Verify name ownership periodically and quit so
+    Restart=always re-runs main() and re-claims on the fresh bus."""
+    def check():
+        for label, conn in claimed:
+            try:
+                owned = BUS_NAME in conn.list_names()
+            except Exception as exc:
+                LOG.warning("%s bus connection lost (%s); restarting to re-claim",
+                            label, exc)
+                loop.quit()
+                return False
+            if not owned:
+                LOG.error("no longer owning %s on the %s bus; restarting to re-claim",
+                          BUS_NAME, label)
+                loop.quit()
+                return False
+        return True
+    GLib.timeout_add_seconds(5, check)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Nuxel in-app permission consent surface")
     ap.add_argument("--ttl", type=float, default=DEFAULT_TTL_SECONDS)
@@ -668,17 +692,21 @@ def main(argv=None):
         except dbus.exceptions.DBusException as exc:
             LOG.warning("%s bus unavailable: %s", label, exc)
     keepalive = []
+    claimed = []
     for label, conn in connected:
         name = _serve(conn, label, ttl=args.ttl,
                       buses=[c for _, c in connected])
         if name is not None:
             keepalive.append(name)
+            claimed.append((label, conn))
     if not keepalive:
         LOG.error("could not own %s on any bus", BUS_NAME)
         return 1
     global _BUS_NAME_OBJ
     _BUS_NAME_OBJ = keepalive
-    GLib.MainLoop().run()
+    loop = GLib.MainLoop()
+    _watch_ownership(claimed, loop)
+    loop.run()
     return 0
 
 

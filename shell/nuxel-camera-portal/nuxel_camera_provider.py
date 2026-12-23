@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Nuxel native rear-main camera provider — calibrated software ISP.
+"""Nuxel native camera provider — calibrated software ISP, five sensor roles.
 
-This provider is the single physical producer for the qualified S5K2L4
-rear-main camera.  It reads genuine BA10/GRBG10 RAW frames from the native
+This provider is the single physical producer for the qualified camera stack:
+one leased sensor role per service generation (rear_main S5K2L4, rear_wide
+S5K3P9, rear_tele S5K3M3, front_main S5K3J1, front_aux S5K4HA).  It reads genuine BA10/GRBG10 RAW frames from the native
 ``exynos9820-csis`` V4L2 node and feeds them through a bounded GStreamer
 software-ISP graph: Bayer demosaic -> black-level/colour calibration ->
 orientation/scale -> RGB/YUV conversion -> PipeWire and/or JPEG recording.
@@ -10,9 +11,9 @@ orientation/scale -> RGB/YUV conversion -> PipeWire and/or JPEG recording.
 Design rules:
   * Native Linux only: no Android HAL, libhybris, fake frames, videotestsrc,
     post-hoc static images or permission bypasses.
-  * The qualified rear-main capture node is the default ``/dev/video0`` and
-    its expected sensor is S5K2L4.  The service opens only that node and the
-    qualified sensor/CSIS subdevices.
+  * Each role's calibration profile names its own capture node and Samsung
+    part number; the provider identity-validates the profile before opening
+    anything and leases the sensor through nuxel-camera-runtime.
   * FORMAT negotiation is explicit and bounded to the qualified 2016x1512
     BA10/GRBG10 contract.  Output scaling is a software-ISP operation, not a
     fabricated sensor mode.
@@ -97,6 +98,26 @@ DEFAULT_CALIBRATION = {
 }
 DEFAULT_CALIBRATION_PATH = "/etc/nuxel/camera/m12-calibration.json"
 
+# Mission 13: five-sensor role architecture.  Each qualified physical sensor
+# has its own calibration profile under the root-owned state directory; the
+# provider selects exactly one role per service generation and leases it
+# through nuxel-camera-runtime, so conflicting endpoints (shared CIS clocks /
+# sub-camera mux) are never forced online simultaneously.
+CALIBRATION_DIR = "/etc/nuxel/camera/calibration"
+RUNTIME_BIN = "/usr/lib/nuxel/nuxel-camera-runtime"
+SENSOR_ROLES = {
+    "rear_main": ("s5k2l4-rear-main.json", "S5K2L4"),
+    "rear_wide": ("s5k3p9-rear-ultrawide.json", "S5K3P9"),
+    "rear_tele": ("s5k3m3-rear-telephoto.json", "S5K3M3"),
+    "front_main": ("s5k3j1-front-main.json", "S5K3J1"),
+    "front_aux": ("s5k4ha-front-aux.json", "S5K4HA"),
+}
+DEFAULT_ROLE = (os.environ.get("NUXEL_CAMERA_ROLE") or "rear_main").strip()
+# Consumer-aware hardware gating grace seconds.  0 keeps the qualified
+# Mission 12 always-on sensor behaviour; >0 streams the physical sensor only
+# while a PipeWire consumer is linked to the published node.
+IDLE_STREAMOFF_SECONDS = int(os.environ.get("NUXEL_CAMERA_IDLE_STREAMOFF") or 0)
+
 # V4L2 CID values (from linux/videodev2.h).
 V4L2_CID_EXPOSURE = 0x00980911
 V4L2_CID_ANALOGUE_GAIN = 0x009e0903
@@ -153,6 +174,56 @@ def load_calibration(path=DEFAULT_CALIBRATION_PATH):
     except (TypeError, ValueError, OverflowError):
         return dict(DEFAULT_CALIBRATION)
     return out
+
+
+def load_role_calibration(role):
+    """Load and identity-validate the calibration profile for one sensor role.
+
+    Mirrors the Mission 12 qualsensor-rel contract: the profile must name the
+    requested role, carry the expected Samsung sensor part number and point at
+    an existing capture node.  A mismatch is a hard error, never a silent
+    substitution of another physical sensor.
+    """
+    if role not in SENSOR_ROLES:
+        raise ProviderError("unknown camera role %r (known: %s)"
+                            % (role, ", ".join(sorted(SENSOR_ROLES))))
+    profile_name, expected_sensor = SENSOR_ROLES[role]
+    path = os.path.join(CALIBRATION_DIR, profile_name)
+    doc = _read_json(path, None)
+    if not isinstance(doc, dict):
+        raise ProviderError("missing or malformed role calibration %s" % path)
+    if str(doc.get("role", "")).strip() != role:
+        raise ProviderError("profile %s names role %r, expected %r"
+                            % (path, doc.get("role"), role))
+    if str(doc.get("sensor", "")).strip().upper() != expected_sensor:
+        raise ProviderError("profile %s names sensor %r, expected %s"
+                            % (path, doc.get("sensor"), expected_sensor))
+    capture = str(doc.get("capture", "")).strip()
+    if not capture or not os.path.exists(capture):
+        raise ProviderError("profile %s capture node %r does not exist"
+                            % (path, capture))
+    try:
+        width = int(doc["width"])
+        height = int(doc["height"])
+    except (KeyError, TypeError, ValueError):
+        raise ProviderError("profile %s lacks a valid capture geometry" % path)
+    cal = dict(DEFAULT_CALIBRATION)
+    for key, value in doc.items():
+        cal[key] = value
+    try:
+        cal["black_level"] = max(0, min(1023, int(cal.get("black_level", 64))))
+        cal["white_level"] = max(cal["black_level"] + 1,
+                                 min(1023, int(cal.get("white_level", 1023))))
+        for key in ("red_gain", "green_gain", "blue_gain"):
+            cal[key] = max(0.25, min(4.0, float(cal.get(key, 1.0))))
+        cal["exposure"] = max(2, min(65535, int(cal.get("exposure", 1024))))
+        cal["gain"] = max(1, min(4096, int(cal.get("gain", 128))))
+        cal["scale_width"] = max(160, min(4096, int(cal.get("scale_width", width))))
+        cal["scale_height"] = max(120, min(4096, int(cal.get("scale_height", height))))
+    except (TypeError, ValueError, OverflowError):
+        raise ProviderError("profile %s has invalid calibration values" % path)
+    cal["_role"] = role
+    return cal
 
 
 def _ensure_capture_marker(active):
@@ -566,17 +637,22 @@ def _resolve_sensor_subdev(cal):
     return str(cal.get("subdev", SENSOR_DEV))
 
 
-def _run_native_engine(isp_bin, node_name, width, height, output_format,
-                       orientation, calibration, frames):
-    """Run the native C capture+ISP+PipeWire engine and report honest results.
+def _engine_argv(isp_bin, node_name, width, height, calibration, frames, role):
+    """Build one engine generation's argv under the runtime switch lease.
 
-    The engine owns /dev/video0, demosaics with the integer-LUT path, publishes
-    org.nuxel.Camera.main and refreshes the verified marker per frame.  This
-    process just supervises it and translates exit statistics.
+    Positional contract (nuxel-isp.c main): out_w out_h black white r g b
+    node max_frames marker src_w src_h device.  Flags (--ae/--subdev/
+    --src-fps/--out-fps/--idle-streamoff) are separated by the engine itself,
+    so they never shift the positional indices.
+
+    When nuxel-camera-runtime is installed the generation runs inside
+    ``runtime --switch ROLE --command ...``: the runtime leases the sensor
+    (fencing the kernel handoff, unbinding conflicting peers, verifying the
+    approved manifest and refusing live previous owners) and passes the lease
+    fd to the engine.  Without the runtime binary the engine opens its node
+    directly (qualified Mission 12 rear-main path).
     """
-    import subprocess
-    cal = calibration or load_calibration()
-    marker = VERIFIED_MARKER
+    cal = calibration or load_role_calibration(role or DEFAULT_ROLE)
     argv = [
         isp_bin,
         str(int(width)), str(int(height)),
@@ -585,7 +661,11 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
         "%.6f" % float(cal["blue_gain"]),
         node_name,
         str(int(frames or 0)),
-        marker,
+        VERIFIED_MARKER,
+        # Source capture geometry + node from the role profile (Mission 13:
+        # five sensors, not just the hardcoded rear-main defaults).
+        str(int(cal.get("width", WIDTH))), str(int(cal.get("height", HEIGHT))),
+        str(cal.get("capture", "/dev/video0")),
     ]
     # Bounded native AE/AWB (Mission 12 Phase 2): opt-in via calibration so
     # the measured sensor ranges drive the real V4L2 exposure/gain controls.
@@ -595,28 +675,50 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
     if cal.get("auto_exposure") or cal.get("auto_white_balance"):
         argv += ["--ae"]
         argv += ["--subdev", _resolve_sensor_subdev(cal)]
-    # Deliberate frame-rate conversion (Mission 12 Phase D): when the sensor
-    # mode runs faster than the 30 fps preview cadence (S5K3P9: 60 fps) the
-    # engine decimates source frames and accounts for them as intentional
-    # conversions instead of letting the 12-slot ring overflow into sequence
-    # gaps.
+    # Deliberate frame-rate conversion (Mission 12 Phase D): a source faster
+    # than the 30 fps preview cadence (S5K3P9: 60 fps) is decimated by the
+    # engine and accounted as intentional conversions.  A slower qualified
+    # source (S5K4HA front auxiliary: 24 fps native) publishes at its true
+    # cadence via --out-fps instead of being padded to 30.
     try:
         src_fps = int(cal.get("fps", 0) or 0)
     except (TypeError, ValueError):
         src_fps = 0
     if src_fps > 30:
         argv += ["--src-fps", str(src_fps)]
-    env = dict(os.environ)
-    env.setdefault("XDG_RUNTIME_DIR", "/run/nuxel-wayland")
-    env.setdefault("PIPEWIRE_RUNTIME_DIR", "/run/nuxel-wayland")
-    env.setdefault("PULSE_SERVER", "unix:/run/nuxel-wayland/pulse/native")
+    elif 0 < src_fps < 30:
+        argv += ["--out-fps", str(src_fps)]
+    if IDLE_STREAMOFF_SECONDS > 0:
+        argv += ["--idle-streamoff", str(int(IDLE_STREAMOFF_SECONDS))]
+    if role and os.path.isfile(RUNTIME_BIN) and os.access(RUNTIME_BIN, os.X_OK):
+        return [RUNTIME_BIN, "--switch", role, "--command"] + argv
+    return argv
+
+
+def _run_native_engine(isp_bin, node_name, width, height, output_format,
+                       orientation, calibration, frames, role=None):
+    """Run one native engine generation and report honest results.
+
+    The engine owns the capture node, demosaics with the integer-LUT path,
+    publishes org.nuxel.Camera.main and refreshes the verified marker per
+    frame.  This process supervises it and translates exit statistics into a
+    (stats, stopped, rc, err) tuple so the caller can distinguish a clean
+    shutdown request from a genuine engine crash or starvation exit.
+    """
+    import subprocess
+    cal = calibration or load_role_calibration(role or DEFAULT_ROLE)
+    role = role or cal.get("_role") or cal.get("role") or DEFAULT_ROLE
+    argv = _engine_argv(isp_bin, node_name, width, height, cal, frames, role)
     clear_verified_marker()
     _ensure_capture_marker(True)
     proc = None
     stopped = False
     try:
-        proc = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE)
+        # The engine's live logs (AE convergence, idle gating, frame stats)
+        # stream straight into the provider journal; the final "isp:" stats
+        # line is duplicated on stdout by the engine for post-exit parsing.
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                                stderr=None)
         try:
             proc.wait()
         except _StopRequested:
@@ -631,7 +733,7 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
             except Exception:
                 proc.kill()
                 proc.wait()
-        err = proc.stderr.read().decode("utf-8", "replace")
+        err = (proc.stdout.read() or b"").decode("utf-8", "replace") if proc.stdout else ""
     finally:
         if proc is not None and proc.poll() is None:
             proc.terminate()
@@ -646,6 +748,7 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
     stats = {"frames": 0, "gaps": 0, "converted": 0, "src_frames": 0, "src_fps": 0,
              "fps": 0.0, "wall": 0.0, "output_format": "NV12",
              "orientation": orientation, "scale": [width, height],
+             "role": role, "sensor": cal.get("sensor"),
              "calibration": cal, "seq_gaps": 0}
     marker_doc = _read_json(VERIFIED_MARKER, None)
     if isinstance(marker_doc, dict):
@@ -673,9 +776,54 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
                     stats["seq_gaps"] = int(m.group(2))
                     stats["wall"] = float(m.group(3))
                     stats["fps"] = float(m.group(4))
-    if not stopped and proc.returncode not in (0, -15):  # -15 = SIGTERM on clean stop
-        raise ProviderError("native ISP engine exited rc=%d: %s" % (proc.returncode, err.strip()))
-    return stats
+    return stats, stopped, proc.returncode, err
+
+
+def _supervise_native_engine(isp_bin, node_name, width, height, output_format,
+                             orientation, calibration, frames, role):
+    """Run engine generations under the runtime lease with bounded crash recovery.
+
+    Each generation acquires the switch lease through nuxel-camera-runtime;
+    when the engine exits on its own (crash, starvation after the 30 s
+    timeout budget, or a completed one-shot frame count) the lease is released
+    and a fresh generation re-acquires it.  A persistently failing sensor
+    escalates to ProviderError so systemd can mark the unit failed instead of
+    hot-looping forever.
+    """
+    max_consecutive = 8
+    consecutive = 0
+    restarts = 0
+    while True:
+        stats, stopped, rc, err = _run_native_engine(
+            isp_bin, node_name, width, height, output_format, orientation,
+            calibration, frames, role)
+        if stopped:
+            stats["restarts"] = restarts
+            return stats
+        # A one-shot bounded request that completed its frame budget is done.
+        if rc == 0 and int(frames or 0) > 0:
+            stats["restarts"] = restarts
+            return stats
+        consecutive += 1
+        tail = " | ".join(err.strip().splitlines()[-3:]) if err else ""
+        sys.stderr.write(
+            "nuxel-camera-provider: engine generation ended rc=%s (%s); "
+            "restarting in 2s [%d/%d]\n" % (rc, tail, consecutive, max_consecutive))
+        sys.stderr.flush()
+        if consecutive >= max_consecutive:
+            raise ProviderError(
+                "native ISP engine failed %d consecutive generations; last rc=%s: %s"
+                % (consecutive, rc, tail))
+        try:
+            time.sleep(2)
+        except _StopRequested:
+            # A shutdown request arrived during the restart backoff: unwind
+            # cleanly instead of letting the signal exception escape as a
+            # traceback + failed unit.
+            stats["stopped_by_signal"] = True
+            stats["restarts"] = restarts
+            return stats
+        restarts += 1
 
 
 def _install_shutdown_handlers():
@@ -691,19 +839,36 @@ def _install_shutdown_handlers():
 def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
                  frames=0, out=None, output_format="NV12",
                  scale_width=WIDTH, scale_height=HEIGHT,
-                 orientation=None, calibration_path=DEFAULT_CALIBRATION_PATH):
-    import gi
-    gi.require_version("Gst", "1.0")
-    gi.require_version("GstApp", "1.0")
-    from gi.repository import Gst
+                 orientation=None, calibration_path=DEFAULT_CALIBRATION_PATH,
+                 role=None):
     _install_shutdown_handlers()
-    calibration = load_calibration(calibration_path)
+    # Fail closed on the root-owned privacy policy before any hardware is
+    # touched (Mission 13: this gate now also covers the native engine path).
+    if privacy_blocked():
+        raise ProviderError("camera privacy policy blocks capture (%s)" % PRIVACY_POLICY)
+    role = (role or DEFAULT_ROLE).strip()
+    if role not in SENSOR_ROLES:
+        raise ProviderError("unknown camera role %r" % role)
+    calibration = load_role_calibration(role)
     orientation = orientation or calibration["orientation"]
-    # Prefer the calibration's output scale so the sustained preview is 1080p,
+    # Prefer the calibration's output scale so the sustained preview matches
+    # the qualified target (rear: 1920x1080, front roles: portrait 1080x1920),
     # unless the caller passed an explicit narrower resolution.
     if scale_width == WIDTH and scale_height == HEIGHT:
         scale_width = int(calibration.get("scale_width", WIDTH))
         scale_height = int(calibration.get("scale_height", HEIGHT))
+    isp_bin = _native_isp_binary()
+    if isp_bin and _native_engine_preferred():
+        return _supervise_native_engine(isp_bin, node_name, scale_width,
+                                        scale_height, output_format, orientation,
+                                        calibration, frames, role)
+    if role != "rear_main":
+        raise ProviderError(
+            "role %s requires the native ISP engine (nuxel-isp not installed)" % role)
+    import gi
+    gi.require_version("Gst", "1.0")
+    gi.require_version("GstApp", "1.0")
+    from gi.repository import Gst
     pipeline, appsrc = build_pipeline(
         node_name, scale_width, scale_height, output_format, orientation, calibration)
     processed = pipeline.get_by_name("processed")
@@ -733,17 +898,6 @@ def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
 
     processed.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, on_processed)
     clear_verified_marker()
-
-    # Native ISP fast path (Mission 12): when the compiled C engine is installed,
-    # it owns capture + demosaic + PipeWire publication in one process and writes
-    # the genuine RAW SHA-256 verified marker itself, avoiding the Python 6 MB/frame
-    # copy that limited the software fallback to ~13 fps.  The engine preserves the
-    # same fail-closed privacy contract (this provider only runs it after passing
-    # privacy_blocked()).  Fall back to the in-process Python graph when absent.
-    isp_bin = _native_isp_binary()
-    if isp_bin and _native_engine_preferred():
-        return _run_native_engine(isp_bin, node_name, scale_width, scale_height,
-                                  output_format, orientation, calibration, frames)
 
     source = Raw10Source(device)
     raw_seen = 0
@@ -923,6 +1077,9 @@ def main(argv=None):
     ap.add_argument("--height", type=int, default=HEIGHT)
     ap.add_argument("--orientation", choices=("clockwise", "counterclockwise", "180", "none"))
     ap.add_argument("--calibration", default=DEFAULT_CALIBRATION_PATH)
+    ap.add_argument("--role", default=os.environ.get("NUXEL_CAMERA_ROLE") or "rear_main",
+                    choices=tuple(SENSOR_ROLES),
+                    help="qualified physical sensor role to lease and stream")
     ap.add_argument("--photo", help="write one real JPEG still to this path")
     ap.add_argument("--out", help="optional private diagnostic directory")
     ap.add_argument("--selftest-json", action="store_true")
@@ -937,7 +1094,7 @@ def main(argv=None):
         result = run_provider(args.device, args.node_name, args.frames,
                               Path(args.out) if args.out else None,
                               args.output_format, args.width, args.height,
-                              args.orientation, args.calibration)
+                              args.orientation, args.calibration, role=args.role)
         print(json.dumps(result, sort_keys=True))
     except (ProviderError, OSError) as exc:
         sys.exit("camera provider failed: %s" % exc)
