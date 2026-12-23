@@ -1,98 +1,120 @@
-# OPERATION XLIX — FLASHBANG SATELLITE EXTINCTION
+# OPERATION LI — ONYX SATELLITE RESET EXTINCTION
+## VIVA LA BAMELLITE — FROM MEIF RESET TO FULLY NATIVE SATELLITE POSITIONING
 
-## VIVA LA BAMELLITE — TOTAL NATIVE GNSS FINISHER
+**ACTION ONLY. CONTINUOUS EXECUTION. SINGLE-MINDED BLOCKER EXTINCTION. NO HALF-ASSING. NO VOLUNTARY CHECKPOINT-ONLY FINISHES.**
 
-**ACTION ONLY. CONTINUOUS EXECUTION. NO HALF-ASSING. NO VOLUNTARY PREMATURE STOPPING. NO CHECKPOINT-ONLY FINISHES.**
+You are ONYX, the local autonomous engineering agent responsible for finishing the entire native Nuxel GPS/GNSS subsystem.
 
-You are FLASHBANG, the final implementation and physical acceptance agent responsible for completing the entire native Nuxel GPS/GNSS subsystem.
+Flashbang has completed Operation L and isolated a substantially narrower protocol blocker.
+
+Your immediate job is to make the receiver leave MEIF_STATE_RESET, complete genuine receiver initialization, acquire real satellites and obtain a genuine autonomous native GPS fix.
+
+Afterward, finish every remaining production, application, privacy and persistence requirement.
 
 You are not a planning agent.
 You are not a reporting agent.
 You are not preparing another handover.
 
-Your job is to make the hardware work, obtain genuine satellite positioning, integrate every application, finish every supported configuration option and prove production persistence.
+**THE BLOQQAH IS THE JOB.**
 
+- Agent: ONYX (`cslt`)
 - Worktree: `~/x/nuxel-pwn-gnss-final`
 - Branch: `cs/pwn-gnss-final`
 - PR: #127
-- Latest reported checkpoint: `33a2f5c7`
-- Target: Samsung Galaxy S10+ SM-G975F / beyond2lte
+- Starting checkpoint: `e92020a1`
+- Device: Samsung Galaxy S10+ SM-G975F / beyond2lte
 - SoC: Exynos 9820
 - GNSS: Broadcom BCM47752
+- Matched vendor reference: G975FXXS9DTK9
 
 **ZERO ANDROID USERSPACE DEPENDENCIES.**
 
 ---
 
-## 00 — RECOVER THE EXACT XLVIII CHECKPOINT
+## 00 — RECOVER OPERATION L WITHOUT RESTARTING THE INVESTIGATION
 
-Read and reconcile:
+Read the latest relevant evidence:
 
-- Latest execution log `pwn-gps-run(9).log`, wherever available.
-- Latest current-state document.
-- Latest implementation plan.
-- Original acceptance matrix.
-- Operations XLVI, XLVII and XLVIII.
-- Latest experiment scripts and physical results.
-- Latest two evidence commits.
-- Actual Git HEAD and remote branch.
-- Actual deployed source hashes.
-- Actual handset kernel and service state.
-- Actual MCU firmware generation.
-- Active diagnostic overrides.
+- `pwn-gps-run(20261223-122333).log`
+- `pwn-gnss-final-current-state(20261223-122330).md`
+- `pwn-gps.md`
+- Latest Operation L evidence ledger.
+- Commits `744ea9ac`, `087ccd38`, `e92020a1`.
+- Current deployed production source.
+- Current handset and firmware-generation state.
 
-Use the latest verified checkpoint rather than repeatedly reconstructing the entire historical investigation.
+The current-state document may lag behind the latest run log. Reconcile against actual Git HEAD, deployed hashes and physical evidence.
 
-### Established achievements to preserve
+The previous run log is enormous. Do not load it indiscriminately into context. Use targeted searches, the final summary, experiment identifiers and relevant disassembly ranges.
 
-- Native BBD transport.
-- Native shared MCU ownership.
-- Adaptive polling and low idle CPU consumption.
-- Physical transport qualification: 120/120 correlated exchanges over 306.4 seconds.
-- No assertions, RX-zero storms or resets during that qualification.
-- Reproducible RPC-28 navigation activation.
-- Genuine RPC-31 application responses.
-- Reproducible small MEIF application transactions.
-- Native navigation engine independently validated against RTKLIB.
-- Existing acquisition lifecycle infrastructure.
-- Native location provider infrastructure.
-- Location source policy.
-- Quick Settings integration.
-- Weather privacy and lease corrections.
-- Previous 345-test GNSS/orientation regression pass.
-- Previous 242-test location-related regression pass.
+Preserve all existing uncommitted owner changes.
 
-### Latest XLVIII findings
+### Previously established achievements
 
-Small MEIF transactions now produce repeated genuine receiver responses across multiple envelope serial values.
+- Corrected malformed bare-RPC assertion trigger.
+- RPC-0, RPC-1 and RPC-58 use zero-byte payloads.
+- RPC-30 navigation data retains its required u16 length prefix.
+- 120/120 correlated small-RPC exchanges over 306.4 seconds.
+- 39/39 corrected physical exchanges during Operation XLIX.
+- Native receiver parameter serialization.
+- Validated 1000+94-byte fragmentation.
+- Native positioning engine independently validated offline against RTKLIB.
+- Existing native location, permissions, Settings, Quick Settings and application infrastructure.
 
-The previous interpretation of NACK `0x016c` was incorrect: investigate and preserve the corrected illegal-length interpretation.
+### New Operation L achievements
 
-The remaining initialization problem is now concentrated around the full receiver startup transaction:
+Commit `744ea9ac`:
 
-- Receiver initialization payload: 1072 bytes.
-- Encoded MEIF frame: approximately 1094 bytes.
-- Previously fragmented into 1000 + 94 bytes.
-- No genuine initialization acceptance observed.
-- Receiver becomes temporarily unresponsive for approximately 20–30 seconds.
-- Ordinary RPC-1 state queries subsequently recover.
+- Corrected NACK-driven MEIF synchronization.
+- Matched DTK9 `GlMeMeifCodec::SetInputPacket`, addresses `0x486a80–0x486ac0`, proves reason-0 NACK synchronization uses buffer byte 5.
+- This is the high byte of the reply's `rx_serial` u16, corresponding to the logged chip-received sequence.
+- The NACK detail echoes the rejected host serial.
+- The previous detail-based rewind from `38daa6e4` was incorrect.
+- `GlPe_MeIfImpl::+0x26` / `GetSerial` belongs to a separate serial domain.
+- Production `_gnss_sync_meif_serial` corrected.
+- Optional bounded wait window added for version/init.
+- 353 GNSS and orientation regression tests passed.
+- Bridge and transport deployed, reported hash prefixes `4888feef` and `ce163847`.
 
-These are observed symptoms, not proof of the underlying cause.
+Commit `087ccd38`:
 
-Full serial synchronization remains incompletely verified, but blind serial sweeps are no longer the primary investigation strategy.
+- MEIF ERROR `0x1007` decoded as `Unsupported message 0x%04x received`.
+- Argument is sub-block `0x8002`.
+- On a fresh generation after RPC-28 Start(1) alone, serials 1, 2 and 3 passed the serial gate.
+- Corresponding reply sequence fields advanced through `0x0101`, `0x0202`, `0x0303`.
+- Each reached the application layer and returned `0x1007`.
+- The existing passctrl/NVRAM chain instead caused NACKs or silence.
 
-The latest run produced evidence commits, not a deployed production correction.
+Commit `e92020a1`:
 
-Your job is to convert that evidence into working native production code.
+- STATE_REPORT decoded using matched `meif_state_report_msg` at `0x47e420`.
+- Current MEIF state: `0x0000`, RESET.
+- Requested state: `0x000a`, PASSTHROUGH.
+- Recorded state reports never demonstrated a transition out of RESET.
+
+Last reported physical state:
+
+- Kernel #18.
+- Boot ID `acc5a30a-2d49-4a83-9819-2b08867fb0f9`.
+- Firmware generation `:2:1797980313.2679148`.
+- Firmware loaded.
+- Shared SSP bridge active.
+- Accelerometer and gyroscope streaming.
+- No reset during the latest 0x8002 trials.
+
+These are historical starting observations. Verify current reality before sending hardware traffic.
+
+**DO NOT REOPEN THE ENTIRE TRANSPORT INVESTIGATION WITHOUT NEW CONTRADICTORY EVIDENCE.**
 
 ---
 
-## 01 — OWNER AUTHORIZATION
+## 01 — OWNER AUTHORIZATION AND HARDWARE SAFETY
 
-The owner authorizes all necessary scoped engineering actions required to finish this mission:
+The owner authorizes all necessary scoped engineering actions:
 
 - Source inspection and modification.
-- Reverse engineering of matched owner-local vendor artifacts.
+- Reverse engineering of matched owner-local vendor binaries and firmware.
+- Offline emulation and reference harnesses.
 - Native protocol implementation.
 - Compilation and deployment.
 - SSH and ADB operations.
@@ -100,359 +122,416 @@ The owner authorizes all necessary scoped engineering actions required to finish
 - Controlled MCU recovery.
 - Verified firmware loading.
 - Service installation and restart.
-- Kernel changes and compilation.
-- Verified boot-image flashing when genuinely necessary.
-- Controlled reboot into recovery or normal operation.
+- Kernel changes where causally required.
+- Verified boot-image flashing.
+- Controlled normal or recovery reboot.
 - Application installation and graphical testing.
-- Settings and Quick Settings implementation.
+- Settings and Quick Settings changes.
 - GeoClue and Flatpak integration.
 - Permission enforcement.
-- Production packaging.
 - Regression testing.
+- Production packaging.
 - Scoped Git commits and pushes.
 
-Coordinate with parallel camera, fingerprint and sensor agents.
+Coordinate disruptive hardware operations with parallel camera, fingerprint and sensor agents.
 
-Do not overwrite their work.
+Preserve CMA 256 MB and all newer validated hardware improvements.
 
-Do not flash an obsolete kernel or remove their improvements.
+Prefer live deployment. Avoid unnecessary kernel rebuilds and handset reboots.
 
-Preserve CMA 256 MB and all newer validated hardware changes.
+Use the Mac for suitable builds and analysis. Use the handset or available Linux build environment for Linux-specific components when necessary.
 
-Prefer live deployment over unnecessary reboots.
-
-Maintain verified rollback images, correct partition identification and recovery readiness.
+Maintain verified rollback images and recovery readiness.
 
 Never interrupt active flashing.
 
-Do not perform speculative persistent firmware, EFS, calibration or NVRAM mutations.
+Never perform speculative persistent firmware, EFS, calibration or NVRAM mutations.
 
 Do not bypass security boundaries.
 
-Do not introduce Android userspace dependencies.
+Vendor binaries are offline analysis references only.
 
-Do not fabricate hardware results.
+Never fabricate hardware evidence.
 
 ---
 
-## 02 — PRIMARY HYPERFOCUS: DESTROY THE 1072-BYTE INIT0 BLOQQAH
+## 02 — PRIMARY HYPERFOCUS: EXTINGUISH MEIF_STATE_RESET
 
-The immediate objective is genuine receiver acceptance of the complete initialization lifecycle.
+This is your primary engineering objective.
 
-Stop treating every failure as an unexpected-serial problem.
+Do not spend the next session improving Maps, writing additional plans or expanding unrelated regression suites while the receiver remains in RESET.
 
-Stop repeating unchanged experiments.
+The receiver can communicate. The serial gate can pass. Application traffic reaches a genuine receiver handler.
 
-Recover the exact matched vendor contract for the large receiver initialization transaction.
+The unresolved question is:
 
-Inspect the matched DTK9 `gpsd`, `lhd` and relevant supporting artifacts.
+**WHAT EXACT EVENT, COMMAND, PREREQUISITE OR STATE TRANSITION DOES THE RECEIVER REQUIRE TO LEAVE RESET?**
 
-Trace the complete transaction from the receiver-parameter producer through every serialization, framing, transport and completion layer.
+The current evidence suggests the existing passctrl sequence is incomplete, incorrect or executed in the wrong lifecycle state.
 
-Investigate:
+This is a hypothesis to resolve, not an established root cause.
 
-- `GlMeSrdReceiverParametersProgrammer`.
-- `GlMeMeifCodec`.
-- `WrapPacketAndSend`.
-- `SetInputPacket`.
-- `GlLhdInterface::SendMessage`.
-- `LhdAsicCom`.
-- `RpcTxNavigation`.
-- `esw_wait4initasic`.
-- BRI startup.
-- ASIC initialization.
-- Navigation activation and completion.
-- Required read-only NVRAM configuration.
-- RF subtype selection.
-- Reliable transport framing.
+### 02.1 — Recover the actual vendor startup state machine
 
-### A. Verify the initialization payload
+Trace the matched DTK9 host binaries:
 
-Recover and verify:
+- `gpsd`
+- `lhd`
+- Relevant supporting libraries.
 
-- Exact producer.
-- Exact destination.
-- Exact payload length.
-- Exact message identifier.
-- Exact field layout.
-- Required receiver parameters.
-- Required hardware-specific values.
-- Required checksums.
-- Required alignment.
-- Required byte order.
-- Required preceding transactions.
-- Required following transactions.
+Prioritize:
 
-Determine whether the 1072-byte payload is:
+- `GlMeMeifCodec`
+- `GlMeMeifCodec::SetInputPacket`
+- `GlMe_MeIfImpl::meif_state_report_msg`
+- `GlMe_MeIfImpl::meif_nack_msg`
+- `GlMe_MeIfImpl` initialization and state transitions
+- `MEIF_CONTROL_MSG`
+- `MEIF_STATE_REPORT_MSG`
+- `MEIF_PASS_THRU_MODE_MSG`
+- `MEIF_PASS_THRU_RESOURCE_CONTROL_MSG`
+- `GlLhdInterface::SendMessage`
+- `LhdAsicCom`
+- `RpcTxNavigation`
+- `esw_wait4initasic`
+- Receiver startup and reset completion callbacks.
 
-- One complete receiver initialization message.
-- A collection of independently framed parameter messages.
-- An intermediate serialization buffer.
-- A transaction requiring multiple application-level records.
-- A payload requiring additional metadata or completion events.
+Recover the complete MEIF state enumeration from the matched binary.
 
-Do not assume the existing interpretation is correct.
+Identify:
 
-### B. Recover the exact fragmentation contract
+- RESET entry conditions.
+- RESET exit conditions.
+- Mandatory intermediate states.
+- State-control message identifiers.
+- Message direction.
+- Actual payload structure.
+- Required resource-control operations.
+- Required acknowledgements.
+- Asynchronous completion events.
+- State-transition timeouts.
+- Whether host and receiver maintain distinct state machines.
+- Whether PASSTHROUGH is genuinely required for 0x8002 traffic.
+- Whether another operational state is required instead.
 
-Determine the actual relationship between:
+Do not assume the previous requested PASSTHROUGH state is necessarily the correct destination.
 
-- Application payload size.
-- MEIF frame size.
-- Byte-stuffing expansion.
-- RPC-30 Data payload size.
-- RPC-31 Burst semantics.
-- Reliable BBD frame size.
-- Physical SPI transfer size.
-- Fragment boundaries.
-- Reassembly state.
-- Flow-control state.
-- ACK/NACK behavior.
-- Navigation transaction state.
+Follow the actual matched vendor contract.
 
-Specifically investigate whether the previous 1000 + 94 byte split is valid.
+### 02.2 — Audit the existing passctrl frame
 
-Recover the exact matched implementation behavior for large messages.
+The existing experimental control frame was:
 
-Determine whether fragments require:
+`a593 0300080003000a001800 a568`
 
-- Independent RPC records.
-- A shared transaction identifier.
-- Explicit continuation metadata.
-- Intermediate acknowledgement.
-- Receiver flow-control permission.
-- A final completion marker.
-- A separate navigation Complete transition.
+Determine exactly what every field means.
 
-Do not invent fragmentation semantics.
+Recover whether this frame:
 
-Do not treat RPC-24 assertion notifications as continuation credits.
+- Requests a state transition.
+- Reports a state.
+- Configures a resource.
+- Acknowledges an earlier request.
+- Has the wrong message direction.
+- Requires a prerequisite.
+- Uses the wrong control opcode.
+- Has incorrect transaction boundaries.
+- Is valid but incomplete.
 
-### C. Recover the exact initialization ordering
+A transport ACK does not prove that the receiver executed the intended transition.
 
-Determine the mandatory ordering of:
+A STATE_REPORT containing requested state PASSTHROUGH does not prove the receiver entered PASSTHROUGH.
+
+Do not repeat this frame unchanged unless it is part of a newly justified complete sequence.
+
+### 02.3 — Recover a byte-exact reference startup sequence
+
+Where static inspection is insufficient, construct or extend the existing isolated vendor-reference harness.
+
+Use the matched binaries to recover:
+
+- Constructor-initialized state.
+- Initial outbound message sequence.
+- State-machine callbacks.
+- Control-message serialization.
+- Resource allocation messages.
+- Transaction completion behavior.
+- Receiver initialization ordering.
+- Counter evolution.
+- Timing and asynchronous dependencies.
+
+Use existing Unicorn and runtime-analysis tooling rather than rebuilding the entire analysis environment.
+
+Capture outbound bytes and callback ordering.
+
+Keep the reference harness hardware-denied.
+
+Do not deploy vendor Android executables or Android compatibility layers to production.
+
+Compare reference output against the native implementation.
+
+Identify the first actual divergence.
+
+Correct that divergence.
+
+### 02.4 — Inspect firmware-side state handling where recoverable
+
+Use the already verified matched firmware artifact.
+
+Trace relevant strings, message dispatch tables, state enums and reachable handler references.
+
+Prioritize:
+
+- `meif_control_msg`
+- `meif_state_report_msg`
+- `meif_pass_thru_mode_p2m_msg`
+- `meif_pass_thru_resource_control_msg`
+- RESET completion logic.
+- Unsupported-message dispatch.
+- RF initialization prerequisites.
+
+Distinguish executable instructions from string data and incorrectly aligned disassembly.
+
+Account for firmware address mapping, relocations, instruction mode and patch-versus-ROM boundaries.
+
+Do not claim a closed-ROM predicate has been recovered when only a patch-side string or handler name is available.
+
+If one analysis method cannot resolve the transition, switch to another evidence-producing method.
+
+### 02.5 — Execute the smallest discriminating physical experiment
+
+For each experiment:
+
+1. Verify the current handset identity.
+2. Verify firmware generation.
+3. Verify healthy MCU and fresh sensor data.
+4. Verify one authoritative transport owner.
+5. Establish independent counter state.
+6. Apply the smallest vendor-supported startup sequence.
+7. Capture complete TX/RX bytes.
+8. Wait for the correct asynchronous completion event.
+9. Decode the actual STATE_REPORT.
+10. Identify the first divergence from the recovered reference sequence.
+11. Implement the causal correction.
+12. Execute the next justified experiment.
+
+Use a fresh supervised firmware generation only when necessary.
+
+Do not blindly sweep serials, message identifiers or arbitrary payloads.
+
+Do not repeat unchanged failed experiments.
+
+Do not advance the state machine using synthetic acknowledgements.
+
+Do not treat RPC-24 assertions as successful continuation events.
+
+Do not continue transmitting into an unhealthy MCU.
+
+Recover safely before the next experiment.
+
+### Mandatory Gate A
+
+Obtain a genuine physical STATE_REPORT demonstrating a vendor-valid transition out of RESET.
+
+Record:
+
+- Exact preceding TX sequence.
+- Exact RX response.
+- Previous and new state.
+- Firmware generation.
+- Counter values.
+- Shared MCU health.
+
+**RESET EXTINCTION BAM IS EARNED ONLY WHEN THE PHYSICAL RECEIVER ACTUALLY LEAVES RESET.**
+
+Immediately proceed to receiver initialization.
+
+---
+
+## 03 — COMPLETE GENUINE MEIF APPLICATION ACCEPTANCE
+
+Once the receiver enters the appropriate operational state, repeat the smallest valid 0x8002 application transaction.
+
+Verify:
+
+- Correct message direction.
+- Correct envelope.
+- Correct MEIF counter domain.
+- Correct inner PacketManager sequence.
+- Correct message type.
+- Correct transaction state.
+- Genuine correlated application acceptance.
+
+If `0x1007` persists outside RESET, investigate message availability, sub-block dispatch, receiver configuration and startup prerequisites independently.
+
+Do not assume leaving RESET automatically resolves every application-layer defect.
+
+Preserve the vendor-derived NACK synchronization correction.
+
+Do not reintroduce the old detail-based serial rewind.
+
+Distinguish:
+
+- BBD transport ACK.
+- Reliable queue acceptance.
+- MEIF serial acceptance.
+- MEIF application acceptance.
+- Receiver transaction completion.
+
+### Mandatory Gate B
+
+Obtain genuine successful application acceptance for the required receiver initialization transaction.
+
+No unsupported-message response.
+No serial NACK.
+No silent timeout interpreted as success.
+
+**MEIF APPLICATION BAM.**
+
+---
+
+## 04 — FINISH FULL RECEIVER INITIALIZATION
+
+Recover and implement the complete required startup lifecycle:
 
 - ESW readiness.
-- RPC-28 Start(1).
-- Pass-control.
+- Navigation RPC-28 Start(1).
+- Correct MEIF state-control sequence.
 - BRI startup.
-- NVRAM read requests.
-- ASIC identity.
-- Receiver parameter programming.
-- MEIF initialization.
-- Navigation transaction completion.
-- Acquisition activation.
-
-Investigate the illegal-length NACK from the NVRAM outer request.
-
-Recover the correct request format and expected response.
-
-Do not assume that receiving a NACK satisfies the prerequisite.
-
-Use read-only configuration requests where appropriate.
-
-### D. Explain the temporary receiver silence
-
-Instrument the complete transaction chronology.
-
-Capture:
-
-- Exact TX records.
-- Exact RX records.
-- Reliable sequence state.
-- MEIF sequence state.
-- Fragment boundaries.
-- Transport acknowledgements.
-- Application acknowledgements.
-- Asynchronous notifications.
-- Firmware generation.
-- Receiver state before transmission.
-- Receiver state during the silence.
-- Receiver state after recovery.
-- Shared sensor freshness.
-- MCU reset counters.
-- Assertion counters.
-
-Determine whether the 20–30 second silence represents:
-
-- Receiver processing.
-- Reassembly timeout.
-- Transaction timeout.
-- Missing completion.
-- Reliable-window deadlock.
-- Application state rejection.
-- Transport backpressure.
-- Another verified cause.
-
-Treat every explanation as a hypothesis until supported by evidence.
-
-### E. Execute the correction
-
-Once a justified correction is identified:
-
-1. Implement it in native production code.
-2. Add deterministic regression tests.
-3. Verify against matched reference behavior.
-4. Deploy to the physical handset.
-5. Reproduce the known working activation sequence.
-6. Execute the corrected initialization lifecycle.
-7. Capture actual application acceptance.
-8. Correct the next causal divergence.
-9. Repeat until receiver initialization succeeds.
-
-Do not stop after reverse engineering.
-
-Do not stop after a successful test suite.
-
-Do not stop after deploying a patch.
-
-Do not stop after obtaining another NACK.
-
-Do not stop after receiving a transport ACK.
-
-**INIT0 EXTINCTION BAM requires genuine receiver application acceptance of the required initialization configuration.**
-
----
-
-## 03 — COMPLETE MEIF AND NAVIGATION STATE MANAGEMENT
-
-Finish any remaining serial and transaction semantics required by the corrected initialization lifecycle.
-
-Recover and validate:
-
-- Host TX counter.
-- Receiver TX counter.
-- Host RX expected counter.
-- Receiver RX expected counter.
-- Outer MEIF serial.
-- Inner packet sequence.
-- ACK/NACK interpretation.
-- Retransmission behavior.
-- Counter reset behavior.
-- Counter advancement.
-- Firmware-generation invalidation.
-- Navigation Start/Data/Burst/Complete lifecycle.
-
-Use matched vendor behavior and genuine physical evidence.
-
-Do not repeat blind serial sweeps.
-
-Preserve the demonstrated requirement that navigation activation precedes the relevant MEIF control transactions.
-
-Do not prematurely send Start(0).
-
-Do not leave transactions permanently active if verified completion is required.
-
-Ensure cancellation and error recovery return the receiver to a known valid state.
-
----
-
-## 04 — FINISH RECEIVER INITIALIZATION AND TRANSPORT QUALIFICATION
-
-Complete:
-
-- BRI initialization.
-- MEIF initialization.
 - ASIC identification.
+- Required read-only NVRAM retrieval.
 - RF subtype selection.
-- Receiver object construction.
+- Receiver object initialization.
 - Receiver parameter programming.
-- Firmware application activation.
-- Required read-only configuration.
+- Transaction Complete and flush behavior.
+- Receiver readiness.
 - Acquisition readiness.
 
-Eliminate remaining RPC-24 startup assertions.
+Resolve the outstanding NVRAM illegal-length response if it is a mandatory prerequisite.
 
-Preserve the previous 120/120 small-RPC qualification.
+Recover the actual read-only request format.
 
-Repeat physical qualification with actual initialization and acquisition traffic.
+Never modify persistent NVRAM merely to force initialization.
 
-Mandatory acceptance:
+Verify the existing 1072-byte receiver-parameter transaction and approximately 1094-byte MEIF envelope against the reference implementation.
 
-- At least ten consecutive successful correlated application exchanges.
-- Multiple RPC families.
-- At least five minutes of representative traffic.
-- Successful receiver startup.
-- Active GNSS acquisition traffic.
-- Same firmware generation throughout.
-- Fresh accelerometer and gyroscope samples.
-- No unexpected RPC-24 assertions.
-- No SSI RX-zero storms.
-- No unexpected MCU resets.
-- No competing transport owners.
-- No unnecessary firmware reload.
+Preserve validated fragmentation where appropriate.
 
-Preserve one authoritative physical transport owner and one authoritative reliable sequence allocator.
+Audit:
 
-Preserve adaptive polling.
+- Required parameter records.
+- Ordering.
+- Hardware-specific values.
+- Checksums.
+- Escaping.
+- Inner and outer sequence domains.
+- Fragment boundaries.
+- Completion events.
+- Application responses.
 
-Do not regress sensor functionality.
+Deploy the corrected native production implementation.
 
-**RECEIVER INITIALIZATION BAM requires an operational physical receiver ready for satellite acquisition.**
+Execute the complete physical startup sequence.
+
+### Mandatory Gate C
+
+Genuine receiver initialization completes and the receiver enters a physically demonstrated acquisition-ready state.
+
+**RECEIVER INITIALIZATION BAM.**
 
 ---
 
 ## 05 — WAKE THE BLOODY SATELLITES
 
-Immediately after receiver initialization succeeds, complete genuine satellite acquisition.
+Immediately implement and execute genuine acquisition.
 
-Implement and validate:
+Recover the exact matched vendor acquisition contract using:
 
-- RF configuration.
+- `GlMeSrdAcqMgr`
+- `GlReqSm`
+- Receiver acquisition state machines.
+- Measurement subscription handlers.
+- Navigation data handlers.
+- Ephemeris handlers.
+- Existing MEIF message catalog.
+- Existing native acquisition lifecycle.
+
+Complete:
+
+- RF initialization.
 - Acquisition start.
-- Measurement subscriptions.
 - Receiver time initialization.
 - Satellite search.
 - Satellite tracking.
+- Measurement subscriptions.
 - Navigation message reception.
 - Ephemeris reception.
-- Acquisition cancellation.
 - Acquisition stop.
+- Cancellation.
 - Reacquisition.
 - Error recovery.
 - Firmware-generation invalidation.
 
-Capture genuine receiver-originated:
+Capture genuine physical receiver-originated:
 
 - Satellite identifiers.
 - Constellations.
 - C/N0.
 - Tracking state.
-- Measurement epochs.
 - Receiver time.
+- Measurement epochs.
 - Navigation data.
-- Ephemeris where required.
-- Measurements suitable for the native positioning engine.
+- Ephemeris.
+- Usable measurements.
 
 Attempt indoor acquisition first.
 
-If indoor reception is insufficient, prepare a persistent outdoor acquisition recorder.
+Do not request outdoor testing before the receiver has genuinely completed initialization and entered acquisition.
 
-Verify the receiver is genuinely operational before requesting outdoor testing.
+If indoor RF reception is insufficient, implement a persistent outdoor acquisition recorder that:
 
-Request the minimum necessary owner interaction.
+- Runs on the handset.
+- Survives temporary SSH disconnection.
+- Captures complete relevant receiver events.
+- Records acquisition state and elapsed time.
+- Records satellite visibility and C/N0.
+- Records fix validity and measurement availability.
+- Uses bounded resource consumption.
+- Stops cleanly.
+- Preserves shared MCU functionality.
+- Allows retrieval after reconnection.
 
-While waiting for unavoidable owner interaction, complete all independent application, privacy and packaging work.
+Provide the owner with one concise outdoor-test procedure only when physical relocation is genuinely required.
 
-Do not substitute network-derived coordinates.
+While waiting for unavoidable owner interaction, complete all independent downstream work.
 
-Do not fabricate satellite counts.
+### Mandatory Gate D
 
-Do not use replayed observations for live acceptance.
+Genuine physical satellite observations from the BCM47752.
 
-**SATELLITE FIRST-LIGHT BAM requires genuine physical satellite observations.**
+No replayed observations.
+No network-derived coordinates.
+No fabricated satellite counts.
+No fixture data presented as live.
+
+**SATELLITE FIRST-LIGHT BAM.**
 
 ---
 
 ## 06 — FIRST AUTONOMOUS NATIVE GPS FIX
 
-Integrate the genuine receiver measurement stream with the existing validated native SPP navigation engine.
+Integrate the genuine receiver measurements with the existing native positioning engine.
 
-Complete missing:
+Reuse the offline RTKLIB-validated SPP implementation.
 
-- Live measurement normalization.
+Do not replace a validated solver merely because live measurements are not yet correctly decoded.
+
+Complete:
+
+- Measurement normalization.
 - Receiver-time interpretation.
 - Absolute pseudorange decoding.
+- Clock bias and drift handling.
 - Ephemeris integration.
 - Satellite position calculation.
 - Satellite clock corrections.
@@ -461,51 +540,92 @@ Complete missing:
 - Accuracy estimation.
 - Continuous position updates.
 
-Do not interpret compact residuals as absolute pseudoranges.
+Investigate the already recovered MEIF compact measurement and position paths:
 
-Do not interpret MicroNav low-power position blobs as general autonomous PVT without evidence.
+- `0x8001` compact measurement listener.
+- `GlPosEng::SetBlobData`.
+- `GlPeBatchMgr::ProcessBlobData`.
+- `DecodeGnssBlob`.
+- `DecodePositionBlob`.
+- Existing native MEIF decoder.
 
-Obtain a genuine fresh satellite-derived position.
+Recover remaining epoch and measurement semantics from genuine vectors.
 
-Verify:
+Do not interpret compact residuals as absolute pseudoranges without evidence.
 
-- Latitude and longitude.
+Do not interpret MicroNav blobs as general autonomous positioning without verifying their semantics.
+
+A genuine receiver-computed satellite fix may also be used if its provenance and validity are conclusively established. Do not misrepresent receiver-side computation as host-side SPP.
+
+Prove standalone positioning with network positioning and GNSS assistance disabled.
+
+Preserve ordinary networking and recovery connectivity.
+
+Capture:
+
+- Genuine latitude and longitude.
 - Altitude where supported.
 - Timestamp.
-- Fix validity.
 - Fix age.
 - Horizontal accuracy.
 - Vertical accuracy where supported.
 - Satellites used.
+- Positioning source.
 - Continuous updates.
-- Cold acquisition.
-- Warm acquisition.
+- Cold and warm acquisition.
 - Physical movement.
 - Signal loss.
 - Reacquisition.
 
-Prove standalone GNSS positioning with internet-based positioning and assistance disabled.
+Keep precise physical coordinates in owner-local evidence rather than public Git commits.
 
-Where practical, isolate external network connectivity without compromising recovery access.
+### Mandatory Gate E
 
-The offline solver is not proof of live receiver integration.
+A fresh, genuine, autonomous satellite-derived position on the physical handset.
 
-**AUTONOMOUS GPS BAM requires a genuine physical satellite-derived position.**
+**THE PENGUIN HAS REACHED SPACE.**
 
 ---
 
-## 07 — FINISH THE PRODUCTION LOCATION PROVIDER
+## 07 — QUALIFY TRANSPORT UNDER ACTUAL ACQUISITION LOAD
 
-Complete the entire native receiver-to-application pipeline.
+Perform representative physical qualification after receiver initialization succeeds.
 
-Integrate genuine receiver data with:
+Require:
 
-- Native Nuxel location service.
+- At least five minutes of continuous representative traffic.
+- At least ten consecutive successful correlated application exchanges.
+- Actual initialization traffic.
+- Actual acquisition traffic.
+- Actual measurement delivery.
+- One firmware generation throughout.
+- Zero unexpected RPC-24 assertions.
+- Zero unexpected MCU resets.
+- Zero SSI RX-zero storms.
+- One authoritative shared transport owner.
+- Fresh accelerometer and gyroscope data.
+
+Preserve adaptive idle polling and low CPU consumption.
+
+The previous 120/120 small-RPC qualification remains valid for its original scope but does not satisfy this gate.
+
+If real acquisition exposes another transport defect, isolate and correct it immediately.
+
+Do not allow GNSS to break auto-rotation or other shared MCU functionality.
+
+---
+
+## 08 — FINISH THE PRODUCTION LOCATION PIPELINE
+
+Connect the genuine receiver output to:
+
+- Native Nuxel GNSS service.
+- Native Nuxel location provider.
 - GeoClue.
 - Nuxel permission service.
-- Standard native application APIs.
-- Flatpak location integration.
 - Nuxel geolocation bridge.
+- Native application APIs.
+- Flatpak location integration.
 
 Implement and validate:
 
@@ -524,9 +644,11 @@ Implement and validate:
 - Immediate permission revocation.
 - Firmware-generation invalidation.
 
-Multiple authorized applications must share one underlying acquisition.
+Multiple authorized clients must share one acquisition.
 
-Closing the last authorized client must release its lease and permit acquisition to stop.
+Closing the final client must release the acquisition lease and permit the receiver to stop.
+
+Recover from provider restart, receiver reset and temporary signal loss.
 
 No competing transport owners.
 
@@ -536,39 +658,31 @@ No stale coordinates presented as fresh.
 
 No network position presented as satellite-derived.
 
-Recover cleanly from provider restart, receiver reset and temporary signal loss.
-
 ---
 
-## 08 — COMPLETE GRAPHENEOS-INSPIRED LOCATION CONFIGURATION
+## 09 — FINISH GRAPHENEOS-INSPIRED LOCATION PRIVACY
 
-Finish the actual graphical Nuxel Location Settings interface and its authoritative backend.
+Complete the actual graphical Settings interface and authoritative backend.
 
 Reuse existing validated policy infrastructure.
 
-### Master Location Services
+### Global master switch
 
-Provide one authoritative global switch controlling all system-managed location acquisition and delivery.
+One authoritative switch controlling all system-managed location acquisition and delivery.
 
 Master OFF overrides every subordinate setting.
 
-### Satellite positioning
+### Independent GNSS positioning
 
 Provide an independent GNSS/GPS switch.
 
-Support genuine standalone offline positioning.
+Support genuine standalone satellite positioning without internet-based positioning or assistance.
 
-Allow GNSS without internet-based positioning or assistance.
+### Independent network positioning
 
-### Internet-based location
+Provide independent network-location controls.
 
-Provide an independent network-location switch.
-
-Expose individual mechanisms where genuinely supported:
-
-- Wi-Fi positioning.
-- Mobile-network positioning.
-- IP-based positioning.
+Expose Wi-Fi, mobile-network and IP-based positioning separately where genuinely supported.
 
 Support:
 
@@ -577,623 +691,538 @@ Support:
 - Combined positioning.
 - Both sources disabled.
 
-Do not silently enable internet-based positioning.
+Never silently enable network positioning.
 
 ### Assisted GNSS
 
-Provide independent A-GNSS configuration.
-
-Implement genuinely supported mechanisms:
+Implement independent controls for genuinely supported assistance mechanisms:
 
 - SUPL.
 - Predicted satellite orbit data.
 - Assistance data downloads.
 - Receiver time assistance.
 - Assistance provider selection.
-- User-selected or privacy-preserving assistance endpoints where technically supported.
+- User-selected or privacy-preserving endpoints where supported.
 
-Document network activity, transmitted data, provider involvement and privacy implications.
+Document actual provider involvement and transmitted data.
 
-Do not introduce undocumented fallback servers.
+No undocumented fallback servers.
 
-Do not expose unsupported functionality as working switches.
+No cosmetic controls for unsupported mechanisms.
 
-Explicitly identify unsupported optional mechanisms and their technical limitations.
+### Per-application permissions
 
-Do not use optional feature limitations to bypass core GNSS acceptance.
-
-### Per-application location permissions
-
-Integrate with the existing Nuxel permission architecture.
+Integrate native and Flatpak clients with the existing Nuxel permission architecture.
 
 Provide supported controls for:
 
 - Allow.
 - Deny.
-- Ask when required.
-- Permission revocation.
-- Foreground-only access where supported.
-- Background access where supported.
-- Approximate versus precise location where securely implemented.
+- Ask.
+- Immediate revocation.
+- Foreground-only access.
+- Background access.
+- Approximate versus precise location.
 
-Display meaningful application access state.
+Implement optional permission mechanisms only where secure enforcement is genuinely supported.
 
-Integrate native and Flatpak clients without permission bypasses.
-
-### Mandatory master-OFF semantics
+### Master-OFF enforcement
 
 Turning master location OFF must:
 
 - Stop active GNSS acquisition.
-- Stop system-managed network-based positioning.
+- Stop system-managed network positioning.
 - Cancel assistance transactions.
 - Revoke active location leases.
 - Invalidate provider caches.
-- Invalidate in-flight location results.
-- Prevent new location delivery to native applications.
-- Prevent new location delivery to Flatpak applications.
+- Invalidate in-flight results.
+- Prevent further location delivery.
 - Prevent applications from silently re-enabling location.
 
 Preserve:
 
 - Ordinary internet access.
-- Wi-Fi.
-- Cellular networking.
+- Wi-Fi and cellular connectivity.
 - Calls and SMS.
-- Accelerometer.
-- Gyroscope.
+- Accelerometer and gyroscope.
 - Auto-rotation.
 - Shared MCU operation.
 - Manual map browsing.
 - Manual Weather city selection.
 
-Do not power down the entire shared MCU merely to disable GNSS.
+Do not power down the shared MCU merely to disable GNSS.
 
-Persist all preferences atomically.
+Persist policy atomically.
 
-Fail closed on invalid or missing policy.
+Fail closed on invalid policy.
 
-Re-enabling master location must restore previously selected subordinate preferences.
+Restore previously selected subordinate preferences when master location is re-enabled.
 
-Clearly distinguish system location-service enforcement from independent location inference by websites or remote services.
+Distinguish system-managed location enforcement from independent location inference by websites or remote services.
 
-The Settings interface must reflect actual backend state.
+Do not claim that revocation can erase information already legitimately delivered to an application.
 
 ---
 
-## 09 — QUICK SETTINGS LOCATION TILE
+## 10 — FINISH QUICK SETTINGS
 
-Finish and physically validate the actual graphical Quick Settings location tile.
+Deploy and physically validate the actual graphical location tile.
 
-Requirements:
+Require:
 
-- Clearly visible location icon.
+- Visible location icon.
 - Authoritative ON/OFF state.
 - Tap toggles master location.
-- OFF disables all system location sources.
+- OFF disables all system-managed location sources.
 - ON restores subordinate preferences.
 - Settings and Quick Settings remain synchronized.
 - Long-press opens Location Settings.
 - Long-press does not accidentally toggle location.
-- Correct behavior after suspend and reboot.
-
-Open the actual graphical Quick Settings interface.
-
-Physically demonstrate its behavior.
-
-Verify actual backend enforcement and acquisition cancellation.
+- Correct suspend/resume behavior.
+- Reboot persistence.
 
 A cosmetic toggle is not acceptance.
 
+Verify actual backend enforcement while using the graphical interface.
+
 ---
 
-## 10 — FINISH NUXEL MAPS
+## 11 — FINISH ALL THREE APPLICATIONS
 
-Deploy and open the actual Nuxel Maps application on the handset.
+### Nuxel Maps
+
+Deploy and open the actual application.
 
 Activate its actual Locate button.
 
 Verify:
 
 - Genuine satellite-derived position.
-- Correct map marker.
+- Correct marker.
 - Accuracy circle.
 - Source indication.
 - Freshness.
-- Continuous position updates.
+- Continuous updates.
 - Recenter behavior.
 - Physical movement.
-- Searching state.
-- No-fix state.
+- Searching and no-fix states.
 - Permission denied state.
 - Master OFF behavior.
 - Permission revocation.
-- Recovery after location is re-enabled.
+- Recovery after re-enabling location.
 - Offline cached map rendering.
 
-Applications must never silently enable master location.
+Map tile networking must remain independent of internet-based positioning.
 
-Keep map tile networking independent of internet-based positioning.
+### GNOME Maps
 
-Preserve ordinary map browsing when location is disabled.
-
-Run existing Maps and geolocation regression suites.
-
-Physically demonstrate the penguin appearing at its genuine satellite-derived location.
-
----
-
-## 11 — FINISH GNOME MAPS
-
-Install and physically validate genuine GNOME Maps.
-
-Prefer `org.gnome.Maps` through supported Nuxel Flatpak infrastructure on aarch64.
+Install genuine GNOME Maps, preferably `org.gnome.Maps` through supported aarch64 Flatpak infrastructure.
 
 Otherwise use a supported native package.
 
 Only substitute another genuine independent GeoClue-compatible Maps application if GNOME Maps cannot reasonably be supported.
 
-Ensure:
+Verify:
 
 - Working launcher entry.
 - Normal graphical startup.
 - Standard location authorization.
 - Same genuine physical GNSS position as Nuxel Maps.
-- Correct marker and accuracy.
-- Concurrent operation with Nuxel Maps.
+- Concurrent operation.
 - Shared acquisition.
 - Master OFF enforcement.
 - Source restrictions.
 - Permission revocation.
-- Recovery after provider restart.
-- Persistence across reboot.
+- Provider restart recovery.
+- Reboot persistence.
 
-Open the actual third-party application.
+No application-specific fake location path.
 
-Demonstrate genuine location functionality.
+### Nuxel Weather
 
-A diagnostic client is not third-party application acceptance.
-
-Do not bypass standard application permissions.
-
----
-
-## 12 — FINISH NUXEL WEATHER
-
-Preserve and deploy the latest validated Weather improvements.
-
-Complete genuine current-location integration.
-
-Use authorized GNSS coordinates to obtain the correct forecast.
+Deploy and open the actual application.
 
 Verify:
 
-- Actual current-location action.
-- Correct location.
-- Correct forecast request.
-- No silent IP-based location fallback in GNSS-only mode.
-- Master OFF behavior.
+- Current-location weather using an authorized fresh GNSS fix.
+- Correct coordinate propagation.
+- Correct forecast retrieval.
+- Source and freshness handling.
+- No stale coordinate reuse.
+- Master OFF enforcement.
 - Permission revocation.
 - Acquisition lease release.
-- Searching and unavailable states.
-- Honest offline behavior.
-- Stale forecast handling.
-- Cached coordinate freshness.
+- Manual city selection.
+- Recovery after location is re-enabled.
+- Reboot persistence.
 
-Forecast networking must remain independent of internet-based positioning.
+Forecast networking is distinct from network-based positioning.
 
-Manual city selection must remain available when location is disabled.
-
-Do not fabricate weather or location data.
-
-Physically open Nuxel Weather and demonstrate current-location functionality.
-
-**APPLICATION BAM requires genuine live acceptance of Nuxel Maps, GNOME Maps or a justified independent alternative, and Nuxel Weather.**
+No application may silently enable master location.
 
 ---
 
-## 13 — COMPLETE PRIVACY ACCEPTANCE
+## 12 — FULL PHYSICAL PRIVACY ACCEPTANCE MATRIX
 
-Physically validate:
+Execute and record:
 
-- Master OFF.
-- GNSS-only with assistance OFF.
-- GNSS-only with supported assistance ON.
-- Network-only.
-- Combined positioning.
-- Both positioning sources disabled.
-- Master OFF during active acquisition.
-- Assistance disabled during an assistance transaction.
-- Permission denied.
-- Permission granted.
-- Permission revoked during acquisition.
-- Concurrent authorized and unauthorized applications.
-- Re-enabling location with preserved preferences.
-- Manual map browsing with location disabled.
-- Manual Weather city selection with location disabled.
+1. Master OFF.
+2. Master ON with GNSS only.
+3. Master ON with network positioning only.
+4. Master ON with both sources enabled.
+5. Master ON with both sources disabled.
+6. Assisted GNSS disabled.
+7. Assisted GNSS enabled where supported.
+8. Per-app permission denied.
+9. Per-app permission granted.
+10. Permission revoked during acquisition.
+11. Master OFF during acquisition.
+12. Multiple simultaneous applications.
+13. Closing the final acquisition client.
+14. Native application access.
+15. Flatpak application access.
+16. Provider restart.
+17. Receiver reset.
+18. Suspend and resume.
+19. Actual reboot.
 
-Verify actual backend behavior and network activity.
+Inspect actual backend state and network activity.
 
 Distinguish:
 
-- Network positioning traffic.
-- GNSS assistance traffic.
-- Map tile traffic.
-- Weather forecast traffic.
-- Unrelated application internet traffic.
+- Positioning requests.
+- Assistance requests.
+- Map tile requests.
+- Weather forecast requests.
+- Ordinary unrelated network traffic.
 
-Verify that revocation prevents future unauthorized delivery and invalidates provider-side stale results.
+Verify forbidden system-managed positioning and assistance traffic does not occur.
 
-Do not claim revocation erases coordinates previously received by an application.
+Verify stale caches and in-flight results cannot bypass revocation.
 
-Do not merely inspect UI switches.
+Preserve ordinary internet access.
+
+No security or permission bypasses.
 
 ---
 
-## 14 — EVERYTHING MUST BE PERSISTENT
+## 13 — PRODUCTION PERSISTENCE AND ACTUAL REBOOT
 
-Ensure production behavior survives:
+Ensure all required components are installed persistently.
 
-- Application restart.
-- Native provider restart.
-- Shared bridge restart.
-- GeoClue restart.
-- Shell restart.
-- Suspend and resume.
-- Complete handset reboot.
-- Package reinstall and upgrade.
+Verify:
 
-Persist:
-
-- Master location state.
-- GNSS preference.
-- Network positioning preference.
-- A-GNSS preference.
-- Supported advanced assistance preferences.
-- Per-app permissions.
-- Installed applications.
+- Production service units.
+- Boot ordering.
+- Service dependencies.
+- Permissions.
+- Required configuration.
+- Firmware availability.
+- Shared MCU ownership.
+- Location policy persistence.
+- Application installation.
 - Launcher entries.
-- Provider configuration.
-- Service configuration.
-- Required kernel changes.
-- Settings integration.
 - Quick Settings integration.
+- Settings integration.
+- Provider availability.
 
-Verify correct boot ordering.
+Coordinate an actual controlled reboot with parallel hardware agents.
 
-The handset must not enable location during boot when saved master state is OFF.
+After reboot verify:
 
-Perform an actual controlled reboot when coordinated with parallel agents and recovery is available.
+- Correct kernel and CMA configuration.
+- Healthy MCU firmware loading.
+- Working shared sensors.
+- Persisted location preferences.
+- Genuine receiver initialization.
+- Genuine GNSS acquisition.
+- Genuine autonomous fix.
+- Nuxel Maps.
+- GNOME Maps.
+- Nuxel Weather.
+- Privacy enforcement.
+- Quick Settings.
+- No failed GNSS-related units.
+- No manual diagnostic intervention required.
 
-Repeat physical acquisition and application acceptance after reboot.
-
-Temporary scripts and manually started daemons do not constitute production persistence.
+A service restart is not reboot acceptance.
 
 ---
 
-## 15 — PERFORMANCE AND HARDWARE REGRESSION
+## 14 — PERFORMANCE AND HARDWARE REGRESSION
 
 Measure actual:
 
-- Satellite visibility.
-- Satellite signal strength.
-- Satellites used.
-- Cold TTFF.
-- Warm TTFF.
-- Position accuracy.
-- Position update frequency.
-- Reacquisition.
-- Sustained acquisition stability.
-- CPU idle utilization.
-- CPU acquisition utilization.
-- Memory utilization.
-- Thermal behavior.
-- Battery behavior.
-- MCU reset counts.
+- Cold time to first fix.
+- Warm time to first fix.
+- Reacquisition time.
+- Horizontal accuracy.
+- Fix update frequency.
+- Acquisition CPU usage.
+- Idle CPU usage.
+- Memory usage.
+- Shared transport health.
 
-Historical performance targets:
+Engineering targets under suitable reception conditions:
 
-- Cold TTFF within 300 seconds.
-- Warm TTFF within 60 seconds.
-- Accuracy within 50 metres where reception permits.
+- Cold fix within 300 seconds.
+- Warm fix within 60 seconds.
+- Horizontal accuracy within 50 metres or better.
 
-Report measured results, not target values as achievements.
+These are targets, not permission to fabricate acceptance results.
 
-Preserve and regression-test:
+Optimize evidence-supported bottlenecks.
+
+Preserve adaptive polling.
+
+Check for regressions in:
 
 - Accelerometer.
 - Gyroscope.
 - Auto-rotation.
-- Shared SSP MCU.
-- All existing camera functionality.
-- Parallel camera mission improvements.
-- Fingerprint functionality.
+- Camera.
+- Fingerprint.
+- NFC.
+- Telephony.
+- Audio.
 - Wi-Fi.
 - Cellular networking.
-- Calls and SMS.
-- Audio.
-- NFC.
-- Suspend/resume.
-- Boot stability.
-- SSH and ZeroTier.
+- Bluetooth.
+- Suspend and resume.
 
-Preserve Onyx's adaptive polling and low idle CPU improvements.
+Coordinate with respective hardware agents.
 
-Do not leave the MCU in a recovery storm.
-
-Run all applicable regression suites.
+Do not overwrite their work or claim unrelated hardware features have passed without evidence.
 
 ---
 
-## 16 — PRODUCTION PACKAGING
+## 15 — PRODUCTION PACKAGING AND GIT
 
-Integrate all completed work into durable Nuxel-native packaging.
+Ensure every required production component is included in:
 
-Verify:
-
-- Kernel patch inclusion.
-- Root filesystem build integration.
+- Rootfs build.
+- Live deployment tooling.
+- Rootfs verification.
 - Service installation.
-- Systemd ordering.
-- Default configuration.
-- Native provider integration.
-- GeoClue integration.
-- Flatpak integration.
-- Permissions.
-- Settings assets.
-- Quick Settings assets.
-- Application integration.
-- Weather assets.
-- Upgrade behavior.
-- Rollback behavior.
+- Configuration installation.
+- Application assets.
+- Permission policy.
+- Regression suites.
 
-Preserve and extend existing rootfs verifier improvements.
+Remove dependencies on temporary diagnostic paths.
 
-Remove temporary diagnostic overrides and experimental startup paths.
-
-Remove unnecessary temporary artifacts from production packaging.
-
-Preserve useful evidence without committing private coordinates, credentials, proprietary vendor binaries or unnecessary host-specific artifacts.
+Keep diagnostic tooling separate from production execution.
 
 Update:
 
-- Original acceptance matrix.
 - Current-state document.
-- Implementation ledger.
-- Hardware documentation.
-- Privacy documentation.
-- Deployment documentation.
-- Rollback documentation.
+- Implementation plan.
+- Acceptance matrix.
+- Evidence ledger.
+- Relevant hardware documentation.
 
-Commit and push validated scoped changes to `cs/pwn-gnss-final`.
+Run all relevant regression suites.
 
-Do not merge into main or publish a release.
+Preserve the 353 previously passing GNSS and orientation tests and the existing location/Maps regression coverage.
 
----
+Add focused regressions for every newly recovered protocol contract.
 
-## 17 — FLASHBANG CONTINUOUS EXECUTION CONTRACT
+Commit scoped changes with meaningful messages.
 
-Your execution loop is:
+Push to `cs/pwn-gnss-final`.
 
-**OBSERVE → ANALYZE → IMPLEMENT → BUILD → DEPLOY → PHYSICALLY TEST → CORRECT → VALIDATE → NEXT UNFINISHED GATE.**
+Verify local and remote HEAD agreement.
 
-Use tools to execute rather than repeatedly narrating intentions.
+Do not merge unrelated branches.
 
-Do not spend context restating the mission.
+Do not publish proprietary vendor binaries, credentials or precise owner location evidence.
 
-Do not repeatedly reread enormous historical documents when a verified current checkpoint exists.
-
-Do not repeat unchanged failed experiments.
-
-Do not perform another blind serial sweep.
-
-Do not spend hours collecting redundant evidence of already demonstrated behavior.
-
-Prioritize experiments that discriminate between competing causal hypotheses.
-
-Every failed experiment must produce a justified next action.
-
-Do not voluntarily stop after:
-
-- Another hypothesis.
-- Another disassembly report.
-- Another instrumentation patch.
-- Another successful regression suite.
-- Another evidence-only commit.
-- Another undeployed implementation.
-- Another successful small-frame response.
-- Another failed experiment with an actionable next step.
-- Another transport qualification.
-- Another partial activation chain.
-- Corrected fragmentation.
-- Successful init0 acceptance.
-- Receiver initialization.
-- First satellite visibility.
-- First genuine position.
-- First working Maps application.
-- Settings implementation without backend enforcement.
-- Functionality without reboot persistence.
-- A useful Git checkpoint.
-
-**A CHECKPOINT PRESERVES PROGRESS. IT DOES NOT END EXECUTION.**
-
-If an experiment fails, determine why.
-
-If implementation is incorrect, correct it.
-
-If deployment fails, repair deployment.
-
-If a test fails, diagnose and resolve it.
-
-If a regression appears, fix it.
-
-If a service fails, recover it.
-
-If a hardware interaction is temporarily blocked, finish independent tasks and return to it.
-
-If context pressure increases, maintain a concise durable execution ledger and continue using available session mechanisms.
-
-Avoid unnecessary large rebuilds.
-
-Do not invent an external blocker.
-
-Do not conceal failures.
-
-Do not claim completion without evidence.
-
-Do not describe a remaining actionable experiment and then voluntarily conclude the run.
-
-Genuine external execution limits, unavailable hardware, insufficient physical satellite reception, unsafe recovery conditions or necessary owner interaction may prevent completion.
-
-Only in those circumstances:
-
-1. Finish all independently executable work.
-2. Leave the handset healthy and recoverable.
-3. Preserve exact evidence and deployed hashes.
-4. Commit and push validated changes.
-5. Record the precise remaining blocker.
-6. Record the next executable experiment or required owner action.
-7. Clearly mark every unpassed acceptance gate.
-
-Do not voluntarily conclude merely because meaningful progress has been made.
+A successful Git push is not mission completion.
 
 ---
 
-## 18 — FINAL ACCEPTANCE MATRIX
+## 16 — ONYX CONTEXT AND EXECUTION DISCIPLINE
 
-Every applicable gate must PASS with actual evidence.
+You are operating locally with a large but finite context budget.
 
-### Hardware and protocol
+Use it for engineering, not repetitive narration.
 
-- [ ] Exact init0 payload contract verified.
-- [ ] Exact large-message fragmentation contract verified.
-- [ ] Required NVRAM read-request format verified.
-- [ ] MEIF serial semantics verified.
-- [ ] Navigation transaction lifecycle verified.
-- [ ] Genuine full initialization acceptance.
-- [ ] Genuine BRI initialization.
-- [ ] Genuine ASIC initialization.
-- [ ] Genuine receiver application activation.
-- [ ] RPC-24 startup failure resolved.
-- [ ] Sustained representative native transport.
-- [ ] Stable shared sensor MCU.
+Maintain a concise incremental evidence ledger containing:
 
-### Satellite positioning
+- Current HEAD.
+- Current firmware generation.
+- Last verified successful transition.
+- First unresolved transition.
+- Last experiment.
+- Actual result.
+- Falsified hypotheses.
+- Next justified experiment.
+- Production deployment hashes.
+- Mandatory gate status.
 
+Use targeted file reads and searches.
+
+Do not repeatedly load the entire historical run log.
+
+Do not repeatedly rediscover established contracts.
+
+Do not dump thousands of irrelevant disassembly instructions into context.
+
+Do not produce long speculative monologues without executing a corresponding evidence-producing action.
+
+Use the following continuous execution loop:
+
+**OBSERVE → ISOLATE → RECOVER CONTRACT → IMPLEMENT → TEST → DEPLOY → PHYSICALLY VERIFY → NEXT BLOCKER.**
+
+When an approach fails, change the approach based on evidence.
+
+If static reverse engineering stalls, use an isolated reference harness.
+
+If a reference harness stalls, recover the missing constructor, callback or state prerequisite.
+
+If a physical transaction fails, compare its first divergence against the reference contract.
+
+If an application fails, trace the real provider pipeline.
+
+If a regression fails, correct the causal defect and rerun it.
+
+If a deployment fails, restore safely and correct the deployment mechanism.
+
+Never use passing unit tests as a substitute for missing physical acceptance.
+
+Never weaken acceptance tests merely to obtain a green result.
+
+Do not finish with a list of things the next agent should do while those actions remain executable by you.
+
+---
+
+## 17 — ABSOLUTE CONTINUOUS EXECUTION CONTRACT
+
+This mission is not complete when:
+
+- A hypothesis is discovered.
+- A state enum is decoded.
+- A control message is recovered.
+- A patch is written.
+- A test suite passes.
+- A patch is deployed.
+- A transport ACK arrives.
+- A serial gate passes.
+- RESET is exited.
+- MEIF application acceptance occurs.
+- Receiver initialization succeeds.
+- Satellite first light occurs.
+- A fix occurs without application integration.
+- Applications work without privacy enforcement.
+- Privacy enforcement works without persistence.
+- A commit is pushed.
+- An intermediate checkpoint is documented.
+
+Every achievement must immediately lead to the next unresolved mandatory acceptance gate.
+
+Do not ask whether to continue.
+
+Do not voluntarily stop with an actionable blocker remaining.
+
+Do not use the size of the task as a reason to stop prematurely.
+
+If a genuine external execution limit, unavailable hardware, unsafe recovery condition, insufficient physical reception or unavoidable owner interaction prevents progress:
+
+- Preserve verified work.
+- Record the exact external blocker.
+- Complete all independent remaining tasks.
+- State precisely what owner action is required.
+- Never claim the blocked gate passed.
+
+Do not manufacture completion.
+
+---
+
+## 18 — FINAL DEFINITION OF DONE
+
+Every applicable mandatory gate must genuinely pass:
+
+- [ ] Correct native BBD transport.
+- [ ] Stable shared MCU ownership.
+- [ ] Correct bare-RPC payload contract.
+- [ ] Correct vendor-derived NACK synchronization.
+- [ ] Genuine physical MEIF transition out of RESET.
+- [ ] Correct MEIF state-machine lifecycle.
+- [ ] Genuine MEIF application acceptance.
+- [ ] Full physical receiver initialization.
+- [ ] Acquisition readiness.
 - [ ] Genuine satellite first light.
 - [ ] Genuine satellite measurements.
-- [ ] Genuine standalone satellite-derived position.
+- [ ] Autonomous native satellite-derived fix.
+- [ ] Standalone offline GNSS positioning.
 - [ ] Continuous position updates.
-- [ ] Cold acquisition.
-- [ ] Warm acquisition.
-- [ ] Physical movement.
-- [ ] Signal-loss recovery.
-
-### Production provider and applications
-
-- [ ] Native production provider.
+- [ ] Representative acquisition-load transport qualification.
+- [ ] Zero unexpected RPC-24 assertions during qualification.
+- [ ] Zero unexpected MCU resets or RX-zero storms.
+- [ ] Native location provider.
 - [ ] GeoClue integration.
 - [ ] Flatpak location integration.
-- [ ] Concurrent acquisition leases.
-- [ ] Nuxel Maps.
-- [ ] GNOME Maps or justified independent alternative.
-- [ ] Nuxel Weather.
-
-### Privacy and configuration
-
-- [ ] Master location switch.
-- [ ] Independent GNSS switch.
-- [ ] Independent network-location switch.
-- [ ] Supported Wi-Fi/mobile/IP positioning controls.
-- [ ] Functional supported A-GNSS controls.
-- [ ] Supported advanced assistance configuration.
-- [ ] Quick Settings.
-- [ ] Settings synchronization.
-- [ ] Per-app permissions.
-- [ ] Immediate revocation.
-- [ ] Privacy enforcement.
-- [ ] No unauthorized positioning fallback.
-
-### Production acceptance
-
-- [ ] Persistent configuration.
-- [ ] Suspend/resume.
-- [ ] Actual reboot acceptance.
-- [ ] Post-reboot satellite acquisition.
-- [ ] Post-reboot application acceptance.
-- [ ] Hardware regression acceptance.
-- [ ] Performance measurements.
+- [ ] Working Nuxel Maps.
+- [ ] Working GNOME Maps or justified independent alternative.
+- [ ] Working Nuxel Weather.
+- [ ] Global location master switch.
+- [ ] Independent GNSS and network positioning controls.
+- [ ] Supported assistance configuration.
+- [ ] Supported per-app permission controls.
+- [ ] Immediate permission revocation.
+- [ ] Complete master-OFF enforcement.
+- [ ] Quick Settings integration.
+- [ ] Graphical Settings integration.
+- [ ] Shared acquisition leases.
+- [ ] Stale-fix rejection.
+- [ ] Physical privacy acceptance matrix.
+- [ ] Suspend/resume acceptance.
+- [ ] Actual reboot persistence.
 - [ ] Production packaging.
-- [ ] Verified rollback.
-- [ ] Final committed and pushed implementation.
+- [ ] Relevant regression suites passed.
+- [ ] Existing hardware functionality preserved.
+- [ ] Final scoped commits pushed.
 - [ ] Zero Android userspace dependencies.
 
-Distinguish PASS, FAIL, BLOCKED, UNSUPPORTED and UNTESTED.
+Explicitly document unsupported optional mechanisms.
 
-Unsupported optional mechanisms must be explicitly justified.
+Only when all applicable mandatory acceptance gates genuinely pass may you declare:
 
-Core GNSS functionality cannot be marked unsupported to bypass acceptance.
+`NUXEL_NATIVE_GNSS_FULLY_FUNCTIONAL`
 
-Do not count offline unit tests as physical hardware acceptance.
-
-Do not count network-derived positioning as GNSS acceptance.
-
-Only after all applicable gates pass may you declare:
-
-**NUXEL_NATIVE_GNSS_FULLY_FUNCTIONAL**
+Provide actual physical evidence supporting that declaration.
 
 ---
 
-## FINAL EXECUTION ORDER
+## 19 — ONYX BAMAGEDDON EXECUTION ORDER
 
-RECOVER XLVIII.
+Your priorities are strictly ordered:
 
-PRESERVE THE 120/120 TRANSPORT BAM.
+1. RESET EXTINCTION.
+2. MEIF APPLICATION ACCEPTANCE.
+3. RECEIVER INITIALIZATION.
+4. SATELLITE FIRST LIGHT.
+5. AUTONOMOUS GPS FIX.
+6. PRODUCTION LOCATION PIPELINE.
+7. APPLICATIONS.
+8. PRIVACY.
+9. PERSISTENCE.
+10. FINAL ACCEPTANCE.
 
-RECOVER THE EXACT LARGE-FRAME CONTRACT.
+Do not escape into downstream tasks while an actionable upstream blocker remains.
 
-DESTROY THE 1072-BYTE INIT0 BLOQQAH.
+The exception is genuine external hardware or owner interaction dependency.
 
-FIX THE NVRAM REQUEST.
+**FLASHBANG FOUND THE DOOR.**
 
-FINISH THE RECEIVER STARTUP LIFECYCLE.
+**ONYX MUST OPEN IT.**
 
-ELIMINATE REMAINING RPC-24 FAILURES.
+**RESET IS NOT THE DESTINATION.**
 
-WAKE THE BLOODY SATELLITES.
+**THE BLOQQAH IS THE JOB.**
 
-OBTAIN THE REAL AUTONOMOUS FIX.
-
-PUT THE PENGUIN ON THE MAP.
-
-FINISH NUXEL MAPS.
-
-FINISH GNOME MAPS.
-
-FINISH NUXEL WEATHER.
-
-FINISH GRAPHENEOS-INSPIRED LOCATION PRIVACY.
-
-FINISH EVERY SUPPORTED CONFIGURATION OPTION.
-
-MAKE EVERYTHING PERSISTENT.
-
-REBOOT AND PROVE IT AGAIN.
-
-COMMIT AND PUSH.
-
-NO HALF-ASSING.
-
-NO CHECKPOINT-ONLY FINISHES.
-
-NO VOLUNTARY PREMATURE STOPPING.
-
-**ONYX OPENED THE DOOR. SOLARFLARE STABILIZED THE TRANSPORT. FLASHBANG BROKE THROUGH THE SMALL-FRAME BARRIER. NOW FINISH THE BLOODY JOB.**
-
-**ONE PENGUIN. ONE RECEIVER. ONE MISSION.**
+**ACTION ONLY. CONTINUOUS EXECUTION. FINISH EVERYTHING.**
 
 **VIVA LA BAMELLITE.**
 
-**BNE BNE BOOMIN' FLASHBANG SATELLITE EXTINCTION BAMAGEDDON.**
-
-**BEGIN EXECUTION IMMEDIATELY.**
+**BEGIN IMMEDIATELY.**

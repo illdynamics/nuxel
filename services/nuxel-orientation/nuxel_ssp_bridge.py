@@ -1652,10 +1652,12 @@ class Bridge:
             self._gnss_event(ev="timeout", kind=pending.get("kind"),
                              seq=pending.get("seq"),
                              rel=pending.get("reliable_seq"))
+            reports = pending.get("state_reports") or []
             self._publish_gnss_result({
                 "token": pending["token"], "kind": pending.get("kind"),
-                "ok": False, "correlated": False,
-                "error": "%s response timeout" % pending.get("kind", "GNSS")})
+                "ok": False, "correlated": bool(reports),
+                "error": "%s response timeout" % pending.get("kind", "GNSS"),
+                "state_reports": reports})
             log("gnss %s response timeout (token=%s)"
                 % (pending.get("kind"), pending["token"]))
         finally:
@@ -1673,6 +1675,24 @@ class Bridge:
             return
         if pending.get("kind") == "init":
             result = self._decode_gnss_init_response(pending, data)
+            if (result is not None
+                    and result.get("response_type") == "state_report"):
+                # A STATE_REPORT is a correlated receiver-state observation,
+                # not terminal transaction acceptance.  Accumulate it, publish
+                # an interim view for the live runner, and keep the pending
+                # slot armed for the real ACK/ERROR/data reply until deadline.
+                pending.setdefault("state_reports", []).append({
+                    "current": result.get("meif_state_current"),
+                    "current_name": result.get("meif_state_current_name"),
+                    "requested": result.get("meif_state_requested"),
+                    "requested_name": result.get("meif_state_requested_name"),
+                    "rx_serial": result.get("meif_rx_serial"),
+                })
+                interim = dict(result)
+                interim["provisional"] = True
+                interim["state_reports"] = list(pending["state_reports"])
+                self._publish_gnss_result(interim)
+                return
         elif pending.get("kind") in ("nvram", "bri"):
             result = self._decode_gnss_nvram_response(pending, data)
         else:
@@ -1686,6 +1706,8 @@ class Bridge:
             if pending.get("kind") == "init":
                 pending.setdefault("chunk_results", []).append(result)
                 result = dict(result)
+                if pending.get("state_reports"):
+                    result["state_reports"] = list(pending["state_reports"])
                 result["init_chunk_results"] = list(pending["chunk_results"])
                 result["init_chunks_total"] = len(
                     pending.get("init_chunks") or [])
@@ -1709,6 +1731,11 @@ class Bridge:
         self._gnss_sync_meif_serial(reply)
         if reply["msg_id"] == 0:
             out.update(ok=True, application_accepted=True, response_type="ack")
+        elif reply["msg_id"] == 4:
+            # STATE_REPORT: correlated receiver state observation (decoded in
+            # _gnss_meif_result).  It is not transaction acceptance; the
+            # pending slot stays armed for the real ACK/ERROR reply.
+            out.update(correlated=True, response_observed=True)
         elif reply["msg_id"] == 0x8002:
             out.update(packet_len=len(reply["packet"]),
                        packet_hex=reply["packet"][:2048].hex(),
@@ -1746,12 +1773,42 @@ class Bridge:
                        meif_nack_detail=detail,
                        error="MEIF NACK 0x%04x (%s)" % (code, reason_name))
         elif msg_id == 2 and len(body) >= 2:
+            # Matched DTK9 meif_error_msg decode (0x47fd10 / 0x486d88): the
+            # u16 code at body[0] selects the message.  For codes < 0x8000
+            # the switch is on ``code - 0x1001`` via table 0x154cc5, and the
+            # argument u16 sits at raw offset 8 == body[2]:
+            #   0x1001 Illegal state transition %u->%u (from@body[2], to@body[4])
+            #   0x1007 Unsupported message 0x%04x received (arg@body[2]).
             code = int.from_bytes(body[:2], "little")
             out.update(response_type="error", meif_error_code=code,
                        error="MEIF error 0x%04x" % code)
-            if code == 0x1007 and len(body) >= 10:
-                out["error_sub_block"] = int.from_bytes(body[2:6], "little")
-                out["error_byte_offset"] = int.from_bytes(body[6:10], "little")
+            if code == 0x1007 and len(body) >= 4:
+                out["unsupported_message"] = int.from_bytes(body[2:4], "little")
+                out["error"] = ("MEIF error 0x1007 unsupported message 0x%04x"
+                                % out["unsupported_message"])
+            elif code == 0x1001 and len(body) >= 6:
+                out["state_from"] = int.from_bytes(body[2:4], "little")
+                out["state_to"] = int.from_bytes(body[4:6], "little")
+                out["error"] = ("MEIF error 0x1001 illegal state transition "
+                                "%d->%d" % (out["state_from"], out["state_to"]))
+        elif msg_id == 4 and len(body) >= 4:
+            # Matched DTK9 meif_state_report_msg (0x47e420): the message
+            # buffer starts at the envelope header, so raw[6] (== body[0]) is
+            # the s16 CURRENT state and raw[8] (== body[2]) the u16
+            # REQUESTED/new state.  State enum (name table 0x2d868):
+            # RESET=0 SETUP=1 OFF=2 SLEEP=3 IDLE=4 ON=5 POWER_SAVE=6 TEST=7
+            # SHUTDOWN=8 ERROR=9 PASSTHROUGH=10.
+            cur = int.from_bytes(body[0:2], "little", signed=True)
+            req = int.from_bytes(body[2:4], "little")
+            names = {0: "RESET", 1: "SETUP", 2: "OFF", 3: "SLEEP", 4: "IDLE",
+                     5: "ON", 6: "POWER_SAVE", 7: "TEST", 8: "SHUTDOWN",
+                     9: "ERROR", 10: "PASSTHROUGH"}
+            out.update(response_type="state_report",
+                       meif_state_current=cur,
+                       meif_state_current_name=names.get(cur, "?%d" % cur),
+                       meif_state_requested=req,
+                       meif_state_requested_name=names.get(req, "?%d" % req),
+                       error=None)
         return out
 
     def _decode_gnss_nvram_response(self, pending, data):
@@ -2115,28 +2172,42 @@ class Bridge:
                         "token": token, "ok": False,
                         "error": "nuxel_meif_8002 unavailable"})
                     return
-                try:
-                    wire_payload = bytes.fromhex(str(req.get("wire_hex") or ""))
-                except ValueError:
-                    wire_payload = b""
-                if not wire_payload:
-                    self._publish_gnss_result({
-                        "token": token, "ok": False,
-                        "error": "init transaction wire_hex missing/invalid"})
-                    return
-                # Verify the supplied wire is a complete Add-record stream.
-                # The 1072-byte receiver-parameter group is 12 records, not
-                # an intermediate byte buffer.  The matched lhd navigation
-                # Data path carries a 0x8002 frame in <=1000-byte RPC-30
-                # pieces (lhd 0x36068; 0x3e514 rejects one RPC record >=0x400
-                # including its u16 length and record header).  Keep that
-                # exact wire contract: 1000 + 94 for the 1094-byte MEIF.
-                boundaries = _gnss_wire_record_boundaries(wire_payload)
-                if not boundaries:
-                    self._publish_gnss_result({
-                        "token": token, "ok": False,
-                        "error": "init wire_hex is not a complete record stream"})
-                    return
+                meif_msg_id = int(req.get("meif_msg_id", 0x8002)) & 0xFFFF
+                ctrl_state = req.get("ctrl_state")
+                if meif_msg_id == 0x0003 and ctrl_state is not None:
+                    # MEIF_CONTROL_MSG (matched GlPe_MeIfImpl::SendControlMsg
+                    # 0x47bb6c): raw eight-byte serialization [msg_id][0x0008]
+                    # [serial][requested state] + byte-sum checksum, with NO
+                    # PacketManager inner packet.  ctrl_state selects the
+                    # requested transition (RESET=0 SETUP=1 OFF=2 SLEEP=3
+                    # IDLE=4 ON=5 POWER_SAVE=6 TEST=7 SHUTDOWN=8 ERROR=9
+                    # PASSTHROUGH=10).
+                    frame = _gnss_meif.build_control_frame(seq, int(ctrl_state))
+                    boundaries = [frame]
+                    wire_payload = frame[4:-2]
+                else:
+                    try:
+                        wire_payload = bytes.fromhex(str(req.get("wire_hex") or ""))
+                    except ValueError:
+                        wire_payload = b""
+                    if not wire_payload:
+                        self._publish_gnss_result({
+                            "token": token, "ok": False,
+                            "error": "init transaction wire_hex missing/invalid"})
+                        return
+                    # Verify the supplied wire is a complete Add-record stream.
+                    # The 1072-byte receiver-parameter group is 12 records, not
+                    # an intermediate byte buffer.  The matched lhd navigation
+                    # Data path carries a 0x8002 frame in <=1000-byte RPC-30
+                    # pieces (lhd 0x36068; 0x3e514 rejects one RPC record >=0x400
+                    # including its u16 length and record header).  Keep that
+                    # exact wire contract: 1000 + 94 for the 1094-byte MEIF.
+                    boundaries = _gnss_wire_record_boundaries(wire_payload)
+                    if not boundaries:
+                        self._publish_gnss_result({
+                            "token": token, "ok": False,
+                            "error": "init wire_hex is not a complete record stream"})
+                        return
                 # One Complete() transaction is one 0x8002 frame.  The outer
                 # MEIF parser is incremental and accepts its chunks across
                 # consecutive RPC-30 records.  The 0x8002 declared length and
@@ -2146,11 +2217,12 @@ class Bridge:
                 # [packet_seq=u8][element_type=0x01][element_id=u8][wire].
                 # The vendor executable harness confirms the 0x01/0x00 prefix
                 # before the 1072-byte record stream and CRC 0x6e.
-                pseq = int(self._gnss_packet_seq) & 0xFF
-                eid = int(self._gnss_element_id) & 0xFF
-                frame = _gnss_meif.build_full_meif_8002(
-                    pseq, seq, wire_payload,
-                    element_type=0x01, element_id=eid)
+                    pseq = int(self._gnss_packet_seq) & 0xFF
+                    eid = int(self._gnss_element_id) & 0xFF
+                    frame = _gnss_meif.build_full_meif_8002(
+                        pseq, seq, wire_payload,
+                        element_type=0x01, element_id=eid,
+                        msg_id=meif_msg_id)
                 if len(frame) > 0x8000:
                     self._publish_gnss_result({
                         "token": token, "ok": False,

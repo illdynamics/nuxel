@@ -754,10 +754,12 @@ class SharedOwnerVersionClient:
         *,
         token: str,
         seq: int,
-        wire: bytes,
+        wire: bytes = b"",
         firmware_generation: str = "",
         timeout: float = 10.0,
         wait: Optional[float] = None,
+        meif_msg_id: int = 0x8002,
+        ctrl_state: Optional[int] = None,
     ) -> Dict:
         """Ask the shared owner to emit one receiver-parameter init transaction.
 
@@ -766,7 +768,8 @@ class SharedOwnerVersionClient:
         it in the 0x8002 envelope and transmits it as an RPC-30 reliable
         request through the single /dev/ttyBCM owner.
         """
-        if not isinstance(wire, (bytes, bytearray)) or not wire:
+        control = (meif_msg_id == 0x0003 and ctrl_state is not None)
+        if not control and (not isinstance(wire, (bytes, bytearray)) or not wire):
             raise TransportError("init wire bytes required")
         if type(seq) is not int or not 0 <= seq <= 0xFFFF:
             raise TransportError("seq outside 0..65535")
@@ -774,9 +777,12 @@ class SharedOwnerVersionClient:
             "token": token,
             "kind": "init",
             "seq": seq,
-            "wire_hex": bytes(wire).hex(),
+            "wire_hex": bytes(wire or b"").hex(),
+            "meif_msg_id": int(meif_msg_id) & 0xFFFF,
             "firmware_generation": str(firmware_generation or ""),
         }
+        if control:
+            doc["ctrl_state"] = int(ctrl_state) & 0xFF
         if wait is not None:
             doc["wait"] = float(wait)
         return self.request_document(doc, timeout=timeout)

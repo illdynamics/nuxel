@@ -112,22 +112,31 @@ def build_inner_packet(packet_sequence: int, payload: bytes,
     return INNER_SOP + _escape_inner(body) + INNER_EOP
 
 
-def build_8002_envelope(inner_packet: bytes, meif_sequence: int) -> bytes:
-    """Wrap an inner 0xe0 packet in the 0x8002 envelope (layer 2).
+def build_8002_envelope(inner_packet: bytes, meif_sequence: int,
+                        msg_id: int = ENVELOPE_0x8002) -> bytes:
+    """Wrap an inner 0xe0 packet in a MEIF data envelope (layer 2).
 
     Mirrors version_meif exactly:
-        +0 u16 0x8002 | +2 u16 length | +4 u16 next_meif | +6 u16 declared
+        +0 u16 msg_id | +2 u16 length | +4 u16 next_meif | +6 u16 declared
         +8 inner_packet | pad to length (even) | +length u16 byte-sum checksum
+
+    ``msg_id`` defaults to 0x8002 (PASS_THRU_MODE).  The matched DTK9 message
+    catalog (name mapper 0x47b180) also admits 0x000c DATA, 0x0014 ASIC_CFG,
+    0x8004 DAC etc. through this same EncodeData envelope; the physical
+    receiver currently answers 0x8002 with ERROR 0x1007 in RESET, so the id
+    is experimentally selectable.
     """
     if not 0 <= meif_sequence <= 0xFFFF:
         raise ValueError("meif sequence outside u16")
+    if not 0 <= msg_id <= 0xFFFF:
+        raise ValueError("msg_id outside u16")
     if not isinstance(inner_packet, bytes) or not inner_packet:
         raise ValueError("inner packet must be non-empty bytes")
     if len(inner_packet) > MAX_ENVELOPE_PAYLOAD:
         raise ValueError("inner packet exceeds 0x800 envelope payload cap")
     next_meif = (meif_sequence & 0xFF00) | ((meif_sequence + 1) & 0xFF)
     length = (len(inner_packet) + 9) & ~1
-    envelope = struct.pack("<HHHH", ENVELOPE_0x8002, length, next_meif,
+    envelope = struct.pack("<HHHH", msg_id, length, next_meif,
                            len(inner_packet)) + inner_packet
     envelope = envelope.ljust(length, b"\x00")
     envelope += struct.pack("<H", sum(envelope) & 0xFFFF)
@@ -136,7 +145,8 @@ def build_8002_envelope(inner_packet: bytes, meif_sequence: int) -> bytes:
 
 def build_full_meif_8002(packet_sequence: int, meif_sequence: int,
                          payload: bytes, *, element_type: int = None,
-                         element_id: int = None) -> bytes:
+                         element_id: int = None,
+                         msg_id: int = ENVELOPE_0x8002) -> bytes:
     """Produce the complete 3-layer MEIF 0x8002 wire frame (layers 1..3).
 
     ``payload`` is the ESW RPC DAC record stream (the receiver-parameter /
@@ -146,9 +156,45 @@ def build_full_meif_8002(packet_sequence: int, meif_sequence: int,
     """
     inner = build_inner_packet(packet_sequence, payload,
                                element_type=element_type, element_id=element_id)
-    envelope = build_8002_envelope(inner, meif_sequence)
+    envelope = build_8002_envelope(inner, meif_sequence, msg_id=msg_id)
     # WrapPacketAndSend: a5 93 | 0xa5 byte-stuffed | a5 68
     return b"\xa5\x93" + envelope.replace(b"\xa5", b"\xa5\xa5") + b"\xa5\x68"
+
+
+def build_control_frame(meif_sequence: int, target_state: int) -> bytes:
+    """Build the MEIF_CONTROL_MSG wire frame requesting ``target_state``.
+
+    Matched DTK9 ``GlPe_MeIfImpl::SendControlMsg`` (0x47bb6c, log "Pe to Me
+    send control msg") does NOT use the EncodeData payload envelope.  It
+    builds an eight-byte buffer directly:
+
+        +0 u16 msg_id = 0x0003 (CONTROL)
+        +2 u16 0x0008 (constant second field; total frame length minus
+           checksum, i.e. id+len+serial+state = 8)
+        +4 u16 serial (from GetCounters, 0x47b808)
+        +6 u16 requested target state (validated < 11 against the state-name
+           table at 0x2d868: RESET=0 SETUP=1 OFF=2 SLEEP=3 IDLE=4 ON=5
+           POWER_SAVE=6 TEST=7 SHUTDOWN=8 ERROR=9 PASSTHROUGH=10)
+
+    The codec then appends the u16 byte-sum checksum and WrapPacketAndSend
+    applies the a5 93 / a5 68 framing.  The physical passctrl capture
+    ``a593 0300 0800 0300 0a00 1800 a568`` (serial=3, state=PASSTHROUGH,
+    checksum 0x0018 = byte sum) confirms this serialization exactly.
+    """
+    if not 0 <= meif_sequence <= 0xFFFF:
+        raise ValueError("meif sequence outside u16")
+    if not 0 <= target_state <= 0xFF:
+        raise ValueError("target state outside u8")
+    body = struct.pack("<HHHH", 0x0003, 0x0008, meif_sequence & 0xFFFF,
+                       target_state & 0xFFFF)
+    body += struct.pack("<H", sum(body) & 0xFFFF)
+    return b"\xa5\x93" + body.replace(b"\xa5", b"\xa5\xa5") + b"\xa5\x68"
+
+
+MEIF_STATE_NAMES = {
+    0: "RESET", 1: "SETUP", 2: "OFF", 3: "SLEEP", 4: "IDLE", 5: "ON",
+    6: "POWER_SAVE", 7: "TEST", 8: "SHUTDOWN", 9: "ERROR", 10: "PASSTHROUGH",
+}
 
 
 if __name__ == "__main__":
@@ -156,4 +202,6 @@ if __name__ == "__main__":
     # Reference: version_meif(0,0) == a5 93 02 80 12 00 01 00 0a 00 ...
     # get_version payload = bytes([0,0,0,0]) (the 4 zero bytes after tx seq)
     demo = build_full_meif_8002(0, 0, b"\x00\x00\x00\x00")
-    print(json.dumps({"hex": demo.hex(), "len": len(demo)}, indent=2))
+    ctrl = build_control_frame(3, 0x0A)
+    print(json.dumps({"hex": demo.hex(), "len": len(demo),
+                      "control_serial3_passthrough": ctrl.hex()}, indent=2))

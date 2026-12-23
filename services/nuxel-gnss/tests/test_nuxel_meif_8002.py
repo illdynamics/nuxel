@@ -6,10 +6,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from nuxel_gnss_version import version_meif
+import nuxel_meif_8002
 from nuxel_meif_8002 import (
     build_full_meif_8002,
     build_inner_packet,
     build_8002_envelope,
+    build_control_frame,
 )
 
 
@@ -120,3 +122,22 @@ class TestFullFrame(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestControlFrameAndMsgIdSelect(unittest.TestCase):
+    def test_control_frame_matches_physical_passctrl_capture(self):
+        """SendControlMsg (0x47bb6c) serialization == physical XLVI passctrl wire.
+
+        Physical capture: a593 0300 0800 0300 0a00 1800 a568 (serial=3,
+        requested state PASSTHROUGH=10, checksum 0x0018 = byte sum).
+        """
+        frame = build_control_frame(3, 0x0A)
+        self.assertEqual(frame.hex(), "a5930300080003000a001800a568")
+
+    def test_envelope_msg_id_is_selectable(self):
+        """The data envelope carries an arbitrary MEIF message id (catalog)."""
+        inner = build_inner_packet(0, b"\x00\x00\x00\x00")
+        env = build_8002_envelope(inner, 1, msg_id=0x8004)
+        self.assertEqual(int.from_bytes(env[:2], "little"), 0x8004)
+        env2 = build_8002_envelope(inner, 1)
+        self.assertEqual(int.from_bytes(env2[:2], "little"), 0x8002)

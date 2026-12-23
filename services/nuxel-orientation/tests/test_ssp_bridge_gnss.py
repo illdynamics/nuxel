@@ -153,8 +153,10 @@ def test_live_rpc31_error_and_nack_are_not_timeouts_or_acceptance():
         assert got_error["ok"] is False
         assert got_error["response_type"] == "error"
         assert got_error["meif_error_code"] == 0x1007
-        assert got_error["error_sub_block"] == 0x8002
-        assert got_error["error_byte_offset"] == 0
+        # Matched meif_error_msg decode (0x47fd10): for code < 0x8000 the
+        # argument u16 sits at raw offset 8 == body[2].  0x1007 carries the
+        # unsupported message id (physical capture: 0x8002).
+        assert got_error["unsupported_message"] == 0x8002
         assert got_error["meif_rx_serial"] == 0x0101
         got_nack = b._decode_gnss_init_response(pending, nack)
         assert got_nack["ok"] is False
@@ -258,7 +260,8 @@ def test_expired_pending_query_publishes_timeout_without_rx(tmp_path):
     result = json.load(open(bridge.GNSS_RESULT_PATH))
     assert result == {"token": "t-timeout", "kind": None,
                       "ok": False, "correlated": False,
-                      "error": "GNSS response timeout"}
+                      "error": "GNSS response timeout",
+                      "state_reports": []}
     assert b._gnss_pending is None
     assert b._expire_gnss_pending() is False
 
@@ -1546,3 +1549,32 @@ def test_packet_manager_and_element_counters_are_independent(tmp_path):
     finally:
         (bridge.GNSS_PACKET_SEQ_PATH, bridge.GNSS_REQUEST_PATH,
          bridge.GNSS_RESULT_PATH) = old_paths
+
+
+def test_state_report_decodes_current_and_requested_states():
+    """MEIF STATE_REPORT (msg 0x0004): current@s16 body[0], requested@u16 body[2].
+
+    Matched meif_state_report_msg (0x47e420) reads the message buffer starting
+    at the envelope header: raw[6] s16 = current state, raw[8] u16 = requested.
+    Physical Operation L capture reported current RESET(0), requested
+    PASSTHROUGH(10).
+    """
+    # Envelope (no payload_len slot for STATE_REPORT, matching NACK/ERROR):
+    # msg_id=4 | total_len=len(raw)-2 | serial=0x0203 | current s16 | req u16
+    payload = struct.pack("<hH", 0, 0x0A)          # current RESET, requested PASSTHROUGH
+    raw = struct.pack("<HHH", 4, len(payload) + 6, 0x0203) + payload
+    raw += struct.pack("<H", sum(raw) & 0xFFFF)
+    frame = b"\xa5\x93" + raw.replace(b"\xa5", b"\xa5\xa5") + b"\xa5\x68"
+    rpc_data = struct.pack("<H", len(frame)) + frame
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        pending = {"token": "sr", "kind": "init", "seq": 2,
+                   "meif_seq_on_wire": 3, "firmware_generation": "gen"}
+        got = b._decode_gnss_init_response(pending, rpc_data)
+        assert got is not None
+        assert got["response_type"] == "state_report"
+        assert got["meif_state_current"] == 0
+        assert got["meif_state_current_name"] == "RESET"
+        assert got["meif_state_requested"] == 10
+        assert got["meif_state_requested_name"] == "PASSTHROUGH"
+        assert got["ok"] is False
