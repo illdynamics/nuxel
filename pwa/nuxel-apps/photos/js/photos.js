@@ -520,9 +520,7 @@
     if (!item) return;
     if (item.source === 'camera') return;
     if (!window.confirm('Delete ' + item.name + '? This removes the file.')) return;
-    var res;
-    if (item.source === 'camera') res = await call('camera', 'delete', { id: item.cameraId }, null);
-    else res = await call('storage', 'delete', { path: item.path }, null);
+    var res = await call('storage', 'delete', { path: item.path }, null);
     if (res && res.success !== false) {
       state.items = state.items.filter(function (x) { return x.id !== item.id; });
       state.order = state.order.filter(function (x) { return x.id !== item.id; });

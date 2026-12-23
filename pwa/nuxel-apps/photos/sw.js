@@ -1,5 +1,5 @@
 // Nuxel Calculator service worker - cache-first (the app is fully offline).
-const CACHE_NAME = 'nuxel-photos-v5-m14';
+const CACHE_NAME = 'nuxel-photos-v6-m14';
 const ASSETS = [
   './',
   './index.html',
@@ -39,8 +39,23 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  // The bridge is a separate origin with bearer-protected media. Never cache
+  // its responses or intercept its authorization boundary.
+  if (url.origin !== self.location.origin) return;
+  const appShell = event.request.mode === 'navigate' || /\.(?:html|js|css)$/.test(url.pathname);
+  if (appShell) {
+    event.respondWith(fetch(event.request, { cache: 'no-store' }).then(response => {
+      if (response && response.ok && response.type === 'basic') {
+        const copy = response.clone();
+        event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy)));
+      }
+      return response;
+    }).catch(() => caches.match(event.request)));
+    return;
+  }
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then(cached => {
+    caches.match(event.request).then(cached => {
       if (cached) return cached;
       return fetch(event.request).then(response => {
         if (response && response.status === 200 && response.type === 'basic') {
