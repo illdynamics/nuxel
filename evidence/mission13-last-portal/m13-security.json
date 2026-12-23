@@ -1,0 +1,64 @@
+{
+ "baseline_lookup": {
+  "": [
+   "yes"
+  ],
+  "io.github.cosmic_utils.camera": [
+   "yes"
+  ],
+  "org.gnome.Snapshot": [
+   "yes"
+  ]
+ },
+ "baseline_open_remote": {
+  "ok": true,
+  "text": "OK fd 0"
+ },
+ "denied_open_remote": {
+  "ok": false,
+  "text": "ERR g-io-error-quark: GDBus.Error:org.freedesktop.portal.Error.NotAllowed: Permission denied (36)",
+  "lookup_after": {
+   "": [
+    "no"
+   ],
+   "io.github.cosmic_utils.camera": [
+    "yes"
+   ],
+   "org.gnome.Snapshot": [
+    "yes"
+   ]
+  }
+ },
+ "denied_access_camera": "resp 1",
+ "restored_open_remote": {
+  "ok": true,
+  "text": "OK fd 0"
+ },
+ "isolation_host_ok_after_cosmic_deny": {
+  "ok": true,
+  "text": "OK fd 0"
+ },
+ "isolation_lookup": {
+  "": [
+   "yes"
+  ],
+  "io.github.cosmic_utils.camera": [
+   "no"
+  ],
+  "org.gnome.Snapshot": [
+   "yes"
+  ]
+ },
+ "unknown_app_in_store": false,
+ "final_lookup": {
+  "": [
+   "yes"
+  ],
+  "io.github.cosmic_utils.camera": [
+   "yes"
+  ],
+  "org.gnome.Snapshot": [
+   "yes"
+  ]
+ }
+}

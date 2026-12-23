@@ -1,0 +1,77 @@
+[
+ {
+  "role": "rear_main",
+  "set_role": 0,
+  "present_before": true,
+  "present_after": true,
+  "consume": {
+   "frames": 264,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 10.03,
+   "fps": 26.33,
+   "pts_invalid": 0,
+   "pts_dup": 0,
+   "pts_backward": 0
+  }
+ },
+ {
+  "role": "rear_wide",
+  "set_role": 0,
+  "present_before": true,
+  "present_after": true,
+  "consume": {
+   "frames": 263,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 10.03,
+   "fps": 26.23,
+   "pts_invalid": 0,
+   "pts_dup": 0,
+   "pts_backward": 0
+  }
+ },
+ {
+  "role": "rear_tele",
+  "set_role": 0,
+  "present_before": true,
+  "present_after": true,
+  "consume": {
+   "frames": 267,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 10.01,
+   "fps": 26.67,
+   "pts_invalid": 0,
+   "pts_dup": 0,
+   "pts_backward": 0
+  }
+ },
+ {
+  "role": "front_main",
+  "set_role": 0,
+  "present_before": true,
+  "present_after": true,
+  "consume": {
+   "frames": 265,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)30/1",
+   "wall_s": 10.01,
+   "fps": 26.47,
+   "pts_invalid": 0,
+   "pts_dup": 0,
+   "pts_backward": 0
+  }
+ },
+ {
+  "role": "front_aux",
+  "set_role": 0,
+  "present_before": true,
+  "present_after": true,
+  "consume": {
+   "frames": 212,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)24/1",
+   "wall_s": 10.02,
+   "fps": 21.15,
+   "pts_invalid": 0,
+   "pts_dup": 0,
+   "pts_backward": 0
+  }
+ }
+]

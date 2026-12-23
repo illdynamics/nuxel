@@ -1,3 +1,33 @@
+## 2026-12-23 23:10 CET — MISSION 13 THE LAST PORTAL: MISSION_13_PASS
+
+Entry HEAD `39ef8ba8`; final HEAD `f55500b1` (+ docs). Branch
+`cs/pwn-cam-final`, PR #126 open/unmerged. Boot
+`1bef27f4-7082-432f-bf22-0ccf4bd46220`, kernel #18; no reboot/flash.
+
+- Reconciled deployed state: two camera-related drifts (nuxel-audio-session.sh
+  camera edits device-only; nuxel-camera-portal-impl.service stale) plus the
+  bus-name/config architecture error.
+- Root cause (source-backed, xdg-desktop-portal 1.20.4 src/camera.c):
+  IsCameraPresent is the frontend's own PipeWire monitor; impl.portal.Camera is
+  not consulted. Three fixes above (provider discovery publisher, WirePlumber
+  user-bus boot wait, ownership/config).
+- Live evidence (evidence/mission13-last-portal/): restart+consent 10/10 (inode
+  54658), frontend 10/10 (real SIGTERM, PID changes), consumer crash 10/10,
+  provider crash 5/5, five sensors 60 s: rear_main 1578/26.28, rear_wide
+  1575/26.23, rear_tele 1578/26.29, front_main 1591/26.50 (1080x1920),
+  front_aux 1265/21.07 (1080x1920 24/1), zero PTS defects; apps 21/21
+  (cosmic 66.8%, snapshot 19.3%, native 15.6% moving preview); mic samples
+  peak 4678/RMS 1409, global disable => peak 0, re-enable => 4484/1327;
+  simultaneous camera+mic 207 fr/8 s + mic 4675/1385; camera denial =>
+  response 1 + NotAllowed; identity isolation PASS; live revocation destroys
+  the portal-fd stream (58 fr/13.5 s vs 26 fps), restore streams again;
+  FileChooser requests=1 cancelled=1 errors=0; 0 failed units, SysMMU fault 0.
+- Offline: a52, pwnage96000, pwnage97000 (portal subset) pass; pre-existing
+  unrelated failures (pwnage93000 icon, pwnage97000 VNC/flatpak-flag,
+  pwnage45000 missing art header) unchanged. `git diff --check` clean.
+- Mission 12 optical daylight calibration deferred (separate). Mission 14 not
+  started.
+
 ## 2026-12-20 — Astra async-ring experiment failed; stock restored
 
 Mission 12 incomplete. Exact ISP executable/marker cleanup fixed and deployed;

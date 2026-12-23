@@ -1,0 +1,23 @@
+{
+ "deny_request": {
+  "pending": true,
+  "granted": false,
+  "reply": "21 -> destination=:1.11010 serial=8 reply_serial=2\n   string \"{\"granted\": false, \"duration\": null, \"request_id\": \"consent-6c354c2582454a4e\", \"state\": \"denied\"}\""
+ },
+ "deny_check": false,
+ "grant_request": {
+  "pending": true,
+  "granted": true,
+  "reply": "> destination=:1.11012 serial=9 reply_serial=2\n   string \"{\"granted\": true, \"duration\": \"always\", \"request_id\": \"consent-48de683586a04818\", \"state\": \"granted\"}\""
+ },
+ "grant_check": true,
+ "revoke_reply": "n time=1798063198.458552 sender=:1.29 -> destination=:1.11014 serial=115233 reply_serial=2\n   string \"{\"success\": true}\"",
+ "revoke_check": false,
+ "reauth_request": {
+  "pending": true,
+  "granted": true,
+  "reply": " destination=:1.11016 serial=10 reply_serial=2\n   string \"{\"granted\": true, \"duration\": \"always\", \"request_id\": \"consent-664b1fa6db0f4adf\", \"state\": \"granted\"}\""
+ },
+ "reauth_check": true
+}
+{"deny_request": {"pending": true, "granted": false, "reply": "21 -> destination=:1.11010 serial=8 reply_serial=2\n   string \"{\"granted\": false, \"duration\": null, \"request_id\": \"consent-6c354c2582454a4e\", \"state\": \"denied\"}\""}, "deny_check": false, "grant_request": {"pending": true, "granted": true, "reply": "> destination=:1.11012 serial=9 reply_serial=2\n   string \"{\"granted\": true, \"duration\": \"always\", \"request_id\": \"consent-48de683586a04818\", \"state\": \"granted\"}\""}, "grant_check": true, "revoke_reply": "n time=1798063198.458552 sender=:1.29 -> destination=:1.11014 serial=115233 reply_serial=2\n   string \"{\"success\": true}\"", "revoke_check": false, "reauth_request": {"pending": true, "granted": true, "reply": " destination=:1.11016 serial=10 reply_serial=2\n   string \"{\"granted\": true, \"duration\": \"always\", \"request_id\": \"consent-664b1fa6db0f4adf\", \"state\": \"granted\"}\""}, "reauth_check": true}

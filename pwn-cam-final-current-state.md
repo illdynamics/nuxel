@@ -1,3 +1,41 @@
+## 2026-12-23 23:10 CET — MISSION 13 THE LAST PORTAL: MISSION_13_PASS
+
+**MISSION_13_PASS.** HEAD `f55500b1` (+ this docs commit), branch
+`cs/pwn-cam-final`, PR #126 open/unmerged. Handset boot
+`1bef27f4-7082-432f-bf22-0ccf4bd46220` (unchanged all session), kernel
+`4.14.253-g73727632c863-dirty #18`; zero reboots, zero flashes.
+
+Root cause of `org.freedesktop.portal.Camera.IsCameraPresent=false` (fixed):
+xdg-desktop-portal 1.20.4 implements the public Camera interface natively
+(`src/camera.c`); `IsCameraPresent` comes only from the frontend's own PipeWire
+monitor seeing a `Video/Source` + `media.role=Camera` node. (1) the nuxel impl
+started the provider only after AccessCamera, so no node existed to discover;
+(2) WirePlumber's `support.dbus`/`portal-permissionstore` failed at boot
+because the user session bus appeared 16 s after WirePlumber started;
+(3) `nuxel.portal`/`nuxel-camera.portal` both claimed
+`org.freedesktop.impl.portal.desktop.nuxel` (the FileChooser's name) and
+`portals.conf` mapped `impl.portal.Camera=nuxel` (not upstream architecture).
+
+Fixes deployed + verified: discovery-publisher lifecycle (impl starts the
+provider; `nuxel-session.sh` starts it at session start; idle-streamoff keeps
+the sensor cold); `nuxel-audio-session.sh` waits for the user bus before
+PipeWire/WirePlumber and gives both the user bus; camera impl owns
+`org.freedesktop.impl.portal.desktop.nuxel.camera`, FileChooser restored to
+`org.freedesktop.impl.portal.desktop.nuxel`; `portals.conf` reconciled;
+`nuxel_consentd.py` deny verification fixed; `access-portal.lua` host-appid
+store honouring + working `destroyClientStreams` + changed-handler iteration.
+
+Measured: restart+consent 10/10; frontend restart 10/10; consumer crash 10/10;
+provider crash 5/5; five sensors portal 5/5 x 60 s (26.3/26.2/26.3/26.5/21.1
+fps, zero PTS defects); apps 21/21 cycles (cosmic/snapshot/native, moving
+preview); mic physical samples (peak 4678/RMS 1409), global mic disable =>
+silence; simultaneous camera+mic PASS; denial/recovery, identity isolation,
+live revocation (stream destroyed) PASS; FileChooser regression PASS; repo
+parity 15/15. Measured delivered ≈26 fps vs negotiated 30/1 (not
+misrepresented). Evidence: `evidence/mission13-last-portal/`,
+`docs/camera/mission13-camera-portal-acceptance.md`. Mission 12 optical
+daylight calibration remains deferred/separate. Mission 14 not started.
+
 ## 2026-12-20 20:40 CET — PIPEWIRE EXTERMINATOR: wedge fixed and deployed (HOTFIX)
 
 **PIPEWIRE_WEDGE_PERMANENTLY_FIXED.** The GStreamer `pipewiresink mode=provide`

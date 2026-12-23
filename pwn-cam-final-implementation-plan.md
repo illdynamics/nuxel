@@ -1,3 +1,25 @@
+## 2026-12-23 — Mission 13 completion plan (executed)
+
+- [x] Establish installed xdg-desktop-portal 1.20.4 architecture from source:
+      native public Camera, `IsCameraPresent` from the frontend PipeWire monitor,
+      Access backend for consent, restricted `OpenPipeWireRemote`, no
+      `impl.portal.Camera`.
+- [x] Discovery publisher: provider kept up (idle-streamoff) so the frontend
+      sees `Video/Source` + `media.role=Camera`; impl starts it, session-start
+      also starts it; sensor stays cold when no consumer links.
+- [x] WirePlumber portal-permissionstore: wait for the user session bus at
+      boot; give WirePlumber/PipeWire the user bus.
+- [x] Ownership: camera impl -> `...desktop.nuxel.camera`; FileChooser restored
+      to `...desktop.nuxel`; `portals.conf` = `configs/nuxel/portals.conf`.
+- [x] `access-portal.lua`: honour the store for host app_id ""; fix
+      `destroyClientStreams` node-proxy access; change handler iterates clients.
+- [x] `nuxel_consentd.py` deny verification; role `--show`; portal unit
+      StartLimit keys.
+- [x] Qualification: restart 10/10, frontend 10/10, consumer crash 10/10,
+      provider crash 5/5, five sensors 5/5 x 60 s, 3 apps 21/21, mic + simul,
+      security/revocation, FileChooser, system regressions, parity 15/15.
+- [ ] Mission 12 optical daylight calibration (separate, deferred).
+
 ## 2026-12-19 18:42 CET — Mission 12 status: PARTIAL
 
 - [x] Evaluate paths: native V4L2/CSIS + GStreamer software ISP selected;
