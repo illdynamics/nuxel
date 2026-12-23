@@ -78,8 +78,9 @@ def inventory(shell):
     require(re.fullmatch(r"G973F[A-Z0-9]+", loader), "unexpected bootloader")
     cmdline = shell("cat /proc/cmdline").split()
     revisions = [x.split("=", 1)[1] for x in cmdline if x.startswith("androidboot.revision=")]
-    require(len(revisions) == 1 and revisions[0].isdigit(), "no unique board revision")
-    require("androidboot.bootloader=" + loader in cmdline, "bootloader evidence mismatch")
+    require(len(revisions) == 1 and re.fullmatch(r"[1-9][0-9]{1,2}", revisions[0]), "no unique board revision")
+    require([x for x in cmdline if x.startswith("androidboot.bootloader=")] ==
+            ["androidboot.bootloader=" + loader], "bootloader evidence mismatch")
     lo = select(int(revisions[0]))
     model = shell("cat /sys/firmware/devicetree/base/model").rstrip("\x00")
     require(model == f"Samsung BEYOND1LTE EUR OPEN {lo} board based on EXYNOS9820",
@@ -165,6 +166,10 @@ def main():
         path, expected = images[part]
         node, _ = partitions[part]
         require(digest(path) == expected and inventory(shell) == identity, "target or image changed")
+        require(digest(args.backup) == hashlib.sha256(original).hexdigest(),
+                "BOOT backup changed since preflight")
+        require(subprocess.check_output(adb + ["exec-out", "cat", boot], timeout=120) == original,
+                "BOOT changed since backup")
         with path.open("rb") as stream:
             subprocess.run(adb + ["shell", "-T", f"cat > {node} && sync"], stdin=stream, check=True)
         result = subprocess.check_output(adb + ["shell", "-T",

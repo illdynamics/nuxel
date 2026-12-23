@@ -428,6 +428,7 @@ jobs:
             -c 'set -euo pipefail
                 dnf -y install --setopt=install_weak_deps=False \
                   git file gcc pkgconf-pkg-config systemd-devel sqlite-devel \
+                  alsa-lib-devel pulseaudio-libs-devel opencore-amr-devel \
                   gtk4-devel libadwaita-devel json-glib-devel >/dev/null
                 cd /nuxel
                 # The checkout is owned by runner:docker; keep the code Werror

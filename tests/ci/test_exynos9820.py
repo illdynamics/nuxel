@@ -79,6 +79,8 @@ class ExynosTests(unittest.TestCase):
             ("getprop ro.hardware", "qcom"), ("getprop ro.boot.verifiedbootstate", "green"),
             ("getprop ro.bootloader", "G975FTEST"), ("getprop ro.twrp.version", ""),
             ("cat /proc/cmdline", "androidboot.bootloader=G973FTEST"),
+            ("cat /proc/cmdline", "androidboot.revision=025 androidboot.bootloader=G973FTEST"),
+            ("cat /proc/cmdline", "androidboot.revision=25 androidboot.bootloader=G973FTEST androidboot.bootloader=G975FTEST"),
             ("cat /sys/firmware/devicetree/base/model", "Samsung BEYOND2LTE EUR OPEN 24 board based on EXYNOS9820"),
             ("cat /sys/class/block/sda28/uevent", "PARTNAME=efs"),
             ("ls -A /sys/class/block/sda28/holders", "dm-0"),
@@ -137,8 +139,13 @@ class ExynosTests(unittest.TestCase):
                  mock.patch("builtins.input", return_value="ERASE USERDATA AND BOOT TEST"), \
                  mock.patch.object(flash, "inventory", return_value=info), \
                  mock.patch.object(flash, "check_candidate", return_value=images), \
-                 mock.patch("subprocess.check_output", side_effect=[self.stock_header(), b"wrong"]), \
+                 mock.patch("subprocess.check_output", side_effect=[self.stock_header(), self.stock_header(), b"wrong"]), \
                  mock.patch("subprocess.run") as write:
+                with mock.patch("subprocess.check_output", side_effect=[self.stock_header(), b"changed"]):
+                    with self.assertRaisesRegex(ValueError, "BOOT changed since backup"):
+                        flash.main()
+                    write.assert_not_called()
+                    backup.unlink()
                 with self.assertRaisesRegex(ValueError, "userdata readback failed"):
                     flash.main()
                 self.assertEqual(self.stock_header(), backup.read_bytes())

@@ -100,7 +100,7 @@ dnf -y --installroot="$STAGE" --releasever=43 --use-host-config \
     NetworkManager NetworkManager-wifi wpa_supplicant libnl3 libnl3-cli iw wireless-regdb ModemManager geoclue2 geoclue2-demos bluez bluez-deprecated bluez-obexd \
     mesa-dri-drivers mesa-libEGL mesa-libgbm libinput \
     gtk3 webkit2gtk4.1 gtk4 libadwaita glib-networking libproxy \
-    pipewire wireplumber pipewire-utils alsa-lib mpg123 mpv \
+    pipewire wireplumber pipewire-utils alsa-lib pulseaudio-libs opencore-amr sqlite-libs mpg123 mpv \
     polkit nftables upower greetd \
     wlr-randr xrandr \
     iproute procps-ng kmod e2fsprogs acl \
@@ -568,7 +568,7 @@ for _sms_bin in nuxel-radiod nuxel-radio-bridge nuxel-messages; do
       *) _src="/nuxel/shell/nuxel-shell/nuxel-messages/nuxel-messages" ;;
     esac
   fi
-  [ -f "$_src" ] || { echo "ERROR: $(_sms_bin) missing from rootfs inputs" >&2; exit 1; }
+  [ -f "$_src" ] || { echo "ERROR: ${_sms_bin} missing from rootfs inputs" >&2; exit 1; }
   install -Dm0755 "$_src" "$STAGE/usr/libexec/nuxel/$_sms_bin"
   ln -sfn "/usr/libexec/nuxel/$_sms_bin" "$STAGE/usr/bin/$_sms_bin"
 done

@@ -461,7 +461,7 @@ static uint64_t wall_ms(void)
  * stderr is a PIPE under systemd, so it is fully buffered: an unflushed
  * fprintf() keeps the line in libc's buffer and a SIGKILL/exec (Restart=on-
  * failure) throws it away.  The owner's "SMS only arrived after ~10 minutes"
- * report could not be diagnosed because the sms_*/iil_*/sip_* evidence for the
+ * report could not be diagnosed because the SMS, IIL and SIP evidence for the
  * first delivery window was never in the journal.  Flush every line. */
 static void diag(const char *event, const char *detail)
 {
@@ -869,8 +869,7 @@ static void sms_desktop_notify(uint32_t id,bool audible)
     if(r>=0)r=sd_bus_message_open_container(m,'a',"s");
     if(r>=0)r=sd_bus_message_close_container(m);
     if(r>=0)r=sd_bus_message_open_container(m,'a',"{sv}");
-    if(r>=0)r=sd_bus_message_open_dict_entry(m,"suppress-sound");
-    if(r>=0)r=sd_bus_message_append(m,"v","b",audible ? 0 : 1);
+    if(r>=0)r=sd_bus_message_append(m,"{sv}","suppress-sound","b",audible ? 0 : 1);
     if(r>=0)r=sd_bus_message_close_container(m);
     if(r>=0)r=sd_bus_message_append(m,"i",-1);
     if(r>=0)r=sd_bus_call_async(g.bus,NULL,m,sms_desktop_done,NULL,3000000);
