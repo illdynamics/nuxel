@@ -1675,6 +1675,24 @@ class Bridge:
             return
         if pending.get("kind") == "init":
             result = self._decode_gnss_init_response(pending, data)
+            if (pending.get("is_control") and result is not None
+                    and result.get("meif_msg_id") == 0):
+                # Matched GlMe_PeIfImpl control handler (ram_image 0x81c2fe)
+                # emits MEIF ACK (msg 0) for EVERY control message BEFORE the
+                # transition dispatch.  An ACK therefore only acknowledges
+                # receipt of the control frame; the terminal answer is the
+                # STATE_REPORT/ERROR/NACK that follows (or a deadline).
+                pending.setdefault("control_acks", []).append(
+                    result.get("meif_rx_serial"))
+                interim = dict(result)
+                interim["provisional"] = True
+                interim["control_ack"] = True
+                interim["ok"] = False
+                interim["application_accepted"] = False
+                interim["state_reports"] = list(
+                    pending.get("state_reports") or [])
+                self._publish_gnss_result(interim)
+                return
             if (result is not None
                     and result.get("response_type") == "state_report"):
                 # A STATE_REPORT is a correlated receiver-state observation,
@@ -2330,6 +2348,9 @@ class Bridge:
                 "bri_u16_prefix": bool(u16_prefix) if kind == "bri" else True,
                 "chunk_index": 0,
                 "meif_seq_on_wire": (seq & 0xFF00) | ((seq + 1) & 0xFF),
+                "is_control": bool(kind == "init" and
+                                   int(req.get("meif_msg_id", 0x8002)) == 0x0003
+                                   and req.get("ctrl_state") is not None),
                 "firmware_generation": firmware_gen,
                 "started": time.monotonic(),
                 "deadline": time.monotonic() + (

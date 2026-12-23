@@ -161,3 +161,15 @@ silenced the MEIF app instead.  Trace lhd's RPC-id selection for the BRI
 records (which id `lhd` emits for gpsd's BRI traffic) and repeat E-opli-8 with
 that id, or find the vendor "measurement-engine load"/"passthrough
 activation" stimulus.
+
+## E-opli-10 (fresh gen `...:2:1798059873.940091`, bridge 698226ea…)
+Verifies the control-ACK contract on hardware. health -> start28 ->
+CONTROL SETUP(1): the MEIF ACK (msg 0) is now reported as provisional
+(`provisional=true`, ok=false), the same-state STATE_REPORT current=1
+requested=1 arrives, terminal timeout (no fake init_accepted).
+CONTROL IDLE(4): terminal ERROR 0x8000 with raw rpc31_hex
+"GPS BB not responding -- ERR\n" (unchanged).
+Bridge now treats a msg-0 ACK for a CONTROL (meif_msg_id 3) as an interim
+receipt, not acceptance; pending stays armed for STATE_REPORT/ERROR/NACK.
+Tests: 223 GNSS+orientation pass.  Deployed bridge 698226ea…
+(rollback /var/backups/nuxel/oplii-20261223T220336Z).

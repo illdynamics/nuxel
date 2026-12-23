@@ -204,6 +204,45 @@ def test_meif_error_0x1001_operands_are_u32_words():
                                 "1->2")
 
 
+def _meif_msg_frame(msg_id, body, serial=0x0101):
+    """Build a generic MEIF envelope (msg_id u16, len, serial, body, sum)."""
+    raw = struct.pack("<HHH", msg_id, len(body) + 6, serial) + body
+    raw += struct.pack("<H", sum(raw) & 0xFFFF)
+    frame = b"\xa5\x93" + raw.replace(b"\xa5", b"\xa5\xa5") + b"\xa5\x68"
+    return struct.pack("<H", len(frame)) + frame
+
+
+def test_control_ack_is_interim_not_acceptance():
+    """The control handler emits MEIF ACK (msg 0) BEFORE the transition
+    dispatch (ram_image 0x81c2fe) for every control message.  An ACK is
+    receipt-only: the pending slot must stay armed for the terminal
+    STATE_REPORT/ERROR/NACK reply.
+    """
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        pending = {"token": "c1", "kind": "init", "seq": 1,
+                   "meif_seq_on_wire": 2, "firmware_generation": "gen",
+                   "is_control": True}
+        b._gnss_pending = pending
+        published = []
+        b._publish_gnss_result = lambda r: published.append(dict(r))
+        b._expire_gnss_pending = lambda: False
+        # Generic ACK (msg 0) arrives first.
+        b._consume_gnss_tl_packet({}, 31, _meif_msg_frame(0, b"", 0x0104))
+        assert b._gnss_pending is pending
+        assert published and published[-1].get("provisional") is True
+        assert published[-1].get("control_ack") is True
+        assert published[-1].get("ok") is not True
+        # Terminal ERROR (0x1001 illegal transition) then closes the pending.
+        err = _meif_msg_frame(2, struct.pack("<HII", 0x1001, 1, 2), 0x0205)
+        b._consume_gnss_tl_packet({}, 31, err)
+        assert b._gnss_pending is None
+        assert published[-1].get("response_type") == "error"
+        assert published[-1].get("meif_error_code") == 0x1001
+        assert published[-1].get("state_from") == 1
+        assert published[-1].get("state_to") == 2
+
+
 def test_meif_error_0x1007_unsupported_message_is_u32_low_half():
     with tempfile.TemporaryDirectory() as d:
         b = _make_bridge(d)
