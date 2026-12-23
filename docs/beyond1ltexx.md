@@ -101,7 +101,11 @@ It checks the phone and original BOOT without reading a candidate or writing a p
 
 The helper checks the Exynos identity, unlocked boot state, board revision,
 active DT model, stock header, manifest, selected image hashes, ext4 identity
-and named UFS partitions. A refusal is a stop condition. Missing recovery
+and named UFS partitions. It checks each block node's major and minor numbers
+against sysfs, verifies that BOOT and USERDATA occupy separate ranges within
+the disk, and rechecks the layout before each write. Recovery must provide
+`stat -c '%t:%T'` and readable partition start and size fields in sysfs.
+A refusal is a stop condition. Missing recovery
 properties, a different boot header or a conflicting board need review. Never
 force a revision, fabricate properties or use the Plus script as a fallback.
 

@@ -9,6 +9,7 @@ import re
 import struct
 import subprocess
 import sys
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/exynos9820"))
@@ -18,6 +19,13 @@ from ext4lite import Ext4
 
 MODEL = "SM-G973F"
 UFS = "/dev/block/platform/13d60000.ufs/by-name"
+
+
+class Partition(NamedTuple):
+    node: str
+    size: int
+    start: int  # bytes from the start of the UFS disk
+    dev: str    # kernel major:minor
 
 
 def select(revision):
@@ -30,6 +38,10 @@ def select(revision):
 def check_header(data):
     require(data[:8] == b"ANDROID!" and len(data) >= 2048, "invalid BOOT header")
     require(struct.unpack_from("<II", data, 36) == (2048, 1), "expected page 2048 and v1")
+    require(struct.unpack_from("<I", data, 1644)[0] == 1648, "invalid BOOT v1 header size")
+    kernel, ramdisk, second = (struct.unpack_from("<I", data, pos)[0] for pos in (8, 16, 24))
+    end = 2048 + sum((n + 2047) // 2048 * 2048 for n in (kernel, ramdisk, second))
+    require(kernel >= 65536 and end <= len(data), "missing kernel or truncated BOOT payload")
     require(tuple(struct.unpack_from("<I", data, pos)[0] for pos in (12, 20, 32)) == ADDRESSES,
             "stock and candidate load addresses must match the S10 profile")
 
@@ -60,8 +72,9 @@ def check_candidate(folder, lo):
     try:
         require(fs.sb[120:136].rstrip(b"\0") == b"nuxel-beyond1lte", "incorrect ext4 label")
         status = fs.get(fs.resolve("/etc/nuxel/phone-runtime-status")).splitlines()
-        require(b"NUXEL_DEVICE=beyond1ltexx" in status and b"NUXEL_CODENAME=beyond1lte" in status,
-                "wrong userspace")
+        for key, value in ((b"NUXEL_DEVICE=", TARGET), (b"NUXEL_CODENAME=", BOARD)):
+            require([line for line in status if line.startswith(key)] == [key + value.encode()],
+                    "wrong or ambiguous userspace target")
     finally:
         fs.f.close()
     print(f"Candidate {manifest['version']} from {manifest['commit']}, overlay {lo}")
@@ -87,6 +100,7 @@ def inventory(shell):
             "live device tree does not match the selected overlay")
     mounts = shell("cat /proc/self/mountinfo").splitlines()
     require(mounts and all(len(row.split()) >= 6 for row in mounts), "cannot prove mount state")
+    disk_bytes = 512 * int(shell("cat /sys/class/block/sda/size"))
     partitions = {}
     for part in ("userdata", "boot"):
         node = shell(f"readlink -f {UFS}/{part}")
@@ -98,12 +112,21 @@ def inventory(shell):
         dev = shell(f"cat {sysfs}/dev")
         require(re.fullmatch(r"\d+:\d+", dev) and not shell(f"ls -A {sysfs}/holders"),
                 f"{part} busy or unavailable")
+        # Verify the actual node, not only its name. stat reports hexadecimal IDs.
+        rdev = shell(f"test -b {node} && stat -c '%t:%T' {node}")
+        require(re.fullmatch(r"[0-9a-fA-F]+:[0-9a-fA-F]+", rdev) and
+                tuple(int(x, 16) for x in rdev.split(":")) == tuple(map(int, dev.split(":"))),
+                f"{part} node does not match sysfs")
         require(all(row.split()[2] != dev and row.split()[4] != "/data" for row in mounts),
                 "unmount USERDATA and BOOT in recovery")
         size = int(shell(f"blockdev --getsize64 {node}"))
         require(size == 512 * int(shell(f"cat {sysfs}/size")) and size > 0, "partition size mismatch")
-        partitions[part] = (node, size)
-    require(partitions["boot"][0] != partitions["userdata"][0], "overlapping targets")
+        start = 512 * int(shell(f"cat {sysfs}/start"))
+        require(0 < start and start + size <= disk_bytes, f"{part} outside UFS disk")
+        partitions[part] = Partition(node, size, start, dev)
+    first, last = sorted(partitions.values(), key=lambda p: p.start)
+    require(first.node != last.node and first.dev != last.dev and first.start + first.size <= last.start,
+            "overlapping targets")
     return lo, loader, partitions
 
 
@@ -137,12 +160,12 @@ def main():
     identity = inventory(shell)
     lo, loader, partitions = identity
     images = {} if args.inventory_only else check_candidate(args.folder, lo)
-    print(f"{MODEL}, {loader}, EUR OPEN overlay {lo}, partition sizes in bytes: {partitions}")
+    print(f"{MODEL}, {loader}, EUR OPEN overlay {lo}, partition sizes and offsets in bytes: {partitions}")
     for part, (path, _) in images.items():
-        node, size = partitions[part]
+        node, size = partitions[part].node, partitions[part].size
         require(path.stat().st_size <= size, f"{part} image too large")
         print(f"{part.upper()} {node} ({size} bytes) <- {path.name}")
-    boot, capacity = partitions["boot"]
+    boot, capacity = partitions["boot"].node, partitions["boot"].size
     require(capacity <= 256 * 1024**2, "unexpected BOOT capacity")
     original = subprocess.check_output(adb + ["exec-out", "cat", boot], timeout=120)
     require(len(original) == capacity, "short BOOT read")
@@ -164,7 +187,7 @@ def main():
     # Keep recovery available and BOOT intact until USERDATA readback succeeds.
     for part in ("userdata", "boot"):
         path, expected = images[part]
-        node, _ = partitions[part]
+        node = partitions[part].node
         require(digest(path) == expected and inventory(shell) == identity, "target or image changed")
         require(digest(args.backup) == hashlib.sha256(original).hexdigest(),
                 "BOOT backup changed since preflight")

@@ -1,5 +1,6 @@
 """Offline unit tests. No adb, physical storage or cross compiler needed."""
 import json
+import os
 from pathlib import Path
 import runpy
 import struct
@@ -27,6 +28,7 @@ def recovery():
         "getprop ro.boot.verifiedbootstate": "orange", "getprop ro.bootloader": "G973FTEST",
         "cat /proc/cmdline": "androidboot.revision=25 androidboot.bootloader=G973FTEST",
         "cat /sys/firmware/devicetree/base/model": "Samsung BEYOND1LTE EUR OPEN 24 board based on EXYNOS9820",
+        "cat /sys/class/block/sda/size": "500000",
         "cat /proc/self/mountinfo": "1 0 0:1 / / rw - tmpfs tmpfs rw",
     }
     for part, idx in [("boot", 9), ("userdata", 28)]:
@@ -34,6 +36,8 @@ def recovery():
         block = f"/sys/class/block/sda{idx}"
         info.update({f"readlink -f {flash.UFS}/{part}": node, f"cat {block}/uevent": "PARTNAME=" + part,
                      f"cat {block}/dev": f"8:{idx}", f"ls -A {block}/holders": "",
+                     f"test -b {node} && stat -c '%t:%T' {node}": f"8:{idx:x}",
+                     f"cat {block}/start": "2048" if part == "boot" else "200000",
                      f"blockdev --getsize64 {node}": "57671680", f"cat {block}/size": "112640"})
     return info
 
@@ -53,6 +57,34 @@ class ExynosTests(unittest.TestCase):
         self.assertIn("matrix.device == 'beyond2lte' && '26' || ''", workflow)
         self.assertIn("default: 'beyond2lte beyond1ltexx'", workflow)
 
+    def test_sms_staging(self):
+        names = ("nuxel-radiod", "nuxel-radio-bridge", "nuxel-messages")
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, stage = Path(tmp) / "src", Path(tmp) / "root"
+            out = repo / "build/out"
+            out.mkdir(parents=True)
+            (stage / "usr/bin").mkdir(parents=True)
+            # The rootfs builder installs a native copy before the SMS pass.
+            (stage / "usr/bin/nuxel-messages").write_text("old")
+            for name in names:
+                (out / name).write_text(name)
+                (out / name).chmod(0o755)
+            command = ["bash", ROOT / "tools/s10plus/a43/stage-sms-userspace.sh", stage, repo]
+            env = dict(os.environ, NUXEL_RELEASE="1")
+            subprocess.run(command, env=env, check=True)
+            for name in names:
+                link = stage / "usr/bin" / name
+                self.assertTrue(link.is_symlink() and os.access(link, os.X_OK))
+                self.assertEqual(link.resolve(), (stage / "usr/libexec/nuxel" / name).resolve())
+                self.assertIn("/usr/bin/" + name, PROFILE["BINARIES"])
+                self.assertEqual(PROFILE["read_staging"](stage, "/usr/bin/" + name), name.encode())
+            fallback = repo / "tools/s10plus/s5000ap-05/nuxel-radiod"
+            fallback.parent.mkdir(parents=True)
+            (out / "nuxel-radiod").rename(fallback)
+            result = subprocess.run(command, env=env, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"build/out/nuxel-radiod", result.stderr)
+
     def test_selectors(self):
         for key in ["s10plus", "beyond2lte", "beyond1lte", "beyond1ltexx", "g7power", "mustang"]:
             command = 'source tools/nuxel-device-select.sh --device "$1"; echo "$NUXEL_DEVICE_KEY"'
@@ -71,6 +103,17 @@ class ExynosTests(unittest.TestCase):
         lo, loader, parts = flash.inventory(recovery().__getitem__)
         self.assertEqual((lo, loader), (24, "G973FTEST"))
         self.assertEqual(parts["userdata"][0], "/dev/block/sda28")
+
+    def test_partition_geometry(self):
+        for key, value in [
+            ("cat /sys/class/block/sda28/start", "114687"),  # overlap by one sector
+            ("cat /sys/class/block/sda9/start", "0"),
+            ("cat /sys/class/block/sda/size", "312639"),
+            ("test -b /dev/block/sda28 && stat -c '%t:%T' /dev/block/sda28", "8:9"),
+        ]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                flash.inventory({**recovery(), key: value}.__getitem__)
+        flash.inventory({**recovery(), "cat /sys/class/block/sda28/start": "114688"}.__getitem__)
 
     def test_reject_wrong_or_uncertain_handset(self):
         for key, value in [
@@ -92,7 +135,9 @@ class ExynosTests(unittest.TestCase):
 
     @staticmethod
     def stock_header():
-        header = bytearray(2048)
+        header = bytearray(2048 + 65536)
+        struct.pack_into("<I", header, 8, 65536)
+        struct.pack_into("<I", header, 1644, 1648)
         header[:8] = b"ANDROID!"
         for pos, value in zip([12, 20, 32, 36, 40], (*beyond1.ADDRESSES, 2048, 1)):
             struct.pack_into("<I", header, pos, value)
@@ -101,7 +146,7 @@ class ExynosTests(unittest.TestCase):
     def test_header_mismatch(self):
         header = self.stock_header()
         flash.check_header(header)
-        for idx in [0, 12, 20, 32, 36, 40]:
+        for idx in [0, 8, 16, 24, 12, 20, 32, 36, 40, 1644]:
             bad = header.copy()
             bad[idx] ^= 1
             with self.assertRaises(ValueError):
@@ -109,7 +154,7 @@ class ExynosTests(unittest.TestCase):
 
     def test_inventory_only_reads_boot(self):
         args = ["flash.py", "--serial", "TEST", "--inventory-only"]
-        info = (24, "G973FTEST", {"boot": ("/dev/block/sda9", 2048)})
+        info = (24, "G973FTEST", {"boot": flash.Partition("/dev/block/sda9", len(self.stock_header()), 1048576, "8:9")})
         with mock.patch.object(sys, "argv", args), \
              mock.patch.object(flash, "inventory", return_value=info), \
              mock.patch.object(flash, "check_candidate", side_effect=AssertionError), \
@@ -123,8 +168,8 @@ class ExynosTests(unittest.TestCase):
                 flash.main()
 
     def test_user_data_readback_failure_preserves_boot(self):
-        info = (24, "G973FTEST", {"boot": ("/dev/block/sda9", 2048),
-                                  "userdata": ("/dev/block/sda28", 4096)})
+        info = (24, "G973FTEST", {"boot": flash.Partition("/dev/block/sda9", len(self.stock_header()), 1048576, "8:9"),
+                                  "userdata": flash.Partition("/dev/block/sda28", 4096, 2097152, "8:28")})
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             backup = folder / "backup"
@@ -151,6 +196,58 @@ class ExynosTests(unittest.TestCase):
                 self.assertEqual(self.stock_header(), backup.read_bytes())
                 self.assertEqual(write.call_count, 1)
                 self.assertEqual(write.call_args.args[0][-1], "cat > /dev/block/sda28 && sync")
+
+    def test_recovery_write_order_and_layout_change(self):
+        # No device access. Exercise the actual inventory and BOOT backup paths.
+        for change in (False, True):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                backup = folder / "backup"
+                args = ["flash.py", tmp, "--serial", "TEST", "--write", "--backup", str(backup)]
+                info = recovery()
+                stock = self.stock_header()
+                info["blockdev --getsize64 /dev/block/sda9"] = str(len(stock))
+                info["cat /sys/class/block/sda9/size"] = str(len(stock) // 512)
+                images, events = {}, []
+                for name in ("boot", "userdata"):
+                    path = folder / name
+                    path.write_bytes(name.encode())
+                    images[name] = (path, beyond1.digest(path))
+
+                def read(cmd, **kwargs):
+                    if cmd[-3:] == ["exec-out", "cat", "/dev/block/sda9"]:
+                        return stock
+                    if cmd[-1].startswith("head -c "):
+                        part = {"/dev/block/sda28": "userdata", "/dev/block/sda9": "boot"}[cmd[-1].split()[3]]
+                        events.append("verify " + part)
+                        if change:
+                            info["cat /sys/class/block/sda9/start"] = "4096"
+                        return images[part][1].encode()
+                    return info[cmd[-1]].encode()
+
+                def write(cmd, stdin, check):
+                    self.assertTrue(check)
+                    self.assertEqual(backup.read_bytes(), stock)
+                    part = stdin.read().decode()
+                    target = info[f"readlink -f {flash.UFS}/{part}"]
+                    self.assertEqual(cmd, ["adb", "-s", "TEST", "shell", "-T", f"cat > {target} && sync"])
+                    events.append("write " + part)
+
+                with mock.patch.object(sys, "argv", args), \
+                     mock.patch.object(sys.stdin, "isatty", return_value=True), \
+                     mock.patch("builtins.input", return_value="ERASE USERDATA AND BOOT TEST"), \
+                     mock.patch.object(flash, "check_candidate", return_value=images), \
+                     mock.patch("subprocess.check_output", side_effect=read), \
+                     mock.patch("subprocess.run", side_effect=write):
+                    if change:
+                        with self.assertRaisesRegex(ValueError, "target or image changed"):
+                            flash.main()
+                    else:
+                        flash.main()
+                expected = ["write userdata", "verify userdata"]
+                if not change:
+                    expected.extend(["write boot", "verify boot"])
+                self.assertEqual(events, expected)
 
     def test_candidate_rejects_relabelled_package(self):
         with tempfile.TemporaryDirectory() as tmp:

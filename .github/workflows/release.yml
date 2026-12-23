@@ -437,8 +437,11 @@ jobs:
                 bash tools/s10plus/a43/build-sms-userspace.sh /nuxel/build/out'
           # Prove the three binaries were really produced by this step.
           for b in nuxel-radiod nuxel-radio-bridge nuxel-messages; do
-            test -s "build/out/$b" || { echo "::error::missing build/out/$b"; exit 1; }
+            test -s "build/out/$b" && test -x "build/out/$b" || { echo "::error::missing build/out/$b"; exit 1; }
             file "build/out/$b"
+            LC_ALL=C aarch64-linux-gnu-readelf -h "build/out/$b" | grep -Eq 'Machine:[[:space:]]+AArch64' || {
+              echo "::error::build/out/$b is not an ARM64 ELF"; exit 1;
+            }
           done
 
       - name: Build images (${{ matrix.device }})
@@ -463,7 +466,7 @@ jobs:
               # warning into a hard error: release/s10plus/gpu carries the exact
               # kbase Mesa/wlroots set running on the handset, so a release
               # without it would silently ship llvmpipe.
-              NUXEL_REQUIRE_KBASE=1 \
+              NUXEL_RELEASE=1 NUXEL_REQUIRE_KBASE=1 \
                 bash images/s10plus/build.sh --device "$NUXEL_DEVICE" --phone-rootfs
               ;;
             *) echo "::error::unsupported device ${{ matrix.device }}"; exit 1 ;;

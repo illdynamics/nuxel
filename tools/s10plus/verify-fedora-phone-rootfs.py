@@ -17,6 +17,8 @@ BINARIES=(
     '/usr/bin/python3', '/usr/libexec/phosh', '/usr/bin/phoc',
     '/usr/lib/systemd/systemd', '/sbin/init',
     '/usr/bin/nuxel-fb-phone',
+    # Follow the public entry points in both the staging directory and ext4.
+    '/usr/bin/nuxel-radiod', '/usr/bin/nuxel-radio-bridge', '/usr/bin/nuxel-messages',
     # Current S10+ userspace (A34 TOUCHDOWN), compiled from repo sources by
     # images/s10plus/build-phone-rootfs-inside-fedora.sh in the arm64 container.
     '/usr/lib/nuxel/nuxel-wl-fb',
