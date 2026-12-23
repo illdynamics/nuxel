@@ -1452,3 +1452,38 @@ The receiver init0 acceptance remains unresolved: after activation, 0x8002
 version/init frames are NACKed (detail = our wire next_meif) or dropped, and
 one earlier trial saw MEIF ERROR 0x1007 (sub-block 0x8002, offset 0).  No
 satellite, fix, provider or reboot gate is claimed.
+
+## Operation LII resume (2026-12-23) — SETUP reached, IDLE rejected ("GPS BB not responding")
+
+- HEAD de529c79 (pushed to cs/pwn-gnss-final). Owner pwn-gps.md preserved.
+- Handset boot `1bef27f4-7082-432f-bf22-0ccf4bd46220`, kernel #… 4.14.253
+  g73727632c863-dirty. Fresh firmware generation after a supervised bridge
+  reload (rollback /var/backups/nuxel/oplii-20261223T215116Z):
+  `1bef27f4-…:2:1798059136.8773541`. Transport healthy, zero RX-zero storm.
+- Deployed bridge 1905b9e3… and transport e848f9e8… == HEAD.
+- **MEIF state machine recovered** from the matched BBD patch ram_image
+  (base 0x800000): outer `tbh` 0x81c41a maps requested state →
+  handler; a secondary `tbb` 0x81c464 (index = current-1) inside the
+  IDLE(4) handler selects by the CURRENT state.  SETUP request always
+  yields ERROR 0x1001.  OFF/SLEEP/TEST/SHUTDOWN require current IDLE;
+  ON requires IDLE or POWER_SAVE; POWER_SAVE requires ON; IDLE is allowed
+  from SETUP/OFF/SLEEP/ON/POWER_SAVE/TEST.  PASSTHROUGH(10) has a
+  dedicated path (0x81c35e) outside the `tbh`.
+- **ACK is not acceptance**: the control handler emits MEIF ACK (msg 0)
+  at 0x81c2fe before the transition dispatch for every control message.
+  A bridge that clears its pending slot on msg 0 therefore drops the
+  subsequent ERROR/STATE_REPORT.
+- **Physical E-opli-4/8**: RPC-28 Start(1) puts the ME in SETUP; CONTROL
+  SETUP echoes STATE_REPORT current=1 requested=1 (provisional, no terminal
+  reply); CONTROL IDLE(4) from SETUP returns ERROR **0x8000**, whose raw
+  body is the ASCII text **"GPS BB not responding -- ERR\n"** (firmware
+  GlMe_PeIfImpl::CommunicationBreakdown, ram_image 0x8146e0).  This is the
+  first unresolved transition: the receiver's GPS baseband/measurement
+  engine does not respond during the SETUP→IDLE transition.
+- Fixed: bridge 0x1001 operands are two u32 words (vendor ldp w3,w4,[x19,#8]);
+  transport client now skips a provisional STATE_REPORT interim document and
+  waits for the terminal reply (E-opli-8 surfaced it: ctrl_setup_probe now
+  times out with provisional=true + the report, not a fake ok).
+  Tests: GNSS+orientation 222 passed.
+- No MEIF application acceptance, receiver initialization, acquisition,
+  fix, applications, privacy or reboot acceptance claimed.
