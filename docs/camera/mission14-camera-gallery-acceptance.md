@@ -1,0 +1,29 @@
+# Mission 14 camera and Gallery acceptance — 2026-12-24
+
+**MISSION_14_BLOCKED.** The handset is locked during this continuation. No graphical Gallery rendering or five lens application matrix is claimed. Mission 12 engineering and Mission 13 portal qualifications remain recorded in their own reports; daylight optical calibration is a separate gate.
+
+## Gallery failure and correction
+
+The first wrong transition was Gallery DOM image loading. `photos.js` set `<img src>` to `/api/v1/storage/file?path=...`; the protected HTTP bridge correctly returned **401 JSON** because an image element cannot send the app bearer header. For camera captures, the grid also sent the absolute `/var/lib/nuxel/media/...` path to the Files endpoint, whose root is the session Files tree. The saved JPEG was valid and unchanged.
+
+Gallery now obtains byte responses with the shared bridge client's `bridgeFetch`, which sends an app bound token. Storage images and generated video thumbnails use the existing bounded Files endpoints. Real camera captures use `/api/v1/gallery/camera-list` and `/api/v1/gallery/camera-media?id=...`; these additionally require a token issued by the trusted launcher for registered `org.nuxel.Photos` with its declared `storage:persistent` capability. A self bootstrap token is rejected for private camera media. The camera media endpoint accepts an exact capture ID, rejects path syntax, and resolves it through MediaStore's authoritative scan. CameraOpen on D-Bus still requires camera preview permission; Gallery does not acquire camera hardware rights. Gallery converts authorized responses to object URLs and revokes them after image load or viewer close. Per-item failures remain visible. Original media is preserved. The Photos service worker cache name and script URL were incremented so stale JavaScript is replaced.
+
+## Live backend evidence
+
+- The known GTK JPEG remains 678588 bytes, SHA256 `9b1b92e443242aaeee489d6b2fae4252c69f12d05db1717a8c4c57157e5e4776`. Authenticated Gallery retrieval returned HTTP 200 `image/jpeg`, 678588 bytes and the identical SHA256.
+- Gallery camera list returned 12 real captures. Gallery storage list returned 145 items. A real PNG at `/Gallery/nuxel-screenshot-20261223T091139910Z.png` returned HTTP 200 `image/png`, 1169302 bytes; delivered and disk SHA256 both `37ba5af19e8d1773a53154ddc93feada98645beebd52621d1dc6b0bf5cc5cafe`.
+- All 155 existing image files under the session Gallery/Pictures/DCIM and camera media pictures roots independently decoded through FFmpeg: 152 PNG and 3 JPEG, zero failures. Private per-file results are on the handset at `/root/nuxel-camera-rollback/mission14-gallery-20261224/existing-decode.json`. A temporary PNG and WebP named with spaces and `café` both returned HTTP 200 with correct MIME and exact bytes and independently decoded; both temporary files were removed.
+- Anonymous storage and camera byte requests: HTTP 401. A registered Files app token and a self bootstrap Photos token against camera bytes: HTTP 403. Camera capture ID traversal: HTTP 400. Files root traversal: HTTP 404 with containment error. Photos CameraOpen RPC: `PERMISSION_DENIED`, preserving camera permission separation.
+- Installed HTTP-served Gallery JS matched repository SHA256. `nuxel-bridge`, `nuxel-http-bridge`, and camera provider active. Boot ID `1bef27f4-7082-432f-bf22-0ccf4bd46220` unchanged; no reboot or flash. Four failed units are the same pre-existing NetworkManager wait and three transient `run-*.service` units recorded at entry.
+- Final service snapshot: camera provider, bridge, HTTP bridge, ModemManager, NetworkManager, fingerprint runtime and SSP bridge active. Kernel journal SysMMU allocation messages reported `fault : 0`. The root `systemctl --user` command did not establish PipeWire/WirePlumber/portal state, so those components are not requalified here.
+- Host Python compilation, Node syntax, `test-media-store.py`, `test-camera-bridge.py`, and `git diff --check` passed.
+
+## Installation and rollback
+
+Canonical sources: `services/nuxel-bridge/src/api.py`, `pwa/nuxel-apps/photos/{index.html,manifest.json,sw.js,js/photos.js}`. The production paths are `/usr/lib/nuxel/nuxel-bridge/api.py` and `/usr/share/nuxel/pwa/nuxel-apps/photos/`. The source files feed the existing system install and PWA provisioning tree. Before replacement, installed files were copied to `/root/nuxel-camera-rollback/mission14-gallery-20261224/`. Restore these copies to their matching paths, then restart only `nuxel-bridge` and `nuxel-http-bridge`; relaunch Gallery to refresh its service worker.
+
+Final source SHA256: API `b8fa1adaed2fdd846cb091e788755e8405ad77f32b607bbce36e1fcd4ea65f3b`; Gallery HTML `ea6d3dd9e61c29aaa2b5f23e852d1c0dc17bd9deefca48c4bc82fa6e74903e8d`; service worker `dae315d0ebfe517a855c1d0cf9ce31420de8c57266b38bb448d26fc4b30c10ce`; manifest `28019904909ff2f3ea846e6060ecac6a8a3f84659d856539cdfc986a60f2ff05`; JS `de957173ff2ea19fbefd3e7ac780780d031bfdea9614ba6080459564230be724`.
+
+## Open qualification
+
+The direct Wayland screenshot at 00:34 CET showed the handset lock screen. Graphical Gallery grid, full image, restart persistence, all existing media, new captures, orientation and mirroring therefore remain unverified. GTK's existing Gallery button opens a direct Firefox URL without the trusted launcher relay, so private camera captures will remain unavailable from that launch path; it requires launcher integration before acceptance. GTK and PWA five lens selectors, bounded provider readiness, directed transitions, ten new photos, permission revocation, open/close and crash matrices also remain open. No Mission 14 PASS is inferred from the successful byte tests. After the owner unlocks the handset, verify real images on screen, correct GTK Gallery launch integration, then proceed with the shared role selection architecture and final matrix. Do not start Mission 15.

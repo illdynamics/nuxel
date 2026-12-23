@@ -1780,3 +1780,7 @@ not invoke while the owner app is open. The only fresh bridge sample reported
 # Mission 14 current state — 2026-12-24 00:17 CET
 
 Mission 13 PASS preserved. Mission 14 is BLOCKED despite verified native preview, real decodable JPEG capture, durable gallery list and clean provider idle release. All five provider roles produce real decodable JPEGs, and rear_main is restored. The GTK and PWA capture paths now require bridge verification before saving. Installed hashes and exact evidence are in the latest run-ledger checkpoint. PWA physical UI and permission revocation remain unverified; in-app five-lens switching is absent. Kernel #18, boot `1bef27f4-7082-432f-bf22-0ccf4bd46220`; reboots/flashes 0/0.
+
+## 2026-12-24 Gallery delivery correction — BLOCKED graphical acceptance
+
+Gallery's direct `<img>` URL received HTTP 401 JSON; camera captures also used the wrong Files root in its grid. Authenticated, Photos-bound HTTP byte endpoints and an updated Gallery frontend are deployed with byte-identical JPEG/PNG retrieval and negative authorization tests. The handset is locked, so no graphical PASS is claimed. See `docs/camera/mission14-camera-gallery-acceptance.md`. Five lens application switching and the remaining physical matrix are open. Mission 14 remains BLOCKED; Mission 12 daylight optics stays separate.

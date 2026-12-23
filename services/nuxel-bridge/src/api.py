@@ -1195,6 +1195,55 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             logger.warning('storage file read failed for %r: %s', path, exc)
             self._send_json({'success': False, 'error': str(exc)}, 404)
 
+    def _authorize_gallery_media(self, require_launcher=False):
+        """Media bytes require bound Gallery identity and a declared storage role."""
+        session = self._session_token()
+        if not session or session.get('app_id') != 'org.nuxel.Photos':
+            self._send_json({'success': False, 'error': 'gallery_identity_required'}, 403)
+            return False
+        if require_launcher and session.get('issuer') != 'nuxel-launcher':
+            self._send_json({'success': False, 'error': 'gallery_launcher_required'}, 403)
+            return False
+        if self._bind_identity('org.nuxel.Photos') is not None:
+            self._send_json({'success': False, 'error': 'gallery_identity_invalid'}, 403)
+            return False
+        entry, _ = self._lookup_registry_app('org.nuxel.Photos')
+        declared = entry.get('capabilities', []) if isinstance(entry, dict) else []
+        if 'storage:persistent' not in declared:
+            self._send_json({'success': False, 'error': 'gallery_permission_denied'}, 403)
+            return False
+        return True
+
+    def _gallery_camera_store(self):
+        import media_store
+        return media_store.MediaStore(os.environ.get('NUXEL_MEDIA_DIR', '/var/lib/nuxel/media'))
+
+    def _send_gallery_camera_list(self):
+        try:
+            rows = self._gallery_camera_store().list()
+            self._send_json({'success': True, 'captures': rows, 'count': len(rows)})
+        except Exception as exc:
+            logger.warning('gallery camera list failed: %s', exc)
+            self._send_json({'success': False, 'error': 'camera media unavailable'}, 503)
+
+    def _send_gallery_camera_media(self, capture_id):
+        # MediaStore resolves only an exact id returned by its bounded scan;
+        # the caller never supplies a filesystem path.
+        if not capture_id or '/' in capture_id or '\\' in capture_id or '..' in capture_id:
+            self._send_json({'success': False, 'error': 'invalid capture id'}, 400)
+            return
+        try:
+            got = self._gallery_camera_store().get(capture_id)
+        except Exception as exc:
+            logger.warning('gallery camera read failed: %s', exc)
+            got = None
+        if got is None:
+            self._send_json({'success': False, 'error': 'capture not found'}, 404)
+            return
+        rec, data = got
+        mime = rec.get('mime') or mimetypes.guess_type(rec['name'])[0] or 'application/octet-stream'
+        self._send_bytes(data, mime, cache='no-store')
+
     def _send_storage_thumbnail(self, path):
         """Serve a bounded, cached JPEG still for Gallery video cells.
 
@@ -3499,10 +3548,18 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             self._send_json(result)
 
         elif path == '/api/v1/storage/file':
-            self._send_storage_file(parse_qs(parsed.query).get('path', [''])[0])
+            if self._authorize_gallery_media():
+                self._send_storage_file(parse_qs(parsed.query).get('path', [''])[0])
 
         elif path == '/api/v1/storage/thumbnail':
-            self._send_storage_thumbnail(parse_qs(parsed.query).get('path', [''])[0])
+            if self._authorize_gallery_media():
+                self._send_storage_thumbnail(parse_qs(parsed.query).get('path', [''])[0])
+        elif path == '/api/v1/gallery/camera-list':
+            if self._authorize_gallery_media(require_launcher=True):
+                self._send_gallery_camera_list()
+        elif path == '/api/v1/gallery/camera-media':
+            if self._authorize_gallery_media(require_launcher=True):
+                self._send_gallery_camera_media(parse_qs(parsed.query).get('id', [''])[0])
         elif path == '/api/v1/storage/waveform':
             try:
                 result = self._app_store().storage_waveform(

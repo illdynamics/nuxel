@@ -3,8 +3,8 @@
 // Sources:
 //   * the real user media folders (~/Gallery, ~/Pictures, ~/Videos, ~/DCIM)
 //     through bridge `storage.media-list` + a bounded streaming file URL;
-//   * captures from the camera media store (`camera.list-captures`), opened
-//     through `camera.open` only when such a capture really exists.
+//   * captures from the camera media store through the Gallery's bound,
+//     authenticated HTTP read endpoints.
 //
 // No sample images are bundled or generated.  A decode failure is reported as
 // an error; it is never replaced with a placeholder that looks like success.
@@ -25,10 +25,8 @@
     toast: document.getElementById('toast')
   };
 
-  var state = { items: [], filter: '', album: '', index: 0, online: false, cache: {}, order: [], gridScroll: 0, viewerOpen: false };
+  var state = { items: [], filter: '', album: '', index: 0, online: false, order: [], gridScroll: 0, viewerOpen: false };
   var sharedObserver = null;
-  var FILE_BASE = 'http://127.0.0.1:8080/api/v1/storage/file?path=';
-  var THUMB_BASE = 'http://127.0.0.1:8080/api/v1/storage/thumbnail?path=';
 
   function toast(msg) {
     els.toast.textContent = msg;
@@ -88,7 +86,14 @@
   async function load() {
     els.badge.textContent = 'media: reading…';
     var storage = await call('storage', 'media-list', {}, null);
-    var camera = await call('camera', 'list-captures', { kind: '' }, null);
+    var camera = null;
+    try {
+      var bridge = window.NuxelBridge;
+      if (bridge && typeof bridge.bridgeFetch === 'function') {
+        var response = await bridge.bridgeFetch('/gallery/camera-list', { cache: 'no-store' });
+        if (response.ok) camera = await response.json();
+      }
+    } catch (e) { /* storage items can still be shown */ }
     var merged = [];
     if (storage && storage.success !== false && Array.isArray(storage.media)) {
       state.online = true;
@@ -166,12 +171,30 @@
     });
   }
 
-  function storageUrl(item) {
-    return FILE_BASE + encodeURIComponent(item.path || '');
+  async function authenticatedMediaUrl(item, thumbnail) {
+    var bridge = window.NuxelBridge;
+    if (!bridge || typeof bridge.bridgeFetch !== 'function') throw new Error('Gallery authorization unavailable');
+    var path = item.source === 'camera'
+      ? '/gallery/camera-media?id=' + encodeURIComponent(item.cameraId || '')
+      : (thumbnail ? '/storage/thumbnail?path=' : '/storage/file?path=') + encodeURIComponent(item.path || '');
+    var response = await bridge.bridgeFetch(path, { cache: 'no-store' });
+    if (!response.ok) throw new Error('Media request failed: HTTP ' + response.status);
+    var mime = response.headers.get('Content-Type') || '';
+    if (!mime.startsWith('image/') && item.kind === 'photo') throw new Error('Media response is not an image');
+    return URL.createObjectURL(await response.blob());
   }
 
-  function thumbnailUrl(item) {
-    return THUMB_BASE + encodeURIComponent(item.path || '');
+  function loadImage(img, item, thumbnail) {
+    authenticatedMediaUrl(item, thumbnail).then(function (url) {
+      if (!url || !img.isConnected) { if (url && url.startsWith('blob:')) URL.revokeObjectURL(url); return; }
+      if (url.startsWith('blob:')) {
+        img.addEventListener('load', function () { URL.revokeObjectURL(url); }, { once: true });
+        img.addEventListener('error', function () { URL.revokeObjectURL(url); }, { once: true });
+      }
+      img.src = url;
+    }).catch(function () {
+      if (img.isConnected) img.replaceWith(placeholder('Image unavailable'));
+    });
   }
 
   // Grid/card still.  A video card NEVER instantiates <video>: that created a
@@ -204,7 +227,6 @@
       wrap.className = 'thumb-wrap';
       if (item.source === 'storage' && item.path) {
         var img = document.createElement('img');
-        img.src = thumbnailUrl(item);
         img.alt = 'Still frame from ' + item.name;
         img.loading = 'lazy';
         img.decoding = 'async';
@@ -212,6 +234,7 @@
         img.addEventListener('error', function () {
           img.replaceWith(placeholder('No thumbnail (codec unavailable)'));
         }, { once: true });
+        loadImage(img, item, true);
         wrap.appendChild(img);
         var badge = document.createElement('span');
         badge.className = 'video-badge';
@@ -222,7 +245,6 @@
       return placeholder('Video thumbnail unavailable');
     }
     var photo = document.createElement('img');
-    photo.src = storageUrl(item);
     photo.alt = item.name;
     photo.loading = 'lazy';
     photo.decoding = 'async';
@@ -233,31 +255,19 @@
       // The thumbnail endpoint serves the same verified rung for stills and
       // has its own strict path check.  Retry once there before giving up; a
       // transient full-file read must not leave a permanent "undecodable" tile.
-      if (!retried && item.path) {
+      if (!retried && item.source === 'storage' && item.path) {
         retried = true;
-        photo.src = thumbnailUrl(item);
+        loadImage(photo, item, true);
         return;
       }
       photo.replaceWith(placeholder('Image could not be decoded (format unsupported)'));
     });
+    loadImage(photo, item, false);
     return photo;
   }
 
-  async function cameraDataUrl(item) {
-    if (state.cache[item.id]) return state.cache[item.id];
-    var res = await call('camera', 'open', { id: item.cameraId }, null);
-    if (res && res.success && res.capture && res.capture.data_b64) {
-      var mime = res.capture.mime || item.mime || 'application/octet-stream';
-      var url = 'data:' + mime + ';base64,' + res.capture.data_b64;
-      state.cache[item.id] = url;
-      return url;
-    }
-    return null;
-  }
-
   function mediaUrl(item) {
-    if (item.source === 'storage' && item.path) return Promise.resolve(storageUrl(item));
-    return cameraDataUrl(item);
+    return authenticatedMediaUrl(item, false);
   }
 
   function placeholder(label) {
@@ -284,7 +294,12 @@
       v.preload = full ? 'metadata' : 'none';
       v.controls = !!full;
       v.className = 'media';
-      if (full && item.source === 'storage' && item.path) v.poster = thumbnailUrl(item);
+      if (full && item.source === 'storage' && item.path) {
+        authenticatedMediaUrl(item, true).then(function (poster) {
+          if (v.isConnected) v.poster = poster;
+          else if (poster && poster.startsWith('blob:')) URL.revokeObjectURL(poster);
+        }).catch(function () {});
+      }
       v.addEventListener('error', function () {
         // Keep the still visible and report the real codec limitation.  A
         // generated thumbnail is not proof that WebKit can play the video.
@@ -293,7 +308,7 @@
         var poster = document.createElement('img');
         poster.className = 'media';
         poster.alt = 'Poster for ' + item.name;
-        if (item.source === 'storage' && item.path) poster.src = thumbnailUrl(item);
+        if (item.source === 'storage' && item.path) loadImage(poster, item, true);
         box.appendChild(poster);
         var note = document.createElement('p');
         note.textContent = 'Playback unavailable: WebKit cannot decode ' + item.name +
@@ -427,6 +442,11 @@
 
   function stopViewerMedia() {
     try {
+      if (els.viewerMedia) els.viewerMedia.querySelectorAll('img,video,audio').forEach(function (node) {
+        var src = node.currentSrc || node.src || node.poster || '';
+        if (src.startsWith('blob:')) URL.revokeObjectURL(src);
+        if (node.poster && node.poster.startsWith('blob:')) URL.revokeObjectURL(node.poster);
+      });
       var nodes = els.viewerMedia ? els.viewerMedia.querySelectorAll('video') : [];
       for (var i = 0; i < nodes.length; i++) {
         var v = nodes[i];
@@ -442,8 +462,10 @@
     if (!item) { closeViewer(); return; }
     stopViewerMedia();
     els.viewerTitle.textContent = item.name + '  (' + (state.index + 1) + '/' + state.order.length + ')';
+    document.getElementById('delete').disabled = item.source === 'camera';
     els.viewerMedia.innerHTML = '<div class="noimg">loading…</div>';
-    var url = await mediaUrl(item);
+    var url = null;
+    try { url = await mediaUrl(item); } catch (e) { /* show per-item error below */ }
     els.viewerMedia.innerHTML = '';
     if (url) {
       els.viewerMedia.appendChild(mediaEl(item, url, true));
@@ -484,7 +506,9 @@
   } catch (e) {}
 
   document.getElementById('close').addEventListener('click', closeViewer);
-  document.getElementById('prev').addEventListener('click', closeViewer);
+  document.getElementById('prev').addEventListener('click', function () {
+    if (state.index > 0) { state.index--; paintViewer(); }
+  });
   document.getElementById('prev-of').addEventListener('click', function () {
     if (state.index > 0) { state.index--; paintViewer(); }
   });
@@ -494,6 +518,7 @@
   document.getElementById('delete').addEventListener('click', async function () {
     var item = state.order[state.index];
     if (!item) return;
+    if (item.source === 'camera') return;
     if (!window.confirm('Delete ' + item.name + '? This removes the file.')) return;
     var res;
     if (item.source === 'camera') res = await call('camera', 'delete', { id: item.cameraId }, null);
@@ -502,7 +527,6 @@
       state.items = state.items.filter(function (x) { return x.id !== item.id; });
       state.order = state.order.filter(function (x) { return x.id !== item.id; });
       if (state.index >= state.order.length) state.index = Math.max(0, state.order.length - 1);
-      delete state.cache[item.id];
       paintViewer(); render();
       toast('Deleted ' + item.name);
     } else {
