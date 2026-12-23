@@ -7,6 +7,11 @@ Documentation=https://nuxel.org/docs/portal
 After=dbus.service
 Before=phosh.service nuxel-bridge.service
 Wants=dbus.service
+# MISSION 13: controlled restart/recovery qualification performs several
+# restart cycles in a row; do not trip the systemd 5-per-10s default limit.
+# (StartLimit* are [Unit] keys; in [Service] systemd 258 ignores them.)
+StartLimitIntervalSec=120
+StartLimitBurst=30
 
 # Portal must be running before any apps or bridge can request permissions
 # It mediates ALL hardware access through user-consent GTK4 dialogs
@@ -16,10 +21,6 @@ Type=simple
 ExecStart=/usr/bin/nuxel-portal
 Restart=on-failure
 RestartSec=5
-# MISSION 13: controlled restart/recovery qualification performs several
-# restart cycles in a row; do not trip the systemd 5-per-10s default limit.
-StartLimitIntervalSec=120
-StartLimitBurst=30
 # MEASURED (2026-08-19): the portal must run as the graphical 'nuxel' user
 # (uid 1000).  It forwards every consent request to org.nuxel.PhoshAgent on the
 # SESSION bus, and the user bus rejects cross-uid connections while root cannot

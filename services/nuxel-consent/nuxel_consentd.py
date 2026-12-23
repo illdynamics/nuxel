@@ -616,9 +616,23 @@ def _apply_permd_decision(app_id, cap, permission, duration, evidence=None):
                              capture_output=True, text=True, timeout=15)
     except (OSError, subprocess.SubprocessError) as exc:
         return None, "permD check failed: %s" % exc
-    if chk.returncode != 0:
-        return None, "permD check failed after %s: %s" % (
-            permission, _last_lines(chk.stderr or chk.stdout, 3))
+    if permission == "allow":
+        # A grant is visible as rc==0 ("allowed: ...").
+        if chk.returncode != 0:
+            return None, "permD check failed after %s: %s" % (
+                permission, _last_lines(chk.stderr or chk.stdout, 3))
+    else:
+        # A deny is the EXPECTED non-zero check outcome ("denied: ...").
+        # permd check returns rc=1 for an explicit deny, so accepting only
+        # rc==0 here reported every successful deny as a policy write
+        # failure and left the prompt pending (the portal then timed out).
+        if chk.returncode == 0:
+            return None, "permD check still allows after deny: %s" % (
+                _last_lines(chk.stderr or chk.stdout, 3))
+        text = (chk.stdout or "") + (chk.stderr or "")
+        if "denied" not in text and "explicit-deny" not in text:
+            return None, "permD check failed after %s: %s" % (
+                permission, _last_lines(text, 3))
     return "permD", None
 
 
