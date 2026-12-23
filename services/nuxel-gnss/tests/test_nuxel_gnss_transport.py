@@ -251,6 +251,89 @@ class SharedOwnerClientTests(unittest.TestCase):
             out = c.request_version(token="t2", seq=1, timeout=1)
             assert out["ok"] is False and out["correlated"] is False
 
+    def test_client_skips_provisional_state_report_and_returns_terminal(self):
+        """A provisional STATE_REPORT interim view is an observation, not
+        the transaction outcome.  The shared owner publishes it while the
+        pending slot stays armed; the terminal ACK overwrites it.  The client
+        must not return the interim document early.
+        """
+        import json, os, tempfile, threading, time
+        from nuxel_gnss_transport import SharedOwnerVersionClient
+        with tempfile.TemporaryDirectory() as d:
+            req = os.path.join(d, "request.json")
+            res = os.path.join(d, "result.json")
+            client = SharedOwnerVersionClient(req, res, sleep=time.sleep)
+
+            def fake_bridge():
+                for _ in range(2000):
+                    if os.path.exists(req):
+                        with open(req) as f:
+                            doc = json.load(f)
+                        os.unlink(req)
+                        # First: provisional STATE_REPORT observation.
+                        tmp = res + ".tmp"
+                        with open(tmp, "w") as f:
+                            json.dump({
+                                "token": doc["token"], "kind": "init",
+                                "ok": False, "correlated": True,
+                                "response_observed": True,
+                                "provisional": True,
+                                "response_type": "state_report",
+                                "state_reports": [{"current": 1,
+                                                   "requested": 1}],
+                            }, f)
+                        os.replace(tmp, res)
+                        time.sleep(0.05)
+                        # Terminal ACK overwrites the result file.
+                        with open(tmp, "w") as f:
+                            json.dump({
+                                "token": doc["token"], "kind": "init",
+                                "ok": True, "correlated": True,
+                                "application_accepted": True,
+                                "response_type": "init_accepted",
+                                "state_reports": [{"current": 1,
+                                                   "requested": 1}],
+                            }, f)
+                        os.replace(tmp, res)
+                        return
+                    time.sleep(0.002)
+            t = threading.Thread(target=fake_bridge)
+            t.start()
+            out = client.request_init(token="t3", seq=1, wire=b"\x00",
+                                      timeout=3)
+            t.join()
+            assert out["ok"] is True
+            assert out["response_type"] == "init_accepted"
+            assert out.get("provisional") is not True
+
+    def test_client_provisional_only_times_out_not_success(self):
+        import json, os, tempfile
+        from nuxel_gnss_transport import SharedOwnerVersionClient
+        with tempfile.TemporaryDirectory() as d:
+            req = os.path.join(d, "request.json")
+            res = os.path.join(d, "result.json")
+            c = SharedOwnerVersionClient(req, res, sleep=lambda _: None)
+            # deadline clock: 0, 0 (loop entry), 0 (second loop read), 10 (exit)
+            seq = iter([0.0, 0.0, 0.0, 0.0, 10.0, 10.0])
+            c._clock = lambda: next(seq)
+
+            def _sleep(_):
+                # On the first sleep write the provisional document only.
+                if not os.path.exists(res):
+                    with open(res, "w") as f:
+                        json.dump({"token": "t4", "kind": "init",
+                                   "ok": False, "correlated": True,
+                                   "provisional": True,
+                                   "response_type": "state_report",
+                                   "state_reports": [{"current": 1,
+                                                      "requested": 1}]}, f)
+            c._sleep = _sleep
+            out = c.request_init(token="t4", seq=1, wire=b"\x00", timeout=1)
+            assert out["ok"] is False
+            assert out["correlated"] is False
+            assert out["provisional"] is True
+            assert out["state_reports"] == [{"current": 1, "requested": 1}]
+
 
 class TestSendInitRequest(unittest.TestCase):
     def test_init_request_emits_0x8002_envelope(self):

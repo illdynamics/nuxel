@@ -1786,6 +1786,17 @@ class Bridge:
                 out["unsupported_message"] = int.from_bytes(body[2:4], "little")
                 out["error"] = ("MEIF error 0x1007 unsupported message 0x%04x"
                                 % out["unsupported_message"])
+            elif code == 0x1001 and len(body) >= 10:
+                # Matched DTK9 meif_error_msg (0x47fd10) loads the two
+                # transition operands with ``ldp w3, w4, [x19, #8]`` — two
+                # u32 fields at raw offset 8 (body[2:6]) and 12
+                # (body[6:10]).  Decoding them as u16 pair from body[2:6]
+                # read the high half of the "from" word as "to" (physical
+                # E-opli-3 ctrl_off 1->0 instead of the requested 2).
+                out["state_from"] = int.from_bytes(body[2:6], "little")
+                out["state_to"] = int.from_bytes(body[6:10], "little")
+                out["error"] = ("MEIF error 0x1001 illegal state transition "
+                                "%d->%d" % (out["state_from"], out["state_to"]))
             elif code == 0x1001 and len(body) >= 6:
                 out["state_from"] = int.from_bytes(body[2:4], "little")
                 out["state_to"] = int.from_bytes(body[4:6], "little")

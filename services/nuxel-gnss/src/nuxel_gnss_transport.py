@@ -704,6 +704,7 @@ class SharedOwnerVersionClient:
             json.dump(doc, fh)
         os.replace(tmp, self.request_path)
         deadline = self._clock() + timeout
+        last_provisional = None
         while self._clock() < deadline:
             try:
                 with open(self.result_path) as fh:
@@ -711,12 +712,25 @@ class SharedOwnerVersionClient:
             except (OSError, ValueError):
                 result = None
             if isinstance(result, dict) and result.get("token") == token:
+                if result.get("provisional") is True:
+                    # A STATE_REPORT interim observation is published by the
+                    # shared owner while its pending slot stays armed for the
+                    # terminal ACK/NACK/ERROR reply.  The terminal reply
+                    # overwrites the result file; returning the interim view
+                    # here would let a caller treat an observation as the
+                    # transaction outcome.  Keep waiting for the terminal
+                    # document until the deadline, then fail explicitly.
+                    last_provisional = result
+                    self._sleep(0.01)
+                    continue
                 return result
             self._sleep(0.01)
         return {
             "token": token,
             "ok": False,
             "correlated": False,
+            "provisional": bool(last_provisional),
+            "state_reports": (last_provisional or {}).get("state_reports", []),
             "error": "shared-owner response timeout",
         }
 

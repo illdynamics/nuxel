@@ -168,6 +168,54 @@ def test_live_rpc31_error_and_nack_are_not_timeouts_or_acceptance():
         assert b._decode_gnss_init_response(pending, error[:-4]) is None
 
 
+def _error_meif_frame(code, arg1=0, arg2=0, serial=0x0101):
+    """Build a MEIF ERROR frame with the vendor u32 operand fields.
+
+    Matched DTK9 meif_error_msg (0x47fd10) reads the operands as two u32
+    words via ``ldp w3, w4, [x19, #8]`` (body[2:6] and body[6:10]).  The
+    physical 0x1007 capture ``0710 02800000 00000000 0000`` confirms the
+    u32 width: the unsupported message id sits at body[2:6].
+    """
+    body = struct.pack("<HII", code, arg1, arg2)
+    raw = struct.pack("<HHH", 2, len(body) + 6, serial) + body
+    raw += struct.pack("<H", sum(raw) & 0xFFFF)
+    frame = b"\xa5\x93" + raw.replace(b"\xa5", b"\xa5\xa5") + b"\xa5\x68"
+    return struct.pack("<H", len(frame)) + frame
+
+
+def test_meif_error_0x1001_operands_are_u32_words():
+    """The 0x1001 transition operands are u32 (ldp w3,w4,[x19,#8]).
+
+    Operation LI read them as u16 pair, so a physical ctrl_off (requested
+    OFF=2) decoded "1->0" (the high half of the u32 "from" word) instead of
+    the true "1->2".  This regression pins the u32 widths.
+    """
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        pending = {"token": "t1", "kind": "init", "seq": 1,
+                   "meif_seq_on_wire": 2, "firmware_generation": "gen"}
+        got = b._decode_gnss_init_response(
+            pending, _error_meif_frame(0x1001, 1, 2))
+        assert got["response_type"] == "error"
+        assert got["meif_error_code"] == 0x1001
+        assert got["state_from"] == 1
+        assert got["state_to"] == 2
+        assert got["error"] == ("MEIF error 0x1001 illegal state transition "
+                                "1->2")
+
+
+def test_meif_error_0x1007_unsupported_message_is_u32_low_half():
+    with tempfile.TemporaryDirectory() as d:
+        b = _make_bridge(d)
+        pending = {"token": "t1", "kind": "init", "seq": 1,
+                   "meif_seq_on_wire": 2, "firmware_generation": "gen"}
+        got = b._decode_gnss_init_response(
+            pending, _error_meif_frame(0x1007, 0x8002, 0))
+        assert got["meif_error_code"] == 0x1007
+        assert got["unsupported_message"] == 0x8002
+        assert "unsupported message 0x8002" in got["error"]
+
+
 def test_firmware_rx_serial_is_not_host_tx_echo():
     with tempfile.TemporaryDirectory() as d:
         b = _make_bridge(d)
