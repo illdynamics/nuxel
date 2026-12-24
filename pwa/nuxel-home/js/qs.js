@@ -119,7 +119,7 @@ class QuickSettings {
         this._privacyInFlight = false;
         this.wifiConnected = null;
         this._labelNames = {
-            wifi: 'WiFi', bluetooth: 'Bluetooth', mobile: 'Mobile', location: 'GPS',
+            wifi: 'WiFi', bluetooth: 'Bluetooth', mobile: 'Mobile', location: 'Location',
             'usb-tether': 'USB Tether', 'bt-tether': 'BT Tether',
             hotspot: 'Hotspot', 'edge-lighting': 'Edge', dnd: 'DND', flashlight: 'Flash',
             rotate: 'Rotate', vpn: 'VPN', zerotier: 'ZT', penguru: 'PenGuru', tor: 'Tor', nfc: 'NFC',
@@ -254,6 +254,11 @@ class QuickSettings {
 
     _normalizeLabels() {
         Object.keys(this._labelNames).forEach((id) => {
+            // The location tile's label is owned by _syncLocation (off / on /
+            // GNSS fix / searching states carry a second line).  Normalizing it
+            // here would stomp the state suffix on every mutation because the
+            // panel-wide MutationObserver fires on our own write.
+            if (id === 'location') return;
             const label = document.querySelector('#qs-' + id + ' .qs-label');
             if (label && label.textContent !== this._labelNames[id]) label.textContent = this._labelNames[id];
         });
@@ -1939,11 +1944,17 @@ class QuickSettings {
             const st = await bridge.call('location', 'get-status', {});
             if (!st || st.success === false) throw new Error((st && (st.error || st.detail)) || 'provider unavailable');
             const state = st.state || (st.enabled ? (st.location_fix_available ? 'fixed' : 'no_fix') : 'disabled');
-            this.state.location = !!st.enabled;
+            // Global master semantics (PHASE H): the tile reflects the
+            // authoritative master switch (enabled) for ALL providers, NOT a
+            // satellite-only toggle.  Individual provider preferences (gnss,
+            // network, assistance) are preserved underneath the master.
+            this.state.location = st.enabled === true;
             tile.dataset.enabled = this.state.location ? 'true' : 'false';
             tile.dataset.state = state;
             const label = tile.querySelector('.qs-label');
-            if (label) label.innerHTML = this._locationLabel(st);
+            if (label) label.innerHTML = !this.state.location ? 'Location<br>off' :
+                (st.gnss_fix === true && st.fix_kind === 'satellite' ? 'Location<br>GNSS fix' :
+                (st.state === 'searching' ? 'Location<br>searching' : 'Location<br>on'));
             const age = (typeof st.last_fix_age_s === 'number') ? (' | last provider fix ' + Math.round(st.last_fix_age_s) + ' s ago') : '';
             const acc = (typeof st.accuracy === 'number') ? (' | accuracy ±' + Math.round(st.accuracy) + ' m') : '';
             const provider = (st.provider || 'unknown') + ' (' + (st.provider_ready ? 'ready' : (st.provider_available ? 'installed, not answering' : 'unavailable')) + ')';
@@ -1953,7 +1964,7 @@ class QuickSettings {
                 + source + age + acc
                 + (st.detail ? ('\n' + st.detail) : '')
                 + (st.gnss && st.gnss.blocker ? ('\nGNSS: ' + st.gnss.blocker) : '')
-                + '\nTap = global location permission/provider ON/OFF (independent of a position fix)';
+                + '\nTap = GLOBAL location master switch (provider preferences are preserved independently in Settings)';
         } catch (e) {
             this.state.location = false;
             tile.dataset.enabled = 'false';
@@ -1979,7 +1990,13 @@ class QuickSettings {
             if (check && check.denied === true) {
                 throw new Error('Location control permission is denied (enable it in Settings › Permissions)');
             }
-            const result = await bridge.call('location', 'set-enabled', { enabled: !!enabled });
+            // GLOBAL master switch semantics (PHASE H): the tile toggles the
+            // authoritative master `enabled` policy for ALL system location
+            // providers.  It does NOT mutate the individual provider
+            // preferences (gnss/network/assistance), which persist underneath
+            // the master and are controlled independently in Settings.
+            const policy = { enabled: !!enabled };
+            const result = await bridge.call('location', 'set-source-policy', policy);
             if (result && result.error_code === 'CAPABILITY_DENIED') {
                 throw new Error('Location control permission is not granted (Settings › Permissions)');
             }
@@ -2205,3 +2222,56 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     window.qs = new QuickSettings();
 });
+
+/* OPERATION XXXVIII A73/27000: Quick Settings Location tile long-press opens
+ * the Nuxel Settings Location tab.  Tap still toggles the master location
+ * switch; long-press (600 ms) or context menu opens Settings on the location
+ * panel, selecting the same tab the user would tap.  Uses the global
+ * appRegistry / nuxel fallbacks so it works on whichever launcher build is
+ * installed. */
+(function () {
+  'use strict';
+  function openLocationSettings() {
+    try {
+      if (window.nuxel && typeof window.nuxel.openSettingsTab === 'function') {
+        window.nuxel.openSettingsTab('location');
+        return;
+      }
+    } catch (e) {}
+    try {
+      if (window.appRegistry && typeof window.appRegistry.launchApp === 'function') {
+        window.appRegistry.launchApp('nuxel-settings');
+      }
+    } catch (e) {}
+    try {
+      document.dispatchEvent(new CustomEvent('nuxel:open-settings-tab', { detail: { tab: 'location' }, bubbles: true }));
+    } catch (e) {}
+    try {
+      var frame = document.querySelector('iframe.pwa-frame[title="Settings"]');
+      if (frame && frame.contentWindow) {
+        frame.contentWindow.postMessage({ type: 'nuxel:open-settings-tab', tab: 'location' }, window.location.origin);
+      }
+    } catch (e) {}
+  }
+  function wire() {
+    var tile = document.getElementById('qs-location');
+    if (!tile || tile.dataset.longpressWired === '1') return;
+    tile.dataset.longpressWired = '1';
+    var timer = null, fired = false;
+    function arm() { fired = false; if (timer) clearTimeout(timer); timer = setTimeout(function () { fired = true; tile.dataset.longpress = 'true'; setTimeout(function () { delete tile.dataset.longpress; }, 400); openLocationSettings(); }, 600); }
+    function disarm() { if (timer) { clearTimeout(timer); timer = null; } }
+    tile.addEventListener('contextmenu', function (ev) { ev.preventDefault(); openLocationSettings(); });
+    tile.addEventListener('pointerdown', arm);
+    tile.addEventListener('pointerup', disarm);
+    tile.addEventListener('pointerleave', disarm);
+    tile.addEventListener('pointercancel', disarm);
+    tile.addEventListener('touchstart', arm, { passive: true });
+    tile.addEventListener('touchend', disarm);
+    tile.addEventListener('touchcancel', disarm);
+    tile.addEventListener('click', function (ev) {
+      if (fired || tile.dataset.longpress === 'true') { ev.preventDefault(); ev.stopImmediatePropagation(); }
+    }, true);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
+  else wire();
+})();

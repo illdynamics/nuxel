@@ -1081,25 +1081,18 @@
         return b.call('location', 'get-status', {});
       }).then(function (status) {
         // 2) The global privacy switch is separate from this app's grant.
-        if (status && status.enabled) return null;
-        return Promise.resolve(
-          b.call('permissions', 'check', { capability: 'location:manage' })
-        ).then(function (ctl) {
-          var ctlOk = !!(ctl && (ctl.granted === true ||
-            (ctl.success === true && typeof ctl.stdout === 'string' && /^\s*allowed:/i.test(ctl.stdout))));
-          if (!ctlOk) {
-            throw new Error('Location control is not granted for Maps (Settings › Permissions)');
-          }
-          return b.call('location', 'set-enabled', { enabled: true });
-        }).then(function (on) {
-          if (!on || on.success !== true) {
-            throw new Error((on && (on.error || on.detail)) || 'Location policy did not confirm');
-          }
-          return null;
-        });
-      }).then(function () {
-        // 3) Start acquisition.  Only a CAPABILITY_DENIED answer warrants one
-        //    explicit consent request; anything else is reported as-is.
+        // Maps is a consumer, never a global location policy controller.
+        // Fail closed on missing status and require the user to enable
+        // location explicitly in Quick Settings or Settings.
+        if (!status || status.enabled !== true) {
+          return {
+            enabled: false,
+            state: 'disabled',
+            detail: 'Enable Location in Quick Settings or Settings to locate yourself'
+          };
+        }
+        // 3) Start acquisition only while the global switch is enabled.
+        // The provider must independently enforce policy at request time.
         return b.call('location', 'acquire', {});
       }).then(function (res) {
         if (!res || res.error_code !== 'CAPABILITY_DENIED') return res;
@@ -1110,7 +1103,13 @@
           if (grant === false || (grant && grant.granted === false)) {
             throw new Error('Location read permission denied');
           }
-          return b.call('location', 'acquire', {});
+          return b.call('location', 'get-status', {}).then(function (status) {
+            if (!status || status.enabled !== true) {
+              return { enabled: false, state: 'disabled',
+                detail: 'Enable Location in Quick Settings or Settings to locate yourself' };
+            }
+            return b.call('location', 'acquire', {});
+          });
         });
       });
     } else {

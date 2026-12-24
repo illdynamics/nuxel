@@ -22,3 +22,17 @@ $(OUT)/libssp-log-stderr.so: android_log_stderr.c | $(OUT)
 
 check:
 	python3 -S -m unittest -v test_isolation.py
+	python3 -m unittest -v test_extract_gnss_symbols.py
+	python3 -m unittest -v test_meif_codec.py
+	python3 -m unittest -v test_meif_command_frame.py
+	python3 -m unittest -v test_meif_message_catalog.py
+	python3 -m unittest -v test_gnss_navigation.py
+	python3 -m unittest -v test_gnss_observation_adapter.py
+	python3 -m unittest -v test_reference_harness.py
+	python3 -m unittest -v test_meif_transaction.py
+	python3 -m unittest -v test_esw_rpc_stream.py
+	python3 -m unittest -v test_meif_measurement_layout.py
+	python3 -m unittest -v test_asic_config_harness.py
+	python3 -m unittest -v test_asic_config_tables.py
+	python3 -m unittest -v test_acquisition_driver_harness.py
+	python3 -m unittest -v test_meif_8002_envelope.py

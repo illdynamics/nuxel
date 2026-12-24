@@ -202,6 +202,196 @@ def active_consumers(exclude=None):
     return sorted(n for n in owners() if n != exclude)
 
 
+def tl_session_generation():
+    """Return the TL session generation token in the shared owner's format.
+
+    The bridge validates every GNSS request against its own
+    ``_gnss_reliable_generation()`` value -- ``boot_id:serial:updated_at``
+    read live from /run/nuxel-mcu/state.json.  A client that passes a
+    differently formatted token (e.g. the four-field firmware_generation())
+    is refused with "firmware generation changed" even inside one stable
+    firmware session.  This helper is the single client-side source of the
+    exact token the owner compares against; both sides read the same state
+    record, so the strings match byte-for-byte within a generation.
+    """
+    info = firmware_state()
+    return "%s:%s:%s" % (info.get("boot_id", ""), info.get("serial", ""),
+                         info.get("updated_at", ""))
+
+
+def firmware_generation():
+    """Return the current boot's firmware generation token.
+
+    The MCU firmware is RAM-resident and loaded by the shared sensor
+    supervisor.  A generation token changes whenever the supervisor records a
+    new firmware load (or a power cycle clears it), allowing GNSS consumers to
+    invalidate cached epochs and leases rather than publishing data from a
+    previous firmware session.
+
+    The token is derived from immutable per-load bookkeeping: boot id, load
+    counter and whether firmware is currently marked loaded.  It deliberately
+    ignores transient lease-field updates so it remains stable across normal
+    polling.
+    """
+    info = firmware_state()
+    boot = _boot_id()
+    loaded = int(bool(info.get("firmware_loaded")))
+    serial = int(info.get("serial") or 0)
+    updated = int(float(info.get("updated_at") or 0) * 1_000_000)
+    return "%s:%d:%d:%d" % (boot, loaded, serial, updated)
+
+
+def lease_snapshot():
+    """Snapshot of owners plus the firmware generation for a GNSS consumer."""
+    with _locked():
+        current = _read_owners_unlocked()
+        return {
+            "owners": sorted(current),
+            "rail": read_rail(),
+            "firmware_loaded": bool(firmware_state().get("firmware_loaded")),
+            "generation": firmware_generation(),
+        }
+
+
+def _write_lease_state(name, **fields):
+    """Atomically update a consumer's lease record (bounded, owner-scoped)."""
+    if not name:
+        raise ValueError("consumer name required")
+    with _locked():
+        path = os.path.join(_owner_dir(), name + ".json")
+        try:
+            with open(path) as f:
+                entry = json.load(f)
+            if not isinstance(entry, dict):
+                entry = {}
+        except (OSError, ValueError):
+            entry = {"name": name, "pid": os.getpid(), "boot_id": _boot_id()}
+        entry.update(fields)
+        entry.setdefault("name", name)
+        entry.setdefault("boot_id", _boot_id())
+        tmp = os.path.join(_owner_dir(), ".%s.json.tmp" % name)
+        with open(tmp, "w") as f:
+            json.dump(entry, f)
+        os.replace(tmp, path)
+        return entry
+
+
+def set_gnss_lease(state, *, permission=True, sequence=None, error=None):
+    """Update the GNSS-specific lease fields without changing the rail policy.
+
+    This is deliberately separate from :func:`acquire`/:func:`release`: only
+    the shared supervisor may own the transport, while the GNSS consumer can
+    mark demand, permission, sequence and firmware-generation state here.
+    """
+    if state not in ("idle", "requested", "active", "stopping", "error", "revoked"):
+        raise ValueError("invalid GNSS lease state")
+    fields = {
+        "gnss_state": state,
+        "permission": bool(permission),
+        "firmware_generation": firmware_generation(),
+        "updated_at": time.time(),
+    }
+    if sequence is not None:
+        fields["sequence"] = int(sequence) & 0xFFFF
+    if error:
+        fields["error"] = str(error)[:240]
+    return _write_lease_state("gnss", kind="gnss", **fields)
+
+
+def gnss_lease():
+    """Return the current GNSS lease state, defaulting fail-closed to idle."""
+    with _locked():
+        current = _read_owners_unlocked()
+        generation = firmware_generation()
+    entry = dict(current.get("gnss") or {})
+    entry.setdefault("gnss_state", "idle")
+    entry.setdefault("permission", False)
+    # The supervisor's firmware generation is authoritative when available;
+    # a lease stamped with an older generation must not look current after a
+    # firmware reset/reload.
+    entry["firmware_generation"] = generation
+    entry["owners"] = sorted(current)
+    entry["rail"] = read_rail()
+    return entry
+
+
+GNSS_QUEUE_MAX = 32
+GNSS_QUEUE_MAX_BYTES = 1400
+
+
+def _gnss_queue_path():
+    return os.path.join(runtime_dir(), "gnss-queue.json")
+
+
+def gnss_lease_stats():
+    """Bounded, non-authoritative summary for the bridge/supervisor."""
+    lease = gnss_lease()
+    return {
+        "state": lease.get("gnss_state", "idle"),
+        "permission": bool(lease.get("permission")),
+        "sequence": lease.get("sequence"),
+        "firmware_generation": lease.get("firmware_generation"),
+        "owners": lease.get("owners", []),
+        "rail": lease.get("rail"),
+    }
+
+
+def gnss_claim_slot():
+    """Reserve one bounded slot in the shared-owner GNSS command queue.
+
+    The queue is only metadata: the single supervisor remains the sole owner
+    of /dev/ttyBCM and drains the slot itself.  This prevents unbounded client
+    writes and keeps cancellation/recovery explicit.
+    """
+    with _locked():
+        path = _gnss_queue_path()
+        try:
+            with open(path) as f:
+                queue = json.load(f)
+            if not isinstance(queue, list):
+                queue = []
+        except (OSError, ValueError):
+            queue = []
+        queue = queue[-GNSS_QUEUE_MAX:]
+        if len(queue) >= GNSS_QUEUE_MAX:
+            return {"success": False, "error": "gnss queue full",
+                    "depth": len(queue), "limit": GNSS_QUEUE_MAX}
+        token = os.urandom(8).hex()
+        queue.append({"token": token, "queued_at": time.time(),
+                      "generation": firmware_generation()})
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(queue, f)
+        os.replace(tmp, path)
+        return {"success": True, "token": token, "depth": len(queue),
+                "limit": GNSS_QUEUE_MAX}
+
+
+def gnss_cancel(token=None):
+    """Cancel one or all queued GNSS command slots (idempotent)."""
+    with _locked():
+        path = _gnss_queue_path()
+        try:
+            with open(path) as f:
+                queue = json.load(f)
+            if not isinstance(queue, list):
+                queue = []
+        except (OSError, ValueError):
+            queue = []
+        if token is None:
+            removed = len(queue)
+            queue = []
+        else:
+            before = len(queue)
+            queue = [e for e in queue if not isinstance(e, dict) or e.get("token") != token]
+            removed = before - len(queue)
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(queue, f)
+        os.replace(tmp, path)
+        return {"success": True, "cancelled": removed, "depth": len(queue)}
+
+
 def acquire(name, pid=None, kind=None, extra=None):
     """Register a consumer and power the MCU rail when it is the first owner.
 
@@ -302,14 +492,17 @@ def _write_firmware_state(info):
 
 def mark_firmware_loaded(loaded=True, detail=None):
     """Record the RAM firmware state for the current boot (state.json)."""
-    info = {
-        "boot_id": _boot_id(),
-        "firmware_loaded": bool(loaded),
-        "updated_at": time.time(),
-    }
-    if detail:
-        info["detail"] = detail
     with _locked():
+        prior = firmware_state()
+        serial = int(prior.get("serial") or 0) + 1
+        info = {
+            "boot_id": _boot_id(),
+            "firmware_loaded": bool(loaded),
+            "updated_at": time.time(),
+            "serial": serial,
+        }
+        if detail:
+            info["detail"] = detail
         _write_firmware_state(info)
     return info
 

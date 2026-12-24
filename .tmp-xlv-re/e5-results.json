@@ -1,0 +1,142 @@
+[
+ {
+  "tag": "base1",
+  "token": "opxl-e5-1",
+  "rpc_id": 0,
+  "u16": false,
+  "payload": "-",
+  "ok": true,
+  "correlated": true,
+  "dt": 3.08,
+  "replies": [
+   {
+    "rpc_id": 3,
+    "n": 12,
+    "hex": "b07547001f43060000000000",
+    "dt_ms": 4
+   }
+  ]
+ },
+ {
+  "tag": "id28",
+  "token": "opxl-e5-2",
+  "rpc_id": 28,
+  "u16": false,
+  "payload": "-",
+  "ok": true,
+  "correlated": true,
+  "dt": 3.04,
+  "replies": [
+   {
+    "rpc_id": 24,
+    "n": 36,
+    "hex": "de000000000000000000000078ae8f00d5fb2ce80f7270635f656e67696e652e63707000",
+    "dt_ms": 55
+   },
+   {
+    "rpc_id": 24,
+    "n": 36,
+    "hex": "de000000000000000000000078ae8f00d5fb2ce80f7270635f656e67696e652e63707000",
+    "dt_ms": 1054
+   },
+   {
+    "rpc_id": 24,
+    "n": 36,
+    "hex": "de000000000000000000000078ae8f00d5fb2ce80f7270635f656e67696e652e63707000",
+    "dt_ms": 1624
+   },
+   {
+    "rpc_id": 24,
+    "n": 36,
+    "hex": "de000000000000000000000078ae8f00d5fb2ce80f7270635f656e67696e652e63707000",
+    "dt_ms": 2246
+   },
+   {
+    "rpc_id": 24,
+    "n": 36,
+    "hex": "de000000000000000000000078ae8f00d5fb2ce80f7270635f656e67696e652e63707000",
+    "dt_ms": 2864
+   }
+  ]
+ },
+ {
+  "tag": "id29",
+  "token": "opxl-e5-3",
+  "rpc_id": 29,
+  "u16": false,
+  "payload": "-",
+  "ok": true,
+  "correlated": true,
+  "dt": 3.11,
+  "replies": [
+   {
+    "rpc_id": 24,
+    "n": 36,
+    "hex": "de000000000000000000000078ae8f00d5fb2ce80f7270635f656e67696e652e63707000",
+    "dt_ms": 462
+   },
+   {
+    "rpc_id": 24,
+    "n": 36,
+    "hex": "de000000000000000000000078ae8f00d5fb2ce80f7270635f656e67696e652e63707000",
+    "dt_ms": 1188
+   },
+   {
+    "rpc_id": 24,
+    "n": 36,
+    "hex": "de000000000000000000000078ae8f00d5fb2ce80f7270635f656e67696e652e63707000",
+    "dt_ms": 1958
+   },
+   {
+    "rpc_id": 24,
+    "n": 36,
+    "hex": "de000000000000000000000078ae8f00d5fb2ce80f7270635f656e67696e652e63707000",
+    "dt_ms": 2730
+   }
+  ]
+ },
+ {
+  "tag": "id30-word7-bare",
+  "token": "opxl-e5-4",
+  "rpc_id": 30,
+  "u16": false,
+  "payload": "fe00fd436c0000c007000000fc",
+  "ok": false,
+  "correlated": false,
+  "dt": 9.01,
+  "replies": []
+ },
+ {
+  "tag": "id30-word7-u16",
+  "token": "opxl-e5-5",
+  "rpc_id": 30,
+  "u16": true,
+  "payload": "fe00fd436c0000c007000000fc",
+  "ok": true,
+  "correlated": false,
+  "dt": 5.35,
+  "replies": []
+ },
+ {
+  "tag": "id31-word7",
+  "token": "opxl-e5-6",
+  "rpc_id": 31,
+  "u16": false,
+  "payload": "fe00fd436c0000c007000000fc",
+  "ok": true,
+  "correlated": false,
+  "dt": 4.06,
+  "replies": []
+ },
+ {
+  "tag": "base2",
+  "token": "opxl-e5-7",
+  "rpc_id": 0,
+  "u16": false,
+  "payload": "-",
+  "ok": false,
+  "correlated": false,
+  "dt": 6.01,
+  "replies": []
+ }
+]

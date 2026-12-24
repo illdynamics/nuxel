@@ -303,7 +303,8 @@
     if (staleSeconds === null) staleSeconds = 600;
     now = finiteNumber(now) === null ? Date.now() / 1000 : now;
     var st = status && typeof status === 'object' ? status : {};
-    var state = normalizeProviderState(st.state);
+    // Master privacy OFF overrides stale or contradictory provider state.
+    var state = st.enabled === false ? 'disabled' : normalizeProviderState(st.state);
     var ts = finiteNumber(st.last_fix_timestamp);
     if (ts === null) ts = finiteNumber(st.fix_timestamp);
     if (ts !== null && ts > 1e12) ts = ts / 1000; // tolerate a millisecond timestamp
@@ -344,14 +345,16 @@
     };
     var fix = null;
     if (hasCoord && (state === 'fixed' || state === 'stale')) {
+      var networkSource = /network|wifi|wi-fi|geoip|(?:^|_)ip(?:_|$)|cell/.test(String(st.fix_source || '').toLowerCase());
+      var networkEvidence = networkSource || st.network_fix === true || st.fix_kind === 'network';
       fix = {
         lat: lat, lon: lon, accuracy: accuracy,
         timestamp: ts, ageSeconds: age,
-        source: st.fix_source || 'provider',
+        source: networkEvidence ? (networkSource ? st.fix_source : 'network') : (st.fix_source || 'provider'),
         sourceDetail: st.fix_source_detail || null,
-        kind: st.fix_kind || 'provider',
-        gnss: st.gnss_fix === true,
-        network: st.network_fix === true || (st.fix_kind === 'network'),
+        kind: networkEvidence ? 'network' : (st.fix_kind || 'provider'),
+        gnss: !networkEvidence && st.gnss_fix === true,
+        network: networkEvidence,
         fresh: state === 'fixed',
         stale: state === 'stale'
       };

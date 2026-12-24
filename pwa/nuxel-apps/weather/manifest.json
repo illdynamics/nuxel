@@ -65,7 +65,6 @@
     "bridge_version": "1",
     "capabilities": [
       "location:read",
-      "location:manage",
       "storage:persistent",
       "network:outbound"
     ],

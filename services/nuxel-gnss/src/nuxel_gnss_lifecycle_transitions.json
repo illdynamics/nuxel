@@ -1,0 +1,18 @@
+{
+ "provenance": "GlMeSrdAsicinit QHsm (DTK9 gpsd sha256 502447386fbf55b7174827d61bb8f5b32d53dcbddba860ab9c79b489e98133fd): ctor 0x487490 table 0x7ab6c8, handlers 0x48818c..0x48baec; esw_wait4initasic 0x48bb84 detail switch 0x48bc7c and completion gate 0x48c210; RF plan 0x48d33c; ProgramDRRegisters 0x48ca7c; GetRfInit 0x4baffc; GetESWRadioMode 0x4bcd48.",
+ "recovery_order": ["initial", "bri_startup_asic", "bri_wait4flowcontrol", "bri_wait4version", "loading", "bri_wait4bri", "bri_wait4asic_ready", "bri_doubleClkRate", "esw_wait4version", "bri_wait4patchload", "bri_wait4RetentionCheck", "bri_wait4patchblockload", "bri_normalClkRate", "esw_loading", "esw_wait4initasic"],
+ "stage_b_12": [
+  {"detail": 1, "action": "nvram_received", "sets_flag": "0x002", "next": "esw_loading"},
+  {"detail": 2, "action": "no_op_2", "sets_flag": "0x000", "next": "esw_loading"},
+  {"detail": 3, "action": "no_op_3", "sets_flag": "0x000", "next": "esw_loading"},
+  {"detail": 4, "action": "heartbeat_received", "sets_flag": "0x010", "next": "esw_loading"},
+  {"detail": 5, "action": "sub_heartbeat_received", "sets_flag": "0x020", "next": "esw_loading"},
+  {"detail": 6, "action": "rtc_received", "sets_flag": "0x040", "next": "esw_loading"},
+  {"detail": 7, "action": "no_op_7", "sets_flag": "0x000", "next": "esw_loading"},
+  {"detail": 8, "action": "no_op_8", "sets_flag": "0x000", "next": "esw_loading"},
+  {"detail": 9, "action": "rtc_counter_3", "sets_flag_on_third_hit": "0x200", "next": "esw_loading"},
+  {"detail": 10, "action": "ack_received", "sets_flag": "0x400", "next": "esw_loading"}
+ ],
+ "completion_gate": {"mask": "0x52", "requires": "0x52 plus (0x400 or config+0x17)", "function": "0x48c210"},
+ "post_completion": {"rf_plan": "0x48d33c GCM 0/0x12", "dr_init": "0x48ca7c GCM 0/0x14 payload 00000000", "sat": "SAT 6/6", "version": "GCM 0/0"}
+}

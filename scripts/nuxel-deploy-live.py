@@ -188,6 +188,10 @@ def targets_for(source: str):
     if source.startswith("services/nuxel-bridge/src/"):
         rel = source[len("services/nuxel-bridge/src/"):]
         return [("/usr/lib/nuxel/nuxel-bridge/" + rel, 0o644)]
+    if source == "services/nuxel-bridge/bin/nuxel-geoclue-source-config":
+        # Root-owned GeoClue source reconciliation entry point.  It is invoked
+        # by the systemd path/service units, never by the unprivileged bridge.
+        return [("/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config", 0o755)]
     if source.startswith("services/nuxel-gnss/src/"):
         rel = source[len("services/nuxel-gnss/src/"):]
         return [("/usr/lib/nuxel/nuxel-gnss/" + rel, 0o755)]
@@ -415,6 +419,8 @@ def targets_for(source: str):
         return [("/usr/libexec/nuxel/nuxel-ssp-bridge", 0o755)]
     if source == "services/nuxel-orientation/nuxel_mcu_owner.py":
         return [("/usr/libexec/nuxel/nuxel_mcu_owner.py", 0o644)]
+    if source == "services/nuxel-orientation/nuxel_meif_framing.py":
+        return [("/usr/libexec/nuxel/nuxel_meif_framing.py", 0o644)]
     if source == "services/nuxel-orientation/nuxel_mcu_supervisor.py":
         return [("/usr/libexec/nuxel/nuxel-mcu-supervisor", 0o755)]
     if source.startswith("services/nuxel-orientation/systemd/"):
@@ -763,8 +769,9 @@ def main(argv=None) -> int:
         'grep -q "Location control" /usr/share/nuxel/pwa/nuxel-apps/settings/apps-permissions-settings.js; '
         'test -x /usr/bin/nuxel-permd.py; '
         'systemctl is-active nuxel-permd; '
-        'test -f /usr/lib/nuxel/nuxel-gnss/nuxel_lhd.py; '
-        'test -f /etc/systemd/system/nuxel-gnss-lhd.service; '
+        'test -f /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py; '
+        'test -f /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_lifecycle.py; '
+        'systemctl is-active nuxel-ssp-bridge; '
         'systemctl is-active nuxel-bridge nuxel-http-bridge nuxel-web nuxel-soundd nuxel-clockd; '
         'echo DEVICE_VERIFY_OK'
     )

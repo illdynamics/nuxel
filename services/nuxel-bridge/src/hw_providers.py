@@ -1742,10 +1742,11 @@ class BluetoothManagerProvider:
 
 
 class GnssProvider:
-    """Root-owned BCM4773 BBD/LHD lifecycle; no NMEA assumptions.
+    """Root-owned BCM47752 BBD/LHD lifecycle; no NMEA assumptions.
 
-    The S10+ GNSS receiver is a BCM4773 behind the Broadcom BBD/LHD RPC
-    stack.  The kernel exposes ``/dev/ttyBCM`` (BBD packet transport),
+    The S10+ GNSS receiver is a BCM47752 (DT compatible ``ssp,BCM4773``)
+    behind the Broadcom BBD/LHD RPC stack.  The kernel exposes
+    ``/dev/ttyBCM`` (BBD packet transport),
     ``/dev/bbd_patch`` (sensor-hub patch loader) and friends, plus the
     ``GPS_PWR_EN`` GPIO145 rail.  The vendor userspace consists of the
     Android/Bionic ``lhd`` and ``gpsd`` daemons; stock Linux gpsd cannot
@@ -2041,7 +2042,7 @@ class GnssProvider:
         vendor_complete = all(vendor.values())
         nodes = [n for n in (self.BBD_PACKET_NODE,) + self.BBD_NODES if os.path.exists(n)]
         # Strict, loader-aware BBD patch inventory (single classifier). A random
-        # gps.bin/gnss.bin/ssp* blob is NOT accepted as the BCM4773 patch.
+        # gps.bin/gnss.bin/ssp* blob is NOT accepted as the BCM47752 patch.
         # NOTE: the patch firmware is actually served read-only by the running
         # kernel via /dev/bbd_patch (compiled into CONFIG_BCM_GPS_SPI_DRIVER);
         # it is NOT a missing file. Track both signals separately so the caller
@@ -2059,7 +2060,7 @@ class GnssProvider:
         rail_state, rail_err = self._read_rail()
         blocker = None
         if not nodes and not spi_bound:
-            blocker = "no BCM4773 BBD node and no brcm gps spi binding"
+            blocker = "no BCM47752 BBD node and no brcm gps spi binding"
         elif not vendor_complete:
             missing = [k for k, v in vendor.items() if not v]
             blocker = ("proprietary BBD/LHD userspace missing: " + ", ".join(missing) +
@@ -2067,7 +2068,7 @@ class GnssProvider:
                        "position decode unavailable until the Samsung lhd/gpsd "
                        "RPC map is supplied)")
         else:
-            blocker = ("BCM4773 BBD/LHD stack present but GNSS position decode "
+            blocker = ("BCM47752 BBD/LHD stack present but GNSS position decode "
                        "unavailable (proprietary lhd/gpsd RPC map); no fix verified")
         return {
             "protocol": "broadcom-bbd-lhd-rpc",

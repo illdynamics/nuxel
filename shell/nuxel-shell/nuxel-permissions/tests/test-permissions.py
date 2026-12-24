@@ -129,6 +129,33 @@ class TestStore(TempStoreCase):
         self.assertEqual(sorted(revoked), ["contacts", "sms"])
         self.assertEqual(self.store.get_grants("nuxel-messages"), {})
 
+    def test_revoke_delegate_is_scoped_to_that_delegate(self):
+        """Revoking location:read must not remove the sibling location:manage.
+
+        Both delegates belong to the ``location`` resource family; the
+        permission UI toggles them independently, so a delegate revoke may
+        only clear its own record (and the resource record when that delegate
+        owned it), never the sibling delegate.
+        """
+        self.store.grant("camera-gallery", "location:read")
+        self.store.grant("camera-gallery", "location:manage")
+        grants = self.store.get_grants("camera-gallery")
+        self.assertIn("location:read", grants)
+        self.assertIn("location:manage", grants)
+        self.store.revoke("camera-gallery", "location:read")
+        grants = self.store.get_grants("camera-gallery")
+        self.assertNotIn("location:read", grants)
+        self.assertIn("location:manage", grants,
+                      "sibling delegate must survive a delegate revoke")
+        # The canonical resource survives too (it still holds shared facts and
+        # the remaining delegate is live).
+        self.assertIn("location", grants)
+        # Canonical revoke clears the whole family.
+        self.store.revoke("camera-gallery", "location")
+        grants = self.store.get_grants("camera-gallery")
+        self.assertNotIn("location", grants)
+        self.assertNotIn("location:manage", grants)
+
     def test_once_grant_is_consumed(self):
         self.store.grant("camera-gallery", "camera", duration="once")
         self.assertTrue(self.store.is_granted("camera-gallery", "camera",

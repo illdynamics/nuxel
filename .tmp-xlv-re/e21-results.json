@@ -1,0 +1,184 @@
+{
+ "gen": "acc5a30a-2d49-4a83-9819-2b08867fb0f9:2:1797931154.1952183",
+ "results": [
+  {
+   "id": 0,
+   "corr": true,
+   "replies": [
+    [
+     3,
+     12
+    ],
+    [
+     24,
+     36
+    ],
+    [
+     24,
+     36
+    ],
+    [
+     24,
+     36
+    ]
+   ],
+   "err": null,
+   "n": 0,
+   "t": 2.1,
+   "tag": "unlock0"
+  },
+  {
+   "id": 0,
+   "corr": false,
+   "replies": [
+    [
+     24,
+     36
+    ],
+    [
+     24,
+     36
+    ],
+    [
+     24,
+     36
+    ]
+   ],
+   "err": null,
+   "n": 0,
+   "t": 4.2,
+   "tag": "unlock0b"
+  },
+  {
+   "id": 1,
+   "corr": false,
+   "replies": [
+    [
+     24,
+     36
+    ],
+    [
+     24,
+     36
+    ],
+    [
+     24,
+     36
+    ]
+   ],
+   "err": null,
+   "n": 0,
+   "t": 6.3,
+   "tag": "state"
+  },
+  {
+   "corr": false,
+   "replies": [
+    [
+     24,
+     36,
+     "de000000000000000000000078ae8f0091aab3d20f7270635f656e67696e652e63707000"
+    ],
+    [
+     24,
+     36,
+     "de000000000000000000000078ae8f0091aab3d20f7270635f656e67696e652e63707000"
+    ]
+   ],
+   "err": null,
+   "t": 8.9,
+   "tag": "serial_0x0000"
+  },
+  {
+   "corr": false,
+   "replies": null,
+   "err": null,
+   "t": 11.6,
+   "tag": "serial_0x0001"
+  },
+  {
+   "corr": false,
+   "replies": null,
+   "err": null,
+   "t": 14.4,
+   "tag": "serial_0x0002"
+  },
+  {
+   "corr": false,
+   "replies": null,
+   "err": null,
+   "t": 17.2,
+   "tag": "serial_0x0003"
+  },
+  {
+   "corr": false,
+   "replies": null,
+   "err": null,
+   "t": 20.0,
+   "tag": "serial_0x0004"
+  },
+  {
+   "corr": false,
+   "replies": null,
+   "err": null,
+   "t": 22.7,
+   "tag": "serial_0x0005"
+  },
+  {
+   "corr": false,
+   "replies": null,
+   "err": null,
+   "t": 25.5,
+   "tag": "serial_0x0006"
+  },
+  {
+   "corr": false,
+   "replies": null,
+   "err": null,
+   "t": 28.3,
+   "tag": "serial_0x0007"
+  },
+  {
+   "corr": false,
+   "replies": null,
+   "err": null,
+   "t": 31.2,
+   "tag": "serial_0x0205"
+  },
+  {
+   "corr": false,
+   "replies": null,
+   "err": null,
+   "t": 34.0,
+   "tag": "serial_0x0206"
+  },
+  {
+   "corr": false,
+   "replies": null,
+   "err": null,
+   "t": 36.7,
+   "tag": "serial_0xffff"
+  },
+  {
+   "corr": false,
+   "replies": null,
+   "err": null,
+   "t": 39.5,
+   "tag": "serial_0x0100"
+  },
+  {
+   "corr": false,
+   "replies": null,
+   "err": null,
+   "t": 42.3,
+   "tag": "serial_0x0100"
+  },
+  {
+   "corr": false,
+   "replies": null,
+   "err": null,
+   "t": 45.1,
+   "tag": "serial_0x0101"
+  }
+ ]
+}

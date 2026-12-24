@@ -9,6 +9,21 @@
 
   var C = window.NuxelMapsCore;
   var refreshTimer = null;
+  var policyFields = { "location-master": "enabled", "location-gnss": "gnss_enabled",
+    "location-network": "network_enabled", "location-assistance": "assistance_enabled" };
+  var policyDirty = {};
+  var policyReady = false;
+  var policySaving = false;
+  var policyEpoch = 0;
+
+  function updatePolicyButtons() {
+    Object.keys(policyFields).forEach(function (id) {
+      var el = $(id);
+      if (el) el.disabled = !policyReady || policySaving;
+    });
+    var save = $("location-policy-save");
+    if (save) save.disabled = !policyReady || policySaving || !Object.keys(policyDirty).length;
+  }
 
   function $(id) { return document.getElementById(id); }
   function bridge() {
@@ -29,15 +44,33 @@
     return Math.round(seconds / 3600) + ' h ago';
   }
 
+  function syncPolicyControls(raw) {
+    if (!raw || raw.success === false || !Object.keys(policyFields).every(function (id) {
+      return typeof raw[policyFields[id]] === 'boolean';
+    })) return;
+    if (policySaving) return;
+    policyReady = true;
+    Object.keys(policyFields).forEach(function (id) {
+      var el = $(id);
+      if (el && !policyDirty[id]) el.checked = raw[policyFields[id]];
+    });
+    updatePolicyButtons();
+  }
+
   function renderLocation(raw) {
     var now = Date.now() / 1000;
     var v = C ? C.providerView(raw, now) : { state: 'error', label: 'Maps core unavailable', fix: null };
+    syncPolicyControls(raw);
     var lines = [
       'state          : ' + v.state + ' (' + v.label + ')',
       'provider       : ' + (v.provider || 'unknown'),
       'provider ready : ' + (v.providerReady ? 'yes' : 'no') +
         ' | installed: ' + (v.providerAvailable ? 'yes' : 'no'),
-      'policy enabled : ' + (v.enabled ? 'yes' : 'no'),
+      'policy enabled : ' + (v.enabled ? 'yes' : 'no') +
+        ' | GNSS: ' + (raw && raw.gnss_enabled ? 'on' : 'off') +
+        ' | internet location: ' + (raw && raw.network_enabled ? 'on' : 'off') +
+        ' | assistance: ' + (raw && raw.assistance_enabled ? 'on' : 'off') +
+        ' | mode: ' + ((raw && raw.source_mode) || 'disabled'),
       'last provider fix: ' + fmtAge(v.fix ? v.fix.ageSeconds : null) +
         (v.fix && typeof v.fix.accuracy === 'number' ? (' | accuracy ±' + Math.round(v.fix.accuracy) + ' m') : '') +
         ' | GNSS fix: ' + (raw && raw.gnss_fix === true ? 'yes' : 'no (provider data only)'),
@@ -85,9 +118,45 @@
       return Promise.resolve(null);
     }
     bridgeTries = 0;
+    var epoch = policyEpoch;
     return call('location', 'get-status', {}).then(function (st) {
-      renderLocation(st || {});
+      if (epoch === policyEpoch && !policySaving) renderLocation(st || {});
       return st;
+    });
+  }
+
+  function savePolicy() {
+    if (!bridge() || !policyReady || policySaving || !Object.keys(policyDirty).length)
+      return Promise.resolve(null);
+    var patch = {};
+    Object.keys(policyDirty).forEach(function (id) {
+      patch[policyFields[id]] = !!$(id).checked;
+    });
+    policySaving = true;
+    policyEpoch++;
+    updatePolicyButtons();
+    function failure(err) {
+      policySaving = false;
+      updatePolicyButtons();
+      var detail = $('location-detail');
+      if (detail) detail.textContent = 'Policy not saved: ' + err;
+      return null;
+    }
+    return call('location', 'set-source-policy', patch).then(function (st) {
+      if (!st || st.success !== true)
+        return failure((st && st.error) || 'bridge unavailable');
+      policyDirty = {};
+      policySaving = false;
+      policyEpoch++;
+      renderLocation(st);
+      updatePolicyButtons();
+      if (st.source_policy_enforced !== true) {
+        var detail = $('location-detail');
+        if (detail) detail.textContent = 'Preferences saved; provider configuration is not confirmed.';
+      }
+      return st;
+    }).catch(function (err) {
+      return failure(String(err && err.message || err));
     });
   }
 
@@ -180,9 +249,19 @@
     var acquire = $('location-acquire');
     var mapsSave = $('maps-save');
     var mapsDefault = $('maps-default');
+    var policySave = $('location-policy-save');
     var mapsRefresh = $('maps-refresh');
     if (refresh) refresh.addEventListener('click', refreshLocation);
     if (acquire) acquire.addEventListener('click', acquireLocation);
+    if (policySave) policySave.addEventListener('click', savePolicy);
+    Object.keys(policyFields).forEach(function (id) {
+      var el = $(id);
+      if (el) el.addEventListener('change', function () {
+        policyDirty[id] = true;
+        updatePolicyButtons();
+      });
+    });
+    updatePolicyButtons();
     if (mapsSave) mapsSave.addEventListener('click', saveMaps);
     if (mapsDefault) mapsDefault.addEventListener('click', restoreDefault);
     if (mapsRefresh) mapsRefresh.addEventListener('click', function () { renderMaps(mapsConfig(), 'checked'); });
@@ -205,10 +284,15 @@
   window.nuxelLocationMaps = {
     refresh: refreshLocation,
     acquire: acquireLocation,
+    savePolicy: savePolicy,
     saveMaps: saveMaps,
     restoreDefault: restoreDefault,
     mapsConfig: mapsConfig
   };
+  // Called by settings.js when the Location tab is selected (tab click or
+  // QS long-press deep-link) so the panel always shows a live readback the
+  // moment it becomes visible, not the previous tab's cached numbers.
+  window.NuxelLocationTabRefresh = function () { try { refreshLocation(); } catch (e) {} };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
   else bind();

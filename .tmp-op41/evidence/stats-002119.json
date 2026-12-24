@@ -1,0 +1,1 @@
+{"updated": 1797808878.7931712, "tx_seq": 1, "stats": {"peer_frames": 0, "tl_sent": 0, "bad_frames": 0, "write_errors": 0, "bytes_in": 0, "bytes_out": 0, "gnss_rx_packets": 0, "gnss_rx_rpcs": 0, "timestamps": 1}, "tl_packets": 0, "tl_bad": 0, "gnss_rpcs": 0, "other_packets": 0, "last_rx_rpc": null, "pending": false, "recent_packets": [], "gnss_events": []}
