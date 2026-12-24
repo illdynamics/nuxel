@@ -14,6 +14,9 @@ export KCFLAGS='-fcommon -Wno-error=incompatible-pointer-types -Wno-error=implic
 make ARCH=arm64 CROSS_COMPILE= olddefconfig
 grep -qx 'CONFIG_SND_USB_AUDIO=y' .config
 if grep -Eq '^CONFIG_SND_EXYNOS_USB_AUDIO=[ym]
+    echo 'Samsung USB audio offload remains enabled' >&2; exit 1
+fi
+scripts/diffconfig .config.usbc-baseline .config
 make ARCH=arm64 CROSS_COMPILE= -j4 Image modules
 sha256sum arch/arm64/boot/Image
  .config; then
