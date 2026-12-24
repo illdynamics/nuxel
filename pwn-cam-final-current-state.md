@@ -1784,3 +1784,33 @@ Mission 13 PASS preserved. Mission 14 is BLOCKED despite verified native preview
 ## 2026-12-24 Gallery delivery correction — BLOCKED graphical acceptance
 
 Gallery's direct `<img>` URL received HTTP 401 JSON; camera captures also used the wrong Files root in its grid. Authenticated, Photos-bound HTTP byte endpoints and an updated Gallery frontend are deployed with byte-identical JPEG/PNG retrieval and negative authorization tests. The handset is locked, so no graphical PASS is claimed. See `docs/camera/mission14-camera-gallery-acceptance.md`. Five lens application switching and the remaining physical matrix are open. Mission 14 remains BLOCKED; Mission 12 daylight optics stays separate.
+
+## 2026-12-24 01:40 CET — Mission 16 independent Flatpak app (Snapshot): PARTIAL
+
+Independent app `org.gnome.Snapshot` 51.0 (aarch64, Flathub, org.gnome.Platform
+51) launched through the Nuxel Bridge, gets the physical camera through the
+standard `org.freedesktop.portal.Camera` (IsCameraPresent=true, AccessCamera
+granted from the permission store, OpenPipeWireRemote fd linked to
+`org.nuxel.Camera.main`), shows live moving preview, takes a real 1920x1080
+JPEG via its own shutter (Exif software=org.gnome.Snapshot, sha256
+fe014507…), and records a real 1920x1080 H264 + 44.1 kHz mono MP3 audiovisual
+MP4 with live microphone audio (Peak -37.5 dB / RMS -52.8 dB). Details:
+`evidence/mission16/snapshot-capture-probe.txt`.
+
+Three Nuxel compatibility defects fixed and deployed (rollback under
+`/root/nuxel-camera-rollback/mission16`): (1) nuxel-home-layout.sh wrote
+root's $HOME into nuxel's user-dirs.dirs -> no Pictures/Videos dir for
+Flatpak (Snapshot FileSink empty path); (2) Bridge /apps/exec now exports the
+session user's XDG_PICTURES_DIR/XDG_VIDEOS_DIR (Flatpak propagates them into
+the sandbox); (3) nuxel-session.sh reconciles WirePlumber onto the new user
+bus after a nuxel-wayland restart (stale connection killed the portal
+permission store -> "No Camera Found"). A persistent INPUT_PROP_DIRECT touch
+injector (`tools/s10plus/a67/nuxel-touch-inject-persist.c`) lets the GUI be
+driven without the one-shot uinput unplug that wedges phoc via
+evdev_release->synchronize_rcu on this kernel.
+
+**MISSION_16 is NOT PASS**: remaining gates are the five-role Snapshot
+photo/video matrix with role switching, long durations (60/30/15 s), A/V
+synchronisation measurement, permission denial/revocation as the Snapshot app
+identity, launch/close and forced-termination cycles, Software
+remove/reinstall, Gallery import, system regressions and the final docs/commit.

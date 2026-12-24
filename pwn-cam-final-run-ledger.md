@@ -2995,3 +2995,70 @@ BLOCKED full acceptance: PWA live preview, actual PWA capture/gallery reload, in
 At entry HEAD `7b794ee2f121756fbd008810c22170dc729fc0dc`, branch `cs/pwn-cam-final`. The pre-existing dirty Mission 14 mission text and untracked `m14.md`, `mission13.md`, `pwn-cam.md` were preserved. Exact reproduction: protected `/api/v1/storage/file` returned HTTP 401 JSON when used as a Gallery `<img>` source. Camera capture paths were also outside the Files root. Canonical and installed Gallery now use app-bound authenticated fetch, and the HTTP bridge supplies read-only Photos-bound camera media endpoints. Existing CameraOpen D-Bus camera permission was left intact. Live probe: 145 storage entries, 12 camera captures; original GTK JPEG and an existing PNG returned byte-identical SHA256, HTTP 200 and image MIME. Anonymous requests 401, other-app token 403, traversal rejected, Photos CameraOpen RPC denied. Host media-store and camera-bridge tests pass; source compilation and JS syntax pass. Bridge, HTTP bridge, provider active; boot ID unchanged; reboots/flashes 0/0. Screenshot showed lock screen, so no graphical Gallery result and no Mission 14 PASS. See acceptance report.
 
 Independent follow-up: all 155 existing images decoded (152 PNG, 3 JPEG), zero failures. Temporary PNG/WebP with spaces and `café` in the filename returned exact bytes and decoded; temporary files removed. The camera media endpoint now also rejects a self bootstrap Photos token (403) and requires trusted launcher issuance. GTK's direct Firefox Gallery button lacks that relay and remains an explicit open integration gate.
+
+# 2026-12-24 01:40 CET — Mission 16: independent Flatpak app path unblocked (snapshot evidence), PARTIAL
+
+Entry HEAD `50c6ed95`, branch `cs/pwn-cam-final`, PR #126 OPEN/draft/unmerged.
+Preserved all pre-existing dirty/untracked Mission 14/15 work (another agent
+was editing bridge.py/api.py/app_registry/camera-gallery concurrently).
+Kernel `4.14.253-g73727632c863-dirty #18`, boot
+`1bef27f4-7082-432f-bf22-0ccf4bd46220`; reboots 0, flashes 0. Independent app
+selected and exercised: **org.gnome.Snapshot 51.0**, aarch64, Flathub,
+`org.gnome.Platform/aarch64/51` (upstream GNOME Snapshot, Camera). It is a real
+GNOME camera app that uses the standard `org.freedesktop.portal.Camera`
+(IsCameraPresent / AccessCamera / OpenPipeWireRemote) + GStreamer camerabin and
+does support photo + H264/MP4 video + microphone audio.
+
+**MISSION_16 live state: PARTIAL — key independent-application gates now PASS,
+full acceptance matrix NOT finished.**
+
+Measured (Snapshot GUI driven via Bridge `/apps/exec`, real portal camera,
+touch injected at the on-screen shutter via a persistent uinput touch device —
+not the one-shot nuxel-touch-inject):
+- Snapshot preview: portal camera grant, node `org.gnome.Snapshot` running and
+  linked to `org.nuxel.Camera.main`.
+- Photograph (Snapshot own shutter): 1920x1080 JPEG, Exif
+  software=org.gnome.Snapshot, model=Nuxel-Camera, `ffprobe mjpeg 1920x1080`,
+  sha256 fe014507… (evidence/mission16/snapshot-capture-probe.txt).
+- Video+mic (Snapshot Recording mode, shutter start/stop): 1920x1080 h264
+  7.86 s + 44100 Hz mono mp3 8.1 s MP4; audio astats Peak -37.5 dB / RMS
+  -52.8 dB (real room mic, not silence).
+
+Three Nuxel compatibility defects were found and fixed (deployed; rollback
+copies under /root/nuxel-camera-rollback/mission16):
+1. `tools/s10plus/a29/nuxel-home-layout.sh` wrote root's $HOME into nuxel's
+   user-dirs.dirs ("/root/Pictures") because the wayland session runs as root
+   and the heredoc was unquoted -> GLib/Flatpak had no Pictures/Videos dir for
+   the user; Snapshot's GStreamer FileSink had an empty path. Quote the heredoc
+   delimiter and repair such a file once.
+2. `services/nuxel-bridge/src/api.py` /apps/exec now exports
+   XDG_PICTURES_DIR/XDG_VIDEOS_DIR/... for the session user in the systemd-run
+   env; Flatpak propagates them into the sandbox (without them Snapshot still
+   had no save directory).
+3. `tools/s10plus/a45/nuxel-session.sh` reconciles WirePlumber's session-bus
+   binding after a session restart: if wireplumber holds no connection on the
+   current /run/user/1000/bus (busctl --user list by PID) it is terminated so
+   the audio-session supervisor relaunches it on the live bus. Without this a
+   `nuxel-wayland.service` restart left the portal-permissionstore dead
+   (`wp_portal_permissionstore_plugin_lookup: assertion 'conn' failed`) and
+   Snapshot showed "No Camera Found" though IsCameraPresent=true.
+
+New test harness: `tools/s10plus/a67/nuxel-touch-inject-persist.c` — a
+long-lived INPUT_PROP_DIRECT uinput touch device (a one-shot
+nuxel-touch-inject destroy does evdev_release -> synchronize_rcu in phoc and
+wedges the compositor on this kernel with TrustZone D-state threads; the
+persistent device never unplugs during the test session).
+
+Deployed hashes: repo/device parity for api.py 52bdcf58…, nuxel-session.sh
+9bcb2572…, nuxel-home-layout.sh f784b0fd…; rollback copies
+/root/nuxel-camera-rollback/mission16/*.pre-m16.
+
+NOT yet done (Mission 16 remains blocked on these): full five-role Snapshot
+photo+video matrix (role switching through nuxel-camera-switch), >=60 s /
+>=30 s / >=15 s durations, A/V sync measurement, permission denial/revocation
+through the Snapshot app identity, 20 launch/close + 10 forced-termination
+cycles, Software install/remove/reinstall via the Software centre, Gallery
+import, system-regression sweep, and the final docs/commit/push. Session
+restart lost the unlocked state (static PIN fallback 3838 re-unlocks via the
+documented security RPC). Mission 15 prerequisite (native GTK video+mic) is
+not yet evidenced in the ledger either.

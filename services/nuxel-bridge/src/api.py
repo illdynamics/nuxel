@@ -2353,6 +2353,24 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                "--setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                "--setenv=HOME=%s" % home,
                "--setenv=XDG_DATA_HOME=%s/.local/share" % home]
+        # MISSION-16: Flatpak derives the sandbox's XDG user-directory
+        # environment (XDG_PICTURES_DIR / XDG_VIDEOS_DIR ...) from the launcher
+        # environment.  Without them an xdg-pictures-enabled app such as
+        # org.gnome.Snapshot computes an EMPTY save directory (GStreamer
+        # "No file name specified for writing") and cannot save photos or
+        # videos even though the sandbox bind-mount is present.  Export the
+        # session user's standard home-relative XDG dirs for the launch so
+        # Flatpak and native apps see the same directories the user owns.
+        for _xdg_name, _xdg_rel in (
+                ("XDG_DESKTOP_DIR", "Desktop"),
+                ("XDG_DOWNLOAD_DIR", "Downloads"),
+                ("XDG_DOCUMENTS_DIR", "Documents"),
+                ("XDG_MUSIC_DIR", "Music"),
+                ("XDG_PICTURES_DIR", "Pictures"),
+                ("XDG_VIDEOS_DIR", "Videos")):
+            _xdg_path = os.path.join(home, _xdg_rel)
+            if os.path.isdir(_xdg_path):
+                cmd.append("--setenv=%s=%s" % (_xdg_name, _xdg_path))
         # The host's custom Mali/kbase EGL stack is NOT assumed to exist inside
         # a Flatpak runtime.  Let the runtime choose its own Mesa/llvmpipe path
         # and report GPU acceleration separately from sandbox success.
@@ -3871,6 +3889,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         ("camera", "list-captures"): "CameraListCaptures",
         ("camera", "capture"): "CameraCapture",
         ("camera", "status"): "CameraStatus",
+        ("camera", "roles"): "CameraRoles",
+        ("camera", "select-role"): "CameraSelectRole",
         ("camera", "open"): "CameraOpen",
         ("camera", "delete"): "CameraDelete",
         ("caldav", "list"): "CaldavList",
@@ -3926,6 +3946,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "SmsSend": lambda app_id, params: [app_id, params.get("number", ""), params.get("text", "")],
         "SendNotification": lambda app_id, params: [app_id, params.get("title", ""), params.get("body", "")],
         "CameraStatus": lambda app_id, params: [app_id],
+        "CameraRoles": lambda app_id, params: [app_id],
+        "CameraSelectRole": lambda app_id, params: [app_id, (params.get("role") or "") if isinstance(params, dict) else ""],
         "CameraListCaptures": lambda app_id, params: [app_id, (params.get("kind") or "") if isinstance(params, dict) else ""],
         "CameraCapture": lambda app_id, params: [app_id, (params.get("kind") or "photo") if isinstance(params, dict) else "photo", (params.get("mime") or "") if isinstance(params, dict) else "", (params.get("data_b64") or "") if isinstance(params, dict) else ""],
         "CameraOpen": lambda app_id, params: [app_id, (params.get("id") or "") if isinstance(params, dict) else ""],
@@ -5556,9 +5578,17 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             # policy for every app and stay owner-only.  Without this boundary a
             # third-party app could request a control token and hand itself the
             # ability to switch the privacy policy off.
-            if is_self and not is_owner and cap in SELF_REQUEST_FORBIDDEN:
+            if is_self and not is_owner and cap in self.SELF_REQUEST_FORBIDDEN:
                 return _denied("capability_denied",
                                "device-wide control is granted only by the owner permission manager")
+            if verb == "request" and is_self and not is_owner:
+                # The consent surface is owner-only, but an app must be able to
+                # use a grant the owner has already issued.  Check the live
+                # permission store; never grant on behalf of the caller.
+                existing = self._permd(["check", target, cap])
+                if existing.get("success"):
+                    return {"success": True, "state": "granted", "app_id": target,
+                            "capability": cap}
             if not is_owner:
                 # This handset has no interactive PhoshAgent consent surface.
                 # Fail closed rather than silently auto-approving an app request.

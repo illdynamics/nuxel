@@ -432,6 +432,46 @@ fi
 say "starting standalone audio session"
 systemctl --no-block start nuxel-audio-session.service 2>/dev/null || \
   say "audio session service unavailable; audio route retry remains"
+
+# MISSION-16: WirePlumber's portal-permissionstore (devices/camera) attaches
+# to the user session bus ONCE at startup (support.dbus loads one connection).
+# A session restart (nuxel-wayland.service) re-creates /run/user/1000/bus, so a
+# WirePlumber that was already running keeps a dead connection and every portal
+# camera grant lookup fails with
+#   m-portal-permissio: wp_portal_permissionstore_plugin_lookup: assertion 'conn' failed
+# which hides the camera node from every portal client (org.gnome.Snapshot
+# shows "No Camera Found") even though the provider and IsCameraPresent are
+# fine.  The audio-session supervisor respawns WirePlumber on exit (with the
+# user bus in its environment), so after the user bus exists reconcile it: if
+# WirePlumber holds no connection on the CURRENT user bus, terminate it and let
+# the supervisor restart it on the live bus.
+if [ -S "$USER_BUS" ]; then
+  _reconcile_wireplumber_bus() {
+    _wp=$(pgrep -x wireplumber 2>/dev/null | head -1)
+    [ -n "$_wp" ] || { echo "wireplumber not running"; return 0; }
+    # `busctl --user list` prints the PID of every connection on the current
+    # user bus; a wireplumber that connected to the bus that has since been
+    # replaced has no entry at all.
+    if runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 \
+         DBUS_SESSION_BUS_ADDRESS="unix:path=$USER_BUS" \
+         busctl --user list --no-pager 2>/dev/null | awk -v pid="$_wp" \
+         '$2 == pid { found = 1 } END { exit !found }'; then
+      echo "wireplumber pid=$_wp attached to the current user bus"
+      return 0
+    fi
+    echo "wireplumber pid=$_wp holds a stale user-bus connection; restarting for the portal permission store"
+    kill -TERM "$_wp" 2>/dev/null || true
+    i=0
+    while [ "$i" -lt 50 ]; do
+      pgrep -x wireplumber >/dev/null 2>&1 || break
+      i=$((i + 1)); sleep 0.2
+    done
+    if pgrep -x wireplumber >/dev/null 2>&1; then
+      pkill -KILL -x wireplumber 2>/dev/null || true
+    fi
+  }
+  _reconcile_wireplumber_bus || true
+fi
 chgrp -R audio /dev/snd 2>/dev/null || true
 chmod -R g+rw /dev/snd 2>/dev/null || true
 # PWNAGE-56000: Flatpak --socket=pulseaudio needs a user-visible Pulse socket.
