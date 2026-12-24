@@ -3,8 +3,9 @@ name: Fingerprint offline preflight
 # Separate from release workflows. No device or hardware access.
 on:
   push:
-    branches: [cs/pwn-finger-breakthrough]
+    branches: [cs/pwn-finger-breakthrough, cs/pwn-finger-finisher]
     paths:
+      - 'docs/pwn-finger-finisher.md'
       - 'tools/fingerprint/**'
       - 'tests/pwn-finger/**'
       - 'services/nuxel-bridge/src/**'
