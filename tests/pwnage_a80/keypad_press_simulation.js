@@ -1,7 +1,5 @@
 const fs = require('fs');
-let JSDOM;
-try { JSDOM = require('jsdom').JSDOM; }
-catch (e) { JSDOM = require('/tmp/jsdomtest/node_modules/jsdom').JSDOM; }
+const { JSDOM } = require('jsdom');
 const REPO = require('path').resolve(__dirname, '../..');
 const src = fs.readFileSync(REPO + '/pwa/nuxel-home/js/lockscreen-auth.js', 'utf8');
 const ids = ['lockscreen-auth','lockscreen-pattern','lockscreen-pattern-svg','lockscreen-pattern-trail',
@@ -35,6 +33,7 @@ function run(label, simulate) {
 
 (async () => {
   const cases = {
+    'closed panel ignores a click': (w,k,a) => { a.panelOpen = false; k.dispatchEvent(new w.MouseEvent('click',{bubbles:true})); },
     // the exact sequence that produced "33" on the device
     'full touch press (pointerdown,touchstart,pointerup,touchend,click)': (w,k,a) => {
       k.dispatchEvent(new w.PointerEvent('pointerdown',{bubbles:true,pointerId:1,pointerType:'touch'}));
@@ -56,7 +55,7 @@ function run(label, simulate) {
   let fail = 0;
   for (const [n, f] of Object.entries(cases)) {
     const pin = await run(n, f);
-    const expect = n.startsWith('click only') || n.startsWith('full') || n.startsWith('press') || n.startsWith('pointer') ? '3' : '3';
+    const expect = n.startsWith('closed panel') ? '' : '3';
     const ok = pin === expect;
     if (!ok) fail++;
     console.log((ok ? 'PASS ' : 'FAIL ') + n + ' -> pin="' + pin + '" (expected "' + expect + '")');
@@ -68,7 +67,7 @@ function run(label, simulate) {
   w.TouchEvent = class TouchEvent extends w.Event {};
   w.NuxelSecurityLock = { call: () => Promise.resolve({success:false}) };
   w.eval(src);
-  const a = new w.NuxelLockscreenAuth({}); a.effectiveMode = 'pin';
+  const a = new w.NuxelLockscreenAuth({}); a.effectiveMode = 'pin'; a.panelOpen = true;
   const k = w.document.querySelector('[data-pin="5"]');
   for (let i = 0; i < 2; i++) {
     k.dispatchEvent(new w.PointerEvent('pointerdown',{bubbles:true,pointerId:i,pointerType:'touch'}));
@@ -87,7 +86,7 @@ function run(label, simulate) {
     w.TouchEvent = class TouchEvent extends w.Event {};
     w.NuxelSecurityLock = { call: () => Promise.resolve({success:false}) };
     w.eval(src);
-    const a = new w.NuxelLockscreenAuth({}); a.effectiveMode = 'pin';
+    const a = new w.NuxelLockscreenAuth({}); a.effectiveMode = 'pin'; a.panelOpen = true;
     const k = w.document.querySelector('[data-pin="5"]');
     k.dispatchEvent(new w.PointerEvent('pointerdown',{bubbles:true,pointerId:0,pointerType:'touch'}));
     k.dispatchEvent(new w.TouchEvent('touchstart',{bubbles:true}));

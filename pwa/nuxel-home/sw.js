@@ -71,7 +71,7 @@
 // the old qs.js and the hotspot tile/icon never changed.
 // PERF08: invalidate cached Home launcher and scroll indicator JS together.
 // PERF10: invalidate cached monitor JS after polling lifecycle changes.
-const CACHE_VERSION = 'mobile-endgame-offline-3';
+const CACHE_VERSION = 'mobile-endgame-offline-5-fp-one-shot';
 const CACHE_NAME = 'nuxel-home-' + CACHE_VERSION;   // version marker sent to clients
 const STATIC_CACHE = 'nuxel-static-' + CACHE_VERSION;
 const DYNAMIC_CACHE = 'nuxel-dynamic-' + CACHE_VERSION;

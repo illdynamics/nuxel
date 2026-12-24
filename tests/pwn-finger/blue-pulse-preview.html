@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline' file:; img-src 'self' file:; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<title>Nuxel Blue Pulse — visual-only fixture</title>
+<link rel="stylesheet" href="../../pwa/nuxel-common/fingerprint-blue-pulse.css">
+<style>
+body{background:#0b1524;color:#e3efff;font:16px system-ui,sans-serif;margin:0;padding:24px;text-align:center}
+main{max-width:480px;margin:auto} h1{font-size:23px}
+p{line-height:1.55;color:#b9c9de} .stage{padding:42px 12px}
+#sensor{width:154px;height:154px;margin:0 auto;border-radius:50% / 42%;display:grid;place-items:center}
+#sensor img{width:100%;height:100%;object-fit:contain;position:relative;z-index:1}
+#sensor[data-fp-visual="unavailable"] img{opacity:.45}
+.controls{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+button{color:#e3efff;background:#173351;border:1px solid #41688d;border-radius:8px;padding:10px 12px;font:inherit}
+button:focus-visible{outline:2px solid #79baff}
+#status{min-height:1.6em} #checks{white-space:pre-wrap;text-align:left;font-size:13px}
+</style>
+</head>
+<body><main>
+<h1>Nuxel Blue Pulse</h1>
+<p><strong>VISUAL SIMULATION ONLY.</strong> No fingerprint, credential, bridge, network, enrollment, or unlock operations. Buttons change the fixture DOM only.</p>
+<div class="stage"><div class="nuxel-fp-pulse" id="sensor" data-fp-visual="ready" data-fp-visible="true"><img src="../../assets/nuxel-fingerprint.png" alt="Nuxel fingerprint penguin"></div></div>
+<p id="status" role="status">Simulated ready</p>
+<div class="controls" id="controls">
+<button type="button" data-state="ready">Ready</button>
+<button type="button" data-state="waiting">Waiting</button>
+<button type="button" data-state="acquiring">Acquiring</button>
+<button type="button" data-state="processing">Processing</button>
+<button type="button" data-state="matched">Match</button>
+<button type="button" data-state="rejected">Rejected</button>
+<button type="button" data-state="unavailable">Unavailable</button>
+<button type="button" data-state="cancelled">Cancelled</button>
+<button type="button" data-state="timeout">Timeout</button>
+<button type="button" id="visibility">Hide glow</button>
+<button type="button" id="test">Check CSS lifecycle</button>
+</div>
+<pre id="checks" aria-live="polite"></pre>
+<p>Open locally from the repository root in a browser. Do not copy this fixture into the production PWA or use it as physical recognition evidence.</p>
+</main>
+<script>
+'use strict';
+const sensor=document.getElementById('sensor');
+const status=document.getElementById('status');
+const checks=document.getElementById('checks');
+const visibility=document.getElementById('visibility');
+function setState(state){sensor.dataset.fpVisual=state;status.textContent='Simulated '+state;}
+function setVisible(visible){sensor.dataset.fpVisible=String(visible);visibility.textContent=visible?'Hide glow':'Show glow';}
+document.querySelectorAll('button[data-state]').forEach(button=>button.addEventListener('click',()=>setState(button.dataset.state)));
+visibility.addEventListener('click',()=>setVisible(sensor.dataset.fpVisible!=='true'));
+document.addEventListener('visibilitychange',()=>{if(document.hidden)setVisible(false);});
+document.getElementById('test').addEventListener('click',()=>{
+  const results=[];
+  const oldState=sensor.dataset.fpVisual;
+  const oldVisible=sensor.dataset.fpVisible==='true';
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const before=()=>getComputedStyle(sensor,'::before');
+  const after=()=>getComputedStyle(sensor,'::after');
+  const check=(name,ok)=>results.push((ok?'PASS ':'FAIL ')+name);
+  try{
+    setVisible(true);setState('ready');
+    check('ready is static',before().animationName==='none' && Number(before().opacity)>0);
+    const readyOpacity=Number(before().opacity);
+    setState('waiting');
+    check('waiting is static, not acquisition',before().animationName==='none' && after().animationName==='none' && Number(before().opacity)>readyOpacity);
+    for(const state of ['acquiring','processing']){
+      setState(state);
+      check(state+' breathing',before().animationName===(reduced?'none':'nuxel-fp-breathe'));
+      if(!reduced)check(state+' two-second cycle',before().animationDuration==='2s' && before().animationIterationCount==='infinite');
+    }
+    setState('matched');
+    check('match is not an infinite animation',before().animationName==='none' && (reduced?after().animationName==='none':after().animationIterationCount==='1'));
+    setState('rejected');
+    check('reject is finite or reduced-motion',reduced?before().animationName==='none':before().animationName==='nuxel-fp-reject' && before().animationIterationCount==='1');
+    setState('acquiring');setVisible(false);
+    check('hidden stops both layers',before().animationName==='none' && after().animationName==='none' && Number(before().opacity)===0 && Number(after().opacity)===0);
+    setVisible(true);
+    for(const terminal of ['unavailable','cancelled','timeout']){
+      setState('acquiring');setState(terminal);
+      check(terminal+' stops both layers',before().animationName==='none' && after().animationName==='none' && Number(before().opacity)===0 && Number(after().opacity)===0);
+    }
+  }finally{setState(oldState);setVisible(oldVisible);}
+  checks.textContent=results.join('\n');
+});
+</script></body></html>

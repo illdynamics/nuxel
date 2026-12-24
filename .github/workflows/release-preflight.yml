@@ -23,6 +23,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-pytest python3-pil git
           node --version
+          npm --prefix tests ci --ignore-scripts --no-fund --no-audit
       - name: S10+ live payload manifest and source parity gate
         run: |
           # Replays the release workflow's payload step on this clean checkout:
@@ -74,6 +75,39 @@ jobs:
         run: |
           /usr/bin/python3 -m pytest -q tests/pwnage63000/test_secret_service.py tests/pwnage49000/test_authenticator_p49000.py
           /usr/bin/python3 -m pytest -q tests/pwnage63000/test_vault_app.py
+      - name: Fingerprint fail-closed and PIN fallback regression
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror tools/fingerprint/teegris-context-probe.c -o /tmp/teegris-context-probe
+          cc -std=c11 -O2 -Wall -Wextra -Werror -c tools/fingerprint/teegris-client.c -o /tmp/teegris-client.o
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tools/fingerprint/tzts-loader.c tools/fingerprint/teegris-client.c -o /tmp/tzts-loader
+          cc -std=c11 -O2 -Wall -Wextra -Werror -c tools/fingerprint/teecompat/propcore.c -o /tmp/propcore.o
+          cc -std=c11 -O2 -Wall -Wextra -Werror tests/pwn-finger/test_context_reply.c -o /tmp/test-context-reply
+          /tmp/test-context-reply
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_context_lifecycle.c -o /tmp/test-context-lifecycle
+          /tmp/test-context-lifecycle
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_teegris_client_abi.c -o /tmp/test-teegris-client-abi
+          /tmp/test-teegris-client-abi
+          cc -std=c11 -O2 -Wall -Wextra -Werror tests/pwn-finger/test_tzts_uuid_parse.c -o /tmp/test-tzts-uuid-parse
+          /tmp/test-tzts-uuid-parse
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_storage_relay_fixture.c -o /tmp/test-storage-relay-fixture
+          /tmp/test-storage-relay-fixture
+          cc -std=c11 -O2 -Wall -Wextra -Werror tests/pwn-finger/test_propcore_msg.c -o /tmp/test-propcore-msg
+          /tmp/test-propcore-msg
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_bauth_token.c tools/fingerprint/bauth/bauth.c tools/fingerprint/teegris-client.c -o /tmp/test-bauth-token
+          /tmp/test-bauth-token
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_teegris_client_rejections.c tools/fingerprint/teegris-client.c -o /tmp/test-teegris-client-rejections
+          /tmp/test-teegris-client-rejections
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Itools/fingerprint tests/pwn-finger/test_teegris_memory_lifetime.c tools/fingerprint/teegris-client.c -Wl,--wrap=open,--wrap=close,--wrap=ioctl,--wrap=sysconf,--wrap=mmap,--wrap=munmap -o /tmp/test-teegris-memory-lifetime
+          /tmp/test-teegris-memory-lifetime
+          cc -std=c11 -O2 -Wall -Wextra -Werror tools/fingerprint/tzts-loader.c tools/fingerprint/teegris-client.c -o /tmp/tzts-loader-build-only
+          python3 -m py_compile services/nuxel-bridge/src/fingerprint_provider.py services/nuxel-bridge/src/security_provider.py services/nuxel-bridge/src/api.py tools/a80/fingerprint-enroll.py
+          node --check pwa/nuxel-apps/settings/pwange45000-settings.js
+          node --check pwa/nuxel-home/js/lockscreen-auth.js
+          /usr/bin/python3 -m pytest -q tests/pwn-finger/test_fail_closed.py tests/pwn-finger/test_vendor_inputs.py tests/pwnage110000/test_security_provider_pin_fallback.py tests/v086/test_lock_security.py tests/perf02/test_lock_state.py
+          python3 tests/pwnage_a80/test_a80_lockscreen.py
+          python3 tests/pwnage_a84/test_a84_security_presets.py
+          node tests/pwnage110000/test_lockscreen_pin_verify_as.js
+          node tests/pwnage110000/test_lockscreen_mode_reconcile.js
       - name: Signed catalog
         run: |
           # Every catalog package must be signed and verify; only the

@@ -1,0 +1,12 @@
+[Unit]
+Description=Samsung protected EFS storage for the qualified fingerprint runtime
+Before=nuxel-fp-ree-runtime.service
+
+[Mount]
+What=/dev/sda3
+Where=/mnt/vendor/efs
+Type=ext4
+Options=ro,nosuid,nodev,noexec,noload
+
+[Install]
+WantedBy=local-fs.target

@@ -3733,6 +3733,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         ("location", "request"): "GetLocation",
         ("location", "get-status"): "LocationGetStatus",
         ("location", "set-enabled"): "LocationSetEnabled",
+        ("location", "set-source-policy"): "LocationSetSourcePolicy",
         ("location", "acquire"): "LocationAcquire",
         ("location", "stop"): "LocationStop",
         ("bluetooth", "status"): "BluetoothGetStatus",
@@ -3782,6 +3783,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "GetLocation": lambda app_id, params: [app_id],
         "LocationGetStatus": lambda app_id, params: [app_id],
         "LocationSetEnabled": lambda app_id, params: [app_id, bool((params or {}).get("enabled", False))],
+        "LocationSetSourcePolicy": lambda app_id, params: [app_id, json.dumps({k: bool(params.get(k, False)) for k in ("gnss_enabled", "network_enabled", "assistance_enabled")} if isinstance(params, dict) else {})],
         "LocationAcquire": lambda app_id, params: [app_id],
         "LocationStop": lambda app_id, params: [app_id],
         "BluetoothGetStatus": lambda app_id, params: [app_id],
@@ -5514,6 +5516,24 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         """Read the shared permD store for an ``nfc`` grant (fail closed)."""
         return _nfc_store_grants(app_id, verb)
 
+    def _fingerprint_enroll_granted(self, app_id):
+        """Require the narrow persisted fingerprint_enroll grant.
+
+        The allowlist above proves the *surface* is Settings.  This second
+        check proves the owner has not revoked the capability in the canonical
+        Nuxel permission store.  Both must hold before any credential-bearing
+        enrollment RPC reaches the native provider.
+        """
+        if app_id not in ("nuxel-settings", "org.nuxel.Settings"):
+            return False
+        # Read-only query through the same persisted nuxel-permd store the
+        # Settings permission panel mutates.  ``check`` exits 0 only for an
+        # allowed decision; any missing store/unknown capability/malformed
+        # response stays denied.
+        res = self._permd(["check", app_id, "fingerprint_enroll"])
+        return bool(isinstance(res, dict) and res.get("success") is True
+                    and res.get("denied") is False)
+
     def _consent_rpc(self, verb, params):
         """List/answer a pending consent prompt on the shared system bus.
 
@@ -6874,6 +6894,26 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 if verb in ("unregister", "remove") and str(params.get("app_id")) not in ("nuxel-edge-fx", "org.nuxel.EdgeFX"):
                     return {"success": False, "error": "capability_denied"}
                 _owner_ok = True
+            # Biometric RPC has its own narrow allowlist, independent of app-store privileges.
+            if namespace == "security" and verb == "unlock-biometric":
+                return {"success": False, "error": "internal_biometric_operation"}
+            if namespace in ("fingerprint", "biometrics"):
+                if verb not in ("status", "get"):
+                    allowed = (app_id == "org.nuxel.Home" and verb in ("authenticate", "cancel")) or (
+                        app_id in ("org.nuxel.Settings", "nuxel-settings") and verb in (
+                            "vault-status", "enroll", "delete", "remove", "test", "verify", "cancel",
+                            "authorize-enrollment", "start-enrollment", "enrollment-start",
+                            "enrollment-status", "enrollment-progress", "recognition-status", "test", "verify"))
+                    if verb in ("authorize-enrollment", "start-enrollment", "enrollment-start",
+                                "enrollment-status", "enrollment-progress", "recognition-status", "test", "verify"):
+                        if not allowed or not self._fingerprint_enroll_granted(app_id):
+                            logger.warning("fingerprint enrollment denied app=%s reason=capability_or_identity", app_id)
+                            return {"success": False, "error": "capability_denied",
+                                    "detail": "authenticated Settings with fingerprint_enroll is required"}
+                    elif not allowed:
+                        return {"success": False, "error": "capability_denied"}
+            if namespace == "security" and verb in ("set-biometric-unlock", "biometric-set") and app_id not in ("org.nuxel.Settings", "nuxel-settings"):
+                return {"success": False, "error": "capability_denied"}
             if not _owner_ok and ((namespace == "apps" and verb in ("register", "unregister", "install", "remove")) or
                                   (namespace == "security" and verb in (
                                       "set-mode", "set-credential", "set-pin", "set-pattern", "lock",
@@ -6881,7 +6921,9 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                                       "set-attempt-policy", "set-biometric-unlock", "biometric-set",
                                       "unlock-biometric")) or
                                   (namespace in ("fingerprint", "biometrics") and verb in (
-                                      "enroll", "delete", "remove", "test", "verify", "cancel")) or
+                                      "enroll", "delete", "remove", "test", "verify", "cancel",
+                                      "authorize-enrollment", "start-enrollment", "enrollment-start",
+                                      "enrollment-status", "enrollment-progress", "recognition-status", "test", "verify")) or
                                   (namespace == "nfc" and verb in ("set-enabled", "toggle"))):
                 return {"success": False, "error": "capability_denied",
                         "detail": "this app may not mutate the app registry, device lock or NFC reader"}
@@ -6895,21 +6937,12 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                             "capability": "nfc", "app_id": app_id,
                             "detail": "grant NFC to this app in Settings → Permissions"}
             try:
-                if namespace in ('fingerprint', 'biometrics') and \
-                        verb in ('test', 'verify', 'authenticate') and \
-                        params.get('unlock') is True and \
-                        app_id in ('org.nuxel.Home', 'org.nuxel.Settings', 'nuxel-settings'):
-                    # Lockscreen path: the trusted provider performs the real
-                    # scan; a verified match is consumed by the security
-                    # provider and a fresh result is never accepted without
-                    # the broker's authenticated flag.
-                    fresh = mod.handle(verb, dict(params, unlock=False))
-                    if not (isinstance(fresh, dict) and fresh.get('success')):
-                        result = fresh
-                    else:
-                        result = security_provider.handle('unlock-biometric',
-                                                          {'biometric_result': fresh})
-                        result = dict(result, biometric=fresh)
+                if namespace in ('fingerprint', 'biometrics') and params.get('unlock') is True:
+                    # Production fingerprint unlock is still disabled; never
+                    # translate a provider result into an authenticated unlock.
+                    result = {"success": False, "authenticated": False,
+                              "error": "secure_provider_unavailable",
+                              "blocker": "fingerprint unlock remains disabled pending security acceptance"}
                 elif namespace == 'firewall':
                     result = mod.handle(verb, params, caller_app_id=app_id)
                 elif namespace == 'nfc':
@@ -7540,6 +7573,24 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                     self._send_json(result, 200 if result.get('success') else 409)
 
         elif path == '/api/v1/rpc':
+            # Enrollment is a credential-bearing owner operation.  Require the
+            # exact launcher-minted Settings identity here, before dispatch,
+            # independent of any other broad app allowlist.
+            if (str(body.get('namespace') or '') in ('fingerprint', 'biometrics')
+                    and str(body.get('verb') or '') in (
+                        'authorize-enrollment', 'start-enrollment', 'enrollment-start',
+                        'enrollment-status', 'enrollment-progress', 'recognition-status', 'test', 'verify')):
+                session = self._session_token() or {}
+                if (app_id not in ('nuxel-settings', 'org.nuxel.Settings')
+                        or session.get('issuer') != 'nuxel-launcher'
+                        or session.get('app_id') != app_id
+                        or not self._fingerprint_enroll_granted(app_id)):
+                    logger.warning('fingerprint enrollment refused at route app=%s issuer=%s',
+                                   app_id, session.get('issuer'))
+                    self._send_json({'result': {
+                        'success': False, 'error': 'capability_denied',
+                        'detail': 'authenticated Settings with fingerprint_enroll is required'}})
+                    return
             result = self._handle_rpc(app_id, body)
             self._send_json({'result': result})
             return

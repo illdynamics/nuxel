@@ -213,6 +213,8 @@ CAPABILITY_ALIASES = {
     'display:screenshot': 'screen_capture',
     'display:screencast': 'screen_capture',
     'system:power': 'system_power',
+    'fingerprint:enroll': 'fingerprint_enroll',
+    'biometric:enroll': 'fingerprint_enroll',
 }
 
 

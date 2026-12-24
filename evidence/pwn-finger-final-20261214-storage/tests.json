@@ -1,0 +1,174 @@
+[
+  {
+    "command": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "tests/pwn-finger",
+      "tests/pwnage110000/test_security_provider_pin_fallback.py",
+      "tests/v086/test_lock_security.py",
+      "tests/perf02/test_lock_state.py"
+    ],
+    "exit_code": 0,
+    "outcome": "PASS",
+    "summary": [
+      "28 passed, 9 subtests passed in 2.11s"
+    ]
+  },
+  {
+    "command": [
+      "python3",
+      "tests/pwnage_a80/test_a80_lockscreen.py"
+    ],
+    "exit_code": 0,
+    "outcome": "PASS",
+    "summary": [
+      "A80 TESTS: ALL PASS"
+    ]
+  },
+  {
+    "command": [
+      "python3",
+      "tests/pwnage_a84/test_a84_security_presets.py"
+    ],
+    "exit_code": 0,
+    "outcome": "PASS",
+    "summary": [
+      "A84 SECURITY: ALL PASS"
+    ]
+  },
+  {
+    "command": [
+      "node",
+      "tests/pwnage110000/test_lockscreen_pin_verify_as.js"
+    ],
+    "exit_code": 0,
+    "outcome": "PASS",
+    "summary": [
+      "# tests 2",
+      "# pass 2",
+      "# fail 0",
+      "# skipped 0"
+    ]
+  },
+  {
+    "command": [
+      "node",
+      "tests/pwnage110000/test_lockscreen_mode_reconcile.js"
+    ],
+    "exit_code": 0,
+    "outcome": "PASS",
+    "summary": [
+      "# tests 8",
+      "# pass 8",
+      "# fail 0",
+      "# skipped 0"
+    ]
+  },
+  {
+    "command": [
+      "cc",
+      "-std=c11",
+      "-O2",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "tools/fingerprint/teegris-context-probe.c",
+      "-o",
+      "/tmp/fp-context-probe"
+    ],
+    "exit_code": 0,
+    "outcome": "PASS",
+    "summary": []
+  },
+  {
+    "command": [
+      "cc",
+      "-std=c11",
+      "-O2",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "tests/pwn-finger/test_context_reply.c",
+      "-o",
+      "/tmp/fp-context-reply"
+    ],
+    "exit_code": 0,
+    "outcome": "PASS",
+    "summary": []
+  },
+  {
+    "command": [
+      "/tmp/fp-context-reply"
+    ],
+    "exit_code": 0,
+    "outcome": "PASS",
+    "summary": []
+  },
+  {
+    "command": [
+      "python3",
+      "-m",
+      "py_compile",
+      "services/nuxel-bridge/src/fingerprint_provider.py",
+      "services/nuxel-bridge/src/security_provider.py",
+      "services/nuxel-bridge/src/api.py"
+    ],
+    "exit_code": 0,
+    "outcome": "PASS",
+    "summary": []
+  },
+  {
+    "command": [
+      "node",
+      "--check",
+      "pwa/nuxel-apps/settings/pwange45000-settings.js"
+    ],
+    "exit_code": 0,
+    "outcome": "PASS",
+    "summary": []
+  },
+  {
+    "command": [
+      "node",
+      "--check",
+      "pwa/nuxel-home/js/lockscreen-auth.js"
+    ],
+    "exit_code": 0,
+    "outcome": "PASS",
+    "summary": []
+  },
+  {
+    "command": [
+      "python3",
+      "tests/pwnage90000/test_release_assets.py"
+    ],
+    "exit_code": 0,
+    "outcome": "PASS",
+    "summary": [
+      "pwnage90000 release-asset gate: 0 failure(s)"
+    ]
+  },
+  {
+    "command": [
+      "python3",
+      "tools/s10plus/a43/test-live-payload-release-gate.py"
+    ],
+    "exit_code": 0,
+    "outcome": "PASS",
+    "summary": [
+      "Live payload release gate: PASS (796 files, version v0.9.73-beta)"
+    ]
+  },
+  {
+    "command": [
+      "git",
+      "diff",
+      "--check"
+    ],
+    "exit_code": 0,
+    "outcome": "PASS",
+    "summary": []
+  }
+]

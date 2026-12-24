@@ -247,3 +247,12 @@ work
 # --- local worktree. Public handoffs are the redacted *-handoff.md files.  ---
 /pwn-sens4-final.md
 /pwn-sens5-final.md
+# pwn-finger session scratch (docs + build artifacts + extracted firmware)
+*.o
+.routeb-work/
+nuxel-pwn-fp-work/
+/finger-bam*.md
+/finger-hybrid*.md
+/firmware-finger.md
+/normal-world.md
+/pwn-finger-bam.md

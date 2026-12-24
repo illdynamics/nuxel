@@ -43,6 +43,183 @@ const NuxelKeyringRelay = (function () {
     return { attach: attach };
 }());
 
+// T1: full-glass sensor mirror for the Settings fingerprint enrollment flow.
+// The Settings iframe owns credential entry, backend job state and Cancel;
+// this layer positions the owner's fingerprint penguin on the physical QBT2000
+// sensor above all launcher chrome.  It consumes only geometry/state events
+// from the same-origin Settings frame and never advances progress itself.
+const NuxelFpGlassOverlay = (function () {
+    let active = false;
+    let frameSource = null;
+    function el(id) { return document.getElementById(id); }
+    function applyGeometry(g) {
+        const sensor = el('fp-glass-sensor');
+        if (!sensor || !g) return;
+        const vw = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 720);
+        const vh = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1520);
+        const left = Number.isFinite(Number(g.left_fraction)) ? Number(g.left_fraction) : 0.5;
+        const top = Number.isFinite(Number(g.top_fraction)) ? Number(g.top_fraction) : 0.88;
+        const wf = Number.isFinite(Number(g.width_fraction)) ? Number(g.width_fraction) : 0.60;
+        const hf = Number.isFinite(Number(g.height_fraction)) ? Number(g.height_fraction) : 0.20;
+        const w = Math.max(1, Math.min(vw * wf, vw * 0.66));
+        const h = Math.max(1, Math.min(vh * hf, 320));
+        sensor.style.left = (left * 100).toFixed(4) + '%';
+        sensor.style.top = (top * 100).toFixed(4) + '%';
+        sensor.style.width = Math.round(w) + 'px';
+        sensor.style.height = Math.round(h) + 'px';
+        sensor.dataset.geometry = JSON.stringify({
+            vw: vw, vh: vh, dpr: Number(window.devicePixelRatio || 1),
+            left_fraction: left, top_fraction: top,
+            width_fraction: wf, height_fraction: hf,
+            center_x: left * vw, center_y: top * vh,
+            panel_px: g.panel_px || { width: 1440, height: 3040 },
+        });
+    }
+    function applyState(st) {
+        const sensor = el('fp-glass-sensor');
+        const step = el('fp-glass-step');
+        const inst = el('fp-glass-instruction');
+        const detail = el('fp-glass-detail');
+        const term = el('fp-glass-terminal');
+        const prog = el('fp-glass-progress');
+        if (!sensor || !st) return;
+        if (st.operation === 'recognition') {
+            if (step) step.textContent = 'Verify fingerprint';
+            if (inst) inst.textContent = st.message || 'Waiting for the scanner';
+            if (detail) detail.textContent = 'Non-unlocking recognition';
+            if (prog) prog.hidden = true;
+            if (term) term.hidden = true;
+            sensor.dataset.fpVisual = ['waiting', 'acquiring', 'processing', 'matched', 'rejected', 'cancelled', 'timeout'].includes(st.visual) ? st.visual : 'unavailable';
+            sensor.dataset.fpVisible = document.hidden ? 'false' : 'true';
+            return;
+        }
+        if (step) step.textContent = st.type === 'touch' ? 'Touch the scanner'
+            : st.type === 'lift' ? 'Lift your finger'
+            : st.type === 'success' ? 'Enrollment complete'
+            : st.type === 'error' ? 'Enrollment stopped'
+            : st.type === 'retry' ? 'Try again' : 'Secure sensor session';
+        if (inst) inst.textContent = st.type === 'touch' ? 'Touch and hold the scanner'
+            : st.type === 'lift' ? 'Lift your finger'
+            : st.type === 'success' ? 'Fingerprint enrolled'
+            : st.type === 'error' ? 'Enrollment not completed'
+            : st.type === 'retry' ? 'Touch was not accepted'
+            : (st.message || 'Secure sensor session');
+        if (detail) detail.textContent = st.type === 'touch'
+            ? 'Keep your finger on the physical QBT2000 sensor until instructed to lift.'
+            : st.type === 'lift' ? 'The secure sensor accepted this touch. Lift and wait.'
+            : st.type === 'success' ? 'The secure service confirmed a genuine enrollment.'
+            : st.type === 'retry' ? (st.message || 'Lift and try again using the QBT2000 scanner.')
+            : (st.message || 'Follow the physical QBT2000 scanner.');
+        sensor.dataset.state = st.type === 'state' ? '' : (st.type || '');
+        // Blue Pulse (presentation only): map the Settings-owned genuine
+        // backend-derived event onto the .nuxel-fp-pulse visual lifecycle.
+        // Never manufactures acquisition/contact/match locally.
+        const fpVisual = st.type === 'touch' ? 'acquiring'
+          : st.type === 'lift' ? 'processing'
+          : st.type === 'success' ? 'matched'
+          : st.type === 'error' ? 'rejected'
+          : st.type === 'retry' ? 'rejected'
+          : st.type === 'cancelled' ? 'cancelled'
+          : st.type === 'timeout' ? 'timeout'
+          : 'ready';
+        sensor.dataset.fpVisual = fpVisual;
+        sensor.dataset.fpVisible = 'true';
+        if (term) {
+            if (st.type === 'success') {
+                term.hidden = false; term.className = 'fp-glass-terminal success';
+                term.textContent = 'Fingerprint enrolled in secure storage. Production unlock remains disabled until separately qualified.';
+            } else if (st.type === 'error') {
+                term.hidden = false; term.className = 'fp-glass-terminal error';
+                term.textContent = st.message || 'Enrollment did not complete. Your existing PIN is unchanged.';
+            } else if (st.type === 'cancelled') {
+                term.hidden = false; term.className = 'fp-glass-terminal';
+                term.textContent = 'Enrollment cancelled. Nothing was enrolled.';
+            } else {
+                term.hidden = true; term.textContent = '';
+            }
+        }
+        const p = st.progress;
+        if (prog && Number.isFinite(Number(p)) && Number(p) >= 0 && Number(p) <= 100) {
+            prog.hidden = false;
+            const fill = el('fp-glass-progress-fill');
+            if (fill) fill.style.width = Math.max(0, Math.min(100, Math.round(Number(p)))) + '%';
+            const lbl = el('fp-glass-progress-label');
+            if (lbl) lbl.textContent = Math.round(Number(p)) + '%';
+        } else if (prog) {
+            prog.hidden = true;
+        }
+    }
+    function open() {
+        const o = el('fp-glass-overlay');
+        if (!o) return;
+        active = true;
+        o.hidden = false;
+        document.documentElement.classList.add('fp-glass-locked');
+        try { if (window.NuxelImmersive && window.NuxelImmersive.setImmersive) window.NuxelImmersive.setImmersive(true); } catch (e) {}
+        try { if (window.nuxel && window.nuxel.setImmersive) window.nuxel.setImmersive(true); } catch (e) {}
+    }
+    function close() {
+        const o = el('fp-glass-overlay');
+        active = false;
+        frameSource = null;
+        if (o) o.hidden = true;
+        const sensor = el('fp-glass-sensor');
+        if (sensor) {
+          try {
+            sensor.dataset.state = '';
+            sensor.dataset.fpVisual = 'unavailable';
+            sensor.dataset.fpVisible = 'false';
+          } catch (e) {}
+        }
+        document.documentElement.classList.remove('fp-glass-locked');
+        // Returning to normal app chrome is a restartable launcher state.
+        try { if (window.NuxelImmersive && window.NuxelImmersive.setImmersive) window.NuxelImmersive.setImmersive(false); } catch (e) {}
+        try { if (window.nuxel && window.nuxel.setImmersive) window.nuxel.setImmersive(false); } catch (e) {}
+    }
+    function accepts(source) {
+        // Only the registered foreground app iframe may drive the mirror.
+        const session = window.nuxel && window.nuxel.appSession;
+        if (!session || session.state !== 'ACTIVE' || !session.frame || !session.frame.contentWindow) return false;
+        if (source !== session.frame.contentWindow) return false;
+        try {
+            const f = session.frame;
+            if (f.hidden || f.__nuxelBackgrounded) return false;
+            const ok = /\/nuxel-apps\/settings\//.test(f.src || '') || f.dataset.nuxelAppId === 'nuxel-settings';
+            return ok;
+        } catch (e) { return false; }
+    }
+    window.addEventListener('message', function (event) {
+        if (event.origin !== window.location.origin || !event.data) return;
+        const data = event.data;
+        if (data.type === 'nuxel-fp-overlay') {
+            if (!accepts(event.source)) return;
+            frameSource = event.source;
+            if (data.open) { open(); applyGeometry(data.geometry); }
+            else close();
+            return;
+        }
+        if (data.type === 'nuxel-fp-overlay-geometry') {
+            if (!active || event.source !== frameSource) return;
+            applyGeometry(data.geometry);
+            return;
+        }
+        if (data.type === 'nuxel-fp-overlay-state') {
+            if (!active || event.source !== frameSource) return;
+            applyState(data.state || {});
+        }
+    });
+    window.addEventListener('resize', function () {
+        if (!active) return;
+        try {
+            const frame = window.nuxel && window.nuxel.appSession && window.nuxel.appSession.frame;
+            if (frame && frame.contentWindow) {
+                frame.contentWindow.postMessage({ type: 'nuxel-fp-overlay-redraw' }, window.location.origin);
+            }
+        } catch (e) {}
+    });
+    return { close: close, active: function () { return active; } };
+}());
+
 class NuxelHome {
     constructor() {
         this.initialized = false;
@@ -324,6 +501,10 @@ class NuxelHome {
         // document.visibilitychange alone was not delivered while the parent
         // lockscreen covered a still-ACTIVE iframe (measured 136% CPU).
         this._notifyAppFrame('nuxel:suspend', 'background');
+        // The enrollment mirror belongs to the foreground Settings session.
+        // Once that session is backgrounded or replaced it must never stay
+        // painted on the glass: close it here so Home can never be trapped.
+        try { NuxelFpGlassOverlay.close(); } catch (e) {}
         // A native application owns a separate top-level Wayland surface, not a
         // DOM iframe.  Home/lock must only MINIMIZE it: calling
         // _closeAppSurface() retired the launcher session (and a Terminal PTY)
@@ -826,6 +1007,18 @@ class NuxelHome {
 
     _openPwa(app, url) {
         console.log(`Opening PWA: ${app.name} at ${url}`);
+        /* A live deploy can replace a PWA's JavaScript while the launcher page
+           stays alive.  The shared service worker revalidates code, but the
+           existing iframe document keeps its old scripts and closures.  Append
+           a per-launch freshness token for local apps so the foreground
+           document is always loaded from the server, never the prior page. */
+        try {
+            if (app && app.type === 'pwa' && url && /^(\/|https?:\/\/127\.0\.0\.1(:\d+)?\/)/.test(url)) {
+                const u = new URL(url, window.location.origin);
+                if (!u.searchParams.has('fresh')) u.searchParams.set('fresh', String(Date.now()));
+                url = /^https?:/.test(url) ? u.href : (u.pathname + u.search + u.hash);
+            }
+        } catch (e) { /* keep the original URL if parsing fails */ }
         // A deep link, manifest shortcut or late startup callback must never
         // build an app surface over the lockscreen.  The user can launch it
         // again after the boot unlock, which always lands on Home.
@@ -867,6 +1060,7 @@ class NuxelHome {
         const frame = document.createElement('iframe');
         frame.src = url;
         frame.className = 'pwa-frame';
+        frame.dataset.nuxelAppId = app.id;
         frame.setAttribute('title', app.name);
         frame.style.cssText = `
             position: fixed !important;
@@ -1589,6 +1783,7 @@ class NuxelHome {
 
     home() {
         if (this._isLocked()) return;
+        try { NuxelFpGlassOverlay.close(); } catch (e) {}
         /* Backing the phone apps reaches Home with appSession already CLOSED
          * (and can retain a stale `app`).  Finalize first: the overlay's
          * dismiss handler zeroes the app, then the /home below minimizes the
@@ -1720,6 +1915,7 @@ class NuxelHome {
     }
 
     _lock(reason) {
+        try { NuxelFpGlassOverlay.close(); } catch (e) {}
         const authorityAlreadyLocked = reason === 'provider-authority';
         this._clearDisplayOffLock();
         this._lockStateEpoch = (this._lockStateEpoch || 0) + 1;
