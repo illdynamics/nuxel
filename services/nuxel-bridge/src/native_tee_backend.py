@@ -406,6 +406,51 @@ def trusted_identify_reply(line: str, name: str) -> bool:
     except (ValueError, KeyError):
         return False
 
+def _identify_transport_failure(stdout: str) -> bool:
+    """True when the identify ran (bauth_open was attempted) but no identify
+    reply reached its TA dispatch — i.e. the session closed after Prepare with
+    no bauth_identify_init line. This is a transport/reply-tag failure, not a
+    secure-world refusal or a biometric miss."""
+    text = str(stdout or "")
+    opened = "bauth_open " in text
+    init_attempted = ("bauth_identify_init " in text
+                      or "IDENTIFY_REFUSED" in text
+                      or "IDENTIFY_ERROR" in text)
+    return opened and not init_attempted
+
+
+def identify_reply_words(stdout: str) -> Dict[str, Any]:
+    """Sanitized secure-world reply words from the native identify driver output.
+
+    Extracts the TA's own result/origin/status2/out1/out2 words from the last
+    bauth_open / bauth_identify_init / bauth_identify_do / bauth_identify_final
+    line the driver emitted. These are authoritative Secure-World reply words
+    only; they never carry a credential, token, or biometric material. Returns
+    None when the driver emitted no parseable identify reply, so callers can
+    distinguish a transport/pre-session failure from a real TA refusal.
+    """
+    words: Dict[str, Any] = {}
+    for line in str(stdout or "").splitlines():
+        if not line.startswith(("bauth_open ", "bauth_identify_init ",
+                                "bauth_identify_do ", "bauth_identify_final ")):
+            continue
+        parts = line.split()[1:]
+        fields = {}
+        for part in parts:
+            if "=" in part:
+                k, v = part.split("=", 1)
+                fields[k] = v
+        for name in ("result", "origin", "status2", "out1", "out2"):
+            val = fields.get(name)
+            if val is None:
+                continue
+            try:
+                words[name] = "0x%08x" % int(val, 0)
+            except ValueError:
+                continue
+    return words or None
+
+
 def fingerprint_authorize_identify(pin: str, uid: int = 0) -> Dict[str, Any]:
     """Owner-authorize one non-unlocking identify with a fresh challenge.
 
@@ -494,13 +539,26 @@ def fingerprint_identify(uid: int = 0, nonce: Optional[str] = None,
         ok = False
     if "IDENTIFY_REFUSED" in r["stdout"] or "IDENTIFY_ERROR" in r["stdout"]:
         ok = False
-    out = {"success": ok, "matched": ok, "code": r["code"], "detail": r["stdout"]}
+    out = {"success": ok, "matched": ok, "code": r["code"], "detail": r["stdout"],
+           "diagnostic": {"exit_code": r["code"],
+                          "reply": identify_reply_words(r.get("stdout") or "")}}
     if not ok:
         refused = re.search(r"IDENTIFY_REFUSED reason=status2_0x[0-9a-fA-F]{8}", r["stdout"])
+        words = identify_reply_words(r.get("stdout") or "")
+        transport = _identify_transport_failure(r.get("stdout") or "")
         out["error"] = ("identify_refused" if refused else
                         "recognition_timeout" if r["code"] == -9 else
-                        "no_match" if r["code"] == 6 else "secure_world_identify_failed")
-        out["detail"] = refused[0] if refused else out["error"]
+                        "no_match" if r["code"] == 6 else
+                        "identify_transport_failure" if transport else
+                        "secure_world_identify_failed")
+        # Preserve the precise secure-world reply words for diagnosis instead of
+        # discarding them behind one ambiguous word. detail then carries the
+        # sanitized driver words (result/origin/status2) plus the error, while
+        # the raw driver text stays available via the caller-provided stream.
+        out["detail"] = (refused[0] if refused
+                         else {"error": out["error"], "reply": words}
+                              if words is not None
+                              else out["error"])
     if nonce:
         out["nonce"] = nonce
         if attestation:
