@@ -14,3 +14,12 @@ Continuation of merged PR #129. Controller initialization and discovery command 
 
 ## Evidence contract
 Each run records device identities, source revision, boot hash, direction, monotonic timestamps, NCI stage, target protocol, challenge APDU, actual response, verdict and cleanup outcome. Do not count synthetic tests, successful controller initialization, USB messages or a SELECT-only response as RF challenge success. Preserve prior evidence and push incremental commits to cs/pwn-nfc-final. No merge before physical qualification.
+
+## Production application acceptance
+- Reconcile branch with current main before building combined kernel; preserve sibling camera, GNSS, USB and telephony changes. Resolve conflicts explicitly, never force-push or overwrite another agent's deployment.
+- Inventory actual NFC D-Bus API, settings bindings, quick toggle, service units, package manifests and app consumers. Implement missing paths using existing project conventions; no second daemon or diagnostic-only substitute.
+- Verify enable/disable from both settings surfaces, state synchronization, persistence across reboot, hardware RF-off when disabled, and clean recovery after daemon restart. Test unprivileged authorized app access and denied unauthorized access.
+- Demonstrate a native UI reading a benign NDEF text/URI tag, tag removal and re-tap, malformed NDEF rejection, and confirmed writes on an expendable writable tag if supported. Never auto-open untrusted URIs. Display unsupported modes accurately.
+- Verify native test-AID card emulation separately from reader mode; test screen lock policy and explicit opt-in. No payment or credential emulation.
+- Record per-feature PASS/FAIL/BLOCKED, evidence paths, kernel and package hashes. Require production daemon path after exclusive diagnostic tests, not just raw AF_NFC success. Re-run existing tests and add regression coverage for every repaired defect.
+- Flash only if a verified kernel/DT change requires it, after checking battery, recovery access, target identity, partition size and rollback image. Never flash controller firmware as an exploratory step.
