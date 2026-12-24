@@ -90,6 +90,8 @@ phase=a80
 python3 tests/pwnage_a80/test_a80_lockscreen.py
 phase=a84
 python3 tests/pwnage_a84/test_a84_security_presets.py
+phase=fingerprint-enrollment-ui-regression
+node tests/pwn-finger/test_fp_enroll_ui.js
 phase=lockscreen-pin-regression
 node tests/pwnage110000/test_lockscreen_pin_verify_as.js
 phase=diff-check
