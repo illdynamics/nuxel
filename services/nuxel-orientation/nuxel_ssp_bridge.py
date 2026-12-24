@@ -1125,7 +1125,7 @@ class Bridge:
                 self.stats["last_rx_rpc"] = rpc_id
                 self._gnss_rx_rpc_any += 1
                 self.stats["gnss_rx_rpc_any"] = self._gnss_rx_rpc_any
-                if pending_now.get("kind") == "probe" and rpc_id not in (
+                if pending_now.get("kind") in ("probe", "raw") and rpc_id not in (
                         RPC_SENSOR_REQUEST, RPC_SENSOR_RESPONSE):
                     # Probe endpoint mapping: collect every non-sensor reply
                     # record inside the probe window.  Spontaneous RPC-24
@@ -1571,7 +1571,11 @@ class Bridge:
                 # and a transport-layer NACK is a resend, so keep the original
                 # wire record/serial unchanged.
                 record = pending.get("probe_record")
-                if pending.get("kind") == "probe":
+                if pending.get("kind") == "raw":
+                    wire = pending.get("raw_wire")
+                    if not wire:
+                        raise ValueError("raw retry bytes missing")
+                elif pending.get("kind") == "probe":
                     if record is None:
                         raise ValueError("probe retry record missing")
                     wire = _gnss_tl.build_frame(
@@ -1607,7 +1611,7 @@ class Bridge:
         if pending is None or time.monotonic() <= pending["deadline"]:
             return False
         try:
-            if pending.get("kind") == "probe":
+            if pending.get("kind") in ("probe", "raw"):
                 replies = pending.get("probe_rx") or []
                 expected_rpc = pending.get("expected_rpc_id")
                 # RPC-24 (0x18) notifications are autonomous firmware assert
@@ -1630,7 +1634,7 @@ class Bridge:
                                  rpc24=rpc24_count, matched=bool(matched))
                 self._publish_gnss_result({
                     "token": pending["token"],
-                    "kind": "probe",
+                    "kind": ("raw" if pending.get("kind") == "raw" else "probe"),
                     "ok": True,
                     "correlated": matched,
                     # response_observed means the window collected records at
@@ -1671,7 +1675,8 @@ class Bridge:
             return
         if self._expire_gnss_pending():
             return
-        if pending.get("kind") in ("init", "version") and rpc_id != RPC_NAVIGATION_RESPONSE:
+        if (pending.get("kind") in ("init", "version")
+                and rpc_id != RPC_NAVIGATION_RESPONSE):
             return
         if pending.get("kind") == "init":
             result = self._decode_gnss_init_response(pending, data)
@@ -2031,7 +2036,7 @@ class Bridge:
                 (self._gnss_packet_seq,
                  self._gnss_element_id) = _gnss_packet_state_load(firmware_gen)
             kind = str(req.get("kind") or "version")
-            if kind not in ("nvram", "bri", "probe", "init"):
+            if kind not in ("nvram", "bri", "probe", "init", "raw"):
                 kind = "version"
             # Host serial is owned by this one codec.  A caller-supplied
             # sequence is diagnostic input only; the shared owner always uses
@@ -2089,6 +2094,36 @@ class Bridge:
                     struct.pack("<H", len(chunk0)) + chunk0)
                 wire = _gnss_tl.build_frame(
                     tl_seq, record, F_RELIABLE, {F_RELIABLE: reliable_seq})
+            elif kind == "raw":
+                # Verbatim wire emission.  The vendor GlMeSrdAsicinit hands a
+                # COMPLETE BBD artifact to its transport: 16 UART autobaud bytes
+                # (0x80) followed by one already-framed TL packet
+                # (B0 00 <seq|len|flags|payload|crc> B0 01) whose payload is a
+                # concatenation of RPC records (RPC-6 masked writes, RPC-55
+                # ServiceStart, RPC-2 and the RPC-52 RF-config family).  It
+                # carries its own TL sequence (3), its own CRC and its own
+                # escaping, so wrapping it in another RPC record or another TL
+                # frame double-frames it: the MCU RpcEngine then sees a nested
+                # packet with autobaud bytes inside an RPC payload and the MEIF
+                # application stops answering (E-opli-9).  This path writes the
+                # bytes to /dev/ttyBCM exactly as supplied and consumes no TL,
+                # reliable or MEIF sequence of its own.
+                try:
+                    wire = bytes.fromhex(str(req.get("wire_hex") or ""))
+                except ValueError:
+                    self._publish_gnss_result({
+                        "token": token, "ok": False,
+                        "error": "raw wire_hex invalid"})
+                    return
+                if not wire:
+                    self._publish_gnss_result({
+                        "token": token, "ok": False,
+                        "error": "raw wire_hex missing"})
+                    return
+                record = None
+                init_meif = None
+                init_chunks = None
+                nvram_chunks = None
             elif kind == "bri":
                 # Raw BRI-layer records exactly as the vendor GlMeSrdAsicinit
                 # hands them to its transport (0x48e330 0xe0-stuffer ->
@@ -2309,8 +2344,13 @@ class Bridge:
                 _gnss_packet_state_store(
                     firmware_gen, self._gnss_packet_seq,
                     self._gnss_element_id)
-            self.tx_seq = (self.tx_seq + 1) & 0xFF
-            if kind != "probe" or bool(req.get("reliable", True)):
+            if kind != "raw":
+                # A verbatim frame owns its own TL sequence; the bridge counter
+                # must not advance for it.
+                self.tx_seq = (self.tx_seq + 1) & 0xFF
+            if kind == "raw":
+                pass
+            elif kind != "probe" or bool(req.get("reliable", True)):
                 # Vendor TL semantics: every reliable transmission consumes one
                 # reliable sequence, so the next reliable frame carries sent+1.
                 # Without this advance a stuck base makes every subsequent
@@ -2337,6 +2377,7 @@ class Bridge:
                 "wire_len": len(wire),
                 "wire_hex": wire.hex(),
                 "probe_record": record if kind == "probe" else None,
+                "raw_wire": wire if kind == "raw" else None,
                 "expected_rpc_id": (expected_rpc_id if kind == "probe" else None),
                 "init_meif": init_meif,
                 "init_chunks": init_chunks,

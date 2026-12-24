@@ -872,6 +872,41 @@ class SharedOwnerVersionClient:
             "firmware_generation": str(firmware_generation or ""),
         }, timeout=timeout)
 
+    def request_raw(
+        self,
+        *,
+        token: str,
+        wire: bytes,
+        firmware_generation: str = "",
+        wait: float = 4.0,
+        timeout: Optional[float] = None,
+    ) -> Dict:
+        """Emit one verbatim BBD artifact on the shared owner's tty.
+
+        The vendor ``GlMeSrdAsicinit`` startup record is a *complete* wire
+        artifact: sixteen UART autobaud bytes (``0x80``) followed by one framed
+        TL packet (``B0 00 <seq|len|flags|payload|crc> B0 01``) whose payload is
+        the RPC-6/RPC-55/RPC-2/RPC-52 record concatenation.  It owns its own TL
+        sequence, CRC and escaping, so it must reach ``/dev/ttyBCM`` byte for
+        byte.  Any RPC-record or TL re-framing double-frames it (E-opli-9) and
+        silences the MEIF application.
+
+        Replies observed inside the bounded window are returned raw; a timeout
+        is an explicit empty observation, never a fabricated response.
+        """
+        if not token or not isinstance(token, str):
+            raise TransportError("token required")
+        if not wire:
+            raise TransportError("raw wire bytes required")
+        return self.request_document({
+            "token": token,
+            "kind": "raw",
+            "seq": 0,
+            "wire_hex": bytes(wire).hex(),
+            "wait": float(wait),
+            "firmware_generation": str(firmware_generation or ""),
+        }, timeout=(timeout if timeout is not None else wait + 2.0))
+
     def request_probe(
         self,
         *,

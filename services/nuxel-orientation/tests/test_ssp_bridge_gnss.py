@@ -1665,3 +1665,137 @@ def test_state_report_decodes_current_and_requested_states():
         assert got["meif_state_requested"] == 10
         assert got["meif_state_requested_name"] == "PASSTHROUGH"
         assert got["ok"] is False
+
+
+def _make_raw_request(wire_hex, token="t-raw", wait=3.0):
+    return {"token": token, "kind": "raw", "seq": 0,
+            "wire_hex": wire_hex, "wait": wait}
+
+
+def test_raw_emits_verbatim_bytes_with_no_reframing(tmp_path):
+    """The vendor BRI startup artifact reaches the tty byte for byte."""
+    import sys as _sys
+    _sys.path.insert(0, str(ROOT / "services/nuxel-gnss/src"))
+    from nuxel_gnss_lifecycle import bri_startup_asic_record_4755
+    wire = bri_startup_asic_record_4755()
+    b, old_env = _bri_bridge(tmp_path)
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_raw_request(wire.hex()), fh)
+    tx_before = b.tx_seq
+    rel_before = b._gnss_reliable_seq
+    b._drain_gnss_ipc()
+    assert b._gnss_pending["kind"] == "raw"
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    on_wire = os.read(b.tty_fd, 8192)
+    # Verbatim: autobaud prefix plus the artifact's own framed TL packet.
+    assert on_wire == wire
+    assert on_wire[:16] == b"\x80" * 16
+    assert on_wire[16:18] == bytes((bridge._gnss_tl.ESCAPE_CHARACTER,
+                                    bridge._gnss_tl.SOP_CHARACTER))
+    # A verbatim frame owns its TL sequence: no counter is consumed.
+    assert b.tx_seq == tx_before
+    assert b._gnss_reliable_seq == rel_before
+    _restore_env(old_env)
+
+
+def test_raw_frame_is_self_describing_and_parses_as_one_packet(tmp_path):
+    """The artifact decodes as exactly one TL packet with its own seq/CRC."""
+    import sys as _sys
+    _sys.path.insert(0, str(ROOT / "services/nuxel-gnss/src"))
+    from nuxel_gnss_lifecycle import bri_startup_asic_record_4755
+    wire = bri_startup_asic_record_4755()
+    b, old_env = _bri_bridge(tmp_path)
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_raw_request(wire.hex()), fh)
+    b._drain_gnss_ipc()
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    pkts = bridge._gnss_tl.TransportLayerParser().push(
+        os.read(b.tty_fd, 8192)[16:])
+    assert len(pkts) == 1
+    pkt = pkts[0]
+    # Vendor seq=3, non-reliable (flags 0), payload is the record concatenation.
+    assert pkt["seq_id"] == 3
+    assert not pkt.get("reliable")
+    rpcs = bridge._gnss_tl.parse_rpc_payload(pkt["payload"])
+    ids = [rid for rid, _ in rpcs]
+    assert ids.count(6) == 3 and 55 in ids and 2 in ids
+    assert ids.count(52) == 14
+    _restore_env(old_env)
+
+
+def test_raw_does_not_double_frame_inside_rpc30(tmp_path):
+    """Regression for E-opli-9: no RPC record header, no u16 length."""
+    import sys as _sys
+    _sys.path.insert(0, str(ROOT / "services/nuxel-gnss/src"))
+    from nuxel_gnss_lifecycle import bri_startup_asic_record_4755
+    wire = bri_startup_asic_record_4755()
+    b, old_env = _bri_bridge(tmp_path)
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_raw_request(wire.hex()), fh)
+    b._drain_gnss_ipc()
+    os.lseek(b.tty_fd, 0, os.SEEK_SET)
+    on_wire = os.read(b.tty_fd, 8192)
+    body = on_wire[16:]
+    # Verbatim TL frame: ESC SOP | seq(1)=3 | len u16 | payload | crc(1) |
+    # ESC EOP.  The length field must equal the payload span exactly.
+    assert body[:2] == bytes((bridge._gnss_tl.ESCAPE_CHARACTER,
+                              bridge._gnss_tl.SOP_CHARACTER))
+    assert body[2] == 3
+    payload_len = struct.unpack("<H", body[3:5])[0]
+    assert payload_len == len(body) - 8
+    payload = body[5:5 + payload_len]
+    # E-opli-9 wrapped the artifact as an RPC-30 record (header byte 0x1e)
+    # behind a u16 length inside another TL frame.  The verbatim payload
+    # opens directly with its first RPC record (RPC-6, id byte 0x06).
+    assert payload[0] == 0x06
+    _restore_env(old_env)
+
+
+def test_raw_expiry_publishes_collected_replies_as_observation(tmp_path):
+    """A raw request finalises on deadline with raw observations only."""
+    wire = bytes.fromhex("80808080808080808080808080808080"
+                         "b000037c00060c58f050400200000002000000")
+    b, old_env = _bri_bridge(tmp_path)
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_raw_request(wire.hex(), wait=1.0), fh)
+    b._drain_gnss_ipc()
+    pending = b._gnss_pending
+    assert pending["kind"] == "raw" and pending["raw_wire"] == wire
+    # Feed one application-family reply record inside the window through the
+    # real RX path (fake tty is a plain file: skip past the TX bytes).
+    pos = os.lseek(b.tty_fd, 0, os.SEEK_END)
+    rpc31 = bridge._gnss_tl.build_rpc_packet(31, b"\x01\x02")
+    frame = bridge._gnss_tl.build_frame(4, rpc31, 0, {})
+    os.write(b.tty_fd, frame)
+    os.lseek(b.tty_fd, pos, os.SEEK_SET)
+    b._drain_gnss_tty_rx()
+    rx = pending.get("probe_rx") or []
+    assert [r["rpc_id"] for r in rx] == [31]
+    # force expiry -> result published with raw observations only
+    pending["deadline"] = 0.0
+    assert b._expire_gnss_pending() is True
+    res = json.load(open(bridge.GNSS_RESULT_PATH))
+    assert res["kind"] == "raw" and res["ok"] is True
+    assert res["response_observed"] is True and res["correlated"] is True
+    assert res["replies"][0]["rpc_id"] == 31
+    _restore_env(old_env)
+
+
+def test_raw_nack_retry_resends_identical_bytes(tmp_path):
+    """A reliable NACK re-emits the same verbatim artifact."""
+    wire = bytes.fromhex("80808080808080808080808080808080b000037c00")
+    b, old_env = _bri_bridge(tmp_path)
+    with open(bridge.GNSS_REQUEST_PATH, "w") as fh:
+        json.dump(_make_raw_request(wire.hex()), fh)
+    b._drain_gnss_ipc()
+    assert b._gnss_pending["raw_wire"] == wire
+    # NACK at base 1 -> retry must resend the identical bytes.
+    pkt = {"seq_id": 9, "flags": bridge._gnss_tl.FLAG_RELIABLE_NACK,
+           "payload_size": 0, "reliable": True, "ack": False,
+           "reliable_nack_seq": 1}
+    b._gnss_handle_transport_ack(pkt)
+    # The retry appends one more verbatim copy after the initial transmission.
+    os.lseek(b.tty_fd, len(wire), os.SEEK_SET)
+    resent = os.read(b.tty_fd, 8192)
+    assert bytes(resent) == wire
+    _restore_env(old_env)
