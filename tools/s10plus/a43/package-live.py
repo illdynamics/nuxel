@@ -127,6 +127,7 @@ items.update({
     'services/nuxel-bridge/src/security_provider.py',
     'services/nuxel-bridge/src/display_lockd.py',
     'services/nuxel-bridge/src/fingerprint_provider.py',
+    'services/nuxel-bridge/src/fingerprint_events.py',
     'services/nuxel-bridge/src/secret_service.py',
     'services/nuxel-bridge/src/keyring_api.py',
     'services/nuxel-zsh/nuxel-banner.sh',
