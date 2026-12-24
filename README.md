@@ -2,7 +2,11 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.73-beta — SMS delivery latency + release payload repair.** A genuinely new SMS is always announced (the burst budget now only gates the sound cue), SMS-over-IMS is usable on the first tick after the SIP 200 OK, the Radio1 bridge follows the bus that actually owns the radio, and Sync Messages fails honestly instead of wedging. The S10+ release pipeline no longer requires a gitignored camera build output, replays the payload step offline before the expensive build, and recompiles the SMS engine, radio bridge and Messages app from source. See [`v0.9.73 release notes`](docs/release/0.9.73-sms-latency-and-payload.md).
+**v0.9.90-beta — Bluetooth A2DP on a full-speed UART.** The BCM4375 HCI UART was stuck at the 115200 patchram speed (11.5 KB/s), starving stereo SBC A2DP (24–43 KB/s): the owner's JBL Charge 4 sounded sped up and hiccupped every 1.5–2 s. The helper now switches the controller to 3 Mbaud with the Broadcom `0xFC18` command after patchram and attaches H4 at that speed; see [`v0.9.81 release notes`](docs/release/0.9.81-btaudio-uart-speed.md).
+
+**v0.9.90-beta — NFC release candidate.** Adds the S3NRN82 NCI wake/re-power path, persistent AF_NFC APDU sessions, fail-closed NFC permissions, and the dedicated external Pixel HCE test pair. Physical Pixel RF acceptance and passive Type-2 tag acceptance remain explicitly open; see [`v0.9.90 release notes`](docs/release/0.9.90-nfc-release-candidate.md) and [`pwn-nfc-final-results.md`](reports/pwn-nfc-final/20261216T023212Z/pwn-nfc-final-results.md).
+
+**v0.9.80-beta — The Rotating Penguin: native Auto rotation + sensor-hub reliability.** Genuine accelerometer/gyroscope streaming through the BCM47752 SSP hub drives all four display orientations on the Samsung Galaxy S10+ without Android userspace. Measure-calibrated landscape mapping, binary Quick Settings Auto/Locked, seven advanced policies, application-scope restoration, shared GNSS-safe MCU ownership and freshness-aware recovery are complete; see [`v0.9.80 release notes`](docs/release/0.9.80-penguin-rotation.md).
 
 **v0.9.72-beta — release recovery.** Repairs false-green release skipping and allows candidate S10+ builds before physical capture, while publication still requires exact installed-image provenance. A candidate tag identifies source, not a completed release. See [`release recovery`](docs/release/0.9.72-resolve-recovery.md).
 

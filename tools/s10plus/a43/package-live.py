@@ -137,6 +137,23 @@ items.update({
     'services/nuxel-remote-desktop/bin/nuxel-remote-desktop-ctl',
     'services/nuxel-remote-desktop/bin/nuxel-xrdp-session',
     'services/nuxel-remote-desktop/bin/nuxel-orientation-remote-sync',
+    # Native orientation / sensor-hub production stack.  These are installed
+    # by the rootfs builder and must also travel in the live payload so an
+    # in-place update cannot split the daemon from its policy/config/UI.
+    'services/nuxel-orientation/nuxel-orientationd',
+    'services/nuxel-orientation/nuxel_orientation/__init__.py',
+    'services/nuxel-orientation/nuxel_orientation/apply.py',
+    'services/nuxel-orientation/nuxel_orientation/policy.py',
+    'services/nuxel-orientation/nuxel_orientation/scopes.py',
+    'services/nuxel-orientation/nuxel_orientation/sensors.py',
+    'services/nuxel-orientation/nuxel_ssp_bridge.py',
+    'services/nuxel-orientation/nuxel_mcu_owner.py',
+    'services/nuxel-orientation/nuxel_mcu_supervisor.py',
+    'services/nuxel-orientation/systemd/nuxel-orientationd.service',
+    'services/nuxel-orientation/systemd/nuxel-ssp-bridge.service',
+    'configs/nuxel/orientation/orientation.json',
+    'configs/nuxel/orientation/app-defaults.json',
+    'configs/nuxel/orientation/orientation.schema.json',
     'services/nuxel-remote-desktop/config/xrdp.ini',
     'services/nuxel-remote-desktop/config/sesman.ini',
     'services/nuxel-remote-desktop/config/xorg.conf',

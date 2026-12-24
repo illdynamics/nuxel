@@ -121,7 +121,7 @@ def read_battery_status():
 # PWA<->host protocol pin (briq-04c). Same env names as the systemd units and the
 # HTTP layer, so `systemctl show -p Environment` shows exactly what is enforced.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.73-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.90-beta')
 OBJECT_PATH = '/org/nuxel/Bridge'
 PORTAL_BUS_NAME = 'org.nuxel.Portal'
 PORTAL_OBJECT_PATH = '/org/nuxel/Portal'
@@ -213,6 +213,8 @@ CAPABILITY_ALIASES = {
     'display:screenshot': 'screen_capture',
     'display:screencast': 'screen_capture',
     'system:power': 'system_power',
+    'fingerprint:enroll': 'fingerprint_enroll',
+    'biometric:enroll': 'fingerprint_enroll',
 }
 
 
@@ -2177,6 +2179,14 @@ class OrientationConnector:
         # watchdog and rollback; this proxy must not hide a failed transform.
         return self._run("set", mode.strip(), "--apply")
 
+    def toggle_auto(self):
+        """Quick Settings binary toggle: AUTO <-> LOCKED on the effective pose."""
+        return self._run("toggle-auto")
+
+    def lock_current(self):
+        """Lock the current effective orientation through the single owner."""
+        return self._run("lock-current")
+
 # ============================================================
 # Nuxel Portal Interface
 # ============================================================
@@ -3304,6 +3314,16 @@ class NuxelBridgeService(dbus.service.Object):
     def OrientationSet(self, app_id, mode):
         """Validate and persist a mode; reject malformed values."""
         return json.dumps(self.orientation.set_mode(mode))
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def OrientationToggle(self, app_id):
+        """Binary Quick Settings toggle: AUTO <-> LOCKED (lock the effective pose)."""
+        return json.dumps(self.orientation.toggle_auto())
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def OrientationLockCurrent(self, app_id):
+        """Lock the exact current effective orientation through the owner."""
+        return json.dumps(self.orientation.lock_current())
 
 
     # ---------- D-Bus: Camera / media (A52 file-backed store) ----------

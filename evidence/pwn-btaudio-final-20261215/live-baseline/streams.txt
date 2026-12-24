@@ -1,0 +1,45 @@
+Sink Input #122
+	Driver: PipeWire
+	Owner Module: n/a
+	Client: 121
+	Sink: 31
+	Sample Specification: s16le 2ch 48000Hz
+	Channel Map: front-left,front-right
+	Format: pcm, format.sample_format = "\"s16le\""  format.rate = "48000"  format.channels = "2"  format.channel_map = "\"front-left,front-right\""
+	Corked: no
+	Mute: no
+	Volume: front-left: 60838 /  93% / -1.94 dB,   front-right: 60838 /  93% / -1.94 dB
+	        balance 0.00
+	Buffer Latency: 0 usec
+	Sink Latency: 0 usec
+	Resample method: PipeWire
+	Properties:
+		application.name = "pw-cat"
+		node.name = "pw-cat"
+		node.suspend-on-idle = "false"
+		session.suspend-timeout-seconds = "0"
+		node.rate = "1/48000"
+		node.latency = "1920/48000"
+		media.type = "Audio"
+		media.category = "Playback"
+		media.role = "music"
+		media.filename = "-"
+		media.name = "-"
+		stream.is-live = "true"
+		node.want-driver = "true"
+		node.autoconnect = "true"
+		node.loop.class = "main"
+		node.async = "true"
+		media.class = "Stream/Output/Audio"
+		port.group = "stream.0"
+		adapt.follower.spa-node = ""
+		object.register = "false"
+		factory.id = "9"
+		clock.quantum-limit = "8192"
+		node.loop.name = "main-loop"
+		library.name = "audioconvert/libspa-audioconvert"
+		client.id = "49"
+		object.id = "50"
+		object.serial = "122"
+		node.driver-id = "31"
+		module-stream-restore.id = "sink-input-by-media-role:music"

@@ -26,8 +26,9 @@ import time
 
 # Shared with nuxel-soundd.  The deployed module lives at
 # /usr/lib/nuxel/nuxel_audio_outputs.py.
-for _cand in ("/usr/lib/nuxel",
-              os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "nuxel-sound"))):
+for _cand in ("/usr/lib/nuxel", "/usr/libexec/nuxel",
+              os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "nuxel-sound")),
+              os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "nuxel-orientation"))):
     if os.path.isdir(_cand) and _cand not in sys.path:
         sys.path.insert(0, _cand)
 try:
@@ -1271,68 +1272,185 @@ def _find_bluetooth_rfkill(root):
     return None
 
 
-def bluetooth_set_power(enabled, root="/", timeout=15.0, persist=True):
-    """Real Bluetooth power bring-up attempt (root-only, bounded).
+BTCTL = "/usr/bin/bluetoothctl"
+_BT_BOOT_TIMEOUT = 40.0   # BCM4375 patchram (HCD) takes ~17 s on this UART
 
-    Unblock/block rfkill (which powers the BCM4375's BT rail) and start/stop
-    bluetooth.service.  It returns what actually happened; the authoritative
-    controller state is read back by the caller from the D-Bus bridge.
 
-    The requested state is also written to the durable interface document when
+def _bluetooth_ctl(env_timeout=8.0, *args):
+    """Run bluetoothctl with a hard timeout; returns (rc, stdout, stderr)."""
+    env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "TERM": "dumb"}
+    try:
+        proc = subprocess.run(
+            [BTCTL, *args], capture_output=True, text=True,
+            timeout=env_timeout, env=env,
+        )
+        return proc.returncode, proc.stdout or "", proc.stderr or ""
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 127, "", str(exc)
+
+
+def _bluetooth_adapter_state():
+    """Read the live BlueZ adapter state (real readback, never guessed).
+
+    Returns {"present": bool, "powered": bool|None}.  A missing
+    bluetoothd/adapter gives present=False; Powered is only reported when the
+    BlueZ output actually contains a line for it.
+    """
+    rc, out, _ = _bluetooth_ctl(8.0, "show")
+    text = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", out or "")
+    present = "Controller " in text
+    powered = None
+    for line in text.splitlines():
+        line = line.strip()
+        if line.lower().startswith("powered:"):
+            val = line.split(":", 1)[1].strip().lower()
+            if val in ("yes", "no"):
+                powered = val == "yes"
+            break
+    return {"present": present, "powered": powered}
+
+
+def _wait_for(predicate, deadline, interval=0.15):
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(interval)
+    return bool(predicate())
+
+
+def _hci_nodes():
+    """Live /sys/class/bluetooth/hci* nodes (never invented)."""
+    import glob
+    return glob.glob("/sys/class/bluetooth/hci*")
+
+
+def bluetooth_set_power(enabled, root="/", timeout=_BT_BOOT_TIMEOUT, persist=True):
+    """Real Bluetooth power transition, verified by live readback.
+
+    The single authoritative ON/OFF sequence shared by Settings (HTTP bridge)
+    and Quick Settings (D-Bus BluetoothSetPowered):
+
+      ON  : unblock rfkill -> start the HCI bring-up (patchram + btattach) ->
+            wait for hci0 -> start BlueZ -> explicitly power Adapter1.Powered
+            (AutoEnable is false in /etc/bluetooth/main.conf) -> read back.
+      OFF : stop discovery -> power Adapter1 off -> stop BlueZ -> detach the
+            HCI transport -> soft-block rfkill -> read back.
+
+    ``success`` is only true when the live readback matches the request; the
+    actions' own return codes never stand in for the controller's state.  The
+    requested state is written to the durable interface document when
     ``persist`` is true and this is the real root (``root='/'``).  Unit tests
     inject a fake root and must not touch the host's /var/lib/nuxel.
     """
     enabled = bool(enabled)
     steps = []
     errors = []
+    budget = max(1.0, float(timeout or _BT_BOOT_TIMEOUT))
+    deadline = time.monotonic() + budget
+    is_live_root = (root == "/")
 
     rfkill = _find_bluetooth_rfkill(root)
-    if rfkill:
-        soft = os.path.join(rfkill, "soft")
+    rfkill_soft = os.path.join(rfkill, "soft") if rfkill else None
+    if rfkill and enabled:
+        # ON: unblock first so bcm43xx_bluetooth offers the UART to btattach.
         try:
-            with open(soft, "w") as f:
-                f.write("0" if enabled else "1")
-            steps.append("rfkill soft-block=%s" % (not enabled))
+            with open(rfkill_soft, "w") as f:
+                f.write("0")
+            steps.append("rfkill unblock")
         except OSError as exc:
             errors.append("rfkill write failed: %s" % exc)
-    else:
-        steps.append("no bluetooth rfkill node (radio not visible to kernel)")
 
-    # The transport attach (patchram + btattach) and BlueZ are one power
-    # domain.  Keeping nuxel-bluetooth.service running while the owner wants
-    # Bluetooth OFF would re-power the radio after every reboot and on every
-    # service restart, so both units are managed together:
-    #   ON  -> rfkill unblock, attach HCI first, then start BlueZ
-    #   OFF -> stop BlueZ first, detach HCI, then soft-block rfkill
-    verb = "start" if enabled else "stop"
-    units = (("nuxel-bluetooth.service", "bluetooth.service") if enabled
-             else ("bluetooth.service", "nuxel-bluetooth.service"))
-    for unit_name in units:
+    def _systemctl(verb, unit, t=15.0):
         try:
             proc = subprocess.run(
-                ["/usr/bin/systemctl", verb, unit_name],
-                capture_output=True, text=True, timeout=timeout,
+                ["/usr/bin/systemctl", verb, unit],
+                capture_output=True, text=True, timeout=t,
                 env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C"},
             )
             if proc.returncode != 0:
                 errors.append("systemctl %s %s rc=%d: %s"
-                              % (verb, unit_name, proc.returncode,
+                              % (verb, unit, proc.returncode,
                                  (proc.stderr or proc.stdout or "").strip()[:200]))
-            else:
-                steps.append("%s %s" % (unit_name, "started" if enabled else "stopped"))
+                return False
+            return True
         except (OSError, subprocess.SubprocessError) as exc:
-            errors.append("systemctl %s %s failed: %s" % (verb, unit_name, exc))
-    if enabled and not any("nuxel-bluetooth.service" in e for e in errors):
-        # BlueZ can start a fraction before btattach has published hci0.  Give
-        # the adapter a bounded moment to appear so the caller's readback is
-        # meaningful (this never invents an adapter; it still reports failure).
-        import glob
-        deadline = time.monotonic() + min(8.0, float(timeout or 15.0))
-        while time.monotonic() < deadline and not glob.glob("/sys/class/bluetooth/hci*"):
-            time.sleep(0.1)
+            errors.append("systemctl %s %s failed: %s" % (verb, unit, exc))
+            return False
+
+    if enabled:
+        # 2) Attach the HCI transport.  nuxel-bluetooth.service is Type=simple,
+        #    so the unit start returns before patchram/btattach finish: wait for
+        #    the real hci0 node instead of trusting the exit status.
+        _systemctl("start", "nuxel-bluetooth.service",
+                   t=max(5.0, min(30.0, deadline - time.monotonic())))
+        if is_live_root and not _wait_for(lambda: bool(_hci_nodes()), deadline):
+            errors.append("hci0 did not register within the bring-up budget")
+        elif is_live_root:
+            steps.append("hci attached")
+        # 3) Start BlueZ after the controller exists, then wait for the adapter.
+        _systemctl("start", "bluetooth.service",
+                   t=max(5.0, min(20.0, deadline - time.monotonic())))
+        if is_live_root:
+            if not _wait_for(lambda: _bluetooth_adapter_state()["present"], deadline):
+                errors.append("BlueZ adapter did not appear")
+            # 4) Explicitly power the adapter (AutoEnable=false: nothing else
+            #    powers it after attach), then read back below.
+            elif _bluetooth_adapter_state()["present"]:
+                rc, out, err = _bluetooth_ctl(10.0, "power", "on")
+                steps.append("bluetoothctl power on rc=%s" % rc)
+                if rc != 0:
+                    errors.append("power on failed rc=%s: %s"
+                                  % (rc, (err or out).strip()[:200]))
+        else:
+            steps.append("bluetoothctl power on (fake root: not run)")
+    else:
+        # 1) Never leave a discovery running under a powered-off adapter.
+        if is_live_root:
+            _bluetooth_ctl(5.0, "scan", "off")
+        # 2) Power down the adapter before detaching its transport.
+        if is_live_root and _bluetooth_adapter_state()["present"]:
+            rc, out, err = _bluetooth_ctl(10.0, "power", "off")
+            steps.append("bluetoothctl power off rc=%s" % rc)
+            # Do not fail the whole OFF when the adapter is already gone.
+        # 3) Stop BlueZ, then detach the transport; block rfkill last.
+        _systemctl("stop", "bluetooth.service", t=15.0)
+        _systemctl("stop", "nuxel-bluetooth.service", t=10.0)
+        # 4) Soft-block the radio only after the transport is detached.
+        if rfkill:
+            try:
+                with open(rfkill_soft, "w") as f:
+                    f.write("1")
+                steps.append("rfkill block")
+            except OSError as exc:
+                errors.append("rfkill block failed: %s" % exc)
+
+    # ---- live readback -----------------------------------------------------
+    readback = {"hci_present": bool(_hci_nodes()) if is_live_root else None,
+                "adapter": _bluetooth_adapter_state() if is_live_root else None,
+                "rfkill_soft_blocked": None}
+    if rfkill and is_live_root:
+        try:
+            with open(rfkill_soft) as f:
+                readback["rfkill_soft_blocked"] = f.read().strip() == "1"
+        except OSError:
+            pass
+    if is_live_root:
+        if enabled:
+            ok = bool(readback["adapter"] and readback["adapter"].get("powered") is True)
+            if not ok:
+                errors.append("readback: Adapter1.Powered is not yes")
+        else:
+            # OFF means: no attached controller and the radio is soft-blocked.
+            ok = (not readback["hci_present"]
+                  and readback["rfkill_soft_blocked"] is not False
+                  and not (readback["adapter"] or {}).get("powered"))
+            if not ok:
+                errors.append("readback: Bluetooth still attached/powered")
+    else:
+        ok = not errors
 
     persisted = None
-    if persist and root == "/":
+    if persist and is_live_root:
         try:
             import interface_state
             interface_state.set_desired(
@@ -1345,10 +1463,11 @@ def bluetooth_set_power(enabled, root="/", timeout=15.0, persist=True):
             errors.append("persist desired state failed: %s" % exc)
 
     return {
-        "success": not errors,
+        "success": bool(ok),
         "requested": enabled,
         "persisted": persisted,
         "steps": steps,
+        "readback": readback,
         "error": "; ".join(errors) if errors else None,
     }
 
@@ -1377,7 +1496,7 @@ class BluetoothManagerProvider:
             proc = subprocess.run(
                 [self.BTCTL, *args],
                 capture_output=True, text=True,
-                timeout=timeout or self.timeout, env=env,
+                timeout=max(0.1, min(60.0, float(timeout or self.timeout))), env=env,
             )
         except subprocess.TimeoutExpired as exc:
             # Discovery/scan is interrupted by design; preserve the partial
@@ -1388,7 +1507,7 @@ class BluetoothManagerProvider:
                 return chunk or ""
             return {"success": False, "rc": None, "timed_out": True,
                     "stdout": _txt(exc.stdout), "stderr": _txt(exc.stderr)}
-        except (OSError, subprocess.SubprocessError) as exc:
+        except (OSError, subprocess.SubprocessError, TypeError, ValueError) as exc:
             return {"success": False, "error": str(exc), "rc": None,
                     "stdout": "", "stderr": ""}
         return {"success": proc.returncode == 0, "rc": proc.returncode,
@@ -1411,11 +1530,29 @@ class BluetoothManagerProvider:
             line = line.strip()
             if not line:
                 continue
-            m = re.match(r"Device\s+([0-9A-Fa-f:]{17})\s+(.*)$", line)
+            # A [CHG] event carries live signal strength for a device already
+            # known: "[CHG] Device AA:BB:CC:DD:EE:FF RSSI: 0xffffffb7 (-73)".
+            m_chg = re.match(
+                r"\[CHG\]\s+Device\s+([0-9A-Fa-f:]{17})\s+(.*)$", line)
+            if m_chg:
+                mac = self._validate_mac(m_chg.group(1))
+                if mac:
+                    dev = devices.setdefault(mac, {"mac": mac, "alias": mac})
+                    for km in re.finditer(r"(RSSI|TxPower):\s*(0x[0-9a-fA-F]+|\d+)", m_chg.group(2)):
+                        raw = int(km.group(2), 0)
+                        if km.group(1) == "RSSI":
+                            dev["rssi"] = raw - 0x100000000 if raw > 0x7FFFFFFF else raw
+                        else:
+                            dev["txpower"] = raw
+                continue
+            m = re.match(r"(?:\[NEW\]\s+)?Device\s+([0-9A-Fa-f:]{17})(?:\s+(.*))?$", line)
             if m:
-                mac = m.group(1).upper()
+                mac = self._validate_mac(m.group(1))
+                if not mac:
+                    current = None
+                    continue
                 current = devices.setdefault(mac, {
-                    "mac": mac, "alias": m.group(2).strip() or mac,
+                    "mac": mac, "alias": (m.group(2) or "").strip() or mac,
                 })
                 continue
             m = re.match(r"(\w+):\s*(.*)$", line)
@@ -1429,6 +1566,26 @@ class BluetoothManagerProvider:
                     current["alias"] = val or current.get("alias")
                 elif key == "icon":
                     current["icon"] = val
+                elif key == "class":
+                    # "0x005a0204 (5898756)" -> the numeric Bluetooth Class of
+                    # Device (major/minor service bits) the adapter reported.
+                    m_class = re.match(r"(0x[0-9a-fA-F]+|\d+)", val)
+                    if m_class:
+                        try:
+                            current["class"] = int(m_class.group(1), 0)
+                        except ValueError:
+                            pass
+                elif key == "rssi":
+                    # "0xffffffb9 (-71)" from info or an integer from a CHG
+                    # event.  Only a real RSSI value is stored, never guessed.
+                    m_rssi = re.search(r"\((-?\d+)\)", val)
+                    if m_rssi:
+                        current["rssi"] = int(m_rssi.group(1))
+                    else:
+                        m_hex = re.match(r"0x([0-9a-fA-F]+)", val)
+                        if m_hex:
+                            cur = int(m_hex.group(1), 16)
+                            current["rssi"] = cur - 0x100000000 if cur > 0x7FFFFFFF else cur
         return list(devices.values())
 
     def list_devices(self, paired_only=False):
@@ -1438,6 +1595,14 @@ class BluetoothManagerProvider:
         if not r["success"]:
             return {"success": False, "error": r["stderr"].strip() or r["stdout"].strip()}
         devices = self._devices_from_stdout(self._strip_ansi(r["stdout"]))
+        deadline = time.monotonic() + 4.0
+        for device in devices:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            info = self._info(device["mac"], timeout=min(1.0, remaining))
+            if info.get("success"):
+                device.update({k: v for k, v in info.items() if k != "success"})
         return {"success": True, "devices": devices, "paired_only": paired_only}
 
     def scan(self, duration=8):
@@ -1472,6 +1637,12 @@ class BluetoothManagerProvider:
         # A scan always "fails" to return 0 when it is interrupted by the
         # command's own timeout; the discovery text is still the useful result.
         devices = self._devices_from_stdout(out)
+        started = bool(re.search(r"Discovery started|Discovering:\s+yes|\[NEW\]\s+Device", out))
+        failed = bool(re.search(r"Failed to start discovery|No default controller|NotReady|NotAuthorized|AccessDenied", out, re.I))
+        if failed or not started:
+            return {"success": False, "devices": devices, "scan_seconds": duration,
+                    "raw_rc": r.get("rc"),
+                    "error": r.get("error") or out.strip()[-300:] or "discovery not confirmed"}
         # Merge with the cache; a device may appear only as NEW during the scan.
         cached = self.list_devices()
         if cached.get("success"):
@@ -1482,14 +1653,17 @@ class BluetoothManagerProvider:
         return {"success": True, "devices": devices, "scan_seconds": duration,
                 "raw_rc": r.get("rc")}
 
-    def _info(self, mac):
+    def _info(self, mac, timeout=None):
         mac = self._validate_mac(mac)
         if not mac:
             return {"success": False, "error": "invalid Bluetooth address"}
-        r = self._run("info", mac)
+        r = self._run("info", mac, timeout=timeout)
         out = self._strip_ansi(r["stdout"])
         devs = self._devices_from_stdout(out)
-        info = devs[0] if devs else {"mac": mac, "alias": mac}
+        info = next((d for d in devs if d["mac"] == mac), None)
+        if not r.get("success") or info is None:
+            return {"success": False, "mac": mac,
+                    "error": r.get("error") or r["stderr"].strip() or out.strip() or "device information unavailable"}
         info["success"] = True
         return info
 
@@ -1506,7 +1680,7 @@ class BluetoothManagerProvider:
         info = self._info(mac)
         info["raw_rc"] = r.get("rc")
         info["raw"] = self._strip_ansi(r["stdout"]).strip()[-300:]
-        info["success"] = "Pairing successful" in r["stdout"] or info.get("paired") is True
+        info["success"] = info.get("success") is True and info.get("paired") is True
         if not info["success"]:
             info["error"] = (r["stderr"].strip() or r["stdout"].strip() or
                              "pairing did not confirm")[-300:]
@@ -1520,7 +1694,7 @@ class BluetoothManagerProvider:
         info = self._info(mac)
         info["raw_rc"] = r.get("rc")
         info["raw"] = self._strip_ansi(r["stdout"]).strip()[-300:]
-        info["success"] = "Connection successful" in r["stdout"] or info.get("connected") is True
+        info["success"] = info.get("success") is True and info.get("connected") is True
         if not info["success"]:
             info["error"] = (r["stderr"].strip() or r["stdout"].strip() or
                              "connect did not confirm")[-300:]
@@ -1534,7 +1708,7 @@ class BluetoothManagerProvider:
         info = self._info(mac)
         info["raw_rc"] = r.get("rc")
         info["raw"] = self._strip_ansi(r["stdout"]).strip()[-300:]
-        info["success"] = "Successful disconnected" in r["stdout"] or info.get("connected") is False
+        info["success"] = info.get("success") is True and info.get("connected") is False
         if not info["success"]:
             info["error"] = (r["stderr"].strip() or r["stdout"].strip() or
                              "disconnect did not confirm")[-300:]
@@ -1549,9 +1723,7 @@ class BluetoothManagerProvider:
         info = self._info(mac)
         info["raw_rc"] = r.get("rc")
         info["raw"] = self._strip_ansi(r["stdout"]).strip()[-300:]
-        info["success"] = "Changing" in r["stdout"] and info.get("trusted") == trusted
-        if not info["success"]:
-            info["success"] = info.get("trusted") == trusted
+        info["success"] = info.get("success") is True and info.get("trusted") is bool(trusted)
         if not info["success"]:
             info["error"] = (r["stderr"].strip() or r["stdout"].strip() or
                              "trust change did not confirm")[-300:]
@@ -1627,12 +1799,35 @@ class GnssProvider:
         except (OSError, ValueError) as exc:
             return None, str(exc)
 
+    def _mcu_power_off_decision(self):
+        """Ask the shared MCU ownership protocol whether the rail may drop.
+
+        The BCM47752 sensor hub is one shared MCU: the SSP motion-sensor path
+        (nuxel-mcu-supervisor, consumer ``sensors``) and the GNSS path both
+        ride on ``GPS_PWR_EN``.  Powering the MCU off while another consumer
+        still needs it would silently kill the accelerometer/gyroscope stream,
+        so a GPS power-off request is deferred until the last consumer leaves.
+        """
+        try:
+            import nuxel_mcu_owner as mcu_owner
+            decision = mcu_owner.request_power_off(requester="gnss")
+        except Exception as exc:  # noqa: BLE001 - never break rail control
+            return {"allowed": True, "owners": [], "error": str(exc)}
+        if not isinstance(decision, dict):
+            return {"allowed": True, "owners": []}
+        return decision
+
     def power_rail(self, enabled=True, timeout=5.0):
         """Set the rail and require an exact readback.
 
         ``success`` is never true unless the state actually read back equals
         the requested state.  A write error, a missing readback or a mismatch
         is reported with the concrete reason.
+
+        Shared-MCU rule: when another MCU consumer (the motion sensor path)
+        still owns the hub, a power-OFF request is recorded as deferred and
+        the rail is left powered (``deferred=True``, ``enabled`` reports the
+        ACTUAL rail state).
         """
         enabled = bool(enabled)
         requested = "1" if enabled else "0"
@@ -1647,6 +1842,23 @@ class GnssProvider:
             "error": None,
             "protocol": "broadcom-bbd-lhd-rpc",
         }
+        if not enabled:
+            decision = self._mcu_power_off_decision()
+            if isinstance(decision, dict) and decision.get("allowed") is False:
+                actual, err = self._read_rail()
+                result.update(
+                    success=True,
+                    enabled=actual,
+                    actual=actual,
+                    readback=actual,
+                    readback_ok=actual is not None and err is None,
+                    write_ok=False,
+                    deferred=True,
+                    mcu_owners=decision.get("owners", []),
+                    note=("GPS power-off deferred: shared MCU still required by "
+                          + ", ".join(decision.get("owners") or ["another consumer"])),
+                )
+                return result
         deadline = time.monotonic() + max(0.1, float(timeout or 5.0))
         try:
             with open(self.POWER_RAIL, "w") as f:

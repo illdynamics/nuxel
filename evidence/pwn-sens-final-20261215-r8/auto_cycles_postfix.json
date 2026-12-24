@@ -1,0 +1,97 @@
+{
+ "want": "cycles",
+ "ok": true,
+ "count": 2,
+ "transitions": [
+  {
+   "t": 245.558,
+   "from": 0,
+   "to": 270,
+   "transform": "90",
+   "geometry": [
+    1520,
+    720
+   ],
+   "accel": [
+    3737,
+    635,
+    757
+   ],
+   "wlr": {
+    "transform": "90",
+    "scale": 1.0,
+    "current": [
+     {
+      "width": 720,
+      "height": 1520,
+      "refresh": 60.0,
+      "preferred": false,
+      "current": true
+     }
+    ]
+   },
+   "input": {
+    "applied": true,
+    "device_name": "sec_touchscreen",
+    "effective_orientation": 270,
+    "matrix": [
+     0.0,
+     -1.0,
+     1.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    "note": "libinput calibration only; Phoc consumes mapped touch; presenter rotates no pixels",
+    "owner": "libnuxel-libinput-path.so",
+    "schema": "nuxel.orientation.input/1",
+    "transform": 90
+   }
+  },
+  {
+   "t": 248.933,
+   "from": 270,
+   "to": 0,
+   "transform": "normal",
+   "geometry": [
+    360,
+    760
+   ],
+   "accel": [
+    204,
+    4234,
+    129
+   ],
+   "wlr": {
+    "transform": "normal",
+    "scale": 2.0,
+    "current": [
+     {
+      "width": 720,
+      "height": 1520,
+      "refresh": 60.0,
+      "preferred": false,
+      "current": true
+     }
+    ]
+   },
+   "input": {
+    "applied": true,
+    "device_name": "sec_touchscreen",
+    "effective_orientation": 0,
+    "matrix": [
+     1.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    "note": "libinput calibration only; Phoc consumes mapped touch; presenter rotates no pixels",
+    "owner": "libnuxel-libinput-path.so",
+    "schema": "nuxel.orientation.input/1",
+    "transform": 0
+   }
+  }
+ ]
+}

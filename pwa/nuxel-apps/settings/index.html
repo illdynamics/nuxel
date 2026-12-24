@@ -8,7 +8,8 @@
 <title>Nuxel Settings</title>
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="../../nuxel-common/theme.css?v=p85000">
-<link rel="stylesheet" href="settings.css?v=pssp-force-1">
+<link rel="stylesheet" href="settings.css?v=fp-one-shot-20261216">
+<link rel="stylesheet" href="../../nuxel-common/fingerprint-blue-pulse.css?v=bp-20261216">
     <script src="../../nuxel-common/zoom-policy.js?v=p80000"></script>
 </head>
 <body>
@@ -205,6 +206,19 @@
       <pre id="bt-devices" class="state">No scan yet.</pre>
       <div id="bt-device-actions" class="row"></div>
       <p id="bt-action-result" class="hint">—</p>
+    </div>
+
+    <div class="card" id="bt-audio-card">
+      <h3>Media audio output</h3>
+      <p class="hint">The same nuxel-soundd route as Nuxel Amp, Quick Settings and the Sound tab.
+        Selecting a Bluetooth output here is persisted by its stable device identity, and
+        the built-in speaker is the automatic fallback when it disconnects.</p>
+      <div class="row">
+        <button id="bt-audio-refresh">Refresh audio outputs</button>
+      </div>
+      <pre id="bt-audio-state" class="state" role="status" aria-live="polite">Reading audio outputs…</pre>
+      <div id="bt-audio-devices" class="row wrap" role="radiogroup" aria-label="Media audio outputs"></div>
+      <p id="bt-audio-detail" class="hint">—</p>
     </div>
   </section>
 
@@ -468,6 +482,13 @@
         <button id="location-refresh">Refresh</button>
         <button id="location-acquire" class="primary">Request provider fix</button>
       </div>
+      <div class="row">
+        <label class="check"><input id="location-master" type="checkbox"> Location master</label>
+        <label class="check"><input id="location-gnss" type="checkbox"> Standalone GNSS</label>
+        <label class="check"><input id="location-network" type="checkbox"> Internet location</label>
+        <label class="check"><input id="location-assistance" type="checkbox"> Assisted GNSS</label>
+        <button id="location-policy-save" class="primary">Save source controls</button>
+      </div>
       <p id="location-detail" class="hint">—</p>
     </div>
 
@@ -724,20 +745,91 @@
 
     <div class="card" id="sec-fingerprint-card">
       <h3>Fingerprint unlock</h3>
-      <p class="hint">Fingerprint enrollment and matching require an authorized native secure provider and PIN fallback. Ordinary Nuxel Vault storage does not establish scanner readiness.</p>
-      <p class="hint" id="sec-fp-why">A detected QBT2000 sensor alone does not establish secure storage readiness, fingerprint session acceptance or trusted enrollment authorization. Setup stays disabled until those requirements are met. Keep using your existing PIN.</p>
+      <p class="hint">Fingerprint enrollment requires the authorized Settings surface, the owner Gatekeeper credential and PIN fallback. Ordinary Nuxel Vault storage does not establish scanner readiness.</p>
+      <p class="hint" id="sec-fp-why">During the temporary enrollment window, the native fingerprint and Gatekeeper trustlets are qualified for one owner-authorized enrollment. Production fingerprint unlocking remains disabled until genuine enrollment and matching are qualified. Keep using your existing PIN.</p>
       <pre id="sec-fp-state" class="state" role="status">Checking fingerprint…</pre>
-      <div class="finger-oval" aria-label="Fingerprint scanner artwork">
+      <div class="finger-oval nuxel-fp-pulse" id="sec-fp-oval"
+           data-fp-visual="unavailable" data-fp-visible="true"
+           aria-label="Fingerprint scanner artwork">
         <img src="/assets/nuxel-fingerprint.png" alt="Fingerprint scanner">
       </div>
       <div class="row wrap">
         <button id="sec-fp-start" disabled>Set up fingerprint</button>
+        <button id="sec-fp-verify" disabled>Verify finger</button>
         <button id="sec-fp-delete" disabled>Delete fingerprint</button>
         <button id="sec-fp-unlock-enable" disabled>Enable fingerprint unlock</button>
       </div>
+      <div id="sec-fp-verify-box" hidden>
+        <label class="fp-enroll-label" for="sec-fp-verify-cred">Owner Gatekeeper credential</label>
+        <input id="sec-fp-verify-cred" class="fp-enroll-credential" type="password"
+               autocomplete="off" autocapitalize="off" spellcheck="false"
+               maxlength="16" placeholder="Masked credential" inputmode="text">
+        <div class="row wrap">
+          <button type="button" id="sec-fp-verify-run" class="primary">Authorize recognition</button>
+          <button type="button" id="sec-fp-verify-cancel">Cancel</button>
+        </div>
+      </div>
+      <button type="button" id="sec-fp-verify-abort" hidden>Cancel recognition</button>
       <p id="sec-fp-result" class="state" role="status">—</p>
     </div>
   </section>
+
+  <!-- Dedicated fullscreen fingerprint enrollment overlay.  It is outside the
+       scrolling Settings <main> so the ceremony can never scroll or expose
+       partial content.  The scanner ring is positioned from the QBT2000
+       geometry and the actual CSS viewport at open/resize time. -->
+  <div id="fp-enroll-overlay" class="fp-enroll-overlay" hidden role="dialog"
+       aria-modal="true" aria-labelledby="fp-enroll-title">
+    <div class="fp-enroll-surface" id="fp-enroll-surface">
+      <header class="fp-enroll-head">
+        <div>
+          <p class="fp-enroll-kicker">Nuxel owner setup</p>
+          <h2 id="fp-enroll-title">Set up fingerprint</h2>
+        </div>
+        <button type="button" id="fp-enroll-close" class="ghost">Cancel</button>
+      </header>
+
+      <section class="fp-enroll-auth" id="fp-enroll-auth">
+        <p class="fp-enroll-lead">Authorize this enrollment privately. The credential is checked by the Samsung Gatekeeper trustlet before the QBT2000 sensor is started.</p>
+        <label class="fp-enroll-label" for="sec-fp-cred">Owner Gatekeeper credential</label>
+        <input id="sec-fp-cred" class="fp-enroll-credential" type="password"
+               autocomplete="off" autocapitalize="off" spellcheck="false"
+               maxlength="16" placeholder="Masked credential" inputmode="text">
+        <p class="fp-enroll-privacy">Masked on screen. Sent only to the on-device loopback bridge; cleared before authorization starts and never logged. Your existing PIN stays the lock-screen fallback.</p>
+        <div class="fp-enroll-auth-actions">
+          <button type="button" id="sec-fp-cred-continue" class="primary">Authorize enrollment</button>
+          <button type="button" id="sec-fp-cred-cancel">Cancel</button>
+        </div>
+        <p id="fp-enroll-auth-status" class="fp-enroll-status" role="status">Enter the owner credential to continue.</p>
+      </section>
+
+      <section class="fp-enroll-sensor-view" id="fp-enroll-sensor-view" hidden>
+        <div class="fp-enroll-sensor-copy">
+          <div class="fp-enroll-success-badge" id="fp-enroll-success-badge" hidden aria-hidden="true">✓</div>
+          <p class="fp-enroll-step" id="fp-enroll-step">Secure sensor session</p>
+          <h3 id="fp-enroll-instruction" role="status" aria-live="assertive">Touch and hold the scanner</h3>
+          <p id="fp-enroll-detail" class="fp-enroll-hint">Follow the physical QBT2000 scanner below.</p>
+          <div class="fp-enroll-progress" id="fp-enroll-progress" hidden>
+            <div class="fp-enroll-progress-track"><i id="fp-enroll-progress-fill"></i></div>
+            <span id="fp-enroll-progress-label"></span>
+          </div>
+        </div>
+        <div class="fp-enroll-sensor-anchor nuxel-fp-pulse" id="fp-enroll-sensor-anchor"
+             data-fp-visual="unavailable" data-fp-visible="false"
+             aria-label="QBT2000 ultrasonic fingerprint sensor">
+          <img id="fp-enroll-penguin" class="fp-enroll-penguin"
+               src="/assets/nuxel-fingerprint.png?v=fp-overlay-20261215"
+               alt="Nuxel fingerprint penguin" draggable="false">
+          <div class="fp-enroll-ring" aria-hidden="true"></div>
+        </div>
+        <div class="fp-enroll-footer">
+          <p id="fp-enroll-terminal" class="fp-enroll-terminal" role="status" hidden></p>
+          <button type="button" id="fp-enroll-done" class="primary fp-enroll-done" hidden>Done</button>
+          <button type="button" id="fp-enroll-cancel" class="danger">Cancel enrollment</button>
+        </div>
+      </section>
+    </div>
+  </div>
 
   <!-- ── FIREWALL (briq-05b) ──────────────────────────────────────────── -->
   <section id="tab-firewall" class="panel">
@@ -1092,7 +1184,7 @@
 <script src="../../nuxel-common/maps-core.js"></script>
 <script src="../../nuxel-common/geolocation.js"></script>
 <script src="../../nuxel-common/statusbar-icons.js?v=p52000"></script>
-<script type="module" src="../../nuxel-common/bridge.js"></script>
+<script type="module" src="../../nuxel-common/bridge.js?v=fp-overlay-20261215"></script>
 <script src="settings.js?v=p52000"></script>
 <script src="edge-lighting-settings.js?v=p103000"></script>
 <script src="keyboard-settings.js?v=a76"></script>
@@ -1106,7 +1198,7 @@
 <script src="location-maps.js"></script>
 <script src="hardware-settings.js?v=p52000"></script>
 <script src="physical-input-settings.js?v=p103000"></script>
-<script src="pwange45000-settings.js?v=p50002"></script>
+<script src="pwange45000-settings.js?v=fp-one-shot-20261216"></script>
 <script src="driver-diagnostics.js?v=p50002"></script>
 <script src="graphics-diagnostics.js?v=p52000"></script>
 <script src="services-settings.js?v=p88000"></script>

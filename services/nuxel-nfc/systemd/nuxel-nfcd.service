@@ -45,7 +45,7 @@ DevicePolicy=closed
 # never selected automatically when nfc0 exists.
 DeviceAllow=/dev/nfc0 rw
 DeviceAllow=/dev/sec-nfc rw
-RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_NFC
 BindReadOnlyPaths=/var/lib/nuxel/permissions
 ReadWritePaths=/run/nuxel/nfc /var/lib/nuxel/nfc /var/log/nuxel
 CapabilityBoundingSet=

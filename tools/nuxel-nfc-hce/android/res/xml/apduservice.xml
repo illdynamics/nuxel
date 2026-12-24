@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dedicated non-payment AID: F04E5558454C0001 (ASCII "NUXEL" + 0001). -->
+<!-- Non-payment category; no eSE, user credential, or financial application. -->
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/app_name"
+    android:requireDeviceUnlock="false">
+    <aid-group android:description="@string/app_name"
+               android:category="other">
+        <aid-filter android:name="F04E5558454C0001" />
+    </aid-group>
+</host-apdu-service>

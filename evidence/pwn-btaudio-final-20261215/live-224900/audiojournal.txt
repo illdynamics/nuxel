@@ -1,0 +1,10 @@
+Dec 15 23:41:44 WIN-CLIENT systemd[1]: Started nuxel-audio-session.service - Nuxel standalone PipeWire/WirePlumber audio session.
+Dec 15 23:41:54 WIN-CLIENT nuxel-audio-session.sh[5674]: 2026-12-15T22:41:54Z nuxel-audio-session: session bus not ready; continuing without it
+Dec 15 23:41:54 WIN-CLIENT pipewire[8076]: spa.dbus: Failed to connect to session bus: Failed to connect to socket /run/nuxel-wayland/bus: No such file or directory
+Dec 15 23:41:54 WIN-CLIENT pipewire[8076]: mod.portal: Failed to connect to session bus: Input/output error
+Dec 15 23:41:54 WIN-CLIENT nuxel-audio-session.sh[5674]: 2026-12-15T22:41:54Z nuxel-audio-session: pipewire socket granted to the session user (ACL)
+Dec 15 23:41:54 WIN-CLIENT nuxel-audio-session.sh[5674]: 2026-12-15T22:41:54Z nuxel-audio-session: pipewire core ready pid=8076
+Dec 15 23:41:54 WIN-CLIENT nuxel-audio-session.sh[8094]: 2026-12-15T22:41:54Z nuxel-audio-session: pipewire socket granted to the session user (ACL)
+Dec 15 23:41:54 WIN-CLIENT pipewire-pulse[8099]: spa.dbus: Failed to connect to session bus: Failed to connect to socket /run/nuxel-wayland/bus: No such file or directory
+Dec 15 23:48:51 WIN-CLIENT systemd[1]: nuxel-audio-session.service: Failed to get CPU usage: No such file or directory
+Dec 15 23:49:00 WIN-CLIENT systemd[1]: nuxel-audio-session.service: Failed to get CPU usage: No such file or directory

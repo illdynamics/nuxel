@@ -1,0 +1,28 @@
+E 00:32:41.429960            default ../spa/plugins/bluez5/upower.c:54:upower_get_percentage_properties_reply: Failed to get percentage from UPower: org.freedesktop.DBus.Error.NameHasNoOwner
+W 00:32:41.443968         spa.bluez5 ../spa/plugins/bluez5/bluez5-dbus.c:5848:get_managed_objects_reply: BlueZ system service is not available
+E 01:31:53.533115    spa.bluez5.midi ../spa/plugins/bluez5/midi-enum.c:475:manager_register_application_reply: org.bluez.GattManager1.RegisterApplication() failed: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: Method "RegisterApplication" with signature "oa{sv}" on interface "org.bluez.GattManager1" doesn't exist
+
+E 01:31:53.534009 spa.bluez5.midi.se ../spa/plugins/bluez5/midi-server.c:362:manager_register_application_reply: org.bluez.GattManager1.RegisterApplication() failed: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: Method "RegisterApplication" with signature "oa{sv}" on interface "org.bluez.GattManager1" doesn't exist
+
+W 01:32:27.745394            pw.core ../src/pipewire/core.c:199:destroy_proxy: 0x558c663820: leaked proxy 0x558c6edc80 id:3
+corrupted size vs. prev_size
+E 01:33:13.713799            default ../spa/plugins/bluez5/upower.c:54:upower_get_percentage_properties_reply: Failed to get percentage from UPower: org.freedesktop.DBus.Error.NameHasNoOwner
+E 01:36:07.817554    spa.bluez5.midi ../spa/plugins/bluez5/midi-enum.c:475:manager_register_application_reply: org.bluez.GattManager1.RegisterApplication() failed: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: Method "RegisterApplication" with signature "oa{sv}" on interface "org.bluez.GattManager1" doesn't exist
+
+E 01:36:07.817675 spa.bluez5.midi.se ../spa/plugins/bluez5/midi-server.c:362:manager_register_application_reply: org.bluez.GattManager1.RegisterApplication() failed: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: Method "RegisterApplication" with signature "oa{sv}" on interface "org.bluez.GattManager1" doesn't exist
+
+W 01:40:57.174381         spa.bluez5 ../spa/plugins/bluez5/bluez5-dbus.c:6011:filter_cb: Properties changed in unknown adapter /org/bluez/hci0
+E 01:41:36.513722    spa.bluez5.midi ../spa/plugins/bluez5/midi-enum.c:475:manager_register_application_reply: org.bluez.GattManager1.RegisterApplication() failed: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: Method "RegisterApplication" with signature "oa{sv}" on interface "org.bluez.GattManager1" doesn't exist
+
+E 01:41:36.513913 spa.bluez5.midi.se ../spa/plugins/bluez5/midi-server.c:362:manager_register_application_reply: org.bluez.GattManager1.RegisterApplication() failed: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: Method "RegisterApplication" with signature "oa{sv}" on interface "org.bluez.GattManager1" doesn't exist
+
+W 01:44:31.509035         spa.bluez5 ../spa/plugins/bluez5/bluez5-dbus.c:6011:filter_cb: Properties changed in unknown adapter /org/bluez/hci0
+E 01:45:04.852422    spa.bluez5.midi ../spa/plugins/bluez5/midi-enum.c:475:manager_register_application_reply: org.bluez.GattManager1.RegisterApplication() failed: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: Method "RegisterApplication" with signature "oa{sv}" on interface "org.bluez.GattManager1" doesn't exist
+
+E 01:45:04.852579 spa.bluez5.midi.se ../spa/plugins/bluez5/midi-server.c:362:manager_register_application_reply: org.bluez.GattManager1.RegisterApplication() failed: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: Method "RegisterApplication" with signature "oa{sv}" on interface "org.bluez.GattManager1" doesn't exist
+
+W 01:55:17.755407         spa.bluez5 ../spa/plugins/bluez5/bluez5-dbus.c:6011:filter_cb: Properties changed in unknown adapter /org/bluez/hci0
+E 01:55:46.882103    spa.bluez5.midi ../spa/plugins/bluez5/midi-enum.c:475:manager_register_application_reply: org.bluez.GattManager1.RegisterApplication() failed: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: Method "RegisterApplication" with signature "oa{sv}" on interface "org.bluez.GattManager1" doesn't exist
+
+E 01:55:46.882232 spa.bluez5.midi.se ../spa/plugins/bluez5/midi-server.c:362:manager_register_application_reply: org.bluez.GattManager1.RegisterApplication() failed: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: Method "RegisterApplication" with signature "oa{sv}" on interface "org.bluez.GattManager1" doesn't exist
+

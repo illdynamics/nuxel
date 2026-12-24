@@ -570,3 +570,73 @@ body.display-off #status-bar,
 body.display-off .system-navigation {
     visibility: hidden !important;
 }
+
+
+/* ---- Full-glass QBT2000 fingerprint enrollment mirror --------------------
+   Settings owns the actual enrollment flow (masked credential form, progress,
+   Cancel and Back); this top-level layer ONLY places the scanner guide on the
+   physical under-display sensor at the real full-screen viewport coordinates,
+   above the launcher chrome.  It is deliberately TRANSPARENT: an opaque or
+   opaque-gradient blanket would cover the Settings overlay (auth form and its
+   Cancel buttons) and trap the owner on a screen with no exit. */
+.fp-glass-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  background: transparent;
+  color: #eef7ff;
+  pointer-events: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.fp-glass-overlay[hidden] { display: none !important; }
+/* The Settings iframe owns the live text/progress/terminal copy; a duplicate
+   on the glass would overlap it and could claim readiness the backend has not
+   confirmed.  Keep the nodes for compatibility, never paint them. */
+.fp-glass-copy { display: none; }
+.fp-glass-step { margin: 0 0 4px; color: #84c9ff; font-size: 10px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
+.fp-glass-copy h2 { margin: 0; font-size: clamp(19px, 4.4vw, 28px); line-height: 1.16; }
+.fp-glass-detail { margin: 7px auto 0; max-width: 28em; color: #b9d4ee; font-size: 12px; line-height: 1.38; }
+.fp-glass-progress { width: min(72vw, 300px); margin: 10px auto 0; }
+.fp-glass-progress[hidden] { display: none !important; }
+.fp-glass-progress-track { height: 8px; border-radius: 999px; overflow: hidden; background: #0a1e36; border: 1px solid rgba(125,190,255,.28); }
+.fp-glass-progress-track > i { display: block; width: 0%; height: 100%; background: linear-gradient(90deg, #297bd4, #79d5ff); }
+.fp-glass-progress-label { display: block; margin-top: 4px; color: #bde3ff; font-size: 11px; font-weight: 700; }
+.fp-glass-terminal {
+  margin: 10px auto 0; max-width: 31em; padding: 8px 10px; border-radius: 10px;
+  background: rgba(5,12,23,.92); border: 1px solid rgba(120,175,230,.35);
+  color: #d7ebff; font-size: 11px; line-height: 1.35;
+}
+.fp-glass-terminal[hidden] { display: none !important; }
+.fp-glass-terminal.error { border-color: rgba(255,120,130,.62); color: #ffd7db; }
+.fp-glass-terminal.success { border-color: rgba(110,255,175,.62); color: #d9ffe9; }
+.fp-glass-sensor {
+  position: absolute;
+  left: 50%;
+  top: 88%;
+  width: min(60vw, 360px);
+  height: min(20vh, 300px);
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.fp-glass-sensor img {
+  width: 76%; height: 76%; object-fit: contain; opacity: .96;
+  filter: drop-shadow(0 0 14px rgba(91,181,255,.42));
+  transition: transform .16s ease, filter .16s ease;
+}
+.fp-glass-ring {
+  position: absolute; inset: 4%;
+  border-radius: 50% / 42%;
+  border: 2px solid rgba(135,206,255,.52);
+  box-shadow: 0 0 0 1px rgba(60,140,228,.2) inset;
+}
+.fp-glass-sensor[data-state="touch"] img { transform: scale(.94); filter: drop-shadow(0 0 22px rgba(105,205,255,.95)); }
+.fp-glass-sensor[data-state="lift"] img { filter: drop-shadow(0 0 16px rgba(100,255,175,.62)); }
+.fp-glass-sensor[data-state="success"] img { transform: scale(1.04); filter: drop-shadow(0 0 24px rgba(100,255,170,.98)); }
+.fp-glass-sensor[data-state="error"] img { filter: drop-shadow(0 0 18px rgba(255,95,105,.82)); }

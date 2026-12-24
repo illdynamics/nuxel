@@ -13,7 +13,8 @@
     "location:manage",
     "bluetooth:manage",
     "bluetooth:scan",
-    "bluetooth:connect"
+    "bluetooth:connect",
+    "fingerprint:enroll"
   ],
   "bridge_version": "1",
   "docked": true,
