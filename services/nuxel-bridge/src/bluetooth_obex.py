@@ -16,6 +16,7 @@ the UI shows honestly.  It never falls back to a raw socket protocol.
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -165,7 +166,7 @@ def send_files(root: Path, paths: List[str], address: str,
     if len(paths) > MAX_FILES:
         return {"success": False, "error": "too many files (max %d)" % MAX_FILES, "files": []}
     address = str(address or "").strip().upper()
-    if len(address) != 17 or address.count(":") != 5:
+    if not re.fullmatch(r"[0-9A-F]{2}(?::[0-9A-F]{2}){5}", address):
         return {"success": False, "error": "invalid Bluetooth address", "files": []}
     resolved = []
     try:
@@ -180,6 +181,14 @@ def send_files(root: Path, paths: List[str], address: str,
     if dbus is None:
         return {"success": False, "error": "D-Bus bindings unavailable",
                 "error_code": "DBUS_UNAVAILABLE", "files": []}
+
+    targets = list_targets()
+    if not targets.get("success"):
+        return {"success": False, "error": targets.get("error", "BlueZ unavailable"),
+                "error_code": targets.get("error_code", "BLUEZ_UNAVAILABLE"), "files": []}
+    if not any(d["address"] == address for d in targets["devices"]):
+        return {"success": False, "error": "Bluetooth peer not found",
+                "error_code": "UNKNOWN_PEER", "files": []}
 
     try:
         # BlueZ's OBEX daemon is a SESSION-bus service on Fedora
