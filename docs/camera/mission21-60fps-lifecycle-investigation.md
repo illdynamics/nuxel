@@ -66,3 +66,8 @@ The full mandatory 60 FPS regression matrix (20 start/stop, 10 immediate,
 lens transitions, 10-minute load) and a fresh proven historically failing
 scenario are not complete.  Until they are, the 60 FPS stop/restart bug
 cannot be reported as root-cause-fixed; `MISSION_21_BLOCKED` applies.
+# 2026-12-26 offline continuation
+
+No physical lifecycle campaign was run because exclusive handset ownership
+had not transferred. The 20/20 direct start/stop and 10/10 consumer reconnect
+results remain historical evidence only. The full 60 FPS matrix is open.

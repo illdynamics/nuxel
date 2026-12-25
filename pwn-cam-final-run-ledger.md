@@ -3218,3 +3218,18 @@ Rollback `/root/nuxel-camera-rollback/mission15b-20261225/`.
 **Verdict:** MISSION_15_BLOCKED — one functional blocker left (Gallery in-app
 video playback stalls in the long-lived WebKitGTK WebProcess).  See
 `docs/camera/mission15-video-audio-acceptance.md`.
+# 2026-12-26 Mission 21 offline run
+
+- Reconciled integration HEAD `39b6ad8a` with origin; unrelated untracked
+  notes untouched. Isolated branch `cs/m21-finish-offline` used.
+- Read-only handset check: kernel #18; ISP/provider SHA-256 match the recorded
+  `d6fbc7cf…` / `36636a91…` artifacts; boot ID unchanged from M21 record.
+- Found and corrected GPU R8 UV plane width/parity error; fixed installer
+  EGL/GLESv2 linking and DMA-BUF copy accounting. Added per-stage upload,
+  submission and `glFinish` wall-time counters. Offline diff and shell
+  syntax checks pass; physical image, FPS and thermal qualification open.
+- Matching source has CSIS `vb2_ioctl_expbuf`, VB2 DMA-contiguous
+  `get_dmabuf`, and `vb2_core_expbuf` requires MMAP. Earlier unsupported
+  conclusion was source-inconsistent. Runtime export remains untested.
+- No camera experiments, device installation, service restarts, reboot or
+  flash. Ownership not assumed. Status: `MISSION_21_BLOCKED`.

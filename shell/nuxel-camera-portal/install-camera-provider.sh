@@ -93,13 +93,18 @@ find_pw_lib() {
     return 1
 }
 build_isp() {
-    local pwinc pwlib pwflags=""
+    local pwinc pwlib pwflags="" glflags=""
     pwinc=$(find_pw_include) || return 1
     pwlib=$(find_pw_lib) || return 1
     if pkg-config --exists libpipewire-0.3 2>/dev/null; then pwflags="$(pkg-config --cflags libpipewire-0.3)"; else pwflags="-I$pwinc/pipewire-0.3 -I$pwinc/spa-0.2"; fi
-    gcc -O3 -march=armv8-a+crc -pthread $pwflags $(pkg-config --cflags libcrypto) \
+    if pkg-config --exists egl glesv2 2>/dev/null; then
+        glflags="$(pkg-config --libs egl glesv2)"
+    else
+        glflags="-lEGL -lGLESv2"
+    fi
+    gcc -O3 -march=armv8-a+crc -pthread $pwflags $(pkg-config --cflags libcrypto egl glesv2 2>/dev/null) \
         -o "$1" "$GST_SRC_DIR/nuxel-isp.c" \
-        $pwlib $(pkg-config --libs libcrypto) -lm
+        $pwlib $(pkg-config --libs libcrypto) $glflags -lm
 }
 ISP_BIN="/usr/libexec/nuxel/nuxel-isp"
 if command -v gcc >/dev/null 2>&1 && pkg-config --exists libcrypto 2>/dev/null && find_pw_include >/dev/null; then
