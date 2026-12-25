@@ -2,7 +2,7 @@
   "auto_exposure": true,
   "auto_white_balance": true,
   "bayer": "grbg10le",
-  "black_level": 64,
+  "black_level": 71,
   "blue_gain": 1.0,
   "calibrated": false,
   "capture": "/dev/video3",
@@ -31,5 +31,6 @@
   "sensor": "S5K4HA",
   "subdev": "/dev/v4l-subdev6",
   "white_level": 1023,
-  "width": 3104
+  "width": 3104,
+  "rot": "ccw"
 }

@@ -36,6 +36,7 @@
 #include <signal.h>
 #include <time.h>
 #include <unistd.h>
+#include <dirent.h>
 #include <openssl/sha.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -160,22 +161,48 @@ static void aspect_crop(int W, int H, int OW, int OH,
 }
 
 static void demosaic_nv12_scaled(const uint8_t *s, int stride, uint8_t *d,
-                                 int W, int H, int OW, int OH) {
+                                 int W, int H, int OW, int OH, int rot, int mirror) {
     uint8_t *y = d, *uv = d + (size_t)OW * OH;
     int crop_x, crop_y, crop_w, crop_h;
-    aspect_crop(W, H, OW, OH, &crop_x, &crop_y, &crop_w, &crop_h);
+    if (rot == 1 || rot == 2) {
+        /* Rotated roles sample through the transposed virtual grid: the
+         * upright image has the source's height as width and vice versa. */
+        aspect_crop(H, W, OW, OH, &crop_x, &crop_y, &crop_w, &crop_h);
+    } else {
+        aspect_crop(W, H, OW, OH, &crop_x, &crop_y, &crop_w, &crop_h);
+    }
     for (int oy = 0; oy < OH; oy++) {
-        int sy = crop_y + (int)(((int64_t)oy * crop_h) / OH);
-        if (sy >= H) sy = H - 1;
-        int y0 = sy ? sy - 1 : sy, y1 = sy + 1 < H ? sy + 1 : sy;
-        const uint8_t *row = s + (size_t)sy * stride, *row0 = s + (size_t)y0 * stride,
-                      *row1 = s + (size_t)y1 * stride;
         uint8_t *yd = y + (size_t)oy * OW;
         uint8_t *uvd = uv + (size_t)(oy / 2) * OW;
         for (int ox = 0; ox < OW; ox++) {
-            int sx = crop_x + (int)(((int64_t)ox * crop_w) / OW);
+            int oxx = mirror ? OW - 1 - ox : ox;
+            int sx, sy;
+            if (rot == 1) {
+                /* source rotated 90 deg clockwise to upright: display row maps
+                 * along the source's width, display column reverses its height. */
+                int a = crop_x + (int)(((int64_t)oxx * crop_w) / OW);
+                int b = crop_y + (int)(((int64_t)oy * crop_h) / OH);
+                sx = b; sy = H - 1 - a;
+            } else if (rot == 2) {
+                /* source rotated 90 deg counterclockwise to upright. */
+                int a = crop_x + (int)(((int64_t)oxx * crop_w) / OW);
+                int b = crop_y + (int)(((int64_t)oy * crop_h) / OH);
+                sx = W - 1 - b; sy = a;
+            } else if (rot == 3) {
+                sx = crop_x + crop_w - 1 - (int)(((int64_t)oxx * crop_w) / OW);
+                sy = crop_y + crop_h - 1 - (int)(((int64_t)oy * crop_h) / OH);
+            } else {
+                sx = crop_x + (int)(((int64_t)oxx * crop_w) / OW);
+                sy = crop_y + (int)(((int64_t)oy * crop_h) / OH);
+            }
             if (sx >= W) sx = W - 1;
+            if (sy >= H) sy = H - 1;
+            if (sx < 0) sx = 0;
+            if (sy < 0) sy = 0;
             int x0 = sx ? sx - 1 : sx, x1 = sx + 1 < W ? sx + 1 : sx;
+            int y0 = sy ? sy - 1 : sy, y1 = sy + 1 < H ? sy + 1 : sy;
+            const uint8_t *row = s + (size_t)sy * stride, *row0 = s + (size_t)y0 * stride,
+                          *row1 = s + (size_t)y1 * stride;
             uint16_t c = R16(row + sx * 2) & 0x3ff;
             int rr, gv, bb;
             if (!(sy & 1) && !(sx & 1)) { gv = lg[c]; rr = lr[R16(row + x1 * 2) & 0x3ff]; bb = lb[R16(row1 + sx * 2) & 0x3ff]; }
@@ -193,6 +220,7 @@ static void demosaic_nv12_scaled(const uint8_t *s, int stride, uint8_t *d,
         }
     }
 }
+
 
 /* Native publication: trigger-driven synchronous data-loop processing.
  * No capture, demosaic, allocation, logging or mutex waits in process(). */
@@ -632,6 +660,60 @@ static int v4l2_recycle(int fd, const char *dev, void **m, size_t *l,
     return nfd;
 }
 
+/* Mission 12 orientation normalization (provider-boundary authoritative).
+ * g_rot: 0=none, 1=cw90, 2=ccw90, 3=180 applied while demosaicing onto the
+ * output grid; g_mirror flips the output horizontally.  Bayer parity keys off
+ * source coordinates so the existing GRBG site logic stays valid. */
+static int g_rot = 0;
+static int g_mirror = 0;
+
+/* Mission 12: sensor subdev nodes are renumbered whenever the runtime lease
+ * hands CIS clocks between sensors, and the provider resolves the hint path
+ * before the switch binds the target sensor.  Resolve the live node by its
+ * sysfs name instead, retrying briefly so a just-bound sensor is found. */
+static int subdev_label_matches(const char *node_name, const char *sensor) {
+    char path[256];
+    snprintf(path, sizeof(path), "/sys/class/video4linux/%s/name", node_name);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    char label[128] = {0};
+    fgets(label, sizeof(label), f);
+    fclose(f);
+    size_t n = strlen(label);
+    while (n && (label[n-1] == '\n' || label[n-1] == ' ')) label[--n] = 0;
+    if (!sensor || !*sensor) return 1;
+    size_t sl = strlen(sensor);
+    return n >= sl && memcmp(label, sensor, sl) == 0 && label[sl] == ' ';
+}
+
+static int open_sensor_subdev(const char *hint_path, const char *sensor) {
+    for (int attempt = 0; attempt < 6; attempt++) {
+        /* Extract the node basename from the hint path and check its label. */
+        const char *base = strrchr(hint_path, '/');
+        base = base ? base + 1 : hint_path;
+        if (subdev_label_matches(base, sensor)) {
+            int fd = open(hint_path, O_RDWR | O_NONBLOCK);
+            if (fd >= 0) return fd;
+        }
+        DIR *d = opendir("/sys/class/video4linux");
+        if (d) {
+            struct dirent *de;
+            while ((de = readdir(d)) != NULL) {
+                if (strncmp(de->d_name, "v4l-subdev", 10) != 0) continue;
+                if (!subdev_label_matches(de->d_name, sensor)) continue;
+                char dp[64];
+                snprintf(dp, sizeof(dp), "/dev/%s", de->d_name);
+                int fd = open(dp, O_RDWR | O_NONBLOCK);
+                closedir(d);
+                if (fd >= 0) return fd;
+            }
+            closedir(d);
+        }
+        usleep(500000);
+    }
+    return open(hint_path, O_RDWR | O_NONBLOCK);
+}
+
 int main(int argc, char **argv) {
     /* Separate the engine's own flags from the positional capture/config
      * arguments so --ae/--subdev never shift the positional indices. */
@@ -640,14 +722,25 @@ int main(int argc, char **argv) {
     int out_fps = 30;            /* published output cadence (front_aux: 24) */
     int idle_streamoff = 0;      /* hardware power-gating grace seconds (0 = off) */
     const char *subdev_path = "/dev/v4l-subdev1";
+    const char *sensor_name = NULL;
     char **pos = calloc(argc + 1, sizeof(char *));
     int npos = 0;
     for (int a = 1; a < argc; a++) {
         if (strcmp(argv[a], "--ae") == 0) { ae_enable = 1; }
         else if (strcmp(argv[a], "--subdev") == 0 && a + 1 < argc) { subdev_path = argv[++a]; }
+        else if (strcmp(argv[a], "--sensor") == 0 && a + 1 < argc) { sensor_name = argv[++a]; }
         else if (strcmp(argv[a], "--src-fps") == 0 && a + 1 < argc) { src_fps = atoi(argv[++a]); }
         else if (strcmp(argv[a], "--out-fps") == 0 && a + 1 < argc) { out_fps = atoi(argv[++a]); }
         else if (strcmp(argv[a], "--idle-streamoff") == 0 && a + 1 < argc) { idle_streamoff = atoi(argv[++a]); }
+        else if (strcmp(argv[a], "--rot") == 0 && a + 1 < argc) {
+            const char *r = argv[++a];
+            if (!strcmp(r, "none")) g_rot = 0;
+            else if (!strcmp(r, "cw")) g_rot = 1;
+            else if (!strcmp(r, "ccw")) g_rot = 2;
+            else if (!strcmp(r, "180")) g_rot = 3;
+            else { fprintf(stderr, "bad --rot %s\n", r); free(pos); return 2; }
+        }
+        else if (strcmp(argv[a], "--mirror") == 0) { g_mirror = 1; }
         else { pos[npos++] = argv[a]; }
     }
     int ow = npos > 0 ? atoi(pos[0]) : 1920;
@@ -676,7 +769,7 @@ int main(int argc, char **argv) {
     AEState ae;
     int sfd = -1;
     if (ae_enable) {
-        sfd = open(subdev_path, O_RDWR | O_NONBLOCK);
+        sfd = open_sensor_subdev(subdev_path, sensor_name);
         if (sfd < 0 || ae_init(&ae, sfd, 1) != 0) {
             fprintf(stderr, "ae: subdev %s unavailable; AE disabled\n", subdev_path);
             if (sfd >= 0) close(sfd);
@@ -880,7 +973,7 @@ int main(int argc, char **argv) {
                 build_lut(black, white, ae.cur_rg, 1.0, ae.cur_bg);
             }
             if (direct)
-                demosaic_nv12_scaled(scratch, iw * 2, nv12, iw, ih, ow, oh);
+                demosaic_nv12_scaled(scratch, iw * 2, nv12, iw, ih, ow, oh, g_rot, g_mirror);
             else
                 demosaic_nv12(scratch, iw * 2, nv12, iw, ih);
             if (frames == 0) t0 = mono_now();

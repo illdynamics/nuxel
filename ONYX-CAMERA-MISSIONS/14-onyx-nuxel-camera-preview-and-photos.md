@@ -20,3 +20,19 @@ Inspect shell/nuxel-camera-native, pwa/nuxel-apps/camera-gallery, services/nuxel
 Real decoded photos and preview from Nuxel Camera; gallery persistence and clean release.
 
 Begin execution now. Do not start the next mission.
+
+You are explicitly authorized to gracefully close and relaunch the existing Nuxel Camera application, including PID 1232885 if it is still the correct process.
+
+Continue Mission 14 immediately from the current deployed implementation.
+
+Perform all remaining physical GTK and PWA preview, five-lens switching, orientation, real JPEG capture, gallery persistence, permission enforcement and clean-release acceptance tests.
+
+Fix every encountered defect, deploy the corrections persistently and retest until MISSION_14_PASS.
+
+Preserve Mission 13 qualification and unrelated agent work. Daylight optical calibration remains a separate Mission 12 gate.
+
+Do not stop merely because an old camera application is running. You are authorized to manage camera application processes safely.
+
+Commit and push the verified implementation. Stop at the Mission 14 boundary.
+
+ACTION ONLY. FINISH THE CAMBAM.

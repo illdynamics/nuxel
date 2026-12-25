@@ -221,6 +221,24 @@ class MediaStore:
         self._write_index(index)
         return rec
 
+    def update_meta(self, media_id: str, *, width=None, height=None,
+                    orientation=None, camera=None, duration=None) -> dict | None:
+        """Persist completed-recording metadata without changing media bytes."""
+        records = self._scan()
+        rec = next((r for r in records if r["id"] == media_id), None)
+        if rec is None:
+            return None
+        index = self._read_index()
+        row = index.setdefault("records", {}).setdefault(media_id, {})
+        row.update({"kind": rec["kind"], "size": rec["size"], "mtime": rec["mtime"]})
+        for key, value in (("width", width), ("height", height),
+                           ("orientation", orientation), ("camera", camera),
+                           ("duration", duration)):
+            if value not in (None, ""):
+                row[key] = value
+        self._write_index(index)
+        return row
+
     def list(self, kind: str | None = None) -> list:
         records = self.reconcile()
         if kind is not None:

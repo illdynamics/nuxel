@@ -1,20 +1,7 @@
-const CACHE_NAME = 'nuxel-camera-v1';
-const ASSETS = [
-  '/',
-  '/index.html',
-  '/css/camera.css',
-  '/js/camera.js',
-  '/manifest.json',
-  '/icons/icon-48.png',
-  '/icons/icon-72.png',
-  '/icons/icon-96.png',
-  '/icons/icon-128.png',
-  '/icons/icon-144.png',
-  '/icons/icon-152.png',
-  '/icons/icon-192.png',
-  '/icons/icon-384.png',
-  '/icons/icon-512.png'
-];
+// Network first for the app shell; a role-control update cannot keep old JS.
+const CACHE_NAME = 'nuxel-camera-v4-m14-mjpeg';
+const ASSETS = ['./', './index.html', './css/camera.css', './js/camera.js',
+  './manifest.json'];
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -26,22 +13,26 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys => Promise.all(
-      keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))
+      keys.filter(k => k.startsWith('nuxel-camera-') && k !== CACHE_NAME)
+        .map(k => caches.delete(k))
     ))
   );
   self.clients.claim();
 });
 
 self.addEventListener('fetch', event => {
-  event.respondWith(
-    caches.match(event.request).then(cached => {
-      const fetchPromise = fetch(event.request).then(response => {
-        if (response && response.status === 200) {
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, response.clone()));
-        }
-        return response;
-      }).catch(() => cached);
-      return cached || fetchPromise;
-    })
-  );
+  if (event.request.method !== 'GET' ||
+      new URL(event.request.url).origin !== self.location.origin) return;
+  // Mission 14: the authenticated MJPEG preview stream is an endless
+  // close-delimited response — never clone or cache it.
+  if (new URL(event.request.url).pathname.startsWith('/api/')) return;
+  if (!new URL(event.request.url).pathname.startsWith(
+      new URL(self.registration.scope).pathname)) return;
+  event.respondWith(fetch(event.request).then(response => {
+    if (response.ok) {
+      const copy = response.clone();
+      caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
+    }
+    return response;
+  }).catch(() => caches.match(event.request)));
 });

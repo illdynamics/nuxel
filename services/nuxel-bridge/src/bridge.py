@@ -129,6 +129,14 @@ PORTAL_OBJECT_PATH = '/org/nuxel/Portal'
 # genuine decoded frame; the bridge only reports capture_verified while that
 # marker is fresh (never on a stale marker after teardown).
 VERIFIED_TTL_NS = 20 * 1_000_000_000   # 20 s, comfortably exceeds provider teardown
+CAMERA_ROLES = {
+    'rear_main': ('Rear main', 'S5K2L4'),
+    'rear_wide': ('Rear ultrawide', 'S5K3P9'),
+    'rear_tele': ('Rear telephoto', 'S5K3M3'),
+    'front_main': ('Front main', 'S5K3J1'),
+    'front_aux': ('Front auxiliary', 'S5K4HA'),
+}
+CAMERA_APP_IDS = ('nuxel-camera', 'org.nuxel.CameraPWA')
 
 # D-Bus reply timeout (seconds) for bridge -> nuxel-portal calls. Must exceed
 # NUXEL_PORTAL_TIMEOUT_SECONDS so a pending consent dialog resolves via the
@@ -2692,6 +2700,14 @@ class NuxelBridgeService(dbus.service.Object):
         info = caps.get(key)
         if info == 'deny':
             return False
+        if isinstance(info, dict):
+            duration = info.get('duration')
+            if duration in NuxelBridgeService.SESSION_GRANT_DURATIONS:
+                return NuxelBridgeService._session_grant_live(
+                    self, app_id, capability, info)
+            # The loader stores reusable grants as strings. Unknown metadata
+            # must never turn into permission just because it is truthy.
+            return False
         if info in NuxelBridgeService.REUSABLE_GRANT_DURATIONS:
             return True
         if info in NuxelBridgeService.SESSION_GRANT_DURATIONS:
@@ -3399,6 +3415,7 @@ class NuxelBridgeService(dbus.service.Object):
         # Fresh provider attestation of a genuine decoded frame.
         verified = None
         marker_sha = None
+        marker_ns = None
         try:
             with open("/run/nuxel-camera/provider-verified.json") as f:
                 marker = json.load(f)
@@ -3408,6 +3425,7 @@ class NuxelBridgeService(dbus.service.Object):
                         and int(marker.get("framesize") or 0) > 0:
                     verified = marker.get("node")
                     marker_sha = marker.get("sha256")
+                    marker_ns = int(marker.get("monotonic_ns"))
         except (OSError, ValueError, TypeError):
             verified = None
         capture_verified = verified is not None
@@ -3423,6 +3441,20 @@ class NuxelBridgeService(dbus.service.Object):
         if private:
             capture_verified = False
             marker_sha = None
+            marker_ns = None
+
+        # The runtime writes its physical sensor lease atomically.  This is
+        # role metadata; a fresh RAW marker remains the separate frame proof.
+        role = None
+        runtime_generation = None
+        try:
+            with open('/run/nuxel-camera/owner.json') as fh:
+                owner = json.load(fh)
+            if owner.get('sensor') in CAMERA_ROLES:
+                role = owner['sensor']
+                runtime_generation = int(owner['pid'])
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
 
         if capture_verified:
             detail = ("Verified native rear-main preview: node=%s frame sha256=%s"
@@ -3443,11 +3475,70 @@ class NuxelBridgeService(dbus.service.Object):
             "detail": detail,
             "verified_node": verified,
             "verified_frame_sha256": marker_sha,
+            "verified_frame_monotonic_ns": marker_ns,
+            "role": role,
+            "runtime_generation": runtime_generation,
         }
 
     @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
     def CameraStatus(self, app_id):
         return json.dumps(self._camera_status_payload())
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def CameraRoles(self, app_id):
+        if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
+            return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
+        status = self._camera_status_payload()
+        return json.dumps({'success': True, 'roles': [
+            {'id': key, 'name': label, 'sensor': sensor}
+            for key, (label, sensor) in CAMERA_ROLES.items()],
+            'role': status['role'], 'runtime_generation': status['runtime_generation']})
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
+    def CameraSelectRole(self, app_id, role):
+        if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
+            return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
+        if role not in CAMERA_ROLES:
+            return json.dumps({'success': False, 'error_code': 'INVALID_ROLE'})
+        if self._camera_status_payload()['privacy_blocked'] is not False:
+            return json.dumps({'success': False, 'error_code': 'CAMERA_PRIVACY_BLOCKED'})
+        requested_at_ns = time.monotonic_ns()
+        unit = 'nuxel-camera-switch@%s.service' % role
+        try:
+            # Mission 14: WebKitGTK does not abort an in-flight multipart <img>
+            # load when the PWA clears its src, so a "released" preview can still
+            # hold a PipeWire consumer link and make the guarded switch refuse.
+            # The ephemeral root-owned MJPEG viewfinder pumps are released by the
+            # root-side nuxel-camera-switch-role unit on every attempt (this
+            # mediator runs unprivileged and cannot signal them); it also waits
+            # out link teardown there.  Modern systemctl start fails silently with
+            # empty stderr, so the refusal reason only exists in the journal;
+            # retry the bounded start on any failure.  A consumer that never
+            # releases is still refused after retries.
+            time.sleep(0.8)
+            result = None
+            for _attempt in range(6):
+                result = subprocess.run(['/usr/bin/systemctl', 'start', unit],
+                                        capture_output=True, text=True, timeout=32)
+                if not result.returncode:
+                    break
+                time.sleep(1.5)
+            if result.returncode:
+                return json.dumps({'success': False, 'error_code': 'SWITCH_FAILED',
+                                   'error': (result.stderr or result.stdout).strip()[:300]
+                                             or ('switch unit rc=%d' % result.returncode)})
+            with open('/run/nuxel-camera/role-switch.json') as fh:
+                switch = json.load(fh)
+            status = self._camera_status_payload()
+            if switch.get('role') != role or status['role'] != role:
+                raise RuntimeError('provider did not claim requested physical role')
+            return json.dumps({'success': True, 'role': role,
+                               'runtime_generation': status['runtime_generation'],
+                               'node_serial': switch.get('node_serial'),
+                               'requested_at_ns': requested_at_ns})
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            return json.dumps({'success': False, 'error_code': 'SWITCH_FAILED',
+                               'error': str(exc)[:300]})
 
     def _camera_recording_source(self, app_id):
         if not privacy_provider or not self._check_capability(app_id, 'microphone'):
@@ -3525,6 +3616,19 @@ class NuxelBridgeService(dbus.service.Object):
             'id': rec['id'], 'kind': rec['kind'], 'name': rec['name'], 'path': rec['path'],
             'size': rec['size'], 'taken': rec['taken'], 'mime': rec['mime'],
         }})
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='sssssss', out_signature='s')
+    def CameraCaptureMeta(self, app_id, capture_id, width, height, orientation, camera, duration=''):
+        if not self._check_capability(app_id, 'camera:preview'):
+            return json.dumps({'success': False, 'error': 'Capability not granted: camera:preview',
+                               'error_code': 'PERMISSION_DENIED'})
+        try:
+            rec = self.media.update_meta(capture_id, width=width, height=height,
+                                         orientation=orientation, camera=camera,
+                                         duration=duration)
+        except Exception as exc:
+            return json.dumps({'success': False, 'error': 'metadata update failed: %s' % exc})
+        return json.dumps({'success': bool(rec), 'capture': rec})
 
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
     def CameraOpen(self, app_id, capture_id):

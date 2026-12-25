@@ -1,0 +1,12 @@
+// Only the unprivileged bridge can start the five fixed root switch jobs.
+// App identity, camera grant and privacy are checked by the bridge first.
+polkit.addRule(function(action, subject) {
+    if (action.id !== 'org.freedesktop.systemd1.manage-units' ||
+        subject.user !== 'nuxel-bridge' || action.lookup('verb') !== 'start') {
+        return polkit.Result.NOT_HANDLED;
+    }
+    if (/^nuxel-camera-switch@(rear_main|rear_wide|rear_tele|front_main|front_aux)\.service$/.test(action.lookup('unit') || '')) {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

@@ -2,7 +2,7 @@
   "auto_exposure": true,
   "auto_white_balance": true,
   "bayer": "grbg10le",
-  "black_level": 64,
+  "black_level": 65,
   "blue_gain": 1.0,
   "calibrated": false,
   "capture": "/dev/video2",
@@ -25,10 +25,12 @@
   "output_format": "NV12",
   "red_gain": 1.0,
   "role": "rear_tele",
-  "scale_height": 1080,
-  "scale_width": 1920,
+  "scale_height": 1920,
+  "scale_width": 1080,
   "sensor": "S5K3M3",
   "subdev": "/dev/v4l-subdev1",
   "white_level": 1023,
-  "width": 2016
+  "width": 2016,
+  "rot": "cw",
+  "mirror": false
 }

@@ -1,5 +1,5 @@
 // Nuxel Calculator service worker - cache-first (the app is fully offline).
-const CACHE_NAME = 'nuxel-photos-v6-m14';
+const CACHE_NAME = 'nuxel-photos-v8-m14';
 const ASSETS = [
   './',
   './index.html',

@@ -675,6 +675,23 @@ def _engine_argv(isp_bin, node_name, width, height, calibration, frames, role):
     if cal.get("auto_exposure") or cal.get("auto_white_balance"):
         argv += ["--ae"]
         argv += ["--subdev", _resolve_sensor_subdev(cal)]
+        # Mission 12: the engine re-resolves the live subdev by sensor name
+        # after the runtime lease binds it, so a stale hint path can never
+        # silently disable AE on a renumbered node.
+        sensor = str(cal.get("sensor", "")).strip().lower()
+        if sensor:
+            argv += ["--sensor", sensor]
+    # Mission 12 orientation normalization: one authoritative per-sensor
+    # transform applied at the provider boundary so every consumer (GTK, PWA,
+    # Snapshot portal) receives an upright stream without duplicate rotation.
+    rot = str(cal.get("rot", "")).strip().lower()
+    if not rot:
+        orient = str(cal.get("orientation", "")).strip().lower()
+        rot = {"clockwise": "cw", "counterclockwise": "ccw", "upside-down": "180"}.get(orient, "none")
+    if rot in ("cw", "ccw", "180"):
+        argv += ["--rot", rot]
+    if cal.get("mirror"):
+        argv += ["--mirror"]
     # Deliberate frame-rate conversion (Mission 12 Phase D): a source faster
     # than the 30 fps preview cadence (S5K3P9: 60 fps) is decimated by the
     # engine and accounted as intentional conversions.  A slower qualified
@@ -733,7 +750,13 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
             except Exception:
                 proc.kill()
                 proc.wait()
-        err = (proc.stdout.read() or b"").decode("utf-8", "replace") if proc.stdout else ""
+        try:
+            err = (proc.stdout.read() or b"").decode("utf-8", "replace") if proc.stdout else ""
+        except _StopRequested:
+            # A shutdown signal landed while draining the engine's stdout:
+            # treat it as a clean stop instead of letting the exception escape.
+            stopped = True
+            err = ""
     finally:
         if proc is not None and proc.poll() is None:
             proc.terminate()
@@ -961,7 +984,7 @@ def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
 
 
 def capture_photo(device="/dev/video0", output_path=None, rotate=None,
-                  calibration_path=DEFAULT_CALIBRATION_PATH, quality=None):
+                  calibration_path=DEFAULT_CALIBRATION_PATH, quality=None, role=None):
     """Capture one physical RAW10 frame and encode a real JPEG still.
 
     The JPEG is produced by the GStreamer JPEG encoder after the same software
@@ -973,27 +996,39 @@ def capture_photo(device="/dev/video0", output_path=None, rotate=None,
     gi.require_version("GstApp", "1.0")
     from gi.repository import Gst
     Gst.init(None)
-    calibration = load_calibration(calibration_path)
-    rotate = rotate or calibration["orientation"]
-    flip = {"clockwise": "clockwise", "counterclockwise": "counterclockwise",
+    # Mission 12: the saved still must carry exactly the provider-boundary
+    # orientation of the live preview.  Prefer the role profile (same file the
+    # native engine consumes); fall back to the legacy single-calibration path.
+    calibration = load_role_calibration(role) if role else load_calibration(calibration_path)
+    rotate = rotate or str(calibration.get("rot") or "").lower()
+    if not rotate:
+        orient = str(calibration.get("orientation", "")).lower()
+        rotate = {"clockwise": "cw", "counterclockwise": "ccw",
+                  "180": "180", "none": "none"}.get(orient, "none")
+    flip = {"cw": "clockwise", "ccw": "counterclockwise",
             "180": "rotate-180", "none": "none"}.get(rotate, "clockwise")
+    mirror = bool(calibration.get("mirror"))
     import tempfile
     out = output_path or os.path.join(tempfile.mkdtemp(prefix="nuxel-photo-"), "photo.jpg")
-    # Scale the demosaiced landscape frame, then orient it.  For phone
-    # portrait orientation the final JPEG is 1512x2016; for none/180 it is
-    # 2016x1512.  The flip is applied after scale so x264/JPEG sees the right
-    # geometry without a hidden crop.
-    pre_w, pre_h = WIDTH, HEIGHT
-    if rotate in ("clockwise", "counterclockwise"):
-        w, h = HEIGHT, WIDTH
+    # Demosaic at the role's real source geometry, orient (and optionally
+    # mirror) to upright, then scale to the profile's qualified target so the
+    # JPEG matches the preview stream exactly.
+    pre_w = int(calibration.get("width", WIDTH))
+    pre_h = int(calibration.get("height", HEIGHT))
+    if rotate in ("cw", "ccw"):
+        w, h = int(calibration.get("scale_height", HEIGHT)), int(calibration.get("scale_width", WIDTH))
     else:
-        w, h = WIDTH, HEIGHT
+        w, h = int(calibration.get("scale_width", WIDTH)), int(calibration.get("scale_height", HEIGHT))
+    if w <= 0 or h <= 0:
+        w, h = pre_w, pre_h
+    mirror_stage = "! videoflip name=mirr method=flip-horizontal " if mirror else ""
     photo_desc = (
         "appsrc name=src is-live=true format=time block=false max-buffers=2 "
         "caps=%s ! " + demosaic_element(calibration, "RGB") +
-        " ! videoconvert name=color ! videoscale name=scale "
-        "! video/x-raw,format=RGB,width=%d,height=%d,framerate=30/1 "
+        " ! videoconvert name=color "
         "! videoflip name=orient method=%s "
+        + mirror_stage +
+        "! videoscale name=scale "
         "! video/x-raw,format=RGB,width=%d,height=%d,framerate=30/1 "
         "! jpegenc name=jpeg quality=%d ! filesink name=sink location=%s")
     pipeline = Gst.parse_launch(photo_desc % (
@@ -1089,13 +1124,19 @@ def main(argv=None):
         return 0
     try:
         if args.photo:
-            print(capture_photo(args.device, args.photo, args.orientation, args.calibration))
+            print(capture_photo(args.device, args.photo, args.orientation, args.calibration, role=args.role))
             return 0
         result = run_provider(args.device, args.node_name, args.frames,
                               Path(args.out) if args.out else None,
                               args.output_format, args.width, args.height,
                               args.orientation, args.calibration, role=args.role)
         print(json.dumps(result, sort_keys=True))
+    except _StopRequested:
+        # Mission 12: a SIGTERM/SIGINT against the streaming daemon is a clean
+        # stop request, not a crash.  Report it honestly and exit zero so the
+        # service manager never marks an intentional shutdown as failed.
+        print(json.dumps({"stopped_by_signal": True}, sort_keys=True))
+        return 0
     except (ProviderError, OSError) as exc:
         sys.exit("camera provider failed: %s" % exc)
     return 0

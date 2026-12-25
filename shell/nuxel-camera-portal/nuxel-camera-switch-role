@@ -1,0 +1,178 @@
+#!/usr/bin/python3
+"""Root-only, bounded physical role transition for the registered Camera app.
+
+Called solely by nuxel-camera-switch@.service.  The unprivileged bridge checks
+the app's camera grant first; this helper checks privacy and the actual
+PipeWire consumer links again immediately before changing the one provider.
+"""
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+ROLES = ("rear_main", "rear_wide", "rear_tele", "front_main", "front_aux")
+RUN = "/run/nuxel-camera"
+UNIT = "nuxel-camera-provider.service"
+NODE = "org.nuxel.Camera.main"
+PW_ENV = dict(os.environ, XDG_RUNTIME_DIR="/run/nuxel-wayland",
+              PIPEWIRE_RUNTIME_DIR="/run/nuxel-wayland")
+
+
+def pw_state():
+    # Full pw-dump is malformed on this PipeWire build when an unrelated Tag
+    # object contains empty arrays. Query only the camera Node, then inspect
+    # actual port links through pw-link. A parse failure remains fail closed.
+    listing = subprocess.run(["/usr/bin/pw-cli", "ls", "Node"], env=PW_ENV,
+                             capture_output=True, text=True, timeout=3, check=True).stdout
+    sections = re.split(r'(?=^\s*id \d+, type PipeWire:Interface:Node)',
+                        listing, flags=re.MULTILINE)
+    ids = []
+    for section in sections:
+        if 'node.name = "%s"' % NODE in section:
+            match = re.search(r'^\s*id (\d+),', section, re.MULTILINE)
+            if match:
+                ids.append(int(match.group(1)))
+    if len(ids) > 1:
+        raise RuntimeError("multiple camera provider nodes")
+    if not ids:
+        return None, 0
+    detail = subprocess.run(["/usr/bin/pw-dump", str(ids[0])], env=PW_ENV,
+                            capture_output=True, timeout=3, check=True).stdout
+    rows = json.loads(detail)
+    if len(rows) != 1 or rows[0].get("id") != ids[0]:
+        raise RuntimeError("camera node identity changed")
+    serial = rows[0].get("info", {}).get("props", {}).get("object.serial")
+    linked = subprocess.run(["/usr/bin/pw-link", "-l"], env=PW_ENV,
+                            capture_output=True, text=True, timeout=3, check=True).stdout
+    links = 0
+    in_camera_port = False
+    for line in linked.splitlines():
+        if line.startswith(NODE + ":"):
+            in_camera_port = True
+        elif line.startswith("  |") and in_camera_port:
+            if "|->" in line:
+                links += 1
+        elif not line.startswith("  |"):
+            in_camera_port = False
+    return serial, links
+
+
+def privacy_open():
+    with open("/etc/nuxel/privacy/camera.json") as fh:
+        return json.load(fh).get("blocked") is False
+
+
+def current_role():
+    try:
+        with open(RUN + "/owner.json") as fh:
+            role = json.load(fh).get("sensor")
+        if role in ROLES:
+            return role
+    except (OSError, ValueError, TypeError):
+        pass
+    out = subprocess.run(["/usr/bin/systemctl", "show", UNIT,
+                          "-p", "Environment", "--value"], capture_output=True,
+                         text=True, timeout=3, check=True).stdout
+    for part in out.split():
+        if part.startswith("NUXEL_CAMERA_ROLE="):
+            role = part.split("=", 1)[1]
+            if role in ROLES:
+                return role
+    return "rear_main"
+
+
+def ready(role, old_serial, deadline):
+    while time.monotonic() < deadline:
+        if not privacy_open():
+            raise RuntimeError("camera privacy became blocked")
+        active = subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", UNIT],
+                                timeout=3).returncode == 0
+        try:
+            with open(RUN + "/owner.json") as fh:
+                owner = json.load(fh)
+            serial, links = pw_state()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            owner, serial, links = {}, None, 0
+        if (active and owner.get("sensor") == role and
+                isinstance(owner.get("pid"), int) and serial is not None and
+                serial != old_serial and links == 0):
+            return {"role": role, "runtime_generation": owner["pid"],
+                    "node_serial": serial, "monotonic_ns": time.monotonic_ns()}
+        time.sleep(0.2)
+    raise RuntimeError("provider did not publish the requested role and new node")
+
+
+def change(role, old_serial):
+    subprocess.run(["/usr/lib/nuxel/nuxel-camera-set-role", role],
+                   capture_output=True, text=True, timeout=12, check=True)
+    return ready(role, old_serial, time.monotonic() + 15)
+
+
+def main(argv):
+    if os.geteuid() != 0 or len(argv) != 1 or argv[0] not in ROLES:
+        return 2
+    os.makedirs(RUN, mode=0o755, exist_ok=True)
+    with open(RUN + "/app-switch.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not privacy_open():
+            raise RuntimeError("camera privacy is blocked")
+        previous = current_role()
+        # Mission 14: WebKitGTK does not abort an in-flight multipart <img> load
+        # when the PWA clears its src, so a "released" preview can keep an
+        # ephemeral root-owned MJPEG helper linked to the provider node.  The
+        # non-root bridge mediator cannot signal those helpers itself; this
+        # root-side unit releases them as part of every guarded transition
+        # attempt and gives link teardown a bounded beat before refusing.
+        def _kill_viewfinder_pumps():
+            try:
+                subprocess.run(['/usr/bin/pkill', '-f', 'nuxel-camera-preview-stream.py'],
+                               capture_output=True, text=True, timeout=5)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        _kill_viewfinder_pumps()
+        old_serial, consumers = pw_state()
+        for _wait in range(4):
+            if not consumers:
+                break
+            time.sleep(1.0)
+            _kill_viewfinder_pumps()
+            _, consumers = pw_state()
+        if consumers:
+            raise RuntimeError("camera has active consumers; release the stream first")
+        if argv[0] == previous and old_serial is not None:
+            try:
+                with open(RUN + "/owner.json") as fh:
+                    generation = int(json.load(fh)["pid"])
+            except (OSError, ValueError, TypeError, KeyError):
+                raise RuntimeError("provider lease missing for active role")
+            result = {"role": previous, "runtime_generation": generation,
+                      "node_serial": old_serial, "monotonic_ns": time.monotonic_ns()}
+        else:
+            try:
+                result = change(argv[0], old_serial)
+            except Exception:
+                if previous != argv[0] and privacy_open():
+                    try:
+                        change(previous, None)
+                    except Exception as restore_exc:
+                        print("previous role restoration failed: %s" % restore_exc,
+                              file=sys.stderr)
+                raise
+        tmp = RUN + "/role-switch.json.tmp.%d" % os.getpid()
+        with open(tmp, "w") as fh:
+            json.dump(result, fh, sort_keys=True)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, RUN + "/role-switch.json")
+        print(json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        print("camera role switch refused: %s" % exc, file=sys.stderr)
+        raise SystemExit(1)

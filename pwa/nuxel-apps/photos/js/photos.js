@@ -64,6 +64,7 @@
 
   function normaliseCamera(raw, i) {
     var taken = raw.taken || raw.mtime || raw.timestamp || Date.now();
+    if (typeof taken === 'number' && taken < 100000000000) taken *= 1000;
     return {
       id: 'camera:' + (raw.id || ('capture-' + i)),
       source: 'camera',
@@ -185,7 +186,7 @@
   }
 
   function loadImage(img, item, thumbnail) {
-    authenticatedMediaUrl(item, thumbnail).then(function (url) {
+    mediaUrlWithRetry(item, thumbnail).then(function (url) {
       if (!url || !img.isConnected) { if (url && url.startsWith('blob:')) URL.revokeObjectURL(url); return; }
       if (url.startsWith('blob:')) {
         img.addEventListener('load', function () { URL.revokeObjectURL(url); }, { once: true });
@@ -225,6 +226,37 @@
     if (item.kind === 'video') {
       var wrap = document.createElement('div');
       wrap.className = 'thumb-wrap';
+      // Camera-store videos are real completed MP4 files.  Request a bounded
+      // JPEG still through the authenticated Gallery byte endpoint; never
+      // instantiate a decoder per grid cell.
+      if (item.source === 'camera' && item.cameraId) {
+        var cimg = document.createElement('img');
+        cimg.alt = 'Still frame from ' + item.name;
+        cimg.loading = 'lazy';
+        cimg.decoding = 'async';
+        cimg.className = 'media';
+        cimg.addEventListener('error', function () {
+          cimg.replaceWith(placeholder('No thumbnail (codec unavailable)'));
+        }, { once: true });
+        var cbridge = window.NuxelBridge;
+        if (cbridge && typeof cbridge.bridgeFetch === 'function') {
+          cbridge.bridgeFetch('/gallery/camera-thumbnail?id=' + encodeURIComponent(item.cameraId),
+                              { cache: 'no-store' }).then(function (r) {
+            if (!r.ok) throw new Error('thumbnail HTTP ' + r.status);
+            return r.blob();
+          }).then(function (blob) {
+            var url = URL.createObjectURL(blob);
+            cimg.addEventListener('load', function () { URL.revokeObjectURL(url); }, { once: true });
+            cimg.src = url;
+          }).catch(function () { cimg.replaceWith(placeholder('No thumbnail')); });
+        } else cimg.replaceWith(placeholder('Video thumbnail unavailable'));
+        wrap.appendChild(cimg);
+        var cbadge = document.createElement('span');
+        cbadge.className = 'video-badge';
+        cbadge.textContent = '▶';
+        wrap.appendChild(cbadge);
+        return wrap;
+      }
       if (item.source === 'storage' && item.path) {
         var img = document.createElement('img');
         img.alt = 'Still frame from ' + item.name;
@@ -270,6 +302,18 @@
     return authenticatedMediaUrl(item, false);
   }
 
+  /* A transient bridge/token hiccup (e.g. a launcher re-mint timeout under
+     heavy load) must not leave a permanently dead tile or viewer cell.  One
+     delayed retry, then an honest failure — never a silent fake image. */
+  async function mediaUrlWithRetry(item, thumbnail) {
+    try {
+      return await authenticatedMediaUrl(item, thumbnail);
+    } catch (firstError) {
+      await new Promise(function (resolve) { setTimeout(resolve, 700); });
+      return await authenticatedMediaUrl(item, thumbnail);
+    }
+  }
+
   function placeholder(label) {
     var d = document.createElement('div');
     d.className = 'noimg';
@@ -294,6 +338,19 @@
       v.preload = full ? 'metadata' : 'none';
       v.controls = !!full;
       v.className = 'media';
+      if (full && item.source === 'camera' && item.cameraId) {
+        var cb = window.NuxelBridge;
+        if (cb && typeof cb.bridgeFetch === 'function') {
+          cb.bridgeFetch('/gallery/camera-thumbnail?id=' + encodeURIComponent(item.cameraId),
+                         { cache: 'no-store' }).then(function (r) { return r.ok ? r.blob() : null; })
+            .then(function (blob) {
+              if (!blob || !v.isConnected) return;
+              var poster = URL.createObjectURL(blob);
+              v.poster = poster;
+              v.addEventListener('loadeddata', function () { URL.revokeObjectURL(poster); }, { once: true });
+            }).catch(function () {});
+        }
+      }
       if (full && item.source === 'storage' && item.path) {
         authenticatedMediaUrl(item, true).then(function (poster) {
           if (v.isConnected) v.poster = poster;
@@ -405,7 +462,7 @@
         sharedObserver.observe(cell);
       } else loadMedia();
       cell.addEventListener('click', function () {
-        if (item.kind === 'video') openNativePlayer(item); else openViewer(item);
+        if (item.kind === 'video' && item.source === 'storage') openNativePlayer(item); else openViewer(item);
       });
       els.grid.appendChild(cell);
     });
@@ -465,7 +522,7 @@
     document.getElementById('delete').disabled = item.source === 'camera';
     els.viewerMedia.innerHTML = '<div class="noimg">loading…</div>';
     var url = null;
-    try { url = await mediaUrl(item); } catch (e) { /* show per-item error below */ }
+    try { url = await mediaUrlWithRetry(item, false); } catch (e) { /* show per-item error below */ }
     els.viewerMedia.innerHTML = '';
     if (url) {
       els.viewerMedia.appendChild(mediaEl(item, url, true));
