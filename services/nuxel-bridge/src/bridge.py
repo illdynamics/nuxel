@@ -30,6 +30,7 @@ import math
 import re
 import uuid
 import os
+import stat
 try:
     import dbus
     import dbus.service
@@ -2528,16 +2529,21 @@ class NuxelBridgeService(dbus.service.Object):
         except OSError as exc:
             logger.warning('Could not set shared grant permissions for %s: %s', path, exc)
         os.replace(tmp, path)
-        # nuxel-nfcd (uid nuxel) enforces the nfc grant from this same store;
-        # give the service users read access on top of the group ownership.
-        if os.geteuid() == 0:
-            for user in ('nuxel-bridge', 'nuxel'):
-                try:
-                    subprocess.run(['setfacl', '-m', 'u:%s:r--' % user, path],
-                                   stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, timeout=5)
-                except (OSError, subprocess.SubprocessError):
-                    pass
+        # The atomic replace makes the file owned by this service (the bridge
+        # runs as nuxel-bridge and cannot chown).  The permission owner is the
+        # unprivileged session user: portal.py runs as nuxel and writes the
+        # store (grants/revokes); nuxel-nfcd enforces the nfc grant.  Without
+        # an ACL for them the next portal read/revoke fails with EACCES
+        # ("Failed to read permissions for ...: Permission denied"), so the
+        # portal and the bridge disagree about the decision.  The bridge owns
+        # the file, so it can grant both identities access via setfacl.
+        for user in ('nuxel', 'nuxel-bridge'):
+            try:
+                subprocess.run(['setfacl', '-m', 'u:%s:rw-' % user, path],
+                               stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=5)
+            except (OSError, subprocess.SubprocessError):
+                pass
 
         # Update in-memory cache.  Session grants are tagged with the daemon
         # session that granted them and a monotonic start; they are never
@@ -2756,14 +2762,21 @@ class NuxelBridgeService(dbus.service.Object):
             upgraded to a persistent grant;
           * unknown/malformed durations are denied.
         """
-        # The shared store is authoritative for grants written after startup.
-        # In-process grants (used by embedded tests and by a caller that just
-        # received a portal verdict) are merged in, never erased, by a reload;
-        # an explicit revoke is the only way to remove one.
+        # The shared store is authoritative.  The permission authority (the
+        # portal, Settings, permD) writes/revokes the files; the bridge reloads
+        # them before every check.  A stale in-memory copy must NOT be merged
+        # back over the reloaded store: a portal-side revoke (RevokePermission)
+        # removes the record from disk and the old merge resurrected it, so a
+        # live-revoked microphone/camera stayed "granted".  In-memory grants
+        # are only kept for apps with no permission file at all (embedded
+        # tests / a store-less caller).
         in_memory = {app: dict(caps) for app, caps in
                      getattr(self, 'capability_grants', {}).items()}
         self.reload_grants()
         for app, caps in in_memory.items():
+            safe_id = str(app).replace('/', '_').replace('..', '_')
+            if os.path.exists(os.path.join(PERMISSIONS_DIR, safe_id + '.json')):
+                continue  # the on-disk store for this app is authoritative
             merged = self.capability_grants.setdefault(app, {})
             for cap, value in caps.items():
                 if cap not in merged and value != 'deny':
@@ -3617,6 +3630,83 @@ class NuxelBridgeService(dbus.service.Object):
             'size': rec['size'], 'taken': rec['taken'], 'mime': rec['mime'],
         }})
 
+    @dbus.service.method(INTERFACE_NAME, in_signature='ssss', out_signature='s')
+    def CameraCaptureFile(self, app_id, kind, mime, staged_name):
+        """Publish a finalized large capture (video) staged on disk.
+
+        Mission 15: the native GTK camera finalizes its MP4 in the shared
+        same-filesystem staging directory (root:nuxel 1770).  Sending the
+        whole clip in a D-Bus message exceeded the system bus
+        max_message_size (10 MB) beyond ~28 s of recording and killed the
+        client connection at save time.  This method carries only the staged
+        file NAME; the bridge validates the caller's app-bound capability,
+        the live camera/microphone privacy gates, the bare-name contract and
+        the file (regular, no symlink, bounded size) and then atomically
+        moves it into the canonical media store.
+        """
+        if not self._check_capability(app_id, 'camera:capture'):
+            return json.dumps({'success': False, 'error': 'Capability not granted: camera:capture',
+                               'error_code': 'PERMISSION_DENIED'})
+        try:
+            blocked = privacy_provider is None or privacy_provider.camera_capture_blocked()
+        except Exception:
+            logger.exception("Camera privacy policy unavailable")
+            blocked = True
+        if blocked:
+            return json.dumps({'success': False,
+                               'error': 'Camera privacy gate is blocking capture',
+                               'error_code': 'CAMERA_PRIVACY_BLOCKED'})
+        if kind != 'video':
+            return json.dumps({'success': False, 'error': 'Unsupported capture type'})
+        if not self._camera_recording_source(app_id):
+            return json.dumps({'success': False, 'error': 'Microphone unavailable or blocked',
+                               'error_code': 'MICROPHONE_BLOCKED'})
+        mime = str(mime or '').split(';', 1)[0].strip().lower()
+        if mime not in ('video/mp4', 'video/webm'):
+            return json.dumps({'success': False, 'error': 'Unsupported capture type'})
+        try:
+            path = self.media.staging_path(str(staged_name or ''))
+        except media_store.MediaStoreError as exc:
+            return json.dumps({'success': False, 'error': str(exc),
+                               'error_code': 'INVALID_STAGED_NAME'})
+        # The staged file must be authored by the unprivileged session user
+        # (the camera app's launch uid) and must not be a symlink: refuse a
+        # file planted by another local identity.
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return json.dumps({'success': False, 'error': 'staged capture not found',
+                               'error_code': 'NOT_FOUND'})
+        if not stat.S_ISREG(st.st_mode):
+            return json.dumps({'success': False, 'error': 'staged capture is not a regular file',
+                               'error_code': 'INVALID_STAGED_FILE'})
+        if st.st_uid not in self._camera_staging_uids():
+            return json.dumps({'success': False, 'error': 'staged capture owner not permitted',
+                               'error_code': 'PERMISSION_DENIED'})
+        try:
+            rec = self.media.save_staged(kind, str(staged_name or ''), mime=mime)
+        except media_store.MediaStoreError as exc:
+            return json.dumps({'success': False, 'error': str(exc), 'error_code': 'SAVE_FAILED'})
+        except Exception as exc:
+            logger.exception("CameraCaptureFile failed")
+            return json.dumps({'success': False, 'error': 'publish failed: %s' % str(exc)[:160]})
+        return json.dumps({'success': True, 'capture': {
+            'id': rec['id'], 'kind': rec['kind'], 'name': rec['name'], 'path': rec['path'],
+            'size': rec['size'], 'taken': rec['taken'], 'mime': rec['mime'],
+        }})
+
+    @staticmethod
+    def _camera_staging_uids():
+        """uids allowed to author a staged capture: the session user (nuxel)."""
+        uids = set()
+        for name in ('nuxel',):
+            try:
+                import pwd
+                uids.add(pwd.getpwnam(name).pw_uid)
+            except (KeyError, ImportError):
+                pass
+        return uids
+
     @dbus.service.method(INTERFACE_NAME, in_signature='sssssss', out_signature='s')
     def CameraCaptureMeta(self, app_id, capture_id, width, height, orientation, camera, duration=''):
         if not self._check_capability(app_id, 'camera:preview'):
@@ -3693,6 +3783,24 @@ def main():
         sys.exit(1)
     
     service = NuxelBridgeService(bus, OBJECT_PATH)
+    try:
+        # Mission 15: the root camera provider provisions the staging dir
+        # (root:nuxel 0770).  As a fallback (bridge started before any camera
+        # open) create it here; the bridge owns it then, and CameraCaptureFile
+        # still enforces that a staged file is a regular file authored by the
+        # session user.
+        try:
+            os.makedirs(service.media.staging_dir, mode=0o777, exist_ok=True)
+        except OSError:
+            pass
+        # Mission 15: bounded startup sweep of orphaned staged recordings left
+        # by a crashed/terminated camera app (regular files older than 1 h in
+        # the shared staging dir only; the canonical media store is untouched).
+        swept = service.media.sweep_staging()
+        if swept:
+            logger.info("camera staging sweep removed %d stale file(s)", swept)
+    except Exception:
+        logger.exception("camera staging sweep failed")
     logger.info("Nuxel Bridge running with portal integration...")
     
     loop = GLib.MainLoop()

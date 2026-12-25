@@ -859,12 +859,47 @@ def _install_shutdown_handlers():
             pass
 
 
+CAMERA_STAGING_DIR = os.environ.get("NUXEL_CAMERA_STAGING_DIR") or "/var/lib/nuxel/media/.staging"
+
+
+def ensure_camera_staging_dir(path=None):
+    """Provision the shared same-filesystem staging dir for long recordings.
+
+    Mission 15: the native GTK camera runs as the unprivileged session user
+    and cannot write into the root-owned media store.  The root provider
+    creates the staging directory ``root:nuxel 0770`` so the app can
+    finalize an MP4 there and the bridge can atomically move it into the
+    canonical store by name (CameraCaptureFile) without a giant D-Bus payload.
+    (No sticky bit: the bridge, a member of group nuxel, must be able to
+    rename/unlink the staged file when it atomically moves it into place.)
+    """
+    d = path or CAMERA_STAGING_DIR
+    try:
+        os.makedirs(d, mode=0o770, exist_ok=True)
+        try:
+            import grp
+            gid = grp.getgrnam("nuxel").gr_gid
+        except (KeyError, ImportError):
+            gid = -1
+        try:
+            st = os.stat(d)
+            if st.st_uid != 0 or (gid >= 0 and st.st_gid != gid):
+                os.chown(d, 0, gid if gid >= 0 else st.st_gid)
+            os.chmod(d, 0o770)
+        except OSError:
+            pass
+        return d
+    except OSError:
+        return None
+
+
 def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
                  frames=0, out=None, output_format="NV12",
                  scale_width=WIDTH, scale_height=HEIGHT,
                  orientation=None, calibration_path=DEFAULT_CALIBRATION_PATH,
                  role=None):
     _install_shutdown_handlers()
+    ensure_camera_staging_dir()
     # Fail closed on the root-owned privacy policy before any hardware is
     # touched (Mission 13: this gate now also covers the native engine path).
     if privacy_blocked():

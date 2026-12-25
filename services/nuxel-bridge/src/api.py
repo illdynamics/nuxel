@@ -1198,16 +1198,106 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             logger.warning('storage file read failed for %r: %s', path, exc)
             self._send_json({'success': False, 'error': str(exc)}, 404)
 
+    def _stream_media_file(self, target_path, mime):
+        """Send a media file with HTTP Range support (bounded streaming read)."""
+        if not target_path:
+            self._send_json({'success': False, 'error': 'capture not found'}, 404)
+            return
+        try:
+            size = os.path.getsize(target_path)
+            start, end = 0, size - 1
+            status = 200
+            rng = self.headers.get('Range') if hasattr(self, 'headers') else None
+            if rng and rng.startswith('bytes='):
+                spec = rng[6:].split(',', 1)[0].strip()
+                a, _, b = spec.partition('-')
+                try:
+                    if a:
+                        start = int(a)
+                        end = int(b) if b else size - 1
+                    elif b:
+                        start = max(0, size - int(b))
+                    if start < 0 or end < start or start >= size:
+                        raise ValueError
+                    end = min(end, size - 1)
+                    status = 206
+                except ValueError:
+                    self.send_response(416)
+                    self.send_header('Content-Range', 'bytes */%d' % size)
+                    self.end_headers()
+                    return
+            length = end - start + 1
+            self.send_response(status)
+            self.send_header('Content-Type', mime)
+            self.send_header('Content-Length', str(length))
+            self.send_header('Accept-Ranges', 'bytes')
+            self.send_header('Cache-Control', 'no-store')
+            origin = self.headers.get('Origin', '')
+            cors_origin = _get_cors_origin(origin if origin else None)
+            if cors_origin:
+                self.send_header('Access-Control-Allow-Origin', cors_origin)
+            if status == 206:
+                self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, end, size))
+            self.end_headers()
+            with open(target_path, 'rb') as fh:
+                fh.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = fh.read(min(262144, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except OSError as exc:
+            logger.warning('camera media read failed for %r: %s', target_path, exc)
+            self._send_json({'success': False, 'error': 'capture not found'}, 404)
+
+    def _query_session_token(self):
+        """Live per-session token supplied as ?t= (for <img>/<video> loads).
+
+        A media element cannot send an Authorization header, and WebKitGTK
+        stalls a <video> fed from a blob: URL (readyState 0, no error), so the
+        Gallery's video viewer streams the authenticated bytes directly from
+        the same-origin bridge proxy with the app-bound page token in ?t= —
+        the same one-purpose credential the Camera Web viewfinder uses.  The
+        token is still a real per-session app-bound token with its own
+        expiry; nothing static or anonymous is accepted.
+        """
+        try:
+            qs = parse_qs(urlparse(self.path).query)
+        except Exception:
+            return None
+        qt = (qs.get('t') or [''])[0]
+        if not qt:
+            return None
+        session = SESSION_TOKENS.get(qt)
+        if session is None:
+            return None
+        if session.get('expires', 0) < time.time():
+            SESSION_TOKENS.pop(qt, None)
+            return None
+        return session
+
     def _authorize_gallery_media(self, require_launcher=False):
         """Media bytes require bound Gallery identity and a declared storage role."""
+        from_query = False
         session = self._session_token()
+        if session is None:
+            session = self._query_session_token()
+            from_query = session is not None
         if not session or session.get('app_id') != 'org.nuxel.Photos':
             self._send_json({'success': False, 'error': 'gallery_identity_required'}, 403)
             return False
         if require_launcher and session.get('issuer') != 'nuxel-launcher':
             self._send_json({'success': False, 'error': 'gallery_launcher_required'}, 403)
             return False
-        if self._bind_identity('org.nuxel.Photos') is not None:
+        if from_query:
+            # A <video>/<img> load cannot send a header: prove the app identity
+            # against the same resolved app-bound session document.
+            if _keyring_api is None or _keyring_api.bind_request_identity(session, 'org.nuxel.Photos') is not None:
+                self._send_json({'success': False, 'error': 'gallery_identity_invalid'}, 403)
+                return False
+        elif self._bind_identity('org.nuxel.Photos') is not None:
             self._send_json({'success': False, 'error': 'gallery_identity_invalid'}, 403)
             return False
         entry, _ = self._lookup_registry_app('org.nuxel.Photos')
@@ -1291,9 +1381,13 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         if got is None:
             self._send_json({'success': False, 'error': 'capture not found'}, 404)
             return
-        rec, data = got
+        rec, _data = got
         mime = rec.get('mime') or mimetypes.guess_type(rec['name'])[0] or 'application/octet-stream'
-        self._send_bytes(data, mime, cache='no-store')
+        # Stream the finalized file straight from disk with HTTP Range support
+        # (never buffers a whole video in memory).  WebKitGTK's GStreamer video
+        # player issues Range requests while playing/seeking; answering them
+        # with a plain 200 broke playback partway through.
+        self._stream_media_file(rec.get('path'), mime)
 
     # One Camera Web viewfinder at a time.  WebKitGTK does not abort an
     # in-flight multipart <img> load when the page replaces src, so a
@@ -1793,7 +1887,15 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             if urlparse(self.path).path in ('/api/v1/camera/live', '/api/v1/camera/record/start',
                                             '/api/v1/camera/record/stop',
                                             '/api/v1/camera/record/status',
-                                            '/api/v1/camera/record/stream'):
+                                            '/api/v1/camera/record/stream',
+                                            # Gallery media bytes for <video>/<img> (WebKitGTK
+                                            # stalls blob: videos; the viewer streams the
+                                            # app-bound ?t= page token; _authorize_gallery_media
+                                            # still proves the Photos identity + storage role)
+                                            '/api/v1/gallery/camera-media',
+                                            '/api/v1/gallery/camera-thumbnail',
+                                            '/api/v1/storage/file',
+                                            '/api/v1/storage/thumbnail'):
                 qt = (parse_qs(urlparse(self.path).query).get('t') or [''])[0]
                 if qt:
                     session = SESSION_TOKENS.get(qt)

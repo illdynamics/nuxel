@@ -10,6 +10,7 @@ from pathlib import Path
 import tempfile
 import threading
 import time
+import uuid
 import os
 import subprocess
 import sys
@@ -44,6 +45,58 @@ ROLES = (
 )
 # Bound the in-memory base64 transfer well below the system bus message cap.
 MAX_CLIP = 32 * 1024 * 1024
+# Mission 15: the system bus max_message_size is 10 MB (org.nuxel.Bridge.conf),
+# so a finalized MP4 longer than ~28 s cannot travel as a base64 D-Bus string
+# (the bus closes the client connection).  Longer videos are written by the
+# GStreamer filesink straight into the shared same-filesystem staging directory
+# (root:nuxel 1770, provided by tmpfiles.d) and published by NAME through the
+# bridge's CameraCaptureFile D-Bus method (atomic os.replace, no payload, no
+# full-file copy).  The canonical media store bound is 512 MiB.
+STAGING_DIR = os.environ.get("NUXEL_CAMERA_STAGING_DIR") or "/var/lib/nuxel/media/.staging"
+MAX_STAGED_CLIP = 512 * 1024 * 1024
+
+
+def _staged_recording_target():
+    """Return (final_path, work_path, staged_name) for a new video recording.
+
+    The file is written to ``<nonce>.part`` in the shared staging directory and
+    renamed to ``<nonce>.mp4`` only after the muxer finalized the moov atom, so
+    the bridge never sees a half-written clip under a publishable name.  If the
+    staging directory is unavailable (e.g. host test-suite), return None and
+    the caller falls back to the in-memory base64 path.
+    """
+    try:
+        if not os.path.isdir(STAGING_DIR):
+            return None
+        # Bounded orphan sweep: a hard-killed app cannot clean its own staged
+        # clip; drop stale entries (> 1 h) so .staging never grows unbounded.
+        try:
+            now = time.time()
+            for nm in os.listdir(STAGING_DIR):
+                if not (nm.startswith("nuxel-cam-") and
+                        (nm.endswith(".part") or nm.endswith(".mp4"))):
+                    continue
+                p = os.path.join(STAGING_DIR, nm)
+                try:
+                    st = os.lstat(p)
+                except OSError:
+                    continue
+                if now - st.st_mtime > 3600 and os.path.isfile(p) and not os.path.islink(p):
+                    try:
+                        os.unlink(p)
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+        name = "nuxel-cam-" + uuid.uuid4().hex[:20]
+        final = os.path.join(STAGING_DIR, name + ".mp4")
+        work = os.path.join(STAGING_DIR, name + ".part")
+        # O_EXCL reservation: never reuse an existing staged path.
+        fd = os.open(work, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        os.close(fd)
+        return final, work, name + ".mp4"
+    except OSError:
+        return None
 
 # Never interpolate external names or paths into a gst-launch description.
 PREVIEW = (
@@ -125,15 +178,39 @@ def save(kind, data, *, width=None, height=None, orientation=None, camera=None, 
         raise RuntimeError(reply.get("error", "Could not save capture"))
     capture_name = reply["capture"]["name"]
     if kind == "video":
-        try:
-            # D-Bus signature sssssss: every argument must be a string, so the
-            # numeric width/height from the role table are stringified here.
-            bridge_call("CameraCaptureMeta", capture_name, str(width or ""), str(height or ""),
-                        str(orientation or "portrait"), str(camera or ""), str(duration or 0))
-        except Exception:
-            # The completed MP4 is already atomically published; metadata is
-            # best-effort and must not turn a valid recording into a failure.
-            pass
+        _update_video_meta(capture_name, width=width, height=height, orientation=orientation,
+                           camera=camera, duration=duration)
+    return capture_name
+
+
+def _update_video_meta(capture_name, *, width=None, height=None, orientation=None,
+                       camera=None, duration=None):
+    try:
+        # D-Bus signature sssssss: every argument must be a string, so the
+        # numeric width/height from the role table are stringified here.
+        bridge_call("CameraCaptureMeta", capture_name, str(width or ""), str(height or ""),
+                    str(orientation or "portrait"), str(camera or ""), str(duration or 0))
+    except Exception:
+        # The completed MP4 is already atomically published; metadata is
+        # best-effort and must not turn a valid recording into a failure.
+        pass
+
+
+def save_staged_video(staged_name, *, width=None, height=None, orientation=None,
+                      camera=None, duration=None):
+    """Publish a finalized staged MP4 by NAME (bounded D-Bus message).
+
+    The bridge validates the app-bound camera:capture capability, the live
+    privacy/microphone gates, the bare staged name and the file itself, then
+    atomically moves it into the canonical media store.  Nothing but the name
+    crosses D-Bus, so long recordings never exceed the 10 MB bus limit.
+    """
+    reply = bridge_call("CameraCaptureFile", "video", "video/mp4", str(staged_name))
+    if not reply.get("success"):
+        raise RuntimeError(reply.get("error") or reply.get("error_code") or "Could not save capture")
+    capture_name = reply["capture"]["name"]
+    _update_video_meta(capture_name, width=width, height=height, orientation=orientation,
+                       camera=camera, duration=duration)
     return capture_name
 
 
@@ -269,6 +346,8 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         self._stream = self._temp = self._frame = None
         self._poll_id = 0
         self._recording = self._finishing = self._pending = False
+        self._staged = None            # (final_path, work_path, staged_name)
+        self._rec_started = 0.0         # recording start (not preview start)
         self._unverified_wake = False
         self._status_id = GLib.timeout_add_seconds(15, self._refresh_status_line)
         self.connect("close-request", self._on_close)
@@ -431,6 +510,27 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                 GLib.idle_add(deliver, result, None)
         threading.Thread(target=worker, daemon=True).start()
 
+    def _async_staged(self, work, done, failed):
+        """Run a staged publication in a worker; a refusal calls failed()."""
+        generation = self._generation
+
+        def deliver(value, error):
+            if self._generation == generation:
+                if error:
+                    failed(error)
+                else:
+                    done(value)
+            return False
+
+        def worker():
+            try:
+                result = work()
+            except Exception as exc:
+                GLib.idle_add(deliver, None, str(exc) or "Camera operation failed")
+            else:
+                GLib.idle_add(deliver, result, None)
+        threading.Thread(target=worker, daemon=True).start()
+
     def _request(self, record):
         self._stop_stream()
         self._pending = True
@@ -457,14 +557,24 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             self._stream = Gst.parse_launch(PREVIEW + (RECORD if mic else ""))
             self._stream.get_by_name("camera").set_property("target-object", STREAM_NODE)
             if mic:
-                self._temp = tempfile.TemporaryDirectory(prefix="nuxel-camera-")
-                self._file = Path(self._temp.name) / "clip.mp4"
+                # Mission 15: prefer the same-filesystem staging dir so long
+                # clips are published by name (CameraCaptureFile) rather than
+                # as an oversized base64 D-Bus message.  Small hosts without
+                # the staging dir keep the legacy in-memory path.
+                self._staged = _staged_recording_target()
+                if self._staged is not None:
+                    _final, work, _name = self._staged
+                    self._file = Path(work)
+                else:
+                    self._temp = tempfile.TemporaryDirectory(prefix="nuxel-camera-")
+                    self._file = Path(self._temp.name) / "clip.mp4"
                 self._stream.get_by_name("clip").set_property("location", str(self._file))
                 self._stream.get_by_name("mic").set_property("device", mic)
             self._frames = self._stream.get_by_name("frames")
             if self._stream.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
                 raise RuntimeError("Could not start camera stream")
             self._last_frame = self._started = self._checked = time.monotonic()
+            self._rec_started = self._started
             self._checking = False
             self._poll_id = GLib.timeout_add(50, self._poll)
             self._message.set_text("Waiting for camera frames…")
@@ -491,10 +601,35 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             if not self._finishing or self._frame is None:
                 raise RuntimeError("Camera ended before recording finished")
             self._stream.set_state(gst.State.NULL)
+            staged = self._staged
+            if staged is not None:
+                # Staged publication: finalize the muxed file under its
+                # publishable name, then hand the bridge ONLY the name.
+                _final, work, staged_name = staged
+                try:
+                    if not os.path.isfile(work) or os.path.getsize(work) > MAX_STAGED_CLIP:
+                        raise RuntimeError("Invalid clip size")
+                    os.chmod(work, 0o640)
+                    os.replace(work, _final)
+                except OSError as exc:
+                    raise RuntimeError("Could not finalize recording: %s" % exc)
+                duration = max(0.0, time.monotonic() - self._rec_started)
+                role = self._role or "rear_main"
+                size = jpeg_size(self._frame or b"")
+                if size:
+                    width, height = size
+                else:
+                    width, height = 1080, 1920
+                orientation = "portrait" if height >= width else "landscape"
+                self._stop_stream(keep_staged=True)
+                self._save_video_staged(staged_name, width=width, height=height,
+                                        orientation=orientation, camera=role,
+                                        duration=duration)
+                return False
             if not self._file.is_file() or self._file.stat().st_size > MAX_CLIP:
                 raise RuntimeError("Invalid clip size")
             data = self._file.read_bytes()
-            duration = max(0.0, time.monotonic() - self._started)
+            duration = max(0.0, time.monotonic() - self._rec_started)
             role = self._role or "rear_main"
             # The real delivered geometry comes from the processed frame the
             # encoder consumed (the same NV12/I420 tee source the preview uses);
@@ -524,7 +659,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             self._last_frame = now
             self._buttons()
             if not self._pending:
-                self._message.set_text(("Recording with microphone  %ds" % (now - self._started))
+                self._message.set_text(("Recording with microphone  %ds" % (now - self._rec_started))
                                       if self._recording else "Live preview")
         if now - self._last_frame > 5:
             raise RuntimeError("Camera frames stalled")
@@ -535,8 +670,13 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             self._async(lambda: live_source(self._recording), self._policy_checked)
         if now - self._checked > 5:
             raise RuntimeError("Privacy check timed out")
-        if self._recording and (now - self._started > 75 or
-                                (self._file.exists() and self._file.stat().st_size > MAX_CLIP - 2097152)):
+        if self._recording and self._staged is not None:
+            if (now - self._rec_started > 90 or
+                    (self._file.exists() and self._file.stat().st_size > MAX_STAGED_CLIP - 2097152)):
+                self._toggle_video()
+        elif self._recording and (now - self._rec_started > 75 or
+                                  (self._file.exists() and
+                                   self._file.stat().st_size > MAX_CLIP - 2097152)):
             self._toggle_video()
         return True
 
@@ -579,6 +719,41 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             self._buttons()
             self._message.set_text("Saved " + name)
         self._async(lambda: save(kind, data, **meta), saved)
+
+    def _save_video_staged(self, staged_name, **meta):
+        self._pending = True
+        self._buttons()
+        self._message.set_text("Saving…")
+
+        def saved(name):
+            self._pending = False
+            self._buttons()
+            self._message.set_text("Saved " + name)
+
+        def failed(text):
+            # The staged clip is still on disk if the bridge refused it; leave
+            # the message truthful and clean the orphan staging file.
+            try:
+                self._discard_staged_work()
+            except Exception:
+                pass
+            self._fail(text)
+
+        self._async_staged(lambda: save_staged_video(staged_name, **meta), saved, failed)
+
+    def _discard_staged_work(self):
+        """Remove a staged clip that was never published (cancel/cleanup)."""
+        staged = getattr(self, "_staged", None)
+        if not staged:
+            return
+        _final, work, _name = staged
+        for p in (work, _final):
+            try:
+                if os.path.isfile(p):
+                    os.unlink(p)
+            except OSError:
+                pass
+        self._staged = None
 
     def _toggle_video(self, *_):
         if not self._recording:
@@ -642,7 +817,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         self._stop_stream()
         return False
 
-    def _stop_stream(self):
+    def _stop_stream(self, keep_staged=False):
         self._generation += 1
         if self._poll_id:
             GLib.source_remove(self._poll_id)
@@ -653,6 +828,10 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         if self._temp:
             self._temp.cleanup()
             self._temp = None
+        if not keep_staged:
+            # An aborted/cancelled/failed recording must not leave an orphan
+            # staged file behind; a published one was already moved out.
+            self._discard_staged_work()
         self._frame = self._frames = None
         self._verified = False
         self._picture.set_paintable(None)

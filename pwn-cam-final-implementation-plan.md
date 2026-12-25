@@ -1096,3 +1096,31 @@ physical A/V event (owner clap in front of the camera, or move the stimulus
 display fully into frame) to measure offset/drift, then verify Gallery video
 playback, the permission/recovery matrix and regressions before claiming
 MISSION_15_PASS.
+
+## 2026-12-25 (afternoon) — Mission 15 remaining work result
+
+Implemented and deployed (source == device):
+- **GTK long-recording blocker:** same-filesystem staging `/var/lib/nuxel/media/.staging`
+  (root:nuxel 0770; provider + tmpfiles) → `CameraCaptureFile` D-Bus (name only)
+  → `MediaStore.save_staged` (atomic os.replace, no D-Bus payload, no full-file
+  copy); GTK records to `<nonce>.part` → `<nonce>.mp4`, chmod 0640, orphan sweep
+  >1 h; auto-stop counted from recording start.  Verified GTK 69.71 s clip.
+- **Rear moving-scene videos (GTK app):** rear_main 18.61 s · rear_wide 19.17 s
+  (+33.74 s retry) · rear_tele 36.84 s — motion quantified per block, mic audio.
+- **Gallery video:** `photos.js directVideoUrl()` (same-origin `?t=` page-token
+  URL since WebKitGTK stalls `blob:` video), `api.py` `_stream_media_file`
+  HTTP Range for `/gallery/camera-media`, `?t=` accepted for gallery media
+  routes with Photos+launcher identity.  Thumbnails/metadata/auth verified.
+  Playback starts but stalls partway in the long-lived launcher WebProcess —
+  the one remaining functional blocker.
+- **Privacy / recovery:** camera & mic deny, restore, live revocation, cancel,
+  SIGKILL, recovery recording verified; fixed permission-store ACL after bridge
+  persist and stopped in-memory grants resurrecting portal revokes.
+- **Deferred_owner_authorized (Mission 17):** A/V offset, 60 s drift, repeated
+  ten-combination matrix, exhaustive extended recording, 300 s sustained, final
+  performance qualification; Mission 12 daylight optics remains separate.
+
+Next: fix the WebKitGTK media stall in the long-lived launcher process (e.g.
+recycle the WebProcess before a Gallery video session, or route playback to the
+native player), then Mission 17 qualification (owner-authorized gates).
+See `docs/camera/mission15-video-audio-acceptance.md` and the run ledger.

@@ -185,6 +185,31 @@
     return URL.createObjectURL(await response.blob());
   }
 
+  /* WebKitGTK 2.54 stalls a <video> whose src is a blob: URL (readyState 0,
+     networkState LOADING, no error) while the very same bytes play normally
+     from an HTTP URL.  For video the viewer therefore streams the
+     authenticated media directly from the same-origin bridge proxy, passing
+     the app-bound page token in ?t= (the one-purpose credential the Camera
+     Web viewfinder already uses; the bridge still verifies the Photos
+     identity, the launcher issuer and the declared storage role). */
+  async function directVideoUrl(item) {
+    var bridge = window.NuxelBridge;
+    if (!bridge) return null;
+    var token = '';
+    try { if (typeof bridge._pageToken === 'function') token = await bridge._pageToken(); } catch (e) { token = ''; }
+    if (!token) token = bridge._pageBoundToken || bridge.token || '';
+    if (!token) return null;
+    var path;
+    if (item.source === 'camera') {
+      if (!item.cameraId) return null;
+      path = '/api/v1/gallery/camera-media?id=' + encodeURIComponent(item.cameraId);
+    } else {
+      if (!item.path) return null;
+      path = '/api/v1/storage/file?path=' + encodeURIComponent(item.path);
+    }
+    return path + '&t=' + encodeURIComponent(token);
+  }
+
   function loadImage(img, item, thumbnail) {
     mediaUrlWithRetry(item, thumbnail).then(function (url) {
       if (!url || !img.isConnected) { if (url && url.startsWith('blob:')) URL.revokeObjectURL(url); return; }
@@ -522,7 +547,14 @@
     document.getElementById('delete').disabled = item.source === 'camera';
     els.viewerMedia.innerHTML = '<div class="noimg">loading…</div>';
     var url = null;
-    try { url = await mediaUrlWithRetry(item, false); } catch (e) { /* show per-item error below */ }
+    if (item.kind === 'video') {
+      // Video streams from the same-origin bridge URL (?t= page token); the
+      // blob: path is only a fallback because WebKitGTK stalls blob videos.
+      try { url = await directVideoUrl(item); } catch (e) { url = null; }
+    }
+    if (!url) {
+      try { url = await mediaUrlWithRetry(item, false); } catch (e) { /* show per-item error below */ }
+    }
     els.viewerMedia.innerHTML = '';
     if (url) {
       els.viewerMedia.appendChild(mediaEl(item, url, true));

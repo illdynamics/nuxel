@@ -5,6 +5,10 @@ Replaces the historical ``localStorage`` photo database with real files on disk:
 * canonical media root (default ``/var/lib/nuxel/media``, overridable via
   ``NUXEL_MEDIA_DIR`` so the host test-suite and the device agree on one layout);
 * photos -> ``<root>/pictures/Nuxel Camera/``, videos -> ``<root>/videos/Nuxel Camera/``;
+* independent sandboxed camera apps (e.g. Flatpak GNOME Snapshot) write
+  straight into user XDG dirs (``$XDG_PICTURES_DIR/Camera``,
+  ``$XDG_VIDEOS_DIR/Camera``); those directories are scanned in place so their
+  genuine captures appear in the Gallery without copying bytes;
 * atomic write (temp file in the SAME directory -> fsync -> rename) so a crash or
   out-of-space can never leave a half file indexed as finished;
 * collision-safe ISO filenames, a rebuildable ``media-index.json`` (reconciled by
@@ -21,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import time
 import uuid
 
@@ -36,6 +41,50 @@ _MEDIA_KIND = {"photo", "video"}
 
 def _default_root() -> str:
     return os.environ.get("NUXEL_MEDIA_DIR") or "/var/lib/nuxel/media"
+
+
+def _default_staging_dir() -> str:
+    """Same-filesystem staging directory for large (video) captures.
+
+    The native GTK camera runs as the unprivileged session user and cannot
+    write into the canonical root; it finalizes its MP4 in this shared
+    ``root:nuxel 1770`` directory (provided by tmpfiles.d) and then asks the
+    bridge to publish it by name over D-Bus.  Publishing is an atomic
+    ``os.replace`` in the same directory tree — no base64 IPC payload and no
+    full-file copy in memory.  Overridable for the host test-suite.
+    """
+    override = os.environ.get("NUXEL_CAMERA_STAGING_DIR")
+    if override:
+        return os.path.abspath(override)
+    return os.path.join(_default_root(), ".staging")
+
+
+def _default_user_roots() -> list:
+    """User XDG camera directories written by independent sandboxed apps.
+
+    Flatpak camera applications (GNOME Snapshot, COSMIC Camera, ...) save real
+    captures straight into ``$XDG_PICTURES_DIR/Camera`` / ``$XDG_VIDEOS_DIR/
+    Camera`` inside the user's home — never through this bridge's canonical
+    root.  Discover those directories under ``/home/*/Pictures/Camera`` and
+    ``/home/*/Videos/Camera`` (override with ``NUXEL_USER_MEDIA_ROOTS``, a
+    colon-separated list of explicit directories) so their genuine media is
+    indexed in place by the Gallery.
+    """
+    override = os.environ.get("NUXEL_USER_MEDIA_ROOTS")
+    if override:
+        return [p for p in override.split(":") if p.strip()]
+    roots = []
+    try:
+        homes = sorted(os.listdir("/home"))
+    except OSError:
+        homes = []
+    for user in homes:
+        base = os.path.join("/home", user)
+        for sub in ("Pictures/Camera", "Videos/Camera"):
+            d = os.path.join(base, sub)
+            if os.path.isdir(d):
+                roots.append(d)
+    return roots
 
 
 def _utc_iso(ts: float | None = None) -> str:
@@ -59,6 +108,8 @@ class MediaStore:
         self.photo_dir = os.path.join(self.root, "pictures", "Nuxel Camera")
         self.video_dir = os.path.join(self.root, "videos", "Nuxel Camera")
         self.index_path = os.path.join(self.root, "media-index.json")
+        self.user_roots = _default_user_roots()
+        self.staging_dir = _default_staging_dir()
 
     # ---- low-level helpers -------------------------------------------------
     def _dir_for(self, kind: str) -> str:
@@ -91,7 +142,15 @@ class MediaStore:
         The on-disk files are the source of truth; the index JSON is a cache.
         """
         records = []
-        for kind, d in (("photo", self.photo_dir), ("video", self.video_dir)):
+        dirs = [("photo", self.photo_dir), ("video", self.video_dir)]
+        canon_real = {os.path.realpath(p) for _, p in dirs}
+        for d in self.user_roots:
+            if os.path.realpath(d) in canon_real:
+                continue
+            kind = "video" if os.sep + "Videos" + os.sep in d else "photo"
+            dirs.append((kind, d))
+        seen_ids = set()
+        for kind, d in dirs:
             try:
                 names = os.listdir(d)
             except OSError:
@@ -109,6 +168,9 @@ class MediaStore:
                     continue
                 if kind == "video" and ext not in VIDEO_EXTS:
                     continue
+                if name in seen_ids:
+                    continue
+                seen_ids.add(name)
                 records.append({
                     "id": name,
                     "kind": kind,
@@ -140,6 +202,10 @@ class MediaStore:
     # ---- public API --------------------------------------------------------
     def reconcile(self) -> list:
         """Return records reconciled with the filesystem; refresh the index cache."""
+        try:
+            os.makedirs(self.root, exist_ok=True)
+        except OSError:
+            pass
         records = self._scan()
         by_path = {r["path"]: r for r in records}
         meta = self._read_index().get("records", {})
@@ -220,6 +286,179 @@ class MediaStore:
         }
         self._write_index(index)
         return rec
+
+    # ---- staged large-video publication (Mission 15) ----------------------
+    STAGED_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+    def staging_path(self, name: str) -> str:
+        """Resolve a caller-supplied staged file name inside the staging dir.
+
+        Only a bare file name is accepted (no separators, no '..', no leading
+        dot) and the resolved path must remain inside staging_dir.  Symlinks
+        are rejected by the caller's O_NOFOLLOW open + fstat.
+        """
+        if not isinstance(name, str) or not self.STAGED_NAME_RE.match(name):
+            raise MediaStoreError("invalid staged name")
+        base = os.path.realpath(self.staging_dir)
+        cand = os.path.join(base, name)
+        if os.path.realpath(os.path.dirname(cand)) != base:
+            raise MediaStoreError("staged path escapes staging dir")
+        return cand
+
+    @staticmethod
+    def _hash_file_stream(path: str, limit: int) -> tuple[str, int]:
+        digest = hashlib.sha256()
+        total = 0
+        with open(path, "rb") as fh:
+            while True:
+                chunk = fh.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > limit:
+                    raise MediaStoreError("staged file exceeds size cap")
+                digest.update(chunk)
+        return digest.hexdigest(), total
+
+    def save_staged(self, kind: str, name: str, *, mime: str | None = None,
+                    width=None, height=None, orientation=None, camera=None,
+                    duration=None, taken: float | None = None) -> dict:
+        """Atomically publish an already-finalized file from the staging dir.
+
+        The bytes never travel through IPC: the native app writes the MP4 in
+        the staging directory (same filesystem as the media store), the bridge
+        validates it (bare name, regular file, no symlink, bounded size),
+        hashes it in 1 MiB chunks and moves it into the canonical media folder
+        with os.replace() — atomic, no full-file buffer, no extra copy.
+        """
+        if kind not in _MEDIA_KIND:
+            raise MediaStoreError("unknown media kind %r" % kind)
+        if kind != "video":
+            raise MediaStoreError("staged publication is for bounded video only")
+        cap = MAX_VIDEO_BYTES
+        src = self.staging_path(name)
+
+        # O_NOFOLLOW rejects symlinks; the fstat verifies a regular file and
+        # its exact size before any bytes are read.
+        try:
+            fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        except OSError as exc:
+            raise MediaStoreError("staged file unavailable: %s" % exc) from exc
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise MediaStoreError("staged entry is not a regular file")
+            if st.st_size <= 0 or st.st_size > cap:
+                raise MediaStoreError("staged file size out of bounds (%d)" % st.st_size)
+        finally:
+            os.close(fd)
+
+        digest, total = self._hash_file_stream(src, cap)
+        self._ensure_dirs()
+        d = self._dir_for(kind)
+        ext = self._ext_for(kind, mime)
+        stamp = _utc_iso(taken)
+        candidate = "nuxel-%s-%s%s" % (stamp, digest[:10], ext)
+        final = os.path.join(d, candidate)
+        n = 0
+        while os.path.exists(final):
+            n += 1
+            final = os.path.join(d, "nuxel-%s-%s-%d%s" % (stamp, digest[:10], n, ext))
+
+        try:
+            os.chmod(src, 0o640)
+        except OSError:
+            pass
+        try:
+            os.replace(src, final)          # atomic when same filesystem
+        except OSError:
+            # Cross-device fallback: bounded streaming copy into the canonical
+            # dir's own .part then atomic rename (never an in-memory buffer).
+            tmp = final + ".part"
+            try:
+                with open(src, "rb") as rf, open(tmp, "wb") as wf:
+                    while True:
+                        chunk = rf.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        wf.write(chunk)
+                    wf.flush()
+                    os.fsync(wf.fileno())
+                os.chmod(tmp, 0o640)
+                os.replace(tmp, final)
+            except OSError as exc:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise MediaStoreError("publish failed: %s" % exc) from exc
+            try:
+                os.unlink(src)
+            except OSError:
+                pass
+        try:
+            dfd = os.open(d, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+        except OSError:
+            pass
+
+        rec = {
+            "id": os.path.basename(final),
+            "kind": kind,
+            "name": os.path.basename(final),
+            "path": final,
+            "size": total,
+            "mtime": taken or time.time(),
+            "taken": taken or time.time(),
+            "sha256": digest,
+            "mime": mime,
+            "width": width,
+            "height": height,
+            "orientation": orientation,
+            "camera": camera,
+            "duration": duration,
+        }
+        index = self._read_index()
+        records = index.setdefault("records", {})
+        records[rec["id"]] = {
+            "kind": kind, "size": rec["size"], "mtime": rec["mtime"],
+            "width": width, "height": height, "orientation": orientation,
+            "camera": camera, "duration": duration, "mime": mime,
+        }
+        self._write_index(index)
+        return rec
+
+    def sweep_staging(self, max_age: float = 3600.0) -> int:
+        """Remove stale staged files left by a crashed/terminated recorder.
+
+        Bounded: only regular files in the staging directory older than
+        max_age seconds are unlinked; never touches the canonical media dirs.
+        """
+        removed = 0
+        try:
+            names = os.listdir(self.staging_dir)
+        except OSError:
+            return 0
+        now = time.time()
+        for nm in names:
+            p = os.path.join(self.staging_dir, nm)
+            try:
+                st = os.lstat(p)
+            except OSError:
+                continue
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            if now - st.st_mtime < max_age:
+                continue
+            try:
+                os.unlink(p)
+                removed += 1
+            except OSError:
+                pass
+        return removed
 
     def update_meta(self, media_id: str, *, width=None, height=None,
                     orientation=None, camera=None, duration=None) -> dict | None:

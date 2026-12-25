@@ -1832,3 +1832,83 @@ after launch; app auto-stops at 75 s from stream start), 300 s sustained,
 Gallery video playback/seek/persistence, denial/revocation/recovery matrix,
 M13/M14 regressions, perf metrics.  See
 `docs/camera/mission15-video-audio-acceptance.md`.
+
+## 2026-12-25 (afternoon) — Mission 15: GTK long-recording blocker destroyed, rear moving-scene videos, Gallery + privacy fixes (BLOCKED on one gate)
+
+**MISSION_15_BLOCKED** (one remaining functional blocker: Gallery in-app `<video>`
+playback stalls in the long-lived launcher WebKitGTK WebProcess; everything else
+in §02–§05 is implemented and evidenced this run).  Mission 13 PASS + Mission 14
+functional qualification retained.  Kernel `4.14.253-g73727632c863-dirty #18`,
+boot `1f103c82-cf2d-4737-b675-cbc9b9342752`; **reboots 0, flashes 0**.
+
+**GTK long-recording blocker = destroyed (Mission 15 §03).**  Root cause: the
+finalized MP4 crossed the system bus as a base64 `CameraCapture` string;
+`/etc/dbus-1/system.d/org.nuxel.Bridge.conf` sets `max_message_size=10000000`
+and beyond ~28 s dbus-daemon closed the client connection
+(`g-io-error-quark: connection is closed (18)`) so the app crashed at stop with
+no file.  Fix: same-filesystem staging dir `/var/lib/nuxel/media/.staging`
+(root:nuxel 0770, provisioned by `nuxel_camera_provider.py` + tmpfiles.d) →
+GStreamer filesink writes `<nonce>.part` → rename `<nonce>.mp4` → bridge
+`CameraCaptureFile` D-Bus method → `MediaStore.save_staged()` (bare-name,
+O_NOFOLLOW, regular file, owner uid nuxel, bounded size, streaming sha256,
+atomic os.replace).  GTK auto-stop is now counted from recording start (90 s).
+Evidence: GTK 69.71 s clip `nuxel-20261225T124316Z-7cb0f47649.mp4` (18.5 MB,
+h264 1080x1920 + aac 48 kHz stereo, decode 0, 1678/3268 packets, 0
+non-monotonic PTS, audio peak −1.8 dB / RMS −39.7 dB, metadata, mode 0640),
+app stayed alive, "Saved …" shown, file in the canonical store.
+
+**Three rear moving-scene videos (GTK app, owner turned the handset):**
+rear_main `…124529Z-9e21df0e17.mp4` 18.61 s (frame-diff mean 0.535, 106/553
+pairs > 1.0, block-max mean 36.3) · rear_wide `…124745Z-7dda99a2f0.mp4` 19.17 s
+(block-max 11.5, localised motion; 1 retry `…124927Z-1e0714b849.mp4` 33.74 s) ·
+rear_tele `…125139Z-871dce20d7.mp4` 36.84 s (frame-diff 0.286, 38/1097 pairs
+> 1.0, block-max 17.0).  All: H.264 1080x1920 + AAC 48 kHz stereo, decode 0,
+monotonic PTS, genuine mic audio (mean −36…−39 dB), `camera` metadata; frame
+movement quantified per 12x12 block (the dark scene makes the frame-mean
+understate real motion).
+
+**Gallery (§04).**  Camera videos appear automatically; thumbnails JPEG OK;
+metadata; auth (bearer: 200, anon 401, other app 403; `?t=` page token: Photos
+200, other 403, anon 401).  New: `photos.js` `directVideoUrl()` streams
+same-origin `…/gallery/camera-media?…&t=` (WebKitGTK stalls `blob:` videos at
+readyState 0) and `api.py` `_stream_media_file()` adds HTTP Range (206) to
+`/gallery/camera-media`.  Viewer: `<video>` loads (readyState 4, duration 18.597,
+1080x1920, unmuted), play/pause/resume advance currentTime.  **Remaining
+blocker:** in the long-lived launcher WebProcess playback stalls partway
+(currentTime frozen at 7.6 s with `buffered.end = duration`; a seek errors) —
+a fresh standalone WebKitGTK process plays the same HTTP URL to the end.  Four
+approaches tried and documented in the acceptance doc.
+
+**Privacy / recovery (§05).**  Verified: camera denied → "Permission denied for
+camera:capture" (no preview/recording); restore → live preview; microphone
+denied → "Permission denied for microphone"; live revocation during recording →
+"Camera unavailable or permission revoked", staged file removed, nothing
+published; cancel (close during recording) → staged removed, 0 PipeWire camera
+links; SIGKILL during recording → no orphan encoder, 0 camera links, orphan
+`.part` never published (swept >1 h; cleaned); subsequent recording OK
+(`…132020Z-c53198e321.mp4` 26.99 s).  Fixed two permission-store defects found
+here: `bridge.py _persist_grant` now always sets ACL u:nuxel/u:nuxel-bridge rw
+(portal had `EACCES` on the replaced nuxel-camera.json), and `_check_capability`
+no longer merges the stale in-memory snapshot over the reloaded store (portal
+revokes were being resurrected).
+
+**Source == device (sha256 prefix):** api.py `a12ee0b4f1048bed` · bridge.py
+`7549ec1a444c01b4` · media_store.py `efe9fc03ea0a29d5` ·
+nuxel_camera_native.py `92f88f5273268f87` · nuxel_camera_provider.py
+`32a651e2672b4676` · photos.js `8b7222a0437e3d8d` · photos/index.html
+`9cec7f8cb30fdabe` · photos/sw.js `1550aa473d4f2330` ·
+tmpfiles-nuxel-portal-doc.conf `974d8f588209fd25`.  Rollback snapshot:
+`/root/nuxel-camera-rollback/mission15b-20261225/`.
+
+**Deferred (owner-authorized, Mission 17):** precise physical A/V offset,
+60 s A/V drift, repeated ten-combination matrix, exhaustive extended recording,
+300 s sustained, final performance qualification, Mission 12 daylight optics —
+`DEFERRED_OWNER_AUTHORIZED`.
+
+Services: all active (nuxel-bridge, nuxel-http-bridge, nuxel-camera-provider,
+nuxel-portal, nuxel-wayland, nuxel-notifications, nuxel-web, nuxel-audio-session,
+NetworkManager, ModemManager, nuxel-ssp-bridge; pipewire/pipewire-pulse running
+as session processes); 0 failed units; wifi up; Snapshot installed; camera role
+restored to rear_main; no camera consumer (0 PipeWire links); all test apps
+closed; permission files restored to their pre-test content.  See
+`docs/camera/mission15-video-audio-acceptance.md` and the run ledger.
