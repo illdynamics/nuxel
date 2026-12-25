@@ -294,6 +294,8 @@ def targets_for(source: str):
         return [("/usr/bin/nuxel-firewall", 0o755)]
     if source == "services/nuxel-sound/nuxel-usb-audio":
         return [("/usr/libexec/nuxel/nuxel-usb-audio", 0o755)]
+    if source == "services/nuxel-incoming-call/present-phone.py":
+        return [("/usr/libexec/nuxel/nuxel-present-incoming-phone", 0o755)]
     if source == "services/nuxel-incoming-call/nuxel-incoming-call-watch.service":
         return [("/etc/systemd/system/nuxel-incoming-call-watch.service", 0o644)]
     if source.startswith("services/nuxel-sound/"):

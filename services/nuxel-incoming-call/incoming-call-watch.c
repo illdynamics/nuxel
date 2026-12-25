@@ -17,7 +17,8 @@
  *     ringtone (WAV), with a 425 Hz cadence as a missing-asset/player fallback,
  *     until the offer ends or is answered/rejected;
  *   - posts a freedesktop notification (org.freedesktop.Notifications) and
- *     leaves answering to the restricted lockscreen controls.
+ *     uses the authenticated Home launcher to present Phone when unlocked;
+ *     leaves answering on the locked device to restricted lockscreen controls.
  *
  * It never touches SIP/RTP and never answers a call by itself.  If audio or
  * notifications are unavailable it degrades silently (logged once).
@@ -47,6 +48,7 @@
 #define RING_WAV "/usr/share/nuxel/assets/nuxel-wonky-ringtone.wav"
 #define RING_PLAYER "/usr/bin/pw-play"
 #define RING_WORKER "/usr/libexec/nuxel/nuxel-incoming-call-watch"
+#define PHONE_PRESENTER "/usr/libexec/nuxel/nuxel-present-incoming-phone"
 
 #define RING_FREQ_HZ  425.0
 #define RING_AMP      6000
@@ -67,6 +69,15 @@ typedef struct {
     gboolean subscribed;
     gboolean ringing;
     gboolean call_active;
+    guint offer_id;
+    guint presented_id;
+    guint presentation_id;
+    guint presentation_generation;
+    GPid presentation_pid;
+    gint64 presentation_retry_at;
+    gboolean reconcile_inflight;
+    gboolean reconcile_again;
+    guint radio_generation;
     gboolean logged_pa;
     gboolean logged_note;
     guint64 ring_step;
@@ -229,8 +240,8 @@ static void notify_post(void)
         }
         g_clear_error(&e);
     }
-    /* Never launch an unrestricted native window over the lockscreen.
-     * Home owns the restricted Answer/End surface. */
+    /* Native presentation is separately lock-gated. Home owns the restricted
+     * Answer/End surface while locked. */
 }
 
 static void notify_clear(void)
@@ -264,46 +275,132 @@ static void media_changed(GDBusConnection *c, const char *s, const char *p,
     g_variant_unref(props);
 }
 
-/* ---- radio signals ---- */
+/* ---- authoritative call snapshots and presentation ---- */
+static void reconcile(void);
 
-/* Reconcile real offers from the complete Radio1 call set. Outbound
- * alerting must not ring locally; an answered incoming call also owns audio.
- * Notifications are withdrawn when the last real offer ends. */
+static void presentation_done(GPid pid, gint status, gpointer user)
+{
+    (void)user;
+    if (W.presentation_pid == pid) {
+        W.presentation_pid = 0;
+        if (W.presentation_generation == W.radio_generation &&
+            W.presentation_id == W.offer_id &&
+            g_spawn_check_wait_status(status, NULL))
+            W.presented_id = W.presentation_id;
+        W.presentation_retry_at = g_get_monotonic_time() + 3000000;
+    }
+    g_spawn_close_pid(pid);
+}
+
+static void present_offer(void)
+{
+    if (!W.offer_id || W.presented_id == W.offer_id || W.presentation_pid ||
+        g_get_monotonic_time() < W.presentation_retry_at) return;
+    gchar *id = g_strdup_printf("%u", W.offer_id);
+    gchar *argv[] = { PHONE_PRESENTER, id, NULL };
+    GError *error = NULL;
+    W.presentation_id = W.offer_id;
+    W.presentation_generation = W.radio_generation;
+    if (g_spawn_async(NULL, argv, NULL, G_SPAWN_DO_NOT_REAP_CHILD,
+                      NULL, NULL, &W.presentation_pid, &error))
+        g_child_watch_add(W.presentation_pid, presentation_done, NULL);
+    else {
+        g_warning("incoming presentation helper: %s", error->message);
+        g_clear_error(&error);
+        W.presentation_retry_at = g_get_monotonic_time() + 3000000;
+    }
+    g_free(id);
+}
+
+static void snapshot_done(GObject *source, GAsyncResult *result, gpointer user)
+{
+    GError *error = NULL;
+    GVariant *reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
+    if (GPOINTER_TO_UINT(user) != W.radio_generation) {
+        g_clear_pointer(&reply, g_variant_unref);
+        g_clear_error(&error);
+        return;
+    }
+    W.reconcile_inflight = FALSE;
+    if (reply) {
+        GVariantIter *iter = NULL;
+        guint id, offer_id = 0;
+        const char *state, *who;
+        gboolean incoming, active = FALSE, live_audio = FALSE;
+        g_variant_get(reply, "(a(ussb))", &iter);
+        while (g_variant_iter_loop(iter, "(u&s&sb)", &id, &state, &who, &incoming)) {
+            (void)who;
+            gboolean pending = incoming &&
+                (!strcmp(state, "incoming") || !strcmp(state, "ringing") ||
+                 !strcmp(state, "waiting"));
+            if (strcmp(state, "ended") && strcmp(state, "failed") && strcmp(state, "idle"))
+                active = TRUE;
+            if (pending && (!offer_id || id == W.offer_id)) offer_id = id;
+            if (!pending &&
+                (!strcmp(state, "active") || !strcmp(state, "held") ||
+                 !strcmp(state, "dialing") || !strcmp(state, "proceeding") ||
+                 !strcmp(state, "connecting") || !strcmp(state, "ringing")))
+                live_audio = TRUE;
+        }
+        g_variant_iter_free(iter);
+        g_variant_unref(reply);
+        W.call_active = active;
+        if (W.offer_id != offer_id) {
+            W.offer_id = offer_id;
+            W.presented_id = 0;
+            W.presentation_retry_at = 0;
+            fprintf(stderr, "incoming offer id=%u\n", offer_id);
+        }
+        if (active) pause_amp();
+        if (offer_id && !live_audio) ring_start(); else ring_stop();
+        if (offer_id) {
+            present_offer();
+            notify_post();
+        } else notify_clear();
+    }
+    g_clear_error(&error);
+    if (W.reconcile_again) {
+        W.reconcile_again = FALSE;
+        reconcile();
+    }
+}
+
+static void reconcile(void)
+{
+    if (!W.bus || g_dbus_connection_is_closed(W.bus)) return;
+    if (W.reconcile_inflight) { W.reconcile_again = TRUE; return; }
+    W.reconcile_inflight = TRUE;
+    g_dbus_connection_call(W.bus, UPSTREAM_BUS, OBJ_PATH, IFACE, "GetCalls",
+        NULL, G_VARIANT_TYPE("(a(ussb))"), G_DBUS_CALL_FLAGS_NO_AUTO_START,
+        2000, NULL, snapshot_done, GUINT_TO_POINTER(W.radio_generation));
+}
+
+static gboolean reconcile_tick(gpointer user)
+{
+    (void)user;
+    reconcile();
+    return G_SOURCE_CONTINUE;
+}
+
 static void on_signal(GDBusConnection *conn, const char *sender,
                       const char *path, const char *iface, const char *name,
                       GVariant *params, gpointer user)
 {
     (void)conn; (void)sender; (void)path; (void)iface; (void)params; (void)user;
-    if (strcmp(name, "IncomingCall") && strcmp(name, "CallStateChanged")) return;
-    GError *error = NULL;
-    GVariant *reply = g_dbus_connection_call_sync(W.bus, UPSTREAM_BUS,
-        OBJ_PATH, IFACE, "GetCalls", NULL, G_VARIANT_TYPE("(a(ussb))"),
-        G_DBUS_CALL_FLAGS_NO_AUTO_START, 2000, NULL, &error);
-    if (!reply) { g_clear_error(&error); return; }
-    GVariantIter *iter = NULL;
-    guint id; const char *state, *who; gboolean incoming;
-    gboolean active = FALSE, offer = FALSE, live_audio = FALSE;
-    g_variant_get(reply, "(a(ussb))", &iter);
-    while (g_variant_iter_loop(iter, "(u&s&sb)", &id, &state, &who, &incoming)) {
-        (void)id; (void)who;
-        gboolean pending = incoming &&
-            (!strcmp(state, "incoming") || !strcmp(state, "ringing") ||
-             !strcmp(state, "waiting"));
-        if (strcmp(state, "ended") && strcmp(state, "failed") && strcmp(state, "idle"))
-            active = TRUE;
-        if (pending) offer = TRUE;
-        if (!pending &&
-            (!strcmp(state, "active") || !strcmp(state, "held") ||
-             !strcmp(state, "dialing") || !strcmp(state, "proceeding") ||
-             !strcmp(state, "connecting") || !strcmp(state, "ringing")))
-            live_audio = TRUE;
-    }
-    g_variant_iter_free(iter);
-    g_variant_unref(reply);
-    W.call_active = active;
-    if (active) pause_amp();
-    if (offer && !live_audio) ring_start(); else ring_stop();
-    if (offer) notify_post(); else notify_clear();
+    if (!strcmp(name, "IncomingCall") || !strcmp(name, "CallStateChanged"))
+        reconcile();
+}
+
+static void reset_radio_generation(void)
+{
+    W.radio_generation++;
+    W.reconcile_inflight = FALSE;
+    W.reconcile_again = FALSE;
+    W.offer_id = W.presented_id = 0;
+    W.presentation_retry_at = 0;
+    ring_stop();
+    notify_clear();
+    W.call_active = FALSE;
 }
 
 static void radio_owner_changed(GDBusConnection *conn, const char *sender,
@@ -314,11 +411,9 @@ static void radio_owner_changed(GDBusConnection *conn, const char *sender,
     const gchar *service, *old_owner, *new_owner;
     g_variant_get(params, "(&s&s&s)", &service, &old_owner, &new_owner);
     (void)service; (void)old_owner;
-    ring_stop();
-    notify_clear();
-    W.call_active = FALSE;
-    if (*new_owner)
-        on_signal(conn, UPSTREAM_BUS, OBJ_PATH, IFACE, "CallStateChanged", NULL, NULL);
+    (void)conn;
+    reset_radio_generation();
+    if (*new_owner) reconcile();
 }
 
 static const char *const XML =
@@ -349,9 +444,7 @@ static void on_system_down(GDBusConnection *conn, gboolean remote_peer_vanished,
      * re-register): drop the dead connection and re-attach instead of
      * exiting, so the watcher survives without a unit restart. */
     fprintf(stderr, "{\"svc\":\"incoming-call-watch\",\"event\":\"system_bus_closed\",\"action\":\"reconnect\"}\n");
-    ring_stop();
-    notify_clear();
-    W.call_active = FALSE;
+    reset_radio_generation();
     if (W.bus) { g_object_unref(W.bus); W.bus = NULL; }
     W.subscribed = FALSE;
     g_timeout_add(1000, (GSourceFunc)connect_bus, NULL);
@@ -380,7 +473,7 @@ static void on_bus(GObject *src, GAsyncResult *res, gpointer user)
     }
     g_dbus_connection_set_exit_on_close(W.bus, FALSE);
     g_signal_connect(W.bus, "closed", G_CALLBACK(on_system_down), NULL);
-    /* Radio1 signals as forwarded by the radio bridge onto the system bus. */
+    /* Radio1 signals on the authoritative compositor session bus. */
     g_dbus_connection_signal_subscribe(W.bus, UPSTREAM_BUS, IFACE, NULL, OBJ_PATH, NULL,
                                        G_DBUS_SIGNAL_FLAGS_NONE, on_signal, NULL, NULL);
     g_dbus_connection_signal_subscribe(W.bus, "org.freedesktop.DBus",
@@ -389,7 +482,7 @@ static void on_bus(GObject *src, GAsyncResult *res, gpointer user)
     g_dbus_connection_signal_subscribe(W.bus, "org.mpris.MediaPlayer2.NuxelAmp",
         "org.freedesktop.DBus.Properties", "PropertiesChanged", "/org/mpris/MediaPlayer2",
         "org.mpris.MediaPlayer2.Player", G_DBUS_SIGNAL_FLAGS_NONE, media_changed, NULL, NULL);
-    on_signal(W.bus, UPSTREAM_BUS, OBJ_PATH, IFACE, "CallStateChanged", NULL, NULL);
+    reconcile();
     W.subscribed = TRUE;
     fprintf(stderr, "{\"svc\":\"incoming-call-watch\",\"event\":\"ready\"}\n");
 
@@ -438,7 +531,9 @@ int main(int argc, char **argv)
         G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
         G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
         NULL, NULL, on_bus, NULL);
+    guint reconcile_timer = g_timeout_add_seconds(1, reconcile_tick, NULL);
     g_main_loop_run(W.loop);
+    g_source_remove(reconcile_timer);
     ring_stop();
     return 0;
 }

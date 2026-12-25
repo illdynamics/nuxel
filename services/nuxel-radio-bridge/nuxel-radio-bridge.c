@@ -219,10 +219,7 @@ static gboolean
 method_is_sensitive(const char *method)
 {
     return !strcmp(method, "SendSms") || !strcmp(method, "ResolveSms") ||
-           !strcmp(method, "Dial") || !strcmp(method, "DialWithId") ||
-           !strcmp(method, "HangupCall") || !strcmp(method, "HangupCallById") ||
-           !strcmp(method, "AnswerCall") || !strcmp(method, "AnswerCallById") ||
-           !strcmp(method, "AcceptanceBegin") || !strcmp(method, "AcceptanceEnd");
+           control_method_allowed(method);
 }
 
 /* Allowed caller identities (EUID).  This is the real kernel-verified bus
@@ -254,6 +251,29 @@ caller_privileged(GDBusConnection *system_bus, const char *sender,
     return FALSE;
 }
 
+/* One invocation owns one async upstream request. Never retry a submission
+ * after a timeout; the peer may already have executed it. */
+static void
+forward_done(GObject *source, GAsyncResult *result, gpointer user)
+{
+    GDBusMethodInvocation *invocation = user;
+    GError *error = NULL;
+    GVariant *reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
+    if (reply) {
+        g_dbus_method_invocation_return_value(invocation, reply);
+        g_variant_unref(reply);
+    } else {
+        g_warning("forward %s failed: %s",
+                  g_dbus_method_invocation_get_method_name(invocation),
+                  error ? error->message : "unknown");
+        if (error) g_dbus_method_invocation_return_gerror(invocation, error);
+        else g_dbus_method_invocation_return_dbus_error(invocation,
+            "nl.nuxel.Radio1.Error.UpstreamDown", "No upstream reply");
+        g_clear_error(&error);
+    }
+    g_object_unref(invocation);
+}
+
 static void
 handle_method_call(GDBusConnection *connection, const char *sender,
                    const char *object_path, const char *interface_name,
@@ -272,7 +292,14 @@ handle_method_call(GDBusConnection *connection, const char *sender,
     /* Resolve the bus that actually owns nl.nuxel.Radio1 right now: the
      * system-bus owner wins when present, otherwise the root session bus
      * (reconnected lazily if the compositor session was replaced). */
-    GDBusConnection *forward_bus = system_bus_owns_radio(b)
+    /* The system Radio1 mobile_vtable implements only these four verbs.
+     * Never route GetCalls, SMS or call controls to it merely because it owns
+     * the same well-known name. The full vtable is on the root session bus. */
+    gboolean mobile = !strcmp(method_name, "GetSimState") ||
+        !strcmp(method_name, "GetDataSessionState") ||
+        !strcmp(method_name, "StartDataSession") ||
+        !strcmp(method_name, "StopDataSession");
+    GDBusConnection *forward_bus = mobile && system_bus_owns_radio(b)
         ? b->system_upstream : upstream_connection(b);
     if (!forward_bus) {
         g_dbus_method_invocation_return_dbus_error(invocation,
@@ -291,23 +318,12 @@ handle_method_call(GDBusConnection *connection, const char *sender,
     if (method_is_sensitive(method_name) &&
         !caller_privileged(connection, sender, invocation))
         return;
-    /* Forward SYNCHRONOUSLY on the main loop: radiod's a{ss}/call replies are
-     * small, and this keeps the method's life linked to this process's
-     * lifetime (the previous async form could answer "connection closed"
-     * after a session-bus replacement). */
-    GError *error = NULL;
-    GVariant *reply = g_dbus_connection_call_sync(forward_bus, UPSTREAM_BUS, OBJ_PATH,
+    /* A slow radio method must not hold incoming signal broadcasts or
+     * unrelated GetCalls replies behind it. GDBus owns the connection for
+     * this request; the callback only owns the invocation, not Bridge. */
+    g_dbus_connection_call(forward_bus, UPSTREAM_BUS, OBJ_PATH,
         IFACE, method_name, parameters, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START,
-        15000, NULL, &error);
-    if (reply) {
-        g_dbus_method_invocation_return_value(invocation, reply);
-        g_variant_unref(reply);
-    } else {
-        g_warning("forward %s on %s failed: %s", method_name, b->root_addr,
-                  error ? error->message : "unknown");
-        g_dbus_method_invocation_return_gerror(invocation, error);
-        g_clear_error(&error);
-    }
+        15000, NULL, forward_done, g_object_ref(invocation));
 }
 
 static GVariant *
@@ -319,8 +335,7 @@ handle_get_property(GDBusConnection *connection, const char *sender,
     Bridge *b = user_data;
     (void)connection; (void)sender; (void)object_path;
     GVariant *v;
-    GDBusConnection *forward_bus = system_bus_owns_radio(b)
-        ? b->system_upstream : upstream_connection(b);
+    GDBusConnection *forward_bus = upstream_connection(b);
     if (!forward_bus) {
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED,
                     "no bus currently owns nl.nuxel.Radio1");
@@ -351,20 +366,20 @@ upstream_signal(GDBusConnection *connection, const char *sender,
     if (strcmp(interface_name, IFACE) != 0) return;
     if (strcmp(object_path, OBJ_PATH) != 0) return;
     if (!b->local) return;
-    /* g_dbus_connection_emit_signal takes ownership of `parameters`; the
-     * callback's parameters are borrowed.  Passing them directly left the
-     * freshly created connection in an invalid state (the next call then
-     * failed with "The connection is closed").  Always send a ref. */
-    /* Emit from the bridge's own name, not a NULL sender: GDBusProxy's
-     * g-signal handler drops senderless signals, and apps match on the
-     * well-known name anyway.  Both the read/SMS proxy (OBJ_PATH) and the
-     * control proxy (CONTROL_PATH) subscribe; emit on both so a call-state
-     * change reaches whichever object the app is watching.  Passing borrowed
-     * parameters left the connection invalid, so always send a ref. */
-    g_dbus_connection_emit_signal(b->local, BUS_NAME, OBJ_PATH, IFACE,
-                                  signal_name, g_variant_ref(parameters), NULL);
-    g_dbus_connection_emit_signal(b->local, CONTROL_NAME, CONTROL_PATH, IFACE,
-                                  signal_name, g_variant_ref(parameters), NULL);
+    /* destination=NULL is a broadcast, not a sender override. The bus
+     * sets the sender to our connection's unique name. Directed signals to
+     * our own well-known names never reach the Dialer's proxy subscribers. */
+    GError *error = NULL;
+    if (!g_dbus_connection_emit_signal(b->local, NULL, OBJ_PATH, IFACE,
+                                       signal_name, parameters, &error)) {
+        g_warning("radio signal %s: %s", signal_name, error->message);
+        g_clear_error(&error);
+    }
+    if (!g_dbus_connection_emit_signal(b->local, NULL, CONTROL_PATH, IFACE,
+                                       signal_name, parameters, &error)) {
+        g_warning("radio control signal %s: %s", signal_name, error->message);
+        g_clear_error(&error);
+    }
 }
 
 static void
@@ -486,6 +501,7 @@ connect_upstream(Bridge *b)
 {
     const char *root_addr = g_getenv("NUXEL_ROOT_BUS");
     if (!root_addr || !*root_addr) root_addr = "unix:path=/run/nuxel-wayland/bus";
+    g_free(b->root_addr);
     b->root_addr = g_strdup(root_addr);
     GError *error = NULL;
     b->upstream = g_dbus_connection_new_for_address_sync(root_addr,
@@ -504,6 +520,16 @@ connect_upstream(Bridge *b)
     return 0;
 }
 
+/* Reconnect even when no UI is issuing methods (cold incoming calls). */
+static gboolean
+reconnect_tick(gpointer user)
+{
+    Bridge *b = user;
+    if (!b->upstream || g_dbus_connection_is_closed(b->upstream))
+        (void)upstream_connection(b);
+    return G_SOURCE_CONTINUE;
+}
+
 int
 main(void)
 {
@@ -515,9 +541,13 @@ main(void)
         G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
         G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
         NULL, NULL, on_bus_ready, &bridge);
+    guint reconnect_id = g_timeout_add_seconds(2, reconnect_tick, &bridge);
     g_main_loop_run(bridge.loop);
+    g_source_remove(reconnect_id);
     g_main_loop_unref(bridge.loop);
     if (bridge.local) g_object_unref(bridge.local);
     if (bridge.upstream) g_object_unref(bridge.upstream);
+    g_free(bridge.root_addr);
+    g_free(bridge.system_radio_owner);
     return 0;
 }

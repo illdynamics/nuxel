@@ -125,6 +125,9 @@ items.update({
     # earlier but were NOT in the payload, so the phone kept running the
     # image's old copies.  They are part of the userspace delta now.
     'services/nuxel-bridge/src/security_provider.py',
+    'services/nuxel-bridge/src/lock_controls.py',
+    'services/nuxel-incoming-call/present-phone.py',
+    'services/nuxel-incoming-call/nuxel-incoming-call-watch.service',
     'services/nuxel-bridge/src/display_lockd.py',
     'services/nuxel-bridge/src/fingerprint_provider.py',
     'services/nuxel-bridge/src/secret_service.py',
