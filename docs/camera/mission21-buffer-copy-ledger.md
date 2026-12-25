@@ -48,10 +48,15 @@ default CPU pipeline.  It deliberately distinguishes "GPU process" from
 
 ## Unsupported or unqualified paths
 
-- Direct V4L2 DMA-BUF export (`VIDIOC_EXPBUF`) is not implemented by the
-  installed `exynos9820-csis` driver; only MMAP is advertised.  A kernel change
-  would require separate owner authorization, backup, verification and
-  rollback, so it was not attempted speculatively.
+- Source audit on 2026-12-26 shows the installed-driver source already
+  registers `vb2_ioctl_expbuf`, and the matching VB2 DMA-contiguous allocator
+  implements `get_dmabuf`. `vb2_core_expbuf` specifically requires an MMAP
+  queue. Runtime export, attachment and GPU RAW import remain unqualified;
+  the current engine still stages MMAP RAW and uploads it to a texture.
+
+The 2026-12-26 offline chroma fix changes the UV EGL R8 view to full byte
+width with U/V selected by byte parity. It does not remove a copy. The GPU
+DMA-BUF publication counter now excludes fd passing from CPU copy counts.
 - Exynos FIMG2D is disabled for this mission: the supplied UAPI probe reached
   `g2d_get_dmabuf -> ion_iovmm_map` and panicked the kernel on a udmabuf; see
   `evidence/mission21-gpu-dmabuf/g2d-kernel-crash-notes.md`.  No further G2D

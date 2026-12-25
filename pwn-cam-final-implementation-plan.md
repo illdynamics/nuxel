@@ -1135,3 +1135,15 @@ See `docs/camera/mission15-video-audio-acceptance.md` and the run ledger.
 - [ ] Complete mandatory 60 FPS stop/restart/application/recording matrix against a reproduced historical failure.
 - [ ] MFC hardware encoding (blocked: missing qualified `mfc_fw.bin`) and FIMG2D kernel fix (blocked: IOMMU panic).
 - Result: `MISSION_21_BLOCKED`; `MISSION_22_READY=NO`.
+# Mission 21 next qualification (2026-12-26)
+
+After explicit exclusive handset transfer: build the corrected ISP from this
+source, validate UV byte interleaving against the CPU reference on all five
+sensors, then compare GPU performance against the existing CPU baseline.
+Probe `VIDIOC_EXPBUF` only after MMAP `REQBUFS`, retaining each exported fd
+until its consumer releases it; validate one camera at a time, then test GPU
+RAW import and synchronization. Do not remove the RAW staging copy before
+the import and buffer lifetime are proven. Keep CPU/MemFd default.
+Complete the 60 FPS lifecycle matrix and application preview qualification
+before changing defaults. FIMG2D remains disabled after the recorded panic;
+MFC firmware remains unverified.

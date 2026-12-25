@@ -1953,3 +1953,14 @@ as session processes); 0 failed units; wifi up; Snapshot installed; camera role
 restored to rear_main; no camera consumer (0 PipeWire links); all test apps
 closed; permission files restored to their pre-test content.  See
 `docs/camera/mission15-video-audio-acceptance.md` and the run ledger.
+# 2026-12-26 Mission 21 offline continuation
+
+Isolated worktree `cs/m21-finish-offline` at `39b6ad8a`; integration branch
+and untracked agent notes preserved. Handset read-only parity: kernel #18,
+installed ISP `d6fbc7cf…`, provider `36636a91…`, boot ID
+`d824eff0-fff9-4a04-bbbc-b7c4b26b097e`. No ownership transfer was
+recorded, so no camera operation, deployment, reboot or flash was performed.
+Source fixes: correct full-byte-width NV12 UV R8 rendering, link EGL/GLESv2
+in the installer, and stop counting DMA-BUF fd publication as a CPU copy.
+Matching kernel source already supports VB2 MMAP export via `VIDIOC_EXPBUF`;
+runtime export and import remain open. Mission 21 stays BLOCKED.

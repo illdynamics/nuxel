@@ -299,6 +299,12 @@ static int gpu_rot = 0, gpu_mirror = 0;
 static int gpu_black = 64, gpu_white = 1023;
 static float gpu_rg = 1.0f, gpu_gg = 1.0f, gpu_bg = 1.0f;
 static uint64_t gpu_frames = 0, gpu_copy_raw = 0, gpu_copy_pub = 0, gpu_dropped = 0;
+static uint64_t gpu_upload_ns = 0, gpu_submit_ns = 0, gpu_finish_ns = 0;
+static uint64_t gpu_clock_ns(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000000ULL + (uint64_t)t.tv_nsec;
+}
 static unsigned gpu_crop_x, gpu_crop_y, gpu_crop_w, gpu_crop_h;
 static int gpu_dmabuf_negotiated = 0;
 static int gpu_addbuf_idx = 0;
@@ -341,7 +347,9 @@ static const char *gpu_fs_color =
 static const char *gpu_fs_luma =
     "precision highp float;varying highp vec2 uv;uniform sampler2D color_tex;void main(void){vec3 c=texture2D(color_tex,uv).rgb;float Y=(66.0*c.r+129.0*c.g+25.0*c.b)/256.0;gl_FragColor=vec4(clamp((Y*219.0/255.0+16.0)/255.0,0.0,1.0));}";
 static const char *gpu_fs_chroma =
-    "precision highp float;varying highp vec2 uv;uniform sampler2D color_tex;void main(void){vec3 c=texture2D(color_tex,uv).rgb;float U=(-38.0*c.r-74.0*c.g+112.0*c.b)/256.0;float V=(112.0*c.r-94.0*c.g-18.0*c.b)/256.0;gl_FragColor=vec4(clamp((U*224.0/255.0+128.0)/255.0,0.0,1.0),clamp((V*224.0/255.0+128.0)/255.0,0.0,1.0),0.0,1.0);}";
+    /* The imported chroma plane is R8 with one byte per fragment.  Render
+     * full pitch and select U/V by byte parity to produce actual NV12. */
+    "precision highp float;uniform sampler2D color_tex;uniform vec2 out_sz;void main(void){float x=floor(gl_FragCoord.x-0.5);float y=floor(gl_FragCoord.y-0.5);vec2 p=(vec2(floor(x*0.5)*2.0+1.0,y*2.0+1.0))/out_sz;vec3 c=texture2D(color_tex,p).rgb;float U=(-38.0*c.r-74.0*c.g+112.0*c.b)/256.0;float V=(112.0*c.r-94.0*c.g-18.0*c.b)/256.0;float v=mod(x,2.0)<0.5?U*224.0/255.0+128.0:V*224.0/255.0+128.0;gl_FragColor=vec4(clamp(v/255.0,0.0,1.0));}";
 
 static GLuint gpu_shader(GLenum t,const char*s){
     GLuint x=glCreateShader(t);glShaderSource(x,1,&s,NULL);glCompileShader(x);
@@ -434,7 +442,7 @@ static int gpu_init_backend(int rw,int rh,int ow,int oh,int rotation,int mirror_
         if(gpub[i].fd<0){fprintf(stderr,"gpu dmabuf alloc failed: %s\\n",strerror(errno));return -1;}
         if(map)munmap(map,gpub[i].size);
         gpub[i].luma_image=gpu_import_r8(gpub[i].fd,ow,oh,gpub[i].pitch,0);
-        gpub[i].chroma_image=gpu_import_r8(gpub[i].fd,ow/2,ch,gpub[i].pitch,(unsigned)(gpub[i].pitch*oh));
+        gpub[i].chroma_image=gpu_import_r8(gpub[i].fd,ow,ch,gpub[i].pitch,(unsigned)(gpub[i].pitch*oh));
         if(gpub[i].luma_image==EGL_NO_IMAGE_KHR||gpub[i].chroma_image==EGL_NO_IMAGE_KHR){fprintf(stderr,"gpu dmabuf EGL import failed\\n");return -1;}
         glGenTextures(1,&gpub[i].luma_tex);glBindTexture(GL_TEXTURE_2D,gpub[i].luma_tex);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
@@ -462,9 +470,12 @@ static void gpu_draw(GLuint p){
 }
 static int gpu_render_slot(const uint8_t *raw, uint64_t serial, int64_t pts, int sel) {
     if (!gpu_init_done || sel < 0 || sel >= GPUBUF_N) return -1;
+    uint64_t start = gpu_clock_ns();
     gpu_copy_raw++;
     glBindTexture(GL_TEXTURE_2D,gpu_raw_tex);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
     glTexSubImage2D(GL_TEXTURE_2D,0,0,0,gpu_raw_w/2,gpu_raw_h,GL_RGBA,GL_UNSIGNED_BYTE,raw);
+    uint64_t uploaded = gpu_clock_ns();
+    gpu_upload_ns += uploaded - start;
     glBindFramebuffer(GL_FRAMEBUFFER,gpu_fbo_color);glViewport(0,0,gpu_out_w,gpu_out_h);
     glUseProgram(gpu_p_color);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,gpu_raw_tex);
@@ -483,15 +494,21 @@ static int gpu_render_slot(const uint8_t *raw, uint64_t serial, int64_t pts, int
     glBindFramebuffer(GL_FRAMEBUFFER,gpub[sel].fbo_luma);glViewport(0,0,gpu_out_w,gpu_out_h);
     glUseProgram(gpu_p_luma);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,gpu_color_tex);
     glUniform1i(glGetUniformLocation(gpu_p_luma,"color_tex"),0);gpu_draw(gpu_p_luma);
-    glBindFramebuffer(GL_FRAMEBUFFER,gpub[sel].fbo_chroma);glViewport(0,0,gpu_out_w/2,gpu_out_h/2);
+    glBindFramebuffer(GL_FRAMEBUFFER,gpub[sel].fbo_chroma);glViewport(0,0,gpu_out_w,(gpu_out_h+1)/2);
     glUseProgram(gpu_p_chroma);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,gpu_color_tex);
-    glUniform1i(glGetUniformLocation(gpu_p_chroma,"color_tex"),0);gpu_draw(gpu_p_chroma);
+    glUniform1i(glGetUniformLocation(gpu_p_chroma,"color_tex"),0);
+    glUniform2f(glGetUniformLocation(gpu_p_chroma,"out_sz"),gpu_out_w,gpu_out_h);
+    gpu_draw(gpu_p_chroma);
+    gpu_submit_ns += gpu_clock_ns() - uploaded;
     gpub[sel].serial=serial; gpu_frames++;
     (void)pts;
     return 0;
 }
 static int gpu_finish_frame(int slot){
-    (void)slot; glFinish();
+    (void)slot;
+    uint64_t start = gpu_clock_ns();
+    glFinish();
+    gpu_finish_ns += gpu_clock_ns() - start;
     GLenum e = glGetError();
     if(e!=GL_NO_ERROR){fprintf(stderr, "camera-gpu: gl error 0x%x\n", e); gpu_dropped++;return -1;}
     return 0;
@@ -725,7 +742,8 @@ static void pw_on_process(void *userdata) {
             meta->dts_offset = 0; meta->seq = rawq[rs].serial;
         }
         int r = pw_stream_queue_buffer(pw_stream, b);
-        if (r == 0) { __atomic_add_fetch(&pub_queued, 1, __ATOMIC_RELAXED); gpu_copy_pub++; }
+        /* DMA-BUF publication passes the same fd; it is not a CPU copy. */
+        if (r == 0) __atomic_add_fetch(&pub_queued, 1, __ATOMIC_RELAXED);
         else gpu_dropped++;
         __atomic_store_n(&rawq_tail, tail + 1, __ATOMIC_RELEASE);
         return;
@@ -1512,6 +1530,12 @@ int main(int argc, char **argv) {
             (unsigned long long)__atomic_load_n(&pub_nobuf_empty, __ATOMIC_RELAXED),
             gpu_enabled ? "Mali-G76/Panfrost-shader-ISP" : "cpu-fallback",
             (unsigned long long)gpu_frames, (unsigned long long)gpu_copy_raw, (unsigned long long)gpu_copy_pub, (unsigned long long)gpu_dropped);
+    if (gpu_enabled && gpu_frames)
+        fprintf(stderr, "camera-gpu: mean upload=%.3fms submit=%.3fms finish_wait=%.3fms frames=%llu\n",
+                (double)gpu_upload_ns / gpu_frames / 1e6,
+                (double)gpu_submit_ns / gpu_frames / 1e6,
+                (double)gpu_finish_ns / gpu_frames / 1e6,
+                (unsigned long long)gpu_frames);
     /* stderr for the live journal; stdout duplicate for the provider's
      * supervisor to parse after exit (its engine-stderr pipe is inherited). */
     fprintf(stderr, "%s\n", statsline);

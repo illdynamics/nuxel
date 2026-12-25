@@ -75,7 +75,7 @@ rather than silently selecting CPU.
 | --- | --- | --- | --- |
 | Mali GPU | ARM Mali-G76 MC12, `/dev/mali0`, Panfrost kbase userspace | **VERIFIED** | EGL probe, DMA-BUF import/export, shader readback |
 | Camera capture | `exynos9820-csis` V4L2 RAW10 MMAP | **VERIFIED** | 5 sensors, 12-slot ring; VB2 MMAP only |
-| V4L2 DMA-BUF export | `VIDIOC_EXPBUF` | **UNSUPPORTED** | driver advertises MMAP only; no kernel change attempted |
+| V4L2 DMA-BUF export | `VIDIOC_EXPBUF` | **SOURCE SUPPORT VERIFIED; RUNTIME OPEN** | CSIS registers `vb2_ioctl_expbuf`; matching VB2 DMA-contiguous memops provide `get_dmabuf`. `VB2_MMAP` is required by `vb2_core_expbuf`. No exclusive-handset export/import test yet. |
 | FIMG2D | `/dev/g2d` | **BLOCKED / UNSAFE** | `g2d_get_dmabuf -> ion_iovmm_map` kernel panic on udmabuf; evidence `evidence/mission21-gpu-dmabuf/g2d-kernel-crash-notes.md` |
 | Exynos MFC | `/dev/video6..11`, kernel `CONFIG_VIDEO_EXYNOS_MFC` | **BLOCKED** | qualified `mfc_fw.bin` absent; open logs `mfc_load_firmware: mfc_fw.bin unavailable (-2)`; no approved firmware |
 | Native ISP | no usable userspace ISP node on this stack | **UNSUPPORTED in M21** | did not bypass; GPU shader is the implemented image path |
@@ -156,3 +156,23 @@ second reboot after a later MFC/probe sequence; final live boot ID
 `d824eff0-fff9-4a04-bbbc-b7c4b26b097e`).  Flashes: **0**.  Final camera state:
 provider active, healthy, rear_wide role, no test consumers or orphan camera
 children; `/run/nuxel-camera/provider-verified.json` fresh.
+
+## 2026-12-26 offline correction
+
+In isolated worktree `cs/m21-finish-offline`, source audit found that the
+original UV shader rendered RG into an R8 target of half the required NV12
+byte width. Source now renders a full-pitch R8 UV plane and selects U/V by
+byte parity. This is a correctness candidate, not a measured performance win;
+GPU chroma work may increase. The installer now links EGL and GLESv2, and
+the DMA-BUF publication counter no longer counts fd passing as a CPU copy.
+Exit statistics now separate CPU time spent uploading RAW, submitting the
+three render passes, and waiting in `glFinish`; these are CPU wall times,
+not GPU hardware timestamps.
+No device artifact was replaced and no camera test was run in this pass.
+
+The matching kernel source at `/root/usbc-kernel-candidate` shows
+`vb2_core_expbuf` requires an MMAP queue, the CSIS ioctl table already has
+`vb2_ioctl_expbuf`, and `vb2_dma_contig_memops.get_dmabuf` is present.
+Prior “MMAP only” reasoning did not establish lack of export. A runtime
+REQBUFS/EXPBUF test and GPU import/ownership qualification remain open.
+`MISSION_21_BLOCKED` remains the verdict.
