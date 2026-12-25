@@ -1,0 +1,64 @@
+# Mission 21 — buffer copy ledger
+
+Date: 2026-12-25 CET.  Target: SM-G975F beyond2lte rev26, native kernel
+`4.14.253-g73727632c863-dirty #18`.
+The ledger is measured on the deployed `nuxel-isp` (`--gpu` opt-in) and the
+default CPU pipeline.  It deliberately distinguishes "GPU process" from
+"zero-copy".
+
+## End-to-end copy count
+
+| Path / stage | Sensor RAW10 | RAW -> cached scratch | GPU raw upload | GPU NV12 render | PipeWire transport | Consumer mapping | Total full-frame CPU copies |
+| --- | ---: | ---: | ---: | ---: | --- | --- | ---: |
+| CPU default (`nuxel-isp`, production) | V4L2 MMAP | 1 | — | — | MemFd | GStreamer/SwiftShader copy into system memory | **2 CPU copies** (MMAP->scratch, MemFd publish); PipeWire GStreamer adds its own transport copy |
+| GPU shader-ISP + DMA-BUF consumer (`--gpu`, modifier accepted) | V4L2 MMAP | 1 | 1 CPU->GPU upload (packed RGBA) | GPU writes directly into EGL-imported linear udmabuf R8 targets | `SPA_DATA_DmaBuf` (Y + UV plane descriptors, fd/mapoffset) | Consumer imports the DMA-BUF; no CPU publish copy | **0 CPU NV12 copies**; **1 measured MMAP staging copy + 1 raw upload** |
+| GPU shader-ISP + incompatible consumer (`--gpu`, plain NV12 selected) | V4L2 MMAP | 1 | — (CPU fallback selected) | CPU integer-LUT demosaic in PipeWire process callback | `SPA_DATA_MemFd` | Consumer copies/free resource | **2 CPU copies** (MMAP->cached, process->MemFd), same as CPU path plus callback context |
+| Still capture (`raw2jpeg.py`) | V4L2 MMAP | 1 | — | — | — | JPEG writer | outside Mission 21 accelerated preview path |
+| Video encoding (software `openh264enc`) | PipeWire source | — | — | — | consumer reads source buffer | OpenH264 reads/copies frames into encoded packets | existing software encoder; hardware MFC unavailable |
+
+## Ownership and synchronization
+
+- The `exynos9820-csis` V4L2 driver exposes `VB2_MMAP` only.  The BA10 frame is
+  first copied into the cached 4-slot raw ring because the MMAP is
+  write-combining and random reads from it are pathological on this handset.
+  This is the measured staging boundary, not hidden as zero-copy.
+- `--gpu` uploads the raw ring as packed RGBA texels (two 10-bit pixels per
+  RGBA texel) to a GLES2 texture.  Eight fixed linear `udmabuf` NV12 targets
+  are imported as R8 EGLImage/FBO render targets with Y pitch rounded to 64 B
+  and UV at `pitch * height`.
+- `PW_STREAM_FLAG_ALLOC_BUFFERS | PW_STREAM_FLAG_TRIGGER` is used for the GPU
+  offer.  `add_buffer` assigns each PipeWire output buffer one fixed DMA-BUF
+  fd; the producer only renders after `pw_stream_dequeue_buffer`, and the
+  buffer is queued with `spa_meta_header` PTS/seq and plane chunks.  The
+  consumer's return is the `pw_stream_queue_buffer` path; no GPU write happens
+  while a buffer is still owned downstream.
+- Explicit linear modifier (`DRM_FORMAT_MOD_LINEAR`) is advertised in the
+  DMA-BUF format.  A second plain NV12 `SPA_DATA_MemFd` offer is advertised for
+  GStreamer `pipewiresrc ! videoconvert ! gtk4paintablesink` and other
+  consumers that cannot import DMABUF.
+- `glFinish()` completes the render before queueing; no stale or partially
+  written frame is published.  Normal stop closes the stream, destroys the
+  PipeWire loop and exits; failure paths unmap/close `MemFd` buffers and free
+  ring scratch.  Descriptor ownership remains with the producer while
+  queued; the consumer receives descriptors through PipeWire's normal
+  fd-passing protocol, never through an unrestricted device node grant.
+- Permissions, portal consent, revocation, privacy indicators and global
+  camera disable are unchanged; `nuxel-isp` is still started only behind the
+  provider/portal gate.
+
+## Unsupported or unqualified paths
+
+- Direct V4L2 DMA-BUF export (`VIDIOC_EXPBUF`) is not implemented by the
+  installed `exynos9820-csis` driver; only MMAP is advertised.  A kernel change
+  would require separate owner authorization, backup, verification and
+  rollback, so it was not attempted speculatively.
+- Exynos FIMG2D is disabled for this mission: the supplied UAPI probe reached
+  `g2d_get_dmabuf -> ion_iovmm_map` and panicked the kernel on a udmabuf; see
+  `evidence/mission21-gpu-dmabuf/g2d-kernel-crash-notes.md`.  No further G2D
+  submissions were made.
+- Exynos MFC is blocked by absent qualified `mfc_fw.bin`; `/dev/video7` open
+  logs `mfc_load_firmware: mfc_fw.bin unavailable` and `nuxel-mfc-diag`
+  reports no approved node/firmware.  Recording remains software OpenH264.
+- CPU-side linear-format access through GStreamer `videoconvert` requires the
+  MemFd fallback; the fallback is explicitly visible in
+  `camera-gpu: negotiated MemFd-fallback` diagnostics.

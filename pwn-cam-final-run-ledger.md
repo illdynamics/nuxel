@@ -1,3 +1,35 @@
+## 2026-12-25 23:04 CET — Mission 21 GPUBAMAGEDDON handoff (BLOCKED)
+
+- Entry HEAD `6afcf999`; work executed in `~/x/nuxel-cam-final` on
+  `cs/pwn-cam-final`; PR #126 remains open/unmerged. Kernel #18, boot
+  `d824eff0-fff9-4a04-bbbc-b7c4b26b097e`; 2 observed reboots (G2D panic and
+  later MFC/probe sequence), 0 flashes.
+- Implemented `--gpu` Mali-G76/Panfrost shader ISP in `nuxel-isp.c` plus a
+  plain NV12 `SPA_DATA_MemFd` compatibility offer. Uses 8 fixed linear
+  udmabuf R8 render targets, packed RGBA raw upload, `DRM_FORMAT_MOD_LINEAR`,
+  `SPA_DATA_DmaBuf`, `PW_STREAM_FLAG_ALLOC_BUFFERS | TRIGGER`; GPU context
+  is bound on the PipeWire data-loop thread. Added stoppable chunked MMAP
+  copy and post-DQBUF stop checks. Provider env switches: `NUXEL_CAMERA_GPU`
+  and `NUXEL_CAMERA_FULL_FPS`; default remains CPU.
+- Deployed `nuxel-isp` `d6fbc7cf09e1e0ef54b906f6a5cd1919288e01efbe39f845613c84a814a11390`;
+  provider `36636a916f0e97b4f34cc227d5ba81c227da4bdf4e385244af901fb5a6e49596`;
+  rollback `/root/nuxel-camera-rollback/mission21-20261225/`.
+- Verified GPU probe: Panfrost/kbase, GLES 3.2, EGL DMA-BUF import/export;
+  shader-only 4.01 ms/frame; live DMA-BUF transport negotiated (`DmaBuf`)
+  and luma readback nonzero (16 dark scene); Y 2088960 B + UV 1044480 B,
+  stride 1088, 1080x1920. `pipewiresrc ! fakesink` used DmaBuf;
+  `pipewiresrc ! videoconvert` used explicit MemFd fallback.
+- Performance: GPU production ~17-25 processed FPS under loaded handset
+  (upload ~2-8 ms, render ~11-13 ms plus contention); CPU rear_main remains
+  29-30 FPS. No speedup claimed. 60 FPS source 62.3 s: 57.1 source FPS,
+  28.6 processed FPS, gaps=177; direct stop/restart 20/20 clean; consumer
+  SIGKILL reconnect 10/10 healthy. Mandatory 60 FPS matrix incomplete.
+- Blockers: no VB2 EXPBUF (MMAP-only); FIMG2D DMA-BUF panic in
+  `ion_iovmm_map` (not retried); MFC firmware `mfc_fw.bin` unavailable
+  (no approved blob). Full five-sensor accelerated physical qualification
+  and app preview integration not complete. Verdict:
+  `MISSION_21_BLOCKED`, `MISSION_22_READY=NO`.
+
 ## 2026-12-23 23:10 CET — MISSION 13 THE LAST PORTAL: MISSION_13_PASS
 
 Entry HEAD `39ef8ba8`; final HEAD `f55500b1` (+ docs). Branch

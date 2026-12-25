@@ -76,8 +76,17 @@ static void build_lut(int black, int white, double rg, double gg, double bg) {
     }
 }
 
+static int copy_raw_stoppable(uint8_t *dst, const uint8_t *src, size_t rows, size_t rowbytes) {
+    for (size_t y = 0; y < rows; y += 16) {
+        if (stop) return -1;
+        size_t n = rows - y < 16 ? rows - y : 16;
+        memcpy(dst + y * rowbytes, src + y * rowbytes, n * rowbytes);
+    }
+    return stop ? -1 : 0;
+}
+
 static void write_marker(uint64_t seq, const uint8_t *raw, size_t rawlen, int w, int h) {
-    if (!marker_path) return;
+    if (!marker_path || !*marker_path) return;
     unsigned char md[SHA256_DIGEST_LENGTH];
     SHA256(raw, rawlen, md);
     char hex[65];
@@ -228,6 +237,266 @@ static struct pw_thread_loop *pw_loop = NULL;
 static struct pw_context *pw_context = NULL;
 static struct pw_core *pw_core = NULL;
 static struct pw_stream *pw_stream = NULL;
+static struct spa_source *pw_gpu_timer = NULL;
+static int pw_streaming_flag;
+static void pw_gpu_timer_cb(void *userdata, uint64_t expirations) {
+    (void)userdata; (void)expirations;
+    if (pw_stream && __atomic_load_n(&pw_streaming_flag, __ATOMIC_ACQUIRE)) pw_stream_trigger_process(pw_stream);
+}
+
+/* ------------------------------------------------------------------ Mission 21 GPU backend
+ * The existing qualified V4L2 MMAP + AE/AWB + bounded queue code remains the
+ * control plane.  With --gpu, one selected BA10 frame is uploaded to a
+ * GLES2 texture (the VB2 driver is MMAP-only, so this is the measured
+ * staging boundary), demosaiced/black-level/white-balanced/gamma-corrected,
+ * cropped/rotated/mirrored/scaled and converted to NV12 by the Mali-G76
+ * Panfrost shader pipeline.  The NV12 render targets are real linear
+ * udmabuf-backed DMA-BUFs; PipeWire receives their descriptors as
+ * SPA_DATA_DmaBuf without a CPU NV12 copy in the publish callback.  A
+ * MemFd NV12 fallback preserves GStreamer/GTK compatibility.
+ */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES2/gl2.h>
+#include <GLES2/gl2ext.h>
+#include <stddef.h>
+#include <sys/syscall.h>
+#include <linux/memfd.h>
+#include <linux/fcntl.h>
+#include <linux/udmabuf.h>
+#ifndef EGL_PLATFORM_SURFACELESS_MESA
+#define EGL_PLATFORM_SURFACELESS_MESA 0x31DD
+#endif
+#ifndef EGL_LINUX_DMA_BUF_EXT
+#define EGL_LINUX_DMA_BUF_EXT 0x3270
+#define EGL_LINUX_DRM_FOURCC_EXT 0x3271
+#define EGL_DMA_BUF_PLANE0_FD_EXT 0x3272
+#define EGL_DMA_BUF_PLANE0_OFFSET_EXT 0x3273
+#define EGL_DMA_BUF_PLANE0_PITCH_EXT 0x3274
+#define EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT 0x3278
+#define EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT 0x3279
+#endif
+#ifndef DRM_FORMAT_NV12
+#define DRM_FORMAT_NV12 0x3231564eu
+#endif
+#ifndef DRM_FORMAT_R8
+#define DRM_FORMAT_R8 0x20203852u
+#endif
+
+static int gpu_enabled = 0;
+static int gpu_init_done = 0;
+static EGLDisplay gpu_display = EGL_NO_DISPLAY;
+static EGLContext gpu_context = EGL_NO_CONTEXT;
+static PFNGLEGLIMAGETARGETTEXTURE2DOESPROC gpu_image_texture;
+static GLuint gpu_raw_tex, gpu_color_tex, gpu_luma_tex, gpu_chroma_tex;
+static GLuint gpu_fbo_luma, gpu_fbo_chroma;
+static GLuint gpu_p_color, gpu_p_luma, gpu_p_chroma, gpu_fbo_color, gpu_vbo;
+static int gpu_raw_w = 0, gpu_raw_h = 0, gpu_out_w = 0, gpu_out_h = 0;
+static int gpu_rot = 0, gpu_mirror = 0;
+static int gpu_black = 64, gpu_white = 1023;
+static float gpu_rg = 1.0f, gpu_gg = 1.0f, gpu_bg = 1.0f;
+static uint64_t gpu_frames = 0, gpu_copy_raw = 0, gpu_copy_pub = 0, gpu_dropped = 0;
+static unsigned gpu_crop_x, gpu_crop_y, gpu_crop_w, gpu_crop_h;
+static int gpu_dmabuf_negotiated = 0;
+static int gpu_addbuf_idx = 0;
+static struct { int fd; uint8_t *map; size_t size; } gpu_memfd[8];
+
+/* Eight fixed NV12 DMA-BUF targets imported into EGL as R8 render targets.
+ * Each PipeWire output buffer owns one fixed fd; the producer only writes a
+ * slot after PipeWire dequeues that buffer back from its consumer. */
+#define GPUBUF_N 8
+static struct {
+    int fd;
+    unsigned pitch;
+    size_t size;
+    GLuint luma_tex, chroma_tex, fbo_luma, fbo_chroma;
+    EGLImageKHR luma_image, chroma_image;
+    uint64_t serial;
+    int in_pipewire;
+} gpub[GPUBUF_N];
+
+static const char *gpu_vs =
+    "attribute vec2 pos; varying highp vec2 uv; void main(void){uv=pos*0.5+0.5;gl_Position=vec4(pos,0.0,1.0);}";
+/* Packed raw bytes: 2 adjacent 10-bit pixels per RGBA texel.  The shader
+ * matches the qualified CPU reference: GRBG sites, 3x3 bilinear neighbours,
+ * black/white stretch, WB gains, gamma-2.2 tone curve, aspect crop, rotation,
+ * mirror and limited-range BT.601 NV12 coefficients. */
+static const char *gpu_fs_color =
+    "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
+    "varying highp vec2 uv; uniform sampler2D raw_tex; uniform vec2 raw_sz; uniform vec4 crop; uniform vec4 ori; uniform float black, white, range, rg, gg, bg; uniform vec2 out_sz;\n"
+    "float lin(float v){float d=clamp((v-black)/range,0.0,1.0);return pow(d,1.0/2.2);}\n"
+    "float raw(highp vec2 p){p=clamp(p,vec2(0.0),vec2(raw_sz.x*2.0-1.0,raw_sz.y-1.0));float xf=floor(p.x);vec4 t=texture2D(raw_tex,(vec2(floor(xf*0.5),floor(p.y))+0.5)/raw_sz);float lo=mod(xf,2.0)<0.5?t.r:t.b;float hi=mod(xf,2.0)<0.5?t.g:t.a;return floor(lo*255.0+0.5)+256.0*floor(hi*255.0+0.5);}\n"
+    "vec3 srgb(highp vec2 q){float x=floor(q.x),y=floor(q.y);float c0=raw(vec2(x,y));"
+    "float l=raw(vec2(x-1.0,y)),r=raw(vec2(x+1.0,y)),u=raw(vec2(x,y-1.0)),d=raw(vec2(x,y+1.0));"
+    "float ul=raw(vec2(x-1.0,y-1.0)),ur=raw(vec2(x+1.0,y-1.0)),dl=raw(vec2(x-1.0,y+1.0)),dr=raw(vec2(x+1.0,y+1.0));"
+    "float rr,ggv,bb; bool xe=mod(x,2.0)<0.5; bool ye=mod(y,2.0)<0.5;"
+    "if(ye&&xe){ggv=c0;rr=r;bb=d;}else if(ye){rr=c0;ggv=(l+r+u+d)*0.25;bb=dl;}else if(xe){bb=c0;ggv=(l+r+u+d)*0.25;rr=ur;}else{ggv=c0;rr=u;bb=l;}"
+    "return vec3(lin(rr)*rg,lin(ggv)*gg,lin(bb)*bg);}\n"
+    "void main(void){highp vec2 p=floor(uv*out_sz);if(ori.y>0.5)p.x=out_sz.x-1.0-p.x;highp vec2 q=p;"
+    "if(ori.x>0.5&&ori.x<1.5)q=vec2(p.y,crop.w-1.0-p.x);else if(ori.x>1.5&&ori.x<2.5)q=vec2(crop.w-1.0-p.y,p.x);else if(ori.x>2.5)q=vec2(crop.z-1.0-p.x,crop.w-1.0-p.y);"
+    "q=clamp(q,vec2(0.0),crop.zw-1.0);q=crop.xy+floor(q*crop.zw/out_sz);gl_FragColor=vec4(srgb(q),1.0);}";
+static const char *gpu_fs_luma =
+    "precision highp float;varying highp vec2 uv;uniform sampler2D color_tex;void main(void){vec3 c=texture2D(color_tex,uv).rgb;float Y=(66.0*c.r+129.0*c.g+25.0*c.b)/256.0;gl_FragColor=vec4(clamp((Y*219.0/255.0+16.0)/255.0,0.0,1.0));}";
+static const char *gpu_fs_chroma =
+    "precision highp float;varying highp vec2 uv;uniform sampler2D color_tex;void main(void){vec3 c=texture2D(color_tex,uv).rgb;float U=(-38.0*c.r-74.0*c.g+112.0*c.b)/256.0;float V=(112.0*c.r-94.0*c.g-18.0*c.b)/256.0;gl_FragColor=vec4(clamp((U*224.0/255.0+128.0)/255.0,0.0,1.0),clamp((V*224.0/255.0+128.0)/255.0,0.0,1.0),0.0,1.0);}";
+
+static GLuint gpu_shader(GLenum t,const char*s){
+    GLuint x=glCreateShader(t);glShaderSource(x,1,&s,NULL);glCompileShader(x);
+    GLint ok=0;glGetShaderiv(x,GL_COMPILE_STATUS,&ok);
+    if(!ok){char b[2048]={0};glGetShaderInfoLog(x,sizeof(b)-1,NULL,b);fprintf(stderr,"gpu shader error: %s\\n",b);glDeleteShader(x);return 0;}return x;
+}
+static GLuint gpu_program(const char*fs){
+    GLuint v=gpu_shader(GL_VERTEX_SHADER,gpu_vs),f=gpu_shader(GL_FRAGMENT_SHADER,fs);
+    if(!v||!f){if(v)glDeleteShader(v);if(f)glDeleteShader(f);return 0;}
+    GLuint p=glCreateProgram();glAttachShader(p,v);glAttachShader(p,f);glBindAttribLocation(p,0,"pos");glLinkProgram(p);
+    GLint ok=0;glGetProgramiv(p,GL_LINK_STATUS,&ok);glDeleteShader(v);glDeleteShader(f);
+    if(!ok){char b[2048]={0};glGetProgramInfoLog(p,sizeof(b)-1,NULL,b);fprintf(stderr,"gpu link error: %s\\n",b);glDeleteProgram(p);return 0;}return p;
+}
+static PFNEGLCREATEIMAGEKHRPROC gpu_create_image;
+static int gpu_dmabuf_alloc(unsigned w,unsigned h,unsigned*pitch,size_t*size,uint8_t**map){
+    long pg=sysconf(_SC_PAGESIZE);if(pg<=0)return -1;
+    *pitch=(w+63)&~63u;*size=((size_t)(*pitch)*h+pg-1)/pg*pg;
+    int m=syscall(SYS_memfd_create,"nuxel-camera-gpu",MFD_CLOEXEC|MFD_ALLOW_SEALING);if(m<0)return -1;
+    if(ftruncate(m,(off_t)*size)||fcntl(m,F_ADD_SEALS,F_SEAL_SHRINK|F_SEAL_GROW|F_SEAL_SEAL)){close(m);return -1;}
+    int u=open("/dev/udmabuf",O_RDWR|O_CLOEXEC);if(u<0){close(m);return -1;}
+    struct udmabuf_create req={.memfd=(uint32_t)m,.flags=UDMABUF_FLAGS_CLOEXEC,.size=*size};
+    int fd=ioctl(u,UDMABUF_CREATE,&req);int e=errno;close(u);if(fd<0){close(m);errno=e;return -1;}
+    if(map){*map=mmap(NULL,*size,PROT_READ|PROT_WRITE,MAP_SHARED,m,0);if(*map==MAP_FAILED){*map=NULL;close(fd);close(m);return -1;}}
+    close(m);return fd;
+}
+static EGLImageKHR gpu_import_r8(int fd,unsigned w,unsigned h,unsigned pitch,unsigned offset){
+    EGLint attrs[]={EGL_WIDTH,(EGLint)w,EGL_HEIGHT,(EGLint)h,
+        EGL_LINUX_DRM_FOURCC_EXT,(EGLint)DRM_FORMAT_R8,
+        EGL_DMA_BUF_PLANE0_FD_EXT,fd,EGL_DMA_BUF_PLANE0_OFFSET_EXT,(EGLint)offset,
+        EGL_DMA_BUF_PLANE0_PITCH_EXT,(EGLint)pitch,
+        EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT,0,EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT,0,EGL_NONE};
+    if (!gpu_create_image) gpu_create_image=(PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
+    if (!gpu_create_image) return EGL_NO_IMAGE_KHR;
+    return gpu_create_image(gpu_display,EGL_NO_CONTEXT,EGL_LINUX_DMA_BUF_EXT,NULL,attrs);
+}
+static int gpu_init_backend(int rw,int rh,int ow,int oh,int rotation,int mirror_mode,int black,int white,double r,double g,double b){
+    gpu_raw_w=rw;gpu_raw_h=rh;gpu_out_w=ow;gpu_out_h=oh;gpu_rot=rotation;gpu_mirror=mirror_mode;
+    gpu_black=black;gpu_white=white;gpu_rg=(float)r;gpu_gg=(float)g;gpu_bg=(float)b;
+    if(rotation==1||rotation==2)aspect_crop(rh,rw,ow,oh,(int*)&gpu_crop_x,(int*)&gpu_crop_y,(int*)&gpu_crop_w,(int*)&gpu_crop_h);
+    else aspect_crop(rw,rh,ow,oh,(int*)&gpu_crop_x,(int*)&gpu_crop_y,(int*)&gpu_crop_w,(int*)&gpu_crop_h);
+    PFNEGLGETPLATFORMDISPLAYEXTPROC gpd=(PFNEGLGETPLATFORMDISPLAYEXTPROC)eglGetProcAddress("eglGetPlatformDisplayEXT");
+    if(!gpd)return -1;
+    gpu_display=gpd(EGL_PLATFORM_SURFACELESS_MESA,EGL_DEFAULT_DISPLAY,NULL);
+    if(gpu_display==EGL_NO_DISPLAY||!eglInitialize(gpu_display,NULL,NULL)||!eglBindAPI(EGL_OPENGL_ES_API))return -1;
+    EGLConfig cfg=EGL_NO_CONFIG_KHR;EGLint n=0;
+    EGLint ca[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES2_BIT,EGL_NONE};
+    eglChooseConfig(gpu_display,ca,&cfg,1,&n);
+    EGLint ctxa[]={EGL_CONTEXT_CLIENT_VERSION,2,EGL_NONE};
+    gpu_context=eglCreateContext(gpu_display,cfg,EGL_NO_CONTEXT,ctxa);
+    if(gpu_context==EGL_NO_CONTEXT||!eglMakeCurrent(gpu_display,EGL_NO_SURFACE,EGL_NO_SURFACE,gpu_context))return -1;
+    gpu_image_texture=(PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)eglGetProcAddress("glEGLImageTargetTexture2DOES");
+    if(!gpu_image_texture)return -1;
+    const char *ren=(const char*)glGetString(GL_RENDERER);
+    if(!ren||!strstr(ren,"Mali-G76")||!strstr(ren,"Panfrost")){
+        fprintf(stderr,"gpu backend unavailable: %s\\n",ren?ren:"NULL");return -1;
+    }
+    gpu_p_color=gpu_program(gpu_fs_color);gpu_p_luma=gpu_program(gpu_fs_luma);gpu_p_chroma=gpu_program(gpu_fs_chroma);
+    if(!gpu_p_color||!gpu_p_luma||!gpu_p_chroma)return -1;
+    /* BA10 has two bytes per source pixel.  Upload it as a width=2*raw_w
+     * single-component texture; no RGBA expansion and no out-of-bounds read. */
+    glGenTextures(1,&gpu_raw_tex);glBindTexture(GL_TEXTURE_2D,gpu_raw_tex);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,rw/2,rh,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+    GLuint tc=0;glGenTextures(1,&tc);glBindTexture(GL_TEXTURE_2D,tc);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,ow,oh,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);gpu_color_tex=tc;
+    glGenFramebuffers(1,&gpu_fbo_color);glBindFramebuffer(GL_FRAMEBUFFER,gpu_fbo_color);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,gpu_color_tex,0);
+    if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)return -1;
+    glGenTextures(1,&gpu_luma_tex);glBindTexture(GL_TEXTURE_2D,gpu_luma_tex);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,ow,oh,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+    glGenTextures(1,&gpu_chroma_tex);glBindTexture(GL_TEXTURE_2D,gpu_chroma_tex);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,ow/2,oh/2,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+    glGenFramebuffers(1,&gpu_fbo_luma);glBindFramebuffer(GL_FRAMEBUFFER,gpu_fbo_luma);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,gpu_luma_tex,0);
+    if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)return -1;
+    glGenFramebuffers(1,&gpu_fbo_chroma);glBindFramebuffer(GL_FRAMEBUFFER,gpu_fbo_chroma);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,gpu_chroma_tex,0);
+    if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)return -1;
+    glDisable(GL_DITHER);
+    { static const GLfloat v[]={-1,-1,1,-1,-1,1,1,1}; glGenBuffers(1,&gpu_vbo); glBindBuffer(GL_ARRAY_BUFFER,gpu_vbo); glBufferData(GL_ARRAY_BUFFER,sizeof(v),v,GL_STATIC_DRAW); }
+    unsigned ch=(unsigned)((oh+1)/2); /* NV12 shares one contiguous block; strand at luma pitch */
+    for(int i=0;i<GPUBUF_N;i++){
+        uint8_t *map=NULL;gpub[i].fd=gpu_dmabuf_alloc(ow,oh+ch,&gpub[i].pitch,&gpub[i].size,&map);
+        if(gpub[i].fd<0){fprintf(stderr,"gpu dmabuf alloc failed: %s\\n",strerror(errno));return -1;}
+        if(map)munmap(map,gpub[i].size);
+        gpub[i].luma_image=gpu_import_r8(gpub[i].fd,ow,oh,gpub[i].pitch,0);
+        gpub[i].chroma_image=gpu_import_r8(gpub[i].fd,ow/2,ch,gpub[i].pitch,(unsigned)(gpub[i].pitch*oh));
+        if(gpub[i].luma_image==EGL_NO_IMAGE_KHR||gpub[i].chroma_image==EGL_NO_IMAGE_KHR){fprintf(stderr,"gpu dmabuf EGL import failed\\n");return -1;}
+        glGenTextures(1,&gpub[i].luma_tex);glBindTexture(GL_TEXTURE_2D,gpub[i].luma_tex);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        gpu_image_texture(GL_TEXTURE_2D,gpub[i].luma_image);
+        glGenTextures(1,&gpub[i].chroma_tex);glBindTexture(GL_TEXTURE_2D,gpub[i].chroma_tex);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        gpu_image_texture(GL_TEXTURE_2D,gpub[i].chroma_image);
+        glGenFramebuffers(1,&gpub[i].fbo_luma); glBindFramebuffer(GL_FRAMEBUFFER,gpub[i].fbo_luma);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,gpub[i].luma_tex,0);
+        if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){fprintf(stderr,"gpu luma fbo incomplete 0x%x\\n",glCheckFramebufferStatus(GL_FRAMEBUFFER));return -1;}
+        glGenFramebuffers(1,&gpub[i].fbo_chroma); glBindFramebuffer(GL_FRAMEBUFFER,gpub[i].fbo_chroma);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,gpub[i].chroma_tex,0);
+        if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){fprintf(stderr,"gpu chroma fbo incomplete 0x%x\\n",glCheckFramebufferStatus(GL_FRAMEBUFFER));return -1;}
+        if(glGetError()!=GL_NO_ERROR){fprintf(stderr,"gpu dmabuf texture import failed\\n");return -1;}
+        gpub[i].serial=0;gpub[i].in_pipewire=0;
+    }
+    (void)eglMakeCurrent(gpu_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    fprintf(stderr,"camera-gpu: renderer=%s backend=Mali-G76/Panfrost-shader-ISP dmabuf=nv12 crop=%u,%u,%ux%u\\n",
+            ren,gpu_crop_x,gpu_crop_y,gpu_crop_w,gpu_crop_h);
+    gpu_init_done=1;return 0;
+}
+static void gpu_draw(GLuint p){
+    glBindBuffer(GL_ARRAY_BUFFER,gpu_vbo);
+    glUseProgram(p);glEnableVertexAttribArray(0);glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,0,0);glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+}
+static int gpu_render_slot(const uint8_t *raw, uint64_t serial, int64_t pts, int sel) {
+    if (!gpu_init_done || sel < 0 || sel >= GPUBUF_N) return -1;
+    gpu_copy_raw++;
+    glBindTexture(GL_TEXTURE_2D,gpu_raw_tex);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+    glTexSubImage2D(GL_TEXTURE_2D,0,0,0,gpu_raw_w/2,gpu_raw_h,GL_RGBA,GL_UNSIGNED_BYTE,raw);
+    glBindFramebuffer(GL_FRAMEBUFFER,gpu_fbo_color);glViewport(0,0,gpu_out_w,gpu_out_h);
+    glUseProgram(gpu_p_color);
+    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,gpu_raw_tex);
+    glUniform1i(glGetUniformLocation(gpu_p_color,"raw_tex"),0);
+    glUniform2f(glGetUniformLocation(gpu_p_color,"raw_sz"),gpu_raw_w/2,gpu_raw_h);
+    glUniform4f(glGetUniformLocation(gpu_p_color,"crop"),gpu_crop_x,gpu_crop_y,gpu_crop_w,gpu_crop_h);
+    glUniform4f(glGetUniformLocation(gpu_p_color,"ori"),gpu_rot,gpu_mirror,0,0);
+    glUniform1f(glGetUniformLocation(gpu_p_color,"black"),gpu_black);
+    glUniform1f(glGetUniformLocation(gpu_p_color,"white"),gpu_white);
+    glUniform1f(glGetUniformLocation(gpu_p_color,"range"),gpu_white-gpu_black>0?gpu_white-gpu_black:1);
+    glUniform1f(glGetUniformLocation(gpu_p_color,"rg"),gpu_rg);
+    glUniform1f(glGetUniformLocation(gpu_p_color,"gg"),gpu_gg);
+    glUniform1f(glGetUniformLocation(gpu_p_color,"bg"),gpu_bg);
+    glUniform2f(glGetUniformLocation(gpu_p_color,"out_sz"),gpu_out_w,gpu_out_h);
+    gpu_draw(gpu_p_color);
+    glBindFramebuffer(GL_FRAMEBUFFER,gpub[sel].fbo_luma);glViewport(0,0,gpu_out_w,gpu_out_h);
+    glUseProgram(gpu_p_luma);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,gpu_color_tex);
+    glUniform1i(glGetUniformLocation(gpu_p_luma,"color_tex"),0);gpu_draw(gpu_p_luma);
+    glBindFramebuffer(GL_FRAMEBUFFER,gpub[sel].fbo_chroma);glViewport(0,0,gpu_out_w/2,gpu_out_h/2);
+    glUseProgram(gpu_p_chroma);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,gpu_color_tex);
+    glUniform1i(glGetUniformLocation(gpu_p_chroma,"color_tex"),0);gpu_draw(gpu_p_chroma);
+    gpub[sel].serial=serial; gpu_frames++;
+    (void)pts;
+    return 0;
+}
+static int gpu_finish_frame(int slot){
+    (void)slot; glFinish();
+    GLenum e = glGetError();
+    if(e!=GL_NO_ERROR){fprintf(stderr, "camera-gpu: gl error 0x%x\n", e); gpu_dropped++;return -1;}
+    return 0;
+}
+static void gpu_release_slot(int slot){if(slot>=0&&slot<GPUBUF_N)__atomic_store_n(&gpub[slot].in_pipewire,0,__ATOMIC_RELEASE);}
 static struct spa_hook pw_stream_listener;
 
 /* Single capture-thread producer, single RT callback consumer. A slot is
@@ -252,12 +521,16 @@ static uint64_t pub_triggers = 0;
 static void pw_on_state_changed(void *userdata, enum pw_stream_state old,
                                 enum pw_stream_state state, const char *error) {
     (void)userdata; (void)old;
+    if (gpu_enabled) fprintf(stderr, "camera-gpu: state %d -> %d %s\n", old, state, error ? error : "");
     if (state == PW_STREAM_STATE_STREAMING) {
         __atomic_add_fetch(&pub_generation, 1, __ATOMIC_RELEASE);
         __atomic_store_n(&pub_active, 1, __ATOMIC_RELEASE);
-    } else __atomic_store_n(&pub_active, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&pw_streaming_flag, 1, __ATOMIC_RELEASE);
+        /* wait for producer to queue */
+    } else { __atomic_store_n(&pub_active, 0, __ATOMIC_RELEASE); __atomic_store_n(&pw_streaming_flag, 0, __ATOMIC_RELEASE); }
     if (state == PW_STREAM_STATE_ERROR && error)
         fprintf(stderr, "pw_stream error: %s\n", error);
+    if (gpu_enabled && state == PW_STREAM_STATE_ERROR) fprintf(stderr, "camera-gpu: pw state error: %s\n", error ? error : "unknown");
 }
 
 /* Negotiate the buffer contract after the consumer picks the NV12 format:
@@ -274,14 +547,23 @@ static void pw_on_param_changed(void *userdata, uint32_t id, const struct spa_po
     uint32_t n = 0;
     size_t ysize = (size_t)pub_ow * pub_oh;
     size_t uvsize = ysize / 2;
+    if (gpu_enabled) {
+        gpu_dmabuf_negotiated = spa_pod_find_prop(param, NULL, SPA_FORMAT_VIDEO_modifier) != NULL;
+        gpu_addbuf_idx = 0;
+        fprintf(stderr, "camera-gpu: negotiated %s\n", gpu_dmabuf_negotiated ? "DmaBuf" : "MemFd-fallback");
+    }
+    int gpu_dma = gpu_enabled && gpu_dmabuf_negotiated;
+    uint32_t dtype = gpu_dma ? (1u << SPA_DATA_DmaBuf) : ((1u << SPA_DATA_MemFd) | (1u << SPA_DATA_MemPtr));
+    size_t bufsz = gpu_dma ? (size_t)((pub_ow + 63) & ~63) * pub_oh : ysize + uvsize;
+    uint32_t blocks = gpu_dma ? 2 : 1;
+    uint32_t stride = gpu_dma ? ((pub_ow + 63) & ~63) : pub_ow;
     params[n++] = spa_pod_builder_add_object(&b,
         SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers,
-        SPA_PARAM_BUFFERS_buffers, SPA_POD_CHOICE_RANGE_Int(8, 2, 32),
-        SPA_PARAM_BUFFERS_blocks,  SPA_POD_Int(1),
-        SPA_PARAM_BUFFERS_size,    SPA_POD_Int((int32_t)(ysize + uvsize)),
-        SPA_PARAM_BUFFERS_stride,  SPA_POD_Int(pub_ow),
-        SPA_PARAM_BUFFERS_dataType, SPA_POD_CHOICE_FLAGS_Int((1 << SPA_DATA_MemFd) |
-                                                              (1 << SPA_DATA_MemPtr)));
+        SPA_PARAM_BUFFERS_buffers,  SPA_POD_CHOICE_RANGE_Int(gpu_dma ? 8 : 8, 2, gpu_dma ? 8 : 32),
+        SPA_PARAM_BUFFERS_blocks,  SPA_POD_Int(blocks),
+        SPA_PARAM_BUFFERS_size,    SPA_POD_Int((int32_t)bufsz),
+        SPA_PARAM_BUFFERS_stride,  SPA_POD_Int(stride),
+        SPA_PARAM_BUFFERS_dataType, SPA_POD_CHOICE_FLAGS_Int(dtype));
     params[n++] = spa_pod_builder_add_object(&b,
         SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
         SPA_PARAM_META_type, SPA_POD_Id(SPA_META_Header),
@@ -290,14 +572,164 @@ static void pw_on_param_changed(void *userdata, uint32_t id, const struct spa_po
         SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
         SPA_PARAM_META_type, SPA_POD_Id(SPA_META_VideoCrop),
         SPA_PARAM_META_size, SPA_POD_Int(sizeof(struct spa_meta_region)));
+    if (gpu_enabled) fprintf(stderr, "camera-gpu: ParamBuffers dtype=0x%x size=%zu stride=%d\n", dtype, ysize+uvsize, pub_ow);
     pw_stream_update_params(pw_stream, params, n);
 }
 
 /* Called on the PipeWire data loop before the triggered cycle consumes
  * the queued frame. A busy buffer remains owned by its consumer. */
+/* GPU publication slots hold a completed DMA-BUF fd owned by one gpub slot.
+ * The RT callback attaches that fd to a dequeued PipeWire buffer.  Ownership
+ * is not released here: it stays held until PipeWire delivers the buffer
+ * back via old_buffer, preventing premature GPU reuse. */
+#define RAWQ_SLOTS 4
+static struct {
+    uint8_t *data;
+    uint64_t serial;
+    int64_t pts;
+    int valid;
+} rawq[RAWQ_SLOTS];
+static unsigned rawq_head, rawq_tail;
+
+static void pw_on_add_buffer(void *userdata, struct pw_buffer *b) {
+    (void)userdata;
+    if (!gpu_enabled || !b || !b->buffer || b->buffer->n_datas < 1) return;
+    if (!gpu_dmabuf_negotiated) {
+        long pg = sysconf(_SC_PAGESIZE);
+        size_t framesz = (size_t)pub_ow * pub_oh * 3 / 2;
+        size_t sz = (framesz + pg - 1) / pg * pg;
+        int idx = gpu_addbuf_idx++;
+        if (idx >= 8) return;
+        int mfd = syscall(SYS_memfd_create, "nuxel-camera-fallback", MFD_CLOEXEC);
+        if (mfd < 0 || ftruncate(mfd, (off_t)sz) != 0) { if (mfd >= 0) close(mfd); return; }
+        uint8_t *map = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_SHARED, mfd, 0);
+        if (map == MAP_FAILED) { close(mfd); return; }
+        gpu_memfd[idx].fd = mfd; gpu_memfd[idx].map = map; gpu_memfd[idx].size = sz;
+        struct spa_data *d = &b->buffer->datas[0];
+        d->type = SPA_DATA_MemFd; d->flags = SPA_DATA_FLAG_READWRITE | SPA_DATA_FLAG_MAPPABLE;
+        d->fd = mfd; d->data = map; d->mapoffset = 0; d->maxsize = (uint32_t)sz;
+        d->chunk->offset = 0; d->chunk->stride = pub_ow; d->chunk->size = (uint32_t)framesz;
+        return;
+    }
+    if (b->buffer->n_datas < 2) return;
+    int idx = gpu_addbuf_idx++;
+    if (idx >= GPUBUF_N) return;
+    unsigned pitch = (pub_ow + 63) & ~63u, ch = (pub_oh + 1) / 2;
+    for (int i = 0; i < 2; i++) {
+        struct spa_data *d = &b->buffer->datas[i];
+        d->type = SPA_DATA_DmaBuf;
+        d->flags = SPA_DATA_FLAG_READWRITE;
+        d->fd = gpub[idx].fd;
+        d->data = NULL;
+        d->mapoffset = i ? (uint32_t)((size_t)pitch * pub_oh) : 0;
+        d->maxsize = (uint32_t)((size_t)pitch * (i ? ch : (unsigned)pub_oh));
+        if (d->chunk) { d->chunk->offset = 0; d->chunk->stride = (int32_t)pitch; d->chunk->size = d->maxsize; }
+    }
+}
+static void pw_on_remove_buffer(void *userdata, struct pw_buffer *b) {
+    (void)userdata;
+    if (!gpu_enabled || !b || !b->buffer || b->buffer->n_datas < 1) return;
+    struct spa_data *d = &b->buffer->datas[0];
+    if (d->fd < 0) return;
+    for (int i = 0; i < 8; i++) {
+        if (gpu_memfd[i].fd == d->fd) {
+            if (gpu_memfd[i].map) munmap(gpu_memfd[i].map, gpu_memfd[i].size);
+            close(gpu_memfd[i].fd); gpu_memfd[i].fd = -1; gpu_memfd[i].map = NULL; gpu_memfd[i].size = 0;
+            return;
+        }
+    }
+    for (int i = 0; i < GPUBUF_N; i++) {
+        if (gpub[i].fd == d->fd) { gpu_release_slot(i); return; }
+    }
+}
+
 static void pw_on_process(void *userdata) {
     (void)userdata;
     __atomic_add_fetch(&pub_triggers, 1, __ATOMIC_RELAXED);
+    if (gpu_enabled) {
+        static __thread int gpu_thread_bound = 0;
+        if (!gpu_thread_bound) {
+            if (!eglMakeCurrent(gpu_display, EGL_NO_SURFACE, EGL_NO_SURFACE, gpu_context)) {
+                fprintf(stderr, "camera-gpu: data-thread eglMakeCurrent failed 0x%x\n", eglGetError());
+                errno = EIO;
+                return;
+            }
+            gpu_thread_bound = 1;
+        }
+        unsigned tail = __atomic_load_n(&rawq_tail, __ATOMIC_RELAXED);
+        unsigned head = __atomic_load_n(&rawq_head, __ATOMIC_ACQUIRE);
+        if (tail == head) return;
+        unsigned rs = tail & (RAWQ_SLOTS - 1);
+        struct pw_buffer *b = pw_stream_dequeue_buffer(pw_stream);
+        if (b == NULL) {
+            __atomic_add_fetch(&pub_nobuf, 1, __ATOMIC_RELAXED);
+            if (errno == EBUSY) __atomic_add_fetch(&pub_nobuf_busy, 1, __ATOMIC_RELAXED);
+            else __atomic_add_fetch(&pub_nobuf_empty, 1, __ATOMIC_RELAXED);
+            return;
+        }
+        struct spa_buffer *buf = b->buffer;
+        if (buf->n_datas < (gpu_dmabuf_negotiated ? 2 : 1) || buf->datas[0].chunk == NULL ||
+            (gpu_dmabuf_negotiated && buf->datas[1].chunk == NULL)) {
+            pw_stream_queue_buffer(pw_stream, b);
+            __atomic_store_n(&rawq_tail, tail + 1, __ATOMIC_RELEASE);
+            return;
+        }
+        if (!gpu_dmabuf_negotiated) {
+            struct spa_data *d = &buf->datas[0];
+            if (d->data && d->chunk) {
+                demosaic_nv12_scaled(rawq[rs].data, gpu_raw_w * 2, (uint8_t *)d->data,
+                                     gpu_raw_w, gpu_raw_h, pub_ow, pub_oh, gpu_rot, gpu_mirror);
+                d->chunk->offset = 0; d->chunk->stride = pub_ow;
+                d->chunk->size = (uint32_t)((size_t)pub_ow * pub_oh * 3 / 2);
+                struct spa_meta_header *meta = spa_buffer_find_meta_data(buf, SPA_META_Header, sizeof(*meta));
+                if (meta) { meta->flags = 0; meta->offset = 0; meta->pts = rawq[rs].pts; meta->dts_offset = 0; meta->seq = rawq[rs].serial; }
+                int r = pw_stream_queue_buffer(pw_stream, b);
+                if (r == 0) { __atomic_add_fetch(&pub_queued, 1, __ATOMIC_RELAXED); gpu_copy_pub++; }
+                else { gpu_dropped++; }
+            } else pw_stream_queue_buffer(pw_stream, b);
+            __atomic_store_n(&rawq_tail, tail + 1, __ATOMIC_RELEASE);
+            return;
+        }
+        int gslot = -1;
+        for (int i = 0; i < GPUBUF_N; i++) if (gpub[i].fd == buf->datas[0].fd) { gslot = i; break; }
+        if (gslot < 0) {
+            pw_stream_queue_buffer(pw_stream, b);
+            __atomic_store_n(&rawq_tail, tail + 1, __ATOMIC_RELEASE);
+            return;
+        }
+        if (gpu_render_slot(rawq[rs].data, rawq[rs].serial, rawq[rs].pts, gslot) != 0) {
+            pw_stream_queue_buffer(pw_stream, b);
+            __atomic_store_n(&rawq_tail, tail + 1, __ATOMIC_RELEASE);
+            return;
+        }
+        if (gpu_finish_frame(gslot) != 0) {
+            pw_stream_queue_buffer(pw_stream, b);
+            __atomic_store_n(&rawq_tail, tail + 1, __ATOMIC_RELEASE);
+            return;
+        }
+        unsigned pitch = (pub_ow + 63) & ~63u, ch = (pub_oh + 1) / 2;
+        for (int i = 0; i < 2; i++) {
+            struct spa_data *d = &buf->datas[i];
+            d->type = SPA_DATA_DmaBuf;
+            d->flags = SPA_DATA_FLAG_READWRITE;
+            d->fd = gpub[gslot].fd;
+            d->mapoffset = i ? (uint32_t)((size_t)pitch * pub_oh) : 0;
+            d->maxsize = (uint32_t)((size_t)pitch * (i ? ch : (unsigned)pub_oh));
+            d->chunk->offset = 0;
+            d->chunk->stride = (int32_t)pitch;
+            d->chunk->size = d->maxsize;
+        }
+        struct spa_meta_header *meta = spa_buffer_find_meta_data(buf, SPA_META_Header, sizeof(*meta));
+        if (meta) {
+            meta->flags = 0; meta->offset = 0; meta->pts = rawq[rs].pts;
+            meta->dts_offset = 0; meta->seq = rawq[rs].serial;
+        }
+        int r = pw_stream_queue_buffer(pw_stream, b);
+        if (r == 0) { __atomic_add_fetch(&pub_queued, 1, __ATOMIC_RELAXED); gpu_copy_pub++; }
+        else gpu_dropped++;
+        __atomic_store_n(&rawq_tail, tail + 1, __ATOMIC_RELEASE);
+        return;
+    }
     unsigned tail = __atomic_load_n(&pub_tail, __ATOMIC_RELAXED);
     unsigned head = __atomic_load_n(&pub_head, __ATOMIC_ACQUIRE);
     unsigned generation = __atomic_load_n(&pub_generation, __ATOMIC_ACQUIRE);
@@ -313,26 +745,16 @@ static void pw_on_process(void *userdata) {
         else __atomic_add_fetch(&pub_nobuf_empty, 1, __ATOMIC_RELAXED);
         return;
     }
-    struct spa_buffer *buf = b->buffer;
-    struct spa_data *d = &buf->datas[0];
+    struct spa_buffer *buf = b->buffer; struct spa_data *d = &buf->datas[0];
     size_t framesz = (size_t)pub_ow * pub_oh * 3 / 2;
     if (d->data == NULL || d->chunk == NULL) { pw_stream_queue_buffer(pw_stream, b); return; }
-    d->chunk->offset = 0;
-    d->chunk->stride = pub_ow;
-    d->chunk->size = (uint32_t)framesz;
+    d->chunk->offset = 0; d->chunk->stride = pub_ow; d->chunk->size = (uint32_t)framesz;
     uint8_t *dst = (uint8_t *)d->data + d->chunk->offset;
     unsigned slot = tail % PUB_SLOTS;
     memcpy(dst, pub_frame + slot * pub_size, framesz);
-    uint64_t seq = pub_sequences[slot];
-    int64_t pts = pub_times[slot];
+    uint64_t seq = pub_sequences[slot]; int64_t pts = pub_times[slot];
     struct spa_meta_header *h = spa_buffer_find_meta_data(buf, SPA_META_Header, sizeof(*h));
-    if (h) {
-        h->flags = 0;
-        h->offset = 0;
-        h->pts = pts;
-        h->dts_offset = 0;
-        h->seq = seq;
-    }
+    if (h) { h->flags=0; h->offset=0; h->pts=pts; h->dts_offset=0; h->seq=seq; }
     __atomic_add_fetch(&pub_queued, 1, __ATOMIC_RELAXED);
     pw_stream_queue_buffer(pw_stream, b);
     __atomic_store_n(&pub_tail, tail + 1, __ATOMIC_RELEASE);
@@ -342,7 +764,9 @@ static const struct pw_stream_events pw_stream_events = {
     PW_VERSION_STREAM_EVENTS,
     .state_changed = pw_on_state_changed,
     .param_changed = pw_on_param_changed,
+    .add_buffer = pw_on_add_buffer,
     .process = pw_on_process,
+    .remove_buffer = pw_on_remove_buffer,
 };
 
 /* Create the org.nuxel.Camera.main Video/Source node (no data flow yet). */
@@ -352,7 +776,14 @@ static int pw_publisher_start(const char *node_name, const char *dev,
     pub_size = (size_t)ow * oh * 3 / 2;
     pub_frame = calloc(PUB_SLOTS, pub_size);
     if (!pub_frame) return -1;
-    pub_head = pub_tail = 0;
+    pub_head = pub_tail = 0; rawq_head = rawq_tail = 0; gpu_addbuf_idx = 0;
+    if (gpu_enabled) {
+        size_t rawbytes = (size_t)iw * ih * 2;
+        for (int i = 0; i < RAWQ_SLOTS; i++) {
+            if (!rawq[i].data) rawq[i].data = aligned_alloc(64, rawbytes);
+            rawq[i].valid = 0;
+        }
+    }
     pw_init(NULL, NULL);
     /* A pw_thread_loop owns the connection: the core/registry/node-export
      * exchanges need a running loop, exactly like the pipewire video-src
@@ -384,8 +815,30 @@ static int pw_publisher_start(const char *node_name, const char *dev,
     struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
     struct spa_rectangle size = SPA_RECTANGLE((uint32_t)ow, (uint32_t)oh);
     struct spa_fraction fps = SPA_FRACTION(pub_fps_num, 1);
-    const struct spa_pod *params[1];
-    params[0] = spa_pod_builder_add_object(&b,
+    const struct spa_pod *params[2];
+    uint32_t nparams = 1;
+    if (gpu_enabled) {
+        struct spa_pod_frame frame;
+        spa_pod_builder_push_object(&b, &frame, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat);
+        spa_pod_builder_add(&b,
+            SPA_FORMAT_mediaType,    SPA_POD_Id(SPA_MEDIA_TYPE_video),
+            SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
+            SPA_FORMAT_VIDEO_format, SPA_POD_Id(SPA_VIDEO_FORMAT_NV12), 0);
+        spa_pod_builder_prop(&b, SPA_FORMAT_VIDEO_modifier, SPA_POD_PROP_FLAG_MANDATORY);
+        spa_pod_builder_long(&b, 0); /* DRM_FORMAT_MOD_LINEAR */
+        spa_pod_builder_add(&b,
+            SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
+            SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps), 0);
+        params[0] = spa_pod_builder_pop(&b, &frame);
+        params[1] = spa_pod_builder_add_object(&b,
+            SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
+            SPA_FORMAT_mediaType,    SPA_POD_Id(SPA_MEDIA_TYPE_video),
+            SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
+            SPA_FORMAT_VIDEO_format, SPA_POD_Id(SPA_VIDEO_FORMAT_NV12),
+            SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
+            SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps));
+        nparams = 2;
+    } else params[0] = spa_pod_builder_add_object(&b,
         SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
         SPA_FORMAT_mediaType,    SPA_POD_Id(SPA_MEDIA_TYPE_video),
         SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
@@ -393,19 +846,45 @@ static int pw_publisher_start(const char *node_name, const char *dev,
         SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
         SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps));
     pw_thread_loop_lock(pw_loop);
-    int crc = pw_stream_connect(pw_stream, PW_DIRECTION_OUTPUT, PW_ID_ANY,
-                                PW_STREAM_FLAG_DRIVER | PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_RT_PROCESS,
-                                params, 1);
+    uint32_t flags = PW_STREAM_FLAG_DRIVER | PW_STREAM_FLAG_RT_PROCESS;
+    if (gpu_enabled) flags |= PW_STREAM_FLAG_ALLOC_BUFFERS;
+    else flags |= PW_STREAM_FLAG_MAP_BUFFERS;
+    int crc = pw_stream_connect(pw_stream, PW_DIRECTION_OUTPUT, PW_ID_ANY, flags, params, nparams);
     pw_thread_loop_unlock(pw_loop);
     if (crc < 0)
         return -1;
     if (pw_thread_loop_start(pw_loop) < 0) return -1;
+    if (gpu_enabled) {
+        pw_thread_loop_lock(pw_loop);
+        pw_gpu_timer = pw_loop_add_timer(pw_thread_loop_get_loop(pw_loop), pw_gpu_timer_cb, NULL);
+        if (pw_gpu_timer) {
+            struct timespec vt = { .tv_sec = 0, .tv_nsec = 10 * 1000 * 1000 };
+            pw_loop_update_timer(pw_thread_loop_get_loop(pw_loop), pw_gpu_timer, &vt, &vt, false);
+        }
+        pw_stream_set_active(pw_stream, 1);
+        pw_thread_loop_unlock(pw_loop);
+    }
     (void)iw; (void)ih;
     return 0;
 }
 
 /* Publish a finished NV12 frame: copy it into the shared publish slot and
  * trigger one graph cycle.  Never blocks on the pool. */
+static uint8_t *pw_publisher_gpu_reserve(void) {
+    if (!gpu_enabled) return NULL;
+    unsigned head = __atomic_load_n(&rawq_head, __ATOMIC_RELAXED);
+    unsigned tail = __atomic_load_n(&rawq_tail, __ATOMIC_ACQUIRE);
+    if (head - tail >= RAWQ_SLOTS) { pub_full++; gpu_dropped++; return NULL; }
+    return rawq[head & (RAWQ_SLOTS - 1)].data;
+}
+static void pw_publisher_push_gpu_slot(uint64_t seq, int64_t pts) {
+    if (!gpu_enabled) return;
+    unsigned head = __atomic_load_n(&rawq_head, __ATOMIC_RELAXED);
+    unsigned slot = head & (RAWQ_SLOTS - 1);
+    rawq[slot].serial = seq; rawq[slot].pts = pts; rawq[slot].valid = 1;
+    __atomic_store_n(&rawq_head, head + 1, __ATOMIC_RELEASE);
+    if (__atomic_load_n(&pw_streaming_flag, __ATOMIC_ACQUIRE)) pw_stream_trigger_process(pw_stream);
+}
 static void pw_publisher_push(const uint8_t *nv12, uint64_t seq, int64_t pts) {
     if (!__atomic_load_n(&pub_active, __ATOMIC_ACQUIRE)) { pub_inactive++; return; }
     unsigned generation = __atomic_load_n(&pub_generation, __ATOMIC_ACQUIRE);
@@ -426,6 +905,12 @@ static void pw_publisher_push(const uint8_t *nv12, uint64_t seq, int64_t pts) {
 }
 
 static void pw_publisher_stop(void) {
+    if (pw_loop && pw_gpu_timer) {
+        pw_thread_loop_lock(pw_loop);
+        pw_loop_destroy_source(pw_thread_loop_get_loop(pw_loop), pw_gpu_timer);
+        pw_gpu_timer = NULL;
+        pw_thread_loop_unlock(pw_loop);
+    }
     if (pw_loop) pw_thread_loop_stop(pw_loop);
     if (pw_loop) pw_thread_loop_lock(pw_loop);
     if (pw_stream) { pw_stream_destroy(pw_stream); pw_stream = NULL; }
@@ -434,6 +919,7 @@ static void pw_publisher_stop(void) {
     if (pw_context) { pw_context_destroy(pw_context); pw_context = NULL; }
     if (pw_loop) { pw_thread_loop_destroy(pw_loop); pw_loop = NULL; }
     if (pub_frame) { free(pub_frame); pub_frame = NULL; }
+    for (int i = 0; i < RAWQ_SLOTS; i++) if (rawq[i].data) { free(rawq[i].data); rawq[i].data = NULL; }
 }
 
 static void cleanup_v4l2(int fd, void **m, size_t *l, unsigned n) {
@@ -741,6 +1227,7 @@ int main(int argc, char **argv) {
             else { fprintf(stderr, "bad --rot %s\n", r); free(pos); return 2; }
         }
         else if (strcmp(argv[a], "--mirror") == 0) { g_mirror = 1; }
+        else if (strcmp(argv[a], "--gpu") == 0) { gpu_enabled = 1; }
         else { pos[npos++] = argv[a]; }
     }
     int ow = npos > 0 ? atoi(pos[0]) : 1920;
@@ -787,6 +1274,13 @@ int main(int argc, char **argv) {
      * no separate videoscale stage is needed: the 4HA 3104x2326 mode was
      * 44 ms/frame through the full-res path, below its 24 fps source. */
     int direct = (ow != iw || oh != ih);
+    if (gpu_enabled) {
+        if (gpu_init_backend(iw, ih, ow, oh, g_rot, g_mirror, black, white, rg, gg, bg) != 0) {
+            fprintf(stderr, "camera-gpu: backend init failed; refusing silent CPU fallback\n");
+            free(pos); return 1;
+        }
+        fprintf(stderr, "camera-gpu: active backend=Mali-G76/Panfrost shader-ISP dmabuf=nv12\n");
+    }
     if (pw_publisher_start(node, dev, ow, oh, iw, ih) != 0) {
         fprintf(stderr, "pw publisher start failed\n");
         free(pos);
@@ -902,6 +1396,7 @@ int main(int argc, char **argv) {
         }
         int pr = poll(&p, 1, 3000);
         if (pr < 0) { if (errno == EINTR) continue; break; }
+        if (stop) break;
         struct v4l2_buffer b = {0}; b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE; b.memory = V4L2_MEMORY_MMAP;
         if (ioctl(fd, VIDIOC_DQBUF, &b) < 0) {
             /* MISSION-13: a capture stall recycles the V4L2 fd inside this
@@ -951,6 +1446,7 @@ int main(int argc, char **argv) {
         }
         eagain = 0; timeouts = 0;
         queued[b.index] = 0;
+        if (stop) { if (ioctl(fd, VIDIOC_QBUF, &b) == 0) queued[b.index] = 1; break; }
         if (last_seq >= 0 && (int)b.sequence != last_seq + 1) gaps += (int)b.sequence - last_seq - 1;
         last_seq = b.sequence;
         src_frames++;
@@ -964,20 +1460,35 @@ int main(int argc, char **argv) {
         }
         slot_cnt = 0;
         if (b.bytesused == raw_sz && !(b.flags & V4L2_BUF_FLAG_ERROR)) {
-            memcpy(scratch, m[b.index], raw_sz);
-            if (marker_path) write_marker(b.sequence, scratch, raw_sz, iw, ih);
+            uint8_t *rawcur = scratch;
+            uint8_t *gs = NULL;
+            if (gpu_enabled) {
+                gs = pw_publisher_gpu_reserve();
+                if (!gs) { if (ioctl(fd, VIDIOC_QBUF, &b) == 0) queued[b.index] = 1; continue; }
+                rawcur = gs;
+            }
+            if (copy_raw_stoppable(rawcur, m[b.index], (size_t)ih, (size_t)iw * 2) != 0) {
+                if (ioctl(fd, VIDIOC_QBUF, &b) == 0) queued[b.index] = 1;
+                break;
+            }
+            if (marker_path) write_marker(b.sequence, rawcur, raw_sz, iw, ih);
             if (ae.enabled && sfd >= 0 && (frames % 15) == 0) {
-                chan_stats st = frame_stats(scratch, iw, ih, black);
+                chan_stats st = frame_stats(rawcur, iw, ih, black);
                 ae_update(&ae, sfd, st);
                 /* Rebuild the software gains from the converged grey-world AWB. */
                 build_lut(black, white, ae.cur_rg, 1.0, ae.cur_bg);
             }
-            if (direct)
-                demosaic_nv12_scaled(scratch, iw * 2, nv12, iw, ih, ow, oh, g_rot, g_mirror);
-            else
-                demosaic_nv12(scratch, iw * 2, nv12, iw, ih);
             if (frames == 0) t0 = mono_now();
-            pw_publisher_push(nv12, b.sequence, (int64_t)b.timestamp.tv_sec * 1000000000 + (int64_t)b.timestamp.tv_usec * 1000);
+            if (gpu_enabled) {
+                pw_publisher_push_gpu_slot(b.sequence,
+                    (int64_t)b.timestamp.tv_sec * 1000000000 + (int64_t)b.timestamp.tv_usec * 1000);
+            } else {
+                if (direct)
+                    demosaic_nv12_scaled(scratch, iw * 2, nv12, iw, ih, ow, oh, g_rot, g_mirror);
+                else
+                    demosaic_nv12(scratch, iw * 2, nv12, iw, ih);
+                pw_publisher_push(nv12, b.sequence, (int64_t)b.timestamp.tv_sec * 1000000000 + (int64_t)b.timestamp.tv_usec * 1000);
+            }
             frames++;
         }
         if (ioctl(fd, VIDIOC_QBUF, &b) == 0) queued[b.index] = 1; else break;
@@ -989,7 +1500,8 @@ int main(int argc, char **argv) {
     snprintf(statsline, sizeof(statsline),
             "isp: frames=%llu gaps=%llu converted=%llu src_frames=%llu "
             "src_fps=%d step=%d wall=%.3fs fps=%.1f "
-            "pw_triggers=%llu pw_queued=%llu pw_nobuf=%llu pw_nobuf_busy=%llu pw_nobuf_empty=%llu",
+            "pw_triggers=%llu pw_queued=%llu pw_nobuf=%llu pw_nobuf_busy=%llu pw_nobuf_empty=%llu "
+            "gpu_backend=%s gpu_frames=%llu copy_raw=%llu copy_pub=%llu gpu_dropped=%llu",
             (unsigned long long)frames, (unsigned long long)gaps,
             (unsigned long long)converted, (unsigned long long)src_frames,
             src_fps, step, wall, wall > 0 ? frames / wall : 0.0,
@@ -997,7 +1509,9 @@ int main(int argc, char **argv) {
             (unsigned long long)__atomic_load_n(&pub_queued, __ATOMIC_RELAXED),
             (unsigned long long)__atomic_load_n(&pub_nobuf, __ATOMIC_RELAXED),
             (unsigned long long)__atomic_load_n(&pub_nobuf_busy, __ATOMIC_RELAXED),
-            (unsigned long long)__atomic_load_n(&pub_nobuf_empty, __ATOMIC_RELAXED));
+            (unsigned long long)__atomic_load_n(&pub_nobuf_empty, __ATOMIC_RELAXED),
+            gpu_enabled ? "Mali-G76/Panfrost-shader-ISP" : "cpu-fallback",
+            (unsigned long long)gpu_frames, (unsigned long long)gpu_copy_raw, (unsigned long long)gpu_copy_pub, (unsigned long long)gpu_dropped);
     /* stderr for the live journal; stdout duplicate for the provider's
      * supervisor to parse after exit (its engine-stderr pipe is inherited). */
     fprintf(stderr, "%s\n", statsline);

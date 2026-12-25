@@ -176,3 +176,14 @@ scp nuxel-s10:"/var/lib/nuxel/media/videos/Nuxel Camera/nuxel-20261225T124745Z-7
 scp nuxel-s10:"/var/lib/nuxel/media/videos/Nuxel Camera/nuxel-20261225T125139Z-871dce20d7.mp4" .   # rear_tele 36.84 s
 scp nuxel-s10:"/var/lib/nuxel/media/videos/Nuxel Camera/nuxel-20261225T124316Z-7cb0f47649.mp4" .   # GTK 69.71 s long recording
 ```
+
+## Mission 21 deployment reconciliation (2026-12-25 23:04 CET)
+
+`nuxel_camera_provider.py` was updated during Mission 21 with opt-in
+`NUXEL_CAMERA_GPU` / `NUXEL_CAMERA_FULL_FPS` forwarding only; default CPU
+arguments and behavior are unchanged.  Deployed SHA-256 is
+`36636a916f0e97b4f34cc227d5ba81c227da4bdf4e385244af901fb5a6e49596`
+(rollback copy in `/root/nuxel-camera-rollback/mission21-20261225/`).
+Mission 15's Gallery playback blocker is unchanged and still recorded above;
+Mission 21 is `MISSION_21_BLOCKED` pending the gates in
+`docs/camera/mission21-accelerated-pipeline-acceptance.md`.

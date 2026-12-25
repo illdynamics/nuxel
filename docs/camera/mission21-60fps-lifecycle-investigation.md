@@ -1,0 +1,68 @@
+# Mission 21 — 60 FPS / STREAMON / STREAMOFF lifecycle investigation
+
+## Reproduction and scope
+
+The only native 60 FPS sensor mode currently present is S5K3P9 `rear_wide`
+(2304x1728, `line_length=5088`, `frame_length=1832`, `src_fps=60`).  The
+pre-existing product path deliberately decimates 60 -> 30 (`--src-fps 60`
+sets `step=2`) and is therefore not a 60 FPS processed output mode.
+
+Controls run on 2026-12-25 with the handset idle and SSH healthy:
+
+1. Repeated stop/restart of the real engine directly (each start:
+   `--switch rear_wide --src-fps 60`, 0.7 s run, SIGTERM, wait): **20/20
+   clean exits** (`rc=0`), no orphan engine, no STREAMOFF hang.
+2. Provider service restart loop (start/stop, 1.2 s each): clean restarts
+   observed, but the test script counted helper processes and is not used as
+   a 20/20 gate.
+3. 60-second source-rate run with `pipewiresrc ! fakesink`:
+   `src_frames=3562` in `62.337 s` = **57.1 source RAW FPS**; processed
+   frames `1781` = **28.6 FPS**; `gaps=177`, `converted=1781`.  The engine
+   streamed and stopped cleanly.
+4. Repeated application consumer SIGKILL/reopen: 10/10 provider remained
+   active with one engine and no leaked camera children after the loop.
+5. Full 20 start/stop + 10 immediate + 10 application cycles with recording
+   start/stop and all 5-lens transitions were **not** completed in this
+   session; fresh Mission 21 proof of a historically failing 60 FPS scenario
+   is therefore not claimed.
+
+## Evidence-backed findings
+
+- **60 FPS source is real but not sustained end-to-end.** V4L2 source delivers
+  ~57-59 FPS; CPU demosaic uses ~28-29 ms/frame, leaving the 12-slot ring to
+  accumulate and then reporting sequence gaps (`gaps=177`).  This is
+  processing saturation, not a V4L2/CSIS STREAMOFF defect.
+- **Stop/restart** previously failed under close timing when the Python
+  runtime wrapper was killed without forwarding TERM to the engine: the
+  engine became an orphan and held `/dev/video1`, and the next runtime
+  correctly failed `camera busy: another streaming client owns the stack`.
+  Normal systemd service stops kill the whole control group and are clean.
+  The engine now also checks `stop` before/inside the per-row MMAP copy
+  (`copy_raw_stoppable`) and immediately after DQBUF, preventing a long
+  write-combining memcpy from delaying STREAMOFF.
+- **No kernel fault** was observed in this lifecycle window: `dmesg` had no
+  new camera panic/oops/BUG and `SysMMU` remained fault-free.  The prior G2D
+  panic and its reboot are separate evidence in
+  `evidence/mission21-gpu-dmabuf/g2d-kernel-crash-notes.md`.
+- **GPU shader 60 FPS output was not achieved.**  A native GPU DMA-BUF test
+  at S5K3P9 60 FPS moved ~17-25 processed frames/s under the current loaded
+  handset (`up=2-8 ms`, `render=11-13 ms` per frame plus scheduling
+  contention); it was not qualified for 60 FPS, and production 60 FPS
+  remains decimated to 30.
+
+## Implemented changes
+
+- Added stoppable chunked MMAP copy and stop checks in `nuxel-isp.c` so stop
+  is bounded even if a write-combining memcpy is slow.
+- Added GPU DMA-BUF path with fixed-buffer ownership and explicit
+  `DRM_FORMAT_MOD_LINEAR` offer, plus the plain NV12 MemFd fallback.
+- Added `NUXEL_CAMERA_GPU` / `NUXEL_CAMERA_FULL_FPS` provider switches; the
+  default remains the qualified CPU path and 30 FPS decimation.
+
+## Remaining blockers / gates
+
+The full mandatory 60 FPS regression matrix (20 start/stop, 10 immediate,
+10 application close/reopen, 10 recording start/stop, 30/60 transitions, all
+lens transitions, 10-minute load) and a fresh proven historically failing
+scenario are not complete.  Until they are, the 60 FPS stop/restart bug
+cannot be reported as root-cause-fixed; `MISSION_21_BLOCKED` applies.

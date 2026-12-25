@@ -1,3 +1,44 @@
+## 2026-12-25 23:04 CET — MISSION 21 GPUBAMAGEDDON: shader-ISP + DMA-BUF path, BLOCKED
+
+**MISSION_21_BLOCKED.** Entry HEAD `6afcf999`; branch `cs/pwn-cam-final`,
+PR #126 open/unmerged. Handset kernel `4.14.253-g73727632c863-dirty #18`,
+boot `d824eff0-fff9-4a04-bbbc-b7c4b26b097e`; **reboots 2 observed** (G2D
+IOMMU panic, later MFC/probe reboot), **flashes 0**.
+
+Implemented and deployed `/usr/libexec/nuxel/nuxel-isp` SHA-256
+`d6fbc7cf09e1e0ef54b906f6a5cd1919288e01efbe39f845613c84a814a11390` and
+`nuxel_camera_provider.py` `36636a916f0e97b4f34cc227d5ba81c227da4bdf4e385244af901fb5a6e49596`
+(rollback: `/root/nuxel-camera-rollback/mission21-20261225/`). The default
+production path remains the qualified CPU pipeline. `--gpu` (provider
+`NUXEL_CAMERA_GPU=1`) adds a Mali-G76 MC12 Panfrost GLES2 shader ISP with
+packed-raw upload, GRBG demosaic, black/white, WB, gamma, crop/orientation,
+scale and NV12 conversion into 8 linear udmabuf targets, advertised through
+PipeWire as `SPA_DATA_DmaBuf` with `DRM_FORMAT_MOD_LINEAR`; a plain NV12
+`SPA_DATA_MemFd` offer is the explicit compatibility fallback for GStreamer
+videoconvert/GTK.
+
+Evidence: live EGL probe (`Mali-G76 MC12 (Panfrost)`, GLES 3.2, DMA-BUF
+import/export); 50-pass shader probe 4.01 ms/frame; live production
+DMA-BUF test (`camera-gpu: negotiated DmaBuf`) delivered Y plane 2088960 B +
+UV 1044480 B (pitch 1088, 1080x1920); GStreamer `pipewiresrc ! fakesink`
+received frames; `pipewiresrc ! videoconvert` explicitly negotiated
+MemFd-fallback. GPU production measured ~17-25 processed FPS under current
+load, not an improvement over ~29-30 FPS CPU, so no speedup is claimed.
+CPU deployment regression: rear_main 30.2 FPS with 147/147 queued and
+GStreamer 60 frames exit 0. 60 FPS source: 20/20 direct start/stop clean,
+62.337 s run gave 3562 source RAW frames (57.1 FPS), 1781 processed (28.6
+FPS), gaps=177; 10/10 killed-consumer reconnect cycles healthy. Mandatory
+60 FPS stop/restart/application/recording matrix and full five-sensor
+accelerated physical acceptance are incomplete.
+
+Blocked hardware paths: VB2 `VIDIOC_EXPBUF` unsupported (MMAP-only), FIMG2D
+DMA-BUF path kernel-panicked in `ion_iovmm_map` (do not retry; see
+`evidence/mission21-gpu-dmabuf/g2d-kernel-crash-notes.md`), MFC firmware
+`mfc_fw.bin` unavailable (`open /dev/video7` ENOENT; no approved firmware).
+Default provider active on rear_wide, no test consumer/orphan; 0 failed units.
+See `docs/camera/mission21-accelerated-pipeline-acceptance.md`,
+`mission21-buffer-copy-ledger.md`, `mission21-60fps-lifecycle-investigation.md`.
+
 ## 2026-12-23 23:10 CET — MISSION 13 THE LAST PORTAL: MISSION_13_PASS
 
 **MISSION_13_PASS.** HEAD `f55500b1` (+ this docs commit), branch

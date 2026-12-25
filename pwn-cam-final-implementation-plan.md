@@ -1124,3 +1124,14 @@ Next: fix the WebKitGTK media stall in the long-lived launcher process (e.g.
 recycle the WebProcess before a Gallery video session, or route playback to the
 native player), then Mission 17 qualification (owner-authorized gates).
 See `docs/camera/mission15-video-audio-acceptance.md` and the run ledger.
+
+
+## Mission 21 execution status (2026-12-25)
+
+- [x] Establish live baseline and inspect native GPU/DMA-BUF/ISP/MFC capabilities.
+- [x] Implement opt-in Mali-G76/Panfrost GLES2 shader ISP and linear udmabuf DMA-BUF PipeWire publisher with MemFd compatibility offer.
+- [x] Qualify EGL DMA-BUF import/export, live DmaBuf vs MemFd negotiation, CPU fallback regression, and direct 20-cycle/G2D/MFC evidence.
+- [ ] Complete all five-sensor accelerated physical qualification and named application preview integration.
+- [ ] Complete mandatory 60 FPS stop/restart/application/recording matrix against a reproduced historical failure.
+- [ ] MFC hardware encoding (blocked: missing qualified `mfc_fw.bin`) and FIMG2D kernel fix (blocked: IOMMU panic).
+- Result: `MISSION_21_BLOCKED`; `MISSION_22_READY=NO`.

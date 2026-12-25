@@ -701,12 +701,18 @@ def _engine_argv(isp_bin, node_name, width, height, calibration, frames, role):
         src_fps = int(cal.get("fps", 0) or 0)
     except (TypeError, ValueError):
         src_fps = 0
-    if src_fps > 30:
+    gpu_mode = os.environ.get("NUXEL_CAMERA_GPU", "").strip() in ("1", "true", "yes")
+    full_fps = os.environ.get("NUXEL_CAMERA_FULL_FPS", "").strip() in ("1", "true", "yes")
+    if src_fps > 30 and not (gpu_mode and full_fps):
         argv += ["--src-fps", str(src_fps)]
     elif 0 < src_fps < 30:
         argv += ["--out-fps", str(src_fps)]
+    if src_fps > 30 and gpu_mode and full_fps:
+        argv += ["--out-fps", str(src_fps)]
     if IDLE_STREAMOFF_SECONDS > 0:
         argv += ["--idle-streamoff", str(int(IDLE_STREAMOFF_SECONDS))]
+    if os.environ.get("NUXEL_CAMERA_GPU", "").strip() in ("1", "true", "yes"):
+        argv += ["--gpu"]
     if role and os.path.isfile(RUNTIME_BIN) and os.access(RUNTIME_BIN, os.X_OK):
         return [RUNTIME_BIN, "--switch", role, "--command"] + argv
     return argv
