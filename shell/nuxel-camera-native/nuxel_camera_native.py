@@ -126,13 +126,44 @@ def save(kind, data, *, width=None, height=None, orientation=None, camera=None, 
     capture_name = reply["capture"]["name"]
     if kind == "video":
         try:
-            bridge_call("CameraCaptureMeta", capture_name, width or "", height or "",
-                        orientation or "portrait", camera or "", str(duration or 0))
+            # D-Bus signature sssssss: every argument must be a string, so the
+            # numeric width/height from the role table are stringified here.
+            bridge_call("CameraCaptureMeta", capture_name, str(width or ""), str(height or ""),
+                        str(orientation or "portrait"), str(camera or ""), str(duration or 0))
         except Exception:
             # The completed MP4 is already atomically published; metadata is
             # best-effort and must not turn a valid recording into a failure.
             pass
     return capture_name
+
+
+def jpeg_size(data):
+    """Parse the JPEG SOF marker: the app's real frame geometry."""
+    try:
+        i = 2
+        n = len(data)
+        while i + 9 < n:
+            if data[i] != 0xFF:
+                i += 1
+                continue
+            marker = data[i + 1]
+            if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+                          0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                height = (data[i + 5] << 8) | data[i + 6]
+                width = (data[i + 7] << 8) | data[i + 8]
+                if width > 0 and height > 0:
+                    return width, height
+                return None
+            if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
+                i += 2
+                continue
+            seglen = (data[i + 2] << 8) | data[i + 3]
+            if seglen < 2:
+                return None
+            i += 2 + seglen
+    except (IndexError, TypeError):
+        pass
+    return None
 
 
 def read_topology() -> dict:
@@ -465,8 +496,17 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             data = self._file.read_bytes()
             duration = max(0.0, time.monotonic() - self._started)
             role = self._role or "rear_main"
-            width, height = (1080, 1920) if role.startswith("front_") else (1920, 1080)
-            orientation = "portrait" if height > width else "landscape"
+            # The real delivered geometry comes from the processed frame the
+            # encoder consumed (the same NV12/I420 tee source the preview uses);
+            # the role table is only a fallback.
+            size = jpeg_size(self._frame or b"")
+            if size:
+                width, height = size
+            elif role.startswith("front_"):
+                width, height = 1080, 1920
+            else:
+                width, height = 1080, 1920
+            orientation = "portrait" if height >= width else "landscape"
             self._stop_stream()
             self._save("video", data, width=width, height=height,
                        orientation=orientation, camera=role, duration=duration)

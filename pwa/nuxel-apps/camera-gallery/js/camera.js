@@ -503,15 +503,24 @@
           return;
         }
         if (!state.captureVerified) {
-          // An authoritative answer that no real frame is attested yet.
-          // Wait a few ticks for the provider marker to refresh (idle wake,
-          // role switch); only then declare the camera unavailable.
+          // An authoritative answer that no real frame is attested yet.  The
+          // provider idles its sensor when the last consumer detaches (e.g. a
+          // bridge restart killed the preview helper), so re-attach the real
+          // preview stream to wake it and give the marker time to refresh
+          // before declaring the camera unavailable.
           state.policyMisses = (state.policyMisses || 0) + 1;
-          if (state.policyMisses > 5) {
-            stopRecording(true); stopStream();
-            setCaptureDisabled(true);
-            setStatus('Camera unavailable or permission revoked', 'error');
+          if (state.policyMisses <= 12) {
+            var mm = state.mjpeg;
+            if (!mm || !mm.alive || mm.frames === 0
+                || Date.now() - (mm.lastFrameMs || 0) > 4000) {
+              invalidatePageBoundToken();
+              startMjpegPreview();
+            }
+            return;
           }
+          stopRecording(true); stopStream();
+          setCaptureDisabled(true);
+          setStatus('Camera unavailable or permission revoked', 'error');
           return;
         }
         state.policyMisses = 0;

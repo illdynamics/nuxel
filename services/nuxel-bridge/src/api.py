@@ -1295,6 +1295,24 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         mime = rec.get('mime') or mimetypes.guess_type(rec['name'])[0] or 'application/octet-stream'
         self._send_bytes(data, mime, cache='no-store')
 
+    # One Camera Web viewfinder at a time.  WebKitGTK does not abort an
+    # in-flight multipart <img> load when the page replaces src, so a
+    # re-subscribing viewfinder must retire the previous helper here or the
+    # old PipeWire consumer + JPEG encoder would keep running forever.
+    _CAM_LIVE_LOCK = threading.Lock()
+    _CAM_LIVE_HELPERS = []
+
+    def _retire_camera_live_helpers(self):
+        with self._CAM_LIVE_LOCK:
+            old = list(self._CAM_LIVE_HELPERS)
+            self._CAM_LIVE_HELPERS.clear()
+        for proc in old:
+            try:
+                if proc.poll() is None:
+                    proc.terminate()
+            except (OSError, ValueError):
+                pass
+
     def _send_camera_live_stream(self):
         """Mission 14 live preview: MJPEG multipart/x-mixed-replace streamed
         from the provider's real processed PipeWire source.
@@ -1345,15 +1363,20 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             return
         env = dict(os.environ)
         env.setdefault('PIPEWIRE_RUNTIME_DIR', '/run/nuxel-wayland')
+        # Retire any prior viewfinder helper: WebKit keeps the previous img
+        # load alive after src is replaced, so only the newest consumer is real.
+        self._retire_camera_live_helpers()
         try:
             proc = subprocess.Popen(
-                [sys.executable, helper, '--node', node],
+                [sys.executable, helper, '--node', node, '--max-seconds', '900'],
                 stdout=subprocess.PIPE, bufsize=0, env=env,
                 stderr=subprocess.DEVNULL)
         except OSError as exc:
             self._send_json({'success': False, 'error': 'preview_spawn_failed',
                              'detail': str(exc)[:200]}, 500)
             return
+        with self._CAM_LIVE_LOCK:
+            self._CAM_LIVE_HELPERS.append(proc)
         self.send_response(200)
         self.send_header('Content-Type',
                          'multipart/x-mixed-replace; boundary=nxframe')
@@ -1365,7 +1388,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', cors_origin)
         self.end_headers()
         try:
-            while True:
+            deadline = time.monotonic() + 900
+            while time.monotonic() < deadline:
                 chunk = proc.stdout.read(65536)
                 if not chunk:
                     break
@@ -1377,6 +1401,11 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
         finally:
+            with self._CAM_LIVE_LOCK:
+                try:
+                    self._CAM_LIVE_HELPERS.remove(proc)
+                except ValueError:
+                    pass
             try:
                 proc.stdout.close()
             except OSError:
@@ -1563,14 +1592,39 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             final = meta["final"]
             os.replace(meta["part"], final)
             meta["state"] = "completed"
+            duration = round(max(0.0, time.monotonic() - meta["started"]), 3)
+            width, height = meta["width"], meta["height"]
+            # The delivered geometry is whatever the provider's calibrated
+            # pipeline actually encoded (rear roles are rotated to portrait on
+            # this handset too).  Read it from the finalized MP4, bounded.
+            try:
+                probe = subprocess.run(
+                    ["ffprobe", "-v", "error", "-select_streams", "v:0",
+                     "-show_entries", "stream=width,height:format=duration",
+                     "-of", "csv=p=0", final],
+                    capture_output=True, text=True, timeout=10)
+                lines = [ln.strip() for ln in (probe.stdout or "").splitlines() if ln.strip()]
+                for ln in lines:
+                    parts = ln.split(",")
+                    if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+                        width, height = int(parts[0]), int(parts[1])
+                    elif len(parts) == 1:
+                        try:
+                            duration = round(float(parts[0]), 3)
+                        except ValueError:
+                            pass
+            except (OSError, subprocess.SubprocessError, ValueError):
+                pass
+            orientation = "portrait" if height >= width else "landscape"
+            meta["width"], meta["height"] = width, height
             meta["capture"] = {"id": os.path.basename(final), "name": os.path.basename(final),
                                "path": final, "size": os.path.getsize(final),
-                               "mime": "video/mp4", "width": meta["width"],
-                               "height": meta["height"], "camera": meta["role"],
-                               "duration": round(max(0.0, time.monotonic() - meta["started"]), 3)}
+                               "mime": "video/mp4", "width": width, "height": height,
+                               "camera": meta["role"], "orientation": orientation,
+                               "duration": duration}
             self._call_bridge("CameraCaptureMeta", meta["app_id"], meta["capture"]["id"],
-                              str(meta["width"]), str(meta["height"]), "portrait",
-                              str(meta["role"]), str(meta["capture"]["duration"]))
+                              str(width), str(height), orientation,
+                              str(meta["role"]), str(duration))
         else:
             meta["state"] = "failed"
             meta.setdefault("error", "recording_empty_or_unfinalized")

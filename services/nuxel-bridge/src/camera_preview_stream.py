@@ -167,6 +167,12 @@ def main():
                     state["stop_requested"] = True
             except BlockingIOError:
                 pass
+        if (not recording) and args.max_seconds > 0 and (
+                time.monotonic() - state["started"] >= args.max_seconds):
+            # A viewfinder stream is bounded: a WebKitGTK multipart <img> load
+            # that lost its page is not aborted, so the helper must not live
+            # forever as an orphaned PipeWire consumer / JPEG encoder.
+            break
         if recording and (time.monotonic() - state["started"] >= args.max_seconds or
                           state["stop_requested"]):
             pipe.send_event(Gst.Event.new_eos())

@@ -3062,3 +3062,41 @@ import, system-regression sweep, and the final docs/commit/push. Session
 restart lost the unlocked state (static PIN fallback 3838 re-unlocks via the
 documented security RPC). Mission 15 prerequisite (native GTK video+mic) is
 not yet evidenced in the ledger either.
+
+# 2026-12-25 — Mission 15: real video + microphone recording (BLOCKED, substantial progress)
+
+Entry HEAD `e496153a`; branch `cs/pwn-cam-final`, PR #126 open/unmerged. Mission 13
+PASS and Mission 14 functional qualification retained; Mission 12 daylight
+optics remains a separate deferred gate. Kernel `4.14.253-g73727632c863-dirty`,
+same boot. Reboots 0, flashes 0.
+
+Implemented + deployed (source == device, sha256 prefixes 96643224, 2975275a,
+d713f918, 49d5efbc, a6b753ca):
+- api.py: POST dispatch for `/api/v1/camera/record/{start,stop,status}` (the
+  PWA POST had hit the generic `identity_required` 403); control files moved to
+  `/run/nuxel/camera-record` (the bridge sandbox only allows `/run/nuxel`);
+  recorder reads real width/height/duration from the finalized MP4 (ffprobe);
+  retired orphaned `/api/v1/camera/live` helpers (a new viewfinder retires the
+  old; 6 helpers × 50 % CPU leak observed and cleared).
+- camera_preview_stream.py: accepts the bridge's `.part` staging path; bounds
+  the preview MJPEG file (2 MiB) and preview-only helper lifetime.
+- nuxel_camera_native.py: stringifies width/height for the `sssssss`
+  CameraCaptureMeta call; geometry from the real JPEG SOF (rear roles are
+  1080x1920 portrait after the calibrated rotation).
+- camera.js: offline answers no longer tear the session down; preview
+  re-attaches before declaring unavailable; `nuxel:resume` reopens the camera;
+  index.html asset version bumped to mission15-2 (JS is immutable-cached).
+
+Recorded (h264 1080x1920 + AAC 48 kHz stereo MP4, atomic publication):
+Camera Web 5 roles + 60 s+ (67.99 s, 66.90 s …); GTK 5 roles (27.8, 21.8, 23.0,
+22.7, 22.3 s). ffprobe, full decode (0), astats (Peak -33…-42 dB), monotonic
+packets (0 non-monotonic), frame variation non-frozen; metadata written.
+
+BLOCKED: A/V sync measurement (flash/beep stimulus measured inconsistently —
+flash step +1.75 only when the Mac display is in view; beep only at afplay
+-v 200 and not with the last stimulus; no offset/drift claimed); GTK 60 s
+(three ~60 s attempts: app unit deactivated at the stop, temp clip discarded —
+OpenH264 cmInitParaError at stop is also present on successful short stops;
+app 75 s auto-stop from stream start); 300 s sustained not run; Gallery video
+playback / permission-recovery matrix / regressions / perf not run. See
+`docs/camera/mission15-video-audio-acceptance.md`.

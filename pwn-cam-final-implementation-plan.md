@@ -1086,3 +1086,13 @@ Next: expose qualified provider role switching through a permission-checked brid
 ## 2026-12-24 next gate
 
 Gallery media delivery is corrected and deployed; the bearer-protected byte endpoints passed live hash and authorization probes. Once the owner unlocks the handset, reload Gallery, verify the new service worker and real thumbnail/full-image rendering, then continue the shared five-lens selector and readiness work. Keep Mission 14 blocked until the full physical matrix passes. See `docs/camera/mission14-camera-gallery-acceptance.md`.
+
+## 2026-12-25 — Mission 15 entry
+
+Video + microphone recording implemented for Camera Web (bridge-owned GStreamer
+recorder) and GTK Camera (in-app GStreamer pipeline, same codecs).  Next: fix
+the GTK long-recording stop, run the 300 s recording, obtain a correlated
+physical A/V event (owner clap in front of the camera, or move the stimulus
+display fully into frame) to measure offset/drift, then verify Gallery video
+playback, the permission/recovery matrix and regressions before claiming
+MISSION_15_PASS.

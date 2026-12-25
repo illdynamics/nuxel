@@ -1814,3 +1814,21 @@ photo/video matrix with role switching, long durations (60/30/15 s), A/V
 synchronisation measurement, permission denial/revocation as the Snapshot app
 identity, launch/close and forced-termination cycles, Software
 remove/reinstall, Gallery import, system regressions and the final docs/commit.
+
+## 2026-12-25 — Mission 15: video + microphone recording (BLOCKED)
+
+Recording now works in both frontends: Camera Web (bridge recorder) and GTK
+Camera produce real H.264/AAC MP4 from the physical camera and the physical
+microphone (1080x1920, 48 kHz stereo, atomic .part → os.replace, metadata,
+video thumbnails endpoint).  Five camera roles recorded ≥15 s in both
+frontends; Camera Web 60 s+ recordings exist (up to 80 s).  Source == device
+(api.py 96643224, camera_preview_stream.py 2975275a, nuxel_camera_native.py
+d713f918, camera.js 49d5efbc, index.html a6b753ca).
+
+Not passed: measured A/V synchronization (correlated flash+beep stimulus was
+inconsistent — visible flash weak when the display is at the frame edge, beep
+below noise floor in the last attempt), GTK 60 s (three attempts died at stop ~95 s
+after launch; app auto-stops at 75 s from stream start), 300 s sustained,
+Gallery video playback/seek/persistence, denial/revocation/recovery matrix,
+M13/M14 regressions, perf metrics.  See
+`docs/camera/mission15-video-audio-acceptance.md`.
