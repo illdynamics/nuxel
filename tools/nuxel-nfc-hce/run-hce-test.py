@@ -70,7 +70,10 @@ def main() -> int:
         evidence["protocol"] = proto
         evidence["stage"] = "AF_NFC_APDU_BATCH"
         apdu, expected = challenge()
+        evidence["challenge_apdu_hex"] = apdu.hex()
         replies = ctrl.transceive_apdus((SELECT, apdu), timeout_s=args.apdu_timeout)
+        if not replies:
+            raise kernel_nci.KernelNciError("missing SELECT response", "NFC_SHORT_READ")
         sel = replies[0]
         evidence["steps"].append({"select_response_hex": sel.hex()})
         if sel[-2:] != SW_OK:
