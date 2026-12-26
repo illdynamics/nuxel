@@ -1765,7 +1765,15 @@ static int v4l2_recycle_raw_idle(int fd, const char *dev, void **m, size_t *l,
         }
         gpu_raw_dmabuf_map_len[i] = b.length;
     }
-    gpu_raw_dmabuf_pitch = (unsigned)iw * 2;
+    struct v4l2_format fresh_fmt = {0};
+    fresh_fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    if (ioctl(nfd, VIDIOC_G_FMT, &fresh_fmt) != 0 ||
+        fresh_fmt.fmt.pix.bytesperline < (unsigned)iw * 2) {
+        fprintf(stderr, "isp: RAW recycle stride query failed\n");
+        close(nfd);
+        return -1;
+    }
+    gpu_raw_dmabuf_pitch = fresh_fmt.fmt.pix.bytesperline;
     __atomic_store_n(&gpu_recycle_detach_req, 0, __ATOMIC_RELEASE);
     if (pw_thread_loop_start(pw_loop) != 0) {
         fprintf(stderr, "isp: RAW recycle PipeWire loop restart failed\n");
@@ -2081,7 +2089,9 @@ int main(int argc, char **argv) {
              * progress ends the generation for the provider's fresh-engine
              * restart (bounded Mission 12 crash-recovery semantics). */
             if (errno != EAGAIN) {
-                int nfd = v4l2_recycle(fd, dev, m, l, queued, &r, iw, ih);
+                int nfd = gpu_raw_dmabuf
+                    ? v4l2_recycle_raw_idle(fd, dev, m, l, queued, &r, iw, ih)
+                    : v4l2_recycle(fd, dev, m, l, queued, &r, iw, ih);
                 if (nfd < 0) break;
                 fd = nfd; p.fd = fd; timeouts = 0; eagain = 0;
                 starve_recycles++; src_at_recycle = src_frames;
@@ -2096,7 +2106,9 @@ int main(int argc, char **argv) {
                 if (++eagain >= 20) {
                     eagain = 0;
                     if (++timeouts >= 6) {
-                        int nfd = v4l2_recycle(fd, dev, m, l, queued, &r, iw, ih);
+                        int nfd = gpu_raw_dmabuf
+                            ? v4l2_recycle_raw_idle(fd, dev, m, l, queued, &r, iw, ih)
+                            : v4l2_recycle(fd, dev, m, l, queued, &r, iw, ih);
                         timeouts = 0;
                         if (nfd < 0) break;
                         fd = nfd; p.fd = fd;
@@ -2108,7 +2120,9 @@ int main(int argc, char **argv) {
                 /* Genuine capture starvation: after 10 consecutive 3 s timeouts
                  * (30 s), recycle the fd in place instead of exiting. */
                 if (++timeouts >= 10) {
-                    int nfd = v4l2_recycle(fd, dev, m, l, queued, &r, iw, ih);
+                    int nfd = gpu_raw_dmabuf
+                        ? v4l2_recycle_raw_idle(fd, dev, m, l, queued, &r, iw, ih)
+                        : v4l2_recycle(fd, dev, m, l, queued, &r, iw, ih);
                     timeouts = 0;
                     if (nfd < 0) break;
                     fd = nfd; p.fd = fd;
