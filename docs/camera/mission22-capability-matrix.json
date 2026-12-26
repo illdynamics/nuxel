@@ -19,7 +19,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -37,7 +39,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -55,7 +59,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -73,7 +79,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -91,7 +99,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -109,7 +119,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": "see prior-mission acceptance document",
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -127,7 +139,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -145,7 +159,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -163,7 +179,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -181,7 +199,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -199,7 +219,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -217,7 +239,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -235,7 +259,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -253,7 +279,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -271,7 +299,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -289,7 +319,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -307,7 +339,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -325,7 +359,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -343,7 +379,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -361,7 +399,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -379,7 +419,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -397,7 +439,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -415,7 +459,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -433,7 +479,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -451,7 +499,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -469,7 +519,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -487,7 +539,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -505,7 +559,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -523,7 +579,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k2l4",
@@ -541,7 +599,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c"
     },
     {
       "sensor": "s5k3p9",
@@ -559,7 +619,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959"
     },
     {
       "sensor": "s5k3p9",
@@ -577,7 +639,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959"
     },
     {
       "sensor": "s5k3p9",
@@ -595,7 +659,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959"
     },
     {
       "sensor": "s5k3p9",
@@ -613,7 +679,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959"
     },
     {
       "sensor": "s5k3p9",
@@ -631,7 +699,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959"
     },
     {
       "sensor": "s5k3p9",
@@ -649,7 +719,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959"
     },
     {
       "sensor": "s5k3p9",
@@ -667,7 +739,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959"
     },
     {
       "sensor": "s5k3p9",
@@ -685,7 +759,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959"
     },
     {
       "sensor": "s5k3p9",
@@ -703,7 +779,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959"
     },
     {
       "sensor": "s5k3p9",
@@ -721,7 +799,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959"
     },
     {
       "sensor": "s5k3p9",
@@ -739,7 +819,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": "see prior-mission acceptance document",
+      "artifact_sha256": "143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959"
     },
     {
       "sensor": "s5k3p9",
@@ -757,7 +839,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959"
     },
     {
       "sensor": "s5k3p9",
@@ -775,7 +859,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959"
     },
     {
       "sensor": "s5k3p9",
@@ -793,7 +879,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": "143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959"
     },
     {
       "sensor": "s5k3m3",
@@ -811,7 +899,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3m3",
@@ -829,7 +919,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3m3",
@@ -847,7 +939,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3m3",
@@ -865,7 +959,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3m3",
@@ -883,7 +979,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3m3",
@@ -901,7 +999,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": "see prior-mission acceptance document",
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3m3",
@@ -919,7 +1019,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3m3",
@@ -937,7 +1039,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3m3",
@@ -955,7 +1059,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3m3",
@@ -973,7 +1079,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -991,7 +1099,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1009,7 +1119,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1027,7 +1139,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1045,7 +1159,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1063,7 +1179,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1081,7 +1199,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1099,7 +1219,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1117,7 +1239,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1135,7 +1259,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": "see prior-mission acceptance document",
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1153,7 +1279,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1171,7 +1299,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1189,7 +1319,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1207,7 +1339,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1225,7 +1359,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1243,7 +1379,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": "see prior-mission acceptance document",
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1261,7 +1399,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1279,7 +1419,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1297,7 +1439,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1315,7 +1459,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1333,7 +1479,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1351,7 +1499,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k3j1",
@@ -1369,7 +1519,9 @@
         "matching sensor firmware",
         "CSIS contract",
         "mode-specific physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k4ha",
@@ -1383,7 +1535,9 @@
       "physical_qualification": "prior-mission evidence",
       "processed_resolution_fps": null,
       "recording_resolution_fps": null,
-      "dependencies": []
+      "dependencies": [],
+      "actual_measured_result": "see prior-mission acceptance document",
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k4ha",
@@ -1401,7 +1555,9 @@
         "mode-specific timing",
         "CSIS contract",
         "physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k4ha",
@@ -1419,7 +1575,9 @@
         "mode-specific timing",
         "CSIS contract",
         "physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k4ha",
@@ -1437,7 +1595,9 @@
         "mode-specific timing",
         "CSIS contract",
         "physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k4ha",
@@ -1455,7 +1615,9 @@
         "mode-specific timing",
         "CSIS contract",
         "physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k4ha",
@@ -1473,7 +1635,9 @@
         "mode-specific timing",
         "CSIS contract",
         "physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     },
     {
       "sensor": "s5k4ha",
@@ -1491,7 +1655,9 @@
         "mode-specific timing",
         "CSIS contract",
         "physical qualification"
-      ]
+      ],
+      "actual_measured_result": null,
+      "artifact_sha256": null
     }
   ],
   "application_status": {
@@ -2358,6 +2524,374 @@
       "measured_result": null,
       "physical_qualification": "pending",
       "dependency": "exact stock actuator/control contract and safe native implementation"
+    }
+  ],
+  "artifacts_sha256": {
+    "candidate_s5k2l4_firmware": "ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c",
+    "candidate_s5k3p9_firmware": "143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959",
+    "candidate_s5k_cis_module": "10bacb099fe88d7826495c0de1ebc309fca882b55676f04bdda83fde351c7308",
+    "candidate_exynos9820_csis_module": "c04c7b777707547c979c96324511d886144907b701c150117a1d71c52bd5339d"
+  },
+  "applications": [
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "application": "v4l2",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "application": "libcamera",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "application": "pipewire",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "application": "xdg_camera_portal",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "application": "nuxel_camera_gtk",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "application": "nuxel_camera_web",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "application": "gnome_snapshot",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "application": "nuxel_photos",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "application": "v4l2",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "application": "libcamera",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "application": "pipewire",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "application": "xdg_camera_portal",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "application": "nuxel_camera_gtk",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "application": "nuxel_camera_web",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "application": "gnome_snapshot",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "application": "nuxel_photos",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "application": "v4l2",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "application": "libcamera",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "application": "pipewire",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "application": "xdg_camera_portal",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "application": "nuxel_camera_gtk",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "application": "nuxel_camera_web",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "application": "gnome_snapshot",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "application": "nuxel_photos",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "application": "v4l2",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "application": "libcamera",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "application": "pipewire",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "application": "xdg_camera_portal",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "application": "nuxel_camera_gtk",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "application": "nuxel_camera_web",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "application": "gnome_snapshot",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "application": "nuxel_photos",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "application": "v4l2",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "application": "libcamera",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "application": "pipewire",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "application": "xdg_camera_portal",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "application": "nuxel_camera_gtk",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "application": "nuxel_camera_web",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "application": "gnome_snapshot",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "application": "nuxel_photos",
+      "status": "BLOCKED",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "mode-specific negotiated preview/still/recording and permission regression"
     }
   ]
 }

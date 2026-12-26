@@ -11,7 +11,7 @@ Status: **MISSION_22_BLOCKED**. This branch contains a source-backed, default-of
 
 ## Offline gate
 
-`tools/s10plus/tests/test-mission22-mode.py`: 2 PASS. `tools/s10plus/tests/test-camera-runtime.py`: 18 PASS. `git diff --check`: PASS. Kernel module compilation and ABI qualification are pending in `mission22-kernel-candidate-manifest.md`.
+`tools/s10plus/tests/test-mission22-mode.py`: 5 PASS, including both native firmware-container parsers. `tools/s10plus/tests/test-camera-runtime.py`: 18 PASS. `git diff --check`: PASS. Full offline kernel build and camera module compilation: PASS. The built modules have a different vermagic from the current handset kernel, so device ABI/deployment qualification is blocked; see `mission22-kernel-candidate-manifest.md`.
 
 ## Required physical gate after explicit handover
 
@@ -19,7 +19,7 @@ Confirm ownership release, boot ID, known-good module hashes and rollback. Use t
 
 ## Remaining functional blockers
 
-The full-resolution and high-speed source modes for all five sensors have not been integrated into the native receiver and pipeline. 1080p60 processing, 4K60 preview/encoding, hardware MFC, complete controls, still capture and application capability negotiation remain unqualified or unimplemented. Mission 21's production GPU path is below 60 processed FPS and its DMA-BUF/MFC blockers remain. Mission 22 therefore cannot claim PASS, offline readiness, or stock parity.
+Many source-backed full-resolution and high-speed modes remain outside the native receiver and pipeline. The built modules cannot be loaded on the current kernel because vermagic differs. 1080p60 processing, 4K60 preview/encoding, hardware MFC, complete controls, still capture and application capability negotiation remain unqualified or unimplemented. Mission 21's production GPU path is below 60 processed FPS and its DMA-BUF/MFC blockers remain. Mission 22 therefore cannot claim PASS, offline readiness, or stock parity.
 
 The guarded device-side first-pass harness is `tools/s10plus/mission22-qualify-rear-main-60.sh`; it requires an explicit handover flag and an armed candidate module. It does not substitute for the full lifecycle, optical, application or 10-minute gates.
 

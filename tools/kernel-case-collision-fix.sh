@@ -51,5 +51,17 @@ if [ -n "${NUXEL_CASE_TCPMSS:-1}" ] && [ -d "$SRC/.git" ] && \
         fixed=$((fixed + 1))
     fi
 fi
+if [ -n "${NUXEL_CASE_TCPMSS:-1}" ] && [ -d "$SRC/.git" ] && \
+   [ "$(git -C "$SRC" ls-files include/uapi/linux/netfilter/xt_TCPMSS.h)" != "" ]; then
+    if ! git -C "$SRC" show HEAD:include/uapi/linux/netfilter/xt_TCPMSS.h | \
+         cmp -s - "$SRC/include/uapi/linux/netfilter/xt_TCPMSS.h"; then
+        mv "$SRC/include/uapi/linux/netfilter/xt_tcpmss.h" \
+           "$SRC/include/uapi/linux/netfilter/.xt_tcpmss.matcher.saved"
+        git -C "$SRC" show HEAD:include/uapi/linux/netfilter/xt_TCPMSS.h > \
+           "$SRC/include/uapi/linux/netfilter/xt_TCPMSS.h"
+        echo "[case-collision] restored target include/uapi/linux/netfilter/xt_TCPMSS.h"
+        fixed=$((fixed + 1))
+    fi
+fi
 
 echo "[case-collision] fixed=${fixed}"

@@ -1957,3 +1957,5 @@ closed; permission files restored to their pre-test content.  See
 ## Mission 22 isolated branch update (offline, 2026-12-26)
 
 `cs/pwn-cam-m22` carries a default-off source-backed S5K2L4 4032×2268@60 RAW candidate. No handset deployment or physical acceptance occurred. Details: `docs/camera/mission22-maximum-capabilities-acceptance.md`. Status: MISSION_22_BLOCKED.
+
+Mission 22 second offline increment is now built: default-off 3P9 full RAW, 3M3 full RAW, 3J1 full RAW and 4HA 768×576@120 candidates. Built CIS/CSIS modules have `gf7194c1d15ed-dirty` vermagic and cannot be loaded on the current `g73727632c863-dirty` handset. No new mode was deployed or physically measured. See the Mission 22 candidate manifest.

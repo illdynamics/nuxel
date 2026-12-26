@@ -61,6 +61,23 @@ result['features']=[dict(sensor=sensor,role=role,feature=feature,
                          dependency='physical range and readback qualification' if feature in ('manual_exposure','manual_gain') else 'exact stock actuator/control contract and safe native implementation')
                     for sensor,role in {**SENSORS,'s5k4ha':'front_aux'}.items()
                     for feature in features]
+result['artifacts_sha256']={
+    'candidate_s5k2l4_firmware':'ba475c86bd452bcfee0edacc6a04f654ba39967af144652c85514a7caee8ce8c',
+    'candidate_s5k3p9_firmware':'143589d7766865d103a426668a88cd8db83d929ca4a1530565963e01e235c959',
+    'candidate_s5k_cis_module':'10bacb099fe88d7826495c0de1ebc309fca882b55676f04bdda83fde351c7308',
+    'candidate_exynos9820_csis_module':'c04c7b777707547c979c96324511d886144907b701c150117a1d71c52bd5339d',
+}
+for row in rows:
+    row['actual_measured_result']=None if row['status']!='PHYSICALLY_VERIFIED' else 'see prior-mission acceptance document'
+    row['artifact_sha256']=(result['artifacts_sha256'].get('candidate_s5k2l4_firmware') if row['sensor']=='s5k2l4'
+                            else result['artifacts_sha256'].get('candidate_s5k3p9_firmware') if row['sensor']=='s5k3p9'
+                            else None)
+result['applications']=[dict(sensor=sensor,role=role,application=app,status='BLOCKED',
+                             measured_result=None,physical_qualification='pending',
+                             dependency='mode-specific negotiated preview/still/recording and permission regression')
+                        for sensor,role in {**SENSORS,'s5k4ha':'front_aux'}.items()
+                        for app in ('v4l2','libcamera','pipewire','xdg_camera_portal',
+                                    'nuxel_camera_gtk','nuxel_camera_web','gnome_snapshot','nuxel_photos')]
 out=ROOT/'docs/camera/mission22-capability-matrix.json'
 out.parent.mkdir(parents=True,exist_ok=True)
 out.write_text(json.dumps(result,indent=2)+'\n')
