@@ -58,6 +58,8 @@ typedef int irqreturn_t;
 #define CAL_ISPPRE_BUS_DIV 0x05000033
 #define CAL_ISPPRE_BUS_USER 0x040100ce
 enum { C_CSIS, C_DMA, C_TOP_DMA, C_MMU, C_BUS, C_NUM };
+enum csis_sensor { CSIS_SENSOR_NONE = 0, CSIS_SENSOR_2L4,
+    CSIS_SENSOR_3P9, CSIS_SENSOR_3M3, CSIS_SENSOR_3J1, CSIS_SENSOR_4HA };
 static unsigned vc0_pixel_mode = 1, interleave = 2;
 struct list_head { struct list_head *next, *prev; };
 static void init_list(struct list_head *l) { l->next = l->prev = l; }
@@ -80,7 +82,8 @@ struct csis {
     void *regs, *dma;
     struct clk *clk[C_NUM];
     unsigned long old_bus_rate;
-    bool rate_set, running, fatal_error, irqs_quiesced, mode5, mode3p9, mode3m3, mode3j1, mode4ha;
+    bool rate_set, running, fatal_error, irqs_quiesced;
+    unsigned int sensor; bool pd_tail; u32 tail_w, tail_h;
     unsigned lanes;
     int irq_csis, irq_dma, qlock, queue;
     unsigned num_slots, cur_slot, sequence;
@@ -209,14 +212,16 @@ int main(void) {
     assert(done_count==1 && c.sequence==1 && c.slot[0]==&buffers[2]);
     assert(c.slot[1]==&buffers[1] && c.slot[2]==&buffers[2]);
 
-    reset(); c.mode5=true; csis_csi_enable(&c,2016,1512);
+    /* 2L4 A05 preserved baseline: QUAD PD tail 2016x378 on VC1. */
+    reset(); c.sensor=CSIS_SENSOR_2L4; c.pd_tail=true; c.tail_w=2016; c.tail_h=378;
+    csis_csi_enable(&c,2016,1512);
     assert(rx[0x40/4]==0x10ac && rx[0x44/4]==((1512U<<16)|2016));
     assert(rx[0x50/4]==0x20ad && rx[0x54/4]==((378U<<16)|2016));
     assert(rx[0x60/4]==0x10fe && rx[0x64/4]==0);
     assert(rx[0x70/4]==0x10ff && rx[0x74/4]==0);
     assert(!rx[CSIS_INT_MSK0/4] && !rx[CSIS_INT_MSK1/4]);
 
-    reset(); c.mode3p9=true; csis_csi_enable(&c,2304,1728);
+    reset(); c.sensor=CSIS_SENSOR_3P9; c.pd_tail=false; csis_csi_enable(&c,2304,1728);
     assert(rx[0x40/4]==0x10ac && rx[0x44/4]==((1728U<<16)|2304));
     assert(rx[0x50/4]==0xfd && rx[0x54/4]==0);
     assert(rx[0x60/4]==0xfe && rx[0x64/4]==0);
@@ -224,15 +229,26 @@ int main(void) {
 
     /* 3J1 config_module_3j1[2]: VC_ONLY/PD_NONE shares the 3P9 register model
        at 1824x1368 (VC0 RAW10; CH1-3 HW_FORMAT_UNKNOWN, zero resolution). */
-    reset(); c.mode3j1=true; csis_csi_enable(&c,1824,1368);
+    /* 3J1 A14 preserved nonPD row: identity, no tail. */
+    reset(); c.sensor=CSIS_SENSOR_3J1; c.pd_tail=false; csis_csi_enable(&c,1824,1368);
     assert(rx[0x40/4]==0x10ac && rx[0x44/4]==((1368U<<16)|1824));
     assert(rx[0x50/4]==0xfd && rx[0x54/4]==0);
     assert(rx[0x60/4]==0xfe && rx[0x64/4]==0);
     assert(rx[0x70/4]==0xff && rx[0x74/4]==0);
     assert(!rx[CSIS_INT_MSK0/4] && !rx[CSIS_INT_MSK1/4]);
 
+    /* 3J1 A12/A00 PD rows: QUAD tail 3648x684 on VC1 at 903.5 MHz link. */
+    reset(); c.sensor=CSIS_SENSOR_3J1; c.pd_tail=true; c.tail_w=3648; c.tail_h=684;
+    csis_csi_enable(&c,3648,2736);
+    assert(rx[0x40/4]==0x10ac && rx[0x44/4]==((2736U<<16)|3648));
+    assert(rx[0x50/4]==(0x2000|0xac|1) && rx[0x54/4]==((684U<<16)|3648));
+    assert(rx[0x60/4]==0x10fe && rx[0x64/4]==0);
+    assert(rx[0x70/4]==0x10ff && rx[0x74/4]==0);
+
     /* 3M3 mode 5: VC1 RAW10 PDAF tail 128x736 double-pixel, VC2/3 unknown. */
-    reset(); c.mode3m3=true; csis_csi_enable(&c,2016,1512);
+    /* 3M3 preserved baseline: DUAL PD tail 128x736 on VC1. */
+    reset(); c.sensor=CSIS_SENSOR_3M3; c.pd_tail=true; c.tail_w=128; c.tail_h=736;
+    csis_csi_enable(&c,2016,1512);
     assert(rx[0x40/4]==0x10ac && rx[0x44/4]==((1512U<<16)|2016));
     assert(rx[0x50/4]==(0x1000|0xac|1) && rx[0x54/4]==((736U<<16)|128));
     assert(rx[0x60/4]==0xfe && rx[0x64/4]==0);
@@ -241,7 +257,8 @@ int main(void) {
 
     /* 4HA config_module_4ha[0]: VC_ONLY/PD_NONE, VC0 RAW10 3104x2326,
        2 data lanes (lane number field = lanes-1 = 1) and CH1-3 unknown. */
-    reset(); c.mode4ha=true; c.lanes=2; csis_csi_enable(&c,3104,2326);
+    reset(); c.sensor=CSIS_SENSOR_4HA; c.pd_tail=false; c.lanes=2;
+    csis_csi_enable(&c,3104,2326);
     assert(rx[0x40/4]==0x10ac && rx[0x44/4]==((2326U<<16)|3104));
     assert(rx[0x50/4]==0xfd && rx[0x54/4]==0);
     assert(rx[0x60/4]==0xfe && rx[0x64/4]==0);
@@ -260,7 +277,7 @@ int main(void) {
     assert(csis_runtime_resume(&dev)==0);
     assert(csis_runtime_suspend(&dev)==0 && clocks[C_BUS].rate==26000000);
     for (int i=0;i<C_NUM;i++) assert(clocks[i].enables==0);
-    puts("PASS: IRQ storm bounds, W1C ownership, starvation, timestamps, mode5/3p9/3m3/3j1/4ha, clock unwind");
+    puts("PASS: IRQ storm bounds, W1C ownership, starvation, timestamps, 2l4/3p9/3m3/3j1(PD+nonPD)/4ha contracts, clock unwind");
 }
 '''
 

@@ -12,9 +12,25 @@ SOURCE = ROOT / 'shell/nuxel-camera-native/nuxel_camera_native.py'
 
 
 def native():
+    import sys as _sys
+    import types as _types
     tree = ast.parse(SOURCE.read_text())
-    tree.body = [node for node in tree.body if isinstance(node, (ast.Assign, ast.FunctionDef))]
-    values = {}
+    # Keep stdlib imports; module-level code needs os/json/pathlib etc.
+    # The GTK bindings (gi) are unavailable on the host test-suite, so stub
+    # them in sys.modules: require_version is a no-op and repository members
+    # become inert objects. Only module-level constants/functions are needed
+    # by these tests; live GTK use happens only on the handset.
+    tree.body = [node for node in tree.body if isinstance(node, (
+        ast.Assign, ast.FunctionDef, ast.Import, ast.ImportFrom))]
+    gi = _types.ModuleType('gi')
+    gi.require_version = lambda *a: None
+    repo = _types.ModuleType('gi.repository')
+    for name in ('Adw', 'Gdk', 'Gio', 'GLib', 'Graphene', 'Gtk'):
+        setattr(repo, name, type(name, (), {}))
+    gi.repository = repo
+    _sys.modules.setdefault('gi', gi)
+    _sys.modules.setdefault('gi.repository', repo)
+    values = {'__name__': 'nuxel_camera_native_test'}
     exec(compile(tree, str(SOURCE), 'exec'), values)
     return values
 
@@ -26,12 +42,20 @@ class Native(unittest.TestCase):
                    "CheckPermission": {"granted": True}, "RequestCapability": {"state": "granted"},
                    "CameraRecordingSource": {"device": "sink.monitor"}}
         app["bridge_call"] = lambda method, *args: replies[method]
-        self.assertEqual(app["authorize"](False), {"verified": False, "mic": None})
+        self.assertEqual(app["authorize"](False), {"verified": False, "mic": None,
+                                                  "role": None, "runtime_generation": None,
+                                                  "frame_ns": 0})
         replies["CameraStatus"]["capture_verified"] = True
+        # record=True with a monitor source must fail closed (no permitted mic)
         with self.assertRaises(RuntimeError):
             app["authorize"](True)
         replies["CameraRecordingSource"]["device"] = "mic0"
-        self.assertEqual(app["authorize"](True), {"verified": True, "mic": "mic0"})
+        replies["CameraStatus"].update({"role": "rear_main", "runtime_generation": 7,
+                                        "verified_frame_monotonic_ns": 12345})
+        self.assertEqual(app["authorize"](True), {"verified": True, "mic": "mic0",
+                                                  "role": "rear_main",
+                                                  "runtime_generation": 7,
+                                                  "frame_ns": 12345})
         replies["CameraStatus"]["privacy_blocked"] = True
         with self.assertRaises(RuntimeError):
             app["authorize"](True)
