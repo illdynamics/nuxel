@@ -244,3 +244,12 @@ MemFd first client, by comparison, left the producer `running` with Format
 latched after EOS; that is the earliest observed state divergence. This
 narrows the correction to MemFd teardown/ownership or producer activation,
 without yet proving which callback retains that state.
+
+### R7 mixed order
+
+A fresh idle generation ran DMA-BUF one buffer (`rc=0`), then MemFd NV12 one
+buffer (`rc=0`), then DMA-BUF one buffer (`rc=124`). The MemFd disconnect thus
+poisons subsequent DMA-BUF negotiation too; the fault is at source/graph
+lifecycle rather than a later MemFd copy loop alone. Logs are target
+`/tmp/m21-r7-mixed-*.log` and graph `/tmp/m21-r7-mixed-after.json`.
+The exact stuck ISP PID 1842625 was recovered after verifying no client.
