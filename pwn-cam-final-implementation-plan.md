@@ -1139,3 +1139,44 @@ See `docs/camera/mission15-video-audio-acceptance.md` and the run ledger.
 ## Mission 22 isolated implementation boundary
 
 The S5K2L4 stock 4032×2268@60 table, firmware and receiver contract are candidate code on `cs/pwn-cam-m22`; complete offline build, reconcile Mission 21, obtain explicit handset handover, then qualify source cadence and lifecycle before enabling applications. Remaining five-sensor source modes, controls and recording capabilities remain functional work, not presumed unsupported.
+
+## Mission 22A completion status (2026-12-26, sessions 5–7)
+
+All independently achievable offline implementation tasks are complete:
+
+- [x] Sixty-one source-backed native modes across all five sensors (5 preserved
+      baselines + 56 IMPLEMENTED_OFFLINE), exact stock-derived register tables,
+      mode-specific PLL/timing, MIPI lane contracts, RAW10/SGRBG10 receiver
+      geometry, PD-tail CSIS configs, MODE_SELECT disambiguation, transactional
+      switching with unwind.
+- [x] Kernel ABI: forced-vermagic build matches the exact handset release string
+      `4.14.253-g73727632c863-dirty`; CRC harness green; module-vs-boot
+      classification done (loadable modules + firmware tables; TWRP only as a
+      contingency if live CRCs diverge). Live-commit recovery procedure documented
+      for M22B read-only retrieval.
+- [x] Full-resolution stills: device RAW10 capture → PGM/DNG/RAW16+sidecar with
+      exposure/gain readback; DNG encoding byte-for-byte canonical (exiftool
+      validated); preview→max-res transactional transitions via MODE_SELECT.
+- [x] Hardware controls implemented where source-backed: manual focus (ak7374),
+      manual exposure/gain (all sensors), PD_TAIL readback, driver-consumed bursts;
+      AE/AWB/flash/torch/HDR/EIS/zoom classified BLOCKED or PROVEN_UNSUPPORTED with
+      measured reasons — no fake controls.
+- [x] Recording: Mission 15 software baseline preserved; sensor/processed/preview/
+      encoded FPS distinguished; codec-limited profiles (4K60) hidden with measured
+      reasons; hardware MFC DEFERRED_OUTSIDE_CAMAGEDDON per owner ruling R4.
+- [x] M21 GPU path preserved unchanged (V4L2/DMA-BUF/EGL/Panfrost/NV12/PipeWire/
+      MemFd/CPU fallback/fence sync); no FIMG2D.
+- [x] Offline test sweep: 113 ran / 112 passed / 1 skipped (build-host GStreamer C
+      lib) + csis-irq PASS + handoff OK + MFC regression 39/0/0 + CRC pytest 2.
+- [x] Deliverables: capability matrix (61 modes), sensor-mode timing doc, kernel
+      candidate manifest, hardware-controls doc, M22A offline acceptance, M22B
+      physical handover package.
+
+Remaining work is genuinely physical or retrieval-bound: live running-kernel commit
+`73727632c863` recovery + CRC comparison (M22B read-only), physical qualification of
+the 56 new modes (sustained cadence, CMA at max geometries, 3J1 Bayer-phase alignment,
+PDAF tails, known post-boot regressions), gated hardware-control qualification and
+recording-profile measurement at the new sensor geometries.
+
+Status: MISSION_22A_OFFLINE_COMPLETE_WITH_DOCUMENTED_BLOCKERS; MISSION_22B_READY=YES.
+Overall Mission 22 estimate ~75%. No handset connections, reboots or flashes in M22A.
