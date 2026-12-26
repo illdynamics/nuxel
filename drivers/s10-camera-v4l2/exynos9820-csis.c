@@ -256,7 +256,7 @@ struct csis {
 	u32 pmu_phy_offset, phy_reset_bit;
 	bool phy_dc_combo;
 	bool phy_split_2lane;
-	bool mode5, mode3p9, mode3m3, mode3j1, mode4ha;
+	bool mode5, mode2l4_60, mode3p9, mode3m3, mode3j1, mode4ha;
 	unsigned int lanes, nr_sensors;
 	struct clk *clk[C_NUM];
 	unsigned long old_bus_rate;
@@ -671,12 +671,14 @@ static void csis_csi_enable(struct csis *c, u32 width, u32 height)
 
 	writel((min(vc0_pixel_mode, 2U) << 12) | (MIPI_DT_RAW10 << 2), c->regs + CSIS_ISP_CONFIG_CH0);
 	writel((height << 16) | width, c->regs + CSIS_ISP_RESOL_CH0);
-	if (c->mode5) {
+	if (c->mode5 || c->mode2l4_60) {
 		/* Stock config_module_2l4[5]: PD_MOD3, VC_ONLY. VC1 is
 		 * received at 2016x378 but VC_NOTHING has no DMA consumer.
 		 * Configure all inputs: reset CH2/3 mappings alias VC0. */
 		writel(ISP_QUAD_PIXEL | (MIPI_DT_RAW10 << 2) | 1, c->regs + CSIS_ISP_CONFIG_CH1);
-		writel((378 << 16) | 2016, c->regs + CSIS_ISP_RESOL_CH1);
+		/* Stock mode 1 carries a 4032x566 PDAF VC1 tail. */
+		writel(((c->mode2l4_60 ? 566 : 378) << 16) | width,
+		       c->regs + CSIS_ISP_RESOL_CH1);
 		for (i = 2; i < 4; i++) {
 			writel(ISP_DUAL_PIXEL | (0x3f << 2) | i,
 			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
@@ -1209,6 +1211,10 @@ static int csis_start_streaming(struct csis *c)
 		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
 		"samsung,s5k2l4") && fmt->width == 2016 && fmt->height == 1512 &&
 		link_freq == 676000000 && c->lanes == 4;
+	c->mode2l4_60 = of_device_is_compatible(
+		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
+		"samsung,s5k2l4") && fmt->width == 4032 && fmt->height == 2268 &&
+		link_freq == 1088750000 && c->lanes == 4;
 	c->mode3p9 = of_device_is_compatible(
 		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
 		"samsung,s5k3p9") && fmt->width == 2304 && fmt->height == 1728 &&
@@ -1233,7 +1239,7 @@ static int csis_start_streaming(struct csis *c)
 		"samsung,s5k4ha") && fmt->width == 3104 && fmt->height == 2326 &&
 		link_freq == 488500000 && c->lanes == 2;
 	/* Only source-backed physical contracts are accepted here. */
-	if ((!c->mode5 && !c->mode3p9 && !c->mode3m3 && !c->mode3j1 &&
+	if ((!c->mode5 && !c->mode2l4_60 && !c->mode3p9 && !c->mode3m3 && !c->mode3j1 &&
 	     !c->mode4ha) || vc0_pixel_mode != 1 || interleave != 2)
 		return -EOPNOTSUPP;
 	ret = pm_runtime_resume_and_get(c->dev);
@@ -1595,6 +1601,35 @@ static int csis_enum_framesizes(struct file *file, void *priv,
 	return 0;
 }
 
+static int csis_enum_frameintervals(struct file *file, void *priv,
+				    struct v4l2_frmivalenum *fival)
+{
+	struct csis *c = video_drvdata(file);
+	const struct csis_format *format = csis_find_fourcc(fival->pixel_format);
+	struct media_pad *remote;
+	struct v4l2_subdev_frame_interval_enum fie = { 0 };
+	int ret;
+
+	if (!format)
+		return -EINVAL;
+	remote = media_pad_remote_pad_unique(&c->pads[CSIS_PAD_SINK]);
+	if (IS_ERR(remote))
+		return PTR_ERR(remote);
+	fie.index = fival->index;
+	fie.pad = 0;
+	fie.which = V4L2_SUBDEV_FORMAT_ACTIVE;
+	fie.code = format->mbus_code;
+	fie.width = fival->width;
+	fie.height = fival->height;
+	ret = v4l2_subdev_call(media_entity_to_v4l2_subdev(remote->entity), pad,
+			       enum_frame_interval, NULL, &fie);
+	if (ret)
+		return ret;
+	fival->type = V4L2_FRMIVAL_TYPE_DISCRETE;
+	fival->discrete = fie.interval;
+	return 0;
+}
+
 static int csis_g_fmt(struct file *file, void *priv, struct v4l2_format *f)
 {
 	f->fmt.pix = ((struct csis *)video_drvdata(file))->fmt;
@@ -1622,6 +1657,7 @@ static const struct v4l2_ioctl_ops csis_ioctl_ops = {
 	.vidioc_querycap = csis_querycap,
 	.vidioc_enum_fmt_vid_cap = csis_enum_fmt,
 	.vidioc_enum_framesizes = csis_enum_framesizes,
+	.vidioc_enum_frameintervals = csis_enum_frameintervals,
 	.vidioc_g_fmt_vid_cap = csis_g_fmt,
 	.vidioc_s_fmt_vid_cap = csis_s_fmt,
 	.vidioc_try_fmt_vid_cap = csis_try_fmt,

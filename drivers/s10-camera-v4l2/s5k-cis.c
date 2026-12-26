@@ -243,6 +243,9 @@ static const struct s5k_mode s5k2l4_modes[] = {
 	     0, 0, 4032, 3024),
 	MODE_STREAM(2016, 1512, 5696, 25280, 4321776000LL, 676000000,
 	     0, 0, 4032, 3024),
+	/* Stock setA mode 1: VT pixel clock is specified as 1080444000 * 4. */
+	MODE_STREAM(4032, 2268, 14880, 4836, 4321776000LL, 1088750000,
+	     0, 0, 4032, 2268),
 };
 
 static const struct s5k_model s5k3p9_model = {
@@ -478,6 +481,11 @@ MODULE_PARM_DESC(rear_only, "Restrict probing to rear main 2L4 (default)");
 static bool rear_extra;
 module_param(rear_extra, bool, 0444);
 MODULE_PARM_DESC(rear_extra, "Allow rear auxiliary sensors on their explicit board nodes");
+
+/* Candidate mode requires owner-approved physical receiver qualification. */
+static bool rear_main_60;
+module_param(rear_main_60, bool, 0444);
+MODULE_PARM_DESC(rear_main_60, "Allow stock 2L4 4032x2268@60 candidate (default off)");
 
 /* 3M3 is qualified only on the rev26 6-002d physical board node. It shares
  * CIS_CLK0/DFTMUX0 (gpc1-4) with the rear-main 2L4, so the guarded runtime
@@ -1111,6 +1119,33 @@ static int s5k_enum_frame_size(struct v4l2_subdev *sd,
 	return 0;
 }
 
+static int s5k_enum_frame_interval(struct v4l2_subdev *sd,
+				struct v4l2_subdev_pad_config *cfg,
+				struct v4l2_subdev_frame_interval_enum *fie)
+{
+	struct s5k *s = to_s5k(sd);
+	unsigned int i, found = 0;
+
+	if (fie->code != s->model->mbus_code || fie->pad)
+		return -EINVAL;
+	for (i = 0; i < s->model->num_modes; i++) {
+		const struct s5k_mode *mode = &s->model->modes[i];
+
+		if (mode->width != fie->width || mode->height != fie->height ||
+		    !mode->stream_mode ||
+		    (s->model->model_id == 0x20c4 && mode->width == 4032 &&
+		     mode->height == 2268 && !rear_main_60))
+			continue;
+		if (found++ != fie->index)
+			continue;
+		fie->interval.numerator = 1000000;
+		fie->interval.denominator = div_u64((u64)mode->pixel_rate * 1000000,
+						   (u64)mode->line_length * mode->frame_length);
+		return 0;
+	}
+	return -EINVAL;
+}
+
 static void s5k_fill_format(struct s5k *s, const struct s5k_mode *mode,
 			    struct v4l2_mbus_framefmt *fmt)
 {
@@ -1153,6 +1188,9 @@ static int s5k_validate_mode(const struct s5k *s, const struct s5k_mode *mode)
 	u64 exposure_lines;
 
 	if (!mode || !mode->stream_mode || !mode->regs || !mode->num_regs)
+		return -EOPNOTSUPP;
+	if (s->model->model_id == 0x20c4 && mode->width == 4032 &&
+	    mode->height == 2268 && !rear_main_60)
 		return -EOPNOTSUPP;
 	if (mode->width == 0 || mode->height == 0 ||
 	    mode->line_length < mode->width || mode->frame_length < mode->height)
@@ -1272,6 +1310,7 @@ static const struct v4l2_subdev_pad_ops s5k_pad_ops = {
 	.init_cfg = s5k_init_cfg,
 	.enum_mbus_code = s5k_enum_mbus_code,
 	.enum_frame_size = s5k_enum_frame_size,
+	.enum_frame_interval = s5k_enum_frame_interval,
 	.get_fmt = s5k_get_fmt,
 	.set_fmt = s5k_set_fmt,
 	.get_selection = s5k_get_selection,
@@ -1385,6 +1424,10 @@ static int s5k_load_firmware(struct s5k *s, const struct s5k_model *base)
 	if (!model || !modes)
 		return -ENOMEM;
 	model->modes = modes;
+	/* Keep the new mode unavailable to ACTIVE format negotiation until
+	 * explicitly armed for a guarded physical qualification session. */
+	if (base == &s5k2l4_model)
+		modes[2].stream_mode = rear_main_60;
 	ret = s5k_decode_table(dev, &view, 0, &model->global, &model->num_global);
 	if (ret)
 		return ret;
