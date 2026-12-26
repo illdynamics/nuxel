@@ -1,28 +1,103 @@
 # Mission 22 maximum capabilities — offline candidate
 
-Status: **MISSION_22_BLOCKED**. This branch contains a source-backed, default-off S5K2L4 4032×2268 at 60 FPS native RAW candidate. It has not been installed or physically qualified. It must not be advertised as a production preview or recording mode.
+Status: **MISSION_22A offline stack complete; physical qualification pending (M22B)**.
+This branch contains a source-backed, fully enumerated 61-mode native S5K camera
+stack across all five physical sensors. Nothing here is installed or physically
+qualified except the five preserved historical baselines. No mode may be
+advertised as production-qualified before M22B evidence exists.
 
-## Implementation
+## Implementation stack (M22A)
 
-- Exact 226-write `sensor_2l4_setfile_A_4032x2268_60fps` from the pinned Samsung setA source is appended to the hashed `.s5k` container. Existing 4032×3024 and 2016×1512 table payloads remain byte identical.
-- Native CIS timing uses 4321776000 / (14880 × 4836) = 60.06 FPS. Link frequency is 1088750000 Hz (2177.5 Mbit/s per lane). The receiver checks 4032×2268, four lanes and this link frequency, with VC1 RAW10 4032×566 PDAF input from `config_module_2l4[1]`.
-- `rear_main_60=0` by default makes the mode unavailable for ACTIVE format negotiation. A qualified owner-approved physical session may load the candidate with `rear_main_60=1`. The 30 FPS mode remains intact.
-- Exact frame intervals are enumerated by the CIS subdevice for enabled modes. Source modes are listed in `mission22-capability-matrix.json`; source presence is not physical qualification.
+- **Sixty-one modes** from exact stock-derived setA register tables: S5K2L4 rear
+  main ×12, S5K3P9 rear ultrawide ×14, S5K3M3 rear telephoto ×9, S5K3J1 front
+  main ×19, S5K4HA front auxiliary ×7. Five are PHYSICALLY_VERIFIED_HISTORICAL
+  operating baselines (preserved additively); 56 are IMPLEMENTED_OFFLINE with
+  PENDING_PHYSICAL_QUALIFICATION status. Full timing: `mission22-sensor-mode-timing.md`.
+- **Firmware containers** rebuilt from the pinned LineageOS setfile source and
+  manifest-hash verified live (`4293e0b9…` 2L4, `496c10f6…` 3P9, `a8185019…` 3M3,
+  `882507b7…` 3J1, `07cb8b88…` 4HA). The preserved stock 2L4-A00 table stays
+  byte-exact (ADDITIVE conflict flagged, enumeration-only); existing qualified
+  payloads remain byte identical.
+- **CSIS receiver contracts**: QUAD PD tails for 2L4/3J1 (`0x20ad` CH1 + ISP_DUAL_PIXEL
+  CH2/3), DUAL tails for 3M3 (CH1 tail + identity CH2/3), identity for 3P9/4HA.
+  `csis_contract_ok()` accepts only source-backed (sensor, lanes, geometry, link)
+  tuples; 4HA is 2-lane @ 488.5 MHz.
+- **MODE_SELECT** disambiguates same-geometry groups (e.g. 2L4 4032×2268: A01@60
+  gated default, A02@30 select=4, A09@24 select=10; 3J1 3968×2232: A02 PD default,
+  A13 nonPD select=12, A20@60@936 select=18). Defaults preserve every historical mode.
+- **Gating**: `rear_main_60=1` arms the genuine 4032×2268@60.06 rear-main stream;
+  `maximum_modes=1` arms maximum-resolution still modes (3P9-A00 4608×3456@30,
+  3J1-A12/A00 3648×2736@30, 2L4-A00 enum) and the ENUM_ARMED 4HA A01..A05 rows.
+  Default-off keeps production selection on the qualified baselines.
+- **Kernel ABI resolved offline**: forced-vermagic build produces exact handset
+  release `4.14.253-g73727632c863-dirty SMP preempt mod_unload modversions aarch64`
+  for all four modules (root cause and fix in `mission22-kernel-candidate-manifest.md`).
+  Symbol CRC harness passes (2 tests). The live running-kernel commit is still
+  absent from retained stores; M22B read-only retrieval + CRC comparison is the
+  documented recovery path. Module-vs-boot classification: all camera changes are
+  loadable-module + firmware-table deliverables; TWRP is not required unless live
+  CRCs diverge.
+- **Stills**: `camera-rawcap` writes native full-resolution PGM, DNG (byte-for-byte
+  canonical TIFF/DNG encoding validated against exiftool) and RAW16+JSON sidecar
+  from device capture (MIPI-packed RAW10 unpacked SGRBG10 family), with exposure/
+  gain readback via G_CTRL; synthetic mode is explicitly labeled and never passed
+  off as physical evidence. Preview→maximum-resolution still transitions are the
+  driver's transactional MODE_SELECT path.
+- **Hardware controls**: ak7374 FOCUS_ABSOLUTE (0..511, default 120) manual focus on
+  2L4/3M3/3J1; V4L2_CID_EXPOSURE / V4L2_CID_ANALOGUE_GAIN manual exposure/gain on all
+  five sensors (regs 0x0202/0x0204); PD_TAIL readback controls. AE/AWB, flash/torch,
+  HDR, EIS-as-sensor-control, optical/digital zoom are classified BLOCKED or
+  PROVEN_UNSUPPORTED with measured reasons in `mission22-hardware-controls.md` and
+  the capability matrix — no fake controls.
+- **Recording**: Mission 15 qualified software recording baseline preserved
+  (pipewiresrc→VP8/Opus webm ≤32 MB, staged MP4 + atomic publish). MFC hardware
+  codec is DEFERRED_OUTSIDE_CAMAGEDDON. Codec-limited profiles (e.g. 4K60) stay
+  hidden with measured reasons; sensor FPS ≠ processed FPS ≠ encoded FPS, no frame
+  duplication.
+- **M21 GPU path preserved**: native V4L2 capture, DMA-BUF export where supported,
+  EGL import, Panfrost shader ISP, NV12 output, PipeWire DMA-BUF negotiation,
+  MemFd fallback, CPU fallback, GPU fence sync, consumer-aware scheduling. No FIMG2D.
 
-## Offline gate
+## Offline gates (current)
 
-`tools/s10plus/tests/test-mission22-mode.py`: 5 PASS, including both native firmware-container parsers. `tools/s10plus/tests/test-camera-runtime.py`: 18 PASS. `git diff --check`: PASS. Full offline kernel build and camera module compilation: PASS. The built modules have a different vermagic from the current handset kernel, so device ABI/deployment qualification is blocked; see `mission22-kernel-candidate-manifest.md`.
+- `tools/s10plus/tests/test-mission22-mode.py`: 9 PASS (container validator ×5,
+  audit regression, MODE_SELECT/PD-tail contracts).
+- Full offline suite tally: see `mission22a-offline-acceptance.md` (final sweep).
+- Kernel build: PASS with exact handset vermagic; config parity PASS; zero
+  undefined-symbol/modpost warnings. CRC harness: 2 passed.
+- Ordered register equivalence audit: all five globals byte-exact; one preserved
+  stock conflict (2L4-A00, ADDITIVE); two documented §55 discrepancies where the
+  pinned source governs (3J1-A20 op count, 3J1-A21 NO_ARRAY claim).
 
-## Required physical gate after explicit handover
+## Required physical gate after explicit handover (M22B)
 
-Confirm ownership release, boot ID, known-good module hashes and rollback. Use the existing native `camera-subdev-fmt`, `camera-vnode-fmt` and `camera-rawcap` tools. Qualify 1/8/30/120/300 frames, 60 seconds, 20 start/stop, 10 immediate restarts, 10 app reopen, 10 recording cycles if recording is supported, 30↔60 and lens transitions, then a 10-minute high-load run. Record DQBUF sequence, timestamps, unique content, receiver/DMA errors, ownership, PM and idle state. No result is claimed here.
+Confirm ownership release, boot ID, known-good module hashes and rollback. Use the
+native `camera-subdev-fmt`, `camera-vnode-fmt` and `camera-rawcap` tools plus the
+per-mode qualification harness in `mission22b-physical-handover.md`. Qualify
+1/8/30/120/300 frames, 60 seconds, 20 start/stop, 10 immediate restarts, 10 app
+reopen, recording cycles where supported, lens and 30↔60 transitions, then a
+10-minute high-load run. Record DQBUF sequence, timestamps, unique content,
+receiver/DMA errors, ownership, PM and idle state. No physical result is claimed here.
 
-## Remaining functional blockers
+## Remaining blockers (honest)
 
-Many source-backed full-resolution and high-speed modes remain outside the native receiver and pipeline. The built modules cannot be loaded on the current kernel because vermagic differs. 1080p60 processing, 4K60 preview/encoding, hardware MFC, complete controls, still capture and application capability negotiation remain unqualified or unimplemented. Mission 21's production GPU path is below 60 processed FPS and its DMA-BUF/MFC blockers remain. Mission 22 therefore cannot claim PASS, offline readiness, or stock parity.
+1. **Live kernel ABI**: running-kernel commit `73727632c863` unrecoverable offline;
+   M22B read-only retrieval + CRC comparison required before module load. If CRCs
+   diverge, one consolidated camera-only boot image is the fallback (owner flash action).
+2. **Physical qualification** of all 56 new modes: sustained cadence, allocation,
+   Bayer-phase alignment on 3J1 halved crops (flagged for M22B), PDAF tail behavior,
+   rear-ultrawide post-boot clock/mux starvation and front-aux post-boot failure
+   regressions under live reproduction.
+3. **Hardware controls** beyond manual focus/exposure/gain: AE/AWB closed loop,
+   flash/torch (S2MPB02 route declared 0x0b rear, no native torch), OIS on 3M3
+   (route-only unproven), HDR multi-frame — all gated with measured reasons.
+4. **Recording profiles**: software-pipeline qualification of 1080p60/4K30 at the
+   new sensor geometries is pending M22B measurement; codec-limited profiles remain
+   hidden. Hardware MFC deferred outside CAMAGEDDON by owner ruling (R4).
+5. **Application parity**: capability enumeration reaches V4L2/PipeWire/portal/GTK/
+   web-PWA/libcamera surfaces via the M22 interface contract; end-to-end app-level
+   qualification is an M23/M24 coordination item, not claimed here.
 
-The guarded device-side first-pass harness is `tools/s10plus/mission22-qualify-rear-main-60.sh`; it requires an explicit handover flag and an armed candidate module. It does not substitute for the full lifecycle, optical, application or 10-minute gates.
-
-## Additional default-off RAW candidates
-
-The matching stock setfiles and receiver contracts now cover S5K3P9 4608×3456@30, S5K3M3 4032×3024@30, S5K3J1 3648×2736@30, and S5K4HA 768×576@120. `maximum_modes=0` keeps them unavailable to ACTIVE format negotiation by default. The 3P9 stock full-size table is appended to its hashed external firmware; the other tables were already present. The 3J1 full mode uses the stock VC1 3648×684 PDAF layout, 3M3 retains VC1 128×736, and 3P9/4HA use VC_ONLY/PD_NONE. These are RAW capture candidates only; full-resolution JPEG/RAW still publication, sustained 120 FPS, controls, and application exposure remain blocked pending implementation and physical evidence.
+The guarded device-side first-pass harness `tools/s10plus/mission22-qualify-rear-main-60.sh`
+requires an explicit handover flag and an armed candidate module; it does not
+substitute for the full lifecycle, optical, application or 10-minute gates.
