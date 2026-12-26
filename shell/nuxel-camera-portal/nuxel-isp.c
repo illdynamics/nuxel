@@ -442,6 +442,8 @@ static void *gpu_dmabuf_fence[GPU_DMABUF_RAW_MAX];
 static int gpu_dmabuf_pending[GPU_DMABUF_RAW_MAX];
 static struct v4l2_buffer pending_v4l2[GPU_DMABUF_RAW_MAX];
 static unsigned char pending_valid[GPU_DMABUF_RAW_MAX];
+static int gpu_recycle_detach_req = 0;
+static int gpu_recycle_detach_ack = 0;
 
 static GLuint gpu_p_color_gr88 = 0;
 static struct { int fd; uint8_t *map; size_t size; } gpu_memfd[8];
@@ -1059,6 +1061,15 @@ static void pw_on_process(void *userdata) {
     __atomic_add_fetch(&pub_triggers, 1, __ATOMIC_RELAXED);
     if (gpu_enabled) {
         static __thread int gpu_thread_bound = 0;
+        if (__atomic_load_n(&gpu_recycle_detach_req, __ATOMIC_ACQUIRE)) {
+            if (gpu_thread_bound) {
+                glFinish();
+                eglMakeCurrent(gpu_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+                gpu_thread_bound = 0;
+            }
+            __atomic_store_n(&gpu_recycle_detach_ack, 1, __ATOMIC_RELEASE);
+            return;
+        }
         if (!gpu_thread_bound) {
             if (!eglMakeCurrent(gpu_display, EGL_NO_SURFACE, EGL_NO_SURFACE, gpu_context)) {
                 fprintf(stderr, "camera-gpu: data-thread eglMakeCurrent failed 0x%x\n", eglGetError());
@@ -1680,6 +1691,98 @@ static int v4l2_recycle(int fd, const char *dev, void **m, size_t *l,
     return nfd;
 }
 
+/* Reallocate an idle RAW capture ring without replacing the published
+ * PipeWire node.  Stop its data thread before touching the EGL context: Mesa
+ * sync and image objects must only be retired with that context current. */
+static int v4l2_recycle_raw_idle(int fd, const char *dev, void **m, size_t *l,
+                                 unsigned char *queued, struct v4l2_requestbuffers *r,
+                                 int iw, int ih) {
+    marker_shutdown();
+    __atomic_store_n(&gpu_recycle_detach_ack, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&gpu_recycle_detach_req, 1, __ATOMIC_RELEASE);
+    pw_stream_trigger_process(pw_stream);
+    int detached = 0;
+    for (int attempt = 0; attempt < 200; attempt++) {
+        if (__atomic_load_n(&gpu_recycle_detach_ack, __ATOMIC_ACQUIRE)) { detached = 1; break; }
+        usleep(10000);
+    }
+    if (!detached) {
+        fprintf(stderr, "isp: RAW recycle EGL detach timed out\n");
+        return -1;
+    }
+    pw_thread_loop_stop(pw_loop);
+    if (!eglMakeCurrent(gpu_display, EGL_NO_SURFACE, EGL_NO_SURFACE, gpu_context)) {
+        fprintf(stderr, "isp: RAW recycle cannot acquire EGL context\n");
+        return -1;
+    }
+    glFinish();
+    for (unsigned i = 0; i < GPU_DMABUF_RAW_MAX; i++) {
+        if (gpu_dmabuf_fence[i]) { gpu_fence_destroy(gpu_dmabuf_fence[i]); gpu_dmabuf_fence[i] = NULL; }
+        if (gpu_raw_dmabuf_tex[i]) { glDeleteTextures(1, &gpu_raw_dmabuf_tex[i]); gpu_raw_dmabuf_tex[i] = 0; }
+        if (gpu_raw_dmabuf_img[i] && gpu_raw_dmabuf_img[i] != EGL_NO_IMAGE_KHR) {
+            eglDestroyImageKHR(gpu_display, gpu_raw_dmabuf_img[i]);
+            gpu_raw_dmabuf_img[i] = EGL_NO_IMAGE_KHR;
+        }
+        if (gpu_raw_dmabuf_map[i]) {
+            munmap(gpu_raw_dmabuf_map[i], gpu_raw_dmabuf_map_len[i]);
+            gpu_raw_dmabuf_map[i] = NULL; gpu_raw_dmabuf_map_len[i] = 0;
+        }
+        if (i < gpu_raw_dmabuf_n && gpu_raw_dmabuf_fd[i] >= 0) {
+            close(gpu_raw_dmabuf_fd[i]); gpu_raw_dmabuf_fd[i] = -1;
+        }
+        pending_valid[i] = 0;
+        __atomic_store_n(&gpu_dmabuf_pending[i], 0, __ATOMIC_RELEASE);
+    }
+    gpu_raw_dmabuf_n = 0;
+    gpu_raw_dmabuf_pitch = 0;
+    __atomic_store_n(&rawq_tail, __atomic_load_n(&rawq_head, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
+    eglMakeCurrent(gpu_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+
+    /* The old exports are closed before REQBUFS creates the new generation. */
+    gpu_raw_dmabuf = 0;
+    int nfd = v4l2_recycle(fd, dev, m, l, queued, r, iw, ih);
+    gpu_raw_dmabuf = 1;
+    if (nfd < 0) return -1;
+    for (unsigned i = 0; i < r->count && i < GPU_DMABUF_RAW_MAX; i++) {
+        struct v4l2_buffer b = {0};
+        struct v4l2_exportbuffer eb = {0};
+        b.type = eb.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        b.memory = V4L2_MEMORY_MMAP; b.index = eb.index = i;
+        eb.flags = O_CLOEXEC | O_RDONLY;
+        if (ioctl(nfd, VIDIOC_QUERYBUF, &b) != 0 || ioctl(nfd, VIDIOC_EXPBUF, &eb) != 0) {
+            fprintf(stderr, "isp: RAW recycle export failed idx=%u errno=%d\n", i, errno);
+            close(nfd);
+            return -1;
+        }
+        gpu_raw_dmabuf_fd[i] = eb.fd;
+        gpu_raw_dmabuf_n = i + 1;
+        gpu_raw_dmabuf_map[i] = mmap(NULL, b.length, PROT_READ, MAP_SHARED, eb.fd, 0);
+        if (gpu_raw_dmabuf_map[i] == MAP_FAILED) {
+            gpu_raw_dmabuf_map[i] = NULL;
+            fprintf(stderr, "isp: RAW recycle map failed idx=%u errno=%d\n", i, errno);
+            close(nfd);
+            return -1;
+        }
+        gpu_raw_dmabuf_map_len[i] = b.length;
+    }
+    gpu_raw_dmabuf_pitch = (unsigned)iw * 2;
+    __atomic_store_n(&gpu_recycle_detach_req, 0, __ATOMIC_RELEASE);
+    if (pw_thread_loop_start(pw_loop) != 0) {
+        fprintf(stderr, "isp: RAW recycle PipeWire loop restart failed\n");
+        close(nfd);
+        return -1;
+    }
+    if (marker_path && marker_path[0]) {
+        pthread_mutex_lock(&marker_mu);
+        marker_stop = 0;
+        pthread_mutex_unlock(&marker_mu);
+        if (pthread_create(&marker_thread, NULL, marker_worker, NULL) == 0)
+            marker_thread_started = 1;
+    }
+    fprintf(stderr, "isp: RAW dmabuf fresh exports=%u; published node retained\n", gpu_raw_dmabuf_n);
+    return nfd;
+}
+
 /* Mission 12 orientation normalization (provider-boundary authoritative).
  * g_rot: 0=none, 1=cw90, 2=ccw90, 3=180 applied while demosaicing onto the
  * output grid; g_mirror flips the output horizontally.  Bayer parity keys off
@@ -1919,8 +2022,11 @@ int main(int argc, char **argv) {
                 idle_since = mono_now();
                 if (!streaming) {
                     if (gpu_raw_dmabuf) {
-                        fprintf(stderr, "isp: RAW dmabuf idle reacquisition requires fresh engine generation\n");
-                        break;
+                        int nfd = v4l2_recycle_raw_idle(fd, dev, m, l, queued, &r, iw, ih);
+                        if (nfd < 0) break;
+                        fd = nfd; p.fd = fd; streaming = 1;
+                        fprintf(stderr, "isp: consumer linked; RAW capture generation renewed (%u bufs)\n", r.count);
+                        continue;
                     }
                     /* Consumer relinked after an idle hardware power-down.
                      * Every in-generation STREAMON trick fails on this driver
