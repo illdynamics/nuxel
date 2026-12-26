@@ -127,3 +127,7 @@ MemFd data pointer, but the GStreamer consumer never reaches PLAYING
 (`rc=124`), so no application-side copies can be measured for GTK/PWA/
 recorder yet. That boundary is CPU demosaic + MemFd (not zero-copy) and must
 be re-qualified after the MemFd-fallback negotiation fix.
+
+## R7 compatibility accounting
+
+The first NV12 client reached EOS, but the second link never acquired a format and delivered no buffer. No new MemFd copy count is claimed from this run. The prior direct GPU copy count applies only to its measured DMA-BUF path. Evidence: target `/tmp/m21-r7-repro-20261226/`.

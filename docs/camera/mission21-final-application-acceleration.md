@@ -32,3 +32,7 @@ consumer never leaves PAUSED (`rc=124`); `record/start` succeeds but the
 GTK/PWA/Snapshot/recording graphical acceptance therefore remains BLOCKED
 pending a MemFd-fallback negotiation fix (consumer-allocated pool vs
 producer `PW_STREAM_FLAG_ALLOC_BUFFERS`).
+
+## R7 reconnect qualification
+
+The installed R5 ISP still blocks repeat MemFd NV12 use: the first one-buffer `nuxel` GStreamer client reached EOS, the immediate second timed out while its PipeWire link stayed `init` without a format. GTK, PWA, Snapshot, recording and application copy counts remain unqualified on this artifact. Evidence: target `/tmp/m21-r7-repro-20261226/`.

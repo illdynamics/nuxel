@@ -195,3 +195,40 @@ Revised scope verdict: **`MISSION_21_BLOCKED`** — gates 05/06/07/10 and 15 are
 blocked by the MemFd-fallback delivery defect, which also underlies the
 recording finalize timeout. `MISSION_22_READY=NO`.
 Reboots/flashes in this continuation: 0 / 0.
+
+## R7 checkpoint — 2026-12-26 21:03 CET
+
+On boot `b7027f27-55d0-4acd-9b78-6b4d45e81b0e`, installed and running
+`nuxel-isp` matched R5 SHA-256 `18d0e5e8c32470ec68e90c9860de5b807b73f92e11fa410fa8f835d1066b645f`.
+The exact starting ISP, provider, unit, drop-ins and calibration were saved at
+`/root/nuxel-camera-rollback/mission21-r7-20261226/`; byte comparisons for
+the ISP and unit passed. Restore procedure: stop only
+`nuxel-camera-provider.service`, copy the saved ISP to a temporary file next
+to the installed binary, verify its hash, rename atomically, and start only
+that camera unit. Do not use the older R5 rollback without checking its hash.
+
+The bounded `nuxel` session reproducer
+`tools/s10plus/tests/mission21-memfd-reconnect.sh` saved snapshots and logs at
+`/tmp/m21-r7-repro-20261226/` on the handset. On node 54, serial 55, client A
+requested one NV12 buffer and reached EOS (`rc=0`). Immediate identical B
+timed out (`rc=124`, no EOS). C and D requested 60 each and also timed out
+(`rc=124`). A's camera link was `active` with NV12 format; B's link existed
+but remained `init` with no format, and B's node stayed `suspended`. The source
+node remained `running` after A disconnected, with its old NV12 Format and
+Buffers params still set. Thus the first observed difference is link format
+negotiation, before buffer delivery; the earlier empty-chunk explanation is
+not established for this reconnect failure. No production fix was deployed.
+
+The unlinked source kept rear CSIS `active`. After verifying no camera client,
+the exact stuck ISP PID was terminated through camera-specific recovery; its
+parent started a fresh generation. The replacement reached idle STREAMOFF and
+CSIS `suspended`. One PipeWire and one WirePlumber remained. The native offline
+test's missing `os` fixture and stale exact result assertion were corrected;
+its denial test passes and its encoder test still skips on this host because
+the GStreamer C library is absent. The provider offline suite passes 10 tests
+with four GI-dependent skips.
+
+Open: determine why a completed MemFd consumer leaves the producer Format
+latched and a later link in `init`; compare DMA-BUF control and both mixed
+orders, then implement and deploy a source correction and rerun all affected
+gates. MemFd compatibility and the full 18-gate matrix remain unqualified.

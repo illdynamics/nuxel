@@ -1209,3 +1209,5 @@ Snapshot graphical preview, the Camera Web recorder helper (real MP4+mic
 finalize), and the Ctrl-C/SIGKILL MemFd-consumer idle path. DmaBuf 60 FPS,
 five sensors, lens switching, lifecycle and 600 s sustained are qualified on
 `18d0e5e8…`.
+
+M21 R7 next: inspect producer Format reset and PipeWire link activation after a normal MemFd EOS (A active/NV12, B init/no format on same node and serial), compare DMA-BUF and mixed orders, then apply the smallest proven source fix, deploy with R7 backup, rerun reconnect and affected 18 gates. See target `/tmp/m21-r7-repro-20261226/`.

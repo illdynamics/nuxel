@@ -2089,3 +2089,5 @@ idle with all CSIS suspended. **New blocker**: MemFd-fallback (plain NV12
 `pipewiresrc`) consumers receive no frames on this and the prior artifact;
 GTK/PWA/Snapshot/recording gates BLOCKED. Status `MISSION_21_BLOCKED`,
 `MISSION_22_READY=NO`.
+
+M21 R7 2026-12-26 21:03 CET: MemFd reconnect still FAIL on installed R5 hash `18d0e5e8…`; second link stalls in `init` with no format after first EOS. Reproducer and target evidence paths in final lifecycle acceptance. Camera recovered to CSIS suspended; no production deployment. M22B readiness NO.
