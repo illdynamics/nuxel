@@ -276,6 +276,9 @@
   function stopMjpegPreview() {
     state.mjpeg = null;
     var img = $('preview-stream');
+    var previewSession = state.mjpeg;
+    var roleAtStart = state.role;
+    var runtimeGenerationAtStart = state.runtimeGeneration;
     if (img) {
       img.onload = null;
       img.onerror = null;
@@ -590,7 +593,19 @@
       });
       if (!blob) throw new Error('encode failed');
       await checkHardware();
-      if (!state.stream || !state.captureVerified) throw new Error('Camera permission or verification lost');
+      // On the handset the authorized live source is the MJPEG <img>; there
+      // is intentionally no getUserMedia MediaStream.  Recheck that exact
+      // preview session, role and verification after the asynchronous JPEG
+      // encode, so a switch or revocation cannot save a stale frame.
+      var currentMjpeg = mjpegLive && state.mjpeg === previewSession
+        && previewSession.alive && img.naturalWidth > 0 && img.naturalHeight > 0;
+      var currentStream = !mjpegLive && state.stream && video && video.videoWidth;
+      if ((!currentMjpeg && !currentStream) || !state.captureVerified
+          || state.permission !== 'granted' || document.hidden || suspended
+          || state.role !== roleAtStart
+          || state.runtimeGeneration !== runtimeGenerationAtStart) {
+        throw new Error('Camera permission or verification lost');
+      }
       var buf = await blob.arrayBuffer();
       var data_b64 = base64FromBuffer(new Uint8Array(buf));
       var res = await bridgeCall('camera', 'capture', {
