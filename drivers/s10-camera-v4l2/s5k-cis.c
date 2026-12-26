@@ -76,6 +76,12 @@ struct s5k_mode {
 	/* Entered only by the static switch allowlist below. A mode parsed
 	 * from .s5k remains available to TRY but cannot start hardware. */
 	bool stream_mode;
+	/* Stock module-cfg PD tail geometry (VC_IN(1)) for this mode, in
+	 * sensor pixels. 0x0 means the row is PD_NONE/identity: the CSIS
+	 * receiver programs CH1..CH3 as unknown-resolution identity inputs.
+	 * A non-zero tail is received on VC1 and programmed into
+	 * ISP_RESOL_CH1 by the receiver from the exported RO controls. */
+	u32 pd_tail_w, pd_tail_h;
 };
 
 struct s5k_model {
@@ -179,75 +185,271 @@ static const char * const s5k2l4_supplies[] = {
 	"retention", "avdd28", "avdd24", "core", "af", "iovdd", "vddq",
 };
 
-#define MODE(_w, _h, _llp, _fll, _pclk, _link, _cx, _cy, _cw, _ch) { \
+#define MODE(_w, _h, _llp, _fll, _pclk, _link, _cx, _cy, _cw, _ch, _ptw, _pth) { \
 	.width = _w, .height = _h, .line_length = _llp, .frame_length = _fll, \
 	.pixel_rate = _pclk, .link_freq = _link, \
 	.crop = { .left = _cx, .top = _cy, .width = _cw, .height = _ch }, \
-}
+	.pd_tail_w = _ptw, .pd_tail_h = _pth }
 
 /* Full native-size modes are negotiated for format validation only until
  * separately qualified. Only mode entries explicitly marked below may start
  * hardware; the .s5k mode table itself is not a switch qualification. */
-#define MODE_ENUM(_w, _h, _llp, _fll, _pclk, _link, _cx, _cy, _cw, _ch) \
+#define MODE_ENUM(_w, _h, _llp, _fll, _pclk, _link, _cx, _cy, _cw, _ch, _ptw, _pth) \
 	{ .width = _w, .height = _h, .line_length = _llp, .frame_length = _fll, \
 	  .pixel_rate = _pclk, .link_freq = _link, \
 	  .crop = { .left = _cx, .top = _cy, .width = _cw, .height = _ch }, \
-	  .stream_mode = false }
-#define MODE_STREAM(_w, _h, _llp, _fll, _pclk, _link, _cx, _cy, _cw, _ch) \
+	  .pd_tail_w = _ptw, .pd_tail_h = _pth, .stream_mode = false }
+#define MODE_STREAM(_w, _h, _llp, _fll, _pclk, _link, _cx, _cy, _cw, _ch, _ptw, _pth) \
 	{ .width = _w, .height = _h, .line_length = _llp, .frame_length = _fll, \
 	  .pixel_rate = _pclk, .link_freq = _link, \
 	  .crop = { .left = _cx, .top = _cy, .width = _cw, .height = _ch }, \
-	  .stream_mode = true }
+	  .pd_tail_w = _ptw, .pd_tail_h = _pth, .stream_mode = true }
 
+/* S5K3P9 setA: 14 source-backed modes (fimc-is-cis-3p9-setA.h). All rows
+ * share pclk 559.619048 MHz, 5088-line length, 1027 MHz DDR link and the
+ * full-native 4608x3456 crop window (mission07 convention); frame lengths
+ * select 30/24/60/112 fps. Module cfg rows are all PD_NONE: identity VC1.
+ * Array order matches .s5k table slots: A10 (id 0x100), A00 (0x101), then
+ * the remaining pointer-order modes A01..A13 (0x102..0x10D). Same-geometry
+ * pairs (4608x3456: A00@30 before A05@24; 4608x2592/2240/2184, 3456x3456:
+ * 30fps before 24fps) resolve to the first entry unless MODE_SELECT picks
+ * the variant. */
 static const struct s5k_mode s5k3p9_modes[] = {
+	/* A10 - preserved 2304x1728@60 baseline. */
 	MODE_STREAM(2304, 1728, 5088, 1832, 559619048, 1027000000,
-	     0, 0, 4608, 3456),
+	     0, 0, 4608, 3456, 0, 0),
+	/* A00 - full-resolution 4608x3456@30 still mode (maximum_modes gate). */
 	MODE_STREAM(4608, 3456, 5088, 3666, 559619048, 1027000000,
-	     0, 0, 4608, 3456),
+	     0, 0, 4608, 3456, 0, 0),
+	/* A01..A04 - 30 fps binned/cropped variants. */
+	MODE_STREAM(4608, 2592, 5088, 3666, 559619048, 1027000000,
+	     0, 0, 4608, 3456, 0, 0),
+	MODE_STREAM(4608, 2240, 5088, 3666, 559619048, 1027000000,
+	     0, 0, 4608, 3456, 0, 0),
+	MODE_STREAM(4608, 2184, 5088, 3666, 559619048, 1027000000,
+	     0, 0, 4608, 3456, 0, 0),
+	MODE_STREAM(3456, 3456, 5088, 3666, 559619048, 1027000000,
+	     0, 0, 4608, 3456, 0, 0),
+	/* A05..A09 - 24 fps variants of the same geometries. */
+	MODE_STREAM(4608, 3456, 5088, 4582, 559619048, 1027000000,
+	     0, 0, 4608, 3456, 0, 0),
+	MODE_STREAM(4608, 2592, 5088, 4582, 559619048, 1027000000,
+	     0, 0, 4608, 3456, 0, 0),
+	MODE_STREAM(4608, 2240, 5088, 4582, 559619048, 1027000000,
+	     0, 0, 4608, 3456, 0, 0),
+	MODE_STREAM(4608, 2184, 5088, 4582, 559619048, 1027000000,
+	     0, 0, 4608, 3456, 0, 0),
+	MODE_STREAM(3456, 3456, 5088, 4582, 559619048, 1027000000,
+	     0, 0, 4608, 3456, 0, 0),
+	/* A11..A13 - 60 fps binned and 112 fps high-speed. */
+	MODE_STREAM(2304, 1296, 5088, 1832, 559619048, 1027000000,
+	     0, 0, 4608, 3456, 0, 0),
+	MODE_STREAM(1728, 1728, 5088, 1832, 559619048, 1027000000,
+	     0, 0, 4608, 3456, 0, 0),
+	MODE_STREAM(1152, 864, 5088, 982, 559619048, 1027000000,
+	     0, 0, 4608, 3456, 0, 0),
 };
 
+/* S5K3M3 setA: 9 source-backed modes (fimc-is-cis-3m3-setA.h). All rows
+ * share pclk 481 MHz and the 598 MHz DDR link; module cfg rows carry DUAL
+ * PD tails of varying geometry. Crop left/top are the register values
+ * verbatim (0x0344/0x0346), crop size is the output geometry. Array order
+ * matches .s5k table slots: A00 (id 0x100), preserved A05 (0x101), then
+ * appended pointer-order modes A01,A02,A03,A04,A06,A07,A09 (0x102..0x108).
+ * All geometries are unique; no MODE_SELECT disambiguation needed. */
 static const struct s5k_mode s5k3m3_modes[] = {
+	/* A00 - full-resolution 4032x3024@30 still mode (maximum_modes gate). */
 	MODE_STREAM(4032, 3024, 4712, 3400, 481000000, 598000000,
-	     96, 56, 4032, 3024),
+	     96, 56, 4032, 3024, 128, 736),
+	/* A05 - preserved 2016x1512@30 telephoto baseline. */
 	MODE_STREAM(2016, 1512, 9768, 1639, 481000000, 598000000,
-	     96, 56, 4032, 3024),
+	     96, 56, 4032, 3024, 128, 736),
+	/* A01..A04 - 30 fps binned/cropped variants. */
+	MODE_STREAM(4032, 2268, 4712, 3400, 481000000, 598000000,
+	     96, 432, 4032, 2268, 128, 544),
+	MODE_STREAM(4032, 1960, 4712, 3400, 481000000, 598000000,
+	     96, 592, 4032, 1960, 128, 480),
+	MODE_STREAM(4032, 1908, 4712, 3400, 481000000, 598000000,
+	     96, 616, 4032, 1908, 128, 448),
+	MODE_STREAM(3024, 3024, 4712, 3400, 481000000, 598000000,
+	     600, 56, 3024, 3024, 96, 736),
+	/* A06 - 1504x1504@30 square crop. */
+	MODE_STREAM(1504, 1504, 9822, 1631, 481000000, 598000000,
+	     608, 64, 1504, 1504, 96, 704),
+	/* A07 - genuine 1920x1080@60. */
+	MODE_STREAM(1920, 1080, 4712, 1694, 481000000, 598000000,
+	     1152, 1024, 1920, 1080, 60, 256),
+	/* A09 - 2016x1134@30 wide crop (line length 13002). */
+	MODE_STREAM(2016, 1134, 13002, 1232, 481000000, 598000000,
+	     96, 432, 2016, 1134, 128, 544),
 };
 
+/* S5K3J1 setA: 19 source-backed modes (fimc-is-cis-3j1-setA.h). The PD
+ * rows (module cfg idx0..8, 15..18) run at pclk 807.72/806 MHz with a
+ * 903.5 MHz DDR link and QUAD PD tails; the nonPD rows A12/A13/A14 use the
+ * longer 359/359/356-op tables at the same link; A19/A20@60 run pclk
+ * 812 MHz with a 936 MHz DDR link and no tail. Crop left/top are the
+ * register values halved (0x0344/0x0346, verified against the preserved
+ * A12 entry: reg 328 -> driver 164); Y-halving follows the X unit
+ * convention -- flagged for M22B Bayer-phase alignment check. Array order
+ * matches .s5k table slots: preserved A12 (id 0x100), preserved A14
+ * (0x101), then appended pointer-order modes A00,A01,A02,A03,A04,A05,
+ * A06,A07,A08,A13,A15,A16,A17,A18,A19,A20,A21 (0x102..0x112). Same-geometry
+ * defaults: 3648x2736@903.5 -> A12 (A00 via MODE_SELECT=3); 3968x2232@903.5
+ * -> A02 PD (A13 nonPD via MODE_SELECT=12; A20@60@936 via MODE_SELECT=18);
+ * 1824x1368@903.5 -> A14 no tail (A08 PD tail via MODE_SELECT=11). */
 static const struct s5k_mode s5k3j1_modes[] = {
+	/* A12 - preserved full-resolution 3648x2736@30 nonPD still mode
+	 * (maximum_modes gate). The duplicate face-recognition cfg row backs
+	 * the 3648x684 QUAD tail for any 3648x2736@903.5 stream. */
 	MODE_STREAM(3648, 2736, 9384, 2864, 807720000, 903500000,
-	     164, 0, 3648, 2736),
+	     164, 0, 3648, 2736, 3648, 684),
+	/* A14 - preserved 1824x1368@30 front-main baseline, nonPD identity. */
 	MODE_STREAM(1824, 1368, 18752, 1431, 806000000, 903500000,
-	     164, 0, 3648, 2736),
+	     164, 0, 3648, 2736, 0, 0),
+	/* A00 - PD twin of A12: same geometry/timing, 326-op PD table,
+	 * identical 3648x684 QUAD tail. */
+	MODE_STREAM(3648, 2736, 9384, 2864, 807720000, 903500000,
+	     164, 0, 3648, 2736, 3648, 684),
+	/* A01 - 2736x2736@30 square crop. */
+	MODE_STREAM(2736, 2736, 9384, 2864, 807720000, 903500000,
+	     620, 0, 2736, 2736, 2736, 684),
+	/* A02 - 3968x2232@30 PD (default variant at this geometry). */
+	MODE_STREAM(3968, 2232, 11328, 2372, 807720000, 903500000,
+	     4, 120, 3968, 2232, 3968, 558),
+	/* A03 - 3968x1880@30. */
+	MODE_STREAM(3968, 1880, 13032, 2062, 807720000, 903500000,
+	     4, 200, 3968, 1880, 3968, 470),
+	/* A04 - 2944x2208@30. */
+	MODE_STREAM(2944, 2208, 9384, 2864, 807720000, 903500000,
+	     164, 0, 2944, 2208, 2944, 552),
+	/* A05 - 3216x1808@30. */
+	MODE_STREAM(3216, 1808, 11328, 2372, 807720000, 903500000,
+	     4, 120, 3216, 1808, 3216, 452),
+	/* A06 - 3216x1528@30. */
+	MODE_STREAM(3216, 1528, 13032, 2062, 807720000, 903500000,
+	     4, 200, 3216, 1528, 3216, 382),
+	/* A07 - 2208x2208@30 square crop. */
+	MODE_STREAM(2208, 2208, 9384, 2864, 807720000, 903500000,
+	     620, 0, 2208, 2208, 2208, 552),
+	/* A08 - PD twin of the preserved A14 baseline: same geometry/timing,
+	 * 326-op PD table with a 1824x342 QUAD tail. */
+	MODE_STREAM(1824, 1368, 18752, 1431, 806000000, 903500000,
+	     160, 0, 1824, 1368, 1824, 342),
+	/* A13 - nonPD twin of A02 at 3968x2232@30 (identity VC1). */
+	MODE_STREAM(3968, 2232, 11328, 2372, 807720000, 903500000,
+	     4, 120, 3968, 2232, 0, 0),
+	/* A15..A18 - small PD crops at pclk 806 MHz. */
+	MODE_STREAM(1472, 1104, 18752, 1431, 806000000, 903500000,
+	     160, 0, 1472, 1104, 1472, 276),
+	MODE_STREAM(1616, 904, 18752, 1431, 806000000, 903500000,
+	     0, 120, 1616, 904, 1616, 226),
+	MODE_STREAM(1616, 768, 18752, 1431, 806000000, 903500000,
+	     0, 200, 1616, 768, 1616, 192),
+	MODE_STREAM(1104, 1104, 18752, 1431, 806000000, 903500000,
+	     616, 0, 1104, 1104, 1104, 276),
+	/* A19/A20 - genuine 60 fps at pclk 812 MHz / 936 MHz DDR link, no tail. */
+	MODE_STREAM(3648, 2736, 4736, 2856, 812000000, 936000000,
+	     164, 0, 3648, 2736, 0, 0),
+	MODE_STREAM(3968, 2232, 4736, 2856, 812000000, 936000000,
+	     4, 120, 3968, 2232, 0, 0),
+	/* A21 - 3216x2208@30 PD. The forensic doc claims no array entry for
+	 * A21; the pinned source does carry one (pointer[21] references it) --
+	 * sherlonq error documented in the register audit. */
+	MODE_STREAM(3216, 2208, 9384, 2864, 807720000, 903500000,
+	     164, 0, 3216, 2208, 3216, 552),
 };
 
 /* Stock fimc-is-cis-4ha-setA.h pllinfos: mipi_datarate 977 Mbit/s per lane
  * -> V4L2 link frequency 488.5 MHz DDR (vendor module cfg mipi_speed 977),
  * 278.2 MHz pixel clock, 2 data lanes; sensor_4ha_* geometry (16x10 margins). */
+/* S5K4HA setA: all seven source-backed modes (fimc-is-cis-4ha-setA.h) at
+ * pclk 278.2 MHz / 488.5 MHz DDR link on 2 data lanes; module cfg rows are
+ * all PD_NONE identity (no tail). A01..A05 stay enumeration-only by default
+ * and are armed under maximum_modes at firmware load (Section 39 assigns
+ * their FIRMWARE_TABLE_UPDATE to M23; the tables now exist in the rebuilt
+ * container, so M22A exposes them behind the gate for physical
+ * qualification). Crop left/top are the BE u16 pairs at 0x344/0x346 and
+ * match every preserved driver entry exactly. */
 static const struct s5k_mode s5k4ha_modes[] = {
+	/* A00 - preserved 3104x2326@24 front-auxiliary baseline. */
 	MODE_STREAM(3104, 2326, 4880, 2375, 278200000, 488500000,
-	     88, 68, 3104, 2326),
+	     88, 68, 3104, 2326, 0, 0),
 	MODE(2744, 2056, 4336, 2138, 278200000, 488500000,
-	     268, 204, 2744, 2056),
+	     268, 204, 2744, 2056, 0, 0),
 	MODE(3104, 1746, 4880, 2368, 278200000, 488500000,
-	     88, 358, 3104, 1746),
+	     88, 358, 3104, 1746, 0, 0),
 	MODE(3104, 1746, 4880, 1898, 278200000, 488500000,
-	     88, 358, 3104, 1746),
+	     88, 358, 3104, 1746, 0, 0),
 	MODE(3104, 1472, 4880, 2368, 278200000, 488500000,
-	     88, 496, 3104, 1472),
+	     88, 496, 3104, 1472, 0, 0),
 	MODE(2328, 2328, 4880, 2368, 278200000, 488500000,
-	     476, 68, 2328, 2328),
+	     476, 68, 2328, 2328, 0, 0),
+	/* A06 - preserved 768x576@120 high-speed auxiliary mode. */
 	MODE_STREAM(768, 576, 3688, 628, 278200000, 488500000,
-	     104, 80, 3104, 2328),
+	     104, 80, 3104, 2328, 0, 0),
 };
 
+/* S5K2L4 setA: 12 source-backed operational modes (fimc-is-cis-2l4-setA.h).
+ * All rows share pclk 4321.776 MHz (1080444000*4); the link frequency and
+ * frame length select the mode. Module cfg PD tails are QUAD for every
+ * streaming row (PD_MOD3, VC_ONLY); the special-purpose SSM/mode2 rows
+ * (A12..A17) and the DRAM factory rows (A18/A19) stay outside this array:
+ * A18/A19 are INSUFFICIENT_EVIDENCE per Section 39 and the SSM rows have no
+ * PD tail contract. Array order matches .s5k table slots: stock A00 table
+ * preserved byte-exact (id 0x100, CONFIGURATION_CONFLICT vs the 294-op source
+ * expansion -- documented in the register audit), preserved A05 (0x101),
+ * preserved A01@60 (0x102), then appended pointer-order modes
+ * A02,A08,A04,A11,A03,A10,A09,A06,A07 (0x103..0x10B). 2L4 has no crop
+ * registers: every mode carries the full-native 4032x3024 window except the
+ * preserved A01 entry, which keeps its historically qualified 4032x2268
+ * selection. Same-geometry groups resolve by first match unless MODE_SELECT
+ * picks the variant: 4032x3024 -> A00 enum (A08@24 via MODE_SELECT=5);
+ * 4032x2268 -> A01@60 gated (A02@30 via MODE_SELECT=4, A09@24 via
+ * MODE_SELECT=10); 3024x3024 -> A04@30 (A11@24 via MODE_SELECT=7);
+ * 4032x1908 -> A03@30 (A10@24 via MODE_SELECT=8). */
 static const struct s5k_mode s5k2l4_modes[] = {
-	MODE_ENUM(4032, 3024, 11392, 12640, 4321776000LL, 923000000,
-	     0, 0, 4032, 3024),
+	/* A00 - full-resolution 4032x3024@30. Enumeration-only: the preserved
+	 * stock table conflicts with the source expansion (298 vs 294 ops);
+	 * streaming qualification of this row is deferred to M22B. Link fixed
+	 * from the historical 923 MHz to the source-backed 1027 MHz DDR. */
+	MODE_ENUM(4032, 3024, 11392, 12640, 4321776000LL, 1027000000,
+	     0, 0, 4032, 3024, 4032, 756),
+	/* A05 - preserved 2016x1512@30 rear-main baseline (676 MHz link). */
 	MODE_STREAM(2016, 1512, 5696, 25280, 4321776000LL, 676000000,
-	     0, 0, 4032, 3024),
-	/* Stock setA mode 1: VT pixel clock is specified as 1080444000 * 4. */
+	     0, 0, 4032, 3024, 2016, 378),
+	/* A01 - genuine rear-main 4032x2268@60 (rear_main_60 gate). Stock
+	 * setA mode 1: VT pixel clock is specified as 1080444000 * 4. */
 	MODE_STREAM(4032, 2268, 14880, 4836, 4321776000LL, 1088750000,
-	     0, 0, 4032, 2268),
+	     0, 0, 4032, 2268, 4032, 566),
+	/* A02 - 4032x2268@30 at the 1027 MHz link. */
+	MODE_STREAM(4032, 2268, 14880, 9664, 4321776000LL, 1027000000,
+	     0, 0, 4032, 3024, 4032, 566),
+	/* A08 - full-resolution 4032x3024@24 (source table; streamable twin of
+	 * the enumeration-only A00). */
+	MODE_STREAM(4032, 3024, 11392, 15800, 4321776000LL, 1027000000,
+	     0, 0, 4032, 3024, 4032, 756),
+	/* A04 - 3024x3024@30 square crop. */
+	MODE_STREAM(3024, 3024, 11392, 12640, 4321776000LL, 1027000000,
+	     0, 0, 4032, 3024, 3024, 756),
+	/* A11 - 3024x3024@24 (EX_LIVEFOCUS). */
+	MODE_STREAM(3024, 3024, 11392, 15800, 4321776000LL, 1027000000,
+	     0, 0, 4032, 3024, 3024, 756),
+	/* A03 - 4032x1908@30. */
+	MODE_STREAM(4032, 1908, 14880, 9664, 4321776000LL, 1027000000,
+	     0, 0, 4032, 3024, 4032, 476),
+	/* A10 - 4032x1908@24 (EX_LIVEFOCUS). */
+	MODE_STREAM(4032, 1908, 14880, 12096, 4321776000LL, 1027000000,
+	     0, 0, 4032, 3024, 4032, 476),
+	/* A09 - 4032x2268@24 (EX_LIVEFOCUS). */
+	MODE_STREAM(4032, 2268, 14880, 12096, 4321776000LL, 1027000000,
+	     0, 0, 4032, 3024, 4032, 566),
+	/* A06 - 2016x1134@30 at the 676 MHz link. */
+	MODE_STREAM(2016, 1134, 5696, 25280, 4321776000LL, 676000000,
+	     0, 0, 4032, 3024, 2016, 282),
+	/* A07 - 1504x1504@30 square crop. */
+	MODE_STREAM(1504, 1504, 5696, 25280, 4321776000LL, 676000000,
+	     0, 0, 4032, 3024, 1504, 376),
 };
 
 static const struct s5k_model s5k3p9_model = {
@@ -386,6 +588,15 @@ struct s5k {
 	struct v4l2_ctrl *vblank;
 	struct v4l2_ctrl *exposure;
 	struct v4l2_ctrl *gain;
+	/* Mission 22A receiver contract exports. PD_TAIL_W/H report the stock
+	 * module-cfg VC_IN(1) tail geometry of the active mode (0 = identity);
+	 * the CSIS receiver reads them through the remote control handler and
+	 * programs ISP_RESOL_CH1 accordingly. MODE_SELECT disambiguates modes
+	 * that share a geometry: 0 = nearest-match auto selection, 1..num_modes
+	 * pins the exact array slot (geometry must match exactly). */
+	struct v4l2_ctrl *pd_tail_w;
+	struct v4l2_ctrl *pd_tail_h;
+	struct v4l2_ctrl *mode_select;
 	s64 *link_freq_menu;
 	unsigned int num_link_freqs;
 
@@ -757,6 +968,12 @@ static int s5k_mode_ranges(struct s5k *s, const struct s5k_mode *mode)
 	ret = ret ?: __v4l2_ctrl_modify_range(s->exposure, m->exposure_min,
 					      exp_max, 1, exp_def);
 	ret = ret ?: __v4l2_ctrl_s_ctrl(s->exposure, exp_def);
+	/* Export the active mode's PD tail geometry to the receiver before it
+	 * programs the CSIS channel contract. */
+	if (s->pd_tail_w && s->pd_tail_h) {
+		ret = ret ?: __v4l2_ctrl_s_ctrl(s->pd_tail_w, mode->pd_tail_w);
+		ret = ret ?: __v4l2_ctrl_s_ctrl(s->pd_tail_h, mode->pd_tail_h);
+	}
 	return ret;
 }
 
@@ -828,7 +1045,7 @@ static int s5k_init_controls(struct s5k *s)
 			break;
 	if (link_index == s->num_link_freqs)
 		return -EINVAL;
-	v4l2_ctrl_handler_init(hdl, 9);
+	v4l2_ctrl_handler_init(hdl, 12);
 
 	s->link_freq = v4l2_ctrl_new_int_menu(hdl, NULL, V4L2_CID_LINK_FREQ,
 					      s->num_link_freqs - 1, link_index,
@@ -850,12 +1067,28 @@ static int s5k_init_controls(struct s5k *s)
 					s5k_exposure_default(mode, exp_max));
 	s->gain = v4l2_ctrl_new_std(hdl, &s5k_ctrl_ops, V4L2_CID_ANALOGUE_GAIN,
 				    S5K_GAIN_MIN, S5K_GAIN_MAX, 1, 0x80);
+
+	/* Receiver-contract exports (read-only) and the mode disambiguator. */
+	s->pd_tail_w = v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_USER_BASE + 16,
+					 0, 0xffff, 1, mode->pd_tail_w);
+	s->pd_tail_h = v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_USER_BASE + 17,
+					 0, 0xffff, 1, mode->pd_tail_h);
+	if (s->pd_tail_w)
+		s->pd_tail_w->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+	if (s->pd_tail_h)
+		s->pd_tail_h->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+	s->mode_select = v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_USER_BASE + 18,
+					   0, m->num_modes ? m->num_modes : 1,
+					   1, 0);
+
 	if (hdl->error) {
 		ret = hdl->error;
 		dev_err(&s->client->dev, "%s: control init failed (%d): %s\n", m->name, ret,
 			!s->link_freq ? "link-freq" : !s->pixel_rate ? "pixel-rate" :
 			!s->hblank ? "hblank" : !s->vblank ? "vblank" :
-			!s->exposure ? "exposure" : !s->gain ? "analogue-gain" : "unknown");
+			!s->exposure ? "exposure" : !s->gain ? "analogue-gain" :
+			!s->pd_tail_w ? "pd-tail-w" : !s->pd_tail_h ? "pd-tail-h" :
+			!s->mode_select ? "mode-select" : "unknown");
 		goto err;
 	}
 
@@ -1241,7 +1474,27 @@ static int s5k_set_fmt(struct v4l2_subdev *sd, struct v4l2_subdev_pad_config *cf
 	unsigned int i;
 	int ret = 0;
 
-	mode = s5k_find_mode(s, fmt->format.width, fmt->format.height);
+	/* MODE_SELECT pins an exact array slot for geometries that carry more
+	 * than one source-backed variant (PD vs nonPD twins, 30/24/60 fps rows
+	 * at identical geometry). When set it must match the requested
+	 * geometry exactly -- no silent substitution. When zero, the historical
+	 * nearest-match first-wins selection is preserved. */
+	if (s->mode_select && s->mode_select->val >= 1) {
+		unsigned int idx = s->mode_select->val - 1;
+
+		if (idx >= s->model->num_modes ||
+		    s->model->modes[idx].width != fmt->format.width ||
+		    s->model->modes[idx].height != fmt->format.height) {
+			dev_err(&s->client->dev,
+				"%s: MODE_SELECT=%u does not match %ux%u\n",
+				s->model->name, s->mode_select->val,
+				fmt->format.width, fmt->format.height);
+			return -EINVAL;
+		}
+		mode = &s->model->modes[idx];
+	} else {
+		mode = s5k_find_mode(s, fmt->format.width, fmt->format.height);
+	}
 	s5k_fill_format(s, mode, &fmt->format);
 	if (fmt->which == V4L2_SUBDEV_FORMAT_TRY) {
 		if (!cfg)
@@ -1437,8 +1690,15 @@ static int s5k_load_firmware(struct s5k *s, const struct s5k_model *base)
 		modes[1].stream_mode = maximum_modes;
 	if (base == &s5k3m3_model || base == &s5k3j1_model)
 		modes[0].stream_mode = maximum_modes;
-	if (base == &s5k4ha_model)
+	if (base == &s5k4ha_model) {
+		/* Section 39 assigns the 4HA A01..A05 FIRMWARE_TABLE_UPDATE to
+		 * M23; their tables now exist in the rebuilt container, so arm
+		 * them behind maximum_modes for physical qualification while
+		 * keeping the ordinary selection on the preserved A00/A06. */
+		for (i = 1; i <= 5; i++)
+			modes[i].stream_mode = maximum_modes;
 		modes[6].stream_mode = maximum_modes;
+	}
 	ret = s5k_decode_table(dev, &view, 0, &model->global, &model->num_global);
 	if (ret)
 		return ret;
