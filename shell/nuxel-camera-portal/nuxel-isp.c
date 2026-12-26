@@ -933,10 +933,14 @@ static void pw_on_param_changed(void *userdata, uint32_t id, const struct spa_po
     size_t ysize = (size_t)pub_ow * pub_oh;
     size_t uvsize = ysize / 2;
     if (gpu_enabled) {
+        /* PipeWire consumers such as GStreamer pipewiresrc and GNOME
+         * Snapshot intentionally select the plain NV12 pod when they do not
+         * import DMA-BUF.  Keep that fallback selected and request the
+         * MemFd buffers; only use the two-plane DmaBuf contract when the
+         * selected format actually carries a linear modifier. */
         gpu_dmabuf_negotiated = spa_pod_find_prop(param, NULL, SPA_FORMAT_VIDEO_modifier) != NULL;
         gpu_addbuf_idx = 0;
         fprintf(stderr, "camera-gpu: negotiated %s\n", gpu_dmabuf_negotiated ? "DmaBuf" : "MemFd-fallback");
-        /* Request activation from the loop timer (outside this callback). */
         __atomic_store_n(&pw_need_activate, 1, __ATOMIC_RELEASE);
     }
     int gpu_dma = gpu_enabled && gpu_dmabuf_negotiated;
@@ -1244,6 +1248,10 @@ static int pw_publisher_start(const char *node_name, const char *dev,
             SPA_FORMAT_VIDEO_format, SPA_POD_Id(SPA_VIDEO_FORMAT_NV12), 0);
         spa_pod_builder_prop(&b, SPA_FORMAT_VIDEO_modifier, SPA_POD_PROP_FLAG_MANDATORY);
         spa_pod_builder_long(&b, 0); /* DRM_FORMAT_MOD_LINEAR */
+        /* Keep the DmaBuf format anchored to the qualified producer
+         * cadence.  The MemFd and CPU fallback formats below remain
+         * cadence-neutral because stock GStreamer consumers may request a
+         * different preview cadence (for example 30 FPS on S5K3P9). */
         spa_pod_builder_add(&b,
             SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
             SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps), 0);
@@ -1253,16 +1261,14 @@ static int pw_publisher_start(const char *node_name, const char *dev,
             SPA_FORMAT_mediaType,    SPA_POD_Id(SPA_MEDIA_TYPE_video),
             SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
             SPA_FORMAT_VIDEO_format, SPA_POD_Id(SPA_VIDEO_FORMAT_NV12),
-            SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
-            SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps));
+            SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size));
         nparams = 2;
     } else params[0] = spa_pod_builder_add_object(&b,
         SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
         SPA_FORMAT_mediaType,    SPA_POD_Id(SPA_MEDIA_TYPE_video),
         SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
         SPA_FORMAT_VIDEO_format, SPA_POD_Id(SPA_VIDEO_FORMAT_NV12),
-        SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
-        SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps));
+        SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size));
     pw_thread_loop_lock(pw_loop);
     uint32_t flags = PW_STREAM_FLAG_DRIVER | PW_STREAM_FLAG_RT_PROCESS;
     if (gpu_enabled) flags |= PW_STREAM_FLAG_ALLOC_BUFFERS;

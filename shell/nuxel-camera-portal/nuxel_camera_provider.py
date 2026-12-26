@@ -105,18 +105,23 @@ DEFAULT_CALIBRATION_PATH = "/etc/nuxel/camera/m12-calibration.json"
 # sub-camera mux) are never forced online simultaneously.
 CALIBRATION_DIR = "/etc/nuxel/camera/calibration"
 RUNTIME_BIN = "/usr/lib/nuxel/nuxel-camera-runtime"
+# (profile, Samsung sensor identity, qualified native cadence).  The camera
+# provider's own role contract is separate from the SherloNQ authoritative
+# sensor-mode inventory; these are the five already-qualified M12/M21 modes.
 SENSOR_ROLES = {
-    "rear_main": ("s5k2l4-rear-main.json", "S5K2L4"),
-    "rear_wide": ("s5k3p9-rear-ultrawide.json", "S5K3P9"),
-    "rear_tele": ("s5k3m3-rear-telephoto.json", "S5K3M3"),
-    "front_main": ("s5k3j1-front-main.json", "S5K3J1"),
-    "front_aux": ("s5k4ha-front-aux.json", "S5K4HA"),
+    "rear_main":  ("s5k2l4-rear-main.json",        "S5K2L4", 30),
+    "rear_wide":  ("s5k3p9-rear-ultrawide.json",   "S5K3P9", 60),
+    "rear_tele":  ("s5k3m3-rear-telephoto.json",   "S5K3M3", 30),
+    "front_main": ("s5k3j1-front-main.json",       "S5K3J1", 30),
+    "front_aux":  ("s5k4ha-front-aux.json",        "S5K4HA", 24),
 }
 DEFAULT_ROLE = (os.environ.get("NUXEL_CAMERA_ROLE") or "rear_main").strip()
 # Consumer-aware hardware gating grace seconds.  0 keeps the qualified
-# Mission 12 always-on sensor behaviour; >0 streams the physical sensor only
-# while a PipeWire consumer is linked to the published node.
-IDLE_STREAMOFF_SECONDS = int(os.environ.get("NUXEL_CAMERA_IDLE_STREAMOFF") or 0)
+# Mission 21: power the physical sensor down after five seconds with no
+# linked consumer.  The published PipeWire node stays discoverable, so this
+# is replayable by the next authorized consumer.  An explicit environment
+# value (including 0) remains an operator override.
+IDLE_STREAMOFF_SECONDS = int(os.environ.get("NUXEL_CAMERA_IDLE_STREAMOFF") or 5)
 
 # V4L2 CID values (from linux/videodev2.h).
 V4L2_CID_EXPOSURE = 0x00980911
@@ -187,7 +192,7 @@ def load_role_calibration(role):
     if role not in SENSOR_ROLES:
         raise ProviderError("unknown camera role %r (known: %s)"
                             % (role, ", ".join(sorted(SENSOR_ROLES))))
-    profile_name, expected_sensor = SENSOR_ROLES[role]
+    profile_name, expected_sensor = SENSOR_ROLES[role][:2]
     path = os.path.join(CALIBRATION_DIR, profile_name)
     doc = _read_json(path, None)
     if not isinstance(doc, dict):
@@ -725,10 +730,16 @@ def _engine_argv(isp_bin, node_name, width, height, calibration, frames, role):
     # engine and accounted as intentional conversions.  A slower qualified
     # source (S5K4HA front auxiliary: 24 fps native) publishes at its true
     # cadence via --out-fps instead of being padded to 30.
-    try:
-        src_fps = int(cal.get("fps", 0) or 0)
-    except (TypeError, ValueError):
-        src_fps = 0
+    # Native cadence comes from the authoritative sensor-mode inventory
+    # (the calibration ``fps`` key is only a fallback for an older profile).
+    # The stale post-boot M16 profile note/override must never silently turn
+    # the qualified S5K3P9 60 FPS mode into a permanent 30 FPS decimation.
+    src_fps = int(SENSOR_ROLES.get(role, (None, None, 0))[2])
+    if not src_fps:
+        try:
+            src_fps = int(cal.get("fps", 0) or 0)
+        except (TypeError, ValueError):
+            src_fps = 0
     env_fps = os.environ.get("NUXEL_CAMERA_FULL_FPS", "").strip().lower()
     gpu_mode = _gpu_available()
     # Accelerated pipeline is qualified for full-rate 60 fps; full FPS is the
