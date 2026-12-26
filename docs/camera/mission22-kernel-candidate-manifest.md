@@ -4,7 +4,7 @@ Source branch: `cs/pwn-cam-m22`. Camera source commit at generation time: see
 `pwn-cam-final-run-ledger.md`; the tracked driver stack lives in
 `drivers/s10-camera-v4l2/` (`s5k-cis.c`, `exynos9820-csis.c`, `ak7374.c`,
 `s5k-fw.h`, `s5k-fw-manifest.h`, `s10-compat.h`) and is re-staged byte-identical
-into the kernel tree by `scripts/camera-stage-kernel.py` (fails closed on
+into the kernel tree by `tools/s10plus/camera-stage-kernel.py` (fails closed on
 divergence).
 
 ## Kernel source pins
