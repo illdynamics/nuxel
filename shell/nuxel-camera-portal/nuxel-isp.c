@@ -959,7 +959,9 @@ static void pw_on_param_changed(void *userdata, uint32_t id, const struct spa_po
          * import DMA-BUF.  Keep that fallback selected and request the
          * MemFd buffers; only use the two-plane DmaBuf contract when the
          * selected format actually carries a linear modifier. */
-        gpu_dmabuf_negotiated = spa_pod_find_prop(param, NULL, SPA_FORMAT_VIDEO_modifier) != NULL;
+        __atomic_store_n(&gpu_dmabuf_negotiated,
+                         spa_pod_find_prop(param, NULL, SPA_FORMAT_VIDEO_modifier) != NULL,
+                         __ATOMIC_RELEASE);
         gpu_addbuf_idx = 0;
         fprintf(stderr, "camera-gpu: negotiated %s\n", gpu_dmabuf_negotiated ? "DmaBuf" : "MemFd-fallback");
         __atomic_store_n(&pw_need_activate, 1, __ATOMIC_RELEASE);
@@ -1001,6 +1003,7 @@ static struct {
     int64_t pts;
     int valid;
     int v4l2_idx;      /* >= 0 when this frame is a zero-copy RAW dmabuf frame */
+    unsigned generation;
 } rawq[RAWQ_SLOTS];
 static unsigned rawq_head, rawq_tail;
 
@@ -1081,6 +1084,16 @@ static void pw_on_process(void *userdata) {
         gpu_retire_fences();
         unsigned tail = __atomic_load_n(&rawq_tail, __ATOMIC_RELAXED);
         unsigned head = __atomic_load_n(&rawq_head, __ATOMIC_ACQUIRE);
+        unsigned generation = __atomic_load_n(&pub_generation, __ATOMIC_ACQUIRE);
+        /* A disconnected consumer may leave one or more already-captured
+         * frames in this ring.  Drop them before the next negotiated format
+         * can interpret a MemFd slot as a DMA-BUF RAW frame (or vice versa).
+         * These slots were never submitted to GL, so their V4L2 references
+         * can be released without touching an outstanding fence. */
+        while (tail != head && rawq[tail & (RAWQ_SLOTS - 1)].generation != generation) {
+            gpu_release_cpu_raw(rawq[tail & (RAWQ_SLOTS - 1)].v4l2_idx);
+            __atomic_store_n(&rawq_tail, ++tail, __ATOMIC_RELEASE);
+        }
         if (tail == head) return;
         unsigned rs = tail & (RAWQ_SLOTS - 1);
         struct pw_buffer *b = pw_stream_dequeue_buffer(pw_stream);
@@ -1100,12 +1113,12 @@ static void pw_on_process(void *userdata) {
         }
         if (!gpu_dmabuf_negotiated) {
             struct spa_data *d = &buf->datas[0];
-            int vi = rawq[rs].v4l2_idx;
-            const uint8_t *raw = vi >= 0 && vi < GPU_DMABUF_RAW_MAX
-                ? gpu_raw_dmabuf_map[vi] : rawq[rs].data;
-            if (d->data && d->chunk && raw) {
-                demosaic_nv12_scaled(raw, gpu_raw_w * 2, (uint8_t *)d->data,
-                                     gpu_raw_w, gpu_raw_h, pub_ow, pub_oh, gpu_rot, gpu_mirror);
+            /* The conversion is completed on the capture thread before
+             * publication.  Keep the PipeWire data-loop callback bounded:
+             * doing a full CPU demosaic here can starve graph teardown and
+             * leave the source running after the MemFd consumer exits. */
+            if (d->data && d->chunk && rawq[rs].data) {
+                memcpy(d->data, rawq[rs].data, (size_t)pub_ow * pub_oh * 3 / 2);
                 d->chunk->offset = 0; d->chunk->stride = pub_ow;
                 d->chunk->size = (uint32_t)((size_t)pub_ow * pub_oh * 3 / 2);
                 struct spa_meta_header *meta = spa_buffer_find_meta_data(buf, SPA_META_Header, sizeof(*meta));
@@ -1114,7 +1127,7 @@ static void pw_on_process(void *userdata) {
                 if (r == 0) { __atomic_add_fetch(&pub_queued, 1, __ATOMIC_RELAXED); gpu_copy_pub++; }
                 else { gpu_dropped++; }
             } else pw_stream_queue_buffer(pw_stream, b);
-            gpu_release_cpu_raw(vi);
+            gpu_release_cpu_raw(rawq[rs].v4l2_idx);
             __atomic_store_n(&rawq_tail, tail + 1, __ATOMIC_RELEASE);
             return;
         }
@@ -1362,12 +1375,17 @@ static void pw_publisher_push_gpu_slot(uint64_t seq, int64_t pts) {
 }
 static void pw_publisher_push_gpu_slot_idx(uint64_t seq, int64_t pts, int v4l2_idx) {
     if (!gpu_enabled) return;
+    if (!__atomic_load_n(&pw_streaming_flag, __ATOMIC_ACQUIRE)) {
+        gpu_release_cpu_raw(v4l2_idx);
+        return;
+    }
     unsigned head = __atomic_load_n(&rawq_head, __ATOMIC_RELAXED);
     unsigned slot = head & (RAWQ_SLOTS - 1);
     rawq[slot].serial = seq; rawq[slot].pts = pts; rawq[slot].valid = 1;
     rawq[slot].v4l2_idx = v4l2_idx;
+    rawq[slot].generation = __atomic_load_n(&pub_generation, __ATOMIC_ACQUIRE);
     __atomic_store_n(&rawq_head, head + 1, __ATOMIC_RELEASE);
-    if (__atomic_load_n(&pw_streaming_flag, __ATOMIC_ACQUIRE)) pw_stream_trigger_process(pw_stream);
+    pw_stream_trigger_process(pw_stream);
 }
 static void pw_publisher_push(const uint8_t *nv12, uint64_t seq, int64_t pts) {
     if (!__atomic_load_n(&pub_active, __ATOMIC_ACQUIRE)) { pub_inactive++; return; }
@@ -2039,6 +2057,7 @@ int main(int argc, char **argv) {
      * resumes capture.  Without the flag the qualified Mission 12 behaviour
      * (sensor streams for the whole engine lifetime) is preserved. */
     int timeouts = 0;
+    unsigned raw_fence_wait_ticks = 0;
     unsigned eagain = 0;        /* consecutive readable-but-no-buffer DQBUF spins */
     int streaming = 1;
     double idle_since = mono_now();
@@ -2096,9 +2115,28 @@ int main(int argc, char **argv) {
             usleep(100 * 1000);
             continue;
         }
-        int pr = poll(&p, 1, 3000);
+        /* GPU completion clears gpu_dmabuf_pending on the PipeWire data loop,
+         * but the capture thread must run gpu_dmabuf_reap to QBUF that RAW
+         * buffer.  With every V4L2 buffer held, a three-second poll cannot
+         * wake for that completion and turns 60 FPS into short bursts.  Poll
+         * briefly only while RAW ownership is outstanding; a timeout kicks
+         * the data loop to retire fences.  Keep the original 30 s recovery
+         * budget for a genuinely stuck GPU or sensor. */
+        unsigned raw_inflight = 0;
+        if (gpu_raw_dmabuf && __atomic_load_n(&pw_streaming_flag, __ATOMIC_ACQUIRE)) {
+            for (unsigned i = 0; i < r.count && i < GPU_DMABUF_RAW_MAX; i++)
+                raw_inflight += pending_valid[i] != 0;
+        }
+        if (!raw_inflight) raw_fence_wait_ticks = 0;
+        int poll_ms = raw_inflight ? 100 : 3000;
+        int pr = poll(&p, 1, poll_ms);
         if (pr < 0) { if (errno == EINTR) continue; break; }
         if (stop) break;
+        if (pr == 0 && raw_inflight) {
+            pw_stream_trigger_process(pw_stream);
+            if (++raw_fence_wait_ticks < 30) continue;
+            raw_fence_wait_ticks = 0;
+        }
         struct v4l2_buffer b = {0}; b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE; b.memory = V4L2_MEMORY_MMAP;
         if (ioctl(fd, VIDIOC_DQBUF, &b) < 0) {
             /* MISSION-13: a capture stall recycles the V4L2 fd inside this
@@ -2152,7 +2190,7 @@ int main(int argc, char **argv) {
             }
             continue;
         }
-        eagain = 0; timeouts = 0;
+        eagain = 0; timeouts = 0; raw_fence_wait_ticks = 0;
         queued[b.index] = 0;
         int held_for_gpu = 0;
         if (stop) { if (ioctl(fd, VIDIOC_QBUF, &b) == 0) queued[b.index] = 1; break; }
@@ -2205,15 +2243,34 @@ int main(int argc, char **argv) {
                 { double nowf = mono_now();
                   if (last_frame_t > 0.0) { double d = nowf - last_frame_t; if (d > 0.0 && d < 0.25) active_wall += d; }
                   last_frame_t = nowf; }
-                /* Publish ownership before the PipeWire trigger: the data
-                 * loop can finish this frame before the capture thread gets
-                 * past push_gpu_slot_idx(). */
-                pending_v4l2[b.index] = b;
-                pending_valid[b.index] = 1;
-                __atomic_store_n(&gpu_dmabuf_pending[b.index], 1, __ATOMIC_RELEASE);
-                held_for_gpu = 1;
-                pw_publisher_push_gpu_slot_idx(b.sequence,
-                    (int64_t)b.timestamp.tv_sec * 1000000000 + (int64_t)b.timestamp.tv_usec * 1000, (int)b.index);
+                if (!__atomic_load_n(&gpu_dmabuf_negotiated, __ATOMIC_ACQUIRE)) {
+                    /* MemFd compatibility: finish CPU conversion while the
+                     * V4L2 buffer is still ours, then publish the NV12 slot.
+                     * The exported RAW mapping is expensive for random CPU
+                     * reads, so stage it into cached scratch first.  This
+                     * copy belongs only to MemFd fallback, never DmaBuf. */
+                    uint64_t copy_start = gpu_clock_ns();
+                    if (copy_raw_stoppable(scratch, rawread, (size_t)ih, (size_t)iw * 2) != 0) {
+                        if (ioctl(fd, VIDIOC_QBUF, &b) == 0) queued[b.index] = 1;
+                        break;
+                    }
+                    gpu_copyns += gpu_clock_ns() - copy_start;
+                    gpu_copy_raw++;
+                    demosaic_nv12_scaled(scratch, gpu_raw_w * 2, gs,
+                                         gpu_raw_w, gpu_raw_h, pub_ow, pub_oh, gpu_rot, gpu_mirror);
+                    pw_publisher_push_gpu_slot_idx(b.sequence,
+                        (int64_t)b.timestamp.tv_sec * 1000000000 + (int64_t)b.timestamp.tv_usec * 1000, -1);
+                } else {
+                    /* Publish ownership before the PipeWire trigger: the data
+                     * loop can finish this frame before the capture thread gets
+                     * past push_gpu_slot_idx(). */
+                    pending_v4l2[b.index] = b;
+                    pending_valid[b.index] = 1;
+                    __atomic_store_n(&gpu_dmabuf_pending[b.index], 1, __ATOMIC_RELEASE);
+                    held_for_gpu = 1;
+                    pw_publisher_push_gpu_slot_idx(b.sequence,
+                        (int64_t)b.timestamp.tv_sec * 1000000000 + (int64_t)b.timestamp.tv_usec * 1000, (int)b.index);
+                }
                 frames++;
             } else {
             if (gpu_enabled) {
