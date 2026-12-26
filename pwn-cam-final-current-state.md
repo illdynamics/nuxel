@@ -1953,3 +1953,7 @@ as session processes); 0 failed units; wifi up; Snapshot installed; camera role
 restored to rear_main; no camera consumer (0 PipeWire links); all test apps
 closed; permission files restored to their pre-test content.  See
 `docs/camera/mission15-video-audio-acceptance.md` and the run ledger.
+
+## Mission 22 isolated branch update (offline, 2026-12-26)
+
+`cs/pwn-cam-m22` carries a default-off source-backed S5K2L4 4032×2268@60 RAW candidate. No handset deployment or physical acceptance occurred. Details: `docs/camera/mission22-maximum-capabilities-acceptance.md`. Status: MISSION_22_BLOCKED.

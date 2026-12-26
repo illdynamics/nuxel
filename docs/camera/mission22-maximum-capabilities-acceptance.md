@@ -1,0 +1,24 @@
+# Mission 22 maximum capabilities — offline candidate
+
+Status: **MISSION_22_BLOCKED**. This branch contains a source-backed, default-off S5K2L4 4032×2268 at 60 FPS native RAW candidate. It has not been installed or physically qualified. It must not be advertised as a production preview or recording mode.
+
+## Implementation
+
+- Exact 226-write `sensor_2l4_setfile_A_4032x2268_60fps` from the pinned Samsung setA source is appended to the hashed `.s5k` container. Existing 4032×3024 and 2016×1512 table payloads remain byte identical.
+- Native CIS timing uses 4321776000 / (14880 × 4836) = 60.05 FPS. Link frequency is 1088750000 Hz (2177.5 Mbit/s per lane). The receiver checks 4032×2268, four lanes and this link frequency, with VC1 RAW10 4032×566 PDAF input from `config_module_2l4[1]`.
+- `rear_main_60=0` by default makes the mode unavailable for ACTIVE format negotiation. A qualified owner-approved physical session may load the candidate with `rear_main_60=1`. The 30 FPS mode remains intact.
+- Exact frame intervals are enumerated by the CIS subdevice for enabled modes. Source modes are listed in `mission22-capability-matrix.json`; source presence is not physical qualification.
+
+## Offline gate
+
+`tools/s10plus/tests/test-mission22-mode.py`: 2 PASS. `tools/s10plus/tests/test-camera-runtime.py`: 18 PASS. `git diff --check`: PASS. Kernel module compilation and ABI qualification are pending in `mission22-kernel-candidate-manifest.md`.
+
+## Required physical gate after explicit handover
+
+Confirm ownership release, boot ID, known-good module hashes and rollback. Use the existing native `camera-subdev-fmt`, `camera-vnode-fmt` and `camera-rawcap` tools. Qualify 1/8/30/120/300 frames, 60 seconds, 20 start/stop, 10 immediate restarts, 10 app reopen, 10 recording cycles if recording is supported, 30↔60 and lens transitions, then a 10-minute high-load run. Record DQBUF sequence, timestamps, unique content, receiver/DMA errors, ownership, PM and idle state. No result is claimed here.
+
+## Remaining functional blockers
+
+The full-resolution and high-speed source modes for all five sensors have not been integrated into the native receiver and pipeline. 1080p60 processing, 4K60 preview/encoding, hardware MFC, complete controls, still capture and application capability negotiation remain unqualified or unimplemented. Mission 21's production GPU path is below 60 processed FPS and its DMA-BUF/MFC blockers remain. Mission 22 therefore cannot claim PASS, offline readiness, or stock parity.
+
+The guarded device-side first-pass harness is `tools/s10plus/mission22-qualify-rear-main-60.sh`; it requires an explicit handover flag and an armed candidate module. It does not substitute for the full lifecycle, optical, application or 10-minute gates.

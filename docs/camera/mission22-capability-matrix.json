@@ -1,0 +1,2363 @@
+{
+  "target": "SM-G975F beyond2lte rev26",
+  "schema": 1,
+  "classification_scope": "source modes; physically verified entries cite prior missions only",
+  "modes": [
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x3024_30fps",
+      "raw_width": 4032,
+      "raw_height": 3024,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x3024_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x2268_60fps",
+      "raw_width": 4032,
+      "raw_height": 2268,
+      "nominal_fps": 60,
+      "status": "IMPLEMENTED_OFFLINE",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x2268_60fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x2268_30fps",
+      "raw_width": 4032,
+      "raw_height": 2268,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x2268_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x1908_30fps",
+      "raw_width": 4032,
+      "raw_height": 1908,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x1908_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_3024x3024_30fps",
+      "raw_width": 3024,
+      "raw_height": 3024,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_3024x3024_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_2016x1512_30fps",
+      "raw_width": 2016,
+      "raw_height": 1512,
+      "nominal_fps": 30,
+      "status": "PHYSICALLY_VERIFIED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_2016x1512_30fps",
+      "physical_qualification": "prior-mission evidence",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_2016x1134_30fps",
+      "raw_width": 2016,
+      "raw_height": 1134,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_2016x1134_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_1504x1504_30fps",
+      "raw_width": 1504,
+      "raw_height": 1504,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_1504x1504_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x3024_24fps",
+      "raw_width": 4032,
+      "raw_height": 3024,
+      "nominal_fps": 24,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x3024_24fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x2268_24fps",
+      "raw_width": 4032,
+      "raw_height": 2268,
+      "nominal_fps": 24,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x2268_24fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x1908_24fps",
+      "raw_width": 4032,
+      "raw_height": 1908,
+      "nominal_fps": 24,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x1908_24fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_3024x3024_24fps",
+      "raw_width": 3024,
+      "raw_height": 3024,
+      "nominal_fps": 24,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_3024x3024_24fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_2016x1134_240fps_mode2",
+      "raw_width": 2016,
+      "raw_height": 1134,
+      "nominal_fps": 240,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_2016x1134_240fps_mode2",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_1008x756_120fps_mode2",
+      "raw_width": 1008,
+      "raw_height": 756,
+      "nominal_fps": 120,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_1008x756_120fps_mode2",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_2016x1134_60fps_mode2_ssm_960",
+      "raw_width": 2016,
+      "raw_height": 1134,
+      "nominal_fps": 60,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_2016x1134_60fps_mode2_ssm_960",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_2016x1134_60fps_mode2_ssm_480",
+      "raw_width": 2016,
+      "raw_height": 1134,
+      "nominal_fps": 60,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_2016x1134_60fps_mode2_ssm_480",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_1280x720_60fps_mode2_ssm_960",
+      "raw_width": 1280,
+      "raw_height": 720,
+      "nominal_fps": 60,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_1280x720_60fps_mode2_ssm_960",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_1280x720_60fps_mode2_ssm_480",
+      "raw_width": 1280,
+      "raw_height": 720,
+      "nominal_fps": 60,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_1280x720_60fps_mode2_ssm_480",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x3024_30fps_mode2_dram_test_section1",
+      "raw_width": 4032,
+      "raw_height": 3024,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x3024_30fps_mode2_dram_test_section1",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x3024_30fps_mode2_dram_test_section2",
+      "raw_width": 4032,
+      "raw_height": 3024,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x3024_30fps_mode2_dram_test_section2",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x3024_30fps_retention",
+      "raw_width": 4032,
+      "raw_height": 3024,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x3024_30fps_retention",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x2268_30fps_retention",
+      "raw_width": 4032,
+      "raw_height": 2268,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x2268_30fps_retention",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x2268_60fps_retention",
+      "raw_width": 4032,
+      "raw_height": 2268,
+      "nominal_fps": 60,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x2268_60fps_retention",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_1008x756_120fps_retention",
+      "raw_width": 1008,
+      "raw_height": 756,
+      "nominal_fps": 120,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_1008x756_120fps_retention",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x3024_30fps_load_sram",
+      "raw_width": 4032,
+      "raw_height": 3024,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x3024_30fps_load_sram",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x2268_30fps_load_sram",
+      "raw_width": 4032,
+      "raw_height": 2268,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x2268_30fps_load_sram",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x3024_24fps_load_sram",
+      "raw_width": 4032,
+      "raw_height": 3024,
+      "nominal_fps": 24,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x3024_24fps_load_sram",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x2268_24fps_load_sram",
+      "raw_width": 4032,
+      "raw_height": 2268,
+      "nominal_fps": 24,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x2268_24fps_load_sram",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_4032x2268_60fps_load_sram",
+      "raw_width": 4032,
+      "raw_height": 2268,
+      "nominal_fps": 60,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_4032x2268_60fps_load_sram",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "mode": "sensor_2l4_setfile_A_1008x756_120fps_load_sram",
+      "raw_width": 1008,
+      "raw_height": 756,
+      "nominal_fps": 120,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-2l4-setA.h:sensor_2l4_setfile_A_1008x756_120fps_load_sram",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "mode": "sensor_3p9_setfile_A_4608x3456_30fps",
+      "raw_width": 4608,
+      "raw_height": 3456,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3p9-setA.h:sensor_3p9_setfile_A_4608x3456_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "mode": "sensor_3p9_setfile_A_4608x2592_30fps",
+      "raw_width": 4608,
+      "raw_height": 2592,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3p9-setA.h:sensor_3p9_setfile_A_4608x2592_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "mode": "sensor_3p9_setfile_A_4608x2240_30fps",
+      "raw_width": 4608,
+      "raw_height": 2240,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3p9-setA.h:sensor_3p9_setfile_A_4608x2240_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "mode": "sensor_3p9_setfile_A_4608x2184_30fps",
+      "raw_width": 4608,
+      "raw_height": 2184,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3p9-setA.h:sensor_3p9_setfile_A_4608x2184_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "mode": "sensor_3p9_setfile_A_3456x3456_30fps",
+      "raw_width": 3456,
+      "raw_height": 3456,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3p9-setA.h:sensor_3p9_setfile_A_3456x3456_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "mode": "sensor_3p9_setfile_A_4608x3456_24fps",
+      "raw_width": 4608,
+      "raw_height": 3456,
+      "nominal_fps": 24,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3p9-setA.h:sensor_3p9_setfile_A_4608x3456_24fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "mode": "sensor_3p9_setfile_A_4608x2592_24fps",
+      "raw_width": 4608,
+      "raw_height": 2592,
+      "nominal_fps": 24,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3p9-setA.h:sensor_3p9_setfile_A_4608x2592_24fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "mode": "sensor_3p9_setfile_A_4608x2240_24fps",
+      "raw_width": 4608,
+      "raw_height": 2240,
+      "nominal_fps": 24,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3p9-setA.h:sensor_3p9_setfile_A_4608x2240_24fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "mode": "sensor_3p9_setfile_A_4608x2184_24fps",
+      "raw_width": 4608,
+      "raw_height": 2184,
+      "nominal_fps": 24,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3p9-setA.h:sensor_3p9_setfile_A_4608x2184_24fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "mode": "sensor_3p9_setfile_A_3456x3456_24fps",
+      "raw_width": 3456,
+      "raw_height": 3456,
+      "nominal_fps": 24,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3p9-setA.h:sensor_3p9_setfile_A_3456x3456_24fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "mode": "sensor_3p9_setfile_A_2304x1728_60fps",
+      "raw_width": 2304,
+      "raw_height": 1728,
+      "nominal_fps": 60,
+      "status": "PHYSICALLY_VERIFIED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3p9-setA.h:sensor_3p9_setfile_A_2304x1728_60fps",
+      "physical_qualification": "prior-mission evidence",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "mode": "sensor_3p9_setfile_A_2304x1296_60fps",
+      "raw_width": 2304,
+      "raw_height": 1296,
+      "nominal_fps": 60,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3p9-setA.h:sensor_3p9_setfile_A_2304x1296_60fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "mode": "sensor_3p9_setfile_A_1728x1728_60fps",
+      "raw_width": 1728,
+      "raw_height": 1728,
+      "nominal_fps": 60,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3p9-setA.h:sensor_3p9_setfile_A_1728x1728_60fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "mode": "sensor_3p9_setfile_A_1152x864_112fps",
+      "raw_width": 1152,
+      "raw_height": 864,
+      "nominal_fps": 112,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3p9-setA.h:sensor_3p9_setfile_A_1152x864_112fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "mode": "sensor_3m3_setfile_A_4032x3024_30fps",
+      "raw_width": 4032,
+      "raw_height": 3024,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3m3-setA.h:sensor_3m3_setfile_A_4032x3024_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "mode": "sensor_3m3_setfile_A_4032x2268_30fps",
+      "raw_width": 4032,
+      "raw_height": 2268,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3m3-setA.h:sensor_3m3_setfile_A_4032x2268_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "mode": "sensor_3m3_setfile_A_4032x1960_30fps",
+      "raw_width": 4032,
+      "raw_height": 1960,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3m3-setA.h:sensor_3m3_setfile_A_4032x1960_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "mode": "sensor_3m3_setfile_A_4032x1908_30fps",
+      "raw_width": 4032,
+      "raw_height": 1908,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3m3-setA.h:sensor_3m3_setfile_A_4032x1908_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "mode": "sensor_3m3_setfile_A_3024x3024_30fps",
+      "raw_width": 3024,
+      "raw_height": 3024,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3m3-setA.h:sensor_3m3_setfile_A_3024x3024_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "mode": "sensor_3m3_setfile_A_2016x1512_30fps",
+      "raw_width": 2016,
+      "raw_height": 1512,
+      "nominal_fps": 30,
+      "status": "PHYSICALLY_VERIFIED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3m3-setA.h:sensor_3m3_setfile_A_2016x1512_30fps",
+      "physical_qualification": "prior-mission evidence",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "mode": "sensor_3m3_setfile_A_1504x1504_30fps",
+      "raw_width": 1504,
+      "raw_height": 1504,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3m3-setA.h:sensor_3m3_setfile_A_1504x1504_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "mode": "sensor_3m3_setfile_A_1920x1080_60fps",
+      "raw_width": 1920,
+      "raw_height": 1080,
+      "nominal_fps": 60,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3m3-setA.h:sensor_3m3_setfile_A_1920x1080_60fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "mode": "sensor_3m3_setfile_A_1344x756_120fps",
+      "raw_width": 1344,
+      "raw_height": 756,
+      "nominal_fps": 120,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3m3-setA.h:sensor_3m3_setfile_A_1344x756_120fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "mode": "sensor_3m3_setfile_A_2016x1134_30fps",
+      "raw_width": 2016,
+      "raw_height": 1134,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3m3-setA.h:sensor_3m3_setfile_A_2016x1134_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_3648x2736_30fps",
+      "raw_width": 3648,
+      "raw_height": 2736,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_3648x2736_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_2736x2736_30fps",
+      "raw_width": 2736,
+      "raw_height": 2736,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_2736x2736_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_3968x2232_30fps",
+      "raw_width": 3968,
+      "raw_height": 2232,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_3968x2232_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_3968x1880_30fps",
+      "raw_width": 3968,
+      "raw_height": 1880,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_3968x1880_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_2944x2208_30fps",
+      "raw_width": 2944,
+      "raw_height": 2208,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_2944x2208_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_3216x1808_30fps",
+      "raw_width": 3216,
+      "raw_height": 1808,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_3216x1808_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_3216x1528_30fps",
+      "raw_width": 3216,
+      "raw_height": 1528,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_3216x1528_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_2208x2208_30fps",
+      "raw_width": 2208,
+      "raw_height": 2208,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_2208x2208_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_1824x1368_30fps",
+      "raw_width": 1824,
+      "raw_height": 1368,
+      "nominal_fps": 30,
+      "status": "PHYSICALLY_VERIFIED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_1824x1368_30fps",
+      "physical_qualification": "prior-mission evidence",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_1988x1120_120fps",
+      "raw_width": 1988,
+      "raw_height": 1120,
+      "nominal_fps": 120,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_1988x1120_120fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_1988x1120_240fps",
+      "raw_width": 1988,
+      "raw_height": 1120,
+      "nominal_fps": 240,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_1988x1120_240fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_912x684_120fps",
+      "raw_width": 912,
+      "raw_height": 684,
+      "nominal_fps": 120,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_912x684_120fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_3648x2736_30fps_nonPD",
+      "raw_width": 3648,
+      "raw_height": 2736,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_3648x2736_30fps_nonPD",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_3968x2232_30fps_nonPD",
+      "raw_width": 3968,
+      "raw_height": 2232,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_3968x2232_30fps_nonPD",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_1824x1368_30fps_nonPD",
+      "raw_width": 1824,
+      "raw_height": 1368,
+      "nominal_fps": 30,
+      "status": "PHYSICALLY_VERIFIED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_1824x1368_30fps_nonPD",
+      "physical_qualification": "prior-mission evidence",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_1472x1104_30fps",
+      "raw_width": 1472,
+      "raw_height": 1104,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_1472x1104_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_1616x904_30fps",
+      "raw_width": 1616,
+      "raw_height": 904,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_1616x904_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_1616x768_30fps",
+      "raw_width": 1616,
+      "raw_height": 768,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_1616x768_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_1104x1104_30fps",
+      "raw_width": 1104,
+      "raw_height": 1104,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_1104x1104_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_3648x2736_60fps",
+      "raw_width": 3648,
+      "raw_height": 2736,
+      "nominal_fps": 60,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_3648x2736_60fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_3968x2232_60fps",
+      "raw_width": 3968,
+      "raw_height": 2232,
+      "nominal_fps": 60,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_3968x2232_60fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "mode": "sensor_3j1_setfile_A_3216x2208_30fps",
+      "raw_width": 3216,
+      "raw_height": 2208,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "pwn/camera-tables-src/fimc-is-cis-3j1-setA.h:sensor_3j1_setfile_A_3216x2208_30fps",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "matching sensor firmware",
+        "CSIS contract",
+        "mode-specific physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "mode": "3104x2326_24fps",
+      "raw_width": 3104,
+      "raw_height": 2326,
+      "nominal_fps": 24,
+      "status": "PHYSICALLY_VERIFIED",
+      "source": "docs/camera/mission10-s5k4ha-acceptance.md",
+      "physical_qualification": "prior-mission evidence",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": []
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "mode": "2744x2056_27fps_setA",
+      "raw_width": 2744,
+      "raw_height": 2056,
+      "nominal_fps": 27,
+      "status": "SOURCE_SUPPORTED",
+      "source": "drivers/s10-camera-v4l2/s5k-cis.c:s5k4ha_modes; stock setA PLL",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "mode-specific timing",
+        "CSIS contract",
+        "physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "mode": "3104x1746_24fps_setA",
+      "raw_width": 3104,
+      "raw_height": 1746,
+      "nominal_fps": 24,
+      "status": "SOURCE_SUPPORTED",
+      "source": "drivers/s10-camera-v4l2/s5k-cis.c:s5k4ha_modes; stock setA PLL",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "mode-specific timing",
+        "CSIS contract",
+        "physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "mode": "3104x1746_30fps_setA",
+      "raw_width": 3104,
+      "raw_height": 1746,
+      "nominal_fps": 30,
+      "status": "SOURCE_SUPPORTED",
+      "source": "drivers/s10-camera-v4l2/s5k-cis.c:s5k4ha_modes; stock setA PLL",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "mode-specific timing",
+        "CSIS contract",
+        "physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "mode": "3104x1472_24fps_setA",
+      "raw_width": 3104,
+      "raw_height": 1472,
+      "nominal_fps": 24,
+      "status": "SOURCE_SUPPORTED",
+      "source": "drivers/s10-camera-v4l2/s5k-cis.c:s5k4ha_modes; stock setA PLL",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "mode-specific timing",
+        "CSIS contract",
+        "physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "mode": "2328x2328_24fps_setA",
+      "raw_width": 2328,
+      "raw_height": 2328,
+      "nominal_fps": 24,
+      "status": "SOURCE_SUPPORTED",
+      "source": "drivers/s10-camera-v4l2/s5k-cis.c:s5k4ha_modes; stock setA PLL",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "mode-specific timing",
+        "CSIS contract",
+        "physical qualification"
+      ]
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "mode": "768x576_120fps_setA",
+      "raw_width": 768,
+      "raw_height": 576,
+      "nominal_fps": 120,
+      "status": "SOURCE_SUPPORTED",
+      "source": "drivers/s10-camera-v4l2/s5k-cis.c:s5k4ha_modes; stock setA PLL",
+      "physical_qualification": "pending",
+      "processed_resolution_fps": null,
+      "recording_resolution_fps": null,
+      "dependencies": [
+        "mode-specific timing",
+        "CSIS contract",
+        "physical qualification"
+      ]
+    }
+  ],
+  "application_status": {
+    "v4l2": "IMPLEMENTED_OFFLINE: gated 2L4 60 candidate",
+    "pipewire": "BLOCKED: new mode unqualified",
+    "gtk": "BLOCKED: new mode unqualified",
+    "web_pwa": "BLOCKED: new mode unqualified",
+    "third_party": "BLOCKED: new mode unqualified",
+    "recording": "BLOCKED: no qualified 4K60 encoder/processing path"
+  },
+  "hardware_controls": {
+    "autofocus": "BLOCKED: source and physical control audit incomplete",
+    "ois_eis": "BLOCKED: source and physical control audit incomplete",
+    "flash_torch": "BLOCKED: physical owner consent required",
+    "hdr": "BLOCKED: capture implementation incomplete"
+  },
+  "features": [
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "autofocus",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "pdaf",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "manual_focus",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "continuous_autofocus",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "ois",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "eis",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "manual_exposure",
+      "status": "IMPLEMENTED_OFFLINE",
+      "source_evidence": "drivers/s10-camera-v4l2/s5k-cis.c:s5k_set_ctrl",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "physical range and readback qualification"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "manual_gain",
+      "status": "IMPLEMENTED_OFFLINE",
+      "source_evidence": "drivers/s10-camera-v4l2/s5k-cis.c:s5k_set_ctrl",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "physical range and readback qualification"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "manual_white_balance",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "flash",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "torch",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "hdr",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "burst",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "zoom",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "lens_distortion",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "orientation",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k2l4",
+      "role": "rear_main",
+      "feature": "factory_calibration",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "autofocus",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "pdaf",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "manual_focus",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "continuous_autofocus",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "ois",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "eis",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "manual_exposure",
+      "status": "IMPLEMENTED_OFFLINE",
+      "source_evidence": "drivers/s10-camera-v4l2/s5k-cis.c:s5k_set_ctrl",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "physical range and readback qualification"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "manual_gain",
+      "status": "IMPLEMENTED_OFFLINE",
+      "source_evidence": "drivers/s10-camera-v4l2/s5k-cis.c:s5k_set_ctrl",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "physical range and readback qualification"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "manual_white_balance",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "flash",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "torch",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "hdr",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "burst",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "zoom",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "lens_distortion",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "orientation",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3p9",
+      "role": "rear_wide",
+      "feature": "factory_calibration",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "autofocus",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "pdaf",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "manual_focus",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "continuous_autofocus",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "ois",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "eis",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "manual_exposure",
+      "status": "IMPLEMENTED_OFFLINE",
+      "source_evidence": "drivers/s10-camera-v4l2/s5k-cis.c:s5k_set_ctrl",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "physical range and readback qualification"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "manual_gain",
+      "status": "IMPLEMENTED_OFFLINE",
+      "source_evidence": "drivers/s10-camera-v4l2/s5k-cis.c:s5k_set_ctrl",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "physical range and readback qualification"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "manual_white_balance",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "flash",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "torch",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "hdr",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "burst",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "zoom",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "lens_distortion",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "orientation",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3m3",
+      "role": "rear_tele",
+      "feature": "factory_calibration",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "autofocus",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "pdaf",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "manual_focus",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "continuous_autofocus",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "ois",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "eis",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "manual_exposure",
+      "status": "IMPLEMENTED_OFFLINE",
+      "source_evidence": "drivers/s10-camera-v4l2/s5k-cis.c:s5k_set_ctrl",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "physical range and readback qualification"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "manual_gain",
+      "status": "IMPLEMENTED_OFFLINE",
+      "source_evidence": "drivers/s10-camera-v4l2/s5k-cis.c:s5k_set_ctrl",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "physical range and readback qualification"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "manual_white_balance",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "flash",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "torch",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "hdr",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "burst",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "zoom",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "lens_distortion",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "orientation",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k3j1",
+      "role": "front_main",
+      "feature": "factory_calibration",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "autofocus",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "pdaf",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "manual_focus",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "continuous_autofocus",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "ois",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "eis",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "manual_exposure",
+      "status": "IMPLEMENTED_OFFLINE",
+      "source_evidence": "drivers/s10-camera-v4l2/s5k-cis.c:s5k_set_ctrl",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "physical range and readback qualification"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "manual_gain",
+      "status": "IMPLEMENTED_OFFLINE",
+      "source_evidence": "drivers/s10-camera-v4l2/s5k-cis.c:s5k_set_ctrl",
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "physical range and readback qualification"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "manual_white_balance",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "flash",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "torch",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "hdr",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "burst",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "zoom",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "lens_distortion",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "orientation",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    },
+    {
+      "sensor": "s5k4ha",
+      "role": "front_aux",
+      "feature": "factory_calibration",
+      "status": "BLOCKED",
+      "source_evidence": null,
+      "measured_result": null,
+      "physical_qualification": "pending",
+      "dependency": "exact stock actuator/control contract and safe native implementation"
+    }
+  ]
+}

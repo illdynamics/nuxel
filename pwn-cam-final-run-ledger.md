@@ -3218,3 +3218,7 @@ Rollback `/root/nuxel-camera-rollback/mission15b-20261225/`.
 **Verdict:** MISSION_15_BLOCKED — one functional blocker left (Gallery in-app
 video playback stalls in the long-lived WebKitGTK WebProcess).  See
 `docs/camera/mission15-video-audio-acceptance.md`.
+
+## Mission 22 offline run, 2026-12-26
+
+Verified isolated branch `cs/pwn-cam-m22` at initial HEAD `39b6ad8a9fd07b14b4ebcd73da3bf525d99b3a68`. Existing untracked `m22.md` was left untouched. Implemented the default-off 2L4 4032×2268@60 candidate. Offline tests: new mode 2/2 PASS; camera runtime 18/18 PASS. No handset acquisition, deployment, reboot or flash; physical qualification 0%. Build result and final commit recorded separately in Mission 22 manifest.

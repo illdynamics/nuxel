@@ -1135,3 +1135,7 @@ See `docs/camera/mission15-video-audio-acceptance.md` and the run ledger.
 - [ ] Complete mandatory 60 FPS stop/restart/application/recording matrix against a reproduced historical failure.
 - [ ] MFC hardware encoding (blocked: missing qualified `mfc_fw.bin`) and FIMG2D kernel fix (blocked: IOMMU panic).
 - Result: `MISSION_21_BLOCKED`; `MISSION_22_READY=NO`.
+
+## Mission 22 isolated implementation boundary
+
+The S5K2L4 stock 4032×2268@60 table, firmware and receiver contract are candidate code on `cs/pwn-cam-m22`; complete offline build, reconcile Mission 21, obtain explicit handset handover, then qualify source cadence and lifecycle before enabling applications. Remaining five-sensor source modes, controls and recording capabilities remain functional work, not presumed unsupported.
