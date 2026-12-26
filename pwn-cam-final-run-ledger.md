@@ -3233,3 +3233,18 @@ video playback stalls in the long-lived WebKitGTK WebProcess).  See
   conclusion was source-inconsistent. Runtime export remains untested.
 - No camera experiments, device installation, service restarts, reboot or
   flash. Ownership not assumed. Status: `MISSION_21_BLOCKED`.
+
+## 2026-12-26 01:35 CET — Mission 21 finisher (zero-copy RAW dmabuf)
+
+- `VIDIOC_EXPBUF` proven live (rc=0 per buffer); EGL GR88 import verified.
+- `nuxel-isp --dmabuf`: no CPU RAW copy / no GL upload; 30.0 fps @ 10.3 % CPU
+  (rear_main), 59.8–60.8 fps @ 15.9 % CPU (rear_wide 60 fps), 0 gaps.
+- Fixed GPU shader geometry + full-range luma/chroma; EGL fence cross-thread
+  heap corruption; pw_nobuf_busy starvation; marker SHA-256 hot path (async
+  worker); gap underflow.
+- Provider capability-aware accelerated default with dmabuf→gpu→cpu fallback.
+- Installed: nuxel-isp c4e02652…, provider 3f1ed6c6…; rollback
+  `/root/nuxel-camera-rollback/mission21-finisher-20261226/` (d6fbc7cf…,
+  36636a91…).
+- Lifecycle: 20/20 start-stop, 10/10 consumer-kill reconnect, five-sensor
+  smoke. Reboots 0, flashes 0.

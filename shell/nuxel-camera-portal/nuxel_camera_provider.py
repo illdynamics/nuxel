@@ -637,6 +637,34 @@ def _resolve_sensor_subdev(cal):
     return str(cal.get("subdev", SENSOR_DEV))
 
 
+_gpu_dmabuf_ok = True   # flipped off if the zero-copy RAW dmabuf path fails at init
+_gpu_ok = None          # None = auto (probe), True/False = resolved
+
+
+def _gpu_available():
+    """Capability probe for the Mali-G76 Panfrost shader-ISP backend.
+
+    The engine itself refuses to start (exit 1) if EGL/Panfrost init fails;
+    the provider then falls back deterministically to the qualified CPU
+    pipeline.  Auto mode is the production default: an explicit
+    NUXEL_CAMERA_GPU=0 forces the CPU path, =1 forces the accelerated path.
+    """
+    global _gpu_ok
+    if _gpu_ok is not None:
+        return _gpu_ok
+    env = os.environ.get("NUXEL_CAMERA_GPU", "").strip().lower()
+    if env in ("0", "false", "no"):
+        _gpu_ok = False
+        return _gpu_ok
+    if env in ("1", "true", "yes"):
+        _gpu_ok = True
+        return _gpu_ok
+    try:
+        _gpu_ok = os.path.exists("/dev/mali0") and os.path.exists("/dev/udmabuf")
+    except OSError:
+        _gpu_ok = False
+    return _gpu_ok
+
 def _engine_argv(isp_bin, node_name, width, height, calibration, frames, role):
     """Build one engine generation's argv under the runtime switch lease.
 
@@ -701,8 +729,16 @@ def _engine_argv(isp_bin, node_name, width, height, calibration, frames, role):
         src_fps = int(cal.get("fps", 0) or 0)
     except (TypeError, ValueError):
         src_fps = 0
-    gpu_mode = os.environ.get("NUXEL_CAMERA_GPU", "").strip() in ("1", "true", "yes")
-    full_fps = os.environ.get("NUXEL_CAMERA_FULL_FPS", "").strip() in ("1", "true", "yes")
+    env_fps = os.environ.get("NUXEL_CAMERA_FULL_FPS", "").strip().lower()
+    gpu_mode = _gpu_available()
+    # Accelerated pipeline is qualified for full-rate 60 fps; full FPS is the
+    # default when the GPU path is active unless explicitly disabled.
+    if env_fps in ("0", "false", "no"):
+        full_fps = False
+    elif env_fps in ("1", "true", "yes"):
+        full_fps = True
+    else:
+        full_fps = gpu_mode
     if src_fps > 30 and not (gpu_mode and full_fps):
         argv += ["--src-fps", str(src_fps)]
     elif 0 < src_fps < 30:
@@ -711,8 +747,16 @@ def _engine_argv(isp_bin, node_name, width, height, calibration, frames, role):
         argv += ["--out-fps", str(src_fps)]
     if IDLE_STREAMOFF_SECONDS > 0:
         argv += ["--idle-streamoff", str(int(IDLE_STREAMOFF_SECONDS))]
-    if os.environ.get("NUXEL_CAMERA_GPU", "").strip() in ("1", "true", "yes"):
-        argv += ["--gpu"]
+    if gpu_mode:
+        # Prefer the zero-copy RAW path (VIDIOC_EXPBUF -> EGL GR88 import) so
+        # the GPU reads sensor DMA-BUFs directly with no CPU staging copy.
+        # If it cannot initialise, fall back deterministically to the
+        # copied-RAW GPU upload path in the same generation loop.
+        dmabuf_pref = os.environ.get("NUXEL_CAMERA_GPU_DMABUF", "1").strip() not in ("0", "false", "no")
+        if dmabuf_pref and _gpu_dmabuf_ok:
+            argv += ["--dmabuf"]
+        else:
+            argv += ["--gpu"]
     if role and os.path.isfile(RUNTIME_BIN) and os.access(RUNTIME_BIN, os.X_OK):
         return [RUNTIME_BIN, "--switch", role, "--command"] + argv
     return argv
@@ -835,6 +879,22 @@ def _supervise_native_engine(isp_bin, node_name, width, height, output_format,
             return stats
         consecutive += 1
         tail = " | ".join(err.strip().splitlines()[-3:]) if err else ""
+        # Zero-copy RAW dmabuf path failed to initialise: fall back to the
+        # copied-RAW GPU upload path for the next generation (deterministic,
+        # no silent CPU demosaic downgrade).
+        if _gpu_available() and (_gpu_dmabuf_ok or _gpu_ok) and "dmabuf" in err:
+            globals()["_gpu_dmabuf_ok"] = False
+            sys.stderr.write("nuxel-camera-provider: zero-copy RAW dmabuf init failed; "
+                             "falling back to copied-RAW GPU upload path\n")
+            sys.stderr.flush()
+        elif _gpu_available() and "backend init failed" in err:
+            # GPU/EGL could not initialise on this boot: deterministic CPU
+            # fallback (the qualified pipeline), never a silent downgrade
+            # from a working accelerated session.
+            globals()["_gpu_ok"] = False
+            sys.stderr.write("nuxel-camera-provider: GPU backend init failed; "
+                             "falling back to the qualified CPU pipeline\n")
+            sys.stderr.flush()
         sys.stderr.write(
             "nuxel-camera-provider: engine generation ended rc=%s (%s); "
             "restarting in 2s [%d/%d]\n" % (rc, tail, consecutive, max_consecutive))

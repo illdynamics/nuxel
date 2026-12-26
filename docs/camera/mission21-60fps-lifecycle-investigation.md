@@ -71,3 +71,31 @@ cannot be reported as root-cause-fixed; `MISSION_21_BLOCKED` applies.
 No physical lifecycle campaign was run because exclusive handset ownership
 had not transferred. The 20/20 direct start/stop and 10/10 consumer reconnect
 results remain historical evidence only. The full 60 FPS matrix is open.
+
+## 2026-12-26 — zero-copy 60 fps lifecycle + starvation root cause
+
+Root cause of the earlier low provider rates and `pw_nobuf_busy` starvation:
+the GPU stream was activated (`pw_stream_set_active(1)`) at startup, so it
+went STREAMING with no consumer, the data loop dequeued and queued all 16
+PipeWire buffers into an undrained graph; when a consumer finally linked the
+pool was exhausted (`pw_nobuf_busy`).  Also, raw frames were enqueued into
+the raw queue while the stream was paused (stale V4L2 indices → DMA/GPU
+race).  Fix: deferred activation (only after a consumer negotiates the
+format, from the loop timer) + no enqueue while paused.
+
+Second root cause: EGL sync objects were destroyed on the capture thread
+(not the EGL-context thread) → Mesa dri2 heap corruption
+(`free(): chunks in smallbin corrupted`, core dump backtrace
+`dri2_destroy_sync ← eglDestroySyncKHR ← main`).  Fix: all EGL sync
+create/wait/destroy on the data-loop thread.
+
+Measured after fixes (rear_wide 60 fps, zero-copy `--dmabuf`):
+- direct engine 59.8–60.8 fps processed, gaps=0, drops=0, `pw_nobuf=0`;
+- 20/20 direct start/stop cycles clean (no corruption, stats printed);
+- 10/10 consumer SIGKILL reconnect cycles: engine alive, no corruption;
+- provider-driven 56–57 fps processed, gaps=0, `pw_nobuf_busy=0`;
+- five-sensor role smoke: all five stream on the zero-copy GPU path.
+
+Still open: app close/reopen (10), recording start/stop (10), 30/60
+transitions, lens transitions, 600 s high-load run; no claim of permanent
+fix for the full matrix beyond the measured cycles above.

@@ -1,3 +1,36 @@
+## 2026-12-26 01:35 CET — MISSION 21 GPUBAMAGEDDON finisher: zero-copy RAW dmabuf + 60 fps
+
+**MISSION_21_IMPLEMENTATION_COMPLETE_PENDING_FINAL_QUALIFICATION** (acceleration
+path). Branch `cs/pwn-cam-final`, PR #126 open/unmerged. Kernel
+`4.14.253-g73727632c863-dirty #18`, boot `d824eff0-…` unchanged; **reboots 0,
+flashes 0** this session.
+
+Sensor-side DMA-BUF export is proven: `VIDIOC_EXPBUF` on the CSIS VB2 MMAP
+buffers returns valid DMA-BUF fds; EGL imports them as `DRM_FORMAT_GR88`.
+`nuxel-isp --dmabuf` reads the sensor RAW directly (no CPU copy, no GL
+upload) and renders via the Panfrost shader to linear NV12 udmabufs
+published as `SPA_DATA_DmaBuf`.  Installed artifacts:
+`/usr/libexec/nuxel/nuxel-isp` SHA-256 `c4e026529963b3568b7c4fdb2fb70cb9076e0fe59eb4d56902483a406db422b1`,
+`nuxel_camera_provider.py` `3f1ed6c6a5887d5a4c8d516142142ed91afdd448046e50d71cd7fefa8b6bef0b`.
+Rollback: `/root/nuxel-camera-rollback/mission21-finisher-20261226/`
+(prior `nuxel-isp` d6fbc7cf…, provider 36636a91…).
+
+Measured: rear_main 30.0 fps / 0 gaps / **10.3 % of one core** (CPU path
+101 %); rear_wide 60 fps **59.8–60.8 fps / 0 gaps / 15.9 % CPU**; provider
+auto-selects the accelerated path (capability-aware default, fallback
+dmabuf→gpu→cpu); five-sensor zero-copy smoke OK; 20/20 start/stop and 10/10
+consumer-kill reconnect (no corruption).  Correctness: same-frame CPU-vs-GPU
+Y mean abs diff 3.3–4.5.  Fixed: GPU shader geometry/range, EGL sync
+cross-thread heap corruption, pw_nobuf_busy starvation (deferred activation +
+no enqueue while paused), marker SHA-256 hot-path cost (async worker),
+unsigned gap underflow.
+
+Still open (deferred): FIMG2D (unsafe, unchanged), MFC hardware encoder (no
+qualified firmware), full five-sensor/application visual acceptance,
+app close/reopen and recording lifecycle matrices, 30/60 and lens
+transitions, 600 s load.  See
+`docs/camera/mission21-accelerated-pipeline-acceptance.md`.
+
 ## 2026-12-25 23:04 CET — MISSION 21 GPUBAMAGEDDON: shader-ISP + DMA-BUF path, BLOCKED
 
 **MISSION_21_BLOCKED.** Entry HEAD `6afcf999`; branch `cs/pwn-cam-final`,

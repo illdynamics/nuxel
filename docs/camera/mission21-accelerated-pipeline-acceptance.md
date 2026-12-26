@@ -176,3 +176,103 @@ The matching kernel source at `/root/usbc-kernel-candidate` shows
 Prior “MMAP only” reasoning did not establish lack of export. A runtime
 REQBUFS/EXPBUF test and GPU import/ownership qualification remain open.
 `MISSION_21_BLOCKED` remains the verdict.
+
+## 2026-12-26 CET — GPUBAMAGEDDON finisher: sensor DMA-BUF export + zero-copy GPU path
+
+Branch `cs/pwn-cam-final` (PR #126 open/unmerged), target beyond2lte rev26,
+kernel `4.14.253-g73727632c863-dirty #18`, boot `d824eff0-…` (unchanged).
+
+### Breakthrough: `VIDIOC_EXPBUF` is supported (the earlier "MMAP-only" conclusion was wrong)
+
+The `exynos9820-csis` queue sets `io_modes = VB2_MMAP` and registers
+`vb2_ioctl_expbuf`; the VB2 DMA-contiguous memops provide `get_dmabuf`.
+`vb2_core_expbuf` *requires* VB2_MEMORY_MMAP, so the MMAP queue is exactly what
+makes export possible.  A live probe (`VIDIOC_EXPBUF` on the 2016x1512 BA10
+buffers) returned `rc=0`, fd valid for every buffer; the exported DMA-BUF was
+imported into EGL as `DRM_FORMAT_GR88` (byte0 = RAW10 low byte, byte1 = high
+byte) with a complete FBO and a non-zero RAW readback.  No kernel change was
+needed and none was made (flash count 0, reboot count 0 this session).
+
+### Engine changes (`shell/nuxel-camera-portal/nuxel-isp.c`)
+
+- **`--dmabuf` zero-copy RAW**: every V4L2 MMAP buffer is exported with
+  `VIDIOC_EXPBUF` after REQBUFS and imported lazily as `DRM_FORMAT_GR88` on
+  the PipeWire data-loop thread (the EGL context owner).  The GR88 colour
+  shader reads one RAW10 pixel per texel.  **No per-frame RAW CPU copy and no
+  GL texture upload** (`copy_raw=0`, `upload=0.000ms` in the stats line).
+  The exported fd is also mapped cached and used only for AE / integrity
+  reads (the write-combining V4L2 mmap is ~10× slower to read).
+- **GPU geometry correction**: the shader `main()` now reproduces the CPU
+  `demosaic_nv12_scaled()` mapping exactly for all four rotations + mirror
+  (it previously produced a dark/incorrect image; a CPU-vs-GPU same-frame
+  comparison now gives mean abs Y diff ≈ 3.3 on rear_main and ≈ 4.5 on
+  rear_wide, i.e. the float gamma vs the integer tone-curve LUT).
+- **Range fix**: the luma/chroma passes now emit the same full-range +16/128
+  offsets as the CPU reference (they previously collapsed toward the black
+  floor because the `16` was added in 0..255 units before dividing by 255).
+- **Deferred GPU completion**: `glFinish()` on the data-loop thread was
+  replaced by `EGL_KHR_fence_sync` fences on per-slot/per-texture state, a
+  double-buffered RAW texture (upload for frame N never waits for frame N-1),
+  and cached uniform locations.  GPU completion is retired on the EGL-context
+  thread only (`eglClientWaitSyncKHR`/`eglDestroySyncKHR`/`eglVerifySync` off
+  that thread corrupted Mesa dri2's heap — root cause of the earlier
+  `free(): chunks in smallbin corrupted` aborts).
+- **Async integrity marker**: SHA-256 of 8 MB RAW is off-loaded to a worker
+  thread; the capture thread hands it the dmabuf mapping and keeps that V4L2
+  buffer leased (`marker_hold_idx`) until hashing completes.  The marker is
+  refreshed every ~4 s (bridge TTL is 20 s), keeping a genuine fresh RAW hash.
+  Previously the per-frame WC-mmap SHA-256 cost 18–127 ms and starved the ring.
+- **Consumer-gated streaming for the GPU stream**: `pw_stream_set_active(1)`
+  happens only after a consumer negotiates the format (deferred to the loop
+  timer), and the capture thread does not enqueue raw frames while the stream
+  is paused.  This removes the `pw_nobuf_busy` pool starvation when no
+  consumer is linked for a while (the root cause of the low provider rates).
+- **Gap counter guard**: a V4L2 sequence reset no longer underflows the
+  unsigned gap counter.
+- **MESA_KBASE_NODE** is set by the engine when `/dev/mali0` exists, so the
+  accelerated backend does not depend on a caller environment.
+
+### Provider changes (`nuxel_camera_provider.py`)
+
+- Capability-aware accelerated default: `NUXEL_CAMERA_GPU` unset → GPU path
+  when `/dev/mali0` + `/dev/udmabuf` exist (explicit `0` forces CPU, `1`
+  forces GPU).  `NUXEL_CAMERA_FULL_FPS` defaults on when the GPU path is
+  active (qualified 60 fps), explicit `0` disables.
+- Deterministic fallback: `--dmabuf` → `--gpu` (copied-RAW upload) →
+  CPU pipeline (on `backend init failed`); no silent downgrade from a working
+  accelerated session.
+
+### Measured results (same handset, direct engine + real consumer, unless noted)
+
+| Metric | CPU pipeline | GPU (copied RAW) | GPU zero-copy (`--dmabuf`) |
+| --- | ---: | ---: | ---: |
+| rear_main 2016x1512 → 1080x1920 | 29.0–30.2 fps, 13 gaps/20 s | 30.0 fps, 0 gaps | **30.0 fps, 0 gaps** |
+| rear_wide 2304x1728 60 fps mode | ~28.6 fps (decimated), gaps=177/60 s | 42–59 fps, gaps | **59.8–60.8 fps, 0 gaps** |
+| engine CPU (rear_main) | ~101 % of one core | ~97 % | **10.3 %** |
+| engine CPU (rear_wide 60) | ~90 % | – | **15.9 %** |
+| `copy_raw` / GL upload | – | 1 copy + 1 upload | **0 / 0.000 ms** |
+| GPU submit (CPU wall) | – | 0.9–1.1 ms | 0.6–0.9 ms |
+
+- **Source parity**: CPU-vs-GPU same-frame Y mean abs diff 3.3 (rear_main) /
+  4.5 (rear_wide); both GPU paths (GR88 and RGBA) identical math.
+- **Provider-driven**: rear_wide 60 fps mode 56–57 fps processed with
+  `gaps=0`, `pw_nobuf_busy=0`; `nuxel-camera-set-role` five-sensor smoke all
+  stream on the zero-copy GPU path (rear_main/wide/tele/front_main/front_aux,
+  pitch 4032/3648/4032/3648/6208).
+- **Lifecycle (direct engine, 60 fps wide)**: 20/20 start/stop, 10/10
+  consumer-kill reconnect; no corruption, `pw_nobuf_busy=0`.
+- **Known residual**: the async marker worker's SHA-256 over the dmabuf
+  mapping is still ~100 ms per hash (off hot path, ~0.5/s).  Provider-driven
+  processed rate is slightly lower than the direct bench (56–57 vs 60) —
+  not yet fully explained; no gaps reported.
+
+### Verdict
+
+`MISSION_21_IMPLEMENTATION_COMPLETE_PENDING_FINAL_QUALIFICATION` for the
+acceleration path: the sensor-side DMA-BUF export → GPU import → shader ISP →
+NV12 DMA-BUF → PipeWire chain is proven end-to-end with genuine zero-copy on
+the RAW boundary and on the output boundary for DMA-BUF-capable consumers.
+Not complete for `MISSION_21_PASS`: FIMG2D (unsafe, unchanged), MFC encoder
+(no qualified firmware), full five-sensor/application visual acceptance,
+60-min load, and the remaining lifecycle matrix (app close/reopen,
+recording start/stop, 30/60 transitions, 600 s run).

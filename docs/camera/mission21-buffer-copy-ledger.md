@@ -67,3 +67,37 @@ DMA-BUF publication counter now excludes fd passing from CPU copy counts.
 - CPU-side linear-format access through GStreamer `videoconvert` requires the
   MemFd fallback; the fallback is explicitly visible in
   `camera-gpu: negotiated MemFd-fallback` diagnostics.
+
+## 2026-12-26 — zero-copy RAW path (measured)
+
+`--dmabuf` re-opens the RAW boundary: `VIDIOC_EXPBUF` on the CSIS VB2 MMAP
+buffer returns a DMA-BUF (proven live); EGL imports it as `DRM_FORMAT_GR88`
+and the shader reads RAW10 directly.  Measured on rear_wide 60 fps:
+`copy_raw=0`, `upload=0.000ms` — the 21.4 ms write-combining staging copy and
+the GL upload are gone.
+
+| Stage | CPU default | GPU `--gpu` (copied RAW) | GPU `--dmabuf` (zero-copy RAW) |
+| --- | --- | --- | --- |
+| V4L2 capture | VB2 MMAP | VB2 MMAP | VB2 MMAP + **EXPBUF DMA-BUF** |
+| RAW to GPU | – | 1 CPU copy (WC→cached) + GL upload | **0 — EGL GR88 import of the V4L2 DMA-BUF** |
+| Render | integer-LUT CPU | Panfrost shader → 12 linear udmabuf R8 targets | same |
+| Publish | NV12 MemFd copy | `SPA_DATA_DmaBuf` (linear) + MemFd fallback | same |
+| Consumer | MemFd | DMABUF (modifier-capable) / MemFd fallback | same |
+| CPU full-frame copies | 2 | 1 (staging) | **0** |
+| GPU copies | 0 | 1 upload | **0** |
+
+Ownership/synchronisation for the zero-copy path:
+- The exported V4L2 buffer stays leased to the GPU (not re-queued) until its
+  render fence signals (`gpu_dmabuf_pending`, cleared by the data-loop
+  thread via `gpu_retire_fences`); `STREAMOFF`/stop drains and requeues.
+- Fences (`EGL_KHR_fence_sync`) are created, waited and destroyed only on
+  the EGL-context (data-loop) thread.
+- The integrity-marker worker hashes directly from the dmabuf mapping while
+  the buffer is held (`marker_hold_idx`); off hot path.
+- `glFinish` removed from the hot path (double-buffered raw textures for the
+  copied path; per-V4L2-buffer fences for the dmabuf path).
+
+Remaining CPU reads (not full-frame copies): AE AWB sampled grid
+(`frame_stats_sampled`, 1/64) every 15th frame; integrity marker SHA-256 of
+one real RAW frame ~every 4 s.  No CPU NV12 copy for DMA-BUF-capable
+consumers.
