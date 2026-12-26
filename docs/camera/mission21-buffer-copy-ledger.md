@@ -115,3 +115,15 @@ or zero-copy.  Live output and copy counts still require qualification.
 ## 2026-12-26 R4 live copy checkpoint
 
 Installed ISP SHA-256 `031947ef7b3650809996726f42ff9484216b5ab18e44a3a7dbf4be78c4be802c`. A fresh rear_wide PipeWire DmaBuf client consumed 60 buffers; on engine exit counters were 61 GPU frames, `copy_raw=0`, `copy_pub=0`, `upload=0.000ms`. These counters describe the sensor-to-PipeWire path only. GTK, PWA and Snapshot application copies and rendering passes remain unmeasured; no end-to-end zero-copy claim. Idle reacquisition currently times out after STREAMOFF, so these are not sustained-rate measurements.
+
+## 2026-12-26 — M21 R5 r5 artifact (SHA-256 `18d0e5e8…`)
+
+DmaBuf path: 600 s sustained rear_wide 36 000 frames at 60.0 FPS with
+`copy_raw=0`, `copy_pub=0`, `upload=0.000ms`, `gpu_dropped=0`, zero source
+gaps, zero `pw_nobuf`; five sensors all on the exported-RAW GPU import
+(copy_raw=0). The MemFd-fallback path (GStreamer `pipewiresrc` with plain
+NV12 caps) is BROKEN on this artifact: the producer demosaics into the
+MemFd data pointer, but the GStreamer consumer never reaches PLAYING
+(`rc=124`), so no application-side copies can be measured for GTK/PWA/
+recorder yet. That boundary is CPU demosaic + MemFd (not zero-copy) and must
+be re-qualified after the MemFd-fallback negotiation fix.

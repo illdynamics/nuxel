@@ -1201,3 +1201,11 @@ Mission 12 daylight optical dependencies inherited-unresolved, recorded separate
 ## 2026-12-26 R4 live checkpoint
 
 The verified `2449fbea` ISP was installed with rollback at `/root/nuxel-camera-rollback/mission21-r4-20261226/`. Fresh DmaBuf delivery works; idle STREAMOFF reacquisition loses the linked PipeWire consumer when a fresh engine generation replaces the node. Next correction: retire GPU work on the EGL-owning thread, close old RAW exports/imports, recreate V4L2 buffers and their imports, and resume the existing published node; prove ten idle cycles before application qualification. Preserve all other M21 gates. Hardware codec gates are `DEFERRED_OUTSIDE_CAMAGEDDON` under R4.
+
+## 2026-12-26 — M21 R5 next step
+Fix the MemFd-fallback negotiation (GStreamer `pipewiresrc` 1.4.11 consumer
+pool vs producer `PW_STREAM_FLAG_ALLOC_BUFFERS`), then re-qualify GTK/PWA/
+Snapshot graphical preview, the Camera Web recorder helper (real MP4+mic
+finalize), and the Ctrl-C/SIGKILL MemFd-consumer idle path. DmaBuf 60 FPS,
+five sensors, lens switching, lifecycle and 600 s sustained are qualified on
+`18d0e5e8…`.

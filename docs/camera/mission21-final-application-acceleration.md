@@ -21,3 +21,14 @@ does not establish graphical acceptance.
 
 The verified ISP candidate was deployed (SHA-256 `031947ef7b3650809996726f42ff9484216b5ab18e44a3a7dbf4be78c4be802c`). A fresh generic PipeWire client consumed 60 DmaBuf buffers, but a client connecting after idle STREAMOFF received none. This does not qualify GTK, PWA or Snapshot graphical preview, photo or recording. Their buffer negotiation, visible FPS and application-side copies remain PENDING. Preserve the existing supported fallback and authorization paths; do not infer universal zero-copy from the generic client result.
 
+
+## 2026-12-26 — R5 installed artifact `18d0e5e8…`: MemFd-fallback consumer hang
+
+The DmaBuf path is sustained at 60.0 FPS over 600 s. The plain-NV12
+MemFd-fallback path (used by Nuxel Camera GTK preview and the Camera Web
+recorder helper) negotiates MemFd-fallback but the GStreamer `pipewiresrc`
+consumer never leaves PAUSED (`rc=124`); `record/start` succeeds but the
+`.part` stays 0 bytes and `record/stop` reports `recorder_finalize_timeout`.
+GTK/PWA/Snapshot/recording graphical acceptance therefore remains BLOCKED
+pending a MemFd-fallback negotiation fix (consumer-allocated pool vs
+producer `PW_STREAM_FLAG_ALLOC_BUFFERS`).

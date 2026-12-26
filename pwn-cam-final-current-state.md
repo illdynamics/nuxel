@@ -2073,3 +2073,19 @@ Under R4, hardware codec work is `DEFERRED_OUTSIDE_CAMAGEDDON`.
 ## 2026-12-26 — Mission 21 R4 live deployment (latest)
 
 Deployed `2449fbea` ISP candidate on boot `b7027f27-55d0-4acd-9b78-6b4d45e81b0e`, kernel #18. Installed SHA-256 `031947ef7b3650809996726f42ff9484216b5ab18e44a3a7dbf4be78c4be802c`; exact preinstall files and hashes are in `/root/nuxel-camera-rollback/mission21-r4-20261226/`. Fresh rear_wide generation delivered 60 DmaBuf buffers, but a client connecting after five-second idle STREAMOFF timed out: safe RAW generation exit replaced the PipeWire node without reconnecting the waiting client. Revised verdict `MISSION_21_BLOCKED`, `MISSION_22_READY=NO`. Camera service is active; no reboot or flash. See final lifecycle acceptance for exact reproduction and open gates. Codec capability remains `DEFERRED_OUTSIDE_CAMAGEDDON`.
+
+## 2026-12-26 — M21 R5 continuation (latest)
+
+Continuation from `7874cebc`; installed ISP now SHA-256
+`18d0e5e8c32470ec68e90c9860de5b807b73f92e11fa410fa8f835d1066b645f`
+(source==build==installed), rollback
+`/root/nuxel-camera-rollback/mission21-r5-20261226/nuxel-isp` (`d9cd3abc…`).
+Qualified on this artifact: 600 s rear_wide 60.0 FPS (36 000 frames, gaps 0,
+copy_raw=0, upload=0.000ms), five sensors 60 s each at native cadence, 20
+directed lens edges, 20/10/10/10 rear_wide lifecycle, 10/10 idle
+reacquisition with CSIS suspend, provider suite 10 passed/4 skipped. Boot
+`b7027f27-55d0-4acd-9b78-6b4d45e81b0e`, kernel #18, no reboot/flash, handset
+idle with all CSIS suspended. **New blocker**: MemFd-fallback (plain NV12
+`pipewiresrc`) consumers receive no frames on this and the prior artifact;
+GTK/PWA/Snapshot/recording gates BLOCKED. Status `MISSION_21_BLOCKED`,
+`MISSION_22_READY=NO`.

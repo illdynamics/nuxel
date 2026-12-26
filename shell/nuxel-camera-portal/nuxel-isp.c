@@ -1707,11 +1707,13 @@ static int v4l2_recycle_raw_idle(int fd, const char *dev, void **m, size_t *l,
         usleep(10000);
     }
     if (!detached) {
+        __atomic_store_n(&gpu_recycle_detach_req, 0, __ATOMIC_RELEASE);
         fprintf(stderr, "isp: RAW recycle EGL detach timed out\n");
         return -1;
     }
     pw_thread_loop_stop(pw_loop);
     if (!eglMakeCurrent(gpu_display, EGL_NO_SURFACE, EGL_NO_SURFACE, gpu_context)) {
+        __atomic_store_n(&gpu_recycle_detach_req, 0, __ATOMIC_RELEASE);
         fprintf(stderr, "isp: RAW recycle cannot acquire EGL context\n");
         return -1;
     }
@@ -1751,8 +1753,7 @@ static int v4l2_recycle_raw_idle(int fd, const char *dev, void **m, size_t *l,
         eb.flags = O_CLOEXEC | O_RDONLY;
         if (ioctl(nfd, VIDIOC_QUERYBUF, &b) != 0 || ioctl(nfd, VIDIOC_EXPBUF, &eb) != 0) {
             fprintf(stderr, "isp: RAW recycle export failed idx=%u errno=%d\n", i, errno);
-            close(nfd);
-            return -1;
+            goto recycle_fail;
         }
         gpu_raw_dmabuf_fd[i] = eb.fd;
         gpu_raw_dmabuf_n = i + 1;
@@ -1760,8 +1761,7 @@ static int v4l2_recycle_raw_idle(int fd, const char *dev, void **m, size_t *l,
         if (gpu_raw_dmabuf_map[i] == MAP_FAILED) {
             gpu_raw_dmabuf_map[i] = NULL;
             fprintf(stderr, "isp: RAW recycle map failed idx=%u errno=%d\n", i, errno);
-            close(nfd);
-            return -1;
+            goto recycle_fail;
         }
         gpu_raw_dmabuf_map_len[i] = b.length;
     }
@@ -1770,15 +1770,13 @@ static int v4l2_recycle_raw_idle(int fd, const char *dev, void **m, size_t *l,
     if (ioctl(nfd, VIDIOC_G_FMT, &fresh_fmt) != 0 ||
         fresh_fmt.fmt.pix.bytesperline < (unsigned)iw * 2) {
         fprintf(stderr, "isp: RAW recycle stride query failed\n");
-        close(nfd);
-        return -1;
+        goto recycle_fail;
     }
     gpu_raw_dmabuf_pitch = fresh_fmt.fmt.pix.bytesperline;
     __atomic_store_n(&gpu_recycle_detach_req, 0, __ATOMIC_RELEASE);
     if (pw_thread_loop_start(pw_loop) != 0) {
         fprintf(stderr, "isp: RAW recycle PipeWire loop restart failed\n");
-        close(nfd);
-        return -1;
+        goto recycle_fail;
     }
     if (marker_path && marker_path[0]) {
         pthread_mutex_lock(&marker_mu);
@@ -1789,6 +1787,22 @@ static int v4l2_recycle_raw_idle(int fd, const char *dev, void **m, size_t *l,
     }
     fprintf(stderr, "isp: RAW dmabuf fresh exports=%u; published node retained\n", gpu_raw_dmabuf_n);
     return nfd;
+
+recycle_fail:
+    /* Any partially-renewed exports belong to a generation that will never
+     * be rendered.  Retire them here (exact mapped length, then the fd) and
+     * leave the engine fail-closed: the caller breaks and the provider
+     * restarts a fresh generation. */
+    for (unsigned i = 0; i < gpu_raw_dmabuf_n && i < GPU_DMABUF_RAW_MAX; i++) {
+        if (gpu_raw_dmabuf_map[i]) { munmap(gpu_raw_dmabuf_map[i], gpu_raw_dmabuf_map_len[i]);
+            gpu_raw_dmabuf_map[i] = NULL; gpu_raw_dmabuf_map_len[i] = 0; }
+        if (gpu_raw_dmabuf_fd[i] >= 0) { close(gpu_raw_dmabuf_fd[i]); gpu_raw_dmabuf_fd[i] = -1; }
+    }
+    gpu_raw_dmabuf_n = 0;
+    gpu_raw_dmabuf_pitch = 0;
+    __atomic_store_n(&gpu_recycle_detach_req, 0, __ATOMIC_RELEASE);
+    close(nfd);
+    return -1;
 }
 
 /* Mission 12 orientation normalization (provider-boundary authoritative).
@@ -1990,6 +2004,12 @@ int main(int argc, char **argv) {
     }
     uint64_t frames = 0, gaps = 0, converted = 0, src_frames = 0; int last_seq = -1;
     double t0 = 0;
+    /* Active delivered-stream time: sum the inter-frame intervals while
+     * frames are actually flowing (each gap capped, so consumer-idle gaps and
+     * STREAMOFF pauses are excluded).  wall/fps then describe the real
+     * cadence of this engagement, not the cumulative engine lifetime across
+     * multiple consumer sessions. */
+    double active_wall = 0.0; double last_frame_t = 0.0;
     /* Deliberate frame-rate conversion.  A physical source that runs faster
      * than the 30 fps preview cadence (S5K3P9: 60 fps) would fill the 12-slot
      * DMA ring while the integer-LUT demosaic is still working, and the
@@ -2182,6 +2202,9 @@ int main(int argc, char **argv) {
                 }
                 gpu_aens += gpu_clock_ns() - t_c1;
                 if (frames == 0) t0 = mono_now();
+                { double nowf = mono_now();
+                  if (last_frame_t > 0.0) { double d = nowf - last_frame_t; if (d > 0.0 && d < 0.25) active_wall += d; }
+                  last_frame_t = nowf; }
                 /* Publish ownership before the PipeWire trigger: the data
                  * loop can finish this frame before the capture thread gets
                  * past push_gpu_slot_idx(). */
@@ -2220,6 +2243,9 @@ int main(int argc, char **argv) {
             uint64_t t_c3 = gpu_clock_ns();
             if (gpu_enabled) gpu_aens += t_c3 - t_c2;
             if (frames == 0) t0 = mono_now();
+            { double nowf = mono_now();
+              if (last_frame_t > 0.0) { double d = nowf - last_frame_t; if (d > 0.0 && d < 0.25) active_wall += d; }
+              last_frame_t = nowf; }
             if (gpu_enabled) {
                 pw_publisher_push_gpu_slot(b.sequence,
                     (int64_t)b.timestamp.tv_sec * 1000000000 + (int64_t)b.timestamp.tv_usec * 1000);
@@ -2242,7 +2268,7 @@ int main(int argc, char **argv) {
     marker_shutdown();
     pw_publisher_stop();
     double t1 = mono_now();
-    double wall = frames > 0 ? (t1 - t0) : 0.0;
+    double wall = (frames > 1 && active_wall > 0.0) ? active_wall : (frames > 0 ? (t1 - t0) : 0.0);
     char statsline[512];
     snprintf(statsline, sizeof(statsline),
             "isp: frames=%llu gaps=%llu converted=%llu src_frames=%llu "

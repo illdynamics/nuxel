@@ -65,3 +65,133 @@ Ten consecutive authorized generic PipeWire client cycles after five-second idle
 ## Active-stream recovery candidate and 120-second run
 
 The installed v4 ISP SHA-256 `d9cd3abcfe2b0ed0a750b3d7b3625e96bec0c423b4711d45e1cae5764ea8b611` also routes bounded active capture-stall recycle through fresh RAW exports and EGL imports, retaining the PipeWire node. It queries the new V4L2 bytes-per-line for the EGL import pitch. Its predecessor delivered 4,421 frames at 60.0 FPS over 73.662 seconds with zero gaps, then V4L2 stalled and its unconverted RAW recycle path ended the node. The v4 candidate delivered 7,241 frames at 60.0 FPS over 120.684 seconds with zero gaps, zero `pw_nobuf`, `copy_raw=0`, `copy_pub=0`, and `upload=0.000ms`. The 600-second final load is still required; this shorter result is not endurance PASS.
+
+## 2026-12-26 — M21 R5 continuation: clean fixes deployed, sustained + lifecycle qualification, MemFd-fallback defect found
+
+**Continuation checkpoint** `7874cebc` on `cs/pwn-cam-final`; handset boot
+`b7027f27-55d0-4acd-9b78-6b4d45e81b0e`, kernel #18, no reboot/flash.
+
+### Recovering the interrupted 600-second test
+The previous session was cut by SSH/usage exhaustion while a 600 s consumer
+was streaming on the 11:47 engine generation. The consumer had stopped at
+11:57:32 (9m50s; SSH session gone), the engine idled with STREAMOFF. The
+engine had accumulated two active windows in one generation
+(11:47:32–11:57:32, 12:18:42–12:28:41): 71 997 frames / 3 600 s of active
+streaming = 60.05 processed FPS, 0 gaps, 0 `pw_nobuf`, `copy_raw=0`,
+`copy_pub=0`, `upload=0.000ms`. This exposed a *reporting* defect: the
+engine's `wall`/`fps` were measured from the first-ever frame across idle
+gaps (`wall=2519.991s fps=28.6`), hiding the real rate.
+
+### Source fixes deployed (r5 final, SHA-256 `18d0e5e8c32470ec68e90c9860de5b807b73f92e11fa410fa8f835d1066b645f`)
+- `nuxel-isp.c` active-delivery wall accounting: `active_wall` sums only the
+  inter-frame intervals while frames actually flow (gaps capped at 250 ms),
+  so `wall`/`fps` describe this engagement rather than the cumulative engine
+  lifetime across consumer sessions. (Before: a 65.9 s 10-cycle idle-reacquire
+  generation reported `fps=9.2`; now a 62-buffer consumer reports `1.015 s,
+  61.1 fps`.)
+- `v4l2_recycle_raw_idle()` partial-failure cleanup: export/map/stride/loop
+  failures now `goto recycle_fail`, which unmaps every already-mapped export
+  with its exact length and closes each export fd, resets pitch and
+  `gpu_raw_dmabuf_n`, clears `gpu_recycle_detach_req`, closes the new V4L2 fd
+  and returns -1 (caller breaks → provider fresh generation; fail-closed).
+- `v4l2_recycle_raw_idle()` detach-timeout and EGL-acquire-failure paths now
+  clear `gpu_recycle_detach_req` so the data thread is never left permanently
+  detached.
+- Build parity: source `shell/nuxel-camera-portal/nuxel-isp.c` built on the
+  handset with the qualified flags reproduces installed
+  `/usr/libexec/nuxel/nuxel-isp` byte-for-byte
+  (`18d0e5e8c32470ec68e90c9860de5b807b73f92e11fa410fa8f835d1066b645f`).
+  Rollback of the pre-r5 artifact: `/root/nuxel-camera-rollback/mission21-r5-20261226/nuxel-isp`
+  (SHA-256 `d9cd3abc…`, the v4 recycle candidate). Provider-only restart used.
+
+### Qualification on the installed r5 artifact (all counter fields from the engine `isp:` stats line)
+- **600 s sustained rear_wide 60 FPS** (fresh provider generation, node 71,
+  one consumer `pipewiresrc do-timestamp ! fakesink sync=false`): engine
+  `frames=36000 gaps=0 converted=0 src_frames=36481 wall=599.745s fps=60.0`,
+  `pw_queued=36000 pw_nobuf=0`, `copy_raw=0 copy_pub=0 gpu_dropped=0`,
+  `gpu_frames=36000`, `mean upload=0.000ms submit=0.828ms`,
+  `markerhash calls=150 mean=145.4ms`. Consumer `rc=124` is the intended
+  `timeout 600` kill. RSS 95.9→100.1 MB (flat), fds 52→58 (flat), thermal
+  46–55 °C, single-core CPU 15–18 %. **Gate 13 / Gate 04 sustained PASS.**
+- **Five sensors, 60 s each, via `nuxel-camera-set-role` → runtime lease →
+  fresh engine generation** (all `gaps=0 copy_raw=0 pw_nobuf=0`):
+  `rear_main` S5K2L4 1797 f / 59.835 s = **30.0 FPS** pitch 4032;
+  `rear_wide` S5K3P9 3583 f / 59.663 s = **60.1 FPS** pitch 4608;
+  `rear_tele` S5K3M3 1781 f / 59.211 s = **30.1 FPS** pitch 4032;
+  `front_main` S5K3J1 1807 f / 59.668 s = **30.3 FPS** pitch 3648;
+  `front_aux` S5K4HA 1430 f / 59.531 s = **24.0 FPS** pitch 6208.
+  Every role switch produced a new runtime lease and re-derived the sensor
+  stride. **Gate 08 PASS.**
+- **Twenty directed lens transitions** (Euler route over all 5 sensors, 20/20
+  edges, fresh role switch + consumer per edge): every edge `rc=0`, 120–125
+  frames, `gaps=0`, `copy_raw=0`, `copy_pub=0`, `gpu_dropped=0`, new pitch
+  matching the target sensor (6208/3648/4032/4608). Old GPU imports retired by
+  a new generation per switch. **Gate 11 PASS** (at the direct-engine level).
+- **rear_wide 60 FPS lifecycle matrix** on constant node 83: 20/20 start/stop,
+  10/10 immediate restart, 10/10 forced consumer SIGKILL + reconnect, 10/10
+  close/reopen with fresh node lookup. **Gate 09 PASS** (generic consumer).
+- **Idle STREAMOFF / reacquisition**: `tools/s10plus/tests/mission21-idle-reacquire.sh`
+  10/10 cycles, 60 buffers each on unchanged node 69, `PASS: 10 idle
+  shutdown/reacquisition cycles and CSIS suspend` (`rc=0`); fresh 12-buffer
+  RAW exports every cycle, CSIS suspended after the last consumer.
+  **Gate 12 PASS (generic transport).** Graphical reacquisition indicator
+  remains PENDING.
+
+### NEW BLOCKER found: MemFd-fallback consumer path delivers no frames
+On the installed artifact (and identically on the pre-r5 v4 artifact),
+an authorized `gst-launch-1.0 pipewiresrc path=<node> ! video/x-raw,format=NV12 ! fakesink`
+(and `video/x-raw,format=NV12,width=1080,height=1920`) negotiates
+`camera-gpu: negotiated MemFd-fallback` and the producer runs the CPU
+demosaic/queue path (logged `memfd-fallback process ... ddata=... chunk=...`),
+but the GStreamer consumer **never leaves PAUSED** and times out (`rc=124`).
+A plain `pipewiresrc ! fakesink` (DmaBuf) works (`rc=0`).
+This is the exact path used by:
+- the Nuxel Camera GTK preview: `pipewiresrc ! video/x-raw,format=NV12 ! videoconvert …`
+- the Camera Web / recorder helper: `pipewiresrc ! video/x-raw,format=NV12,width=1080,height=1920 ! videoconvert …`
+
+Consequence: the bridge `record/start` succeeds, the helper pipeline never
+reaches PLAYING, the `.part` stays 0 bytes, and `record/stop` reports
+`recorder_finalize_timeout` (observed: 10/10 cycles with 0-byte parts).
+Follow-up consequence (separate defect): an abruptly SIGKILLed MemFd consumer
+leaves the producer's `pw_stream` in STREAMING with the consumer Link global
+not revoked (PipeWire 1.4.11), so the sensor stays on at ~60–72 % single-core
+CPU with no consumer (the idle gate keys on stream state). A registry
+link-count observer was prototyped and rejected (this PipeWire build does not
+deliver `global_remove` for that link).
+
+Likely cause (GStreamer `pipewiresrc` 1.4.11, `src/gst/gstpipewiresrc.c`):
+`create()` builds the GstBuffer from the consumer-owned pool
+(`gst_buffer_peek_memory (data->buf, i)`); with the producer allocating buffers
+(`PW_STREAM_FLAG_ALLOC_BUFFERS`, needed by the DmaBuf path) the MemFd path's
+`GstBuffer` ends up with size 0 → "Buffer is empty, dropping this", so the
+consumer never completes. A fix needs the MemFd-fallback negotiation to let
+the consumer allocate (flag/params per negotiated format), which the current
+single-flag `pw_stream_connect` cannot express without reworking the
+connect/negotiate flow.
+
+### Gate state after this run
+| Gate | State |
+| --- | --- |
+| 01 GPU acceleration | PASS (DmaBuf 60 FPS path) |
+| 02 Native RAW export | PASS (12 fresh exports, exact lengths) |
+| 03 RAW CPU-copy elimination | PASS (`copy_raw=0`, `upload=0.000ms`) |
+| 04 Rear-wide 60 FPS | PASS — sustained generic consumer 60.0 FPS; graphical 60 FPS BLOCKED by MemFd defect |
+| 05 GTK acceleration | BLOCKED — MemFd-fallback consumer hangs; graphical preview not qualified |
+| 06 PWA acceleration | BLOCKED — same MemFd path; not qualified |
+| 07 Snapshot negotiation | BLOCKED — not qualified on r5 |
+| 08 Five sensors | PASS (60 s each, native cadence, fresh stride) |
+| 09 Application lifecycle | PASS (generic consumer matrix 20/10/10/10) |
+| 10 Recording lifecycle | BLOCKED — 0-byte `.part`, `recorder_finalize_timeout`; MemFd defect |
+| 11 Lens switching | PASS (20 directed edges, fresh generation each) |
+| 12 Idle STREAMOFF | PASS (generic 10/10 + CSIS suspend); graphical indicator PENDING |
+| 13 Sustained performance | PASS (600 s at 60.0 FPS, stable memory/fds/thermal) |
+| 14 Privacy and ownership | PENDING (not re-run on r5) |
+| 15 CPU/MemFd fallback | **FAIL** — MemFd-fallback consumer receives no frames |
+| 16 Durable parity | PASS (source→build→installed hash `18d0e5e8…`) |
+| 17 Regression tests | PASS for provider suite (10 passed / 4 skipped); `test-camera-native.py` 2 pre-existing NameError failures (os not imported) on HEAD |
+| 18 Scope transfer | PASS (recorded) |
+
+Revised scope verdict: **`MISSION_21_BLOCKED`** — gates 05/06/07/10 and 15 are
+blocked by the MemFd-fallback delivery defect, which also underlies the
+recording finalize timeout. `MISSION_22_READY=NO`.
+Reboots/flashes in this continuation: 0 / 0.
