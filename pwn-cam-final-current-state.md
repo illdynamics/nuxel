@@ -1997,3 +1997,61 @@ Source fixes: correct full-byte-width NV12 UV R8 rendering, link EGL/GLESv2
 in the installer, and stop counting DMA-BUF fd publication as a CPU copy.
 Matching kernel source already supports VB2 MMAP export via `VIDIOC_EXPBUF`;
 runtime export and import remain open. Mission 21 stays BLOCKED.
+
+# 2026-12-26 Mission 16 finalization — independent Linux camera (Snapshot)
+
+Verdict: **MISSION_16_PASS**. Canonical record:
+`docs/camera/mission16-independent-camera-acceptance.md`.
+
+Application/runtime: org.gnome.Snapshot 51.0 Flatpak on native aarch64 GNOME
+platform 51 (flatpak 1.16.6, bwrap 0.12.0 setuid=false user namespaces). Installed,
+removed and reinstalled through the graphical Nuxtore Software (Stevia) workflow:
+catalog discovery (3176 apps via REST remote-ls after bridge drop-in), search,
+AppStream metadata/icon verification, install progress, installed-state detection,
+drawer refresh, launcher icon, normal session launch, removal with media preserved,
+reinstall. No sideload-only path; no Snapshot fork.
+
+Five-sensor matrix (pre-reboot boot #2 / post-reboot boot #3): photos 1080x1920
+EXIF Software=org.gnome.Snapshot on all five sensors pre-reboot (#16 rear_main,
+#17 rear_wide, #19 rear_tele, #20 front_main, #22f front_aux flash) and four of
+five post-reboot (#23 rear_tele, #24 front_main, #25 rear_main, #26 rear_wide via
+30fps workaround; front_aux dead post-boot). Videos: ≥15 s on all five sensors,
+30.51 s representative (rear_tele #25vid), 88.14 s + 304.53 s long captures,
+23 min 09 s orphan endurance record (h264@60+mp3, clean sequential decode). Real
+microphone sound captured pre-reboot throughout clips (−16..−18 dB beeps); post-boot
+#3 mic acoustic regression documented (start click + bursts only; concurrent direct
+Pulse capture proves speaker/mic/Pulse path fully functional at full scale −0.0 dB).
+A/V sync measured on front_aux sync clip: offsets +0.930/+0.353 s, drift −0.577 s over
+32.53 s (~1.8%) from correlated physical events; rear sensors night-frozen-dark →
+rear sync unmeasurable (M12 daylight dependency, inherited).
+
+Permissions/lifecycle battery gate06 P0–P14 complete on boot #3: camera grant/deny/
+restore, mic grant/deny (portal-broker-only enforcement documented honestly), live
+mid-recording revocation freezes file growth, identity isolation (Snapshot denied
+while CameraPWA records simultaneously via REST), global privacy disable → 403
+CAMERA_PRIVACY_BLOCKED + dead shutter, 20/20 launch/close cycles, 10/10 SIGKILL
+recoveries with fresh ashpd OpenPipeWireRemote reacquisition, clean mic release,
+no stale ISP workers.
+
+Persisted fixes: camera-runtime boot-ordering cycle-fix drop-in (verified on boot
+#3), touch-injector persistence unit (append-only taps, FTL focus activation),
+http-bridge flatpak-paths ReadWritePaths=/var/lib/flatpak drop-in (remote-ls 3176
+apps survived reboot). Device==repo bridge hashes verified post-boot: media_store.py
+efe9fc03…, bridge.py 7549ec1a…, api.py a12ee0b4…. Committed to repo under
+`tools/s10plus/m16/`.
+
+Reboots=2 (Dec 25 22:01 unintentional hardware watchdog; Dec 26 02:54 intentional
+recovery after rec7 dirty-overlay refusal), TWRP flashes=0. Snapshot launch via
+direct systemd-run User=nuxel units (pwa-host FIFO launcher broken even on fresh
+boot — documented). Sink volume resets to 35% every boot (manual 100% set; recurring
+regression, candidate persistence fix).
+
+Post-boot #3 defect cluster escalated per three-approaches rule: rear_wide 60fps
+portal starvation (mux_state=null on CIS_CLK3/DFTMUX3; healed via calibration
+profile fps 60→30 workaround), front_aux total death (/dev/video3 csis-17090000,
+zero frames portal+REST), rear_tele post-boot frame stall (rec8 4.258 s; boot-default
+lease near-dead frames=63/440.9s), Snapshot portal-mic acoustic regression.
+
+Mission 12 daylight optical qualification remains deferred/inherited-unresolved,
+recorded separately. Mission 17 untouched — STOP at Mission 16 boundary. PR #126
+open/unmerged.

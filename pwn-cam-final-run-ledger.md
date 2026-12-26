@@ -3248,3 +3248,146 @@ video playback stalls in the long-lived WebKitGTK WebProcess).  See
   36636a91…).
 - Lifecycle: 20/20 start-stop, 10/10 consumer-kill reconnect, five-sensor
   smoke. Reboots 0, flashes 0.
+
+# 2026-12-25/26 Mission 16 finalization run (independent Snapshot camera)
+
+Nighttime execution Dec 25 → Dec 26 ~06:30 CET. Canonical acceptance record:
+`docs/camera/mission16-independent-camera-acceptance.md`. Verdict MISSION_16_PASS.
+
+## 2026-12-25 evening — gate 02 graphical Nuxtore Software workflow
+
+- Flatpak 1.16.6 / bwrap 0.12.0 (setuid=false, user namespaces OK). Catalog via REST
+  remote-ls: 3175→3176 apps after bridge drop-in `ReadWritePaths=/var/lib/flatpak`.
+- Snapshot search through Stevia OSK; AppStream metadata correct; icon sha f10f5a81
+  byte-identical; install → installed-state detection → drawer refresh → launcher icon.
+- Graphical launch → window "Camera" act=1. UI uninstall tx 7e58b673 (media preserved);
+  UI reinstall tx 2bf47f98. Registry augmentation org.gnome.Snapshot Camera 📦 native.
+
+## 2026-12-25 19:13–21:28 — five-sensor photo/video matrix + sync (boot #2)
+
+- Photos 1080x1920 EXIF Software=org.gnome.Snapshot Model=Nuxel-Camera on all five
+  sensors: #16 rear_main sha a9fa24a3…, #17 rear_wide sha 94edcb24… (Gallery byte-identity),
+  #18 mislabeled extra, #19 rear_tele sha d2003b9c… (RMSE 1305.2 vs wide = distinct optics),
+  #20 front_main dark flash-tap race sha 029b85b7…, #21d/#22f front_aux dark + flash sha
+  121ea235…/a6b9f46d… (flash response RMSE 936.8).
+- Videos: rear_main M15 clips 131.27 s / 130.22 s ≥60 s, motion all_std 1.178/1.066;
+  rear_wide #23vid 15.62 s h264@60+mp3 mic max −16.7 (beep captured), #24 26.32 s;
+  rear_tele #25vid 30.51 s representative 30-s recording, beep −17.6; front_main #26vid
+  19.99 s mic −17.8 screen-white flash +1.30; front_aux #27vid 20.83 s mic −17.0 flash +3.58.
+- Sync clips: rear_main 21-21-59 57.36 s beeps in audio (t=12.900/44.920) but zero video
+  edges (night-frozen-dark, panel faces away → rear sync unmeasurable at night); front_aux
+  21-27-09 57.63 s h264@24+mp3, beeps t=12.360/44.890 vs YAVG rising edges +5.87/+5.97 →
+  OFFSET1 +0.930 s, OFFSET2 +0.353 s, DRIFT −0.577 s over 32.53 s (~1.8%) — genuine
+  correlated physical events (emission/confirmation skew 2–9 ms; mpv window-confirm polling
+  adds seconds).
+
+## 2026-12-25 22:01 — reboot #1 UNINTENTIONAL hardware watchdog
+
+Load ~13–15 stall; "watchdog did not stop!"; no panic logged. Recorded honestly.
+
+## 2026-12-25 23:45 → 2026-12-26 00:16 — orphan recovery + live-rec3
+
+- Orphan `Recording from 2026-12-25 23-45-44.854100.mp4` sha 971a3162… VALIDATED:
+  h264@60+mp3, 1389.36 s = 23 min 09 s, 114.9 MB, moov at tail (413232 B ends exactly at
+  EOF — earlier "moov-less" diagnosis wrong/transient), full sequential decode RC=0 clean,
+  audio mean −40.2 max 0.0 dB full-scale event; first-60 s motion all_std 0.021 baseline
+  21.99 (~9 fps effective night rate).
+- live-rec3 `Recording from 2026-12-26 00-16-08.755637.mp4` sha f12847d4… 28.18 s finalized
+  PRE-reboot (mtime before 02:54): mic start sound t=0.03–1.36 peak −17.9 then stall (sink
+  at 35% — weak-speaker hypothesis), frame_motion all_std 0.503 max_dY 2.204 liveness ✓,
+  AE maxed exp=1824 gain=512 baseline 30.31.
+
+## 2026-12-26 02:54 — reboot #2 INTENTIONAL recovery
+
+rec7 `systemctl restart nuxel-camera-runtime` killed live sensor-holder → dirty overlay →
+applier refused ("camera runtime stopped: partial or old overlay, need clean boot"); switch
+service exit 1; entire camera stack dead. Reboot necessary. Boot-critical cycle fix applied
+as service-level drop-in `/etc/systemd/system/nuxel-camera-runtime.service.d/00-cycle-fix.conf`
+(clears After=multi-user.target breaking multi-user→provider→runtime→multi-user cycle);
+backups /root/m16/backup-bootunits/.
+
+## 2026-12-26 ~03:00 — boot #3 (first with cycle-fix drop-in): FULL SUCCESS
+
+Runtime ACTIVE auto-bound all five sensors at boot; provider did not auto-start (inactive) →
+manual `systemctl start nuxel-camera-provider`; owner.json leased rear_tele by default.
+phoc holds /dev/input/event12 at boot ✓; touch-injector/bridge/wayland/audio-session active.
+Sink volume resets to 35% EVERY BOOT → set 100% via pactl as nuxel (recurring regression,
+candidate persistence fix).
+
+## 2026-12-26 03:10–04:43 — post-boot photo/video capture + defect cluster
+
+- rec8 rear_tele `Recording from 2026-12-26 03-10-17.834239.mp4` sha b899387a… 4.258 s
+  finalized via retry stop tap (start click −17.7 + ambient −33.1; beep ~6.6 s missed —
+  data ends ≈128 frames @30fps buffer-pool exhaustion). Boot-default lease near-dead:
+  provider stats frames=63 in 440.9 s fps=0.1. Explicit switch@rear_tele restores photos.
+- Photos post-boot: #23 rear_tele 03-55-31 sha 869bc7c9…, #24 front_main 03-56-58 sha
+  59dbc9ba…, #25 rear_main 04-30-19 sha a6ac97f5…, #26 rear_wide 04-43-16 sha f52feb38…
+  (via 30 fps workaround). front_aux: none post-boot (dead).
+- rear_wide 60fps portal starvation: three approaches all dead (gate06 03:17 switch, fresh
+  W1 ~04:11, W2 provider restart while leased — mux_state=null on CIS_CLK3/DFTMUX3).
+  Workaround: calibration profile s5k3p9-rear-ultrawide.json fps 60→30 (backup
+  /root/m16/backup-calibration-s5k3p9.json) → photo ✓, video bursty. Pre-reboot 60fps was
+  fine (live-rec3 h264@60 continuous; orphan 23 min @60 clean decode). Suspect m21-era
+  DMA-BUF export/60fps lifecycle path after watchdog boot. Pattern: broken roles use odd
+  vnodes /dev/video1 + /dev/video3 with own CSIS/mux ending mux_state=null; working roles
+  /dev/video0, /dev/video2 (+front_main node) get mux_state 1/0.
+- front_aux total death (S5K4HA /dev/video3 csis-17090000 subdev6): three approaches dead
+  (T5 switch, F2 longer settle+double tap, F3 fresh generation cycle). Zero frames portal
+  AND REST (0-byte .part, recorder_finalize_timeout). Pre-reboot fully working. Escalated.
+
+## 2026-12-26 ~02:27–05:24 — CameraPWA REST + Snapshot rear_wide long captures
+
+- P8 identity isolation ✓: Snapshot camera revoked → shutter dead (before=22 after=22) WHILE
+  org.nuxel.CameraPWA records via REST simultaneously; stop with recording_id finalized
+  `/var/lib/nuxel/media/videos/Nuxel Camera/nuxel-20261226T022731Z-433822a7d7.mp4` sha
+  38d69773… = 304.53 s h264 1080x1920 + aac@48k (start click −16.9 dB t=0, ambient bursts
+  every ~61 s, audio ends t=245 s; beep at t≈6 missed). gate06 harness bug fixed: stop
+  requires `recording_id` not app_id (api.py:1633); repo gate06.sh patched.
+- Snapshot rear_wide @30fps workaround `Recording from 2026-12-26 05-23-39.646066.mp4` sha
+  750e261b… = 88.14 s finalized (SIGTERM teardown wrote moov — tap stop did NOT toggle);
+  h264 nb_frames=4 bursty + mp3@44100 continuous 3374 frames/88 s, mean −42.8 max −17.0 dB,
+  start click captured acoustically; beeps t≈25/65 missed despite verified playback.
+
+## 2026-12-26 ~06:25 — mic discrimination test (decisive)
+
+Concurrent with Snapshot rear_wide recording (beeps played t≈8/25 s, pw-play rc=0 both),
+direct Pulse capture /tmp/sidecar.wav mean −20.4 dB **max −0.0 dB full-scale beeps captured
+on physical mic** → speaker+mic+Pulse source fully functional post-boot at 100% volume.
+Snapshot portal-mic stream captures start click but misses beeps that verifiably reach the
+mic; CameraPWA REST same ~61 s burst pattern. Pre-reboot Snapshot captured beeps throughout
+clips (−16..−18 dB). Post-boot #3 mic acoustic regression escalated as cluster part.
+
+## 2026-12-26 — gate 06 battery P0–P14 (boot #3, rear_wide leased) — COMPLETE
+
+P0 baseline; permd show: camera granted IMPLEMENTED_NOT_DEPLOYED partial, delegates
+NOT_SUPPORTED_ON_DEVICE, mic NEEDS_OWNER_TEST. P2 camera revoked → denial enforced (before=
+after=22). P5/P6 mic deny/restore → portal/WirePlumber BYPASS documented honestly (real
+boundary DAC /dev/snd/*). P7 live revocation mid-recording freezes file growth 42047→42047.
+P8 identity isolation ✓. P9 global disable ✓ → Snapshot shutter dead + CameraPWA record/start
+403 CAMERA_PRIVACY_BLOCKED; restore blocked=false. P10 privacy indication surfaces documented
+(S10+ has no notification LED hardware — indication = error code + privacy json state).
+P11 20/20 launch/close cycles ✓. P12 10/10 SIGKILL recoveries with fresh ashpd
+OpenPipeWireRemote reacquisition ✓✓. P13 clean mic release ✓. P14 worker audit: single
+runtime+ISP pair alive, no stale workers; owner.json consistent.
+
+## 2026-12-26 — gate 07 persistence + regressions — COMPLETE
+
+Bridge drop-in shipped+run+verified (remote-ls 3176 apps post-reboot ✓). Device==repo bridge
+hashes verified: media_store.py efe9fc03…, bridge.py 7549ec1a…, api.py a12ee0b4… ==
+services/nuxel-bridge/src/ identical. M14 gallery REST regressions ✓ (camera-list, `id=`
+param not capture_id=, photo sha byte-identity #17, video Range→206 #25vid, thumbnail
+video-only design, CORS preflight 204, ?t= token → 200 full bytes). M13 regressions = gate06
+P2–P7 overlap. M15 record regression = gate06 P8/P9 + 304.53 s REST capture + 88.14 s
+Snapshot capture.
+
+## 2026-12-26 ~06:55 — finalization
+
+Acceptance doc rewritten → MISSION_16_PASS (canonical). tools/s10plus/m16/ committed
+(systemd drop-ins + touch-inject-persist unit + full harness). Representative media scp'd to
+local /tmp/m16shots/ (9 photos, 12 videos incl. 23-min orphan, 88 s Snapshot, 304 s REST);
+private media outside Git. Reboots=2 (1 unintentional watchdog + 1 intentional recovery),
+flashes=0. PR #126 open/unmerged. Snapshot launch recipe: direct systemd-run User=nuxel units
+(pwa-host FIFO launcher broken even on fresh boot #3 — registry hypothesis, documented).
+STOP at Mission 16 boundary; Mission 17 untouched.
+
+**Verdict:** MISSION_16_PASS.

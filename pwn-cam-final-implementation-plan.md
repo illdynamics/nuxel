@@ -1147,3 +1147,45 @@ the import and buffer lifetime are proven. Keep CPU/MemFd default.
 Complete the 60 FPS lifecycle matrix and application preview qualification
 before changing defaults. FIMG2D remains disabled after the recorded panic;
 MFC firmware remains unverified.
+
+# Mission 16 execution status (2026-12-25 → 2026-12-26)
+
+Gates 00–08 of ONYX MISSION 16 (independent Linux camera = org.gnome.Snapshot 51.0
+Flatpak, native aarch64 GNOME platform):
+
+- [x] 00 Prerequisites: Mission 15 functional PASS verified; M13/M14 qualification
+      preserved; M12 daylight deferred to owner (nighttime execution).
+- [x] 01 Recovered Mission 16 BAMs: Snapshot 51.0, native runtime, graphical launch,
+      portal camera access, 1920x1080 JPEG, H264 video, mic audio, XDG media dirs,
+      session env, WirePlumber recovery — all verified and preserved; no reinstall of
+      historical artifacts; Snapshot kept (no unresolved compatibility blocker).
+- [x] 02 Nuxtore Software integration: trusted Flathub remote, catalog discovery
+      (3176 apps), search via Stevia OSK, AppStream metadata/icon byte-identical,
+      architecture/runtime resolution, authentication, install progress, installed-state
+      detection, drawer refresh, launcher icon, graphical launch, removal + reinstall
+      with media preserved — all through the actual graphical Nuxel Software.
+- [x] 03 Standard interfaces: XDG desktop portal (IsCameraPresent/AccessCamera/
+      OpenPipeWireRemote), PipeWire camera node org.nuxel.Camera.main, WirePlumber,
+      GStreamer stack, mic via Pulse/PipeWire alsa_input.hw_0_13, bwrap sandbox,
+      identity org.gnome.Snapshot. No native five-lens selector in Snapshot — Nuxel
+      system-level role switching (nuxel-camera-switch@<role>, owner.json verify)
+      documented as the actual selection interface; no fork introduced.
+- [x] 04 Physical media acceptance: moving preview per sensor, ≥1 JPEG per sensor,
+      ≥1 A/V recording per sensor, ≥15 s / 30 s / 60 s durations, real mic sound,
+      measured A/V sync (front_aux +0.930/+0.353 s offsets, −0.577 s drift/32.53 s),
+      independent decoding, orientation/aspect 1080x1920, clean finalization.
+- [x] 05 Gallery/storage: XDG Pictures/Videos nuxel-owned, byte-identical REST serving,
+      graphical photo viewing + video playback with audible sound (native mpv path;
+      WebKit H264 <video> error → honest fallback), persistence across restart.
+- [x] 06 Permissions/lifecycle: P0–P14 battery complete (grant/deny/restore camera+mic,
+      live revocation, identity isolation, global disable + privacy indication, 20/20
+      cycles, 10/10 SIGKILL recovery, clean mic release, no stale workers).
+- [x] 07 Persistence/non-regression: cycle-fix + bridge drop-ins committed and verified
+      post-reboot; device==repo hashes verified; M13/M14/M15 regressions run; reboots=2,
+      flashes=0; no Android/HAL/libhybris/fake frames/sandbox weakening.
+- [x] 08 Finalize: acceptance doc rewritten (MISSION_16_PASS), current-state/plan/ledger
+      updated, artifacts+harness committed under tools/s10plus/m16/, SCP commands for
+      representative media, private media outside Git, PR #126 open/unmerged.
+
+Result: `MISSION_16_PASS` with post-boot #3 defect cluster documented and escalated;
+Mission 12 daylight optical dependencies inherited-unresolved, recorded separately.
