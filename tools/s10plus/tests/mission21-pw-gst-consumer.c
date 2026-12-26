@@ -33,6 +33,7 @@ int main(int argc, char **argv) {
     double deadline = now() + strtod(argv[4], &end);
     if (*end || deadline <= now()) return 2;
     gst_init(&argc, &argv);
+    setvbuf(stdout, NULL, _IOLBF, 0);  /* line-buffered: bounded tests grep progress live */
     char desc[512];
     snprintf(desc, sizeof(desc), "pipewiresrc path=%lu num-buffers=%lu ! %sappsink name=sink sync=false max-buffers=4 drop=false",
              node, target, strcmp(argv[1], "nv12") ? "" : "video/x-raw,format=NV12 ! ");
