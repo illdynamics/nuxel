@@ -101,3 +101,14 @@ Remaining CPU reads (not full-frame copies): AE AWB sampled grid
 (`frame_stats_sampled`, 1/64) every 15th frame; integrity marker SHA-256 of
 one real RAW frame ~every 4 s.  No CPU NV12 copy for DMA-BUF-capable
 consumers.
+
+## 2026-12-26 final-finisher source audit (hardware qualification pending)
+
+The accelerated provider can negotiate a plain NV12 MemFd format while RAW
+capture still uses exported DMA-BUFs.  In that combination, the existing
+callback read its unused scratch slot instead of the exported RAW mapping and
+never marked the V4L2 buffer ready to requeue.  The source now reads the
+mapped RAW buffer, releases it only after CPU demosaic, and leaves the
+integrity worker's separate hold in force.  This compatibility path performs
+a CPU demosaic and CPU write into MemFd; it is **not** end-to-end accelerated
+or zero-copy.  Live output and copy counts still require qualification.

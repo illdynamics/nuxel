@@ -122,6 +122,17 @@ static void marker_submit(const uint8_t *raw, size_t len, uint64_t seq, int w, i
     { struct timespec _me_ts; clock_gettime(CLOCK_MONOTONIC, &_me_ts); uint64_t _d = ((uint64_t)_me_ts.tv_sec*1000000000ULL + (uint64_t)_me_ts.tv_nsec) - _ms0; marker_submit_ns += _d; marker_submit_calls++; if (_d > marker_submit_max) marker_submit_max = _d; }
 }
 
+static void marker_shutdown(void) {
+    if (!marker_thread_started) return;
+    pthread_mutex_lock(&marker_mu);
+    marker_stop = 1;
+    pthread_cond_broadcast(&marker_cv);
+    pthread_mutex_unlock(&marker_mu);
+    pthread_join(marker_thread, NULL);
+    marker_thread_started = 0;
+    __atomic_store_n(&marker_hold_idx, -1, __ATOMIC_RELEASE);
+}
+
 static uint8_t c8i(int x) { return x <= 0 ? 0 : (x >= 255 ? 255 : (uint8_t)x); }
 static uint16_t R16(const uint8_t *p) { return (uint16_t)(p[0] | ((uint16_t)p[1] << 8)); }
 
@@ -418,6 +429,7 @@ static int gpu_raw_dmabuf = 0;          /* --dmabuf requested */
 static int gpu_raw_dmabuf_ok = 0;       /* all raw buffers imported */
 static int gpu_raw_dmabuf_fd[GPU_DMABUF_RAW_MAX];
 static uint8_t *gpu_raw_dmabuf_map[GPU_DMABUF_RAW_MAX]; /* cached dmabuf mapping for marker/AE reads */
+static size_t gpu_raw_dmabuf_map_len[GPU_DMABUF_RAW_MAX];
 static GLuint gpu_raw_dmabuf_tex[GPU_DMABUF_RAW_MAX];
 static EGLImageKHR gpu_raw_dmabuf_img[GPU_DMABUF_RAW_MAX];
 static unsigned gpu_raw_dmabuf_pitch = 0;
@@ -881,6 +893,13 @@ static void gpu_retire_fences(void) {
         __atomic_store_n(&gpu_dmabuf_pending[i], 0, __ATOMIC_RELEASE);
     }
 }
+/* A RAW buffer consumed by the CPU fallback has no EGL fence.  Release it
+ * only after the CPU read has finished; the capture thread will requeue it
+ * once the integrity-marker worker has also released its reference. */
+static void gpu_release_cpu_raw(int idx) {
+    if (idx >= 0 && idx < GPU_DMABUF_RAW_MAX)
+        __atomic_store_n(&gpu_dmabuf_pending[idx], 0, __ATOMIC_RELEASE);
+}
 static void gpu_release_slot(int slot){if(slot>=0&&slot<GPUBUF_N)__atomic_store_n(&gpub[slot].in_pipewire,0,__ATOMIC_RELEASE);}
 static struct spa_hook pw_stream_listener;
 
@@ -1039,7 +1058,6 @@ static void pw_on_process(void *userdata) {
     (void)userdata;
     __atomic_add_fetch(&pub_triggers, 1, __ATOMIC_RELAXED);
     if (gpu_enabled) {
-        gpu_retire_fences();
         static __thread int gpu_thread_bound = 0;
         if (!gpu_thread_bound) {
             if (!eglMakeCurrent(gpu_display, EGL_NO_SURFACE, EGL_NO_SURFACE, gpu_context)) {
@@ -1049,6 +1067,7 @@ static void pw_on_process(void *userdata) {
             }
             gpu_thread_bound = 1;
         }
+        gpu_retire_fences();
         unsigned tail = __atomic_load_n(&rawq_tail, __ATOMIC_RELAXED);
         unsigned head = __atomic_load_n(&rawq_head, __ATOMIC_ACQUIRE);
         if (tail == head) return;
@@ -1064,13 +1083,17 @@ static void pw_on_process(void *userdata) {
         if (buf->n_datas < (gpu_dmabuf_negotiated ? 2 : 1) || buf->datas[0].chunk == NULL ||
             (gpu_dmabuf_negotiated && buf->datas[1].chunk == NULL)) {
             pw_stream_queue_buffer(pw_stream, b);
+            gpu_release_cpu_raw(rawq[rs].v4l2_idx);
             __atomic_store_n(&rawq_tail, tail + 1, __ATOMIC_RELEASE);
             return;
         }
         if (!gpu_dmabuf_negotiated) {
             struct spa_data *d = &buf->datas[0];
-            if (d->data && d->chunk) {
-                demosaic_nv12_scaled(rawq[rs].data, gpu_raw_w * 2, (uint8_t *)d->data,
+            int vi = rawq[rs].v4l2_idx;
+            const uint8_t *raw = vi >= 0 && vi < GPU_DMABUF_RAW_MAX
+                ? gpu_raw_dmabuf_map[vi] : rawq[rs].data;
+            if (d->data && d->chunk && raw) {
+                demosaic_nv12_scaled(raw, gpu_raw_w * 2, (uint8_t *)d->data,
                                      gpu_raw_w, gpu_raw_h, pub_ow, pub_oh, gpu_rot, gpu_mirror);
                 d->chunk->offset = 0; d->chunk->stride = pub_ow;
                 d->chunk->size = (uint32_t)((size_t)pub_ow * pub_oh * 3 / 2);
@@ -1080,6 +1103,7 @@ static void pw_on_process(void *userdata) {
                 if (r == 0) { __atomic_add_fetch(&pub_queued, 1, __ATOMIC_RELAXED); gpu_copy_pub++; }
                 else { gpu_dropped++; }
             } else pw_stream_queue_buffer(pw_stream, b);
+            gpu_release_cpu_raw(vi);
             __atomic_store_n(&rawq_tail, tail + 1, __ATOMIC_RELEASE);
             return;
         }
@@ -1087,6 +1111,7 @@ static void pw_on_process(void *userdata) {
         for (int i = 0; i < GPUBUF_N; i++) if (gpub[i].fd == buf->datas[0].fd) { gslot = i; break; }
         if (gslot < 0) {
             pw_stream_queue_buffer(pw_stream, b);
+            gpu_release_cpu_raw(rawq[rs].v4l2_idx);
             __atomic_store_n(&rawq_tail, tail + 1, __ATOMIC_RELEASE);
             return;
         }
@@ -1094,7 +1119,11 @@ static void pw_on_process(void *userdata) {
             ? gpu_render_slot_dmabuf(rawq[rs].v4l2_idx, rawq[rs].serial, rawq[rs].pts, gslot)
             : gpu_render_slot(rawq[rs].data, rawq[rs].serial, rawq[rs].pts, gslot);
         if (rrc != 0) {
+            /* A failed render may still have submitted GPU reads.  Complete
+             * them before returning the capture buffer to V4L2. */
+            if (rawq[rs].v4l2_idx >= 0) glFinish();
             pw_stream_queue_buffer(pw_stream, b);
+            gpu_release_cpu_raw(rawq[rs].v4l2_idx);
             __atomic_store_n(&rawq_tail, tail + 1, __ATOMIC_RELEASE);
             return;
         }
@@ -1106,6 +1135,13 @@ static void pw_on_process(void *userdata) {
         if (gpu_fence_supported) {
             void *nf = gpu_fence_create();
             int vi = rawq[rs].v4l2_idx;
+            if (!nf) {
+                /* Fence creation can fail at runtime even when the EGL
+                 * extension was advertised.  Finish synchronously before
+                 * releasing the RAW capture buffer or publishing output. */
+                glFinish();
+                gpu_release_cpu_raw(vi);
+            }
             if (vi >= 0 && vi < GPU_DMABUF_RAW_MAX) {
                 /* dmabuf mode: fence guards the V4L2 driver buffer (and the
                  * consumer's view) until the render has completed. */
@@ -1124,9 +1160,13 @@ static void pw_on_process(void *userdata) {
                 return;
             }
         } else if (gpu_finish_frame(gslot) != 0) {
+            if (rawq[rs].v4l2_idx >= 0) glFinish();
             pw_stream_queue_buffer(pw_stream, b);
+            gpu_release_cpu_raw(rawq[rs].v4l2_idx);
             __atomic_store_n(&rawq_tail, tail + 1, __ATOMIC_RELEASE);
             return;
+        } else {
+            gpu_release_cpu_raw(rawq[rs].v4l2_idx);
         }
         unsigned pitch = (pub_ow + 63) & ~63u, ch = (pub_oh + 1) / 2;
         for (int i = 0; i < 2; i++) {
@@ -1358,13 +1398,22 @@ static void pw_publisher_stop(void) {
      * the context on this thread briefly to destroy the images/textures). */
     if (gpu_enabled && gpu_display != EGL_NO_DISPLAY && gpu_context != EGL_NO_CONTEXT) {
         if (eglMakeCurrent(gpu_display, EGL_NO_SURFACE, EGL_NO_SURFACE, gpu_context)) {
+            /* The data loop has stopped, but its last render may still be in
+             * flight.  Finish before destroying imported capture storage. */
+            glFinish();
+            for (unsigned i = 0; i < GPU_DMABUF_RAW_MAX; i++) {
+                if (gpu_dmabuf_fence[i]) { gpu_fence_destroy(gpu_dmabuf_fence[i]); gpu_dmabuf_fence[i] = NULL; }
+            }
+            for (unsigned i = 0; i < GPU_RAW_TEX_N; i++) {
+                if (gpu_rawtex_fence[i]) { gpu_fence_destroy(gpu_rawtex_fence[i]); gpu_rawtex_fence[i] = NULL; }
+            }
             for (unsigned i = 0; i < gpu_raw_dmabuf_n && i < GPU_DMABUF_RAW_MAX; i++) {
                 if (gpu_raw_dmabuf_tex[i]) { glDeleteTextures(1, &gpu_raw_dmabuf_tex[i]); gpu_raw_dmabuf_tex[i] = 0; }
                 if (gpu_raw_dmabuf_img[i] && gpu_raw_dmabuf_img[i] != EGL_NO_IMAGE_KHR && eglDestroyImageKHR) {
                     eglDestroyImageKHR(gpu_display, gpu_raw_dmabuf_img[i]);
                     gpu_raw_dmabuf_img[i] = EGL_NO_IMAGE_KHR;
                 }
-                if (gpu_raw_dmabuf_map[i]) { munmap(gpu_raw_dmabuf_map[i], (size_t)gpu_raw_w * (size_t)gpu_raw_h * 2); gpu_raw_dmabuf_map[i] = NULL; }
+                if (gpu_raw_dmabuf_map[i]) { munmap(gpu_raw_dmabuf_map[i], gpu_raw_dmabuf_map_len[i]); gpu_raw_dmabuf_map[i] = NULL; gpu_raw_dmabuf_map_len[i] = 0; }
                 if (gpu_raw_dmabuf_fd[i] >= 0) { close(gpu_raw_dmabuf_fd[i]); gpu_raw_dmabuf_fd[i] = -1; }
             }
             eglMakeCurrent(gpu_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -1587,6 +1636,13 @@ static double mono_now(void) {
 static int v4l2_recycle(int fd, const char *dev, void **m, size_t *l,
                         unsigned char *queued, struct v4l2_requestbuffers *r,
                         int iw, int ih) {
+    /* A fresh REQBUFS allocation would invalidate the exported RAW fds and
+     * their EGLImages.  Keep the old generation intact for orderly teardown;
+     * the provider supervisor can then create fresh exports and imports. */
+    if (gpu_raw_dmabuf) {
+        fprintf(stderr, "isp: RAW dmabuf capture requires a fresh engine generation for V4L2 recycle\n");
+        return -1;
+    }
     unsigned t = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     ioctl(fd, VIDIOC_STREAMOFF, &t); /* idempotent safety */
     for (unsigned i = 0; i < r->count && i < 64; i++) {
@@ -1789,7 +1845,11 @@ int main(int argc, char **argv) {
                 /* The exported dmabuf maps cached (unlike the write-combining
                  * V4L2 mmap), so the integrity hash / AE reads are ~10x faster. */
                 gpu_raw_dmabuf_map[i] = mmap(NULL, b.length, PROT_READ, MAP_SHARED, eb.fd, 0);
-                if (gpu_raw_dmabuf_map[i] == MAP_FAILED) gpu_raw_dmabuf_map[i] = NULL;
+                if (gpu_raw_dmabuf_map[i] == MAP_FAILED) {
+                    gpu_raw_dmabuf_map[i] = NULL;
+                    fprintf(stderr, "camera-gpu: RAW dmabuf CPU fallback mapping failed idx=%u; dmabuf disabled\n", i);
+                    gpu_raw_dmabuf = 0;
+                } else gpu_raw_dmabuf_map_len[i] = b.length;
                 if (f.fmt.pix.bytesperline > gpu_raw_dmabuf_pitch) gpu_raw_dmabuf_pitch = f.fmt.pix.bytesperline;
                 gpu_raw_dmabuf_n = i + 1;
             } else {
@@ -1815,7 +1875,7 @@ int main(int argc, char **argv) {
     if (!scratch || !nv12) { fprintf(stderr, "alloc failed\n"); cleanup_v4l2(fd, m, l, r.count); return 1; }
 
     if (marker_path && marker_path[0] && !marker_thread_started) {
-        if (pthread_create(&marker_thread, NULL, marker_worker, NULL) == 0) { marker_thread_started = 1; pthread_detach(marker_thread); }
+        if (pthread_create(&marker_thread, NULL, marker_worker, NULL) == 0) marker_thread_started = 1;
     }
     uint64_t frames = 0, gaps = 0, converted = 0, src_frames = 0; int last_seq = -1;
     double t0 = 0;
@@ -1858,6 +1918,10 @@ int main(int argc, char **argv) {
             if (active) {
                 idle_since = mono_now();
                 if (!streaming) {
+                    if (gpu_raw_dmabuf) {
+                        fprintf(stderr, "isp: RAW dmabuf idle reacquisition requires fresh engine generation\n");
+                        break;
+                    }
                     /* Consumer relinked after an idle hardware power-down.
                      * Every in-generation STREAMON trick fails on this driver
                      * (observed live); what demonstrably works is a full V4L2
@@ -1950,6 +2014,7 @@ int main(int argc, char **argv) {
         }
         eagain = 0; timeouts = 0;
         queued[b.index] = 0;
+        int held_for_gpu = 0;
         if (stop) { if (ioctl(fd, VIDIOC_QBUF, &b) == 0) queued[b.index] = 1; break; }
         if (last_seq >= 0 && (int)b.sequence > last_seq + 1)
             gaps += (unsigned)((int)b.sequence - last_seq - 1);
@@ -1997,6 +2062,13 @@ int main(int argc, char **argv) {
                 }
                 gpu_aens += gpu_clock_ns() - t_c1;
                 if (frames == 0) t0 = mono_now();
+                /* Publish ownership before the PipeWire trigger: the data
+                 * loop can finish this frame before the capture thread gets
+                 * past push_gpu_slot_idx(). */
+                pending_v4l2[b.index] = b;
+                pending_valid[b.index] = 1;
+                __atomic_store_n(&gpu_dmabuf_pending[b.index], 1, __ATOMIC_RELEASE);
+                held_for_gpu = 1;
                 pw_publisher_push_gpu_slot_idx(b.sequence,
                     (int64_t)b.timestamp.tv_sec * 1000000000 + (int64_t)b.timestamp.tv_usec * 1000, (int)b.index);
                 frames++;
@@ -2041,17 +2113,13 @@ int main(int argc, char **argv) {
             frames++;
             }
         }
-        if (gpu_raw_dmabuf && b.index < GPU_DMABUF_RAW_MAX) {
-            /* The driver buffer stays leased to the GPU until its render
-             * fence signals (cleared by the data-loop thread) so the DMA
-             * write cannot race the shader read. */
-            pending_v4l2[b.index] = b;
-            pending_valid[b.index] = 1;
-            __atomic_store_n(&gpu_dmabuf_pending[b.index], 1, __ATOMIC_RELEASE);
-        } else {
+        if (!held_for_gpu) {
             if (ioctl(fd, VIDIOC_QBUF, &b) == 0) queued[b.index] = 1; else break;
         }
     }
+    /* The marker worker may still be reading a captured RAW mapping.  Join
+     * it before the publisher releases exported DMA-BUF maps and EGL imports. */
+    marker_shutdown();
     pw_publisher_stop();
     double t1 = mono_now();
     double wall = frames > 0 ? (t1 - t0) : 0.0;

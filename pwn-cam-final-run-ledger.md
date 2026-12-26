@@ -3391,3 +3391,37 @@ flashes=0. PR #126 open/unmerged. Snapshot launch recipe: direct systemd-run Use
 STOP at Mission 16 boundary; Mission 17 untouched.
 
 **Verdict:** MISSION_16_PASS.
+
+## 2026-12-26 — Mission 21 final-finisher offline continuation
+
+Fetched `origin/cs/pwn-cam-final`; local and remote HEAD `022e6aa6`.
+Preserved pre-existing uncommitted mission files. Corrected the MemFd fallback
+RAW source and V4L2 reference release, bound EGL before fence retirement, and
+joined the integrity worker before RAW unmap. `git diff --check` passed;
+provider unit suite: 14 run, 10 passed, 4 skipped. C build, deployment and
+physical qualification remain pending exclusive handset ownership. No reboot,
+flash, camera test or service restart occurred in this continuation.
+
+## 2026-12-26 — Mission 21 RAW lifecycle safety candidate
+
+Fetched integration: local/remote `022e6aa6`. The PRE24C worktree appended
+its controlling §39 matrix during this run; it keeps existing modes preserved
+and all new rows physically unqualified. Only existing modes are in this work.
+The current provider is active on rear_wide with an idle STREAMOFF log and
+no observed camera consumer; this is a read-only observation, not an idle
+reacquisition PASS. Source now prevents in-generation V4L2 recycle with
+stale RAW exports/EGL imports, drains GPU work before teardown, and unmaps
+the exported length. The resulting bounded provider generation restart is a
+safety fallback, not a seamless-reconnect qualification. The existing
+MemFd/fence/marker corrections remain in the candidate.
+
+Target build from stdin succeeded without installing or running it:
+`/tmp/nuxel-isp-m21-candidate` SHA-256
+`031947ef7b3650809996726f42ff9484216b5ab18e44a3a7dbf4be802c`;
+installed ISP remains `1ccacdef33a0f0ff172d71fbca8d8ad32628abcc4fe469a01611b327a4c180cc`.
+Source SHA-256 `2897e3f04dd262bc855d70a054b3e54642fc0d6556b82c86a6e12f8f9a292566`.
+Provider unit tests: 10 passed, 4 skipped (missing host GI); `git diff --check`
+passed. Exclusive handset ownership is still unconfirmed, so no camera test,
+service restart, deployment, reboot or flash was performed here. Revised
+Mission 21 remains BLOCKED; M22_READY=NO. Hardware codecs are
+`DEFERRED_OUTSIDE_CAMAGEDDON` under R4.

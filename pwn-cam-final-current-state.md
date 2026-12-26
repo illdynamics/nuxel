@@ -2055,3 +2055,18 @@ lease near-dead frames=63/440.9s), Snapshot portal-mic acoustic regression.
 Mission 12 daylight optical qualification remains deferred/inherited-unresolved,
 recorded separately. Mission 17 untouched — STOP at Mission 16 boundary. PR #126
 open/unmerged.
+
+## Mission 21 final-finisher source audit — 2026-12-26
+
+Fetched integration HEAD `022e6aa6`. Historical direct GPU/RAW DMA-BUF results
+remain valid for the prior artifact. The current MemFd fallback source had a
+RAW ownership defect; a correction awaits build and handset qualification.
+Accelerated idle V4L2 recycle still needs RAW export/EGL import renewal.
+The 2026-12-26 candidate now prevents in-generation RAW DMA-BUF recycle,
+finishes GPU work before teardown, and unmaps the actual exported length.
+It built on the handset to `/tmp/nuxel-isp-m21-candidate` (SHA-256
+`031947ef7b3650809996726f42ff9484216b5ab18e44a3a7dbf4be802c`),
+but is not installed. Exclusive handset ownership has not been confirmed;
+no camera test or service restart occurred in this continuation. Idle
+reacquisition and the revised Mission 21 gates remain BLOCKED/PENDING.
+Under R4, hardware codec work is `DEFERRED_OUTSIDE_CAMAGEDDON`.

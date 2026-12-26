@@ -276,3 +276,16 @@ Not complete for `MISSION_21_PASS`: FIMG2D (unsafe, unchanged), MFC encoder
 (no qualified firmware), full five-sensor/application visual acceptance,
 60-min load, and the remaining lifecycle matrix (app close/reopen,
 recording start/stop, 30/60 transitions, 600 s run).
+
+## 2026-12-26 final-finisher qualification status
+
+The historical direct GPU and RAW DMA-BUF measurements above remain valid
+for their installed artifact. The current source has a newly corrected
+MemFd fallback ownership defect and marker-worker teardown; this revision
+has been built as an uninstalled candidate, not deployed. Graphical GTK/PWA/Snapshot acceptance,
+idle GPU reacquisition and the 600-second load remain pending. The revised
+scope cannot be marked PASS on the historical direct tests alone.
+
+Under owner-approved R4, MFC encoding and hardware decoding are
+`DEFERRED_OUTSIDE_CAMAGEDDON`, not Mission 21 gates. The older broader-contract
+list above is historical. The candidate still needs physical qualification.

@@ -1189,3 +1189,12 @@ Flatpak, native aarch64 GNOME platform):
 
 Result: `MISSION_16_PASS` with post-boot #3 defect cluster documented and escalated;
 Mission 12 daylight optical dependencies inherited-unresolved, recorded separately.
+
+## Mission 21 final-finisher continuation
+
+- Qualify the corrected RAW DMA-BUF / MemFd ownership path.
+- Renew RAW exports and EGL imports during accelerated idle reacquisition.
+- Run graphical, five-sensor, lifecycle, sustained-load and privacy gates with
+  exclusive handset ownership.
+- Keep M22 hardware encoding and new modes, M12 optics, and later media
+  acceptance in their assigned missions.

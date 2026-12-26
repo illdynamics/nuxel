@@ -99,3 +99,16 @@ Measured after fixes (rear_wide 60 fps, zero-copy `--dmabuf`):
 Still open: app close/reopen (10), recording start/stop (10), 30/60
 transitions, lens transitions, 600 s high-load run; no claim of permanent
 fix for the full matrix beyond the measured cycles above.
+
+## 2026-12-26 final-finisher source audit
+
+The MemFd fallback had a second, independent capture-ring starvation path:
+when RAW DMA-BUF export remained enabled, CPU fallback consumed the wrong
+scratch pointer and left `gpu_dmabuf_pending` set forever.  A source fix now
+uses the exported RAW mapping and releases that pending reference after the
+CPU read.  No live regression result is claimed yet.
+
+The current idle-resume `v4l2_recycle` closes and remaps capture buffers, but
+does not recreate RAW exports or EGL imports.  The accelerated idle shutdown
+and reacquisition gate therefore remains open; stale imports must be removed
+before this path can be qualified.
