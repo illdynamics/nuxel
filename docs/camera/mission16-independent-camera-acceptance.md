@@ -360,4 +360,4 @@ via 30fps workaround; front_aux total death; rear_tele stall; mic acoustic regre
 documented and escalated above. Mission 12 daylight optical dependencies recorded
 separately as inherited, unresolved.
 
-Commit SHA: see run-ledger entry for 2026-12-26 Mission 16 finalization (this commit).
+Commit SHA: 112180f4 (cs/pwn-cam-final, this finalization commit; see run-ledger entry "2026-12-25/26 Mission 16 finalization run").
