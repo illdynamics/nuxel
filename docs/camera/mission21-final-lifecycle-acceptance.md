@@ -232,3 +232,15 @@ Open: determine why a completed MemFd consumer leaves the producer Format
 latched and a later link in `init`; compare DMA-BUF control and both mixed
 orders, then implement and deploy a source correction and rerun all affected
 gates. MemFd compatibility and the full 18-gate matrix remain unqualified.
+
+### R7 DMA-BUF control on the recovered generation
+
+Two consecutive unfiltered one-buffer GStreamer clients used actual
+`video/x-raw(memory:DMABuf)` caps and both reached EOS (`rc=0`) on the same
+node 54. Their logs are `/tmp/m21-r7-dma-1.log` and `-2.log` on the handset.
+After both exited, the producer node returned to `suspended`, its Format
+parameter cleared, and rear CSIS suspended after the idle interval. The
+MemFd first client, by comparison, left the producer `running` with Format
+latched after EOS; that is the earliest observed state divergence. This
+narrows the correction to MemFd teardown/ownership or producer activation,
+without yet proving which callback retains that state.
