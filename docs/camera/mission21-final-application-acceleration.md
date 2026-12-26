@@ -16,3 +16,8 @@ GTK, PWA, independent Snapshot and other consumers still need measured
 negotiated buffer types, visible preview, photo, recording and shutdown
 results from the updated artifact. Historical direct `pipewiresrc` evidence
 does not establish graphical acceptance.
+## 2026-12-26 R4 live checkpoint
+
+The verified ISP candidate was deployed (SHA-256 `031947ef7b3650809996726f42ff9484216b5ab18e44a3a7dbf4be78c4be802c`). A fresh generic PipeWire client consumed 60 DmaBuf buffers, but a client connecting after idle STREAMOFF received none. This does not qualify GTK, PWA or Snapshot graphical preview, photo or recording. Their buffer negotiation, visible FPS and application-side copies remain PENDING. Preserve the existing supported fallback and authorization paths; do not infer universal zero-copy from the generic client result.
+Status: live ISP deployed; graphical application acceptance pending.
+

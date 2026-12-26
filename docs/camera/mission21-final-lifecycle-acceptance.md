@@ -1,13 +1,13 @@
 # Mission 21 — final accelerated lifecycle acceptance
 
-Status: pending exclusive handset qualification.
+Status: live candidate deployed; mandatory revised gates remain open.
 
 Historical evidence retained in the accelerated pipeline and 60 FPS
 investigation documents: 20 direct start/stop cycles, 10 forced consumer
 reconnect cycles, five-sensor smoke and a 60-second full-rate rear-ultrawide
 direct run. These results precede the final-finisher buffer correction.
 
-Current source corrections awaiting deployment: MemFd fallback RAW ownership,
+Deployed source corrections: MemFd fallback RAW ownership,
 EGL fence retirement after context binding, and integrity worker join before
 RAW map teardown. Teardown now finishes submitted GPU work and destroys
 remaining fences on the owning EGL context before releasing RAW imports. It
@@ -26,9 +26,9 @@ claimed.
 
 | Gate | State | Evidence still needed |
 | --- | --- | --- |
-| 01 GPU acceleration | PASS (historical artifact) | New build parity |
-| 02 Native RAW export | PASS (historical artifact) | New build parity |
-| 03 RAW CPU-copy elimination | PASS (historical artifact) | New build counters |
+| 01 GPU acceleration | PASS | Fresh installed-artifact GPU buffer delivery |
+| 02 Native RAW export | PASS | Fresh installed-artifact export log |
+| 03 RAW CPU-copy elimination | PASS | Fresh installed-artifact `copy_raw=0` |
 | 04 Rear-wide application 60 FPS | BLOCKED | Graphical consumer progression and idle recycle |
 | 05 GTK acceleration | PENDING | Visible preview, copies, photo, recording |
 | 06 PWA acceleration | PENDING | Visible preview, bridge copies, photo, recording |
@@ -49,3 +49,11 @@ Revised scope verdict: `MISSION_21_BLOCKED`. Original broader contract:
 `MISSION_21_IMPLEMENTATION_COMPLETE_PENDING_FINAL_QUALIFICATION` remains
 historical, pending the transferred missions. `MISSION_22_READY=NO` until
 the idle RAW import lifecycle and application starvation are qualified.
+
+## 2026-12-26 R4 live deployment checkpoint
+
+Source `2449fbea` (ISP source SHA-256 `2897e3f04dd262bc855d70a054b3e54642fc0d6556b82c86a6e12f8f9a292566`) was deployed as `/usr/libexec/nuxel/nuxel-isp` SHA-256 `031947ef7b3650809996726f42ff9484216b5ab18e44a3a7dbf4be78c4be802c`. The prior executable and provider/config copies are at `/root/nuxel-camera-rollback/mission21-r4-20261226/` with `SHA256SUMS`. Rollback: copy the saved `nuxel-isp` to a temporary file in `/usr/libexec/nuxel`, verify its SHA-256, atomically rename it to `nuxel-isp`, then restart only `nuxel-camera-provider.service` and check its status. No rollback was needed during this checkpoint.
+
+Fresh provider generation: an authorized `nuxel` PipeWire client consumed 60 buffers with `gst-launch-1.0 pipewiresrc path=69 num-buffers=60 ! fakesink`; exit 0. Publisher negotiated DmaBuf; shutdown counters showed 61 GPU frames, `copy_raw=0`, `copy_pub=0`, `upload=0.000ms`, zero source gaps and zero PipeWire no-buffer events. This is a transport test, not graphical acceptance or a sustained FPS measurement.
+
+After five-second idle STREAMOFF, the same authorized client timed out after nine seconds (`rc=124`, zero delivered buffers). The engine logged `RAW dmabuf idle reacquisition requires fresh engine generation`, then exited safely; the provider restarted it after two seconds, but the client remained linked to the old node. This proves an idle reacquisition defect at the V4L2/export generation to PipeWire node continuity boundary. A permanent fix requires rebuilding RAW exports and EGL imports for the new REQBUFS generation while preserving the linked PipeWire node, or an equivalent reconnect contract. Never reuse old exports. Gates 04 and 12 remain BLOCKED; application, endurance and privacy gates remain PENDING. Gate 16 source/build/install parity is PASS for this ISP artifact only. Gate 17 provider suite: 10 passed, 4 skipped on host; physical ownership regression remains PENDING. M21 revised scope remains `MISSION_21_BLOCKED`; `MISSION_22_READY=NO`. Reboots/flashes: 0/0.

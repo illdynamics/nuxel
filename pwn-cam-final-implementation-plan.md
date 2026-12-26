@@ -1198,3 +1198,6 @@ Mission 12 daylight optical dependencies inherited-unresolved, recorded separate
   exclusive handset ownership.
 - Keep M22 hardware encoding and new modes, M12 optics, and later media
   acceptance in their assigned missions.
+## 2026-12-26 R4 live checkpoint
+
+The verified `2449fbea` ISP was installed with rollback at `/root/nuxel-camera-rollback/mission21-r4-20261226/`. Fresh DmaBuf delivery works; idle STREAMOFF reacquisition loses the linked PipeWire consumer when a fresh engine generation replaces the node. Next correction: retire GPU work on the EGL-owning thread, close old RAW exports/imports, recreate V4L2 buffers and their imports, and resume the existing published node; prove ten idle cycles before application qualification. Preserve all other M21 gates. Hardware codec gates are `DEFERRED_OUTSIDE_CAMAGEDDON` under R4.

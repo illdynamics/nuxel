@@ -112,3 +112,6 @@ The current idle-resume `v4l2_recycle` closes and remaps capture buffers, but
 does not recreate RAW exports or EGL imports.  The accelerated idle shutdown
 and reacquisition gate therefore remains open; stale imports must be removed
 before this path can be qualified.
+## 2026-12-26 R4 installed candidate reproduction
+
+Deployed `2449fbea` candidate SHA-256 `031947ef7b3650809996726f42ff9484216b5ab18e44a3a7dbf4be78c4be802c`. A consumer linked within one second of provider start obtained 60 rear_wide DmaBuf buffers and exited 0. Once the five-second idle STREAMOFF occurred, an identical consumer linked to node 69 but timed out after nine seconds (`rc=124`, zero buffers). The engine detected that the old RAW exports/EGLImages cannot survive REQBUFS and exited the generation. The provider restarted after two seconds, replacing the node and stranding the old link. Fresh capture works; the first failing boundary is idle V4L2 buffer generation renewal coupled to PipeWire node continuity. A safe permanent fix must retire old GPU work and create fresh exports/imports while keeping the consumer's published node available, or establish a real reconnect contract. R4 gate 04/12 BLOCKED; no 60 FPS sustained application PASS.

@@ -289,3 +289,6 @@ scope cannot be marked PASS on the historical direct tests alone.
 Under owner-approved R4, MFC encoding and hardware decoding are
 `DEFERRED_OUTSIDE_CAMAGEDDON`, not Mission 21 gates. The older broader-contract
 list above is historical. The candidate still needs physical qualification.
+## 2026-12-26 R4 installed-artifact checkpoint
+
+ISP source at `2449fbea` was installed on the handset as SHA-256 `031947ef7b3650809996726f42ff9484216b5ab18e44a3a7dbf4be78c4be802c` with exact rollback at `/root/nuxel-camera-rollback/mission21-r4-20261226/`. Fresh rear_wide PipeWire consumption completed 60 buffers with DmaBuf negotiation and `copy_raw=0`, `copy_pub=0`. After idle STREAMOFF, the same authorized consumer timed out without a frame. Thus GPU acceleration and RAW export are preserved on fresh generations, while sustained application and idle reacquisition qualification remains BLOCKED. See final lifecycle acceptance for exact reproduction. Codec capability is `DEFERRED_OUTSIDE_CAMAGEDDON`.

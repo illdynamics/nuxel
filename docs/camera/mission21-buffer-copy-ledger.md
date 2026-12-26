@@ -112,3 +112,6 @@ mapped RAW buffer, releases it only after CPU demosaic, and leaves the
 integrity worker's separate hold in force.  This compatibility path performs
 a CPU demosaic and CPU write into MemFd; it is **not** end-to-end accelerated
 or zero-copy.  Live output and copy counts still require qualification.
+## 2026-12-26 R4 live copy checkpoint
+
+Installed ISP SHA-256 `031947ef7b3650809996726f42ff9484216b5ab18e44a3a7dbf4be78c4be802c`. A fresh rear_wide PipeWire DmaBuf client consumed 60 buffers; on engine exit counters were 61 GPU frames, `copy_raw=0`, `copy_pub=0`, `upload=0.000ms`. These counters describe the sensor-to-PipeWire path only. GTK, PWA and Snapshot application copies and rendering passes remain unmeasured; no end-to-end zero-copy claim. Idle reacquisition currently times out after STREAMOFF, so these are not sustained-rate measurements.

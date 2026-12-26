@@ -2070,3 +2070,6 @@ but is not installed. Exclusive handset ownership has not been confirmed;
 no camera test or service restart occurred in this continuation. Idle
 reacquisition and the revised Mission 21 gates remain BLOCKED/PENDING.
 Under R4, hardware codec work is `DEFERRED_OUTSIDE_CAMAGEDDON`.
+## 2026-12-26 — Mission 21 R4 live deployment (latest)
+
+Deployed `2449fbea` ISP candidate on boot `b7027f27-55d0-4acd-9b78-6b4d45e81b0e`, kernel #18. Installed SHA-256 `031947ef7b3650809996726f42ff9484216b5ab18e44a3a7dbf4be78c4be802c`; exact preinstall files and hashes are in `/root/nuxel-camera-rollback/mission21-r4-20261226/`. Fresh rear_wide generation delivered 60 DmaBuf buffers, but a client connecting after five-second idle STREAMOFF timed out: safe RAW generation exit replaced the PipeWire node without reconnecting the waiting client. Revised verdict `MISSION_21_BLOCKED`, `MISSION_22_READY=NO`. Camera service is active; no reboot or flash. See final lifecycle acceptance for exact reproduction and open gates. Codec capability remains `DEFERRED_OUTSIDE_CAMAGEDDON`.
