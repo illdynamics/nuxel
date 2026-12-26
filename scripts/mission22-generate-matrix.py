@@ -18,6 +18,10 @@ for sensor,role in SENSORS.items():
         state='PHYSICALLY_VERIFIED' if (sensor,w,h,fps) in verified else 'SOURCE_SUPPORTED'
         if sensor=='s5k2l4' and (w,h,fps)==(4032,2268,60) and name.endswith('60fps'):
             state='IMPLEMENTED_OFFLINE'
+        if (sensor,w,h,fps) in {('s5k3p9',4608,3456,30),
+                                ('s5k3m3',4032,3024,30),
+                                ('s5k3j1',3648,2736,30)} and name.endswith(f'{fps}fps'):
+            state='IMPLEMENTED_OFFLINE'
         rows.append(dict(sensor=sensor,role=role,mode=name,raw_width=w,raw_height=h,
                          nominal_fps=fps,status=state,source=f'{path}:{name}',
                          physical_qualification='pending' if state!='PHYSICALLY_VERIFIED' else 'prior-mission evidence',
@@ -31,7 +35,8 @@ for w,h,fll in [(2744,2056,2138),(3104,1746,2368),(3104,1746,1898),
                 (3104,1472,2368),(2328,2328,2368),(768,576,628)]:
     fps=round(278200000/(4880*fll)) if w != 768 else round(278200000/(3688*fll))
     rows.append(dict(sensor='s5k4ha',role='front_aux',mode=f'{w}x{h}_{fps}fps_setA',
-                     raw_width=w,raw_height=h,nominal_fps=fps,status='SOURCE_SUPPORTED',
+                     raw_width=w,raw_height=h,nominal_fps=fps,
+                     status='IMPLEMENTED_OFFLINE' if (w,h,fps)==(768,576,120) else 'SOURCE_SUPPORTED',
                      source='drivers/s10-camera-v4l2/s5k-cis.c:s5k4ha_modes; stock setA PLL',
                      physical_qualification='pending',processed_resolution_fps=None,
                      recording_resolution_fps=None,

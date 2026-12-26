@@ -39,13 +39,14 @@ done
 # are a case-only pair as well.  This config enables the target and disables
 # the matcher (CONFIG_NETFILTER_XT_MATCH_TCPMSS is not set), so the correct
 # source for the enabled symbol must be materialised.  Restore it from git.
-if [ -n "${NUXEL_CASE_TCPMSS:-1}" ] && [ -d "$SRC/.git" ]; then
-    if [ ! -f "$SRC/net/netfilter/xt_TCPMSS.c" ] && \
-       [ "$(git -C "$SRC" ls-files net/netfilter/xt_TCPMSS.c)" != "" ]; then
-        # the on-disk colliding file is the matcher; move it aside and restore
-        # the target source the config actually enables.
-        [ -f "$SRC/net/netfilter/xt_tcpmss.c" ] && mv "$SRC/net/netfilter/xt_tcpmss.c" "/tmp/xt_tcpmss.c.$$.bak"
-        git -C "$SRC" checkout -- net/netfilter/xt_TCPMSS.c
+if [ -n "${NUXEL_CASE_TCPMSS:-1}" ] && [ -d "$SRC/.git" ] && \
+   [ "$(git -C "$SRC" ls-files net/netfilter/xt_TCPMSS.c)" != "" ]; then
+    # -f is insufficient on case-insensitive APFS: it succeeds for either
+    # spelling even when the bytes belong to the disabled matcher.
+    if ! git -C "$SRC" show HEAD:net/netfilter/xt_TCPMSS.c | \
+         cmp -s - "$SRC/net/netfilter/xt_TCPMSS.c"; then
+        mv "$SRC/net/netfilter/xt_tcpmss.c" "$SRC/net/netfilter/.xt_tcpmss.matcher.saved"
+        git -C "$SRC" show HEAD:net/netfilter/xt_TCPMSS.c > "$SRC/net/netfilter/xt_TCPMSS.c"
         echo "[case-collision] restored target net/netfilter/xt_TCPMSS.c"
         fixed=$((fixed + 1))
     fi

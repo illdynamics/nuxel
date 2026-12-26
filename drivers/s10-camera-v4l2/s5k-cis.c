@@ -202,17 +202,19 @@ static const char * const s5k2l4_supplies[] = {
 static const struct s5k_mode s5k3p9_modes[] = {
 	MODE_STREAM(2304, 1728, 5088, 1832, 559619048, 1027000000,
 	     0, 0, 4608, 3456),
+	MODE_STREAM(4608, 3456, 5088, 3666, 559619048, 1027000000,
+	     0, 0, 4608, 3456),
 };
 
 static const struct s5k_mode s5k3m3_modes[] = {
-	MODE_ENUM(4032, 3024, 4712, 3400, 481000000, 598000000,
+	MODE_STREAM(4032, 3024, 4712, 3400, 481000000, 598000000,
 	     96, 56, 4032, 3024),
 	MODE_STREAM(2016, 1512, 9768, 1639, 481000000, 598000000,
 	     96, 56, 4032, 3024),
 };
 
 static const struct s5k_mode s5k3j1_modes[] = {
-	MODE_ENUM(3648, 2736, 9384, 2864, 807720000, 903500000,
+	MODE_STREAM(3648, 2736, 9384, 2864, 807720000, 903500000,
 	     164, 0, 3648, 2736),
 	MODE_STREAM(1824, 1368, 18752, 1431, 806000000, 903500000,
 	     164, 0, 3648, 2736),
@@ -234,7 +236,7 @@ static const struct s5k_mode s5k4ha_modes[] = {
 	     88, 496, 3104, 1472),
 	MODE(2328, 2328, 4880, 2368, 278200000, 488500000,
 	     476, 68, 2328, 2328),
-	MODE(768, 576, 3688, 628, 278200000, 488500000,
+	MODE_STREAM(768, 576, 3688, 628, 278200000, 488500000,
 	     104, 80, 3104, 2328),
 };
 
@@ -486,6 +488,9 @@ MODULE_PARM_DESC(rear_extra, "Allow rear auxiliary sensors on their explicit boa
 static bool rear_main_60;
 module_param(rear_main_60, bool, 0444);
 MODULE_PARM_DESC(rear_main_60, "Allow stock 2L4 4032x2268@60 candidate (default off)");
+static bool maximum_modes;
+module_param(maximum_modes, bool, 0444);
+MODULE_PARM_DESC(maximum_modes, "Allow source-backed full-resolution and high-speed candidates (default off)");
 
 /* 3M3 is qualified only on the rev26 6-002d physical board node. It shares
  * CIS_CLK0/DFTMUX0 (gpc1-4) with the rear-main 2L4, so the guarded runtime
@@ -1428,6 +1433,12 @@ static int s5k_load_firmware(struct s5k *s, const struct s5k_model *base)
 	 * explicitly armed for a guarded physical qualification session. */
 	if (base == &s5k2l4_model)
 		modes[2].stream_mode = rear_main_60;
+	if (base == &s5k3p9_model)
+		modes[1].stream_mode = maximum_modes;
+	if (base == &s5k3m3_model || base == &s5k3j1_model)
+		modes[0].stream_mode = maximum_modes;
+	if (base == &s5k4ha_model)
+		modes[6].stream_mode = maximum_modes;
 	ret = s5k_decode_table(dev, &view, 0, &model->global, &model->num_global);
 	if (ret)
 		return ret;

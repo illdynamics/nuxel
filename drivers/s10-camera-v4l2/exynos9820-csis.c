@@ -256,7 +256,7 @@ struct csis {
 	u32 pmu_phy_offset, phy_reset_bit;
 	bool phy_dc_combo;
 	bool phy_split_2lane;
-	bool mode5, mode2l4_60, mode3p9, mode3m3, mode3j1, mode4ha;
+	bool mode5, mode2l4_60, mode3p9, mode3m3, mode3j1, mode3j1_full, mode4ha;
 	unsigned int lanes, nr_sensors;
 	struct clk *clk[C_NUM];
 	unsigned long old_bus_rate;
@@ -671,13 +671,13 @@ static void csis_csi_enable(struct csis *c, u32 width, u32 height)
 
 	writel((min(vc0_pixel_mode, 2U) << 12) | (MIPI_DT_RAW10 << 2), c->regs + CSIS_ISP_CONFIG_CH0);
 	writel((height << 16) | width, c->regs + CSIS_ISP_RESOL_CH0);
-	if (c->mode5 || c->mode2l4_60) {
+	if (c->mode5 || c->mode2l4_60 || c->mode3j1_full) {
 		/* Stock config_module_2l4[5]: PD_MOD3, VC_ONLY. VC1 is
 		 * received at 2016x378 but VC_NOTHING has no DMA consumer.
 		 * Configure all inputs: reset CH2/3 mappings alias VC0. */
 		writel(ISP_QUAD_PIXEL | (MIPI_DT_RAW10 << 2) | 1, c->regs + CSIS_ISP_CONFIG_CH1);
 		/* Stock mode 1 carries a 4032x566 PDAF VC1 tail. */
-		writel(((c->mode2l4_60 ? 566 : 378) << 16) | width,
+		writel(((c->mode2l4_60 ? 566 : c->mode3j1_full ? 684 : 378) << 16) | width,
 		       c->regs + CSIS_ISP_RESOL_CH1);
 		for (i = 2; i < 4; i++) {
 			writel(ISP_DUAL_PIXEL | (0x3f << 2) | i,
@@ -1217,13 +1217,17 @@ static int csis_start_streaming(struct csis *c)
 		link_freq == 1088750000 && c->lanes == 4;
 	c->mode3p9 = of_device_is_compatible(
 		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
-		"samsung,s5k3p9") && fmt->width == 2304 && fmt->height == 1728 &&
+		"samsung,s5k3p9") &&
+		((fmt->width == 2304 && fmt->height == 1728) ||
+		 (fmt->width == 4608 && fmt->height == 3456)) &&
 		link_freq == 1027000000 && c->lanes == 4;
 	/* Stock config_module_3m3[5]: 2016x1512, 4 lanes, 1196 Mbps/lane
 	 * (598 MHz DDR link), CSI_MODE_VC_ONLY, PD_NONE. */
 	c->mode3m3 = of_device_is_compatible(
 		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
-		"samsung,s5k3m3") && fmt->width == 2016 && fmt->height == 1512 &&
+		"samsung,s5k3m3") &&
+		((fmt->width == 2016 && fmt->height == 1512) ||
+		 (fmt->width == 4032 && fmt->height == 3024)) &&
 		link_freq == 598000000 && c->lanes == 4;
 	/* Stock config_module_3j1[2]: 1824x1368, 4 lanes, 1807 Mbps/lane
 	 * (903.5 MHz DDR link), VC_ONLY, PD_NONE. */
@@ -1231,15 +1235,21 @@ static int csis_start_streaming(struct csis *c)
 		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
 		"samsung,s5k3j1") && fmt->width == 1824 && fmt->height == 1368 &&
 		link_freq == 903500000 && c->lanes == 4;
+	c->mode3j1_full = of_device_is_compatible(
+		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
+		"samsung,s5k3j1") && fmt->width == 3648 && fmt->height == 2736 &&
+		link_freq == 903500000 && c->lanes == 4;
 	/* Stock config_module_4ha[0]: 3104x2326, 2 data lanes, mipi_speed 977
 	 * Mbit/s per lane -> 488.5 MHz DDR link frequency (V4L2 half-rate),
 	 * CSI_MODE_VC_ONLY, PD_NONE (fimc-is-device-module-4ha.c). */
 	c->mode4ha = of_device_is_compatible(
 		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
-		"samsung,s5k4ha") && fmt->width == 3104 && fmt->height == 2326 &&
+		"samsung,s5k4ha") &&
+		((fmt->width == 3104 && fmt->height == 2326) ||
+		 (fmt->width == 768 && fmt->height == 576)) &&
 		link_freq == 488500000 && c->lanes == 2;
 	/* Only source-backed physical contracts are accepted here. */
-	if ((!c->mode5 && !c->mode2l4_60 && !c->mode3p9 && !c->mode3m3 && !c->mode3j1 &&
+	if ((!c->mode5 && !c->mode2l4_60 && !c->mode3p9 && !c->mode3m3 && !c->mode3j1 && !c->mode3j1_full &&
 	     !c->mode4ha) || vc0_pixel_mode != 1 || interleave != 2)
 		return -EOPNOTSUPP;
 	ret = pm_runtime_resume_and_get(c->dev);

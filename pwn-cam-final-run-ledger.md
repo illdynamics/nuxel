@@ -3222,3 +3222,5 @@ video playback stalls in the long-lived WebKitGTK WebProcess).  See
 ## Mission 22 offline run, 2026-12-26
 
 Verified isolated branch `cs/pwn-cam-m22` at initial HEAD `39b6ad8a9fd07b14b4ebcd73da3bf525d99b3a68`. Existing untracked `m22.md` was left untouched. Implemented the default-off 2L4 4032×2268@60 candidate. Offline tests: new mode 2/2 PASS; camera runtime 18/18 PASS. No handset acquisition, deployment, reboot or flash; physical qualification 0%. Build result and final commit recorded separately in Mission 22 manifest.
+
+Mission 22 second offline increment: added gated full-size RAW candidates for 3P9/3M3/3J1 and a 4HA 768×576@120 candidate; all physical status pending. Firmware container validators for 2L4 and 3P9 returned 0. First full kernel build hit the host APFS `xt_TCPMSS.c` case collision; the tracked build helper now compares actual file bytes and restores the enabled target. Incremental retry is in progress. No handset changes.
