@@ -55,8 +55,14 @@ typedef struct {
     NuxelRadioClient radio;
     gboolean modem_ready;
     gboolean incoming, command_pending, refreshing, refresh_again;
+    /* A refresh is one GetVoiceStatus -> GetCalls cycle.  These split the
+     * in-flight state so a request can tell WHICH half is running: a duplicate
+     * status request is dropped, a deferred refresh starts a NEW cycle. */
+    gboolean refresh_status_inflight;  /* cycle is past GetVoiceStatus */
+    gboolean refresh_again_serial;     /* deferred refresh = new cycle */
     gint64 refresh_started_us;
     guint call_id;
+    guint offer_id;               /* id of a waiting (second) incoming offer */
     gchar *native_state;
     gchar *current_number;
     gchar *dtmf_digits;    /* digits typed in-call, shown after the number */
@@ -218,6 +224,7 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
         return;
     /* Last stage of a refresh: only this callback clears the in-flight flag. */
     dialer->refreshing = FALSE;
+    dialer->refresh_status_inflight = FALSE;
     if (!reply || error) {
         dialer->in_call = FALSE; dialer->incoming = FALSE;
         dialer_stop_duration(dialer);
@@ -277,14 +284,17 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
                 /* An offered leg exists next to a different, connected/out
                  * leg: that is the call-waiting case the button is for. */
                 gboolean have_offer = FALSE, have_other = FALSE;
+                dialer->offer_id = 0;
                 for (gsize k = 0; k < g_variant_n_children(list); k++) {
                     guint kid; const char *ks, *kn; gboolean kin;
                     g_variant_get_child(list, k, "(u&s&sb)", &kid, &ks, &kn, &kin);
-                    if (!strcmp(ks, "incoming") || !strcmp(ks, "waiting")) have_offer = TRUE;
-                    else if (kid != id) have_other = TRUE;
+                    if (!strcmp(ks, "incoming") || !strcmp(ks, "waiting")) {
+                        have_offer = TRUE;
+                        if (kid != id) dialer->offer_id = kid;
+                    } else if (kid != id) have_other = TRUE;
                 }
                 gtk_widget_set_visible(dialer->answer_offer_button,
-                                       have_offer && have_other && !dialer->offer_answered);
+                                       have_offer && have_other && !dialer->offer_answered && dialer->offer_id);
             }
         } else {
             if (was_call && dialer->current_number)
@@ -299,20 +309,27 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
              * the owner had typed -- the "number disappears every couple of
              * seconds" bug that also made Clear/backspace look broken (the
              * periodic refresh resurrected/erased their result). */
-            dialer->in_call = FALSE; dialer->incoming = FALSE; dialer->call_id = 0;
+            dialer->in_call = FALSE; dialer->incoming = FALSE; dialer->call_id = 0; dialer->offer_id = 0;
             g_clear_pointer(&dialer->native_state, g_free);
             dialer_stop_duration(dialer);
             g_clear_pointer(&dialer->dtmf_digits, g_free);
-            if (was_call || dialer->command_pending) {
+            /* A command in flight is NOT a call that ended.  The earlier
+             * `was_call || command_pending` test wiped the number and reset the
+             * keypad view every time an idle GetCalls landed while the Dial /
+             * Hangup request was still awaiting its reply: the owner saw the
+             * freshly dialed number vanish and the app snap back to the home
+             * keypad ("as if we never called"), and the next Hangup was sent
+             * for a phantom call.  Only a call that truly ended cleans up. */
+            if (was_call) {
                 g_free(dialer->current_number);
                 dialer->current_number = NULL;
             }
             if (!dialer->command_pending)
                 gtk_label_set_text(GTK_LABEL(dialer->call_status), "No active call");
             dialer_set_in_call_layout(dialer, FALSE);
-            /* Preserve any owner-typed number; only clear when a call truly
-             * ended or a command is in flight. */
-            if (was_call || dialer->command_pending)
+            /* Preserve any owner-typed number and any in-flight command's
+             * number; only clear when a call truly ended. */
+            if (was_call)
                 dialer_clear(dialer);
             else
                 dialer_refresh_display(dialer);
@@ -320,7 +337,11 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
         g_variant_unref(list);
     }
     dialer_update_ui(dialer);
-    if (dialer->refresh_again) { dialer->refresh_again = FALSE; native_refresh(dialer); }
+    if (dialer->refresh_again) {
+        dialer->refresh_again = FALSE;
+        dialer->refresh_again_serial = TRUE;
+        native_refresh(dialer);
+    }
 }
 
 static void
@@ -330,7 +351,8 @@ native_status(GVariant *reply, const GError *error, gpointer user)
     if (!dialer || !dialer->display_label || !GTK_IS_LABEL(dialer->display_label))
         return;
     if (!reply || error) {
-        dialer->refreshing = FALSE; dialer->modem_ready = FALSE;
+        dialer->refreshing = FALSE; dialer->refresh_status_inflight = FALSE;
+        dialer->modem_ready = FALSE;
         dialer->in_call = FALSE; dialer->incoming = FALSE;
         if (getenv("NUXEL_DIALER_TRACE"))
             g_message("[DialerProbe] status unavailable: %s", error ? error->message : "no reply");
@@ -351,7 +373,7 @@ native_status(GVariant *reply, const GError *error, gpointer user)
     else if (g_variant_is_of_type(reply, G_VARIANT_TYPE("a{ss}")))
         dict = g_variant_ref(reply);
     else {
-        dialer->refreshing = FALSE;
+        dialer->refreshing = FALSE; dialer->refresh_status_inflight = FALSE;
         gtk_label_set_text(GTK_LABEL(dialer->call_status), "Call status reply malformed");
         dialer_update_ui(dialer);
         return;
@@ -424,7 +446,8 @@ native_status(GVariant *reply, const GError *error, gpointer user)
     if (getenv("NUXEL_DIALER_TRACE"))
         g_message("[DialerProbe] status valid=%d modem_ready=%d", valid, dialer->modem_ready);
     if (!valid) {
-        dialer->refreshing = FALSE; dialer->in_call = FALSE; dialer->incoming = FALSE;
+        dialer->refreshing = FALSE; dialer->refresh_status_inflight = FALSE;
+        dialer->in_call = FALSE; dialer->incoming = FALSE;
         gtk_label_set_text(GTK_LABEL(dialer->call_status), "Call list unavailable");
         dialer_update_ui(dialer);
         return;
@@ -446,16 +469,30 @@ native_refresh(gpointer user)
     /* The previous revision dropped a refresh whenever one was in flight and
      * relied on the callback to re-arm; a lost callback left `refreshing` TRUE
      * forever and the Dialer never updated again (no call button arming, no
-     * incoming call UI).  Bound the in-flight flag and always re-arm. */
+     * incoming call UI).  Bound the in-flight flag and always re-arm.
+     *
+     * While a cycle is still waiting on GetVoiceStatus, a duplicate request is
+     * redundant (we are already about to read the call list): drop it.  While
+     * the cycle is PAST that stage only the previous cycle's GetCalls reply is
+     * pending anyway, so deferring would cost a whole extra round-trip; start
+     * a fresh cycle.  This is what used to make a Dial/Hangup issued right
+     * after the previous state change WAIT for the periodic poll's request to
+     * come back first (the "call again only works after ~30 s" slowness):
+     * the app's own refresh queued behind the poll in front of Dial. */
     gint64 now_us = g_get_monotonic_time();
     if (dialer->refreshing) {
         if (now_us - dialer->refresh_started_us < 6000000) {
+            if (!dialer->refresh_status_inflight && !dialer->refresh_again_serial)
+                return;                         /* identical request in flight */
             dialer->refresh_again = TRUE;
             return;
         }
         dialer->refreshing = FALSE;   /* stale request: never a permanent freeze */
+        dialer->refresh_status_inflight = FALSE;
     }
     dialer->refreshing = TRUE;
+    dialer->refresh_status_inflight = TRUE;
+    dialer->refresh_again_serial = FALSE;
     dialer->refresh_started_us = now_us;
     nuxel_radio_call(&dialer->radio, "GetVoiceStatus", NULL, NULL, native_status, dialer);
 }
@@ -486,19 +523,22 @@ native_command_done(GVariant *reply, const GError *error, gpointer user)
     gboolean accepted = FALSE;
     if (reply) g_variant_get(reply, "(b)", &accepted);
     if (error) {
-        /* Radio1 returns NOT_SUPPORTED for Dial because native VoLTE is pending:
-         * say exactly that, never a fake "calling". */
-        const gchar *msg = error->message;
-        if (g_dbus_error_is_remote_error(error) &&
-            (strstr(msg, "NOT_SUPPORTED") || strstr(msg, "not supported") ||
-             strstr(msg, "VoLTE") || strstr(msg, "Emergency"))) {
-            gtk_label_set_text(GTK_LABEL(dialer->call_status), msg);
-        } else {
-            gtk_label_set_text(GTK_LABEL(dialer->call_status), msg);
-        }
+        /* Radio1 refuses or fails a command: say exactly what it said, never
+         * a fake "calling". */
+        gtk_label_set_text(GTK_LABEL(dialer->call_status), error->message);
+    } else if (!accepted) {
+        gtk_label_set_text(GTK_LABEL(dialer->call_status), "Command rejected");
+    } else if (dialer->in_call) {
+        /* A refresh in flight may already have reported the new leg.  The
+         * "waiting for call state" note (meant for the few ms before that
+         * reply) must not overwrite the live state, or the status line jumps
+         * back from "active" to "Command accepted..." after every call. */
+        gtk_label_set_text(GTK_LABEL(dialer->call_status),
+                           dialer->native_state ? dialer->native_state
+                                                : "Command accepted");
     } else {
         gtk_label_set_text(GTK_LABEL(dialer->call_status),
-                           accepted ? "Command accepted; waiting for call state" : "Command rejected");
+                           "Command accepted; waiting for call state");
     }
     dialer_update_ui(dialer);
     native_refresh(dialer);
@@ -520,8 +560,10 @@ native_answer(GtkWidget *button, gpointer user)
 {
     (void)button;
     NuxelDialer *dialer = user;
-    if (dialer->incoming) native_command(dialer, "AnswerCall", NULL, "call:initiate");
-    else if (dialer->in_call) native_command(dialer, "HangupCall", NULL, "call:end");
+    if (dialer->incoming && dialer->call_id)
+        native_command(dialer, "AnswerCallById", g_variant_new("(u)", dialer->call_id), "call:initiate");
+    else if (dialer->in_call && dialer->call_id)
+        native_command(dialer, "HangupCallById", g_variant_new("(u)", dialer->call_id), "call:end");
 }
 
 /* ---- in-call controls ----------------------------------------------------
@@ -615,7 +657,8 @@ on_answer_offer(GtkButton *b, gpointer user)
     dialer->offer_answered = TRUE;
     if (dialer->answer_offer_button)
         gtk_widget_set_visible(dialer->answer_offer_button, FALSE);
-    native_command(dialer, "AnswerCall", NULL, "call:initiate");
+    if (dialer->offer_id)
+        native_command(dialer, "AnswerCallById", g_variant_new("(u)", dialer->offer_id), "call:initiate");
 }
 
 static void
@@ -987,28 +1030,37 @@ dialer_update_ui(NuxelDialer *dialer)
  * ============================================================ */
 
 static const char *DIALER_CSS =
-    ".nuxel-page { background: #0a1628; }"
+    "window { background-color: #0b0f15; color: #e9f2f6; }"
+    ".nuxel-page { background-color: #0b0f15; color: #e9f2f6; }"
     ".nuxel-head { padding: 14px 16px 10px; }"
-    ".nuxel-title { font-size: 19px; font-weight: 700; color: #e6f0ff; }"
-    ".nuxel-panel { background: #12233c; border-radius: 14px; margin: 0 12px 12px 12px; padding: 12px; }"
-    ".nuxel-row { background: #1a3050; border-radius: 12px; padding: 12px; margin: 4px; }"
-    ".nuxel-row-title { font-weight: 700; font-size: 15px; color: #e6f0ff; }"
-    ".dim { color: #8aa3c7; font-size: 12px; }"
-    ".nuxel-display { font-size: 34px; font-weight: 700; color: #e6f0ff; padding: 12px 0 4px 0; }"
-    ".nuxel-digit { background: #1a3050; color: #e6f0ff; border-radius: 32px;"
-    "  min-width: 64px; min-height: 58px; font-size: 22px; font-weight: 600; }"
-    ".nuxel-digit:hover { background: #23446b; }"
-    ".nuxel-action { background: #12233c; color: #8aa3c7; border-radius: 20px;"
-    "  min-width: 42px; min-height: 44px; font-size: 15px; padding-left: 6px; padding-right: 6px; }"
-    ".nuxel-call { background: #46d18c; color: #06121f; border-radius: 34px;"
-    "  min-width: 68px; min-height: 68px; font-size: 26px; }"
-    ".nuxel-end { background: #ff5b5b; color: #fff5f5; border-radius: 34px;"
-    "  min-width: 68px; min-height: 68px; font-size: 18px; font-weight: 700; }"
-    "button.nuxel-action:checked { background: #2f6fbf; color: #f2f8ff; }"
+    ".nuxel-title { font-size: 19px; font-weight: 700; color: #00e5ef; }"
+    ".nuxel-panel { background-color: #060b10; background-image: linear-gradient(to bottom, #101b24, #060b10 28%); border: 1px solid #526370; border-top-color: #00b7c1; border-bottom-color: #00b7c1; border-radius: 6px; box-shadow: inset 0 0 0 2px #111b23; margin: 0 12px 12px 12px; padding: 11px; }"
+    ".nuxel-row { background-color: #1a212b; background-image: linear-gradient(to bottom, #262f3b, #151b23); border: 1px solid #3b4b59; border-left: 3px solid #00b7c1; border-radius: 5px; padding: 10px; margin: 4px; }"
+    ".nuxel-row-title { font-weight: 700; font-size: 15px; color: #e9f2f6; }"
+    ".dim { color: #a5b8c6; font-size: 12px; }"
+    ".nuxel-panel .dim { color: #8edce1; }"
+    ".nuxel-display { font-family: monospace; font-size: 34px; font-weight: 700; color: #00e5ef; padding: 12px 0 4px 0; }"
+    "button.nuxel-digit, button.nuxel-action, .nuxel-tabs button { background-color: #202833; background-image: linear-gradient(to bottom, #303b48, #212a35 45%, #151b23); color: #e9f2f6; border: 1px solid #536471; border-bottom-color: #10151c; border-radius: 6px; box-shadow: inset 0 1px #70808b, inset 0 -2px #0b1017; text-shadow: none; }"
+    "button.nuxel-digit { min-width: 64px; min-height: 58px; padding: 4px 6px; font-size: 24px; font-weight: 700; }"
+    "button.nuxel-digit .dim { color: #72d8df; font-size: 11px; font-weight: 600; }"
+    "button.nuxel-action { min-width: 42px; min-height: 44px; font-size: 15px; padding: 4px 6px; }"
+    "button.nuxel-call, button.nuxel-end { border: 1px solid #79faff; border-radius: 8px; min-width: 68px; min-height: 68px; padding: 0 6px; font-weight: 700; text-shadow: none; box-shadow: inset 0 1px #b4fcff, inset 0 -2px #008c98; }"
+    "button.nuxel-call { background-color: #00dce8; background-image: linear-gradient(to bottom, #42f4f7, #00dce8 45%, #00aebf); color: #061316; font-size: 26px; }"
+    "button.nuxel-end { background-color: #b62d43; background-image: linear-gradient(to bottom, #e64a58, #b62d43 50%, #8b2032); color: #fff5f5; border-color: #ff8290; box-shadow: inset 0 1px #ff9ca7, inset 0 -2px #771726; font-size: 18px; }"
+    "button.nuxel-digit:hover, button.nuxel-action:hover, .nuxel-tabs button:hover { background-image: linear-gradient(to bottom, #374652, #20343d); border-color: #00cbd5; }"
+    "button.nuxel-digit:active, button.nuxel-action:active, .nuxel-tabs button:active { background-image: linear-gradient(to bottom, #09272c, #16414a); border-color: #00e5ef; box-shadow: inset 0 2px 3px #071015; }"
+    "button.nuxel-call:hover { background-image: linear-gradient(to bottom, #8effff, #00c8d6); }"
+    "button.nuxel-call:active { background-image: linear-gradient(to bottom, #009da9, #00dce8); }"
+    "button.nuxel-end:hover { background-image: linear-gradient(to bottom, #f86572, #bd3145); }"
+    "button.nuxel-end:active { background-image: linear-gradient(to bottom, #8b2032, #d83b4e); }"
+    "button.nuxel-action:checked, .nuxel-tabs button:checked { background-color: #103139; background-image: linear-gradient(to bottom, #193e47, #10282f); border-color: #00e5ef; color: #80f5fa; box-shadow: inset 0 -2px #00cbd5; }"
+    "button.nuxel-digit:focus-visible, button.nuxel-action:focus-visible, button.nuxel-call:focus-visible, button.nuxel-end:focus-visible, .nuxel-tabs button:focus-visible { outline: 2px solid #e9f2f6; outline-offset: -4px; }"
+    "button.nuxel-digit:disabled, button.nuxel-action:disabled, button.nuxel-call:disabled, button.nuxel-end:disabled, .nuxel-tabs button:disabled { background-color: #242c34; background-image: none; border-color: #48535e; color: #8995a1; box-shadow: none; }"
     ".nuxel-tabs { padding: 0 0 4px 0; }"
-    ".nuxel-badge { background: rgba(255,184,77,0.15); color: #ffb84d;"
-    "  border-radius: 10px; padding: 2px 9px; font-size: 11px; font-weight: 700; }"
-    "listbox { background: transparent; } listbox row { background: transparent; }";
+    ".nuxel-tabs button { min-height: 36px; padding: 3px 8px; font-size: 15px; font-weight: 700; }"
+    ".nuxel-badge { background: #35291a; color: #ffcb77; border-radius: 4px; padding: 2px 9px; font-size: 11px; font-weight: 700; }"
+    ".nuxel-page listbox, .nuxel-page listbox row, .nuxel-page scrolledwindow { background-color: transparent; }"
+    ".nuxel-page scrollbar slider { background-color: #00aebf; border-radius: 4px; }";
 
 /* "clicked" passes the BUTTON as the first argument; the digit lives on the
  * button's "digit" data.  The old wiring handed "clicked" straight to

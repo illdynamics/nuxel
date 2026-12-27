@@ -12,6 +12,8 @@
 #define SDP_AMR_WB_PT 99u
 #define SDP_AMR_NB_CLOCK 8000u
 #define SDP_AMR_WB_CLOCK 16000u
+#define SDP_DTMF_PT 101u
+#define SDP_DTMF_CLOCK 8000u
 
 const char *sdp_dir_name(enum sdp_dir d)
 {
@@ -26,12 +28,16 @@ const char *sdp_dir_name(enum sdp_dir d)
 
 uint8_t sdp_codec_default_pt(enum sdp_codec_id id)
 {
-    return id == SDP_CODEC_AMR_WB ? (uint8_t)SDP_AMR_WB_PT : (uint8_t)SDP_AMR_NB_PT;
+    if (id == SDP_CODEC_AMR_WB) return (uint8_t)SDP_AMR_WB_PT;
+    if (id == SDP_CODEC_TELEPHONE_EVENT) return (uint8_t)SDP_DTMF_PT;
+    return (uint8_t)SDP_AMR_NB_PT;
 }
 
 const char *sdp_codec_name(enum sdp_codec_id id)
 {
-    return id == SDP_CODEC_AMR_WB ? "AMR-WB" : "AMR-NB";
+    if (id == SDP_CODEC_AMR_WB) return "AMR-WB";
+    if (id == SDP_CODEC_TELEPHONE_EVENT) return "telephone-event";
+    return "AMR-NB";
 }
 
 static enum sdp_dir parse_dir(const char *v)
@@ -102,6 +108,7 @@ bool sdp_parse(const char *buf, size_t len, struct sdp_session *out)
     size_t i = 0;
     bool line1 = false;
     int amr_nb_idx = -1, amr_wb_idx = -1;
+    int dtmf_idx = -1;
     while (i < len) {
         size_t e = i;
         while (e < len && buf[e] != '\n' && buf[e] != '\r') e++;
@@ -231,11 +238,27 @@ bool sdp_parse(const char *buf, size_t len, struct sdp_session *out)
                             ok = true;
                         else if (pt == SDP_AMR_WB_PT && !strcasecmp(p, "AMR-WB") && clk == SDP_AMR_WB_CLOCK)
                             ok = true;
+                        if (!strcasecmp(p, "telephone-event") && pt > 95) {
+                            /* RFC 4733 DTMF transport. Accept 8000 Hz; treat
+                             * 16000 as valid but downclock in the media engine. */
+                            if (clk == SDP_DTMF_CLOCK || clk == 16000) {
+                                if (dtmf_idx < 0 && out->ncodecs < SDP_MAX_CODECS) {
+                                    struct sdp_codec *c = &out->codecs[out->ncodecs];
+                                    memset(c, 0, sizeof *c);
+                                    c->id = SDP_CODEC_TELEPHONE_EVENT;
+                                    c->pt = (uint8_t)pt;
+                                    c->clock = (uint16_t)clk;
+                                    dtmf_idx = (int)out->ncodecs++;
+                                }
+                                ok = true;
+                            }
+                        }
                         /* Mismatched payload type <-> codec name/clock means the
                          * peer redefines a PT; reject rather than mis-decode. */
                         if (!ok) {
                             int idx2 = (pt == SDP_AMR_NB_PT) ? amr_nb_idx :
-                                       (pt == SDP_AMR_WB_PT) ? amr_wb_idx : -1;
+                                       (pt == SDP_AMR_WB_PT) ? amr_wb_idx :
+                                       (pt == (unsigned)SDP_DTMF_PT && dtmf_idx >= 0) ? dtmf_idx : -1;
                             if (idx2 >= 0) out->codecs[idx2].pt = 0;
                         }
                     }
@@ -279,9 +302,16 @@ bool sdp_parse(const char *buf, size_t len, struct sdp_session *out)
     if (!line1 || !out->have_media || !out->conn_addr[0]) return false;
     /* m=audio 0 means the stream is disabled (hold/disabled media, RFC 3264
      * 8.4). That is legal on an offer/answer and must not be rejected here. */
-    /* Drop codecs not positively octet-aligned / correctly framed. */
+    /* Extract the negotiated telephone-event PT before filtering voice codecs. */
+    if (dtmf_idx >= 0 && out->codecs[dtmf_idx].pt != 0) {
+        out->dtmf_pt = out->codecs[dtmf_idx].pt;
+        out->dtmf_clock = out->codecs[dtmf_idx].clock;
+    }
+    /* Drop telephone-event entries from the voice codec list (separate field),
+     * then drop voice codecs not positively octet-aligned / correctly framed. */
     unsigned w = 0;
     for (unsigned r = 0; r < out->ncodecs; r++) {
+        if (out->codecs[r].id == SDP_CODEC_TELEPHONE_EVENT) continue;
         if (out->codecs[r].pt == 0) continue;
         if (out->codecs[r].clock != (out->codecs[r].id == SDP_CODEC_AMR_WB ? SDP_AMR_WB_CLOCK : SDP_AMR_NB_CLOCK)) continue;
         out->codecs[w++] = out->codecs[r];
@@ -321,7 +351,8 @@ static size_t build_common(const char *addr, uint16_t port, bool ipv6,
                            uint32_t session_id, const char *user,
                            enum sdp_dir dir, bool hold,
                            const struct sdp_codec *codecs, unsigned ncodecs,
-                           unsigned ptime, char *out, size_t cap)
+                           unsigned ptime, uint8_t dtmf_pt,
+                           char *out, size_t cap)
 {
     if (!addr || !addr[0] || !out || !cap) return 0;
     size_t n = 0;
@@ -344,10 +375,21 @@ static size_t build_common(const char *addr, uint16_t port, bool ipv6,
     n += (size_t)snprintf(out + n, cap - n, "m=audio %u RTP/AVP", (unsigned)port);
     for (unsigned i = 0; i < ncodecs; i++)
         n += (size_t)snprintf(out + n, cap - n, " %u", (unsigned)codecs[i].pt);
+    if (dtmf_pt)
+        n += (size_t)snprintf(out + n, cap - n, " %u", (unsigned)dtmf_pt);
     n += (size_t)snprintf(out + n, cap - n, "\r\na=%s\r\n", sdp_dir_name(d));
     for (unsigned i = 0; i < ncodecs; i++) {
         if (!append_rtpmap(out, cap, &n, &codecs[i])) return 0;
         if (!append_fmtp(out, cap, &n, &codecs[i], ptime)) return 0;
+    }
+    if (dtmf_pt) {
+        int k = snprintf(out + n, cap - n, "a=rtpmap:%u telephone-event/8000\r\n",
+                         (unsigned)dtmf_pt);
+        if (k < 0 || (size_t)k >= cap - n) return 0;
+        n += (size_t)k;
+        k = snprintf(out + n, cap - n, "a=fmtp:%u 0-15\r\n", (unsigned)dtmf_pt);
+        if (k < 0 || (size_t)k >= cap - n) return 0;
+        n += (size_t)k;
     }
     n += (size_t)snprintf(out + n, cap - n, "a=ptime:%u\r\n", ptime ? ptime : 20);
     return n < cap ? n : 0;
@@ -372,7 +414,9 @@ size_t sdp_build_offer(const struct sdp_offer_cfg *cfg, char *out, size_t cap)
     return build_common(cfg->addr, cfg->port, cfg->ipv6,
                         cfg->session_id ? cfg->session_id : 0x4e55584cu,
                         cfg->origin_user, cfg->dir, cfg->hold, c, n,
-                        cfg->ptime ? cfg->ptime : 20, out, cap);
+                        cfg->ptime ? cfg->ptime : 20,
+                        cfg->dtmf_pt ? cfg->dtmf_pt : (uint8_t)SDP_DTMF_PT,
+                        out, cap);
 }
 
 size_t sdp_build_answer(const struct sdp_answer_cfg *cfg, char *out, size_t cap)
@@ -382,7 +426,8 @@ size_t sdp_build_answer(const struct sdp_answer_cfg *cfg, char *out, size_t cap)
     return build_common(cfg->addr, cfg->port, cfg->ipv6,
                         cfg->session_id ? cfg->session_id : 0x4e55584du,
                         cfg->origin_user, cfg->dir, cfg->hold, cfg->accept, n,
-                        cfg->ptime ? cfg->ptime : 20, out, cap);
+                        cfg->ptime ? cfg->ptime : 20,
+                        cfg->dtmf_pt, out, cap);
 }
 
 size_t sdp_build_reoffer(const struct sdp_answer_cfg *cfg, char *out, size_t cap)
@@ -446,6 +491,14 @@ bool sdp_negotiate_incoming(const struct sdp_session *offer,
     memset(acfg, 0, sizeof *acfg);
     memset(res, 0, sizeof *res);
     if (!pick_codecs(offer, caps->amr_nb, caps->amr_wb, acfg, res)) return false;
+    /* Accept the offer's telephone-event transport. We can only send DTMF if
+     * we have a media direction that sends (sendrecv/sendonly). */
+    if (offer->dtmf_pt) {
+        acfg->dtmf_pt = offer->dtmf_pt;
+        acfg->dtmf_clock = offer->dtmf_clock ? offer->dtmf_clock : SDP_DTMF_CLOCK;
+        res->dtmf_pt = acfg->dtmf_pt;
+        res->dtmf_clock = acfg->dtmf_clock;
+    }
     acfg->addr = caps->addr;
     acfg->port = caps->port;
     acfg->ipv6 = caps->ipv6;
@@ -481,6 +534,15 @@ bool sdp_negotiate_outgoing(const struct sdp_session *answer,
     if (!acfg->naccept) return false;
     acfg->ptime = answer->ptime ? answer->ptime : 20;
     res->ptime = acfg->ptime;
+    /* Accept the answer's telephone-event transport (0 when the peer did not
+     * echo one). We advertised SDP_DTMF_PT; the answer should echo the same
+     * PT, but accept any >95 dynamic PT the peer signalled for DTMF. */
+    if (answer->dtmf_pt) {
+        acfg->dtmf_pt = answer->dtmf_pt;
+        acfg->dtmf_clock = answer->dtmf_clock ? answer->dtmf_clock : SDP_DTMF_CLOCK;
+        res->dtmf_pt = acfg->dtmf_pt;
+        res->dtmf_clock = acfg->dtmf_clock;
+    }
     dirs_from_session(answer, SDP_SENDRECV, res);
     if (answer->n_amr_nb_frames) {
         res->amr_nb_frames = answer->n_amr_nb_frames;

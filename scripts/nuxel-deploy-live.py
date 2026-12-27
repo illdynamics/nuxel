@@ -44,6 +44,25 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def load_gpu_manifest() -> dict:
+    """The committed GPU manifest, or — only when a scoped payload has simply
+    not re-staged it — the identical manifest on the target phone."""
+    local = ROOT / "release/s10plus/gpu/gpu-manifest.json"
+    if local.is_file():
+        return json.loads(local.read_text())
+    host = globals().get("_HOST")
+    if host:
+        try:
+            p = subprocess.run(ssh_base({"port": 22, "user": "nuxel",
+                                         "key": os.environ.get("NUXEL_SSH_KEY", "~/.ssh/nuxel-tri-link_ed25519")},
+                                        host) + ["cat /usr/share/nuxel/gpu-manifest.json"],
+                               capture_output=True, text=True, check=True)
+            return json.loads(p.stdout)
+        except Exception:
+            pass
+    raise SystemExit("GPU manifest unavailable locally and on the target")
+
+
 def targets_for(source: str):
     """Return [(absolute target, mode)] for a payload source path."""
     if source.startswith("tools/s10plus/a69-nuxel-zc-present/"):
@@ -58,17 +77,26 @@ def targets_for(source: str):
         if rel.startswith("systemd/"):
             return [("/usr/lib/nuxel/perf18c/" + rel, 0o644)]
     if source.startswith("release/s10plus/gpu/"):
-        name = source.rsplit('/',1)[1]
-        if name in ("gpu-manifest.json", "SHA256SUMS"):
-            return [("/usr/share/nuxel/" + name, 0o644)]
-        manifest = json.loads((ROOT / "release/s10plus/gpu/gpu-manifest.json").read_text())
+        name = source.removeprefix("release/s10plus/gpu/")
+        base = name.rsplit('/',1)[-1]
+        if base in ("gpu-manifest.json", "SHA256SUMS"):
+            return [("/usr/share/nuxel/" + base, 0o644)]
+        manifest = load_gpu_manifest()
         for entry in manifest['files']:
-            if entry['source'] == name:
+            # Accept both flat sources and nested webkit/ sources.
+            if entry['source'] == name or entry['source'] == base:
                 return [(entry['install'], int(entry['mode'],8))]
         return []
     # PERF18O: update the actual staged boot entrypoint, not an unused copy.
+    if source == "services/nuxel-sound/install-sound-library.sh":
+        # The phone installs this under /usr/libexec/nuxel/.  The live installer
+        # only accepts targets under its userspace prefixes, so the target is
+        # that installed path (the rootfs names it the same way).
+        return [("/usr/libexec/nuxel/install-sound-library", 0o755)]
     if source == "services/nuxel-s10/bin/nuxel-apply-pwnage36000.sh":
         return [("/usr/lib/nuxel/stage36000/apply-pwnage36000.sh", 0o755)]
+    if source == "tools/s10plus/a67/stage-gpu-egl-flatpak.sh":
+        return [("/usr/lib/nuxel/stage-gpu-egl-flatpak.sh", 0o755)]
     if source == "services/nuxel-s10/bin/nuxel-egl-guard.sh":
         return [("/usr/lib/nuxel/nuxel-egl-guard.sh", 0o755)]
     if source == "services/nuxel-session/systemd/nuxel-wayland.service.d/50-kbase-egl.conf":
@@ -116,6 +144,8 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-nfc/nfcd-preflight.py", 0o755)]
     if source == "services/nuxel-nfc/nuxel-nfc":
         return [("/usr/bin/nuxel-nfc", 0o755)]
+    if source == "tools/nuxel-nfc-hce/nuxel-nfc-aid":
+        return [("/usr/libexec/nuxel/nuxel-nfc-aid", 0o755)]
     if source == "services/nuxel-nfc/90-nuxel-nfc.rules":
         return [("/usr/lib/udev/rules.d/90-nuxel-nfc.rules", 0o644)]
     if source.startswith("services/nuxel-nfc/systemd/"):
@@ -145,11 +175,23 @@ def targets_for(source: str):
         # provenance instead of failing the deploy on "no install mapping".
         rel = source[len("services/nuxel-penguru/"):]
         return [("/usr/share/doc/nuxel/penguru-src/" + rel, 0o644)]
+    if source == "images/s10plus/build-phone-rootfs-inside-fedora.sh":
+        # Source-only provenance: the rootfs builder is not a live-deployed
+        # file, but it is shipped in the delta so the release documents exactly
+        # which builder produced the image.  Stage it read-only under
+        # /usr/share/doc/nuxel/ so every payload member has a real install
+        # target and the --source-only release gate stays truthful instead of
+        # failing on "no installation mapping".
+        return [("/usr/share/doc/nuxel/build-phone-rootfs-inside-fedora.sh", 0o644)]
     if source == "services/nuxel-s10/bin/nuxel-interface-state":
         return [("/usr/lib/nuxel/nuxel-interface-state", 0o755)]
     if source.startswith("services/nuxel-bridge/src/"):
         rel = source[len("services/nuxel-bridge/src/"):]
         return [("/usr/lib/nuxel/nuxel-bridge/" + rel, 0o644)]
+    if source == "services/nuxel-bridge/bin/nuxel-geoclue-source-config":
+        # Root-owned GeoClue source reconciliation entry point.  It is invoked
+        # by the systemd path/service units, never by the unprivileged bridge.
+        return [("/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config", 0o755)]
     if source.startswith("services/nuxel-gnss/src/"):
         rel = source[len("services/nuxel-gnss/src/"):]
         return [("/usr/lib/nuxel/nuxel-gnss/" + rel, 0o755)]
@@ -249,8 +291,6 @@ def targets_for(source: str):
         if rel == "README.md":
             return [("/usr/share/doc/nuxel/HDMI-EXTERNAL-DISPLAY.md", 0o644)]
         return []
-    if source == "services/nuxel-preload-cinema/nuxel-preload-cinema":
-        return [("/usr/lib/nuxel/nuxel-preload-cinema", 0o755)]
     if source.startswith("services/nuxel-firewall/nuxel_firewall/"):
         rel = source[len("services/nuxel-firewall/nuxel_firewall/"):]
         return [("/usr/lib/nuxel/nuxel-firewall/nuxel_firewall/" + rel, 0o644)]
@@ -332,6 +372,12 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-flatpak-stremio", 0o755)]
     if source == "services/nuxel-s10/bin/nuxel-flatpak-signal":
         return [("/usr/lib/nuxel/nuxel-flatpak-signal", 0o755)]
+    if source == "services/nuxel-s10/bin/nuxel-flatpak-calls":
+        return [("/usr/lib/nuxel/nuxel-flatpak-calls", 0o755)]
+    if source == "configs/networkmanager/10-nuxel-s10plus-wifi.conf":
+        return [("/etc/NetworkManager/conf.d/10-nuxel-s10plus-wifi.conf", 0o644)]
+    if source == "configs/networkmanager/99-nuxel-p2p-unmanaged.conf":
+        return [("/etc/NetworkManager/conf.d/99-nuxel-p2p-unmanaged.conf", 0o644)]
     if source == "services/nuxel-network/nuxel-hotspot.py":
         return [("/usr/libexec/nuxel/nuxel-hotspot", 0o755)]
     if source == "services/nuxel-network/nuxel-hotspot.service":
@@ -350,10 +396,35 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-browser-native/nuxel_browser_native.py", 0o755)]
     if source == "tools/s10plus/a45/nuxel-session.sh":
         return [("/usr/lib/nuxel/nuxel-session.sh", 0o755)]
+    if source in ("tools/s10plus/a45/nuxel-statusbar.c",
+                  "tools/s10plus/a59/nuxel-foreign-toplevel.c"):
+        # PERF20: native status bar / foreign-toplevel lock enforcement no
+        # longer special-cases the retired cinema overlay.  The live installer
+        # compiles the exact source and installs these paths.
+        return [("/usr/lib/nuxel/" + Path(source).stem, 0o755)]
     if source == "tools/s10plus/a45/nuxel-security-state-rpc":
         return [("/usr/lib/nuxel/nuxel-security-state-rpc", 0o755)]
     if source == "tools/s10plus/a45/nuxel-shell-chrome.sh":
         return [("/usr/lib/nuxel/nuxel-shell-chrome.sh", 0o755)]
+    # Native orientation / MCU sensor stack: these files are part of the
+    # canonical live userspace delta, not only the rootfs image.  Without
+    # these mappings an in-place update could ship qs.js and api.py while
+    # leaving the old orientation daemon and supervisor on the handset.
+    if source == "services/nuxel-orientation/nuxel-orientationd":
+        return [("/usr/libexec/nuxel/nuxel-orientationd", 0o755)]
+    if source.startswith("services/nuxel-orientation/nuxel_orientation/"):
+        rel = source[len("services/nuxel-orientation/nuxel_orientation/"):]
+        return [("/usr/libexec/nuxel/nuxel_orientation/" + rel, 0o644)]
+    if source == "services/nuxel-orientation/nuxel_ssp_bridge.py":
+        return [("/usr/libexec/nuxel/nuxel-ssp-bridge", 0o755)]
+    if source == "services/nuxel-orientation/nuxel_mcu_owner.py":
+        return [("/usr/libexec/nuxel/nuxel_mcu_owner.py", 0o644)]
+    if source == "services/nuxel-orientation/nuxel_meif_framing.py":
+        return [("/usr/libexec/nuxel/nuxel_meif_framing.py", 0o644)]
+    if source == "services/nuxel-orientation/nuxel_mcu_supervisor.py":
+        return [("/usr/libexec/nuxel/nuxel-mcu-supervisor", 0o755)]
+    if source.startswith("services/nuxel-orientation/systemd/"):
+        return [("/etc/systemd/system/" + os.path.basename(source), 0o644)]
     if source.startswith("configs/nuxel/"):
         return [("/etc/nuxel/" + source[len("configs/nuxel/"):], 0o644)]
     if source.startswith("configs/dbus/"):
@@ -363,6 +434,10 @@ def targets_for(source: str):
     # FIMC-IS capture client/diagnostic. The portal's systemd unit is a user
     # unit (session bus/PipeWire), so it is installed under the user manager
     # location, never into the system manager.
+    if source == "services/nuxel-software/nuxel-software":
+        return [("/usr/lib/nuxel/nuxel-software", 0o755)]
+    if source == "services/nuxel-s10/bin/nuxel-camera-runtime":
+        return [("/usr/lib/nuxel/nuxel-camera-runtime", 0o755)]
     if source == "shell/nuxel-camera-native/nuxel_camera_native.py":
         return [("/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py", 0o755)]
     if source == "shell/nuxel-camera-native/org.nuxel.CameraNative.desktop":
@@ -371,14 +446,22 @@ def targets_for(source: str):
         return [("/usr/libexec/nuxel/nuxel-camera-portal", 0o755)]
     if source == "shell/nuxel-camera-portal/systemd/nuxel-camera-portal.service":
         return [("/usr/lib/systemd/user/nuxel-camera-portal.service", 0o644)]
-    if source == "shell/nuxel-camera-portal/nuxel_camera_portal_impl.py":
-        return [("/usr/libexec/nuxel/nuxel-camera-portal-impl", 0o755)]
-    if source == "shell/nuxel-camera-portal/xdg-desktop-portal/nuxel-camera.portal":
-        return [("/usr/share/xdg-desktop-portal/portals/nuxel-camera.portal", 0o644)]
-    if source == "shell/nuxel-camera-portal/dbus/org.freedesktop.impl.portal.desktop.nuxel-camera.service":
-        return [("/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.nuxel-camera.service", 0o644)]
-    if source == "shell/nuxel-camera-portal/systemd/nuxel-camera-portal-impl.service":
-        return [("/usr/lib/systemd/user/nuxel-camera-portal-impl.service", 0o644)]
+    # MISSION-13/14 camera portal + gallery launcher (destinations match
+    # shell/nuxel-camera-native/install-mission14-gallery.sh).
+    if source == "shell/nuxel-camera-portal/nuxel-camera-switch-role":
+        return [("/usr/lib/nuxel/nuxel-camera-switch-role", 0o755)]
+    if source == "shell/nuxel-camera-portal/systemd/nuxel-camera-switch@.service":
+        return [("/etc/systemd/system/nuxel-camera-switch@.service", 0o644)]
+    if source == "shell/nuxel-camera-portal/polkit/50-nuxel-camera-switch.rules":
+        return [("/etc/polkit-1/rules.d/50-nuxel-camera-switch.rules", 0o644)]
+    if source == "shell/nuxel-camera-native/nuxel-gallery-launch":
+        return [("/usr/libexec/nuxel/nuxel-gallery-launch", 0o755)]
+    if source == "shell/nuxel-camera-native/org.nuxel.gallery-launch.policy":
+        return [("/usr/share/polkit-1/actions/org.nuxel.gallery-launch.policy", 0o644)]
+    if source == "shell/nuxel-camera-native/50-nuxel-gallery-launch.rules":
+        return [("/etc/polkit-1/rules.d/50-nuxel-gallery-launch.rules", 0o644)]
+    if source == "shell/nuxel-camera-native/install-mission14-gallery.sh":
+        return [("/usr/lib/nuxel/nuxel-camera-native/install-mission14-gallery.sh", 0o755)]
     if source == "tools/s10plus/fimc-capture/nuxel-fimc-capture":
         return [("/usr/libexec/nuxel/nuxel-fimc-capture", 0o755)]
     if source == "tools/s10plus/a33/nuxel-camera-diag.sh":
@@ -484,7 +567,7 @@ def ensure_permd_state_acl(args, host: str) -> None:
         "setfacl -m u:nuxel:rw /var/lib/nuxel/permissions/state/audit.log "
         "2>/dev/null || true"
     )
-    result = subprocess.run(ssh_base(args, host) + ["sudo -n sh -c " + shlex.quote(acl)],
+    result = subprocess.run(ssh_base(args, host) + [_sh(args, acl)],
                             capture_output=True, text=True)
     print("PERMD_STATE_ACL %s" % ("OK" if result.returncode == 0 else "WARN rc=%d" % result.returncode))
 
@@ -513,6 +596,24 @@ def stage(payload: Path, manifest: dict, plan: list[dict],
     return out
 
 
+def _root_prefix(args) -> str:
+    """Command prefix that guarantees uid 0 on the phone.
+
+    Over USB the owner logs in as root directly; elsewhere the session user may
+    need sudo.  Using ``sudo -n`` unconditionally failed the USB path ("sudo:
+    a password is required"), so only add it when already root is not assumed.
+    """
+    if getattr(args, "user", "root") == "root":
+        return ""
+    return "sudo -n"
+
+
+def _sh(args, command: str) -> str:
+    prefix = _root_prefix(args)
+    return (prefix + " sh -c " + shlex.quote(command)) if prefix else \
+        "sh -c " + shlex.quote(command)
+
+
 def ssh_base(args, host: str) -> list[str]:
     pin = Path(tempfile.mkdtemp(prefix="nuxel-pin-")) / "known_hosts"
     lines = [l for l in KNOWN_HOSTS.read_text().splitlines() if l.startswith("nuxel-s10plus ")]
@@ -522,18 +623,22 @@ def ssh_base(args, host: str) -> list[str]:
     pin.write_text("%s ssh-ed25519 %s\n" % (host, key))
     return [
         "ssh",
+        "-p", str(getattr(args, "port", 22)),
         "-i", str(Path(args.key).expanduser()),
         "-o", "IdentitiesOnly=yes",
         "-o", "BatchMode=yes",
         "-o", "StrictHostKeyChecking=yes",
         "-o", "UserKnownHostsFile=%s" % pin,
         "-o", "ConnectTimeout=10",
+        "-o", "SendEnv=NUXEL_*",
         "%s@%s" % (args.user, host),
     ]
 
 
-def remote(args, host: str, command: str, data: bytes | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(ssh_base(args, host) + [command], input=data, check=True)
+def remote(args, host: str, command: str, data: bytes | None = None, *,
+           capture_output: bool = False) -> subprocess.CompletedProcess:
+    return subprocess.run(ssh_base(args, host) + [command], input=data,
+                          check=True, capture_output=capture_output, text=capture_output)
 
 
 def main(argv=None) -> int:
@@ -541,6 +646,9 @@ def main(argv=None) -> int:
     ap.add_argument("--host", required=True)
     ap.add_argument("--user", default="nuxel")
     ap.add_argument("--key", default="~/.ssh/wicked_wqn_id_rsa")
+    # The S10+ USB console SSH binds to 10.100.10.1:2022 (LAN/ZeroTier use 22);
+    # without this the USB path could never be used by the canonical deployer.
+    ap.add_argument("--port", type=int, default=22)
     ap.add_argument("--payload", default="")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
@@ -549,6 +657,7 @@ def main(argv=None) -> int:
                     help="Deploy only this exact payload source (repeatable); requires --no-restart")
     ap.add_argument("--restart", default="nuxel-bridge,nuxel-http-bridge,nuxel-soundd,nuxel-clockd")
     args = ap.parse_args(argv)
+    globals()["_HOST"] = args.host
     if args.apply and args.dry_run:
         ap.error("--apply and --dry-run are mutually exclusive")
 
@@ -562,7 +671,10 @@ def main(argv=None) -> int:
         build_payload(payload)
     else:
         payload = Path(args.payload).resolve()
-        subprocess.run([sys.executable, str(VERIFY_TOOL), str(payload)], check=True)
+        if not args.only_source:
+            # A scoped deploy installs only the named sources; it cannot and
+            # must not carry the complete release-asset set.
+            subprocess.run([sys.executable, str(VERIFY_TOOL), str(payload)], check=True)
 
     manifest, plan = load_payload(payload)
     if args.only_source:
@@ -596,11 +708,48 @@ def main(argv=None) -> int:
     print("UPLOAD installer -> %s" % installer_path)
     remote(args, args.host, "cat > %s" % installer_path, INSTALLER.read_bytes())
     print("UPLOAD payload (%d bytes) -> %s" % (staged.stat().st_size, remote_path))
-    remote(args, args.host, "cat > %s" % remote_path, staged.read_bytes())
+    # The phone's ZeroTier/WLAN address reaches the handset directly, so a real
+    # byte transport beats piping 97 MB through the CDP-RPC `cat` command
+    # (which the node image grows on this console).  Any upload failure falls
+    # back to the framed `cat` path so an SSH-only transport still deploys.
+    scp = ["scp", "-P", str(args.port),
+           "-i", str(Path(args.key).expanduser()),
+           "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes"]
+    for pin_line in KNOWN_HOSTS.read_text().splitlines():
+        if pin_line.startswith("nuxel-s10plus "):
+            key = pin_line.split(None, 2)[2]
+            pin_dir = Path(tempfile.mkdtemp(prefix="nuxel-pin-"))
+            (pin_dir / "known_hosts").write_text("%s ssh-ed25519 %s\n" % (args.host, key))
+            scp += ["-o", "StrictHostKeyChecking=yes",
+                    "-o", "UserKnownHostsFile=%s" % (pin_dir / "known_hosts")]
+            break
+    remote(args, args.host, "rm -f %s.nuxel-new" % remote_path)
+    try:
+        subprocess.run(scp + [str(staged),
+                              "%s@%s:%s.nuxel-new" % (args.user, args.host, remote_path)],
+                       check=True)
+        remote(args, args.host,
+               "mv -f %s.nuxel-new %s && sha256sum %s" % (remote_path, remote_path, remote_path))
+    except subprocess.CalledProcessError:
+        print("scp upload failed; falling back to the framed cat transport")
+        remote(args, args.host, "cat > %s" % remote_path, staged.read_bytes())
+    got = remote(args, args.host,
+                 "sha256sum %s | cut -d' ' -f1" % remote_path,
+                 capture_output=True).stdout.split()
+    if not got or got[0] != sha256_file(staged):
+        print("UPLOAD hash mismatch for %s" % remote_path, file=sys.stderr)
+        return 3
+
     flags = " --no-restart" if args.no_restart else " --restart %s" % shlex.quote(args.restart)
     if args.only_source:
         flags += " --files-only"
-    cmd = "sudo -n python3 %s --payload %s --stamp %s%s" % (
+    prefix = _root_prefix(args)
+    # PERF20 qualification runs compare runtime behaviour, so the retired
+    # features can be re-created on a scratch device.  Only the exact
+    # migration paths are eligible; every unit/URL is the same retirement set.
+    if os.environ.get("NUXEL_PERF20_RESTORE_RETIRED", "") == "1":
+        flags += " --files-only --restore-retired"
+    cmd = (prefix + " " if prefix else "") + "python3 %s --payload %s --stamp %s%s" % (
         installer_path, remote_path, shlex.quote(stamp), flags)
     print("RUN", cmd)
     result = subprocess.run(ssh_base(args, args.host) + [cmd])
@@ -632,8 +781,9 @@ def main(argv=None) -> int:
         'grep -q "Location control" /usr/share/nuxel/pwa/nuxel-apps/settings/apps-permissions-settings.js; '
         'test -x /usr/bin/nuxel-permd.py; '
         'systemctl is-active nuxel-permd; '
-        'test -f /usr/lib/nuxel/nuxel-gnss/nuxel_lhd.py; '
-        'test -f /etc/systemd/system/nuxel-gnss-lhd.service; '
+        'test -f /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py; '
+        'test -f /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_lifecycle.py; '
+        'systemctl is-active nuxel-ssp-bridge; '
         'systemctl is-active nuxel-bridge nuxel-http-bridge nuxel-web nuxel-soundd nuxel-clockd; '
         'echo DEVICE_VERIFY_OK'
     )

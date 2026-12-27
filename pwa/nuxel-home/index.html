@@ -18,20 +18,14 @@
     <link rel="stylesheet" href="../nuxel-common/theme.css?v=p85000">
     <link rel="stylesheet" href="css/edge-lighting.css?v=p103000">
     <link rel="stylesheet" href="css/style.css?v=perf01-nav">
+    <link rel="stylesheet" href="../nuxel-common/fingerprint-blue-pulse.css?v=bp-20261216">
     <link rel="stylesheet" href="css/launcher.css?v=0.8.7-beta">
     <link rel="stylesheet" href="css/search.css">
     <link rel="stylesheet" href="css/status-bar.css?v=tether1201">
     <link rel="stylesheet" href="css/home-settings.css?v=p80000">
     <link rel="stylesheet" href="css/widgets.css?v=p82000">
     <link rel="stylesheet" href="css/lockscreen.css?v=0.8.7-beta">
-    <link rel="preload" as="image" href="assets/nuxel-preload-cover.jpg">
     <script>
-    // PWNAGE-36000: in phone boot mode the separate mpv preloading-screen
-    // overlay maps ~1 s after WebKit paints.  Keep an opaque cover over the
-    // lockscreen until that overlay publishes its first frame, so the user
-    // never sees a one-second lockscreen flash.  The 15 s timer is an absolute
-    // fail-open backstop even if app.js never runs; the early controller waits
-    // for launcher_ready so mpv maps above WebKit, then releases this cover.
     (function () {
         'use strict';
         try {
@@ -41,11 +35,8 @@
                 // even one frame before app.js runs the lockscreen.  This class
                 // is removed only by the authenticated unlock path.
                 document.documentElement.classList.add('nuxel-boot-locked');
-                window.setTimeout(function () {
-                    if (document.body) document.body.classList.add('preload-ready');
-                }, 40000);
             }
-        } catch (e) { /* no cover; the normal lockscreen remains */ }
+        } catch (e) { /* Keep the default locked state. */ }
     })();
     </script>
     <script src="../nuxel-common/zoom-policy.js?v=p80000"></script>
@@ -71,16 +62,6 @@
     </script>
 </head>
 <body>
-    <!-- PWNAGE-36000 pre-lockscreen cover.  It is shown only in ?boot=os mode
-         (html.nuxel-boot-os) and is released by js/app.js when the mpv overlay
-         reports its first presented frame, or by the bounded 15 s fail-open
-         timer. -->
-    <div id="preload-cover" aria-hidden="true"></div>
-    <!-- PWNAGE-43000: no second HTML boot animation.  The initramfs already
-         owns the real Nuxel MP4 before this document exists; leaving a
-         5.5 MB <video preload=auto> here made WebKit parse/fetch a surface it
-         then had to remove, delaying LOAD_FINISHED and risking a flash over
-         the launcher.  The preloading-cinema mpv overlay is the only video. -->
 
     <!-- Status Bar -->
     <!-- A54: one right-hand cluster owns signal/Wi-Fi/battery/percent.  Each
@@ -459,7 +440,8 @@
             </div>
 
             <div id="lockscreen-fingerprint" class="lockscreen-fingerprint" hidden>
-                <div id="lockscreen-fingerprint-ring" class="lockscreen-fingerprint-ring">
+                <div id="lockscreen-fingerprint-ring" class="lockscreen-fingerprint-ring nuxel-fp-pulse"
+                     data-fp-visual="unavailable" data-fp-visible="false">
                     <img id="lockscreen-fingerprint-art" class="lockscreen-fingerprint-art"
                          src="/assets/nuxel-fingerprint.png?v=a81" alt=""
                          draggable="false">
@@ -527,17 +509,40 @@
         document.addEventListener('dblclick', function (event) { event.preventDefault(); }, {passive:false});
     })();
     </script>
+    <!-- T1: device-glass fingerprint enrollment mirror.  The Settings iframe
+         owns the masked credential form, broker job polling and cancellation;
+         this top-level layer is what places the scanner guide on the physical
+         S10+ QBT2000 sensor at the real full-screen viewport coordinates,
+         above the launcher chrome. -->
+    <div id="fp-glass-overlay" class="fp-glass-overlay" hidden aria-hidden="true">
+      <div class="fp-glass-copy">
+        <p id="fp-glass-step" class="fp-glass-step">Secure sensor session</p>
+        <h2 id="fp-glass-instruction">Touch and hold the scanner</h2>
+        <p id="fp-glass-detail" class="fp-glass-detail">Follow the physical QBT2000 scanner.</p>
+        <div id="fp-glass-progress" class="fp-glass-progress" hidden>
+          <div class="fp-glass-progress-track"><i id="fp-glass-progress-fill"></i></div>
+          <span id="fp-glass-progress-label"></span>
+        </div>
+        <p id="fp-glass-terminal" class="fp-glass-terminal" hidden></p>
+      </div>
+      <div id="fp-glass-sensor" class="fp-glass-sensor nuxel-fp-pulse"
+           data-fp-visual="unavailable" data-fp-visible="false" aria-hidden="true">
+        <img src="/assets/nuxel-fingerprint.png?v=fp-overlay-20261215" alt="" draggable="false">
+        <i class="fp-glass-ring"></i>
+      </div>
+    </div>
+
     <script src="../nuxel-common/theme.js?v=p85000"></script>
     <script src="js/edge-panel-gesture.js?v=p103000"></script>
-    <script src="js/edge-lighting.js?v=a85"></script>
+    <script src="js/edge-lighting.js?v=endgame1"></script>
     <script src="../nuxel-common/haptics.js?v=a81"></script>
     <script src="../nuxel-common/geolocation.js?v=p80000"></script>
-    <script src="js/apps.js?v=p85100"></script>
+    <script src="js/apps.js?v=registry25"></script>
     <script src="js/layout-model.js"></script>
     <script src="js/desktop-layout.js?v=p84000"></script>
     <script src="js/launcher.js?v=p85100"></script>
     <script src="../nuxel-common/statusbar-icons.js?v=tether1201"></script>
-    <script src="js/status-bar.js?v=tether1201"></script>
+    <script src="js/status-bar.js?v=mobile-endgame-2"></script>
     <script src="js/search.js"></script>
     <script type="module" src="../nuxel-common/bridge.js"></script>
     <script src="js/bridge.js?v=a63"></script>
@@ -547,7 +552,7 @@
 <script src="js/qs-firewall.js?v=1"></script>
     <!-- A32: host backend (settings/buttons/terminal) + status-bar safe zones.
          Both are inert without a host, so the VM/desktop launcher is unchanged. -->
-    <script src="js/host-bridge.js"></script>
+    <script src="js/host-bridge.js?v=mission14-camera-2"></script>
     <!-- A33: the durable settings document store (verbose boot, handoff config)
          and the verbose-boot log overlay.  Both are inert without a host. -->
     <script src="js/settings-store.js"></script>
@@ -558,7 +563,7 @@
     <script src="js/security-lock.js?v=perf03-mode"></script>
     <script src="js/lockscreen-indicators.js?v=p85000"></script>
     <script src="js/lockscreen-clock.js?v=p91000"></script>
-    <script src="js/lockscreen-auth.js?v=perf03-mode"></script>
+    <script src="js/lockscreen-auth.js?v=fp-one-shot-20261216"></script>
     <script src="js/lockscreen.js?v=perf03-mode"></script>
     <script src="js/navigation.js?v=perf01-nav"></script>
     <script src="js/gestures.js?v=p80000"></script>
@@ -566,8 +571,8 @@
     <script src="js/home-settings.js?v=p85100"></script>
     <script src="js/system-monitor.js?v=perf10-poll01"></script>
     <script src="js/scroll-indicators.js"></script>
-    <script src="js/immersive.js?v=p94000"></script>
+    <script src="js/immersive.js?v=endgame1"></script>
     <!-- A44: one-shot in-engine icon/WebKit/cache health report to nuxelDiag. -->
-    <script src="js/app.js?v=perf02-lockstate"></script>
+    <script src="js/app.js?v=fp-one-shot-20261216"></script>
 </body>
 </html>

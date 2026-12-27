@@ -23,7 +23,7 @@ out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (
 
 items = set()
 for base in ('pwa/nuxel-home', 'pwa/nuxel-apps/settings',
-             'pwa/nuxel-apps/clock',
+             'pwa/nuxel-apps/clock', 'pwa/nuxel-apps/camera-gallery',
              'pwa/nuxel-apps/console', 'pwa/nuxel-apps/console-usb',
              'pwa/nuxel-apps/console-wifi', 'pwa/nuxel-apps/maps',
              'pwa/nuxel-apps/doom', 'pwa/nuxel-apps/firewall',
@@ -57,6 +57,7 @@ for _icon in (root / 'assets/nuxel-quicksettings-icon-pack').rglob('*'):
         items.add(_icon.relative_to(root).as_posix())
 items.update({
     'assets/nuxel-penguru-squad.png',
+    'assets/nuxel-fingerprint.png',
     # PERF15: native Performance Center executable, desktop entry, and its
     # launcher icon (installed to hicolor on-device via deploy-live targets).
     'apps/nuxel-performance-center/nuxel-performance-center',
@@ -72,7 +73,10 @@ items.update({
     'services/nuxel-bridge/src/penguru_api.py',
     # PWNAGE-CAM: native camera app, private org.nuxel.Camera broker, capture
     # client + diagnostic. The aarch64 nuxel-fimc-capture binary is built by
-    # tools/s10plus/fimc-capture/Makefile; the host deployer maps it to
+    # tools/s10plus/fimc-capture/Makefile and is a *build output* that is
+    # gitignored (see tools/s10plus/fimc-capture/.gitignore and the root
+    # .gitignore); the image builder compiles it, so it is never part of this
+    # source-only delta.  The host deployer still maps a developer build to
     # /usr/libexec/nuxel/nuxel-fimc-capture.
     'pwa/nuxel-common/app-registry.json',
     # Edge Lighting provider + Home engine (PWNAGE-103000) and the A83 wake
@@ -121,7 +125,10 @@ items.update({
     # earlier but were NOT in the payload, so the phone kept running the
     # image's old copies.  They are part of the userspace delta now.
     'services/nuxel-bridge/src/security_provider.py',
+    'services/nuxel-bridge/src/display_lockd.py',
     'services/nuxel-bridge/src/fingerprint_provider.py',
+    'services/nuxel-bridge/src/fingerprint_events.py',
+    'services/nuxel-bridge/src/native_tee_backend.py',
     'services/nuxel-bridge/src/secret_service.py',
     'services/nuxel-bridge/src/keyring_api.py',
     'services/nuxel-zsh/nuxel-banner.sh',
@@ -132,6 +139,28 @@ items.update({
     'services/nuxel-remote-desktop/bin/nuxel-remote-desktop-ctl',
     'services/nuxel-remote-desktop/bin/nuxel-xrdp-session',
     'services/nuxel-remote-desktop/bin/nuxel-orientation-remote-sync',
+    # Native orientation / sensor-hub production stack.  These are installed
+    # by the rootfs builder and must also travel in the live payload so an
+    # in-place update cannot split the daemon from its policy/config/UI.
+    'services/nuxel-orientation/nuxel-orientationd',
+    'services/nuxel-orientation/nuxel_orientation/__init__.py',
+    'services/nuxel-orientation/nuxel_orientation/apply.py',
+    'services/nuxel-orientation/nuxel_orientation/policy.py',
+    'services/nuxel-orientation/nuxel_orientation/scopes.py',
+    'services/nuxel-orientation/nuxel_orientation/sensors.py',
+    'services/nuxel-orientation/nuxel_ssp_bridge.py',
+    'services/nuxel-orientation/nuxel_mcu_owner.py',
+    'services/nuxel-orientation/nuxel_mcu_supervisor.py',
+    'services/nuxel-orientation/nuxel_meif_framing.py',
+    # Native GNSS acquisition stack (zero Android userspace dependency).
+    'services/nuxel-gnss/src/nuxel_gnss_acquisition.py',
+    'services/nuxel-gnss/src/nuxel_gnss_transaction.py',
+    'services/nuxel-gnss/src/nuxel_gnss_runner.py',
+    'services/nuxel-orientation/systemd/nuxel-orientationd.service',
+    'services/nuxel-orientation/systemd/nuxel-ssp-bridge.service',
+    'configs/nuxel/orientation/orientation.json',
+    'configs/nuxel/orientation/app-defaults.json',
+    'configs/nuxel/orientation/orientation.schema.json',
     'services/nuxel-remote-desktop/config/xrdp.ini',
     'services/nuxel-remote-desktop/config/sesman.ini',
     'services/nuxel-remote-desktop/config/xorg.conf',
@@ -163,17 +192,14 @@ items.update({
     'services/nuxel-remote-desktop/systemd/nuxel-remote-vnc-loopback.service',
     'services/nuxel-s10/systemd/avahi-daemon.service.d/10-nuxel-boot-order.conf',
     'services/nuxel-s10/systemd/zerotier-one.service.d/10-nuxel-tun.conf',
-    'services/nuxel-preload-cinema/nuxel-preload-cinema',
     'services/nuxel-s10/bin/nuxel-apply-pwnage36000.sh',
     'services/nuxel-s10/bin/nuxel-egl-guard.sh',
+    'tools/s10plus/a67/stage-gpu-egl-flatpak.sh',
     'services/nuxel-s10/systemd/nuxel-egl-guard.service',
     'services/nuxel-s10/systemd/nuxel-wl-fb.service.d/30-native-decon-clean-skip.conf',
     'services/nuxel-session/systemd/nuxel-wayland.service',
     'services/nuxel-session/systemd/nuxel-wayland.service.d/50-kbase-egl.conf',
-    # A83 wake: the canonical boot cue (started just before the preloading
-    # video releases the glass) and the Edge FX provider defaults (wake and
-    # unlock play the configured effect).  Both were missing from the payload,
-    # so a live deploy silently kept the image's older copies.
+    # Preserve the shared non-boot cue helper and Edge FX provider defaults.
     'tools/s10plus/a33/nuxel-sound-cue.py',
     'services/nuxel-bridge/src/media_store.py',
     'services/nuxel-display/bin/nuxel-displayd',
@@ -218,6 +244,8 @@ items.update({
     'services/nuxel-s10/bin/nuxel-flatpak-stremio',
     'services/nuxel-s10/bin/nuxel-flatpak-signal',
     'services/nuxel-network/nuxel-hotspot.py',
+    'configs/networkmanager/10-nuxel-s10plus-wifi.conf',
+    'configs/networkmanager/99-nuxel-p2p-unmanaged.conf',
     'services/nuxel-network/nuxel-hotspot.service',
     'services/nuxel-network/nuxel-hotspot-watchdog.service',
     'services/nuxel-network/nuxel-hotspot-watchdog.timer',
@@ -236,25 +264,42 @@ items.update({
     'configs/nuxel/display/screen-timeout.json',
     'services/nuxel-metrics/nuxel-metrics.service',
     'services/nuxel-metrics/nuxel-metrics.socket',
-    'services/nuxel-session/systemd/nuxel-boot-sound.service',
-    # Required by verify-live.py (boot sound) — it was shipped by the image but
-    # missing from the live payload, so a clean payload failed verification.
-    'assets/nuxel-boot-audio.mp3',
     'services/nuxel-sound/nuxel-soundd.py',
     'services/nuxel-sound/nuxel_audio_outputs.py',
     'services/nuxel-sound/nuxel-soundctl',
     # PWNAGE-CAM (2026-11-14): camera userspace + FIMC-IS capture client.
+    'services/nuxel-software/nuxel-software',
+    'shell/config/org.gnome.Calls.desktop',
+    'services/nuxel-s10/bin/nuxel-camera-runtime',
+    'configs/nuxel/camera/runtime-approved.json',
+    'services/nuxel-s10/systemd/nuxel-camera-runtime.service',
+    'services/nuxel-s10/systemd/nuxel-camera-runtime.timer',
     'shell/nuxel-camera-native/nuxel_camera_native.py',
+    'shell/nuxel-camera-native/nuxel-gallery-launch',
+    'shell/nuxel-camera-native/org.nuxel.gallery-launch.policy',
+    'shell/nuxel-camera-native/50-nuxel-gallery-launch.rules',
+    'shell/nuxel-camera-native/install-mission14-gallery.sh',
+    'shell/nuxel-camera-portal/nuxel-camera-switch-role',
+    'shell/nuxel-camera-portal/systemd/nuxel-camera-switch@.service',
+    'shell/nuxel-camera-portal/polkit/50-nuxel-camera-switch.rules',
     'shell/nuxel-camera-native/org.nuxel.CameraNative.desktop',
     'shell/nuxel-camera-portal/nuxel_camera_portal.py',
     'shell/nuxel-camera-portal/systemd/nuxel-camera-portal.service',
-    'shell/nuxel-camera-portal/nuxel_camera_portal_impl.py',
-    'shell/nuxel-camera-portal/xdg-desktop-portal/nuxel-camera.portal',
-    'shell/nuxel-camera-portal/dbus/org.freedesktop.impl.portal.desktop.nuxel-camera.service',
-    'shell/nuxel-camera-portal/systemd/nuxel-camera-portal-impl.service',
+    'assets/app-icons/128/nuxel-camera-appicon.png',
     'tools/s10plus/a33/nuxel-camera-diag.sh',
-    # binary: built by tools/s10plus/fimc-capture/Makefile (aarch64, static)
-    'tools/s10plus/fimc-capture/nuxel-fimc-capture',
+    # PERF20: native top bar + foreign-toplevel lock enforcement sources are
+    # compiled on the phone by scripts/nuxel-deploy-live.py (retired cinema
+    # overlay exception removed) and the sound-library installer now migrates
+    # the retired boot action out of the owner's assignments store.
+    'tools/s10plus/a45/nuxel-statusbar.c',
+    'tools/s10plus/a59/nuxel-foreign-toplevel.c',
+    'services/nuxel-sound/install-sound-library.sh',
+    'configs/nuxel/services/service-policy.json',
+    'images/s10plus/build-phone-rootfs-inside-fedora.sh',
+    # NOTE: tools/s10plus/fimc-capture/nuxel-fimc-capture is a built, gitignored
+    # binary. Requiring it here made every clean CI release fail with
+    # AssertionError in the S10+ payload step (the aarch64 static build is
+    # produced by the phone rootfs builder, not by this packaging tool).
     'configs/nuxel/camera/camera.json',
 })
 # The metrics daemon is compiled into the phone rootfs by the image builder.
@@ -277,7 +322,15 @@ gpu_manifest = json.loads((root / 'release/s10plus/gpu/gpu-manifest.json').read_
 items.add('release/s10plus/gpu/gpu-manifest.json')
 items.add('release/s10plus/gpu/SHA256SUMS')
 for asset in gpu_manifest['files']:
-    items.add('release/s10plus/gpu/' + asset['source'])
+    rel = 'release/s10plus/gpu/' + asset['source']
+    path = root / rel
+    if not path.is_file() or path.is_symlink():
+        raise SystemExit('Missing GPU release asset: ' + rel + ' (hydrate Git LFS assets)')
+    with path.open('rb') as stream:
+        actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if actual != asset['sha256']:
+        raise SystemExit('GPU release asset differs from canonical manifest: ' + rel)
+    items.add(rel)
 
 manifest = []
 out.parent.mkdir(parents=True, exist_ok=True)
@@ -285,7 +338,13 @@ with tempfile.TemporaryDirectory(prefix='nuxel-live-') as temp:
     stage = Path(temp)
     for rel in sorted(items):
         source = root / rel
-        assert source.is_file() and not source.is_symlink(), rel
+        if not source.is_file() or source.is_symlink():
+            # Fail with a readable message, never a bare assert: a missing
+            # member here killed the S10+ release payload step with a
+            # traceback (typically a gitignored build output such as
+            # tools/s10plus/fimc-capture/nuxel-fimc-capture).
+            raise SystemExit('Live payload member missing from checkout: '
+                             + rel + ' (generated/build output? do not require it here)')
         dest = stage / 'files' / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, dest)

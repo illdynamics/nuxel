@@ -1,0 +1,56 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+v0.9.42-beta
+51911a4589f979f5565c747234a3cb86ecc76ba0dcacf561475f4bc281a1d64d  /usr/lib64/libEGL_mesa.so.0.0.0
+98b7bb627798404b90a3e73031cf03a5b8da44cf2f68b7b7b5546ccde2b81578  /usr/lib64/libgallium_dri.so
+74ada2124677c6d59699c26433d43500ccb189ec77ac1b56682e0d2ec5480daf  /usr/sbin/phoc
+4005e066b6a9774af88ea7c8060f849c4ba10bc6221f21cf50778456b2fb1465  /usr/lib64/libwlroots-0.19.so
+d801befa2706affc8aeb1b3451971e5ecf24b5355f708aeb634f624fe6d2d1c8  /usr/lib64/libwebkit2gtk-4.1.so.0
+7b774eb5a42790615dddd981f2bb03ed83b2fa422b459215b622ebd727cb3208  /usr/lib64/libjavascriptcoregtk-4.1.so.0
+/etc/nuxel:
+README.md
+amp-registration-20261203T150009Z
+app-registry
+audio
+banner
+bluetooth
+boot
+bootmode
+bridge-version.json
+bridge-version.json.nuxel-rollback
+bridge-version.json.nuxel-rollback.pre-a75-bridge-version-restore-recover-n25000
+bridge-version.json.nuxel-rollback.pre-deploy-20261027T214530-2399261
+bridge-version.json.nuxel-rollback.pre-v070-delta-release
+bridge-version.json.nuxel-rollback.pre-v070-delta-release2
+bridge-version.json.nuxel-rollback.pre-v070-delta-release3
+bridge-version.json.nuxel-rollback.pre-v070-delta-release4
+browser
+buttons
+camera
+capabilities
+device
+display
+edge-lighting
+egl-kbase.json
+firewall
+gnss
+graphics
+haptics
+hotspot
+input
+keyboard
+keyring-launcher.secret
+leds
+modem
+nfc
+notifications
+nuxel-beyond2lte.conf
+orientation
+paths.conf

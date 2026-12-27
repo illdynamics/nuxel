@@ -91,10 +91,11 @@ struct amr_rtp_payload {
     uint8_t toc[AMR_MAX_FRAMES];
     uint16_t frame_len[AMR_MAX_FRAMES];
     unsigned frame_mode[AMR_MAX_FRAMES];
+    bool     frame_quality[AMR_MAX_FRAMES];
 };
-/* Assemble frames: `toc[i]` and `frame[i]`/`len[i]` are raw speech frames of
- * a *single* rate (Nuxel never mixes rates in a packet). Frames are packed
- * LSB-first (RFC 4867 octet-aligned default). */
+/* Assemble frames: `toc[i]`/`frame_quality[i]` are per-frame ToC/quality and
+ * `frames[i]`/`lens[i]` are the raw speech octets (already in RFC 4867
+ * octet-aligned order). All ToC entries precede all speech data. */
 bool amr_rtp_payload_build(enum amr_kind kind, unsigned mode,
                            const uint8_t *const *frames, const uint16_t *lens,
                            unsigned nframes, uint8_t cmr,

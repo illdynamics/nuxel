@@ -61,10 +61,12 @@ def test_validate_mode_migrates_legacy_underscore_keys():
     assert validate_mode("reverse_landscape") == "reverse-landscape"
 
 
-def test_mode_from_document_defaults_to_portrait():
-    assert mode_from_document({}) == "portrait"
-    assert mode_from_document({"mode": "garbage"}) == "portrait"
+def test_mode_from_document_defaults_to_auto():
+    # v0.9.80-beta: a fresh/absent document defaults to full Auto.
+    assert mode_from_document({}) == "auto"
+    assert mode_from_document({"mode": "garbage"}) == "auto"
     assert mode_from_document({"mode": "auto"}) == "auto"
+    assert mode_from_document({"mode": "portrait"}) == "portrait"
 
 
 def test_choose_initial_fixed():
@@ -103,8 +105,10 @@ def test_classify_good_poses():
     o = Orientator("auto")
     assert o.classify((0, -9.8, 0)) == (0, "good")
     assert o.classify((0, 9.8, 0)) == (180, "good")
-    assert o.classify((9.8, 0, 0)) == (90, "good")
-    assert o.classify((-9.8, 0, 0)) == (270, "good")
+    # R9 calibration: physical top-edge-left (display-native gravity -x) = 90,
+    # physical top-edge-right (+x) = 270.
+    assert o.classify((-9.8, 0, 0)) == (90, "good")
+    assert o.classify((9.8, 0, 0)) == (270, "good")
 
 
 def test_classify_flat_and_weak():
@@ -119,7 +123,7 @@ def test_fixed_mode_never_rotates_from_sensor():
     o = Orientator("landscape")
     assert o.current == 90
     assert o.update((0, -9.8, 0), 0.0) is None
-    assert o.update((9.8, 0, 0), 1.0) is None
+    assert o.update((-9.8, 0, 0), 1.0) is None
     assert o.current == 90
 
 
@@ -127,15 +131,15 @@ def test_hysteresis_requires_sustained_candidate():
     o = Orientator("auto")
     now = 0.0
     # one sample of landscape (90) is not enough
-    assert o.update((9.8, 0, 0), now) is None
+    assert o.update((-9.8, 0, 0), now) is None
     assert o.current == 0
     # keep feeding below the hysteresis window
     for step in range(3):
         now += 0.1
-        assert o.update((9.8, 0, 0), now) is None
+        assert o.update((-9.8, 0, 0), now) is None
     # cross the 450 ms window
     now += 0.6
-    assert o.update((9.8, 0, 0), now) == 90
+    assert o.update((-9.8, 0, 0), now) == 90
     assert o.current == 90
 
 
@@ -178,7 +182,7 @@ def test_cooldown_blocks_rapid_flapping():
     now = 0.0
     for _ in range(8):
         now += 0.2
-        o.update((9.8, 0, 0), now)
+        o.update((-9.8, 0, 0), now)
     assert o.current == 90
     # immediately back to portrait within cooldown -> refused
     assert o.update((0, -9.8, 0), now + 0.05) is None

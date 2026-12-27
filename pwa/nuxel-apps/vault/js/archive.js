@@ -14,6 +14,7 @@
   var VERSION = 1;
   var DEFAULT_ITERATIONS = 250000;
   var MIN_ITERATIONS = 210000;
+  var MAX_ITERATIONS = 2000000;
   var MAX_BYTES = 8 * 1024 * 1024;
   var WEAK = ['password', '1234567890', 'qwertyuiop', 'letmein123', 'nuxel', 'vault', 'changeme'];
 
@@ -98,10 +99,11 @@
     if (!v.ok) throw new Error('export passphrase refused: ' + v.problems.join(', '));
     var list = (items || []).map(validateItem);
     var iterations = Math.max(MIN_ITERATIONS, Number(opts.iterations) || DEFAULT_ITERATIONS);
+    if (!Number.isSafeInteger(iterations) || iterations > MAX_ITERATIONS) throw new Error('archive KDF iterations outside supported range');
     var salt = randomBytes(16), iv = randomBytes(12);
     var key = await deriveKey(passphrase, salt, iterations);
     var payload = JSON.stringify({ schema: SCHEMA, version: VERSION, items: list });
-    if (payload.length > MAX_BYTES) throw new Error('archive is too large');
+    if (new TextEncoder().encode(payload).length > MAX_BYTES) throw new Error('archive is too large');
     var ct = await cryptoObj().subtle.encrypt({ name: 'AES-GCM', iv: iv }, key,
       new TextEncoder().encode(payload));
     return {
@@ -126,13 +128,17 @@
     if (!Number.isInteger(doc.kdf.iterations) || doc.kdf.iterations < MIN_ITERATIONS) {
       throw new Error('archive KDF parameters were weakened — refused');
     }
+    if (doc.kdf.iterations > MAX_ITERATIONS) throw new Error('archive KDF iterations outside supported range');
     if (!doc.cipher || doc.cipher.name !== 'AES-256-GCM' || !doc.cipher.iv || !doc.cipher.ct) {
       throw new Error('archive cipher parameters are incomplete');
     }
+    if (typeof doc.kdf.salt !== 'string' || typeof doc.cipher.iv !== 'string' || typeof doc.cipher.ct !== 'string' ||
+        doc.kdf.salt.length > 24 || doc.cipher.iv.length > 16 ||
+        doc.cipher.ct.length > Math.ceil((MAX_BYTES + 16) / 3) * 4) throw new Error('archive crypto fields exceed supported sizes');
     var salt, iv, ct;
     try { salt = unb64(doc.kdf.salt); iv = unb64(doc.cipher.iv); ct = unb64(doc.cipher.ct); }
     catch (e) { throw new Error('archive contains invalid base64'); }
-    if (salt.length < 16 || iv.length !== 12 || ct.length < 16) throw new Error('archive crypto parameters are invalid');
+    if (salt.length !== 16 || iv.length !== 12 || ct.length < 16 || ct.length > MAX_BYTES + 16) throw new Error('archive crypto parameters are invalid');
     return { salt: salt, iv: iv, ct: ct };
   }
 

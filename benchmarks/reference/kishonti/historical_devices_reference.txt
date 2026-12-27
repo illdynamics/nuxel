@@ -1,0 +1,98 @@
+#### GFXBench-3.0-results.csv
+Apple iPhone XS                                             |null                                    |iOS     |metal |1080p T-Rex Offscreen   |1920 x 1080 |best 269.341 med 187.828 avg 193.813
+Apple iPhone XS                                             |null                                    |iOS     |gl    |1080p T-Rex Offscreen   |-1 x -1     |best       0 med       0 avg       0
+Apple iPhone XS                                             |null                                    |iOS     |metal |T-Rex                   |2436 x 1125 |best  61.035 med  59.915 avg  59.583
+Apple iPhone XS                                             |null                                    |iOS     |gl    |T-Rex                   |-1 x -1     |best       0 med       0 avg       0
+Apple iPhone XS Max                                         |null                                    |iOS     |metal |1080p T-Rex Offscreen   |1920 x 1080 |best 261.293 med 197.447 avg 200.548
+Apple iPhone XS Max                                         |null                                    |iOS     |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best  303.35 med 210.285 avg 217.314
+Apple iPhone XS Max                                         |null                                    |iOS     |metal |T-Rex                   |2436 x 1125 |best  63.882 med  59.939 avg   59.87
+Apple iPhone XS Max                                         |null                                    |iOS     |gl    |T-Rex                   |2208 x 1242 |best   62.75 med   59.53 avg  59.169
+OnePlus 7 Pro (GM191x)                                      |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best       0 med       0 avg       0
+OnePlus 7 Pro (GM191x)                                      |null                                    |Android |gl    |T-Rex                   |-1 x -1     |best       0 med       0 avg       0
+Samsung Galaxy S10 (Adreno 640, SM-G973x)                   |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 165.402 med 140.226 avg 136.695
+Samsung Galaxy S10 (Adreno 640, SM-G973x)                   |null                                    |Android |gl    |T-Rex                   |2723 x 1440 |best  59.735 med  59.655 avg  59.534
+Samsung Galaxy S10 (Mali-G76, SM-G973x)                     |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 170.688 med  96.184 avg 110.837
+Samsung Galaxy S10 (Mali-G76, SM-G973x)                     |null                                    |Android |gl    |T-Rex                   |2723 x 1440 |best   59.69 med  57.644 avg  58.189
+Samsung Galaxy S10+ (Adreno 640, SM-G975x)                  |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 166.862 med 159.212 avg 143.982
+Samsung Galaxy S10+ (Adreno 640, SM-G975x)                  |null                                    |Android |gl    |T-Rex                   |2730 x 1440 |best  59.776 med  59.647 avg   59.61
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)                    |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 171.126 med 107.209 avg 121.068
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)                    |null                                    |Android |gl    |T-Rex                   |2730 x 1440 |best  59.711 med  57.938 avg  58.475
+Samsung Galaxy S9+ (Adreno 630, SM-G965)                    |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 152.188 med 148.819 avg  129.63
+Samsung Galaxy S9+ (Adreno 630, SM-G965)                    |null                                    |Android |gl    |T-Rex                   |2792 x 1440 |best  59.931 med  59.718 avg  57.924
+Samsung Galaxy S9+ (Mali-G72, SM-G965)                      |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 147.285 med  85.582 avg 108.682
+Samsung Galaxy S9+ (Mali-G72, SM-G965)                      |null                                    |Android |gl    |T-Rex                   |2792 x 1440 |best  59.827 med   51.39 avg  54.491
+#### GFXBench-3.1-results.csv
+Apple iPhone XS                                             |null                                    |iOS     |metal |1080p T-Rex Offscreen   |1920 x 1080 |best 269.341 med 187.828 avg 193.813
+Apple iPhone XS                                             |null                                    |iOS     |gl    |1080p T-Rex Offscreen   |-1 x -1     |best       0 med       0 avg       0
+Apple iPhone XS                                             |null                                    |iOS     |metal |T-Rex                   |2436 x 1125 |best  61.035 med  59.915 avg  59.583
+Apple iPhone XS                                             |null                                    |iOS     |gl    |T-Rex                   |-1 x -1     |best       0 med       0 avg       0
+Apple iPhone XS Max                                         |null                                    |iOS     |metal |1080p T-Rex Offscreen   |1920 x 1080 |best 261.293 med 197.447 avg 200.548
+Apple iPhone XS Max                                         |null                                    |iOS     |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best  303.35 med 210.285 avg 217.314
+Apple iPhone XS Max                                         |null                                    |iOS     |metal |T-Rex                   |2436 x 1125 |best  63.882 med  59.939 avg   59.87
+Apple iPhone XS Max                                         |null                                    |iOS     |gl    |T-Rex                   |2208 x 1242 |best   62.75 med   59.53 avg  59.169
+OnePlus 7 Pro (GM191x)                                      |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best       0 med       0 avg       0
+OnePlus 7 Pro (GM191x)                                      |null                                    |Android |gl    |T-Rex                   |-1 x -1     |best       0 med       0 avg       0
+Samsung Galaxy S10 (Adreno 640, SM-G973x)                   |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 165.402 med 140.226 avg 136.695
+Samsung Galaxy S10 (Adreno 640, SM-G973x)                   |null                                    |Android |gl    |T-Rex                   |2723 x 1440 |best  59.735 med  59.655 avg  59.534
+Samsung Galaxy S10 (Mali-G76, SM-G973x)                     |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 170.688 med  96.184 avg 110.837
+Samsung Galaxy S10 (Mali-G76, SM-G973x)                     |null                                    |Android |gl    |T-Rex                   |2723 x 1440 |best   59.69 med  57.644 avg  58.189
+Samsung Galaxy S10+ (Adreno 640, SM-G975x)                  |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 166.862 med 159.212 avg 143.982
+Samsung Galaxy S10+ (Adreno 640, SM-G975x)                  |null                                    |Android |gl    |T-Rex                   |2730 x 1440 |best  59.776 med  59.647 avg   59.61
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)                    |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 171.126 med 107.209 avg 121.068
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)                    |null                                    |Android |gl    |T-Rex                   |2730 x 1440 |best  59.711 med  57.938 avg  58.475
+Samsung Galaxy S9+ (Adreno 630, SM-G965)                    |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 152.188 med 148.819 avg  129.63
+Samsung Galaxy S9+ (Adreno 630, SM-G965)                    |null                                    |Android |gl    |T-Rex                   |2792 x 1440 |best  59.931 med  59.718 avg  57.924
+Samsung Galaxy S9+ (Mali-G72, SM-G965)                      |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 147.285 med  85.582 avg 108.682
+Samsung Galaxy S9+ (Mali-G72, SM-G965)                      |null                                    |Android |gl    |T-Rex                   |2792 x 1440 |best  59.827 med   51.39 avg  54.491
+#### GFXBench-4.0-results.csv
+Apple iPhone XS                                             |null                                    |iOS     |metal |1080p T-Rex Offscreen   |1920 x 1080 |best 269.341 med 187.828 avg 193.813
+Apple iPhone XS                                             |null                                    |iOS     |gl    |1080p T-Rex Offscreen   |-1 x -1     |best       0 med       0 avg       0
+Apple iPhone XS                                             |null                                    |iOS     |metal |T-Rex                   |2436 x 1125 |best  61.035 med  59.915 avg  59.583
+Apple iPhone XS                                             |null                                    |iOS     |gl    |T-Rex                   |-1 x -1     |best       0 med       0 avg       0
+Apple iPhone XS Max                                         |null                                    |iOS     |metal |1080p T-Rex Offscreen   |1920 x 1080 |best 261.293 med 197.447 avg 200.548
+Apple iPhone XS Max                                         |null                                    |iOS     |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best  303.35 med 210.285 avg 217.314
+Apple iPhone XS Max                                         |null                                    |iOS     |metal |T-Rex                   |2436 x 1125 |best  63.882 med  59.939 avg   59.87
+Apple iPhone XS Max                                         |null                                    |iOS     |gl    |T-Rex                   |2208 x 1242 |best   62.75 med   59.53 avg  59.169
+OnePlus 7 Pro (GM191x)                                      |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best       0 med       0 avg       0
+OnePlus 7 Pro (GM191x)                                      |null                                    |Android |gl    |T-Rex                   |-1 x -1     |best       0 med       0 avg       0
+Samsung Galaxy S10 (Adreno 640, SM-G973x)                   |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 165.402 med 140.226 avg 136.695
+Samsung Galaxy S10 (Adreno 640, SM-G973x)                   |null                                    |Android |gl    |T-Rex                   |2723 x 1440 |best  59.735 med  59.655 avg  59.534
+Samsung Galaxy S10 (Mali-G76, SM-G973x)                     |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 170.688 med  96.184 avg 110.837
+Samsung Galaxy S10 (Mali-G76, SM-G973x)                     |null                                    |Android |gl    |T-Rex                   |2723 x 1440 |best   59.69 med  57.644 avg  58.189
+Samsung Galaxy S10+ (Adreno 640, SM-G975x)                  |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 166.862 med 159.212 avg 143.982
+Samsung Galaxy S10+ (Adreno 640, SM-G975x)                  |null                                    |Android |gl    |T-Rex                   |2730 x 1440 |best  59.776 med  59.647 avg   59.61
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)                    |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 171.126 med 107.209 avg 121.068
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)                    |null                                    |Android |gl    |T-Rex                   |2730 x 1440 |best  59.711 med  57.938 avg  58.475
+Samsung Galaxy S9+ (Adreno 630, SM-G965)                    |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 152.188 med 148.819 avg  129.63
+Samsung Galaxy S9+ (Adreno 630, SM-G965)                    |null                                    |Android |gl    |T-Rex                   |2792 x 1440 |best  59.931 med  59.718 avg  57.924
+Samsung Galaxy S9+ (Mali-G72, SM-G965)                      |null                                    |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 147.285 med  85.582 avg 108.682
+Samsung Galaxy S9+ (Mali-G72, SM-G965)                      |null                                    |Android |gl    |T-Rex                   |2792 x 1440 |best  59.827 med   51.39 avg  54.491
+#### GFXBench-5.0-results.csv
+Apple iPhone XS                                             |                                        |iOS     |metal |1080p T-Rex Offscreen   |1920 x 1080 |best 269.341 med 186.385 avg 187.227
+Apple iPhone XS                                             |                                        |iOS     |gl    |1080p T-Rex Offscreen   |-1 x -1     |best       0 med       0 avg       0
+Apple iPhone XS                                             |                                        |iOS     |metal |T-Rex                   |2436 x 1125 |best   64.55 med  59.921 avg  59.199
+Apple iPhone XS                                             |                                        |iOS     |gl    |T-Rex                   |-1 x -1     |best       0 med       0 avg       0
+Apple iPhone XS Max                                         |                                        |iOS     |metal |1080p T-Rex Offscreen   |1920 x 1080 |best  270.43 med 195.933 avg 196.953
+Apple iPhone XS Max                                         |                                        |iOS     |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best  303.35 med 210.285 avg 217.314
+Apple iPhone XS Max                                         |                                        |iOS     |metal |T-Rex                   |2436 x 1125 |best  63.882 med  59.939 avg   59.87
+Apple iPhone XS Max                                         |                                        |iOS     |gl    |T-Rex                   |2208 x 1242 |best   62.75 med   59.53 avg  59.169
+Huawei Mate 20 Pro                                          |SoC: HiSilicon Kirin980 (ARMv8)         |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 131.103 med 120.179 avg  108.75
+Huawei Mate 20 Pro                                          |SoC: HiSilicon Kirin980 (ARMv8)         |Android |gl    |T-Rex                   |2861 x 1440 |best  61.833 med  61.756 avg    57.9
+OnePlus 6T (A6010)                                          |SoC: Qualcomm (ARMv8)                   |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best   150.3 med   150.3 avg   150.3
+OnePlus 6T (A6010)                                          |SoC: Qualcomm (ARMv8)                   |Android |gl    |T-Rex                   |2260 x 1035 |best   59.79 med   59.79 avg   59.79
+OnePlus 7 Pro (GM191x)                                      |SoC: Qualcomm (ARMv8)                   |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best       0 med       0 avg       0
+OnePlus 7 Pro (GM191x)                                      |SoC: Qualcomm (ARMv8)                   |Android |gl    |T-Rex                   |-1 x -1     |best       0 med       0 avg       0
+Samsung Galaxy Note 9                                       |SoC: Samsung Exynos 9810 (ARMv8)        |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 133.822 med  78.654 avg  85.319
+Samsung Galaxy Note 9                                       |SoC: Samsung Exynos 9810 (ARMv8)        |Android |gl    |T-Rex                   |2094 x 1080 |best  59.705 med  57.312 avg  57.597
+Samsung Galaxy S10 (Adreno 640, SM-G973x)                   |SoC: Qualcomm (ARMv8)                   |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 165.402 med 121.567 avg 135.321
+Samsung Galaxy S10 (Adreno 640, SM-G973x)                   |SoC: Qualcomm (ARMv8)                   |Android |gl    |T-Rex                   |2723 x 1440 |best  59.865 med  59.661 avg  59.576
+Samsung Galaxy S10 (Mali-G76, SM-G973x)                     |SoC: Samsung Exynos 9820 (ARMv8)        |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 170.688 med  95.938 avg 109.694
+Samsung Galaxy S10 (Mali-G76, SM-G973x)                     |SoC: Samsung Exynos 9820 (ARMv8)        |Android |gl    |T-Rex                   |2723 x 1440 |best   59.69 med  57.662 avg  58.208
+Samsung Galaxy S10+ (Adreno 640, SM-G975x)                  |SoC: Qualcomm (ARMv8)                   |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 166.862 med 145.517 avg 141.111
+Samsung Galaxy S10+ (Adreno 640, SM-G975x)                  |SoC: Qualcomm (ARMv8)                   |Android |gl    |T-Rex                   |2730 x 1440 |best  59.803 med  59.648 avg  59.632
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)                    |SoC: Samsung Exynos 9820 (ARMv8)        |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 171.126 med  96.672 avg 117.914
+Samsung Galaxy S10+ (Mali-G76, SM-G975x)                    |SoC: Samsung Exynos 9820 (ARMv8)        |Android |gl    |T-Rex                   |2730 x 1440 |best  59.711 med  57.944 avg  58.458
+Samsung Galaxy S9+ (Adreno 630, SM-G965)                    |SoC: Qualcomm (ARMv8)                   |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 152.188 med 146.545 avg  128.72
+Samsung Galaxy S9+ (Adreno 630, SM-G965)                    |SoC: Qualcomm (ARMv8)                   |Android |gl    |T-Rex                   |2792 x 1440 |best  59.931 med  59.712 avg  57.952
+Samsung Galaxy S9+ (Mali-G72, SM-G965)                      |SoC: Samsung Exynos 9810 (ARMv8)        |Android |gl    |1080p T-Rex Offscreen   |1920 x 1080 |best 147.285 med  81.635 avg 107.132
+Samsung Galaxy S9+ (Mali-G72, SM-G965)                      |SoC: Samsung Exynos 9810 (ARMv8)        |Android |gl    |T-Rex                   |2792 x 1440 |best  59.827 med   51.39 avg  54.337

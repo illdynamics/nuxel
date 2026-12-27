@@ -644,9 +644,9 @@ add_suite U-adb-pack-mock unit release 600 hard "$PY" \
 add_suite U-pwa-assets unit bg-02-boot-animation-launcher 300 hard bash \
   "launcher assets referenced by HTML/CSS/manifest all exist" \
   'bash tools/verify-pwa-assets.sh'
-add_suite U-pwnage31000-preload-cinema unit bg-02-boot-animation-launcher 900 hard "$PY" \
-  "PWNAGE-31000 bounded pre-lockscreen controller: readiness, timing, fallback, cleanup, supplied-asset packaging/hash" \
-  'python3 -m pytest -q tests/pwnage31000 && python3 tools/pwnage31000/verify-preload-cinema.py'
+add_suite U-pwnage31000-preload-retired unit bg-02-boot-animation-launcher 300 hard "$PY" \
+  "PERF20: the pre-lockscreen cinema, its assets and its units stay retired; the initramfs animation stays packaged" \
+  'python3 -m pytest -q tests/pwnage31000'
 add_suite U-pwnage58000-idle-truth unit bg-04-userspace-completion 300 hard "$PY" \
   "PWNAGE-58000: perf service and journald drop-in are wired into the image, bounded, and honestly documented" \
   'python3 -m pytest -q tests/pwnage58000'

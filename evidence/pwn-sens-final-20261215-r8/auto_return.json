@@ -1,0 +1,37 @@
+{
+ "want": "return",
+ "ok": true,
+ "count": 1,
+ "transitions": [
+  {
+   "t": 36.223,
+   "state": [
+    "auto",
+    0,
+    "normal",
+    360,
+    760,
+    "active",
+    ""
+   ],
+   "accel": [
+    156,
+    3918,
+    1452
+   ],
+   "wlr": {
+    "transform": "normal",
+    "scale": 2.0,
+    "current": [
+     {
+      "width": 720,
+      "height": 1520,
+      "refresh": 60.0,
+      "preferred": false,
+      "current": true
+     }
+    ]
+   }
+  }
+ ]
+}

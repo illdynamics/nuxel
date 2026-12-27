@@ -1,0 +1,47 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+Dec 15 16:25:52 WIN-CLIENT systemd[1]: Starting systemd-suspend.service - System Suspend...
+Dec 15 16:25:52 WIN-CLIENT kernel: PM: suspend entry (deep)
+Dec 15 16:25:52 WIN-CLIENT kernel: [SSP]: ssp_suspend
+Dec 15 16:25:52 WIN-CLIENT kernel: debug-snapshot: pm_chain_head -> abox_pm_notifier call +
+Dec 15 16:25:52 WIN-CLIENT kernel: debug-snapshot: pm_chain_head -> abox_pm_notifier call -
+Dec 15 16:25:52 WIN-CLIENT kernel: PM: PM_SUSPEND_PREPARE failed: 15 (abox_pm_notifier)
+Dec 15 16:25:52 WIN-CLIENT kernel: [SSP]: ssp_resume
+Dec 15 16:25:52 WIN-CLIENT kernel: PM: suspend exit
+Dec 15 16:25:52 WIN-CLIENT kernel: PM: suspend entry (s2idle)
+Dec 15 16:25:52 WIN-CLIENT kernel: [SSP]: ssp_suspend
+Dec 15 16:25:52 WIN-CLIENT kernel: debug-snapshot: pm_chain_head -> abox_pm_notifier call +
+Dec 15 16:25:52 WIN-CLIENT kernel: debug-snapshot: pm_chain_head -> abox_pm_notifier call -
+Dec 15 16:25:52 WIN-CLIENT kernel: PM: PM_SUSPEND_PREPARE failed: 15 (abox_pm_notifier)
+Dec 15 16:25:52 WIN-CLIENT kernel: [SSP]: ssp_resume
+Dec 15 16:25:52 WIN-CLIENT kernel: PM: suspend exit
+Dec 15 16:25:52 WIN-CLIENT systemd[1]: systemd-suspend.service: Main process exited, code=exited, status=1/FAILURE
+Dec 15 16:25:52 WIN-CLIENT systemd[1]: systemd-suspend.service: Failed with result 'exit-code'.
+Dec 15 16:25:52 WIN-CLIENT systemd[1]: Failed to start systemd-suspend.service - System Suspend.
+Dec 15 16:25:52 WIN-CLIENT audit[1]: SERVICE_START pid=1 uid=0 auid=4294967295 ses=4294967295 subj=system_u:system_r:kernel_t:s0 msg='unit=systemd-suspend comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=failed'
+Dec 15 16:26:55 WIN-CLIENT systemd[1]: Starting systemd-suspend.service - System Suspend...
+Dec 15 16:26:55 WIN-CLIENT kernel: PM: suspend entry (deep)
+Dec 15 16:26:55 WIN-CLIENT kernel: [SSP]: ssp_suspend
+Dec 15 16:26:55 WIN-CLIENT kernel: debug-snapshot: pm_chain_head -> abox_pm_notifier call +
+Dec 15 16:26:55 WIN-CLIENT kernel: debug-snapshot: pm_chain_head -> abox_pm_notifier call -
+Dec 15 16:26:55 WIN-CLIENT kernel: PM: PM_SUSPEND_PREPARE failed: 15 (abox_pm_notifier)
+Dec 15 16:26:55 WIN-CLIENT kernel: [SSP]: ssp_resume
+Dec 15 16:26:55 WIN-CLIENT kernel: PM: suspend exit
+Dec 15 16:26:55 WIN-CLIENT kernel: PM: suspend entry (s2idle)
+Dec 15 16:26:55 WIN-CLIENT kernel: [SSP]: ssp_suspend
+Dec 15 16:26:55 WIN-CLIENT kernel: debug-snapshot: pm_chain_head -> abox_pm_notifier call +
+Dec 15 16:26:55 WIN-CLIENT kernel: debug-snapshot: pm_chain_head -> abox_pm_notifier call -
+Dec 15 16:26:55 WIN-CLIENT kernel: PM: PM_SUSPEND_PREPARE failed: 15 (abox_pm_notifier)
+Dec 15 16:26:55 WIN-CLIENT kernel: [SSP]: ssp_resume
+Dec 15 16:26:55 WIN-CLIENT kernel: PM: suspend exit
+Dec 15 16:26:55 WIN-CLIENT systemd[1]: systemd-suspend.service: Main process exited, code=exited, status=1/FAILURE
+Dec 15 16:26:55 WIN-CLIENT systemd[1]: systemd-suspend.service: Failed with result 'exit-code'.
+Dec 15 16:26:55 WIN-CLIENT systemd[1]: Failed to start systemd-suspend.service - System Suspend.
+Dec 15 16:26:55 WIN-CLIENT audit[1]: SERVICE_START pid=1 uid=0 auid=4294967295 ses=4294967295 subj=system_u:system_r:kernel_t:s0 msg='unit=systemd-suspend comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=failed'

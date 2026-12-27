@@ -172,44 +172,68 @@ static void test_sdp_rejects(void)
 
 static void test_amr_frames(void)
 {
-    CHECK(amr_rfc4867_speech_octets(AMR_KIND_NB, 7) == 31);
-    CHECK(amr_rfc4867_speech_octets(AMR_KIND_NB, 0) == 13);
-    CHECK(amr_rfc4867_speech_octets(AMR_KIND_WB, 8) == 61);
+    /* RFC 4867 storage sizes (octet-aligned speech, EXCLUDING the ToC). */
+    CHECK(amr_rfc4867_speech_octets(AMR_KIND_NB, 7) == 31);   /* 12.2 kbit/s */
+    CHECK(amr_rfc4867_speech_octets(AMR_KIND_NB, 0) == 12);   /* 4.75 kbit/s */
+    CHECK(amr_rfc4867_speech_octets(AMR_KIND_NB, 8) == 5);    /* NB SID */
+    CHECK(amr_rfc4867_speech_octets(AMR_KIND_WB, 8) == 60);   /* 23.85 kbit/s */
+    CHECK(amr_rfc4867_speech_octets(AMR_KIND_WB, 9) == 5);    /* WB SID */
+
+    /* ToC octet: F(1)|FT(4)|Q(1)|P(2); P MUST be zero, F added by assembler. */
     uint8_t toc = amr_rfc4867_toc(AMR_KIND_NB, 7, true);
+    CHECK(toc == 0x3c);   /* FT=7, Q=1, P=0 */
     unsigned mode = 99; bool q = false;
     CHECK(amr_rfc4867_toc_parse(AMR_KIND_NB, toc, &mode, &q, NULL));
     CHECK(mode == 7);
     CHECK(q);
-    CHECK(!amr_rfc4867_toc_parse(AMR_KIND_NB, 0x80 | toc, &mode, &q, NULL));
-    CHECK(!amr_rfc4867_toc_parse(AMR_KIND_NB, 0x78, &mode, &q, NULL)); /* FT=15 forbidden */
+    /* The F bit is tolerated by the raw ToC parser (assembler sets it). */
+    CHECK(amr_rfc4867_toc_parse(AMR_KIND_NB, 0x80 | toc, &mode, &q, NULL));
+    CHECK(mode == 7);
+    /* NO_DATA (FT=15 NB, 14/15 WB) is a legal zero-length frame, not an error. */
+    CHECK(amr_rfc4867_toc_parse(AMR_KIND_NB, (uint8_t)(15u << 3), &mode, &q, NULL));
+    CHECK(mode == 15);
+    /* Reserved NB FT 9..14 are rejected. */
+    CHECK(!amr_rfc4867_toc_parse(AMR_KIND_NB, (uint8_t)(12u << 3), &mode, &q, NULL));
 
-    /* Round-trip a frame through payload and back. */
+    /* Native encoder frame -> RFC 4867 speech payload (drop leading FT octet). */
     uint8_t lib[32];
     for (unsigned i = 0; i < sizeof lib; i++) lib[i] = (uint8_t)(i * 37 + 11);
     uint8_t pay[40]; size_t pl = 0;
-    CHECK(amr_frame_to_payload(AMR_KIND_NB, 7, lib, 31, pay, sizeof pay, &pl));
+    CHECK(amr_frame_to_payload(AMR_KIND_NB, 7, lib, sizeof lib, pay, sizeof pay, &pl));
     CHECK(pl == 31);
+    CHECK(!memcmp(pay, lib + 1, 31));
     uint8_t back[32]; size_t bl = 0;
     CHECK(amr_payload_to_frame(AMR_KIND_NB, 7, pay, pl, back, sizeof back, &bl));
-    CHECK(bl == 31);
-    CHECK(!memcmp(lib, back, 31));
+    CHECK(bl == 32);   /* 1 FT octet + 31 speech */
+    CHECK(!memcmp(back + 1, lib + 1, 31));
 
-    /* RTP payload assembler / parser. */
-    const uint8_t *frames[2] = { lib, lib };
+    /* RFC 4867 octet-aligned payload: [CMR upper nibble][ToC1..ToCn][speech..].
+     * GOLDEN fixture for a two-frame mode-7 packet with CMR=15 (no request). */
+    const uint8_t *frames[2] = { lib + 1, lib + 1 };   /* 31 speech octets each */
     uint16_t lens[2] = { 31, 31 };
     uint8_t out[128]; size_t ol = 0;
     CHECK(amr_rtp_payload_build(AMR_KIND_NB, 7, frames, lens, 2, 15, out, sizeof out, &ol));
-    CHECK(ol == 1 + 2 * (1 + 31));
-    CHECK(out[0] == 15);
-    CHECK(out[1] & 0x80);   /* F=1 first */
-    CHECK(!(out[33] & 0x80)); /* F=0 last */
+    CHECK(ol == 1 + 2 + 31 + 31);                      /* 65 = CMR + 2 ToC + speech */
+    CHECK(out[0] == 0xf0);                             /* CMR=15 in the UPPER nibble */
+    CHECK((out[1] & 0x80) != 0);                       /* first ToC: F=1 */
+    CHECK((out[2] & 0x80) == 0);                       /* last ToC:  F=0 */
+    CHECK((out[1] & 0x7f) == 0x3c);                    /* FT=7 Q=1 P=0 */
+    CHECK((out[2] & 0x7f) == 0x3c);
+    CHECK(!memcmp(out + 3, lib + 1, 31));              /* speech1 after all ToC */
+    CHECK(!memcmp(out + 3 + 31, lib + 1, 31));         /* speech2 after speech1 */
+
     struct amr_rtp_payload p;
     CHECK(amr_rtp_payload_parse(AMR_KIND_NB, out, ol, &p));
     CHECK(p.frame_count == 2);
+    CHECK(p.cmr == 15);
     CHECK(p.frame_mode[0] == 7 && p.frame_mode[1] == 7);
-    CHECK(p.frame_len[0] == 31);
+    CHECK(p.frame_len[0] == 31 && p.frame_len[1] == 31);
+    CHECK(p.frame_quality[0] && p.frame_quality[1]);
+    CHECK(p.data_len == 62);
     /* Truncated payload must fail. */
     CHECK(!amr_rtp_payload_parse(AMR_KIND_NB, out, ol - 3, &p));
+    /* A dangling byte (malformed) must fail, not be silently ignored. */
+    CHECK(!amr_rtp_payload_parse(AMR_KIND_NB, out, ol + 1, &p));
 
     CHECK(!strcmp(amr_kind_name(AMR_KIND_WB), "AMR-WB"));
 }

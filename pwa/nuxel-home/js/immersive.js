@@ -34,7 +34,6 @@
   function bands() {
     return (global.innerWidth > global.innerHeight) ? BANDS.landscape : BANDS.portrait;
   }
-  let navTimer = 0;
   let statusTimer = 0;
   let boundDocs = new WeakSet();
 
@@ -56,19 +55,15 @@
   }
   function allowed() { return activeState() && !locked(); }
 
-  function clearNavTimer() { if (navTimer) { clearTimeout(navTimer); navTimer = 0; } }
   function clearStatusTimer() { if (statusTimer) { clearTimeout(statusTimer); statusTimer = 0; } }
 
   function setNavVisible(visible, autoHideMs) {
-    clearNavTimer();
     if (!allowed()) return;
     document.body.classList.add('app-nav-hidden');
     document.body.classList.toggle('app-nav-revealed', !!visible);
     const n = home();
     if (n && typeof n.setNavVisible === 'function') n.setNavVisible(!!visible);
-    if (visible && autoHideMs !== 0) {
-      navTimer = setTimeout(function () { setNavVisible(false, 0); }, autoHideMs || 4500);
-    }
+    // Revealed navigation is owner-controlled, not timed.
   }
 
   function setStatusVisible(visible, autoHideMs) {
@@ -95,7 +90,7 @@
   }
 
   function resetChrome() {
-    clearNavTimer(); clearStatusTimer();
+    clearStatusTimer();
     // One authoritative reset: no stale panel level, transform, input region
     // or hidden app chrome may survive a return to Home.
     const qs = qsController();
@@ -138,14 +133,15 @@
       const now = performance.now();
       if (now - lastHandledAt < 260) return;
       lastHandledAt = now;
-      if (s.kind === 'nav' && dy < 0) {
-        // Toggle: first upward swipe reveals the triple buttons, the next
-        // upward swipe on the revealed dock collapses them again (no timer).
+      if (s.kind === 'nav') {
+        // Up reveals, down dismisses. Tapping or another up swipe never hides.
         const revealed = document.body.classList.contains('app-nav-revealed');
-        setNavVisible(!revealed, 0);
+        const next = dy < 0;
+        if (revealed === next) return;
+        setNavVisible(next, 0);
         try {
           document.dispatchEvent(new CustomEvent('nuxel:bottom-gesture', {
-            detail: { state: revealed ? 'hidden' : 'revealed' },
+            detail: { state: next ? 'revealed' : 'hidden' },
           }));
         } catch (e) {}
       } else if (s.kind === 'status') {
@@ -269,14 +265,6 @@
     if (document.body.classList.contains('app-immersive')) setStatusVisible(false, 0);
     else setStatusVisible(true, 0);
   });
-
-  // Tapping a revealed system button should not leave the strip up forever.
-  document.addEventListener('pointerdown', function (e) {
-    if (e.target && e.target.closest && e.target.closest('#system-navigation')) {
-      clearNavTimer();
-      navTimer = setTimeout(function () { setNavVisible(false, 0); }, 800);
-    }
-  }, { capture: true, passive: true });
 
   global.NuxelImmersive = {
     attach: attach,

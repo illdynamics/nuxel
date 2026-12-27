@@ -1,0 +1,233 @@
+{
+  "schema": "nuxel.fingerprint-native-elf-assessment/1",
+  "recorded_utc": "2026-12-14",
+  "generation": "G975FXXS9DTK9 (Android 10) and G975FXXSEFUL1 (Android 11): tzdaemon, tzts_daemon, libteecl, libiwt are byte-identical, so ELF metadata below applies to BOTH",
+  "artifacts": [
+    {
+      "filename": "bin/tzdaemon",
+      "source_generation": "DTK9",
+      "world": "normal-world",
+      "elf": {
+        "class": "ELF64",
+        "machine": "AArch64",
+        "type": "DYN"
+      },
+      "interpreter": "/system/bin/linker64",
+      "needed": [
+        "libteecl.so",
+        "libuuid.so",
+        "liblog.so",
+        "libc.so",
+        "libdl.so"
+      ],
+      "size_bytes": 59152,
+      "sha256": "0553e045c471156d8cbe7b809cc7840a968d4c55c90a62070f45a74aa7d07f1e",
+      "role": "trusted-storage initialization service (ts_server / tsserv)",
+      "imports_of_note": [
+        "TEEC_* (GP API)",
+        "TEECS_GetSessionId",
+        "TEECS_SetCryptoClk",
+        "uuid_parse",
+        "uuid_unparse",
+        "get_secureos_system_conf"
+      ],
+      "android_only_deps": [
+        "liblog (__android_log_vprint/write)",
+        "property service (__system_property_get/set)",
+        "Bionic libc entry (__libc_init, __assert2)"
+      ],
+      "portable": [
+        "TEEC_* transport via /dev/tzdev + /dev/tziwsock",
+        "libuuid (util-linux)",
+        "POSIX file/socket/thread APIs"
+      ],
+      "native_glibc_feasible": true,
+      "licensing": "proprietary Samsung binary (not re-distributable); behavior characterized from public strings/symbols only",
+      "note": "TS_CMD_* backing command set visible in strings; framing/layout/rollback undocumented"
+    },
+    {
+      "filename": "bin/tzts_daemon",
+      "source_generation": "DTK9",
+      "world": "normal-world",
+      "elf": {
+        "class": "ELF64",
+        "machine": "AArch64",
+        "type": "DYN"
+      },
+      "interpreter": "/system/bin/linker64",
+      "needed": [
+        "libteecl.so",
+        "libuuid.so",
+        "libiwt.so",
+        "liblog.so",
+        "libc.so",
+        "libdl.so"
+      ],
+      "size_bytes": 22168,
+      "sha256": "c7c9349af9d491811d57b45285cee570f97c59a094590b65fb8c22a9a3495762",
+      "role": "secure-driver loader (loads /vendor/tee/driver TAs)",
+      "imports_of_note": [
+        "TEEC_InitializeContext",
+        "TEECS_OpenSession",
+        "TEECS_WaitTADeathExt",
+        "iwd_* transport",
+        "__system_property_get"
+      ],
+      "android_only_deps": [
+        "liblog",
+        "property service"
+      ],
+      "portable": [
+        "TEEC_* / iwd_* transport",
+        "uuid_parse",
+        "POSIX dir/file"
+      ],
+      "native_glibc_feasible": true,
+      "licensing": "proprietary Samsung binary; Apache-2.0 reimplementation exists (LineageOS 501326, abandoned, broken on 9820/9925 family)"
+    },
+    {
+      "filename": "lib64/libteecl.so",
+      "source_generation": "DTK9",
+      "world": "normal-world (non-signed library)",
+      "elf": {
+        "class": "ELF64",
+        "machine": "AArch64",
+        "type": "DYN"
+      },
+      "interpreter": null,
+      "needed": [
+        "liblog.so",
+        "libc.so",
+        "libdl.so"
+      ],
+      "size_bytes": 42456,
+      "sha256": "ec5e6817918e3fd1ada206f2f7058ebd9c117f281f4fb6f50e66e4018f923a96",
+      "role": "GP TEE client + Samsung storage extensions + iwd transport",
+      "exports_of_note": [
+        "TEEC_*",
+        "TEECS_OpenSession",
+        "TEECS_OpenSession1",
+        "TEECS_GetSessionId",
+        "TEECS_SetCryptoClk",
+        "TEECS_WaitTADeath(Ext)",
+        "iwd_* sockets"
+      ],
+      "android_only_deps": [
+        "liblog"
+      ],
+      "portable": [
+        "direct /dev/tzdev open, /dev/tziwsock, root_task_iwd_sock transport"
+      ],
+      "native_glibc_feasible": true,
+      "licensing": "proprietary; direct transport already reimplemented in tools/fingerprint/teegris-context-probe.c (GPL-2.0 based on published kernel ABI)"
+    },
+    {
+      "filename": "lib64/libiwt.so",
+      "source_generation": "DTK9",
+      "world": "normal-world",
+      "elf": {
+        "class": "ELF64",
+        "machine": "AArch64",
+        "type": "DYN"
+      },
+      "interpreter": null,
+      "needed": [
+        "liblog.so",
+        "libc.so",
+        "libdl.so"
+      ],
+      "size_bytes": 25288,
+      "sha256": "24b689b702f7a561123b6e56d6eee430f3593a5b803298b333fce517d121b811",
+      "role": "iwd_* secure-driver IPC helper (used by tzts_daemon)",
+      "android_only_deps": [
+        "liblog"
+      ],
+      "native_glibc_feasible": true
+    },
+    {
+      "filename": "lib64/hw/fingerprint.default.so",
+      "source_generation": "DTK9",
+      "world": "normal-world (Android HAL)",
+      "elf": {
+        "class": "ELF64",
+        "machine": "AArch64",
+        "type": "DYN"
+      },
+      "interpreter": "/system/bin/linker64",
+      "needed": [
+        "liblog.so",
+        "libbauthserver.so",
+        "libc++.so",
+        "libc.so",
+        "libm.so",
+        "libdl.so"
+      ],
+      "size_bytes": 15344,
+      "role": "Android fingerprint HAL shim -> libbauthserver -> libbauthtzcommon -> libteecl -> TEE",
+      "native_glibc_feasible": false,
+      "licensing": "proprietary + Android HAL; NOT a Nuxel dependency (retained as reference only)"
+    },
+    {
+      "filename": "lib64/libbauthserver.so",
+      "source_generation": "DTK9",
+      "world": "normal-world (Android biometric server)",
+      "elf": {
+        "class": "ELF64",
+        "machine": "AArch64",
+        "type": "DYN"
+      },
+      "interpreter": "/system/bin/linker64",
+      "needed": [
+        "liblog.so",
+        "libutils.so",
+        "libcutils.so",
+        "libbinder.so",
+        "libbauthtzcommon.so",
+        "libsynaFpSensorTestNwd.so",
+        "libegis_fp_normal_sensor_test.so",
+        "libgf_in_system_lib.so",
+        "libqfp_sensortest.so",
+        "libcrypto.so",
+        "libc++.so",
+        "libc.so",
+        "libm.so",
+        "libdl.so"
+      ],
+      "size_bytes": 462864,
+      "role": "Samsung biometric authority server (Binder + sensor test deps)",
+      "native_glibc_feasible": false,
+      "licensing": "proprietary; heavy Android deps (libbinder/libutils/libcutils/libcrypto); NOT a Nuxel dependency"
+    },
+    {
+      "filename": "lib64/libbauthtzcommon.so",
+      "source_generation": "DTK9",
+      "world": "normal-world",
+      "elf": {
+        "class": "ELF64",
+        "machine": "AArch64",
+        "type": "DYN"
+      },
+      "interpreter": "/system/bin/linker64",
+      "needed": [
+        "liblog.so",
+        "libcutils.so",
+        "libutils.so",
+        "libteecl.so",
+        "libc.so",
+        "libm.so",
+        "libdl.so",
+        "libc++.so"
+      ],
+      "size_bytes": 40272,
+      "role": "biometric auth <-> TEE client bridge (links libteecl)",
+      "native_glibc_feasible": false,
+      "licensing": "proprietary; Android property/util deps"
+    }
+  ],
+  "conclusion": {
+    "tzdaemon_tzts_daemon_libteecl_libiwt": "native glibc port of the transport/context is feasible (proven for context init/finalize); Android-only deps are logging + property service + Bionic entry, not security-critical functions",
+    "biometric_server_stack": "libbauthserver/fingerprint.default.so carry Binder/utils/crypto deps and are NOT portable; excluded from Nuxel",
+    "security_boundary": "the storage backing ABI (TS_CMD_* framing/layout/rollback) and TA authorization remain security-critical and are NOT derived from these ELF observations",
+    "ef1_identity_note": "EFUL1 tzdaemon/tzts_daemon/libteecl/libiwt confirmed byte-for-byte identical to DTK9; the native-ELF assessment is valid for both generations."
+  }
+}

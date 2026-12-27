@@ -96,7 +96,6 @@ done < "$manifest"
 systemctl daemon-reload
 systemctl restart nuxel-button-manager.service
 systemctl try-restart nuxel-haptics.service
-systemctl enable nuxel-boot-sound.service
 systemctl is-active --quiet nuxel-button-manager.service
 systemctl is-active --quiet nuxel-haptics.service
 test -p /run/nuxel-pwa-host.cmd

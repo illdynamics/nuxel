@@ -19,6 +19,7 @@
 
 <nav class="tabs" id="tabs">
   <button class="tab active" data-tab="wifi">Wi-Fi</button>
+  <button class="tab" data-tab="usbnet">Sharing &amp; IP</button>
   <button class="tab" data-tab="dns">Private DNS</button>
   <button class="tab" data-tab="vpn">VPN</button>
   <button class="tab" data-tab="zerotier">ZeroTier</button>
@@ -46,6 +47,60 @@
       </form>
       <p id="wifi-result" class="state" role="status" aria-live="polite">—</p>
     </div>
+  </section>
+
+<section id="tab-usbnet" class="panel">
+    <h2>Hotspot &amp; tethering</h2>
+    <div class="card">
+      <h3>USB networking &amp; tethering</h3>
+      <p class="hint">USB networking gives the attached computer a local point-to-point
+        link (phone 10.100.10.1, host 10.100.10.2) for USB SSH and file transfer. It does
+        <strong>not</strong> share Internet. The CDC&#8209;ACM serial recovery console is kept
+        in every mode.</p>
+      <div class="row wrap">
+        <button id="usbnet-refresh" class="primary">Refresh status</button>
+        <button id="usbnet-usbnet">Enable USB networking</button>
+        <button id="usbnet-tether">Enable tether composition</button>
+        <button id="usbnet-off">Disable</button>
+      </div>
+      <pre id="usbnet-state" class="state" role="status" aria-live="polite">Checking USB networking…</pre>
+    </div>
+    <div class="card">
+      <h3>USB Internet tethering</h3>
+      <p class="hint">Grants the attached computer Internet access through one selected
+        upstream, using narrowly scoped forwarding + NAT. Off by default. Refused while a VPN
+        kill switch is armed unless the VPN interface itself is selected.</p>
+      <div class="row wrap">
+        <label>Upstream <select id="usbtether-upstream"><option value="">(first usable)</option></select></label>
+        <button id="usbtether-enable" class="primary">Share Internet with attached computer</button>
+        <button id="usbtether-start">Start sharing (USB already on)</button>
+        <button id="usbtether-verify">Verify Internet</button>
+        <button id="usbtether-stop">Stop sharing</button>
+      </div>
+      <p class="hint">“Share Internet with attached computer” enables the USB network
+        composition <em>and</em> starts the scoped forwarding/NAT in one explicit owner
+        action. The host must be configured 10.100.10.2/24 (gateway 10.100.10.1) and prove
+        Internet itself; the phone shows “verified” only after that evidence arrives.</p>
+      <pre id="usbtether-state" class="state" role="status" aria-live="polite">Reading tethering state…</pre>
+    </div>
+    <div class="card">
+      <h3>Wi-Fi hotspot</h3>
+      <p class="hint">Set the SSID and password before starting the hotspot. Stop an active hotspot before changing its credentials. Leave fields blank to reuse the saved configuration.</p>
+      <div class="row wrap">
+        <label>SSID <input id="hotspot-ssid" type="text" maxlength="32" autocomplete="off"></label>
+        <label>Password <input id="hotspot-password" type="password" minlength="8" maxlength="63"
+          autocomplete="new-password"></label>
+        <button id="hotspot-start">Start hotspot</button>
+        <button id="hotspot-stop">Stop hotspot</button>
+      </div>
+      <pre id="hotspot-state" class="state" role="status" aria-live="polite">Reading Wi-Fi capabilities…</pre>
+    </div>
+    <div class="card">
+      <h3>Network interface addresses</h3>
+      <p class="hint">Live interface state and assigned IPv4/IPv6 addresses, including Wi-Fi, cellular, VPN, Bluetooth PAN and USB where present.</p>
+      <pre id="network-address-state" class="state" role="status">Reading interfaces…</pre>
+    </div>
+    <p id="sharing-result" class="state" role="status" aria-live="polite"></p>
   </section>
 
   <section id="tab-dns" class="panel">
@@ -119,6 +174,7 @@
 
 <script type="module" src="../../nuxel-common/bridge.js"></script>
 <script src="../settings/wifi-settings.js?v=p50002"></script>
-<script type="module" src="js/network-manager.js?v=p97000"></script>
+<script src="../settings/usb-network-settings.js?v=endgame1"></script>
+<script type="module" src="js/network-manager.js?v=endgame1"></script>
 </body>
 </html>

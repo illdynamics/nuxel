@@ -1,0 +1,8 @@
+    static get VERSION() { return '0.9.47-beta'; }
+  "host_version": "0.9.47-beta",
+v0.9.47-beta
+ 02:24:07 up 1 min,  0 user,  load average: 10.24, 3.47, 1.24
+active
+inactive
+active
+active

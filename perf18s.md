@@ -1028,3 +1028,67 @@ frame) — matches the missing Level 4 WebKit DMA-BUF transport deliverable.
 
 7. **Stremio playback, reboot persistence matrix, 100-cycle display matrix** not
    re-run (require owner visual confirmation / full WebKit build).
+
+## PERF18S — TWRP RECOVERY SESSION (2026-12-06 ~20:00 CET)
+
+### Device state at session start
+- Device in TWRP recovery (ADB `recovery`), no networking, white screen.
+- ADB serial: R58M75KDB2X, kernel 4.14.113 (TWRP), NOT Nuxel 4.14.253.
+- SSH root@10.11.12.99 = "Host is down" (ZeroTier not running in TWRP).
+- Host Mac on ZeroTier "WickedNet ZeroNet" 10.11.12.88/24.
+
+### Root-cause chain (confirmed)
+1. Nuxel rootfs = /dev/block/sda31 (userdata, LABEL nuxel-beyond2lte), intact ext4.
+2. boot.img = /dev/block/sda14 (55MiB, valid ANDROID! v0, kernel 45.8MB + initramfs 2.4MB LZMA + DTB 9.4MB).
+3. systemd boot STALLS (is-system-running "initializing") — documented recurring bug (nuxel-postboot.sh comment).
+4. White screen = PERF18R (advertise DRM_PRIME_CAP_EXPORT) + PERF18S importfix/feedback
+   regressions in Mesa libgallium_dri.so + wlroots linux_dmabuf feedback.
+   Journal: "invalid dmabuf size", "panfrost: import of dma-buf fd failed",
+   "Failed to create EGL image from DMABuf of size 720x1520",
+   "Failed to get renderer DRM FD", "decon_pan_display: UNBLANK missed",
+   "panel_bl_set_brightness failed ret -5".
+5. Reboot loop = S-Boot injects `oops=panic softdog.soft_panic=1` (cmdline + DTB
+   bootargs both empty; S-Boot builds it), watchdog/oops panic -> reset_reason=4 x7 -> TWRP.
+
+### Transactional recovery performed
+- Backed up current (broken) deployed libs to
+  /var/backups/nuxel/perf18s-recovery-prerestore-20261206T200800Z
+  (libwlroots 6b9caca3, libgallium 4c5f3ef7, libEGL_mesa 51911a45, phoc ebf06fa7).
+- Restored PERF18N golden baseline (verified sha256):
+    libwlroots-0.19.so  8e77e2bd  (was 6b9caca3)
+    libgallium_dri.so   2fc4bcf5  (was 4c5f3ef7)
+    libEGL_mesa.so      51911a45  (unchanged)
+    phoc                dede2878  (was ebf06fa7)
+- Verified the baseline bootreport reaches is-system-running "running" +
+  ANIMATION_STOPPED => golden baseline was a WORKING boot.
+
+### Next: reboot into Nuxel, verify SSH at 10.11.12.99 (ZeroTier).
+
+### RECOVERY VERIFIED (2026-12-06 20:06 CET)
+- adb reboot -> Nuxel boots (kernel 4.14.253), leaves TWRP (adb list empty).
+- ZeroTier network restored: ping 10.11.12.99 = 0% loss ~300ms; SSH works.
+- systemd is-system-running = "running"; uptime steady.
+- nuxel-wayland active (phoc PID 6204), WebKitWebProcess running (GPU render).
+- /run/nuxel-zc-present.json:
+    backend=native-decon, buffers_seen=2, reuse~824-842, submitted=completed=826..844,
+    display_owned=1, fence_timeouts=0, failed_commits=0,
+    display_on=true, secure_authorized=true, wake_pending=false, fatal=false.
+- Panel: backlight 12800 (lit), bl_power 0 (unblanked).
+- Boot-time wake transition: "decon-0 already OFF/ON state" logged once, then stable
+  (no recurring EIO/UNBLANK-missed after the initial transition).
+
+### WHITE_SCREEN_ELIMINATED = TRUE (recovered via golden-baseline rollback)
+### WARM/COLD reboot persistence, 100-cycle display matrix, DMA-BUF client transport,
+### native WebKit dma-buf backend, Stremio verification = REMAINING multi-day work.
+
+### REMAINING KNOWN GRAPHICS GAPS (honest, from live nuxel-gpu-status + journal):
+1. wlr_renderer_get_drm_fd()==-1 (kbase EGL_PLATFORM_SURFACELESS_MESA, no DRM node)
+   -> wlr_linux_dmabuf_feedback_v1_init fails ("Failed to get renderer DRM FD").
+2. mali "Unknown ioctl 0xc010640c nr:12" (kbase version mismatch on some query).
+3. WebKit transport = "dmabuf-candidate" (still SHM for client), needs full
+   non-GBM kbase DMA-BUF allocation/transport backend (DRMMainDevice.cpp etc.).
+4. MFC (video decode) = BLOCKED_GUARDED (separate; Stremio hw-decode not verified).
+
+and make sure to build and deploy all changes to the live device properly and zerocopy is active fully and all applications use graphics acceleration properly as well. you can reach the device using ssh root@10.11.12.99 with privkey ~wicked/.ssh/wicked_wqn_id_rsa the device may look like windows but thats spoofing ignore that. do not reboot it now as we are conencted to internet over it but do everyrthing you can without rebooting yet. at this moment it looks like it does keep being smooth but I have a glitched screen with a lot of lines and flashes through the GUI. stremio doesnt start, other apps seem good. the apps look good without glitches but the Home layout and lockscreen are glitched layouts and screen on and off doesnt ork right.
+
+oh and now you ARE allowed to reboot please ignore the ealier reboot ban, you are allowed, approved and authorized now to do anything needed to get it all working how we want to. continue until we are there. action only.

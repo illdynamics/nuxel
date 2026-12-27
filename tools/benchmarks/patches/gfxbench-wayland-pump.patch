@@ -1,0 +1,59 @@
+diff --git a/frameworks/testfw/graphics/eglgraphicscontext.cpp b/frameworks/testfw/graphics/eglgraphicscontext.cpp
+index e4f21d87..cd1a29fd 100644
+--- a/frameworks/testfw/graphics/eglgraphicscontext.cpp
++++ b/frameworks/testfw/graphics/eglgraphicscontext.cpp
+@@ -190,6 +190,11 @@ bool EGLGraphicsContext::initWindowSurface(EGLNativeWindowType window)
+         destroy();
+         return false;
+     }
++    /* NUXEL_BENCH_NO_VSYNC: benchmark harness diagnostic; sets swap interval 0 */
++    if (getenv("NUXEL_BENCH_NO_VSYNC")) {
++        EGLBoolean sv = eglSwapInterval(display_, 0);
++        NGLOG_INFO("NUXEL_BENCH_NO_VSYNC eglSwapInterval(0) -> %d (err=0x%x)", (int)sv, (unsigned)eglGetError());
++    }
+ 
+     eglQuerySurface(display_, surface_, EGL_WIDTH, &surfaceWidth_);
+     eglQuerySurface(display_, surface_, EGL_HEIGHT, &surfaceHeight_);
+@@ -215,6 +220,8 @@ bool EGLGraphicsContext::initWaylandWindowSurface(EGLNativeDisplayType dspy, EGL
+         NGLOG_ERROR("eglGetDisplay() returned EGL_NO_DISPLAY");
+         return false;
+     }
++    /* NUXEL_WAYLAND_PUMP: keep the wl_display for per-frame event pumping. */
++    wl_display_ = (struct wl_display *)dspy;
+ 
+     if (!eglInitialize(display_, &eglVersionMajor_, &eglVersionMinor_)) {
+         NGLOG_ERROR("eglInitialize() returned error %s", EGL_ERROR_TABLE(eglGetError()));
+@@ -677,6 +684,14 @@ bool EGLGraphicsContext::swapBuffers()
+     {
+       return true;
+     }
++#ifdef DISPLAY_PROTOCOL_WAYLAND
++    /* NUXEL_WAYLAND_PUMP: drain and flush the Wayland queue before swapping so
++     * the toplevel configure() is delivered and the egl window is resized. */
++    if (wl_display_) {
++        wl_display_dispatch_pending(wl_display_);
++        wl_display_flush(wl_display_);
++    }
++#endif
+     return eglSwapBuffers(display_, surface_) != 0;
+ }
+ 
+diff --git a/frameworks/testfw/graphics/eglgraphicscontext.h b/frameworks/testfw/graphics/eglgraphicscontext.h
+index b7106d1b..37acf8f0 100644
+--- a/frameworks/testfw/graphics/eglgraphicscontext.h
++++ b/frameworks/testfw/graphics/eglgraphicscontext.h
+@@ -87,6 +87,14 @@ private:
+     bool useDefaultChooseConfig_;
+     bool ispbuffer_;
+     bool verboseLogging_;
++#ifdef DISPLAY_PROTOCOL_WAYLAND
++    /* NUXEL_WAYLAND_PUMP: kept so swapBuffers() can pump the Wayland event
++     * queue each frame. The GFXBench Wayland host only polls once at window
++     * creation, so the xdg_toplevel configure that resizes the wl_egl_window
++     * never arrives and eglSwapBuffers() would block on an unconfigured
++     * surface. Benchmark-only frame-pacing fix; workload untouched. */
++    struct wl_display *wl_display_ = NULL;
++#endif
+     std::vector<EGLint> contextAttribs_;
+     int eglVersionMajor_;
+     int eglVersionMinor_;

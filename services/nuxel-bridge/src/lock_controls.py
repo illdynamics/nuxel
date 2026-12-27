@@ -57,14 +57,19 @@ def handle(app_id, verb, params):
             except (TypeError, ValueError):
                 return {'success': False, 'error': 'invalid_call'}
             call = next((c for c in calls if c['id'] == call_id), None)
-            # Radio1 Answer/Hangup have no id argument: refuse ambiguity.
-            if not call or len(calls) != 1:
+            # ID-specific verbs target the exact leg; refuse a stale id and a
+            # non-offer answer instead of guessing or falling back to another
+            # call (the phantom/self-call mis-selection defect).
+            if not call:
                 return {'success': False, 'error': 'stale_or_ambiguous_call'}
-            if verb == 'answer' and call['state'] not in ('incoming', 'ringing'):
+            if verb == 'answer' and call['state'] not in ('incoming', 'ringing', 'waiting'):
                 return {'success': False, 'error': 'not_incoming'}
             radio = dbus.Interface(
                 radio_bus.get_object(RADIO, RADIO_PATH, introspect=False), RADIO)
-            ok = radio.AnswerCall(timeout=3) if verb == 'answer' else radio.HangupCall(timeout=3)
+            if verb == 'answer':
+                ok = radio.AnswerCallById(dbus.UInt32(int(call_id)), timeout=3)
+            else:
+                ok = radio.HangupCallById(dbus.UInt32(int(call_id)), timeout=3)
             return {'success': bool(ok)}
 
         # MPRIS Nuxel Amp lives on the per-user session bus.  The player is

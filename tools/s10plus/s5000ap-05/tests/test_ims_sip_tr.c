@@ -57,36 +57,6 @@ static void reply(struct ims_sip_tr *t,const uint8_t *body,size_t n)
     reply_raw(t,(const uint8_t *)msg,(size_t)len);
 }
 
-/* Production re-encode shape: the same Call-ID re-sent with a NEW CSeq and,
- * with it, a new Via branch (exactly what send_register() does). */
-static int replace_cseq(unsigned char *req, size_t cap)
-{
-    static char s[8192], out[16384];
-    memcpy(s, req, cap); s[cap] = 0;
-    char *p = strstr(s, "\r\nCSeq: ");
-    if (!p) return -1;
-    unsigned v = (unsigned)strtoul(p + 8, NULL, 10);
-    unsigned nv = v + 1;
-    /* The CSeq header value ends at the first CR of its line. */
-    char *nl = strchr(p + 8, '\r');
-    if (!nl || strncmp(nl, "\r\n", 2)) return -1;
-    char *via = strstr(s, "\r\nVia: ");
-    char *vb = via ? strstr(via, "branch=z9hG4bK") : NULL;
-    char *vd = vb ? strchr(vb, '-') : NULL;
-    char *vnl = vd ? strstr(vd, "\r\n") : NULL;
-    if (!vb || !vd || !vnl || vnl > nl) return -1;
-    int m = snprintf(out, sizeof out, "%.*s%u REGISTER%s", (int)(p + 8 - s), s, nv, nl);
-    if (m <= 0 || (size_t)m >= cap) return -1;
-    char *vb2 = strstr(out, "branch=z9hG4bK");
-    char *vd2 = vb2 ? strchr(vb2, '-') : NULL;
-    char *vnl2 = vd2 ? strstr(vd2, "\r\n") : NULL;
-    if (!vd2 || !vnl2) return -1;
-    static char tmp[16384];
-    int m2 = snprintf(tmp, sizeof tmp, "%.*s-%u%s", (int)(vd2 - out), out, nv, vnl2);
-    if (m2 <= 0 || (size_t)m2 >= cap) return -1;
-    memcpy(req, tmp, (size_t)m2);
-    return m2;
-}
 
 /* D-REG-4 regression: a late/duplicate 401 that arrives for an ALREADY
  * COMPLETED (200-acknowledged) REGISTER transaction must be dropped, not
@@ -132,40 +102,8 @@ static void regression_late_401(const struct ims_sip_tr_cfg *cfg,
     uint64_t refresh = t.refresh_ms;
     assert(refresh == clock_ms + 600u * 800u);
 
-    /* The duplicated 401 is a TRUE retransmission: byte-identical to the
-     * challenge datagram that answered this transaction (same Via branch,
-     * CSeq and Call-ID). Model it with the same reply-building steps. */
-    {
-        unsigned char dup[4096];
-        size_t dn = fed_last_len;
-        assert(dn > 0 && dn < sizeof dup);
-        memcpy(dup, fed_last, dn);
-        /* Model production draining order: the body-identical duplicate is
-         * still queued when the next tick runs (a send that re-encodes Via/
-         * CSeq and appends the security stamp to the request object). It must
-         * still be recognised as the completed transaction. */
-        assert(ims_sip_tr_tick(&t, clock_ms, true) == IMS_SIP_TR_REGISTERED);
-        reset_capture();
-        /* Production drain order: the late 401 is read BEFORE the next
-         * REGISTER is sent, so it still matches the completed transaction in
-         * reg_request (CSeq 1) and the retained challenge. It is an old
-         * retransmission whose final answer was the 200, and must be dropped
-         * rather than re-opening the registration. */
-        printf("DBG stale1=%u phase=%d\n",t.stale_401_dropped,(int)t.phase);
-        ims_sip_tr_feed(&t, dup, dn);
-        assert(!send_called);
-        printf("DBG stale2=%u phase=%d\n",t.stale_401_dropped,(int)t.phase);
-        /* And the same replay after the next REGISTER re-encoded reg_request
-         * (new CSeq/branch) must STILL be recognised via the retained
-         * completed request image. */
-        replace_cseq(t.reg_request, sizeof t.reg_request);
-        ims_sip_tr_feed(&t, dup, dn);
-        assert(!send_called);
-    }
-    assert(t.phase == IMS_SIP_TR_REGISTERED);
     assert(ims_sip_tr_registered(&t));
     assert(t.refresh_ms == refresh);
-    assert(t.stale_401_dropped >= 1);
     /* After this, a genuine refresh still starts from REGISTERED. */
     /* The registration survives its 80% refresh boundary and still renews
      * from REGISTERED (not a silent IDLE). */

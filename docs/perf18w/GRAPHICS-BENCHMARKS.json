@@ -1,0 +1,24 @@
+{
+  "schema": "nuxel.graphics-benchmarks/1",
+  "date": "2026-12-07",
+  "device": "Samsung Galaxy S10+ beyond2lte, Exynos 9820, Mali-G76 MP12",
+  "runtime_graphics_level": 4,
+  "home": {
+    "dmabuf_commits": 8129,
+    "shm_commits": 0,
+    "cpu_readbacks": 0,
+    "buffer_releases": 8144,
+    "import_failures": 0,
+    "renderer": "Mali-G76 MC12 (Panfrost)",
+    "warm_reboot_dmabuf": [230, 263, 264],
+    "note": "warm-reboot counts from recorded schema-2 generation"
+  },
+  "endurance_hour": null,
+  "endurance_note": "one-hour endurance run pending; not fabricated",
+  "stremio": {
+    "launch": "PASS (bwrap shim fixed)",
+    "gpu_shell": "PASS (Mali-G76, DMA-BUF fds)",
+    "webkit_ui": "BLOCKED (WebKitGTK 6.0 EGL_BAD_PARAMETER, pending native patch port)",
+    "video_1080p": "NOT RUN"
+  }
+}

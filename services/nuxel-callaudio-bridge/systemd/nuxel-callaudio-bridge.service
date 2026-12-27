@@ -1,0 +1,25 @@
+[Unit]
+Description=Nuxel callaudio relay - GNOME Calls mute/speaker -> radiod
+Documentation=file:/usr/share/doc/nuxel/TELEPHONY.md
+# The user session bus is created by nuxel-wayland's session bootstrap.
+After=nuxel-wayland.service nuxel-radiod.service nuxel-ofono-bridge.service
+Wants=dbus.service nuxel-radiod.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/libexec/nuxel/nuxel-callaudio-bridge.py
+Restart=always
+RestartSec=3
+User=nuxel
+Group=nuxel
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+Environment=PYTHONUNBUFFERED=1
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectSystem=full
+ReadWritePaths=/run/user/1000
+
+[Install]
+WantedBy=multi-user.target

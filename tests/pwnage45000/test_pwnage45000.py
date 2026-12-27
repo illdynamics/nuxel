@@ -146,8 +146,17 @@ check('fingerprint mode status marks fallback set', s.status()['pin_fallback_set
 s.lock('test')
 check('fingerprint unlock requires a trusted biometric result',
       s.unlock_biometric({'success': True, 'authenticated': False}).get('success') is False)
-check('fingerprint unlock consumes a trusted result',
-      s.unlock_biometric({'success': True, 'authenticated': True}).get('success') is True)
+# Synthetic boolean dictionaries must NEVER unlock: `authenticated`, `fresh`
+# and `session_bound` are ordinary fields, not proof of authentication. Only a
+# valid single-use nonce + HMAC attestation over the per-deployment secret
+# unlocks. Any dict lacking that attestation is rejected fail-closed.
+for synthetic in (
+        {'success': True, 'authenticated': True},
+        {'success': True, 'authenticated': True, 'fresh': True,
+         'session_bound': True},
+):
+    check('fingerprint unlock rejects a synthetic boolean result',
+          s.unlock_biometric(synthetic).get('success') is False)
 
 # ---- NFC / fingerprint capability truth ------------------------------------
 import nfc_provider, fingerprint_provider
@@ -217,7 +226,13 @@ check('top bar NFC icon', 'id="status-nfc"' in home)
 check('security lock script loaded', 'security-lock.js' in home)
 sb_css = (ROOT / 'pwa/nuxel-home/css/status-bar.css').read_text()
 check('DOM top bar hidden by the lockscreen privacy rule', 'body.lockscreen-active .status-bar' in sb_css and 'display: none !important' in sb_css)
-check('the second native top bar is removed from the codebase', not (ROOT / 'tools/s10plus/a45/nuxel-statusbar.c').exists())
+# PWNAGE-94000 supersedes the 'remove the second bar' directive: there is ONE
+# native overlay status bar (tools/s10plus/a45/nuxel-statusbar.c) that renders
+# the Home page's canonical /run/nuxel/statusbar-model.json. It is not a second,
+# competing bar; assert it consumes the single source model instead.
+_nsb = ROOT / 'tools/s10plus/a45/nuxel-statusbar.c'
+check('a single native status bar renders the canonical model',
+      _nsb.exists() and '"/run/nuxel/statusbar-model.json"' in _nsb.read_text())
 gen = (ROOT / 'tools/s10plus/a45/gen-navdock-art.py').read_text()
 check('navdock generator resolves build-copy root', '_find_root' in gen and 'NUXEL_ROOT' in gen and '/nuxel' in gen)
 check('navdock build copy does not write source fallbacks', 'NUXEL_NAVDOCK_SKIP_FALLBACK=1' in (ROOT/'images/s10plus/build-phone-rootfs-inside-fedora.sh').read_text())

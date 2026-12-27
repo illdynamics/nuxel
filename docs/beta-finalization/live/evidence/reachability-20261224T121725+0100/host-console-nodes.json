@@ -1,0 +1,11 @@
+[
+  {
+    "callout": "/dev/cu.usbmodem1101",
+    "dialin": "/dev/tty.usbmodem1101",
+    "pid": 20199,
+    "tty_base": "usbmodem",
+    "tty_device": "usbmodem1101",
+    "tty_suffix": "1101",
+    "vid": 6353
+  }
+]

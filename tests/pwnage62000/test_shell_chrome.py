@@ -78,7 +78,12 @@ def main():
           "navdock publishes a readiness state and refuses show while locked")
     check("publish_state" in statusbar and "foreground_from_watcher" in statusbar,
           "native top bar publishes state and prefers the persistent foreground watcher")
-    check('bar_hide();' in statusbar and 'preloading_active()' in statusbar,
+    # The bar hides over lock/Home/preload: bar_hide() is taken whenever a
+    # native (non-Home) foreground is not up.  The preload/Home detection was
+    # folded into is_launcher_id() + the title=Nuxel Home skip, and bar_hide()
+    # is also called on late layer closure.
+    check('bar_hide();' in statusbar and 'is_launcher_id(' in statusbar and
+          'title=Nuxel Home' in statusbar,
           "native top bar hides on lock/Home/Home-preload and late layer closure")
     check("BAR_STRIP_HEIGHT" in statusbar and "strip_mode" in statusbar and
           "bar_set_level" in statusbar and "touch_down" in statusbar,

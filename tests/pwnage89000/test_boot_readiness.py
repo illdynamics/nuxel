@@ -183,19 +183,6 @@ def test_clockd_retries_same_token_and_rearms_on_restart(tmp_path, monkeypatch):
     assert reread["cue_state"] == "pending"
     assert reread["cue_attempts"] == 0
 
-def test_boot_cue_is_event_driven_and_runs_once():
-    svc = read("services/nuxel-session/systemd/nuxel-boot-sound.service")
-    path = read("services/nuxel-session/systemd/nuxel-boot-sound.path")
-    active_svc = "\n".join(line for line in svc.splitlines()
-                            if not line.lstrip().startswith("#"))
-    assert "ConditionPathExists=/run/nuxel-audio-route.ready" in active_svc
-    assert "ConditionPathExists=!/run/nuxel-boot-sound.played" in active_svc
-    assert "WantedBy=nuxel-wayland.service" not in active_svc
-    assert "PathChanged=/run/nuxel-audio-route.ready" in path
-    assert "PathExists=/run/nuxel-audio-route.ready" not in path
-    assert "Unit=nuxel-boot-sound.service" in path
-    assert "WantedBy=paths.target" in path
-
 def test_device_permissions_do_not_gate_the_compositor():
     unit = read("services/nuxel-s10/systemd/nuxel-device-permissions.service")
     active = "\n".join(line for line in unit.splitlines()

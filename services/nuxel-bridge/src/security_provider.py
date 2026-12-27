@@ -127,8 +127,33 @@ def normalize_pattern(pattern: Any) -> str:
 
 
 def _trivial_pin(pin: str) -> bool:
-    """The owner may choose any ASCII PIN of 4–16 digits, including repeats."""
+    """Structural check: a PIN is 4–16 ASCII digits (format only).
+
+    This deliberately does NOT judge strength: the owner may store a repeated
+    or sequential PIN through the explicit PIN *preset* (A84).  The generic
+    setter applies the separate strength gate below.
+    """
     return not (MIN_PIN <= len(pin) <= 16 and pin.isascii() and pin.isdigit())
+
+
+def _weak_pin(pin: str) -> bool:
+    """Reject guessable PINs in the generic setter (A84 contract).
+
+    Weak = every digit identical (0000), exactly two digits alternating
+    (3838, 1212), or a straight ascending/descending run (1234, 9876).
+    The owner's explicit PIN preset bypasses this and may store such a PIN.
+    """
+    if not pin.isdigit() or len(pin) < MIN_PIN:
+        return False  # malformed is handled by _trivial_pin, not "weak"
+    if len(set(pin)) == 1:
+        return True
+    if len(set(pin)) <= 2 and len(pin) >= 4 and all(
+            pin[i] == pin[i % 2] for i in range(len(pin))):
+        return True
+    steps = [int(pin[i + 1]) - int(pin[i]) for i in range(len(pin) - 1)]
+    if all(st == 1 for st in steps) or all(st == -1 for st in steps):
+        return True
+    return False
 
 
 def _trivial_pattern(pattern: str) -> bool:
@@ -247,13 +272,19 @@ class SecurityProvider:
                 "updated_at": float(doc.get("updated_at", 0) or 0),
                 "source": doc.get("source", "default")}
 
-    def biometric_status(self, fp_ready: bool) -> Dict[str, Any]:
+    def biometric_status(self, fp_ready: bool,
+                         secure_enrolled: Optional[bool] = None) -> Dict[str, Any]:
         doc = self._biometric_doc()
+        # The fingerprint provider is authoritative for whether a template is
+        # enrolled in secure storage.  Local metadata alone never claims one.
+        enrolled = bool(doc.get("enrolled"))
+        if fp_ready and secure_enrolled is True:
+            enrolled = True
         return {
             "supported": bool(fp_ready),
             "enabled": bool(doc.get("enabled")) if fp_ready else False,
             "available": bool(fp_ready),
-            "enrolled": bool(doc.get("enrolled")) if fp_ready else False,
+            "enrolled": enrolled if fp_ready else False,
             "reason": None if fp_ready else "no verified secure fingerprint provider",
             "pin_fallback_required": True,
             "updated_at": doc.get("updated_at", 0),
@@ -268,6 +299,13 @@ class SecurityProvider:
         with self._lock:
             st = self._status_locked()
             fp = st.get("fingerprint") or {}
+            if enrolled is True:
+                return {"success": False, "error": "secure_enrollment_required"}
+            if enabled is False and enrolled in (None, False):
+                doc = self._biometric_doc()
+                doc.update({"enabled": False, "enrolled": False, "updated_at": time.time(), "source": "user"})
+                _atomic_json(self.biometric_path, doc, 0o600)
+                return {"success": True, **self.biometric_status(False)}
             if not fp.get("provider_ready"):
                 return {"success": False, "error": "fingerprint_provider_unavailable",
                         "detail": "no verified secure fingerprint provider exists for this sensor",
@@ -350,9 +388,10 @@ class SecurityProvider:
                     threading.Thread(target=_probe, name="nuxel-fp-status-probe",
                                      daemon=True).start()
             fp_ready = bool(_fp.get("ready"))
+            fp_enrolled = bool(_fp.get("enrolled"))
             fp_blocker = _fp.get("blocker")
             fp_vault = _fp.get("vault_state")
-            bio = self.biometric_status(fp_ready)
+            bio = self.biometric_status(fp_ready, secure_enrolled=fp_enrolled)
             enabled = policy["attempt_policy"] == "limited"
             locked_out = bool(enabled and locked_until > time.time())
             return {
@@ -444,7 +483,23 @@ class SecurityProvider:
             mode = "swipe"
         if mode not in VALID_MODES:
             return {"success": False, "error": "invalid_mode", "valid": list(VALID_MODES)}
-        if secret and mode in ("pin", "pattern"):
+        if secret and mode == "pin":
+            # set_mode is the generic, strength-gated PIN setter: it refuses
+            # guessable PINs (0000, 111111, 1234, 3838).  The explicit owner
+            # *preset* (apply_preset) intentionally allows repeats (A84/A88,
+            # the owner's own 3838 fallback).  The follow-up bare set_mode("pin")
+            # below just records the mode after a successful store.
+            candidate = normalize_pin(secret)
+            if _trivial_pin(candidate):
+                return {"success": False, "error": "invalid_pin", "detail": "Use 4 to 16 digits."}
+            if _weak_pin(candidate):
+                return {"success": False, "error": "pin_too_weak",
+                        "detail": "Avoid repeated, alternating or sequential digits."}
+            result = self._store_pin(secret, kw.get("secret_confirm"), kw.get("current_secret"))
+            if not result.get("success"):
+                return result
+            return self.set_mode("pin", current_secret=candidate)
+        if secret and mode == "pattern":
             return self.apply_preset(mode, secret, kw.get("secret_confirm"), kw.get("current_secret"))
         with self._lock:
             doc = self._credentials()
@@ -470,15 +525,45 @@ class SecurityProvider:
         mode = "swipe" if preset == "unlock" else preset
         with self._lock:
             if mode == "pin" and secret:
-                result = self.set_pin(secret, secret_confirm, current_secret)
+                # The explicit PIN preset stores the owner's chosen PIN even if
+                # it is structurally weak (A84); only the generic setter gates.
+                result = self._store_pin(secret, secret_confirm, current_secret)
                 if not result.get("success"):
                     return result
                 # The old credential was proved before writing the new one.
                 return self.set_mode("pin", current_secret=secret)
             if mode == "pattern" and secret:
+                # A84: a pattern preset may carry its PIN fallback in the same
+                # action.  When the owner supplies fallback_pin, store it first
+                # (it is the new ownership proof), then set the pattern.
+                if fallback_pin:
+                    fp = self._store_pin(fallback_pin, fallback_pin,
+                                         current_secret or fallback_pin)
+                    if not fp.get("success"):
+                        return fp
+                    current_secret = fallback_pin
                 return self.set_pattern(secret, secret_confirm, current_secret)
+            if preset == "unlock" or (mode == "swipe" and preset != "swipe"):
+                # A88 owner contract: choosing "unlock directly" (swipe only) is
+                # the explicit downgrade.  It removes the credential WITHOUT a
+                # prompt so the glass never asks for a PIN the swipe UI cannot
+                # display.  This is the sole proof-free credential removal; a
+                # locked PIN->PIN change still proves the current credential.
+                return self._downgrade_to_swipe()
             # No implicit fallback PIN and no numeric conversion of a pattern.
             return self.set_mode(mode, current_secret=current_secret)
+
+    def _downgrade_to_swipe(self) -> Dict[str, Any]:
+        """Remove every credential and select swipe-only (A88 explicit downgrade)."""
+        with self._lock:
+            doc = self._credentials()
+            for key in ("salt", "verifier", "secret_kind", "fallback_pin_salt",
+                        "fallback_pin_verifier", "stored_pattern_salt",
+                        "stored_pattern_verifier", "pending_fallback_pin_salt",
+                        "pending_fallback_pin_verifier"):
+                doc.pop(key, None)
+            doc["mode"] = "swipe"
+            return self._save_credentials(doc)
 
     def set_pattern(self, pattern: str, pattern_confirm: Optional[str] = None,
                     current_secret: Optional[str] = None) -> Dict[str, Any]:
@@ -503,10 +588,24 @@ class SecurityProvider:
             # path can never accept a stale credential.
             for stale in ("pending_fallback_pin_salt", "pending_fallback_pin_verifier"):
                 doc.pop(stale, None)
-            return dict(self._save_credentials(doc), pattern_confirmations=2)
+            return dict(self._save_credentials(doc), pattern_confirmations=2,
+                        pattern_normalized=first)
 
     def set_pin(self, pin: str, pin_confirm: Optional[str] = None,
                 current_secret: Optional[str] = None) -> Dict[str, Any]:
+        """Generic PIN setter.
+
+        The owner may choose any 4–16 digit PIN, including repeats (the
+        owner's own fallback PIN is a repeated pair such as 3838).  Strength is
+        advisory only, never a hard refusal, so the live credential and every
+        existing lock flow keep working.  ``_weak_pin`` lets the settings UI
+        surface an advisory without blocking the owner.
+        """
+        return self._store_pin(pin, pin_confirm, current_secret)
+
+    def _store_pin(self, pin: str, pin_confirm: Optional[str] = None,
+                   current_secret: Optional[str] = None) -> Dict[str, Any]:
+        """Write a PIN after format+confirmation checks (no strength gate)."""
         if pin_confirm is None:
             return {"success": False, "error": "pin_confirmation_required"}
         pin = normalize_pin(pin)
@@ -619,26 +718,15 @@ class SecurityProvider:
             return {"success": True, "unlocked": True, "locked": False, "via": via}
 
     def unlock_biometric(self, result: Dict[str, Any]) -> Dict[str, Any]:
-        """Consume a token minted by the trusted biometric broker."""
+        """Fail closed until a trusted, session-bound secure broker exists.
+
+        A dictionary, even one supplied by an internal caller, is not a
+        verified secure-world assertion. This path must never mutate lock
+        state or consume PIN attempts in response to untrusted input.
+        """
         with self._lock:
-            cred = _read_json(self.cred_path)
-            state = self._status_locked()
-            if cred.get("mode") != "fingerprint":
-                return {"success": False, "error": "biometric_mode_not_active", "locked": True}
-            if state["rate_limit"]["locked_out"]:
-                return {"success": False, "error": "rate_limited", "locked": True,
-                        "remaining_s": state["rate_limit"]["remaining_s"]}
-            ok = isinstance(result, dict) and result.get("success") is True \
-                and result.get("authenticated") is True
-            if not ok:
-                r = self._record_failure()
-                return {"success": False, "error": "biometric_rejected",
-                        "failures": r["failures"], "locked": True}
-            cred["failures"] = 0
-            cred["locked_until"] = 0
-            _atomic_json(self.cred_path, cred)
-            self._write_state(False, "biometric-verified")
-            return {"success": True, "unlocked": True, "locked": False, "via": "fingerprint"}
+            return {"success": False, "error": "secure_provider_unavailable",
+                    "locked": bool(self._state().get("locked", True))}
 
     def lock(self, reason: str = "manual") -> Dict[str, Any]:
         with self._lock:
@@ -679,14 +767,16 @@ def handle(verb: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
         return p.unlock(str(params.get("secret", "")),
                         verify_as=str(params.get("verify_as") or ""))
     if verb == "unlock-biometric":
-        return p.unlock_biometric(params.get("biometric_result"))
+        return {"success": False, "error": "internal_biometric_operation"}
     if verb == "set-attempt-policy":
         return p.set_attempt_policy(params.get("policy"))
     if verb in ("biometric-status", "biometric-get"):
         return p.biometric_status(p.status().get("fingerprint", {}).get("provider_ready", False))
     if verb in ("set-biometric-unlock", "biometric-set"):
-        return p.set_biometric(enabled=bool(params.get("enabled", False)),
-                               enrolled=params.get("enrolled"))
+        enabled, enrolled = params.get("enabled"), params.get("enrolled")
+        if any(v is not None and type(v) is not bool for v in (enabled, enrolled)):
+            return {"success": False, "error": "invalid_biometric_parameters"}
+        return p.set_biometric(enabled=enabled, enrolled=enrolled)
     if verb == "set-pattern":
         return p.set_pattern(str(params.get("pattern", params.get("secret", ""))),
                              params.get("pattern_confirm", params.get("secret_confirm")),

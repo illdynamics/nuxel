@@ -1,0 +1,42 @@
+{
+ "label": "OPTIMIZED-01",
+ "pre_boot_id": "5b34da7d-ae4e-45e4-bc5f-20885b7450c1",
+ "request_epoch": 1796779113.3435268,
+ "request_utc": "2026-12-09T01:18:33Z",
+ "reachable": true,
+ "new_boot_id": "7562266f-aebc-41e9-a150-5f38991cc25c",
+ "req_to_ssh_port_open_s": 82.631,
+ "port_open_epoch": 1796779195.9745557,
+ "kernel_boot_epoch_from_sshd": 1796779149.215,
+ "device_clocks": {
+  "read_uptime_s": 59.43,
+  "read_epoch_s": 1796779264,
+  "btime_s": 1796779204,
+  "kernel_boot_epoch_s": 1796779204.57,
+  "btime_minus_corner_s": -0.57
+ },
+ "launcher_epoch_minus_corner_s": null,
+ "kernel_s": 4.627,
+ "userspace_s": 24.007,
+ "systemd_boot_total_s": 28.635,
+ "compositor_started_journal_s": 9.303987,
+ "compositor_ready_s": 9.303948,
+ "kernel_plus_compositor_s": 13.931,
+ "launcher_commit_s": 16.43,
+ "lockscreen_locked_s": 17.43,
+ "launcher_diag_ready_s": 16.43,
+ "lockscreen_count": 2,
+ "legacy_controller_started": false,
+ "cinema_seen": false,
+ "legacy_sound_path_enabled": false,
+ "retired_units_absent": true,
+ "interactive_lockscreen_s": 17.43,
+ "primary_endpoint": "kernel boot -> visible locked launcher (NUXEL_HOME_COMMITTED + lockscreen:boot-locked, integer CLOCK_BOOTTIME seconds)",
+ "secondary_context": {
+  "kernel_s": 4.627,
+  "userspace_s": 24.007,
+  "systemd_boot_total_s": 28.635,
+  "compositor_ready_s": 9.303948,
+  "ssh_port_open_request_relative_s": 82.631
+ }
+}

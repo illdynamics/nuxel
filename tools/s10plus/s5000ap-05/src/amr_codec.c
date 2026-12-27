@@ -93,41 +93,55 @@ size_t amr_rfc4867_speech_octets(enum amr_kind kind, unsigned mode)
 
 uint8_t amr_rfc4867_toc(enum amr_kind kind, unsigned mode, bool quality)
 {
+    /* RFC 4867 octet-aligned ToC octet: F(1) | FT(4) | Q(1) | P(2).
+     *
+     * The F (more-frames) bit is added by the payload assembler/parser, so this
+     * function emits F=0.  The P (padding) bits MUST be zero for octet-aligned
+     * AMR; a previous revision wrote 1 or 2 depending on mode, which is invalid
+     * and made the ToC non-conformant.  Q (quality) is 1 when the frame is
+     * damaged (frame erasure / bad quality). */
     unsigned ft = mode;
-    unsigned p = 0;
     if (kind == AMR_KIND_NB) {
-        if (mode > AMR_NB_MODE_SID) ft = 15;
-        p = (ft == AMR_NB_MODE_SID) ? 0 : 2;
+        if (mode > AMR_NB_MODE_SID) ft = 15;   /* NO_DATA */
     } else {
-        if (mode > AMR_WB_MODE_SID) ft = 14;
-        p = (ft == AMR_WB_MODE_SID) ? 0 : (ft >= 7 ? 2 : 1);
+        if (mode > AMR_WB_MODE_SID) ft = 14;   /* speech-lost / NO_DATA */
     }
-    return (uint8_t)((ft << 3) | (quality ? 0x04 : 0) | (p & 0x03));
+    return (uint8_t)((ft << 3) | (quality ? 0x04 : 0) | 0x00);
 }
 
 bool amr_rfc4867_toc_parse(enum amr_kind kind, uint8_t toc, unsigned *mode,
                            bool *quality, bool *have_quality)
 {
-    if (toc & 0x80) return false;            /* F bit must be 0 for a single ToC */
+    /* Accept the F bit (bit 7) for free: callers strip it where needed, but a
+     * lone ToC with F=1 is still a parseable frame type. */
     unsigned ft = (toc >> 3) & 0x0f;
     if (quality) *quality = (toc & 0x04) != 0;
     if (have_quality) *have_quality = true;
     if (kind == AMR_KIND_NB) {
-        if (ft > AMR_NB_MODE_SID) return false;
+        /* FT 9..14 are reserved; FT 15 is NO_DATA (0 speech octets, legal). */
+        if (ft > AMR_NB_MODE_SID && ft != 15) return false;
     } else {
-        if (ft > AMR_WB_MODE_SID) return false;
+        /* FT 10..13 reserved; 14 speech-lost, 15 NO_DATA (both legal, 0 octets). */
+        if (ft > AMR_WB_MODE_SID && ft != 14 && ft != 15) return false;
     }
     if (mode) *mode = ft;
     return true;
+}
+
+static bool amr_ft_is_no_data(enum amr_kind kind, unsigned ft)
+{
+    return (kind == AMR_KIND_NB) ? (ft == 15)
+                                 : (ft == 14 || ft == 15);
 }
 
 bool amr_frame_to_payload(enum amr_kind kind, unsigned mode,
                           const uint8_t *lib_frame, size_t lib_len,
                           uint8_t *out, size_t cap, size_t *out_len)
 {
-    /* Encoder frame layout ([3GPP frame type octet][octet-aligned speech]).
-     * The RFC 4867 payload carries only the speech octets; the ToC (frame type)
-     * travels separately in the RTP header chain, so drop the leading type octet. */
+    /* opencore encoder frame layout (dTX=0, MIME/IETF): a leading frame-type
+     * octet (frame_type << 3) followed by the octet-aligned speech bits.
+     * RFC 4867 octet-aligned payload carries only the speech octets; the FT
+     * travels in the ToC.  Drop the leading type octet. */
     size_t oct = amr_rfc4867_speech_octets(kind, mode);
     if (!lib_frame || !out || !out_len || !oct || lib_len < oct + 1 || cap < oct)
         return false;
@@ -140,11 +154,9 @@ bool amr_payload_to_frame(enum amr_kind kind, unsigned mode,
                           const uint8_t *payload, size_t payload_len,
                           uint8_t *lib_frame, size_t cap, size_t *lib_len)
 {
-    /* Decoder frame layout: a leading ToC octet (frame type in bits [6:3], as
-     * opencore's Decoder_Interface_Decode / D_IF_decode read via in[0]>>3)
-     * followed by the RFC 4867 octet-aligned speech octets.  opencore performs
-     * the TS 26.101 bit-reordering internally, so the speech octets are copied
-     * verbatim. */
+    /* Inverse of amr_frame_to_payload: rebuild the opencore decoder input
+     * (leading ToC octet + octet-aligned speech).  opencore's decoder reads
+     * in[0]>>3 as the frame type and performs TS 26.101 bit-reordering. */
     size_t oct = amr_rfc4867_speech_octets(kind, mode);
     if (!payload || !lib_frame || !lib_len || !oct || payload_len < oct || cap < oct + 1)
         return false;
@@ -161,15 +173,21 @@ bool amr_rtp_payload_build(enum amr_kind kind, unsigned mode,
 {
     if (!frames || !lens || !out || !out_len || nframes == 0 || nframes > AMR_MAX_FRAMES) return false;
     if (mode > (kind == AMR_KIND_NB ? AMR_NB_MODE_SID : AMR_WB_MODE_SID)) return false;
-    size_t need = 1;
-    for (unsigned i = 0; i < nframes; i++) need += 1 + lens[i];
+    /* Layout (RFC 4867 4.3.1): CMR(4) | spare(4)=0, then ALL ToC octets, then
+     * ALL speech data.  A previous revision interleaved ToC/speech and wrote
+     * the CMR in the LOW nibble; both are non-conformant. */
+    size_t need = 1;                 /* CMR octet */
+    for (unsigned i = 0; i < nframes; i++) need += 1;      /* ToC octets */
+    for (unsigned i = 0; i < nframes; i++) need += lens[i];/* speech octets */
     if (need > cap) return false;
     size_t n = 0;
-    out[n++] = (uint8_t)(cmr & 0x0f);
+    out[n++] = (uint8_t)((cmr << 4) & 0xf0);   /* CMR in the UPPER nibble, spare=0 */
     for (unsigned i = 0; i < nframes; i++) {
         uint8_t toc = amr_rfc4867_toc(kind, mode, true);
-        if (i + 1 < nframes) toc |= 0x80;          /* F=1: more frames follow */
+        if (i + 1 < nframes) toc |= 0x80;       /* F=1: another frame follows */
         out[n++] = toc;
+    }
+    for (unsigned i = 0; i < nframes; i++) {
         memcpy(out + n, frames[i], lens[i]);
         n += lens[i];
     }
@@ -177,8 +195,11 @@ bool amr_rtp_payload_build(enum amr_kind kind, unsigned mode,
     return true;
 }
 
-/* Parsing walks the same MSB-first ToC chain and validates each frame's length
- * against its own FT. */
+/* Parse a standard octet-aligned RFC 4867 payload: CMR octet, then all ToC
+ * entries (following the F chain), then the concatenated speech data.  The
+ * per-frame descriptors preserve FT/quality so mixed-mode compound packets
+ * from real carrier endpoints are decoded frame-by-frame, not "first frame
+ * only".  NO_DATA / speech-lost frames are zero-length and recorded as such. */
 bool amr_rtp_payload_parse(enum amr_kind kind,
                            const uint8_t *payload, size_t len,
                            struct amr_rtp_payload *p)
@@ -186,26 +207,46 @@ bool amr_rtp_payload_parse(enum amr_kind kind,
     if (!payload || !p || len < 1) return false;
     memset(p, 0, sizeof *p);
     size_t i = 0;
-    p->cmr = (uint8_t)(payload[i++] & 0x0f);
+    p->cmr = (uint8_t)(payload[i++] >> 4);      /* CMR lives in the upper nibble */
+    /* Pass 1: read every ToC (F chain), learning each frame's FT/quality. */
     bool more = false;
     do {
+        if (p->frame_count >= AMR_MAX_FRAMES) return false;
         if (i >= len) return false;
         uint8_t toc = payload[i++];
         more = (toc & 0x80) != 0;
-        unsigned mode = 0;
-        if (!amr_rfc4867_toc_parse(kind, (uint8_t)(toc & 0x7f), &mode, NULL, NULL)) return false;
-        size_t oct = amr_rfc4867_speech_octets(kind, mode);
-        if (!oct || i + oct > len) return false;
-        if (p->frame_count >= AMR_MAX_FRAMES) return false;
+        unsigned mode = 0; bool q = false;
+        if (!amr_rfc4867_toc_parse(kind, (uint8_t)(toc & 0x7f), &mode, &q, NULL))
+            return false;
         p->toc[p->frame_count] = (uint8_t)(toc & 0x7f);
         p->frame_mode[p->frame_count] = mode;
-        p->frame_len[p->frame_count] = (uint16_t)oct;
-        if (p->data_len + oct > sizeof p->data) return false;
-        memcpy(p->data + p->data_len, payload + i, oct);
-        p->data_len += oct;
+        p->frame_quality[p->frame_count] = q;
         p->frame_count++;
-        i += oct;
     } while (more);
+    if (p->frame_count == 0) return false;
+    /* Pass 2: read speech for each frame, in order.  NO_DATA frames consume
+     * zero octets; speech/SID frames consume their mode-specific size. */
+    for (unsigned f = 0; f < p->frame_count; f++) {
+        unsigned mode = p->frame_mode[f];
+        size_t oct = amr_ft_is_no_data(kind, mode)
+                     ? 0u
+                     : amr_rfc4867_speech_octets(kind, mode);
+        if (!amr_ft_is_no_data(kind, mode) && !oct) return false;  /* unsupported FT */
+        if (i + oct > len) return false;
+        p->frame_len[f] = (uint16_t)oct;
+        if (oct) {
+            if (p->data_len + oct > sizeof p->data) return false;
+            memcpy(p->data + p->data_len, payload + i, oct);
+            p->data_len += oct;
+        }
+        i += oct;
+    }
+    /* Trailing bytes indicate padding (RFC 3550) or a malformed payload.  If
+     * the RTP header declared padding, the caller strips it before this parse;
+     * here we tolerate up to 7 bytes (AMR frame lengths are not byte-aligned in
+     * general but octet-aligned mode IS byte-aligned, so trailing bytes are a
+     * malformation).  Reject explicitly. */
+    if (i != len) return false;
     return p->frame_count > 0;
 }
 

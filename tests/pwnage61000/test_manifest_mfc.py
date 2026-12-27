@@ -61,10 +61,10 @@ def test_mfc_test_media_manifest_is_honest():
     import json
     doc = json.loads((ROOT / "tools/s10plus/a61/mfc-test-media.json").read_text())
     assert doc["schema"] == "nuxel.mfc.test-media/1"
-    ref = doc["software_reference"]
-    assert ref["codec"] == "H.264 High"
-    assert ref["sha256"] == "b059f121e62b167fde8664e24c879ca443df8740d95441e7948abdbcc6cdbbf1"
-    assert ref["status"] == "PRESENT_SOFTWARE_REFERENCE"
+    # PERF20 retired the pre-lockscreen boot clip as a committed reference
+    # fixture; the honest state is that no software reference is shipped.
+    assert "software_reference" not in doc
+    assert not (ROOT / "assets/nuxel-preloading-screen.mp4").exists()
     ids = {f["id"] for f in doc["fixtures"]}
     assert {"h264-720p30", "h264-1080p30", "h264-1080p60", "hevc-main-1080p30", "4k30"} <= ids
     assert all(f["status"] == "NOT_PRESENT" for f in doc["fixtures"])

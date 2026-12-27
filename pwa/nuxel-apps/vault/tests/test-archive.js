@@ -37,6 +37,10 @@ const ITEM2 = { type: 'note', title: 'Recovery words', notes: 'never in metadata
   let weakRefused = false;
   try { await A.unlock(weak, PW); } catch (e) { weakRefused = true; }
   check('KDF downgrade is refused', weakRefused);
+  let excessive = JSON.parse(JSON.stringify(doc)); excessive.kdf.iterations = 2000001;
+  let excessiveRefused = false;
+  try { await A.unlock(excessive, PW); } catch (e) { excessiveRefused = true; }
+  check('unbounded KDF work is refused', excessiveRefused);
   let plain = { schema: A.SCHEMA, version: 1, kdf: doc.kdf, cipher: doc.cipher, items: [ITEM] };
   let plainRefused = false;
   try { await A.unlock(plain, PW); } catch (e) { plainRefused = true; }

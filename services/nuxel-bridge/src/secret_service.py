@@ -910,17 +910,20 @@ class SecretService:
 
     def unlock(self, password: str) -> Dict[str, Any]:
         with self._lock:
+            if not isinstance(password, str) or not password or len(password) > 1024:
+                raise SecretServiceError("invalid_request", "valid master password is required")
             try:
                 st = self.status()
                 if st.get("state") == "unlocked":
+                    rec = self._verifier_get()
+                    if rec is not None and not _verifier_matches(rec, password):
+                        raise SecretServiceError("invalid_credentials", "the master password is not correct")
                     return st
             except SecretServiceError as exc:
                 if exc.code != "provider_unavailable":
                     raise
             # A stored verifier distinguishes a wrong password from a provider
             # failure.  Without one (older keyring) fall through unchanged.
-            if not isinstance(password, str) or not password:
-                raise SecretServiceError("invalid_request", "master password is required")
             rec = self._verifier_get()
             if rec is not None and not _verifier_matches(rec, password):
                 # The verifier is authoritative for "is this the password?".

@@ -70,9 +70,24 @@ RENDERER_ENV_SOFTWARE = (
 GPU_EGL_DIR = "/var/lib/nuxel/gpu-egl"
 GPU_EGL_ICD = GPU_EGL_DIR + "/egl-kbase.json"
 GPU_EGL_LIB = GPU_EGL_DIR + "/lib"
+# PERF18W: the patched WebKitGTK 6.0 (GTK4) generation.  The stock GNOME
+# Platform 50 runtime ships an unpatched libwebkitgtk-6.0.so.4.19.4 that does
+# not implement the kbase surfaceless-EGL DMA-BUF path, so Stremio's WebKit
+# interface aborts EGL init (EGL_BAD_PARAMETER).  This scoped vendor set carries
+# the webkitgtk-2.54.1-kbase-dmabuf.patch port and is exposed read-only via
+# LD_LIBRARY_PATH + WEBKIT_EXEC_PATH + WEBKIT_INJECTED_BUNDLE_PATH.  It is
+# staged only when the native ARM64 USE_GTK4=ON build has completed and been
+# manifest-qualified; it never overwrites the runtime in place.
+WEBKITGTK6_DIR = "/var/lib/nuxel/webkitgtk6-gpu"
+WEBKITGTK6_LIB = WEBKITGTK6_DIR + "/lib"
+WEBKITGTK6_EXEC = WEBKITGTK6_DIR + "/libexec/webkitgtk-6.0"
+WEBKITGTK6_BUNDLE = WEBKITGTK6_DIR + "/injected-bundle"
 RENDERER_ENV_HARDWARE_KBASE = (
     "MESA_LOADER_DRIVER_OVERRIDE=panfrost",
     "MESA_KBASE_NODE=/dev/mali0",
+    # Same exportable allocation contract as native GTK/Wayland clients.
+    "NUXEL_KBASE_WSI=1",
+    "GDK_GL=gles",
     "__EGL_VENDOR_LIBRARY_FILENAMES=" + GPU_EGL_ICD,
     "LIBGL_DRIVERS_PATH=" + GPU_EGL_LIB + "/dri",
     "LD_LIBRARY_PATH=" + GPU_EGL_LIB,
@@ -110,9 +125,35 @@ RENDERER_POLICIES = {
     # live: Mali-G76 MC12 Panfrost frame rendered in the Stremio sandbox), so it
     # is promoted off the llvmpipe fallback.  The GTK4 shell uses gl; libmpv
     # inherits the same EGL stack for its video surface.
+    # PERF18W root cause (live-verified 2026-12-09): the GNOME Platform 50
+    # runtime update of 2026-11-25 to WebKitGTK 2.54.3 (libwebkitgtk-6.0.so.4.19.6)
+    # BROKE Stremio 1.2.2's shell <-WebView JS bridge: the shell logs
+    # "Failed to send message: TypeError: undefined is not a function" because
+    # window.webkit.messageHandlers.ipc never initialises, the WebProcess
+    # commits one frame then stalls, and the WebView stays blank.  The SAME
+    # bare `flatpak run com.stremio.Stremio` fails identically, so this is the
+    # runtime, not the launcher.  Pinning the runtime back to the previous
+    # commit (2.54.1 => libwebkitgtk-6.0.so.4.19.4, ICU 77) restores the
+    # owner's working baseline: Mali-G76 kbase panfrost renders the WebView
+    # (verified: 926 DMA-BUF commits, 651 completed draws, 0 import failures,
+    # /dev/mali0 + udmabuf in the UI process).  The kbase EGL stack and
+    # WEBKIT_DISABLE_COMPOSITING_MODE come from the persistent Flatpak
+    # override (/app/share/stremio-gpu), so the launcher must NOT fight it by
+    # injecting a different WebKit or EGL generation.
     "com.stremio.Stremio": {
-        "mode": "hardware-kbase",
-        "reason": "Gtk4/WebKitGTK shell; host kbase panfrost verified in-sandbox (Mali-G76 MC12)",
+        "mode": "auto",
+        "reason": "GTK4/WebKitGTK shell on pinned Platform 50 runtime 2.54.1; kbase EGL via persistent override",
+        # Do not override the runtime WebKit generation, LD_LIBRARY_PATH,
+        # EGL vendor or compositing mode: the working path is the runtime's
+        # own 2.54.1 WebKit plus the app's persistent GPU override.  Injecting
+        # the patched 2.54.3 vendor set re-introduced the IPC failure above.
+        # The single safe flag kept is the kbase DMA-BUF renderer switch (it is
+        # honoured only by the kbase-patched WebKit and is a no-op otherwise);
+        # everything else is left to the runtime + app override.
+        "env": [
+            "WEBKIT_DMABUF_RENDERER_DISABLE_GBM=1",
+        ],
+        "filesystem": [],
     },
     # Signal Desktop is Qt (QtWebEngine-era Electron fork), not Chromium-branded
     # Electron: it takes no Chromium argv switches.
@@ -351,11 +392,25 @@ def renderer_policy(app_id: str) -> Dict[str, Any]:
             env = [e for e in env if not e.startswith(key + "=")]
             env.append(str(item))
         policy["env"] = env
-        policy["filesystem"] = [GPU_EGL_DIR] + list(policy.get("filesystem") or [])
+        policy["filesystem"] = [GPU_EGL_DIR + ":ro"] + list(policy.get("filesystem") or [])
     else:
         policy["env"] = list(policy.get("env") or [])
         policy["filesystem"] = list(policy.get("filesystem") or [])
     return policy
+
+
+def renderer_options(app_id):
+    """Canonical graphics options for bridge and direct desktop launches."""
+    policy = renderer_policy(app_id)
+    options = [item if item.startswith("--") else "--filesystem=" + item
+               for item in policy.get("filesystem", [])]
+    if policy.get("mode") == "hardware-kbase":
+        # Do not let an inherited software override or stale VGEM selection
+        # defeat the explicit Kbase policy in either launch entrypoint.
+        options.extend("--unset-env=" + key for key in (
+            "LIBGL_ALWAYS_SOFTWARE", "GALLIUM_DRIVER",
+            "WEBKIT_DISABLE_COMPOSITING_MODE", "WEBKIT_WEB_RENDER_DEVICE_FILE"))
+    return options + ["--env=" + item for item in policy.get("env", [])]
 
 
 
@@ -771,8 +826,9 @@ class FlatpakProvider:
         for scope in ("system", "user"):
             r = self._installed_scope(scope)
             if not r.get("success"):
-                if scope == "system":
-                    errors.append(r)
+                # A failed user inventory is just as incomplete as a failed
+                # system inventory; it cannot establish that apps were removed.
+                errors.append(dict(r, scope=scope))
                 continue
             for app in r.get("apps", []):
                 aid = app["id"]
@@ -784,6 +840,7 @@ class FlatpakProvider:
         doc = {"success": True,
                "apps": sorted(merged.values(), key=lambda a: a["name"].lower()),
                "errors": errors,
+               "complete": not errors,
                "cached_at": time.time()}
         with self._installed_lock:
             # A failed inventory is retried sooner than a clean one.
@@ -1226,17 +1283,13 @@ class FlatpakProvider:
         # fallback; an app is only switched to ``auto`` after an on-device
         # render/input check.  GPU acceleration is never claimed from a
         # renderer string alone.
-        policy = renderer_policy(aid)
         argv = [FLATPAK, "run"]
         for item in (extra_fs or []):
             argv.append(item if item.startswith("--") else "--filesystem=" + item)
         # Renderer policy may request filesystem bind-mounts (the hardware-kbase
         # mode mounts the staged GPU EGL set into the sandbox).  These come as
         # plain host paths, never client input.
-        for item in (policy.get("filesystem") or []):
-            argv.append(item if item.startswith("--") else "--filesystem=" + item)
-        for item in policy.get("env", []):
-            argv.append("--env=" + item)
+        argv.extend(renderer_options(aid))
         # Flatpak defaults /tmp to a read-only mount on this image.  Electron's
         # wrapper already redirects TMPDIR, but QtWebEngine (ZapZap) uses /tmp
         # directly and dies with "Read-only file system" while creating its

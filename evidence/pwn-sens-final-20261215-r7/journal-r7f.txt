@@ -1,0 +1,18 @@
+Starting nuxel-bbd-sess7-r7f.service - [systemd-run] /usr/bin/python3 /usr/libexec/nuxel/nuxel_bbd_trial_watchdog.py /usr/bin/python3 /usr/libexec/nuxel/nuxel-bbd-session --flash --seconds 8 --pkt-debug --out /run/nuxel-bbd-session-r7f...
+Started nuxel-bbd-sess7-r7f.service - [systemd-run] /usr/bin/python3 /usr/libexec/nuxel/nuxel_bbd_trial_watchdog.py /usr/bin/python3 /usr/libexec/nuxel/nuxel-bbd-session --flash --seconds 8 --pkt-debug --out /run/nuxel-bbd-session-r7f.
+watchdog: rail energized
+bbd-session: stage flash: /usr/libexec/nuxel/nuxel_bbd_flash --flash
+bbd-session: flash rc=0 (50.5s)
+bbd-session: stage bridge: starting peer relay
+bbd-session: stage init: waiting for kernel initialize_mcu (timeout 10s)
+bbd-session: kernel initialize_mcu completed (WHOAMI 0x55)
+bbd-session: requested MCU time sync (MSG2SSP_AP_MCU_SET_TIME)
+bbd-session: ssp packet debug enabled
+bbd-session: stage stream: writing nuxel_stream=1
+bbd-session: nuxel_stream write accepted (1)
+bbd-session: stage capture: sampling raw accel/gyro for 8.0s
+bbd-session: capture done: 158 distinct sample rows; enable=3
+bbd-session: session finished
+watchdog: rail restored and read back as 0
+guard: NO_ACTION: no lease at /run/lock/nuxel-bbd-trial.lease (nothing claimed)
+nuxel-bbd-sess7-r7f.service: Deactivated successfully.

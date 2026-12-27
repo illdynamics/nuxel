@@ -1,0 +1,50 @@
+== VERSION
+v0.9.46-beta
+== kernel
+4.14.253-g73727632c863-dirty
+2dc150f1-09e5-4903-814e-dd548799eb94
+== renderer
+{
+  "evidence": {
+    "egl_vendor": {
+      "library": "/usr/lib64/libEGL_mesa.so.0.0.0",
+      "path": "/etc/nuxel/egl-kbase.json"
+    },
+    "egl_version": "1.5",
+    "gl_version": "OpenGL ES 3.2 Mesa 26.3.0-devel (git-a5010bb447)",
+    "kbase_node": {
+      "mode": "0o666",
+      "path": "/dev/mali0"
+    },
+    "libraries": {
+      "/usr/lib64/libEGL_mesa.so.0.0.0": [
+        66319,
+        3741,
+        537152,
+        1796610649315993804
+      ],
+      "/usr/lib64/libgallium_dri.so": [
+        66319,
+        7341,
+        27576280,
+        1796610649359993804
+      ],
+      "/usr/lib64/libwlroots-0.19.so": [
+        66319,
+        7885,
+        1355544,
+        1796610651167993803
+      ]
+    },
+    "probe": "cache",
+    "renderer": "Mali-G76 MC12 (Panfrost)"
+  },
+  "ready": true,
+  "reason": null
+}
+== power
+Full
+100
+== temps
+BIG=41000 MID=39000 LITTLE=39000 G3D=37000 ISP=37000 ac=32800 battery=30800 
+== graphics profile

@@ -93,6 +93,23 @@ const FAST = { iterations: V.MIN_ITERATIONS };
   try { await V.unlock(oldKdf, PW); } catch (e) { kdfCaught = /KDF iterations/.test(e.message); }
   check('a weakened KDF parameter is refused on unlock', kdfCaught);
 
+  for (const [name, mutate] of [
+    ['unsupported version', e => { e.version = 999; }],
+    ['excessive iterations', e => { e.kdf.iterations = 2000001; }],
+    ['fractional iterations', e => { e.kdf.iterations = 100000.5; }],
+    ['wrong cipher', e => { e.cipher.name = 'AES-CBC'; }],
+    ['wrong IV length', e => { e.cipher.iv = 'AAAA'; }],
+    ['plaintext secrets', e => { e.secrets = []; }]
+  ]) {
+    const bad = JSON.parse(JSON.stringify(env)); mutate(bad);
+    let rejected = false;
+    try { V.importEnvelope(JSON.stringify(bad)); } catch (e) { rejected = true; }
+    check('import refuses ' + name, rejected);
+    rejected = false;
+    try { await V.unlock(bad, PW); } catch (e) { rejected = true; }
+    check('unlock refuses ' + name, rejected);
+  }
+
   // ---- import / export ---------------------------------------------------
   const text = V.exportEnvelope(env);
   check('export produces JSON of the encrypted envelope', JSON.parse(text).schema === V.SCHEMA);

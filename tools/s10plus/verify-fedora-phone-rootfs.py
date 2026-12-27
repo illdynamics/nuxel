@@ -26,6 +26,10 @@ BINARIES=(
     '/usr/local/bin/nuxel-wl-snapshot',
     # A40/A44 socket-activated Home hardware monitor, built from repo source.
     '/usr/lib/nuxel/nuxel-metricsd',
+    # Native SSP loader and diagnostic tools, packaged but not auto-started.
+    '/usr/libexec/nuxel/nuxel_bbd_flash',
+    '/usr/libexec/nuxel/nuxel_bbd_download',
+    '/usr/libexec/nuxel/nuxel_bbd_host',
     # PWNAGE-31000: the pre-lockscreen controller invokes this exact absolute
     # path (mpv 0.40 + FFmpeg-free chain).  A fresh image must contain it.
     '/usr/bin/mpv',
@@ -43,8 +47,6 @@ FILES=(
     '/usr/lib/systemd/user/nuxel-keyboard-apply.service',
     '/usr/lib/systemd/user/nuxel-keyboard-apply.path',
     '/usr/libexec/nuxel/nuxel-sound-cue',
-    '/etc/systemd/system/nuxel-boot-sound.service',
-    '/usr/share/nuxel/assets/nuxel-boot-audio.mp3',
     '/usr/share/nuxel/assets/nuxel-pow.mp3',
     '/usr/share/nuxel/assets/button-left.png',
     '/usr/share/nuxel/assets/button-middle.png',
@@ -66,11 +68,7 @@ FILES=(
     # PWNAGE-31000 pre-lockscreen controller.  The supplied clip is installed
     # under /usr/share/nuxel/boot (not the static webroot) and its bytes are
     # checked against the checkout by SOURCE_PARITY below.
-    '/usr/lib/nuxel/nuxel-preload-cinema',
-    '/etc/nuxel/boot/preload-cinema.json',
-    '/etc/systemd/system/nuxel-preload-cinema.service',
     '/usr/share/nuxel/doc/PWNAGE-31000.md',
-    '/usr/share/nuxel/preload/nuxel-preloading-screen.mp4',
     # PWNAGE-46000 orientation owner: executable, importable package, policy,
     # schema, continuous unit and the exact console-indicator artwork.
     '/usr/libexec/nuxel/nuxel-orientationd',
@@ -80,18 +78,31 @@ FILES=(
     '/usr/libexec/nuxel/nuxel_orientation/policy.py',
     '/usr/libexec/nuxel/nuxel_orientation/sensors.py',
     '/usr/libexec/nuxel/nuxel_orientation/apply.py',
+    '/usr/libexec/nuxel/nuxel_orientation/scopes.py',
     '/etc/nuxel/orientation/orientation.json',
     '/etc/nuxel/orientation/orientation.schema.json',
+    '/etc/nuxel/orientation/app-defaults.json',
     '/etc/systemd/system/nuxel-orientationd.service',
+    '/usr/libexec/nuxel/nuxel-ssp-bridge',
+    '/usr/libexec/nuxel/nuxel_mcu_owner.py',
+    '/usr/libexec/nuxel/nuxel-mcu-supervisor',
+    '/etc/systemd/system/nuxel-ssp-bridge.service',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_bbd_tl.py',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_transport.py',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_lifecycle.py',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py',
     '/usr/share/nuxel/assets/nuxel-console-serial.png',
     '/usr/share/nuxel/assets/nuxel-console-usb.png',
     '/usr/share/nuxel/assets/nuxel-console-wlan.png',
-    '/usr/share/nuxel/preload/nuxel-preloading-screen.mp4.sha256',
     # Durable interface ON/OFF state + default-off Bluetooth bring-up.
     '/usr/lib/nuxel/nuxel-interface-state',
     '/usr/local/bin/nuxel-interface-state',
     '/usr/lib/nuxel/nuxel-bridge/interface_state.py',
     '/etc/systemd/system/nuxel-bluetooth.service',
+    '/usr/lib/nuxel/nuxel-bluetooth-up',
+    '/usr/lib/nuxel/nuxel-bcm4375-patchram.py',
+    '/etc/nuxel/bluetooth/bluetooth.json',
+    '/etc/nuxel/bluetooth/main.conf.d/60-nuxel.conf',
     '/etc/systemd/system/nuxel-interface-state.service',
     '/etc/systemd/system/multi-user.target.wants/nuxel-interface-state.service',
     # PWNAGE-91000 firewall/permission surfaces: the bridge provider imports
@@ -113,6 +124,11 @@ FILES=(
 # packaged bytes with the checkout makes "latest source" an enforceable image
 # property instead of an assumption based on a successful copy command.
 SOURCE_PARITY = {
+    '/usr/lib/nuxel/nuxel-bridge/location_source_policy.py': 'services/nuxel-bridge/src/location_source_policy.py',
+    '/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config': 'services/nuxel-bridge/bin/nuxel-geoclue-source-config',
+    '/etc/systemd/system/nuxel-geoclue-source-config.service': 'services/nuxel-bridge/systemd/nuxel-geoclue-source-config.service',
+    '/etc/systemd/system/nuxel-geoclue-source-config.path': 'services/nuxel-bridge/systemd/nuxel-geoclue-source-config.path',
+    '/etc/systemd/system/geoclue.service.d/20-nuxel-source-policy.conf': 'services/nuxel-s10/systemd/geoclue.service.d/20-nuxel-source-policy.conf',
     '/usr/share/nuxel/pwa/nuxel-home/js/app.js': 'pwa/nuxel-home/js/app.js',
     '/usr/share/nuxel/pwa/nuxel-home/js/touch-keyboard.js': 'pwa/nuxel-home/js/touch-keyboard.js',
     '/usr/share/nuxel/pwa/nuxel-home/js/status-bar.js': 'pwa/nuxel-home/js/status-bar.js',
@@ -133,7 +149,6 @@ SOURCE_PARITY = {
     '/etc/nuxel/app-registry/app_registry.json': 'pwa/nuxel-common/app-registry.json',
     '/etc/nuxel/bridge-version.json': 'pwa/nuxel-common/bridge-version.json',
     '/etc/nuxel/keyboard/keyboard.json': 'configs/nuxel/keyboard/keyboard.json',
-    '/usr/share/nuxel/assets/nuxel-boot-audio.mp3': 'assets/nuxel-boot-audio.mp3',
     '/usr/share/nuxel/assets/nuxel-pow.mp3': 'assets/nuxel-pow.mp3',
     '/usr/share/nuxel/assets/button-left.png': 'assets/button-left.png',
     '/usr/share/nuxel/assets/button-middle.png': 'assets/button-middle.png',
@@ -148,13 +163,24 @@ SOURCE_PARITY = {
     '/usr/libexec/nuxel/nuxel_orientation/policy.py': 'services/nuxel-orientation/nuxel_orientation/policy.py',
     '/usr/libexec/nuxel/nuxel_orientation/sensors.py': 'services/nuxel-orientation/nuxel_orientation/sensors.py',
     '/usr/libexec/nuxel/nuxel_orientation/apply.py': 'services/nuxel-orientation/nuxel_orientation/apply.py',
+    '/usr/libexec/nuxel/nuxel_orientation/scopes.py': 'services/nuxel-orientation/nuxel_orientation/scopes.py',
     '/etc/nuxel/orientation/orientation.json': 'configs/nuxel/orientation/orientation.json',
     '/etc/nuxel/orientation/orientation.schema.json': 'configs/nuxel/orientation/orientation.schema.json',
+    '/etc/nuxel/orientation/app-defaults.json': 'configs/nuxel/orientation/app-defaults.json',
     '/etc/systemd/system/nuxel-orientationd.service': 'services/nuxel-orientation/systemd/nuxel-orientationd.service',
+    '/usr/libexec/nuxel/nuxel-ssp-bridge': 'services/nuxel-orientation/nuxel_ssp_bridge.py',
+    '/usr/libexec/nuxel/nuxel_mcu_owner.py': 'services/nuxel-orientation/nuxel_mcu_owner.py',
+    '/usr/libexec/nuxel/nuxel-mcu-supervisor': 'services/nuxel-orientation/nuxel_mcu_supervisor.py',
+    '/etc/systemd/system/nuxel-ssp-bridge.service': 'services/nuxel-orientation/systemd/nuxel-ssp-bridge.service',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_bbd_tl.py': 'services/nuxel-gnss/src/nuxel_bbd_tl.py',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_transport.py': 'services/nuxel-gnss/src/nuxel_gnss_transport.py',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_lifecycle.py': 'services/nuxel-gnss/src/nuxel_gnss_lifecycle.py',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py': 'services/nuxel-gnss/src/nuxel_gnss_runner.py',
+    '/usr/share/nuxel/pwa/nuxel-apps/weather/js/weather.js': 'pwa/nuxel-apps/weather/js/weather.js',
+    '/usr/share/nuxel/pwa/nuxel-apps/weather/manifest.json': 'pwa/nuxel-apps/weather/manifest.json',
     '/usr/share/nuxel/assets/nuxel-applications-icon-pack/01-01_terminal.png': 'assets/nuxel-applications-icon-pack/01-01_terminal.png',
     '/usr/share/nuxel/assets/nuxel-quicksettings-icon-pack/01-wifi.png': 'assets/nuxel-quicksettings-icon-pack/01-wifi.png',
     '/usr/libexec/nuxel/nuxel-sound-cue': 'tools/s10plus/a33/nuxel-sound-cue.py',
-    '/etc/systemd/system/nuxel-boot-sound.service': 'services/nuxel-session/systemd/nuxel-boot-sound.service',
     '/usr/libexec/nuxel/nuxel-keyboard-apply': 'tools/s10plus/a33/nuxel-keyboard-apply.sh',
     # A44 launcher/navigation/metrics bytes that were live-deployed on the
     # handset. A fresh image must carry exactly these checkout versions.
@@ -175,6 +201,14 @@ SOURCE_PARITY = {
     '/usr/lib/nuxel/nuxel-bridge/interface_state.py': 'services/nuxel-bridge/src/interface_state.py',
     '/usr/lib/nuxel/nuxel-interface-state': 'services/nuxel-s10/bin/nuxel-interface-state',
     '/etc/systemd/system/nuxel-bluetooth.service': 'services/nuxel-s10/systemd/nuxel-bluetooth.service',
+    '/usr/lib/nuxel/nuxel-bluetooth-up': 'services/nuxel-s10/bin/nuxel-bluetooth-up',
+    '/usr/lib/nuxel/nuxel-bcm4375-patchram.py': 'services/nuxel-s10/bin/nuxel-bcm4375-patchram.py',
+    '/usr/lib/nuxel/nuxel-audio-session.sh': 'services/nuxel-s10/bin/nuxel-audio-session.sh',
+    '/usr/lib/nuxel/nuxel_audio_outputs.py': 'services/nuxel-sound/nuxel_audio_outputs.py',
+    '/usr/lib/nuxel/nuxel-bridge/hw_providers.py': 'services/nuxel-bridge/src/hw_providers.py',
+    '/etc/nuxel/bluetooth/bluetooth.json': 'configs/nuxel/bluetooth/bluetooth.json',
+    '/etc/nuxel/bluetooth/main.conf.d/60-nuxel.conf': 'configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf',
+    '/usr/share/nuxel/pwa/nuxel-apps/settings/hardware-settings.js': 'pwa/nuxel-apps/settings/hardware-settings.js',
     '/etc/systemd/system/nuxel-interface-state.service': 'services/nuxel-s10/systemd/nuxel-interface-state.service',
     '/usr/share/nuxel/pwa/nuxel-home/js/desktop-layout.js': 'pwa/nuxel-home/js/desktop-layout.js',
     # PWNAGE-91000 firewall/permissions bytes must match the checkout exactly.
@@ -198,11 +232,7 @@ SOURCE_PARITY = {
     '/etc/systemd/journald.conf.d/50-nuxel-performance.conf': 'configs/nuxel/performance/journald.conf',
     '/etc/systemd/system/nuxel-metrics.socket': 'services/nuxel-metrics/nuxel-metrics.socket',
     '/etc/systemd/system/sockets.target.wants/nuxel-metrics.socket': 'services/nuxel-metrics/nuxel-metrics.socket',
-    '/usr/lib/nuxel/nuxel-preload-cinema': 'services/nuxel-preload-cinema/nuxel-preload-cinema',
-    '/etc/nuxel/boot/preload-cinema.json': 'configs/nuxel/boot/preload-cinema.json',
-    '/etc/systemd/system/nuxel-preload-cinema.service': 'services/nuxel-preload-cinema/nuxel-preload-cinema.service',
     '/usr/share/nuxel/doc/PWNAGE-31000.md': 'docs/pwnage-31000/IMPLEMENTATION.md',
-    '/usr/share/nuxel/preload/nuxel-preloading-screen.mp4': 'assets/nuxel-preloading-screen.mp4',
 }
 
 

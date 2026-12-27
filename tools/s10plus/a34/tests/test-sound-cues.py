@@ -18,7 +18,6 @@ class SoundCueTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name)
         for x in ('assets','runtime'):(self.root/x).mkdir()
-        (self.root/'assets/nuxel-boot-audio.mp3').write_bytes(b'mock mp3')
         (self.root/'assets/nuxel-pow.mp3').write_bytes(b'mock pow')
         (self.root/'mode').write_text('normal\n')
         (self.root/'handoff').write_text(json.dumps({'owner':'anim','stage':'ANIMATION_STOP_REQUESTED'}))
@@ -44,14 +43,14 @@ class SoundCueTests(unittest.TestCase):
     def lines(self):
         p=self.root/'player.log'
         return p.read_text().splitlines() if p.exists() else []
-    def test_boot_requires_actual_ui_handoff_and_is_once(self):
+    def test_boot_event_is_retired(self):
+        # PERF20: the startup action no longer exists; a request must not play
+        # the retired asset (or any other file) and must report the refusal.
         (self.root/'handoff').write_text(json.dumps({'owner':'ui','stage':'LAUNCHER_DISPLAY_OWNER'}))
-        self.assertEqual(self.invoke('boot').returncode,0)
-        self.assertEqual(len(self.lines()),1)
-        self.assertIn('-f 32768 ',self.lines()[0])
-        self.assertIn('nuxel-boot-audio.mp3',self.lines()[0])
-        self.assertEqual(self.invoke('boot').returncode,0)
-        self.assertEqual(len(self.lines()),1)
+        result = self.invoke('boot')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.lines(), [])
+        self.assertFalse((self.root/'assets/nuxel-boot-audio.mp3').exists())
     def test_volume_uses_current_mixer_level_not_duplicate_gain(self):
         self.assertEqual(self.invoke('volume','--level','25').returncode,0)
         self.assertIn('-f 32768 ',self.lines()[0])

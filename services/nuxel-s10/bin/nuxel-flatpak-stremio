@@ -23,4 +23,14 @@ if flatpak ps --columns=application 2>/dev/null | grep -qx "$APP"; then
     echo "Stremio: already running"
     exit 0
 fi
-exec flatpak run "$APP" "$@"
+# The direct desktop launcher must use exactly the same renderer policy as the
+# bridge (including the staged read-only EGL vendor). Keep arguments after the
+# application ID and do not weaken the Flatpak sandbox.
+exec python3 -c '
+import os, sys
+sys.path.insert(0, "/usr/lib/nuxel/nuxel-bridge")
+import flatpak_provider as fp
+app = "com.stremio.Stremio"
+os.execv(fp.FLATPAK, [fp.FLATPAK, "run"] + fp.renderer_options(app) +
+         ["--env=GDK_BACKEND=wayland", app] + sys.argv[1:])
+' "$@"

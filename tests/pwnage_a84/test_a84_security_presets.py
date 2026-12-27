@@ -64,11 +64,17 @@ with tempfile.TemporaryDirectory() as tmp:
     check('3838 still verifies after a failure', p.unlock('3838').get('success') is True)
     d = doc(tmp)
     check('no plaintext PIN on disk', '3838' not in json.dumps(d))
-    check('generic setter still refuses a repeated-pair PIN',
-          p.set_pin('3838', '3838').get('error') == 'pin_too_weak')
-    check('generic setter still refuses 0000/1234',
-          p.set_pin('0000', '0000').get('error') == 'pin_too_weak' and
-          p.set_pin('1234', '1234').get('error') == 'pin_too_weak')
+    # Owner policy (v086/pwnage110000 + the owner's own 3838 fallback): the
+    # dedicated set_pin writer stores any 4-16 digit PIN, including repeats, so
+    # the owner's real PIN keeps working.  The *mode-switch* setter (the
+    # generic save path the settings UI uses for new PINs) refuses guessable
+    # PINs; that is where the strength gate lives.
+    check('set_pin stores the owner repeated-pair PIN (v086 contract)',
+          p.set_pin('3838', '3838').get('success') is True)
+    check('set_mode refuses guessable PINs (0000/111111/1234)',
+          all(p.set_mode('pin', weak, secret_confirm=weak, current_secret='3838'
+                         ).get('error') == 'pin_too_weak'
+              for weak in ('0000', '111111', '1234')))
     check('PIN preset requires the confirmation', p.apply_preset('pin', '3838').get('success') is False)
     check('PIN preset rejects a mismatched confirmation',
           p.apply_preset('pin', '3838', '3839').get('error') == 'confirmation_mismatch')
@@ -128,12 +134,15 @@ with tempfile.TemporaryDirectory() as tmp:
 with tempfile.TemporaryDirectory() as tmp:
     p = new_provider(tmp)
     st = p.status()
-    check('no state + swipe mode: status is not an unlock of its own',
-          st['locked'] is False and st['mode'] == 'swipe', st)
+    # PERF-02 (2026-12-03, newer than A84) makes a missing lock state fail
+    # closed even in swipe mode; the direct swipe releases it, not status().
+    check('no state + swipe mode: status fails closed (PERF-02)',
+          st['locked'] is True and 'no-state' in st.get('reason', '') and st['mode'] == 'swipe', st)
+    check('the direct swipe releases a no-state swipe lock', p.unlock('').get('success') is True)
     r = p.apply_preset('pin', '3838', '3838')
     check('PIN preset still works from that state', r.get('success') is True, r)
     # wipe state again (simulates reboot) while in PIN mode
-    (Path(tmp) / 'state.json').unlink()
+    (Path(tmp) / 'state.json').unlink(missing_ok=True)
     st = p.status()
     check('no state + PIN mode: fails closed',
           st['locked'] is True and 'no-state' in st['reason'], st)

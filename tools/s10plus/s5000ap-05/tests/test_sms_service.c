@@ -247,6 +247,34 @@ int main(void)
         sms_service_close(&is);
     }
 
+    /* Transport readiness must not depend on continuity: an authoritative
+     * native SIP 200 OK is usable on the very first tick (owner: the first
+     * SMS after boot was only announced after ~10 minutes / a manual sync,
+     * while the next identical SMS arrived instantly). */
+    {
+        struct sms_service rs; struct mock rm={.service=&rs};
+        CHECK(sms_service_open(&rs,":memory:",write_frame,changed,&rm));
+        sms_service_set_ims_submit(&rs,ims_submit);
+        bool prev=false; rs.ims_prev_registered=&prev;
+        sms_service_tick(&rs,100,true,true,false,true,true);
+        rs.ims_registered_native=true;
+        /* A native 200 OK with no prior sample is ready immediately. */
+        CHECK(sms_service_ready(&rs,false,true));
+        /* No native registration: never ready, even if the modem relays IMS. */
+        rs.ims_registered_native=false;
+        CHECK(!sms_service_ready(&rs,false,true));
+        CHECK(!sms_service_ready(&rs,false,false));
+        rs.ims_registered_native=true;
+        rm.ims_ok=true;
+        /* The IMS transport opens on the SAME tick as the 200 OK: no
+         * continuity wait before a queued message is handed to SIP. */
+        uint32_t rid;CHECK(sms_store_queue(&rs.store,"+12345678901","now",&rid));
+        sms_service_tick(&rs,200,true,true,false,true,true);
+        CHECK(rm.ims_calls==1 && rs.active && rs.ims_await_ack);
+        CHECK(!strcmp(rm.ims_peer,"+12345678901"));
+        sms_service_close(&rs);
+    }
+
     /* Incoming SMS over IMS: an SMS-DELIVER PDU is stored durably, surfaced,
      * and a re-delivery (same PDU) is deduped, not stored twice. */
     {

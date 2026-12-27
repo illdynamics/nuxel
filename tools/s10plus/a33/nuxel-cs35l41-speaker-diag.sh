@@ -70,7 +70,7 @@ fi
   run_ro cat /proc/asound/cards
   printf 'resolved_alsa_card=%s\n' "${CARD:-NOT_FOUND}"
   run_ro cat /proc/cmdline
-  run_ro systemctl is-active pipewire.service wireplumber.service nuxel-audio-route.service nuxel-boot-sound.service
+  run_ro systemctl is-active pipewire.service wireplumber.service nuxel-audio-route.service
   run_ro systemctl status --no-pager nuxel-audio-route.service
   run_ro cat /run/nuxel-audio-route.state
   read_file /sys/devices/platform/18c50000.abox/calliope_version

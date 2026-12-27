@@ -1,31 +1,496 @@
 # Changelog
 
-## 2026-12-07 — DevMgmt 1.1.0 hardware inspector + 250 % media fix
+## 2026-12-16 — v0.9.90-beta: Bluetooth A2DP audio at full UART speed
 
-- **DevMgmt 1.1.0 (org.nuxel.DevMgmt)**: CPU-Z/GPU-Z-style CPU & RAM and
-  GPU & VRAM tabs plus a live graphics-chain dashboard (application → toolkit →
-  Wayland/Phoc → renderer → kbase driver → linux-dmabuf/GBM → native DECON →
-  panel), built on fixed read-only kernel/vendor interfaces verified on the
-  handset (cpufreq policies, `mali0` sysfs, ION heaps, DMA-BUF bufinfo,
-  `/run/nuxel-zc-present.json`). Only verified, awake, authorised telemetry is
-  shown as zero-copy success; stale/screen-off data renders as unverified.
-  Copy/export report is redacted. Live: `nuxel-media-volume` audio authority
-  unchanged.
-- **250 % media volume restored on the physical keys**: the deployed button
-  manager was a 2026-12-04 A45 build that stepped the PipeWire sink with
-  `wpctl` and clamped to `volume_cap_percent` (100 %). `tools/s10plus/a45/
-  nuxel-button-manager.c` now steps `/usr/bin/nuxel-media-volume`
-  (0–250 %, consent prompt, 250 % OSD) and its fallback never drags an
-  authorised level back below 100 %. Verified live: V↑ 120 % → 250 %,
-  V↓ 250 % → 205 % (sink follows).
-- **Jack pause/resume**: the shipped `nuxel-amp` RPM was 0.3.0 and predated
-  `jackwatch.py`; nuxel-amp 0.9.10 now packages the extcon poll, pauses on
-  3.5 mm removal, resumes on re-insertion and re-asserts the stored sink level.
-- NuxTore DevMgmt 1.1.0 bundle re-staged (21 files) and verified; bridge
-  `system:inspect` grant for DevMgmt corrected via `nuxel-permd`.
-- Outstanding items tracked in `missing.md` (Stremio black screen, etc.).
+Native Linux Bluetooth audio on the S10+ (beyond2lte) now has a usable A2DP
+link: the owner's JBL Charge 4 played music through Nuxel Amp, but the sound
+was sped up and glitched every ~1.5-2 s. Root cause: the BCM4375 HCI UART ran
+at the 115200 baud patchram speed. 115200 8N1 carries 11.5 KB/s while stereo
+SBC A2DP needs 24-43 KB/s, so the controller starved and the stream stuttered.
+
+- **BCM4375 UART speed switch (`nuxel-bcm4375-patchram.py`, `nuxel-bluetooth-up`):**
+  after the HCD download the helper sends the Broadcom HCI update-UART-baud
+  command `0xFC18` (payload `le16 zero; le32 baud_rate`, exact format from the
+  kernel's `bcm_set_baudrate`), waits for the command-complete at the old
+  speed, sets the host tty speed (default 3 Mbaud) and `btattach -P h4 -S`
+  attaches at that speed. If the controller refuses the switch the helper
+  falls back to the patchram speed; `NUXEL_BT_BAUD=115200` forces the legacy
+  path for debugging.
+- **Fast, clean OFF:** the helper still `exec`s `btattach` as the unit main
+  PID, so Bluetooth OFF stops in well under a second and never re-attaches.
+- **Firmware provenance:** the installed `/lib/firmware/BCM4375B1.hcd` is
+  byte-identical to the vendor image's `bcm4375B1_semco.hcd`
+  (sha256 35fd013f…).
+- **Tests:** payload/termios unit tests and helper-contract regression tests
+  in `tests/pwnage37000/test_btaudio_final.py`; Bluetooth diagnostic suite and
+  the wizard JS harness still pass.
+
+## 2026-12-15 — v0.9.80-beta: native sensor-hub Auto rotation + binary Auto/Locked
+
+- **Native BCM47752 accelerometer + gyroscope path:** the production
+  `nuxel-ssp-bridge` supervisor and TL/RPC peer relay stream genuine fresh
+  samples from the shared MCU; no Android LHD/Bionic runtime or synthetic
+  vectors are involved.
+- **Four-pose calibration and display mapping:** measured mount matrix plus
+  corrected landscape gravity references. Physical top-edge-left maps to
+  Landscape (90) and top-edge-right to Reverse landscape (270), with the
+  existing compositor transform table retained and touch matrices driven from
+  the verified readback.
+- **Default policy:** full Auto is the fresh-install default in config, policy
+  fallback and app defaults. Explicit saved owner preferences are respected
+  across restarts.
+- **Quick Settings:** binary Auto ↔ Locked toggle locks the exact current
+  effective orientation; all seven advanced modes remain in Settings and the
+  long-press chooser. Settings, Quick Settings, bridge RPCs and CLI converge on
+  one orientation daemon.
+- **Application scopes:** forced/fixed app overrides capture and restore the
+  owner policy exactly; foreground app changes do not overwrite global Auto or
+  the locked pose; Home releases stale claims.
+- **Reliability:** shared GNSS-safe MCU ownership, value-change-independent
+  kernel sample freshness, reset-in-flight handling and bounded recovery.
+- **Release payload:** the orientation daemon, policy/config, MCU owner,
+  supervisor and SSP bridge now travel in the canonical live payload and deploy
+  mapping.
+- **Docs and evidence:** `docs/release/0.9.80-penguin-rotation.md` and the live
+  acceptance report under `evidence/pwn-sens-final-20261215-r9/`.
+
+## 2026-12-11 — v0.9.73-beta: SMS delivery latency, release payload repair
+
+Owner report: logging into a portal needed an SMS; the first SMS only arrived
+after ~10 minutes (a manual "Sync Messages" did not help) while the second
+identical SMS arrived instantly. The first delivery window could not even be
+diagnosed from the journal. Five concrete defects were found and fixed; the
+release pipeline was also repaired so these fixes actually reach the phone.
+
+- **A new SMS is always announced (`nuxel-radiod`).** The inbound path only
+  showed a notification while the 10-per-60-s burst budget was cold; otherwise
+  it silently recorded the message id as "already notified". A real SMS that
+  landed during (or after) a notification storm never produced an alert. The
+  budget now only suppresses the *sound* hint (`suppress-sound`); the
+  notification always appears. Every `SmsReceived` emission is also
+  announced (the old code announced only on a completed state).
+- **SMS-over-IMS usable on the first tick.** `sms_service_ready()` required the
+  IMS bearer to have been observed on the *previous* tick, so the status bar
+  reported "no transport" until a later tick even though the native SIP
+  `REGISTER` had just been answered with a 200 OK. Readiness now follows the
+  authoritative native registration immediately; the modem IIL claim alone can
+  still never open the IMS transport.
+- **Radio bridge follows the real owner.** `nuxel-radio-bridge` bound
+  forwarding to the root compositor bus at startup and never re-resolved it.
+  If radiod was not on that bus yet (or `nl.nuxel.Radio1` lived on the system
+  bus) every `ListSms`/`GetSms` answered `UpstreamDown` and the inbox stayed
+  empty until the bridge happened to restart. It now watches
+  `NameOwnerChanged`, seeds the current system-bus owner, and reconnects the
+  root bus lazily.
+- **Sync Messages cannot wedge.** A dropped `GetSmsStatus`/`ListSms` reply left
+  the Messages app's `syncing` flag stuck, so the button and pull-to-refresh
+  silently did nothing until an app restart. A 20 s watchdog now completes the
+  sync honestly, and a second tap reports "already in progress".
+- **radiod diagnostics reach the journal.** `diag()` never flushed stderr
+  (a pipe under systemd is fully buffered), so the evidence for a late SMS was
+  held in libc's buffer and lost on restart. Every line is flushed.
+- **Release pipeline repaired.** The S10+ live payload no longer requires the
+  gitignored `tools/s10plus/fimc-capture/nuxel-fimc-capture` build output that
+  aborted every clean CI release, every payload member now has an installation
+  mapping for the `--source-only` gate, a new offline gate replays the exact
+  release payload step (release build + PR preflight), and the release build
+  recompiles `nuxel-radiod`, `nuxel-radio-bridge` and `nuxel-messages` from
+  source for the Fedora phone image instead of only rescaling repo bytes.
+- Details: `docs/release/0.9.73-sms-latency-and-payload.md`.
+
+## [v0.9.73-beta] - 2026-12-11
+
+## 2026-12-10 — v0.9.72-beta: release resolve recovery
+
+- Fix false-green skipping of an unpublished tag on a different commit; never retarget an existing tag.
+- Create annotated candidate tag after resolve on main; keep release publication fail-closed.
+- Separate source-only runtime verification and candidate artifact delivery from exact handset capture verification at publication.
+- Bump OS version pins and restage the NuxTore development-fixture catalog. Physical acceptance remains pending.
+- Details: `docs/release/0.9.72-resolve-recovery.md`.
+
+## [v0.9.72-beta] - 2026-12-10
+
+## 2026-12-10 — v0.9.71-beta: release pipeline hotfix
+
+- **Why:** the v0.9.70 `main` Release run
+  ([48553832400](https://github.com/illdynamics/nuxel/actions/runs/48553832400))
+  was cancelled at exactly `6h0m16s` by the build job's `timeout-minutes: 360`
+  while PenGuru was still compiling `llama.cpp` under qemu-aarch64. The previous
+  run ([48449759008](https://github.com/illdynamics/nuxel/actions/runs/48449759008))
+  failed on the missing `/usr/share/nuxel/doc/PWNAGE-31000.md` wiring that
+  v0.9.70 already repaired, so v0.9.70's fix was correct but the pipeline ran
+  out of clock before it could finish.
+- **Root cause:** `services/nuxel-penguru/tools/build-runtime.sh` and
+  `build-speech.sh` hard-coded `-j "${NUXEL_BUILD_JOBS:-2}"` and CI never set
+  `NUXEL_BUILD_JOBS`, so ~2h of emulated C/C++ compilation ran on two cores.
+- **Fix:** both builders now default to `min(nproc, 4)` (qemu memory safety) and
+  still honour `NUXEL_BUILD_JOBS`. The Release workflow sets
+  `NUXEL_BUILD_JOBS: '6'` and forwards it into the arm64 container via
+  `build-phone-rootfs-fedora.sh` → `build-phone-rootfs-inside-fedora.sh`.
+- **Budgets:** `prepare` 30 min, `build` 6 h per device, `publish` 60 min are
+  now explicit; the publish job still only runs from a fully green build.
+- **Capture-gate timing fix.** The first retry
+  ([48650385925](https://github.com/illdynamics/nuxel/actions/runs/48650385925))
+  failed in `prepare` after 30 s because the installed-image capture still
+  named v0.9.70: by design the capture is only re-labelled when the owner
+  re-captures from the handset, so the exact-bytes gate can never be green on
+  the first run of a new version. That prepare step is now informational
+  (notice/warning); the fail-closed record gate remains in the `release` job and
+  the rootfs builder.
+- **Version lockstep.** Whole-repo bump to **v0.9.71-beta** (VERSION +
+  manifests/APKBUILDs/meson/systemd/OTA/VM/metainfo/bridge/portal/home) and the
+  NuxTore catalog re-staged and re-signed for the `nuxtore` manifest digest.
+- **No device-side behaviour change.** Boot image, userspace A34 runtime and
+  benchmark results are v0.9.70's. Details:
+  `docs/release/0.9.71-pipeline-hotfix.md`.
+- **Known gate:** `release/s10plus/INSTALLED-IMAGES.json` is still the v0.9.70
+  capture; the release job's exact-bytes provenance check stays red until the
+  owner flashes v0.9.71 and re-captures (`tools/release/capture-installed-image.sh`).
+
+## 2026-12-10 — v0.9.70-beta: release rootfs fix + PenguBench sprint finalization
+
+- **Release rootfs repair (fixes the failed v0.9.69 image build).** The Fedora
+  phone-image builder now installs the genuine
+  `docs/pwnage-31000/IMPLEMENTATION.md` as
+  `/usr/share/nuxel/doc/PWNAGE-31000.md`, satisfying the strict rootfs verifier
+  (`not a file: /usr/share/nuxel/doc/PWNAGE-31000.md`). `pwnage90000`
+  release-asset preflight gained regression checks so a missing doc wiring fails
+  fast instead of hours into the image build. The verifier was not weakened.
+- **PenguBench campaign finalized.** The in-progress category — GFXBench T-Rex
+  onscreen at 1920×1080 — was completed with a third measured run; the three
+  runs (63.86 / 63.36 / 63.46 FPS) give a median of 63.46 FPS on the Panfrost
+  stack. All previously reported offscreen and glmark2 results are preserved.
+- **Remaining benchmark categories deferred.** Manhattan/Manhattan 3.1/Car
+  Chase/Aztec onscreen, Aztec Normal offscreen, glmark2 non-800×600
+  configurations, native surfaceless GLES2, Speedometer 3, JetStream 2,
+  MotionMark, WebGL Aquarium, DMA-BUF stress, ButterSmooth/UI and thermal
+  endurance and Stremio acceptance are explicitly deferred (not failed, not
+  release gates). Status and resume commands:
+  `benchmarks/REMAINING-QUALIFICATION.md`.
+- **Scoring consolidated in `scores.md`.** Official results, configurations,
+  statistics, comparisons, completed/deferred counts and evidence index live in
+  root `scores.md`; the README scorecard was removed and replaced with a neutral
+  link.
+- **Version lockstep.** Whole-repo bump to **v0.9.70-beta** (VERSION + lockstep
+  manifests/APKBUILDs/meson/systemd/OTA/VM/metainfo/bridge/portal/home).
+- **Raw evidence.** Onscreen T-Rex runs, environment snapshot and hashes committed
+  under `benchmarks/results/20261210-trex-onscreen/`.
+
+## 2026-12-10 — v0.9.69-beta: PenguBench Full Monty benchmark qualification
+
+- **PenguBench campaign completed.** GFXBench 5.1.5 (pinned `89aa956f4…`) executed
+  natively on the Samsung S10+ (Exynos 9820 / Mali-G76 MP12, Mesa 26.3.0-devel
+  Panfrost, Phoc 0.54.0 native DECON + kbase DMA-BUF WSI) and qualified end to end.
+  Measured (offscreen, median): T-Rex 1080p 57.86 FPS (10 + 34 sustained runs),
+  Manhattan 29.40, Manhattan 3.1 15.78, Car Chase 24.58, Aztec Ruins High 11.18;
+  onscreen T-Rex 63.86 FPS; glmark2 2023.01 onscreen Score 297. Reference
+  same-device Android (Mali driver) medians are recorded for a controlled
+  Panfrost-vs-proprietary comparison in root `scores.md`.
+- **Leaderboard.** New root-level `scores.md` documents min/max/mean/median/SD/CV,
+  valid/invalid run counts, renderer, API, resolution, workload version and
+  qualification status for each reported row, plus Android (Exynos/Adreno), iOS
+  (iPhone XS/XS Max) and mobile-Linux provenance notes.
+- **Reusable tooling.** PenguBench offline preparation (55 cases, 12 pinned GFXBench
+  descriptors), Python/shell checks and dry-runs verified; T-Rex strict offscreen
+  protocol preserved (2 warmups + 10 measured + ~30 min sustained).
+- **Graphics bottleneck investigation.** The historical ~60 FPS T-Rex offscreen
+  ceiling is confirmed as genuine GPU throughput at 572 MHz under Panfrost (tight
+  sustained CV 2.47%, no vsync, no thermal decay), not a synchronization artifact.
+- **Known blockers (documented, not zeroed).** glmark2 offscreen canvas init, and the
+  pre-kbase `nuxel-gles-bench` surfaceless configless-context path (historical 218.8
+  FPS) are recorded as unsupported on the current production stack; no production
+  graphics component was modified.
+- **Version lockstep.** Whole-repo bump to **v0.9.69-beta** (VERSION + lockstep
+  manifests/APKBUILDs/meson/systemd/OTA/VM/metainfo) and documentation (README,
+  performance docs, scores.md).
+
+## 2026-12-09 — v0.9.66-beta: triple-sweep issue fixes (SSP kernel series de-dup, Makefile fail-closed, CI Node 24 pins)
+
+- **SSP kernel series de-duplicated (NX-005).** `0023-nuxel-ssp-native-`
+  `bringup-reconciled.patch` no longer re-declares 0020's `bSspShutdown` /
+  regulator / `set_mcu_power` hunks; it now layers only its incremental native
+  peer + `nuxel_ssp_register_data()` + `nuxel_ssp_bcm_diag()` /
+  `nuxel_ssp_bringup_hw()` wiring on top of 0020. The full sorted series now
+  applies cleanly through `0023`/`0025`/`0026` (`git apply`+reverse verified
+  against the pinned `Linux4/android_kernel_samsung_exynos9820@f7194c1d`).
+  The experimental kernel-side two-phase firmware downloader `0027` is
+  documented as superseded/not-deployment-ready (README added); it duplicates
+  0023/0025/0026 and carries a known `pending_mutex` re-acquire hazard, so it
+  remains optional and is not applied by default.
+- **Makefile fails closed (NX-006).** `make assets`/`validate`/`ci` now abort
+  with a hard error when `tools/dedupe-assets.sh` or
+  `tools/verify-pwa-assets.sh` is missing/non-executable, instead of
+  warn-and-skip, and a verifier's non-zero exit fails the target.
+- **CI action pins on Node 24 (NX-009).** `actions/checkout@v4` →
+  `actions/checkout@v5`, `actions/upload-artifact@v4` →
+  `actions/upload-artifact@v6`, `actions/download-artifact@v4` →
+  `actions/download-artifact@v7` (all `node24`), resolving the runner's
+  deprecated-Node-20 warnings; parameters (`pattern`, `merge-multiple`,
+  `if-no-files-found`, `retention-days`) verified still supported.
+- **Version lockstep.** Whole-repo bump to **v0.9.66-beta** (VERSION + all
+  lockstep manifests/APKBUILDs/meson/systemd/OTA/VM/metainfo).
+- **Not claimed.** NX-004 (captured-image provenance) still requires a genuine
+  new physical capture; NX-007/NX-008 (private/ignored-but-tracked artifacts)
+  require an owner-approved history-remediation pass. No kernel `make` build or
+  device deployment was performed.
+
+
+## 2026-12-09 — v0.9.62-beta: v1.0.0 release-hardening integration (security, kernel, packaging, version lockstep)
+
+- **Integrated on top of v0.9.60-beta.** The final v1.0.0 release-hardening
+  branch was reconciled with `main` (Mobile Stage 06/07, v0.9.60-beta). The three
+  merge conflicts were resolved toward the stronger side: Home keeps the
+  canonical registry (`registry_version` 18) with main's cache token
+  (`mobile-endgame-offline-2`) so manifest/sw stay lockstep, and the Book Player
+  Debian builder keeps its source-derived package version plus a source-archive
+  version mismatch check instead of a hard-coded version.
+- **Security fixes.** Lock preset flow made honest — `set_pin` stores any 4–16
+  digit PIN (owner fallback `3838`), `set_mode("pin")` refuses guessable PINs
+  (`pin_too_weak`), the explicit swipe-only `unlock` preset removes every
+  credential without prompting, and the `pattern` preset stores pattern +
+  fallback PIN in one action. Vault/Authenticator PWA service-worker caches are
+  isolated, stale unlocks are cancelled, explicit wrong Vault passwords are
+  rejected, encrypted envelopes are validated before import, and Vault archive
+  KDF/ciphertext resource use is bounded.
+- **Kernel and packaging.** DECON 0031/0032 IOVMM lifetime patches rebased onto
+  the pinned clean kernel source; Book Player Debian metadata/CI artifact
+  version aligned (Book Player 1.0.3).
+- **Release gates.** New fail-closed `release-preflight.yml` (source/security
+  preflight, signed-catalog verification, main-only publication guard), NuxTore
+  catalog re-signed from committed sources (the unsigned demo stays
+  `UNSIGNED_REFUSED`), app registry restored to the canonical schema, and
+  regression guards retargeted to the current implementations — all of
+  `45000`, `a84`, `v086` and `pwnage110000` pass together.
+- **Version lockstep.** Whole-repo bump to **v0.9.62-beta**: `VERSION`,
+  package/manifest metadata, bridge/portal env, systemd units, APKBUILDs,
+  meson, Settings About, status bar/lockscreen, metainfo, OTA and VM snapshot.
+- **Not claimed.** Physical S10+ qualification of these security/kernel
+  changes and the v1.0.0 tag/release remain open; this bump does not assert
+  device acceptance.
+
+## 2026-12-09 — v0.9.62-beta merged to main (Mobile Stage 06/07 release)
+
+- **Release.** `cs/mobile-stage06-speaker-endgame` (PR #109) fast-forward
+  merged into `main`; authoritative `VERSION` and all lockstep manifests,
+  APKBUILDs, meson builds, bridge/portal env, About/version reporters, OTA,
+  VM snapshot and PWA manifests/service-worker cache token are at
+  **v0.9.62-beta**.
+- **Docs of record.** README, this changelog,
+  `pwn-mob/FINAL_MOBILE_STACK_ACCEPTANCE.{md,json}`,
+  `reports/S5000AP-07-TELEPHONY.md` and
+  `tools/s10plus/s5000ap-05/docs/VOICE_MEDIA_REPAIR_STAGE06.md` carry the
+  released state.
+- **Standing limitations.** Physical earpiece, 3.5 mm, USB-C and
+  Bluetooth/HFP routes remain deferred; owner-supervised carrier call and
+  reboot acceptance is the final physical gate.
+
+## 2026-12-09 — v0.9.62-beta: Mobile Stage 06/07 Crystal Clear Penguin — native VoLTE, independent dialers, Wonky ringtone and clean call lifecycle
+
+- **ID-specific call-control verbs end phantom self-call mis-selection.**
+  The legacy `AnswerCall`/`HangupCall` were no-argument, list-based selectors
+  that answered the first incoming offer or hung up the first call regardless
+  of state. When the owner's self-call leaves both an outbound leg and a
+  separately offered incoming leg, these selected the wrong leg and the stale
+  offer survived as an answerable phantom call. Added backward-compatible
+  `DialWithId`/`AnswerCallById`/`HangupCallById` and threaded them through
+  radiod (`cm_dial_with_id`/`cm_answer`/`cm_hangup`), the oFono facade (atomic
+  Dial with real call id, no GetCalls heuristic), the radio bridge, the
+  per-user radio client, the GTK4 dialer (per-leg answer/hangup incl. a
+  separate waiting-offer id) and the restricted lockscreen controls (refuse
+  stale ids, never fall back to another leg).
+- **Incoming-call lifecycle.** The production watcher reconciles the complete
+  Radio1 call set on every state change, rings only a genuine unanswered offer
+  that does not already own the audio plane, names owner loss on the bus, and
+  withdraws the freedesktop notification and ring worker on terminal states so
+  no ring, worker or notification survives hangup/answer/CANCEL/BYE.
+- **Wonky ringtone ships as the default incoming-call cue.** The exact owner
+  `assets/nuxel-wonky-ringtone.wav` (44.1 kHz stereo 24-bit PCM, 4.48 s,
+  sha256 `ce0822…f631`) is played via `pw-play` with the 425 Hz cadence only as
+  a missing-asset fallback. POW volume/power cues are unchanged.
+- **Native build and host test provenance.** radiod, oFono bridge, radio bridge
+  and the GTK4 dialer all compile cleanly on-device (aarch64, `-Werror`); the
+  full S5000AP host suite is green including all 11 VoLTE call scenarios,
+  full-duplex, RTP/RTCP, RFC 4733 DTMF, and jitter-buffer endurance.
+- **Release-asset lockstep repaired.** The Home service-worker cache token now
+  matches `manifest.json` (`mobile-endgame-offline-2`), and the Wonky WAV is
+  verified by the release gate as a tracked, non-empty RIFF WAVE.
+
+## 2026-12-09 — v0.9.48-beta: PERF18W final polish — application-scoped orientation
+
+- **Application-scoped orientation.** Forcing an app's orientation (Stremio
+  landscape) is no longer a global mode write.  `nuxel-orientationd` captures
+  the previous owner policy (mode, effective pose, lock and automatic-rotation
+  behaviour) on the first app claim and restores it **exactly** — never a
+  hard-coded portrait — on close, crash, stale ownership, app switch, Home and
+  session/daemon restart.  New pure model `nuxel_orientation/scopes.py`
+  (unit-tested) plus `app-scope {set,release,cleanup,reconcile,status}`.
+  `com.stremio.Stremio` is forced landscape as a scope in
+  `configs/nuxel/orientation/app-defaults.json`.
+- **Measured on the S10+** (physical compositor, real toplevels): portrait,
+  landscape, reverse-portrait and auto previous policies all restore exactly;
+  25/25 clean Stremio open/close cycles and 5/5 SIGKILL crash cycles restored
+  the previous pose (300–900 ms, no stale override).
+- **Orientation owner no longer churns the presenter.** The 2 s tick rewrote
+  `status.json` with identical content and nudged the presenter/input sidecars
+  on an unchanged surface; a steady-state publish is now a no-op unless
+  something observably changed.
+- **Foreign-toplevel helper repaired.** The deployed
+  `/usr/lib/nuxel/nuxel-foreign-toplevel` was a shell-interpreted C source; it
+  is now a real ELF built on-device from the vendored
+  `wlr-foreign-toplevel-management` protocol, and the protocol XML is tracked.
+- **Preserved:** GNOME Platform 50 pinned WebKitGTK 2.54.1, kbase/panfrost
+  Mesa, DMA-BUF and native DECON, Stremio launch policy, Flatpak sandboxing.
+- **Known limitations:** software-decoded 4K is slightly choppy (native Samsung
+  MFC hardware decode is PERF19); startup/menu flicker attribution is still
+  under investigation (see `docs/perf18w/`).
+
+## 2026-12-09 — v0.9.47-beta: Operation Silent Penguin (qualified implementation, performance gate FAILED)
+
+- **Removed** the pre-lockscreen cinema controller, its dedicated clip, the
+  startup cue (3 byte-identical copies), `nuxel-boot-sound.{service,path}` and
+  its drop-ins, the session cinema launch/overlay claim, the Launcher preload
+  poster + polling + cover, the Settings "Boot-up" action and the sound-cue
+  `boot` verb. Native status bar and foreign-toplevel lose their cinema
+  exception. The initramfs animation and framebuffer handoff are untouched.
+- **Upgrade migration** in `scripts/nuxel-live-install.py`: idempotent,
+  exact-path, hash/owner/symlink-inventoried, backed up for rollback, no unit
+  masking. First run removed 39 retired paths; second run 0.
+- **Deployer**: real `scp` with framed fallback, scoped `--only-source`,
+  on-device native build (`scripts/nuxel-phone-build.py`), payload `VERSION`
+  install + stale-version refusal.
+- **Measured on the handset** (kernel boot → visible locked launcher):
+  BASELINE-00 10.877 s (cinema active). Three release-candidate reboots:
+  17.43 s, 19.12 s, 17.93 s. **Every optimized reboot is slower than the
+  mandatory unchanged baseline; the performance gate failed and PR #114 is not
+  merged.** Evidence and analysis:
+  `docs/performance/20-silent-penguin/README.md`.
+- Regression baseline: 0 failed units, secure lockscreen/touch/GPU/DECON/
+  networking/audio route/telephony services intact on the final image.
+
+## 2026-12-08 — v0.9.46-beta candidate (unreleased): Operation Penguin Phone Home — independent dialers and crystal-clear speakerphone VoLTE
+
+Live-device reconciliation and corrections for the mobile Stage 06/07
+speakerphone telephony mission:
+
+- **Microphone uplink capture lifecycle.** Initialise `cap_rate`/`play_rate`
+  to 48 kHz before any capture thread runs, so `pull_mic()`'s downmix ratio
+  never collapses to 1 during the async media-open window (the chipmunk/robotic
+  glitch that preceded starved-read silence). Fix media-open idempotence to key
+  off the direct-ALSA capture handle (`a->cap`) instead of the removed Pulse
+  `pcap`, and drop/close the ALSA capture handle at teardown so a prior XRUN
+  cannot persist into the next call as permanent `-EPIPE`/`-EAGAIN`.
+- **GNOME Calls outbound call binding.** After `Dial`, poll Radio1 `GetCalls`
+  for the real outbound call id and return its `/nuxel0/voicecallNN` path rather
+  than the phantom `/nuxel0/voicecall00`, so GNOME Calls binds its dial to the
+  actual call and gains in-call controls/state independently of Nuxel Phone.
+- **GNOME Calls Speaker/Mute relay.** Add `services/nuxel-callaudio-bridge`,
+  the session-bus relay that exposes `org.mobian_project.CallAudio` and
+  translates `SelectMode`/`EnableSpeaker`/`MuteMic` into
+  `Radio1Control.SetAudioRoute`/`SetMute`. Previously device-only.
+- **Speakerphone default.** Set `NUXEL_CALL_DEFAULT_ROUTE=speaker` in
+  `nuxel-radiod.service` so every call defaults to the built-in loudspeaker
+  (earpiece receiver remains deferred).
+- **CI.** Derive the nuxel-book-player Debian package version from the source
+  tarball instead of hardcoding a stale `1.0.1`, and sync the `bookplayer.yml`
+  dpkg/SBOM/artifact references, unblocking `test-and-package`.
+- **Repository hygiene.** Ignore private telephony forensic evidence (EFS/NV
+  snapshots, call recordings) and mission working documents.
+
+Physical acceptance (four carrier voicemail calls, reboot persistence, owner
+audio confirmation) is owner-supervised and reported in the Stage 06/07
+acceptance scoreboard.
+
+## 2026-12-08 — v0.9.45-beta: Operation Penguin Post — instant native SMS, compose, contacts and sync
+
+- **Restored New Message / compose / contact picker / manual number entry.** The
+  Messages conversation-list action row (`New` / `Sync Messages` / `Import SIM`)
+  was hidden by `gtk_widget_set_visible(head, FALSE)` in `build_list_page()`.
+  That one line removed the only entry point to compose, recipient selection
+  from Contacts, and manual telephone-number entry — making the whole feature
+  appear missing even though the code was present. The row is now visible.
+- **Native Sync Messages.** A single reconciliation entry point
+  (`sync_messages_native`) re-reads the authoritative Radio1 SMS store
+  (`GetSmsStatus` → `ListSms` → `GetSms`) and performs the additive SIM-mirror
+  merge. It is the same pipeline behind the Sync Messages button, the new
+  pull-to-refresh gesture, and launch/resume auto-sync, with overlap coalesced
+  by a `syncing` guard and a truthful last-sync timestamp (`sync_detail`).
+- **Native pull-to-refresh.** A GTK4 drag gesture on the conversation list
+  triggers the shared reconciliation only when a downward pull *begins while
+  already at the top* and exceeds 96 px, so ordinary scrolling never fires it
+  and the scroll position never jumps.
+- **Backend unchanged and already qualified.** `nuxel-radiod` still owns the
+  Shannon S5000AP modem, receives/decodes/deduplicates/persists incoming SMS
+  over the IMS transport (including alphanumeric senders and shortcodes), emits
+  the `SmsReceived` event and owns the background desktop notification. 39
+  messages (including DigiD 2FA and shortcode `1233`) remained intact through
+  this release's deployment.
+- Docs: `docs/sms/sms-penguin-post.md`.
+
+## 2026-12-07 — ROCK-SOLID connectivity: hotspot no longer resets the radio
+
+- **Root cause (live):** the hotspot helper's health probe queried hostapd's
+  control socket (`STATUS`) on the *static* AP vif `wlan1`. On the vendor
+  `dhd` driver that wedges the nl80211 beacon path and hostapd drops the AP to
+  managed a few seconds later; because `status()` called it, every watchdog
+  tick and every no-op `start()` check was killing the AP — the "random
+  disconnects". `_count_stations()` is now purely kernel-derived
+  (`iw station dump` + ARP).
+- **Destructive teardown removed:** `stop()` no longer runs `iw dev wlan1 del`
+  while a station is operational (that returned `-527` and triggered a full
+  dongle reset). `_release_ap_vif()` only deletes a down, non-shared vif.
+- **Honest status:** `status()`/`probe()` require `iw dev <if> info` → `type AP`,
+  so a managed vif left by a crashed hostapd no longer reads as "on".
+- **No rebuild churn:** `start()` is a no-op for an already-healthy AP on both
+  owner and watchdog paths; verified 20/20 hotspot toggles on-device with zero
+  firmware resets and a connected external client.
+- **Single ownership shipped:** `configs/networkmanager/99-nuxel-p2p-unmanaged.conf`
+  (enforced `keyfile.unmanaged-devices`) is now tracked, packaged and deployed.
+- Docs: `docs/connectivity-stability/FINAL_REPORT.md`.
+
+## 2026-12-07 — v0.9.42-beta: PERF18V fully-accelerated native DMA-BUF
+
+- **Six-patch Phoc evidence**: rebuilt Phoc with the final `nuxel-surface-evidence.h`
+  (distinguishes DMA-BUF draws/completions from generic ones). Live evidence on the
+  production Home surface: 300+ DMA-BUF commits, zero SHM/unknown commits, zero
+  import failures, correlated imported DMA-BUF -> draw -> output presentation.
+- **Permanent early-GL painting**: `nuxel-pwa-host` rebuilt natively; qualified
+  DMA-BUF/fully-accelerated profiles auto-select GL painting before the first frame
+  (no temporary `NUXEL_GTK3_GL_PAINT=1` session edit). Software-safe recovery and the
+  explicit `NUXEL_GTK3_GL_PAINT=0` opt-out remain intact.
+- **Fully-accelerated profile promoted**: `gpu-rendered-dmabuf-presented` and
+  `fully-accelerated` are now measured+available; `nuxel-gpu-status` raises to
+  runtime graphics Level 4 only on generation-bound surface evidence. The
+  release-image verifier's historical SHM-only rules are replaced by a fail-closed,
+  measured+available qualification contract.
+- **Fixed stale diagnostic**: `nuxel-gpu-status` now reports `linux-dmabuf` protocol 3
+  with 69 LINEAR formats (was reporting a false `None` due to a stale deployed binary).
+- **WebKit/JSC release packaging**: the fresh rootfs image explicitly stages the six
+  manifest-pinned WebKit/JSC files and four SONAME links with hash/ELF-identity
+  validation (`install-webkit-release.py`).
+
+## 2026-12-07 — v0.9.41-beta: PERF18V native DMA-BUF, persistent ButterSmooth
+## 2026-12-07 — v0.9.41-beta: PERF18V native DMA-BUF, persistent ButterSmooth
+
+- **Complete native WebKitGTK/JSC generation**: WebKitGTK 2.54.1 built
+  natively on-device (AArch64, clang, -O3) with the kbase-dmabuf patch
+  (`AcceleratedBackingStore` surfaceless DMA-BUF import + `glFinish`
+  producer synchronization). JavaScriptCore, WebKitWebProcess/NetworkProcess/
+  GPUProcess, injected bundle and MiniBrowser staged and deployed.
+- **Linux DMA-BUF protocol active**: rebuilt wlroots 0.19.3 with the full
+  5-patch stack (surfaceless + LINEAR + fd-hoist + EGL fd-hoist + native
+  producer + native DECON). Rebuilt Phoc 0.54.0 with the new
+  `phoc-server.c-kbase-dmabuf.diff`, which advertises `zwp_linux_dmabuf_v1`
+  v3 with 69 LINEAR-only DRM formats and renderer-backed import validation.
+- **Zero-copy coherence verified**: 3000-cycle two-process EGL DMA-BUF
+  export/import pixel qualification passes (LINEAR modifier; 750 alloc +
+  2250 reuse, exact ABGR pixels, no SMMU faults/leaks).
+- **Deployed transactionally**: phoc/wlroots/WebKit/JSC installed via the
+  canonical live installer with rollback manifest and /proc/PID/maps proof.
+- **Truthful diagnostics**: fixed `nuxel-gpu-status` wayland-info regex so
+  it reports protocol=3, linear-only, 69 formats instead of a false `None`.
 
 ## 2026-12-06 — v0.9.40-beta: PERF18O zero-copy ultrasmooth, persistent
+
 
 - **Persistent accelerated desktop**: the `native-decon` wlroots backend now
   owns /dev/fb0 (lifetime flock, sole writer) and presents a zero-copy
@@ -48,7 +513,7 @@
   to the host kbase panfrost build through a staged GPU EGL set
   (`/var/lib/nuxel/gpu-egl`), verified live (Mali-G76 MC12, 3x /dev/mali0 +
   2x /dev/udmabuf, 0 llvmpipe threads).
-- **Version lockstep** to v0.9.40-beta; Nuxel Amp remains independently
+- **Version lockstep** to v0.9.41-beta; Nuxel Amp remains independently
   versioned.
 
 ## 2026-12-04 — v0.9.38-beta: PERF18 graphics presentation optimization

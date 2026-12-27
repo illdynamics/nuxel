@@ -18,7 +18,8 @@ fi
 check test -x /usr/libexec/nuxel/nuxel-sound-cue
 check systemctl is-active --quiet nuxel-button-manager.service
 check systemctl is-active --quiet nuxel-haptics.service
-check systemctl is-enabled --quiet nuxel-boot-sound.service
+# PERF20: the startup cue is retired; a stale enablement would be a failure.
+check bash -c '! systemctl is-enabled --quiet nuxel-boot-sound.service 2>/dev/null'
 check /usr/lib/nuxel/nuxel-button-manager --probe
 
 if [ -s "$URLS" ]; then

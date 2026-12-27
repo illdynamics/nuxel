@@ -21,6 +21,9 @@ def test_download_precedes_chroot_install():
     assert 'env -i PATH=' in source and 'PIP_CONFIG_FILE=/dev/null' in source
     assert 'PIP_DEFAULT_TIMEOUT=120' in source and 'PIP_RETRIES=10' in source
     assert 'import onnxruntime, tokenizers, numpy' in source
+    # Transient host DNS flaps must not abort the whole release build.
+    assert 'name resolution' in source and 'until pip_wheel_download' in source
+    assert 'pip_attempt' in source and 'transient' in source
     subprocess.run(["bash", "-n", str(BUILDER)], check=True)
 
 

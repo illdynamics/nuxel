@@ -1,0 +1,16 @@
+{
+  "upstream_commit": "89aa956f43836798d1eaaab8ec32d3dc8b02eead",
+  "workload_equivalent": false,
+  "renderer": "",
+  "api": "",
+  "correctness_evidence": "",
+  "build_receipt": "",
+  "thermal_review": "",
+  "runs": [
+    {
+      "directory": "validation-01",
+      "valid": false,
+      "evidence": "Replace with actual evidence or exclusion reason"
+    }
+  ]
+}

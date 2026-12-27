@@ -9,7 +9,6 @@
   'use strict';
   var ACTIONS = [
     ['volume', 'Volume change'],
-    ['boot', 'Boot-up'],
     ['alarm', 'Alarm'],
     ['timer', 'Timer'],
     ['message', 'Receiving messages'],

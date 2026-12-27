@@ -1,0 +1,40 @@
+PipeWire 'pipewire-0' [1.4.11, root@WIN-CLIENT, cookie:3232655919]
+ └─ Clients:
+        33. pipewire                            [1.4.11, root@WIN-CLIENT, pid:8315]
+        34. WirePlumber                         [1.4.11, root@WIN-CLIENT, pid:8319]
+        46. WirePlumber [export]                [1.4.11, root@WIN-CLIENT, pid:8319]
+        47. pactl                               [1.4.11, root@WIN-CLIENT, pid:9044]
+        48. xdg-desktop-portal                  [1.4.11, nuxel@WIN-CLIENT, pid:8676]
+        49. pw-cat                              [1.4.11, root@WIN-CLIENT, pid:11548]
+        55. wpctl                               [1.4.11, root@WIN-CLIENT, pid:20800]
+
+Audio
+ ├─ Devices:
+ │  
+ ├─ Sinks:
+ │  *   31. S10+ speaker (RDMA1, 48 kHz)        [vol: 0.80]
+ │  
+ ├─ Sources:
+ │  
+ ├─ Filters:
+ │  
+ └─ Streams:
+        50. pw-cat                                                      
+             51. output_FL       > S10+ speaker (RDMA1, 48 kHz):playback_FL	[active]
+             52. output_FR       > S10+ speaker (RDMA1, 48 kHz):playback_FR	[active]
+
+Video
+ ├─ Devices:
+ │  
+ ├─ Sinks:
+ │  
+ ├─ Sources:
+ │  
+ ├─ Filters:
+ │  
+ └─ Streams:
+
+Settings
+ └─ Default Configured Devices:
+         0. Audio/Sink    alsa_output.hw_0_1
+         1. Audio/Source  alsa_input.hw_0_13

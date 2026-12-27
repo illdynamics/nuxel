@@ -1,0 +1,2 @@
+103cfc7a493c4f88ecbdd37ca69e967db6a41e7954cb225c78cabd9dad9b0b98  nuxel-amp-0.9.10-1.fc43.noarch.rpm
+a10579a2118703befdcdfe9d18de82f9c3890eaa8dac50768c3d275f1494a054  nuxel-amp-0.9.10-src.tar.gz

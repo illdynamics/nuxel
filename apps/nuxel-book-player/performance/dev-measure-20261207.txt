@@ -1,0 +1,14 @@
+# Nuxel Book Player — on-device measurements (S10+, 2026-12-07)
+# Engine-only (GStreamer playbin3 + Python bindings), 600 s MP3, sine tone:
+playing_cpu_pct=9.4 rss_mb=41.4
+paused_cpu_pct=0.9 rss_mb=41.4
+# Full application (GTK4 + libadwaita + GStreamer), synthetic library book:
+rss_at_idle_mb 187.1
+load_to_playing_ms 323
+app_play_cpu_pct=14.0 rss_mb=225.3
+app_paused_cpu_pct=1.50 rss_mb=226.3
+# Earlier controller/engine tests:
+scan_first_run_s=0.38-0.45 (3 books, 12 files, GStreamer probe)
+incremental_rescan_probed_files=0
+cross_file_transition_ms=<300 (pre-roll to Playing)
+seek_after_dsp_rebuild=valid position

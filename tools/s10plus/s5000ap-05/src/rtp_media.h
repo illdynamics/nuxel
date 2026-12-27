@@ -28,7 +28,20 @@
 #define RTP_MAX_PACKET        1200u
 #define RTP_JITTER_SLOTS      96u
 #define RTP_PTIME_MS          20u
+/* Never let the adaptive playout target request more buffered audio than the
+ * jitter buffer can actually hold.  96 slots * 20 ms = 1920 ms; keep the max at
+ * 1900 ms so ceil(1900/20)=95 frames < 96 remains satisfiable (one slot of
+ * reorder headroom). */
+#define RTP_JITTER_MAX_TARGET_MS 1900u
+/* Adaptive-target ceiling driven by MEASURED interarrival jitter (ACTION-02).
+ * Conversational audio must not balloon past ~400 ms one-way latency even if a
+ * burst pattern suggests more; 400 ms is 20 ptime and far below the 96-slot
+ * capacity, so it is always satisfiable. */
+#define RTP_JITTER_ADAPTIVE_MAX_MS 400u
 #define RTP_TELEPHONE_EVENT_PT 101u
+#define RTP_TELEPHONE_EVENT_CLOCK 8000u
+#define RTP_DTMF_MS 200u
+#define RTP_DTMF_INTERVAL_MS 100u
 #define RTP_RTCP_INTERVAL_MS  5000u
 
 struct rtp_addr {
@@ -60,10 +73,21 @@ struct rtp_stats {
     uint64_t tx_packets, tx_bytes, rx_packets, rx_bytes, rx_lost, rx_reordered,
              rx_dup, rx_bad_ssrc, rx_jitter_buf_overrun, tx_dtmf, rx_dtmf,
              rx_rtcp, tx_rtcp, plc_frames;
+    /* Fractional / codec-frame accounting kept distinct from packet counts:
+     * one RTP packet may carry several 20 ms AMR frames, and a DTX/SID packet
+     * carries no speech duration.  These make "received 45 packets/s" vs
+     * "heard 50 frames/s" reconcilable. */
+    uint64_t rx_speech_frames;     /* decoded-or-concealed 20 ms speech frames */
+    uint64_t rx_sid_frames;        /* SID (comfort-noise) frames seen */
+    uint64_t rx_nodata_frames;     /* NO_DATA / speech-lost frames seen */
+    uint64_t rx_bad_payload;       /* parse failures (malformed RFC 4867)   */
+    uint64_t rx_dtx_transitions;   /* speech<->DTX state changes             */
     uint32_t last_rx_seq;
+    uint32_t last_rx_ts;           /* last RTP media timestamp (media clock) */
     uint32_t last_rtcp_rx_ms;
     uint32_t last_tx_rtcp_ms;
     int32_t  last_rx_toa_ms;
+    int32_t  interarrival_jitter;  /* RFC 3550 jitter, RTP timestamp units   */
 };
 
 struct rtp_media;
@@ -78,6 +102,10 @@ struct rtp_media *rtp_media_open(const struct rtp_media_ops *ops,
                                  uint8_t payload_type, void *user);
 void rtp_media_close(struct rtp_media *s);
 void rtp_media_set_payload_type(struct rtp_media *s, uint8_t pt);
+/* RFC 4733 telephone-event payload type and clock rate (negotiated SDP).
+ * Defaults to 101 / 8000 Hz. dtmf_pt=0 disables RTP telephone-event TX. */
+void rtp_media_set_dtmf(struct rtp_media *s, uint8_t dtmf_pt, uint16_t dtmf_clock);
+uint8_t rtp_media_dtmf_pt(const struct rtp_media *s);
 void rtp_media_set_amr_frames(struct rtp_media *s, unsigned frames, unsigned max_red);
 void rtp_media_set_mute(struct rtp_media *s, bool muted);
 void rtp_media_set_hold(struct rtp_media *s, bool hold);
@@ -112,9 +140,12 @@ const struct rtp_stats *rtp_media_stats(const struct rtp_media *s);
 /* Audio-smoothness snapshot (jitter-buffer occupancy, late arrivals, clock
  * re-bases and the longest PLC run).  Read-only diagnostics. */
 struct rtp_smooth_stats {
-    unsigned jb_occupancy_min, jb_occupancy_max;
+    unsigned jb_occupancy_min, jb_occupancy_max;   /* in packets (legacy) */
+    unsigned jb_dur_min_ms, jb_dur_max_ms;         /* playable audio duration */
+    unsigned jb_target_ms;                         /* current adaptive target */
     uint64_t jb_late_packets, jb_rebases;
     unsigned plc_run_max;
+    unsigned play_period_ms;          /* damped playout period (nominal 20 ms) */
 };
 void rtp_media_smooth_stats(const struct rtp_media *s, struct rtp_smooth_stats *out);
 /* Packets sent/received since the previous call (session-cumulative deltas). */

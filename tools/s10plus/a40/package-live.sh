@@ -35,9 +35,6 @@ rows = [
  ('build/a40/nuxel-metricsd', '/usr/lib/nuxel/nuxel-metricsd', 0o755),
  ('services/nuxel-bridge/src/bridge.py', '/usr/bin/nuxel-bridge', 0o755),
  ('tools/s10plus/a33/nuxel-sound-cue.py', '/usr/libexec/nuxel/nuxel-sound-cue', 0o755),
- # The measured 72-second failure is nonessential boot audio. This unit moves
- # it off multi-user's critical path and gives it an evidence-based bound.
- ('services/nuxel-session/systemd/nuxel-boot-sound.service', '/etc/systemd/system/nuxel-boot-sound.service', 0o644),
 ]
 # Artwork is separately hash-audited before deployment.  It is deliberately
 # excluded from this small live delta because the verified CDC console moves

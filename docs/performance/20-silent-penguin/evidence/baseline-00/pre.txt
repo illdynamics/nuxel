@@ -1,0 +1,43 @@
+# date=2026-12-09T00:11:00Z
+# uname=Linux WIN-CLIENT 4.14.253-g73727632c863-dirty #6 SMP PREEMPT Sat Dec 5 17:06:22 CET 2026 aarch64 GNU/Linux
+# version=v0.9.46-beta
+# boot_id=f6deb967-1173-4807-a5f3-96fec895620e
+# uptime=101.43 672.93
+# model=Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820
+# battery_status=Full capacity=100
+# temps=BIG=42000 MID=40000 LITTLE=39000 G3D=38000 ISP=37000 ac=33300 battery=30400 
+# graphics=    "egl_vendor": {
+    "renderer": "Mali-G76 MC12 (Panfrost)"
+# units: nuxel-wayland=active nuxel-wl-fb=inactive nuxel-button-manager=active nuxel-touch-arm=active seatd=active nuxel-ui=inactive nuxel-boot-sound.path=inactive nuxel-boot-sound.service=inactive nuxel-preload-cinema.service=inactive 
+## systemctl-is-enabled
+masked
+static
+static
+## enabled-links
+total 28
+drwxr-xr-x.  2 root root   4096 Nov 14 11:05 .
+drwxr-xr-x. 47  501 wheel 20480 Dec  8 22:44 ..
+lrwxrwxrwx.  1 root root     23 Nov  7 16:48 nuxel-mic-route.path -> ../nuxel-mic-route.path
+none
+## failed
+  UNIT LOAD ACTIVE SUB DESCRIPTION
+
+0 loaded units listed.
+## sockets
+State  Recv-Q Send-Q           Local Address:Port Peer Address:Port
+LISTEN 0      128                10.100.10.1:2022      0.0.0.0:*   
+LISTEN 0      5                      0.0.0.0:9993      0.0.0.0:*   
+LISTEN 0      128                  127.0.0.1:5037      0.0.0.0:*   
+LISTEN 0      5                    127.0.0.1:8080      0.0.0.0:*   
+LISTEN 0      128                  127.0.0.1:8624      0.0.0.0:*   
+LISTEN 0      32                   10.42.0.1:53        0.0.0.0:*   
+LISTEN 0      128                 127.0.0.54:53        0.0.0.0:*   
+LISTEN 0      128              127.0.0.53%lo:53        0.0.0.0:*   
+LISTEN 0      128                10.11.12.99:22        0.0.0.0:*   
+LISTEN 0      5                    127.0.0.1:8765      0.0.0.0:*   
+LISTEN 0      5                    127.0.0.1:8000      0.0.0.0:*   
+LISTEN 0      5                            *:9993            *:*   
+LISTEN 0      32     [fe80::ff:fe42:1]%wlan1:53           [::]:*   
+## marker-before
+f6deb967-1173-4807-a5f3-96fec895620e
+9506944

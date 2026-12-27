@@ -47,10 +47,46 @@
   </screenshots>
 
   <releases>
-        <release version="0.9.40-beta" date="2026-12-04">
-      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.40-beta</url>
+    <release version="0.9.90-beta" date="2026-12-11">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.90-beta</url>
       <description>
-        <p>Nuxel Home v0.9.40-beta — graphics acceleration re-audit (PERF-17).</p>
+        <p>SMS delivery latency fixes; release pipeline repairs for the S10+ payload.</p>
+        <ul>
+          <li>A genuinely new SMS is always announced (the burst budget only gates the sound cue)</li>
+          <li>SMS-over-IMS is usable on the first tick after the SIP 200 OK</li>
+          <li>The radio bridge follows the bus that actually owns nl.nuxel.Radio1</li>
+          <li>Sync Messages fails honestly instead of wedging the app</li>
+          <li>radiod diagnostics are flushed to the journal</li>
+          <li>Release: no gitignored camera binary in the live payload; payload lint gate; SMS userspace rebuilt from source</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.9.71-beta" date="2026-12-10">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.71-beta</url>
+      <description>
+        <p>Nuxel OS v0.9.71-beta — release pipeline hotfix (no device-side changes).</p>
+        <ul>
+          <li>PenGuru native runtime (llama.cpp/whisper.cpp) builds with bounded NUXEL_BUILD_JOBS parallelism instead of -j2; CI uses 6</li>
+          <li>Release workflow budgets: prepare 30 min, build 6 h, publish 60 min; publish still requires a fully green build</li>
+          <li>Version lockstep plus re-signed NuxTore catalog</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.9.70-beta" date="2026-12-10">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.71-beta</url>
+      <description>
+        <p>Nuxel OS v0.9.71-beta — PERF18W final polish (Stremio 1080p).</p>
+        <ul>
+          <li>Application-scoped orientation: Stremio opens landscape and the exact previous orientation, lock and automatic-rotation policy is restored on exit or crash</li>
+          <li>Orientation owner stops re-emitting an unchanged presenter frame every tick</li>
+          <li>Real ELF foreign-toplevel helper restored; Stremio keeps GNOME Platform 50 WebKitGTK 2.54.1</li>
+        </ul>
+      </description>
+    </release>
+        <release version="0.9.41-beta" date="2026-12-04">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.41-beta</url>
+      <description>
+        <p>Nuxel Home v0.9.41-beta — graphics acceleration re-audit (PERF-17).</p>
         <ul>
           <li>Reusable offline regression gate (tests/perf14) protecting existing performance gains</li>
           <li>Physical device acceptance documentation and final report</li>

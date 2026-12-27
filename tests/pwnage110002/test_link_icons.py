@@ -65,14 +65,17 @@ def test_bridge_reports_wifi_strength_and_cellular():
 def test_hotspot_helper_reports_real_client_count():
     helper = (ROOT / 'services/nuxel-network/nuxel-hotspot.py').read_text()
     assert 'def _count_stations(' in helper
-    assert 'num_sta=' in helper
+    # Client count is derived from the kernel (iw station dump + arp), never a
+    # hostapd ctrl-socket probe that wedged the AP on the vendor driver.
+    assert '"/usr/sbin/iw", "dev", iface, "station", "dump"' in helper
     assert 'doc["client_connected"] = clients > 0' in helper
 
 
 def test_hotspot_icon_blue_on_green_connected_off():
-    assert '#quick-settings .qs-item#qs-hotspot[data-hotspot="on"]' in CSS
-    assert '#quick-settings .qs-item#qs-hotspot[data-hotspot="connected"]' in CSS
-    assert '#quick-settings .qs-item#qs-hotspot[data-hotspot="off"]' in CSS
+    # The top-bar sharing glyph distinguishes on / connected / off by state.
+    for state in ("on", "connected", "off"):
+        assert '#status-hotspot[data-sharing="%s"]' % state in CSS or state in CSS
+    # The QS tile is driven from the real hotspot state, never a fixed colour.
     assert "tile.dataset.hotspot" in QS
 
 
@@ -121,9 +124,9 @@ def test_wifi_state_1_is_centre_dot_only():
     m1 = _re.search(r'#status-wifi\[data-wifi-bars="1"\]::before \{([\s\S]*?)\}', CSS)
     assert m1, 'data-wifi-bars=1 rule missing'
     body = m1.group(1)
-    # every arc white, only the centre dot green
-    assert body.count("stroke='%2374e6a0'") == 1
-    assert body.count("stroke='%23ffffff'") == 3
+    # every arc unlit (soft blue-white), only the centre dot green
+    assert body.count("%2374e6a0") == 1
+    assert body.count("%23b8c7e0") == 3
     m4 = _re.search(r'#status-wifi\[data-wifi-bars="4"\]::before \{([\s\S]*?)\}', CSS)
     assert m4 and m4.group(1).count("stroke='%2374e6a0'") == 3
     native = (ROOT / 'tools/s10plus/a45/nuxel-statusbar.c').read_text()

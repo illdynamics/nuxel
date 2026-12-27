@@ -45,7 +45,6 @@
 #define NAV_STRIP_HEIGHT 14
 #define NAV_STRIP_INPUT_HEIGHT 40  /* visual handle stays thin; the edge band is wider for messenger-app gestures */
 #define NAV_REVEAL_DISTANCE 18
-#define NAV_AUTOHIDE_MS 4500
 #define HOST_FIFO  "/run/nuxel-pwa-host.cmd"
 #define HAP_FIFO   "/run/nuxel-haptics/haptics.cmd"
 #define CMD_FIFO   "/run/nuxel-navdock.cmd"
@@ -72,7 +71,6 @@ static int cmd_fd = -1;
 static int dock_visible = 0;   /* full three-button dock is shown */
 static int dock_desired = 0;   /* Home requested the full dock */
 static int strip_mode = 0;     /* mapped as the bottom gesture strip */
-static int64_t reveal_deadline = 0;  /* auto-hide after a swipe reveal */
 static int reveal_grace = 0;       /* 1 while a strip touch may retract the dock */
 static int64_t reveal_grace_ms = 0;
 static int touch_down = 0;
@@ -390,7 +388,6 @@ static void dock_create(void) {
 
 static void dock_destroy(void) {
   touch_down = 0;
-  reveal_deadline = 0;
   reveal_grace = 0;
   if (buffer) { wl_buffer_destroy(buffer); buffer = NULL; }
   if (layer_surface) { zwlr_layer_surface_v1_destroy(layer_surface); layer_surface = NULL; }
@@ -414,7 +411,6 @@ static void dock_show(void) {
   if (dock_visible && surface && !strip_mode) { publish_state("show-idempotent"); return; }
   dock_visible = 1;
   strip_mode = 0;
-  reveal_deadline = 0;
   if (surface) dock_destroy();
   dock_create();
   audit("NAV_DOCK_SHOW lock=unlocked");
@@ -435,7 +431,6 @@ static void dock_hide(void) {
   if (!dock_visible && surface && strip_mode) { publish_state("strip-idempotent"); return; }
   dock_visible = 0;
   strip_mode = 1;
-  reveal_deadline = 0;
   if (surface) dock_destroy();
   dock_create();
   audit("NAV_DOCK_STRIP app-foreground");
@@ -449,7 +444,6 @@ static void dock_gesture_reveal(void) {
   if (dock_visible && !strip_mode) return;
   dock_visible = 1;
   strip_mode = 0;
-  reveal_deadline = 0; /* toggle: stays revealed until swiped up again */
   if (surface) dock_destroy();
   dock_create();
   audit("NAV_DOCK_GESTURE_REVEAL");
@@ -477,7 +471,13 @@ static void cmd_pump(void) {
 static void process_command(const char *q) {
   if (!q || !*q) return;
   if (!strcmp(q, "hide") || !strcmp(q, "strip")) dock_hide();
-  else if (!strcmp(q, "show")) dock_show();
+  else if (!strcmp(q, "show")) {
+    if (lock_state_read() != 2 || home_foreground()) dock_show();
+    else {
+      dock_desired = 0;
+      dock_gesture_reveal();
+    }
+  }
   else if (!strcmp(q, "reveal")) dock_gesture_reveal();
   else if (!strcmp(q, "status")) {
     audit("NAV_DOCK_STATUS visible=%d surface=%d locked=%d",
@@ -548,7 +548,7 @@ static void dock_tick(void) {
      * only adjust `dock_desired` and never fight this.  Lock still hides all. */
     int want_full = home_foreground();
     if (want_full) {
-      if (!dock_visible || strip_mode || !surface) {
+      if (!dock_visible || strip_mode || !surface || !dock_desired) {
         dock_desired = 1;
         dock_show();
         audit("NAV_DOCK_HOME_RESTORE home-foreground");
@@ -568,15 +568,8 @@ static void dock_tick(void) {
         dock_hide();
         audit("NAV_DOCK_APP_STRIP app-foreground");
       }
-      /* Auto-retract: after a tap on the revealed dock over an app, the
-       * 1.2 s deadline set by forward() collapses it back to the strip so the
-       * revealed buttons never permanently cover app content.  A gesture
-       * reveal leaves the deadline at 0 (stay until swiped up again). */
-      if (revealed && reveal_deadline > 0 && now_ms() >= reveal_deadline && !touch_down) {
-        reveal_deadline = 0;
-        dock_hide();
-        audit("NAV_DOCK_REVEAL_RETRACT app-foreground");
-      }
+      /* A deliberate reveal survives taps; only a downward gesture or a
+       * new foreground/lock transition retracts it. */
     }
   }
   cmd_read_pending();
@@ -601,8 +594,7 @@ static void send_haptic(const char *name) {
 /* Exactly one haptic per logical action.  A long Back gets the distinct
  * `long` pattern; the ordinary navigation tick is never also sent. */
 static void forward(const char *action) {
-  if (!dock_visible || !layer_surface) return;
-  if (!dock_desired) reveal_deadline = now_ms() + 1200;
+  if (!dock_visible || !layer_surface || lock_state_read() != 2) return;
   send_haptic(!strcmp(action, "back-long") ? "long" : "navigation");
 
   int fd = open(HOST_FIFO, O_WRONLY | O_NONBLOCK);
@@ -658,7 +650,7 @@ static void touch_down_cb(void *d, struct wl_touch *t, uint32_t serial,
      * 700 ms grace window turned a short touch-and-lift on an app into
      * "retract again", so inside Messages/Phone/Contacts the buttons appeared
      * and vanished instantly.  The dock now stays exactly like Home until the
-     * user acts (Back/Home/Recents) or swipes UP on the revealed dock. */
+     * user swipes DOWN on the revealed dock or changes foreground. */
     touch_down = 1;
     long_fired = 0;
     down_ms = now_ms();
@@ -678,10 +670,10 @@ static void touch_up_cb(void *d, struct wl_touch *t, uint32_t serial,
   if (long_fired) { long_fired = 0; return; }   /* never double-fire */
   if (strip_mode) return;   /* the strip only recognises an upward swipe */
   int dx = last_x - down_x, dy = last_y - down_y;
-  /* Swipe down on the revealed dock: dismiss the keyboard before any app
-     navigation/closing.  The host owns the actual OSK focus bounce. */
-  if (keyboard_visible() && dy >= NAV_REVEAL_DISTANCE) {
-    forward("hide-keyboard");
+  /* Down retracts the app dock, never the Home dock. Keyboard first. */
+  if (dy >= NAV_REVEAL_DISTANCE && dy > abs(dx)) {
+    if (keyboard_visible()) forward("hide-keyboard");
+    else if (!dock_desired && !home_foreground()) dock_hide();
     return;
   }
   /* A tap is a mostly-stationary contact: treat drags as non-actions. */
@@ -694,14 +686,7 @@ static void touch_motion_cb(void *d, struct wl_touch *t, uint32_t time, int32_t 
   (void)d; (void)t; (void)time; (void)id;
   last_x = wl_fixed_to_int(x);
   last_y = wl_fixed_to_int(y);
-  /* Swipe UP on the revealed dock retracts it to the gesture strip (and the
-   * touch is consumed, so it never scrolls the app underneath at the same
-   * time).  Swipe DOWN keeps it; taps select a button on release. */
-  if (!strip_mode && !dock_desired && touch_down &&
-      (last_y - down_y) >= NAV_REVEAL_DISTANCE) {
-    touch_down = 0;
-    dock_hide();
-  }
+  /* Resolve taps and downward dismissal on release. */
 }
 static void touch_frame_cb(void *d, struct wl_touch *t) { (void)d; (void)t; }
 static void touch_cancel_cb(void *d, struct wl_touch *t) {

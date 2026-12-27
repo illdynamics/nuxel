@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import time
 from pathlib import Path
@@ -99,13 +100,15 @@ def _match_dict(out: Optional[str]) -> Dict[str, str]:
     """Parse `busctl call` a{ss} output into a plain dict."""
     if not out:
         return {}
-    parts = out.split()
-    if len(parts) < 2 or not parts[0].startswith("a{ss}"):
+    try:
+        parts = shlex.split(out)
+        if len(parts) < 2 or parts[0] != "a{ss}" or not parts[1].isdigit():
+            return {}
+        if len(parts) != 2 + 2 * int(parts[1]):
+            return {}
+        return dict(zip(parts[2::2], parts[3::2]))
+    except ValueError:
         return {}
-    # `busctl call` prints string members quoted; strip only the quoting.
-    fields = [f[1:-1] if len(f) >= 2 and f.startswith('"') and f.endswith('"') else f
-              for f in parts[2:]]
-    return {fields[i]: fields[i + 1] for i in range(0, len(fields) - 1, 2)}
 
 
 # --------------------------------------------------------------------------

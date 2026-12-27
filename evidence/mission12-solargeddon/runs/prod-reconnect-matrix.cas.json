@@ -1,0 +1,247 @@
+{
+ "rear_main": {
+  "ok": true,
+  "rc": 0,
+  "stats": {
+   "backward_pts": 0,
+   "buffers": 300,
+   "delivered_fps_wall": 30.0,
+   "dup_pts": 0,
+   "dur": 10.0,
+   "elapsed": 9.96075953100808,
+   "first_pts": 13423193,
+   "first_wall": 73753.973245516,
+   "format": "NV12",
+   "fps": 30.118185171130065,
+   "gap_count_45ms": 23,
+   "height": 1080,
+   "invalid_pts": 0,
+   "last_pts": 9975513193,
+   "last_wall": 73763.934005047,
+   "max_gap_ms": 101.50665399851277,
+   "nominal_fps": 30.0,
+   "period_ms": 33.333333333333336,
+   "prev_pts": 9975513193,
+   "pts_delta_min_ms": 32.693,
+   "pts_fps": 30.01378224850408,
+   "pts_jumps": 0,
+   "pts_max_delta_ms": 33.932,
+   "pts_missing_frames": 0,
+   "pts_span_s": 9.96209,
+   "t_s": 73753.879711285,
+   "width": 1920
+  },
+  "kills": [
+   {
+    "i": 0,
+    "alive": true
+   },
+   {
+    "i": 1,
+    "alive": true
+   },
+   {
+    "i": 2,
+    "alive": true
+   }
+  ],
+  "isp_rc": 0,
+  "isp_stderr_tail": "ae: sensor exp=[16,25232] gain=[32,512] cur exp=12139 gain=128\nisp: frames=417 gaps=0 converted=0 src_frames=417 src_fps=0 step=1 wall=13.815s fps=30.2 pw_triggers=384 pw_queued=384 pw_nobuf=0 pw_nobuf_busy=0 pw_nobuf_empty=0\npub: full=0 pending=0 inactive=33 stale=0\n"
+ },
+ "rear_wide": {
+  "ok": true,
+  "rc": 0,
+  "stats": {
+   "backward_pts": 0,
+   "buffers": 300,
+   "delivered_fps_wall": 30.0,
+   "dup_pts": 0,
+   "dur": 10.0,
+   "elapsed": 9.961143300010008,
+   "first_pts": 16749000,
+   "first_wall": 73768.982390044,
+   "format": "NV12",
+   "fps": 30.11702481980142,
+   "gap_count_45ms": 5,
+   "height": 1080,
+   "invalid_pts": 0,
+   "last_pts": 9977435000,
+   "last_wall": 73778.943533344,
+   "max_gap_ms": 60.26553899573628,
+   "nominal_fps": 30.0,
+   "period_ms": 33.333333333333336,
+   "prev_pts": 9977435000,
+   "pts_delta_min_ms": 33.095,
+   "pts_fps": 30.01801281558318,
+   "pts_jumps": 0,
+   "pts_max_delta_ms": 33.527,
+   "pts_missing_frames": 0,
+   "pts_span_s": 9.960686,
+   "t_s": 73768.887813582,
+   "width": 1920
+  },
+  "kills": [
+   {
+    "i": 0,
+    "alive": true
+   },
+   {
+    "i": 1,
+    "alive": true
+   },
+   {
+    "i": 2,
+    "alive": true
+   }
+  ],
+  "isp_rc": 0,
+  "isp_stderr_tail": "ae: sensor exp=[7,1824] gain=[32,512] cur exp=1824 gain=512\nisp: frames=423 gaps=0 converted=423 src_frames=846 src_fps=60 step=2 wall=14.017s fps=30.2 pw_triggers=385 pw_queued=385 pw_nobuf=0 pw_nobuf_busy=0 pw_nobuf_empty=0\npub: full=0 pending=0 inactive=37 stale=1\n"
+ },
+ "rear_tele": {
+  "ok": true,
+  "rc": 0,
+  "stats": {
+   "backward_pts": 0,
+   "buffers": 299,
+   "delivered_fps_wall": 29.9,
+   "dup_pts": 0,
+   "dur": 10.0,
+   "elapsed": 9.918199916006415,
+   "first_pts": 15167423,
+   "first_wall": 73784.198629187,
+   "format": "NV12",
+   "fps": 30.146599436603513,
+   "gap_count_45ms": 32,
+   "height": 1080,
+   "invalid_pts": 0,
+   "last_pts": 9933769423,
+   "last_wall": 73794.116829103,
+   "max_gap_ms": 98.99780798878055,
+   "nominal_fps": 30.0,
+   "period_ms": 33.333333333333336,
+   "prev_pts": 9933769423,
+   "pts_delta_min_ms": 33.056,
+   "pts_fps": 30.044556682484085,
+   "pts_jumps": 0,
+   "pts_max_delta_ms": 33.61,
+   "pts_missing_frames": 0,
+   "pts_span_s": 9.918602,
+   "t_s": 73784.104919533,
+   "width": 1920
+  },
+  "kills": [
+   {
+    "i": 0,
+    "alive": true
+   },
+   {
+    "i": 1,
+    "alive": true
+   },
+   {
+    "i": 2,
+    "alive": true
+   }
+  ],
+  "isp_rc": 0,
+  "isp_stderr_tail": "isp: frames=424 gaps=0 converted=0 src_frames=424 src_fps=0 step=1 wall=14.014s fps=30.3 pw_triggers=387 pw_queued=387 pw_nobuf=0 pw_nobuf_busy=0 pw_nobuf_empty=0\npub: full=0 pending=0 inactive=36 stale=1\n"
+ },
+ "front_main": {
+  "ok": true,
+  "rc": 0,
+  "stats": {
+   "backward_pts": 0,
+   "buffers": 302,
+   "delivered_fps_wall": 30.2,
+   "dup_pts": 0,
+   "dur": 10.0,
+   "elapsed": 9.94438529999752,
+   "first_pts": 34872923,
+   "first_wall": 73799.393195176,
+   "format": "NV12",
+   "fps": 30.368895702389498,
+   "gap_count_45ms": 30,
+   "height": 1080,
+   "invalid_pts": 0,
+   "last_pts": 9979667923,
+   "last_wall": 73809.337580476,
+   "max_gap_ms": 88.68796199385542,
+   "nominal_fps": 30.0,
+   "period_ms": 33.333333333333336,
+   "prev_pts": 9979667923,
+   "pts_delta_min_ms": 32.84,
+   "pts_fps": 30.267089467404812,
+   "pts_jumps": 0,
+   "pts_max_delta_ms": 33.264,
+   "pts_missing_frames": 0,
+   "pts_span_s": 9.944795,
+   "t_s": 73799.279196868,
+   "width": 1920
+  },
+  "kills": [
+   {
+    "i": 0,
+    "alive": true
+   },
+   {
+    "i": 1,
+    "alive": true
+   },
+   {
+    "i": 2,
+    "alive": true
+   }
+  ],
+  "isp_rc": 0,
+  "isp_stderr_tail": "isp: frames=424 gaps=0 converted=0 src_frames=424 src_fps=0 step=1 wall=13.957s fps=30.4 pw_triggers=390 pw_queued=390 pw_nobuf=0 pw_nobuf_busy=0 pw_nobuf_empty=0\npub: full=0 pending=0 inactive=34 stale=0\n"
+ },
+ "front_aux": {
+  "ok": true,
+  "rc": 0,
+  "stats": {
+   "backward_pts": 0,
+   "buffers": 240,
+   "delivered_fps_wall": 24.0,
+   "dup_pts": 0,
+   "dur": 10.0,
+   "elapsed": 9.958253455013619,
+   "first_pts": 33072077,
+   "first_wall": 73814.689435934,
+   "format": "NV12",
+   "fps": 24.100611727166747,
+   "gap_count_45ms": 18,
+   "height": 1080,
+   "invalid_pts": 0,
+   "last_pts": 9990131077,
+   "last_wall": 73824.647689389,
+   "max_gap_ms": 184.57373100682162,
+   "nominal_fps": 24.0,
+   "period_ms": 41.666666666666664,
+   "prev_pts": 9990131077,
+   "pts_delta_min_ms": 41.277,
+   "pts_fps": 24.00307158971339,
+   "pts_jumps": 0,
+   "pts_max_delta_ms": 42.18,
+   "pts_missing_frames": 0,
+   "pts_span_s": 9.957059,
+   "t_s": 73814.567112857,
+   "width": 1920
+  },
+  "kills": [
+   {
+    "i": 0,
+    "alive": true
+   },
+   {
+    "i": 1,
+    "alive": true
+   },
+   {
+    "i": 2,
+    "alive": true
+   }
+  ],
+  "isp_rc": 0,
+  "isp_stderr_tail": "isp: frames=340 gaps=0 converted=0 src_frames=340 src_fps=0 step=1 wall=14.008s fps=24.3 pw_triggers=309 pw_queued=309 pw_nobuf=0 pw_nobuf_busy=0 pw_nobuf_empty=0\npub: full=0 pending=0 inactive=31 stale=0\n"
+ }
+}

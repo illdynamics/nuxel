@@ -212,6 +212,8 @@ bool ims_security_selector(const struct ims_security *s,unsigned i,
     return true;
 }
 
+static int last_xfrm_errno;
+
 #ifdef __linux__
 #include <sys/socket.h>
 #include <unistd.h>
@@ -220,7 +222,6 @@ bool ims_security_selector(const struct ims_security *s,unsigned i,
 #include <linux/rtnetlink.h>
 #include <linux/xfrm.h>
 struct request { struct nlmsghdr h; uint8_t data[2048]; };
-static int last_xfrm_errno;
 
 static bool attr(struct request *r,unsigned type,const void *v,size_t n)
 {

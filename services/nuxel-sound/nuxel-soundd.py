@@ -4,7 +4,7 @@
 One daemon owns:
   * discovery/metadata for the user sound library (~/Sounds) and the shipped
     library (/usr/share/nuxel/sounds);
-  * the per-action assignments (volume, boot, alarm, timer, message,
+  * the per-action assignments (volume, alarm, timer, message,
     notification, other), persisted in /var/lib/nuxel/sound/assignments.json;
   * one already-initialized PipeWire playback stream (pw-cat) that is kept
     alive with inaudible silence.  A cue is pre-decoded to 48 kHz stereo PCM,
@@ -55,10 +55,10 @@ try:
 except ImportError:  # pragma: no cover - analogue route adapter optional
     CodecRoute = None  # type: ignore
 
-ACTIONS = ["volume", "boot", "alarm", "timer", "message", "notification", "other"]
+ACTIONS = ["volume", "alarm", "timer", "message", "notification", "other"]
 ACTION_LABELS = {
     "volume": "Volume change",
-    "boot": "Boot-up",
+
     "alarm": "Alarm",
     "timer": "Timer",
     "message": "Receiving messages",
@@ -68,7 +68,7 @@ ACTION_LABELS = {
 ALLOWED_EXT = {".mp3", ".wav", ".ogg", ".oga", ".flac", ".m4a", ".aac", ".opus"}
 DEFAULT_FILES = {
     "volume": "nuxel-pow.mp3",
-    "boot": "nuxel-boot-audio.mp3",
+
     "alarm": "nuxel-alarm.mp3",
     "timer": "nuxel-alarm.mp3",
     "message": "nuxel-pow.mp3",
@@ -753,7 +753,7 @@ class SoundPlayer:
     def _loop(self) -> None:
         # Control-plane readiness is independent of this worker.  Wait for the
         # real PipeWire socket and the applied ABOX route before invoking
-        # speaker warm-up or pw-cat.  Queued alarm/boot cues stay durable in the
+        # speaker warm-up or pw-cat.  Queued alarm/timer cues stay durable in the
         # manager and play as soon as this gate opens.
         while self.running and (not self._pw_socket_ready() or self._route_pending()):
             time.sleep(0.25)

@@ -1,0 +1,12 @@
+boot=8959c560-ed78-444c-b049-83018e41d111 isp=1068098acb20fc528fa99b6b35d53ad826907ae3ded75180b927c9a903b5d07a node=61 serial=785
+open 1: rc=0 [result mono=567.495085 elapsed=0.465 requested=1 received=1 eos=1 dma=0 memfd=1 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000]
+open 2: rc=0 [result mono=567.755562 elapsed=0.172 requested=1 received=1 eos=1 dma=0 memfd=1 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000]
+open 3: rc=0 [result mono=568.018221 elapsed=0.209 requested=1 received=1 eos=1 dma=0 memfd=1 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000]
+open 4: rc=0 [result mono=568.225972 elapsed=0.127 requested=1 received=1 eos=1 dma=0 memfd=1 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000]
+open 5: rc=0 [result mono=568.533427 elapsed=0.223 requested=1 received=1 eos=1 dma=0 memfd=1 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000]
+open 6: rc=0 [result mono=568.899413 elapsed=0.284 requested=1 received=1 eos=1 dma=0 memfd=1 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000]
+open 7: rc=0 [result mono=569.218363 elapsed=0.253 requested=1 received=1 eos=1 dma=0 memfd=1 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000]
+open 8: rc=0 [result mono=569.493906 elapsed=0.207 requested=1 received=1 eos=1 dma=0 memfd=1 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000]
+open 9: rc=0 [result mono=569.757518 elapsed=0.193 requested=1 received=1 eos=1 dma=0 memfd=1 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000]
+open 10: rc=0 [result mono=570.038827 elapsed=0.213 requested=1 received=1 eos=1 dma=0 memfd=1 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000]
+PASS: ten-open one-buffer NV12 clients on generation node=61

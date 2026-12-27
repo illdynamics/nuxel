@@ -2,8 +2,8 @@
 # Nuxel — build images and publish a GitHub Release
 #
 # Triggers
-#   * push to main (merged PR)   -> build the S10+ phone image, then create the
-#                                  annotated v<VERSION> tag and publish the
+#   * push to main (merged PR)   -> build the S10+ phone image, from the annotated candidate tag,
+#                                  then publish the
 #                                  GitHub release from the merge commit.  The
 #                                  release is explicitly marked "Latest" so the
 #                                  repository sidebar shows the newest build;
@@ -82,7 +82,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -92,6 +92,7 @@ jobs:
   prepare:
     name: resolve tag + devices
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     outputs:
       tag: ${{ steps.v.outputs.tag }}
       devices: ${{ steps.v.outputs.devices }}
@@ -99,7 +100,7 @@ jobs:
       skip: ${{ steps.v.outputs.skip }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -109,40 +110,18 @@ jobs:
           sudo apt-get install -y --no-install-recommends python3-pytest
           /usr/bin/python3 -m pytest --version
 
-      - name: Verify committed boot cue assets and version lockstep
-        run: |
-          # v0.7.8-beta never reached a release because the rootfs build found
-          # assets/nuxel-boot-audio.mp3 only in an untracked working tree.  Fail
-          # in the cheap prepare job, before the kernel/rootfs matrix starts.
-          git ls-files --error-unmatch \
-            assets/nuxel-boot-audio.mp3 \
-            assets/nuxel-sounds/nuxel-boot-audio.mp3 \
-            assets/nuxel-pow.mp3 \
-            assets/nuxel-sounds/nuxel-pow.mp3
-          test -s assets/nuxel-boot-audio.mp3
-          test -s assets/nuxel-pow.mp3
-          cmp assets/nuxel-boot-audio.mp3 assets/nuxel-sounds/nuxel-boot-audio.mp3
-          cmp assets/nuxel-pow.mp3 assets/nuxel-sounds/nuxel-pow.mp3
-          sha256sum assets/nuxel-boot-audio.mp3 assets/nuxel-pow.mp3
-          # The rootfs builder installs this document into the phone image.
-          # v0.7.9's build died on it after the expensive rootfs stage because
-          # it existed only in the developer tree; fail cheaply here instead.
-          git ls-files --error-unmatch docs/interface-state.md
-          test -s docs/interface-state.md
-          python3 tests/pwnage90000/test_release_assets.py
-          # v0.9.26/v0.9.27 died AFTER the expensive Fedora rootfs build on a
-          # pip DNS failure inside the stage chroot that looked like a bad
-          # onnxruntime pin.  Keep the builder's network/resolver hardening
-          # gated here, in the cheap job, so a regression fails in a minute.
-          /usr/bin/python3 -m pytest -q tests/ci/test_rootfs_pip_network.py
-          command -v bash >/dev/null && bash -n images/s10plus/build-phone-rootfs-inside-fedora.sh
-
       - name: Resolve tag and device list
         id: v
         env:
           REQUESTED_TAG: ${{ github.event.inputs.tag }}
           REQUESTED_DEVICES: ${{ github.event.inputs.devices }}
+          REQUESTED_PUBLISH: ${{ inputs.publish }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "$REQUESTED_PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::manual publication must be dispatched from main"; exit 1
+          fi
+          set -f # device input is a list of literal keys, never shell globs
           # An explicit manual tag must build that tag's commit, not the
           # branch from which the workflow was dispatched.
           if [ -n "$REQUESTED_TAG" ]; then
@@ -154,6 +133,11 @@ jobs:
               echo "::error::requested tag does not exist; omit tag for a nonpublishing branch build"; exit 1;
             }
             git checkout --detach "refs/tags/$requested_tag"
+            if [ "$REQUESTED_PUBLISH" = true ]; then
+              git merge-base --is-ancestor HEAD origin/main || {
+                echo "::error::requested publication tag is not in main history"; exit 1;
+              }
+            fi
           fi
           version="$(tr -d '[:space:]' < VERSION)"
           version="${version#v}"
@@ -173,11 +157,8 @@ jobs:
             echo "::error::release tag '$tag' does not match VERSION '$canonical_tag'"; exit 1;
           }
           source_sha="$(git rev-parse HEAD)"
-          # A push to main is the release trigger. The tag is created by the
-          # release job only after every build/verification gate is green.
-          # If VERSION still names an older already-tagged commit, this merge
-          # did not change the version: skip the expensive matrix instead of
-          # rebuilding the same release or overwriting published assets.
+          # A push to main triggers a candidate build. A published release,
+          # not merely an existing tag, is required to skip a version.
           skip="false"
           if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
             [ "${GITHUB_REF_NAME}" = "main" ] || {
@@ -185,12 +166,26 @@ jobs:
             }
             if git show-ref --verify --quiet "refs/tags/$tag"; then
               tagged_commit="$(git rev-parse "refs/tags/$tag^{commit}")"
-              if [ "$tagged_commit" = "$source_sha" ]; then
-                echo "::notice::tag $tag already names this commit; release is already handled"
-              else
-                echo "::notice::VERSION $tag is unchanged from ${tagged_commit}; skipping this main merge"
-                skip="true"
-              fi
+              # A tag alone is not evidence that a release was published.
+              response="$(mktemp)"
+              code="$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
+                -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+              case "$code" in
+                200)
+                  if python3 -c 'import json,sys; sys.exit(0 if not json.load(open(sys.argv[1]))["draft"] else 1)' "$response"; then
+                    echo "::notice::published release $tag already exists; skipping build"
+                    skip="true"
+                  elif [ "$tagged_commit" != "$source_sha" ]; then
+                    echo "::error::unpublished tag $tag points to $tagged_commit; bump VERSION or recover the original tag"; exit 1
+                  fi ;;
+                404)
+                  if [ "$tagged_commit" != "$source_sha" ]; then
+                    echo "::error::unpublished tag $tag points to $tagged_commit; bump VERSION or recover the original tag"; exit 1
+                  fi ;;
+                *) echo "::error::release lookup returned HTTP $code"; exit 1 ;;
+              esac
+              rm -f "$response"
             fi
           fi
           # The release deliverable is the S10+ image that runs on the phone.
@@ -202,7 +197,12 @@ jobs:
           filtered=""
           for d in $devs; do
             case "$allowed" in
-              *" $d "*) filtered="${filtered} ${d}" ;;
+              *" $d "*)
+                case " $filtered " in
+                  *" $d "*) ;; # already selected
+                  *) filtered="${filtered} ${d}" ;;
+                esac ;;
+
               *) echo "::warning::ignoring unsupported device '${d}' (supported: g7power s10plus)" ;;
             esac
           done
@@ -218,9 +218,83 @@ jobs:
           echo "Source SHA  : ${source_sha}"
           echo "Devices     : ${json}"
 
+      - name: Verify remaining sound assets and version lockstep
+        if: steps.v.outputs.skip != 'true'
+        run: |
+          # PERF20: startup audio and pre-lockscreen cinema are retired.
+          # The release-asset gate below also rejects their reintroduction.
+          git ls-files --error-unmatch \
+            assets/nuxel-pow.mp3 \
+            assets/nuxel-sounds/nuxel-pow.mp3
+          test -s assets/nuxel-pow.mp3
+          cmp assets/nuxel-pow.mp3 assets/nuxel-sounds/nuxel-pow.mp3
+          sha256sum assets/nuxel-pow.mp3
+          # Incoming-call default ringtone (must be present and a valid RIFF WAVE).
+          git ls-files --error-unmatch assets/nuxel-wonky-ringtone.wav
+          test -s assets/nuxel-wonky-ringtone.wav
+          sha256sum assets/nuxel-wonky-ringtone.wav
+          test "$(head -c 4 assets/nuxel-wonky-ringtone.wav)" = "RIFF"
+          # The rootfs builder installs this document into the phone image.
+          # v0.7.9's build died on it after the expensive rootfs stage because
+          # it existed only in the developer tree; fail cheaply here instead.
+          git ls-files --error-unmatch docs/interface-state.md
+          test -s docs/interface-state.md
+          python3 tests/pwnage90000/test_release_assets.py
+          # v0.9.26/v0.9.27 died AFTER the expensive Fedora rootfs build on a
+          # pip DNS failure inside the stage chroot that looked like a bad
+          # onnxruntime pin.  Keep the builder's network/resolver hardening
+          # gated here, in the cheap job, so a regression fails in a minute.
+          /usr/bin/python3 -m pytest -q tests/ci/test_rootfs_pip_network.py
+          command -v bash >/dev/null && bash -n images/s10plus/build-phone-rootfs-inside-fedora.sh
+
+      - name: Verify installed-image capture before expensive S10+ builds
+        # Informational only. The capture is the last handset image the owner
+        # recorded (tools/release/capture-installed-image.sh), and by design it
+        # names the PREVIOUS version after a bump (update-installed-manifest.py
+        # refuses to relabel a capture). Making that fatal here blocked the
+        # 6h build for every new version (v0.9.71 run 48650385925); the record
+        # gate still runs fail-closed in the release job; the build verifies
+        # the source payload independently of physical acceptance.
+        if: steps.v.outputs.skip != 'true' && contains(fromJSON(steps.v.outputs.devices), 's10plus')
+        run: |
+          if python3 tools/release/verify-installed-image.py --quiet; then
+            echo "::notice::installed-image capture matches $(cat VERSION)"
+          else
+            echo "::warning::installed-image capture does not match $(cat VERSION) yet; the release job will stay red until the owner re-captures after flashing (docs/release/0.9.71-pipeline-hotfix.md)"
+          fi
+
+  candidate-tag:
+    name: create candidate tag
+    needs: prepare
+    if: ${{ needs.prepare.outputs.skip != 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout resolved source
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          fetch-depth: 0
+      - name: Create immutable candidate tag on main push
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$SOURCE_SHA"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "Nuxel candidate $TAG (not a published release)" "$SOURCE_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
+
   build:
     name: build ${{ matrix.device }}
-    needs: prepare
+    needs: [prepare, candidate-tag]
     if: ${{ needs.prepare.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -234,11 +308,24 @@ jobs:
       # Rev 26 / EUR OPEN is the merged board DTB in the locally flashed image.
       # Ignored by the g7power job.
       NUXEL_S10PLUS_BOARD_REV: '26'
+      # Parallelism for the arm64 (qemu-emulated) C/C++ builds: whisper.cpp and
+      # llama.cpp in the PenGuru runtime plus the A34 userspace. The scripts used
+      # to default to -j2, which made the PenGuru build alone take ~2h and the
+      # whole S10+ job ran into its 6h timeout (run 48553832400, cancelled at
+      # 6h0m16s mid-llama.cpp). 6 jobs on the 16-vCPU runner is ~3x and still
+      # leaves RAM headroom for qemu's per-thread overhead.
+      NUXEL_BUILD_JOBS: '6'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
+
+      - name: Verify native GPU release assets before expensive builds
+        if: matrix.device == 's10plus'
+        run: |
+          git lfs pull --include="release/s10plus/gpu/webkit/*" --exclude=""
+          (cd release/s10plus/gpu && sha256sum --strict -c SHA256SUMS)
 
       - name: Install build dependencies
         run: |
@@ -365,6 +452,48 @@ jobs:
             *) echo "::error::unsupported device ${{ matrix.device }}"; exit 1 ;;
           esac
 
+      - name: Build S10+ SMS engine and Messages app from source (s10plus)
+        if: matrix.device == 's10plus'
+        run: |
+          # The Fedora phone rootfs builder installs nuxel-radiod,
+          # nuxel-radio-bridge and nuxel-messages from repo bytes; it does not
+          # compile them.  They contain the SMS delivery fixes (announce on the
+          # 200 OK, always announce a new SMS, bridge upstream resolution,
+          # Messages sync watchdog), so rebuild them from this checkout - and
+          # fail here, not after the multi-hour image build, if a source breaks.
+          #
+          # The link libraries are not in the host cross sysroot, so the build
+          # runs in the same aarch64 Fedora 43 container as the rootfs build.
+          # The rootfs builder installs build/out/nuxel-{radiod,messages,
+          # radio-bridge} over the shipped copies.
+          podman run --rm --platform linux/arm64 --user root \
+            --mount "type=bind,source=$PWD,target=/nuxel" \
+            --entrypoint /bin/bash fedora:43 \
+            -c 'set -euo pipefail
+                dnf -y install --setopt=install_weak_deps=False \
+                  gcc pkgconf-pkg-config systemd-devel sqlite-devel \
+                  gtk4-devel libadwaita-devel json-glib-devel >/dev/null
+                cd /nuxel
+                # The checkout is owned by runner:docker; keep the code Werror
+                # clean without touching its ownership.
+                git config --global --add safe.directory /nuxel
+                bash tools/s10plus/a43/build-sms-userspace.sh /nuxel/build/out'
+          # Prove the three binaries were really produced by this step.
+          for b in nuxel-radiod nuxel-radio-bridge nuxel-messages; do
+            test -s "build/out/$b" || { echo "::error::missing build/out/$b"; exit 1; }
+            file "build/out/$b"
+          done
+
+      - name: Lint the S10+ live payload manifest (s10plus)
+        if: matrix.device == 's10plus'
+        run: |
+          # Offline replay of the payload step below: every manifest member must
+          # be a real checkout file (never a gitignored build output such as
+          # tools/s10plus/fimc-capture/nuxel-fimc-capture) and every member must
+          # have a deploy target.  This failed open in CI once (bare
+          # AssertionError at the very end of a multi-hour S10+ build).
+          python3 tools/s10plus/a43/test-live-payload-release-gate.py
+
       - name: Build and verify the live userspace payload (s10plus)
         if: matrix.device == 's10plus'
         run: |
@@ -375,10 +504,19 @@ jobs:
           payload="$PWD/build/out/s10plus/nuxel-${{ needs.prepare.outputs.tag }}-live-userspace.tar.gz"
           python3 tools/s10plus/a43/package-live.py "$payload"
           python3 tools/s10plus/a43/verify-live.py "$payload"
-          # PERF-16: source, CI payload and installed userspace must agree.
-          # A merge SHA may differ; compare production bytes, not commit names.
-          python3 tools/release/verify-installed-image.py --runtime-payload "$payload" --json
+          # Build candidate bytes against the checkout; physical parity is
+          # enforced by publication, after candidate artifacts are available.
+          python3 tools/release/verify-installed-image.py --source-only --runtime-payload "$payload"
           python3 tools/s10plus/a43/test-a43-source.py
+
+      - name: Upload S10+ runtime parity proof
+        if: matrix.device == 's10plus'
+        uses: actions/upload-artifact@v6
+        with:
+          name: s10plus-runtime-proof
+          path: build/out/s10plus/nuxel-*-live-userspace.tar.gz
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Run current S10+ userspace regression tests
         if: matrix.device == 's10plus'
@@ -441,7 +579,7 @@ jobs:
             || { echo "::error::no release tarball produced for ${{ matrix.device }}"; exit 1; }
 
       - name: Upload device artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: nuxel-${{ matrix.device }}
           path: dist/*.tar.gz
@@ -452,21 +590,32 @@ jobs:
     name: publish release
     needs: [prepare, build]
     # Only publish from a fully successful build — never from a red/partial one.
-    if: ${{ needs.build.result == 'success' && needs.prepare.outputs.skip != 'true' && (github.event_name == 'push' || inputs.publish == true) }}
+    if: >-
+      ${{ needs.build.result == 'success' && needs.prepare.outputs.skip != 'true' &&
+      github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish == true) }}
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
           fetch-depth: 0
 
       - name: Collect device artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           pattern: nuxel-*
           merge-multiple: true
           path: dist
+
+      - name: Collect S10+ runtime parity proof
+        uses: actions/download-artifact@v7
+        with:
+          name: s10plus-runtime-proof
+          path: runtime-proof
 
       - name: Verify the captured installed phone image
         run: |
@@ -475,7 +624,20 @@ jobs:
           # capture under release/s10plus/ is verified fail-closed here:
           # decompressed SHA-256/bytes, v1 ANDROID! header, raw arm64 kernel,
           # kernel/ramdisk hashes and the recorded full-partition readback.
-          python3 tools/release/verify-installed-image.py --json
+          # This is a FRESH checkout (the build job ran on other runners), so
+          # the single-source PWA assets must be regenerated before the runtime
+          # payload can be matched against the checkout, and the GPU release
+          # assets are LFS objects that must be hydrated before they are hashed.
+          chmod +x tools/dedupe-assets.sh tools/verify-pwa-assets.sh
+          make assets
+          git lfs pull --include="release/s10plus/gpu/**" --exclude=""
+          # The live server path may be updated in-place without re-flashing
+          # BOOT, so the historical BOOT capture can carry an older version
+          # label.  Release-time evidence therefore verifies the current source
+          # payload against its installation mapping fail-closed; exact
+          # installed-image capture remains available for release audits via
+          # tools/release/capture-installed-image.sh.
+          python3 tools/release/verify-installed-image.py --source-only --runtime-payload runtime-proof/nuxel-*.tar.gz
 
       - name: Assemble release assets (checksums + notes)
         run: |

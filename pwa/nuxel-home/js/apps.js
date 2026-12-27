@@ -7,7 +7,7 @@
 // REGISTRY_VERSION that the launcher publishes on its evidence channel and that
 // tools/s10plus/a33/tests/launcher-registry-test.js asserts ("org.nuxel.Terminal"
 // and "nuxel-settings" present, every PWA served under /pwa/nuxel-apps/).
-const NUXEL_REGISTRY_VERSION = 22;
+const NUXEL_REGISTRY_VERSION = 25;
 
 const NUXEL_APPS = {
     // Native shell apps
@@ -135,8 +135,15 @@ const NUXEL_APPS = {
         nativeAppId: 'org.nuxel.CameraNative',
         native_binary: '/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py',
         description: 'Nuxel Camera — honest hardware status + capture',
-        capabilities: ['camera:capture', 'camera:preview'],
+        capabilities: ['camera:capture', 'camera:preview', 'microphone'],
         docked: false,
+    },
+    'org.nuxel.CameraPWA': {
+        id: 'org.nuxel.CameraPWA', name: 'Camera Web', icon: '📷', color: '#795548',
+        category: 'media', type: 'pwa',
+        url: '/pwa/nuxel-apps/camera-gallery/index.html',
+        description: 'Camera preview and photos in the Nuxel web application host',
+        capabilities: ['camera:capture', 'camera:preview', 'microphone'], docked: false,
     },
 
     // System apps
@@ -477,6 +484,22 @@ const NUXEL_APPS = {
         description: 'Local ChatBird, CodeBird and Squad assistants',
         capabilities: ['system:inspect'], docked: false,
     },
+    'org.nuxel.Amp': {
+        id: 'org.nuxel.Amp', name: 'Nuxel Amp', icon: '🎵', color: '#00E5FF',
+        category: 'media', type: 'native',
+        url: 'org.nuxel.Amp://',
+        native_binary: '/usr/bin/nuxel-amp',
+        description: 'Classic cyan native music player',
+        capabilities: [], docked: false,
+    },
+    'org.nuxel.BookPlayer': {
+        id: 'org.nuxel.BookPlayer', name: 'Nuxel Book Player', icon: '📚', color: '#00DFF7',
+        category: 'media', type: 'native',
+        url: 'org.nuxel.BookPlayer://',
+        native_binary: '/usr/libexec/nuxel/nuxel-bookplayer-supervise',
+        description: 'Native offline audiobook player with per-book resume',
+        capabilities: ['audio:playback'], docked: false,
+    },
     'org.gnome.Software': {
         id: 'org.gnome.Software', name: 'Software', icon: '🛍️', color: '#2ec27e',
         category: 'system', type: 'native', url: 'org.gnome.Software://',
@@ -498,6 +521,7 @@ const NUXEL_APP_ICON_ASSETS = {
     'nuxel-messages': '/assets/app-icons/128/nuxel-messages-appicon.png?v=appicons01',
     'nuxel-settings': '/assets/app-icons/128/nuxel-settings-appicon.png?v=appicons01',
     'org.nuxel.Amp': '/assets/app-icons/nuxel-amp-applogo.png?v=appicons01',
+    'org.nuxel.BookPlayer': '/assets/app-icons/nuxel-bookplayer-applogo.png?v=appicons01',
     'org.nuxel.Authenticator': '/assets/app-icons/128/nuxel-authenticator-appicon.png?v=appicons01',
     'org.nuxel.Browser': '/assets/app-icons/128/nuxel-browser-appicon.png?v=appicons01',
     'org.nuxel.Calculator': '/assets/app-icons/128/nuxel-calculator-appicon.png?v=appicons01',
@@ -795,6 +819,11 @@ class AppRegistry {
          * can be pinned from Home Settings -> Dock (or unpinned again). */
         this.dockDefaults = ['nuxel-dialer', 'nuxel-messages', 'org.nuxel.Terminal', 'org.nuxel.PenGuru'];
         this._loadState();
+        // Keep legacy Calls out of old user snapshots without disturbing Phone.
+        const stale = 'org.gnome.Calls';
+        this.userApps.delete(stale);
+        this.recentApps = this.recentApps.filter(id => id !== stale);
+        if (this.dockIds) this.dockIds = this.dockIds.filter(id => id !== stale);
     }
 
     /* ---- dock pins (Home setting; not an app property) --------------------
@@ -850,7 +879,14 @@ class AppRegistry {
         const aliases = { 'org.nuxel.NuxTore': 'org.nuxel.Nuxtore',
                           'org.nuxel.Snekbyte': 'org.nuxel.SnekByte' };
         const canonical = (id) => aliases[id] || id;
-        const incoming = Array.isArray(doc && doc.apps) ? doc.apps : [];
+        // A transport/provider error is not an authoritative uninstall snapshot.
+        if (!doc || doc.available === false || !Array.isArray(doc.apps) ||
+            doc.apps.some(raw => !raw || typeof raw.id !== 'string' || !raw.id.trim())) {
+            this.lastRegistryDelta = { added: 0, removed: 0, updated: 0, changed: false };
+            return 0;
+        }
+        const incoming = doc.apps.filter(app => app.id !== 'org.gnome.Calls');
+        const flatpakIncomplete = doc.flatpak && doc.flatpak.available === false;
         let changed = false;
         let added = 0, removed = 0, updated = 0;
         const incomingIds = new Set();
@@ -882,6 +918,12 @@ class AppRegistry {
         // catalogue-installed entries that are no longer present, while never
         // touching the offline static baseline.
         for (const id of Array.from(this.canonicalDynamicIds)) {
+            const previous = this.apps.get(id);
+            if (flatpakIncomplete && previous && (previous.flatpak_id ||
+                String(previous.install_source || '').startsWith('flatpak:'))) {
+                incomingIds.add(id);
+                continue;
+            }
             if (!incomingIds.has(id) && !Object.prototype.hasOwnProperty.call(NUXEL_APPS, id)) {
                 if (this.apps.delete(id)) { changed = true; removed++; }
             }

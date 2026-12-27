@@ -49,3 +49,6 @@ test_oes_cert
 /test_ims_pdn
 /test_ims_service
 /test_ims_msisdn
+/test_dtmf
+/test_rtp_jb
+

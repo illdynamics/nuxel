@@ -1,0 +1,126 @@
+{
+ "configuration": "",
+ "results":
+ [
+  {
+   "benchmark_version": "4.0.0",
+   "desc":
+   {
+    "data_prefix": "gfx",
+    "env":
+    {
+     "compute":
+     {
+      "config_index": 0,
+      "dump": false,
+      "fastmath": true,
+      "iter_count": -1,
+      "type": "UNSET",
+      "verify": false,
+      "verifyEps": 0,
+      "warmup": true
+     },
+     "device": "",
+     "graphics":
+     {
+      "config":
+      {
+       "alpha_size": -1,
+       "blue_size": 8,
+       "depth_size": 16,
+       "exact": false,
+       "green_size": 8,
+       "red_size": 8,
+       "samples": -1,
+       "stencil_size": -1,
+       "vsync": true
+      },
+      "device_index": -1,
+      "deviceid": "",
+      "fullscreen": false,
+      "versions":
+      [
+       {
+        "major": 3,
+        "minor": 0,
+        "type": "GL"
+       },
+       {
+        "major": 2,
+        "minor": 0,
+        "type": "ES"
+       },
+       {
+        "major": 9,
+        "minor": 3,
+        "type": "DX"
+       }
+      ]
+     },
+     "height": 1080,
+     "locale": "",
+     "os": "",
+     "read_path": "data/gfx/",
+     "timestamp": "",
+     "width": 1920,
+     "write_path": "data/gfx/"
+    },
+    "factory_method": "gl_trex",
+    "jclass": "",
+    "preload_libs": [ "gfxbench40_gl" ],
+    "raw_config":
+    {
+     "battery": false,
+     "brightness": -1,
+     "color_bpp": 24,
+     "depth_bpp": 16,
+     "endless": false,
+     "engine": "Engine2",
+     "force_highp": false,
+     "fps_limit": -1,
+     "frame_step_time": -1,
+     "fsaa": 0,
+     "id": 2700100,
+     "max_rendered_frames": -1,
+     "min_ram_required": 160,
+     "offscreen_height": 1080,
+     "offscreen_width": 1920,
+     "play_time": 56000,
+     "quality": false,
+     "scenefile": "trex/scene_trex.xml",
+     "screenmode": 0,
+     "single_frame": -1,
+     "start_animation_time": 0,
+     "stencil_bpp": -1,
+     "texture_type": "Auto",
+     "zprepass": true
+    },
+    "test_id": "gl_trex",
+    "version": 1
+   },
+   "elapsed_time": 56315,
+   "error_string": "",
+   "gfx_result":
+   {
+    "egl_config_id": -1,
+    "fps": 63.46444109029566,
+    "frame_count": 3574,
+    "graphics_version": "OpenGL ES 3.2 Mesa 26.3.0-devel (git-a5010bb447)",
+    "is_vsync_limited": false,
+    "renderer": "Mali-G76 MC12 (Panfrost)",
+    "surface_height": 1080,
+    "surface_width": 1920,
+    "vendor": "Mesa"
+   },
+   "load_time": 3137,
+   "measured_time": 56315,
+   "result_id": "gl_trex",
+   "score": 3554.0087890625,
+   "status": "OK",
+   "test_id": "gl_trex",
+   "unit": "frames",
+   "version": 3
+  }
+ ],
+ "test_id": "gl_trex"
+}

@@ -59,12 +59,13 @@ build: assets
 
 assets:
 	@echo "==> Populating single-source PWA assets (tools/dedupe-assets.sh)"
-	@if [ -x "$(DEDUPE)" ]; then bash "$(DEDUPE)"; \
-	else echo "[warn] $(DEDUPE) not found — skipping asset de-dupe"; fi
+	@test -x "$(DEDUPE)" || { echo "[error] $(DEDUPE) missing or not executable — aborting (fail-closed)"; exit 1; }
+	@bash "$(DEDUPE)"
 
 validate:
 	@echo "==> Single-source PWA asset invariant (tools/verify-pwa-assets.sh --quiet)"
-	@if [ -x "$(VERIFY_PWA)" ]; then bash "$(VERIFY_PWA)" --quiet; 	else echo "[warn] $(VERIFY_PWA) not found — skipping single-source asset verify"; fi
+	@test -x "$(VERIFY_PWA)" || { echo "[error] $(VERIFY_PWA) missing or not executable — aborting (fail-closed)"; exit 1; }
+	@bash "$(VERIFY_PWA)" --quiet
 	@echo "==> Nuxel build validation (ci/validate-build.sh)"
 	@bash "$(VALIDATE)"
 
@@ -72,7 +73,8 @@ validate:
 # real artifacts. ci/validate-build.sh exits non-zero when real state is broken.
 ci: build
 	@echo "==> CI gate: single-source PWA asset invariant (tools/verify-pwa-assets.sh --quiet)"
-	@if [ -x "$(VERIFY_PWA)" ]; then bash "$(VERIFY_PWA)" --quiet; 	else echo "[warn] $(VERIFY_PWA) not found — skipping single-source asset verify"; fi
+	@test -x "$(VERIFY_PWA)" || { echo "[error] $(VERIFY_PWA) missing or not executable — aborting (fail-closed)"; exit 1; }
+	@bash "$(VERIFY_PWA)" --quiet
 	@echo "==> CI gate: validating real build artifacts"
 	@bash "$(VALIDATE)"
 

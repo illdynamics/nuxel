@@ -1,0 +1,8 @@
+// This action writes only the fixed Photos registry ID to the root-owned
+// launcher FIFO. It never accepts a path, URL, shell command or target app ID.
+polkit.addRule(function(action, subject) {
+    if (action.id === 'org.nuxel.gallery-launch' && subject.user === 'nuxel') {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

@@ -95,6 +95,8 @@ dnf -y --installroot="$STAGE" --releasever=43 --use-host-config \
     mesa-dri-drivers mesa-libEGL mesa-libgbm libinput \
     gtk3 webkit2gtk4.1 gtk4 libadwaita glib-networking libproxy \
     pipewire wireplumber pipewire-utils alsa-lib mpg123 mpv \
+    pipewire-gstreamer gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good \
+    flatpak pulseaudio-utils \
     polkit nftables upower greetd \
     wlr-randr xrandr \
     iproute procps-ng kmod e2fsprogs acl \
@@ -118,12 +120,35 @@ index_args=()
 if [ -n "$PIP_INDEX" ]; then index_args=(--index-url "$PIP_INDEX"); fi
 # Do not silently switch indexes or downgrade pins. Download all transitive
 # dependencies as wheels for the verified target ABI, not host x86 binaries.
-if ! PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 \
+# CI has observed transient "Temporary failure in name resolution" (host DNS
+# flapping) that pip's single internal retry window does not survive. Retry the
+# whole download attempt with bounded exponential backoff on that exact class of
+# transient failure; never retry a deterministic resolver/pin/ABI error.
+pip_wheel_download() {
+  PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 \
     python3 -m pip download --only-binary=:all: --dest "$WHEELHOUSE" \
-      "${index_args[@]}" onnxruntime==1.32.0 tokenizers==0.22.2 numpy==2.5.5; then
-  echo 'ERROR: PenGuru wheel resolution/download failed in the Fedora builder; inspect index availability, network and target ABI' >&2
-  exit 1
-fi
+      "${index_args[@]}" onnxruntime==1.32.0 tokenizers==0.22.2 numpy==2.5.5
+}
+pip_attempt=0
+pip_last=''
+until pip_wheel_download 2>"$WHEELHOUSE/pip-download.stderr"; do
+  pip_attempt=$((pip_attempt + 1))
+  pip_last="$(cat "$WHEELHOUSE/pip-download.stderr" 2>/dev/null)"
+  # Retry only transient network/DNS conditions, up to a bounded ceiling.
+  if ! printf '%s' "$pip_last" | grep -Eq 'name resolution|Temporary failure|connection .* (lost|reset|timed out)|Failed to establish a new connection|timed out'; then
+    { echo "ERROR: PenGuru wheel resolution/download failed in the Fedora builder (non-transient); inspect index availability, network and target ABI"; echo "$pip_last"; } >&2
+    rm -f "$WHEELHOUSE/pip-download.stderr"
+    exit 1
+  fi
+  if [ "$pip_attempt" -ge 8 ]; then
+    { echo "ERROR: PenGuru wheel download still failing after $pip_attempt transient retries:"; echo "$pip_last"; } >&2
+    rm -f "$WHEELHOUSE/pip-download.stderr"
+    exit 1
+  fi
+  sleep $(( (pip_attempt < 4) ? 15 : 30 ))
+  echo "pip download transient failure (attempt $pip_attempt/8): retrying" >&2
+done
+rm -f "$WHEELHOUSE/pip-download.stderr"
 python3 /nuxel/tools/s10plus/lock-penguru-wheelhouse.py "$WHEELHOUSE" > "$WHEELHOUSE/requirements.lock"
 chroot "$STAGE" python3 -m venv --system-site-packages /opt/nuxel-penguru-venv
 # Isolate ambient pip configuration; offline install must not contact an index.
@@ -163,13 +188,6 @@ case "$INSTALLED_SYSTEMD" in
   *) echo "ERROR: installed $INSTALLED_SYSTEMD, expected systemd-258.11-1.fc43 (carried 4.14 libsystemd patch)" >&2; exit 1 ;;
 esac
 # PWNAGE-31000: the pre-lockscreen controller invokes mpv by absolute path.  It
-# must exist in a freshly built image, not only on a handset where a previous
-# live session installed it.  The image is built with weak deps disabled, so
-# this is the same lean FFmpeg-free chain measured on the phone (A72).
-test -x "$STAGE/usr/bin/mpv" || {
-  echo "ERROR: mpv is absent from the built rootfs; preload cinema cannot decode the supplied H.264 clip" >&2
-  exit 1
-}
 # --- current S10+ userspace binaries (A34 TOUCHDOWN) -----------------------
 # Build the exact binaries the handset runs from the repository sources *inside
 # this arm64 container*.  Earlier builders copied build/out/s10plus/a32/*,
@@ -375,38 +393,19 @@ cp -a /nuxel/pwa "$STAGE/usr/share/nuxel/pwa"
 # Root-relative /assets URLs used by launcher icons, Quick Settings and
 # navigation images must exist in the STATIC WEBROOT, not just in the repo.
 # Also stage the owner's real MP3 audio cues (no synthetic substitutes).
-install -d "$STAGE/usr/share/nuxel/assets" "$STAGE/usr/share/nuxel/boot" \
-    "$STAGE/usr/share/nuxel/preload"
+install -d "$STAGE/usr/share/nuxel/assets" "$STAGE/usr/share/nuxel/boot"
+# PWNAGE-31000: the strict Fedora phone-image verifier requires the original
+# pre-lockscreen implementation document and checks its checkout-byte parity.
+# Ship the real source file, not a placeholder, in the same rootfs we release.
+install -Dm0644 /nuxel/docs/pwnage-31000/IMPLEMENTATION.md \
+    "$STAGE/usr/share/nuxel/doc/PWNAGE-31000.md"
 cp -a /nuxel/assets/. "$STAGE/usr/share/nuxel/assets/"
 # Native application artwork used by Home (Firefox/VLC/GNOME apps) is part of
 # the runtime asset tree, not a build-only input.
 if [ -d /nuxel/assets/native-app-icons ]; then
   cp -a /nuxel/assets/native-app-icons "$STAGE/usr/share/nuxel/assets/"
 fi
-# PWNAGE-31000: the supplied pre-lockscreen clip is a runtime asset, not an
-# initramfs or boot-partition payload.  It is installed only when the owner has
-# supplied it; the controller's missing-asset path is the safe fallback.
-if [ -s /nuxel/assets/nuxel-preloading-screen.mp4 ]; then
-  install -m 0644 /nuxel/assets/nuxel-preloading-screen.mp4 \
-    "$STAGE/usr/share/nuxel/preload/nuxel-preloading-screen.mp4"
-  # The asset also arrived via the broad assets/ copy into the static webroot;
-  # the preload clip is a boot asset, not a PWA asset.  Remove that duplicate so
-  # the image carries one verified copy (7.3 MB, not 14.6 MB).
-  rm -f "$STAGE/usr/share/nuxel/assets/nuxel-preloading-screen.mp4"
-  _preload_sha="$(sha256sum "$STAGE/usr/share/nuxel/preload/nuxel-preloading-screen.mp4" | cut -d' ' -f1)"
-  _preload_want="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("asset_sha256") or "")' \
-    /nuxel/configs/nuxel/boot/preload-cinema.json)"
-  if [ -n "$_preload_want" ] && [ "$_preload_sha" != "$_preload_want" ]; then
-    echo "ERROR: nuxel-preloading-screen.mp4 sha256 $_preload_sha != configured $_preload_want" >&2
-    exit 1
-  fi
-  printf '%s  %s\n' "$_preload_sha" nuxel-preloading-screen.mp4 \
-    > "$STAGE/usr/share/nuxel/preload/nuxel-preloading-screen.mp4.sha256"
-  echo "[nuxel] preload cinema asset sha256 OK: $_preload_sha"
-else
-  echo "[nuxel] WARN assets/nuxel-preloading-screen.mp4 absent: preload cinema will fall back to lockscreen" >&2
-fi
-for _cue in nuxel-boot-audio.mp3 nuxel-pow.mp3; do
+for _cue in nuxel-pow.mp3; do
   test -s "$STAGE/usr/share/nuxel/assets/$_cue" || { echo "ERROR: missing cue $_cue" >&2; exit 1; }
 done
 install -Dm0755 /nuxel/tools/s10plus/a33/nuxel-sound-cue.py \
@@ -439,8 +438,6 @@ install -Dm0644 /nuxel/services/nuxel-sound/nuxel-soundd.service \
     "$STAGE/etc/systemd/system/nuxel-soundd.service"
 install -Dm0644 /nuxel/services/nuxel-clock/nuxel-clockd.service \
     "$STAGE/etc/systemd/system/nuxel-clockd.service"
-install -Dm0644 /nuxel/services/nuxel-session/systemd/nuxel-boot-sound.service \
-    "$STAGE/etc/systemd/system/nuxel-boot-sound.service"
 ln -sf ../nuxel-soundd.service \
     "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-soundd.service"
 ln -sf ../nuxel-clockd.service \
@@ -486,13 +483,6 @@ install -Dm0644 /nuxel/services/nuxel-haptics/nuxel-haptics.service \
     "$STAGE/etc/systemd/system/nuxel-haptics.service"
 install -Dm0755 /nuxel/services/nuxel-haptics/nuxel-haptics-sleep \
     "$STAGE/usr/libexec/nuxel/nuxel-haptics-sleep"
-# PWNAGE-89000: the boot cue is triggered by nuxel-boot-sound.path only
-# after /run/nuxel-audio-route.ready exists.  It must not be a direct boot want.
-install -d "$STAGE/etc/systemd/system/paths.target.wants"
-install -m 0644 /nuxel/services/nuxel-session/systemd/nuxel-boot-sound.path \
-    "$STAGE/etc/systemd/system/nuxel-boot-sound.path"
-ln -sf ../nuxel-boot-sound.path \
-    "$STAGE/etc/systemd/system/paths.target.wants/nuxel-boot-sound.path"
 ln -sfn pwa/nuxel-home "$STAGE/usr/share/nuxel/nuxel-home"
 install -m 0755 /nuxel/tools/s10plus/nuxel-fb-phone-aarch64 "$STAGE/usr/bin/nuxel-fb-phone"
 install -m 0644 /nuxel/assets/nuxel-background.png "$STAGE/usr/share/nuxel/nuxel-background.png"
@@ -555,18 +545,71 @@ install -m 0755 "$B/nuxel-wl-snapshot"         "$STAGE/usr/local/bin/nuxel-wl-sn
 install -m 0755 "$B/nuxel-screenshot"          "$STAGE/usr/lib/nuxel/nuxel-screenshot"
 # console control for the same configuration the Settings app uses
 install -m 0755 /nuxel/tools/s10plus/a32/nuxelctl                     "$STAGE/usr/bin/nuxelctl"
+# --- v0.9.73-beta: SMS userspace tools rebuilt from this checkout -----------
+# The Fedora rootfs installs nuxel-radiod / nuxel-radio-bridge / nuxel-messages
+# from files rather than compiling them, so a source change only reaches the
+# image if fresh binaries are staged.  When the release pipeline has built them
+# (tools/s10plus/a43/build-sms-userspace.sh -> build/out) install those exact
+# bytes over the shipped tree; otherwise fall back to the repository files.
+for _sms_bin in nuxel-radiod nuxel-radio-bridge nuxel-messages; do
+  if [ -x "/nuxel/build/out/$_sms_bin" ]; then
+    _src="/nuxel/build/out/$_sms_bin"
+  else
+    case "$_sms_bin" in
+      nuxel-radiod) _src="/nuxel/tools/s10plus/s5000ap-05/nuxel-radiod" ;;
+      nuxel-radio-bridge) _src="/nuxel/services/nuxel-radio-bridge/nuxel-radio-bridge" ;;
+      *) _src="/nuxel/shell/nuxel-shell/nuxel-messages/nuxel-messages" ;;
+    esac
+  fi
+  [ -f "$_src" ] || { echo "ERROR: $(_sms_bin) missing from rootfs inputs" >&2; exit 1; }
+  install -Dm0755 "$_src" "$STAGE/usr/libexec/nuxel/$_sms_bin"
+  ln -sfn "/usr/libexec/nuxel/$_sms_bin" "$STAGE/usr/bin/$_sms_bin"
+done
+test -x "$STAGE/usr/libexec/nuxel/nuxel-radiod" || {
+  echo "ERROR: SMS engine missing from rootfs" >&2; exit 1; }
+test -x "$STAGE/usr/libexec/nuxel/nuxel-messages" || {
+  echo "ERROR: Messages app missing from rootfs" >&2; exit 1; }
+test -x "$STAGE/usr/libexec/nuxel/nuxel-radio-bridge" || {
+  echo "ERROR: radio bridge missing from rootfs" >&2; exit 1; }
+
 # --- PWNAGE-46000: one orientation owner + policy + presenter contract ------
 # Bridge, Settings and Quick Settings all exec /usr/libexec/nuxel/nuxel-orientationd.
 # Install the daemon and its importable package together, at the exact path the
 # Bridge uses.  A clean image must never silently omit this feature again.
 install -d "$STAGE/usr/libexec/nuxel/nuxel_orientation"            "$STAGE/etc/nuxel/orientation"            "$STAGE/var/lib/nuxel/orientation"
 install -m 0755 /nuxel/services/nuxel-orientation/nuxel-orientationd     "$STAGE/usr/libexec/nuxel/nuxel-orientationd"
-for _of in __init__.py policy.py sensors.py apply.py; do
+for _of in __init__.py policy.py sensors.py apply.py scopes.py; do
   install -m 0644 "/nuxel/services/nuxel-orientation/nuxel_orientation/$_of"       "$STAGE/usr/libexec/nuxel/nuxel_orientation/$_of"
 done
 install -m 0644 /nuxel/configs/nuxel/orientation/orientation.json     "$STAGE/etc/nuxel/orientation/orientation.json"
 install -m 0644 /nuxel/configs/nuxel/orientation/orientation.schema.json     "$STAGE/etc/nuxel/orientation/orientation.schema.json"
+install -m 0644 /nuxel/configs/nuxel/orientation/app-defaults.json     "$STAGE/etc/nuxel/orientation/app-defaults.json"
 install -m 0644 /nuxel/services/nuxel-orientation/systemd/nuxel-orientationd.service     "$STAGE/etc/systemd/system/nuxel-orientationd.service"
+install -m 0755 /nuxel/services/nuxel-orientation/nuxel_ssp_bridge.py     "$STAGE/usr/libexec/nuxel/nuxel-ssp-bridge"
+install -m 0644 /nuxel/services/nuxel-orientation/nuxel_mcu_owner.py      "$STAGE/usr/libexec/nuxel/nuxel_mcu_owner.py"
+install -m 0755 /nuxel/services/nuxel-orientation/nuxel_mcu_supervisor.py "$STAGE/usr/libexec/nuxel/nuxel-mcu-supervisor"
+install -m 0644 /nuxel/services/nuxel-orientation/systemd/nuxel-ssp-bridge.service     "$STAGE/etc/systemd/system/nuxel-ssp-bridge.service"
+# The SSP bridge is the sole physical ttyBCM owner.  Its native GNSS protocol
+# modules are importable there and by the authorized location consumer; the
+# obsolete standalone nuxel-gnss-lhd unit is deliberately not enabled.
+install -d "$STAGE/usr/lib/nuxel/nuxel-gnss"
+for _gnss_source in /nuxel/services/nuxel-gnss/src/*; do
+  case "$_gnss_source" in
+    *.py|*.json)
+      install -m 0644 "$_gnss_source" "$STAGE/usr/lib/nuxel/nuxel-gnss/$(basename "$_gnss_source")" ;;
+  esac
+done
+# SSP firmware tooling is built from source inside the ARM64 builder.
+# Package only: no firmware trial, service enable, or device access at build time.
+_ssp_build="$(mktemp -d /tmp/nuxel-ssp-tools.XXXXXX)"
+make -C /nuxel/tools/s10plus/ssp-native OUT="$_ssp_build" CC=gcc all
+for _ssp_tool in nuxel_bbd_flash nuxel_bbd_download nuxel_bbd_host; do
+  file "$_ssp_build/$_ssp_tool" | grep -q 'ARM aarch64' || {
+    echo "ERROR: $_ssp_tool is not an ARM64 ELF" >&2; exit 1;
+  }
+  install -m 0755 "$_ssp_build/$_ssp_tool" "$STAGE/usr/libexec/nuxel/$_ssp_tool"
+done
+rm -rf "$_ssp_build"
 install -Dm0644 /nuxel/docs/beta-finalization/live/PWNAGE-46000-TODO.md     "$STAGE/usr/share/doc/nuxel/PWNAGE-46000.md"
 install -m 0755 /nuxel/tools/pwnage46000/rotation-notes.py \
     "$STAGE/usr/local/bin/nuxel-rotation-notes"
@@ -579,6 +622,8 @@ test -x "$STAGE/usr/libexec/nuxel/nuxel-orientationd" || {
   echo "ERROR: orientation daemon missing from rootfs" >&2; exit 1; }
 test -f "$STAGE/etc/nuxel/orientation/orientation.json" || {
   echo "ERROR: orientation config missing from rootfs" >&2; exit 1; }
+test -f "$STAGE/etc/nuxel/orientation/app-defaults.json" || {
+  echo "ERROR: per-app orientation defaults missing from rootfs" >&2; exit 1; }
 test -f "$STAGE/etc/systemd/system/nuxel-orientationd.service" || {
   echo "ERROR: orientation service unit missing from rootfs" >&2; exit 1; }
 # wlr-randr is the actual transform backend used by apply.py.  A rootfs with the
@@ -637,6 +682,19 @@ install -d "$STAGE/usr/lib/nuxel/nuxel-nfc/nuxel_nfc" "$STAGE/usr/libexec/nuxel"
 install -m 0644 /nuxel/services/nuxel-nfc/nuxel_nfc/*.py \
     "$STAGE/usr/lib/nuxel/nuxel-nfc/nuxel_nfc/"
 install -m 0755 /nuxel/services/nuxel-nfc/nuxel-nfc "$STAGE/usr/libexec/nuxel/nuxel-nfc"
+# Build from current source inside the ARM64 Fedora container. A clean
+# checkout has no developer-built helper and NFC data I/O requires it.
+gcc -O2 -Wall -Wextra -Werror -std=c11 \
+    -o "$B/nuxel-nfc-aid" /nuxel/tools/nuxel-nfc-hce/nuxel-nfc-aid.c
+file "$B/nuxel-nfc-aid" | grep -q 'ARM aarch64' || {
+  echo 'ERROR: NFC helper is not an ARM64 ELF' >&2; exit 1; }
+install -m 0755 "$B/nuxel-nfc-aid" "$STAGE/usr/libexec/nuxel/nuxel-nfc-aid"
+install -m 0644 /nuxel/services/nuxel-nfc/nfcd-preflight.py \
+    "$STAGE/usr/lib/nuxel/nuxel-nfc/nfcd-preflight.py"
+install -m 0644 /nuxel/services/nuxel-nfc/nfc_provider.py \
+    "$STAGE/usr/lib/nuxel/nuxel-nfc/nfc_provider.py"
+test -x "$STAGE/usr/libexec/nuxel/nuxel-nfc-aid" || {
+  echo 'ERROR: NFC helper missing from staged rootfs' >&2; exit 1; }
 ln -sfn /usr/libexec/nuxel/nuxel-nfc "$STAGE/usr/bin/nuxel-nfc"
 install -m 0644 /nuxel/services/nuxel-nfc/systemd/nuxel-nfcd.service \
     "$STAGE/etc/systemd/system/nuxel-nfcd.service"
@@ -784,6 +842,12 @@ if [ -f "$KBASE_GPU/libEGL_mesa.so.0.0.0" ] && \
   # symbol. Never leave the distribution compositor paired with this backend.
   test -x "$KBASE_GPU/phoc" || { echo "ERROR: pinned native Phoc missing" >&2; exit 1; }
   install -m 0755 "$KBASE_GPU/phoc" "$STAGE/usr/sbin/phoc"
+  # PERF18V: the custom WebKit/JSC generation is part of the same manifest.
+  # Stock Fedora packages supply dependencies/data, not these qualified ELFs.
+  # The release hash preflight above rejects missing LFS objects and pointers.
+  if [ "$GPU_REQUIRED" = 1 ]; then
+    python3 /nuxel/tools/s10plus/a67/install-webkit-release.py "$GPU_MANIFEST" "$STAGE"
+  fi
   # glvnd vendor file: the canonical dir carries the phone's 50_mesa.json
   # content; the developer tree keeps it one level up.  Never ship a missing
   # file silently - glvnd would then pick the stock (llvmpipe) library.
@@ -812,6 +876,13 @@ if [ -f "$KBASE_GPU/libEGL_mesa.so.0.0.0" ] && \
   if [ -f "$GPU_MANIFEST" ]; then
     install -Dm0644 "$GPU_MANIFEST" "$STAGE/usr/share/nuxel/gpu-manifest.json"
     install -Dm0644 "$(dirname "$GPU_MANIFEST")/SHA256SUMS" "$STAGE/usr/share/nuxel/gpu-SHA256SUMS"
+    # Ship the same qualified vendor into the Flatpak-visible tree. The ICD
+    # must contain the handset path, never the temporary image staging path.
+    if [ "$GPU_REQUIRED" = 1 ]; then
+      NUXEL_GPU_MANIFEST="$GPU_MANIFEST" LICENSE_BIN="$STAGE/usr/lib64" \
+        MESA_OUT="$STAGE/usr/lib64" NUXEL_GPU_EGL_RUNTIME_DEST=/var/lib/nuxel/gpu-egl \
+        /nuxel/tools/s10plus/a67/stage-gpu-egl-flatpak.sh "$STAGE/var/lib/nuxel/gpu-egl"
+    fi
   fi
   echo "[nuxel-rootfs] kbase GPU userspace installed (Mali-G76 / Panfrost)"
 elif [ "$GPU_REQUIRED" = 1 ]; then
@@ -849,9 +920,6 @@ install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-focus-app.sh "$STAGE/usr/lib
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-audio-warmup "$STAGE/usr/lib/nuxel/nuxel-audio-warmup"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-cs35l41-apply.sh "$STAGE/usr/lib/nuxel/nuxel-cs35l41-apply.sh"
 install -m 0644 /nuxel/assets/nuxel-silence-8s.wav "$STAGE/usr/share/nuxel/assets/nuxel-silence-8s.wav"
-install -d "$STAGE/etc/systemd/system/nuxel-boot-sound.service.d"
-install -m 0644 /nuxel/services/nuxel-session/systemd/nuxel-boot-sound.service.d/20-warmup-keepalive.conf \
-    "$STAGE/etc/systemd/system/nuxel-boot-sound.service.d/20-warmup-keepalive.conf"
 # PWNAGE-43000 standalone audio + ABOX reload + Wi-Fi/charger policy
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-audio-session.sh "$STAGE/usr/lib/nuxel/nuxel-audio-session.sh"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-abox-keepawake.sh "$STAGE/usr/lib/nuxel/nuxel-abox-keepawake.sh"
@@ -902,6 +970,18 @@ install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-usb-mode.sh "$STAGE/usr/lib/
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-usb-net-monitor.sh "$STAGE/usr/lib/nuxel/nuxel-usb-net-monitor.sh"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-mtp-server "$STAGE/usr/lib/nuxel/nuxel-mtp-server"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-vlc-fallback "$STAGE/usr/lib/nuxel/nuxel-vlc-fallback"
+install -Dm0755 /nuxel/shell/nuxel-camera-native/nuxel_camera_native.py \
+    "$STAGE/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py"
+install -Dm0644 /nuxel/shell/nuxel-camera-native/org.nuxel.CameraNative.desktop \
+    "$STAGE/usr/share/applications/org.nuxel.CameraNative.desktop"
+install -Dm0644 /nuxel/assets/app-icons/128/nuxel-camera-appicon.png \
+    "$STAGE/usr/share/icons/hicolor/128x128/apps/org.nuxel.CameraNative.png"
+install -Dm0644 /nuxel/shell/config/org.gnome.Calls.desktop "$STAGE/usr/share/applications/org.gnome.Calls.desktop"
+# Disabled unless an exact, locally tested rev26 probe has been approved.
+install -Dm0755 /nuxel/services/nuxel-s10/bin/nuxel-camera-runtime "$STAGE/usr/lib/nuxel/nuxel-camera-runtime"
+for unit in nuxel-camera-runtime.service nuxel-camera-runtime.timer; do
+  install -Dm0644 "/nuxel/services/nuxel-s10/systemd/$unit" "$STAGE/usr/lib/systemd/system/$unit"
+done
 install -m 0755 /nuxel/services/nuxel-software/nuxel-software "$STAGE/usr/lib/nuxel/nuxel-software"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-gps-status "$STAGE/usr/local/bin/nuxel-gps-status"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-audio-status "$STAGE/usr/local/bin/nuxel-audio-status"
@@ -924,7 +1004,23 @@ install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-audio-route.timer "$STAG
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-mic-route.service "$STAGE/etc/systemd/system/nuxel-mic-route.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-mic-route.path "$STAGE/etc/systemd/system/nuxel-mic-route.path"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-wifi.service "$STAGE/etc/systemd/system/nuxel-wifi.service"
+install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-bluetooth-up "$STAGE/usr/lib/nuxel/nuxel-bluetooth-up"
+install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-bcm4375-patchram.py "$STAGE/usr/lib/nuxel/nuxel-bcm4375-patchram.py"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-bluetooth.service "$STAGE/etc/systemd/system/nuxel-bluetooth.service"
+# BlueZ 5.87 reads ONE /etc/bluetooth/main.conf and does not load drop-ins
+# from main.conf.d/ (its only config path is "%*s/main.conf").  Apply the
+# reviewable Nuxel policy (configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf:
+# AutoEnable=false, ControllerMode=dual, Privacy=device, ...) into the real
+# main.conf so it is effective.  Idempotent; unrelated keys are kept.
+test -f "$STAGE/etc/bluetooth/main.conf"
+python3 /nuxel/tools/s10plus/nuxel-bluez-mainconf.py \
+    "$STAGE/etc/bluetooth/main.conf" \
+    /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf
+python3 /nuxel/tools/s10plus/nuxel-bluez-mainconf.py --check \
+    "$STAGE/etc/bluetooth/main.conf" \
+    /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf
+install -m 0644 /nuxel/configs/nuxel/bluetooth/bluetooth.json "$STAGE/etc/nuxel/bluetooth/bluetooth.json"
+install -m 0644 /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf "$STAGE/etc/nuxel/bluetooth/main.conf.d/60-nuxel.conf"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-interface-state.service "$STAGE/etc/systemd/system/nuxel-interface-state.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-charger-mode-recovery.service "$STAGE/etc/systemd/system/nuxel-charger-mode-recovery.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-device-permissions.service "$STAGE/etc/systemd/system/nuxel-device-permissions.service"
@@ -962,7 +1058,7 @@ install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-abox-firmware-reload.ser
     "$STAGE/etc/systemd/system/nuxel-abox-firmware-reload.service.d/10-boot-priority.conf"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-wl-fb.service.d/10-display-priority.conf \
     "$STAGE/etc/systemd/system/nuxel-wl-fb.service.d/10-display-priority.conf"
-for _svc in nuxel-boot-sound nuxel-bridge nuxel-button-manager nuxel-http-bridge nuxel-touch-arm nuxel-web nuxel-wl-fb; do
+for _svc in nuxel-bridge nuxel-button-manager nuxel-http-bridge nuxel-touch-arm nuxel-web nuxel-wl-fb; do
   install -d "$STAGE/etc/systemd/system/$_svc.service.d"
   install -m 0644 "/nuxel/services/nuxel-s10/systemd/fast-stop/$_svc.service.d.conf" \
       "$STAGE/etc/systemd/system/$_svc.service.d/20-fast-stop.conf"
@@ -1062,6 +1158,8 @@ install -m 0644 /nuxel/services/nuxel-session/systemd/nuxel-wayland.service.d/50
 # corrupt/unpinned kbase library.
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-egl-guard.sh \
     "$STAGE/usr/lib/nuxel/nuxel-egl-guard.sh"
+install -m 0755 /nuxel/tools/s10plus/a67/stage-gpu-egl-flatpak.sh \
+    "$STAGE/usr/lib/nuxel/stage-gpu-egl-flatpak.sh"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-egl-guard.service \
     "$STAGE/etc/systemd/system/nuxel-egl-guard.service"
 ln -sf ../nuxel-egl-guard.service \
@@ -1120,24 +1218,16 @@ if [ "${NUXEL_ENABLE_LAUNCHER:-1}" = "1" ]; then
   # One explicit symlink per unit (verify-service-graph.py reads these lines).
   ln -sf ../seatd.service                "$STAGE/etc/systemd/system/multi-user.target.wants/seatd.service"
   ln -sf ../nuxel-orientationd.service   "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-orientationd.service"
+  # Shared BCM47752 MCU sensor lifecycle (native SSP bridge supervisor): the
+  # accelerometer/gyroscope stream must come up at boot and own the rail
+  # reference so a GPS power-off cannot cut the shared MCU.
+  ln -sf ../nuxel-ssp-bridge.service     "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-ssp-bridge.service"
   ln -sf ../nuxel-wayland.service        "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-wayland.service"
   # PERF18C: zero-copy is the default; the CPU bridge is installed but only as
   # an explicitly-selected recovery fallback (never auto-enabled).
   ln -sf ../nuxel-present.service       "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-present.service"
   ln -sf ../nuxel-fallback.service       "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-fallback.service"
   ln -sf ../nuxel-button-manager.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-button-manager.service"
-  # PWNAGE-36000 / PERF-06: the phone session owns the early boot cinema.
-  # Provision the manual fallback unit, controller and assets, but do not
-  # schedule a second controller in the boot transaction.
-  install -d "$STAGE/etc/nuxel/boot"
-  install -m 0755 /nuxel/services/nuxel-preload-cinema/nuxel-preload-cinema \
-    "$STAGE/usr/lib/nuxel/nuxel-preload-cinema"
-  install -m 0644 /nuxel/configs/nuxel/boot/preload-cinema.json \
-    "$STAGE/etc/nuxel/boot/preload-cinema.json"
-  install -m 0644 /nuxel/services/nuxel-preload-cinema/nuxel-preload-cinema.service \
-    "$STAGE/etc/systemd/system/nuxel-preload-cinema.service"
-  install -Dm0644 /nuxel/docs/pwnage-31000/IMPLEMENTATION.md \
-    "$STAGE/usr/share/nuxel/doc/PWNAGE-31000.md"
 fi
 
 # A28: the launcher's port record (nuxel-ui.service Documentation= points here)
@@ -1155,6 +1245,14 @@ for service in nuxel-bridge nuxel-portal nuxel-notifications; do
 done
 # PenGuru CPU runtime, service and public download trust. No model weights or
 # private keys are included. The static services remain OFF until owner opt-in.
+# Parallelism for the native (qemu-emulated aarch64) C/C++ builds below. The
+# GitHub runner exports NUXEL_BUILD_JOBS (6), because the old default of -j2
+# made whisper.cpp + llama.cpp take ~2h and ran the whole S10+ job into its 6h
+# timeout (run 48553832400). Local/direct runs fall back to a safe default the
+# build scripts compute themselves (min(nproc, 4)).
+if [ -n "${NUXEL_BUILD_JOBS:-}" ]; then
+    export NUXEL_BUILD_JOBS
+fi
 bash /nuxel/services/nuxel-penguru/tools/build-speech.sh "$STAGE/opt/nuxel-speech" /tmp/penguru-whisper-source
 bash /nuxel/services/nuxel-penguru/tools/build-runtime.sh /tmp/penguru-runtime /tmp/penguru-llama-source
 install -d "$STAGE/opt/nuxel-llama" "$STAGE/opt/nuxel-penguru" \
@@ -1189,6 +1287,22 @@ install -m 0644 /nuxel/configs/nuxel/firewall/policy.json \
     "$STAGE/etc/nuxel/firewall/policy.json"
 install -m 0644 /nuxel/configs/nuxel/firewall/policy.schema.json \
     "$STAGE/etc/nuxel/firewall/policy.schema.json"
+# GNSS source policy: the unprivileged bridge owns the persisted policy; the
+# root-owned helper reconciles ONLY the GeoClue [ip]/[wifi] enable switches.
+# The path unit applies runtime changes; the geoclue.service.d drop-in orders
+# the boot reconciliation before the provider starts.
+install -m 0755 /nuxel/services/nuxel-bridge/bin/nuxel-geoclue-source-config \
+    "$STAGE/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config"
+install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-geoclue-source-config.service \
+    "$STAGE/etc/systemd/system/nuxel-geoclue-source-config.service"
+install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-geoclue-source-config.path \
+    "$STAGE/etc/systemd/system/nuxel-geoclue-source-config.path"
+install -m 0644 /nuxel/services/nuxel-s10/systemd/geoclue.service.d/20-nuxel-source-policy.conf \
+    "$STAGE/etc/systemd/system/geoclue.service.d/20-nuxel-source-policy.conf"
+ln -sf ../nuxel-geoclue-source-config.service \
+    "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-geoclue-source-config.service"
+ln -sf ../nuxel-geoclue-source-config.path \
+    "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-geoclue-source-config.path"
 # Units installed explicitly (not by glob) so the canonical set is greppable and
 # verify-service-graph.py can prove install + enablement from the script text.
 install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-bridge.service             "$STAGE/etc/systemd/system/nuxel-bridge.service"

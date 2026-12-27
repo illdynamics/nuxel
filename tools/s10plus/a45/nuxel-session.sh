@@ -123,10 +123,6 @@ if [ -S /run/nuxel-wayland/wayland-0 ]; then
   ln -sfn /run/nuxel-wayland/wayland-0 /run/user/1000/wayland-0 2>/dev/null || true
   ln -sfn /run/nuxel-wayland/wayland-0.lock /run/user/1000/wayland-0.lock 2>/dev/null || true
 fi
-# Claim the boot overlay before the systemd fallback unit can write the
-# one-shot marker.  The controller yields to this marker; it is per-boot
-# because /run is a tmpfs.
-: > /run/nuxel-preload-session.owner 2>/dev/null || true
 say() { echo "$(date -u +%FT%TZ) $*" >>"$LOG"; }
 
 # PWNAGE-93000: native GTK and Flatpak/portal apps publish notifications as
@@ -172,18 +168,6 @@ fi
 BRIDGE="$DOCROOT${HOME_REL%/*}/nuxel-common/bridge.js"
 if [ -f "$BRIDGE" ]; then BRIDGE_OK=yes; else BRIDGE_OK=no; fi
 
-# PWNAGE-36000: the preload controller publishes its first-frame state as a
-# regular file under the PWA docroot (nuxel-web refuses symlink escapes from
-# the docroot, so /run cannot be linked in).  Remove any status file
-# unconditionally BEFORE this boot's controller starts.  A previous controller
-# (or the old systemd unit) can leave a current-boot-id "fallback" document
-# behind; the launcher would then release the cover immediately and expose the
-# lockscreen for the first second.  The session controller owns this file for
-# the whole boot and rewrites it atomically from "starting" onward.
-PRELOAD_STATUS_FILE="$DOCROOT$HOME_REL/preload-status.json"
-rm -f "$PRELOAD_STATUS_FILE" 2>/dev/null || true
-[ -L "$PRELOAD_STATUS_FILE" ] && rm -f "$PRELOAD_STATUS_FILE" 2>/dev/null || true
-
 say() { echo "$(date -u +%FT%TZ) $*" >>"$LOG"; }
 say "session start WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-?} layout=$HOME_REL bridge_ok=$BRIDGE_OK url=$NUXEL_HOME_URL"
 if [ -x /usr/lib/nuxel/nuxel-home-layout.sh ]; then
@@ -214,29 +198,6 @@ if ! curl -fsS -o /dev/null "$NUXEL_HOME_URL" 2>/dev/null; then
 else
   say "web server already serving on :$WEB_PORT"
 fi
-# PWNAGE-31000 PRE-LOCKSCREEN CINEMA (early): map the preloading video BEFORE
-# the launcher host constructs the lockscreen, so the first composited frame
-# shows the video rather than a one-second lockscreen flash.  The controller is
-# a fail-open presentation overlay: it never blocks the launcher and falls back
-# to the normal lockscreen on every failure path.
-if [ -x /usr/lib/nuxel/nuxel-preload-cinema ]; then
-  # The early controller waits for /run/nuxel-launcher-ready, then maps mpv
-  # above the launcher.  Give that marker a generous bound: the cover is
-  # opaque until the controller publishes its first presented frame, so a
-  # slower audio/navdock startup can never expose the lockscreen.
-  # PWNAGE-62000: the JSON config is the single authoritative timing source.
-  # Only the launch-mode and display are set here; explicit operator overrides
-  # already present in the environment are inherited untouched.  Never repeat
-  # a different default here (the old 6000/800 shell fallbacks silently beat
-  # the checked-in 4000/1200 values).
-  NUXEL_PRELOAD_EARLY=1 \
-  NUXEL_PRELOAD_WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}" \
-  NUXEL_PRELOAD_STATUS="$PRELOAD_STATUS_FILE" \
-  nohup /usr/lib/nuxel/nuxel-preload-cinema --early \
-      </dev/null >/run/nuxel-preload-cinema.out 2>&1 &
-  say "starting pre-lockscreen cinema overlay pid=$!"
-fi
-
 # PWNAGE-32000 KEYBOARD: the persistent Back/Home/Recents dock is a native
 # zwlr_layer_shell_v1 OVERLAY surface with an exclusive zone, so the native
 # Stevia OSK (the working grey/black/white keyboard) stops above it instead
@@ -471,6 +432,46 @@ fi
 say "starting standalone audio session"
 systemctl --no-block start nuxel-audio-session.service 2>/dev/null || \
   say "audio session service unavailable; audio route retry remains"
+
+# MISSION-16: WirePlumber's portal-permissionstore (devices/camera) attaches
+# to the user session bus ONCE at startup (support.dbus loads one connection).
+# A session restart (nuxel-wayland.service) re-creates /run/user/1000/bus, so a
+# WirePlumber that was already running keeps a dead connection and every portal
+# camera grant lookup fails with
+#   m-portal-permissio: wp_portal_permissionstore_plugin_lookup: assertion 'conn' failed
+# which hides the camera node from every portal client (org.gnome.Snapshot
+# shows "No Camera Found") even though the provider and IsCameraPresent are
+# fine.  The audio-session supervisor respawns WirePlumber on exit (with the
+# user bus in its environment), so after the user bus exists reconcile it: if
+# WirePlumber holds no connection on the CURRENT user bus, terminate it and let
+# the supervisor restart it on the live bus.
+if [ -S "$USER_BUS" ]; then
+  _reconcile_wireplumber_bus() {
+    _wp=$(pgrep -x wireplumber 2>/dev/null | head -1)
+    [ -n "$_wp" ] || { echo "wireplumber not running"; return 0; }
+    # `busctl --user list` prints the PID of every connection on the current
+    # user bus; a wireplumber that connected to the bus that has since been
+    # replaced has no entry at all.
+    if runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 \
+         DBUS_SESSION_BUS_ADDRESS="unix:path=$USER_BUS" \
+         busctl --user list --no-pager 2>/dev/null | awk -v pid="$_wp" \
+         '$2 == pid { found = 1 } END { exit !found }'; then
+      echo "wireplumber pid=$_wp attached to the current user bus"
+      return 0
+    fi
+    echo "wireplumber pid=$_wp holds a stale user-bus connection; restarting for the portal permission store"
+    kill -TERM "$_wp" 2>/dev/null || true
+    i=0
+    while [ "$i" -lt 50 ]; do
+      pgrep -x wireplumber >/dev/null 2>&1 || break
+      i=$((i + 1)); sleep 0.2
+    done
+    if pgrep -x wireplumber >/dev/null 2>&1; then
+      pkill -KILL -x wireplumber 2>/dev/null || true
+    fi
+  }
+  _reconcile_wireplumber_bus || true
+fi
 chgrp -R audio /dev/snd 2>/dev/null || true
 chmod -R g+rw /dev/snd 2>/dev/null || true
 # PWNAGE-56000: Flatpak --socket=pulseaudio needs a user-visible Pulse socket.
@@ -497,6 +498,37 @@ if [ -S /run/nuxel-wayland/pulse/native ]; then
   ln -s /run/nuxel-wayland/pulse/native /run/user/1000/pulse/native 2>/dev/null || true
   chown -h nuxel:nuxel /run/user/1000/pulse/native 2>/dev/null || true
   say "flatpak pulse socket linked for nuxel"
+fi
+# MISSION-13: xdg-desktop-portal (>=1.20) and PipeWire clients discover the
+# daemon through $XDG_RUNTIME_DIR/pipewire-0 (= /run/user/1000/pipewire-0), but
+# the Nuxel audio session runs its core in /run/nuxel-wayland.  Expose the same
+# sockets through the standard per-user runtime path so portal IsCameraPresent,
+# OpenPipeWireRemote and flatpak camera apps (cosmic-utils/camera shells out to
+# pw-dump) find the real daemon instead of reporting "no camera".
+for _i in $(seq 1 50); do
+  [ -S /run/nuxel-wayland/pipewire-0 ] && break
+  sleep 0.2
+done
+if [ -S /run/nuxel-wayland/pipewire-0 ]; then
+  ln -sfn /run/nuxel-wayland/pipewire-0 /run/user/1000/pipewire-0 2>/dev/null || true
+  chown -h nuxel:nuxel /run/user/1000/pipewire-0 2>/dev/null || true
+  [ -S /run/nuxel-wayland/pipewire-0-manager ] && \
+    ln -sfn /run/nuxel-wayland/pipewire-0-manager /run/user/1000/pipewire-0-manager 2>/dev/null || true
+  chown -h nuxel:nuxel /run/user/1000/pipewire-0-manager 2>/dev/null || true
+  say "pipewire runtime sockets linked into /run/user/1000 for portal/apps"
+fi
+# MISSION-13 camera discovery: xdg-desktop-portal 1.20.4 exposes
+# org.freedesktop.portal.Camera.IsCameraPresent only from its own PipeWire
+# portal-monitor seeing a Video/Source + media.role=Camera node.  The native
+# provider publishes org.nuxel.Camera.main from the qualified physical sensor
+# and its NUXEL_CAMERA_IDLE_STREAMOFF keeps the sensor powered down until a
+# consumer links, so it is a node-only discovery publisher while idle.  Start
+# it at session start (idempotent; the camera portal impl also starts it) so the
+# public camera interface is truthful without any app opening the camera first.
+if [ -f /etc/systemd/system/nuxel-camera-provider.service ] || \
+   [ -f /lib/systemd/system/nuxel-camera-provider.service ]; then
+  systemctl --no-block start nuxel-camera-provider.service 2>/dev/null || \
+    say "camera provider start failed; camera discovery remains unavailable"
 fi
 # PWNAGE-109000 (owner: "apps do not see the microphone"): the audio server
 # runs in the ROOT compositor runtime and re-creates pulse/ on every boot.

@@ -1,0 +1,57 @@
+== units
+nuxel-wayland=active nuxel-wl-fb=inactive nuxel-button-manager=active nuxel-touch-arm=active seatd=active nuxel-audio-route=active nuxel-audio-session=active pipewire=inactive pipewire-pulse=inactive wireplumber=inactive sshd=active nuxel-bridge=active nuxel-http-bridge=active nuxel-web=active nuxel-soundd=active nuxel-clockd=active nuxel-permd=active nuxel-radiod=active 
+== audio
+ 0 [beyondmadera   ]: beyond-madera - beyond-madera
+                      beyond-madera
+ 1 [aboxvdma       ]: abox_vdma - abox_vdma
+== audio-route
+default=alsa_output.hw_0_1
+volume_cap=1.0
+at=2026-12-09T00:58:59Z
+/run/nuxel-audio-route.ready
+== mic
+state=applied
+card=0
+pcm=hw:0,13
+== net
+== ssh-listen
+LISTEN 0      128    10.11.12.99:22 0.0.0.0:*
+== telephony
+active
+7077 /usr/libexec/nuxel/nuxel-radiod --write-enable --arm-data-path
+7086 /usr/libexec/nuxel/nuxel-radio-bridge
+== gpu
+    "renderer": "Mali-G76 MC12 (Panfrost)"
+  "ready": true,
+  "reason": null
+no-fallback-file
+== fb
+DISPLAY_ON
+display=on
+owner=native-decon
+== touch
+2026-12-09T00:58:23Z ARMED_OK path=/dev/input/event2 name='sec_touchscreen' mt=1 direct=1 btn=1 slots=10 x=[0.4095] y=[0.4095] tsp_before='mutual:1, hover:0, cover:0, glove:0, stylus:0, palm:1, wet:1, prox:0, npm:1, lpm:0, test:0, flash:0, no_charger:0, wired_charger:1, wireless_charger:0, noise:0, supported_noise_mode:1, monitor_noise:0, cover_type:0, brush_mode:0, aod:0, aot:0spay:0, fod:0' tsp_after='mutual:1, hover:0, cover:0, glove:0, stylus:0, palm:1, wet:1, prox:0, npm:1, lpm:0, test:0, flash:0, no_charger:0, wired_charger:1, wireless_charger:0, noise:15, supported_noise_mode:1, monitor_noise:0, cover_type:0, brush_mode:0, aod:0, aot:0spay:0, fod:'
+== lock
+1
+1796777910 NUXEL_INPUT EVT lockscreen:boot-locked mode=pattern ts=1796777910065
+== failed
+  UNIT LOAD ACTIVE SUB DESCRIPTION
+
+0 loaded units listed.
+== procs
+no-mpv
+== crash
+0
+ 01:59:00 up 0 min,  0 user,  load average: 8.76, 2.40, 0.82
+== dmabuf
+0
+schema_version=1
+owner=nuxel-wl-fb
+pid=6033
+stage=LAUNCHER_DISPLAY_OWNER
+ui_writer=1
+reason=single_owner_takeover
+receipt=1796495380-ANIMATION_STOP_CONFIRMED-6033
+lock=/run/nuxel-fb-owner.lock
+boot_id=f19221b7-31ab-4af0-be74-5392c7b25e9b
+ts=1796495380

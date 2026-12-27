@@ -19,13 +19,13 @@
       "license": "GPL-3.0-or-later (Nuxel project)",
       "name": "NuxTore",
       "requires": [],
-      "sha256": "c9571d53927476463e70709bac7bed67a936b8711df1db6b4179e5bf263fa6e2",
+      "sha256": "daa6e80017f2e1d83e3c3acb002c9f62c95c89dab9f3dc6641d21b8defa97361",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "1FScGm5y9el2sPH0sEra2cWLKRI8gUWiXjIkO/NNKyugM8WE4XSHdi/g+Qc8HQmhjn5W6fKs1D0QU66tLd+ZDg=="
+        "value": "y+QQcSnIDUJZcY4HKWgfJa+BOo+yOHXwX2dtH/foUz/J8UpDPIqATjcOKo9680upAr/sjN8eNeq6q+81CXJqDw=="
       },
-      "size_bytes": 199521,
+      "size_bytes": 199532,
       "source": {
         "provenance": "built in this repository during beta finalization (A32 baseline); no external publisher, no network fetch",
         "type": "local-bundle",
@@ -128,13 +128,13 @@
       "license": "GPL-3.0-or-later (Nuxel project)",
       "name": "Authenticator",
       "requires": [],
-      "sha256": "9bb7a8f21a6fb49ffb55bf0ec107ea2d360abec4b26080c47647e91564148172",
+      "sha256": "6ecd1eaf6df666e2abea98869103df6d47f77fa2f1da1da0a233bed2fd518c00",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "GT4nXaPRsslSCvWRhXenKyRgEan28Ip+Ni57OuDIb+EL9ejLr3UscA/MYhD7ZDYRYxJ0kvIq4jk97vR+IrESAw=="
+        "value": "Lf2HyD5H/8wWOCqKdRttWlQo1xLEwUi/TQmOd/dWIOk2pVI8+NFPiLXeesUcEKh25VMAWAjdYlkBninDKyYCDw=="
       },
-      "size_bytes": 449466,
+      "size_bytes": 452745,
       "source": {
         "provenance": "Nuxel repository, beta finalization A33",
         "type": "local-bundle",
@@ -162,13 +162,13 @@
       "license": "GPL-3.0-or-later (Nuxel project)",
       "name": "Vault",
       "requires": [],
-      "sha256": "fb8775f0e9b6a8b576a8d6cf5ecf8fca7193d6311f5ea06a1f70100320a65889",
+      "sha256": "823887c1f320809444de4d5278c499b4a121269ee2f9a0280c1a8677bc41ed33",
       "signature": {
         "alg": "ed25519",
         "key_id": "nuxel-beta-dev-2026",
-        "value": "caIgMPq1h2JN6fO8CmEN58bFdnocDYksdgAPvj+2lVZ2G9Ed6zHGK7IpZTG9dZH5LwKjshjrWwaue2qkzZqNBw=="
+        "value": "kVBTZgAlNbc+90PFbNvjYo4Fnykbo1bEFdnUt0K2H1+ZWRn3qs9BHCIaKMhLDqVO2R1x3yY2SvL0QkfqjSkgCA=="
       },
-      "size_bytes": 454638,
+      "size_bytes": 455871,
       "source": {
         "provenance": "Nuxel repository, PWNAGE-63000",
         "type": "local-bundle",
@@ -431,8 +431,8 @@
       "license": "GPL-3.0-or-later (Nuxel project)",
       "name": "Unsigned Demo Package",
       "requires": [],
-      "sha256": "c9571d53927476463e70709bac7bed67a936b8711df1db6b4179e5bf263fa6e2",
-      "size_bytes": 199521,
+      "sha256": "daa6e80017f2e1d83e3c3acb002c9f62c95c89dab9f3dc6641d21b8defa97361",
+      "size_bytes": 199532,
       "source": {
         "provenance": "test fixture \u2014 no publisher claims, no signature",
         "type": "local-bundle",

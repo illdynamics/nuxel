@@ -2,22 +2,105 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.40-beta — PERF18O zero-copy ultrasmooth, persistent.** The compositor
-now presents through the built-in `native-decon` wlroots backend: Phoc owns
-the physical AMOLED directly and completes frames with a zero-copy
-compositor-to-panel swapchain (0 failed commits, 0 fence timeouts). The boot
-bootstrap is now restore-only so a cold boot can never silently downgrade a
-qualified graphics generation, and the EGL guardian fails closed on a missing
-or invalid manifest hash. `nuxel-gpu-status` truthfully reports `native-decon`
-zero-copy scanout, and Stremio's Flatpak is promoted off llvmpipe to the host
-kbase panfrost build (Mali-G76) through a staged GPU EGL set.
-See [`zc-report.md`](zc-report.md) and
-[`docs/performance/18d-zerocopy-break-the-wall/`](docs/performance/18d-zerocopy-break-the-wall/).
+**v0.9.90-beta — Bluetooth A2DP on a full-speed UART.** The BCM4375 HCI UART was stuck at the 115200 patchram speed (11.5 KB/s), starving stereo SBC A2DP (24–43 KB/s): the owner's JBL Charge 4 sounded sped up and hiccupped every 1.5–2 s. The helper now switches the controller to 3 Mbaud with the Broadcom `0xFC18` command after patchram and attaches H4 at that speed; see [`v0.9.81 release notes`](docs/release/0.9.81-btaudio-uart-speed.md).
+
+**v0.9.90-beta — NFC release candidate.** Adds the S3NRN82 NCI wake/re-power path, persistent AF_NFC APDU sessions, fail-closed NFC permissions, and the dedicated external Pixel HCE test pair. Physical Pixel RF acceptance and passive Type-2 tag acceptance remain explicitly open; see [`v0.9.90 release notes`](docs/release/0.9.90-nfc-release-candidate.md) and [`pwn-nfc-final-results.md`](reports/pwn-nfc-final/20261216T023212Z/pwn-nfc-final-results.md).
+
+**v0.9.80-beta — The Rotating Penguin: native Auto rotation + sensor-hub reliability.** Genuine accelerometer/gyroscope streaming through the BCM47752 SSP hub drives all four display orientations on the Samsung Galaxy S10+ without Android userspace. Measure-calibrated landscape mapping, binary Quick Settings Auto/Locked, seven advanced policies, application-scope restoration, shared GNSS-safe MCU ownership and freshness-aware recovery are complete; see [`v0.9.80 release notes`](docs/release/0.9.80-penguin-rotation.md).
+
+**v0.9.72-beta — release recovery.** Repairs false-green release skipping and allows candidate S10+ builds before physical capture, while publication still requires exact installed-image provenance. A candidate tag identifies source, not a completed release. See [`release recovery`](docs/release/0.9.72-resolve-recovery.md).
+
+**v0.9.71-beta — release pipeline hotfix on top of v0.9.70-beta
+(PenguBench-finalized v1.0.0 hardening).** The v0.9.70 `main` build never
+produced a release: the latest run hit the workflow's 6-hour job limit while
+compiling the PenGuru native runtime (llama.cpp under qemu-aarch64), because
+`build-runtime.sh`/`build-speech.sh` were hard-coded to `-j2`. v0.9.71 raises
+that to a bounded default (`min(nproc, 4)`, `NUXEL_BUILD_JOBS` override — CI
+passes `6`) and turns the per-job timeouts into explicit budgets (prepare 30m,
+build 6h, publish 60m) so the pipeline either completes or fails fast with a
+clear log. The device-side shipped features and benchmark results are exactly
+v0.9.70's; the only product-visible change is the version string, plus the
+re-signed NuxTore catalog that always accompanies a version bump. Because the
+running handset image is captured per-version, the release job's exact-bytes
+provenance gate for `v0.9.71-beta` stays red until the owner re-captures the
+installed image with `tools/release/capture-installed-image.sh` after flashing
+this build. See
+[`docs/release/0.9.71-pipeline-hotfix.md`](docs/release/0.9.71-pipeline-hotfix.md).
+
+**v0.9.70-beta — v1.0.0 release hardening on top of Mobile Stage 06/07
+Crystal Clear Penguin.** Carries the native VoLTE stack (RFC 4867
+octet-aligned AMR, 65-tap resampler, adaptive jitter/non-starving playout,
+DTX-aware PLC, RFC 4733 DTMF), two independent dialers — GNOME Calls (via the
+oFono facade) and Nuxel Phone (via Radio1) — sharing one native radio/media
+owner, ID-specific `AnswerCallById`/`HangupCallById`/`DialWithId` verbs, and
+the owner `nuxel-wonky-ringtone.wav` as the default incoming-call cue. On top:
+an honest lock-preset flow (strong-PIN gate only on the generic mode switch,
+swipe-only downgrade, pattern + fallback in one action), isolated
+Vault/Authenticator service-worker caches with validated encrypted envelopes
+and bounded archive resources, DECON IOVMM kernel patches rebased onto the
+pinned source, Book Player packaging aligned to 1.0.3, a fail-closed
+`release-preflight.yml` with re-signed NuxTore catalog and canonical app
+registry. Physical S10+ qualification of the hardening changes is still open.
+
+**This release adds the triple-sweep issue fixes:** the SSP native
+bring-up kernel series is de-duplicated against 0020 so `0023`/`0025`/`0026`
+apply cleanly in sorted order (the experimental kernel-side two-phase firmware
+downloader `0027` is documented as superseded and not applied by default); the
+top-level Makefile `assets`/`validate`/`ci` targets now fail closed instead of
+warn-and-skip a missing required script; and the GitHub Actions checkout/artifact
+pins are bumped from Node 20 (deprecated) to Node 24. See
+[`NUXEL-TRIPLE-SWEEP-ISSUES.md`](NUXEL-TRIPLE-SWEEP-ISSUES.md) for the full ledger.
+[`reports/S5000AP-07-TELEPHONY.md`](reports/S5000AP-07-TELEPHONY.md) and
+[`tools/s10plus/s5000ap-05/docs/VOICE_MEDIA_REPAIR_STAGE06.md`](tools/s10plus/s5000ap-05/docs/VOICE_MEDIA_REPAIR_STAGE06.md).
+
+**v0.9.70-beta** finalizes Operation Booming PenguBench Bizznizz Bossman — a
+native GPU/systems benchmark campaign on the physical Samsung Galaxy S10+
+(Exynos 9820, Mali-G76 MP12, Mesa Panfrost). The reusable runner lives under
+[`tools/benchmarks/`](tools/benchmarks/) with methodology in
+[`bench.md`](bench.md) / [`benchboss.md`](benchboss.md); the remaining
+qualification status is tracked in
+[`benchmarks/REMAINING-QUALIFICATION.md`](benchmarks/REMAINING-QUALIFICATION.md).
+No production graphics component was modified to obtain any score.
+
+Benchmark results and methodology: [scores.md](scores.md).
+
+**Historical — v0.9.47-beta, Operation Silent Penguin** (implementation shipped,
+performance gate failed): pre-lockscreen cinema/startup cue/preload poster
+removed with an idempotent, rollback-backed migration; three optimized reboots
+measured slower than the unchanged baseline, so it stayed unmerged; see
+[`docs/performance/20-silent-penguin/README.md`](docs/performance/20-silent-penguin/README.md).
+
+**Historical — v0.9.46-beta, Operation Penguin Phone Home** (independent GNOME
+Calls + Nuxel Phone over shared VoLTE backend, corrected mic capture lifecycle,
+speakerphone-first audio): GNOME Calls binds its dial to the real
+`/nuxel0/voicecallNN`, and `nuxel-callaudio-bridge` relays Speaker/Mute to
+`Radio1Control`. See
+[`reports/S5000AP-07-TELEPHONY.md`](reports/S5000AP-07-TELEPHONY.md).
+
+**v0.9.45-beta — Operation Penguin Post: instant native SMS, compose,
+contacts and sync.** Messages now surfaces its full action row (New / Sync
+Messages / Import SIM) that was previously hidden by a stray
+`gtk_widget_set_visible(head, FALSE)` — which is why the owner could not see
+the New Message, recipient-from-Contacts, or manual-number entry affordances.
+The native Radio1 SMS backend (radiod) is unchanged and already receives,
+decodes, deduplicates and persists incoming SMS (including alphanumeric 2FA
+senders such as DigiD and shortcodes) over the IMS transport, and owns the
+background desktop notification. This release adds a single native **Sync
+Messages** reconciliation action (shared by the button, a new pull-to-refresh
+gesture, and launch/resume auto-sync) with a truthful last-sync timestamp, and
+keeps Contacts recipient selection and manual telephone-number entry reachable
+through the restored New action. See
+[`docs/sms/sms-penguin-post.md`](docs/sms/sms-penguin-post.md).
+
+**v0.9.42-beta — PERF18V fully-accelerated native DMA-BUF, persistent
+ButterSmooth (historical).** The production Home surface (nuxel-pwa-host,
+GTK3/WebKitGTK 4.1) now submits real DMA-BUF buffers that the six-patch Phoc
+compositor imports, textures and presents through native DECON with zero
+SHM/unknown commits and zero import failures. Superseded by v0.9.45-beta. See
+[`zc-report.md`](zc-report.md).
 
 **v0.9.38-beta (historical)** — repaired the glvnd symlink drift with a
-fail-closed runtime guardian and reconciled `target_fps`. Superseded by
-v0.9.40-beta, which enables the native-decon zero-copy path that was previously
-blocked on `dev/dri`. See
+fail-closed runtime guardian and reconciled `target_fps`. Superseded by v0.9.42-beta. See
 [`docs/releases/v0.9.38-beta.md`](docs/releases/v0.9.38-beta.md).
 
 **v0.9.26-beta** — reconciles the `release/s10plus/gpu` SHA-256 checksums and
@@ -374,6 +457,12 @@ shim never invents coordinates, timestamps or accuracy. Satellite GNSS stays
 V4L2 node, and the Shannon modem has no ModemManager object. Those remain
 honestly blocked rather than simulated.
 
+**Camera status, 2026-12-17:** kernel #9 is running on the S10+ rev26, but
+the active device tree still exposes the vendor camera path. No native physical
+frame, processed preview, photo or microphone video is verified. Current
+readbacks, offline tests and the remaining boot/DT and owner gates are recorded
+in [the camera current-state ledger](pwn-cam-final-current-state.md).
+
 **PWNAGE-36000 live fixes were proven on the connected S10+ on 2026-10-28.**
 The ABOX boot-done hard-IRQ panic is patched and the rebuilt BOOT image stayed
 up for more than 11 minutes. HCIUART/H4 + `btattach` bring up `hci0`, the
@@ -678,8 +767,13 @@ scripts in `images/` and `kernel/`, not committed. To publish them on GitHub:
   source-to-image parity gates, creates the annotated `v<VERSION>` tag, and
   publishes a GitHub release explicitly marked **Latest** (the `-beta` tag and
   title keep the beta status). The sidebar therefore shows the newest release.
-  Tag pushes do not trigger the workflow; `main` is protected, so the release
+  Candidate tags are created after resolve, before the build; tag pushes do not trigger the workflow; `main` is protected, so the release
   route is a merged PR.
+  **Budget:** prepare 30 min, build 6 h per device, publish 60 min. The arm64
+  C/C++ builds (PenGuru whisper.cpp + llama.cpp, A34 userspace) run under qemu
+  binfmt with `NUXEL_BUILD_JOBS=6` (overridable); local runs default to
+  `min(nproc, 4)`. A `main` push that does not change `VERSION` is skipped
+  cheaply instead of rebuilding an already-released version.
   The S10+ build runs `images/s10plus/build-a25-boot.sh` (raw arm64 kernel with
   the repo-source initramfs embedded) plus the Fedora 43 ARM64 phone rootfs,
   which **compiles the current A34 TOUCHDOWN userspace and socket-activated
@@ -738,3 +832,12 @@ _Build the bunker first. Add the rave lights later._
 
 <!-- Reconciliation & code-size accuracy owned by the Repo state audit & doc reconciliation build group (briq-01-audit). Single source of truth for all measured counts: docs/repo-audit.md. -->
 
+
+---
+
+## PenguBench
+
+Benchmark results and methodology: [scores.md](scores.md).
+
+Campaign status and deferred categories:
+[benchmarks/REMAINING-QUALIFICATION.md](benchmarks/REMAINING-QUALIFICATION.md).

@@ -1,0 +1,2 @@
+total 0
+lrwxrwxrwx 1 root root 0 Dec 15 23:48 hci0 -> ../../devices/platform/10840000.uart/tty/ttySAC1/hci0

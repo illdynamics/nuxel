@@ -51,8 +51,10 @@ $CC "${CFLAGS[@]}" -Isrc -o test_ims_service tests/test_ims_service.c src/ims_se
 VOICE_CFLAGS=(-DNUXEL_AMR_STUB -D_GNU_SOURCE)
 $CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -o test_ims_voice tests/test_ims_voice.c src/ims_sip.c src/nv_items.c src/sdp.c src/amr_codec.c
 $CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_volte_call tests/test_volte_call.c tests/volte_peer.c src/call_manager.c src/ims_dialog.c src/rtp_media.c src/sdp.c src/amr_codec.c src/ims_sip.c src/nv_items.c
-$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -DNUXEL_AUDIO_RESAMPLE_TEST -o test_audio_call tests/test_audio_call.c src/audio_call.c src/rtp_media.c src/amr_codec.c
+$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -DNUXEL_AUDIO_RESAMPLE_TEST -o test_audio_call tests/test_audio_call.c src/audio_call.c src/rtp_media.c src/amr_codec.c -lm
 $CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_volte_rx tests/test_volte_rx_main.c tests/test_volte_rx.c src/rtp_media.c src/amr_codec.c src/sdp.c
+$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_dtmf tests/test_dtmf.c src/rtp_media.c src/amr_codec.c src/sdp.c
+$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_rtp_jb tests/test_rtp_jb.c src/rtp_media.c src/amr_codec.c src/sdp.c
 $CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_ims_voice_reg tests/test_ims_voice_reg.c src/ims_sip_tr.c src/ims_sip.c src/ims_sms.c src/nv_items.c src/ims_security.c
 $CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_ims_concurrency tests/test_ims_concurrency.c src/ims_sip_tr.c src/ims_sip.c src/ims_sms.c src/nv_items.c src/ims_security.c src/ims_dialog.c
 $CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_volte_auth tests/test_volte_auth.c tests/volte_peer.c src/call_manager.c src/ims_dialog.c src/rtp_media.c src/sdp.c src/amr_codec.c src/ims_sip.c src/nv_items.c
@@ -107,6 +109,9 @@ echo "=== run native call audio full-duplex state machine ==="
 ./test_audio_call
 echo "=== run RTP/RTCP receive path (reorder, loss, DTMF, RTCP) ==="
 ./test_volte_rx
+echo "=== run RFC 4733 telephone-event DTMF TX + SDP negotiation tests ==="
+./test_dtmf
+./test_rtp_jb
 echo "=== run truthful IMS voice capability REGISTER ==="
 ./test_ims_voice_reg
 echo "=== run REGISTER + SMS + INVITE coexistence ==="
@@ -152,7 +157,7 @@ $CLANG -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-r
 python3 tests/fuzz_sipc5.py ./test_sipc5_fmt_asan --asan --iters=3000
 
 # Both serialization directions, FSM, and NV/backup transactions.
-for suite in fmt_tx fmt_rx data_session rfs_nv efs_nv oes_cert fmt_sms sms_pdu sms_store sms_service fmt_call call_service mobile_data ims_service ims_pdn ims_init ims_security ims_sms ims_sip ims_iil ims_sip_tr ims_dreg4_stale401 ims_reg_peer ims_sdm ims_msisdn ims_voice volte_call audio_call volte_rx ims_voice_reg ims_concurrency volte_auth; do
+for suite in fmt_tx fmt_rx data_session rfs_nv efs_nv oes_cert fmt_sms sms_pdu sms_store sms_service fmt_call call_service mobile_data ims_service ims_pdn ims_init ims_security ims_sms ims_sip ims_iil ims_sip_tr ims_dreg4_stale401 ims_reg_peer ims_sdm ims_msisdn ims_voice volte_call audio_call volte_rx ims_voice_reg ims_concurrency volte_auth dtmf; do
     libs=()
     case "$suite" in
         mobile_data) sources=(src/mobile_data.c src/fmt_tx.c src/fmt_rx.c) ;;
@@ -186,6 +191,7 @@ for suite in fmt_tx fmt_rx data_session rfs_nv efs_nv oes_cert fmt_sms sms_pdu s
         ims_voice_reg) sources=(src/ims_sip_tr.c src/ims_sip.c src/ims_sms.c src/nv_items.c src/ims_security.c);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
         ims_concurrency) sources=(src/ims_sip_tr.c src/ims_sip.c src/ims_sms.c src/nv_items.c src/ims_security.c src/ims_dialog.c);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
         volte_auth) sources=(tests/volte_peer.c src/call_manager.c src/ims_dialog.c src/rtp_media.c src/sdp.c src/amr_codec.c src/ims_sip.c src/nv_items.c);tests=(-Itests);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
+        dtmf) sources=(src/rtp_media.c src/amr_codec.c src/sdp.c);tests=(-Itests);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
     esac
     "$CLANG" -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
         -fno-sanitize-recover=all -std=gnu11 -Isrc "${tests[@]:-}" "${extra[@]:-}" \

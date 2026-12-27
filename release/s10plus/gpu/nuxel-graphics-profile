@@ -19,9 +19,9 @@ Profiles are named for measured facts, not aspirations:
   gpu-rendered-dmabuf-presented Mali rendering + real DMA-BUF exchange
   fully-accelerated             DMA-BUF presentation *and* no CPU scanout copy
 
-The last two are unavailable on this kernel: CONFIG_DRM_VGEM is unset and there
-is no /dev/dri, so WebKit 2.54.1's Hardware transport (drmMainDevice()) cannot
-open.  This helper falls back loudly instead of mislabelling SHM as zero-copy.
+The last two require production qualification. VGEM is not a GPU render
+node; Kbase can use surfaceless EGL and a DRM-independent DMA-BUF protocol.
+This helper falls back loudly instead of mislabelling SHM as zero-copy.
 
 PWNAGE-60000 production rule: the measured GPU-SHM profile is the default for
 normal Home/Settings/WebKit.  A bounded, cached kbase EGL probe (or the
@@ -432,8 +432,12 @@ def profile_env(name, target="all", doc=None):
         if renderer not in VALID_GTK4:
             reasons.append("invalid gtk4 renderer %r; using cairo" % renderer)
             renderer = "cairo"
+        # A failed GPU probe or explicit software-safe profile must take
+        # precedence over the requested GTK4 renderer. Otherwise the old
+        # code removed LIBGL_ALWAYS_SOFTWARE and re-enabled GL on failure.
+        if software:
+            renderer = "cairo"
         env["GSK_RENDERER"] = "cairo" if renderer in ("cairo", "software") else renderer
-        env.pop("LIBGL_ALWAYS_SOFTWARE", None) if renderer not in ("cairo", "software") else None
     if reasons:
         env["NUXEL_GRAPHICS_FALLBACK_REASON"] = "; ".join(reasons)
     env["NUXEL_GRAPHICS_PROFILE_ACTIVE"] = name

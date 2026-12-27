@@ -17,7 +17,21 @@ cmake -S "$source_dir" -B "$source_dir/build" \
     -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8-a \
     -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_OPENMP=OFF \
     -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF
-cmake --build "$source_dir/build" --target llama -j "${NUXEL_BUILD_JOBS:-2}"
+# Job-count policy. The GitHub runner has several cores, but the arm64 userland
+# runs under qemu binfmt (not native), and C++ translation units under qemu are
+# memory-hungry. An unbounded "nproc" would oversubscribe RAM and get the OOM
+# killer invoked; the old hard-coded -j2 is what made the PenGuru runtime build
+# (llama.cpp) take hours and pushed the whole S10+ job past its 6h timeout
+# (run 48553832400, cancelled at 6h0m16s while still compiling). Default to
+# min(nproc, 4); the caller may override NUXEL_BUILD_JOBS (e.g. from CI).
+if [ -n "${NUXEL_BUILD_JOBS:-}" ]; then
+    jobs=$NUXEL_BUILD_JOBS
+else
+    jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 2)
+    [ "$jobs" -ge 4 ] 2>/dev/null && jobs=4
+    [ "$jobs" -ge 1 ] 2>/dev/null || jobs=2
+fi
+cmake --build "$source_dir/build" --target llama -j "$jobs"
 mkdir -p "$output"
 cp -a "$source_dir/build/bin/"*.so* "$output/"
 worker_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../runtime/llama_cpp" && pwd)

@@ -115,18 +115,14 @@ static int panel_attribute_write(const char *path, int value) {
     char buf[24];
     int n = snprintf(buf, sizeof buf, "%d\n", value);
     if (n <= 0 || n >= (int)sizeof buf) { close(fd); return -EINVAL; }
-    ssize_t off = 0;
-    while (off < n) {
-        ssize_t w = write(fd, buf + off, (size_t)(n - off));
-        if (w < 0) {
-            if (errno == EINTR) continue;
-            int e = -errno;
-            wlr_log_errno(WLR_ERROR, "DECON panel attribute write %s", path);
-            close(fd);
-            return e;
-        }
-        if (w == 0) { close(fd); return -EIO; }
-        off += w;
+    /* A sysfs store is one transaction: never submit a short-write suffix
+     * as a second attribute value. Retry only an interrupted transaction. */
+    ssize_t written;
+    do { written = write(fd, buf, (size_t)n); } while (written < 0 && errno == EINTR);
+    int error = written < 0 ? -errno : written != n ? -EIO : 0;
+    if (error) {
+        close(fd);
+        return error;
     }
     close(fd);
     return 0;
@@ -150,9 +146,10 @@ static void decon_pm_hold(void) {
 static bool decon_assert_on(struct decon_backend *b, const char *why) {
     decon_pm_hold();
     if (ioctl(b->fb, FBIOBLANK, FB_BLANK_UNBLANK) < 0) {
-        int saved = errno;
+        int error = errno;
+        b->panel_attr_errno = -error;
         wlr_log_errno(WLR_ERROR, "DECON unblank (%s)", why);
-        errno = saved;
+        errno = error;
         return false;
     }
     return true;
@@ -408,7 +405,7 @@ static int stats(void *data) {
             b->acquire_fences, b->synchronous_producers,
             n1, n5 / 5, p50_5, p95_5, p99_5,
             b->max_gap_ms,
-            b->powered?"true":"false", b->generation && !b->failed?"true":"false",
+            b->powered && !b->wake_pending && !b->failed?"true":"false", b->generation && !b->failed?"true":"false",
             b->wake_pending?"true":"false", b->failed?"true":"false");
         fclose(f); rename("/run/nuxel-zc-present.json.tmp", "/run/nuxel-zc-present.json");
     }
@@ -584,7 +581,8 @@ static void publish_power(struct decon_backend *b) {
         FILE *f = fopen(tmp, "we");
         if (!f) continue;
         fprintf(f, "DISPLAY_%s\ndisplay=%s\nowner=native-decon\nwake_pending=%d\n",
-            b->powered ? "ON" : "OFF", b->powered ? "on" : "off", b->wake_pending);
+            b->powered && !b->wake_pending && !b->failed ? "ON" : "OFF",
+            b->powered && !b->wake_pending && !b->failed ? "on" : "off", b->wake_pending);
         fclose(f); rename(tmp, paths[i]);
     }
 }

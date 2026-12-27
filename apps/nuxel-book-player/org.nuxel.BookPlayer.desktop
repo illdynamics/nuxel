@@ -1,0 +1,23 @@
+[Desktop Entry]
+Type=Application
+Name=Nuxel Book Player
+GenericName=Audiobook Player
+Comment=Native, privacy-friendly audiobook player for phones and desktops
+Exec=nuxel-bookplayer --import %U
+TryExec=nuxel-bookplayer
+Icon=org.nuxel.BookPlayer
+Terminal=false
+Categories=AudioVideo;Audio;Player;GTK;
+Keywords=audiobook;book;audio;player;listen;mpris;
+MimeType=audio/mpeg;audio/mp4;audio/x-m4a;audio/ogg;audio/opus;audio/flac;audio/x-wav;audio/aiff;audio/x-ms-wma;audio/x-matroska;x-scheme-handler/org.nuxel.BookPlayer;
+StartupNotify=true
+StartupWMClass=org.nuxel.BookPlayer
+Actions=play-pause;bookmark;
+
+[Desktop Action play-pause]
+Name=Play / Pause
+Exec=nuxel-bookplayer --play
+
+[Desktop Action bookmark]
+Name=Create bookmark
+Exec=nuxel-bookplayer --bookmark

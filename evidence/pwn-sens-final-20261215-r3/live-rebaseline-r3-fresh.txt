@@ -1,0 +1,35 @@
+# R3 FRESH REBASELINE (safe read-only) 2026-12-15T12:00:45Z
+boot_id=7d13c016-6180-4f02-98e6-f70dbf26cff5 (unchanged from R2/R3 - no reboot since)
+uname=Linux WIN-CLIENT 4.14.253-g73727632c863-dirty #6 SMP PREEMPT Sat Dec 5 17:06:22 CET 2026 aarch64
+VERSION=v0.9.69-beta
+uptime=2258s (~37 min)
+serialno=R58M75KDB2X, model=SM-G975F, bootloader=G975FXXSEFUL1
+
+SAFE sysfs (no side-effect nodes read):
+mcu_name=BCM47752KUB1G
+mcu_rev=BR0121080900,BR010
+mcu_test=NG,NG,NG
+enable=0
+enable_irq=0
+nuxel_hub_diag=mcu_probe=1 shutdown=1 resetting=1 sensor_state=0x3feff enable=0x0 shub_irq=443
+sensor_state=(empty)
+mcu_power=NODE ABSENT (DEVICE_ATTR defined but not in mcu_attrs[])
+accelerometer_sensor/raw_data=0,0,0  (IIO iio:device1)
+gyro_sensor/raw_data=0,0,0          (IIO iio:device4)
+GPS_PWR_EN=0
+
+device nodes: /dev/bbd_control (236,2) /dev/bbd_patch (236,3) /dev/bbd_sensor (236,1) /dev/bbd_urgent_patch (236,4) /dev/ttyBCM (10,91)
+holders: none on ttyBCM/bbd_control/bbd_sensor/bbd_patch
+
+services: orientationd=active+enabled, ssp-bridge=inactive+masked, gnss-lhd=inactive+disabled
+
+deployed native tools: nuxel_bbd_flash=ABSENT, nuxel_bbd_download=ABSENT, nuxel_bbd_host=ABSENT (deployment gap confirmed)
+nuxel-ssp-bridge present 13585 bytes
+nuxel-orientationd present 77415 bytes
+
+IIO SSP sensor devices:
+iio:device1 accelerometer_sensor, iio:device4 gyro_sensor, iio:device25 uncal_accel_sensor,
+iio:device5 uncal_gyro_sensor, iio:device6 interrupt_gyro_sensor
+
+Note: "shutdown=1 resetting=1" in nuxel_hub_diag are STALE flags caused by R2 reading mcu_reset
+(side-effect read triggers reset_mcu()). Not live device behavior. See sysfs-read-callback-audit.md.

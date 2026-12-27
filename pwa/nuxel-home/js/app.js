@@ -43,6 +43,183 @@ const NuxelKeyringRelay = (function () {
     return { attach: attach };
 }());
 
+// T1: full-glass sensor mirror for the Settings fingerprint enrollment flow.
+// The Settings iframe owns credential entry, backend job state and Cancel;
+// this layer positions the owner's fingerprint penguin on the physical QBT2000
+// sensor above all launcher chrome.  It consumes only geometry/state events
+// from the same-origin Settings frame and never advances progress itself.
+const NuxelFpGlassOverlay = (function () {
+    let active = false;
+    let frameSource = null;
+    function el(id) { return document.getElementById(id); }
+    function applyGeometry(g) {
+        const sensor = el('fp-glass-sensor');
+        if (!sensor || !g) return;
+        const vw = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 720);
+        const vh = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1520);
+        const left = Number.isFinite(Number(g.left_fraction)) ? Number(g.left_fraction) : 0.5;
+        const top = Number.isFinite(Number(g.top_fraction)) ? Number(g.top_fraction) : 0.88;
+        const wf = Number.isFinite(Number(g.width_fraction)) ? Number(g.width_fraction) : 0.60;
+        const hf = Number.isFinite(Number(g.height_fraction)) ? Number(g.height_fraction) : 0.20;
+        const w = Math.max(1, Math.min(vw * wf, vw * 0.66));
+        const h = Math.max(1, Math.min(vh * hf, 320));
+        sensor.style.left = (left * 100).toFixed(4) + '%';
+        sensor.style.top = (top * 100).toFixed(4) + '%';
+        sensor.style.width = Math.round(w) + 'px';
+        sensor.style.height = Math.round(h) + 'px';
+        sensor.dataset.geometry = JSON.stringify({
+            vw: vw, vh: vh, dpr: Number(window.devicePixelRatio || 1),
+            left_fraction: left, top_fraction: top,
+            width_fraction: wf, height_fraction: hf,
+            center_x: left * vw, center_y: top * vh,
+            panel_px: g.panel_px || { width: 1440, height: 3040 },
+        });
+    }
+    function applyState(st) {
+        const sensor = el('fp-glass-sensor');
+        const step = el('fp-glass-step');
+        const inst = el('fp-glass-instruction');
+        const detail = el('fp-glass-detail');
+        const term = el('fp-glass-terminal');
+        const prog = el('fp-glass-progress');
+        if (!sensor || !st) return;
+        if (st.operation === 'recognition') {
+            if (step) step.textContent = 'Verify fingerprint';
+            if (inst) inst.textContent = st.message || 'Waiting for the scanner';
+            if (detail) detail.textContent = 'Non-unlocking recognition';
+            if (prog) prog.hidden = true;
+            if (term) term.hidden = true;
+            sensor.dataset.fpVisual = ['waiting', 'acquiring', 'processing', 'matched', 'rejected', 'cancelled', 'timeout'].includes(st.visual) ? st.visual : 'unavailable';
+            sensor.dataset.fpVisible = document.hidden ? 'false' : 'true';
+            return;
+        }
+        if (step) step.textContent = st.type === 'touch' ? 'Touch the scanner'
+            : st.type === 'lift' ? 'Lift your finger'
+            : st.type === 'success' ? 'Enrollment complete'
+            : st.type === 'error' ? 'Enrollment stopped'
+            : st.type === 'retry' ? 'Try again' : 'Secure sensor session';
+        if (inst) inst.textContent = st.type === 'touch' ? 'Touch and hold the scanner'
+            : st.type === 'lift' ? 'Lift your finger'
+            : st.type === 'success' ? 'Fingerprint enrolled'
+            : st.type === 'error' ? 'Enrollment not completed'
+            : st.type === 'retry' ? 'Touch was not accepted'
+            : (st.message || 'Secure sensor session');
+        if (detail) detail.textContent = st.type === 'touch'
+            ? 'Keep your finger on the physical QBT2000 sensor until instructed to lift.'
+            : st.type === 'lift' ? 'The secure sensor accepted this touch. Lift and wait.'
+            : st.type === 'success' ? 'The secure service confirmed a genuine enrollment.'
+            : st.type === 'retry' ? (st.message || 'Lift and try again using the QBT2000 scanner.')
+            : (st.message || 'Follow the physical QBT2000 scanner.');
+        sensor.dataset.state = st.type === 'state' ? '' : (st.type || '');
+        // Blue Pulse (presentation only): map the Settings-owned genuine
+        // backend-derived event onto the .nuxel-fp-pulse visual lifecycle.
+        // Never manufactures acquisition/contact/match locally.
+        const fpVisual = st.type === 'touch' ? 'acquiring'
+          : st.type === 'lift' ? 'processing'
+          : st.type === 'success' ? 'matched'
+          : st.type === 'error' ? 'rejected'
+          : st.type === 'retry' ? 'rejected'
+          : st.type === 'cancelled' ? 'cancelled'
+          : st.type === 'timeout' ? 'timeout'
+          : 'ready';
+        sensor.dataset.fpVisual = fpVisual;
+        sensor.dataset.fpVisible = 'true';
+        if (term) {
+            if (st.type === 'success') {
+                term.hidden = false; term.className = 'fp-glass-terminal success';
+                term.textContent = 'Fingerprint enrolled in secure storage. Production unlock remains disabled until separately qualified.';
+            } else if (st.type === 'error') {
+                term.hidden = false; term.className = 'fp-glass-terminal error';
+                term.textContent = st.message || 'Enrollment did not complete. Your existing PIN is unchanged.';
+            } else if (st.type === 'cancelled') {
+                term.hidden = false; term.className = 'fp-glass-terminal';
+                term.textContent = 'Enrollment cancelled. Nothing was enrolled.';
+            } else {
+                term.hidden = true; term.textContent = '';
+            }
+        }
+        const p = st.progress;
+        if (prog && Number.isFinite(Number(p)) && Number(p) >= 0 && Number(p) <= 100) {
+            prog.hidden = false;
+            const fill = el('fp-glass-progress-fill');
+            if (fill) fill.style.width = Math.max(0, Math.min(100, Math.round(Number(p)))) + '%';
+            const lbl = el('fp-glass-progress-label');
+            if (lbl) lbl.textContent = Math.round(Number(p)) + '%';
+        } else if (prog) {
+            prog.hidden = true;
+        }
+    }
+    function open() {
+        const o = el('fp-glass-overlay');
+        if (!o) return;
+        active = true;
+        o.hidden = false;
+        document.documentElement.classList.add('fp-glass-locked');
+        try { if (window.NuxelImmersive && window.NuxelImmersive.setImmersive) window.NuxelImmersive.setImmersive(true); } catch (e) {}
+        try { if (window.nuxel && window.nuxel.setImmersive) window.nuxel.setImmersive(true); } catch (e) {}
+    }
+    function close() {
+        const o = el('fp-glass-overlay');
+        active = false;
+        frameSource = null;
+        if (o) o.hidden = true;
+        const sensor = el('fp-glass-sensor');
+        if (sensor) {
+          try {
+            sensor.dataset.state = '';
+            sensor.dataset.fpVisual = 'unavailable';
+            sensor.dataset.fpVisible = 'false';
+          } catch (e) {}
+        }
+        document.documentElement.classList.remove('fp-glass-locked');
+        // Returning to normal app chrome is a restartable launcher state.
+        try { if (window.NuxelImmersive && window.NuxelImmersive.setImmersive) window.NuxelImmersive.setImmersive(false); } catch (e) {}
+        try { if (window.nuxel && window.nuxel.setImmersive) window.nuxel.setImmersive(false); } catch (e) {}
+    }
+    function accepts(source) {
+        // Only the registered foreground app iframe may drive the mirror.
+        const session = window.nuxel && window.nuxel.appSession;
+        if (!session || session.state !== 'ACTIVE' || !session.frame || !session.frame.contentWindow) return false;
+        if (source !== session.frame.contentWindow) return false;
+        try {
+            const f = session.frame;
+            if (f.hidden || f.__nuxelBackgrounded) return false;
+            const ok = /\/nuxel-apps\/settings\//.test(f.src || '') || f.dataset.nuxelAppId === 'nuxel-settings';
+            return ok;
+        } catch (e) { return false; }
+    }
+    window.addEventListener('message', function (event) {
+        if (event.origin !== window.location.origin || !event.data) return;
+        const data = event.data;
+        if (data.type === 'nuxel-fp-overlay') {
+            if (!accepts(event.source)) return;
+            frameSource = event.source;
+            if (data.open) { open(); applyGeometry(data.geometry); }
+            else close();
+            return;
+        }
+        if (data.type === 'nuxel-fp-overlay-geometry') {
+            if (!active || event.source !== frameSource) return;
+            applyGeometry(data.geometry);
+            return;
+        }
+        if (data.type === 'nuxel-fp-overlay-state') {
+            if (!active || event.source !== frameSource) return;
+            applyState(data.state || {});
+        }
+    });
+    window.addEventListener('resize', function () {
+        if (!active) return;
+        try {
+            const frame = window.nuxel && window.nuxel.appSession && window.nuxel.appSession.frame;
+            if (frame && frame.contentWindow) {
+                frame.contentWindow.postMessage({ type: 'nuxel-fp-overlay-redraw' }, window.location.origin);
+            }
+        } catch (e) {}
+    });
+    return { close: close, active: function () { return active; } };
+}());
+
 class NuxelHome {
     constructor() {
         this.initialized = false;
@@ -62,6 +239,7 @@ class NuxelHome {
         this._suppressBackUntil = 0;
         this._backBusy = false;
         this._backRequestId = 0;
+        this._suspendNonce = 0;
         this._backApplyGeneration = 0;
         this._pwaBackStrikes = 0;
         this._fgInvisibleCount = 0;
@@ -313,6 +491,45 @@ class NuxelHome {
         } catch (e) { /* a cross-origin or torn-down frame is ignored */ }
     }
 
+    _retireCameraPreviewAfterSuspend(app, frame) {
+        // WebKit can keep the multipart preview request alive after the iframe
+        // clears its image URL.  Home owns this background event, but the
+        // iframe must first process nuxel:suspend (suspended=true / stopStream)
+        // or a stale policy tick could re-attach the preview after the helper
+        // was retired.  The Camera Web app acknowledges suspend with a nonce;
+        // retire only after the ack (bounded), then kill the MJPEG helper.
+        if (!app || app.id !== 'org.nuxel.CameraPWA') return;
+        const retire = () => {
+            this._httpBridge('POST', '/api/v1/camera/live/retire-home',
+                { app_id: 'org.nuxel.Home' }, 4000).then(result => {
+                if (!result || result.success !== true)
+                    this._inputTrace('camera-preview-retire failed');
+            });
+        };
+        const win = frame && frame.contentWindow;
+        if (!win || typeof win.postMessage !== 'function') { retire(); return; }
+        const nonce = 's' + (++this._suspendNonce);
+        let settled = false;
+        const finish = () => {
+            if (settled) return;
+            settled = true;
+            window.removeEventListener('message', onMessage, true);
+            retire();
+        };
+        const onMessage = (event) => {
+            if (event.source !== win || event.origin !== window.location.origin) return;
+            const doc = event.data;
+            if (!doc || doc.type !== 'nuxel:suspend-ack' || doc.nonce !== nonce) return;
+            finish();
+        };
+        window.addEventListener('message', onMessage, true);
+        try {
+            win.postMessage({ type: 'nuxel:suspend', reason: 'background', nonce: nonce },
+                window.location.origin);
+        } catch (e) { finish(); return; }
+        setTimeout(finish, 800);
+    }
+
     _backgroundForegroundApp(replacing = false) {
         const { app, frame } = this.appSession;
         if (!app || this.appSession.state === 'CLOSED') return false;
@@ -324,6 +541,11 @@ class NuxelHome {
         // document.visibilitychange alone was not delivered while the parent
         // lockscreen covered a still-ACTIVE iframe (measured 136% CPU).
         this._notifyAppFrame('nuxel:suspend', 'background');
+        // The enrollment mirror belongs to the foreground Settings session.
+        // Once that session is backgrounded or replaced it must never stay
+        // painted on the glass: close it here so Home can never be trapped.
+        try { NuxelFpGlassOverlay.close(); } catch (e) {}
+        this._retireCameraPreviewAfterSuspend(app, frame);
         // A native application owns a separate top-level Wayland surface, not a
         // DOM iframe.  Home/lock must only MINIMIZE it: calling
         // _closeAppSurface() retired the launcher session (and a Terminal PTY)
@@ -379,6 +601,38 @@ class NuxelHome {
                 Promise.resolve(host.action('force-redraw')).catch(() => {});
             }
         } catch (e) {}
+        return true;
+    }
+
+    // OPERATION XXXVIII A73/27000: open Nuxel Settings on a named tab
+    // (Quick Settings Location long-press).  Launches or resumes the Settings
+    // surface then posts the tab selection to its frame; the Settings PWA
+    // selects the tab exactly as if the user clicked it.
+    openSettingsTab(tab) {
+        const app = (window.appRegistry && window.appRegistry.getApp)
+            ? window.appRegistry.getApp('nuxel-settings') : null;
+        if (!app) return false;
+        const deliver = () => {
+            const surface = this.appSurfaces.get(app.id);
+            const target = surface && surface.frame;
+            if (!target || !target.contentWindow) return false;
+            try {
+                target.contentWindow.postMessage({ type: 'nuxel:open-settings-tab', tab: tab || 'location' },
+                                                 window.location.origin);
+                return true;
+            } catch (e) { return false; }
+        };
+        const existing = this.appSurfaces.get(app.id);
+        if (existing && existing.frame) {
+            this._resumeApp(app);
+            deliver();
+            return true;
+        }
+        try { window.appRegistry.launchApp(app.id); } catch (e) { return false; }
+        let tries = 0;
+        const timer = setInterval(() => {
+            if (deliver() || ++tries > 60) clearInterval(timer);
+        }, 100);
         return true;
     }
 
@@ -517,7 +771,7 @@ class NuxelHome {
 
     _finishBootSplash() {
         // PWNAGE-90000: an ordinary owner-requested launcher reload is NOT a
-        // boot.  It must never replay the boot animation, preload cover,
+        // boot.  It must never replay the boot animation,
         // power-menu overlay or the dark-blue splash rectangle.  reloadLauncher
         // leaves a one-shot sessionStorage marker for exactly this transition.
         let launcherReload = false;
@@ -528,14 +782,13 @@ class NuxelHome {
         if (launcherReload) {
             const splash = document.getElementById('boot-splash');
             if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
-            const cover = document.getElementById('preload-cover');
-            if (cover) { cover.hidden = true; cover.style.display = 'none'; }
+
             document.querySelectorAll('.nuxel-reboot-overlay, #nuxel-reboot-overlay, .toast').forEach((el) => {
                 try { el.remove(); } catch (e) {}
             });
             try { document.documentElement.classList.remove('nuxel-boot-os'); } catch (e) {}
-            this._preloadCoverDone = true;
-            document.body.classList.add('ready', 'preload-ready');
+
+            document.body.classList.add('ready');
             this._inputTrace('reload:clean-document-first-frame');
             return;
         }
@@ -559,7 +812,7 @@ class NuxelHome {
                 const splash = document.getElementById('boot-splash');
                 if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
                 hide();
-                this._holdPreloadCover();
+
                 return;
             }
         } catch (e) { /* URLSearchParams unavailable: fall through to normal path */ }
@@ -582,124 +835,6 @@ class NuxelHome {
         });
         video.addEventListener('error', hide);
         setTimeout(hide, 12000);
-    }
-
-    /* PWNAGE-36000: hold the opaque first-frame cover until the mpv preload
-       overlay has actually presented a frame.  The native controller writes
-       /run/nuxel/preload-cinema.overlay; the session exposes it as the
-       same-origin preload-status.json.  States:
-         starting -> keep waiting
-         covered  -> reveal the real lockscreen underneath the video
-         fallback/done -> reveal the lockscreen (fail-open)
-       A 15 s poll deadline and a 15 s hard stop make a missing/stuck marker
-       harmless; the early controller waits for launcher_ready before it maps
-       mpv, so this cover is what hides WebKit until the video is on top. */
-    _holdPreloadCover() {
-        if (this._preloadCoverDone) return;
-        const cover = document.getElementById('preload-cover');
-        if (!cover) return;
-        const started = Date.now();
-        let revealing = false;
-        const reveal = (why) => {
-            if (this._preloadCoverDone || revealing) return;
-            revealing = true;
-            preloadLockscreen().then(() => new Promise((resolve) => {
-                const raf = window.requestAnimationFrame || ((fn) => setTimeout(fn, 0));
-                raf(() => raf(resolve));
-            })).then(() => {
-                if (this._preloadCoverDone) return;
-                this._preloadCoverDone = true;
-                document.body.classList.add('preload-ready');
-                try { console.log('[Nuxel] preload cover released: ' + why); } catch (e) {}
-            });
-        };
-        // The preloading clip is composited ABOVE this WebView.  When mpv exits
-        // the panel shows whatever WebKit last painted, so the lockscreen
-        // wallpaper/lockhead must already be decoded.  Waiting for a real image
-        // decode here is what removes the black/white frame between the MP4 and
-        // the lockscreen; it is bounded and never blocks first paint.
-        const preloadLockscreen = () => new Promise((resolve) => {
-            const urls = ['/assets/nuxel-lockscreen.jpg', '/assets/nuxel-lockhead.png',
-                          '/assets/nuxel-connection-mode.png', '/assets/nuxel-file-transfer.png'];
-            let left = urls.length;
-            const done = () => { if (--left <= 0) resolve(); };
-            urls.forEach((src) => {
-                const img = new Image();
-                img.onload = () => {
-                    if (img.decode) img.decode().then(done, done);
-                    else done();
-                };
-                img.onerror = done;
-                img.src = src;
-                if (img.complete && img.naturalWidth) {
-                    if (img.decode) img.decode().then(done, done); else done();
-                }
-            });
-            setTimeout(resolve, 2500);
-        });
-        const endpoint = new URL('preload-status.json', window.location.href);
-        const timeoutMs = 15000;
-        // The controller can publish "covered" before this document has even
-        // committed (mpv maps first, the PWA loads a few hundred ms later).
-        // Releasing on the first poll then exposed the lockscreen while the
-        // video was still compositing.  Hold the poster frame for a short
-        // bounded grace period so the first video frames are on the panel.
-        const minHoldMs = 1400;
-        let backoffMs = 100;
-        let statusMissingSince = 0;
-        const schedule = (fn, delayMs) => {
-            if (this._preloadCoverDone) return;
-            setTimeout(fn, delayMs);
-        };
-        const poll = () => {
-            if (this._preloadCoverDone) return;
-            const elapsed = Date.now() - started;
-            endpoint.searchParams.set('_', String(Date.now()));
-            fetch(endpoint.toString(), { cache: 'no-store' })
-                .then((r) => {
-                    if (!r || !r.ok) {
-                        // The status document is missing (404) or the server is
-                        // not serving it.  This is not a slow controller, so a
-                        // stale/misrouted docroot must not hold the opaque boot
-                        // poster up for the whole timeout.  A few seconds is
-                        // enough to cover a normal session-start race.
-                        if (!statusMissingSince) statusMissingSince = Date.now();
-                        if (Date.now() - statusMissingSince >= 4000) reveal('status-missing');
-                        return null;
-                    }
-                    statusMissingSince = 0;
-                    return r.json();
-                })
-                .then((doc) => {
-                    if (this._preloadCoverDone) return;
-                    backoffMs = 100;
-                    const terminal = doc && (doc.state === 'fallback' || doc.state === 'done');
-                    const covered = doc && doc.state === 'covered';
-                    if (terminal) { reveal('marker:' + doc.state); return; }
-                    if (covered) {
-                        if (elapsed < minHoldMs) {
-                            schedule(poll, Math.min(100, minHoldMs - elapsed));
-                            return;
-                        }
-                        reveal('marker:covered');
-                        return;
-                    }
-                    if (elapsed >= timeoutMs) { reveal('timeout'); return; }
-                    schedule(poll, 100);
-                })
-                .catch(() => {
-                    if (!statusMissingSince) statusMissingSince = Date.now();
-                    if (Date.now() - statusMissingSince >= 6000) { reveal('status-unavailable'); return; }
-                    if (elapsed >= timeoutMs) { reveal('timeout-fetch-error'); return; }
-                    // A missing status file (404) or fetch error is the common
-                    // warm-boot case. Back off instead of hammering nuxel-web
-                    // every 100 ms while the hard timeout still bounds the cover.
-                    backoffMs = Math.min(1000, Math.max(100, backoffMs * 2));
-                    schedule(poll, backoffMs);
-                });
-        };
-        poll();
-        setTimeout(() => reveal('hard-timeout'), 15000);
     }
 
     async _registerServiceWorker() {
@@ -775,6 +910,11 @@ class NuxelHome {
         document.addEventListener('pwa:open', (event) => {
             const { app, url } = event.detail;
             this._openPwa(app, url);
+        });
+
+        // Deep link into a Settings tab (Quick Settings Location long-press).
+        document.addEventListener('nuxel:open-settings-tab', (event) => {
+            if (event && event.detail && event.detail.tab) this.openSettingsTab(event.detail.tab);
         });
 
         // Handle native launch events
@@ -945,6 +1085,18 @@ class NuxelHome {
 
     _openPwa(app, url) {
         console.log(`Opening PWA: ${app.name} at ${url}`);
+        /* A live deploy can replace a PWA's JavaScript while the launcher page
+           stays alive.  The shared service worker revalidates code, but the
+           existing iframe document keeps its old scripts and closures.  Append
+           a per-launch freshness token for local apps so the foreground
+           document is always loaded from the server, never the prior page. */
+        try {
+            if (app && app.type === 'pwa' && url && /^(\/|https?:\/\/127\.0\.0\.1(:\d+)?\/)/.test(url)) {
+                const u = new URL(url, window.location.origin);
+                if (!u.searchParams.has('fresh')) u.searchParams.set('fresh', String(Date.now()));
+                url = /^https?:/.test(url) ? u.href : (u.pathname + u.search + u.hash);
+            }
+        } catch (e) { /* keep the original URL if parsing fails */ }
         // A deep link, manifest shortcut or late startup callback must never
         // build an app surface over the lockscreen.  The user can launch it
         // again after the boot unlock, which always lands on Home.
@@ -986,6 +1138,7 @@ class NuxelHome {
         const frame = document.createElement('iframe');
         frame.src = url;
         frame.className = 'pwa-frame';
+        frame.dataset.nuxelAppId = app.id;
         frame.setAttribute('title', app.name);
         frame.style.cssText = `
             position: fixed !important;
@@ -1708,6 +1861,7 @@ class NuxelHome {
 
     home() {
         if (this._isLocked()) return;
+        try { NuxelFpGlassOverlay.close(); } catch (e) {}
         /* Backing the phone apps reaches Home with appSession already CLOSED
          * (and can retain a stale `app`).  Finalize first: the overlay's
          * dismiss handler zeroes the app, then the /home below minimizes the
@@ -1795,7 +1949,12 @@ class NuxelHome {
         if (this.components.search && this.components.search.isOpen) this.components.search.close();
         if (this.components.qs && this.components.qs.isOpen) this.components.qs.close();
         if (window.launcher) { window.launcher.closeDrawer(); window.launcher.exitEditMode(); }
-        if (window.recents) window.recents.toggle('system-nav');
+        if (!window.recents) return;
+        if (window.recents.isOpen) { window.recents.close('system-nav'); return; }
+        // Recents lives in Home's WebKit surface, behind external Wayland apps.
+        this._backgroundForegroundApp();
+        this.home();
+        if (!this._isLocked()) window.recents.open('system-nav');
     }
 
     _isLocked() { return !!(this.lockscreen && this.lockscreen.isLocked()); }
@@ -1834,6 +1993,8 @@ class NuxelHome {
     }
 
     _lock(reason) {
+        try { NuxelFpGlassOverlay.close(); } catch (e) {}
+        const authorityAlreadyLocked = reason === 'provider-authority';
         this._clearDisplayOffLock();
         this._lockStateEpoch = (this._lockStateEpoch || 0) + 1;
         // An explicit new lock is not a stale post-unlock redraw.
@@ -1860,7 +2021,7 @@ class NuxelHome {
         // Persist the authoritative locked state in the root bridge; the JS
         // overlay is only the presentation of that decision.
         try {
-            if (window.NuxelSecurityLock && window.NuxelSecurityLock.lock) {
+            if (!authorityAlreadyLocked && window.NuxelSecurityLock && window.NuxelSecurityLock.lock) {
                 const epoch = this._lockStateEpoch;
                 this._lockWritePending = true;
                 Promise.resolve(window.NuxelSecurityLock.lock(reason || 'screen-lock')).then((st) => {
@@ -1890,7 +2051,9 @@ class NuxelHome {
         const host = window.NuxelHost;
         if (host && host.available && typeof host.action === 'function') {
             Promise.resolve(host.action('force-redraw')).catch(() => {});
-            Promise.resolve(host.action('screen-off')).catch(() => {});
+            // A provider-authority observation is presentation only. The
+            // panel may have just woken to show authentication; do not blank it.
+            if (!authorityAlreadyLocked) Promise.resolve(host.action('screen-off')).catch(() => {});
         }
     }
 
@@ -2480,7 +2643,7 @@ class NuxelHome {
         // PWNAGE-90000: one explicit reload lifecycle.  Mark the reload (so the
         // new document does not replay boot chrome), synchronously retire every
         // transient overlay that belongs to the old document, release input
-        // capture, hide the opaque preload cover, then reload after one frame.
+        // capture, then reload after one frame.
         try { window.sessionStorage.setItem('nuxel:launcher-reload', String(Date.now())); } catch (e) {}
         try {
             this._dismissKeyboard();
@@ -2489,8 +2652,7 @@ class NuxelHome {
         try {
             document.querySelectorAll('#nuxel-reboot-overlay, .nuxel-reboot-overlay, #boot-splash, .toast, .pwa-app-status')
                 .forEach((el) => { try { el.remove(); } catch (e) {} });
-            const cover = document.getElementById('preload-cover');
-            if (cover) { cover.hidden = true; cover.style.display = 'none'; }
+
             if (window.NuxelImmersive) window.NuxelImmersive.reset();
             if (document.exitPointerLock) document.exitPointerLock();
             if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
@@ -2752,6 +2914,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     } catch (e) {}
     window.nuxel = new NuxelHome();
+    try { window.nuxelHome = window.nuxel; } catch (e) {}
     /* Same-origin PWA iframes (and hardware-button remapping) resolve the
        launcher controller through window.root in the Nuxel builds.  The
        native host's `launch <id>` hook runs window.appRegistry.launchApp(),

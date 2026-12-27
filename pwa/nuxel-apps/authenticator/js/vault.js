@@ -24,6 +24,7 @@
   var VERSION = 1;
   var DEFAULT_ITERATIONS = 250000;
   var MIN_ITERATIONS = 100000;
+  var MAX_ITERATIONS = 2000000;
   var ALGORITHMS = ['SHA1', 'SHA256', 'SHA512'];
   var MIN_SECRET_BYTES = 10;      // RFC 4226 recommends >= 128 bits; 10 bytes is the practical floor
   var WEAK = ['password', '12345678', 'qwertyui', 'letmein1', 'iloveyou', 'nuxel', 'authenticator'];
@@ -80,6 +81,7 @@
     var v = checkPassphrase(pass);
     if (!v.ok) throw new Error('passphrase refused: ' + v.problems.join(', '));
     var iterations = Math.max(MIN_ITERATIONS, opts.iterations || DEFAULT_ITERATIONS);
+    if (!Number.isSafeInteger(iterations) || iterations > MAX_ITERATIONS) throw new Error('invalid KDF iterations');
     var salt = randomBytes(16);
     var key = await deriveKey(pass, salt, iterations);
     var env = {
@@ -106,15 +108,32 @@
     return out;
   }
 
+  function validateEnvelope(env) {
+    if (!env || env.schema !== SCHEMA) throw new Error('not a ' + SCHEMA + ' envelope');
+    if (Object.prototype.hasOwnProperty.call(env, 'accounts') || Object.prototype.hasOwnProperty.call(env, 'secrets')) {
+      throw new Error('import refused: the file contains plaintext secrets — only encrypted vaults may be imported');
+    }
+    if (!env.kdf || !Number.isSafeInteger(env.kdf.iterations) ||
+        env.kdf.iterations < MIN_ITERATIONS || env.kdf.iterations > MAX_ITERATIONS) {
+      throw new Error('KDF iterations outside the supported range');
+    }
+    if (env.version !== VERSION || env.kdf.name !== 'PBKDF2' || env.kdf.hash !== 'SHA-256' ||
+        !env.cipher || env.cipher.name !== 'AES-256-GCM') throw new Error('unsupported vault format');
+    function decodeField(value, min, max) {
+      if (typeof value !== 'string' || value.length > Math.ceil(max / 3) * 4 ||
+          !/^[A-Za-z0-9+/]+={0,2}$/.test(value) || value.length % 4 !== 0) throw new Error('invalid vault encoding');
+      var decoded = unb64(value);
+      if (decoded.length < min || decoded.length > max || b64(decoded) !== value) throw new Error('invalid vault field');
+      return decoded;
+    }
+    decodeField(env.kdf.salt, 16, 16);
+    decodeField(env.cipher.iv, 12, 12);
+    decodeField(env.cipher.ct, 16, 16 * 1024 * 1024);
+    return env;
+  }
+
   async function unlock(env, pass) {
-    if (!env || env.schema !== SCHEMA) throw new Error('not a Nuxel authenticator vault');
-    if (Object.prototype.hasOwnProperty.call(env, 'accounts')) {
-      throw new Error('this file contains PLAINTEXT accounts — refused (import only encrypted vaults)');
-    }
-    if (!env.kdf || !env.cipher || !env.cipher.iv || !env.cipher.ct) throw new Error('vault envelope is incomplete');
-    if (env.kdf.iterations < MIN_ITERATIONS) {
-      throw new Error('vault uses only ' + env.kdf.iterations + ' KDF iterations (minimum ' + MIN_ITERATIONS + ')');
-    }
+    validateEnvelope(env);
     var key = await deriveKey(pass, unb64(env.kdf.salt), env.kdf.iterations);
     var pt;
     try {
@@ -125,7 +144,10 @@
       throw new Error('cannot unlock: the passphrase did not authenticate this vault (or the file was modified)');
     }
     var doc = JSON.parse(new TextDecoder().decode(pt));
-    return { key: key, accounts: Array.isArray(doc.accounts) ? doc.accounts : [] };
+    if (!doc || !Array.isArray(doc.accounts) || doc.accounts.some(function (a) {
+      return !a || typeof a.id !== 'string' || !validateAccount(a).ok;
+    })) throw new Error('invalid decrypted account data');
+    return { key: key, accounts: doc.accounts };
   }
 
   /* ---------------- account model ---------------- */
@@ -145,7 +167,7 @@
     var digits = Number(a && a.digits || 6);
     if ([6, 8].indexOf(digits) === -1) problems.push('digits must be 6 or 8');
     var period = Number(a && a.period || 30);
-    if (!(period >= 15 && period <= 120)) problems.push('period must be between 15 and 120 seconds');
+    if (!Number.isInteger(period) || !(period >= 15 && period <= 120)) problems.push('period must be between 15 and 120 seconds');
     return { ok: problems.length === 0, problems: problems, algorithm: alg, digits: digits, period: period, secret: secret };
   }
 
@@ -195,13 +217,7 @@
   function importEnvelope(text) {
     var doc;
     try { doc = JSON.parse(text); } catch (e) { throw new Error('import failed: not JSON'); }
-    if (!doc || doc.schema !== SCHEMA) throw new Error('import failed: not a ' + SCHEMA + ' envelope');
-    if (Object.prototype.hasOwnProperty.call(doc, 'accounts') || Object.prototype.hasOwnProperty.call(doc, 'secrets')) {
-      throw new Error('import refused: the file contains plaintext secrets — only encrypted vaults may be imported');
-    }
-    if (!doc.cipher || !doc.cipher.ct) throw new Error('import failed: envelope has no ciphertext');
-    if (doc.kdf && doc.kdf.iterations < MIN_ITERATIONS) throw new Error('import refused: KDF iterations below the minimum');
-    return doc;
+    return validateEnvelope(doc);
   }
 
   // The in-app self test: RFC 6238 Appendix B vectors, computed with the same

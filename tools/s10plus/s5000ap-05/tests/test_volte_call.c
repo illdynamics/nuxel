@@ -111,6 +111,8 @@ static int h_media_fd(void *u, const struct rtp_addr *local, const char *ifname)
 }
 
 static unsigned h_setup_seq;
+/* Optional full-IMPI override for the Contact user-part regression test. */
+static const char *contact_user_override;
 
 static int h_stale_fd = -1;
 static struct sockaddr_in h_stale_addr;
@@ -171,7 +173,7 @@ static void h_setup(struct harness *h, bool amr_wb)
     snprintf(user, sizeof user, "20408000000%04u", ++h_setup_seq);
     snprintf(impu, sizeof impu, "sip:%s@ims.mnc008.mcc204.3gppnetwork.org", user);
     cfg.dialog.impu = impu;
-    cfg.dialog.contact_user = user;
+    cfg.dialog.contact_user = contact_user_override ? contact_user_override : user;
     cfg.dialog.local_ip = "127.0.0.1";
     cfg.dialog.local_port = h->sip_port;
     cfg.dialog.home_domain = "ims.mnc008.mcc204.3gppnetwork.org";
@@ -393,16 +395,21 @@ static void test_outgoing_established(void)
         CHECK((pkt[0] >> 6) == 2);
         CHECK((pkt[1] & 0x7f) == 98);
     }
-    /* The client receives peer RTP too (AMR-NB, 12.2 mode). */
-    uint8_t out[64] = { 0x03, 0x7f };  /* ToC FT=0.. wait: use a valid ToC for mode 0 */
-    out[0] = 0xf0;  /* CMR=15 (none) */
-    out[1] = amr_rfc4867_toc(AMR_KIND_NB, 0, true);  /* 4.75 kbit/s, 13 octets */
-    for (unsigned i = 0; i < 13; i++) out[2 + i] = (uint8_t)i;
-    uint8_t rtp[64];
-    size_t rn = 0;
-    CHECK(rtp_media_amr_packet(RTP_CODEC_AMR_NB, 98, 1, 20, 0x12345678, out, 15, true,
-                               rtp, sizeof rtp, &rn));
-    CHECK(peer_rtp_send(&h->peer, rtp, rn));
+    /* The client receives several peer RTP packets (AMR-NB, 12.2 kbit/s mode 7):
+     * enough to satisfy the 3-frame playout prime and emit decoded speaker
+     * frames.  Sequence/timestamp advance by one frame each. */
+    for (unsigned k = 0; k < 4; k++) {
+        uint8_t out[64];
+        out[0] = 0xf0;  /* CMR=15 (none) */
+        out[1] = amr_rfc4867_toc(AMR_KIND_NB, 7, true);  /* 12.2 kbit/s, 31 speech octets */
+        for (unsigned i = 0; i < 31; i++) out[2 + i] = (uint8_t)(i + k);
+        uint8_t rtp[64];
+        size_t rn = 0;
+        CHECK(rtp_media_amr_packet(RTP_CODEC_AMR_NB, 98, (uint16_t)(1 + k),
+                                   20 + 160u * k, 0x12345678, out, 33, k == 0,
+                                   rtp, sizeof rtp, &rn));
+        CHECK(peer_rtp_send(&h->peer, rtp, rn));
+    }
     /* Also send an RTCP RR so the client's RTCP RX path runs. */
     uint8_t rr[32] = { 0x81, 201, 0, 7, 0, 0, 0, 1 };
     CHECK(peer_rtp_send(&h->peer, rr, sizeof rr));
@@ -575,7 +582,21 @@ static void test_incoming_answer_and_bye(void)
         "To: %s\r\nCall-ID: %s\r\nCSeq: 1 INVITE\r\nContent-Length: 0\r\n\r\n",
         h->sip_port, peer_port(&h->peer), "ack", to, cid);
     CHECK(peer_send_to(&h->peer, ack, strlen(ack), "127.0.0.1", h->sip_port));
-    for (unsigned i = 0; i < 5; i++) h_step(h);
+    /* The ACK is a single loopback UDP datagram. A tight 5-iteration drain can
+     * run before the kernel has queued it, especially under -O2 when the loop
+     * executes in microseconds; that made this scenario deterministically miss
+     * the IMS_EV_ANSWERED transition and report CM_CONNECTING instead of
+     * CM_ACTIVE. Wait, bounded, until the state actually flips (or 400 steps
+     * = 8 s equivalent expire), matching the established-incoming scenario. */
+    bool became_active = false;
+    for (unsigned i = 0; i < 400 && !became_active; i++) {
+        h_step(h);
+        became_active = (cm_state_of(h->cm, id) == CM_ACTIVE);
+        /* h_step drains the SIP socket non-blocking; yield to the kernel so
+         * the loopback ACK datagram is actually queued before we retry. */
+        if (!became_active) usleep(1000);
+    }
+    CHECK(became_active);
     CHECK(cm_state_of(h->cm, id) == CM_ACTIVE);
     CHECK(h->ring_on == 0);
 
@@ -612,6 +633,89 @@ static void test_incoming_answer_and_bye(void)
             if (!strncmp((char *)x.data, "SIP/2.0 200", 11)) got200bye = true;
     }
     CHECK(got200bye);
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 0);
+    const struct cm_call_info *le = cm_last_ended(h->cm);
+    CHECK(le && le->direction == CM_DIR_INCOMING);
+    h_teardown(h); free(h);
+}
+
+/* Remote CANCEL before the owner answers: the offered call must be released
+ * (IMS_EV_INCOMING_CANCELLED), the ring must stop, and no stale offered leg
+ * may remain. Regresses the "incoming call could not be answered" family. */
+static void test_incoming_cancel_before_answer(void)
+{
+    struct harness *hp = calloc(1, sizeof *hp); CHECK(hp != NULL); if (!hp) return;
+    struct harness *h = hp;
+    h_setup(h, false);
+    test_reset();
+    char roffer[512];
+    int ro = snprintf(roffer, sizeof roffer,
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio %u RTP/AVP 98\r\na=rtpmap:98 AMR/8000/1\r\na=fmtp:98 octet-align=1;mode-set=0,7\r\n"
+        "a=ptime:20\r\na=sendrecv\r\n", peer_rtp_port(&h->peer));
+    char inv[4096];
+    build_incoming_invite(inv, sizeof inv, h->sip_port, peer_port(&h->peer),
+                          peer_rtp_port(&h->peer), "peer-cancel-1", "Carol",
+                          "sip:+31633333333@ims.test", roffer, (size_t)ro);
+    CHECK(peer_send_to(&h->peer, inv, strlen(inv), "127.0.0.1", h->sip_port));
+    struct cm_call_info info[CM_MAX_CALLS];
+    for (unsigned i = 0; i < 400 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
+        h_drain_sip(h);
+        h_step(h);
+    }
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    if (cm_list(h->cm, info, CM_MAX_CALLS) != 1) { h_teardown(h); free(h); return; }
+    CHECK(info[0].direction == CM_DIR_INCOMING && info[0].state == CM_INCOMING);
+    CHECK(h->ring_on == 1);
+    struct peer_msg x; while (h_next_sip(h, &x)) {}
+    /* CANCEL the INVITE transaction before any 2xx. */
+    char cancel[1024];
+    snprintf(cancel, sizeof cancel,
+        "CANCEL sip:204080000000001@127.0.0.1:%u SIP/2.0\r\n"
+        "Via: SIP/2.0/UDP 127.0.0.1:%u;branch=z9hG4bKpeercancel\r\n"
+        "Max-Forwards: 70\r\nFrom: %s\r\nTo: %s\r\nCall-ID: peer-cancel-1\r\n"
+        "CSeq: 1 CANCEL\r\nContent-Length: 0\r\n\r\n",
+        h->sip_port, peer_port(&h->peer), "", "");
+    CHECK(peer_send_to(&h->peer, cancel, strlen(cancel), "127.0.0.1", h->sip_port));
+    for (unsigned i = 0; i < 200; i++) h_step(h);
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 0);
+    CHECK(h->ring_on == 0);
+    h_teardown(h); free(h);
+}
+
+/* Local hangup after the owner answered but before the carrier ACK arrived:
+ * the dialog is in CM_CONNECTING, not ACTIVE. Hangup must send BYE (not a
+ * spurious 486/CANCEL) and the call must be released. */
+static void test_incoming_local_hangup_connecting(void)
+{
+    struct harness *hp = calloc(1, sizeof *hp); CHECK(hp != NULL); if (!hp) return;
+    struct harness *h = hp;
+    h_setup(h, false);
+    test_reset();
+    char offer[1024];
+    int on = snprintf(offer, sizeof offer,
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio %u RTP/AVP 98\r\na=rtpmap:98 AMR/8000/1\r\na=fmtp:98 octet-align=1;mode-set=0,2,4,7\r\n"
+        "a=ptime:20\r\na=sendrecv\r\n", peer_rtp_port(&h->peer));
+    char inv[4096];
+    build_incoming_invite(inv, sizeof inv, h->sip_port, peer_port(&h->peer),
+                          peer_rtp_port(&h->peer), "peer-hangup-conn-1", "Dave",
+                          "sip:+31644444444@ims.test", offer, (size_t)on);
+    CHECK(peer_send_to(&h->peer, inv, strlen(inv), "127.0.0.1", h->sip_port));
+    struct cm_call_info info[CM_MAX_CALLS];
+    for (unsigned i = 0; i < 400 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
+        h_drain_sip(h);
+        h_step(h);
+    }
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    if (cm_list(h->cm, info, CM_MAX_CALLS) != 1) { h_teardown(h); free(h); return; }
+    CHECK(info[0].state == CM_INCOMING);
+    unsigned id = info[0].id;
+    CHECK(cm_answer(h->cm, id));
+    CHECK(cm_state_of(h->cm, id) == CM_CONNECTING);
+    /* No ACK is sent: the call sits in CM_CONNECTING. Hangup must BYE. */
+    CHECK(cm_hangup(h->cm, id));
+    for (unsigned i = 0; i < 200; i++) h_step(h);
     CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 0);
     const struct cm_call_info *le = cm_last_ended(h->cm);
     CHECK(le && le->direction == CM_DIR_INCOMING);
@@ -1037,12 +1141,53 @@ static void test_voice_capable_gate(void)
     h_teardown(h); free(h);
 }
 
+
+/* Regression: the dialog Contact MUST carry only the user-part of the IMPI,
+ * never "sip:user@domain@ip:port".  This mirrors the historical defect where
+ * the full private identity (IMPI, including its @domain) was passed as the
+ * Contact user-part.  The dialog engine must strip it regardless of caller. */
+static void test_contact_user_part(void)
+{
+    struct harness *hp = calloc(1, sizeof *hp); CHECK(hp != NULL); if (!hp) return;
+    struct harness *h = hp;
+    /* Force the full-IMPI form as the Contact user-part (the historical bug). */
+    contact_user_override = "204080000009999@ims.mnc008.mcc204.3gppnetwork.org";
+    h_setup(h, false);
+    contact_user_override = NULL;
+    test_reset();
+    CHECK(cm_dial(h->cm, "+31612345678", h->now));
+    struct peer_msg inv = {{0}, 0};
+    bool got = false;
+    for (unsigned i = 0; i < 50 && !got; i++) {
+        h_step(h);
+        if (h_next_sip(h, &inv) && !strncmp((char *)inv.data, "INVITE ", 7)) got = true;
+    }
+    CHECK(got);
+    if (got) {
+        const char *cl = strstr((char *)inv.data, "\r\nContact:");
+        CHECK(cl != NULL);
+        if (cl) {
+            /* The Contact must contain the bare user followed by @ip, and must
+             * NOT contain a second '@domain' between user and IP. */
+            const char *user_at = strstr((char *)inv.data, "204080000009999@");
+            CHECK(user_at != NULL);
+            /* A malformed Contact would be "sip:204080000009999@ims...@127.0.0.1". */
+            bool malformed = strstr((char *)inv.data,
+                                    "204080000009999@ims.mnc008.mcc204.3gppnetwork.org") != NULL;
+            CHECK(!malformed);
+        }
+    }
+    h_teardown(h); free(h);
+}
+
 int main(int argc, char **argv)
 {
     struct { const char *name; void (*run)(void); } tests[] = {
         { "outgoing",  test_outgoing_established },
         { "multi",     test_multi_call_incoming },
         { "answer",    test_incoming_answer_and_bye },
+        { "cancel-in",  test_incoming_cancel_before_answer },
+        { "hangup-conn", test_incoming_local_hangup_connecting },
         { "established", test_incoming_established },
         { "reject",    test_incoming_reject },
         { "busy",      test_outgoing_busy },
@@ -1050,6 +1195,7 @@ int main(int argc, char **argv)
         { "emergency", test_emergency_refused_locally },
         { "duplicate", test_duplicate_invite_no_duplicate_call },
         { "gate",      test_voice_capable_gate },
+        { "contact",   test_contact_user_part },
         { "pai",       test_incoming_pai_preferred },
         { "route",     test_audio_route_confirmed },
     };

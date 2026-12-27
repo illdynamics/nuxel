@@ -78,7 +78,6 @@ UNIT_SOURCES = [
     "services/nuxel-session/systemd/nuxel-button-manager.service",
     "services/nuxel-animation/systemd/nuxel-animation.service",
     "services/nuxel-performance/systemd/nuxel-perf-tune.service",
-    "services/nuxel-preload-cinema/nuxel-preload-cinema.service",
     "services/nuxel-console/systemd/nuxel-console.service",
     "images/s10plus/nuxel-firstlight.service",
     "shell/nuxel-camera-portal/systemd/nuxel-camera-portal.service",
@@ -152,9 +151,6 @@ PROVISIONED_NOT_ENABLED = {
     "nuxel-firstlight.service":
         "initramfs owns first light and explicitly retires the rootfs diagnostic "
         "painter before switch_root; keep the unit for exclusive maintenance only",
-    "nuxel-preload-cinema.service":
-        "PWNAGE-36000: the phone session launches the early controller; "
-        "the system unit is a manual fallback, not a second boot owner",
     "nuxel-console.service":
         "the live console has exactly ONE owner: the initramfs-started "
         "/opt/nuxel/nuxel-console already holds /run/nuxel-console.lock before "

@@ -33,6 +33,11 @@ Environment=NUXEL_IMS_VOICE=1
 # Native call audio shares PipeWire (which exclusively owns the ABOX PCMs) via
 # the Nuxel session Pulse/PipeWire server; direct ALSA on hw:0,1 is EBUSY.
 Environment=XDG_RUNTIME_DIR=/run/nuxel-wayland
+# Stage 06/07 speakerphone scope: default call audio to the built-in LOUDSPEAKER
+# (the only earpiece-free route validated this release). The earpiece receiver
+# is deferred; the owner can still switch via GNOME Calls' Speaker button or
+# Radio1Control SetAudioRoute, which the backend truthfully confirms.
+Environment=NUXEL_CALL_DEFAULT_ROUTE=speaker
 Environment=PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native
 ExecStart=/usr/libexec/nuxel/nuxel-radiod
 RuntimeDirectory=nuxel-radio

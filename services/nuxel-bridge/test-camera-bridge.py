@@ -166,6 +166,29 @@ def main() -> int:
             bridge.resolve_capability("camera:capture"): "always",
             bridge.resolve_capability("camera:preview"): "always"}
         jpeg = b"\xff\xd8\xff\xe0" + b"REALJPEGBYTES" * 64
+        # A missing privacy provider must deny even an explicitly granted app.
+        saved_provider = bridge.privacy_provider
+        try:
+            bridge.privacy_provider = None
+            unavailable = bridge.json.loads(svc.CameraCapture(
+                "org.nuxel.Camera", "photo", "image/jpeg", ""))
+            check(unavailable.get("error_code") == "CAMERA_PRIVACY_BLOCKED",
+                  "missing privacy provider fails closed")
+            check(bridge.json.loads(svc.CameraStatus("org.nuxel.Camera")).get("privacy_blocked") is True,
+                  "missing privacy provider reports blocked status")
+            check(len(svc.media.list()) == 0, "missing privacy provider writes no capture")
+            class BrokenPrivacy:
+                @staticmethod
+                def camera_capture_blocked():
+                    raise RuntimeError("privacy policy unavailable")
+            bridge.privacy_provider = BrokenPrivacy()
+            unavailable = bridge.json.loads(svc.CameraCapture(
+                "org.nuxel.Camera", "photo", "image/jpeg", ""))
+            check(unavailable.get("error_code") == "CAMERA_PRIVACY_BLOCKED",
+                  "privacy provider exception fails closed")
+        finally:
+            bridge.privacy_provider = saved_provider
+
         cap = bridge.json.loads(svc.CameraCapture("org.nuxel.Camera", "photo", "image/jpeg",
                                                    base64.b64encode(jpeg).decode()))
         check(cap.get("success") is True, "granted capture succeeds")
@@ -188,7 +211,24 @@ def main() -> int:
 
         # 4. video gets honest .webm extension (never mis-extensioned)
         webm = b"\x1a\x45\xdf\xa3" + b"WEBM" * 64
-        vcap = bridge.json.loads(svc.CameraCapture("org.nuxel.Camera", "video", "video/webm",
+        blocked = bridge.json.loads(svc.CameraCapture("org.nuxel.Camera", "video", "video/webm",
+                                                      base64.b64encode(webm).decode()))
+        check(blocked.get("error_code") == "MICROPHONE_BLOCKED", "camera grant cannot authorize a mic")
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        svc.capability_grants["org.nuxel.Camera"]["microphone"] = "always"
+        privacy = bridge.privacy_provider
+        privacy.MIC_DOC = os.path.join(root, "microphone.json")
+        with open(privacy.MIC_DOC, "w") as fh:
+            json.dump({"enabled": True}, fh)
+        def pactl(argv):
+            output = {"get-default-source": "test-mic", "get-source-mute": "Mute: no",
+                      "list": "1\ttest-mic\tmodule-alsa"}
+            return SimpleNamespace(returncode=0, stdout=output[argv[1]])
+        with patch.object(privacy, "_run", pactl):
+            dev = json.loads(svc.CameraRecordingSource("org.nuxel.Camera"))
+            check(dev["device"] == "test-mic", "permitted default input is selected")
+            vcap = bridge.json.loads(svc.CameraCapture("org.nuxel.Camera", "video", "video/webm;codecs=vp8,opus",
                                                     base64.b64encode(webm).decode()))
         check(vcap.get("success") is True and vcap["capture"]["id"].endswith(".webm"),
               "video/webm saves as .webm")

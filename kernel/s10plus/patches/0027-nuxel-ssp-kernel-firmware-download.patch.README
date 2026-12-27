@@ -1,0 +1,37 @@
+# 0027 — SSP kernel-side two-phase firmware downloader (EXPERIMENTAL — not deployment-ready)
+
+STATUS: Experimental / superseded. This patch is intentionally left optional and
+is NOT part of the deployment-ready kernel patch series. It is superseded by the
+native bridge + userspace downloader path (0023 + 0025 + 0026 + tools/s10plus/
+ssp-native), and it must NOT be flashed as-is.
+
+Why it is not applied by the default build:
+
+1. It duplicates content already added by 0023/0025/0026 (bbd.c peer includes,
+   bbd_nuxel_peer_*(), nuxel_ssp_register_data(), nuxel_ssp_bringup_hw(), the
+   regulator_force_disable cold-cycle, and the phase-1 ROM sync). Because those
+   patches now apply cleanly (see 0023-nuxel-ssp-native-bringup-reconciled.patch
+   README for the de-duplication), 0027's overlapping hunks CONFLICT on purpose.
+   The build wrapper therefore logs a WARN and continues (it has no .required
+   sidecar). This is the intended behaviour: do NOT mark it .required.
+
+2. It contains a known same-thread mutex re-acquisition hazard in the
+   bbd_do_transfer() failure path (mutex_lock(&data->pending_mutex) is taken
+   again without a prior unlock), which can hang the SSP worker. See
+   pwn-ssp/99_SSP_DEEP_AUDIT.md section "Important newly surfaced code risks".
+
+3. Its kernel-side phase-2 MemoryWrite/StartScratchApp/ServiceStart downloader
+   has not been validated against live hardware (no recorded kernel build or
+   physical BCM47752 firmware download). The verified architecture keeps the
+   phase-2 record dispatch in the userspace native downloader and only the
+   phase-1 ROM sync in-kernel (0026).
+
+Reference: pwn-ssp/99_SSP_DEEP_AUDIT.md (dated 2026-11-22) — "0027 full kernel
+download — Experimental not deployment-ready patch — Duplicate earlier changes,
+significant error-path risks, no recorded kernel build/physical validation ...
+0027 must NOT be flashed as-is."
+
+If the kernel-side downloader is ever revived, first fix the mutex lock order,
+make the parser fail-closed on truncated/invalid F-records, use a bounded large
+allocation strategy, re-resolve ACK sequence state per transaction, and re-split
+so it layers incrementally on top of 0023/0025/0026 without re-declaring symbols.
