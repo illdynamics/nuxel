@@ -56,6 +56,8 @@ static inline void INIT_DELAYED_WORK(struct delayed_work *w, void (*f)(struct wo
 static inline struct work_struct *to_delayed_work(struct delayed_work *w) { return &w->work; }
 static inline void schedule_work(struct work_struct *w) { w->armed++; w->func(w); }
 static inline void schedule_delayed_work(struct delayed_work *w, unsigned long d) { w->work.armed++; w->delay = d; w->work.func(&w->work); }
+static inline bool cancel_delayed_work_sync(struct delayed_work *w) { bool armed = w->work.armed != 0; w->work.armed = 0; return armed; }
+static inline bool cancel_work_sync(struct work_struct *w) { bool armed = w->armed != 0; w->armed = 0; return armed; }
 #define container_of(ptr, type, member) ((type *)((char *)(ptr) - offsetof(type, member)))
 
 struct mutex { int v; };

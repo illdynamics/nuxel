@@ -1,8 +1,9 @@
+
 From: Nuxel <nuxel@localhost>
 Subject: [PATCH] nfc: s3fwrn5: S3NRN82 duplicate-init guard, bounded setup
  and interrupt-storm recovery
 
-measured regression (boot 429386ff, kernel #5, reports/pwn-nfc-final/
+Measured regression (boot 429386ff, kernel #5, reports/pwn-nfc-final/
 20261215T212827Z/02-nci-core-reset-init-success.md): every NFC dev-up
 performed the controller bring-up twice.  nci_open_device() (net/nfc/nci/
 core.c) sends CORE_RESET + CORE_INIT through s3fwrn5_nci_open()/
@@ -34,33 +35,88 @@ sleep.  That is a duplicate initialisation of the same controller state.
   exit path.
 - net/nfc/nci/core.c: nci_open_device() rejects a call while NCI_INIT is
   already set (-EALREADY), so two openers cannot duplicate the bring-up.
-- net/nfc/nci/ntf.c: an unhandled proprietary notification (the S3NRN82
+  It also clears the per-session response tracking flags.  rsp.c records
+  CORE_RESET_RSP and CORE_INIT_RSP status into ndev->core_reset_rsp_ok and
+  core_init_rsp_ok so post_setup can distinguish a controller that already
+  completed the pair from a cold part.
+- net/nfc/ntf.c: an unhandled proprietary notification (the S3NRN82
   emits 0x6f 0x3f 0x01 0x8{1,2,3}: GID 0xf / OID 0x3f) is logged with
   pr_info_ratelimited instead of pr_err per frame.  No semantics are
   assigned to those notifications.
+- drivers/nfc/s3fwrn5/core.c: close() clears the per-session post_setup
+  flags so a later DEV_UP takes a fresh bounded session.  The post-failure
+  cooldown gate (s3fwrn5_setup_suppressed) is applied to a userspace
+  open in s3fwrn5_nci_open(), so a daemon cannot re-open the controller
+  during the backoff window or after the retry budget is spent.
+- Compile fixes verified against the pinned Linux 4.14.253 tree with
+  GCC 15 (arm64): S3FWRN5_CORE_RESET_RETRY_MS and S3FWRN5_AUTOSTART_DEFAULT
+  are defined in core.c (i2c.c's S3FWRN5_BOARD_VEN_WAIT_MS is private to
+  that translation unit), and the new log lines use info->pdev (a
+  struct device *, not &info->pdev->dev).
 
 Signed-off-by: Nuxel <nuxel@localhost>
 ---
+diff --git a/drivers/nfc/s3fwrn5/core.c b/drivers/nfc/s3fwrn5/core.c
+index faf47dc90..f39a67008 100644
 --- a/drivers/nfc/s3fwrn5/core.c
 +++ b/drivers/nfc/s3fwrn5/core.c
-@@ -25,6 +25,10 @@
+@@ -25,6 +25,17 @@
  #include "firmware.h"
  #include "nci.h"
  
 +/* NUXEL (S3NRN82): duplicate-init guard + bound for the post_setup CORE_RESET burst. */
 +#define S3FWRN5_POST_SETUP_TAKEOVER_MAX	1
 +#define S3FWRN5_CORE_RESET_RETRIES	2
++/* NUXEL: rail settling wait used between CORE_RESET attempts (matches i2c.c). */
++#define S3FWRN5_CORE_RESET_RETRY_MS	20
++/* NUXEL: boot-time NFC bring-up is opt-in; see the autostart module param. */
++#define S3FWRN5_AUTOSTART_DEFAULT	0
++
++struct s3fwrn5_info;
++static bool s3fwrn5_setup_suppressed(struct s3fwrn5_info *info, int *rc);
 +
  #define S3FWRN5_NFC_PROTOCOLS  (NFC_PROTO_JEWEL_MASK | \
  				NFC_PROTO_MIFARE_MASK | \
  				NFC_PROTO_FELICA_MASK | \
-@@ -188,8 +192,45 @@
+@@ -132,6 +143,19 @@ static int s3fwrn5_nci_open(struct nci_dev *ndev)
+ 	struct s3fwrn5_info *info = nci_get_drvdata(ndev);
+ 	enum s3fwrn5_mode mode = s3fwrn5_get_mode(info);
+ 
++	/*
++	 * NUXEL (S3NRN82): rate limit a userspace-triggered re-open while the
++	 * controller is in a post-failure cooldown or its retry budget is
++	 * exhausted (previously the daemon could hammer CORE_RESET/CORE_INIT
++	 * back to back).  A single-shot open after the cooldown is allowed.
++	 */
++	{
++		int rc;
++
++		if (s3fwrn5_setup_suppressed(info, &rc))
++			return rc;
++	}
++
+ 	/*
+ 	 * NUXEL: nfc0 is opened again for every post_setup retry.  The part is
+ 	 * then already in NCI mode inside a held session; that is not EBUSY.
+@@ -151,6 +175,11 @@ static int s3fwrn5_nci_close(struct nci_dev *ndev)
+ {
+ 	struct s3fwrn5_info *info = nci_get_drvdata(ndev);
+ 
++	/* NUXEL (S3NRN82): a new NFC_CMD_DEV_UP starts a new NCI session. */
++	mutex_lock(&info->mutex);
++	info->post_setup_done = false;
++	info->post_setup_reset_done = false;
++	mutex_unlock(&info->mutex);
+ 	s3fwrn5_set_wake(info, false);
+ 	s3fwrn5_set_mode(info, S3FWRN5_MODE_COLD);
+ 
+@@ -188,7 +217,44 @@ static int s3fwrn5_nci_send(struct nci_dev *ndev, struct sk_buff *skb)
  static int s3fwrn5_nci_post_setup(struct nci_dev *ndev)
  {
  	struct s3fwrn5_info *info = nci_get_drvdata(ndev);
 -	int ret, i;
 +	int ret, i, takeover = 0;
- 
++
 +	/*
 +	 * NUXEL (S3NRN82): single-owner post_setup.
 +	 *
@@ -97,11 +153,10 @@ Signed-off-by: Nuxel <nuxel@localhost>
 +			S3FWRN5_POST_SETUP_TAKEOVER_MAX);
 +		return 0;
 +	}
-+
+ 
  	if (info->force_fw_update) {
  		/*
- 		 * NUXEL (S3NRN82): hold the rail and the 26 MHz reference
-@@ -209,17 +250,17 @@
+@@ -209,17 +275,17 @@ static int s3fwrn5_nci_post_setup(struct nci_dev *ndev)
  		s3fwrn5_set_wake(info, true);
  	} else {
  		/*
@@ -129,7 +184,7 @@ Signed-off-by: Nuxel <nuxel@localhost>
  	}
  
  	/*
-@@ -231,40 +272,51 @@
+@@ -231,40 +297,51 @@ static int s3fwrn5_nci_post_setup(struct nci_dev *ndev)
  	 * hsi2c bus.  Report the real state instead of faking a retry.
  	 */
  	if (s3fwrn5_get_mode(info) != S3FWRN5_MODE_NCI) {
@@ -178,7 +233,7 @@ Signed-off-by: Nuxel <nuxel@localhost>
 -		msleep(1000);
 +			 "CORE_RESET retry %d/%d failed: %d\n",
 +			 i + 1, S3FWRN5_CORE_RESET_RETRIES, ret);
-+		msleep(S3FWRN5_BOARD_VEN_WAIT_MS);
++		msleep(S3FWRN5_CORE_RESET_RETRY_MS);
  	}
 -	if (ret < 0) {
 -		dev_err(&info->ndev->nfc_dev->dev,
@@ -201,7 +256,7 @@ Signed-off-by: Nuxel <nuxel@localhost>
  out:
  	if (info->force_fw_update)
  		s3fwrn5_session_end(info);
-@@ -272,12 +324,61 @@
+@@ -272,12 +349,61 @@ static int s3fwrn5_nci_post_setup(struct nci_dev *ndev)
  }
  
  /*
@@ -268,7 +323,7 @@ Signed-off-by: Nuxel <nuxel@localhost>
  static int s3fwrn5_nci_dev_up(struct nci_dev *ndev)
  {
  	struct nfc_dev *nfc_dev = ndev->nfc_dev;
-@@ -295,60 +396,136 @@
+@@ -295,60 +421,139 @@ static int s3fwrn5_nci_dev_up(struct nci_dev *ndev)
  	return ret;
  }
  
@@ -291,7 +346,7 @@ Signed-off-by: Nuxel <nuxel@localhost>
 +	}
 +	mutex_unlock(&info->mutex);
 +}
- 
++
 +/*
 + * NUXEL: refuse a bring-up that would be a duplicate or too soon after a
 + * failure.  Returns true (and the error code) when the caller must stop.
@@ -312,26 +367,26 @@ Signed-off-by: Nuxel <nuxel@localhost>
 +	mutex_unlock(&info->mutex);
 +
 +	if (suppressed)
-+		dev_info_ratelimited(&info->pdev->dev,
++		dev_info_ratelimited(info->pdev,
 +			"NUXEL: NFC bring-up suppressed after %d failed attempt(s) (%d)\n",
 +			info->setup_failures, *rc);
 +	return suppressed;
 +}
-+
+ 
  static void s3fwrn5_nci_setup_work(struct work_struct *work)
  {
  	struct s3fwrn5_info *info = container_of(work, struct s3fwrn5_info,
  						 setup_work);
 -	int ret;
 +	int ret, probe = 0;
- 
++
 +	if (!s3fwrn5_autostart) {
-+		dev_info(&info->pdev->dev,
++		dev_info(info->pdev,
 +			 "NUXEL: boot-time NFC bring-up disabled (autostart=0); "
 +			 "the controller is brought up on the first NFC_CMD_DEV_UP\n");
 +		return;
 +	}
-+
+ 
  	/*
 -	 * NUXEL (S3NRN82): this runs from a workqueue, never from probe.  The
 -	 * controller is still in bootloader mode here; the NCI open performs
@@ -339,10 +394,7 @@ Signed-off-by: Nuxel <nuxel@localhost>
 -	 * CORE_INIT.  Firmware lives in /vendor/firmware, mounted by the NCI
 -	 * firmware loader at open time.  If the part is not ready yet (power
 -	 * rail settling after boot), retry with backoff instead of giving up.
-+	 * Duplicate-init guard: one attempt at a time, and once the budget is
-+	 * spent the work item is inert until the controller is re-opened by
-+	 * userspace (a new probe/remove cycle resets it).
- 	 */
+-	 */
 -	/*
 -	 * NUXEL: bootloader readiness handshake for nfc0, on the workqueue
 -	 * (a GET_BOOTINFO + S3NRN82 bootinfo check).  Advisory only.
@@ -354,7 +406,13 @@ Signed-off-by: Nuxel <nuxel@localhost>
 -	 * *before* the next attempt instead of after the failed one: the
 -	 * probe itself performs a rail cycle and an unread reply from it
 -	 * would otherwise be delivered to the next session's CORE_RESET.
--	 */
++	 * Duplicate-init guard: one attempt at a time, and once the budget is
++	 * spent the work item is inert until the controller is re-opened by
++	 * userspace (a new probe/remove cycle resets it).  The boot retry
++	 * chain's own backoff is schedule_delayed_work(); the cooldown gate
++	 * (s3fwrn5_setup_suppressed) applies to a userspace-triggered open in
++	 * s3fwrn5_nci_open().
+ 	 */
 -	if (ret < 0 && info->ctrl_ready_check &&
 -	    info->setup_attempts < S3FWRN5_SETUP_RETRY_MAX) {
 -		int probe = info->ctrl_ready_check(info->phy_id);
@@ -399,7 +457,7 @@ Signed-off-by: Nuxel <nuxel@localhost>
 +			unsigned long delay = msecs_to_jiffies(
 +				S3FWRN5_SETUP_BACKOFF_MS(info->setup_attempts));
 +
-+			dev_info(&info->pdev->dev,
++			dev_info(info->pdev,
 +				 "NUXEL: NCI setup attempt %d/%d failed (%d), probe=%d; retrying in %d ms\n",
 +				 info->setup_attempts, S3FWRN5_SETUP_RETRY_MAX,
 +				 ret, probe, jiffies_to_msecs(delay));
@@ -409,7 +467,7 @@ Signed-off-by: Nuxel <nuxel@localhost>
 -		dev_err(&info->ndev->nfc_dev->dev,
 -			"NUXEL: NCI setup failed after %d attempts (%d)\n",
 -			info->setup_attempts, ret);
-+		dev_info(&info->pdev->dev,
++		dev_info(info->pdev,
 +			 "NUXEL: NCI setup failed after %d attempts (%d); NFC stays off until a userspace NFC_CMD_DEV_UP\n",
 +			 info->setup_attempts, ret);
  		return;
@@ -418,7 +476,7 @@ Signed-off-by: Nuxel <nuxel@localhost>
 -	dev_info(&info->ndev->nfc_dev->dev,
 -		 "NUXEL: NCI runtime ready (firmware + CORE_RESET + CORE_INIT)\n");
 -	/* Release the setup's own reference; the NFC service does its own up. */
-+	dev_info(&info->pdev->dev, "NUXEL: NCI runtime ready (CORE_RESET + CORE_INIT)\n");
++	dev_info(info->pdev, "NUXEL: NCI runtime ready (CORE_RESET + CORE_INIT)\n");
 +	s3fwrn5_setup_result(info, 0);
 +	/*
 +	 * Release this boot path's own reference.  nfc_dev_down() takes
@@ -444,7 +502,7 @@ Signed-off-by: Nuxel <nuxel@localhost>
  	nfc_dev_down(info->ndev->nfc_dev);
  }
  
-@@ -442,6 +619,7 @@
+@@ -442,6 +647,7 @@ int s3fwrn5_probe(struct nci_dev **ndev, void *phy_id, struct device *pdev,
  	 */
  	INIT_WORK(&info->setup_work, s3fwrn5_nci_setup_work);
  	INIT_DELAYED_WORK(&info->setup_retry, s3fwrn5_nci_setup_retry_work);
@@ -452,6 +510,19 @@ Signed-off-by: Nuxel <nuxel@localhost>
  	/* NFC FINAL: do not activate or download controller firmware at boot. */
  
  	return ret;
+@@ -452,6 +658,10 @@ void s3fwrn5_remove(struct nci_dev *ndev)
+ {
+ 	struct s3fwrn5_info *info = nci_get_drvdata(ndev);
+ 
++	/* Stop deferred setup/recovery before tearing down the NCI device. */
++	cancel_delayed_work_sync(&info->setup_retry);
++	cancel_work_sync(&info->setup_work);
++	cancel_work_sync(&info->setup_release_work);
+ 	s3fwrn5_set_mode(info, S3FWRN5_MODE_COLD);
+ 
+ 	nci_unregister_device(ndev);
+diff --git a/drivers/nfc/s3fwrn5/i2c.c b/drivers/nfc/s3fwrn5/i2c.c
+index 1f1e00576..753a3e412 100644
 --- a/drivers/nfc/s3fwrn5/i2c.c
 +++ b/drivers/nfc/s3fwrn5/i2c.c
 @@ -34,6 +34,8 @@
@@ -478,7 +549,7 @@ Signed-off-by: Nuxel <nuxel@localhost>
  
  struct s3fwrn5_i2c_phy {
  	struct i2c_client *i2c_dev;
-@@ -72,6 +82,15 @@
+@@ -72,6 +82,15 @@ struct s3fwrn5_i2c_phy {
  	bool ndev_ready;
  	/* NUXEL: a NCI session owed a reply interrupt that was dropped. */
  	bool nci_pending;
@@ -494,7 +565,7 @@ Signed-off-by: Nuxel <nuxel@localhost>
  
  	struct mutex mutex;
  
-@@ -381,12 +400,14 @@
+@@ -381,12 +400,14 @@ static int s3fwrn5_i2c_read(struct s3fwrn5_i2c_phy *phy);
  static int s3fwrn5_i2c_read_pending(void *phy_id)
  {
  	struct s3fwrn5_i2c_phy *phy = phy_id;
@@ -511,7 +582,7 @@ Signed-off-by: Nuxel <nuxel@localhost>
  		dev_info_ratelimited(&phy->i2c_dev->dev,
  				     "NUXEL: read pending pre-NCI reply (%d)\n",
  				     ret);
-@@ -466,6 +487,18 @@
+@@ -466,6 +487,18 @@ static int s3fwrn5_i2c_read(struct s3fwrn5_i2c_phy *phy)
  	data_len = (frame_mode == S3FWRN5_MODE_NCI) ?
  		((struct nci_ctrl_hdr *)hdr)->plen :
  		((struct s3fwrn5_fw_header *)hdr)->len;
@@ -530,7 +601,7 @@ Signed-off-by: Nuxel <nuxel@localhost>
  
  	skb = alloc_skb(hdr_size + data_len, GFP_KERNEL);
  	if (!skb)
-@@ -483,17 +516,40 @@
+@@ -483,17 +516,40 @@ static int s3fwrn5_i2c_read(struct s3fwrn5_i2c_phy *phy)
  	}
  
  out:
@@ -576,7 +647,7 @@ Signed-off-by: Nuxel <nuxel@localhost>
  
  	if (!phy || !phy->ndev) {
  		WARN_ON_ONCE(1);
-@@ -502,50 +558,83 @@
+@@ -502,50 +558,83 @@ static irqreturn_t s3fwrn5_i2c_irq_thread_fn(int irq, void *phy_id)
  
  	mutex_lock(&phy->mutex);
  
@@ -586,19 +657,6 @@ Signed-off-by: Nuxel <nuxel@localhost>
 -			phy->mode);
 -		goto out;
 -	}
--
--	switch (phy->mode) {
--	case S3FWRN5_MODE_NCI:
--	case S3FWRN5_MODE_FW:
--		/*
--		 * NUXEL: until the first s3fwrn5_fw_init() has run (the probe
--		 * readiness check runs before it), the firmware completion is
--		 * not initialised and s3fwrn5_fw_recv_frame() would BUG_ON().
--		 */
--		if (!phy->ndev_ready) {
--			dev_info_ratelimited(&phy->i2c_dev->dev,
--					     "NUXEL irq: ignored before firmware setup (mode=%d)\n",
--					     phy->mode);
 +	/*
 +	 * NUXEL (S3NRN82): interrupt-storm bound.
 +	 *
@@ -614,34 +672,25 @@ Signed-off-by: Nuxel <nuxel@localhost>
 +	 */
 +	do {
 +		pending = false;
-+
+ 
+-	switch (phy->mode) {
+-	case S3FWRN5_MODE_NCI:
+-	case S3FWRN5_MODE_FW:
+-		/*
+-		 * NUXEL: until the first s3fwrn5_fw_init() has run (the probe
+-		 * readiness check runs before it), the firmware completion is
+-		 * not initialised and s3fwrn5_fw_recv_frame() would BUG_ON().
+-		 */
+-		if (!phy->ndev_ready) {
+-			dev_info_ratelimited(&phy->i2c_dev->dev,
+-					     "NUXEL irq: ignored before firmware setup (mode=%d)\n",
+-					     phy->mode);
 +		if (phy->irq_skip) {
 +			/* A mode/rail switch is in progress; the line is not a frame. */
 +			dev_dbg(&phy->i2c_dev->dev,
 +				"NUXEL irq: skipped (mode=%d)\n", phy->mode);
- 			break;
- 		}
--		/*
--		 * NUXEL (S3NRN82): a session always ends with the part powered
--		 * off, which discards an unread frame.  An interrupt that is
--		 * still owed when the part was switched to NCI must be read
--		 * here: skipping the read leaves the controller holding the
--		 * reply, and the next transaction (CORE_RESET) is NACKed or
--		 * the hsi2c bus wedges ("SDA check timeout AT READ").
--		 */
--		if (phy->hold && phy->mode == S3FWRN5_MODE_NCI)
--			phy->nci_pending = true;
--		ret = s3fwrn5_i2c_read(phy);
--		if (ret < 0)
--			dev_info_ratelimited(&phy->i2c_dev->dev,
--					     "NUXEL irq: read failed %d (mode=%d)\n",
--					     ret, phy->mode);
--		break;
--	case S3FWRN5_MODE_COLD:
--		dev_info_ratelimited(&phy->i2c_dev->dev,
--				     "NUXEL irq in COLD mode ignored\n");
--		break;
--	}
++			break;
++		}
 +
 +		switch (phy->mode) {
 +		case S3FWRN5_MODE_NCI:
@@ -673,25 +722,44 @@ Signed-off-by: Nuxel <nuxel@localhost>
 +				dev_info_ratelimited(&phy->i2c_dev->dev,
 +					"NUXEL irq: read failed %d (mode=%d)\n",
 +					ret, phy->mode);
-+			break;
+ 			break;
 +		case S3FWRN5_MODE_COLD:
 +			dev_info_ratelimited(&phy->i2c_dev->dev,
 +				"NUXEL irq in COLD mode ignored\n");
 +			goto out;
-+		}
- 
+ 		}
++
 +		frames++;
-+		/*
+ 		/*
+-		 * NUXEL (S3NRN82): a session always ends with the part powered
+-		 * off, which discards an unread frame.  An interrupt that is
+-		 * still owed when the part was switched to NCI must be read
+-		 * here: skipping the read leaves the controller holding the
+-		 * reply, and the next transaction (CORE_RESET) is NACKed or
+-		 * the hsi2c bus wedges ("SDA check timeout AT READ").
 +		 * A pulse-triggered controller can leave the level asserted
 +		 * after the frame has been read (a second frame arrived in the
 +		 * same window).  While the line is still high and the read
 +		 * succeeded, drain one more frame - bounded by the per-IRQ cap.
-+		 */
+ 		 */
+-		if (phy->hold && phy->mode == S3FWRN5_MODE_NCI)
+-			phy->nci_pending = true;
+-		ret = s3fwrn5_i2c_read(phy);
+-		if (ret < 0)
+-			dev_info_ratelimited(&phy->i2c_dev->dev,
+-					     "NUXEL irq: read failed %d (mode=%d)\n",
+-					     ret, phy->mode);
+-		break;
+-	case S3FWRN5_MODE_COLD:
+-		dev_info_ratelimited(&phy->i2c_dev->dev,
+-				     "NUXEL irq in COLD mode ignored\n");
+-		break;
+-	}
 +		if (frame_line_asserted(phy) && ret >= 0 &&
 +		    frames < S3FWRN5_IRQ_FRAMES_PER_IRQ)
 +			pending = true;
 +	} while (pending);
-+
+ 
  out:
 +	if (frames >= S3FWRN5_IRQ_FRAMES_PER_IRQ)
 +		dev_info_ratelimited(&phy->i2c_dev->dev,
@@ -700,9 +768,11 @@ Signed-off-by: Nuxel <nuxel@localhost>
  	mutex_unlock(&phy->mutex);
  	complete(&phy->irq_done);
  
+diff --git a/drivers/nfc/s3fwrn5/s3fwrn5.h b/drivers/nfc/s3fwrn5/s3fwrn5.h
+index 5ea6f4552..1aaa3d724 100644
 --- a/drivers/nfc/s3fwrn5/s3fwrn5.h
 +++ b/drivers/nfc/s3fwrn5/s3fwrn5.h
-@@ -67,10 +67,23 @@
+@@ -67,10 +67,23 @@ struct s3fwrn5_info {
  
  	struct mutex mutex;
  
@@ -727,14 +797,31 @@ Signed-off-by: Nuxel <nuxel@localhost>
  	/* NUXEL: bootloader GET_BOOTINFO check, run from the setup worker. */
  	int (*ctrl_ready_check)(void *id);
  	/* NUXEL: download the image once even without a known revision. */
+diff --git a/include/net/nfc/nci_core.h b/include/net/nfc/nci_core.h
+index e67564af6..4f1881462 100644
+--- a/include/net/nfc/nci_core.h
++++ b/include/net/nfc/nci_core.h
+@@ -252,6 +252,9 @@ struct nci_dev {
+ 
+ 	/* received during NCI_OP_CORE_RESET_RSP */
+ 	__u8			nci_ver;
++	/* NUXEL (S3NRN82): status of the last CORE_RESET/CORE_INIT response. */
++	bool			core_reset_rsp_ok;
++	bool			core_init_rsp_ok;
+ 
+ 	/* received during NCI_OP_CORE_INIT_RSP */
+ 	__u32			nfcc_features;
 diff --git a/net/nfc/nci/core.c b/net/nfc/nci/core.c
-index d3b7419f8b8..8b77f46e285 100644
+index d3b7419f8..a91bb74f4 100644
 --- a/net/nfc/nci/core.c
 +++ b/net/nfc/nci/core.c
-@@ -482,6 +482,16 @@ static int nci_open_device(struct nci_dev *ndev)
+@@ -482,6 +482,19 @@ static int nci_open_device(struct nci_dev *ndev)
  
  	mutex_lock(&ndev->req_lock);
  
++	ndev->core_reset_rsp_ok = false;
++	ndev->core_init_rsp_ok = false;
++
 +	/*
 +	 * NUXEL (S3NRN82): serialize concurrent bring-ups.  Two openers used
 +	 * to race past the NCI_UP test and both send CORE_RESET + CORE_INIT
@@ -749,7 +836,7 @@ index d3b7419f8b8..8b77f46e285 100644
  		rc = -EALREADY;
  		goto done;
 diff --git a/net/nfc/nci/ntf.c b/net/nfc/nci/ntf.c
-index 1e8c1a12aae..790e9ee6f5c 100644
+index 1e8c1a12a..790e9ee6f 100644
 --- a/net/nfc/nci/ntf.c
 +++ b/net/nfc/nci/ntf.c
 @@ -760,8 +760,16 @@ void nci_ntf_packet(struct nci_dev *ndev, struct sk_buff *skb)
@@ -771,3 +858,25 @@ index 1e8c1a12aae..790e9ee6f5c 100644
  		}
  
  		goto end;
+diff --git a/net/nfc/nci/rsp.c b/net/nfc/nci/rsp.c
+index 7681f89dc..fdbe5e88a 100644
+--- a/net/nfc/nci/rsp.c
++++ b/net/nfc/nci/rsp.c
+@@ -48,6 +48,8 @@ static void nci_core_reset_rsp_packet(struct nci_dev *ndev, struct sk_buff *skb)
+ 		pr_debug("nci_ver 0x%x, config_status 0x%x\n",
+ 			 rsp->nci_ver, rsp->config_status);
+ 	}
++	/* NUXEL (S3NRN82): record a successful core reset for the driver. */
++	ndev->core_reset_rsp_ok = (rsp->status == NCI_STATUS_OK);
+ 
+ 	nci_req_complete(ndev, rsp->status);
+ }
+@@ -59,6 +61,8 @@ static void nci_core_init_rsp_packet(struct nci_dev *ndev, struct sk_buff *skb)
+ 
+ 	pr_debug("status 0x%x\n", rsp_1->status);
+ 
++	/* NUXEL (S3NRN82): record the CORE_INIT outcome, including failures. */
++	ndev->core_init_rsp_ok = (rsp_1->status == NCI_STATUS_OK);
+ 	if (rsp_1->status != NCI_STATUS_OK)
+ 		goto exit;
+ 
