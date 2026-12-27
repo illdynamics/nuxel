@@ -91,6 +91,7 @@ struct csis {
     struct clk *clk[C_NUM];
     unsigned long old_bus_rate;
     bool rate_set, running, fatal_error, irqs_quiesced;
+    u32 fail_reason;
     unsigned int sensor; bool pd_tail; u32 tail_w, tail_h;
     unsigned lanes;
     int irq_csis, irq_dma, qlock, queue;
@@ -101,6 +102,7 @@ struct csis {
     u64 frame_ts;
     unsigned long n_done, n_dropped, n_errors, n_csis_errors, n_rx_frames;
     u32 last_dma, last_dma_error, last_rx0, last_rx1;
+    u32 dma_log[16], dma_log_idx;
 };
 static struct clk clocks[C_NUM];
 static struct csis *active;
@@ -209,6 +211,15 @@ int main(void) {
     assert(buffers[1].vb.vb2_buf.timestamp==1000000000 && buffers[1].vb.sequence==1);
     assert(c.slot[1]==&buffers[2] && dma[DMA_ADDR(1)/4]==buffers[2].dma);
     reset(); dma_event(DMA_INT_FRM_END,0); assert(c.fatal_error && !done_count);
+    /* Coalesced status: FRM_START and FRM_END of the same frame in one
+       DMA_INT_SRC read must be applied start-then-end, not fail. */
+    reset(); enqueue(&c.queued, &buffers[2].list);
+    dma_event(DMA_INT_FRM_START | DMA_INT_FRM_END, 0);
+    assert(!c.fatal_error && done_count==1 && c.sequence==1);
+    reset(); enqueue(&c.queued, &buffers[2].list);
+    dma_event(DMA_INT_FRM_START | DMA_INT_FRM_END, 0);
+    dma_event(DMA_INT_FRM_START | DMA_INT_FRM_END, 1);
+    assert(!c.fatal_error && done_count==1 && c.sequence==2);
     reset(); dma_event(DMA_INT_FRM_START,31); assert(c.fatal_error && !done_count);
     reset(); dma_event(DMA_INT_FRM_START,0); dma_event(DMA_INT_FRM_START,1);
     assert(c.fatal_error && !done_count);

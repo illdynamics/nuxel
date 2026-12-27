@@ -335,10 +335,13 @@ struct csis {
 	unsigned int num_slots;
 	u32 mux_offset, saved_mux;
 	u32 last_rx0, last_rx1, last_dma, last_dma_error;
+	u32 dma_log[16];	/* ring of raw DMA_INT_SRC reads (diagnostics) */
+	u32 dma_log_idx;
 	u32 start_ctrl, start_active, start_mux;
 	u32 diag_cmn, diag_phy, diag_cfg[4], diag_res[4], diag_frame[4];
 	u32 diag_dma_ctrl, diag_dma_act, diag_dma_seq, diag_top[8];
 	bool fatal_error, route_saved;
+	u32 fail_reason;
 };
 
 static inline struct csis *sd_to_csis(struct v4l2_subdev *sd)
@@ -1010,19 +1013,36 @@ static irqreturn_t csis_dma_irq(int irq, void *data)
 	struct csis_buffer *done = NULL;
 	u32 src;
 	unsigned long flags;
-	bool err;
+	bool err, first;
 
 	spin_lock_irqsave(&c->qlock, flags);
 	if (!c->running || c->fatal_error)
 		goto out;
-	src = readl(c->dma + DMA_INT_SRC) & DMA_OWNED_STATUS;
 	/* The bank contains four VCs. Do not clear another VC's status.
-	 * Abort/line status is owned even though it is not normally unmasked. */
+	 * Abort/line status is owned even though it is not normally unmasked.
+	 * Re-read after every W1C: an event that lands between the read and
+	 * the clear would otherwise be cleared without being processed (a lost
+	 * FRM_END leaves frame_active set and the next FRM_START aborts).
+	 * An exclusive IRQ asserted with no owned status at all is still
+	 * treated as fatal (fail-closed). */
+	src = readl(c->dma + DMA_INT_SRC) & DMA_OWNED_STATUS;
+	first = true;
+	for (;;) {
+	if (!src) {
+		if (first) {
+			c->fail_reason = 1;
+			csis_fail_stream(c);
+		}
+		break;
+	}
+	first = false;
+	c->dma_log[c->dma_log_idx++ & 15] = src;
 	writel(src, c->dma + DMA_INT_SRC);
 	readl(c->dma + DMA_INT_SRC); /* flush the posted W1C */
 	if (!(src & (DMA_IRQ_MASK | DMA_INT_ABORT_DONE))) {
-		csis_fail_stream(c); /* asserted exclusive IRQ with no owned cause */
-		goto out;
+		/* Only the (masked) LINE_END bit: clear it and keep reading. */
+		src = readl(c->dma + DMA_INT_SRC) & DMA_OWNED_STATUS;
+		continue;
 	}
 
 	if (src & (DMA_INT_ERROR | DMA_INT_OVERLAP | DMA_INT_DROP | DMA_INT_ABORT_DONE)) {
@@ -1031,8 +1051,26 @@ static irqreturn_t csis_dma_irq(int irq, void *data)
 		c->last_dma_error = readl(c->dma + DMA_ERR_CODE);
 		c->n_errors++;
 		/* DMA ownership is ambiguous after any error; return no good frame. */
+		c->fail_reason = 2;
 		csis_fail_stream(c);
 		goto out;
+	}
+
+	/* The status word can hold both FRM_START and FRM_END of the same frame
+	 * (the IRQ is serviced after a whole frame elapsed: these bits are level
+	 * status, not a queue). With no frame active the START belongs to that
+	 * END and must be applied first; with a frame active the END belongs to
+	 * it and the START to the next frame. */
+	if ((src & DMA_INT_FRM_END) && !c->frame_active &&
+	    (src & DMA_INT_FRM_START)) {
+		c->cur_slot = FIELD_GET(DMA_ACT_FRAMEPTR, readl(c->dma + DMA_ACT_CTRL));
+		if (c->cur_slot >= c->num_slots) {
+			c->fail_reason = 5;
+			csis_fail_stream(c);
+			goto out;
+		}
+		c->frame_ts = ktime_get_ns();
+		c->frame_active = true;
 	}
 
 	if (src & DMA_INT_FRM_END) {
@@ -1040,6 +1078,7 @@ static irqreturn_t csis_dma_irq(int irq, void *data)
 		struct csis_buffer *next;
 
 		if (!c->frame_active || !c->frame_ts || slot >= c->num_slots) {
+			c->fail_reason = 3;
 			csis_fail_stream(c);
 			goto out;
 		}
@@ -1074,16 +1113,22 @@ static irqreturn_t csis_dma_irq(int irq, void *data)
 
 	if (src & DMA_INT_FRM_START) {
 		if (c->frame_active) {
+			c->fail_reason = 4;
 			csis_fail_stream(c);
 			goto out;
 		}
 		c->cur_slot = FIELD_GET(DMA_ACT_FRAMEPTR, readl(c->dma + DMA_ACT_CTRL));
 		if (c->cur_slot >= c->num_slots) {
+			c->fail_reason = 5;
 			csis_fail_stream(c);
 			goto out;
 		}
 		c->frame_ts = ktime_get_ns();
 		c->frame_active = true;
+	}
+		if (c->fatal_error)
+			break;
+		src = readl(c->dma + DMA_INT_SRC) & DMA_OWNED_STATUS;
 	}
 out:
 	spin_unlock_irqrestore(&c->qlock, flags);
@@ -1096,17 +1141,32 @@ static irqreturn_t csis_csi_irq(int irq, void *data)
 	u32 src0, src1;
 	u32 frame_ev, err0;
 	unsigned long flags;
+	bool first;
 
 	spin_lock_irqsave(&c->qlock, flags);
 	if (!c->running || c->fatal_error)
 		goto out;
+	/* Re-read after the W1C (same read/clear race as the DMA status).
+	 * A first read with no status at all is a spurious IRQ (fail-closed);
+	 * an empty re-read after processing simply ends the handler. */
 	src0 = readl(c->regs + CSIS_INT_SRC0);
 	src1 = readl(c->regs + CSIS_INT_SRC1);
+	first = true;
+	for (;;) {
+	if (!src0 && !src1) {
+		if (first) {
+			c->fail_reason = 6;
+			csis_fail_stream(c);
+		}
+		break;
+	}
+	first = false;
 	writel(src0, c->regs + CSIS_INT_SRC0);
 	writel(src1, c->regs + CSIS_INT_SRC1);
 	readl(c->regs + CSIS_INT_SRC0);
 	readl(c->regs + CSIS_INT_SRC1);
 	if (!(src0 & CSIS_ERR_MASK0) && !(src1 & CSIS_ERR_MASK1)) {
+		c->fail_reason = 6;
 		csis_fail_stream(c);
 		goto out;
 	}
@@ -1124,8 +1184,15 @@ static irqreturn_t csis_csi_irq(int irq, void *data)
 		c->frame_error = true;
 		c->n_csis_errors++;
 	}
-	if (c->n_csis_errors >= 16)
+	if (c->n_csis_errors >= 16) {
+		c->fail_reason = 7;
 		csis_fail_stream(c);
+	}
+		if (c->fatal_error)
+			break;
+		src0 = readl(c->regs + CSIS_INT_SRC0);
+		src1 = readl(c->regs + CSIS_INT_SRC1);
+	}
 out:
 	spin_unlock_irqrestore(&c->qlock, flags);
 	return IRQ_HANDLED;
@@ -1139,8 +1206,9 @@ static int csis_regs_show(struct seq_file *m, void *v)
 	struct csis *c = m->private;
 	unsigned int i;
 
-	seq_printf(m, "running=%d fatal=%d slots=%u sequence=%u done=%lu dropped=%lu dma_errors=%lu receiver_errors=%lu rx_ends=%lu\n",
-		c->running, c->fatal_error, c->num_slots, c->sequence, c->n_done,
+	seq_printf(m, "running=%d fatal=%d reason=%u active=%d slots=%u sequence=%u done=%lu dropped=%lu dma_errors=%lu receiver_errors=%lu rx_ends=%lu\n",
+		c->running, c->fatal_error, c->fail_reason, c->frame_active,
+		c->num_slots, c->sequence, c->n_done,
 		c->n_dropped, c->n_errors, c->n_csis_errors, c->n_rx_frames);
 	seq_printf(m, "rx0=%08x rx1=%08x dma_src=%08x dma_error=%08x start_ctrl=%08x start_active=%08x mux=%08x saved_mux=%08x\n",
 		c->last_rx0, c->last_rx1, c->last_dma, c->last_dma_error,
@@ -1152,6 +1220,10 @@ static int csis_regs_show(struct seq_file *m, void *v)
 			i, c->diag_cfg[i], c->diag_res[i], c->diag_frame[i]);
 	for (i = 0; i < 8; i++)
 		seq_printf(m, "top_%02x=%08x\n", i * 4, c->diag_top[i]);
+	seq_printf(m, "dma_log_idx=%u log:", c->dma_log_idx);
+	for (i = 0; i < 16; i++)
+		seq_printf(m, " %08x", c->dma_log[(c->dma_log_idx + i) & 15]);
+	seq_printf(m, "\n");
 	return 0;
 }
 
@@ -1411,6 +1483,8 @@ static int csis_start_streaming(struct csis *c)
 	c->n_done = c->n_dropped = c->n_errors = c->n_csis_errors = 0;
 	c->n_rx_frames = 0;
 	c->fatal_error = false;
+	c->fail_reason = 0;
+	c->dma_log_idx = 0;
 	c->last_rx0 = c->last_rx1 = c->last_dma = c->last_dma_error = 0;
 
 	ret = csis_iommu_start(c);
